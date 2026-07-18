@@ -271,7 +271,10 @@ private final class Emu48Worker: @unchecked Sendable {
     private func drainKeyboardInput(at now: TimeInterval) {
         for event in inputMailbox.takeAll() {
             if event.pressed {
-                guard pressedAt[event.key] == nil else { continue }
+                if pressedAt[event.key] != nil {
+                    deferredReleases[event.key] = nil
+                    continue
+                }
                 applyKey(event.key, pressed: true)
                 pressedAt[event.key] = now
                 deferredReleases[event.key] = nil
