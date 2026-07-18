@@ -585,6 +585,35 @@ final class Emu48LegacyCoreTests: XCTestCase {
         XCTAssertEqual(timer.timer2, frozenTimer2)
     }
 
+    func testCardControlAcknowledgementRaisesIdleNINTBeforeRTI() {
+        XCTAssertEqual(
+            hpemu48_legacy_probe_set_cards_status(0x0F),
+            HPEmu48LegacyStatusOK
+        )
+        var run: [UInt8] = [1]
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(0x2F, &run, run.count),
+            HPEmu48LegacyStatusOK
+        )
+
+        var acknowledgement: [UInt8] = [0]
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(
+                0x0E,
+                &acknowledgement,
+                acknowledgement.count
+            ),
+            HPEmu48LegacyStatusOK
+        )
+        var timer = HPEmu48LegacyTimerState()
+        hpemu48_legacy_copy_timer_state(&timer)
+        XCTAssertEqual(timer.serviceRequest2 & 0x02, 0x02)
+
+        _ = execute([0, 0xF])
+        hpemu48_legacy_copy_timer_state(&timer)
+        XCTAssertEqual(timer.softwareInterrupt, 0)
+    }
+
     func testTimer2NibbleIOAndInterruptRequestSemantics() {
         var timer2Nibbles: [UInt8] = [8, 7, 6, 5, 4, 3, 2, 1]
         XCTAssertEqual(

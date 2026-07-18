@@ -195,7 +195,13 @@ void ReadIO(BYTE *destination, DWORD offset, DWORD count, BOOL update) {
     (void)update;
     for (DWORD index = 0; index < count; ++index) {
         const DWORD current = offset + index;
-        if (current == TIMER1_CTRL) {
+        if (current == CARDCTL) {
+            Chipset.IORam[current] &= (ECDT | RCDT);
+            if ((Chipset.IORam[SRQ2] & NINT) == 0) {
+                Chipset.IORam[current] |= SMP;
+            }
+            destination[index] = Chipset.IORam[current];
+        } else if (current == TIMER1_CTRL) {
             (void)ReadT1();
             destination[index] = Chipset.IORam[current];
         } else if (current == TIMER2_CTRL) {
@@ -217,7 +223,40 @@ void WriteIO(BYTE *source, DWORD offset, DWORD count) {
     while (index < count) {
         const DWORD current = offset + index;
         const BYTE value = source[index] & 0x0F;
-        if (current == TIMER1_CTRL) {
+        if (current == CARDCTL) {
+            BYTE cardControl = value;
+            if ((cardControl & SWINT) != 0) {
+                cardControl &= (ECDT | RCDT | SMP);
+                Chipset.SoftInt = TRUE;
+                bInterrupt = TRUE;
+            }
+            if ((cardControl & SMP) == 0) {
+                BOOL nint = TRUE;
+                if ((cardControl & ECDT) == 0 &&
+                    (Chipset.IORam[TIMER2_CTRL] & RUN) != 0) {
+                    nint =
+                        (Chipset.cards_status & (P1W | P1C)) != P1C;
+                }
+                IOBit(SRQ2, NINT, nint);
+            }
+            if (((cardControl ^ Chipset.IORam[current]) & ECDT) != 0 &&
+                (cardControl & ECDT) == 0 &&
+                (Chipset.IORam[TIMER2_CTRL] & RUN) != 0) {
+                BOOL nint = (Chipset.IORam[SRQ2] & NINT) != 0;
+                if ((Chipset.cards_status & (P1W | P1C)) != P1C) {
+                    nint = nint && (ReadT2() & 1) != 0;
+                }
+                IOBit(SRQ2, NINT, nint);
+                Chipset.HST |= MP;
+                if (Chipset.cards_status != (P2W | P1W | P2C | P1C) ||
+                    (Chipset.IORam[SRQ2] & NINT2) == 0 ||
+                    (Chipset.IORam[SRQ2] & NINT) == 0) {
+                    Chipset.SoftInt = TRUE;
+                    bInterrupt = TRUE;
+                }
+            }
+            Chipset.IORam[current] = cardControl;
+        } else if (current == TIMER1_CTRL) {
             Chipset.IORam[current] = value;
             (void)ReadT1();
         } else if (current == TIMER2_CTRL) {
