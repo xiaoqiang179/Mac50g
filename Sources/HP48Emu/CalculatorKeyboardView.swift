@@ -5,6 +5,7 @@ final class CalculatorKeyboardView: NSView {
     var onKeyChange: ((HP50gKey, Bool) -> Void)?
 
     private var pressedKeys: [UInt16: HP50gKey] = [:]
+    private var activeSources: [HP50gKey: Set<InputSource>] = [:]
 
     override var acceptsFirstResponder: Bool { true }
 
@@ -58,7 +59,7 @@ final class CalculatorKeyboardView: NSView {
             return
         }
         pressedKeys[event.keyCode] = key
-        onKeyChange?(key, true)
+        updateKey(key, source: .physical(event.keyCode), pressed: true)
     }
 
     override func keyUp(with event: NSEvent) {
@@ -66,14 +67,42 @@ final class CalculatorKeyboardView: NSView {
             super.keyUp(with: event)
             return
         }
-        onKeyChange?(key, false)
+        updateKey(key, source: .physical(event.keyCode), pressed: false)
+    }
+
+    func setScreenKey(_ key: HP50gKey, pressed: Bool) {
+        updateKey(key, source: .screen(key), pressed: pressed)
     }
 
     @objc private func releaseAllKeys() {
-        let keys = Array(pressedKeys.values)
+        let keys = Array(activeSources.keys)
         pressedKeys.removeAll()
+        activeSources.removeAll()
         for key in keys {
             onKeyChange?(key, false)
+        }
+    }
+
+    private func updateKey(
+        _ key: HP50gKey,
+        source: InputSource,
+        pressed: Bool
+    ) {
+        var sources = activeSources[key, default: []]
+        let wasPressed = !sources.isEmpty
+        if pressed {
+            sources.insert(source)
+        } else {
+            sources.remove(source)
+        }
+        let isPressed = !sources.isEmpty
+        if isPressed {
+            activeSources[key] = sources
+        } else {
+            activeSources[key] = nil
+        }
+        if wasPressed != isPressed {
+            onKeyChange?(key, isPressed)
         }
     }
 
@@ -102,4 +131,9 @@ final class CalculatorKeyboardView: NSView {
         default: return nil
         }
     }
+}
+
+private enum InputSource: Hashable {
+    case physical(UInt16)
+    case screen(HP50gKey)
 }
