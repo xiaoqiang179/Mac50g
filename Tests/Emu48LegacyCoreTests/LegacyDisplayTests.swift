@@ -2,6 +2,17 @@ import Emu48LegacyCore
 import XCTest
 
 final class LegacyDisplayTests: XCTestCase {
+    private func execute(_ nibbles: [UInt8]) -> HPEmu48LegacyProbeState {
+        precondition(nibbles.count <= 21)
+        var window = nibbles + [UInt8](repeating: 0, count: 21 - nibbles.count)
+        window.withUnsafeMutableBufferPointer {
+            hpemu48_legacy_eval_opcode($0.baseAddress)
+        }
+        var state = HPEmu48LegacyProbeState()
+        hpemu48_legacy_probe_copy_state(&state)
+        return state
+    }
+
     override func setUp() {
         super.setUp()
         var rom = [UInt8](repeating: 0, count: 8)
@@ -13,7 +24,7 @@ final class LegacyDisplayTests: XCTestCase {
             hpemu48_legacy_probe_configure_module(
                 HPEmu48LegacyModulePort0,
                 0x80,
-                0
+                1
             ),
             HPEmu48LegacyStatusOK
         )
@@ -115,6 +126,57 @@ final class LegacyDisplayTests: XCTestCase {
         XCTAssertEqual(display.lineStride, 32)
         XCTAssertEqual(display.displayOn, 0)
         XCTAssertTrue(pixels.allSatisfy { $0 == 0 })
+    }
+
+    func testD0OverlayMapsTwoPagesAboveRAMAndPreservesUnderlyingMemory() {
+        var underlying: [UInt8] = [2, 3]
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_memory(0x80FFF, &underlying, underlying.count),
+            HPEmu48LegacyStatusOK
+        )
+
+        _ = execute([3, 4, 0, 0, 0, 0, 8])
+        _ = execute([8, 0, 0xB, 0, 3])
+        var visible = [UInt8](repeating: 0xF, count: 2)
+        XCTAssertEqual(
+            hpemu48_legacy_probe_peek_memory(0x80FFF, &visible, visible.count),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(visible, [0, 0])
+
+        var overlay: [UInt8] = [0xA, 0xB]
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_memory(0x80FFF, &overlay, overlay.count),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(
+            hpemu48_legacy_probe_peek_memory(0x80FFF, &visible, visible.count),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(visible, overlay)
+        var timerBeforeRead = HPEmu48LegacyTimerState()
+        hpemu48_legacy_copy_timer_state(&timerBeforeRead)
+        XCTAssertEqual(
+            hpemu48_legacy_probe_read_memory(0x80FFF, &visible, visible.count),
+            HPEmu48LegacyStatusOK
+        )
+        var timerAfterRead = HPEmu48LegacyTimerState()
+        hpemu48_legacy_copy_timer_state(&timerAfterRead)
+        XCTAssertNotEqual(timerAfterRead.crc, timerBeforeRead.crc)
+
+        _ = execute([8, 0, 0xB, 1, 3])
+        XCTAssertEqual(
+            hpemu48_legacy_probe_peek_memory(0x80FFF, &visible, visible.count),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(visible, underlying)
+
+        _ = execute([8, 0, 0xB, 0, 3])
+        XCTAssertEqual(
+            hpemu48_legacy_probe_peek_memory(0x80FFF, &visible, visible.count),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(visible, overlay)
     }
 
     func testLCDSnapshotValidatesArgumentsAndROMState() {

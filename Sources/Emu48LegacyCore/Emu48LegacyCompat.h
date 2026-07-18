@@ -33,7 +33,7 @@ extern BYTE cCurrentRomType;
 extern LPBYTE RMap[256];
 extern DWORD dwT2Cycles;
 
-enum MMUMAP { M_IO, M_ROM, M_RAM, M_P1, M_P2, M_BS };
+enum MMUMAP { M_IO, M_ROM, M_RAM, M_P1, M_P2, M_BS, M_D0 };
 
 void Npeek(BYTE *destination, DWORD address, UINT count);
 void Nread(BYTE *destination, DWORD address, UINT count);

@@ -74,6 +74,13 @@ static BOOL hpemu48_flash_window_enabled(void) {
     return Chipset.type == 'Q' && (Chipset.IORam[LCR] & LED) != 0;
 }
 
+static size_t hpemu48_d0_index(DWORD address) {
+    const BYTE page = (BYTE)(address >> 12);
+    const BYTE basePage = (BYTE)Chipset.d0address;
+    const BYTE relativePage = (BYTE)(page - basePage);
+    return (size_t)relativePage * 0x1000 + (address & 0x0FFF);
+}
+
 void hpemu48_legacy_restore_loaded_storage_metadata(void) {
     if (gROM == NULL) {
         return;
@@ -189,6 +196,12 @@ enum MMUMAP MapData(DWORD address) {
     if (Chipset.IOCfig && ((address & 0xFFFC0) == Chipset.IOBase)) {
         return M_IO;
     }
+    if (Chipset.d0address != 0) {
+        const BYTE basePage = (BYTE)Chipset.d0address;
+        if (page == basePage || page == (BYTE)(basePage + 1)) {
+            return M_D0;
+        }
+    }
     if (Chipset.P0Cfig &&
         (((page ^ Chipset.P0Base) & (BYTE)~Chipset.P0Size) == 0)) {
         return M_RAM;
@@ -214,6 +227,9 @@ void Npeek(BYTE *destination, DWORD address, UINT count) {
         switch (MapData(current)) {
         case M_IO:
             ReadIO(&destination[index], current & 0x3F, 1, FALSE);
+            break;
+        case M_D0:
+            destination[index] = Chipset.d0memory[hpemu48_d0_index(current)];
             break;
         case M_RAM:
             destination[index] = gPort0 != NULL
@@ -275,6 +291,8 @@ void Nread(BYTE *destination, DWORD address, UINT count) {
                 ++index;
                 continue;
             }
+        } else if (mapping == M_D0) {
+            destination[index] = Chipset.d0memory[hpemu48_d0_index(current)];
         } else if (mapping == M_RAM) {
             destination[index] = gPort0 != NULL
                 ? gPort0[hpemu48_port0_index(current)]
@@ -349,6 +367,10 @@ void Nwrite(BYTE *source, DWORD address, UINT count) {
             index += ioCount;
             break;
         }
+        case M_D0:
+            Chipset.d0memory[hpemu48_d0_index(current)] = source[index] & 0x0F;
+            ++index;
+            break;
         case M_RAM:
             if (gPort0 != NULL) {
                 gPort0[hpemu48_port0_index(current)] = source[index] & 0x0F;
