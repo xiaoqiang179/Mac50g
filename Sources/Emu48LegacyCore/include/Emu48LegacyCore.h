@@ -58,6 +58,15 @@ typedef struct HPEmu48LegacyStepResult {
     uint8_t reserved[2];
 } HPEmu48LegacyStepResult;
 
+typedef struct HPEmu48LegacyIdleResult {
+    uint64_t deviceCycleDelta;
+    uint32_t programCounter;
+    uint8_t woke;
+    uint8_t interruptTaken;
+    uint8_t shutdown;
+    uint8_t reserved;
+} HPEmu48LegacyIdleResult;
+
 typedef struct HPEmu48LegacyPeripheralState {
     uint16_t outputRegister;
     uint16_t inputRegister;
@@ -110,6 +119,10 @@ HPEmu48LegacyStatus hpemu48_legacy_load_packed_rom(
 );
 void hpemu48_legacy_unload_rom(void);
 HPEmu48LegacyStatus hpemu48_legacy_step(HPEmu48LegacyStepResult *result);
+HPEmu48LegacyStatus hpemu48_legacy_idle(
+    uint64_t deviceCycleDelta,
+    HPEmu48LegacyIdleResult *result
+);
 HPEmu48LegacyStatus hpemu48_legacy_keyboard_set_key(
     uint8_t row,
     uint16_t inputMask,

@@ -120,11 +120,69 @@ private final class Emu48Worker: @unchecked Sendable {
         var executedInstructions: UInt64 = 0
         var state = HPEmu48LegacyProbeState()
         hpemu48_legacy_probe_copy_state(&state)
-        let initialCycles = state.cycles
-        let hostStart = ProcessInfo.processInfo.systemUptime
-        var nextStatusTime = hostStart
+        var pacingCycles = state.cycles
+        var pacingHostStart = ProcessInfo.processInfo.systemUptime
+        var nextStatusTime = pacingHostStart
+        var sleeping = state.shutdown != 0
+        var idleHostTime = pacingHostStart
+        var idleCycleFraction = 0.0
 
         while isActive(token) {
+            if sleeping {
+                let now = ProcessInfo.processInfo.systemUptime
+                let elapsed = max(now - idleHostTime, 0)
+                idleHostTime = now
+                let exactCycles = elapsed * Self.cyclesPerSecond + idleCycleFraction
+                let deviceCycles = UInt64(exactCycles)
+                idleCycleFraction = exactCycles - Double(deviceCycles)
+
+                var idleResult = HPEmu48LegacyIdleResult()
+                var idleStatus = HPEmu48LegacyStatusOK
+                if deviceCycles != 0 {
+                    idleStatus = hpemu48_legacy_idle(deviceCycles, &idleResult)
+                }
+                hpemu48_legacy_probe_copy_state(&state)
+
+                if idleStatus != HPEmu48LegacyStatusOK {
+                    publish(EmulatorRuntimeStatus(
+                        programCounter: state.programCounter,
+                        cycles: state.cycles,
+                        executedInstructions: executedInstructions,
+                        shutdown: state.shutdown != 0,
+                        failureCode: Int32(idleStatus.rawValue)
+                    ))
+                    stateLock.withLock {
+                        if runToken == token { runToken &+= 1 }
+                    }
+                    break
+                }
+
+                if idleResult.woke != 0 {
+                    sleeping = false
+                    pacingCycles = state.cycles
+                    pacingHostStart = now
+                    publish(EmulatorRuntimeStatus(
+                        programCounter: state.programCounter,
+                        cycles: state.cycles,
+                        executedInstructions: executedInstructions,
+                        shutdown: false,
+                        failureCode: nil
+                    ))
+                    nextStatusTime = now + Self.statusInterval
+                } else if now >= nextStatusTime {
+                    publish(EmulatorRuntimeStatus(
+                        programCounter: state.programCounter,
+                        cycles: state.cycles,
+                        executedInstructions: executedInstructions,
+                        shutdown: true,
+                        failureCode: nil
+                    ))
+                    nextStatusTime = now + Self.statusInterval
+                }
+                Thread.sleep(forTimeInterval: 0.001)
+                continue
+            }
+
             var lastResult = HPEmu48LegacyStepResult()
             var coreStatus = HPEmu48LegacyStatusOK
             for _ in 0..<Self.batchSize {
@@ -140,13 +198,14 @@ private final class Emu48Worker: @unchecked Sendable {
 
             hpemu48_legacy_probe_copy_state(&state)
             let now = ProcessInfo.processInfo.systemUptime
-            let stopped = coreStatus != HPEmu48LegacyStatusOK || lastResult.shutdown != 0
-            if now >= nextStatusTime || stopped {
+            let stopped = coreStatus != HPEmu48LegacyStatusOK
+            let enteredShutdown = coreStatus == HPEmu48LegacyStatusOK && state.shutdown != 0
+            if now >= nextStatusTime || stopped || enteredShutdown {
                 publish(EmulatorRuntimeStatus(
                     programCounter: state.programCounter,
                     cycles: state.cycles,
                     executedInstructions: executedInstructions,
-                    shutdown: lastResult.shutdown != 0,
+                    shutdown: state.shutdown != 0,
                     failureCode: coreStatus == HPEmu48LegacyStatusOK
                         ? nil
                         : Int32(coreStatus.rawValue)
@@ -163,8 +222,15 @@ private final class Emu48Worker: @unchecked Sendable {
                 break
             }
 
-            let emulatedSeconds = Double(state.cycles &- initialCycles) / Self.cyclesPerSecond
-            let hostSeconds = ProcessInfo.processInfo.systemUptime - hostStart
+            if enteredShutdown {
+                sleeping = true
+                idleHostTime = now
+                idleCycleFraction = 0
+                continue
+            }
+
+            let emulatedSeconds = Double(state.cycles &- pacingCycles) / Self.cyclesPerSecond
+            let hostSeconds = ProcessInfo.processInfo.systemUptime - pacingHostStart
             let pacingDelay = min(max(emulatedSeconds - hostSeconds, 0), 0.01)
             Thread.sleep(forTimeInterval: max(pacingDelay, 0.001))
         }

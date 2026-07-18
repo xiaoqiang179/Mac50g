@@ -175,6 +175,91 @@ final class Emu48LegacyCoreTests: XCTestCase {
         XCTAssertEqual(state.shutdown, 0)
     }
 
+    func testIdleTimerWakeResumesWithoutExecutingAnOpcode() {
+        var timer2 = [UInt8](repeating: 0, count: 8)
+        var timer2Control: [UInt8] = [5]
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(0x38, &timer2, 8),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(0x2F, &timer2Control, 1),
+            HPEmu48LegacyStatusOK
+        )
+        var state = execute([8, 0, 0xB, 0, 1])
+        XCTAssertEqual(state.shutdown, 1)
+
+        var idle = HPEmu48LegacyIdleResult()
+        XCTAssertEqual(
+            hpemu48_legacy_idle(657, &idle),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(idle.woke, 0)
+        XCTAssertEqual(idle.shutdown, 1)
+        XCTAssertEqual(idle.programCounter, 5)
+
+        XCTAssertEqual(
+            hpemu48_legacy_idle(1, &idle),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(idle.woke, 1)
+        XCTAssertEqual(idle.interruptTaken, 0)
+        XCTAssertEqual(idle.shutdown, 0)
+        XCTAssertEqual(idle.programCounter, 5)
+        hpemu48_legacy_probe_copy_state(&state)
+        XCTAssertEqual(state.cycles, 6)
+        XCTAssertEqual(state.programCounter, 5)
+        XCTAssertEqual(state.shutdown, 0)
+    }
+
+    func testIdleTimerInterruptIsTakenBeforeNextOpcode() {
+        var timer2 = [UInt8](repeating: 0, count: 8)
+        var timer2Control: [UInt8] = [7]
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(0x38, &timer2, 8),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(0x2F, &timer2Control, 1),
+            HPEmu48LegacyStatusOK
+        )
+        _ = execute([8, 0, 0xB, 0, 1])
+
+        var idle = HPEmu48LegacyIdleResult()
+        XCTAssertEqual(
+            hpemu48_legacy_idle(664, &idle),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(idle.woke, 1)
+        XCTAssertEqual(idle.interruptTaken, 1)
+        XCTAssertEqual(idle.shutdown, 0)
+        XCTAssertEqual(idle.programCounter, 0xF)
+
+        var state = HPEmu48LegacyProbeState()
+        hpemu48_legacy_probe_copy_state(&state)
+        XCTAssertEqual(state.programCounter, 0xF)
+        XCTAssertEqual(state.returnStackPointer, 1)
+        XCTAssertEqual(state.returnStack.0, 5)
+        XCTAssertEqual(state.cycles, 6)
+    }
+
+    func testIdleRejectsInvalidArgumentsAndRunningCPU() {
+        var idle = HPEmu48LegacyIdleResult()
+        XCTAssertEqual(
+            hpemu48_legacy_idle(1, &idle),
+            HPEmu48LegacyStatusInvalidArgument
+        )
+        _ = execute([8, 0, 0xB, 0, 1])
+        XCTAssertEqual(
+            hpemu48_legacy_idle(0, &idle),
+            HPEmu48LegacyStatusInvalidArgument
+        )
+        XCTAssertEqual(
+            hpemu48_legacy_idle(1, nil),
+            HPEmu48LegacyStatusInvalidArgument
+        )
+    }
+
     func testAppleBUSCCClampsHeaderDisplayLines() {
         _ = execute([3, 1, 2, 3])
         var state = execute([8, 0, 0xB, 3, 3])
@@ -721,5 +806,67 @@ final class Emu48LegacyCoreTests: XCTestCase {
             }
         }
         XCTAssertTrue(matched, "未在预期步数内执行到 HP50g ROM 的首个 BUSCC")
+    }
+
+    func testRepositoryROMWakesFromFirstShutdownWithoutExecutingOpcodes() throws {
+        let repositoryRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let romURL = repositoryRoot
+            .appendingPathComponent("emu48")
+            .appendingPathComponent("hp4950emurom")
+            .appendingPathComponent("rom.49g")
+        guard FileManager.default.fileExists(atPath: romURL.path) else {
+            throw XCTSkip("A local HP 50g ROM is required for this integration test")
+        }
+        let packedROM = try Data(contentsOf: romURL, options: [.mappedIfSafe])
+        XCTAssertEqual(
+            packedROM.withUnsafeBytes {
+                hpemu48_legacy_load_packed_rom(
+                    $0.bindMemory(to: UInt8.self).baseAddress,
+                    $0.count
+                )
+            },
+            HPEmu48LegacyStatusOK
+        )
+        defer { hpemu48_legacy_unload_rom() }
+
+        var result = HPEmu48LegacyStepResult()
+        for _ in 0..<125_721 {
+            XCTAssertEqual(hpemu48_legacy_step(&result), HPEmu48LegacyStatusOK)
+        }
+        XCTAssertEqual(result.programCounter, 0x017E7)
+        XCTAssertEqual(result.nextProgramCounter, 0x017EA)
+        XCTAssertEqual(result.cycleDelta, 6)
+        XCTAssertEqual(result.shutdown, 1)
+
+        var state = HPEmu48LegacyProbeState()
+        hpemu48_legacy_probe_copy_state(&state)
+        XCTAssertEqual(state.cycles, 1_968_727)
+        XCTAssertEqual(state.programCounter, 0x017EA)
+        XCTAssertEqual(state.shutdown, 1)
+
+        var idle = HPEmu48LegacyIdleResult()
+        XCTAssertEqual(
+            hpemu48_legacy_idle(749_660, &idle),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(idle.woke, 0)
+        XCTAssertEqual(idle.shutdown, 1)
+        XCTAssertEqual(idle.programCounter, 0x017EA)
+        XCTAssertEqual(
+            hpemu48_legacy_idle(1, &idle),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(idle.woke, 1)
+        XCTAssertEqual(idle.interruptTaken, 0)
+        XCTAssertEqual(idle.shutdown, 0)
+        XCTAssertEqual(idle.programCounter, 0x017EA)
+
+        hpemu48_legacy_probe_copy_state(&state)
+        XCTAssertEqual(state.cycles, 1_968_727)
+        XCTAssertEqual(state.programCounter, 0x017EA)
+        XCTAssertEqual(state.shutdown, 0)
     }
 }

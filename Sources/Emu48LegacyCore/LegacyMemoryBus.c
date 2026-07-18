@@ -26,6 +26,20 @@ extern void WriteIO(BYTE *source, DWORD offset, DWORD count);
 
 static BYTE hpemu48_open_bus(DWORD address);
 
+BOOL hpemu48_legacy_service_pending_interrupt(void) {
+    if (!Chipset.SoftInt) {
+        return FALSE;
+    }
+    Chipset.SoftInt = FALSE;
+    if (!Chipset.inte) {
+        return FALSE;
+    }
+    Chipset.inte = FALSE;
+    rstkpush(Chipset.pc);
+    Chipset.pc = 0xF;
+    return TRUE;
+}
+
 static BYTE hpemu48_read_rom(DWORD address) {
     if (gROM == NULL || gROMNibbleCount == 0) {
         return hpemu48_open_bus(address);
@@ -144,6 +158,13 @@ HPEmu48LegacyStatus hpemu48_legacy_step(HPEmu48LegacyStepResult *result) {
         return HPEmu48LegacyStatusROMNotLoaded;
     }
 
+    if (Chipset.Shutdn) {
+        result->programCounter = Chipset.pc & HPEmu48AddressMask;
+        result->nextProgramCounter = result->programCounter;
+        result->shutdown = 1;
+        return HPEmu48LegacyStatusOK;
+    }
+
     BYTE instructionWindow[21];
     const DWORD programCounter = Chipset.pc & HPEmu48AddressMask;
     const uint64_t cyclesBefore = Chipset.cycles;
@@ -153,14 +174,7 @@ HPEmu48LegacyStatus hpemu48_legacy_step(HPEmu48LegacyStepResult *result) {
     EvalOpcode(instructionWindow);
     hpemu48_legacy_timers_advance();
 
-    if (Chipset.SoftInt) {
-        Chipset.SoftInt = FALSE;
-        if (Chipset.inte) {
-            Chipset.inte = FALSE;
-            rstkpush(Chipset.pc);
-            Chipset.pc = 0xF;
-        }
-    }
+    (void)hpemu48_legacy_service_pending_interrupt();
 
     result->cycleDelta = Chipset.cycles - cyclesBefore;
     result->programCounter = programCounter;

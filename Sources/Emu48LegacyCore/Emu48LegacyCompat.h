@@ -50,5 +50,6 @@ void SoundOut(CHIPSET *chipset, WORD output);
 void ScanKeyboard(BOOL active, BOOL reset);
 void UpdateKdnBit(void);
 enum MMUMAP MapData(DWORD address);
+BOOL hpemu48_legacy_service_pending_interrupt(void);
 
 #endif
