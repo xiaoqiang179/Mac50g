@@ -82,6 +82,29 @@ final class LegacyPortMemoryTests: XCTestCase {
         XCTAssertEqual(status, HPEmu48LegacyStatusOK, file: file, line: line)
     }
 
+    private func read(
+        at address: UInt32,
+        count: Int,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) -> [UInt8] {
+        var nibbles = [UInt8](repeating: 0xFF, count: count)
+        let status = nibbles.withUnsafeMutableBufferPointer {
+            hpemu48_legacy_probe_read_memory(address, $0.baseAddress, $0.count)
+        }
+        XCTAssertEqual(status, HPEmu48LegacyStatusOK, file: file, line: line)
+        return nibbles
+    }
+
+    private func crc16(
+        after nibbles: [UInt8],
+        startingAt initialValue: UInt16 = 0
+    ) -> UInt16 {
+        nibbles.reduce(initialValue) { crc, nibble in
+            (crc >> 4) ^ (((crc ^ UInt16(nibble)) & 0x0F) * 0x1081)
+        }
+    }
+
     func testPort1HonorsPresenceAndWriteProtectionWithoutFallingThrough() {
         configure(HPEmu48LegacyModulePort1, basePage: 0x20, sizeMask: 0x00)
         setCardsStatus(CardStatus.allPresentAndWriteable)
@@ -222,5 +245,62 @@ final class LegacyPortMemoryTests: XCTestCase {
             hpemu48_legacy_probe_peek_memory(0, nil, 1),
             HPEmu48LegacyStatusInvalidArgument
         )
+    }
+
+    func testBankSelectPeekDoesNotChangeTheROMBankLatch() {
+        configure(HPEmu48LegacyModuleBankSelect, basePage: 0x20, sizeMask: 0x00)
+
+        var before = HPEmu48LegacyProbeState()
+        hpemu48_legacy_probe_copy_state(&before)
+        XCTAssertEqual(peek(at: 0x20020, count: 4), [0x0D, 0x0E, 0x0D, 0x0E])
+
+        var after = HPEmu48LegacyProbeState()
+        hpemu48_legacy_probe_copy_state(&after)
+        XCTAssertEqual(after.romBankAddress, before.romBankAddress)
+    }
+
+    func testBankSelectReadLatchesEndOffsetAndUpdatesCRCWithOpenBusNibbles() {
+        configure(HPEmu48LegacyModuleBankSelect, basePage: 0x20, sizeMask: 0x00)
+
+        let nibbles = read(at: 0x20020, count: 4)
+        XCTAssertEqual(nibbles, [0x0D, 0x0E, 0x0D, 0x0E])
+
+        var state = HPEmu48LegacyProbeState()
+        hpemu48_legacy_probe_copy_state(&state)
+        XCTAssertEqual(
+            state.romBankAddress,
+            0x24,
+            "Q BS reads must latch the page offset immediately after the read range"
+        )
+
+        var timerState = HPEmu48LegacyTimerState()
+        hpemu48_legacy_copy_timer_state(&timerState)
+        XCTAssertEqual(timerState.crc, crc16(after: nibbles))
+    }
+
+    func testBankSelectLatchSelectsPhysicalBanksForBothROMViews() {
+        let packedBytesPerBank = 0x20000
+        var packedROM: [UInt8] = []
+        packedROM.reserveCapacity(packedBytesPerBank * 4)
+        for bank in UInt8(0)..<4 {
+            let packedNibble = bank | (bank << 4)
+            packedROM.append(
+                contentsOf: repeatElement(packedNibble, count: packedBytesPerBank)
+            )
+        }
+        XCTAssertEqual(
+            packedROM.withUnsafeBufferPointer {
+                hpemu48_legacy_load_packed_rom($0.baseAddress, $0.count)
+            },
+            HPEmu48LegacyStatusOK
+        )
+        configure(HPEmu48LegacyModuleBankSelect, basePage: 0x20, sizeMask: 0x00)
+
+        _ = read(at: 0x20020, count: 4)
+
+        // Bank_FF 0x24 becomes latch 0x12. The low ROM view selects its high
+        // nibble (bank 1), while the 0x40000 view selects its low nibble (bank 2).
+        XCTAssertEqual(peek(at: 0x00000, count: 1), [0x01])
+        XCTAssertEqual(peek(at: 0x40000, count: 1), [0x02])
     }
 }

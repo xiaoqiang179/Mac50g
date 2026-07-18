@@ -145,6 +145,11 @@ HPEmu48LegacyStatus hpemu48_legacy_probe_peek_memory(
     uint8_t *nibbles,
     size_t count
 );
+HPEmu48LegacyStatus hpemu48_legacy_probe_read_memory(
+    uint32_t address,
+    uint8_t *nibbles,
+    size_t count
+);
 HPEmu48LegacyStatus hpemu48_legacy_probe_write_memory(
     uint32_t address,
     const uint8_t *nibbles,

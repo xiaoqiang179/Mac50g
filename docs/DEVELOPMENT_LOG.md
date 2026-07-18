@@ -1601,3 +1601,52 @@ ABI 与状态模型：
 
 - 分开实现 BS 读取锁存与 BS 写入锁存，并为每项建立 Bank_FF、ROM bank、开放
   总线和 CRC 的精确测试。
+
+## 2026-07-19 — 记录 0046 — Q 机型 BS 读取锁存
+
+目的：
+
+- 恢复 Emu48 Plus 中 Q 型 bank switcher 的读取锁存，让真实内存读取能够改变
+  `Bank_FF` 并影响后续两个 ROM view，同时保持无副作用窥视语义。
+- 本切片只包含 BS 读取；写锁存、Flash window 和 I28F160 状态机继续独立实施。
+
+实现语义：
+
+- `Npeek` 命中 BS 时只返回开放总线，偶地址为 `0xD`、奇地址为 `0xE`；不会修改
+  `Bank_FF`，也不会更新 CRC。
+- `Nread` 按 4K nibble 页处理：`v = address & 0xFFF`，
+  `c = min(remaining, 0x1000 - v)`；每个 BS 页块只执行一次 `RomSwitch(v + c)`。
+  锁存值是页内访问末端的下一地址，不是绝对地址，也不是 `v + c - 1`，并保留
+  `0x1000` 而不截断到 12 位。
+- 每个 BS 页块仍返回 D/E 开放总线，并按返回顺序逐 nibble 更新硬件 CRC；页块
+  完成后地址按 20 位回绕并重新执行 `MapData`，因此跨页和 `0xFFFFF → 0` 行为
+  保持原版分块边界。
+- 新增带读取副作用的 memory probe API，与 peek 共用 ROM 生命周期、20 位地址、
+  空缓冲区和长度校验；测试可分别观察有/无副作用路径。
+
+验证：
+
+- `swift test --filter LegacyPortMemoryTests` 通过 10 项专项测试，0 失败。
+- 完整 `swift test` 通过 60 项测试，0 失败；真实 HP50g ROM 的现有启动与定时器
+  精确基线保持不变。
+- 新增测试锁定：BS peek 返回 D/E 且不改变 `Bank_FF`；从页内偏移 `0x20` 读取
+  4 nibble 后精确锁存 `0x24`，返回 `[D,E,D,E]` 并得到逐 nibble 参考 CRC；
+  `Bank_FF=0x24` 形成 latch `0x12` 后，逻辑 `0x00000` 和 `0x40000` 两个 ROM
+  view 分别选中物理 bank 1 与 bank 2。
+
+边界：
+
+- BS 写入当前仍只丢弃数据，不执行默认可写或写禁用时的奇偶地址锁存规则；不能
+  称为完整 bank switcher。
+- 本切片未新增 Flash 读取、Flash 编程/擦除、Q `LCR.LED` window、d0 显示双页
+  overlay、Apple/Q BUSCC 或 LCD 行为。
+- 60 项通过只证明当前确定性切片和既有基线未回归，不代表 HP50g 已完成冷启动。
+
+结果：
+
+- Q 型 BS 读取锁存、开放总线、CRC 和 ROM view 选择通过验收。
+
+下一步：
+
+- 实现 BS 写入锁存：默认可写时锁存 `v+c-1`，写禁用时精确恢复奇偶周期规则，
+  并继续保持写入数据不落入任何 RAM/ROM backing。
