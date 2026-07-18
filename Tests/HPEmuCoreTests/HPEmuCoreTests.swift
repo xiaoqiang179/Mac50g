@@ -843,7 +843,77 @@ final class HPEmuCoreTests: XCTestCase {
         )
     }
 
-    func testRepositoryROMExecutesBootGoto() throws {
+    func testRelativeGosubLongMatchesEmu48AndPushesReturnAddress() throws {
+        let cases: [([UInt8], UInt32)] = [
+            ([8, 0xE, 0, 0, 0, 0], 0x00006),
+            ([8, 0xE, 0xF, 0xF, 0xF, 0xF], 0x00005),
+            ([8, 0xE, 0, 0, 0, 0x8], 0xF8006),
+            ([8, 0xE, 0xF, 0xF, 0xF, 0x7], 0x08005)
+        ]
+
+        for (nibbles, expectedProgramCounter) in cases {
+            let (state, results) = try executeProgram(
+                nibbles: nibbles,
+                stepCount: 1
+            )
+            let result = try XCTUnwrap(results.first)
+            XCTAssertEqual(state.programCounter, expectedProgramCounter)
+            XCTAssertEqual(state.cycles, 14)
+            XCTAssertEqual(state.returnStackPointer, 1)
+            XCTAssertEqual(state.returnStack.0, 6)
+            XCTAssertEqual(state.nibblePointer, 0)
+            XCTAssertFalse(state.carry)
+            XCTAssertFalse(state.decimalMode)
+            XCTAssertEqual(result.programCounter, 0)
+            XCTAssertEqual(result.opcodePrefix, 8)
+            XCTAssertEqual(result.cycleDelta, 14)
+            XCTAssertEqual(result.instructionNibbleCount, 6)
+        }
+    }
+
+    func testRelativeGosubLongUsesEightEntryCircularReturnStack() throws {
+        let instruction: [UInt8] = [8, 0xE, 0, 0, 0, 0]
+        let (state, results) = try executeProgram(
+            nibbles: Array(repeating: instruction, count: 9).flatMap { $0 },
+            stepCount: 9
+        )
+
+        XCTAssertEqual(state.programCounter, 54)
+        XCTAssertEqual(state.cycles, 126)
+        XCTAssertEqual(state.returnStackPointer, 1)
+        XCTAssertEqual(state.returnStack.0, 54)
+        XCTAssertEqual(state.returnStack.1, 12)
+        XCTAssertEqual(state.returnStack.2, 18)
+        XCTAssertEqual(state.returnStack.3, 24)
+        XCTAssertEqual(state.returnStack.4, 30)
+        XCTAssertEqual(state.returnStack.5, 36)
+        XCTAssertEqual(state.returnStack.6, 42)
+        XCTAssertEqual(state.returnStack.7, 48)
+        XCTAssertEqual(results.map(\.programCounter), [0, 6, 12, 18, 24, 30, 36, 42, 48])
+        XCTAssertTrue(results.allSatisfy { $0.cycleDelta == 14 })
+        XCTAssertTrue(results.allSatisfy { $0.instructionNibbleCount == 6 })
+    }
+
+    func testRelativeGosubLongPreservesUnmaskedReturnAddressAtPCWrap() throws {
+        var nibbles = [UInt8](repeating: 0, count: 32)
+        nibbles.replaceSubrange(0..<4, with: [6, 9, 0xF, 0xF])
+        nibbles.replaceSubrange(26..<32, with: [8, 0xE, 0, 0, 0, 0])
+
+        let (state, results) = try executeProgram(
+            nibbles: nibbles,
+            stepCount: 2
+        )
+
+        XCTAssertEqual(state.programCounter, 0)
+        XCTAssertEqual(state.cycles, 25)
+        XCTAssertEqual(state.returnStackPointer, 1)
+        XCTAssertEqual(state.returnStack.0, 0x100000)
+        XCTAssertEqual(results.map(\.programCounter), [0, 0xFFFFA])
+        XCTAssertEqual(results.map(\.cycleDelta), [11, 14])
+        XCTAssertEqual(results.map(\.instructionNibbleCount), [4, 6])
+    }
+
+    func testRepositoryROMExecutesBootControlFlowPrefix() throws {
         let repositoryRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
@@ -903,12 +973,42 @@ final class HPEmuCoreTests: XCTestCase {
         )
         XCTAssertEqual(nextInstruction, [8, 0xE, 0xA, 2, 1, 0])
 
+        var gosubResult = HPEmuStepResult()
+        XCTAssertEqual(hpemu_machine_step(machine, &gosubResult), HPEmuStatusOK)
+        XCTAssertEqual(gosubResult.programCounter, 0x1F)
+        XCTAssertEqual(gosubResult.opcodePrefix, 8)
+        XCTAssertEqual(gosubResult.cycleDelta, 14)
+        XCTAssertEqual(gosubResult.instructionNibbleCount, 6)
+
+        XCTAssertEqual(
+            hpemu_machine_copy_cpu_state(machine, &state),
+            HPEmuStatusOK
+        )
+        XCTAssertEqual(state.programCounter, 0x14F)
+        XCTAssertEqual(state.cycles, 25)
+        XCTAssertEqual(state.returnStackPointer, 1)
+        XCTAssertEqual(state.returnStack.0, 0x25)
+
+        var resetInstruction = [UInt8](repeating: 0, count: 3)
+        XCTAssertEqual(
+            resetInstruction.withUnsafeMutableBufferPointer {
+                hpemu_machine_fetch_rom_nibbles(
+                    machine,
+                    0x14F,
+                    $0.baseAddress,
+                    $0.count
+                )
+            },
+            HPEmuStatusOK
+        )
+        XCTAssertEqual(resetInstruction, [8, 0, 0xA])
+
         var nextResult = HPEmuStepResult()
         XCTAssertEqual(
             hpemu_machine_step(machine, &nextResult),
             HPEmuStatusNotImplemented
         )
-        XCTAssertEqual(nextResult.programCounter, 0x1F)
+        XCTAssertEqual(nextResult.programCounter, 0x14F)
         XCTAssertEqual(nextResult.opcodePrefix, 8)
         XCTAssertEqual(nextResult.instructionNibbleCount, 0)
 
@@ -917,8 +1017,10 @@ final class HPEmuCoreTests: XCTestCase {
             hpemu_machine_copy_cpu_state(machine, &unchangedState),
             HPEmuStatusOK
         )
-        XCTAssertEqual(unchangedState.programCounter, 0x1F)
-        XCTAssertEqual(unchangedState.cycles, 11)
+        XCTAssertEqual(unchangedState.programCounter, 0x14F)
+        XCTAssertEqual(unchangedState.cycles, 25)
+        XCTAssertEqual(unchangedState.returnStackPointer, 1)
+        XCTAssertEqual(unchangedState.returnStack.0, 0x25)
     }
 
     func testNibblePackingUsesLeastSignificantNibbleFirst() {
