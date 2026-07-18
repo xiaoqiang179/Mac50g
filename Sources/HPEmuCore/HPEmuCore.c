@@ -106,6 +106,26 @@ static HPEmuStatus hpemu_execute_decrement_nibble_pointer(
     return HPEmuStatusOK;
 }
 
+static HPEmuStatus hpemu_execute_relative_goto(
+    HPEmuMachine *machine,
+    const uint8_t *instructionWindow,
+    HPEmuStepResult *result
+) {
+    const uint32_t rawDisplacement =
+        (uint32_t)instructionWindow[1] |
+        ((uint32_t)instructionWindow[2] << 4) |
+        ((uint32_t)instructionWindow[3] << 8);
+    const int32_t displacement = (rawDisplacement & 0x800) != 0
+        ? (int32_t)rawDisplacement - 0x1000
+        : (int32_t)rawDisplacement;
+    machine->cpu.programCounter =
+        (uint32_t)((int32_t)machine->cpu.programCounter + 1 + displacement) &
+        HPEmuSaturnAddressMask;
+    machine->cpu.cycles += 11;
+    result->instructionNibbleCount = 4;
+    return HPEmuStatusOK;
+}
+
 static const HPEmuInstructionHandler kHPEmuZeroInstructionHandlers[16] = {
     [0x4] = hpemu_execute_set_hex_mode,
     [0x5] = hpemu_execute_set_decimal_mode,
@@ -131,7 +151,9 @@ static const HPEmuInstructionHandler kHPEmuRootInstructionHandlers[16] = {
     NULL,
     hpemu_execute_set_nibble_pointer,
     NULL,
-    NULL, NULL, NULL, NULL,
+    NULL, NULL,
+    hpemu_execute_relative_goto,
+    NULL,
     NULL, NULL, NULL, NULL,
     NULL, NULL, NULL, NULL
 };
