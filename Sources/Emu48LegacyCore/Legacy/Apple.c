@@ -20,6 +20,17 @@
 
 extern UINT nCurrentClass;
 
+/* RPL2 / LOOP2: normal RPL loop while preserving carry. */
+VOID o80B00(VOID)
+{
+    BYTE target[5];
+
+    Nread(w.A, w.d0, 5);
+    w.d0 = (w.d0 + 5) & 0xFFFFF;
+    Nread(target, Npack(w.A, 5), 5);
+    w.pc = Npack(target, 5);
+}
+
 VOID o80BExt(LPBYTE I)
 {
     w.pc += 2;

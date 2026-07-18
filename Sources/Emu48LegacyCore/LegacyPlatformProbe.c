@@ -208,5 +208,3 @@ size_t hpemu48_legacy_drain_audio_edges(
     pthread_mutex_unlock(&gAudioEdgeLock);
     return count;
 }
-
-void o80B00(void) {}

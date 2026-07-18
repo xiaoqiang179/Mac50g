@@ -2563,3 +2563,40 @@ macOS keyCode：
 
 - 为键帽增加左右 Shift 与 Alpha 副功能图例，再补充完整面板的 AppKit 布局和
   辅助功能自动化测试。
+
+## 2026-07-19 — 记录 0068 — 恢复 Q 型 RPL2 循环跳转
+
+目的：
+
+- 修复真实 HP50g ROM 显示“Recovering Memory”后看似持续运行、实际反复执行
+  同一 opcode 的启动卡死。
+
+诊断：
+
+- Q 型 `81B1` opcode 已按 Emu48 增加 48 cycles 并调用 `o80B00`，但迁移宿主
+  仍把 `o80B00` 留作空桩。
+- 空桩不更新 PC，因此 worker 的 cycles 和 executed instructions 持续增长，
+  状态仍显示 `CORE RUNNING`，LCD 却永久停留在恢复内存画面。
+
+实现：
+
+- 从 Emu48 Plus `APPLE.C` 机械迁移 RPL2/LOOP2：从 D0 读取五个 nibble 到 A，
+  将 D0 增加 5，再从 A 指向的地址读取五个 nibble 作为新 PC。
+- 删除平台探针中的同名空桩，使原版 `Opcodes.c` 的 Q 型 `81B1` 直接进入真实
+  RPL 循环跳转。
+
+验证：
+
+- 新增合成 ROM 回归测试：D0 读取到地址 5，地址 5 保存 `0xEDCBA`，执行
+  `81B1` 后断言 PC=`0xEDCBA`、cycles=48，且 A 保存读取到的五个 nibble。
+- 完整 Swift 6 测试、真实 ROM 启动和 AppKit LCD 观察在提交前重新执行。
+
+结果：
+
+- Q 型 RPL2 不再原地重复 opcode，真实 ROM 可以越过造成“Recovering Memory”
+  假卡死的确定性 CPU 边界。
+
+下一步：
+
+- 继续观察恢复流程首次进入的 I28F160 Flash 命令，并按 Emu48 写状态机补齐
+  查询、编程、写缓冲和擦除语义。
