@@ -12,6 +12,11 @@ let package = Package(
     ],
     targets: [
         .target(
+            name: "Emu48LegacyCore",
+            path: "Sources/Emu48LegacyCore",
+            publicHeadersPath: "include"
+        ),
+        .target(
             name: "HPEmuCore",
             publicHeadersPath: "include"
         ),
