@@ -1,5 +1,6 @@
 #include "Emu48LegacyCompat.h"
 #include "Emu48LegacyCore.h"
+#include "Legacy/IO.h"
 #include "Legacy/Opcodes.h"
 #include "Legacy/Ops.h"
 
@@ -7,19 +8,28 @@ enum {
     HPEmu48AddressMask = 0xFFFFF,
     HPEmu48ROMViewSelectBit = 0x40000,
     HPEmu48ROMBankNibbleCount = 0x40000,
-    HPEmu48Port0NibbleCount = 256 * 2 * 1024
+    HPEmu48Port0NibbleCount = 256 * 2 * 1024,
+    HPEmu48Port1NibbleCount = 128 * 2 * 1024,
+    HPEmu48Port2NibbleCount = 128 * 2 * 1024
 };
 
 static BYTE *gROM;
 static size_t gROMNibbleCount;
 static BYTE *gPort0;
+static BYTE *gPort1;
+static BYTE *gPort2;
 
 extern void EvalOpcode(LPBYTE instructionWindow);
 extern void hpemu48_legacy_timers_advance(void);
 extern void ReadIO(BYTE *destination, DWORD offset, DWORD count, BOOL update);
 extern void WriteIO(BYTE *source, DWORD offset, DWORD count);
 
+static BYTE hpemu48_open_bus(DWORD address);
+
 static BYTE hpemu48_read_rom(DWORD address) {
+    if (gROM == NULL || gROMNibbleCount == 0) {
+        return hpemu48_open_bus(address);
+    }
     const DWORD latch = (Chipset.Bank_FF >> 1) & 0x3F;
     const size_t bank = (address & HPEmu48ROMViewSelectBit) != 0
         ? (size_t)(latch & 0x0F)
@@ -32,6 +42,28 @@ static BYTE hpemu48_read_rom(DWORD address) {
 
 static size_t hpemu48_port0_index(DWORD address) {
     return address & (HPEmu48Port0NibbleCount - 1);
+}
+
+static size_t hpemu48_port1_index(DWORD address) {
+    return address & (HPEmu48Port1NibbleCount - 1);
+}
+
+static size_t hpemu48_port2_index(DWORD address) {
+    return address & (HPEmu48Port2NibbleCount - 1);
+}
+
+static BYTE hpemu48_open_bus(DWORD address) {
+    return (address & 1) != 0 ? 0x0E : 0x0D;
+}
+
+void hpemu48_legacy_restore_loaded_storage_metadata(void) {
+    if (gROM == NULL) {
+        return;
+    }
+    Chipset.Port0Size = 256;
+    Chipset.Port1Size = 128;
+    Chipset.Port2Size = 128;
+    Chipset.cards_status = 0x0F;
 }
 
 HPEmu48LegacyStatus hpemu48_legacy_load_packed_rom(
@@ -53,6 +85,19 @@ HPEmu48LegacyStatus hpemu48_legacy_load_packed_rom(
         free(expanded);
         return HPEmu48LegacyStatusOutOfMemory;
     }
+    BYTE *port1 = calloc(HPEmu48Port1NibbleCount, sizeof(BYTE));
+    if (port1 == NULL) {
+        free(port0);
+        free(expanded);
+        return HPEmu48LegacyStatusOutOfMemory;
+    }
+    BYTE *port2 = calloc(HPEmu48Port2NibbleCount, sizeof(BYTE));
+    if (port2 == NULL) {
+        free(port1);
+        free(port0);
+        free(expanded);
+        return HPEmu48LegacyStatusOutOfMemory;
+    }
 
     for (size_t index = 0; index < byteCount; ++index) {
         expanded[index * 2] = bytes[index] & 0x0F;
@@ -61,22 +106,27 @@ HPEmu48LegacyStatus hpemu48_legacy_load_packed_rom(
 
     free(gROM);
     free(gPort0);
+    free(gPort1);
+    free(gPort2);
     gROM = expanded;
     gROMNibbleCount = byteCount * 2;
     gPort0 = port0;
+    gPort1 = port1;
+    gPort2 = port2;
     hpemu48_legacy_probe_reset();
-    Chipset.Port0Size = 256;
-    Chipset.Port1Size = 128;
-    Chipset.Port2Size = 128;
-    Chipset.cards_status = 0x0F;
+    hpemu48_legacy_restore_loaded_storage_metadata();
     return HPEmu48LegacyStatusOK;
 }
 
 void hpemu48_legacy_unload_rom(void) {
     free(gROM);
     free(gPort0);
+    free(gPort1);
+    free(gPort2);
     gROM = NULL;
     gPort0 = NULL;
+    gPort1 = NULL;
+    gPort2 = NULL;
     gROMNibbleCount = 0;
     hpemu48_legacy_probe_reset();
 }
@@ -125,6 +175,18 @@ enum MMUMAP MapData(DWORD address) {
         (((page ^ Chipset.P0Base) & (BYTE)~Chipset.P0Size) == 0)) {
         return M_RAM;
     }
+    if (Chipset.P1Cfig &&
+        (((page ^ Chipset.P1Base) & (BYTE)~Chipset.P1Size) == 0)) {
+        return M_P1;
+    }
+    if (Chipset.BSCfig &&
+        (((page ^ Chipset.BSBase) & (BYTE)~Chipset.BSSize) == 0)) {
+        return M_BS;
+    }
+    if (Chipset.P2Cfig &&
+        (((page ^ Chipset.P2Base) & (BYTE)~Chipset.P2Size) == 0)) {
+        return M_P2;
+    }
     return M_ROM;
 }
 
@@ -136,7 +198,23 @@ void Npeek(BYTE *destination, DWORD address, UINT count) {
             ReadIO(&destination[index], current & 0x3F, 1, FALSE);
             break;
         case M_RAM:
-            destination[index] = gPort0[hpemu48_port0_index(current)];
+            destination[index] = gPort0 != NULL
+                ? gPort0[hpemu48_port0_index(current)]
+                : hpemu48_open_bus(current);
+            break;
+        case M_P1:
+            destination[index] = gPort1 != NULL &&
+                    (Chipset.cards_status & P2C) != 0
+                ? gPort1[hpemu48_port1_index(current)]
+                : hpemu48_open_bus(current);
+            break;
+        case M_P2:
+            destination[index] = gPort2 != NULL
+                ? gPort2[hpemu48_port2_index(current)]
+                : hpemu48_open_bus(current);
+            break;
+        case M_BS:
+            destination[index] = hpemu48_open_bus(current);
             break;
         default:
             destination[index] = hpemu48_read_rom(current);
@@ -156,7 +234,20 @@ void Nread(BYTE *destination, DWORD address, UINT count) {
                 continue;
             }
         } else if (mapping == M_RAM) {
-            destination[index] = gPort0[hpemu48_port0_index(current)];
+            destination[index] = gPort0 != NULL
+                ? gPort0[hpemu48_port0_index(current)]
+                : hpemu48_open_bus(current);
+        } else if (mapping == M_P1) {
+            destination[index] = gPort1 != NULL &&
+                    (Chipset.cards_status & P2C) != 0
+                ? gPort1[hpemu48_port1_index(current)]
+                : hpemu48_open_bus(current);
+        } else if (mapping == M_P2) {
+            destination[index] = gPort2 != NULL
+                ? gPort2[hpemu48_port2_index(current)]
+                : hpemu48_open_bus(current);
+        } else if (mapping == M_BS) {
+            destination[index] = hpemu48_open_bus(current);
         } else {
             destination[index] = hpemu48_read_rom(current);
         }
@@ -183,7 +274,25 @@ void Nwrite(BYTE *source, DWORD address, UINT count) {
             break;
         }
         case M_RAM:
-            gPort0[hpemu48_port0_index(current)] = source[index] & 0x0F;
+            if (gPort0 != NULL) {
+                gPort0[hpemu48_port0_index(current)] = source[index] & 0x0F;
+            }
+            ++index;
+            break;
+        case M_P1:
+            if (gPort1 != NULL &&
+                (Chipset.cards_status & (P2C | P2W)) == (P2C | P2W)) {
+                gPort1[hpemu48_port1_index(current)] = source[index] & 0x0F;
+            }
+            ++index;
+            break;
+        case M_P2:
+            if (gPort2 != NULL) {
+                gPort2[hpemu48_port2_index(current)] = source[index] & 0x0F;
+            }
+            ++index;
+            break;
+        case M_BS:
             ++index;
             break;
         default:
@@ -319,4 +428,99 @@ void C_Eq_Id(void) {
         return;
     }
     memset(Chipset.C, 0, 5);
+}
+
+HPEmu48LegacyStatus hpemu48_legacy_probe_configure_module(
+    HPEmu48LegacyModule module,
+    uint8_t basePage,
+    uint8_t sizeMask
+) {
+    BOOL *addressConfigured;
+    BOOL *sizeConfigured;
+    BYTE *base;
+    BYTE *size;
+    BYTE *end;
+    switch (module) {
+    case HPEmu48LegacyModulePort0:
+        addressConfigured = &Chipset.P0Cfig;
+        sizeConfigured = &Chipset.P0Cfg2;
+        base = &Chipset.P0Base;
+        size = &Chipset.P0Size;
+        end = &Chipset.P0End;
+        break;
+    case HPEmu48LegacyModuleBankSelect:
+        addressConfigured = &Chipset.BSCfig;
+        sizeConfigured = &Chipset.BSCfg2;
+        base = &Chipset.BSBase;
+        size = &Chipset.BSSize;
+        end = &Chipset.BSEnd;
+        break;
+    case HPEmu48LegacyModulePort1:
+        addressConfigured = &Chipset.P1Cfig;
+        sizeConfigured = &Chipset.P1Cfg2;
+        base = &Chipset.P1Base;
+        size = &Chipset.P1Size;
+        end = &Chipset.P1End;
+        break;
+    case HPEmu48LegacyModulePort2:
+        addressConfigured = &Chipset.P2Cfig;
+        sizeConfigured = &Chipset.P2Cfg2;
+        base = &Chipset.P2Base;
+        size = &Chipset.P2Size;
+        end = &Chipset.P2End;
+        break;
+    default:
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+    *addressConfigured = TRUE;
+    *sizeConfigured = TRUE;
+    *base = basePage;
+    *size = sizeMask;
+    *end = (BYTE)((basePage & (BYTE)~sizeMask) + sizeMask);
+    return HPEmu48LegacyStatusOK;
+}
+
+HPEmu48LegacyStatus hpemu48_legacy_probe_set_cards_status(uint8_t status) {
+    if (status > 0x0F) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+    Chipset.cards_status = status;
+    return HPEmu48LegacyStatusOK;
+}
+
+HPEmu48LegacyStatus hpemu48_legacy_probe_peek_memory(
+    uint32_t address,
+    uint8_t *nibbles,
+    size_t count
+) {
+    if (gROM == NULL) {
+        return HPEmu48LegacyStatusROMNotLoaded;
+    }
+    if (address > HPEmu48AddressMask || nibbles == NULL || count == 0 ||
+        count > UINT32_MAX) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+    Npeek(nibbles, address, (UINT)count);
+    return HPEmu48LegacyStatusOK;
+}
+
+HPEmu48LegacyStatus hpemu48_legacy_probe_write_memory(
+    uint32_t address,
+    const uint8_t *nibbles,
+    size_t count
+) {
+    if (gROM == NULL) {
+        return HPEmu48LegacyStatusROMNotLoaded;
+    }
+    if (address > HPEmu48AddressMask || nibbles == NULL || count == 0 ||
+        count > UINT32_MAX) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+    for (size_t index = 0; index < count; ++index) {
+        if (nibbles[index] > 0x0F) {
+            return HPEmu48LegacyStatusInvalidArgument;
+        }
+    }
+    Nwrite((BYTE *)nibbles, address, (UINT)count);
+    return HPEmu48LegacyStatusOK;
 }

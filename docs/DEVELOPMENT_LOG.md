@@ -1543,3 +1543,61 @@ ABI 与状态模型：
 下一步：
 
 - 按独立小提交实现 P1/P2 backing 与内存控制器分类，再分别接通 BS bank latch。
+
+## 2026-07-19 — 记录 0045 — Q 机型 P1/P2 backing 与映射首切片
+
+目的：
+
+- 按 Emu48 Plus 的 Q 型内存控制器规则建立 P1/P2 实际存储，不再让已配置端口
+  错误回落到 ROM。
+- 只实现 P1/P2 backing、卡状态和控制器分类；BS bank latch 与 Flash window
+  保持为后续独立小功能。
+
+实现：
+
+- ROM 成功加载时同时 `calloc` P0、P1、P2；P0 为 `0x80000` nibble，P1/P2
+  各为 `0x40000` nibble。Emu48 用一个宿主字节保存一个 nibble，因此两个标称
+  128KB 的计算器端口各占 262,144 字节宿主 backing。
+- 四个新对象全部分配成功后才替换旧 ROM/P0/P1/P2；任一分配失败只释放临时
+  对象并保留旧机器。重新加载 ROM 会一致清零三个 RAM，卸载会释放并置空全部
+  backing，重复卸载保持安全。
+- 公共 probe reset 继续清 CPU/MMU 状态，但已加载机器会恢复 Q 型
+  `Port0Size=256`、`Port1Size=128`、`Port2Size=128` 和 `cards_status=0x0F`；
+  RAM backing 内容不因 CPU reset 丢失。
+- `MapData` 恢复非 S 机型优先级 `I/O > P0 > P1 > BS > P2 > ROM`。BS 当前只
+  占住总线并返回偶址 `0xD`/奇址 `0xE`，尚不产生 bank latch 副作用。
+- Q 型 P1 使用原版反向卡位：`P2C(0x02)` 表示存在，`P2W(0x08)` 表示可写；
+  无卡时仍由 P1 控制器遮挡低优先级设备并返回开放总线，只读卡忽略写入。
+- Q 型 P2 是内部 RAM，不依赖 `cards_status`，始终按 backing 读写。P1/P2 都以
+  Saturn 绝对地址 `& 0x3FFFF` 索引，配置窗口大于真实 backing 时按 128KB 镜像。
+- 新增 module 配置、卡状态、总线 peek/write probe API；它们复制数据而不暴露
+  backing 裸指针，并校验 ROM 生命周期、20 位地址、空缓冲区和 nibble 范围。
+  内部总线在 backing 缺失时安全返回开放总线或忽略写入，避免 probe opcode
+  构造配置后触发空指针或 ROM 长度为零的取模。
+
+验证：
+
+- `swift test --filter LegacyPortMemoryTests` 通过 7 项专项测试，0 失败。
+- 完整 `swift test` 通过 57 项测试，0 失败；原有真实 HP50g ROM 的前 10 步、
+  初始蜂鸣器边沿、定时器等待分支和 100,000 步空桩烟雾基线均未回归。
+- 专项测试覆盖 P1 存在/只读/缺席、缺席时不回落 P2/ROM、P1>P2>ROM 优先级、
+  P1/P2 128KB 镜像、P2 不依赖卡状态、reset 保留 backing、reload 清零、unload
+  幂等和公共参数校验。
+
+边界：
+
+- 本切片没有实现 BS 的读写锁存和 `Bank_FF`/`RomSwitch` 副作用；当前 BS 开放
+  总线只是防止错误 ROM fallthrough 的分类占位，不能称为 BS 已完成。
+- `LCR.LED` 选择的 Q Flash window、I28F160 状态机、Apple/Q BUSCC、完整 I/O、
+  LCD 和 AppKit 输入/声音消费仍未接通。
+- 端口和 Chipset 仍是单全局实例，应用侧所有访问必须继续在 legacy worker
+  串行队列执行；probe API 不是线程安全承诺。
+
+结果：
+
+- Q 型 P1/P2 backing、生命周期和基础映射语义通过验收。
+
+下一步：
+
+- 分开实现 BS 读取锁存与 BS 写入锁存，并为每项建立 Bank_FF、ROM bank、开放
+  总线和 CRC 的精确测试。

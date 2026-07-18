@@ -1,0 +1,226 @@
+import Emu48LegacyCore
+import XCTest
+
+final class LegacyPortMemoryTests: XCTestCase {
+    private enum CardStatus {
+        static let port1Present: UInt8 = 0x02
+        static let port1Writeable: UInt8 = 0x08
+        static let allPresentAndWriteable: UInt8 = 0x0F
+    }
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        hpemu48_legacy_probe_reset()
+
+        // Both ROM nibbles are 2, making ROM fallthrough distinguishable from
+        // mapped port values and the D/E open-data-bus pattern.
+        let packedROM: [UInt8] = [0x22]
+        XCTAssertEqual(
+            packedROM.withUnsafeBufferPointer {
+                hpemu48_legacy_load_packed_rom($0.baseAddress, $0.count)
+            },
+            HPEmu48LegacyStatusOK
+        )
+    }
+
+    override func tearDown() {
+        hpemu48_legacy_unload_rom()
+        super.tearDown()
+    }
+
+    private func configure(
+        _ module: HPEmu48LegacyModule,
+        basePage: UInt8,
+        sizeMask: UInt8,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        XCTAssertEqual(
+            hpemu48_legacy_probe_configure_module(module, basePage, sizeMask),
+            HPEmu48LegacyStatusOK,
+            file: file,
+            line: line
+        )
+    }
+
+    private func setCardsStatus(
+        _ status: UInt8,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        XCTAssertEqual(
+            hpemu48_legacy_probe_set_cards_status(status),
+            HPEmu48LegacyStatusOK,
+            file: file,
+            line: line
+        )
+    }
+
+    private func peek(
+        at address: UInt32,
+        count: Int,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) -> [UInt8] {
+        var nibbles = [UInt8](repeating: 0xFF, count: count)
+        let status = nibbles.withUnsafeMutableBufferPointer {
+            hpemu48_legacy_probe_peek_memory(address, $0.baseAddress, $0.count)
+        }
+        XCTAssertEqual(status, HPEmu48LegacyStatusOK, file: file, line: line)
+        return nibbles
+    }
+
+    private func write(
+        _ nibbles: [UInt8],
+        at address: UInt32,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let status = nibbles.withUnsafeBufferPointer {
+            hpemu48_legacy_probe_write_memory(address, $0.baseAddress, $0.count)
+        }
+        XCTAssertEqual(status, HPEmu48LegacyStatusOK, file: file, line: line)
+    }
+
+    func testPort1HonorsPresenceAndWriteProtectionWithoutFallingThrough() {
+        configure(HPEmu48LegacyModulePort1, basePage: 0x20, sizeMask: 0x00)
+        setCardsStatus(CardStatus.allPresentAndWriteable)
+
+        write([0x04, 0x05], at: 0x20000)
+        XCTAssertEqual(peek(at: 0x20000, count: 2), [0x04, 0x05])
+
+        setCardsStatus(CardStatus.port1Present)
+        write([0x06, 0x07], at: 0x20000)
+        XCTAssertEqual(
+            peek(at: 0x20000, count: 2),
+            [0x04, 0x05],
+            "A present, read-only P1 must ignore writes"
+        )
+
+        setCardsStatus(CardStatus.port1Writeable)
+        XCTAssertEqual(
+            peek(at: 0x20000, count: 2),
+            [0x0D, 0x0E],
+            "An absent P1 owns the bus and returns open-bus values, not ROM"
+        )
+    }
+
+    func testPort1MirrorsIts128KBNibbleBacking() {
+        configure(HPEmu48LegacyModulePort1, basePage: 0x00, sizeMask: 0xFF)
+        setCardsStatus(CardStatus.allPresentAndWriteable)
+
+        write([0x0A], at: 0x00000)
+        XCTAssertEqual(peek(at: 0x40000, count: 1), [0x0A])
+        XCTAssertEqual(peek(at: 0x80000, count: 1), [0x0A])
+
+        write([0x0C], at: 0x3FFFF)
+        XCTAssertEqual(peek(at: 0x7FFFF, count: 1), [0x0C])
+    }
+
+    func testInternalPort2IgnoresCardStatusAndMirrorsIts128KBBacking() {
+        configure(HPEmu48LegacyModulePort2, basePage: 0x00, sizeMask: 0xFF)
+        setCardsStatus(0x00)
+
+        write([0x0B], at: 0x00000)
+        XCTAssertEqual(peek(at: 0x40000, count: 1), [0x0B])
+        XCTAssertEqual(peek(at: 0x80000, count: 1), [0x0B])
+
+        write([0x07], at: 0x3FFFF)
+        XCTAssertEqual(peek(at: 0x7FFFF, count: 1), [0x07])
+    }
+
+    func testPort1HasPriorityOverPort2AndMissingPort1StillShadowsROM() {
+        configure(HPEmu48LegacyModulePort2, basePage: 0x20, sizeMask: 0x00)
+        setCardsStatus(CardStatus.allPresentAndWriteable)
+        write([0x06], at: 0x20000)
+        XCTAssertEqual(
+            peek(at: 0x20000, count: 1),
+            [0x06],
+            "P2 must have priority over the ROM fallback"
+        )
+
+        configure(HPEmu48LegacyModulePort1, basePage: 0x20, sizeMask: 0x00)
+        write([0x09], at: 0x20000)
+        XCTAssertEqual(
+            peek(at: 0x20000, count: 1),
+            [0x09],
+            "P1 must have priority over an overlapping P2 mapping"
+        )
+
+        setCardsStatus(0x00)
+        XCTAssertEqual(
+            peek(at: 0x20000, count: 2),
+            [0x0D, 0x0E],
+            "An absent mapped P1 must shadow both P2 and ROM"
+        )
+    }
+
+    func testResetPreservesPortBackingAndRestoresQCardMetadata() {
+        configure(HPEmu48LegacyModulePort1, basePage: 0x20, sizeMask: 0x00)
+        setCardsStatus(CardStatus.allPresentAndWriteable)
+        write([0x0A], at: 0x20000)
+
+        hpemu48_legacy_probe_reset()
+        configure(HPEmu48LegacyModulePort1, basePage: 0x20, sizeMask: 0x00)
+        XCTAssertEqual(peek(at: 0x20000, count: 1), [0x0A])
+
+        write([0x0B], at: 0x20000)
+        XCTAssertEqual(
+            peek(at: 0x20000, count: 1),
+            [0x0B],
+            "Reset must restore the Q profile's writable P1 card status"
+        )
+    }
+
+    func testReloadClearsBothPortBackingsAndUnloadMakesBusProbesSafe() {
+        configure(HPEmu48LegacyModulePort1, basePage: 0x20, sizeMask: 0x00)
+        configure(HPEmu48LegacyModulePort2, basePage: 0x30, sizeMask: 0x00)
+        write([0x0A], at: 0x20000)
+        write([0x0B], at: 0x30000)
+
+        let replacementROM: [UInt8] = [0x33]
+        XCTAssertEqual(
+            replacementROM.withUnsafeBufferPointer {
+                hpemu48_legacy_load_packed_rom($0.baseAddress, $0.count)
+            },
+            HPEmu48LegacyStatusOK
+        )
+        configure(HPEmu48LegacyModulePort1, basePage: 0x20, sizeMask: 0x00)
+        configure(HPEmu48LegacyModulePort2, basePage: 0x30, sizeMask: 0x00)
+        XCTAssertEqual(peek(at: 0x20000, count: 1), [0])
+        XCTAssertEqual(peek(at: 0x30000, count: 1), [0])
+
+        hpemu48_legacy_unload_rom()
+        var nibble: UInt8 = 0
+        XCTAssertEqual(
+            hpemu48_legacy_probe_peek_memory(0, &nibble, 1),
+            HPEmu48LegacyStatusROMNotLoaded
+        )
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_memory(0, &nibble, 1),
+            HPEmu48LegacyStatusROMNotLoaded
+        )
+        hpemu48_legacy_unload_rom()
+    }
+
+    func testPortMemoryProbeValidatesCardStatusAddressAndNibbles() {
+        XCTAssertEqual(
+            hpemu48_legacy_probe_set_cards_status(0x10),
+            HPEmu48LegacyStatusInvalidArgument
+        )
+        var nibble: UInt8 = 0
+        XCTAssertEqual(
+            hpemu48_legacy_probe_peek_memory(0x100000, &nibble, 1),
+            HPEmu48LegacyStatusInvalidArgument
+        )
+        var invalidNibble: UInt8 = 0x10
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_memory(0, &invalidNibble, 1),
+            HPEmu48LegacyStatusInvalidArgument
+        )
+        XCTAssertEqual(
+            hpemu48_legacy_probe_peek_memory(0, nil, 1),
+            HPEmu48LegacyStatusInvalidArgument
+        )
+    }
+}
