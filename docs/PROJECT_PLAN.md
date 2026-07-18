@@ -229,9 +229,11 @@ HP50g 银行化 ROM 取指和单指令执行边界已经完成。接下来按以
     SwiftPM target 一次编译完整 opcode 跳表。
 11. **已完成：** 原版 CPU 可链接执行与差分基线。通过最小宿主桩和状态快照直接
     驱动 `EvalOpcode`，已连续执行真实 ROM 的 GOTO、GOSUBL、RESET，并执行 LCHEX。
-12. **实施中：** 将 legacy `MemoryBus` 与现有 `HPEmuMachine` 的 ROM、模块配置
-    和状态所有权桥接，替换仅供探针使用的宿主桩。
-13. **待开始：** 建立纯 AppKit 宿主运行循环、LCD、键盘和文件服务桥。
+12. **已完成：** 原版 CPU 真实 ROM `MemoryBus` 首切片。已接通 ROM/
+    `Bank_FF`、P0 RAM、映射/读写/CRC、Q 配置操作和同步 step，并通过真实 ROM
+    10 万步持续执行烟雾测试。
+13. **实施中：** 建立 legacy 到应用会话的桥和纯 AppKit 宿主运行循环；I/O、
+    audio、keyboard 当前仍是临时桩，必须按后续独立设备切片替换。
 14. **待开始：** 扩展原 Emu48 与移植内核的指令/内存/周期差分测试，并保留全部
     现有测试和真实 ROM 启动轨迹作为回归基线。
 15. **并行核对：** 盘点复制与派生文件、保留 GPL-2.0-or-later 声明；机械导入

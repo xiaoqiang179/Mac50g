@@ -1198,3 +1198,90 @@ ABI 与状态模型：
 
 - 实现正式 `MemoryBus`/`HPEmuMachine` 桥接，让 legacy CPU 在现有机器对象
   管理的 ROM 和配置状态上运行，再扩展真实 ROM 连续执行轨迹。
+
+## 2026-07-19 — 记录 0038 — 原版 CPU 真实 ROM MemoryBus 实施中
+
+目的：
+
+- 把 `LegacyPlatformProbe` 的只读测试桩替换为原版 CPU 可实际使用的第一版
+  `MemoryBus`，让真实 HP50g ROM 在受控的机器状态上同步推进。
+- 将首个内存总线切片限制在启动早期必需能力，避免一次混入 I/O、Flash、显示和
+  其他尚未建立宿主桥的设备。
+
+本切片范围：
+
+- 复用 packed ROM 解包结果，并对齐 Q 机型 `Bank_FF` 银行选择和 ROM 视图。
+- 提供 P0 RAM 的分配、映射和 nibble 读写，建立启动路径的首个可写内存区域。
+- 接入原版核心需要的 `MapData`、`Npeek`、`Nread`、`Nwrite` 路径，保持 Saturn
+  20 位地址、跨页访问和映射优先级语义可测试。
+- 实现 Q 机型启动配置所需的 `Config`、`Reset`、`Uncnfg` 和 `C=ID` 行为，并
+  与现有模块配置状态模型同步。
+- 提供同步 step 入口，使测试能够在单线程、确定性边界内驱动原版 `EvalOpcode`
+  并读取执行后的 CPU、配置和内存状态。
+
+明确不包含：
+
+- 本切片不实现 I/O 寄存器、Flash 命令状态机、LCD/显示内存解码，也不接入
+  AppKit 运行循环。
+- 未覆盖的设备地址必须保持显式未实现或受控空行为，不得伪装成已经完成的统一
+  硬件总线。
+
+待验证事项：
+
+- packed ROM 解包与 `Bank_FF` 上下视图在原版 `Npeek` 路径中的一致性。
+- P0 RAM 配置前后可见性、读写往返、映射覆盖和 reset/unconfigure 行为。
+- `MapData` 与 nibble 读写跨页边界、20 位回绕和失败状态。
+- Q `Config`/`Reset`/`Uncnfg`/`C=ID` 对模块状态、PC、周期和其他 CPU 字段的
+  副作用边界。
+- 同步 step 与现有回归基线的 CPU/周期/启动轨迹一致性。
+
+验证状态：
+
+- 原版 CPU 真实 ROM `MemoryBus` 首切片正在实现和测试，尚未验收。
+
+下一步：
+
+- 完成上述 ROM、P0 RAM、基础映射和 Q 配置路径，建立真实 ROM 同步连续执行
+  测试；通过后再分别规划 I/O、Flash 和显示切片。
+
+## 2026-07-19 — 记录 0039 — 原版 CPU MemoryBus 首切片验收
+
+实现范围：
+
+- 新增 `LegacyMemoryBus`，接管真实 HP50g packed ROM 解包、Q 机型 ROM 银行
+  选择和 `Bank_FF` 状态，不再依赖只读 probe 桩提供取指。
+- 提供 P0 RAM 后端，以及原版核心使用的 `MapData`、peek/read/write 和 CRC
+  路径，使启动代码能够通过原始内存访问入口读取和修改 nibble 数据。
+- 接入 Q 机型 `Config`、`Reset`、`Uncnfg`、`C=ID` 操作，并与模块配置及映射
+  状态同步。
+- 提供确定性同步 step，让测试直接驱动原版 `EvalOpcode` 并观察 CPU、周期、
+  模块配置和内存结果。
+
+真实 ROM 验证：
+
+- 真实 HP50g ROM 从 reset 状态精确执行 10 步，穿过 3 次 `CONFIG` 和一次 `RTN`，
+  最终到达 PC `0x00025`，累计周期为 89。
+- 真实 ROM 连续执行 100,000 步的烟雾测试通过，证明当前 CPU、ROM 和首版内存
+  总线能够持续协作，不再停留在单条 opcode 探针。
+
+测试：
+
+- `Emu48LegacyCoreTests` 新增 2 项 `MemoryBus`/真实 ROM 连续执行测试。
+- 新增参数校验测试后，当前完整测试套件共 41 项，0 失败；既有手写基线与原版
+  核心测试继续同时保留。
+
+当前边界：
+
+- I/O、audio 和 keyboard 仍由临时宿主桩满足原版链接，尚未实现真实设备行为。
+- 本切片没有接通 LCD 帧缓冲、AppKit 运行循环或用户输入，100,000 步通过不等价于
+  已达到项目定义的“可运行”里程碑。
+- Flash 命令状态机和更完整的模块/设备映射仍需后续独立切片。
+
+结果：
+
+- 原版 CPU 真实 ROM `MemoryBus` 首切片通过验收，可以独立提交。
+
+下一步：
+
+- 建立 legacy 状态到应用会话的稳定桥和纯 AppKit 宿主运行循环，再逐项替换 I/O、
+  audio、keyboard 临时桩并接通 LCD/键盘设备行为。
