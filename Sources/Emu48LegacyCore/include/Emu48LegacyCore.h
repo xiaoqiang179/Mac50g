@@ -17,6 +17,7 @@ typedef struct HPEmu48LegacyProbeState {
     uint32_t returnStack[8];
     uint8_t registerA[HPEmu48LegacyRegisterNibbleCount];
     uint8_t registerC[HPEmu48LegacyRegisterNibbleCount];
+    uint8_t registerD[HPEmu48LegacyRegisterNibbleCount];
     uint8_t nibblePointer;
     uint8_t decimalMode;
     uint8_t carry;

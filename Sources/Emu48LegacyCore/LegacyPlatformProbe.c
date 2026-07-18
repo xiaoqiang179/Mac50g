@@ -65,6 +65,7 @@ void hpemu48_legacy_probe_copy_state(HPEmu48LegacyProbeState *state) {
     memcpy(state->returnStack, Chipset.rstk, sizeof(state->returnStack));
     memcpy(state->registerA, Chipset.A, sizeof(state->registerA));
     memcpy(state->registerC, Chipset.C, sizeof(state->registerC));
+    memcpy(state->registerD, Chipset.D, sizeof(state->registerD));
     state->nibblePointer = Chipset.P;
     state->decimalMode = (uint8_t)(Chipset.mode_dec != FALSE);
     state->carry = (uint8_t)(Chipset.carry != FALSE);

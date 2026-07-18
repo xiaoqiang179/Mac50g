@@ -128,6 +128,41 @@ final class Emu48LegacyCoreTests: XCTestCase {
         XCTAssertEqual(state.carry, 0)
     }
 
+    func testKnownAppleCompatibilityNoOpsConsumeTheirSelectors() {
+        for selector: UInt8 in [
+            0x0A, 0x0B, 0x12, 0x13, 0x14, 0x15, 0x17,
+            0x50, 0x51, 0x60, 0x61, 0x90, 0xEE, 0xEF, 0xFF
+        ] {
+            hpemu48_legacy_probe_reset()
+            let state = execute([8, 0, 0xB, selector & 0xF, selector >> 4])
+            XCTAssertEqual(state.programCounter, 5, "selector 0x\(String(selector, radix: 16))")
+            XCTAssertEqual(state.cycles, 6)
+        }
+    }
+
+    func testAppleBUSCCClearsSerialStatusRegisterPair() {
+        _ = execute([3, 1, 0xA, 0xB])
+        var state = execute([0xD, 7])
+        XCTAssertEqual(state.registerD.0, 0xA)
+        XCTAssertEqual(state.registerD.1, 0xB)
+
+        state = execute([8, 0, 0xB, 7, 5])
+        XCTAssertEqual(state.programCounter, 11)
+        XCTAssertEqual(state.registerD.0, 0)
+        XCTAssertEqual(state.registerD.1, 0)
+    }
+
+    func testAppleBUSCCReportsMissingSDCardAndSetFieldFailure() {
+        _ = execute([8, 0, 0xB, 0xC, 2])
+        var state = execute([8, 0, 0xB, 4, 6])
+        XCTAssertEqual(state.carry, 0)
+        XCTAssertEqual(state.programCounter, 10)
+
+        state = execute([8, 0, 0xB, 0xF, 7, 0])
+        XCTAssertEqual(state.carry, 1)
+        XCTAssertEqual(state.programCounter, 16)
+    }
+
     func testAppleBUSCCHardwareStatusMatchesFirstHP50gROMCommand() {
         let state = execute([8, 0, 0xB, 8, 3, 4, 9, 0])
         XCTAssertEqual(state.programCounter, 8)
