@@ -63,7 +63,7 @@ final class EmulatorSession {
 }
 
 private final class Emu48Worker: @unchecked Sendable {
-    private static let cyclesPerSecond = 10_747_904.0
+    private static let cyclesPerSecond = 6_045_696.0
     private static let batchSize = 512
     private static let statusInterval = 0.05
 
