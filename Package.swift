@@ -14,7 +14,11 @@ let package = Package(
         .target(
             name: "Emu48LegacyCore",
             path: "Sources/Emu48LegacyCore",
-            publicHeadersPath: "include"
+            publicHeadersPath: "include",
+            cSettings: [
+                .define("_USRDLL"),
+                .unsafeFlags(["-fno-strict-aliasing"])
+            ]
         ),
         .target(
             name: "HPEmuCore",
@@ -27,6 +31,10 @@ let package = Package(
         .testTarget(
             name: "HPEmuCoreTests",
             dependencies: ["HPEmuCore"]
+        ),
+        .testTarget(
+            name: "Emu48LegacyCoreTests",
+            dependencies: ["Emu48LegacyCore"]
         )
     ]
 )
