@@ -1696,3 +1696,56 @@ ABI 与状态模型：
 
 - 建立 Q `LCR.LED` Flash window 的物理 bank 地址路由和只读 adapter 边界，
   再将 I28F160 写状态机作为独立功能移植。
+
+## 2026-07-19 — 记录 0048 — Q 型 Flash array window 路由
+
+目的：
+
+- 恢复 Q 型 `LCR.LED` 对 P2 窗口的 Flash 数组分流，防止 LED 开启时继续误读写
+  内部 P2 RAM。
+- 本切片固定为 array-read adapter；Flash WSM、命令模式、编程和擦除不在范围内。
+
+实现语义：
+
+- 只有当前机型为 Q、`IORam[LCR] & LED(0x08)` 非零，并且 `MapData` 最终分类为
+  `M_P2` 时才启用 Flash window。I/O、P0、P1 和 BS 的更高优先级不会被 LED
+  绕过。
+- LED 清零时，P2 继续读写 128KB 内部 RAM；LED 置位时，`Npeek`/`Nread` 用
+  当前 `Bank_FF` 和逻辑地址位 `0x40000` 选择 expanded ROM/Flash 的物理 bank，
+  低 18 位地址保持不变。
+- array-read 的线性公式与原版 `FlashROMAddr` 一致：
+  `latch=(Bank_FF>>1)&0x3F`，view 0 使用 `latch>>4`，view 1 使用
+  `latch&0x0F`。当前 expanded ROM 逐 nibble 存储，因此可直接读取对应物理值。
+- LED 置位时的写入被 P2 路径拦截，既不修改 P2 backing，也不直接修改只读 ROM
+  数组；当前有意丢弃该命令，等待后续 I28F160 `FlashWrite` 状态机解释。
+- `Npeek` 仍不更新 CRC，`Nread` 对实际读取的 Flash nibble 沿用普通非 I/O CRC
+  更新；本切片不引入任何伪造的 Flash 状态变化。
+
+验证：
+
+- `swift test --filter LegacyPortMemoryTests` 通过 14 项专项测试，0 失败。
+- 完整 `swift test` 通过 64 项测试，0 失败；现有真实 HP50g ROM 基线保持不变。
+- 测试先在 LED 关闭时向 P2 写入哨兵值，再通过 BS 锁存 `0x24`；LED 开启后同址
+  peek/read 返回物理 bank 1 的 ROM pattern，写入不会改变 ROM；LED 再关闭时
+  原 P2 哨兵仍存在。
+- P1/P2 重叠测试确认 LED 开启时仍由 P1 胜出，peek/read/write 均不会误入 Flash
+  window。
+
+边界：
+
+- 未实现 I28F160 的 RDS_ID、RDS_QUERY、RDS_SR、RDS_XSR 等读取模式，也未实现
+  program、erase、lock、suspend/resume 或状态寄存器；当前只能称为永久
+  array-read 的最小适配。
+- Flash 写入暂时丢弃可能让依赖 WSM 的真实 ROM 沿错误分支运行；它仍是运行正确性
+  阻塞项，不能因窗口路由通过就宣称 Flash 或 HP50g 启动完成。
+- d0 显示 overlay、Apple/Q BUSCC、完整 I/O、LCD 与 AppKit 输入/声音消费仍未
+  完成。
+
+结果：
+
+- Q 型 `LCR.LED + M_P2` Flash array-read 路由和 P2 写隔离通过验收。
+
+下一步：
+
+- 机械移植 I28F160 的读取模式与写状态机，优先建立只读 ID/query/status 命令和
+  确定性状态快照，再分开实现 program/erase 持久化。

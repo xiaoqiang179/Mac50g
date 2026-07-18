@@ -117,6 +117,43 @@ final class LegacyPortMemoryTests: XCTestCase {
         return state.crc
     }
 
+    private func loadFourBankPatternROM(
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let packedBytesPerBank = 0x20000
+        var packedROM: [UInt8] = []
+        packedROM.reserveCapacity(packedBytesPerBank * 4)
+        for bank in UInt8(0)..<4 {
+            let packedNibble = bank | (bank << 4)
+            packedROM.append(
+                contentsOf: repeatElement(packedNibble, count: packedBytesPerBank)
+            )
+        }
+        XCTAssertEqual(
+            packedROM.withUnsafeBufferPointer {
+                hpemu48_legacy_load_packed_rom($0.baseAddress, $0.count)
+            },
+            HPEmu48LegacyStatusOK,
+            file: file,
+            line: line
+        )
+    }
+
+    private func setFlashWindowEnabled(
+        _ enabled: Bool,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        var lcr: UInt8 = enabled ? 0x08 : 0x00
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(0x1C, &lcr, 1),
+            HPEmu48LegacyStatusOK,
+            file: file,
+            line: line
+        )
+    }
+
     func testPort1HonorsPresenceAndWriteProtectionWithoutFallingThrough() {
         configure(HPEmu48LegacyModulePort1, basePage: 0x20, sizeMask: 0x00)
         setCardsStatus(CardStatus.allPresentAndWriteable)
@@ -291,21 +328,7 @@ final class LegacyPortMemoryTests: XCTestCase {
     }
 
     func testBankSelectLatchSelectsPhysicalBanksForBothROMViews() {
-        let packedBytesPerBank = 0x20000
-        var packedROM: [UInt8] = []
-        packedROM.reserveCapacity(packedBytesPerBank * 4)
-        for bank in UInt8(0)..<4 {
-            let packedNibble = bank | (bank << 4)
-            packedROM.append(
-                contentsOf: repeatElement(packedNibble, count: packedBytesPerBank)
-            )
-        }
-        XCTAssertEqual(
-            packedROM.withUnsafeBufferPointer {
-                hpemu48_legacy_load_packed_rom($0.baseAddress, $0.count)
-            },
-            HPEmu48LegacyStatusOK
-        )
+        loadFourBankPatternROM()
         configure(HPEmu48LegacyModuleBankSelect, basePage: 0x20, sizeMask: 0x00)
 
         _ = read(at: 0x20020, count: 4)
@@ -369,6 +392,64 @@ final class LegacyPortMemoryTests: XCTestCase {
             peek(at: 0x20000, count: 3),
             [0x02, 0x02, 0x02],
             "Write-protected BS cycles must discard every payload nibble"
+        )
+    }
+
+    func testLEDFlashWindowRoutesPort2ReadsAndDiscardsWrites() {
+        loadFourBankPatternROM()
+        configure(HPEmu48LegacyModulePort2, basePage: 0x00, sizeMask: 0x00)
+        configure(HPEmu48LegacyModuleBankSelect, basePage: 0x20, sizeMask: 0x00)
+        _ = read(at: 0x20020, count: 4)
+
+        write([0x0A, 0x0B], at: 0x00010)
+        XCTAssertEqual(peek(at: 0x00010, count: 2), [0x0A, 0x0B])
+        XCTAssertEqual(read(at: 0x00010, count: 2), [0x0A, 0x0B])
+
+        setFlashWindowEnabled(true)
+        XCTAssertEqual(
+            peek(at: 0x00010, count: 2),
+            [0x01, 0x01],
+            "LED=8 must route a P2 window read to the current physical ROM bank"
+        )
+        XCTAssertEqual(read(at: 0x00010, count: 2), [0x01, 0x01])
+
+        write([0x0C, 0x0D], at: 0x00010)
+        XCTAssertEqual(
+            peek(at: 0x00010, count: 2),
+            [0x01, 0x01],
+            "Flash-window writes must not alter ROM"
+        )
+
+        setFlashWindowEnabled(false)
+        XCTAssertEqual(
+            peek(at: 0x00010, count: 2),
+            [0x0A, 0x0B],
+            "Flash-window writes must not leak into the underlying P2 backing"
+        )
+    }
+
+    func testOverlappingPort1HasPriorityOverTheLEDFlashWindow() {
+        loadFourBankPatternROM()
+        configure(HPEmu48LegacyModulePort2, basePage: 0x00, sizeMask: 0x00)
+        configure(HPEmu48LegacyModuleBankSelect, basePage: 0x20, sizeMask: 0x00)
+        _ = read(at: 0x20020, count: 4)
+
+        write([0x0A], at: 0x00010)
+        configure(HPEmu48LegacyModulePort1, basePage: 0x00, sizeMask: 0x00)
+        write([0x0B], at: 0x00010)
+
+        setFlashWindowEnabled(true)
+        XCTAssertEqual(
+            peek(at: 0x00010, count: 1),
+            [0x0B],
+            "P1 must win MapData priority and prevent the LED flash overlay"
+        )
+        XCTAssertEqual(read(at: 0x00010, count: 1), [0x0B])
+        write([0x0C], at: 0x00010)
+        XCTAssertEqual(
+            peek(at: 0x00010, count: 1),
+            [0x0C],
+            "With overlapping P1, LED=8 writes must still target P1"
         )
     }
 }
