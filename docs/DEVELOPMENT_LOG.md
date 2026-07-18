@@ -1514,3 +1514,32 @@ ABI 与状态模型：
 
 - 独立校准 AppKit Q 型周期节流；随后实现 BS/P1/P2 配置、映射和读写副作用，
   再扩大真实 ROM 的精确启动轨迹。
+
+## 2026-07-19 — 记录 0044 — AppKit Q 型周期节流校准
+
+问题：
+
+- AppKit worker 原使用 10,747,904 cycles/s 计算墙钟节流，与已接通的 Emu48 Q
+  型 `dwGPCycles = 123 × 3 = 369` 时序基准不一致，会让宿主以错误速度驱动 ROM。
+
+修改：
+
+- `Emu48Worker.cyclesPerSecond` 校准为 `369 × 16,384 = 6,045,696`，与 Emu48
+  Plus 的 Q 型默认 CPU 周期基准一致。
+- 本修改只影响 AppKit 后台循环的墙钟 pacing，不改变 Saturn opcode 周期、确定性
+  Timer1/Timer2 计数或测试 probe 的 cycles 语义。
+
+验证与边界：
+
+- `./script/build_and_run.sh --verify` 用于重新生成并启动 SwiftPM AppKit `.app`，
+  验证构建和进程存活。
+- 当前节流仍采用批次后短睡眠，不是高精度实时调度器；SHUTDOWN 期间的 timer/WKE
+  worker 恢复协议仍未实现，也不能由本次常量校准推导出 HP50g 已完成启动。
+
+结果：
+
+- AppKit 宿主运行速度与 Emu48 Q 型默认周期基准一致。
+
+下一步：
+
+- 按独立小提交实现 P1/P2 backing 与内存控制器分类，再分别接通 BS bank latch。
