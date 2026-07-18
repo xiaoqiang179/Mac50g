@@ -13,6 +13,7 @@ APP_CONTENTS="$APP_BUNDLE/Contents"
 APP_MACOS="$APP_CONTENTS/MacOS"
 APP_BINARY="$APP_MACOS/$APP_NAME"
 INFO_PLIST="$APP_CONTENTS/Info.plist"
+DEVELOPMENT_ROM="$ROOT_DIR/emu48/hp4950emurom/rom.49g"
 
 pkill -x "$APP_NAME" >/dev/null 2>&1 || true
 
@@ -34,7 +35,11 @@ plutil -insert LSMinimumSystemVersion -string "$MIN_SYSTEM_VERSION" "$INFO_PLIST
 plutil -insert NSPrincipalClass -string "NSApplication" "$INFO_PLIST"
 
 open_app() {
-    /usr/bin/open -n "$APP_BUNDLE"
+    if [[ -f "$DEVELOPMENT_ROM" ]]; then
+        /usr/bin/open -n "$APP_BUNDLE" --args --rom "$DEVELOPMENT_ROM"
+    else
+        /usr/bin/open -n "$APP_BUNDLE"
+    fi
 }
 
 case "$MODE" in
