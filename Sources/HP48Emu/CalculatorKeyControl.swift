@@ -2,15 +2,29 @@ import AppKit
 
 @MainActor
 final class CalculatorKeyControl: NSControl {
+    enum Style {
+        case standard
+        case alpha
+        case leftShift
+        case rightShift
+    }
+
     let calculatorKey: HP50gKey
     var onPressedChange: ((HP50gKey, Bool) -> Void)?
 
     private let keyTitle: String
+    private let style: Style
     private var keyPressed = false
 
-    init(key: HP50gKey, title: String, accessibilityLabel: String) {
+    init(
+        key: HP50gKey,
+        title: String,
+        accessibilityLabel: String,
+        style: Style = .standard
+    ) {
         calculatorKey = key
         keyTitle = title
+        self.style = style
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
@@ -54,9 +68,7 @@ final class CalculatorKeyControl: NSControl {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        let fillColor = keyPressed
-            ? NSColor(calibratedRed: 0.82, green: 0.62, blue: 0.18, alpha: 1)
-            : NSColor(calibratedWhite: 0.12, alpha: 1)
+        let fillColor = keyPressed ? pressedColor : normalColor
         let borderColor = keyPressed
             ? NSColor(calibratedRed: 0.98, green: 0.80, blue: 0.34, alpha: 1)
             : NSColor(calibratedWhite: 0.42, alpha: 1)
@@ -74,8 +86,8 @@ final class CalculatorKeyControl: NSControl {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 17, weight: .semibold),
-            .foregroundColor: NSColor.white,
+            .font: NSFont.systemFont(ofSize: titleFontSize, weight: .semibold),
+            .foregroundColor: style == .alpha ? NSColor.black : NSColor.white,
             .paragraphStyle: paragraph
         ]
         let titleSize = keyTitle.size(withAttributes: attributes)
@@ -86,6 +98,29 @@ final class CalculatorKeyControl: NSControl {
             height: titleSize.height
         )
         keyTitle.draw(in: titleRect, withAttributes: attributes)
+    }
+
+    private var titleFontSize: CGFloat {
+        if keyTitle.count >= 6 { return 11 }
+        if keyTitle.count >= 4 { return 13 }
+        return 17
+    }
+
+    private var normalColor: NSColor {
+        switch style {
+        case .standard:
+            return NSColor(calibratedWhite: 0.12, alpha: 1)
+        case .alpha:
+            return NSColor(calibratedRed: 0.40, green: 0.76, blue: 0.53, alpha: 1)
+        case .leftShift:
+            return NSColor(calibratedRed: 0.35, green: 0.56, blue: 0.88, alpha: 1)
+        case .rightShift:
+            return NSColor(calibratedRed: 0.93, green: 0.42, blue: 0.39, alpha: 1)
+        }
+    }
+
+    private var pressedColor: NSColor {
+        normalColor.blended(withFraction: 0.32, of: .white) ?? normalColor
     }
 
     private func setPressed(_ pressed: Bool) {

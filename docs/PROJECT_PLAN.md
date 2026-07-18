@@ -250,10 +250,11 @@ HP50g 银行化 ROM 取指和单指令执行边界已经完成。接下来按以
     9 行键盘矩阵/ON 键扫描和外设状态快照；worker 已有锁保护输入 mailbox 和
     50ms 最短按键保持，AppKit 已接入数字、四则、Enter、小数点和 Esc→ON 的
     keyDown/keyUp；根视图已按实体 keyCode/屏幕键来源聚合，同键多来源不会提前
-    释放。纯 AppKit 屏幕键盘已提供数字、四则、Enter、小数点和 ON 共 17 键，
-    支持按下、拖出、拖回、释放和辅助功能操作；音频播放和其余 HP50g 物理键
-    的屏幕布局尚未完成。`HP50gKey` 后台定义和参数化矩阵基线已覆盖完整 51 键；
-    Mac 实体键另已接入 F1–F6、方向、Delete→Backspace、Space 和 Tab→NXT。
+    释放。纯 AppKit 屏幕键盘已按 HP50g 分组完成全部 51 键，支持按下、拖出、
+    拖回、释放和辅助功能操作；F1–F6、应用/方向区及 7×5 主键区均已可见，
+    Alpha 和左右 Shift 也已使用独立主色。`HP50gKey` 后台定义和参数化矩阵基线
+    已覆盖完整 51 键；Mac 实体键另已接入 F1–F6、方向、Delete→Backspace、
+    Space 和 Tab→NXT。键帽副功能图例、原机皮肤和音频播放尚未完成。
 16. **部分完成，仍阻塞运行正确性：** Timer1/Timer2 已按 Emu48 的 Q 型规则接通
     确定性计数、控制寄存器、SRQ/中断和真实 ROM 分支基线；Q 型 P1/P2 的
     128KB backing、卡状态和基础映射也已接通，BS 读写锁存已能选择两个 ROM
