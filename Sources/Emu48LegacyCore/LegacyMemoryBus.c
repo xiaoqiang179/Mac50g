@@ -666,6 +666,9 @@ HPEmu48LegacyStatus hpemu48_legacy_copy_lcd_frame(
     const INT lineStride =
         (34 + Chipset.loffset + (INT)(Chipset.boffset / 4) * 2) & ~1;
 
+    state->headerAddress =
+        ((DWORD)(BYTE)Chipset.d0address << 12) & HPEmu48AddressMask;
+    state->headerOffset = Chipset.d0offset;
     state->mainAddress = Chipset.start1;
     state->menuAddress = Chipset.start2;
     state->lineStride = lineStride;
@@ -682,6 +685,18 @@ HPEmu48LegacyStatus hpemu48_legacy_copy_lcd_frame(
     }
 
     BYTE rowNibbles[36];
+    for (UINT row = 0; row < headerLines; ++row) {
+        const size_t rowStart = (size_t)row * 34;
+        for (UINT column = 0; column < HPEmu48LegacyLCDWidth; ++column) {
+            const DWORD sourcePixel = Chipset.d0offset + column;
+            if (sourcePixel < 34 * 4) {
+                pixels[row * HPEmu48LegacyLCDWidth + column] =
+                    (Chipset.d0memory[rowStart + sourcePixel / 4] >>
+                     (sourcePixel % 4)) & 1;
+            }
+        }
+    }
+
     for (UINT row = 0; row < mainLines; ++row) {
         const int64_t unmaskedAddress =
             (int64_t)Chipset.start1 + (int64_t)row * lineStride;

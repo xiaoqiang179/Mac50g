@@ -117,6 +117,8 @@ typedef struct HPEmu48LegacyTimerState {
 } HPEmu48LegacyTimerState;
 
 typedef struct HPEmu48LegacyDisplayState {
+    uint32_t headerAddress;
+    uint32_t headerOffset;
     uint32_t mainAddress;
     uint32_t menuAddress;
     int32_t lineStride;
