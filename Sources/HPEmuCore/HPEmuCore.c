@@ -38,6 +38,34 @@ static HPEmuStatus hpemu_execute_set_nibble_pointer(
     return HPEmuStatusOK;
 }
 
+static HPEmuStatus hpemu_execute_set_hex_mode(
+    HPEmuMachine *machine,
+    const uint8_t *instructionWindow,
+    HPEmuStepResult *result
+) {
+    (void)instructionWindow;
+    machine->cpu.programCounter =
+        (machine->cpu.programCounter + 2) & HPEmuSaturnAddressMask;
+    machine->cpu.cycles += 3;
+    machine->cpu.decimalMode = false;
+    result->instructionNibbleCount = 2;
+    return HPEmuStatusOK;
+}
+
+static HPEmuStatus hpemu_execute_set_decimal_mode(
+    HPEmuMachine *machine,
+    const uint8_t *instructionWindow,
+    HPEmuStepResult *result
+) {
+    (void)instructionWindow;
+    machine->cpu.programCounter =
+        (machine->cpu.programCounter + 2) & HPEmuSaturnAddressMask;
+    machine->cpu.cycles += 3;
+    machine->cpu.decimalMode = true;
+    result->instructionNibbleCount = 2;
+    return HPEmuStatusOK;
+}
+
 static HPEmuStatus hpemu_execute_increment_nibble_pointer(
     HPEmuMachine *machine,
     const uint8_t *instructionWindow,
@@ -79,6 +107,8 @@ static HPEmuStatus hpemu_execute_decrement_nibble_pointer(
 }
 
 static const HPEmuInstructionHandler kHPEmuZeroInstructionHandlers[16] = {
+    [0x4] = hpemu_execute_set_hex_mode,
+    [0x5] = hpemu_execute_set_decimal_mode,
     [0xC] = hpemu_execute_increment_nibble_pointer,
     [0xD] = hpemu_execute_decrement_nibble_pointer
 };

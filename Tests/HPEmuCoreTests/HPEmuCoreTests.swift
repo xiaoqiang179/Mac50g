@@ -529,7 +529,7 @@ final class HPEmuCoreTests: XCTestCase {
         let profile = try XCTUnwrap(hpemu_profile_hp50g())
 
         for secondNibble in UInt8(0)...UInt8(15)
-            where secondNibble != 0xC && secondNibble != 0xD
+            where ![UInt8(0x4), 0x5, 0xC, 0xD].contains(secondNibble)
         {
             let machine = try XCTUnwrap(hpemu_machine_create(profile))
             let packedROM = [secondNibble << 4]
@@ -715,6 +715,63 @@ final class HPEmuCoreTests: XCTestCase {
         )
         XCTAssertEqual(clearCarryState.nibblePointer, 2)
         XCTAssertFalse(clearCarryState.carry)
+    }
+
+    func testSetDecimalAndHexModesMatchEmu48() throws {
+        let (decimalState, decimalResults) = try executeProgram(
+            nibbles: [2, 15, 0, 0xC, 0, 0x5],
+            stepCount: 3
+        )
+        XCTAssertEqual(decimalState.programCounter, 6)
+        XCTAssertEqual(decimalState.cycles, 8)
+        XCTAssertEqual(decimalState.nibblePointer, 0)
+        XCTAssertTrue(decimalState.carry)
+        XCTAssertTrue(decimalState.decimalMode)
+        XCTAssertEqual(decimalState.hardwareStatus, 0)
+        XCTAssertEqual(decimalState.dataPointer0, 0)
+        XCTAssertEqual(decimalState.dataPointer1, 0)
+        XCTAssertEqual(decimalState.returnStackPointer, 0)
+        XCTAssertEqual(decimalResults.map(\.programCounter), [0, 2, 4])
+        XCTAssertEqual(decimalResults.map(\.cycleDelta), [2, 3, 3])
+        XCTAssertEqual(decimalResults.map(\.opcodePrefix), [2, 0, 0])
+        XCTAssertTrue(
+            decimalResults.allSatisfy {
+                $0.instructionNibbleCount == 2 &&
+                    $0.fetchedNibbleCount == UInt8(HPEmuMaximumInstructionNibbleCount)
+            }
+        )
+
+        let (hexState, hexResults) = try executeProgram(
+            nibbles: [2, 15, 0, 0xC, 0, 0x5, 0, 0x4],
+            stepCount: 4
+        )
+        XCTAssertEqual(hexState.programCounter, 8)
+        XCTAssertEqual(hexState.cycles, 11)
+        XCTAssertEqual(hexState.nibblePointer, 0)
+        XCTAssertTrue(hexState.carry)
+        XCTAssertFalse(hexState.decimalMode)
+        XCTAssertEqual(hexState.hardwareStatus, 0)
+        XCTAssertEqual(hexResults.map(\.programCounter), [0, 2, 4, 6])
+        XCTAssertEqual(hexResults.map(\.cycleDelta), [2, 3, 3, 3])
+        XCTAssertTrue(hexResults.allSatisfy { $0.instructionNibbleCount == 2 })
+
+        let (repeatedDecimalState, repeatedDecimalResults) = try executeProgram(
+            nibbles: [0, 0x5, 0, 0x5],
+            stepCount: 2
+        )
+        XCTAssertEqual(repeatedDecimalState.programCounter, 4)
+        XCTAssertEqual(repeatedDecimalState.cycles, 6)
+        XCTAssertTrue(repeatedDecimalState.decimalMode)
+        XCTAssertEqual(repeatedDecimalResults.map(\.cycleDelta), [3, 3])
+
+        let (repeatedHexState, repeatedHexResults) = try executeProgram(
+            nibbles: [0, 0x4, 0, 0x4],
+            stepCount: 2
+        )
+        XCTAssertEqual(repeatedHexState.programCounter, 4)
+        XCTAssertEqual(repeatedHexState.cycles, 6)
+        XCTAssertFalse(repeatedHexState.decimalMode)
+        XCTAssertEqual(repeatedHexResults.map(\.cycleDelta), [3, 3])
     }
 
     func testNibblePackingUsesLeastSignificantNibbleFirst() {
