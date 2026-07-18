@@ -3,6 +3,7 @@ dist/
 .DS_Store
 DerivedData/
 *.xcuserstate
+.vscode/
 
 # Local reference/runtime inputs. Keep GPL source visible, but do not treat
 # proprietary ROMs or downloaded Windows binaries as distributable assets.
