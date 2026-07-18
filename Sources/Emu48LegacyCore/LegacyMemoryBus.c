@@ -613,3 +613,75 @@ HPEmu48LegacyStatus hpemu48_legacy_probe_write_memory(
     Nwrite((BYTE *)nibbles, address, (UINT)count);
     return HPEmu48LegacyStatusOK;
 }
+
+HPEmu48LegacyStatus hpemu48_legacy_copy_lcd_frame(
+    uint8_t *pixels,
+    size_t capacity,
+    HPEmu48LegacyDisplayState *state
+) {
+    if (pixels == NULL || state == NULL ||
+        capacity < HPEmu48LegacyLCDPixelCount) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+    if (gROM == NULL) {
+        return HPEmu48LegacyStatusROMNotLoaded;
+    }
+
+    memset(pixels, 0, HPEmu48LegacyLCDPixelCount);
+    memset(state, 0, sizeof(*state));
+    const UINT headerLines = Chipset.d0size < HPEmu48LegacyLCDHeight
+        ? Chipset.d0size
+        : HPEmu48LegacyLCDHeight;
+    const UINT screenLines = HPEmu48LegacyLCDHeight - headerLines;
+    UINT menuLines = 0;
+    if (Chipset.lcounter != 0 && Chipset.lcounter < 63) {
+        const UINT requestedMenuLines = 63 - Chipset.lcounter;
+        menuLines = requestedMenuLines < screenLines
+            ? requestedMenuLines
+            : screenLines;
+    }
+    const UINT mainLines = screenLines - menuLines;
+    const INT lineStride =
+        (34 + Chipset.loffset + (INT)(Chipset.boffset / 4) * 2) & ~1;
+
+    state->mainAddress = Chipset.start1;
+    state->menuAddress = Chipset.start2;
+    state->lineStride = lineStride;
+    state->bitOffset = (uint8_t)Chipset.boffset;
+    state->contrast = (uint8_t)Chipset.contrast;
+    state->displayOn =
+        (uint8_t)((Chipset.IORam[BITOFFSET] & DON) != 0);
+    state->headerLines = (uint8_t)headerLines;
+    state->mainLines = (uint8_t)mainLines;
+    state->menuLines = (uint8_t)menuLines;
+
+    if (state->displayOn == 0) {
+        return HPEmu48LegacyStatusOK;
+    }
+
+    BYTE rowNibbles[36];
+    for (UINT row = 0; row < mainLines; ++row) {
+        const int64_t unmaskedAddress =
+            (int64_t)Chipset.start1 + (int64_t)row * lineStride;
+        const DWORD address = (DWORD)unmaskedAddress & HPEmu48AddressMask;
+        Npeek(rowNibbles, address, ARRAYSIZEOF(rowNibbles));
+        const UINT destinationRow = headerLines + row;
+        for (UINT column = 0; column < HPEmu48LegacyLCDWidth; ++column) {
+            const UINT sourcePixel = Chipset.boffset + column;
+            pixels[destinationRow * HPEmu48LegacyLCDWidth + column] =
+                (rowNibbles[sourcePixel / 4] >> (sourcePixel % 4)) & 1;
+        }
+    }
+
+    for (UINT row = 0; row < menuLines; ++row) {
+        const DWORD address =
+            (Chipset.start2 + row * 34) & HPEmu48AddressMask;
+        Npeek(rowNibbles, address, 34);
+        const UINT destinationRow = headerLines + mainLines + row;
+        for (UINT column = 0; column < HPEmu48LegacyLCDWidth; ++column) {
+            pixels[destinationRow * HPEmu48LegacyLCDWidth + column] =
+                (rowNibbles[column / 4] >> (column % 4)) & 1;
+        }
+    }
+    return HPEmu48LegacyStatusOK;
+}

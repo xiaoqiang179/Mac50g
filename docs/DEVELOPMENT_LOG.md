@@ -2108,3 +2108,55 @@ macOS keyCode：
 
 - 接通 Q 型 131×80 main/menu 单色帧 snapshot 并发布给现有 AppKit `LCDView`；
   随后补 d0 overlay 和完整屏幕键盘。
+
+## 2026-07-19 — 记录 0057 — Q 型 LCD 单色帧核心快照
+
+目的：
+
+- 恢复 Q 型显示 I/O 的派生状态，把 legacy 显存无副作用解码为固定 131×80 单色
+  像素，为 AppKit `LCDView` 提供稳定复制边界。
+
+显示 I/O：
+
+- `BITOFFSET(0x00)` 同步 DON 与 0...7 pixel `boffset`；`0x01/0x02` 合成 5 位
+  contrast。
+- `DISP1CTL(0x20...0x24)` 和 `DISP2CTL(0x30...0x34)` 按低 nibble 优先合成
+  20 位地址并清 bit0；`LINENIBS(0x25...0x27)` 按 12 位二补数符号扩展。
+- `LINECOUNT(0x28/0x29)` 的低 6 位同步到 `lcounter`；派生行步长为
+  `(34 + loffset + (boffset/4)*2) & ~1`。
+
+帧解码：
+
+- 新增 `hpemu48_legacy_copy_lcd_frame`，输出固定 `131×80=10,480` 个 0/1 byte
+  和 main/menu 地址、stride、offset、contrast、DON、header/main/menu 行数。
+- DON 清零时直接输出全灭帧；DON 置位时 main 每行 `Npeek` 36 nibble，按
+  `boffset` 裁 131 pixel，nibble bit0 到 bit3 对应从左到右四个 pixel。
+- menu 每行固定 `Npeek` 34 nibble并取前 131 pixel。所有行地址按 20 位回绕；
+  d0 header 行当前保留为全灭，等待 overlay 映射。
+- Q 行布局由 `d0size` 与 `lcounter` 安全限制到总高 80；例如 header=0、
+  lcounter=55 得到 main=72、menu=8。
+- 捕获只使用 `Npeek`，不使用更新 CRC 的 `Nread`，也不会触发 BS read latch。
+
+验证：
+
+- `LegacyDisplayTests` 3 项通过：main/menu bit 解码、boffset=3、地址 bit0 对齐、
+  lcounter=55 的 72/8 分区、负 line offset、DON 全灭和参数/ROM 状态校验。
+- 测试在捕获前后精确比较 CRC、`Bank_FF`、PC 和 cycles，确认 snapshot 无总线副作用。
+- 完整测试基线预计为 85 项；AppKit 发布提交前再次执行全量测试固定最终数量。
+
+边界：
+
+- BUSCC `0x30/31/34/35`、d0 两页最高优先级映射、header offset 和像素尚未实现；
+  当前 header 行有意留空。
+- 未实现动态 VBL/LINECOUNT、灰阶历史、contrast 调色、annunciator 与 dirty-row；
+  当前是周期全帧复制所需的最小正确性边界。
+- AppKit 尚未调用该 API，因此本记录不能称屏幕已经显示真实 core 内容。
+
+结果：
+
+- Q 型 main/menu 显存可稳定复制为 131×80 单色帧，且不扰动 CPU/MMU/timer 状态。
+
+下一步：
+
+- worker 在现有 50ms 状态发布节奏捕获不可变 frame，MainActor 收到后调用
+  `LCDView.update(pixels:)`，替换空白占位画面。
