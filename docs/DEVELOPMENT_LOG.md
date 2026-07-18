@@ -2056,3 +2056,55 @@ ABI 与状态模型：
 
 - 新增纯 AppKit 键盘接收视图，映射顶排/小键盘数字、四则、Enter、小数点与
   Esc→ON；按物理 keyCode 记录已解析键并在 keyUp/失焦时正确释放。
+
+## 2026-07-19 — 记录 0056 — AppKit 实体键盘首批映射
+
+目的：
+
+- 用纯 AppKit `NSView` 把 macOS 实体键盘事件接到记录 0055 的 worker mailbox，
+  形成首批可交互 HP50g 按键闭环。
+
+实现语义：
+
+- `CalculatorKeyboardView` 成为窗口 first responder，处理 `keyDown`/`keyUp`；
+  点击计算器区域可重新聚焦，控制器出现时主动设为 first responder。
+- 支持顶排和小键盘数字、小数点、主/小键盘 Enter、加减乘除；`Shift+8` 在普通
+  数字 8 判定前映射为乘号；Esc 映射专用 ON 键。
+- keyDown 忽略系统 repeat，并以物理 `keyCode` 保存已经解析的 HP 键；keyUp 从
+  保存表释放，不受抬起时 modifier 变化影响。
+- 窗口失去 key 或应用 resign active 时释放全部物理按键，经 mailbox 的 50ms
+  最短保持后落到 legacy core，防止切换应用造成卡键。
+- AppKit 层只调用 `EmulatorSession.setKey` 入队，不直接访问 legacy 全局状态；
+  UI 与 core 的线程所有权保持分离。
+
+macOS keyCode：
+
+- 顶排数字：`0=29,1=18,2=19,3=20,4=21,5=23,6=22,7=26,8=28,9=25`；
+  小键盘数字：`0=82,1=83,2=84,3=85,4=86,5=87,6=88,7=89,8=91,9=92`。
+- 小数点 `47/65`，Enter `36/76`，加 `24/69`，减 `27/78`，乘 `67` 或
+  `Shift+8`，除 `44/75`，ON/Esc `53`。
+
+验证：
+
+- `swift build --disable-sandbox` 成功，纯 AppKit responder、通知清理和 mailbox
+  接口通过 Swift 6 严格并发编译。
+- 记录 0054 的 17 键矩阵测试和记录 0055 的 worker 所有权边界保持有效。
+- 状态栏由笼统的 peripheral pending 改为 `keyboard active · LCD pending`，避免
+  对当前可用范围产生误导。
+
+边界：
+
+- 尚未绘制屏幕内 HP50g 按钮，也未实现方向、函数、字母、Shift、Alpha、Apps、
+  Toolbox 等完整键盘；当前只支持第一批桌面输入。
+- NSEvent 映射暂未抽成独立测试 target；底层 KML row/mask 已有参数化测试，AppKit
+  事件自动化与窗口失焦场景仍需补充。
+
+结果：
+
+- macOS 顶排/小键盘可向运行态或 SHUTDOWN 态的 HP50g core 投递数字、四则、
+  Enter、小数点和 ON 输入，应用进入首批键盘可交互状态。
+
+下一步：
+
+- 接通 Q 型 131×80 main/menu 单色帧 snapshot 并发布给现有 AppKit `LCDView`；
+  随后补 d0 overlay 和完整屏幕键盘。
