@@ -1323,3 +1323,68 @@ ABI 与状态模型：
 
 - 并行推进 AppKit 宿主运行循环，同时优先拆分 Apple/Q BUSCC 与 I/O、BS/P1/P2
   硬件切片，并用新的精确轨迹替代空桩之后的长步数推断。
+
+## 2026-07-19 — 记录 0041 — 可运行 AppKit 宿主里程碑
+
+目的：
+
+- 将已可链接执行的 Emu48 legacy 核心接入纯 AppKit 应用会话，使宿主能够加载
+  本地 ROM、在后台持续驱动 CPU，并在主线程显示运行状态。
+- 明确复用原版 CPU 与宿主可运行的事实边界，不把外设空桩条件下的持续执行误报
+  为真实 HP50g 完整启动。
+
+修改文件与行为：
+
+- `Package.swift`：AppKit 可执行 target 彻底移除 `HPEmuCore` 依赖，只链接
+  `Emu48LegacyCore`；应用不再双重载入 ROM 或维护两套执行状态。
+- `Sources/HP48Emu/EmulatorSession.swift`：MainActor 会话只管理 legacy worker；
+  worker 在专用串行队列执行，运行调用在循环期间保持对象存活，并用队列特定键
+  避免从自身队列再次 `sync` 造成死锁。
+- worker 以 512 条指令为批次、每条指令前检查取消令牌，以 20 Hz 发布状态，并
+  按 Q 机型 10,747,904 cycles/s 对宿主时间节流且每批至少让出 1 ms；不再使用
+  20,000 条长批次造成停止延迟和持续占满单核。
+- 会话 generation 丢弃旧 worker 的迟到回调；运行结果分别表示正常、SHUTDOWN
+  与真实 core failure，避免把正常停止或旧回调误报为执行错误。
+- `Sources/HP48Emu/AppDelegate.swift`：只解析显式 `--rom PATH` 参数并在窗口建立
+  后自动载入；应用终止时沿窗口控制器显式调用 `stop`，等待 worker 安全退出。
+- `Sources/HP48Emu/CalculatorWindowController.swift` 与
+  `Sources/HP48Emu/CalculatorViewController.swift`：转发自动 ROM 载入，并显示
+  CORE RUNNING/SHUTDOWN/CORE FAILED、PC、cycles 和累计执行指令数；终止路径
+  向会话转发 stop。
+- `script/build_and_run.sh`：开发 ROM 存在时，通过 `.app` 启动参数自动传入
+  `--rom emu48/hp4950emurom/rom.49g`；保留缺少本地 ROM 时启动空宿主的行为。
+
+核心复用边界：
+
+- 后台循环调用 `hpemu48_legacy_step`，实际取指与解码继续进入机械导入的 Emu48
+  原版 `FETCH`/`OPCODES` 和 `EvalOpcode`，没有恢复逐条手写 CPU 的旧路线。
+- AppKit 只负责窗口、应用生命周期、后台调度和主线程状态呈现，不直接实现 Saturn
+  opcode，也未引入 SwiftUI。
+- 应用执行路径不再调用 `HPEmuCore` 的 ROM、CPU 或 LCD API；现有 `HPEmuCore`
+  target 仅作为已提交基线和测试资产保留，不参与 AppKit 可执行文件运行。
+
+构建与启动证据：
+
+- 本地开发 ROM 存在，大小为 2,097,152 字节；构建脚本按预期将其作为应用启动
+  参数 `--rom PATH` 传入。
+- 执行 `./script/build_and_run.sh --verify` 成功，SwiftPM Debug 构建完成，生成并
+  启动 `dist/HP48Emu.app`，脚本的 `pgrep -x HP48Emu` 进程检查通过，退出码为 0。
+
+里程碑含义与阻塞项：
+
+- 本记录完成的是“可运行宿主”里程碑：AppKit 应用能够自动载入 ROM 并持续驱动
+  原版 CPU；它不是记录 0024 所定义的模拟器整体“可运行”验收。
+- Apple/Q BUSCC、完整 I/O、BS/P1/P2、keyboard 和 audio 仍由未实现路径或临时
+  空桩阻塞；LCD View 仍是 AppKit 占位视图，尚未连接原版核心的显示内存、刷新
+  时序或帧缓冲，不能形成可交互的真实计算器画面。
+- 因此当前不得宣称 HP50g ROM 已正确完整启动，更不得宣称 Emu48 功能已经完全
+  复刻。状态栏中的 RUNNING 只表示宿主循环仍在执行 step。
+
+结果：
+
+- AppKit 后台运行循环、自动开发 ROM 载入和运行状态呈现通过构建/启动验收。
+
+下一步：
+
+- 保持宿主循环独立稳定，优先实现 Apple/Q BUSCC 与 I/O、BS/P1/P2 副作用，再
+  接通 keyboard、audio 和真实 LCD 数据路径并扩大精确差分轨迹。
