@@ -13,6 +13,7 @@
 #include "Opcodes.h"
 #include "Apple.h"
 #include "IO.h"
+#include "Ops.h"
 
 #define w Chipset
 #define SCREENHEIGHT 80
@@ -75,6 +76,14 @@ VOID o80BExt(LPBYTE I)
     case 0x2E:
         w.carry = nCurrentClass == 50;
         break;
+    case 0x30:
+        w.d0address = Npack(w.C, 5) >> 12;
+        break;
+    case 0x31:
+        w.d0address = 0;
+        break;
+    case 0x32:
+        break;
     case 0x33: {
         DWORD lines = (DWORD)(w.C[0] | (w.C[1] << 4));
         if (lines > SCREENHEIGHT) {
@@ -83,6 +92,12 @@ VOID o80BExt(LPBYTE I)
         w.d0size = lines;
         break;
     }
+    case 0x34:
+        w.d0offset = Npack(w.C, 5) & 0x7FF;
+        break;
+    case 0x35:
+        Nunpack(w.C, w.d0offset, 5);
+        break;
     case 0x38:
         w.HST |= I[5];
         w.pc += 3;

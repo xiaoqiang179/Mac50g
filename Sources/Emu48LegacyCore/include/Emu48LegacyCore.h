@@ -36,6 +36,8 @@ typedef struct HPEmu48LegacyProbeState {
     uint8_t shutdown;
     uint8_t memoryReserved;
     uint32_t headerDisplayLines;
+    uint32_t headerDisplayAddressPage;
+    uint32_t headerDisplayOffset;
     uint64_t cycles;
 } HPEmu48LegacyProbeState;
 

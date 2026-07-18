@@ -80,6 +80,8 @@ void hpemu48_legacy_probe_copy_state(HPEmu48LegacyProbeState *state) {
     state->port0SizeConfigured = (uint8_t)(Chipset.P0Cfg2 != FALSE);
     state->shutdown = (uint8_t)(Chipset.Shutdn != FALSE);
     state->headerDisplayLines = Chipset.d0size;
+    state->headerDisplayAddressPage = Chipset.d0address;
+    state->headerDisplayOffset = Chipset.d0offset;
     state->cycles = Chipset.cycles;
 }
 void SoundOut(CHIPSET *chipset, WORD output) {
