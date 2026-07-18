@@ -2391,3 +2391,49 @@ macOS keyCode：
 下一步：
 
 - 接入纯 AppKit 屏幕按钮，并用真实窗口验证 mouseDown/mouseUp 与实体键可共同工作。
+
+## 2026-07-19 — 记录 0064 — 首批 AppKit 屏幕键盘
+
+目的：
+
+- 让应用不依赖 Mac 实体键盘即可点击操作 HP50g 的首批常用键，并保持纯 AppKit
+  实现与真实 Emu48 键盘输入链。
+
+实现：
+
+- 新增自绘 `CalculatorKeyControl`，作为 AppKit `NSControl` 在 mouseDown 立即发布
+  press，拖出时 release、拖回时再次 press，mouseUp 或跟踪结束时保证 release。
+- 控件点击后主动把 first responder 还给 `CalculatorKeyboardView`，因此使用鼠标后
+  仍可无缝继续实体键盘输入。
+- 每个控件声明 button role、中文 accessibility label 和“已按下/未按下”状态；
+  VoiceOver performPress 也发布成对边沿。
+- 新增描述符驱动的 `HP50gKeyboardPanel`，提供 7–9/除、4–6/乘、1–3/减、
+  ON/0/小数点/加，以及整行 ENTER，共 17 个可见按键。
+- panel 通过记录 0062 的 `setScreenKey` 输入源进入同一 session；没有旁路 core、
+  没有在 UI 伪造按键结果。
+- 主窗口默认尺寸调整为 520×900、最小尺寸为 420×760，为 LCD、键盘、状态和
+  ROM 按钮保留稳定约束空间。
+
+验证：
+
+- Swift 6 构建通过，AppKit accessibility tree 能识别全部 17 个 button 及中文描述。
+- `script/build_and_run.sh --verify` 成功组装并启动应用，真实 ROM 到达
+  `SHUTDOWN`/PC `0x497F` 并显示恢复内存提示。
+- 通过真实窗口点击 ON：LCD 的恢复提示被清除，执行数从 133,674 增长到
+  139,568，随后再次进入 SHUTDOWN，证明鼠标按键已贯通到 Emu48 core。
+- 完整测试在本次小功能提交前重新执行。
+
+边界：
+
+- 当前屏幕 panel 只覆盖已经固化矩阵的 17 键；完整 HP50g 51 键 KML 矩阵已由
+  并行审计核对，尚待分批加入枚举和面板。
+- 按键主标签已可用，左右 Shift/Alpha 图例、第二功能标签和原机皮肤尚未绘制。
+
+结果：
+
+- 应用获得首个真正可见、可点击、能唤醒并驱动真实 ROM 的原生 AppKit 键盘。
+
+下一步：
+
+- 先以参数化测试固化完整 51 键 KML row/mask，再扩展方向、F1–F6、Shift、Alpha、
+  Apps、Mode、Toolbox、Backspace 和科学函数键到屏幕面板。

@@ -4,6 +4,7 @@ import AppKit
 final class CalculatorViewController: NSViewController {
     private let session = EmulatorSession()
     private let lcdView: LCDView
+    private let keyboardPanel = HP50gKeyboardPanel()
     private let statusLabel = NSTextField(labelWithString: "")
     private let openROMButton = NSButton(
         title: "Open HP 50g ROM…",
@@ -26,6 +27,9 @@ final class CalculatorViewController: NSViewController {
         let rootView = CalculatorKeyboardView()
         rootView.onKeyChange = { [weak self] key, pressed in
             self?.session.setKey(key, pressed: pressed)
+        }
+        keyboardPanel.onKeyChange = { [weak rootView] key, pressed in
+            rootView?.setScreenKey(key, pressed: pressed)
         }
         rootView.wantsLayer = true
         rootView.layer?.backgroundColor = NSColor(calibratedWhite: 0.20, alpha: 1).cgColor
@@ -64,6 +68,7 @@ final class CalculatorViewController: NSViewController {
             modelLabel,
             phaseLabel,
             lcdBezel,
+            keyboardPanel,
             statusLabel,
             openROMButton
         ])
@@ -76,6 +81,7 @@ final class CalculatorViewController: NSViewController {
         lcdView.translatesAutoresizingMaskIntoConstraints = false
         lcdBezel.translatesAutoresizingMaskIntoConstraints = false
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
+        keyboardPanel.translatesAutoresizingMaskIntoConstraints = false
 
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 28),
@@ -89,6 +95,8 @@ final class CalculatorViewController: NSViewController {
             lcdView.topAnchor.constraint(equalTo: lcdBezel.topAnchor, constant: 12),
             lcdView.bottomAnchor.constraint(equalTo: lcdBezel.bottomAnchor, constant: -12),
 
+            keyboardPanel.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            keyboardPanel.heightAnchor.constraint(equalToConstant: 252),
             statusLabel.widthAnchor.constraint(equalTo: stack.widthAnchor)
         ])
     }
