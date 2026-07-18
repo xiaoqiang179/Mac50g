@@ -28,52 +28,16 @@ void hpemu48_legacy_probe_copy_state(HPEmu48LegacyProbeState *state) {
     state->nibblePointer = Chipset.P;
     state->decimalMode = (uint8_t)(Chipset.mode_dec != FALSE);
     state->carry = (uint8_t)(Chipset.carry != FALSE);
+    state->romBankAddress = Chipset.Bank_FF;
+    state->ioBase = Chipset.IOBase;
+    state->ioConfigured = (uint8_t)(Chipset.IOCfig != FALSE);
+    state->port0BasePage = Chipset.P0Base;
+    state->port0SizeMask = Chipset.P0Size;
+    state->port0EndPage = Chipset.P0End;
+    state->port0AddressConfigured = (uint8_t)(Chipset.P0Cfig != FALSE);
+    state->port0SizeConfigured = (uint8_t)(Chipset.P0Cfg2 != FALSE);
     state->cycles = Chipset.cycles;
 }
-
-void Npeek(BYTE *destination, DWORD address, UINT count) {
-    (void)address;
-    memset(destination, 0, count);
-}
-
-void Nread(BYTE *destination, DWORD address, UINT count) {
-    Npeek(destination, address, count);
-}
-
-void Nwrite(BYTE *source, DWORD address, UINT count) {
-    (void)source;
-    (void)address;
-    (void)count;
-}
-
-void IOBit(DWORD address, BYTE bit, BOOL set) {
-    (void)address;
-    (void)bit;
-    (void)set;
-}
-
-void Config(void) {}
-void Uncnfg(void) {}
-
-void Reset(void) {
-    Chipset.IOCfig = FALSE;
-    Chipset.IOBase = 0x100000;
-    Chipset.P0Cfig = FALSE;
-    Chipset.P0Cfg2 = FALSE;
-    Chipset.P0Base = Chipset.P0Size = Chipset.P0End = 0;
-    Chipset.BSCfig = FALSE;
-    Chipset.BSCfg2 = FALSE;
-    Chipset.BSBase = Chipset.BSSize = Chipset.BSEnd = 0;
-    Chipset.P1Cfig = FALSE;
-    Chipset.P1Cfg2 = FALSE;
-    Chipset.P1Base = Chipset.P1Size = Chipset.P1End = 0;
-    Chipset.P2Cfig = FALSE;
-    Chipset.P2Cfg2 = FALSE;
-    Chipset.P2Base = Chipset.P2Size = Chipset.P2End = 0;
-}
-
-void C_Eq_Id(void) {}
-void RomSwitch(DWORD address) { Chipset.Bank_FF = address; }
 BYTE ReadT1(void) { return Chipset.t1; }
 DWORD ReadT2(void) { return Chipset.t2; }
 void SoundOut(CHIPSET *chipset, WORD output) {
@@ -85,10 +49,5 @@ void ScanKeyboard(BOOL active, BOOL reset) {
     (void)reset;
 }
 void UpdateKdnBit(void) {}
-enum MMUMAP MapData(DWORD address) {
-    (void)address;
-    return M_ROM;
-}
-
 void o80B00(void) {}
 void o80BExt(LPBYTE instructionWindow) { (void)instructionWindow; }
