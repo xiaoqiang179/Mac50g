@@ -1,5 +1,8 @@
 #include "Emu48LegacyCompat.h"
 #include "Emu48LegacyCore.h"
+#include "Legacy/IO.h"
+
+#include <pthread.h>
 
 CHIPSET Chipset;
 BOOL bInterrupt;
@@ -7,13 +10,44 @@ BYTE cCurrentRomType = 'Q';
 DWORD dwT2Cycles;
 LPBYTE RMap[256];
 
+enum { HPEmu48LegacyAudioQueueCapacity = 64 };
+
+static HPEmu48LegacyAudioEdge gAudioEdges[HPEmu48LegacyAudioQueueCapacity];
+static size_t gAudioEdgeReadIndex;
+static size_t gAudioEdgeCount;
+static uint64_t gDroppedAudioEdges;
+static pthread_mutex_t gAudioEdgeLock = PTHREAD_MUTEX_INITIALIZER;
+
 extern void EvalOpcode(LPBYTE instructionWindow);
+
+static WORD hpemu48_legacy_keyboard_input(void) {
+    WORD input = 0;
+    for (BYTE row = 0; row < HPEmu48LegacyKeyboardRowCount; ++row) {
+        if ((Chipset.out & (1U << row)) != 0) {
+            input |= Chipset.Keyboard_Row[row];
+        }
+    }
+    return input;
+}
+
+static void hpemu48_legacy_reset_audio_edges(void) {
+    pthread_mutex_lock(&gAudioEdgeLock);
+    gAudioEdgeReadIndex = 0;
+    gAudioEdgeCount = 0;
+    gDroppedAudioEdges = 0;
+    pthread_mutex_unlock(&gAudioEdgeLock);
+}
 
 void hpemu48_legacy_probe_reset(void) {
     memset(&Chipset, 0, sizeof(Chipset));
     Chipset.type = 'Q';
     Chipset.IOBase = 0x100000;
+    Chipset.inte = TRUE;
+    Chipset.intk = TRUE;
+    Chipset.IORam[LPE] = RST;
+    dwT2Cycles = 123 * 3;
     bInterrupt = FALSE;
+    hpemu48_legacy_reset_audio_edges();
 }
 
 void hpemu48_legacy_probe_copy_state(HPEmu48LegacyProbeState *state) {
@@ -41,13 +75,129 @@ void hpemu48_legacy_probe_copy_state(HPEmu48LegacyProbeState *state) {
 BYTE ReadT1(void) { return Chipset.t1; }
 DWORD ReadT2(void) { return Chipset.t2; }
 void SoundOut(CHIPSET *chipset, WORD output) {
-    (void)chipset;
-    (void)output;
+    HPEmu48LegacyAudioEdge edge = {
+        .cycles = chipset->cycles,
+        .previousOutput = chipset->out,
+        .nextOutput = output,
+        .previousLevel = (uint8_t)((chipset->out >> 11) & 1),
+        .nextLevel = (uint8_t)((output >> 11) & 1)
+    };
+    pthread_mutex_lock(&gAudioEdgeLock);
+    if (gAudioEdgeCount == HPEmu48LegacyAudioQueueCapacity) {
+        gAudioEdgeReadIndex =
+            (gAudioEdgeReadIndex + 1) % HPEmu48LegacyAudioQueueCapacity;
+        --gAudioEdgeCount;
+        ++gDroppedAudioEdges;
+    }
+    const size_t writeIndex =
+        (gAudioEdgeReadIndex + gAudioEdgeCount) % HPEmu48LegacyAudioQueueCapacity;
+    gAudioEdges[writeIndex] = edge;
+    ++gAudioEdgeCount;
+    pthread_mutex_unlock(&gAudioEdgeLock);
 }
 void ScanKeyboard(BOOL active, BOOL reset) {
-    (void)active;
-    (void)reset;
+    if (!(active || Chipset.Shutdn || Chipset.IR15X ||
+          (Chipset.intk && (Chipset.IORam[TIMER2_CTRL] & RUN) != 0))) {
+        Chipset.in &= (WORD)~0x8000;
+        return;
+    }
+
+    const WORD oldInput = Chipset.in;
+    UpdateKdnBit();
+    Chipset.dwKdnCycles = (DWORD)(Chipset.cycles & 0xFFFFFFFF);
+    Chipset.in = hpemu48_legacy_keyboard_input() | Chipset.IR15X;
+
+    BOOL keyboardInterrupt =
+        (Chipset.in && (oldInput & 0x1FF) == 0) || Chipset.IR15X || reset;
+    Chipset.intd = Chipset.intd || (keyboardInterrupt && !Chipset.intk);
+    keyboardInterrupt = keyboardInterrupt && Chipset.intk;
+    keyboardInterrupt = keyboardInterrupt || Chipset.IR15X != 0;
+    keyboardInterrupt = keyboardInterrupt && Chipset.inte;
+
+    if (Chipset.in != 0) {
+        if (keyboardInterrupt) {
+            Chipset.SoftInt = TRUE;
+            bInterrupt = TRUE;
+        }
+        if (Chipset.Shutdn) {
+            Chipset.bShutdnWake = TRUE;
+        }
+    } else {
+        Chipset.intd = FALSE;
+    }
 }
-void UpdateKdnBit(void) {}
+void UpdateKdnBit(void) {
+    if (Chipset.intk && (Chipset.IORam[TIMER2_CTRL] & RUN) != 0 &&
+        (DWORD)(Chipset.cycles & 0xFFFFFFFF) - Chipset.dwKdnCycles >
+            dwT2Cycles * 16) {
+        IOBit(SRQ2, KDN, Chipset.in != 0);
+    }
+}
+
+HPEmu48LegacyStatus hpemu48_legacy_keyboard_set_key(
+    uint8_t row,
+    uint16_t inputMask,
+    uint8_t pressed
+) {
+    if (row >= HPEmu48LegacyKeyboardRowCount ||
+        (inputMask & (uint16_t)~0xFF) != 0) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+    if (pressed != 0) {
+        Chipset.Keyboard_Row[row] |= (BYTE)inputMask;
+    } else {
+        Chipset.Keyboard_Row[row] &= (BYTE)~inputMask;
+    }
+    ScanKeyboard(FALSE, FALSE);
+    return HPEmu48LegacyStatusOK;
+}
+
+void hpemu48_legacy_keyboard_set_on_key(uint8_t pressed) {
+    Chipset.IR15X = pressed != 0 ? 0x8000 : 0;
+    ScanKeyboard(FALSE, FALSE);
+}
+
+void hpemu48_legacy_copy_peripheral_state(
+    HPEmu48LegacyPeripheralState *state
+) {
+    if (state == NULL) {
+        return;
+    }
+    memset(state, 0, sizeof(*state));
+    state->outputRegister = Chipset.out;
+    state->inputRegister = Chipset.in;
+    memcpy(state->keyboardRows, Chipset.Keyboard_Row, sizeof(state->keyboardRows));
+    state->onKeyMask = Chipset.IR15X;
+    state->keyboardScanStartCycles = Chipset.dwKdnCycles;
+    state->timer2Cycles = dwT2Cycles;
+    pthread_mutex_lock(&gAudioEdgeLock);
+    state->droppedAudioEdges = gDroppedAudioEdges;
+    pthread_mutex_unlock(&gAudioEdgeLock);
+    state->softwareInterrupt = (uint8_t)(Chipset.SoftInt != FALSE);
+    state->shutdownWake = (uint8_t)(Chipset.bShutdnWake != FALSE);
+    state->interruptEnabled = (uint8_t)(Chipset.inte != FALSE);
+    state->keyboardInterruptEnabled = (uint8_t)(Chipset.intk != FALSE);
+    state->keyboardInterruptPending = (uint8_t)(Chipset.intd != FALSE);
+}
+
+size_t hpemu48_legacy_drain_audio_edges(
+    HPEmu48LegacyAudioEdge *edges,
+    size_t capacity
+) {
+    if (edges == NULL || capacity == 0) {
+        return 0;
+    }
+    pthread_mutex_lock(&gAudioEdgeLock);
+    const size_t count = capacity < gAudioEdgeCount ? capacity : gAudioEdgeCount;
+    for (size_t index = 0; index < count; ++index) {
+        edges[index] = gAudioEdges[gAudioEdgeReadIndex];
+        gAudioEdgeReadIndex =
+            (gAudioEdgeReadIndex + 1) % HPEmu48LegacyAudioQueueCapacity;
+    }
+    gAudioEdgeCount -= count;
+    pthread_mutex_unlock(&gAudioEdgeLock);
+    return count;
+}
+
 void o80B00(void) {}
 void o80BExt(LPBYTE instructionWindow) { (void)instructionWindow; }

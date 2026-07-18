@@ -9,6 +9,7 @@ extern "C" {
 #endif
 
 enum { HPEmu48LegacyRegisterNibbleCount = 16 };
+enum { HPEmu48LegacyKeyboardRowCount = 9 };
 
 typedef struct HPEmu48LegacyProbeState {
     uint32_t programCounter;
@@ -47,6 +48,32 @@ typedef struct HPEmu48LegacyStepResult {
     uint8_t reserved[2];
 } HPEmu48LegacyStepResult;
 
+typedef struct HPEmu48LegacyPeripheralState {
+    uint16_t outputRegister;
+    uint16_t inputRegister;
+    uint8_t keyboardRows[HPEmu48LegacyKeyboardRowCount];
+    uint8_t keyboardPadding;
+    uint16_t onKeyMask;
+    uint32_t keyboardScanStartCycles;
+    uint32_t timer2Cycles;
+    uint64_t droppedAudioEdges;
+    uint8_t softwareInterrupt;
+    uint8_t shutdownWake;
+    uint8_t interruptEnabled;
+    uint8_t keyboardInterruptEnabled;
+    uint8_t keyboardInterruptPending;
+    uint8_t reserved[3];
+} HPEmu48LegacyPeripheralState;
+
+typedef struct HPEmu48LegacyAudioEdge {
+    uint64_t cycles;
+    uint16_t previousOutput;
+    uint16_t nextOutput;
+    uint8_t previousLevel;
+    uint8_t nextLevel;
+    uint8_t reserved[2];
+} HPEmu48LegacyAudioEdge;
+
 void hpemu48_legacy_probe_reset(void);
 void hpemu48_legacy_eval_opcode(uint8_t *instructionWindow);
 void hpemu48_legacy_probe_copy_state(HPEmu48LegacyProbeState *state);
@@ -56,6 +83,19 @@ HPEmu48LegacyStatus hpemu48_legacy_load_packed_rom(
 );
 void hpemu48_legacy_unload_rom(void);
 HPEmu48LegacyStatus hpemu48_legacy_step(HPEmu48LegacyStepResult *result);
+HPEmu48LegacyStatus hpemu48_legacy_keyboard_set_key(
+    uint8_t row,
+    uint16_t inputMask,
+    uint8_t pressed
+);
+void hpemu48_legacy_keyboard_set_on_key(uint8_t pressed);
+void hpemu48_legacy_copy_peripheral_state(
+    HPEmu48LegacyPeripheralState *state
+);
+size_t hpemu48_legacy_drain_audio_edges(
+    HPEmu48LegacyAudioEdge *edges,
+    size_t capacity
+);
 
 #ifdef __cplusplus
 }

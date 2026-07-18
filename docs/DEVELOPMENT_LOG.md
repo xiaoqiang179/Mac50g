@@ -1388,3 +1388,70 @@ ABI 与状态模型：
 
 - 保持宿主循环独立稳定，优先实现 Apple/Q BUSCC 与 I/O、BS/P1/P2 副作用，再
   接通 keyboard、audio 和真实 LCD 数据路径并扩大精确差分轨迹。
+
+## 2026-07-19 — 记录 0042 — OUT=C 外设桥首切片验收
+
+目的：
+
+- 恢复原版 `OUT=C` 对输出寄存器、蜂鸣器电平和键盘行选择的可观察副作用，建立
+  可由后续 AppKit 宿主消费的确定性外设边界。
+- 本切片只覆盖音频边沿事件和键盘矩阵/ON 键扫描，不把它扩张为完整 I/O、声音
+  播放或 HP50g 启动验收。
+
+公共 API：
+
+- 新增 `HPEmu48LegacyPeripheralState`，公开输出/输入寄存器、9 行键盘矩阵、ON
+  键掩码、键盘扫描周期、Timer2 周期基准及键盘中断相关状态快照。
+- 新增 `HPEmu48LegacyAudioEdge`，记录边沿发生 cycles、前后输出寄存器值和
+  OR[11] 前后电平。
+- `hpemu48_legacy_keyboard_set_key` 按行和 8 位输入掩码设置/释放矩阵按键，并对
+  非法行号或超出 `0xFF` 的输入掩码返回参数错误。
+- `hpemu48_legacy_keyboard_set_on_key` 独立设置/释放 `0x8000` ON 键输入并触发
+  原版扫描、中断和 SHUTDOWN 唤醒判定。
+- `hpemu48_legacy_copy_peripheral_state` 提供按值快照；
+  `hpemu48_legacy_drain_audio_edges` 按 FIFO 顺序取出确定性音频边沿。
+
+实现语义：
+
+- `OUT=C` 继续由原版 opcode 分派执行；只有蜂鸣器 OR[11] 电平变化才发布音频
+  边沿，其他输出位变化不会伪造声音事件。
+- 音频边沿队列固定容量为 64，使用锁保护读写；满队列时丢弃最旧事件，reset 时
+  清空，事件时间使用 Saturn 累计 cycles；状态快照公开累计丢弃计数，消费者可
+  检测事件缺口并重新同步，而不会把溢出静默当作连续音频。
+- 键盘扫描按输出寄存器 OR[0:8] 选择并合并 9 行输入，ON 键通过 IR15X 独立合并，
+  保留 SoftInt、intd 和 SHUTDOWN wake 的原版判断路径。
+- Q 机型 `dwT2Cycles` 初始化为 `123 × 3 = 369`，作为 KDN 扫描周期基准；这不
+  表示 Timer1/2 I/O 计数器和中断状态机已经实现。
+
+验证：
+
+- `swift test --filter Emu48LegacyCoreTests` 通过 9 项专项测试，0 失败。
+- 完整 `swift test` 通过 45 项测试，0 失败。
+- 合成指令测试覆盖 OUT=C 输出寄存器、OR[11] 上下边沿、非蜂鸣器位变化不产生
+  边沿、FIFO drain、溢出计数与保留最新事件、键盘矩阵行选择、按键释放、参数
+  校验和 ON 键扫描/中断状态。
+- 真实 HP50g ROM 从 reset 状态精确执行到第 16 步，最终 PC 为 `0x00069`、累计
+  cycles 为 127；捕获两个蜂鸣器边沿，分别发生在 cycles 116 和 127，对应
+  输出 `0x000 → 0x800 → 0x000`。
+
+范围边界：
+
+- 尚未把边沿转换为 PCM、提交给 Core Audio 或产生实际可听声音；当前只是确定性
+  事件队列。
+- AppKit 计算器按键尚未映射到上述键盘公共 API；宿主并发调用还必须通过 legacy
+  worker 队列串行化，不能直接跨线程修改全局 Chipset。
+- 当前 probe reset 是供 ROM 立即执行的宿主就绪状态，保持 `Shutdn=false`；原版
+  `CpuReset` 的睡眠态进入/唤醒切换仍需作为独立生命周期动作移植和验证。
+- Timer1/2 I/O 寄存器、计数、到期中断，Apple/Q BUSCC、BS/P1/P2、Flash 和
+  LCD 显示路径仍未实现或未接通。
+- 因此本记录只能称为“OUT=C 外设桥首切片”，不能称为完整外设、完整 I/O、真实
+  HP50g 完整启动或 Emu48 完全复刻。
+
+结果：
+
+- 确定性音频边沿队列与键盘矩阵/ON 键扫描通过本切片验收。
+
+下一步：
+
+- 分别实现 Apple/Q BUSCC、Timer1/2 I/O、BS/P1/P2 映射，并把 AppKit 按键与
+  音频消费者安全地接入 legacy worker；LCD 继续作为独立显示切片推进。

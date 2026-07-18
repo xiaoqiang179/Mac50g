@@ -81,6 +81,121 @@ final class Emu48LegacyCoreTests: XCTestCase {
         XCTAssertEqual(state.registerC.4, 0)
     }
 
+    func testOutputRegisterPublishesOnlyBeeperLevelEdges() {
+        _ = execute([2, 0])
+        _ = execute([3, 2, 0, 0, 8])
+        _ = execute([8, 0, 1])
+
+        var peripheral = HPEmu48LegacyPeripheralState()
+        hpemu48_legacy_copy_peripheral_state(&peripheral)
+        XCTAssertEqual(peripheral.outputRegister, 0x800)
+        XCTAssertEqual(peripheral.timer2Cycles, 369)
+        XCTAssertEqual(peripheral.interruptEnabled, 1)
+        XCTAssertEqual(peripheral.keyboardInterruptEnabled, 1)
+
+        var edges = [HPEmu48LegacyAudioEdge](repeating: .init(), count: 4)
+        var edgeCount = edges.withUnsafeMutableBufferPointer {
+            hpemu48_legacy_drain_audio_edges($0.baseAddress, $0.count)
+        }
+        XCTAssertEqual(edgeCount, 1)
+        XCTAssertEqual(edges[0].previousOutput, 0)
+        XCTAssertEqual(edges[0].nextOutput, 0x800)
+        XCTAssertEqual(edges[0].previousLevel, 0)
+        XCTAssertEqual(edges[0].nextLevel, 1)
+        XCTAssertEqual(edges[0].cycles, 13)
+
+        _ = execute([3, 2, 1, 0, 8])
+        _ = execute([8, 0, 1])
+        edgeCount = edges.withUnsafeMutableBufferPointer {
+            hpemu48_legacy_drain_audio_edges($0.baseAddress, $0.count)
+        }
+        XCTAssertEqual(edgeCount, 0)
+
+        _ = execute([3, 2, 0, 0, 0])
+        _ = execute([8, 0, 1])
+        edgeCount = edges.withUnsafeMutableBufferPointer {
+            hpemu48_legacy_drain_audio_edges($0.baseAddress, $0.count)
+        }
+        XCTAssertEqual(edgeCount, 1)
+        XCTAssertEqual(edges[0].previousOutput, 0x801)
+        XCTAssertEqual(edges[0].nextOutput, 0)
+        XCTAssertEqual(edges[0].previousLevel, 1)
+        XCTAssertEqual(edges[0].nextLevel, 0)
+    }
+
+    func testAudioEdgeOverflowIsObservableAndKeepsNewestEvents() {
+        _ = execute([2, 0])
+        for index in 0..<65 {
+            let level: UInt8 = index.isMultiple(of: 2) ? 8 : 0
+            _ = execute([3, 2, 0, 0, level])
+            _ = execute([8, 0, 1])
+        }
+
+        var peripheral = HPEmu48LegacyPeripheralState()
+        hpemu48_legacy_copy_peripheral_state(&peripheral)
+        XCTAssertEqual(peripheral.droppedAudioEdges, 1)
+
+        var edges = [HPEmu48LegacyAudioEdge](repeating: .init(), count: 65)
+        let count = edges.withUnsafeMutableBufferPointer {
+            hpemu48_legacy_drain_audio_edges($0.baseAddress, $0.count)
+        }
+        XCTAssertEqual(count, 64)
+        XCTAssertEqual(edges[0].previousLevel, 1)
+        XCTAssertEqual(edges[0].nextLevel, 0)
+        XCTAssertEqual(edges[63].previousLevel, 0)
+        XCTAssertEqual(edges[63].nextLevel, 1)
+    }
+
+    func testKeyboardMatrixAndOnKeyFollowOriginalScanSemantics() {
+        XCTAssertEqual(
+            hpemu48_legacy_keyboard_set_key(9, 1, 1),
+            HPEmu48LegacyStatusInvalidArgument
+        )
+        XCTAssertEqual(
+            hpemu48_legacy_keyboard_set_key(0, 0x100, 1),
+            HPEmu48LegacyStatusInvalidArgument
+        )
+        XCTAssertEqual(
+            hpemu48_legacy_keyboard_set_key(0, 1, 1),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(
+            hpemu48_legacy_keyboard_set_key(1, 2, 1),
+            HPEmu48LegacyStatusOK
+        )
+
+        _ = execute([2, 0])
+        _ = execute([3, 2, 3, 0, 0])
+        _ = execute([8, 0, 1])
+        var state = execute([8, 0, 3])
+        XCTAssertEqual(state.registerC.0, 3)
+
+        var peripheral = HPEmu48LegacyPeripheralState()
+        hpemu48_legacy_copy_peripheral_state(&peripheral)
+        XCTAssertEqual(peripheral.outputRegister, 3)
+        XCTAssertEqual(peripheral.inputRegister, 3)
+        XCTAssertEqual(peripheral.keyboardRows.0, 1)
+        XCTAssertEqual(peripheral.keyboardRows.1, 2)
+
+        XCTAssertEqual(
+            hpemu48_legacy_keyboard_set_key(0, 1, 0),
+            HPEmu48LegacyStatusOK
+        )
+        state = execute([8, 0, 3])
+        XCTAssertEqual(state.registerC.0, 2)
+
+        hpemu48_legacy_keyboard_set_on_key(1)
+        hpemu48_legacy_copy_peripheral_state(&peripheral)
+        XCTAssertEqual(peripheral.onKeyMask, 0x8000)
+        XCTAssertEqual(peripheral.inputRegister, 0x8002)
+        XCTAssertEqual(peripheral.softwareInterrupt, 1)
+
+        hpemu48_legacy_keyboard_set_on_key(0)
+        hpemu48_legacy_copy_peripheral_state(&peripheral)
+        XCTAssertEqual(peripheral.onKeyMask, 0)
+        XCTAssertEqual(peripheral.inputRegister, 2)
+    }
+
     func testRepositoryROMExecutesThroughInitialMemoryConfiguration() throws {
         let repositoryRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
@@ -142,6 +257,58 @@ final class Emu48LegacyCoreTests: XCTestCase {
         XCTAssertEqual(state.port0BasePage, 0x80)
         XCTAssertEqual(state.port0SizeMask, 0x7F)
         XCTAssertEqual(state.port0EndPage, 0xFF)
+    }
+
+    func testRepositoryROMProducesInitialBeeperEdges() throws {
+        let repositoryRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let romURL = repositoryRoot
+            .appendingPathComponent("emu48")
+            .appendingPathComponent("hp4950emurom")
+            .appendingPathComponent("rom.49g")
+        guard FileManager.default.fileExists(atPath: romURL.path) else {
+            throw XCTSkip("A local HP 50g ROM is required for this integration test")
+        }
+        let packedROM = try Data(contentsOf: romURL, options: [.mappedIfSafe])
+        XCTAssertEqual(
+            packedROM.withUnsafeBytes {
+                hpemu48_legacy_load_packed_rom(
+                    $0.bindMemory(to: UInt8.self).baseAddress,
+                    $0.count
+                )
+            },
+            HPEmu48LegacyStatusOK
+        )
+        defer { hpemu48_legacy_unload_rom() }
+
+        var result = HPEmu48LegacyStepResult()
+        for _ in 0..<16 {
+            XCTAssertEqual(
+                hpemu48_legacy_step(&result),
+                HPEmu48LegacyStatusOK
+            )
+        }
+        XCTAssertEqual(result.programCounter, 0x66)
+        XCTAssertEqual(result.nextProgramCounter, 0x69)
+
+        var state = HPEmu48LegacyProbeState()
+        hpemu48_legacy_probe_copy_state(&state)
+        XCTAssertEqual(state.programCounter, 0x69)
+        XCTAssertEqual(state.cycles, 127)
+
+        var edges = [HPEmu48LegacyAudioEdge](repeating: .init(), count: 2)
+        let count = edges.withUnsafeMutableBufferPointer {
+            hpemu48_legacy_drain_audio_edges($0.baseAddress, $0.count)
+        }
+        XCTAssertEqual(count, 2)
+        XCTAssertEqual(edges[0].cycles, 116)
+        XCTAssertEqual(edges[0].previousOutput, 0)
+        XCTAssertEqual(edges[0].nextOutput, 0x800)
+        XCTAssertEqual(edges[1].cycles, 127)
+        XCTAssertEqual(edges[1].previousOutput, 0x800)
+        XCTAssertEqual(edges[1].nextOutput, 0)
     }
 
     func testRepositoryROMDoesNotCrashWithTemporaryPeripheralStubs() throws {
