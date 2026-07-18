@@ -985,3 +985,21 @@ ABI 与状态模型：
 
 - 在该状态模型上独立实现并验证 `80A RESET` 的指令分派、PC、周期和 MMU
   reset 副作用。
+
+## 2026-07-19 — 记录 0033 — 补全模块配置往返断言
+
+目的：
+
+- 响应独立复审意见，补全 `bankSelect`、`port1`、`port2` 的配置快照往返覆盖，
+  避免测试只验证三个模块的页基址而遗漏大小、结束页和两阶段配置标志。
+
+修改：
+
+- 对 `bankSelect`、`port1`、`port2` 统一断言 `basePage`、`sizeMask`、
+  `endPage`、`addressConfigured`、`sizeConfigured`。
+- 保留 `reserved` 字段为快照 ABI 的原样保留空间；当前 restore 采用 POD 值复制，
+  不把保留字节解释为硬件状态。
+
+验证：
+
+- 该补强作为纯测试修订独立提交，不混入 `80A RESET` 指令实现。
