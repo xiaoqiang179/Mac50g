@@ -141,6 +141,40 @@ final class Emu48LegacyCoreTests: XCTestCase {
         XCTAssertEqual(state.cycles, 6)
     }
 
+    func testAppleBUSCCOffEntersShutdownWithoutWakeSource() {
+        let state = execute([8, 0, 0xB, 0, 1])
+        XCTAssertEqual(state.programCounter, 5)
+        XCTAssertEqual(state.cycles, 6)
+        XCTAssertEqual(state.shutdown, 1)
+    }
+
+    func testAppleBUSCCOffConsumesPendingTimerWake() {
+        var timer1: [UInt8] = [8]
+        var timer1Control: [UInt8] = [4]
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(0x37, &timer1, 1),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(0x2E, &timer1Control, 1),
+            HPEmu48LegacyStatusOK
+        )
+
+        let state = execute([8, 0, 0xB, 0, 1])
+        XCTAssertEqual(state.programCounter, 5)
+        XCTAssertEqual(state.shutdown, 0)
+        var timer = HPEmu48LegacyTimerState()
+        hpemu48_legacy_copy_timer_state(&timer)
+        XCTAssertEqual(timer.timer1Control & 4, 0)
+    }
+
+    func testAppleBUSCCOffDoesNotShutdownWhileKeyInputIsActive() {
+        hpemu48_legacy_keyboard_set_on_key(1)
+        let state = execute([8, 0, 0xB, 0, 1])
+        XCTAssertEqual(state.programCounter, 5)
+        XCTAssertEqual(state.shutdown, 0)
+    }
+
     func testAppleBUSCCClampsHeaderDisplayLines() {
         _ = execute([3, 1, 2, 3])
         var state = execute([8, 0, 0xB, 3, 3])
