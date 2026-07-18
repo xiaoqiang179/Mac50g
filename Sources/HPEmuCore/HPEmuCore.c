@@ -166,6 +166,20 @@ static HPEmuStatus hpemu_execute_relative_gosub_long(
     return HPEmuStatusOK;
 }
 
+static HPEmuStatus hpemu_execute_memory_configuration_reset(
+    HPEmuMachine *machine,
+    const uint8_t *instructionWindow,
+    HPEmuStepResult *result
+) {
+    (void)instructionWindow;
+    machine->cpu.programCounter =
+        (machine->cpu.programCounter + 3) & HPEmuSaturnAddressMask;
+    machine->cpu.cycles += 6;
+    hpemu_reset_memory_configuration(machine);
+    result->instructionNibbleCount = 3;
+    return HPEmuStatusOK;
+}
+
 static const HPEmuInstructionHandler kHPEmuZeroInstructionHandlers[16] = {
     [0x4] = hpemu_execute_set_hex_mode,
     [0x5] = hpemu_execute_set_decimal_mode,
@@ -186,7 +200,25 @@ static HPEmuStatus hpemu_dispatch_zero_instruction_group(
     return handler(machine, instructionWindow, result);
 }
 
+static const HPEmuInstructionHandler kHPEmuEightZeroInstructionHandlers[16] = {
+    [0xA] = hpemu_execute_memory_configuration_reset
+};
+
+static HPEmuStatus hpemu_dispatch_eight_zero_instruction_group(
+    HPEmuMachine *machine,
+    const uint8_t *instructionWindow,
+    HPEmuStepResult *result
+) {
+    const HPEmuInstructionHandler handler =
+        kHPEmuEightZeroInstructionHandlers[instructionWindow[2]];
+    if (handler == NULL) {
+        return HPEmuStatusNotImplemented;
+    }
+    return handler(machine, instructionWindow, result);
+}
+
 static const HPEmuInstructionHandler kHPEmuEightInstructionHandlers[16] = {
+    [0x0] = hpemu_dispatch_eight_zero_instruction_group,
     [0xE] = hpemu_execute_relative_gosub_long
 };
 
@@ -462,6 +494,8 @@ HPEmuStatus hpemu_machine_step(
     }
 
     const HPEmuCPUState cpuBefore = machine->cpu;
+    const HPEmuMemoryConfigurationState memoryConfigurationBefore =
+        machine->memoryConfiguration;
     const uint32_t romBankAddressBefore = machine->romBankAddress;
     uint8_t instructionWindow[HPEmuMaximumInstructionNibbleCount];
     const uint32_t programCounter =
@@ -487,6 +521,7 @@ HPEmuStatus hpemu_machine_step(
     );
     if (status != HPEmuStatusOK) {
         machine->cpu = cpuBefore;
+        machine->memoryConfiguration = memoryConfigurationBefore;
         machine->romBankAddress = romBankAddressBefore;
         result->cycleDelta = 0;
         result->instructionNibbleCount = 0;

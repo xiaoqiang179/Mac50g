@@ -7,6 +7,12 @@ final class HPEmuCoreTests: XCTestCase {
         withUnsafeBytes(of: &state) { Array($0) }
     }
 
+    private func bytes(
+        of state: inout HPEmuMemoryConfigurationState
+    ) -> [UInt8] {
+        withUnsafeBytes(of: &state) { Array($0) }
+    }
+
     private func makeBankedROM() -> [UInt8] {
         let packedBytesPerBank = 0x40000 / 2
         return (0..<16).flatMap { bank in
@@ -1038,6 +1044,196 @@ final class HPEmuCoreTests: XCTestCase {
         XCTAssertEqual(results.map(\.instructionNibbleCount), [4, 6])
     }
 
+    func testMemoryConfigurationResetMatchesSaturn80ASemantics() throws {
+        let profile = try XCTUnwrap(hpemu_profile_hp50g())
+        let machine = try XCTUnwrap(hpemu_machine_create(profile))
+        defer { hpemu_machine_destroy(machine) }
+
+        let packedROM = packROMNibbles([
+            8, 0xE, 0, 0, 0, 0,
+            2, 0xF,
+            0, 0xC,
+            2, 7,
+            0, 5,
+            8, 0, 0xA
+        ])
+        XCTAssertEqual(
+            packedROM.withUnsafeBufferPointer {
+                hpemu_machine_load_packed_rom(machine, $0.baseAddress, $0.count)
+            },
+            HPEmuStatusOK
+        )
+
+        func configuredModule(_ value: UInt8) -> HPEmuModuleConfigurationState {
+            var module = HPEmuModuleConfigurationState()
+            module.basePage = value
+            module.sizeMask = value &- 1
+            module.endPage = value &+ 1
+            module.addressConfigured = true
+            module.sizeConfigured = true
+            return module
+        }
+
+        var configured = HPEmuMemoryConfigurationState()
+        configured.ioBase = 0x12340
+        configured.ioConfigured = true
+        configured.port0 = configuredModule(0x10)
+        configured.bankSelect = configuredModule(0x20)
+        configured.port1 = configuredModule(0x30)
+        configured.port2 = configuredModule(0x40)
+        XCTAssertEqual(
+            hpemu_machine_restore_memory_configuration(machine, &configured),
+            HPEmuStatusOK
+        )
+
+        var resetResult = HPEmuStepResult()
+        for step in 0..<6 {
+            var result = HPEmuStepResult()
+            XCTAssertEqual(hpemu_machine_step(machine, &result), HPEmuStatusOK)
+            if step == 5 {
+                resetResult = result
+            }
+        }
+
+        XCTAssertEqual(resetResult.programCounter, 14)
+        XCTAssertEqual(resetResult.opcodePrefix, 8)
+        XCTAssertEqual(resetResult.instructionNibbleCount, 3)
+        XCTAssertEqual(resetResult.cycleDelta, 6)
+        XCTAssertEqual(
+            resetResult.fetchedNibbleCount,
+            UInt8(HPEmuMaximumInstructionNibbleCount)
+        )
+
+        var cpu = HPEmuCPUState()
+        XCTAssertEqual(hpemu_machine_copy_cpu_state(machine, &cpu), HPEmuStatusOK)
+        XCTAssertEqual(cpu.programCounter, 17)
+        XCTAssertEqual(cpu.cycles, 30)
+        XCTAssertEqual(cpu.nibblePointer, 7)
+        XCTAssertTrue(cpu.carry)
+        XCTAssertTrue(cpu.decimalMode)
+        XCTAssertEqual(cpu.returnStackPointer, 1)
+        XCTAssertEqual(cpu.returnStack.0, 6)
+
+        var resetConfiguration = HPEmuMemoryConfigurationState()
+        XCTAssertEqual(
+            hpemu_machine_copy_memory_configuration(machine, &resetConfiguration),
+            HPEmuStatusOK
+        )
+        XCTAssertFalse(resetConfiguration.ioConfigured)
+        XCTAssertEqual(resetConfiguration.ioBase, 0x100000)
+        for module in [
+            resetConfiguration.port0,
+            resetConfiguration.bankSelect,
+            resetConfiguration.port1,
+            resetConfiguration.port2
+        ] {
+            XCTAssertFalse(module.addressConfigured)
+            XCTAssertFalse(module.sizeConfigured)
+            XCTAssertEqual(module.basePage, 0)
+            XCTAssertEqual(module.sizeMask, 0)
+            XCTAssertEqual(module.endPage, 0)
+        }
+    }
+
+    func testMemoryConfigurationResetPreservesCurrentROMBank() throws {
+        let profile = try XCTUnwrap(hpemu_profile_hp50g())
+        let machine = try XCTUnwrap(hpemu_machine_create(profile))
+        defer { hpemu_machine_destroy(machine) }
+
+        var packedROM = makeBankedROM()
+        let packedBytesPerBank = 0x40000 / 2
+        packedROM[2 * packedBytesPerBank] = 0x08
+        packedROM[2 * packedBytesPerBank + 1] = 0x0A
+        XCTAssertEqual(
+            packedROM.withUnsafeBufferPointer {
+                hpemu_machine_load_packed_rom(machine, $0.baseAddress, $0.count)
+            },
+            HPEmuStatusOK
+        )
+        XCTAssertEqual(
+            hpemu_machine_set_rom_bank_address(machine, 0x46),
+            HPEmuStatusOK
+        )
+
+        var result = HPEmuStepResult()
+        XCTAssertEqual(hpemu_machine_step(machine, &result), HPEmuStatusOK)
+        XCTAssertEqual(result.instructionNibbleCount, 3)
+
+        var upperBankNibble: UInt8 = 0xFF
+        XCTAssertEqual(
+            hpemu_machine_fetch_rom_nibbles(
+                machine,
+                0x40000,
+                &upperBankNibble,
+                1
+            ),
+            HPEmuStatusOK
+        )
+        XCTAssertEqual(upperBankNibble, 3)
+    }
+
+    func testUnsupportedEightZeroSiblingPreservesCPUAndMemoryConfiguration() throws {
+        let profile = try XCTUnwrap(hpemu_profile_hp50g())
+        let machine = try XCTUnwrap(hpemu_machine_create(profile))
+        defer { hpemu_machine_destroy(machine) }
+
+        let packedROM = packROMNibbles([8, 0, 1])
+        XCTAssertEqual(
+            packedROM.withUnsafeBufferPointer {
+                hpemu_machine_load_packed_rom(machine, $0.baseAddress, $0.count)
+            },
+            HPEmuStatusOK
+        )
+        var configuration = HPEmuMemoryConfigurationState()
+        configuration.ioBase = 0x23440
+        configuration.ioConfigured = true
+        configuration.port0.addressConfigured = true
+        configuration.port0.sizeConfigured = true
+        configuration.port0.basePage = 0x80
+        configuration.port0.sizeMask = 0x7F
+        configuration.port0.endPage = 0xFF
+        XCTAssertEqual(
+            hpemu_machine_restore_memory_configuration(machine, &configuration),
+            HPEmuStatusOK
+        )
+
+        var cpuBefore = HPEmuCPUState()
+        XCTAssertEqual(
+            hpemu_machine_copy_cpu_state(machine, &cpuBefore),
+            HPEmuStatusOK
+        )
+        let cpuBytesBefore = bytes(of: &cpuBefore)
+        var configurationBefore = HPEmuMemoryConfigurationState()
+        XCTAssertEqual(
+            hpemu_machine_copy_memory_configuration(machine, &configurationBefore),
+            HPEmuStatusOK
+        )
+        let configurationBytesBefore = bytes(of: &configurationBefore)
+
+        var result = HPEmuStepResult()
+        XCTAssertEqual(
+            hpemu_machine_step(machine, &result),
+            HPEmuStatusNotImplemented
+        )
+        XCTAssertEqual(result.programCounter, 0)
+        XCTAssertEqual(result.opcodePrefix, 8)
+        XCTAssertEqual(result.instructionNibbleCount, 0)
+        XCTAssertEqual(result.cycleDelta, 0)
+
+        var cpuAfter = HPEmuCPUState()
+        XCTAssertEqual(
+            hpemu_machine_copy_cpu_state(machine, &cpuAfter),
+            HPEmuStatusOK
+        )
+        XCTAssertEqual(bytes(of: &cpuAfter), cpuBytesBefore)
+        var configurationAfter = HPEmuMemoryConfigurationState()
+        XCTAssertEqual(
+            hpemu_machine_copy_memory_configuration(machine, &configurationAfter),
+            HPEmuStatusOK
+        )
+        XCTAssertEqual(bytes(of: &configurationAfter), configurationBytesBefore)
+    }
+
     func testRepositoryROMExecutesBootControlFlowPrefix() throws {
         let repositoryRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
@@ -1128,24 +1324,74 @@ final class HPEmuCoreTests: XCTestCase {
         )
         XCTAssertEqual(resetInstruction, [8, 0, 0xA])
 
+        var resetResult = HPEmuStepResult()
+        XCTAssertEqual(
+            hpemu_machine_step(machine, &resetResult),
+            HPEmuStatusOK
+        )
+        XCTAssertEqual(resetResult.programCounter, 0x14F)
+        XCTAssertEqual(resetResult.opcodePrefix, 8)
+        XCTAssertEqual(resetResult.cycleDelta, 6)
+        XCTAssertEqual(resetResult.instructionNibbleCount, 3)
+
+        XCTAssertEqual(
+            hpemu_machine_copy_cpu_state(machine, &state),
+            HPEmuStatusOK
+        )
+        XCTAssertEqual(state.programCounter, 0x152)
+        XCTAssertEqual(state.cycles, 31)
+        XCTAssertEqual(state.returnStackPointer, 1)
+        XCTAssertEqual(state.returnStack.0, 0x25)
+
+        var configuration = HPEmuMemoryConfigurationState()
+        XCTAssertEqual(
+            hpemu_machine_copy_memory_configuration(machine, &configuration),
+            HPEmuStatusOK
+        )
+        XCTAssertFalse(configuration.ioConfigured)
+        XCTAssertEqual(configuration.ioBase, 0x100000)
+
+        var setPointerResult = HPEmuStepResult()
+        XCTAssertEqual(
+            hpemu_machine_step(machine, &setPointerResult),
+            HPEmuStatusOK
+        )
+        XCTAssertEqual(setPointerResult.programCounter, 0x152)
+        XCTAssertEqual(setPointerResult.opcodePrefix, 2)
+        XCTAssertEqual(setPointerResult.cycleDelta, 2)
+        XCTAssertEqual(setPointerResult.instructionNibbleCount, 2)
+        XCTAssertEqual(
+            hpemu_machine_copy_cpu_state(machine, &state),
+            HPEmuStatusOK
+        )
+        XCTAssertEqual(state.programCounter, 0x154)
+        XCTAssertEqual(state.cycles, 33)
+        XCTAssertEqual(state.nibblePointer, 0)
+        XCTAssertEqual(state.returnStackPointer, 1)
+        XCTAssertEqual(state.returnStack.0, 0x25)
+
+        var loadConstantInstruction = [UInt8](repeating: 0, count: 7)
+        XCTAssertEqual(
+            loadConstantInstruction.withUnsafeMutableBufferPointer {
+                hpemu_machine_fetch_rom_nibbles(
+                    machine,
+                    0x154,
+                    $0.baseAddress,
+                    $0.count
+                )
+            },
+            HPEmuStatusOK
+        )
+        XCTAssertEqual(loadConstantInstruction, [3, 4, 0, 0, 1, 0, 0])
+
         var nextResult = HPEmuStepResult()
         XCTAssertEqual(
             hpemu_machine_step(machine, &nextResult),
             HPEmuStatusNotImplemented
         )
-        XCTAssertEqual(nextResult.programCounter, 0x14F)
-        XCTAssertEqual(nextResult.opcodePrefix, 8)
+        XCTAssertEqual(nextResult.programCounter, 0x154)
+        XCTAssertEqual(nextResult.opcodePrefix, 3)
         XCTAssertEqual(nextResult.instructionNibbleCount, 0)
-
-        var unchangedState = HPEmuCPUState()
-        XCTAssertEqual(
-            hpemu_machine_copy_cpu_state(machine, &unchangedState),
-            HPEmuStatusOK
-        )
-        XCTAssertEqual(unchangedState.programCounter, 0x14F)
-        XCTAssertEqual(unchangedState.cycles, 25)
-        XCTAssertEqual(unchangedState.returnStackPointer, 1)
-        XCTAssertEqual(unchangedState.returnStack.0, 0x25)
     }
 
     func testNibblePackingUsesLeastSignificantNibbleFirst() {
