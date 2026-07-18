@@ -1804,3 +1804,49 @@ ABI 与状态模型：
 
 - 机械迁移 BUSCC `0x10` OFF/WKE，并把 worker 的睡眠期 Timer 唤醒协议作为同一
   运行切片验收；随后继续 RPL2/内存搬运与 64 位 ALU。
+
+## 2026-07-19 — 记录 0050 — BUSCC OFF/WKE 核心判定
+
+目的：
+
+- 机械迁移 Emu48 Plus `APPLE.C` 的 BUSCC `0x10`，让 HP50g ROM 能以原版规则
+  决定进入 SHUTDOWN 或消费已经到期的定时器唤醒。
+- 本提交只固定 CPU 边界；worker 在睡眠期间推进定时器并恢复执行另作下一提交。
+
+实现语义：
+
+- `0x10` 先假定允许关机；若 Timer1 设置 WKE 且 `ReadT1()` 的高位已置位，则清除
+  Timer1 WKE 并取消本次关机；Timer2 对 32 位高位执行同样规则。
+- 只有输入寄存器为零且没有已到期 WKE 时才设置 `Chipset.Shutdn` 和
+  `bInterrupt`；有键盘/ON 输入时保持运行。
+- 分派仍只使用外层 `o80B` 的 6 cycles，并消费 BUSCC 基础 3 nibble 加 selector
+  2 nibble，与上游 `APPLE.C` 一致。
+- legacy 状态快照新增 `shutdown`，使测试和 AppKit worker 不必从单步结果猜测
+  当前 CPU 模式。
+
+验证：
+
+- BUSCC 专项 8 项通过，覆盖 OFF 无唤醒源、Timer1 WKE 已到期、活动 ON 键输入，
+  以及记录 0049 的所有首轮命令。
+- 完整 `swift test --disable-sandbox` 通过 74 项测试，0 失败。
+- 无唤醒源时 `80B010` 后 PC 为 5、delta 为 6、`shutdown=1`；Timer1 为 `0x8`
+  且控制位含 WKE 时同指令清除 WKE 且不进入关机；ON 输入非零时同样不关机。
+
+边界：
+
+- 当前 AppKit worker 看到 `shutdown` 仍会结束后台循环，不会按墙钟时间推进 T1/T2，
+  也不会在 `bShutdnWake` 后恢复 CPU；因此只完成了 OFF 的核心判定，尚未完成睡眠
+  生命周期。
+- `bInterrupt` 是原版退出仿真循环信号，不等同于 Saturn `SoftInt`；本切片没有
+  伪造中断栈或中断向量。
+- 按键可以阻止 OFF，但 AppKit 实体键盘尚未连接 legacy 矩阵，不能据此称交互已完成。
+
+结果：
+
+- BUSCC `0x10` 的关机与到期 WKE 消费语义通过验收，替代了该 selector 的未知命令
+  回退路径。
+
+下一步：
+
+- 新增明确的 legacy idle API，让 worker 在 SHUTDOWN 期间按 Q 型 cycles/s 推进
+  Timer，并在 WKE/按键产生 `bShutdnWake` 后清除关机状态、恢复执行。

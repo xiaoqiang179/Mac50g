@@ -12,6 +12,7 @@
 #include "../Emu48LegacyCompat.h"
 #include "Opcodes.h"
 #include "Apple.h"
+#include "IO.h"
 
 #define w Chipset
 #define SCREENHEIGHT 80
@@ -23,6 +24,23 @@ VOID o80BExt(LPBYTE I)
     w.pc += 2;
     switch (I[3] + (I[4] << 4))
     {
+    case 0x10: {
+        BOOL shutdown = TRUE;
+        if ((w.IORam[TIMER1_CTRL] & WKE) != 0 && (ReadT1() & 0x08) != 0) {
+            w.IORam[TIMER1_CTRL] &= (BYTE)~WKE;
+            shutdown = FALSE;
+        }
+        if ((w.IORam[TIMER2_CTRL] & WKE) != 0 &&
+            (ReadT2() & 0x80000000U) != 0) {
+            w.IORam[TIMER2_CTRL] &= (BYTE)~WKE;
+            shutdown = FALSE;
+        }
+        if (w.in == 0 && shutdown) {
+            w.Shutdn = TRUE;
+            bInterrupt = TRUE;
+        }
+        break;
+    }
     case 0x11:
         w.pc += 2;
         break;

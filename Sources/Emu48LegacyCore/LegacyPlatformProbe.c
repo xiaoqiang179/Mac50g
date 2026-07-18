@@ -77,6 +77,7 @@ void hpemu48_legacy_probe_copy_state(HPEmu48LegacyProbeState *state) {
     state->port0EndPage = Chipset.P0End;
     state->port0AddressConfigured = (uint8_t)(Chipset.P0Cfig != FALSE);
     state->port0SizeConfigured = (uint8_t)(Chipset.P0Cfg2 != FALSE);
+    state->shutdown = (uint8_t)(Chipset.Shutdn != FALSE);
     state->headerDisplayLines = Chipset.d0size;
     state->cycles = Chipset.cycles;
 }
