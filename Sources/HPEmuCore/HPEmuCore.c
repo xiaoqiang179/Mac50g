@@ -19,6 +19,32 @@ enum {
     HPEmuHP50gROMBankNibbleCount = 0x40000
 };
 
+typedef HPEmuStatus (*HPEmuInstructionHandler)(
+    HPEmuMachine *machine,
+    const uint8_t *instructionWindow,
+    HPEmuStepResult *result
+);
+
+static const HPEmuInstructionHandler kHPEmuRootInstructionHandlers[16] = {
+    NULL, NULL, NULL, NULL,
+    NULL, NULL, NULL, NULL,
+    NULL, NULL, NULL, NULL,
+    NULL, NULL, NULL, NULL
+};
+
+static HPEmuStatus hpemu_machine_dispatch_instruction(
+    HPEmuMachine *machine,
+    const uint8_t *instructionWindow,
+    HPEmuStepResult *result
+) {
+    const HPEmuInstructionHandler handler =
+        kHPEmuRootInstructionHandlers[instructionWindow[0]];
+    if (handler == NULL) {
+        return HPEmuStatusNotImplemented;
+    }
+    return handler(machine, instructionWindow, result);
+}
+
 static const HPEmuDeviceProfile kHP50gProfile = {
     .modelCode = 'Q',
     .calculatorClass = 50,
@@ -206,6 +232,58 @@ HPEmuStatus hpemu_machine_fetch_rom_nibbles(
         currentAddress = (currentAddress + 1) & HPEmuSaturnAddressMask;
     }
 
+    return HPEmuStatusOK;
+}
+
+HPEmuStatus hpemu_machine_step(
+    HPEmuMachine *machine,
+    HPEmuStepResult *result
+) {
+    if (machine == NULL || result == NULL) {
+        return HPEmuStatusInvalidArgument;
+    }
+
+    memset(result, 0, sizeof(*result));
+    if (machine->romNibbles == NULL) {
+        return HPEmuStatusROMNotLoaded;
+    }
+    if (machine->profile.modelCode != 'Q') {
+        return HPEmuStatusNotImplemented;
+    }
+
+    const HPEmuCPUState cpuBefore = machine->cpu;
+    const uint32_t romBankAddressBefore = machine->romBankAddress;
+    uint8_t instructionWindow[HPEmuMaximumInstructionNibbleCount];
+    const uint32_t programCounter =
+        machine->cpu.programCounter & HPEmuSaturnAddressMask;
+    HPEmuStatus status = hpemu_machine_fetch_rom_nibbles(
+        machine,
+        programCounter,
+        instructionWindow,
+        HPEmuMaximumInstructionNibbleCount
+    );
+    if (status != HPEmuStatusOK) {
+        return status;
+    }
+
+    result->programCounter = programCounter;
+    result->opcodePrefix = instructionWindow[0];
+    result->fetchedNibbleCount = HPEmuMaximumInstructionNibbleCount;
+
+    status = hpemu_machine_dispatch_instruction(
+        machine,
+        instructionWindow,
+        result
+    );
+    if (status != HPEmuStatusOK) {
+        machine->cpu = cpuBefore;
+        machine->romBankAddress = romBankAddressBefore;
+        result->cycleDelta = 0;
+        result->instructionNibbleCount = 0;
+        return status;
+    }
+
+    result->cycleDelta = machine->cpu.cycles - cpuBefore.cycles;
     return HPEmuStatusOK;
 }
 
