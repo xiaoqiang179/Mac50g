@@ -126,6 +126,40 @@ static HPEmuStatus hpemu_execute_relative_goto(
     return HPEmuStatusOK;
 }
 
+static void hpemu_push_return_address(
+    HPEmuMachine *machine,
+    uint32_t address
+) {
+    const uint32_t stackPointer =
+        machine->cpu.returnStackPointer & (HPEmuReturnStackDepth - 1);
+    machine->cpu.returnStack[stackPointer] = address;
+    machine->cpu.returnStackPointer =
+        (stackPointer + 1) & (HPEmuReturnStackDepth - 1);
+}
+
+static HPEmuStatus hpemu_execute_relative_gosub_long(
+    HPEmuMachine *machine,
+    const uint8_t *instructionWindow,
+    HPEmuStepResult *result
+) {
+    const uint32_t rawDisplacement =
+        (uint32_t)instructionWindow[2] |
+        ((uint32_t)instructionWindow[3] << 4) |
+        ((uint32_t)instructionWindow[4] << 8) |
+        ((uint32_t)instructionWindow[5] << 12);
+    const int32_t displacement = (rawDisplacement & 0x8000) != 0
+        ? (int32_t)rawDisplacement - 0x10000
+        : (int32_t)rawDisplacement;
+    const uint32_t returnAddress = machine->cpu.programCounter + 6;
+    hpemu_push_return_address(machine, returnAddress);
+    machine->cpu.programCounter =
+        (uint32_t)((int32_t)machine->cpu.programCounter + 6 + displacement) &
+        HPEmuSaturnAddressMask;
+    machine->cpu.cycles += 14;
+    result->instructionNibbleCount = 6;
+    return HPEmuStatusOK;
+}
+
 static const HPEmuInstructionHandler kHPEmuZeroInstructionHandlers[16] = {
     [0x4] = hpemu_execute_set_hex_mode,
     [0x5] = hpemu_execute_set_decimal_mode,
@@ -146,6 +180,23 @@ static HPEmuStatus hpemu_dispatch_zero_instruction_group(
     return handler(machine, instructionWindow, result);
 }
 
+static const HPEmuInstructionHandler kHPEmuEightInstructionHandlers[16] = {
+    [0xE] = hpemu_execute_relative_gosub_long
+};
+
+static HPEmuStatus hpemu_dispatch_eight_instruction_group(
+    HPEmuMachine *machine,
+    const uint8_t *instructionWindow,
+    HPEmuStepResult *result
+) {
+    const HPEmuInstructionHandler handler =
+        kHPEmuEightInstructionHandlers[instructionWindow[1]];
+    if (handler == NULL) {
+        return HPEmuStatusNotImplemented;
+    }
+    return handler(machine, instructionWindow, result);
+}
+
 static const HPEmuInstructionHandler kHPEmuRootInstructionHandlers[16] = {
     hpemu_dispatch_zero_instruction_group,
     NULL,
@@ -154,7 +205,8 @@ static const HPEmuInstructionHandler kHPEmuRootInstructionHandlers[16] = {
     NULL, NULL,
     hpemu_execute_relative_goto,
     NULL,
-    NULL, NULL, NULL, NULL,
+    hpemu_dispatch_eight_instruction_group,
+    NULL, NULL, NULL,
     NULL, NULL, NULL, NULL
 };
 
