@@ -268,9 +268,17 @@ final class HPEmuCoreTests: XCTestCase {
             restored.port0.addressConfigured
         )
         XCTAssertEqual(copied.port0.sizeConfigured, restored.port0.sizeConfigured)
-        XCTAssertEqual(copied.bankSelect.basePage, restored.bankSelect.basePage)
-        XCTAssertEqual(copied.port1.basePage, restored.port1.basePage)
-        XCTAssertEqual(copied.port2.basePage, restored.port2.basePage)
+        for (actual, expected) in [
+            (copied.bankSelect, restored.bankSelect),
+            (copied.port1, restored.port1),
+            (copied.port2, restored.port2)
+        ] {
+            XCTAssertEqual(actual.basePage, expected.basePage)
+            XCTAssertEqual(actual.sizeMask, expected.sizeMask)
+            XCTAssertEqual(actual.endPage, expected.endPage)
+            XCTAssertEqual(actual.addressConfigured, expected.addressConfigured)
+            XCTAssertEqual(actual.sizeConfigured, expected.sizeConfigured)
+        }
 
         let packed: [UInt8] = [0xE6]
         XCTAssertEqual(
