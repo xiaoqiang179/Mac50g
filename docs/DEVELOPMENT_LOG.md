@@ -2637,3 +2637,45 @@ macOS keyCode：
 
 - 追踪 `0x09` 返回后的下一个未实现 BUSCC selector，并完成 I28F160 写状态机的
   独立测试后再用真实 ROM 验证恢复完成。
+
+## 2026-07-19 — 记录 0070 — 移植 I28F160 写状态机
+
+目的：
+
+- 补齐 HP50g Flash 系统操作依赖的 Intel 28F160 命令语义，替换
+  `LCR.LED` 窗口“只读 ROM、丢弃全部写入”的临时实现。
+
+实现：
+
+- 从 Emu48 Plus `I28F160.C` 机械迁移数组、标识符、CFI 查询、状态寄存器和扩展
+  状态五种读取模式。
+- 接通 byte/word program、32-byte write buffer、block erase、full-chip erase、
+  suspend/resume、状态清除、锁位与 STS 配置命令状态。
+- program 保持真实 Flash 的 1→0 按位与语义；block erase 将未锁块恢复为全 1，
+  block 0 默认锁定，错误序列通过状态寄存器可观察。
+- MemoryBus 按 Emu48 的 Bank_FF 和 ROM view 计算线性 Flash 地址；LED 窗口写入
+  现在以页内连续 nibble 批次送入状态机，避免把一个命令字节拆成两条命令。
+- 进入 ID/CFI/status 等寄存器模式时，普通 ROM 页按 Emu48 规则返回开放总线，
+  只有 LED+P2 窗口读取状态机；返回 array mode 后恢复 ROM 映射。
+- Flash 越界读返回 `0xFF`，越界 program 被拒绝，擦除在 backing 末尾截断；不以
+  取模回绕到 ROM 开头，避免错误 bank 地址造成静默数据损坏。
+- ROM 加载时初始化 WSM，卸载时断开 backing；修改只作用于运行时展开副本，
+  尚不覆盖用户原始 ROM 文件。
+
+验证：
+
+- 新增 Intel manufacturer/device ID、CFI `QRY`、状态清除和返回数组模式测试。
+- 新增 byte program、双 byte write-buffer program、ready status 和未锁 block
+  erase 测试；保留未知命令不改写 ROM、P1 优先级及底层 P2 隔离回归。
+- 完整 Swift 6 测试和真实 ROM 恢复流程在提交前重新执行。
+
+结果：
+
+- HP50g core 具备与 Emu48 同源的 Flash 读写状态机；真实恢复流程当前采样到的
+  LCR 尚未开启 LED 窗口，因此该状态机是后续 Flash 操作的正确性前置，不把它
+  误报为本轮“Recovering Memory”卡死的直接修复。
+
+下一步：
+
+- 用真实 ROM 继续完成恢复流程，若命中 native `0x40/0x42` 则分别机械迁移基础
+  内存配置和 Flash 批量复制语义。

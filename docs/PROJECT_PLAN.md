@@ -263,7 +263,9 @@ HP50g 银行化 ROM 取指和单指令执行边界已经完成。接下来按以
     128KB backing、卡状态和基础映射也已接通，BS 读写锁存已能选择两个 ROM
     view，`LCR.LED` Flash window 已完成永久 array-read 路由并隔离 P2 写入。
     Timer/WKE worker 睡眠调度已接通并通过真实 ROM 首次 SHUTDOWN/T1 唤醒轨迹；
-    I28F160 WSM 仍未实现，在此之前不得以长步数执行宣称真实 HP50g 启动正确。
+    I28F160 WSM 已从 Emu48 迁移数组/ID/CFI/状态读取，以及 byte program、写缓冲、
+    block/full-chip erase、suspend/resume 和锁状态语义。Flash 修改目前只保存在
+    运行时 ROM 副本，状态文件持久化仍未实现。
 17. **部分完成，仍阻塞运行正确性：** 已恢复 Q 型显示 I/O 的 main/menu 地址、
     bit offset、带符号 line offset、line counter 和 contrast 派生状态，并能无
     副作用输出 131×80 单色 frame；worker 已按 50ms 状态节奏复制不可变帧，
