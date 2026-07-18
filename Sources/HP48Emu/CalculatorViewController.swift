@@ -23,7 +23,10 @@ final class CalculatorViewController: NSViewController {
     }
 
     override func loadView() {
-        let rootView = NSView()
+        let rootView = CalculatorKeyboardView()
+        rootView.onKeyChange = { [weak self] key, pressed in
+            self?.session.setKey(key, pressed: pressed)
+        }
         rootView.wantsLayer = true
         rootView.layer?.backgroundColor = NSColor(calibratedWhite: 0.20, alpha: 1).cgColor
         view = rootView
@@ -90,6 +93,11 @@ final class CalculatorViewController: NSViewController {
         ])
     }
 
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        view.window?.makeFirstResponder(view)
+    }
+
     func chooseAndLoadROM() {
         let panel = NSOpenPanel()
         panel.title = "Choose an HP 50g-compatible ROM"
@@ -122,7 +130,7 @@ final class CalculatorViewController: NSViewController {
                 }
                 statusLabel.stringValue =
                     "Emu48 \(state) · PC 0x\(pc) · \(runtime.cycles) cycles\n" +
-                    "\(runtime.executedInstructions) instructions · peripheral bridge pending"
+                    "\(runtime.executedInstructions) instructions · keyboard active · LCD pending"
             }
         } catch {
             statusLabel.stringValue = error.localizedDescription

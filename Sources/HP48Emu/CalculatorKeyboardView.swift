@@ -1,0 +1,105 @@
+import AppKit
+
+@MainActor
+final class CalculatorKeyboardView: NSView {
+    var onKeyChange: ((HP50gKey, Bool) -> Void)?
+
+    private var pressedKeys: [UInt16: HP50gKey] = [:]
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(releaseAllKeys),
+            name: NSApplication.didResignActiveNotification,
+            object: nil
+        )
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if let window {
+            NotificationCenter.default.removeObserver(
+                self,
+                name: NSWindow.didResignKeyNotification,
+                object: window
+            )
+        }
+        super.viewWillMove(toWindow: newWindow)
+        if let newWindow {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(releaseAllKeys),
+                name: NSWindow.didResignKeyNotification,
+                object: newWindow
+            )
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        super.mouseDown(with: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard !event.isARepeat, pressedKeys[event.keyCode] == nil,
+              let key = Self.key(for: event) else {
+            if !event.isARepeat { super.keyDown(with: event) }
+            return
+        }
+        pressedKeys[event.keyCode] = key
+        onKeyChange?(key, true)
+    }
+
+    override func keyUp(with event: NSEvent) {
+        guard let key = pressedKeys.removeValue(forKey: event.keyCode) else {
+            super.keyUp(with: event)
+            return
+        }
+        onKeyChange?(key, false)
+    }
+
+    @objc private func releaseAllKeys() {
+        let keys = Array(pressedKeys.values)
+        pressedKeys.removeAll()
+        for key in keys {
+            onKeyChange?(key, false)
+        }
+    }
+
+    private static func key(for event: NSEvent) -> HP50gKey? {
+        if event.keyCode == 28 && event.modifierFlags.contains(.shift) {
+            return .multiply
+        }
+        switch event.keyCode {
+        case 29, 82: return .zero
+        case 18, 83: return .one
+        case 19, 84: return .two
+        case 20, 85: return .three
+        case 21, 86: return .four
+        case 23, 87: return .five
+        case 22, 88: return .six
+        case 26, 89: return .seven
+        case 28, 91: return .eight
+        case 25, 92: return .nine
+        case 47, 65: return .decimal
+        case 36, 76: return .enter
+        case 24, 69: return .add
+        case 27, 78: return .subtract
+        case 67: return .multiply
+        case 44, 75: return .divide
+        case 53: return .on
+        default: return nil
+        }
+    }
+}
