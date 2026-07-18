@@ -306,6 +306,30 @@ final class Emu48LegacyCoreTests: XCTestCase {
         XCTAssertEqual(state.headerDisplayLines, 80)
     }
 
+    func testAppleBUSCCConfiguresHeaderDisplayPageAndOffset() {
+        _ = execute([3, 4, 0, 0, 0, 0xB, 0xA])
+        var state = execute([8, 0, 0xB, 0, 3])
+        XCTAssertEqual(state.headerDisplayAddressPage, 0xAB)
+
+        _ = execute([3, 4, 4, 3, 2, 1, 8])
+        state = execute([8, 0, 0xB, 4, 3])
+        XCTAssertEqual(state.headerDisplayOffset, 0x234)
+
+        _ = execute([3, 4, 0xF, 0xF, 0xF, 0xF, 0xF])
+        state = execute([8, 0, 0xB, 5, 3])
+        XCTAssertEqual(state.registerC.0, 4)
+        XCTAssertEqual(state.registerC.1, 3)
+        XCTAssertEqual(state.registerC.2, 2)
+        XCTAssertEqual(state.registerC.3, 0)
+        XCTAssertEqual(state.registerC.4, 0)
+
+        state = execute([8, 0, 0xB, 2, 3])
+        XCTAssertEqual(state.headerDisplayAddressPage, 0xAB)
+        state = execute([8, 0, 0xB, 1, 3])
+        XCTAssertEqual(state.headerDisplayAddressPage, 0)
+        XCTAssertEqual(state.headerDisplayOffset, 0x234)
+    }
+
     func testOutputRegisterPublishesOnlyBeeperLevelEdges() {
         _ = execute([2, 0])
         _ = execute([3, 2, 0, 0, 8])

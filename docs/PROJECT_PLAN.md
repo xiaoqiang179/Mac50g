@@ -244,7 +244,8 @@ HP50g 银行化 ROM 取指和单指令执行边界已经完成。接下来按以
     `0x10` OFF 的 CPU/WKE 判定及 worker Timer 睡眠推进与唤醒均已接通，任何
     未接宿主能力继续计入运行正确性阻塞。上游明确的 KEYDN/doslow/time/native/
     remote/SD/data-streamer/ARM 兼容 no-op 及 `0x57`、`0x64/66`、`0x7F` 的
-    状态副作用也已按原版接通，未知 selector 仍保持净 PC+3 回退。
+    状态副作用也已按原版接通；display 分组的 `0x30/31/32/34/35` 已恢复
+    d0 page、刷新命令消费及 11 位 offset 往返，未知 selector 仍保持净 PC+3 回退。
 15. **已完成：** `OUT=C` 外设桥首切片。已接通确定性 OR[11] 音频边沿队列、
     9 行键盘矩阵/ON 键扫描和外设状态快照；worker 已有锁保护输入 mailbox 和
     50ms 最短按键保持，AppKit 已接入数字、四则、Enter、小数点和 Esc→ON 的

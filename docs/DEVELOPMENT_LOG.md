@@ -2202,3 +2202,42 @@ macOS keyCode：
 
 - 恢复 BUSCC `0x30/31/34/35` 的 d0 overlay 两页最高优先级映射与 header 绘制，
   再扩展 HP50g 完整键盘和屏幕按钮。
+
+## 2026-07-19 — 记录 0059 — d0 显示控制命令
+
+目的：
+
+- 先按原版 `APPLE.C` 恢复 d0 overlay 的 CPU 可见控制状态，为下一提交的两页
+  内存映射和 header 解码建立确定边界。
+
+实现：
+
+- BUSCC `0x30` 从 C.A 五个 nibble 打包地址并取高 8 位页号，配置 d0 overlay；
+  `0x31` 将页号清零并解除配置。
+- `0x32` 作为原版强制刷新命令被正常消费；原版的 GDI 立即刷新不进入无 UI 的
+  legacy core，周期帧捕获会自然观察到最新内容。
+- `0x34` 按原版保留 C.A 的低 11 位作为 header 横向 offset；`0x35` 将该值以
+  五个低 nibble 优先写回 C.A。
+- probe state 新增 d0 页号与 offset，只用于固定测试和调试可观测性。
+
+验证：
+
+- 新增 `testAppleBUSCCConfiguresHeaderDisplayPageAndOffset`，覆盖 `0x30` 配置、
+  `0x31` 解除、`0x32` 消费、`0x34` 的 `0x7FF` mask 以及 `0x35` 的 C.A 往返。
+- 定向测试通过；完整测试在本次小功能提交前重新执行。
+
+边界：
+
+- d0 页号此时尚未参与 `MapData`，因此该提交只恢复命令和寄存器状态，不能宣称
+  overlay 已能被 Saturn CPU 读写。
+- header 像素仍保持全灭；下一提交同时恢复两页最高优先级内存和 34-nibble 行解码。
+
+结果：
+
+- HP50g ROM 的 d0 配置/解除/刷新/offset 命令不再落入未知 BUSCC 回退，控制状态
+  与 Emu48 Plus 保持一致。
+
+下一步：
+
+- 在 I/O 之外让 d0 两页覆盖 ROM、P2、BS、P1 和 P0，补跨页读写测试后将
+  `d0memory` 解码到帧顶部。
