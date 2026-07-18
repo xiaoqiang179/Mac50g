@@ -1,0 +1,290 @@
+#include "Emu48LegacyCompat.h"
+#include "Emu48LegacyCore.h"
+#include "Legacy/IO.h"
+
+enum {
+    HPEmu48LegacyTimer2CyclesPerTick = 664
+};
+
+static const uint64_t HPEmu48LegacyTimer1PhaseThreshold = 374833152ULL;
+
+static BOOL gTimersRunning;
+static uint64_t gTimerLastCycles;
+static uint64_t gTimer1PhaseMilliCycles;
+static uint32_t gTimer2CycleRemainder;
+static BOOL gTimer1InterruptLine;
+static BOOL gTimer2InterruptLine;
+
+static void hpemu48_legacy_check_timer1(BYTE value) {
+    gTimer1InterruptLine =
+        (Chipset.IORam[TIMER1_CTRL] & INTR) != 0 && (value & 8) != 0;
+    IOBit(SRQ1, TSRQ, gTimer1InterruptLine || gTimer2InterruptLine);
+
+    if ((value & 8) == 0) {
+        Chipset.IORam[TIMER1_CTRL] &= (BYTE)~SRQ;
+        return;
+    }
+    if ((Chipset.IORam[TIMER1_CTRL] & (WKE | INTR)) != 0) {
+        Chipset.IORam[TIMER1_CTRL] |= SRQ;
+    }
+    if ((!Chipset.Shutdn || (Chipset.IORam[TIMER1_CTRL] & WKE) != 0) &&
+        (Chipset.IORam[TIMER1_CTRL] & INTR) != 0) {
+        Chipset.SoftInt = TRUE;
+        bInterrupt = TRUE;
+    }
+    if (Chipset.Shutdn && (Chipset.IORam[TIMER1_CTRL] & WKE) != 0) {
+        Chipset.IORam[TIMER1_CTRL] &= (BYTE)~WKE;
+        Chipset.bShutdnWake = TRUE;
+    }
+}
+
+static void hpemu48_legacy_check_timer2(DWORD value) {
+    gTimer2InterruptLine =
+        (Chipset.IORam[TIMER2_CTRL] & INTR) != 0 &&
+        (value & 0x80000000U) != 0;
+    IOBit(SRQ1, TSRQ, gTimer1InterruptLine || gTimer2InterruptLine);
+
+    if ((value & 0x80000000U) == 0) {
+        Chipset.IORam[TIMER2_CTRL] &= (BYTE)~SRQ;
+        return;
+    }
+    if ((Chipset.IORam[TIMER2_CTRL] & (WKE | INTR)) != 0) {
+        Chipset.IORam[TIMER2_CTRL] |= SRQ;
+    }
+    if ((!Chipset.Shutdn || (Chipset.IORam[TIMER2_CTRL] & WKE) != 0) &&
+        (Chipset.IORam[TIMER2_CTRL] & INTR) != 0) {
+        Chipset.SoftInt = TRUE;
+        bInterrupt = TRUE;
+    }
+    if (Chipset.Shutdn && (Chipset.IORam[TIMER2_CTRL] & WKE) != 0) {
+        Chipset.IORam[TIMER2_CTRL] &= (BYTE)~WKE;
+        Chipset.bShutdnWake = TRUE;
+    }
+}
+
+void hpemu48_legacy_timers_reset(void) {
+    gTimersRunning = FALSE;
+    gTimerLastCycles = Chipset.cycles;
+    gTimer1PhaseMilliCycles = 0;
+    gTimer2CycleRemainder = 0;
+    gTimer1InterruptLine = FALSE;
+    gTimer2InterruptLine = FALSE;
+}
+
+void hpemu48_legacy_timers_advance(void) {
+    const uint64_t now = Chipset.cycles;
+    const uint64_t cycleDelta = now - gTimerLastCycles;
+    gTimerLastCycles = now;
+    if (!gTimersRunning || cycleDelta == 0) {
+        return;
+    }
+
+    gTimer1PhaseMilliCycles += cycleDelta * 1000;
+    while (gTimer1PhaseMilliCycles >= HPEmu48LegacyTimer1PhaseThreshold) {
+        gTimer1PhaseMilliCycles -= HPEmu48LegacyTimer1PhaseThreshold;
+        Chipset.t1 = (Chipset.t1 - 1) & 0x0F;
+        hpemu48_legacy_check_timer1(Chipset.t1);
+    }
+
+    const uint64_t timer2Cycles = gTimer2CycleRemainder + cycleDelta;
+    const uint64_t timer2Ticks =
+        timer2Cycles / HPEmu48LegacyTimer2CyclesPerTick;
+    gTimer2CycleRemainder =
+        (uint32_t)(timer2Cycles % HPEmu48LegacyTimer2CyclesPerTick);
+    if (timer2Ticks != 0) {
+        Chipset.t2 -= (DWORD)timer2Ticks;
+        if (Chipset.inte && (Chipset.t2 & 0x80000000U) != 0 &&
+            (!Chipset.Shutdn || (Chipset.IORam[TIMER2_CTRL] & WKE) != 0) &&
+            (Chipset.IORam[TIMER2_CTRL] & INTR) != 0) {
+            Chipset.t2 = 0xFFFFFFFFU;
+        }
+        hpemu48_legacy_check_timer2(Chipset.t2);
+    }
+}
+
+void StartTimers(void) {
+    if (gTimersRunning || (Chipset.IORam[TIMER2_CTRL] & RUN) == 0) {
+        return;
+    }
+    gTimersRunning = TRUE;
+    gTimerLastCycles = Chipset.cycles;
+    gTimer1PhaseMilliCycles = 0;
+    gTimer2CycleRemainder = 0;
+    hpemu48_legacy_check_timer1(Chipset.t1);
+    hpemu48_legacy_check_timer2(Chipset.t2);
+}
+
+void StopTimers(void) {
+    if (!gTimersRunning) {
+        return;
+    }
+    hpemu48_legacy_timers_advance();
+    gTimersRunning = FALSE;
+}
+
+BYTE ReadT1(void) {
+    hpemu48_legacy_timers_advance();
+    hpemu48_legacy_check_timer1(Chipset.t1);
+    return Chipset.t1;
+}
+
+DWORD ReadT2(void) {
+    hpemu48_legacy_timers_advance();
+    hpemu48_legacy_check_timer2(Chipset.t2);
+    return Chipset.t2;
+}
+
+void SetT1(BYTE value) {
+    hpemu48_legacy_timers_advance();
+    value &= 0x0F;
+    if (Chipset.t1 == value) {
+        return;
+    }
+    Chipset.t1 = value;
+    if (gTimersRunning) {
+        gTimer1PhaseMilliCycles = 0;
+    }
+    hpemu48_legacy_check_timer1(Chipset.t1);
+}
+
+void SetT2(DWORD value) {
+    hpemu48_legacy_timers_advance();
+    Chipset.t2 = value;
+    if (gTimersRunning) {
+        gTimer2CycleRemainder = 0;
+    }
+    hpemu48_legacy_check_timer2(Chipset.t2);
+}
+
+void ReadIO(BYTE *destination, DWORD offset, DWORD count, BOOL update) {
+    (void)update;
+    for (DWORD index = 0; index < count; ++index) {
+        const DWORD current = offset + index;
+        if (current == TIMER1_CTRL) {
+            (void)ReadT1();
+            destination[index] = Chipset.IORam[current];
+        } else if (current == TIMER2_CTRL) {
+            (void)ReadT2();
+            destination[index] = Chipset.IORam[current];
+        } else if (current == TIMER1) {
+            destination[index] = ReadT1();
+        } else if (current >= TIMER2 && current < 0x40) {
+            destination[index] =
+                (BYTE)((ReadT2() >> ((current - TIMER2) * 4)) & 0x0F);
+        } else {
+            destination[index] = Chipset.IORam[current];
+        }
+    }
+}
+
+void WriteIO(BYTE *source, DWORD offset, DWORD count) {
+    DWORD index = 0;
+    while (index < count) {
+        const DWORD current = offset + index;
+        const BYTE value = source[index] & 0x0F;
+        if (current == TIMER1_CTRL) {
+            Chipset.IORam[current] = value;
+            (void)ReadT1();
+        } else if (current == TIMER2_CTRL) {
+            Chipset.IORam[current] = value;
+            (void)ReadT2();
+            if ((value & RUN) != 0) {
+                StartTimers();
+            } else {
+                StopTimers();
+            }
+        } else if (current == TIMER1) {
+            SetT1(value);
+        } else if (current >= TIMER2 && current < 0x40) {
+            DWORD timer2 = ReadT2();
+            DWORD timer2NibbleCount = count - index;
+            const DWORD availableNibbles = 0x40 - current;
+            if (timer2NibbleCount > availableNibbles) {
+                timer2NibbleCount = availableNibbles;
+            }
+            for (DWORD nibbleIndex = 0;
+                 nibbleIndex < timer2NibbleCount;
+                 ++nibbleIndex) {
+                const DWORD shift =
+                    (current - TIMER2 + nibbleIndex) * 4;
+                const DWORD nibble = source[index + nibbleIndex] & 0x0F;
+                timer2 =
+                    (timer2 & ~(0x0FU << shift)) | (nibble << shift);
+            }
+            SetT2(timer2);
+            index += timer2NibbleCount;
+            continue;
+        } else {
+            Chipset.IORam[current] = value;
+        }
+        ++index;
+    }
+}
+
+void hpemu48_legacy_copy_timer_state(HPEmu48LegacyTimerState *state) {
+    if (state == NULL) {
+        return;
+    }
+    hpemu48_legacy_timers_advance();
+    memset(state, 0, sizeof(*state));
+    state->cycles = Chipset.cycles;
+    state->timer1PhaseMilliCycles = gTimer1PhaseMilliCycles;
+    state->timer2 = Chipset.t2;
+    state->timer2CycleRemainder = gTimer2CycleRemainder;
+    state->timer1 = Chipset.t1;
+    state->timer1Control = Chipset.IORam[TIMER1_CTRL];
+    state->timer2Control = Chipset.IORam[TIMER2_CTRL];
+    state->running = (uint8_t)(gTimersRunning != FALSE);
+    state->serviceRequest1 = Chipset.IORam[SRQ1];
+    state->serviceRequest2 = Chipset.IORam[SRQ2];
+    state->softwareInterrupt = (uint8_t)(Chipset.SoftInt != FALSE);
+    state->shutdownWake = (uint8_t)(Chipset.bShutdnWake != FALSE);
+    state->crc = Chipset.crc;
+}
+
+void hpemu48_legacy_probe_advance_cycles(uint64_t cycleDelta) {
+    Chipset.cycles += cycleDelta;
+    hpemu48_legacy_timers_advance();
+}
+
+void hpemu48_legacy_probe_set_shutdown(uint8_t shutdown) {
+    Chipset.Shutdn = shutdown != 0;
+    Chipset.bShutdnWake = FALSE;
+}
+
+HPEmu48LegacyStatus hpemu48_legacy_probe_read_io(
+    uint8_t offset,
+    uint8_t *nibbles,
+    size_t count,
+    uint8_t update
+) {
+    if (nibbles == NULL || count == 0 || offset >= 0x40 ||
+        count > 0x40 - offset) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+    ReadIO(nibbles, offset, count, update != 0);
+    if (update != 0 && offset + count == 0x40) {
+        const BYTE nibble = nibbles[count - 1];
+        Chipset.crc =
+            (Chipset.crc >> 4) ^ (((Chipset.crc ^ nibble) & 0xF) * 0x1081);
+    }
+    return HPEmu48LegacyStatusOK;
+}
+
+HPEmu48LegacyStatus hpemu48_legacy_probe_write_io(
+    uint8_t offset,
+    const uint8_t *nibbles,
+    size_t count
+) {
+    if (nibbles == NULL || count == 0 || offset >= 0x40 ||
+        count > 0x40 - offset) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+    for (size_t index = 0; index < count; ++index) {
+        if (nibbles[index] > 0x0F) {
+            return HPEmu48LegacyStatusInvalidArgument;
+        }
+    }
+    WriteIO((BYTE *)nibbles, offset, count);
+    return HPEmu48LegacyStatusOK;
+}

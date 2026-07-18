@@ -196,6 +196,156 @@ final class Emu48LegacyCoreTests: XCTestCase {
         XCTAssertEqual(peripheral.inputRegister, 2)
     }
 
+    func testTimerIOUsesDeterministicEmu48CycleThresholds() {
+        var run: [UInt8] = [1]
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(0x2F, &run, run.count),
+            HPEmu48LegacyStatusOK
+        )
+
+        hpemu48_legacy_probe_advance_cycles(374_833)
+        var timer = HPEmu48LegacyTimerState()
+        hpemu48_legacy_copy_timer_state(&timer)
+        XCTAssertEqual(timer.timer1, 0)
+        XCTAssertEqual(timer.running, 1)
+
+        var unchangedTimer1: [UInt8] = [0]
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(0x37, &unchangedTimer1, 1),
+            HPEmu48LegacyStatusOK
+        )
+        hpemu48_legacy_copy_timer_state(&timer)
+        XCTAssertEqual(timer.timer1PhaseMilliCycles, 374_833_000)
+
+        hpemu48_legacy_probe_advance_cycles(1)
+        hpemu48_legacy_copy_timer_state(&timer)
+        XCTAssertEqual(timer.timer1, 0xF)
+        XCTAssertEqual(timer.timer1PhaseMilliCycles, 848)
+        XCTAssertEqual(timer.timer2CycleRemainder, 338)
+
+        run[0] = 0
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(0x2F, &run, run.count),
+            HPEmu48LegacyStatusOK
+        )
+        let frozenTimer1 = timer.timer1
+        let frozenTimer2 = timer.timer2
+        hpemu48_legacy_probe_advance_cycles(1_000_000)
+        hpemu48_legacy_copy_timer_state(&timer)
+        XCTAssertEqual(timer.running, 0)
+        XCTAssertEqual(timer.timer1, frozenTimer1)
+        XCTAssertEqual(timer.timer2, frozenTimer2)
+    }
+
+    func testTimer2NibbleIOAndInterruptRequestSemantics() {
+        var timer2Nibbles: [UInt8] = [8, 7, 6, 5, 4, 3, 2, 1]
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(
+                0x38,
+                &timer2Nibbles,
+                timer2Nibbles.count
+            ),
+            HPEmu48LegacyStatusOK
+        )
+        var slice = [UInt8](repeating: 0, count: 3)
+        XCTAssertEqual(
+            hpemu48_legacy_probe_read_io(0x3A, &slice, slice.count, 0),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(slice, [6, 5, 4])
+
+        var replacement: [UInt8] = [0xF]
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(0x3A, &replacement, 1),
+            HPEmu48LegacyStatusOK
+        )
+        var timer = HPEmu48LegacyTimerState()
+        hpemu48_legacy_copy_timer_state(&timer)
+        XCTAssertEqual(timer.timer2, 0x12345F78)
+
+        var zeroTimer2 = [UInt8](repeating: 0, count: 8)
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(0x38, &zeroTimer2, zeroTimer2.count),
+            HPEmu48LegacyStatusOK
+        )
+        var control: [UInt8] = [0x3]
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(0x2F, &control, 1),
+            HPEmu48LegacyStatusOK
+        )
+        hpemu48_legacy_probe_advance_cycles(663)
+        hpemu48_legacy_copy_timer_state(&timer)
+        XCTAssertEqual(timer.timer2, 0)
+        hpemu48_legacy_probe_advance_cycles(1)
+        hpemu48_legacy_copy_timer_state(&timer)
+        XCTAssertEqual(timer.timer2, 0xFFFFFFFF)
+        XCTAssertEqual(timer.timer2Control, 0xB)
+        XCTAssertEqual(timer.serviceRequest1 & 0x4, 0x4)
+        XCTAssertEqual(timer.softwareInterrupt, 1)
+    }
+
+    func testTimer2ClampsBeforeConsumingShutdownWake() {
+        var zeroTimer2 = [UInt8](repeating: 0, count: 8)
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(0x38, &zeroTimer2, zeroTimer2.count),
+            HPEmu48LegacyStatusOK
+        )
+        var control: [UInt8] = [0x7]
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(0x2F, &control, 1),
+            HPEmu48LegacyStatusOK
+        )
+
+        hpemu48_legacy_probe_set_shutdown(1)
+        hpemu48_legacy_probe_advance_cycles(1_328)
+
+        var timer = HPEmu48LegacyTimerState()
+        hpemu48_legacy_copy_timer_state(&timer)
+        XCTAssertEqual(timer.timer2, 0xFFFFFFFF)
+        XCTAssertEqual(timer.timer2Control, 0xB)
+        XCTAssertEqual(timer.serviceRequest1 & 0x4, 0x4)
+        XCTAssertEqual(timer.softwareInterrupt, 1)
+        XCTAssertEqual(timer.shutdownWake, 1)
+    }
+
+    func testTimerProbeIOValidatesArgumentsAndMatchesCRCBoundary() {
+        var nibble: [UInt8] = [0]
+        XCTAssertEqual(
+            hpemu48_legacy_probe_read_io(0x40, &nibble, 1, 0),
+            HPEmu48LegacyStatusInvalidArgument
+        )
+        XCTAssertEqual(
+            hpemu48_legacy_probe_read_io(0x3F, nil, 1, 0),
+            HPEmu48LegacyStatusInvalidArgument
+        )
+        var invalidNibble: [UInt8] = [0x10]
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(0x38, &invalidNibble, 1),
+            HPEmu48LegacyStatusInvalidArgument
+        )
+
+        var timer = HPEmu48LegacyTimerState()
+        var timer2Low = [UInt8](repeating: 0, count: 7)
+        XCTAssertEqual(
+            hpemu48_legacy_probe_read_io(0x38, &timer2Low, 7, 1),
+            HPEmu48LegacyStatusOK
+        )
+        hpemu48_legacy_copy_timer_state(&timer)
+        XCTAssertEqual(timer.crc, 0)
+
+        var timer2High: [UInt8] = [0xF]
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(0x3F, &timer2High, 1),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(
+            hpemu48_legacy_probe_read_io(0x3F, &timer2High, 1, 1),
+            HPEmu48LegacyStatusOK
+        )
+        hpemu48_legacy_copy_timer_state(&timer)
+        XCTAssertEqual(timer.crc, 0xF78F)
+    }
+
     func testRepositoryROMExecutesThroughInitialMemoryConfiguration() throws {
         let repositoryRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
@@ -309,6 +459,69 @@ final class Emu48LegacyCoreTests: XCTestCase {
         XCTAssertEqual(edges[1].cycles, 127)
         XCTAssertEqual(edges[1].previousOutput, 0x800)
         XCTAssertEqual(edges[1].nextOutput, 0)
+    }
+
+    func testRepositoryROMTakesTimerDependentWaitLoopFallthrough() throws {
+        let repositoryRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let romURL = repositoryRoot
+            .appendingPathComponent("emu48")
+            .appendingPathComponent("hp4950emurom")
+            .appendingPathComponent("rom.49g")
+        guard FileManager.default.fileExists(atPath: romURL.path) else {
+            throw XCTSkip("A local HP 50g ROM is required for this integration test")
+        }
+        let packedROM = try Data(contentsOf: romURL, options: [.mappedIfSafe])
+        XCTAssertEqual(
+            packedROM.withUnsafeBytes {
+                hpemu48_legacy_load_packed_rom(
+                    $0.bindMemory(to: UInt8.self).baseAddress,
+                    $0.count
+                )
+            },
+            HPEmu48LegacyStatusOK
+        )
+        defer { hpemu48_legacy_unload_rom() }
+
+        var loopEntryCount = 0
+        var loopBranchCount = 0
+        var escapedAtStep: Int?
+        var escapeCycles: UInt64 = 0
+        var escapeTimer1: UInt8 = 0
+        var escapeTimer2: UInt32 = 0
+        for step in 1...1_500_000 {
+            var result = HPEmu48LegacyStepResult()
+            XCTAssertEqual(
+                hpemu48_legacy_step(&result),
+                HPEmu48LegacyStatusOK
+            )
+            if result.programCounter == 0xB8 {
+                loopEntryCount += 1
+            }
+            if result.programCounter == 0xC2 {
+                loopBranchCount += 1
+                if result.nextProgramCounter == 0xC7 {
+                    var state = HPEmu48LegacyProbeState()
+                    hpemu48_legacy_probe_copy_state(&state)
+                    escapedAtStep = step
+                    escapeCycles = state.cycles
+                    var timer = HPEmu48LegacyTimerState()
+                    hpemu48_legacy_copy_timer_state(&timer)
+                    escapeTimer1 = timer.timer1
+                    escapeTimer2 = timer.timer2
+                    break
+                }
+            }
+        }
+
+        XCTAssertEqual(loopEntryCount, 1)
+        XCTAssertEqual(loopBranchCount, 34_909)
+        XCTAssertEqual(escapedAtStep, 70_395)
+        XCTAssertEqual(escapeCycles, 1_124_699)
+        XCTAssertEqual(escapeTimer1, 0xD)
+        XCTAssertEqual(escapeTimer2, 0xFFFFF963)
     }
 
     func testRepositoryROMDoesNotCrashWithTemporaryPeripheralStubs() throws {

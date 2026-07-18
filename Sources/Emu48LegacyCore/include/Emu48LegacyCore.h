@@ -74,6 +74,23 @@ typedef struct HPEmu48LegacyAudioEdge {
     uint8_t reserved[2];
 } HPEmu48LegacyAudioEdge;
 
+typedef struct HPEmu48LegacyTimerState {
+    uint64_t cycles;
+    uint64_t timer1PhaseMilliCycles;
+    uint32_t timer2;
+    uint32_t timer2CycleRemainder;
+    uint8_t timer1;
+    uint8_t timer1Control;
+    uint8_t timer2Control;
+    uint8_t running;
+    uint8_t serviceRequest1;
+    uint8_t serviceRequest2;
+    uint8_t softwareInterrupt;
+    uint8_t shutdownWake;
+    uint16_t crc;
+    uint8_t reserved[2];
+} HPEmu48LegacyTimerState;
+
 void hpemu48_legacy_probe_reset(void);
 void hpemu48_legacy_eval_opcode(uint8_t *instructionWindow);
 void hpemu48_legacy_probe_copy_state(HPEmu48LegacyProbeState *state);
@@ -95,6 +112,20 @@ void hpemu48_legacy_copy_peripheral_state(
 size_t hpemu48_legacy_drain_audio_edges(
     HPEmu48LegacyAudioEdge *edges,
     size_t capacity
+);
+void hpemu48_legacy_copy_timer_state(HPEmu48LegacyTimerState *state);
+void hpemu48_legacy_probe_advance_cycles(uint64_t cycleDelta);
+void hpemu48_legacy_probe_set_shutdown(uint8_t shutdown);
+HPEmu48LegacyStatus hpemu48_legacy_probe_read_io(
+    uint8_t offset,
+    uint8_t *nibbles,
+    size_t count,
+    uint8_t update
+);
+HPEmu48LegacyStatus hpemu48_legacy_probe_write_io(
+    uint8_t offset,
+    const uint8_t *nibbles,
+    size_t count
 );
 
 #ifdef __cplusplus
