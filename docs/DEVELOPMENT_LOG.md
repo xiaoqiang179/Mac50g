@@ -2325,3 +2325,42 @@ macOS keyCode：
 
 - 固化完整 HP50g KML 键矩阵并扩展 `HP50gKey`，再以纯 AppKit 自定义控件实现
   第一批屏幕按钮和鼠标按压/释放闭环。
+
+## 2026-07-19 — 记录 0062 — 键盘多输入源聚合
+
+目的：
+
+- 在加入屏幕按钮前解决实体键盘与鼠标同时按同一个 HP50g 键时的提前释放问题，
+  让 core 只观察逻辑按键的首个按下和最后一个释放边沿。
+
+实现：
+
+- `CalculatorKeyboardView` 以 `physical(keyCode)` 和 `screen(HP50gKey)` 区分输入
+  来源，并为每个逻辑键维护活跃来源集合。
+- 首个来源进入集合时才向 session 发布 press；仍有其他来源按住时忽略单一来源的
+  release，最后一个来源离开时才发布 release。
+- 新增 `setScreenKey` 入口供纯 AppKit 屏幕按钮调用；实体键仍按原 keyCode 精确
+  配对 keyDown/keyUp。
+- 窗口或应用失焦时一次释放全部逻辑键并清空来源，随后迟到的鼠标/实体 release
+  不会产生重复 core 边沿。
+
+验证：
+
+- Swift 6 构建通过，`InputSource` 与 `HP50gKey` 均为值语义且只在 MainActor
+  根视图内维护，没有扩大 worker 的跨线程状态。
+- 现有 worker mailbox 与 50ms 最短保持逻辑未改动。
+
+边界：
+
+- 本提交只建立输入聚合边界，尚未加入屏幕按钮；下一小提交消费 `setScreenKey`。
+- AppKit 事件映射尚未抽成独立测试 target，窗口级自动化将在可见键盘加入后验证。
+
+结果：
+
+- 实体键和即将加入的屏幕键可以安全共存，不会因任一来源先松开而清除仍按住的
+  HP50g 矩阵位。
+
+下一步：
+
+- 新增 AppKit `HP50gKeyButton` 和首批数字/四则/Enter/ON 屏幕键盘，接入
+  `setScreenKey` 并调整窗口约束。
