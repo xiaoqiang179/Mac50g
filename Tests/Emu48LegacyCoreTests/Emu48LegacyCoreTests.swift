@@ -447,13 +447,28 @@ final class Emu48LegacyCoreTests: XCTestCase {
 
     func testHP50gPrimaryKeysMatchEmu48KMLMatrix() {
         let keys: [(name: String, row: UInt8, mask: UInt16)] = [
+            ("F1", 5, 0x01), ("F2", 5, 0x02), ("F3", 5, 0x04),
+            ("F4", 5, 0x08), ("F5", 5, 0x10), ("F6", 5, 0x20),
+            ("APPS", 5, 0x80), ("MODE", 4, 0x80), ("TOOL", 3, 0x80),
+            ("VAR", 2, 0x80), ("STO", 1, 0x80), ("NXT", 0, 0x80),
+            ("HIST", 4, 0x40), ("EVAL", 3, 0x40), ("QUOTE", 2, 0x40),
+            ("SYMB", 1, 0x40), ("BACKSPACE", 0, 0x40),
+            ("POWER", 4, 0x20), ("SQRT", 3, 0x20), ("SIN", 2, 0x20),
+            ("COS", 1, 0x20), ("TAN", 0, 0x20),
+            ("EEX", 4, 0x10), ("NEGATE", 3, 0x10), ("X", 2, 0x10),
+            ("RECIPROCAL", 1, 0x10),
+            ("ALPHA", 7, 0x08), ("LSHIFT", 7, 0x04), ("RSHIFT", 7, 0x02),
             ("0", 3, 0x01), ("1", 3, 0x02), ("2", 2, 0x02),
             ("3", 1, 0x02), ("4", 3, 0x04), ("5", 2, 0x04),
             ("6", 1, 0x04), ("7", 3, 0x08), ("8", 2, 0x08),
             ("9", 1, 0x08), (".", 2, 0x01), ("ENTER", 0, 0x01),
             ("+", 0, 0x02), ("-", 0, 0x04), ("*", 0, 0x08),
-            ("/", 0, 0x10)
+            ("/", 0, 0x10), ("SPC", 1, 0x01),
+            ("RIGHT", 6, 0x01), ("DOWN", 6, 0x02),
+            ("LEFT", 6, 0x04), ("UP", 6, 0x08)
         ]
+
+        XCTAssertEqual(keys.count, 50)
 
         for key in keys {
             hpemu48_legacy_probe_reset()
