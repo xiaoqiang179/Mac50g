@@ -43,18 +43,14 @@ final class CalculatorKeyControl: NSControl {
     override func mouseDown(with event: NSEvent) {
         focusKeyboardRoot()
         setPressed(bounds.contains(convert(event.locationInWindow, from: nil)))
-        defer { setPressed(false) }
+    }
 
-        guard let window else { return }
-        while let next = window.nextEvent(
-            matching: [.leftMouseDragged, .leftMouseUp]
-        ) {
-            let inside = bounds.contains(convert(next.locationInWindow, from: nil))
-            if next.type == .leftMouseUp {
-                return
-            }
-            setPressed(inside)
-        }
+    override func mouseDragged(with event: NSEvent) {
+        setPressed(bounds.contains(convert(event.locationInWindow, from: nil)))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        setPressed(false)
     }
 
     override func accessibilityPerformPress() -> Bool {
