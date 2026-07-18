@@ -1151,3 +1151,50 @@ ABI 与状态模型：
 
 - 盘点并实现最小宿主符号集合，链接 `MemoryBus`，建立首个可从测试调用的 legacy
   无界面内核入口。
+
+## 2026-07-19 — 记录 0037 — 原版 CPU 可链接执行与差分基线
+
+目的：
+
+- 把仅能编译的 `Emu48LegacyCore` 推进到可由测试链接和调用，并证明原版调度器
+  能直接执行真实 HP50g ROM，不再需要继续手写 opcode。
+
+宿主探针与构建调整：
+
+- 新增 `LegacyPlatformProbe`，提供原版核心链接所需的最小宿主符号、ROM 访问桩
+  和 CPU 状态快照边界；这些桩只用于验证链接与调度，不替代正式 `MemoryBus`。
+- 使用 `_USRDLL` 路径保持 64 位 cycles 语义，避免原版条件编译在当前目标上选中
+  不匹配的计数器布局。
+- 为 legacy target 增加 `-fno-strict-aliasing`，对齐原版核心大量类型别名访问的
+  编译前提，避免 Clang 优化产生未定义行为差异。
+- 新增 `Emu48LegacyCoreTests` target，把原版执行结果与现有已验收状态作为最小
+  差分基线。
+
+执行验证：
+
+- `swift test --filter Emu48LegacyCoreTests` 通过 2 项测试，0 失败。
+- 原版 `EvalOpcode` 连续执行真实 ROM 的 `GOTO`、`GOSUBL`、`RESET`，结果与
+  现有启动轨迹基线一致。
+- 原版调度器随后直接执行 `LCHEX`，证明 PC `0x00154` 的阻塞点可由整核移植
+  自然跨越，无需为该指令新增手写 handler。
+
+路线清理：
+
+- 已撤销尚未提交的手写 `LCHEX` 改动；Git 历史不包含该临时实现，现有已提交
+  测试和手写基线仍保留用于差分回归。
+
+当前边界：
+
+- `LegacyPlatformProbe` 仍是测试宿主桩，尚未把正式 `MemoryBus`、模块配置和
+  legacy 全局状态所有权接入 `HPEmuMachine`。
+- 目前证明的是原版 CPU 可链接、可执行和可比较，不代表 LCD、键盘、时钟或
+  AppKit 运行循环已经接通。
+
+结果：
+
+- 原版 CPU 可链接执行与首个差分基线完成。
+
+下一步：
+
+- 实现正式 `MemoryBus`/`HPEmuMachine` 桥接，让 legacy CPU 在现有机器对象
+  管理的 ROM 和配置状态上运行，再扩展真实 ROM 连续执行轨迹。
