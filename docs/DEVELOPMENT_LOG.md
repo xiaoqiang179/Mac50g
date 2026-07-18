@@ -2364,3 +2364,30 @@ macOS keyCode：
 
 - 新增 AppKit `HP50gKeyButton` 和首批数字/四则/Enter/ON 屏幕键盘，接入
   `setScreenKey` 并调整窗口约束。
+
+## 2026-07-19 — 记录 0063 — 取消重按键的延迟释放
+
+目的：
+
+- 修复同一逻辑键短按后在 50ms 最短保持窗口内再次按下时，旧 release deadline
+  会错误释放新按键的问题。
+
+实现：
+
+- worker 消费 press 时若该键已经应用到 core，不再只忽略重复 press，而是先清除
+  该键尚未到期的 `deferredReleases`。
+- core 矩阵位保持按下且 `pressedAt` 起点不变；最终 release 仍遵守第一次按下起算
+  的至少 50ms 保持，同时不会被旧 deadline 截断。
+
+验证：
+
+- Swift 6 构建和完整测试在提交前重新执行。
+- 修改只位于串行 core worker 的 mailbox drain，不改变锁或跨线程所有权。
+
+结果：
+
+- 快速双击、实体键与屏幕键交接等重按场景不会再被上一轮延迟释放误伤。
+
+下一步：
+
+- 接入纯 AppKit 屏幕按钮，并用真实窗口验证 mouseDown/mouseUp 与实体键可共同工作。
