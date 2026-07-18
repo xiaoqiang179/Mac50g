@@ -10,6 +10,9 @@ extern "C" {
 
 enum { HPEmu48LegacyRegisterNibbleCount = 16 };
 enum { HPEmu48LegacyKeyboardRowCount = 9 };
+enum { HPEmu48LegacyLCDWidth = 131 };
+enum { HPEmu48LegacyLCDHeight = 80 };
+enum { HPEmu48LegacyLCDPixelCount = HPEmu48LegacyLCDWidth * HPEmu48LegacyLCDHeight };
 
 typedef struct HPEmu48LegacyProbeState {
     uint32_t programCounter;
@@ -111,6 +114,19 @@ typedef struct HPEmu48LegacyTimerState {
     uint8_t reserved[2];
 } HPEmu48LegacyTimerState;
 
+typedef struct HPEmu48LegacyDisplayState {
+    uint32_t mainAddress;
+    uint32_t menuAddress;
+    int32_t lineStride;
+    uint8_t bitOffset;
+    uint8_t contrast;
+    uint8_t displayOn;
+    uint8_t headerLines;
+    uint8_t mainLines;
+    uint8_t menuLines;
+    uint8_t reserved[2];
+} HPEmu48LegacyDisplayState;
+
 void hpemu48_legacy_probe_reset(void);
 void hpemu48_legacy_eval_opcode(uint8_t *instructionWindow);
 void hpemu48_legacy_probe_copy_state(HPEmu48LegacyProbeState *state);
@@ -138,6 +154,11 @@ size_t hpemu48_legacy_drain_audio_edges(
     size_t capacity
 );
 void hpemu48_legacy_copy_timer_state(HPEmu48LegacyTimerState *state);
+HPEmu48LegacyStatus hpemu48_legacy_copy_lcd_frame(
+    uint8_t *pixels,
+    size_t capacity,
+    HPEmu48LegacyDisplayState *state
+);
 void hpemu48_legacy_probe_advance_cycles(uint64_t cycleDelta);
 void hpemu48_legacy_probe_set_shutdown(uint8_t shutdown);
 HPEmu48LegacyStatus hpemu48_legacy_probe_read_io(

@@ -255,8 +255,10 @@ HP50g 银行化 ROM 取指和单指令执行边界已经完成。接下来按以
     view，`LCR.LED` Flash window 已完成永久 array-read 路由并隔离 P2 写入。
     Timer/WKE worker 睡眠调度已接通并通过真实 ROM 首次 SHUTDOWN/T1 唤醒轨迹；
     I28F160 WSM 仍未实现，在此之前不得以长步数执行宣称真实 HP50g 启动正确。
-17. **运行正确性阻塞：** 接通原版 LCD 显存、显示时序和 131×80 帧缓冲；当前
-    AppKit LCD 仍是未消费 legacy 显示状态的占位视图。
+17. **部分完成，仍阻塞运行正确性：** 已恢复 Q 型显示 I/O 的 main/menu 地址、
+    bit offset、带符号 line offset、line counter 和 contrast 派生状态，并能无
+    副作用输出 131×80 单色 frame；AppKit 尚未消费该 frame，d0 overlay、显示
+    时序、灰阶和 annunciator 也仍未完成。
 18. **待开始：** 扩展原 Emu48 与移植内核的指令/内存/周期差分测试，并保留全部
     现有测试和真实 ROM 启动轨迹作为回归基线。
 19. **并行核对：** 盘点复制与派生文件、保留 GPL-2.0-or-later 声明；机械导入

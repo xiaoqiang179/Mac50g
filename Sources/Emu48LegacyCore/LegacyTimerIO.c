@@ -251,6 +251,43 @@ void WriteIO(BYTE *source, DWORD offset, DWORD count) {
             continue;
         } else {
             Chipset.IORam[current] = value;
+            if (current == BITOFFSET) {
+                Chipset.boffset = value & (OFF2 | OFF1 | OFF0);
+            } else if (current == 0x01) {
+                Chipset.contrast = (Chipset.contrast & 0x10) | value;
+            } else if (current == 0x02) {
+                Chipset.contrast =
+                    (Chipset.contrast & 0x0F) | ((value & 1) << 4);
+            } else if (current >= DISP1CTL && current < DISP1CTL + 5) {
+                DWORD address = 0;
+                for (DWORD nibble = 0; nibble < 5; ++nibble) {
+                    address |= (DWORD)Chipset.IORam[DISP1CTL + nibble]
+                        << (nibble * 4);
+                }
+                Chipset.start1 = address & 0xFFFFE;
+            } else if (current >= LINENIBS && current < LINENIBS + 3) {
+                INT lineOffset = 0;
+                for (DWORD nibble = 0; nibble < 3; ++nibble) {
+                    lineOffset |= (INT)Chipset.IORam[LINENIBS + nibble]
+                        << (nibble * 4);
+                }
+                if ((lineOffset & 0x800) != 0) {
+                    lineOffset -= 0x1000;
+                }
+                Chipset.loffset = (signed short)lineOffset;
+            } else if (current == LINECOUNT) {
+                Chipset.lcounter = (Chipset.lcounter & ~0x0FU) | value;
+            } else if (current == LINECOUNT + 1) {
+                Chipset.lcounter =
+                    (Chipset.lcounter & ~0x30U) | ((value & 0x03U) << 4);
+            } else if (current >= DISP2CTL && current < DISP2CTL + 5) {
+                DWORD address = 0;
+                for (DWORD nibble = 0; nibble < 5; ++nibble) {
+                    address |= (DWORD)Chipset.IORam[DISP2CTL + nibble]
+                        << (nibble * 4);
+                }
+                Chipset.start2 = address & 0xFFFFE;
+            }
         }
         ++index;
     }
