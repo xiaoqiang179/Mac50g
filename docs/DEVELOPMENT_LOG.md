@@ -2437,3 +2437,47 @@ macOS keyCode：
 
 - 先以参数化测试固化完整 51 键 KML row/mask，再扩展方向、F1–F6、Shift、Alpha、
   Apps、Mode、Toolbox、Backspace 和科学函数键到屏幕面板。
+
+## 2026-07-19 — 记录 0065 — 完整 HP50g 51 键矩阵
+
+目的：
+
+- 在扩展完整屏幕面板前，把 HP50g 原始 KML 的每个物理键 row/mask 固化成唯一
+  后台定义，避免 UI 标签与 Saturn 矩阵接线脱节。
+
+来源：
+
+- 按记录 0054 已固定的 Real Calcs Emu48+ skin 来源，逐项核对
+  `real50g-m.kml` 的 `OutIn` 与 `keyb4950.kmi` 的键 ID/名称。
+- 普通矩阵共 50 键；ON 是第 51 键，继续使用独立 `IR15X=0x8000` 输入而不是
+  伪造 row/mask。
+
+实现：
+
+- `HP50gKey` 新增 F1–F6、Apps、Mode、Toolbox、VAR/STO/NXT、HIST/EVAL/引号/
+  SYMB/Backspace、幂/平方根/三角函数、EEX/正负/X/倒数、Alpha、左右 Shift、
+  Space 和四方向键。
+- 完整矩阵覆盖 row 0...7；方向键统一位于 row 6，Alpha/左右 Shift 位于 row 7，
+  没有虚构 HP50g 不存在的 row 8 物理键。
+- 保留原 17 键 case 名称与绑定，屏幕面板和实体键映射无需迁移。
+
+验证：
+
+- 参数化 `testHP50gPrimaryKeysMatchEmu48KMLMatrix` 扩展为精确 50 个普通矩阵键，
+  每项均实际调用 core press/release 并检查对应 row bit；另有既有 ON 专用测试。
+- 测试显式断言普通键数量为 50，定向测试与 Swift 6 全目标编译通过。
+- 完整测试在本次小功能提交前重新执行。
+
+边界：
+
+- 本提交完成后台矩阵，不一次性塞入 34 个新屏幕控件；面板仍显示首批 17 键。
+- 原机左右 Shift/Alpha 状态配色、二级图例和完整几何将在面板提交中处理。
+
+结果：
+
+- HP50g 的 51 个物理键现在都有确定、可测试、可发送给 Emu48 core 的 Swift 定义。
+
+下一步：
+
+- 先把方向、Backspace、Space、F1–F6 接入 Mac 实体键，再将完整 51 键按原机分组
+  加入描述符驱动的 AppKit panel。
