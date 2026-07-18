@@ -2241,3 +2241,44 @@ macOS keyCode：
 
 - 在 I/O 之外让 d0 两页覆盖 ROM、P2、BS、P1 和 P0，补跨页读写测试后将
   `d0memory` 解码到帧顶部。
+
+## 2026-07-19 — 记录 0060 — d0 两页内存 overlay
+
+目的：
+
+- 恢复 Emu48 Plus 通过页表覆盖实现的 d0 显存，使 Saturn CPU 能在配置页地址
+  读写独立 header backing，而不污染底层 RAM、端口或 ROM。
+
+实现：
+
+- legacy MMU 新增 `M_D0`，在精确 I/O 窗口之后、P0/P1/BS/P2/ROM 之前判断
+  `d0address` 指定的连续两个 0x1000-nibble 页。
+- `Npeek` 从 `d0memory` 读取且不更新 CRC；`Nread` 读取同一 backing 并沿用标准
+  nibble CRC；`Nwrite` 只写 d0 backing 且把输入限制为低 nibble。
+- 页内索引由相对页和低 12 位地址计算，第二页使用 backing 的
+  `0x1000...0x1FFF`；解除映射仅暴露底层模块，不清空 d0 内容。
+- 对 `0xFF` 页采用 20 位 Saturn 地址回绕到第 0 页的内存安全实现，避免复制
+  原版 Windows 页表越界缺陷；页 0 仍按原版作为未配置哨兵。
+
+验证：
+
+- 新增 `testD0OverlayMapsTwoPagesAboveRAMAndPreservesUnderlyingMemory`：在 P0 的
+  `0x80FFF/0x81000` 跨页边界预置数据，配置 d0 后看到独立零值并写入 `A/B`；
+  解除后底层 `2/3` 原样恢复，再配置后 d0 内容仍保留。
+- 同一测试确认 `Nread` d0 内容会更新 CRC；LegacyDisplayTests 4 项定向通过。
+- 完整测试在本次小功能提交前重新执行。
+
+边界：
+
+- 当前尚无专用测试探针把 I/O base 与 d0 放到同页；实现顺序已明确保证 I/O 优先，
+  后续恢复更多 I/O 映射测试时补上该交叠断言。
+- d0 backing 尚未解码到帧顶部，因此应用画面仍只包含 main/menu。
+
+结果：
+
+- d0 overlay 已成为真实可读写的两页 Saturn 内存，并能无损撤销到原底层映射。
+
+下一步：
+
+- 按每行 34 nibble、LSB-first、`d0offset` 水平裁剪规则解码 header，合成到
+  131×80 帧最顶部并补快照无副作用测试。
