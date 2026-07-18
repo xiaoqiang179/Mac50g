@@ -15,6 +15,9 @@ static size_t gROMNibbleCount;
 static BYTE *gPort0;
 
 extern void EvalOpcode(LPBYTE instructionWindow);
+extern void hpemu48_legacy_timers_advance(void);
+extern void ReadIO(BYTE *destination, DWORD offset, DWORD count, BOOL update);
+extern void WriteIO(BYTE *source, DWORD offset, DWORD count);
 
 static BYTE hpemu48_read_rom(DWORD address) {
     const DWORD latch = (Chipset.Bank_FF >> 1) & 0x3F;
@@ -94,6 +97,7 @@ HPEmu48LegacyStatus hpemu48_legacy_step(HPEmu48LegacyStepResult *result) {
     F_s[0] = Chipset.P;
     F_l[1] = Chipset.P + 1;
     EvalOpcode(instructionWindow);
+    hpemu48_legacy_timers_advance();
 
     if (Chipset.SoftInt) {
         Chipset.SoftInt = FALSE;
@@ -129,7 +133,7 @@ void Npeek(BYTE *destination, DWORD address, UINT count) {
         const DWORD current = (address + index) & HPEmu48AddressMask;
         switch (MapData(current)) {
         case M_IO:
-            destination[index] = Chipset.IORam[current & 0x3F];
+            ReadIO(&destination[index], current & 0x3F, 1, FALSE);
             break;
         case M_RAM:
             destination[index] = gPort0[hpemu48_port0_index(current)];
@@ -142,8 +146,20 @@ void Npeek(BYTE *destination, DWORD address, UINT count) {
 }
 
 void Nread(BYTE *destination, DWORD address, UINT count) {
-    Npeek(destination, address, count);
     for (UINT index = 0; index < count; ++index) {
+        const DWORD current = (address + index) & HPEmu48AddressMask;
+        const enum MMUMAP mapping = MapData(current);
+        if (mapping == M_IO) {
+            const DWORD offset = current & 0x3F;
+            ReadIO(&destination[index], offset, 1, TRUE);
+            if (offset != 0x3F) {
+                continue;
+            }
+        } else if (mapping == M_RAM) {
+            destination[index] = gPort0[hpemu48_port0_index(current)];
+        } else {
+            destination[index] = hpemu48_read_rom(current);
+        }
         const BYTE nibble = destination[index];
         Chipset.crc =
             (Chipset.crc >> 4) ^ (((Chipset.crc ^ nibble) & 0xF) * 0x1081);
@@ -151,16 +167,27 @@ void Nread(BYTE *destination, DWORD address, UINT count) {
 }
 
 void Nwrite(BYTE *source, DWORD address, UINT count) {
-    for (UINT index = 0; index < count; ++index) {
+    UINT index = 0;
+    while (index < count) {
         const DWORD current = (address + index) & HPEmu48AddressMask;
         switch (MapData(current)) {
-        case M_IO:
-            Chipset.IORam[current & 0x3F] = source[index] & 0x0F;
+        case M_IO: {
+            const DWORD offset = current & 0x3F;
+            UINT ioCount = count - index;
+            const UINT availableNibbles = (UINT)(0x40 - offset);
+            if (ioCount > availableNibbles) {
+                ioCount = availableNibbles;
+            }
+            WriteIO(&source[index], offset, ioCount);
+            index += ioCount;
             break;
+        }
         case M_RAM:
             gPort0[hpemu48_port0_index(current)] = source[index] & 0x0F;
+            ++index;
             break;
         default:
+            ++index;
             break;
         }
     }

@@ -19,6 +19,7 @@ static uint64_t gDroppedAudioEdges;
 static pthread_mutex_t gAudioEdgeLock = PTHREAD_MUTEX_INITIALIZER;
 
 extern void EvalOpcode(LPBYTE instructionWindow);
+extern void hpemu48_legacy_timers_reset(void);
 
 static WORD hpemu48_legacy_keyboard_input(void) {
     WORD input = 0;
@@ -48,6 +49,7 @@ void hpemu48_legacy_probe_reset(void) {
     dwT2Cycles = 123 * 3;
     bInterrupt = FALSE;
     hpemu48_legacy_reset_audio_edges();
+    hpemu48_legacy_timers_reset();
 }
 
 void hpemu48_legacy_probe_copy_state(HPEmu48LegacyProbeState *state) {
@@ -72,8 +74,6 @@ void hpemu48_legacy_probe_copy_state(HPEmu48LegacyProbeState *state) {
     state->port0SizeConfigured = (uint8_t)(Chipset.P0Cfg2 != FALSE);
     state->cycles = Chipset.cycles;
 }
-BYTE ReadT1(void) { return Chipset.t1; }
-DWORD ReadT2(void) { return Chipset.t2; }
 void SoundOut(CHIPSET *chipset, WORD output) {
     HPEmu48LegacyAudioEdge edge = {
         .cycles = chipset->cycles,

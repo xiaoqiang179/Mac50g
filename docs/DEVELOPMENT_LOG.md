@@ -1455,3 +1455,62 @@ ABI 与状态模型：
 
 - 分别实现 Apple/Q BUSCC、Timer1/2 I/O、BS/P1/P2 映射，并把 AppKit 按键与
   音频消费者安全地接入 legacy worker；LCD 继续作为独立显示切片推进。
+
+## 2026-07-19 — 记录 0043 — Timer1/Timer2 I/O 首切片验收
+
+目的：
+
+- 复用 Emu48 的 Q 型定时器规则，替换 `ReadT1`/`ReadT2` 临时桩，让真实 ROM
+  能够观察计数器、控制位、服务请求和软件中断副作用。
+- 使用累计 Saturn cycles 驱动确定性计时，使单元测试和真实 ROM 轨迹不依赖
+  macOS 墙钟或线程调度。
+
+实现语义：
+
+- `TIMER2_CTRL` 的 `RUN` 位统一启停 Timer1/Timer2；Timer2 按 Q 机型
+  `floor(9 × 369 / 5) = 664` cycles 递减一次，保留 Emu48 的 10% 加速兼容规则。
+- Timer1 保留原版 WinMM 实现实际使用的 62 ms 周期；按 Q 型名义
+  6,045,696 cycles/s 换算为 374,833,152 millicycles，相同值写回 Timer1 不会
+  重置当前相位，改变值时才重新开始完整周期。
+- 接通 I/O 偏移 `0x2E`、`0x2F`、`0x37`、`0x38...0x3F` 的控制寄存器和
+  nibble 读写，按符号位更新 `SRQ`、`TSRQ`、`SoftInt` 和即时 WKE 状态；
+  Timer2 中断条件成立时保持 Emu48 的 `0xFFFFFFFF` 下限钳位。
+- Timer2 连续多 nibble 写入先合并完整 32 位值，再只调用一次 `SetT2`，避免半写
+  状态产生虚假中断、提前消费 WKE 或反复重置 tick 余数；负值下限钳位先于 WKE
+  消费，保持原版 `CalcT2` 再 `CheckT2` 的顺序。
+- `Npeek` 通过无副作用 I/O 读取，`Nread` 通过更新型读取；普通 I/O nibble 不
+  更新 CRC，只有读取 Timer2 高 nibble `0x3F` 时按 Emu48 边界更新一次 CRC。
+- 新增定时器状态快照和 probe 读写/推进/睡眠态设置 API，仅用于确定性测试和后续宿主桥；
+  每条原版 `EvalOpcode` 执行后按实际 cycle delta 推进两个定时器。
+
+验证：
+
+- 定时器专项测试覆盖 664-cycle Timer2 阈值、62 ms Timer1 阈值、相同 Timer1
+  值不重置相位、RUN 启停冻结、nibble 部分读写、符号位中断、先钳位再消费
+  SHUTDOWN WKE、SRQ/TSRQ、参数校验和 `0x3F` CRC 边界。
+- 真实 HP50g ROM 首次从定时器等待分支 `PC 0x000C2` 顺序落到 `0x000C7` 的
+  确定性基线为第 70,395 步、累计 1,124,699 cycles、Timer1 `0xD`、Timer2
+  `0xFFFFF963`；此前一次进入 `0x000B8`，共执行 34,909 次 `0x000C2` 分支。
+- `swift test --filter testRepositoryROMTakesTimerDependentWaitLoopFallthrough` 通过；
+  完整 `swift test` 通过 50 项测试，0 失败，其中 legacy 专项为 14 项。
+
+范围边界：
+
+- `0x000C2 → 0x000C7` 只是首次定时器条件落空；ROM 随后仍会返回该等待区域，
+  不能称为已经逃离启动循环、完成冷启动或形成可交互计算器界面。
+- 当前 `ReadIO`/`WriteIO` 只对 Timer1/Timer2 寄存器恢复了设备语义，其他 I/O
+  地址仍是原始 nibble 存取或临时行为，不能称为完整 I/O 移植。
+- 当前 AppKit worker 遇到 SHUTDOWN 后会停止 step，模拟 cycles 也随之停止；因此
+  未来到期的定时器尚不能在睡眠期间自行推进并唤醒 worker。即时 WKE 寄存器副作用
+  已保留，但睡眠期调度与恢复协议仍是独立阻塞项。
+- Apple/Q BUSCC、BS/P1/P2、Flash、LCD、AppKit 键盘桥和实际声音播放仍未接通；
+  应用节流常量也需按 Q 型 6,045,696 cycles/s 另行校准并独立提交。
+
+结果：
+
+- Timer1/Timer2 确定性 I/O、计数和中断首切片通过验收，可以独立提交。
+
+下一步：
+
+- 独立校准 AppKit Q 型周期节流；随后实现 BS/P1/P2 配置、映射和读写副作用，
+  再扩大真实 ROM 的精确启动轨迹。
