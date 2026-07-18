@@ -81,6 +81,28 @@ final class Emu48LegacyCoreTests: XCTestCase {
         XCTAssertEqual(state.registerC.4, 0)
     }
 
+    func testQModelRPL2LoadsLoopTargetInsteadOfRepeatingTheOpcode() {
+        // D0 starts at zero. The first five nibbles point to address 5;
+        // the next five contain the RPL loop target 0xEDCBA.
+        let packedROM: [UInt8] = [0x05, 0x00, 0xA0, 0xCB, 0xED, 0, 0, 0]
+        XCTAssertEqual(
+            packedROM.withUnsafeBufferPointer {
+                hpemu48_legacy_load_packed_rom($0.baseAddress, $0.count)
+            },
+            HPEmu48LegacyStatusOK
+        )
+        defer { hpemu48_legacy_unload_rom() }
+
+        let state = execute([8, 1, 0xB, 1])
+
+        XCTAssertEqual(state.programCounter, 0xEDCBA)
+        XCTAssertEqual(state.cycles, 48)
+        XCTAssertEqual(
+            Array(withUnsafeBytes(of: state.registerA) { $0.prefix(5) }),
+            [5, 0, 0, 0, 0]
+        )
+    }
+
     func testAppleBUSCCReportsQScreenGeometry() {
         var state = execute([8, 0, 0xB, 9, 2])
         XCTAssertEqual(state.programCounter, 5)
