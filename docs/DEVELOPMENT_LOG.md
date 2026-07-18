@@ -2282,3 +2282,46 @@ macOS keyCode：
 
 - 按每行 34 nibble、LSB-first、`d0offset` 水平裁剪规则解码 header，合成到
   131×80 帧最顶部并补快照无副作用测试。
+
+## 2026-07-19 — 记录 0061 — d0 header 帧合成
+
+目的：
+
+- 把独立 d0 backing 的像素合成到 Q 型 131×80 帧顶部，完成原版
+  `RefreshDisp0` 的无 GDI 等价实现。
+
+实现：
+
+- display snapshot 元数据新增 header 基地址和 11 位横向 offset，便于测试和
+  运行诊断观察当前 overlay。
+- header 从 `d0memory` 起始位置按每行 34 nibble、每 nibble bit0→bit3 从左到右
+  解码，输出到 frame 的 `0..<d0size` 行。
+- 每个输出像素以 `d0offset + column` 选择源像素；超出每行确定的 136 pixel 时
+  输出全灭，避免复制原版 GDI 对两个未初始化尾 nibble 的历史缺陷。
+- main 从 `headerLines` 行开始，menu 紧随 main；解除 d0 CPU 映射后 header 内容
+  仍可被快照显示，符合原版先解除页表再刷新保留 backing 的行为。
+
+验证：
+
+- 新增 `testLCDSnapshotCompositesD0HeaderBeforeMainAndMenu`：构造两行互异 header，
+  以 offset=3 检查水平裁剪；同时固定 header=2、main=76、menu=2 的纵向位置。
+- 同一测试在快照前后比较 CRC、ROM bank、PC、cycles、d0 页和 offset，确认
+  header 捕获无机器副作用。
+- `script/build_and_run.sh --verify` 成功；真实 HP50g ROM 再次到达
+  `SHUTDOWN`/PC `0x497F`，LCD 保持清晰显示恢复内存提示与 YES/NO 菜单。
+- 完整测试在本次小功能提交前重新执行。
+
+边界：
+
+- 当前仍是单色即时帧，不模拟 Emu48 19ms 灰阶历史、动态 VBL/LINECOUNT 或
+  contrast palette；annunciator 也尚未作为独立状态输出。
+- 原版 `0x32` 的立即 GDI repaint 在本实现中由最多约 50ms 的宿主帧发布替代。
+
+结果：
+
+- Q 型显示的 d0 header、main 和 menu 三段现在都能进入同一原生 AppKit LCD 帧。
+
+下一步：
+
+- 固化完整 HP50g KML 键矩阵并扩展 `HP50gKey`，再以纯 AppKit 自定义控件实现
+  第一批屏幕按钮和鼠标按压/释放闭环。
