@@ -1975,3 +1975,36 @@ ABI 与状态模型：
 
 - 接通 AppKit 键盘/ON 输入 mailbox，使用户输入能在运行态和 SHUTDOWN 态安全送入
   legacy 键盘矩阵。
+
+## 2026-07-19 — 记录 0054 — HP50g 首批键盘矩阵基线
+
+目的：
+
+- 在接入 AppKit 事件前，先用 Emu48 HP50g skin 的 `OutIn(row, mask)` 固化数字、
+  四则、Enter、小数点和 ON 键的硬件矩阵，防止宿主 keyCode 映射建立在猜测上。
+
+矩阵：
+
+- 数字：`0=(3,01)`、`1=(3,02)`、`2=(2,02)`、`3=(1,02)`、
+  `4=(3,04)`、`5=(2,04)`、`6=(1,04)`、`7=(3,08)`、
+  `8=(2,08)`、`9=(1,08)`。
+- 操作：`.=(2,01)`、`ENTER=(0,01)`、`+=(0,02)`、`-=(0,04)`、
+  `*=(0,08)`、`/=(0,10)`。
+- ON 不占普通 9 行矩阵，使用 `IR15X=0x8000`，必须调用专用 ON key API。
+- 数据来源为 Emu48+ HP49/50 skin 的 `keyb4950.kmi` 与 `real50g-m.kml`；仓库只含
+  KML 解释器而未附带 skin 文件，因此把本表作为可审计的兼容基线落入测试与文档。
+
+验证：
+
+- 参数化测试逐键执行 press/copy/release/copy，断言对应 `Keyboard_Row` bit 置位并
+  独立清除；ON 单独断言 `onKeyMask=0x8000` 后可释放为 0。
+- 本记录只新增硬件矩阵回归，不修改 worker 或 AppKit 事件路径。
+
+结果：
+
+- 首批 17 个 HP50g 物理键的 legacy row/mask 边界可用于后续宿主映射。
+
+下一步：
+
+- 在 `Emu48Worker` 增加锁保护输入 mailbox，由 worker 在运行 batch 与 idle 轮询
+  中串行 drain，避免 MainActor 直接调用全局 legacy core。
