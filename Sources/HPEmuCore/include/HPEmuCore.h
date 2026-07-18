@@ -106,6 +106,16 @@ HPEmuStatus hpemu_machine_rom_nibble_at(
     size_t index,
     uint8_t *value
 );
+HPEmuStatus hpemu_machine_set_rom_bank_address(
+    HPEmuMachine *machine,
+    uint32_t address
+);
+HPEmuStatus hpemu_machine_fetch_rom_nibbles(
+    const HPEmuMachine *machine,
+    uint32_t address,
+    uint8_t *destination,
+    size_t count
+);
 
 size_t hpemu_machine_lcd_pixel_count(const HPEmuMachine *machine);
 HPEmuStatus hpemu_machine_copy_lcd(

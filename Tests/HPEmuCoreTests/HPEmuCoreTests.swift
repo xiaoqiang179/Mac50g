@@ -3,6 +3,17 @@ import HPEmuCore
 import XCTest
 
 final class HPEmuCoreTests: XCTestCase {
+    private func makeBankedROM() -> [UInt8] {
+        let packedBytesPerBank = 0x40000 / 2
+        return (0..<16).flatMap { bank in
+            let nibble = UInt8(bank)
+            return [UInt8](
+                repeating: nibble | (nibble << 4),
+                count: packedBytesPerBank
+            )
+        }
+    }
+
     private func assertField(
         selector: UInt8,
         pointer: UInt8 = 0,
@@ -141,6 +152,188 @@ final class HPEmuCoreTests: XCTestCase {
         XCTAssertEqual(state.cycles, 0)
         XCTAssertFalse(state.carry)
         XCTAssertFalse(state.decimalMode)
+    }
+
+    func testHP50gROMFetchSelectsEmu48BankViews() throws {
+        let profile = try XCTUnwrap(hpemu_profile_hp50g())
+        let machine = try XCTUnwrap(hpemu_machine_create(profile))
+        defer { hpemu_machine_destroy(machine) }
+
+        let packedROM = makeBankedROM()
+        XCTAssertEqual(
+            packedROM.withUnsafeBufferPointer {
+                hpemu_machine_load_packed_rom(
+                    machine,
+                    $0.baseAddress,
+                    $0.count
+                )
+            },
+            HPEmuStatusOK
+        )
+
+        var defaultViews = [UInt8](repeating: 0xFF, count: 2)
+        XCTAssertEqual(
+            defaultViews.withUnsafeMutableBufferPointer {
+                hpemu_machine_fetch_rom_nibbles(
+                    machine,
+                    0x3FFFF,
+                    $0.baseAddress,
+                    $0.count
+                )
+            },
+            HPEmuStatusOK
+        )
+        XCTAssertEqual(defaultViews, [0, 0])
+
+        XCTAssertEqual(
+            hpemu_machine_set_rom_bank_address(machine, 0x46),
+            HPEmuStatusOK
+        )
+
+        var lowerView = [UInt8](repeating: 0xFF, count: 2)
+        XCTAssertEqual(
+            lowerView.withUnsafeMutableBufferPointer {
+                hpemu_machine_fetch_rom_nibbles(
+                    machine,
+                    0x00000,
+                    $0.baseAddress,
+                    $0.count
+                )
+            },
+            HPEmuStatusOK
+        )
+        XCTAssertEqual(lowerView, [2, 2])
+
+        var upperView = [UInt8](repeating: 0xFF, count: 2)
+        XCTAssertEqual(
+            upperView.withUnsafeMutableBufferPointer {
+                hpemu_machine_fetch_rom_nibbles(
+                    machine,
+                    0x140000,
+                    $0.baseAddress,
+                    $0.count
+                )
+            },
+            HPEmuStatusOK
+        )
+        XCTAssertEqual(upperView, [3, 3])
+
+        var viewBoundaries = [UInt8](repeating: 0xFF, count: 4)
+        XCTAssertEqual(
+            viewBoundaries.withUnsafeMutableBufferPointer {
+                hpemu_machine_fetch_rom_nibbles(
+                    machine,
+                    0x3FFFF,
+                    $0.baseAddress,
+                    2
+                )
+            },
+            HPEmuStatusOK
+        )
+        XCTAssertEqual(Array(viewBoundaries[0..<2]), [2, 3])
+        XCTAssertEqual(
+            viewBoundaries.withUnsafeMutableBufferPointer {
+                hpemu_machine_fetch_rom_nibbles(
+                    machine,
+                    0x7FFFF,
+                    $0.baseAddress?.advanced(by: 2),
+                    2
+                )
+            },
+            HPEmuStatusOK
+        )
+        XCTAssertEqual(Array(viewBoundaries[2..<4]), [3, 2])
+
+        XCTAssertEqual(hpemu_machine_reset(machine), HPEmuStatusOK)
+        XCTAssertEqual(
+            defaultViews.withUnsafeMutableBufferPointer {
+                hpemu_machine_fetch_rom_nibbles(
+                    machine,
+                    0x3FFFF,
+                    $0.baseAddress,
+                    $0.count
+                )
+            },
+            HPEmuStatusOK
+        )
+        XCTAssertEqual(defaultViews, [0, 0])
+    }
+
+    func testHP50gROMFetchWrapsTwentyBitAddressSpace() throws {
+        let profile = try XCTUnwrap(hpemu_profile_hp50g())
+        let machine = try XCTUnwrap(hpemu_machine_create(profile))
+        defer { hpemu_machine_destroy(machine) }
+
+        let packedROM = makeBankedROM()
+        XCTAssertEqual(
+            packedROM.withUnsafeBufferPointer {
+                hpemu_machine_load_packed_rom(
+                    machine,
+                    $0.baseAddress,
+                    $0.count
+                )
+            },
+            HPEmuStatusOK
+        )
+        XCTAssertEqual(
+            hpemu_machine_set_rom_bank_address(machine, 0x46),
+            HPEmuStatusOK
+        )
+
+        var fetched = [UInt8](repeating: 0xFF, count: 2)
+        XCTAssertEqual(
+            fetched.withUnsafeMutableBufferPointer {
+                hpemu_machine_fetch_rom_nibbles(
+                    machine,
+                    0xFFFFF,
+                    $0.baseAddress,
+                    $0.count
+                )
+            },
+            HPEmuStatusOK
+        )
+        XCTAssertEqual(fetched, [3, 2])
+    }
+
+    func testHP50gROMFetchValidatesArgumentsAndState() throws {
+        let profile = try XCTUnwrap(hpemu_profile_hp50g())
+        let machine = try XCTUnwrap(hpemu_machine_create(profile))
+        defer { hpemu_machine_destroy(machine) }
+
+        var destination: UInt8 = 0xAA
+        XCTAssertEqual(
+            hpemu_machine_set_rom_bank_address(nil, 0),
+            HPEmuStatusInvalidArgument
+        )
+        XCTAssertEqual(
+            hpemu_machine_fetch_rom_nibbles(nil, 0, &destination, 1),
+            HPEmuStatusInvalidArgument
+        )
+        XCTAssertEqual(
+            hpemu_machine_fetch_rom_nibbles(machine, 0, nil, 1),
+            HPEmuStatusInvalidArgument
+        )
+        XCTAssertEqual(
+            hpemu_machine_fetch_rom_nibbles(machine, 0, &destination, 1),
+            HPEmuStatusROMNotLoaded
+        )
+
+        let packed: [UInt8] = [0xE6]
+        XCTAssertEqual(
+            packed.withUnsafeBufferPointer {
+                hpemu_machine_load_packed_rom(
+                    machine,
+                    $0.baseAddress,
+                    $0.count
+                )
+            },
+            HPEmuStatusOK
+        )
+        XCTAssertEqual(
+            hpemu_machine_fetch_rom_nibbles(machine, 0, &destination, 0),
+            HPEmuStatusOK
+        )
+        XCTAssertEqual(destination, 0xAA)
     }
 
     func testNibblePackingUsesLeastSignificantNibbleFirst() {

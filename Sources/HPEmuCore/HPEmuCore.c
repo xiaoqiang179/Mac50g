@@ -8,8 +8,15 @@ struct HPEmuMachine {
     HPEmuCPUState cpu;
     uint8_t *romNibbles;
     size_t romNibbleCount;
+    uint32_t romBankAddress;
     uint8_t *lcdPixels;
     size_t lcdPixelCount;
+};
+
+enum {
+    HPEmuSaturnAddressMask = 0xFFFFF,
+    HPEmuHP50gROMViewSelectBit = 0x40000,
+    HPEmuHP50gROMBankNibbleCount = 0x40000
 };
 
 static const HPEmuDeviceProfile kHP50gProfile = {
@@ -96,6 +103,7 @@ HPEmuStatus hpemu_machine_load_packed_rom(
     free(machine->romNibbles);
     machine->romNibbles = expanded;
     machine->romNibbleCount = nibbleCount;
+    machine->romBankAddress = 0;
     return HPEmuStatusOK;
 }
 
@@ -108,6 +116,7 @@ HPEmuStatus hpemu_machine_reset(HPEmuMachine *machine) {
     }
 
     memset(&machine->cpu, 0, sizeof(machine->cpu));
+    machine->romBankAddress = 0;
     memset(machine->lcdPixels, 0, machine->lcdPixelCount);
     return HPEmuStatusOK;
 }
@@ -148,6 +157,55 @@ HPEmuStatus hpemu_machine_rom_nibble_at(
     }
 
     *value = machine->romNibbles[index];
+    return HPEmuStatusOK;
+}
+
+HPEmuStatus hpemu_machine_set_rom_bank_address(
+    HPEmuMachine *machine,
+    uint32_t address
+) {
+    if (machine == NULL) {
+        return HPEmuStatusInvalidArgument;
+    }
+    if (machine->profile.modelCode != 'Q') {
+        return HPEmuStatusNotImplemented;
+    }
+
+    machine->romBankAddress = address & HPEmuSaturnAddressMask;
+    return HPEmuStatusOK;
+}
+
+HPEmuStatus hpemu_machine_fetch_rom_nibbles(
+    const HPEmuMachine *machine,
+    uint32_t address,
+    uint8_t *destination,
+    size_t count
+) {
+    if (machine == NULL || destination == NULL) {
+        return HPEmuStatusInvalidArgument;
+    }
+    if (machine->romNibbles == NULL) {
+        return HPEmuStatusROMNotLoaded;
+    }
+    if (machine->profile.modelCode != 'Q') {
+        return HPEmuStatusNotImplemented;
+    }
+
+    const uint32_t latch = (machine->romBankAddress >> 1) & 0x3F;
+    uint32_t currentAddress = address & HPEmuSaturnAddressMask;
+    for (size_t index = 0; index < count; ++index) {
+        const size_t bank = (currentAddress & HPEmuHP50gROMViewSelectBit) != 0
+            ? (size_t)(latch & 0x0F)
+            : (size_t)(latch >> 4);
+        const size_t bankOffset =
+            (size_t)(currentAddress & (HPEmuHP50gROMBankNibbleCount - 1));
+        const size_t romIndex =
+            (bank * HPEmuHP50gROMBankNibbleCount + bankOffset) &
+            (machine->romNibbleCount - 1);
+        destination[index] = machine->romNibbles[romIndex];
+        currentAddress = (currentAddress + 1) & HPEmuSaturnAddressMask;
+    }
+
     return HPEmuStatusOK;
 }
 
