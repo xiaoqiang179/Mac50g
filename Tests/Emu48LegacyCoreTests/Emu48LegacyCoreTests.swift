@@ -144,7 +144,7 @@ final class Emu48LegacyCoreTests: XCTestCase {
         XCTAssertEqual(state.port0EndPage, 0xFF)
     }
 
-    func testRepositoryROMSustainsExecutionAfterInitialConfiguration() throws {
+    func testRepositoryROMDoesNotCrashWithTemporaryPeripheralStubs() throws {
         let repositoryRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
