@@ -1,18 +1,30 @@
 # HP48Emu
 
-HP48Emu is a native macOS AppKit emulator project for the HP 48/49/50
-calculator family. The implementation is being developed in stages, starting
-with the HP 50g-compatible Emu48+ execution model.
+HP48Emu 是一个原生 macOS AppKit 模拟器项目，目标是支持 HP 48/49/50
+系列计算器，并完整复刻 Emu48+ 的功能。开发从兼容 HP 50g 的 Emu48+
+执行模型开始，按可测试的小功能逐步推进。
 
-The application is intentionally AppKit-only. SwiftUI is not part of the UI
-architecture.
+应用界面严格使用 AppKit，不采用 SwiftUI。
 
-## Development
+## 开发入口
 
-- Project plan: [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md)
-- Mandatory modification log: [`docs/DEVELOPMENT_LOG.md`](docs/DEVELOPMENT_LOG.md)
-- Build and launch: `./script/build_and_run.sh`
-- Run tests: `swift test`
+- 项目计划：[`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md)
+- 强制变更日志：[`docs/DEVELOPMENT_LOG.md`](docs/DEVELOPMENT_LOG.md)
+- 构建并启动：`./script/build_and_run.sh`
+- 运行测试：`swift test`
 
-The Emu48 source and ROM files under `emu48/` are reference inputs. They are
-not built directly by the initial macOS targets.
+`emu48/` 下的 Emu48 源码和本地 ROM 是参考输入。初始 macOS target
+不会直接编译这些 Windows 源文件；ROM、Windows 二进制文件和压缩包也不会
+纳入 Git。
+
+## Git 提交规范
+
+项目使用规约式提交，格式为：
+
+```text
+<类型>(<可选范围>): <简短中文说明>
+```
+
+常用类型：`feat`、`fix`、`test`、`refactor`、`docs`、`build`、`chore`。
+每完成一个可独立验证的小功能立即提交；测试和对应变更日志应与该功能放在
+同一提交中，禁止把多个无关功能合并成大型提交。
