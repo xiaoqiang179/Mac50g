@@ -74,7 +74,7 @@ final class CalculatorViewController: NSViewController {
         ])
         stack.orientation = .vertical
         stack.alignment = .centerX
-        stack.spacing = 16
+        stack.spacing = 12
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
 
@@ -86,9 +86,10 @@ final class CalculatorViewController: NSViewController {
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 28),
             stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -28),
-            stack.topAnchor.constraint(equalTo: view.topAnchor, constant: 28),
+            stack.topAnchor.constraint(equalTo: view.topAnchor, constant: 20),
 
-            lcdBezel.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            lcdBezel.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
+            lcdBezel.widthAnchor.constraint(equalToConstant: 380),
             lcdBezel.heightAnchor.constraint(equalTo: lcdBezel.widthAnchor, multiplier: 80.0 / 131.0),
             lcdView.leadingAnchor.constraint(equalTo: lcdBezel.leadingAnchor, constant: 12),
             lcdView.trailingAnchor.constraint(equalTo: lcdBezel.trailingAnchor, constant: -12),
@@ -96,7 +97,7 @@ final class CalculatorViewController: NSViewController {
             lcdView.bottomAnchor.constraint(equalTo: lcdBezel.bottomAnchor, constant: -12),
 
             keyboardPanel.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            keyboardPanel.heightAnchor.constraint(equalToConstant: 252),
+            keyboardPanel.heightAnchor.constraint(equalToConstant: 454),
             statusLabel.widthAnchor.constraint(equalTo: stack.widthAnchor)
         ])
     }
