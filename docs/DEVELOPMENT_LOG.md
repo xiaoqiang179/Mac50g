@@ -2008,3 +2008,51 @@ ABI 与状态模型：
 
 - 在 `Emu48Worker` 增加锁保护输入 mailbox，由 worker 在运行 batch 与 idle 轮询
   中串行 drain，避免 MainActor 直接调用全局 legacy core。
+
+## 2026-07-19 — 记录 0055 — worker 键盘输入 mailbox
+
+目的：
+
+- 让 MainActor 可以非阻塞投递 HP50g 按键，同时保证所有 legacy C core 调用只在
+  `Emu48Worker` 的串行执行上下文发生。
+- 恢复 Emu48 的最短 50ms 按键保持，避免快速 keyDown/keyUp 在 CPU 扫描前同时
+  被消费而看不到按键。
+
+实现语义：
+
+- 新增 `HP50gKey` 值类型，集中保存记录 0054 的 16 个矩阵键和专用 ON 键；普通键
+  返回 row/mask，ON 走 `hpemu48_legacy_keyboard_set_on_key`。
+- `KeyboardInputMailbox` 以 `NSLock` 保护 FIFO，MainActor 的 `session.setKey` 只
+  append，不直接访问全局 `Chipset`，也不向被长驻 run loop 占用的串行 queue
+  `sync/async` 投递 C 调用。
+- worker 在每个 512-step batch 前及每个 SHUTDOWN idle 轮询前 drain。按下立即
+  应用；不足 50ms 的释放保存在 worker-owned deadline 表，后续 batch/idle 到期
+  后再释放，且不以 `Thread.sleep` 阻塞 MainActor。
+- 重复按下不会重复修改矩阵；stop/unload 等 run token 取消后，在 worker queue
+  上释放全部已应用按键并清空 mailbox，防止重启后卡键。
+- ON 在 idle 分支 drain 后会触发已有 `bShutdnWake`，随后同轮 idle API 可清除
+  SHUTDOWN 并按 SoftInt 规则恢复。
+
+验证：
+
+- `swift build --disable-sandbox` 成功，新增 Swift mailbox/key 类型通过严格并发
+  编译并链接 AppKit 可执行文件。
+- 记录 0054 的 legacy 矩阵测试继续作为 row/mask 与 ON API 的底层回归；NSEvent
+  尚未接入，因此本记录不宣称实体键盘已可操作。
+
+边界：
+
+- 当前尚无 AppKit keyCode 映射、first responder、key repeat 过滤或窗口失焦释放
+  入口；mailbox 只是线程安全投递层。
+- worker 仍是长驻串行 loop，mailbox 解决输入投递但不是通用任务调度器；后续如需
+  文件传输、调试器等复杂命令，应重构为短 batch pump。
+
+结果：
+
+- 运行态与 SHUTDOWN 态具备共同的串行键盘输入消费边界，MainActor 不会因 core
+  queue 被 run loop 占用而死锁。
+
+下一步：
+
+- 新增纯 AppKit 键盘接收视图，映射顶排/小键盘数字、四则、Enter、小数点与
+  Esc→ON；按物理 keyCode 记录已解析键并在 keyUp/失焦时正确释放。

@@ -60,6 +60,10 @@ final class EmulatorSession {
         generation &+= 1
         worker.stop()
     }
+
+    func setKey(_ key: HP50gKey, pressed: Bool) {
+        worker.enqueueKey(key, pressed: pressed)
+    }
 }
 
 private final class Emu48Worker: @unchecked Sendable {
@@ -70,7 +74,10 @@ private final class Emu48Worker: @unchecked Sendable {
     private let queue = DispatchQueue(label: "HP48Emu.Emu48Core")
     private let queueKey = DispatchSpecificKey<UInt8>()
     private let stateLock = NSLock()
+    private let inputMailbox = KeyboardInputMailbox()
     private var runToken: UInt64 = 0
+    private var pressedAt: [HP50gKey: TimeInterval] = [:]
+    private var deferredReleases: [HP50gKey: TimeInterval] = [:]
 
     init() {
         queue.setSpecific(key: queueKey, value: 1)
@@ -110,7 +117,14 @@ private final class Emu48Worker: @unchecked Sendable {
 
     func stop() {
         stateLock.withLock { runToken &+= 1 }
-        performSynchronously {}
+        performSynchronously {
+            releaseAllAppliedKeys()
+            inputMailbox.removeAll()
+        }
+    }
+
+    func enqueueKey(_ key: HP50gKey, pressed: Bool) {
+        inputMailbox.append(.init(key: key, pressed: pressed))
     }
 
     private func run(
@@ -128,6 +142,7 @@ private final class Emu48Worker: @unchecked Sendable {
         var idleCycleFraction = 0.0
 
         while isActive(token) {
+            drainKeyboardInput(at: ProcessInfo.processInfo.systemUptime)
             if sleeping {
                 let now = ProcessInfo.processInfo.systemUptime
                 let elapsed = max(now - idleHostTime, 0)
@@ -246,5 +261,80 @@ private final class Emu48Worker: @unchecked Sendable {
         } else {
             queue.sync(execute: operation)
         }
+    }
+
+    private func drainKeyboardInput(at now: TimeInterval) {
+        for event in inputMailbox.takeAll() {
+            if event.pressed {
+                guard pressedAt[event.key] == nil else { continue }
+                applyKey(event.key, pressed: true)
+                pressedAt[event.key] = now
+                deferredReleases[event.key] = nil
+            } else if let pressedTime = pressedAt[event.key] {
+                let releaseTime = pressedTime + 0.05
+                if now >= releaseTime {
+                    applyKey(event.key, pressed: false)
+                    pressedAt[event.key] = nil
+                    deferredReleases[event.key] = nil
+                } else {
+                    deferredReleases[event.key] = releaseTime
+                }
+            }
+        }
+
+        let dueKeys = deferredReleases.compactMap { key, releaseTime in
+            now >= releaseTime ? key : nil
+        }
+        for key in dueKeys {
+            applyKey(key, pressed: false)
+            pressedAt[key] = nil
+            deferredReleases[key] = nil
+        }
+    }
+
+    private func applyKey(_ key: HP50gKey, pressed: Bool) {
+        if let binding = key.matrixBinding {
+            _ = hpemu48_legacy_keyboard_set_key(
+                binding.row,
+                binding.mask,
+                pressed ? 1 : 0
+            )
+        } else {
+            hpemu48_legacy_keyboard_set_on_key(pressed ? 1 : 0)
+        }
+    }
+
+    private func releaseAllAppliedKeys() {
+        for key in Array(pressedAt.keys) {
+            applyKey(key, pressed: false)
+        }
+        pressedAt.removeAll()
+        deferredReleases.removeAll()
+    }
+}
+
+private struct KeyboardInputEvent: Sendable {
+    let key: HP50gKey
+    let pressed: Bool
+}
+
+private final class KeyboardInputMailbox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var events: [KeyboardInputEvent] = []
+
+    func append(_ event: KeyboardInputEvent) {
+        lock.withLock { events.append(event) }
+    }
+
+    func takeAll() -> [KeyboardInputEvent] {
+        lock.withLock {
+            let pending = events
+            events.removeAll(keepingCapacity: true)
+            return pending
+        }
+    }
+
+    func removeAll() {
+        lock.withLock { events.removeAll(keepingCapacity: true) }
     }
 }
