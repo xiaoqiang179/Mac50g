@@ -105,6 +105,18 @@ final class LegacyPortMemoryTests: XCTestCase {
         }
     }
 
+    private func romBankLatch() -> UInt32 {
+        var state = HPEmu48LegacyProbeState()
+        hpemu48_legacy_probe_copy_state(&state)
+        return state.romBankAddress
+    }
+
+    private func currentCRC() -> UInt16 {
+        var state = HPEmu48LegacyTimerState()
+        hpemu48_legacy_copy_timer_state(&state)
+        return state.crc
+    }
+
     func testPort1HonorsPresenceAndWriteProtectionWithoutFallingThrough() {
         configure(HPEmu48LegacyModulePort1, basePage: 0x20, sizeMask: 0x00)
         setCardsStatus(CardStatus.allPresentAndWriteable)
@@ -302,5 +314,61 @@ final class LegacyPortMemoryTests: XCTestCase {
         // nibble (bank 1), while the 0x40000 view selects its low nibble (bank 2).
         XCTAssertEqual(peek(at: 0x00000, count: 1), [0x01])
         XCTAssertEqual(peek(at: 0x40000, count: 1), [0x02])
+    }
+
+    func testWritableBankSelectWriteLatchesTheLastNibbleAndDiscardsData() {
+        configure(HPEmu48LegacyModuleBankSelect, basePage: 0x20, sizeMask: 0x00)
+        let crcBeforeWrite = currentCRC()
+
+        write([0x0A, 0x0B, 0x0C, 0x0D], at: 0x20020)
+
+        XCTAssertEqual(
+            romBankLatch(),
+            0x23,
+            "A writable Q BS must latch v + c - 1 for the whole page block"
+        )
+        XCTAssertEqual(currentCRC(), crcBeforeWrite, "Nwrite must not update CRC")
+
+        configure(HPEmu48LegacyModuleBankSelect, basePage: 0x30, sizeMask: 0x00)
+        XCTAssertEqual(
+            peek(at: 0x20020, count: 4),
+            [0x02, 0x02, 0x02, 0x02],
+            "BS write payload must be discarded rather than stored in ROM"
+        )
+    }
+
+    func testWriteProtectedBankSelectOnlyLatchesOddBusCycles() {
+        configure(HPEmu48LegacyModuleBankSelect, basePage: 0x20, sizeMask: 0x00)
+        setCardsStatus(CardStatus.allPresentAndWriteable & ~0x04)
+        let crcBeforeWrites = currentCRC()
+
+        write([0x0A, 0x0B], at: 0x20000)
+        XCTAssertEqual(
+            romBankLatch(),
+            0,
+            "An even v=0, c=2 write has no odd boundary cycle and must not switch"
+        )
+
+        write([0x0C], at: 0x20001)
+        XCTAssertEqual(
+            romBankLatch(),
+            1,
+            "An odd v=1, c=1 write must latch its low-address cycle"
+        )
+
+        write([0x0D, 0x0E], at: 0x20001)
+        XCTAssertEqual(
+            romBankLatch(),
+            2,
+            "For odd v=1, c=2, the odd high boundary cycle must win and latch v+c-1"
+        )
+        XCTAssertEqual(currentCRC(), crcBeforeWrites, "Nwrite must not update CRC")
+
+        configure(HPEmu48LegacyModuleBankSelect, basePage: 0x30, sizeMask: 0x00)
+        XCTAssertEqual(
+            peek(at: 0x20000, count: 3),
+            [0x02, 0x02, 0x02],
+            "Write-protected BS cycles must discard every payload nibble"
+        )
     }
 }
