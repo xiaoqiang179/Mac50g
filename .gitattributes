@@ -1,0 +1,5 @@
+* text=auto
+
+# The imported Emu48 tree is a verbatim third-party reference snapshot.
+# Preserve its original byte representation and CRLF line endings.
+/emu48/** -text

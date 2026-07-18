@@ -1,0 +1,27 @@
+// swift-tools-version: 6.0
+
+import PackageDescription
+
+let package = Package(
+    name: "HP48Emu",
+    platforms: [
+        .macOS(.v13)
+    ],
+    products: [
+        .executable(name: "HP48Emu", targets: ["HP48Emu"])
+    ],
+    targets: [
+        .target(
+            name: "HPEmuCore",
+            publicHeadersPath: "include"
+        ),
+        .executableTarget(
+            name: "HP48Emu",
+            dependencies: ["HPEmuCore"]
+        ),
+        .testTarget(
+            name: "HPEmuCoreTests",
+            dependencies: ["HPEmuCore"]
+        )
+    ]
+)

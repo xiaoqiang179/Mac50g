@@ -1,0 +1,12 @@
+.build/
+dist/
+.DS_Store
+DerivedData/
+*.xcuserstate
+
+# Local reference/runtime inputs. Keep GPL source visible, but do not treat
+# proprietary ROMs or downloaded Windows binaries as distributable assets.
+emu48/**/*.exe
+emu48/**/*.dll
+emu48/**/*.zip
+emu48/hp4950emurom/rom.49g
