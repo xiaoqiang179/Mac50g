@@ -903,5 +903,17 @@ final class Emu48LegacyCoreTests: XCTestCase {
         XCTAssertEqual(state.cycles, 1_968_727)
         XCTAssertEqual(state.programCounter, 0x017EA)
         XCTAssertEqual(state.shutdown, 0)
+
+        for _ in 0..<4_181 {
+            XCTAssertEqual(hpemu48_legacy_step(&result), HPEmu48LegacyStatusOK)
+        }
+        XCTAssertEqual(result.programCounter, 0x017E7)
+        XCTAssertEqual(result.nextProgramCounter, 0x017EA)
+        XCTAssertEqual(result.cycleDelta, 6)
+        XCTAssertEqual(result.shutdown, 1)
+        hpemu48_legacy_probe_copy_state(&state)
+        XCTAssertEqual(state.cycles, 2_026_489)
+        XCTAssertEqual(state.programCounter, 0x017EA)
+        XCTAssertEqual(state.shutdown, 1)
     }
 }
