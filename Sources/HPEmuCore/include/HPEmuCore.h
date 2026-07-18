@@ -63,6 +63,23 @@ typedef struct HPEmuCPUState {
     uint64_t cycles;
 } HPEmuCPUState;
 
+typedef enum HPEmuSaturnField {
+    HPEmuSaturnFieldP = 0,
+    HPEmuSaturnFieldWP = 1,
+    HPEmuSaturnFieldXS = 2,
+    HPEmuSaturnFieldX = 3,
+    HPEmuSaturnFieldS = 4,
+    HPEmuSaturnFieldM = 5,
+    HPEmuSaturnFieldB = 6,
+    HPEmuSaturnFieldW = 7,
+    HPEmuSaturnFieldA = 15
+} HPEmuSaturnField;
+
+typedef struct HPEmuSaturnFieldRange {
+    uint8_t start;
+    uint8_t count;
+} HPEmuSaturnFieldRange;
+
 typedef struct HPEmuMachine HPEmuMachine;
 
 const char *hpemu_core_version(void);
@@ -120,6 +137,12 @@ HPEmuStatus hpemu_nibbles_subtract(
     size_t count,
     bool decimalMode,
     bool *borrow
+);
+
+HPEmuStatus hpemu_saturn_resolve_field(
+    uint8_t selector,
+    uint8_t nibblePointer,
+    HPEmuSaturnFieldRange *range
 );
 
 #ifdef __cplusplus

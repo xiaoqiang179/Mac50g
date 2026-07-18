@@ -3,6 +3,25 @@ import HPEmuCore
 import XCTest
 
 final class HPEmuCoreTests: XCTestCase {
+    private func assertField(
+        selector: UInt8,
+        pointer: UInt8 = 0,
+        start: UInt8,
+        count: UInt8,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        var range = HPEmuSaturnFieldRange()
+        XCTAssertEqual(
+            hpemu_saturn_resolve_field(selector, pointer, &range),
+            HPEmuStatusOK,
+            file: file,
+            line: line
+        )
+        XCTAssertEqual(range.start, start, file: file, line: line)
+        XCTAssertEqual(range.count, count, file: file, line: line)
+    }
+
     func testHP50gProfileMatchesEmu48PlusQModel() throws {
         let profile = try XCTUnwrap(hpemu_profile_hp50g()).pointee
 
@@ -230,5 +249,42 @@ final class HPEmuCoreTests: XCTestCase {
         )
         XCTAssertEqual(destination, [3])
         XCTAssertTrue(borrow)
+    }
+
+    func testSaturnDynamicFieldsFollowNibblePointer() {
+        assertField(selector: 0, pointer: 0, start: 0, count: 1)
+        assertField(selector: 1, pointer: 0, start: 0, count: 1)
+        assertField(selector: 0, pointer: 7, start: 7, count: 1)
+        assertField(selector: 1, pointer: 7, start: 0, count: 8)
+        assertField(selector: 0, pointer: 15, start: 15, count: 1)
+        assertField(selector: 1, pointer: 15, start: 0, count: 16)
+    }
+
+    func testSaturnFixedFieldsMatchEmu48Tables() {
+        assertField(selector: 2, start: 2, count: 1)
+        assertField(selector: 3, start: 0, count: 3)
+        assertField(selector: 4, start: 15, count: 1)
+        assertField(selector: 5, start: 3, count: 12)
+        assertField(selector: 6, start: 0, count: 2)
+        assertField(selector: 7, start: 0, count: 16)
+        assertField(selector: 15, start: 0, count: 5)
+    }
+
+    func testSaturnReservedAndInvalidFieldsAreRejected() {
+        var range = HPEmuSaturnFieldRange()
+        for selector in UInt8(8)...UInt8(14) {
+            XCTAssertEqual(
+                hpemu_saturn_resolve_field(selector, 0, &range),
+                HPEmuStatusNotImplemented
+            )
+        }
+        XCTAssertEqual(
+            hpemu_saturn_resolve_field(16, 0, &range),
+            HPEmuStatusInvalidArgument
+        )
+        XCTAssertEqual(
+            hpemu_saturn_resolve_field(0, 16, &range),
+            HPEmuStatusInvalidArgument
+        )
     }
 }
