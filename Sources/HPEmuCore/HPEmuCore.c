@@ -6,6 +6,7 @@
 struct HPEmuMachine {
     HPEmuDeviceProfile profile;
     HPEmuCPUState cpu;
+    HPEmuMemoryConfigurationState memoryConfiguration;
     uint8_t *romNibbles;
     size_t romNibbleCount;
     uint32_t romBankAddress;
@@ -24,6 +25,11 @@ typedef HPEmuStatus (*HPEmuInstructionHandler)(
     const uint8_t *instructionWindow,
     HPEmuStepResult *result
 );
+
+static void hpemu_reset_memory_configuration(HPEmuMachine *machine) {
+    memset(&machine->memoryConfiguration, 0, sizeof(machine->memoryConfiguration));
+    machine->memoryConfiguration.ioBase = 0x100000;
+}
 
 static HPEmuStatus hpemu_execute_set_nibble_pointer(
     HPEmuMachine *machine,
@@ -257,6 +263,7 @@ HPEmuMachine *hpemu_machine_create(const HPEmuDeviceProfile *profile) {
     }
 
     machine->profile = *profile;
+    hpemu_reset_memory_configuration(machine);
     machine->lcdPixelCount =
         (size_t)profile->lcdWidth * (size_t)profile->lcdHeight;
     machine->lcdPixels = calloc(machine->lcdPixelCount, sizeof(uint8_t));
@@ -320,6 +327,7 @@ HPEmuStatus hpemu_machine_reset(HPEmuMachine *machine) {
     }
 
     memset(&machine->cpu, 0, sizeof(machine->cpu));
+    hpemu_reset_memory_configuration(machine);
     machine->romBankAddress = 0;
     memset(machine->lcdPixels, 0, machine->lcdPixelCount);
     return HPEmuStatusOK;
@@ -334,6 +342,30 @@ HPEmuStatus hpemu_machine_copy_cpu_state(
     }
 
     *state = machine->cpu;
+    return HPEmuStatusOK;
+}
+
+HPEmuStatus hpemu_machine_copy_memory_configuration(
+    const HPEmuMachine *machine,
+    HPEmuMemoryConfigurationState *state
+) {
+    if (machine == NULL || state == NULL) {
+        return HPEmuStatusInvalidArgument;
+    }
+
+    *state = machine->memoryConfiguration;
+    return HPEmuStatusOK;
+}
+
+HPEmuStatus hpemu_machine_restore_memory_configuration(
+    HPEmuMachine *machine,
+    const HPEmuMemoryConfigurationState *state
+) {
+    if (machine == NULL || state == NULL) {
+        return HPEmuStatusInvalidArgument;
+    }
+
+    machine->memoryConfiguration = *state;
     return HPEmuStatusOK;
 }
 

@@ -207,6 +207,123 @@ final class HPEmuCoreTests: XCTestCase {
         XCTAssertFalse(state.decimalMode)
     }
 
+    func testMemoryConfigurationStateHasStableLayout() {
+        XCTAssertEqual(MemoryLayout<HPEmuModuleConfigurationState>.size, 8)
+        XCTAssertEqual(MemoryLayout<HPEmuModuleConfigurationState>.stride, 8)
+        XCTAssertEqual(MemoryLayout<HPEmuMemoryConfigurationState>.size, 40)
+        XCTAssertEqual(MemoryLayout<HPEmuMemoryConfigurationState>.stride, 40)
+    }
+
+    func testMemoryConfigurationCopyRestoreAndHardReset() throws {
+        let profile = try XCTUnwrap(hpemu_profile_hp50g())
+        let machine = try XCTUnwrap(hpemu_machine_create(profile))
+        defer { hpemu_machine_destroy(machine) }
+
+        var initial = HPEmuMemoryConfigurationState()
+        XCTAssertEqual(
+            hpemu_machine_copy_memory_configuration(machine, &initial),
+            HPEmuStatusOK
+        )
+        XCTAssertFalse(initial.ioConfigured)
+        XCTAssertEqual(initial.ioBase, 0x100000)
+
+        func module(
+            base: UInt8,
+            size: UInt8,
+            end: UInt8
+        ) -> HPEmuModuleConfigurationState {
+            var state = HPEmuModuleConfigurationState()
+            state.basePage = base
+            state.sizeMask = size
+            state.endPage = end
+            state.addressConfigured = true
+            state.sizeConfigured = true
+            return state
+        }
+
+        var restored = HPEmuMemoryConfigurationState()
+        restored.ioBase = 0x12340
+        restored.ioConfigured = true
+        restored.port0 = module(base: 0x10, size: 0x0F, end: 0x1F)
+        restored.bankSelect = module(base: 0x20, size: 0x03, end: 0x23)
+        restored.port1 = module(base: 0x30, size: 0x07, end: 0x37)
+        restored.port2 = module(base: 0x40, size: 0x1F, end: 0x5F)
+
+        XCTAssertEqual(
+            hpemu_machine_restore_memory_configuration(machine, &restored),
+            HPEmuStatusOK
+        )
+        var copied = HPEmuMemoryConfigurationState()
+        XCTAssertEqual(
+            hpemu_machine_copy_memory_configuration(machine, &copied),
+            HPEmuStatusOK
+        )
+        XCTAssertEqual(copied.ioBase, restored.ioBase)
+        XCTAssertEqual(copied.ioConfigured, restored.ioConfigured)
+        XCTAssertEqual(copied.port0.basePage, restored.port0.basePage)
+        XCTAssertEqual(copied.port0.sizeMask, restored.port0.sizeMask)
+        XCTAssertEqual(copied.port0.endPage, restored.port0.endPage)
+        XCTAssertEqual(
+            copied.port0.addressConfigured,
+            restored.port0.addressConfigured
+        )
+        XCTAssertEqual(copied.port0.sizeConfigured, restored.port0.sizeConfigured)
+        XCTAssertEqual(copied.bankSelect.basePage, restored.bankSelect.basePage)
+        XCTAssertEqual(copied.port1.basePage, restored.port1.basePage)
+        XCTAssertEqual(copied.port2.basePage, restored.port2.basePage)
+
+        let packed: [UInt8] = [0xE6]
+        XCTAssertEqual(
+            packed.withUnsafeBufferPointer {
+                hpemu_machine_load_packed_rom(machine, $0.baseAddress, $0.count)
+            },
+            HPEmuStatusOK
+        )
+        XCTAssertEqual(hpemu_machine_reset(machine), HPEmuStatusOK)
+        XCTAssertEqual(
+            hpemu_machine_copy_memory_configuration(machine, &copied),
+            HPEmuStatusOK
+        )
+        XCTAssertFalse(copied.ioConfigured)
+        XCTAssertEqual(copied.ioBase, 0x100000)
+        for moduleState in [
+            copied.port0,
+            copied.bankSelect,
+            copied.port1,
+            copied.port2
+        ] {
+            XCTAssertFalse(moduleState.addressConfigured)
+            XCTAssertFalse(moduleState.sizeConfigured)
+            XCTAssertEqual(moduleState.basePage, 0)
+            XCTAssertEqual(moduleState.sizeMask, 0)
+            XCTAssertEqual(moduleState.endPage, 0)
+        }
+    }
+
+    func testMemoryConfigurationAPIsValidateArguments() throws {
+        let profile = try XCTUnwrap(hpemu_profile_hp50g())
+        let machine = try XCTUnwrap(hpemu_machine_create(profile))
+        defer { hpemu_machine_destroy(machine) }
+
+        var state = HPEmuMemoryConfigurationState()
+        XCTAssertEqual(
+            hpemu_machine_copy_memory_configuration(nil, &state),
+            HPEmuStatusInvalidArgument
+        )
+        XCTAssertEqual(
+            hpemu_machine_copy_memory_configuration(machine, nil),
+            HPEmuStatusInvalidArgument
+        )
+        XCTAssertEqual(
+            hpemu_machine_restore_memory_configuration(nil, &state),
+            HPEmuStatusInvalidArgument
+        )
+        XCTAssertEqual(
+            hpemu_machine_restore_memory_configuration(machine, nil),
+            HPEmuStatusInvalidArgument
+        )
+    }
+
     func testHP50gROMFetchSelectsEmu48BankViews() throws {
         let profile = try XCTUnwrap(hpemu_profile_hp50g())
         let machine = try XCTUnwrap(hpemu_machine_create(profile))

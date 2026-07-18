@@ -64,6 +64,25 @@ typedef struct HPEmuCPUState {
     uint64_t cycles;
 } HPEmuCPUState;
 
+typedef struct HPEmuModuleConfigurationState {
+    uint8_t basePage;
+    uint8_t sizeMask;
+    uint8_t endPage;
+    bool addressConfigured;
+    bool sizeConfigured;
+    uint8_t reserved[3];
+} HPEmuModuleConfigurationState;
+
+typedef struct HPEmuMemoryConfigurationState {
+    uint32_t ioBase;
+    bool ioConfigured;
+    uint8_t reserved[3];
+    HPEmuModuleConfigurationState port0;
+    HPEmuModuleConfigurationState bankSelect;
+    HPEmuModuleConfigurationState port1;
+    HPEmuModuleConfigurationState port2;
+} HPEmuMemoryConfigurationState;
+
 typedef enum HPEmuSaturnField {
     HPEmuSaturnFieldP = 0,
     HPEmuSaturnFieldWP = 1,
@@ -108,6 +127,14 @@ HPEmuStatus hpemu_machine_reset(HPEmuMachine *machine);
 HPEmuStatus hpemu_machine_copy_cpu_state(
     const HPEmuMachine *machine,
     HPEmuCPUState *state
+);
+HPEmuStatus hpemu_machine_copy_memory_configuration(
+    const HPEmuMachine *machine,
+    HPEmuMemoryConfigurationState *state
+);
+HPEmuStatus hpemu_machine_restore_memory_configuration(
+    HPEmuMachine *machine,
+    const HPEmuMemoryConfigurationState *state
 );
 bool hpemu_machine_has_rom(const HPEmuMachine *machine);
 size_t hpemu_machine_rom_nibble_count(const HPEmuMachine *machine);
