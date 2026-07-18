@@ -1850,3 +1850,61 @@ ABI 与状态模型：
 
 - 新增明确的 legacy idle API，让 worker 在 SHUTDOWN 期间按 Q 型 cycles/s 推进
   Timer，并在 WKE/按键产生 `bShutdnWake` 后清除关机状态、恢复执行。
+
+## 2026-07-19 — 记录 0051 — Timer 睡眠与 worker 唤醒闭环
+
+目的：
+
+- 让 AppKit worker 把 Saturn SHUTDOWN 作为同一运行会话内的睡眠状态，而不是
+  永久终止后台 run token。
+- 睡眠期间只推进 Timer1/Timer2 设备时间，不执行 opcode、不增加 Saturn cycles，
+  并在 WKE 后按原版顺序恢复 CPU 或先进入中断向量。
+
+实现语义：
+
+- 新增 `hpemu48_legacy_idle`：只接受已处于 SHUTDOWN 的 CPU 和非零设备 cycle
+  增量，复用同一套 T1/T2 相位、SRQ、WKE 与 SoftInt 判定，但保持 `Chipset.cycles`
+  和 PC 冻结。
+- timer 计数器拆出显式 delta 推进内部函数；普通 opcode 仍从 `Chipset.cycles`
+  差值推进，idle 则从宿主单调时钟换算出的设备 cycles 推进，避免伪造指令时间。
+- WKE 或输入唤醒时先清 `Shutdn`/`bShutdnWake`，再在下一条普通 opcode 之前处理
+  pending SoftInt：若中断允许，压入睡前 PC 并跳到 `0x0000F`。
+- `hpemu48_legacy_step` 在睡眠状态不再执行 opcode，只返回 PC 不变、delta 0 的
+  shutdown 快照，防止误调用破坏睡眠期 CPU 状态。
+- AppKit `Emu48Worker` 保持原 run token：以单调时钟和小数余数累计换算
+  6,045,696 Hz 设备时间，睡眠轮询不增加 executedInstructions；WKE 后重置节流
+  基准，避免把睡眠墙钟时间变成 CPU 追赶爆发。
+- `stop()`/unload 仍通过 run token 取消睡眠循环，1ms 轮询上界内让出串行队列。
+
+验证：
+
+- idle 专项覆盖：分两次推进与一次性推进得到相同 Timer2 唤醒；无 INTR 时从睡前
+  PC 恢复；WKE+INTR 时先压入睡前 PC 并跳 `0xF`；睡眠期间 CPU cycles 保持不变；
+  运行态、零增量和空结果参数被拒绝。
+- 完整 `swift test --disable-sandbox` 通过 78 项测试，0 失败。
+- 真实 `rom.49g` 第 125,721 条在 `PC=0x017E7` 执行 Saturn `SHUTDN`，delta 6，
+  进入后 `PC=0x017EA`、cycles `1,968,727`、T1=`0x1`、T1 control=`0x5`。
+- 睡眠设备时间推进 749,660 cycles 后仍保持 PC/CPU cycles 和 shutdown；再推进
+  1 cycle 后 T1 进入 `0xF`、消费 WKE 并从 `PC=0x017EA` 无中断恢复，精确匹配
+  当前 Emu48 timer 模型。
+- `./script/build_and_run.sh --verify` 在沙箱外构建成功并启动 AppKit 应用，进程验证
+  通过。
+
+边界：
+
+- worker 当前以 1ms 轮询支持 Timer1/Timer2；尚未建立条件变量或独立输入 mailbox，
+  AppKit 键盘/ON 事件也尚未串行接入，因此不能称为所有唤醒源完整。
+- 睡眠时间换算使用单调宿主时钟并保留小数余数，承诺批次无关的设备计数，不承诺
+  音频级实时精度。
+- LCD、d0 overlay、I28F160 WSM、实际音频输出和 Apple/Q 其余 BUSCC 仍是运行与
+  功能复刻阻塞项。
+
+结果：
+
+- 真实 HP50g ROM 的首次 Saturn SHUTDOWN/T1 WKE 路径形成“睡眠—设备计时—恢复”
+  闭环，AppKit worker 不再把合法 OFF 当作永久停止。
+
+下一步：
+
+- 把 AppKit 按键和 ON 键送入 worker 串行输入 mailbox，接通键盘唤醒；并继续按
+  原版 `APPLE.C` 分组迁移 RPL2/内存搬运和 64 位 ALU。

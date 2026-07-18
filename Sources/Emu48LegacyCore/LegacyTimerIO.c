@@ -15,6 +15,8 @@ static uint32_t gTimer2CycleRemainder;
 static BOOL gTimer1InterruptLine;
 static BOOL gTimer2InterruptLine;
 
+static void hpemu48_legacy_timers_advance_delta(uint64_t cycleDelta);
+
 static void hpemu48_legacy_check_timer1(BYTE value) {
     gTimer1InterruptLine =
         (Chipset.IORam[TIMER1_CTRL] & INTR) != 0 && (value & 8) != 0;
@@ -75,6 +77,10 @@ void hpemu48_legacy_timers_advance(void) {
     const uint64_t now = Chipset.cycles;
     const uint64_t cycleDelta = now - gTimerLastCycles;
     gTimerLastCycles = now;
+    hpemu48_legacy_timers_advance_delta(cycleDelta);
+}
+
+static void hpemu48_legacy_timers_advance_delta(uint64_t cycleDelta) {
     if (!gTimersRunning || cycleDelta == 0) {
         return;
     }
@@ -100,6 +106,35 @@ void hpemu48_legacy_timers_advance(void) {
         }
         hpemu48_legacy_check_timer2(Chipset.t2);
     }
+}
+
+HPEmu48LegacyStatus hpemu48_legacy_idle(
+    uint64_t deviceCycleDelta,
+    HPEmu48LegacyIdleResult *result
+) {
+    if (result == NULL || deviceCycleDelta == 0) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+    memset(result, 0, sizeof(*result));
+    result->deviceCycleDelta = deviceCycleDelta;
+    result->programCounter = Chipset.pc;
+    if (!Chipset.Shutdn) {
+        result->shutdown = 0;
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+
+    hpemu48_legacy_timers_advance_delta(deviceCycleDelta);
+    if (Chipset.bShutdnWake || Chipset.in != 0) {
+        Chipset.Shutdn = FALSE;
+        Chipset.bShutdnWake = FALSE;
+        bInterrupt = FALSE;
+        result->woke = 1;
+        result->interruptTaken =
+            (uint8_t)(hpemu48_legacy_service_pending_interrupt() != FALSE);
+    }
+    result->programCounter = Chipset.pc;
+    result->shutdown = (uint8_t)(Chipset.Shutdn != FALSE);
+    return HPEmu48LegacyStatusOK;
 }
 
 void StartTimers(void) {
