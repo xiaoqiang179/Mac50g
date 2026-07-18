@@ -1,220 +1,210 @@
-# HP48Emu Project Plan
+# HP48Emu 项目计划
 
-Last updated: 2026-07-18
+最后更新：2026-07-19
 
-## 1. Product goal
+## 1. 产品目标
 
-Build a native macOS emulator for the HP 48/49/50 calculator family and
-reproduce the user-visible Emu48+ feature set. The first supported machine is
-HP 50g because the repository currently contains its emulator ROM and the
-Emu48+ `Q`-model extensions.
+开发一个在 macOS 上原生运行的 HP 48/49/50 系列计算器模拟器，并完整复刻
+Emu48+ 的用户功能。由于仓库目前包含 HP 50g 模拟器 ROM 和 Emu48+ 的 `Q`
+型号扩展，首个支持机型确定为 HP 50g。
 
-The long-term compatibility target includes:
+长期兼容目标包括：
 
-- Saturn instruction execution and device timing.
-- HP 48/49/50 memory maps, RAM cards, ports, and flash behavior.
-- LCD, annunciators, contrast, grayscale, and calculator skins.
-- Complete keyboard matrix, mouse input, Mac keyboard mapping, and macros.
-- Save states, automatic backups, flash persistence, MRU documents, and
-  object import/export.
-- Clipboard, drag and drop, printing/capture where applicable, sound, serial,
-  infrared, and network transports.
-- Disassembler, RPL object inspection, memory viewer, breakpoints, tracing,
-  and the remaining Emu48 debugger tools.
-- Multiple calculator profiles and model-specific behavior.
+- Saturn 指令执行和设备时序。
+- HP 48/49/50 的内存映射、RAM 卡、端口和 Flash 行为。
+- LCD、状态指示符、对比度、灰阶和计算器皮肤。
+- 完整键盘矩阵、鼠标输入、Mac 键盘映射和宏。
+- 状态保存、自动备份、Flash 持久化、最近文档和对象导入导出。
+- 剪贴板、拖放、打印或截图、声音、串口、红外和网络传输。
+- 反汇编器、RPL 对象检查器、内存查看器、断点、跟踪以及 Emu48 的其余调试工具。
+- 多种计算器配置和机型特有行为。
 
-## 2. Non-negotiable architecture decisions
+## 2. 不可变更的架构决策
 
-1. **AppKit only.** The app lifecycle, menus, windows, view controllers,
-   controls, drawing, responder chain, drag and drop, and panels use AppKit.
-   SwiftUI must not be imported by an application source file.
-2. **Headless emulator core.** CPU and device emulation live in a platform-
-   neutral C/C++ library with no AppKit dependency.
-3. **Stable C ABI.** Swift reaches the emulator only through the public
-   `HPEmuCore.h` interface. Internal Emu48 data structures are never exposed to
-   AppKit controllers.
-4. **Deterministic execution.** The core executes a requested cycle budget.
-   The host owns threads, clocks, presentation cadence, and application
-   lifecycle decisions.
-5. **Reference source stays reference-only.** The imported `emu48/` tree is
-   preserved for comparison. Ported code is moved into focused core modules
-   with source provenance and modification notices.
-6. **One machine instance first.** Emu48 relies heavily on global state. The
-   first milestone supports one calculator window; multi-instance support is
-   enabled only after state is encapsulated per `HPEmuMachine`.
-7. **Every modification is documented.** Any source, build, test, asset, or
-   documentation change must append an entry to `DEVELOPMENT_LOG.md` in the
-   same change set.
+1. **只使用 AppKit。** 应用生命周期、菜单、窗口、视图控制器、控件、绘制、
+   响应链、拖放和面板全部使用 AppKit。应用源码不得导入 SwiftUI。
+2. **无界面模拟内核。** CPU 和设备模拟位于不依赖 AppKit 的跨平台 C/C++ 库中。
+3. **稳定的 C ABI。** Swift 只能通过公开的 `HPEmuCore.h` 接口访问模拟器；
+   AppKit 控制器不得直接依赖 Emu48 内部数据结构。
+4. **确定性执行。** 内核按请求的周期预算运行；线程、时钟、画面刷新节奏和应用
+   生命周期由宿主层管理。
+5. **参考源码保持只读。** 导入的 `emu48/` 目录仅用于比对。移植后的代码进入
+   职责明确的内核模块，并保留来源和修改声明。
+6. **先支持单实例。** Emu48 大量使用全局状态。首个里程碑只支持一个计算器窗口；
+   只有在全部状态归属 `HPEmuMachine` 后才开放多实例。
+7. **每次修改都要记录。** 源码、构建、测试、资源或文档的修改，必须在同一提交
+   中追加到 `DEVELOPMENT_LOG.md`。
+8. **小步规约式提交。** 每完成一个可独立测试的小功能就创建一次规约式提交，
+   不得把多个无关功能合并提交。
 
-## 3. Target architecture
+## 3. 目标架构
 
 ```text
 NSApplication / AppDelegate
             |
-CalculatorWindowController -- menus / panels / responder chain
+CalculatorWindowController -- 菜单 / 面板 / 响应链
             |
-CalculatorViewController -- LCD / keyboard / status / drag and drop
+CalculatorViewController -- LCD / 键盘 / 状态 / 拖放
             |
-EmulatorSession (Swift host coordinator)
+EmulatorSession（Swift 宿主协调器）
             |
-HPEmuCore.h (C ABI)
+HPEmuCore.h（C ABI）
             |
-CPU | MMU | IO | timers | keyboard | LCD | flash | persistence
+CPU | MMU | IO | 定时器 | 键盘 | LCD | Flash | 持久化
 ```
 
-The UI consumes immutable framebuffer snapshots. Input becomes queued
-calculator matrix events. It never reads or mutates CPU registers directly.
+界面只消费不可变的帧缓冲快照；输入转换为排队的计算器矩阵事件。界面不得直接
+读取或修改 CPU 寄存器。
 
-## 4. Source-port map
+## 4. 源码移植对应关系
 
-Initial reusable behavior comes from `emu48/e48sp67plus/emu 48 plus source/`:
+初始可复用行为来自 `emu48/e48sp67plus/emu 48 plus source/`：
 
-| Area | Reference modules | macOS treatment |
+| 模块 | 参考文件 | macOS 处理方式 |
 | --- | --- | --- |
-| Saturn CPU | `OPCODES.C`, `FETCH.C`, `OPS.H` | Port into headless core; retain instruction behavior |
-| MMU and IO | `MOPS.C`, `IO.H` | Remove Win32 callbacks and inject host services |
-| HP 50g extensions | `APPLE.C`, `APPLE.H` | Port `Q`/Class 50 Saturnator operations first |
-| Flash | `I28F160.C` | Port state machine; persist through host storage API |
-| Keyboard | `KEYBOARD.C`, KML button mappings | Core matrix plus native profile data |
-| Timing | `ENGINE.C`, `TIMER.C` | Split deterministic core cycles from host clock pacing |
-| LCD | `DISPLAY.C` | Preserve memory decoding; replace GDI with pixel framebuffer |
-| Files/state | `FILES.C`, `STACK.C`, `RPL.C` | Replace Win32 file APIs and add versioned state format |
-| UI/skin | `EMU48.C`, `KML.C` | Reimplement with AppKit; optionally import legacy KML later |
-| Sound/transport | `SOUND.C`, `SERIAL.C`, `REDEYE.C`, `UDP.C` | Implement with macOS frameworks after core parity |
-| Debugging | `DEBUGGER.C`, `DISASM.C`, `DISMEM.C`, `DISRPL.C` | Native AppKit inspector/tool windows in later phases |
+| Saturn CPU | `OPCODES.C`、`FETCH.C`、`OPS.H` | 移植到无界面内核，保持指令行为 |
+| MMU 和 IO | `MOPS.C`、`IO.H` | 移除 Win32 回调，改为注入宿主服务 |
+| HP 50g 扩展 | `APPLE.C`、`APPLE.H` | 优先移植 `Q`/Class 50 Saturnator 操作 |
+| Flash | `I28F160.C` | 移植状态机，通过宿主持久化接口保存 |
+| 键盘 | `KEYBOARD.C`、KML 按键映射 | 内核矩阵加原生机型配置 |
+| 时序 | `ENGINE.C`、`TIMER.C` | 分离确定性内核周期与宿主时钟限速 |
+| LCD | `DISPLAY.C` | 保留显存解码，GDI 替换为像素帧缓冲 |
+| 文件和状态 | `FILES.C`、`STACK.C`、`RPL.C` | 替换 Win32 文件 API，增加版本化状态格式 |
+| 界面和皮肤 | `EMU48.C`、`KML.C` | 使用 AppKit 重写，后续可导入旧 KML |
+| 声音和传输 | `SOUND.C`、`SERIAL.C`、`REDEYE.C`、`UDP.C` | 内核对齐后使用 macOS 框架实现 |
+| 调试工具 | `DEBUGGER.C`、`DISASM.C`、`DISMEM.C`、`DISRPL.C` | 后期实现原生 AppKit 工具窗口 |
 
-## 5. Phases and gates
+## 5. 阶段和验收门槛
 
-### Phase 0 — Repository and specification baseline
+### 阶段 0：仓库与规格基线
 
-Deliverables:
+交付内容：
 
-- AppKit-only rule, architecture, staged plan, and modification-log policy.
-- Reproducible build/run entrypoint and test command.
-- Reference ROM identity and initial HP 50g profile facts recorded.
+- AppKit-only 规则、架构、阶段计划和变更日志制度。
+- 可重复使用的构建、运行和测试入口。
+- 参考 ROM 身份以及 HP 50g 初始配置事实。
 
-Gate: a new contributor can identify the source of truth, build command, test
-command, and next phase without reverse-engineering the repository layout.
+验收：新开发者无需逆向仓库结构，即可找到事实来源、构建命令、测试命令和下一步任务。
 
-### Phase 1 — Core shell and ROM ingestion
+### 阶段 1：内核外壳和 ROM 导入
 
-Deliverables:
+交付内容：
 
-- `HPEmuCore` target with opaque machine ownership and C ABI.
-- HP 50g profile (`Q`, Class 50, 131x80 LCD).
-- Packed ROM byte to low/high nibble expansion matching Emu48.
-- AppKit application/window/controller shell and native ROM open panel.
-- Unit tests for profile and ROM ingestion.
+- 带不透明机器对象和 C ABI 的 `HPEmuCore` target。
+- HP 50g 配置：`Q`、Class 50、131×80 LCD。
+- 与 Emu48 一致的 packed ROM 低半字节/高半字节展开。
+- AppKit 应用、窗口、控制器外壳和原生 ROM 打开面板。
+- 机型配置与 ROM 导入单元测试。
 
-Gate: the app launches as a foreground `.app`, loads the provided ROM, and
-reports the exact packed and unpacked sizes without executing fake CPU output.
+验收：应用以前台 `.app` 启动，载入 ROM 后准确报告 packed 和展开后的大小，
+且不伪造任何 CPU 输出。
 
-### Phase 2 — Saturn CPU and memory map
+### 阶段 2：Saturn CPU 和内存映射
 
-Deliverables:
+交付内容：
 
-- Register model, arithmetic helpers, opcode dispatch, cycle accounting.
-- HP 50g RAM/port/flash allocation and MMU mapping.
-- Headless instruction-step and fixed-cycle APIs.
-- Golden opcode tests and differential traces against Emu48+.
+- 寄存器模型、运算辅助函数、字段选择器、指令分派和周期统计。
+- HP 50g RAM、端口、Flash 分配和 MMU 映射。
+- 无界面单步执行和固定周期执行 API。
+- opcode 金丝雀测试以及与 Emu48+ 的差分跟踪。
 
-Gate: deterministic PC/register traces match Emu48+ for selected boot ranges.
+验收：选定启动区间的 PC、寄存器和内存轨迹与 Emu48+ 一致。
 
-### Phase 3 — HP 50g boot, LCD, and keyboard
+### 阶段 3：HP 50g 启动、LCD 和键盘
 
-Deliverables:
+交付内容：
 
-- Apple/Saturnator BUSCC operations required by ROM 2.15.
-- Timer and interrupt behavior required for cold boot.
-- 131x80 framebuffer including 16-line display-0/header behavior.
-- Full HP 50g keyboard matrix and AppKit mouse/physical-key handling.
-- Native scalable calculator face and key states.
+- ROM 2.15 启动所需的 Apple/Saturnator BUSCC 操作。
+- 冷启动需要的定时器和中断行为。
+- 包含 16 行 display-0/header 区域的 131×80 帧缓冲。
+- 完整 HP 50g 键盘矩阵，以及 AppKit 鼠标和实体键盘处理。
+- 可缩放的原生计算器外观与按键状态。
 
-Gate: cold boot reaches the calculator UI and all calculator keys generate the
-same matrix transitions as Emu48+.
+验收：冷启动进入计算器界面，所有计算器按键产生与 Emu48+ 一致的矩阵变化。
 
-### Phase 4 — Runtime correctness and persistence
+### 阶段 4：运行正确性和持久化
 
-Deliverables:
+交付内容：
 
-- Real-time pacing, shutdown/wakeup, app sleep/wake handling.
-- Flash dirty-page persistence and atomic versioned save states.
-- Automatic backup/restore and crash-safe state recovery.
-- LCD contrast/grayscale behavior and sound.
+- 实时时钟限速、关机唤醒、应用睡眠和系统唤醒处理。
+- Flash 脏页持久化和原子化、版本化状态文件。
+- 自动备份恢复和崩溃安全恢复。
+- LCD 对比度、灰阶和声音。
 
-Gate: a saved session restores exactly and a 60-minute timing test remains
-within the documented tolerance.
+验收：会话可精确恢复，60 分钟时序测试保持在记录的误差范围内。
 
-### Phase 5 — File and object workflows
+### 阶段 5：文件和对象工作流
 
-Deliverables:
+交付内容：
 
-- HP object load/save, stack integration, clipboard, drag and drop.
-- Port/card image management and recent documents.
-- Keyboard macro recording/playback.
+- HP 对象载入保存、栈集成、剪贴板和拖放。
+- 端口或存储卡镜像管理及最近文档。
+- 键盘宏录制和回放。
 
-Gate: representative objects and card images round-trip against Emu48+.
+验收：代表性对象和存储卡镜像可以和 Emu48+ 双向往返。
 
-### Phase 6 — Transport and peripheral parity
+### 阶段 6：传输和外设对齐
 
-Deliverables:
+交付内容：
 
-- Serial and infrared abstractions, network/UDP transport, printer/capture
-  features where Emu48 exposes them.
-- Optional SD behavior beyond the original Emu48+ no-op implementation,
-  tracked separately from parity.
+- 串口、红外抽象、网络或 UDP 传输，以及 Emu48 暴露的打印或截图功能。
+- 超出原 Emu48+ 空实现范围的可选 SD 行为单独跟踪，不混入兼容性验收。
 
-Gate: transport tests pass with loopback peers and failure behavior is visible
-through native AppKit diagnostics.
+验收：传输回环测试通过，失败行为能通过原生 AppKit 诊断界面观察。
 
-### Phase 7 — Debugger and expert tools
+### 阶段 7：调试器和专家工具
 
-Deliverables:
+交付内容：
 
-- Breakpoints, stepping, tracing, register and memory inspection.
-- Disassembler, RPL inspector, stack viewer, symbol files.
-- Native AppKit auxiliary windows with menu validation and responder routing.
+- 断点、单步、跟踪、寄存器和内存检查。
+- 反汇编器、RPL 检查器、栈查看器和符号文件。
+- 带菜单验证和响应链路由的原生 AppKit 辅助窗口。
 
-Gate: the core debugger scenarios used by Emu48 can be reproduced without
-blocking or corrupting the running machine.
+验收：能够复现 Emu48 的核心调试场景，并且不会阻塞或破坏运行中的机器。
 
-### Phase 8 — Additional models and release
+### 阶段 8：更多机型与发布
 
-Deliverables:
+交付内容：
 
-- Device profiles and legal user-ROM import for HP48SX/GX, HP49G, HP48gII,
-  and HP49g+.
-- Intel/Apple Silicon builds, accessibility, localization, signing,
-  notarization, GPL source distribution, and release documentation.
+- HP48SX/GX、HP49G、HP48gII、HP49g+ 的设备配置和合法用户 ROM 导入。
+- Intel 与 Apple Silicon 构建、辅助功能、本地化、签名、公证、GPL 源码分发和发布文档。
 
-Gate: per-model boot/input/state compatibility suites pass on both supported
-Mac architectures.
+验收：各机型启动、输入和状态兼容套件在两种支持的 Mac 架构上通过。
 
-## 6. Verification strategy
+## 6. 验证策略
 
-- Unit tests for nibble math, opcodes, MMU, IO, timers, flash, and state format.
-- Fixed-cycle deterministic integration tests.
-- Differential PC/register/memory traces against the Windows reference build.
-- Golden framebuffer checksums and selected screenshot tests.
-- Input tests covering simultaneous keys, repeats, focus loss, and ON wakeup.
-- Long-running timing, shutdown, persistence, and corruption-recovery tests.
-- Debug and release builds on Apple Silicon and Intel before release.
+- nibble 运算、opcode、MMU、IO、定时器、Flash 和状态格式的单元测试。
+- 固定周期的确定性集成测试。
+- 与 Windows 参考实现比较 PC、寄存器和内存的差分轨迹。
+- 帧缓冲校验值和选定界面截图测试。
+- 同时按键、重复、焦点丢失和 ON 唤醒输入测试。
+- 长时间时序、关机、持久化和损坏恢复测试。
+- 发布前在 Apple Silicon 和 Intel 上验证 Debug 与 Release 构建。
 
-No phase is complete solely because its UI exists; it must pass its gate.
+任何阶段都不能因为“界面已经出现”而宣告完成，必须通过对应验收门槛。
 
-## 7. Licensing and ROM handling
+## 7. 许可和 ROM 处理
 
-The imported Emu48+ source includes GPL v2. Ported or derivative code must keep
-notices and the distributed application must meet the corresponding source
-distribution obligations. ROM files are not application assets: release builds
-must ask the user to import a legally obtained ROM and store a working copy in
-Application Support.
+导入的 Emu48+ 源码使用 GPL v2。移植或派生代码必须保留声明，发布的应用也必须
+履行对应的源码分发义务。ROM 不是应用资源：发布版必须由用户导入合法取得的 ROM，
+并把工作副本保存在 Application Support 中。
 
-## 8. Immediate next work
+## 8. Git 工作规约
 
-After the Phase 1 scaffold is verified:
+- 提交格式：`<类型>(<可选范围>): <简短中文说明>`。
+- 每个提交只包含一个可独立说明、测试和回退的小功能。
+- 功能实现、相应测试和本次开发日志放入同一提交。
+- 文档整理、构建配置和代码功能使用不同提交。
+- 提交前运行相关测试和项目源码差异检查。
+- 禁止使用“完成大量工作”一类无法判断范围的提交信息。
 
-1. Define the complete `HPEmuMachine` register/device state without Win32 types.
-2. Port nibble arithmetic helpers and add exhaustive tests.
-3. Port the opcode fetch/dispatch path with deterministic single-step support.
-4. Add a trace format shared by the macOS core and reference comparisons.
+## 9. 当前工作
+
+阶段 0、阶段 1 和阶段 2 的 CPU 状态/nibble 运算基础已经完成。接下来按以下
+小功能依次推进，每项独立提交：
+
+1. Saturn 字段选择器。
+2. 确定性 ROM 取指接口。
+3. 单指令执行边界。
+4. 第一组无需 MMU 的基础 opcode。
+5. 差分跟踪格式。

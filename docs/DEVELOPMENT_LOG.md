@@ -1,248 +1,243 @@
-# HP48Emu Development Log
+# HP48Emu 开发日志
 
-This file is mandatory. Every modification to source, tests, assets, build
-configuration, scripts, or project documentation must be recorded here in the
-same change set.
+本文件为强制维护文件。任何源码、测试、资源、构建配置、脚本或项目文档的修改，
+都必须在同一提交中记录于此。
 
-Each entry must include:
+每条记录必须包含：
 
-- Date and entry number.
-- Phase and intent.
-- Files added, changed, moved, or removed.
-- Behavior and architectural decisions.
-- Verification performed and its result.
-- Known limitations and the next concrete step.
+- 日期和记录编号。
+- 所属阶段与修改目的。
+- 新增、修改、移动或删除的文件。
+- 行为变化和架构决策。
+- 已执行的验证及其结果。
+- 已知限制和下一项具体工作。
 
-Do not rewrite historical entries. Corrections are appended as new entries.
+除用户明确要求的整体语言转换外，不得改写历史记录；修正内容应追加新记录。
 
-## 2026-07-18 — Entry 0001 — Phase 0 and Phase 1 bootstrap
+## 2026-07-18 — 记录 0001 — 阶段 0/1 初始化
 
-Intent:
+目的：
 
-- Replace the previously proposed SwiftUI direction with an AppKit-only
-  implementation policy.
-- Make the staged Emu48 parity plan durable and begin implementation.
+- 将此前建议的 SwiftUI 方向改为仅使用 AppKit。
+- 固化分阶段复刻 Emu48 的计划并开始实现。
 
-Files and repository changes:
+文件和仓库变更：
 
-- Initialized the project root as a Git repository.
-- Added `.gitignore` for SwiftPM, app bundles, and Xcode local output.
-- Added `README.md` with project entrypoints.
-- Added `docs/PROJECT_PLAN.md` with architecture, source-port map, eight phases,
-  gates, verification, and licensing requirements.
-- Added this mandatory development log and its append-only policy.
-- Added `Package.swift` with `HPEmuCore`, `HP48Emu`, and `HPEmuCoreTests` targets.
-- Added the public C ABI and initial core implementation for opaque machine
-  ownership, HP 50g profile metadata, packed ROM expansion, reset, and LCD
-  snapshot access.
-- Added a pure AppKit application delegate, main menu, calculator window,
-  calculator view controller, LCD view, ROM open panel, and session bridge.
-- Added core unit tests for HP 50g profile and Emu48-compatible nibble order.
-- Added `script/build_and_run.sh` and the project-local Codex Run action.
+- 在项目根目录初始化 Git 仓库。
+- 添加 `.gitignore`，忽略 SwiftPM、应用包和 Xcode 本地输出。
+- 添加 `README.md` 和项目开发入口。
+- 添加 `docs/PROJECT_PLAN.md`，记录架构、源码对应关系、八个阶段、验收标准、
+  验证和许可要求。
+- 添加本开发日志及强制追加制度。
+- 添加 `Package.swift`，建立 `HPEmuCore`、`HP48Emu` 和
+  `HPEmuCoreTests` target。
+- 添加公开 C ABI，以及不透明机器对象、HP 50g 配置、packed ROM 展开、
+  reset 和 LCD 快照的初始内核实现。
+- 添加纯 AppKit 应用代理、主菜单、计算器窗口、视图控制器、LCD View、
+  ROM 打开面板和会话桥接。
+- 添加 HP 50g 配置与 Emu48 nibble 顺序测试。
+- 添加 `script/build_and_run.sh` 和项目本地 Codex Run 操作。
 
-Decisions:
+决策：
 
-- No application source may import SwiftUI.
-- ROM loading accepts host-provided bytes and performs no direct filesystem IO
-  in the core.
-- The initial LCD remains blank because CPU execution is not implemented; the
-  application must not display fabricated emulator output.
+- 应用源码不得导入 SwiftUI。
+- 内核接收宿主提供的 ROM 字节，不直接执行文件系统 IO。
+- CPU 尚未实现时 LCD 保持空白，不显示伪造的模拟结果。
 
-Verification:
+验证：
 
-- Pending after the initial files are written. Results will be appended in
-  Entry 0002 rather than editing this history.
+- 初始文件写入后再验证，结果追加于记录 0002。
 
-Known limitations and next step:
+限制和下一步：
 
-- Phase 1 contains no Saturn CPU execution or keyboard mapping yet.
-- Next: build and test the scaffold, fix only evidence-backed compiler/runtime
-  issues, then define the CPU register model and nibble arithmetic primitives.
+- 阶段 1 尚无 Saturn CPU 执行和键盘映射。
+- 下一步是构建并测试脚手架，然后定义 CPU 寄存器和 nibble 运算。
 
-## 2026-07-19 — Entry 0002 — Phase 1 build and real-ROM verification
+## 2026-07-19 — 记录 0002 — 阶段 1 构建与真实 ROM 验证
 
-Intent:
+目的：
 
-- Verify that the initial AppKit/core scaffold builds, tests, bundles, and
-  launches before creating the first Git baseline commit.
-- Exercise ROM ingestion with the actual HP 50g ROM already in the repository.
+- 在建立首个 Git 基线前，确认 AppKit/内核脚手架能够构建、测试、打包和启动。
+- 使用仓库中的真实 HP 50g ROM 验证导入流程。
 
-Files changed:
+修改文件：
 
-- Marked `script/build_and_run.sh` executable.
-- Updated `Tests/HPEmuCoreTests/HPEmuCoreTests.swift` with a repository-ROM
-  integration test that validates the 2,097,152-byte input, 4,194,304-nibble
-  expansion, and the first decoded nibbles.
-- Appended this verification entry to `docs/DEVELOPMENT_LOG.md`.
+- 将 `script/build_and_run.sh` 设为可执行。
+- 更新 `HPEmuCoreTests.swift`，增加真实 ROM 集成测试，验证 2,097,152 字节
+  输入、4,194,304 个 nibble 展开结果及开头数据。
+- 追加本日志记录。
 
-Verification:
+验证：
 
-- `swift test` completed with 4 tests and 0 failures.
-- `./script/build_and_run.sh --verify` built `dist/HP48Emu.app`, launched it as
-  a foreground AppKit application, and found the `HP48Emu` process.
-- SwiftPM compiled the executable from `AppKit` application sources and the C
-  core target; no SwiftUI module is imported by project sources.
+- `swift test` 通过 4 项测试，0 失败。
+- `./script/build_and_run.sh --verify` 构建 `dist/HP48Emu.app`，以前台
+  AppKit 应用启动并检测到 `HP48Emu` 进程。
+- SwiftPM 成功链接 AppKit 可执行 target 和 C 内核，项目源码未导入 SwiftUI。
 
-Environment note:
+环境说明：
 
-- The first sandboxed `swift test` attempt could not write the compiler module
-  cache. Re-running with the required build-cache permission succeeded; this
-  was an environment permission issue rather than a source failure.
+- 首次沙箱内测试因编译器模块缓存不可写而失败；取得构建缓存权限后成功，属于
+  环境权限问题而非源码问题。
 
-Known limitations and next step:
+限制和下一步：
 
-- The ROM is loaded and expanded but no Saturn opcode is executed yet.
-- Next: start Phase 2 with the per-machine CPU register model, nibble helper
-  operations, and deterministic single-instruction execution boundary.
+- ROM 已展开，但尚未执行 Saturn 指令。
+- 下一步进入阶段 2，建立每机器 CPU 状态、nibble 辅助运算和确定性单步边界。
 
-## 2026-07-19 — Entry 0003 — Git baseline asset policy
+## 2026-07-19 — 记录 0003 — Git 基线资源策略
 
-Intent:
+目的：
 
-- Make the first Git commit preserve the Emu48 GPL reference source while
-  preventing local ROM and downloaded Windows binaries from becoming release
-  assets.
+- 让 Git 保存 Emu48 GPL 参考源码，同时阻止 ROM 和下载的 Windows 二进制
+  被误当作可发布资源。
 
-Files changed:
+修改文件：
 
-- Updated `.gitignore` to exclude `rom.49g`, Windows EXE/DLL files, and source
-  archives under `emu48/`.
-- Updated the real-ROM integration test to report an XCTest skip when a clean
-  clone has no user-provided ROM.
-- Appended this policy record to `docs/DEVELOPMENT_LOG.md`.
+- 更新 `.gitignore`，忽略 `rom.49g`、Windows EXE/DLL 和源码压缩包。
+- 真实 ROM 集成测试在干净克隆缺少用户 ROM 时使用 XCTest 明确跳过。
+- 追加本日志记录。
 
-Verification:
+验证：
 
-- The repository still discovers and tests the current local ROM.
-- `git status` no longer proposes the excluded runtime inputs for tracking.
+- 当前本地 ROM 仍能被发现并测试。
+- `git status` 不再建议跟踪被排除的运行输入。
 
-Next step:
+下一步：
 
-- Run the final Phase 1 test/diff checks and create the initial Git commit on
-  the `main` branch.
+- 完成阶段 1 最终检查并在 `main` 分支创建初始提交。
 
-## 2026-07-19 — Entry 0004 — Preserve reference-source bytes
+## 2026-07-19 — 记录 0004 — 保留参考源码原始字节
 
-Intent:
+目的：
 
-- Prevent Git line-ending normalization from silently rewriting the imported
-  third-party Emu48 reference snapshot.
+- 防止 Git 换行符规范化静默改写第三方 Emu48 参考快照。
 
-Files changed:
+修改文件：
 
-- Added `.gitattributes`: project-authored text uses normal text handling,
-  while every file under `emu48/` is stored without line-ending conversion.
-- Appended this entry to `docs/DEVELOPMENT_LOG.md`.
+- 添加 `.gitattributes`：项目自有文本使用正常文本规则，`emu48/` 下所有文件
+  不做换行转换。
+- 追加本日志记录。
 
-Verification:
+验证：
 
-- The reference source is staged as input evidence, while its original CRLF
-  and binary bytes remain outside project formatting rules.
+- 参考源码进入暂存区，同时保留其原始 CRLF 和二进制字节。
 
-Next step:
+下一步：
 
-- Refresh the Git index with the attributes in effect and commit the verified
-  Phase 0/1 baseline.
+- 按属性刷新 Git 索引并提交已验证的阶段 0/1 基线。
 
-## 2026-07-19 — Entry 0005 — Commit hygiene
+## 2026-07-19 — 记录 0005 — 提交卫生整理
 
-Intent:
+目的：
 
-- Keep project-authored files free of diff whitespace errors while preserving
-  the verbatim formatting of the imported Emu48 snapshot.
+- 清除项目自有文件的差异空白错误，同时保留第三方快照的历史格式。
 
-Files changed:
+修改文件：
 
-- Mechanically normalized project-authored files to exactly one newline at
-  end-of-file; no program behavior changed.
-- Appended this entry to `docs/DEVELOPMENT_LOG.md`.
+- 机械整理项目自有文件，使文件末尾仅保留一个换行；程序行为未变化。
+- 追加本日志记录。
 
-Verification:
+验证：
 
-- Commit-time whitespace checking is scoped to project-authored files because
-  the third-party snapshot intentionally retains its historical CRLF bytes and
-  whitespace.
+- 提交时的空白检查仅覆盖项目自有文件；第三方快照有意保留历史 CRLF 和空白。
 
-Next step:
+下一步：
 
-- Re-stage, run the scoped diff check, and create the initial commit.
+- 重新暂存、执行限定范围的差异检查并创建初始提交。
 
-## 2026-07-19 — Entry 0006 — Phase 2 CPU-state foundation
+## 2026-07-19 — 记录 0006 — 阶段 2 CPU 状态基础
 
-Intent:
+目的：
 
-- Begin Phase 2 with machine-owned Saturn CPU state and deterministic nibble
-  primitives before porting opcode dispatch.
+- 在移植指令分派前，建立机器私有的 Saturn CPU 状态和确定性 nibble 运算。
 
-Files changed:
+修改文件：
 
-- Extended `HPEmuCore.h` with the portable `HPEmuCPUState` snapshot, register
-  dimensions, CPU snapshot API, and low-level pack/unpack/add/subtract APIs.
-- Updated `HPEmuCore.c` so every opaque machine owns its CPU state and reset
-  clears CPU and LCD state together.
-- Added `HPEmuNibble.c` with validated 4-bit packing, unpacking, hexadecimal
-  arithmetic, decimal arithmetic, carry, and borrow behavior derived from
-  Emu48 `OPS.H`.
-- Expanded `HPEmuCoreTests.swift` with CPU reset, nibble ordering, hexadecimal
-  carry propagation, and decimal carry/borrow tests.
-- Appended this entry to `docs/DEVELOPMENT_LOG.md`.
+- 扩展 `HPEmuCore.h`，加入跨平台 `HPEmuCPUState` 快照、寄存器尺寸、CPU
+  快照 API 以及 pack/unpack/add/subtract 底层 API。
+- 更新 `HPEmuCore.c`，让每个不透明机器对象拥有独立 CPU 状态，reset 同时
+  清除 CPU 与 LCD 状态。
+- 添加 `HPEmuNibble.c`，实现从 Emu48 `OPS.H` 派生的 4-bit 校验、打包、
+  解包、十六进制/十进制运算、进位和借位行为。
+- 扩展测试，覆盖 CPU reset、nibble 顺序、十六进制进位和十进制进借位。
+- 追加本日志记录。
 
-Architectural decision:
+架构决策：
 
-- CPU state belongs to `HPEmuMachine`; no mutable process-global `Chipset` is
-  introduced. The public state is a copyable debugger/save-state snapshot,
-  while AppKit remains isolated behind `EmulatorSession`.
+- CPU 状态归属 `HPEmuMachine`，不引入可变的进程全局 `Chipset`。公开状态
+  是供调试器和状态保存使用的副本，AppKit 仍通过 `EmulatorSession` 隔离。
 
-Verification:
+验证：
 
-- Pending compilation and test execution. Results will be appended as a new
-  entry before the Phase 2 slice is committed.
+- 初始实现后再执行编译和测试，结果追加于后续记录。
 
-Next step:
+下一步：
 
-- Verify this slice, then port field selectors and the first opcode families
-  onto the machine-owned state.
+- 验证该切片，然后移植字段选择器和第一组 opcode。
 
-## 2026-07-19 — Entry 0007 — Phase 2 arithmetic verification
+## 2026-07-19 — 记录 0007 — 阶段 2 运算验证
 
-Intent:
+目的：
 
-- Verify the CPU-state slice and preserve an unusual Emu48 decimal-mode edge
-  case instead of silently replacing it with conventional integer arithmetic.
+- 验证 CPU 状态切片，并保留 Emu48 特有的十进制非法数字边界行为。
 
-Files changed:
+修改文件：
 
-- Adjusted `HPEmuNibble.c` subtraction to reproduce Emu48's byte-wrap and
-  invalid-decimal-digit masking behavior exactly.
-- Added a regression test for subtracting nibble `F` in decimal mode.
-- Appended this entry to `docs/DEVELOPMENT_LOG.md`.
+- 调整 `HPEmuNibble.c` 的减法，精确复刻 Emu48 的字节回绕和非法十进制
+  数字掩码行为。
+- 添加十进制模式下减去 nibble `F` 的回归测试。
+- 追加本日志记录。
 
-Verification:
+验证：
 
-- The initial Phase 2 implementation built with the AppKit executable.
-- `swift test` passed 8 tests before the edge-case refinement; the final suite
-  is rerun after this entry and must pass before commit.
+- 初始阶段 2 实现成功与 AppKit 可执行文件一起构建。
+- 边界修正前 `swift test` 通过 8 项测试；提交前重新运行最终测试套件。
 
-Next step:
+下一步：
 
-- Run the 9-test suite, check the project-authored diff, and commit this Phase
-  2 foundation separately from the AppKit/ROM baseline.
+- 运行 9 项测试、检查项目差异并单独提交阶段 2 基础。
 
-## 2026-07-19 — Entry 0008 — Phase 2 foundation accepted
+## 2026-07-19 — 记录 0008 — 阶段 2 基础验收
 
-Verification:
+验证：
 
-- `swift test` passed 9 tests with 0 failures, including real-ROM ingestion,
-  per-machine CPU reset, nibble packing, hexadecimal carry, decimal
-  carry/borrow, and invalid-decimal-digit compatibility.
-- The AppKit executable linked successfully against the expanded C ABI.
-- Project-authored diffs passed whitespace checks and contain no SwiftUI
-  import.
+- `swift test` 通过 9 项测试，0 失败，覆盖真实 ROM 导入、每机器 CPU reset、
+  nibble 打包、十六进制进位、十进制进借位和非法数字兼容行为。
+- AppKit 可执行文件成功链接扩展后的 C ABI。
+- 项目自有文件通过空白检查，且没有 SwiftUI 导入。
 
-Outcome:
+结果：
 
-- The first Phase 2 slice is accepted for its own Git commit.
+- 阶段 2 的首个切片通过验收，可以独立提交。
 
-Next step:
+下一步：
 
-- Port Saturn field selectors and deterministic instruction fetch/step APIs.
+- 移植 Saturn 字段选择器以及确定性取指/单步 API。
+
+## 2026-07-19 — 记录 0009 — 文档中文化与提交规范
+
+目的：
+
+- 按用户要求将项目文档统一为中文。
+- 明确后续使用规约式提交，并在每个可验证小功能完成后立即提交。
+
+修改文件：
+
+- 将 `README.md` 全部改为中文，增加规约式提交说明。
+- 将 `docs/PROJECT_PLAN.md` 全部改为中文，补充小步提交规则并更新当前工作。
+- 将本文件的制度和历史记录翻译为中文；这是用户明确要求的语言转换，历史事实
+  和编号保持不变。
+
+决策：
+
+- 提交格式为 `<类型>(<可选范围>): <简短中文说明>`。
+- 文档整理、构建调整和代码功能分开提交。
+- 每个功能提交同时包含对应测试和一条中文开发日志。
+
+验证：
+
+- 待执行中文残留检查和 Git 差异检查，通过后使用独立 `docs:` 提交。
+
+下一步：
+
+- 提交文档中文化，然后单独实现并提交 Saturn 字段选择器。
