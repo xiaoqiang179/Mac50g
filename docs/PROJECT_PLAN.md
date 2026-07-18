@@ -241,8 +241,10 @@ HP50g 银行化 ROM 取指和单指令执行边界已经完成。接下来按以
     载体，移除 `o80BExt` 空桩，并按原版接通真实 ROM 首轮命中的 `0x38`、
     `0x2C`、`0x33`、`0x11`，同时接通 Q 型机型/屏幕查询。后续仍须按纯 CPU、
     64 位 ALU、RPL/内存、display、audio/network 和 Flash 分组机械移植；
-    `0x10` OFF 的 CPU/WKE 判定已接通，但 worker 睡眠推进与唤醒仍未完成，任何
-    未接宿主能力继续计入运行正确性阻塞。
+    `0x10` OFF 的 CPU/WKE 判定及 worker Timer 睡眠推进与唤醒均已接通，任何
+    未接宿主能力继续计入运行正确性阻塞。上游明确的 KEYDN/doslow/time/native/
+    remote/SD/data-streamer/ARM 兼容 no-op 及 `0x57`、`0x64/66`、`0x7F` 的
+    状态副作用也已按原版接通，未知 selector 仍保持净 PC+3 回退。
 15. **已完成：** `OUT=C` 外设桥首切片。已接通确定性 OR[11] 音频边沿队列、
     9 行键盘矩阵/ON 键扫描和外设状态快照；尚未连接实际音频播放或 AppKit 按键。
 16. **部分完成，仍阻塞运行正确性：** Timer1/Timer2 已按 Emu48 的 Q 型规则接通

@@ -1908,3 +1908,45 @@ ABI 与状态模型：
 
 - 把 AppKit 按键和 ON 键送入 worker 串行输入 mailbox，接通键盘唤醒；并继续按
   原版 `APPLE.C` 分组迁移 RPL2/内存搬运和 64 位 ALU。
+
+## 2026-07-19 — 记录 0052 — BUSCC 兼容命令长度与状态副作用
+
+目的：
+
+- 恢复 Emu48 Plus 已知但未提供宿主功能的 BUSCC selector，使它们仍按原版消费
+  命令长度，而不是错误落入未知命令的净 PC+3 回退。
+- 接通同组无外部依赖的 D 寄存器与 carry 副作用，为后续 ROM 路径消除伪分叉。
+
+实现语义：
+
+- `0x0A/0x0B`、`0x12/0x13/0x14/0x15/0x17`、`0x50/0x51`、
+  `0x60/0x61`、`0x90/0xEE/0xEF/0xFF` 保持上游定义的兼容 no-op：不修改
+  设备状态，但消费 BUSCC 基础 3 nibble 和 selector 2 nibble，delta 固定为 6。
+- `0x57` 清零 `D[0]`/`D[1]`；`0x64` 和 `0x66` 清 carry，表示无 SD 卡或格式化
+  失败；`0x7F` 置 carry 并额外消费 1 nibble，表示 SETFLDn 失败。
+- legacy 状态快照新增 D 寄存器，以便对 BUSCC 副作用做逐 nibble 回归。
+- 未知 selector 继续撤销额外 2 nibble 消费，不把未知命令伪装成上游已识别 no-op。
+
+验证：
+
+- 15 个兼容 no-op selector 逐一断言 PC=5、cycles=6。
+- `0x57` 测试先通过原版 `LC` 与 `D=C A` 把 `D[0:1]` 设为 `0xBA`，再断言两
+  nibble 清零且累计 PC 精确前进。
+- `0x64` 从 Q 查询产生的 carry=true 清为 false；随后 `0x7F` 重新置 true 并
+  断言额外 1 nibble 的 PC 消费。
+- 完整测试基线预计为 81 项；提交前必须再次执行完整 `swift test` 固定最终数量。
+
+边界：
+
+- 这些命令中标注的 KEYDN、SERIAL、remote、SD、data streamer 和 ARM 功能仍与
+  上游一样未实现；正确消费命令不代表宿主能力存在。
+- `OUTBYT(0x56)`、声音、Flash、d0 overlay、RPL 操作和 64 位 ALU 不在本组。
+
+结果：
+
+- 已知兼容 selector 不再错误退回到 3-nibble BUSCC，D/carry 轻量副作用与上游一致。
+
+下一步：
+
+- 依据真实 ROM 唤醒后的首个未接 selector 选择下一机械迁移组；并行推进 AppKit
+  键盘输入和 LCD 帧缓冲边界。

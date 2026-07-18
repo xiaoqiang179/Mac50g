@@ -24,6 +24,9 @@ VOID o80BExt(LPBYTE I)
     w.pc += 2;
     switch (I[3] + (I[4] << 4))
     {
+    case 0x0A:
+    case 0x0B:
+        break;
     case 0x10: {
         BOOL shutdown = TRUE;
         if ((w.IORam[TIMER1_CTRL] & WKE) != 0 && (ReadT1() & 0x08) != 0) {
@@ -43,6 +46,12 @@ VOID o80BExt(LPBYTE I)
     }
     case 0x11:
         w.pc += 2;
+        break;
+    case 0x12:
+    case 0x13:
+    case 0x14:
+    case 0x15:
+    case 0x17:
         break;
     case 0x28:
         w.HST |= I[5];
@@ -77,6 +86,28 @@ VOID o80BExt(LPBYTE I)
     case 0x38:
         w.HST |= I[5];
         w.pc += 3;
+        break;
+    case 0x50:
+    case 0x51:
+        break;
+    case 0x57:
+        w.D[0] = w.D[1] = 0;
+        break;
+    case 0x60:
+    case 0x61:
+        break;
+    case 0x64:
+    case 0x66:
+        w.carry = FALSE;
+        break;
+    case 0x7F:
+        w.carry = TRUE;
+        w.pc += 1;
+        break;
+    case 0x90:
+    case 0xEE:
+    case 0xEF:
+    case 0xFF:
         break;
     default:
         w.pc -= 2;
