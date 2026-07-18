@@ -2481,3 +2481,38 @@ macOS keyCode：
 
 - 先把方向、Backspace、Space、F1–F6 接入 Mac 实体键，再将完整 51 键按原机分组
   加入描述符驱动的 AppKit panel。
+
+## 2026-07-19 — 记录 0066 — 扩展 Mac 实体键映射
+
+目的：
+
+- 让完整矩阵中最适合桌面键盘直接表达的一批导航和功能键立即可用，便于在完整
+  HP50g 面板完成前操作 ROM 菜单。
+
+实现：
+
+- macOS F1–F6 分别映射 HP50g soft key F1–F6。
+- 四个方向键映射 HP50g row 6 的 Left/Right/Down/Up。
+- Delete 映射 Backspace，Space 映射 SPC，Tab 映射 NXT。
+- 所有新增映射继续使用 physical keyCode 作为输入来源，享受同键多来源聚合、
+  失焦释放和 worker 50ms 最短保持；没有另建快捷键旁路。
+
+验证：
+
+- Swift 6 完整构建与测试在提交前执行；完整 50 个普通矩阵键基线保持通过。
+- 方向、功能键和编辑键都落在记录 0065 已固定的 KML row/mask 定义。
+
+边界：
+
+- 左右 Shift 的 NSEvent combined modifier 状态不能可靠区分“同时按住后单边释放”，
+  因此本提交不做有粘键风险的 flagsChanged 映射，保留给屏幕键或后续设备级处理。
+- Apps、Mode、Toolbox、Alpha 和科学函数目前通过未来屏幕面板提供。
+
+结果：
+
+- 桌面键盘现在除数值运算外，还能直接操作 soft menu、导航、删除、空格和 NXT。
+
+下一步：
+
+- 将剩余 34 个键分组加入 AppKit panel，并压缩 LCD/状态区域以保持常见 macOS
+  屏幕尺寸内的完整可见布局。
