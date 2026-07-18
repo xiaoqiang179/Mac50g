@@ -12,6 +12,7 @@ HP48Emu 是一个原生 macOS AppKit 模拟器项目，目标是支持 HP 48/49/
 - 强制变更日志：[`docs/DEVELOPMENT_LOG.md`](docs/DEVELOPMENT_LOG.md)
 - 构建并启动：`./script/build_and_run.sh`
 - 运行测试：`swift test`
+- 同步代码索引：`codegraph sync .`
 
 `emu48/` 下的 Emu48 源码和本地 ROM 是参考输入。初始 macOS target
 不会直接编译这些 Windows 源文件；ROM、Windows 二进制文件和压缩包也不会
@@ -28,3 +29,6 @@ HP48Emu 是一个原生 macOS AppKit 模拟器项目，目标是支持 HP 48/49/
 常用类型：`feat`、`fix`、`test`、`refactor`、`docs`、`build`、`chore`。
 每完成一个可独立验证的小功能立即提交；测试和对应变更日志应与该功能放在
 同一提交中，禁止把多个无关功能合并成大型提交。
+
+仓库已经启用 CodeGraph。理解或定位代码时应优先使用 `codegraph explore` 和
+`codegraph node`；源码修改后使用 `codegraph sync .` 增量更新本地索引。
