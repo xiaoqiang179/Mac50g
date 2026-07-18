@@ -286,3 +286,26 @@
 下一步：
 
 - 实现确定性 ROM 取指接口，不在本提交中加入 opcode 执行。
+
+## 2026-07-19 — 记录 0012 — 启用 CodeGraph
+
+目的：
+
+- 按用户要求为仓库建立 CodeGraph 代码索引，并规定后续优先使用索引理解代码。
+
+修改文件：
+
+- 运行 `codegraph init .`，建立本地索引。
+- 跟踪 `.codegraph/.gitignore`，本地数据库、WAL、日志和守护进程文件不会进入 Git。
+- 更新 `README.md`，增加索引同步命令和 CodeGraph 优先使用规则。
+- 追加本日志记录。
+
+验证：
+
+- `codegraph status .` 显示索引为最新状态。
+- 当前索引包含 113 个文件、4,025 个节点和 11,172 条边。
+- `codegraph.db` 被 `.codegraph/.gitignore` 正确排除，可在任何工作副本重建。
+
+下一步：
+
+- 将 CodeGraph 配置作为独立 `chore(codegraph):` 提交，然后继续确定性 ROM 取指。
