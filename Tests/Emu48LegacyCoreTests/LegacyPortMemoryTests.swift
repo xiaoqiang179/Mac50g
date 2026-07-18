@@ -140,6 +140,22 @@ final class LegacyPortMemoryTests: XCTestCase {
         )
     }
 
+    private func loadUniformFlashROM(
+        _ byte: UInt8,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let packedROM = [UInt8](repeating: byte, count: 0x20000)
+        XCTAssertEqual(
+            packedROM.withUnsafeBufferPointer {
+                hpemu48_legacy_load_packed_rom($0.baseAddress, $0.count)
+            },
+            HPEmu48LegacyStatusOK,
+            file: file,
+            line: line
+        )
+    }
+
     private func setFlashWindowEnabled(
         _ enabled: Bool,
         file: StaticString = #filePath,
@@ -395,7 +411,7 @@ final class LegacyPortMemoryTests: XCTestCase {
         )
     }
 
-    func testLEDFlashWindowRoutesPort2ReadsAndDiscardsWrites() {
+    func testLEDFlashWindowRoutesPort2ReadsAndIgnoresUnknownCommands() {
         loadFourBankPatternROM()
         configure(HPEmu48LegacyModulePort2, basePage: 0x00, sizeMask: 0x00)
         configure(HPEmu48LegacyModuleBankSelect, basePage: 0x20, sizeMask: 0x00)
@@ -417,7 +433,7 @@ final class LegacyPortMemoryTests: XCTestCase {
         XCTAssertEqual(
             peek(at: 0x00010, count: 2),
             [0x01, 0x01],
-            "Flash-window writes must not alter ROM"
+            "An unknown flash command must not alter ROM array data"
         )
 
         setFlashWindowEnabled(false)
@@ -426,6 +442,77 @@ final class LegacyPortMemoryTests: XCTestCase {
             [0x0A, 0x0B],
             "Flash-window writes must not leak into the underlying P2 backing"
         )
+    }
+
+
+    func testFlashWindowExposesIntelIdentifierQueryAndStatusModes() {
+        loadUniformFlashROM(0xFF)
+        configure(HPEmu48LegacyModulePort2, basePage: 0x00, sizeMask: 0x00)
+        setFlashWindowEnabled(true)
+
+        write([0x00, 0x09], at: 0)
+        XCTAssertEqual(peek(at: 0, count: 2), [0x00, 0x0B])
+        XCTAssertEqual(
+            peek(at: 0x10000, count: 2),
+            [0x0D, 0x0E],
+            "Register mode must unmap ordinary ROM pages like Emu48"
+        )
+
+        write([0x08, 0x09], at: 0)
+        XCTAssertEqual(peek(at: 0x40, count: 2), [0x01, 0x05])
+        XCTAssertEqual(peek(at: 0x44, count: 2), [0x02, 0x05])
+        XCTAssertEqual(
+            peek(at: 0x48, count: 2),
+            [0x09, 0x05],
+            "CFI addresses 0x10...0x12 must expose the QRY signature"
+        )
+
+        write([0x00, 0x05], at: 0)
+        write([0x00, 0x07], at: 0)
+        XCTAssertEqual(peek(at: 0, count: 2), [0, 0])
+
+        write([0x0F, 0x0F], at: 0)
+        XCTAssertEqual(peek(at: 0, count: 2), [0x0F, 0x0F])
+        XCTAssertEqual(peek(at: 0x10000, count: 2), [0x0F, 0x0F])
+    }
+
+    func testFlashByteProgramAndBufferedProgramMatchEmu48WSM() {
+        loadUniformFlashROM(0xFF)
+        configure(HPEmu48LegacyModulePort2, basePage: 0x00, sizeMask: 0xFF)
+        setFlashWindowEnabled(true)
+
+        write([0x00, 0x04], at: 0x10)
+        write([0x0A, 0x05], at: 0x10)
+        XCTAssertEqual(peek(at: 0, count: 2), [0, 8])
+        write([0x0F, 0x0F], at: 0)
+        XCTAssertEqual(peek(at: 0x10, count: 2), [0x0A, 0x05])
+
+        write([0x08, 0x0E], at: 0x40)
+        XCTAssertEqual(peek(at: 0, count: 2), [0, 8])
+        write([0x01, 0x00], at: 0x40)
+        write([0x0C, 0x03, 0x06, 0x09], at: 0x40)
+        write([0x00, 0x0D], at: 0x40)
+        XCTAssertEqual(peek(at: 0, count: 2), [0, 8])
+        write([0x0F, 0x0F], at: 0)
+        XCTAssertEqual(peek(at: 0x40, count: 4), [0x0C, 0x03, 0x06, 0x09])
+    }
+
+    func testFlashBlockEraseRestoresUnlockedBlockToOnes() {
+        loadUniformFlashROM(0xFF)
+        configure(HPEmu48LegacyModulePort2, basePage: 0x00, sizeMask: 0xFF)
+        setFlashWindowEnabled(true)
+        let address: UInt32 = 0x20010
+
+        write([0x00, 0x04], at: address)
+        write([0, 0], at: address)
+        write([0x0F, 0x0F], at: address)
+        XCTAssertEqual(peek(at: address, count: 2), [0, 0])
+
+        write([0x00, 0x02], at: address)
+        write([0x00, 0x0D], at: address)
+        XCTAssertEqual(peek(at: 0, count: 2), [0, 8])
+        write([0x0F, 0x0F], at: address)
+        XCTAssertEqual(peek(at: address, count: 2), [0x0F, 0x0F])
     }
 
     func testOverlappingPort1HasPriorityOverTheLEDFlashWindow() {

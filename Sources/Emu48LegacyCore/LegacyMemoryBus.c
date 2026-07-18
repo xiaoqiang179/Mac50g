@@ -1,5 +1,6 @@
 #include "Emu48LegacyCompat.h"
 #include "Emu48LegacyCore.h"
+#include "LegacyFlash.h"
 #include "Legacy/IO.h"
 #include "Legacy/Opcodes.h"
 #include "Legacy/Ops.h"
@@ -52,6 +53,15 @@ static BYTE hpemu48_read_rom(DWORD address) {
     const size_t index =
         (bank * HPEmu48ROMBankNibbleCount + offset) % gROMNibbleCount;
     return gROM[index];
+}
+
+static DWORD hpemu48_flash_address(DWORD address) {
+    const DWORD latch = (Chipset.Bank_FF >> 1) & 0x3F;
+    const DWORD bank = (address & HPEmu48ROMViewSelectBit) != 0
+        ? latch & 0x0F
+        : latch >> 4;
+    return bank * HPEmu48ROMBankNibbleCount +
+        (address & (HPEmu48ROMBankNibbleCount - 1));
 }
 
 static size_t hpemu48_port0_index(DWORD address) {
@@ -138,12 +148,14 @@ HPEmu48LegacyStatus hpemu48_legacy_load_packed_rom(
     gPort0 = port0;
     gPort1 = port1;
     gPort2 = port2;
+    hpemu48_legacy_flash_init(gROM, gROMNibbleCount);
     hpemu48_legacy_probe_reset();
     hpemu48_legacy_restore_loaded_storage_metadata();
     return HPEmu48LegacyStatusOK;
 }
 
 void hpemu48_legacy_unload_rom(void) {
+    hpemu48_legacy_flash_unload();
     free(gROM);
     free(gPort0);
     free(gPort1);
@@ -244,7 +256,9 @@ void Npeek(BYTE *destination, DWORD address, UINT count) {
             break;
         case M_P2:
             if (hpemu48_flash_window_enabled()) {
-                destination[index] = hpemu48_read_rom(current);
+                hpemu48_legacy_flash_read(
+                    &destination[index], hpemu48_flash_address(current), 1
+                );
             } else {
                 destination[index] = gPort2 != NULL
                     ? gPort2[hpemu48_port2_index(current)]
@@ -255,7 +269,9 @@ void Npeek(BYTE *destination, DWORD address, UINT count) {
             destination[index] = hpemu48_open_bus(current);
             break;
         default:
-            destination[index] = hpemu48_read_rom(current);
+            destination[index] = hpemu48_legacy_flash_is_array_mode()
+                ? hpemu48_read_rom(current)
+                : hpemu48_open_bus(current);
             break;
         }
     }
@@ -304,7 +320,9 @@ void Nread(BYTE *destination, DWORD address, UINT count) {
                 : hpemu48_open_bus(current);
         } else if (mapping == M_P2) {
             if (hpemu48_flash_window_enabled()) {
-                destination[index] = hpemu48_read_rom(current);
+                hpemu48_legacy_flash_read(
+                    &destination[index], hpemu48_flash_address(current), 1
+                );
             } else {
                 destination[index] = gPort2 != NULL
                     ? gPort2[hpemu48_port2_index(current)]
@@ -313,7 +331,9 @@ void Nread(BYTE *destination, DWORD address, UINT count) {
         } else if (mapping == M_BS) {
             destination[index] = hpemu48_open_bus(current);
         } else {
-            destination[index] = hpemu48_read_rom(current);
+            destination[index] = hpemu48_legacy_flash_is_array_mode()
+                ? hpemu48_read_rom(current)
+                : hpemu48_open_bus(current);
         }
         const BYTE nibble = destination[index];
         Chipset.crc =
@@ -385,10 +405,23 @@ void Nwrite(BYTE *source, DWORD address, UINT count) {
             ++index;
             break;
         case M_P2:
-            if (!hpemu48_flash_window_enabled() && gPort2 != NULL) {
+            if (hpemu48_flash_window_enabled()) {
+                const DWORD pageOffset = current & 0x0FFF;
+                UINT flashCount = count - index;
+                const UINT availableNibbles = (UINT)(0x1000 - pageOffset);
+                if (flashCount > availableNibbles) {
+                    flashCount = availableNibbles;
+                }
+                hpemu48_legacy_flash_write(
+                    &source[index], hpemu48_flash_address(current), flashCount
+                );
+                index += flashCount;
+            } else if (gPort2 != NULL) {
                 gPort2[hpemu48_port2_index(current)] = source[index] & 0x0F;
+                ++index;
+            } else {
+                ++index;
             }
-            ++index;
             break;
         default:
             ++index;
