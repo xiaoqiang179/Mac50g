@@ -224,13 +224,33 @@ void Npeek(BYTE *destination, DWORD address, UINT count) {
 }
 
 void Nread(BYTE *destination, DWORD address, UINT count) {
-    for (UINT index = 0; index < count; ++index) {
+    UINT index = 0;
+    while (index < count) {
         const DWORD current = (address + index) & HPEmu48AddressMask;
         const enum MMUMAP mapping = MapData(current);
+        if (mapping == M_BS) {
+            const DWORD pageOffset = current & 0x0FFF;
+            UINT busCount = count - index;
+            const UINT availableNibbles = (UINT)(0x1000 - pageOffset);
+            if (busCount > availableNibbles) {
+                busCount = availableNibbles;
+            }
+            RomSwitch(pageOffset + busCount);
+            for (UINT busIndex = 0; busIndex < busCount; ++busIndex) {
+                const BYTE nibble = hpemu48_open_bus(current + busIndex);
+                destination[index + busIndex] = nibble;
+                Chipset.crc =
+                    (Chipset.crc >> 4) ^
+                    (((Chipset.crc ^ nibble) & 0xF) * 0x1081);
+            }
+            index += busCount;
+            continue;
+        }
         if (mapping == M_IO) {
             const DWORD offset = current & 0x3F;
             ReadIO(&destination[index], offset, 1, TRUE);
             if (offset != 0x3F) {
+                ++index;
                 continue;
             }
         } else if (mapping == M_RAM) {
@@ -254,6 +274,7 @@ void Nread(BYTE *destination, DWORD address, UINT count) {
         const BYTE nibble = destination[index];
         Chipset.crc =
             (Chipset.crc >> 4) ^ (((Chipset.crc ^ nibble) & 0xF) * 0x1081);
+        ++index;
     }
 }
 
@@ -501,6 +522,22 @@ HPEmu48LegacyStatus hpemu48_legacy_probe_peek_memory(
         return HPEmu48LegacyStatusInvalidArgument;
     }
     Npeek(nibbles, address, (UINT)count);
+    return HPEmu48LegacyStatusOK;
+}
+
+HPEmu48LegacyStatus hpemu48_legacy_probe_read_memory(
+    uint32_t address,
+    uint8_t *nibbles,
+    size_t count
+) {
+    if (gROM == NULL) {
+        return HPEmu48LegacyStatusROMNotLoaded;
+    }
+    if (address > HPEmu48AddressMask || nibbles == NULL || count == 0 ||
+        count > UINT32_MAX) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+    Nread(nibbles, address, (UINT)count);
     return HPEmu48LegacyStatusOK;
 }
 
