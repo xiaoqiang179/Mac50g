@@ -15,11 +15,12 @@ typedef struct HPEmu48LegacyProbeState {
     uint32_t programCounter;
     uint32_t returnStackPointer;
     uint32_t returnStack[8];
+    uint8_t registerA[HPEmu48LegacyRegisterNibbleCount];
     uint8_t registerC[HPEmu48LegacyRegisterNibbleCount];
     uint8_t nibblePointer;
     uint8_t decimalMode;
     uint8_t carry;
-    uint8_t reserved;
+    uint8_t hardwareStatus;
     uint32_t romBankAddress;
     uint32_t ioBase;
     uint8_t ioConfigured;
@@ -29,6 +30,7 @@ typedef struct HPEmu48LegacyProbeState {
     uint8_t port0AddressConfigured;
     uint8_t port0SizeConfigured;
     uint8_t memoryReserved[2];
+    uint32_t headerDisplayLines;
     uint64_t cycles;
 } HPEmu48LegacyProbeState;
 

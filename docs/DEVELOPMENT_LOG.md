@@ -1749,3 +1749,58 @@ ABI 与状态模型：
 
 - 机械移植 I28F160 的读取模式与写状态机，优先建立只读 ID/query/status 命令和
   确定性状态快照，再分开实现 program/erase 持久化。
+
+## 2026-07-19 — 记录 0049 — Q 型 BUSCC 首轮启动分派
+
+目的：
+
+- 用 Emu48 Plus `APPLE.C` 的原版命令号和 PC/cycles 语义替换 `o80BExt` 空桩，
+  不再自行设计 HP50g 的 BUSCC CPU 行为。
+- 先恢复真实 ROM 首轮实际命中的命令，并把其余 Apple/Saturnator 操作保留为后续
+  小切片，避免把声音、Flash、显示和网络宿主依赖混入同一提交。
+
+实现语义：
+
+- 新增 `Legacy/Apple.c` 作为上游 `APPLE.C` 的迁移载体，保留原作者和来源说明；
+  `o80B` 仍由原版 `Opcodes.c` 累计 6 cycles、先消费 3 nibble，扩展分派继续以
+  `I[3] + (I[4] << 4)` 解码，未知命令撤销额外 2 nibble 消费。
+- 接通 `0x38`：`HST |= I[5]` 并再消费 3 nibble；这是 HP50g ROM 首个 BUSCC，
+  原空桩会在此把 PC 错置到指令中间。
+- 接通 `0x2C` 的 Q/big-apple 查询、`0x11` 的原生 gettime 返回跳过，以及
+  `0x33` 的 d0 header 行数设置与 80 行上限。`0x33` 当前只保留 chipset 状态，
+  `RefreshDisp0` 通知须等待 LCD bridge。
+- 同组接通无宿主依赖的 `0x28` HST 设置和 `0x29`/`0x2A`/`0x2B`/`0x2E`
+  机型、屏幕与 Class 50 查询；Q profile 的 `nCurrentClass` 固定为 50。
+- legacy 状态快照新增 A 寄存器、HST 和 d0 header 行数，供精确回归与后续
+  AppKit 显示桥消费。
+
+验证：
+
+- 完整 `swift test --disable-sandbox` 通过 71 项测试，0 失败。
+- 合成指令测试覆盖已接命令的 PC、cycles、A/carry、HST、80 行 clamp，以及未知
+  命令净 PC+3 的回退语义。
+- 真实 `rom.49g` 在第 121,504 步、`PC=0x3FF17` 首次执行 nibble
+  `80B83490`（子命令 `0x38`）：执行前 cycles `1,910,206`、HST `0x2`，执行后
+  delta 6、next PC `0x3FF1F`、HST `0x6`，与 Emu48 原版轨迹一致。
+- 真实首轮随后命中 `0x2C`、`0x33`、`0x11`；本切片均已按上游分派接通。
+
+边界：
+
+- `o80B00`/`o81B1` 的 RPL2/LOOP2、FALSE/DOFALSE、MOVEUP/MOVEDOWN、
+  CREATETEMP、64 位寄存器 ALU 和基础内存配置尚未迁移。
+- `SoundBeep`、`SendByteUdp`、完整 d0 overlay/`RefreshDisp0`、Flash bulk write、
+  SD 和 ARM 命令仍无宿主实现；未接命令不会被描述为成功复刻。
+- BUSCC OFF/WKE 尚未接通，worker 也不能在 SHUTDOWN 期间推进定时器，因此真实
+  ROM 到达关机不等于可正确唤醒或完整启动。
+- 本记录只能称为“BUSCC 首轮启动分派”，不能称为 Apple/Q BUSCC 或 HP50g 功能
+  已全部完成。
+
+结果：
+
+- 修复了真实 HP50g ROM 在首个 BUSCC 处的确定性 PC/HST 分叉，并建立后续机械
+  移植 `APPLE.C` 的可测试边界。
+
+下一步：
+
+- 机械迁移 BUSCC `0x10` OFF/WKE，并把 worker 的睡眠期 Timer 唤醒协议作为同一
+  运行切片验收；随后继续 RPL2/内存搬运与 64 位 ALU。
