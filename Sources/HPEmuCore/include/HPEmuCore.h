@@ -32,7 +32,8 @@ typedef struct HPEmuDeviceProfile {
 enum {
     HPEmuRegisterNibbleCount = 16,
     HPEmuScratchRegisterNibbleCount = 4,
-    HPEmuReturnStackDepth = 8
+    HPEmuReturnStackDepth = 8,
+    HPEmuMaximumInstructionNibbleCount = 21
 };
 
 typedef struct HPEmuCPUState {
@@ -80,6 +81,15 @@ typedef struct HPEmuSaturnFieldRange {
     uint8_t count;
 } HPEmuSaturnFieldRange;
 
+typedef struct HPEmuStepResult {
+    uint64_t cycleDelta;
+    uint32_t programCounter;
+    uint8_t opcodePrefix;
+    uint8_t fetchedNibbleCount;
+    uint8_t instructionNibbleCount;
+    uint8_t reserved;
+} HPEmuStepResult;
+
 typedef struct HPEmuMachine HPEmuMachine;
 
 const char *hpemu_core_version(void);
@@ -115,6 +125,10 @@ HPEmuStatus hpemu_machine_fetch_rom_nibbles(
     uint32_t address,
     uint8_t *destination,
     size_t count
+);
+HPEmuStatus hpemu_machine_step(
+    HPEmuMachine *machine,
+    HPEmuStepResult *result
 );
 
 size_t hpemu_machine_lcd_pixel_count(const HPEmuMachine *machine);
