@@ -128,9 +128,12 @@ final class CalculatorViewController: NSViewController {
                 } else {
                     state = "CORE RUNNING"
                 }
+                if let pixels = runtime.lcdPixels {
+                    lcdView.update(pixels: pixels)
+                }
                 statusLabel.stringValue =
                     "Emu48 \(state) · PC 0x\(pc) · \(runtime.cycles) cycles\n" +
-                    "\(runtime.executedInstructions) instructions · keyboard active · LCD pending"
+                    "\(runtime.executedInstructions) instructions · keyboard active · LCD active"
             }
         } catch {
             statusLabel.stringValue = error.localizedDescription

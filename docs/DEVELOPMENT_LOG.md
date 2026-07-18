@@ -2160,3 +2160,45 @@ macOS keyCode：
 
 - worker 在现有 50ms 状态发布节奏捕获不可变 frame，MainActor 收到后调用
   `LCDView.update(pixels:)`，替换空白占位画面。
+
+## 2026-07-19 — 记录 0058 — AppKit 显示真实 LCD 帧
+
+目的：
+
+- 将记录 0057 的无副作用 Q 型 LCD 快照接入 AppKit 主线程，替换启动窗口中的
+  空白屏幕占位画面。
+
+实现：
+
+- `Emu48Worker` 在既有约 50ms 状态发布节奏调用
+  `hpemu48_legacy_copy_lcd_frame`，把 core 所有的 10,480 byte 像素复制为 Swift
+  不可变值后再跨线程发布。
+- RUNNING、SHUTDOWN、idle 失败和 core step 失败四条发布路径都携带最近帧，避免
+  ROM 进入睡眠后屏幕停止首次刷新。
+- `CalculatorViewController` 只在 `MainActor` 收到状态后更新 `LCDView`，保持
+  AppKit 视图不跨线程访问；状态栏同步改为 `keyboard active · LCD active`。
+
+验证：
+
+- `swift build --disable-sandbox` 成功。
+- `script/build_and_run.sh --verify` 成功构建、组装并启动
+  `dist/HP48Emu.app`。
+- 通过真实 HP50g ROM 运行窗口检查：标题为 `HP48Emu — HP 50g`，core 到达
+  `SHUTDOWN`，LCD 清晰显示 `Try To Recover Memory?` 以及 `YES`/`NO` 菜单，
+  状态栏同时显示 `keyboard active · LCD active`。
+
+边界：
+
+- 当前显示的是 main/menu 单色帧；d0 overlay、annunciator、灰阶历史、动态对比度
+  调色和 dirty-row 优化仍待恢复。
+- 50ms 全帧复制符合当前验证阶段的正确性目标，后续在显示语义完整后再做增量刷新。
+
+结果：
+
+- 原生 AppKit 应用已形成真实 ROM → Emu48 Saturn core → Q 型显存解码 →
+  MainActor `LCDView` 的可见闭环，启动后不再显示模拟占位内容。
+
+下一步：
+
+- 恢复 BUSCC `0x30/31/34/35` 的 d0 overlay 两页最高优先级映射与 header 绘制，
+  再扩展 HP50g 完整键盘和屏幕按钮。

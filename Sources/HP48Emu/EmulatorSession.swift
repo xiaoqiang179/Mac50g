@@ -7,6 +7,7 @@ struct EmulatorRuntimeStatus: Sendable {
     let executedInstructions: UInt64
     let shutdown: Bool
     let failureCode: Int32?
+    let lcdPixels: [UInt8]?
 }
 
 @MainActor
@@ -164,7 +165,8 @@ private final class Emu48Worker: @unchecked Sendable {
                         cycles: state.cycles,
                         executedInstructions: executedInstructions,
                         shutdown: state.shutdown != 0,
-                        failureCode: Int32(idleStatus.rawValue)
+                        failureCode: Int32(idleStatus.rawValue),
+                        lcdPixels: captureLCDFrame()
                     ))
                     stateLock.withLock {
                         if runToken == token { runToken &+= 1 }
@@ -181,7 +183,8 @@ private final class Emu48Worker: @unchecked Sendable {
                         cycles: state.cycles,
                         executedInstructions: executedInstructions,
                         shutdown: false,
-                        failureCode: nil
+                        failureCode: nil,
+                        lcdPixels: captureLCDFrame()
                     ))
                     nextStatusTime = now + Self.statusInterval
                 } else if now >= nextStatusTime {
@@ -190,7 +193,8 @@ private final class Emu48Worker: @unchecked Sendable {
                         cycles: state.cycles,
                         executedInstructions: executedInstructions,
                         shutdown: true,
-                        failureCode: nil
+                        failureCode: nil,
+                        lcdPixels: captureLCDFrame()
                     ))
                     nextStatusTime = now + Self.statusInterval
                 }
@@ -223,7 +227,8 @@ private final class Emu48Worker: @unchecked Sendable {
                     shutdown: state.shutdown != 0,
                     failureCode: coreStatus == HPEmu48LegacyStatusOK
                         ? nil
-                        : Int32(coreStatus.rawValue)
+                        : Int32(coreStatus.rawValue),
+                    lcdPixels: captureLCDFrame()
                 ))
                 nextStatusTime = now + Self.statusInterval
             }
@@ -310,6 +315,22 @@ private final class Emu48Worker: @unchecked Sendable {
         }
         pressedAt.removeAll()
         deferredReleases.removeAll()
+    }
+
+    private func captureLCDFrame() -> [UInt8]? {
+        var pixels = [UInt8](
+            repeating: 0,
+            count: Int(HPEmu48LegacyLCDPixelCount)
+        )
+        var display = HPEmu48LegacyDisplayState()
+        let status = pixels.withUnsafeMutableBufferPointer {
+            hpemu48_legacy_copy_lcd_frame(
+                $0.baseAddress,
+                $0.count,
+                &display
+            )
+        }
+        return status == HPEmu48LegacyStatusOK ? pixels : nil
     }
 }
 

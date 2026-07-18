@@ -257,8 +257,9 @@ HP50g 银行化 ROM 取指和单指令执行边界已经完成。接下来按以
     I28F160 WSM 仍未实现，在此之前不得以长步数执行宣称真实 HP50g 启动正确。
 17. **部分完成，仍阻塞运行正确性：** 已恢复 Q 型显示 I/O 的 main/menu 地址、
     bit offset、带符号 line offset、line counter 和 contrast 派生状态，并能无
-    副作用输出 131×80 单色 frame；AppKit 尚未消费该 frame，d0 overlay、显示
-    时序、灰阶和 annunciator 也仍未完成。
+    副作用输出 131×80 单色 frame；worker 已按 50ms 状态节奏复制不可变帧，
+    AppKit `LCDView` 已能显示真实 ROM main/menu 内容。d0 overlay、显示时序、
+    灰阶和 annunciator 仍未完成。
 18. **待开始：** 扩展原 Emu48 与移植内核的指令/内存/周期差分测试，并保留全部
     现有测试和真实 ROM 启动轨迹作为回归基线。
 19. **并行核对：** 盘点复制与派生文件、保留 GPL-2.0-or-later 声明；机械导入
