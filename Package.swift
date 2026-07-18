@@ -26,7 +26,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "HP48Emu",
-            dependencies: ["HPEmuCore"]
+            dependencies: ["Emu48LegacyCore"]
         ),
         .testTarget(
             name: "HPEmuCoreTests",

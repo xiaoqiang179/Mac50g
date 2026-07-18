@@ -1,69 +1,184 @@
+import Emu48LegacyCore
 import Foundation
-import HPEmuCore
 
+struct EmulatorRuntimeStatus: Sendable {
+    let programCounter: UInt32
+    let cycles: UInt64
+    let executedInstructions: UInt64
+    let shutdown: Bool
+    let failureCode: Int32?
+}
+
+@MainActor
 final class EmulatorSession {
     enum SessionError: LocalizedError {
-        case machineCreationFailed
-        case coreFailure(HPEmuStatus)
+        case legacyCoreFailure(HPEmu48LegacyStatus)
 
         var errorDescription: String? {
             switch self {
-            case .machineCreationFailed:
-                return "Could not create the HP 50g emulator machine."
-            case .coreFailure(let status):
-                return "The emulator core rejected the ROM (status \(status.rawValue))."
+            case .legacyCoreFailure(let status):
+                return "Emu48 rejected the operation (status \(status.rawValue))."
             }
         }
     }
 
-    let profile: HPEmuDeviceProfile
-    private let machine: OpaquePointer
-
-    init() throws {
-        guard let profilePointer = hpemu_profile_hp50g() else {
-            throw SessionError.machineCreationFailed
-        }
-        profile = profilePointer.pointee
-
-        guard let machine = hpemu_machine_create(profilePointer) else {
-            throw SessionError.machineCreationFailed
-        }
-        self.machine = machine
-    }
+    private let worker = Emu48Worker()
+    private var generation: UInt64 = 0
 
     deinit {
-        hpemu_machine_destroy(machine)
+        worker.stop()
+        worker.unloadROM()
     }
 
     func loadROM(at url: URL) throws -> String {
+        stop()
         let data = try Data(contentsOf: url, options: [.mappedIfSafe])
-        let status = data.withUnsafeBytes { rawBuffer in
-            hpemu_machine_load_packed_rom(
-                machine,
-                rawBuffer.bindMemory(to: UInt8.self).baseAddress,
-                rawBuffer.count
-            )
+        let status = worker.loadROM(data)
+        guard status == HPEmu48LegacyStatusOK else {
+            throw SessionError.legacyCoreFailure(status)
         }
 
-        guard status == HPEmuStatusOK else {
-            throw SessionError.coreFailure(status)
-        }
-
-        let resetStatus = hpemu_machine_reset(machine)
-        guard resetStatus == HPEmuStatusOK else {
-            throw SessionError.coreFailure(resetStatus)
-        }
-
-        let nibbleCount = hpemu_machine_rom_nibble_count(machine)
-        return "Loaded \(data.count) packed bytes / \(nibbleCount) ROM nibbles"
+        let nibbleCount = data.count * 2
+        return "Loaded \(data.count) packed bytes / \(nibbleCount) ROM nibbles · Emu48 core ready"
     }
 
-    func copyLCDPixels() -> [UInt8] {
-        let count = hpemu_machine_lcd_pixel_count(machine)
-        var pixels = [UInt8](repeating: 0, count: count)
-        pixels.withUnsafeMutableBufferPointer { buffer in
-            _ = hpemu_machine_copy_lcd(machine, buffer.baseAddress, buffer.count)
+    func start(
+        onStatus: @escaping @MainActor @Sendable (EmulatorRuntimeStatus) -> Void
+    ) {
+        stop()
+        generation &+= 1
+        let activeGeneration = generation
+        worker.start { [weak self] status in
+            Task { @MainActor [weak self] in
+                guard let self, generation == activeGeneration else { return }
+                onStatus(status)
+            }
         }
-        return pixels
+    }
+
+    func stop() {
+        generation &+= 1
+        worker.stop()
+    }
+}
+
+private final class Emu48Worker: @unchecked Sendable {
+    private static let cyclesPerSecond = 10_747_904.0
+    private static let batchSize = 512
+    private static let statusInterval = 0.05
+
+    private let queue = DispatchQueue(label: "HP48Emu.Emu48Core")
+    private let queueKey = DispatchSpecificKey<UInt8>()
+    private let stateLock = NSLock()
+    private var runToken: UInt64 = 0
+
+    init() {
+        queue.setSpecific(key: queueKey, value: 1)
+    }
+
+    func loadROM(_ data: Data) -> HPEmu48LegacyStatus {
+        stop()
+        return queue.sync {
+            data.withUnsafeBytes { rawBuffer in
+                hpemu48_legacy_load_packed_rom(
+                    rawBuffer.bindMemory(to: UInt8.self).baseAddress,
+                    rawBuffer.count
+                )
+            }
+        }
+    }
+
+    func unloadROM() {
+        stop()
+        performSynchronously {
+            hpemu48_legacy_unload_rom()
+        }
+    }
+
+    func start(
+        publish: @escaping @Sendable (EmulatorRuntimeStatus) -> Void
+    ) {
+        stop()
+        let token = stateLock.withLock {
+            runToken &+= 1
+            return runToken
+        }
+        queue.async { [weak self] in
+            self?.run(token: token, publish: publish)
+        }
+    }
+
+    func stop() {
+        stateLock.withLock { runToken &+= 1 }
+        performSynchronously {}
+    }
+
+    private func run(
+        token: UInt64,
+        publish: @escaping @Sendable (EmulatorRuntimeStatus) -> Void
+    ) {
+        var executedInstructions: UInt64 = 0
+        var state = HPEmu48LegacyProbeState()
+        hpemu48_legacy_probe_copy_state(&state)
+        let initialCycles = state.cycles
+        let hostStart = ProcessInfo.processInfo.systemUptime
+        var nextStatusTime = hostStart
+
+        while isActive(token) {
+            var lastResult = HPEmu48LegacyStepResult()
+            var coreStatus = HPEmu48LegacyStatusOK
+            for _ in 0..<Self.batchSize {
+                guard isActive(token) else { break }
+                coreStatus = hpemu48_legacy_step(&lastResult)
+                if coreStatus == HPEmu48LegacyStatusOK {
+                    executedInstructions &+= 1
+                }
+                if coreStatus != HPEmu48LegacyStatusOK || lastResult.shutdown != 0 {
+                    break
+                }
+            }
+
+            hpemu48_legacy_probe_copy_state(&state)
+            let now = ProcessInfo.processInfo.systemUptime
+            let stopped = coreStatus != HPEmu48LegacyStatusOK || lastResult.shutdown != 0
+            if now >= nextStatusTime || stopped {
+                publish(EmulatorRuntimeStatus(
+                    programCounter: state.programCounter,
+                    cycles: state.cycles,
+                    executedInstructions: executedInstructions,
+                    shutdown: lastResult.shutdown != 0,
+                    failureCode: coreStatus == HPEmu48LegacyStatusOK
+                        ? nil
+                        : Int32(coreStatus.rawValue)
+                ))
+                nextStatusTime = now + Self.statusInterval
+            }
+
+            if stopped {
+                stateLock.withLock {
+                    if runToken == token {
+                        runToken &+= 1
+                    }
+                }
+                break
+            }
+
+            let emulatedSeconds = Double(state.cycles &- initialCycles) / Self.cyclesPerSecond
+            let hostSeconds = ProcessInfo.processInfo.systemUptime - hostStart
+            let pacingDelay = min(max(emulatedSeconds - hostSeconds, 0), 0.01)
+            Thread.sleep(forTimeInterval: max(pacingDelay, 0.001))
+        }
+    }
+
+    private func isActive(_ token: UInt64) -> Bool {
+        stateLock.withLock { runToken == token }
+    }
+
+    private func performSynchronously(_ operation: () -> Void) {
+        if DispatchQueue.getSpecific(key: queueKey) != nil {
+            operation()
+        } else {
+            queue.sync(execute: operation)
+        }
     }
 }

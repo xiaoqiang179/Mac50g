@@ -11,6 +11,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         calculatorWindowController = controller
         controller.showWindow(nil)
 
+        let arguments = CommandLine.arguments.dropFirst()
+        if let romFlag = arguments.firstIndex(of: "--rom"),
+           arguments.indices.contains(arguments.index(after: romFlag)) {
+            let romPath = arguments[arguments.index(after: romFlag)]
+            controller.loadROM(at: URL(fileURLWithPath: romPath))
+        }
+
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -18,6 +25,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ sender: NSApplication
     ) -> Bool {
         true
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        calculatorWindowController?.stopEmulation()
     }
 
     @objc private func openROM(_ sender: Any?) {

@@ -2,7 +2,7 @@ import AppKit
 
 @MainActor
 final class CalculatorViewController: NSViewController {
-    private let session: EmulatorSession?
+    private let session = EmulatorSession()
     private let lcdView: LCDView
     private let statusLabel = NSTextField(labelWithString: "")
     private let openROMButton = NSButton(
@@ -12,12 +12,7 @@ final class CalculatorViewController: NSViewController {
     )
 
     init() {
-        let createdSession = try? EmulatorSession()
-        session = createdSession
-
-        let width = Int(createdSession?.profile.lcdWidth ?? 131)
-        let height = Int(createdSession?.profile.lcdHeight ?? 80)
-        lcdView = LCDView(pixelWidth: width, pixelHeight: height)
+        lcdView = LCDView(pixelWidth: 131, pixelHeight: 80)
 
         super.init(nibName: nil, bundle: nil)
     }
@@ -38,7 +33,7 @@ final class CalculatorViewController: NSViewController {
         modelLabel.textColor = .white
 
         let phaseLabel = NSTextField(
-            labelWithString: "Phase 1 · AppKit host and ROM ingestion"
+            labelWithString: "Native AppKit host · Emu48 Saturn core"
         )
         phaseLabel.font = .systemFont(ofSize: 12, weight: .medium)
         phaseLabel.textColor = .secondaryLabelColor
@@ -56,9 +51,7 @@ final class CalculatorViewController: NSViewController {
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.maximumNumberOfLines = 3
         statusLabel.lineBreakMode = .byWordWrapping
-        statusLabel.stringValue = session == nil
-            ? "Emulator core initialization failed"
-            : "No ROM loaded · CPU execution is not implemented yet"
+        statusLabel.stringValue = "No ROM loaded · choose the local HP 50g ROM to start"
 
         openROMButton.bezelStyle = .rounded
         openROMButton.target = self
@@ -113,18 +106,31 @@ final class CalculatorViewController: NSViewController {
         chooseAndLoadROM()
     }
 
-    private func loadROM(at url: URL) {
-        guard let session else {
-            statusLabel.stringValue = "Emulator core is unavailable"
-            return
-        }
-
+    func loadROM(at url: URL) {
         do {
             statusLabel.stringValue = try session.loadROM(at: url)
-            lcdView.update(pixels: session.copyLCDPixels())
+            session.start { [weak self] runtime in
+                guard let self else { return }
+                let pc = String(runtime.programCounter, radix: 16, uppercase: true)
+                let state: String
+                if let failureCode = runtime.failureCode {
+                    state = "CORE FAILED (\(failureCode))"
+                } else if runtime.shutdown {
+                    state = "SHUTDOWN"
+                } else {
+                    state = "CORE RUNNING"
+                }
+                statusLabel.stringValue =
+                    "Emu48 \(state) · PC 0x\(pc) · \(runtime.cycles) cycles\n" +
+                    "\(runtime.executedInstructions) instructions · peripheral bridge pending"
+            }
         } catch {
             statusLabel.stringValue = error.localizedDescription
             NSSound.beep()
         }
+    }
+
+    func stopEmulation() {
+        session.stop()
     }
 }
