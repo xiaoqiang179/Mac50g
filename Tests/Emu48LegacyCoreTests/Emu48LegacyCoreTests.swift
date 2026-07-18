@@ -421,6 +421,48 @@ final class Emu48LegacyCoreTests: XCTestCase {
         XCTAssertEqual(peripheral.inputRegister, 2)
     }
 
+    func testHP50gPrimaryKeysMatchEmu48KMLMatrix() {
+        let keys: [(name: String, row: UInt8, mask: UInt16)] = [
+            ("0", 3, 0x01), ("1", 3, 0x02), ("2", 2, 0x02),
+            ("3", 1, 0x02), ("4", 3, 0x04), ("5", 2, 0x04),
+            ("6", 1, 0x04), ("7", 3, 0x08), ("8", 2, 0x08),
+            ("9", 1, 0x08), (".", 2, 0x01), ("ENTER", 0, 0x01),
+            ("+", 0, 0x02), ("-", 0, 0x04), ("*", 0, 0x08),
+            ("/", 0, 0x10)
+        ]
+
+        for key in keys {
+            hpemu48_legacy_probe_reset()
+            XCTAssertEqual(
+                hpemu48_legacy_keyboard_set_key(key.row, key.mask, 1),
+                HPEmu48LegacyStatusOK,
+                key.name
+            )
+            var peripheral = HPEmu48LegacyPeripheralState()
+            hpemu48_legacy_copy_peripheral_state(&peripheral)
+            let rows = withUnsafeBytes(of: peripheral.keyboardRows) { Array($0) }
+            XCTAssertEqual(rows[Int(key.row)] & UInt8(key.mask), UInt8(key.mask), key.name)
+
+            XCTAssertEqual(
+                hpemu48_legacy_keyboard_set_key(key.row, key.mask, 0),
+                HPEmu48LegacyStatusOK,
+                key.name
+            )
+            hpemu48_legacy_copy_peripheral_state(&peripheral)
+            let releasedRows = withUnsafeBytes(of: peripheral.keyboardRows) { Array($0) }
+            XCTAssertEqual(releasedRows[Int(key.row)] & UInt8(key.mask), 0, key.name)
+        }
+
+        hpemu48_legacy_probe_reset()
+        hpemu48_legacy_keyboard_set_on_key(1)
+        var peripheral = HPEmu48LegacyPeripheralState()
+        hpemu48_legacy_copy_peripheral_state(&peripheral)
+        XCTAssertEqual(peripheral.onKeyMask, 0x8000)
+        hpemu48_legacy_keyboard_set_on_key(0)
+        hpemu48_legacy_copy_peripheral_state(&peripheral)
+        XCTAssertEqual(peripheral.onKeyMask, 0)
+    }
+
     func testTimerIOUsesDeterministicEmu48CycleThresholds() {
         var run: [UInt8] = [1]
         XCTAssertEqual(
