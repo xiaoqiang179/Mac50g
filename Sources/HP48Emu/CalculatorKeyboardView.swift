@@ -111,6 +111,12 @@ final class CalculatorKeyboardView: NSView {
             return .multiply
         }
         switch event.keyCode {
+        case 122: return .soft1
+        case 120: return .soft2
+        case 99: return .soft3
+        case 118: return .soft4
+        case 96: return .soft5
+        case 97: return .soft6
         case 29, 82: return .zero
         case 18, 83: return .one
         case 19, 84: return .two
@@ -127,7 +133,14 @@ final class CalculatorKeyboardView: NSView {
         case 27, 78: return .subtract
         case 67: return .multiply
         case 44, 75: return .divide
+        case 48: return .next
+        case 49: return .space
+        case 51: return .backspace
         case 53: return .on
+        case 123: return .left
+        case 124: return .right
+        case 125: return .down
+        case 126: return .up
         default: return nil
         }
     }
