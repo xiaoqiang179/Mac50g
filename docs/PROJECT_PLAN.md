@@ -247,7 +247,8 @@ HP50g 银行化 ROM 取指和单指令执行边界已经完成。接下来按以
     状态副作用也已按原版接通；display 分组的 `0x30/31/32/34/35` 已恢复
     d0 page、刷新命令消费及 11 位 offset 往返，未知 selector 仍保持净 PC+3 回退。
     Q 型 `81B1` 调用的 RPL2/LOOP2 已移除空桩并恢复 D0→A→PC 两级读取，真实 ROM
-    不再因 PC 原地不动而停在“Recovering Memory”。
+    不再因 PC 原地不动而停在“Recovering Memory”；恢复流程首个缺失的 BUSCC
+    `0x09` 也已按 Emu48 恢复 ROM 检查时序、P/carry 状态和返回栈跳转。
 15. **已完成：** `OUT=C` 外设桥首切片。已接通确定性 OR[11] 音频边沿队列、
     9 行键盘矩阵/ON 键扫描和外设状态快照；worker 已有锁保护输入 mailbox 和
     50ms 最短按键保持，AppKit 已接入数字、四则、Enter、小数点和 Esc→ON 的

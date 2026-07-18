@@ -2600,3 +2600,40 @@ macOS keyCode：
 
 - 继续观察恢复流程首次进入的 I28F160 Flash 命令，并按 Emu48 写状态机补齐
   查询、编程、写缓冲和擦除语义。
+
+## 2026-07-19 — 记录 0069 — 恢复 ROM 检查返回语义
+
+目的：
+
+- 修复用户在“Try to Recover Memory?”选择 YES 后，ROM 进入恢复画面但控制流在
+  首个未实现 BUSCC selector 处分叉的问题。
+
+诊断：
+
+- 真实 ROM 从首次 SHUTDOWN 经 F1 正确产生键盘中断并唤醒到 PC `0xF`，排除了
+  屏幕键、矩阵扫描和睡眠唤醒链。
+- 恢复流程在 PC `0x017B3` 首次执行 BUSCC `0x09`；当前 selector 缺失会落入
+  unknown 回退，只消费 BUSCC 前缀并把 selector nibble 误当作下一条指令。
+
+实现：
+
+- 从 Emu48 Plus 机械迁移 RCKBp 的控制流和时序：按 C[1:0] 计算 ROM 检查蜂鸣
+  时长并折算 cycles，随后设置 P=0、清 carry、从返回栈恢复 PC。
+- `o80BExt` 新增 `0x09` 分派并执行 `PCHANGED`，保持字段选择器与 P 同步。
+- 当前只恢复 core 可观测时序和返回语义；实际声音输出继续留给独立音频提交。
+
+验证：
+
+- 新增合成回归：预先压入返回地址、设置 P=7/carry=1，执行 `0x09` 后断言
+  PC 返回调用点、返回栈出栈、P=0、carry=0，且增加 48,006 cycles。
+- 真实 AppKit 应用已验证首次停在可交互的恢复确认画面，选择 F1/YES 后进入恢复
+  流程；后续阻塞继续按实际命中的 selector 和 Flash 命令逐项处理。
+
+结果：
+
+- 恢复流程不再因缺失 ROM 检查补丁而把 BUSCC 数据错当作 Saturn opcode。
+
+下一步：
+
+- 追踪 `0x09` 返回后的下一个未实现 BUSCC selector，并完成 I28F160 写状态机的
+  独立测试后再用真实 ROM 验证恢复完成。

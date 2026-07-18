@@ -31,11 +31,31 @@ VOID o80B00(VOID)
     w.pc = Npack(target, 5);
 }
 
+/* RCKBp: preserve Emu48's ROM-check timing and return semantics. */
+VOID o80B90(CHIPSET *chipset)
+{
+    const DWORD frequencyControl = chipset->C[1];
+    const DWORD durationControl = chipset->C[0];
+    const DWORD cpuFrequency = ((27 + 1) * 524288) >> 2;
+    const DWORD divider = frequencyControl * 180 + 367;
+    const DWORD duration =
+        divider * (256 - 16 * durationControl) * 1000 / 2 / cpuFrequency;
+
+    chipset->cycles += duration * 4000;
+    chipset->P = 0;
+    chipset->carry = FALSE;
+    chipset->pc = rstkpop();
+}
+
 VOID o80BExt(LPBYTE I)
 {
     w.pc += 2;
     switch (I[3] + (I[4] << 4))
     {
+    case 0x09:
+        o80B90(&w);
+        PCHANGED;
+        break;
     case 0x0A:
     case 0x0B:
         break;

@@ -103,6 +103,26 @@ final class Emu48LegacyCoreTests: XCTestCase {
         )
     }
 
+    func testAppleROMCheckBeepReturnsToCallerAndRestoresRPLState() {
+        var state = execute([8, 0xE, 0, 0, 0, 0])
+        XCTAssertEqual(state.returnStackPointer, 1)
+        XCTAssertEqual(state.returnStack.0, 6)
+
+        _ = execute([2, 7])
+        state = execute([8, 0, 0xB, 0xF, 7, 0])
+        XCTAssertEqual(state.nibblePointer, 7)
+        XCTAssertEqual(state.carry, 1)
+        let cyclesBefore = state.cycles
+
+        state = execute([8, 0, 0xB, 9, 0])
+
+        XCTAssertEqual(state.programCounter, 6)
+        XCTAssertEqual(state.returnStackPointer, 0)
+        XCTAssertEqual(state.nibblePointer, 0)
+        XCTAssertEqual(state.carry, 0)
+        XCTAssertEqual(state.cycles - cyclesBefore, 48_006)
+    }
+
     func testAppleBUSCCReportsQScreenGeometry() {
         var state = execute([8, 0, 0xB, 9, 2])
         XCTAssertEqual(state.programCounter, 5)
