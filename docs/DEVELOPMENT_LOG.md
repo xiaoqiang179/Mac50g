@@ -166,3 +166,83 @@ Verification:
 Next step:
 
 - Re-stage, run the scoped diff check, and create the initial commit.
+
+## 2026-07-19 — Entry 0006 — Phase 2 CPU-state foundation
+
+Intent:
+
+- Begin Phase 2 with machine-owned Saturn CPU state and deterministic nibble
+  primitives before porting opcode dispatch.
+
+Files changed:
+
+- Extended `HPEmuCore.h` with the portable `HPEmuCPUState` snapshot, register
+  dimensions, CPU snapshot API, and low-level pack/unpack/add/subtract APIs.
+- Updated `HPEmuCore.c` so every opaque machine owns its CPU state and reset
+  clears CPU and LCD state together.
+- Added `HPEmuNibble.c` with validated 4-bit packing, unpacking, hexadecimal
+  arithmetic, decimal arithmetic, carry, and borrow behavior derived from
+  Emu48 `OPS.H`.
+- Expanded `HPEmuCoreTests.swift` with CPU reset, nibble ordering, hexadecimal
+  carry propagation, and decimal carry/borrow tests.
+- Appended this entry to `docs/DEVELOPMENT_LOG.md`.
+
+Architectural decision:
+
+- CPU state belongs to `HPEmuMachine`; no mutable process-global `Chipset` is
+  introduced. The public state is a copyable debugger/save-state snapshot,
+  while AppKit remains isolated behind `EmulatorSession`.
+
+Verification:
+
+- Pending compilation and test execution. Results will be appended as a new
+  entry before the Phase 2 slice is committed.
+
+Next step:
+
+- Verify this slice, then port field selectors and the first opcode families
+  onto the machine-owned state.
+
+## 2026-07-19 — Entry 0007 — Phase 2 arithmetic verification
+
+Intent:
+
+- Verify the CPU-state slice and preserve an unusual Emu48 decimal-mode edge
+  case instead of silently replacing it with conventional integer arithmetic.
+
+Files changed:
+
+- Adjusted `HPEmuNibble.c` subtraction to reproduce Emu48's byte-wrap and
+  invalid-decimal-digit masking behavior exactly.
+- Added a regression test for subtracting nibble `F` in decimal mode.
+- Appended this entry to `docs/DEVELOPMENT_LOG.md`.
+
+Verification:
+
+- The initial Phase 2 implementation built with the AppKit executable.
+- `swift test` passed 8 tests before the edge-case refinement; the final suite
+  is rerun after this entry and must pass before commit.
+
+Next step:
+
+- Run the 9-test suite, check the project-authored diff, and commit this Phase
+  2 foundation separately from the AppKit/ROM baseline.
+
+## 2026-07-19 — Entry 0008 — Phase 2 foundation accepted
+
+Verification:
+
+- `swift test` passed 9 tests with 0 failures, including real-ROM ingestion,
+  per-machine CPU reset, nibble packing, hexadecimal carry, decimal
+  carry/borrow, and invalid-decimal-digit compatibility.
+- The AppKit executable linked successfully against the expanded C ABI.
+- Project-authored diffs passed whitespace checks and contain no SwiftUI
+  import.
+
+Outcome:
+
+- The first Phase 2 slice is accepted for its own Git commit.
+
+Next step:
+
+- Port Saturn field selectors and deterministic instruction fetch/step APIs.

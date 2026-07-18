@@ -5,6 +5,7 @@
 
 struct HPEmuMachine {
     HPEmuDeviceProfile profile;
+    HPEmuCPUState cpu;
     uint8_t *romNibbles;
     size_t romNibbleCount;
     uint8_t *lcdPixels;
@@ -106,7 +107,20 @@ HPEmuStatus hpemu_machine_reset(HPEmuMachine *machine) {
         return HPEmuStatusROMNotLoaded;
     }
 
+    memset(&machine->cpu, 0, sizeof(machine->cpu));
     memset(machine->lcdPixels, 0, machine->lcdPixelCount);
+    return HPEmuStatusOK;
+}
+
+HPEmuStatus hpemu_machine_copy_cpu_state(
+    const HPEmuMachine *machine,
+    HPEmuCPUState *state
+) {
+    if (machine == NULL || state == NULL) {
+        return HPEmuStatusInvalidArgument;
+    }
+
+    *state = machine->cpu;
     return HPEmuStatusOK;
 }
 

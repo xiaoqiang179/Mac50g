@@ -29,6 +29,40 @@ typedef struct HPEmuDeviceProfile {
     uint16_t port2SizeKB;
 } HPEmuDeviceProfile;
 
+enum {
+    HPEmuRegisterNibbleCount = 16,
+    HPEmuScratchRegisterNibbleCount = 4,
+    HPEmuReturnStackDepth = 8
+};
+
+typedef struct HPEmuCPUState {
+    uint32_t programCounter;
+    uint32_t dataPointer0;
+    uint32_t dataPointer1;
+    uint32_t returnStackPointer;
+    uint32_t returnStack[HPEmuReturnStackDepth];
+    uint8_t registerA[HPEmuRegisterNibbleCount];
+    uint8_t registerB[HPEmuRegisterNibbleCount];
+    uint8_t registerC[HPEmuRegisterNibbleCount];
+    uint8_t registerD[HPEmuRegisterNibbleCount];
+    uint8_t registerR0[HPEmuRegisterNibbleCount];
+    uint8_t registerR1[HPEmuRegisterNibbleCount];
+    uint8_t registerR2[HPEmuRegisterNibbleCount];
+    uint8_t registerR3[HPEmuRegisterNibbleCount];
+    uint8_t registerR4[HPEmuRegisterNibbleCount];
+    uint8_t scratch[HPEmuScratchRegisterNibbleCount];
+    uint8_t hardwareStatus;
+    uint8_t nibblePointer;
+    bool decimalMode;
+    bool carry;
+    bool interruptEnable;
+    bool keyboardInterruptEnable;
+    bool keyboardInterruptPending;
+    bool softInterrupt;
+    bool shutdown;
+    uint64_t cycles;
+} HPEmuCPUState;
+
 typedef struct HPEmuMachine HPEmuMachine;
 
 const char *hpemu_core_version(void);
@@ -44,6 +78,10 @@ HPEmuStatus hpemu_machine_load_packed_rom(
 );
 
 HPEmuStatus hpemu_machine_reset(HPEmuMachine *machine);
+HPEmuStatus hpemu_machine_copy_cpu_state(
+    const HPEmuMachine *machine,
+    HPEmuCPUState *state
+);
 bool hpemu_machine_has_rom(const HPEmuMachine *machine);
 size_t hpemu_machine_rom_nibble_count(const HPEmuMachine *machine);
 HPEmuStatus hpemu_machine_rom_nibble_at(
@@ -57,6 +95,31 @@ HPEmuStatus hpemu_machine_copy_lcd(
     const HPEmuMachine *machine,
     uint8_t *destination,
     size_t destinationCount
+);
+
+HPEmuStatus hpemu_nibbles_pack64(
+    const uint8_t *nibbles,
+    size_t count,
+    uint64_t *value
+);
+HPEmuStatus hpemu_nibbles_unpack64(
+    uint64_t value,
+    uint8_t *nibbles,
+    size_t count
+);
+HPEmuStatus hpemu_nibbles_add(
+    uint8_t *destination,
+    const uint8_t *source,
+    size_t count,
+    bool decimalMode,
+    bool *carry
+);
+HPEmuStatus hpemu_nibbles_subtract(
+    uint8_t *destination,
+    const uint8_t *source,
+    size_t count,
+    bool decimalMode,
+    bool *borrow
 );
 
 #ifdef __cplusplus
