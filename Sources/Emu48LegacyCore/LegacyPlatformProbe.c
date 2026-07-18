@@ -20,6 +20,7 @@ static pthread_mutex_t gAudioEdgeLock = PTHREAD_MUTEX_INITIALIZER;
 
 extern void EvalOpcode(LPBYTE instructionWindow);
 extern void hpemu48_legacy_timers_reset(void);
+extern void hpemu48_legacy_restore_loaded_storage_metadata(void);
 
 static WORD hpemu48_legacy_keyboard_input(void) {
     WORD input = 0;
@@ -50,6 +51,7 @@ void hpemu48_legacy_probe_reset(void) {
     bInterrupt = FALSE;
     hpemu48_legacy_reset_audio_edges();
     hpemu48_legacy_timers_reset();
+    hpemu48_legacy_restore_loaded_storage_metadata();
 }
 
 void hpemu48_legacy_probe_copy_state(HPEmu48LegacyProbeState *state) {

@@ -39,6 +39,13 @@ typedef enum HPEmu48LegacyStatus {
     HPEmu48LegacyStatusROMNotLoaded = 3
 } HPEmu48LegacyStatus;
 
+typedef enum HPEmu48LegacyModule {
+    HPEmu48LegacyModulePort0 = 0,
+    HPEmu48LegacyModuleBankSelect = 1,
+    HPEmu48LegacyModulePort1 = 2,
+    HPEmu48LegacyModulePort2 = 3
+} HPEmu48LegacyModule;
+
 typedef struct HPEmu48LegacyStepResult {
     uint64_t cycleDelta;
     uint32_t programCounter;
@@ -124,6 +131,22 @@ HPEmu48LegacyStatus hpemu48_legacy_probe_read_io(
 );
 HPEmu48LegacyStatus hpemu48_legacy_probe_write_io(
     uint8_t offset,
+    const uint8_t *nibbles,
+    size_t count
+);
+HPEmu48LegacyStatus hpemu48_legacy_probe_configure_module(
+    HPEmu48LegacyModule module,
+    uint8_t basePage,
+    uint8_t sizeMask
+);
+HPEmu48LegacyStatus hpemu48_legacy_probe_set_cards_status(uint8_t status);
+HPEmu48LegacyStatus hpemu48_legacy_probe_peek_memory(
+    uint32_t address,
+    uint8_t *nibbles,
+    size_t count
+);
+HPEmu48LegacyStatus hpemu48_legacy_probe_write_memory(
+    uint32_t address,
     const uint8_t *nibbles,
     size_t count
 );
