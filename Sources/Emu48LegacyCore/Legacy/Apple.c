@@ -1,0 +1,66 @@
+/*
+ *   apple.c
+ *
+ *   This file is part of Emu48
+ *
+ *   Copyright (C) 2005 CdB for HP
+ *   Copyright (C) 2006 Christoph Gießelink
+ *
+ *   The BUSCC command decoding and command semantics in this file are
+ *   mechanically adapted from Emu48's e48sp67plus APPLE.C.
+ */
+#include "../Emu48LegacyCompat.h"
+#include "Opcodes.h"
+#include "Apple.h"
+
+#define w Chipset
+#define SCREENHEIGHT 80
+
+extern UINT nCurrentClass;
+
+VOID o80BExt(LPBYTE I)
+{
+    w.pc += 2;
+    switch (I[3] + (I[4] << 4))
+    {
+    case 0x11:
+        w.pc += 2;
+        break;
+    case 0x28:
+        w.HST |= I[5];
+        w.pc += 1;
+        break;
+    case 0x29:
+        w.A[4] = w.A[3] = w.A[2] = w.A[0] = 0;
+        w.A[1] = cCurrentRomType == 'Q' ? 5 : 4;
+        break;
+    case 0x2A:
+        w.A[4] = w.A[3] = w.A[2] = 0;
+        w.A[1] = 8;
+        w.A[0] = 3;
+        break;
+    case 0x2B:
+        w.carry = cCurrentRomType == '2';
+        break;
+    case 0x2C:
+        w.carry = cCurrentRomType == 'Q';
+        break;
+    case 0x2E:
+        w.carry = nCurrentClass == 50;
+        break;
+    case 0x33: {
+        DWORD lines = (DWORD)(w.C[0] | (w.C[1] << 4));
+        if (lines > SCREENHEIGHT) {
+            lines = SCREENHEIGHT;
+        }
+        w.d0size = lines;
+        break;
+    }
+    case 0x38:
+        w.HST |= I[5];
+        w.pc += 3;
+        break;
+    default:
+        w.pc -= 2;
+    }
+}

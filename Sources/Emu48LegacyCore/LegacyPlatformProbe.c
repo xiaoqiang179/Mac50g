@@ -7,6 +7,7 @@
 CHIPSET Chipset;
 BOOL bInterrupt;
 BYTE cCurrentRomType = 'Q';
+UINT nCurrentClass = 50;
 DWORD dwT2Cycles;
 LPBYTE RMap[256];
 
@@ -62,10 +63,12 @@ void hpemu48_legacy_probe_copy_state(HPEmu48LegacyProbeState *state) {
     state->programCounter = Chipset.pc;
     state->returnStackPointer = Chipset.rstkp;
     memcpy(state->returnStack, Chipset.rstk, sizeof(state->returnStack));
+    memcpy(state->registerA, Chipset.A, sizeof(state->registerA));
     memcpy(state->registerC, Chipset.C, sizeof(state->registerC));
     state->nibblePointer = Chipset.P;
     state->decimalMode = (uint8_t)(Chipset.mode_dec != FALSE);
     state->carry = (uint8_t)(Chipset.carry != FALSE);
+    state->hardwareStatus = Chipset.HST;
     state->romBankAddress = Chipset.Bank_FF;
     state->ioBase = Chipset.IOBase;
     state->ioConfigured = (uint8_t)(Chipset.IOCfig != FALSE);
@@ -74,6 +77,7 @@ void hpemu48_legacy_probe_copy_state(HPEmu48LegacyProbeState *state) {
     state->port0EndPage = Chipset.P0End;
     state->port0AddressConfigured = (uint8_t)(Chipset.P0Cfig != FALSE);
     state->port0SizeConfigured = (uint8_t)(Chipset.P0Cfg2 != FALSE);
+    state->headerDisplayLines = Chipset.d0size;
     state->cycles = Chipset.cycles;
 }
 void SoundOut(CHIPSET *chipset, WORD output) {
@@ -202,4 +206,3 @@ size_t hpemu48_legacy_drain_audio_edges(
 }
 
 void o80B00(void) {}
-void o80BExt(LPBYTE instructionWindow) { (void)instructionWindow; }

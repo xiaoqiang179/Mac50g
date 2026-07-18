@@ -81,6 +81,77 @@ final class Emu48LegacyCoreTests: XCTestCase {
         XCTAssertEqual(state.registerC.4, 0)
     }
 
+    func testAppleBUSCCReportsQScreenGeometry() {
+        var state = execute([8, 0, 0xB, 9, 2])
+        XCTAssertEqual(state.programCounter, 5)
+        XCTAssertEqual(state.cycles, 6)
+        XCTAssertEqual(state.registerA.0, 0)
+        XCTAssertEqual(state.registerA.1, 5)
+        XCTAssertEqual(state.registerA.2, 0)
+        XCTAssertEqual(state.registerA.3, 0)
+        XCTAssertEqual(state.registerA.4, 0)
+
+        hpemu48_legacy_probe_reset()
+        state = execute([8, 0, 0xB, 0xA, 2])
+        XCTAssertEqual(state.programCounter, 5)
+        XCTAssertEqual(state.cycles, 6)
+        XCTAssertEqual(state.registerA.0, 3)
+        XCTAssertEqual(state.registerA.1, 8)
+        XCTAssertEqual(state.registerA.2, 0)
+        XCTAssertEqual(state.registerA.3, 0)
+        XCTAssertEqual(state.registerA.4, 0)
+    }
+
+    func testAppleBUSCCReportsQModelClass() {
+        var state = execute([8, 0, 0xB, 0xB, 2])
+        XCTAssertEqual(state.programCounter, 5)
+        XCTAssertEqual(state.cycles, 6)
+        XCTAssertEqual(state.carry, 0)
+
+        hpemu48_legacy_probe_reset()
+        state = execute([8, 0, 0xB, 0xC, 2])
+        XCTAssertEqual(state.programCounter, 5)
+        XCTAssertEqual(state.cycles, 6)
+        XCTAssertEqual(state.carry, 1)
+
+        hpemu48_legacy_probe_reset()
+        state = execute([8, 0, 0xB, 0xE, 2])
+        XCTAssertEqual(state.programCounter, 5)
+        XCTAssertEqual(state.cycles, 6)
+        XCTAssertEqual(state.carry, 1)
+    }
+
+    func testUnknownAppleBUSCCLeavesExtensionUnconsumed() {
+        let state = execute([8, 0, 0xB, 0xD, 0xD])
+        XCTAssertEqual(state.programCounter, 3)
+        XCTAssertEqual(state.cycles, 6)
+        XCTAssertEqual(state.carry, 0)
+    }
+
+    func testAppleBUSCCHardwareStatusMatchesFirstHP50gROMCommand() {
+        let state = execute([8, 0, 0xB, 8, 3, 4, 9, 0])
+        XCTAssertEqual(state.programCounter, 8)
+        XCTAssertEqual(state.cycles, 6)
+        XCTAssertEqual(state.hardwareStatus, 4)
+    }
+
+    func testAppleBUSCCSkipsNativeGetTimeReturn() {
+        let state = execute([8, 0, 0xB, 1, 1, 0, 1])
+        XCTAssertEqual(state.programCounter, 7)
+        XCTAssertEqual(state.cycles, 6)
+    }
+
+    func testAppleBUSCCClampsHeaderDisplayLines() {
+        _ = execute([3, 1, 2, 3])
+        var state = execute([8, 0, 0xB, 3, 3])
+        XCTAssertEqual(state.headerDisplayLines, 0x32)
+
+        hpemu48_legacy_probe_reset()
+        _ = execute([3, 1, 4, 6])
+        state = execute([8, 0, 0xB, 3, 3])
+        XCTAssertEqual(state.headerDisplayLines, 80)
+    }
+
     func testOutputRegisterPublishesOnlyBeeperLevelEdges() {
         _ = execute([2, 0])
         _ = execute([3, 2, 0, 0, 8])
@@ -570,5 +641,51 @@ final class Emu48LegacyCoreTests: XCTestCase {
         hpemu48_legacy_probe_copy_state(&state)
         XCTAssertGreaterThan(executedSteps, 10)
         XCTAssertGreaterThan(state.cycles, 89)
+    }
+
+    func testRepositoryROMExecutesFirstAppleBUSCCLikeEmu48() throws {
+        let repositoryRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let romURL = repositoryRoot
+            .appendingPathComponent("emu48")
+            .appendingPathComponent("hp4950emurom")
+            .appendingPathComponent("rom.49g")
+        guard FileManager.default.fileExists(atPath: romURL.path) else {
+            throw XCTSkip("A local HP 50g ROM is required for this integration test")
+        }
+        let packedROM = try Data(contentsOf: romURL, options: [.mappedIfSafe])
+        XCTAssertEqual(
+            packedROM.withUnsafeBytes {
+                hpemu48_legacy_load_packed_rom(
+                    $0.bindMemory(to: UInt8.self).baseAddress,
+                    $0.count
+                )
+            },
+            HPEmu48LegacyStatusOK
+        )
+        defer { hpemu48_legacy_unload_rom() }
+
+        var matched = false
+        for _ in 0..<250_000 {
+            var before = HPEmu48LegacyProbeState()
+            hpemu48_legacy_probe_copy_state(&before)
+            var result = HPEmu48LegacyStepResult()
+            XCTAssertEqual(hpemu48_legacy_step(&result), HPEmu48LegacyStatusOK)
+            if result.programCounter == 0x3FF17 {
+                var after = HPEmu48LegacyProbeState()
+                hpemu48_legacy_probe_copy_state(&after)
+                XCTAssertEqual(before.cycles, 1_910_206)
+                XCTAssertEqual(before.hardwareStatus, 0x2)
+                XCTAssertEqual(result.opcodePrefix, 8)
+                XCTAssertEqual(result.cycleDelta, 6)
+                XCTAssertEqual(result.nextProgramCounter, 0x3FF1F)
+                XCTAssertEqual(after.hardwareStatus, 0x6)
+                matched = true
+                break
+            }
+        }
+        XCTAssertTrue(matched, "未在预期步数内执行到 HP50g ROM 的首个 BUSCC")
     }
 }
