@@ -56,6 +56,10 @@ static BYTE hpemu48_open_bus(DWORD address) {
     return (address & 1) != 0 ? 0x0E : 0x0D;
 }
 
+static BOOL hpemu48_flash_window_enabled(void) {
+    return Chipset.type == 'Q' && (Chipset.IORam[LCR] & LED) != 0;
+}
+
 void hpemu48_legacy_restore_loaded_storage_metadata(void) {
     if (gROM == NULL) {
         return;
@@ -209,9 +213,13 @@ void Npeek(BYTE *destination, DWORD address, UINT count) {
                 : hpemu48_open_bus(current);
             break;
         case M_P2:
-            destination[index] = gPort2 != NULL
-                ? gPort2[hpemu48_port2_index(current)]
-                : hpemu48_open_bus(current);
+            if (hpemu48_flash_window_enabled()) {
+                destination[index] = hpemu48_read_rom(current);
+            } else {
+                destination[index] = gPort2 != NULL
+                    ? gPort2[hpemu48_port2_index(current)]
+                    : hpemu48_open_bus(current);
+            }
             break;
         case M_BS:
             destination[index] = hpemu48_open_bus(current);
@@ -263,9 +271,13 @@ void Nread(BYTE *destination, DWORD address, UINT count) {
                 ? gPort1[hpemu48_port1_index(current)]
                 : hpemu48_open_bus(current);
         } else if (mapping == M_P2) {
-            destination[index] = gPort2 != NULL
-                ? gPort2[hpemu48_port2_index(current)]
-                : hpemu48_open_bus(current);
+            if (hpemu48_flash_window_enabled()) {
+                destination[index] = hpemu48_read_rom(current);
+            } else {
+                destination[index] = gPort2 != NULL
+                    ? gPort2[hpemu48_port2_index(current)]
+                    : hpemu48_open_bus(current);
+            }
         } else if (mapping == M_BS) {
             destination[index] = hpemu48_open_bus(current);
         } else {
@@ -337,7 +349,7 @@ void Nwrite(BYTE *source, DWORD address, UINT count) {
             ++index;
             break;
         case M_P2:
-            if (gPort2 != NULL) {
+            if (!hpemu48_flash_window_enabled() && gPort2 != NULL) {
                 gPort2[hpemu48_port2_index(current)] = source[index] & 0x0F;
             }
             ++index;
