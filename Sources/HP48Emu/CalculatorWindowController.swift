@@ -31,4 +31,12 @@ final class CalculatorWindowController: NSWindowController {
     func chooseAndLoadROM() {
         calculatorViewController.chooseAndLoadROM()
     }
+
+    func loadROM(at url: URL) {
+        calculatorViewController.loadROM(at: url)
+    }
+
+    func stopEmulation() {
+        calculatorViewController.stopEmulation()
+    }
 }
