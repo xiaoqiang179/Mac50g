@@ -282,7 +282,36 @@ void Nwrite(BYTE *source, DWORD address, UINT count) {
     UINT index = 0;
     while (index < count) {
         const DWORD current = (address + index) & HPEmu48AddressMask;
-        switch (MapData(current)) {
+        const enum MMUMAP mapping = MapData(current);
+        if (mapping == M_BS) {
+            const DWORD pageOffset = current & 0x0FFF;
+            UINT busCount = count - index;
+            const UINT availableNibbles = (UINT)(0x1000 - pageOffset);
+            if (busCount > availableNibbles) {
+                busCount = availableNibbles;
+            }
+            BOOL latch = FALSE;
+            DWORD latchValue = 0;
+            if ((Chipset.cards_status & P1W) != 0) {
+                latchValue = pageOffset + busCount - 1;
+                latch = TRUE;
+            } else {
+                if ((pageOffset & 1) != 0) {
+                    latchValue = pageOffset;
+                    latch = TRUE;
+                }
+                if (((pageOffset + busCount) & 1) != 0) {
+                    latchValue = pageOffset + busCount - 1;
+                    latch = TRUE;
+                }
+            }
+            if (latch) {
+                RomSwitch(latchValue);
+            }
+            index += busCount;
+            continue;
+        }
+        switch (mapping) {
         case M_IO: {
             const DWORD offset = current & 0x3F;
             UINT ioCount = count - index;
@@ -311,9 +340,6 @@ void Nwrite(BYTE *source, DWORD address, UINT count) {
             if (gPort2 != NULL) {
                 gPort2[hpemu48_port2_index(current)] = source[index] & 0x0F;
             }
-            ++index;
-            break;
-        case M_BS:
             ++index;
             break;
         default:
