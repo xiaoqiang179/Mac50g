@@ -1104,3 +1104,50 @@ ABI 与状态模型：
 
 - 盘点 `OPCODES/MOPS/OPS/TYPES/FETCH` 的完整依赖闭包和 Win32 符号，确定首个
   可独立编译的整核移植切片及文件级许可头。
+
+## 2026-07-19 — 记录 0036 — 整核 CPU 源码编译探针
+
+目的：
+
+- 用最小、可撤销的编译探针验证 Emu48 Plus CPU 源码能够在 macOS Clang 和
+  SwiftPM 中整体编译，停止继续逐条重写 opcode。
+- 先解决源码与编译器兼容性，再把宿主符号、内存总线和现有 C ABI 链接拆成后续
+  独立切片。
+
+机械导入范围：
+
+- 导入 Plus 版 `Types`、`Ops`、`Opcodes`、`Fetch`，保留完整 opcode 分派表、
+  运算宏、取指结构和原始文件级许可声明。
+- 一并导入编译依赖的 `Apple.h` 与 `IO.h`；本切片只满足 CPU 源码声明依赖，
+  尚未声称 Apple/Saturnator 或 I/O 设备行为已经接通。
+- 新增最小 Clang 兼容头，集中处理原代码依赖的编译器/平台类型和宏，不修改
+  opcode 业务语义来绕过编译错误。
+- 新增独立 SwiftPM target `Emu48LegacyCore`，使 legacy 核心可以与当前
+  `HPEmuCore` 分开编译和逐步链接。
+
+验证：
+
+- `swift build --target Emu48LegacyCore` 成功。
+- 完整 opcode 跳表在一次 target 构建中通过 Clang 编译，不再依赖逐条启用指令。
+
+当前边界：
+
+- 本切片是源码编译探针，不是可执行核心；目标文件尚未链接 `MemoryBus`、Emu48
+  全局宿主符号或 AppKit 宿主服务。
+- 尚未把 legacy CPU 状态桥接到 `HPEmuMachine`，也未替换现有 step 后端或推进
+  真实 ROM PC。
+
+许可要求：
+
+- 机械导入文件声明为 GPL v2 or later，来源和文件头必须保留。
+- 该导入切片提交时必须同时加入项目级 `COPYING` 与 `NOTICE`，明确上游归属、
+  本项目修改和 GPL-2.0-or-later 源码提供义务；缺少两份文件不得提交。
+
+结果：
+
+- CPU 源码编译探针完成，证明整包移植路线在当前工具链可行。
+
+下一步：
+
+- 盘点并实现最小宿主符号集合，链接 `MemoryBus`，建立首个可从测试调用的 legacy
+  无界面内核入口。
