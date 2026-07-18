@@ -18,6 +18,55 @@ final class HPEmuCoreTests: XCTestCase {
         }
     }
 
+    private func packROMNibbles(_ nibbles: [UInt8]) -> [UInt8] {
+        precondition(!nibbles.isEmpty)
+        precondition(nibbles.allSatisfy { $0 <= 0xF })
+
+        var packed = stride(from: 0, to: nibbles.count, by: 2).map { index in
+            let highNibble = index + 1 < nibbles.count ? nibbles[index + 1] : 0
+            return nibbles[index] | (highNibble << 4)
+        }
+        while packed.count & (packed.count - 1) != 0 {
+            packed.append(0)
+        }
+        return packed
+    }
+
+    private func executeProgram(
+        nibbles: [UInt8],
+        stepCount: Int
+    ) throws -> (HPEmuCPUState, [HPEmuStepResult]) {
+        let profile = try XCTUnwrap(hpemu_profile_hp50g())
+        let machine = try XCTUnwrap(hpemu_machine_create(profile))
+        defer { hpemu_machine_destroy(machine) }
+
+        let packedROM = packROMNibbles(nibbles)
+        XCTAssertEqual(
+            packedROM.withUnsafeBufferPointer {
+                hpemu_machine_load_packed_rom(
+                    machine,
+                    $0.baseAddress,
+                    $0.count
+                )
+            },
+            HPEmuStatusOK
+        )
+
+        var results: [HPEmuStepResult] = []
+        for _ in 0..<stepCount {
+            var result = HPEmuStepResult()
+            XCTAssertEqual(hpemu_machine_step(machine, &result), HPEmuStatusOK)
+            results.append(result)
+        }
+
+        var state = HPEmuCPUState()
+        XCTAssertEqual(
+            hpemu_machine_copy_cpu_state(machine, &state),
+            HPEmuStatusOK
+        )
+        return (state, results)
+    }
+
     private func assertField(
         selector: UInt8,
         pointer: UInt8 = 0,
@@ -427,14 +476,14 @@ final class HPEmuCoreTests: XCTestCase {
         XCTAssertEqual(bytes(of: &stateAfter), stateBytesBefore)
     }
 
-    func testStepFetchesEveryOpcodePrefixWithoutCommittingState() throws {
+    func testStepFetchesUnsupportedOpcodePrefixesWithoutCommittingState() throws {
         let profile = try XCTUnwrap(hpemu_profile_hp50g())
 
-        for prefix in UInt8(0)...UInt8(15) {
+        for prefix in UInt8(0)...UInt8(15) where prefix != 2 {
             let machine = try XCTUnwrap(hpemu_machine_create(profile))
             defer { hpemu_machine_destroy(machine) }
 
-            let packedROM = [prefix]
+            let packedROM: [UInt8] = prefix == 0 ? [0x60] : [prefix]
             XCTAssertEqual(
                 packedROM.withUnsafeBufferPointer {
                     hpemu_machine_load_packed_rom(
@@ -476,6 +525,51 @@ final class HPEmuCoreTests: XCTestCase {
         }
     }
 
+    func testUnsupportedZeroGroupOpcodesDoNotCommitState() throws {
+        let profile = try XCTUnwrap(hpemu_profile_hp50g())
+
+        for secondNibble in UInt8(0)...UInt8(15)
+            where secondNibble != 0xC && secondNibble != 0xD
+        {
+            let machine = try XCTUnwrap(hpemu_machine_create(profile))
+            let packedROM = [secondNibble << 4]
+            XCTAssertEqual(
+                packedROM.withUnsafeBufferPointer {
+                    hpemu_machine_load_packed_rom(
+                        machine,
+                        $0.baseAddress,
+                        $0.count
+                    )
+                },
+                HPEmuStatusOK
+            )
+
+            var stateBefore = HPEmuCPUState()
+            XCTAssertEqual(
+                hpemu_machine_copy_cpu_state(machine, &stateBefore),
+                HPEmuStatusOK
+            )
+            let stateBytesBefore = bytes(of: &stateBefore)
+            var result = HPEmuStepResult()
+            XCTAssertEqual(
+                hpemu_machine_step(machine, &result),
+                HPEmuStatusNotImplemented
+            )
+            XCTAssertEqual(result.programCounter, 0)
+            XCTAssertEqual(result.opcodePrefix, 0)
+            XCTAssertEqual(result.cycleDelta, 0)
+            XCTAssertEqual(result.instructionNibbleCount, 0)
+
+            var stateAfter = HPEmuCPUState()
+            XCTAssertEqual(
+                hpemu_machine_copy_cpu_state(machine, &stateAfter),
+                HPEmuStatusOK
+            )
+            XCTAssertEqual(bytes(of: &stateAfter), stateBytesBefore)
+            hpemu_machine_destroy(machine)
+        }
+    }
+
     func testStepUsesAndPreservesCurrentROMBankWhenNotImplemented() throws {
         let profile = try XCTUnwrap(hpemu_profile_hp50g())
         let machine = try XCTUnwrap(hpemu_machine_create(profile))
@@ -493,7 +587,7 @@ final class HPEmuCoreTests: XCTestCase {
             HPEmuStatusOK
         )
         XCTAssertEqual(
-            hpemu_machine_set_rom_bank_address(machine, 0x46),
+            hpemu_machine_set_rom_bank_address(machine, 0x2E),
             HPEmuStatusOK
         )
 
@@ -502,19 +596,125 @@ final class HPEmuCoreTests: XCTestCase {
             hpemu_machine_step(machine, &result),
             HPEmuStatusNotImplemented
         )
-        XCTAssertEqual(result.opcodePrefix, 2)
+        XCTAssertEqual(result.opcodePrefix, 1)
 
         var fetched: UInt8 = 0xFF
         XCTAssertEqual(
             hpemu_machine_fetch_rom_nibbles(machine, 0, &fetched, 1),
             HPEmuStatusOK
         )
-        XCTAssertEqual(fetched, 2)
+        XCTAssertEqual(fetched, 1)
         XCTAssertEqual(
             hpemu_machine_fetch_rom_nibbles(machine, 0x40000, &fetched, 1),
             HPEmuStatusOK
         )
-        XCTAssertEqual(fetched, 3)
+        XCTAssertEqual(fetched, 7)
+    }
+
+    func testSetNibblePointerImmediatesMatchEmu48() throws {
+        for immediate in UInt8(0)...UInt8(15) {
+            let (state, results) = try executeProgram(
+                nibbles: [2, immediate],
+                stepCount: 1
+            )
+            let result = try XCTUnwrap(results.first)
+
+            XCTAssertEqual(state.programCounter, 2)
+            XCTAssertEqual(state.cycles, 2)
+            XCTAssertEqual(state.nibblePointer, immediate)
+            XCTAssertFalse(state.carry)
+            XCTAssertEqual(result.programCounter, 0)
+            XCTAssertEqual(result.cycleDelta, 2)
+            XCTAssertEqual(result.opcodePrefix, 2)
+            XCTAssertEqual(result.instructionNibbleCount, 2)
+        }
+
+        let (carryState, carryResults) = try executeProgram(
+            nibbles: [2, 15, 0, 0xC, 2, 3],
+            stepCount: 3
+        )
+        XCTAssertEqual(carryState.programCounter, 6)
+        XCTAssertEqual(carryState.cycles, 7)
+        XCTAssertEqual(carryState.nibblePointer, 3)
+        XCTAssertTrue(carryState.carry)
+        XCTAssertFalse(carryState.decimalMode)
+        XCTAssertEqual(carryState.hardwareStatus, 0)
+        XCTAssertEqual(carryState.dataPointer0, 0)
+        XCTAssertEqual(carryState.dataPointer1, 0)
+        XCTAssertEqual(carryState.returnStackPointer, 0)
+        XCTAssertEqual(carryResults.map(\.cycleDelta), [2, 3, 2])
+    }
+
+    func testIncrementNibblePointerHandlesNormalAndOverflowCases() throws {
+        let (normalState, normalResults) = try executeProgram(
+            nibbles: [2, 3, 0, 0xC],
+            stepCount: 2
+        )
+        XCTAssertEqual(normalState.programCounter, 4)
+        XCTAssertEqual(normalState.cycles, 5)
+        XCTAssertEqual(normalState.nibblePointer, 4)
+        XCTAssertFalse(normalState.carry)
+        XCTAssertEqual(normalResults.map(\.cycleDelta), [2, 3])
+        XCTAssertEqual(normalResults.map(\.instructionNibbleCount), [2, 2])
+        XCTAssertEqual(normalResults.map(\.programCounter), [0, 2])
+        XCTAssertEqual(normalResults.map(\.opcodePrefix), [2, 0])
+        XCTAssertTrue(
+            normalResults.allSatisfy {
+                $0.fetchedNibbleCount == UInt8(HPEmuMaximumInstructionNibbleCount)
+            }
+        )
+
+        let (overflowState, _) = try executeProgram(
+            nibbles: [2, 15, 0, 0xC],
+            stepCount: 2
+        )
+        XCTAssertEqual(overflowState.programCounter, 4)
+        XCTAssertEqual(overflowState.cycles, 5)
+        XCTAssertEqual(overflowState.nibblePointer, 0)
+        XCTAssertTrue(overflowState.carry)
+
+        let (clearCarryState, _) = try executeProgram(
+            nibbles: [2, 15, 0, 0xC, 2, 3, 0, 0xC],
+            stepCount: 4
+        )
+        XCTAssertEqual(clearCarryState.nibblePointer, 4)
+        XCTAssertFalse(clearCarryState.carry)
+    }
+
+    func testDecrementNibblePointerHandlesNormalAndUnderflowCases() throws {
+        let (normalState, normalResults) = try executeProgram(
+            nibbles: [2, 3, 0, 0xD],
+            stepCount: 2
+        )
+        XCTAssertEqual(normalState.programCounter, 4)
+        XCTAssertEqual(normalState.cycles, 5)
+        XCTAssertEqual(normalState.nibblePointer, 2)
+        XCTAssertFalse(normalState.carry)
+        XCTAssertEqual(normalResults.map(\.cycleDelta), [2, 3])
+        XCTAssertEqual(normalResults.map(\.instructionNibbleCount), [2, 2])
+        XCTAssertEqual(normalResults.map(\.programCounter), [0, 2])
+        XCTAssertEqual(normalResults.map(\.opcodePrefix), [2, 0])
+        XCTAssertTrue(
+            normalResults.allSatisfy {
+                $0.fetchedNibbleCount == UInt8(HPEmuMaximumInstructionNibbleCount)
+            }
+        )
+
+        let (underflowState, _) = try executeProgram(
+            nibbles: [2, 0, 0, 0xD],
+            stepCount: 2
+        )
+        XCTAssertEqual(underflowState.programCounter, 4)
+        XCTAssertEqual(underflowState.cycles, 5)
+        XCTAssertEqual(underflowState.nibblePointer, 15)
+        XCTAssertTrue(underflowState.carry)
+
+        let (clearCarryState, _) = try executeProgram(
+            nibbles: [2, 0, 0, 0xD, 2, 3, 0, 0xD],
+            stepCount: 4
+        )
+        XCTAssertEqual(clearCarryState.nibblePointer, 2)
+        XCTAssertFalse(clearCarryState.carry)
     }
 
     func testNibblePackingUsesLeastSignificantNibbleFirst() {

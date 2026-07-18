@@ -25,8 +25,82 @@ typedef HPEmuStatus (*HPEmuInstructionHandler)(
     HPEmuStepResult *result
 );
 
+static HPEmuStatus hpemu_execute_set_nibble_pointer(
+    HPEmuMachine *machine,
+    const uint8_t *instructionWindow,
+    HPEmuStepResult *result
+) {
+    machine->cpu.programCounter =
+        (machine->cpu.programCounter + 2) & HPEmuSaturnAddressMask;
+    machine->cpu.cycles += 2;
+    machine->cpu.nibblePointer = instructionWindow[1];
+    result->instructionNibbleCount = 2;
+    return HPEmuStatusOK;
+}
+
+static HPEmuStatus hpemu_execute_increment_nibble_pointer(
+    HPEmuMachine *machine,
+    const uint8_t *instructionWindow,
+    HPEmuStepResult *result
+) {
+    (void)instructionWindow;
+    machine->cpu.programCounter =
+        (machine->cpu.programCounter + 2) & HPEmuSaturnAddressMask;
+    machine->cpu.cycles += 3;
+    if (machine->cpu.nibblePointer < 15) {
+        ++machine->cpu.nibblePointer;
+        machine->cpu.carry = false;
+    } else {
+        machine->cpu.nibblePointer = 0;
+        machine->cpu.carry = true;
+    }
+    result->instructionNibbleCount = 2;
+    return HPEmuStatusOK;
+}
+
+static HPEmuStatus hpemu_execute_decrement_nibble_pointer(
+    HPEmuMachine *machine,
+    const uint8_t *instructionWindow,
+    HPEmuStepResult *result
+) {
+    (void)instructionWindow;
+    machine->cpu.programCounter =
+        (machine->cpu.programCounter + 2) & HPEmuSaturnAddressMask;
+    machine->cpu.cycles += 3;
+    if (machine->cpu.nibblePointer > 0) {
+        --machine->cpu.nibblePointer;
+        machine->cpu.carry = false;
+    } else {
+        machine->cpu.nibblePointer = 15;
+        machine->cpu.carry = true;
+    }
+    result->instructionNibbleCount = 2;
+    return HPEmuStatusOK;
+}
+
+static const HPEmuInstructionHandler kHPEmuZeroInstructionHandlers[16] = {
+    [0xC] = hpemu_execute_increment_nibble_pointer,
+    [0xD] = hpemu_execute_decrement_nibble_pointer
+};
+
+static HPEmuStatus hpemu_dispatch_zero_instruction_group(
+    HPEmuMachine *machine,
+    const uint8_t *instructionWindow,
+    HPEmuStepResult *result
+) {
+    const HPEmuInstructionHandler handler =
+        kHPEmuZeroInstructionHandlers[instructionWindow[1]];
+    if (handler == NULL) {
+        return HPEmuStatusNotImplemented;
+    }
+    return handler(machine, instructionWindow, result);
+}
+
 static const HPEmuInstructionHandler kHPEmuRootInstructionHandlers[16] = {
-    NULL, NULL, NULL, NULL,
+    hpemu_dispatch_zero_instruction_group,
+    NULL,
+    hpemu_execute_set_nibble_pointer,
+    NULL,
     NULL, NULL, NULL, NULL,
     NULL, NULL, NULL, NULL,
     NULL, NULL, NULL, NULL
