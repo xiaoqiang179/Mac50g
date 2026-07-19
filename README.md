@@ -1,5 +1,7 @@
 # Mac50g
 
+[English](README_EN.md)
+
 Mac50g 是一个原生 macOS AppKit 模拟器项目，目标是支持 HP 48/49/50
 系列计算器，并完整复刻 Emu48+ 的功能。开发从兼容 HP 50g 的 Emu48+
 执行模型开始，按可测试的小功能逐步推进。
