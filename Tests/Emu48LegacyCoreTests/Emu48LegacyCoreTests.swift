@@ -121,6 +121,13 @@ final class Emu48LegacyCoreTests: XCTestCase {
         XCTAssertEqual(state.nibblePointer, 0)
         XCTAssertEqual(state.carry, 0)
         XCTAssertEqual(state.cycles - cyclesBefore, 48_006)
+        var tones = [HPEmu48LegacyTone](repeating: .init(), count: 1)
+        let toneCount = tones.withUnsafeMutableBufferPointer {
+            hpemu48_legacy_drain_tones($0.baseAddress, $0.count)
+        }
+        XCTAssertEqual(toneCount, 1)
+        XCTAssertEqual(tones[0].frequency, 4_400)
+        XCTAssertEqual(tones[0].durationMilliseconds, 12)
     }
 
     func testAppleBEEP2ReturnsWithoutEnteringTheSaturnBusyLoop() {
@@ -157,6 +164,13 @@ final class Emu48LegacyCoreTests: XCTestCase {
         var peripheral = HPEmu48LegacyPeripheralState()
         hpemu48_legacy_copy_peripheral_state(&peripheral)
         XCTAssertEqual(peripheral.keyboardInterruptEnabled, 1)
+        var tones = [HPEmu48LegacyTone](repeating: .init(), count: 1)
+        let toneCount = tones.withUnsafeMutableBufferPointer {
+            hpemu48_legacy_drain_tones($0.baseAddress, $0.count)
+        }
+        XCTAssertEqual(toneCount, 1)
+        XCTAssertEqual(tones[0].frequency, 440)
+        XCTAssertEqual(tones[0].durationMilliseconds, 2)
     }
 
     func testAppleBEEP2HonorsTheSystemMuteFlag() {
@@ -196,6 +210,8 @@ final class Emu48LegacyCoreTests: XCTestCase {
         XCTAssertEqual(state.cycles - before.cycles, 6)
         XCTAssertEqual(state.nibblePointer, 7)
         XCTAssertEqual(state.carry, 1)
+        var tone = HPEmu48LegacyTone()
+        XCTAssertEqual(hpemu48_legacy_drain_tones(&tone, 1), 0)
     }
 
     func testAppleBUSCCReportsQScreenGeometry() {

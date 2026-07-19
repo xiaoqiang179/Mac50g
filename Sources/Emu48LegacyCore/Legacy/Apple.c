@@ -33,7 +33,7 @@ VOID o80B50(CHIPSET *chipset)
         if (frequency > 4400) {
             frequency = 4400;
         }
-        (void)frequency;
+        SoundBeep(frequency, duration);
         chipset->cycles += duration * 4000;
         chipset->P = 0;
         chipset->intk = TRUE;
@@ -60,9 +60,14 @@ VOID o80B90(CHIPSET *chipset)
     const DWORD durationControl = chipset->C[0];
     const DWORD cpuFrequency = ((27 + 1) * 524288) >> 2;
     const DWORD divider = frequencyControl * 180 + 367;
+    DWORD frequency = cpuFrequency / divider;
     const DWORD duration =
         divider * (256 - 16 * durationControl) * 1000 / 2 / cpuFrequency;
 
+    if (frequency > 4400) {
+        frequency = 4400;
+    }
+    SoundBeep(frequency, duration);
     chipset->cycles += duration * 4000;
     chipset->P = 0;
     chipset->carry = FALSE;

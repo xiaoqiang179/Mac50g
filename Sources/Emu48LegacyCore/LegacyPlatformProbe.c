@@ -11,12 +11,18 @@ UINT nCurrentClass = 50;
 DWORD dwT2Cycles;
 LPBYTE RMap[256];
 
-enum { HPEmu48LegacyAudioQueueCapacity = 64 };
+enum {
+    HPEmu48LegacyAudioQueueCapacity = 64,
+    HPEmu48LegacyToneQueueCapacity = 16
+};
 
 static HPEmu48LegacyAudioEdge gAudioEdges[HPEmu48LegacyAudioQueueCapacity];
 static size_t gAudioEdgeReadIndex;
 static size_t gAudioEdgeCount;
 static uint64_t gDroppedAudioEdges;
+static HPEmu48LegacyTone gTones[HPEmu48LegacyToneQueueCapacity];
+static size_t gToneReadIndex;
+static size_t gToneCount;
 static pthread_mutex_t gAudioEdgeLock = PTHREAD_MUTEX_INITIALIZER;
 
 extern void EvalOpcode(LPBYTE instructionWindow);
@@ -38,6 +44,8 @@ static void hpemu48_legacy_reset_audio_edges(void) {
     gAudioEdgeReadIndex = 0;
     gAudioEdgeCount = 0;
     gDroppedAudioEdges = 0;
+    gToneReadIndex = 0;
+    gToneCount = 0;
     pthread_mutex_unlock(&gAudioEdgeLock);
 }
 
@@ -103,6 +111,25 @@ void SoundOut(CHIPSET *chipset, WORD output) {
         (gAudioEdgeReadIndex + gAudioEdgeCount) % HPEmu48LegacyAudioQueueCapacity;
     gAudioEdges[writeIndex] = edge;
     ++gAudioEdgeCount;
+    pthread_mutex_unlock(&gAudioEdgeLock);
+}
+void SoundBeep(DWORD frequency, DWORD duration) {
+    if (frequency == 0 || duration == 0) {
+        return;
+    }
+    const HPEmu48LegacyTone tone = {
+        .frequency = frequency,
+        .durationMilliseconds = duration
+    };
+    pthread_mutex_lock(&gAudioEdgeLock);
+    if (gToneCount == HPEmu48LegacyToneQueueCapacity) {
+        gToneReadIndex = (gToneReadIndex + 1) % HPEmu48LegacyToneQueueCapacity;
+        --gToneCount;
+    }
+    const size_t writeIndex =
+        (gToneReadIndex + gToneCount) % HPEmu48LegacyToneQueueCapacity;
+    gTones[writeIndex] = tone;
+    ++gToneCount;
     pthread_mutex_unlock(&gAudioEdgeLock);
 }
 void ScanKeyboard(BOOL active, BOOL reset) {
@@ -205,6 +232,24 @@ size_t hpemu48_legacy_drain_audio_edges(
             (gAudioEdgeReadIndex + 1) % HPEmu48LegacyAudioQueueCapacity;
     }
     gAudioEdgeCount -= count;
+    pthread_mutex_unlock(&gAudioEdgeLock);
+    return count;
+}
+
+size_t hpemu48_legacy_drain_tones(
+    HPEmu48LegacyTone *tones,
+    size_t capacity
+) {
+    if (tones == NULL || capacity == 0) {
+        return 0;
+    }
+    pthread_mutex_lock(&gAudioEdgeLock);
+    const size_t count = capacity < gToneCount ? capacity : gToneCount;
+    for (size_t index = 0; index < count; ++index) {
+        tones[index] = gTones[gToneReadIndex];
+        gToneReadIndex = (gToneReadIndex + 1) % HPEmu48LegacyToneQueueCapacity;
+    }
+    gToneCount -= count;
     pthread_mutex_unlock(&gAudioEdgeLock);
     return count;
 }

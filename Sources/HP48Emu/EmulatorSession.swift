@@ -208,12 +208,16 @@ final class EmulatorSession {
 private final class Emu48Worker: @unchecked Sendable {
     private static let cyclesPerSecond = 6_045_696.0
     private static let batchSize = 512
+    private static let audioDrainInterval = 32
     private static let statusInterval = 0.05
 
     private let queue = DispatchQueue(label: "HP48Emu.Emu48Core")
     private let queueKey = DispatchSpecificKey<UInt8>()
     private let stateLock = NSLock()
     private let inputMailbox = KeyboardInputMailbox()
+    private let beeperAudio = BeeperAudioOutput()
+    private var audioEdges = [HPEmu48LegacyAudioEdge](repeating: .init(), count: 64)
+    private var tones = [HPEmu48LegacyTone](repeating: .init(), count: 16)
     private var runToken: UInt64 = 0
     private var pressedAt: [EmulatorInputKey: TimeInterval] = [:]
     private var deferredReleases: [EmulatorInputKey: TimeInterval] = [:]
@@ -296,6 +300,9 @@ private final class Emu48Worker: @unchecked Sendable {
         performSynchronously {
             releaseAllAppliedKeys()
             inputMailbox.removeAll()
+            discardAudioEdges()
+            discardTones()
+            beeperAudio.stop()
         }
     }
 
@@ -421,16 +428,23 @@ private final class Emu48Worker: @unchecked Sendable {
 
             var lastResult = HPEmu48LegacyStepResult()
             var coreStatus = HPEmu48LegacyStatusOK
-            for _ in 0..<Self.batchSize {
+            for instructionIndex in 0..<Self.batchSize {
                 guard isActive(token) else { break }
                 coreStatus = hpemu48_legacy_step(&lastResult)
                 if coreStatus == HPEmu48LegacyStatusOK {
                     executedInstructions &+= 1
                 }
+                if (instructionIndex + 1).isMultiple(of: Self.audioDrainInterval) {
+                    drainAudioEdges()
+                    drainTones()
+                }
                 if coreStatus != HPEmu48LegacyStatusOK || lastResult.shutdown != 0 {
                     break
                 }
             }
+
+            drainAudioEdges()
+            drainTones()
 
             hpemu48_legacy_probe_copy_state(&state)
             let now = ProcessInfo.processInfo.systemUptime
@@ -502,6 +516,46 @@ private final class Emu48Worker: @unchecked Sendable {
             return operation()
         }
         return queue.sync(execute: operation)
+    }
+
+    private func drainAudioEdges() {
+        while true {
+            let count = audioEdges.withUnsafeMutableBufferPointer {
+                hpemu48_legacy_drain_audio_edges($0.baseAddress, $0.count)
+            }
+            guard count != 0 else { return }
+            beeperAudio.consume(audioEdges[..<Int(count)])
+            if count < audioEdges.count { return }
+        }
+    }
+
+    private func discardAudioEdges() {
+        while true {
+            let count = audioEdges.withUnsafeMutableBufferPointer {
+                hpemu48_legacy_drain_audio_edges($0.baseAddress, $0.count)
+            }
+            if count < audioEdges.count { return }
+        }
+    }
+
+    private func drainTones() {
+        while true {
+            let count = tones.withUnsafeMutableBufferPointer {
+                hpemu48_legacy_drain_tones($0.baseAddress, $0.count)
+            }
+            guard count != 0 else { return }
+            beeperAudio.consume(tones[..<Int(count)])
+            if count < tones.count { return }
+        }
+    }
+
+    private func discardTones() {
+        while true {
+            let count = tones.withUnsafeMutableBufferPointer {
+                hpemu48_legacy_drain_tones($0.baseAddress, $0.count)
+            }
+            if count < tones.count { return }
+        }
     }
 
     private func drainKeyboardInput(at now: TimeInterval) {

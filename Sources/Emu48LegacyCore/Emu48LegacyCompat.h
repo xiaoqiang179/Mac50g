@@ -47,6 +47,7 @@ void RomSwitch(DWORD address);
 BYTE ReadT1(void);
 DWORD ReadT2(void);
 void SoundOut(CHIPSET *chipset, WORD output);
+void SoundBeep(DWORD frequency, DWORD duration);
 void ScanKeyboard(BOOL active, BOOL reset);
 void UpdateKdnBit(void);
 enum MMUMAP MapData(DWORD address);

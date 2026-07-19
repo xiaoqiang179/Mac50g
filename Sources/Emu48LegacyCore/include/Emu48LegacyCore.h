@@ -100,6 +100,11 @@ typedef struct HPEmu48LegacyAudioEdge {
     uint8_t reserved[2];
 } HPEmu48LegacyAudioEdge;
 
+typedef struct HPEmu48LegacyTone {
+    uint32_t frequency;
+    uint32_t durationMilliseconds;
+} HPEmu48LegacyTone;
+
 typedef struct HPEmu48LegacyTimerState {
     uint64_t cycles;
     uint64_t timer1PhaseMilliCycles;
@@ -167,6 +172,10 @@ void hpemu48_legacy_copy_peripheral_state(
 );
 size_t hpemu48_legacy_drain_audio_edges(
     HPEmu48LegacyAudioEdge *edges,
+    size_t capacity
+);
+size_t hpemu48_legacy_drain_tones(
+    HPEmu48LegacyTone *tones,
     size_t capacity
 );
 void hpemu48_legacy_copy_timer_state(HPEmu48LegacyTimerState *state);
