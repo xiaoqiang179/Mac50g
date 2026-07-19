@@ -152,6 +152,19 @@ struct Emu48KMLTests {
     }
 
     @Test
+    func parsesCRLFLineEndings() throws {
+        let fixture = try KMLFixture()
+        // Write a KML with Windows-style CRLF line endings
+        let raw = "Global\r\n  Model \"Q\"\r\n  Rom \"test.rom\"\r\n  Bitmap \"skin.bmp\"\r\nEnd\r\nBackground\r\n  Size 200 100\r\nEnd\r\nLcd\r\n  Zoom 2\r\nEnd\r\n"
+        let url = try fixture.write(raw, named: "crlf.kml")
+        let skin = try Emu48KMLParser().parse(url: url)
+        #expect(skin.model == "Q")
+        #expect(skin.background.size.width == 200)
+        #expect(skin.background.size.height == 100)
+        #expect(skin.display.zoomX == 2)
+    }
+
+    @Test
     func noHoldMouseButtonMatchesOriginalReleaseOnlySemantics() throws {
         let fixture = try KMLFixture()
         let url = try fixture.write(

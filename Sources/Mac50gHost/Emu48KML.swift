@@ -774,17 +774,20 @@ public final class Emu48KMLParser {
 
         while index < characters.count {
             let character = characters[index]
-            if character == "\n" {
+            let isNewline = character == "\n" || character == "\r\n"
+            if isNewline {
                 finishLine()
                 index += 1
                 continue
             }
-            if character == " " || character == "\t" || character == "\r" {
+            if character == " " || character == "\t" || character == "\r" || isNewline {
                 index += 1
                 continue
             }
             if character == "#" {
-                while index < characters.count && characters[index] != "\n" { index += 1 }
+                while index < characters.count,
+                      characters[index] != "\n",
+                      characters[index] != "\r\n" { index += 1 }
                 continue
             }
             if character == "\"" {
@@ -807,7 +810,7 @@ public final class Emu48KMLParser {
                         continue
                     }
                     value.append(next)
-                    if next == "\n" { lineNumber += 1 }
+                    if next == "\n" || next == "\r\n" { lineNumber += 1 }
                     index += 1
                 }
                 guard terminated else {
@@ -820,7 +823,7 @@ public final class Emu48KMLParser {
             while index < characters.count {
                 let next = characters[index]
                 if next == " " || next == "\t" || next == "\r" ||
-                    next == "\n" || next == "#" { break }
+                    next == "\n" || next == "\r\n" || next == "#" { break }
                 value.append(next)
                 index += 1
             }
