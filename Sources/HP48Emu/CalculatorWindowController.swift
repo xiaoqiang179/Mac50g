@@ -8,7 +8,7 @@ final class CalculatorWindowController: NSWindowController {
         calculatorViewController = CalculatorViewController()
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 950),
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 1020),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
@@ -16,7 +16,7 @@ final class CalculatorWindowController: NSWindowController {
         window.title = "HP48Emu — HP 50g"
         window.isOpaque = true
         window.backgroundColor = .black
-        window.contentMinSize = NSSize(width: 460, height: 880)
+        window.contentMinSize = NSSize(width: 460, height: 940)
         window.contentViewController = calculatorViewController
         window.center()
         window.setFrameAutosaveName("HP48EmuCalculatorWindow")

@@ -8,18 +8,9 @@ final class CalculatorViewController: NSViewController {
     private let keyboardPanel = HP50gKeyboardPanel()
     private let statusLabel = NSTextField(labelWithString: "")
     private var defaultStack: NSStackView?
+    private var annunciatorLabels: [NSTextField] = []
     private var skinView: Emu48KMLSkinView?
     var onSkinChange: ((Emu48KMLSize, String) -> Void)?
-    private let openROMButton = NSButton(
-        title: "Open HP 50g ROM…",
-        target: nil,
-        action: nil
-    )
-    private let openKMLButton = NSButton(
-        title: "Open Emu48 KML Skin…",
-        target: nil,
-        action: nil
-    )
 
     init() {
         lcdView = LCDView(pixelWidth: 131, pixelHeight: 80)
@@ -44,15 +35,18 @@ final class CalculatorViewController: NSViewController {
         rootView.layer?.backgroundColor = NSColor(calibratedWhite: 0.20, alpha: 1).cgColor
         view = rootView
 
-        let modelLabel = NSTextField(labelWithString: "HP 50g")
-        modelLabel.font = .systemFont(ofSize: 24, weight: .semibold)
-        modelLabel.textColor = .white
-
-        let phaseLabel = NSTextField(
-            labelWithString: "Native AppKit host · Emu48 Saturn core"
-        )
-        phaseLabel.font = .systemFont(ofSize: 12, weight: .medium)
-        phaseLabel.textColor = .secondaryLabelColor
+        let annunciatorSymbols = ["⇦", "⇨", "α", "●", "◈", "⇅"]
+        let annunciatorRow = NSStackView(views: annunciatorSymbols.map { symbol in
+            let label = NSTextField(labelWithString: symbol)
+            label.font = .systemFont(ofSize: 18, weight: .medium)
+            label.textColor = .tertiaryLabelColor
+            label.alignment = .center
+            annunciatorLabels.append(label)
+            return label
+        })
+        annunciatorRow.orientation = .horizontal
+        annunciatorRow.distribution = .fillEqually
+        annunciatorRow.spacing = 4
 
         let lcdBezel = NSBox()
         lcdBezel.boxType = .custom
@@ -69,22 +63,11 @@ final class CalculatorViewController: NSViewController {
         statusLabel.lineBreakMode = .byWordWrapping
         statusLabel.stringValue = "No ROM loaded · choose the local HP 50g ROM to start"
 
-        openROMButton.bezelStyle = .rounded
-        openROMButton.target = self
-        openROMButton.action = #selector(openROM(_:))
-
-        openKMLButton.bezelStyle = .rounded
-        openKMLButton.target = self
-        openKMLButton.action = #selector(openKML(_:))
-
         let stack = NSStackView(views: [
-            modelLabel,
-            phaseLabel,
+            annunciatorRow,
             lcdBezel,
             keyboardPanel,
-            statusLabel,
-            openKMLButton,
-            openROMButton
+            statusLabel
         ])
         stack.orientation = .vertical
         stack.alignment = .centerX
@@ -93,18 +76,19 @@ final class CalculatorViewController: NSViewController {
         view.addSubview(stack)
         defaultStack = stack
 
+        annunciatorRow.translatesAutoresizingMaskIntoConstraints = false
         lcdView.translatesAutoresizingMaskIntoConstraints = false
         lcdBezel.translatesAutoresizingMaskIntoConstraints = false
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
         keyboardPanel.translatesAutoresizingMaskIntoConstraints = false
 
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 28),
-            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -28),
-            stack.topAnchor.constraint(equalTo: view.topAnchor, constant: 20),
+            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: view.topAnchor),
 
-            lcdBezel.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
-            lcdBezel.widthAnchor.constraint(equalToConstant: 380),
+            annunciatorRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            lcdBezel.widthAnchor.constraint(equalTo: stack.widthAnchor),
             lcdBezel.heightAnchor.constraint(equalTo: lcdBezel.widthAnchor, multiplier: 80.0 / 131.0),
             lcdView.leadingAnchor.constraint(equalTo: lcdBezel.leadingAnchor, constant: 12),
             lcdView.trailingAnchor.constraint(equalTo: lcdBezel.trailingAnchor, constant: -12),
@@ -112,7 +96,7 @@ final class CalculatorViewController: NSViewController {
             lcdView.bottomAnchor.constraint(equalTo: lcdBezel.bottomAnchor, constant: -12),
 
             keyboardPanel.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            keyboardPanel.heightAnchor.constraint(equalToConstant: 454),
+            keyboardPanel.heightAnchor.constraint(equalToConstant: 520),
             statusLabel.widthAnchor.constraint(equalTo: stack.widthAnchor)
         ])
     }
@@ -144,14 +128,6 @@ final class CalculatorViewController: NSViewController {
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
         loadKML(at: url)
-    }
-
-    @objc private func openROM(_ sender: Any?) {
-        chooseAndLoadROM()
-    }
-
-    @objc private func openKML(_ sender: Any?) {
-        chooseAndLoadKML()
     }
 
     func loadKML(at url: URL) {
@@ -246,6 +222,10 @@ final class CalculatorViewController: NSViewController {
                     }
                 } else {
                     lcdView.update(pixels: pixels)
+                    for id in 1...6 {
+                        let on = runtime.annunciators & (1 << UInt8(id - 1)) != 0
+                        annunciatorLabels[id - 1].textColor = on ? .white : .tertiaryLabelColor
+                    }
                 }
             }
             statusLabel.stringValue =
