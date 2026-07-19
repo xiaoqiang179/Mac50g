@@ -9,6 +9,7 @@ HP48Emu 是一个原生 macOS AppKit 模拟器项目，目标是支持 HP 48/49/
 ## 开发入口
 
 - 项目计划：[`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md)
+- Emu48 功能迁移盘点：[`docs/EMU48_MIGRATION_AUDIT.md`](docs/EMU48_MIGRATION_AUDIT.md)
 - 强制变更日志：[`docs/DEVELOPMENT_LOG.md`](docs/DEVELOPMENT_LOG.md)
 - 构建并启动：`./script/build_and_run.sh`
 - 运行测试：`swift test`
