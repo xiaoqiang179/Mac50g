@@ -24,9 +24,12 @@ let package = Package(
             name: "HPEmuCore",
             publicHeadersPath: "include"
         ),
+        .target(
+            name: "HP48EmuHost"
+        ),
         .executableTarget(
             name: "HP48Emu",
-            dependencies: ["Emu48LegacyCore"]
+            dependencies: ["Emu48LegacyCore", "HP48EmuHost"]
         ),
         .testTarget(
             name: "HPEmuCoreTests",
@@ -35,6 +38,10 @@ let package = Package(
         .testTarget(
             name: "Emu48LegacyCoreTests",
             dependencies: ["Emu48LegacyCore"]
+        ),
+        .testTarget(
+            name: "HP48EmuHostTests",
+            dependencies: ["HP48EmuHost"]
         )
     ]
 )

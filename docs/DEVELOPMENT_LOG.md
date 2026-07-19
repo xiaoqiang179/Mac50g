@@ -3003,3 +3003,35 @@ macOS keyCode：
 
 - 在 Swift 宿主增加 SHA-256 外层状态文件、Application Support 原子写入和生命周期
   接线。
+
+## 2026-07-19 — 记录 0079 — 增加宿主状态文件封装
+
+目的：
+
+- 在核心 opaque 存储快照外增加可验证、按 ROM 隔离且可原子保存的 macOS 状态文件。
+
+实现：
+
+- 新增独立 `HP48EmuHost` Swift target，使状态文件编码和文件系统逻辑可脱离 AppKit
+  生命周期做单元测试。
+- 外层固定 96 字节小端序头，包含 magic、版本、头长度、原始 packed ROM 字节数、
+  payload 长度、ROM SHA-256 和 payload SHA-256。
+- 状态文件按 ROM SHA-256 命名，默认保存到
+  `Application Support/HP48Emu/States/<digest>.hp48state`，不同 ROM 不会串档。
+- 使用 `Data.write(options: .atomic)` 在同一目录临时写入后替换，写入失败保留旧文件。
+- 解码先验证 ROM 身份、版本、精确总长度和 payload checksum，坏文件不会传给 C core。
+
+验证：
+
+- 新增 envelope round-trip、ROM 不匹配、截断、payload 篡改回归。
+- 新增临时目录文件 round-trip、未保存返回 nil、不同 ROM 使用不同路径回归。
+- 宿主状态文件定向测试 3 项通过；完整 SwiftPM 测试执行 104 项，0 失败，期间
+  AppKit 可执行目标编译和链接通过。
+
+结果：
+
+- 宿主已有独立于 C 快速 hash 的强身份与完整性边界，并具备原子状态文件读写能力。
+
+下一步：
+
+- 将状态文件与 `EmulatorSession` 的加载、停止、切换 ROM 和应用退出生命周期接通。
