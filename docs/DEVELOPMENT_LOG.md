@@ -3422,3 +3422,55 @@ macOS keyCode：
 - 布局约束不再阻止窗口采用 KML 尺寸与比例，透明色区域有明确黑色底色。
 - 按项目规约未自动操作真实界面；最终视觉验收由用户在已启动的 Calypso 2K
   窗口中直接确认。
+
+## 2026-07-19 — 记录 0091 — 增加标准 macOS DMG 打包流程
+
+目的：
+
+- 将 SwiftPM Release 可执行文件组装成规范 macOS 应用，并以可拖入“应用程序”目录的
+  DMG 作为最终制品。
+- 分离开发期启动与发布打包，补齐版本信息、Universal 2、Hardened Runtime、
+  Developer ID 签名和 Apple 公证入口。
+
+实现：
+
+- 新增 `Packaging/Info.plist`，集中声明 bundle identifier、版本、构建号、最低
+  macOS 版本、应用类别和高分辨率支持。
+- 新增 `script/package_dmg.sh`，分别构建 `arm64`、`x86_64` Release 并用 `lipo`
+  合并；完整组装应用后再签名，避免开发脚本先签可执行文件、后写 plist 所造成的
+  无效 bundle 签名。
+- 默认执行 ad-hoc 签名和 Hardened Runtime，供无证书环境验证；提供外部
+  `CODE_SIGN_IDENTITY` 和钥匙串 `NOTARYTOOL_PROFILE` 入口，用于 Developer ID
+  时间戳签名、`notarytool` 公证、staple 和 `spctl` 评估；只有本机 Gatekeeper
+  assessment 启用时才把 `spctl` 结果作为信任证据。
+- DMG 根目录只包含 `HP48Emu.app` 和指向 `/Applications` 的符号链接。应用内收录
+  `COPYING` 与 `NOTICE.md`，不打包 ROM、皮肤、状态文件或开发输入。
+- 新增 `docs/RELEASING.md`，说明本地验证、正式发布命令、凭据边界与 GPL 源码分发
+  义务；README 增加发布入口。
+
+验证：
+
+- `bash -n script/package_dmg.sh` 与 `git diff --check` 通过。
+- 完整 `swift test` 通过：XCTest 110 项、Swift Testing 3 项，0 失败。
+- `./script/package_dmg.sh 0.1.0` 成功构建 `arm64` 与 `x86_64` Release；最终应用
+  经 `lipo -archs` 确认为 `x86_64 arm64`。
+- `codesign --verify --deep --strict` 通过；签名标志为 `adhoc,runtime`，签名覆盖
+  Info.plist 和两个许可资源，且不含 `get-task-allow`。
+- `hdiutil verify` 通过；脚本只读挂载 DMG 后确认应用、`Applications` 链接及链接
+  目标，并再次通过应用严格签名验证。
+- 制品动态依赖仅指向 `/System/Library` 和 `/usr/lib`；未携带工作区路径、私有动态库、
+  ROM 或皮肤。生成的 `dist/HP48Emu-0.1.0.dmg` 为 770 KB，SHA-256 为
+  `d6e9c5847274f6d5973df376f38ee43aabc06ba665e31be65911183ebb90813d`。
+
+结果：
+
+- 仓库已有可重复执行的标准 macOS DMG 打包入口；无开发者证书时可完整验证本地
+  制品结构，有 Developer ID 和钥匙串公证配置时可沿同一路径生成正式制品。
+
+限制：
+
+- 当前机器没有 Developer ID Application 身份，因此本次只能生成并验证 ad-hoc
+  DMG；不能宣称 Developer ID 信任链或 Apple 公证已经通过。
+- 当前尚无应用图标资源，plist 未写入悬空的 `CFBundleIconFile`；图标设计与 icns
+  资源作为独立发布外观切片处理。
+- 正式 GPL 发布还需在发布页同时提供与 DMG 精确对应的源码归档或合规书面源码提供。
