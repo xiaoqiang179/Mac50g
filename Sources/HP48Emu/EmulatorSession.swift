@@ -1,5 +1,6 @@
 import Emu48LegacyCore
 import Foundation
+import HP48EmuHost
 import OSLog
 
 private let emulatorLogger = Logger(
@@ -30,7 +31,20 @@ final class EmulatorSession {
     }
 
     private let worker = Emu48Worker()
+    private let stateStore: MachineStateStore?
     private var generation: UInt64 = 0
+    private var loadedROMData: Data?
+
+    init() {
+        do {
+            stateStore = try MachineStateStore()
+        } catch {
+            stateStore = nil
+            emulatorLogger.error(
+                "state store unavailable error=\(error.localizedDescription, privacy: .public)"
+            )
+        }
+    }
 
     deinit {
         worker.stop()
@@ -44,16 +58,41 @@ final class EmulatorSession {
         guard status == HPEmu48LegacyStatusOK else {
             throw SessionError.legacyCoreFailure(status)
         }
+        loadedROMData = data
+
+        var restoredState = false
+        if let stateStore {
+            do {
+                if let snapshot = try stateStore.loadPayload(forROM: data) {
+                    let restoreStatus = worker.restoreStorageSnapshot(snapshot)
+                    if restoreStatus == HPEmu48LegacyStatusOK {
+                        restoredState = true
+                        emulatorLogger.info(
+                            "storage state restored bytes=\(snapshot.count, privacy: .public)"
+                        )
+                    } else {
+                        emulatorLogger.error(
+                            "storage state rejected status=\(restoreStatus.rawValue, privacy: .public)"
+                        )
+                    }
+                }
+            } catch {
+                emulatorLogger.error(
+                    "storage state load failed error=\(error.localizedDescription, privacy: .public)"
+                )
+            }
+        }
 
         let nibbleCount = data.count * 2
-        return "Loaded \(data.count) packed bytes / \(nibbleCount) ROM nibbles · Emu48 core ready"
+        let stateText = restoredState ? "stored memory restored" : "fresh memory"
+        return "Loaded \(data.count) packed bytes / \(nibbleCount) ROM nibbles · \(stateText)"
     }
 
     func start(
         onStatus: @escaping @MainActor @Sendable (EmulatorRuntimeStatus) -> Void
     ) {
-        stop()
         generation &+= 1
+        worker.stop()
         let activeGeneration = generation
         worker.start { [weak self] status in
             Task { @MainActor [weak self] in
@@ -66,10 +105,29 @@ final class EmulatorSession {
     func stop() {
         generation &+= 1
         worker.stop()
+        saveStorageState()
     }
 
     func setKey(_ key: HP50gKey, pressed: Bool) {
         worker.enqueueKey(key, pressed: pressed)
+    }
+
+    private func saveStorageState() {
+        guard let stateStore, let loadedROMData else { return }
+        guard let snapshot = worker.copyStorageSnapshot() else {
+            emulatorLogger.error("storage state export failed")
+            return
+        }
+        do {
+            try stateStore.save(payload: snapshot, forROM: loadedROMData)
+            emulatorLogger.info(
+                "storage state saved bytes=\(snapshot.count, privacy: .public)"
+            )
+        } catch {
+            emulatorLogger.error(
+                "storage state save failed error=\(error.localizedDescription, privacy: .public)"
+            )
+        }
     }
 }
 
@@ -110,6 +168,37 @@ private final class Emu48Worker: @unchecked Sendable {
         stop()
         performSynchronously {
             hpemu48_legacy_unload_rom()
+        }
+    }
+
+    func copyStorageSnapshot() -> Data? {
+        performSynchronously {
+            let size = hpemu48_legacy_storage_snapshot_size()
+            guard size != 0 else { return nil }
+            var snapshot = Data(count: size)
+            var written = 0
+            let status = snapshot.withUnsafeMutableBytes {
+                hpemu48_legacy_copy_storage_snapshot(
+                    $0.bindMemory(to: UInt8.self).baseAddress,
+                    $0.count,
+                    &written
+                )
+            }
+            guard status == HPEmu48LegacyStatusOK, written == size else {
+                return nil
+            }
+            return snapshot
+        }
+    }
+
+    func restoreStorageSnapshot(_ snapshot: Data) -> HPEmu48LegacyStatus {
+        performSynchronously {
+            snapshot.withUnsafeBytes {
+                hpemu48_legacy_restore_storage_snapshot(
+                    $0.bindMemory(to: UInt8.self).baseAddress,
+                    $0.count
+                )
+            }
         }
     }
 
@@ -309,12 +398,11 @@ private final class Emu48Worker: @unchecked Sendable {
         stateLock.withLock { runToken == token }
     }
 
-    private func performSynchronously(_ operation: () -> Void) {
+    private func performSynchronously<Result>(_ operation: () -> Result) -> Result {
         if DispatchQueue.getSpecific(key: queueKey) != nil {
-            operation()
-        } else {
-            queue.sync(execute: operation)
+            return operation()
         }
+        return queue.sync(execute: operation)
     }
 
     private func drainKeyboardInput(at now: TimeInterval) {
