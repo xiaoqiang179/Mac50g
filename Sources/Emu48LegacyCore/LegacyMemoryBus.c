@@ -12,8 +12,8 @@ enum {
     HPEmu48Port0NibbleCount = 256 * 2 * 1024,
     HPEmu48Port1NibbleCount = 128 * 2 * 1024,
     HPEmu48Port2NibbleCount = 128 * 2 * 1024,
-    HPEmu48StorageSnapshotHeaderSize = 40,
-    HPEmu48StorageSnapshotVersion = 1
+    HPEmu48StorageSnapshotHeaderSize = 48,
+    HPEmu48StorageSnapshotVersion = 2
 };
 
 static const BYTE gStorageSnapshotMagic[8] = {
@@ -29,6 +29,7 @@ static uint64_t gROMIdentity;
 
 extern void EvalOpcode(LPBYTE instructionWindow);
 extern void hpemu48_legacy_timers_advance(void);
+extern void hpemu48_legacy_timers_resume_from_snapshot(void);
 extern void ReadIO(BYTE *destination, DWORD offset, DWORD count, BOOL update);
 extern void WriteIO(BYTE *source, DWORD offset, DWORD count);
 
@@ -102,6 +103,32 @@ static BOOL hpemu48_nibbles_are_valid(const BYTE *nibbles, size_t count) {
         }
     }
     return TRUE;
+}
+
+static BOOL hpemu48_chipset_is_valid(const CHIPSET *chipset) {
+    return chipset != NULL && chipset->type == 'Q' &&
+        chipset->Port0Size == 256 && chipset->Port1Size == 128 &&
+        chipset->Port2Size == 128 &&
+        chipset->pc <= HPEmu48AddressMask &&
+        chipset->d0 <= HPEmu48AddressMask &&
+        chipset->d1 <= HPEmu48AddressMask &&
+        chipset->rstkp < ARRAYSIZEOF(chipset->rstk) &&
+        chipset->P <= 0x0F && chipset->t1 <= 0x0F &&
+        hpemu48_nibbles_are_valid(chipset->A, sizeof(chipset->A)) &&
+        hpemu48_nibbles_are_valid(chipset->B, sizeof(chipset->B)) &&
+        hpemu48_nibbles_are_valid(chipset->C, sizeof(chipset->C)) &&
+        hpemu48_nibbles_are_valid(chipset->D, sizeof(chipset->D)) &&
+        hpemu48_nibbles_are_valid(chipset->R0, sizeof(chipset->R0)) &&
+        hpemu48_nibbles_are_valid(chipset->R1, sizeof(chipset->R1)) &&
+        hpemu48_nibbles_are_valid(chipset->R2, sizeof(chipset->R2)) &&
+        hpemu48_nibbles_are_valid(chipset->R3, sizeof(chipset->R3)) &&
+        hpemu48_nibbles_are_valid(chipset->R4, sizeof(chipset->R4)) &&
+        hpemu48_nibbles_are_valid(chipset->ST, sizeof(chipset->ST)) &&
+        hpemu48_nibbles_are_valid(chipset->IORam, sizeof(chipset->IORam)) &&
+        hpemu48_nibbles_are_valid(
+            chipset->d0memory,
+            sizeof(chipset->d0memory)
+        );
 }
 
 BOOL hpemu48_legacy_service_pending_interrupt(void) {
@@ -252,7 +279,8 @@ size_t hpemu48_legacy_storage_snapshot_size(void) {
         gROMNibbleCount == 0 || (gROMNibbleCount & 1) != 0) {
         return 0;
     }
-    return HPEmu48StorageSnapshotHeaderSize + gROMNibbleCount / 2 +
+    return HPEmu48StorageSnapshotHeaderSize + sizeof(CHIPSET) +
+        gROMNibbleCount / 2 +
         HPEmu48Port0NibbleCount / 2 + HPEmu48Port1NibbleCount / 2 +
         HPEmu48Port2NibbleCount / 2;
 }
@@ -269,8 +297,10 @@ HPEmu48LegacyStatus hpemu48_legacy_copy_storage_snapshot(
         return HPEmu48LegacyStatusInvalidArgument;
     }
 
+    hpemu48_legacy_timers_advance();
     const size_t required = hpemu48_legacy_storage_snapshot_size();
     if (required == 0 ||
+        !hpemu48_chipset_is_valid(&Chipset) ||
         !hpemu48_nibbles_are_valid(gROM, gROMNibbleCount) ||
         !hpemu48_nibbles_are_valid(gPort0, HPEmu48Port0NibbleCount) ||
         !hpemu48_nibbles_are_valid(gPort1, HPEmu48Port1NibbleCount) ||
@@ -294,8 +324,12 @@ HPEmu48LegacyStatus hpemu48_legacy_copy_storage_snapshot(
     hpemu48_write_u32_le(destination + 28, port0ByteCount);
     hpemu48_write_u32_le(destination + 32, port1ByteCount);
     hpemu48_write_u32_le(destination + 36, port2ByteCount);
+    hpemu48_write_u32_le(destination + 40, (uint32_t)sizeof(CHIPSET));
+    hpemu48_write_u32_le(destination + 44, HPEmu48StorageSnapshotHeaderSize);
 
     BYTE *cursor = destination + HPEmu48StorageSnapshotHeaderSize;
+    memcpy(cursor, &Chipset, sizeof(CHIPSET));
+    cursor += sizeof(CHIPSET);
     hpemu48_pack_nibbles(cursor, gROM, gROMNibbleCount);
     cursor += flashByteCount;
     hpemu48_pack_nibbles(cursor, gPort0, HPEmu48Port0NibbleCount);
@@ -330,7 +364,20 @@ HPEmu48LegacyStatus hpemu48_legacy_restore_storage_snapshot(
         hpemu48_read_u32_le(source + 28) != expectedPort0Bytes ||
         hpemu48_read_u32_le(source + 32) != expectedPort1Bytes ||
         hpemu48_read_u32_le(source + 36) != expectedPort2Bytes ||
+        hpemu48_read_u32_le(source + 40) != sizeof(CHIPSET) ||
+        hpemu48_read_u32_le(source + 44) !=
+            HPEmu48StorageSnapshotHeaderSize ||
         count != hpemu48_legacy_storage_snapshot_size()) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+
+    CHIPSET restoredChipset;
+    memcpy(
+        &restoredChipset,
+        source + HPEmu48StorageSnapshotHeaderSize,
+        sizeof(restoredChipset)
+    );
+    if (!hpemu48_chipset_is_valid(&restoredChipset)) {
         return HPEmu48LegacyStatusInvalidArgument;
     }
 
@@ -347,7 +394,8 @@ HPEmu48LegacyStatus hpemu48_legacy_restore_storage_snapshot(
         return HPEmu48LegacyStatusOutOfMemory;
     }
 
-    const BYTE *cursor = source + HPEmu48StorageSnapshotHeaderSize;
+    const BYTE *cursor = source + HPEmu48StorageSnapshotHeaderSize +
+        sizeof(CHIPSET);
     hpemu48_unpack_nibbles(restoredROM, cursor, expectedFlashBytes);
     cursor += expectedFlashBytes;
     hpemu48_unpack_nibbles(restoredPort0, cursor, expectedPort0Bytes);
@@ -364,8 +412,11 @@ HPEmu48LegacyStatus hpemu48_legacy_restore_storage_snapshot(
     gPort0 = restoredPort0;
     gPort1 = restoredPort1;
     gPort2 = restoredPort2;
+    Chipset = restoredChipset;
     hpemu48_legacy_flash_init(gROM, gROMNibbleCount);
-    hpemu48_legacy_probe_reset();
+    bInterrupt = Chipset.SoftInt;
+    hpemu48_legacy_timers_resume_from_snapshot();
+    RomSwitch(Chipset.Bank_FF);
     return HPEmu48LegacyStatusOK;
 }
 

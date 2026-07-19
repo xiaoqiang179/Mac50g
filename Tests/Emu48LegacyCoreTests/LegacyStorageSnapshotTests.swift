@@ -2,7 +2,7 @@ import Emu48LegacyCore
 import XCTest
 
 final class LegacyStorageSnapshotTests: XCTestCase {
-    private static let headerSize = 40
+    private static let headerSize = 48
     private static let port0ByteCount = 256 * 1024
     private static let port1ByteCount = 128 * 1024
     private static let port2ByteCount = 128 * 1024
@@ -64,20 +64,24 @@ final class LegacyStorageSnapshotTests: XCTestCase {
         let first = copySnapshot()
         let second = copySnapshot()
         XCTAssertEqual(first, second)
+        let chipsetByteCount = Int(readUInt32(first, at: 40))
+        XCTAssertGreaterThan(chipsetByteCount, 0)
         XCTAssertEqual(
             first.count,
-            Self.headerSize + packedROM.count + Self.port0ByteCount +
-                Self.port1ByteCount + Self.port2ByteCount
+            Self.headerSize + chipsetByteCount + packedROM.count +
+                Self.port0ByteCount + Self.port1ByteCount +
+                Self.port2ByteCount
         )
         XCTAssertEqual(Array(first[0..<8]), Array("HP48STG1".utf8))
-        XCTAssertEqual(readUInt32(first, at: 8), 1)
+        XCTAssertEqual(readUInt32(first, at: 8), 2)
         XCTAssertEqual(readUInt32(first, at: 12), 0x51)
         XCTAssertEqual(readUInt32(first, at: 24), UInt32(packedROM.count))
         XCTAssertEqual(readUInt32(first, at: 28), UInt32(Self.port0ByteCount))
         XCTAssertEqual(readUInt32(first, at: 32), UInt32(Self.port1ByteCount))
         XCTAssertEqual(readUInt32(first, at: 36), UInt32(Self.port2ByteCount))
+        XCTAssertEqual(readUInt32(first, at: 44), UInt32(Self.headerSize))
 
-        let flashStart = Self.headerSize
+        let flashStart = Self.headerSize + chipsetByteCount
         XCTAssertEqual(Array(first[flashStart..<(flashStart + 2)]), packedROM)
         XCTAssertEqual(first[flashStart + packedROM.count], 0xAB)
     }
@@ -87,6 +91,10 @@ final class LegacyStorageSnapshotTests: XCTestCase {
         loadROM(packedROM)
         configurePort0()
         writePort0([0x0B, 0x0A])
+        hpemu48_legacy_probe_advance_cycles(12_345)
+        hpemu48_legacy_probe_set_shutdown(1)
+        var savedState = HPEmu48LegacyProbeState()
+        hpemu48_legacy_probe_copy_state(&savedState)
         let snapshot = copySnapshot()
 
         loadROM(packedROM)
@@ -98,7 +106,15 @@ final class LegacyStorageSnapshotTests: XCTestCase {
             },
             HPEmu48LegacyStatusOK
         )
-        configurePort0()
+        var restoredState = HPEmu48LegacyProbeState()
+        hpemu48_legacy_probe_copy_state(&restoredState)
+        XCTAssertEqual(restoredState.programCounter, savedState.programCounter)
+        XCTAssertEqual(restoredState.cycles, savedState.cycles)
+        XCTAssertEqual(restoredState.shutdown, savedState.shutdown)
+        XCTAssertEqual(
+            restoredState.port0AddressConfigured,
+            savedState.port0AddressConfigured
+        )
         XCTAssertEqual(peekPort0(), [0x0B, 0x0A])
         XCTAssertEqual(copySnapshot(), snapshot)
     }
@@ -115,12 +131,21 @@ final class LegacyStorageSnapshotTests: XCTestCase {
         assertRejected(invalidMagic, baseline: baseline)
 
         var invalidVersion = valid
-        invalidVersion[8] = 2
+        invalidVersion[8] = 1
         assertRejected(invalidVersion, baseline: baseline)
 
         var invalidLength = valid
         invalidLength[24] ^= 1
         assertRejected(invalidLength, baseline: baseline)
+
+        var invalidChipset = valid
+        invalidChipset[Self.headerSize + 4] = 0x58
+        assertRejected(invalidChipset, baseline: baseline)
+
+        var invalidReturnStackPointer = valid
+        // v2 当前保存同构建 CHIPSET；rstkp 位于结构体字节偏移 44。
+        invalidReturnStackPointer[Self.headerSize + 44] = 8
+        assertRejected(invalidReturnStackPointer, baseline: baseline)
 
         assertRejected(Array(valid.dropLast()), baseline: baseline)
         XCTAssertEqual(

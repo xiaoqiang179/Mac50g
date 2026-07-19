@@ -358,6 +358,13 @@ void hpemu48_legacy_copy_timer_state(HPEmu48LegacyTimerState *state) {
     state->crc = Chipset.crc;
 }
 
+void hpemu48_legacy_timers_resume_from_snapshot(void) {
+    hpemu48_legacy_timers_reset();
+    if ((Chipset.IORam[TIMER2_CTRL] & RUN) != 0) {
+        StartTimers();
+    }
+}
+
 void hpemu48_legacy_probe_advance_cycles(uint64_t cycleDelta) {
     Chipset.cycles += cycleDelta;
     hpemu48_legacy_timers_advance();
