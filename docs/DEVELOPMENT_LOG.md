@@ -3058,12 +3058,17 @@ macOS keyCode：
 验证：
 
 - 完整 SwiftPM 测试执行 104 项，0 失败，AppKit 可执行目标编译和链接通过。
-- 待用户手动完成首次初始化、正常退出并再次启动，确认第二次加载命中状态文件且不再
-  重复空白内存恢复路径。
+- 用户手动完成首次初始化并通过 `⌘Q` 正常退出；日志确认原子保存
+  `storage state saved bytes=2621480`。
+- 第二次启动在 ROM 加载后 14ms 内记录 `storage state restored bytes=2621480`，没有
+  再次进入三轮 RAM 恢复扫描；约 2.5 秒后直接在 `PC=0x497F` SHUTDOWN。
+- 第二次启动最终 LCD 为 991 个点亮像素、hash `A1DF1612C8346BF4`，与首次初始化
+  完成后的正常计算器画面一致。
 
 结果：
 
 - 核心快照和 macOS 状态文件已接入真实应用生命周期，应用具备第一版存储持久化。
+- 重启后的重复 Recovering Memory / Invalid Card Data 路径已由实际应用验证消除。
 
 下一步：
 
