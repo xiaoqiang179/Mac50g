@@ -139,5 +139,5 @@
   附录 B 用于解释照片中各英文缩写和数学符号的功能。
 - [HP 50g User's Manual（官方英文版）](https://literature.hpcalc.org/official/hp50g-um-en.pdf)：
   第 1 章对实体键盘四类印刷标注的说明。
-- [`HP50gKey.swift`](../Sources/HP48Emu/HP50gKey.swift)：项目的 51 个物理键枚举和矩阵
+- [`HP50gKey.swift`](../Sources/Mac50g/HP50gKey.swift)：项目的 51 个物理键枚举和矩阵
   绑定，用于核对没有遗漏实体按键。

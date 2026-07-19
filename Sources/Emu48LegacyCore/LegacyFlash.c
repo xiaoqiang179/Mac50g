@@ -3,7 +3,7 @@
  *
  * Derived mechanically from Emu48 I28F160.C.
  * Copyright (C) 2000 Christoph Giesselink
- * Copyright (C) 2026 HP48Emu contributors
+ * Copyright (C) 2026 Mac50g contributors
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

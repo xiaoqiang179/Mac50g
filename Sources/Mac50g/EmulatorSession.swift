@@ -1,10 +1,10 @@
 import Emu48LegacyCore
 import Foundation
-import HP48EmuHost
+import Mac50gHost
 import OSLog
 
 private let emulatorLogger = Logger(
-    subsystem: "com.sunyongqiang.HP48Emu",
+    subsystem: "com.sunyongqiang.Mac50g",
     category: "EmulatorCore"
 )
 
@@ -211,7 +211,7 @@ private final class Emu48Worker: @unchecked Sendable {
     private static let audioDrainInterval = 32
     private static let statusInterval = 0.05
 
-    private let queue = DispatchQueue(label: "HP48Emu.Emu48Core")
+    private let queue = DispatchQueue(label: "Mac50g.Emu48Core")
     private let queueKey = DispatchSpecificKey<UInt8>()
     private let stateLock = NSLock()
     private let inputMailbox = KeyboardInputMailbox()

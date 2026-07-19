@@ -1,10 +1,10 @@
 import AVFoundation
 import Emu48LegacyCore
-import HP48EmuHost
+import Mac50gHost
 import OSLog
 
 private let beeperLogger = Logger(
-    subsystem: "com.sunyongqiang.HP48Emu",
+    subsystem: "com.sunyongqiang.Mac50g",
     category: "BeeperAudio"
 )
 

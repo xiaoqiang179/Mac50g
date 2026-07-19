@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_NAME="HP48Emu"
+APP_NAME="Mac50g"
 MIN_SYSTEM_VERSION="13.0"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PLIST_TEMPLATE="$ROOT_DIR/Packaging/Info.plist"
 DIST_DIR="$ROOT_DIR/dist"
 BUILD_ROOT="$ROOT_DIR/.build/distribution"
 
-VERSION="${1:-${HP48EMU_VERSION:-0.1.0}}"
+VERSION="${1:-${MAC50G_VERSION:-0.1.0}}"
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
-BUNDLE_IDENTIFIER="${BUNDLE_IDENTIFIER:-com.sunyongqiang.HP48Emu}"
+BUNDLE_IDENTIFIER="${BUNDLE_IDENTIFIER:-com.sunyongqiang.Mac50g}"
 ARCHS="${ARCHS:-arm64 x86_64}"
 CODE_SIGN_IDENTITY="${CODE_SIGN_IDENTITY:--}"
 NOTARYTOOL_PROFILE="${NOTARYTOOL_PROFILE:-}"
@@ -24,11 +24,11 @@ if [[ "$VERSION" == "-h" || "$VERSION" == "--help" ]]; then
 
 正式发布时通过环境变量提供 Developer ID 与公证凭据：
   CODE_SIGN_IDENTITY="Developer ID Application: Example (TEAMID)" \
-  NOTARYTOOL_PROFILE="hp48emu-notary" \
+  NOTARYTOOL_PROFILE="mac50g-notary" \
   BUILD_NUMBER=42 \
   ./script/package_dmg.sh 1.0.0
 
-可选环境变量：HP48EMU_VERSION、BUILD_NUMBER、BUNDLE_IDENTIFIER、
+可选环境变量：MAC50G_VERSION、BUILD_NUMBER、BUNDLE_IDENTIFIER、
 ARCHS、CODE_SIGN_IDENTITY、NOTARYTOOL_PROFILE。
 EOF
     exit 0

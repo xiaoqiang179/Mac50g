@@ -51,13 +51,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mainMenu.addItem(applicationItem)
         let applicationMenu = NSMenu()
         applicationMenu.addItem(
-            withTitle: "About HP48Emu",
+            withTitle: "About Mac50g",
             action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
             keyEquivalent: ""
         )
         applicationMenu.addItem(.separator())
         applicationMenu.addItem(
-            withTitle: "Quit HP48Emu",
+            withTitle: "Quit Mac50g",
             action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q"
         )

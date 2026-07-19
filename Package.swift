@@ -3,12 +3,12 @@
 import PackageDescription
 
 let package = Package(
-    name: "HP48Emu",
+    name: "Mac50g",
     platforms: [
         .macOS(.v13)
     ],
     products: [
-        .executable(name: "HP48Emu", targets: ["HP48Emu"])
+        .executable(name: "Mac50g", targets: ["Mac50g"])
     ],
     targets: [
         .target(
@@ -25,11 +25,13 @@ let package = Package(
             publicHeadersPath: "include"
         ),
         .target(
-            name: "HP48EmuHost"
+            name: "Mac50gHost",
+            path: "Sources/Mac50gHost"
         ),
         .executableTarget(
-            name: "HP48Emu",
-            dependencies: ["Emu48LegacyCore", "HP48EmuHost"]
+            name: "Mac50g",
+            dependencies: ["Emu48LegacyCore", "Mac50gHost"],
+            path: "Sources/Mac50g"
         ),
         .testTarget(
             name: "HPEmuCoreTests",
@@ -40,8 +42,9 @@ let package = Package(
             dependencies: ["Emu48LegacyCore"]
         ),
         .testTarget(
-            name: "HP48EmuHostTests",
-            dependencies: ["HP48EmuHost"]
+            name: "Mac50gHostTests",
+            dependencies: ["Mac50gHost"],
+            path: "Tests/Mac50gHostTests"
         )
     ]
 )

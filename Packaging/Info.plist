@@ -5,15 +5,15 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>HP48Emu</string>
+	<string>Mac50g</string>
 	<key>CFBundleExecutable</key>
-	<string>HP48Emu</string>
+	<string>Mac50g</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.sunyongqiang.HP48Emu</string>
+	<string>com.sunyongqiang.Mac50g</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>HP48Emu</string>
+	<string>Mac50g</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -27,7 +27,7 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Copyright © 2026 HP48Emu contributors</string>
+	<string>Copyright © 2026 Mac50g contributors</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>

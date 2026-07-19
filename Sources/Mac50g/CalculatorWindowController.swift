@@ -13,20 +13,20 @@ final class CalculatorWindowController: NSWindowController {
             backing: .buffered,
             defer: false
         )
-        window.title = "HP48Emu — HP 50g"
+        window.title = "Mac50g — HP 50g"
         window.isOpaque = true
         window.backgroundColor = .black
         window.contentMinSize = NSSize(width: 460, height: 940)
         window.contentViewController = calculatorViewController
         window.center()
-        window.setFrameAutosaveName("HP48EmuCalculatorWindow")
+        window.setFrameAutosaveName("Mac50gCalculatorWindow")
         calculatorViewController.onSkinChange = { [weak window] size, title in
             guard let window else { return }
             let contentSize = NSSize(
                 width: max(CGFloat(size.width), 320),
                 height: max(CGFloat(size.height), 320)
             )
-            window.title = "HP48Emu — \(title)"
+            window.title = "Mac50g — \(title)"
             window.contentAspectRatio = contentSize
             window.contentMinSize = NSSize(
                 width: min(contentSize.width, 420),

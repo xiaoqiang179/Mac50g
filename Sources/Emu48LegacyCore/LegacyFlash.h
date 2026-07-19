@@ -1,7 +1,7 @@
 /*
- * This file is part of HP48Emu and is derived from Emu48's I28F160 module.
+ * This file is part of Mac50g and is derived from Emu48's I28F160 module.
  * Copyright (C) 2000 Christoph Giesselink
- * Copyright (C) 2026 HP48Emu contributors
+ * Copyright (C) 2026 Mac50g contributors
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
