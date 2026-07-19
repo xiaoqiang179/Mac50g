@@ -13,6 +13,9 @@ final class CalculatorKeyControl: NSControl {
     var onPressedChange: ((HP50gKey, Bool) -> Void)?
 
     private let keyTitle: String
+    private let leftShiftLabel: String?
+    private let rightShiftLabel: String?
+    private let alphaLabel: String?
     private let style: Style
     private var keyPressed = false
 
@@ -20,10 +23,16 @@ final class CalculatorKeyControl: NSControl {
         key: HP50gKey,
         title: String,
         accessibilityLabel: String,
+        leftShift: String? = nil,
+        rightShift: String? = nil,
+        alpha: String? = nil,
         style: Style = .standard
     ) {
         calculatorKey = key
         keyTitle = title
+        leftShiftLabel = leftShift
+        rightShiftLabel = rightShift
+        alphaLabel = alpha
         self.style = style
         super.init(frame: .zero)
         setAccessibilityElement(true)
@@ -68,16 +77,44 @@ final class CalculatorKeyControl: NSControl {
         let borderColor = keyPressed
             ? NSColor(calibratedRed: 0.98, green: 0.80, blue: 0.34, alpha: 1)
             : NSColor(calibratedWhite: 0.42, alpha: 1)
-        let path = NSBezierPath(
-            roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
-            xRadius: 6,
-            yRadius: 6
-        )
+        let path = NSBezierPath(rect: bounds.insetBy(dx: 0.5, dy: 0.5))
         fillColor.setFill()
         path.fill()
         borderColor.setStroke()
         path.lineWidth = 1
         path.stroke()
+
+        let subFont = NSFont.systemFont(ofSize: 11, weight: .medium)
+        let subTop = bounds.maxY - subFont.ascender - 2
+        if let leftText = leftShiftLabel {
+            let leftAttributes: [NSAttributedString.Key: Any] = [
+                .font: subFont,
+                .foregroundColor: NSColor(calibratedRed: 0.35, green: 0.56, blue: 0.88, alpha: 1)
+            ]
+            leftText.draw(at: NSPoint(x: bounds.minX + 3, y: subTop), withAttributes: leftAttributes)
+        }
+        if let rightText = rightShiftLabel {
+            let rightAttributes: [NSAttributedString.Key: Any] = [
+                .font: subFont,
+                .foregroundColor: NSColor(calibratedRed: 0.93, green: 0.42, blue: 0.39, alpha: 1)
+            ]
+            let size = rightText.size(withAttributes: rightAttributes)
+            rightText.draw(at: NSPoint(x: bounds.maxX - size.width - 3, y: subTop), withAttributes: rightAttributes)
+        }
+        if let alphaText = alphaLabel {
+            let alphaAttributes: [NSAttributedString.Key: Any] = [
+                .font: subFont,
+                .foregroundColor: NSColor(calibratedRed: 0.40, green: 0.76, blue: 0.53, alpha: 1)
+            ]
+            let size = alphaText.size(withAttributes: alphaAttributes)
+            let alphaRect = NSRect(
+                x: bounds.maxX - size.width - 4,
+                y: bounds.midY - size.height / 2,
+                width: size.width + 2,
+                height: size.height
+            )
+            alphaText.draw(in: alphaRect, withAttributes: alphaAttributes)
+        }
 
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
@@ -97,9 +134,9 @@ final class CalculatorKeyControl: NSControl {
     }
 
     private var titleFontSize: CGFloat {
-        if keyTitle.count >= 6 { return 11 }
-        if keyTitle.count >= 4 { return 13 }
-        return 17
+        if keyTitle.count >= 6 { return 12 }
+        if keyTitle.count >= 4 { return 14 }
+        return 18
     }
 
     private var normalColor: NSColor {
