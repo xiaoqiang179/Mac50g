@@ -21,7 +21,11 @@ Mac50g 是一个原生 macOS AppKit 模拟器项目，目标是支持 HP 48/49/5
 
 ## Emu48 KML 皮肤
 
-应用已支持 Emu48 的 KML 皮肤包。使用菜单“文件 → 打开 Emu48 KML 皮肤…”
+| 默认皮肤 | Calypso KML 皮肤 |
+|:---:|:---:|
+| ![默认皮肤](docs/images/default_skin.jpg) | ![Calypso 皮肤](docs/images/calypso2k-de-50g-skin.jpg) |
+
+应用已支持 Emu48 的 KML 皮肤包。使用菜单”文件 → 打开 Emu48 KML 皮肤…”
 （`⌘⇧O`）选择主 `.kml` 文件；也可以从命令行启动：
 
 ```text
