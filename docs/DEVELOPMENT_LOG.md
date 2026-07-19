@@ -2795,3 +2795,54 @@ macOS keyCode：
 下一步：
 
 - 继续真实 ROM 长程验证；只按实际命中的下一处 Emu48 差异补齐功能。
+
+## 2026-07-19 — 记录 0074 — 增加恢复路径运行遥测
+
+目的：
+
+- 解决 Recovering Memory 期间终端没有任何输出、无法区分正常长扫描与核心停滞的
+  可观测性问题。
+
+诊断：
+
+- F1/YES 的超长真实 ROM 追踪在 11,188,334 条后续 opcode 后到达下一次
+  SHUTDOWN，模拟周期约 1.26 亿；按 Q 型频率换算约 20.85 秒。
+- 其中约十秒 LCD hash 完全不变，但 D0/D1 和执行热点持续迁移；仅看屏幕会误以为
+  卡死，现有状态栏也没有可供终端留存和比较的结构化记录。
+
+实现：
+
+- 使用 Apple Unified Logging，固定 subsystem `com.sunyongqiang.HP48Emu`、category
+  `EmulatorCore`，可由现有 `--telemetry` 模式精确过滤。
+- 记录 ROM 加载、core 启动、按键矩阵事件、唤醒、SHUTDOWN 和错误边界。
+- 运行阶段每秒输出一次心跳：PC、cycles、累计 instructions、睡眠状态、LCD 点亮
+  数、LCD hash，以及这一秒批次采样的前三个热点 PC。
+- LCD 连续五秒不变时输出 warning，并同时给出这段时间 core 实际推进的指令数；
+  指令数持续增加表示仍在扫描，等于零才指向 worker 停滞。
+- 日志只包含模拟器状态和地址，不记录 ROM 内容或用户数据。
+
+使用：
+
+- 运行 `./script/build_and_run.sh --telemetry`，在恢复提示选择 YES。
+- 正常恢复应持续看到 `heartbeat` 且 cycles/instructions 增加；`display unchanged`
+  告警会说明静止画面期间推进的指令数，最终应出现 `core shutdown`。
+
+验证：
+
+- SwiftPM AppKit 可执行目标构建通过；完整测试通过。
+- 使用 telemetry 模式实际启动 AppKit 应用，确认 ROM load、F1 按下/释放、每秒
+  heartbeat、五秒静屏告警和最终 shutdown 均可由 subsystem 过滤捕获。
+- 实测恢复期间 instructions 从 303,147 持续增长到 11,321,463，热点由 `0x9E71`
+  迁移至 `0x9ED9`、`0x9F68`、`0x2C7E0`，最终在 `PC=0x497F` 关机。
+- 同一次实测墙钟耗时约 47 秒，明显高于 1.26 亿 cycles 对应的约 20.85 秒模拟
+  时间；日志由此定位出 worker 每 512 条指令无条件睡眠的额外节流问题。
+
+结果：
+
+- Recovering Memory 的“画面不动”现在可以直接从终端判定为正常扫描或真实停滞，
+  并能用热点 PC 继续定位下一处核心差异。
+
+下一步：
+
+- 捕获用户实际卡住时最后十条 heartbeat；若 instructions 停止，排查 worker，若持续
+  增加但最终回到恢复提示，则对比恢复结果 RAM 标记和 SREQ 状态。
