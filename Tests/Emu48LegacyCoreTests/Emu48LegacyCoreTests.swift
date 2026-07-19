@@ -123,6 +123,81 @@ final class Emu48LegacyCoreTests: XCTestCase {
         XCTAssertEqual(state.cycles - cyclesBefore, 48_006)
     }
 
+    func testAppleBEEP2ReturnsWithoutEnteringTheSaturnBusyLoop() {
+        var packedROM = [UInt8](repeating: 0, count: 8)
+        XCTAssertEqual(
+            hpemu48_legacy_load_packed_rom(&packedROM, packedROM.count),
+            HPEmu48LegacyStatusOK
+        )
+        defer { hpemu48_legacy_unload_rom() }
+        XCTAssertEqual(
+            hpemu48_legacy_probe_configure_module(
+                HPEmu48LegacyModulePort0,
+                0x80,
+                1
+            ),
+            HPEmu48LegacyStatusOK
+        )
+
+        _ = execute([3, 4, 8, 0xB, 1, 0, 0])
+        _ = execute([0xD, 0xF])
+        _ = execute([3, 4, 2, 0, 0, 0, 0])
+        _ = execute([2, 7])
+        let before = execute([8, 0xE, 0, 0, 0, 0])
+        let returnAddress = before.returnStack.0
+        let cyclesBefore = before.cycles
+
+        let state = execute([8, 0, 0xB, 5, 0])
+
+        XCTAssertEqual(state.programCounter, returnAddress)
+        XCTAssertEqual(state.returnStackPointer, 0)
+        XCTAssertEqual(state.cycles - cyclesBefore, 8_006)
+        XCTAssertEqual(state.nibblePointer, 0)
+        XCTAssertEqual(state.carry, 0)
+        var peripheral = HPEmu48LegacyPeripheralState()
+        hpemu48_legacy_copy_peripheral_state(&peripheral)
+        XCTAssertEqual(peripheral.keyboardInterruptEnabled, 1)
+    }
+
+    func testAppleBEEP2HonorsTheSystemMuteFlag() {
+        var packedROM = [UInt8](repeating: 0, count: 8)
+        XCTAssertEqual(
+            hpemu48_legacy_load_packed_rom(&packedROM, packedROM.count),
+            HPEmu48LegacyStatusOK
+        )
+        defer { hpemu48_legacy_unload_rom() }
+        XCTAssertEqual(
+            hpemu48_legacy_probe_configure_module(
+                HPEmu48LegacyModulePort0,
+                0x80,
+                1
+            ),
+            HPEmu48LegacyStatusOK
+        )
+        var muteFlag: [UInt8] = [8]
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_memory(
+                0x80F0F,
+                &muteFlag,
+                muteFlag.count
+            ),
+            HPEmu48LegacyStatusOK
+        )
+
+        _ = execute([3, 4, 8, 0xB, 1, 0, 0])
+        _ = execute([0xD, 0xF])
+        _ = execute([3, 4, 2, 0, 0, 0, 0])
+        _ = execute([2, 7])
+        let before = execute([8, 0xE, 0, 0, 0, 0])
+
+        let state = execute([8, 0, 0xB, 5, 0])
+
+        XCTAssertEqual(state.programCounter, before.returnStack.0)
+        XCTAssertEqual(state.cycles - before.cycles, 6)
+        XCTAssertEqual(state.nibblePointer, 7)
+        XCTAssertEqual(state.carry, 1)
+    }
+
     func testAppleBUSCCReportsQScreenGeometry() {
         var state = execute([8, 0, 0xB, 9, 2])
         XCTAssertEqual(state.programCounter, 5)
