@@ -3506,3 +3506,29 @@ macOS keyCode：
 
 - 仓库已有一份面向使用者和实现者的 HP 50g 实体键盘印刷功能清单，可作为后续修正
   键帽文字和辅助功能标签的规格依据。
+
+## 2026-07-19 — 记录 0093 — 收集 HP 50g 官方说明书
+
+目的：
+
+- 将 HP 50g 的主要官方英文说明书下载到项目本地 `reference/` 目录，供功能实现、
+  键盘语义和命令行为核对。
+
+实现：
+
+- 从 hpcalc 的 Hewlett-Packard 官方文献归档下载 184 页 User's Manual、887 页
+  User's Guide 和 693 页 Advanced User's Reference Manual 第 2 版。
+- 新增 `reference/README.md`，记录文档名称、版本、页数、下载地址和 SHA-256。
+- 在 `.gitignore` 忽略 `reference/*.pdf`；惠普版权 PDF 只作为本地参考输入，不纳入
+  项目提交或发布制品。
+
+验证：
+
+- `file` 确认三个下载文件均为 PDF。
+- `pdfinfo` 确认页数分别为 184、887 和 693，且文件均未加密。
+- `shasum -a 256 reference/*.pdf` 生成的校验值已写入目录说明。
+
+结果：
+
+- 项目本地已有 HP 50g 从入门操作、完整用户指南到高级命令参考的官方说明书三件套，
+  后续可按记录的来源和校验值复现。

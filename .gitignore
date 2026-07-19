@@ -15,3 +15,6 @@ emu48/hp4950emurom/rom.49g
 # Local downloaded reference projects and skin packages.
 /emu48/HP82240B/
 /skins/
+
+# Local HP calculator manuals downloaded from the hpcalc official literature archive.
+/reference/*.pdf
