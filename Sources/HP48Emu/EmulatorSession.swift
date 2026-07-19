@@ -15,17 +15,22 @@ struct EmulatorRuntimeStatus: Sendable {
     let shutdown: Bool
     let failureCode: Int32?
     let lcdPixels: [UInt8]?
+    let lcdContrast: UInt8
+    let annunciators: UInt8
 }
 
 @MainActor
 final class EmulatorSession {
     enum SessionError: LocalizedError {
         case legacyCoreFailure(HPEmu48LegacyStatus)
+        case invalidKMLROM(String)
 
         var errorDescription: String? {
             switch self {
             case .legacyCoreFailure(let status):
                 return "Emu48 rejected the operation (status \(status.rawValue))."
+            case .invalidKMLROM(let message):
+                return message
             }
         }
     }
@@ -52,8 +57,45 @@ final class EmulatorSession {
     }
 
     func loadROM(at url: URL) throws -> String {
-        stop()
         let data = try Data(contentsOf: url, options: [.mappedIfSafe])
+        return try loadPackedROM(data)
+    }
+
+    func loadKMLROM(at url: URL, patches: [URL]) throws -> String {
+        let fileData = try Data(contentsOf: url, options: [.mappedIfSafe])
+        guard !fileData.isEmpty else {
+            throw SessionError.invalidKMLROM("The ROM declared by the KML file is empty.")
+        }
+        var nibbles: [UInt8]
+        if fileData.count.isMultiple(of: 2) && fileData.allSatisfy({ $0 <= 0x0F }) {
+            nibbles = Array(fileData)
+        } else {
+            nibbles = [UInt8](repeating: 0, count: fileData.count * 2)
+            for (index, byte) in fileData.enumerated() {
+                nibbles[index * 2] = byte & 0x0F
+                nibbles[index * 2 + 1] = byte >> 4
+            }
+        }
+        guard !nibbles.isEmpty, nibbles.count.isMultiple(of: 2) else {
+            throw SessionError.invalidKMLROM(
+                "The ROM declared by the KML file has an invalid nibble count."
+            )
+        }
+        for patchURL in patches {
+            applyLegacyPatch(at: patchURL, to: &nibbles)
+        }
+        var packed = Data(count: nibbles.count / 2)
+        packed.withUnsafeMutableBytes { rawBuffer in
+            let destination = rawBuffer.bindMemory(to: UInt8.self)
+            for index in stride(from: 0, to: nibbles.count, by: 2) {
+                destination[index / 2] = nibbles[index] | (nibbles[index + 1] << 4)
+            }
+        }
+        return try loadPackedROM(packed)
+    }
+
+    private func loadPackedROM(_ data: Data) throws -> String {
+        stop()
         let status = worker.loadROM(data)
         guard status == HPEmu48LegacyStatusOK else {
             throw SessionError.legacyCoreFailure(status)
@@ -64,21 +106,21 @@ final class EmulatorSession {
         if let stateStore {
             do {
                 if let snapshot = try stateStore.loadPayload(forROM: data) {
-                    let restoreStatus = worker.restoreStorageSnapshot(snapshot)
+                    let restoreStatus = worker.restoreMachineSnapshot(snapshot)
                     if restoreStatus == HPEmu48LegacyStatusOK {
                         restoredState = true
                         emulatorLogger.info(
-                            "storage state restored bytes=\(snapshot.count, privacy: .public)"
+                            "machine state restored bytes=\(snapshot.count, privacy: .public)"
                         )
                     } else {
                         emulatorLogger.error(
-                            "storage state rejected status=\(restoreStatus.rawValue, privacy: .public)"
+                            "machine state rejected status=\(restoreStatus.rawValue, privacy: .public)"
                         )
                     }
                 }
             } catch {
                 emulatorLogger.error(
-                    "storage state load failed error=\(error.localizedDescription, privacy: .public)"
+                    "machine state load failed error=\(error.localizedDescription, privacy: .public)"
                 )
             }
         }
@@ -105,27 +147,59 @@ final class EmulatorSession {
     func stop() {
         generation &+= 1
         worker.stop()
-        saveStorageState()
+        saveMachineState()
     }
 
     func setKey(_ key: HP50gKey, pressed: Bool) {
         worker.enqueueKey(key, pressed: pressed)
     }
 
-    private func saveStorageState() {
+    func setMatrixKey(output: Int, input: Int, pressed: Bool) {
+        worker.enqueueMatrixKey(output: output, input: input, pressed: pressed)
+    }
+
+    func peekMemory(at address: UInt32) -> UInt8? {
+        worker.peekMemory(at: address)
+    }
+
+    private func applyLegacyPatch(at url: URL, to nibbles: inout [UInt8]) {
+        guard let data = try? Data(contentsOf: url),
+              let text = String(data: data, encoding: .utf8)
+                ?? String(data: data, encoding: .windowsCP1252)
+                ?? String(data: data, encoding: .isoLatin1) else {
+            emulatorLogger.warning("KML patch unavailable path=\(url.path, privacy: .public)")
+            return
+        }
+        for sourceLine in text.split(whereSeparator: { $0 == "\n" || $0 == "\r" }) {
+            let line = sourceLine.drop(while: { $0 == " " || $0 == "\t" })
+            if line.isEmpty || line.first == ";" { continue }
+            guard let colon = line.firstIndex(of: ":"),
+                  let address = Int(line[..<colon], radix: 16) else { continue }
+            var destination = address
+            for character in line[line.index(after: colon)...] {
+                guard let value = character.hexDigitValue else { break }
+                if nibbles.indices.contains(destination) {
+                    nibbles[destination] = UInt8(value)
+                }
+                destination += 1
+            }
+        }
+    }
+
+    private func saveMachineState() {
         guard let stateStore, let loadedROMData else { return }
-        guard let snapshot = worker.copyStorageSnapshot() else {
-            emulatorLogger.error("storage state export failed")
+        guard let snapshot = worker.copyMachineSnapshot() else {
+            emulatorLogger.error("machine state export failed")
             return
         }
         do {
             try stateStore.save(payload: snapshot, forROM: loadedROMData)
             emulatorLogger.info(
-                "storage state saved bytes=\(snapshot.count, privacy: .public)"
+                "machine state saved bytes=\(snapshot.count, privacy: .public)"
             )
         } catch {
             emulatorLogger.error(
-                "storage state save failed error=\(error.localizedDescription, privacy: .public)"
+                "machine state save failed error=\(error.localizedDescription, privacy: .public)"
             )
         }
     }
@@ -141,8 +215,10 @@ private final class Emu48Worker: @unchecked Sendable {
     private let stateLock = NSLock()
     private let inputMailbox = KeyboardInputMailbox()
     private var runToken: UInt64 = 0
-    private var pressedAt: [HP50gKey: TimeInterval] = [:]
-    private var deferredReleases: [HP50gKey: TimeInterval] = [:]
+    private var pressedAt: [EmulatorInputKey: TimeInterval] = [:]
+    private var deferredReleases: [EmulatorInputKey: TimeInterval] = [:]
+    private var lastLCDContrast: UInt8 = 0
+    private var lastAnnunciators: UInt8 = 0
 
     init() {
         queue.setSpecific(key: queueKey, value: 1)
@@ -171,7 +247,7 @@ private final class Emu48Worker: @unchecked Sendable {
         }
     }
 
-    func copyStorageSnapshot() -> Data? {
+    func copyMachineSnapshot() -> Data? {
         performSynchronously {
             let size = hpemu48_legacy_storage_snapshot_size()
             guard size != 0 else { return nil }
@@ -191,7 +267,7 @@ private final class Emu48Worker: @unchecked Sendable {
         }
     }
 
-    func restoreStorageSnapshot(_ snapshot: Data) -> HPEmu48LegacyStatus {
+    func restoreMachineSnapshot(_ snapshot: Data) -> HPEmu48LegacyStatus {
         performSynchronously {
             snapshot.withUnsafeBytes {
                 hpemu48_legacy_restore_storage_snapshot(
@@ -224,7 +300,22 @@ private final class Emu48Worker: @unchecked Sendable {
     }
 
     func enqueueKey(_ key: HP50gKey, pressed: Bool) {
-        inputMailbox.append(.init(key: key, pressed: pressed))
+        inputMailbox.append(.init(key: .hp50g(key), pressed: pressed))
+    }
+
+    func enqueueMatrixKey(output: Int, input: Int, pressed: Bool) {
+        inputMailbox.append(.init(
+            key: .matrix(output: output, input: input),
+            pressed: pressed
+        ))
+    }
+
+    func peekMemory(at address: UInt32) -> UInt8? {
+        performSynchronously {
+            var nibble: UInt8 = 0
+            let status = hpemu48_legacy_probe_peek_memory(address, &nibble, 1)
+            return status == HPEmu48LegacyStatusOK ? nibble : nil
+        }
     }
 
     private func run(
@@ -283,7 +374,9 @@ private final class Emu48Worker: @unchecked Sendable {
                         executedInstructions: executedInstructions,
                         shutdown: state.shutdown != 0,
                         failureCode: Int32(idleStatus.rawValue),
-                        lcdPixels: captureLCDFrame()
+                        lcdPixels: captureLCDFrame(),
+                        lcdContrast: lastLCDContrast,
+                        annunciators: lastAnnunciators
                     ))
                     stateLock.withLock {
                         if runToken == token { runToken &+= 1 }
@@ -301,7 +394,9 @@ private final class Emu48Worker: @unchecked Sendable {
                         executedInstructions: executedInstructions,
                         shutdown: false,
                         failureCode: nil,
-                        lcdPixels: captureLCDFrame()
+                        lcdPixels: captureLCDFrame(),
+                        lcdContrast: lastLCDContrast,
+                        annunciators: lastAnnunciators
                     ))
                     nextStatusTime = now + Self.statusInterval
                     emulatorLogger.info(
@@ -314,7 +409,9 @@ private final class Emu48Worker: @unchecked Sendable {
                         executedInstructions: executedInstructions,
                         shutdown: true,
                         failureCode: nil,
-                        lcdPixels: captureLCDFrame()
+                        lcdPixels: captureLCDFrame(),
+                        lcdContrast: lastLCDContrast,
+                        annunciators: lastAnnunciators
                     ))
                     nextStatusTime = now + Self.statusInterval
                 }
@@ -358,7 +455,9 @@ private final class Emu48Worker: @unchecked Sendable {
                     failureCode: coreStatus == HPEmu48LegacyStatusOK
                         ? nil
                         : Int32(coreStatus.rawValue),
-                    lcdPixels: captureLCDFrame()
+                    lcdPixels: captureLCDFrame(),
+                    lcdContrast: lastLCDContrast,
+                    annunciators: lastAnnunciators
                 ))
                 nextStatusTime = now + Self.statusInterval
             }
@@ -437,19 +536,38 @@ private final class Emu48Worker: @unchecked Sendable {
         }
     }
 
-    private func applyKey(_ key: HP50gKey, pressed: Bool) {
-        if let binding = key.matrixBinding {
+    private func applyKey(_ key: EmulatorInputKey, pressed: Bool) {
+        let output: Int
+        let input: Int
+        switch key {
+        case .hp50g(let hpKey):
+            if let binding = hpKey.matrixBinding {
+                output = Int(binding.row)
+                input = Int(binding.mask)
+            } else {
+                output = 0
+                input = 0x8000
+            }
+        case .matrix(let matrixOutput, let matrixInput):
+            output = matrixOutput
+            input = matrixInput
+        }
+        if input == 0x8000 {
+            emulatorLogger.info("key ON pressed=\(pressed, privacy: .public)")
+            hpemu48_legacy_keyboard_set_on_key(pressed ? 1 : 0)
+        } else if let row = UInt8(exactly: output), let mask = UInt16(exactly: input) {
             emulatorLogger.info(
-                "key row=\(binding.row, privacy: .public) mask=0x\(String(binding.mask, radix: 16, uppercase: true), privacy: .public) pressed=\(pressed, privacy: .public)"
+                "key row=\(row, privacy: .public) mask=0x\(String(mask, radix: 16, uppercase: true), privacy: .public) pressed=\(pressed, privacy: .public)"
             )
             _ = hpemu48_legacy_keyboard_set_key(
-                binding.row,
-                binding.mask,
+                row,
+                mask,
                 pressed ? 1 : 0
             )
         } else {
-            emulatorLogger.info("key ON pressed=\(pressed, privacy: .public)")
-            hpemu48_legacy_keyboard_set_on_key(pressed ? 1 : 0)
+            emulatorLogger.error(
+                "invalid KML matrix output=\(output, privacy: .public) input=\(input, privacy: .public)"
+            )
         }
     }
 
@@ -473,6 +591,10 @@ private final class Emu48Worker: @unchecked Sendable {
                 $0.count,
                 &display
             )
+        }
+        if status == HPEmu48LegacyStatusOK {
+            lastLCDContrast = display.contrast
+            lastAnnunciators = display.annunciators
         }
         return status == HPEmu48LegacyStatusOK ? pixels : nil
     }
@@ -562,8 +684,13 @@ private struct RuntimeDiagnostics {
 }
 
 private struct KeyboardInputEvent: Sendable {
-    let key: HP50gKey
+    let key: EmulatorInputKey
     let pressed: Bool
+}
+
+private enum EmulatorInputKey: Hashable, Sendable {
+    case hp50g(HP50gKey)
+    case matrix(output: Int, input: Int)
 }
 
 private final class KeyboardInputMailbox: @unchecked Sendable {

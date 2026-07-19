@@ -3074,3 +3074,74 @@ macOS keyCode：
 
 - 手动验证两次启动；之后增加显式 CORE/TIMR/FSTA 分块，实现 Emu48 式精确断点
   恢复，而不仅是保留存储后的冷启动。
+
+## 2026-07-19 — 记录 0081 — 引入 Emu48 KML 皮肤系统
+
+目的：
+
+- 直接使用 Emu48 的 KML 皮肤包和原有脚本逻辑，而不是为 macOS 另造一套皮肤格式。
+
+实现：
+
+- 在 `HP48EmuHost` 增加 KML lexer/parser 与动作运行时，按原版 token 表处理
+  Windows-1252、大小写敏感关键字、注释、转义、相对路径 Include、Windows
+  LANGID Locale、Global/Lcd/Annunciator/Button/Scancode 及嵌套动作块。
+- 动作解释器保留原版鼠标首命中、按键视觉状态、NoHold/Virtual、Map、
+  Press/Release、SetFlag/ResetFlag、IfFlag/IfPressed/IfMem、MenuItem/SysItem 和
+  PlayKey 语义，并提供矩阵、内存和宿主命令回调边界。
+- 新增纯 AppKit KML 视图，按位图源坐标裁切背景和按下态，绘制缩放 LCD 与 6 个
+  annunciator，支持外部位图、透明色容差、Scale、鼠标拖入/拖出和 Windows
+  virtual-key Scancode 映射。
+- 文件菜单和 `--kml` 可直接打开主 KML；宿主按相对路径载入 unpacked/packed ROM、
+  应用文本 Patch，并在切换皮肤时更新窗口标题、比例和内容尺寸。
+- LCD 快照 ABI 增加 annunciator 位图；worker 将 contrast 和 annunciator 状态随
+  不可变帧送到主线程，KML 的矩阵输入通过统一 mailbox 进入原版核心。
+- 新增 parser/include/locale、嵌套动作、NoHold，以及核心 annunciator 导出回归。
+
+验证：
+
+- Xcode arm64 Debug 完整构建和测试通过；各测试 target 合计 108 项，0 失败。
+- `./script/build_and_run.sh --verify` 通过。
+- 使用真实 Calypso 50g 皮肤包的 `calypso2k.kml`、PNG、KMI 和 packed ROM 启动；
+  窗口比例、背景、LCD 和按钮位置正确。实体 F6 经 KML Scancode/Map 驱动矩阵后，
+  ROM 画面从内存恢复提示推进到卡数据警告，确认真实皮肤输入链路可用。
+
+结果：
+
+- HP48Emu 已能直接运行 Emu48 的 HP 50g KML 皮肤格式，并复用原脚本的解析、绘制
+  和输入语义。
+
+限制与下一步：
+
+- 当前执行核心仅实现 `Q` 机型，其他机型 KML 虽可解析但会在应用层明确拒绝运行。
+- MenuItem/SysItem 已按原脚本解析和派发；对应的调试器、宏等尚不存在的宿主命令
+  仍需以后逐项接入。显示灰阶与音频也仍由核心后续里程碑补齐。
+
+## 2026-07-19 — 记录 0082 — 使用 Calypso 现代皮肤做兼容验收
+
+目的：
+
+- 使用用户放入 `skins/` 的现代 Emu48 皮肤包作为独立真实样本，复核 KML 兼容路径，
+  避免只对早期或最小测试文件成立。
+
+样本：
+
+- `Calypso-50g-main.zip`，包含 Calypso 2K/4K 两套 KML 与 PNG、共享
+  `keyb4950.kmi`、2MB packed `rom.49g`。
+- 样本覆盖相对 Include/ROM/Bitmap、`Color 0 0 0 0` 透明色、6 个外置
+  annunciator 图块，以及 2K 的 `Scale 3 9` 和 4K 的 `Scale 3 18`。
+
+验证：
+
+- 通过应用的“打开 Emu48 KML 皮肤”面板加载 `calypso2k.kml`；窗口标题、尺寸、
+  背景、LCD、键帽和资源坐标正确。实体 F6 经 `Scancode 117`、`Map 16` 驱动
+  计算器矩阵，ROM 从 `Try To Recover Memory?` 推进到 `Invalid Card Data`。
+- 在同一进程切换到 `calypso4k.kml`；高分辨率位图按 KML Scale 显示为预期窗口
+  大小，LCD 和按钮边界没有偏移。鼠标点击皮肤 F6/OK 后从 `Memory Clear` 进入正常
+  计算器界面，确认视图缩放、鼠标命中和按键释放链路。
+- 压缩包结构完整，两套 KML 均成功解析和运行；未发现需要新增特殊分支的格式差异。
+
+结果：
+
+- `skins/` 中的 Calypso 现代主题已作为 2K/4K 端到端兼容样本通过验收，现有通用
+  KML 实现无需针对该主题修改。

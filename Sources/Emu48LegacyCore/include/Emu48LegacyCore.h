@@ -129,7 +129,8 @@ typedef struct HPEmu48LegacyDisplayState {
     uint8_t headerLines;
     uint8_t mainLines;
     uint8_t menuLines;
-    uint8_t reserved[2];
+    uint8_t annunciators;
+    uint8_t reserved;
 } HPEmu48LegacyDisplayState;
 
 void hpemu48_legacy_probe_reset(void);

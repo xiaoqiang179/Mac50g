@@ -1,0 +1,501 @@
+import AppKit
+import HP48EmuHost
+
+@MainActor
+final class Emu48KMLSkinView: NSView {
+    let skin: Emu48KMLSkin
+    let runtime: Emu48KMLRuntime
+
+    var onMatrixChange: ((Int, Int, Bool) -> Void)?
+    var onMenuItem: ((Int) -> Void)?
+    var onSystemItem: ((Int) -> Void)?
+    var peekMemory: ((UInt32) -> UInt8)?
+
+    private let mainImage: NSImage
+    private let annunciatorImage: NSImage?
+    private var lcdPixels = [UInt8](repeating: 0, count: 131 * 80)
+    private var lcdContrast: UInt8 = 0
+    private var annunciatorStates = [Bool](repeating: false, count: 6)
+    private var pressedKeyCodes: [UInt16: Int] = [:]
+    private var modifierKeyCodes: [UInt16: Int] = [:]
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+
+    init(skin: Emu48KMLSkin) throws {
+        guard let bitmapURL = skin.bitmapURL,
+              let image = NSImage(contentsOf: bitmapURL) else {
+            throw SkinViewError.missingBitmap(skin.bitmapURL?.path)
+        }
+        Self.normalizePixelSize(of: image)
+        self.skin = skin
+        mainImage = Self.applyingColorKey(
+            to: image,
+            color: skin.transparencyColor,
+            tolerance: skin.transparencyTolerance
+        )
+        if let url = skin.display.annunciatorBitmapURL {
+            let image = NSImage(contentsOf: url)
+            if let image { Self.normalizePixelSize(of: image) }
+            annunciatorImage = image
+        } else {
+            annunciatorImage = nil
+        }
+        runtime = Emu48KMLRuntime(skin: skin)
+        super.init(frame: NSRect(
+            x: 0,
+            y: 0,
+            width: max(skin.preferredSize.width, 1),
+            height: max(skin.preferredSize.height, 1)
+        ))
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.clear.cgColor
+        layer?.magnificationFilter = .nearest
+        runtime.onButtonStateChange = { [weak self] _, _ in self?.needsDisplay = true }
+        runtime.onMatrixChange = { [weak self] in self?.onMatrixChange?($0, $1, $2) }
+        runtime.onMenuItem = { [weak self] in self?.onMenuItem?($0) }
+        runtime.onSystemItem = { [weak self] in self?.onSystemItem?($0) }
+        runtime.peekMemory = { [weak self] in self?.peekMemory?($0) ?? 0 }
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(releaseAllInput),
+            name: NSApplication.didResignActiveNotification,
+            object: nil
+        )
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if let window {
+            NotificationCenter.default.removeObserver(
+                self,
+                name: NSWindow.didResignKeyNotification,
+                object: window
+            )
+        }
+        super.viewWillMove(toWindow: newWindow)
+        if let newWindow {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(releaseAllInput),
+                name: NSWindow.didResignKeyNotification,
+                object: newWindow
+            )
+        }
+    }
+
+    func updateLCD(pixels: [UInt8], contrast: UInt8 = 0) {
+        guard pixels.count == lcdPixels.count else { return }
+        lcdPixels = pixels
+        lcdContrast = contrast
+        needsDisplay = true
+    }
+
+    func setAnnunciator(_ id: Int, on: Bool) {
+        guard (1...6).contains(id), annunciatorStates[id - 1] != on else { return }
+        annunciatorStates[id - 1] = on
+        needsDisplay = true
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        for button in skin.buttons {
+            addCursorRect(viewRect(for: button.frame), cursor: .pointingHand)
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        runtime.mouseDown(at: sourcePoint(for: event.locationInWindow))
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        runtime.mouseMoved(
+            to: sourcePoint(for: event.locationInWindow),
+            leftButtonDown: true
+        )
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        runtime.mouseUp(at: sourcePoint(for: event.locationInWindow))
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard !event.isARepeat, pressedKeyCodes[event.keyCode] == nil,
+              let virtualKey = Self.windowsVirtualKey(for: event) else {
+            if !event.isARepeat { super.keyDown(with: event) }
+            return
+        }
+        pressedKeyCodes[event.keyCode] = virtualKey
+        runtime.runScancode(virtualKey, pressed: true)
+    }
+
+    override func keyUp(with event: NSEvent) {
+        guard let virtualKey = pressedKeyCodes.removeValue(forKey: event.keyCode) else {
+            super.keyUp(with: event)
+            return
+        }
+        runtime.runScancode(virtualKey, pressed: false)
+    }
+
+    override func flagsChanged(with event: NSEvent) {
+        guard let mapping = Self.modifierVirtualKey(for: event.keyCode) else {
+            super.flagsChanged(with: event)
+            return
+        }
+        let isPressed = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            .contains(mapping.flag)
+        if isPressed, modifierKeyCodes[event.keyCode] == nil {
+            modifierKeyCodes[event.keyCode] = mapping.virtualKey
+            runtime.runScancode(mapping.virtualKey, pressed: true)
+        } else if !isPressed,
+                  let virtualKey = modifierKeyCodes.removeValue(forKey: event.keyCode) {
+            runtime.runScancode(virtualKey, pressed: false)
+        }
+    }
+
+    @objc private func releaseAllInput() {
+        for virtualKey in pressedKeyCodes.values {
+            runtime.runScancode(virtualKey, pressed: false)
+        }
+        for virtualKey in modifierKeyCodes.values {
+            runtime.runScancode(virtualKey, pressed: false)
+        }
+        pressedKeyCodes.removeAll()
+        modifierKeyCodes.removeAll()
+        runtime.releaseAllButtons()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard skin.background.size.width > 0, skin.background.size.height > 0 else { return }
+        let contentRect = fittedContentRect
+        (skin.transparencyColor == nil ? NSColor.black : NSColor.clear).setFill()
+        bounds.fill()
+        draw(
+            image: mainImage,
+            source: skin.background,
+            destination: contentRect
+        )
+        drawLCD(in: contentRect)
+        drawAnnunciators(in: contentRect)
+        drawPressedButtons(in: contentRect)
+    }
+
+    private var fittedContentRect: NSRect {
+        let sourceSize = skin.background.size
+        let scale = min(
+            bounds.width / CGFloat(max(sourceSize.width, 1)),
+            bounds.height / CGFloat(max(sourceSize.height, 1))
+        )
+        let size = NSSize(
+            width: CGFloat(sourceSize.width) * scale,
+            height: CGFloat(sourceSize.height) * scale
+        )
+        return NSRect(
+            x: bounds.midX - size.width / 2,
+            y: bounds.midY - size.height / 2,
+            width: size.width,
+            height: size.height
+        )
+    }
+
+    private func drawLCD(in contentRect: NSRect) {
+        let display = skin.display
+        let frame = Emu48KMLRect(
+            x: display.origin.x,
+            y: display.origin.y,
+            width: 131 * display.zoomX,
+            height: 80 * display.zoomY
+        )
+        let destination = viewRect(for: frame, contentRect: contentRect)
+        let off = display.colors[Int(lcdContrast) + 32]
+            ?? display.colors[0]
+            ?? Emu48KMLColor(red: 184, green: 199, blue: 153)
+        let on = display.colors[Int(lcdContrast)]
+            ?? display.colors[0]
+            ?? Emu48KMLColor(red: 20, green: 31, blue: 20)
+        nsColor(off).setFill()
+        destination.fill()
+        nsColor(on).setFill()
+        let pixelWidth = destination.width / 131
+        let pixelHeight = destination.height / 80
+        for row in 0..<80 {
+            for column in 0..<131 where lcdPixels[row * 131 + column] != 0 {
+                NSRect(
+                    x: destination.minX + CGFloat(column) * pixelWidth,
+                    y: destination.minY + CGFloat(row) * pixelHeight,
+                    width: ceil(pixelWidth),
+                    height: ceil(pixelHeight)
+                ).fill()
+            }
+        }
+    }
+
+    private func drawAnnunciators(in contentRect: NSRect) {
+        for annunciator in skin.annunciators
+        where annunciatorStates[annunciator.id - 1] {
+            let source = Emu48KMLRect(
+                x: annunciator.downOrigin.x,
+                y: annunciator.downOrigin.y,
+                width: annunciator.frame.size.width,
+                height: annunciator.frame.size.height
+            )
+            draw(
+                image: annunciatorImage ?? mainImage,
+                source: source,
+                destination: viewRect(for: annunciator.frame, contentRect: contentRect)
+            )
+        }
+    }
+
+    private func drawPressedButtons(in contentRect: NSRect) {
+        for index in skin.buttons.indices where runtime.isButtonPressed(at: index) {
+            let button = skin.buttons[index]
+            let destination = viewRect(for: button.frame, contentRect: contentRect)
+            switch button.type {
+            case 0:
+                draw(
+                    image: mainImage,
+                    source: Emu48KMLRect(
+                        x: button.downOrigin.x,
+                        y: button.downOrigin.y,
+                        width: button.frame.size.width,
+                        height: button.frame.size.height
+                    ),
+                    destination: destination
+                )
+            case 1:
+                draw(
+                    image: mainImage,
+                    source: button.frame,
+                    destination: destination.insetBy(dx: 2, dy: 2).offsetBy(dx: 1, dy: 1)
+                )
+                NSColor.black.setStroke()
+                let path = NSBezierPath(rect: destination.insetBy(dx: 0.5, dy: 0.5))
+                path.lineWidth = 1
+                path.stroke()
+            case 2:
+                break
+            case 3:
+                NSColor.white.setFill()
+                destination.fill(using: .difference)
+            case 4:
+                draw(image: mainImage, source: button.frame, destination: destination)
+            case 5:
+                let path = NSBezierPath(ovalIn: destination)
+                NSColor(calibratedWhite: 0, alpha: 0.28).setFill()
+                path.fill()
+                NSColor(calibratedWhite: 1, alpha: 0.38).setStroke()
+                path.lineWidth = max(min(destination.width, destination.height) * 0.06, 1)
+                path.stroke()
+            default:
+                NSColor.black.setFill()
+                destination.fill()
+            }
+        }
+    }
+
+    private func draw(image: NSImage, source: Emu48KMLRect, destination: NSRect) {
+        let imageHeight = image.size.height
+        let sourceRect = NSRect(
+            x: source.origin.x,
+            y: Int(imageHeight) - source.origin.y - source.size.height,
+            width: source.size.width,
+            height: source.size.height
+        )
+        image.draw(
+            in: destination,
+            from: sourceRect,
+            operation: .copy,
+            fraction: 1,
+            respectFlipped: true,
+            hints: [.interpolation: NSImageInterpolation.none.rawValue]
+        )
+    }
+
+    private func viewRect(
+        for source: Emu48KMLRect,
+        contentRect: NSRect? = nil
+    ) -> NSRect {
+        let contentRect = contentRect ?? fittedContentRect
+        let scale = contentRect.width / CGFloat(max(skin.background.size.width, 1))
+        return NSRect(
+            x: contentRect.minX + CGFloat(source.origin.x - skin.background.origin.x) * scale,
+            y: contentRect.minY + CGFloat(source.origin.y - skin.background.origin.y) * scale,
+            width: CGFloat(source.size.width) * scale,
+            height: CGFloat(source.size.height) * scale
+        )
+    }
+
+    private func sourcePoint(for windowPoint: NSPoint) -> Emu48KMLPoint {
+        let point = convert(windowPoint, from: nil)
+        let contentRect = fittedContentRect
+        let scale = contentRect.width / CGFloat(max(skin.background.size.width, 1))
+        return Emu48KMLPoint(
+            x: Int((point.x - contentRect.minX) / scale) + skin.background.origin.x,
+            y: Int((point.y - contentRect.minY) / scale) + skin.background.origin.y
+        )
+    }
+
+    private func nsColor(_ color: Emu48KMLColor) -> NSColor {
+        NSColor(
+            calibratedRed: CGFloat(color.red) / 255,
+            green: CGFloat(color.green) / 255,
+            blue: CGFloat(color.blue) / 255,
+            alpha: 1
+        )
+    }
+
+    private static func normalizePixelSize(of image: NSImage) {
+        guard let representation = image.representations.max(by: {
+            $0.pixelsWide * $0.pixelsHigh < $1.pixelsWide * $1.pixelsHigh
+        }), representation.pixelsWide > 0, representation.pixelsHigh > 0 else { return }
+        image.size = NSSize(width: representation.pixelsWide, height: representation.pixelsHigh)
+    }
+
+    private static func applyingColorKey(
+        to image: NSImage,
+        color: Emu48KMLColor?,
+        tolerance: Int
+    ) -> NSImage {
+        var proposedRect = NSRect(origin: .zero, size: image.size)
+        guard let color,
+              let source = image.cgImage(
+                forProposedRect: &proposedRect,
+                context: nil,
+                hints: nil
+              ),
+              let context = CGContext(
+                data: nil,
+                width: source.width,
+                height: source.height,
+                bitsPerComponent: 8,
+                bytesPerRow: source.width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue |
+                    CGBitmapInfo.byteOrder32Big.rawValue
+              ), let data = context.data else { return image }
+        context.draw(
+            source,
+            in: CGRect(x: 0, y: 0, width: source.width, height: source.height)
+        )
+        let bytes = data.bindMemory(
+            to: UInt8.self,
+            capacity: source.width * source.height * 4
+        )
+        let allowed = UInt8(clamping: max(tolerance, 0))
+        func isClose(_ value: UInt8, _ target: UInt8) -> Bool {
+            abs(Int(value) - Int(target)) <= Int(allowed)
+        }
+        for offset in stride(
+            from: 0,
+            to: source.width * source.height * 4,
+            by: 4
+        ) where isClose(bytes[offset], color.red) &&
+            isClose(bytes[offset + 1], color.green) &&
+            isClose(bytes[offset + 2], color.blue) {
+            bytes[offset] = 0
+            bytes[offset + 1] = 0
+            bytes[offset + 2] = 0
+            bytes[offset + 3] = 0
+        }
+        guard let keyedImage = context.makeImage() else { return image }
+        return NSImage(cgImage: keyedImage, size: image.size)
+    }
+
+    private static func windowsVirtualKey(for event: NSEvent) -> Int? {
+        switch event.keyCode {
+        case 122: return 0x70
+        case 120: return 0x71
+        case 99: return 0x72
+        case 118: return 0x73
+        case 96: return 0x74
+        case 97: return 0x75
+        case 98: return 0x76
+        case 100: return 0x77
+        case 101: return 0x78
+        case 109: return 0x79
+        case 103: return 0x7A
+        case 111: return 0x7B
+        case 36, 76: return 0x0D
+        case 48: return 0x09
+        case 49: return 0x20
+        case 51: return 0x08
+        case 53: return 0x1B
+        case 71: return 0x0C
+        case 115: return 0x24
+        case 119: return 0x23
+        case 116: return 0x21
+        case 121: return 0x22
+        case 117: return 0x2E
+        case 123: return 0x25
+        case 124: return 0x27
+        case 125: return 0x28
+        case 126: return 0x26
+        case 41: return 0xBA
+        case 24, 81: return 0xBB
+        case 43: return 0xBC
+        case 27: return 0xBD
+        case 47: return 0xBE
+        case 44: return 0xBF
+        case 50: return 0xC0
+        case 33: return 0xDB
+        case 42: return 0xDC
+        case 30: return 0xDD
+        case 39: return 0xDE
+        case 82: return 0x60
+        case 83: return 0x61
+        case 84: return 0x62
+        case 85: return 0x63
+        case 86: return 0x64
+        case 87: return 0x65
+        case 88: return 0x66
+        case 89: return 0x67
+        case 91: return 0x68
+        case 92: return 0x69
+        case 65: return 0x6E
+        case 67: return 0x6A
+        case 69: return 0x6B
+        case 75: return 0x6F
+        case 78: return 0x6D
+        default:
+            guard let character = event.charactersIgnoringModifiers?.uppercased().first,
+                  let ascii = character.asciiValue else { return nil }
+            return Int(ascii)
+        }
+    }
+
+    private static func modifierVirtualKey(
+        for keyCode: UInt16
+    ) -> (virtualKey: Int, flag: NSEvent.ModifierFlags)? {
+        switch keyCode {
+        case 56, 60: return (0x10, .shift)
+        case 59, 62: return (0x11, .control)
+        case 58, 61: return (0x12, .option)
+        case 55, 54: return (0x5B, .command)
+        case 57: return (0x14, .capsLock)
+        default: return nil
+        }
+    }
+}
+
+private enum SkinViewError: LocalizedError {
+    case missingBitmap(String?)
+
+    var errorDescription: String? {
+        switch self {
+        case .missingBitmap(let path):
+            return path.map { "Cannot load the KML bitmap at \($0)." }
+                ?? "The KML Global block does not declare a Bitmap."
+        }
+    }
+}

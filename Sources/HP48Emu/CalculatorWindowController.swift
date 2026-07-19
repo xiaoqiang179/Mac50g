@@ -18,6 +18,21 @@ final class CalculatorWindowController: NSWindowController {
         window.contentViewController = calculatorViewController
         window.center()
         window.setFrameAutosaveName("HP48EmuCalculatorWindow")
+        calculatorViewController.onSkinChange = { [weak window] size, title in
+            guard let window else { return }
+            let contentSize = NSSize(
+                width: max(CGFloat(size.width), 320),
+                height: max(CGFloat(size.height), 320)
+            )
+            window.title = "HP48Emu — \(title)"
+            window.contentAspectRatio = contentSize
+            window.contentMinSize = NSSize(
+                width: min(contentSize.width, 420),
+                height: min(contentSize.height, 420)
+            )
+            window.setContentSize(contentSize)
+            window.center()
+        }
 
         super.init(window: window)
         shouldCascadeWindows = false
@@ -32,8 +47,16 @@ final class CalculatorWindowController: NSWindowController {
         calculatorViewController.chooseAndLoadROM()
     }
 
+    func chooseAndLoadKML() {
+        calculatorViewController.chooseAndLoadKML()
+    }
+
     func loadROM(at url: URL) {
         calculatorViewController.loadROM(at: url)
+    }
+
+    func loadKML(at url: URL) {
+        calculatorViewController.loadKML(at: url)
     }
 
     func stopEmulation() {

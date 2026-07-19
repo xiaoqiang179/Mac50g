@@ -257,7 +257,8 @@ HP50g 银行化 ROM 取指和单指令执行边界已经完成。接下来按以
     拖回、释放和辅助功能操作；F1–F6、应用/方向区及 7×5 主键区均已可见，
     Alpha 和左右 Shift 也已使用独立主色。`HP50gKey` 后台定义和参数化矩阵基线
     已覆盖完整 51 键；Mac 实体键另已接入 F1–F6、方向、Delete→Backspace、
-    Space 和 Tab→NXT。键帽副功能图例、原机皮肤和音频播放尚未完成。
+    Space 和 Tab→NXT。固定 AppKit 键盘的键帽副功能图例和音频播放尚未完成；
+    Emu48 KML 皮肤兼容路径见第 18 项。
 16. **部分完成，仍阻塞运行正确性：** Timer1/Timer2 已按 Emu48 的 Q 型规则接通
     确定性计数、控制寄存器、SRQ/中断和真实 ROM 分支基线；Q 型 P1/P2 的
     128KB backing、卡状态和基础映射也已接通，BS 读写锁存已能选择两个 ROM
@@ -271,9 +272,17 @@ HP50g 银行化 ROM 取指和单指令执行边界已经完成。接下来按以
     副作用输出 131×80 单色 frame；worker 已按 50ms 状态节奏复制不可变帧，
     AppKit `LCDView` 已能显示真实 ROM main/menu 内容。d0 overlay 连续两页已按
     I/O 之外最高优先级接入读写总线，header 已按 34-nibble 行和 offset 裁剪合成
-    到帧顶部；显示时序、灰阶和 annunciator 仍未完成。
-18. **待开始：** 扩展原 Emu48 与移植内核的指令/内存/周期差分测试，并保留全部
+    到帧顶部；KML 视图已能读取并绘制 6 个 annunciator 状态；显示时序和灰阶仍未完成。
+18. **已完成：** Emu48 KML 皮肤系统首个完整兼容路径。已迁移原版 token、
+    Include/Locale、Global/Lcd/Annunciator/Button/Scancode 块和嵌套动作解释器，
+    保留按钮命中、NoHold/Virtual、Map、Press/Release、IfFlag/IfPressed/IfMem、
+    MenuItem/SysItem 与键盘映射语义；AppKit 视图按原始位图坐标绘制背景、LCD、
+    annunciator 和按下态，并支持透明色容差与 Scale。宿主可从 KML 加载相对路径
+    ROM、文本 Patch 和资源，菜单及 `--kml` 均可打开皮肤。已用 Calypso 2K 的
+    `calypso2k.kml`、PNG、KMI 和 packed ROM 实机验证渲染及 F6 矩阵输入。当前
+    运行内核仍仅支持 `Q` 机型；其他机型皮肤可解析但不会启动。
+19. **待开始：** 扩展原 Emu48 与移植内核的指令/内存/周期差分测试，并保留全部
     现有测试和真实 ROM 启动轨迹作为回归基线。
-19. **并行核对：** 盘点复制与派生文件、保留 GPL-2.0-or-later 声明；机械导入
+20. **并行核对：** 盘点复制与派生文件、保留 GPL-2.0-or-later 声明；机械导入
     提交必须包含 `COPYING`、`NOTICE`，并形成发布时源码提供和第三方许可清单。
-20. **待开始：** 差分跟踪格式。
+21. **待开始：** 差分跟踪格式。
