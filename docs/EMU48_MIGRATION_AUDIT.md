@@ -1,0 +1,240 @@
+# Emu48 功能迁移盘点
+
+最后更新：2026-07-19
+
+## 1. 盘点目的与口径
+
+本文按用户可见功能、模拟器设备行为和开发工具三个层面，盘点 Emu48 Plus 到
+HP48Emu 的迁移状态，并明确后续应继续迁移、应使用 macOS 原生能力重写，以及
+可以不直接迁移的部分。
+
+状态定义：
+
+- **已完成：** 已进入实际应用运行路径，并有自动测试或真实 ROM/皮肤验收。
+- **部分完成：** 已有底层实现或单一机型路径，但尚缺重要行为、宿主接线或验收。
+- **未开始：** 当前应用和公开核心边界均未提供对应工作流。
+- **不直接迁移：** 需求仍可能保留，但 Win32 实现不应复制到 macOS。
+
+本次盘点以 `main` 的 `bbe762e` 为已提交基线，同时参考盘点时可见的工作区改动。
+未提交代码一律记为“进行中”，不能仅因文件已经出现就标记完成。
+
+## 2. 当前架构事实
+
+当前 macOS 应用实际依赖 `Emu48LegacyCore` 和 `HP48EmuHost`，并不依赖实验性的
+`HPEmuCore`：
+
+```text
+HP48Emu AppKit App
+        |
+        +-- Emu48LegacyCore  <- 当前真实运行核心
+        +-- HP48EmuHost      <- KML、状态文件等宿主能力
+
+HPEmuCore                    <- 早期原生重写实验，仅由测试 target 使用
+```
+
+`Emu48LegacyCore` 已机械导入完整的 Emu48 `Opcodes`、`Fetch` 和 `Ops`，再以
+macOS 可编译的内存、Timer、Flash、键盘和显示边界逐步替换平台依赖。相比重新在
+`HPEmuCore` 逐条实现 Saturn opcode，这条路径已经成为可运行产品的事实基础。
+
+建议后续只保留一条运行核心路线：以 `Emu48LegacyCore` 为行为来源，通过稳定 C ABI
+封装并逐步消除全局状态；`HPEmuCore` 降级为实验/对照 target，或最终合并为统一门面。
+在架构决策落定前，不应继续同时扩展两套 CPU 实现。
+
+## 3. 功能迁移矩阵
+
+| 功能域 | Emu48 能力 | HP48Emu 当前状态 | 结论 |
+| --- | --- | --- | --- |
+| Saturn CPU | 完整取指、解码、执行、周期和中断边界 | 原版完整分派已进入实际运行核心，真实 HP 50g ROM 可执行 | 已完成主体，不再重复重写 |
+| HP 50g MMU | ROM 银行、RAM、P0/P1/P2、BS、卡状态 | Q 型 ROM 视图、端口优先级、写保护、Bank-FF 和卡状态已接通 | 基本完成，需扩大差分测试 |
+| Flash | Intel ID/CFI、编程、缓冲写、擦除、锁和挂起 | I28F160 WSM 与 Flash window 已实现，Flash 内容进入存储快照 | 基本完成，仍缺完整 WSM 瞬态恢复 |
+| Timer 与中断 | Timer1/2、SRQ、WKE、关机、RTC | 确定性计数、中断、SHUTDOWN 和 Timer 唤醒已实现 | 部分完成 |
+| LCD | main/menu、header、annunciator、对比度、灰阶 | 131×80 单色帧、d0 header、对比度和 6 个 annunciator 已输出 | 部分完成，缺灰阶和扫描时序 |
+| 键盘 | 矩阵、ON、鼠标、实体键、KML 映射 | HP 50g 51 键、Mac 键盘、鼠标、ON 唤醒和 KML 输入已接通 | 基本完成 |
+| KML | 皮肤资源、Include、Locale、脚本、缩放和宿主命令 | Q 型解析、绘制和输入主路径已通过 Calypso 2K/4K 验收 | 部分完成，宿主命令未全部接线 |
+| 状态保存 | 完整 CHIPSET、端口、文档、备份和断点状态 | 已按 ROM 保存 Flash/P0/P1/P2；完整运行状态恢复正在开发 | 部分完成 |
+| 声音 | OUT 电平、BEEP2、波形输出和设备设置 | 核心已有电平边沿；宿主音频输出处于未提交开发状态 | 部分完成 |
+| 原生应用 UI | 文档、编辑、视图、工具和设置菜单 | 当前主要提供打开 ROM/KML、LCD、键盘和基础窗口 | 部分完成 |
+| HP 对象与栈 | 对象导入导出、栈复制粘贴、RPL 对象处理 | 尚无用户工作流 | 未开始 |
+| 卡镜像 | Port2 文件映射、共享、写保护和 CRC | Q 型内部 backing 已有；外部镜像管理 UI/API 尚无 | 未开始 |
+| 宏 | 录制、播放、停止、实时或固定速度 | 尚无 | 未开始 |
+| 通信 | 串口、红外、UDP、红外打印 | 尚无 | 未开始 |
+| 调试器 | 反汇编、断点、单步、跟踪、Profiler、寄存器/内存/RPL | 只有测试/遥测所需的状态和内存探针，没有工具窗口 | 未开始 |
+| 其他机型 | `2/6/A/E/G/P/S/X` 多种硬件配置 | 只允许运行 `Q + Class 50`；其他 KML 会被拒绝 | 未开始 |
+
+## 4. 已完成或可作为稳定基础的部分
+
+### 4.1 CPU 和基本运行链路
+
+- 原版 Saturn opcode 跳表已进入 `Emu48LegacyCore`，不再受早期 `HPEmuCore`
+  只实现少量 opcode 的限制。
+- 真实 ROM 已覆盖启动控制流、内存配置、Timer 分支、第一次 SHUTDOWN/WKE、键盘和
+  LCD 输出。
+- worker 在后台串行驱动核心，以 Q 型 6,045,696 cycles/s 做墙钟节流，并把不可变
+  状态快照发布到主线程。
+
+### 4.2 Q 型内存、Flash 和持久存储
+
+- P0、P1、P2、BS、ROM 银行视图、卡存在/写保护和映射优先级已有回归测试。
+- I28F160 已支持 array、ID、CFI、状态读取、byte program、buffered program、
+  block/chip erase、suspend/resume 和锁状态语义。
+- 宿主状态文件按 ROM SHA-256 隔离，验证 payload 完整性并使用原子写入。
+- 已提交版本能跨进程保存 Flash 和三个端口，避免每次启动重复清空内存。
+
+### 4.3 输入、显示和皮肤
+
+- 完整 HP 50g 51 键矩阵已接通屏幕按键、实体键盘和 KML 矩阵输入。
+- LCD 已合成 main、menu 和连续两页 d0 header，并输出对比度和 annunciator 状态。
+- KML 支持 Windows-1252、Include、Locale、相对 ROM/Bitmap/Patch、透明色、Scale、
+  Scancode、NoHold/Virtual、Map、Press/Release、IfFlag/IfPressed/IfMem 等行为。
+
+## 5. 必须继续迁移的运行正确性
+
+### 5.1 补齐 Q 型 Apple/Saturnator BUSCC
+
+当前 `Sources/Emu48LegacyCore/Legacy/Apple.c` 只接入了启动和已命中路径的一部分。
+原版中仍需按功能分组迁移并建立差分测试：
+
+- `0x00`、`0x03`、`0x04`：RPL2/FALSE/DOFALSE。
+- `0x06`、`0x07`、`0x08`：MOVEDOWN、MOVEUP、CREATETEMP。
+- `0x40`、`0x42`：基础内存配置和 Flash 写辅助。
+- `0x56`：OUTBYT。
+- `0x80`～`0x8A`：寄存器间 64 位移动、加减乘除、取模、取反、移位和异或。
+- `F1`～`F7` 用户字段相关分派及失败边界。
+
+上游明确标注为 KEYDN、doslow、native、remote、SD、data-streamer、ARM 等兼容
+no-op 的 selector，应保持原版的指令消费长度和状态副作用，不应虚构额外功能。
+
+### 5.2 完成稳定、可升级的精确状态格式
+
+已提交的 v1 状态只保存 Flash 和 P0/P1/P2。盘点时工作区中的 v2 尝试开始保存整个
+`CHIPSET`，可以恢复更多 CPU/MMU/I/O 状态，但不应直接作为长期格式定稿：
+
+- `sizeof(CHIPSET)` 绑定编译器 ABI、字段对齐和未来结构变更。
+- Timer1 phase、Timer2 cycle remainder 尚未作为持久字段恢复。
+- Flash WSM 的 read/write state、缓冲区、锁状态等瞬态没有完整编码。
+- 音频边沿队列和宿主运行节奏不属于 `CHIPSET`。
+- 窗口位置等宿主字段不应混进核心 CPU 状态块。
+
+正式格式建议使用显式小端分块：
+
+```text
+Envelope
+  CORE  CPU 寄存器、PC、返回栈、周期、中断状态
+  MMU   IOC/P0/BS/P1/P2 配置、Bank-FF、卡状态
+  TIMR  T1/T2、控制寄存器、phase/remainder、WKE/SRQ
+  DISP  显示寄存器、d0 header、contrast、annunciator
+  FSTA  Flash WSM 瞬态和锁状态
+  STOR  Flash、P0、P1、P2 内容
+```
+
+每块必须有版本和长度；恢复前完整验证，全部成功后再事务式提交。
+
+### 5.3 运行生命周期、显示和声音
+
+- 监听 macOS system sleep/wake，暂停墙钟节流并在唤醒后重新建立时间基准。
+- 补 RTC/系统时间语义和长时间时序测试。
+- 实现灰阶帧累积和显示扫描时序，而不只按 50ms 抽取单色显存。
+- 将 OUT/BEEP2 边沿接到 CoreAudio 或 AVAudioEngine，处理静音、音量、欠载和设备切换。
+- 增加定期自动保存和异常退出后的安全恢复；正常退出保存不能替代崩溃恢复。
+
+## 6. 需要新增的用户工作流
+
+### 6.1 文档、备份和最近文件
+
+- New、Open、Save、Save As、Close。
+- 显式 Save Backup、Restore Backup、Delete Backup。
+- 最近文档、上次文档恢复、损坏状态诊断。
+- 当前自动状态文件可以作为内部恢复层，但不能代替用户可管理的文档格式。
+
+### 6.2 对象、栈、剪贴板和拖放
+
+- HP48/49 对象头识别、Load Object、Save Object。
+- RPL 对象大小、临时对象分配、栈 Push/Pick/Replace。
+- Copy Stack、Paste Stack、Copy Screen。
+- Finder 拖入对象、ROM、KML、状态文件和卡镜像；按类型路由并给出错误诊断。
+
+### 6.3 卡镜像和宏
+
+- 外部 Port2/存储卡镜像挂载、卸载、共享、只读和 CRC 校验。
+- 键盘宏录制、播放、停止，以及真实时间/固定间隔速度设置。
+- KML `MenuItem`/`SysItem` 目前只有回调边界，应在相应宿主命令存在后逐项接入。
+
+### 6.4 设置与输出
+
+- 声音、音量、模拟速度、键盘映射、启动行为和皮肤设置。
+- 截图、复制屏幕和打印；KML `Print` 等 token 需要映射到实际宿主能力。
+- 使用 `NSDocumentController`、`UserDefaults`、`NSPasteboard`、拖放 API 和系统打印
+  面板实现，不复制 Windows Registry 和消息循环。
+
+## 7. 通信和调试器
+
+### 7.1 通信与外设
+
+- 串口抽象、baud/break/TX/RX 和 USRQ。
+- 红外收发与红外打印。
+- UDP 传输或面向现代环境的网络后端。
+- 低电池输入应设计成可配置的模拟硬件状态；是否跟随 Mac 电池需要单独产品决策。
+
+### 7.2 调试器和专家工具
+
+- Run、Break、Run to Cursor、Step Into/Over/Out。
+- 代码、寄存器、MMU、内存、栈、RPL 对象和杂项状态视图。
+- 普通、NOP3、CODE Object、RPL 断点，以及断点持久化。
+- 反汇编器的 HP/Class mnemonic、符号文件和地址查找。
+- Last Instructions、trace、Profiler、write-only register 和中断信息。
+- 内存查找、导入、导出及物理/逻辑映射切换。
+
+这些工具应通过新的只读快照和受控调试命令 C ABI 工作，AppKit 窗口不得直接访问
+全局 `Chipset`。
+
+## 8. 其他机型
+
+Emu48 Plus 接受的模型码为 `26AEGPQSX`：
+
+| 模型码 | 机型 |
+| --- | --- |
+| `6` | HP38G 64KB 版本 |
+| `A` | HP38G |
+| `E` | HP39/40G |
+| `S` | HP48SX |
+| `G` | HP48GX |
+| `X` | HP49G |
+| `P` | HP39G+ |
+| `2` | HP48gII |
+| `Q` | HP49g+/HP50g 系列；`Class 50` 区分当前 HP 50g 配置 |
+
+当前只验收 `Q + Class 50`。其他机型必须分别提供设备 profile、内存尺寸与映射、
+端口/Flash/IR 差异、显示高度、键盘矩阵、合法 ROM 导入和启动回归，不能只解除
+KML 层的拒绝检查。
+
+## 9. 不直接迁移的 Win32 实现
+
+以下文件承载的需求可能保留，但实现应由 macOS 框架替换：
+
+| Win32 实现 | macOS 处理方式 |
+| --- | --- |
+| GDI bitmap、窗口消息、资源对话框 | AppKit/Core Graphics |
+| `waveOut`、声音设备枚举 | CoreAudio/AVAudioEngine |
+| Registry、私有 INI、Win32 MRU | `UserDefaults`、`NSDocumentController` |
+| Win32 COM port | 独立串口后端或 POSIX I/O |
+| 自带 BMP/PNG/GIF 解码 | `NSImage`/ImageIO |
+| Win32 文件映射和对话框 | `Data`/mmap、`NSOpenPanel`/`NSSavePanel` |
+| DDE、`EMU48DLL`、`DEBUGDLL` | 默认不迁移；有明确兼容需求时另设原生自动化 API |
+
+DDE 和 Windows DLL 嵌入不是计算器兼容性的必要组成部分。若未来需要自动化，优先
+设计 CLI、URL Scheme、XPC 或明确版本的本地协议。
+
+## 10. 建议实施顺序
+
+1. **P0：统一核心路线。** 停止双核心扩展，确定 `Emu48LegacyCore` 的长期 C ABI
+   和全局状态实例化方案。
+2. **P0：补齐 Q 型 BUSCC。** 按 RPL/内存、Flash、64 位 ALU 分组迁移，并建立
+   原版差分轨迹。
+3. **P1：完成版本化精确状态。** 使用显式分块替代原始 `CHIPSET` dump。
+4. **P1：完成运行体验。** system sleep/wake、RTC、灰阶和实际音频输出。
+5. **P2：补产品工作流。** 文档、对象、栈、剪贴板、拖放、截图、卡镜像、宏、设置。
+6. **P3：通信和调试器。** 串口/红外/UDP，以及反汇编、断点、trace 和专家窗口。
+7. **P4：扩展其他机型。** 每个 profile 单独通过启动、输入、状态和持久化验收。
+
+任何项目只有进入实际 AppKit 菜单/响应链或稳定 C ABI，并通过对应自动测试或真实
+样本验收后，才能从“部分完成”改为“已完成”。
