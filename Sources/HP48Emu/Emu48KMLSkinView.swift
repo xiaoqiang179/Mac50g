@@ -49,7 +49,7 @@ final class Emu48KMLSkinView: NSView {
             height: max(skin.preferredSize.height, 1)
         ))
         wantsLayer = true
-        layer?.backgroundColor = NSColor.clear.cgColor
+        layer?.backgroundColor = NSColor.black.cgColor
         layer?.magnificationFilter = .nearest
         runtime.onButtonStateChange = { [weak self] _, _ in self?.needsDisplay = true }
         runtime.onMatrixChange = { [weak self] in self?.onMatrixChange?($0, $1, $2) }
@@ -178,7 +178,7 @@ final class Emu48KMLSkinView: NSView {
         super.draw(dirtyRect)
         guard skin.background.size.width > 0, skin.background.size.height > 0 else { return }
         let contentRect = fittedContentRect
-        (skin.transparencyColor == nil ? NSColor.black : NSColor.clear).setFill()
+        NSColor.black.setFill()
         bounds.fill()
         draw(
             image: mainImage,

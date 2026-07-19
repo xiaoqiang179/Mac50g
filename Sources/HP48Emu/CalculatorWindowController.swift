@@ -14,6 +14,8 @@ final class CalculatorWindowController: NSWindowController {
             defer: false
         )
         window.title = "HP48Emu — HP 50g"
+        window.isOpaque = true
+        window.backgroundColor = .black
         window.contentMinSize = NSSize(width: 460, height: 880)
         window.contentViewController = calculatorViewController
         window.center()

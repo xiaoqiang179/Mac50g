@@ -204,10 +204,11 @@ final class CalculatorViewController: NSViewController {
         skinView?.runtime.releaseAllButtons()
         skinView?.removeFromSuperview()
         skinView = newSkinView
-        defaultStack?.isHidden = true
-        view.layer?.backgroundColor = NSColor.clear.cgColor
-        view.window?.isOpaque = false
-        view.window?.backgroundColor = .clear
+        defaultStack?.removeFromSuperview()
+        defaultStack = nil
+        view.layer?.backgroundColor = NSColor.black.cgColor
+        view.window?.isOpaque = true
+        view.window?.backgroundColor = .black
         newSkinView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(newSkinView)
         NSLayoutConstraint.activate([
