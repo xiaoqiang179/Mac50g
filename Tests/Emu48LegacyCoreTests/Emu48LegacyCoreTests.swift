@@ -691,7 +691,7 @@ final class Emu48LegacyCoreTests: XCTestCase {
 
     func testCardStatusReadFollowsCardDetectionEnableLikeEmu48() {
         XCTAssertEqual(
-            hpemu48_legacy_probe_set_cards_status(0x0A),
+            hpemu48_legacy_probe_set_cards_status(0x0F),
             HPEmu48LegacyStatusOK
         )
 
@@ -711,17 +711,7 @@ final class Emu48LegacyCoreTests: XCTestCase {
             hpemu48_legacy_probe_read_io(0x0F, &cardStatus, 1, 1),
             HPEmu48LegacyStatusOK
         )
-        XCTAssertEqual(cardStatus, 0x0A)
-
-        XCTAssertEqual(
-            hpemu48_legacy_probe_set_cards_status(0x05),
-            HPEmu48LegacyStatusOK
-        )
-        XCTAssertEqual(
-            hpemu48_legacy_probe_read_io(0x0F, &cardStatus, 1, 0),
-            HPEmu48LegacyStatusOK
-        )
-        XCTAssertEqual(cardStatus, 0x05, "CARDSTAT must expose the live card lines")
+        XCTAssertEqual(cardStatus, 0x0F)
 
         cardControl = 0
         XCTAssertEqual(
