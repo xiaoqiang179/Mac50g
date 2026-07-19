@@ -54,6 +54,22 @@ static void hpemu48_write_u64_le(BYTE *destination, uint64_t value) {
     }
 }
 
+static uint32_t hpemu48_read_u32_le(const BYTE *source) {
+    uint32_t value = 0;
+    for (size_t index = 0; index < 4; ++index) {
+        value |= (uint32_t)source[index] << (index * 8);
+    }
+    return value;
+}
+
+static uint64_t hpemu48_read_u64_le(const BYTE *source) {
+    uint64_t value = 0;
+    for (size_t index = 0; index < 8; ++index) {
+        value |= (uint64_t)source[index] << (index * 8);
+    }
+    return value;
+}
+
 static void hpemu48_pack_nibbles(
     BYTE *destination,
     const BYTE *nibbles,
@@ -62,6 +78,17 @@ static void hpemu48_pack_nibbles(
     for (size_t index = 0; index < nibbleCount; index += 2) {
         destination[index / 2] =
             (BYTE)(nibbles[index] | (nibbles[index + 1] << 4));
+    }
+}
+
+static void hpemu48_unpack_nibbles(
+    BYTE *destination,
+    const BYTE *packedBytes,
+    size_t byteCount
+) {
+    for (size_t index = 0; index < byteCount; ++index) {
+        destination[index * 2] = packedBytes[index] & 0x0F;
+        destination[index * 2 + 1] = packedBytes[index] >> 4;
     }
 }
 
@@ -276,6 +303,69 @@ HPEmu48LegacyStatus hpemu48_legacy_copy_storage_snapshot(
     hpemu48_pack_nibbles(cursor, gPort1, HPEmu48Port1NibbleCount);
     cursor += port1ByteCount;
     hpemu48_pack_nibbles(cursor, gPort2, HPEmu48Port2NibbleCount);
+    return HPEmu48LegacyStatusOK;
+}
+
+HPEmu48LegacyStatus hpemu48_legacy_restore_storage_snapshot(
+    const uint8_t *source,
+    size_t count
+) {
+    if (gROM == NULL || gROMNibbleCount == 0) {
+        return HPEmu48LegacyStatusROMNotLoaded;
+    }
+    if (source == NULL || count < HPEmu48StorageSnapshotHeaderSize ||
+        hpemu48_legacy_storage_snapshot_size() == 0) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+
+    const uint32_t expectedFlashBytes = (uint32_t)(gROMNibbleCount / 2);
+    const uint32_t expectedPort0Bytes = HPEmu48Port0NibbleCount / 2;
+    const uint32_t expectedPort1Bytes = HPEmu48Port1NibbleCount / 2;
+    const uint32_t expectedPort2Bytes = HPEmu48Port2NibbleCount / 2;
+    if (memcmp(source, gStorageSnapshotMagic, sizeof(gStorageSnapshotMagic)) != 0 ||
+        hpemu48_read_u32_le(source + 8) != HPEmu48StorageSnapshotVersion ||
+        hpemu48_read_u32_le(source + 12) != (uint32_t)'Q' ||
+        hpemu48_read_u64_le(source + 16) != gROMIdentity ||
+        hpemu48_read_u32_le(source + 24) != expectedFlashBytes ||
+        hpemu48_read_u32_le(source + 28) != expectedPort0Bytes ||
+        hpemu48_read_u32_le(source + 32) != expectedPort1Bytes ||
+        hpemu48_read_u32_le(source + 36) != expectedPort2Bytes ||
+        count != hpemu48_legacy_storage_snapshot_size()) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+
+    BYTE *restoredROM = malloc(gROMNibbleCount);
+    BYTE *restoredPort0 = malloc(HPEmu48Port0NibbleCount);
+    BYTE *restoredPort1 = malloc(HPEmu48Port1NibbleCount);
+    BYTE *restoredPort2 = malloc(HPEmu48Port2NibbleCount);
+    if (restoredROM == NULL || restoredPort0 == NULL || restoredPort1 == NULL ||
+        restoredPort2 == NULL) {
+        free(restoredROM);
+        free(restoredPort0);
+        free(restoredPort1);
+        free(restoredPort2);
+        return HPEmu48LegacyStatusOutOfMemory;
+    }
+
+    const BYTE *cursor = source + HPEmu48StorageSnapshotHeaderSize;
+    hpemu48_unpack_nibbles(restoredROM, cursor, expectedFlashBytes);
+    cursor += expectedFlashBytes;
+    hpemu48_unpack_nibbles(restoredPort0, cursor, expectedPort0Bytes);
+    cursor += expectedPort0Bytes;
+    hpemu48_unpack_nibbles(restoredPort1, cursor, expectedPort1Bytes);
+    cursor += expectedPort1Bytes;
+    hpemu48_unpack_nibbles(restoredPort2, cursor, expectedPort2Bytes);
+
+    free(gROM);
+    free(gPort0);
+    free(gPort1);
+    free(gPort2);
+    gROM = restoredROM;
+    gPort0 = restoredPort0;
+    gPort1 = restoredPort1;
+    gPort2 = restoredPort2;
+    hpemu48_legacy_flash_init(gROM, gROMNibbleCount);
+    hpemu48_legacy_probe_reset();
     return HPEmu48LegacyStatusOK;
 }
 

@@ -146,6 +146,10 @@ HPEmu48LegacyStatus hpemu48_legacy_copy_storage_snapshot(
     size_t capacity,
     size_t *written
 );
+HPEmu48LegacyStatus hpemu48_legacy_restore_storage_snapshot(
+    const uint8_t *source,
+    size_t count
+);
 HPEmu48LegacyStatus hpemu48_legacy_step(HPEmu48LegacyStepResult *result);
 HPEmu48LegacyStatus hpemu48_legacy_idle(
     uint64_t deviceCycleDelta,
