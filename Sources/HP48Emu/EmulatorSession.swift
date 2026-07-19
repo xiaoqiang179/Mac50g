@@ -1,5 +1,11 @@
 import Emu48LegacyCore
 import Foundation
+import OSLog
+
+private let emulatorLogger = Logger(
+    subsystem: "com.sunyongqiang.HP48Emu",
+    category: "EmulatorCore"
+)
 
 struct EmulatorRuntimeStatus: Sendable {
     let programCounter: UInt32
@@ -86,7 +92,7 @@ private final class Emu48Worker: @unchecked Sendable {
 
     func loadROM(_ data: Data) -> HPEmu48LegacyStatus {
         stop()
-        return queue.sync {
+        let status = queue.sync {
             data.withUnsafeBytes { rawBuffer in
                 hpemu48_legacy_load_packed_rom(
                     rawBuffer.bindMemory(to: UInt8.self).baseAddress,
@@ -94,6 +100,10 @@ private final class Emu48Worker: @unchecked Sendable {
                 )
             }
         }
+        emulatorLogger.info(
+            "ROM load bytes=\(data.count, privacy: .public) status=\(status.rawValue, privacy: .public)"
+        )
+        return status
     }
 
     func unloadROM() {
@@ -141,6 +151,11 @@ private final class Emu48Worker: @unchecked Sendable {
         var sleeping = state.shutdown != 0
         var idleHostTime = pacingHostStart
         var idleCycleFraction = 0.0
+        var diagnostics = RuntimeDiagnostics(startTime: pacingHostStart)
+
+        emulatorLogger.info(
+            "core start pc=0x\(String(state.programCounter, radix: 16, uppercase: true), privacy: .public) cycles=\(state.cycles, privacy: .public) shutdown=\(sleeping, privacy: .public)"
+        )
 
         while isActive(token) {
             drainKeyboardInput(at: ProcessInfo.processInfo.systemUptime)
@@ -158,8 +173,21 @@ private final class Emu48Worker: @unchecked Sendable {
                     idleStatus = hpemu48_legacy_idle(deviceCycles, &idleResult)
                 }
                 hpemu48_legacy_probe_copy_state(&state)
+                diagnostics.observe(programCounter: state.programCounter)
+                if diagnostics.shouldRecord(at: now) {
+                    diagnostics.record(
+                        state: state,
+                        executedInstructions: executedInstructions,
+                        sleeping: state.shutdown != 0,
+                        pixels: captureLCDFrame(),
+                        at: now
+                    )
+                }
 
                 if idleStatus != HPEmu48LegacyStatusOK {
+                    emulatorLogger.error(
+                        "idle failed status=\(idleStatus.rawValue, privacy: .public) pc=0x\(String(state.programCounter, radix: 16, uppercase: true), privacy: .public)"
+                    )
                     publish(EmulatorRuntimeStatus(
                         programCounter: state.programCounter,
                         cycles: state.cycles,
@@ -187,6 +215,9 @@ private final class Emu48Worker: @unchecked Sendable {
                         lcdPixels: captureLCDFrame()
                     ))
                     nextStatusTime = now + Self.statusInterval
+                    emulatorLogger.info(
+                        "core wake pc=0x\(String(state.programCounter, radix: 16, uppercase: true), privacy: .public) interrupt=\(idleResult.interruptTaken != 0, privacy: .public)"
+                    )
                 } else if now >= nextStatusTime {
                     publish(EmulatorRuntimeStatus(
                         programCounter: state.programCounter,
@@ -217,6 +248,16 @@ private final class Emu48Worker: @unchecked Sendable {
 
             hpemu48_legacy_probe_copy_state(&state)
             let now = ProcessInfo.processInfo.systemUptime
+            diagnostics.observe(programCounter: state.programCounter)
+            if diagnostics.shouldRecord(at: now) {
+                diagnostics.record(
+                    state: state,
+                    executedInstructions: executedInstructions,
+                    sleeping: state.shutdown != 0,
+                    pixels: captureLCDFrame(),
+                    at: now
+                )
+            }
             let stopped = coreStatus != HPEmu48LegacyStatusOK
             let enteredShutdown = coreStatus == HPEmu48LegacyStatusOK && state.shutdown != 0
             if now >= nextStatusTime || stopped || enteredShutdown {
@@ -234,6 +275,9 @@ private final class Emu48Worker: @unchecked Sendable {
             }
 
             if stopped {
+                emulatorLogger.error(
+                    "core stopped status=\(coreStatus.rawValue, privacy: .public) pc=0x\(String(state.programCounter, radix: 16, uppercase: true), privacy: .public)"
+                )
                 stateLock.withLock {
                     if runToken == token {
                         runToken &+= 1
@@ -246,6 +290,9 @@ private final class Emu48Worker: @unchecked Sendable {
                 sleeping = true
                 idleHostTime = now
                 idleCycleFraction = 0
+                emulatorLogger.info(
+                    "core shutdown pc=0x\(String(state.programCounter, radix: 16, uppercase: true), privacy: .public) cycles=\(state.cycles, privacy: .public) instructions=\(executedInstructions, privacy: .public)"
+                )
                 continue
             }
 
@@ -302,12 +349,16 @@ private final class Emu48Worker: @unchecked Sendable {
 
     private func applyKey(_ key: HP50gKey, pressed: Bool) {
         if let binding = key.matrixBinding {
+            emulatorLogger.info(
+                "key row=\(binding.row, privacy: .public) mask=0x\(String(binding.mask, radix: 16, uppercase: true), privacy: .public) pressed=\(pressed, privacy: .public)"
+            )
             _ = hpemu48_legacy_keyboard_set_key(
                 binding.row,
                 binding.mask,
                 pressed ? 1 : 0
             )
         } else {
+            emulatorLogger.info("key ON pressed=\(pressed, privacy: .public)")
             hpemu48_legacy_keyboard_set_on_key(pressed ? 1 : 0)
         }
     }
@@ -334,6 +385,89 @@ private final class Emu48Worker: @unchecked Sendable {
             )
         }
         return status == HPEmu48LegacyStatusOK ? pixels : nil
+    }
+}
+
+private struct RuntimeDiagnostics {
+    private static let heartbeatInterval = 1.0
+    private static let unchangedDisplayWarningInterval = 5.0
+
+    private var nextHeartbeatTime: TimeInterval
+    private var lastLCDHash: UInt64?
+    private var lcdChangedAt: TimeInterval
+    private var nextDisplayWarningTime: TimeInterval
+    private var warningInstructionBaseline: UInt64 = 0
+    private var sampledProgramCounters: [UInt32: Int] = [:]
+
+    init(startTime: TimeInterval) {
+        nextHeartbeatTime = startTime
+        lcdChangedAt = startTime
+        nextDisplayWarningTime =
+            startTime + Self.unchangedDisplayWarningInterval
+    }
+
+    mutating func observe(programCounter: UInt32) {
+        sampledProgramCounters[programCounter, default: 0] += 1
+    }
+
+    func shouldRecord(at now: TimeInterval) -> Bool {
+        now >= nextHeartbeatTime
+    }
+
+    mutating func record(
+        state: HPEmu48LegacyProbeState,
+        executedInstructions: UInt64,
+        sleeping: Bool,
+        pixels: [UInt8]?,
+        at now: TimeInterval
+    ) {
+        let frame = pixels ?? []
+        let ink = frame.reduce(into: 0) { count, pixel in
+            count += pixel == 0 ? 0 : 1
+        }
+        let hash = Self.hash(frame)
+        let hashText = String(hash, radix: 16, uppercase: true)
+        let pcText = String(state.programCounter, radix: 16, uppercase: true)
+        let hotspots = sampledProgramCounters
+            .sorted { lhs, rhs in
+                lhs.value == rhs.value
+                    ? lhs.key < rhs.key
+                    : lhs.value > rhs.value
+            }
+            .prefix(3)
+            .map { "0x\(String($0.key, radix: 16, uppercase: true)):\($0.value)" }
+            .joined(separator: ",")
+
+        emulatorLogger.info(
+            "heartbeat pc=0x\(pcText, privacy: .public) cycles=\(state.cycles, privacy: .public) instructions=\(executedInstructions, privacy: .public) shutdown=\(sleeping, privacy: .public) lcdInk=\(ink, privacy: .public) lcdHash=\(hashText, privacy: .public) sampledHotPC=\(hotspots, privacy: .public)"
+        )
+
+        if lastLCDHash != hash {
+            lastLCDHash = hash
+            lcdChangedAt = now
+            nextDisplayWarningTime =
+                now + Self.unchangedDisplayWarningInterval
+            warningInstructionBaseline = executedInstructions
+        } else if !sleeping && now >= nextDisplayWarningTime {
+            let unchangedSeconds = now - lcdChangedAt
+            let advancedInstructions =
+                executedInstructions &- warningInstructionBaseline
+            emulatorLogger.warning(
+                "display unchanged seconds=\(unchangedSeconds, format: .fixed(precision: 1), privacy: .public) coreAdvancedInstructions=\(advancedInstructions, privacy: .public) pc=0x\(pcText, privacy: .public); recovery may still be scanning memory"
+            )
+            nextDisplayWarningTime =
+                now + Self.unchangedDisplayWarningInterval
+            warningInstructionBaseline = executedInstructions
+        }
+
+        sampledProgramCounters.removeAll(keepingCapacity: true)
+        nextHeartbeatTime = now + Self.heartbeatInterval
+    }
+
+    private static func hash(_ pixels: [UInt8]) -> UInt64 {
+        pixels.reduce(14_695_981_039_346_656_037) { hash, pixel in
+            (hash ^ UInt64(pixel)) &* 1_099_511_628_211
+        }
     }
 }
 
