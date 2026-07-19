@@ -1,0 +1,155 @@
+import AVFoundation
+import Emu48LegacyCore
+import HP48EmuHost
+import OSLog
+
+private let beeperLogger = Logger(
+    subsystem: "com.sunyongqiang.HP48Emu",
+    category: "BeeperAudio"
+)
+
+final class BeeperAudioOutput: @unchecked Sendable {
+    private static let sampleRate = 48_000.0
+    private static let cyclesPerSecond = 6_045_696.0
+    private static let maximumToneDuration = 10.0
+
+    private let engine = AVAudioEngine()
+    private let sampleBuffer = AudioSampleRingBuffer(capacity: 480_000)
+    private var sourceNode: AVAudioSourceNode!
+    private var synthesizer = BeeperWaveformSynthesizer(
+        sampleRate: sampleRate,
+        cyclesPerSecond: cyclesPerSecond,
+        amplitude: 0.25
+    )
+    private var nextStartAttempt = 0.0
+
+    init() {
+        let format = AVAudioFormat(
+            commonFormat: .pcmFormatFloat32,
+            sampleRate: Self.sampleRate,
+            channels: 1,
+            interleaved: false
+        )!
+        let sampleBuffer = self.sampleBuffer
+        sourceNode = AVAudioSourceNode(format: format) {
+            _, _, frameCount, audioBufferList -> OSStatus in
+            let buffers = UnsafeMutableAudioBufferListPointer(audioBufferList)
+            let requestedFrames = Int(frameCount)
+
+            for index in buffers.indices {
+                guard let data = buffers[index].mData else { continue }
+                let output = data.assumingMemoryBound(to: Float.self)
+                output.update(repeating: 0, count: requestedFrames)
+                if index == buffers.startIndex {
+                    _ = sampleBuffer.read(into: output, count: requestedFrames)
+                }
+            }
+            return noErr
+        }
+
+        engine.attach(sourceNode)
+        engine.connect(sourceNode, to: engine.mainMixerNode, format: format)
+        engine.prepare()
+    }
+
+    func consume(_ edges: ArraySlice<HPEmu48LegacyAudioEdge>) {
+        let transitions = edges.map {
+            BeeperTransition(
+                cycle: $0.cycles,
+                levelAfter: $0.nextLevel != 0
+            )
+        }
+        let samples = synthesizer.render(transitions)
+        guard !samples.isEmpty else { return }
+
+        sampleBuffer.write(samples)
+        startIfNeeded()
+    }
+
+    func consume(_ tones: ArraySlice<HPEmu48LegacyTone>) {
+        for tone in tones {
+            let duration = min(
+                Double(tone.durationMilliseconds) / 1_000,
+                Self.maximumToneDuration
+            )
+            let samples = synthesizer.renderTone(
+                frequency: Double(tone.frequency),
+                duration: duration
+            )
+            sampleBuffer.write(samples)
+        }
+        if !tones.isEmpty {
+            startIfNeeded()
+        }
+    }
+
+    func stop() {
+        engine.stop()
+        sampleBuffer.removeAll()
+        synthesizer.reset()
+        nextStartAttempt = 0
+    }
+
+    private func startIfNeeded() {
+        guard !engine.isRunning else { return }
+
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now >= nextStartAttempt else { return }
+        do {
+            engine.prepare()
+            try engine.start()
+            nextStartAttempt = 0
+            beeperLogger.info("audio output started sampleRate=\(Self.sampleRate, privacy: .public)")
+        } catch {
+            nextStartAttempt = now + 1
+            beeperLogger.error(
+                "audio output unavailable error=\(error.localizedDescription, privacy: .public)"
+            )
+        }
+    }
+}
+
+private final class AudioSampleRingBuffer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [Float]
+    private var readIndex = 0
+    private var sampleCount = 0
+
+    init(capacity: Int) {
+        precondition(capacity > 0)
+        storage = [Float](repeating: 0, count: capacity)
+    }
+
+    func write(_ samples: [Float]) {
+        lock.withLock {
+            for sample in samples {
+                if sampleCount == storage.count {
+                    readIndex = (readIndex + 1) % storage.count
+                    sampleCount -= 1
+                }
+                let writeIndex = (readIndex + sampleCount) % storage.count
+                storage[writeIndex] = sample
+                sampleCount += 1
+            }
+        }
+    }
+
+    func read(into output: UnsafeMutablePointer<Float>, count: Int) -> Int {
+        lock.withLock {
+            let readableCount = min(count, sampleCount)
+            for offset in 0..<readableCount {
+                output[offset] = storage[(readIndex + offset) % storage.count]
+            }
+            readIndex = (readIndex + readableCount) % storage.count
+            sampleCount -= readableCount
+            return readableCount
+        }
+    }
+
+    func removeAll() {
+        lock.withLock {
+            readIndex = 0
+            sampleCount = 0
+        }
+    }
+}
