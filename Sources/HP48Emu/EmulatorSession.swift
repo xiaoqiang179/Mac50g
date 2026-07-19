@@ -299,7 +299,9 @@ private final class Emu48Worker: @unchecked Sendable {
             let emulatedSeconds = Double(state.cycles &- pacingCycles) / Self.cyclesPerSecond
             let hostSeconds = ProcessInfo.processInfo.systemUptime - pacingHostStart
             let pacingDelay = min(max(emulatedSeconds - hostSeconds, 0), 0.01)
-            Thread.sleep(forTimeInterval: max(pacingDelay, 0.001))
+            if pacingDelay > 0 {
+                Thread.sleep(forTimeInterval: pacingDelay)
+            }
         }
     }
 
