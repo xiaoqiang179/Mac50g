@@ -1,6 +1,6 @@
-# HP48Emu
+# Mac50g
 
-HP48Emu 是一个原生 macOS AppKit 模拟器项目，目标是支持 HP 48/49/50
+Mac50g 是一个原生 macOS AppKit 模拟器项目，目标是支持 HP 48/49/50
 系列计算器，并完整复刻 Emu48+ 的功能。开发从兼容 HP 50g 的 Emu48+
 执行模型开始，按可测试的小功能逐步推进。
 
@@ -25,7 +25,7 @@ HP48Emu 是一个原生 macOS AppKit 模拟器项目，目标是支持 HP 48/49/
 （`⌘⇧O`）选择主 `.kml` 文件；也可以从命令行启动：
 
 ```text
-HP48Emu --kml /path/to/skin.kml
+Mac50g --kml /path/to/skin.kml
 ```
 
 KML 引用的 ROM、位图、补丁和 `.kmi` include 文件应保留原皮肤包中的相对目录

@@ -1,6 +1,6 @@
-# HP48Emu macOS 发布打包
+# Mac50g macOS 发布打包
 
-本文档说明如何把 SwiftPM 的 `HP48Emu` Release 可执行文件组装成标准 macOS 应用，
+本文档说明如何把 SwiftPM 的 `Mac50g` Release 可执行文件组装成标准 macOS 应用，
 并生成可拖入“应用程序”目录的 DMG。开发期启动仍使用 `script/build_and_run.sh`；
 发布打包使用独立脚本，不会结束或启动正在运行的应用。
 
@@ -18,16 +18,16 @@
 2. 在 `Contents/Resources/Licenses` 中收录 `COPYING` 和 `NOTICE.md`，不收录 ROM、
    皮肤、状态文件或开发日志。
 3. 对完整 `.app` 做 ad-hoc 签名并启用 Hardened Runtime，验证签名、架构和 plist。
-4. 创建只含 `HP48Emu.app` 和 `Applications -> /Applications` 的压缩 DMG。
+4. 创建只含 `Mac50g.app` 和 `Applications -> /Applications` 的压缩 DMG。
 5. 只读挂载 DMG，复查布局和其中的应用签名，并输出 SHA-256。
 
-制品位于 `dist/HP48Emu-<版本>.dmg`。默认 ad-hoc 签名仅用于本地验证，不能视为
+制品位于 `dist/Mac50g-<版本>.dmg`。默认 ad-hoc 签名仅用于本地验证，不能视为
 通过 Gatekeeper 的公开发行版。
 
 可用环境变量：
 
 - `BUILD_NUMBER`：`CFBundleVersion`，默认为 `1`。
-- `BUNDLE_IDENTIFIER`：默认为 `com.sunyongqiang.HP48Emu`。
+- `BUNDLE_IDENTIFIER`：默认为 `com.sunyongqiang.Mac50g`。
 - `ARCHS`：默认为 `arm64 x86_64`；只构建当前切片时可设为单一架构。
 - `CODE_SIGN_IDENTITY`：正式发布使用的 Developer ID Application 证书名称。
 - `NOTARYTOOL_PROFILE`：`notarytool` 保存到钥匙串中的凭据配置名称；设置后会执行
@@ -38,14 +38,14 @@
 先在本机或 CI 钥匙串中安装 Developer ID Application 证书，并一次性保存公证凭据：
 
 ```sh
-xcrun notarytool store-credentials hp48emu-notary
+xcrun notarytool store-credentials mac50g-notary
 ```
 
 正式构建示例：
 
 ```sh
 CODE_SIGN_IDENTITY="Developer ID Application: Example (TEAMID)" \
-NOTARYTOOL_PROFILE="hp48emu-notary" \
+NOTARYTOOL_PROFILE="mac50g-notary" \
 BUILD_NUMBER=42 \
 ./script/package_dmg.sh 1.0.0
 ```

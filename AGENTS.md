@@ -1,4 +1,4 @@
-# HP48Emu Agent 工作规约
+# Mac50g Agent 工作规约
 
 任何 agent 在理解、修改、测试或提交本仓库前，必须完整阅读：
 

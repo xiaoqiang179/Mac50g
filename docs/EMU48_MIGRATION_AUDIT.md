@@ -5,7 +5,7 @@
 ## 1. 盘点目的与口径
 
 本文按用户可见功能、模拟器设备行为和开发工具三个层面，盘点 Emu48 Plus 到
-HP48Emu 的迁移状态，并明确后续应继续迁移、应使用 macOS 原生能力重写，以及
+Mac50g 的迁移状态，并明确后续应继续迁移、应使用 macOS 原生能力重写，以及
 可以不直接迁移的部分。
 
 状态定义：
@@ -20,14 +20,14 @@ HP48Emu 的迁移状态，并明确后续应继续迁移、应使用 macOS 原�
 
 ## 2. 当前架构事实
 
-当前 macOS 应用实际依赖 `Emu48LegacyCore` 和 `HP48EmuHost`，并不依赖实验性的
+当前 macOS 应用实际依赖 `Emu48LegacyCore` 和 `Mac50gHost`，并不依赖实验性的
 `HPEmuCore`：
 
 ```text
-HP48Emu AppKit App
+Mac50g AppKit App
         |
         +-- Emu48LegacyCore  <- 当前真实运行核心
-        +-- HP48EmuHost      <- KML、状态文件等宿主能力
+        +-- Mac50gHost      <- KML、状态文件等宿主能力
 
 HPEmuCore                    <- 早期原生重写实验，仅由测试 target 使用
 ```
@@ -42,7 +42,7 @@ macOS 可编译的内存、Timer、Flash、键盘和显示边界逐步替换平�
 
 ## 3. 功能迁移矩阵
 
-| 功能域 | Emu48 能力 | HP48Emu 当前状态 | 结论 |
+| 功能域 | Emu48 能力 | Mac50g 当前状态 | 结论 |
 | --- | --- | --- | --- |
 | Saturn CPU | 完整取指、解码、执行、周期和中断边界 | 原版完整分派已进入实际运行核心，真实 HP 50g ROM 可执行 | 已完成主体，不再重复重写 |
 | HP 50g MMU | ROM 银行、RAM、P0/P1/P2、BS、卡状态 | Q 型 ROM 视图、端口优先级、写保护、Bank-FF 和卡状态已接通 | 基本完成，需扩大差分测试 |

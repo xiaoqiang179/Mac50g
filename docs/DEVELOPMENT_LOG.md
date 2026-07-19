@@ -1,4 +1,4 @@
-# HP48Emu 开发日志
+# Mac50g 开发日志
 
 本文件为强制维护文件。任何源码、测试、资源、构建配置、脚本或项目文档的修改，
 都必须在同一提交中记录于此。
@@ -29,7 +29,7 @@
 - 添加 `docs/PROJECT_PLAN.md`，记录架构、源码对应关系、八个阶段、验收标准、
   验证和许可要求。
 - 添加本开发日志及强制追加制度。
-- 添加 `Package.swift`，建立 `HPEmuCore`、`HP48Emu` 和
+- 添加 `Package.swift`，建立 `HPEmuCore`、`Mac50g` 和
   `HPEmuCoreTests` target。
 - 添加公开 C ABI，以及不透明机器对象、HP 50g 配置、packed ROM 展开、
   reset 和 LCD 快照的初始内核实现。
@@ -70,8 +70,8 @@
 验证：
 
 - `swift test` 通过 4 项测试，0 失败。
-- `./script/build_and_run.sh --verify` 构建 `dist/HP48Emu.app`，以前台
-  AppKit 应用启动并检测到 `HP48Emu` 进程。
+- `./script/build_and_run.sh --verify` 构建 `dist/Mac50g.app`，以前台
+  AppKit 应用启动并检测到 `Mac50g` 进程。
 - SwiftPM 成功链接 AppKit 可执行 target 和 C 内核，项目源码未导入 SwiftUI。
 
 环境说明：
@@ -1337,7 +1337,7 @@ ABI 与状态模型：
 
 - `Package.swift`：AppKit 可执行 target 彻底移除 `HPEmuCore` 依赖，只链接
   `Emu48LegacyCore`；应用不再双重载入 ROM 或维护两套执行状态。
-- `Sources/HP48Emu/EmulatorSession.swift`：MainActor 会话只管理 legacy worker；
+- `Sources/Mac50g/EmulatorSession.swift`：MainActor 会话只管理 legacy worker；
   worker 在专用串行队列执行，运行调用在循环期间保持对象存活，并用队列特定键
   避免从自身队列再次 `sync` 造成死锁。
 - worker 以 512 条指令为批次、每条指令前检查取消令牌，以 20 Hz 发布状态，并
@@ -1345,10 +1345,10 @@ ABI 与状态模型：
   20,000 条长批次造成停止延迟和持续占满单核。
 - 会话 generation 丢弃旧 worker 的迟到回调；运行结果分别表示正常、SHUTDOWN
   与真实 core failure，避免把正常停止或旧回调误报为执行错误。
-- `Sources/HP48Emu/AppDelegate.swift`：只解析显式 `--rom PATH` 参数并在窗口建立
+- `Sources/Mac50g/AppDelegate.swift`：只解析显式 `--rom PATH` 参数并在窗口建立
   后自动载入；应用终止时沿窗口控制器显式调用 `stop`，等待 worker 安全退出。
-- `Sources/HP48Emu/CalculatorWindowController.swift` 与
-  `Sources/HP48Emu/CalculatorViewController.swift`：转发自动 ROM 载入，并显示
+- `Sources/Mac50g/CalculatorWindowController.swift` 与
+  `Sources/Mac50g/CalculatorViewController.swift`：转发自动 ROM 载入，并显示
   CORE RUNNING/SHUTDOWN/CORE FAILED、PC、cycles 和累计执行指令数；终止路径
   向会话转发 stop。
 - `script/build_and_run.sh`：开发 ROM 存在时，通过 `.app` 启动参数自动传入
@@ -1368,7 +1368,7 @@ ABI 与状态模型：
 - 本地开发 ROM 存在，大小为 2,097,152 字节；构建脚本按预期将其作为应用启动
   参数 `--rom PATH` 传入。
 - 执行 `./script/build_and_run.sh --verify` 成功，SwiftPM Debug 构建完成，生成并
-  启动 `dist/HP48Emu.app`，脚本的 `pgrep -x HP48Emu` 进程检查通过，退出码为 0。
+  启动 `dist/Mac50g.app`，脚本的 `pgrep -x Mac50g` 进程检查通过，退出码为 0。
 
 里程碑含义与阻塞项：
 
@@ -2182,8 +2182,8 @@ macOS keyCode：
 
 - `swift build --disable-sandbox` 成功。
 - `script/build_and_run.sh --verify` 成功构建、组装并启动
-  `dist/HP48Emu.app`。
-- 通过真实 HP50g ROM 运行窗口检查：标题为 `HP48Emu — HP 50g`，core 到达
+  `dist/Mac50g.app`。
+- 通过真实 HP50g ROM 运行窗口检查：标题为 `Mac50g — HP 50g`，core 到达
   `SHUTDOWN`，LCD 清晰显示 `Try To Recover Memory?` 以及 `YES`/`NO` 菜单，
   状态栏同时显示 `keyboard active · LCD active`。
 
@@ -2688,7 +2688,7 @@ macOS keyCode：
 
 诊断：
 
-- Saturn CPU 与恢复扫描始终运行在 `HP48Emu.Emu48Core` 专用串行队列，状态通过
+- Saturn CPU 与恢复扫描始终运行在 `Mac50g.Emu48Core` 专用串行队列，状态通过
   MainActor 异步发布，恢复扫描本身不会同步占用 AppKit 主线程。
 - `CalculatorKeyControl.mouseDown` 原先调用 `window.nextEvent`，并在收到
   `mouseUp` 前同步占用主事件循环；窗口失焦或释放事件丢失时会无限等待。
@@ -2812,7 +2812,7 @@ macOS keyCode：
 
 实现：
 
-- 使用 Apple Unified Logging，固定 subsystem `com.sunyongqiang.HP48Emu`、category
+- 使用 Apple Unified Logging，固定 subsystem `com.sunyongqiang.Mac50g`、category
   `EmulatorCore`，可由现有 `--telemetry` 模式精确过滤。
 - 记录 ROM 加载、core 启动、按键矩阵事件、唤醒、SHUTDOWN 和错误边界。
 - 运行阶段每秒输出一次心跳：PC、cycles、累计 instructions、睡眠状态、LCD 点亮
@@ -3012,12 +3012,12 @@ macOS keyCode：
 
 实现：
 
-- 新增独立 `HP48EmuHost` Swift target，使状态文件编码和文件系统逻辑可脱离 AppKit
+- 新增独立 `Mac50gHost` Swift target，使状态文件编码和文件系统逻辑可脱离 AppKit
   生命周期做单元测试。
 - 外层固定 96 字节小端序头，包含 magic、版本、头长度、原始 packed ROM 字节数、
   payload 长度、ROM SHA-256 和 payload SHA-256。
 - 状态文件按 ROM SHA-256 命名，默认保存到
-  `Application Support/HP48Emu/States/<digest>.hp48state`，不同 ROM 不会串档。
+  `Application Support/Mac50g/States/<digest>.hp48state`，不同 ROM 不会串档。
 - 使用 `Data.write(options: .atomic)` 在同一目录临时写入后替换，写入失败保留旧文件。
 - 解码先验证 ROM 身份、版本、精确总长度和 payload checksum，坏文件不会传给 C core。
 
@@ -3085,7 +3085,7 @@ macOS keyCode：
 
 实现：
 
-- 在 `HP48EmuHost` 增加 KML lexer/parser 与动作运行时，按原版 token 表处理
+- 在 `Mac50gHost` 增加 KML lexer/parser 与动作运行时，按原版 token 表处理
   Windows-1252、大小写敏感关键字、注释、转义、相对路径 Include、Windows
   LANGID Locale、Global/Lcd/Annunciator/Button/Scancode 及嵌套动作块。
 - 动作解释器保留原版鼠标首命中、按键视觉状态、NoHold/Virtual、Map、
@@ -3110,7 +3110,7 @@ macOS keyCode：
 
 结果：
 
-- HP48Emu 已能直接运行 Emu48 的 HP 50g KML 皮肤格式，并复用原脚本的解析、绘制
+- Mac50g 已能直接运行 Emu48 的 HP 50g KML 皮肤格式，并复用原脚本的解析、绘制
   和输入语义。
 
 限制与下一步：
@@ -3443,7 +3443,7 @@ macOS keyCode：
   `CODE_SIGN_IDENTITY` 和钥匙串 `NOTARYTOOL_PROFILE` 入口，用于 Developer ID
   时间戳签名、`notarytool` 公证、staple 和 `spctl` 评估；只有本机 Gatekeeper
   assessment 启用时才把 `spctl` 结果作为信任证据。
-- DMG 根目录只包含 `HP48Emu.app` 和指向 `/Applications` 的符号链接。应用内收录
+- DMG 根目录只包含 `Mac50g.app` 和指向 `/Applications` 的符号链接。应用内收录
   `COPYING` 与 `NOTICE.md`，不打包 ROM、皮肤、状态文件或开发输入。
 - 新增 `docs/RELEASING.md`，说明本地验证、正式发布命令、凭据边界与 GPL 源码分发
   义务；README 增加发布入口。
@@ -3459,7 +3459,7 @@ macOS keyCode：
 - `hdiutil verify` 通过；脚本只读挂载 DMG 后确认应用、`Applications` 链接及链接
   目标，并再次通过应用严格签名验证。
 - 制品动态依赖仅指向 `/System/Library` 和 `/usr/lib`；未携带工作区路径、私有动态库、
-  ROM 或皮肤。生成的 `dist/HP48Emu-0.1.0.dmg` 为 770 KB，SHA-256 为
+  ROM 或皮肤。生成的 `dist/Mac50g-0.1.0.dmg` 为 770 KB，SHA-256 为
   `d6e9c5847274f6d5973df376f38ee43aabc06ba665e31be65911183ebb90813d`。
 
 结果：

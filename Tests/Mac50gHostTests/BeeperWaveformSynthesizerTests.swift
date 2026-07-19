@@ -1,4 +1,4 @@
-@testable import HP48EmuHost
+@testable import Mac50gHost
 import XCTest
 
 final class BeeperWaveformSynthesizerTests: XCTestCase {

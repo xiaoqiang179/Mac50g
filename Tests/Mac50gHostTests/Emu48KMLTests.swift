@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import HP48EmuHost
+@testable import Mac50gHost
 
 struct Emu48KMLTests {
     @Test
@@ -197,7 +197,7 @@ private struct KMLFixture {
 
     init() throws {
         url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("HP48Emu-KML-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("Mac50g-KML-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     }
 

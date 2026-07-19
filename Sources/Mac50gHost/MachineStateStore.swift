@@ -11,18 +11,18 @@ public struct MachineStateStore {
         public var errorDescription: String? {
             switch self {
             case .malformedEnvelope:
-                "The HP48Emu state file is malformed."
+                "The Mac50g state file is malformed."
             case .unsupportedVersion(let version):
-                "The HP48Emu state file version \(version) is unsupported."
+                "The Mac50g state file version \(version) is unsupported."
             case .romMismatch:
-                "The HP48Emu state belongs to a different ROM."
+                "The Mac50g state belongs to a different ROM."
             case .payloadChecksumMismatch:
-                "The HP48Emu state payload checksum is invalid."
+                "The Mac50g state payload checksum is invalid."
             }
         }
     }
 
-    private static let magic = Data("HP48APP1".utf8)
+    private static let magic = Data("Mac50g01".utf8)
     private static let version: UInt32 = 1
     private static let headerSize: UInt32 = 96
 
@@ -44,7 +44,7 @@ public struct MachineStateStore {
                 throw CocoaError(.fileNoSuchFile)
             }
             self.directoryURL = applicationSupport
-                .appendingPathComponent("HP48Emu", isDirectory: true)
+                .appendingPathComponent("Mac50g", isDirectory: true)
                 .appendingPathComponent("States", isDirectory: true)
         }
     }
@@ -68,7 +68,7 @@ public struct MachineStateStore {
     }
 
     public func stateURL(forROM rom: Data) -> URL {
-        let filename = Self.hexDigest(of: rom) + ".hp48state"
+        let filename = Self.hexDigest(of: rom) + ".mac50gstate"
         return directoryURL.appendingPathComponent(filename, isDirectory: false)
     }
 

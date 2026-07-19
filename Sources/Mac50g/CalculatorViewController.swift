@@ -1,5 +1,5 @@
 import AppKit
-import HP48EmuHost
+import Mac50gHost
 
 @MainActor
 final class CalculatorViewController: NSViewController {
