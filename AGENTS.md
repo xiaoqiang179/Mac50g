@@ -1,0 +1,31 @@
+# HP48Emu Agent 工作规约
+
+任何 agent 在理解、修改、测试或提交本仓库前，必须完整阅读：
+
+1. `docs/PROJECT_CONVENTIONS.md`
+2. `docs/PROJECT_PLAN.md`
+3. `docs/DEVELOPMENT_LOG.md` 的最新记录
+
+以下规则为强制要求：
+
+- macOS 界面只能使用 AppKit，禁止引入 SwiftUI。
+- 仓库存在 `.codegraph/`；理解或定位代码时必须先使用 CodeGraph，再按需使用 `rg`
+  或直接阅读。源码修改后运行 `codegraph sync .`。
+- 涉及 Emu48 行为时先查参考源码，优先移植已有实现并做差分验证，不重复发明已有
+  CPU、MMU、IO、Flash、键盘或状态逻辑。
+- 所有项目文档使用中文；每次源码、测试、构建、资源或文档修改，都要在同一提交中
+  更新 `docs/DEVELOPMENT_LOG.md`。
+- 使用 Git 和规约式提交：`<类型>(<可选范围>): <简短中文说明>`。
+- 每个提交只允许包含一个可独立说明、验证和回退的小功能，完成一个立即提交。
+- 子 agent 默认只调查、实现或验证，不得执行 `git add`、`git commit`、`git amend`
+  或改写历史；只有主 agent 可以提交，除非主任务明确授予某个子 agent 独立提交权。
+- 提交前必须检查 `git status --short`、`git diff --check` 和
+  `git diff --cached --name-status`，不得夹带其他 agent、ROM、皮肤包、状态文件、日志
+  或构建产物。
+- 真实 UI 默认由用户手动操作；agent 只启动应用、采集日志和分析状态，除非用户明确
+  授权自动操作。
+- 不得根据日志、PC、像素数或 LCD hash 推断未直接观测到的屏幕文字或交互结果。
+- 每个小功能结束时保持项目可构建、可测试、可启动。
+
+如本文件与 `docs/PROJECT_CONVENTIONS.md` 不一致，先停止修改并同步两处规约；不得自行
+选择较宽松的一方。
