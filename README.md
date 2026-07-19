@@ -14,6 +14,8 @@ HP48Emu 是一个原生 macOS AppKit 模拟器项目，目标是支持 HP 48/49/
 - HP82240B 内置打印机方案：[`docs/HP82240B_INTEGRATION_PLAN.md`](docs/HP82240B_INTEGRATION_PLAN.md)
 - 强制变更日志：[`docs/DEVELOPMENT_LOG.md`](docs/DEVELOPMENT_LOG.md)
 - 构建并启动：`./script/build_and_run.sh`
+- 生成 Release DMG：`./script/package_dmg.sh 0.1.0`
+- 发布签名与公证说明：[`docs/RELEASING.md`](docs/RELEASING.md)
 - 运行测试：`swift test`
 - 同步代码索引：`codegraph sync .`
 

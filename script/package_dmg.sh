@@ -1,0 +1,207 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+APP_NAME="HP48Emu"
+MIN_SYSTEM_VERSION="13.0"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PLIST_TEMPLATE="$ROOT_DIR/Packaging/Info.plist"
+DIST_DIR="$ROOT_DIR/dist"
+BUILD_ROOT="$ROOT_DIR/.build/distribution"
+
+VERSION="${1:-${HP48EMU_VERSION:-0.1.0}}"
+BUILD_NUMBER="${BUILD_NUMBER:-1}"
+BUNDLE_IDENTIFIER="${BUNDLE_IDENTIFIER:-com.sunyongqiang.HP48Emu}"
+ARCHS="${ARCHS:-arm64 x86_64}"
+CODE_SIGN_IDENTITY="${CODE_SIGN_IDENTITY:--}"
+NOTARYTOOL_PROFILE="${NOTARYTOOL_PROFILE:-}"
+
+if [[ "$VERSION" == "-h" || "$VERSION" == "--help" ]]; then
+    cat <<'EOF'
+用法：./script/package_dmg.sh [版本号]
+
+默认生成同时支持 Apple Silicon 和 Intel 的本地验证 DMG：
+  ./script/package_dmg.sh 0.1.0
+
+正式发布时通过环境变量提供 Developer ID 与公证凭据：
+  CODE_SIGN_IDENTITY="Developer ID Application: Example (TEAMID)" \
+  NOTARYTOOL_PROFILE="hp48emu-notary" \
+  BUILD_NUMBER=42 \
+  ./script/package_dmg.sh 1.0.0
+
+可选环境变量：HP48EMU_VERSION、BUILD_NUMBER、BUNDLE_IDENTIFIER、
+ARCHS、CODE_SIGN_IDENTITY、NOTARYTOOL_PROFILE。
+EOF
+    exit 0
+fi
+
+fail() {
+    echo "错误：$*" >&2
+    exit 1
+}
+
+[[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || \
+    fail "版本号必须由一到三段数字组成，例如 1.2.3"
+[[ "$BUILD_NUMBER" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || \
+    fail "BUILD_NUMBER 必须由一到三段数字组成"
+[[ "$BUNDLE_IDENTIFIER" =~ ^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$ ]] || \
+    fail "BUNDLE_IDENTIFIER 不是有效的反向域名标识符"
+[[ -f "$PLIST_TEMPLATE" ]] || fail "缺少 $PLIST_TEMPLATE"
+
+if [[ -n "$NOTARYTOOL_PROFILE" && "$CODE_SIGN_IDENTITY" == "-" ]]; then
+    fail "公证要求通过 CODE_SIGN_IDENTITY 提供 Developer ID Application 证书"
+fi
+if [[ -n "$NOTARYTOOL_PROFILE" && \
+      "$CODE_SIGN_IDENTITY" != Developer\ ID\ Application:* ]]; then
+    fail "公证必须使用 Developer ID Application 证书"
+fi
+
+read -r -a ARCH_LIST <<< "$ARCHS"
+[[ "${#ARCH_LIST[@]}" -gt 0 ]] || fail "ARCHS 不能为空"
+for arch in "${ARCH_LIST[@]}"; do
+    case "$arch" in
+        arm64|x86_64) ;;
+        *) fail "不支持的架构：$arch" ;;
+    esac
+done
+
+PACKAGE_TMP="$(mktemp -d "/tmp/${APP_NAME}.package.XXXXXX")"
+APP_BUNDLE="$PACKAGE_TMP/$APP_NAME.app"
+APP_CONTENTS="$APP_BUNDLE/Contents"
+APP_EXECUTABLE="$APP_CONTENTS/MacOS/$APP_NAME"
+STAGING_DIR="$PACKAGE_TMP/dmg-root"
+MOUNT_POINT="$PACKAGE_TMP/mount"
+DMG_PATH="$DIST_DIR/$APP_NAME-$VERSION.dmg"
+MOUNT_CLEANUP_REQUIRED=false
+
+mount_point_is_active() {
+    /sbin/mount | /usr/bin/grep -Fq " on $MOUNT_POINT "
+}
+
+cleanup() {
+    local keep_temporary_directory=false
+    if [[ "$MOUNT_CLEANUP_REQUIRED" == true ]] && mount_point_is_active; then
+        if ! hdiutil detach "$MOUNT_POINT" -quiet; then
+            echo "警告：正常卸载失败，正在强制卸载 $MOUNT_POINT" >&2
+            hdiutil detach "$MOUNT_POINT" -force -quiet || true
+        fi
+        if mount_point_is_active; then
+            echo "错误：DMG 仍挂载于 $MOUNT_POINT，临时目录将保留以便手动卸载" >&2
+            keep_temporary_directory=true
+        fi
+    fi
+    if [[ "$keep_temporary_directory" == false ]]; then
+        rm -rf "$PACKAGE_TMP"
+    fi
+}
+trap cleanup EXIT
+
+mkdir -p "$APP_CONTENTS/MacOS" "$APP_CONTENTS/Resources/Licenses"
+mkdir -p "$BUILD_ROOT" "$DIST_DIR" "$STAGING_DIR" "$MOUNT_POINT"
+
+ARCH_BINARIES=()
+for arch in "${ARCH_LIST[@]}"; do
+    triple="${arch}-apple-macosx${MIN_SYSTEM_VERSION}"
+    scratch_path="$BUILD_ROOT/$arch"
+    build_args=(
+        --package-path "$ROOT_DIR"
+        --configuration release
+        --triple "$triple"
+        --scratch-path "$scratch_path"
+    )
+
+    echo "构建 $arch Release..."
+    swift build "${build_args[@]}" --product "$APP_NAME"
+    bin_path="$(swift build "${build_args[@]}" --show-bin-path)"
+    binary="$bin_path/$APP_NAME"
+    [[ -x "$binary" ]] || fail "没有找到 $arch 可执行文件：$binary"
+    ARCH_BINARIES+=("$binary")
+done
+
+if [[ "${#ARCH_BINARIES[@]}" -eq 1 ]]; then
+    ditto "${ARCH_BINARIES[0]}" "$APP_EXECUTABLE"
+else
+    lipo -create "${ARCH_BINARIES[@]}" -output "$APP_EXECUTABLE"
+fi
+chmod +x "$APP_EXECUTABLE"
+
+cp "$PLIST_TEMPLATE" "$APP_CONTENTS/Info.plist"
+/usr/libexec/PlistBuddy -c \
+    "Set :CFBundleShortVersionString $VERSION" "$APP_CONTENTS/Info.plist"
+/usr/libexec/PlistBuddy -c \
+    "Set :CFBundleVersion $BUILD_NUMBER" "$APP_CONTENTS/Info.plist"
+/usr/libexec/PlistBuddy -c \
+    "Set :CFBundleIdentifier $BUNDLE_IDENTIFIER" "$APP_CONTENTS/Info.plist"
+ditto "$ROOT_DIR/COPYING" "$APP_CONTENTS/Resources/Licenses/COPYING"
+ditto "$ROOT_DIR/NOTICE.md" "$APP_CONTENTS/Resources/Licenses/NOTICE.md"
+plutil -lint "$APP_CONTENTS/Info.plist"
+
+if [[ "$CODE_SIGN_IDENTITY" == "-" ]]; then
+    echo "使用 ad-hoc 签名（仅供本地验证）..."
+    codesign --force --sign - --options runtime "$APP_BUNDLE"
+else
+    echo "使用指定身份签名应用..."
+    codesign --force --timestamp --options runtime \
+        --sign "$CODE_SIGN_IDENTITY" "$APP_BUNDLE"
+fi
+
+codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
+ENTITLEMENTS="$(codesign --display --entitlements :- "$APP_BUNDLE" 2>&1 || true)"
+[[ "$ENTITLEMENTS" != *"get-task-allow"* ]] || \
+    fail "发布应用不能包含 get-task-allow entitlement"
+
+ACTUAL_ARCHS="$(lipo -archs "$APP_EXECUTABLE")"
+for arch in "${ARCH_LIST[@]}"; do
+    [[ " $ACTUAL_ARCHS " == *" $arch "* ]] || \
+        fail "最终应用缺少 $arch，实际架构：$ACTUAL_ARCHS"
+done
+
+ditto "$APP_BUNDLE" "$STAGING_DIR/$APP_NAME.app"
+ln -s /Applications "$STAGING_DIR/Applications"
+rm -f "$DMG_PATH"
+hdiutil create -volname "$APP_NAME" -srcfolder "$STAGING_DIR" \
+    -format UDZO -imagekey zlib-level=9 -ov "$DMG_PATH"
+
+if [[ "$CODE_SIGN_IDENTITY" != "-" ]]; then
+    echo "签名磁盘映像..."
+    codesign --force --timestamp --sign "$CODE_SIGN_IDENTITY" "$DMG_PATH"
+    codesign --verify --strict --verbose=2 "$DMG_PATH"
+fi
+
+if [[ -n "$NOTARYTOOL_PROFILE" ]]; then
+    echo "提交 Apple 公证服务..."
+    xcrun notarytool submit "$DMG_PATH" \
+        --keychain-profile "$NOTARYTOOL_PROFILE" --wait
+    xcrun stapler staple "$DMG_PATH"
+    xcrun stapler validate "$DMG_PATH"
+fi
+
+hdiutil verify "$DMG_PATH"
+MOUNT_CLEANUP_REQUIRED=true
+hdiutil attach "$DMG_PATH" -readonly -nobrowse -mountpoint "$MOUNT_POINT" -quiet
+[[ -d "$MOUNT_POINT/$APP_NAME.app" ]] || fail "DMG 中缺少应用"
+[[ -L "$MOUNT_POINT/Applications" ]] || fail "DMG 中缺少 Applications 链接"
+[[ "$(readlink "$MOUNT_POINT/Applications")" == "/Applications" ]] || \
+    fail "Applications 链接目标错误"
+codesign --verify --deep --strict --verbose=2 "$MOUNT_POINT/$APP_NAME.app"
+
+if [[ -n "$NOTARYTOOL_PROFILE" ]]; then
+    if LC_ALL=C spctl --status 2>&1 | \
+       /usr/bin/grep -Fq "assessments enabled"; then
+        spctl --assess --type execute --verbose=2 "$MOUNT_POINT/$APP_NAME.app"
+        spctl --assess --type open --context context:primary-signature \
+            --verbose=2 "$DMG_PATH"
+    else
+        echo "警告：本机 Gatekeeper assessment 已关闭，跳过 spctl 信任验收。" >&2
+    fi
+fi
+
+hdiutil detach "$MOUNT_POINT" -quiet
+MOUNT_CLEANUP_REQUIRED=false
+
+echo
+echo "DMG 已生成：$DMG_PATH"
+echo "架构：$ACTUAL_ARCHS"
+shasum -a 256 "$DMG_PATH"
+if [[ -z "$NOTARYTOOL_PROFILE" ]]; then
+    echo "提示：当前制品未经过 Apple 公证，不能作为已公证的公开发行版。"
+fi
