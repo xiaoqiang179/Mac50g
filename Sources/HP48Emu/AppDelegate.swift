@@ -17,6 +17,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let romPath = arguments[arguments.index(after: romFlag)]
             controller.loadROM(at: URL(fileURLWithPath: romPath))
         }
+        if let kmlFlag = arguments.firstIndex(of: "--kml"),
+           arguments.indices.contains(arguments.index(after: kmlFlag)) {
+            let kmlPath = arguments[arguments.index(after: kmlFlag)]
+            controller.loadKML(at: URL(fileURLWithPath: kmlPath))
+        }
 
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -33,6 +38,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openROM(_ sender: Any?) {
         calculatorWindowController?.chooseAndLoadROM()
+    }
+
+    @objc private func openKML(_ sender: Any?) {
+        calculatorWindowController?.chooseAndLoadKML()
     }
 
     private func installMainMenu() {
@@ -63,6 +72,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             keyEquivalent: "o"
         )
         openItem.target = self
+        let openKMLItem = fileMenu.addItem(
+            withTitle: "Open Emu48 KML Skin…",
+            action: #selector(openKML(_:)),
+            keyEquivalent: "o"
+        )
+        openKMLItem.keyEquivalentModifierMask = [.command, .shift]
+        openKMLItem.target = self
         fileItem.submenu = fileMenu
 
         let windowItem = NSMenuItem()

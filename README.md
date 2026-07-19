@@ -14,6 +14,20 @@ HP48Emu 是一个原生 macOS AppKit 模拟器项目，目标是支持 HP 48/49/
 - 运行测试：`swift test`
 - 同步代码索引：`codegraph sync .`
 
+## Emu48 KML 皮肤
+
+应用已支持 Emu48 的 KML 皮肤包。使用菜单“文件 → 打开 Emu48 KML 皮肤…”
+（`⌘⇧O`）选择主 `.kml` 文件；也可以从命令行启动：
+
+```text
+HP48Emu --kml /path/to/skin.kml
+```
+
+KML 引用的 ROM、位图、补丁和 `.kmi` include 文件应保留原皮肤包中的相对目录
+关系。解析器兼容 Emu48 的大小写敏感 token、Windows-1252 文本、Locale、Include、
+按钮脚本、Scancode、LCD、annunciator、透明色和缩放规则。当前模拟器执行内核仍只
+支持 HP 50g 的 `Q` 机型，因此其他机型的 KML 可以解析，但应用会拒绝运行。
+
 `emu48/` 下的 Emu48 源码和本地 ROM 是参考输入。初始 macOS target
 不会直接编译这些 Windows 源文件；ROM、Windows 二进制文件和压缩包也不会
 纳入 Git。

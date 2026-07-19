@@ -913,6 +913,15 @@ HPEmu48LegacyStatus hpemu48_legacy_copy_lcd_frame(
     state->headerLines = (uint8_t)headerLines;
     state->mainLines = (uint8_t)mainLines;
     state->menuLines = (uint8_t)menuLines;
+    state->annunciators = (uint8_t)(
+        Chipset.IORam[ANNCTRL] | (Chipset.IORam[ANNCTRL + 1] << 4)
+    );
+    if ((state->annunciators & AON) == 0 ||
+        (Chipset.IORam[TIMER2_CTRL] & RUN) == 0) {
+        state->annunciators = 0;
+    } else {
+        state->annunciators &= 0x3F;
+    }
 
     if (state->displayOn == 0) {
         return HPEmu48LegacyStatusOK;

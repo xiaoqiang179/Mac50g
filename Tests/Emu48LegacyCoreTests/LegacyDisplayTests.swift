@@ -128,6 +128,38 @@ final class LegacyDisplayTests: XCTestCase {
         XCTAssertTrue(pixels.allSatisfy { $0 == 0 })
     }
 
+    func testLCDSnapshotExportsActiveAnnunciators() {
+        var annunciatorControl: [UInt8] = [0xB, 0x8]
+        var timer2Control: [UInt8] = [1]
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(0x0B, &annunciatorControl, 2),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(0x2F, &timer2Control, 1),
+            HPEmu48LegacyStatusOK
+        )
+
+        var pixels = [UInt8](repeating: 0, count: HPEmu48LegacyLCDPixelCount)
+        var display = HPEmu48LegacyDisplayState()
+        XCTAssertEqual(
+            hpemu48_legacy_copy_lcd_frame(&pixels, pixels.count, &display),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(display.annunciators, 0x0B)
+
+        timer2Control[0] = 0
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(0x2F, &timer2Control, 1),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(
+            hpemu48_legacy_copy_lcd_frame(&pixels, pixels.count, &display),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(display.annunciators, 0)
+    }
+
     func testD0OverlayMapsTwoPagesAboveRAMAndPreservesUnderlyingMemory() {
         var underlying: [UInt8] = [2, 3]
         XCTAssertEqual(
