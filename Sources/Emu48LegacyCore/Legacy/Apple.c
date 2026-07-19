@@ -20,6 +20,28 @@
 
 extern UINT nCurrentClass;
 
+/* BEEP2: preserve the native patch's timing and return semantics. */
+VOID o80B50(CHIPSET *chipset)
+{
+    BYTE systemFlags;
+    DWORD frequency = Npack(chipset->D, 5);
+    const DWORD duration = Npack(chipset->C, 5);
+
+    Nread(&systemFlags, 0x80F0F, 1);
+    chipset->carry = TRUE;
+    if ((systemFlags & 0x08) == 0 && frequency != 0) {
+        if (frequency > 4400) {
+            frequency = 4400;
+        }
+        (void)frequency;
+        chipset->cycles += duration * 4000;
+        chipset->P = 0;
+        chipset->intk = TRUE;
+        chipset->carry = FALSE;
+    }
+    chipset->pc = rstkpop();
+}
+
 /* RPL2 / LOOP2: normal RPL loop while preserving carry. */
 VOID o80B00(VOID)
 {
@@ -52,6 +74,10 @@ VOID o80BExt(LPBYTE I)
     w.pc += 2;
     switch (I[3] + (I[4] << 4))
     {
+    case 0x05:
+        o80B50(&w);
+        PCHANGED;
+        break;
     case 0x09:
         o80B90(&w);
         PCHANGED;
