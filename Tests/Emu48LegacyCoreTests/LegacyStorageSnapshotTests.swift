@@ -82,6 +82,62 @@ final class LegacyStorageSnapshotTests: XCTestCase {
         XCTAssertEqual(first[flashStart + packedROM.count], 0xAB)
     }
 
+    func testStorageSnapshotRestoresAllSegmentsAfterReload() {
+        let packedROM: [UInt8] = [0x21, 0x43]
+        loadROM(packedROM)
+        configurePort0()
+        writePort0([0x0B, 0x0A])
+        let snapshot = copySnapshot()
+
+        loadROM(packedROM)
+        configurePort0()
+        XCTAssertEqual(peekPort0(), [0, 0])
+        XCTAssertEqual(
+            snapshot.withUnsafeBufferPointer {
+                hpemu48_legacy_restore_storage_snapshot($0.baseAddress, $0.count)
+            },
+            HPEmu48LegacyStatusOK
+        )
+        configurePort0()
+        XCTAssertEqual(peekPort0(), [0x0B, 0x0A])
+        XCTAssertEqual(copySnapshot(), snapshot)
+    }
+
+    func testInvalidStorageSnapshotNeverMutatesCurrentStorage() {
+        loadROM([0x21, 0x43])
+        configurePort0()
+        writePort0([0x03, 0x04])
+        let valid = copySnapshot()
+        let baseline = valid
+
+        var invalidMagic = valid
+        invalidMagic[0] ^= 0xFF
+        assertRejected(invalidMagic, baseline: baseline)
+
+        var invalidVersion = valid
+        invalidVersion[8] = 2
+        assertRejected(invalidVersion, baseline: baseline)
+
+        var invalidLength = valid
+        invalidLength[24] ^= 1
+        assertRejected(invalidLength, baseline: baseline)
+
+        assertRejected(Array(valid.dropLast()), baseline: baseline)
+        XCTAssertEqual(
+            hpemu48_legacy_restore_storage_snapshot(nil, valid.count),
+            HPEmu48LegacyStatusInvalidArgument
+        )
+
+        loadROM([0x12, 0x34])
+        XCTAssertEqual(
+            valid.withUnsafeBufferPointer {
+                hpemu48_legacy_restore_storage_snapshot($0.baseAddress, $0.count)
+            },
+            HPEmu48LegacyStatusInvalidArgument,
+            "A snapshot from another base ROM must be rejected"
+        )
+    }
+
     private func loadROM(_ packedROM: [UInt8]) {
         XCTAssertEqual(
             packedROM.withUnsafeBufferPointer {
@@ -109,6 +165,54 @@ final class LegacyStorageSnapshotTests: XCTestCase {
         )
         XCTAssertEqual(written, snapshot.count)
         return snapshot
+    }
+
+    private func configurePort0() {
+        XCTAssertEqual(
+            hpemu48_legacy_probe_configure_module(
+                HPEmu48LegacyModulePort0,
+                0,
+                0
+            ),
+            HPEmu48LegacyStatusOK
+        )
+    }
+
+    private func writePort0(_ nibbles: [UInt8]) {
+        XCTAssertEqual(
+            nibbles.withUnsafeBufferPointer {
+                hpemu48_legacy_probe_write_memory(0, $0.baseAddress, $0.count)
+            },
+            HPEmu48LegacyStatusOK
+        )
+    }
+
+    private func peekPort0() -> [UInt8] {
+        var nibbles = [UInt8](repeating: 0xFF, count: 2)
+        XCTAssertEqual(
+            nibbles.withUnsafeMutableBufferPointer {
+                hpemu48_legacy_probe_peek_memory(0, $0.baseAddress, $0.count)
+            },
+            HPEmu48LegacyStatusOK
+        )
+        return nibbles
+    }
+
+    private func assertRejected(
+        _ candidate: [UInt8],
+        baseline: [UInt8],
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        XCTAssertEqual(
+            candidate.withUnsafeBufferPointer {
+                hpemu48_legacy_restore_storage_snapshot($0.baseAddress, $0.count)
+            },
+            HPEmu48LegacyStatusInvalidArgument,
+            file: file,
+            line: line
+        )
+        XCTAssertEqual(copySnapshot(), baseline, file: file, line: line)
     }
 
     private func readUInt32(_ bytes: [UInt8], at offset: Int) -> UInt32 {
