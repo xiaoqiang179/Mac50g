@@ -201,6 +201,11 @@ void ReadIO(BYTE *destination, DWORD offset, DWORD count, BOOL update) {
                 Chipset.IORam[current] |= SMP;
             }
             destination[index] = Chipset.IORam[current];
+        } else if (current == CARDSTAT) {
+            destination[index] =
+                (Chipset.IORam[CARDCTL] & ECDT) != 0
+                    ? Chipset.cards_status
+                    : 0;
         } else if (current == TIMER1_CTRL) {
             (void)ReadT1();
             destination[index] = Chipset.IORam[current];

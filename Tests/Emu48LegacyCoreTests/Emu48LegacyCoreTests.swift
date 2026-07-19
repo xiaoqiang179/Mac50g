@@ -689,6 +689,52 @@ final class Emu48LegacyCoreTests: XCTestCase {
         XCTAssertEqual(timer.softwareInterrupt, 0)
     }
 
+    func testCardStatusReadFollowsCardDetectionEnableLikeEmu48() {
+        XCTAssertEqual(
+            hpemu48_legacy_probe_set_cards_status(0x0A),
+            HPEmu48LegacyStatusOK
+        )
+
+        var cardStatus: UInt8 = 0xFF
+        XCTAssertEqual(
+            hpemu48_legacy_probe_read_io(0x0F, &cardStatus, 1, 0),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(cardStatus, 0, "Disabled card detection must report no cards")
+
+        var cardControl: UInt8 = 0x08
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(0x0E, &cardControl, 1),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(
+            hpemu48_legacy_probe_read_io(0x0F, &cardStatus, 1, 1),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(cardStatus, 0x0A)
+
+        XCTAssertEqual(
+            hpemu48_legacy_probe_set_cards_status(0x05),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(
+            hpemu48_legacy_probe_read_io(0x0F, &cardStatus, 1, 0),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(cardStatus, 0x05, "CARDSTAT must expose the live card lines")
+
+        cardControl = 0
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(0x0E, &cardControl, 1),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(
+            hpemu48_legacy_probe_read_io(0x0F, &cardStatus, 1, 0),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(cardStatus, 0)
+    }
+
     func testTimer2NibbleIOAndInterruptRequestSemantics() {
         var timer2Nibbles: [UInt8] = [8, 7, 6, 5, 4, 3, 2, 1]
         XCTAssertEqual(
