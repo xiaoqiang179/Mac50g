@@ -45,7 +45,8 @@ typedef enum HPEmu48LegacyStatus {
     HPEmu48LegacyStatusOK = 0,
     HPEmu48LegacyStatusInvalidArgument = 1,
     HPEmu48LegacyStatusOutOfMemory = 2,
-    HPEmu48LegacyStatusROMNotLoaded = 3
+    HPEmu48LegacyStatusROMNotLoaded = 3,
+    HPEmu48LegacyStatusBufferTooSmall = 4
 } HPEmu48LegacyStatus;
 
 typedef enum HPEmu48LegacyModule {
@@ -139,6 +140,12 @@ HPEmu48LegacyStatus hpemu48_legacy_load_packed_rom(
     size_t byteCount
 );
 void hpemu48_legacy_unload_rom(void);
+size_t hpemu48_legacy_storage_snapshot_size(void);
+HPEmu48LegacyStatus hpemu48_legacy_copy_storage_snapshot(
+    uint8_t *destination,
+    size_t capacity,
+    size_t *written
+);
 HPEmu48LegacyStatus hpemu48_legacy_step(HPEmu48LegacyStepResult *result);
 HPEmu48LegacyStatus hpemu48_legacy_idle(
     uint64_t deviceCycleDelta,
