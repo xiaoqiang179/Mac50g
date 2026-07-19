@@ -171,7 +171,9 @@ Envelope
 ### 7.1 通信与外设
 
 - 串口抽象、baud/break/TX/RX 和 USRQ。
-- 红外收发与红外打印。
+- 红外收发与红外打印。HP82240B 已完成参考源码调查并确定进程内直连方案，当前核心
+  `WriteIO` 仍缺 `LCR/LBR` 和 Redeye 解码，协议、纸带与 AppKit 窗口尚未实现；
+  详细计划见 [`HP82240B_INTEGRATION_PLAN.md`](HP82240B_INTEGRATION_PLAN.md)。
 - UDP 传输或面向现代环境的网络后端。
 - 低电池输入应设计成可配置的模拟硬件状态；是否跟随 Mac 电池需要单独产品决策。
 
