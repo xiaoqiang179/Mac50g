@@ -74,6 +74,7 @@ struct EmulatorRuntimeStatus: Sendable {
     let failureCode: Int32?
     let lcdPixels: [UInt8]?
     let lcdContrast: UInt8
+    let lcdDisplayOn: Bool
     let annunciators: UInt8
     let registers: SaturnRegisterSnapshot
     let beeperActive: Bool
@@ -95,19 +96,24 @@ final class EmulatorSession {
         }
     }
 
-    private let worker = Emu48Worker()
+    private let worker: Emu48Worker
     private let stateStore: MachineStateStore?
     private var generation: UInt64 = 0
     private var loadedROMData: Data?
 
-    init() {
-        do {
-            stateStore = try MachineStateStore()
-        } catch {
+    init(persistenceEnabled: Bool = true, audioEnabled: Bool = true) {
+        worker = Emu48Worker(audioEnabled: audioEnabled)
+        if persistenceEnabled {
+            do {
+                stateStore = try MachineStateStore()
+            } catch {
+                stateStore = nil
+                emulatorLogger.error(
+                    "state store unavailable error=\(error.localizedDescription, privacy: .public)"
+                )
+            }
+        } else {
             stateStore = nil
-            emulatorLogger.error(
-                "state store unavailable error=\(error.localizedDescription, privacy: .public)"
-            )
         }
     }
 
@@ -218,6 +224,17 @@ final class EmulatorSession {
         worker.enqueueMatrixKey(output: output, input: input, pressed: pressed)
     }
 
+    func enqueueKeyTap(_ key: HP50gKey, holdMilliseconds: UInt64) -> UInt64 {
+        worker.enqueueTap(
+            key,
+            holdDuration: Double(holdMilliseconds) / 1_000
+        )
+    }
+
+    func takeKeyTapResult(_ identifier: UInt64) -> Bool? {
+        worker.takeTapResult(identifier)
+    }
+
     func peekMemory(at address: UInt32) -> UInt8? {
         worker.peekMemory(at: address)
     }
@@ -275,17 +292,23 @@ private final class Emu48Worker: @unchecked Sendable {
     private let queueKey = DispatchSpecificKey<UInt8>()
     private let stateLock = NSLock()
     private let inputMailbox = KeyboardInputMailbox()
-    private let beeperAudio = BeeperAudioOutput()
+    private let beeperAudio: BeeperAudioOutput?
     private var beeperActivity = BeeperActivityTracker()
     private var audioEdges = [HPEmu48LegacyAudioEdge](repeating: .init(), count: 64)
     private var tones = [HPEmu48LegacyTone](repeating: .init(), count: 16)
     private var runToken: UInt64 = 0
     private var pressedAt: [EmulatorInputKey: TimeInterval] = [:]
     private var deferredReleases: [EmulatorInputKey: TimeInterval] = [:]
+    private var pendingTaps: [KeyboardTap] = []
+    private var activeTap: (tap: KeyboardTap, releaseAt: TimeInterval)?
+    private var nextTapIdentifier: UInt64 = 0
+    private var tapResults: [UInt64: Bool] = [:]
     private var lastLCDContrast: UInt8 = 0
+    private var lastLCDDisplayOn = false
     private var lastAnnunciators: UInt8 = 0
 
-    init() {
+    init(audioEnabled: Bool) {
+        beeperAudio = audioEnabled ? BeeperAudioOutput() : nil
         queue.setSpecific(key: queueKey, value: 1)
     }
 
@@ -359,24 +382,45 @@ private final class Emu48Worker: @unchecked Sendable {
     func stop() {
         stateLock.withLock { runToken &+= 1 }
         performSynchronously {
+            cancelAllTaps()
             releaseAllAppliedKeys()
             inputMailbox.removeAll()
             discardAudioEdges()
             discardTones()
-            beeperAudio.stop()
+            beeperAudio?.stop()
             beeperActivity.reset()
         }
     }
 
     func enqueueKey(_ key: HP50gKey, pressed: Bool) {
-        inputMailbox.append(.init(key: .hp50g(key), pressed: pressed))
+        inputMailbox.append(.change(.init(
+            key: .hp50g(key),
+            pressed: pressed
+        )))
     }
 
     func enqueueMatrixKey(output: Int, input: Int, pressed: Bool) {
-        inputMailbox.append(.init(
+        inputMailbox.append(.change(.init(
             key: .matrix(output: output, input: input),
             pressed: pressed
-        ))
+        )))
+    }
+
+    func enqueueTap(_ key: HP50gKey, holdDuration: TimeInterval) -> UInt64 {
+        let identifier = stateLock.withLock {
+            nextTapIdentifier &+= 1
+            return nextTapIdentifier
+        }
+        inputMailbox.append(.tap(.init(
+            identifier: identifier,
+            key: .hp50g(key),
+            holdDuration: holdDuration
+        )))
+        return identifier
+    }
+
+    func takeTapResult(_ identifier: UInt64) -> Bool? {
+        stateLock.withLock { tapResults.removeValue(forKey: identifier) }
     }
 
     func peekMemory(at address: UInt32) -> UInt8? {
@@ -445,6 +489,7 @@ private final class Emu48Worker: @unchecked Sendable {
                         failureCode: Int32(idleStatus.rawValue),
                         lcdPixels: captureLCDFrame(),
                         lcdContrast: lastLCDContrast,
+                        lcdDisplayOn: lastLCDDisplayOn,
                         annunciators: lastAnnunciators,
                         registers: SaturnRegisterSnapshot(state: state),
                         beeperActive: beeperActivity.isActive(at: now)
@@ -467,6 +512,7 @@ private final class Emu48Worker: @unchecked Sendable {
                         failureCode: nil,
                         lcdPixels: captureLCDFrame(),
                         lcdContrast: lastLCDContrast,
+                        lcdDisplayOn: lastLCDDisplayOn,
                         annunciators: lastAnnunciators,
                         registers: SaturnRegisterSnapshot(state: state),
                         beeperActive: beeperActivity.isActive(at: now)
@@ -484,6 +530,7 @@ private final class Emu48Worker: @unchecked Sendable {
                         failureCode: nil,
                         lcdPixels: captureLCDFrame(),
                         lcdContrast: lastLCDContrast,
+                        lcdDisplayOn: lastLCDDisplayOn,
                         annunciators: lastAnnunciators,
                         registers: SaturnRegisterSnapshot(state: state),
                         beeperActive: beeperActivity.isActive(at: now)
@@ -539,6 +586,7 @@ private final class Emu48Worker: @unchecked Sendable {
                         : Int32(coreStatus.rawValue),
                     lcdPixels: captureLCDFrame(),
                     lcdContrast: lastLCDContrast,
+                    lcdDisplayOn: lastLCDDisplayOn,
                     annunciators: lastAnnunciators,
                     registers: SaturnRegisterSnapshot(state: state),
                     beeperActive: beeperActivity.isActive(at: now)
@@ -595,7 +643,7 @@ private final class Emu48Worker: @unchecked Sendable {
             }
             guard count != 0 else { return }
             beeperActivity.observeEdge(at: ProcessInfo.processInfo.systemUptime)
-            beeperAudio.consume(audioEdges[..<Int(count)])
+            beeperAudio?.consume(audioEdges[..<Int(count)])
             if count < audioEdges.count { return }
         }
     }
@@ -625,7 +673,7 @@ private final class Emu48Worker: @unchecked Sendable {
                     at: now
                 )
             }
-            beeperAudio.consume(tones[..<Int(count)])
+            beeperAudio?.consume(tones[..<Int(count)])
             if count < tones.count { return }
         }
     }
@@ -640,24 +688,12 @@ private final class Emu48Worker: @unchecked Sendable {
     }
 
     private func drainKeyboardInput(at now: TimeInterval) {
-        for event in inputMailbox.takeAll() {
-            if event.pressed {
-                if pressedAt[event.key] != nil {
-                    deferredReleases[event.key] = nil
-                    continue
-                }
-                applyKey(event.key, pressed: true)
-                pressedAt[event.key] = now
-                deferredReleases[event.key] = nil
-            } else if let pressedTime = pressedAt[event.key] {
-                let releaseTime = pressedTime + 0.05
-                if now >= releaseTime {
-                    applyKey(event.key, pressed: false)
-                    pressedAt[event.key] = nil
-                    deferredReleases[event.key] = nil
-                } else {
-                    deferredReleases[event.key] = releaseTime
-                }
+        for command in inputMailbox.takeAll() {
+            switch command {
+            case .change(let event):
+                applyInputEvent(event, at: now)
+            case .tap(let tap):
+                pendingTaps.append(tap)
             }
         }
 
@@ -669,6 +705,64 @@ private final class Emu48Worker: @unchecked Sendable {
             pressedAt[key] = nil
             deferredReleases[key] = nil
         }
+
+        if let activeTap, now >= activeTap.releaseAt {
+            applyKey(activeTap.tap.key, pressed: false)
+            recordTapResult(activeTap.tap.identifier, completed: true)
+            self.activeTap = nil
+        }
+
+        if activeTap == nil, !pendingTaps.isEmpty {
+            let tap = pendingTaps.removeFirst()
+            applyKey(tap.key, pressed: true)
+            activeTap = (
+                tap,
+                now + max(tap.holdDuration, 0.05)
+            )
+        }
+    }
+
+    private func applyInputEvent(_ event: KeyboardInputEvent, at now: TimeInterval) {
+        if event.pressed {
+            if pressedAt[event.key] != nil {
+                deferredReleases[event.key] = nil
+                return
+            }
+            applyKey(event.key, pressed: true)
+            pressedAt[event.key] = now
+            deferredReleases[event.key] = nil
+        } else if let pressedTime = pressedAt[event.key] {
+            let releaseTime = pressedTime + 0.05
+            if now >= releaseTime {
+                applyKey(event.key, pressed: false)
+                pressedAt[event.key] = nil
+                deferredReleases[event.key] = nil
+            } else {
+                deferredReleases[event.key] = releaseTime
+            }
+        }
+    }
+
+    private func cancelAllTaps() {
+        var taps = pendingTaps
+        pendingTaps.removeAll(keepingCapacity: true)
+        if let activeTap {
+            applyKey(activeTap.tap.key, pressed: false)
+            taps.append(activeTap.tap)
+            self.activeTap = nil
+        }
+        for command in inputMailbox.takeAll() {
+            if case .tap(let tap) = command {
+                taps.append(tap)
+            }
+        }
+        for tap in taps {
+            recordTapResult(tap.identifier, completed: false)
+        }
+    }
+
+    private func recordTapResult(_ identifier: UInt64, completed: Bool) {
+        stateLock.withLock { tapResults[identifier] = completed }
     }
 
     private func applyKey(_ key: EmulatorInputKey, pressed: Bool) {
@@ -729,6 +823,7 @@ private final class Emu48Worker: @unchecked Sendable {
         }
         if status == HPEmu48LegacyStatusOK {
             lastLCDContrast = display.contrast
+            lastLCDDisplayOn = display.displayOn != 0
             lastAnnunciators = display.annunciators
         }
         return status == HPEmu48LegacyStatusOK ? pixels : nil
@@ -823,6 +918,17 @@ private struct KeyboardInputEvent: Sendable {
     let pressed: Bool
 }
 
+private struct KeyboardTap: Sendable {
+    let identifier: UInt64
+    let key: EmulatorInputKey
+    let holdDuration: TimeInterval
+}
+
+private enum KeyboardInputCommand: Sendable {
+    case change(KeyboardInputEvent)
+    case tap(KeyboardTap)
+}
+
 private enum EmulatorInputKey: Hashable, Sendable {
     case hp50g(HP50gKey)
     case matrix(output: Int, input: Int)
@@ -830,13 +936,13 @@ private enum EmulatorInputKey: Hashable, Sendable {
 
 private final class KeyboardInputMailbox: @unchecked Sendable {
     private let lock = NSLock()
-    private var events: [KeyboardInputEvent] = []
+    private var events: [KeyboardInputCommand] = []
 
-    func append(_ event: KeyboardInputEvent) {
+    func append(_ event: KeyboardInputCommand) {
         lock.withLock { events.append(event) }
     }
 
-    func takeAll() -> [KeyboardInputEvent] {
+    func takeAll() -> [KeyboardInputCommand] {
         lock.withLock {
             let pending = events
             events.removeAll(keepingCapacity: true)

@@ -3,7 +3,7 @@ import Mac50gHost
 
 @MainActor
 final class CalculatorViewController: NSViewController {
-    private let session = EmulatorSession()
+    private let session: EmulatorSession
     private let lcdView: LCDView
     private let keyboardPanel = HP50gKeyboardPanel()
     private let statusLabel = NSTextField(labelWithString: "")
@@ -13,7 +13,11 @@ final class CalculatorViewController: NSViewController {
     var onSkinChange: ((Emu48KMLSize, String) -> Void)?
     var onRuntimeStatus: ((EmulatorRuntimeStatus) -> Void)?
 
-    init() {
+    init(isDebugSession: Bool = false) {
+        session = EmulatorSession(
+            persistenceEnabled: !isDebugSession,
+            audioEnabled: !isDebugSession
+        )
         lcdView = LCDView(pixelWidth: 131, pixelHeight: 80)
 
         super.init(nibName: nil, bundle: nil)
@@ -249,6 +253,14 @@ final class CalculatorViewController: NSViewController {
 
     func stopEmulation() {
         session.stop()
+    }
+
+    func enqueueDebugKeyTap(_ key: HP50gKey) -> UInt64 {
+        session.enqueueKeyTap(key, holdMilliseconds: 60)
+    }
+
+    func takeDebugKeyTapResult(_ identifier: UInt64) -> Bool? {
+        session.takeKeyTapResult(identifier)
     }
 }
 

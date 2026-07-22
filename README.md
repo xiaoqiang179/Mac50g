@@ -48,6 +48,31 @@ KML 引用的 ROM、位图、补丁和 `.kmi` include 文件应保留原皮肤�
 按钮脚本、Scancode、LCD、annunciator、透明色和缩放规则。当前模拟器执行内核仍只
 支持 HP 50g 的 `Q` 机型，因此其他机型的 KML 可以解析，但应用会拒绝运行。
 
+## 确定性按键与 LCD dump
+
+调试计算器行为时，可以通过命令行把按键送入与 AppKit 键盘相同的 worker mailbox，
+并从最近一次内核发布的 LCD 快照生成文本或 PBM，不需要先靠坐标点击或截图猜测：
+
+```text
+Mac50g --rom /path/to/rom.bin \
+  --debug-wait-ms 1500 \
+  --debug-key on --debug-key one --debug-key enter \
+  --debug-settle-ms 500 \
+  --debug-timeout-ms 15000 \
+  --debug-dump-lcd /tmp/mac50g-lcd.txt \
+  --debug-dump-lcd /tmp/mac50g-lcd.pbm \
+  --debug-exit
+```
+
+`--debug-key` 可重复，名称使用 `HP50gKey` case（例如 `leftShift`，也接受
+`left-shift`）；worker 会依次完成每次至少 60 ms 的按下与释放，连续相同按键不会合并。
+`--debug-dump-lcd` 可重复，`.pbm` 输出可直接查看的 PBM，`.txt` 输出包含宽高、
+display-on、对比度、annunciator 位、发布序号和 `#`/`.` 像素行；其他扩展名会报错。
+启动和最后一次释放后的静置时间分别由 `--debug-wait-ms`、`--debug-settle-ms` 控制，
+总超时由 `--debug-timeout-ms` 控制，范围均为 0～60000 ms。工具等待静置截止点后新发布
+的 LCD 帧，再让所有 dump 使用同一快照；调试会话不恢复或保存正式状态且禁用音频。
+dump 本身不暂停或改写 CPU、MMU、IO、Timer 与显示状态。
+
 `emu48/` 下的 Emu48 源码和本地 ROM 是参考输入。初始 macOS target
 不会直接编译这些 Windows 源文件；ROM、Windows 二进制文件和压缩包也不会
 纳入 Git。
