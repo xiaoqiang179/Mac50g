@@ -1,0 +1,90 @@
+# 第三方代码、数据与来源矩阵
+
+最后更新：2026-07-23
+
+本文档记录 Mac50g 当前仓库中可追溯到外部项目的代码、行为、数据和图像来源，供迁移
+审计、发布打包和源码提供检查使用。它描述工程事实，不替代法律意见。对于“参考行为
+重写”一类文件，文中不据此判断著作权意义上的派生关系；项目发布时仍按保守边界统一
+遵守 GPL-2.0-or-later。
+
+## 1. 分发边界
+
+- 应用运行时只编译 `Emu48LegacyCore`、`Mac50gHost` 和 `Mac50g`；
+  `HPEmuCore` 是源码冻结、仅供测试 target 使用的历史对照，不进入应用二进制。
+- DMG 当前只包含应用、`COPYING` 和 `NOTICE.md`，不包含 `emu48/` 参考快照、ROM、
+  皮肤、状态文件、测试或文档图像。
+- 与公开二进制绑定的完整对应源码归档必须包含该版本的项目源码、构建脚本、接口定义、
+  `COPYING`、`NOTICE.md` 和本矩阵。具体生成与校验流程见 `RELEASING.md`；在该流程
+  完成前，项目不能把“DMG 内有许可证”视为已经完成 GPL 源码提供义务。
+- `emu48/HP82240B/`、`skins/`、`reference/*.pdf`、ROM 和本地 KML 包均被 Git 忽略，
+  只属于开发参考输入。未来从中迁移代码、字体、图像或数据时，必须在同一小功能提交
+  中更新文件头、测试、本矩阵和 `NOTICE.md`。
+
+## 2. 编译进应用的 Emu48LegacyCore
+
+上游基线为仓库内逐字节保存的
+`emu48/e48sp67plus/emu 48 plus source/`。上游 Emu48/Emu48 Plus 由 Sebastien
+Carlier、Christoph Gießelink及其他贡献者开发，并以 GPL 第 2 版或任何后续版本发布。
+
+| 本地文件 | 主要上游文件 | 实现来源/迁移方式 | 分发边界 |
+| --- | --- | --- | --- |
+| `Sources/Emu48LegacyCore/Legacy/Apple.c` | `APPLE.C` | 选择性机械改写；保留并逐步恢复 `o80B00`、`o80B50`、`o80B90`、`o80BExt` 和 BUSCC selector，不是整文件复制 | 编译进应用；保留上游版权头和 GPL SPDX |
+| `Sources/Emu48LegacyCore/Legacy/Apple.h` | `APPLE.H` | 机械复制；除编码、行尾和 SPDX 外与上游一致 | 编译进应用；GPL-2.0-or-later |
+| `Sources/Emu48LegacyCore/Legacy/Fetch.c` | `FETCH.C` | 机械复制加最小 ABI 包装；保留 `EvalOpcode` 与跳表，替换 PCH 并增加公开包装入口 | 编译进应用；GPL-2.0-or-later |
+| `Sources/Emu48LegacyCore/Legacy/IO.h` | `IO.H` | 机械复制；保留上游 I/O 地址与位定义 | 编译进应用；GPL-2.0-or-later |
+| `Sources/Emu48LegacyCore/Legacy/Opcodes.c` | `OPCODES.C` | 机械复制加 Clang 编译适配；移除 MSVC/PCH 依赖并规范文件名大小写 | 编译进应用；GPL-2.0-or-later |
+| `Sources/Emu48LegacyCore/Legacy/Opcodes.h` | `OPCODES.H` | 机械复制 | 编译进应用；GPL-2.0-or-later |
+| `Sources/Emu48LegacyCore/Legacy/Ops.h` | `OPS.H` | 机械复制；保留 nibble 和字段操作宏 | 编译进应用；GPL-2.0-or-later |
+| `Sources/Emu48LegacyCore/Legacy/Types.h` | `TYPES.H` | 机械复制；`CHIPSET` 布局来自上游 | 编译进应用；GPL-2.0-or-later |
+| `Sources/Emu48LegacyCore/LegacyFlash.c` | `I28F160.C`、`I28F160.H` | 按上游状态机机械派生并重新组织 API；迁移命令、状态寄存器、锁、写缓冲、ID 与 CFI 语义 | 编译进应用；文件头已标 GPL-2.0-or-later |
+| `Sources/Emu48LegacyCore/LegacyFlash.h` | `I28F160.H` | 为上述 Flash 状态机设计的项目接口，不是上游头文件逐字复制 | 编译进应用；文件头已标 GPL-2.0-or-later |
+| `Sources/Emu48LegacyCore/LegacyMemoryBus.c` | 主要为 `MOPS.C`，辅助参考 `FILES.C`、`DISPLAY.C` | 按上游 MMU、I/O、ROM bank、配置和 LCD 寄存器行为重写；ROM 导入、存储快照、事务恢复、probe 和 step ABI 为项目实现 | 编译进应用；混合文件，不能描述为单个上游文件的机械复制 |
+| `Sources/Emu48LegacyCore/LegacyTimerIO.c` | `TIMER.C`、`MOPS.C`，时序参考 `ENGINE.C` | 按上游 Timer/SRQ/WKE 和 I/O 副作用确定性重写；以 cycle delta 取代 Win32 timer/thread | 编译进应用；含项目快照与 probe 接口 |
+| `Sources/Emu48LegacyCore/LegacyPlatformProbe.c` | `ENGINE.C`、`KEYBOARD.C`、`SOUND.C`，全局声明另见 `FILES.C`、`MOPS.C` | 项目宿主适配；键盘扫描、KDN 和部分音调入口沿用上游行为，事件队列、pthread 保护、状态快照和 drain ABI 为项目实现 | 编译进应用；按混合来源保守记录 |
+| `Sources/Emu48LegacyCore/Emu48LegacyCompat.h` | 主要参考 `EMU48.H` | 项目编译兼容层；替代 Win32 类型/PCH，汇总上游全局和函数声明 | 编译进应用；不是单一上游文件复制 |
+| `Sources/Emu48LegacyCore/include/Emu48LegacyCore.h` | 无单一对应文件；状态字段参考 `Types.h`、`IO.h` 和设备状态 | 项目公开 C ABI；定义所有权、状态码、ROM、step、键盘、音频、LCD、存储和观察边界 | 编译进应用；项目接口 |
+
+## 3. 其他已跟踪的来源
+
+| 本地路径 | 来源与方式 | 是否进入应用/DMG | 处理状态 |
+| --- | --- | --- | --- |
+| `Sources/Mac50gHost/Emu48KML.swift` | 参考上游 `KML.C`、`KML.H` 的 token、参数和解释语义，以 Swift 实现 KML 解析与运行时 | 编译进应用 | 按 Emu48 KML 子系统保守纳入 GPL 发布边界；后续补文件级来源标识 |
+| `Sources/Mac50g/Emu48KMLSkinView.swift` | 按 Emu48 KML 的坐标、命中、缩放、按下态和输入语义进行 AppKit 重写；未发现逐字复制 | 编译进应用 | 与 KML 子系统一起记录，AppKit-only 平台实现 |
+| `Sources/HPEmuCore/HPEmuCore.c`、`HPEmuNibble.c`、`HPEmuSaturnField.c`、`include/HPEmuCore.h` | 早期按 Emu48 CPU、ROM/MMU、nibble 与字段行为实现的历史目标；`HPEmuSaturnField.c` 自身明确追溯 `OPCODES.C/H` | 不进入应用或 DMG，仅测试 target 编译 | 源码冻结；只可读取既有对照行为，后续删除或收敛为不重复实现的门面；补来源标识待独立提交 |
+| `Sources/Mac50g/HP50gKey.swift` | 51 键 row/mask 数值由开发记录追溯到 `real50g-m.kml` 的 `OutIn` 和 `keyb4950.kmi` | 编译进应用 | 作为第三方数据来源保守记录；原始包身份与许可证据尚待固化，公开发布前必须关闭该项 |
+| `docs/images/calypso2k-de-50g-skin.jpg` | 展示 Carl Reinke 的 Calypso 2K HP 50g 皮肤；本地 KML 声明 GPL 第 2 版或后续版本 | 不进入应用或 DMG；进入完整仓库源码归档时会包含 | 文档中保留来源和署名；发布前复核截图内固件输出、商标与美术再现边界 |
+| `docs/images/default_skin.jpg` | 项目自有 AppKit 外观截图，LCD 区域包含 ROM 运行输出 | 不进入应用或 DMG；进入完整仓库源码归档时会包含 | 不列为第三方组件；公开发布前仍复核固件输出和商标，必要时换用合成显示内容 |
+
+## 4. 只读上游参考快照
+
+`emu48/e48sp67plus/` 共包含 124 个已跟踪文件。它是只读的上游参考快照，不参与
+SwiftPM 编译，也不会进入 DMG；如果源码归档从 Git 跟踪集生成，则会随归档提供。
+`.gitattributes` 有意保留其历史编码、CRLF 和空白，项目格式化工具不得改写这些文件。
+
+该快照主体使用 GPL 第 2 版或后续版本，许可证文本位于
+`emu48/e48sp67plus/emu 48 plus source/gpl.txt`。其中嵌套的 `LODEPNG.C/H` 是
+LodePNG 20250506，Copyright 2005–2025 Lode Vandevenne，使用文件头所载的
+zlib 风格许可证；其声明必须保持原样，不能只用 Emu48 GPL 概括。
+
+## 5. 不纳入当前制品的本地输入
+
+以下路径被 Git 忽略且不由打包脚本复制，因此不属于当前应用、DMG 或 Git 源码归档：
+
+- `emu48/HP82240B/`：HP82240B 1.18 Windows 参考工程、资源和二进制；源代码声明
+  GPL 第 2 版或后续版本。阶段 6A 只在本地读取，迁移时必须建立新的逐文件记录。
+- `skins/` 和其他本地 KML/皮肤包：只用于兼容测试，不得误入提交或制品。
+- `reference/*.pdf`：HP 官方说明书，只作开发参考，身份和哈希见 `reference/README.md`。
+- ROM、状态文件、下载的 ZIP/EXE/DLL 和构建产物：均不属于项目分发内容。
+
+## 6. 发布阻断项
+
+公开发布前必须同时满足：
+
+1. 固化 `HP50gKey.swift` 的原始键位数据包身份、版权与许可证据。
+2. 为 KML 子系统和冻结 `HPEmuCore` 中需要保守覆盖的文件补齐来源/许可标识，同时
+   不恢复 `HPEmuCore` 的功能开发。
+3. 生成与 DMG 同一版本、同一提交绑定的完整对应源码归档，并在发布页同时提供其
+   SHA-256；不得只发布 DMG 内的 `COPYING` 和 `NOTICE.md`。
+4. 若 HP82240B 集成迁移任何参考代码、协议表、字体或图像，同步补充逐文件来源、
+   上游版权、许可证和二进制/源码归档边界。
+5. 对公开文档截图中的第三方皮肤、HP 商标和 ROM 输出完成最终内容审查。
