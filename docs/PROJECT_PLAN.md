@@ -309,6 +309,8 @@ Emu48 全部用户功能、设备行为、调试工具、Win32 替代方案及�
     `Emu48LegacyCore` 观察边界、上游参考轨迹和测试断言，不得向冻结的 `HPEmuCore`
     增加 CPU、MMU、IO、Flash 或设备功能。
 20. **部分完成：** 8 个机械导入的 `Legacy` CPU/Apple 相关文件已补齐
-    GPL-2.0-or-later SPDX 标识，`NOTICE` 已更正后续机械迁移范围。仍须形成精确的
-    复制与派生文件矩阵、第三方许可清单和与发布制品绑定的源码提供流程。
+    GPL-2.0-or-later SPDX 标识；[`THIRD_PARTY_SOURCE_MATRIX.md`](THIRD_PARTY_SOURCE_MATRIX.md)
+    已区分机械复制、选择性改写、行为重写、项目 ABI、只读参考快照和本地忽略输入，
+    `NOTICE` 已覆盖 KML、冻结测试对照、LodePNG 与文档皮肤截图。仍须关闭键位数据
+    来源证据、补齐相应文件级标识，并实现与发布制品绑定的源码归档流程。
 21. **待开始：** 差分跟踪格式。

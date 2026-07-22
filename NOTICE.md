@@ -7,11 +7,23 @@ Emu48 以 GNU General Public License 第 2 版或任何后续版本发布。本�
 许可条件发布，完整许可证见 `COPYING`。
 
 `Sources/Emu48LegacyCore/Legacy` 中的 `Apple`、`Fetch`、`Opcodes`、`Ops`、`IO`
-和 `Types` 文件来自仓库内 `emu48/e48sp67plus/emu 48 plus source`。最初机械导入时
-进行了 UTF-8 编码转换、文件名大小写规范化和 macOS/Clang 兼容 include 调整；随后
-`Apple.c` 又按开发日志机械迁移 BUSCC 等行为，整组文件通过兼容层接入项目 C ABI。
-相关文件继续保留原版权声明和 GPL-2.0-or-later 标识，后续实质修改也必须保留来源
-记录。
+和 `Types` 文件来自仓库内 `emu48/e48sp67plus/emu 48 plus source`。其中 7 个文件是
+机械复制加最小编译适配，`Apple.c` 是选择性机械改写；整组文件通过项目兼容层接入
+C ABI。相关文件继续保留原版权声明和 GPL-2.0-or-later 标识。
+
+`LegacyFlash` 按 Emu48 `I28F160` 状态机迁移；`LegacyMemoryBus`、`LegacyTimerIO`
+和 `LegacyPlatformProbe` 按 Emu48 的 MMU、Timer、键盘、声音及设备行为重写并加入
+项目宿主 ABI。Swift KML 解析、运行时和 AppKit 皮肤视图复用 Emu48 KML 语义。
+源码冻结、只供测试 target 使用的 `HPEmuCore` 是早期 Emu48 行为对照实现，不进入
+应用二进制，也不得继续增加 CPU、MMU 或设备功能。
+
+仓库的只读 `emu48/e48sp67plus` 参考快照不参与应用编译；其中 LodePNG 20250506
+由 Lode Vandevenne 开发，使用其文件头所载的 zlib 风格许可证。文档中的 Calypso
+2K 皮肤截图展示 Carl Reinke 的 GPL-2.0-or-later 皮肤作品，不进入应用或 DMG。
+
+逐文件来源、实现方式、分发范围、未关闭证据和发布阻断项见
+`docs/THIRD_PARTY_SOURCE_MATRIX.md`。后续实质修改和 HP82240B 迁移必须同步保留并
+更新这些记录。
 
 HP 计算器 ROM 不属于本项目，也不会随应用分发。使用者应自行提供具有合法使用
 权的 ROM 镜像。
