@@ -217,15 +217,10 @@ final class Emu48KMLSkinView: NSView {
             height: 80 * display.zoomY
         )
         let destination = viewRect(for: frame, contentRect: contentRect)
-        let off = display.colors[Int(lcdContrast) + 32]
-            ?? display.colors[0]
-            ?? Emu48KMLColor(red: 184, green: 199, blue: 153)
-        let on = display.colors[Int(lcdContrast)]
-            ?? display.colors[0]
-            ?? Emu48KMLColor(red: 20, green: 31, blue: 20)
-        nsColor(off).setFill()
+        let colors = display.resolvedColors(contrast: lcdContrast)
+        nsColor(colors.background).setFill()
         destination.fill()
-        nsColor(on).setFill()
+        nsColor(colors.foreground).setFill()
         let pixelWidth = destination.width / 131
         let pixelHeight = destination.height / 80
         for row in 0..<80 {
