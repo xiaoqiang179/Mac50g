@@ -3637,3 +3637,36 @@ macOS keyCode：
 
 - Flat 50G Tall 等仅声明 LCD 背景色的皮肤可用深色绘制点亮像素。
 - 自动测试覆盖颜色解析，真实 Tall 皮肤的最终视觉结果已由用户手动确认。
+
+## 2026-07-23 — 记录 0097 — 建立双内核 CPU 差分轨迹
+
+目的：
+
+- 扩展原 Emu48 与早期移植内核之间的差分回归证据，避免两套实现各自只对硬编码
+  期望测试、却没有逐步互相核对。
+- 先覆盖双方现有 ABI 都能直接观察的 ROM 取指、CPU 状态、周期和模块配置清理，
+  不把首个切片误称为完整 RAM/MMU 差分。
+
+实现：
+
+- 新增独立 `CoreDifferentialTests` target，同时依赖 `HPEmuCore` 和
+  `Emu48LegacyCore`，不修改任何内核公开 ABI，也不改变应用只运行原版移植内核的
+  架构。
+- 使用同一段 16-byte synthetic packed ROM 驱动两套内核连续执行 10 条指令，覆盖
+  `P=n`、`P=P+1`、`SETDEC`、`GOTO`、`GOSUBL`、`P=P-1`、`SETHEX` 和 `RESET`。
+- 每一步比较 21-nibble ROM 窗口、当前与下一 PC、opcode 前缀、指令和累计周期、P、
+  carry、模式及完整 8 槽返回栈；同时用独立硬编码轨迹约束双方，避免两套实现以相同
+  错误互相通过。
+- 在执行前为双方建立相同的 P0 模块配置，最后比较 `RESET` 后的 IO/P0 清理状态。
+
+验证：
+
+- 定向 `swift test --filter CoreDifferentialTests` 通过：1 项，0 失败。
+- 完整 `swift test` 通过：XCTest 116 项、Swift Testing 5 项，0 失败。
+- `./script/build_and_run.sh --verify` 构建并成功启动应用。
+- `codegraph sync .` 完成，索引已是最新状态。
+
+结果与限制：
+
+- 首个切片只覆盖 ROM 取指、已移植 CPU 控制流、周期和 `RESET` 配置；`HPEmuCore`
+  尚无通用 RAM/MMU 读写 ABI，完整内存和更多 opcode 差分仍待后续切片。
