@@ -3670,3 +3670,36 @@ macOS keyCode：
 
 - 首个切片只覆盖 ROM 取指、已移植 CPU 控制流、周期和 `RESET` 配置；`HPEmuCore`
   尚无通用 RAM/MMU 读写 ABI，完整内存和更多 opcode 差分仍待后续切片。
+
+## 2026-07-23 — 记录 0098 — 补齐机械导入文件许可标识
+
+目的：
+
+- 让编译目标中的机械导入文件在保留上游版权头的同时，具备明确、可机器检索的
+  GPL-2.0-or-later 文件级标识。
+- 更正 `NOTICE.md` 把 `Legacy` 文件变化描述为“仅兼容调整”的过时表述，准确反映
+  后续已经发生的 BUSCC 等机械迁移。
+
+实现：
+
+- 为 `Legacy/Apple.c`、`Apple.h`、`Fetch.c`、`IO.h`、`Opcodes.c`、
+  `Opcodes.h`、`Ops.h` 和 `Types.h` 增加
+  `SPDX-License-Identifier: GPL-2.0-or-later`，不改原版权头和程序行为。
+- 更新 `NOTICE.md`，区分最初编码/include 兼容调整和后续按开发日志完成的行为迁移，
+  并明确继续保留来源与许可标识。
+- 将项目计划的许可证盘点标为部分完成；精确派生矩阵、第三方许可清单和源码归档
+  流程仍作为后续独立切片。
+
+验证：
+
+- `git grep` 确认上述 8 个文件均包含
+  `SPDX-License-Identifier: GPL-2.0-or-later`，各文件差异均只新增 1 行。
+- 完整 `swift test` 通过：XCTest 116 项、Swift Testing 5 项，0 失败。
+- `./script/build_and_run.sh --verify` 构建并成功启动应用，确认许可证注释不影响
+  `Emu48LegacyCore` 编译和链接。
+- `codegraph sync .` 完成，索引已是最新状态。
+
+结果与限制：
+
+- 本切片只补机械导入文件的许可证可识别性，不对其他可能派生文件提前作法律判断，
+  也不宣称项目的发布许可清单已经完整。
