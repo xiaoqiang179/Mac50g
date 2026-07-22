@@ -229,6 +229,22 @@ VOID o80B90(CHIPSET *chipset)
     chipset->pc = rstkpop();
 }
 
+/* Configure the Q I/O page and 256KB Port 0 RAM like the native patch. */
+VOID o80B04(VOID)
+{
+    const DWORD savedC = Npack(w.C, 5);
+
+    Reset();
+    Nunpack(w.C, 0x00100, 5);
+    Config();
+    Nunpack(w.C, 0x80000, 5);
+    Config();
+    Config();
+    Nunpack(w.C, savedC, 5);
+    w.P = 0;
+    PCHANGED;
+}
+
 VOID o80BExt(LPBYTE I)
 {
     w.pc += 2;
@@ -336,6 +352,9 @@ VOID o80BExt(LPBYTE I)
     case 0x38:
         w.HST |= I[5];
         w.pc += 3;
+        break;
+    case 0x40:
+        o80B04();
         break;
     case 0x50:
     case 0x51:

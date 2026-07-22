@@ -1187,6 +1187,66 @@ final class Emu48LegacyCoreTests: XCTestCase {
         XCTAssertEqual(state.headerDisplayOffset, 0x234)
     }
 
+    func testAppleBUSCCConfiguresNativeQMemoryMapWithoutClearingRAM() {
+        let packedROM: [UInt8] = [0x22]
+        XCTAssertEqual(
+            packedROM.withUnsafeBufferPointer {
+                hpemu48_legacy_load_packed_rom($0.baseAddress, $0.count)
+            },
+            HPEmu48LegacyStatusOK
+        )
+        defer { hpemu48_legacy_unload_rom() }
+        XCTAssertEqual(
+            hpemu48_legacy_probe_configure_module(
+                HPEmu48LegacyModulePort0,
+                0x80,
+                0
+            ),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(
+            hpemu48_legacy_probe_configure_module(
+                HPEmu48LegacyModulePort1,
+                0x20,
+                0
+            ),
+            HPEmu48LegacyStatusOK
+        )
+        writeMoveMemory([0xA], at: 0x80010)
+        writeMoveMemory([0xB], at: 0x20010)
+        XCTAssertEqual(peekMoveMemory(at: 0x20010, count: 1), [0xB])
+        let cValue: UInt64 = 0xFEDC_BA98_7654_3210
+        let cNibbles = (0..<16).map {
+            UInt8(truncatingIfNeeded: cValue >> ($0 * 4)) & 0xF
+        }
+        _ = execute([3, 0xF] + cNibbles)
+        _ = execute([2, 7])
+        _ = execute([8, 0, 0xB, 0xC, 2]) // carry=true
+        var before = HPEmu48LegacyProbeState()
+        hpemu48_legacy_probe_copy_state(&before)
+
+        let state = execute([8, 0, 0xB, 0, 4])
+
+        XCTAssertEqual(state.programCounter - before.programCounter, 5)
+        XCTAssertEqual(state.cycles - before.cycles, 6)
+        XCTAssertEqual(state.ioConfigured, 1)
+        XCTAssertEqual(state.ioBase, 0x00100)
+        XCTAssertEqual(state.port0SizeConfigured, 1)
+        XCTAssertEqual(state.port0AddressConfigured, 1)
+        XCTAssertEqual(state.port0BasePage, 0x80)
+        XCTAssertEqual(state.port0SizeMask, 0x7F)
+        XCTAssertEqual(state.port0EndPage, 0xFF)
+        XCTAssertEqual(registerValue(state.registerC), cValue)
+        XCTAssertEqual(state.nibblePointer, 0)
+        XCTAssertEqual(state.carry, 1)
+        XCTAssertEqual(peekMoveMemory(at: 0x80010, count: 1), [0xA])
+        XCTAssertEqual(
+            peekMoveMemory(at: 0x20010, count: 1),
+            [2],
+            "Reset must unconfigure the previous Port 1 mapping"
+        )
+    }
+
     func testOutputRegisterPublishesOnlyBeeperLevelEdges() {
         _ = execute([2, 0])
         _ = execute([3, 2, 0, 0, 8])

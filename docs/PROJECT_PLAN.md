@@ -276,7 +276,8 @@ Emu48 全部用户功能、设备行为、调试工具、Win32 替代方案及�
     宿主未定义行为。`0x06/0x07` MOVEDOWN/MOVEUP 也已按上游分块和重叠复制方向
     接通；`0x08` CREATETEMP 已用独立 Legacy RPL helper 恢复 Q 型系统指针、
     AVMEM、返回栈上移、link 字段和 no-GC 失败语义。仍待迁移其他纯 CPU、
-    audio/network 和 Flash 分组。
+    audio/network 和 Flash 分组。`0x40` 基础内存配置也已复用 Legacy MemoryBus
+    的 `Reset/Config`，恢复 I/O `0x00100` 与 256KB P0 `0x80000` 原生布局。
 15. **已完成：** `OUT=C` 外设桥首切片。已接通确定性 OR[11] 音频边沿队列、
     9 行键盘矩阵/ON 键扫描和外设状态快照；worker 已有锁保护输入 mailbox 和
     50ms 最短按键保持，AppKit 已接入数字、四则、Enter、小数点和 Esc→ON 的

@@ -4112,3 +4112,37 @@ macOS keyCode：
 
 - Q 型 RPL 的 LOOP2、FALSE、DOFALSE 和 CREATETEMP 已落在单一迁移核心；这仍不代表
   完整对象导入导出、垃圾回收或栈 UI 已完成，基础内存配置和 Flash selector 继续推进。
+
+## 2026-07-23 — 记录 0110 — 迁移 BUSCC 基础内存配置
+
+目的：
+
+- 关闭 Q 型 BUSCC `0x40` 缺口，直接复用应用运行核心已有的 Legacy MemoryBus
+  `Reset/Config`，不在 `HPEmuCore`、Swift 宿主或 UI 中建立第二套 MMU 配置逻辑。
+- 用配置快照和实际总线读写证明映射结果，不通过启动画面、日志 PC 或像素变化推断。
+
+实现：
+
+- 从 Plus `APPLE.C:o80B04` 机械迁移基础配置：保存 C.A，重置模块配置，依次用
+  `0x00100` 配置 I/O 地址、用 `0x80000` 配置 P0 大小和地址，随后恢复 C.A、
+  设置 P=0 并刷新动态字段；接入 BUSCC selector `0x40`。
+- 保持 C 的完整 16 nibble、调用前 carry、PC `+5` 和 cycles `+6`；`Reset` 只清
+  MMU 配置，不清 Port 0 backing、ROM bank、卡状态或其他 CPU 寄存器。
+- 新增直接映射测试：先建立非原生 P0/P1 配置并写入两个 backing，再执行 `0x40`；
+  验证 I/O `0x00100`、P0 base `0x80`/mask `0x7F`/end `0xFF`、P0 数据保持，
+  同时旧 P1 地址重新落回 ROM，证明解映射而非仅修改快照字段。
+- 更新迁移审计和项目计划，将 `0x40` 从与 Flash 混列的待办拆为已完成；`0x42`
+  Flash 写辅助仍单列推进。未修改冻结的 `HPEmuCore` 或公开 C ABI。
+
+验证：
+
+- `swift test --filter Emu48LegacyCoreTests.testAppleBUSCCConfiguresNativeQMemoryMap`
+  通过：1 项，0 失败。
+- 完整 `swift test --skip-build` 通过：145 项 XCTest 与 5 项 Swift Testing，0 失败；
+  `./script/build_and_run.sh --verify` 通过，`codegraph sync .` 完成，提交前 diff
+  检查通过。
+
+结果与限制：
+
+- ROM 可通过迁移核心恢复 Q 型原生基础 MMU 布局；Flash `0x42`、精确状态、文件对象
+  工作流和 HP82240B 仍按项目计划继续，不能把本切片解释为完整内存/持久化完成。
