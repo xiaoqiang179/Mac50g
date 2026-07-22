@@ -18,8 +18,23 @@ final class CoreDifferentialTests: XCTestCase {
     }
 
     private func words<T>(of value: T) -> [UInt32] {
-        withUnsafeBytes(of: value) { bytes in
-            Array(bytes.bindMemory(to: UInt32.self))
+        precondition(MemoryLayout<T>.size == 8 * MemoryLayout<UInt32>.size)
+        return withUnsafeBytes(of: value) { bytes in
+            (0..<8).map { index in
+                bytes.loadUnaligned(
+                    fromByteOffset: index * MemoryLayout<UInt32>.size,
+                    as: UInt32.self
+                )
+            }
+        }
+    }
+
+    private func nibbles<T>(of value: T, count: Int = 16) -> [UInt8] {
+        precondition(MemoryLayout<T>.size >= count)
+        return withUnsafeBytes(of: value) { bytes in
+            let result = Array(bytes.prefix(count))
+            precondition(result.count == count && result.allSatisfy { $0 <= 0xF })
+            return result
         }
     }
 
@@ -107,6 +122,7 @@ final class CoreDifferentialTests: XCTestCase {
         let expectedDecimal = [false, false, true, true, true, true, true, true, false, false]
         let expectedReturnStackPointer: [UInt32] = [0, 0, 0, 0, 1, 1, 1, 1, 1, 1]
         let expectedReturnStackTop: [UInt32] = [0, 0, 0, 0, 16, 16, 16, 16, 16, 16]
+        var traceSteps: [CoreDifferentialTrace.Step] = []
 
         for stepIndex in expectedNextPC.indices {
             var legacyBefore = HPEmu48LegacyProbeState()
@@ -171,6 +187,86 @@ final class CoreDifferentialTests: XCTestCase {
                 HPEmuStatusOK,
                 context
             )
+            XCTAssertEqual(
+                hpemu_machine_copy_memory_configuration(machine, &memoryConfiguration),
+                HPEmuStatusOK,
+                context
+            )
+
+            traceSteps.append(
+                CoreDifferentialTrace.Step(
+                    index: stepIndex,
+                    instructionWindow: legacyWindow,
+                    frozenComparatorInstructionNibbleCount:
+                        migratedStep.instructionNibbleCount,
+                    legacy: CoreDifferentialTrace.Observation(
+                        programCounter: legacyStep.programCounter,
+                        opcodePrefix: legacyStep.opcodePrefix,
+                        nextProgramCounter: legacyStep.nextProgramCounter,
+                        cycleDelta: legacyStep.cycleDelta,
+                        cycles: legacyAfter.cycles,
+                        dataPointer0: legacyAfter.dataPointer0,
+                        dataPointer1: legacyAfter.dataPointer1,
+                        nibblePointer: legacyAfter.nibblePointer,
+                        carry: legacyAfter.carry != 0,
+                        decimalMode: legacyAfter.decimalMode != 0,
+                        returnStackPointer: legacyAfter.returnStackPointer,
+                        returnStack: words(of: legacyAfter.returnStack),
+                        registerA: nibbles(of: legacyAfter.registerA),
+                        registerB: nibbles(of: legacyAfter.registerB),
+                        registerC: nibbles(of: legacyAfter.registerC),
+                        registerD: nibbles(of: legacyAfter.registerD),
+                        registerR0: nibbles(of: legacyAfter.registerR0),
+                        registerR1: nibbles(of: legacyAfter.registerR1),
+                        registerR2: nibbles(of: legacyAfter.registerR2),
+                        registerR3: nibbles(of: legacyAfter.registerR3),
+                        registerR4: nibbles(of: legacyAfter.registerR4),
+                        hardwareStatus: legacyAfter.hardwareStatus,
+                        shutdown: legacyAfter.shutdown != 0,
+                        ioBase: legacyAfter.ioBase,
+                        ioConfigured: legacyAfter.ioConfigured != 0,
+                        port0BasePage: legacyAfter.port0BasePage,
+                        port0SizeMask: legacyAfter.port0SizeMask,
+                        port0EndPage: legacyAfter.port0EndPage,
+                        port0AddressConfigured:
+                            legacyAfter.port0AddressConfigured != 0,
+                        port0SizeConfigured: legacyAfter.port0SizeConfigured != 0
+                    ),
+                    frozenComparator: CoreDifferentialTrace.Observation(
+                        programCounter: migratedStep.programCounter,
+                        opcodePrefix: migratedStep.opcodePrefix,
+                        nextProgramCounter: migratedAfter.programCounter,
+                        cycleDelta: migratedStep.cycleDelta,
+                        cycles: migratedAfter.cycles,
+                        dataPointer0: migratedAfter.dataPointer0,
+                        dataPointer1: migratedAfter.dataPointer1,
+                        nibblePointer: migratedAfter.nibblePointer,
+                        carry: migratedAfter.carry,
+                        decimalMode: migratedAfter.decimalMode,
+                        returnStackPointer: migratedAfter.returnStackPointer,
+                        returnStack: words(of: migratedAfter.returnStack),
+                        registerA: nibbles(of: migratedAfter.registerA),
+                        registerB: nibbles(of: migratedAfter.registerB),
+                        registerC: nibbles(of: migratedAfter.registerC),
+                        registerD: nibbles(of: migratedAfter.registerD),
+                        registerR0: nibbles(of: migratedAfter.registerR0),
+                        registerR1: nibbles(of: migratedAfter.registerR1),
+                        registerR2: nibbles(of: migratedAfter.registerR2),
+                        registerR3: nibbles(of: migratedAfter.registerR3),
+                        registerR4: nibbles(of: migratedAfter.registerR4),
+                        hardwareStatus: migratedAfter.hardwareStatus,
+                        shutdown: migratedAfter.shutdown,
+                        ioBase: memoryConfiguration.ioBase,
+                        ioConfigured: memoryConfiguration.ioConfigured,
+                        port0BasePage: memoryConfiguration.port0.basePage,
+                        port0SizeMask: memoryConfiguration.port0.sizeMask,
+                        port0EndPage: memoryConfiguration.port0.endPage,
+                        port0AddressConfigured:
+                            memoryConfiguration.port0.addressConfigured,
+                        port0SizeConfigured: memoryConfiguration.port0.sizeConfigured
+                    )
+                )
+            )
 
             XCTAssertEqual(migratedStep.programCounter, legacyStep.programCounter, context)
             XCTAssertEqual(migratedStep.opcodePrefix, legacyStep.opcodePrefix, context)
@@ -211,6 +307,46 @@ final class CoreDifferentialTests: XCTestCase {
             )
             XCTAssertEqual(legacyReturnStack[0], expectedReturnStackTop[stepIndex], context)
         }
+
+        let trace = CoreDifferentialTrace(
+            scenario: "synthetic-rom-control-flow-v1",
+            steps: traceSteps
+        )
+        XCTAssertNil(trace.firstMismatch, trace.failureReport())
+        let canonicalJSON = try trace.canonicalJSON()
+        XCTAssertTrue(canonicalJSON.hasSuffix("\n"))
+        XCTAssertTrue(canonicalJSON.contains("\"schemaVersion\":1"))
+        XCTAssertEqual(
+            try JSONDecoder().decode(
+                CoreDifferentialTrace.self,
+                from: Data(canonicalJSON.utf8)
+            ),
+            trace
+        )
+        let unsupportedJSON = canonicalJSON.replacingOccurrences(
+            of: "\"schemaVersion\":1",
+            with: "\"schemaVersion\":2"
+        )
+        XCTAssertThrowsError(
+            try JSONDecoder().decode(
+                CoreDifferentialTrace.self,
+                from: Data(unsupportedJSON.utf8)
+            )
+        )
+
+        var divergentTrace = trace
+        divergentTrace.steps[3].frozenComparator.cycles += 1
+        XCTAssertEqual(
+            divergentTrace.firstMismatch,
+            CoreDifferentialTrace.Mismatch(stepIndex: 3, fields: ["cycles"])
+        )
+        XCTAssertTrue(divergentTrace.failureReport().hasPrefix("first mismatch step 3: cycles"))
+        divergentTrace.steps[2].frozenComparator.carry.toggle()
+        divergentTrace.steps.swapAt(2, 3)
+        XCTAssertEqual(
+            divergentTrace.firstMismatch,
+            CoreDifferentialTrace.Mismatch(stepIndex: 2, fields: ["carry"])
+        )
 
         var legacyAfterReset = HPEmu48LegacyProbeState()
         hpemu48_legacy_probe_copy_state(&legacyAfterReset)
