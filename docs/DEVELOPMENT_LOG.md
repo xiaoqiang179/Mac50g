@@ -3626,11 +3626,14 @@ macOS keyCode：
 验证：
 
 - 新增 KML LCD 调色板回归测试，覆盖仅有 `Color 0`、显式前景/背景色以及对比度 0。
+- 定向调色板测试通过：1 项，0 失败。
 - 完整 `swift test` 通过：XCTest 115 项、Swift Testing 5 项，0 失败。
-- `./script/build_and_run.sh --verify` 构建并成功启动应用。
+- `./script/build_and_run.sh --verify` 构建并成功启动应用；随后以本地 Flat 50G Tall
+  KML 参数启动同一构建，日志确认运行帧缓冲非空。
 - `codegraph sync .` 完成，索引已是最新状态。
+- 用户直接观察 Tall 皮肤窗口，确认 LCD 内容已经可见。
 
 结果与限制：
 
 - Flat 50G Tall 等仅声明 LCD 背景色的皮肤可用深色绘制点亮像素。
-- 真实皮肤的最终视觉结果仍由用户手动观察确认；自动验证只覆盖颜色解析和构建运行。
+- 自动测试覆盖颜色解析，真实 Tall 皮肤的最终视觉结果已由用户手动确认。
