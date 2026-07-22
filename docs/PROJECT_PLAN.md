@@ -269,7 +269,9 @@ Emu48 全部用户功能、设备行为、调试工具、Win32 替代方案及�
     d0 page、刷新命令消费及 11 位 offset 往返，未知 selector 仍保持净 PC+3 回退。
     Q 型 `81B1` 调用的 RPL2/LOOP2 已移除空桩并恢复 D0→A→PC 两级读取，真实 ROM
     不再因 PC 原地不动而停在“Recovering Memory”；恢复流程首个缺失的 BUSCC
-    `0x09` 也已按 Emu48 恢复 ROM 检查时序、P/carry 状态和返回栈跳转。
+    `0x09` 也已按 Emu48 恢复 ROM 检查时序、P/carry 状态和返回栈跳转。64 位 ALU
+    `0x80`～`0x8A` 已按上游字段/寄存器编码接通；除零和大移位另以确定性边界消除
+    宿主未定义行为，仍待迁移纯 CPU、RPL/内存、audio/network 和 Flash 分组。
 15. **已完成：** `OUT=C` 外设桥首切片。已接通确定性 OR[11] 音频边沿队列、
     9 行键盘矩阵/ON 键扫描和外设状态快照；worker 已有锁保护输入 mailbox 和
     50ms 最短按键保持，AppKit 已接入数字、四则、Enter、小数点和 Esc→ON 的
