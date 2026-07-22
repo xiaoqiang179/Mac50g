@@ -17,7 +17,8 @@
 1. 从 `Packaging/Info.plist` 生成带版本号、构建号、最低系统版本和应用类别的 bundle。
 2. 要求工作区干净，先从同一 HEAD 生成确定性的完整源码归档和 SHA-256，再在
    `Contents/Resources/Licenses` 中收录 `COPYING`、`NOTICE.md`、第三方逐文件来源
-   矩阵和源码身份清单；不收录 ROM、皮肤、状态文件或本地说明书。
+   矩阵、HP50g 键位来源记录和源码身份清单；不收录 ROM、皮肤、状态文件或本地
+   说明书。
 3. 对完整 `.app` 做 ad-hoc 签名并启用 Hardened Runtime，验证签名、架构和 plist。
 4. 创建只含 `Mac50g.app` 和 `Applications -> /Applications` 的压缩 DMG。
 5. 只读挂载 DMG，复查布局和其中的应用签名，并输出 SHA-256。

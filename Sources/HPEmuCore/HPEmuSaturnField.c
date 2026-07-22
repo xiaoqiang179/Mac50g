@@ -2,6 +2,8 @@
  * Saturn field-selector behavior derived from Emu48 OPCODES.C/OPCODES.H.
  * The original dynamic F_s/F_l tables are represented as an immutable,
  * per-call result so multiple HPEmuMachine instances cannot share state.
+ * This file belongs only to the frozen historical test comparator.
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include "HPEmuCore.h"

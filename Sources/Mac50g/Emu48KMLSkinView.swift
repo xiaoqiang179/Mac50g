@@ -1,3 +1,7 @@
+// AppKit implementation of drawing and input semantics described by Emu48 KML.
+// No upstream platform drawing code is copied into this file.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 import AppKit
 import Mac50gHost
 

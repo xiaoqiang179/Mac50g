@@ -1,3 +1,9 @@
+/*
+ * Deterministic timer and I/O behavior adapted from Emu48 TIMER.C, MOPS.C,
+ * and ENGINE.C; Win32 timing is replaced by explicit emulated cycle deltas.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
 #include "Emu48LegacyCompat.h"
 #include "Emu48LegacyCore.h"
 #include "Legacy/IO.h"

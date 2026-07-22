@@ -56,6 +56,7 @@ REQUIRED_PATHS=(
     "COPYING"
     "NOTICE.md"
     "Package.swift"
+    "docs/HP50G_KEY_MATRIX_PROVENANCE.md"
     "docs/THIRD_PARTY_SOURCE_MATRIX.md"
     "script/package_dmg.sh"
     "script/package_source.sh"
