@@ -76,6 +76,28 @@ final class Emu48LegacyCoreTests: XCTestCase {
         )
     }
 
+    private func packedNibbles(_ value: UInt32) -> [UInt8] {
+        (0..<5).map {
+            UInt8(truncatingIfNeeded: value >> ($0 * 4)) & 0xF
+        }
+    }
+
+    private func setAppleRegisterFromC(_ value: UInt32, destination: UInt8) {
+        _ = execute([3, 4] + packedNibbles(value))
+        _ = execute([
+            8, 0, 0xB,
+            0, 8, // selector 0x80: destination = source
+            destination | 8, // source C; destination A/B/C/D
+            0xF // A field
+        ])
+    }
+
+    private func crc16(after nibbles: [UInt8], startingAt initialValue: UInt16 = 0) -> UInt16 {
+        nibbles.reduce(initialValue) { crc, nibble in
+            (crc >> 4) ^ (((crc ^ UInt16(nibble)) & 0x0F) * 0x1081)
+        }
+    }
+
     private func configureQSystemRAM() {
         var packedROM: [UInt8] = [0]
         XCTAssertEqual(
@@ -226,6 +248,157 @@ final class Emu48LegacyCoreTests: XCTestCase {
             Array(withUnsafeBytes(of: state.registerA) { $0.prefix(5) }),
             [5, 0, 0, 0, 0]
         )
+    }
+
+    func testAppleBUSCCRPL2PreservesCarryAndConsumesItsSelector() {
+        configureQSystemRAM()
+        defer { hpemu48_legacy_unload_rom() }
+
+        let loopSource: UInt32 = 0x81000
+        let loopObject: UInt32 = 0x81020
+        let target: UInt32 = 0x12345
+        writePackedMemoryValue(loopObject, at: loopSource)
+        writePackedMemoryValue(target, at: loopObject)
+        setAppleMovePointer(loopSource, dataPointer: 4)
+        _ = execute([8, 0, 0xB, 0xC, 2]) // carry=true
+        var before = HPEmu48LegacyProbeState()
+        hpemu48_legacy_probe_copy_state(&before)
+
+        let state = execute([8, 0, 0xB, 0, 0])
+
+        XCTAssertEqual(state.programCounter, target)
+        XCTAssertEqual(state.cycles - before.cycles, 6)
+        XCTAssertEqual(state.dataPointer0, loopSource + 5)
+        XCTAssertEqual(registerValue(state.registerA) & 0xFFFFF, UInt64(loopObject))
+        XCTAssertEqual(state.carry, 1)
+    }
+
+    func testAppleBUSCCFalsePushesAAndContinuesRPLLoop() {
+        configureQSystemRAM()
+        defer { hpemu48_legacy_unload_rom() }
+
+        let loopSource: UInt32 = 0x81000
+        let loopObject: UInt32 = 0x81020
+        let target: UInt32 = 0x12345
+        let stackTop: UInt32 = 0x81100
+        let pushedObject: UInt32 = 0xABCDE
+        writePackedMemoryValue(loopObject, at: loopSource)
+        writePackedMemoryValue(target, at: loopObject)
+        setAppleMovePointer(loopSource, dataPointer: 4)
+        setAppleMovePointer(stackTop, dataPointer: 5)
+        setAppleRegisterFromC(2, destination: 3)
+        setAppleRegisterFromC(pushedObject, destination: 0)
+        _ = execute([2, 7])
+        var before = HPEmu48LegacyProbeState()
+        hpemu48_legacy_probe_copy_state(&before)
+        var timerBefore = HPEmu48LegacyTimerState()
+        hpemu48_legacy_copy_timer_state(&timerBefore)
+
+        let state = execute([8, 0, 0xB, 3, 0])
+
+        XCTAssertEqual(state.programCounter, target)
+        XCTAssertEqual(state.cycles - before.cycles, 6)
+        XCTAssertEqual(state.dataPointer0, loopSource + 5)
+        XCTAssertEqual(state.dataPointer1, stackTop - 5)
+        XCTAssertEqual(packedMemoryValue(at: stackTop - 5), pushedObject)
+        XCTAssertEqual(registerValue(state.registerA) & 0xFFFFF, UInt64(loopObject))
+        XCTAssertEqual(registerValue(state.registerD) & 0xFFFFF, 1)
+        XCTAssertEqual(state.nibblePointer, 7)
+        XCTAssertEqual(state.carry, 0)
+        var timerAfter = HPEmu48LegacyTimerState()
+        hpemu48_legacy_copy_timer_state(&timerAfter)
+        XCTAssertEqual(
+            timerAfter.crc,
+            crc16(
+                after: packedNibbles(loopObject) + packedNibbles(target),
+                startingAt: timerBefore.crc
+            )
+        )
+    }
+
+    func testAppleBUSCCFalsePreservesUpstreamUnderflowCarry() {
+        configureQSystemRAM()
+        defer { hpemu48_legacy_unload_rom() }
+
+        let loopSource: UInt32 = 0x81000
+        let loopObject: UInt32 = 0x81020
+        let target: UInt32 = 0x23456
+        let stackTop: UInt32 = 0x81100
+        writePackedMemoryValue(loopObject, at: loopSource)
+        writePackedMemoryValue(target, at: loopObject)
+        setAppleMovePointer(loopSource, dataPointer: 4)
+        setAppleMovePointer(stackTop, dataPointer: 5)
+        setAppleRegisterFromC(0, destination: 3)
+        setAppleRegisterFromC(0x34567, destination: 0)
+
+        let state = execute([8, 0, 0xB, 3, 0])
+
+        XCTAssertEqual(state.programCounter, target)
+        XCTAssertEqual(state.dataPointer1, stackTop - 5)
+        XCTAssertEqual(packedMemoryValue(at: stackTop - 5), 0x34567)
+        XCTAssertEqual(registerValue(state.registerD) & 0xFFFFF, 0xFFFFF)
+        XCTAssertEqual(state.carry, 1)
+    }
+
+    func testAppleBUSCCFalseUsesDecimalModeForDDecrement() {
+        configureQSystemRAM()
+        defer { hpemu48_legacy_unload_rom() }
+
+        let loopSource: UInt32 = 0x81000
+        let loopObject: UInt32 = 0x81020
+        let target: UInt32 = 0x25678
+        let stackTop: UInt32 = 0x81100
+        writePackedMemoryValue(loopObject, at: loopSource)
+        writePackedMemoryValue(target, at: loopObject)
+        setAppleMovePointer(loopSource, dataPointer: 4)
+        setAppleMovePointer(stackTop, dataPointer: 5)
+        setAppleRegisterFromC(0x10000, destination: 3)
+        setAppleRegisterFromC(0x45678, destination: 0)
+        _ = execute([0, 5]) // SETDEC
+
+        let state = execute([8, 0, 0xB, 3, 0])
+
+        XCTAssertEqual(state.programCounter, target)
+        XCTAssertEqual(registerValue(state.registerD) & 0xFFFFF, 0x09999)
+        XCTAssertEqual(state.decimalMode, 1)
+        XCTAssertEqual(state.carry, 0)
+    }
+
+    func testAppleBUSCCDoFalseBuildsSystemObjectAndRefreshesPField() {
+        configureQSystemRAM()
+        defer { hpemu48_legacy_unload_rom() }
+
+        let loopSource: UInt32 = 0x81000
+        let loopObject: UInt32 = 0x81020
+        let target: UInt32 = 0x34567
+        let stackTop: UInt32 = 0x81100
+        writePackedMemoryValue(loopObject, at: loopSource)
+        writePackedMemoryValue(target, at: loopObject)
+        setAppleMovePointer(loopSource, dataPointer: 4)
+        setAppleMovePointer(stackTop, dataPointer: 5)
+        setAppleRegisterFromC(3, destination: 3)
+        let cValue: UInt64 = 0xFEDC_BA98_7654_3210
+        let cNibbles = (0..<16).map {
+            UInt8(truncatingIfNeeded: cValue >> ($0 * 4)) & 0xF
+        }
+        _ = execute([3, 0xF] + cNibbles)
+        _ = execute([2, 7])
+
+        let state = execute([8, 0, 0xB, 4, 0])
+
+        XCTAssertEqual(state.programCounter, target)
+        XCTAssertEqual(state.dataPointer0, loopSource + 5)
+        XCTAssertEqual(state.dataPointer1, stackTop - 5)
+        XCTAssertEqual(packedMemoryValue(at: stackTop - 5), 0x03AC0)
+        XCTAssertEqual(registerValue(state.registerA) & 0xFFFFF, UInt64(loopObject))
+        XCTAssertEqual(registerValue(state.registerC) & 0xFFFFF, 0x03AC0)
+        XCTAssertEqual(
+            registerValue(state.registerC) & ~UInt64(0xFFFFF),
+            cValue & ~UInt64(0xFFFFF)
+        )
+        XCTAssertEqual(registerValue(state.registerD) & 0xFFFFF, 2)
+        XCTAssertEqual(state.nibblePointer, 0)
+        XCTAssertEqual(state.carry, 0)
     }
 
     func testAppleROMCheckBeepReturnsToCallerAndRestoresRPLState() {

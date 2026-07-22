@@ -4076,3 +4076,39 @@ macOS keyCode：
 
 - Q 型 ROM 已能通过应用实际运行核心分配 no-GC 临时 RPL 对象；这不代表完整 RPL
   对象工作流或垃圾回收已经完成，其他 BUSCC、状态、Flash、文件与调试功能仍按计划推进。
+
+## 2026-07-23 — 记录 0109 — 迁移 BUSCC RPL FALSE 续跳
+
+目的：
+
+- 继续关闭 Q 型 BUSCC 的 RPL/内存分组，把审计中的 `0x00` RPL2、`0x03` FALSE
+  和 `0x04` DOFALSE 从上游 Plus `APPLE.C` 移入应用运行的 `Emu48LegacyCore`。
+- 用寄存器、内存和 CRC 探针验证 RPL 栈副作用，不依赖 LCD 文字、日志 PC 猜测或
+  冻结的 `HPEmuCore` 新实现。
+
+实现：
+
+- 在 `Legacy/Apple.c` 接通 BUSCC `0x00`，复用既有 `o80B00`：从 D0 读取五
+  nibble 对象地址到 A、D0 加 5，再读取对象首字段作为 PC；保持调用前 carry。
+- 机械迁移 `0x03` FALSE：按当前十六/十进制模式把 D.A 减 1，保留上游下溢 carry，
+  D1 减 5 后把 A.A 压栈，再进入同一 RPL2 续跳。上游下溢先写入 memerr PC、随后
+  仍由 RPL2 目标覆盖的顺序保持不变，不另行发明错误分派。
+- 机械迁移 `0x04` DOFALSE：设置 P=0 并刷新动态字段，把 Q 系统 FALSE 对象地址
+  `0x03AC0` 写入 C.A/A.A，再复用 FALSE；C 的高 11 nibble 保持不变。
+- 新增五项直接状态测试，覆盖 BUSCC RPL2 selector 消费与 carry 保持、FALSE 正常
+  压栈/续跳/CRC、D.A 十六进制零下溢、十进制借位和 DOFALSE 的对象地址/P 字段/
+  C 高字段；未修改 `HPEmuCore`、宿主 UI 或公开 C ABI。
+- 更新迁移审计与项目计划，将 `0x00/0x03/0x04` 从待办改为有证据的已完成项。
+
+验证：
+
+- `swift test --filter Emu48LegacyCoreTests.testAppleBUSCC` 通过：29 项，0 失败；
+  新增路径和既有 BUSCC selector 同时回归。
+- 完整 `swift test --skip-build` 通过：144 项 XCTest 与 5 项 Swift Testing，0 失败；
+  `./script/build_and_run.sh --verify` 通过，`codegraph sync .` 完成；提交前 diff
+  检查通过。
+
+结果与限制：
+
+- Q 型 RPL 的 LOOP2、FALSE、DOFALSE 和 CREATETEMP 已落在单一迁移核心；这仍不代表
+  完整对象导入导出、垃圾回收或栈 UI 已完成，基础内存配置和 Flash selector 继续推进。
