@@ -103,6 +103,18 @@ public struct Emu48KMLDisplay: Equatable, Sendable {
     public let zoomY: Int
     public let annunciatorBitmapURL: URL?
     public let colors: [Int: Emu48KMLColor]
+
+    public func resolvedColors(
+        contrast: UInt8
+    ) -> (foreground: Emu48KMLColor, background: Emu48KMLColor) {
+        let colorIndex = Int(contrast)
+        let background = colors[colorIndex + 32]
+            ?? colors[0]
+            ?? Emu48KMLColor(red: 184, green: 199, blue: 153)
+        let foreground = colors[colorIndex]
+            ?? Emu48KMLColor(red: 20, green: 31, blue: 20)
+        return (foreground, background)
+    }
 }
 
 public struct Emu48KMLSkin: Sendable {

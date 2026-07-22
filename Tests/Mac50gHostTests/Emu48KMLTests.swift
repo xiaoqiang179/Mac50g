@@ -83,6 +83,32 @@ struct Emu48KMLTests {
     }
 
     @Test
+    func resolvesLCDColorsWithoutUsingBackgroundAsMissingForeground() {
+        let background = Emu48KMLColor(red: 233, green: 233, blue: 233)
+        let foreground = Emu48KMLColor(red: 12, green: 34, blue: 56)
+        let explicitBackground = Emu48KMLColor(red: 210, green: 220, blue: 230)
+        let display = Emu48KMLDisplay(
+            origin: Emu48KMLPoint(x: 0, y: 0),
+            zoomX: 1,
+            zoomY: 1,
+            annunciatorBitmapURL: nil,
+            colors: [0: background, 12: foreground, 44: explicitBackground]
+        )
+
+        let missingForeground = display.resolvedColors(contrast: 7)
+        #expect(missingForeground.background == background)
+        #expect(missingForeground.foreground == Emu48KMLColor(red: 20, green: 31, blue: 20))
+
+        let explicit = display.resolvedColors(contrast: 12)
+        #expect(explicit.background == explicitBackground)
+        #expect(explicit.foreground == foreground)
+
+        let displayOff = display.resolvedColors(contrast: 0)
+        #expect(displayOff.background == background)
+        #expect(displayOff.foreground == background)
+    }
+
+    @Test
     func runtimeExecutesScancodesFlagsMemoryAndButtonMatrix() throws {
         let fixture = try KMLFixture()
         let url = try fixture.write(
