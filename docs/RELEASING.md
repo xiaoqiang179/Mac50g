@@ -15,14 +15,32 @@
 默认分别构建 `arm64` 和 `x86_64` Release，再合并为 Universal 2 应用。脚本会：
 
 1. 从 `Packaging/Info.plist` 生成带版本号、构建号、最低系统版本和应用类别的 bundle。
-2. 在 `Contents/Resources/Licenses` 中收录 `COPYING` 和 `NOTICE.md`，不收录 ROM、
-   皮肤、状态文件或开发日志。
+2. 要求工作区干净，先从同一 HEAD 生成确定性的完整源码归档和 SHA-256，再在
+   `Contents/Resources/Licenses` 中收录 `COPYING`、`NOTICE.md`、第三方逐文件来源
+   矩阵和源码身份清单；不收录 ROM、皮肤、状态文件或本地说明书。
 3. 对完整 `.app` 做 ad-hoc 签名并启用 Hardened Runtime，验证签名、架构和 plist。
 4. 创建只含 `Mac50g.app` 和 `Applications -> /Applications` 的压缩 DMG。
 5. 只读挂载 DMG，复查布局和其中的应用签名，并输出 SHA-256。
 
-制品位于 `dist/Mac50g-<版本>.dmg`。默认 ad-hoc 签名仅用于本地验证，不能视为
-通过 Gatekeeper 的公开发行版。
+制品位于 `dist/Mac50g-<版本>.dmg`，对应源码位于
+`dist/Mac50g-<版本>-source.tar.gz`，两者必须成对发布；源码校验文件使用同名
+`.sha256` 后缀。默认 ad-hoc 签名仅用于本地验证，不能视为通过 Gatekeeper 的公开
+发行版。
+
+只生成源码归档时可运行：
+
+```sh
+./script/package_source.sh 0.1.0
+```
+
+该脚本通过 `git archive` 从当前 HEAD 取 Git 跟踪集，使用无时间戳 gzip 封装，并
+检查许可证、构建脚本、公开 C ABI、第三方矩阵和两份 Emu48 上游快照的许可哨兵是否
+齐全。它拒绝未提交改动，且不会把忽略的 ROM、HP82240B 本地参考工程、皮肤、PDF、
+状态或构建产物带入归档。同一提交和版本重复生成时，归档内容及 SHA-256 应保持一致。
+
+DMG 打包先在临时目录完成源码归档、应用、签名、磁盘映像和只读挂载验证，只有全部
+成功后才把 DMG、源码归档及其校验文件一并发布到 `dist/`。中途构建失败不会先覆盖
+旧版本源码归档并留下同名但不匹配的旧 DMG。
 
 可用环境变量：
 
@@ -64,6 +82,7 @@ entitlements 文件，也不启用 Mac App Store 的 App Sandbox。
 本地无 Developer ID 时只能验证 Release 构建、bundle、Universal 2、ad-hoc 签名、
 DMG 布局和磁盘映像完整性；不能证明 Developer ID 信任链或 Apple 公证成功。
 
-项目包含 GPL-2.0-or-later 代码。DMG 内置许可证与第三方说明只是发布义务的一部分；
-公开发布时还必须同时提供与该二进制精确对应的完整源码或合规的书面源码提供方式。
-HP 计算器 ROM 不属于项目，任何发布制品都不得包含 ROM。
+项目包含 GPL-2.0-or-later 代码。打包脚本把源码提交、归档名和 SHA-256 写入已签名的
+应用资源，并在只读挂载 DMG 后复核；公开发布时仍必须把该源码归档与 DMG 放在同一
+发布位置并保持等价访问，不能只发布应用内的身份清单。HP 计算器 ROM 不属于项目，
+任何发布制品都不得包含 ROM。

@@ -17,9 +17,10 @@ C ABI。相关文件继续保留原版权声明和 GPL-2.0-or-later 标识。
 源码冻结、只供测试 target 使用的 `HPEmuCore` 是早期 Emu48 行为对照实现，不进入
 应用二进制，也不得继续增加 CPU、MMU 或设备功能。
 
-仓库的只读 `emu48/e48sp67plus` 参考快照不参与应用编译；其中 LodePNG 20250506
-由 Lode Vandevenne 开发，使用其文件头所载的 zlib 风格许可证。文档中的 Calypso
-2K 皮肤截图展示 Carl Reinke 的 GPL-2.0-or-later 皮肤作品，不进入应用或 DMG。
+仓库的只读 `emu48/e48sp67plus` 和 `emu48/e48sp68` 参考快照不参与应用编译；两者
+包含的 LodePNG 20250506 由 Lode Vandevenne 开发，使用其文件头所载的 zlib 风格
+许可证。文档中的 Calypso 2K 皮肤截图展示 Carl Reinke 的 GPL-2.0-or-later 皮肤
+作品，不进入应用或 DMG。
 
 逐文件来源、实现方式、分发范围、未关闭证据和发布阻断项见
 `docs/THIRD_PARTY_SOURCE_MATRIX.md`。后续实质修改和 HP82240B 迁移必须同步保留并

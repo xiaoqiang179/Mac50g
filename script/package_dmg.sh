@@ -47,6 +47,22 @@ fail() {
     fail "BUNDLE_IDENTIFIER 不是有效的反向域名标识符"
 [[ -f "$PLIST_TEMPLATE" ]] || fail "缺少 $PLIST_TEMPLATE"
 
+SOURCE_COMMIT="$(git -C "$ROOT_DIR" rev-parse --verify 'HEAD^{commit}')"
+SOURCE_ARCHIVE_BASENAME="$APP_NAME-$VERSION-source.tar.gz"
+FINAL_SOURCE_ARCHIVE="$DIST_DIR/$SOURCE_ARCHIVE_BASENAME"
+FINAL_DMG_PATH="$DIST_DIR/$APP_NAME-$VERSION.dmg"
+
+ensure_source_identity() {
+    local current_commit
+    local worktree_status
+    current_commit="$(git -C "$ROOT_DIR" rev-parse --verify 'HEAD^{commit}')"
+    [[ "$current_commit" == "$SOURCE_COMMIT" ]] || \
+        fail "构建期间 HEAD 已变化，无法绑定对应源码"
+    worktree_status="$(git -C "$ROOT_DIR" status --porcelain --untracked-files=all)"
+    [[ -z "$worktree_status" ]] || \
+        fail "发布构建要求干净工作区，无法绑定对应源码"
+}
+
 if [[ -n "$NOTARYTOOL_PROFILE" && "$CODE_SIGN_IDENTITY" == "-" ]]; then
     fail "公证要求通过 CODE_SIGN_IDENTITY 提供 Developer ID Application 证书"
 fi
@@ -65,12 +81,14 @@ for arch in "${ARCH_LIST[@]}"; do
 done
 
 PACKAGE_TMP="$(mktemp -d "/tmp/${APP_NAME}.package.XXXXXX")"
+RELEASE_OUTPUT="$PACKAGE_TMP/release"
+SOURCE_ARCHIVE="$RELEASE_OUTPUT/$SOURCE_ARCHIVE_BASENAME"
+DMG_PATH="$RELEASE_OUTPUT/$APP_NAME-$VERSION.dmg"
 APP_BUNDLE="$PACKAGE_TMP/$APP_NAME.app"
 APP_CONTENTS="$APP_BUNDLE/Contents"
 APP_EXECUTABLE="$APP_CONTENTS/MacOS/$APP_NAME"
 STAGING_DIR="$PACKAGE_TMP/dmg-root"
 MOUNT_POINT="$PACKAGE_TMP/mount"
-DMG_PATH="$DIST_DIR/$APP_NAME-$VERSION.dmg"
 MOUNT_CLEANUP_REQUIRED=false
 
 mount_point_is_active() {
@@ -95,8 +113,14 @@ cleanup() {
 }
 trap cleanup EXIT
 
+mkdir -p "$RELEASE_OUTPUT"
+ensure_source_identity
+SOURCE_OUTPUT_DIR="$RELEASE_OUTPUT" \
+    "$ROOT_DIR/script/package_source.sh" "$VERSION"
+SOURCE_ARCHIVE_SHA256="$(shasum -a 256 "$SOURCE_ARCHIVE" | awk '{print $1}')"
+
 mkdir -p "$APP_CONTENTS/MacOS" "$APP_CONTENTS/Resources/Licenses"
-mkdir -p "$BUILD_ROOT" "$DIST_DIR" "$STAGING_DIR" "$MOUNT_POINT"
+mkdir -p "$BUILD_ROOT" "$STAGING_DIR" "$MOUNT_POINT"
 
 ARCH_BINARIES=()
 for arch in "${ARCH_LIST[@]}"; do
@@ -133,7 +157,21 @@ cp "$PLIST_TEMPLATE" "$APP_CONTENTS/Info.plist"
     "Set :CFBundleIdentifier $BUNDLE_IDENTIFIER" "$APP_CONTENTS/Info.plist"
 ditto "$ROOT_DIR/COPYING" "$APP_CONTENTS/Resources/Licenses/COPYING"
 ditto "$ROOT_DIR/NOTICE.md" "$APP_CONTENTS/Resources/Licenses/NOTICE.md"
+ditto "$ROOT_DIR/docs/THIRD_PARTY_SOURCE_MATRIX.md" \
+    "$APP_CONTENTS/Resources/Licenses/THIRD_PARTY_SOURCE_MATRIX.md"
+printf '%s\n' \
+    "Mac50g 完整对应源码身份" \
+    "版本：$VERSION" \
+    "构建号：$BUILD_NUMBER" \
+    "Git 提交：$SOURCE_COMMIT" \
+    "源码归档：$SOURCE_ARCHIVE_BASENAME" \
+    "SHA-256：$SOURCE_ARCHIVE_SHA256" \
+    > "$APP_CONTENTS/Resources/Licenses/SOURCE_MANIFEST.txt"
+/usr/libexec/PlistBuddy -c \
+    "Add :Mac50gSourceCommit string $SOURCE_COMMIT" "$APP_CONTENTS/Info.plist"
 plutil -lint "$APP_CONTENTS/Info.plist"
+
+ensure_source_identity
 
 if [[ "$CODE_SIGN_IDENTITY" == "-" ]]; then
     echo "使用 ad-hoc 签名（仅供本地验证）..."
@@ -182,6 +220,14 @@ hdiutil attach "$DMG_PATH" -readonly -nobrowse -mountpoint "$MOUNT_POINT" -quiet
 [[ -L "$MOUNT_POINT/Applications" ]] || fail "DMG 中缺少 Applications 链接"
 [[ "$(readlink "$MOUNT_POINT/Applications")" == "/Applications" ]] || \
     fail "Applications 链接目标错误"
+LICENSE_DIR="$MOUNT_POINT/$APP_NAME.app/Contents/Resources/Licenses"
+[[ -f "$LICENSE_DIR/SOURCE_MANIFEST.txt" ]] || fail "应用缺少源码身份清单"
+[[ -f "$LICENSE_DIR/THIRD_PARTY_SOURCE_MATRIX.md" ]] || \
+    fail "应用缺少第三方来源矩阵"
+/usr/bin/grep -Fqx "Git 提交：$SOURCE_COMMIT" \
+    "$LICENSE_DIR/SOURCE_MANIFEST.txt" || fail "应用源码提交身份错误"
+/usr/bin/grep -Fqx "SHA-256：$SOURCE_ARCHIVE_SHA256" \
+    "$LICENSE_DIR/SOURCE_MANIFEST.txt" || fail "应用源码归档校验值错误"
 codesign --verify --deep --strict --verbose=2 "$MOUNT_POINT/$APP_NAME.app"
 
 if [[ -n "$NOTARYTOOL_PROFILE" ]]; then
@@ -198,10 +244,20 @@ fi
 hdiutil detach "$MOUNT_POINT" -quiet
 MOUNT_CLEANUP_REQUIRED=false
 
+ensure_source_identity
+mkdir -p "$DIST_DIR"
+mv "$DMG_PATH" "$FINAL_DMG_PATH"
+mv "$SOURCE_ARCHIVE" "$FINAL_SOURCE_ARCHIVE"
+mv "$SOURCE_ARCHIVE.sha256" "$FINAL_SOURCE_ARCHIVE.sha256"
+DMG_PATH="$FINAL_DMG_PATH"
+SOURCE_ARCHIVE="$FINAL_SOURCE_ARCHIVE"
+
 echo
 echo "DMG 已生成：$DMG_PATH"
 echo "架构：$ACTUAL_ARCHS"
 shasum -a 256 "$DMG_PATH"
+echo "对应源码：$SOURCE_ARCHIVE"
+cat "$SOURCE_ARCHIVE.sha256"
 if [[ -z "$NOTARYTOOL_PROFILE" ]]; then
     echo "提示：当前制品未经过 Apple 公证，不能作为已公证的公开发行版。"
 fi

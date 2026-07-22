@@ -11,20 +11,21 @@
 
 - 应用运行时只编译 `Emu48LegacyCore`、`Mac50gHost` 和 `Mac50g`；
   `HPEmuCore` 是源码冻结、仅供测试 target 使用的历史对照，不进入应用二进制。
-- DMG 当前只包含应用、`COPYING` 和 `NOTICE.md`，不包含 `emu48/` 参考快照、ROM、
-  皮肤、状态文件、测试或文档图像。
-- 与公开二进制绑定的完整对应源码归档必须包含该版本的项目源码、构建脚本、接口定义、
-  `COPYING`、`NOTICE.md` 和本矩阵。具体生成与校验流程见 `RELEASING.md`；在该流程
-  完成前，项目不能把“DMG 内有许可证”视为已经完成 GPL 源码提供义务。
+- DMG 包含应用、`COPYING`、`NOTICE.md`、本矩阵和源码身份清单，不包含 `emu48/`
+  参考快照、ROM、皮肤、状态文件、测试或文档图像。
+- 与公开二进制绑定的完整对应源码归档包含该版本的项目源码、构建脚本、接口定义、
+  `COPYING`、`NOTICE.md` 和本矩阵。生成与校验流程见 `RELEASING.md`；发布者仍须把
+  源码归档与 DMG 放在同一发布位置，不能把“DMG 内有许可证”视为已完成源码提供。
 - `emu48/HP82240B/`、`skins/`、`reference/*.pdf`、ROM 和本地 KML 包均被 Git 忽略，
   只属于开发参考输入。未来从中迁移代码、字体、图像或数据时，必须在同一小功能提交
   中更新文件头、测试、本矩阵和 `NOTICE.md`。
 
 ## 2. 编译进应用的 Emu48LegacyCore
 
-上游基线为仓库内逐字节保存的
+当前运行核心的主要迁移基线为仓库内逐字节保存的
 `emu48/e48sp67plus/emu 48 plus source/`。上游 Emu48/Emu48 Plus 由 Sebastien
-Carlier、Christoph Gießelink及其他贡献者开发，并以 GPL 第 2 版或任何后续版本发布。
+Carlier、Christoph Gießelink 及其他贡献者开发，并以 GPL 第 2 版或任何后续版本
+发布；`emu48/e48sp68/` 作为更新的 Emu48 1.68 差分参考，不是当前机械导入基线。
 
 | 本地文件 | 主要上游文件 | 实现来源/迁移方式 | 分发边界 |
 | --- | --- | --- | --- |
@@ -57,14 +58,18 @@ Carlier、Christoph Gießelink及其他贡献者开发，并以 GPL 第 2 版或
 
 ## 4. 只读上游参考快照
 
-`emu48/e48sp67plus/` 共包含 124 个已跟踪文件。它是只读的上游参考快照，不参与
-SwiftPM 编译，也不会进入 DMG；如果源码归档从 Git 跟踪集生成，则会随归档提供。
+仓库跟踪两份只读上游参考快照：`emu48/e48sp67plus/` 有 64 个文件，是 Emu48 Plus
+迁移基线；`emu48/e48sp68/` 有 59 个文件，是 Emu48 1.68/Service Pack 68 差分参考。
+此外跟踪 `emu48/hp4950emurom/readme.txt` 这一份两行的 ROM 2.15 参考说明，但不跟踪
+ROM 本体；三处合计 124 个 `emu48` 跟踪文件。它们都不参与 SwiftPM 编译或进入 DMG，
+但会进入从 Git 跟踪集生成的完整源码归档。
 `.gitattributes` 有意保留其历史编码、CRLF 和空白，项目格式化工具不得改写这些文件。
 
-该快照主体使用 GPL 第 2 版或后续版本，许可证文本位于
-`emu48/e48sp67plus/emu 48 plus source/gpl.txt`。其中嵌套的 `LODEPNG.C/H` 是
-LodePNG 20250506，Copyright 2005–2025 Lode Vandevenne，使用文件头所载的
-zlib 风格许可证；其声明必须保持原样，不能只用 Emu48 GPL 概括。
+两份快照主体均声明 GPL 第 2 版或后续版本；完整文本位于
+`emu48/e48sp67plus/emu 48 plus source/gpl.txt` 和项目根 `COPYING`，`e48sp68` 的
+`EMU48.C` 也内置相同许可声明。两份快照各自包含相同版本的 `LODEPNG.C/H`：LodePNG
+20250506，Copyright 2005–2025 Lode Vandevenne，使用文件头所载的 zlib 风格许可证；
+其声明必须保持原样，不能只用 Emu48 GPL 概括。
 
 ## 5. 不纳入当前制品的本地输入
 
@@ -83,8 +88,8 @@ zlib 风格许可证；其声明必须保持原样，不能只用 Emu48 GPL 概�
 1. 固化 `HP50gKey.swift` 的原始键位数据包身份、版权与许可证据。
 2. 为 KML 子系统和冻结 `HPEmuCore` 中需要保守覆盖的文件补齐来源/许可标识，同时
    不恢复 `HPEmuCore` 的功能开发。
-3. 生成与 DMG 同一版本、同一提交绑定的完整对应源码归档，并在发布页同时提供其
-   SHA-256；不得只发布 DMG 内的 `COPYING` 和 `NOTICE.md`。
+3. 在发布页同时提供打包脚本生成的同版本源码归档及 SHA-256；不得只发布 DMG 内的
+   `COPYING`、`NOTICE.md` 和源码身份清单。
 4. 若 HP82240B 集成迁移任何参考代码、协议表、字体或图像，同步补充逐文件来源、
    上游版权、许可证和二进制/源码归档边界。
 5. 对公开文档截图中的第三方皮肤、HP 商标和 ROM 输出完成最终内容审查。
