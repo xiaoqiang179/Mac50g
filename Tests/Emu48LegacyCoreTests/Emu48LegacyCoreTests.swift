@@ -61,6 +61,37 @@ final class Emu48LegacyCoreTests: XCTestCase {
         return nibbles
     }
 
+    private func packedMemoryValue(at address: UInt32) -> UInt32 {
+        peekMoveMemory(at: address, count: 5).enumerated().reduce(0) {
+            $0 | (UInt32($1.element & 0xF) << ($1.offset * 4))
+        }
+    }
+
+    private func writePackedMemoryValue(_ value: UInt32, at address: UInt32) {
+        writeMoveMemory(
+            (0..<5).map {
+                UInt8(truncatingIfNeeded: value >> ($0 * 4)) & 0xF
+            },
+            at: address
+        )
+    }
+
+    private func configureQSystemRAM() {
+        var packedROM: [UInt8] = [0]
+        XCTAssertEqual(
+            hpemu48_legacy_load_packed_rom(&packedROM, packedROM.count),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(
+            hpemu48_legacy_probe_configure_module(
+                HPEmu48LegacyModulePort0,
+                0x80,
+                0x7F
+            ),
+            HPEmu48LegacyStatusOK
+        )
+    }
+
     private func prepareAppleMove(
         source: UInt32,
         destination: UInt32,
@@ -581,6 +612,197 @@ final class Emu48LegacyCoreTests: XCTestCase {
         XCTAssertEqual(peekMoveMemory(at: destination, count: payload.count), payload)
         XCTAssertEqual(state.dataPointer0, 8)
         XCTAssertEqual(state.dataPointer1, destination + UInt32(payload.count))
+    }
+
+    func testAppleBUSCCCreateTempUpdatesRPLPointersAndMovesReturnStack() {
+        configureQSystemRAM()
+        defer { hpemu48_legacy_unload_rom() }
+
+        let tempTop: UInt32 = 0x81000
+        let returnStackTop: UInt32 = 0x81020
+        let dataStackTop: UInt32 = 0x81100
+        let requestedSize: UInt32 = 0x10
+        let allocationSize = requestedSize + 6
+        let returnStack = (0..<Int(returnStackTop - tempTop)).map {
+            UInt8(($0 * 3 + 1) & 0xF)
+        }
+        writePackedMemoryValue(tempTop, at: 0x806EE)
+        writePackedMemoryValue(returnStackTop, at: 0x806F3)
+        writePackedMemoryValue(dataStackTop, at: 0x806F8)
+        writePackedMemoryValue(0xABCDE, at: 0x80E9B)
+        writeMoveMemory(returnStack, at: tempTop)
+        let highSentinel: UInt64 = 0xFEDC_BA98_7650_0000
+        let sentinelNibbles = (0..<16).map {
+            UInt8(truncatingIfNeeded: highSentinel >> ($0 * 4)) & 0xF
+        }
+        _ = execute([3, 0xF] + sentinelNibbles)
+        _ = execute([0xA, 0xF, 5]) // B=C W
+        setAppleMovePointer(0x12345, dataPointer: 4)
+        setAppleMovePointer(0x54321, dataPointer: 5)
+        let requestedNibbles = (0..<5).map {
+            UInt8(truncatingIfNeeded: requestedSize >> ($0 * 4)) & 0xF
+        }
+        _ = execute([3, 4] + requestedNibbles)
+        _ = execute([2, 7])
+        _ = execute([8, 0, 0xB, 0xC, 2]) // carry=true before allocation
+        var timerBefore = HPEmu48LegacyTimerState()
+        hpemu48_legacy_copy_timer_state(&timerBefore)
+        var before = HPEmu48LegacyProbeState()
+        hpemu48_legacy_probe_copy_state(&before)
+
+        let state = execute([8, 0, 0xB, 8, 0])
+
+        XCTAssertEqual(state.programCounter - before.programCounter, 5)
+        XCTAssertEqual(state.cycles - before.cycles, 6)
+        XCTAssertEqual(state.carry, 0)
+        XCTAssertEqual(state.dataPointer0, tempTop + 1)
+        XCTAssertEqual(state.dataPointer1, tempTop + 1 + requestedSize)
+        XCTAssertEqual(registerValue(state.registerB) & 0xFFFFF, UInt64(allocationSize))
+        XCTAssertEqual(registerValue(state.registerC) & 0xFFFFF, UInt64(allocationSize))
+        XCTAssertEqual(registerValue(state.registerB) & ~UInt64(0xFFFFF), highSentinel)
+        XCTAssertEqual(registerValue(state.registerC) & ~UInt64(0xFFFFF), highSentinel)
+        XCTAssertEqual(packedMemoryValue(at: 0x806EE), tempTop + allocationSize)
+        XCTAssertEqual(packedMemoryValue(at: 0x806F3), returnStackTop + allocationSize)
+        XCTAssertEqual(packedMemoryValue(at: 0x806F8), dataStackTop)
+        XCTAssertEqual(
+            packedMemoryValue(at: 0x80E9B),
+            (dataStackTop - returnStackTop - allocationSize) / 5
+        )
+        XCTAssertEqual(
+            peekMoveMemory(at: tempTop + allocationSize, count: returnStack.count),
+            returnStack
+        )
+        XCTAssertEqual(
+            packedMemoryValue(at: tempTop + allocationSize - 5),
+            allocationSize
+        )
+        var timerAfter = HPEmu48LegacyTimerState()
+        hpemu48_legacy_copy_timer_state(&timerAfter)
+        XCTAssertEqual(timerAfter.crc, timerBefore.crc)
+    }
+
+    func testAppleBUSCCCreateTempFailureOnlyReportsRequiredAllocationSize() {
+        configureQSystemRAM()
+        defer { hpemu48_legacy_unload_rom() }
+
+        let tempTop: UInt32 = 0x81000
+        let returnStackTop: UInt32 = 0x81020
+        let dataStackTop: UInt32 = 0x81030
+        let requestedSize: UInt32 = 0x20
+        let allocationSize = requestedSize + 6
+        writePackedMemoryValue(tempTop, at: 0x806EE)
+        writePackedMemoryValue(returnStackTop, at: 0x806F3)
+        writePackedMemoryValue(dataStackTop, at: 0x806F8)
+        writePackedMemoryValue(0x12345, at: 0x80E9B)
+        let originalMemory = peekMoveMemory(at: tempTop, count: 0x40)
+        setAppleMovePointer(0x23456, dataPointer: 4)
+        setAppleMovePointer(0x65432, dataPointer: 5)
+        let requestedNibbles = (0..<5).map {
+            UInt8(truncatingIfNeeded: requestedSize >> ($0 * 4)) & 0xF
+        }
+        _ = execute([3, 4] + requestedNibbles)
+        _ = execute([2, 7])
+        var before = HPEmu48LegacyProbeState()
+        hpemu48_legacy_probe_copy_state(&before)
+
+        let state = execute([8, 0, 0xB, 8, 0])
+
+        XCTAssertEqual(state.programCounter - before.programCounter, 5)
+        XCTAssertEqual(state.cycles - before.cycles, 6)
+        XCTAssertEqual(state.carry, 1)
+        XCTAssertEqual(state.dataPointer0, 0x23456)
+        XCTAssertEqual(state.dataPointer1, 0x65432)
+        XCTAssertEqual(registerValue(state.registerB) & 0xFFFFF, UInt64(allocationSize))
+        XCTAssertEqual(registerValue(state.registerC) & 0xFFFFF, UInt64(allocationSize))
+        XCTAssertEqual(packedMemoryValue(at: 0x806EE), tempTop)
+        XCTAssertEqual(packedMemoryValue(at: 0x806F3), returnStackTop)
+        XCTAssertEqual(packedMemoryValue(at: 0x806F8), dataStackTop)
+        XCTAssertEqual(packedMemoryValue(at: 0x80E9B), 0x12345)
+        XCTAssertEqual(peekMoveMemory(at: tempTop, count: 0x40), originalMemory)
+    }
+
+    func testAppleBUSCCCreateTempAcceptsExactCapacityAndZeroLength() {
+        for requestedSize: UInt32 in [0, 0x0A] {
+            hpemu48_legacy_probe_reset()
+            configureQSystemRAM()
+
+            let tempTop: UInt32 = 0x81000
+            let returnStackTop: UInt32 = 0x81020
+            let allocationSize = requestedSize + 6
+            let dataStackTop = returnStackTop + allocationSize
+            let returnStack = (0..<Int(returnStackTop - tempTop)).map {
+                UInt8(($0 + 7) & 0xF)
+            }
+            writePackedMemoryValue(tempTop, at: 0x806EE)
+            writePackedMemoryValue(returnStackTop, at: 0x806F3)
+            writePackedMemoryValue(dataStackTop, at: 0x806F8)
+            writeMoveMemory(returnStack, at: tempTop)
+            let requestedNibbles = (0..<5).map {
+                UInt8(truncatingIfNeeded: requestedSize >> ($0 * 4)) & 0xF
+            }
+            _ = execute([3, 4] + requestedNibbles)
+
+            let state = execute([8, 0, 0xB, 8, 0])
+
+            XCTAssertEqual(state.carry, 0)
+            XCTAssertEqual(state.dataPointer0, tempTop + 1)
+            XCTAssertEqual(state.dataPointer1, tempTop + 1 + requestedSize)
+            XCTAssertEqual(packedMemoryValue(at: 0x80E9B), 0)
+            XCTAssertEqual(
+                peekMoveMemory(at: tempTop + allocationSize, count: returnStack.count),
+                returnStack
+            )
+            XCTAssertEqual(
+                packedMemoryValue(at: tempTop + allocationSize - 5),
+                allocationSize
+            )
+            hpemu48_legacy_unload_rom()
+        }
+    }
+
+    func testAppleBUSCCCreateTempRejectsOversizedAndCorruptLayouts() {
+        let cases: [(tempTop: UInt32, requestedSize: UInt32, expectedReportedSize: UInt32)] = [
+            (0x81000, 0xFFFFF, 5),
+            (0x81030, 0x10, 0x16)
+        ]
+
+        for testCase in cases {
+            hpemu48_legacy_probe_reset()
+            configureQSystemRAM()
+
+            let returnStackTop: UInt32 = 0x81020
+            let dataStackTop: UInt32 = 0x81100
+            writePackedMemoryValue(testCase.tempTop, at: 0x806EE)
+            writePackedMemoryValue(returnStackTop, at: 0x806F3)
+            writePackedMemoryValue(dataStackTop, at: 0x806F8)
+            writePackedMemoryValue(0x12345, at: 0x80E9B)
+            let originalSystemMemory = peekMoveMemory(at: 0x806E0, count: 0x40)
+            let originalObjectMemory = peekMoveMemory(at: 0x81000, count: 0x80)
+            setAppleMovePointer(0x13579, dataPointer: 4)
+            setAppleMovePointer(0x24680, dataPointer: 5)
+            let requestedNibbles = (0..<5).map {
+                UInt8(truncatingIfNeeded: testCase.requestedSize >> ($0 * 4)) & 0xF
+            }
+            _ = execute([3, 4] + requestedNibbles)
+
+            let state = execute([8, 0, 0xB, 8, 0])
+
+            XCTAssertEqual(state.carry, 1)
+            XCTAssertEqual(state.dataPointer0, 0x13579)
+            XCTAssertEqual(state.dataPointer1, 0x24680)
+            XCTAssertEqual(
+                registerValue(state.registerB) & 0xFFFFF,
+                UInt64(testCase.expectedReportedSize)
+            )
+            XCTAssertEqual(
+                registerValue(state.registerC) & 0xFFFFF,
+                UInt64(testCase.expectedReportedSize)
+            )
+            XCTAssertEqual(peekMoveMemory(at: 0x806E0, count: 0x40), originalSystemMemory)
+            XCTAssertEqual(peekMoveMemory(at: 0x81000, count: 0x80), originalObjectMemory)
+            XCTAssertEqual(packedMemoryValue(at: 0x80E9B), 0x12345)
+            hpemu48_legacy_unload_rom()
+        }
     }
 
     func testUnknownAppleBUSCCLeavesExtensionUnconsumed() {

@@ -11,7 +11,8 @@ Emu48 以 GNU General Public License 第 2 版或任何后续版本发布。本�
 机械复制加最小编译适配，`Apple.c` 是选择性机械改写；整组文件通过项目兼容层接入
 C ABI。相关文件继续保留原版权声明和 GPL-2.0-or-later 标识。
 
-`LegacyFlash` 按 Emu48 `I28F160` 状态机迁移；`LegacyMemoryBus`、`LegacyTimerIO`
+`LegacyFlash` 按 Emu48 `I28F160` 状态机迁移；`LegacyRPL` 按 Emu48 `RPL.C` 与
+`MOPS.C` 选择性迁移 Q 型 no-GC 临时对象分配；`LegacyMemoryBus`、`LegacyTimerIO`
 和 `LegacyPlatformProbe` 按 Emu48 的 MMU、Timer、键盘、声音及设备行为重写并加入
 项目宿主 ABI。Swift KML 解析、运行时和 AppKit 皮肤视图复用 Emu48 KML 语义。
 源码冻结、只供测试 target 使用的 `HPEmuCore` 是早期 Emu48 行为对照实现，不进入

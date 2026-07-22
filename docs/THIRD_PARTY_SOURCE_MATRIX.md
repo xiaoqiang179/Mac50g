@@ -39,6 +39,8 @@ Carlier、Christoph Gießelink 及其他贡献者开发，并以 GPL 第 2 版�
 | `Sources/Emu48LegacyCore/Legacy/Types.h` | `TYPES.H` | 机械复制；`CHIPSET` 布局来自上游 | 编译进应用；GPL-2.0-or-later |
 | `Sources/Emu48LegacyCore/LegacyFlash.c` | `I28F160.C`、`I28F160.H` | 按上游状态机机械派生并重新组织 API；迁移命令、状态寄存器、锁、写缓冲、ID 与 CFI 语义 | 编译进应用；文件头已标 GPL-2.0-or-later |
 | `Sources/Emu48LegacyCore/LegacyFlash.h` | `I28F160.H` | 为上述 Flash 状态机设计的项目接口，不是上游头文件逐字复制 | 编译进应用；文件头已标 GPL-2.0-or-later |
+| `Sources/Emu48LegacyCore/LegacyRPL.c` | `RPL.C`、`MOPS.C` | 选择性机械派生 Q 型 no-GC 临时对象分配、五 nibble 系统指针读写和重叠返回栈上移；不包含 Win32 GC 执行循环 | 编译进应用；保留上游版权和 GPL SPDX |
+| `Sources/Emu48LegacyCore/LegacyRPL.h` | 无单一对应文件；接口语义来自 `RPL.C` | 项目内部 RPL helper 接口，不是上游头文件复制，也不扩展公开 C ABI | 编译进应用；文件头已标 GPL-2.0-or-later |
 | `Sources/Emu48LegacyCore/LegacyMemoryBus.c` | 主要为 `MOPS.C`，辅助参考 `FILES.C`、`DISPLAY.C` | 按上游 MMU、I/O、ROM bank、配置和 LCD 寄存器行为重写；ROM 导入、存储快照、事务恢复、probe 和 step ABI 为项目实现 | 编译进应用；混合文件，不能描述为单个上游文件的机械复制 |
 | `Sources/Emu48LegacyCore/LegacyTimerIO.c` | `TIMER.C`、`MOPS.C`，时序参考 `ENGINE.C` | 按上游 Timer/SRQ/WKE 和 I/O 副作用确定性重写；以 cycle delta 取代 Win32 timer/thread | 编译进应用；含项目快照与 probe 接口 |
 | `Sources/Emu48LegacyCore/LegacyPlatformProbe.c` | `ENGINE.C`、`KEYBOARD.C`、`SOUND.C`，全局声明另见 `FILES.C`、`MOPS.C` | 项目宿主适配；键盘扫描、KDN 和部分音调入口沿用上游行为，事件队列、pthread 保护、状态快照和 drain ABI 为项目实现 | 编译进应用；按混合来源保守记录 |
