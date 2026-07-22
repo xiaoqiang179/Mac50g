@@ -11,7 +11,7 @@ private let beeperLogger = Logger(
 final class BeeperAudioOutput: @unchecked Sendable {
     private static let sampleRate = 48_000.0
     private static let cyclesPerSecond = 6_045_696.0
-    private static let maximumToneDuration = 10.0
+    static let maximumToneDuration = 10.0
 
     private let engine = AVAudioEngine()
     private let sampleBuffer = AudioSampleRingBuffer(capacity: 480_000)
