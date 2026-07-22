@@ -76,6 +76,7 @@ struct EmulatorRuntimeStatus: Sendable {
     let lcdContrast: UInt8
     let annunciators: UInt8
     let registers: SaturnRegisterSnapshot
+    let beeperActive: Bool
 }
 
 @MainActor
@@ -275,6 +276,7 @@ private final class Emu48Worker: @unchecked Sendable {
     private let stateLock = NSLock()
     private let inputMailbox = KeyboardInputMailbox()
     private let beeperAudio = BeeperAudioOutput()
+    private var beeperActivity = BeeperActivityTracker()
     private var audioEdges = [HPEmu48LegacyAudioEdge](repeating: .init(), count: 64)
     private var tones = [HPEmu48LegacyTone](repeating: .init(), count: 16)
     private var runToken: UInt64 = 0
@@ -362,6 +364,7 @@ private final class Emu48Worker: @unchecked Sendable {
             discardAudioEdges()
             discardTones()
             beeperAudio.stop()
+            beeperActivity.reset()
         }
     }
 
@@ -443,7 +446,8 @@ private final class Emu48Worker: @unchecked Sendable {
                         lcdPixels: captureLCDFrame(),
                         lcdContrast: lastLCDContrast,
                         annunciators: lastAnnunciators,
-                        registers: SaturnRegisterSnapshot(state: state)
+                        registers: SaturnRegisterSnapshot(state: state),
+                        beeperActive: beeperActivity.isActive(at: now)
                     ))
                     stateLock.withLock {
                         if runToken == token { runToken &+= 1 }
@@ -464,7 +468,8 @@ private final class Emu48Worker: @unchecked Sendable {
                         lcdPixels: captureLCDFrame(),
                         lcdContrast: lastLCDContrast,
                         annunciators: lastAnnunciators,
-                        registers: SaturnRegisterSnapshot(state: state)
+                        registers: SaturnRegisterSnapshot(state: state),
+                        beeperActive: beeperActivity.isActive(at: now)
                     ))
                     nextStatusTime = now + Self.statusInterval
                     emulatorLogger.info(
@@ -480,7 +485,8 @@ private final class Emu48Worker: @unchecked Sendable {
                         lcdPixels: captureLCDFrame(),
                         lcdContrast: lastLCDContrast,
                         annunciators: lastAnnunciators,
-                        registers: SaturnRegisterSnapshot(state: state)
+                        registers: SaturnRegisterSnapshot(state: state),
+                        beeperActive: beeperActivity.isActive(at: now)
                     ))
                     nextStatusTime = now + Self.statusInterval
                 }
@@ -534,7 +540,8 @@ private final class Emu48Worker: @unchecked Sendable {
                     lcdPixels: captureLCDFrame(),
                     lcdContrast: lastLCDContrast,
                     annunciators: lastAnnunciators,
-                    registers: SaturnRegisterSnapshot(state: state)
+                    registers: SaturnRegisterSnapshot(state: state),
+                    beeperActive: beeperActivity.isActive(at: now)
                 ))
                 nextStatusTime = now + Self.statusInterval
             }
@@ -587,6 +594,7 @@ private final class Emu48Worker: @unchecked Sendable {
                 hpemu48_legacy_drain_audio_edges($0.baseAddress, $0.count)
             }
             guard count != 0 else { return }
+            beeperActivity.observeEdge(at: ProcessInfo.processInfo.systemUptime)
             beeperAudio.consume(audioEdges[..<Int(count)])
             if count < audioEdges.count { return }
         }
@@ -607,6 +615,16 @@ private final class Emu48Worker: @unchecked Sendable {
                 hpemu48_legacy_drain_tones($0.baseAddress, $0.count)
             }
             guard count != 0 else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            for tone in tones[..<Int(count)] {
+                beeperActivity.observeTone(
+                    duration: min(
+                        Double(tone.durationMilliseconds) / 1_000,
+                        BeeperAudioOutput.maximumToneDuration
+                    ),
+                    at: now
+                )
+            }
             beeperAudio.consume(tones[..<Int(count)])
             if count < tones.count { return }
         }

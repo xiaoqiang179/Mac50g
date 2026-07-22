@@ -48,6 +48,8 @@ private final class RegisterInspectorViewController: NSViewController,
     }
 
     private let summaryLabel = NSTextField(labelWithString: "No CPU snapshot yet")
+    private let beeperDot = NSView()
+    private let beeperLabel = NSTextField(labelWithString: "Beeper idle")
     private let tableView = NSTableView()
     private var values: [String: String] = [:]
     private var changedKeys: Set<String> = []
@@ -84,6 +86,19 @@ private final class RegisterInspectorViewController: NSViewController,
         summaryLabel.lineBreakMode = .byTruncatingTail
         summaryLabel.translatesAutoresizingMaskIntoConstraints = false
 
+        beeperDot.wantsLayer = true
+        beeperDot.layer?.cornerRadius = 5
+        beeperDot.layer?.backgroundColor = NSColor.tertiaryLabelColor.cgColor
+        beeperDot.translatesAutoresizingMaskIntoConstraints = false
+        beeperLabel.font = .monospacedSystemFont(ofSize: 12, weight: .semibold)
+        beeperLabel.textColor = .secondaryLabelColor
+        beeperLabel.setAccessibilityLabel("Beeper indicator")
+        let beeperIndicator = NSStackView(views: [beeperDot, beeperLabel])
+        beeperIndicator.orientation = .horizontal
+        beeperIndicator.alignment = .centerY
+        beeperIndicator.spacing = 7
+        beeperIndicator.translatesAutoresizingMaskIntoConstraints = false
+
         let nameColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("name"))
         nameColumn.title = "Register"
         nameColumn.width = 100
@@ -107,12 +122,17 @@ private final class RegisterInspectorViewController: NSViewController,
         scrollView.borderType = .bezelBorder
         scrollView.translatesAutoresizingMaskIntoConstraints = false
 
+        rootView.addSubview(beeperIndicator)
         rootView.addSubview(summaryLabel)
         rootView.addSubview(scrollView)
         NSLayoutConstraint.activate([
+            beeperIndicator.leadingAnchor.constraint(equalTo: rootView.leadingAnchor, constant: 12),
+            beeperIndicator.topAnchor.constraint(equalTo: rootView.topAnchor, constant: 10),
+            beeperDot.widthAnchor.constraint(equalToConstant: 10),
+            beeperDot.heightAnchor.constraint(equalToConstant: 10),
             summaryLabel.leadingAnchor.constraint(equalTo: rootView.leadingAnchor, constant: 12),
             summaryLabel.trailingAnchor.constraint(equalTo: rootView.trailingAnchor, constant: -12),
-            summaryLabel.topAnchor.constraint(equalTo: rootView.topAnchor, constant: 10),
+            summaryLabel.topAnchor.constraint(equalTo: beeperIndicator.bottomAnchor, constant: 6),
             scrollView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor, constant: 10),
             scrollView.trailingAnchor.constraint(equalTo: rootView.trailingAnchor, constant: -10),
             scrollView.topAnchor.constraint(equalTo: summaryLabel.bottomAnchor, constant: 8),
@@ -140,6 +160,12 @@ private final class RegisterInspectorViewController: NSViewController,
         summaryLabel.stringValue =
             "Saturn · \(state) · \(runtime.executedInstructions) instructions · " +
             "\(runtime.cycles) cycles · 20 Hz snapshot"
+        beeperDot.layer?.backgroundColor = (
+            runtime.beeperActive ? NSColor.systemGreen : NSColor.tertiaryLabelColor
+        ).cgColor
+        beeperLabel.stringValue = runtime.beeperActive ? "Beeper active" : "Beeper idle"
+        beeperLabel.textColor = runtime.beeperActive ? .systemGreen : .secondaryLabelColor
+        beeperLabel.setAccessibilityValue(runtime.beeperActive ? "active" : "idle")
         tableView.reloadData()
     }
 
