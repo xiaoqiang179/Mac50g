@@ -33,6 +33,49 @@ final class Emu48LegacyCoreTests: XCTestCase {
         }
     }
 
+    private func setAppleMovePointer(_ address: UInt32, dataPointer: UInt8) {
+        let nibbles = (0..<5).map {
+            UInt8(truncatingIfNeeded: address >> ($0 * 4)) & 0xF
+        }
+        _ = execute([3, 4] + nibbles)
+        _ = execute([1, 3, dataPointer])
+    }
+
+    private func writeMoveMemory(_ nibbles: [UInt8], at address: UInt32) {
+        XCTAssertEqual(
+            nibbles.withUnsafeBufferPointer {
+                hpemu48_legacy_probe_write_memory(address, $0.baseAddress, $0.count)
+            },
+            HPEmu48LegacyStatusOK
+        )
+    }
+
+    private func peekMoveMemory(at address: UInt32, count: Int) -> [UInt8] {
+        var nibbles = [UInt8](repeating: 0xFF, count: count)
+        XCTAssertEqual(
+            nibbles.withUnsafeMutableBufferPointer {
+                hpemu48_legacy_probe_peek_memory(address, $0.baseAddress, $0.count)
+            },
+            HPEmu48LegacyStatusOK
+        )
+        return nibbles
+    }
+
+    private func prepareAppleMove(
+        source: UInt32,
+        destination: UInt32,
+        count: UInt32
+    ) -> HPEmu48LegacyProbeState {
+        setAppleMovePointer(source, dataPointer: 4) // D0=C
+        setAppleMovePointer(destination, dataPointer: 5) // D1=C
+        let countNibbles = (0..<5).map {
+            UInt8(truncatingIfNeeded: count >> ($0 * 4)) & 0xF
+        }
+        _ = execute([3, 4] + countNibbles)
+        _ = execute([2, 7])
+        return execute([8, 0, 0xB, 0xC, 2]) // carry=true for Q model
+    }
+
     override func setUp() {
         super.setUp()
         hpemu48_legacy_probe_reset()
@@ -402,6 +445,142 @@ final class Emu48LegacyCoreTests: XCTestCase {
 
         state = execute([8, 0, 0xB, 0xA, 8, 0, 7]) // A=A^A
         XCTAssertEqual(registerValue(state.registerA), 0)
+    }
+
+    func testAppleBUSCCMoveDownCopiesForwardWithoutCRCReads() {
+        var packedROM: [UInt8] = [0]
+        XCTAssertEqual(
+            hpemu48_legacy_load_packed_rom(&packedROM, packedROM.count),
+            HPEmu48LegacyStatusOK
+        )
+        defer { hpemu48_legacy_unload_rom() }
+        XCTAssertEqual(
+            hpemu48_legacy_probe_configure_module(
+                HPEmu48LegacyModulePort0,
+                0x20,
+                0
+            ),
+            HPEmu48LegacyStatusOK
+        )
+        let source: UInt32 = 0x20020
+        let destination: UInt32 = 0x20010
+        let payload = (0..<33).map { UInt8($0 % 16) }
+        writeMoveMemory(payload, at: source)
+        let before = prepareAppleMove(
+            source: source,
+            destination: destination,
+            count: UInt32(payload.count)
+        )
+        var timerBefore = HPEmu48LegacyTimerState()
+        hpemu48_legacy_copy_timer_state(&timerBefore)
+
+        let state = execute([8, 0, 0xB, 6, 0])
+
+        XCTAssertEqual(peekMoveMemory(at: destination, count: payload.count), payload)
+        XCTAssertEqual(state.dataPointer0, source + UInt32(payload.count))
+        XCTAssertEqual(state.dataPointer1, destination + UInt32(payload.count))
+        XCTAssertEqual(state.nibblePointer, 0)
+        XCTAssertEqual(state.carry, 0)
+        XCTAssertEqual(registerValue(state.registerC) & 0xFFFFF, UInt64(payload.count))
+        XCTAssertEqual(state.programCounter - before.programCounter, 5)
+        XCTAssertEqual(state.cycles - before.cycles, 6)
+        var timerAfter = HPEmu48LegacyTimerState()
+        hpemu48_legacy_copy_timer_state(&timerAfter)
+        XCTAssertEqual(timerAfter.crc, timerBefore.crc)
+    }
+
+    func testAppleBUSCCMoveUpCopiesBackwardAcrossOverlappingMemory() {
+        var packedROM: [UInt8] = [0]
+        XCTAssertEqual(
+            hpemu48_legacy_load_packed_rom(&packedROM, packedROM.count),
+            HPEmu48LegacyStatusOK
+        )
+        defer { hpemu48_legacy_unload_rom() }
+        XCTAssertEqual(
+            hpemu48_legacy_probe_configure_module(
+                HPEmu48LegacyModulePort0,
+                0x20,
+                0
+            ),
+            HPEmu48LegacyStatusOK
+        )
+        let source: UInt32 = 0x20010
+        let destination: UInt32 = 0x20020
+        let payload = (0..<33).map { UInt8((15 - $0) & 15) }
+        writeMoveMemory(payload, at: source)
+        let before = prepareAppleMove(
+            source: source + UInt32(payload.count),
+            destination: destination + UInt32(payload.count),
+            count: UInt32(payload.count)
+        )
+        var timerBefore = HPEmu48LegacyTimerState()
+        hpemu48_legacy_copy_timer_state(&timerBefore)
+
+        let state = execute([8, 0, 0xB, 7, 0])
+
+        XCTAssertEqual(peekMoveMemory(at: destination, count: payload.count), payload)
+        XCTAssertEqual(state.dataPointer0, source)
+        XCTAssertEqual(state.dataPointer1, destination)
+        XCTAssertEqual(state.nibblePointer, 0)
+        XCTAssertEqual(state.carry, 0)
+        XCTAssertEqual(registerValue(state.registerC) & 0xFFFFF, UInt64(payload.count))
+        XCTAssertEqual(state.programCounter - before.programCounter, 5)
+        XCTAssertEqual(state.cycles - before.cycles, 6)
+        var timerAfter = HPEmu48LegacyTimerState()
+        hpemu48_legacy_copy_timer_state(&timerAfter)
+        XCTAssertEqual(timerAfter.crc, timerBefore.crc)
+    }
+
+    func testAppleBUSCCMoveZeroLengthStillRefreshesDynamicPField() {
+        loadAppleALUOperands(0x0000_0000_2000_0001, 0x0000_0000_4000_0003)
+        let before = prepareAppleMove(
+            source: 0x12345,
+            destination: 0x54321,
+            count: 0
+        )
+
+        var state = execute([8, 0, 0xB, 6, 0])
+        XCTAssertEqual(state.dataPointer0, 0x12345)
+        XCTAssertEqual(state.dataPointer1, 0x54321)
+        XCTAssertEqual(state.nibblePointer, 0)
+        XCTAssertEqual(state.carry, 0)
+        XCTAssertEqual(state.programCounter - before.programCounter, 5)
+        XCTAssertEqual(state.cycles - before.cycles, 6)
+
+        state = execute([8, 0, 0xB, 1, 8, 4, 0]) // A=A+B P
+        XCTAssertEqual(registerValue(state.registerA), 0x0000_0000_2000_0004)
+    }
+
+    func testAppleBUSCCMoveDownWrapsTwentyBitPointers() {
+        var packedROM: [UInt8] = [0]
+        XCTAssertEqual(
+            hpemu48_legacy_load_packed_rom(&packedROM, packedROM.count),
+            HPEmu48LegacyStatusOK
+        )
+        defer { hpemu48_legacy_unload_rom() }
+        XCTAssertEqual(
+            hpemu48_legacy_probe_configure_module(
+                HPEmu48LegacyModulePort0,
+                0,
+                0xFF
+            ),
+            HPEmu48LegacyStatusOK
+        )
+        let source: UInt32 = 0xFFFF8
+        let destination: UInt32 = 0x00100
+        let payload = Array(UInt8(0)...UInt8(15))
+        writeMoveMemory(payload, at: source)
+        _ = prepareAppleMove(
+            source: source,
+            destination: destination,
+            count: UInt32(payload.count)
+        )
+
+        let state = execute([8, 0, 0xB, 6, 0])
+
+        XCTAssertEqual(peekMoveMemory(at: destination, count: payload.count), payload)
+        XCTAssertEqual(state.dataPointer0, 8)
+        XCTAssertEqual(state.dataPointer1, destination + UInt32(payload.count))
     }
 
     func testUnknownAppleBUSCCLeavesExtensionUnconsumed() {
