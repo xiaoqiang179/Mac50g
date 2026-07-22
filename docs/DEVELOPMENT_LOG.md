@@ -3931,3 +3931,38 @@ macOS keyCode：
 
 - 许可证计划项已有逐文件矩阵、键位证据、文件级标识和二进制/源码绑定流程；后续
   HP82240B 迁移可复用同一证据模板。
+
+## 2026-07-23 — 记录 0105 — 建立版本化核心差分轨迹
+
+目的：
+
+- 把一次性逐字段断言整理为稳定、可保存、可扩展的差分记录，失败时直接定位第一条
+  指令和状态字段，而不继续扩大冻结 `HPEmuCore`。
+- 为后续 RAM/MMU、更多 opcode 和设备差分建立 schema 与单边诊断字段规则。
+
+实现：
+
+- 新增 `CoreDifferentialTrace` schema v1；canonical JSON 使用 sorted keys、UTF-8 和
+  固定结尾换行，包含场景名、21-nibble 指令窗口、冻结对照指令长度及双方观察值。
+- 共同观察值覆盖 PC/opcode/下一 PC、单步与累计周期、D0/D1、P、carry、十进制模式、
+  完整返回栈、A/B/C/D/R0–R4、硬件状态、shutdown 和 IO/P0 配置。
+- `firstMismatch` 按 step 和固定字段顺序报告首个分歧；失败报告同时附完整 JSON，便于
+  从 XCTest 输出保存。测试故意篡改第 3 步累计周期，验证诊断精确返回 `cycles`。
+- 解码器拒绝非 v1 schema，首个分歧按 `Step.index` 而不是数组存储顺序确定；C tuple
+  转换显式校验 8 槽返回栈、16-nibble 长度和值域，并使用非对齐安全读取。
+- 现有 synthetic ROM 差分测试改为同步采集 10 步轨迹，仍保留全部独立硬编码预期，
+  不把“两边一致”误当作唯一正确性证据。
+- 新增 `docs/CORE_DIFFERENTIAL_TRACE.md`，记录 schema、字段、失败示例和禁止扩展冻结
+  对照的规则；项目计划第 21 项标为完成。
+
+验证：
+
+- `swift test --filter CoreDifferentialTests` 通过：1 项，0 失败；覆盖无分歧轨迹、JSON
+  编解码往返、固定结尾换行、schema 版本和人为分歧定位。
+- 完整 `swift test` 与 `./script/build_and_run.sh --verify` 通过；`codegraph sync .`
+  完成，`git diff --check` 通过。
+
+结果：
+
+- 后续差分场景可以使用同一机器可读格式输出证据，同时架构仍只有
+  `Emu48LegacyCore` 是应用运行核心。
