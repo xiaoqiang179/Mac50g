@@ -1,3 +1,9 @@
+/*
+ * Frozen historical test comparator for nibble behavior adapted from Emu48
+ * OPS.H. This target is not the Mac50g runtime core.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
 #include "HPEmuCore.h"
 
 static bool hpemu_nibbles_are_valid(const uint8_t *nibbles, size_t count) {

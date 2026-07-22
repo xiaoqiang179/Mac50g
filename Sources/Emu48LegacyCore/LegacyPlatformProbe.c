@@ -1,3 +1,9 @@
+/*
+ * Mac50g host adapter around Emu48 ENGINE.C, KEYBOARD.C, and SOUND.C behavior,
+ * plus global-state contracts from FILES.C/MOPS.C. Queues and APIs are local.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
 #include "Emu48LegacyCompat.h"
 #include "Emu48LegacyCore.h"
 #include "Legacy/IO.h"

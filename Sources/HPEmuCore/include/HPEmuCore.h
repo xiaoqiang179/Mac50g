@@ -1,3 +1,9 @@
+/*
+ * Public interface of the frozen historical Emu48 behavior comparator.
+ * It is linked only by tests and is not the Mac50g runtime C ABI.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
 #ifndef HP_EMU_CORE_H
 #define HP_EMU_CORE_H
 

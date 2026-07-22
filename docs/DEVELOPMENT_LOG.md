@@ -3891,3 +3891,43 @@ macOS keyCode：
 
 - 发布二进制可通过已签名应用内的提交号和 SHA-256 与完整对应源码机器核对。
 - 脚本生成源码不等于已经公开提供；发布者仍必须把源码归档与 DMG 放在同一发布位置。
+
+## 2026-07-23 — 记录 0104 — 固化键位与迁移文件来源标识
+
+目的：
+
+- 关闭 HP50g 键盘矩阵历史输入缺少可分发许可证据的问题，并让来源复核可以由文件哈希
+  和集合差分重复执行。
+- 为 KML、Legacy 混合实现和冻结测试对照补文件级来源/SPDX 标识，同时保持运行时只
+  使用 `Emu48LegacyCore`，不恢复 `HPEmuCore` 功能开发。
+
+实现：
+
+- 新增 `docs/HP50G_KEY_MATRIX_PROVENANCE.md`：历史记录继续追溯 Eric Rechlin 的
+  Real Calcs 3.0，但因当前没有该包的明确许可证据，不再把它作为许可基线；记录其
+  hpcalc ID、版本、作者、文件名和不分发边界。
+- 以 Carl Reinke 的 GPL-2.0-or-later Calypso 2K KML 建立可审计基线，固化 ZIP 注释
+  中的提交号以及 ZIP、KML、GPL 文本 SHA-256；50 个普通 `OutIn` 与 Swift row/mask
+  完全一致，额外 `(0, 32768)` 对应 Mac50g 独立处理的 ON/wake 路径。
+- 为 `HP50gKey.swift`、Swift KML 解析/运行时、AppKit KML 视图、Legacy MemoryBus、
+  Timer、PlatformProbe、兼容层、公开 C ABI，以及冻结 `HPEmuCore` 四个文件增加准确的
+  来源、平台改写边界和 GPL-2.0-or-later SPDX 注释；不修改程序逻辑或公开 API。
+- 更新 `NOTICE.md` 和第三方矩阵；项目计划第 20 项标为完成，保留“实际发布源码”和
+  文档截图内容审查为发布动作，而不是源码来源台账缺口。
+- 源码归档把键位来源文档设为必需路径，DMG 也将其放入许可证目录并在只读挂载后
+  验证存在，使应用内 `NOTICE` 引用不会指向未随制品提供的文档。
+
+验证：
+
+- 从 `HP50gKey.matrixBinding` 提取 50 个普通 row/mask，从本地 Calypso 2K KML 提取
+  51 个 `OutIn`；排序差分只剩 `(0, 32768)`，与独立 ON 路径设计一致。
+- 使用 `rg` 核对 12 个目标源码/头文件均包含 `SPDX-License-Identifier` 和对应来源
+  说明；完整 `swift test` 与 `./script/build_and_run.sh --verify` 通过。
+- 在临时干净提交副本以 `ARCHS=arm64 ./script/package_dmg.sh 9.8.7` 完成 Release、
+  签名、DMG 和只读挂载验证，确认键位来源文档同时存在于源码归档和应用许可证目录。
+- 源码修改后运行 `codegraph sync .`；`git diff --check` 通过。
+
+结果：
+
+- 许可证计划项已有逐文件矩阵、键位证据、文件级标识和二进制/源码绑定流程；后续
+  HP82240B 迁移可复用同一证据模板。

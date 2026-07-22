@@ -1,3 +1,7 @@
+// HP 50g matrix coordinates independently verified against Carl Reinke's
+// GPL-2.0-or-later Calypso 2K KML; see docs/HP50G_KEY_MATRIX_PROVENANCE.md.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 enum HP50gKey: String, CaseIterable, Hashable, Sendable {
     case soft1, soft2, soft3, soft4, soft5, soft6
     case apps, mode, toolbox

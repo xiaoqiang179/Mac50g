@@ -11,8 +11,8 @@
 
 - 应用运行时只编译 `Emu48LegacyCore`、`Mac50gHost` 和 `Mac50g`；
   `HPEmuCore` 是源码冻结、仅供测试 target 使用的历史对照，不进入应用二进制。
-- DMG 包含应用、`COPYING`、`NOTICE.md`、本矩阵和源码身份清单，不包含 `emu48/`
-  参考快照、ROM、皮肤、状态文件、测试或文档图像。
+- DMG 包含应用、`COPYING`、`NOTICE.md`、本矩阵、HP50g 键位来源记录和源码身份
+  清单，不包含 `emu48/` 参考快照、ROM、皮肤、状态文件、测试或文档图像。
 - 与公开二进制绑定的完整对应源码归档包含该版本的项目源码、构建脚本、接口定义、
   `COPYING`、`NOTICE.md` 和本矩阵。生成与校验流程见 `RELEASING.md`；发布者仍须把
   源码归档与 DMG 放在同一发布位置，不能把“DMG 内有许可证”视为已完成源码提供。
@@ -49,10 +49,10 @@ Carlier、Christoph Gießelink 及其他贡献者开发，并以 GPL 第 2 版�
 
 | 本地路径 | 来源与方式 | 是否进入应用/DMG | 处理状态 |
 | --- | --- | --- | --- |
-| `Sources/Mac50gHost/Emu48KML.swift` | 参考上游 `KML.C`、`KML.H` 的 token、参数和解释语义，以 Swift 实现 KML 解析与运行时 | 编译进应用 | 按 Emu48 KML 子系统保守纳入 GPL 发布边界；后续补文件级来源标识 |
+| `Sources/Mac50gHost/Emu48KML.swift` | 参考上游 `KML.C`、`KML.H` 的 token、参数和解释语义，以 Swift 实现 KML 解析与运行时 | 编译进应用 | 按 Emu48 KML 子系统保守纳入 GPL 发布边界；已补来源和 SPDX 标识 |
 | `Sources/Mac50g/Emu48KMLSkinView.swift` | 按 Emu48 KML 的坐标、命中、缩放、按下态和输入语义进行 AppKit 重写；未发现逐字复制 | 编译进应用 | 与 KML 子系统一起记录，AppKit-only 平台实现 |
-| `Sources/HPEmuCore/HPEmuCore.c`、`HPEmuNibble.c`、`HPEmuSaturnField.c`、`include/HPEmuCore.h` | 早期按 Emu48 CPU、ROM/MMU、nibble 与字段行为实现的历史目标；`HPEmuSaturnField.c` 自身明确追溯 `OPCODES.C/H` | 不进入应用或 DMG，仅测试 target 编译 | 源码冻结；只可读取既有对照行为，后续删除或收敛为不重复实现的门面；补来源标识待独立提交 |
-| `Sources/Mac50g/HP50gKey.swift` | 51 键 row/mask 数值由开发记录追溯到 `real50g-m.kml` 的 `OutIn` 和 `keyb4950.kmi` | 编译进应用 | 作为第三方数据来源保守记录；原始包身份与许可证据尚待固化，公开发布前必须关闭该项 |
+| `Sources/HPEmuCore/HPEmuCore.c`、`HPEmuNibble.c`、`HPEmuSaturnField.c`、`include/HPEmuCore.h` | 早期按 Emu48 CPU、ROM/MMU、nibble 与字段行为实现的历史目标；`HPEmuSaturnField.c` 自身明确追溯 `OPCODES.C/H` | 不进入应用或 DMG，仅测试 target 编译 | 源码冻结；只可读取既有对照行为，后续删除或收敛为不重复实现的门面；已补冻结边界、来源和 SPDX 标识 |
+| `Sources/Mac50g/HP50gKey.swift` | 历史记录来自 Real Calcs 3.0；当前 50 个普通 row/mask 已逐项复核 Carl Reinke 的 GPL-2.0-or-later Calypso 2K KML，ON 使用独立 wake 路径 | 编译进应用 | 已固化包、提交、KML/许可证哈希和集合差分，详见 `HP50G_KEY_MATRIX_PROVENANCE.md` |
 | `docs/images/calypso2k-de-50g-skin.jpg` | 展示 Carl Reinke 的 Calypso 2K HP 50g 皮肤；本地 KML 声明 GPL 第 2 版或后续版本 | 不进入应用或 DMG；进入完整仓库源码归档时会包含 | 文档中保留来源和署名；发布前复核截图内固件输出、商标与美术再现边界 |
 | `docs/images/default_skin.jpg` | 项目自有 AppKit 外观截图，LCD 区域包含 ROM 运行输出 | 不进入应用或 DMG；进入完整仓库源码归档时会包含 | 不列为第三方组件；公开发布前仍复核固件输出和商标，必要时换用合成显示内容 |
 
@@ -85,11 +85,8 @@ ROM 本体；三处合计 124 个 `emu48` 跟踪文件。它们都不参与 Swif
 
 公开发布前必须同时满足：
 
-1. 固化 `HP50gKey.swift` 的原始键位数据包身份、版权与许可证据。
-2. 为 KML 子系统和冻结 `HPEmuCore` 中需要保守覆盖的文件补齐来源/许可标识，同时
-   不恢复 `HPEmuCore` 的功能开发。
-3. 在发布页同时提供打包脚本生成的同版本源码归档及 SHA-256；不得只发布 DMG 内的
+1. 在发布页同时提供打包脚本生成的同版本源码归档及 SHA-256；不得只发布 DMG 内的
    `COPYING`、`NOTICE.md` 和源码身份清单。
-4. 若 HP82240B 集成迁移任何参考代码、协议表、字体或图像，同步补充逐文件来源、
+2. 若 HP82240B 集成迁移任何参考代码、协议表、字体或图像，同步补充逐文件来源、
    上游版权、许可证和二进制/源码归档边界。
-5. 对公开文档截图中的第三方皮肤、HP 商标和 ROM 输出完成最终内容审查。
+3. 对公开文档截图中的第三方皮肤、HP 商标和 ROM 输出完成最终内容审查。

@@ -1,3 +1,9 @@
+/*
+ * HP49/50 memory, configuration, I/O, ROM-bank, and LCD behavior adapted from
+ * Emu48 MOPS.C, FILES.C, and DISPLAY.C. Snapshot and public ABI code is Mac50g.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
 #include "Emu48LegacyCompat.h"
 #include "Emu48LegacyCore.h"
 #include "LegacyFlash.h"

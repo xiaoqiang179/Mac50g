@@ -1,3 +1,7 @@
+// Swift implementation of the token, block, and action semantics from Emu48
+// KML.C/KML.H, adapted to a platform-independent host model.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 import Foundation
 
 public struct Emu48KMLPoint: Equatable, Sendable {

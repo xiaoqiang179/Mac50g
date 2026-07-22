@@ -1,3 +1,9 @@
+/*
+ * Mac50g public C ABI for the GPL-covered Emu48 legacy-core integration.
+ * This interface has no single mechanically copied upstream header.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
 #ifndef HP_EMU48_LEGACY_CORE_H
 #define HP_EMU48_LEGACY_CORE_H
 

@@ -1,3 +1,9 @@
+/*
+ * Platform compatibility declarations for mechanically imported Emu48 code;
+ * types and selected declarations are adapted from EMU48.H and Win32 headers.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
 #ifndef HP_EMU48_LEGACY_COMPAT_H
 #define HP_EMU48_LEGACY_COMPAT_H
 

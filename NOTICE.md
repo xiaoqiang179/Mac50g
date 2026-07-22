@@ -17,14 +17,20 @@ C ABI。相关文件继续保留原版权声明和 GPL-2.0-or-later 标识。
 源码冻结、只供测试 target 使用的 `HPEmuCore` 是早期 Emu48 行为对照实现，不进入
 应用二进制，也不得继续增加 CPU、MMU 或设备功能。
 
+HP 50g 的 50 个普通矩阵键已逐项复核 Carl Reinke 的 Calypso 2K KML；该 KML 声明
+Copyright 2019 Carl Reinke，并以 GPL 第 2 版或任何后续版本发布。ON 键在 Mac50g
+中使用独立 wake 路径。原始包身份、哈希和历史 Real Calcs 输入边界见
+源码树中的 `docs/HP50G_KEY_MATRIX_PROVENANCE.md`；随应用分发时该文档位于本文件
+同一许可证目录。皮肤包和 ROM 不随项目分发。
+
 仓库的只读 `emu48/e48sp67plus` 和 `emu48/e48sp68` 参考快照不参与应用编译；两者
 包含的 LodePNG 20250506 由 Lode Vandevenne 开发，使用其文件头所载的 zlib 风格
 许可证。文档中的 Calypso 2K 皮肤截图展示 Carl Reinke 的 GPL-2.0-or-later 皮肤
 作品，不进入应用或 DMG。
 
-逐文件来源、实现方式、分发范围、未关闭证据和发布阻断项见
-`docs/THIRD_PARTY_SOURCE_MATRIX.md`。后续实质修改和 HP82240B 迁移必须同步保留并
-更新这些记录。
+逐文件来源、实现方式、分发范围、未关闭证据和发布阻断项见源码树中的
+`docs/THIRD_PARTY_SOURCE_MATRIX.md`；随应用分发时该矩阵也位于本文件同一许可证
+目录。后续实质修改和 HP82240B 迁移必须同步保留并更新这些记录。
 
 HP 计算器 ROM 不属于本项目，也不会随应用分发。使用者应自行提供具有合法使用
 权的 ROM 镜像。

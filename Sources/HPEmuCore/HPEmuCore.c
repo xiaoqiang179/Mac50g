@@ -1,3 +1,9 @@
+/*
+ * Frozen historical test comparator. CPU, ROM-bank, and configuration behavior
+ * was implemented from Emu48 OPCODES.C, MOPS.C, and related core definitions.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
 #include "HPEmuCore.h"
 
 #include <stdlib.h>
