@@ -267,8 +267,10 @@ Emu48 全部用户功能、设备行为、调试工具、Win32 替代方案及�
     remote/SD/data-streamer/ARM 兼容 no-op 及 `0x57`、`0x64/66`、`0x7F` 的
     状态副作用也已按原版接通；display 分组的 `0x30/31/32/34/35` 已恢复
     d0 page、刷新命令消费及 11 位 offset 往返，未知 selector 仍保持净 PC+3 回退。
-    Q 型 `81B1` 调用的 RPL2/LOOP2 已移除空桩并恢复 D0→A→PC 两级读取，真实 ROM
-    不再因 PC 原地不动而停在“Recovering Memory”；恢复流程首个缺失的 BUSCC
+    Q 型 `81B1` 与 BUSCC `0x00` 调用的 RPL2/LOOP2 已移除空桩并恢复 D0→A→PC
+    两级读取；BUSCC `0x03/0x04` FALSE/DOFALSE 也已恢复 D.A 递减、D1 压栈、
+    `FALSE=0x03AC0` 和 RPL 续跳。真实 ROM 不再因 PC 原地不动而停在
+    “Recovering Memory”；恢复流程首个缺失的 BUSCC
     `0x09` 也已按 Emu48 恢复 ROM 检查时序、P/carry 状态和返回栈跳转。64 位 ALU
     `0x80`～`0x8A` 已按上游字段/寄存器编码接通；除零和大移位另以确定性边界消除
     宿主未定义行为。`0x06/0x07` MOVEDOWN/MOVEUP 也已按上游分块和重叠复制方向

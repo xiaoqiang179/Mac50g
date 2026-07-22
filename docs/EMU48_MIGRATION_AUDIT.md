@@ -100,7 +100,10 @@ IO、Flash 或设备实现。待现有对照价值被原版轨迹和固定回归
 当前 `Sources/Emu48LegacyCore/Legacy/Apple.c` 只接入了启动和已命中路径的一部分。
 原版中仍需按功能分组迁移并建立差分测试：
 
-- `0x00`、`0x03`、`0x04`：RPL2/FALSE/DOFALSE。
+- **已完成：** `0x00`、`0x03`、`0x04` 的 RPL2/FALSE/DOFALSE；已恢复 D0 两级
+  RPL 跳转、D.A 递减及下溢 carry、D1 压栈、Q 型 `FALSE=0x03AC0`、P/PCHANGED、
+  C 高字段保持、PC/周期和 `Nread` CRC 副作用；BUSCC RPL2 与既有 `81B1`
+  LOOP2 共同复用同一迁移实现。
 - **已完成：** `0x06`、`0x07` 的 MOVEDOWN/MOVEUP；已覆盖超过单个 16-nibble
   缓冲区的分块、重叠区域复制方向、零长度、20 位地址回绕、动态 P 字段刷新、
   指针/状态副作用和不更新 CRC 的 `Npeek` 语义。

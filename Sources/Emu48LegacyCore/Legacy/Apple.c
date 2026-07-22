@@ -123,6 +123,28 @@ VOID o80B00(VOID)
     w.pc = Npack(target, 5);
 }
 
+/* FALSE +5: push A on the RPL data stack and continue the RPL loop. */
+VOID o80B30(VOID)
+{
+    Ndec(w.D, 5, 0);
+    if (w.carry) {
+        w.pc = 0x03A9B;
+    }
+    w.d1 -= 5;
+    Nwrite(w.A, w.d1, 5);
+    o80B00();
+}
+
+/* DOFALSE: construct the Q false object and execute FALSE. */
+VOID o80B40(VOID)
+{
+    w.P = 0;
+    PCHANGED;
+    Nunpack(w.C, 0x03AC0, 5);
+    memcpy(w.A, w.C, 5);
+    o80B30();
+}
+
 /* MOVEDOWN: copy toward increasing addresses in bounded chunks. */
 VOID o80B60(VOID)
 {
@@ -212,6 +234,15 @@ VOID o80BExt(LPBYTE I)
     w.pc += 2;
     switch (I[3] + (I[4] << 4))
     {
+    case 0x00:
+        o80B00();
+        break;
+    case 0x03:
+        o80B30();
+        break;
+    case 0x04:
+        o80B40();
+        break;
     case 0x05:
         o80B50(&w);
         PCHANGED;
