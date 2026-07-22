@@ -271,7 +271,8 @@ Emu48 全部用户功能、设备行为、调试工具、Win32 替代方案及�
     不再因 PC 原地不动而停在“Recovering Memory”；恢复流程首个缺失的 BUSCC
     `0x09` 也已按 Emu48 恢复 ROM 检查时序、P/carry 状态和返回栈跳转。64 位 ALU
     `0x80`～`0x8A` 已按上游字段/寄存器编码接通；除零和大移位另以确定性边界消除
-    宿主未定义行为，仍待迁移纯 CPU、RPL/内存、audio/network 和 Flash 分组。
+    宿主未定义行为。`0x06/0x07` MOVEDOWN/MOVEUP 也已按上游分块和重叠复制方向
+    接通，仍待迁移其他纯 CPU、RPL 临时对象、audio/network 和 Flash 分组。
 15. **已完成：** `OUT=C` 外设桥首切片。已接通确定性 OR[11] 音频边沿队列、
     9 行键盘矩阵/ON 键扫描和外设状态快照；worker 已有锁保护输入 mailbox 和
     50ms 最短按键保持，AppKit 已接入数字、四则、Enter、小数点和 Esc→ON 的

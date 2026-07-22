@@ -122,6 +122,50 @@ VOID o80B00(VOID)
     w.pc = Npack(target, 5);
 }
 
+/* MOVEDOWN: copy toward increasing addresses in bounded chunks. */
+VOID o80B60(VOID)
+{
+    BYTE data[16];
+    DWORD remaining;
+
+    for (remaining = Npack(w.C, 5); remaining > 0;) {
+        DWORD count = ARRAYSIZEOF(data);
+        if (remaining < count) {
+            count = remaining;
+        }
+        Npeek(data, w.d0, count);
+        Nwrite(data, w.d1, count);
+        w.d0 = (w.d0 + count) & 0xFFFFF;
+        w.d1 = (w.d1 + count) & 0xFFFFF;
+        remaining -= count;
+    }
+    w.P = 0;
+    PCHANGED;
+    w.carry = FALSE;
+}
+
+/* MOVEUP: copy toward decreasing addresses in bounded chunks. */
+VOID o80B70(VOID)
+{
+    BYTE data[16];
+    DWORD remaining;
+
+    for (remaining = Npack(w.C, 5); remaining > 0;) {
+        DWORD count = ARRAYSIZEOF(data);
+        if (remaining < count) {
+            count = remaining;
+        }
+        w.d0 = (w.d0 - count) & 0xFFFFF;
+        w.d1 = (w.d1 - count) & 0xFFFFF;
+        Npeek(data, w.d0, count);
+        Nwrite(data, w.d1, count);
+        remaining -= count;
+    }
+    w.P = 0;
+    PCHANGED;
+    w.carry = FALSE;
+}
+
 /* RCKBp: preserve Emu48's ROM-check timing and return semantics. */
 VOID o80B90(CHIPSET *chipset)
 {
@@ -151,6 +195,12 @@ VOID o80BExt(LPBYTE I)
     case 0x05:
         o80B50(&w);
         PCHANGED;
+        break;
+    case 0x06:
+        o80B60();
+        break;
+    case 0x07:
+        o80B70();
         break;
     case 0x09:
         o80B90(&w);

@@ -4001,3 +4001,38 @@ macOS keyCode：
 
 - 应用运行核心已具备 Q 型 BUSCC 64 位 ALU；审计中的 RPL/内存、Flash、OUTBYT 与
   其他纯 CPU selector 仍是后续切片，不能把本记录解释为全部 BUSCC 已完成。
+
+## 2026-07-23 — 记录 0107 — 迁移 BUSCC 重叠内存移动
+
+目的：
+
+- 继续迁移 Q 型 BUSCC 的纯内存操作，复用现有 Legacy MemoryBus，而不是在宿主或
+  冻结 `HPEmuCore` 中建立第二套复制逻辑。
+
+实现：
+
+- 从 Plus `APPLE.C` 迁移 `0x06` MOVEDOWN：以 16 nibble 临时缓冲从低地址向高地址
+  分块复制，每块使用无 CRC 副作用的 `Npeek` 读取和标准 `Nwrite` 写入，并同步递增
+  D0/D1。
+- 迁移 `0x07` MOVEUP：先递减 D0/D1，再从高地址向低地址分块复制，使目标位于源后方
+  的重叠区域不会覆盖尚未读取的数据。
+- 两条命令均保持上游的 C 计数读取、20 位地址回绕、P=0、carry=false、PC `+5` 和
+  cycles `+6` 语义；零长度自然只执行状态副作用。
+- 新增真实 P0 MemoryBus 测试，以 33 nibble 数据跨越两个完整缓冲块和一个尾块；分别
+  验证前向/后向重叠复制、D0/D1、C、P、carry、PC、周期，以及 Npeek 不改变 CRC；
+  另覆盖零长度仍执行状态副作用、PCHANGED 动态字段刷新和 20 位地址回绕。
+- 更新迁移审计和项目计划，把 MOVEDOWN/MOVEUP 标为完成，CREATETEMP 继续单列为
+  依赖 RPL 临时对象边界的待办。
+
+验证：
+
+- `swift test --filter Emu48LegacyCoreTests.testAppleBUSCCMove` 通过：4 项，0 失败；测试包
+  先做本地 ad-hoc 签名，再以 `--skip-build` 运行同一构建产物。
+- 完整 `swift test --skip-build` 通过：135 项 XCTest 与 5 项 Swift Testing，0 失败；
+  `./script/build_and_run.sh --verify` 通过。
+- 源码修改后运行 `codegraph sync .`；提交前执行 diff 检查。
+
+结果与限制：
+
+- Q 型 ROM 可调用上游一致的两种重叠内存移动；`0x08` CREATETEMP 尚未迁移，不能用
+  简化的数组分配替代 RPL 系统指针、可用内存和返回栈搬移语义。
