@@ -4036,3 +4036,43 @@ macOS keyCode：
 
 - Q 型 ROM 可调用上游一致的两种重叠内存移动；`0x08` CREATETEMP 尚未迁移，不能用
   简化的数组分配替代 RPL 系统指针、可用内存和返回栈搬移语义。
+
+## 2026-07-23 — 记录 0108 — 迁移 BUSCC RPL 临时对象分配
+
+目的：
+
+- 关闭迁移审计中 Q 型 BUSCC `0x08` CREATETEMP 缺口，把 Plus 已有的 RPL 系统
+  指针和返回栈语义移入应用运行的 `Emu48LegacyCore`，不修改冻结的 `HPEmuCore`。
+- 使用寄存器和内存探针建立确定性证据，不用日志、LCD hash 或视觉识别推断结果。
+
+实现：
+
+- 新增内部 `LegacyRPL.c/.h`，从 Plus `RPL.C`、`MOPS.C` 选择性迁移五 nibble
+  系统指针读写、Q 型 `TEMPTOP/RSKTOP/DSKTOP/AVMEM` 地址和 no-GC 临时对象分配；
+  接入 `Apple.c` selector `0x08`，不扩展公开 C ABI。
+- 成功路径按上游把实际分配量固定为请求大小加 6，更新 `TEMPTOP`、`RSKTOP` 和
+  `AVMEM`，从高地址向低地址分块上移重叠返回栈，在对象尾写五 nibble link，返回
+  D0/D1 并清 carry；失败时保留 D0/D1 和 RPL 内存，只置 carry。
+- Apple 包装无论成功失败都把 B.A/C.A 改为实际分配量，并保持高字段、PC `+5`、
+  cycles `+6`；最大 20 位请求按五 nibble 截断报告。对损坏的
+  `TEMPTOP > RSKTOP` 布局确定性失败，避免上游无符号下溢和超大宿主分配。
+- helper 显式拒绝非 Q 机型，避免固定 Q 型 `AVMEM` 地址在未来多机型调用时静默写错；
+  当前应用运行机型保持 HP50g/Q，不扩展其他型号范围。
+- 明确不迁移 Win32 垃圾回收执行循环：Apple 上游调用本来就传入 `FALSE`；实现使用
+  16 nibble 固定缓冲，复用 Legacy MemoryBus 的无 CRC `Npeek` 与 `Nwrite`。
+- 更新迁移审计、项目计划、逐文件来源矩阵与 `NOTICE.md`，保留 Sebastien Carlier
+  的上游版权和 GPL-2.0-or-later 边界。
+
+验证：
+
+- `swift test --filter Emu48LegacyCoreTests.testAppleBUSCCCreateTemp` 通过：4 项，0 失败；
+  覆盖重叠搬移、正常/恰好容纳/零长度、空间不足、最大请求、损坏布局、系统变量、
+  link、D0/D1、B/C、carry、PC、周期和 CRC。
+- 完整 `swift test --skip-build` 通过：139 项 XCTest 与 5 项 Swift Testing，0 失败；
+  `./script/build_and_run.sh --verify` 通过，`codegraph sync .` 完成，提交前 diff
+  检查通过。
+
+结果与限制：
+
+- Q 型 ROM 已能通过应用实际运行核心分配 no-GC 临时 RPL 对象；这不代表完整 RPL
+  对象工作流或垃圾回收已经完成，其他 BUSCC、状态、Flash、文件与调试功能仍按计划推进。

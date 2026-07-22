@@ -11,6 +11,7 @@
  *   mechanically adapted from Emu48's e48sp67plus APPLE.C.
  */
 #include "../Emu48LegacyCompat.h"
+#include "../LegacyRPL.h"
 #include "Opcodes.h"
 #include "Apple.h"
 #include "IO.h"
@@ -166,6 +167,25 @@ VOID o80B70(VOID)
     w.carry = FALSE;
 }
 
+/* CREATETEMP: allocate a temporary RPL object without garbage collection. */
+VOID o80B80(VOID)
+{
+    DWORD size = Npack(w.C, 5);
+    const DWORD address = hpemu48_rpl_create_temp_without_gc(size);
+
+    if (address != 0) {
+        w.d0 = address;
+        w.d1 = (address + size) & 0xFFFFF;
+        w.carry = FALSE;
+    } else {
+        w.carry = TRUE;
+    }
+
+    size += 6;
+    Nunpack(w.B, size, 5);
+    Nunpack(w.C, size, 5);
+}
+
 /* RCKBp: preserve Emu48's ROM-check timing and return semantics. */
 VOID o80B90(CHIPSET *chipset)
 {
@@ -201,6 +221,9 @@ VOID o80BExt(LPBYTE I)
         break;
     case 0x07:
         o80B70();
+        break;
+    case 0x08:
+        o80B80();
         break;
     case 0x09:
         o80B90(&w);
