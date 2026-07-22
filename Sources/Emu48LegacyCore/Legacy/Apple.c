@@ -21,6 +21,74 @@
 
 extern UINT nCurrentClass;
 
+static LPBYTE const ppAppleRegister[] = { w.A, w.B, w.C, w.D };
+
+static QWORD DecodeAppleRegister64(LPBYTE registerValue, BYTE field)
+{
+    const QWORD value = Npack64(registerValue, 16);
+
+    switch (field) {
+    case 0:
+        return (value >> (w.P * 4)) & 0xF;
+    case 1:
+        if (w.P == 15) {
+            return value;
+        }
+        return value & ~((QWORD)~0 << ((w.P + 1) * 4));
+    case 2:
+        return (value >> 8) & 0xF;
+    case 3:
+        return value & 0xFFF;
+    case 4:
+        return (value >> 60) & 0xF;
+    case 5:
+        return (value >> 12) & 0x0000FFFFFFFFFFFFULL;
+    case 6:
+        return value & 0xFF;
+    case 7:
+        return value;
+    case 15:
+        return value & 0xFFFFF;
+    default:
+        /* Emu48 maps the unimplemented F1-F7 masks to the full W field. */
+        return value;
+    }
+}
+
+static VOID EncodeAppleRegister64(QWORD value, LPBYTE registerValue, BYTE field)
+{
+    if (field > 7 && field < 15) {
+        /* Emu48 maps the unimplemented F1-F7 masks to the full W field. */
+        field = 7;
+    }
+    Nunpack64(registerValue + F_s[field], value, F_l[field]);
+}
+
+static QWORD AppleRegisterOperand1(LPBYTE I)
+{
+    return DecodeAppleRegister64(ppAppleRegister[I[5] & 3], I[6]);
+}
+
+static QWORD AppleRegisterOperand2(LPBYTE I)
+{
+    return DecodeAppleRegister64(ppAppleRegister[I[5] >> 2], I[6]);
+}
+
+static VOID WriteAppleRegister(QWORD value, LPBYTE I)
+{
+    EncodeAppleRegister64(value, ppAppleRegister[I[5] & 3], I[6]);
+}
+
+static QWORD ShiftAppleRegisterLeft(QWORD value, QWORD count)
+{
+    return count < 64 ? value << count : 0;
+}
+
+static QWORD ShiftAppleRegisterRight(QWORD value, QWORD count)
+{
+    return count < 64 ? value >> count : 0;
+}
+
 /* BEEP2: preserve the native patch's timing and return semantics. */
 VOID o80B50(CHIPSET *chipset)
 {
@@ -181,6 +249,64 @@ VOID o80BExt(LPBYTE I)
     case 0x7F:
         w.carry = TRUE;
         w.pc += 1;
+        break;
+    case 0x80:
+        WriteAppleRegister(AppleRegisterOperand2(I), I);
+        w.pc += 2;
+        break;
+    case 0x81:
+        WriteAppleRegister(AppleRegisterOperand1(I) + AppleRegisterOperand2(I), I);
+        w.pc += 2;
+        break;
+    case 0x82:
+        WriteAppleRegister(AppleRegisterOperand1(I) - AppleRegisterOperand2(I), I);
+        w.pc += 2;
+        break;
+    case 0x83:
+        WriteAppleRegister(AppleRegisterOperand1(I) * AppleRegisterOperand2(I), I);
+        w.pc += 2;
+        break;
+    case 0x84: {
+        const QWORD divisor = AppleRegisterOperand2(I);
+        if (divisor != 0) {
+            WriteAppleRegister(AppleRegisterOperand1(I) / divisor, I);
+        }
+        w.pc += 2;
+        break;
+    }
+    case 0x85: {
+        const QWORD divisor = AppleRegisterOperand2(I);
+        if (divisor != 0) {
+            WriteAppleRegister(AppleRegisterOperand1(I) % divisor, I);
+        }
+        w.pc += 2;
+        break;
+    }
+    case 0x86:
+        WriteAppleRegister(~AppleRegisterOperand2(I), I);
+        w.pc += 2;
+        break;
+    case 0x87:
+        WriteAppleRegister((QWORD)0 - AppleRegisterOperand2(I), I);
+        w.pc += 2;
+        break;
+    case 0x88:
+        WriteAppleRegister(
+            ShiftAppleRegisterLeft(AppleRegisterOperand1(I), AppleRegisterOperand2(I)),
+            I
+        );
+        w.pc += 2;
+        break;
+    case 0x89:
+        WriteAppleRegister(
+            ShiftAppleRegisterRight(AppleRegisterOperand1(I), AppleRegisterOperand2(I)),
+            I
+        );
+        w.pc += 2;
+        break;
+    case 0x8A:
+        WriteAppleRegister(AppleRegisterOperand1(I) ^ AppleRegisterOperand2(I), I);
+        w.pc += 2;
         break;
     case 0x90:
     case 0xEE:

@@ -3966,3 +3966,38 @@ macOS keyCode：
 
 - 后续差分场景可以使用同一机器可读格式输出证据，同时架构仍只有
   `Emu48LegacyCore` 是应用运行核心。
+
+## 2026-07-23 — 记录 0106 — 迁移 BUSCC 64 位寄存器 ALU
+
+目的：
+
+- 继续关闭迁移审计中的 P0 Q 型 BUSCC 缺口，把 Emu48 Plus 已有的 64 位寄存器
+  运算移入应用实际使用的 `Emu48LegacyCore`，不修改冻结的 `HPEmuCore` 对照路径。
+- 固定上游依赖 Windows 编译器偶然行为的边界，使命令行和测试轨迹可重复。
+
+实现：
+
+- 从 Plus `APPLE.C` 迁移 `0x80`～`0x8A`：寄存器移动、加减乘除、取模、按位取反、
+  二补数取负、逻辑左右移和异或；保持 `I[5]` 的 A/B/C/D 双寄存器编码、`I[6]`
+  字段选择以及总 PC `+7`、cycles `+6` 语义。
+- 恢复 P、WP、XS、X、S、M、B、W、A 字段读写，并保持上游尚未启用 F1～F7
+  掩码时按 W 字段处理的兼容行为；写窄字段不会覆盖目标寄存器其他 nibble。
+- 消除三个未定义边界：WP/P=15 不再移位 64 位；负数使用无符号模 2^64；移位
+  计数大于等于 64 固定返回零。除数为零时仍消费命令，但保持目标和 carry 不变，
+  避免宿主进程因异常输入崩溃。
+- 新增独立数学预期测试，覆盖全部 11 个 selector、窄字段保持、WP/P=15、F1 回退、
+  大移位、除零、寄存器别名、PC/周期和 carry 保持；未向冻结对照核心增加实现。
+- 更新迁移审计与项目计划，明确 64 位 ALU 分组已完成及仍待迁移的 BUSCC 分组。
+
+验证：
+
+- `swift test --filter Emu48LegacyCoreTests.testAppleBUSCC` 通过：17 项，0 失败；测试包
+  因本机系统策略先做临时 ad-hoc 签名，再以 `--skip-build` 运行同一产物。
+- 完整 `swift test --skip-build` 通过：131 项 XCTest 与 5 项 Swift Testing，0 失败；
+  `./script/build_and_run.sh --verify` 通过。
+- 源码修改后运行 `codegraph sync .`，`git diff --check` 通过。
+
+结果与限制：
+
+- 应用运行核心已具备 Q 型 BUSCC 64 位 ALU；审计中的 RPL/内存、Flash、OUTBYT 与
+  其他纯 CPU selector 仍是后续切片，不能把本记录解释为全部 BUSCC 已完成。

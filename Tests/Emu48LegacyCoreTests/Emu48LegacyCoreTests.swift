@@ -14,6 +14,25 @@ final class Emu48LegacyCoreTests: XCTestCase {
         return state
     }
 
+    private func loadAppleALUOperands(_ lhs: UInt64, _ rhs: UInt64) {
+        func nibbles(_ value: UInt64) -> [UInt8] {
+            (0..<16).map { UInt8(truncatingIfNeeded: value >> ($0 * 4)) & 0xF }
+        }
+
+        _ = execute([3, 0xF] + nibbles(lhs))
+        _ = execute([0xA, 0xF, 0xA]) // A=C W
+        _ = execute([3, 0xF] + nibbles(rhs))
+        _ = execute([0xA, 0xF, 5]) // B=C W
+    }
+
+    private func registerValue<T>(_ register: T) -> UInt64 {
+        withUnsafeBytes(of: register) { bytes in
+            bytes.prefix(16).enumerated().reduce(0) { value, nibble in
+                value | (UInt64(nibble.element & 0xF) << (nibble.offset * 4))
+            }
+        }
+    }
+
     override func setUp() {
         super.setUp()
         hpemu48_legacy_probe_reset()
@@ -284,6 +303,105 @@ final class Emu48LegacyCoreTests: XCTestCase {
         XCTAssertEqual(state.programCounter, 5)
         XCTAssertEqual(state.cycles, 6)
         XCTAssertEqual(state.carry, 1)
+    }
+
+    func testAppleBUSCCExecutes64BitRegisterALUSelectors() {
+        let cases: [(selector: UInt8, expected: UInt64)] = [
+            (0x80, 3),
+            (0x81, 8),
+            (0x82, 2),
+            (0x83, 15),
+            (0x84, 1),
+            (0x85, 2),
+            (0x86, ~UInt64(3)),
+            (0x87, UInt64(0) &- 3),
+            (0x88, 40),
+            (0x89, 0),
+            (0x8A, 6)
+        ]
+
+        for testCase in cases {
+            hpemu48_legacy_probe_reset()
+            loadAppleALUOperands(5, 3)
+            var before = HPEmu48LegacyProbeState()
+            hpemu48_legacy_probe_copy_state(&before)
+
+            let state = execute([
+                8, 0, 0xB,
+                testCase.selector & 0xF,
+                testCase.selector >> 4,
+                4, // destination/operand 1 A; operand 2 B
+                7  // W field
+            ])
+
+            XCTAssertEqual(
+                registerValue(state.registerA),
+                testCase.expected,
+                "selector 0x\(String(testCase.selector, radix: 16))"
+            )
+            XCTAssertEqual(state.programCounter - before.programCounter, 7)
+            XCTAssertEqual(state.cycles - before.cycles, 6)
+        }
+    }
+
+    func testAppleBUSCC64BitALUPreservesUnselectedNibbles() {
+        loadAppleALUOperands(0xFEDC_BA98_7654_3210, 0x123)
+
+        let state = execute([8, 0, 0xB, 0, 8, 4, 3]) // A=B X
+
+        XCTAssertEqual(registerValue(state.registerA), 0xFEDC_BA98_7654_3123)
+    }
+
+    func testAppleBUSCC64BitALUHandlesFullWPAndUserFields() {
+        loadAppleALUOperands(0x0123_4567_89AB_CDEF, 0xFEDC_BA98_7654_3210)
+        _ = execute([2, 0xF])
+
+        var state = execute([8, 0, 0xB, 0, 8, 4, 1]) // A=B WP at P=15
+        XCTAssertEqual(registerValue(state.registerA), 0xFEDC_BA98_7654_3210)
+
+        hpemu48_legacy_probe_reset()
+        loadAppleALUOperands(1, 0x1234_5678_9ABC_DEF0)
+        state = execute([8, 0, 0xB, 0, 8, 4, 8]) // F1 follows upstream W fallback
+        XCTAssertEqual(registerValue(state.registerA), 0x1234_5678_9ABC_DEF0)
+    }
+
+    func testAppleBUSCC64BitALUDefinesOversizedShiftsAsZero() {
+        loadAppleALUOperands(UInt64.max, 64)
+
+        var state = execute([8, 0, 0xB, 8, 8, 4, 7])
+        XCTAssertEqual(registerValue(state.registerA), 0)
+
+        hpemu48_legacy_probe_reset()
+        loadAppleALUOperands(UInt64.max, 64)
+        state = execute([8, 0, 0xB, 9, 8, 4, 7])
+        XCTAssertEqual(registerValue(state.registerA), 0)
+    }
+
+    func testAppleBUSCC64BitALUDivideByZeroIsDeterministic() {
+        _ = execute([8, 0, 0xB, 0xC, 2]) // carry=true for Q model
+        loadAppleALUOperands(0x1234_5678_9ABC_DEF0, 0)
+        var before = HPEmu48LegacyProbeState()
+        hpemu48_legacy_probe_copy_state(&before)
+
+        var state = execute([8, 0, 0xB, 4, 8, 4, 7])
+        XCTAssertEqual(registerValue(state.registerA), 0x1234_5678_9ABC_DEF0)
+        XCTAssertEqual(state.carry, 1)
+        XCTAssertEqual(state.programCounter - before.programCounter, 7)
+        XCTAssertEqual(state.cycles - before.cycles, 6)
+
+        state = execute([8, 0, 0xB, 5, 8, 4, 7])
+        XCTAssertEqual(registerValue(state.registerA), 0x1234_5678_9ABC_DEF0)
+        XCTAssertEqual(state.carry, 1)
+    }
+
+    func testAppleBUSCC64BitALUReadsAliasedOperandsBeforeWriting() {
+        loadAppleALUOperands(7, 0)
+
+        var state = execute([8, 0, 0xB, 1, 8, 0, 7]) // A=A+A
+        XCTAssertEqual(registerValue(state.registerA), 14)
+
+        state = execute([8, 0, 0xB, 0xA, 8, 0, 7]) // A=A^A
+        XCTAssertEqual(registerValue(state.registerA), 0)
     }
 
     func testUnknownAppleBUSCCLeavesExtensionUnconsumed() {
