@@ -3,6 +3,8 @@ import AppKit
 @MainActor
 final class CalculatorWindowController: NSWindowController {
     private let calculatorViewController: CalculatorViewController
+    private var registerInspectorWindowController: RegisterInspectorWindowController?
+    private var latestRuntimeStatus: EmulatorRuntimeStatus?
 
     init() {
         calculatorViewController = CalculatorViewController()
@@ -38,6 +40,10 @@ final class CalculatorWindowController: NSWindowController {
 
         super.init(window: window)
         shouldCascadeWindows = false
+        calculatorViewController.onRuntimeStatus = { [weak self] runtime in
+            self?.latestRuntimeStatus = runtime
+            self?.registerInspectorWindowController?.update(with: runtime)
+        }
     }
 
     @available(*, unavailable)
@@ -63,5 +69,20 @@ final class CalculatorWindowController: NSWindowController {
 
     func stopEmulation() {
         calculatorViewController.stopEmulation()
+    }
+
+    func showRegisterInspector() {
+        let controller: RegisterInspectorWindowController
+        if let existing = registerInspectorWindowController {
+            controller = existing
+        } else {
+            controller = RegisterInspectorWindowController()
+            registerInspectorWindowController = controller
+        }
+        if let latestRuntimeStatus {
+            controller.update(with: latestRuntimeStatus)
+        }
+        controller.showWindow(nil)
+        controller.window?.makeKeyAndOrderFront(nil)
     }
 }

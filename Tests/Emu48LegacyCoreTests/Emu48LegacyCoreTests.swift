@@ -81,6 +81,38 @@ final class Emu48LegacyCoreTests: XCTestCase {
         XCTAssertEqual(state.registerC.4, 0)
     }
 
+    func testProbeSnapshotExportsCompleteDebuggerRegisterSet() {
+        let registerValue = Array(UInt8(0)...UInt8(15))
+        _ = execute([3, 0xF] + registerValue)
+        _ = execute([0, 0xE, 7, 9])
+        for selector in UInt8(8)...UInt8(0xC) {
+            _ = execute([1, 0, selector])
+        }
+        _ = execute([1, 3, 4])
+        _ = execute([1, 3, 5])
+        _ = execute([8, 5, 0xA])
+        _ = execute([8, 0, 1])
+        _ = execute([2, 0xB])
+
+        var state = HPEmu48LegacyProbeState()
+        hpemu48_legacy_probe_copy_state(&state)
+        func copiedRegister<T>(_ value: T) -> [UInt8] {
+            withUnsafeBytes(of: value) { Array($0.prefix(16)) }
+        }
+
+        XCTAssertEqual(copiedRegister(state.registerB), registerValue)
+        XCTAssertEqual(copiedRegister(state.registerR0), registerValue)
+        XCTAssertEqual(copiedRegister(state.registerR1), registerValue)
+        XCTAssertEqual(copiedRegister(state.registerR2), registerValue)
+        XCTAssertEqual(copiedRegister(state.registerR3), registerValue)
+        XCTAssertEqual(copiedRegister(state.registerR4), registerValue)
+        XCTAssertEqual(state.dataPointer0, 0x43210)
+        XCTAssertEqual(state.dataPointer1, 0x43210)
+        XCTAssertEqual(state.statusRegister.2, 4)
+        XCTAssertEqual(state.outputRegister, 0x210)
+        XCTAssertEqual(state.nibblePointer, 0xB)
+    }
+
     func testQModelRPL2LoadsLoopTargetInsteadOfRepeatingTheOpcode() {
         // D0 starts at zero. The first five nibbles point to address 5;
         // the next five contain the RPL loop target 0xEDCBA.

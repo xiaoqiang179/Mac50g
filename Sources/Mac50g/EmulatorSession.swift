@@ -8,6 +8,64 @@ private let emulatorLogger = Logger(
     category: "EmulatorCore"
 )
 
+struct SaturnRegisterSnapshot: Sendable, Equatable {
+    let registerA: [UInt8]
+    let registerB: [UInt8]
+    let registerC: [UInt8]
+    let registerD: [UInt8]
+    let registerR0: [UInt8]
+    let registerR1: [UInt8]
+    let registerR2: [UInt8]
+    let registerR3: [UInt8]
+    let registerR4: [UInt8]
+    let dataPointer0: UInt32
+    let dataPointer1: UInt32
+    let programCounter: UInt32
+    let nibblePointer: UInt8
+    let statusRegister: [UInt8]
+    let hardwareStatus: UInt8
+    let outputRegister: UInt16
+    let inputRegister: UInt16
+    let carry: Bool
+    let decimalMode: Bool
+    let returnStackPointer: UInt32
+    let returnStack: [UInt32]
+
+    init(state: HPEmu48LegacyProbeState) {
+        registerA = Self.bytes(state.registerA, count: 16)
+        registerB = Self.bytes(state.registerB, count: 16)
+        registerC = Self.bytes(state.registerC, count: 16)
+        registerD = Self.bytes(state.registerD, count: 16)
+        registerR0 = Self.bytes(state.registerR0, count: 16)
+        registerR1 = Self.bytes(state.registerR1, count: 16)
+        registerR2 = Self.bytes(state.registerR2, count: 16)
+        registerR3 = Self.bytes(state.registerR3, count: 16)
+        registerR4 = Self.bytes(state.registerR4, count: 16)
+        dataPointer0 = state.dataPointer0
+        dataPointer1 = state.dataPointer1
+        programCounter = state.programCounter
+        nibblePointer = state.nibblePointer
+        statusRegister = Self.bytes(state.statusRegister, count: 4)
+        hardwareStatus = state.hardwareStatus
+        outputRegister = state.outputRegister
+        inputRegister = state.inputRegister
+        carry = state.carry != 0
+        decimalMode = state.decimalMode != 0
+        returnStackPointer = state.returnStackPointer
+        returnStack = Self.words(state.returnStack, count: 8)
+    }
+
+    private static func bytes<T>(_ value: T, count: Int) -> [UInt8] {
+        withUnsafeBytes(of: value) { Array($0.prefix(count)) }
+    }
+
+    private static func words<T>(_ value: T, count: Int) -> [UInt32] {
+        withUnsafeBytes(of: value) {
+            Array($0.bindMemory(to: UInt32.self).prefix(count))
+        }
+    }
+}
+
 struct EmulatorRuntimeStatus: Sendable {
     let programCounter: UInt32
     let cycles: UInt64
@@ -17,6 +75,7 @@ struct EmulatorRuntimeStatus: Sendable {
     let lcdPixels: [UInt8]?
     let lcdContrast: UInt8
     let annunciators: UInt8
+    let registers: SaturnRegisterSnapshot
 }
 
 @MainActor
@@ -383,7 +442,8 @@ private final class Emu48Worker: @unchecked Sendable {
                         failureCode: Int32(idleStatus.rawValue),
                         lcdPixels: captureLCDFrame(),
                         lcdContrast: lastLCDContrast,
-                        annunciators: lastAnnunciators
+                        annunciators: lastAnnunciators,
+                        registers: SaturnRegisterSnapshot(state: state)
                     ))
                     stateLock.withLock {
                         if runToken == token { runToken &+= 1 }
@@ -403,7 +463,8 @@ private final class Emu48Worker: @unchecked Sendable {
                         failureCode: nil,
                         lcdPixels: captureLCDFrame(),
                         lcdContrast: lastLCDContrast,
-                        annunciators: lastAnnunciators
+                        annunciators: lastAnnunciators,
+                        registers: SaturnRegisterSnapshot(state: state)
                     ))
                     nextStatusTime = now + Self.statusInterval
                     emulatorLogger.info(
@@ -418,7 +479,8 @@ private final class Emu48Worker: @unchecked Sendable {
                         failureCode: nil,
                         lcdPixels: captureLCDFrame(),
                         lcdContrast: lastLCDContrast,
-                        annunciators: lastAnnunciators
+                        annunciators: lastAnnunciators,
+                        registers: SaturnRegisterSnapshot(state: state)
                     ))
                     nextStatusTime = now + Self.statusInterval
                 }
@@ -471,7 +533,8 @@ private final class Emu48Worker: @unchecked Sendable {
                         : Int32(coreStatus.rawValue),
                     lcdPixels: captureLCDFrame(),
                     lcdContrast: lastLCDContrast,
-                    annunciators: lastAnnunciators
+                    annunciators: lastAnnunciators,
+                    registers: SaturnRegisterSnapshot(state: state)
                 ))
                 nextStatusTime = now + Self.statusInterval
             }

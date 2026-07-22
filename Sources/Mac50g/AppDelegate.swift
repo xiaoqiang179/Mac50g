@@ -44,6 +44,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         calculatorWindowController?.chooseAndLoadKML()
     }
 
+    @objc private func showRegisters(_ sender: Any?) {
+        calculatorWindowController?.showRegisterInspector()
+    }
+
     private func installMainMenu() {
         let mainMenu = NSMenu()
 
@@ -94,6 +98,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(NSWindow.performZoom(_:)),
             keyEquivalent: ""
         )
+        windowMenu.addItem(.separator())
+        let registersItem = windowMenu.addItem(
+            withTitle: "Saturn Registers",
+            action: #selector(showRegisters(_:)),
+            keyEquivalent: "r"
+        )
+        registersItem.keyEquivalentModifierMask = [.command, .shift]
+        registersItem.target = self
         windowItem.submenu = windowMenu
         NSApp.windowsMenu = windowMenu
 
