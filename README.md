@@ -21,6 +21,14 @@ Mac50g 是一个原生 macOS AppKit 模拟器项目，目标是支持 HP 48/49/5
 - 运行测试：`swift test`
 - 同步代码索引：`codegraph sync .`
 
+## Saturn 寄存器查看器
+
+应用运行后可使用“窗口 → Saturn Registers”（`⌘⇧R`）打开只读实时窗口。窗口按
+Emu48 调试器口径展示 A～D、R0～R4、D0/D1、P、PC、OUT、IN、ST、CY、Mode 和
+HST 四个状态位共 22 项，并另外展示 8 槽返回栈与栈顶位置。数据沿应用现有状态通道
+以 20 Hz 更新，发生变化的值显示为橙色；窗口不会暂停模拟器，也不直接访问内核全局
+状态。
+
 ## Emu48 KML 皮肤
 
 | 默认皮肤 | Calypso KML 皮肤 |

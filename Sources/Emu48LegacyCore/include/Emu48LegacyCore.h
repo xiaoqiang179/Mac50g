@@ -9,6 +9,8 @@ extern "C" {
 #endif
 
 enum { HPEmu48LegacyRegisterNibbleCount = 16 };
+enum { HPEmu48LegacyStatusRegisterNibbleCount = 4 };
+enum { HPEmu48LegacyReturnStackDepth = 8 };
 enum { HPEmu48LegacyKeyboardRowCount = 9 };
 enum { HPEmu48LegacyLCDWidth = 131 };
 enum { HPEmu48LegacyLCDHeight = 80 };
@@ -16,15 +18,30 @@ enum { HPEmu48LegacyLCDPixelCount = HPEmu48LegacyLCDWidth * HPEmu48LegacyLCDHeig
 
 typedef struct HPEmu48LegacyProbeState {
     uint32_t programCounter;
+    uint32_t dataPointer0;
+    uint32_t dataPointer1;
     uint32_t returnStackPointer;
-    uint32_t returnStack[8];
+    uint32_t returnStack[HPEmu48LegacyReturnStackDepth];
     uint8_t registerA[HPEmu48LegacyRegisterNibbleCount];
+    uint8_t registerB[HPEmu48LegacyRegisterNibbleCount];
     uint8_t registerC[HPEmu48LegacyRegisterNibbleCount];
     uint8_t registerD[HPEmu48LegacyRegisterNibbleCount];
+    uint8_t registerR0[HPEmu48LegacyRegisterNibbleCount];
+    uint8_t registerR1[HPEmu48LegacyRegisterNibbleCount];
+    uint8_t registerR2[HPEmu48LegacyRegisterNibbleCount];
+    uint8_t registerR3[HPEmu48LegacyRegisterNibbleCount];
+    uint8_t registerR4[HPEmu48LegacyRegisterNibbleCount];
+    uint8_t statusRegister[HPEmu48LegacyStatusRegisterNibbleCount];
     uint8_t nibblePointer;
     uint8_t decimalMode;
     uint8_t carry;
     uint8_t hardwareStatus;
+    uint16_t outputRegister;
+    uint16_t inputRegister;
+    uint8_t softwareInterrupt;
+    uint8_t interruptEnabled;
+    uint8_t keyboardInterruptEnabled;
+    uint8_t keyboardInterruptPending;
     uint32_t romBankAddress;
     uint32_t ioBase;
     uint8_t ioConfigured;

@@ -3532,3 +3532,41 @@ macOS keyCode：
 
 - 项目本地已有 HP 50g 从入门操作、完整用户指南到高级命令参考的官方说明书三件套，
   后续可按记录的来源和校验值复现。
+
+## 2026-07-22 — 记录 0094 — 增加 Saturn 实时寄存器窗口
+
+目的：
+
+- 回答 HP 50g Saturn 内核的寄存器组成，并提供不暂停模拟器的实时只读观察界面。
+- 以 Emu48 原调试器的寄存器窗口为兼容口径，避免只展示当前探针已有的 A/C/D 子集。
+
+实现：
+
+- 扩展 `HPEmu48LegacyProbeState` 和只读 C ABI，完整导出 A～D、R0～R4 九个 64 位
+  寄存器、D0/D1、PC、P、ST、HST、OUT、IN、carry、模式和 8 槽返回栈；同时保留
+  中断状态供后续调试器切片使用。
+- 后台 worker 在现有 50 ms 状态发布边界创建不可变 `SaturnRegisterSnapshot`，AppKit
+  窗口不直接读取全局 `Chipset`，也不改变 CPU 执行或节流行为。
+- 新增原生 AppKit `Saturn Registers` 辅助窗口，按 Emu48 的 22 个寄存器/状态显示项
+  分组展示，并另外显示返回栈指针、8 个 20 位槽位和当前栈顶；变化项使用橙色标识。
+- 在“窗口”菜单增加 `⌘⇧R` 入口，窗口可关闭后重新打开，并保留系统窗口位置。
+- 更新迁移盘点和 README，记录调试器阶段已部分完成以及查看器的使用入口。
+
+验证：
+
+- 新增 `testProbeSnapshotExportsCompleteDebuggerRegisterSet`，通过原版 opcode 写入 B、
+  R0～R4、D0/D1、ST、OUT 和 P 后核对 C ABI 快照；定向测试通过。
+- 完整 `swift test` 通过：XCTest 111 项、Swift Testing 4 项，0 失败。
+- `./script/build_and_run.sh --verify` 构建并成功启动应用。
+- `codegraph sync .` 完成，`git diff --check` 通过。
+
+结果：
+
+- 用户可在模拟器运行时用 `⌘⇧R` 实时观察 Saturn 寄存器和返回栈，主计算器窗口和
+  KML 皮肤布局不受辅助窗口影响。
+
+限制：
+
+- 当前窗口只读，不包含暂停、单步、断点、反汇编、内存或寄存器编辑；这些仍属于
+  阶段 7 的后续独立切片。
+- 按项目规约未自动操作真实界面；窗口排版和颜色的最终视觉确认由用户手动完成。

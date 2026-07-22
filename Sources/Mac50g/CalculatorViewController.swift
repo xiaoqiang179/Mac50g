@@ -11,6 +11,7 @@ final class CalculatorViewController: NSViewController {
     private var annunciatorLabels: [NSTextField] = []
     private var skinView: Emu48KMLSkinView?
     var onSkinChange: ((Emu48KMLSize, String) -> Void)?
+    var onRuntimeStatus: ((EmulatorRuntimeStatus) -> Void)?
 
     init() {
         lcdView = LCDView(pixelWidth: 131, pixelHeight: 80)
@@ -199,6 +200,7 @@ final class CalculatorViewController: NSViewController {
     private func startSession() {
         session.start { [weak self] runtime in
             guard let self else { return }
+            onRuntimeStatus?(runtime)
             let pc = String(runtime.programCounter, radix: 16, uppercase: true)
             let state: String
             if let failureCode = runtime.failureCode {
