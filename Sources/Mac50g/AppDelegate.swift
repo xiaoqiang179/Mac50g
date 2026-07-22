@@ -1,17 +1,34 @@
 import AppKit
+import Mac50gHost
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var calculatorWindowController: CalculatorWindowController?
+    private var debugTask: Task<Void, Never>?
+    private(set) var processExitCode: Int32 = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMainMenu()
 
-        let controller = CalculatorWindowController()
+        let arguments = Array(CommandLine.arguments.dropFirst())
+        let options: Mac50gDebugOptions
+        do {
+            options = try Mac50gDebugOptions.parse(arguments: arguments)
+        } catch {
+            writeDebugMessage(
+                "Mac50g debug options failed: \(error.localizedDescription)",
+                error: true
+            )
+            finishDebugCommands(exitCode: 64)
+            return
+        }
+
+        let controller = CalculatorWindowController(
+            isDebugSession: options.isEnabled
+        )
         calculatorWindowController = controller
         controller.showWindow(nil)
 
-        let arguments = CommandLine.arguments.dropFirst()
         if let romFlag = arguments.firstIndex(of: "--rom"),
            arguments.indices.contains(arguments.index(after: romFlag)) {
             let romPath = arguments[arguments.index(after: romFlag)]
@@ -21,6 +38,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
            arguments.indices.contains(arguments.index(after: kmlFlag)) {
             let kmlPath = arguments[arguments.index(after: kmlFlag)]
             controller.loadKML(at: URL(fileURLWithPath: kmlPath))
+        }
+
+        if options.isEnabled {
+            startDebugCommands(options, controller: controller)
         }
 
         NSApp.activate(ignoringOtherApps: true)
@@ -33,7 +54,122 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        debugTask?.cancel()
         calculatorWindowController?.stopEmulation()
+    }
+
+    private func startDebugCommands(
+        _ options: Mac50gDebugOptions,
+        controller: CalculatorWindowController
+    ) {
+        debugTask = Task { @MainActor [weak self, weak controller] in
+            guard let self, let controller else { return }
+            do {
+                let keys = try options.keyNames.map { keyName in
+                    guard let key = HP50gKey.debugKey(named: keyName) else {
+                        throw AppDebugCommandError.unknownKey(keyName)
+                    }
+                    return key
+                }
+                for dumpPath in options.dumpPaths {
+                    let url = URL(fileURLWithPath: dumpPath)
+                    _ = try LCDFrameDumpFormat(pathExtension: url.pathExtension)
+                }
+
+                let startTime = ProcessInfo.processInfo.systemUptime
+                let timeoutAt = startTime
+                    + Double(options.timeoutMilliseconds) / 1_000
+                let startupDeadline = startTime
+                    + Double(options.startupDelayMilliseconds) / 1_000
+                try await sleep(
+                    until: startupDeadline,
+                    timeoutAt: timeoutAt
+                )
+                try await controller.waitForLCDFrame(
+                    receivedAfter: startupDeadline,
+                    timeoutAt: timeoutAt
+                )
+
+                for key in keys {
+                    try await controller.performDebugKeyTap(
+                        key,
+                        timeoutAt: timeoutAt
+                    )
+                    writeDebugMessage(
+                        "Mac50g debug key completed: \(key.rawValue)"
+                    )
+                }
+
+                let settleDeadline = ProcessInfo.processInfo.systemUptime
+                    + Double(options.settleDelayMilliseconds) / 1_000
+                try await sleep(
+                    until: settleDeadline,
+                    timeoutAt: timeoutAt
+                )
+                try await controller.waitForLCDFrame(
+                    receivedAfter: settleDeadline,
+                    timeoutAt: timeoutAt
+                )
+
+                for dumpPath in options.dumpPaths {
+                    let url = URL(fileURLWithPath: dumpPath)
+                    try controller.writeLCDDump(to: url)
+                    writeDebugMessage("Mac50g LCD dump written: \(url.path)")
+                }
+
+                if options.exitAfterCommands {
+                    finishDebugCommands(exitCode: 0)
+                }
+            } catch {
+                writeDebugMessage(
+                    "Mac50g debug commands failed: \(error.localizedDescription)",
+                    error: true
+                )
+                finishDebugCommands(exitCode: 1)
+            }
+        }
+    }
+
+    private func sleep(
+        until deadline: TimeInterval,
+        timeoutAt: TimeInterval
+    ) async throws {
+        let wakeTime = min(deadline, timeoutAt)
+        let remaining = max(
+            wakeTime - ProcessInfo.processInfo.systemUptime,
+            0
+        )
+        try? await Task.sleep(
+            nanoseconds: UInt64(remaining * 1_000_000_000)
+        )
+        guard deadline < timeoutAt,
+              ProcessInfo.processInfo.systemUptime < timeoutAt else {
+            throw AppDebugCommandError.timeout
+        }
+    }
+
+    private func finishDebugCommands(exitCode: Int32) {
+        processExitCode = exitCode
+        calculatorWindowController?.stopEmulation()
+        NSApp.stop(nil)
+        if let wakeEvent = NSEvent.otherEvent(
+            with: .applicationDefined,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            subtype: 0,
+            data1: 0,
+            data2: 0
+        ) {
+            NSApp.postEvent(wakeEvent, atStart: false)
+        }
+    }
+
+    private func writeDebugMessage(_ message: String, error: Bool = false) {
+        let handle = error ? FileHandle.standardError : FileHandle.standardOutput
+        handle.write(Data((message + "\n").utf8))
     }
 
     @objc private func openROM(_ sender: Any?) {
@@ -110,5 +246,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.windowsMenu = windowMenu
 
         NSApp.mainMenu = mainMenu
+    }
+}
+
+private enum AppDebugCommandError: LocalizedError {
+    case unknownKey(String)
+    case timeout
+
+    var errorDescription: String? {
+        switch self {
+        case .unknownKey(let keyName):
+            return "Unknown debug key '\(keyName)'; use an HP50gKey case name such as on, one, leftShift or enter."
+        case .timeout:
+            return "The debug command reached --debug-timeout-ms."
+        }
     }
 }

@@ -1,4 +1,4 @@
-enum HP50gKey: CaseIterable, Hashable, Sendable {
+enum HP50gKey: String, CaseIterable, Hashable, Sendable {
     case soft1, soft2, soft3, soft4, soft5, soft6
     case apps, mode, toolbox
     case variables, store, next
@@ -64,5 +64,16 @@ enum HP50gKey: CaseIterable, Hashable, Sendable {
         case .up: return (6, 0x08)
         case .on: return nil
         }
+    }
+
+    static func debugKey(named name: String) -> Self? {
+        let normalizedName = normalizeDebugName(name)
+        return allCases.first {
+            normalizeDebugName($0.rawValue) == normalizedName
+        }
+    }
+
+    private static func normalizeDebugName(_ name: String) -> String {
+        name.lowercased().filter { $0.isLetter || $0.isNumber }
     }
 }
