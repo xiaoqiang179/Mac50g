@@ -101,6 +101,13 @@ final class EmulatorSession {
     private var generation: UInt64 = 0
     private var loadedROMData: Data?
 
+    /// Set the emulation speed multiplier.
+    /// - Parameter multiplier: 1.0 = real HP 50g speed; 2.0 = double speed, etc.
+    ///   Values below 0.1 are clamped.
+    func setSpeedMultiplier(_ multiplier: Double) {
+        worker.setSpeedMultiplier(max(multiplier, 0.1))
+    }
+
     init(persistenceEnabled: Bool = true, audioEnabled: Bool = true) {
         worker = Emu48Worker(audioEnabled: audioEnabled)
         if persistenceEnabled {
@@ -308,6 +315,7 @@ private final class Emu48Worker: @unchecked Sendable {
     private var lastLCDContrast: UInt8 = 0
     private var lastLCDDisplayOn = false
     private var lastAnnunciators: UInt8 = 0
+    private var speedMultiplier: Double = 1.0
 
     init(audioEnabled: Bool) {
         beeperAudio = audioEnabled ? BeeperAudioOutput() : nil
@@ -433,6 +441,13 @@ private final class Emu48Worker: @unchecked Sendable {
         }
     }
 
+    func setSpeedMultiplier(_ multiplier: Double) {
+        stateLock.withLock { speedMultiplier = multiplier }
+        emulatorLogger.info(
+            "speed multiplier changed multiplier=\(multiplier, format: .fixed(precision: 1), privacy: .public)"
+        )
+    }
+
     private func run(
         token: UInt64,
         publish: @escaping @Sendable (EmulatorRuntimeStatus) -> Void
@@ -447,6 +462,7 @@ private final class Emu48Worker: @unchecked Sendable {
         var idleHostTime = pacingHostStart
         var idleCycleFraction = 0.0
         var diagnostics = RuntimeDiagnostics(startTime: pacingHostStart)
+        var multiplier = stateLock.withLock { speedMultiplier }
 
         emulatorLogger.info(
             "core start pc=0x\(String(state.programCounter, radix: 16, uppercase: true), privacy: .public) cycles=\(state.cycles, privacy: .public) shutdown=\(sleeping, privacy: .public)"
@@ -458,7 +474,8 @@ private final class Emu48Worker: @unchecked Sendable {
                 let now = ProcessInfo.processInfo.systemUptime
                 let elapsed = max(now - idleHostTime, 0)
                 idleHostTime = now
-                let exactCycles = elapsed * Self.cyclesPerSecond + idleCycleFraction
+                let effectiveCPS = Self.cyclesPerSecond * multiplier
+                let exactCycles = elapsed * effectiveCPS + idleCycleFraction
                 let deviceCycles = UInt64(exactCycles)
                 idleCycleFraction = exactCycles - Double(deviceCycles)
 
@@ -504,6 +521,7 @@ private final class Emu48Worker: @unchecked Sendable {
 
                 if idleResult.woke != 0 {
                     sleeping = false
+                    multiplier = stateLock.withLock { speedMultiplier }
                     pacingCycles = state.cycles
                     pacingHostStart = now
                     publish(EmulatorRuntimeStatus(
@@ -618,7 +636,8 @@ private final class Emu48Worker: @unchecked Sendable {
                 continue
             }
 
-            let emulatedSeconds = Double(state.cycles &- pacingCycles) / Self.cyclesPerSecond
+            let effectiveCPS = Self.cyclesPerSecond * multiplier
+            let emulatedSeconds = Double(state.cycles &- pacingCycles) / effectiveCPS
             let hostSeconds = ProcessInfo.processInfo.systemUptime - pacingHostStart
             let pacingDelay = min(max(emulatedSeconds - hostSeconds, 0), 0.01)
             if pacingDelay > 0 {
