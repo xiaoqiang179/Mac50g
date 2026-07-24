@@ -13,6 +13,10 @@ final class LCDView: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.magnificationFilter = .nearest
+        layer?.contentsGravity = .resizeAspect
+        layer?.backgroundColor = CGColor(
+            red: 0.72, green: 0.78, blue: 0.60, alpha: 1
+        )
     }
 
     @available(*, unavailable)
@@ -24,42 +28,70 @@ final class LCDView: NSView {
 
     func update(pixels: [UInt8]) {
         guard pixels.count == self.pixels.count else { return }
+        guard pixels != self.pixels else { return }
         self.pixels = pixels
-        needsDisplay = true
+        // Set layer contents directly — bypasses draw(_:) and the AppKit
+        // display cycle so the LCD updates immediately when new data arrives.
+        // Core Animation composites the CGImage on the GPU at the next vsync.
+        layer?.contents = Self.makeLCDImage(
+            pixels: pixels,
+            pixelWidth: pixelWidth,
+            pixelHeight: pixelHeight
+        )
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
+    /// Build a CGImage from the LCD pixel buffer.
+    ///
+    /// When used as `CALayer.contents`, Core Animation treats the first row
+    /// of image data as the bottom of the content.  `isGeometryFlipped` on
+    /// the layer then flips this vertically so that the bottom of the image
+    /// maps to the top of the view — matching our `isFlipped = true`
+    /// coordinate system where row 0 is at the top.  We therefore write
+    /// pixel row 0 into bitmap row 0; no manual reversal is needed.
+    private static func makeLCDImage(
+        pixels: [UInt8],
+        pixelWidth: Int,
+        pixelHeight: Int
+    ) -> CGImage? {
+        let bytesPerRow = pixelWidth * 4
+        var bitmap = [UInt8](repeating: 0, count: pixelHeight * bytesPerRow)
 
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        context.setFillColor(NSColor(calibratedRed: 0.72, green: 0.78, blue: 0.60, alpha: 1).cgColor)
-        context.fill(bounds)
+        // LCD colours: background ≈ #B8C799, foreground ≈ #141F14
+        let bgR: UInt8 = 184; let bgG: UInt8 = 199; let bgB: UInt8 = 153
+        let fgR: UInt8 = 20;  let fgG: UInt8 = 31;  let fgB: UInt8 = 20
 
-        let scale = min(
-            bounds.width / CGFloat(pixelWidth),
-            bounds.height / CGFloat(pixelHeight)
-        )
-        let displaySize = NSSize(
-            width: CGFloat(pixelWidth) * scale,
-            height: CGFloat(pixelHeight) * scale
-        )
-        let origin = NSPoint(
-            x: bounds.midX - displaySize.width / 2,
-            y: bounds.midY - displaySize.height / 2
-        )
-
-        context.setFillColor(NSColor(calibratedRed: 0.08, green: 0.12, blue: 0.08, alpha: 1).cgColor)
         for row in 0..<pixelHeight {
-            for column in 0..<pixelWidth where pixels[row * pixelWidth + column] != 0 {
-                context.fill(
-                    CGRect(
-                        x: origin.x + CGFloat(column) * scale,
-                        y: origin.y + CGFloat(row) * scale,
-                        width: ceil(scale),
-                        height: ceil(scale)
-                    )
-                )
+            var offset = row * bytesPerRow
+            for col in 0..<pixelWidth {
+                if pixels[row * pixelWidth + col] != 0 {
+                    bitmap[offset]     = fgR
+                    bitmap[offset + 1] = fgG
+                    bitmap[offset + 2] = fgB
+                } else {
+                    bitmap[offset]     = bgR
+                    bitmap[offset + 1] = bgG
+                    bitmap[offset + 2] = bgB
+                }
+                bitmap[offset + 3] = 255
+                offset += 4
             }
         }
+
+        guard let provider = CGDataProvider(data: Data(bitmap) as CFData) else {
+            return nil
+        }
+        return CGImage(
+            width: pixelWidth,
+            height: pixelHeight,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: bytesPerRow,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: false,
+            intent: .defaultIntent
+        )
     }
 }

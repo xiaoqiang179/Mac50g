@@ -98,6 +98,7 @@ final class Emu48KMLSkinView: NSView {
 
     func updateLCD(pixels: [UInt8], contrast: UInt8 = 0) {
         guard pixels.count == lcdPixels.count else { return }
+        guard pixels != lcdPixels || contrast != lcdContrast else { return }
         lcdPixels = pixels
         lcdContrast = contrast
         needsDisplay = true
@@ -222,21 +223,67 @@ final class Emu48KMLSkinView: NSView {
         )
         let destination = viewRect(for: frame, contentRect: contentRect)
         let colors = display.resolvedColors(contrast: lcdContrast)
-        nsColor(colors.background).setFill()
-        destination.fill()
-        nsColor(colors.foreground).setFill()
-        let pixelWidth = destination.width / 131
-        let pixelHeight = destination.height / 80
-        for row in 0..<80 {
-            for column in 0..<131 where lcdPixels[row * 131 + column] != 0 {
-                NSRect(
-                    x: destination.minX + CGFloat(column) * pixelWidth,
-                    y: destination.minY + CGFloat(row) * pixelHeight,
-                    width: ceil(pixelWidth),
-                    height: ceil(pixelHeight)
-                ).fill()
+
+        guard let context = NSGraphicsContext.current?.cgContext,
+              let lcdImage = Self.makeLCDImage(
+                pixels: lcdPixels,
+                background: colors.background,
+                foreground: colors.foreground
+              ) else { return }
+
+        context.interpolationQuality = .none
+        context.draw(lcdImage, in: destination)
+    }
+
+    /// Build a CGImage from the 131×80 LCD pixel buffer — a single blit
+    /// replaces thousands of per-pixel `fill()` calls.
+    private static func makeLCDImage(
+        pixels: [UInt8],
+        background: Emu48KMLColor,
+        foreground: Emu48KMLColor
+    ) -> CGImage? {
+        let pixelWidth = 131
+        let pixelHeight = 80
+        let bytesPerRow = pixelWidth * 4
+        var bitmap = [UInt8](repeating: 0, count: pixelHeight * bytesPerRow)
+
+        // CGImage treats the first row in memory as the bottom of the image.
+        // The pixel buffer has row 0 at the top (matching the flipped view),
+        // so we write rows in reverse so the image appears right-side up.
+        for dstRow in 0..<pixelHeight {
+            let srcRow = pixelHeight - 1 - dstRow
+            var offset = dstRow * bytesPerRow
+            for col in 0..<pixelWidth {
+                if pixels[srcRow * pixelWidth + col] != 0 {
+                    bitmap[offset]     = foreground.red
+                    bitmap[offset + 1] = foreground.green
+                    bitmap[offset + 2] = foreground.blue
+                } else {
+                    bitmap[offset]     = background.red
+                    bitmap[offset + 1] = background.green
+                    bitmap[offset + 2] = background.blue
+                }
+                bitmap[offset + 3] = 255
+                offset += 4
             }
         }
+
+        guard let provider = CGDataProvider(data: Data(bitmap) as CFData) else {
+            return nil
+        }
+        return CGImage(
+            width: pixelWidth,
+            height: pixelHeight,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: bytesPerRow,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: false,
+            intent: .defaultIntent
+        )
     }
 
     private func drawAnnunciators(in contentRect: NSRect) {

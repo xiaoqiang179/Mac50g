@@ -286,7 +286,9 @@ private final class Emu48Worker: @unchecked Sendable {
     private static let cyclesPerSecond = 6_045_696.0
     private static let batchSize = 512
     private static let audioDrainInterval = 32
-    private static let statusInterval = 0.05
+    /// Publish emulator status at ~60 Hz so LCD updates land on
+    /// every display-refresh cycle instead of every third.
+    private static let statusInterval = 1.0 / 60.0
 
     private let queue = DispatchQueue(label: "Mac50g.Emu48Core")
     private let queueKey = DispatchSpecificKey<UInt8>()
