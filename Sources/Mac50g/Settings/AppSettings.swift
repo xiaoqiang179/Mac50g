@@ -1,0 +1,95 @@
+import Foundation
+
+/// Centralised UserDefaults-backed settings store.
+///
+/// All persisted preferences are read on launch and written immediately on
+/// change.  Call ``registerDefaults()`` once during app startup so that
+/// missing keys fall back to sensible values.
+///
+/// When a value changes, ``didChangeNotification`` is posted so that the
+/// running emulator session can pick up the new value immediately.
+@MainActor
+final class AppSettings {
+    static let shared = AppSettings()
+
+    /// Posted on the main thread whenever any setting is modified.
+    static let didChangeNotification = Notification.Name("AppSettings.didChange")
+
+    private let defaults: UserDefaults
+
+    private init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    private func notify() {
+        NotificationCenter.default.post(
+            name: Self.didChangeNotification,
+            object: self
+        )
+    }
+
+    // MARK: - Defaults registration
+
+    /// Register fallback values.  Call once before reading any property.
+    func registerDefaults() {
+        defaults.register(defaults: [
+            Key.speedMultiplier.rawValue: 1.0,
+            Key.autoSaveState.rawValue: true,
+            Key.audioVolume.rawValue: 0.25,
+            Key.audioEnabled.rawValue: true,
+        ])
+    }
+
+    // MARK: - General
+
+    /// Emulation speed multiplier; 1.0 = real HP 50g speed.
+    /// Clamped to ≥ 0.1.
+    var speedMultiplier: Double {
+        get { max(defaults.double(forKey: Key.speedMultiplier.rawValue), 0.1) }
+        set {
+            defaults.set(max(newValue, 0.1), forKey: Key.speedMultiplier.rawValue)
+            notify()
+        }
+    }
+
+    /// Whether machine state is automatically saved to disk on stop / exit.
+    var autoSaveState: Bool {
+        get { defaults.bool(forKey: Key.autoSaveState.rawValue) }
+        set {
+            defaults.set(newValue, forKey: Key.autoSaveState.rawValue)
+            notify()
+        }
+    }
+
+    // MARK: - Audio
+
+    /// Audio volume (amplitude) in the range 0…1.
+    var audioVolume: Float {
+        get {
+            let raw = defaults.float(forKey: Key.audioVolume.rawValue)
+            return min(max(raw, 0), 1)
+        }
+        set {
+            defaults.set(min(max(newValue, 0), 1), forKey: Key.audioVolume.rawValue)
+            notify()
+        }
+    }
+
+    /// Whether the beeper audio output is enabled.
+    var audioEnabled: Bool {
+        get { defaults.bool(forKey: Key.audioEnabled.rawValue) }
+        set {
+            defaults.set(newValue, forKey: Key.audioEnabled.rawValue)
+            notify()
+        }
+    }
+
+    // MARK: - Keys
+
+    private enum Key: String {
+        case speedMultiplier = "SpeedMultiplier"
+        case autoSaveState   = "AutoSaveState"
+        case audioVolume     = "AudioVolume"
+        case audioEnabled    = "AudioEnabled"
+    }
+}

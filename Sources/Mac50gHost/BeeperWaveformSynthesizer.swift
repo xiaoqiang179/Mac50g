@@ -34,6 +34,16 @@ public struct BeeperWaveformSynthesizer: Sendable {
         maximumGapCycles = UInt64(cyclesPerSecond * maximumGap)
     }
 
+    /// Return a copy of the synthesizer with a different amplitude,
+    /// preserving all other parameters and resetting internal phase state.
+    public func withAmplitude(_ newAmplitude: Float) -> Self {
+        Self(
+            sampleRate: sampleRate,
+            cyclesPerSecond: cyclesPerSecond,
+            amplitude: newAmplitude
+        )
+    }
+
     public mutating func render(_ transitions: [BeeperTransition]) -> [Float] {
         var samples: [Float] = []
 

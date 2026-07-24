@@ -108,6 +108,16 @@ final class EmulatorSession {
         worker.setSpeedMultiplier(max(multiplier, 0.1))
     }
 
+    /// Set the beeper audio volume (0…1).
+    func setAudioVolume(_ volume: Float) {
+        worker.setAudioVolume(volume)
+    }
+
+    /// Enable or disable beeper audio output at runtime.
+    func setAudioEnabled(_ enabled: Bool) {
+        worker.setAudioEnabled(enabled)
+    }
+
     init(persistenceEnabled: Bool = true, audioEnabled: Bool = true) {
         worker = Emu48Worker(audioEnabled: audioEnabled)
         if persistenceEnabled {
@@ -446,6 +456,17 @@ private final class Emu48Worker: @unchecked Sendable {
         emulatorLogger.info(
             "speed multiplier changed multiplier=\(multiplier, format: .fixed(precision: 1), privacy: .public)"
         )
+    }
+
+    func setAudioVolume(_ volume: Float) {
+        beeperAudio?.setAmplitude(volume)
+    }
+
+    func setAudioEnabled(_ enabled: Bool) {
+        beeperAudio?.isEnabled = enabled
+        if !enabled {
+            beeperAudio?.stop()
+        }
     }
 
     private func run(
