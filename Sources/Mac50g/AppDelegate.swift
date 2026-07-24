@@ -39,6 +39,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let kmlPath = arguments[arguments.index(after: kmlFlag)]
             controller.loadKML(at: URL(fileURLWithPath: kmlPath))
         }
+        if let speedFlag = arguments.firstIndex(of: "--speed"),
+           arguments.indices.contains(arguments.index(after: speedFlag)),
+           let speed = Double(arguments[arguments.index(after: speedFlag)]),
+           speed >= 0.1 {
+            controller.setSpeedMultiplier(speed)
+        }
 
         if options.isEnabled {
             startDebugCommands(options, controller: controller)

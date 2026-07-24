@@ -78,6 +78,10 @@ final class CalculatorWindowController: NSWindowController {
         calculatorViewController.stopEmulation()
     }
 
+    func setSpeedMultiplier(_ multiplier: Double) {
+        calculatorViewController.setSpeedMultiplier(multiplier)
+    }
+
     func performDebugKeyTap(
         _ key: HP50gKey,
         timeoutAt: TimeInterval

@@ -251,6 +251,10 @@ final class CalculatorViewController: NSViewController {
         NSSound.beep()
     }
 
+    func setSpeedMultiplier(_ multiplier: Double) {
+        session.setSpeedMultiplier(multiplier)
+    }
+
     func stopEmulation() {
         session.stop()
     }
