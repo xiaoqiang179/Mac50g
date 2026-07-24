@@ -255,6 +255,14 @@ final class CalculatorViewController: NSViewController {
         session.setSpeedMultiplier(multiplier)
     }
 
+    func setAudioVolume(_ volume: Float) {
+        session.setAudioVolume(volume)
+    }
+
+    func setAudioEnabled(_ enabled: Bool) {
+        session.setAudioEnabled(enabled)
+    }
+
     func stopEmulation() {
         session.stop()
     }

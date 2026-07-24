@@ -16,12 +16,17 @@ final class BeeperAudioOutput: @unchecked Sendable {
     private let engine = AVAudioEngine()
     private let sampleBuffer = AudioSampleRingBuffer(capacity: 480_000)
     private var sourceNode: AVAudioSourceNode!
+    private let synthLock = NSLock()
     private var synthesizer = BeeperWaveformSynthesizer(
         sampleRate: sampleRate,
         cyclesPerSecond: cyclesPerSecond,
         amplitude: 0.25
     )
     private var nextStartAttempt = 0.0
+
+    /// When `false`, ``consume(_:)`` and ``consume(_:)`` drain audio
+    /// data without rendering, effectively muting the output.
+    var isEnabled = true
 
     init() {
         let format = AVAudioFormat(
@@ -53,13 +58,15 @@ final class BeeperAudioOutput: @unchecked Sendable {
     }
 
     func consume(_ edges: ArraySlice<HPEmu48LegacyAudioEdge>) {
+        guard isEnabled else { return }
         let transitions = edges.map {
             BeeperTransition(
                 cycle: $0.cycles,
                 levelAfter: $0.nextLevel != 0
             )
         }
-        let samples = synthesizer.render(transitions)
+        var synth = synthLock.withLock { synthesizer }
+        let samples = synth.render(transitions)
         guard !samples.isEmpty else { return }
 
         sampleBuffer.write(samples)
@@ -67,12 +74,14 @@ final class BeeperAudioOutput: @unchecked Sendable {
     }
 
     func consume(_ tones: ArraySlice<HPEmu48LegacyTone>) {
+        guard isEnabled else { return }
+        let synth = synthLock.withLock { synthesizer }
         for tone in tones {
             let duration = min(
                 Double(tone.durationMilliseconds) / 1_000,
                 Self.maximumToneDuration
             )
-            let samples = synthesizer.renderTone(
+            let samples = synth.renderTone(
                 frequency: Double(tone.frequency),
                 duration: duration
             )
@@ -86,8 +95,16 @@ final class BeeperAudioOutput: @unchecked Sendable {
     func stop() {
         engine.stop()
         sampleBuffer.removeAll()
-        synthesizer.reset()
+        synthLock.withLock { synthesizer.reset() }
         nextStartAttempt = 0
+    }
+
+    /// Update the audio output amplitude (0…1).  Thread-safe.
+    func setAmplitude(_ amplitude: Float) {
+        let clamped = min(max(amplitude, 0), 1)
+        synthLock.withLock {
+            synthesizer = synthesizer.withAmplitude(clamped)
+        }
     }
 
     private func startIfNeeded() {

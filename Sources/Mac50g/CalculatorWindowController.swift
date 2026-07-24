@@ -51,6 +51,17 @@ final class CalculatorWindowController: NSWindowController {
             self?.latestRuntimeReceivedAt = ProcessInfo.processInfo.systemUptime
             self?.registerInspectorWindowController?.update(with: runtime)
         }
+
+        // React to preference changes in real time.
+        NotificationCenter.default.addObserver(
+            forName: AppSettings.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.applySettings(AppSettings.shared)
+            }
+        }
     }
 
     @available(*, unavailable)
@@ -80,6 +91,14 @@ final class CalculatorWindowController: NSWindowController {
 
     func setSpeedMultiplier(_ multiplier: Double) {
         calculatorViewController.setSpeedMultiplier(multiplier)
+    }
+
+    /// Apply all persisted settings to the running session.
+    /// Called on launch and whenever the user changes preferences.
+    func applySettings(_ settings: AppSettings) {
+        calculatorViewController.setSpeedMultiplier(settings.speedMultiplier)
+        calculatorViewController.setAudioVolume(settings.audioVolume)
+        calculatorViewController.setAudioEnabled(settings.audioEnabled)
     }
 
     func performDebugKeyTap(

@@ -5,9 +5,11 @@ import Mac50gHost
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var calculatorWindowController: CalculatorWindowController?
     private var debugTask: Task<Void, Never>?
+    private var preferencesWindowController: PreferencesWindowController?
     private(set) var processExitCode: Int32 = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        AppSettings.shared.registerDefaults()
         installMainMenu()
 
         let arguments = Array(CommandLine.arguments.dropFirst())
@@ -43,8 +45,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
            arguments.indices.contains(arguments.index(after: speedFlag)),
            let speed = Double(arguments[arguments.index(after: speedFlag)]),
            speed >= 0.1 {
-            controller.setSpeedMultiplier(speed)
+            AppSettings.shared.speedMultiplier = speed
         }
+
+        // Apply persisted settings.  CLI flags (--speed) take precedence
+        // because we already wrote them to AppSettings above.
+        controller.applySettings(AppSettings.shared)
 
         if options.isEnabled {
             startDebugCommands(options, controller: controller)
@@ -178,6 +184,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         handle.write(Data((message + "\n").utf8))
     }
 
+    @objc private func showPreferences(_ sender: Any?) {
+        if preferencesWindowController == nil {
+            preferencesWindowController = PreferencesWindowController()
+        }
+        preferencesWindowController?.showWindow(sender)
+        preferencesWindowController?.window?.makeKeyAndOrderFront(sender)
+    }
+
     @objc private func openROM(_ sender: Any?) {
         calculatorWindowController?.chooseAndLoadROM()
     }
@@ -201,6 +215,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
             keyEquivalent: ""
         )
+        applicationMenu.addItem(.separator())
+        let prefsItem = applicationMenu.addItem(
+            withTitle: "Preferences…",
+            action: #selector(showPreferences(_:)),
+            keyEquivalent: ","
+        )
+        prefsItem.target = self
         applicationMenu.addItem(.separator())
         applicationMenu.addItem(
             withTitle: "Quit Mac50g",
