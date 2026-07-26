@@ -200,6 +200,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         calculatorWindowController?.chooseAndLoadKML()
     }
 
+    @objc private func newSDCard(_ sender: Any?) {
+        calculatorWindowController?.chooseAndCreateSDCard()
+    }
+
+    @objc private func insertSDCard(_ sender: Any?) {
+        calculatorWindowController?.chooseAndInsertSDCard()
+    }
+
+    @objc private func ejectSDCard(_ sender: Any?) {
+        calculatorWindowController?.ejectSDCard()
+    }
+
     @objc private func showRegisters(_ sender: Any?) {
         calculatorWindowController?.showRegisterInspector()
     }
@@ -246,6 +258,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         openKMLItem.keyEquivalentModifierMask = [.command, .shift]
         openKMLItem.target = self
+
+        fileMenu.addItem(.separator())
+
+        let newSDItem = fileMenu.addItem(
+            withTitle: "New SD Card Folder…",
+            action: #selector(newSDCard(_:)),
+            keyEquivalent: ""
+        )
+        newSDItem.target = self
+
+        let insertSDItem = fileMenu.addItem(
+            withTitle: "Insert SD Card Folder…",
+            action: #selector(insertSDCard(_:)),
+            keyEquivalent: ""
+        )
+        insertSDItem.target = self
+
+        let ejectSDItem = fileMenu.addItem(
+            withTitle: "Eject SD Card",
+            action: #selector(ejectSDCard(_:)),
+            keyEquivalent: ""
+        )
+        ejectSDItem.target = self
+
         fileItem.submenu = fileMenu
 
         let windowItem = NSMenuItem()

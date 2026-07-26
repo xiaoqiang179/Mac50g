@@ -7,6 +7,7 @@
 #include "Emu48LegacyCompat.h"
 #include "Emu48LegacyCore.h"
 #include "LegacyFlash.h"
+#include "LegacySDCard.h"
 #include "Legacy/IO.h"
 #include "Legacy/Opcodes.h"
 #include "Legacy/Ops.h"
@@ -262,10 +263,12 @@ HPEmu48LegacyStatus hpemu48_legacy_load_packed_rom(
     hpemu48_legacy_flash_init(gROM, gROMNibbleCount);
     hpemu48_legacy_probe_reset();
     hpemu48_legacy_restore_loaded_storage_metadata();
+    hpemu48_sd_init();
     return HPEmu48LegacyStatusOK;
 }
 
 void hpemu48_legacy_unload_rom(void) {
+    hpemu48_sd_deinit();
     hpemu48_legacy_flash_unload();
     free(gROM);
     free(gPort0);
@@ -1021,4 +1024,54 @@ HPEmu48LegacyStatus hpemu48_legacy_copy_lcd_frame(
         }
     }
     return HPEmu48LegacyStatusOK;
+}
+
+/* ── SD card public ABI wrappers ──────────────────────── */
+
+HPEmu48LegacyStatus hpemu48_legacy_sd_mount(const char *path) {
+    if (path == NULL) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+    if (gROM == NULL) {
+        return HPEmu48LegacyStatusROMNotLoaded;
+    }
+    const int result = hpemu48_sd_mount(path);
+    return result == 0 ? HPEmu48LegacyStatusOK
+                       : HPEmu48LegacyStatusInvalidArgument;
+}
+
+HPEmu48LegacyStatus hpemu48_legacy_sd_unmount(void) {
+    hpemu48_sd_unmount();
+    return HPEmu48LegacyStatusOK;
+}
+
+uint8_t hpemu48_legacy_sd_is_mounted(void) {
+    return hpemu48_sd_is_mounted() ? 1 : 0;
+}
+
+HPEmu48LegacyStatus hpemu48_legacy_sd_get_info(
+    uint64_t *outTotalBytes,
+    uint64_t *outTotalSectors
+) {
+    if (outTotalBytes == NULL || outTotalSectors == NULL) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+    if (!hpemu48_sd_is_mounted()) {
+        *outTotalBytes = 0;
+        *outTotalSectors = 0;
+        return HPEmu48LegacyStatusROMNotLoaded;
+    }
+    const uint64_t bytes = hpemu48_sd_total_bytes();
+    *outTotalBytes = bytes;
+    *outTotalSectors = bytes / 512;
+    return HPEmu48LegacyStatusOK;
+}
+
+HPEmu48LegacyStatus hpemu48_legacy_sd_create_directory(const char *path) {
+    if (path == NULL) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+    return hpemu48_sd_create_card_directory(path) == HPEmu48SDResultOK
+        ? HPEmu48LegacyStatusOK
+        : HPEmu48LegacyStatusInvalidArgument;
 }
