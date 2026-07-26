@@ -31,6 +31,48 @@ final class LegacySDCardTests: XCTestCase {
         )
     }
 
+    private func configureQSystemRAM() {
+        loadMinimalROM()
+        XCTAssertEqual(
+            hpemu48_legacy_probe_configure_module(
+                HPEmu48LegacyModulePort0,
+                0x80,
+                0x7F
+            ),
+            HPEmu48LegacyStatusOK
+        )
+    }
+
+    private func setDataPointer1(_ address: UInt32) {
+        let nibbles = (0..<5).map {
+            UInt8(truncatingIfNeeded: address >> ($0 * 4)) & 0xF
+        }
+        _ = execute([3, 4] + nibbles)
+        _ = execute([1, 3, 5])
+    }
+
+    private func writeBytes(_ bytes: [UInt8], at address: UInt32) {
+        let nibbles = bytes.flatMap { [$0 & 0xF, $0 >> 4] }
+        XCTAssertEqual(
+            nibbles.withUnsafeBufferPointer {
+                hpemu48_legacy_probe_write_memory(
+                    address,
+                    $0.baseAddress,
+                    $0.count
+                )
+            },
+            HPEmu48LegacyStatusOK
+        )
+    }
+
+    private func registerValue<T>(_ register: T) -> UInt64 {
+        withUnsafeBytes(of: register) { bytes in
+            bytes.prefix(16).enumerated().reduce(0) {
+                $0 | (UInt64($1.element & 0xF) << ($1.offset * 4))
+            }
+        }
+    }
+
     private func createCard(at path: String) -> Bool {
         path.withCString {
             hpemu48_legacy_sd_create_directory($0)
@@ -126,6 +168,61 @@ final class LegacySDCardTests: XCTestCase {
 
         state = execute([8, 0, 0xB, 5, 6])
         XCTAssertEqual(state.carry, 0)
+    }
+
+    func testBUSCCPortTagMapsSDAndAdvancesD1() {
+        let address: UInt32 = 0x80100
+        configureQSystemRAM()
+        writeBytes([2, UInt8(ascii: "S"), UInt8(ascii: "D")], at: address)
+        setDataPointer1(address)
+
+        let state = execute([8, 0, 0xB, 1, 6])
+
+        XCTAssertEqual(registerValue(state.registerA) & 0xFFFFF, 4)
+        XCTAssertEqual(state.dataPointer1, address + 6)
+        XCTAssertEqual(state.carry, 0)
+    }
+
+    func testBUSCCPortTagMapsAllKnownPrefixes() {
+        let address: UInt32 = 0x80100
+        let mappings: [(Character, UInt64)] = [
+            ("H", 0),
+            ("0", 1), ("R", 1),
+            ("1", 2), ("E", 2),
+            ("2", 3), ("F", 3),
+            ("3", 4), ("S", 4),
+        ]
+        configureQSystemRAM()
+
+        for (character, expectedPort) in mappings {
+            writeBytes(
+                [1, character.asciiValue!],
+                at: address
+            )
+            setDataPointer1(address)
+            let state = execute([8, 0, 0xB, 1, 6])
+            XCTAssertEqual(
+                registerValue(state.registerA) & 0xFFFFF,
+                expectedPort
+            )
+            XCTAssertEqual(state.dataPointer1, address + 4)
+            XCTAssertEqual(state.carry, 0)
+        }
+    }
+
+    func testBUSCCPortTagRejectsUnknownPrefixWithoutMutation() {
+        let address: UInt32 = 0x80100
+        configureQSystemRAM()
+        writeBytes([1, UInt8(ascii: "X")], at: address)
+        setDataPointer1(address)
+        var before = HPEmu48LegacyProbeState()
+        hpemu48_legacy_probe_copy_state(&before)
+
+        let state = execute([8, 0, 0xB, 1, 6])
+
+        XCTAssertEqual(state.dataPointer1, before.dataPointer1)
+        XCTAssertEqual(registerValue(state.registerA), registerValue(before.registerA))
+        XCTAssertEqual(state.carry, 1)
     }
 
     func testCreateDirectoryRejectsExistingPathAndNull() throws {
