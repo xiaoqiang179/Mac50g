@@ -18,6 +18,8 @@
 #include "IO.h"
 #include "Ops.h"
 
+#include <stdlib.h>
+
 #define w Chipset
 #define SCREENHEIGHT 80
 
@@ -268,6 +270,194 @@ static VOID AppleSDPreparePath(VOID)
     }
 
     w.d1 = (w.d1 + consumed) & 0xFFFFF;
+}
+
+static BOOL AppleSDBuildStorePath(
+    DWORD address,
+    char path[HPEMU48_SD_PATH_CAPACITY]
+)
+{
+    BOOL isList = FALSE;
+    size_t pathLength = 0;
+
+    path[0] = '\0';
+    if (AppleSDObjectPrologue(address) == 0x2A74) {
+        isList = TRUE;
+        address = (address + 5) & 0xFFFFF;
+    }
+
+    for (;;) {
+        char component[257];
+        DWORD componentConsumed = 0;
+        DWORD nextPrologue;
+        BOOL isDirectory = FALSE;
+        int probeResult;
+
+        if (!AppleSDReadPathText(
+                address, component, &componentConsumed)) {
+            return FALSE;
+        }
+        if (pathLength != 0) {
+            if (pathLength + 1 >= HPEMU48_SD_PATH_CAPACITY) {
+                return FALSE;
+            }
+            path[pathLength++] = '/';
+        }
+        const size_t componentLength = strlen(component);
+        if (componentLength >= HPEMU48_SD_PATH_CAPACITY - pathLength) {
+            return FALSE;
+        }
+        memcpy(path + pathLength, component, componentLength + 1);
+        pathLength += componentLength;
+        address = (address + componentConsumed) & 0xFFFFF;
+
+        if (!isList) {
+            return hpemu48_sd_set_prepared_path(path) ==
+                HPEmu48SDResultOK;
+        }
+
+        nextPrologue = AppleSDObjectPrologue(address);
+        probeResult = hpemu48_sd_probe_path(path, &isDirectory);
+        if (nextPrologue == 0x312B) {
+            if (probeResult == HPEmu48SDResultOK && isDirectory) {
+                return FALSE;
+            }
+            return (probeResult == HPEmu48SDResultOK ||
+                    probeResult == HPEmu48SDResultNotFound) &&
+                hpemu48_sd_set_prepared_path(path) ==
+                    HPEmu48SDResultOK;
+        }
+        if (probeResult != HPEmu48SDResultOK || !isDirectory) {
+            return FALSE;
+        }
+    }
+}
+
+static VOID AppleSDWriteResult(LPBYTE reg, int result)
+{
+    Nunpack(reg, (DWORD)result, 8);
+}
+
+static VOID AppleSDAccessRead(VOID)
+{
+    uint8_t *bytes = NULL;
+    size_t size = 0;
+    DWORD objectSize;
+    DWORD objectAddress;
+    BYTE encoded[5];
+
+    if (hpemu48_sd_read_file(
+            hpemu48_sd_prepared_path(), &bytes, &size) !=
+        HPEmu48SDResultOK) {
+        return;
+    }
+    if (size > (0xFFFFF - 10) / 2) {
+        free(bytes);
+        return;
+    }
+
+    objectSize = (DWORD)(size * 2 + 10);
+    objectAddress = hpemu48_rpl_create_temp_without_gc(objectSize);
+    if (objectAddress == 0) {
+        free(bytes);
+        return;
+    }
+
+    Nunpack(encoded, 0x2A2C, ARRAYSIZEOF(encoded));
+    Nwrite(encoded, objectAddress, ARRAYSIZEOF(encoded));
+    Nunpack(encoded, (DWORD)(size * 2 + 5), ARRAYSIZEOF(encoded));
+    Nwrite(encoded, objectAddress + 5, ARRAYSIZEOF(encoded));
+    for (size_t index = 0; index < size; ++index) {
+        BYTE nibbles[2] = {
+            bytes[index] & 0x0F,
+            (bytes[index] >> 4) & 0x0F
+        };
+        Nwrite(nibbles, objectAddress + 10 + (DWORD)index * 2, 2);
+    }
+    free(bytes);
+    Nunpack(w.R0, objectAddress, 5);
+    w.carry = FALSE;
+}
+
+static VOID AppleSDAccessStore(VOID)
+{
+    static const uint8_t header[] = {
+        'H', 'P', 'H', 'P', '4', '9', '-', 'X'
+    };
+    char path[HPEMU48_SD_PATH_CAPACITY];
+    const DWORD nameAddress = Npack(w.R0, 5);
+    const DWORD dataAddress = Npack(w.R1, 5);
+    const DWORD nibbleCount = Npack(w.B, 5);
+    const size_t dataSize = (nibbleCount + 1) / 2;
+    const size_t fileSize = sizeof(header) + dataSize;
+    uint8_t *fileBytes;
+    int result;
+
+    if (!hpemu48_sd_is_mounted()) {
+        AppleSDWriteResult(w.B, HPEmu48SDResultNoCard);
+        return;
+    }
+    if (!AppleSDBuildStorePath(nameAddress, path)) {
+        AppleSDWriteResult(w.B, HPEmu48SDResultInvalidPath);
+        return;
+    }
+    fileBytes = malloc(fileSize);
+    if (fileBytes == NULL) {
+        AppleSDWriteResult(w.B, HPEmu48SDResultIO);
+        return;
+    }
+    memcpy(fileBytes, header, sizeof(header));
+    for (DWORD index = 0; index < nibbleCount; index += 2) {
+        BYTE nibbles[2] = { 0, 0 };
+        const DWORD count = nibbleCount - index >= 2 ? 2 : 1;
+        Npeek(nibbles, dataAddress + index, count);
+        fileBytes[sizeof(header) + index / 2] =
+            (uint8_t)(nibbles[0] | (nibbles[1] << 4));
+    }
+    result = hpemu48_sd_write_file(path, fileBytes, fileSize);
+    free(fileBytes);
+    AppleSDWriteResult(w.B, result);
+}
+
+static VOID AppleSDAccessSD(VOID)
+{
+    uint64_t size = 0;
+    int result;
+
+    w.carry = TRUE;
+    switch (w.P) {
+    case 3:
+        AppleSDAccessRead();
+        break;
+    case 5:
+        result = hpemu48_sd_stat_file(
+            hpemu48_sd_prepared_path(), &size
+        );
+        AppleSDWriteResult(
+            w.A,
+            result == HPEmu48SDResultOK ? (int)(uint32_t)size : result
+        );
+        break;
+    case 8:
+        AppleSDWriteResult(
+            w.A,
+            hpemu48_sd_is_mounted()
+                ? (int)(uint32_t)hpemu48_sd_free_bytes()
+                : HPEmu48SDResultNoCard
+        );
+        break;
+    case 9:
+        AppleSDAccessStore();
+        break;
+    case 12:
+        result = hpemu48_sd_delete_file(hpemu48_sd_prepared_path());
+        AppleSDWriteResult(w.B, result);
+        break;
+    default:
+        break;
+    }
+    w.P = 0;
+    PCHANGED;
 }
 
 /* BEEP2: preserve the native patch's timing and return semantics. */
@@ -551,6 +741,7 @@ VOID o80BExt(LPBYTE I)
         w.D[0] = w.D[1] = 0;
         break;
     case 0x60:
+        AppleSDAccessSD();
         break;
     case 0x61:
         AppleSDPortTag();

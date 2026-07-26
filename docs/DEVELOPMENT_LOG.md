@@ -4283,3 +4283,36 @@ macOS keyCode：
 - ROM 已能把现有 Port 3 文件的 RPL 路径稳定转换为受约束宿主相对路径；Local
   Name 仅保留 ARM handler 的 HST 特殊成功语义，尚不作为文件路径。
 - 文件内容尚未搬入/搬出 Saturn 临时对象；该闭环由下一切片的 ACCESSSD 完成。
+
+## 2026-07-26 — 记录 0115 — 接通 ACCESSSD 对象文件读写
+
+目的：
+
+- 按 ARM `0x309B8` handler 的 P 分支恢复 Port 3 对象文件读、写、长度、剩余
+  空间和删除，使目录卡具备 `RCL/STO/PURGE` 所需的核心数据通路。
+
+实现：
+
+- P=3 从已准备路径读取宿主文件，调用既有 no-GC RPL 临时对象分配器，生成
+  `0x2A2C` String prologue、size 和双 nibble 字节内容；成功以 R0.A 返回对象
+  地址并清 carry。
+- P=5 将文件字节数写 A 低 32 位；P=8 将宿主卷剩余字节写 A 低 32 位，无卡
+  返回 `-200`；两者保持 ARM handler 的进入 carry=1。
+- P=9 从 R0.A 解析目标 Global Name/String/List，从 R1.A 和 B.A 搬运对象
+  nibble，写出 8 字节 `HPHP49-X` 头和打包对象；P=12 删除已准备文件，二者以
+  B 低 32 位返回状态。
+- 所有 P 分支统一复位 P=0；宿主路径继续由目录 FD、`openat`、`O_NOFOLLOW`
+  和组件校验约束。
+- 新增五项测试，直接验证临时 String 内存布局、R0/B/A/carry/P、文件头与 nibble
+  打包、实际删除和无卡错误。
+
+验证：
+
+- `swift test --filter LegacySDCardTests` 通过：18 项，0 失败。
+
+结果与限制：
+
+- SD 对象读写的核心 ABI 已闭环；应用挂载目录后，ROM 已具备 STO/RCL/PURGE 和
+  容量查询所需的底层操作。
+- `0x63` Filer 枚举和 `0x66` 格式化仍未实现；P=9 的少见中断/卡满细分状态尚未
+  做真实故障注入，当前统一落到安全的宿主 I/O/只读/路径错误。

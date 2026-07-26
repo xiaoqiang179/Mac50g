@@ -51,6 +51,63 @@ final class LegacySDCardTests: XCTestCase {
         _ = execute([1, 3, 5])
     }
 
+    private func setAddressRegister(_ address: UInt32, selector: UInt8) {
+        _ = execute([3, 4] + packedNibbles(address, count: 5))
+        _ = execute([1, 0, selector])
+    }
+
+    private func setRegisterB(_ value: UInt32) {
+        _ = execute([3, 4] + packedNibbles(value, count: 5))
+        _ = execute([0xA, 0xF, 5])
+    }
+
+    private func writePackedMemoryValue(_ value: UInt32, at address: UInt32) {
+        writeNibbles(packedNibbles(value, count: 5), at: address)
+    }
+
+    private func peekNibbles(at address: UInt32, count: Int) -> [UInt8] {
+        var nibbles = [UInt8](repeating: 0xFF, count: count)
+        XCTAssertEqual(
+            nibbles.withUnsafeMutableBufferPointer {
+                hpemu48_legacy_probe_peek_memory(
+                    address,
+                    $0.baseAddress,
+                    $0.count
+                )
+            },
+            HPEmu48LegacyStatusOK
+        )
+        return nibbles
+    }
+
+    private func configureRPLTemporaryMemory(
+        tempTop: UInt32 = 0x81000,
+        returnStackTop: UInt32 = 0x81020,
+        dataStackTop: UInt32 = 0x82000
+    ) {
+        writePackedMemoryValue(tempTop, at: 0x806EE)
+        writePackedMemoryValue(returnStackTop, at: 0x806F3)
+        writePackedMemoryValue(dataStackTop, at: 0x806F8)
+        writePackedMemoryValue(
+            (dataStackTop - returnStackTop) / 5,
+            at: 0x80E9B
+        )
+    }
+
+    private func executeAccessSD(_ selector: UInt8) -> HPEmu48LegacyProbeState {
+        _ = execute([2, selector])
+        return execute([8, 0, 0xB, 0, 6])
+    }
+
+    private func preparePath(
+        _ name: String,
+        at address: UInt32 = 0x80100
+    ) -> HPEmu48LegacyProbeState {
+        writeNibbles(globalName(name), at: address)
+        setDataPointer1(address)
+        return execute([8, 0, 0xB, 2, 6])
+    }
+
     private func writeBytes(_ bytes: [UInt8], at address: UInt32) {
         let nibbles = bytes.flatMap { [$0 & 0xF, $0 >> 4] }
         writeNibbles(nibbles, at: address)
@@ -336,6 +393,139 @@ final class LegacySDCardTests: XCTestCase {
 
         XCTAssertEqual(state.carry, 1)
         XCTAssertEqual(state.dataPointer1, objectAddress)
+    }
+
+    func testACCESSSDStatAndFreeSpaceUseARMCarryConvention() throws {
+        let cardPath = temporaryCardPath
+        defer { try? FileManager.default.removeItem(atPath: cardPath) }
+        XCTAssertTrue(createCard(at: cardPath))
+        try Data([1, 2, 3, 4, 5]).write(
+            to: URL(fileURLWithPath: cardPath).appendingPathComponent("ITEM")
+        )
+        configureQSystemRAM()
+        XCTAssertTrue(mountCard(at: cardPath))
+        XCTAssertEqual(preparePath("ITEM").carry, 0)
+
+        var state = executeAccessSD(5)
+        XCTAssertEqual(registerValue(state.registerA) & 0xFFFF_FFFF, 5)
+        XCTAssertEqual(state.carry, 1)
+        XCTAssertEqual(state.nibblePointer, 0)
+
+        state = executeAccessSD(8)
+        XCTAssertNotEqual(
+            registerValue(state.registerA) & 0xFFFF_FFFF,
+            UInt64(UInt32(bitPattern: -200))
+        )
+        XCTAssertEqual(state.carry, 1)
+        XCTAssertEqual(state.nibblePointer, 0)
+    }
+
+    func testACCESSSDReadCreatesTemporaryStringObject() throws {
+        let cardPath = temporaryCardPath
+        let fileBytes = Array("HPHP49-X".utf8) + [0x2C, 0xA2, 0x50]
+        let tempTop: UInt32 = 0x81000
+        defer { try? FileManager.default.removeItem(atPath: cardPath) }
+        XCTAssertTrue(createCard(at: cardPath))
+        try Data(fileBytes).write(
+            to: URL(fileURLWithPath: cardPath).appendingPathComponent("ITEM")
+        )
+        configureQSystemRAM()
+        configureRPLTemporaryMemory(tempTop: tempTop)
+        XCTAssertTrue(mountCard(at: cardPath))
+        XCTAssertEqual(preparePath("ITEM").carry, 0)
+
+        let state = executeAccessSD(3)
+        let objectAddress = tempTop + 1
+
+        XCTAssertEqual(state.carry, 0)
+        XCTAssertEqual(state.nibblePointer, 0)
+        XCTAssertEqual(
+            registerValue(state.registerR0) & 0xFFFFF,
+            UInt64(objectAddress)
+        )
+        XCTAssertEqual(
+            peekNibbles(at: objectAddress, count: 5),
+            packedNibbles(0x2A2C, count: 5)
+        )
+        XCTAssertEqual(
+            peekNibbles(at: objectAddress + 5, count: 5),
+            packedNibbles(UInt32(fileBytes.count * 2 + 5), count: 5)
+        )
+        XCTAssertEqual(
+            peekNibbles(at: objectAddress + 10, count: fileBytes.count * 2),
+            fileBytes.flatMap { [$0 & 0xF, $0 >> 4] }
+        )
+    }
+
+    func testACCESSSDStoreWritesHPHeaderAndPackedObject() throws {
+        let cardPath = temporaryCardPath
+        let nameAddress: UInt32 = 0x80100
+        let dataAddress: UInt32 = 0x80200
+        let objectNibbles: [UInt8] = [
+            0xC, 2, 0xA, 2, 0,
+            5, 0, 0, 0, 0,
+            0xB, 0xA
+        ]
+        defer { try? FileManager.default.removeItem(atPath: cardPath) }
+        XCTAssertTrue(createCard(at: cardPath))
+        configureQSystemRAM()
+        XCTAssertTrue(mountCard(at: cardPath))
+        writeNibbles(globalName("SAVED"), at: nameAddress)
+        writeNibbles(objectNibbles, at: dataAddress)
+        setAddressRegister(nameAddress, selector: 8)
+        setAddressRegister(dataAddress, selector: 9)
+        setRegisterB(UInt32(objectNibbles.count))
+
+        let state = executeAccessSD(9)
+        let saved = try Data(
+            contentsOf: URL(fileURLWithPath: cardPath)
+                .appendingPathComponent("SAVED")
+        )
+        let packedObject = stride(
+            from: 0,
+            to: objectNibbles.count,
+            by: 2
+        ).map {
+            objectNibbles[$0] | (objectNibbles[$0 + 1] << 4)
+        }
+
+        XCTAssertEqual(Array(saved.prefix(8)), Array("HPHP49-X".utf8))
+        XCTAssertEqual(Array(saved.dropFirst(8)), packedObject)
+        XCTAssertEqual(registerValue(state.registerB) & 0xFFFF_FFFF, 0)
+        XCTAssertEqual(state.carry, 1)
+        XCTAssertEqual(state.nibblePointer, 0)
+    }
+
+    func testACCESSSDDeleteRemovesPreparedFile() throws {
+        let cardPath = temporaryCardPath
+        let fileURL = URL(fileURLWithPath: cardPath)
+            .appendingPathComponent("REMOVE")
+        defer { try? FileManager.default.removeItem(atPath: cardPath) }
+        XCTAssertTrue(createCard(at: cardPath))
+        try Data([7, 8, 9]).write(to: fileURL)
+        configureQSystemRAM()
+        XCTAssertTrue(mountCard(at: cardPath))
+        XCTAssertEqual(preparePath("REMOVE").carry, 0)
+
+        let state = executeAccessSD(12)
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
+        XCTAssertEqual(registerValue(state.registerB) & 0xFFFF_FFFF, 0)
+        XCTAssertEqual(state.carry, 1)
+        XCTAssertEqual(state.nibblePointer, 0)
+    }
+
+    func testACCESSSDReportsNoCardAndResetsP() {
+        configureQSystemRAM()
+
+        let state = executeAccessSD(8)
+
+        XCTAssertEqual(
+            registerValue(state.registerA) & 0xFFFF_FFFF,
+            UInt64(UInt32(bitPattern: -200))
+        )
+        XCTAssertEqual(state.carry, 1)
+        XCTAssertEqual(state.nibblePointer, 0)
     }
 
     func testCreateDirectoryRejectsExistingPathAndNull() throws {
