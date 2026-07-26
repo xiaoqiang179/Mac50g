@@ -4338,6 +4338,9 @@ macOS keyCode：
 
 - `swift test --filter LegacySDCardTests` 通过：21 项，0 失败；覆盖专用卡递归
   清空、未标记目录拒绝和无卡 C/carry。
+- 完整 `swift test` 通过：166 项 XCTest 与 5 项 Swift Testing，0 失败；
+  `./script/build_and_run.sh --verify` 通过 AppKit 构建、启动和存活检查，
+  `codegraph sync .` 完成。
 
 结果与限制：
 
