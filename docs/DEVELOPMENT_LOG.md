@@ -4226,3 +4226,28 @@ macOS keyCode：
 - 应用现已具备真实可挂载的 Port 3 宿主介质以及卡状态 ABI；本切片尚未把
   `0x61/0x62` 路径准备和 `ACCESSSD P=3/5/8/9/12` 接入 ROM，因此计算器内
   `STO/RCL/PURGE` 还不能在本记录结束时宣称完成。
+
+## 2026-07-26 — 记录 0113 — 恢复 SD PORTTAG 端口标签解析
+
+目的：
+
+- 按 ARM handler `0x30E08` 的已逆向 ABI 恢复 BUSCC `0x61 PORTTAG?`，为 ROM
+  将 `:3:`/SD 标签解析成 Port 3 建立第一个对象路径环节。
+
+实现：
+
+- 从 D1 读取双 nibble 长度和首字符，恢复 `H→0`、`0/R→1`、`1/E→2`、
+  `2/F→3`、`3/S→4` 映射。
+- 成功时只写 A.A、按 `(length + 1) * 2` 推进 D1 并清 carry；空标签或未知
+  标签只置 carry，不修改 A/D1。
+- 新增确定性 Saturn RAM 注入测试，覆盖九种前缀、双字符 SD 标签、D1 消费和
+  未知标签不变性。
+
+验证：
+
+- `swift test --filter LegacySDCardTests` 通过：9 项，0 失败。
+
+结果与限制：
+
+- ROM 已可识别 HOME、RAM、ERAM、FLASH 和 SD 端口标签；完整路径仍需
+  `0x62` 将后续 RPL 名称对象写入路径缓冲区，尚未在本切片接通文件 I/O。

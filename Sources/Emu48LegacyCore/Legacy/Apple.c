@@ -91,6 +91,51 @@ static QWORD ShiftAppleRegisterRight(QWORD value, QWORD count)
     return count < 64 ? value >> count : 0;
 }
 
+static VOID AppleSDPortTag(VOID)
+{
+    BYTE encodedLength[2];
+    BYTE encodedCharacter[2];
+    DWORD portNumber;
+    DWORD length;
+
+    Npeek(encodedLength, w.d1, ARRAYSIZEOF(encodedLength));
+    length = Npack(encodedLength, ARRAYSIZEOF(encodedLength));
+    if (length == 0) {
+        w.carry = TRUE;
+        return;
+    }
+    Npeek(encodedCharacter, (w.d1 + 2) & 0xFFFFF,
+          ARRAYSIZEOF(encodedCharacter));
+    switch (Npack(encodedCharacter, ARRAYSIZEOF(encodedCharacter))) {
+    case 'H':
+        portNumber = 0;
+        break;
+    case '0':
+    case 'R':
+        portNumber = 1;
+        break;
+    case '1':
+    case 'E':
+        portNumber = 2;
+        break;
+    case '2':
+    case 'F':
+        portNumber = 3;
+        break;
+    case '3':
+    case 'S':
+        portNumber = 4;
+        break;
+    default:
+        w.carry = TRUE;
+        return;
+    }
+
+    Nunpack(w.A, portNumber, 5);
+    w.d1 = (w.d1 + (length + 1) * 2) & 0xFFFFF;
+    w.carry = FALSE;
+}
+
 /* BEEP2: preserve the native patch's timing and return semantics. */
 VOID o80B50(CHIPSET *chipset)
 {
@@ -372,7 +417,10 @@ VOID o80BExt(LPBYTE I)
         w.D[0] = w.D[1] = 0;
         break;
     case 0x60:
+        break;
     case 0x61:
+        AppleSDPortTag();
+        break;
     case 0x62:
         break;
     case 0x64:
