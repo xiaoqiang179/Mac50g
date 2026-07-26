@@ -4146,3 +4146,51 @@ macOS keyCode：
 
 - ROM 可通过迁移核心恢复 Q 型原生基础 MMU 布局；Flash `0x42`、精确状态、文件对象
   工作流和 HP82240B 仍按项目计划继续，不能把本切片解释为完整内存/持久化完成。
+
+## 2026-07-26 — 记录 0111 — 逆向 HP50g SD BUSCC ABI
+
+目的：
+
+- 直接分析 HP 官方 ROM 2.15 ARM 固件，确定 BUSCC `0x60`～`0x66` 的真实 handler、
+  Saturn 寄存器 ABI、文件系统调用和错误返回，替代按 nibble 字节命中和 raw sector
+  假设形成的实验实现。
+- 固化可由命令行和 AI 重复执行的 Ghidra Headless 脚本，不修改本轮开始前已有的
+  SD Card 运行时代码、测试、ROM、镜像或 Ghidra 工程。
+
+实现：
+
+- 以 `ARM:LE:32:v4t`、基址 `0x00004000` 导入
+  `emu48/hp4950v215/4950_215.bin`，确认文件头后首段 ARM 代码位于 `0x4018`；
+  校验普通升级镜像、2MB 修复镜像和 50g Bootloader 的 SHA-256。
+- 定位 `0x41440` 的 256 项 BUSCC handler 表，确认 `0x60`～`0x66` 分别落到
+  `0x309B8/0x30E08/0x30EE4/0x316B8/0x3182C/0x3185C/0x3188C`；`0x57`
+  指向空 handler，不是容量查询。
+- 逆向 `ACCESSSD` 的 P=3/5/8/9/12：确认固定路径缓冲区 `0x80100`、String
+  prologue `0x2A2C`、`HPHP49-X` 文件头、512 字节分块、R0/A/B/carry 返回和
+  P 复位；确认其为高层对象文件 ABI 而非原始扇区接口。
+- 还原 `PORTTAG?` 的 HOME/RAM/ERAM/FLASH/SD 标签映射、D1 推进和 carry；确认
+  `0x62` 为 RPL 路径解析/探测、`0x63` 为 Filer 条目枚举与序列化。
+- 沿 KOS syscall `218/220` 和文件系统服务表继续追踪，确认 `0x64` 卡初始化/
+  可用探测、`0x65` 写保护查询、`0x66` 1024 字节工作区格式化及 C/Carry 错误
+  返回。
+- 新增 `script/ghidra/HP50gFunctionReport.java` 和
+  `HP50gSDSelectorReport.java`，新增中文报告
+  `docs/HP50G_SD_BUSCC_REVERSE_ENGINEERING.md`，包含装载方式、复现命令、状态
+  结构、逐 selector ABI、证据边界和后续实现顺序。
+
+验证：
+
+- Ghidra 12.1.2 Headless 成功执行 `HP50gSDSelectorReport.java`，从 ROM 内存
+  `0x41440` 读取 selector 表并反编译八个目标 handler。
+- `HP50gFunctionReport.java` 成功反编译 `0x309B8`、`0x30E08`、`0x30EE4`、
+  `0x316B8`、`0x3182C`、`0x3185C`、`0x3188C` 及其 KOS/文件系统调用链；
+  关键 MMIO、SRAM 和 Saturn 状态地址报告可重复生成。
+- 本切片只新增逆向脚本和文档，没有改动应用运行逻辑；因此验证重点为 Ghidra 脚本
+  编译/执行、ROM 地址与哈希复核、`git diff --check` 和提交范围检查。
+
+结果与限制：
+
+- HP50g SD 的第一阶段实现已有可编码的静态 ABI，当前 raw sector/tag 猜测不能再作
+  兼容基线。
+- 本记录没有实现或修复 SD 运行时；P=9 的全部底层错误码、`0x62` 非零返回值细分和
+  `0x63` 每种条目二进制布局仍需在后续小功能中用确定性注入与 x49gp 差分补齐。
