@@ -136,6 +136,140 @@ static VOID AppleSDPortTag(VOID)
     w.carry = FALSE;
 }
 
+static DWORD AppleSDObjectPrologue(DWORD address)
+{
+    BYTE encoded[5];
+    Npeek(encoded, address, ARRAYSIZEOF(encoded));
+    return Npack(encoded, ARRAYSIZEOF(encoded));
+}
+
+static BOOL AppleSDReadPathText(
+    DWORD address,
+    char output[257],
+    DWORD *consumed
+)
+{
+    BYTE encodedLength[5];
+    DWORD length;
+    DWORD dataAddress;
+    DWORD prologue = AppleSDObjectPrologue(address);
+
+    if (prologue == 0x2E48) {
+        Npeek(encodedLength, (address + 5) & 0xFFFFF, 2);
+        length = Npack(encodedLength, 2);
+        dataAddress = (address + 7) & 0xFFFFF;
+        *consumed = 7 + length * 2;
+    } else if (prologue == 0x2A2C) {
+        Npeek(encodedLength, (address + 5) & 0xFFFFF, 5);
+        length = Npack(encodedLength, 5);
+        length = length >= 5 ? (length - 5) / 2 : 0;
+        if (length > 256) {
+            length = 256;
+        }
+        dataAddress = (address + 10) & 0xFFFFF;
+        *consumed = 10 + length * 2;
+    } else {
+        return FALSE;
+    }
+
+    for (DWORD index = 0; index < length; ++index) {
+        BYTE encodedCharacter[2];
+        Npeek(
+            encodedCharacter,
+            (dataAddress + index * 2) & 0xFFFFF,
+            ARRAYSIZEOF(encodedCharacter)
+        );
+        output[index] = (char)Npack(
+            encodedCharacter, ARRAYSIZEOF(encodedCharacter)
+        );
+    }
+    output[length] = '\0';
+    return length != 0;
+}
+
+static VOID AppleSDPreparePath(VOID)
+{
+    char path[HPEMU48_SD_PATH_CAPACITY];
+    DWORD address = w.d1;
+    DWORD consumed = 0;
+    size_t pathLength = 0;
+    BOOL isList = FALSE;
+
+    path[0] = '\0';
+    w.carry = TRUE;
+    if (!hpemu48_sd_is_mounted()) {
+        return;
+    }
+
+    if (AppleSDObjectPrologue(address) == 0x2A74) {
+        isList = TRUE;
+        address = (address + 5) & 0xFFFFF;
+        consumed += 5;
+    }
+
+    for (;;) {
+        char component[257];
+        DWORD componentConsumed = 0;
+        DWORD nextPrologue;
+        BOOL isDirectory = FALSE;
+
+        if (AppleSDObjectPrologue(address) == 0x2E6D) {
+            if ((w.HST & 0x02) != 0) {
+                w.carry = FALSE;
+            }
+            break;
+        }
+        if (AppleSDObjectPrologue(address) == 0x312B) {
+            break;
+        }
+        if (!AppleSDReadPathText(
+                address, component, &componentConsumed)) {
+            break;
+        }
+
+        if (pathLength != 0) {
+            if (pathLength + 1 >= sizeof(path)) {
+                break;
+            }
+            path[pathLength++] = '/';
+        }
+        const size_t componentLength = strlen(component);
+        if (componentLength >= sizeof(path) - pathLength) {
+            break;
+        }
+        memcpy(path + pathLength, component, componentLength + 1);
+        pathLength += componentLength;
+        address = (address + componentConsumed) & 0xFFFFF;
+        consumed += componentConsumed;
+
+        if (hpemu48_sd_probe_path(path, &isDirectory) !=
+            HPEmu48SDResultOK) {
+            break;
+        }
+        nextPrologue = AppleSDObjectPrologue(address);
+
+        if (!isList) {
+            if (!isDirectory &&
+                hpemu48_sd_set_prepared_path(path) == HPEmu48SDResultOK) {
+                w.carry = FALSE;
+            }
+            break;
+        }
+        if (!isDirectory) {
+            if (nextPrologue == 0x312B &&
+                hpemu48_sd_set_prepared_path(path) == HPEmu48SDResultOK) {
+                w.carry = FALSE;
+            }
+            break;
+        }
+        if (nextPrologue == 0x312B) {
+            break;
+        }
+    }
+
+    w.d1 = (w.d1 + consumed) & 0xFFFFF;
+}
+
 /* BEEP2: preserve the native patch's timing and return semantics. */
 VOID o80B50(CHIPSET *chipset)
 {
@@ -422,6 +556,7 @@ VOID o80BExt(LPBYTE I)
         AppleSDPortTag();
         break;
     case 0x62:
+        AppleSDPreparePath();
         break;
     case 0x64:
         w.carry = hpemu48_sd_is_mounted();

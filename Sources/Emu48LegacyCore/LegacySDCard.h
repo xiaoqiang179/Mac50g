@@ -33,6 +33,7 @@ typedef struct {
     int rootFD;
     BOOL writeProtected;
     char mountPath[HPEMU48_SD_PATH_CAPACITY];
+    char preparedPath[HPEMU48_SD_PATH_CAPACITY];
 } HPEmu48SDCard;
 
 extern HPEmu48SDCard gSDCard;
@@ -52,6 +53,9 @@ int hpemu48_sd_create_card_directory(const char *path);
 /* Capacity is the containing host volume's capacity. */
 uint64_t hpemu48_sd_total_bytes(void);
 uint64_t hpemu48_sd_free_bytes(void);
+int hpemu48_sd_probe_path(const char *relativePath, BOOL *outIsDirectory);
+int hpemu48_sd_set_prepared_path(const char *relativePath);
+const char *hpemu48_sd_prepared_path(void);
 
 /*
  * File-level operations used by ACCESSSD. Relative paths are normalized and
