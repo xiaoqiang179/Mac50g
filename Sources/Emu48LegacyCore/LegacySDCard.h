@@ -56,6 +56,7 @@ uint64_t hpemu48_sd_free_bytes(void);
 int hpemu48_sd_probe_path(const char *relativePath, BOOL *outIsDirectory);
 int hpemu48_sd_set_prepared_path(const char *relativePath);
 const char *hpemu48_sd_prepared_path(void);
+int hpemu48_sd_format(void);
 
 /*
  * File-level operations used by ACCESSSD. Relative paths are normalized and

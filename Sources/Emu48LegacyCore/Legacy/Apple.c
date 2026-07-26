@@ -756,7 +756,11 @@ VOID o80BExt(LPBYTE I)
         w.carry = hpemu48_sd_is_write_protected();
         break;
     case 0x66:
-        w.carry = FALSE;
+        {
+            const int result = hpemu48_sd_format();
+            AppleSDWriteResult(w.C, result);
+            w.carry = result != HPEmu48SDResultOK;
+        }
         break;
     case 0x7F:
         w.carry = TRUE;

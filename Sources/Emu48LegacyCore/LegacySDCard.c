@@ -6,6 +6,7 @@
 
 #include "LegacySDCard.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -70,7 +71,13 @@ static int hpemu48_sd_normalize_path(
         if (componentLength == 0 ||
             (componentLength == 1 && output[componentStart] == '.') ||
             (componentLength == 2 && output[componentStart] == '.' &&
-             output[componentStart + 1] == '.')) {
+             output[componentStart + 1] == '.') ||
+            (componentLength == strlen(HPEMU48_SD_MARKER) &&
+             memcmp(
+                 output + componentStart,
+                 HPEMU48_SD_MARKER,
+                 componentLength
+             ) == 0)) {
             return HPEmu48SDResultInvalidPath;
         }
         if (character == '\0') {
@@ -317,6 +324,89 @@ int hpemu48_sd_set_prepared_path(const char *relativePath)
 const char *hpemu48_sd_prepared_path(void)
 {
     return gSDCard.preparedPath;
+}
+
+static int hpemu48_sd_empty_directory(int directoryFD, BOOL preserveMarker)
+{
+    DIR *directory = fdopendir(dup(directoryFD));
+    struct dirent *entry;
+
+    if (directory == NULL) {
+        return hpemu48_sd_result_from_errno(errno);
+    }
+    while ((entry = readdir(directory)) != NULL) {
+        struct stat status;
+        int result;
+
+        if (strcmp(entry->d_name, ".") == 0 ||
+            strcmp(entry->d_name, "..") == 0 ||
+            (preserveMarker &&
+             strcmp(entry->d_name, HPEMU48_SD_MARKER) == 0)) {
+            continue;
+        }
+        if (fstatat(
+                directoryFD,
+                entry->d_name,
+                &status,
+                AT_SYMLINK_NOFOLLOW
+            ) != 0) {
+            result = hpemu48_sd_result_from_errno(errno);
+            closedir(directory);
+            return result;
+        }
+        if (S_ISDIR(status.st_mode)) {
+            int childFD = openat(
+                directoryFD,
+                entry->d_name,
+                O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW
+            );
+            if (childFD < 0) {
+                result = hpemu48_sd_result_from_errno(errno);
+                closedir(directory);
+                return result;
+            }
+            result = hpemu48_sd_empty_directory(childFD, FALSE);
+            close(childFD);
+            if (result != HPEmu48SDResultOK) {
+                closedir(directory);
+                return result;
+            }
+            if (unlinkat(directoryFD, entry->d_name, AT_REMOVEDIR) != 0) {
+                result = hpemu48_sd_result_from_errno(errno);
+                closedir(directory);
+                return result;
+            }
+        } else if (unlinkat(directoryFD, entry->d_name, 0) != 0) {
+            result = hpemu48_sd_result_from_errno(errno);
+            closedir(directory);
+            return result;
+        }
+    }
+    closedir(directory);
+    return HPEmu48SDResultOK;
+}
+
+int hpemu48_sd_format(void)
+{
+    struct stat markerStatus;
+
+    if (!hpemu48_sd_is_mounted()) {
+        return HPEmu48SDResultNoCard;
+    }
+    if (hpemu48_sd_is_write_protected()) {
+        return HPEmu48SDResultReadOnly;
+    }
+    if (fstatat(
+            gSDCard.rootFD,
+            HPEMU48_SD_MARKER,
+            &markerStatus,
+            AT_SYMLINK_NOFOLLOW
+        ) != 0 ||
+        !S_ISREG(markerStatus.st_mode)) {
+        return HPEmu48SDResultInvalidPath;
+    }
+    memset(gSDCard.preparedPath, 0, sizeof(gSDCard.preparedPath));
+    return hpemu48_sd_empty_directory(gSDCard.rootFD, TRUE);
 }
 
 int hpemu48_sd_stat_file(const char *relativePath, uint64_t *outSize)
