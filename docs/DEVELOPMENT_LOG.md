@@ -4251,3 +4251,35 @@ macOS keyCode：
 
 - ROM 已可识别 HOME、RAM、ERAM、FLASH 和 SD 端口标签；完整路径仍需
   `0x62` 将后续 RPL 名称对象写入路径缓冲区，尚未在本切片接通文件 I/O。
+
+## 2026-07-26 — 记录 0114 — 恢复 SD RPL 对象路径探测
+
+目的：
+
+- 恢复 BUSCC `0x62` 从 D1 解析 RPL 名称/路径对象、逐级探测宿主卡目录并准备
+  ACCESSSD 路径的行为。
+- 对 `0x306A0` helper 再做一次定点反编译，把名称长度、String size、List
+  终止和失败时 D1 消费从概略结论收紧为可测试规则。
+
+实现：
+
+- 支持 `0x2E48` Global Name、`0x2A2C` String、`0x2A74` List 和
+  `0x312B` 终止对象；String 按 `(size - 5) / 2` 取字符并遵守 256 字节上限。
+- 单名称必须命中普通文件；List 逐级要求中间组件为目录、末组件为普通文件，成功
+  时 D1 停在终止 prologue 前；无卡不消费 D1，缺失文件则保留已经消费的对象长度。
+- 后端新增不跟随符号链接的目录/文件 probe 和已准备路径槽，供下一切片
+  `ACCESSSD P=3/5/12` 共用。
+- 新增四项确定性测试，覆盖 Global Name、混合 Name/String 的嵌套 List、缺失
+  文件和无卡输入。
+
+验证：
+
+- Ghidra Headless 对 `0x306A0`、`0x30EE4` 的定点反编译成功，确认 helper 参数、
+  `stat/chdir` 分支、return 0/1/2 和 D1 更新位置。
+- `swift test --filter LegacySDCardTests` 通过：13 项，0 失败。
+
+结果与限制：
+
+- ROM 已能把现有 Port 3 文件的 RPL 路径稳定转换为受约束宿主相对路径；Local
+  Name 仅保留 ARM handler 的 HST 特殊成功语义，尚不作为文件路径。
+- 文件内容尚未搬入/搬出 Saturn 临时对象；该闭环由下一切片的 ACCESSSD 完成。

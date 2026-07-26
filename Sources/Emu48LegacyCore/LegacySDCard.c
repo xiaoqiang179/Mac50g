@@ -161,6 +161,7 @@ void hpemu48_sd_init(void)
     gSDCard.rootFD = -1;
     gSDCard.writeProtected = FALSE;
     memset(gSDCard.mountPath, 0, sizeof(gSDCard.mountPath));
+    memset(gSDCard.preparedPath, 0, sizeof(gSDCard.preparedPath));
 }
 
 void hpemu48_sd_deinit(void)
@@ -263,6 +264,59 @@ uint64_t hpemu48_sd_free_bytes(void)
         return 0;
     }
     return (uint64_t)statistics.f_bavail * statistics.f_frsize;
+}
+
+int hpemu48_sd_probe_path(const char *relativePath, BOOL *outIsDirectory)
+{
+    struct stat status;
+    char leaf[HPEMU48_SD_PATH_CAPACITY];
+    int parentFD;
+    int result;
+
+    if (outIsDirectory == NULL) {
+        return HPEmu48SDResultInvalidPath;
+    }
+    result = hpemu48_sd_open_parent(
+        relativePath, FALSE, &parentFD, leaf
+    );
+    if (result != HPEmu48SDResultOK) {
+        return result;
+    }
+    if (fstatat(parentFD, leaf, &status, AT_SYMLINK_NOFOLLOW) != 0) {
+        result = hpemu48_sd_result_from_errno(errno);
+    } else if (S_ISDIR(status.st_mode)) {
+        *outIsDirectory = TRUE;
+        result = HPEmu48SDResultOK;
+    } else if (S_ISREG(status.st_mode)) {
+        *outIsDirectory = FALSE;
+        result = HPEmu48SDResultOK;
+    } else {
+        result = HPEmu48SDResultInvalidPath;
+    }
+    close(parentFD);
+    return result;
+}
+
+int hpemu48_sd_set_prepared_path(const char *relativePath)
+{
+    char normalized[HPEMU48_SD_PATH_CAPACITY];
+    const int result = hpemu48_sd_normalize_path(relativePath, normalized);
+
+    if (result != HPEmu48SDResultOK) {
+        return result;
+    }
+    snprintf(
+        gSDCard.preparedPath,
+        sizeof(gSDCard.preparedPath),
+        "%s",
+        normalized
+    );
+    return HPEmu48SDResultOK;
+}
+
+const char *hpemu48_sd_prepared_path(void)
+{
+    return gSDCard.preparedPath;
 }
 
 int hpemu48_sd_stat_file(const char *relativePath, uint64_t *outSize)
