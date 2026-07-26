@@ -4,6 +4,7 @@ import Mac50gHost
 @MainActor
 final class CalculatorWindowController: NSWindowController {
     private let calculatorViewController: CalculatorViewController
+    private let sdCardManager = SDCardManager()
     private var registerInspectorWindowController: RegisterInspectorWindowController?
     private var latestRuntimeStatus: EmulatorRuntimeStatus?
     private var latestRuntimeSequence: UInt64 = 0
@@ -83,6 +84,68 @@ final class CalculatorWindowController: NSWindowController {
 
     func loadKML(at url: URL) {
         calculatorViewController.loadKML(at: url)
+    }
+
+    // MARK: SD Card
+
+    /// Present an open panel, then mount the chosen directory as Port 3.
+    func chooseAndInsertSDCard() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.title = "Insert SD Card Folder"
+        panel.message = "Choose a folder to expose as HP 50g Port 3."
+        panel.begin { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor [weak self] in
+                self?.insertSDCard(at: url)
+            }
+        }
+    }
+
+    func insertSDCard(at url: URL) {
+        guard sdCardManager.mountDirectory(at: url) else {
+            presentSDCardError(sdCardManager.errorMessage ?? "Unknown error.")
+            return
+        }
+    }
+
+    /// Present a save panel, create a dedicated card directory, then mount it.
+    func chooseAndCreateSDCard() {
+        let panel = NSSavePanel()
+        panel.title = "New SD Card Folder"
+        panel.message = "Choose a location and name for the new virtual SD card."
+        panel.nameFieldStringValue = "HP50g SD Card"
+        panel.begin { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor [weak self] in
+                self?.createSDCard(at: url)
+            }
+        }
+    }
+
+    func createSDCard(at url: URL) {
+        guard sdCardManager.createDirectory(at: url) else {
+            presentSDCardError(
+                sdCardManager.errorMessage ?? "Failed to create SD card folder."
+            )
+            return
+        }
+        insertSDCard(at: url)
+    }
+
+    func ejectSDCard() {
+        sdCardManager.unmount()
+    }
+
+    private func presentSDCardError(_ message: String) {
+        let alert = NSAlert()
+        alert.messageText = "SD Card Error"
+        alert.informativeText = message
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "OK")
+        alert.beginSheetModal(for: window!)
     }
 
     func stopEmulation() {

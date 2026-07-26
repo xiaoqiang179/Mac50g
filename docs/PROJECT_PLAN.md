@@ -264,7 +264,7 @@ Emu48 全部用户功能、设备行为、调试工具、Win32 替代方案及�
     64 位 ALU、RPL/内存、display、audio/network 和 Flash 分组机械移植；
     `0x10` OFF 的 CPU/WKE 判定及 worker Timer 睡眠推进与唤醒均已接通，任何
     未接宿主能力继续计入运行正确性阻塞。上游明确的 KEYDN/doslow/time/native/
-    remote/SD/data-streamer/ARM 兼容 no-op 及 `0x57`、`0x64/66`、`0x7F` 的
+    remote/data-streamer/ARM 兼容 no-op 及 `0x57`、`0x66`、`0x7F` 的
     状态副作用也已按原版接通；display 分组的 `0x30/31/32/34/35` 已恢复
     d0 page、刷新命令消费及 11 位 offset 往返，未知 selector 仍保持净 PC+3 回退。
     Q 型 `81B1` 与 BUSCC `0x00` 调用的 RPL2/LOOP2 已移除空桩并恢复 D0→A→PC
@@ -278,6 +278,8 @@ Emu48 全部用户功能、设备行为、调试工具、Win32 替代方案及�
     AVMEM、返回栈上移、link 字段和 no-GC 失败语义。仍待迁移其他纯 CPU、
     audio/network 和 Flash 分组。`0x40` 基础内存配置也已复用 Legacy MemoryBus
     的 `Reset/Config`，恢复 I/O `0x00100` 与 256KB P0 `0x80000` 原生布局。
+    SD 已另起文件级 ABI 迁移：首切片用受约束宿主目录实现 Port 3 挂载、弹出、
+    容量、`0x64` 卡检测和 `0x65` 写保护；对象路径和 ACCESSSD 仍继续推进。
 15. **已完成：** `OUT=C` 外设桥首切片。已接通确定性 OR[11] 音频边沿队列、
     9 行键盘矩阵/ON 键扫描和外设状态快照；worker 已有锁保护输入 mailbox 和
     50ms 最短按键保持，AppKit 已接入数字、四则、Enter、小数点和 Esc→ON 的

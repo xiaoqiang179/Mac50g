@@ -242,6 +242,36 @@ HPEmu48LegacyStatus hpemu48_legacy_probe_write_memory(
     size_t count
 );
 
+/* ── SD card directory management ─────────────────────── */
+
+/*
+ * Mount an existing host directory as the virtual SD card. Only one
+ * directory may be mounted at a time.
+ */
+HPEmu48LegacyStatus hpemu48_legacy_sd_mount(const char *path);
+
+/* Unmount the currently mounted SD card directory (idempotent). */
+HPEmu48LegacyStatus hpemu48_legacy_sd_unmount(void);
+
+/* Returns non-zero when a card directory is mounted. */
+uint8_t hpemu48_legacy_sd_is_mounted(void);
+
+/*
+ * Query the containing host volume's capacity.
+ * Returns HPEmu48LegacyStatusOK on success, InvalidArgument if either
+ * pointer is NULL, or ROMNotLoaded if no directory is mounted.
+ */
+HPEmu48LegacyStatus hpemu48_legacy_sd_get_info(
+    uint64_t *outTotalBytes,
+    uint64_t *outTotalSectors
+);
+
+/*
+ * Create a dedicated virtual-card directory at `path`. The directory must
+ * not already exist.
+ */
+HPEmu48LegacyStatus hpemu48_legacy_sd_create_directory(const char *path);
+
 #ifdef __cplusplus
 }
 #endif

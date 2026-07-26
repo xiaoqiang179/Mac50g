@@ -12,6 +12,7 @@
  */
 #include "../Emu48LegacyCompat.h"
 #include "../LegacyRPL.h"
+#include "../LegacySDCard.h"
 #include "Opcodes.h"
 #include "Apple.h"
 #include "IO.h"
@@ -324,8 +325,16 @@ VOID o80BExt(LPBYTE I)
     case 0x2C:
         w.carry = cCurrentRomType == 'Q';
         break;
+    case 0x2D:
+        /* Saturnator / SD-capable hardware present */
+        w.carry = TRUE;
+        break;
     case 0x2E:
         w.carry = nCurrentClass == 50;
+        break;
+    case 0x2F:
+        /* SD card slot available (HP 50g always has one) */
+        w.carry = TRUE;
         break;
     case 0x30:
         w.d0address = Npack(w.C, 5) >> 12;
@@ -364,8 +373,14 @@ VOID o80BExt(LPBYTE I)
         break;
     case 0x60:
     case 0x61:
+    case 0x62:
         break;
     case 0x64:
+        w.carry = hpemu48_sd_is_mounted();
+        break;
+    case 0x65:
+        w.carry = hpemu48_sd_is_write_protected();
+        break;
     case 0x66:
         w.carry = FALSE;
         break;
