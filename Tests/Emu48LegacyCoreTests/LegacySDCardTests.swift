@@ -528,6 +528,63 @@ final class LegacySDCardTests: XCTestCase {
         XCTAssertEqual(state.nibblePointer, 0)
     }
 
+    func testBUSCCFormatClearsOnlyDedicatedCardDirectory() throws {
+        let cardPath = temporaryCardPath
+        let rootURL = URL(fileURLWithPath: cardPath)
+        let nestedURL = rootURL.appendingPathComponent("DIR")
+        defer { try? FileManager.default.removeItem(atPath: cardPath) }
+        XCTAssertTrue(createCard(at: cardPath))
+        try FileManager.default.createDirectory(
+            at: nestedURL,
+            withIntermediateDirectories: false
+        )
+        try Data([1]).write(to: rootURL.appendingPathComponent("ROOT"))
+        try Data([2]).write(to: nestedURL.appendingPathComponent("NESTED"))
+        configureQSystemRAM()
+        XCTAssertTrue(mountCard(at: cardPath))
+
+        let state = execute([8, 0, 0xB, 6, 6])
+        let remaining = try FileManager.default.contentsOfDirectory(
+            atPath: cardPath
+        )
+
+        XCTAssertEqual(remaining, [".mac50g-sd-card"])
+        XCTAssertEqual(registerValue(state.registerC) & 0xFFFF_FFFF, 0)
+        XCTAssertEqual(state.carry, 0)
+    }
+
+    func testBUSCCFormatRefusesUnmarkedMountedDirectory() throws {
+        let cardPath = temporaryCardPath
+        let fileURL = URL(fileURLWithPath: cardPath)
+            .appendingPathComponent("KEEP")
+        defer { try? FileManager.default.removeItem(atPath: cardPath) }
+        try FileManager.default.createDirectory(
+            atPath: cardPath,
+            withIntermediateDirectories: false
+        )
+        try Data([3]).write(to: fileURL)
+        configureQSystemRAM()
+        XCTAssertTrue(mountCard(at: cardPath))
+
+        let state = execute([8, 0, 0xB, 6, 6])
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL.path))
+        XCTAssertNotEqual(registerValue(state.registerC) & 0xFFFF_FFFF, 0)
+        XCTAssertEqual(state.carry, 1)
+    }
+
+    func testBUSCCFormatReportsNoCard() {
+        configureQSystemRAM()
+
+        let state = execute([8, 0, 0xB, 6, 6])
+
+        XCTAssertEqual(
+            registerValue(state.registerC) & 0xFFFF_FFFF,
+            UInt64(UInt32(bitPattern: -200))
+        )
+        XCTAssertEqual(state.carry, 1)
+    }
+
     func testCreateDirectoryRejectsExistingPathAndNull() throws {
         let path = temporaryCardPath
         defer { try? FileManager.default.removeItem(atPath: path) }
