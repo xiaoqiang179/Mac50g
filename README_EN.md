@@ -42,9 +42,9 @@ Include, button scripts, Scancode, LCD, annunciator, transparency, and scaling
 rules. The emulation kernel currently only supports the `Q` model (HP 50g);
 KML files for other models will parse but the app will refuse to run them.
 
-The Emu48 sources and local ROMs under `emu48/` are reference inputs. The
-initial macOS target does not compile these Windows source files directly;
-ROMs, Windows binaries, and archives are excluded from Git.
+The Emu48 sources, ROMs, and tools under `emu48/` are local reference inputs.
+The macOS target does not compile these Windows source files directly; the
+entire directory is ignored by Git and excluded from release artifacts.
 
 ## Commit Conventions
 

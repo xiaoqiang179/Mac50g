@@ -73,9 +73,8 @@ display-on、对比度、annunciator 位、发布序号和 `#`/`.` 像素行；�
 的 LCD 帧，再让所有 dump 使用同一快照；调试会话不恢复或保存正式状态且禁用音频。
 dump 本身不暂停或改写 CPU、MMU、IO、Timer 与显示状态。
 
-`emu48/` 下的 Emu48 源码和本地 ROM 是参考输入。初始 macOS target
-不会直接编译这些 Windows 源文件；ROM、Windows 二进制文件和压缩包也不会
-纳入 Git。
+`emu48/` 下的 Emu48 源码、ROM 和工具只作为本地参考输入。macOS target
+不会直接编译这些 Windows 源文件，整个目录均由 Git 忽略且不进入发布制品。
 
 ## Git 提交规范
 
