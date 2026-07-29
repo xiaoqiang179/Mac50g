@@ -4509,3 +4509,36 @@ macOS keyCode：
 - 当前已有独立、可重放的 HP82240B 协议/纸带事实核心，但尚未由 `Emu48Worker`
   排空 Redeye 队列，应用内也没有打印机窗口，所以还未形成真实 ROM 到可见纸带闭环。
 - `.bin` 自动恢复、AppKit 纸带、PNG/PDF、剪贴板与系统打印仍属于后续切片。
+
+## 2026-07-29 — 记录 0121 — 提升应用级共享模拟器会话
+
+目的：
+
+- 完成阶段 6A 的生命周期前置重构，确保后续计算器窗口和打印机窗口共享同一个
+  `EmulatorSession` 与 worker，而不是由各窗口隐式创建核心实例。
+- 把停止模拟、保存机器状态和调试退出的责任收敛到应用级所有者。
+
+实现：
+
+- `AppDelegate` 在解析调试参数后创建唯一 `EmulatorSession`，按调试模式统一决定
+  持久化和音频开关，并同时持有会话与计算器窗口控制器。
+- `CalculatorWindowController` 和 `CalculatorViewController` 构造器改为必须显式
+  注入会话，删除两层控制器的隐式会话创建和 `stopEmulation` 转发。
+- 应用退出和调试命令结束直接由 `AppDelegate` 停止共享会话；现有 ROM/KML、
+  键盘、LCD、音频、设置和寄存器检查路径继续通过同一注入实例。
+- 更新 HP82240B 集成方案、项目计划、迁移盘点和开发日志。
+
+验证：
+
+- CodeGraph 构造流确认唯一创建点为 `AppDelegate`，再依次注入
+  `CalculatorWindowController` 与 `CalculatorViewController`；退出与调试结束均
+  直接调用同一应用级会话。
+- `swift build --product Mac50g` 通过。
+- 完整 `swift test` 通过：185 项 XCTest 与 5 项 Swift Testing，0 失败。
+- `./script/build_and_run.sh --verify` 通过 AppKit 构建、启动和存活检查；
+  `codegraph sync .` 完成。
+
+结果与限制：
+
+- 共享生命周期边界已经建立，后续打印机窗口无需接触全局 `Chipset` 或另建 worker。
+- 本切片只重构所有权，尚未把 Redeye 字节队列送入 `HP82240Core`，也没有新增窗口。

@@ -13,11 +13,8 @@ final class CalculatorViewController: NSViewController {
     var onSkinChange: ((Emu48KMLSize, String) -> Void)?
     var onRuntimeStatus: ((EmulatorRuntimeStatus) -> Void)?
 
-    init(isDebugSession: Bool = false) {
-        session = EmulatorSession(
-            persistenceEnabled: !isDebugSession,
-            audioEnabled: !isDebugSession
-        )
+    init(session: EmulatorSession) {
+        self.session = session
         lcdView = LCDView(pixelWidth: 131, pixelHeight: 80)
 
         super.init(nibName: nil, bundle: nil)
@@ -261,10 +258,6 @@ final class CalculatorViewController: NSViewController {
 
     func setAudioEnabled(_ enabled: Bool) {
         session.setAudioEnabled(enabled)
-    }
-
-    func stopEmulation() {
-        session.stop()
     }
 
     func enqueueDebugKeyTap(_ key: HP50gKey) -> UInt64 {

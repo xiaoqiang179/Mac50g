@@ -151,9 +151,10 @@ size_t hpemu48_legacy_drain_printer_bytes(
 
 ### 4.3 `EmulatorSession`：宿主协调
 
-当前 `CalculatorViewController` 私有创建 `EmulatorSession`。集成时应先把会话提升为
-应用级共享所有权，由 `AppDelegate` 或独立 application coordinator 创建，再注入
-计算器窗口和打印机窗口。
+`EmulatorSession` 已提升为 `AppDelegate` 的应用级共享所有权，并显式注入
+`CalculatorWindowController` 与 `CalculatorViewController`；控制器不再自行创建或
+停止会话。后续打印机窗口复用同一会话，应用退出和调试命令结束统一由
+`AppDelegate` 停止 worker 与保存状态。
 
 `Emu48Worker` 继续拥有核心执行队列，并增加：
 
@@ -242,7 +243,7 @@ Redeye 的 `nFrame`、`dwData` 和 `nStart` 属于计算器设备状态。长期
    - `LCR/LBR`、纠错、LSRQ、中断、队列 C ABI 和核心单元测试。
 3. **已完成：** `feat(printer): 移植 HP82240B 无界面协议核心`
    - C++ target、许可声明、字模、协议/光栅金丝雀测试。
-4. `refactor(app): 共享模拟器与打印机会话`
+4. **已完成：** `refactor(app): 共享模拟器与打印机会话`
    - 会话所有权注入和生命周期，不在同一提交引入窗口 UI。
 5. `feat(printer): 接通核心打印数据管线`
    - worker drain、命令 mailbox、纸带更新和溢出诊断。
