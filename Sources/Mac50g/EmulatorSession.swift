@@ -100,6 +100,9 @@ final class EmulatorSession {
     private let stateStore: MachineStateStore?
     private var generation: UInt64 = 0
     private var loadedROMData: Data?
+    private var latestPrinterSnapshot: HP82240PrinterSnapshot?
+    private var printerStatusHandler:
+        (@MainActor (HP82240PrinterSnapshot) -> Void)?
 
     /// Set the emulation speed multiplier.
     /// - Parameter multiplier: 1.0 = real HP 50g speed; 2.0 = double speed, etc.
@@ -118,6 +121,31 @@ final class EmulatorSession {
         worker.setAudioEnabled(enabled)
     }
 
+    func setPrinterStatusHandler(
+        _ handler: (@MainActor (HP82240PrinterSnapshot) -> Void)?
+    ) {
+        printerStatusHandler = handler
+        if let latestPrinterSnapshot {
+            handler?(latestPrinterSnapshot)
+        }
+    }
+
+    func setPrinterPower(_ poweredOn: Bool) {
+        worker.enqueuePrinterPower(poweredOn)
+    }
+
+    func advancePrinterPaper() {
+        worker.enqueuePrinterAdvance()
+    }
+
+    func clearPrinterPaper() {
+        worker.enqueuePrinterClear()
+    }
+
+    func replacePrinterRawData(_ data: Data) {
+        worker.enqueuePrinterRawDataReplacement(data)
+    }
+
     init(persistenceEnabled: Bool = true, audioEnabled: Bool = true) {
         worker = Emu48Worker(audioEnabled: audioEnabled)
         if persistenceEnabled {
@@ -131,6 +159,13 @@ final class EmulatorSession {
             }
         } else {
             stateStore = nil
+        }
+        worker.setPrinterPublisher { [weak self] snapshot in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                latestPrinterSnapshot = snapshot
+                printerStatusHandler?(snapshot)
+            }
         }
     }
 
@@ -312,10 +347,12 @@ private final class Emu48Worker: @unchecked Sendable {
     private let stateLock = NSLock()
     private let inputMailbox = KeyboardInputMailbox()
     private let beeperAudio: BeeperAudioOutput?
+    private let printerPipeline: HP82240PrinterPipeline?
     private var beeperActivity = BeeperActivityTracker()
     private var audioEdges = [HPEmu48LegacyAudioEdge](repeating: .init(), count: 64)
     private var tones = [HPEmu48LegacyTone](repeating: .init(), count: 16)
     private var runToken: UInt64 = 0
+    private var runLoopActive = false
     private var pressedAt: [EmulatorInputKey: TimeInterval] = [:]
     private var deferredReleases: [EmulatorInputKey: TimeInterval] = [:]
     private var pendingTaps: [KeyboardTap] = []
@@ -326,9 +363,16 @@ private final class Emu48Worker: @unchecked Sendable {
     private var lastLCDDisplayOn = false
     private var lastAnnunciators: UInt8 = 0
     private var speedMultiplier: Double = 1.0
+    private var printerPublisher:
+        (@Sendable (HP82240PrinterSnapshot) -> Void)?
+    private var lastPrinterPublicationKey: PrinterPublicationKey?
 
     init(audioEnabled: Bool) {
         beeperAudio = audioEnabled ? BeeperAudioOutput() : nil
+        printerPipeline = HP82240PrinterPipeline()
+        if printerPipeline == nil {
+            emulatorLogger.error("HP82240 printer core allocation failed")
+        }
         queue.setSpecific(key: queueKey, value: 1)
     }
 
@@ -392,6 +436,7 @@ private final class Emu48Worker: @unchecked Sendable {
         stop()
         let token = stateLock.withLock {
             runToken &+= 1
+            runLoopActive = true
             return runToken
         }
         queue.async { [weak self] in
@@ -402,6 +447,7 @@ private final class Emu48Worker: @unchecked Sendable {
     func stop() {
         stateLock.withLock { runToken &+= 1 }
         performSynchronously {
+            processPrinterPipeline()
             cancelAllTaps()
             releaseAllAppliedKeys()
             inputMailbox.removeAll()
@@ -469,10 +515,45 @@ private final class Emu48Worker: @unchecked Sendable {
         }
     }
 
+    func setPrinterPublisher(
+        _ publish: @escaping @Sendable (HP82240PrinterSnapshot) -> Void
+    ) {
+        stateLock.withLock {
+            printerPublisher = publish
+        }
+        queue.async { [weak self] in
+            self?.processPrinterPipeline(forcePublication: true)
+        }
+    }
+
+    func enqueuePrinterPower(_ poweredOn: Bool) {
+        printerPipeline?.enqueuePower(poweredOn)
+        schedulePrinterProcessing()
+    }
+
+    func enqueuePrinterAdvance() {
+        printerPipeline?.enqueueAdvance()
+        schedulePrinterProcessing()
+    }
+
+    func enqueuePrinterClear() {
+        printerPipeline?.enqueueClear()
+        schedulePrinterProcessing()
+    }
+
+    func enqueuePrinterRawDataReplacement(_ data: Data) {
+        printerPipeline?.enqueueRawDataReplacement(data)
+        schedulePrinterProcessing()
+    }
+
     private func run(
         token: UInt64,
         publish: @escaping @Sendable (EmulatorRuntimeStatus) -> Void
     ) {
+        defer {
+            stateLock.withLock { runLoopActive = false }
+            processPrinterPipeline()
+        }
         var executedInstructions: UInt64 = 0
         var state = HPEmu48LegacyProbeState()
         hpemu48_legacy_probe_copy_state(&state)
@@ -490,6 +571,7 @@ private final class Emu48Worker: @unchecked Sendable {
         )
 
         while isActive(token) {
+            processPrinterPipeline()
             drainKeyboardInput(at: ProcessInfo.processInfo.systemUptime)
             if sleeping {
                 let now = ProcessInfo.processInfo.systemUptime
@@ -669,6 +751,39 @@ private final class Emu48Worker: @unchecked Sendable {
 
     private func isActive(_ token: UInt64) -> Bool {
         stateLock.withLock { runToken == token }
+    }
+
+    private func schedulePrinterProcessing() {
+        let shouldSchedule = stateLock.withLock { !runLoopActive }
+        guard shouldSchedule else { return }
+        queue.async { [weak self] in
+            self?.processPrinterPipeline()
+        }
+    }
+
+    private func processPrinterPipeline(forcePublication: Bool = false) {
+        guard let printerPipeline else { return }
+        printerPipeline.processPendingInput()
+        let snapshot = printerPipeline.takeSnapshot()
+        let key = PrinterPublicationKey(snapshot: snapshot)
+        if key.transportDroppedByteCount >
+            (lastPrinterPublicationKey?.transportDroppedByteCount ?? 0) {
+            emulatorLogger.error(
+                "printer transport dropped bytes=\\(key.transportDroppedByteCount, privacy: .public)"
+            )
+        }
+        if let failureCode = key.failureCode,
+           failureCode != lastPrinterPublicationKey?.failureCode {
+            emulatorLogger.error(
+                "printer pipeline failed status=\\(failureCode, privacy: .public)"
+            )
+        }
+        guard forcePublication || key != lastPrinterPublicationKey else {
+            return
+        }
+        lastPrinterPublicationKey = key
+        let publisher = stateLock.withLock { printerPublisher }
+        publisher?(snapshot)
     }
 
     private func performSynchronously<Result>(_ operation: () -> Result) -> Result {
@@ -869,6 +984,26 @@ private final class Emu48Worker: @unchecked Sendable {
             lastAnnunciators = display.annunciators
         }
         return status == HPEmu48LegacyStatusOK ? pixels : nil
+    }
+}
+
+private struct PrinterPublicationKey: Equatable {
+    let generation: UInt64
+    let transportQueuedByteCount: UInt32
+    let transportDroppedByteCount: UInt64
+    let correctedByteCount: UInt64
+    let errorByteCount: UInt64
+    let lastInputCycle: UInt64
+    let failureCode: Int32?
+
+    init(snapshot: HP82240PrinterSnapshot) {
+        generation = snapshot.generation
+        transportQueuedByteCount = snapshot.transportQueuedByteCount
+        transportDroppedByteCount = snapshot.transportDroppedByteCount
+        correctedByteCount = snapshot.correctedByteCount
+        errorByteCount = snapshot.errorByteCount
+        lastInputCycle = snapshot.lastInputCycle
+        failureCode = snapshot.failureCode
     }
 }
 
