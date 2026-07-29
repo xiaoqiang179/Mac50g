@@ -7,6 +7,7 @@
 #include "Emu48LegacyCompat.h"
 #include "Emu48LegacyCore.h"
 #include "LegacyFlash.h"
+#include "LegacyRedeye.h"
 #include "LegacySDCard.h"
 #include "Legacy/IO.h"
 #include "Legacy/Opcodes.h"
@@ -422,6 +423,7 @@ HPEmu48LegacyStatus hpemu48_legacy_restore_storage_snapshot(
     gPort1 = restoredPort1;
     gPort2 = restoredPort2;
     Chipset = restoredChipset;
+    hpemu48_legacy_redeye_reset();
     hpemu48_legacy_flash_init(gROM, gROMNibbleCount);
     bInterrupt = Chipset.SoftInt;
     hpemu48_legacy_timers_resume_from_snapshot();

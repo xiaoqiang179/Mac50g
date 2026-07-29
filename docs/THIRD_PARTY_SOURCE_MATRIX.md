@@ -45,9 +45,10 @@ Carlier、Christoph Gießelink 及其他贡献者开发，并以 GPL 第 2 版�
 | `Sources/Emu48LegacyCore/LegacyRPL.h` | 无单一对应文件；接口语义来自 `RPL.C` | 项目内部 RPL helper 接口，不是上游头文件复制，也不扩展公开 C ABI | 编译进应用；文件头已标 GPL-2.0-or-later |
 | `Sources/Emu48LegacyCore/LegacyMemoryBus.c` | 主要为 `MOPS.C`，辅助参考 `FILES.C`、`DISPLAY.C` | 按上游 MMU、I/O、ROM bank、配置和 LCD 寄存器行为重写；ROM 导入、存储快照、事务恢复、probe 和 step ABI 为项目实现 | 编译进应用；混合文件，不能描述为单个上游文件的机械复制 |
 | `Sources/Emu48LegacyCore/LegacyTimerIO.c` | `TIMER.C`、`MOPS.C`，时序参考 `ENGINE.C` | 按上游 Timer/SRQ/WKE 和 I/O 副作用确定性重写；以 cycle delta 取代 Win32 timer/thread | 编译进应用；含项目快照与 probe 接口 |
+| `Sources/Emu48LegacyCore/LegacyRedeye.c`、`LegacyRedeye.h` | Christoph Gießelink 的 `REDEYE.C`，I/O 副作用另见 `MOPS.C` | 机械迁移 Redeye 起始模式、半比特解码、纠错掩码和错误字符；把静态局部状态改为显式可复位状态，并增加有界队列、cycle/纠错诊断和 drain C ABI | 编译进应用；保留上游作者、来源和 GPL-2.0-or-later 标识 |
 | `Sources/Emu48LegacyCore/LegacyPlatformProbe.c` | `ENGINE.C`、`KEYBOARD.C`、`SOUND.C`，全局声明另见 `FILES.C`、`MOPS.C` | 项目宿主适配；键盘扫描、KDN 和部分音调入口沿用上游行为，事件队列、pthread 保护、状态快照和 drain ABI 为项目实现 | 编译进应用；按混合来源保守记录 |
 | `Sources/Emu48LegacyCore/Emu48LegacyCompat.h` | 主要参考 `EMU48.H` | 项目编译兼容层；替代 Win32 类型/PCH，汇总上游全局和函数声明 | 编译进应用；不是单一上游文件复制 |
-| `Sources/Emu48LegacyCore/include/Emu48LegacyCore.h` | 无单一对应文件；状态字段参考 `Types.h`、`IO.h` 和设备状态 | 项目公开 C ABI；定义所有权、状态码、ROM、step、键盘、音频、LCD、存储和观察边界 | 编译进应用；项目接口 |
+| `Sources/Emu48LegacyCore/include/Emu48LegacyCore.h` | 无单一对应文件；状态字段参考 `Types.h`、`IO.h` 和设备状态 | 项目公开 C ABI；定义所有权、状态码、ROM、step、键盘、音频、打印传输、LCD、存储和观察边界 | 编译进应用；项目接口 |
 
 ## 3. 其他已跟踪的来源
 

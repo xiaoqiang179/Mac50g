@@ -128,6 +128,33 @@ typedef struct HPEmu48LegacyTone {
     uint32_t durationMilliseconds;
 } HPEmu48LegacyTone;
 
+typedef enum HPEmu48LegacyPrinterDecodeStatus {
+    HPEmu48LegacyPrinterDecodeStatusValid = 0,
+    HPEmu48LegacyPrinterDecodeStatusCorrected = 1,
+    HPEmu48LegacyPrinterDecodeStatusError = 2
+} HPEmu48LegacyPrinterDecodeStatus;
+
+typedef struct HPEmu48LegacyPrinterByte {
+    uint64_t cycles;
+    uint8_t value;
+    uint8_t decodeStatus;
+    uint8_t missedBitCount;
+    uint8_t reserved[5];
+} HPEmu48LegacyPrinterByte;
+
+typedef struct HPEmu48LegacyPrinterTransportState {
+    uint64_t droppedByteCount;
+    uint32_t halfBitData;
+    uint32_t queuedByteCount;
+    uint8_t frameHalfBitCount;
+    uint8_t frameStarted;
+    uint8_t ledControl;
+    uint8_t ledBuffer;
+    uint8_t ledServiceRequest;
+    uint8_t softwareInterrupt;
+    uint8_t reserved[2];
+} HPEmu48LegacyPrinterTransportState;
+
 typedef struct HPEmu48LegacyTimerState {
     uint64_t cycles;
     uint64_t timer1PhaseMilliCycles;
@@ -200,6 +227,13 @@ size_t hpemu48_legacy_drain_audio_edges(
 size_t hpemu48_legacy_drain_tones(
     HPEmu48LegacyTone *tones,
     size_t capacity
+);
+size_t hpemu48_legacy_drain_printer_bytes(
+    HPEmu48LegacyPrinterByte *bytes,
+    size_t capacity
+);
+void hpemu48_legacy_copy_printer_transport_state(
+    HPEmu48LegacyPrinterTransportState *state
 );
 void hpemu48_legacy_copy_timer_state(HPEmu48LegacyTimerState *state);
 HPEmu48LegacyStatus hpemu48_legacy_copy_lcd_frame(

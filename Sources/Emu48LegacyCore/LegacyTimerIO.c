@@ -6,6 +6,7 @@
 
 #include "Emu48LegacyCompat.h"
 #include "Emu48LegacyCore.h"
+#include "LegacyRedeye.h"
 #include "Legacy/IO.h"
 
 enum {
@@ -212,6 +213,11 @@ void ReadIO(BYTE *destination, DWORD offset, DWORD count, BOOL update) {
                 (Chipset.IORam[CARDCTL] & ECDT) != 0
                     ? Chipset.cards_status
                     : 0;
+        } else if (current == LCR) {
+            destination[index] =
+                Chipset.IORam[current] & (LED | ELBE);
+        } else if (current == LBR) {
+            destination[index] = Chipset.IORam[current] & LBO;
         } else if (current == TIMER1_CTRL) {
             (void)ReadT1();
             destination[index] = Chipset.IORam[current];
@@ -267,6 +273,20 @@ void WriteIO(BYTE *source, DWORD offset, DWORD count) {
                 }
             }
             Chipset.IORam[current] = cardControl;
+        } else if (current == LCR) {
+            if (((value ^ Chipset.IORam[current]) & ELBE) != 0) {
+                const BOOL ledServiceRequest =
+                    (value & (ELBE | LBF)) == ELBE;
+                IOBit(SRQ2, LSRQ, ledServiceRequest);
+                if (ledServiceRequest) {
+                    Chipset.SoftInt = TRUE;
+                    bInterrupt = TRUE;
+                }
+            }
+            Chipset.IORam[current] = value;
+        } else if (current == LBR) {
+            hpemu48_legacy_redeye_write(value & LBO);
+            Chipset.IORam[current] = value & LBO;
         } else if (current == TIMER1_CTRL) {
             Chipset.IORam[current] = value;
             (void)ReadT1();

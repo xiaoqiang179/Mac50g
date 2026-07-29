@@ -36,6 +36,7 @@ typedef BYTE *LPBYTE;
 extern CHIPSET Chipset;
 extern BOOL bInterrupt;
 extern BYTE cCurrentRomType;
+extern UINT nCurrentClass;
 extern LPBYTE RMap[256];
 extern DWORD dwT2Cycles;
 

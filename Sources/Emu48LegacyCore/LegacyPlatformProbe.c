@@ -6,6 +6,7 @@
 
 #include "Emu48LegacyCompat.h"
 #include "Emu48LegacyCore.h"
+#include "LegacyRedeye.h"
 #include "Legacy/IO.h"
 
 #include <pthread.h>
@@ -65,6 +66,7 @@ void hpemu48_legacy_probe_reset(void) {
     dwT2Cycles = 123 * 3;
     bInterrupt = FALSE;
     hpemu48_legacy_reset_audio_edges();
+    hpemu48_legacy_redeye_reset();
     hpemu48_legacy_timers_reset();
     hpemu48_legacy_restore_loaded_storage_metadata();
 }

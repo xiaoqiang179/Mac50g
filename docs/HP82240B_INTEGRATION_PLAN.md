@@ -1,6 +1,6 @@
 # HP82240B 内置打印机集成方案
 
-最后更新：2026-07-19
+最后更新：2026-07-29
 
 ## 1. 目标与结论
 
@@ -58,9 +58,10 @@ HP82240B Windows 程序本身不解码红外信号，只接收 Emu48 已经解�
 Emu48 通过 UDP 5025 向外部进程发送每个打印字节。内置实现应保留相同的字节边界，
 但以进程内队列替代默认 UDP 传输。
 
-当前 `Sources/Emu48LegacyCore/LegacyTimerIO.c` 的 `WriteIO` 尚未处理上游
-`MOPS.C` 中的 `LCR(0x1C)`/`LBR(0x1D)` 完整行为，因此不能从现有音频 OUT 队列
-旁路推断打印数据；必须先恢复真实 I/O 写入路径。
+`Sources/Emu48LegacyCore/LegacyTimerIO.c` 的 `WriteIO` 已按上游 `MOPS.C` 恢复
+`LCR(0x1C)`/`LBR(0x1D)`、`LSRQ` 和中断副作用，并通过独立 Redeye 状态机输出
+带 cycle、纠错状态和遗漏位数的打印字节。该路径与音频 OUT 队列保持分离；下一切片
+从打印字节 C ABI 开始接入无界面 HP82240B 协议核心。
 
 ## 3. 首版范围
 
@@ -232,7 +233,7 @@ Redeye 的 `nFrame`、`dwData` 和 `nStart` 属于计算器设备状态。长期
 
 1. `docs(printer): 记录 HP82240B 集成方案`
    - 本文、项目计划、迁移盘点、README 和开发日志。
-2. `feat(core): 恢复 Redeye 打印字节解码`
+2. **已完成：** `feat(core): 恢复 Redeye 打印字节解码`
    - `LCR/LBR`、纠错、LSRQ、中断、队列 C ABI 和核心单元测试。
 3. `feat(printer): 移植 HP82240B 无界面协议核心`
    - C++ target、许可声明、字模、协议/光栅金丝雀测试。
@@ -313,4 +314,3 @@ Redeye 层：
 | MFC/GDI/网络代码污染核心 | 只机械移植协议与字模；平台功能使用 AppKit/Core Graphics |
 | 字符显示与后期计算器 ECMA 扩展不一致 | 以参考模拟器为基线并明确记录上游限制 |
 | 第三方源码或资源被误提交 | `emu48/HP82240B/` 保持只读参考，只提交职责明确的移植文件和许可说明 |
-
