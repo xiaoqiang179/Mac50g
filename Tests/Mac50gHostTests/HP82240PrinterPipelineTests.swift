@@ -1,0 +1,154 @@
+import Emu48LegacyCore
+import XCTest
+@testable import Mac50gHost
+
+final class HP82240PrinterPipelineTests: XCTestCase {
+    private let correctionMasks: [UInt8] = [0x78, 0xE6, 0xD5, 0x8B]
+
+    override func setUp() {
+        super.setUp()
+        hpemu48_legacy_probe_reset()
+    }
+
+    private func correctionBits(for value: UInt8) -> UInt8 {
+        correctionMasks.reduce(0) { result, mask in
+            let parity = UInt8((value & mask).nonzeroBitCount & 1)
+            return (result << 1) | parity
+        }
+    }
+
+    private func frameHalfBits(
+        for value: UInt8,
+        missedBits: Set<Int> = [],
+        toggledBits: Set<Int> = []
+    ) -> [UInt8] {
+        var frame =
+            UInt16(value) |
+            (UInt16(correctionBits(for: value)) << 8)
+        for bit in toggledBits {
+            frame ^= UInt16(1) << bit
+        }
+
+        var halfBits: [UInt8] = [0, 0, 0, 1, 1, 1]
+        for bit in stride(from: 11, through: 0, by: -1) {
+            if missedBits.contains(bit) {
+                halfBits.append(contentsOf: [0, 0])
+            } else if frame & (UInt16(1) << bit) != 0 {
+                halfBits.append(contentsOf: [1, 0])
+            } else {
+                halfBits.append(contentsOf: [0, 1])
+            }
+        }
+        return halfBits
+    }
+
+    private func emit(
+        _ value: UInt8,
+        missedBits: Set<Int> = [],
+        toggledBits: Set<Int> = []
+    ) {
+        for var halfBit in frameHalfBits(
+            for: value,
+            missedBits: missedBits,
+            toggledBits: toggledBits
+        ) {
+            XCTAssertEqual(
+                hpemu48_legacy_probe_write_io(0x1D, &halfBit, 1),
+                HPEmu48LegacyStatusOK
+            )
+        }
+    }
+
+    func testDrainPreservesTransportOrderAndDiagnostics() throws {
+        let pipeline = try XCTUnwrap(HP82240PrinterPipeline())
+        hpemu48_legacy_probe_advance_cycles(123)
+        emit(0x41)
+        emit(0x52, missedBits: [3])
+        emit(0x35, toggledBits: [8])
+
+        pipeline.processPendingInput()
+        let snapshot = pipeline.takeSnapshot()
+
+        XCTAssertEqual(pipeline.copyRawData(), Data([0x41, 0x52, 0x7F]))
+        XCTAssertEqual(snapshot.rawByteCount, 3)
+        XCTAssertEqual(snapshot.paperLineCount, 1)
+        XCTAssertEqual(snapshot.changedLineStart, 0)
+        XCTAssertEqual(snapshot.changedLineCount, 1)
+        XCTAssertTrue(snapshot.replacesPaper)
+        XCTAssertEqual(snapshot.correctedByteCount, 1)
+        XCTAssertEqual(snapshot.errorByteCount, 1)
+        XCTAssertEqual(snapshot.lastInputCycle, 123)
+        XCTAssertEqual(snapshot.transportQueuedByteCount, 0)
+        XCTAssertEqual(snapshot.transportDroppedByteCount, 0)
+        XCTAssertNil(snapshot.failureCode)
+        XCTAssertEqual(
+            Array(snapshot.changedColumns.prefix(6)),
+            [0x7C, 0x12, 0x12, 0x12, 0x7C, 0]
+        )
+    }
+
+    func testCommandsRunAfterQueuedTransportAndPreserveCoreSemantics() throws {
+        let pipeline = try XCTUnwrap(HP82240PrinterPipeline())
+        emit(0x41)
+        pipeline.enqueueAdvance()
+        pipeline.processPendingInput()
+
+        var snapshot = pipeline.takeSnapshot()
+        XCTAssertEqual(pipeline.copyRawData(), Data([0x41, 0x04]))
+        XCTAssertEqual(snapshot.currentLine, 1)
+        XCTAssertEqual(snapshot.currentColumn, 0)
+
+        emit(0x1B)
+        emit(251)
+        emit(0x42)
+        pipeline.enqueueClear()
+        pipeline.processPendingInput()
+        snapshot = pipeline.takeSnapshot()
+        XCTAssertEqual(snapshot.paperLineCount, 0)
+        XCTAssertEqual(snapshot.rawByteCount, 0)
+        XCTAssertTrue(snapshot.underlined)
+        XCTAssertTrue(snapshot.replacesPaper)
+
+        let replacement = Data([0x41, 0x04, 0x42])
+        pipeline.enqueueRawDataReplacement(replacement)
+        pipeline.processPendingInput()
+        snapshot = pipeline.takeSnapshot()
+        XCTAssertEqual(pipeline.copyRawData(), replacement)
+        XCTAssertEqual(snapshot.paperLineCount, 2)
+        XCTAssertFalse(snapshot.underlined)
+
+        pipeline.enqueuePower(false)
+        pipeline.processPendingInput()
+        emit(0x43)
+        pipeline.processPendingInput()
+        snapshot = pipeline.takeSnapshot()
+        XCTAssertFalse(snapshot.poweredOn)
+        XCTAssertEqual(pipeline.copyRawData(), replacement)
+
+        pipeline.enqueuePower(true)
+        pipeline.processPendingInput()
+        snapshot = pipeline.takeSnapshot()
+        XCTAssertTrue(snapshot.poweredOn)
+        XCTAssertFalse(snapshot.expanded)
+        XCTAssertFalse(snapshot.underlined)
+        XCTAssertFalse(snapshot.ecma94)
+    }
+
+    func testTransportOverflowReachesPublishedDiagnostics() throws {
+        let pipeline = try XCTUnwrap(HP82240PrinterPipeline())
+        for index in 0...256 {
+            emit(UInt8(truncatingIfNeeded: index))
+        }
+
+        pipeline.processPendingInput()
+        let snapshot = pipeline.takeSnapshot()
+        let raw = try XCTUnwrap(pipeline.copyRawData())
+
+        XCTAssertEqual(raw.count, 256)
+        XCTAssertEqual(raw.first, 1)
+        XCTAssertEqual(raw.last, 0)
+        XCTAssertEqual(snapshot.transportDroppedByteCount, 1)
+        XCTAssertEqual(snapshot.transportQueuedByteCount, 0)
+        XCTAssertNil(snapshot.failureCode)
+    }
+}

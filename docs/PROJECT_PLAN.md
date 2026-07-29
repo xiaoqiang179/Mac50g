@@ -339,5 +339,6 @@ Emu48 全部用户功能、设备行为、调试工具、Win32 替代方案及�
     输出带 cycle 和诊断状态的打印字节。独立 `HP82240Core` 已移植 HP82240B
     Roman-8/ECMA-94、ESC/图形协议、166 点分块纸带、原始流确定性重放和纸尽语义。
     `EmulatorSession` 已提升为 `AppDelegate` 持有并显式注入计算器窗口，为打印机
-    窗口共享同一 worker 生命周期建立边界。尚待 worker 打印管线、AppKit 窗口、
-    持久化与导出。
+    窗口共享同一 worker 生命周期建立边界。`Emu48Worker` 已逐批排空 Redeye 队列，
+    通过 mailbox 串行执行电源/走纸/清除/原始流命令，并发布不可变 dirty-line
+    纸带快照和纠错、错误、溢出诊断。尚待 AppKit 窗口、持久化与导出。

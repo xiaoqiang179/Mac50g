@@ -4542,3 +4542,46 @@ macOS keyCode：
 
 - 共享生命周期边界已经建立，后续打印机窗口无需接触全局 `Chipset` 或另建 worker。
 - 本切片只重构所有权，尚未把 Redeye 字节队列送入 `HP82240Core`，也没有新增窗口。
+
+## 2026-07-30 — 记录 0122 — 接通 HP82240B worker 打印管线
+
+目的：
+
+- 完成阶段 6A 的真实数据管线，把 `Emu48LegacyCore` 从 `LBR` 解出的打印字节按序
+  送入 `HP82240Core`，并建立 UI 与 worker 之间不共享可变状态的命令和快照边界。
+- 明确 stop、ROM 切换、队列溢出和纠错/错误字节的可观测行为。
+
+实现：
+
+- 新增 `HP82240PrinterPipeline`，由 `Emu48Worker` 独占 HP82240Core 实例；每个
+  CPU 执行批次和 idle 轮询前排空 Redeye 队列，worker 退出及 `stop()` 再做最终
+  排空，避免保存或切换 ROM 前遗留已解码字节。
+- `Mac50gHost` 通过 SwiftPM 显式依赖 `Emu48LegacyCore` 与 `HP82240Core`；管线把
+  transport 事件按原顺序批量输入打印机，同时累计 corrected/error、最后输入 cycle、
+  当前排队量和 dropped byte 诊断。
+- 新增线程安全打印命令 mailbox，支持电源、走纸、清除和原始流替换；同轮已有
+  Redeye 字节先处理，再按 UI 命令顺序执行。运行中的命令由 run loop 消费，停止
+  状态才调度队列任务，避免在长驻串行 run loop 后积压无效 block。
+- 管线聚合跨批次 dirty line，只在 generation 或诊断改变时向主线程发布不可变
+  `Data` 快照；普通输出仅复制变化行，清除和原始流替换发布完整替换语义。
+- `EmulatorSession` 增加打印状态观察入口以及电源、走纸、清除、载入原始流命令；
+  AppKit 层不接触 `Chipset`、C++ 容器或可变纸带。
+- 打印核心分配失败、C ABI 失败和 transport 丢弃进入可观测快照与 OSLog。
+- 更新 HP82240B 集成方案、项目计划、迁移盘点和开发日志。
+
+验证：
+
+- `swift test --filter HP82240PrinterPipelineTests` 通过：3 项，0 失败；覆盖真实
+  Redeye 半位帧到打印原始流/字模列的顺序、纠错和错误计数、cycle、UI 命令顺序、
+  清除保留模式、原始流替换、断电丢弃、重新上电重置及 257 字节 transport 溢出
+  传递到发布诊断。
+- `swift build --product Mac50g` 通过 Swift 6 并发与跨 target 编译检查。
+- 完整 `swift test` 通过：188 项 XCTest 与 5 项 Swift Testing，0 失败。
+- `./script/build_and_run.sh --verify` 通过 AppKit 构建、启动和存活检查；
+  `codegraph sync .` 完成。
+
+结果与限制：
+
+- 真实 `LBR` → Redeye → worker → HP82240B 协议/纸带的数据闭环已在无界面层完成。
+- 当前仍没有 AppKit 打印机窗口，用户还无法直接观察纸带；原始流持久化与导出也尚未
+  接入文件工作流。

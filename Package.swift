@@ -30,6 +30,7 @@ let package = Package(
         ),
         .target(
             name: "Mac50gHost",
+            dependencies: ["Emu48LegacyCore", "HP82240Core"],
             path: "Sources/Mac50gHost"
         ),
         .executableTarget(
@@ -55,7 +56,7 @@ let package = Package(
         ),
         .testTarget(
             name: "Mac50gHostTests",
-            dependencies: ["Mac50gHost"],
+            dependencies: ["Mac50gHost", "Emu48LegacyCore"],
             path: "Tests/Mac50gHostTests"
         )
     ]
