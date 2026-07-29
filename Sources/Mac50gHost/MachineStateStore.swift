@@ -67,6 +67,12 @@ public struct MachineStateStore {
             .write(to: stateURL(forROM: rom), options: .atomic)
     }
 
+    public func removePayload(forROM rom: Data) throws {
+        let url = stateURL(forROM: rom)
+        guard fileManager.fileExists(atPath: url.path) else { return }
+        try fileManager.removeItem(at: url)
+    }
+
     public func stateURL(forROM rom: Data) -> URL {
         let filename = Self.hexDigest(of: rom) + ".mac50gstate"
         return directoryURL.appendingPathComponent(filename, isDirectory: false)

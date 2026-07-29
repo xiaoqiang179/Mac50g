@@ -4714,3 +4714,48 @@ macOS keyCode：
   尺寸和分页可确定性验证。
 - 阶段 6A 仍需用户在真实 HP 50g ROM 中完成文字和图形打印的直接可见验收；日志、
   空白走纸和文件尺寸不能替代该验收。
+
+## 2026-07-30 — 记录 0126 — 增加计算器内存重置与 ROM 重载
+
+目的：
+
+- 为 ROM 卡死或机器状态不可恢复时提供正式重置入口，清除当前 ROM 的持久化机器
+  内存并从同一 ROM 字节重新初始化核心。
+- 让重置路径能够通过既有命令行按键与 LCD dump 工具确定性验收，不依赖坐标点击或
+  Computer Use。
+
+实现：
+
+- `MachineStateStore` 增加按 ROM 身份删除快照的幂等操作；只移除当前 ROM 对应的
+  `.mac50gstate`，不影响其他 ROM、打印机纸带或 SD 卡目录。
+- `EmulatorSession.resetMachineMemory()` 停止 worker、保留并保存独立打印机纸带、
+  删除当前 ROM 的机器快照，再调用现有 `hpemu48_legacy_load_packed_rom`。该核心
+  入口会重新分配并清零 P0/P1/P2，复位 CPU、Flash 状态机和设备层。
+- File 菜单增加 `Reset Calculator Memory…`。未加载 ROM 时由菜单验证禁用；执行前
+  使用 critical `NSAlert` 明确提示 RAM 会永久清除，确认后由窗口控制器调用同一会话
+  API。重置失败时恢复 worker 运行并显示 AppKit 错误。
+- 命令行增加 `--debug-reset-memory`；它是唯一会启用正式机器状态存储的调试动作，
+  可与 `--debug-key`、`--debug-dump-lcd` 和 `--debug-exit` 组合。重置后等待新一代
+  LCD 发布，避免把重置前帧误当作结果。
+- 更新 README、调试参数测试和机器状态存储测试。
+
+验证：
+
+- `swift test --filter 'MachineStateStoreTests|Mac50gDebugOptionsTests'` 通过：8 项，
+  0 失败；覆盖按 ROM 删除、其他 ROM 保留、重复删除，以及新参数的解析和默认值。
+- 完整 `swift test` 通过：202 项 XCTest 与 5 项 Swift Testing，0 失败；其中既有
+  `testReloadClearsBothPortBackingsAndUnloadMakesBusProbesSafe` 继续直接验证 ROM 重载
+  会清空端口 RAM，打印机与 SD 回归套件全部通过。
+- `./script/build_and_run.sh --verify` 通过 AppKit 构建、打包、ROM 参数加载和进程
+  存活检查。
+- 实际运行 `.build/debug/Mac50g --rom emu48/hp4950emurom/rom.49g
+  --debug-reset-memory ... --debug-exit` 成功输出重置完成消息，并写出 PBM 与文本 LCD
+  dump。dump 为 131×80、`display-on=1`，直接可见文字 `Try To Recover Memory?`
+  以及 `YES`/`NO`，证明旧机器快照未恢复且 ROM 已从清零 RAM 重新启动。
+
+结果与限制：
+
+- 用户现在无需手工移动 Application Support 文件即可从 File 菜单或命令行清除机器
+  内存并重载 ROM；打印机活动纸卷保持独立。
+- HP 50g 随后如何处理 `Try To Recover Memory?` 属于真实 ROM 流程；下一步继续用
+  命令行按键和 LCD dump 验证恢复选择，再完成 HP82240B 真实文字/图形打印验收。

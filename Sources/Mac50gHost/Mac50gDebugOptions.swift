@@ -8,10 +8,11 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
     public let startupDelayMilliseconds: UInt64
     public let settleDelayMilliseconds: UInt64
     public let timeoutMilliseconds: UInt64
+    public let resetMemory: Bool
     public let exitAfterCommands: Bool
 
     public var isEnabled: Bool {
-        !keyNames.isEmpty || !dumpPaths.isEmpty || exitAfterCommands
+        !keyNames.isEmpty || !dumpPaths.isEmpty || resetMemory || exitAfterCommands
     }
 
     public static func parse(arguments: [String]) throws -> Self {
@@ -20,6 +21,7 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
         var startupDelayMilliseconds: UInt64 = 1_000
         var settleDelayMilliseconds: UInt64 = 250
         var timeoutMilliseconds: UInt64 = 15_000
+        var resetMemory = false
         var exitAfterCommands = false
         var index = 0
 
@@ -44,6 +46,9 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
                 let value = try value(after: index, in: arguments)
                 timeoutMilliseconds = try delay(value, option: arguments[index])
                 index += 2
+            case "--debug-reset-memory":
+                resetMemory = true
+                index += 1
             case "--debug-exit":
                 exitAfterCommands = true
                 index += 1
@@ -60,6 +65,7 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
             startupDelayMilliseconds: startupDelayMilliseconds,
             settleDelayMilliseconds: settleDelayMilliseconds,
             timeoutMilliseconds: timeoutMilliseconds,
+            resetMemory: resetMemory,
             exitAfterCommands: exitAfterCommands
         )
     }

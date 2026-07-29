@@ -12,6 +12,7 @@ final class Mac50gDebugOptionsTests: XCTestCase {
             "--debug-dump-lcd", "/tmp/frame.pbm",
             "--debug-dump-lcd", "/tmp/frame.txt",
             "--debug-timeout-ms", "5000",
+            "--debug-reset-memory",
             "--debug-exit"
         ])
 
@@ -20,6 +21,7 @@ final class Mac50gDebugOptionsTests: XCTestCase {
         XCTAssertEqual(options.startupDelayMilliseconds, 1_500)
         XCTAssertEqual(options.settleDelayMilliseconds, 400)
         XCTAssertEqual(options.timeoutMilliseconds, 5_000)
+        XCTAssertTrue(options.resetMemory)
         XCTAssertTrue(options.exitAfterCommands)
         XCTAssertTrue(options.isEnabled)
     }
@@ -32,6 +34,7 @@ final class Mac50gDebugOptionsTests: XCTestCase {
         XCTAssertEqual(options.startupDelayMilliseconds, 1_000)
         XCTAssertEqual(options.settleDelayMilliseconds, 250)
         XCTAssertEqual(options.timeoutMilliseconds, 15_000)
+        XCTAssertFalse(options.resetMemory)
         XCTAssertFalse(options.exitAfterCommands)
         XCTAssertFalse(options.isEnabled)
     }

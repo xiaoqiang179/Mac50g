@@ -178,6 +178,20 @@ final class CalculatorViewController: NSViewController {
         }
     }
 
+    var canResetCalculatorMemory: Bool {
+        session.hasLoadedROM
+    }
+
+    func resetCalculatorMemory() throws {
+        do {
+            statusLabel.stringValue = try session.resetMachineMemory()
+            startSession()
+        } catch {
+            startSession()
+            throw error
+        }
+    }
+
     private func installSkinView(_ newSkinView: Emu48KMLSkinView) {
         skinView?.runtime.releaseAllButtons()
         skinView?.removeFromSuperview()
