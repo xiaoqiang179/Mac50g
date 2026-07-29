@@ -4626,3 +4626,47 @@ macOS keyCode：
   控制形成可操作闭环。
 - 本切片尚未实现 `.bin` 自动恢复/打开/保存、PNG/PDF/剪贴板/系统打印，也未替代
   用户在真实 HP 50g ROM 中对文本与图形内容的直接可见验收。
+
+## 2026-07-30 — 记录 0124 — 持久化 HP82240B 原始打印数据
+
+目的：
+
+- 为虚拟打印机建立独立于 ROM 和计算器状态快照的应用级活动纸卷，使打印内容跨应用
+  启动保存，并能与 HP82240B 参考程序交换原始 `.bin` 字节流。
+- 允许运行中的 worker 导出数据，同时保持 C++ 打印机对象只由核心队列访问。
+
+实现：
+
+- 新增 `PrinterStateStore`，把活动纸卷原子写入
+  `Application Support/Mac50g/Printer/ActiveRoll.bin`；不存在时保持空打印机，
+  空文件仍作为有效的已清空纸卷处理。
+- `EmulatorSession` 启动时先完整读取再排队重放活动纸卷；读取失败只记录错误，不
+  改变当前打印机。停止会话时先让 worker 排空 Redeye 与命令，再同步复制原始流并
+  保存，不按 ROM SHA-256 分卷。
+- worker 新增导出请求 mailbox；应用运行时的保存请求由 run loop 在打印输入和命令
+  处理后复制原始流，再恢复主线程 continuation，避免从 AppKit 线程读取 C++ 对象或
+  阻塞长驻核心队列。
+- File 菜单增加 `Open Printer Data…`（`⌥⌘O`）和
+  `Save Printer Data As…`（`⌥⌘S`）；打开操作先完整读取文件再提交替换命令，
+  保存操作通过 `NSSavePanel` 异步取得一致原始流，两者均限制为 `.bin`。
+- 更新 HP82240B 集成方案、项目计划、迁移盘点和开发日志。
+
+验证：
+
+- `swift test --filter PrinterStateStoreTests` 通过：3 项，0 失败；覆盖缺失文件、
+  任意原始字节逐字节往返、空纸卷和读取失败不修改来源。
+- `swift build --product Mac50g` 通过。
+- 完整 `swift test` 通过：194 项 XCTest 与 5 项 Swift Testing，0 失败。
+- `./script/build_and_run.sh --verify` 两次通过 AppKit 构建、启动和进程存活检查。
+- 真实 AppKit 路由验证直接观察到 File 菜单的 Open/Save target/action、两个原生
+  文件面板及 `.bin` 类型过滤。当前纸带为 `1 bytes · 1 lines` 时，保存得到的
+  `Mac50g-HP82240B-verification.bin` 恰为 1 字节 `0x04`。
+- 通过 `⌘Q` 正常退出后，自动纸卷文件同样为 1 字节 `0x04`；重新启动并用 `⌘⇧P`
+  打开打印机窗口，状态直接恢复为 `Receiving · 1 bytes · 1 lines`。
+
+结果与限制：
+
+- HP82240B 原始流已形成“运行中保存、退出自动保存、启动重放、用户打开”的无损
+  生命周期闭环，且不依赖当前 ROM。
+- 尚未实现 PNG/PDF/剪贴板/系统打印，也未完成真实 ROM 文本和图形内容的人工可见
+  验收。

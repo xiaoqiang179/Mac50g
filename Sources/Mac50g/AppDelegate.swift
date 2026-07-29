@@ -222,16 +222,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func showPrinter(_ sender: Any?) {
-        guard let emulatorSession else { return }
-        let controller: PrinterWindowController
-        if let existing = printerWindowController {
-            controller = existing
-        } else {
-            controller = PrinterWindowController(session: emulatorSession)
-            printerWindowController = controller
-        }
+        guard let controller = printerController() else { return }
         controller.showWindow(sender)
         controller.window?.makeKeyAndOrderFront(sender)
+    }
+
+    @objc private func openPrinterData(_ sender: Any?) {
+        guard let controller = printerController() else { return }
+        controller.showWindow(sender)
+        controller.window?.makeKeyAndOrderFront(sender)
+        controller.chooseAndLoadRawData()
+    }
+
+    @objc private func savePrinterData(_ sender: Any?) {
+        guard let controller = printerController() else { return }
+        controller.showWindow(sender)
+        controller.window?.makeKeyAndOrderFront(sender)
+        controller.chooseAndSaveRawData()
+    }
+
+    private func printerController() -> PrinterWindowController? {
+        guard let emulatorSession else { return nil }
+        if let existing = printerWindowController {
+            return existing
+        }
+        let controller = PrinterWindowController(session: emulatorSession)
+        printerWindowController = controller
+        return controller
     }
 
     private func installMainMenu() {
@@ -276,6 +293,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         openKMLItem.keyEquivalentModifierMask = [.command, .shift]
         openKMLItem.target = self
+
+        fileMenu.addItem(.separator())
+
+        let openPrinterItem = fileMenu.addItem(
+            withTitle: "Open Printer Data…",
+            action: #selector(openPrinterData(_:)),
+            keyEquivalent: "o"
+        )
+        openPrinterItem.keyEquivalentModifierMask = [.command, .option]
+        openPrinterItem.target = self
+
+        let savePrinterItem = fileMenu.addItem(
+            withTitle: "Save Printer Data As…",
+            action: #selector(savePrinterData(_:)),
+            keyEquivalent: "s"
+        )
+        savePrinterItem.keyEquivalentModifierMask = [.command, .option]
+        savePrinterItem.target = self
 
         fileMenu.addItem(.separator())
 
