@@ -13,9 +13,11 @@ Emu48 以 GNU General Public License 第 2 版或任何后续版本发布。本�
 相关文件继续保留原版权声明和 GPL-2.0-or-later 标识。
 
 `LegacyFlash` 按 Emu48 `I28F160` 状态机迁移；`LegacyRPL` 按 Emu48 `RPL.C` 与
-`MOPS.C` 选择性迁移 Q 型 no-GC 临时对象分配；`LegacyMemoryBus`、`LegacyTimerIO`
-和 `LegacyPlatformProbe` 按 Emu48 的 MMU、Timer、键盘、声音及设备行为重写并加入
-项目宿主 ABI。Swift KML 解析、运行时和 AppKit 皮肤视图复用 Emu48 KML 语义。
+`MOPS.C` 选择性迁移 Q 型 no-GC 临时对象分配；`LegacyRedeye` 按 Christoph
+Gießelink 的 Emu48 `REDEYE.C` 迁移红外打印帧解码和纠错，并增加项目队列 ABI；
+`LegacyMemoryBus`、`LegacyTimerIO` 和 `LegacyPlatformProbe` 按 Emu48 的 MMU、
+Timer、键盘、声音及设备行为重写并加入项目宿主 ABI。Swift KML 解析、运行时和
+AppKit 皮肤视图复用 Emu48 KML 语义。
 源码冻结、只供测试 target 使用的 `HPEmuCore` 是早期 Emu48 行为对照实现，不进入
 应用二进制，也不得继续增加 CPU、MMU 或设备功能。
 

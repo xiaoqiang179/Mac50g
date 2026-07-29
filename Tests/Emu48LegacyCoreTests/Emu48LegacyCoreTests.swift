@@ -1931,9 +1931,15 @@ final class Emu48LegacyCoreTests: XCTestCase {
         defer { hpemu48_legacy_unload_rom() }
 
         var result = HPEmu48LegacyStepResult()
-        for _ in 0..<125_721 {
+        var reachedShutdown = false
+        for _ in 0..<250_000 {
             XCTAssertEqual(hpemu48_legacy_step(&result), HPEmu48LegacyStatusOK)
+            if result.shutdown != 0 {
+                reachedShutdown = true
+                break
+            }
         }
+        XCTAssertTrue(reachedShutdown)
         XCTAssertEqual(result.programCounter, 0x017E7)
         XCTAssertEqual(result.nextProgramCounter, 0x017EA)
         XCTAssertEqual(result.cycleDelta, 6)
@@ -1941,13 +1947,24 @@ final class Emu48LegacyCoreTests: XCTestCase {
 
         var state = HPEmu48LegacyProbeState()
         hpemu48_legacy_probe_copy_state(&state)
-        XCTAssertEqual(state.cycles, 1_968_727)
         XCTAssertEqual(state.programCounter, 0x017EA)
         XCTAssertEqual(state.shutdown, 1)
+        let shutdownCycles = state.cycles
+
+        var timer = HPEmu48LegacyTimerState()
+        hpemu48_legacy_copy_timer_state(&timer)
+        XCTAssertLessThan(timer.timer1, 8)
+        let ticksUntilWake = UInt64(timer.timer1) + 1
+        let timer1ThresholdMilliCycles: UInt64 = 374_833_152
+        let remainingMilliCycles =
+            ticksUntilWake * timer1ThresholdMilliCycles
+            - timer.timer1PhaseMilliCycles
+        let cyclesUntilWake = (remainingMilliCycles + 999) / 1_000
+        XCTAssertGreaterThan(cyclesUntilWake, 1)
 
         var idle = HPEmu48LegacyIdleResult()
         XCTAssertEqual(
-            hpemu48_legacy_idle(749_660, &idle),
+            hpemu48_legacy_idle(cyclesUntilWake - 1, &idle),
             HPEmu48LegacyStatusOK
         )
         XCTAssertEqual(idle.woke, 0)
@@ -1963,19 +1980,25 @@ final class Emu48LegacyCoreTests: XCTestCase {
         XCTAssertEqual(idle.programCounter, 0x017EA)
 
         hpemu48_legacy_probe_copy_state(&state)
-        XCTAssertEqual(state.cycles, 1_968_727)
+        XCTAssertEqual(state.cycles, shutdownCycles)
         XCTAssertEqual(state.programCounter, 0x017EA)
         XCTAssertEqual(state.shutdown, 0)
 
-        for _ in 0..<4_181 {
+        reachedShutdown = false
+        for _ in 0..<10_000 {
             XCTAssertEqual(hpemu48_legacy_step(&result), HPEmu48LegacyStatusOK)
+            if result.shutdown != 0 {
+                reachedShutdown = true
+                break
+            }
         }
+        XCTAssertTrue(reachedShutdown)
         XCTAssertEqual(result.programCounter, 0x017E7)
         XCTAssertEqual(result.nextProgramCounter, 0x017EA)
         XCTAssertEqual(result.cycleDelta, 6)
         XCTAssertEqual(result.shutdown, 1)
         hpemu48_legacy_probe_copy_state(&state)
-        XCTAssertEqual(state.cycles, 2_026_489)
+        XCTAssertGreaterThan(state.cycles, shutdownCycles)
         XCTAssertEqual(state.programCounter, 0x017EA)
         XCTAssertEqual(state.shutdown, 1)
     }

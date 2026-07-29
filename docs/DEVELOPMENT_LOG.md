@@ -4416,3 +4416,49 @@ macOS keyCode：
   二手 SD 推测笔记。
 - 参考资料进入仓库不代表其内容自动成为实现事实；涉及 Emu48 或 ROM 行为时仍须以
   参考源码、ARM handler、确定性轨迹和测试做差分验证。
+
+## 2026-07-29 — 记录 0119 — 恢复 Redeye 打印字节解码
+
+目的：
+
+- 启动阶段 6A 内置 HP82240B 的首个实现切片，恢复 HP 50g ROM 从 `LBR` 发出的
+  真实红外打印数据源，禁止从音频 OUT 边沿或日志推测打印字节。
+- 先固定计算器侧 `LCR/LBR`、Redeye 纠错、服务请求和队列边界，为后续独立
+  HP82240B 协议与光栅核心提供确定性输入。
+
+实现：
+
+- 从 Emu48 `MOPS.C` 恢复 `LCR(0x1C)`、`LBR(0x1D)` 读写语义：读取时屏蔽
+  `LBF/LBZ`，`LBR` 只保留 `LBO`；`ELBE/LBF` 写入按原版更新 `LSRQ`、
+  `SoftInt` 和全局中断请求。
+- 新增 `LegacyRedeye`，按 Christoph Gießelink 的 `REDEYE.C` 机械迁移
+  `000111` 起始识别、24 个半比特/12 位帧解码、四组纠错掩码、最多两个遗漏位
+  修复以及不可恢复时输出 `0x7F` 的行为。
+- 将上游静态局部帧变量改为显式可复位状态；新增 256 项有界打印字节队列，每项
+  包含 core cycle、字节、解码状态和遗漏位数，溢出保留最新数据并累计丢弃计数。
+- 公开 drain 和只读传输状态 C ABI；probe reset、ROM unload 和旧版存储恢复均会
+  清除未持久化的半帧与待消费队列，避免跨会话拼接打印数据。
+- `LCR` 的真实中断副作用改变了旧测试依赖的固定启动指令数；真实 ROM 唤醒回归改为
+  直接找到 `OFF` 关机边界，再从导出的 Timer1 当前值和 phase 推导最后一 cycle，
+  继续确认 idle 期间不执行 opcode、不增加 CPU cycles，并能再次进入关机。
+- 更新 HP82240B 方案、项目计划、迁移盘点、`NOTICE` 和第三方逐文件来源矩阵。
+
+验证：
+
+- `swift test --filter LegacyRedeyeTests` 通过：8 项，0 失败；覆盖 ABI 固定布局、
+  固定 Redeye 帧向量、有效帧、一个/
+  两个/超过两个遗漏位、校验错误、起始前噪声、相邻帧、半帧 reset、存储恢复、
+  `LCR/LBR` 读取掩码、`LSRQ`/中断、cycle 时间戳、队列顺序和溢出诊断。
+- 完整 `swift test` 通过：174 项 XCTest 与 5 项 Swift Testing，0 失败；包含本地
+  HP 50g ROM 的首次 SHUTDOWN/Timer1 唤醒/再次 SHUTDOWN 回归。
+- `./script/build_and_run.sh --verify` 通过 AppKit 构建、启动和存活检查；
+  `codegraph sync .` 完成。
+
+结果与限制：
+
+- `Emu48LegacyCore` 现可从真实 LED Buffer 写路径确定性产出 HP82240B 输入字节，
+  不再缺少计算器侧红外打印传输边界。
+- 当前尚未实现 HP82240B ESC/字符集/图形协议、字模、166 点纸带、worker 消费、
+  AppKit 打印机窗口、原始数据持久化或导出，因此本记录不能证明任何可见打印内容。
+- 当前 v2 计算器状态没有独立 `IRTX` 分块；恢复时采取安全清空半帧和队列策略，
+  后续显式状态格式再决定是否保存帧中状态。
