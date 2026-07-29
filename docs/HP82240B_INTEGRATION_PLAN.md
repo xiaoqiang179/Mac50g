@@ -181,7 +181,8 @@ size_t hpemu48_legacy_drain_printer_bytes(
 - 为电源、走纸、清除和纸带视图提供辅助功能标签和键盘焦点行为。
 - 主线程通过不可变 dirty-line 快照原子合并纸带；格式错误的快照不改变当前显示。
 
-打开/保存原始数据、导出 PNG/PDF、复制和系统打印的菜单与响应链分别留给切片 7、8。
+打开/保存原始 `.bin` 数据已通过 File 菜单和 `⌥⌘O`/`⌥⌘S` 接入；PNG/PDF 导出、
+复制和系统打印的菜单与响应链留给切片 8。
 
 关闭窗口只隐藏视图，不销毁虚拟打印机或清空纸带。应用退出时由共享会话先停止核心、
 排空打印字节，再保存计算器状态和打印机原始数据。
@@ -225,11 +226,12 @@ Redeye 的 `nFrame`、`dwData` 和 `nStart` 属于计算器设备状态。长期
 
 ### 6.2 打印机状态
 
-虚拟打印机是独立外设，不按 ROM SHA-256 隔离，也不随打开新 ROM 自动清纸。首版可
+虚拟打印机是独立外设，不按 ROM SHA-256 隔离，也不随打开新 ROM 自动清纸。当前已
 维护一个应用级活动纸卷：
 
 - 原始 `.bin` 字节流作为可交换格式，与 HP82240B 参考程序兼容。
-- 自动恢复文件放在 Application Support，由 `PrinterStateStore` 原子写入。
+- 自动恢复文件放在 `Application Support/Mac50g/Printer/ActiveRoll.bin`，由
+  `PrinterStateStore` 原子写入。
 - 恢复时从上电初始状态重放完整原始流，重建协议状态和光栅。
 - 电源开关、窗口位置、自动滚动等偏好使用 `UserDefaults`，不混入原始数据。
 
@@ -253,7 +255,7 @@ Redeye 的 `nFrame`、`dwData` 和 `nStart` 属于计算器设备状态。长期
    - worker drain、命令 mailbox、纸带更新和溢出诊断。
 6. **已完成：** `feat(app): 增加 HP82240B AppKit 窗口`
    - 原生窗口、纸带视图、电源、走纸、清除和菜单验证。
-7. `feat(printer): 持久化打印原始数据`
+7. **已完成：** `feat(printer): 持久化打印原始数据`
    - 自动恢复、打开/保存 `.bin`、损坏和失败不改变当前纸带测试。
 8. `feat(printer): 支持纸带导出与系统打印`
    - PNG/PDF、剪贴板和 `NSPrintOperation`。

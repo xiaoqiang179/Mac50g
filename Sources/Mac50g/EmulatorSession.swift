@@ -85,6 +85,7 @@ final class EmulatorSession {
     enum SessionError: LocalizedError {
         case legacyCoreFailure(HPEmu48LegacyStatus)
         case invalidKMLROM(String)
+        case printerDataUnavailable
 
         var errorDescription: String? {
             switch self {
@@ -92,12 +93,15 @@ final class EmulatorSession {
                 return "Emu48 rejected the operation (status \(status.rawValue))."
             case .invalidKMLROM(let message):
                 return message
+            case .printerDataUnavailable:
+                return "The HP 82240B printer data could not be exported."
             }
         }
     }
 
     private let worker: Emu48Worker
     private let stateStore: MachineStateStore?
+    private let printerStateStore: PrinterStateStore?
     private var generation: UInt64 = 0
     private var loadedROMData: Data?
     private var latestPrinterSnapshot: HP82240PrinterSnapshot?
@@ -146,25 +150,59 @@ final class EmulatorSession {
         worker.enqueuePrinterRawDataReplacement(data)
     }
 
+    func loadPrinterRawData(at url: URL) throws {
+        let data = try Data(contentsOf: url, options: [.mappedIfSafe])
+        worker.enqueuePrinterRawDataReplacement(data)
+    }
+
+    func savePrinterRawData(to url: URL) async throws {
+        guard let data = await worker.copyPrinterRawData() else {
+            throw SessionError.printerDataUnavailable
+        }
+        try data.write(to: url, options: .atomic)
+    }
+
     init(persistenceEnabled: Bool = true, audioEnabled: Bool = true) {
         worker = Emu48Worker(audioEnabled: audioEnabled)
+        var configuredStateStore: MachineStateStore?
+        var configuredPrinterStateStore: PrinterStateStore?
         if persistenceEnabled {
             do {
-                stateStore = try MachineStateStore()
+                configuredStateStore = try MachineStateStore()
             } catch {
-                stateStore = nil
                 emulatorLogger.error(
                     "state store unavailable error=\(error.localizedDescription, privacy: .public)"
                 )
             }
-        } else {
-            stateStore = nil
+            do {
+                configuredPrinterStateStore = try PrinterStateStore()
+            } catch {
+                emulatorLogger.error(
+                    "printer state store unavailable error=\(error.localizedDescription, privacy: .public)"
+                )
+            }
         }
+        stateStore = configuredStateStore
+        printerStateStore = configuredPrinterStateStore
         worker.setPrinterPublisher { [weak self] snapshot in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 latestPrinterSnapshot = snapshot
                 printerStatusHandler?(snapshot)
+            }
+        }
+        if let printerStateStore {
+            do {
+                if let rawData = try printerStateStore.loadRawData() {
+                    worker.enqueuePrinterRawDataReplacement(rawData)
+                    emulatorLogger.info(
+                        "printer state restored bytes=\(rawData.count, privacy: .public)"
+                    )
+                }
+            } catch {
+                emulatorLogger.error(
+                    "printer state load failed error=\(error.localizedDescription, privacy: .public)"
+                )
             }
         }
     }
@@ -265,6 +303,7 @@ final class EmulatorSession {
     func stop() {
         generation &+= 1
         worker.stop()
+        savePrinterState()
         saveMachineState()
     }
 
@@ -332,6 +371,24 @@ final class EmulatorSession {
             )
         }
     }
+
+    private func savePrinterState() {
+        guard let printerStateStore else { return }
+        guard let rawData = worker.copyPrinterRawDataSynchronously() else {
+            emulatorLogger.error("printer state export failed")
+            return
+        }
+        do {
+            try printerStateStore.save(rawData: rawData)
+            emulatorLogger.info(
+                "printer state saved bytes=\(rawData.count, privacy: .public)"
+            )
+        } catch {
+            emulatorLogger.error(
+                "printer state save failed error=\(error.localizedDescription, privacy: .public)"
+            )
+        }
+    }
 }
 
 private final class Emu48Worker: @unchecked Sendable {
@@ -346,6 +403,7 @@ private final class Emu48Worker: @unchecked Sendable {
     private let queueKey = DispatchSpecificKey<UInt8>()
     private let stateLock = NSLock()
     private let inputMailbox = KeyboardInputMailbox()
+    private let printerExportMailbox = PrinterExportMailbox()
     private let beeperAudio: BeeperAudioOutput?
     private let printerPipeline: HP82240PrinterPipeline?
     private var beeperActivity = BeeperActivityTracker()
@@ -544,6 +602,26 @@ private final class Emu48Worker: @unchecked Sendable {
     func enqueuePrinterRawDataReplacement(_ data: Data) {
         printerPipeline?.enqueueRawDataReplacement(data)
         schedulePrinterProcessing()
+    }
+
+    func copyPrinterRawData() async -> Data? {
+        await withCheckedContinuation { continuation in
+            guard printerPipeline != nil else {
+                continuation.resume(returning: nil)
+                return
+            }
+            printerExportMailbox.append { data in
+                continuation.resume(returning: data)
+            }
+            schedulePrinterProcessing()
+        }
+    }
+
+    func copyPrinterRawDataSynchronously() -> Data? {
+        performSynchronously {
+            processPrinterPipeline()
+            return printerPipeline?.copyRawData()
+        }
     }
 
     private func run(
@@ -765,6 +843,13 @@ private final class Emu48Worker: @unchecked Sendable {
         guard let printerPipeline else { return }
         printerPipeline.processPendingInput()
         let snapshot = printerPipeline.takeSnapshot()
+        let exportRequests = printerExportMailbox.takeAll()
+        if !exportRequests.isEmpty {
+            let rawData = printerPipeline.copyRawData()
+            for request in exportRequests {
+                request(rawData)
+            }
+        }
         let key = PrinterPublicationKey(snapshot: snapshot)
         if key.transportDroppedByteCount >
             (lastPrinterPublicationKey?.transportDroppedByteCount ?? 0) {
@@ -1129,5 +1214,24 @@ private final class KeyboardInputMailbox: @unchecked Sendable {
 
     func removeAll() {
         lock.withLock { events.removeAll(keepingCapacity: true) }
+    }
+}
+
+private final class PrinterExportMailbox: @unchecked Sendable {
+    typealias Request = @Sendable (Data?) -> Void
+
+    private let lock = NSLock()
+    private var requests: [Request] = []
+
+    func append(_ request: @escaping Request) {
+        lock.withLock { requests.append(request) }
+    }
+
+    func takeAll() -> [Request] {
+        lock.withLock {
+            let pending = requests
+            requests.removeAll(keepingCapacity: true)
+            return pending
+        }
     }
 }

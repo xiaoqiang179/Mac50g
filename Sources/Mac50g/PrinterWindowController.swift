@@ -1,5 +1,6 @@
 import AppKit
 import Mac50gHost
+import UniformTypeIdentifiers
 
 @MainActor
 final class PrinterWindowController: NSWindowController {
@@ -27,6 +28,14 @@ final class PrinterWindowController: NSWindowController {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    func chooseAndLoadRawData() {
+        printerViewController.chooseAndLoadRawData()
+    }
+
+    func chooseAndSaveRawData() {
+        printerViewController.chooseAndSaveRawData()
     }
 }
 
@@ -279,6 +288,56 @@ private final class PrinterViewController: NSViewController {
         } else if alert.runModal() == .alertFirstButtonReturn {
             session.clearPrinterPaper()
         }
+    }
+
+    func chooseAndLoadRawData() {
+        let panel = NSOpenPanel()
+        panel.title = "Open HP 82240B Printer Data"
+        panel.prompt = "Open"
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        if let binaryType = UTType(filenameExtension: "bin") {
+            panel.allowedContentTypes = [binaryType]
+        }
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try session.loadPrinterRawData(at: url)
+        } catch {
+            present(error: error)
+        }
+    }
+
+    func chooseAndSaveRawData() {
+        let panel = NSSavePanel()
+        panel.title = "Save HP 82240B Printer Data"
+        panel.prompt = "Save"
+        panel.nameFieldStringValue = "HP82240B.bin"
+        if let binaryType = UTType(filenameExtension: "bin") {
+            panel.allowedContentTypes = [binaryType]
+        }
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                try await session.savePrinterRawData(to: url)
+            } catch {
+                present(error: error)
+            }
+        }
+    }
+
+    private func present(error: Error) {
+        statusLabel.stringValue = error.localizedDescription
+        statusLabel.textColor = .systemRed
+        let alert = NSAlert(error: error)
+        if let window = view.window {
+            alert.beginSheetModal(for: window)
+        } else {
+            alert.runModal()
+        }
+        NSSound.beep()
     }
 }
 
