@@ -333,8 +333,9 @@ Emu48 全部用户功能、设备行为、调试工具、Win32 替代方案及�
     PC/opcode、周期、D0/D1、P/模式、完整返回栈、A–D/R0–R4、硬件状态和 IO/P0
     配置；失败时按稳定字段顺序报告首个分歧并附完整可保存轨迹。格式和扩展约束见
     [`CORE_DIFFERENTIAL_TRACE.md`](CORE_DIFFERENTIAL_TRACE.md)。
-22. **部分完成：** 阶段 6A 内置 HP82240B 已完成计算器侧 Redeye 首切片。
+22. **部分完成：** 阶段 6A 内置 HP82240B 已完成计算器侧 Redeye 与打印机协议核心。
     `WriteIO` 已恢复 `LCR/LBR`、`LSRQ` 和中断副作用；独立可复位状态机已能识别
     `000111` 起始模式、解码 12 位帧、纠正最多两个遗漏位，并通过有界 C ABI 队列
-    输出带 cycle 和诊断状态的打印字节。尚待移植 HP82240B 协议、Roman-8/ECMA-94
-    字模、166 点纸带、worker 管线、AppKit 窗口、持久化与导出。
+    输出带 cycle 和诊断状态的打印字节。独立 `HP82240Core` 已移植 HP82240B
+    Roman-8/ECMA-94、ESC/图形协议、166 点分块纸带、原始流确定性重放和纸尽语义。
+    尚待 worker 管线、AppKit 窗口、持久化与导出。

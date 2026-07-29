@@ -46,6 +46,9 @@ Carlier、Christoph Gießelink 及其他贡献者开发，并以 GPL 第 2 版�
 | `Sources/Emu48LegacyCore/LegacyMemoryBus.c` | 主要为 `MOPS.C`，辅助参考 `FILES.C`、`DISPLAY.C` | 按上游 MMU、I/O、ROM bank、配置和 LCD 寄存器行为重写；ROM 导入、存储快照、事务恢复、probe 和 step ABI 为项目实现 | 编译进应用；混合文件，不能描述为单个上游文件的机械复制 |
 | `Sources/Emu48LegacyCore/LegacyTimerIO.c` | `TIMER.C`、`MOPS.C`，时序参考 `ENGINE.C` | 按上游 Timer/SRQ/WKE 和 I/O 副作用确定性重写；以 cycle delta 取代 Win32 timer/thread | 编译进应用；含项目快照与 probe 接口 |
 | `Sources/Emu48LegacyCore/LegacyRedeye.c`、`LegacyRedeye.h` | Christoph Gießelink 的 `REDEYE.C`，I/O 副作用另见 `MOPS.C` | 机械迁移 Redeye 起始模式、半比特解码、纠错掩码和错误字符；把静态局部状态改为显式可复位状态，并增加有界队列、cycle/纠错诊断和 drain C ABI | 编译进应用；保留上游作者、来源和 GPL-2.0-or-later 标识 |
+| `Sources/HP82240Core/HP82240Core.cpp` | Christoph Gießelink 的 HP82240B 1.18 `Data.cpp`、`Graph.cpp` | 机械迁移 `Write82240`、有限自检、字符/图形列、分隔列、换行和纸尽语义；改为无界面、分块纸带和稳定 C ABI，不含 MFC/GDI/线程/网络/文件 API | 当前作为独立 SwiftPM target 编译并由测试直接链接；后续接入应用；保留上游作者和 GPL-2.0-or-later 许可头 |
+| `Sources/HP82240Core/HP82240FontData.cpp` | Christoph Gießelink 的 HP82240B 1.14 `GraphFont.cpp` | 逐项机械复制 HP82240B Roman-8 与 ECMA-94 两张 224 字符、每字符 5 列字模；未复制 HP82240A/HP82143A 表 | 当前作为独立 SwiftPM target 编译并由测试直接链接；后续接入应用；保留上游版权和 GPL-2.0-or-later 许可头 |
+| `Sources/HP82240Core/HP82240Internal.hpp`、`include/HP82240Core.h` | 无单一上游头文件；数据结构和状态语义来自上述 HP82240B 文件 | 项目内部字模声明和公开 C ABI，提供所有权、电源、重置、走纸、清除、批量输入、原始流重放、状态及纸带列快照边界 | 项目接口；不复制 MFC 类或 Windows 公开接口 |
 | `Sources/Emu48LegacyCore/LegacyPlatformProbe.c` | `ENGINE.C`、`KEYBOARD.C`、`SOUND.C`，全局声明另见 `FILES.C`、`MOPS.C` | 项目宿主适配；键盘扫描、KDN 和部分音调入口沿用上游行为，事件队列、pthread 保护、状态快照和 drain ABI 为项目实现 | 编译进应用；按混合来源保守记录 |
 | `Sources/Emu48LegacyCore/Emu48LegacyCompat.h` | 主要参考 `EMU48.H` | 项目编译兼容层；替代 Win32 类型/PCH，汇总上游全局和函数声明 | 编译进应用；不是单一上游文件复制 |
 | `Sources/Emu48LegacyCore/include/Emu48LegacyCore.h` | 无单一对应文件；状态字段参考 `Types.h`、`IO.h` 和设备状态 | 项目公开 C ABI；定义所有权、状态码、ROM、step、键盘、音频、打印传输、LCD、存储和观察边界 | 编译进应用；项目接口 |
