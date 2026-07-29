@@ -86,6 +86,37 @@ final class CalculatorWindowController: NSWindowController {
         calculatorViewController.loadKML(at: url)
     }
 
+    var canResetCalculatorMemory: Bool {
+        calculatorViewController.canResetCalculatorMemory
+    }
+
+    func confirmAndResetCalculatorMemory() {
+        guard canResetCalculatorMemory, let window else { return }
+
+        let alert = NSAlert()
+        alert.messageText = "Reset Calculator Memory?"
+        alert.informativeText =
+            "This permanently clears calculator RAM for the loaded ROM and reloads the ROM. " +
+            "Printer paper and SD card files are kept."
+        alert.alertStyle = .critical
+        alert.addButton(withTitle: "Reset")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return }
+            Task { @MainActor [weak self] in
+                do {
+                    try self?.resetCalculatorMemory()
+                } catch {
+                    self?.presentCalculatorError(error)
+                }
+            }
+        }
+    }
+
+    func resetCalculatorMemory() throws {
+        try calculatorViewController.resetCalculatorMemory()
+    }
+
     // MARK: SD Card
 
     /// Present an open panel, then mount the chosen directory as Port 3.
@@ -146,6 +177,16 @@ final class CalculatorWindowController: NSWindowController {
         alert.alertStyle = .warning
         alert.addButton(withTitle: "OK")
         alert.beginSheetModal(for: window!)
+    }
+
+    private func presentCalculatorError(_ error: Error) {
+        let alert = NSAlert(error: error)
+        if let window {
+            alert.beginSheetModal(for: window)
+        } else {
+            alert.runModal()
+        }
+        NSSound.beep()
     }
 
     func setSpeedMultiplier(_ multiplier: Double) {

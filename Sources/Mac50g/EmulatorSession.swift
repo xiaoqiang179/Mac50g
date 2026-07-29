@@ -85,6 +85,7 @@ final class EmulatorSession {
     enum SessionError: LocalizedError {
         case legacyCoreFailure(HPEmu48LegacyStatus)
         case invalidKMLROM(String)
+        case noROMLoaded
         case printerDataUnavailable
 
         var errorDescription: String? {
@@ -93,6 +94,8 @@ final class EmulatorSession {
                 return "Emu48 rejected the operation (status \(status.rawValue))."
             case .invalidKMLROM(let message):
                 return message
+            case .noROMLoaded:
+                return "Load an HP 50g-compatible ROM before resetting calculator memory."
             case .printerDataUnavailable:
                 return "The HP 82240B printer data could not be exported."
             }
@@ -107,6 +110,10 @@ final class EmulatorSession {
     private var latestPrinterSnapshot: HP82240PrinterSnapshot?
     private var printerStatusHandler:
         (@MainActor (HP82240PrinterSnapshot) -> Void)?
+
+    var hasLoadedROM: Bool {
+        loadedROMData != nil
+    }
 
     /// Set the emulation speed multiplier.
     /// - Parameter multiplier: 1.0 = real HP 50g speed; 2.0 = double speed, etc.
@@ -305,6 +312,28 @@ final class EmulatorSession {
         worker.stop()
         savePrinterState()
         saveMachineState()
+    }
+
+    func resetMachineMemory() throws -> String {
+        guard let loadedROMData else {
+            throw SessionError.noROMLoaded
+        }
+
+        generation &+= 1
+        worker.stop()
+        savePrinterState()
+        try stateStore?.removePayload(forROM: loadedROMData)
+
+        let status = worker.loadROM(loadedROMData)
+        guard status == HPEmu48LegacyStatusOK else {
+            throw SessionError.legacyCoreFailure(status)
+        }
+
+        let nibbleCount = loadedROMData.count * 2
+        emulatorLogger.info(
+            "machine memory reset romBytes=\(loadedROMData.count, privacy: .public)"
+        )
+        return "Reloaded \(loadedROMData.count) packed bytes / \(nibbleCount) ROM nibbles · fresh memory"
     }
 
     func setKey(_ key: HP50gKey, pressed: Bool) {

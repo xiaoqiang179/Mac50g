@@ -2,7 +2,7 @@ import AppKit
 import Mac50gHost
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var calculatorWindowController: CalculatorWindowController?
     private var debugTask: Task<Void, Never>?
     private var emulatorSession: EmulatorSession?
@@ -28,7 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let session = EmulatorSession(
-            persistenceEnabled: !options.isEnabled,
+            persistenceEnabled: options.resetMemory || !options.isEnabled,
             audioEnabled: !options.isEnabled
         )
         emulatorSession = session
@@ -106,6 +106,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     receivedAfter: startupDeadline,
                     timeoutAt: timeoutAt
                 )
+
+                if options.resetMemory {
+                    let resetStartedAt = ProcessInfo.processInfo.systemUptime
+                    try controller.resetCalculatorMemory()
+                    writeDebugMessage("Mac50g debug calculator memory reset completed")
+                    try await controller.waitForLCDFrame(
+                        receivedAfter: resetStartedAt,
+                        timeoutAt: timeoutAt
+                    )
+                }
 
                 for key in keys {
                     try await controller.performDebugKeyTap(
@@ -203,6 +213,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openKML(_ sender: Any?) {
         calculatorWindowController?.chooseAndLoadKML()
+    }
+
+    @objc private func resetCalculatorMemory(_ sender: Any?) {
+        calculatorWindowController?.confirmAndResetCalculatorMemory()
     }
 
     @objc private func newSDCard(_ sender: Any?) {
@@ -324,6 +338,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         fileMenu.addItem(.separator())
 
+        let resetItem = fileMenu.addItem(
+            withTitle: "Reset Calculator Memory…",
+            action: #selector(resetCalculatorMemory(_:)),
+            keyEquivalent: ""
+        )
+        resetItem.target = self
+
+        fileMenu.addItem(.separator())
+
         let openPrinterItem = fileMenu.addItem(
             withTitle: "Open Printer Data…",
             action: #selector(openPrinterData(_:)),
@@ -432,6 +455,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.windowsMenu = windowMenu
 
         NSApp.mainMenu = mainMenu
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(resetCalculatorMemory(_:)) {
+            return calculatorWindowController?.canResetCalculatorMemory == true
+        }
+        return true
     }
 }
 
