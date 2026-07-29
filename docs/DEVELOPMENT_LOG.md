@@ -4670,3 +4670,47 @@ macOS keyCode：
   生命周期闭环，且不依赖当前 ROM。
 - 尚未实现 PNG/PDF/剪贴板/系统打印，也未完成真实 ROM 文本和图形内容的人工可见
   验收。
+
+## 2026-07-30 — 记录 0125 — 支持 HP82240B 纸带导出与系统打印
+
+目的：
+
+- 让用户能把当前虚拟纸带复制到剪贴板、导出 PNG/PDF 或交给 macOS 原生打印流程，
+  并确保所有输出路径共享同一 166 点位序和边距语义。
+- 对长纸带按固定纸张分页生成 PDF，避免把整卷内容压缩到单页。
+
+实现：
+
+- 新增纯数据 `HP82240PaperRenderer`，把纸带模型转换为 1:1、8 位灰度光栅：166 点
+  有效宽度，四周各 8 像素白边，bit 0 到 bit 7 对应每个打印行从上到下的 8 点。
+- 新增 `HP82240PaperDocumentEncoder`；PNG 使用 ImageIO 保持原生灰度尺寸，PDF
+  使用 Core Graphics 输出 612×792 pt Letter 页面，在 36 pt 页边距内以 2 倍比例
+  逐段分页。
+- 编码在高优先级 detached task 中完成，主线程只负责 AppKit 面板、剪贴板和错误
+  展示，避免长纸带编码阻塞打印协议 worker。
+- File 菜单新增 PNG/PDF 导出和 `⌘P` 系统打印；Edit 菜单新增
+  `Copy Printer Paper`（`⌥⌘C`）。剪贴板写入 `public.png`；系统打印使用专用
+  `PrinterPaperPrintView` 和 `NSPrintOperation`，横向适配、纵向自动分页。
+- 更新 HP82240B 集成方案、项目计划、迁移盘点和开发日志。
+
+验证：
+
+- `swift test --filter HP82240PaperRendererTests` 通过：4 项，0 失败；覆盖原生尺寸、
+  上下位序、列位置、空纸带和非法边距。
+- `swift test --filter HP82240PaperDocumentEncoderTests` 通过：3 项，0 失败；覆盖
+  PNG 签名与尺寸、100 行纸带分页为 3 页 Letter PDF，以及非法页面布局。
+- `swift build --product Mac50g` 通过。
+- 完整 `swift test` 通过：201 项 XCTest 与 5 项 Swift Testing，0 失败。
+- `./script/build_and_run.sh --verify` 通过 AppKit 构建、启动和进程存活检查。
+- 真实 AppKit 路由验证直接观察到导出/打印/copy 菜单 target/action。当前
+  `18 bytes · 18 lines` 纸带导出的 PNG 为 182×160、8 位灰度；PDF 为 1 页
+  612×792 pt Letter。复制后系统剪贴板含 `public.png` 506 字节并派生 TIFF；
+  `NSPrintOperation` 打开原生 Print 面板并直接显示 `Page 1 of 1`，随后取消，未向
+  任何打印机提交作业。
+
+结果与限制：
+
+- `.bin`、PNG、分页 PDF、剪贴板和系统打印五种输出/交换路径均已接通，PNG/PDF
+  尺寸和分页可确定性验证。
+- 阶段 6A 仍需用户在真实 HP 50g ROM 中完成文字和图形打印的直接可见验收；日志、
+  空白走纸和文件尺寸不能替代该验收。

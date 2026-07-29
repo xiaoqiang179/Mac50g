@@ -37,6 +37,22 @@ final class PrinterWindowController: NSWindowController {
     func chooseAndSaveRawData() {
         printerViewController.chooseAndSaveRawData()
     }
+
+    func copyPaper() {
+        printerViewController.copyPaper()
+    }
+
+    func chooseAndExportPNG() {
+        printerViewController.chooseAndExportPNG()
+    }
+
+    func chooseAndExportPDF() {
+        printerViewController.chooseAndExportPDF()
+    }
+
+    func printPaper() {
+        printerViewController.printPaper()
+    }
 }
 
 @MainActor
@@ -328,6 +344,102 @@ private final class PrinterViewController: NSViewController {
         }
     }
 
+    func copyPaper() {
+        let currentPaper = paper
+        Task { @MainActor [weak self] in
+            do {
+                let data = try await Task.detached(priority: .userInitiated) {
+                    try HP82240PaperDocumentEncoder.makePNGData(
+                        paper: currentPaper
+                    )
+                }.value
+                let pasteboard = NSPasteboard.general
+                pasteboard.clearContents()
+                guard pasteboard.setData(data, forType: .png) else {
+                    throw PrinterPaperOutputError.pasteboardWriteFailed
+                }
+            } catch {
+                self?.present(error: error)
+            }
+        }
+    }
+
+    func chooseAndExportPNG() {
+        let panel = NSSavePanel()
+        panel.title = "Export HP 82240B Paper as PNG"
+        panel.prompt = "Export"
+        panel.nameFieldStringValue = "HP82240B-Paper.png"
+        panel.allowedContentTypes = [.png]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        let currentPaper = paper
+        Task { @MainActor [weak self] in
+            do {
+                let data = try await Task.detached(priority: .userInitiated) {
+                    try HP82240PaperDocumentEncoder.makePNGData(
+                        paper: currentPaper
+                    )
+                }.value
+                try data.write(to: url, options: .atomic)
+            } catch {
+                self?.present(error: error)
+            }
+        }
+    }
+
+    func chooseAndExportPDF() {
+        let panel = NSSavePanel()
+        panel.title = "Export HP 82240B Paper as PDF"
+        panel.prompt = "Export"
+        panel.nameFieldStringValue = "HP82240B-Paper.pdf"
+        panel.allowedContentTypes = [.pdf]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        let currentPaper = paper
+        Task { @MainActor [weak self] in
+            do {
+                let data = try await Task.detached(priority: .userInitiated) {
+                    try HP82240PaperDocumentEncoder.makePDFData(
+                        paper: currentPaper
+                    )
+                }.value
+                try data.write(to: url, options: .atomic)
+            } catch {
+                self?.present(error: error)
+            }
+        }
+    }
+
+    func printPaper() {
+        let currentPaper = paper
+        Task { @MainActor [weak self] in
+            do {
+                let raster = try await Task.detached(
+                    priority: .userInitiated
+                ) {
+                    try HP82240PaperRenderer.makeRaster(
+                        paper: currentPaper
+                    )
+                }.value
+                let printView = try PrinterPaperPrintView(raster: raster)
+                let printInfo = NSPrintInfo.shared.copy() as! NSPrintInfo
+                printInfo.horizontalPagination = .fit
+                printInfo.verticalPagination = .automatic
+                printInfo.isHorizontallyCentered = true
+                printInfo.isVerticallyCentered = false
+                let operation = NSPrintOperation(
+                    view: printView,
+                    printInfo: printInfo
+                )
+                operation.showsPrintPanel = true
+                operation.showsProgressPanel = true
+                _ = operation.run()
+            } catch {
+                self?.present(error: error)
+            }
+        }
+    }
+
     private func present(error: Error) {
         statusLabel.stringValue = error.localizedDescription
         statusLabel.textColor = .systemRed
@@ -338,6 +450,14 @@ private final class PrinterViewController: NSViewController {
             alert.runModal()
         }
         NSSound.beep()
+    }
+}
+
+private enum PrinterPaperOutputError: LocalizedError {
+    case pasteboardWriteFailed
+
+    var errorDescription: String? {
+        "The HP 82240B paper image could not be copied to the clipboard."
     }
 }
 
