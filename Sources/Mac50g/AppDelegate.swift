@@ -241,6 +241,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.chooseAndSaveRawData()
     }
 
+    @objc private func copyPrinterPaper(_ sender: Any?) {
+        guard let controller = printerController() else { return }
+        controller.showWindow(sender)
+        controller.window?.makeKeyAndOrderFront(sender)
+        controller.copyPaper()
+    }
+
+    @objc private func exportPrinterPNG(_ sender: Any?) {
+        guard let controller = printerController() else { return }
+        controller.showWindow(sender)
+        controller.window?.makeKeyAndOrderFront(sender)
+        controller.chooseAndExportPNG()
+    }
+
+    @objc private func exportPrinterPDF(_ sender: Any?) {
+        guard let controller = printerController() else { return }
+        controller.showWindow(sender)
+        controller.window?.makeKeyAndOrderFront(sender)
+        controller.chooseAndExportPDF()
+    }
+
+    @objc private func printPrinterPaper(_ sender: Any?) {
+        guard let controller = printerController() else { return }
+        controller.showWindow(sender)
+        controller.window?.makeKeyAndOrderFront(sender)
+        controller.printPaper()
+    }
+
     private func printerController() -> PrinterWindowController? {
         guard let emulatorSession else { return nil }
         if let existing = printerWindowController {
@@ -314,6 +342,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         fileMenu.addItem(.separator())
 
+        let exportPNGItem = fileMenu.addItem(
+            withTitle: "Export Printer Paper as PNG…",
+            action: #selector(exportPrinterPNG(_:)),
+            keyEquivalent: ""
+        )
+        exportPNGItem.target = self
+
+        let exportPDFItem = fileMenu.addItem(
+            withTitle: "Export Printer Paper as PDF…",
+            action: #selector(exportPrinterPDF(_:)),
+            keyEquivalent: ""
+        )
+        exportPDFItem.target = self
+
+        let printPrinterItem = fileMenu.addItem(
+            withTitle: "Print Printer Paper…",
+            action: #selector(printPrinterPaper(_:)),
+            keyEquivalent: "p"
+        )
+        printPrinterItem.target = self
+
+        fileMenu.addItem(.separator())
+
         let newSDItem = fileMenu.addItem(
             withTitle: "New SD Card Folder…",
             action: #selector(newSDCard(_:)),
@@ -336,6 +387,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ejectSDItem.target = self
 
         fileItem.submenu = fileMenu
+
+        let editItem = NSMenuItem()
+        mainMenu.addItem(editItem)
+        let editMenu = NSMenu(title: "Edit")
+        let copyPrinterItem = editMenu.addItem(
+            withTitle: "Copy Printer Paper",
+            action: #selector(copyPrinterPaper(_:)),
+            keyEquivalent: "c"
+        )
+        copyPrinterItem.keyEquivalentModifierMask = [.command, .option]
+        copyPrinterItem.target = self
+        editItem.submenu = editMenu
 
         let windowItem = NSMenuItem()
         mainMenu.addItem(windowItem)
