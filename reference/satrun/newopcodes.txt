@@ -1,0 +1,610 @@
+New Saturn instructions
+=======================
+
+Tested in HP 49G+ ROM version 2.00 with MASD 5.30.
+Document version 1.00, May 22, 2005.
+
+Eric Rechlin
+eric@hpcalc.org
+http://www.hpcalc.org
+
+
+Overview
+========
+
+The Saturn emulator (Saturnator) in the "Apple" platform calculators, 
+including the 49G+ and 48GII, enhance the Saturn instruction set with 
+a number of "Saturn+" instructions, which fall into four categories.
+
+1. A number of BUSCC (80B) instructions were added to take advantage of 
+   the new hardware in 49G+.  They include support for the SD card and 
+   the bigger screen, plus more minor improvements such as a faster 
+   return-to-RPL operation.
+
+2. User-defined field masks were added to allow more arbitrary addressing 
+   of registers.  These field masks, F1 through F7, are set by loading a 
+   mask into C.W and calling the appropriate field set instruction 
+   (SETFLD1 through SETFLD7).  These user-defined fields can be treated 
+   just like any other field in many existing instructions.
+
+3. Many operations can now work with more registers.  Previously, the D 
+   register could only work with the C register.  Now many instructions 
+   have been added to allow operation between the D register and the 
+   A and B registers as well, on all operations by & (bitwise AND) and
+   ! (bitwise OR).  In addition, the bitwise NOT (~R or -R-1) 
+   and the negative (-R) operators can now work across different registers.
+
+4. The built-in mathematical functionality of the Saturn instruction set 
+   has been improved, with single instructions for multiplication (*), 
+   division (/), remainder (%), bitwise XOR (^), and bit shifting (< and >).
+
+Some of these changes have resulted in operations that don't necessarily 
+make a whole lot of sense, such as R=R^R and R=R/R.  In the former case, 
+this is the same as R=0, and in the latter case, this is the same as R=1, 
+When applicable, I have listed those instruction names instead.  Sometimes 
+the alternate mnemonic compiles to a different opcode, in which cases I 
+have left the new name.  In other cases (R=R&R and R=R!R) the instructions 
+appear to simply not exist, and therefore are not listed.  In one other 
+case, R=R-R, the instructions do not assemble with MASD's ASM command, but 
+they will disassemble with its ASM-> command.  I have not tested these to 
+see whether they actually exist in the Saturnator.
+
+There are more alternate opcodes because of the new operations (for 
+example, both D8 and 80B081F are B=A.A).  I have not listed the new opcode 
+in this document because MASD's ASM command will always pick the original, 
+shorter opcode.
+
+As a note, the new instructions do not affect the carry.
+
+Many instructions here have alternate forms that are recognized by MASD.  For 
+example, A=A+B.A can be written as A+B.A.  I only list the clearest form 
+in this document, so I never omit the leading A=.
+
+Several potentially new instructions crash MASD if you attempt to use them. 
+This may be fixed in a later ROM, but do not use this with ROM 2.00, or the 
+memory may be cleared.  These instructions, for exchanging registers (rrEX) 
+and shifting registers (rSxx) are marked below.  I do not know whether these 
+instructions even exist, as I have not been able to determine opcodes for 
+them, so it is entirely possible that they are a product of a bug in MASD 
+and may not actually exist.
+
+I have attempted to compile a complete list of all new instructions.  I 
+have tried to make this accurately represent ROM 2.00, but if you find any 
+mistakes I would appreciate knowing about them.  This list also may not be 
+accurate for later ROM versions, especially if instructions are added or 
+if bugs are fixed.
+
+To keep this list as concise as possible, I have applied a standard set of 
+substitutions, as documented below.
+
+
+Substitutions
+=============
+
+Field f  |  Opcode a
+--------------------
+   A     |     F
+   P     |     0
+   WP    |     1
+   XS    |     2
+   X     |     3
+   S     |     4
+   M     |     5
+   B     |     6
+   W     |     7
+
+
+Field Fn |  Opcode b
+--------------------
+   F1    |     8
+   F2    |     9
+   F3    |     A
+   F4    |     B
+   F5    |     C
+   F6    |     D
+   F7    |     E
+
+Const. i |  Opcode h
+--------------------
+   1     |     0
+   2     |     1
+   3     |     2
+   4     |     3
+   5     |     4
+   6     |     5
+   7     |     6
+   8     |     7
+   9     |     8
+   10    |     9
+   11    |     A
+   12    |     B
+   13    |     C
+   14    |     D
+   15    |     E
+   16    |     F
+
+
+Instructions
+============
+
+All instructions are listed with their mnemonic first, followed by their 
+opcode, using the standard substitutions above.
+
+B=A.Fn    80B081b
+C=A.Fn    80B082b
+D=A.Fn    80B083b
+A=B.Fn    80B084b
+C=B.Fn    80B086b
+D=B.Fn    80B087b
+A=C.Fn    80B088b
+B=C.Fn    80B089b
+A=A.Fn    80B080b
+D=C.Fn    80B08Bb
+A=D.Fn    80B08Cb
+B=D.Fn    80B08Db
+C=D.Fn    80B08Db
+
+D=A.f     80B083a
+D=B.f     80B087a
+A=D.f     80B08Ca
+B=D.f     80B08Da
+
+B=B+A.Fn  80B181b
+C=C+A.Fn  80B182b
+D=D+A.Fn  80B183b
+A=A+B.Fn  80B184b
+B=B+B.Fn  80B185b
+C=C+B.Fn  80B186b
+D=D+B.Fn  80B187b
+A=A+C.Fn  80B188b
+B=B+C.Fn  80B189b
+A=A+A.Fn  80B180b
+C=C+C.Fn  80B18Ab
+D=D+C.Fn  80B18Bb
+A=A+D.Fn  80B18Cb
+B=B+D.Fn  80B18Db
+C=C+D.Fn  80B18Eb
+D=D+D.Fn  80B18Fb
+
+D=D+A.f   80B183a
+D=D+B.f   80B187a
+A=A+D.f   80B18Ca
+B=B+D.f   80B18Da
+
+B=B-A.Fn  80B281b
+C=C-A.Fn  80B282b
+D=D-A.Fn  80B283b
+A=A-B.Fn  80B284b
+B=B-B.Fn  80B285b * will ASM-> but not ASM with MASD
+C=C-B.Fn  80B286b
+D=D-B.Fn  80B287b
+A=A-C.Fn  80B288b
+B=B-C.Fn  80B289b
+A=A-A.Fn  80B280b * will ASM-> but not ASM with MASD
+C=C-C.Fn  80B28Ab * will ASM-> but not ASM with MASD
+D=D-C.Fn  80B28Bb
+A=A-D.Fn  80B28Cb
+B=B-D.Fn  80B28Db
+C=C-D.Fn  80B28Eb
+D=D-D.Fn  80B28Fb * will ASM-> but not ASM with MASD
+
+D=D-A.f   80B283a
+D=D-B.f   80B287a
+A=A-D.f   80B28Ca
+B=B-D.f   80B28Da
+
+B=B*A.Fn  80B381b
+C=C*A.Fn  80B382b
+D=D*A.Fn  80B383b
+A=A*B.Fn  80B384b
+B=B*B.Fn  80B385b
+C=C*B.Fn  80B386b
+D=D*B.Fn  80B387b
+A=A*C.Fn  80B388b
+B=B*C.Fn  80B389b
+A=A*A.Fn  80B380b
+C=C*C.Fn  80B38Ab
+D=D*C.Fn  80B38Bb
+A=A*D.Fn  80B38Cb
+B=B*D.Fn  80B38Db
+C=C*D.Fn  80B38Eb
+D=D*D.Fn  80B38Fb
+
+B=B*A.f   80B381a
+C=C*A.f   80B382a
+D=D*A.f   80B383a
+A=A*B.f   80B384a
+B=B*B.f   80B385a
+C=C*B.f   80B386a
+D=D*B.f   80B387a
+A=A*C.f   80B388a
+B=B*C.f   80B389a
+A=A*A.f   80B380a
+C=C*C.f   80B38Aa
+D=D*C.f   80B38Ba
+A=A*D.f   80B38Ca
+B=B*D.f   80B38Da
+C=C*D.f   80B38Ea
+D=D*D.f   80B38Fa
+
+B=B/A.Fn  80B481b
+C=C/A.Fn  80B482b
+D=D/A.Fn  80B483b
+A=A/B.Fn  80B484b
+B=1.Fn    80B485b
+C=C/B.Fn  80B486b
+D=D/B.Fn  80B487b
+A=A/C.Fn  80B488b
+B=B/C.Fn  80B489b
+A=1.Fn    80B480b
+C=1.Fn    80B48Ab
+D=D/C.Fn  80B48Bb
+A=A/D.Fn  80B48Cb
+B=B/D.Fn  80B48Db
+C=C/D.Fn  80B48Eb
+D=1.Fn    80B48Fb
+
+B=B/A.f   80B481a
+C=C/A.f   80B482a
+D=D/A.f   80B483a
+A=A/B.f   80B484a
+B=1.f     80B485a
+C=C/B.f   80B486a
+D=D/B.f   80B487a
+A=A/C.f   80B488a
+B=B/C.f   80B489a
+A=1.f     80B480a
+C=1.f     80B48Aa
+D=D/C.f   80B48Ba
+A=A/D.f   80B48Ca
+B=B/D.f   80B48Da
+C=C/D.f   80B48Ea
+D=1.f     80B48Fa
+
+B=B%A.Fn  80B581b
+C=C%A.Fn  80B582b
+D=D%A.Fn  80B583b
+A=A%B.Fn  80B584b
+B=B%B.Fn  80B585b
+C=C%B.Fn  80B586b
+D=D%B.Fn  80B587b
+A=A%C.Fn  80B588b
+B=B%C.Fn  80B589b
+A=A%A.Fn  80B580b
+C=C%C.Fn  80B58Ab
+D=D%C.Fn  80B58Bb
+A=A%D.Fn  80B58Cb
+B=B%D.Fn  80B58Db
+C=C%D.Fn  80B58Eb
+D=D%D.Fn  80B58Fb
+
+B=B%A.f   80B581a
+C=C%A.f   80B582a
+D=D%A.f   80B583a
+A=A%B.f   80B584a
+B=B%B.f   80B585a
+C=C%B.f   80B586a
+D=D%B.f   80B587a
+A=A%C.f   80B588a
+B=B%C.f   80B589a
+A=A%A.f   80B580a
+C=C%C.f   80B58Aa
+D=D%C.f   80B58Ba
+A=A%D.f   80B58Ca
+B=B%D.f   80B58Da
+C=C%D.f   80B58Ea
+D=D%D.f   80B58Fa
+
+B=~A.Fn   80B681b
+C=~A.Fn   80B682b
+D=~A.Fn   80B683b
+A=~B.Fn   80B684b
+B=~B.Fn   80B685b
+C=~B.Fn   80B686b
+D=~B.Fn   80B687b
+A=~C.Fn   80B688b
+B=~C.Fn   80B689b
+A=~A.Fn   80B680b
+C=~C.Fn   80B68Ab
+D=~C.Fn   80B68Bb
+A=~D.Fn   80B68Cb
+B=~D.Fn   80B68Db
+C=~D.Fn   80B68Eb
+D=~D.Fn   80B68Fb
+
+B=~A.f    80B681a
+C=~A.f    80B682a
+D=~A.f    80B683a
+A=~B.f    80B684a
+C=~B.f    80B686a
+D=~B.f    80B687a
+A=~C.f    80B688a
+B=~C.f    80B689a
+D=~C.f    80B68Ba
+A=~D.f    80B68Ca
+B=~D.f    80B68Da
+C=~D.f    80B68Ea
+
+B=-A.Fn   80B781b
+C=-A.Fn   80B782b
+D=-A.Fn   80B783b
+A=-B.Fn   80B784b
+B=-B.Fn   80B785b
+C=-B.Fn   80B786b
+D=-B.Fn   80B787b
+A=-C.Fn   80B788b
+B=-C.Fn   80B789b
+A=-A.Fn   80B780b
+C=-C.Fn   80B78Ab
+D=-C.Fn   80B78Bb
+A=-D.Fn   80B78Cb
+B=-D.Fn   80B78Db
+C=-D.Fn   80B78Eb
+D=-D.Fn   80B78Fb
+
+B=-A.f    80B781a
+C=-A.f    80B782a
+D=-A.f    80B783a
+A=-B.f    80B784a
+C=-B.f    80B786a
+D=-B.f    80B787a
+A=-C.f    80B788a
+B=-C.f    80B789a
+D=-C.f    80B78Ba
+A=-D.f    80B78Ca
+B=-D.f    80B78Da
+C=-D.f    80B78Ea
+
+B=B<A.Fn  80B881b
+C=C<A.Fn  80B882b
+D=D<A.Fn  80B883b
+A=A<B.Fn  80B884b
+B=B<B.Fn  80B885b
+C=C<B.Fn  80B886b
+D=D<B.Fn  80B887b
+A=A<C.Fn  80B888b
+B=B<C.Fn  80B889b
+A=A<A.Fn  80B880b
+C=C<C.Fn  80B88Ab
+D=D<C.Fn  80B88Bb
+A=A<D.Fn  80B88Cb
+B=B<D.Fn  80B88Db
+C=C<D.Fn  80B88Eb
+D=D<D.Fn  80B88Fb
+
+B=B<A.f   80B881a
+C=C<A.f   80B882a
+D=D<A.f   80B883a
+A=A<B.f   80B884a
+B=B<B.f   80B885a
+C=C<B.f   80B886a
+D=D<B.f   80B887a
+A=A<C.f   80B888a
+B=B<C.f   80B889a
+A=A<A.f   80B880a
+C=C<C.f   80B88Aa
+D=D<C.f   80B88Ba
+A=A<D.f   80B88Ca
+B=B<D.f   80B88Da
+C=C<D.f   80B88Ea
+D=D<D.f   80B88Fa
+
+B=B>A.Fn  80B981b
+C=C>A.Fn  80B982b
+D=D>A.Fn  80B983b
+A=A>B.Fn  80B984b
+B=B>B.Fn  80B985b
+C=C>B.Fn  80B986b
+D=D>B.Fn  80B987b
+A=A>C.Fn  80B988b
+B=B>C.Fn  80B989b
+A=A>A.Fn  80B980b
+C=C>C.Fn  80B98Ab
+D=D>C.Fn  80B98Bb
+A=A>D.Fn  80B98Cb
+B=B>D.Fn  80B98Db
+C=C>D.Fn  80B98Eb
+D=D>D.Fn  80B98Fb
+
+B=B>A.f   80B981a
+C=C>A.f   80B982a
+D=D>A.f   80B983a
+A=A>B.f   80B984a
+B=B>B.f   80B985a
+C=C>B.f   80B986a
+D=D>B.f   80B987a
+A=A>C.f   80B988a
+B=B>C.f   80B989a
+A=A>A.f   80B980a
+C=C>C.f   80B98Aa
+D=D>C.f   80B98Ba
+A=A>D.f   80B98Ca
+B=B>D.f   80B98Da
+C=C>D.f   80B98Ea
+D=D>D.f   80B98Fa
+
+B=B^A.Fn  80BA81b
+C=C^A.Fn  80BA82b
+D=D^A.Fn  80BA83b
+A=A^B.Fn  80BA84b
+B=0.Fn    80BA85b
+C=C^B.Fn  80BA86b
+D=D^B.Fn  80BA87b
+A=A^C.Fn  80BA88b
+B=B^C.Fn  80BA89b
+A=0.Fn    80BA80b
+C=0.Fn    80BA8Ab
+D=D^C.Fn  80BA8Bb
+A=A^D.Fn  80BA8Cb
+B=B^D.Fn  80BA8Db
+C=C^D.Fn  80BA8Eb
+D=0.Fn    80BA8Fb
+
+B=B^A.f   80BA81a
+C=C^A.f   80BA82a
+D=D^A.f   80BA83a
+A=A^B.f   80BA84a
+B=B^B.f   80BA85a
+C=C^B.f   80BA86a
+D=D^B.f   80BA87a
+A=A^C.f   80BA88a
+B=B^C.f   80BA89a
+A=A^A.f   80BA80a
+C=C^C.f   80BA8Aa
+D=D^C.f   80BA8Ba
+A=A^D.f   80BA8Ca
+B=B^D.f   80BA8Da
+C=C^D.f   80BA8Ea
+D=D^D.f   80BA8Fa
+
+A=A&B.Fn  0Eb0
+B=B&C.Fn  0Eb1
+C=C&A.Fn  0Eb2
+D=D&C.Fn  0Eb3
+B=B&A.Fn  0Eb4
+C=C&B.Fn  0Eb5
+A=A&C.Fn  0Eb6
+C=C&D.Fn  0Eb7
+
+A=A!B.Fn  0Eb8
+B=B!C.Fn  0Eb9
+C=C!A.Fn  0EbA
+D=D!C.Fn  0EbB
+B=B!A.Fn  0EbC
+C=C!B.Fn  0EbD
+A=A!C.Fn  0EbE
+C=C!D.Fn  0EbF
+
+A=A+i.f   818a0h
+B=B+i.f   818a1h
+C=C+i.f   818a2h
+D=D+i.f   818a3h
+
+A=A+i.Fn  818b0h
+B=B+i.Fn  818b1h
+C=C+i.Fn  818b2h
+D=D+i.Fn  818b3h
+
+A=A-i.f   818a8h
+B=B-i.f   818a9h
+C=C-i.f   818aAh
+D=D-i.f   818aBh
+
+A=A-i.Fn  818b8h
+B=B-i.Fn  818b9h
+C=C-i.Fn  818bAh
+D=D-i.Fn  818bBh
+
+DAT0=A.Fn 150b
+DAT1=A.Fn 151b
+DAT0=C.Fn 154b
+DAT1=C.Fn 155b
+
+A=DAT0.Fn 152b
+A=DAT1.Fn 153b
+C=DAT0.Fn 156b
+C=DAT1.Fn 157b
+
+R0=A.Fn   81Ab00
+R1=A.Fn   81Ab01
+R2=A.Fn   81Ab02
+R3=A.Fn   81Ab03
+R4=A.Fn   81Ab04
+R0=C.Fn   81Ab08
+R1=C.Fn   81Ab09
+R2=C.Fn   81Ab0A
+R3=C.Fn   81Ab0B
+R4=C.Fn   81Ab0C
+
+A=R0.Fn   81Ab10
+A=R1.Fn   81Ab11
+A=R2.Fn   81Ab12
+A=R3.Fn   81Ab13
+A=R4.Fn   81Ab14
+C=R0.Fn   81Ab18
+C=R1.Fn   81Ab19
+C=R2.Fn   81Ab1A
+C=R3.Fn   81Ab1B
+C=R4.Fn   81Ab1C
+
+AR0EX.Fn  81Ab20
+AR1EX.Fn  81Ab21
+AR2EX.Fn  81Ab22
+AR3EX.Fn  81Ab23
+AR4EX.Fn  81Ab24
+CR0EX.Fn  81Ab28
+CR1EX.Fn  81Ab29
+CR2EX.Fn  81Ab2A
+CR3EX.Fn  81Ab2B
+CR4EX.Fn  81Ab2C
+
+ASRB.Fn   819b0
+BSRB.Fn   819b1
+CSRB.Fn   819b2
+DSRB.Fn   819b3
+
+ASR.Fn    unknown * may crash MASD!
+BSR.Fn    unknown * may crash MASD!
+CSR.Fn    unknown * may crash MASD!
+DSR.Fn    unknown * may crash MASD!
+
+ASRC.Fn   unknown * may crash MASD!
+BSRC.Fn   unknown * may crash MASD!
+CSRC.Fn   unknown * may crash MASD!
+DSRC.Fn   unknown * may crash MASD!
+
+ASL.Fn    unknown * may crash MASD!
+BSL.Fn    unknown * may crash MASD!
+CSL.Fn    unknown * may crash MASD!
+DSL.Fn    unknown * may crash MASD!
+
+ASLC.Fn   unknown * may crash MASD!
+BSLC.Fn   unknown * may crash MASD!
+CSLC.Fn   unknown * may crash MASD!
+DSLC.Fn   unknown * may crash MASD!
+
+ABEX.Fn   unknown * may crash MASD!
+BCEX.Fn   unknown * may crash MASD!
+ACEX.Fn   unknown * may crash MASD!
+
+RPL2      80B00
+OFF       80B01
+CONFIGD   80B03
+REMON     80B05
+ACCESSSD  80B06
+GETTIME   80B11
+UNCNFGD   80B13
+REMOFF    80B15
+PORTTAG?  80B16
+SETTIME   80B21
+REFRESHD  80B23
+RESETOS   80B31
+SETLNED   80B33
+AUTOTEST  80B41
+SETOFFD   80B43
+BEEP2     80B50
+NATIVE?   80B51
+MOVEDN    80B60
+OUTBYT    80B65
+MOVEUP    80B70
+SERIAL    80B71
+CRTMP     80B80
+HST=1.n   80B82h  * n = 0-15 becomes h = 0-F
+ XM=1     80B821
+ SB=1     80B822
+ SR=1     80B824
+ MP=1     80B828
+?HST=1.n  80B83h  * n = 0-15 becomes h = 0-F
+ ?XM=1    80B831
+ ?SB=1    80B832
+ ?SR=1    80B834
+ ?MP=1    80B838
+HSCREEN   80B92
+KEYDN     80BA0
+WSCREEN   80BA2
+GOSLOW    80BB0
+MIDAPP?   80BB2
+BIGAPP?   80BC2
+SETFLDd	  80BF7h  * d = 1-7 becomes h = 8-F
+ARMSYS    80BFE
+ARMSAT    80BFF

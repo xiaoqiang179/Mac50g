@@ -4379,3 +4379,40 @@ macOS keyCode：
 - 新克隆仓库不再包含 Emu48 上游快照或本地 ROM；需要行为比对、真实 ROM 集成测试
   或默认开发启动时，开发者仍需自行准备 `emu48/` 本地参考目录。
 - 发布源码归档继续提供应用对应的全部项目源码和许可证，但不再附带上游参考快照。
+
+## 2026-07-29 — 记录 0118 — 纳入 Saturn 原始参考资料
+
+目的：
+
+- 删除已经被 ARM handler 逆向证伪的未跟踪 SD 推测笔记，避免 raw-sector、sector-0
+  tag 和错误 selector 结论继续污染后续实现。
+- 将直接支撑 Saturn CPU、BUSCC、MMU、IO 和外设迁移的三份原始资料纳入 Git，并
+  固化作者、版本、文件身份和分发边界。
+
+实现：
+
+- 删除本地未跟踪的 `doc/saturnator-sd-reverse.md`；正确 SD ABI 继续由
+  `docs/HP50G_SD_BUSCC_REVERSE_ENGINEERING.md` 和记录 0111～0116 维护。
+- 新增 `reference/satrun/asmtut.pdf`、`newopcodes.txt` 和 `saturn.pdf`，并在
+  `reference/README.md` 记录标题、作者、版本/页数、SHA-256、来源与原文分发条件。
+- `.gitattributes` 对 `reference/satrun/**` 禁用文本规范化和空白改写检查，确保
+  PDF 以及 `newopcodes.txt` 的 CRLF、原始行尾空格与已记录哈希保持一致。
+- 更新 `NOTICE.md`、第三方来源矩阵和源码归档哨兵；三份资料进入 Git 源码归档，
+  但不进入应用或 DMG。`reference/` 根目录中明确禁止未经许可复制的 HP 官方 PDF
+  仍保持本地忽略。
+
+验证：
+
+- `pdfinfo` 与首页渲染确认 `asmtut.pdf` 为第 3 版 189 页、`saturn.pdf` 为
+  Rev. 1.0b 36 页，标题、作者和正文可读；三份 HP 50g 本地说明书身份保持不变。
+- `asmtut.pdf` 的 957,072 字节和 `newopcodes.txt` 的 13,585 字节与 hpcalc 原始
+  归档清单一致；三份 Saturn 资料 SHA-256 与 `reference/README.md` 一致。
+- `bash -n script/package_source.sh`、源码归档暂存树哨兵、`git diff --check` 和
+  暂存范围检查通过。
+
+结果与限制：
+
+- 仓库保留可直接复核 Saturn 与 Saturn+ 指令语义的原始证据，不再保留已经证伪的
+  二手 SD 推测笔记。
+- 参考资料进入仓库不代表其内容自动成为实现事实；涉及 Emu48 或 ROM 行为时仍须以
+  参考源码、ARM handler、确定性轨迹和测试做差分验证。

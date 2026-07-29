@@ -16,8 +16,9 @@
 - 与公开二进制绑定的完整对应源码归档包含该版本的项目源码、构建脚本、接口定义、
   `COPYING`、`NOTICE.md` 和本矩阵。生成与校验流程见 `RELEASING.md`；发布者仍须把
   源码归档与 DMG 放在同一发布位置，不能把“DMG 内有许可证”视为已完成源码提供。
-- 整个 `emu48/`、`skins/`、`reference/*.pdf` 和本地 KML 包均被 Git 忽略，只属于
-  开发参考输入。未来从中迁移代码、字体、图像或数据时，必须在同一小功能提交中更新
+- 整个 `emu48/`、`skins/`、`reference/` 根目录的 HP 官方 PDF 和本地 KML 包均被
+  Git 忽略，只属于开发参考输入。`reference/satrun/` 例外，由 Git 跟踪并进入源码
+  归档。未来从这些资料迁移代码、字体、图像或数据时，必须在同一小功能提交中更新
   文件头、测试、本矩阵和 `NOTICE.md`。
 
 ## 2. 编译进应用的 Emu48LegacyCore
@@ -58,6 +59,7 @@ Carlier、Christoph Gießelink 及其他贡献者开发，并以 GPL 第 2 版�
 | `Sources/Mac50g/HP50gKey.swift` | 历史记录来自 Real Calcs 3.0；当前 50 个普通 row/mask 已逐项复核 Carl Reinke 的 GPL-2.0-or-later Calypso 2K KML，ON 使用独立 wake 路径 | 编译进应用 | 已固化包、提交、KML/许可证哈希和集合差分，详见 `HP50G_KEY_MATRIX_PROVENANCE.md` |
 | `docs/images/calypso2k-de-50g-skin.jpg` | 展示 Carl Reinke 的 Calypso 2K HP 50g 皮肤；本地 KML 声明 GPL 第 2 版或后续版本 | 不进入应用或 DMG；进入完整仓库源码归档时会包含 | 文档中保留来源和署名；发布前复核截图内固件输出、商标与美术再现边界 |
 | `docs/images/default_skin.jpg` | 项目自有 AppKit 外观截图，LCD 区域包含 ROM 运行输出 | 不进入应用或 DMG；进入完整仓库源码归档时会包含 | 不列为第三方组件；公开发布前仍复核固件输出和商标，必要时换用合成显示内容 |
+| `reference/satrun/` | Gilbert Fernandes、Eric Rechlin、Matthew Mastracci 的 Saturn 汇编、处理器和 Saturn+ opcode 资料；文件身份、来源与分发条件见 `reference/README.md` | 不进入应用或 DMG；进入 Git 源码归档 | 保留原始 PDF/TXT 字节、作者署名和文件内分发条件；只作事实参考，不替代迁移文件的逐项来源记录 |
 
 ## 4. 本地只读上游参考目录
 
@@ -79,7 +81,8 @@ Carlier、Christoph Gießelink 及其他贡献者开发，并以 GPL 第 2 版�
 - `emu48/`：包括 Emu48/Emu48 Plus、HP82240B、x49gp、ROM、升级包、逆向输入、
   存储镜像及其他本地工具。阶段开发只在本地读取，迁移时必须建立新的逐文件记录。
 - `skins/` 和其他本地 KML/皮肤包：只用于兼容测试，不得误入提交或制品。
-- `reference/*.pdf`：HP 官方说明书，只作开发参考，身份和哈希见 `reference/README.md`。
+- `reference/` 根目录的 HP 官方说明书：只作本地开发参考，身份和哈希见
+  `reference/README.md`；`reference/satrun/` 不属于本项。
 - ROM、状态文件、下载的 ZIP/EXE/DLL 和构建产物：均不属于项目分发内容。
 
 ## 6. 发布阻断项
