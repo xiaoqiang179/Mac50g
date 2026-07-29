@@ -5,23 +5,35 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
 
     public let keyNames: [String]
     public let dumpPaths: [String]
+    public let printerDumpPaths: [String]
     public let startupDelayMilliseconds: UInt64
     public let settleDelayMilliseconds: UInt64
     public let timeoutMilliseconds: UInt64
     public let resetMemory: Bool
+    public let usePersistedState: Bool
+    public let clearPrinter: Bool
     public let exitAfterCommands: Bool
 
     public var isEnabled: Bool {
-        !keyNames.isEmpty || !dumpPaths.isEmpty || resetMemory || exitAfterCommands
+        !keyNames.isEmpty ||
+            !dumpPaths.isEmpty ||
+            !printerDumpPaths.isEmpty ||
+            resetMemory ||
+            usePersistedState ||
+            clearPrinter ||
+            exitAfterCommands
     }
 
     public static func parse(arguments: [String]) throws -> Self {
         var keyNames: [String] = []
         var dumpPaths: [String] = []
+        var printerDumpPaths: [String] = []
         var startupDelayMilliseconds: UInt64 = 1_000
         var settleDelayMilliseconds: UInt64 = 250
         var timeoutMilliseconds: UInt64 = 15_000
         var resetMemory = false
+        var usePersistedState = false
+        var clearPrinter = false
         var exitAfterCommands = false
         var index = 0
 
@@ -33,6 +45,9 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
                 index += 2
             case "--debug-dump-lcd":
                 dumpPaths.append(try value(after: index, in: arguments))
+                index += 2
+            case "--debug-dump-printer":
+                printerDumpPaths.append(try value(after: index, in: arguments))
                 index += 2
             case "--debug-wait-ms":
                 let value = try value(after: index, in: arguments)
@@ -49,6 +64,12 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
             case "--debug-reset-memory":
                 resetMemory = true
                 index += 1
+            case "--debug-use-state":
+                usePersistedState = true
+                index += 1
+            case "--debug-clear-printer":
+                clearPrinter = true
+                index += 1
             case "--debug-exit":
                 exitAfterCommands = true
                 index += 1
@@ -62,10 +83,13 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
         return Self(
             keyNames: keyNames,
             dumpPaths: dumpPaths,
+            printerDumpPaths: printerDumpPaths,
             startupDelayMilliseconds: startupDelayMilliseconds,
             settleDelayMilliseconds: settleDelayMilliseconds,
             timeoutMilliseconds: timeoutMilliseconds,
             resetMemory: resetMemory,
+            usePersistedState: usePersistedState,
+            clearPrinter: clearPrinter,
             exitAfterCommands: exitAfterCommands
         )
     }

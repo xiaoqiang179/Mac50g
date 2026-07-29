@@ -5,6 +5,16 @@ import ImageIO
 import XCTest
 
 final class HP82240PaperDocumentEncoderTests: XCTestCase {
+    func testPaperModelReplaysRawPrinterBytes() throws {
+        let paper = try HP82240PaperModel(rawData: Data([0x41]))
+
+        XCTAssertEqual(paper.lineCount, 1)
+        XCTAssertEqual(
+            Array(paper.columns.prefix(7)),
+            [0x7C, 0x12, 0x12, 0x12, 0x7C, 0x00, 0x00]
+        )
+    }
+
     func testPNGUsesNativePaperDimensions() throws {
         let paper = try makePaper(lineCount: 2)
 

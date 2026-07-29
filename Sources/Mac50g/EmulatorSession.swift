@@ -163,10 +163,15 @@ final class EmulatorSession {
     }
 
     func savePrinterRawData(to url: URL) async throws {
+        let data = try await copyPrinterRawData()
+        try data.write(to: url, options: .atomic)
+    }
+
+    func copyPrinterRawData() async throws -> Data {
         guard let data = await worker.copyPrinterRawData() else {
             throw SessionError.printerDataUnavailable
         }
-        try data.write(to: url, options: .atomic)
+        return data
     }
 
     init(persistenceEnabled: Bool = true, audioEnabled: Bool = true) {

@@ -1,6 +1,9 @@
 import Foundation
+import HP82240Core
 
 package enum HP82240PaperModelError: Error, Equatable {
+    case printerAllocationFailed
+    case coreFailure(UInt32)
     case invalidWidth(UInt16)
     case invalidChangedRange
     case invalidChangedByteCount(expected: Int, actual: Int)
@@ -12,6 +15,60 @@ package struct HP82240PaperModel: Sendable, Equatable {
     package private(set) var columns = Data()
 
     package init() {}
+
+    package init(rawData: Data) throws {
+        guard let printer = hp82240_printer_create() else {
+            throw HP82240PaperModelError.printerAllocationFailed
+        }
+        defer { hp82240_printer_destroy(printer) }
+
+        let replaceStatus = rawData.withUnsafeBytes {
+            hp82240_printer_replace_raw_data(
+                printer,
+                $0.bindMemory(to: UInt8.self).baseAddress,
+                $0.count
+            )
+        }
+        guard replaceStatus == HP82240StatusOK else {
+            throw HP82240PaperModelError.coreFailure(replaceStatus.rawValue)
+        }
+
+        var state = HP82240PrinterState()
+        let stateStatus = hp82240_printer_copy_state(printer, &state)
+        guard stateStatus == HP82240StatusOK else {
+            throw HP82240PaperModelError.coreFailure(stateStatus.rawValue)
+        }
+        guard state.paperWidth == HP82240PaperWidth else {
+            throw HP82240PaperModelError.invalidWidth(state.paperWidth)
+        }
+
+        let byteCount =
+            Int(state.paperLineCount) * Int(state.paperWidth)
+        var decodedColumns = Data(count: byteCount)
+        var requiredCount = 0
+        let copyStatus = decodedColumns.withUnsafeMutableBytes {
+            hp82240_printer_copy_line_columns(
+                printer,
+                0,
+                state.paperLineCount,
+                $0.bindMemory(to: UInt8.self).baseAddress,
+                $0.count,
+                &requiredCount
+            )
+        }
+        guard copyStatus == HP82240StatusOK else {
+            throw HP82240PaperModelError.coreFailure(copyStatus.rawValue)
+        }
+        guard requiredCount == byteCount else {
+            throw HP82240PaperModelError.invalidChangedByteCount(
+                expected: byteCount,
+                actual: requiredCount
+            )
+        }
+
+        lineCount = state.paperLineCount
+        columns = decodedColumns
+    }
 
     package mutating func apply(
         _ snapshot: HP82240PrinterSnapshot

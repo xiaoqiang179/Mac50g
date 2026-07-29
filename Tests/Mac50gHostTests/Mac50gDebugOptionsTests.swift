@@ -11,17 +11,27 @@ final class Mac50gDebugOptionsTests: XCTestCase {
             "--debug-settle-ms", "400",
             "--debug-dump-lcd", "/tmp/frame.pbm",
             "--debug-dump-lcd", "/tmp/frame.txt",
+            "--debug-dump-printer", "/tmp/tape.bin",
+            "--debug-dump-printer", "/tmp/tape.png",
             "--debug-timeout-ms", "5000",
             "--debug-reset-memory",
+            "--debug-use-state",
+            "--debug-clear-printer",
             "--debug-exit"
         ])
 
         XCTAssertEqual(options.keyNames, ["on", "left-shift"])
         XCTAssertEqual(options.dumpPaths, ["/tmp/frame.pbm", "/tmp/frame.txt"])
+        XCTAssertEqual(
+            options.printerDumpPaths,
+            ["/tmp/tape.bin", "/tmp/tape.png"]
+        )
         XCTAssertEqual(options.startupDelayMilliseconds, 1_500)
         XCTAssertEqual(options.settleDelayMilliseconds, 400)
         XCTAssertEqual(options.timeoutMilliseconds, 5_000)
         XCTAssertTrue(options.resetMemory)
+        XCTAssertTrue(options.usePersistedState)
+        XCTAssertTrue(options.clearPrinter)
         XCTAssertTrue(options.exitAfterCommands)
         XCTAssertTrue(options.isEnabled)
     }
@@ -31,10 +41,13 @@ final class Mac50gDebugOptionsTests: XCTestCase {
 
         XCTAssertEqual(options.keyNames, [])
         XCTAssertEqual(options.dumpPaths, [])
+        XCTAssertEqual(options.printerDumpPaths, [])
         XCTAssertEqual(options.startupDelayMilliseconds, 1_000)
         XCTAssertEqual(options.settleDelayMilliseconds, 250)
         XCTAssertEqual(options.timeoutMilliseconds, 15_000)
         XCTAssertFalse(options.resetMemory)
+        XCTAssertFalse(options.usePersistedState)
+        XCTAssertFalse(options.clearPrinter)
         XCTAssertFalse(options.exitAfterCommands)
         XCTAssertFalse(options.isEnabled)
     }

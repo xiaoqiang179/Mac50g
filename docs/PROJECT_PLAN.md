@@ -345,5 +345,6 @@ Emu48 全部用户功能、设备行为、调试工具、Win32 替代方案及�
     `⌘⇧P` 接入共享会话，提供电源、走纸、确认清除、自动滚动、状态与 166 点纸带
     显示。独立 `PrinterStateStore` 已将活动纸卷原子保存到 Application Support，
     启动时重放恢复；File 菜单可无损打开/保存兼容 `.bin` 原始流，并已接通原生
-    1:1 灰度 PNG、分页 Letter PDF、剪贴板 PNG 与 `NSPrintOperation`。尚待真实
-    ROM 文本/图形可见内容验收。
+    1:1 灰度 PNG、分页 Letter PDF、剪贴板 PNG 与 `NSPrintOperation`。确定性 CLI
+    已可恢复正式状态、清空纸卷，并直接导出 `.bin`、`.raw`、`.png` 或 `.pdf`
+    纸带；尚待真实 ROM 文本/图形可见内容验收。

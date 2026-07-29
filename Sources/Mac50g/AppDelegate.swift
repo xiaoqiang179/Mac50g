@@ -28,7 +28,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
 
         let session = EmulatorSession(
-            persistenceEnabled: options.resetMemory || !options.isEnabled,
+            persistenceEnabled:
+                options.resetMemory ||
+                options.usePersistedState ||
+                !options.isEnabled,
             audioEnabled: !options.isEnabled
         )
         emulatorSession = session
@@ -58,7 +61,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         controller.applySettings(AppSettings.shared)
 
         if options.isEnabled {
-            startDebugCommands(options, controller: controller)
+            startDebugCommands(
+                options,
+                controller: controller,
+                session: session
+            )
         }
 
         NSApp.activate(ignoringOtherApps: true)
@@ -77,7 +84,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func startDebugCommands(
         _ options: Mac50gDebugOptions,
-        controller: CalculatorWindowController
+        controller: CalculatorWindowController,
+        session: EmulatorSession
     ) {
         debugTask = Task { @MainActor [weak self, weak controller] in
             guard let self, let controller else { return }
@@ -91,6 +99,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 for dumpPath in options.dumpPaths {
                     let url = URL(fileURLWithPath: dumpPath)
                     _ = try LCDFrameDumpFormat(pathExtension: url.pathExtension)
+                }
+                for dumpPath in options.printerDumpPaths {
+                    let url = URL(fileURLWithPath: dumpPath)
+                    _ = try PrinterDebugDumpFormat(
+                        pathExtension: url.pathExtension
+                    )
                 }
 
                 let startTime = ProcessInfo.processInfo.systemUptime
@@ -123,6 +137,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     )
                 }
 
+                if options.clearPrinter {
+                    session.clearPrinterPaper()
+                    let rawData = try await session.copyPrinterRawData()
+                    guard rawData.isEmpty else {
+                        throw AppDebugCommandError.printerClearFailed
+                    }
+                    writeDebugMessage("Mac50g debug printer paper cleared")
+                }
+
                 for key in keys {
                     try await controller.performDebugKeyTap(
                         key,
@@ -148,6 +171,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     let url = URL(fileURLWithPath: dumpPath)
                     try controller.writeLCDDump(to: url)
                     writeDebugMessage("Mac50g LCD dump written: \(url.path)")
+                }
+                if !options.printerDumpPaths.isEmpty {
+                    let rawData = try await session.copyPrinterRawData()
+                    for dumpPath in options.printerDumpPaths {
+                        let url = URL(fileURLWithPath: dumpPath)
+                        try writePrinterDump(rawData: rawData, to: url)
+                        writeDebugMessage(
+                            "Mac50g printer dump written: \(url.path)"
+                        )
+                    }
                 }
 
                 if options.exitAfterCommands {
@@ -203,6 +236,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func writeDebugMessage(_ message: String, error: Bool = false) {
         let handle = error ? FileHandle.standardError : FileHandle.standardOutput
         handle.write(Data((message + "\n").utf8))
+    }
+
+    private func writePrinterDump(rawData: Data, to url: URL) throws {
+        let format = try PrinterDebugDumpFormat(
+            pathExtension: url.pathExtension
+        )
+        let data: Data
+        switch format {
+        case .raw:
+            data = rawData
+        case .png:
+            let paper = try HP82240PaperModel(rawData: rawData)
+            data = try HP82240PaperDocumentEncoder.makePNGData(paper: paper)
+        case .pdf:
+            let paper = try HP82240PaperModel(rawData: rawData)
+            data = try HP82240PaperDocumentEncoder.makePDFData(paper: paper)
+        }
+        try data.write(to: url, options: .atomic)
     }
 
     @objc private func showPreferences(_ sender: Any?) {
@@ -473,14 +524,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
 private enum AppDebugCommandError: LocalizedError {
     case unknownKey(String)
+    case printerClearFailed
     case timeout
 
     var errorDescription: String? {
         switch self {
         case .unknownKey(let keyName):
             return "Unknown debug key '\(keyName)'; use an HP50gKey case name such as on, one, leftShift or enter."
+        case .printerClearFailed:
+            return "The HP 82240B printer paper could not be cleared."
         case .timeout:
             return "The debug command reached --debug-timeout-ms."
+        }
+    }
+}
+
+private enum PrinterDebugDumpFormat {
+    case raw
+    case png
+    case pdf
+
+    init(pathExtension: String) throws {
+        switch pathExtension.lowercased() {
+        case "bin", "raw":
+            self = .raw
+        case "png":
+            self = .png
+        case "pdf":
+            self = .pdf
+        default:
+            throw PrinterDebugDumpError.unsupportedExtension(pathExtension)
+        }
+    }
+}
+
+private enum PrinterDebugDumpError: LocalizedError {
+    case unsupportedExtension(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .unsupportedExtension(let pathExtension):
+            return "Unsupported printer dump extension '.\(pathExtension)'; use .bin, .raw, .png or .pdf."
         }
     }
 }
