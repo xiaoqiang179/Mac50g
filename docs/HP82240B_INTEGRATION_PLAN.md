@@ -170,16 +170,18 @@ size_t hpemu48_legacy_drain_printer_bytes(
 
 ### 4.4 AppKit 打印机窗口
 
-新增 `PrinterWindowController`、`PrinterViewController` 和 `PrinterPaperView`，全部
-使用 AppKit。建议通过“窗口”或“工具”菜单打开单一打印机窗口。
+已新增 `PrinterWindowController`、`PrinterViewController` 和 `PrinterPaperView`，
+全部使用 AppKit；通过“窗口”菜单或 `⌘⇧P` 打开单一打印机窗口。
 
-首版界面：
+当前已实现：
 
 - 顶部原生控制区：电源、走纸、清除、自动滚动和接收/错误状态。
 - 中部 `NSScrollView`：显示白色热敏纸带和 166 点有效打印区域。
-- 菜单与响应链：打开/保存原始数据、导出 PNG/PDF、复制、打印。
 - 使用 Core Graphics 或 AppKit 绘制光栅，不移植 GDI bitmap。
 - 为电源、走纸、清除和纸带视图提供辅助功能标签和键盘焦点行为。
+- 主线程通过不可变 dirty-line 快照原子合并纸带；格式错误的快照不改变当前显示。
+
+打开/保存原始数据、导出 PNG/PDF、复制和系统打印的菜单与响应链分别留给切片 7、8。
 
 关闭窗口只隐藏视图，不销毁虚拟打印机或清空纸带。应用退出时由共享会话先停止核心、
 排空打印字节，再保存计算器状态和打印机原始数据。
@@ -249,7 +251,7 @@ Redeye 的 `nFrame`、`dwData` 和 `nStart` 属于计算器设备状态。长期
    - 会话所有权注入和生命周期，不在同一提交引入窗口 UI。
 5. **已完成：** `feat(printer): 接通核心打印数据管线`
    - worker drain、命令 mailbox、纸带更新和溢出诊断。
-6. `feat(app): 增加 HP82240B AppKit 窗口`
+6. **已完成：** `feat(app): 增加 HP82240B AppKit 窗口`
    - 原生窗口、纸带视图、电源、走纸、清除和菜单验证。
 7. `feat(printer): 持久化打印原始数据`
    - 自动恢复、打开/保存 `.bin`、损坏和失败不改变当前纸带测试。

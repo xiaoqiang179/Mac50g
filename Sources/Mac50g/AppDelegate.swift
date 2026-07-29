@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var debugTask: Task<Void, Never>?
     private var emulatorSession: EmulatorSession?
     private var preferencesWindowController: PreferencesWindowController?
+    private var printerWindowController: PrinterWindowController?
     private(set) var processExitCode: Int32 = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -220,6 +221,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         calculatorWindowController?.showRegisterInspector()
     }
 
+    @objc private func showPrinter(_ sender: Any?) {
+        guard let emulatorSession else { return }
+        let controller: PrinterWindowController
+        if let existing = printerWindowController {
+            controller = existing
+        } else {
+            controller = PrinterWindowController(session: emulatorSession)
+            printerWindowController = controller
+        }
+        controller.showWindow(sender)
+        controller.window?.makeKeyAndOrderFront(sender)
+    }
+
     private func installMainMenu() {
         let mainMenu = NSMenu()
 
@@ -309,6 +323,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         registersItem.keyEquivalentModifierMask = [.command, .shift]
         registersItem.target = self
+        let printerItem = windowMenu.addItem(
+            withTitle: "HP 82240B Printer",
+            action: #selector(showPrinter(_:)),
+            keyEquivalent: "p"
+        )
+        printerItem.keyEquivalentModifierMask = [.command, .shift]
+        printerItem.target = self
         windowItem.submenu = windowMenu
         NSApp.windowsMenu = windowMenu
 

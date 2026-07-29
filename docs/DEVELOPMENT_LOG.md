@@ -4585,3 +4585,44 @@ macOS keyCode：
 - 真实 `LBR` → Redeye → worker → HP82240B 协议/纸带的数据闭环已在无界面层完成。
 - 当前仍没有 AppKit 打印机窗口，用户还无法直接观察纸带；原始流持久化与导出也尚未
   接入文件工作流。
+
+## 2026-07-30 — 记录 0123 — 增加 HP82240B AppKit 打印机窗口
+
+目的：
+
+- 完成阶段 6A 的首个可见界面切片，让用户能直接观察 worker 发布的 HP82240B
+  纸带，并从原生窗口控制电源、走纸、清除和自动滚动。
+- 保持 AppKit 主线程只消费不可变快照，不接触 `Chipset`、C++ 容器或 worker 可变
+  状态。
+
+实现：
+
+- 新增纯 AppKit `PrinterWindowController`、`PrinterViewController` 和
+  `PrinterPaperView`；`AppDelegate` 保活单一窗口控制器，并在“窗口”菜单增加
+  `HP 82240B Printer` 与 `⌘⇧P` 快捷键。
+- 顶部控制区提供电源、走纸、带确认的清除、自动滚动和状态文本；断电时禁用走纸，
+  状态同步展示原始字节、纸带行数、纸尽及 transport/协议错误。
+- 纸带视图按 2 倍比例绘制 166 点宽光栅，只遍历脏矩形覆盖的行；空纸带直接显示
+  `No printout yet`，并为窗口控件和纸带提供辅助功能描述。
+- 新增 `HP82240PaperModel`，在主线程原子校验并合并完整替换或 dirty-line 快照；
+  宽度、范围、数据长度错误以及非法缩短均不改变现有纸带。
+- 更新 HP82240B 集成方案、项目计划、迁移盘点和开发日志。
+
+验证：
+
+- `swift test --filter HP82240PaperModelTests` 通过：3 项，0 失败；覆盖完整替换后
+  增量合并、空白扩展和错误快照不变性。
+- `swift build --product Mac50g` 通过。
+- 完整 `swift test` 通过：191 项 XCTest 与 5 项 Swift Testing，0 失败。
+- `./script/build_and_run.sh --verify` 通过 AppKit 构建、启动和进程存活检查。
+- 真实 AppKit 路由验证中直接观察到窗口标题、Power、Advance、Clear、Auto-scroll、
+  `Ready · 0 bytes · 0 lines` 与 `No printout yet`；点击 Advance 后状态变为
+  `Receiving · 1 bytes · 1 lines`。关闭 Power 后状态变为 `Power off` 且 Advance
+  禁用，重新开启恢复；关闭窗口后 `⌘⇧P` 可再次打开同一纸带窗口。
+
+结果与限制：
+
+- 真实 Redeye 数据现已能沿共享 worker 快照边界进入可见 AppKit 纸带，电源和走纸
+  控制形成可操作闭环。
+- 本切片尚未实现 `.bin` 自动恢复/打开/保存、PNG/PDF/剪贴板/系统打印，也未替代
+  用户在真实 HP 50g ROM 中对文本与图形内容的直接可见验收。
