@@ -5,15 +5,10 @@ DerivedData/
 *.xcuserstate
 .vscode/
 
-# Local reference/runtime inputs. Keep GPL source visible, but do not treat
-# proprietary ROMs or downloaded Windows binaries as distributable assets.
-emu48/**/*.exe
-emu48/**/*.dll
-emu48/**/*.zip
-emu48/hp4950emurom/rom.49g
+# Local Emu48 reference sources, ROMs, tools, and runtime inputs.
+/emu48/
 
-# Local downloaded reference projects and skin packages.
-/emu48/HP82240B/
+# Local downloaded skin packages.
 /skins/
 
 # Local HP calculator manuals downloaded from the hpcalc official literature archive.

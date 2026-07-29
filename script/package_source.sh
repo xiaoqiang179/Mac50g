@@ -61,9 +61,6 @@ REQUIRED_PATHS=(
     "script/package_dmg.sh"
     "script/package_source.sh"
     "Sources/Emu48LegacyCore/include/Emu48LegacyCore.h"
-    "emu48/e48sp67plus/emu 48 plus source/gpl.txt"
-    "emu48/e48sp68/EMU48.C"
-    "emu48/e48sp68/LODEPNG.H"
 )
 for required_path in "${REQUIRED_PATHS[@]}"; do
     /usr/bin/grep -Fxq "$ARCHIVE_PREFIX$required_path" \
@@ -72,7 +69,7 @@ for required_path in "${REQUIRED_PATHS[@]}"; do
 done
 
 if /usr/bin/grep -Eq \
-    '(^|/)(\.git/|dist/|\.build/|emu48/HP82240B/|skins/|reference/[^/]+\.pdf$)' \
+    '(^|/)(\.git/|dist/|\.build/|emu48/|skins/|reference/[^/]+\.pdf$)' \
     "$PACKAGE_TMP/contents.txt"; then
     fail "源码归档包含禁止的本地或构建内容"
 fi

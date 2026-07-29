@@ -7,9 +7,10 @@ Emu48 以 GNU General Public License 第 2 版或任何后续版本发布。本�
 许可条件发布，完整许可证见 `COPYING`。
 
 `Sources/Emu48LegacyCore/Legacy` 中的 `Apple`、`Fetch`、`Opcodes`、`Ops`、`IO`
-和 `Types` 文件来自仓库内 `emu48/e48sp67plus/emu 48 plus source`。其中 7 个文件是
-机械复制加最小编译适配，`Apple.c` 是选择性机械改写；整组文件通过项目兼容层接入
-C ABI。相关文件继续保留原版权声明和 GPL-2.0-or-later 标识。
+和 `Types` 文件来源为本地只读参考目录
+`emu48/e48sp67plus/emu 48 plus source`，该目录不由 Git 跟踪。其中 7 个文件是机械
+复制加最小编译适配，`Apple.c` 是选择性机械改写；整组文件通过项目兼容层接入 C ABI。
+相关文件继续保留原版权声明和 GPL-2.0-or-later 标识。
 
 `LegacyFlash` 按 Emu48 `I28F160` 状态机迁移；`LegacyRPL` 按 Emu48 `RPL.C` 与
 `MOPS.C` 选择性迁移 Q 型 no-GC 临时对象分配；`LegacyMemoryBus`、`LegacyTimerIO`
@@ -24,10 +25,10 @@ Copyright 2019 Carl Reinke，并以 GPL 第 2 版或任何后续版本发布。O
 源码树中的 `docs/HP50G_KEY_MATRIX_PROVENANCE.md`；随应用分发时该文档位于本文件
 同一许可证目录。皮肤包和 ROM 不随项目分发。
 
-仓库的只读 `emu48/e48sp67plus` 和 `emu48/e48sp68` 参考快照不参与应用编译；两者
-包含的 LodePNG 20250506 由 Lode Vandevenne 开发，使用其文件头所载的 zlib 风格
-许可证。文档中的 Calypso 2K 皮肤截图展示 Carl Reinke 的 GPL-2.0-or-later 皮肤
-作品，不进入应用或 DMG。
+本地只读 `emu48/e48sp67plus` 和 `emu48/e48sp68` 参考目录不由 Git 跟踪，也不参与
+应用编译或源码归档；两者包含的 LodePNG 20250506 由 Lode Vandevenne 开发，使用
+其文件头所载的 zlib 风格许可证。文档中的 Calypso 2K 皮肤截图展示 Carl Reinke 的
+GPL-2.0-or-later 皮肤作品，不进入应用或 DMG。
 
 逐文件来源、实现方式、分发范围、未关闭证据和发布阻断项见源码树中的
 `docs/THIRD_PARTY_SOURCE_MATRIX.md`；随应用分发时该矩阵也位于本文件同一许可证
