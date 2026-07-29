@@ -111,8 +111,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     let resetStartedAt = ProcessInfo.processInfo.systemUptime
                     try controller.resetCalculatorMemory()
                     writeDebugMessage("Mac50g debug calculator memory reset completed")
+                    let resetReadyAt = resetStartedAt
+                        + Double(options.startupDelayMilliseconds) / 1_000
+                    try await sleep(
+                        until: resetReadyAt,
+                        timeoutAt: timeoutAt
+                    )
                     try await controller.waitForLCDFrame(
-                        receivedAfter: resetStartedAt,
+                        receivedAfter: resetReadyAt,
                         timeoutAt: timeoutAt
                     )
                 }

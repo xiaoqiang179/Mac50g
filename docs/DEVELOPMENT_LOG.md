@@ -4759,3 +4759,32 @@ macOS keyCode：
   内存并重载 ROM；打印机活动纸卷保持独立。
 - HP 50g 随后如何处理 `Try To Recover Memory?` 属于真实 ROM 流程；下一步继续用
   命令行按键和 LCD dump 验证恢复选择，再完成 HP82240B 真实文字/图形打印验收。
+
+## 2026-07-30 — 记录 0127 — 修正重置后的命令行按键时序
+
+目的：
+
+- 避免 `--debug-reset-memory` 后的按键在 ROM 尚未进入恢复提示前被过早注入。
+
+实现：
+
+- 重置完成后不再以第一张新 LCD 帧作为按键就绪条件；先再次等待
+  `--debug-wait-ms`，再要求收到该截止点之后发布的 LCD 帧，之后才执行
+  `--debug-key` 序列。
+- README 明确重置后的第二段等待语义。
+
+验证：
+
+- 修正前执行重置加 `--debug-key soft1`，30 秒后的 LCD dump 仍直接显示
+  `Try To Recover Memory?`，证明按键早于提示到达。
+- 修正后执行同一重置与 `--debug-key soft1`，命令行明确报告重置和按键均完成，
+  30 秒后的 LCD dump 直接显示 `Recovering Memory`；这证明按键已在提示出现后生效，
+  同时暴露出 ROM 恢复流程尚未完成的独立核心问题。
+- `swift test` 通过：202 个 XCTest 与 5 个 Swift Testing 测试全部通过。
+- `./script/build_and_run.sh --verify` 通过。
+
+结果与限制：
+
+- 调试命令现在可用同一 `--debug-wait-ms` 同时约束初次加载和重置后的 ROM 就绪时间。
+- 本记录只修正确定性调试时序，不把 `Recovering Memory` 长时间不结束误判为已进入系统；
+  后续须依据核心运行热点和 Emu48 参考源码修复恢复流程。

@@ -72,8 +72,9 @@ display-on、对比度、annunciator 位、发布序号和 `#`/`.` 像素行；�
 总超时由 `--debug-timeout-ms` 控制，范围均为 0～60000 ms。工具等待静置截止点后新发布
 的 LCD 帧，再让所有 dump 使用同一快照。普通调试会话不恢复或保存正式状态且禁用音频；
 显式指定 `--debug-reset-memory` 时例外：它会删除当前 ROM 的正式机器快照、清空内存并
-重新装载 ROM，然后可继续组合 `--debug-key` 和 LCD dump 做确定性验收。应用 File 菜单
-中的 `Reset Calculator Memory…` 调用同一重置路径，并在执行前显示不可撤销确认。
+重新装载 ROM；调试器会再次等待 `--debug-wait-ms` 及其后的新 LCD 帧，才开始执行
+`--debug-key`，避免按键早于 ROM 恢复提示。应用 File 菜单中的
+`Reset Calculator Memory…` 调用同一重置路径，并在执行前显示不可撤销确认。
 dump 本身不暂停或改写 CPU、MMU、IO、Timer 与显示状态。
 
 `emu48/` 下的 Emu48 源码、ROM 和工具只作为本地参考输入。macOS target
