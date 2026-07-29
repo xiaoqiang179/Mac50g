@@ -30,6 +30,10 @@ Copyright 2019 Carl Reinke，并以 GPL 第 2 版或任何后续版本发布。O
 其文件头所载的 zlib 风格许可证。文档中的 Calypso 2K 皮肤截图展示 Carl Reinke 的
 GPL-2.0-or-later 皮肤作品，不进入应用或 DMG。
 
+`reference/satrun/` 跟踪 Gilbert Fernandes、Eric Rechlin 和 Matthew Mastracci
+编写的 Saturn 编程参考资料，只进入 Git 源码归档，不进入应用或 DMG。原文件及
+`reference/README.md` 保留作者、版本、哈希和文件内分发条件。
+
 逐文件来源、实现方式、分发范围、未关闭证据和发布阻断项见源码树中的
 `docs/THIRD_PARTY_SOURCE_MATRIX.md`；随应用分发时该矩阵也位于本文件同一许可证
 目录。后续实质修改和 HP82240B 迁移必须同步保留并更新这些记录。

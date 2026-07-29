@@ -1,1 +1,5 @@
 * text=auto
+
+# Preserve tracked third-party Saturn references byte-for-byte, including CRLF
+# and source-authored trailing spaces.
+/reference/satrun/** -text -whitespace
