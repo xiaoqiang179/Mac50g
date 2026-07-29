@@ -4788,3 +4788,47 @@ macOS keyCode：
 - 调试命令现在可用同一 `--debug-wait-ms` 同时约束初次加载和重置后的 ROM 就绪时间。
 - 本记录只修正确定性调试时序，不把 `Recovering Memory` 长时间不结束误判为已进入系统；
   后续须依据核心运行热点和 Emu48 参考源码修复恢复流程。
+
+## 2026-07-30 — 记录 0128 — 修正 Apple/Q 型 LCR 伪中断
+
+目的：
+
+- 修复清空内存并重载 ROM 后，YES/NO 两条冷启动路径都因持续中断重入而无法进入
+  HP 50g 系统的问题。
+
+诊断：
+
+- CLI 重置后选择 YES，45 秒内执行超过 8200 万条指令仍停留在
+  `Recovering Memory`；正常历史基线应约 1118 万条指令后休眠。
+- 选择 NO 后 LCD 变为空白并出现同类中断重入，排除了恢复扫描内容本身。
+- 心跳热点长期重复 `0xF`、`0x1C`、`0x23` 等中断入口地址。LLDB 只读检查确认，
+  冷启动提示阶段 Redeye 帧计数和打印字节队列均为 0，尚未写入 LBR，但
+  `LCR=0x6` 已令 `SRQ2.LSRQ=1`。
+- 对照 Emu48 Plus `MOPS.C`，Apple/Saturnator 的 Q、2、P 型明确不在 LCR 写入时
+  模拟 ELBE 服务请求；记录 0118 的 LCR 移植遗漏了这一型号保护。
+
+实现：
+
+- `WriteIO` 的 LCR 分支按 Emu48 原条件排除 Q、2、P 型；寄存器值仍照常保存。
+- LBR 写入继续调用同源 Redeye 解码器，并在 ELBE 已启用时产生真实 LSRQ 和软件
+  中断，不削弱打印传输路径。
+- 更新 Redeye 回归，断言 Q 型只写 LCR 不产生请求，写入 LBR 后才产生请求。
+
+验证：
+
+- `swift test --filter LegacyRedeyeTests` 通过：8 项，0 失败；新增 Q 型 LCR/LBR
+  服务请求边界与既有帧解码、纠错、队列、快照测试同时通过。
+- 修复后执行真实 ROM 的 reset+NO，核心在 1,431,916 条指令后稳定休眠于
+  `PC=0x497F`，LCD 直接显示 `Memory Clear`，点亮像素恢复为历史基线 1,396。
+- 对已初始化的清空内存执行恢复后，核心在 11,321,382 条指令和 128,414,927
+  cycles 后稳定休眠；LCD dump 直接显示 `RAD XYZ HEX ... ALG {HOME}`，点亮
+  像素为 991、hash 为 `A1DF1612C8346BF4`。
+- `swift test` 通过：202 个 XCTest 与 5 个 Swift Testing 测试全部通过。
+- `./script/build_and_run.sh --verify` 通过。
+
+结果与限制：
+
+- 本记录只修正已定位的 Apple/Q LCR 型号分支；不通过关闭打印中断或绕过 ROM
+  冷启动来掩盖问题。
+- 正式状态已保存为可直接恢复的 HOME 系统界面，不再停留在
+  `Recovering Memory` 或内存恢复询问。

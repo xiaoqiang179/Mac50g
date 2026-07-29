@@ -62,7 +62,7 @@ final class LegacyRedeyeTests: XCTestCase {
         return Array(bytes.prefix(count))
     }
 
-    func testLCRAndLBRRestoreLedServiceRequestSemantics() {
+    func testAppleLCRDefersLedServiceRequestUntilLBRWrite() {
         var enabledAndEmpty: UInt8 = 0x04
         XCTAssertEqual(
             hpemu48_legacy_probe_write_io(0x1C, &enabledAndEmpty, 1),
@@ -72,16 +72,6 @@ final class LegacyRedeyeTests: XCTestCase {
         var transport = HPEmu48LegacyPrinterTransportState()
         hpemu48_legacy_copy_printer_transport_state(&transport)
         XCTAssertEqual(transport.ledControl, 0x04)
-        XCTAssertEqual(transport.ledServiceRequest, 1)
-        XCTAssertEqual(transport.softwareInterrupt, 1)
-
-        hpemu48_legacy_probe_reset()
-        var enabledAndFull: UInt8 = 0x05
-        XCTAssertEqual(
-            hpemu48_legacy_probe_write_io(0x1C, &enabledAndFull, 1),
-            HPEmu48LegacyStatusOK
-        )
-        hpemu48_legacy_copy_printer_transport_state(&transport)
         XCTAssertEqual(transport.ledServiceRequest, 0)
         XCTAssertEqual(transport.softwareInterrupt, 0)
 

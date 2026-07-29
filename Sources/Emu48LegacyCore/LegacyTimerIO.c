@@ -274,7 +274,10 @@ void WriteIO(BYTE *source, DWORD offset, DWORD count) {
             }
             Chipset.IORam[current] = cardControl;
         } else if (current == LCR) {
-            if (((value ^ Chipset.IORam[current]) & ELBE) != 0) {
+            if (cCurrentRomType != 'Q' &&
+                cCurrentRomType != '2' &&
+                cCurrentRomType != 'P' &&
+                ((value ^ Chipset.IORam[current]) & ELBE) != 0) {
                 const BOOL ledServiceRequest =
                     (value & (ELBE | LBF)) == ELBE;
                 IOBit(SRQ2, LSRQ, ledServiceRequest);
