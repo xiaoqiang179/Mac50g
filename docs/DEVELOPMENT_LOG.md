@@ -4832,3 +4832,40 @@ macOS keyCode：
   冷启动来掩盖问题。
 - 正式状态已保存为可直接恢复的 HOME 系统界面，不再停留在
   `Recovering Memory` 或内存恢复询问。
+
+## 2026-07-30 — 记录 0129 — 增加打印机确定性 CLI 导出
+
+目的：
+
+- 让真实 ROM 打印验收完全通过既有 worker mailbox 和无副作用 dump 完成，不依赖
+  Computer Use、坐标点击或打印机窗口截图。
+
+实现：
+
+- 命令行增加 `--debug-use-state`，显式恢复并保存正式机器状态，使内存清除后的恢复
+  提示、`Memory Clear` 确认和后续 HOME 命令可以拆成可复现的多次 CLI 会话。
+- 增加 `--debug-clear-printer`，在按键注入前通过打印机 mailbox 清空活动纸卷并同步
+  确认原始流为空。
+- 增加可重复的 `--debug-dump-printer`：`.bin`/`.raw` 保存 HP82240B 兼容原始流，
+  `.png` 输出 1:1 灰度纸带，`.pdf` 输出分页纸带；不支持的扩展名会在按键前报错。
+- `HP82240PaperModel` 增加从原始打印字节直接重放的初始化路径，使用独立
+  `HP82240Core` 实例解码完整纸带，不争抢运行中 Redeye 队列。
+- 更新 README、项目计划、命令行解析测试和纸带文档编码测试。
+
+验证：
+
+- `Mac50gDebugOptionsTests` 与 `HP82240PaperDocumentEncoderTests` 共 8 项通过，
+  0 失败；新增测试覆盖 CLI 参数组合及原始字节 `0x41` 重放后的 Roman-8 列数据。
+- 完整 `swift test --disable-sandbox` 通过：203 项 XCTest 与 5 项 Swift Testing，
+  0 失败；`./script/build_and_run.sh --verify` 通过构建、打包和启动存活检查。
+- 通过 `--debug-use-state` 和矩阵键 `soft6` 依次确认 `Try To Recover Memory?`
+  与 `Memory Clear`，最终 LCD dump 直接显示 HOME。
+- 通过 `--debug-clear-printer` 后的 `.bin` 与 `.png` dump 确认纸卷清空结果均为
+  空白；逐字母输入后 LCD 直接显示 `PRLCD`，但本轮最后一次 ENTER/真实打印复验因
+  macOS 沙箱外启动授权额度耗尽而未完成，不把空纸带误报为打印成功。
+
+结果与限制：
+
+- 打印机核心、持久化与文档导出现在都有同一条可脚本化的真实 ROM 验收入口。
+- 仍需在可启动 AppKit bundle 的环境中对已输入的 `PRLCD` 再执行确认，并以非空
+  `.bin` 和可见 `.png` 纸带作为阶段 6A 最终证据。

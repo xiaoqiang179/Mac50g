@@ -61,6 +61,8 @@ Mac50g --rom /path/to/rom.bin \
   --debug-timeout-ms 15000 \
   --debug-dump-lcd /tmp/mac50g-lcd.txt \
   --debug-dump-lcd /tmp/mac50g-lcd.pbm \
+  --debug-dump-printer /tmp/mac50g-printer.bin \
+  --debug-dump-printer /tmp/mac50g-printer.png \
   --debug-exit
 ```
 
@@ -71,9 +73,13 @@ display-on、对比度、annunciator 位、发布序号和 `#`/`.` 像素行；�
 启动和最后一次释放后的静置时间分别由 `--debug-wait-ms`、`--debug-settle-ms` 控制，
 总超时由 `--debug-timeout-ms` 控制，范围均为 0～60000 ms。工具等待静置截止点后新发布
 的 LCD 帧，再让所有 dump 使用同一快照。普通调试会话不恢复或保存正式状态且禁用音频；
-显式指定 `--debug-reset-memory` 时例外：它会删除当前 ROM 的正式机器快照、清空内存并
-重新装载 ROM；调试器会再次等待 `--debug-wait-ms` 及其后的新 LCD 帧，才开始执行
-`--debug-key`，避免按键早于 ROM 恢复提示。应用 File 菜单中的
+`--debug-use-state` 可显式恢复并保存正式机器状态，便于把多次确定性 CLI 操作串成同一
+真实 ROM 会话。`--debug-clear-printer` 会在按键前清空活动纸卷；
+`--debug-dump-printer` 可重复，支持兼容原始流 `.bin`/`.raw`、1:1 灰度 `.png`
+和分页 `.pdf`。显式指定 `--debug-reset-memory` 时也会启用正式状态存储；它会删除当前
+ROM 的正式机器快照、清空内存并重新装载 ROM。调试器会再次等待
+`--debug-wait-ms` 及其后的新 LCD 帧，才开始执行 `--debug-key`，避免按键早于 ROM
+恢复提示。应用 File 菜单中的
 `Reset Calculator Memory…` 调用同一重置路径，并在执行前显示不可撤销确认。
 dump 本身不暂停或改写 CPU、MMU、IO、Timer 与显示状态。
 
