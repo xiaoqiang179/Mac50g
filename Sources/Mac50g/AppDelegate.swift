@@ -5,6 +5,7 @@ import Mac50gHost
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var calculatorWindowController: CalculatorWindowController?
     private var debugTask: Task<Void, Never>?
+    private var emulatorSession: EmulatorSession?
     private var preferencesWindowController: PreferencesWindowController?
     private(set) var processExitCode: Int32 = 0
 
@@ -25,9 +26,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        let controller = CalculatorWindowController(
-            isDebugSession: options.isEnabled
+        let session = EmulatorSession(
+            persistenceEnabled: !options.isEnabled,
+            audioEnabled: !options.isEnabled
         )
+        emulatorSession = session
+        let controller = CalculatorWindowController(session: session)
         calculatorWindowController = controller
         controller.showWindow(nil)
 
@@ -67,7 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         debugTask?.cancel()
-        calculatorWindowController?.stopEmulation()
+        emulatorSession?.stop()
     }
 
     private func startDebugCommands(
@@ -162,7 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func finishDebugCommands(exitCode: Int32) {
         processExitCode = exitCode
-        calculatorWindowController?.stopEmulation()
+        emulatorSession?.stop()
         NSApp.stop(nil)
         if let wakeEvent = NSEvent.otherEvent(
             with: .applicationDefined,

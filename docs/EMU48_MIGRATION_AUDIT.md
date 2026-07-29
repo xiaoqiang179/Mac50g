@@ -198,7 +198,8 @@ Envelope
 - 红外收发与红外打印。HP82240B 已完成参考源码调查并确定进程内直连方案；当前核心
   已恢复 `LCR/LBR`、Redeye 半比特解码、最多两个遗漏位纠错、`LSRQ`/中断和有界
   打印字节队列，并新增独立无界面 `HP82240Core`，覆盖 Roman-8/ECMA-94、ESC
-  模式、图形列、166 列分块纸带、原始流重放和纸尽。宿主管线与 AppKit 窗口尚未实现；
+  模式、图形列、166 列分块纸带、原始流重放和纸尽。应用已改为由 `AppDelegate`
+  持有并注入共享 `EmulatorSession`；宿主管线与 AppKit 窗口尚未实现；
   详细计划见 [`HP82240B_INTEGRATION_PLAN.md`](HP82240B_INTEGRATION_PLAN.md)。
 - UDP 传输或面向现代环境的网络后端。
 - 低电池输入应设计成可配置的模拟硬件状态；是否跟随 Mac 电池需要单独产品决策。

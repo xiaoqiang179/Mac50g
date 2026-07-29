@@ -10,9 +10,9 @@ final class CalculatorWindowController: NSWindowController {
     private var latestRuntimeSequence: UInt64 = 0
     private var latestRuntimeReceivedAt: TimeInterval = 0
 
-    init(isDebugSession: Bool = false) {
+    init(session: EmulatorSession) {
         calculatorViewController = CalculatorViewController(
-            isDebugSession: isDebugSession
+            session: session
         )
 
         let window = NSWindow(
@@ -146,10 +146,6 @@ final class CalculatorWindowController: NSWindowController {
         alert.alertStyle = .warning
         alert.addButton(withTitle: "OK")
         alert.beginSheetModal(for: window!)
-    }
-
-    func stopEmulation() {
-        calculatorViewController.stopEmulation()
     }
 
     func setSpeedMultiplier(_ multiplier: Double) {
