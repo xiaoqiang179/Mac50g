@@ -15,6 +15,9 @@ Emu48 以 GNU General Public License 第 2 版或任何后续版本发布。本�
 `LegacyFlash` 按 Emu48 `I28F160` 状态机迁移；`LegacyRPL` 按 Emu48 `RPL.C` 与
 `MOPS.C` 选择性迁移 Q 型 no-GC 临时对象分配；`LegacyRedeye` 按 Christoph
 Gießelink 的 Emu48 `REDEYE.C` 迁移红外打印帧解码和纠错，并增加项目队列 ABI；
+`HP82240Core` 按 Christoph Gießelink 的 HP82240B `Data.cpp`、`Graph.cpp` 和
+`GraphFont.cpp` 机械迁移 HP82240B 字节协议、166 列纸带行为及 Roman-8/ECMA-94
+字模，移除 MFC、GDI、线程、网络和文件系统依赖；
 `LegacyMemoryBus`、`LegacyTimerIO` 和 `LegacyPlatformProbe` 按 Emu48 的 MMU、
 Timer、键盘、声音及设备行为重写并加入项目宿主 ABI。Swift KML 解析、运行时和
 AppKit 皮肤视图复用 Emu48 KML 语义。

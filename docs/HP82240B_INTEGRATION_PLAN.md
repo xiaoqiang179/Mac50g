@@ -60,8 +60,13 @@ Emu48 通过 UDP 5025 向外部进程发送每个打印字节。内置实现应�
 
 `Sources/Emu48LegacyCore/LegacyTimerIO.c` 的 `WriteIO` 已按上游 `MOPS.C` 恢复
 `LCR(0x1C)`/`LBR(0x1D)`、`LSRQ` 和中断副作用，并通过独立 Redeye 状态机输出
-带 cycle、纠错状态和遗漏位数的打印字节。该路径与音频 OUT 队列保持分离；下一切片
-从打印字节 C ABI 开始接入无界面 HP82240B 协议核心。
+带 cycle、纠错状态和遗漏位数的打印字节。该路径与音频 OUT 队列保持分离。
+
+独立 `HP82240Core` 已按参考 `Data.cpp`、`Graph.cpp` 和 `GraphFont.cpp` 移植
+HP82240B 协议与光栅核心：覆盖 Roman-8/ECMA-94、普通/双宽、下划线、图形数据、
+166 列自动换行、有限自检、走纸、清除、电源、32768 行纸尽和原始流确定性重放。
+核心只依赖 C++ 标准库，通过稳定 C ABI 暴露分块纸带列快照；下一切片从
+`Emu48LegacyCore` 打印字节队列接入 worker 串行消费。
 
 ## 3. 首版范围
 
@@ -235,7 +240,7 @@ Redeye 的 `nFrame`、`dwData` 和 `nStart` 属于计算器设备状态。长期
    - 本文、项目计划、迁移盘点、README 和开发日志。
 2. **已完成：** `feat(core): 恢复 Redeye 打印字节解码`
    - `LCR/LBR`、纠错、LSRQ、中断、队列 C ABI 和核心单元测试。
-3. `feat(printer): 移植 HP82240B 无界面协议核心`
+3. **已完成：** `feat(printer): 移植 HP82240B 无界面协议核心`
    - C++ target、许可声明、字模、协议/光栅金丝雀测试。
 4. `refactor(app): 共享模拟器与打印机会话`
    - 会话所有权注入和生命周期，不在同一提交引入窗口 UI。

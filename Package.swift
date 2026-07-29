@@ -25,6 +25,10 @@ let package = Package(
             publicHeadersPath: "include"
         ),
         .target(
+            name: "HP82240Core",
+            publicHeadersPath: "include"
+        ),
+        .target(
             name: "Mac50gHost",
             path: "Sources/Mac50gHost"
         ),
@@ -44,6 +48,10 @@ let package = Package(
         .testTarget(
             name: "CoreDifferentialTests",
             dependencies: ["HPEmuCore", "Emu48LegacyCore"]
+        ),
+        .testTarget(
+            name: "HP82240CoreTests",
+            dependencies: ["HP82240Core"]
         ),
         .testTarget(
             name: "Mac50gHostTests",
