@@ -13,3 +13,5 @@ DerivedData/
 
 # Local HP calculator manuals downloaded from the hpcalc official literature archive.
 /reference/*.pdf
+
+/sd/
