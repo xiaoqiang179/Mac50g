@@ -7,6 +7,7 @@
 #include "Emu48LegacyCompat.h"
 #include "Emu48LegacyCore.h"
 #include "LegacyRedeye.h"
+#include "LegacySerial.h"
 #include "Legacy/IO.h"
 
 enum {
@@ -199,7 +200,6 @@ void SetT2(DWORD value) {
 }
 
 void ReadIO(BYTE *destination, DWORD offset, DWORD count, BOOL update) {
-    (void)update;
     for (DWORD index = 0; index < count; ++index) {
         const DWORD current = offset + index;
         if (current == CARDCTL) {
@@ -213,6 +213,22 @@ void ReadIO(BYTE *destination, DWORD offset, DWORD count, BOOL update) {
                 (Chipset.IORam[CARDCTL] & ECDT) != 0
                     ? Chipset.cards_status
                     : 0;
+        } else if (current == IOC) {
+            destination[index] = Chipset.IORam[current];
+        } else if (current == RCS) {
+            destination[index] = Chipset.IORam[current] | RX;
+        } else if (current == TCS) {
+            destination[index] = Chipset.IORam[current];
+        } else if (current == CRER) {
+            destination[index] = 0;
+        } else if (current == RBR_LSB) {
+            destination[index] = Chipset.IORam[current];
+        } else if (current == RBR_MSB) {
+            destination[index] = Chipset.IORam[current];
+            if (update) {
+                Chipset.IORam[RCS] &= (BYTE)~RBF;
+                hpemu48_legacy_serial_update_usrq();
+            }
         } else if (current == LCR) {
             destination[index] =
                 Chipset.IORam[current] & (LED | ELBE);
@@ -237,10 +253,14 @@ void ReadIO(BYTE *destination, DWORD offset, DWORD count, BOOL update) {
 
 void WriteIO(BYTE *source, DWORD offset, DWORD count) {
     DWORD index = 0;
+    BOOL tbrWritten = FALSE;
     while (index < count) {
         const DWORD current = offset + index;
         const BYTE value = source[index] & 0x0F;
-        if (current == CARDCTL) {
+        if (current == BAUD) {
+            Chipset.IORam[current] =
+                (Chipset.IORam[current] & UCK) | (value & 0x07);
+        } else if (current == CARDCTL) {
             BYTE cardControl = value;
             if ((cardControl & SWINT) != 0) {
                 cardControl &= (ECDT | RCDT | SMP);
@@ -273,6 +293,39 @@ void WriteIO(BYTE *source, DWORD offset, DWORD count) {
                 }
             }
             Chipset.IORam[current] = cardControl;
+        } else if (current == IOC) {
+            Chipset.IORam[current] = value;
+            if ((value & SON) == 0) {
+                Chipset.IORam[IOC] = 0;
+                Chipset.IORam[RCS] = 0;
+                Chipset.IORam[TCS] = 0;
+                Chipset.IORam[RBR_LSB] = 0;
+                Chipset.IORam[RBR_MSB] = 0;
+                Chipset.IORam[TBR_LSB] = 0;
+                Chipset.IORam[TBR_MSB] = 0;
+            }
+            if (hpemu48_legacy_serial_update_usrq()) {
+                Chipset.SoftInt = TRUE;
+                bInterrupt = TRUE;
+            }
+        } else if (current == RCS) {
+            if (Chipset.IORam[IOC] & SON) {
+                Chipset.IORam[current] =
+                    (Chipset.IORam[current] & RX) | (value & 0x07);
+            }
+        } else if (current == TCS) {
+            if (Chipset.IORam[IOC] & SON) {
+                Chipset.IORam[current] = value;
+            }
+        } else if (current == CRER) {
+            IOBit(RCS, RER, FALSE);
+        } else if (current == RBR_LSB || current == RBR_MSB) {
+            /* Receive buffer register is read-only. */
+        } else if (current == TBR_LSB || current == TBR_MSB) {
+            if (Chipset.IORam[IOC] & SON) {
+                Chipset.IORam[current] = value;
+                tbrWritten = TRUE;
+            }
         } else if (current == LCR) {
             if (cCurrentRomType != 'Q' &&
                 cCurrentRomType != '2' &&
@@ -363,6 +416,11 @@ void WriteIO(BYTE *source, DWORD offset, DWORD count) {
             }
         }
         ++index;
+    }
+
+    if (tbrWritten) {
+        IOBit(TCS, TBF, TRUE);
+        hpemu48_legacy_serial_transmit();
     }
 }
 

@@ -151,4 +151,33 @@ final class HP82240PrinterPipelineTests: XCTestCase {
         XCTAssertEqual(snapshot.transportQueuedByteCount, 0)
         XCTAssertNil(snapshot.failureCode)
     }
+
+    func testSerialBytesFlowIntoPrinterCore() throws {
+        let pipeline = try XCTUnwrap(HP82240PrinterPipeline())
+        hpemu48_legacy_probe_advance_cycles(100)
+
+        var ioc: UInt8 = 0x08 // SON
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(0x10, &ioc, 1),
+            HPEmu48LegacyStatusOK
+        )
+        let nibbles: [UInt8] = [0x01, 0x04] // 'A' = 0x41
+        XCTAssertEqual(
+            nibbles.withUnsafeBufferPointer {
+                hpemu48_legacy_probe_write_io(0x16, $0.baseAddress, $0.count)
+            },
+            HPEmu48LegacyStatusOK
+        )
+
+        pipeline.processPendingInput()
+        let snapshot = pipeline.takeSnapshot()
+
+        XCTAssertEqual(pipeline.copyRawData(), Data([0x41]))
+        XCTAssertEqual(snapshot.rawByteCount, 1)
+        XCTAssertEqual(snapshot.paperLineCount, 1)
+        XCTAssertEqual(snapshot.lastInputCycle, 100)
+        XCTAssertEqual(snapshot.serialQueuedByteCount, 0)
+        XCTAssertEqual(snapshot.serialDroppedByteCount, 0)
+        XCTAssertNil(snapshot.failureCode)
+    }
 }

@@ -1,6 +1,12 @@
 import Emu48LegacyCore
 import Foundation
 import HP82240Core
+import OSLog
+
+private let printerTransportLogger = Logger(
+    subsystem: "com.sunyongqiang.Mac50g",
+    category: "PrinterTransport"
+)
 
 package struct HP82240PrinterSnapshot: Sendable, Equatable {
     package let generation: UInt64
@@ -22,6 +28,8 @@ package struct HP82240PrinterSnapshot: Sendable, Equatable {
     package let replacesPaper: Bool
     package let transportQueuedByteCount: UInt32
     package let transportDroppedByteCount: UInt64
+    package let serialQueuedByteCount: UInt32
+    package let serialDroppedByteCount: UInt64
     package let correctedByteCount: UInt64
     package let errorByteCount: UInt64
     package let lastInputCycle: UInt64
@@ -43,12 +51,17 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
         HPEmu48LegacyPrinterByte
     ](repeating: .init(), count: 64)
     private var transportState = HPEmu48LegacyPrinterTransportState()
+    private var serialBytes = [
+        HPEmu48LegacySerialByte
+    ](repeating: .init(), count: 64)
+    private var serialState = HPEmu48LegacySerialTransportState()
     private var pendingDirtyStart: UInt32?
     private var pendingDirtyEnd: UInt32 = 0
     private var fullRefreshPending = true
     private var correctedByteCount: UInt64 = 0
     private var errorByteCount: UInt64 = 0
     private var lastInputCycle: UInt64 = 0
+    private var transportBurstIndex: UInt64 = 0
     private var failureCode: Int32?
 
     package init?() {
@@ -57,6 +70,7 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
         }
         self.printer = printer
         hpemu48_legacy_copy_printer_transport_state(&transportState)
+        hpemu48_legacy_copy_serial_transport_state(&serialState)
     }
 
     deinit {
@@ -81,8 +95,10 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
 
     package func processPendingInput() {
         drainTransportBytes()
+        drainSerialBytes()
         applyCommands()
         hpemu48_legacy_copy_printer_transport_state(&transportState)
+        hpemu48_legacy_copy_serial_transport_state(&serialState)
     }
 
     package func takeSnapshot() -> HP82240PrinterSnapshot {
@@ -151,6 +167,8 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
             replacesPaper: replacesPaper,
             transportQueuedByteCount: transportState.queuedByteCount,
             transportDroppedByteCount: transportState.droppedByteCount,
+            serialQueuedByteCount: serialState.queuedByteCount,
+            serialDroppedByteCount: serialState.droppedByteCount,
             correctedByteCount: correctedByteCount,
             errorByteCount: errorByteCount,
             lastInputCycle: lastInputCycle,
@@ -218,6 +236,72 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
         }
 
         guard !values.isEmpty else { return }
+
+        transportBurstIndex &+= 1
+        let burst = transportBurstIndex
+        let cycle = lastInputCycle
+        let count = values.count
+        let hex = values.map { String(format: "%02X", Int($0)) }.joined(separator: " ")
+        let ascii = String(values.map { byte -> Character in
+            byte >= 0x20 && byte <= 0x7E
+                ? Character(UnicodeScalar(byte))
+                : Character(".")
+        })
+        printerTransportLogger.info(
+            "[PRINTER-RX] burst=\(burst, privacy: .public) cycle=\(cycle, privacy: .public) bytes=\(count, privacy: .public) hex=\(hex, privacy: .public) ascii=\(ascii, privacy: .public)"
+        )
+
+        var accepted = 0
+        let status = values.withUnsafeBufferPointer {
+            hp82240_printer_write_bytes(
+                printer,
+                $0.baseAddress,
+                $0.count,
+                &accepted
+            )
+        }
+        recordFailure(status)
+        if accepted != values.count && status == HP82240StatusOK {
+            failureCode = Int32(HP82240StatusOutOfMemory.rawValue)
+        }
+        accumulateDirtyState()
+    }
+
+    private func drainSerialBytes() {
+        var values: [UInt8] = []
+        while true {
+            let count = serialBytes.withUnsafeMutableBufferPointer {
+                hpemu48_legacy_drain_serial_bytes(
+                    $0.baseAddress,
+                    $0.count
+                )
+            }
+            guard count != 0 else { break }
+            for byte in serialBytes[..<Int(count)] {
+                values.append(byte.value)
+                lastInputCycle = max(lastInputCycle, byte.cycles)
+            }
+            if count < serialBytes.count {
+                break
+            }
+        }
+
+        guard !values.isEmpty else { return }
+
+        transportBurstIndex &+= 1
+        let burst = transportBurstIndex
+        let cycle = lastInputCycle
+        let count = values.count
+        let hex = values.map { String(format: "%02X", Int($0)) }.joined(separator: " ")
+        let ascii = String(values.map { byte -> Character in
+            byte >= 0x20 && byte <= 0x7E
+                ? Character(UnicodeScalar(byte))
+                : Character(".")
+        })
+        printerTransportLogger.info(
+            "[PRINTER-SERIAL] burst=\(burst, privacy: .public) cycle=\(cycle, privacy: .public) bytes=\(count, privacy: .public) hex=\(hex, privacy: .public) ascii=\(ascii, privacy: .public)"
+        )
+
         var accepted = 0
         let status = values.withUnsafeBufferPointer {
             hp82240_printer_write_bytes(

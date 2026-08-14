@@ -155,6 +155,22 @@ typedef struct HPEmu48LegacyPrinterTransportState {
     uint8_t reserved[2];
 } HPEmu48LegacyPrinterTransportState;
 
+typedef struct HPEmu48LegacySerialByte {
+    uint64_t cycles;
+    uint8_t value;
+    uint8_t reserved[7];
+} HPEmu48LegacySerialByte;
+
+typedef struct HPEmu48LegacySerialTransportState {
+    uint64_t droppedByteCount;
+    uint32_t queuedByteCount;
+    uint8_t ioControl;
+    uint8_t receiveStatus;
+    uint8_t transmitStatus;
+    uint8_t softwareInterrupt;
+    uint8_t reserved[8];
+} HPEmu48LegacySerialTransportState;
+
 typedef struct HPEmu48LegacyTimerState {
     uint64_t cycles;
     uint64_t timer1PhaseMilliCycles;
@@ -234,6 +250,13 @@ size_t hpemu48_legacy_drain_printer_bytes(
 );
 void hpemu48_legacy_copy_printer_transport_state(
     HPEmu48LegacyPrinterTransportState *state
+);
+size_t hpemu48_legacy_drain_serial_bytes(
+    HPEmu48LegacySerialByte *bytes,
+    size_t capacity
+);
+void hpemu48_legacy_copy_serial_transport_state(
+    HPEmu48LegacySerialTransportState *state
 );
 void hpemu48_legacy_copy_timer_state(HPEmu48LegacyTimerState *state);
 HPEmu48LegacyStatus hpemu48_legacy_copy_lcd_frame(

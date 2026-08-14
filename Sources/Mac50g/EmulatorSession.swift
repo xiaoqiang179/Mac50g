@@ -888,13 +888,24 @@ private final class Emu48Worker: @unchecked Sendable {
         if key.transportDroppedByteCount >
             (lastPrinterPublicationKey?.transportDroppedByteCount ?? 0) {
             emulatorLogger.error(
-                "printer transport dropped bytes=\\(key.transportDroppedByteCount, privacy: .public)"
+                "printer transport dropped bytes=\(key.transportDroppedByteCount, privacy: .public)"
+            )
+        }
+        if key.serialDroppedByteCount >
+            (lastPrinterPublicationKey?.serialDroppedByteCount ?? 0) {
+            emulatorLogger.error(
+                "printer serial dropped bytes=\(key.serialDroppedByteCount, privacy: .public)"
             )
         }
         if let failureCode = key.failureCode,
            failureCode != lastPrinterPublicationKey?.failureCode {
             emulatorLogger.error(
-                "printer pipeline failed status=\\(failureCode, privacy: .public)"
+                "printer pipeline failed status=\(failureCode, privacy: .public)"
+            )
+        }
+        if key.lastInputCycle != lastPrinterPublicationKey?.lastInputCycle {
+            emulatorLogger.info(
+                "printer transport input cycle=\(key.lastInputCycle, privacy: .public) rawBytes=\(snapshot.rawByteCount, privacy: .public) corrected=\(key.correctedByteCount, privacy: .public) errors=\(key.errorByteCount, privacy: .public) lines=\(snapshot.paperLineCount, privacy: .public)"
             )
         }
         guard forcePublication || key != lastPrinterPublicationKey else {
@@ -1110,6 +1121,8 @@ private struct PrinterPublicationKey: Equatable {
     let generation: UInt64
     let transportQueuedByteCount: UInt32
     let transportDroppedByteCount: UInt64
+    let serialQueuedByteCount: UInt32
+    let serialDroppedByteCount: UInt64
     let correctedByteCount: UInt64
     let errorByteCount: UInt64
     let lastInputCycle: UInt64
@@ -1119,6 +1132,8 @@ private struct PrinterPublicationKey: Equatable {
         generation = snapshot.generation
         transportQueuedByteCount = snapshot.transportQueuedByteCount
         transportDroppedByteCount = snapshot.transportDroppedByteCount
+        serialQueuedByteCount = snapshot.serialQueuedByteCount
+        serialDroppedByteCount = snapshot.serialDroppedByteCount
         correctedByteCount = snapshot.correctedByteCount
         errorByteCount = snapshot.errorByteCount
         lastInputCycle = snapshot.lastInputCycle
