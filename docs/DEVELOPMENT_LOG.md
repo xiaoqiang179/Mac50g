@@ -4869,3 +4869,47 @@ macOS keyCode：
 - 打印机核心、持久化与文档导出现在都有同一条可脚本化的真实 ROM 验收入口。
 - 仍需在可启动 AppKit bundle 的环境中对已输入的 `PRLCD` 再执行确认，并以非空
   `.bin` 和可见 `.png` 纸带作为阶段 6A 最终证据。
+
+## 2026-08-15 — 记录 0130 — 接通 HP50g 串口打印发送路径
+
+目的：
+
+- 修复“一执行打印就死机”问题。HP50g 无红外口，打印走串口 UART，而内核只实现了
+  Redeye（`LCR/LBR`）路径，`0x10–0x17` 串口寄存器落入默认分支从不更新发送状态位
+  `TBF`/`TBZ`，ROM 打印驱动轮询这些位永远等不到变化而忙等卡死。
+
+实现：
+
+- 新增 `Sources/Emu48LegacyCore/LegacySerial.c/.h`：按 Emu48 `MOPS.C`/`SERIAL.C`
+  移植串口发送侧，含容量 256 的有界字节队列、掉字节计数、`USRQ`（`SRQ1.USRQ`）
+  计算、`hpemu48_legacy_serial_transmit`（写 `TBR` 后同步重建字节入队并清
+  `TBF`/`TBZ`，对齐无真实 COM 口的同步瞬态）。
+- `LegacyTimerIO.c` 的 `ReadIO`/`WriteIO` 新增 `BAUD`、`IOC`、`RCS`、`TCS`、
+  `CRER`、`RBR`（只读）、`TBR` 的 case，并在 `WriteIO` 末尾按 `tbrWritten` 标志
+  触发发送 flush；`IOC` 写 `SON=0` 时清空串口寄存器。
+- `Emu48LegacyCore.h` 新增 `HPEmu48LegacySerialByte`（16 字节）、
+  `HPEmu48LegacySerialTransportState`（24 字节）与 `drain/copy` C ABI。
+- 复位集成：`hpemu48_legacy_probe_reset` 与 `hpemu48_legacy_restore_storage_snapshot`
+  均调用 `hpemu48_legacy_serial_reset`，与 Redeye 队列一致丢弃未入快照的串口字节。
+- `HP82240PrinterPipeline.swift` 新增 `drainSerialBytes()`，把串口字节与 Redeye
+  字节一并写入 `hp82240_printer_write_bytes`；快照与发布键新增 `serialQueuedByteCount`
+  /`serialDroppedByteCount`，并补充 `[PRINTER-SERIAL]` 日志。
+
+验证：
+
+- `swift build --disable-sandbox` 通过。
+- 新增 `LegacySerialTests`（8 项：ABI 布局、TBR 发送、SON 门控、IOC 清零、ETBE
+  中断、队列溢出、复位清空、RCS/CRER 语义）与 `HP82240PrinterPipelineTests`
+  `testSerialBytesFlowIntoPrinterCore` 均通过。
+- 全量 `swift test --disable-sandbox` 通过：212 项 XCTest 与 5 项 Swift Testing，
+  0 失败。
+- `./script/build_and_run.sh --verify` 因沙箱外启动授权限制未能执行（`swift build`
+  未加 `--disable-sandbox` 时 `sandbox-exec` 被拒），改为以 `swift build --disable-sandbox`
+  与 `swift test --disable-sandbox` 作为本记录构建/测试证据。
+
+结果与限制：
+
+- 串口发送路径已接通打印机核心，理论上 HP50g 打印不再死机并能出纸带。
+- 仍须在可启动 AppKit bundle 的环境对真实 ROM 执行 `PRLCD`，以非空 `.bin` 与可见
+  `.png` 纸带作为阶段 6A 最终证据；若实测 ROM 仍写 `LBR`，则需回退评估 Redeye 与
+  串口并存策略，不删除已测试的 Redeye 路径。

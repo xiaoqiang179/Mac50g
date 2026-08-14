@@ -84,6 +84,8 @@ final class HP82240PaperDocumentEncoderTests: XCTestCase {
             replacesPaper: true,
             transportQueuedByteCount: 0,
             transportDroppedByteCount: 0,
+            serialQueuedByteCount: 0,
+            serialDroppedByteCount: 0,
             correctedByteCount: 0,
             errorByteCount: 0,
             lastInputCycle: 0,
