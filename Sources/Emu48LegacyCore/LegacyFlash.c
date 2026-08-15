@@ -455,3 +455,29 @@ void hpemu48_legacy_flash_write(BYTE *source, DWORD address, UINT count) {
         write_state(value, byteAddress);
     }
 }
+
+DWORD hpemu48_legacy_flash_linear_address(DWORD address) {
+    DWORD linear = (Chipset.Bank_FF >> 1) & 0x3F;
+    linear = ((address & 0x40000) != 0 ? (linear & 0x0F) : (linear >> 4)) << 18;
+    linear |= address & 0x3FFFF;
+    return linear;
+}
+
+size_t hpemu48_legacy_flash_nibble_count(void) {
+    return gFlashNibbleCount;
+}
+
+void hpemu48_legacy_flash_write_array_nibbles(
+    DWORD linearAddress,
+    const BYTE *source,
+    UINT count
+) {
+    if (gFlashROM == NULL || gFlashNibbleCount == 0 || source == NULL) {
+        return;
+    }
+    for (UINT index = 0;
+         index < count && linearAddress < gFlashNibbleCount;
+         ++index) {
+        gFlashROM[linearAddress++] = source[index];
+    }
+}

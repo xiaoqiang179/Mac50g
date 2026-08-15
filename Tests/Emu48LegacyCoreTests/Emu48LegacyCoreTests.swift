@@ -693,6 +693,76 @@ final class Emu48LegacyCoreTests: XCTestCase {
         XCTAssertEqual(timerAfter.crc, timerBefore.crc)
     }
 
+    func testAppleBUSCCFlashWriteCopiesNibblesIntoFlashArray() {
+        var packedROM = [UInt8](repeating: 0xFF, count: 1024)
+        XCTAssertEqual(
+            hpemu48_legacy_load_packed_rom(&packedROM, packedROM.count),
+            HPEmu48LegacyStatusOK
+        )
+        defer { hpemu48_legacy_unload_rom() }
+        XCTAssertEqual(
+            hpemu48_legacy_probe_configure_module(
+                HPEmu48LegacyModulePort0,
+                0x20,
+                0
+            ),
+            HPEmu48LegacyStatusOK
+        )
+
+        let source: UInt32 = 0x20000
+        let payload: [UInt8] = [1, 2, 3, 4, 5, 6]
+        writeMoveMemory(payload, at: source)
+
+        setAppleMovePointer(source, dataPointer: 4) // D0 = source
+        setAppleMovePointer(0, dataPointer: 5)      // D1 = flash linear 0
+        _ = execute([3, 4] + packedNibbles(3))       // C = 3 -> 6 nibbles
+
+        var before = HPEmu48LegacyProbeState()
+        hpemu48_legacy_probe_copy_state(&before)
+
+        let state = execute([8, 0, 0xB, 2, 4]) // BUSCC 0x42
+
+        XCTAssertEqual(peekMoveMemory(at: 0, count: payload.count), payload)
+        XCTAssertEqual(state.dataPointer0, source + UInt32(payload.count))
+        XCTAssertEqual(state.dataPointer1, UInt32(payload.count))
+        XCTAssertEqual(state.carry, 0)
+        XCTAssertEqual(state.programCounter - before.programCounter, 5)
+        XCTAssertEqual(state.cycles - before.cycles, 6)
+    }
+
+    func testAppleBUSCCFlashWriteClampsToRemainingFlash() {
+        var packedROM = [UInt8](repeating: 0xFF, count: 1024)
+        XCTAssertEqual(
+            hpemu48_legacy_load_packed_rom(&packedROM, packedROM.count),
+            HPEmu48LegacyStatusOK
+        )
+        defer { hpemu48_legacy_unload_rom() }
+        XCTAssertEqual(
+            hpemu48_legacy_probe_configure_module(
+                HPEmu48LegacyModulePort0,
+                0x20,
+                0
+            ),
+            HPEmu48LegacyStatusOK
+        )
+
+        let source: UInt32 = 0x20000
+        let payload: [UInt8] = [9, 8, 7, 6, 5, 4, 3, 2]
+        writeMoveMemory(payload, at: source)
+
+        // 1024-byte ROM expands to 2048 nibbles; D1 = 2044 leaves 4 nibbles.
+        setAppleMovePointer(source, dataPointer: 4)
+        setAppleMovePointer(2044, dataPointer: 5)
+        _ = execute([3, 4] + packedNibbles(0xFFFFF)) // huge count
+
+        let state = execute([8, 0, 0xB, 2, 4])
+
+        XCTAssertEqual(peekMoveMemory(at: 2044, count: 4), Array(payload[0..<4]))
+        XCTAssertEqual(state.dataPointer0, source + 4)
+        XCTAssertEqual(state.dataPointer1, 2044 + 4)
+        XCTAssertEqual(state.carry, 0)
+    }
+
     func testAppleBUSCCMoveUpCopiesBackwardAcrossOverlappingMemory() {
         var packedROM: [UInt8] = [0]
         XCTAssertEqual(
