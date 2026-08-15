@@ -351,3 +351,13 @@ Emu48 全部用户功能、设备行为、调试工具、Win32 替代方案及�
     1:1 灰度 PNG、分页 Letter PDF、剪贴板 PNG 与 `NSPrintOperation`。确定性 CLI
     已可恢复正式状态、清空纸卷，并直接导出 `.bin`、`.raw`、`.png` 或 `.pdf`
     纸带；尚待真实 ROM 文本/图形可见内容验收。
+ 23. **已完成：** BUSCC `0x42` Flash 写辅助、`0x56` OUTBYT 与 `F1–F7` 用户字段回退。
+     `0x42` 移植 `FlashROMAddr` 线性地址解码与绕开 WSM 的数组直写；`0x56` 置
+     Transmitting annunciator 并落宿主网络队列（UDP 属 P3）；`F1–F7` 与参考一致回退
+     整 W。均配单元测试与指令消费/副作用断言。
+ 24. **已完成：** 状态快照升级为 v3 版本化分块（`CORE/MMU/IORE/TIMR/DISP/FSTA/STOR`），
+     消除 `sizeof(CHIPSET)` ABI 绑定，纳入 Timer1 phase、Timer2 remainder 与 Flash WSM
+     瞬态，恢复前全量校验、事务式提交，损坏/旧版本拒绝且不污染运行中机器。
+ 25. **已完成：** 灰阶裁定为不直接迁移（Win32 GDI 时序呈现细节）；新增周期自动保存
+     （`autosaveInterval`）+ 原子写 + 启动重放的崩溃安全恢复。剩余宿主侧工作：系统
+     sleep/wake 挂起墙钟节流、RTC/系统时间语义、其他机型、调试器与产品工作流。
