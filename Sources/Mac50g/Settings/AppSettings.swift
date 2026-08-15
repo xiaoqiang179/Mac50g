@@ -35,6 +35,7 @@ final class AppSettings {
         defaults.register(defaults: [
             Key.speedMultiplier.rawValue: 1.0,
             Key.autoSaveState.rawValue: true,
+            Key.autosaveInterval.rawValue: 60.0,
             Key.audioVolume.rawValue: 0.25,
             Key.audioEnabled.rawValue: true,
         ])
@@ -57,6 +58,20 @@ final class AppSettings {
         get { defaults.bool(forKey: Key.autoSaveState.rawValue) }
         set {
             defaults.set(newValue, forKey: Key.autoSaveState.rawValue)
+            notify()
+        }
+    }
+
+    /// Periodic autosave interval in seconds; 0 disables periodic autosave.
+    /// A crash loses at most this much wall-clock progress because saves are
+    /// atomic and the last one is replayed on the next launch.
+    var autosaveInterval: TimeInterval {
+        get {
+            let raw = defaults.double(forKey: Key.autosaveInterval.rawValue)
+            return raw < 0 ? 0 : raw
+        }
+        set {
+            defaults.set(max(newValue, 0), forKey: Key.autosaveInterval.rawValue)
             notify()
         }
     }
@@ -89,6 +104,7 @@ final class AppSettings {
     private enum Key: String {
         case speedMultiplier = "SpeedMultiplier"
         case autoSaveState   = "AutoSaveState"
+        case autosaveInterval = "AutosaveInterval"
         case audioVolume     = "AudioVolume"
         case audioEnabled    = "AudioEnabled"
     }

@@ -110,6 +110,7 @@ final class EmulatorSession {
     private var latestPrinterSnapshot: HP82240PrinterSnapshot?
     private var printerStatusHandler:
         (@MainActor (HP82240PrinterSnapshot) -> Void)?
+    private var autosaveTimer: Timer?
 
     var hasLoadedROM: Bool {
         loadedROMData != nil
@@ -295,7 +296,25 @@ final class EmulatorSession {
 
         let nibbleCount = data.count * 2
         let stateText = restoredState ? "stored memory restored" : "fresh memory"
+        scheduleAutosave()
         return "Loaded \(data.count) packed bytes / \(nibbleCount) ROM nibbles · \(stateText)"
+    }
+
+    private func scheduleAutosave() {
+        autosaveTimer?.invalidate()
+        autosaveTimer = nil
+        guard stateStore != nil else { return }
+        let interval = AppSettings.shared.autosaveInterval
+        guard interval > 0 else { return }
+        autosaveTimer = Timer.scheduledTimer(
+            withTimeInterval: interval,
+            repeats: true
+        ) { [weak self] _ in
+            self?.saveMachineState()
+        }
+        emulatorLogger.info(
+            "autosave scheduled interval=\(interval, privacy: .public)s"
+        )
     }
 
     func start(
@@ -314,6 +333,8 @@ final class EmulatorSession {
 
     func stop() {
         generation &+= 1
+        autosaveTimer?.invalidate()
+        autosaveTimer = nil
         worker.stop()
         savePrinterState()
         saveMachineState()
