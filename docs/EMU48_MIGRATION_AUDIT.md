@@ -157,6 +157,12 @@ Envelope
 
 ### 5.3 运行生命周期、显示和声音
 
+- **已知遗留（待修）：** fresh memory（空 RAM）冷启动后选择 **YES 恢复** 会卡在
+  Recovering Memory 慢扫描（热点 ROM `0x2D9D~0x3142`，1.69 亿条指令后空白 shutdown）。
+  记录 0128 只修复了 LCR 伪中断（热点 `0xF/0x1C/0x23`）那一个中断源，且只验证过
+  “已初始化内存恢复”，未覆盖“空 RAM + YES”场景。逐项对照 Emu48 参考（BUSCC/RPL/Timer/
+  MMU/中断/cards_status）均一致，剩余卡住点需用 worker 真实运行路径进一步定位其等待的
+  中断/条件。**临时规避：冷启动提示选 NO（快路径）。**
 - 监听 macOS system sleep/wake，暂停墙钟节流并在唤醒后重新建立时间基准。
 - 补 RTC/系统时间语义和长时间时序测试。
 - **灰阶：不直接迁移。** 调查确认 Emu48 的灰阶是 Win32 GDI 呈现细节：`DIBPIXEL4` 对静态
