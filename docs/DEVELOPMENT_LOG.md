@@ -5260,3 +5260,50 @@ macOS keyCode：
   确认；解码与行对齐正确性已由单元测试锁定。
 - 自检命令（ESC 254）仍不在文字模式显示字符，属已知限制。
 - 下一步可考虑文字模式「复制文本 / 导出 TXT」。
+
+## 2026-08-16 — 记录 0140 — 打印机文字模式改用 NSTextView 支持选择与复制
+
+目的：
+
+- 修复「文字模式下文字无法复制」：此前文字模式用自定义 `NSView` 直接绘制，没有
+  选择/复制能力，⌘C 也无效。
+- 把文字模式换成只读、可选择的 `NSTextView`，获得原生文本选择与复制；图形行改用
+  `NSTextAttachment` 内嵌该行热敏纸带位图，保留「图仍显示为纸带」的混合效果。
+
+修改文件：
+
+- 修改 `Sources/Mac50g/PrinterWindowController.swift`：
+  - `textView` 从自定义 `PrinterTextView` 改为 `NSTextView(frame: .zero)`，删除整个
+    `PrinterTextView` 类。
+  - 新增 `configureTextView()`：设为不可编辑、可选择、富文本（承载附件）、宽度
+    随滚动视图自适应、垂直可伸缩、等宽默认字体与内边距。
+  - `refreshTextView()` 改为生成 `NSAttributedString` 写入 `textStorage`：纯文字行
+    用等宽字体文本，含图形行用 `NSTextAttachment`（`makeGraphicLineImage` 从
+    `paper.columns` 单行 166×8 点生成 2× 缩放的 `NSImage`）加换行，行号作为次要色
+    右对齐文本前缀；空纸卷显示「No printout yet」占位。
+- 修改 `Sources/Mac50g/AppDelegate.swift`：Edit 菜单新增标准「Copy」(⌘C) 与
+  「Select All」(⌘A)（target 为空，走第一响应者 `NSText.copy/selectAll`），与原有
+  「Copy Printer Paper」(⌘⌥C，复制 PNG 纸带) 并存。
+
+决策：
+
+- 用 `NSTextView` 原生能力一次解决选择、复制、⌘C/⌘A 响应链，图形行以文本附件呈现
+  纸带位图，避免在自定义视图上重复实现文本选择与剪贴板逻辑。
+- 行号作为 attributed 文本前缀；开启行号时复制文本会带上行号前缀（默认关闭，默认
+  复制为纯文字），属可接受的取舍。
+
+验证：
+
+- `swift build --disable-sandbox` 全量通过，`PrinterWindowController` 与
+  `AppDelegate` 重新编译无错误。
+- `swift test --disable-sandbox` 全量通过：237 项 XCTest 与 5 项 Swift Testing，
+  0 失败（本记录仅改 UI 层，未改解码逻辑）。
+
+限制和下一步：
+
+- NSTextView 的选择/复制、图形附件位图显示与行号前缀的视觉效果仍需用户实际操作
+  确认（选中、⌘C 复制、图形行呈现）。
+- 复制混合内容到纯文本目标时，图形附件会以 U+FFFC（对象替换字符）呈现；纯文字打印
+  复制为干净文字，属预期。
+- 下一步可考虑「导出 TXT」（只含文字、图形行以空行或占位），或按需优化图形行位图
+  的增量重建。
