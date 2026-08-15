@@ -5342,3 +5342,40 @@ macOS keyCode：
 - gutter 行号与文字行的垂直对齐（`lineFragmentRect` 居中）需用户目视确认；行号已
   从可选文本中移除，复制不再包含行号。
 - 下一步可考虑「导出 TXT」或图形行位图的增量重建。
+
+## 2026-08-16 — 记录 0142 — 修复打开打印机窗口闪退
+
+目的：
+
+- 修复「一打开打印机界面就闪退」：崩溃发生在 `PrinterTextView`（`NSTextView`
+  子类）的继承 designated 初始化器 `init(frame:textContainer:)`，运行时报
+  `Fatal error: Use of unimplemented initializer 'init(frame:textContainer:)'`。
+
+诊断：
+
+- 崩溃栈 `PrinterTextView.init(frame:textContainer:)` → `-[NSTextView
+  _initWithFrame:usingTextLayoutManager:]`；`NSTextView.init(frame:)` 是便捷初始化
+  器，在 ObjC 运行时内部委托到 `initWithFrame:textContainer:`，而子类只定义了
+  `override init(frame:)` 与 `required init?(coder:)`，未继承 designated
+  `init(frame:textContainer:)`，Swift 因此生成「未实现初始化器」的运行时陷阱。
+- 用最小脚本复现：不含 `init(frame:textContainer:)` 覆盖的子类触发同样 `Fatal
+  error`；显式覆盖后正常创建、`textContainer` 非空。
+
+修改文件：
+
+- 修改 `Sources/Mac50g/PrinterWindowController.swift`：`PrinterTextView` 显式
+  覆盖 `init(frame:textContainer:)` 并委托 `super`，使便捷 `init(frame:)` 的运行时
+  委托不再落入未实现陷阱。
+
+验证：
+
+- 最小复现脚本确认：修复模式 `FixedTextView(frame:)` 与
+  `FixedTextView(frame:textContainer:)` 均正常，未修复模式触发
+  `Use of unimplemented initializer`。
+- `swift build --disable-sandbox` 全量通过；`swift test --disable-sandbox` 全量
+  通过：237 项 XCTest 与 5 项 Swift Testing，0 失败。
+
+限制和下一步：
+
+- 需用户重新构建后确认打开打印机窗口不再闪退、且文字模式选择/复制与行号 gutter
+  显示正常。

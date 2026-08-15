@@ -822,6 +822,11 @@ private final class PrinterTextView: NSTextView {
         updateTextContainerInset()
     }
 
+    override init(frame frameRect: NSRect, textContainer container: NSTextContainer?) {
+        super.init(frame: frameRect, textContainer: container)
+        updateTextContainerInset()
+    }
+
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
