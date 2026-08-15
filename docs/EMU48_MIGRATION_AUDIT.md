@@ -1,6 +1,6 @@
 # Emu48 功能迁移盘点
 
-最后更新：2026-07-23
+最后更新：2026-08-15
 
 ## 1. 盘点目的与口径
 
@@ -114,11 +114,15 @@ IO、Flash 或设备实现。待现有对照价值被原版轨迹和固定回归
 - **已完成：** `0x40` 基础内存配置；已复用 Legacy MemoryBus 的 `Reset/Config`
   恢复 Q 型 I/O `0x00100` 与 256KB P0 `0x80000` 配置，验证旧 P1 解映射、P0
   backing 保持、C/carry 保持、P/PCHANGED 和完整指令消费。
-- `0x42`：Flash 写辅助。
-- `0x56`：OUTBYT。
+- **已完成：** `0x42` Flash 写辅助；移植 `FlashROMAddr` 线性地址解码与绕开 WSM
+  的数组直写，覆盖源/目标 nibble、剩余容量截断、D0/D1 推进、carry 与 PC/周期消费。
+- **已完成：** `0x56` OUTBYT；置 LA6 Transmitting annunciator、发送 A 低字节到
+  宿主网络队列（UDP 属 P3，尚未接线）、`P=0`、carry 与完整指令消费。
 - **已完成：** `0x80`～`0x8A` 寄存器间 64 位移动、加减乘除、取模、取反、
   移位和异或；已覆盖 W、窄字段、WP/P=15、F1 回退、寄存器别名和完整指令消费。
-- `F1`～`F7` 用户字段相关分派及失败边界。
+- **已完成：** `F1`～`F7` 用户字段；与参考一致，字段 `8..14` 解码回退整 W、编码
+  写整 W，`0x7F` SETFLDn 设 carry 并消费指令；参考中 `w.fld[]` 用户掩码本身未启用，
+  故无额外字段状态可迁移。
 
 上游明确标注为 KEYDN、doslow、native、remote、SD、data-streamer、ARM 等兼容
 no-op 的 selector，应保持原版的指令消费长度和状态副作用，不应虚构额外功能。
