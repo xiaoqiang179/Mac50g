@@ -5121,3 +5121,39 @@ macOS keyCode：
   状态文件已被覆盖（数据丢失，可尝试 Time Machine 或 `.stuck-backup` 备份）。
   根本缺陷仍是 Recovering Memory 慢扫描点 `0x2D9D~0x3142`，需反汇编 ROM 该区域定位
   循环等待条件并修复。
+
+## 2026-08-15 — 记录 0137 — 修复自动保存阻塞主线程（彩虹球）
+
+目的：
+
+- 修复“运行一会就卡住并出现系统彩虹球”：根因是记录 0135 新增的周期自动保存在运行期
+  于主线程同步导出机器快照，阻塞主线程。
+
+诊断：
+
+- 彩虹球（beach ball）是 macOS 主线程阻塞的标志。`EmulatorSession` 是 `@MainActor`，
+  其 autosave 定时器在主线程触发 `saveMachineState()`；而 `Emu48Worker.run` 用
+  `queue.async` 在串行 worker 队列上**持续循环**（不空闲），`copyMachineSnapshot()` 用
+  `performSynchronously`（即 `queue.sync`）。运行期从主线程 `queue.sync` 提交 block 会
+  无限等待被 run 循环长期占用的队列 → 主线程卡死 → 彩虹球。`stop()` 里同步保存是安全
+  的（先令 run 退出再 sync），因此之前只在停止时保存的路径不触发。
+
+实现：
+
+- `Emu48Worker` 新增 `machineExportMailbox`（复用 `PrinterExportMailbox` 的 Data? 回调
+  语义）、`copyMachineSnapshotAsync()`（mailbox + continuation，非阻塞）与
+  `processMachineExport()`；run 循环每轮开头调用 `processMachineExport()`，空闲时经
+  `scheduleMachineExport()` 兜底处理。
+- `EmulatorSession` 新增异步 `saveMachineStateAsync()`；autosave 定时器改为
+  `Task { await saveMachineStateAsync() }`。停止/退出路径仍用同步 `saveMachineState()`。
+
+验证：
+
+- `swift build --disable-sandbox` 通过。
+- 全量 `swift test --disable-sandbox` 通过：221 项 XCTest 与 5 项 Swift Testing，0 失败。
+
+结果与限制：
+
+- 运行期自动保存不再在主线程 `queue.sync`，消除彩虹球；停止/退出保存语义不变。
+- 仍遗留 fresh memory + Recovering Memory 的慢扫描卡住点（记录 0136），与本次主线程
+  阻塞是相互独立的两个问题。

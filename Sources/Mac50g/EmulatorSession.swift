@@ -310,7 +310,8 @@ final class EmulatorSession {
             withTimeInterval: interval,
             repeats: true
         ) { [weak self] _ in
-            self?.saveMachineState()
+            guard let self else { return }
+            Task { await self.saveMachineStateAsync() }
         }
         emulatorLogger.info(
             "autosave scheduled interval=\(interval, privacy: .public)s"
@@ -427,6 +428,25 @@ final class EmulatorSession {
         }
     }
 
+    /// 运行期自动保存：走非阻塞导出，避免在核心运行期间用 queue.sync 卡住调用线程。
+    private func saveMachineStateAsync() async {
+        guard let stateStore, let loadedROMData else { return }
+        guard let snapshot = await worker.copyMachineSnapshotAsync() else {
+            emulatorLogger.error("machine state export failed")
+            return
+        }
+        do {
+            try stateStore.save(payload: snapshot, forROM: loadedROMData)
+            emulatorLogger.info(
+                "machine state saved bytes=\(snapshot.count, privacy: .public)"
+            )
+        } catch {
+            emulatorLogger.error(
+                "machine state save failed error=\(error.localizedDescription, privacy: .public)"
+            )
+        }
+    }
+
     private func savePrinterState() {
         guard let printerStateStore else { return }
         guard let rawData = worker.copyPrinterRawDataSynchronously() else {
@@ -459,6 +479,7 @@ private final class Emu48Worker: @unchecked Sendable {
     private let stateLock = NSLock()
     private let inputMailbox = KeyboardInputMailbox()
     private let printerExportMailbox = PrinterExportMailbox()
+    private let machineExportMailbox = PrinterExportMailbox()
     private let beeperAudio: BeeperAudioOutput?
     private let printerPipeline: HP82240PrinterPipeline?
     private var beeperActivity = BeeperActivityTracker()
@@ -529,6 +550,17 @@ private final class Emu48Worker: @unchecked Sendable {
                 return nil
             }
             return snapshot
+        }
+    }
+
+    /// 非阻塞导出机器快照：通过 mailbox 交给 run 循环在空闲点处理，避免 queue.sync
+    /// 在核心运行期间阻塞调用线程（主线程）。
+    func copyMachineSnapshotAsync() async -> Data? {
+        await withCheckedContinuation { continuation in
+            machineExportMailbox.append { snapshot in
+                continuation.resume(returning: snapshot)
+            }
+            scheduleMachineExport()
         }
     }
 
@@ -705,6 +737,7 @@ private final class Emu48Worker: @unchecked Sendable {
 
         while isActive(token) {
             processPrinterPipeline()
+            processMachineExport()
             drainKeyboardInput(at: ProcessInfo.processInfo.systemUptime)
             if sleeping {
                 let now = ProcessInfo.processInfo.systemUptime
@@ -891,6 +924,23 @@ private final class Emu48Worker: @unchecked Sendable {
         guard shouldSchedule else { return }
         queue.async { [weak self] in
             self?.processPrinterPipeline()
+        }
+    }
+
+    private func scheduleMachineExport() {
+        let shouldSchedule = stateLock.withLock { !runLoopActive }
+        guard shouldSchedule else { return }
+        queue.async { [weak self] in
+            self?.processMachineExport()
+        }
+    }
+
+    private func processMachineExport() {
+        let requests = machineExportMailbox.takeAll()
+        guard !requests.isEmpty else { return }
+        let snapshot = copyMachineSnapshot()
+        for request in requests {
+            request(snapshot)
         }
     }
 
