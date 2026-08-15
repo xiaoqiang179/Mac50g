@@ -81,6 +81,7 @@ final class HP82240PaperDocumentEncoderTests: XCTestCase {
                 repeating: 0x55,
                 count: Int(lineCount) * 166
             ),
+            rawData: Data(),
             replacesPaper: true,
             transportQueuedByteCount: 0,
             transportDroppedByteCount: 0,

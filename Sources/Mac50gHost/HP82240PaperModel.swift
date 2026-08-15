@@ -13,6 +13,7 @@ package enum HP82240PaperModelError: Error, Equatable {
 package struct HP82240PaperModel: Sendable, Equatable {
     package private(set) var lineCount: UInt32 = 0
     package private(set) var columns = Data()
+    package private(set) var rawData = Data()
 
     package init() {}
 
@@ -68,6 +69,7 @@ package struct HP82240PaperModel: Sendable, Equatable {
 
         lineCount = state.paperLineCount
         columns = decodedColumns
+        self.rawData = rawData
     }
 
     package mutating func apply(
@@ -123,5 +125,6 @@ package struct HP82240PaperModel: Sendable, Equatable {
 
         columns = replacement
         lineCount = snapshot.paperLineCount
+        rawData = snapshot.rawData
     }
 }

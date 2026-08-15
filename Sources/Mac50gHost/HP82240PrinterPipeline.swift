@@ -25,6 +25,7 @@ package struct HP82240PrinterSnapshot: Sendable, Equatable {
     package let changedLineStart: UInt32
     package let changedLineCount: UInt32
     package let changedColumns: Data
+    package let rawData: Data
     package let replacesPaper: Bool
     package let transportQueuedByteCount: UInt32
     package let transportDroppedByteCount: UInt64
@@ -63,6 +64,8 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
     private var lastInputCycle: UInt64 = 0
     private var transportBurstIndex: UInt64 = 0
     private var failureCode: Int32?
+    private var lastSnapshotRawByteCount: UInt64 = 0
+    private var snapshotRawData = Data()
 
     package init?() {
         guard let printer = hp82240_printer_create() else {
@@ -107,6 +110,10 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
         recordFailure(stateStatus)
 
         let replacesPaper = fullRefreshPending
+        if replacesPaper || state.rawByteCount != lastSnapshotRawByteCount {
+            lastSnapshotRawByteCount = state.rawByteCount
+            snapshotRawData = copyRawData() ?? Data()
+        }
         let requestedStart: UInt32
         let requestedCount: UInt32
         if replacesPaper {
@@ -164,6 +171,7 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
                     ? 0
                     : requestedCount,
             changedColumns: changedColumns,
+            rawData: snapshotRawData,
             replacesPaper: replacesPaper,
             transportQueuedByteCount: transportState.queuedByteCount,
             transportDroppedByteCount: transportState.droppedByteCount,

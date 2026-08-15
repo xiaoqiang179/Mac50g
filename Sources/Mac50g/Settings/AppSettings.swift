@@ -38,6 +38,8 @@ final class AppSettings {
             Key.autosaveInterval.rawValue: 60.0,
             Key.audioVolume.rawValue: 0.25,
             Key.audioEnabled.rawValue: true,
+            Key.printerTextMode.rawValue: false,
+            Key.printerLineNumbers.rawValue: false,
         ])
     }
 
@@ -99,6 +101,27 @@ final class AppSettings {
         }
     }
 
+    // MARK: - Printer
+
+    /// Whether the HP 82240B printer window shows decoded plain text instead of
+    /// the simulated thermal paper.
+    var printerTextMode: Bool {
+        get { defaults.bool(forKey: Key.printerTextMode.rawValue) }
+        set {
+            defaults.set(newValue, forKey: Key.printerTextMode.rawValue)
+            notify()
+        }
+    }
+
+    /// Whether the printer text mode prefixes each line with its line number.
+    var printerLineNumbers: Bool {
+        get { defaults.bool(forKey: Key.printerLineNumbers.rawValue) }
+        set {
+            defaults.set(newValue, forKey: Key.printerLineNumbers.rawValue)
+            notify()
+        }
+    }
+
     // MARK: - Keys
 
     private enum Key: String {
@@ -107,5 +130,7 @@ final class AppSettings {
         case autosaveInterval = "AutosaveInterval"
         case audioVolume     = "AudioVolume"
         case audioEnabled    = "AudioEnabled"
+        case printerTextMode = "PrinterTextMode"
+        case printerLineNumbers = "PrinterLineNumbers"
     }
 }

@@ -9,7 +9,8 @@ final class HP82240PaperModelTests: XCTestCase {
         changedCount: UInt32,
         changedColumns: Data,
         replacesPaper: Bool,
-        width: UInt16 = 166
+        width: UInt16 = 166,
+        rawData: Data = Data()
     ) -> HP82240PrinterSnapshot {
         HP82240PrinterSnapshot(
             generation: 1,
@@ -28,6 +29,7 @@ final class HP82240PaperModelTests: XCTestCase {
             changedLineStart: changedStart,
             changedLineCount: changedCount,
             changedColumns: changedColumns,
+            rawData: rawData,
             replacesPaper: replacesPaper,
             transportQueuedByteCount: 0,
             transportDroppedByteCount: 0,
@@ -92,6 +94,28 @@ final class HP82240PaperModelTests: XCTestCase {
             model.columns.suffix(2 * 166),
             Data(count: 2 * 166)
         )
+    }
+
+    func testApplyStoresRawDataForTextDecoding() throws {
+        var model = HP82240PaperModel()
+        let rawData = Data([0x41, 0x04, 0x42])
+        try model.apply(snapshot(
+            lineCount: 2,
+            changedStart: 0,
+            changedCount: 2,
+            changedColumns: Data(count: 2 * 166),
+            replacesPaper: true,
+            rawData: rawData
+        ))
+
+        XCTAssertEqual(model.rawData, rawData)
+    }
+
+    func testInitStoresRawDataForTextDecoding() throws {
+        let rawData = Data([0x41, 0x04, 0x42])
+        let model = try HP82240PaperModel(rawData: rawData)
+        XCTAssertEqual(model.rawData, rawData)
+        XCTAssertEqual(model.lineCount, 2)
     }
 
     func testMalformedSnapshotDoesNotMutateExistingPaper() throws {
