@@ -5379,3 +5379,19 @@ macOS keyCode：
 
 - 需用户重新构建后确认打开打印机窗口不再闪退、且文字模式选择/复制与行号 gutter
   显示正常。
+
+## 2026-08-16 — 记录 0143 — 忽略 SwiftPM 本地工作区缓存
+
+原因：
+
+- Xcode 打开 `Package.swift` 时会自动生成 `.swiftpm/`（含
+  `xcode/package.xcworkspace` 等机器特定的 workspace 引用），属本地缓存/编辑器产物，
+  与 `.build/`、`.vscode/` 同类，不应进入版本控制。
+
+修改：
+
+- 在仓库根 `.gitignore` 新增 `.swiftpm/`，置于 `.build/` 之后。
+
+提交边界：
+
+- 属 Git 维护变更，使用独立 `chore(git):` 规约式提交，不混入打印机功能改动。
