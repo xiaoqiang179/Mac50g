@@ -57,7 +57,7 @@ IO、Flash 或设备实现。待现有对照价值被原版轨迹和固定回归
 | LCD | main/menu、header、annunciator、对比度、灰阶 | 131×80 单色帧、d0 header、对比度和 6 个 annunciator 已输出 | 部分完成，缺灰阶和扫描时序 |
 | 键盘 | 矩阵、ON、鼠标、实体键、KML 映射 | HP 50g 51 键、Mac 键盘、鼠标、ON 唤醒和 KML 输入已接通 | 基本完成 |
 | KML | 皮肤资源、Include、Locale、脚本、缩放和宿主命令 | Q 型解析、绘制和输入主路径已通过 Calypso 2K/4K 验收 | 部分完成，宿主命令未全部接线 |
-| 状态保存 | 完整 CHIPSET、端口、文档、备份和断点状态 | 已按 ROM 保存 Flash/P0/P1/P2；完整运行状态恢复正在开发 | 部分完成 |
+| 状态保存 | 完整 CHIPSET、端口、文档、备份和断点状态 | v3 版本化分块已保存 CPU/MMU/IO/Timer 相位/Flash WSM/显示/端口，事务式恢复 | 基本完成，文档/备份/断点状态仍属产品工作流 |
 | 声音 | OUT 电平、BEEP2、波形输出和设备设置 | OUT/BEEP2 已接宿主音频，并有实时可视活动指示；仍缺设备设置 | 部分完成 |
 | 原生应用 UI | 文档、编辑、视图、工具和设置菜单 | 当前主要提供打开 ROM/KML、LCD、键盘和基础窗口 | 部分完成 |
 | HP 对象与栈 | 对象导入导出、栈复制粘贴、RPL 对象处理 | 尚无用户工作流 | 未开始 |
@@ -134,28 +134,26 @@ no-op 的 selector，应保持原版的指令消费长度和状态副作用，�
 
 ### 5.2 完成稳定、可升级的精确状态格式
 
-已提交的 v1 状态只保存 Flash 和 P0/P1/P2。盘点时工作区中的 v2 尝试开始保存整个
-`CHIPSET`，可以恢复更多 CPU/MMU/I/O 状态，但不应直接作为长期格式定稿：
-
-- `sizeof(CHIPSET)` 绑定编译器 ABI、字段对齐和未来结构变更。
-- Timer1 phase、Timer2 cycle remainder 尚未作为持久字段恢复。
-- Flash WSM 的 read/write state、缓冲区、锁状态等瞬态没有完整编码。
-- 音频边沿队列和宿主运行节奏不属于 `CHIPSET`。
-- 窗口位置等宿主字段不应混进核心 CPU 状态块。
-
-正式格式建议使用显式小端分块：
+**已完成（v3）：** 快照已改为显式小端分块，每块 `tag(4)+version(4)+length(4)`，版本号 3：
 
 ```text
 Envelope
   CORE  CPU 寄存器、PC、返回栈、周期、中断状态
   MMU   IOC/P0/BS/P1/P2 配置、Bank-FF、卡状态
-  TIMR  T1/T2、控制寄存器、phase/remainder、WKE/SRQ
-  DISP  显示寄存器、d0 header、contrast、annunciator
+  IORE  IORam
+  TIMR  T1/T2、phase/remainder、running
+  DISP  显示寄存器、d0 header、contrast
   FSTA  Flash WSM 瞬态和锁状态
   STOR  Flash、P0、P1、P2 内容
 ```
 
-每块必须有版本和长度；恢复前完整验证，全部成功后再事务式提交。
+- 已消除 `sizeof(CHIPSET)` 对 ABI/对齐/结构变更的绑定；Timer1 phase、Timer2 cycle
+  remainder 与 Flash WSM 瞬态均纳入持久化并在恢复时回填。
+- 恢复先逐块解析到临时缓冲并全量校验，全部成功后再事务式提交；损坏/未知版本快照被拒绝
+  且不污染运行中机器。旧 v2 快照被拒绝后由宿主走“不可恢复→全新内存”路径重建。
+- 音频边沿队列、宿主运行节奏、窗口位置等宿主字段不进入核心状态块。
+
+剩余：FSTA 的往返由字节级相等与默认态路径覆盖，尚未用非默认 WSM 状态做显式断言。
 
 ### 5.3 运行生命周期、显示和声音
 
