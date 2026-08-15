@@ -59,7 +59,7 @@ final class PrinterWindowController: NSWindowController {
 private final class PrinterViewController: NSViewController {
     private let session: EmulatorSession
     private let paperView = PrinterPaperView()
-    private let textView = PrinterTextView()
+    private let textView = NSTextView(frame: .zero)
     private let scrollView = NSScrollView()
     private let modeControl = NSSegmentedControl(
         labels: ["Paper", "Text"],
@@ -182,6 +182,8 @@ private final class PrinterViewController: NSViewController {
         scrollView.backgroundColor = .windowBackgroundColor
         scrollView.translatesAutoresizingMaskIntoConstraints = false
 
+        configureTextView()
+
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(controls)
         root.addSubview(displayControls)
@@ -281,13 +283,136 @@ private final class PrinterViewController: NSViewController {
         }
     }
 
+    private func configureTextView() {
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.isRichText = true
+        textView.drawsBackground = true
+        textView.backgroundColor = .windowBackgroundColor
+        textView.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        textView.textContainerInset = NSSize(width: 12, height: 12)
+        textView.minSize = NSSize(width: 0, height: 0)
+        textView.maxSize = NSSize(
+            width: CGFloat.greatestFiniteMagnitude,
+            height: CGFloat.greatestFiniteMagnitude
+        )
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.containerSize = NSSize(
+            width: 0,
+            height: CGFloat.greatestFiniteMagnitude
+        )
+    }
+
     private func refreshTextView() {
         guard AppSettings.shared.printerTextMode else { return }
         let lines = HP82240PaperTextDecoder.decode(paper.rawData)
-        textView.update(
-            lines: lines,
-            columns: paper.columns,
-            showLineNumbers: AppSettings.shared.printerLineNumbers
+        let document: NSAttributedString
+        if lines.isEmpty {
+            document = NSAttributedString(
+                string: "No printout yet",
+                attributes: [
+                    .font: NSFont.systemFont(ofSize: 13),
+                    .foregroundColor: NSColor.secondaryLabelColor,
+                ]
+            )
+        } else {
+            document = makeAttributedDocument(
+                lines: lines,
+                columns: paper.columns
+            )
+        }
+        textView.textStorage?.setAttributedString(document)
+    }
+
+    private func makeAttributedDocument(
+        lines: [HP82240PaperLine],
+        columns: Data
+    ) -> NSAttributedString {
+        let document = NSMutableAttributedString()
+        let showLineNumbers = AppSettings.shared.printerLineNumbers
+        let numberFont = NSFont.monospacedSystemFont(
+            ofSize: 11,
+            weight: .regular
+        )
+        let textFont = NSFont.monospacedSystemFont(
+            ofSize: 12,
+            weight: .regular
+        )
+        let numberColor = NSColor.secondaryLabelColor
+        let textColor = NSColor.labelColor
+        let numberWidth = String(max(lines.count, 1)).count
+
+        for (index, line) in lines.enumerated() {
+            if showLineNumbers {
+                let number = String(index + 1)
+                let padded = String(
+                    repeating: " ",
+                    count: numberWidth - number.count
+                ) + number + "  "
+                document.append(NSAttributedString(
+                    string: padded,
+                    attributes: [
+                        .font: numberFont,
+                        .foregroundColor: numberColor,
+                    ]
+                ))
+            }
+            if line.containsGraphics {
+                if let image = makeGraphicLineImage(
+                    lineIndex: index,
+                    columns: columns
+                ) {
+                    let attachment = NSTextAttachment()
+                    attachment.image = image
+                    document.append(NSAttributedString(attachment: attachment))
+                }
+                document.append(NSAttributedString(string: "\n"))
+            } else {
+                document.append(NSAttributedString(
+                    string: line.text + "\n",
+                    attributes: [
+                        .font: textFont,
+                        .foregroundColor: textColor,
+                    ]
+                ))
+            }
+        }
+        return document
+    }
+
+    private func makeGraphicLineImage(
+        lineIndex: Int,
+        columns: Data
+    ) -> NSImage? {
+        let width = 166
+        let height = 8
+        var pixels = Data(repeating: 0xFF, count: width * height)
+        columns.withUnsafeBytes { rawBuffer in
+            let bytes = rawBuffer.bindMemory(to: UInt8.self)
+            let offset = lineIndex * width
+            guard offset + width <= bytes.count else { return }
+            for column in 0..<width {
+                let bits = bytes[offset + column]
+                guard bits != 0 else { continue }
+                for bit in 0..<height where bits & (1 << UInt8(bit)) != 0 {
+                    pixels[bit * width + column] = 0
+                }
+            }
+        }
+        guard let image = try? HP82240PaperDocumentEncoder.makeImage(
+            width: width,
+            height: height,
+            bytesPerRow: width,
+            pixels: pixels
+        ) else {
+            return nil
+        }
+        return NSImage(
+            cgImage: image,
+            size: NSSize(width: width * 2, height: height * 2)
         )
     }
 
@@ -684,196 +809,6 @@ private final class PrinterPaperView: NSView {
             at: NSPoint(
                 x: paperRect.midX - size.width / 2,
                 y: Self.verticalMargin + 8
-            ),
-            withAttributes: attributes
-        )
-    }
-}
-
-/// Hybrid render of the decoded HP 82240B paper, shown when the printer window
-/// is switched to text mode: text-only lines are drawn as crisp monospaced
-/// text, and any line carrying graphic columns is drawn back as that line's
-/// thermal-paper bitmap. Optionally draws a right-aligned line-number gutter.
-@MainActor
-private final class PrinterTextView: NSView {
-    private static let lineHeight: CGFloat = 16
-    private static let horizontalPadding: CGFloat = 12
-    private static let verticalPadding: CGFloat = 12
-    private static let gutterSpacing: CGFloat = 12
-    private static let minimumWidth: CGFloat = 360
-    private static let minimumHeight: CGFloat = 420
-    private static let rasterScale: CGFloat = 2
-    private static let paperWidth = 166
-
-    private let font = NSFont.monospacedSystemFont(
-        ofSize: 12,
-        weight: .regular
-    )
-    private let numberFont = NSFont.monospacedSystemFont(
-        ofSize: 11,
-        weight: .regular
-    )
-
-    private var lines: [HP82240PaperLine] = []
-    private var columns = Data()
-    private var showLineNumbers = false
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        setAccessibilityElement(true)
-        setAccessibilityRole(.staticText)
-        setAccessibilityLabel("HP 82240B printer text")
-        updateFrameSize()
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override var isFlipped: Bool { true }
-    override var isOpaque: Bool { true }
-    override var acceptsFirstResponder: Bool { true }
-
-    func update(
-        lines: [HP82240PaperLine],
-        columns: Data,
-        showLineNumbers: Bool
-    ) {
-        self.lines = lines
-        self.columns = columns
-        self.showLineNumbers = showLineNumbers
-        updateFrameSize()
-        needsDisplay = true
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.setFill()
-        dirtyRect.fill()
-
-        guard !lines.isEmpty else {
-            drawEmptyMessage()
-            return
-        }
-
-        let contentX = textLeadingX()
-        let textAttributes: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .foregroundColor: NSColor.labelColor,
-        ]
-        let numberAttributes: [NSAttributedString.Key: Any] = [
-            .font: numberFont,
-            .foregroundColor: NSColor.secondaryLabelColor,
-        ]
-
-        columns.withUnsafeBytes { rawBuffer in
-            let bytes = rawBuffer.bindMemory(to: UInt8.self)
-            for (index, line) in lines.enumerated() {
-                let y = Self.verticalPadding + CGFloat(index) * Self.lineHeight
-                if showLineNumbers {
-                    let number = String(index + 1)
-                    let size = (number as NSString).size(
-                        withAttributes: numberAttributes
-                    )
-                    (number as NSString).draw(
-                        at: NSPoint(
-                            x: contentX - Self.gutterSpacing - size.width,
-                            y: y
-                        ),
-                        withAttributes: numberAttributes
-                    )
-                }
-                if line.containsGraphics {
-                    drawRasterLine(
-                        index,
-                        atY: y,
-                        x: contentX,
-                        columns: bytes
-                    )
-                } else {
-                    (line.text as NSString).draw(
-                        at: NSPoint(x: contentX, y: y),
-                        withAttributes: textAttributes
-                    )
-                }
-            }
-        }
-    }
-
-    private func drawRasterLine(
-        _ lineIndex: Int,
-        atY y: CGFloat,
-        x: CGFloat,
-        columns: UnsafeBufferPointer<UInt8>
-    ) {
-        let lineOffset = lineIndex * Self.paperWidth
-        guard lineOffset + Self.paperWidth <= columns.count else { return }
-
-        NSGraphicsContext.current?.shouldAntialias = false
-        let ink = NSBezierPath()
-        for column in 0..<Self.paperWidth {
-            let bits = columns[lineOffset + column]
-            guard bits != 0 else { continue }
-            for bit in 0..<8 where bits & (1 << UInt8(bit)) != 0 {
-                ink.appendRect(
-                    NSRect(
-                        x: x + CGFloat(column) * Self.rasterScale,
-                        y: y + CGFloat(bit) * Self.rasterScale,
-                        width: Self.rasterScale,
-                        height: Self.rasterScale
-                    )
-                )
-            }
-        }
-        NSColor.black.setFill()
-        ink.fill()
-    }
-
-    private func updateFrameSize() {
-        let gutterWidth = showLineNumbers
-            ? numberColumnWidth() + Self.gutterSpacing
-            : 0
-        let maxTextWidth = lines
-            .map { ($0.text as NSString).size(withAttributes: [.font: font]).width }
-            .max() ?? 0
-        let rasterWidth = CGFloat(Self.paperWidth) * Self.rasterScale
-        let contentWidth = max(rasterWidth, maxTextWidth)
-        let width = max(
-            Self.horizontalPadding * 2 + gutterWidth + contentWidth,
-            Self.minimumWidth
-        )
-        let height = max(
-            Self.verticalPadding * 2 +
-                CGFloat(max(lines.count, 1)) * Self.lineHeight,
-            Self.minimumHeight
-        )
-        setFrameSize(NSSize(width: width, height: height))
-    }
-
-    private func numberColumnWidth() -> CGFloat {
-        let widest = String(max(lines.count, 1))
-        return (widest as NSString).size(
-            withAttributes: [.font: numberFont]
-        ).width
-    }
-
-    private func textLeadingX() -> CGFloat {
-        guard showLineNumbers else { return Self.horizontalPadding }
-        return Self.horizontalPadding +
-            numberColumnWidth() +
-            Self.gutterSpacing
-    }
-
-    private func drawEmptyMessage() {
-        let message = "No printout yet"
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 13),
-            .foregroundColor: NSColor.secondaryLabelColor,
-        ]
-        message.draw(
-            at: NSPoint(
-                x: Self.horizontalPadding,
-                y: Self.verticalPadding
             ),
             withAttributes: attributes
         )
