@@ -59,7 +59,19 @@ final class PrinterWindowController: NSWindowController {
 private final class PrinterViewController: NSViewController {
     private let session: EmulatorSession
     private let paperView = PrinterPaperView()
+    private let textView = PrinterTextView()
     private let scrollView = NSScrollView()
+    private let modeControl = NSSegmentedControl(
+        labels: ["Paper", "Text"],
+        trackingMode: .selectOne,
+        target: nil,
+        action: nil
+    )
+    private let lineNumbersButton = NSButton(
+        checkboxWithTitle: "Line numbers",
+        target: nil,
+        action: nil
+    )
     private let powerButton = NSButton(
         checkboxWithTitle: "Power",
         target: nil,
@@ -121,6 +133,19 @@ private final class PrinterViewController: NSViewController {
         autoScrollButton.toolTip = "Keep the newest printer output visible"
         autoScrollButton.setAccessibilityLabel("Automatically scroll printer paper")
 
+        modeControl.target = self
+        modeControl.action = #selector(changeDisplayMode(_:))
+        modeControl.selectedSegment = AppSettings.shared.printerTextMode ? 1 : 0
+        modeControl.toolTip = "Show simulated thermal paper or decoded text"
+        modeControl.setAccessibilityLabel("Printer display mode")
+
+        lineNumbersButton.target = self
+        lineNumbersButton.action = #selector(toggleLineNumbers(_:))
+        lineNumbersButton.state =
+            AppSettings.shared.printerLineNumbers ? .on : .off
+        lineNumbersButton.toolTip = "Prefix each text line with its line number"
+        lineNumbersButton.setAccessibilityLabel("Show printer line numbers")
+
         statusLabel.font = .monospacedSystemFont(
             ofSize: NSFont.smallSystemFontSize,
             weight: .regular
@@ -140,17 +165,26 @@ private final class PrinterViewController: NSViewController {
         controls.spacing = 12
         controls.translatesAutoresizingMaskIntoConstraints = false
 
+        let displayControls = NSStackView(views: [
+            modeControl,
+            lineNumbersButton,
+        ])
+        displayControls.orientation = .horizontal
+        displayControls.alignment = .centerY
+        displayControls.spacing = 12
+        displayControls.translatesAutoresizingMaskIntoConstraints = false
+
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
         scrollView.borderType = .bezelBorder
         scrollView.drawsBackground = true
         scrollView.backgroundColor = .windowBackgroundColor
-        scrollView.documentView = paperView
         scrollView.translatesAutoresizingMaskIntoConstraints = false
 
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(controls)
+        root.addSubview(displayControls)
         root.addSubview(statusLabel)
         root.addSubview(scrollView)
 
@@ -168,6 +202,19 @@ private final class PrinterViewController: NSViewController {
                 constant: 12
             ),
 
+            displayControls.leadingAnchor.constraint(
+                equalTo: root.leadingAnchor,
+                constant: 14
+            ),
+            displayControls.trailingAnchor.constraint(
+                lessThanOrEqualTo: root.trailingAnchor,
+                constant: -14
+            ),
+            displayControls.topAnchor.constraint(
+                equalTo: controls.bottomAnchor,
+                constant: 8
+            ),
+
             statusLabel.leadingAnchor.constraint(
                 equalTo: root.leadingAnchor,
                 constant: 14
@@ -177,7 +224,7 @@ private final class PrinterViewController: NSViewController {
                 constant: -14
             ),
             statusLabel.topAnchor.constraint(
-                equalTo: controls.bottomAnchor,
+                equalTo: displayControls.bottomAnchor,
                 constant: 8
             ),
 
@@ -199,6 +246,7 @@ private final class PrinterViewController: NSViewController {
             ),
         ])
 
+        applyDisplayMode()
         view = root
     }
 
@@ -218,6 +266,7 @@ private final class PrinterViewController: NSViewController {
             snapshot: snapshot,
             oldLineCount: oldLineCount
         )
+        refreshTextView()
         powerButton.state = snapshot.poweredOn ? .on : .off
         advanceButton.isEnabled = snapshot.poweredOn
         updateStatus(with: snapshot)
@@ -230,6 +279,38 @@ private final class PrinterViewController: NSViewController {
                 self?.scrollPaperToBottom()
             }
         }
+    }
+
+    private func refreshTextView() {
+        guard AppSettings.shared.printerTextMode else { return }
+        let lines = HP82240PaperTextDecoder.decode(paper.rawData)
+        textView.update(
+            lines: lines,
+            showLineNumbers: AppSettings.shared.printerLineNumbers
+        )
+    }
+
+    private func applyDisplayMode() {
+        let textMode = AppSettings.shared.printerTextMode
+        modeControl.selectedSegment = textMode ? 1 : 0
+        lineNumbersButton.isEnabled = textMode
+        scrollView.documentView = textMode ? textView : paperView
+        refreshTextView()
+        if autoScrollButton.state == .on {
+            DispatchQueue.main.async { [weak self] in
+                self?.scrollPaperToBottom()
+            }
+        }
+    }
+
+    @objc private func changeDisplayMode(_ sender: NSSegmentedControl) {
+        AppSettings.shared.printerTextMode = sender.selectedSegment == 1
+        applyDisplayMode()
+    }
+
+    @objc private func toggleLineNumbers(_ sender: NSButton) {
+        AppSettings.shared.printerLineNumbers = sender.state == .on
+        applyDisplayMode()
     }
 
     private func updateStatus(with snapshot: HP82240PrinterSnapshot) {
@@ -602,6 +683,144 @@ private final class PrinterPaperView: NSView {
             at: NSPoint(
                 x: paperRect.midX - size.width / 2,
                 y: Self.verticalMargin + 8
+            ),
+            withAttributes: attributes
+        )
+    }
+}
+
+/// Read-only plain-text render of the decoded HP 82240B paper, shown when the
+/// printer window is switched to text mode. Optionally draws a right-aligned
+/// line-number gutter.
+@MainActor
+private final class PrinterTextView: NSView {
+    private static let lineHeight: CGFloat = 16
+    private static let horizontalPadding: CGFloat = 12
+    private static let verticalPadding: CGFloat = 12
+    private static let gutterSpacing: CGFloat = 12
+    private static let minimumWidth: CGFloat = 360
+    private static let minimumHeight: CGFloat = 420
+
+    private let font = NSFont.monospacedSystemFont(
+        ofSize: 12,
+        weight: .regular
+    )
+    private let numberFont = NSFont.monospacedSystemFont(
+        ofSize: 11,
+        weight: .regular
+    )
+
+    private var lines: [String] = []
+    private var showLineNumbers = false
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+        setAccessibilityLabel("HP 82240B printer text")
+        updateFrameSize()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override var isFlipped: Bool { true }
+    override var isOpaque: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+
+    func update(lines: [String], showLineNumbers: Bool) {
+        self.lines = lines
+        self.showLineNumbers = showLineNumbers
+        updateFrameSize()
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.windowBackgroundColor.setFill()
+        dirtyRect.fill()
+
+        guard !lines.isEmpty else {
+            drawEmptyMessage()
+            return
+        }
+
+        let textX = textLeadingX()
+        let textAttributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: NSColor.labelColor,
+        ]
+        let numberAttributes: [NSAttributedString.Key: Any] = [
+            .font: numberFont,
+            .foregroundColor: NSColor.secondaryLabelColor,
+        ]
+
+        for (index, line) in lines.enumerated() {
+            let y = Self.verticalPadding + CGFloat(index) * Self.lineHeight
+            if showLineNumbers {
+                let number = String(index + 1)
+                let size = (number as NSString).size(
+                    withAttributes: numberAttributes
+                )
+                (number as NSString).draw(
+                    at: NSPoint(
+                        x: textX - Self.gutterSpacing - size.width,
+                        y: y
+                    ),
+                    withAttributes: numberAttributes
+                )
+            }
+            (line as NSString).draw(
+                at: NSPoint(x: textX, y: y),
+                withAttributes: textAttributes
+            )
+        }
+    }
+
+    private func updateFrameSize() {
+        let gutterWidth = showLineNumbers
+            ? numberColumnWidth() + Self.gutterSpacing
+            : 0
+        let maxTextWidth = lines
+            .map { ($0 as NSString).size(withAttributes: [.font: font]).width }
+            .max() ?? 0
+        let width = max(
+            Self.horizontalPadding * 2 + gutterWidth + maxTextWidth,
+            Self.minimumWidth
+        )
+        let height = max(
+            Self.verticalPadding * 2 +
+                CGFloat(max(lines.count, 1)) * Self.lineHeight,
+            Self.minimumHeight
+        )
+        setFrameSize(NSSize(width: width, height: height))
+    }
+
+    private func numberColumnWidth() -> CGFloat {
+        let widest = String(max(lines.count, 1))
+        return (widest as NSString).size(
+            withAttributes: [.font: numberFont]
+        ).width
+    }
+
+    private func textLeadingX() -> CGFloat {
+        guard showLineNumbers else { return Self.horizontalPadding }
+        return Self.horizontalPadding +
+            numberColumnWidth() +
+            Self.gutterSpacing
+    }
+
+    private func drawEmptyMessage() {
+        let message = "No printout yet"
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 13),
+            .foregroundColor: NSColor.secondaryLabelColor,
+        ]
+        message.draw(
+            at: NSPoint(
+                x: Self.horizontalPadding,
+                y: Self.verticalPadding
             ),
             withAttributes: attributes
         )

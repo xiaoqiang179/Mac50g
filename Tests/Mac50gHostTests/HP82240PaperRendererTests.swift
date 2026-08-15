@@ -94,6 +94,7 @@ final class HP82240PaperRendererTests: XCTestCase {
             changedLineStart: 0,
             changedLineCount: lineCount,
             changedColumns: columns,
+            rawData: Data(),
             replacesPaper: true,
             transportQueuedByteCount: 0,
             transportDroppedByteCount: 0,

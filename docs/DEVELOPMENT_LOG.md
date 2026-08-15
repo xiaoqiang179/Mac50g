@@ -5157,3 +5157,61 @@ macOS keyCode：
 - 运行期自动保存不再在主线程 `queue.sync`，消除彩虹球；停止/退出保存语义不变。
 - 仍遗留 fresh memory + Recovering Memory 的慢扫描卡住点（记录 0136），与本次主线程
   阻塞是相互独立的两个问题。
+
+## 2026-08-16 — 记录 0138 — 打印机窗口新增文字显示模式与行号
+
+目的：
+
+- 为 HP 82240B 打印机窗口新增第二种显示模式：除现有「模拟热敏纸」外，可直接显示
+  解码后的纯文字，并可选加行号显示。
+- 保持热敏纸（纸带光栅）为默认模式，文字模式作为用户可切换的查看方式，不改变
+  打印机协议核心、纸带持久化或导出行为。
+
+修改文件：
+
+- 新增 `Sources/Mac50gHost/HP82240PaperTextDecoder.swift`：把 HP82240B 原始字节流
+  解码为逐行文本。Roman-8/ECMA-94 到 Unicode 的映射表与解码状态机机械移植自参考
+  `emu48/HP82240B/Source/Text.cpp` 与 `Data.cpp`（`CText::WriteChar82240` /
+  `CData::Write82240`），保留 GPL-2.0-or-later 归属声明。ESC 序列切换字符集并消费
+  图形列，0x04/0x0A 换行，可打印字节经 Roman-8 或 ECMA-94 表映射；仅按打印机换行
+  断行（不复刻参考 24 列文本窗口的换行伪影），自检命令（ESC 254）在文字模式忽略
+  （其输出由打印核心仅合成为光栅数据）。
+- 修改 `Sources/Mac50gHost/HP82240PrinterPipeline.swift`：`HP82240PrinterSnapshot`
+  新增 `rawData` 字段（完整原始流），管线在 `takeSnapshot` 中按「整卷替换或
+  `rawByteCount` 变化」条件缓存并回传，避免每 60 Hz 轮询重复拷贝完整原始流。
+- 修改 `Sources/Mac50gHost/HP82240PaperModel.swift`：新增 `rawData` 私有属性，在
+  `init(rawData:)` 与 `apply(snapshot)` 中同步，使文字解码可直接取自模型。
+- 修改 `Sources/Mac50g/PrinterWindowController.swift`：新增「Paper/Text」分段控件、
+  「Line numbers」复选框与只读 `PrinterTextView`（等宽字体、可选右对齐行号栏、空态
+  提示），按模式切换 `NSScrollView.documentView`，并沿用自动滚动。
+- 修改 `Sources/Mac50g/Settings/AppSettings.swift`：新增 `printerTextMode`、
+  `printerLineNumbers` 两个持久化设置（默认关闭）并在启动注册默认值。
+- 新增 `Tests/Mac50gHostTests/HP82240PaperTextDecoderTests.swift`；扩展
+  `HP82240PaperModelTests`、`HP82240PrinterPipelineTests` 断言原始流经快照与模型
+  无损往返；`HP82240PaperRendererTests`、`HP82240PaperDocumentEncoderTests` 补上
+  新增字段参数。
+
+决策：
+
+- 文字解码放在无界面宿主层（`Mac50gHost`），与参考实现的 `Text.cpp`（UI 层）职责
+  对齐，不向 GPL 的 C++ 打印核心新增 Unicode 表或文本缓冲，保持核心只负责协议与
+  光栅。
+- 文字模式按纸带真实换行断行，一行文本对应一行打印纸；参考实现的 24 列文本窗口
+  换行属于其窗口显示约束，不复刻。
+- 自检（ESC 254）输出仅存在于光栅合成路径，不在原始流中，故文字模式不显示，已在
+  代码注释与本文档中说明该限制。
+
+验证：
+
+- `swift test --disable-sandbox` 全量通过：234 项 XCTest 与 5 项 Swift Testing，
+  0 失败；新增文字解码测试覆盖空输入、ASCII、0x04/0x0A 换行、尾随换行不加空行、
+  内部空行保留、控制字节跳过、Roman-8 高位映射、ECMA-94 切换与复位、x-bar 组合
+  长音符号、图形列消费。
+- `swift build --disable-sandbox` 通过，应用目标正常链接。
+
+限制和下一步：
+
+- 文字模式的屏幕渲染（等宽字体、行号栏对齐、空态提示）尚未做用户视觉确认，需人工
+  观察或截图确认；解码正确性已由单元测试锁定。
+- 自检命令在文字模式不显示字符，属已知限制；如后续需要可让宿主层复刻自检文本。
+- 下一步可考虑在文字模式提供「复制文本」与「导出 TXT」。

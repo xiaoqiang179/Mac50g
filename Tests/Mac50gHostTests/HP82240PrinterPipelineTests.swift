@@ -70,6 +70,7 @@ final class HP82240PrinterPipelineTests: XCTestCase {
         let snapshot = pipeline.takeSnapshot()
 
         XCTAssertEqual(pipeline.copyRawData(), Data([0x41, 0x52, 0x7F]))
+        XCTAssertEqual(snapshot.rawData, Data([0x41, 0x52, 0x7F]))
         XCTAssertEqual(snapshot.rawByteCount, 3)
         XCTAssertEqual(snapshot.paperLineCount, 1)
         XCTAssertEqual(snapshot.changedLineStart, 0)
@@ -114,6 +115,7 @@ final class HP82240PrinterPipelineTests: XCTestCase {
         pipeline.processPendingInput()
         snapshot = pipeline.takeSnapshot()
         XCTAssertEqual(pipeline.copyRawData(), replacement)
+        XCTAssertEqual(snapshot.rawData, replacement)
         XCTAssertEqual(snapshot.paperLineCount, 2)
         XCTAssertFalse(snapshot.underlined)
 
