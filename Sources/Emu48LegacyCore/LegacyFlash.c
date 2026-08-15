@@ -481,3 +481,38 @@ void hpemu48_legacy_flash_write_array_nibbles(
         gFlashROM[linearAddress++] = source[index];
     }
 }
+
+void hpemu48_legacy_flash_copy_wsm_state(HPEmu48LegacyFlashWSMState *state) {
+    if (state == NULL) {
+        return;
+    }
+    memset(state, 0, sizeof(*state));
+    state->romArray = gFlash.romArray;
+    state->lockConfiguration = gFlash.lockConfiguration;
+    state->writeState = (DWORD)gFlash.writeState;
+    state->readState = (DWORD)gFlash.readState;
+    state->status = gFlash.status;
+    state->extendedStatus = gFlash.extendedStatus;
+    state->writeRemaining = gFlash.writeRemaining;
+    state->writeSize = gFlash.writeSize;
+    state->writeAddress = gFlash.writeAddress;
+    memcpy(state->writeBuffer, gFlash.writeBuffer, sizeof(gFlash.writeBuffer));
+}
+
+void hpemu48_legacy_flash_restore_wsm_state(
+    const HPEmu48LegacyFlashWSMState *state
+) {
+    if (state == NULL) {
+        return;
+    }
+    gFlash.romArray = state->romArray != FALSE;
+    gFlash.lockConfiguration = state->lockConfiguration;
+    gFlash.writeState = (FlashWriteState)state->writeState;
+    gFlash.readState = (FlashReadState)state->readState;
+    gFlash.status = state->status;
+    gFlash.extendedStatus = state->extendedStatus;
+    gFlash.writeRemaining = state->writeRemaining;
+    gFlash.writeSize = state->writeSize;
+    gFlash.writeAddress = state->writeAddress;
+    memcpy(gFlash.writeBuffer, state->writeBuffer, sizeof(gFlash.writeBuffer));
+}

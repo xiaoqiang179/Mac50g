@@ -452,6 +452,32 @@ void hpemu48_legacy_timers_resume_from_snapshot(void) {
     }
 }
 
+void hpemu48_legacy_timers_copy_phase_state(
+    uint64_t *phaseMilliCycles,
+    uint32_t *cycleRemainder,
+    uint8_t *running
+) {
+    hpemu48_legacy_timers_advance();
+    if (phaseMilliCycles != NULL) {
+        *phaseMilliCycles = gTimer1PhaseMilliCycles;
+    }
+    if (cycleRemainder != NULL) {
+        *cycleRemainder = gTimer2CycleRemainder;
+    }
+    if (running != NULL) {
+        *running = (uint8_t)(gTimersRunning != FALSE);
+    }
+}
+
+void hpemu48_legacy_timers_restore_phase_state(
+    uint64_t phaseMilliCycles,
+    uint32_t cycleRemainder
+) {
+    gTimer1PhaseMilliCycles = phaseMilliCycles % HPEmu48LegacyTimer1PhaseThreshold;
+    gTimer2CycleRemainder = cycleRemainder % HPEmu48LegacyTimer2CyclesPerTick;
+    gTimerLastCycles = Chipset.cycles;
+}
+
 void hpemu48_legacy_probe_advance_cycles(uint64_t cycleDelta) {
     Chipset.cycles += cycleDelta;
     hpemu48_legacy_timers_advance();

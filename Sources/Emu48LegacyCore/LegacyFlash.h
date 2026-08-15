@@ -31,4 +31,25 @@ void hpemu48_legacy_flash_write_array_nibbles(
     UINT count
 );
 
+/* Persistent transient state of the Intel 28F160 write state machine, exposed
+ * so the storage snapshot can round-trip it instead of losing erase/program/
+ * suspend progress across restarts. */
+typedef struct HPEmu48LegacyFlashWSMState {
+    BOOL romArray;
+    DWORD lockConfiguration;
+    DWORD writeState;
+    DWORD readState;
+    BYTE status;
+    BYTE extendedStatus;
+    BYTE writeRemaining;
+    BYTE writeSize;
+    DWORD writeAddress;
+    BYTE writeBuffer[32];
+} HPEmu48LegacyFlashWSMState;
+
+void hpemu48_legacy_flash_copy_wsm_state(HPEmu48LegacyFlashWSMState *state);
+void hpemu48_legacy_flash_restore_wsm_state(
+    const HPEmu48LegacyFlashWSMState *state
+);
+
 #endif

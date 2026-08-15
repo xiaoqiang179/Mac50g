@@ -7,6 +7,11 @@ final class LegacyStorageSnapshotTests: XCTestCase {
     private static let port1ByteCount = 128 * 1024
     private static let port2ByteCount = 128 * 1024
 
+    // v3 分块按 CORE/MMU/IORE/TIMR/DISP/FSTA/STOR 顺序写入，每块头 12 字节。
+    private static let storBlockOffset =
+        headerSize + (12 + 239) + (12 + 43) + (12 + 64) + (12 + 18) +
+        (12 + 8239) + (12 + 53)
+
     override func tearDown() {
         hpemu48_legacy_unload_rom()
         super.tearDown()
@@ -64,24 +69,32 @@ final class LegacyStorageSnapshotTests: XCTestCase {
         let first = copySnapshot()
         let second = copySnapshot()
         XCTAssertEqual(first, second)
-        let chipsetByteCount = Int(readUInt32(first, at: 40))
-        XCTAssertGreaterThan(chipsetByteCount, 0)
-        XCTAssertEqual(
-            first.count,
-            Self.headerSize + chipsetByteCount + packedROM.count +
-                Self.port0ByteCount + Self.port1ByteCount +
-                Self.port2ByteCount
-        )
         XCTAssertEqual(Array(first[0..<8]), Array("HP48STG1".utf8))
-        XCTAssertEqual(readUInt32(first, at: 8), 2)
+        XCTAssertEqual(readUInt32(first, at: 8), 3)
         XCTAssertEqual(readUInt32(first, at: 12), 0x51)
         XCTAssertEqual(readUInt32(first, at: 24), UInt32(packedROM.count))
         XCTAssertEqual(readUInt32(first, at: 28), UInt32(Self.port0ByteCount))
         XCTAssertEqual(readUInt32(first, at: 32), UInt32(Self.port1ByteCount))
         XCTAssertEqual(readUInt32(first, at: 36), UInt32(Self.port2ByteCount))
+        XCTAssertEqual(
+            readUInt32(first, at: 40),
+            UInt32(first.count - Self.headerSize)
+        )
         XCTAssertEqual(readUInt32(first, at: 44), UInt32(Self.headerSize))
 
-        let flashStart = Self.headerSize + chipsetByteCount
+        // STOR 块持有打包 Flash，后接 P0/P1/P2。
+        XCTAssertEqual(
+            Array(first[Self.storBlockOffset..<(Self.storBlockOffset + 4)]),
+            Array("STOR".utf8)
+        )
+        XCTAssertEqual(
+            readUInt32(first, at: Self.storBlockOffset + 8),
+            UInt32(
+                packedROM.count + Self.port0ByteCount + Self.port1ByteCount +
+                    Self.port2ByteCount
+            )
+        )
+        let flashStart = Self.storBlockOffset + 12
         XCTAssertEqual(Array(first[flashStart..<(flashStart + 2)]), packedROM)
         XCTAssertEqual(first[flashStart + packedROM.count], 0xAB)
     }
@@ -139,12 +152,13 @@ final class LegacyStorageSnapshotTests: XCTestCase {
         assertRejected(invalidLength, baseline: baseline)
 
         var invalidChipset = valid
-        invalidChipset[Self.headerSize + 4] = 0x58
+        // MMU 块的 type 字段（首个字节）改为非 'Q'。
+        invalidChipset[Self.headerSize + (12 + 239) + 12] = 0x58
         assertRejected(invalidChipset, baseline: baseline)
 
         var invalidReturnStackPointer = valid
-        // v2 当前保存同构建 CHIPSET；rstkp 位于结构体字节偏移 44。
-        invalidReturnStackPointer[Self.headerSize + 44] = 8
+        // CORE 块的 rstkp（pc/d0/d1 之后）置为非法槽号 8。
+        invalidReturnStackPointer[Self.headerSize + 12 + 12] = 8
         assertRejected(invalidReturnStackPointer, baseline: baseline)
 
         assertRejected(Array(valid.dropLast()), baseline: baseline)
@@ -170,6 +184,56 @@ final class LegacyStorageSnapshotTests: XCTestCase {
             },
             HPEmu48LegacyStatusOK
         )
+    }
+
+    private func writeIO(_ offset: UInt8, _ nibbles: [UInt8]) {
+        XCTAssertEqual(
+            nibbles.withUnsafeBufferPointer {
+                hpemu48_legacy_probe_write_io(
+                    offset,
+                    $0.baseAddress,
+                    $0.count
+                )
+            },
+            HPEmu48LegacyStatusOK
+        )
+    }
+
+    func testStorageSnapshotRoundTripsTimerPhaseAndRemainder() {
+        let packedROM: [UInt8] = [0x21, 0x43]
+        loadROM(packedROM)
+        configurePort0()
+
+        writeIO(0x2F, [0x01]) // TIMER2_CTRL |= RUN
+        hpemu48_legacy_probe_advance_cycles(1_000_000)
+
+        var savedTimer = HPEmu48LegacyTimerState()
+        hpemu48_legacy_copy_timer_state(&savedTimer)
+        XCTAssertGreaterThan(savedTimer.timer1PhaseMilliCycles, 0)
+        XCTAssertGreaterThan(savedTimer.timer2CycleRemainder, 0)
+
+        let snapshot = copySnapshot()
+
+        loadROM(packedROM)
+        configurePort0()
+        XCTAssertEqual(
+            snapshot.withUnsafeBufferPointer {
+                hpemu48_legacy_restore_storage_snapshot($0.baseAddress, $0.count)
+            },
+            HPEmu48LegacyStatusOK
+        )
+
+        var restoredTimer = HPEmu48LegacyTimerState()
+        hpemu48_legacy_copy_timer_state(&restoredTimer)
+        XCTAssertEqual(
+            restoredTimer.timer1PhaseMilliCycles,
+            savedTimer.timer1PhaseMilliCycles
+        )
+        XCTAssertEqual(
+            restoredTimer.timer2CycleRemainder,
+            savedTimer.timer2CycleRemainder
+        )
+        XCTAssertEqual(restoredTimer.running, savedTimer.running)
     }
 
     private func copySnapshot() -> [UInt8] {
