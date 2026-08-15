@@ -4984,3 +4984,32 @@ macOS keyCode：
 - OUTBYT 已消费指令并落到宿主网络队列边界，宿主侧尚未接线 UDP（P3）；annunciator 的
   Transmitting 位已按参考置位。
 - 下一步补 `F1–F7` 用户字段失败边界回归并更正迁移盘点，然后进入版本化状态格式。
+
+## 2026-08-15 — 记录 0133 — 补齐 F1–F7 用户字段回归并更正盘点
+
+目的：
+
+- 用回归测试锁定 BUSCC `F1–F7`（字段 `8..14`）的整 W 回退语义，并把
+  `EMU48_MIGRATION_AUDIT.md` §5.1 中已迁移的 `0x42`、`0x56`、`F1–F7` 从“待迁移”
+  更正为“已完成”。
+
+实现：
+
+- `Tests/Emu48LegacyCoreTests/Emu48LegacyCoreTests.swift` 新增
+  `testAppleBUSCCUserFieldsFallBackToFullWord`，遍历字段 `8..14` 断言 `A=B` 时
+  源寄存器按整 W 读取、目标寄存器按整 W 写入，与参考 `DecodeReg64`/`EncodeReg64`
+  的 W 回退一致；`0x7F` SETFLDn 失败边界已由既有
+  `testAppleBUSCCReportsMissingSDCardAndSetFieldFailure` 覆盖。
+- `docs/EMU48_MIGRATION_AUDIT.md` 将 `0x42`、`0x56`、`F1–F7` 标记为已完成并补充
+  说明，更新“最后更新”日期。
+
+验证：
+
+- `swift test --disable-sandbox --filter 'Emu48LegacyCoreTests/testAppleBUSCCUserFieldsFallBackToFullWord'`
+  通过：1 项，0 失败。
+
+结果与限制：
+
+- BUSCC 除上游明确 no-op 的 KEYDN/doslow/native/remote/data-streamer/ARM 及未启用的
+  `0x41/0x43`（擦/格式化 Flash bank）外，Q 型已命中路径均已有实现或测试；下一步进入
+  版本化分块状态格式。

@@ -612,6 +612,19 @@ final class Emu48LegacyCoreTests: XCTestCase {
         XCTAssertEqual(registerValue(state.registerA), 0x1234_5678_9ABC_DEF0)
     }
 
+    func testAppleBUSCCUserFieldsFallBackToFullWord() {
+        for field: UInt8 in 8...14 {
+            hpemu48_legacy_probe_reset()
+            loadAppleALUOperands(0, 0x0123_4567_89AB_CDEF)
+            let state = execute([8, 0, 0xB, 0, 8, 4, field]) // A=B (F1..F7)
+            XCTAssertEqual(
+                registerValue(state.registerA),
+                0x0123_4567_89AB_CDEF,
+                "field \(field) must fall back to full W like upstream"
+            )
+        }
+    }
+
     func testAppleBUSCC64BitALUDefinesOversizedShiftsAsZero() {
         loadAppleALUOperands(UInt64.max, 64)
 
