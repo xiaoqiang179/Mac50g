@@ -4949,3 +4949,38 @@ macOS keyCode：
 - Flash 直写已进入真实运行核心，可被 ROM 的写 ROM 路径命中；`0x42` 只写数组不改变 WSM
   状态，与参考一致。
 - 下一步迁移 BUSCC `0x56` OUTBYT（含宿主网络发送边界），并补 `F1–F7` 失败边界回归。
+
+## 2026-08-15 — 记录 0132 — 迁移 BUSCC 0x56 OUTBYT
+
+目的：
+
+- 补齐 `EMU48_MIGRATION_AUDIT.md` §5.1 中仍缺的 BUSCC `0x56`（OUTBYT），使 Saturnator
+  网络字节发送不再落入 `o80BExt` 的未消费回退。UDP 传输本身属 P3，本切片只接通无界面
+  队列边界。
+
+实现：
+
+- 新增 `Sources/Emu48LegacyCore/LegacyNet.c/.h`：仿 `LegacySerial` 的有界字节队列
+  （容量 256、掉字节计数、`drain/copy/reset`），承载参考 `SendByteUdp()` 的宿主边界。
+- `Sources/Emu48LegacyCore/include/Emu48LegacyCore.h` 新增 `HPEmu48LegacyNetByte`
+  （16 字节）、`HPEmu48LegacyNetTransportState`（16 字节）及
+  `hpemu48_legacy_drain_net_bytes/copy_net_transport_state` ABI。
+- `Sources/Emu48LegacyCore/Legacy/Apple.c` 移植 `o80B65()` 并在 `o80BExt` 增加
+  `case 0x56`：置 `ANNCTRL+1 |= 0x02`（LA6 Transmitting annunciator）、
+  `hpemu48_legacy_net_transmit((BYTE)Npack(A,2))`、`P=0 + PCHANGED`、`carry=FALSE`。
+  参考经 `WriteIO` 写 annunciator，当前核从 IORam 惰性派生 annunciator，故寄存器直写
+  等价。
+- `hpemu48_legacy_probe_reset` 与 `hpemu48_legacy_restore_storage_snapshot` 均接入
+  `hpemu48_legacy_net_reset`，与 Redeye/串口队列一致丢弃未入快照的字节。
+
+验证：
+
+- `swift test --disable-sandbox --filter LegacyNetTests` 通过：4 项，0 失败；覆盖 ABI
+  布局、OUTBYT 字节值/P/annunciator/carry、队列溢出丢最旧、复位清空。
+- 全量 `swift test --disable-sandbox` 通过：218 项 XCTest 与 5 项 Swift Testing，0 失败。
+
+结果与限制：
+
+- OUTBYT 已消费指令并落到宿主网络队列边界，宿主侧尚未接线 UDP（P3）；annunciator 的
+  Transmitting 位已按参考置位。
+- 下一步补 `F1–F7` 用户字段失败边界回归并更正迁移盘点，然后进入版本化状态格式。
