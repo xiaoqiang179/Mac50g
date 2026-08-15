@@ -5082,3 +5082,42 @@ macOS keyCode：
 - 崩溃安全恢复形成“运行中周期快照、退出原子落盘、启动重放最近快照”闭环。
 - 仍缺系统 sleep/wake 挂起墙钟节流与 RTC/系统时间语义（宿主侧，非内核层），以及宿主
   崩溃标记的显式“上次异常退出”诊断；灰阶如需复现须另设宿主时间基与 ROM 侧抖动验证。
+
+## 2026-08-15 — 记录 0136 — 修复状态快照 v2→v3 迁移
+
+目的：
+
+- 定位并修复运行时“突然卡住”的回归：v3 状态格式未兼容旧 v2 快照，导致用户旧状态被拒、
+  被迫冷启动并卡在 Recovering Memory。
+
+诊断：
+
+- 日志显示 `machine state rejected status=1`（旧 v2 快照被 v3 核心拒绝），应用回退到
+  fresh memory，进入 Recovering Memory 恢复扫描；扫描异常缓慢（1.69 亿条指令、135 秒），
+  最终 shutdown 且屏幕空白（`lcdInk=0`、`pc=0x21173`）。热点 PC 集中在 ROM
+  `0x2D9D~0x3142`，与 0128 已修复的 LCR 伪中断热点 `0xF/0x1C/0x23` 不同，属另一个
+  未修复的慢扫描点（DEVELOPMENT_LOG 0127/0128 只修复了部分）。
+- 根因是 v3 状态格式（记录 0134）未提供 v2 迁移；我的内核改动不影响 fresh memory 的
+  CPU 执行路径，慢扫描是此前被“有效状态文件直接恢复”掩盖的隐藏缺陷。
+
+实现：
+
+- `Sources/Emu48LegacyCore/LegacyMemoryBus.c` 新增
+  `hpemu48_legacy_restore_v2_snapshot`，并在 `hpemu48_legacy_restore_storage_snapshot`
+  开头按 `version == 2` 分派：v2 为 header + 裸 `CHIPSET` + 打包 Flash/P0/P1/P2，Timer
+  phase/remainder 与 Flash WSM 瞬态回落到复位默认（v2 未持久化这些字段）。
+- `Tests/Emu48LegacyCoreTests/LegacyStorageSnapshotTests.swift` 新增构造合法 v2 快照的
+  迁移测试（裸 CHIPSET 按 `sizeof(CHIPSET)=8696` 构造，仅 type/端口大小有效）。
+
+验证：
+
+- `swift test --disable-sandbox --filter LegacyStorageSnapshotTests` 通过：6 项，0 失败。
+- 全量 `swift test --disable-sandbox` 通过：221 项 XCTest 与 5 项 Swift Testing，0 失败。
+
+结果与限制：
+
+- 旧 v2 快照现在可被 v3 核心读取，不再触发“状态被拒→冷启动→Recovering Memory 卡住”。
+- 已知遗留：本次卡住期间 autosave 已把“空白状态”覆盖保存为 v3，用户 8/15 02:19 的旧
+  状态文件已被覆盖（数据丢失，可尝试 Time Machine 或 `.stuck-backup` 备份）。
+  根本缺陷仍是 Recovering Memory 慢扫描点 `0x2D9D~0x3142`，需反汇编 ROM 该区域定位
+  循环等待条件并修复。

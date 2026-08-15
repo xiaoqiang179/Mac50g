@@ -309,4 +309,71 @@ final class LegacyStorageSnapshotTests: XCTestCase {
             value | (UInt32(bytes[offset + index]) << (index * 8))
         }
     }
+
+    /// 构造合法 v2 快照验证迁移：header + 裸 CHIPSET + 打包 Flash/P0/P1/P2。
+    func testV2SnapshotMigrationRestoresLegacyState() {
+        let packedROM: [UInt8] = [0x21, 0x43]
+        loadROM(packedROM)
+
+        // 裸 CHIPSET：全零，仅 type/端口大小满足 chipset_is_valid。
+        let chipsetSize = 8696
+        var chipset = [UInt8](repeating: 0, count: chipsetSize)
+        chipset[4] = 0x51 // type = 'Q'
+        writeLE(UInt32(256), into: &chipset, at: 8)  // Port0Size
+        writeLE(UInt32(128), into: &chipset, at: 12) // Port1Size
+        writeLE(UInt32(128), into: &chipset, at: 16) // Port2Size
+
+        let flashBytes: [UInt8] = packedROM // packed nibbles round-trip to bytes
+        let port0 = [UInt8](repeating: 0, count: Self.port0ByteCount)
+        let port1 = [UInt8](repeating: 0, count: Self.port1ByteCount)
+        let port2 = [UInt8](repeating: 0, count: Self.port2ByteCount)
+
+        var v2 = [UInt8]()
+        v2 += Array("HP48STG1".utf8)
+        v2 += littleEndian(UInt32(2))                    // version = 2
+        v2 += littleEndian(UInt32(0x51))                 // model = 'Q'
+        v2 += littleEndian(fnv1a64(packedROM))           // ROM identity
+        v2 += littleEndian(UInt32(flashBytes.count))
+        v2 += littleEndian(UInt32(port0.count))
+        v2 += littleEndian(UInt32(port1.count))
+        v2 += littleEndian(UInt32(port2.count))
+        v2 += littleEndian(UInt32(chipsetSize))
+        v2 += littleEndian(UInt32(Self.headerSize))
+        v2 += chipset
+        v2 += flashBytes
+        v2 += port0
+        v2 += port1
+        v2 += port2
+
+        let status = v2.withUnsafeBufferPointer {
+            hpemu48_legacy_restore_storage_snapshot(
+                $0.baseAddress,
+                $0.count
+            )
+        }
+        XCTAssertEqual(status, HPEmu48LegacyStatusOK)
+        XCTAssertGreaterThan(hpemu48_legacy_storage_snapshot_size(), 0)
+    }
+
+    private func littleEndian(_ value: UInt32) -> [UInt8] {
+        (0..<4).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) }
+    }
+
+    private func littleEndian(_ value: UInt64) -> [UInt8] {
+        (0..<8).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) }
+    }
+
+    private func writeLE(_ value: UInt32, into bytes: inout [UInt8], at: Int) {
+        for index in 0..<4 {
+            bytes[at + index] = UInt8(truncatingIfNeeded: value >> (index * 8))
+        }
+    }
+
+    private func fnv1a64(_ bytes: [UInt8]) -> UInt64 {
+        var hash: UInt64 = 14695981039346656037
+        for byte in bytes {
+            hash = (hash ^ UInt64(byte)) &* 1099511628211
+        }
+        return hash
+    }
 }
