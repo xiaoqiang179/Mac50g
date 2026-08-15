@@ -5052,3 +5052,33 @@ macOS keyCode：
   快照被事务式拒绝且不污染运行中机器。
 - FSTA 的往返由字节级相等与默认态路径覆盖，尚未用非默认 WSM 状态（如擦除/挂起进行中）
   做显式断言；后续进入显示灰阶阶段。
+
+## 2026-08-15 — 记录 0135 — 灰阶裁定与崩溃安全自动保存
+
+目的：
+
+- 就灰阶给出迁移裁定，并接通“周期自动保存 + 原子写 + 启动重放”的崩溃安全恢复路径。
+
+实现：
+
+- 灰阶裁定为“不直接迁移”：调查 `DISPLAY.C` 确认 Emu48 灰阶是 Win32 GDI 呈现细节
+  （`DIBPIXEL4` 对静态 1 位显存做 4 帧时序累积 + 调色板映射，逐像素灰阶来自 ROM 按主机
+  时间 VBL 计数器 `GetLineCounterGray` 抖动），非核心设备行为；当前 131×80 单色帧功能
+  等价、对比度已输出。同步更正 `EMU48_MIGRATION_AUDIT.md` §3 与 §5.3。
+- `Sources/Mac50g/Settings/AppSettings.swift` 新增 `autosaveInterval`（秒，默认 60，
+  0 关闭，持久化到 UserDefaults 并即时通知）。
+- `Sources/Mac50g/EmulatorSession.swift` 新增主线程 `autosaveTimer`：`loadPackedROM`
+  成功后按间隔调度 `saveMachineState()`，`stop()` 先失效定时器再做最终保存；配合既有
+  `MachineStateStore` 的 ROM SHA-256 隔离、checksum 与原子写，崩溃最多丢失一个间隔的
+  进度，下次启动重放最近一次快照，正常退出保存不与之混用。
+
+验证：
+
+- `swift build --disable-sandbox` 通过。
+- 全量 `swift test --disable-sandbox` 通过：220 项 XCTest 与 5 项 Swift Testing，0 失败。
+
+结果与限制：
+
+- 崩溃安全恢复形成“运行中周期快照、退出原子落盘、启动重放最近快照”闭环。
+- 仍缺系统 sleep/wake 挂起墙钟节流与 RTC/系统时间语义（宿主侧，非内核层），以及宿主
+  崩溃标记的显式“上次异常退出”诊断；灰阶如需复现须另设宿主时间基与 ROM 侧抖动验证。
