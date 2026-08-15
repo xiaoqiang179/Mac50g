@@ -54,7 +54,7 @@ IO、Flash 或设备实现。待现有对照价值被原版轨迹和固定回归
 | HP 50g MMU | ROM 银行、RAM、P0/P1/P2、BS、卡状态 | Q 型 ROM 视图、端口优先级、写保护、Bank-FF 和卡状态已接通 | 基本完成，需扩大差分测试 |
 | Flash | Intel ID/CFI、编程、缓冲写、擦除、锁和挂起 | I28F160 WSM 与 Flash window 已实现，Flash 内容进入存储快照 | 基本完成，仍缺完整 WSM 瞬态恢复 |
 | Timer 与中断 | Timer1/2、SRQ、WKE、关机、RTC | 确定性计数、中断、SHUTDOWN 和 Timer 唤醒已实现 | 部分完成 |
-| LCD | main/menu、header、annunciator、对比度、灰阶 | 131×80 单色帧、d0 header、对比度和 6 个 annunciator 已输出 | 部分完成，缺灰阶和扫描时序 |
+| LCD | main/menu、header、annunciator、对比度、灰阶 | 131×80 单色帧、d0 header、对比度和 6 个 annunciator 已输出 | 基本完成；灰阶为 Win32 GDI 时序呈现细节，不直接迁移 |
 | 键盘 | 矩阵、ON、鼠标、实体键、KML 映射 | HP 50g 51 键、Mac 键盘、鼠标、ON 唤醒和 KML 输入已接通 | 基本完成 |
 | KML | 皮肤资源、Include、Locale、脚本、缩放和宿主命令 | Q 型解析、绘制和输入主路径已通过 Calypso 2K/4K 验收 | 部分完成，宿主命令未全部接线 |
 | 状态保存 | 完整 CHIPSET、端口、文档、备份和断点状态 | v3 版本化分块已保存 CPU/MMU/IO/Timer 相位/Flash WSM/显示/端口，事务式恢复 | 基本完成，文档/备份/断点状态仍属产品工作流 |
@@ -159,7 +159,11 @@ Envelope
 
 - 监听 macOS system sleep/wake，暂停墙钟节流并在唤醒后重新建立时间基准。
 - 补 RTC/系统时间语义和长时间时序测试。
-- 实现灰阶帧累积和显示扫描时序，而不只按 50ms 抽取单色显存。
+- **灰阶：不直接迁移。** 调查确认 Emu48 的灰阶是 Win32 GDI 呈现细节：`DIBPIXEL4` 对静态
+  1 位显存做 4 帧时序累积 + 调色板映射，逐像素灰阶来自 ROM 按主机时间 VBL 计数器
+  （`GetLineCounterGray` 的 QueryPerformanceCounter 时间基）抖动的结果，并非核心设备
+  行为。当前 131×80 单色帧已功能等价；对比度已由 `contrast` 输出。若将来要复现灰阶，
+  需另设宿主时间基与 ROM 侧抖动验证，不复制 Win32 定时器。
 - 将 OUT/BEEP2 边沿接到 CoreAudio 或 AVAudioEngine，处理静音、音量、欠载和设备切换。
 - 增加定期自动保存和异常退出后的安全恢复；正常退出保存不能替代崩溃恢复。
 
