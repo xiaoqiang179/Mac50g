@@ -11,6 +11,7 @@
  *   mechanically adapted from Emu48's e48sp67plus APPLE.C.
  */
 #include "../Emu48LegacyCompat.h"
+#include "../LegacyFlash.h"
 #include "../LegacyRPL.h"
 #include "../LegacySDCard.h"
 #include "Opcodes.h"
@@ -599,6 +600,34 @@ VOID o80B90(CHIPSET *chipset)
     chipset->pc = rstkpop();
 }
 
+/* Write bytes into flash (BUSCC 0x42), ported from Emu48 o80B24(). The source
+ * nibbles are copied directly into the flash array, bypassing the WSM, and both
+ * D0/D1 advance by the clamped nibble count. */
+VOID o80B24(VOID)
+{
+    DWORD nibbleCount = Npack(w.C, 5) * 2;
+    const DWORD linearAddress = hpemu48_legacy_flash_linear_address(w.d1);
+    const size_t romSize = hpemu48_legacy_flash_nibble_count();
+
+    if (linearAddress < romSize &&
+        nibbleCount > romSize - linearAddress) {
+        nibbleCount = (DWORD)(romSize - linearAddress);
+    }
+
+    LPBYTE buffer = (LPBYTE)malloc(nibbleCount);
+    if (buffer != NULL) {
+        Npeek(buffer, w.d0, nibbleCount);
+        hpemu48_legacy_flash_write_array_nibbles(
+            linearAddress, buffer, nibbleCount
+        );
+        free(buffer);
+    }
+
+    w.d0 += nibbleCount;
+    w.d1 += nibbleCount;
+    w.carry = FALSE;
+}
+
 /* Configure the Q I/O page and 256KB Port 0 RAM like the native patch. */
 VOID o80B04(VOID)
 {
@@ -733,6 +762,9 @@ VOID o80BExt(LPBYTE I)
         break;
     case 0x40:
         o80B04();
+        break;
+    case 0x42:
+        o80B24();
         break;
     case 0x50:
     case 0x51:

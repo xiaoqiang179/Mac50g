@@ -4913,3 +4913,39 @@ macOS keyCode：
 - 仍须在可启动 AppKit bundle 的环境对真实 ROM 执行 `PRLCD`，以非空 `.bin` 与可见
   `.png` 纸带作为阶段 6A 最终证据；若实测 ROM 仍写 `LBR`，则需回退评估 Redeye 与
   串口并存策略，不删除已测试的 Redeye 路径。
+
+## 2026-08-15 — 记录 0131 — 迁移 BUSCC 0x42 Flash 写辅助
+
+目的：
+
+- 补齐 `EMU48_MIGRATION_AUDIT.md` §5.1 中仍缺的 BUSCC `0x42`（写 Flash），使 HP 50g
+  OS 更新/写 ROM 路径不再落入 `o80BExt` 的 `default: w.pc -= 2`（未消费指令而原地
+  死循环）。
+
+实现：
+
+- `Sources/Emu48LegacyCore/LegacyFlash.h/.c` 新增三个数组直写边界：
+  - `hpemu48_legacy_flash_linear_address(DWORD)`：机械移植 Emu48 `FlashROMAddr()`，
+    按 `Bank_FF>>1` 六位锁存与 A21–A18 选择位解码线性 nibble 地址。
+  - `hpemu48_legacy_flash_nibble_count()`：暴露当前 Flash nibble 容量。
+  - `hpemu48_legacy_flash_write_array_nibbles(DWORD, const BYTE*, UINT)`：绕开写状态机
+    直接写 nibble 数组，等价参考 `pbyRom[dwAddr++] = ...`，并按容量截断。
+- `Sources/Emu48LegacyCore/Legacy/Apple.c` 移植 `o80B24()` 并在 `o80BExt` 增加
+  `case 0x42`：`nibbleCount = Npack(C,5)*2`；按剩余 Flash 截断；`Npeek` 从 `D0` 读源、
+  直写数组；`D0/D1 += nibbleCount`；`carry = FALSE`。对 `linearAddress >= romSize`
+  的非法情况用有符号安全比较消除上游无符号下溢 UB，正常路径与参考一致。
+- `Tests/Emu48LegacyCoreTests/Emu48LegacyCoreTests.swift` 新增两项：基本拷贝
+  （源 nibble、目标 nibble、D0/D1 推进、carry、PC+5、cycles+6）与剩余容量截断。
+
+验证：
+
+- `swift test --disable-sandbox --filter 'Emu48LegacyCoreTests/testAppleBUSCCFlashWrite'`
+  通过：2 项，0 失败。
+- 全量 `swift test --disable-sandbox` 通过：214 项 XCTest 与 5 项 Swift Testing，0 失败。
+- `codegraph sync .` 已同步 4 个改动文件。
+
+结果与限制：
+
+- Flash 直写已进入真实运行核心，可被 ROM 的写 ROM 路径命中；`0x42` 只写数组不改变 WSM
+  状态，与参考一致。
+- 下一步迁移 BUSCC `0x56` OUTBYT（含宿主网络发送边界），并补 `F1–F7` 失败边界回归。

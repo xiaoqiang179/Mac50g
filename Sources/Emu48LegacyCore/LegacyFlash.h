@@ -19,4 +19,16 @@ BOOL hpemu48_legacy_flash_is_array_mode(void);
 void hpemu48_legacy_flash_read(BYTE *destination, DWORD address, UINT count);
 void hpemu48_legacy_flash_write(BYTE *source, DWORD address, UINT count);
 
+/* Linear (nibble) flash address decode, ported from Emu48 FlashROMAddr(). */
+DWORD hpemu48_legacy_flash_linear_address(DWORD address);
+size_t hpemu48_legacy_flash_nibble_count(void);
+
+/* Direct array write that bypasses the write state machine, matching Emu48's
+ * o80B24 (write bytes into flash) which writes pbyRom[dwAddr] directly. */
+void hpemu48_legacy_flash_write_array_nibbles(
+    DWORD linearAddress,
+    const BYTE *source,
+    UINT count
+);
+
 #endif
