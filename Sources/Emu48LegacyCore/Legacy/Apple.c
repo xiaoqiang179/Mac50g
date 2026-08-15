@@ -12,6 +12,7 @@
  */
 #include "../Emu48LegacyCompat.h"
 #include "../LegacyFlash.h"
+#include "../LegacyNet.h"
 #include "../LegacyRPL.h"
 #include "../LegacySDCard.h"
 #include "Opcodes.h"
@@ -628,6 +629,23 @@ VOID o80B24(VOID)
     w.carry = FALSE;
 }
 
+/* OUTBYT (BUSCC 0x56), ported from Emu48 o80B65(). Sets the Transmitting
+ * annunciator, sends the low byte of A to the host network queue, and resets
+ * the nibble pointer. */
+VOID o80B65(VOID)
+{
+    /* LA6 Transmitting annunciator. Emu48 routes this through WriteIO(); the
+     * current core derives annunciators lazily from IORam, so the write is
+     * direct. */
+    Chipset.IORam[ANNCTRL + 1] |= 0x02;
+
+    hpemu48_legacy_net_transmit((BYTE)Npack(w.A, 2));
+
+    w.P = 0;
+    PCHANGED;
+    w.carry = FALSE;
+}
+
 /* Configure the Q I/O page and 256KB Port 0 RAM like the native patch. */
 VOID o80B04(VOID)
 {
@@ -768,6 +786,9 @@ VOID o80BExt(LPBYTE I)
         break;
     case 0x50:
     case 0x51:
+        break;
+    case 0x56:
+        o80B65();
         break;
     case 0x57:
         w.D[0] = w.D[1] = 0;
