@@ -286,6 +286,7 @@ private final class PrinterViewController: NSViewController {
         let lines = HP82240PaperTextDecoder.decode(paper.rawData)
         textView.update(
             lines: lines,
+            columns: paper.columns,
             showLineNumbers: AppSettings.shared.printerLineNumbers
         )
     }
@@ -689,9 +690,10 @@ private final class PrinterPaperView: NSView {
     }
 }
 
-/// Read-only plain-text render of the decoded HP 82240B paper, shown when the
-/// printer window is switched to text mode. Optionally draws a right-aligned
-/// line-number gutter.
+/// Hybrid render of the decoded HP 82240B paper, shown when the printer window
+/// is switched to text mode: text-only lines are drawn as crisp monospaced
+/// text, and any line carrying graphic columns is drawn back as that line's
+/// thermal-paper bitmap. Optionally draws a right-aligned line-number gutter.
 @MainActor
 private final class PrinterTextView: NSView {
     private static let lineHeight: CGFloat = 16
@@ -700,6 +702,8 @@ private final class PrinterTextView: NSView {
     private static let gutterSpacing: CGFloat = 12
     private static let minimumWidth: CGFloat = 360
     private static let minimumHeight: CGFloat = 420
+    private static let rasterScale: CGFloat = 2
+    private static let paperWidth = 166
 
     private let font = NSFont.monospacedSystemFont(
         ofSize: 12,
@@ -710,7 +714,8 @@ private final class PrinterTextView: NSView {
         weight: .regular
     )
 
-    private var lines: [String] = []
+    private var lines: [HP82240PaperLine] = []
+    private var columns = Data()
     private var showLineNumbers = false
 
     override init(frame frameRect: NSRect) {
@@ -730,8 +735,13 @@ private final class PrinterTextView: NSView {
     override var isOpaque: Bool { true }
     override var acceptsFirstResponder: Bool { true }
 
-    func update(lines: [String], showLineNumbers: Bool) {
+    func update(
+        lines: [HP82240PaperLine],
+        columns: Data,
+        showLineNumbers: Bool
+    ) {
         self.lines = lines
+        self.columns = columns
         self.showLineNumbers = showLineNumbers
         updateFrameSize()
         needsDisplay = true
@@ -746,7 +756,7 @@ private final class PrinterTextView: NSView {
             return
         }
 
-        let textX = textLeadingX()
+        let contentX = textLeadingX()
         let textAttributes: [NSAttributedString.Key: Any] = [
             .font: font,
             .foregroundColor: NSColor.labelColor,
@@ -756,26 +766,67 @@ private final class PrinterTextView: NSView {
             .foregroundColor: NSColor.secondaryLabelColor,
         ]
 
-        for (index, line) in lines.enumerated() {
-            let y = Self.verticalPadding + CGFloat(index) * Self.lineHeight
-            if showLineNumbers {
-                let number = String(index + 1)
-                let size = (number as NSString).size(
-                    withAttributes: numberAttributes
-                )
-                (number as NSString).draw(
-                    at: NSPoint(
-                        x: textX - Self.gutterSpacing - size.width,
-                        y: y
-                    ),
-                    withAttributes: numberAttributes
+        columns.withUnsafeBytes { rawBuffer in
+            let bytes = rawBuffer.bindMemory(to: UInt8.self)
+            for (index, line) in lines.enumerated() {
+                let y = Self.verticalPadding + CGFloat(index) * Self.lineHeight
+                if showLineNumbers {
+                    let number = String(index + 1)
+                    let size = (number as NSString).size(
+                        withAttributes: numberAttributes
+                    )
+                    (number as NSString).draw(
+                        at: NSPoint(
+                            x: contentX - Self.gutterSpacing - size.width,
+                            y: y
+                        ),
+                        withAttributes: numberAttributes
+                    )
+                }
+                if line.containsGraphics {
+                    drawRasterLine(
+                        index,
+                        atY: y,
+                        x: contentX,
+                        columns: bytes
+                    )
+                } else {
+                    (line.text as NSString).draw(
+                        at: NSPoint(x: contentX, y: y),
+                        withAttributes: textAttributes
+                    )
+                }
+            }
+        }
+    }
+
+    private func drawRasterLine(
+        _ lineIndex: Int,
+        atY y: CGFloat,
+        x: CGFloat,
+        columns: UnsafeBufferPointer<UInt8>
+    ) {
+        let lineOffset = lineIndex * Self.paperWidth
+        guard lineOffset + Self.paperWidth <= columns.count else { return }
+
+        NSGraphicsContext.current?.shouldAntialias = false
+        let ink = NSBezierPath()
+        for column in 0..<Self.paperWidth {
+            let bits = columns[lineOffset + column]
+            guard bits != 0 else { continue }
+            for bit in 0..<8 where bits & (1 << UInt8(bit)) != 0 {
+                ink.appendRect(
+                    NSRect(
+                        x: x + CGFloat(column) * Self.rasterScale,
+                        y: y + CGFloat(bit) * Self.rasterScale,
+                        width: Self.rasterScale,
+                        height: Self.rasterScale
+                    )
                 )
             }
-            (line as NSString).draw(
-                at: NSPoint(x: textX, y: y),
-                withAttributes: textAttributes
-            )
         }
+        NSColor.black.setFill()
+        ink.fill()
     }
 
     private func updateFrameSize() {
@@ -783,10 +834,12 @@ private final class PrinterTextView: NSView {
             ? numberColumnWidth() + Self.gutterSpacing
             : 0
         let maxTextWidth = lines
-            .map { ($0 as NSString).size(withAttributes: [.font: font]).width }
+            .map { ($0.text as NSString).size(withAttributes: [.font: font]).width }
             .max() ?? 0
+        let rasterWidth = CGFloat(Self.paperWidth) * Self.rasterScale
+        let contentWidth = max(rasterWidth, maxTextWidth)
         let width = max(
-            Self.horizontalPadding * 2 + gutterWidth + maxTextWidth,
+            Self.horizontalPadding * 2 + gutterWidth + contentWidth,
             Self.minimumWidth
         )
         let height = max(
