@@ -59,7 +59,7 @@ final class PrinterWindowController: NSWindowController {
 private final class PrinterViewController: NSViewController {
     private let session: EmulatorSession
     private let paperView = PrinterPaperView()
-    private let textView = NSTextView(frame: .zero)
+    private let textView = PrinterTextView(frame: .zero)
     private let scrollView = NSScrollView()
     private let modeControl = NSSegmentedControl(
         labels: ["Paper", "Text"],
@@ -290,7 +290,6 @@ private final class PrinterViewController: NSViewController {
         textView.drawsBackground = true
         textView.backgroundColor = .windowBackgroundColor
         textView.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        textView.textContainerInset = NSSize(width: 12, height: 12)
         textView.minSize = NSSize(width: 0, height: 0)
         textView.maxSize = NSSize(
             width: CGFloat.greatestFiniteMagnitude,
@@ -308,6 +307,7 @@ private final class PrinterViewController: NSViewController {
 
     private func refreshTextView() {
         guard AppSettings.shared.printerTextMode else { return }
+        textView.showsLineNumbers = AppSettings.shared.printerLineNumbers
         let lines = HP82240PaperTextDecoder.decode(paper.rawData)
         let document: NSAttributedString
         if lines.isEmpty {
@@ -332,34 +332,13 @@ private final class PrinterViewController: NSViewController {
         columns: Data
     ) -> NSAttributedString {
         let document = NSMutableAttributedString()
-        let showLineNumbers = AppSettings.shared.printerLineNumbers
-        let numberFont = NSFont.monospacedSystemFont(
-            ofSize: 11,
-            weight: .regular
-        )
         let textFont = NSFont.monospacedSystemFont(
             ofSize: 12,
             weight: .regular
         )
-        let numberColor = NSColor.secondaryLabelColor
         let textColor = NSColor.labelColor
-        let numberWidth = String(max(lines.count, 1)).count
 
         for (index, line) in lines.enumerated() {
-            if showLineNumbers {
-                let number = String(index + 1)
-                let padded = String(
-                    repeating: " ",
-                    count: numberWidth - number.count
-                ) + number + "  "
-                document.append(NSAttributedString(
-                    string: padded,
-                    attributes: [
-                        .font: numberFont,
-                        .foregroundColor: numberColor,
-                    ]
-                ))
-            }
             if line.containsGraphics {
                 if let image = makeGraphicLineImage(
                     lineIndex: index,
@@ -812,5 +791,93 @@ private final class PrinterPaperView: NSView {
             ),
             withAttributes: attributes
         )
+    }
+}
+
+/// Read-only text view for the printer's hybrid text mode. Line numbers are
+/// drawn in a left gutter inside `draw(_:)`, outside the selectable text, so
+/// they never enter the copy buffer or the selection.
+@MainActor
+private final class PrinterTextView: NSTextView {
+    private static let gutterWidth: CGFloat = 44
+    private static let gutterPadding: CGFloat = 10
+    private static let contentPadding: CGFloat = 12
+
+    private let numberFont = NSFont.monospacedSystemFont(
+        ofSize: 11,
+        weight: .regular
+    )
+    private let numberColor = NSColor.secondaryLabelColor
+
+    var showsLineNumbers = false {
+        didSet {
+            guard showsLineNumbers != oldValue else { return }
+            updateTextContainerInset()
+            needsDisplay = true
+        }
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        updateTextContainerInset()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        if showsLineNumbers {
+            drawLineNumbers(in: dirtyRect)
+        }
+    }
+
+    private func updateTextContainerInset() {
+        let leading = showsLineNumbers
+            ? Self.gutterWidth + Self.gutterPadding
+            : Self.contentPadding
+        textContainerInset = NSSize(
+            width: leading,
+            height: Self.contentPadding
+        )
+    }
+
+    private func drawLineNumbers(in rect: NSRect) {
+        guard let textContainer, let layoutManager else { return }
+        let glyphRange = layoutManager.glyphRange(
+            forBoundingRect: rect,
+            in: textContainer
+        )
+        let text = string as NSString
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: numberFont,
+            .foregroundColor: numberColor,
+        ]
+
+        layoutManager.enumerateLineFragments(
+            forGlyphRange: glyphRange
+        ) { lineRect, _, _, fragmentRange, _ in
+            let charIndex = layoutManager.characterIndexForGlyph(
+                at: fragmentRange.location
+            )
+            let number = String(self.lineNumber(at: charIndex, in: text))
+            let size = (number as NSString).size(withAttributes: attributes)
+            let x = Self.gutterWidth - Self.gutterPadding - size.width
+            let y = lineRect.minY + (lineRect.height - size.height) / 2
+            (number as NSString).draw(
+                at: NSPoint(x: x, y: y),
+                withAttributes: attributes
+            )
+        }
+    }
+
+    private func lineNumber(at charIndex: Int, in text: NSString) -> Int {
+        guard charIndex > 0 else { return 1 }
+        let prefix = text.substring(
+            with: NSRange(location: 0, length: charIndex)
+        )
+        return prefix.components(separatedBy: .newlines).count
     }
 }

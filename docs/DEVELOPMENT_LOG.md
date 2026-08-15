@@ -5307,3 +5307,38 @@ macOS keyCode：
   复制为干净文字，属预期。
 - 下一步可考虑「导出 TXT」（只含文字、图形行以空行或占位），或按需优化图形行位图
   的增量重建。
+
+## 2026-08-16 — 记录 0141 — 行号移出可选文本，改为 gutter 绘制
+
+目的：
+
+- 修复「开启行号后，选中/复制文字会带上行号前缀」：此前行号作为 `NSAttributedString`
+  文本前缀写进 `NSTextStorage`，属于可选可复制内容。
+
+修改文件：
+
+- 修改 `Sources/Mac50g/PrinterWindowController.swift`：
+  - `textView` 改为 `PrinterTextView`（`NSTextView` 子类）。
+  - 新增 `PrinterTextView`：行号改为在 `draw(_:)` 中于左侧 gutter 绘制（
+    `enumerateLineFragments` 遍历可见行、`lineNumber(at:in:)` 按换行符计数），完全
+    不在 `NSTextStorage` 中，因此不参与选择与复制；`showsLineNumbers` 变化时同步
+    调整 `textContainerInset` 为文本留出 gutter。
+  - `makeAttributedDocument` 移除行号前缀，只保留文字与图形附件；`refreshTextView`
+    改为设置 `textView.showsLineNumbers`。
+
+决策：
+
+- 行号是视觉辅助，不进 `textStorage`；用 gutter 绘制从结构上保证「行号不可选中、
+  不进复制缓冲」，而非在复制时做文本剥离。
+
+验证：
+
+- `swift build --disable-sandbox` 全量通过，`PrinterWindowController` 重新编译无错误。
+- `swift test --disable-sandbox` 全量通过：237 项 XCTest 与 5 项 Swift Testing，
+  0 失败（仅 UI 层改动）。
+
+限制和下一步：
+
+- gutter 行号与文字行的垂直对齐（`lineFragmentRect` 居中）需用户目视确认；行号已
+  从可选文本中移除，复制不再包含行号。
+- 下一步可考虑「导出 TXT」或图形行位图的增量重建。
