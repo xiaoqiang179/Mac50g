@@ -23,7 +23,19 @@ enum {
     HPEmu48Port1NibbleCount = 128 * 2 * 1024,
     HPEmu48Port2NibbleCount = 128 * 2 * 1024,
     HPEmu48StorageSnapshotHeaderSize = 48,
-    HPEmu48StorageSnapshotVersion = 2
+    HPEmu48StorageSnapshotVersion = 3,
+    HPEmu48StorageBlockHeaderSize = 12
+};
+
+/* Fixed payload sizes of the versioned blocks. Any change must bump the
+ * affected block version; the round-trip test is the safety net for mistakes. */
+enum {
+    HPEmu48BlockCorePayloadSize = 239,
+    HPEmu48BlockMmuPayloadSize = 43,
+    HPEmu48BlockIoPayloadSize = 64,
+    HPEmu48BlockTimrPayloadSize = 18,
+    HPEmu48BlockDispPayloadSize = 8239,
+    HPEmu48BlockFstaPayloadSize = 53
 };
 
 static const BYTE gStorageSnapshotMagic[8] = {
@@ -40,6 +52,15 @@ static uint64_t gROMIdentity;
 extern void EvalOpcode(LPBYTE instructionWindow);
 extern void hpemu48_legacy_timers_advance(void);
 extern void hpemu48_legacy_timers_resume_from_snapshot(void);
+extern void hpemu48_legacy_timers_copy_phase_state(
+    uint64_t *phaseMilliCycles,
+    uint32_t *cycleRemainder,
+    uint8_t *running
+);
+extern void hpemu48_legacy_timers_restore_phase_state(
+    uint64_t phaseMilliCycles,
+    uint32_t cycleRemainder
+);
 extern void ReadIO(BYTE *destination, DWORD offset, DWORD count, BOOL update);
 extern void WriteIO(BYTE *source, DWORD offset, DWORD count);
 
@@ -59,6 +80,11 @@ static void hpemu48_write_u32_le(BYTE *destination, uint32_t value) {
     }
 }
 
+static void hpemu48_write_u16_le(BYTE *destination, uint16_t value) {
+    destination[0] = (BYTE)(value & 0xFF);
+    destination[1] = (BYTE)(value >> 8);
+}
+
 static void hpemu48_write_u64_le(BYTE *destination, uint64_t value) {
     for (size_t index = 0; index < 8; ++index) {
         destination[index] = (BYTE)(value >> (index * 8));
@@ -71,6 +97,10 @@ static uint32_t hpemu48_read_u32_le(const BYTE *source) {
         value |= (uint32_t)source[index] << (index * 8);
     }
     return value;
+}
+
+static uint16_t hpemu48_read_u16_le(const BYTE *source) {
+    return (uint16_t)(source[0] | (source[1] << 8));
 }
 
 static uint64_t hpemu48_read_u64_le(const BYTE *source) {
@@ -286,15 +316,425 @@ void hpemu48_legacy_unload_rom(void) {
     hpemu48_legacy_probe_reset();
 }
 
+/* ---- Versioned block snapshot (v3) ---- */
+
+static void hpemu48_write_block_header(
+    BYTE *destination,
+    const char tag[4],
+    uint32_t version,
+    uint32_t length
+) {
+    destination[0] = (BYTE)tag[0];
+    destination[1] = (BYTE)tag[1];
+    destination[2] = (BYTE)tag[2];
+    destination[3] = (BYTE)tag[3];
+    hpemu48_write_u32_le(destination + 4, version);
+    hpemu48_write_u32_le(destination + 8, length);
+}
+
+static BOOL hpemu48_block_tag_matches(const BYTE *header, const char tag[4]) {
+    return header[0] == (BYTE)tag[0] && header[1] == (BYTE)tag[1] &&
+        header[2] == (BYTE)tag[2] && header[3] == (BYTE)tag[3];
+}
+
+static void hpemu48_put_u8(BYTE **cursor, uint8_t value) {
+    *(*cursor)++ = value;
+}
+
+static void hpemu48_put_u16(BYTE **cursor, uint16_t value) {
+    hpemu48_write_u16_le(*cursor, value);
+    *cursor += 2;
+}
+
+static void hpemu48_put_u32(BYTE **cursor, uint32_t value) {
+    hpemu48_write_u32_le(*cursor, value);
+    *cursor += 4;
+}
+
+static void hpemu48_put_u64(BYTE **cursor, uint64_t value) {
+    hpemu48_write_u64_le(*cursor, value);
+    *cursor += 8;
+}
+
+static void hpemu48_put_bytes(BYTE **cursor, const BYTE *source, size_t count) {
+    memcpy(*cursor, source, count);
+    *cursor += count;
+}
+
+static uint8_t hpemu48_get_u8(const BYTE **cursor) {
+    return *(*cursor)++;
+}
+
+static uint16_t hpemu48_get_u16(const BYTE **cursor) {
+    uint16_t value = hpemu48_read_u16_le(*cursor);
+    *cursor += 2;
+    return value;
+}
+
+static uint32_t hpemu48_get_u32(const BYTE **cursor) {
+    uint32_t value = hpemu48_read_u32_le(*cursor);
+    *cursor += 4;
+    return value;
+}
+
+static uint64_t hpemu48_get_u64(const BYTE **cursor) {
+    uint64_t value = hpemu48_read_u64_le(*cursor);
+    *cursor += 8;
+    return value;
+}
+
+static void hpemu48_get_bytes(
+    const BYTE **cursor,
+    BYTE *destination,
+    size_t count
+) {
+    memcpy(destination, *cursor, count);
+    *cursor += count;
+}
+
+static size_t hpemu48_write_core_block(BYTE *destination) {
+    BYTE *cursor = destination;
+    hpemu48_write_block_header(cursor, "CORE", 1, HPEmu48BlockCorePayloadSize);
+    cursor += HPEmu48StorageBlockHeaderSize;
+
+    hpemu48_put_u32(&cursor, Chipset.pc);
+    hpemu48_put_u32(&cursor, Chipset.d0);
+    hpemu48_put_u32(&cursor, Chipset.d1);
+    hpemu48_put_u32(&cursor, Chipset.rstkp);
+    for (size_t index = 0; index < 8; ++index) {
+        hpemu48_put_u32(&cursor, Chipset.rstk[index]);
+    }
+    hpemu48_put_bytes(&cursor, Chipset.A, 16);
+    hpemu48_put_bytes(&cursor, Chipset.B, 16);
+    hpemu48_put_bytes(&cursor, Chipset.C, 16);
+    hpemu48_put_bytes(&cursor, Chipset.D, 16);
+    hpemu48_put_bytes(&cursor, Chipset.R0, 16);
+    hpemu48_put_bytes(&cursor, Chipset.R1, 16);
+    hpemu48_put_bytes(&cursor, Chipset.R2, 16);
+    hpemu48_put_bytes(&cursor, Chipset.R3, 16);
+    hpemu48_put_bytes(&cursor, Chipset.R4, 16);
+    hpemu48_put_bytes(&cursor, Chipset.ST, 4);
+    hpemu48_put_u8(&cursor, Chipset.HST);
+    hpemu48_put_u8(&cursor, Chipset.P);
+    hpemu48_put_u16(&cursor, Chipset.out);
+    hpemu48_put_u16(&cursor, Chipset.in);
+    hpemu48_put_u8(&cursor, (uint8_t)(Chipset.SoftInt != FALSE));
+    hpemu48_put_u8(&cursor, (uint8_t)(Chipset.Shutdn != FALSE));
+    hpemu48_put_u8(&cursor, (uint8_t)(Chipset.mode_dec != FALSE));
+    hpemu48_put_u8(&cursor, (uint8_t)(Chipset.inte != FALSE));
+    hpemu48_put_u8(&cursor, (uint8_t)(Chipset.intk != FALSE));
+    hpemu48_put_u8(&cursor, (uint8_t)(Chipset.intd != FALSE));
+    hpemu48_put_u8(&cursor, (uint8_t)(Chipset.carry != FALSE));
+    hpemu48_put_u16(&cursor, Chipset.crc);
+    hpemu48_put_u16(&cursor, Chipset.wPort2Crc);
+    hpemu48_put_u16(&cursor, Chipset.wRomCrc);
+    hpemu48_put_u64(&cursor, Chipset.cycles);
+    hpemu48_put_u32(&cursor, Chipset.dwKdnCycles);
+    hpemu48_put_u8(&cursor, (uint8_t)(Chipset.bShutdnWake != FALSE));
+    hpemu48_put_bytes(&cursor, Chipset.Keyboard_Row, 9);
+    hpemu48_put_u16(&cursor, Chipset.IR15X);
+
+    return (size_t)(cursor - destination);
+}
+
+static size_t hpemu48_write_mmu_block(BYTE *destination) {
+    BYTE *cursor = destination;
+    hpemu48_write_block_header(cursor, "MMU ", 1, HPEmu48BlockMmuPayloadSize);
+    cursor += HPEmu48StorageBlockHeaderSize;
+
+    hpemu48_put_u8(&cursor, Chipset.type);
+    hpemu48_put_u32(&cursor, Chipset.Port0Size);
+    hpemu48_put_u32(&cursor, Chipset.Port1Size);
+    hpemu48_put_u32(&cursor, Chipset.Port2Size);
+    hpemu48_put_u32(&cursor, Chipset.Bank_FF);
+    hpemu48_put_u8(&cursor, Chipset.cards_status);
+    hpemu48_put_u32(&cursor, Chipset.IOBase);
+    hpemu48_put_u8(&cursor, (uint8_t)(Chipset.IOCfig != FALSE));
+    hpemu48_put_u8(&cursor, Chipset.P0Base);
+    hpemu48_put_u8(&cursor, Chipset.BSBase);
+    hpemu48_put_u8(&cursor, Chipset.P1Base);
+    hpemu48_put_u8(&cursor, Chipset.P2Base);
+    hpemu48_put_u8(&cursor, Chipset.P0Size);
+    hpemu48_put_u8(&cursor, Chipset.BSSize);
+    hpemu48_put_u8(&cursor, Chipset.P1Size);
+    hpemu48_put_u8(&cursor, Chipset.P2Size);
+    hpemu48_put_u8(&cursor, Chipset.P0End);
+    hpemu48_put_u8(&cursor, Chipset.BSEnd);
+    hpemu48_put_u8(&cursor, Chipset.P1End);
+    hpemu48_put_u8(&cursor, Chipset.P2End);
+    hpemu48_put_u8(&cursor, (uint8_t)(Chipset.P0Cfig != FALSE));
+    hpemu48_put_u8(&cursor, (uint8_t)(Chipset.BSCfig != FALSE));
+    hpemu48_put_u8(&cursor, (uint8_t)(Chipset.P1Cfig != FALSE));
+    hpemu48_put_u8(&cursor, (uint8_t)(Chipset.P2Cfig != FALSE));
+    hpemu48_put_u8(&cursor, (uint8_t)(Chipset.P0Cfg2 != FALSE));
+    hpemu48_put_u8(&cursor, (uint8_t)(Chipset.BSCfg2 != FALSE));
+    hpemu48_put_u8(&cursor, (uint8_t)(Chipset.P1Cfg2 != FALSE));
+    hpemu48_put_u8(&cursor, (uint8_t)(Chipset.P2Cfg2 != FALSE));
+
+    return (size_t)(cursor - destination);
+}
+
+static size_t hpemu48_write_io_block(BYTE *destination) {
+    BYTE *cursor = destination;
+    hpemu48_write_block_header(cursor, "IORE", 1, HPEmu48BlockIoPayloadSize);
+    cursor += HPEmu48StorageBlockHeaderSize;
+    hpemu48_put_bytes(&cursor, Chipset.IORam, 64);
+    return (size_t)(cursor - destination);
+}
+
+static size_t hpemu48_write_timr_block(BYTE *destination) {
+    uint64_t phase = 0;
+    uint32_t remainder = 0;
+    uint8_t running = 0;
+    hpemu48_legacy_timers_copy_phase_state(&phase, &remainder, &running);
+
+    BYTE *cursor = destination;
+    hpemu48_write_block_header(cursor, "TIMR", 1, HPEmu48BlockTimrPayloadSize);
+    cursor += HPEmu48StorageBlockHeaderSize;
+    hpemu48_put_u8(&cursor, Chipset.t1);
+    hpemu48_put_u32(&cursor, Chipset.t2);
+    hpemu48_put_u64(&cursor, phase);
+    hpemu48_put_u32(&cursor, remainder);
+    hpemu48_put_u8(&cursor, running);
+    return (size_t)(cursor - destination);
+}
+
+static size_t hpemu48_write_disp_block(BYTE *destination) {
+    BYTE *cursor = destination;
+    hpemu48_write_block_header(cursor, "DISP", 1, HPEmu48BlockDispPayloadSize);
+    cursor += HPEmu48StorageBlockHeaderSize;
+    hpemu48_put_u16(&cursor, (uint16_t)(uint16_t)Chipset.loffset);
+    hpemu48_put_u32(&cursor, (uint32_t)Chipset.width);
+    hpemu48_put_u32(&cursor, Chipset.boffset);
+    hpemu48_put_u32(&cursor, Chipset.lcounter);
+    hpemu48_put_u8(&cursor, Chipset.contrast);
+    hpemu48_put_u32(&cursor, Chipset.start1);
+    hpemu48_put_u32(&cursor, Chipset.start12);
+    hpemu48_put_u32(&cursor, Chipset.end1);
+    hpemu48_put_u32(&cursor, Chipset.start2);
+    hpemu48_put_u32(&cursor, Chipset.end2);
+    hpemu48_put_u32(&cursor, Chipset.d0size);
+    hpemu48_put_u32(&cursor, Chipset.d0offset);
+    hpemu48_put_u32(&cursor, Chipset.d0address);
+    hpemu48_put_bytes(&cursor, Chipset.d0memory, 8192);
+    return (size_t)(cursor - destination);
+}
+
+static size_t hpemu48_write_fsta_block(BYTE *destination) {
+    HPEmu48LegacyFlashWSMState wsm;
+    hpemu48_legacy_flash_copy_wsm_state(&wsm);
+
+    BYTE *cursor = destination;
+    hpemu48_write_block_header(cursor, "FSTA", 1, HPEmu48BlockFstaPayloadSize);
+    cursor += HPEmu48StorageBlockHeaderSize;
+    hpemu48_put_u8(&cursor, (uint8_t)(wsm.romArray != FALSE));
+    hpemu48_put_u32(&cursor, wsm.lockConfiguration);
+    hpemu48_put_u32(&cursor, wsm.writeState);
+    hpemu48_put_u32(&cursor, wsm.readState);
+    hpemu48_put_u8(&cursor, wsm.status);
+    hpemu48_put_u8(&cursor, wsm.extendedStatus);
+    hpemu48_put_u8(&cursor, wsm.writeRemaining);
+    hpemu48_put_u8(&cursor, wsm.writeSize);
+    hpemu48_put_u32(&cursor, wsm.writeAddress);
+    hpemu48_put_bytes(&cursor, wsm.writeBuffer, 32);
+    return (size_t)(cursor - destination);
+}
+
+static BOOL hpemu48_read_core_block(
+    const BYTE *payload,
+    size_t length,
+    CHIPSET *chipset
+) {
+    if (payload == NULL || length < HPEmu48BlockCorePayloadSize) {
+        return FALSE;
+    }
+    const BYTE *cursor = payload;
+    chipset->pc = hpemu48_get_u32(&cursor);
+    chipset->d0 = hpemu48_get_u32(&cursor);
+    chipset->d1 = hpemu48_get_u32(&cursor);
+    chipset->rstkp = hpemu48_get_u32(&cursor);
+    for (size_t index = 0; index < 8; ++index) {
+        chipset->rstk[index] = hpemu48_get_u32(&cursor);
+    }
+    hpemu48_get_bytes(&cursor, chipset->A, 16);
+    hpemu48_get_bytes(&cursor, chipset->B, 16);
+    hpemu48_get_bytes(&cursor, chipset->C, 16);
+    hpemu48_get_bytes(&cursor, chipset->D, 16);
+    hpemu48_get_bytes(&cursor, chipset->R0, 16);
+    hpemu48_get_bytes(&cursor, chipset->R1, 16);
+    hpemu48_get_bytes(&cursor, chipset->R2, 16);
+    hpemu48_get_bytes(&cursor, chipset->R3, 16);
+    hpemu48_get_bytes(&cursor, chipset->R4, 16);
+    hpemu48_get_bytes(&cursor, chipset->ST, 4);
+    chipset->HST = hpemu48_get_u8(&cursor);
+    chipset->P = hpemu48_get_u8(&cursor);
+    chipset->out = hpemu48_get_u16(&cursor);
+    chipset->in = hpemu48_get_u16(&cursor);
+    chipset->SoftInt = hpemu48_get_u8(&cursor) != 0;
+    chipset->Shutdn = hpemu48_get_u8(&cursor) != 0;
+    chipset->mode_dec = hpemu48_get_u8(&cursor) != 0;
+    chipset->inte = hpemu48_get_u8(&cursor) != 0;
+    chipset->intk = hpemu48_get_u8(&cursor) != 0;
+    chipset->intd = hpemu48_get_u8(&cursor) != 0;
+    chipset->carry = hpemu48_get_u8(&cursor) != 0;
+    chipset->crc = hpemu48_get_u16(&cursor);
+    chipset->wPort2Crc = hpemu48_get_u16(&cursor);
+    chipset->wRomCrc = hpemu48_get_u16(&cursor);
+    chipset->cycles = hpemu48_get_u64(&cursor);
+    chipset->dwKdnCycles = hpemu48_get_u32(&cursor);
+    chipset->bShutdnWake = hpemu48_get_u8(&cursor) != 0;
+    hpemu48_get_bytes(&cursor, chipset->Keyboard_Row, 9);
+    chipset->IR15X = hpemu48_get_u16(&cursor);
+    return TRUE;
+}
+
+static BOOL hpemu48_read_mmu_block(
+    const BYTE *payload,
+    size_t length,
+    CHIPSET *chipset
+) {
+    if (payload == NULL || length < HPEmu48BlockMmuPayloadSize) {
+        return FALSE;
+    }
+    const BYTE *cursor = payload;
+    chipset->type = hpemu48_get_u8(&cursor);
+    chipset->Port0Size = hpemu48_get_u32(&cursor);
+    chipset->Port1Size = hpemu48_get_u32(&cursor);
+    chipset->Port2Size = hpemu48_get_u32(&cursor);
+    chipset->Bank_FF = hpemu48_get_u32(&cursor);
+    chipset->cards_status = hpemu48_get_u8(&cursor);
+    chipset->IOBase = hpemu48_get_u32(&cursor);
+    chipset->IOCfig = hpemu48_get_u8(&cursor) != 0;
+    chipset->P0Base = hpemu48_get_u8(&cursor);
+    chipset->BSBase = hpemu48_get_u8(&cursor);
+    chipset->P1Base = hpemu48_get_u8(&cursor);
+    chipset->P2Base = hpemu48_get_u8(&cursor);
+    chipset->P0Size = hpemu48_get_u8(&cursor);
+    chipset->BSSize = hpemu48_get_u8(&cursor);
+    chipset->P1Size = hpemu48_get_u8(&cursor);
+    chipset->P2Size = hpemu48_get_u8(&cursor);
+    chipset->P0End = hpemu48_get_u8(&cursor);
+    chipset->BSEnd = hpemu48_get_u8(&cursor);
+    chipset->P1End = hpemu48_get_u8(&cursor);
+    chipset->P2End = hpemu48_get_u8(&cursor);
+    chipset->P0Cfig = hpemu48_get_u8(&cursor) != 0;
+    chipset->BSCfig = hpemu48_get_u8(&cursor) != 0;
+    chipset->P1Cfig = hpemu48_get_u8(&cursor) != 0;
+    chipset->P2Cfig = hpemu48_get_u8(&cursor) != 0;
+    chipset->P0Cfg2 = hpemu48_get_u8(&cursor) != 0;
+    chipset->BSCfg2 = hpemu48_get_u8(&cursor) != 0;
+    chipset->P1Cfg2 = hpemu48_get_u8(&cursor) != 0;
+    chipset->P2Cfg2 = hpemu48_get_u8(&cursor) != 0;
+    return TRUE;
+}
+
+static BOOL hpemu48_read_io_block(
+    const BYTE *payload,
+    size_t length,
+    CHIPSET *chipset
+) {
+    if (payload == NULL || length < HPEmu48BlockIoPayloadSize) {
+        return FALSE;
+    }
+    memcpy(chipset->IORam, payload, 64);
+    return TRUE;
+}
+
+static BOOL hpemu48_read_timr_block(
+    const BYTE *payload,
+    size_t length,
+    CHIPSET *chipset,
+    uint64_t *phase,
+    uint32_t *remainder
+) {
+    if (payload == NULL || length < HPEmu48BlockTimrPayloadSize) {
+        return FALSE;
+    }
+    const BYTE *cursor = payload;
+    chipset->t1 = hpemu48_get_u8(&cursor);
+    chipset->t2 = hpemu48_get_u32(&cursor);
+    *phase = hpemu48_get_u64(&cursor);
+    *remainder = hpemu48_get_u32(&cursor);
+    (void)hpemu48_get_u8(&cursor); /* running, re-derived from RUN on restore */
+    return TRUE;
+}
+
+static BOOL hpemu48_read_disp_block(
+    const BYTE *payload,
+    size_t length,
+    CHIPSET *chipset
+) {
+    if (payload == NULL || length < HPEmu48BlockDispPayloadSize) {
+        return FALSE;
+    }
+    const BYTE *cursor = payload;
+    chipset->loffset = (signed short)(int16_t)hpemu48_get_u16(&cursor);
+    chipset->width = (signed int)(int32_t)hpemu48_get_u32(&cursor);
+    chipset->boffset = hpemu48_get_u32(&cursor);
+    chipset->lcounter = hpemu48_get_u32(&cursor);
+    chipset->contrast = hpemu48_get_u8(&cursor);
+    chipset->start1 = hpemu48_get_u32(&cursor);
+    chipset->start12 = hpemu48_get_u32(&cursor);
+    chipset->end1 = hpemu48_get_u32(&cursor);
+    chipset->start2 = hpemu48_get_u32(&cursor);
+    chipset->end2 = hpemu48_get_u32(&cursor);
+    chipset->d0size = hpemu48_get_u32(&cursor);
+    chipset->d0offset = hpemu48_get_u32(&cursor);
+    chipset->d0address = hpemu48_get_u32(&cursor);
+    hpemu48_get_bytes(&cursor, chipset->d0memory, 8192);
+    return TRUE;
+}
+
+static BOOL hpemu48_read_fsta_block(
+    const BYTE *payload,
+    size_t length,
+    HPEmu48LegacyFlashWSMState *wsm
+) {
+    if (payload == NULL || length < HPEmu48BlockFstaPayloadSize) {
+        return FALSE;
+    }
+    const BYTE *cursor = payload;
+    wsm->romArray = hpemu48_get_u8(&cursor) != 0;
+    wsm->lockConfiguration = hpemu48_get_u32(&cursor);
+    wsm->writeState = hpemu48_get_u32(&cursor);
+    wsm->readState = hpemu48_get_u32(&cursor);
+    wsm->status = hpemu48_get_u8(&cursor);
+    wsm->extendedStatus = hpemu48_get_u8(&cursor);
+    wsm->writeRemaining = hpemu48_get_u8(&cursor);
+    wsm->writeSize = hpemu48_get_u8(&cursor);
+    wsm->writeAddress = hpemu48_get_u32(&cursor);
+    hpemu48_get_bytes(&cursor, wsm->writeBuffer, 32);
+    return TRUE;
+}
+
+static int hpemu48_block_kind(const BYTE *header) {
+    if (hpemu48_block_tag_matches(header, "CORE")) return 1;
+    if (hpemu48_block_tag_matches(header, "MMU ")) return 2;
+    if (hpemu48_block_tag_matches(header, "IORE")) return 3;
+    if (hpemu48_block_tag_matches(header, "TIMR")) return 4;
+    if (hpemu48_block_tag_matches(header, "DISP")) return 5;
+    if (hpemu48_block_tag_matches(header, "FSTA")) return 6;
+    if (hpemu48_block_tag_matches(header, "STOR")) return 7;
+    return 0;
+}
+
 size_t hpemu48_legacy_storage_snapshot_size(void) {
     if (gROM == NULL || gPort0 == NULL || gPort1 == NULL || gPort2 == NULL ||
         gROMNibbleCount == 0 || (gROMNibbleCount & 1) != 0) {
         return 0;
     }
-    return HPEmu48StorageSnapshotHeaderSize + sizeof(CHIPSET) +
-        gROMNibbleCount / 2 +
-        HPEmu48Port0NibbleCount / 2 + HPEmu48Port1NibbleCount / 2 +
-        HPEmu48Port2NibbleCount / 2;
+    const size_t storPayload =
+        gROMNibbleCount / 2 + HPEmu48Port0NibbleCount / 2 +
+        HPEmu48Port1NibbleCount / 2 + HPEmu48Port2NibbleCount / 2;
+    const size_t blocksSection =
+        (HPEmu48StorageBlockHeaderSize + HPEmu48BlockCorePayloadSize) +
+        (HPEmu48StorageBlockHeaderSize + HPEmu48BlockMmuPayloadSize) +
+        (HPEmu48StorageBlockHeaderSize + HPEmu48BlockIoPayloadSize) +
+        (HPEmu48StorageBlockHeaderSize + HPEmu48BlockTimrPayloadSize) +
+        (HPEmu48StorageBlockHeaderSize + HPEmu48BlockDispPayloadSize) +
+        (HPEmu48StorageBlockHeaderSize + HPEmu48BlockFstaPayloadSize) +
+        (HPEmu48StorageBlockHeaderSize + storPayload);
+    return HPEmu48StorageSnapshotHeaderSize + blocksSection;
 }
 
 HPEmu48LegacyStatus hpemu48_legacy_copy_storage_snapshot(
@@ -328,6 +768,8 @@ HPEmu48LegacyStatus hpemu48_legacy_copy_storage_snapshot(
     const uint32_t port0ByteCount = HPEmu48Port0NibbleCount / 2;
     const uint32_t port1ByteCount = HPEmu48Port1NibbleCount / 2;
     const uint32_t port2ByteCount = HPEmu48Port2NibbleCount / 2;
+    const uint32_t storPayload = flashByteCount + port0ByteCount +
+        port1ByteCount + port2ByteCount;
     memcpy(destination, gStorageSnapshotMagic, sizeof(gStorageSnapshotMagic));
     hpemu48_write_u32_le(destination + 8, HPEmu48StorageSnapshotVersion);
     hpemu48_write_u32_le(destination + 12, (uint32_t)'Q');
@@ -336,12 +778,22 @@ HPEmu48LegacyStatus hpemu48_legacy_copy_storage_snapshot(
     hpemu48_write_u32_le(destination + 28, port0ByteCount);
     hpemu48_write_u32_le(destination + 32, port1ByteCount);
     hpemu48_write_u32_le(destination + 36, port2ByteCount);
-    hpemu48_write_u32_le(destination + 40, (uint32_t)sizeof(CHIPSET));
+    hpemu48_write_u32_le(
+        destination + 40,
+        (uint32_t)(required - HPEmu48StorageSnapshotHeaderSize)
+    );
     hpemu48_write_u32_le(destination + 44, HPEmu48StorageSnapshotHeaderSize);
 
     BYTE *cursor = destination + HPEmu48StorageSnapshotHeaderSize;
-    memcpy(cursor, &Chipset, sizeof(CHIPSET));
-    cursor += sizeof(CHIPSET);
+    cursor += hpemu48_write_core_block(cursor);
+    cursor += hpemu48_write_mmu_block(cursor);
+    cursor += hpemu48_write_io_block(cursor);
+    cursor += hpemu48_write_timr_block(cursor);
+    cursor += hpemu48_write_disp_block(cursor);
+    cursor += hpemu48_write_fsta_block(cursor);
+
+    hpemu48_write_block_header(cursor, "STOR", 1, storPayload);
+    cursor += HPEmu48StorageBlockHeaderSize;
     hpemu48_pack_nibbles(cursor, gROM, gROMNibbleCount);
     cursor += flashByteCount;
     hpemu48_pack_nibbles(cursor, gPort0, HPEmu48Port0NibbleCount);
@@ -368,6 +820,8 @@ HPEmu48LegacyStatus hpemu48_legacy_restore_storage_snapshot(
     const uint32_t expectedPort0Bytes = HPEmu48Port0NibbleCount / 2;
     const uint32_t expectedPort1Bytes = HPEmu48Port1NibbleCount / 2;
     const uint32_t expectedPort2Bytes = HPEmu48Port2NibbleCount / 2;
+    const uint32_t expectedStorPayload = expectedFlashBytes + expectedPort0Bytes +
+        expectedPort1Bytes + expectedPort2Bytes;
     if (memcmp(source, gStorageSnapshotMagic, sizeof(gStorageSnapshotMagic)) != 0 ||
         hpemu48_read_u32_le(source + 8) != HPEmu48StorageSnapshotVersion ||
         hpemu48_read_u32_le(source + 12) != (uint32_t)'Q' ||
@@ -376,22 +830,17 @@ HPEmu48LegacyStatus hpemu48_legacy_restore_storage_snapshot(
         hpemu48_read_u32_le(source + 28) != expectedPort0Bytes ||
         hpemu48_read_u32_le(source + 32) != expectedPort1Bytes ||
         hpemu48_read_u32_le(source + 36) != expectedPort2Bytes ||
-        hpemu48_read_u32_le(source + 40) != sizeof(CHIPSET) ||
-        hpemu48_read_u32_le(source + 44) !=
-            HPEmu48StorageSnapshotHeaderSize ||
+        hpemu48_read_u32_le(source + 44) != HPEmu48StorageSnapshotHeaderSize ||
         count != hpemu48_legacy_storage_snapshot_size()) {
         return HPEmu48LegacyStatusInvalidArgument;
     }
 
     CHIPSET restoredChipset;
-    memcpy(
-        &restoredChipset,
-        source + HPEmu48StorageSnapshotHeaderSize,
-        sizeof(restoredChipset)
-    );
-    if (!hpemu48_chipset_is_valid(&restoredChipset)) {
-        return HPEmu48LegacyStatusInvalidArgument;
-    }
+    memset(&restoredChipset, 0, sizeof(restoredChipset));
+    uint64_t restoredPhase = 0;
+    uint32_t restoredRemainder = 0;
+    HPEmu48LegacyFlashWSMState restoredWSM;
+    memset(&restoredWSM, 0, sizeof(restoredWSM));
 
     BYTE *restoredROM = malloc(gROMNibbleCount);
     BYTE *restoredPort0 = malloc(HPEmu48Port0NibbleCount);
@@ -406,15 +855,98 @@ HPEmu48LegacyStatus hpemu48_legacy_restore_storage_snapshot(
         return HPEmu48LegacyStatusOutOfMemory;
     }
 
-    const BYTE *cursor = source + HPEmu48StorageSnapshotHeaderSize +
-        sizeof(CHIPSET);
-    hpemu48_unpack_nibbles(restoredROM, cursor, expectedFlashBytes);
-    cursor += expectedFlashBytes;
-    hpemu48_unpack_nibbles(restoredPort0, cursor, expectedPort0Bytes);
-    cursor += expectedPort0Bytes;
-    hpemu48_unpack_nibbles(restoredPort1, cursor, expectedPort1Bytes);
-    cursor += expectedPort1Bytes;
-    hpemu48_unpack_nibbles(restoredPort2, cursor, expectedPort2Bytes);
+    uint32_t seenMask = 0;
+    const BYTE *cursor = source + HPEmu48StorageSnapshotHeaderSize;
+    const BYTE *end = source + count;
+    BOOL ok = TRUE;
+    while (cursor + HPEmu48StorageBlockHeaderSize <= end) {
+        const uint32_t blockVersion = hpemu48_read_u32_le(cursor + 4);
+        const uint32_t blockLength = hpemu48_read_u32_le(cursor + 8);
+        const BYTE *payload = cursor + HPEmu48StorageBlockHeaderSize;
+        const int kind = hpemu48_block_kind(cursor);
+
+        if (payload + blockLength > end) {
+            ok = FALSE;
+            break;
+        }
+        if (kind == 0 || blockVersion != 1) {
+            /* Unknown or unsupported block: skip for forward compatibility. */
+            cursor = payload + blockLength;
+            continue;
+        }
+
+        uint32_t expected = 0;
+        switch (kind) {
+        case 1: expected = HPEmu48BlockCorePayloadSize; break;
+        case 2: expected = HPEmu48BlockMmuPayloadSize; break;
+        case 3: expected = HPEmu48BlockIoPayloadSize; break;
+        case 4: expected = HPEmu48BlockTimrPayloadSize; break;
+        case 5: expected = HPEmu48BlockDispPayloadSize; break;
+        case 6: expected = HPEmu48BlockFstaPayloadSize; break;
+        case 7: expected = expectedStorPayload; break;
+        default: ok = FALSE; break;
+        }
+        if (!ok || blockLength != expected) {
+            ok = FALSE;
+            break;
+        }
+
+        switch (kind) {
+        case 1:
+            ok = hpemu48_read_core_block(payload, blockLength, &restoredChipset);
+            break;
+        case 2:
+            ok = hpemu48_read_mmu_block(payload, blockLength, &restoredChipset);
+            break;
+        case 3:
+            ok = hpemu48_read_io_block(payload, blockLength, &restoredChipset);
+            break;
+        case 4:
+            ok = hpemu48_read_timr_block(
+                payload, blockLength, &restoredChipset,
+                &restoredPhase, &restoredRemainder
+            );
+            break;
+        case 5:
+            ok = hpemu48_read_disp_block(payload, blockLength, &restoredChipset);
+            break;
+        case 6:
+            ok = hpemu48_read_fsta_block(payload, blockLength, &restoredWSM);
+            break;
+        case 7: {
+            const BYTE *storCursor = payload;
+            hpemu48_unpack_nibbles(restoredROM, storCursor, expectedFlashBytes);
+            storCursor += expectedFlashBytes;
+            hpemu48_unpack_nibbles(restoredPort0, storCursor, expectedPort0Bytes);
+            storCursor += expectedPort0Bytes;
+            hpemu48_unpack_nibbles(restoredPort1, storCursor, expectedPort1Bytes);
+            storCursor += expectedPort1Bytes;
+            hpemu48_unpack_nibbles(restoredPort2, storCursor, expectedPort2Bytes);
+            break;
+        }
+        default:
+            ok = FALSE;
+            break;
+        }
+        if (!ok) {
+            break;
+        }
+        seenMask |= (1u << (kind - 1));
+        cursor = payload + blockLength;
+    }
+
+    if (!ok || seenMask != 0x7Fu ||
+        !hpemu48_chipset_is_valid(&restoredChipset) ||
+        !hpemu48_nibbles_are_valid(restoredROM, gROMNibbleCount) ||
+        !hpemu48_nibbles_are_valid(restoredPort0, HPEmu48Port0NibbleCount) ||
+        !hpemu48_nibbles_are_valid(restoredPort1, HPEmu48Port1NibbleCount) ||
+        !hpemu48_nibbles_are_valid(restoredPort2, HPEmu48Port2NibbleCount)) {
+        free(restoredROM);
+        free(restoredPort0);
+        free(restoredPort1);
+        free(restoredPort2);
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
 
     free(gROM);
     free(gPort0);
@@ -429,8 +961,10 @@ HPEmu48LegacyStatus hpemu48_legacy_restore_storage_snapshot(
     hpemu48_legacy_serial_reset();
     hpemu48_legacy_net_reset();
     hpemu48_legacy_flash_init(gROM, gROMNibbleCount);
+    hpemu48_legacy_flash_restore_wsm_state(&restoredWSM);
     bInterrupt = Chipset.SoftInt;
     hpemu48_legacy_timers_resume_from_snapshot();
+    hpemu48_legacy_timers_restore_phase_state(restoredPhase, restoredRemainder);
     RomSwitch(Chipset.Bank_FF);
     return HPEmu48LegacyStatusOK;
 }

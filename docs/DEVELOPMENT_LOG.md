@@ -5013,3 +5013,42 @@ macOS keyCode：
 - BUSCC 除上游明确 no-op 的 KEYDN/doslow/native/remote/data-streamer/ARM 及未启用的
   `0x41/0x43`（擦/格式化 Flash bank）外，Q 型已命中路径均已有实现或测试；下一步进入
   版本化分块状态格式。
+
+## 2026-08-15 — 记录 0134 — 状态快照升级为版本化分块格式
+
+目的：
+
+- 消除 `sizeof(CHIPSET)` 裸结构 memcpy 对 ABI/对齐/结构变更的绑定，并把 Timer1 phase、
+  Timer2 cycle remainder 与 Flash WSM 瞬态纳入持久化，恢复前全量校验、事务式提交。
+
+实现：
+
+- `Sources/Emu48LegacyCore/LegacyMemoryBus.c` 把快照 payload 从裸 `CHIPSET` memcpy 改为
+  七个显式小端分块，版本号 2→3，每块头 `tag(4)+version(4)+length(4)`：
+  `CORE`(239) 寄存器/PC/D0/D1/返回栈/周期/中断/键盘、`MMU `(43) 模块配置/Bank-FF/卡状态、
+  `IORE`(64) `IORam`、`TIMR`(18) t1/t2/phase/remainder/running、`DISP`(8239) 显示寄存器
+  与 d0 header 内存、`FSTA`(53) Flash WSM 瞬态与锁、`STOR`(变长) Flash/P0/P1/P2 内容。
+  未知块按版本/length 跳过以支持前向兼容；恢复先逐块解析到临时缓冲并全量校验（块版本、
+  长度、字段范围、nibble 有效性、七块齐备），全部成功后一次性交换，失败不触碰现有机器。
+- `Sources/Emu48LegacyCore/LegacyFlash.h/.c` 新增 `HPEmu48LegacyFlashWSMState` 与
+  `hpemu48_legacy_flash_copy_wsm_state/restore_wsm_state`，把写状态机瞬态（读写状态、
+  status/extendedStatus、写缓冲/锁）纳入 FSTA 块。
+- `Sources/Emu48LegacyCore/LegacyTimerIO.c` 新增
+  `hpemu48_legacy_timers_copy_phase_state/restore_phase_state`，恢复时对 phase/remainder
+  做阈值取模归一化并把 `gTimerLastCycles` 重基到 `Chipset.cycles`。
+- 恢复路径在 `flash_init` 后回填 WSM、在 `timers_resume_from_snapshot` 后回填 phase。
+- `Tests/Emu48LegacyCoreTests/LegacyStorageSnapshotTests.swift` 更新 v3 偏移与版本断言，
+  新增 Timer phase/remainder 跨重载往返测试；v2 旧快照因版本不匹配被核心拒绝，宿主沿用
+  “不可恢复→全新内存”路径并在下次保存时以 v3 覆盖（宿主 envelope 与 checksum 不变）。
+
+验证：
+
+- `swift test --disable-sandbox --filter LegacyStorageSnapshotTests` 通过：5 项，0 失败。
+- 全量 `swift test --disable-sandbox` 通过：220 项 XCTest 与 5 项 Swift Testing，0 失败。
+
+结果与限制：
+
+- 状态格式不再绑定编译器 ABI，Timer 相位与 Flash WSM 瞬态可跨进程精确恢复；损坏/旧版本
+  快照被事务式拒绝且不污染运行中机器。
+- FSTA 的往返由字节级相等与默认态路径覆盖，尚未用非默认 WSM 状态（如擦除/挂起进行中）
+  做显式断言；后续进入显示灰阶阶段。
