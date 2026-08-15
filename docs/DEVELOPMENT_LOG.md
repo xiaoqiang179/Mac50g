@@ -5215,3 +5215,48 @@ macOS keyCode：
   观察或截图确认；解码正确性已由单元测试锁定。
 - 自检命令在文字模式不显示字符，属已知限制；如后续需要可让宿主层复刻自检文本。
 - 下一步可考虑在文字模式提供「复制文本」与「导出 TXT」。
+
+## 2026-08-16 — 记录 0139 — 打印机文字模式改为逐行文字/图形混合渲染
+
+目的：
+
+- 修复「文字模式打印屏幕（PRLCD 图形转储）显示空白」：屏幕转储由计算器以 `ESC n +
+  列位图` 的图形运行发送，纯文字解码器把这些图形列直接丢弃，导致整屏空白。
+- 把文字模式升级为混合渲染：纯文字行显示为文字，含图形列的行画回该行的热敏纸带
+  位图，使文字打印与图形打印（屏幕、图表）都能正确可见。
+
+修改文件：
+
+- 修改 `Sources/Mac50gHost/HP82240PaperTextDecoder.swift`：
+  - 新增 `HP82240PaperLine`（`text` + `containsGraphics`），`decode` 返回值从
+    `[String]` 改为 `[HP82240PaperLine]`。
+  - 解码器按 166 列光标精确跟踪：字符消耗「分隔列 + 5 字形列 + 分隔列」（扩展模式
+    翻倍），图形列按 `ESC n` 逐列消费并给该行打 `containsGraphics` 标记，列满 166
+    自动换行，换行与纸带光栅核心一致，保证解码行号与 `paper.columns` 行一一对应。
+  - `expanded`、`ecma94`、`escapePending`、`graphicsRemaining` 状态机完整对齐核心。
+- 修改 `Sources/Mac50g/PrinterWindowController.swift`：`PrinterTextView` 改为混合
+  渲染——含图形行调用 `drawRasterLine` 按 2× 比例画该行位图，纯文字行画等宽文本，
+  行号栏对两类行统一绘制；`refreshTextView` 同时传入 `paper.columns`。
+- 修改 `Tests/Mac50gHostTests/HP82240PaperTextDecoderTests.swift`：适配新返回类型，
+  新增图形运行标记、文字与图形同行、列溢出换行（24 字符恰满 166 列、25 字符换行）、
+  全宽图形运行行数等用例。
+
+决策：
+
+- 「文字 vs 图形」的区分依据是协议本身的 `ESC n` 图形转义，而非像素推断，因此是
+  确定性判断；纯文字行才显示文字，含图形的行回退到纸带位图（纸带位图本身已包含
+  该行文字字形，不丢信息）。
+- 保持「Paper / Text」两档：Paper 仍是完整纸带，Text 现在是混合模式。
+
+验证：
+
+- `swift test --disable-sandbox` 全量通过：237 项 XCTest 与 5 项 Swift Testing，
+  0 失败；新增/更新解码测试覆盖图形标记、混合行、列溢出与全宽图形运行。
+- `swift build --disable-sandbox` 通过，`PrinterWindowController` 重新编译无错误。
+
+限制和下一步：
+
+- 混合渲染的视觉表现（图形行 2× 缩放与文字行的行高/行号对齐）仍需用户观察或截图
+  确认；解码与行对齐正确性已由单元测试锁定。
+- 自检命令（ESC 254）仍不在文字模式显示字符，属已知限制。
+- 下一步可考虑文字模式「复制文本 / 导出 TXT」。

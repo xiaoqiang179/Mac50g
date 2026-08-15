@@ -1,7 +1,7 @@
 import Foundation
 
 // -----------------------------------------------------------------------------
-// HP 82240B raw-stream → plain-text decoder.
+// HP 82240B raw-stream → per-line text / graphics decoder.
 //
 // The Roman-8 / ECMA-94 Unicode tables and the decode state machine are
 // mechanically adapted from HP82240B 1.18 (emu48/HP82240B/Source/Text.cpp and
@@ -14,28 +14,83 @@ import Foundation
 // (at your option) any later version.
 // -----------------------------------------------------------------------------
 
-/// Decodes the raw HP 82240B protocol byte stream into the plain-text lines the
-/// printer would render, so the printer window can offer a "text mode" next to
-/// the simulated thermal paper.
+/// One printed paper line, classified for the hybrid printer view.
+package struct HP82240PaperLine: Sendable, Equatable {
+    /// Text characters written to this line (empty for a graphics-only line).
+    package let text: String
+    /// Whether any graphic column (an `ESC n` bitmap run) landed on this line.
+    package let containsGraphics: Bool
+}
+
+/// Decodes the raw HP 82240B protocol byte stream into one line per printed
+/// paper line, tagging each line with whether it carries graphic columns.
 ///
 /// The decoder mirrors the reference `CData::Write82240` / `CText::WriteChar82240`
-/// state machine: ESC sequences switch character set and consume graphic
-/// columns, line feeds (0x04 / 0x0A) break lines, and printable bytes are mapped
-/// through the Roman-8 or ECMA-94 table. It deliberately breaks lines only at
-/// the printer's line feed so each text line matches one printed paper line
-/// (the reference's 24-column text-window wrap is a display artifact that is not
-/// reproduced here). The self-test command (ESC 254) is ignored in text mode
-/// because the printer core synthesises its output as raster data only.
+/// state machine — ESC sequences switch character set and start graphic runs,
+/// line feeds (0x04 / 0x0A) break lines, and printable bytes are mapped through
+/// the Roman-8 or ECMA-94 table — and additionally tracks the 166-column cursor
+/// so automatic line wrap matches the raster core exactly. Graphic columns are
+/// consumed (and mark the line as graphic) instead of being dropped, so the
+/// caller can render text lines as text and graphic lines as paper tape. The
+/// self-test command (ESC 254) is ignored because the printer core synthesises
+/// its output as raster data only.
 package enum HP82240PaperTextDecoder {
     private static let escape: UInt8 = 27
+    private static let paperWidth = 166
+    private static let glyphColumnCount = 5
 
-    /// Decodes `rawData` into one `String` per printed line.
-    package static func decode(_ rawData: Data) -> [String] {
-        var lines: [String] = []
-        var current = ""
+    /// Mutable accumulator line, converted to the immutable public line type
+    /// only after decoding finishes.
+    private struct MutableLine {
+        var text = ""
+        var containsGraphics = false
+    }
+
+    /// Decodes `rawData` into one line per printed paper line.
+    package static func decode(_ rawData: Data) -> [HP82240PaperLine] {
+        var lines: [MutableLine] = []
+        var currentLine = 0
+        var currentColumn = 0
         var escapePending = false
         var ecma94 = false
+        var expanded = false
         var graphicsRemaining = 0
+
+        func ensureLine(_ index: Int) {
+            while lines.count <= index {
+                lines.append(MutableLine())
+            }
+        }
+
+        // Mirrors the core `nextLine`: materialise the current line, then move
+        // to the next one (which is only materialised once a column is written).
+        func advanceLine() {
+            currentColumn = 0
+            ensureLine(currentLine)
+            currentLine += 1
+        }
+
+        // Mirrors the core `setColumn` (including its 166-column wrap).
+        func putColumn(isGraphic: Bool) {
+            if currentColumn >= paperWidth {
+                advanceLine()
+            }
+            ensureLine(currentLine)
+            if isGraphic {
+                lines[currentLine].containsGraphics = true
+            }
+            currentColumn += 1
+        }
+
+        // Mirrors the core `setSeparatorColumns`.
+        func putSeparatorColumns() {
+            guard currentColumn != 0 else { return }
+            var count = expanded ? 2 : 1
+            while count > 0 && currentColumn < paperWidth {
+                putColumn(isGraphic: false)
+                count -= 1
+            }
+        }
 
         for byte in rawData {
             if byte == escape && !escapePending && graphicsRemaining == 0 {
@@ -48,10 +103,13 @@ package enum HP82240PaperTextDecoder {
                 switch byte {
                 case 255: // reset printer modes
                     ecma94 = false
+                    expanded = false
                 case 254: // self test: raster-only in this core, ignored here
                     break
-                case 253, 252: // expanded on / off: no effect on text
-                    break
+                case 253: // start expanded characters
+                    expanded = true
+                case 252: // return to normal-width characters
+                    expanded = false
                 case 251, 250: // underline on / off: no effect on text
                     break
                 case 249: // ECMA 94 character set
@@ -68,36 +126,52 @@ package enum HP82240PaperTextDecoder {
 
             if graphicsRemaining > 0 {
                 graphicsRemaining -= 1
+                putColumn(isGraphic: true)
                 continue
             }
 
             if byte == 0x04 || byte == 0x0A {
-                lines.append(current)
-                current = ""
+                advanceLine()
                 continue
             }
             if byte < 0x20 { // unprintable control code
                 continue
             }
 
+            ensureLine(currentLine)
             if byte < 0x7F {
-                current.append(Character(UnicodeScalar(byte)))
+                lines[currentLine].text.append(
+                    Character(UnicodeScalar(byte))
+                )
             } else {
                 let index = Int(byte) - 0x7F
                 if ecma94 && index == 2 { // x-bar (0x81)
-                    current.append("x")
-                    append(0x0304, to: &current)
+                    lines[currentLine].text.append("x")
+                    append(0x0304, to: &lines[currentLine].text)
                 } else {
-                    let codePoint = ecma94 ? ecma94Table[index] : roman8Table[index]
-                    append(codePoint, to: &current)
+                    let codePoint = ecma94
+                        ? ecma94Table[index]
+                        : roman8Table[index]
+                    append(codePoint, to: &lines[currentLine].text)
                 }
             }
+
+            putSeparatorColumns()
+            let glyphColumns = expanded
+                ? glyphColumnCount * 2
+                : glyphColumnCount
+            for _ in 0..<glyphColumns {
+                putColumn(isGraphic: false)
+            }
+            putSeparatorColumns()
         }
 
-        if !current.isEmpty {
-            lines.append(current)
+        return lines.map {
+            HP82240PaperLine(
+                text: $0.text,
+                containsGraphics: $0.containsGraphics
+            )
         }
-        return lines
     }
 
     private static func append(_ codePoint: UInt32, to line: inout String) {
