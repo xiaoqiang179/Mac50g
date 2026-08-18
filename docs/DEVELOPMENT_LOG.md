@@ -5395,3 +5395,45 @@ macOS keyCode：
 提交边界：
 
 - 属 Git 维护变更，使用独立 `chore(git):` 规约式提交，不混入打印机功能改动。
+
+## 2026-08-18 — 记录 0144 — 默认界面 LCD 拟真渲染（像素间隙与玻璃反光）
+
+目的：
+
+- 默认 AppKit 界面的 LCD 此前把 131×80 纯色块位图（背景 #B8C799 / 前景
+  #141F14）直接贴到 `layer.contents`，缺乏液晶屏的像素间隙、玻璃反光和凹陷感，
+  观感扁平、不拟真。
+- 参考 nonpareil-voyager-series 的 LCD 绘制思路（在绘制阶段逐单元填充 + 灰绿
+  配色 + 投影），为默认界面的 `LCDView` 增加拟真渲染，不改动内核 0/1 帧缓冲语义。
+
+修改文件：
+
+- 新增 `Sources/Mac50gHost/LCDAppearance.swift`：平台无关的纯值外观参数
+  （`LCDAppearance.hp50g` 灰绿配色、像素间隙比例、高光峰值）与玻璃反光强度纯函数
+  `LCDGlassHighlight.intensity(u:v:)`。
+- 修改 `Sources/Mac50g/LCDView.swift`：从「`layer.contents` 贴 131×80 纯色块位图」
+  改为 `draw(_:)` 内按 point 坐标绘制——先铺关态底色，再逐开态像素填充并在四周留
+  间隙，最后叠加斜向玻璃反光渐变与玻璃边缘内阴影。
+- 新增 `Tests/Mac50gHostTests/LCDAppearanceTests.swift`：7 项测试。
+
+决策：
+
+- 内核帧缓冲保持 0/1 语义不变，拟真只发生在宿主渲染层，符合「界面只消费不可变
+  帧缓冲快照」的架构边界。
+- 用 point 坐标绘制而非超采样位图，使像素间隙比例与窗口缩放/Retina 无关，并避免
+  `nearest` 放大的锯齿。
+- 纯参数与高光函数放进 `Mac50gHost`，便于单元测试锁定确定性行为；KML 皮肤路径
+  保持与 Emu48 一致的纯色块渲染，不叠加本项目高光（皮肤位图自带玻璃效果）。
+
+验证：
+
+- `swift build --disable-sandbox` 通过。
+- `swift test --disable-sandbox` 全量通过：244 项 XCTest 与 5 项 Swift Testing，
+  0 失败；新增 7 项 `LCDAppearanceTests` 全部通过。
+- 间隙、高光、内阴影与配色的最终视觉效果需用户构建运行后目视确认，属主观观感，
+  本记录不以像素数或帧 hash 推断。
+
+限制和下一步：
+
+- 灰阶仍按 `PROJECT_PLAN.md` 裁定不直接迁移，本次只提升单色内容的呈现质感。
+- 内阴影、高光与配色的具体数值可后续按用户反馈微调。

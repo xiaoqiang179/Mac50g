@@ -1,10 +1,12 @@
 import AppKit
+import Mac50gHost
 
 @MainActor
 final class LCDView: NSView {
     private let pixelWidth: Int
     private let pixelHeight: Int
     private var pixels: [UInt8]
+    private let palette = LCDAppearance.hp50g
 
     init(pixelWidth: Int, pixelHeight: Int) {
         self.pixelWidth = pixelWidth
@@ -12,11 +14,6 @@ final class LCDView: NSView {
         pixels = [UInt8](repeating: 0, count: pixelWidth * pixelHeight)
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.magnificationFilter = .nearest
-        layer?.contentsGravity = .resizeAspect
-        layer?.backgroundColor = CGColor(
-            red: 0.72, green: 0.78, blue: 0.60, alpha: 1
-        )
     }
 
     @available(*, unavailable)
@@ -30,68 +27,110 @@ final class LCDView: NSView {
         guard pixels.count == self.pixels.count else { return }
         guard pixels != self.pixels else { return }
         self.pixels = pixels
-        // Set layer contents directly — bypasses draw(_:) and the AppKit
-        // display cycle so the LCD updates immediately when new data arrives.
-        // Core Animation composites the CGImage on the GPU at the next vsync.
-        layer?.contents = Self.makeLCDImage(
-            pixels: pixels,
-            pixelWidth: pixelWidth,
-            pixelHeight: pixelHeight
-        )
+        needsDisplay = true
     }
 
-    /// Build a CGImage from the LCD pixel buffer.
-    ///
-    /// When used as `CALayer.contents`, Core Animation treats the first row
-    /// of image data as the bottom of the content.  `isGeometryFlipped` on
-    /// the layer then flips this vertically so that the bottom of the image
-    /// maps to the top of the view — matching our `isFlipped = true`
-    /// coordinate system where row 0 is at the top.  We therefore write
-    /// pixel row 0 into bitmap row 0; no manual reversal is needed.
-    private static func makeLCDImage(
-        pixels: [UInt8],
-        pixelWidth: Int,
-        pixelHeight: Int
-    ) -> CGImage? {
-        let bytesPerRow = pixelWidth * 4
-        var bitmap = [UInt8](repeating: 0, count: pixelHeight * bytesPerRow)
+    override func draw(_ dirtyRect: NSRect) {
+        guard bounds.width > 0, bounds.height > 0, !pixels.isEmpty else { return }
 
-        // LCD colours: background ≈ #B8C799, foreground ≈ #141F14
-        let bgR: UInt8 = 184; let bgG: UInt8 = 199; let bgB: UInt8 = 153
-        let fgR: UInt8 = 20;  let fgG: UInt8 = 31;  let fgB: UInt8 = 20
+        // 屏幕底色（关态像素与像素间隙共用）。
+        color(palette.background).setFill()
+        bounds.fill()
 
+        // 开态像素：四周留出间隙，露出底色，形成离散像素点的观感。
+        let cellWidth = bounds.width / CGFloat(pixelWidth)
+        let cellHeight = bounds.height / CGFloat(pixelHeight)
+        let insetX = cellWidth * CGFloat(palette.gapFraction) / 2
+        let insetY = cellHeight * CGFloat(palette.gapFraction) / 2
+
+        color(palette.foreground).setFill()
         for row in 0..<pixelHeight {
-            var offset = row * bytesPerRow
-            for col in 0..<pixelWidth {
-                if pixels[row * pixelWidth + col] != 0 {
-                    bitmap[offset]     = fgR
-                    bitmap[offset + 1] = fgG
-                    bitmap[offset + 2] = fgB
-                } else {
-                    bitmap[offset]     = bgR
-                    bitmap[offset + 1] = bgG
-                    bitmap[offset + 2] = bgB
-                }
-                bitmap[offset + 3] = 255
-                offset += 4
+            for column in 0..<pixelWidth
+            where pixels[row * pixelWidth + column] != 0 {
+                let rect = NSRect(
+                    x: CGFloat(column) * cellWidth + insetX,
+                    y: CGFloat(row) * cellHeight + insetY,
+                    width: cellWidth - insetX * 2,
+                    height: cellHeight - insetY * 2
+                )
+                rect.fill()
             }
         }
 
-        guard let provider = CGDataProvider(data: Data(bitmap) as CFData) else {
-            return nil
-        }
-        return CGImage(
-            width: pixelWidth,
-            height: pixelHeight,
-            bitsPerComponent: 8,
-            bitsPerPixel: 32,
-            bytesPerRow: bytesPerRow,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-            provider: provider,
-            decode: nil,
-            shouldInterpolate: false,
-            intent: .defaultIntent
+        drawGlassHighlight()
+        drawInnerShadow()
+    }
+
+    private func color(_ rgb: LCDAppearance.RGB, alpha: CGFloat = 1) -> NSColor {
+        NSColor(
+            srgbRed: CGFloat(rgb.red),
+            green: CGFloat(rgb.green),
+            blue: CGFloat(rgb.blue),
+            alpha: alpha
         )
+    }
+
+    /// 沿左上到右下叠加一层柔和的白色玻璃反光。
+    private func drawGlassHighlight() {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let colors = [
+            NSColor(calibratedWhite: 1, alpha: 0).cgColor,
+            NSColor(calibratedWhite: 1, alpha: CGFloat(palette.highlightAlpha)).cgColor,
+            NSColor(calibratedWhite: 1, alpha: 0).cgColor
+        ] as CFArray
+        guard let gradient = CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: colors,
+            locations: [0, 0.25, 1]
+        ) else { return }
+        context.drawLinearGradient(
+            gradient,
+            start: CGPoint(x: bounds.minX, y: bounds.minY),
+            end: CGPoint(x: bounds.maxX, y: bounds.maxY),
+            options: []
+        )
+    }
+
+    /// 玻璃边缘一圈向内的暗渐变，营造屏幕略微凹陷的观感。
+    private func drawInnerShadow() {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let edge: CGFloat = 5
+        let color = CGColor(red: 0, green: 0, blue: 0, alpha: 0.30)
+        guard let clearColor = color.copy(alpha: 0) else { return }
+
+        context.saveGState()
+        context.clip(to: bounds)
+
+        func edgeGradient(from start: CGPoint, to end: CGPoint) {
+            guard let gradient = CGGradient(
+                colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                colors: [color, clearColor] as CFArray,
+                locations: [0, 1]
+            ) else { return }
+            context.drawLinearGradient(gradient, start: start, end: end, options: [])
+        }
+
+        // 上边（flipped 坐标下 minY 为顶部）。
+        edgeGradient(
+            from: CGPoint(x: bounds.minX, y: bounds.minY),
+            to: CGPoint(x: bounds.minX, y: bounds.minY + edge)
+        )
+        // 下边。
+        edgeGradient(
+            from: CGPoint(x: bounds.minX, y: bounds.maxY),
+            to: CGPoint(x: bounds.minX, y: bounds.maxY - edge)
+        )
+        // 左边。
+        edgeGradient(
+            from: CGPoint(x: bounds.minX, y: bounds.minY),
+            to: CGPoint(x: bounds.minX + edge, y: bounds.minY)
+        )
+        // 右边。
+        edgeGradient(
+            from: CGPoint(x: bounds.maxX, y: bounds.minY),
+            to: CGPoint(x: bounds.maxX - edge, y: bounds.minY)
+        )
+
+        context.restoreGState()
     }
 }
