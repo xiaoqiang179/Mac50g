@@ -5583,3 +5583,38 @@ macOS keyCode：
 
 - 像素网格的最终观感仍需用户目视确认；若 4% 的边界仍影响小字清晰度，可进一步
   收紧至 2% 或完全取消。
+
+## 2026-08-24 — 记录 0149 — 增加默认 LCD 屏框内边距
+
+目的：
+
+- 根据用户截图反馈，拉开默认 LCD 黑色屏框与 131×80 有效显示区之间的距离，
+  避免像素内容贴近屏框。
+
+修改文件：
+
+- 修改 `Sources/Mac50gHost/LCDAppearance.swift`：新增纯值 `LCDBezelGeometry`，
+  集中定义 HP 50g 的 131×80 几何、24pt 有效显示区 inset，以及补偿 inset 后的
+  外框高度约束常量。
+- 修改 `Sources/Mac50g/CalculatorViewController.swift`：默认 LCD 屏框内边距从 12pt
+  提高到 24pt，并用 `height = width × 80/131 + constant` 补偿四周 inset，使实际
+  显示区而非外框保持 131:80。
+- 修改 `Tests/Mac50gHostTests/LCDAppearanceTests.swift`：新增 2 项测试，锁定 24pt
+  inset，并验证任意示例外框宽度下的内层显示区仍为 131:80。
+
+决策：
+
+- 只调整默认 AppKit 界面的屏框布局；不修改 LCD 像素、颜色、内核帧缓冲或
+  KML 皮肤中由脚本定义的显示位置。
+
+验证：
+
+- `swift test --disable-sandbox --filter LCDAppearanceTests` 通过：11 项，0 失败。
+- `swift test --disable-sandbox` 全量通过：259 项 XCTest 与 5 项 Swift Testing，
+  0 失败。
+- `./script/build_and_run.sh --verify` 通过：应用构建、启动及进程检查成功。
+
+限制和下一步：
+
+- 24pt 内边距的最终观感需在用户当前窗口尺寸下目视确认；如需更宽的屏框，
+  现可只调整 `LCDBezelGeometry.hp50g.contentInset`。
