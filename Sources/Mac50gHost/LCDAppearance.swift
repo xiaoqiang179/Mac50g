@@ -42,7 +42,7 @@ public struct LCDAppearance: Equatable, Sendable {
     public static let hp50g = LCDAppearance(
         background: RGB(red: 0.62, green: 0.67, blue: 0.54),
         foreground: RGB(red: 0.02, green: 0.05, blue: 0.03),
-        gapFraction: 0.15,
+        gapFraction: 0.04,
         highlightAlpha: 0.04
     )
 }

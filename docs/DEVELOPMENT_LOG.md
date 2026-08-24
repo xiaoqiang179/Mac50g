@@ -5551,3 +5551,35 @@ macOS keyCode：
 
 - 颜色的最终观感仍需在用户显示器上目视确认；若仍偏浅，可继续优先压低
   `foreground` 或关闭高光，无需改动显示逻辑。
+
+## 2026-08-24 — 记录 0148 — 缩小默认 LCD 像素间隙
+
+目的：
+
+- 根据用户进一步反馈，修复默认 LCD 因像素间隙过大导致笔画断裂、屏幕显得
+  不清楚的观感。
+
+修改文件：
+
+- 修改 `Sources/Mac50gHost/LCDAppearance.swift`：把 `LCDAppearance.hp50g.gapFraction`
+  从 `0.15` 降为 `0.04`；单个点亮像素的宽高覆盖由单元格的 85% 提高到 96%，
+  有效面积由约 72% 提高到约 92%。
+- 修改 `Tests/Mac50gHostTests/LCDAppearanceTests.swift`：把间隙参数的宽泛范围检查收紧为
+  `0 < gapFraction <= 0.05`，避免后续回退到明显割裂笔画的大间隙。
+
+决策：
+
+- 保留很细的 4% 像素边界以维持 LCD 质感，不改刚调整的深色配色、内核帧缓冲
+  或 KML 皮肤路径。
+
+验证：
+
+- `swift test --disable-sandbox --filter LCDAppearanceTests` 通过：9 项，0 失败。
+- `swift test --disable-sandbox` 全量通过：257 项 XCTest 与 5 项 Swift Testing，
+  0 失败。
+- `./script/build_and_run.sh --verify` 通过：应用构建、启动及进程检查成功。
+
+限制和下一步：
+
+- 像素网格的最终观感仍需用户目视确认；若 4% 的边界仍影响小字清晰度，可进一步
+  收紧至 2% 或完全取消。
