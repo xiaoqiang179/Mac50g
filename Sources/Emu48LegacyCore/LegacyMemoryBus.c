@@ -220,6 +220,17 @@ static size_t hpemu48_port2_index(DWORD address) {
     return address & (HPEmu48Port2NibbleCount - 1);
 }
 
+BOOL hpemu48_port0_write(const BYTE *source, DWORD nibbleOffset, UINT count) {
+    if (gPort0 == NULL || (count != 0 && source == NULL)) {
+        return FALSE;
+    }
+    for (UINT index = 0; index < count; ++index) {
+        gPort0[hpemu48_port0_index(nibbleOffset + index)] =
+            source[index] & 0x0F;
+    }
+    return TRUE;
+}
+
 static BYTE hpemu48_open_bus(DWORD address) {
     return (address & 1) != 0 ? 0x0E : 0x0D;
 }

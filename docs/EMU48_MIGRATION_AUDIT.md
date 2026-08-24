@@ -1,6 +1,6 @@
 # Emu48 功能迁移盘点
 
-最后更新：2026-08-15
+最后更新：2026-08-24
 
 ## 1. 盘点目的与口径
 
@@ -53,7 +53,7 @@ IO、Flash 或设备实现。待现有对照价值被原版轨迹和固定回归
 | Saturn CPU | 完整取指、解码、执行、周期和中断边界 | 原版完整分派已进入实际运行核心，真实 HP 50g ROM 可执行 | 已完成主体，不再重复重写 |
 | HP 50g MMU | ROM 银行、RAM、P0/P1/P2、BS、卡状态 | Q 型 ROM 视图、端口优先级、写保护、Bank-FF 和卡状态已接通 | 基本完成，需扩大差分测试 |
 | Flash | Intel ID/CFI、编程、缓冲写、擦除、锁和挂起 | I28F160 WSM 与 Flash window 已实现，Flash 内容进入存储快照 | 基本完成，仍缺完整 WSM 瞬态恢复 |
-| Timer 与中断 | Timer1/2、SRQ、WKE、关机、RTC | 确定性计数、中断、SHUTDOWN 和 Timer 唤醒已实现 | 部分完成 |
+| Timer 与中断 | Timer1/2、SRQ、WKE、关机、RTC | 确定性计数、中断、SHUTDOWN、Timer 唤醒、RTC 种入（含 10 分钟自动关机目标）与宿主睡眠/唤醒已实现；仍缺长时间时序测试 | 基本完成 |
 | LCD | main/menu、header、annunciator、对比度、灰阶 | 131×80 单色帧、d0 header、对比度和 6 个 annunciator 已输出 | 基本完成；灰阶为 Win32 GDI 时序呈现细节，不直接迁移 |
 | 键盘 | 矩阵、ON、鼠标、实体键、KML 映射 | HP 50g 51 键、Mac 键盘、鼠标、ON 唤醒和 KML 输入已接通 | 基本完成 |
 | KML | 皮肤资源、Include、Locale、脚本、缩放和宿主命令 | Q 型解析、绘制和输入主路径已通过 Calypso 2K/4K 验收 | 部分完成，宿主命令未全部接线 |
@@ -163,8 +163,14 @@ Envelope
   “已初始化内存恢复”，未覆盖“空 RAM + YES”场景。逐项对照 Emu48 参考（BUSCC/RPL/Timer/
   MMU/中断/cards_status）均一致，剩余卡住点需用 worker 真实运行路径进一步定位其等待的
   中断/条件。**临时规避：冷启动提示选 NO（快路径）。**
-- 监听 macOS system sleep/wake，暂停墙钟节流并在唤醒后重新建立时间基准。
-- 补 RTC/系统时间语义和长时间时序测试。
+- **已完成：** 监听 macOS `NSWorkspace.didWakeNotification`，唤醒后重种 RTC 并让 worker
+  重设墙钟节流基准（`pacingCycles`/`pacingHostStart`/`idleHostTime`），避免睡眠期间
+  累计的设备时间或时钟落后。
+- **已完成：** 移植 Emu48 `TIMER.C` 的 `SetHP48Time` 到 `LegacyRTC`，把主机本地墙钟种入
+  Port0 时钟块（13 时间 + 4 Kermit CRC + 13 自动关机 + 哨兵），使 `DATE`/`TIME`/`CLKADJ`
+  与 10 分钟自动关机获得有效时钟源；宿主在 ROM 加载、快照恢复、内存重置时种入。
+- 剩余：长时间时序测试（跨天/时区/夏令时/长时间漂移），以及真实 ROM 下 `DATE`/`TIME`
+  可见内容的目视验收。
 - **灰阶：不直接迁移。** 调查确认 Emu48 的灰阶是 Win32 GDI 呈现细节：`DIBPIXEL4` 对静态
   1 位显存做 4 帧时序累积 + 调色板映射，逐像素灰阶来自 ROM 按主机时间 VBL 计数器
   （`GetLineCounterGray` 的 QueryPerformanceCounter 时间基）抖动的结果，并非核心设备
