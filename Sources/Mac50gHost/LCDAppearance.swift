@@ -51,13 +51,25 @@ public struct LCDAppearance: Equatable, Sendable {
 public struct LCDBezelGeometry: Equatable, Sendable {
     public var pixelWidth: Int
     public var pixelHeight: Int
-    public var contentInset: Float
+    /// 黑色屏框到绿色 LCD 玻璃的距离。
+    public var bezelInset: Float
+    /// 绿色 LCD 玻璃内部到 131×80 像素内容的距离。
+    public var screenContentInset: Float
 
-    public init(pixelWidth: Int, pixelHeight: Int, contentInset: Float) {
-        precondition(pixelWidth > 0 && pixelHeight > 0 && contentInset >= 0)
+    public init(
+        pixelWidth: Int,
+        pixelHeight: Int,
+        bezelInset: Float,
+        screenContentInset: Float
+    ) {
+        precondition(
+            pixelWidth > 0 && pixelHeight > 0
+                && bezelInset >= 0 && screenContentInset >= 0
+        )
         self.pixelWidth = pixelWidth
         self.pixelHeight = pixelHeight
-        self.contentInset = contentInset
+        self.bezelInset = bezelInset
+        self.screenContentInset = screenContentInset
     }
 
     /// 有效显示区的高宽比，也是外框高度约束的 multiplier。
@@ -67,13 +79,14 @@ public struct LCDBezelGeometry: Equatable, Sendable {
 
     /// 补偿四周等宽 inset，使扣除 inset 后的内层仍保持原始像素宽高比。
     public var outerHeightConstant: Float {
-        2 * contentInset * (1 - outerHeightMultiplier)
+        2 * (bezelInset + screenContentInset) * (1 - outerHeightMultiplier)
     }
 
     public static let hp50g = LCDBezelGeometry(
         pixelWidth: 131,
         pixelHeight: 80,
-        contentInset: 24
+        bezelInset: 12,
+        screenContentInset: 8
     )
 }
 

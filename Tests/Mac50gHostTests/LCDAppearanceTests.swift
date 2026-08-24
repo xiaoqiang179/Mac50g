@@ -41,8 +41,10 @@ final class LCDAppearanceTests: XCTestCase {
         XCTAssertLessThanOrEqual(LCDAppearance.hp50g.highlightAlpha, 1)
     }
 
-    func testHP50gBezelUsesVisibleContentInset() {
-        XCTAssertEqual(LCDBezelGeometry.hp50g.contentInset, 24)
+    func testHP50gSeparatesBezelAndScreenContentInsets() {
+        let geometry = LCDBezelGeometry.hp50g
+        XCTAssertEqual(geometry.bezelInset, 12)
+        XCTAssertEqual(geometry.screenContentInset, 8)
     }
 
     func testBezelConstraintPreservesLCDContentAspectRatio() {
@@ -50,8 +52,9 @@ final class LCDAppearanceTests: XCTestCase {
         let outerWidth: Float = 1_098
         let outerHeight = outerWidth * geometry.outerHeightMultiplier
             + geometry.outerHeightConstant
-        let contentWidth = outerWidth - 2 * geometry.contentInset
-        let contentHeight = outerHeight - 2 * geometry.contentInset
+        let totalInset = geometry.bezelInset + geometry.screenContentInset
+        let contentWidth = outerWidth - 2 * totalInset
+        let contentHeight = outerHeight - 2 * totalInset
 
         XCTAssertEqual(
             contentWidth / contentHeight,

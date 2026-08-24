@@ -7,6 +7,7 @@ final class LCDView: NSView {
     private let pixelHeight: Int
     private var pixels: [UInt8]
     private let palette = LCDAppearance.hp50g
+    private let geometry = LCDBezelGeometry.hp50g
 
     init(pixelWidth: Int, pixelHeight: Int) {
         self.pixelWidth = pixelWidth
@@ -37,9 +38,14 @@ final class LCDView: NSView {
         color(palette.background).setFill()
         bounds.fill()
 
-        // 开态像素：四周留出间隙，露出底色，形成离散像素点的观感。
-        let cellWidth = bounds.width / CGFloat(pixelWidth)
-        let cellHeight = bounds.height / CGFloat(pixelHeight)
+        // 像素内容在绿色 LCD 玻璃内部再缩进，避免文字和菜单贴边。
+        let contentInset = CGFloat(geometry.screenContentInset)
+        let pixelBounds = bounds.insetBy(dx: contentInset, dy: contentInset)
+        guard pixelBounds.width > 0, pixelBounds.height > 0 else { return }
+
+        // 开态像素：四周留出细微像素间隙，露出底色。
+        let cellWidth = pixelBounds.width / CGFloat(pixelWidth)
+        let cellHeight = pixelBounds.height / CGFloat(pixelHeight)
         let insetX = cellWidth * CGFloat(palette.gapFraction) / 2
         let insetY = cellHeight * CGFloat(palette.gapFraction) / 2
 
@@ -48,8 +54,8 @@ final class LCDView: NSView {
             for column in 0..<pixelWidth
             where pixels[row * pixelWidth + column] != 0 {
                 let rect = NSRect(
-                    x: CGFloat(column) * cellWidth + insetX,
-                    y: CGFloat(row) * cellHeight + insetY,
+                    x: pixelBounds.minX + CGFloat(column) * cellWidth + insetX,
+                    y: pixelBounds.minY + CGFloat(row) * cellHeight + insetY,
                     width: cellWidth - insetX * 2,
                     height: cellHeight - insetY * 2
                 )
