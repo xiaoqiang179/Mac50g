@@ -37,13 +37,13 @@ public struct LCDAppearance: Equatable, Sendable {
         self.highlightAlpha = highlightAlpha
     }
 
-    /// 接近真实 HP 50g 灰绿色 STN 液晶观感：低饱和灰绿底、深灰绿偏蓝黑的
-    /// 开态像素、轻微像素间隙与柔和玻璃反光。
+    /// 接近真实 HP 50g 灰绿色 STN 液晶观感：偏暗的低饱和灰绿底、近黑墨绿的
+    /// 开态像素、轻微像素间隙与克制的玻璃反光。
     public static let hp50g = LCDAppearance(
-        background: RGB(red: 0.71, green: 0.74, blue: 0.66),
-        foreground: RGB(red: 0.09, green: 0.13, blue: 0.11),
+        background: RGB(red: 0.62, green: 0.67, blue: 0.54),
+        foreground: RGB(red: 0.02, green: 0.05, blue: 0.03),
         gapFraction: 0.15,
-        highlightAlpha: 0.08
+        highlightAlpha: 0.04
     )
 }
 

@@ -16,10 +16,19 @@ final class LCDAppearanceTests: XCTestCase {
 
     func testBackgroundIsBrighterThanForeground() {
         let palette = LCDAppearance.hp50g
-        func luminance(_ color: LCDAppearance.RGB) -> Float {
-            (color.red + color.green + color.blue) / 3
-        }
         XCTAssertGreaterThan(luminance(palette.background), luminance(palette.foreground))
+    }
+
+    func testLitPixelsRemainNearBlackAfterPaletteTuning() {
+        XCTAssertLessThan(luminance(LCDAppearance.hp50g.foreground), 0.05)
+    }
+
+    func testPaletteKeepsStrongPixelContrast() {
+        let palette = LCDAppearance.hp50g
+        XCTAssertGreaterThan(
+            luminance(palette.background) - luminance(palette.foreground),
+            0.5
+        )
     }
 
     func testGapFractionIsInRange() {
@@ -70,5 +79,9 @@ final class LCDAppearanceTests: XCTestCase {
             XCTAssertLessThanOrEqual(intensity, previous)
             previous = intensity
         }
+    }
+
+    private func luminance(_ color: LCDAppearance.RGB) -> Float {
+        (color.red + color.green + color.blue) / 3
     }
 }

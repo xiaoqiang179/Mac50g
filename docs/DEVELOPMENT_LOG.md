@@ -5517,3 +5517,37 @@ macOS keyCode：
 - 睡眠/唤醒与真实 ROM 下 `DATE`/`TIME`、自动关机的可见行为需人工目视验收。
 - 剩余：长时间时序测试（跨天/时区/夏令时/长时间漂移）。
 - 内阴影、高光与配色的具体数值可后续按用户反馈微调。
+
+## 2026-08-24 — 记录 0147 — 压暗默认 LCD 配色并增强点亮像素对比
+
+目的：
+
+- 根据用户对“屏幕颜色太浅，尤其是点亮像素”的反馈，压低默认 AppKit
+  LCD 的整体明度，使开态像素更接近真实 STN 屏的近黑墨绿。
+
+修改文件：
+
+- 修改 `Sources/Mac50gHost/LCDAppearance.swift`：
+  - 底色从 `(0.71, 0.74, 0.66)` 压暗为 `(0.62, 0.67, 0.54)`。
+  - 开态像素从 `(0.09, 0.13, 0.11)` 改为近黑墨绿 `(0.02, 0.05, 0.03)`。
+  - 玻璃高光峰值从 `0.08` 降为 `0.04`，避免白色叠加再次抬亮点亮像素。
+- 修改 `Tests/Mac50gHostTests/LCDAppearanceTests.swift`：新增 2 项配色约束，锁定开态
+  像素保持近黑，且与底色保持足够亮度差。
+
+决策：
+
+- 仅调整 `LCDAppearance.hp50g` 外观参数，不改内核 0/1 帧缓冲、像素间隙或 KML
+  皮肤渲染路径。
+
+验证：
+
+- `swift test --disable-sandbox --filter LCDAppearanceTests` 通过：9 项，0 失败。
+- `swift test --disable-sandbox` 全量通过：257 项 XCTest 与 5 项 Swift Testing，
+  0 失败。
+- `./script/build_and_run.sh --verify` 通过：SwiftPM AppKit 应用构建成功，启动后进程
+  存在性检查通过。
+
+限制和下一步：
+
+- 颜色的最终观感仍需在用户显示器上目视确认；若仍偏浅，可继续优先压低
+  `foreground` 或关闭高光，无需改动显示逻辑。
