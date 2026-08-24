@@ -31,9 +31,9 @@ final class LCDAppearanceTests: XCTestCase {
         )
     }
 
-    func testGapFractionIsInRange() {
+    func testGapFractionKeepsPixelsNearlyFullCell() {
         XCTAssertGreaterThan(LCDAppearance.hp50g.gapFraction, 0)
-        XCTAssertLessThan(LCDAppearance.hp50g.gapFraction, 0.5)
+        XCTAssertLessThanOrEqual(LCDAppearance.hp50g.gapFraction, 0.05)
     }
 
     func testHighlightAlphaIsInRange() {
