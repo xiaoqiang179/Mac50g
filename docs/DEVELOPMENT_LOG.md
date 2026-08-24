@@ -5655,3 +5655,46 @@ macOS keyCode：
 
 - 8pt 屏内留白的最终观感需用户目视确认；后续只需调整
   `LCDBezelGeometry.hp50g.screenContentInset`。
+
+## 2026-08-25 — 记录 0151 — 避免恢复态 RTC 直写触发卡数据警告
+
+目的：
+
+- 修复应用恢复精确机器快照后，第一次按键唤醒显示 `Invalid Card Data` 的问题。
+- 保留全新内存与明确重置时的 RTC 初始化，同时不破坏已保存的 CPU、设备与 RAM
+  一致性。
+
+诊断：
+
+- `EmulatorSession` 在恢复完整机器快照后仍立即调用 `seedRealTimeClock()`；该调用绕过
+  CPU/MMU，直接改写 Port0 `0x58...0x76` 的 31 个 nibble 时钟块。
+- 快照保存了与原 Port0 内容对应的 CPU、IO、Timer 和内存状态。恢复后带外修改 RAM，
+  会在休眠机器第一次按键唤醒、ROM 重新校验内存/卡区时显示
+  `Invalid Card Data`；ROM 随后可继续运行，所以表面上不影响使用。
+- 系统唤醒回调也调用同一同步 RTC 写入；除一致性风险外，运行中的 worker 串行队列
+  不适合由主线程同步插入该操作。
+
+实现：
+
+- 新增 `RTCSeedContext` 纯值策略：仅 `freshMemory` 与 `machineReset` 允许写 Port0；
+  `restoredMachineState` 与 `hostWake` 明确禁止带外写入。
+- ROM 加载只在没有恢复快照时种入 RTC；恢复成功时保留快照中的时钟块与整机状态。
+- macOS 唤醒只递增 generation，让 worker 重设墙钟节流基准，不再同步改写 Port0；
+  明确重置内存仍保持 RTC 种入。
+
+验证：
+
+- 新增 `Mac50gWallClockTests` 策略回归，锁定四种生命周期场景的 Port0 写入边界。
+- `swift test --disable-sandbox --filter Mac50gWallClockTests` 通过：4 项，0 失败。
+- `swift test --disable-sandbox` 全量通过：260 项 XCTest 与 5 项 Swift Testing，
+  0 失败。
+- `./script/build_and_run.sh --verify` 通过：SwiftPM AppKit 应用构建并成功启动。
+- 把正式机器状态复制到隔离的 `/tmp` Application Support 后，以
+  `--debug-use-state --debug-key one` 恢复并注入首次按键；250ms 后的真实 LCD dump
+  直接显示 HOME，数字 `1` 已入栈，未出现 `Invalid Card Data`，且原始正式状态文件
+  未被该验证修改。
+
+限制和下一步：
+
+- 恢复快照后不再用主机墙钟覆盖 RPL 时钟块，因此应用未运行期间的墙钟补偿需后续以
+  不破坏快照一致性的 Timer/状态迁移方案实现，不能再次直接写恢复后的 Port0。

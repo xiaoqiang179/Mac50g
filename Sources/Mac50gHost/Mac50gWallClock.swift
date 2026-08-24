@@ -1,5 +1,23 @@
 import Foundation
 
+/// RTC 种入会直接改写 Port0，因此只能用于尚未开始执行的全新机器内存。
+/// 精确快照与宿主唤醒都必须保留已恢复的 RAM/CPU 一致性，不能带外改写。
+public enum RTCSeedContext: Sendable {
+    case freshMemory
+    case machineReset
+    case restoredMachineState
+    case hostWake
+
+    public var shouldWritePort0: Bool {
+        switch self {
+        case .freshMemory, .machineReset:
+            true
+        case .restoredMachineState, .hostWake:
+            false
+        }
+    }
+}
+
 /// 主机本地墙钟的拆分分量，用于把当前时间注入核心 RTC 种子。纯值、平台无关，
 /// 供 `EmulatorSession` 使用并可单元测试（固定 `Calendar`/`TimeZone` 避免抖动）。
 public struct WallClockComponents: Equatable, Sendable {

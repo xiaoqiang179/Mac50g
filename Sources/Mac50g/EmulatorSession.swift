@@ -304,12 +304,25 @@ final class EmulatorSession {
             }
         }
 
-        worker.seedRealTimeClock()
+        let rtcContext: RTCSeedContext = restoredState
+            ? .restoredMachineState
+            : .freshMemory
+        seedRealTimeClock(for: rtcContext)
 
         let nibbleCount = data.count * 2
         let stateText = restoredState ? "stored memory restored" : "fresh memory"
         scheduleAutosave()
         return "Loaded \(data.count) packed bytes / \(nibbleCount) ROM nibbles · \(stateText)"
+    }
+
+    private func seedRealTimeClock(for context: RTCSeedContext) {
+        guard context.shouldWritePort0 else {
+            emulatorLogger.info(
+                "rtc seed skipped to preserve restored machine state"
+            )
+            return
+        }
+        worker.seedRealTimeClock()
     }
 
     private func scheduleAutosave() {
@@ -368,7 +381,7 @@ final class EmulatorSession {
             throw SessionError.legacyCoreFailure(status)
         }
 
-        worker.seedRealTimeClock()
+        seedRealTimeClock(for: .machineReset)
 
         let nibbleCount = loadedROMData.count * 2
         emulatorLogger.info(
@@ -615,11 +628,12 @@ private final class Emu48Worker: @unchecked Sendable {
         }
     }
 
-    /// 宿主系统唤醒后调用：立即重种 RTC，并让运行循环重设墙钟节流基准。
+    /// 宿主系统唤醒后调用：保持精确快照/RAM 不变，只让运行循环重设墙钟节流基准。
+    /// RTC 直写只允许发生在 fresh/reset 内存；这里带外改写 Port0 会让休眠中的 ROM
+    /// 在第一次按键唤醒后把恢复点误判为损坏的卡数据。
     func handleHostWake() {
-        seedRealTimeClock()
         stateLock.withLock { hostWakeGeneration &+= 1 }
-        emulatorLogger.info("host system wake; rtc reseeded")
+        emulatorLogger.info("host system wake; pacing rebase requested")
     }
 
     func start(

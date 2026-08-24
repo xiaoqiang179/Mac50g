@@ -2,6 +2,12 @@ import XCTest
 @testable import Mac50gHost
 
 final class Mac50gWallClockTests: XCTestCase {
+    func testRTCSeedPolicyOnlyWritesFreshOrResetMemory() {
+        XCTAssertTrue(RTCSeedContext.freshMemory.shouldWritePort0)
+        XCTAssertTrue(RTCSeedContext.machineReset.shouldWritePort0)
+        XCTAssertFalse(RTCSeedContext.restoredMachineState.shouldWritePort0)
+        XCTAssertFalse(RTCSeedContext.hostWake.shouldWritePort0)
+    }
 
     private func utcCalendar() -> Calendar {
         var calendar = Calendar(identifier: .gregorian)
