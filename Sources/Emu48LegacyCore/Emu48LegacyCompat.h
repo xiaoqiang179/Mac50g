@@ -45,6 +45,7 @@ enum MMUMAP { M_IO, M_ROM, M_RAM, M_P1, M_P2, M_BS, M_D0 };
 void Npeek(BYTE *destination, DWORD address, UINT count);
 void Nread(BYTE *destination, DWORD address, UINT count);
 void Nwrite(BYTE *source, DWORD address, UINT count);
+BOOL hpemu48_port0_write(const BYTE *source, DWORD nibbleOffset, UINT count);
 void IOBit(DWORD address, BYTE bit, BOOL set);
 void Config(void);
 void Uncnfg(void);

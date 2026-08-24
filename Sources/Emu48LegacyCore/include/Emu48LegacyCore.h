@@ -200,6 +200,16 @@ typedef struct HPEmu48LegacyTimerState {
     uint8_t reserved[2];
 } HPEmu48LegacyTimerState;
 
+typedef struct HPEmu48LegacyWallClock {
+    uint32_t year;
+    uint8_t month;
+    uint8_t day;
+    uint8_t hour;
+    uint8_t minute;
+    uint8_t second;
+    uint16_t millisecond;
+} HPEmu48LegacyWallClock;
+
 typedef struct HPEmu48LegacyDisplayState {
     uint32_t headerAddress;
     uint32_t headerOffset;
@@ -278,6 +288,9 @@ void hpemu48_legacy_copy_net_transport_state(
     HPEmu48LegacyNetTransportState *state
 );
 void hpemu48_legacy_copy_timer_state(HPEmu48LegacyTimerState *state);
+HPEmu48LegacyStatus hpemu48_legacy_rtc_write_time(
+    const HPEmu48LegacyWallClock *clock
+);
 HPEmu48LegacyStatus hpemu48_legacy_copy_lcd_frame(
     uint8_t *pixels,
     size_t capacity,

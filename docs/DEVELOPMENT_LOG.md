@@ -5436,4 +5436,84 @@ macOS keyCode：
 限制和下一步：
 
 - 灰阶仍按 `PROJECT_PLAN.md` 裁定不直接迁移，本次只提升单色内容的呈现质感。
+
+## 2026-08-24 — 记录 0145 — 移植 Emu48 SetHP48Time 实时时钟种入
+
+目的：
+
+- 补上 Timer 域唯一完全缺失的 RTC：参考 `TIMER.C` 的 `SetHP48Time` 在每次进入 SM_RUN
+  时把主机本地墙钟换算成 31 个 nibble 时钟块写入 `Port0 + RPLTIME`（Q 型偏移 `0x58`，
+  即 HP 总线地址 `0x80058`），使 RPL 的 `DATE`/`TIME`/`CLKADJ` 与 10 分钟自动关机获得
+  有效时钟源。BUSCC `0x11`(gettime)/`0x12`(settime) 在移植核心已与参考一致（落回 ROM
+  普通例程），无需改动。
+
+修改文件：
+
+- 新增 `Sources/Emu48LegacyCore/LegacyRTC.c`：移植 `SetHP48Time` 主体——Erlang BIF
+  “公元 0 年起天数”日历换算、8192 ticks/s 时间刻度、`Chipset.t2` 加成、Kermit `UpCRC`
+  （`(crc>>4) ^ (((crc^nib)&0xF)*0x1081)`）、`OFF_TIME = 10*60*8192`，组装
+  [13 时间 + 4 CRC + 13 自动关机 + 1 哨兵 0xF] 共 31 nibble。
+- 修改 `include/Emu48LegacyCore.h`：新增 `HPEmu48LegacyWallClock` 与
+  `hpemu48_legacy_rtc_write_time`。
+- 修改 `Emu48LegacyCompat.h` / `LegacyMemoryBus.c`：新增 `hpemu48_port0_write`
+  直写访问器（`gPort0` 为 NULL 返回 FALSE，写入按 `&0x0F`）。
+- 修改 `NOTICE.md`：补充 TIMER.C `SetHP48Time` 迁移归属。
+
+决策：
+
+- 时间源在宿主、换算在核心：核心不调用任何 OS 时间 API，保持确定性可测；宿主传入拆解
+  后的本地墙钟。
+- 直接写 Port0 裸缓冲而非走 MMU `Nwrite`：种时间点（ROM 刚加载）P0 可能尚未由 ROM 配置，
+  参考同样用裸指针。
+- 轻校验：`NULL`/字段越界返回 `InvalidArgument`，未加载 ROM 返回 `ROMNotLoaded`。
+
+验证：
+
+- 新增 `Tests/Emu48LegacyCoreTests/LegacyRTCTests.swift` 8 项，全部通过：1970-01-01
+  金丝雀 nibble、块布局与哨兵、CRC 与 Kermit 公式一致、自动关机 = 时间 + 10 分钟、
+  日历边界（相邻 1 天、闰年 2 天/非闰 1 天）、`Chipset.t2` 加成、确定性与参数校验。
+
+限制和下一步：
+
+- 真实 ROM 下 `DATE`/`TIME` 的可见内容目视验收尚未完成（属人工验收）。
+
+## 2026-08-24 — 记录 0146 — 接入 RTC 种入与系统睡眠唤醒
+
+目的：
+
+- 把上一记录的 RTC 核心接入宿主运行路径，并监听 macOS 睡眠/唤醒，避免唤醒后墙钟节流
+  基准漂移或时钟落后。
+
+修改文件：
+
+- 新增 `Sources/Mac50gHost/Mac50gWallClock.swift`：纯值助手把 `Date` + `Calendar` 拆成
+  年/月/日/时/分/秒/毫秒。
+- 修改 `Sources/Mac50g/EmulatorSession.swift`：`Emu48Worker` 增加 `seedRealTimeClock()`
+  （队列内用 `Calendar.current`/`Date()` 构建 `HPEmu48LegacyWallClock` 并调
+  `hpemu48_legacy_rtc_write_time`）；在 `loadPackedROM`（load→可选 restore 后）与
+  `resetMachineMemory`（fresh load 后）各种一次。
+- 增加 `handleHostWake()` 与 `hostWakeGeneration`：`EmulatorSession.init` 注册
+  `NSWorkspace.didWakeNotification`，唤醒时立即重种 RTC 并递增 generation；
+  `run(token:publish:)` 每轮比较 generation，变化时重设 `pacingCycles`/`pacingHostStart`/
+  `idleHostTime`/`idleCycleFraction`，避免 `systemUptime` 与真实墙钟在睡眠期间的差异
+  造成追补爆发或时钟落后。
+
+决策：
+
+- 用 `Calendar.current` 本地时间，对齐参考 `GetLocalTime` 语义。
+- 种子时机对齐 Emu48（ROM 加载/快照恢复/内存重置各一次），并在宿主唤醒后额外种一次
+  （对 Emu48 的刻意增强）；不做周期性刷新（ROM 靠 Timer1 自维护时钟，速度倍率漂移属
+  Emu48 同源行为）。
+
+验证：
+
+- 新增 `Tests/Mac50gHostTests/Mac50gWallClockTests.swift` 3 项，全部通过（固定 UTC 日历
+  与固定时区，含毫秒取整与时区偏移）。
+- `swift build --disable-sandbox` 通过；`swift test --disable-sandbox` 全量通过：
+  255 项 XCTest 与 5 项 Swift Testing，0 失败（新增 11 项 RTC/时间测试）。
+
+限制和下一步：
+
+- 睡眠/唤醒与真实 ROM 下 `DATE`/`TIME`、自动关机的可见行为需人工目视验收。
+- 剩余：长时间时序测试（跨天/时区/夏令时/长时间漂移）。
 - 内阴影、高光与配色的具体数值可后续按用户反馈微调。

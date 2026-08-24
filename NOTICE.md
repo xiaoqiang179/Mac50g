@@ -18,9 +18,10 @@ Gießelink 的 Emu48 `REDEYE.C` 迁移红外打印帧解码和纠错，并增加
 `HP82240Core` 按 Christoph Gießelink 的 HP82240B `Data.cpp`、`Graph.cpp` 和
 `GraphFont.cpp` 机械迁移 HP82240B 字节协议、166 列纸带行为及 Roman-8/ECMA-94
 字模，移除 MFC、GDI、线程、网络和文件系统依赖；
-`LegacyMemoryBus`、`LegacyTimerIO` 和 `LegacyPlatformProbe` 按 Emu48 的 MMU、
-Timer、键盘、声音及设备行为重写并加入项目宿主 ABI。Swift KML 解析、运行时和
-AppKit 皮肤视图复用 Emu48 KML 语义。
+`LegacyMemoryBus`、`LegacyTimerIO`、`LegacyRTC` 和 `LegacyPlatformProbe` 按
+Emu48 的 MMU、Timer（含 `TIMER.C` 的 `SetHP48Time` 实时时钟种入与 10 分钟自动
+关机目标）、键盘、声音及设备行为重写并加入项目宿主 ABI。Swift KML 解析、运行时
+和 AppKit 皮肤视图复用 Emu48 KML 语义。
 源码冻结、只供测试 target 使用的 `HPEmuCore` 是早期 Emu48 行为对照实现，不进入
 应用二进制，也不得继续增加 CPU、MMU 或设备功能。
 

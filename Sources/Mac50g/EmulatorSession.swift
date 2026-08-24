@@ -1,3 +1,4 @@
+import AppKit
 import Emu48LegacyCore
 import Foundation
 import Mac50gHost
@@ -218,6 +219,15 @@ final class EmulatorSession {
                 )
             }
         }
+
+        let wakeWorker = worker
+        _ = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            wakeWorker.handleHostWake()
+        }
     }
 
     deinit {
@@ -294,6 +304,8 @@ final class EmulatorSession {
             }
         }
 
+        worker.seedRealTimeClock()
+
         let nibbleCount = data.count * 2
         let stateText = restoredState ? "stored memory restored" : "fresh memory"
         scheduleAutosave()
@@ -355,6 +367,8 @@ final class EmulatorSession {
         guard status == HPEmu48LegacyStatusOK else {
             throw SessionError.legacyCoreFailure(status)
         }
+
+        worker.seedRealTimeClock()
 
         let nibbleCount = loadedROMData.count * 2
         emulatorLogger.info(
@@ -497,6 +511,7 @@ private final class Emu48Worker: @unchecked Sendable {
     private var lastLCDDisplayOn = false
     private var lastAnnunciators: UInt8 = 0
     private var speedMultiplier: Double = 1.0
+    private var hostWakeGeneration: UInt64 = 0
     private var printerPublisher:
         (@Sendable (HP82240PrinterSnapshot) -> Void)?
     private var lastPrinterPublicationKey: PrinterPublicationKey?
@@ -573,6 +588,38 @@ private final class Emu48Worker: @unchecked Sendable {
                 )
             }
         }
+    }
+
+    /// 用主机本地墙钟种入核心 RTC（Port0 时钟块）。在核心队列内执行。
+    func seedRealTimeClock() {
+        performSynchronously {
+            let components = WallClockComponents(
+                date: Date(),
+                calendar: Calendar.current
+            )
+            var clock = HPEmu48LegacyWallClock(
+                year: UInt32(components.year),
+                month: UInt8(components.month),
+                day: UInt8(components.day),
+                hour: UInt8(components.hour),
+                minute: UInt8(components.minute),
+                second: UInt8(components.second),
+                millisecond: UInt16(components.millisecond)
+            )
+            let status = hpemu48_legacy_rtc_write_time(&clock)
+            if status != HPEmu48LegacyStatusOK {
+                emulatorLogger.error(
+                    "rtc seed failed status=\(status.rawValue, privacy: .public)"
+                )
+            }
+        }
+    }
+
+    /// 宿主系统唤醒后调用：立即重种 RTC，并让运行循环重设墙钟节流基准。
+    func handleHostWake() {
+        seedRealTimeClock()
+        stateLock.withLock { hostWakeGeneration &+= 1 }
+        emulatorLogger.info("host system wake; rtc reseeded")
     }
 
     func start(
@@ -730,12 +777,23 @@ private final class Emu48Worker: @unchecked Sendable {
         var idleCycleFraction = 0.0
         var diagnostics = RuntimeDiagnostics(startTime: pacingHostStart)
         var multiplier = stateLock.withLock { speedMultiplier }
+        var lastHostWakeGeneration = stateLock.withLock { hostWakeGeneration }
 
         emulatorLogger.info(
             "core start pc=0x\(String(state.programCounter, radix: 16, uppercase: true), privacy: .public) cycles=\(state.cycles, privacy: .public) shutdown=\(sleeping, privacy: .public)"
         )
 
         while isActive(token) {
+            let currentWakeGeneration = stateLock.withLock { self.hostWakeGeneration }
+            if currentWakeGeneration != lastHostWakeGeneration {
+                lastHostWakeGeneration = currentWakeGeneration
+                let now = ProcessInfo.processInfo.systemUptime
+                pacingCycles = state.cycles
+                pacingHostStart = now
+                idleHostTime = now
+                idleCycleFraction = 0
+                emulatorLogger.info("host wake; pacing rebased")
+            }
             processPrinterPipeline()
             processMachineExport()
             drainKeyboardInput(at: ProcessInfo.processInfo.systemUptime)
