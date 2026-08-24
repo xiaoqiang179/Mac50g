@@ -5614,7 +5614,44 @@ macOS keyCode：
   0 失败。
 - `./script/build_and_run.sh --verify` 通过：应用构建、启动及进程检查成功。
 
+后续更正：
+
+- 本记录把 24pt 用在黑色屏框的实现后由记录 0150 撤回；用户要求的是绿色
+  LCD 屏幕内部的像素内容留白。旧 `contentInset` 属性已拆分，不应再按本记录调整。
+
+## 2026-08-25 — 记录 0150 — 更正为 LCD 屏幕内部内边距
+
+目的：
+
+- 更正记录 0149 对用户意图的误解：用户要求的是绿色 LCD 屏幕内部与 131×80
+  像素内容之间的留白，而非加宽黑色屏框。
+
+修改文件：
+
+- 修改 `Sources/Mac50gHost/LCDAppearance.swift`：把单一 `contentInset` 拆分为
+  `bezelInset` 与 `screenContentInset`；黑色屏框间距恢复为 12pt，绿色 LCD
+  屏幕内部新增 8pt 像素内容内边距。外框高度公式同时补偿两层 inset。
+- 修改 `Sources/Mac50g/CalculatorViewController.swift`：只用 `bezelInset` 约束黑色屏框
+  到绿色 LCD 视图的距离，撤回上一记录加宽黑框的效果。
+- 修改 `Sources/Mac50g/LCDView.swift`：先铺满绿色屏幕底色，再将真实帧缓冲像素
+  绘制到四周内缩 8pt 的 `pixelBounds`，使顶部文字、左侧栈内容、右边界和底部
+  菜单都与屏幕边缘保持绿色留白。
+- 修改 `Tests/Mac50gHostTests/LCDAppearanceTests.swift`：锁定 12pt 屏框间距与 8pt
+  屏内留白，并验证扣除两层 inset 后的像素内容仍为 131:80。
+
+决策：
+
+- 屏内留白只影响默认 AppKit `LCDView` 的绘制矩形；不修改帧缓冲、像素值、配色、
+  像素间隙或 KML 皮肤定义的 LCD 坐标。
+
+验证：
+
+- `swift test --disable-sandbox --filter LCDAppearanceTests` 通过：11 项，0 失败。
+- `swift test --disable-sandbox` 全量通过：259 项 XCTest 与 5 项 Swift Testing，
+  0 失败。
+- `./script/build_and_run.sh --verify` 通过：应用构建、启动及进程检查成功。
+
 限制和下一步：
 
-- 24pt 内边距的最终观感需在用户当前窗口尺寸下目视确认；如需更宽的屏框，
-  现可只调整 `LCDBezelGeometry.hp50g.contentInset`。
+- 8pt 屏内留白的最终观感需用户目视确认；后续只需调整
+  `LCDBezelGeometry.hp50g.screenContentInset`。

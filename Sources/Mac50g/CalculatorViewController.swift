@@ -27,7 +27,7 @@ final class CalculatorViewController: NSViewController {
 
     override func loadView() {
         let lcdGeometry = LCDBezelGeometry.hp50g
-        let lcdContentInset = CGFloat(lcdGeometry.contentInset)
+        let lcdBezelInset = CGFloat(lcdGeometry.bezelInset)
         let rootView = CalculatorKeyboardView()
         rootView.onKeyChange = { [weak self] key, pressed in
             self?.session.setKey(key, pressed: pressed)
@@ -59,8 +59,8 @@ final class CalculatorViewController: NSViewController {
         lcdBezel.borderColor = NSColor(calibratedWhite: 0.08, alpha: 1)
         lcdBezel.fillColor = NSColor(calibratedWhite: 0.10, alpha: 1)
         lcdBezel.contentViewMargins = NSSize(
-            width: lcdContentInset,
-            height: lcdContentInset
+            width: lcdBezelInset,
+            height: lcdBezelInset
         )
         lcdBezel.addSubview(lcdView)
 
@@ -103,19 +103,19 @@ final class CalculatorViewController: NSViewController {
             ),
             lcdView.leadingAnchor.constraint(
                 equalTo: lcdBezel.leadingAnchor,
-                constant: lcdContentInset
+                constant: lcdBezelInset
             ),
             lcdView.trailingAnchor.constraint(
                 equalTo: lcdBezel.trailingAnchor,
-                constant: -lcdContentInset
+                constant: -lcdBezelInset
             ),
             lcdView.topAnchor.constraint(
                 equalTo: lcdBezel.topAnchor,
-                constant: lcdContentInset
+                constant: lcdBezelInset
             ),
             lcdView.bottomAnchor.constraint(
                 equalTo: lcdBezel.bottomAnchor,
-                constant: -lcdContentInset
+                constant: -lcdBezelInset
             ),
 
             keyboardPanel.widthAnchor.constraint(equalTo: stack.widthAnchor),
