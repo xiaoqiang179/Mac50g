@@ -47,6 +47,36 @@ public struct LCDAppearance: Equatable, Sendable {
     )
 }
 
+/// LCD 有效显示区与外层屏框的几何参数。
+public struct LCDBezelGeometry: Equatable, Sendable {
+    public var pixelWidth: Int
+    public var pixelHeight: Int
+    public var contentInset: Float
+
+    public init(pixelWidth: Int, pixelHeight: Int, contentInset: Float) {
+        precondition(pixelWidth > 0 && pixelHeight > 0 && contentInset >= 0)
+        self.pixelWidth = pixelWidth
+        self.pixelHeight = pixelHeight
+        self.contentInset = contentInset
+    }
+
+    /// 有效显示区的高宽比，也是外框高度约束的 multiplier。
+    public var outerHeightMultiplier: Float {
+        Float(pixelHeight) / Float(pixelWidth)
+    }
+
+    /// 补偿四周等宽 inset，使扣除 inset 后的内层仍保持原始像素宽高比。
+    public var outerHeightConstant: Float {
+        2 * contentInset * (1 - outerHeightMultiplier)
+    }
+
+    public static let hp50g = LCDBezelGeometry(
+        pixelWidth: 131,
+        pixelHeight: 80,
+        contentInset: 24
+    )
+}
+
 /// 玻璃反光高光强度的纯函数。
 public enum LCDGlassHighlight {
     /// 归一化坐标 (u, v) ∈ [0,1]×[0,1] 处的高光强度，返回 0~1。

@@ -26,6 +26,8 @@ final class CalculatorViewController: NSViewController {
     }
 
     override func loadView() {
+        let lcdGeometry = LCDBezelGeometry.hp50g
+        let lcdContentInset = CGFloat(lcdGeometry.contentInset)
         let rootView = CalculatorKeyboardView()
         rootView.onKeyChange = { [weak self] key, pressed in
             self?.session.setKey(key, pressed: pressed)
@@ -56,7 +58,10 @@ final class CalculatorViewController: NSViewController {
         lcdBezel.borderWidth = 4
         lcdBezel.borderColor = NSColor(calibratedWhite: 0.08, alpha: 1)
         lcdBezel.fillColor = NSColor(calibratedWhite: 0.10, alpha: 1)
-        lcdBezel.contentViewMargins = NSSize(width: 12, height: 12)
+        lcdBezel.contentViewMargins = NSSize(
+            width: lcdContentInset,
+            height: lcdContentInset
+        )
         lcdBezel.addSubview(lcdView)
 
         statusLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
@@ -91,11 +96,27 @@ final class CalculatorViewController: NSViewController {
 
             annunciatorRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
             lcdBezel.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            lcdBezel.heightAnchor.constraint(equalTo: lcdBezel.widthAnchor, multiplier: 80.0 / 131.0),
-            lcdView.leadingAnchor.constraint(equalTo: lcdBezel.leadingAnchor, constant: 12),
-            lcdView.trailingAnchor.constraint(equalTo: lcdBezel.trailingAnchor, constant: -12),
-            lcdView.topAnchor.constraint(equalTo: lcdBezel.topAnchor, constant: 12),
-            lcdView.bottomAnchor.constraint(equalTo: lcdBezel.bottomAnchor, constant: -12),
+            lcdBezel.heightAnchor.constraint(
+                equalTo: lcdBezel.widthAnchor,
+                multiplier: CGFloat(lcdGeometry.outerHeightMultiplier),
+                constant: CGFloat(lcdGeometry.outerHeightConstant)
+            ),
+            lcdView.leadingAnchor.constraint(
+                equalTo: lcdBezel.leadingAnchor,
+                constant: lcdContentInset
+            ),
+            lcdView.trailingAnchor.constraint(
+                equalTo: lcdBezel.trailingAnchor,
+                constant: -lcdContentInset
+            ),
+            lcdView.topAnchor.constraint(
+                equalTo: lcdBezel.topAnchor,
+                constant: lcdContentInset
+            ),
+            lcdView.bottomAnchor.constraint(
+                equalTo: lcdBezel.bottomAnchor,
+                constant: -lcdContentInset
+            ),
 
             keyboardPanel.widthAnchor.constraint(equalTo: stack.widthAnchor),
             keyboardPanel.heightAnchor.constraint(equalToConstant: 520),
