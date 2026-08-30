@@ -199,7 +199,11 @@ final class CalculatorWindowController: NSWindowController {
         calculatorViewController.setSpeedMultiplier(settings.speedMultiplier)
         calculatorViewController.setAudioVolume(settings.audioVolume)
         calculatorViewController.setAudioEnabled(settings.audioEnabled)
+        calculatorViewController.applyKeyboardConfiguration(settings.keyboardConfiguration)
     }
+
+    func cancelKeyboardInput() { calculatorViewController.cancelKeyboardInput() }
+    var keyboardInterfaceDescription: String { calculatorViewController.keyboardInterfaceDescription }
 
     func performDebugKeyTap(
         _ key: HP50gKey,

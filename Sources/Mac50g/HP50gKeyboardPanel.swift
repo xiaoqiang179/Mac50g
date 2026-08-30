@@ -4,6 +4,16 @@ import AppKit
 @MainActor
 final class HP50gKeyboardPanel: NSView {
     var onKeyChange: ((HP50gKey, Bool) -> Void)?
+    var isInputAllowed: (() -> Bool)?
+    private var controls: [HP50gKey: CalculatorKeyControl] = [:]
+
+    func setExternalPressedKeys(_ keys: Set<HP50gKey>) {
+        for (key, control) in controls { control.externalPressed = keys.contains(key) }
+    }
+
+    func cancelInput() {
+        for control in controls.values { control.cancelInput() }
+    }
 
     private struct KeyDescriptor {
         let key: HP50gKey
@@ -207,6 +217,8 @@ final class HP50gKeyboardPanel: NSView {
         button.onPressedChange = { [weak self] key, pressed in
             self?.onKeyChange?(key, pressed)
         }
+        button.isInputAllowed = { [weak self] in self?.isInputAllowed?() != false }
+        controls[descriptor.key] = button
         return button
     }
 

@@ -4,6 +4,9 @@ import AppKit
 @MainActor
 final class CalculatorKeyboardView: NSView {
     var onKeyChange: ((HP50gKey, Bool) -> Void)?
+    var onInputCancellation: (() -> Void)?
+    var isInputAllowed: (() -> Bool)?
+    var customMode = false
 
     private var pressedKeys: [UInt16: HP50gKey] = [:]
     private var activeSources: [HP50gKey: Set<InputSource>] = [:]
@@ -30,6 +33,7 @@ final class CalculatorKeyboardView: NSView {
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if window != nil, window !== newWindow { onInputCancellation?() }
         if let window {
             NotificationCenter.default.removeObserver(
                 self,
@@ -54,6 +58,7 @@ final class CalculatorKeyboardView: NSView {
     }
 
     override func keyDown(with event: NSEvent) {
+        guard !customMode, isInputAllowed?() != false else { return }
         guard !event.isARepeat, pressedKeys[event.keyCode] == nil,
               let key = Self.key(for: event) else {
             if !event.isARepeat { super.keyDown(with: event) }
@@ -64,6 +69,7 @@ final class CalculatorKeyboardView: NSView {
     }
 
     override func keyUp(with event: NSEvent) {
+        guard !customMode else { return }
         guard let key = pressedKeys.removeValue(forKey: event.keyCode) else {
             super.keyUp(with: event)
             return
@@ -72,10 +78,21 @@ final class CalculatorKeyboardView: NSView {
     }
 
     func setScreenKey(_ key: HP50gKey, pressed: Bool) {
+        guard !pressed || isInputAllowed?() != false else { return }
         updateKey(key, source: .screen(key), pressed: pressed)
     }
 
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned { onInputCancellation?() }
+        return resigned
+    }
+
     @objc private func releaseAllKeys() {
+        if let onInputCancellation { onInputCancellation() } else { cancelInput() }
+    }
+
+    func cancelInput() {
         let keys = Array(activeSources.keys)
         pressedKeys.removeAll()
         activeSources.removeAll()

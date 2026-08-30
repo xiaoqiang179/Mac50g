@@ -10,6 +10,7 @@ final class CalculatorViewController: NSViewController {
     private var defaultStack: NSStackView?
     private var annunciatorLabels: [NSTextField] = []
     private var skinView: Emu48KMLSkinView?
+    private var keyboardCoordinator: CalculatorKeyboardCoordinator?
     var onSkinChange: ((Emu48KMLSize, String) -> Void)?
     var onRuntimeStatus: ((EmulatorRuntimeStatus) -> Void)?
 
@@ -38,6 +39,9 @@ final class CalculatorViewController: NSViewController {
         rootView.wantsLayer = true
         rootView.layer?.backgroundColor = NSColor(calibratedWhite: 0.20, alpha: 1).cgColor
         view = rootView
+        keyboardCoordinator = CalculatorKeyboardCoordinator(session: session, rootView: rootView,
+                                                            panel: keyboardPanel)
+        keyboardCoordinator?.apply(AppSettings.shared.keyboardConfiguration)
 
         let annunciatorSymbols = ["⇦", "⇨", "α", "●", "◈", "⇅"]
         let annunciatorRow = NSStackView(views: annunciatorSymbols.map { symbol in
@@ -166,17 +170,11 @@ final class CalculatorViewController: NSViewController {
                 throw KMLLoadError.missingROM
             }
             let newSkinView = try Emu48KMLSkinView(skin: skin)
-            newSkinView.onMatrixChange = { [weak self] output, input, pressed in
-                self?.session.setMatrixKey(
-                    output: output,
-                    input: input,
-                    pressed: pressed
-                )
-            }
             newSkinView.peekMemory = { [weak self] address in
                 self?.session.peekMemory(at: address) ?? 0
             }
 
+            cancelKeyboardInput()
             statusLabel.stringValue = try session.loadKMLROM(
                 at: romURL,
                 patches: skin.patchURLs
@@ -192,6 +190,7 @@ final class CalculatorViewController: NSViewController {
 
     func loadROM(at url: URL) {
         do {
+            cancelKeyboardInput()
             statusLabel.stringValue = try session.loadROM(at: url)
             startSession()
         } catch {
@@ -205,6 +204,7 @@ final class CalculatorViewController: NSViewController {
 
     func resetCalculatorMemory() throws {
         do {
+            cancelKeyboardInput()
             statusLabel.stringValue = try session.resetMachineMemory()
             startSession()
         } catch {
@@ -214,9 +214,10 @@ final class CalculatorViewController: NSViewController {
     }
 
     private func installSkinView(_ newSkinView: Emu48KMLSkinView) {
-        skinView?.runtime.releaseAllButtons()
+        cancelKeyboardInput()
         skinView?.removeFromSuperview()
         skinView = newSkinView
+        keyboardCoordinator?.installSkin(newSkinView)
         defaultStack?.removeFromSuperview()
         defaultStack = nil
         view.layer?.backgroundColor = NSColor.black.cgColor
@@ -240,6 +241,7 @@ final class CalculatorViewController: NSViewController {
             let pc = String(runtime.programCounter, radix: 16, uppercase: true)
             let state: String
             if let failureCode = runtime.failureCode {
+                cancelKeyboardInput()
                 state = "CORE FAILED (\(failureCode))"
             } else if runtime.shutdown {
                 state = "SHUTDOWN"
@@ -286,6 +288,20 @@ final class CalculatorViewController: NSViewController {
     func setSpeedMultiplier(_ multiplier: Double) {
         session.setSpeedMultiplier(multiplier)
     }
+
+    func applyKeyboardConfiguration(_ configuration: KeyboardShortcutConfiguration) {
+        _ = view
+        keyboardCoordinator?.apply(configuration)
+    }
+
+    func cancelKeyboardInput() { keyboardCoordinator?.cancelInput() }
+    var keyboardInterfaceDescription: String {
+        keyboardCoordinator?.interfaceDescription ?? "Default HP 50g keyboard"
+    }
+
+    func debugHostKeyDown(_ stroke: HostKeyStroke) { keyboardCoordinator?.debugKeyDown(stroke) }
+    func debugHostKeyUp(_ code: UInt16) { keyboardCoordinator?.debugKeyUp(code) }
+    func debugHostModifiers(_ modifiers: HostKeyModifiers) { keyboardCoordinator?.debugModifiers(modifiers) }
 
     func setAudioVolume(_ volume: Float) {
         session.setAudioVolume(volume)
