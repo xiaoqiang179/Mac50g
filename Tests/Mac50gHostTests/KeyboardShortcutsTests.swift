@@ -162,7 +162,7 @@ final class KeyboardShortcutsTests: XCTestCase {
         for keyCode: UInt16 in [54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 72, 73, 74, 127, 65535] {
             XCTAssertThrowsError(try KeyboardShortcutConfiguration().setting(stroke: HostKeyStroke(keyCode: keyCode), target: .alpha))
         }
-        for keyCode: UInt16 in [10, 93, 94, 95, 102, 104, 122, 126] {
+        for keyCode: UInt16 in [10, 90, 93, 94, 95, 102, 104, 122, 126] {
             XCTAssertTrue(HostKeyStroke.isSupportedKeyCode(keyCode))
         }
     }

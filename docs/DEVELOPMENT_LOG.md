@@ -5874,3 +5874,14 @@ macOS keyCode：
 - Store 10 项定向测试及当前工作区全量 299 项 XCTest/8 项 Swift Testing 通过；
   应用构建启动、CodeGraph 和差异检查通过。
 - 第二个 UserDefaults 实例重读已验证，实际跨进程恢复和设置编辑仍待后续端到端验收。
+
+## 2026-08-30 — 记录 0159 — 建立 AppKit 快捷键适配与菜单冲突检查
+
+- 新增 `KeyboardEventAdapter`，只保留可持久化修饰位，按当前键盘布局生成标签，
+  区分小键盘与特殊键；使用无 dead-key 副作用的布局查询，不硬编码 US 字母位置。
+- 只读递归检查现有菜单（含禁用项），保留标准编辑/窗口与已知系统组合；不执行
+  菜单 action 来判断冲突。修正模型误排除本机 SDK 明确定义的 F20/keyCode 90。
+- 新增可导入应用 target 的 `Mac50gAppTests`，2 项 AppKit 适配测试通过；全量
+  299 项 XCTest 与 10 项 Swift Testing 通过，构建启动成功，CodeGraph/差异检查完成。
+- 受限测试环境报告 LaunchServices 连接警告，断言均通过；实际事件路由与录制 UI
+  仍在接线，不能据适配器测试宣称所有系统布局/快捷键均已验证。
