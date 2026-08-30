@@ -2,7 +2,7 @@
 // GPL-2.0-or-later Calypso 2K KML; see docs/HP50G_KEY_MATRIX_PROVENANCE.md.
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-enum HP50gKey: String, CaseIterable, Hashable, Sendable {
+public enum HP50gKey: String, CaseIterable, Codable, Hashable, Sendable {
     case soft1, soft2, soft3, soft4, soft5, soft6
     case apps, mode, toolbox
     case variables, store, next
@@ -14,7 +14,7 @@ enum HP50gKey: String, CaseIterable, Hashable, Sendable {
     case decimal, enter, add, subtract, multiply, divide
     case space, right, down, left, up, on
 
-    var matrixBinding: (row: UInt8, mask: UInt16)? {
+    public var matrixBinding: (row: UInt8, mask: UInt16)? {
         switch self {
         case .soft1: return (5, 0x01)
         case .soft2: return (5, 0x02)
@@ -70,7 +70,7 @@ enum HP50gKey: String, CaseIterable, Hashable, Sendable {
         }
     }
 
-    static func debugKey(named name: String) -> Self? {
+    public static func debugKey(named name: String) -> Self? {
         let normalizedName = normalizeDebugName(name)
         return allCases.first {
             normalizeDebugName($0.rawValue) == normalizedName
