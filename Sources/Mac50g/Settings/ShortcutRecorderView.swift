@@ -121,6 +121,8 @@ final class ShortcutRecorderView: NSView {
             }
         }
         captureView.setAccessibilityLabel("Shortcut recorder")
+        captureView.setAccessibilityElement(true)
+        captureView.setAccessibilityRole(.textField)
         messageLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         for button in [recordButton, saveButton, cancelButton] {
             button.bezelStyle = .rounded
@@ -193,7 +195,12 @@ private final class ShortcutCaptureView: NSView {
     var onKeyDown: ((NSEvent) -> Void)?
     var onResign: (() -> Void)?
     var isCapturing = false { didSet { needsDisplay = true } }
-    var title = "No shortcut recorded" { didSet { needsDisplay = true } }
+    var title = "No shortcut recorded" {
+        didSet {
+            needsDisplay = true
+            setAccessibilityValue(title)
+        }
+    }
     override var acceptsFirstResponder: Bool { true }
     override var focusRingMaskBounds: NSRect { bounds }
 

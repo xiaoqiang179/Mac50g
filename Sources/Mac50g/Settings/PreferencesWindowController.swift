@@ -1,14 +1,17 @@
 import AppKit
+import Carbon
 
-/// NSToolbar-style Preferences window with two tabs: General / Audio.
+/// AppKit preferences with a dedicated, resizable keyboard editor.
 @MainActor
 final class PreferencesWindowController: NSWindowController {
     private let generalVC = GeneralPreferencesViewController()
     private let audioVC = AudioPreferencesViewController()
+    private let keyboardVC: KeyboardPreferencesViewController
 
     private enum Tab: String, CaseIterable {
         case general = "General"
         case audio   = "Audio"
+        case keyboard = "Keyboard"
 
         var identifier: NSToolbarItem.Identifier {
             NSToolbarItem.Identifier(rawValue)
@@ -20,11 +23,13 @@ final class PreferencesWindowController: NSWindowController {
             switch self {
             case .general: NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)!
             case .audio:   NSImage(systemSymbolName: "speaker.wave.2", accessibilityDescription: nil)!
+            case .keyboard: NSImage(systemSymbolName: "keyboard", accessibilityDescription: nil)!
             }
         }
     }
 
-    init() {
+    init(keyboardViewController: KeyboardPreferencesViewController) {
+        keyboardVC = keyboardViewController
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 500, height: 320),
             styleMask: [.titled, .closable, .miniaturizable],
@@ -46,7 +51,18 @@ final class PreferencesWindowController: NSWindowController {
         }
 
         window.contentViewController = generalVC
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshKeyboard),
+            name: AppSettings.didChangeNotification, object: nil)
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(refreshKeyboard),
+            name: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil)
     }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+        DistributedNotificationCenter.default().removeObserver(self)
+    }
+
+    @objc private func refreshKeyboard() { keyboardVC.refreshConfiguration() }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
@@ -54,12 +70,20 @@ final class PreferencesWindowController: NSWindowController {
     }
 
     private func switchTo(tab: Tab) {
+        window?.toolbar?.selectedItemIdentifier = tab.identifier
         switch tab {
         case .general:
             window?.contentViewController = generalVC
         case .audio:
             window?.contentViewController = audioVC
+        case .keyboard:
+            window?.contentViewController = keyboardVC
         }
+        let size = tab == .keyboard ? keyboardVC.preferredContentSize : NSSize(width: 500, height: 320)
+        window?.contentMinSize = tab == .keyboard ? NSSize(width: 720, height: 650) : size
+        if tab == .keyboard { window?.styleMask.insert(.resizable) }
+        else { window?.styleMask.remove(.resizable) }
+        window?.setContentSize(size)
     }
 }
 

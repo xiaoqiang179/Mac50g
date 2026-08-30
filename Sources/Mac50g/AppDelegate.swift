@@ -258,8 +258,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc private func showPreferences(_ sender: Any?) {
         if preferencesWindowController == nil {
-            preferencesWindowController = PreferencesWindowController()
+            let keyboard = KeyboardPreferencesViewController(
+                readConfiguration: { AppSettings.shared.keyboardConfiguration },
+                writeConfiguration: { [weak self] configuration in
+                    for binding in configuration.bindings where configuration.mode == .custom {
+                        if let reason = KeyboardEventAdapter.reservedReason(for: binding.stroke) {
+                            throw NSError(domain: "Mac50g.Keyboard", code: 1,
+                                          userInfo: [NSLocalizedDescriptionKey: reason])
+                        }
+                    }
+                    try AppSettings.shared.saveKeyboardConfiguration(configuration)
+                    self?.calculatorWindowController?.applySettings(AppSettings.shared)
+                },
+                reservedReason: { KeyboardEventAdapter.reservedReason(for: $0) },
+                cancelCalculatorInput: { [weak self] in self?.calculatorWindowController?.cancelKeyboardInput() },
+                activeInterfaceDescription: { [weak self] in
+                    self?.calculatorWindowController?.keyboardInterfaceDescription ?? "Default HP 50g keyboard"
+                },
+                configurationWarning: { AppSettings.shared.keyboardConfigurationWarning }
+            )
+            preferencesWindowController = PreferencesWindowController(keyboardViewController: keyboard)
         }
+        calculatorWindowController?.cancelKeyboardInput()
         preferencesWindowController?.showWindow(sender)
         preferencesWindowController?.window?.makeKeyAndOrderFront(sender)
     }
