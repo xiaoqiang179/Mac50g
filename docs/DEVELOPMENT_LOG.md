@@ -5810,3 +5810,24 @@ macOS keyCode：
 限制与下一步：
 
 - 本提交只提供可测试基础，尚未接入自定义 UI/事件路由；继续统一输入来源和取消。
+
+## 2026-08-30 — 记录 0155 — 补充 KML 矩阵来源与安全输入取消
+
+目的与实现：
+
+- 为统一快捷键输入聚合提供稳定 KML Button ID：新增 `onButtonMatrixChange`，
+  新回调有值时替代旧矩阵回调，避免双发；未接线的旧调用者行为不变。
+- 新增 `resetInput()` 清空 VK、鼠标及按钮状态，只释放已输出的矩阵来源；取消不
+  执行 Scancode/OnUp，也不重置脚本 flags。普通 `releaseAllButtons()` 保持原行为。
+- 对照原版 NoHold 的 release-only 语义，避免录制/切模式取消误当完成点击执行菜单。
+
+验证：
+
+- KML 定向 8 项 Swift Testing 通过（新增 3 项），覆盖按钮同位/重叠来源、虚拟键
+  清空、flags 保留、NoHold 取消不执行动作；当前工作区全量及构建启动已通过。
+- 已同步 CodeGraph 并检查差异；本提交只包含 KML runtime、对应测试和本记录。
+
+限制与下一步：
+
+- 现有 `runScancode` 对缺少 Scancode 块的 VK 更新差异未修改；AppKit 模式切换和
+  带按钮身份的回调接线继续实施，不宣称输入编辑器已经可用。
