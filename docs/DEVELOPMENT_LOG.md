@@ -5831,3 +5831,27 @@ macOS keyCode：
 
 - 现有 `runScancode` 对缺少 Scancode 块的 VK 更新差异未修改；AppKit 模式切换和
   带按钮身份的回调接线继续实施，不宣称输入编辑器已经可用。
+
+## 2026-08-30 — 记录 0156 — 统一矩阵输入来源和 worker 取消边界
+
+实现：
+
+- K2/K3 的 worker 部分提取为纯宿主 `KeyboardInputState` 与 `KeyboardInputPipeline`，
+  将逻辑键、KML 矩阵 mask 逐位规范化，ON 独立；按来源聚合后输出实际矩阵边沿。
+- worker 删除两套逻辑/矩阵身份及私有 tap 调度重复逻辑，直接消费已测试 pipeline；
+  tap 与宿主来源使用隔离空间，完成/取消只释放自己的来源，保留 50ms 最短保持。
+- mailbox 先识别最后一次取消，直接丢弃尚未应用的前缀输入，避免 ON 被短暂按下
+  锁存唤醒；前缀、排队和活动 tap 均返回取消。停止、ROM 切换及运行错误退出清理
+  队列与已施加状态，停止态取消也在 worker 队列执行。
+
+验证：
+
+- InputState 6 项、InputPipeline 8 项定向 XCTest 通过，覆盖别名、重叠 mask、ON、
+  tap并发、延迟释放、取消前缀/后缀和失败结果；测试驱动的同一 pipeline 已用于 worker。
+- 当前工作区全量 299 项 XCTest 与 8 项 Swift Testing 通过，0 失败；
+  `./script/build_and_run.sh --verify` 构建启动成功；CodeGraph 与差异检查完成。
+
+限制与下一步：
+
+- 已施加到核心的真实按键副作用不能回滚；取消只保证待执行输入被丢弃及键位释放。
+- 继续接入实体组合按下快照、配置、KML 来源 ID 和设置界面。
