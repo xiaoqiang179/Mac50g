@@ -390,12 +390,17 @@ final class EmulatorSession {
         return "Reloaded \(loadedROMData.count) packed bytes / \(nibbleCount) ROM nibbles · fresh memory"
     }
 
-    func setKey(_ key: HP50gKey, pressed: Bool) {
-        worker.enqueueKey(key, pressed: pressed)
+    func setKey(_ key: HP50gKey, pressed: Bool, source: String? = nil) {
+        worker.enqueueKey(key, pressed: pressed, source: source ?? "native/\(key.rawValue)")
     }
 
-    func setMatrixKey(output: Int, input: Int, pressed: Bool) {
-        worker.enqueueMatrixKey(output: output, input: input, pressed: pressed)
+    func setMatrixKey(output: Int, input: Int, pressed: Bool, source: String? = nil) {
+        worker.enqueueMatrixKey(output: output, input: input, pressed: pressed,
+                                source: source ?? "matrix/\(output)/\(input)")
+    }
+
+    func cancelKeyboardInput() {
+        worker.cancelKeyboardInput()
     }
 
     func enqueueKeyTap(_ key: HP50gKey, holdMilliseconds: UInt64) -> UInt64 {
@@ -514,10 +519,7 @@ private final class Emu48Worker: @unchecked Sendable {
     private var tones = [HPEmu48LegacyTone](repeating: .init(), count: 16)
     private var runToken: UInt64 = 0
     private var runLoopActive = false
-    private var pressedAt: [EmulatorInputKey: TimeInterval] = [:]
-    private var deferredReleases: [EmulatorInputKey: TimeInterval] = [:]
-    private var pendingTaps: [KeyboardTap] = []
-    private var activeTap: (tap: KeyboardTap, releaseAt: TimeInterval)?
+    private var keyboardInput = KeyboardInputPipeline()
     private var nextTapIdentifier: UInt64 = 0
     private var tapResults: [UInt64: Bool] = [:]
     private var lastLCDContrast: UInt8 = 0
@@ -654,9 +656,7 @@ private final class Emu48Worker: @unchecked Sendable {
         stateLock.withLock { runToken &+= 1 }
         performSynchronously {
             processPrinterPipeline()
-            cancelAllTaps()
-            releaseAllAppliedKeys()
-            inputMailbox.removeAll()
+            cancelQueuedKeyboardInput()
             discardAudioEdges()
             discardTones()
             beeperAudio?.stop()
@@ -664,18 +664,21 @@ private final class Emu48Worker: @unchecked Sendable {
         }
     }
 
-    func enqueueKey(_ key: HP50gKey, pressed: Bool) {
-        inputMailbox.append(.change(.init(
-            key: .hp50g(key),
-            pressed: pressed
-        )))
+    func enqueueKey(_ key: HP50gKey, pressed: Bool, source: String) {
+        inputMailbox.append(.change(source: source, targets: KeyboardMatrixKey.targets(for: key),
+                                    pressed: pressed))
     }
 
-    func enqueueMatrixKey(output: Int, input: Int, pressed: Bool) {
-        inputMailbox.append(.change(.init(
-            key: .matrix(output: output, input: input),
-            pressed: pressed
-        )))
+    func enqueueMatrixKey(output: Int, input: Int, pressed: Bool, source: String) {
+        inputMailbox.append(.change(source: source,
+            targets: KeyboardMatrixKey.targets(output: output, input: input), pressed: pressed))
+    }
+
+    func cancelKeyboardInput() {
+        inputMailbox.append(.cancel)
+        if stateLock.withLock({ !runLoopActive }) {
+            queue.async { [weak self] in self?.cancelQueuedKeyboardInput() }
+        }
     }
 
     func enqueueTap(_ key: HP50gKey, holdDuration: TimeInterval) -> UInt64 {
@@ -683,11 +686,8 @@ private final class Emu48Worker: @unchecked Sendable {
             nextTapIdentifier &+= 1
             return nextTapIdentifier
         }
-        inputMailbox.append(.tap(.init(
-            identifier: identifier,
-            key: .hp50g(key),
-            holdDuration: holdDuration
-        )))
+        inputMailbox.append(.tap(.init(identifier: identifier,
+            targets: KeyboardMatrixKey.targets(for: key), holdDuration: holdDuration)))
         return identifier
     }
 
@@ -778,6 +778,7 @@ private final class Emu48Worker: @unchecked Sendable {
     ) {
         defer {
             stateLock.withLock { runLoopActive = false }
+            cancelQueuedKeyboardInput()
             processPrinterPipeline()
         }
         var executedInstructions: UInt64 = 0
@@ -1118,124 +1119,31 @@ private final class Emu48Worker: @unchecked Sendable {
     }
 
     private func drainKeyboardInput(at now: TimeInterval) {
-        for command in inputMailbox.takeAll() {
-            switch command {
-            case .change(let event):
-                applyInputEvent(event, at: now)
-            case .tap(let tap):
-                pendingTaps.append(tap)
-            }
-        }
+        applyKeyboardOutput(keyboardInput.process(inputMailbox.takeAll(), at: now))
+    }
 
-        let dueKeys = deferredReleases.compactMap { key, releaseTime in
-            now >= releaseTime ? key : nil
-        }
-        for key in dueKeys {
-            applyKey(key, pressed: false)
-            pressedAt[key] = nil
-            deferredReleases[key] = nil
-        }
+    private func cancelQueuedKeyboardInput() {
+        // The final barrier discards queued presses, instead of briefly waking ON then releasing.
+        let commands = inputMailbox.takeAll() + [.cancel]
+        applyKeyboardOutput(keyboardInput.process(commands, at: ProcessInfo.processInfo.systemUptime))
+    }
 
-        if let activeTap, now >= activeTap.releaseAt {
-            applyKey(activeTap.tap.key, pressed: false)
-            recordTapResult(activeTap.tap.identifier, completed: true)
-            self.activeTap = nil
-        }
-
-        if activeTap == nil, !pendingTaps.isEmpty {
-            let tap = pendingTaps.removeFirst()
-            applyKey(tap.key, pressed: true)
-            activeTap = (
-                tap,
-                now + max(tap.holdDuration, 0.05)
-            )
+    private func applyKeyboardOutput(_ output: KeyboardInputOutput) {
+        applyMatrixChanges(output.changes)
+        stateLock.withLock {
+            for (identifier, result) in output.tapResults { tapResults[identifier] = result }
         }
     }
 
-    private func applyInputEvent(_ event: KeyboardInputEvent, at now: TimeInterval) {
-        if event.pressed {
-            if pressedAt[event.key] != nil {
-                deferredReleases[event.key] = nil
-                return
-            }
-            applyKey(event.key, pressed: true)
-            pressedAt[event.key] = now
-            deferredReleases[event.key] = nil
-        } else if let pressedTime = pressedAt[event.key] {
-            let releaseTime = pressedTime + 0.05
-            if now >= releaseTime {
-                applyKey(event.key, pressed: false)
-                pressedAt[event.key] = nil
-                deferredReleases[event.key] = nil
+    private func applyMatrixChanges(_ changes: [KeyboardMatrixChange]) {
+        for change in changes {
+            if change.key.isON {
+                hpemu48_legacy_keyboard_set_on_key(change.pressed ? 1 : 0)
             } else {
-                deferredReleases[event.key] = releaseTime
+                _ = hpemu48_legacy_keyboard_set_key(change.key.row, change.key.mask,
+                                                   change.pressed ? 1 : 0)
             }
         }
-    }
-
-    private func cancelAllTaps() {
-        var taps = pendingTaps
-        pendingTaps.removeAll(keepingCapacity: true)
-        if let activeTap {
-            applyKey(activeTap.tap.key, pressed: false)
-            taps.append(activeTap.tap)
-            self.activeTap = nil
-        }
-        for command in inputMailbox.takeAll() {
-            if case .tap(let tap) = command {
-                taps.append(tap)
-            }
-        }
-        for tap in taps {
-            recordTapResult(tap.identifier, completed: false)
-        }
-    }
-
-    private func recordTapResult(_ identifier: UInt64, completed: Bool) {
-        stateLock.withLock { tapResults[identifier] = completed }
-    }
-
-    private func applyKey(_ key: EmulatorInputKey, pressed: Bool) {
-        let output: Int
-        let input: Int
-        switch key {
-        case .hp50g(let hpKey):
-            if let binding = hpKey.matrixBinding {
-                output = Int(binding.row)
-                input = Int(binding.mask)
-            } else {
-                output = 0
-                input = 0x8000
-            }
-        case .matrix(let matrixOutput, let matrixInput):
-            output = matrixOutput
-            input = matrixInput
-        }
-        if input == 0x8000 {
-            emulatorLogger.info("key ON pressed=\(pressed, privacy: .public)")
-            hpemu48_legacy_keyboard_set_on_key(pressed ? 1 : 0)
-        } else if let row = UInt8(exactly: output), let mask = UInt16(exactly: input) {
-            emulatorLogger.info(
-                "key row=\(row, privacy: .public) mask=0x\(String(mask, radix: 16, uppercase: true), privacy: .public) pressed=\(pressed, privacy: .public)"
-            )
-            _ = hpemu48_legacy_keyboard_set_key(
-                row,
-                mask,
-                pressed ? 1 : 0
-            )
-        } else {
-            emulatorLogger.error(
-                "invalid KML matrix output=\(output, privacy: .public) input=\(input, privacy: .public)"
-            )
-        }
-    }
-
-    private func releaseAllAppliedKeys() {
-        for key in Array(pressedAt.keys) {
-            applyKey(key, pressed: false)
-        }
-        pressedAt.removeAll()
-        deferredReleases.removeAll()
     }
 
     private func captureLCDFrame() -> [UInt8]? {
@@ -1365,27 +1273,6 @@ private struct RuntimeDiagnostics {
             (hash ^ UInt64(pixel)) &* 1_099_511_628_211
         }
     }
-}
-
-private struct KeyboardInputEvent: Sendable {
-    let key: EmulatorInputKey
-    let pressed: Bool
-}
-
-private struct KeyboardTap: Sendable {
-    let identifier: UInt64
-    let key: EmulatorInputKey
-    let holdDuration: TimeInterval
-}
-
-private enum KeyboardInputCommand: Sendable {
-    case change(KeyboardInputEvent)
-    case tap(KeyboardTap)
-}
-
-private enum EmulatorInputKey: Hashable, Sendable {
-    case hp50g(HP50gKey)
-    case matrix(output: Int, input: Int)
 }
 
 private final class KeyboardInputMailbox: @unchecked Sendable {
