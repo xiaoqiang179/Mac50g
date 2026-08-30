@@ -96,6 +96,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     }
                     return key
                 }
+                let hostScript = try options.hostKeyboardScriptPath.map {
+                    try HostKeyboardDebugScript.decode(Data(contentsOf: URL(fileURLWithPath: $0)))
+                }
                 for dumpPath in options.dumpPaths {
                     let url = URL(fileURLWithPath: dumpPath)
                     _ = try LCDFrameDumpFormat(pathExtension: url.pathExtension)
@@ -154,6 +157,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     writeDebugMessage(
                         "Mac50g debug key completed: \(key.rawValue)"
                     )
+                }
+
+                if let hostScript {
+                    try await controller.performHostKeyboardScript(hostScript, timeoutAt: timeoutAt)
                 }
 
                 let settleDeadline = ProcessInfo.processInfo.systemUptime

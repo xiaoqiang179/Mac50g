@@ -205,6 +205,32 @@ final class CalculatorWindowController: NSWindowController {
     func cancelKeyboardInput() { calculatorViewController.cancelKeyboardInput() }
     var keyboardInterfaceDescription: String { calculatorViewController.keyboardInterfaceDescription }
 
+    func performHostKeyboardScript(_ script: HostKeyboardDebugScript, timeoutAt: TimeInterval) async throws {
+        let configuration = script.configuration ?? AppSettings.shared.keyboardConfiguration
+        guard configuration.mode == .custom else { throw HostKeyboardDebugScript.ValidationError.customModeRequired }
+        calculatorViewController.applyKeyboardConfiguration(configuration)
+        defer { calculatorViewController.cancelKeyboardInput() }
+        for event in script.events {
+            guard ProcessInfo.processInfo.systemUptime < timeoutAt else { throw CalculatorDebugError.timeout }
+            switch event.kind {
+            case .down:
+                calculatorViewController.debugHostKeyDown(.init(keyCode: event.keyCode!, modifiers: event.modifiers ?? []))
+            case .up:
+                calculatorViewController.debugHostKeyUp(event.keyCode!)
+            case .modifiers:
+                calculatorViewController.debugHostModifiers(event.modifiers!)
+            case .cancel:
+                calculatorViewController.cancelKeyboardInput()
+            case .wait:
+                let milliseconds = event.milliseconds!
+                guard Double(milliseconds) / 1_000 < timeoutAt - ProcessInfo.processInfo.systemUptime else {
+                    throw CalculatorDebugError.timeout
+                }
+                try await Task.sleep(nanoseconds: milliseconds * 1_000_000)
+            }
+        }
+    }
+
     func performDebugKeyTap(
         _ key: HP50gKey,
         timeoutAt: TimeInterval

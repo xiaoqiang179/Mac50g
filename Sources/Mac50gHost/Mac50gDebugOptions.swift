@@ -4,6 +4,7 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
     public static let maximumDelayMilliseconds: UInt64 = 60_000
 
     public let keyNames: [String]
+    public let hostKeyboardScriptPath: String?
     public let dumpPaths: [String]
     public let printerDumpPaths: [String]
     public let startupDelayMilliseconds: UInt64
@@ -16,6 +17,7 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
 
     public var isEnabled: Bool {
         !keyNames.isEmpty ||
+            hostKeyboardScriptPath != nil ||
             !dumpPaths.isEmpty ||
             !printerDumpPaths.isEmpty ||
             resetMemory ||
@@ -26,6 +28,7 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
 
     public static func parse(arguments: [String]) throws -> Self {
         var keyNames: [String] = []
+        var hostKeyboardScriptPath: String?
         var dumpPaths: [String] = []
         var printerDumpPaths: [String] = []
         var startupDelayMilliseconds: UInt64 = 1_000
@@ -39,6 +42,9 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
 
         while index < arguments.count {
             switch arguments[index] {
+            case "--debug-host-keyboard":
+                hostKeyboardScriptPath = try value(after: index, in: arguments)
+                index += 2
             case "--debug-key":
                 let value = try value(after: index, in: arguments)
                 keyNames.append(value)
@@ -82,6 +88,7 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
 
         return Self(
             keyNames: keyNames,
+            hostKeyboardScriptPath: hostKeyboardScriptPath,
             dumpPaths: dumpPaths,
             printerDumpPaths: printerDumpPaths,
             startupDelayMilliseconds: startupDelayMilliseconds,
