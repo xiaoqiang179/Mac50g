@@ -37,7 +37,7 @@ public struct HostKeyStroke: Codable, Hashable, Sendable {
     public static func isSupportedKeyCode(_ keyCode: UInt16) -> Bool {
         guard keyCode <= 126 else { return false }
         switch keyCode {
-        case 52, 54...63, 66, 68, 70, 72...74, 77, 90, 108, 110, 112:
+        case 52, 54...63, 66, 68, 70, 72...74, 77, 108, 110, 112:
             return false
         default:
             return true

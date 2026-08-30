@@ -58,6 +58,10 @@ let package = Package(
             name: "Mac50gHostTests",
             dependencies: ["Mac50gHost", "Emu48LegacyCore"],
             path: "Tests/Mac50gHostTests"
+        ),
+        .testTarget(
+            name: "Mac50gAppTests",
+            dependencies: ["Mac50g", "Mac50gHost"]
         )
     ]
 )
