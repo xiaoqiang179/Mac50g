@@ -11,6 +11,11 @@ final class Emu48KMLSkinView: NSView {
     let runtime: Emu48KMLRuntime
 
     var onMatrixChange: ((Int, Int, Bool) -> Void)?
+    var onButtonMatrixChange: ((Int, Int, Int, Bool) -> Void)?
+    var onInputCancellation: (() -> Void)?
+    var isInputAllowed: (() -> Bool)?
+    var customMode = false
+    private var customPressedMatrix: Set<KeyboardMatrixKey> = []
     var onMenuItem: ((Int) -> Void)?
     var onSystemItem: ((Int) -> Void)?
     var peekMemory: ((UInt32) -> UInt8)?
@@ -21,7 +26,7 @@ final class Emu48KMLSkinView: NSView {
     private var lcdContrast: UInt8 = 0
     private var annunciatorStates = [Bool](repeating: false, count: 6)
     private var pressedKeyCodes: [UInt16: Int] = [:]
-    private var modifierKeyCodes: [UInt16: Int] = [:]
+    private var modifierKeys = KMLModifierKeyTracker()
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
@@ -57,6 +62,11 @@ final class Emu48KMLSkinView: NSView {
         layer?.magnificationFilter = .nearest
         runtime.onButtonStateChange = { [weak self] _, _ in self?.needsDisplay = true }
         runtime.onMatrixChange = { [weak self] in self?.onMatrixChange?($0, $1, $2) }
+        runtime.onButtonMatrixChange = { [weak self] buttonID, output, input, pressed in
+            guard let self else { return }
+            if let onButtonMatrixChange { onButtonMatrixChange(buttonID, output, input, pressed) }
+            else { onMatrixChange?(output, input, pressed) }
+        }
         runtime.onMenuItem = { [weak self] in self?.onMenuItem?($0) }
         runtime.onSystemItem = { [weak self] in self?.onSystemItem?($0) }
         runtime.peekMemory = { [weak self] in self?.peekMemory?($0) ?? 0 }
@@ -78,6 +88,7 @@ final class Emu48KMLSkinView: NSView {
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if window != nil, window !== newWindow { onInputCancellation?() }
         if let window {
             NotificationCenter.default.removeObserver(
                 self,
@@ -119,10 +130,12 @@ final class Emu48KMLSkinView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        guard isInputAllowed?() != false else { return }
         runtime.mouseDown(at: sourcePoint(for: event.locationInWindow))
     }
 
     override func mouseDragged(with event: NSEvent) {
+        guard isInputAllowed?() != false else { return }
         runtime.mouseMoved(
             to: sourcePoint(for: event.locationInWindow),
             leftButtonDown: true
@@ -134,6 +147,7 @@ final class Emu48KMLSkinView: NSView {
     }
 
     override func keyDown(with event: NSEvent) {
+        guard !customMode, isInputAllowed?() != false else { return }
         guard !event.isARepeat, pressedKeyCodes[event.keyCode] == nil,
               let virtualKey = Self.windowsVirtualKey(for: event) else {
             if !event.isARepeat { super.keyDown(with: event) }
@@ -144,6 +158,7 @@ final class Emu48KMLSkinView: NSView {
     }
 
     override func keyUp(with event: NSEvent) {
+        guard !customMode else { return }
         guard let virtualKey = pressedKeyCodes.removeValue(forKey: event.keyCode) else {
             super.keyUp(with: event)
             return
@@ -152,31 +167,51 @@ final class Emu48KMLSkinView: NSView {
     }
 
     override func flagsChanged(with event: NSEvent) {
+        guard !customMode, isInputAllowed?() != false else { return }
         guard let mapping = Self.modifierVirtualKey(for: event.keyCode) else {
             super.flagsChanged(with: event)
             return
         }
-        let isPressed = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            .contains(mapping.flag)
-        if isPressed, modifierKeyCodes[event.keyCode] == nil {
-            modifierKeyCodes[event.keyCode] = mapping.virtualKey
-            runtime.runScancode(mapping.virtualKey, pressed: true)
-        } else if !isPressed,
-                  let virtualKey = modifierKeyCodes.removeValue(forKey: event.keyCode) {
-            runtime.runScancode(virtualKey, pressed: false)
+        let groupPressed = event.modifierFlags.contains(mapping.flag)
+        let deviceFlags = event.modifierFlags.rawValue
+        let physicalPressed: Bool?
+        if mapping.deviceMask == 0 {
+            physicalPressed = groupPressed // Caps Lock 保留锁定状态，不按物理边沿翻转。
+        } else if deviceFlags & mapping.groupDeviceMask != 0 {
+            physicalPressed = deviceFlags & mapping.deviceMask != 0
+        } else {
+            physicalPressed = nil // 合成事件由 Host 跟踪器按物理键身份推导。
+        }
+        let changes = modifierKeys.flagsChanged(keyCode: event.keyCode, virtualKey: mapping.virtualKey,
+                                                groupPressed: groupPressed, physicalPressed: physicalPressed)
+        for change in changes {
+            runtime.runScancode(change.virtualKey, pressed: change.pressed)
         }
     }
 
     @objc private func releaseAllInput() {
-        for virtualKey in pressedKeyCodes.values {
-            runtime.runScancode(virtualKey, pressed: false)
-        }
-        for virtualKey in modifierKeyCodes.values {
-            runtime.runScancode(virtualKey, pressed: false)
-        }
+        if let onInputCancellation { onInputCancellation() } else { resetInput() }
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned { releaseAllInput() }
+        return resigned
+    }
+
+    func resetInput() {
         pressedKeyCodes.removeAll()
-        modifierKeyCodes.removeAll()
-        runtime.releaseAllButtons()
+        modifierKeys.reset()
+        runtime.resetInput()
+        customPressedMatrix.removeAll()
+        needsDisplay = true
+    }
+
+    func setCustomPressedKeys(_ keys: Set<HP50gKey>) {
+        let matrix = keys.reduce(into: Set<KeyboardMatrixKey>()) { $0.formUnion(KeyboardMatrixKey.targets(for: $1)) }
+        guard matrix != customPressedMatrix else { return }
+        customPressedMatrix = matrix
+        needsDisplay = true
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -304,8 +339,11 @@ final class Emu48KMLSkinView: NSView {
     }
 
     private func drawPressedButtons(in contentRect: NSRect) {
-        for index in skin.buttons.indices where runtime.isButtonPressed(at: index) {
+        for index in skin.buttons.indices {
             let button = skin.buttons[index]
+            let targets = KeyboardMatrixKey.targets(output: button.output, input: button.input)
+            guard runtime.isButtonPressed(at: index)
+                || (!targets.isEmpty && targets.isSubset(of: customPressedMatrix)) else { continue }
             let destination = viewRect(for: button.frame, contentRect: contentRect)
             switch button.type {
             case 0:
@@ -522,13 +560,18 @@ final class Emu48KMLSkinView: NSView {
 
     private static func modifierVirtualKey(
         for keyCode: UInt16
-    ) -> (virtualKey: Int, flag: NSEvent.ModifierFlags)? {
+    ) -> (virtualKey: Int, flag: NSEvent.ModifierFlags, deviceMask: UInt, groupDeviceMask: UInt)? {
+        // 左右位取自 macOS SDK IOKit/hidsystem/IOLLEvent.h 的 NX_DEVICE*KEYMASK。
         switch keyCode {
-        case 56, 60: return (0x10, .shift)
-        case 59, 62: return (0x11, .control)
-        case 58, 61: return (0x12, .option)
-        case 55, 54: return (0x5B, .command)
-        case 57: return (0x14, .capsLock)
+        case 56: return (0x10, .shift, 0x2, 0x6)
+        case 60: return (0x10, .shift, 0x4, 0x6)
+        case 59: return (0x11, .control, 0x1, 0x2001)
+        case 62: return (0x11, .control, 0x2000, 0x2001)
+        case 58: return (0x12, .option, 0x20, 0x60)
+        case 61: return (0x12, .option, 0x40, 0x60)
+        case 55: return (0x5B, .command, 0x8, 0x18)
+        case 54: return (0x5B, .command, 0x10, 0x18)
+        case 57: return (0x14, .capsLock, 0, 0)
         default: return nil
         }
     }

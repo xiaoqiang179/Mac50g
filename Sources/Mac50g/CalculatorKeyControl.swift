@@ -12,6 +12,10 @@ final class CalculatorKeyControl: NSControl {
 
     let calculatorKey: HP50gKey
     var onPressedChange: ((HP50gKey, Bool) -> Void)?
+    var isInputAllowed: (() -> Bool)?
+    var externalPressed = false {
+        didSet { if oldValue != externalPressed { refreshPressedAppearance() } }
+    }
 
     private let keyTitle: String
     private let leftShiftLabel: String?
@@ -19,6 +23,9 @@ final class CalculatorKeyControl: NSControl {
     private let alphaLabel: String?
     private let style: Style
     private var keyPressed = false
+    private var mouseTracking = false
+    private var inputGeneration: UInt64 = 0
+    private var appearsPressed: Bool { keyPressed || externalPressed }
 
     init(
         key: HP50gKey,
@@ -52,21 +59,31 @@ final class CalculatorKeyControl: NSControl {
 
     override func mouseDown(with event: NSEvent) {
         focusKeyboardRoot()
+        guard isInputAllowed?() != false else { return }
+        inputGeneration &+= 1
+        mouseTracking = true
         setPressed(bounds.contains(convert(event.locationInWindow, from: nil)))
     }
 
     override func mouseDragged(with event: NSEvent) {
+        guard mouseTracking, isInputAllowed?() != false else { return }
         setPressed(bounds.contains(convert(event.locationInWindow, from: nil)))
     }
 
     override func mouseUp(with event: NSEvent) {
+        guard mouseTracking else { return }
+        mouseTracking = false
         setPressed(false)
     }
 
     override func accessibilityPerformPress() -> Bool {
         focusKeyboardRoot()
+        guard isInputAllowed?() != false else { return false }
+        inputGeneration &+= 1
+        let generation = inputGeneration
         setPressed(true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard self?.inputGeneration == generation else { return }
             self?.setPressed(false)
         }
         return true
@@ -74,8 +91,8 @@ final class CalculatorKeyControl: NSControl {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        let fillColor = keyPressed ? pressedColor : normalColor
-        let borderColor = keyPressed
+        let fillColor = appearsPressed ? pressedColor : normalColor
+        let borderColor = appearsPressed
             ? NSColor(calibratedRed: 0.98, green: 0.80, blue: 0.34, alpha: 1)
             : NSColor(calibratedWhite: 0.42, alpha: 1)
         let path = NSBezierPath(rect: bounds.insetBy(dx: 0.5, dy: 0.5))
@@ -160,9 +177,19 @@ final class CalculatorKeyControl: NSControl {
     private func setPressed(_ pressed: Bool) {
         guard keyPressed != pressed else { return }
         keyPressed = pressed
-        setAccessibilityValue(pressed ? "已按下" : "未按下")
-        needsDisplay = true
+        refreshPressedAppearance()
         onPressedChange?(calculatorKey, pressed)
+    }
+
+    func cancelInput() {
+        inputGeneration &+= 1
+        mouseTracking = false
+        setPressed(false)
+    }
+
+    private func refreshPressedAppearance() {
+        setAccessibilityValue(appearsPressed ? "已按下" : "未按下")
+        needsDisplay = true
     }
 
     private func focusKeyboardRoot() {
