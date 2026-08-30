@@ -5885,3 +5885,13 @@ macOS keyCode：
   299 项 XCTest 与 10 项 Swift Testing 通过，构建启动成功，CodeGraph/差异检查完成。
 - 受限测试环境报告 LaunchServices 连接警告，断言均通过；实际事件路由与录制 UI
   仍在接线，不能据适配器测试宣称所有系统布局/快捷键均已验证。
+
+## 2026-08-30 — 记录 0160 — 增加隔离候选值的原生快捷键录制器
+
+- 完成 K7 独立控件：专用 first responder 及窗口内 local monitor 捕获组合键；
+  候选值与配置分离，只有明确点击保存才回调。Esc/Tab/Enter/Delete 可作为候选，
+  取消、失焦、移除时清理；保留组合不能保存，冲突确认前停止拦截。
+- 新增 3 项 AppKit 测试，验证特殊键、Command key equivalent、取消和校验失败。
+  当前工作区全量 301 项 XCTest、15 项 Swift Testing 通过，构建启动通过；
+  已同步 CodeGraph 和检查差异。
+- 本提交仅包含可复用录制控件与测试，设置入口及计算器接线随后独立提交。
