@@ -1,4 +1,5 @@
 import Foundation
+import Mac50gHost
 
 /// Centralised UserDefaults-backed settings store.
 ///
@@ -16,9 +17,23 @@ final class AppSettings {
     static let didChangeNotification = Notification.Name("AppSettings.didChange")
 
     private let defaults: UserDefaults
+    private let shortcutStore: KeyboardShortcutStore
+    private(set) var keyboardConfiguration: KeyboardShortcutConfiguration
+    private(set) var keyboardConfigurationWarning: String?
 
     private init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        shortcutStore = KeyboardShortcutStore(defaults: defaults)
+        let loaded = shortcutStore.load()
+        keyboardConfiguration = loaded.configuration
+        keyboardConfigurationWarning = loaded.warning
+    }
+
+    func saveKeyboardConfiguration(_ configuration: KeyboardShortcutConfiguration) throws {
+        try shortcutStore.save(configuration)
+        keyboardConfiguration = configuration
+        keyboardConfigurationWarning = nil
+        notify()
     }
 
     private func notify() {
