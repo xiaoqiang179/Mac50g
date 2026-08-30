@@ -5864,3 +5864,13 @@ macOS keyCode：
   Command 和普通键并存、多绑定与删除不后备。当前工作区全量 299 项 XCTest、
   8 项 Swift Testing 通过，构建启动通过，已同步 CodeGraph 和检查差异。
 - 本提交尚不接 AppKit 事件；下一步由单一计算器输入协调器复用这些状态转换。
+
+## 2026-08-30 — 记录 0158 — 保存版本化快捷键配置
+
+- 完成 K4：新增可注入 UserDefaults 的 `KeyboardShortcutStore`，校验后一次保存
+  排序 JSON Data，限制 1MB 和 1024 绑定；空配置合法，损坏/未来版本只读回退并警告。
+- `AppSettings` 启动读取配置与警告，显式保存成功后更新内存快照并发布现有设置通知；
+  配置不进入 ROM、皮肤或机器状态。
+- Store 10 项定向测试及当前工作区全量 299 项 XCTest/8 项 Swift Testing 通过；
+  应用构建启动、CodeGraph 和差异检查通过。
+- 第二个 UserDefaults 实例重读已验证，实际跨进程恢复和设置编辑仍待后续端到端验收。
