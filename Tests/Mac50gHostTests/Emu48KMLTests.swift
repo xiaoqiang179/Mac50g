@@ -178,6 +178,180 @@ struct Emu48KMLTests {
     }
 
     @Test
+    func matrixEventsIdentifyButtonsWithAliasedAndOverlappingMasks() throws {
+        let fixture = try KMLFixture()
+        let url = try fixture.writeRuntime(
+            """
+            Button 11
+              OutIn 4 8
+            End
+            Button 29
+              OutIn 4 8
+            End
+            Button 42
+              OutIn 4 24
+            End
+            Scancode 65
+              Map 65 11
+            End
+            Scancode 66
+              Map 66 29
+            End
+            Scancode 67
+              Map 67 42
+            End
+            """
+        )
+        let runtime = Emu48KMLRuntime(skin: try Emu48KMLParser().parse(url: url))
+        var events: [KMLMatrixEvent] = []
+        var legacyEvents = 0
+        runtime.onButtonMatrixChange = { events.append(.init($0, $1, $2, $3)) }
+        runtime.onMatrixChange = { _, _, _ in legacyEvents += 1 }
+
+        runtime.runScancode(65, pressed: true)
+        runtime.runScancode(65, pressed: true)
+        runtime.runScancode(66, pressed: true)
+        runtime.runScancode(67, pressed: true)
+        runtime.runScancode(66, pressed: false)
+        runtime.runScancode(65, pressed: false)
+        runtime.runScancode(67, pressed: false)
+
+        // 解释器保留原版每个按钮的边沿；宿主可按 ID 独立持有同位/重叠来源。
+        #expect(events == [
+            .init(11, 4, 8, true), .init(29, 4, 8, true), .init(42, 4, 24, true),
+            .init(29, 4, 8, false), .init(11, 4, 8, false), .init(42, 4, 24, false)
+        ])
+        #expect(legacyEvents == 0)
+    }
+
+    @Test
+    func resetInputClearsVirtualKeysAndButtonsWithoutRunningScriptsOrResettingFlags() throws {
+        let fixture = try KMLFixture()
+        let url = try fixture.writeRuntime(
+            """
+            Button 10
+              Virtual
+              Offset 0 0
+              Size 20 20
+              OnDown
+                Press 20
+              End
+              OnUp
+                ResetFlag 2
+                Press 30
+                MenuItem 99
+              End
+            End
+            Button 20
+              OutIn 4 8
+            End
+            Button 30
+              OutIn 5 16
+            End
+            Scancode 65
+              SetFlag 2
+              Map 65 20
+            End
+            Scancode 16
+              IfPressed 16
+                MenuItem 1
+              Else
+                MenuItem 2
+              End
+            End
+            Scancode 67
+              IfFlag 2
+                MenuItem 3
+              End
+              IfPressed 65
+                MenuItem 4
+              Else
+                MenuItem 5
+              End
+              IfPressed 16
+                MenuItem 6
+              Else
+                MenuItem 7
+              End
+            End
+            """
+        )
+        let runtime = Emu48KMLRuntime(skin: try Emu48KMLParser().parse(url: url))
+        var events: [KMLMatrixEvent] = []
+        var menuItems: [Int] = []
+        runtime.onButtonMatrixChange = { events.append(.init($0, $1, $2, $3)) }
+        runtime.onMenuItem = { menuItems.append($0) }
+        runtime.runScancode(65, pressed: true)
+        runtime.runScancode(16, pressed: true)
+        runtime.mouseDown(at: Emu48KMLPoint(x: 5, y: 5))
+        menuItems.removeAll()
+
+        runtime.resetInput()
+        runtime.resetInput()
+
+        #expect(events == [.init(20, 4, 8, true), .init(20, 4, 8, false)])
+        #expect(menuItems.isEmpty)
+        #expect(runtime.skin.buttons.indices.allSatisfy { !runtime.isButtonPressed(at: $0) })
+
+        runtime.mouseMoved(to: Emu48KMLPoint(x: 5, y: 5), leftButtonDown: true)
+        runtime.mouseUp(at: Emu48KMLPoint(x: 5, y: 5))
+        runtime.runScancode(67, pressed: true)
+        #expect(menuItems == [3, 5, 7])
+        #expect(events.count == 2)
+
+        runtime.runScancode(65, pressed: true)
+        runtime.runScancode(65, pressed: false)
+        #expect(events.suffix(2) == [.init(20, 4, 8, true), .init(20, 4, 8, false)])
+    }
+
+    @Test
+    func resetInputCancelsNoHoldHighlightWithoutCompletingClick() throws {
+        let fixture = try KMLFixture()
+        let url = try fixture.writeRuntime(
+            """
+            Button 7
+              NoHold
+              Offset 10 10
+              Size 20 20
+              OnUp
+                MenuItem 2
+              End
+            End
+            Button 9
+              NoHold
+              Offset 40 10
+              Size 20 20
+              OutIn 4 8
+            End
+            Scancode 65
+              Map 65 9
+            End
+            """
+        )
+        let runtime = Emu48KMLRuntime(skin: try Emu48KMLParser().parse(url: url))
+        var events: [KMLMatrixEvent] = []
+        var menuItems: [Int] = []
+        runtime.onButtonMatrixChange = { events.append(.init($0, $1, $2, $3)) }
+        runtime.onMenuItem = { menuItems.append($0) }
+
+        for point in [Emu48KMLPoint(x: 15, y: 15), Emu48KMLPoint(x: 45, y: 15)] {
+            runtime.mouseDown(at: point)
+            runtime.resetInput()
+            runtime.mouseMoved(to: point, leftButtonDown: true)
+            runtime.mouseUp(at: point)
+        }
+
+        #expect(menuItems.isEmpty)
+        #expect(events.isEmpty)
+        #expect(runtime.skin.buttons.indices.allSatisfy { !runtime.isButtonPressed(at: $0) })
+
+        // NoHold 仅改变鼠标点击语义；Scancode Press/Map 仍真正产生矩阵按下。
+        runtime.runScancode(65, pressed: true)
+        runtime.resetInput()
+        #expect(events == [.init(9, 4, 8, true), .init(9, 4, 8, false)])
+    }
+
+    @Test
     func parsesCRLFLineEndings() throws {
         let fixture = try KMLFixture()
         // Write a KML with Windows-style CRLF line endings
@@ -231,6 +405,20 @@ struct Emu48KMLTests {
     }
 }
 
+private struct KMLMatrixEvent: Equatable {
+    let buttonID: Int
+    let output: Int
+    let input: Int
+    let pressed: Bool
+
+    init(_ buttonID: Int, _ output: Int, _ input: Int, _ pressed: Bool) {
+        self.buttonID = buttonID
+        self.output = output
+        self.input = input
+        self.pressed = pressed
+    }
+}
+
 private struct KMLFixture {
     let url: URL
 
@@ -245,5 +433,22 @@ private struct KMLFixture {
         let fileURL = url.appendingPathComponent(name)
         try contents.write(to: fileURL, atomically: true, encoding: .utf8)
         return fileURL
+    }
+
+    func writeRuntime(_ contents: String) throws -> URL {
+        try write(
+            """
+            Global
+              Model "Q"
+              Rom "rom.49g"
+              Bitmap "skin.bmp"
+            End
+            Background
+              Size 100 100
+            End
+            \(contents)
+            """,
+            named: "runtime.kml"
+        )
     }
 }

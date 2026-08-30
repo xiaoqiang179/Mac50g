@@ -912,12 +912,15 @@ public final class Emu48KMLParser {
 public final class Emu48KMLRuntime {
     public let skin: Emu48KMLSkin
     public var onButtonStateChange: ((Int, Bool) -> Void)?
+    /// 参数依次为 KML Button ID、Out、In mask、按下状态；设置后替代旧矩阵回调。
+    public var onButtonMatrixChange: ((Int, Int, Int, Bool) -> Void)?
     public var onMatrixChange: ((Int, Int, Bool) -> Void)?
     public var onMenuItem: ((Int) -> Void)?
     public var onSystemItem: ((Int) -> Void)?
     public var peekMemory: ((UInt32) -> UInt8)?
 
     private var buttonStates: [Bool]
+    private var activeMatrixButtons: Set<Int> = []
     private var virtualKeyMap = [Bool](repeating: false, count: 256)
     private var flags: UInt32 = 0
     private var clicking = false
@@ -1015,12 +1018,31 @@ public final class Emu48KMLRuntime {
         clickedButton = 0
     }
 
+    /// 取消整个输入周期，不执行 Scancode/OnUp，也不清除脚本 flags。
+    /// 原版 NoHold 的按下仅改变高亮；取消时不能把它当成一次完成的点击。
+    public func resetInput() {
+        virtualKeyMap = [Bool](repeating: false, count: 256)
+        keyPressed = false
+        clicking = false
+        clickedButton = 0
+        lastKeyPressed = 0
+        let matrixButtons = activeMatrixButtons
+        activeMatrixButtons.removeAll()
+        for index in buttonStates.indices {
+            setButtonState(index, pressed: false)
+            if matrixButtons.contains(index) {
+                emitMatrixChange(index, pressed: false)
+            }
+        }
+    }
+
     private func pressButton(_ index: Int) {
         guard buttonStates.indices.contains(index), !buttonStates[index] else { return }
         setButtonState(index, pressed: true)
         let button = skin.buttons[index]
         if button.input != 0 {
-            onMatrixChange?(button.output, button.input, true)
+            activeMatrixButtons.insert(index)
+            emitMatrixChange(index, pressed: true)
         } else {
             run(button.onDown)
         }
@@ -1031,9 +1053,19 @@ public final class Emu48KMLRuntime {
         setButtonState(index, pressed: false)
         let button = skin.buttons[index]
         if button.input != 0 {
-            onMatrixChange?(button.output, button.input, false)
+            activeMatrixButtons.remove(index)
+            emitMatrixChange(index, pressed: false)
         } else {
             run(button.onUp)
+        }
+    }
+
+    private func emitMatrixChange(_ index: Int, pressed: Bool) {
+        let button = skin.buttons[index]
+        if let onButtonMatrixChange {
+            onButtonMatrixChange(button.id, button.output, button.input, pressed)
+        } else {
+            onMatrixChange?(button.output, button.input, pressed)
         }
     }
 
