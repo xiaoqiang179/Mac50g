@@ -6245,3 +6245,22 @@ macOS keyCode：
   逐位解出 `EDIT VIEW RCL STO► PURGE CLEAR`；另验证缺少完整边框时不得误报。非标准菜单
   外观和第六行非空字符的裁剪行为仍未声称覆盖，EQW 大号比例/复合字库仍不在本任务范围。
 - 全量 365 项 XCTest 与 30 项 Swift Testing 通过，0 失败。
+
+## 2026-09-05 — 记录 0174 — 主显示区支持 MiniFont 字号
+
+实现：
+
+- `HP50gGlyphMatcher.recognizeDisplay` 主显示区在 SYSTEM FONT8 之外同时尝试 Type 27
+  MiniFont（4×6），并对跨区域命中做统一去重。设置/模式对话框（如 CALCULATOR MODES）
+  正文用 MiniFont，此前因主区只匹配 FONT8 而漏读。
+
+验证：
+
+- 真实 ROM CALCULATOR MODES 界面端到端：title、五个选项（Operating/Number Format/
+  Angle Measure/Coord System/Beep…）、底部说明与六格菜单均已确定性读出；栈界面仍按
+  FONT8 读出。全量 365 XCTest + 30 Swift Testing 通过，0 失败。
+
+范围与下一步：
+
+- 仍有零星小字误报（如装饰线被识别为 `¯`/`.`），以及 MiniFont 个别窄字形（如小写 `i`）
+  未命中导致 `Radians`/`operating` 缺 `i`；FONT6/7 栈字号与 EQW 大字库仍未接入。
