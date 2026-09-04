@@ -35,6 +35,11 @@ function defaultServerEntry(): string {
   return join(here, "../../../mac50g-mcp/dist/src/index.js");
 }
 
+function defaultWebDist(): string {
+  const here = dirname(fileURLToPath(import.meta.url));
+  return join(here, "../../../mac50g-web/dist");
+}
+
 function parseArgs(argv: string[]): CLIOptions {
   let provider: ProviderName = "claude";
   let socketPath = process.env.MAC50G_CONTROL_SOCKET ?? DEFAULT_SOCKET_PATH;
@@ -155,6 +160,7 @@ async function main(): Promise<void> {
       port: opts.port,
       socketPath: opts.socketPath,
       serverEntry: opts.serverEntry,
+      webDist: process.env.MAC50G_WEB_DIST ?? defaultWebDist(),
       settleMs: opts.settleMs,
       maxIterations: opts.maxIterations,
     });

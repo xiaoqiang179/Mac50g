@@ -8,19 +8,31 @@
 ```bash
 cd tools
 pnpm install
-pnpm build
+pnpm build      # 同时构建 shared / mac50g-mcp / mac50g-agent / mac50g-web 前端
 pnpm test
 ```
+
+`mac50g-web` 是基于 [ai-elements-vue](https://www.ai-elements-vue.com) 的 Vue 3 +
+Vite + Tailwind 对话前端，`pnpm build` 会把它构建到
+`packages/mac50g-web/dist/`，供 agent 的网页服务静态托管。
 
 ## 运行（网页对话框，推荐）
 
 ```bash
-export DEEPSEEK_API_KEY=sk-...    # 用 DeepSeek 时
-node tools/packages/mac50g-agent/dist/src/index.js --web
+cd tools
+pnpm build
+node packages/mac50g-agent/dist/src/index.js --web
 ```
 
-然后浏览器打开 `http://127.0.0.1:8080`，输入意图、选择供应商、填 API Key 即可运行。
-供应商/模型/端点都可在页面上覆盖。
+然后浏览器打开 `http://127.0.0.1:8080`，进入对话界面：
+
+- 输入计算意图（例如「计算 12 × 34」）即可对话；
+- 在「设置」里选择供应商并填写 API Key（可覆盖模型与 Base URL）；
+- 运行过程以「工具卡片」逐步展示按键注入、屏幕读取与栈层读取，最终给出
+  由计算器读回、带 `verified` 标记的答案。
+
+前端构建产物路径可用 `MAC50G_WEB_DIST` 覆盖（默认相对解析到
+`packages/mac50g-web/dist`）。
 
 ## 运行（命令行）
 

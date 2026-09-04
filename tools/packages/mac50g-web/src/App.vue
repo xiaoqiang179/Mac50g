@@ -1,0 +1,265 @@
+<script setup lang="ts">
+import { Conversation, ConversationContent, ConversationEmptyState, ConversationScrollButton } from '@/components/ai-elements/conversation'
+import { Loader } from '@/components/ai-elements/loader'
+import { Message, MessageContent } from '@/components/ai-elements/message'
+import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from '@/components/ai-elements/prompt-input'
+import { Suggestion } from '@/components/ai-elements/suggestion'
+import type { PromptInputMessage } from '@/components/ai-elements/prompt-input'
+import { CalculatorIcon, CheckIcon, Settings2Icon, XIcon } from '@lucide/vue'
+import { computed, ref } from 'vue'
+import ToolCallCard from './components/ToolCallCard.vue'
+import { streamRun } from './stream'
+import { buildToolRecord, toolDetail } from './tool-summary'
+import type { ChatMessage, ProviderName, RunPayload, StreamEvent } from './types'
+
+const PROVIDERS: { value: ProviderName; label: string; placeholder: string }[] = [
+  { value: 'deepseek', label: 'DeepSeek', placeholder: 'https://api.deepseek.com' },
+  { value: 'openai', label: 'OpenAI', placeholder: '' },
+  { value: 'claude', label: 'Claude', placeholder: '' },
+]
+
+const SUGGESTIONS = ['计算 12 × 34', '计算 sin(π/2)', '计算 √169', '计算 2 的 10 次方']
+
+const provider = ref<ProviderName>('deepseek')
+const model = ref('')
+const apiKey = ref('')
+const baseURL = ref('')
+const showSettings = ref(true)
+const messages = ref<ChatMessage[]>([])
+const running = ref(false)
+const statusText = ref('')
+const errorText = ref('')
+let controller: AbortController | null = null
+
+const selectedProvider = computed(() => PROVIDERS.find(p => p.value === provider.value))
+const submitStatus = computed<'ready' | 'submitted' | 'streaming' | 'error'>(() => {
+  if (running.value)
+    return 'submitted'
+  if (errorText.value)
+    return 'error'
+  return 'ready'
+})
+
+function uid(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(16).slice(2)}`
+}
+
+function handleEvent(assistantId: string, event: StreamEvent): void {
+  const msg = messages.value.find(m => m.id === assistantId)
+  if (!msg)
+    return
+
+  switch (event.type) {
+    case 'status':
+      statusText.value = event.message
+      break
+    case 'tool_start':
+      msg.tools.push(buildToolRecord(event.id, event.name, event.args, 'running'))
+      break
+    case 'tool_result': {
+      const rec = msg.tools.find(t => t.id === event.id)
+      if (rec) {
+        rec.status = 'done'
+        rec.detail = toolDetail(event.name, event.args, event.result)
+      }
+      break
+    }
+    case 'answer':
+      msg.text = event.text
+      break
+    case 'evidence':
+      msg.evidence = { displayText: event.displayText, stack: event.stack, verified: event.verified }
+      break
+    case 'done':
+      msg.text = msg.text || event.result.answer
+      msg.evidence = { displayText: event.result.displayText, stack: event.result.stack, verified: event.result.verified }
+      break
+    case 'error':
+      msg.error = event.message
+      errorText.value = event.message
+      break
+  }
+}
+
+async function onSubmit(message: PromptInputMessage): Promise<void> {
+  const intent = message.text.trim()
+  if (!intent)
+    return
+  if (!apiKey.value.trim()) {
+    errorText.value = '请先填写 API Key'
+    showSettings.value = true
+    return
+  }
+
+  errorText.value = ''
+  messages.value.push({ id: uid(), role: 'user', text: intent, tools: [] })
+  const assistantId = uid()
+  messages.value.push({ id: assistantId, role: 'assistant', text: '', tools: [] })
+  running.value = true
+  statusText.value = '正在连接计算器…'
+  controller = new AbortController()
+
+  const payload: RunPayload = {
+    intent,
+    provider: provider.value,
+    apiKey: apiKey.value.trim(),
+    model: model.value.trim() || undefined,
+    baseURL: baseURL.value.trim() || undefined,
+  }
+
+  try {
+    await streamRun(payload, e => handleEvent(assistantId, e), controller.signal)
+  }
+  catch (err) {
+    const e = err as Error
+    const msg = messages.value.find(m => m.id === assistantId)
+    if (e.name === 'AbortError') {
+      if (msg)
+        msg.text = msg.text || '已取消'
+    }
+    else {
+      if (msg)
+        msg.error = e.message
+      errorText.value = e.message
+    }
+  }
+  finally {
+    running.value = false
+    statusText.value = ''
+    controller = null
+  }
+}
+
+function cancel(): void {
+  controller?.abort()
+}
+
+function pickSuggestion(text: string): void {
+  void onSubmit({ text, files: [] })
+}
+</script>
+
+<template>
+  <div class="flex h-dvh flex-col bg-background">
+    <header class="flex items-center justify-between border-b px-4 py-3">
+      <div class="flex items-center gap-2">
+        <CalculatorIcon class="size-5 text-foreground" />
+        <div>
+          <div class="text-sm font-semibold">Mac50g AI 计算</div>
+          <div class="text-xs text-muted-foreground">由真实 HP 50g ROM 执行，结果可验证</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-3">
+        <span v-if="statusText" class="max-w-56 truncate text-xs text-muted-foreground">{{ statusText }}</span>
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium hover:bg-secondary"
+          @click="showSettings = !showSettings"
+        >
+          <Settings2Icon class="size-3.5" />
+          设置
+        </button>
+      </div>
+    </header>
+
+    <div v-if="showSettings" class="border-b bg-card px-4 py-3">
+      <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <label class="text-xs">
+          <span class="mb-1 block text-muted-foreground">供应商</span>
+          <select v-model="provider" class="h-9 w-full rounded-md border bg-background px-2 text-sm outline-none">
+            <option v-for="p in PROVIDERS" :key="p.value" :value="p.value">{{ p.label }}</option>
+          </select>
+        </label>
+        <label class="text-xs">
+          <span class="mb-1 block text-muted-foreground">模型（可选）</span>
+          <input v-model="model" class="h-9 w-full rounded-md border bg-background px-2 text-sm outline-none" placeholder="deepseek-chat">
+        </label>
+        <label class="text-xs">
+          <span class="mb-1 block text-muted-foreground">API Key</span>
+          <input v-model="apiKey" type="password" class="h-9 w-full rounded-md border bg-background px-2 text-sm outline-none" placeholder="sk-…">
+        </label>
+        <label class="text-xs">
+          <span class="mb-1 block text-muted-foreground">Base URL（可选）</span>
+          <input v-model="baseURL" class="h-9 w-full rounded-md border bg-background px-2 text-sm outline-none" :placeholder="selectedProvider?.placeholder || ''">
+        </label>
+      </div>
+    </div>
+
+    <Conversation class="flex-1">
+      <ConversationContent>
+        <ConversationEmptyState v-if="messages.length === 0">
+          <div class="flex flex-col items-center gap-4 py-12">
+            <div class="text-4xl">🧮</div>
+            <div class="text-center text-sm text-muted-foreground">
+              输入计算意图，AI 会通过按键驱动真实 HP 50g ROM 计算<br>
+              并读回屏幕与栈作为可验证证据。
+            </div>
+            <div class="flex flex-wrap justify-center gap-2">
+              <Suggestion v-for="s in SUGGESTIONS" :key="s" :suggestion="s" @click="pickSuggestion(s)" />
+            </div>
+          </div>
+        </ConversationEmptyState>
+
+        <template v-for="msg in messages" :key="msg.id">
+          <Message :from="msg.role">
+            <MessageContent>
+              <div v-if="msg.tools.length" class="mb-2 w-full">
+                <ToolCallCard v-for="tool in msg.tools" :key="tool.id" :tool="tool" />
+              </div>
+              <div v-if="msg.text" class="whitespace-pre-wrap text-sm">{{ msg.text }}</div>
+              <div v-if="msg.evidence && msg.evidence.verified" class="mt-2 flex flex-col gap-1 rounded-md border bg-card px-3 py-2 text-xs">
+                <div class="flex items-center gap-1.5 font-medium text-emerald-600">
+                  <CheckIcon class="size-3.5" />
+                  已由计算器验证
+                </div>
+                <div v-if="msg.evidence.displayText" class="text-muted-foreground">屏幕：{{ msg.evidence.displayText }}</div>
+                <div v-if="msg.evidence.stack?.text" class="text-muted-foreground">栈层：{{ msg.evidence.stack.text }}</div>
+              </div>
+              <div v-if="msg.error" class="mt-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+                {{ msg.error }}
+              </div>
+            </MessageContent>
+          </Message>
+        </template>
+
+        <Message v-if="running" from="assistant">
+          <MessageContent>
+            <div class="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader :size="16" />
+              {{ statusText || '计算中…' }}
+            </div>
+          </MessageContent>
+        </Message>
+      </ConversationContent>
+      <ConversationScrollButton />
+    </Conversation>
+
+    <footer class="border-t bg-card p-4">
+      <div v-if="errorText && !running" class="mb-2 flex items-center gap-1.5 text-xs text-destructive">
+        <XIcon class="size-3.5" />
+        {{ errorText }}
+      </div>
+      <PromptInput @submit="onSubmit">
+        <PromptInputBody>
+          <PromptInputTextarea placeholder="输入计算意图，例如：计算 12 × 34" />
+        </PromptInputBody>
+        <PromptInputFooter>
+          <span v-if="running" class="px-1 text-xs text-muted-foreground">按 Stop 取消</span>
+          <template v-if="running">
+            <button
+              type="button"
+              class="inline-flex size-9 items-center justify-center rounded-md border text-muted-foreground hover:bg-secondary"
+              aria-label="停止"
+              @click="cancel"
+            >
+              <XIcon class="size-4" />
+            </button>
+          </template>
+          <PromptInputSubmit :status="submitStatus" :disabled="running" />
+        </PromptInputFooter>
+      </PromptInput>
+    </footer>
+  </div>
+</template>

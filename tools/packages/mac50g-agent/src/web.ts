@@ -1,151 +1,89 @@
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { runAgent } from "./agent.js";
-import { Mac50gMCPClient } from "./mcp-client.js";
-import { createProvider, type ProviderName } from "./providers/factory.js";
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createReadStream, existsSync, statSync } from 'node:fs';
+import { extname, join, normalize, resolve, sep } from 'node:path';
+import { runAgent } from './agent.js';
+import type { AgentEvent } from './events.js';
+import { Mac50gMCPClient } from './mcp-client.js';
+import { createProvider, type ProviderName } from './providers/factory.js';
 
-// 本地网页对话框：浏览器打开后输入意图与供应商，后端复用 runAgent 驱动真实
-// HP 50g ROM，并把结果以 JSON 返回。仅监听 127.0.0.1。
+// 本地网页前端：浏览器打开后进入由 ai-elements-vue 构建的对话界面，输入意图
+// 与供应商，后端复用 runAgent 驱动真实 HP 50g ROM，并把进度以 SSE 逐事件返回。
+// 仅监听 127.0.0.1。
 
 export interface WebServerOptions {
   port: number;
   socketPath: string;
   serverEntry: string;
+  webDist: string;
   settleMs: number;
   maxIterations: number;
 }
 
-const HTML = `<!doctype html>
-<html lang="zh">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mac50g AI 计算</title>
-<style>
-  body { font-family: -apple-system, "PingFang SC", sans-serif; max-width: 620px; margin: 40px auto; padding: 0 16px; color: #222; }
-  h1 { font-size: 18px; }
-  label { display: block; margin-top: 12px; font-size: 13px; color: #555; }
-  input, select, textarea { width: 100%; box-sizing: border-box; padding: 8px; margin-top: 4px; font-size: 14px; border: 1px solid #ccc; border-radius: 6px; }
-  textarea { height: 64px; resize: vertical; }
-  .row { display: flex; gap: 12px; }
-  .row > div { flex: 1; }
-  button { margin-top: 16px; padding: 8px 22px; font-size: 14px; border: 1px solid #bbb; border-radius: 6px; background: #fff; cursor: pointer; }
-  button:disabled { opacity: .4; cursor: default; }
-  #run { background: #1a73e8; color: #fff; border-color: #1a73e8; }
-  #status { margin-top: 10px; font-size: 13px; color: #888; min-height: 18px; }
-  #result { margin-top: 8px; white-space: pre-wrap; background: #f6f6f6; border: 1px solid #e0e0e0; border-radius: 6px; padding: 12px; font-family: ui-monospace, Menlo, monospace; font-size: 13px; min-height: 60px; }
-</style>
-</head>
-<body>
-<h1>Mac50g AI 计算</h1>
-<label>计算意图</label>
-<textarea id="intent" placeholder="例如：计算 12 × 34"></textarea>
-<div class="row">
-  <div>
-    <label>供应商</label>
-    <select id="provider">
-      <option value="deepseek" selected>DeepSeek</option>
-      <option value="openai">OpenAI</option>
-      <option value="claude">Claude</option>
-    </select>
-  </div>
-  <div>
-    <label>模型（可选）</label>
-    <input id="model" placeholder="deepseek-chat">
-  </div>
-</div>
-<label>API Key</label>
-<input id="apiKey" type="password" placeholder="sk-...">
-<label>Base URL（可选）</label>
-<input id="baseURL" placeholder="https://api.deepseek.com">
-<div>
-  <button id="run">运行</button>
-  <button id="cancel" disabled>取消</button>
-</div>
-<div id="status"></div>
-<div id="result"></div>
-<script>
-(function () {
-  var run = document.getElementById('run');
-  var cancel = document.getElementById('cancel');
-  var statusEl = document.getElementById('status');
-  var resultEl = document.getElementById('result');
-  var controller = null;
-
-  function val(id) { return document.getElementById(id).value.trim(); }
-
-  run.addEventListener('click', function () {
-    var intent = val('intent');
-    var apiKey = val('apiKey');
-    if (!intent) { statusEl.textContent = '请输入计算意图'; return; }
-    if (!apiKey) { statusEl.textContent = '请输入 API Key'; return; }
-
-    var payload = {
-      intent: intent,
-      provider: val('provider'),
-      model: val('model') || undefined,
-      apiKey: apiKey,
-      baseURL: val('baseURL') || undefined
-    };
-
-    controller = new AbortController();
-    run.disabled = true;
-    cancel.disabled = false;
-    statusEl.textContent = '计算中…';
-    resultEl.textContent = '';
-
-    fetch('/api/run', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal: controller.signal
-    })
-      .then(function (resp) { return resp.json().then(function (data) { return { ok: resp.ok, data: data }; }); })
-      .then(function (r) {
-        if (!r.ok) { resultEl.textContent = '错误：' + (r.data.error || '未知错误'); }
-        else { resultEl.textContent = JSON.stringify(r.data, null, 2); }
-      })
-      .catch(function (err) {
-        if (err.name !== 'AbortError') { resultEl.textContent = '请求失败：' + err.message; }
-        else { resultEl.textContent = '已取消'; }
-      })
-      .then(function () {
-        statusEl.textContent = '';
-        run.disabled = false;
-        cancel.disabled = true;
-        controller = null;
-      });
-  });
-
-  cancel.addEventListener('click', function () {
-    if (controller) { controller.abort(); }
-  });
-})();
-</script>
-</body>
-</html>`;
+const MIME_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.json': 'application/json; charset=utf-8',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.map': 'application/json; charset=utf-8',
+};
 
 async function readBody(req: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
     chunks.push(chunk as Buffer);
   }
-  return Buffer.concat(chunks).toString("utf-8");
+  return Buffer.concat(chunks).toString('utf-8');
 }
 
 function writeJSON(res: ServerResponse, status: number, value: unknown): void {
-  res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(value));
+}
+
+function writeSSE(res: ServerResponse, event: unknown): boolean {
+  if (res.destroyed || res.writableEnded) {
+    return false;
+  }
+  res.write(`data: ${JSON.stringify(event)}\n\n`);
+  return true;
+}
+
+function serveStatic(res: ServerResponse, webDist: string, pathname: string): void {
+  const root = resolve(webDist);
+  const target = normalize(join(root, pathname === '/' ? 'index.html' : pathname));
+  if (target !== root && !target.startsWith(`${root}${sep}`)) {
+    writeJSON(res, 403, { error: 'forbidden' });
+    return;
+  }
+
+  let filePath = target;
+  if (existsSync(filePath) && statSync(filePath).isDirectory()) {
+    filePath = join(filePath, 'index.html');
+  }
+  // 单页应用回退：未知路径返回 index.html，由前端路由/视图处理。
+  if (!existsSync(filePath)) {
+    filePath = join(root, 'index.html');
+  }
+  if (!existsSync(filePath)) {
+    writeJSON(res, 404, { error: `未找到前端构建产物，请先运行 pnpm build（缺少 ${filePath}）` });
+    return;
+  }
+
+  res.writeHead(200, {
+    'content-type': MIME_TYPES[extname(filePath)] ?? 'application/octet-stream',
+  });
+  createReadStream(filePath).pipe(res);
 }
 
 export async function startWebServer(options: WebServerOptions): Promise<void> {
   const server = createServer(async (req, res) => {
-    if (req.method === "GET" && (req.url === "/" || req.url === "/index.html")) {
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-      res.end(HTML);
-      return;
-    }
-
-    if (req.method === "POST" && req.url === "/api/run") {
+    if (req.method === 'POST' && req.url === '/api/run') {
       let body: {
         intent?: string;
         provider?: string;
@@ -156,19 +94,27 @@ export async function startWebServer(options: WebServerOptions): Promise<void> {
       try {
         body = JSON.parse(await readBody(req)) as typeof body;
       } catch {
-        writeJSON(res, 400, { error: "请求体不是合法 JSON" });
+        writeJSON(res, 400, { error: '请求体不是合法 JSON' });
         return;
       }
 
       if (!body.intent || !body.apiKey || !body.provider) {
-        writeJSON(res, 400, { error: "缺少 intent / apiKey / provider" });
+        writeJSON(res, 400, { error: '缺少 intent / apiKey / provider' });
         return;
       }
-      if (body.provider !== "deepseek" && body.provider !== "openai" && body.provider !== "claude") {
-        writeJSON(res, 400, { error: "未知 provider：" + body.provider });
+      if (body.provider !== 'deepseek' && body.provider !== 'openai' && body.provider !== 'claude') {
+        writeJSON(res, 400, { error: `未知 provider：${body.provider}` });
         return;
       }
 
+      res.writeHead(200, {
+        'content-type': 'text/event-stream; charset=utf-8',
+        'cache-control': 'no-cache',
+        connection: 'keep-alive',
+        'x-accel-buffering': 'no',
+      });
+
+      const clientGone = new Error('客户端已断开');
       const mcp = new Mac50gMCPClient({
         command: process.execPath,
         args: [options.serverEntry],
@@ -186,25 +132,40 @@ export async function startWebServer(options: WebServerOptions): Promise<void> {
           mcp,
           intent: body.intent,
           options: { settleMs: options.settleMs, maxIterations: options.maxIterations },
+          onEvent: (event: AgentEvent) => {
+            if (!writeSSE(res, event)) {
+              throw clientGone;
+            }
+          },
         });
-        writeJSON(res, 200, result);
+        writeSSE(res, { type: 'done', result });
       } catch (error) {
-        writeJSON(res, 500, {
-          error: error instanceof Error ? error.message : String(error),
-        });
+        if (error !== clientGone) {
+          writeSSE(res, {
+            type: 'error',
+            message: error instanceof Error ? error.message : String(error),
+          });
+        }
       } finally {
         await mcp.close();
+        res.end();
       }
       return;
     }
 
-    writeJSON(res, 404, { error: "not found" });
+    if (req.method === 'GET') {
+      const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
+      serveStatic(res, options.webDist, pathname);
+      return;
+    }
+
+    writeJSON(res, 404, { error: 'not found' });
   });
 
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(options.port, "127.0.0.1", resolve);
+  await new Promise<void>((resolvePromise, reject) => {
+    server.once('error', reject);
+    server.listen(options.port, '127.0.0.1', resolvePromise);
   });
   // eslint-disable-next-line no-console
-  console.log(`mac50g-agent 网页对话框：http://127.0.0.1:${options.port}`);
+  console.log(`mac50g-agent 网页界面：http://127.0.0.1:${options.port}`);
 }
