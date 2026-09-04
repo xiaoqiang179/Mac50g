@@ -7,12 +7,283 @@
  */
 
 #include "LegacyRPL.h"
+#include "Emu48LegacyCore.h"
 #include "Legacy/Ops.h"
+
+#include <stdint.h>
 
 #define HP_EMU48_Q_TEMPTOP 0x806EE
 #define HP_EMU48_Q_RSKTOP  0x806F3
 #define HP_EMU48_Q_DSKTOP  0x806F8
 #define HP_EMU48_Q_AVMEM   0x80E9B
+
+#define HP_EMU48_RPL_DOINT      0x02614
+#define HP_EMU48_RPL_DOLNGREAL  0x0263A
+#define HP_EMU48_RPL_DOLNGCMP   0x02660
+#define HP_EMU48_RPL_DOMATRIX   0x02686
+#define HP_EMU48_RPL_DOFLASHP   0x026AC
+#define HP_EMU48_RPL_DOAPLET    0x026D5
+#define HP_EMU48_RPL_DOMINIFONT 0x026FE
+#define HP_EMU48_RPL_DOBINT     0x02911
+#define HP_EMU48_RPL_DOREAL     0x02933
+#define HP_EMU48_RPL_DOEREL     0x02955
+#define HP_EMU48_RPL_DOCMP      0x02977
+#define HP_EMU48_RPL_DOECMP     0x0299D
+#define HP_EMU48_RPL_DOCHAR     0x029BF
+#define HP_EMU48_RPL_DOARRY     0x029E8
+#define HP_EMU48_RPL_DOLNKARRY  0x02A0A
+#define HP_EMU48_RPL_DOCSTR     0x02A2C
+#define HP_EMU48_RPL_DOHSTR     0x02A4E
+#define HP_EMU48_RPL_DOLIST     0x02A74
+#define HP_EMU48_RPL_DORRP      0x02A96
+#define HP_EMU48_RPL_DOSYMB     0x02AB8
+#define HP_EMU48_RPL_DOEXT      0x02ADA
+#define HP_EMU48_RPL_DOTAG      0x02AFC
+#define HP_EMU48_RPL_DOGROB     0x02B1E
+#define HP_EMU48_RPL_DOLIB      0x02B40
+#define HP_EMU48_RPL_DOBAK      0x02B62
+#define HP_EMU48_RPL_DOEXT0     0x02B88
+#define HP_EMU48_RPL_DOEXT1     0x02BAA
+#define HP_EMU48_RPL_DOEXT2     0x02BCC
+#define HP_EMU48_RPL_DOEXT3     0x02BEE
+#define HP_EMU48_RPL_DOEXT4     0x02C10
+#define HP_EMU48_RPL_DOCOL      0x02D9D
+#define HP_EMU48_RPL_DOCODE     0x02DCC
+#define HP_EMU48_RPL_DOIDNT     0x02E48
+#define HP_EMU48_RPL_DOLAM      0x02E6D
+#define HP_EMU48_RPL_DOROMP     0x02E92
+#define HP_EMU48_RPL_SEMI       0x0312B
+
+enum { HPEmu48RPLMaximumNestingDepth = 256 };
+
+static DWORD hpemu48_rpl_pack_nibbles(const BYTE *nibbles, size_t count)
+{
+    DWORD value = 0;
+    for (size_t index = 0; index < count; ++index) {
+        value |= (DWORD)nibbles[index] << (index * 4);
+    }
+    return value;
+}
+
+static BOOL hpemu48_rpl_add_size(size_t left, size_t right, size_t *result)
+{
+    if (result == NULL || right > SIZE_MAX - left) {
+        return FALSE;
+    }
+    *result = left + right;
+    return TRUE;
+}
+
+static HPEmu48LegacyStatus hpemu48_rpl_object_size_impl(
+    const BYTE *object,
+    size_t available,
+    size_t nestingDepth,
+    size_t *objectSize
+)
+{
+    if (objectSize == NULL || object == NULL || available < 5 ||
+        nestingDepth > HPEmu48RPLMaximumNestingDepth) {
+        return HPEmu48LegacyStatusMalformedObject;
+    }
+
+    const DWORD prolog = hpemu48_rpl_pack_nibbles(object, 5);
+    size_t length = 0;
+    switch (prolog) {
+    case HP_EMU48_RPL_DOFLASHP: length = 12; break;
+    case HP_EMU48_RPL_DOBINT:   length = 10; break;
+    case HP_EMU48_RPL_DOREAL:   length = 21; break;
+    case HP_EMU48_RPL_DOEREL:   length = 26; break;
+    case HP_EMU48_RPL_DOCMP:    length = 37; break;
+    case HP_EMU48_RPL_DOECMP:   length = 47; break;
+    case HP_EMU48_RPL_DOCHAR:   length = 7; break;
+    case HP_EMU48_RPL_DOROMP:   length = 11; break;
+
+    case HP_EMU48_RPL_DOMATRIX:
+    case HP_EMU48_RPL_DOLIST:
+    case HP_EMU48_RPL_DOSYMB:
+    case HP_EMU48_RPL_DOEXT:
+    case HP_EMU48_RPL_DOCOL: {
+        size_t cursor = 5;
+        for (;;) {
+            size_t childSize = 0;
+            if (cursor > available) {
+                return HPEmu48LegacyStatusMalformedObject;
+            }
+            const HPEmu48LegacyStatus status = hpemu48_rpl_object_size_impl(
+                object + cursor,
+                available - cursor,
+                nestingDepth + 1,
+                &childSize
+            );
+            if (status != HPEmu48LegacyStatusOK) {
+                return status;
+            }
+            if (childSize == 0) {
+                if (!hpemu48_rpl_add_size(cursor, 5, &length)) {
+                    return HPEmu48LegacyStatusMalformedObject;
+                }
+                break;
+            }
+            if (!hpemu48_rpl_add_size(cursor, childSize, &cursor)) {
+                return HPEmu48LegacyStatusMalformedObject;
+            }
+        }
+        break;
+    }
+
+    case HP_EMU48_RPL_SEMI:
+        *objectSize = 0;
+        return HPEmu48LegacyStatusOK;
+
+    case HP_EMU48_RPL_DOIDNT:
+    case HP_EMU48_RPL_DOLAM:
+    case HP_EMU48_RPL_DOTAG: {
+        if (available < 7) {
+            return HPEmu48LegacyStatusMalformedObject;
+        }
+        const size_t nameLength =
+            (size_t)hpemu48_rpl_pack_nibbles(object + 5, 2);
+        size_t childOffset = 0;
+        if (nameLength > SIZE_MAX / 2 ||
+            !hpemu48_rpl_add_size(7, nameLength * 2, &childOffset) ||
+            childOffset > available) {
+            return HPEmu48LegacyStatusMalformedObject;
+        }
+        size_t childSize = 0;
+        const HPEmu48LegacyStatus status = hpemu48_rpl_object_size_impl(
+            object + childOffset,
+            available - childOffset,
+            nestingDepth + 1,
+            &childSize
+        );
+        if (status != HPEmu48LegacyStatusOK ||
+            !hpemu48_rpl_add_size(childOffset, childSize, &length)) {
+            return HPEmu48LegacyStatusMalformedObject;
+        }
+        break;
+    }
+
+    case HP_EMU48_RPL_DORRP: {
+        if (available < 13) {
+            return HPEmu48LegacyStatusMalformedObject;
+        }
+        const size_t firstOffset =
+            (size_t)hpemu48_rpl_pack_nibbles(object + 8, 5);
+        if (firstOffset == 0) {
+            length = 13;
+            break;
+        }
+        size_t cursor = 0;
+        if (!hpemu48_rpl_add_size(8, firstOffset, &cursor) ||
+            cursor > available || available - cursor < 2) {
+            return HPEmu48LegacyStatusMalformedObject;
+        }
+        const size_t nameLength =
+            (size_t)hpemu48_rpl_pack_nibbles(object + cursor, 2);
+        size_t entryPrefix = 0;
+        if (nameLength > (SIZE_MAX - 4) / 2 ||
+            !hpemu48_rpl_add_size(nameLength * 2, 4, &entryPrefix) ||
+            !hpemu48_rpl_add_size(cursor, entryPrefix, &cursor) ||
+            cursor > available) {
+            return HPEmu48LegacyStatusMalformedObject;
+        }
+        size_t childSize = 0;
+        const HPEmu48LegacyStatus status = hpemu48_rpl_object_size_impl(
+            object + cursor,
+            available - cursor,
+            nestingDepth + 1,
+            &childSize
+        );
+        if (status != HPEmu48LegacyStatusOK ||
+            !hpemu48_rpl_add_size(cursor, childSize, &length)) {
+            return HPEmu48LegacyStatusMalformedObject;
+        }
+        break;
+    }
+
+    case HP_EMU48_RPL_DOEXT1:
+        length = 15;
+        break;
+
+    case HP_EMU48_RPL_DOINT:
+    case HP_EMU48_RPL_DOAPLET:
+    case HP_EMU48_RPL_DOMINIFONT:
+    case HP_EMU48_RPL_DOARRY:
+    case HP_EMU48_RPL_DOLNKARRY:
+    case HP_EMU48_RPL_DOCSTR:
+    case HP_EMU48_RPL_DOHSTR:
+    case HP_EMU48_RPL_DOGROB:
+    case HP_EMU48_RPL_DOLIB:
+    case HP_EMU48_RPL_DOBAK:
+    case HP_EMU48_RPL_DOEXT0:
+    case HP_EMU48_RPL_DOEXT2:
+    case HP_EMU48_RPL_DOEXT3:
+    case HP_EMU48_RPL_DOEXT4:
+    case HP_EMU48_RPL_DOCODE: {
+        if (available < 10) {
+            return HPEmu48LegacyStatusMalformedObject;
+        }
+        const size_t payloadLength =
+            (size_t)hpemu48_rpl_pack_nibbles(object + 5, 5);
+        if (!hpemu48_rpl_add_size(5, payloadLength, &length)) {
+            return HPEmu48LegacyStatusMalformedObject;
+        }
+        break;
+    }
+
+    case HP_EMU48_RPL_DOLNGREAL:
+    case HP_EMU48_RPL_DOLNGCMP: {
+        const size_t fieldCount =
+            prolog == HP_EMU48_RPL_DOLNGREAL ? 2 : 4;
+        size_t cursor = 5;
+        for (size_t index = 0; index < fieldCount; ++index) {
+            if (cursor > available || available - cursor < 5) {
+                return HPEmu48LegacyStatusMalformedObject;
+            }
+            const size_t fieldLength =
+                (size_t)hpemu48_rpl_pack_nibbles(object + cursor, 5);
+            if (!hpemu48_rpl_add_size(cursor, fieldLength, &cursor)) {
+                return HPEmu48LegacyStatusMalformedObject;
+            }
+        }
+        length = cursor;
+        break;
+    }
+
+    default:
+        length = 5;
+        break;
+    }
+
+    if (length > available) {
+        return HPEmu48LegacyStatusMalformedObject;
+    }
+    *objectSize = length;
+    return HPEmu48LegacyStatusOK;
+}
+
+HPEmu48LegacyStatus hpemu48_legacy_rpl_object_size(
+    const uint8_t *nibbles,
+    size_t count,
+    size_t *objectNibbleCount
+)
+{
+    if (objectNibbleCount == NULL || nibbles == NULL || count == 0) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+    *objectNibbleCount = 0;
+    for (size_t index = 0; index < count; ++index) {
+        if (nibbles[index] > 0x0F) {
+            return HPEmu48LegacyStatusInvalidArgument;
+        }
+    }
+    return hpemu48_rpl_object_size_impl(
+        nibbles,
+        count,
+        0,
+        objectNibbleCount
+    );
+}
 
 static DWORD hpemu48_rpl_read5(DWORD address)
 {

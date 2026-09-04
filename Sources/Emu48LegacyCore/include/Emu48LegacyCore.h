@@ -69,7 +69,8 @@ typedef enum HPEmu48LegacyStatus {
     HPEmu48LegacyStatusInvalidArgument = 1,
     HPEmu48LegacyStatusOutOfMemory = 2,
     HPEmu48LegacyStatusROMNotLoaded = 3,
-    HPEmu48LegacyStatusBufferTooSmall = 4
+    HPEmu48LegacyStatusBufferTooSmall = 4,
+    HPEmu48LegacyStatusMalformedObject = 5
 } HPEmu48LegacyStatus;
 
 typedef enum HPEmu48LegacyModule {
@@ -329,6 +330,17 @@ HPEmu48LegacyStatus hpemu48_legacy_probe_write_memory(
     uint32_t address,
     const uint8_t *nibbles,
     size_t count
+);
+
+/*
+ * Validate one unpacked Q-series RPL object and report its nibble count.
+ * Input nibbles must each be in 0...15. Trailing nibbles are permitted;
+ * objectNibbleCount reports only the first complete object.
+ */
+HPEmu48LegacyStatus hpemu48_legacy_rpl_object_size(
+    const uint8_t *nibbles,
+    size_t count,
+    size_t *objectNibbleCount
 );
 
 /* ── SD card directory management ─────────────────────── */
