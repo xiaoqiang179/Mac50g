@@ -5940,3 +5940,33 @@ macOS keyCode：
   警告未造成断言失败；图形操作使用已可用的系统权限，没有更改安全设置。
 - 新增中文使用说明，更新项目计划和 K1～K9 实施记录；明确硬件布局、全部输入法、
   系统截获及任意第三方脚本未穷举。仅标记快捷键首版完成，不扩展到宏或其余阶段。
+
+## 2026-09-04 — 记录 0164 — 迁移 RPL 对象大小校验 C ABI
+
+实现：
+
+- 阶段 5B 第 1 项首切片：把 Emu48 `RPL.C` 的 `RPL_ObjectSize` 迁移为纯查询容量的
+  C ABI `hpemu48_legacy_rpl_object_size`，输入为已解包的 nibble 缓冲，只报告首个
+  完整对象的 nibble 数，不公开核心地址，也不依赖 `cCurrentRomType` 全局。
+- 按 Q 机型语义覆盖全部对象类：定长 prolog（FLASHP/BINT/REAL/EREL/CMP/ECMP/CHAR/
+  ROMP）、子对象循环到 SEMI 的复合对象（MATRIX/LIST/SYMB/EXT/COL）、名字对象
+  （IDNT/LAM/TAG）、目录（RRP 空/非空）、定长 payload（INT/APLET/MINIFONT/ARRY/
+  LNKARRY/CSTR/HSTR/GROB/LIB/BAK/EXT0/EXT2–4/CODE）、EXT1 访问指针、长实数/长复数
+  字段求和、SEMI 与未知 prolog 指针；与上游 `SERIES49` 分支逐项对齐。
+- 用 `size_t` 与有界加法替代上游 32 位 `DWORD`，防止截断/溢出；递归深度限 256；
+  截断、越界或 nibble 超 0xF 返回新增 `HPEmu48LegacyStatusMalformedObject` 或
+  `InvalidArgument`，不产生部分状态。
+
+验证：
+
+- 新增 `LegacyRPLTests` 24 项，覆盖上述全部对象类、嵌套复合、空/非空目录、尾部
+  nibble 忽略、非法参数、超 0xF nibble 与各类截断；目录条目布局按上游
+  `nameLength * 2 + 4` 跳步逐 nibble 对齐。
+- 当前工作区全量 332 项 XCTest 与 15 项 Swift Testing 通过，0 失败；已运行
+  `codegraph sync .` 并检查 Git 差异。
+
+范围与下一步：
+
+- 本切片只迁移纯查询容量的 `RPL_ObjectSize`；`RPL_SkipOb`、`RPL_Depth`、`RPL_Pick`、
+  `RPL_Replace`、`RPL_Push` 依赖核心地址与活动栈，需另建机器上下文 ABI 后逐项迁移，
+  不在本提交混入。

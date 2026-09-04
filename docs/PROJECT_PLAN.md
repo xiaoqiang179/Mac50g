@@ -490,3 +490,8 @@ Emu48 全部用户功能、设备行为、调试工具、Win32 替代方案及�
      LCD 运算、AppKit 录制/Command/跨界面和重启恢复验收通过；覆盖与硬件限制见
      [`KEYBOARD_SHORTCUTS_PLAN.md`](KEYBOARD_SHORTCUTS_PLAN.md)。宏、菜单重绑定和
      系统全局热键不属于首版范围，不据此标记其他兼容工作完成。
+ 28. **进行中：** 阶段 5B 第 1 项——从 Emu48 `RPL.C` 迁移 RPL 对象容量查询。首切片已把
+     `RPL_ObjectSize` 迁为纯查询容量的 `hpemu48_legacy_rpl_object_size`（nibble 缓冲
+     输入、Q 机型语义、只报告首个完整对象），配 24 项单元测试覆盖全部对象类与截断/
+     非法参数。`RPL_SkipOb` 与 `RPL_Depth/Pick/Replace/Push` 依赖核心地址与活动栈，
+     需另建机器上下文 ABI 后逐项迁移。
