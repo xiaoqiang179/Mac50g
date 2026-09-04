@@ -1,5 +1,7 @@
+import CoreGraphics
 import Emu48LegacyCore
 import Foundation
+import ImageIO
 import Mac50gHost
 import Testing
 @testable import Mac50g
@@ -69,7 +71,7 @@ struct CalculatorControlServiceTests {
             Issue.record("keys must be an array")
         }
         if case .array(let tools)? = object["tools"] {
-            #expect(tools.count == 6)
+            #expect(tools.count == 7)
         } else {
             Issue.record("tools must be an array")
         }
@@ -156,6 +158,73 @@ struct CalculatorControlServiceTests {
         #expect(lines.count == 80)
         #expect(lines[0] == "#" + String(repeating: ".", count: 130))
         #expect(lines[1] == "#" + String(repeating: ".", count: 130))
+    }
+
+    @Test func readDisplayReturnsPNGScreenshot() {
+        let host = FakeControlHost()
+        host.pixels = [UInt8](repeating: 0, count: 131 * 80)
+        let handler = CalculatorControlHandler(host: host)
+        let response = handler.handle(request(method: "read_display"))
+
+        let object = objectValue(response.result ?? .null)
+        guard case .string(let base64)? = object["pngBase64"],
+              let data = Data(base64Encoded: base64),
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            Issue.record("pngBase64 must decode to a valid PNG")
+            return
+        }
+        #expect(image.width == 131 * 6)
+        #expect(image.height == 80 * 6)
+    }
+
+    @Test func readDisplayTextReturnsRecognizedText() {
+        let host = FakeControlHost()
+        host.pixels = [UInt8](repeating: 0, count: 131 * 80)
+        let handler = CalculatorControlHandler(
+            host: host,
+            recognizeDisplayText: { _, _, _ in
+                LCDTextRecognitionResult(
+                    text: "123\nHELLO",
+                    averageConfidence: 0.95
+                )
+            }
+        )
+        let response = handler.handle(request(method: "read_display_text"))
+
+        let object = objectValue(response.result ?? .null)
+        #expect(object["available"] == .bool(true))
+        #expect(object["text"] == .string("123\nHELLO"))
+        if case .number(let confidence)? = object["averageConfidence"] {
+            #expect(abs(confidence - 0.95) < 0.0001)
+        } else {
+            Issue.record("averageConfidence must be a number")
+        }
+    }
+
+    @Test func readDisplayTextHandlesRecognitionFailure() {
+        struct RecognitionFailure: Error {}
+        let host = FakeControlHost()
+        host.pixels = [UInt8](repeating: 0, count: 131 * 80)
+        let handler = CalculatorControlHandler(
+            host: host,
+            recognizeDisplayText: { _, _, _ in throw RecognitionFailure() }
+        )
+        let response = handler.handle(request(method: "read_display_text"))
+
+        let object = objectValue(response.result ?? .null)
+        #expect(object["available"] == .bool(false))
+        #expect(object["error"] != nil)
+    }
+
+    @Test func readDisplayTextUnavailableWithoutPixels() {
+        let host = FakeControlHost()
+        host.pixels = nil
+        let handler = CalculatorControlHandler(host: host)
+        let response = handler.handle(request(method: "read_display_text"))
+
+        let object = objectValue(response.result ?? .null)
+        #expect(object["available"] == .bool(false))
     }
 
     @Test func readStackReturnsLevelNibbles() {
