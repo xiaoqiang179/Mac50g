@@ -21,6 +21,14 @@ enum { HPEmu48LegacyKeyboardRowCount = 9 };
 enum { HPEmu48LegacyLCDWidth = 131 };
 enum { HPEmu48LegacyLCDHeight = 80 };
 enum { HPEmu48LegacyLCDPixelCount = HPEmu48LegacyLCDWidth * HPEmu48LegacyLCDHeight };
+enum { HPEmu48LegacySystemFontGlyphCount = 256 };
+enum { HPEmu48LegacySystemFontSlotWidth = 8 };
+enum { HPEmu48LegacySystemFontVisibleWidth = 6 };
+enum { HPEmu48LegacySystemFontRowCount = 8 };
+enum {
+    HPEmu48LegacySystemFontByteCount =
+        HPEmu48LegacySystemFontGlyphCount * HPEmu48LegacySystemFontRowCount
+};
 
 typedef struct HPEmu48LegacyProbeState {
     uint32_t programCounter;
@@ -227,6 +235,34 @@ typedef struct HPEmu48LegacyDisplayState {
     uint8_t reserved;
 } HPEmu48LegacyDisplayState;
 
+typedef struct HPEmu48LegacyROMAddress {
+    uint32_t bankSelectAddress;
+    uint32_t saturnAddress;
+    size_t expandedNibbleOffset;
+    size_t packedByteOffset;
+    uint8_t physicalBank;
+    uint8_t packedHighNibble;
+    uint8_t reserved[6];
+} HPEmu48LegacyROMAddress;
+
+typedef struct HPEmu48LegacySystemFontInfo {
+    uint32_t bankSelectAddress;
+    uint32_t objectSaturnAddress;
+    uint32_t glyphSaturnAddress;
+    size_t objectExpandedNibbleOffset;
+    size_t objectPackedByteOffset;
+    size_t glyphExpandedNibbleOffset;
+    size_t glyphPackedByteOffset;
+    uint8_t physicalBank;
+    uint8_t objectPackedHighNibble;
+    uint8_t glyphPackedHighNibble;
+    uint8_t height;
+    uint8_t width;
+    uint8_t slotWidth;
+    uint8_t rowCount;
+    uint8_t identifier;
+} HPEmu48LegacySystemFontInfo;
+
 void hpemu48_legacy_probe_reset(void);
 void hpemu48_legacy_eval_opcode(uint8_t *instructionWindow);
 void hpemu48_legacy_probe_copy_state(HPEmu48LegacyProbeState *state);
@@ -331,6 +367,36 @@ HPEmu48LegacyStatus hpemu48_legacy_probe_write_memory(
     uint32_t address,
     const uint8_t *nibbles,
     size_t count
+);
+
+/*
+ * Resolve one Q-series Saturn ROM-view address without changing Bank_FF.
+ * `bankSelectAddress` is the value written through RomSwitch; packed ROM
+ * bytes expand low nibble first, then high nibble.
+ */
+HPEmu48LegacyStatus hpemu48_legacy_resolve_rom_address(
+    uint32_t bankSelectAddress,
+    uint32_t saturnAddress,
+    HPEmu48LegacyROMAddress *resolved
+);
+
+/* Copy unpacked ROM nibbles through the same Q bank mapping used by Npeek. */
+HPEmu48LegacyStatus hpemu48_legacy_copy_rom_nibbles(
+    uint32_t bankSelectAddress,
+    uint32_t saturnAddress,
+    uint8_t *nibbles,
+    size_t count
+);
+
+/*
+ * Extract HP 50g ROM 2.15's SYSTEM 6/7/8 font into 256 consecutive
+ * eight-row glyphs. Each byte is one row; bit 0 is the leftmost pixel.
+ */
+HPEmu48LegacyStatus hpemu48_legacy_extract_hp50g_system_font(
+    uint8_t height,
+    uint8_t *rowBytes,
+    size_t capacity,
+    HPEmu48LegacySystemFontInfo *info
 );
 
 /*

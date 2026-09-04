@@ -1,0 +1,2351 @@
+{
+  "characters" : [
+    {
+      "code" : 0,
+      "description" : "null",
+      "hex" : "00"
+    },
+    {
+      "code" : 1,
+      "description" : "start of heading",
+      "hex" : "01"
+    },
+    {
+      "code" : 2,
+      "description" : "start of text",
+      "hex" : "02"
+    },
+    {
+      "code" : 3,
+      "description" : "end of text",
+      "hex" : "03"
+    },
+    {
+      "code" : 4,
+      "description" : "end of transmission",
+      "hex" : "04"
+    },
+    {
+      "code" : 5,
+      "description" : "enquiry",
+      "hex" : "05"
+    },
+    {
+      "code" : 6,
+      "description" : "acknowledge",
+      "hex" : "06"
+    },
+    {
+      "code" : 7,
+      "description" : "bell",
+      "hex" : "07"
+    },
+    {
+      "code" : 8,
+      "description" : "backspace",
+      "hex" : "08"
+    },
+    {
+      "code" : 9,
+      "description" : "tab",
+      "hex" : "09"
+    },
+    {
+      "code" : 10,
+      "description" : "linefeed",
+      "hex" : "0A"
+    },
+    {
+      "code" : 11,
+      "description" : "vertical tab",
+      "hex" : "0B"
+    },
+    {
+      "code" : 12,
+      "description" : "form feed",
+      "hex" : "0C"
+    },
+    {
+      "code" : 13,
+      "description" : "carriage return",
+      "hex" : "0D"
+    },
+    {
+      "code" : 14,
+      "description" : "shift out",
+      "hex" : "0E"
+    },
+    {
+      "code" : 15,
+      "description" : "shift in",
+      "hex" : "0F"
+    },
+    {
+      "code" : 16,
+      "description" : "device escape",
+      "hex" : "10"
+    },
+    {
+      "code" : 17,
+      "description" : "device control 1",
+      "hex" : "11"
+    },
+    {
+      "code" : 18,
+      "description" : "device control 2",
+      "hex" : "12"
+    },
+    {
+      "code" : 19,
+      "description" : "device control 3",
+      "hex" : "13"
+    },
+    {
+      "code" : 20,
+      "description" : "device control 4",
+      "hex" : "14"
+    },
+    {
+      "code" : 21,
+      "description" : "negative acknowledge",
+      "hex" : "15"
+    },
+    {
+      "code" : 22,
+      "description" : "synchronous idle",
+      "hex" : "16"
+    },
+    {
+      "code" : 23,
+      "description" : "end transmission block",
+      "hex" : "17"
+    },
+    {
+      "code" : 24,
+      "description" : "cancel",
+      "hex" : "18"
+    },
+    {
+      "code" : 25,
+      "description" : "end of medium",
+      "hex" : "19"
+    },
+    {
+      "code" : 26,
+      "description" : "substitute",
+      "hex" : "1A"
+    },
+    {
+      "code" : 27,
+      "description" : "escape",
+      "hex" : "1B"
+    },
+    {
+      "code" : 28,
+      "description" : "cursor (insert)",
+      "hex" : "1C",
+      "symbol" : "◄"
+    },
+    {
+      "code" : 29,
+      "description" : "cursor (overtype)",
+      "hex" : "1D",
+      "symbol" : "█"
+    },
+    {
+      "code" : 30,
+      "description" : "ellipsis (left)",
+      "hex" : "1E",
+      "symbol" : "…"
+    },
+    {
+      "code" : 31,
+      "description" : "ellipsis (right)",
+      "hex" : "1F",
+      "symbol" : "…"
+    },
+    {
+      "code" : 32,
+      "description" : "ASCII",
+      "hex" : "20",
+      "symbol" : " "
+    },
+    {
+      "code" : 33,
+      "description" : "ASCII",
+      "hex" : "21",
+      "symbol" : "!"
+    },
+    {
+      "code" : 34,
+      "description" : "ASCII",
+      "hex" : "22",
+      "symbol" : "\""
+    },
+    {
+      "code" : 35,
+      "description" : "ASCII",
+      "hex" : "23",
+      "symbol" : "#"
+    },
+    {
+      "code" : 36,
+      "description" : "ASCII",
+      "hex" : "24",
+      "symbol" : "$"
+    },
+    {
+      "code" : 37,
+      "description" : "ASCII",
+      "hex" : "25",
+      "symbol" : "%"
+    },
+    {
+      "code" : 38,
+      "description" : "ASCII",
+      "hex" : "26",
+      "symbol" : "&"
+    },
+    {
+      "code" : 39,
+      "description" : "ASCII",
+      "hex" : "27",
+      "symbol" : "'"
+    },
+    {
+      "code" : 40,
+      "description" : "ASCII",
+      "hex" : "28",
+      "symbol" : "("
+    },
+    {
+      "code" : 41,
+      "description" : "ASCII",
+      "hex" : "29",
+      "symbol" : ")"
+    },
+    {
+      "code" : 42,
+      "description" : "ASCII",
+      "hex" : "2A",
+      "symbol" : "*"
+    },
+    {
+      "code" : 43,
+      "description" : "ASCII",
+      "hex" : "2B",
+      "symbol" : "+"
+    },
+    {
+      "code" : 44,
+      "description" : "ASCII",
+      "hex" : "2C",
+      "symbol" : ","
+    },
+    {
+      "code" : 45,
+      "description" : "ASCII",
+      "hex" : "2D",
+      "symbol" : "-"
+    },
+    {
+      "code" : 46,
+      "description" : "ASCII",
+      "hex" : "2E",
+      "symbol" : "."
+    },
+    {
+      "code" : 47,
+      "description" : "ASCII",
+      "hex" : "2F",
+      "symbol" : "/"
+    },
+    {
+      "code" : 48,
+      "description" : "ASCII",
+      "hex" : "30",
+      "symbol" : "0"
+    },
+    {
+      "code" : 49,
+      "description" : "ASCII",
+      "hex" : "31",
+      "symbol" : "1"
+    },
+    {
+      "code" : 50,
+      "description" : "ASCII",
+      "hex" : "32",
+      "symbol" : "2"
+    },
+    {
+      "code" : 51,
+      "description" : "ASCII",
+      "hex" : "33",
+      "symbol" : "3"
+    },
+    {
+      "code" : 52,
+      "description" : "ASCII",
+      "hex" : "34",
+      "symbol" : "4"
+    },
+    {
+      "code" : 53,
+      "description" : "ASCII",
+      "hex" : "35",
+      "symbol" : "5"
+    },
+    {
+      "code" : 54,
+      "description" : "ASCII",
+      "hex" : "36",
+      "symbol" : "6"
+    },
+    {
+      "code" : 55,
+      "description" : "ASCII",
+      "hex" : "37",
+      "symbol" : "7"
+    },
+    {
+      "code" : 56,
+      "description" : "ASCII",
+      "hex" : "38",
+      "symbol" : "8"
+    },
+    {
+      "code" : 57,
+      "description" : "ASCII",
+      "hex" : "39",
+      "symbol" : "9"
+    },
+    {
+      "code" : 58,
+      "description" : "ASCII",
+      "hex" : "3A",
+      "symbol" : ":"
+    },
+    {
+      "code" : 59,
+      "description" : "ASCII",
+      "hex" : "3B",
+      "symbol" : ";"
+    },
+    {
+      "code" : 60,
+      "description" : "ASCII",
+      "hex" : "3C",
+      "symbol" : "<"
+    },
+    {
+      "code" : 61,
+      "description" : "ASCII",
+      "hex" : "3D",
+      "symbol" : "="
+    },
+    {
+      "code" : 62,
+      "description" : "ASCII",
+      "hex" : "3E",
+      "symbol" : ">"
+    },
+    {
+      "code" : 63,
+      "description" : "ASCII",
+      "hex" : "3F",
+      "symbol" : "?"
+    },
+    {
+      "code" : 64,
+      "description" : "ASCII",
+      "hex" : "40",
+      "symbol" : "@"
+    },
+    {
+      "code" : 65,
+      "description" : "ASCII",
+      "hex" : "41",
+      "symbol" : "A"
+    },
+    {
+      "code" : 66,
+      "description" : "ASCII",
+      "hex" : "42",
+      "symbol" : "B"
+    },
+    {
+      "code" : 67,
+      "description" : "ASCII",
+      "hex" : "43",
+      "symbol" : "C"
+    },
+    {
+      "code" : 68,
+      "description" : "ASCII",
+      "hex" : "44",
+      "symbol" : "D"
+    },
+    {
+      "code" : 69,
+      "description" : "ASCII",
+      "hex" : "45",
+      "symbol" : "E"
+    },
+    {
+      "code" : 70,
+      "description" : "ASCII",
+      "hex" : "46",
+      "symbol" : "F"
+    },
+    {
+      "code" : 71,
+      "description" : "ASCII",
+      "hex" : "47",
+      "symbol" : "G"
+    },
+    {
+      "code" : 72,
+      "description" : "ASCII",
+      "hex" : "48",
+      "symbol" : "H"
+    },
+    {
+      "code" : 73,
+      "description" : "ASCII",
+      "hex" : "49",
+      "symbol" : "I"
+    },
+    {
+      "code" : 74,
+      "description" : "ASCII",
+      "hex" : "4A",
+      "symbol" : "J"
+    },
+    {
+      "code" : 75,
+      "description" : "ASCII",
+      "hex" : "4B",
+      "symbol" : "K"
+    },
+    {
+      "code" : 76,
+      "description" : "ASCII",
+      "hex" : "4C",
+      "symbol" : "L"
+    },
+    {
+      "code" : 77,
+      "description" : "ASCII",
+      "hex" : "4D",
+      "symbol" : "M"
+    },
+    {
+      "code" : 78,
+      "description" : "ASCII",
+      "hex" : "4E",
+      "symbol" : "N"
+    },
+    {
+      "code" : 79,
+      "description" : "ASCII",
+      "hex" : "4F",
+      "symbol" : "O"
+    },
+    {
+      "code" : 80,
+      "description" : "ASCII",
+      "hex" : "50",
+      "symbol" : "P"
+    },
+    {
+      "code" : 81,
+      "description" : "ASCII",
+      "hex" : "51",
+      "symbol" : "Q"
+    },
+    {
+      "code" : 82,
+      "description" : "ASCII",
+      "hex" : "52",
+      "symbol" : "R"
+    },
+    {
+      "code" : 83,
+      "description" : "ASCII",
+      "hex" : "53",
+      "symbol" : "S"
+    },
+    {
+      "code" : 84,
+      "description" : "ASCII",
+      "hex" : "54",
+      "symbol" : "T"
+    },
+    {
+      "code" : 85,
+      "description" : "ASCII",
+      "hex" : "55",
+      "symbol" : "U"
+    },
+    {
+      "code" : 86,
+      "description" : "ASCII",
+      "hex" : "56",
+      "symbol" : "V"
+    },
+    {
+      "code" : 87,
+      "description" : "ASCII",
+      "hex" : "57",
+      "symbol" : "W"
+    },
+    {
+      "code" : 88,
+      "description" : "ASCII",
+      "hex" : "58",
+      "symbol" : "X"
+    },
+    {
+      "code" : 89,
+      "description" : "ASCII",
+      "hex" : "59",
+      "symbol" : "Y"
+    },
+    {
+      "code" : 90,
+      "description" : "ASCII",
+      "hex" : "5A",
+      "symbol" : "Z"
+    },
+    {
+      "code" : 91,
+      "description" : "ASCII",
+      "hex" : "5B",
+      "symbol" : "["
+    },
+    {
+      "code" : 92,
+      "description" : "ASCII",
+      "hex" : "5C",
+      "symbol" : "\\"
+    },
+    {
+      "code" : 93,
+      "description" : "ASCII",
+      "hex" : "5D",
+      "symbol" : "]"
+    },
+    {
+      "code" : 94,
+      "description" : "ASCII",
+      "hex" : "5E",
+      "symbol" : "^"
+    },
+    {
+      "code" : 95,
+      "description" : "ASCII",
+      "hex" : "5F",
+      "symbol" : "_"
+    },
+    {
+      "code" : 96,
+      "description" : "ASCII",
+      "hex" : "60",
+      "symbol" : "`"
+    },
+    {
+      "code" : 97,
+      "description" : "ASCII",
+      "hex" : "61",
+      "symbol" : "a"
+    },
+    {
+      "code" : 98,
+      "description" : "ASCII",
+      "hex" : "62",
+      "symbol" : "b"
+    },
+    {
+      "code" : 99,
+      "description" : "ASCII",
+      "hex" : "63",
+      "symbol" : "c"
+    },
+    {
+      "code" : 100,
+      "description" : "ASCII",
+      "hex" : "64",
+      "symbol" : "d"
+    },
+    {
+      "code" : 101,
+      "description" : "ASCII",
+      "hex" : "65",
+      "symbol" : "e"
+    },
+    {
+      "code" : 102,
+      "description" : "ASCII",
+      "hex" : "66",
+      "symbol" : "f"
+    },
+    {
+      "code" : 103,
+      "description" : "ASCII",
+      "hex" : "67",
+      "symbol" : "g"
+    },
+    {
+      "code" : 104,
+      "description" : "ASCII",
+      "hex" : "68",
+      "symbol" : "h"
+    },
+    {
+      "code" : 105,
+      "description" : "ASCII",
+      "hex" : "69",
+      "symbol" : "i"
+    },
+    {
+      "code" : 106,
+      "description" : "ASCII",
+      "hex" : "6A",
+      "symbol" : "j"
+    },
+    {
+      "code" : 107,
+      "description" : "ASCII",
+      "hex" : "6B",
+      "symbol" : "k"
+    },
+    {
+      "code" : 108,
+      "description" : "ASCII",
+      "hex" : "6C",
+      "symbol" : "l"
+    },
+    {
+      "code" : 109,
+      "description" : "ASCII",
+      "hex" : "6D",
+      "symbol" : "m"
+    },
+    {
+      "code" : 110,
+      "description" : "ASCII",
+      "hex" : "6E",
+      "symbol" : "n"
+    },
+    {
+      "code" : 111,
+      "description" : "ASCII",
+      "hex" : "6F",
+      "symbol" : "o"
+    },
+    {
+      "code" : 112,
+      "description" : "ASCII",
+      "hex" : "70",
+      "symbol" : "p"
+    },
+    {
+      "code" : 113,
+      "description" : "ASCII",
+      "hex" : "71",
+      "symbol" : "q"
+    },
+    {
+      "code" : 114,
+      "description" : "ASCII",
+      "hex" : "72",
+      "symbol" : "r"
+    },
+    {
+      "code" : 115,
+      "description" : "ASCII",
+      "hex" : "73",
+      "symbol" : "s"
+    },
+    {
+      "code" : 116,
+      "description" : "ASCII",
+      "hex" : "74",
+      "symbol" : "t"
+    },
+    {
+      "code" : 117,
+      "description" : "ASCII",
+      "hex" : "75",
+      "symbol" : "u"
+    },
+    {
+      "code" : 118,
+      "description" : "ASCII",
+      "hex" : "76",
+      "symbol" : "v"
+    },
+    {
+      "code" : 119,
+      "description" : "ASCII",
+      "hex" : "77",
+      "symbol" : "w"
+    },
+    {
+      "code" : 120,
+      "description" : "ASCII",
+      "hex" : "78",
+      "symbol" : "x"
+    },
+    {
+      "code" : 121,
+      "description" : "ASCII",
+      "hex" : "79",
+      "symbol" : "y"
+    },
+    {
+      "code" : 122,
+      "description" : "ASCII",
+      "hex" : "7A",
+      "symbol" : "z"
+    },
+    {
+      "code" : 123,
+      "description" : "ASCII",
+      "hex" : "7B",
+      "symbol" : "{"
+    },
+    {
+      "code" : 124,
+      "description" : "ASCII",
+      "hex" : "7C",
+      "symbol" : "|"
+    },
+    {
+      "code" : 125,
+      "description" : "ASCII",
+      "hex" : "7D",
+      "symbol" : "}"
+    },
+    {
+      "code" : 126,
+      "description" : "ASCII",
+      "hex" : "7E",
+      "symbol" : "~"
+    },
+    {
+      "code" : 127,
+      "description" : "shaded box",
+      "hex" : "7F",
+      "symbol" : "▒"
+    },
+    {
+      "code" : 128,
+      "description" : "angle",
+      "hex" : "80",
+      "symbol" : "∠"
+    },
+    {
+      "code" : 129,
+      "description" : "x bar",
+      "hex" : "81",
+      "symbol" : "x̅"
+    },
+    {
+      "code" : 130,
+      "description" : "gradient",
+      "hex" : "82",
+      "symbol" : "∇"
+    },
+    {
+      "code" : 131,
+      "description" : "square root",
+      "hex" : "83",
+      "symbol" : "√"
+    },
+    {
+      "code" : 132,
+      "description" : "integration",
+      "hex" : "84",
+      "symbol" : "∫"
+    },
+    {
+      "code" : 133,
+      "description" : "Sigma",
+      "hex" : "85",
+      "symbol" : "Σ"
+    },
+    {
+      "code" : 134,
+      "description" : "store",
+      "hex" : "86",
+      "symbol" : "►"
+    },
+    {
+      "code" : 135,
+      "description" : "pi",
+      "hex" : "87",
+      "symbol" : "π"
+    },
+    {
+      "code" : 136,
+      "description" : "derivation",
+      "hex" : "88",
+      "symbol" : "∂"
+    },
+    {
+      "code" : 137,
+      "description" : "less than or equal",
+      "hex" : "89",
+      "symbol" : "≤"
+    },
+    {
+      "code" : 138,
+      "description" : "greater than or equal",
+      "hex" : "8A",
+      "symbol" : "≥"
+    },
+    {
+      "code" : 139,
+      "description" : "not equal",
+      "hex" : "8B",
+      "symbol" : "≠"
+    },
+    {
+      "code" : 140,
+      "description" : "alpha",
+      "hex" : "8C",
+      "symbol" : "α"
+    },
+    {
+      "code" : 141,
+      "description" : "right arrow",
+      "hex" : "8D",
+      "symbol" : "→"
+    },
+    {
+      "code" : 142,
+      "description" : "left arrow",
+      "hex" : "8E",
+      "symbol" : "←"
+    },
+    {
+      "code" : 143,
+      "description" : "down arrow",
+      "hex" : "8F",
+      "symbol" : "↓"
+    },
+    {
+      "code" : 144,
+      "description" : "up arrow",
+      "hex" : "90",
+      "symbol" : "↑"
+    },
+    {
+      "code" : 145,
+      "description" : "gamma",
+      "hex" : "91",
+      "symbol" : "γ"
+    },
+    {
+      "code" : 146,
+      "description" : "delta",
+      "hex" : "92",
+      "symbol" : "δ"
+    },
+    {
+      "code" : 147,
+      "description" : "epsilon",
+      "hex" : "93",
+      "symbol" : "ε"
+    },
+    {
+      "code" : 148,
+      "description" : "eta",
+      "hex" : "94",
+      "symbol" : "η"
+    },
+    {
+      "code" : 149,
+      "description" : "theta",
+      "hex" : "95",
+      "symbol" : "θ"
+    },
+    {
+      "code" : 150,
+      "description" : "lambda",
+      "hex" : "96",
+      "symbol" : "λ"
+    },
+    {
+      "code" : 151,
+      "description" : "rho",
+      "hex" : "97",
+      "symbol" : "ρ"
+    },
+    {
+      "code" : 152,
+      "description" : "sigma",
+      "hex" : "98",
+      "symbol" : "σ"
+    },
+    {
+      "code" : 153,
+      "description" : "tau",
+      "hex" : "99",
+      "symbol" : "τ"
+    },
+    {
+      "code" : 154,
+      "description" : "omega",
+      "hex" : "9A",
+      "symbol" : "ω"
+    },
+    {
+      "code" : 155,
+      "description" : "Delta",
+      "hex" : "9B",
+      "symbol" : "Δ"
+    },
+    {
+      "code" : 156,
+      "description" : "Pi",
+      "hex" : "9C",
+      "symbol" : "Π"
+    },
+    {
+      "code" : 157,
+      "description" : "Omega",
+      "hex" : "9D",
+      "symbol" : "Ω"
+    },
+    {
+      "code" : 158,
+      "description" : "box",
+      "hex" : "9E",
+      "symbol" : "■"
+    },
+    {
+      "code" : 159,
+      "description" : "infinity",
+      "hex" : "9F",
+      "symbol" : "∞"
+    },
+    {
+      "code" : 160,
+      "description" : "euro",
+      "hex" : "A0",
+      "symbol" : "€"
+    },
+    {
+      "code" : 161,
+      "description" : "ISO-8859-1",
+      "hex" : "A1",
+      "symbol" : "¡"
+    },
+    {
+      "code" : 162,
+      "description" : "ISO-8859-1",
+      "hex" : "A2",
+      "symbol" : "¢"
+    },
+    {
+      "code" : 163,
+      "description" : "ISO-8859-1",
+      "hex" : "A3",
+      "symbol" : "£"
+    },
+    {
+      "code" : 164,
+      "description" : "ISO-8859-1",
+      "hex" : "A4",
+      "symbol" : "¤"
+    },
+    {
+      "code" : 165,
+      "description" : "ISO-8859-1",
+      "hex" : "A5",
+      "symbol" : "¥"
+    },
+    {
+      "code" : 166,
+      "description" : "ISO-8859-1",
+      "hex" : "A6",
+      "symbol" : "¦"
+    },
+    {
+      "code" : 167,
+      "description" : "ISO-8859-1",
+      "hex" : "A7",
+      "symbol" : "§"
+    },
+    {
+      "code" : 168,
+      "description" : "ISO-8859-1",
+      "hex" : "A8",
+      "symbol" : "¨"
+    },
+    {
+      "code" : 169,
+      "description" : "ISO-8859-1",
+      "hex" : "A9",
+      "symbol" : "©"
+    },
+    {
+      "code" : 170,
+      "description" : "ISO-8859-1",
+      "hex" : "AA",
+      "symbol" : "ª"
+    },
+    {
+      "code" : 171,
+      "description" : "ISO-8859-1",
+      "hex" : "AB",
+      "symbol" : "«"
+    },
+    {
+      "code" : 172,
+      "description" : "ISO-8859-1",
+      "hex" : "AC",
+      "symbol" : "¬"
+    },
+    {
+      "code" : 173,
+      "description" : "negative",
+      "hex" : "AD",
+      "symbol" : "−"
+    },
+    {
+      "code" : 174,
+      "description" : "ISO-8859-1",
+      "hex" : "AE",
+      "symbol" : "®"
+    },
+    {
+      "code" : 175,
+      "description" : "ISO-8859-1",
+      "hex" : "AF",
+      "symbol" : "¯"
+    },
+    {
+      "code" : 176,
+      "description" : "ISO-8859-1",
+      "hex" : "B0",
+      "symbol" : "°"
+    },
+    {
+      "code" : 177,
+      "description" : "ISO-8859-1",
+      "hex" : "B1",
+      "symbol" : "±"
+    },
+    {
+      "code" : 178,
+      "description" : "ISO-8859-1",
+      "hex" : "B2",
+      "symbol" : "²"
+    },
+    {
+      "code" : 179,
+      "description" : "ISO-8859-1",
+      "hex" : "B3",
+      "symbol" : "³"
+    },
+    {
+      "code" : 180,
+      "description" : "ISO-8859-1",
+      "hex" : "B4",
+      "symbol" : "´"
+    },
+    {
+      "code" : 181,
+      "description" : "mu",
+      "hex" : "B5",
+      "symbol" : "μ"
+    },
+    {
+      "code" : 182,
+      "description" : "ISO-8859-1",
+      "hex" : "B6",
+      "symbol" : "¶"
+    },
+    {
+      "code" : 183,
+      "description" : "ISO-8859-1",
+      "hex" : "B7",
+      "symbol" : "·"
+    },
+    {
+      "code" : 184,
+      "description" : "ISO-8859-1",
+      "hex" : "B8",
+      "symbol" : "¸"
+    },
+    {
+      "code" : 185,
+      "description" : "ISO-8859-1",
+      "hex" : "B9",
+      "symbol" : "¹"
+    },
+    {
+      "code" : 186,
+      "description" : "ISO-8859-1",
+      "hex" : "BA",
+      "symbol" : "º"
+    },
+    {
+      "code" : 187,
+      "description" : "ISO-8859-1",
+      "hex" : "BB",
+      "symbol" : "»"
+    },
+    {
+      "code" : 188,
+      "description" : "ISO-8859-1",
+      "hex" : "BC",
+      "symbol" : "¼"
+    },
+    {
+      "code" : 189,
+      "description" : "ISO-8859-1",
+      "hex" : "BD",
+      "symbol" : "½"
+    },
+    {
+      "code" : 190,
+      "description" : "ISO-8859-1",
+      "hex" : "BE",
+      "symbol" : "¾"
+    },
+    {
+      "code" : 191,
+      "description" : "ISO-8859-1",
+      "hex" : "BF",
+      "symbol" : "¿"
+    },
+    {
+      "code" : 192,
+      "description" : "ISO-8859-1",
+      "hex" : "C0",
+      "symbol" : "À"
+    },
+    {
+      "code" : 193,
+      "description" : "ISO-8859-1",
+      "hex" : "C1",
+      "symbol" : "Á"
+    },
+    {
+      "code" : 194,
+      "description" : "ISO-8859-1",
+      "hex" : "C2",
+      "symbol" : "Â"
+    },
+    {
+      "code" : 195,
+      "description" : "ISO-8859-1",
+      "hex" : "C3",
+      "symbol" : "Ã"
+    },
+    {
+      "code" : 196,
+      "description" : "ISO-8859-1",
+      "hex" : "C4",
+      "symbol" : "Ä"
+    },
+    {
+      "code" : 197,
+      "description" : "ISO-8859-1",
+      "hex" : "C5",
+      "symbol" : "Å"
+    },
+    {
+      "code" : 198,
+      "description" : "ISO-8859-1",
+      "hex" : "C6",
+      "symbol" : "Æ"
+    },
+    {
+      "code" : 199,
+      "description" : "ISO-8859-1",
+      "hex" : "C7",
+      "symbol" : "Ç"
+    },
+    {
+      "code" : 200,
+      "description" : "ISO-8859-1",
+      "hex" : "C8",
+      "symbol" : "È"
+    },
+    {
+      "code" : 201,
+      "description" : "ISO-8859-1",
+      "hex" : "C9",
+      "symbol" : "É"
+    },
+    {
+      "code" : 202,
+      "description" : "ISO-8859-1",
+      "hex" : "CA",
+      "symbol" : "Ê"
+    },
+    {
+      "code" : 203,
+      "description" : "ISO-8859-1",
+      "hex" : "CB",
+      "symbol" : "Ë"
+    },
+    {
+      "code" : 204,
+      "description" : "ISO-8859-1",
+      "hex" : "CC",
+      "symbol" : "Ì"
+    },
+    {
+      "code" : 205,
+      "description" : "ISO-8859-1",
+      "hex" : "CD",
+      "symbol" : "Í"
+    },
+    {
+      "code" : 206,
+      "description" : "ISO-8859-1",
+      "hex" : "CE",
+      "symbol" : "Î"
+    },
+    {
+      "code" : 207,
+      "description" : "ISO-8859-1",
+      "hex" : "CF",
+      "symbol" : "Ï"
+    },
+    {
+      "code" : 208,
+      "description" : "ISO-8859-1",
+      "hex" : "D0",
+      "symbol" : "Ð"
+    },
+    {
+      "code" : 209,
+      "description" : "ISO-8859-1",
+      "hex" : "D1",
+      "symbol" : "Ñ"
+    },
+    {
+      "code" : 210,
+      "description" : "ISO-8859-1",
+      "hex" : "D2",
+      "symbol" : "Ò"
+    },
+    {
+      "code" : 211,
+      "description" : "ISO-8859-1",
+      "hex" : "D3",
+      "symbol" : "Ó"
+    },
+    {
+      "code" : 212,
+      "description" : "ISO-8859-1",
+      "hex" : "D4",
+      "symbol" : "Ô"
+    },
+    {
+      "code" : 213,
+      "description" : "ISO-8859-1",
+      "hex" : "D5",
+      "symbol" : "Õ"
+    },
+    {
+      "code" : 214,
+      "description" : "ISO-8859-1",
+      "hex" : "D6",
+      "symbol" : "Ö"
+    },
+    {
+      "code" : 215,
+      "description" : "ISO-8859-1",
+      "hex" : "D7",
+      "symbol" : "×"
+    },
+    {
+      "code" : 216,
+      "description" : "ISO-8859-1",
+      "hex" : "D8",
+      "symbol" : "Ø"
+    },
+    {
+      "code" : 217,
+      "description" : "ISO-8859-1",
+      "hex" : "D9",
+      "symbol" : "Ù"
+    },
+    {
+      "code" : 218,
+      "description" : "ISO-8859-1",
+      "hex" : "DA",
+      "symbol" : "Ú"
+    },
+    {
+      "code" : 219,
+      "description" : "ISO-8859-1",
+      "hex" : "DB",
+      "symbol" : "Û"
+    },
+    {
+      "code" : 220,
+      "description" : "ISO-8859-1",
+      "hex" : "DC",
+      "symbol" : "Ü"
+    },
+    {
+      "code" : 221,
+      "description" : "ISO-8859-1",
+      "hex" : "DD",
+      "symbol" : "Ý"
+    },
+    {
+      "code" : 222,
+      "description" : "ISO-8859-1",
+      "hex" : "DE",
+      "symbol" : "Þ"
+    },
+    {
+      "code" : 223,
+      "description" : "beta",
+      "hex" : "DF",
+      "symbol" : "β"
+    },
+    {
+      "code" : 224,
+      "description" : "ISO-8859-1",
+      "hex" : "E0",
+      "symbol" : "à"
+    },
+    {
+      "code" : 225,
+      "description" : "ISO-8859-1",
+      "hex" : "E1",
+      "symbol" : "á"
+    },
+    {
+      "code" : 226,
+      "description" : "ISO-8859-1",
+      "hex" : "E2",
+      "symbol" : "â"
+    },
+    {
+      "code" : 227,
+      "description" : "ISO-8859-1",
+      "hex" : "E3",
+      "symbol" : "ã"
+    },
+    {
+      "code" : 228,
+      "description" : "ISO-8859-1",
+      "hex" : "E4",
+      "symbol" : "ä"
+    },
+    {
+      "code" : 229,
+      "description" : "ISO-8859-1",
+      "hex" : "E5",
+      "symbol" : "å"
+    },
+    {
+      "code" : 230,
+      "description" : "ISO-8859-1",
+      "hex" : "E6",
+      "symbol" : "æ"
+    },
+    {
+      "code" : 231,
+      "description" : "ISO-8859-1",
+      "hex" : "E7",
+      "symbol" : "ç"
+    },
+    {
+      "code" : 232,
+      "description" : "ISO-8859-1",
+      "hex" : "E8",
+      "symbol" : "è"
+    },
+    {
+      "code" : 233,
+      "description" : "ISO-8859-1",
+      "hex" : "E9",
+      "symbol" : "é"
+    },
+    {
+      "code" : 234,
+      "description" : "ISO-8859-1",
+      "hex" : "EA",
+      "symbol" : "ê"
+    },
+    {
+      "code" : 235,
+      "description" : "ISO-8859-1",
+      "hex" : "EB",
+      "symbol" : "ë"
+    },
+    {
+      "code" : 236,
+      "description" : "ISO-8859-1",
+      "hex" : "EC",
+      "symbol" : "ì"
+    },
+    {
+      "code" : 237,
+      "description" : "ISO-8859-1",
+      "hex" : "ED",
+      "symbol" : "í"
+    },
+    {
+      "code" : 238,
+      "description" : "ISO-8859-1",
+      "hex" : "EE",
+      "symbol" : "î"
+    },
+    {
+      "code" : 239,
+      "description" : "ISO-8859-1",
+      "hex" : "EF",
+      "symbol" : "ï"
+    },
+    {
+      "code" : 240,
+      "description" : "ISO-8859-1",
+      "hex" : "F0",
+      "symbol" : "ð"
+    },
+    {
+      "code" : 241,
+      "description" : "ISO-8859-1",
+      "hex" : "F1",
+      "symbol" : "ñ"
+    },
+    {
+      "code" : 242,
+      "description" : "ISO-8859-1",
+      "hex" : "F2",
+      "symbol" : "ò"
+    },
+    {
+      "code" : 243,
+      "description" : "ISO-8859-1",
+      "hex" : "F3",
+      "symbol" : "ó"
+    },
+    {
+      "code" : 244,
+      "description" : "ISO-8859-1",
+      "hex" : "F4",
+      "symbol" : "ô"
+    },
+    {
+      "code" : 245,
+      "description" : "ISO-8859-1",
+      "hex" : "F5",
+      "symbol" : "õ"
+    },
+    {
+      "code" : 246,
+      "description" : "ISO-8859-1",
+      "hex" : "F6",
+      "symbol" : "ö"
+    },
+    {
+      "code" : 247,
+      "description" : "ISO-8859-1",
+      "hex" : "F7",
+      "symbol" : "÷"
+    },
+    {
+      "code" : 248,
+      "description" : "ISO-8859-1",
+      "hex" : "F8",
+      "symbol" : "ø"
+    },
+    {
+      "code" : 249,
+      "description" : "ISO-8859-1",
+      "hex" : "F9",
+      "symbol" : "ù"
+    },
+    {
+      "code" : 250,
+      "description" : "ISO-8859-1",
+      "hex" : "FA",
+      "symbol" : "ú"
+    },
+    {
+      "code" : 251,
+      "description" : "ISO-8859-1",
+      "hex" : "FB",
+      "symbol" : "û"
+    },
+    {
+      "code" : 252,
+      "description" : "ISO-8859-1",
+      "hex" : "FC",
+      "symbol" : "ü"
+    },
+    {
+      "code" : 253,
+      "description" : "ISO-8859-1",
+      "hex" : "FD",
+      "symbol" : "ý"
+    },
+    {
+      "code" : 254,
+      "description" : "ISO-8859-1",
+      "hex" : "FE",
+      "symbol" : "þ"
+    },
+    {
+      "code" : 255,
+      "description" : "ISO-8859-1",
+      "hex" : "FF",
+      "symbol" : "ÿ"
+    }
+  ],
+  "fonts" : [
+    {
+      "bankSelectAddress" : "0x00006",
+      "command" : "FONT6",
+      "glyphExpandedNibbleOffset" : "0x0C2DC6",
+      "glyphPackedByteOffset" : "0x0616E3",
+      "glyphPackedNibble" : "low",
+      "glyphRowsHex" : [
+        "000E0E0E00000000",
+        "000E0E0E00000000",
+        "000E0E0E00000000",
+        "000E0E0E00000000",
+        "000E0E0E00000000",
+        "000E0E0E00000000",
+        "000E0E0E00000000",
+        "000E0E0E00000000",
+        "000E0E0E00000000",
+        "000E0E0E00000000",
+        "1014161F06040000",
+        "000E0E0E00000000",
+        "000E0E0E00000000",
+        "000E0E0E00000000",
+        "000E0E0E00000000",
+        "000E0E0E00000000",
+        "000E0E0E00000000",
+        "000E0E0E00000000",
+        "000E0E0E00000000",
+        "000E0E0E00000000",
+        "000E0E0E00000000",
+        "000E0E0E00000000",
+        "000E0E0E00000000",
+        "000E0E0E00000000",
+        "000E0E0E00000000",
+        "000E0E0E00000000",
+        "000E0E0E00000000",
+        "000E0E0E00000000",
+        "1C1E1F1E1C000000",
+        "1F1F1F1F1F000000",
+        "0000001515000000",
+        "0000001515000000",
+        "0000000000000000",
+        "0404040004000000",
+        "0A0A000000000000",
+        "0A1F0A1F0A000000",
+        "1E050E140F000000",
+        "1309041219000000",
+        "0205160916000000",
+        "0404000000000000",
+        "0402020204000000",
+        "0408080804000000",
+        "0A041F040A000000",
+        "04041F0404000000",
+        "0000060604020000",
+        "00001F0000000000",
+        "0000000606000000",
+        "1008040201000000",
+        "0E1915130E000000",
+        "040604040E000000",
+        "0E110C021F000000",
+        "0F100E100F000000",
+        "0C0A091F08000000",
+        "1F010F100F000000",
+        "0E010F110E000000",
+        "1F10080404000000",
+        "0E110E110E000000",
+        "0E111E100E000000",
+        "0606000606000000",
+        "0606000604020000",
+        "0402010204000000",
+        "001F001F00000000",
+        "0204080402000000",
+        "0E11080004000000",
+        "0E111D051E000000",
+        "0E111F1111000000",
+        "0F110F110F000000",
+        "0E1101110E000000",
+        "0F1111110F000000",
+        "1F010F011F000000",
+        "1F010F0101000000",
+        "0E0119111E000000",
+        "11111F1111000000",
+        "0E0404040E000000",
+        "101010110E000000",
+        "1109070911000000",
+        "010101011F000000",
+        "111B151111000000",
+        "1113151911000000",
+        "0E1111110E000000",
+        "0F110F0101000000",
+        "0E11150916000000",
+        "0F110F0911000000",
+        "1E010E100F000000",
+        "1F04040404000000",
+        "111111110E000000",
+        "1111110A04000000",
+        "1111151B11000000",
+        "110A040A11000000",
+        "110A040404000000",
+        "1F0804021F000000",
+        "0E0202020E000000",
+        "0102040810000000",
+        "0E0808080E000000",
+        "040A110000000000",
+        "000000001F000000",
+        "0202040000000000",
+        "000E11111E000000",
+        "010F11110F000000",
+        "001E01011E000000",
+        "101E11111E000000",
+        "000E1D010E000000",
+        "040A020702000000",
+        "000E111E100E0000",
+        "010F111111000000",
+        "040006040E000000",
+        "08000C0809060000",
+        "0109070509000000",
+        "060404040E000000",
+        "000B151515000000",
+        "000F111111000000",
+        "000E11110E000000",
+        "000F11110F010000",
+        "001E11111E100000",
+        "001D030101000000",
+        "001E0F100F000000",
+        "020702120C000000",
+        "001111111E000000",
+        "0011110A04000000",
+        "001115150A000000",
+        "001A05140B000000",
+        "0011111E100E0000",
+        "001F08061F000000",
+        "0C0203020C000000",
+        "0404040404000000",
+        "0608180806000000",
+        "0002150800000000",
+        "150A150A15000000",
+        "1008040A1F000000",
+        "1F000A040A000000",
+        "1F110A0400000000",
+        "1C04050604000000",
+        "0814040502000000",
+        "1F1204121F000000",
+        "040E1E0E04000000",
+        "001F0A0A0A000000",
+        "04081E110E000000",
+        "04021F001F000000",
+        "04081F001F000000",
+        "081F041F02000000",
+        "0016090916000000",
+        "04081F0804000000",
+        "04021F0204000000",
+        "0404150E04000000",
+        "040E150404000000",
+        "0012150808000000",
+        "04020E0906000000",
+        "0E010F010E000000",
+        "000A151410100000",
+        "06090F0906000000",
+        "0102040A11000000",
+        "000C120E02010000",
+        "001E090906000000",
+        "001E051408000000",
+        "000911150A000000",
+        "00040A111F000000",
+        "1F0A0A0A0A000000",
+        "0E11110A1B000000",
+        "000E0E0E00000000",
+        "000A15150A000000",
+        "1C020F021C000000",
+        "0400040404000000",
+        "041E051E04000000",
+        "0C1207021F000000",
+        "110E110E11000000",
+        "111F041F04000000",
+        "0404000404000000",
+        "0C0E110E06000000",
+        "0A00000000000000",
+        "0E1513150E000000",
+        "0204060F00000000",
+        "140A050A14000000",
+        "00000F0800000000",
+        "00000F0000000000",
+        "0E17171B0E000000",
+        "1F00000000000000",
+        "0E0A0E0000000000",
+        "00041F041F000000",
+        "0604020600000000",
+        "0E0C080E00000000",
+        "0804000000000000",
+        "0000090917010000",
+        "1E17161416000000",
+        "0000060600000000",
+        "0000000408060000",
+        "0604040E00000000",
+        "0E110E1F00000000",
+        "050A140A05000000",
+        "090502151C100000",
+        "09051A1108180000",
+        "130B06171C100000",
+        "040002110E000000",
+        "060E111F11000000",
+        "0C0E111F11000000",
+        "040E111F11000000",
+        "050E111F11000000",
+        "0A0E111F11000000",
+        "0E0E111F11000000",
+        "1A051F051D000000",
+        "0E11011E08060000",
+        "061F0F011F000000",
+        "0C1F0F011F000000",
+        "0E1F0F011F000000",
+        "0A1F0F011F000000",
+        "060E04040E000000",
+        "0C0E04040E000000",
+        "0E0E04040E000000",
+        "0A0E04040E000000",
+        "0E1217120E000000",
+        "140B151911000000",
+        "060E11110E000000",
+        "0C0E11110E000000",
+        "0E0E11110E000000",
+        "050E11110E000000",
+        "0A0E11110E000000",
+        "110A040A11000000",
+        "160915120D000000",
+        "021511110E000000",
+        "081511110E000000",
+        "040A11110E000000",
+        "0A1111110E000000",
+        "08150A0404000000",
+        "070E120E07000000",
+        "0E110F110F010000",
+        "02040E111E000000",
+        "08040E111E000000",
+        "040A0E111E000000",
+        "0A050E111E000000",
+        "0A000E111E000000",
+        "0E0A0E111E000000",
+        "1B141F051F000000",
+        "001E011E08060000",
+        "060E1D010E000000",
+        "0C0E1D010E000000",
+        "0E0E1D010E000000",
+        "0A0E1D010E000000",
+        "040806040E000000",
+        "080406040E000000",
+        "040A06040E000000",
+        "0A0006040E000000",
+        "081C080E06000000",
+        "140A0F1111000000",
+        "02040E110E000000",
+        "08040E110E000000",
+        "040A0E110E000000",
+        "140A0E110E000000",
+        "0A000E110E000000",
+        "04001F0004000000",
+        "000A050A05000000",
+        "020411111E000000",
+        "080411111E000000",
+        "040A00111E000000",
+        "0A0011111E000000",
+        "0804111E100E0000",
+        "0107090907010000",
+        "0A00111E100E0000"
+      ],
+      "glyphSaturnAddress" : "0x42DC6",
+      "height" : 6,
+      "objectExpandedNibbleOffset" : "0x0C2DA4",
+      "objectName" : "SYSTEM 6",
+      "objectPackedByteOffset" : "0x0616D2",
+      "objectPackedNibble" : "low",
+      "objectSaturnAddress" : "0x42DA4",
+      "physicalBank" : 3
+    },
+    {
+      "bankSelectAddress" : "0x00006",
+      "command" : "FONT7",
+      "glyphExpandedNibbleOffset" : "0x0C1D95",
+      "glyphPackedByteOffset" : "0x060ECA",
+      "glyphPackedNibble" : "high",
+      "glyphRowsHex" : [
+        "0E0A0A0A0E000000",
+        "040604040E000000",
+        "0E080E020E000000",
+        "0E080E080E000000",
+        "0A0A0E0808000000",
+        "0E020E080E000000",
+        "0E020E0A0E000000",
+        "0E08040202000000",
+        "0E0A0E0A0E000000",
+        "000E0A0E080E0000",
+        "1014161F06040000",
+        "3F3F3F3F3F3F3F00",
+        "3F3F3F0000000000",
+        "0000003F3F3F3F00",
+        "0A0A0E0808000400",
+        "0E020E080E000400",
+        "0404040404040400",
+        "0000003F00000000",
+        "0404043F04040400",
+        "0404043C04040400",
+        "0000003F04040400",
+        "0404040704040400",
+        "0404043F00000000",
+        "0000003C04040400",
+        "0000000704040400",
+        "0404040700000000",
+        "0404043C00000000",
+        "1B2D2D1B29290000",
+        "1C1E1F1F1E1C0000",
+        "1F1F1F1F1F1F0000",
+        "081C1E1C08000000",
+        "040E1E0E04000000",
+        "0000000000000000",
+        "0404040400040000",
+        "0A0A0A0000000000",
+        "000A1F0A1F0A0000",
+        "041E050E140F0400",
+        "0012080402090000",
+        "0609061909160000",
+        "0404040000000000",
+        "0402020202040000",
+        "0408080808040000",
+        "000A041F040A0000",
+        "0004041F04040000",
+        "0000060604020000",
+        "0000001F00000000",
+        "0000000006060000",
+        "0010080402010000",
+        "0E111915130E0000",
+        "04060404040E0000",
+        "0E11100C021F0000",
+        "0E110C10110E0000",
+        "0C0A091F08080000",
+        "1F010F10100F0000",
+        "0E010F11110E0000",
+        "1F10080404040000",
+        "0E110E11110E0000",
+        "0E11111E100E0000",
+        "0006060006060000",
+        "0006060006040200",
+        "0804020102040800",
+        "00001F001F000000",
+        "0102040804020100",
+        "0E11100804000400",
+        "0E11151D010E0000",
+        "0E11111F11110000",
+        "0F110F11110F0000",
+        "0E110101110E0000",
+        "0F111111110F0000",
+        "1F010F01011F0000",
+        "1F010F0101010000",
+        "0E110119110E0000",
+        "1111111F11110000",
+        "1F040404041F0000",
+        "10101011110E0000",
+        "1109070911110000",
+        "01010101011F0000",
+        "111B151111110000",
+        "1111131519110000",
+        "0E111111110E0000",
+        "0F11110F01010000",
+        "0E11111509160000",
+        "0F11110F11110000",
+        "0E110608110E0000",
+        "1F04040404040000",
+        "11111111110E0000",
+        "111111110A040000",
+        "111111151B110000",
+        "11110A040A110000",
+        "11110A0404040000",
+        "1F080402011F0000",
+        "0E020202020E0000",
+        "0001020408100000",
+        "0E080808080E0000",
+        "040A110000000000",
+        "00000000001F0000",
+        "0202040000000000",
+        "0000070E090E0000",
+        "0101070909070000",
+        "00000601010E0000",
+        "08080E09090E0000",
+        "0000060F01060000",
+        "0609010301010000",
+        "000006090E080700",
+        "0101070909090000",
+        "0004000404040000",
+        "08000C0808090600",
+        "0101090709090000",
+        "0302020202070000",
+        "00000F1511110000",
+        "0000070909090000",
+        "0000060909060000",
+        "0000070909070100",
+        "00000E09090E0800",
+        "00000D0301010000",
+        "00000E0708070000",
+        "0101070109060000",
+        "00000909090E0000",
+        "0000090905030000",
+        "00001115150F0000",
+        "0000090606090000",
+        "000009090E080600",
+        "00000F04020F0000",
+        "0402020102020400",
+        "0202020202020000",
+        "0204040804040200",
+        "0002150800000000",
+        "152A152A152A1500",
+        "00080402050F0000",
+        "0F00090606090000",
+        "001F110A04000000",
+        "1C04040506040000",
+        "0814140505020000",
+        "0F020402010F0000",
+        "03070F1F0F070300",
+        "00001F0A0A0A0000",
+        "02040E0909060000",
+        "0804020F000F0000",
+        "0102040F000F0000",
+        "00080F060F010000",
+        "0000160909160000",
+        "0004081F08040000",
+        "0004021F02040000",
+        "000404150E040000",
+        "00040E1504040000",
+        "0000121508080000",
+        "02040E0909060000",
+        "0006010701060000",
+        "00000A1514101000",
+        "0006090F09060000",
+        "000102040A110000",
+        "000C12120E020100",
+        "00001E0909060000",
+        "00001E0514080000",
+        "00000911150A0000",
+        "00040A111F000000",
+        "1F0A0A0A0A0A0000",
+        "0E1111110A1B0000",
+        "00000E0E0E000000",
+        "00000A15150A0000",
+        "1C020F07021C0000",
+        "0200020202020000",
+        "040E05050E040000",
+        "040A0207020F0000",
+        "0906090906090000",
+        "110A1F041F040000",
+        "0004040004040000",
+        "0402060906040200",
+        "0A00000000000000",
+        "11171317110E0000",
+        "080E09060F000000",
+        "00140A050A140000",
+        "0000000F08000000",
+        "0000000F00000000",
+        "1117171B110E0000",
+        "0F00000000000000",
+        "0E0A0E0000000000",
+        "00040E040E000000",
+        "080E020E00000000",
+        "080E080E00000000",
+        "0400000000000000",
+        "0000090909170100",
+        "1E17171614160000",
+        "0000060600000000",
+        "0000000000040300",
+        "04040E0000000000",
+        "090906000F000000",
+        "00050A140A050000",
+        "090502151C100000",
+        "09051A1108180000",
+        "120B06171C100000",
+        "0400040201110E00",
+        "0406090F09090000",
+        "0206090F09090000",
+        "090006090F090000",
+        "0506090F09090000",
+        "0006090F09090000",
+        "0906090F09090000",
+        "0A05050F050D0000",
+        "0609010906040200",
+        "040F0107010F0000",
+        "040F0107010F0000",
+        "0A0F0107010F0000",
+        "000F0107010F0000",
+        "0207020202070000",
+        "0207020202070000",
+        "0507020202070000",
+        "0007020202070000",
+        "0E121213120E0000",
+        "0500090B0D090000",
+        "0406090909060000",
+        "0406090909060000",
+        "0906090909060000",
+        "0506090909060000",
+        "0006090909060000",
+        "00110A040A110000",
+        "0E1915130E010000",
+        "0209090909060000",
+        "0409090909060000",
+        "0900090909060000",
+        "0009090909060000",
+        "0409090E08070000",
+        "020E120E02070000",
+        "06050F110F010100",
+        "0400070E090E0000",
+        "0400070E090E0000",
+        "0900070E090E0000",
+        "0500070E090E0000",
+        "0900070E090E0000",
+        "0502070E090E0000",
+        "001B141F051F0000",
+        "000601010E040200",
+        "0400060F01060000",
+        "0200060F01060000",
+        "0A00060F01060000",
+        "0A00060F01060000",
+        "0204000404040000",
+        "0804000404040000",
+        "040A000404040000",
+        "000A000404040000",
+        "1C080E0909060000",
+        "0500070909090000",
+        "0400060909060000",
+        "0200060909060000",
+        "0A00060909060000",
+        "0500060909060000",
+        "0A00060909060000",
+        "0002000700020000",
+        "00160915120D0000",
+        "04000909090E0000",
+        "02000909090E0000",
+        "09000909090E0000",
+        "09000909090E0000",
+        "020009090E080600",
+        "0107090907010100",
+        "090009090E080600"
+      ],
+      "glyphSaturnAddress" : "0x41D95",
+      "height" : 7,
+      "objectExpandedNibbleOffset" : "0x0C1D73",
+      "objectName" : "SYSTEM 7",
+      "objectPackedByteOffset" : "0x060EB9",
+      "objectPackedNibble" : "high",
+      "objectSaturnAddress" : "0x41D73",
+      "physicalBank" : 3
+    },
+    {
+      "bankSelectAddress" : "0x00006",
+      "command" : "FONT8",
+      "glyphExpandedNibbleOffset" : "0x0C0D64",
+      "glyphPackedByteOffset" : "0x0606B2",
+      "glyphPackedNibble" : "low",
+      "glyphRowsHex" : [
+        "00000E0E0E000000",
+        "00000E0E0E000000",
+        "00000E0E0E000000",
+        "00000E0E0E000000",
+        "00000E0E0E000000",
+        "00000E0E0E000000",
+        "00000E0E0E000000",
+        "00000E0E0E000000",
+        "00000E0E0E000000",
+        "00000E0E0E000000",
+        "001014161F060400",
+        "00000E0E0E000000",
+        "00000E0E0E000000",
+        "00000E0E0E000000",
+        "00000E0E0E000000",
+        "00000E0E0E000000",
+        "00000E0E0E000000",
+        "00000E0E0E000000",
+        "00000E0E0E000000",
+        "00000E0E0E000000",
+        "00000E0E0E000000",
+        "00000E0E0E000000",
+        "00000E0E0E000000",
+        "00000E0E0E000000",
+        "00000E0E0E000000",
+        "00000E0E0E000000",
+        "00000E0E0E000000",
+        "00000E0E0E000000",
+        "080C1E1F1E0C0800",
+        "1F1F1F1F1F1F1F00",
+        "0000000000151500",
+        "0000000000151500",
+        "0000000000000000",
+        "0404040404000400",
+        "0A0A0A0000000000",
+        "0A0A1F0A1F0A0A00",
+        "041E050E140F0400",
+        "0313080402191800",
+        "0205050215091600",
+        "0404040000000000",
+        "0804020202040800",
+        "0204080808040200",
+        "000A041F040A0000",
+        "0004041F04040000",
+        "0000000006060402",
+        "0000001F00000000",
+        "0000000000060600",
+        "0010080402010000",
+        "0E11191513110E00",
+        "0406040404040E00",
+        "0E11100C02011F00",
+        "0E11100E10110E00",
+        "080C0A091F080800",
+        "1F010F1010110E00",
+        "0C02010F11110E00",
+        "1F10080402020200",
+        "0E11110E11110E00",
+        "0E11111E10080600",
+        "0006060006060000",
+        "0006060006060402",
+        "0804020102040800",
+        "00001F001F000000",
+        "0102040804020100",
+        "0E11100804000400",
+        "0E11151D05011E00",
+        "0E11111F11111100",
+        "0F11110F11110F00",
+        "0E11010101110E00",
+        "0709111111090700",
+        "1F01010F01011F00",
+        "1F01010F01010100",
+        "0E11010119111E00",
+        "1111111F11111100",
+        "0E04040404040E00",
+        "1010101011110E00",
+        "1109050305091100",
+        "0101010101011F00",
+        "111B151511111100",
+        "1111131519111100",
+        "0E11111111110E00",
+        "0F11110F01010100",
+        "0E11111115091600",
+        "0F11110F05091100",
+        "0E11010E10110E00",
+        "1F04040404040400",
+        "1111111111110E00",
+        "1111110A0A040400",
+        "11111115151B1100",
+        "11110A040A111100",
+        "11110A0404040400",
+        "1F10080402011F00",
+        "0E02020202020E00",
+        "0001020408100000",
+        "0E08080808080E00",
+        "040A110000000000",
+        "0000000000001F00",
+        "0202040000000000",
+        "00000E101E111E00",
+        "01010F1111110F00",
+        "00001E0101011E00",
+        "10101E1111111E00",
+        "00000E111F010E00",
+        "040A020702020200",
+        "00000E11111E100E",
+        "01010F1111111100",
+        "0400060404040E00",
+        "08000C0808080906",
+        "0101090503050900",
+        "0604040404040E00",
+        "00000B1515151100",
+        "00000F1111111100",
+        "00000E1111110E00",
+        "00000F11110F0101",
+        "00001E11111E1010",
+        "00001D0301010100",
+        "00001E010E100F00",
+        "02020702020A0400",
+        "0000111111111E00",
+        "00001111110A0400",
+        "0000111115150A00",
+        "0000110A040A1100",
+        "00001111111E100E",
+        "00001F0804021F00",
+        "0C02020102020C00",
+        "0404040404040400",
+        "0608081008080600",
+        "0000021508000000",
+        "150A150A150A1500",
+        "0010080406091F00",
+        "1F00110A040A1100",
+        "001F110A0A040000",
+        "1C04040405060400",
+        "0814040404050200",
+        "1F12040804121F00",
+        "03070F1F0F070300",
+        "00001F0A0A0A0A00",
+        "0204081E11110E00",
+        "100804021F001F00",
+        "010204081F001F00",
+        "00081F041F020000",
+        "0000001609091600",
+        "0004081F08040000",
+        "0004021F02040000",
+        "04040404150E0400",
+        "040E150404040400",
+        "0000121508080800",
+        "0402040E09090600",
+        "00000E010F010E00",
+        "00000A1514141010",
+        "0609090F09090600",
+        "00010102040A1100",
+        "000C12120E020201",
+        "00001E0909090600",
+        "00001E0504140800",
+        "0000091115150A00",
+        "0000040A111F0000",
+        "1F0A0A0A0A0A0A00",
+        "0E111111110A1B00",
+        "00000E0E0E000000",
+        "00000A15150A0000",
+        "0C12070207120C00",
+        "0400040404040400",
+        "00041E05051E0400",
+        "0C12020702021F00",
+        "110E1111110E1100",
+        "11110A1F041F0400",
+        "0404040004040400",
+        "0C020E110E080600",
+        "0A00000000000000",
+        "0E11171317110E00",
+        "06080E09060F0000",
+        "00140A050A140000",
+        "0000000F08000000",
+        "0000000F00000000",
+        "0E1117171B110E00",
+        "1F00000000000000",
+        "0E0A0E0000000000",
+        "0004041F04041F00",
+        "0E080E020E000000",
+        "0E080E080E000000",
+        "0804000000000000",
+        "0000000909091701",
+        "1E17171614141600",
+        "0000000606000000",
+        "0000000000040806",
+        "0604040E00000000",
+        "0E11110E001F0000",
+        "00050A140A050000",
+        "01090502151C1000",
+        "0109051A11081800",
+        "03120B06171C1000",
+        "0400040201110E00",
+        "02040E111F111100",
+        "08040E111F111100",
+        "040A0E111F111100",
+        "0A050E111F111100",
+        "0A000E111F111100",
+        "0E0A0E111F111100",
+        "1A05051F05051D00",
+        "0E110101110E0806",
+        "02041F010F011F00",
+        "08041F010F011F00",
+        "040A1F010F011F00",
+        "0A001F010F011F00",
+        "02040E0404040E00",
+        "08040E0404040E00",
+        "040A0E0404040E00",
+        "0A000E0404040E00",
+        "060A1217120A0600",
+        "140A111315191100",
+        "02040E1111110E00",
+        "08040E1111110E00",
+        "040A0E1111110E00",
+        "0A050E1111110E00",
+        "0A000E1111110E00",
+        "00110A040A110000",
+        "100E1915130E0100",
+        "0204111111110E00",
+        "0804111111110E00",
+        "040A001111110E00",
+        "0A00111111110E00",
+        "0804110A04040400",
+        "07020E120E020700",
+        "0E110F11110F0101",
+        "02040E101E111E00",
+        "08040E101E111E00",
+        "040A0E101E111E00",
+        "0A050E101E111E00",
+        "0A000E101E111E00",
+        "0E0A0E101E111E00",
+        "00001B141F051F00",
+        "00001E01011E0806",
+        "02040E111F010E00",
+        "08040E111F010E00",
+        "040A0E111F010E00",
+        "0A000E111F010E00",
+        "0204000604040E00",
+        "0804000604040E00",
+        "040A000604040E00",
+        "0A00000604040E00",
+        "081C080E09090600",
+        "140A000F11111100",
+        "0204000E11110E00",
+        "0804000E11110E00",
+        "040A000E11110E00",
+        "140A000E11110E00",
+        "0A00000E11110E00",
+        "0004001F00040000",
+        "0000160915120D00",
+        "0204001111111E00",
+        "0804001111111E00",
+        "040A001111111E00",
+        "0A00001111111E00",
+        "08040011111E100E",
+        "0001070909070101",
+        "0A000011111E100E"
+      ],
+      "glyphSaturnAddress" : "0x40D64",
+      "height" : 8,
+      "objectExpandedNibbleOffset" : "0x0C0D42",
+      "objectName" : "SYSTEM 8",
+      "objectPackedByteOffset" : "0x0606A1",
+      "objectPackedNibble" : "low",
+      "objectSaturnAddress" : "0x40D42",
+      "physicalBank" : 3
+    }
+  ],
+  "formatVersion" : 1,
+  "layout" : {
+    "bitOrder" : "row-byte bit 0 is the leftmost pixel",
+    "glyphCount" : 256,
+    "glyphEncoding" : "16 hex digits: eight row bytes, top to bottom",
+    "glyphIndex" : "character code 0...255",
+    "glyphNibbleCount" : 16,
+    "rowCount" : 8,
+    "rplObjectLengthNibbles" : "0x0101D",
+    "rplProlog" : "0x02BCC",
+    "slotWidth" : 8,
+    "visibleWidth" : 6
+  },
+  "source" : {
+    "fileName" : "rom.49g",
+    "packedByteCount" : 2097152,
+    "sha256" : "b01c13e24a692f35e6087106d58ec205b4696d5b5e35d57f8f94015f8bb1f1ca"
+  }
+}

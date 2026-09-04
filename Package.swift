@@ -8,7 +8,8 @@ let package = Package(
         .macOS(.v13)
     ],
     products: [
-        .executable(name: "Mac50g", targets: ["Mac50g"])
+        .executable(name: "Mac50g", targets: ["Mac50g"]),
+        .executable(name: "HP50gFontExtractor", targets: ["HP50gFontExtractor"])
     ],
     targets: [
         .target(
@@ -37,6 +38,11 @@ let package = Package(
             name: "Mac50g",
             dependencies: ["Emu48LegacyCore", "Mac50gHost"],
             path: "Sources/Mac50g"
+        ),
+        .executableTarget(
+            name: "HP50gFontExtractor",
+            dependencies: ["Emu48LegacyCore"],
+            path: "Sources/HP50gFontExtractor"
         ),
         .testTarget(
             name: "HPEmuCoreTests",
