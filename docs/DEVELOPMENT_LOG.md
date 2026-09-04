@@ -6111,3 +6111,28 @@ macOS keyCode：
 
 - 该工具是 AI/MCP POC 的本机客户端；TypeScript MCP 桥接与云模型转发仍属外部进程。
 - 真实 ROM 端到端 OCR 精度验收留待 app 重建后执行。
+
+## 2026-09-05 — 记录 0171 — 修复控制接口只读访问器死锁
+
+问题：
+
+- 外部控制接口的五个只读访问器（`isROMLoaded`/`copyProbeState`/`copyLCDPixels`/
+  `readStackDepth`/`readStackLevel`）原用 `queue.sync` 查询 worker，但 worker 的
+  `run` 循环是**永不返回**的串行队列块；`queue.sync` 会永久阻塞，导致
+  `get_status`/`read_display`/`read_display_text`/`read_stack` 无响应，并进而塞满
+  `listen` backlog 使后续连接 `Connection refused`。`sample` 抓栈确认：控制服务线程
+  停在 `_dispatch_sync_f_slow`，worker 线程停在 `run` 循环的 `Thread.sleep`。
+
+修复：
+
+- 新增 `ControlQueryMailbox` 与 `performControlQuery`（信号量同步等待）；`run` 循环在
+  空闲点新增 `processControlQueries()` 排空邮箱，五个只读访问器改走该邮箱，不再用
+  `queue.sync` 与运行中的 run 块竞争串行队列。
+
+验证：
+
+- 重建并重启 app 后，`status`/`display`/`display --png`/`display-text` 均即时返回；
+  `display --png` 导出 786×480 灰度 PNG。
+- 真实 ROM 下 `status` 返回 `shutdown=true`、`romLoaded=true`；`display-text` 经 Vision
+  返回文本（平均置信度 1，但 6×8 点阵识别内容与屏幕实际文字有误，精度待提升）。
+- 全量 347 XCTest + 29 Swift Testing 通过，0 失败。
