@@ -1,6 +1,6 @@
 # Mac50g 项目计划
 
-最后更新：2026-08-30
+最后更新：2026-09-04
 
 ## 1. 产品目标
 
@@ -272,6 +272,59 @@ KML 皮肤间共用配置，停止物理 KML Scancode 输入，避免脚本与�
   用日志、PC、像素数量或帧 hash 推断屏幕内容。
 - 只有文档/备份、对象/栈/剪贴板、统一打开/拖放、卡介质和宏五个子阶段均达到各自
   验收条件，阶段 5 才可标记完成。
+
+#### 阶段 5 附带 POC：AI/MCP 计算器控制（概念验证，非阶段验收）
+
+> 本节是**概念验证（POC）**，不纳入阶段 0–8 的兼容性验收门槛，也不承诺进入正式
+> 产品。它探索“AI 负责理解与规划、HP 50g 负责实际计算、Mac50g 提供可回放、可观察、
+> 可验证的执行过程”，而不是“又一个会算题的聊天框”。
+
+目标：
+
+- 用户输入计算意图，外部 AI agent 生成受约束的工具调用；Mac50g 校验并执行按键序列，
+  由真实 HP 50g ROM 完成计算，再读取 LCD/RPL 栈结果交回模型解释。每一步计算都由
+  计算器真实执行，结果可验证，不由模型自行算完再假装操作计算器。
+
+架构（Swift 控制计算器，外部进程负责 AI）：
+
+```text
+Python / TypeScript AI agent
+        ↓ MCP
+mac50g-mcp 适配器（外部进程）
+        ↓ 本机 JSON-RPC（0600 Unix domain socket）
+CalculatorControlService（Mac50g 宿主控制接口）
+        ↓
+EmulatorSession → worker → HP 50g ROM
+```
+
+当前状态（POC 宿主侧已完成）：
+
+- 已在本仓库实现 0600 Unix domain socket 上的 JSON-RPC 2.0 白名单工具：
+  `get_capabilities` / `get_status` / `press_keys` / `read_display` /
+  `read_stack` / `cancel`；宿主只读栈/LCD/状态访问器与 `AppDelegate` 接线完成。
+  详见“当前工作”第 29 项与开发日志记录 0166。
+
+首版工具与安全边界：
+
+- 只读/受限工具固定为上述六个；AI 只能调用白名单，不开放内存读写、shell、文件系统
+  或核心全局状态。
+- `press_keys` 携带键名序列 + interval/hold，限制单请求键数、超时与醒目 Stop；AI
+  运行期间锁定普通输入，使用独立输入来源（如 `ai/<run-id>`），取消释放全部 AI 按键。
+- API 密钥不打包进应用：个人版存 macOS Keychain，公开发行版由服务端保存。
+- 默认只发送用户意图与必要的 LCD/栈结果，不上传 ROM、机器快照或 SD 卡内容。
+- 对重置内存、删除栈等破坏性动作必须再次确认。
+
+范围外（POC 不承诺）：
+
+- TypeScript MCP 桥接与云模型（OpenAI 等）转发属外部进程，不在本仓库实现。
+- `read_stack` 的数值/文本解码、真实 ROM 端到端按键验收，以及 `push_object`/
+  `create_checkpoint`/`restore_checkpoint` 等增强工具留待 POC 后续，不据此标记任何
+  阶段完成。
+
+验收（POC 级别，非阶段门槛）：
+
+- 一个外部进程能通过 socket 驱动一次代表性四则/函数计算，并读到真实 LCD dump 与经
+  校验的栈结果；失败、取消、超时与非法按键不破坏运行中机器。
 
 ### 阶段 6：传输和外设对齐
 
