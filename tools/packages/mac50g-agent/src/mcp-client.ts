@@ -1,0 +1,86 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import type { MCPToolInfo } from "./providers/provider.js";
+
+// 面向 agent 的工具句柄：连接 mac50g-mcp（stdio），列出工具并调用之。
+export interface MCPToolHandle {
+  listTools(): Promise<MCPToolInfo[]>;
+  callTool(name: string, args: Record<string, unknown>): Promise<unknown>;
+  close(): Promise<void>;
+}
+
+export interface Mac50gMCPClientOptions {
+  command: string;
+  args: string[];
+  env?: Record<string, string>;
+}
+
+export class Mac50gMCPClient implements MCPToolHandle {
+  private client?: Client;
+  private transport?: StdioClientTransport;
+
+  constructor(private readonly options: Mac50gMCPClientOptions) {}
+
+  async connect(): Promise<void> {
+    this.transport = new StdioClientTransport({
+      command: this.options.command,
+      args: this.options.args,
+      env: this.options.env,
+    });
+    this.client = new Client({ name: "mac50g-agent", version: "0.1.0" });
+    await this.client.connect(this.transport);
+  }
+
+  async listTools(): Promise<MCPToolInfo[]> {
+    if (!this.client) {
+      throw new Error("MCP 客户端未连接");
+    }
+    const result = await this.client.listTools();
+    return result.tools.map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      inputSchema: tool.inputSchema as Record<string, unknown> | undefined,
+    }));
+  }
+
+  async callTool(
+    name: string,
+    args: Record<string, unknown>,
+  ): Promise<unknown> {
+    if (!this.client) {
+      throw new Error("MCP 客户端未连接");
+    }
+    const result = await this.client.callTool({ name, arguments: args });
+    const text = extractText(result);
+    if (result.isError) {
+      throw new Error(text || `工具 ${name} 调用失败`);
+    }
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
+    }
+  }
+
+  async close(): Promise<void> {
+    await this.client?.close();
+    this.client = undefined;
+    this.transport = undefined;
+  }
+}
+
+function extractText(result: unknown): string {
+  const content = (result as { content?: unknown }).content;
+  if (!Array.isArray(content)) {
+    return "";
+  }
+  return content
+    .filter(
+      (block): block is { text?: string } =>
+        typeof block === "object" &&
+        block !== null &&
+        (block as { type?: unknown }).type === "text",
+    )
+    .map((block) => block.text ?? "")
+    .join("");
+}
