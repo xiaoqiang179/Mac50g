@@ -1,0 +1,168 @@
+import { z } from "zod";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+
+// 宿主 JSON-RPC 工具的白名单子集接口；ControlSocketClient 在结构上满足它，
+// 测试可注入假实现。
+export interface ControlClient {
+  request<T = unknown>(
+    method: string,
+    params?: Record<string, unknown>,
+    timeoutMs?: number,
+  ): Promise<T>;
+}
+
+// 长按键序列可能阻塞宿主（press_keys 内部按键间隔 sleep），使用更大的超时。
+const PRESS_KEYS_TIMEOUT_MS = 120_000;
+
+const emptySchema = z.object({}).strict();
+
+export const getCapabilitiesSchema = emptySchema;
+export const getStatusSchema = emptySchema;
+export const readDisplaySchema = emptySchema;
+export const readDisplayTextSchema = emptySchema;
+export const cancelSchema = emptySchema;
+
+export const pressKeysSchema = z.object({
+  keys: z
+    .array(z.string())
+    .min(1)
+    .max(256)
+    .describe("HP50g 键名序列（区分大小写，见 get_capabilities().keys）"),
+  intervalMs: z
+    .number()
+    .int()
+    .min(0)
+    .max(5000)
+    .optional()
+    .default(0)
+    .describe("按键间隔毫秒，默认 0"),
+  holdMs: z
+    .number()
+    .int()
+    .min(0)
+    .max(2000)
+    .optional()
+    .default(60)
+    .describe("单键保持毫秒，默认 60"),
+});
+
+export const readStackSchema = z.object({
+  level: z
+    .number()
+    .int()
+    .min(1)
+    .max(1_000_000)
+    .describe("栈层级，1 为栈顶"),
+});
+
+interface ToolSpec {
+  name: string;
+  description: string;
+  schema: z.ZodType;
+}
+
+const TOOLS: ToolSpec[] = [
+  {
+    name: "get_capabilities",
+    description:
+      "查询模拟器机型、LCD 尺寸、51 个按键键名与可用工具表。" +
+      "调用其他工具前先调用本工具获取权威键名（区分大小写）。",
+    schema: getCapabilitiesSchema,
+  },
+  {
+    name: "get_status",
+    description:
+      "查询运行状态：ROM 是否载入、是否关机、程序计数器、周期数与栈深度。",
+    schema: getStatusSchema,
+  },
+  {
+    name: "press_keys",
+    description:
+      "向 HP 50g 注入按键序列。HP 50g 是 RPN 计算器；keys 为 HP50g 键名数组" +
+      "（区分大小写，先调用 get_capabilities 获取）。intervalMs 为键间隔毫秒" +
+      "（默认 0），holdMs 为单键保持毫秒（默认 60）。",
+    schema: pressKeysSchema,
+  },
+  {
+    name: "read_display",
+    description:
+      "读取当前 LCD 帧缓冲（131×80 像素 base64、文本位图与 PNG 截图）。" +
+      "仅需屏幕文字时优先用 read_display_text。",
+    schema: readDisplaySchema,
+  },
+  {
+    name: "read_display_text",
+    description:
+      "读取当前 LCD 屏幕文字（确定性字形匹配，含 header、主显示区与菜单）。",
+    schema: readDisplayTextSchema,
+  },
+  {
+    name: "read_stack",
+    description:
+      "读取指定栈层的 RPL 对象 nibbles（含可选数值/文本解码）。level 为栈层级（1 为栈顶）。",
+    schema: readStackSchema,
+  },
+  {
+    name: "cancel",
+    description: "释放 AI 按下但尚未释放的按键，取消进行中的按键序列。",
+    schema: cancelSchema,
+  },
+];
+
+// 把 MCP 工具参数映射为宿主 JSON-RPC 调用并返回宿主结果。纯逻辑、可独立测试。
+export async function handleTool(
+  client: ControlClient,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  switch (name) {
+    case "get_capabilities":
+      return client.request("get_capabilities");
+    case "get_status":
+      return client.request("get_status");
+    case "press_keys":
+      return client.request(
+        "press_keys",
+        {
+          keys: args.keys,
+          intervalMs: args.intervalMs ?? 0,
+          holdMs: args.holdMs ?? 60,
+        },
+        PRESS_KEYS_TIMEOUT_MS,
+      );
+    case "read_display":
+      return client.request("read_display");
+    case "read_display_text":
+      return client.request("read_display_text");
+    case "read_stack":
+      return client.request("read_stack", { level: args.level });
+    case "cancel":
+      return client.request("cancel");
+    default:
+      throw new Error(`unknown tool ${name}`);
+  }
+}
+
+export function registerTools(server: McpServer, client: ControlClient): void {
+  for (const tool of TOOLS) {
+    server.registerTool(
+      tool.name,
+      { description: tool.description, inputSchema: tool.schema },
+      async (args) => {
+        try {
+          const result = await handleTool(
+            client,
+            tool.name,
+            args as Record<string, unknown>,
+          );
+          return {
+            content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+          };
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          return { content: [{ type: "text", text: message }], isError: true };
+        }
+      },
+    );
+  }
+}

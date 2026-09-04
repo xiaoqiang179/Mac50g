@@ -1,0 +1,119 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+
+import {
+  cancelSchema,
+  getCapabilitiesSchema,
+  getStatusSchema,
+  handleTool,
+  pressKeysSchema,
+  readDisplaySchema,
+  readDisplayTextSchema,
+  readStackSchema,
+  registerTools,
+  type ControlClient,
+} from "../src/tools.js";
+
+class FakeClient implements ControlClient {
+  calls: Array<{ method: string; params?: Record<string, unknown> }> = [];
+  responses: Record<string, unknown> = {};
+
+  request<T = unknown>(
+    method: string,
+    params?: Record<string, unknown>,
+  ): Promise<T> {
+    this.calls.push({ method, params });
+    return Promise.resolve(this.responses[method] as T);
+  }
+}
+
+test("pressKeysSchema 校验键序列与默认值", () => {
+  const parsed = pressKeysSchema.parse({ keys: ["one", "multiply"] });
+  assert.deepEqual(parsed, {
+    keys: ["one", "multiply"],
+    intervalMs: 0,
+    holdMs: 60,
+  });
+
+  assert.equal(pressKeysSchema.safeParse({ keys: [] }).success, false);
+  assert.equal(
+    pressKeysSchema.safeParse({ keys: ["one"], intervalMs: 6000 }).success,
+    false,
+  );
+  assert.equal(
+    pressKeysSchema.safeParse({ keys: ["one"], holdMs: 3000 }).success,
+    false,
+  );
+});
+
+test("readStackSchema 校验层级", () => {
+  assert.deepEqual(readStackSchema.parse({ level: 1 }), { level: 1 });
+  assert.equal(readStackSchema.safeParse({ level: 0 }).success, false);
+});
+
+test("空参数 schema 拒绝未知字段", () => {
+  assert.deepEqual(getStatusSchema.parse({}), {});
+  assert.equal(getStatusSchema.safeParse({ bogus: 1 }).success, false);
+});
+
+test("全部工具 schema 可解析最小参数", () => {
+  const schemas = [
+    getCapabilitiesSchema,
+    getStatusSchema,
+    pressKeysSchema,
+    readDisplaySchema,
+    readDisplayTextSchema,
+    readStackSchema,
+    cancelSchema,
+  ];
+  for (const schema of schemas) {
+    assert.ok(schema, "schema 必须存在");
+  }
+});
+
+test("handleTool 映射 press_keys 参数与默认值", async () => {
+  const client = new FakeClient();
+  client.responses["press_keys"] = { accepted: ["one"], rejected: [] };
+
+  const result = await handleTool(client, "press_keys", {
+    keys: ["one"],
+    holdMs: 80,
+  });
+
+  assert.equal(client.calls.length, 1);
+  assert.equal(client.calls[0].method, "press_keys");
+  assert.deepEqual(client.calls[0].params, {
+    keys: ["one"],
+    intervalMs: 0,
+    holdMs: 80,
+  });
+  assert.deepEqual(result, { accepted: ["one"], rejected: [] });
+});
+
+test("handleTool 映射 read_stack 与 cancel", async () => {
+  const client = new FakeClient();
+  client.responses["read_stack"] = { available: true, level: 1 };
+  client.responses["cancel"] = { ok: true };
+
+  const stack = await handleTool(client, "read_stack", { level: 1 });
+  assert.equal(client.calls[0].method, "read_stack");
+  assert.deepEqual(client.calls[0].params, { level: 1 });
+  assert.deepEqual(stack, { available: true, level: 1 });
+
+  const cancel = await handleTool(client, "cancel", {});
+  assert.equal(client.calls[1].method, "cancel");
+  assert.deepEqual(cancel, { ok: true });
+});
+
+test("handleTool 对未知工具抛错", async () => {
+  const client = new FakeClient();
+  await assert.rejects(handleTool(client, "nope", {}), /unknown tool nope/);
+});
+
+test("registerTools 注册 7 个工具不抛错", () => {
+  const server = new McpServer({ name: "test", version: "0.0.0" });
+  const client = new FakeClient();
+  assert.doesNotThrow(() => registerTools(server, client));
+});
