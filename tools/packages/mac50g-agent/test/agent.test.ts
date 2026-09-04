@@ -51,6 +51,10 @@ class FakeLLMProvider implements LLMProvider {
   async complete(): Promise<LLMResponse> {
     return this.responses.shift() ?? this.fallback ?? { kind: "final", text: "done" };
   }
+
+  async listModels(): Promise<string[]> {
+    return [];
+  }
 }
 
 test("toAnthropicTools 转换工具模式", () => {
@@ -160,6 +164,10 @@ class RecordingLLM implements LLMProvider {
   ): Promise<LLMResponse> {
     this.lastTools = params.tools;
     return this.response;
+  }
+
+  async listModels(): Promise<string[]> {
+    return [];
   }
 }
 

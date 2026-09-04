@@ -69,13 +69,22 @@ export class OpenAIProvider implements LLMProvider {
     readonly name: string = "openai",
   ) {}
 
+  async listModels(): Promise<string[]> {
+    const list = await this.client.models.list();
+    return list.data
+      .map((m) => m.id)
+      .filter((id): id is string => typeof id === "string");
+  }
+
   async complete(params: {
     system: string;
     messages: ConversationMessage[];
     tools: MCPToolInfo[];
     callbacks?: { onReasoningDelta?: (t: string) => void; onTextDelta?: (t: string) => void };
+    thinking?: boolean;
   }): Promise<LLMResponse> {
-    const stream = await this.client.chat.completions.create({
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const body: Record<string, unknown> = {
       model: this.model,
       messages: [
         { role: "system", content: params.system },
@@ -85,7 +94,32 @@ export class OpenAIProvider implements LLMProvider {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       tools: toOpenAITools(params.tools) as any,
       stream: true,
-    });
+    };
+
+    if (params.thinking !== undefined) {
+      if (this.name === "deepseek") {
+        // DeepSeek 思考模式：thinking 为顶层 body 字段（与 extra_body 等价）。
+        body.thinking = { type: params.thinking ? "enabled" : "disabled" };
+      } else if (params.thinking) {
+        // OpenAI o 系列：用 reasoning_effort 开启推理（普通模型不支持时忽略/报错）。
+        body.reasoning_effort = "medium";
+      }
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const stream = (await this.client.chat.completions.create(body as any)) as unknown as AsyncIterable<{
+      choices?: Array<{
+        delta?: {
+          content?: string | null;
+          reasoning_content?: string;
+          tool_calls?: Array<{
+            index: number;
+            id?: string;
+            function?: { name?: string; arguments?: string };
+          }>;
+        };
+      }>;
+    }>;
 
     let text = "";
     const toolCalls = new Map<number, PendingToolCall>();

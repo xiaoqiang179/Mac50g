@@ -90,6 +90,7 @@ export async function startWebServer(options: WebServerOptions): Promise<void> {
         apiKey?: string;
         model?: string;
         baseURL?: string;
+        thinking?: boolean;
       };
       try {
         body = JSON.parse(await readBody(req)) as typeof body;
@@ -131,7 +132,11 @@ export async function startWebServer(options: WebServerOptions): Promise<void> {
           provider,
           mcp,
           intent: body.intent,
-          options: { settleMs: options.settleMs, maxIterations: options.maxIterations },
+          options: {
+            settleMs: options.settleMs,
+            maxIterations: options.maxIterations,
+            thinking: body.thinking,
+          },
           onEvent: (event: AgentEvent) => {
             if (!writeSSE(res, event)) {
               throw clientGone;
@@ -149,6 +154,37 @@ export async function startWebServer(options: WebServerOptions): Promise<void> {
       } finally {
         await mcp.close();
         res.end();
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && req.url === '/api/models') {
+      let body: { provider?: string; apiKey?: string; baseURL?: string };
+      try {
+        body = JSON.parse(await readBody(req)) as typeof body;
+      } catch {
+        writeJSON(res, 400, { error: '请求体不是合法 JSON' });
+        return;
+      }
+      if (!body.provider || !body.apiKey) {
+        writeJSON(res, 400, { error: '缺少 provider / apiKey' });
+        return;
+      }
+      if (body.provider !== 'deepseek' && body.provider !== 'openai' && body.provider !== 'claude') {
+        writeJSON(res, 400, { error: `未知 provider：${body.provider}` });
+        return;
+      }
+      try {
+        const provider = createProvider(body.provider as ProviderName, {
+          apiKey: body.apiKey,
+          baseURL: body.baseURL || undefined,
+        });
+        const models = await provider.listModels();
+        writeJSON(res, 200, { models });
+      } catch (error) {
+        writeJSON(res, 500, {
+          error: error instanceof Error ? error.message : String(error),
+        });
       }
       return;
     }

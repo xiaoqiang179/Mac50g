@@ -36,5 +36,9 @@ export interface LLMProvider {
     messages: ConversationMessage[];
     tools: MCPToolInfo[];
     callbacks?: LLMStreamCallbacks;
+    /** 是否开启思考/推理模式（provider 各自映射到原生机制）。 */
+    thinking?: boolean;
   }): Promise<LLMResponse>;
+  /** 从 provider 的 /models 接口拉取可用模型 id 列表。 */
+  listModels(): Promise<string[]>;
 }

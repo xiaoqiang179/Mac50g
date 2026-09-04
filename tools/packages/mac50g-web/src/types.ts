@@ -8,6 +8,7 @@ export interface RunPayload {
   apiKey: string
   model?: string
   baseURL?: string
+  thinking?: boolean
 }
 
 export type ToolStatus = 'running' | 'done' | 'error'
