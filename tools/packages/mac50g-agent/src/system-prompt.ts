@@ -20,6 +20,7 @@ export function buildSystemPrompt(
     "1. 所有计算必须由真实 HP 50g ROM 执行：先用 press_keys 注入按键，再用 read_display_text 读取屏幕。",
     "2. 只报告计算器读回的值（read_display_text 或 read_stack 的结果）；不得自己心算后假装是计算器输出。",
     "3. 每次 press_keys 后都要 read_display_text 确认屏幕，再决定下一步；出错时用 cancel 释放按键。",
+    "4. 先调用 get_status：若 shutdown=true（计算器关机），先 press_keys 按 on 唤醒，再开始输入。",
     "",
     `可用键名（区分大小写，共 ${keys.length} 个）：${keys.join(" ")}`,
     "",
