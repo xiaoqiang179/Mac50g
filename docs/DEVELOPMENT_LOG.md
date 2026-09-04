@@ -6521,3 +6521,51 @@ macOS keyCode：
 - 非推理模型（如 deepseek-chat）本身无 `reasoning_content`，思考面板只在模型产出
   思考/计划文本时显示；工具卡片与流式答复仍提供过程可见性。
 - 端到端流式思考展示需 app 运行 + 推理模型密钥，留待用户确认后执行。
+
+## 2026-09-05 — 记录 0184 — agent 模型下拉选择、持久化与思考开关
+
+目的：
+
+- 把最大 LLM 迭代轮数从 12 提升到 100，避免复杂计算过早中断。
+- 模型改为从 provider `/models` 接口拉取的列表做下拉选择（不再手填文本框）；配置
+  持久化到 localStorage；模型选择与「是否开启思考」开关移到聊天输入框。
+
+修改文件：
+
+- `tools/packages/mac50g-agent/src/agent.ts`：`maxIterations` 默认 12→100；
+  `AgentOptions` 增加 `thinking` 并透传给 `provider.complete`。
+- `tools/packages/mac50g-agent/src/index.ts`：`maxIterations` 默认 100，新增
+  `--thinking` 与帮助文本。
+- `tools/packages/mac50g-agent/src/providers/provider.ts`：`LLMProvider` 增加
+  `listModels()`，`complete` 增加 `thinking` 参数。
+- `tools/packages/mac50g-agent/src/providers/openai.ts`：实现 `listModels()`；
+  `thinking` 映射为 DeepSeek 的顶层 `thinking{type:enabled/disabled}` 或 OpenAI 的
+  `reasoning_effort=medium`。
+- `tools/packages/mac50g-agent/src/providers/claude.ts`：实现 `listModels()`；
+  `thinking` 映射为 `thinking{enabled,budget_tokens:2048}`（`max_tokens` 4096）。
+- `tools/packages/mac50g-agent/src/web.ts`：新增 `POST /api/models`（拉模型列表），
+  `/api/run` 读取 `thinking`。
+- `tools/packages/mac50g-agent/test/agent.test.ts`：Fake 类补 `listModels`。
+- `tools/packages/mac50g-web/src/App.vue`：模型下拉 + 思考开关移到聊天框 footer，
+  设置面板只留供应商/API Key/Base URL；localStorage 持久化；从 `/api/models` 拉取
+  并自动刷新模型列表。
+- `tools/packages/mac50g-web/src/stream.ts`：新增 `fetchModels`。
+- `tools/packages/mac50g-web/src/types.ts`：`RunPayload` 增加 `thinking`。
+
+行为变化：
+
+- 网页端模型选择为下拉（数据来自 provider `/models`），不再是文本框；供应商/模型/
+  密钥/端点/思考开关刷新后保持。
+- 思考开关按 provider 映射：DeepSeek 用 `thinking{type}`，Claude 用扩展思考
+  `thinking`，OpenAI 用 `reasoning_effort`。
+
+验证：
+
+- `pnpm -r build` / `pnpm -r typecheck` / `pnpm -r test` 全部通过；workspace 共 19
+  项测试（shared 3 + mcp 8 + agent 8）0 失败。
+- `/api/models` 冒烟：缺字段 400、非法 provider 400、无效密钥经 provider 返回
+  「401 Authentication Fails」并作为 500 JSON 上抛。
+
+范围与下一步：
+
+- 端到端（真实密钥拉取模型列表 + 下拉选择 + 思考开关驱动真实 ROM）留待用户确认。

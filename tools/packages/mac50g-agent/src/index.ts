@@ -18,6 +18,7 @@ interface CLIOptions {
   serverEntry: string;
   settleMs: number;
   maxIterations: number;
+  thinking: boolean;
   model?: string;
   baseURL?: string;
   web: boolean;
@@ -45,7 +46,8 @@ function parseArgs(argv: string[]): CLIOptions {
   let socketPath = process.env.MAC50G_CONTROL_SOCKET ?? DEFAULT_SOCKET_PATH;
   let serverEntry = process.env.MAC50G_MCP_ENTRY ?? defaultServerEntry();
   let settleMs = 400;
-  let maxIterations = 12;
+  let maxIterations = 100;
+  let thinking = false;
   let model: string | undefined;
   let baseURL: string | undefined;
   let web = false;
@@ -70,6 +72,9 @@ function parseArgs(argv: string[]): CLIOptions {
         break;
       case "--max-iterations":
         maxIterations = Number(next());
+        break;
+      case "--thinking":
+        thinking = true;
         break;
       case "--model":
         model = next();
@@ -106,6 +111,7 @@ function parseArgs(argv: string[]): CLIOptions {
     serverEntry,
     settleMs,
     maxIterations,
+    thinking,
     model,
     baseURL,
     web,
@@ -126,7 +132,8 @@ function printHelp(): void {
       "  --socket PATH                       宿主控制 socket（默认 Application Support 下）",
       "  --server PATH                       mac50g-mcp 入口脚本路径",
       "  --settle-ms N                       press_keys 后的稳定等待毫秒（默认 400）",
-      "  --max-iterations N                  最大 LLM 迭代轮数（默认 12）",
+      "  --max-iterations N                  最大 LLM 迭代轮数（默认 100）",
+      "  --thinking                          开启思考/推理模式",
       "  --web                               启动网页对话框",
       "  --port N                            网页服务端口（默认 8080）",
       "",
@@ -179,7 +186,7 @@ async function main(): Promise<void> {
       provider,
       mcp,
       intent: opts.prompt,
-      options: { settleMs: opts.settleMs, maxIterations: opts.maxIterations },
+      options: { settleMs: opts.settleMs, maxIterations: opts.maxIterations, thinking: opts.thinking },
     });
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   } finally {

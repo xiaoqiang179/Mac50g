@@ -61,20 +61,31 @@ export class ClaudeProvider implements LLMProvider {
     private readonly model: string,
   ) {}
 
+  async listModels(): Promise<string[]> {
+    const list = await this.client.models.list();
+    return list.data.map((m) => m.id);
+  }
+
   async complete(params: {
     system: string;
     messages: ConversationMessage[];
     tools: MCPToolInfo[];
     callbacks?: { onReasoningDelta?: (t: string) => void; onTextDelta?: (t: string) => void };
+    thinking?: boolean;
   }): Promise<LLMResponse> {
+    // 扩展思考需要 max_tokens 大于 thinking budget（最小 budget 1024）。
+    const thinking = params.thinking
+      ? { type: "enabled" as const, budget_tokens: 2048 }
+      : { type: "disabled" as const };
     const stream = this.client.messages.stream({
       model: this.model,
-      max_tokens: 1024,
+      max_tokens: params.thinking ? 4096 : 1024,
       system: params.system,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       messages: toAnthropicMessages(params.messages) as any,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       tools: toAnthropicTools(params.tools) as any,
+      thinking,
     });
 
     let text = "";

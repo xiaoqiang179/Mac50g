@@ -5,11 +5,11 @@ import { Message, MessageContent } from '@/components/ai-elements/message'
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from '@/components/ai-elements/prompt-input'
 import { Suggestion } from '@/components/ai-elements/suggestion'
 import type { PromptInputMessage } from '@/components/ai-elements/prompt-input'
-import { CalculatorIcon, CheckIcon, Settings2Icon, XIcon } from '@lucide/vue'
-import { computed, ref } from 'vue'
+import { BrainIcon, CalculatorIcon, CheckIcon, RefreshCwIcon, Settings2Icon, XIcon } from '@lucide/vue'
+import { computed, ref, watch } from 'vue'
 import ThinkingPanel from './components/ThinkingPanel.vue'
 import ToolCallCard from './components/ToolCallCard.vue'
-import { streamRun } from './stream'
+import { fetchModels, streamRun } from './stream'
 import { buildToolRecord, toolDetail } from './tool-summary'
 import type { ChatMessage, ProviderName, RunPayload, StreamEvent } from './types'
 
@@ -21,11 +21,17 @@ const PROVIDERS: { value: ProviderName; label: string; placeholder: string }[] =
 
 const SUGGESTIONS = ['计算 12 × 34', '计算 sin(π/2)', '计算 √169', '计算 2 的 10 次方']
 
+const STORAGE_KEY = 'mac50g-web-settings'
+
 const provider = ref<ProviderName>('deepseek')
 const model = ref('')
 const apiKey = ref('')
 const baseURL = ref('')
+const thinking = ref(false)
 const showSettings = ref(true)
+const models = ref<string[]>([])
+const modelsLoading = ref(false)
+const modelsError = ref('')
 const messages = ref<ChatMessage[]>([])
 const running = ref(false)
 const activeAssistantId = ref<string | null>(null)
@@ -47,6 +53,85 @@ function uid(): string {
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(16).slice(2)}`
 }
+
+// ---- 持久化：供应商/模型/密钥/端点/思考开关存入 localStorage ----
+
+interface PersistedSettings {
+  provider?: ProviderName
+  model?: string
+  apiKey?: string
+  baseURL?: string
+  thinking?: boolean
+}
+
+function loadSettings(): void {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw)
+      return
+    const s = JSON.parse(raw) as PersistedSettings
+    if (s.provider && PROVIDERS.some(p => p.value === s.provider))
+      provider.value = s.provider
+    if (typeof s.model === 'string')
+      model.value = s.model
+    if (typeof s.apiKey === 'string')
+      apiKey.value = s.apiKey
+    if (typeof s.baseURL === 'string')
+      baseURL.value = s.baseURL
+    if (typeof s.thinking === 'boolean')
+      thinking.value = s.thinking
+  }
+  catch {
+    // 忽略损坏的本地配置
+  }
+}
+
+function saveSettings(): void {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({
+    provider: provider.value,
+    model: model.value,
+    apiKey: apiKey.value,
+    baseURL: baseURL.value,
+    thinking: thinking.value,
+  }))
+}
+
+// ---- 模型列表：从 provider 的 /models 接口拉取 ----
+
+async function refreshModels(): Promise<void> {
+  const key = apiKey.value.trim()
+  if (!key) {
+    models.value = []
+    modelsError.value = ''
+    return
+  }
+  modelsLoading.value = true
+  modelsError.value = ''
+  try {
+    const list = await fetchModels({
+      provider: provider.value,
+      apiKey: key,
+      baseURL: baseURL.value.trim() || undefined,
+    })
+    models.value = list
+    if (list.length > 0 && !list.includes(model.value))
+      model.value = list[0]
+  }
+  catch (err) {
+    models.value = []
+    modelsError.value = err instanceof Error ? err.message : String(err)
+  }
+  finally {
+    modelsLoading.value = false
+  }
+}
+
+let modelsTimer: ReturnType<typeof setTimeout> | undefined
+watch([provider, apiKey, baseURL], () => {
+  clearTimeout(modelsTimer)
+  modelsTimer = setTimeout(refreshModels, 400)
+})
+watch([provider, model, apiKey, baseURL, thinking], saveSettings)
 
 function handleEvent(assistantId: string, event: StreamEvent): void {
   const msg = messages.value.find(m => m.id === assistantId)
@@ -113,6 +198,7 @@ async function onSubmit(message: PromptInputMessage): Promise<void> {
     apiKey: apiKey.value.trim(),
     model: model.value.trim() || undefined,
     baseURL: baseURL.value.trim() || undefined,
+    thinking: thinking.value,
   }
 
   try {
@@ -146,6 +232,8 @@ function cancel(): void {
 function pickSuggestion(text: string): void {
   void onSubmit({ text, files: [] })
 }
+
+loadSettings()
 </script>
 
 <template>
@@ -172,16 +260,12 @@ function pickSuggestion(text: string): void {
     </header>
 
     <div v-if="showSettings" class="border-b bg-card px-4 py-3">
-      <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div class="grid grid-cols-3 gap-3">
         <label class="text-xs">
           <span class="mb-1 block text-muted-foreground">供应商</span>
           <select v-model="provider" class="h-9 w-full rounded-md border bg-background px-2 text-sm outline-none">
             <option v-for="p in PROVIDERS" :key="p.value" :value="p.value">{{ p.label }}</option>
           </select>
-        </label>
-        <label class="text-xs">
-          <span class="mb-1 block text-muted-foreground">模型（可选）</span>
-          <input v-model="model" class="h-9 w-full rounded-md border bg-background px-2 text-sm outline-none" placeholder="deepseek-chat">
         </label>
         <label class="text-xs">
           <span class="mb-1 block text-muted-foreground">API Key</span>
@@ -254,18 +338,50 @@ function pickSuggestion(text: string): void {
           <PromptInputTextarea placeholder="输入计算意图，例如：计算 12 × 34" />
         </PromptInputBody>
         <PromptInputFooter>
-          <span v-if="running" class="px-1 text-xs text-muted-foreground">按 Stop 取消</span>
-          <template v-if="running">
+          <div class="flex min-w-0 items-center gap-1">
+            <select
+              v-model="model"
+              class="h-7 max-w-44 rounded-md border bg-background px-1.5 text-xs outline-none"
+              :disabled="!models.length"
+              :title="modelsError || '选择模型'"
+            >
+              <option v-if="modelsLoading" value="">加载模型…</option>
+              <option v-else-if="!models.length" value="">{{ apiKey ? (modelsError || '无可用模型') : '先填 API Key' }}</option>
+              <option v-for="m in models" :key="m" :value="m">{{ m }}</option>
+            </select>
             <button
               type="button"
-              class="inline-flex size-9 items-center justify-center rounded-md border text-muted-foreground hover:bg-secondary"
+              class="inline-flex size-7 items-center justify-center rounded-md border text-muted-foreground hover:bg-secondary disabled:opacity-40"
+              :disabled="modelsLoading || !apiKey"
+              title="刷新模型列表"
+              @click="refreshModels"
+            >
+              <RefreshCwIcon :class="{ 'animate-spin': modelsLoading }" class="size-3.5" />
+            </button>
+            <button
+              type="button"
+              class="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs font-medium transition-colors"
+              :class="thinking ? 'border-primary bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-secondary'"
+              :aria-pressed="thinking"
+              title="开启/关闭思考（推理）模式"
+              @click="thinking = !thinking"
+            >
+              <BrainIcon class="size-3.5" />
+              思考
+            </button>
+          </div>
+          <div class="flex items-center gap-1">
+            <button
+              v-if="running"
+              type="button"
+              class="inline-flex size-7 items-center justify-center rounded-md border text-muted-foreground hover:bg-secondary"
               aria-label="停止"
               @click="cancel"
             >
               <XIcon class="size-4" />
             </button>
-          </template>
-          <PromptInputSubmit :status="submitStatus" :disabled="running" />
+            <PromptInputSubmit :status="submitStatus" :disabled="running" />
+          </div>
         </PromptInputFooter>
       </PromptInput>
     </footer>

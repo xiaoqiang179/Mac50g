@@ -11,6 +11,8 @@ import { extractKeys, readBack } from './verify.js'
 export interface AgentOptions {
   maxIterations?: number;
   settleMs?: number;
+  /** 是否开启思考/推理模式。 */
+  thinking?: boolean;
 }
 
 export interface AgentResult {
@@ -42,8 +44,9 @@ const EXCLUDED_LLM_TOOLS = new Set<string>(['read_display']);
 export async function runAgent(params: AgentParams): Promise<AgentResult> {
   const onEvent = params.onEvent;
   const options: Required<AgentOptions> = {
-    maxIterations: params.options?.maxIterations ?? 12,
+    maxIterations: params.options?.maxIterations ?? 100,
     settleMs: params.options?.settleMs ?? 400,
+    thinking: params.options?.thinking ?? false,
   };
 
   onEvent?.({ type: 'status', message: '正在连接计算器控制接口…' });
@@ -64,6 +67,7 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
       system,
       messages,
       tools: llmTools,
+      thinking: options.thinking,
       callbacks: {
         onReasoningDelta: (text) => onEvent?.({ type: 'reasoning_delta', text }),
         onTextDelta: (text) => onEvent?.({ type: 'answer_delta', text }),
