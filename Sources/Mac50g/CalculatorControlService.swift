@@ -92,21 +92,42 @@ protocol CalculatorControlHost: AnyObject {
 
 extension EmulatorSession: CalculatorControlHost {}
 
+/// 从 LCD 帧缓冲识别文字的函数；默认走 Vision，测试可注入确定性实现。
+typealias DisplayTextRecognizer = (
+    _ pixels: [UInt8],
+    _ width: Int,
+    _ height: Int
+) throws -> LCDTextRecognitionResult
+
 /// 把 JSON-RPC 请求转换成宿主调用并组装结果。纯逻辑、可独立测试。
 final class CalculatorControlHandler {
     private static let lcdWidth = HPEmu48LegacyLCDWidth
     private static let lcdHeight = HPEmu48LegacyLCDHeight
+    private static let lcdScale = 6
     private static let maximumKeysPerRequest = 256
     private static let maximumIntervalMilliseconds: UInt64 = 5_000
     private static let maximumHoldMilliseconds: UInt64 = 2_000
     private static let maximumObjectNibbles = 0x100000
 
     private let host: CalculatorControlHost
+    private let recognizeDisplayText: DisplayTextRecognizer
     private let keyByName: [String: HP50gKey]
     private let keyNameList: [String]
 
-    init(host: CalculatorControlHost) {
+    init(
+        host: CalculatorControlHost,
+        recognizeDisplayText: @escaping DisplayTextRecognizer = {
+            pixels, width, height in
+            try LCDTextRecognizer.recognize(
+                pixels: pixels,
+                width: width,
+                height: height,
+                scale: CalculatorControlHandler.lcdScale
+            )
+        }
+    ) {
         self.host = host
+        self.recognizeDisplayText = recognizeDisplayText
         var mapping: [String: HP50gKey] = [:]
         for key in HP50gKey.allCases {
             mapping[key.rawValue] = key
@@ -144,6 +165,7 @@ final class CalculatorControlHandler {
         case "get_status": return try getStatus()
         case "press_keys": return try pressKeys(params)
         case "read_display": return readDisplay()
+        case "read_display_text": return readDisplayText()
         case "read_stack": return try readStack(params)
         case "cancel":
             host.cancelKeyboardInput()
@@ -161,7 +183,7 @@ final class CalculatorControlHandler {
             "keys": .array(keyNameList.map { .string($0) }),
             "tools": .array([
                 "get_capabilities", "get_status", "press_keys",
-                "read_display", "read_stack", "cancel"
+                "read_display", "read_display_text", "read_stack", "cancel"
             ].map { .string($0) })
         ])
     }
@@ -228,7 +250,36 @@ final class CalculatorControlHandler {
         ) {
             result["textBitmap"] = .string(bitmap)
         }
+        if let png = try? LCDImageRenderer.pngData(
+            pixels: pixels,
+            width: Self.lcdWidth,
+            height: Self.lcdHeight,
+            scale: Self.lcdScale
+        ) {
+            result["pngBase64"] = .string(png.base64EncodedString())
+        }
         return .object(result)
+    }
+
+    private func readDisplayText() -> ControlJSONValue {
+        guard let pixels = host.copyLCDPixels() else {
+            return .object(["available": .bool(false)])
+        }
+        do {
+            let recognition = try recognizeDisplayText(
+                pixels, Self.lcdWidth, Self.lcdHeight)
+            return .object([
+                "available": .bool(true),
+                "text": .string(recognition.text),
+                "averageConfidence": .number(
+                    Double(recognition.averageConfidence))
+            ])
+        } catch {
+            return .object([
+                "available": .bool(false),
+                "error": .string(error.localizedDescription)
+            ])
+        }
     }
 
     private func readStack(

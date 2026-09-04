@@ -6062,3 +6062,30 @@ macOS keyCode：
 
 - 本次只补文本位图；`read_stack` 的数值/文本解码、真实 ROM 端到端按键验收以及面向
   多模态模型的 PNG 渲染仍留待后续。白名单工具数量不变，仍为六个。
+
+## 2026-09-04 — 记录 0169 — 为 AI 控制接口补充 LCD 截图与 Vision OCR
+
+实现：
+
+- 新增 `LCDImageRenderer`：把 0/1 LCD 帧缓冲按最近邻放大为黑字白底的灰度 `CGImage`
+  并输出 PNG，无副作用；`read_display` 新增 `pngBase64`（131×80 放大 6 倍）作为
+  多模态模型的屏幕截图。
+- 新增 `LCDTextRecognizer`：用 macOS Vision `VNRecognizeTextRequest`（`.accurate`、
+  关闭语言纠错）识别放大后的帧缓冲，按阅读顺序（行上→下、列左→右）返回文本与平均
+  置信度。
+- `CalculatorControlService` 新增白名单工具 `read_display_text`，返回
+  `{ available, text, averageConfidence }`；OCR 函数可注入以便确定性测试，失败时
+  返回 `available=false` + `error`，不抛协议错误。工具数由 6 增至 7。
+
+验证：
+
+- `LCDImageRendererTests` 5 项：放大尺寸、PNG 往返尺寸、非法像素值、尺寸不匹配与
+  非正 scale。
+- `LCDTextRecognizerTests` 1 项端到端冒烟：空白帧经 Vision 返回空文本。
+- `CalculatorControlServiceTests` 新增 `readDisplayReturnsPNGScreenshot`（PNG 解码为
+  786×480）与 `readDisplayText` 三项（识别成功/识别失败/无像素），能力表工具数改为 7。
+
+范围与下一步：
+
+- OCR 结果由系统 Vision 决定，具体点阵小字的识别精度仍需真实 LCD dump 端到端验收；
+  `read_stack` 数值/文本解码与真实 ROM 按键验收仍待后续。
