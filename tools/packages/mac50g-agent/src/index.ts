@@ -1,26 +1,34 @@
 #!/usr/bin/env node
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import Anthropic from "@anthropic-ai/sdk";
-import OpenAI from "openai";
 import { DEFAULT_SOCKET_PATH } from "@mac50g/shared";
 import { runAgent } from "./agent.js";
 import { Mac50gMCPClient } from "./mcp-client.js";
-import { ClaudeProvider } from "./providers/claude.js";
-import { OpenAIProvider } from "./providers/openai.js";
+import { createProvider, type ProviderName } from "./providers/factory.js";
 import type { LLMProvider } from "./providers/provider.js";
+import { startWebServer } from "./web.js";
 
-// mac50g-agent：以 MCP 客户端身份拉起 mac50g-mcp，驱动真实 HP 50g ROM 计算，
-// 并把 LLM 工具循环的按键序列、屏幕证据与读回值作为可验证结果输出。
+// mac50g-agent：以 MCP 客户端身份拉起 mac50g-mcp，驱动真实 HP 50g ROM 计算。
+// 支持命令行单次运行（默认）与 --web 本地网页对话框两种模式。
 
 interface CLIOptions {
-  provider: "claude" | "openai";
+  provider: ProviderName;
   prompt: string;
   socketPath: string;
   serverEntry: string;
   settleMs: number;
   maxIterations: number;
+  model?: string;
+  baseURL?: string;
+  web: boolean;
+  port: number;
 }
+
+const PROVIDER_ENV: Record<ProviderName, { apiKey: string; model: string; baseURL: string }> = {
+  claude: { apiKey: "ANTHROPIC_API_KEY", model: "CLAUDE_MODEL", baseURL: "ANTHROPIC_BASE_URL" },
+  openai: { apiKey: "OPENAI_API_KEY", model: "OPENAI_MODEL", baseURL: "OPENAI_BASE_URL" },
+  deepseek: { apiKey: "DEEPSEEK_API_KEY", model: "DEEPSEEK_MODEL", baseURL: "DEEPSEEK_BASE_URL" },
+};
 
 function defaultServerEntry(): string {
   const here = dirname(fileURLToPath(import.meta.url));
@@ -28,11 +36,15 @@ function defaultServerEntry(): string {
 }
 
 function parseArgs(argv: string[]): CLIOptions {
-  let provider: "claude" | "openai" = "claude";
+  let provider: ProviderName = "claude";
   let socketPath = process.env.MAC50G_CONTROL_SOCKET ?? DEFAULT_SOCKET_PATH;
   let serverEntry = process.env.MAC50G_MCP_ENTRY ?? defaultServerEntry();
   let settleMs = 400;
   let maxIterations = 12;
+  let model: string | undefined;
+  let baseURL: string | undefined;
+  let web = false;
+  let port = 8080;
   const positional: string[] = [];
 
   for (let index = 0; index < argv.length; index++) {
@@ -40,7 +52,7 @@ function parseArgs(argv: string[]): CLIOptions {
     const next = () => argv[++index];
     switch (arg) {
       case "--provider":
-        provider = next() as "claude" | "openai";
+        provider = next() as ProviderName;
         break;
       case "--socket":
         socketPath = next();
@@ -53,6 +65,18 @@ function parseArgs(argv: string[]): CLIOptions {
         break;
       case "--max-iterations":
         maxIterations = Number(next());
+        break;
+      case "--model":
+        model = next();
+        break;
+      case "--base-url":
+        baseURL = next();
+        break;
+      case "--web":
+        web = true;
+        break;
+      case "--port":
+        port = Number(next());
         break;
       case "--help":
         printHelp();
@@ -67,59 +91,77 @@ function parseArgs(argv: string[]): CLIOptions {
   }
 
   const prompt = positional.join(" ");
-  if (!prompt) {
+  if (!web && !prompt) {
     throw new Error("缺少计算意图（prompt），用 --help 查看用法");
   }
-  return { provider, prompt, socketPath, serverEntry, settleMs, maxIterations };
+  return {
+    provider,
+    prompt,
+    socketPath,
+    serverEntry,
+    settleMs,
+    maxIterations,
+    model,
+    baseURL,
+    web,
+    port,
+  };
 }
 
 function printHelp(): void {
   process.stdout.write(
     [
       "用法：mac50g-agent [选项] <计算意图>",
+      "      mac50g-agent --web [--port 8080]   # 打开本地网页对话框",
       "",
       "选项：",
-      "  --provider claude|openai   模型供应商（默认 claude）",
-      "  --socket PATH              宿主控制 socket（默认 Application Support 下）",
-      "  --server PATH              mac50g-mcp 入口脚本路径",
-      "  --settle-ms N              press_keys 后的稳定等待毫秒（默认 400）",
-      "  --max-iterations N         最大 LLM 迭代轮数（默认 12）",
+      "  --provider claude|openai|deepseek  供应商（默认 claude）",
+      "  --model NAME                        模型名（覆盖环境变量）",
+      "  --base-url URL                      API 端点（覆盖环境变量）",
+      "  --socket PATH                       宿主控制 socket（默认 Application Support 下）",
+      "  --server PATH                       mac50g-mcp 入口脚本路径",
+      "  --settle-ms N                       press_keys 后的稳定等待毫秒（默认 400）",
+      "  --max-iterations N                  最大 LLM 迭代轮数（默认 12）",
+      "  --web                               启动网页对话框",
+      "  --port N                            网页服务端口（默认 8080）",
       "",
       "环境变量：",
-      "  ANTHROPIC_API_KEY / OPENAI_API_KEY   云模型密钥（必填其一）",
-      "  CLAUDE_MODEL / OPENAI_MODEL          模型名（可选）",
+      "  DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY   云模型密钥",
+      "  DEEPSEEK_MODEL / OPENAI_MODEL / CLAUDE_MODEL            模型名（可选）",
+      "  DEEPSEEK_BASE_URL / OPENAI_BASE_URL / ANTHROPIC_BASE_URL 端点（可选）",
       "",
     ].join("\n"),
   );
 }
 
-function createProvider(
-  name: "claude" | "openai",
-  env: NodeJS.ProcessEnv,
-): LLMProvider {
-  if (name === "claude") {
-    const apiKey = env.ANTHROPIC_API_KEY;
-    if (!apiKey) {
-      throw new Error("缺少环境变量 ANTHROPIC_API_KEY");
-    }
-    return new ClaudeProvider(
-      new Anthropic({ apiKey }),
-      env.CLAUDE_MODEL ?? "claude-3-5-sonnet-latest",
-    );
-  }
-  const apiKey = env.OPENAI_API_KEY;
+function buildCLIProvider(opts: CLIOptions, env: NodeJS.ProcessEnv): LLMProvider {
+  const config = PROVIDER_ENV[opts.provider];
+  const apiKey = env[config.apiKey];
   if (!apiKey) {
-    throw new Error("缺少环境变量 OPENAI_API_KEY");
+    throw new Error(`缺少环境变量 ${config.apiKey}`);
   }
-  return new OpenAIProvider(
-    new OpenAI({ apiKey }),
-    env.OPENAI_MODEL ?? "gpt-4o",
-  );
+  return createProvider(opts.provider, {
+    apiKey,
+    model: opts.model ?? env[config.model],
+    baseURL: opts.baseURL ?? env[config.baseURL],
+  });
 }
 
 async function main(): Promise<void> {
   const opts = parseArgs(process.argv.slice(2));
-  const provider = createProvider(opts.provider, process.env);
+
+  if (opts.web) {
+    await startWebServer({
+      port: opts.port,
+      socketPath: opts.socketPath,
+      serverEntry: opts.serverEntry,
+      settleMs: opts.settleMs,
+      maxIterations: opts.maxIterations,
+    });
+    return;
+  }
+
+  const provider = buildCLIProvider(opts, process.env);
   const mcp = new Mac50gMCPClient({
     command: process.execPath,
     args: [opts.serverEntry],

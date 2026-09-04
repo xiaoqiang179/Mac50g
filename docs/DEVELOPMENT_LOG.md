@@ -6386,3 +6386,30 @@ macOS keyCode：
 
 - 本片完成 agent 回路；剩余计划切片 8——MCP 工具对运行中宿主做真实 socket 冒烟 +
   真实 ROM 端到端验收（需 app 运行与 API 密钥）——仍待执行。
+
+## 2026-09-05 — 记录 0180 — mac50g-agent 支持 DeepSeek 与网页对话框
+
+实现：
+
+- 新增 `tools/packages/mac50g-agent/src/providers/factory.ts`：`createProvider(name,
+  { apiKey, model, baseURL })` 统一构造 provider；`deepseek` 复用 OpenAI 兼容格式与
+  官方端点 `https://api.deepseek.com`、默认模型 `deepseek-chat`。`OpenAIProvider`
+  构造函数增加可选 `name`（默认 openai）。
+- `index.ts` 重构为用工厂构造 provider，新增 `--provider deepseek`、`--model`、
+  `--base-url` 与 `--web`/`--port`；密钥/模型/端点分别读 `DEEPSEEK_*`/`OPENAI_*`/
+  `ANTHROPIC_*` 环境变量。
+- 新增 `web.ts`：本地 127.0.0.1 HTTP 服务，内嵌单页对话框（意图输入、供应商下拉、
+  模型/API Key/Base URL、运行与取消），`POST /api/run` 复用现有 `runAgent` 驱动真实
+  ROM 并返回 JSON 结果。此为 POC 工具网页界面，不改变计算器 app 的 AppKit 界面规约。
+
+验证：
+
+- `pnpm build`/`pnpm test` 通过：workspace 共 18 项（shared 3 + mcp 8 + agent 7），
+  新增 `factory.test.ts` 验证三种 provider 构造。
+- 网页服务冒烟：`GET /` 返回 200 与 3997 字节页面；`/api/run` 对缺字段与非法 provider
+  分别返回 400 JSON 错误；启动日志打印访问地址。
+
+范围与下一步：
+
+- 端到端运行（网页/命令行真正驱动计算器 + DeepSeek）需 app 运行与 API 密钥，留待
+  用户确认后执行。
