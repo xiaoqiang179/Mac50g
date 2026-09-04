@@ -266,6 +266,25 @@ struct CalculatorControlServiceTests {
         #expect(object["nibblesBase64"] == .string(Data([3, 3, 9, 2, 0]).base64EncodedString()))
     }
 
+    @Test func readStackDecodesObjectText() {
+        let host = FakeControlHost()
+        host.depth = 1
+        // Real 12.5：DOREAL prolog 0x02933（低半字节在前）+ 16 个 BCD nibbles。
+        let object: [UInt8] = [3, 3, 9, 2, 0] +
+            [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 2, 1, 0]
+        host.stackLevels = [1: object]
+        let handler = CalculatorControlHandler(host: host)
+        let response = handler.handle(request(
+            method: "read_stack",
+            params: ["level": .number(1)]
+        ))
+
+        let decoded = objectValue(response.result ?? .null)
+        #expect(decoded["available"] == .bool(true))
+        #expect(decoded["objectType"] == .string("real"))
+        #expect(decoded["text"] == .string("12.5"))
+    }
+
     @Test func cancelCallsHost() {
         let host = FakeControlHost()
         let handler = CalculatorControlHandler(host: host)

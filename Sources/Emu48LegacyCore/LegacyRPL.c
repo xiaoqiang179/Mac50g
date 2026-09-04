@@ -11,6 +11,7 @@
 #include "Legacy/Ops.h"
 
 #include <stdint.h>
+#include <stdio.h>
 
 #define HP_EMU48_Q_TEMPTOP 0x806EE
 #define HP_EMU48_Q_RSKTOP  0x806F3
@@ -532,6 +533,325 @@ HPEmu48LegacyStatus hpemu48_legacy_rpl_pick(
     Npeek(buffer, objectAddress, (UINT)objectSize);
     *written = objectSize;
     return HPEmu48LegacyStatusOK;
+}
+
+/*
+ * Object-to-text decoding ported from Emu48 Plus STACK.C (RPL_GetZInt,
+ * RPL_GetBcd, RPL_GetComplex and the DOCSTR branch of OnStackCopy). Only the
+ * ASCII/ANSI path is kept; the Win32 clipboard machinery is not part of this
+ * read-only helper. The decimal point is fixed to '.' (the fnRadix flag is not
+ * consulted here).
+ */
+
+static HPEmu48LegacyStatus hpemu48_rpl_get_zint(
+    const uint8_t *num,
+    size_t intLen,
+    char *out,
+    size_t capacity,
+    size_t *written
+)
+{
+    size_t i = 0;
+
+    if (num == NULL || out == NULL || written == NULL || capacity == 0) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+    out[0] = '\0';
+
+    if (intLen > 1) {
+        --intLen;
+        if (num[intLen] != 0 && num[intLen] != 9) {
+            return HPEmu48LegacyStatusMalformedObject;
+        }
+        if (num[intLen] == 9) {
+            if (i + 1 >= capacity) {
+                return HPEmu48LegacyStatusBufferTooSmall;
+            }
+            out[i++] = '-';
+        }
+    }
+
+    if (intLen >= capacity - i) {
+        return HPEmu48LegacyStatusBufferTooSmall;
+    }
+
+    size_t pos = i;
+    while (intLen-- > 0) {
+        if (num[intLen] > 9) {
+            return HPEmu48LegacyStatusMalformedObject;
+        }
+        out[pos++] = (char)('0' + num[intLen]);
+    }
+    out[pos] = '\0';
+    *written = pos;
+    return HPEmu48LegacyStatusOK;
+}
+
+static HPEmu48LegacyStatus hpemu48_rpl_get_bcd(
+    const uint8_t *num,
+    int mantLen,
+    int expLen,
+    char dec,
+    char *out,
+    size_t capacity,
+    size_t *written
+)
+{
+    int i = 0;
+    int v;
+    long lExp = 0;
+    uint8_t byNib = 0;
+    int bPflag = 0;
+    int bExpflag = 0;
+    const uint8_t *p;
+
+    if (num == NULL || out == NULL || written == NULL || capacity == 0) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+
+    p = num;
+    for (v = 1; expLen--; v *= 10) {
+        lExp += (long)*p++ * (long)v;
+    }
+    if (lExp > v / 2) {
+        lExp -= v;
+    }
+    lExp -= mantLen - 1;
+
+    for (v = mantLen - 1; v >= 0 || bPflag; v--) {
+        if (v >= 0) {
+            byNib = *p++;
+        } else {
+            byNib = 0;
+        }
+
+        if (!i) {
+            if (byNib == 0 && lExp && v > 0) {
+                lExp++;
+                continue;
+            }
+            bExpflag = (v + lExp >= mantLen) || (lExp < -mantLen);
+            bPflag = !bExpflag && (v < -lExp);
+        }
+
+        if ((bExpflag && v == 0) || (!lExp && i)) {
+            if ((size_t)i >= capacity) {
+                return HPEmu48LegacyStatusBufferTooSmall;
+            }
+            out[i++] = dec;
+            if (v < 0) {
+                if ((size_t)i >= capacity) {
+                    return HPEmu48LegacyStatusBufferTooSmall;
+                }
+                out[i++] = '0';
+            }
+            bPflag = 0;
+        }
+
+        if (v >= 0 || bPflag) {
+            if (byNib > 9) {
+                return HPEmu48LegacyStatusMalformedObject;
+            }
+            if ((size_t)i >= capacity) {
+                return HPEmu48LegacyStatusBufferTooSmall;
+            }
+            out[i++] = (char)('0' + byNib);
+        }
+
+        lExp++;
+    }
+
+    if (*p == 9) {
+        if ((size_t)i >= capacity) {
+            return HPEmu48LegacyStatusBufferTooSmall;
+        }
+        out[i++] = '-';
+    }
+
+    if ((size_t)i >= capacity) {
+        return HPEmu48LegacyStatusBufferTooSmall;
+    }
+    out[i] = '\0';
+
+    for (v = 0; v < i / 2; v++) {
+        const char c = out[v];
+        out[v] = out[i - v - 1];
+        out[i - v - 1] = c;
+    }
+
+    if (bExpflag) {
+        if ((size_t)i + 5 >= capacity) {
+            return HPEmu48LegacyStatusBufferTooSmall;
+        }
+        i += snprintf(&out[i], capacity - (size_t)i, "E%ld", lExp - 1);
+    }
+    *written = (size_t)i;
+    return HPEmu48LegacyStatusOK;
+}
+
+static HPEmu48LegacyStatus hpemu48_rpl_get_complex(
+    const uint8_t *num,
+    int mantLen,
+    int expLen,
+    char dec,
+    char *out,
+    size_t capacity,
+    size_t *written
+)
+{
+    const char sep = (dec == '.') ? ',' : ';';
+    size_t pos = 0;
+    size_t remaining;
+    size_t nLen;
+    HPEmu48LegacyStatus status;
+
+    if (num == NULL || out == NULL || written == NULL) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+    if (capacity < 5) {
+        return HPEmu48LegacyStatusBufferTooSmall;
+    }
+
+    remaining = capacity - 4;
+    out[pos++] = '(';
+
+    status = hpemu48_rpl_get_bcd(num, mantLen, expLen, dec, &out[pos], remaining, &nLen);
+    if (status != HPEmu48LegacyStatusOK) {
+        return status;
+    }
+    if (nLen > remaining) {
+        return HPEmu48LegacyStatusBufferTooSmall;
+    }
+    pos += nLen;
+    remaining -= nLen;
+
+    if (pos + 1 >= capacity) {
+        return HPEmu48LegacyStatusBufferTooSmall;
+    }
+    out[pos++] = sep;
+
+    status = hpemu48_rpl_get_bcd(&num[16], mantLen, expLen, dec, &out[pos], capacity - pos, &nLen);
+    if (status != HPEmu48LegacyStatusOK) {
+        return status;
+    }
+    pos += nLen;
+
+    if (pos + 1 >= capacity) {
+        return HPEmu48LegacyStatusBufferTooSmall;
+    }
+    out[pos++] = ')';
+    out[pos] = '\0';
+    *written = pos;
+    return HPEmu48LegacyStatusOK;
+}
+
+HPEmu48LegacyStatus hpemu48_legacy_rpl_decode_object(
+    const uint8_t *nibbles,
+    size_t count,
+    char *text,
+    size_t capacity,
+    HPEmu48LegacyRPLObjectType *type
+)
+{
+    size_t written = 0;
+    size_t i;
+    DWORD lengthField;
+    HPEmu48LegacyStatus status;
+
+    if (nibbles == NULL || text == NULL || type == NULL || capacity == 0) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+    *type = HPEmu48LegacyRPLObjectTypeUnsupported;
+    text[0] = '\0';
+
+    if (count < 5) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+    for (i = 0; i < count; ++i) {
+        if (nibbles[i] > 0x0F) {
+            return HPEmu48LegacyStatusInvalidArgument;
+        }
+    }
+
+    const DWORD prolog = hpemu48_rpl_pack_nibbles(nibbles, 5);
+
+    switch (prolog) {
+    case HP_EMU48_RPL_DOINT: {
+        if (count < 10) {
+            return HPEmu48LegacyStatusMalformedObject;
+        }
+        lengthField = hpemu48_rpl_pack_nibbles(nibbles + 5, 5);
+        if (lengthField < 5) {
+            return HPEmu48LegacyStatusMalformedObject;
+        }
+        const size_t intLen = (size_t)(lengthField - 5);
+        if (intLen == 0 || 10 + intLen > count) {
+            return HPEmu48LegacyStatusMalformedObject;
+        }
+        status = hpemu48_rpl_get_zint(nibbles + 10, intLen, text, capacity, &written);
+        if (status != HPEmu48LegacyStatusOK) {
+            return status;
+        }
+        *type = HPEmu48LegacyRPLObjectTypeInteger;
+        return HPEmu48LegacyStatusOK;
+    }
+
+    case HP_EMU48_RPL_DOREAL: {
+        if (count < 21) {
+            return HPEmu48LegacyStatusMalformedObject;
+        }
+        status = hpemu48_rpl_get_bcd(nibbles + 5, 12, 3, '.', text, capacity, &written);
+        if (status != HPEmu48LegacyStatusOK) {
+            return status;
+        }
+        *type = HPEmu48LegacyRPLObjectTypeReal;
+        return HPEmu48LegacyStatusOK;
+    }
+
+    case HP_EMU48_RPL_DOCMP: {
+        if (count < 37) {
+            return HPEmu48LegacyStatusMalformedObject;
+        }
+        status = hpemu48_rpl_get_complex(nibbles + 5, 12, 3, '.', text, capacity, &written);
+        if (status != HPEmu48LegacyStatusOK) {
+            return status;
+        }
+        *type = HPEmu48LegacyRPLObjectTypeComplex;
+        return HPEmu48LegacyStatusOK;
+    }
+
+    case HP_EMU48_RPL_DOCSTR: {
+        size_t pos = 0;
+        if (count < 10) {
+            return HPEmu48LegacyStatusMalformedObject;
+        }
+        lengthField = hpemu48_rpl_pack_nibbles(nibbles + 5, 5);
+        if (lengthField < 5) {
+            return HPEmu48LegacyStatusMalformedObject;
+        }
+        const size_t charCount = (size_t)(lengthField - 5) / 2;
+        if (10 + charCount * 2 > count) {
+            return HPEmu48LegacyStatusMalformedObject;
+        }
+        for (i = 0; i < charCount; ++i) {
+            const uint8_t byte = (uint8_t)(
+                nibbles[10 + i * 2] | (uint8_t)(nibbles[10 + i * 2 + 1] << 4)
+            );
+            const char c = (byte >= 0x20 && byte <= 0x7E) ? (char)byte : '?';
+            if (pos + 1 >= capacity) {
+                return HPEmu48LegacyStatusBufferTooSmall;
+            }
+            text[pos++] = c;
+        }
+        text[pos] = '\0';
+        *type = HPEmu48LegacyRPLObjectTypeString;
+        return HPEmu48LegacyStatusOK;
+    }
+
+    default:
+        /* Recognised-but-unsupported class: keep Unsupported + empty text. */
+        return HPEmu48LegacyStatusOK;
+    }
 }
 
 static DWORD hpemu48_rpl_read5(DWORD address)

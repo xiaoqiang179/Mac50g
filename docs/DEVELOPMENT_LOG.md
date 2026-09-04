@@ -6331,3 +6331,29 @@ macOS keyCode：
 
 - 本片只完成 MCP 桥接；宿主侧 `read_stack` 数值/文本解码与 `mac50g-agent` 尚未实现，
   按计划第 8 节后续切片推进。
+
+## 2026-09-05 — 记录 0178 — read_stack 数值/文本解码
+
+实现：
+
+- `LegacyRPL.c` 移植 Emu48 Plus `STACK.C` 的对象转文本逻辑（`RPL_GetZInt`/
+  `RPL_GetBcd`/`RPL_GetComplex` 与 `OnStackCopy` 的 DOCSTR 分支，仅保留 ANSI 路径），
+  新增 C ABI `hpemu48_legacy_rpl_decode_object`：对 Integer/Real/Complex/String 输出
+  可读文本，其余对象类返回 `Unsupported` + 空串；小数点固定为 `.`（不读 fnRadix 标志）。
+  头部新增 `HPEmu48LegacyRPLObjectType` 枚举与函数声明。
+- `CalculatorControlService.read_stack` 解码原始 nibbles，响应新增 `objectType` 与
+  `text` 字段（可空、向后兼容，工具数仍为 7）；`script/mac50g-control` 的 `stack`
+  子命令已直接展示解码结果，无需改动。
+
+验证：
+
+- 新增 `LegacyRPLDecodeTests` 12 项：正/负/零整数、无小数/带小数实数、复数、字符串、
+  不支持类、非法参数、越界 nibble、截断与缓冲过小，均通过（实数/复数向量为手工
+  按 `SetBcd` 编码构造，验证了 `RPL_GetBcd`/`RPL_GetComplex` 移植的精确性）。
+- `CalculatorControlServiceTests` 新增 `readStackDecodesObjectText`，通过。
+- 全量 377 XCTest + 31 Swift Testing 通过，0 失败；`codegraph sync .` 完成。
+
+范围与下一步：
+
+- 本片完成 `read_stack` 数值/文本解码；`mac50g-agent`（LLM 工具循环 + 验证回环）尚未
+  实现，按计划第 8 节后续切片推进。

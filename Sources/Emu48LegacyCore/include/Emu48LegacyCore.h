@@ -448,6 +448,32 @@ HPEmu48LegacyStatus hpemu48_legacy_rpl_pick(
     size_t *written
 );
 
+typedef enum HPEmu48LegacyRPLObjectType {
+    HPEmu48LegacyRPLObjectTypeUnsupported = 0,
+    HPEmu48LegacyRPLObjectTypeInteger = 1,
+    HPEmu48LegacyRPLObjectTypeReal = 2,
+    HPEmu48LegacyRPLObjectTypeComplex = 3,
+    HPEmu48LegacyRPLObjectTypeString = 4
+} HPEmu48LegacyRPLObjectType;
+
+/*
+ * Decode the first complete unpacked RPL object in `nibbles` into a
+ * human-readable NUL-terminated string. Integer/Real/Complex use a fixed '.'
+ * decimal point; String bytes in 0x20..0x7E are copied as-is and other bytes
+ * become '?'. Recognised-but-unsupported object classes return OK with *type
+ * set to Unsupported and an empty string. Returns InvalidArgument for
+ * NULL/empty input or a nibble above 15, MalformedObject for truncated or
+ * corrupt objects, and BufferTooSmall when `capacity` is insufficient (text is
+ * still NUL-terminated up to capacity-1).
+ */
+HPEmu48LegacyStatus hpemu48_legacy_rpl_decode_object(
+    const uint8_t *nibbles,
+    size_t count,
+    char *text,
+    size_t capacity,
+    HPEmu48LegacyRPLObjectType *type
+);
+
 /* ── SD card directory management ─────────────────────── */
 
 /*
