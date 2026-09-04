@@ -6475,3 +6475,49 @@ macOS keyCode：
   API 密钥，留待用户确认后执行。
 - 读回目前仍用固定 settle 等待（宿主无「LCD 已更新」信号），属 POC 级；后续可接
   `AI_MCP_AGENT_PLAN.md` §7.2 的 idle 信号替换固定 sleep。
+
+## 2026-09-05 — 记录 0183 — agent 排除截图工具并流式展示思考过程
+
+目的：
+
+- 文本模型无法理解图片，从面向 LLM 的工具面排除 `read_display`（截图），避免模型
+  调用后拿到无法使用的 base64 图。
+- 流式返回模型的思考（reasoning/thinking）与答复，让网页界面实时展示思考过程。
+
+修改文件：
+
+- `tools/packages/mac50g-agent/src/agent.ts`：新增 `EXCLUDED_LLM_TOOLS` 过滤
+  `read_display`；`provider.complete` 接入流式回调，把思考增量映射为
+  `reasoning_delta`、正文增量映射为 `answer_delta`。
+- `tools/packages/mac50g-agent/src/events.ts`：新增 `reasoning_delta` /
+  `answer_delta` 事件，移除原一次性 `answer` 事件。
+- `tools/packages/mac50g-agent/src/providers/provider.ts`：新增
+  `LLMStreamCallbacks`，`complete` 增加可选 `callbacks` 参数。
+- `tools/packages/mac50g-agent/src/providers/openai.ts`：改为 `stream` 流式，捕获
+  `reasoning_content`（DeepSeek）与 `content`，流式回调并增量拼接 `tool_calls`。
+- `tools/packages/mac50g-agent/src/providers/claude.ts`：改为 `messages.stream()`，
+  监听 `text`/`thinking`，用 `finalMessage()` 取最终 content。
+- `tools/packages/mac50g-agent/src/system-prompt.ts`：补充「按键前先思考拆分 RPN
+  序列、逐步注入并读屏核对」指引。
+- `tools/packages/mac50g-agent/test/agent.test.ts`：新增 `read_display` 排除测试。
+- `tools/packages/mac50g-web/src/types.ts`、`App.vue`，新增
+  `src/components/ThinkingPanel.vue`：思考过程折叠面板 + 实时追加思考/答复。
+
+行为变化：
+
+- 面向 LLM 的工具面从 7 个降为 6 个（去掉 `read_display`），模型只能通过
+  `read_display_text` 读屏。
+- 推理模型（deepseek-reasoner / o 系列 / Claude 扩展思考）的 reasoning/thinking 以
+  `reasoning_delta` 实时流入「思考过程」面板；最终答复以 `answer_delta` 实时流入
+  消息正文；工具卡片仍实时渲染。
+
+验证：
+
+- `pnpm -r build` / `pnpm -r typecheck` / `pnpm -r test` 全部通过；workspace 共 19
+  项测试（shared 3 + mcp 8 + agent 8），agent 新增 `read_display` 排除测试 0 失败。
+
+范围与下一步：
+
+- 非推理模型（如 deepseek-chat）本身无 `reasoning_content`，思考面板只在模型产出
+  思考/计划文本时显示；工具卡片与流式答复仍提供过程可见性。
+- 端到端流式思考展示需 app 运行 + 推理模型密钥，留待用户确认后执行。

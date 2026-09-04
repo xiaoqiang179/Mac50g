@@ -31,6 +31,7 @@ export interface ChatMessage {
   id: string
   role: 'user' | 'assistant'
   text: string
+  reasoning: string
   tools: ToolCallRecord[]
   evidence?: Evidence
   error?: string
@@ -40,7 +41,8 @@ export type StreamEvent =
   | { type: 'status'; message: string }
   | { type: 'tool_start'; id: string; name: string; args: Record<string, unknown> }
   | { type: 'tool_result'; id: string; name: string; args: Record<string, unknown>; result: unknown }
-  | { type: 'answer'; text: string }
+  | { type: 'reasoning_delta'; text: string }
+  | { type: 'answer_delta'; text: string }
   | { type: 'evidence'; displayText?: string; stack?: { objectType?: string; text?: string }; verified: boolean }
   | { type: 'done'; result: { answer: string; keys: string[]; displayText?: string; stack?: { objectType?: string; text?: string }; verified: boolean; toolCallCount: number } }
   | { type: 'error'; message: string }

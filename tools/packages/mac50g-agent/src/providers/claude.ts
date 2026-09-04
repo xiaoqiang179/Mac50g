@@ -45,6 +45,14 @@ function toAnthropicMessages(
   });
 }
 
+interface ContentBlock {
+  type: string;
+  id?: string;
+  name?: string;
+  input?: unknown;
+  text?: string;
+}
+
 export class ClaudeProvider implements LLMProvider {
   readonly name = "claude";
 
@@ -57,8 +65,9 @@ export class ClaudeProvider implements LLMProvider {
     system: string;
     messages: ConversationMessage[];
     tools: MCPToolInfo[];
+    callbacks?: { onReasoningDelta?: (t: string) => void; onTextDelta?: (t: string) => void };
   }): Promise<LLMResponse> {
-    const response = await this.client.messages.create({
+    const stream = this.client.messages.stream({
       model: this.model,
       max_tokens: 1024,
       system: params.system,
@@ -68,13 +77,18 @@ export class ClaudeProvider implements LLMProvider {
       tools: toAnthropicTools(params.tools) as any,
     });
 
-    const content = response.content as Array<{
-      type: string;
-      id?: string;
-      name?: string;
-      input?: unknown;
-      text?: string;
-    }>;
+    let text = "";
+    stream.on("text", (delta) => {
+      text += delta;
+      params.callbacks?.onTextDelta?.(delta);
+    });
+    stream.on("thinking", (delta) => {
+      params.callbacks?.onReasoningDelta?.(delta);
+    });
+
+    const finalMessage = await stream.finalMessage();
+    const content = finalMessage.content as unknown as ContentBlock[];
+
     const toolUses = content.filter((block) => block.type === "tool_use");
     if (toolUses.length > 0) {
       return {
@@ -87,10 +101,10 @@ export class ClaudeProvider implements LLMProvider {
       };
     }
 
-    const text = content
+    const finalText = content
       .filter((block) => block.type === "text")
       .map((block) => block.text ?? "")
       .join("");
-    return { kind: "final", text };
+    return { kind: "final", text: finalText || text };
   }
 }

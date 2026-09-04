@@ -21,11 +21,20 @@ export interface MCPToolInfo {
   inputSchema?: Record<string, unknown>;
 }
 
+// 流式回调：provider 在生成过程中逐步回调思考（reasoning/thinking）与正文文本
+// 增量，让宿主能实时展示模型的思考过程与最终答复。字段可选，provider 不产出对应
+// 内容时（例如非推理模型没有 reasoning）不回调。
+export interface LLMStreamCallbacks {
+  onReasoningDelta?: (text: string) => void;
+  onTextDelta?: (text: string) => void;
+}
+
 export interface LLMProvider {
   readonly name: string;
   complete(params: {
     system: string;
     messages: ConversationMessage[];
     tools: MCPToolInfo[];
+    callbacks?: LLMStreamCallbacks;
   }): Promise<LLMResponse>;
 }

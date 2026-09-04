@@ -7,6 +7,7 @@ import { Suggestion } from '@/components/ai-elements/suggestion'
 import type { PromptInputMessage } from '@/components/ai-elements/prompt-input'
 import { CalculatorIcon, CheckIcon, Settings2Icon, XIcon } from '@lucide/vue'
 import { computed, ref } from 'vue'
+import ThinkingPanel from './components/ThinkingPanel.vue'
 import ToolCallCard from './components/ToolCallCard.vue'
 import { streamRun } from './stream'
 import { buildToolRecord, toolDetail } from './tool-summary'
@@ -27,6 +28,7 @@ const baseURL = ref('')
 const showSettings = ref(true)
 const messages = ref<ChatMessage[]>([])
 const running = ref(false)
+const activeAssistantId = ref<string | null>(null)
 const statusText = ref('')
 const errorText = ref('')
 let controller: AbortController | null = null
@@ -66,8 +68,11 @@ function handleEvent(assistantId: string, event: StreamEvent): void {
       }
       break
     }
-    case 'answer':
-      msg.text = event.text
+    case 'reasoning_delta':
+      msg.reasoning += event.text
+      break
+    case 'answer_delta':
+      msg.text += event.text
       break
     case 'evidence':
       msg.evidence = { displayText: event.displayText, stack: event.stack, verified: event.verified }
@@ -94,10 +99,11 @@ async function onSubmit(message: PromptInputMessage): Promise<void> {
   }
 
   errorText.value = ''
-  messages.value.push({ id: uid(), role: 'user', text: intent, tools: [] })
+  messages.value.push({ id: uid(), role: 'user', text: intent, reasoning: '', tools: [] })
   const assistantId = uid()
-  messages.value.push({ id: assistantId, role: 'assistant', text: '', tools: [] })
+  messages.value.push({ id: assistantId, role: 'assistant', text: '', reasoning: '', tools: [] })
   running.value = true
+  activeAssistantId.value = assistantId
   statusText.value = '正在连接计算器…'
   controller = new AbortController()
 
@@ -127,6 +133,7 @@ async function onSubmit(message: PromptInputMessage): Promise<void> {
   }
   finally {
     running.value = false
+    activeAssistantId.value = null
     statusText.value = ''
     controller = null
   }
@@ -205,6 +212,7 @@ function pickSuggestion(text: string): void {
         <template v-for="msg in messages" :key="msg.id">
           <Message :from="msg.role">
             <MessageContent>
+              <ThinkingPanel v-if="msg.reasoning" :reasoning="msg.reasoning" :streaming="running && msg.id === activeAssistantId" />
               <div v-if="msg.tools.length" class="mb-2 w-full">
                 <ToolCallCard v-for="tool in msg.tools" :key="tool.id" :tool="tool" />
               </div>

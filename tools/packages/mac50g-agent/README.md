@@ -28,8 +28,10 @@ node packages/mac50g-agent/dist/src/index.js --web
 
 - 输入计算意图（例如「计算 12 × 34」）即可对话；
 - 在「设置」里选择供应商并填写 API Key（可覆盖模型与 Base URL）；
-- 运行过程以「工具卡片」逐步展示按键注入、屏幕读取与栈层读取，最终给出
-  由计算器读回、带 `verified` 标记的答案。
+- 运行过程实时展示模型的「思考过程」（推理模型的 reasoning/thinking 流式流入），
+  并以「工具卡片」逐步展示按键注入、屏幕读取与栈层读取；最终给出由计算器读回、
+  带 `verified` 标记的答案。面向 LLM 的工具面已排除 `read_display` 截图工具
+  （文本模型无法理解图片，只保留 `read_display_text` 确定性读屏）。
 
 前端构建产物路径可用 `MAC50G_WEB_DIST` 覆盖（默认相对解析到
 `packages/mac50g-web/dist`）。
