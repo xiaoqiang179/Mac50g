@@ -47,11 +47,10 @@ function toOpenAIMessages(
 }
 
 export class OpenAIProvider implements LLMProvider {
-  readonly name = "openai";
-
   constructor(
     private readonly client: OpenAI,
     private readonly model: string,
+    readonly name: string = "openai",
   ) {}
 
   async complete(params: {
