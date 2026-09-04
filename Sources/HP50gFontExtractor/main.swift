@@ -3,11 +3,26 @@ import Emu48LegacyCore
 import Foundation
 
 private struct Export: Encodable {
-    let formatVersion = 1
+    let formatVersion = 2
     let source: Source
     let layout = Layout()
+    let miniFontLayout = MiniFontLayout()
     let characters: [CharacterEntry]
     let fonts: [Font]
+    let miniFont: Font
+}
+
+private struct MiniFontLayout: Encodable {
+    let glyphCount = 256
+    let slotWidth = 4
+    let visibleWidth = 4
+    let rowCount = 6
+    let glyphNibbleCount = 6
+    let rplProlog = "0x026FE"
+    let rplObjectLengthNibbles = "0x00607"
+    let glyphIndex = "character code 0...255"
+    let glyphEncoding = "12 hex digits: six row bytes, top to bottom"
+    let bitOrder = "row-byte bit 0 is the leftmost pixel; high nibble is zero"
 }
 
 private struct Source: Encodable {
@@ -61,13 +76,89 @@ private enum ExtractorError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .usage:
-            return "用法：HP50gFontExtractor ROM [OUTPUT.json]"
+            return "用法：HP50gFontExtractor ROM [OUTPUT.json] [OUTPUT.swift]"
         case .emptyROM:
             return "ROM 文件为空"
         case .coreStatus(let operation, let status):
             return "\(operation) 失败，C ABI 状态码 \(status.rawValue)"
         }
     }
+}
+
+private func swiftRows(from hex: String) -> String {
+    stride(from: 0, to: hex.count, by: 2).map { offset in
+        let start = hex.index(hex.startIndex, offsetBy: offset)
+        let end = hex.index(start, offsetBy: 2)
+        return "0x" + hex[start..<end]
+    }.joined(separator: ",")
+}
+
+private func swiftStringLiteral(_ value: String) -> String {
+    var result = "\""
+    for scalar in value.unicodeScalars {
+        switch scalar.value {
+        case 0x22: result += "\\\""
+        case 0x5C: result += "\\\\"
+        case 0x0A: result += "\\n"
+        case 0x0D: result += "\\r"
+        case 0x09: result += "\\t"
+        case 0x00...0x1F, 0x7F:
+            result += String(format: "\\u{%02X}", scalar.value)
+        default:
+            result.unicodeScalars.append(scalar)
+        }
+    }
+    result += "\""
+    return result
+}
+
+private func swiftSource(for export: Export) -> Data {
+    var lines = [
+        "// 自动生成，来自 assets/hp50g-system-fonts-2.15.json（HP 50g ROM 2.15）。",
+        "// 不要手工编辑；重新生成：见 docs/HP50G_SYSTEM_FONT_EXTRACTION.md。",
+        "// SPDX-License-Identifier: GPL-2.0-or-later",
+        "",
+        "/// HP 50g SYSTEM FONT6/7/8、Type 27 MiniFont 与字符码映射。",
+        "public enum HP50gSystemFontData {",
+        "    /// SYSTEM 字库：每字符 8 行，bit 0 是最左像素，有效宽度 6。",
+        "    public static let glyphs: [Int: [[UInt8]]] = ["
+    ]
+    for font in export.fonts {
+        lines.append("        \(font.height): [")
+        for (code, hex) in font.glyphRowsHex.enumerated() {
+            lines.append(String(
+                format: "            [%@],  // 0x%02X",
+                swiftRows(from: hex), code
+            ))
+        }
+        lines.append("        ],")
+    }
+    lines += [
+        "    ]",
+        "",
+        "    /// Type 27 MiniFont：每字符 6 行，bit 0 是最左像素，有效宽度 4。",
+        "    public static let miniGlyphs: [[UInt8]] = ["
+    ]
+    for (code, hex) in export.miniFont.glyphRowsHex.enumerated() {
+        lines.append(String(
+            format: "        [%@],  // 0x%02X",
+            swiftRows(from: hex), code
+        ))
+    }
+    lines += [
+        "    ]",
+        "",
+        "    /// HP 50g 字符码到供 API 返回的 Unicode/显示字符串；控制码为空字符串。",
+        "    public static let symbols: [String] = ["
+    ]
+    for entry in export.characters {
+        lines.append(String(
+            format: "        %@,  // 0x%02X",
+            swiftStringLiteral(entry.symbol ?? ""), entry.code
+        ))
+    }
+    lines += ["    ]", "}", ""]
+    return Data(lines.joined(separator: "\n").utf8)
 }
 
 private let controlDescriptions = [
@@ -188,9 +279,43 @@ private func extractFont(height: UInt8) throws -> Font {
     )
 }
 
+private func extractMiniFont() throws -> Font {
+    var rows = [UInt8](repeating: 0, count: Int(HPEmu48LegacyMiniFontByteCount))
+    var info = HPEmu48LegacySystemFontInfo()
+    let status = rows.withUnsafeMutableBufferPointer {
+        hpemu48_legacy_extract_hp50g_minifont(
+            $0.baseAddress,
+            $0.count,
+            &info
+        )
+    }
+    guard status == HPEmu48LegacyStatusOK else {
+        throw ExtractorError.coreStatus("Type 27 MiniFont 提取", status)
+    }
+    let glyphRowsHex = stride(from: 0, to: rows.count, by: 6).map { offset in
+        rows[offset..<(offset + 6)].map { String(format: "%02X", $0) }.joined()
+    }
+    return Font(
+        command: "MINIFONT",
+        objectName: "Type 27 MiniFont",
+        height: Int(info.height),
+        bankSelectAddress: hexAddress(info.bankSelectAddress, width: 5),
+        physicalBank: Int(info.physicalBank),
+        objectSaturnAddress: hexAddress(info.objectSaturnAddress, width: 5),
+        objectExpandedNibbleOffset: hexAddress(info.objectExpandedNibbleOffset, width: 6),
+        objectPackedByteOffset: hexAddress(info.objectPackedByteOffset, width: 6),
+        objectPackedNibble: info.objectPackedHighNibble == 0 ? "low" : "high",
+        glyphSaturnAddress: hexAddress(info.glyphSaturnAddress, width: 5),
+        glyphExpandedNibbleOffset: hexAddress(info.glyphExpandedNibbleOffset, width: 6),
+        glyphPackedByteOffset: hexAddress(info.glyphPackedByteOffset, width: 6),
+        glyphPackedNibble: info.glyphPackedHighNibble == 0 ? "low" : "high",
+        glyphRowsHex: glyphRowsHex
+    )
+}
+
 private func run() throws {
     let arguments = Array(CommandLine.arguments.dropFirst())
-    guard (1...2).contains(arguments.count) else {
+    guard (1...3).contains(arguments.count) else {
         throw ExtractorError.usage
     }
     let romURL = URL(fileURLWithPath: arguments[0])
@@ -213,7 +338,8 @@ private func run() throws {
             sha256: sha256
         ),
         characters: (0..<256).map(characterEntry),
-        fonts: [6, 7, 8].map { try extractFont(height: UInt8($0)) }
+        fonts: [6, 7, 8].map { try extractFont(height: UInt8($0)) },
+        miniFont: try extractMiniFont()
     )
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -221,6 +347,10 @@ private func run() throws {
     data.append(0x0A)
     if arguments.count == 2 {
         try data.write(to: URL(fileURLWithPath: arguments[1]), options: .atomic)
+    } else if arguments.count == 3 {
+        try data.write(to: URL(fileURLWithPath: arguments[1]), options: .atomic)
+        try swiftSource(for: export).write(
+            to: URL(fileURLWithPath: arguments[2]), options: .atomic)
     } else {
         FileHandle.standardOutput.write(data)
     }

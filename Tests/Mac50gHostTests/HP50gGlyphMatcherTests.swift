@@ -27,6 +27,20 @@ final class HP50gGlyphMatcherTests: XCTestCase {
         }
     }
 
+    private func placeMiniFont(
+        code: Int,
+        at x: Int,
+        _ y: Int,
+        in frame: inout [UInt8]
+    ) {
+        let glyph = HP50gSystemFontData.miniGlyphs[code]
+        for row in 0..<6 {
+            for column in 0..<4 where (glyph[row] >> column) & 1 == 1 {
+                frame[(y + row) * width + x + column] = 1
+            }
+        }
+    }
+
     func testRecognizesSingleGlyph() {
         var frame = blankFrame()
         place(code: 0x37, at: 0, 16, in: &frame)  // '7'
@@ -77,5 +91,98 @@ final class HP50gGlyphMatcherTests: XCTestCase {
         XCTAssertEqual(matches.first?.column, 0)
         XCTAssertEqual(matches.first?.row, 16)
         XCTAssertEqual(matches.first?.symbol, "7")
+    }
+
+    func testRecognizesType27MiniFontInHeaderRegion() {
+        var frame = blankFrame()
+        for (index, code) in Array("RAD".utf8).enumerated() {
+            placeMiniFont(code: Int(code), at: index * 4, 2, in: &frame)
+        }
+        XCTAssertEqual(
+            HP50gGlyphMatcher.renderText(from: HP50gGlyphMatcher.headerMatches(
+                pixels: frame)),
+            "RAD"
+        )
+    }
+
+    func testRealROMHeaderPixelsMatchMiniFontBitForBit() {
+        // 来自真实 2.15 ROM 的 hpemu48_legacy_copy_lcd_frame；只保留 header 的 72 列。
+        let observedRows = [
+            "##...#..##......#.#.#.#.###.....#.#.###.#.#....###...........#..#.#..#..",
+            "#.#.#.#.#.#.....#.#.#.#...#.....#.#.#...#.#....##.#.###......#..#.#..#..",
+            "##..###.#.#......#...#...#......###.##...#.....###...............#......",
+            "#.#.#.#.#.#.....#.#..#..#.......#.#.#...#.#....##.#.###.........#.#.....",
+            "#.#.#.#.##......#.#..#..###.....#.#.###.#.#....##.#.............#.#.....",
+            "........................................................................",
+            ".##.#.#..#..#.#.###.##..................................................",
+            ".#..#.#.#.#.###.#....#..................................................",
+            "#...###.#.#.###.##....#.................................................",
+            ".#..#.#.#.#.#.#.#....#..................................................",
+            ".##.#.#..#..#.#.###.##.................................................."
+        ]
+        var frame = blankFrame()
+        for (row, pixels) in observedRows.enumerated() {
+            for (column, pixel) in pixels.enumerated() where pixel == "#" {
+                frame[(2 + row) * width + column] = 1
+            }
+        }
+        XCTAssertEqual(
+            HP50gGlyphMatcher.recognizeDisplay(pixels: frame),
+            "RAD XYZ HEX R= 'X'\n{HOME}"
+        )
+    }
+
+    func testDisplayRecognitionCombinesHeaderAndMainArea() {
+        var frame = blankFrame()
+        placeMiniFont(code: 0x41, at: 0, 2, in: &frame)
+        place(code: 0x37, at: 0, 16, in: &frame)
+        XCTAssertEqual(
+            HP50gGlyphMatcher.recognizeDisplay(pixels: frame),
+            "A\n7"
+        )
+    }
+
+    func testRealROMInvertedMenuPixelsMatchMiniFontBitForBit() {
+        // 同一真实 2.15 ROM LCD dump 的完整 y=73...79 菜单区。
+        let observedRows = [
+            "#####################.#####################.#####################.#####################.#####################.#####################",
+            "###...#..##...#...###.###.#.#...#...#.#.###.#####..###..#.#######.####..#...##.##.#####.#..##.#.#..###..#...#.##..#.###...##.##..##",
+            "###.###.#.##.###.####.###.#.##.##.###.#.###.#####.#.#.###.#######.###.####.##.#.#..####.#.#.#.#.#.#.#.###.###.#.###.###.###.#.#.#.#",
+            "###..##.#.##.###.####.###.#.##.##..##...###.#####..##.###.#######.####.###.##.#.#...###.#..##.#.#..##.#.#..##.#.###.###..##...#..##",
+            "###.###.#.##.###.####.####.###.##.###...###.#####.#.#.###.#######.#####.##.##.#.#..####.#.###.#.#.#.#.#.#.###.#.###.###.###.#.#.#.#",
+            "###...#..##...##.####.####.##...#...#.#.###.#####.#.##..#...#####.###..###.###.##.#####.#.###...#.#.##..#...#.##..#...#...#.#.#.#.#",
+            "#####################.#####################.#####################.#####################.#####################.#####################"
+        ]
+        var frame = blankFrame()
+        for (row, pixels) in observedRows.enumerated() {
+            for (column, pixel) in pixels.enumerated() where pixel == "#" {
+                frame[(73 + row) * width + column] = 1
+            }
+        }
+        XCTAssertEqual(
+            HP50gGlyphMatcher.renderText(from: HP50gGlyphMatcher.menuMatches(
+                pixels: frame)),
+            "EDIT VIEW RCL STO► PURGE CLEAR"
+        )
+        XCTAssertEqual(
+            HP50gGlyphMatcher.recognizeDisplay(pixels: frame),
+            "EDIT VIEW RCL STO► PURGE CLEAR"
+        )
+    }
+
+    func testMenuMatcherRequiresCompleteSoftKeyFrame() {
+        var frame = blankFrame()
+        for row in 74...79 {
+            for column in 0..<21 {
+                frame[row * width + column] = 1
+            }
+        }
+        let glyph = HP50gSystemFontData.miniGlyphs[0x45]
+        for row in 0..<6 {
+            for column in 0..<4 where (glyph[row] >> column) & 1 == 1 {
+                frame[(74 + row) * width + 3 + column] = 0
+            }
+        }
+        XCTAssertTrue(HP50gGlyphMatcher.menuMatches(pixels: frame).isEmpty)
     }
 }

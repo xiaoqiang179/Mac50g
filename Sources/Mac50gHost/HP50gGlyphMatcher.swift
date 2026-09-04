@@ -1,42 +1,63 @@
 import Foundation
 
-/// 一次字形匹配结果：命中的字符码、显示符号、以及 6 像素宽字形格的左上角。
+/// 一次字形匹配结果：命中的字符码、显示符号、以及字形格左上角与格子尺寸。
 public struct HP50gGlyphMatch: Equatable, Sendable {
     public let code: Int
     public let symbol: String
     public let column: Int
     public let row: Int
+    public let width: Int
     public let height: Int
 
-    public init(code: Int, symbol: String, column: Int, row: Int, height: Int) {
+    public init(code: Int, symbol: String, column: Int, row: Int, width: Int, height: Int) {
         self.code = code
         self.symbol = symbol
         self.column = column
         self.row = row
+        self.width = width
         self.height = height
     }
 }
 
-/// 用 HP 50g 系统小字库（FONT6/7/8）对 131×80 单色帧做确定性字形匹配读屏。
-/// 纯函数、无副作用；仅做 6 像素有效宽度的精确匹配，不做尺度不变或启发式 OCR。
+/// 用 HP 50g 系统小字库对 131×80 单色帧做确定性字形匹配读屏。
+/// 纯函数、无副作用；只做精确匹配，不做尺度不变或启发式 OCR。
 public enum HP50gGlyphMatcher {
     public static let lcdWidth = 131
     public static let lcdHeight = 80
-    private static let visibleWidth = 6
 
-    /// 生成一个“6 列 × 指定行数”窗口的打包指纹：每行低 6 位是一个像素行。
+    /// header 区域默认行数：两行 6 行高的 MiniFont 加一行分隔线。
+    public static let defaultHeaderLines = 16
+
+    private struct RawMatch: Comparable {
+        let row: Int
+        let column: Int
+        let width: Int
+        let height: Int
+        let code: Int
+
+        static func < (lhs: RawMatch, rhs: RawMatch) -> Bool {
+            if lhs.row != rhs.row { return lhs.row < rhs.row }
+            if lhs.column != rhs.column { return lhs.column < rhs.column }
+            return lhs.height > rhs.height
+        }
+    }
+
     private static func pack(
         pixels: [UInt8],
         width: Int,
         x: Int,
         y: Int,
-        height: Int
+        glyphWidth: Int,
+        height: Int,
+        inverted: Bool
     ) -> UInt64 {
         var value: UInt64 = 0
         for row in 0..<height {
             var byte: UInt8 = 0
-            for column in 0..<visibleWidth {
-                if pixels[(y + row) * width + x + column] == 1 {
+            for column in 0..<glyphWidth {
+                let pixel = pixels[(y + row) * width + x + column]
+                let ink = inverted ? (pixel == 0 ? 1 : 0) : (pixel == 1 ? 1 : 0)
+                if ink == 1 {
                     byte |= UInt8(1 << column)
                 }
             }
@@ -45,81 +66,40 @@ public enum HP50gGlyphMatcher {
         return value
     }
 
-    private static func pack(glyph: [UInt8], height: Int) -> UInt64 {
+    private static func pack(rows: [UInt8], height: Int, glyphWidth: Int) -> UInt64 {
         var value: UInt64 = 0
+        let mask = UInt8((1 << glyphWidth) - 1)
         for row in 0..<height {
-            value |= UInt64(glyph[row] & 0x3F) << (row * 6)
+            value |= UInt64(rows[row] & mask) << (row * 6)
         }
         return value
     }
 
-    /// 在帧上做滑窗精确匹配。`fontHeights` 决定尝试哪些高度（先试的高度优先），
-    /// 结果按 (row, column) 排序并去掉重叠命中（保留最靠上/靠左、且更高的字形）。
-    public static func matches(
-        pixels: [UInt8],
-        width: Int = lcdWidth,
-        height: Int = lcdHeight,
-        fontHeights: [Int] = [8]
-    ) -> [HP50gGlyphMatch] {
-        guard width >= visibleWidth, height > 0,
-              pixels.count == width * height else {
-            return []
-        }
-
-        var tables: [(height: Int, codeByPattern: [UInt64: Int])] = []
-        for fontHeight in fontHeights {
-            let glyphs = HP50gSystemFontData.glyphs[fontHeight] ?? []
-            var codeByPattern: [UInt64: Int] = [:]
-            codeByPattern.reserveCapacity(glyphs.count)
-            for code in glyphs.indices {
-                let pattern = pack(glyph: glyphs[code], height: fontHeight)
-                if pattern != 0 {
-                    codeByPattern[pattern] = code
-                }
-            }
-            tables.append((fontHeight, codeByPattern))
-        }
-
-        struct Raw: Comparable {
-            let row: Int
-            let column: Int
-            let height: Int
-            let code: Int
-
-            static func < (lhs: Raw, rhs: Raw) -> Bool {
-                if lhs.row != rhs.row { return lhs.row < rhs.row }
-                if lhs.column != rhs.column { return lhs.column < rhs.column }
-                return lhs.height > rhs.height
+    private static func table(
+        glyphs: [[UInt8]],
+        height: Int,
+        glyphWidth: Int
+    ) -> [UInt64: Int] {
+        var codeByPattern: [UInt64: Int] = [:]
+        codeByPattern.reserveCapacity(glyphs.count)
+        for code in glyphs.indices {
+            let pattern = pack(rows: glyphs[code], height: height, glyphWidth: glyphWidth)
+            if pattern != 0 {
+                codeByPattern[pattern] = code
             }
         }
+        return codeByPattern
+    }
 
-        var raw: [Raw] = []
-        raw.reserveCapacity(width * height)
-        for y in 0..<height {
-            for x in 0...(width - visibleWidth) {
-                for table in tables {
-                    guard y + table.height <= height else { continue }
-                    let pattern = pack(
-                        pixels: pixels, width: width, x: x, y: y,
-                        height: table.height
-                    )
-                    guard pattern != 0 else { break }
-                    if let code = table.codeByPattern[pattern] {
-                        raw.append(Raw(row: y, column: x, height: table.height, code: code))
-                        break
-                    }
-                }
-            }
-        }
-
-        raw.sort()
-        var kept: [Raw] = []
-        kept.reserveCapacity(raw.count)
-        for candidate in raw {
+    private static func dedupe(_ raw: [RawMatch]) -> [RawMatch] {
+        let sorted = raw.sorted()
+        var kept: [RawMatch] = []
+        kept.reserveCapacity(sorted.count)
+        for candidate in sorted {
             var overlaps = false
             for existing in kept {
-                if candidate.column < existing.column + visibleWidth &&
-                    existing.column < candidate.column + visibleWidth &&
+                if candidate.column < existing.column + existing.width &&
+                    existing.column < candidate.column + candidate.width &&
                     candidate.row < existing.row + existing.height &&
                     existing.row < candidate.row + candidate.height {
                     overlaps = true
@@ -130,21 +110,172 @@ public enum HP50gGlyphMatcher {
                 kept.append(candidate)
             }
         }
+        return kept
+    }
 
+    private static func matchGlyphs(
+        pixels: [UInt8],
+        width: Int,
+        height: Int,
+        glyphWidth: Int,
+        fontHeight: Int,
+        codeByPattern: [UInt64: Int],
+        inverted: Bool,
+        rowRange: Range<Int>? = nil
+    ) -> [HP50gGlyphMatch] {
+        let rows = rowRange ?? 0..<height
+        var raw: [RawMatch] = []
+        for y in rows {
+            for x in 0...(width - glyphWidth) {
+                guard y + fontHeight <= height else { continue }
+                let pattern = pack(
+                    pixels: pixels, width: width, x: x, y: y,
+                    glyphWidth: glyphWidth, height: fontHeight, inverted: inverted)
+                guard pattern != 0 else { continue }
+                if let code = codeByPattern[pattern] {
+                    raw.append(RawMatch(row: y, column: x, width: glyphWidth,
+                                        height: fontHeight, code: code))
+                }
+            }
+        }
         let symbols = HP50gSystemFontData.symbols
-        return kept.map {
+        return dedupe(raw).map {
             HP50gGlyphMatch(
                 code: $0.code,
                 symbol: $0.code < symbols.count ? symbols[$0.code] : "",
                 column: $0.column,
                 row: $0.row,
+                width: $0.width,
                 height: $0.height
             )
         }
     }
 
-    /// 把匹配结果按阅读顺序重建成多行文本；同一行的字形按列排序，列间有明显空隙时
-    /// 补一个空格。`lineTolerance` 是归并同一行的行号容差。
+    private static func systemFontMatches(
+        pixels: [UInt8],
+        width: Int,
+        height: Int,
+        fontHeights: [Int],
+        rowRange: Range<Int>? = nil
+    ) -> [HP50gGlyphMatch] {
+        var all: [HP50gGlyphMatch] = []
+        for fontHeight in fontHeights {
+            guard let glyphs = HP50gSystemFontData.glyphs[fontHeight] else { continue }
+            let table = self.table(glyphs: glyphs, height: fontHeight, glyphWidth: 6)
+            all.append(contentsOf: matchGlyphs(
+                pixels: pixels, width: width, height: height,
+                glyphWidth: 6, fontHeight: fontHeight,
+                codeByPattern: table, inverted: false, rowRange: rowRange))
+        }
+        let sorted = all.sorted {
+            $0.row != $1.row ? $0.row < $1.row :
+                ($0.column != $1.column ? $0.column < $1.column : $0.height > $1.height)
+        }
+        var kept: [HP50gGlyphMatch] = []
+        for candidate in sorted {
+            let overlaps = kept.contains {
+                candidate.column < $0.column + $0.width &&
+                    $0.column < candidate.column + candidate.width &&
+                    candidate.row < $0.row + $0.height &&
+                    $0.row < candidate.row + candidate.height
+            }
+            if !overlaps {
+                kept.append(candidate)
+            }
+        }
+        return kept
+    }
+
+    private static func miniFontMatches(
+        pixels: [UInt8],
+        width: Int,
+        height: Int,
+        inverted: Bool,
+        rowRange: Range<Int>? = nil
+    ) -> [HP50gGlyphMatch] {
+        let table = self.table(
+            glyphs: HP50gSystemFontData.miniGlyphs, height: 6, glyphWidth: 4)
+        return matchGlyphs(
+            pixels: pixels, width: width, height: height,
+            glyphWidth: 4, fontHeight: 6, codeByPattern: table,
+            inverted: inverted, rowRange: rowRange)
+    }
+
+    /// 主区/编辑行的 SYSTEM FONT 字形（黑字白底，6 像素宽）。
+    public static func matches(
+        pixels: [UInt8],
+        width: Int = lcdWidth,
+        height: Int = lcdHeight,
+        fontHeights: [Int] = [8]
+    ) -> [HP50gGlyphMatch] {
+        guard width >= 6, height > 0, pixels.count == width * height else {
+            return []
+        }
+        return systemFontMatches(
+            pixels: pixels, width: width, height: height, fontHeights: fontHeights)
+    }
+
+    /// 顶部 header/状态行的 Type 27 MiniFont 字形（黑字白底，4 像素宽）。
+    public static func headerMatches(
+        pixels: [UInt8],
+        width: Int = lcdWidth,
+        height: Int = lcdHeight
+    ) -> [HP50gGlyphMatch] {
+        guard width >= 4, height > 0, pixels.count == width * height else {
+            return []
+        }
+        return miniFontMatches(
+            pixels: pixels, width: width, height: height, inverted: false)
+    }
+
+    /// 底部菜单软标签的 MiniFont 字形（白字黑底，反相，4 像素宽）。
+    /// 仅在检测到完整的六格软键框时返回结果，避免把局部黑块误判为菜单。
+    public static func menuMatches(
+        pixels: [UInt8],
+        width: Int = lcdWidth,
+        height: Int = lcdHeight
+    ) -> [HP50gGlyphMatch] {
+        guard width >= 4, height > 0, pixels.count == width * height else {
+            return []
+        }
+        let top = menuRegionTop(pixels: pixels, width: width, height: height)
+        guard top < height else { return [] }
+
+        var borderBlack = 0
+        let borderRow = top * width
+        for x in 0..<width where pixels[borderRow + x] == 1 {
+            borderBlack += 1
+        }
+        guard borderBlack >= width - 5 else { return [] }
+
+        return miniFontMatches(
+            pixels: pixels, width: width, height: height,
+            inverted: true, rowRange: top..<height)
+    }
+
+    /// 从底部向上找连续“以黑为底”的菜单区域顶部行号；无菜单时返回 height。
+    private static func menuRegionTop(
+        pixels: [UInt8],
+        width: Int,
+        height: Int
+    ) -> Int {
+        var top = height
+        for y in stride(from: height - 1, through: 0, by: -1) {
+            var black = 0
+            let rowStart = y * width
+            for x in 0..<width where pixels[rowStart + x] == 1 {
+                black += 1
+            }
+            if black * 2 > width {
+                top = y
+            } else {
+                break
+            }
+        }
+        return top
+    }
+
+    /// 把匹配结果按阅读顺序重建为多行文本；列间出现空隙即补一个空格。
     public static func renderText(
         from matches: [HP50gGlyphMatch],
         lineTolerance: Int = 3
@@ -170,26 +301,51 @@ public enum HP50gGlyphMatcher {
             var text = ""
             var previousEnd = -1
             for match in ordered {
-                if previousEnd >= 0,
-                   match.column - previousEnd > visibleWidth + 1 {
+                if previousEnd >= 0, match.column > previousEnd {
                     text += " "
                 }
                 text += match.symbol
-                previousEnd = match.column + visibleWidth
+                previousEnd = match.column + match.width
             }
             rendered.append(text)
         }
         return rendered.joined(separator: "\n")
     }
 
-    /// 一步到位：匹配并重建文本。
+    /// 主区/编辑行文本（SYSTEM FONT，全帧）。
     public static func recognize(
         pixels: [UInt8],
         width: Int = lcdWidth,
-        height: Int = lcdHeight,
-        fontHeights: [Int] = [8]
+        height: Int = lcdHeight
     ) -> String {
-        renderText(from: matches(
-            pixels: pixels, width: width, height: height, fontHeights: fontHeights))
+        renderText(from: matches(pixels: pixels, width: width, height: height))
+    }
+
+    /// 整屏文本：header + 主区 + 菜单。`headerLines` 为 header 区域行数。
+    public static func recognizeDisplay(
+        pixels: [UInt8],
+        width: Int = lcdWidth,
+        height: Int = lcdHeight,
+        headerLines: Int = defaultHeaderLines
+    ) -> String {
+        let menuTop = menuRegionTop(pixels: pixels, width: width, height: height)
+        let headerEnd = min(max(headerLines, 0), height)
+        let mainEnd = menuTop < height ? menuTop : height
+
+        var all: [HP50gGlyphMatch] = []
+        all.append(contentsOf: miniFontMatches(
+            pixels: pixels, width: width, height: height,
+            inverted: false, rowRange: 0..<headerEnd))
+        if mainEnd > headerEnd {
+            all.append(contentsOf: systemFontMatches(
+                pixels: pixels, width: width, height: height,
+                fontHeights: [8], rowRange: headerEnd..<mainEnd))
+        }
+        if menuTop < height {
+            all.append(contentsOf: miniFontMatches(
+                pixels: pixels, width: width, height: height,
+                inverted: true, rowRange: menuTop..<height))
+        }
+        return renderText(from: all)
     }
 }

@@ -19,6 +19,15 @@ enum {
     HPEmu48SystemFontNameLength = 8
 };
 
+enum {
+    HPEmu48MiniFontProlog = 0x026FE,
+    HPEmu48MiniFontObjectLength = 0x00607,
+    HPEmu48MiniFontBankSelectAddress = 0x00006,
+    HPEmu48MiniFontObjectAddress = 0x40731,
+    HPEmu48MiniFontHeaderNibbleCount = 12,
+    HPEmu48MiniFontIdentifier = 0
+};
+
 typedef struct HPEmu48SystemFontLocation {
     BYTE height;
     DWORD objectAddress;
@@ -164,5 +173,88 @@ HPEmu48LegacyStatus hpemu48_legacy_extract_hp50g_system_font(
     info->slotWidth = HPEmu48LegacySystemFontSlotWidth;
     info->rowCount = HPEmu48LegacySystemFontRowCount;
     info->identifier = 0;
+    return HPEmu48LegacyStatusOK;
+}
+
+HPEmu48LegacyStatus hpemu48_legacy_extract_hp50g_minifont(
+    uint8_t *rowBytes,
+    size_t capacity,
+    HPEmu48LegacySystemFontInfo *info
+) {
+    if (rowBytes == NULL || info == NULL) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+    if (capacity < HPEmu48LegacyMiniFontByteCount) {
+        return HPEmu48LegacyStatusBufferTooSmall;
+    }
+
+    BYTE header[HPEmu48MiniFontHeaderNibbleCount];
+    HPEmu48LegacyStatus status = hpemu48_legacy_copy_rom_nibbles(
+        HPEmu48MiniFontBankSelectAddress,
+        HPEmu48MiniFontObjectAddress,
+        header,
+        sizeof(header)
+    );
+    if (status != HPEmu48LegacyStatusOK) {
+        return status;
+    }
+    if (hpemu48_pack_font_nibbles(header, 5) != HPEmu48MiniFontProlog ||
+        hpemu48_pack_font_nibbles(header + 5, 5) !=
+            HPEmu48MiniFontObjectLength ||
+        hpemu48_pack_font_nibbles(header + 10, 2) !=
+            HPEmu48MiniFontIdentifier) {
+        return HPEmu48LegacyStatusMalformedObject;
+    }
+
+    const DWORD glyphAddress =
+        HPEmu48MiniFontObjectAddress + HPEmu48MiniFontHeaderNibbleCount;
+    status = hpemu48_legacy_copy_rom_nibbles(
+        HPEmu48MiniFontBankSelectAddress,
+        glyphAddress,
+        rowBytes,
+        HPEmu48LegacyMiniFontByteCount
+    );
+    if (status != HPEmu48LegacyStatusOK) {
+        return status;
+    }
+    for (size_t index = 0; index < HPEmu48LegacyMiniFontByteCount; ++index) {
+        rowBytes[index] &= 0x0F;
+    }
+
+    HPEmu48LegacyROMAddress objectLocation;
+    HPEmu48LegacyROMAddress glyphLocation;
+    status = hpemu48_legacy_resolve_rom_address(
+        HPEmu48MiniFontBankSelectAddress,
+        HPEmu48MiniFontObjectAddress,
+        &objectLocation
+    );
+    if (status != HPEmu48LegacyStatusOK) {
+        return status;
+    }
+    status = hpemu48_legacy_resolve_rom_address(
+        HPEmu48MiniFontBankSelectAddress,
+        glyphAddress,
+        &glyphLocation
+    );
+    if (status != HPEmu48LegacyStatusOK) {
+        return status;
+    }
+
+    memset(info, 0, sizeof(*info));
+    info->bankSelectAddress = HPEmu48MiniFontBankSelectAddress;
+    info->objectSaturnAddress = HPEmu48MiniFontObjectAddress;
+    info->glyphSaturnAddress = glyphAddress;
+    info->objectExpandedNibbleOffset = objectLocation.expandedNibbleOffset;
+    info->objectPackedByteOffset = objectLocation.packedByteOffset;
+    info->glyphExpandedNibbleOffset = glyphLocation.expandedNibbleOffset;
+    info->glyphPackedByteOffset = glyphLocation.packedByteOffset;
+    info->physicalBank = objectLocation.physicalBank;
+    info->objectPackedHighNibble = objectLocation.packedHighNibble;
+    info->glyphPackedHighNibble = glyphLocation.packedHighNibble;
+    info->height = HPEmu48LegacyMiniFontRowCount;
+    info->width = HPEmu48LegacyMiniFontWidth;
+    info->slotWidth = HPEmu48LegacyMiniFontWidth;
+    info->rowCount = HPEmu48LegacyMiniFontRowCount;
+    info->identifier = HPEmu48MiniFontIdentifier;
     return HPEmu48LegacyStatusOK;
 }

@@ -266,8 +266,8 @@ final class CalculatorControlHandler {
             return .object(["available": .bool(false)])
         }
 
-        // 1) 确定性字形匹配（FONT8）：零幻觉，优先返回。
-        let glyphText = HP50gGlyphMatcher.recognize(
+        // 1) 确定性字形匹配（header/menu MiniFont + 主显示区 FONT8）：零幻觉，优先返回。
+        let glyphText = HP50gGlyphMatcher.recognizeDisplay(
             pixels: pixels,
             width: Self.lcdWidth,
             height: Self.lcdHeight

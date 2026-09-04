@@ -206,7 +206,7 @@ struct CalculatorControlServiceTests {
     @Test func readDisplayTextUsesGlyphMatching() {
         let host = FakeControlHost()
         var pixels = [UInt8](repeating: 0, count: 131 * 80)
-        // 在 (0,16) 放置 FONT8 '7'，应被确定性字形匹配命中。
+        // 在主显示区 (0,16) 放置 FONT8 '7'，应被确定性字形匹配命中。
         let glyph = HP50gSystemFontData.glyphs[8]![0x37]
         for row in 0..<8 {
             let byte = glyph[row]

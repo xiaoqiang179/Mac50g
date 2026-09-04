@@ -6213,3 +6213,35 @@ macOS keyCode：
 - 首版只读栈/编辑行；header 状态行与菜单软标签使用未提取的小号字体，FONT6/7/8 不匹配，
   暂不读（header 偶有 2 像素 `¨` 误报）。
 - FONT6/7 已入数据表但匹配默认关闭，待按显示状态分区后再启用；EQW 大字库仍未提取。
+
+## 2026-09-05 — 记录 0173 — 提取并接入 header Type 27 MiniFont
+
+调查：
+
+- 更正记录 0172 的范围判断：header 并非未知字库，而是记录 0172 已定位、但当时只写入
+  调查文档而未导出的 Type 27 MiniFont。真实 ROM LCD dump 在 y=2、y=8 按 4 像素槽宽
+  与其逐位匹配，确定性解出 `RAD XYZ HEX R= 'X'` 与 `{HOME}`。
+- Type 27 对象位于 `Bank_FF=0x00006` 的物理 bank 3；对象 Saturn `0x40731`、展开偏移
+  `0x0C0731`、packed `0x060398 high`，字模 Saturn `0x4073D`、展开 `0x0C073D`、packed
+  `0x06039E high`。对象头 12 nibbles，随后为 256×6 nibbles；每 nibble 是 4 像素宽的
+  一行，bit 0 为最左像素，字符码直接作为槽号。
+
+实现：
+
+- 新增 `hpemu48_legacy_extract_hp50g_minifont` C ABI，复用现有 Q bank 地址解析和 ROM nibble
+  复制，校验 `DOMINIFONT=0x026FE`、size `0x00607` 与 ID，再导出 256×6 行字节和完整位置。
+- `HP50gFontExtractor` 输出格式升至 v2，可一次生成 JSON 与 Swift；JSON 新增
+  `miniFontLayout`/`miniFont`，`HP50gSystemFontData.miniGlyphs` 内嵌全部 256 个 4×6 字形。
+- `HP50gGlyphMatcher` 新增 header 分区匹配：header 区（默认前 16 行）只匹配 Type 27，
+  主显示区继续匹配 SYSTEM FONT8；菜单区先检测底部反相黑底块并验证顶边框横跨整屏，
+  再局部反相匹配 Type 27。`read_display_text` 现可同时返回 header、主显示和标准菜单文本。
+
+验证：
+
+- `LegacySystemFontTests` 新增 Type 27 全量提取、精确地址、损坏 prolog 与小缓冲覆盖；
+  `HP50gGlyphMatcherTests` 新增合成 header、真实 ROM header 固定像素以及 header/主显示区
+  合并识别测试。
+- 真实像素回归期望为 `RAD XYZ HEX R= 'X'\n{HOME}`，逐位精确匹配通过；菜单反色小字仍
+  逐位解出 `EDIT VIEW RCL STO► PURGE CLEAR`；另验证缺少完整边框时不得误报。非标准菜单
+  外观和第六行非空字符的裁剪行为仍未声称覆盖，EQW 大号比例/复合字库仍不在本任务范围。
+- 全量 365 项 XCTest 与 30 项 Swift Testing 通过，0 失败。
