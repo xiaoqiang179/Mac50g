@@ -6413,3 +6413,15 @@ macOS keyCode：
 
 - 端到端运行（网页/命令行真正驱动计算器 + DeepSeek）需 app 运行与 API 密钥，留待
   用户确认后执行。
+
+## 2026-09-05 — 记录 0181 — agent 系统提示补充关机唤醒指引
+
+实现：
+
+- `tools/packages/mac50g-agent/src/system-prompt.ts` 硬约束新增一条：先调用
+  `get_status`，若 `shutdown=true`（计算器关机）先 `press_keys` 按 `on` 唤醒再输入，
+  避免冷机首跑卡在关机态。
+
+验证：
+
+- `pnpm --filter @mac50g/agent build` 与 `test`（7 项）通过。
