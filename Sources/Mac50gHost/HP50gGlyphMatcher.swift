@@ -321,6 +321,29 @@ public enum HP50gGlyphMatcher {
         renderText(from: matches(pixels: pixels, width: width, height: height))
     }
 
+    /// 跨区域去重：同位置命中多个字号时保留更高的字形，避免边界重复。
+    private static func dedupeAcrossRegions(
+        _ matches: [HP50gGlyphMatch]
+    ) -> [HP50gGlyphMatch] {
+        let sorted = matches.sorted {
+            $0.row != $1.row ? $0.row < $1.row :
+                ($0.column != $1.column ? $0.column < $1.column : $0.height > $1.height)
+        }
+        var kept: [HP50gGlyphMatch] = []
+        for candidate in sorted {
+            let overlaps = kept.contains {
+                candidate.column < $0.column + $0.width &&
+                    $0.column < candidate.column + candidate.width &&
+                    candidate.row < $0.row + $0.height &&
+                    $0.row < candidate.row + candidate.height
+            }
+            if !overlaps {
+                kept.append(candidate)
+            }
+        }
+        return kept
+    }
+
     /// 整屏文本：header + 主区 + 菜单。`headerLines` 为 header 区域行数。
     public static func recognizeDisplay(
         pixels: [UInt8],
@@ -337,6 +360,11 @@ public enum HP50gGlyphMatcher {
             pixels: pixels, width: width, height: height,
             inverted: false, rowRange: 0..<headerEnd))
         if mainEnd > headerEnd {
+            // 主显示区既可能是栈（SYSTEM FONT8）也可能是对话框（MiniFont），
+            // 两种字号都尝试，命中各自区域即可互补。
+            all.append(contentsOf: miniFontMatches(
+                pixels: pixels, width: width, height: height,
+                inverted: false, rowRange: headerEnd..<mainEnd))
             all.append(contentsOf: systemFontMatches(
                 pixels: pixels, width: width, height: height,
                 fontHeights: [8], rowRange: headerEnd..<mainEnd))
@@ -346,6 +374,6 @@ public enum HP50gGlyphMatcher {
                 pixels: pixels, width: width, height: height,
                 inverted: true, rowRange: menuTop..<height))
         }
-        return renderText(from: all)
+        return renderText(from: dedupeAcrossRegions(all))
     }
 }
