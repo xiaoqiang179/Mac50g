@@ -6089,3 +6089,25 @@ macOS keyCode：
 
 - OCR 结果由系统 Vision 决定，具体点阵小字的识别精度仍需真实 LCD dump 端到端验收；
   `read_stack` 数值/文本解码与真实 ROM 按键验收仍待后续。
+
+## 2026-09-04 — 记录 0170 — 新增 AI 控制接口命令行客户端
+
+实现：
+
+- 新增 `script/mac50g-control`（Python 3，仅标准库）：经 0600 Unix domain socket 以
+  JSON-RPC 2.0 调用运行中 app 的七个白名单工具，提供 capabilities/status/keys/
+  display/display-text/stack/cancel/call 子命令，支持 `--socket`/`--timeout` 与
+  `display --png PATH` 导出截图。
+- 客户端显式半关闭写端并带默认 30s 超时；socket 不存在或等待超时时给出明确错误。
+
+验证：
+
+- `--help` 通过；socket 不存在时按预期报“无法连接…请确认 app 正在运行”。
+- 对运行中 app 实测 `capabilities` 往返成功（返回机型/51 键/工具表）；`display-text`
+  与 `display --png` 因运行中 app 为旧构建（6 工具、无 read_display_text/pngBase64）
+  未能端到端验证，需重建并重启 app 后再验收。
+
+范围与下一步：
+
+- 该工具是 AI/MCP POC 的本机客户端；TypeScript MCP 桥接与云模型转发仍属外部进程。
+- 真实 ROM 端到端 OCR 精度验收留待 app 重建后执行。

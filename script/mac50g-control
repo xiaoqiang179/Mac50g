@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+# Mac50g AI 控制接口的本地命令行客户端。经 Unix domain socket 以 JSON-RPC 2.0
+# 调用运行中 app 暴露的七个白名单工具（get_capabilities / get_status / press_keys /
+# read_display / read_display_text / read_stack / cancel）。仅依赖 Python 标准库。
+#
+# 用法示例：
+#   script/mac50g-control capabilities
+#   script/mac50g-control display-text
+#   script/mac50g-control display --png /tmp/screen.png
+#   script/mac50g-control keys one enter two add --interval 120 --hold 60
+#   script/mac50g-control stack --level 1
+#   script/mac50g-control call '{"method":"get_status"}'
+#
+# socket 路径可用 --socket 或环境变量 MAC50G_CONTROL_SOCKET 覆盖。
+
+import argparse
+import base64
+import json
+import os
+import socket
+import sys
+
+DEFAULT_SOCKET = os.path.join(
+    os.path.expanduser("~"),
+    "Library",
+    "Application Support",
+    "com.sunyongqiang.Mac50g",
+    "control.sock",
+)
+
+
+def rpc(
+    socket_path: str,
+    method: str,
+    params: dict | None = None,
+    timeout: float = 30.0,
+) -> dict:
+    request = {"jsonrpc": "2.0", "id": 1, "method": method}
+    if params is not None:
+        request["params"] = params
+
+    client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        client.settimeout(timeout)
+        client.connect(socket_path)
+    except OSError as exc:
+        raise SystemExit(
+            f"无法连接 {socket_path}：{exc.strerror or exc}\n"
+            "请确认 Mac50g app 正在运行。"
+        ) from exc
+
+    with client:
+        client.sendall((json.dumps(request) + "\n").encode("utf-8"))
+        client.shutdown(socket.SHUT_WR)
+        chunks = []
+        while True:
+            try:
+                chunk = client.recv(4096)
+            except socket.timeout as exc:
+                raise SystemExit(
+                    f"等待响应超时（{timeout}s）；若为长按键序列，请用 --timeout 调大。"
+                ) from exc
+            if not chunk:
+                break
+            chunks.append(chunk)
+
+    try:
+        return json.loads(b"".join(chunks).decode("utf-8"))
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"响应不是合法 JSON：{exc}") from exc
+
+
+def require_result(response: dict) -> dict:
+    if response.get("error") is not None:
+        raise SystemExit(f"RPC 错误：{response['error']}")
+    result = response.get("result")
+    if not isinstance(result, dict):
+        raise SystemExit(f"响应缺少 result：{response}")
+    return result
+
+
+def cmd_capabilities(args: argparse.Namespace, socket_path: str) -> None:
+    response = rpc(socket_path, "get_capabilities", timeout=args.timeout)
+    print(json.dumps(response, indent=2, ensure_ascii=False))
+
+
+def cmd_status(args: argparse.Namespace, socket_path: str) -> None:
+    response = rpc(socket_path, "get_status", timeout=args.timeout)
+    print(json.dumps(response, indent=2, ensure_ascii=False))
+
+
+def cmd_keys(args: argparse.Namespace, socket_path: str) -> None:
+    params = {
+        "keys": args.keys,
+        "intervalMs": args.interval,
+        "holdMs": args.hold,
+    }
+    response = rpc(socket_path, "press_keys", params, timeout=args.timeout)
+    result = require_result(response)
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+
+
+def cmd_display(args: argparse.Namespace, socket_path: str) -> None:
+    response = rpc(socket_path, "read_display", timeout=args.timeout)
+    result = require_result(response)
+    if args.png:
+        encoded = result.get("pngBase64")
+        if not encoded:
+            raise SystemExit("响应中没有 pngBase64（LCD 可能不可用）。")
+        with open(args.png, "wb") as handle:
+            handle.write(base64.b64decode(encoded))
+        print(f"已写入 {args.png}（{result.get('width')}x{result.get('height')}）")
+        return
+    summary = {key: result[key] for key in result if key != "pixelsBase64"}
+    summary["pixelsBase64Bytes"] = len(result.get("pixelsBase64", "")) * 3 // 4
+    print(json.dumps(summary, indent=2, ensure_ascii=False))
+
+
+def cmd_display_text(args: argparse.Namespace, socket_path: str) -> None:
+    response = rpc(socket_path, "read_display_text", timeout=args.timeout)
+    result = require_result(response)
+    if not result.get("available", False):
+        raise SystemExit(f"OCR 不可用：{result.get('error', '未知原因')}")
+    print(result.get("text", ""))
+    print(
+        f"-- averageConfidence={result.get('averageConfidence')}",
+        file=sys.stderr,
+    )
+
+
+def cmd_stack(args: argparse.Namespace, socket_path: str) -> None:
+    response = rpc(socket_path, "read_stack", {"level": args.level}, timeout=args.timeout)
+    result = require_result(response)
+    if not result.get("available", False):
+        raise SystemExit(
+            f"栈层不可用：status={result.get('status')}"
+        )
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+
+
+def cmd_cancel(args: argparse.Namespace, socket_path: str) -> None:
+    response = rpc(socket_path, "cancel", timeout=args.timeout)
+    print(json.dumps(response, indent=2, ensure_ascii=False))
+
+
+def cmd_call(args: argparse.Namespace, socket_path: str) -> None:
+    try:
+        request = json.loads(args.request)
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"请求不是合法 JSON：{exc}") from exc
+    method = request.get("method")
+    params = request.get("params")
+    response = rpc(socket_path, method, params, timeout=args.timeout)
+    print(json.dumps(response, indent=2, ensure_ascii=False))
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="mac50g-control",
+        description="调用运行中 Mac50g 的 AI 控制接口（JSON-RPC 2.0 / Unix socket）。",
+    )
+    parser.add_argument(
+        "--socket",
+        default=os.environ.get("MAC50G_CONTROL_SOCKET", DEFAULT_SOCKET),
+        help="socket 路径（默认 %(default)s）",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=30.0,
+        help="等待响应的超时秒数（默认 %(default)s）",
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    subparsers.add_parser("capabilities", help="get_capabilities：机型/LCD/按键/工具表")
+    subparsers.add_parser("status", help="get_status：ROM/关机/PC/cycles/栈深度")
+
+    keys = subparsers.add_parser("keys", help="press_keys：按键名序列")
+    keys.add_argument("keys", nargs="+", help="HP50gKey 键名（如 one enter two add）")
+    keys.add_argument("--interval", type=int, default=120, help="键间隔毫秒")
+    keys.add_argument("--hold", type=int, default=60, help="按键保持毫秒")
+
+    display = subparsers.add_parser("display", help="read_display：像素/文本位图/PNG 截图")
+    display.add_argument("--png", metavar="PATH", help="把 pngBase64 解码写入文件")
+
+    subparsers.add_parser("display-text", help="read_display_text：Vision OCR 文本")
+
+    stack = subparsers.add_parser("stack", help="read_stack：按层读取对象 nibbles")
+    stack.add_argument("--level", type=int, default=1, help="栈层级（1 起）")
+
+    subparsers.add_parser("cancel", help="cancel：释放 AI 按键")
+
+    call = subparsers.add_parser("call", help="直接发送任意 JSON 请求")
+    call.add_argument("request", help='JSON 请求，如 \'{"method":"get_status"}\'')
+
+    return parser
+
+
+def main() -> None:
+    args = build_parser().parse_args()
+    socket_path = os.path.expanduser(args.socket)
+    if args.command == "capabilities":
+        cmd_capabilities(args, socket_path)
+    elif args.command == "status":
+        cmd_status(args, socket_path)
+    elif args.command == "keys":
+        cmd_keys(args, socket_path)
+    elif args.command == "display":
+        cmd_display(args, socket_path)
+    elif args.command == "display-text":
+        cmd_display_text(args, socket_path)
+    elif args.command == "stack":
+        cmd_stack(args, socket_path)
+    elif args.command == "cancel":
+        cmd_cancel(args, socket_path)
+    elif args.command == "call":
+        cmd_call(args, socket_path)
+
+
+if __name__ == "__main__":
+    main()
