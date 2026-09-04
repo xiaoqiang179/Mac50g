@@ -6264,3 +6264,22 @@ macOS keyCode：
 
 - 仍有零星小字误报（如装饰线被识别为 `¯`/`.`），以及 MiniFont 个别窄字形（如小写 `i`）
   未命中导致 `Radians`/`operating` 缺 `i`；FONT6/7 栈字号与 EQW 大字库仍未接入。
+
+## 2026-09-05 — 记录 0175 — 规划 AI/MCP 桥接与 AI agent
+
+内容：
+
+- 新增 `docs/AI_MCP_AGENT_PLAN.md`：规划阶段 5 AI/MCP POC 尚未实现的两部分——
+  `mac50g-mcp`（TypeScript stdio MCP server，7 个白名单工具 1:1 映射）与
+  `mac50g-agent`（TypeScript 独立进程，可配置 Claude/OpenAI 的 LLM 工具循环 + 读回
+  验证回环）。代码进入本仓库 `tools/` pnpm workspace 子项目，仍属外部进程、不参与
+  SwiftPM 构建；宿主侧补充 `read_stack` 数值/文本解码为 v1 必做项。
+- 同步修订 `docs/PROJECT_PLAN.md`：阶段 5 POC 段落把「TypeScript MCP 桥接与云模型
+  转发…不在本仓库实现」改为「进入 `tools/` 子项目实现，仍属外部进程」，`read_stack`
+  数值/文本解码移入 POC 范围，并更新「最后更新」日期与「当前工作」第 29 项。
+
+范围与下一步：
+
+- 本次仅新增/修订中文项目文档，未修改源码，无需构建、测试或 `codegraph sync .`。
+- 后续按计划第 8 节切片推进：`tools/` 脚手架 → `mac50g-mcp` → 宿主侧 `read_stack`
+  解码 → `mac50g-agent` 回路 → 真实 ROM 端到端验收。
