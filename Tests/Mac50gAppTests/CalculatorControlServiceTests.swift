@@ -138,6 +138,26 @@ struct CalculatorControlServiceTests {
         #expect(object["pixelsBase64"] == .string(Data([1, 0, 1, 1]).base64EncodedString()))
     }
 
+    @Test func readDisplayReturnsTextBitmap() {
+        let host = FakeControlHost()
+        var pixels = [UInt8](repeating: 0, count: 131 * 80)
+        pixels[0] = 1
+        pixels[131] = 1
+        host.pixels = pixels
+        let handler = CalculatorControlHandler(host: host)
+        let response = handler.handle(request(method: "read_display"))
+
+        let object = objectValue(response.result ?? .null)
+        guard case .string(let bitmap)? = object["textBitmap"] else {
+            Issue.record("textBitmap must be a string")
+            return
+        }
+        let lines = bitmap.split(separator: "\n", omittingEmptySubsequences: true)
+        #expect(lines.count == 80)
+        #expect(lines[0] == "#" + String(repeating: ".", count: 130))
+        #expect(lines[1] == "#" + String(repeating: ".", count: 130))
+    }
+
     @Test func readStackReturnsLevelNibbles() {
         let host = FakeControlHost()
         host.depth = 2

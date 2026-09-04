@@ -62,6 +62,41 @@ public enum LCDFrameDump {
         return Data(body.utf8)
     }
 
+    /// Renders only the pixel grid as an ASCII text bitmap (`#` for on, `.` for
+    /// off), without the metadata header used by `.text`. Intended for text-only
+    /// consumers (e.g. a non-multimodal AI model) that need a side-effect-free
+    /// textual image of the LCD frame.
+    public static func textBitmap(
+        pixels: [UInt8],
+        width: Int,
+        height: Int
+    ) throws -> String {
+        guard width > 0, height > 0,
+              pixels.count == width * height else {
+            throw LCDFrameDumpError.invalidDimensions(
+                width: width,
+                height: height,
+                pixelCount: pixels.count
+            )
+        }
+        guard pixels.allSatisfy({ $0 <= 1 }) else {
+            throw LCDFrameDumpError.invalidPixelValue
+        }
+
+        var lines: [String] = []
+        lines.reserveCapacity(height)
+        appendRows(
+            pixels: pixels,
+            width: width,
+            height: height,
+            separator: "",
+            off: ".",
+            on: "#",
+            to: &lines
+        )
+        return lines.joined(separator: "\n") + "\n"
+    }
+
     private static func text(
         pixels: [UInt8],
         width: Int,
