@@ -16,3 +16,6 @@ DerivedData/
 /reference/*.pdf
 
 /sd/
+
+# Node/TypeScript toolchain（tools/ 外部进程）。
+node_modules/
