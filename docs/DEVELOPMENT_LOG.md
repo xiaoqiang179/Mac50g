@@ -6283,3 +6283,24 @@ macOS keyCode：
 - 本次仅新增/修订中文项目文档，未修改源码，无需构建、测试或 `codegraph sync .`。
 - 后续按计划第 8 节切片推进：`tools/` 脚手架 → `mac50g-mcp` → 宿主侧 `read_stack`
   解码 → `mac50g-agent` 回路 → 真实 ROM 端到端验收。
+
+## 2026-09-05 — 记录 0176 — 新增 tools pnpm workspace 与 shared socket 客户端
+
+实现：
+
+- 新增 `tools/` pnpm workspace（`pnpm-workspace.yaml`、根 `package.json`、
+  `tsconfig.base.json`），`.gitignore` 追加 `node_modules/`；`dist/` 由既有规则忽略。
+- 新增 `tools/packages/shared`（`@mac50g/shared`，ESM，零运行时依赖）：`types.ts`
+  提供默认 socket 路径、7 个工具名与 `HP50gKey.rawValue` 的 51 个权威键名常量；
+  `socket-client.ts` 提供经 Unix domain socket 调用宿主 JSON-RPC 2.0 的
+  `ControlSocketClient`（每次请求建连并半关闭写端，与 `script/mac50g-control` 一致）。
+
+验证：
+
+- `pnpm install`、`pnpm test`（3 项 node:test，经临时 Unix socket 模拟服务验证
+  result 解析、JSON-RPC error 拒绝与 socket 不存在拒绝）与 `pnpm typecheck` 均通过。
+
+范围与下一步：
+
+- 本片只落地 workspace 与 shared 客户端；`mac50g-mcp`（stdio MCP server + 7 工具映射）
+  与 `mac50g-agent` 尚未实现，按计划第 8 节后续切片推进。
