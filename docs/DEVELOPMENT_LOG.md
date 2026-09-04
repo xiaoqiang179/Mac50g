@@ -5970,3 +5970,32 @@ macOS keyCode：
 - 本切片只迁移纯查询容量的 `RPL_ObjectSize`；`RPL_SkipOb`、`RPL_Depth`、`RPL_Pick`、
   `RPL_Replace`、`RPL_Push` 依赖核心地址与活动栈，需另建机器上下文 ABI 后逐项迁移，
   不在本提交混入。
+
+## 2026-09-04 — 记录 0165 — 只读 RPL 栈深度与按层对象读取 C ABI
+
+实现：
+
+- 阶段 5B 第 1 项第二切片：把 Emu48 `RPL.C` 的 `RPL_Depth` 与 `RPL_Pick` 迁移为只读
+  C ABI `hpemu48_legacy_rpl_depth` / `hpemu48_legacy_rpl_pick`；前者返回栈深度，后者
+  按 1-based 层号把对象复制进有界缓冲，均不公开核心地址。
+- 新增 `hpemu48_legacy_is_rom_loaded` 谓词（`gROM`/`gROMNibbleCount`），供 RPL 读取与
+  后续控制接口复用；补齐 Q 型 `EDITLINE=0x806FD` 系统指针常量。
+- 新增核心内存对象遍历 `hpemu48_rpl_core_object_size`（经 `Npeek` 按地址走对象），复用
+  `RPL_ObjectSize` 的对象类语义，加 0x100000 nibble 硬上限与 256 深度限制，防止损坏
+  栈指针失控；`RPL_Pick` 先量尺寸，超容量返回 `BufferTooSmall` 且不改写缓冲，再一次性
+  复制。
+- 栈指针不一致（`EDITLINE < DSKTOP` 或跨度 < 5）返回 `MalformedObject`；level 为 0 或
+  超出深度返回 `InvalidArgument`；无 ROM 返回 `ROMNotLoaded`。
+
+验证：
+
+- `LegacyRPLTests` 新增 7 项：深度随 DSKTOP/EDITLINE 变化、栈指针不一致拒绝、按层复制
+  level1/level2、BufferTooSmall 报告所需尺寸且不改缓冲、level/参数校验、核心内存中复合
+  对象（list）遍历；该类 31 项全部通过。
+- 当前工作区全量测试通过；`codegraph sync .` 与 Git 差异检查完成。
+
+范围与下一步：
+
+- 本切片仍是只读，不写栈、不分配对象；`RPL_Replace`/`RPL_Push`（写指针）与 `RPL_SkipOb`
+  后续再迁移。下一片是暴露 get_status/press_keys/read_display/read_stack/cancel 的
+  JSON-RPC 本机控制接口。

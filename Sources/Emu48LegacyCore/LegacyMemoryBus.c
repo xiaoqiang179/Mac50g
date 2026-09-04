@@ -327,6 +327,10 @@ void hpemu48_legacy_unload_rom(void) {
     hpemu48_legacy_probe_reset();
 }
 
+uint8_t hpemu48_legacy_is_rom_loaded(void) {
+    return (gROM != NULL && gROMNibbleCount != 0) ? 1 : 0;
+}
+
 /* ---- Versioned block snapshot (v3) ---- */
 
 static void hpemu48_write_block_header(
