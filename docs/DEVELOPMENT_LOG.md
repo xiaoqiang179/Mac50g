@@ -6357,3 +6357,32 @@ macOS keyCode：
 
 - 本片完成 `read_stack` 数值/文本解码；`mac50g-agent`（LLM 工具循环 + 验证回环）尚未
   实现，按计划第 8 节后续切片推进。
+
+## 2026-09-05 — 记录 0179 — 新增 mac50g-agent 与 LLM 工具循环验证回环
+
+实现（对应计划第 8 节切片 5–7）：
+
+- 新增 `tools/packages/mac50g-agent`（`@mac50g/agent`，依赖 `@mac50g/shared` +
+  `@modelcontextprotocol/sdk` + `@anthropic-ai/sdk@0.123` + `openai@7.10`）。
+- `providers/provider.ts` 定义 `LLMProvider` 抽象与 `ConversationMessage`/`ToolCall`
+  中性消息模型；`claude.ts`/`openai.ts` 实现 Claude（messages + tool_use）与 OpenAI
+  （chat + function calling），并提供可测试的 `toAnthropicTools`/`toOpenAITools` 转换。
+- `mcp-client.ts` 以 MCP 客户端（`Client` + `StdioClientTransport`）拉起 mac50g-mcp，
+  工具调用结果自动解析为 JSON；`system-prompt.ts` 注入权威键名、RPN 硬约束与示例。
+- `agent.ts` 实现 LLM 工具循环：启动取工具表/键名 → 逐轮执行工具调用并回填 →
+  结束时读回；`verify.ts` 做 settle 等待后读 `read_display_text`/`read_stack` 形成
+  证据与 `verified` 标志，并聚合 `press_keys` 的按键序列。安全护栏：最大迭代轮数、
+  稳定等待、退出时关闭 MCP；密钥只读环境变量（`ANTHROPIC_API_KEY`/`OPENAI_API_KEY`）。
+- `index.ts` 提供 CLI（`--provider`/`--socket`/`--server`/`--settle-ms`/
+  `--max-iterations`），附 README。
+
+验证：
+
+- `pnpm build` 与 `pnpm test` 通过：workspace 共 17 项（shared 3 + mcp 8 + agent 6），
+  覆盖工具模式转换、系统提示词、按键聚合、工具循环读回证据与最大迭代抛错（用
+  `FakeLLMProvider`/`FakeMCP` 确定性验证，不依赖 API 密钥）。
+
+范围与下一步：
+
+- 本片完成 agent 回路；剩余计划切片 8——MCP 工具对运行中宿主做真实 socket 冒烟 +
+  真实 ROM 端到端验收（需 app 运行与 API 密钥）——仍待执行。
