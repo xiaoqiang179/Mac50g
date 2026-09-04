@@ -6038,3 +6038,27 @@ macOS keyCode：
 - 更新计划“最后更新”日期至 2026-09-04，并把 POC 宿主侧已完成状态与“当前工作”第 29
   项、开发日志记录 0166 相互衔接。
 - 本记录仅修改中文项目文档，未修改源码；无需运行构建、测试或 `codegraph sync .`。
+
+## 2026-09-04 — 记录 0168 — 为 AI 控制接口补充 LCD 文本位图
+
+实现：
+
+- 在 `LCDFrameDump` 新增 `textBitmap(pixels:width:height:)`：只输出 `#`/`.` 的
+  纯网格文本（无 `.text` 的元数据头），复用既有行列渲染与尺寸/像素值校验，保持
+  无副作用。
+- `CalculatorControlService` 的 `read_display` 在返回 `pixelsBase64` 的同时新增
+  `textBitmap` 字段，使非多模态模型无需理解二进制像素即可读取屏幕内容；网格渲染
+  失败时省略该字段，不破坏原有像素响应。
+
+验证：
+
+- `LCDFrameDumpTests` 新增 `testEncodesTextBitmapWithoutMetadata`（3×2 网格精确
+  输出）与 `testTextBitmapRejectsMismatchedDimensions`。
+- `CalculatorControlServiceTests` 新增 `readDisplayReturnsTextBitmap`：以 131×80
+  全量缓冲验证返回 80 行、首两行前缀正确；既有 `readDisplayReturnsBase64Pixels`
+  保持通过。
+
+范围与下一步：
+
+- 本次只补文本位图；`read_stack` 的数值/文本解码、真实 ROM 端到端按键验收以及面向
+  多模态模型的 PNG 渲染仍留待后续。白名单工具数量不变，仍为六个。

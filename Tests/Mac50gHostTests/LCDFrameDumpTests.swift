@@ -32,6 +32,30 @@ final class LCDFrameDumpTests: XCTestCase {
         )
     }
 
+    func testEncodesTextBitmapWithoutMetadata() throws {
+        let bitmap = try LCDFrameDump.textBitmap(
+            pixels: [0, 1, 1, 0, 1, 0],
+            width: 3,
+            height: 2
+        )
+        XCTAssertEqual(bitmap, ".##\n.#.\n")
+    }
+
+    func testTextBitmapRejectsMismatchedDimensions() {
+        XCTAssertThrowsError(
+            try LCDFrameDump.textBitmap(
+                pixels: [0, 1, 0],
+                width: 2,
+                height: 2
+            )
+        ) { error in
+            XCTAssertEqual(
+                error as? LCDFrameDumpError,
+                .invalidDimensions(width: 2, height: 2, pixelCount: 3)
+            )
+        }
+    }
+
     func testEncodesPortableBitmap() throws {
         let data = try LCDFrameDump.encode(
             pixels: [0, 1, 1, 0],

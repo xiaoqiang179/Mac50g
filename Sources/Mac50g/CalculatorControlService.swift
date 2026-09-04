@@ -215,12 +215,20 @@ final class CalculatorControlHandler {
         guard let pixels = host.copyLCDPixels() else {
             return .object(["available": .bool(false)])
         }
-        return .object([
+        var result: [String: ControlJSONValue] = [
             "available": .bool(true),
             "width": .number(Double(Self.lcdWidth)),
             "height": .number(Double(Self.lcdHeight)),
             "pixelsBase64": .string(Data(pixels).base64EncodedString())
-        ])
+        ]
+        if let bitmap = try? LCDFrameDump.textBitmap(
+            pixels: pixels,
+            width: Self.lcdWidth,
+            height: Self.lcdHeight
+        ) {
+            result["textBitmap"] = .string(bitmap)
+        }
+        return .object(result)
     }
 
     private func readStack(
