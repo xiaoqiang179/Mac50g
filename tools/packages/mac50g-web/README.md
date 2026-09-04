@@ -1,0 +1,41 @@
+# mac50g-web
+
+`mac50g-agent` 的网页前端，基于 [ai-elements-vue](https://www.ai-elements-vue.com)
+（Vue 3 + Vite + Tailwind CSS 4 + shadcn-vue）构建，提供 AI 计算器控制对话界面。
+
+## 功能
+
+- 对话式输入计算意图，AI 通过按键驱动真实 HP 50g ROM 计算；
+- 以可展开的「工具卡片」逐步展示 `press_keys` / `read_display_text` /
+  `read_stack` 等工具调用与结果；
+- 最终答案附带屏幕文字与栈层解码，并显示 `已由计算器验证` 标记；
+- 供应商/模型/API Key/Base URL 可在界面内覆盖。
+
+## 构建
+
+```bash
+cd tools
+pnpm install
+pnpm --filter @mac50g/web build   # 输出到 dist/
+```
+
+构建产物由 `mac50g-agent` 的网页服务（`node packages/mac50g-agent/dist/src/index.js
+--web`）静态托管，`/api/run` 以 SSE 流式返回运行进度。
+
+## 目录
+
+```text
+src/
+  App.vue                  # 对话界面主组件
+  components/
+    ai-elements/           # ai-elements-vue 组件（conversation/message/prompt-input/tool/loader/suggestion）
+    ui/                    # shadcn-vue 基础组件（button/collapsible/input-group/input/textarea）
+    ToolCallCard.vue       # 工具调用卡片
+  lib/utils.ts             # cn() 工具
+  stream.ts                # SSE 客户端
+  tool-summary.ts          # 工具调用结果摘要
+  types.ts                 # 前后端共享事件/状态类型
+```
+
+> 组件源码由 `ai-elements-vue` 与 shadcn-vue 官方 registry 落盘生成，属于可定制的
+> 项目内代码，后续可在不脱离本仓库的前提下微调。

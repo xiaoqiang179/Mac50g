@@ -6425,3 +6425,53 @@ macOS keyCode：
 验证：
 
 - `pnpm --filter @mac50g/agent build` 与 `test`（7 项）通过。
+
+## 2026-09-05 — 记录 0182 — mac50g-agent 网页界面改用 ai-elements-vue
+
+目的：
+
+- 用 [ai-elements-vue](https://www.ai-elements-vue.com)（Vue 3 + Vite + Tailwind
+  CSS 4 + shadcn-vue）重写 agent 的网页界面，替换原先 `web.ts` 里写死的单页 HTML，
+  提供对话式 AI 计算器控制界面。
+
+修改文件：
+
+- 新增 `tools/packages/mac50g-web/`（`@mac50g/web`）：Vite + Vue 3 + Tailwind 4 +
+  shadcn-vue 骨架（`package.json`、`vite.config.ts`、`tsconfig.json`、
+  `components.json`、`src/style.css`、`src/lib/utils.ts`），以及由官方 registry
+  落盘的 ai-elements-vue 组件（conversation / message / prompt-input / tool /
+  loader / suggestion）与 shadcn-vue 基础组件（button / collapsible / input-group /
+  input / textarea）。
+- 新增 `src/App.vue`、`src/components/ToolCallCard.vue`、`src/stream.ts`、
+  `src/tool-summary.ts`、`src/types.ts`、`src/types/ai.d.ts`（最小 `ai` 类型垫片，
+  不接入 Vercel AI SDK 运行时）。
+- 新增 `tools/packages/mac50g-agent/src/events.ts`：定义 `AgentEvent` 进度事件。
+- 修改 `agent.ts`：`runAgent` 增加可选 `onEvent` 回调，逐步发布状态、工具调用、
+  读回、答案与证据；`verify.ts` 的 `readBack` 通过 `onEvent` 把「读取屏幕/读取栈」
+  暴露为工具事件。
+- 修改 `web.ts`：`GET` 静态托管 `mac50g-web/dist`，`POST /api/run` 改为 SSE 流式
+  返回，客户端断开时中止运行。
+- 修改 `index.ts`：新增 `defaultWebDist()` 与 `MAC50G_WEB_DIST` 环境覆盖。
+- 修改 `mac50g-agent/README.md`，新增 `mac50g-web/README.md`。
+
+行为变化：
+
+- 网页界面由「单次 POST 返回 JSON」升级为「SSE 流式对话」：运行中逐步渲染工具卡片
+  （注入按键 / 读取屏幕 / 读取栈），最终答案附屏幕文字与栈层解码，并显示
+  「已由计算器验证」标记。
+- 命令行模式保持不变：`runAgent` 不带 `onEvent` 时行为与原来一致。
+
+验证：
+
+- `pnpm install`、`pnpm -r build`、`pnpm -r typecheck`、`pnpm -r test` 全部通过；
+  workspace 共 18 项测试（shared 3 + mcp 8 + agent 7），agent/mcp 测试 0 失败。
+- mac50g-web `vite build` 与 `vue-tsc --noEmit` 通过（2515 模块）。
+- 网页服务冒烟：`GET /` 返回新前端 `index.html`，CSS 资产 200；`POST /api/run` 对
+  缺字段返回 400 JSON；启动日志打印访问地址。
+
+范围与下一步：
+
+- 端到端（真实 ROM 计算 + DeepSeek/OpenAI/Claude + SSE 逐事件渲染）需 app 运行与
+  API 密钥，留待用户确认后执行。
+- 读回目前仍用固定 settle 等待（宿主无「LCD 已更新」信号），属 POC 级；后续可接
+  `AI_MCP_AGENT_PLAN.md` §7.2 的 idle 信号替换固定 sleep。
