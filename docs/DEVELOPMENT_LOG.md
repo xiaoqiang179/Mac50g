@@ -5999,3 +5999,33 @@ macOS keyCode：
 - 本切片仍是只读，不写栈、不分配对象；`RPL_Replace`/`RPL_Push`（写指针）与 `RPL_SkipOb`
   后续再迁移。下一片是暴露 get_status/press_keys/read_display/read_stack/cancel 的
   JSON-RPC 本机控制接口。
+
+## 2026-09-04 — 记录 0166 — 暴露 JSON-RPC 本机控制接口
+
+实现：
+
+- 面向 AI POC 落地宿主侧控制协议：新增 `CalculatorControlService.swift`，包含 JSON-RPC 2.0
+  编解码（`ControlJSONValue`/`ControlRequest`/`ControlResponse`）、白名单工具处理器
+  `CalculatorControlHandler` 与 0600 权限、换行分隔请求/响应的 Unix domain socket 服务
+  `CalculatorControlService`。
+- 六个白名单工具：`get_capabilities`（机型/LCD 尺寸/51 键/工具表）、`get_status`（ROM 载入、
+  关机、PC、cycles、栈深度）、`press_keys`（键名序列 + interval/hold，未知键拒绝）、
+  `read_display`（131×80 像素 base64）、`read_stack`（按层对象 nibbles base64）与 `cancel`；
+  均只调用宿主，不开放内存/文件/核心全局状态。
+- `EmulatorSession` 增加 worker 支撑的非隔离只读访问器（`isROMLoaded`/`copyControlState`/
+  `copyLCDPixels`/`readStackDepth`/`readStackLevel`），并把 `enqueueKeyTap`/`cancelKeyboardInput`
+  标记非隔离，使任意队列可安全调用；`Emu48Worker` 增加对应 `queue.sync` 查询。`AppDelegate`
+  启动时在 Application Support 下的 0600 Unix socket 监听，退出时停止。
+
+验证：
+
+- `CalculatorControlServiceTests` 9 项通过：能力表、状态、按键接受/拒绝与非法参数、LCD/栈
+  base64、cancel、未知方法 -32601，以及真实 Unix socket 换行分隔 JSON 往返。
+- 当前工作区全量 339 项 XCTest 与 24 项 Swift Testing 通过，0 失败；`codegraph sync .` 与
+  Git 差异检查完成。
+
+范围与下一步：
+
+- 本接口是控制协议的宿主侧；TypeScript MCP 桥接与云模型转发仍属外部进程。`read_stack`
+  目前返回原始 nibbles，数值/文本解码与真实 ROM 端到端按键验收留待集成；`press_keys` 不
+  阻塞等待单个 tap 结果。阶段 5B 的 `RPL_Replace`/`RPL_Push` 与剪贴板仍在后续。

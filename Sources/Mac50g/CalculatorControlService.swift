@@ -1,0 +1,436 @@
+import Emu48LegacyCore
+import Foundation
+import Mac50gHost
+
+// 面向外部进程（如 AI/MCP agent）的 JSON-RPC 2.0 本机控制接口。请求与响应均为
+// 换行分隔的 JSON，经 Unix domain socket 传输。只暴露白名单工具，不开放内存、
+// 文件或核心全局状态。
+
+enum ControlJSONValue: Codable, Equatable, Sendable {
+    case string(String)
+    case number(Double)
+    case bool(Bool)
+    case null
+    case array([ControlJSONValue])
+    case object([String: ControlJSONValue])
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if container.decodeNil() { self = .null; return }
+        if let value = try? container.decode(Bool.self) { self = .bool(value); return }
+        if let value = try? container.decode(Double.self) { self = .number(value); return }
+        if let value = try? container.decode(String.self) { self = .string(value); return }
+        if let value = try? container.decode([ControlJSONValue].self) { self = .array(value); return }
+        if let value = try? container.decode([String: ControlJSONValue].self) { self = .object(value); return }
+        throw DecodingError.dataCorruptedError(
+            in: container, debugDescription: "unsupported JSON value")
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .string(let value): try container.encode(value)
+        case .number(let value): try container.encode(value)
+        case .bool(let value): try container.encode(value)
+        case .null: try container.encodeNil()
+        case .array(let value): try container.encode(value)
+        case .object(let value): try container.encode(value)
+        }
+    }
+}
+
+struct ControlRequest: Decodable, Sendable {
+    let jsonrpc: String
+    let id: Int?
+    let method: String
+    let params: [String: ControlJSONValue]?
+}
+
+struct ControlErrorObject: Codable, Sendable {
+    let code: Int
+    let message: String
+}
+
+struct ControlResponse: Codable, Sendable {
+    let jsonrpc: String
+    let id: Int?
+    let result: ControlJSONValue?
+    let error: ControlErrorObject?
+}
+
+struct ControlRequestError: Error {
+    let code: Int
+    let message: String
+
+    static func invalidParams(_ message: String) -> ControlRequestError {
+        ControlRequestError(code: -32602, message: message)
+    }
+
+    static func methodNotFound(_ method: String) -> ControlRequestError {
+        ControlRequestError(code: -32601, message: "unknown method \(method)")
+    }
+
+    static func internalError(_ message: String) -> ControlRequestError {
+        ControlRequestError(code: -32603, message: message)
+    }
+}
+
+/// 线程安全的计算器控制宿主。EmulatorSession 直接满足该协议；控制处理器可在
+/// 任意队列调用这些方法。
+protocol CalculatorControlHost: AnyObject {
+    func isROMLoaded() -> Bool
+    func copyControlState() -> HPEmu48LegacyProbeState
+    func copyLCDPixels() -> [UInt8]?
+    func readStackDepth() -> (HPEmu48LegacyStatus, UInt32)
+    func readStackLevel(
+        _ level: UInt32,
+        capacity: Int
+    ) -> (HPEmu48LegacyStatus, [UInt8])
+    func enqueueKeyTap(_ key: HP50gKey, holdMilliseconds: UInt64) -> UInt64
+    func cancelKeyboardInput()
+}
+
+extension EmulatorSession: CalculatorControlHost {}
+
+/// 把 JSON-RPC 请求转换成宿主调用并组装结果。纯逻辑、可独立测试。
+final class CalculatorControlHandler {
+    private static let lcdWidth = HPEmu48LegacyLCDWidth
+    private static let lcdHeight = HPEmu48LegacyLCDHeight
+    private static let maximumKeysPerRequest = 256
+    private static let maximumIntervalMilliseconds: UInt64 = 5_000
+    private static let maximumHoldMilliseconds: UInt64 = 2_000
+    private static let maximumObjectNibbles = 0x100000
+
+    private let host: CalculatorControlHost
+    private let keyByName: [String: HP50gKey]
+    private let keyNameList: [String]
+
+    init(host: CalculatorControlHost) {
+        self.host = host
+        var mapping: [String: HP50gKey] = [:]
+        for key in HP50gKey.allCases {
+            mapping[key.rawValue] = key
+        }
+        keyByName = mapping
+        keyNameList = HP50gKey.allCases.map(\.rawValue)
+    }
+
+    func handle(_ request: ControlRequest) -> ControlResponse {
+        do {
+            let result = try dispatch(
+                method: request.method,
+                params: request.params ?? [:]
+            )
+            return ControlResponse(
+                jsonrpc: "2.0", id: request.id, result: result, error: nil)
+        } catch let error as ControlRequestError {
+            return ControlResponse(
+                jsonrpc: "2.0", id: request.id, result: nil,
+                error: ControlErrorObject(code: error.code, message: error.message))
+        } catch {
+            return ControlResponse(
+                jsonrpc: "2.0", id: request.id, result: nil,
+                error: ControlErrorObject(
+                    code: -32603, message: error.localizedDescription))
+        }
+    }
+
+    private func dispatch(
+        method: String,
+        params: [String: ControlJSONValue]
+    ) throws -> ControlJSONValue {
+        switch method {
+        case "get_capabilities": return getCapabilities()
+        case "get_status": return try getStatus()
+        case "press_keys": return try pressKeys(params)
+        case "read_display": return readDisplay()
+        case "read_stack": return try readStack(params)
+        case "cancel":
+            host.cancelKeyboardInput()
+            return .object(["ok": .bool(true)])
+        default:
+            throw ControlRequestError.methodNotFound(method)
+        }
+    }
+
+    private func getCapabilities() -> ControlJSONValue {
+        .object([
+            "model": .string("HP50g"),
+            "lcdWidth": .number(Double(Self.lcdWidth)),
+            "lcdHeight": .number(Double(Self.lcdHeight)),
+            "keys": .array(keyNameList.map { .string($0) }),
+            "tools": .array([
+                "get_capabilities", "get_status", "press_keys",
+                "read_display", "read_stack", "cancel"
+            ].map { .string($0) })
+        ])
+    }
+
+    private func getStatus() throws -> ControlJSONValue {
+        let state = host.copyControlState()
+        let (depthStatus, depth) = host.readStackDepth()
+        return .object([
+            "romLoaded": .bool(host.isROMLoaded()),
+            "shutdown": .bool(state.shutdown != 0),
+            "programCounter": .number(Double(state.programCounter)),
+            "cycles": .number(Double(state.cycles)),
+            "stackDepth": .number(Double(depth)),
+            "stackDepthValid": .bool(depthStatus == HPEmu48LegacyStatusOK)
+        ])
+    }
+
+    private func pressKeys(
+        _ params: [String: ControlJSONValue]
+    ) throws -> ControlJSONValue {
+        let names = try stringArray(params["keys"], name: "keys")
+        guard names.count <= Self.maximumKeysPerRequest else {
+            throw ControlRequestError.invalidParams(
+                "keys exceeds \(Self.maximumKeysPerRequest) entries")
+        }
+        let intervalMs = try uint64(
+            params["intervalMs"], name: "intervalMs", maximum: Self.maximumIntervalMilliseconds)
+        let holdMs = try uint64(
+            params["holdMs"], name: "holdMs", maximum: Self.maximumHoldMilliseconds)
+
+        var accepted: [String] = []
+        var rejected: [String] = []
+        for name in names {
+            guard let key = keyByName[name] else {
+                rejected.append(name)
+                continue
+            }
+            _ = host.enqueueKeyTap(key, holdMilliseconds: holdMs)
+            accepted.append(name)
+            if intervalMs != 0 && names.last != name {
+                Thread.sleep(forTimeInterval: Double(intervalMs) / 1_000)
+            }
+        }
+        return .object([
+            "accepted": .array(accepted.map { .string($0) }),
+            "rejected": .array(rejected.map { .string($0) })
+        ])
+    }
+
+    private func readDisplay() -> ControlJSONValue {
+        guard let pixels = host.copyLCDPixels() else {
+            return .object(["available": .bool(false)])
+        }
+        return .object([
+            "available": .bool(true),
+            "width": .number(Double(Self.lcdWidth)),
+            "height": .number(Double(Self.lcdHeight)),
+            "pixelsBase64": .string(Data(pixels).base64EncodedString())
+        ])
+    }
+
+    private func readStack(
+        _ params: [String: ControlJSONValue]
+    ) throws -> ControlJSONValue {
+        let level = try uint64(params["level"], name: "level", maximum: 1_000_000)
+        let (depthStatus, depth) = host.readStackDepth()
+        guard depthStatus == HPEmu48LegacyStatusOK else {
+            return .object([
+                "available": .bool(false),
+                "status": .number(Double(depthStatus.rawValue))
+            ])
+        }
+        let (status, nibbles) = host.readStackLevel(
+            UInt32(level), capacity: Self.maximumObjectNibbles)
+        guard status == HPEmu48LegacyStatusOK else {
+            return .object([
+                "available": .bool(false),
+                "depth": .number(Double(depth)),
+                "status": .number(Double(status.rawValue))
+            ])
+        }
+        return .object([
+            "available": .bool(true),
+            "depth": .number(Double(depth)),
+            "level": .number(Double(level)),
+            "nibbleCount": .number(Double(nibbles.count)),
+            "nibblesBase64": .string(Data(nibbles).base64EncodedString())
+        ])
+    }
+
+    private func stringArray(
+        _ value: ControlJSONValue?,
+        name: String
+    ) throws -> [String] {
+        guard case .array(let elements)? = value else {
+            throw ControlRequestError.invalidParams("\(name) must be an array")
+        }
+        return try elements.map { element in
+            guard case .string(let text) = element else {
+                throw ControlRequestError.invalidParams(
+                    "\(name) must contain only strings")
+            }
+            return text
+        }
+    }
+
+    private func uint64(
+        _ value: ControlJSONValue?,
+        name: String,
+        maximum: UInt64
+    ) throws -> UInt64 {
+        let number: Double
+        switch value {
+        case .number(let parsed): number = parsed
+        case nil: return 0
+        default:
+            throw ControlRequestError.invalidParams("\(name) must be a number")
+        }
+        guard number >= 0, number <= Double(maximum),
+              number.rounded() == number else {
+            throw ControlRequestError.invalidParams(
+                "\(name) must be an integer in 0...\(maximum)")
+        }
+        return UInt64(number)
+    }
+}
+
+/// Unix domain socket 上的 JSON-RPC 服务。每个连接按换行分隔读取请求，逐条同步
+/// 处理并写回响应。socket 文件权限固定为 0600。
+final class CalculatorControlService {
+    private let handler: CalculatorControlHandler
+    private let queue = DispatchQueue(label: "Mac50g.ControlService")
+    private var listenSocket: Int32 = -1
+    private var source: DispatchSourceRead?
+
+    var socketPath: String?
+
+    init(handler: CalculatorControlHandler) {
+        self.handler = handler
+    }
+
+    func start(at path: String) throws {
+        stop()
+        unlink(path)
+
+        let socketFD = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard socketFD >= 0 else {
+            throw ControlServiceError.posix(errno)
+        }
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutablePointer(to: &address.sun_path) { pointer in
+            path.withCString { source in
+                let destination = UnsafeMutableRawPointer(pointer)
+                    .assumingMemoryBound(to: CChar.self)
+                _ = memcpy(destination, source, strlen(source) + 1)
+            }
+        }
+        let addressLength = socklen_t(MemoryLayout<sockaddr_un>.size)
+        let bindResult = withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(socketFD, $0, addressLength)
+            }
+        }
+        guard bindResult == 0 else {
+            close(socketFD)
+            throw ControlServiceError.posix(errno)
+        }
+        chmod(path, S_IRUSR | S_IWUSR)
+        guard listen(socketFD, 1) == 0 else {
+            close(socketFD)
+            throw ControlServiceError.posix(errno)
+        }
+
+        listenSocket = socketFD
+        socketPath = path
+
+        let source = DispatchSource.makeReadSource(
+            fileDescriptor: socketFD, queue: queue)
+        source.setEventHandler { [weak self] in
+            self?.acceptAndServe()
+        }
+        source.setCancelHandler {
+            close(socketFD)
+        }
+        source.resume()
+        self.source = source
+    }
+
+    func stop() {
+        source?.cancel()
+        source = nil
+        if listenSocket >= 0 {
+            close(listenSocket)
+            listenSocket = -1
+        }
+        if let socketPath {
+            unlink(socketPath)
+        }
+        socketPath = nil
+    }
+
+    private func acceptAndServe() {
+        let clientFD = accept(listenSocket, nil, nil)
+        guard clientFD >= 0 else { return }
+        defer { close(clientFD) }
+        serve(clientFD)
+    }
+
+    private func serve(_ clientFD: Int32) {
+        var buffer = [UInt8]()
+        var readBuffer = [UInt8](repeating: 0, count: 4096)
+        while true {
+            let count = readBuffer.withUnsafeMutableBytes {
+                read(clientFD, $0.baseAddress, $0.count)
+            }
+            if count <= 0 { return }
+            buffer.append(contentsOf: readBuffer[..<count])
+            while let newline = buffer.firstIndex(of: 0x0A) {
+                let line = Array(buffer[..<newline])
+                buffer.removeFirst(newline + 1)
+                guard !line.isEmpty else { continue }
+                guard let responseData = process(line) else { continue }
+                write(clientFD, responseData)
+            }
+            guard buffer.count < (1 << 20) else { return }
+        }
+    }
+
+    private func process(_ line: [UInt8]) -> Data? {
+        guard let request = try? JSONDecoder().decode(
+            ControlRequest.self, from: Data(line)) else {
+            return encoded(ControlResponse(
+                jsonrpc: "2.0", id: nil, result: nil,
+                error: ControlErrorObject(
+                    code: -32700, message: "parse error")))
+        }
+        return encoded(handler.handle(request))
+    }
+
+    private func encoded(_ response: ControlResponse) -> Data? {
+        guard let data = try? JSONEncoder().encode(response) else { return nil }
+        return data + [0x0A]
+    }
+
+    private func write(_ fileDescriptor: Int32, _ data: Data) {
+        data.withUnsafeBytes { raw in
+            var written = 0
+            let total = raw.count
+            while written < total {
+                let result = send(
+                    fileDescriptor,
+                    raw.baseAddress!.advanced(by: written),
+                    total - written,
+                    0)
+                guard result > 0 else { return }
+                written += result
+            }
+        }
+    }
+}
+
+enum ControlServiceError: LocalizedError {
+    case posix(Int32)
+
+    var errorDescription: String? {
+        switch self {
+        case .posix(let code):
+            return "control socket error \(code)"
+        }
+    }
+}

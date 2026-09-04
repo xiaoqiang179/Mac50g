@@ -494,3 +494,8 @@ Emu48 全部用户功能、设备行为、调试工具、Win32 替代方案及�
      `RPL_ObjectSize`（纯缓冲容量查询）、`RPL_Depth` 与 `RPL_Pick`（只读栈深度/按层
      复制，经核心内存遍历与 `hpemu48_legacy_is_rom_loaded` 谓词），配 31 项单元测试。
      `RPL_SkipOb`、`RPL_Replace`、`RPL_Push`（写指针/分配）仍待迁移。
+ 29. **进行中：** AI POC 本机控制接口。已在 0600 权限 Unix domain socket 上暴露
+     JSON-RPC 2.0 白名单工具（get_capabilities/get_status/press_keys/read_display/
+     read_stack/cancel），宿主侧只读栈/LCD/状态访问器与 AppDelegate 接线完成，配 9 项
+     测试（含真实 socket 往返）。TypeScript MCP 桥接与云模型转发属外部进程，后续另做；
+     `read_stack` 的数值/文本解码与真实 ROM 端到端验收待集成。

@@ -1,0 +1,234 @@
+import Emu48LegacyCore
+import Foundation
+import Mac50gHost
+import Testing
+@testable import Mac50g
+
+private final class FakeControlHost: CalculatorControlHost {
+    var romLoaded = false
+    var state = HPEmu48LegacyProbeState()
+    var pixels: [UInt8]?
+    var depthStatus = HPEmu48LegacyStatusOK
+    var depth: UInt32 = 0
+    var stackStatus = HPEmu48LegacyStatusOK
+    var stackLevels: [UInt32: [UInt8]] = [:]
+    private(set) var tappedKeys: [(HP50gKey, UInt64)] = []
+    private(set) var cancelCount = 0
+
+    func isROMLoaded() -> Bool { romLoaded }
+    func copyControlState() -> HPEmu48LegacyProbeState { state }
+    func copyLCDPixels() -> [UInt8]? { pixels }
+    func readStackDepth() -> (HPEmu48LegacyStatus, UInt32) {
+        (depthStatus, depth)
+    }
+    func readStackLevel(
+        _ level: UInt32,
+        capacity: Int
+    ) -> (HPEmu48LegacyStatus, [UInt8]) {
+        (stackStatus, stackLevels[level] ?? [])
+    }
+    func enqueueKeyTap(_ key: HP50gKey, holdMilliseconds: UInt64) -> UInt64 {
+        tappedKeys.append((key, holdMilliseconds))
+        return UInt64(tappedKeys.count)
+    }
+    func cancelKeyboardInput() { cancelCount += 1 }
+}
+
+private func request(
+    id: Int = 1,
+    method: String,
+    params: [String: ControlJSONValue]? = nil
+) -> ControlRequest {
+    ControlRequest(jsonrpc: "2.0", id: id, method: method, params: params)
+}
+
+private func objectValue(_ value: ControlJSONValue) -> [String: ControlJSONValue] {
+    guard case .object(let object) = value else { return [:] }
+    return object
+}
+
+@Suite(.serialized)
+struct CalculatorControlServiceTests {
+    @Test func capabilitiesListsModelKeysAndTools() {
+        let host = FakeControlHost()
+        let handler = CalculatorControlHandler(host: host)
+        let response = handler.handle(request(method: "get_capabilities"))
+
+        #expect(response.error == nil)
+        guard let result = response.result else {
+            Issue.record("missing result")
+            return
+        }
+        let object = objectValue(result)
+        #expect(object["model"] == .string("HP50g"))
+        #expect(object["lcdWidth"] == .number(131))
+        #expect(object["lcdHeight"] == .number(80))
+        if case .array(let keys)? = object["keys"] {
+            #expect(keys.count == HP50gKey.allCases.count)
+        } else {
+            Issue.record("keys must be an array")
+        }
+        if case .array(let tools)? = object["tools"] {
+            #expect(tools.count == 6)
+        } else {
+            Issue.record("tools must be an array")
+        }
+    }
+
+    @Test func statusReflectsHostState() {
+        let host = FakeControlHost()
+        host.romLoaded = true
+        host.state.shutdown = 1
+        host.state.programCounter = 0x12345
+        host.state.cycles = 9_999
+        host.depthStatus = HPEmu48LegacyStatusOK
+        host.depth = 3
+
+        let handler = CalculatorControlHandler(host: host)
+        let response = handler.handle(request(method: "get_status"))
+
+        #expect(response.error == nil)
+        let object = objectValue(response.result ?? .null)
+        #expect(object["romLoaded"] == .bool(true))
+        #expect(object["shutdown"] == .bool(true))
+        #expect(object["programCounter"] == .number(0x12345))
+        #expect(object["stackDepth"] == .number(3))
+        #expect(object["stackDepthValid"] == .bool(true))
+    }
+
+    @Test func pressKeysAcceptsKnownKeysAndRejectsUnknown() {
+        let host = FakeControlHost()
+        let handler = CalculatorControlHandler(host: host)
+        let response = handler.handle(request(
+            method: "press_keys",
+            params: [
+                "keys": .array([.string("one"), .string("add"), .string("bogus")]),
+                "holdMs": .number(60)
+            ]
+        ))
+
+        #expect(response.error == nil)
+        let object = objectValue(response.result ?? .null)
+        #expect(object["accepted"] == .array([.string("one"), .string("add")]))
+        #expect(object["rejected"] == .array([.string("bogus")]))
+        #expect(host.tappedKeys.map(\.0) == [.one, .add])
+        #expect(host.tappedKeys.allSatisfy { $0.1 == 60 })
+    }
+
+    @Test func pressKeysRejectsNonArrayKeys() {
+        let host = FakeControlHost()
+        let handler = CalculatorControlHandler(host: host)
+        let response = handler.handle(request(
+            method: "press_keys",
+            params: ["keys": .string("one")]
+        ))
+
+        #expect(response.error?.code == -32602)
+        #expect(host.tappedKeys.isEmpty)
+    }
+
+    @Test func readDisplayReturnsBase64Pixels() {
+        let host = FakeControlHost()
+        host.pixels = [1, 0, 1, 1]
+        let handler = CalculatorControlHandler(host: host)
+        let response = handler.handle(request(method: "read_display"))
+
+        let object = objectValue(response.result ?? .null)
+        #expect(object["available"] == .bool(true))
+        #expect(object["pixelsBase64"] == .string(Data([1, 0, 1, 1]).base64EncodedString()))
+    }
+
+    @Test func readStackReturnsLevelNibbles() {
+        let host = FakeControlHost()
+        host.depth = 2
+        host.stackLevels = [1: [3, 3, 9, 2, 0]]
+        let handler = CalculatorControlHandler(host: host)
+        let response = handler.handle(request(
+            method: "read_stack",
+            params: ["level": .number(1)]
+        ))
+
+        let object = objectValue(response.result ?? .null)
+        #expect(object["available"] == .bool(true))
+        #expect(object["nibbleCount"] == .number(5))
+        #expect(object["nibblesBase64"] == .string(Data([3, 3, 9, 2, 0]).base64EncodedString()))
+    }
+
+    @Test func cancelCallsHost() {
+        let host = FakeControlHost()
+        let handler = CalculatorControlHandler(host: host)
+        let response = handler.handle(request(method: "cancel"))
+
+        #expect(response.error == nil)
+        #expect(host.cancelCount == 1)
+    }
+
+    @Test func unknownMethodReturnsMethodNotFound() {
+        let host = FakeControlHost()
+        let handler = CalculatorControlHandler(host: host)
+        let response = handler.handle(request(method: "nope"))
+
+        #expect(response.error?.code == -32601)
+    }
+
+    @Test func socketRoundTripServesNewlineDelimitedJSON() throws {
+        let host = FakeControlHost()
+        host.romLoaded = true
+        let handler = CalculatorControlHandler(host: host)
+        let service = CalculatorControlService(handler: handler)
+        let path = (NSTemporaryDirectory() as NSString)
+            .appendingPathComponent("mac50g-control-\(UUID().uuidString).sock")
+        try service.start(at: path)
+        defer { service.stop() }
+
+        let client = socket(AF_UNIX, SOCK_STREAM, 0)
+        #expect(client >= 0)
+        defer { close(client) }
+
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        path.withCString { source in
+            withUnsafeMutablePointer(to: &address.sun_path) { pointer in
+                let destination = UnsafeMutableRawPointer(pointer)
+                    .assumingMemoryBound(to: CChar.self)
+                _ = memcpy(destination, source, strlen(source) + 1)
+            }
+        }
+        let connectResult = withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                connect(client, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        #expect(connectResult == 0)
+
+        let payload = Data(
+            "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"get_status\"}\n".utf8)
+        payload.withUnsafeBytes { raw in
+            _ = send(client, raw.baseAddress, raw.count, 0)
+        }
+
+        var responseData = Data()
+        var readBuffer = [UInt8](repeating: 0, count: 4096)
+        var attempts = 0
+        while !responseData.contains(0x0A) && attempts < 200 {
+            let count = readBuffer.withUnsafeMutableBytes {
+                read(client, $0.baseAddress, $0.count)
+            }
+            if count <= 0 { break }
+            responseData.append(contentsOf: readBuffer[..<count])
+            attempts += 1
+            if !responseData.contains(0x0A) {
+                Thread.sleep(forTimeInterval: 0.01)
+            }
+        }
+
+        let newlineIndex = responseData.firstIndex(of: 0x0A)
+        let line = newlineIndex.map { Data(responseData[..<$0]) }
+        let decoded = try #require(line).flatMap {
+            try JSONDecoder().decode(ControlResponse.self, from: $0)
+        }
+        #expect(decoded?.id == 7)
+        let object = objectValue(decoded?.result ?? .null)
+        #expect(object["romLoaded"] == .bool(true))
+    }
+}
