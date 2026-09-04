@@ -541,6 +541,7 @@ private final class Emu48Worker: @unchecked Sendable {
     private let inputMailbox = KeyboardInputMailbox()
     private let printerExportMailbox = PrinterExportMailbox()
     private let machineExportMailbox = PrinterExportMailbox()
+    private let controlQueryMailbox = ControlQueryMailbox()
     private let beeperAudio: BeeperAudioOutput?
     private let printerPipeline: HP82240PrinterPipeline?
     private var beeperActivity = BeeperActivityTracker()
@@ -840,6 +841,7 @@ private final class Emu48Worker: @unchecked Sendable {
             }
             processPrinterPipeline()
             processMachineExport()
+            processControlQueries()
             drainKeyboardInput(at: ProcessInfo.processInfo.systemUptime)
             if sleeping {
                 let now = ProcessInfo.processInfo.systemUptime
@@ -1046,6 +1048,22 @@ private final class Emu48Worker: @unchecked Sendable {
         }
     }
 
+    private func scheduleControlQueries() {
+        let shouldSchedule = stateLock.withLock { !runLoopActive }
+        guard shouldSchedule else { return }
+        queue.async { [weak self] in
+            self?.processControlQueries()
+        }
+    }
+
+    private func processControlQueries() {
+        let requests = controlQueryMailbox.takeAll()
+        guard !requests.isEmpty else { return }
+        for request in requests {
+            request()
+        }
+    }
+
     private func processPrinterPipeline(forcePublication: Bool = false) {
         guard let printerPipeline else { return }
         printerPipeline.processPendingInput()
@@ -1094,6 +1112,25 @@ private final class Emu48Worker: @unchecked Sendable {
             return operation()
         }
         return queue.sync(execute: operation)
+    }
+
+    /// 在核心运行期间安全执行的只读查询：经 mailbox 交给 run 循环在空闲点执行，
+    /// 并用信号量同步等待结果，避免 `queue.sync` 卡在永不出返回的 run 块上。
+    private func performControlQuery<Result>(
+        _ operation: @escaping @Sendable () -> Result
+    ) -> Result {
+        if DispatchQueue.getSpecific(key: queueKey) != nil {
+            return operation()
+        }
+        let box = SynchronousResultBox<Result>()
+        let semaphore = DispatchSemaphore(value: 0)
+        controlQueryMailbox.append {
+            box.value = operation()
+            semaphore.signal()
+        }
+        scheduleControlQueries()
+        semaphore.wait()
+        return box.value!
     }
 
     private func drainAudioEdges() {
@@ -1197,13 +1234,14 @@ private final class Emu48Worker: @unchecked Sendable {
     }
 
     // Read-only queries used by the external control interface. Each runs on
-    // the worker serial queue so it observes a quiescent instruction boundary.
+    // the worker serial queue at a quiescent instruction boundary via the
+    // control mailbox, so it never blocks behind the run loop's `queue.sync`.
     func isROMLoaded() -> Bool {
-        performSynchronously { hpemu48_legacy_is_rom_loaded() != 0 }
+        performControlQuery { hpemu48_legacy_is_rom_loaded() != 0 }
     }
 
     func copyProbeState() -> HPEmu48LegacyProbeState {
-        performSynchronously {
+        performControlQuery {
             var state = HPEmu48LegacyProbeState()
             hpemu48_legacy_probe_copy_state(&state)
             return state
@@ -1211,11 +1249,11 @@ private final class Emu48Worker: @unchecked Sendable {
     }
 
     func copyLCDPixels() -> [UInt8]? {
-        performSynchronously { captureLCDFrame() }
+        performControlQuery { self.captureLCDFrame() }
     }
 
     func readStackDepth() -> (HPEmu48LegacyStatus, UInt32) {
-        performSynchronously {
+        performControlQuery {
             var depth: UInt32 = 0
             return (hpemu48_legacy_rpl_depth(&depth), depth)
         }
@@ -1225,7 +1263,7 @@ private final class Emu48Worker: @unchecked Sendable {
         _ level: UInt32,
         capacity: Int
     ) -> (HPEmu48LegacyStatus, [UInt8]) {
-        performSynchronously {
+        performControlQuery {
             var buffer = [UInt8](repeating: 0, count: capacity)
             var written = 0
             let status = buffer.withUnsafeMutableBufferPointer {
@@ -1383,4 +1421,27 @@ private final class PrinterExportMailbox: @unchecked Sendable {
             return pending
         }
     }
+}
+
+/// 外部控制接口的只读查询邮箱：由 run 循环在空闲点排空。
+private final class ControlQueryMailbox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var requests: [@Sendable () -> Void] = []
+
+    func append(_ request: @escaping @Sendable () -> Void) {
+        lock.withLock { requests.append(request) }
+    }
+
+    func takeAll() -> [@Sendable () -> Void] {
+        lock.withLock {
+            let pending = requests
+            requests.removeAll(keepingCapacity: true)
+            return pending
+        }
+    }
+}
+
+/// 跨线程传递同步查询结果的盒子；只在信号量配对下短暂使用。
+private final class SynchronousResultBox<Value>: @unchecked Sendable {
+    var value: Value?
 }
