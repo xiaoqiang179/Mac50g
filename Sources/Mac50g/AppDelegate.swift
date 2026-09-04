@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var emulatorSession: EmulatorSession?
     private var preferencesWindowController: PreferencesWindowController?
     private var printerWindowController: PrinterWindowController?
+    private var controlService: CalculatorControlService?
     private(set) var processExitCode: Int32 = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -35,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             audioEnabled: !options.isEnabled
         )
         emulatorSession = session
+        startControlService(session: session)
         let controller = CalculatorWindowController(session: session)
         calculatorWindowController = controller
         controller.showWindow(nil)
@@ -79,7 +81,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationWillTerminate(_ notification: Notification) {
         debugTask?.cancel()
+        controlService?.stop()
         emulatorSession?.stop()
+    }
+
+    private func startControlService(session: EmulatorSession) {
+        let handler = CalculatorControlHandler(host: session)
+        let service = CalculatorControlService(handler: handler)
+        let baseDirectory = FileManager.default.urls(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask
+        ).first ?? FileManager.default.temporaryDirectory
+        let supportDirectory = baseDirectory.appendingPathComponent(
+            "com.sunyongqiang.Mac50g", isDirectory: true)
+        try? FileManager.default.createDirectory(
+            at: supportDirectory,
+            withIntermediateDirectories: true
+        )
+        let path = supportDirectory
+            .appendingPathComponent("control.sock").path
+        do {
+            try service.start(at: path)
+            controlService = service
+            writeDebugMessage("Mac50g control service: \(path)")
+        } catch {
+            writeDebugMessage(
+                "Mac50g control service failed: \(error.localizedDescription)",
+                error: true
+            )
+        }
     }
 
     private func startDebugCommands(

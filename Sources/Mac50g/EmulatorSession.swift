@@ -399,11 +399,14 @@ final class EmulatorSession {
                                 source: source ?? "matrix/\(output)/\(input)")
     }
 
-    func cancelKeyboardInput() {
+    nonisolated func cancelKeyboardInput() {
         worker.cancelKeyboardInput()
     }
 
-    func enqueueKeyTap(_ key: HP50gKey, holdMilliseconds: UInt64) -> UInt64 {
+    nonisolated func enqueueKeyTap(
+        _ key: HP50gKey,
+        holdMilliseconds: UInt64
+    ) -> UInt64 {
         worker.enqueueTap(
             key,
             holdDuration: Double(holdMilliseconds) / 1_000
@@ -416,6 +419,32 @@ final class EmulatorSession {
 
     func peekMemory(at address: UInt32) -> UInt8? {
         worker.peekMemory(at: address)
+    }
+
+    // Thread-safe, worker-backed accessors for the external control interface.
+    // Each method only touches the immutable worker (a lock/queue-serialized
+    // @unchecked Sendable type), so it is safe to call from any queue.
+    nonisolated func isROMLoaded() -> Bool {
+        worker.isROMLoaded()
+    }
+
+    nonisolated func copyControlState() -> HPEmu48LegacyProbeState {
+        worker.copyProbeState()
+    }
+
+    nonisolated func copyLCDPixels() -> [UInt8]? {
+        worker.copyLCDPixels()
+    }
+
+    nonisolated func readStackDepth() -> (HPEmu48LegacyStatus, UInt32) {
+        worker.readStackDepth()
+    }
+
+    nonisolated func readStackLevel(
+        _ level: UInt32,
+        capacity: Int
+    ) -> (HPEmu48LegacyStatus, [UInt8]) {
+        worker.readStackLevel(level, capacity: capacity)
     }
 
     private func applyLegacyPatch(at url: URL, to nibbles: inout [UInt8]) {
@@ -1165,6 +1194,47 @@ private final class Emu48Worker: @unchecked Sendable {
             lastAnnunciators = display.annunciators
         }
         return status == HPEmu48LegacyStatusOK ? pixels : nil
+    }
+
+    // Read-only queries used by the external control interface. Each runs on
+    // the worker serial queue so it observes a quiescent instruction boundary.
+    func isROMLoaded() -> Bool {
+        performSynchronously { hpemu48_legacy_is_rom_loaded() != 0 }
+    }
+
+    func copyProbeState() -> HPEmu48LegacyProbeState {
+        performSynchronously {
+            var state = HPEmu48LegacyProbeState()
+            hpemu48_legacy_probe_copy_state(&state)
+            return state
+        }
+    }
+
+    func copyLCDPixels() -> [UInt8]? {
+        performSynchronously { captureLCDFrame() }
+    }
+
+    func readStackDepth() -> (HPEmu48LegacyStatus, UInt32) {
+        performSynchronously {
+            var depth: UInt32 = 0
+            return (hpemu48_legacy_rpl_depth(&depth), depth)
+        }
+    }
+
+    func readStackLevel(
+        _ level: UInt32,
+        capacity: Int
+    ) -> (HPEmu48LegacyStatus, [UInt8]) {
+        performSynchronously {
+            var buffer = [UInt8](repeating: 0, count: capacity)
+            var written = 0
+            let status = buffer.withUnsafeMutableBufferPointer {
+                hpemu48_legacy_rpl_pick(
+                    level, $0.baseAddress, $0.count, &written
+                )
+            }
+            return (status, Array(buffer.prefix(written)))
+        }
     }
 }
 
