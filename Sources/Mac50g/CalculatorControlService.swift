@@ -320,13 +320,57 @@ final class CalculatorControlHandler {
                 "status": .number(Double(status.rawValue))
             ])
         }
-        return .object([
+        var result: [String: ControlJSONValue] = [
             "available": .bool(true),
             "depth": .number(Double(depth)),
             "level": .number(Double(level)),
             "nibbleCount": .number(Double(nibbles.count)),
             "nibblesBase64": .string(Data(nibbles).base64EncodedString())
-        ])
+        ]
+        let decoded = Self.decodeStackObject(nibbles)
+        if let objectType = decoded.objectType {
+            result["objectType"] = .string(objectType)
+        }
+        if let text = decoded.text {
+            result["text"] = .string(text)
+        }
+        return .object(result)
+    }
+
+    /// 把栈层对象的原始 nibbles 解码为人类可读文本。只读、无副作用；解码失败或
+    /// 不支持的对象类型时返回 nil，不抛出协议错误。
+    private static func decodeStackObject(
+        _ nibbles: [UInt8]
+    ) -> (objectType: String?, text: String?) {
+        var type = HPEmu48LegacyRPLObjectTypeUnsupported
+        var textBuffer = [CChar](repeating: 0, count: 256)
+        let status: HPEmu48LegacyStatus = nibbles.withUnsafeBufferPointer { buffer in
+            textBuffer.withUnsafeMutableBufferPointer { text in
+                hpemu48_legacy_rpl_decode_object(
+                    buffer.baseAddress,
+                    buffer.count,
+                    text.baseAddress,
+                    text.count,
+                    &type
+                )
+            }
+        }
+        guard status == HPEmu48LegacyStatusOK,
+              type != HPEmu48LegacyRPLObjectTypeUnsupported else {
+            return (nil, nil)
+        }
+        let objectType: String
+        switch type {
+        case HPEmu48LegacyRPLObjectTypeInteger: objectType = "integer"
+        case HPEmu48LegacyRPLObjectTypeReal: objectType = "real"
+        case HPEmu48LegacyRPLObjectTypeComplex: objectType = "complex"
+        case HPEmu48LegacyRPLObjectTypeString: objectType = "string"
+        default: objectType = "unknown"
+        }
+        let text = textBuffer.withUnsafeBufferPointer { buffer in
+            String(cString: buffer.baseAddress!)
+        }
+        return (objectType, text)
     }
 
     private func stringArray(
