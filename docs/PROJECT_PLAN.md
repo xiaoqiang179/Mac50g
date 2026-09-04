@@ -1,6 +1,6 @@
 # Mac50g 项目计划
 
-最后更新：2026-09-04
+最后更新：2026-09-05
 
 ## 1. 产品目标
 
@@ -301,8 +301,12 @@ EmulatorSession → worker → HP 50g ROM
 
 - 已在本仓库实现 0600 Unix domain socket 上的 JSON-RPC 2.0 白名单工具：
   `get_capabilities` / `get_status` / `press_keys` / `read_display` /
-  `read_stack` / `cancel`；宿主只读栈/LCD/状态访问器与 `AppDelegate` 接线完成。
-  详见“当前工作”第 29 项与开发日志记录 0166。
+  `read_display_text` / `read_stack` / `cancel`；宿主只读栈/LCD/状态访问器与
+  `AppDelegate` 接线完成，`read_display_text` 已走确定性字形匹配读屏。
+  详见“当前工作”第 29 项与开发日志记录 0166–0174。
+- MCP 桥接（`mac50g-mcp`）与 AI agent（`mac50g-agent`）的详细设计、目录结构、
+  工具映射、实施切片与验收见
+  [`AI_MCP_AGENT_PLAN.md`](AI_MCP_AGENT_PLAN.md)。
 
 首版工具与安全边界：
 
@@ -316,10 +320,10 @@ EmulatorSession → worker → HP 50g ROM
 
 范围外（POC 不承诺）：
 
-- TypeScript MCP 桥接与云模型（OpenAI 等）转发属外部进程，不在本仓库实现。
-- `read_stack` 的数值/文本解码、真实 ROM 端到端按键验收，以及 `push_object`/
-  `create_checkpoint`/`restore_checkpoint` 等增强工具留待 POC 后续，不据此标记任何
-  阶段完成。
+- `mac50g-mcp` 与 `mac50g-agent` 是进入本仓库 `tools/` 子项目实现的外部进程，不参与
+  SwiftPM 构建，也不进入应用签名/公证范围。
+- `push_object`/`create_checkpoint`/`restore_checkpoint` 等增强工具留待 POC 后续，
+  不据此标记任何阶段完成。
 
 验收（POC 级别，非阶段门槛）：
 
@@ -549,6 +553,11 @@ Emu48 全部用户功能、设备行为、调试工具、Win32 替代方案及�
      `RPL_SkipOb`、`RPL_Replace`、`RPL_Push`（写指针/分配）仍待迁移。
  29. **进行中：** AI POC 本机控制接口。已在 0600 权限 Unix domain socket 上暴露
      JSON-RPC 2.0 白名单工具（get_capabilities/get_status/press_keys/read_display/
-     read_stack/cancel），宿主侧只读栈/LCD/状态访问器与 AppDelegate 接线完成，配 9 项
-     测试（含真实 socket 往返）。TypeScript MCP 桥接与云模型转发属外部进程，后续另做；
-     `read_stack` 的数值/文本解码与真实 ROM 端到端验收待集成。
+     read_display_text/read_stack/cancel），宿主侧只读栈/LCD/状态访问器与 AppDelegate
+     接线完成，`read_display_text` 已走确定性字形匹配读屏（header/menu Type 27 +
+     主显示 FONT8）。下一步按
+     [`AI_MCP_AGENT_PLAN.md`](AI_MCP_AGENT_PLAN.md) 推进：先落 `tools/` pnpm
+     workspace 与 shared socket 客户端，再实现 `mac50g-mcp`（stdio MCP server，7 工具
+     1:1 映射）、宿主侧 `read_stack` 数值/文本解码，以及 `mac50g-agent`（可配置
+     Claude/OpenAI 的 LLM 工具循环 + 读回验证回环）。真实 ROM 端到端按键验收随
+     `mac50g-agent` 闭环完成。
