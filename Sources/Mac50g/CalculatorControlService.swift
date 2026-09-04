@@ -265,12 +265,30 @@ final class CalculatorControlHandler {
         guard let pixels = host.copyLCDPixels() else {
             return .object(["available": .bool(false)])
         }
+
+        // 1) 确定性字形匹配（FONT8）：零幻觉，优先返回。
+        let glyphText = HP50gGlyphMatcher.recognize(
+            pixels: pixels,
+            width: Self.lcdWidth,
+            height: Self.lcdHeight
+        )
+        if !glyphText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return .object([
+                "available": .bool(true),
+                "text": .string(glyphText),
+                "method": .string("glyph"),
+                "averageConfidence": .number(1.0)
+            ])
+        }
+
+        // 2) 降级路径：Vision OCR。
         do {
             let recognition = try recognizeDisplayText(
                 pixels, Self.lcdWidth, Self.lcdHeight)
             return .object([
                 "available": .bool(true),
                 "text": .string(recognition.text),
+                "method": .string("vision"),
                 "averageConfidence": .number(
                     Double(recognition.averageConfidence))
             ])

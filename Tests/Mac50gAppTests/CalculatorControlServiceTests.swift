@@ -195,11 +195,34 @@ struct CalculatorControlServiceTests {
         let object = objectValue(response.result ?? .null)
         #expect(object["available"] == .bool(true))
         #expect(object["text"] == .string("123\nHELLO"))
+        #expect(object["method"] == .string("vision"))
         if case .number(let confidence)? = object["averageConfidence"] {
             #expect(abs(confidence - 0.95) < 0.0001)
         } else {
             Issue.record("averageConfidence must be a number")
         }
+    }
+
+    @Test func readDisplayTextUsesGlyphMatching() {
+        let host = FakeControlHost()
+        var pixels = [UInt8](repeating: 0, count: 131 * 80)
+        // 在 (0,16) 放置 FONT8 '7'，应被确定性字形匹配命中。
+        let glyph = HP50gSystemFontData.glyphs[8]![0x37]
+        for row in 0..<8 {
+            let byte = glyph[row]
+            for column in 0..<6 where (byte >> column) & 1 == 1 {
+                pixels[(16 + row) * 131 + column] = 1
+            }
+        }
+        host.pixels = pixels
+        let handler = CalculatorControlHandler(host: host)
+        let response = handler.handle(request(method: "read_display_text"))
+
+        let object = objectValue(response.result ?? .null)
+        #expect(object["available"] == .bool(true))
+        #expect(object["text"] == .string("7"))
+        #expect(object["method"] == .string("glyph"))
+        #expect(object["averageConfidence"] == .number(1.0))
     }
 
     @Test func readDisplayTextHandlesRecognitionFailure() {
