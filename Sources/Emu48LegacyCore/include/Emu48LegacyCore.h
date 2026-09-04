@@ -235,6 +235,7 @@ HPEmu48LegacyStatus hpemu48_legacy_load_packed_rom(
     size_t byteCount
 );
 void hpemu48_legacy_unload_rom(void);
+uint8_t hpemu48_legacy_is_rom_loaded(void);
 size_t hpemu48_legacy_storage_snapshot_size(void);
 HPEmu48LegacyStatus hpemu48_legacy_copy_storage_snapshot(
     uint8_t *destination,
@@ -341,6 +342,26 @@ HPEmu48LegacyStatus hpemu48_legacy_rpl_object_size(
     const uint8_t *nibbles,
     size_t count,
     size_t *objectNibbleCount
+);
+
+/*
+ * Report the current Q-series RPL data-stack depth (0 when empty).
+ * Returns ROMNotLoaded before a ROM is loaded and MalformedObject when the
+ * system stack pointers are inconsistent.
+ */
+HPEmu48LegacyStatus hpemu48_legacy_rpl_depth(uint32_t *depth);
+
+/*
+ * Copy the unpacked RPL object at 1-based stack level `level` into `buffer`.
+ * Sets *written to the required nibble count; returns BufferTooSmall without
+ * modifying `buffer` when capacity is insufficient, and InvalidArgument for
+ * a zero or out-of-range level.
+ */
+HPEmu48LegacyStatus hpemu48_legacy_rpl_pick(
+    uint32_t level,
+    uint8_t *buffer,
+    size_t capacity,
+    size_t *written
 );
 
 /* ── SD card directory management ─────────────────────── */
