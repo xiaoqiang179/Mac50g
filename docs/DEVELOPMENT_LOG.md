@@ -6186,3 +6186,30 @@ macOS keyCode：
 - 未实现 EQW 大号比例/复合字库，也未把本次临时 LCD 验证输入保存为机器状态。
 - `DOMINIFONT` 不存在任务假设的“字符码/高度/LCD 目标”寄存器 ABI；若后续研究 Type 27
   MiniFont 对象执行器的内部 RPL 调用约定，应作为独立任务，不能伪称为 FONT6/7/8 绘图 ABI。
+
+## 2026-09-05 — 记录 0172 — 接入确定性字形匹配读屏
+
+实现：
+
+- 新增 `Mac50gHost/HP50gSystemFontData.swift`：从 `assets/hp50g-system-fonts-2.15.json`
+  生成的 FONT6/7/8 静态字形（256×8 行字节）与字符码→显示符号映射。
+- 新增 `Mac50gHost/HP50gGlyphMatcher.swift`：对 131×80 帧做 6 像素有效宽度的滑窗精确
+  匹配（打包 6×h 位图指纹做 O(1) 查表），按 (行,列) 排序、去重叠，再按阅读顺序重建多
+  行文本、列间空隙补空格。默认只匹配 FONT8。
+- `CalculatorControlService.read_display_text` 改为先走确定性字形匹配，命中则返回
+  `method="glyph"`、`averageConfidence=1`；无命中时降级到 Vision OCR（`method="vision"`）。
+
+验证：
+
+- `HP50gGlyphMatcherTests` 7 项：单字形、水平行顺序、多行、列空隙补空格、空白帧、
+  尺寸不匹配、单字形单格定位。
+- `CalculatorControlServiceTests` 新增 `readDisplayTextUsesGlyphMatching`，既有 OCR
+  用例补 `method="vision"` 断言。
+- 真实 ROM 端到端：`read_display_text` 对运行中机器返回确定性栈文本（6:/5:/4:/3: 13/
+  2: "/1: "/C◄），`method=glyph`。全量 359 XCTest + 30 Swift Testing 通过，0 失败。
+
+范围与下一步：
+
+- 首版只读栈/编辑行；header 状态行与菜单软标签使用未提取的小号字体，FONT6/7/8 不匹配，
+  暂不读（header 偶有 2 像素 `¨` 误报）。
+- FONT6/7 已入数据表但匹配默认关闭，待按显示状态分区后再启用；EQW 大字库仍未提取。

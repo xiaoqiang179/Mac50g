@@ -396,7 +396,10 @@ JSON 与工作区数据逐字节相同，并已执行 `codegraph sync .`、`git 
 
 当前尚未完成：
 
-- 把字形匹配正式接入 `read_display_text`；
+- ~~把字形匹配正式接入 `read_display_text`~~（已完成：`Mac50gHost/HP50gGlyphMatcher.swift`
+  已接入，FONT8 滑窗精确匹配为主、Vision OCR 降级，见开发日志 0172）；
+- header 状态行与菜单软标签的小号字体提取（FONT6/7/8 不匹配这两区）；
+- FONT6/7 按显示状态分区启用；
 - `π` 的无遮挡、非边缘完整 LCD 裁剪；
 - 其他 ROM 包装格式的偏移映射；
 - Type 27 MiniFont 私有 RPL evaluator 调用状态的进一步研究；
