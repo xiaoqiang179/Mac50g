@@ -1,8 +1,8 @@
-# HP 50g SYSTEM 6/7/8 点阵字库提取说明
+# HP 50g SYSTEM 6/7/8 与 header MiniFont 点阵字库提取说明
 
-本文记录 HP 50g ROM 2.15 中 `FONT6`、`FONT7`、`FONT8` 系统小字库的静态定位、对象
-格式、ROM 地址映射、字符码映射、提取接口和真实 LCD 验证结论，供后续实现确定性字形匹配
-读屏时直接复用。
+本文记录 HP 50g ROM 2.15 中 `FONT6`、`FONT7`、`FONT8` 系统小字库，以及 LCD header
+实际使用的 Type 27 MiniFont 的静态定位、对象格式、ROM 地址映射、字符码映射、提取接口
+和真实 LCD 验证结论，供后续实现确定性字形匹配读屏时直接复用。
 
 本文不研究方程编辑器（EQW）的大号比例或复合字库。
 
@@ -21,6 +21,11 @@
 - `DOMINIFONT=0x026FE` 不是 FONT6/7/8 的字符绘制入口，而是另一种 Type 27
   MiniFont 对象的 prolog/执行处理入口。它没有“字符码、字体高度、LCD 目标地址”这组
   绘字寄存器 ABI。
+- LCD 顶部 header 状态行实际使用该 Type 27 MiniFont：256 个槽按字符码直接索引，每槽
+  6 nibbles，形成 4×6 字模；真实 header 帧已经逐位解出 `RAD XYZ HEX R= 'X'` 和
+  `{HOME}`。
+- 底部菜单软标签也复用 Type 27：按钮内部为反色字形。真实菜单逐位解出 `EDIT VIEW RCL
+  STO► PURGE CLEAR`；匹配前必须验证六个按钮边框并仅在框内反相，不能全屏反相搜索。
 
 ## 2. ROM 身份与适用范围
 
@@ -274,9 +279,15 @@ Bank_FF：              0x00006
 size 字段：            0x00607
 ```
 
-其 payload 是 256 个字符、每字符 6 nibbles 的 4×6 字模。它与本任务所需的三个
-`SYSTEM 6/7/8` 对象是不同的数据结构。后续若需要研究 Type 27 MiniFont，可以另立任务，
-不能把它的对象执行器当作 SYSTEM Font 绘字器。
+其 payload 是 256 个字符、每字符 6 nibbles 的 4×6 字模。它与三个 `SYSTEM 6/7/8`
+对象是不同的数据结构。对象头共 12 nibbles（prolog 5 + size 5 + ID 2），因此字模基址
+为 Saturn `0x4073D`、展开偏移 `0x0C073D`、packed 文件偏移 `0x06039E high`。第
+`code` 个字符位于 `0x4073D + code * 6`；每个 nibble 是从上到下的一行，bit 0 是最左
+像素。字符码语义与 SYSTEM 字库共用同一份 0...255 映射。
+
+真实 LCD header 的 4 像素对齐槽逐位匹配证明这正是 header 字体，不只是 ROM 中一个
+未引用的同尺寸对象。`DOMINIFONT` 的私有 RPL evaluator 调用状态仍不得误写成 SYSTEM
+Font 绘字器 ABI。
 
 ## 9. 提取实现与数据格式
 
@@ -291,6 +302,12 @@ HPEmu48LegacyStatus hpemu48_legacy_extract_hp50g_system_font(
     size_t capacity,
     HPEmu48LegacySystemFontInfo *info
 );
+
+HPEmu48LegacyStatus hpemu48_legacy_extract_hp50g_minifont(
+    uint8_t *rowBytes,
+    size_t capacity,
+    HPEmu48LegacySystemFontInfo *info
+);
 ```
 
 有效 `height` 为 6、7、8。成功时：
@@ -300,6 +317,10 @@ HPEmu48LegacyStatus hpemu48_legacy_extract_hp50g_system_font(
 - `info` 返回 bank、Saturn 地址、展开偏移、packed 文件偏移及高低 nibble 信息；
 - 函数只读 ROM，不切换活动机器的 bank，也不修改 CPU、MMU、LCD 或 RPL 栈。
 
+`hpemu48_legacy_extract_hp50g_minifont` 成功时导出 `256 * 6 = 1536` 字节；
+`rowBytes[code * 6 + row]` 的低 4 位就是 Type 27 字形的一行，并在 `info` 中返回上述
+MiniFont 对象和字模的完整位置。
+
 ### 9.2 SwiftPM 提取器
 
 可用以下命令从 ROM 重新生成 JSON：
@@ -307,7 +328,8 @@ HPEmu48LegacyStatus hpemu48_legacy_extract_hp50g_system_font(
 ```bash
 swift run HP50gFontExtractor \
   emu48/hp4950emurom/rom.49g \
-  assets/hp50g-system-fonts-2.15.json
+  assets/hp50g-system-fonts-2.15.json \
+  Sources/Mac50gHost/HP50gSystemFontData.swift
 ```
 
 输出 JSON 包含：
@@ -317,12 +339,16 @@ swift run HP50gFontExtractor \
 - 256 项 HP 字符码映射；
 - FONT6/7/8 的全部定位元数据；
 - 每张表 256 个 `glyphRowsHex` 字符串。
+- Type 27 MiniFont 的全部定位元数据及 256 个 `glyphRowsHex` 字符串。
 
 `glyphRowsHex[code]` 固定为 16 个十六进制字符，即 8 个从上到下的行字节。例如：
 
 ```json
 "0E11111F11111100"
 ```
+
+MiniFont 的 `glyphRowsHex[code]` 固定为 12 个十六进制字符，即 6 个低 4 位有效的行字节。
+例如 `A` (`0x41`) 为 `020507050500`。
 
 ## 10. 真实 ROM LCD 逐像素验证
 
@@ -368,6 +394,47 @@ swift run HP50gFontExtractor \
 帧边界，因此没有把它冒充为完整 6×8 裁剪证据。上述四个完整槽位已经满足不少于三个
 真实字形逐像素验证的要求。
 
+### 10.1 header Type 27 MiniFont 验证
+
+同一份真实 131×80 LCD dump 的 header 位于 y=2 与 y=8 两条 4×6 基线。按 4 像素槽宽
+切分后，每个非空槽都与提取的 Type 27 表逐位相等：
+
+```text
+y=2: x=0 R, 4 A, 8 D, 16 X, 20 Y, 24 Z, 32 H, 36 E, 40 X,
+     x=48 R, 52 =, 60 ', 64 X, 68 '
+y=8: x=0 {, 4 H, 8 O, 12 M, 16 E, 20 }
+```
+
+x=44 的竖线是状态分隔线，不属于字形；x=12、28、56 是空格槽。由此确定性重建为：
+
+```text
+RAD XYZ HEX R= 'X'
+{HOME}
+```
+
+该原始像素裁剪已固化进 `HP50gGlyphMatcherTests`，不是由同一字模表反向绘制的合成测试。
+
+### 10.2 菜单反色 Type 27 MiniFont 验证
+
+真实帧的菜单占 y=73...79，共六个 21 像素宽按钮，起点为 x=0、22、44、66、88、110，
+按钮间留一列空白。y=73 与 y=79 是实线边框，文字位于 y=74...78。只在每个已验证完整
+边框的按钮内部反相 y=74...79 后，y=79 会变成 Type 27 大写字形共同的第六空白行；全部
+25 个非空槽均与 ROM 表逐位相等：
+
+```text
+x=3,7,11,15:          EDIT
+x=25,29,33,37:        VIEW
+x=49,53,57:           RCL
+x=69,73,77,81:        STO►
+x=89,93,97,101,105:   PURGE
+x=111,115,119,123,127:CLEAR
+```
+
+确定性重建结果为 `EDIT VIEW RCL STO► PURGE CLEAR`。回归测试保存的是原始反色 LCD
+像素，并另测“缺少上边框时即使内部存在反色字形也不得命中”，避免把普通黑块当菜单。
+当前证据覆盖标准六软键框与这些大写/符号槽；其他菜单外观或需要第六行下降部的字符尚未
+声称覆盖。
+
 临时完整 LCD 帧只保存在 `/tmp`，没有提交运行状态、日志或 ROM。
 
 ## 11. 自动测试与一致性检查
@@ -378,17 +445,19 @@ swift run HP50gFontExtractor \
 - packed byte 的 low/high nibble 定位；
 - 显式 ROM 复制不改变活动 `Bank_FF`；
 - FONT6/7/8 三表的 256×8 全量导出；
+- Type 27 MiniFont 的 256×6 全量导出、对象损坏和缓冲边界；
 - 非法高度、缓冲不足、未载入 ROM；
 - prolog/高度/名称等对象字段损坏时拒绝提取。
 
-本次完成后全量 352 项 XCTest 和 29 项 Swift Testing 通过，0 失败。生成器重新运行所得
+本次完成后全量 363 项 XCTest 和 30 项 Swift Testing 通过，0 失败。生成器重新运行所得
 JSON 与工作区数据逐字节相同，并已执行 `codegraph sync .`、`git diff --check`。
 
 ## 12. 后续使用建议
 
 确定性读屏可直接加载 JSON 或在 ROM 载入后调用 C ABI，并按以下顺序推进：
 
-1. 先针对已知 FONT8 的固定基线、菜单和编辑行实现 6×8 滑窗匹配；
+1. header 0...13 行使用 Type 27 4×6；菜单先验框后局部反相匹配 Type 27；主显示区使用
+   FONT8 6×8；
 2. 用屏幕状态或行高候选同时尝试 FONT6/7/8，不要假设三表可互相裁剪；
 3. 对光标覆盖、反白菜单、右边缘裁剪和字间距单独建模；
 4. 使用 `characters[code]` 输出 Unicode，控制字符保留结构化名称；
@@ -398,11 +467,13 @@ JSON 与工作区数据逐字节相同，并已执行 `codegraph sync .`、`git 
 
 - ~~把字形匹配正式接入 `read_display_text`~~（已完成：`Mac50gHost/HP50gGlyphMatcher.swift`
   已接入，FONT8 滑窗精确匹配为主、Vision OCR 降级，见开发日志 0172）；
-- header 状态行与菜单软标签的小号字体提取（FONT6/7/8 不匹配这两区）；
+- ~~header 状态行的小号字体提取和匹配~~（已确认并接入 Type 27 MiniFont）；
+- ~~标准六软键菜单的反色小字验证~~（已确认复用 Type 27，并接入边框验证与局部反相）；
+- 非标准菜单外观，以及 Type 27 第六行非空字符在 5 行按钮内部的裁剪行为；
 - FONT6/7 按显示状态分区启用；
 - `π` 的无遮挡、非边缘完整 LCD 裁剪；
 - 其他 ROM 包装格式的偏移映射；
-- Type 27 MiniFont 私有 RPL evaluator 调用状态的进一步研究；
+- Type 27 MiniFont 私有 RPL evaluator 调用状态的进一步研究（静态提取和 header 匹配不依赖它）；
 - EQW 大号比例/复合字库。
 
 ## 13. 参考资料与代码
@@ -413,7 +484,7 @@ JSON 与工作区数据逐字节相同，并已执行 `codegraph sync .`、`git 
 - `emu48/e48sp67plus/emu 48 plus source/DISASM.C`：本次复用的 Saturn 反汇编器。
 - `emu48/e48sp67plus/emu 48 plus source/DISRPL.C`：MiniFont 对象反编译参考。
 - `Sources/Emu48LegacyCore/LegacyMemoryBus.c`：packed ROM 展开与 Q bank 映射。
-- `Sources/Emu48LegacyCore/LegacySystemFont.c`：SYSTEM 6/7/8 校验和提取。
-- `Sources/HP50gFontExtractor/main.swift`：JSON 生成器。
+- `Sources/Emu48LegacyCore/LegacySystemFont.c`：SYSTEM 6/7/8 与 Type 27 校验和提取。
+- `Sources/HP50gFontExtractor/main.swift`：JSON/Swift 数据生成器。
 - `Tests/Emu48LegacyCoreTests/LegacySystemFontTests.swift`：映射与提取单元测试。
-- `assets/hp50g-system-fonts-2.15.json`：完整三字库和字符码映射。
+- `assets/hp50g-system-fonts-2.15.json`：完整四字库和字符码映射。

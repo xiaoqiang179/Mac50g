@@ -29,6 +29,13 @@ enum {
     HPEmu48LegacySystemFontByteCount =
         HPEmu48LegacySystemFontGlyphCount * HPEmu48LegacySystemFontRowCount
 };
+enum { HPEmu48LegacyMiniFontGlyphCount = 256 };
+enum { HPEmu48LegacyMiniFontWidth = 4 };
+enum { HPEmu48LegacyMiniFontRowCount = 6 };
+enum {
+    HPEmu48LegacyMiniFontByteCount =
+        HPEmu48LegacyMiniFontGlyphCount * HPEmu48LegacyMiniFontRowCount
+};
 
 typedef struct HPEmu48LegacyProbeState {
     uint32_t programCounter;
@@ -394,6 +401,17 @@ HPEmu48LegacyStatus hpemu48_legacy_copy_rom_nibbles(
  */
 HPEmu48LegacyStatus hpemu48_legacy_extract_hp50g_system_font(
     uint8_t height,
+    uint8_t *rowBytes,
+    size_t capacity,
+    HPEmu48LegacySystemFontInfo *info
+);
+
+/*
+ * Extract HP 50g ROM 2.15's Type 27 4x6 MiniFont into 256 consecutive
+ * six-row glyphs. Each byte holds one ROM nibble; bit 0 is the leftmost
+ * pixel. This is the font used by the LCD header/status rows.
+ */
+HPEmu48LegacyStatus hpemu48_legacy_extract_hp50g_minifont(
     uint8_t *rowBytes,
     size_t capacity,
     HPEmu48LegacySystemFontInfo *info

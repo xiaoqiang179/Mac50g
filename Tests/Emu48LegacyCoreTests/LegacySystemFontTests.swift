@@ -37,7 +37,10 @@ final class LegacySystemFontTests: XCTestCase {
         }
     }
 
-    private func loadSyntheticFonts(corruptHeight: Int? = nil) {
+    private func loadSyntheticFonts(
+        corruptHeight: Int? = nil,
+        corruptMiniFont: Bool = false
+    ) {
         var packedROM = [UInt8](repeating: 0, count: packedROMByteCount)
         let locations = [(6, 0x42DA4), (7, 0x41D73), (8, 0x40D42)]
         for (height, saturnAddress) in locations {
@@ -63,6 +66,19 @@ final class LegacySystemFontTests: XCTestCase {
             let expandedOffset = 3 * bankNibbleCount + (saturnAddress & 0x3FFFF)
             write(object, atExpandedOffset: expandedOffset, to: &packedROM)
         }
+
+        var miniFont =
+            nibbles(corruptMiniFont ? 0x026FF : 0x026FE, count: 5) +
+            nibbles(0x00607, count: 5) +
+            nibbles(0, count: 2)
+        for code in 0..<256 {
+            for row in 0..<6 {
+                miniFont.append(UInt8((code + row * 3) & 0x0F))
+            }
+        }
+        XCTAssertEqual(miniFont.count, 0x60C)
+        let miniFontOffset = 3 * bankNibbleCount + (0x40731 & 0x3FFFF)
+        write(miniFont, atExpandedOffset: miniFontOffset, to: &packedROM)
         XCTAssertEqual(
             packedROM.withUnsafeBufferPointer {
                 hpemu48_legacy_load_packed_rom($0.baseAddress, $0.count)
@@ -141,6 +157,37 @@ final class LegacySystemFontTests: XCTestCase {
         }
     }
 
+    func testExtractsType27MiniFont() {
+        loadSyntheticFonts()
+        var rows = [UInt8](repeating: 0xFF, count: 256 * 6)
+        var info = HPEmu48LegacySystemFontInfo()
+        XCTAssertEqual(
+            hpemu48_legacy_extract_hp50g_minifont(&rows, rows.count, &info),
+            HPEmu48LegacyStatusOK
+        )
+        XCTAssertEqual(info.height, 6)
+        XCTAssertEqual(info.width, 4)
+        XCTAssertEqual(info.slotWidth, 4)
+        XCTAssertEqual(info.rowCount, 6)
+        XCTAssertEqual(info.identifier, 0)
+        XCTAssertEqual(info.physicalBank, 3)
+        XCTAssertEqual(info.bankSelectAddress, 0x00006)
+        XCTAssertEqual(info.objectSaturnAddress, 0x40731)
+        XCTAssertEqual(info.glyphSaturnAddress, 0x4073D)
+        XCTAssertEqual(info.objectExpandedNibbleOffset, 0x0C0731)
+        XCTAssertEqual(info.objectPackedByteOffset, 0x060398)
+        XCTAssertEqual(info.objectPackedHighNibble, 1)
+        XCTAssertEqual(info.glyphExpandedNibbleOffset, 0x0C073D)
+        XCTAssertEqual(info.glyphPackedByteOffset, 0x06039E)
+        XCTAssertEqual(info.glyphPackedHighNibble, 1)
+        for code in [0, 0x30, 0x41, 0x87, 0xFF] {
+            XCTAssertEqual(
+                Array(rows[(code * 6)..<(code * 6 + 6)]),
+                (0..<6).map { UInt8((code + $0 * 3) & 0x0F) }
+            )
+        }
+    }
+
     func testRejectsWrongHeightSmallBufferAndMalformedObject() {
         loadSyntheticFonts()
         var rows = [UInt8](repeating: 0, count: 256 * 8)
@@ -159,6 +206,20 @@ final class LegacySystemFontTests: XCTestCase {
         XCTAssertEqual(
             hpemu48_legacy_extract_hp50g_system_font(8, &rows, rows.count, &info),
             HPEmu48LegacyStatusMalformedObject
+        )
+
+        hpemu48_legacy_unload_rom()
+        loadSyntheticFonts(corruptMiniFont: true)
+        var miniRows = [UInt8](repeating: 0, count: 256 * 6)
+        XCTAssertEqual(
+            hpemu48_legacy_extract_hp50g_minifont(
+                &miniRows, miniRows.count, &info),
+            HPEmu48LegacyStatusMalformedObject
+        )
+        XCTAssertEqual(
+            hpemu48_legacy_extract_hp50g_minifont(
+                &miniRows, miniRows.count - 1, &info),
+            HPEmu48LegacyStatusBufferTooSmall
         )
     }
 
