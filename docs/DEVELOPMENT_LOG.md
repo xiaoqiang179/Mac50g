@@ -6136,3 +6136,53 @@ macOS keyCode：
 - 真实 ROM 下 `status` 返回 `shutdown=true`、`romLoaded=true`；`display-text` 经 Vision
   返回文本（平均置信度 1，但 6×8 点阵识别内容与屏幕实际文字有误，精度待提升）。
 - 全量 347 XCTest + 29 Swift Testing 通过，0 失败。
+
+## 2026-09-05 — 记录 0172 — 提取 HP 50g SYSTEM 6/7/8 点阵字库
+
+调查：
+
+- 更正入口含义：`DOMINIFONT=0x026FE` 是 Type 27 MiniFont 对象的 prolog/执行入口，
+  不是接收字符码并向 LCD 绘图的字符发生器；复用 Emu48 `DISASM.C` 反汇编所得首条指令
+  为 `GOTO -0059F [0215F]`。本任务的 `FONT6`/`FONT7`/`FONT8` 实为 Type 30
+  `DOEXT2=0x02BCC` 系统 Font 对象，三者与独立的 4×6 MiniFont 对象不能混同。
+- 用既有 packed ROM 展开和 Q 机型 `Bank_FF` 映射扫描真实 2.15 `rom.49g`：三张表均在
+  物理 bank 3。`SYSTEM 8`/`7`/`6` 对象 Saturn 地址分别为 `0x40D42`/`0x41D73`/
+  `0x42DA4`，packed 文件偏移分别为 `0x0606A1 low`/`0x060EB9 high`/
+  `0x0616D2 low`；字模起点分别为 Saturn `0x40D64`/`0x41D95`/`0x42DC6`。
+- 每个对象的 size 字段为 `0x0101D` nibbles，头部 34 nibbles，随后固定 4096 nibbles：
+  256 个字符按字符码直接索引，每槽 16 nibbles（8 字节、8 行、8 位槽宽），每行 bit 0
+  为最左像素；真实三表的所有行字节高两位均为 0，所以有效宽度为 6。三表两两有
+  244/227/248 个槽不同，确认是独立数据而非同表按高度截断。
+
+实现：
+
+- 把 `LegacyMemoryBus.c` 的 Q ROM 地址计算收敛为同一 helper；新增只读
+  `hpemu48_legacy_resolve_rom_address` 与 `hpemu48_legacy_copy_rom_nibbles` C ABI，可显式给出
+  bank-select 地址而不修改活动机器的 `Bank_FF`。
+- 新增 `hpemu48_legacy_extract_hp50g_system_font`：校验 prolog、对象长度、高度、ID、
+  `SYSTEM n` 名称和重复名称长度，再导出 256×8 行字节及完整 Saturn/展开/packed 定位元数据。
+- 新增 `HP50gFontExtractor` SwiftPM 工具；从真实 ROM 生成
+  `assets/hp50g-system-fonts-2.15.json`，含三张完整字模、HP 50g 0–255 字符码到 Unicode/
+  控制字符说明映射、ROM SHA-256、位序和定位信息。ROM 本体仍为忽略的本地只读输入。
+- 新增 `docs/HP50G_SYSTEM_FONT_EXTRACTION.md`，集中记录 ROM 身份、Q bank 映射公式、三表
+  地址、对象与槽位格式、完整字符码语义、`DOMINIFONT` 纠正、提取 ABI、复现命令、真实
+  LCD 证据和后续接入建议，避免后续 agent 重复逆向。
+
+验证：
+
+- 新增 `LegacySystemFontTests` 5 项，覆盖 Q bank/packed 高低 nibble 定位、不改变活动 bank、
+  三表全量导出、损坏对象/小缓冲/非法参数/未载入 ROM；全量 352 项 XCTest 与 29 项
+  Swift Testing 通过，0 失败。
+- 真实 ROM SHA-256 为
+  `b01c13e24a692f35e6087106d58ec205b4696d5b5e35d57f8f94015f8bb1f1ca`；导出结果每表
+  均为 256 槽。
+- 通过 JSON-RPC 键盘矩阵输入与 `read_display` 的 131×80 无副作用真实帧，以 6×8
+  完整裁剪逐位比较 FONT8：`7` (`1F10080402020200`, x=0,y=16)、`A`
+  (`0E11111F11111100`, x=0,y=64)、`→` (`0004081F08040000`, x=0,y=64)、`0`
+  (`0E11191513110E00`, x=12,y=64) 全部精确相等；证据帧仅留在 `/tmp`，不提交运行状态。
+
+范围与下一步：
+
+- 未实现 EQW 大号比例/复合字库，也未把本次临时 LCD 验证输入保存为机器状态。
+- `DOMINIFONT` 不存在任务假设的“字符码/高度/LCD 目标”寄存器 ABI；若后续研究 Type 27
+  MiniFont 对象执行器的内部 RPL 调用约定，应作为独立任务，不能伪称为 FONT6/7/8 绘图 ABI。

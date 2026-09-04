@@ -66,6 +66,27 @@ extern void WriteIO(BYTE *source, DWORD offset, DWORD count);
 
 static BYTE hpemu48_open_bus(DWORD address);
 
+static size_t hpemu48_rom_index(
+    DWORD bankSelectAddress,
+    DWORD saturnAddress,
+    BYTE *physicalBank
+) {
+    const DWORD latch = (bankSelectAddress >> 1) & 0x3F;
+    const BYTE bank = (BYTE)(
+        (saturnAddress & HPEmu48ROMViewSelectBit) != 0
+            ? latch & 0x0F
+            : latch >> 4
+    );
+    if (physicalBank != NULL) {
+        *physicalBank = bank;
+    }
+    const size_t offset =
+        saturnAddress & (HPEmu48ROMBankNibbleCount - 1);
+    return (
+        (size_t)bank * HPEmu48ROMBankNibbleCount + offset
+    ) % gROMNibbleCount;
+}
+
 static uint64_t hpemu48_hash_bytes(const BYTE *bytes, size_t count) {
     uint64_t hash = UINT64_C(14695981039346656037);
     for (size_t index = 0; index < count; ++index) {
@@ -189,14 +210,7 @@ static BYTE hpemu48_read_rom(DWORD address) {
     if (gROM == NULL || gROMNibbleCount == 0) {
         return hpemu48_open_bus(address);
     }
-    const DWORD latch = (Chipset.Bank_FF >> 1) & 0x3F;
-    const size_t bank = (address & HPEmu48ROMViewSelectBit) != 0
-        ? (size_t)(latch & 0x0F)
-        : (size_t)(latch >> 4);
-    const size_t offset = address & (HPEmu48ROMBankNibbleCount - 1);
-    const size_t index =
-        (bank * HPEmu48ROMBankNibbleCount + offset) % gROMNibbleCount;
-    return gROM[index];
+    return gROM[hpemu48_rom_index(Chipset.Bank_FF, address, NULL)];
 }
 
 static DWORD hpemu48_flash_address(DWORD address) {
@@ -1566,6 +1580,59 @@ HPEmu48LegacyStatus hpemu48_legacy_probe_write_memory(
         }
     }
     Nwrite((BYTE *)nibbles, address, (UINT)count);
+    return HPEmu48LegacyStatusOK;
+}
+
+HPEmu48LegacyStatus hpemu48_legacy_resolve_rom_address(
+    uint32_t bankSelectAddress,
+    uint32_t saturnAddress,
+    HPEmu48LegacyROMAddress *resolved
+) {
+    if (gROM == NULL || gROMNibbleCount == 0) {
+        return HPEmu48LegacyStatusROMNotLoaded;
+    }
+    if (bankSelectAddress > HPEmu48AddressMask ||
+        saturnAddress > HPEmu48AddressMask || resolved == NULL) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+
+    BYTE physicalBank = 0;
+    const size_t expandedNibbleOffset = hpemu48_rom_index(
+        bankSelectAddress,
+        saturnAddress,
+        &physicalBank
+    );
+    memset(resolved, 0, sizeof(*resolved));
+    resolved->bankSelectAddress = bankSelectAddress;
+    resolved->saturnAddress = saturnAddress;
+    resolved->expandedNibbleOffset = expandedNibbleOffset;
+    resolved->packedByteOffset = expandedNibbleOffset / 2;
+    resolved->physicalBank = physicalBank;
+    resolved->packedHighNibble = (BYTE)(expandedNibbleOffset & 1);
+    return HPEmu48LegacyStatusOK;
+}
+
+HPEmu48LegacyStatus hpemu48_legacy_copy_rom_nibbles(
+    uint32_t bankSelectAddress,
+    uint32_t saturnAddress,
+    uint8_t *nibbles,
+    size_t count
+) {
+    if (gROM == NULL || gROMNibbleCount == 0) {
+        return HPEmu48LegacyStatusROMNotLoaded;
+    }
+    if (bankSelectAddress > HPEmu48AddressMask ||
+        saturnAddress > HPEmu48AddressMask || nibbles == NULL || count == 0 ||
+        count > UINT32_MAX) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+    for (size_t index = 0; index < count; ++index) {
+        const DWORD address =
+            (saturnAddress + (DWORD)index) & HPEmu48AddressMask;
+        nibbles[index] = gROM[
+            hpemu48_rom_index(bankSelectAddress, address, NULL)
+        ];
+    }
     return HPEmu48LegacyStatusOK;
 }
 
