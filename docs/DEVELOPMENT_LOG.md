@@ -6304,3 +6304,30 @@ macOS keyCode：
 
 - 本片只落地 workspace 与 shared 客户端；`mac50g-mcp`（stdio MCP server + 7 工具映射）
   与 `mac50g-agent` 尚未实现，按计划第 8 节后续切片推进。
+
+## 2026-09-05 — 记录 0177 — 新增 mac50g-mcp stdio 服务器与 7 工具映射
+
+实现：
+
+- 新增 `tools/packages/mac50g-mcp`（`@mac50g/mcp`，依赖 `@mac50g/shared` +
+  `@modelcontextprotocol/sdk@1.30.0` + `zod@4`）。
+- `src/tools.ts` 定义 7 个 MCP 工具（get_capabilities/get_status/press_keys/
+  read_display/read_display_text/read_stack/cancel），用 zod 声明 inputSchema
+  （press_keys 限 1–256 键、intervalMs 0–5000、holdMs 0–2000；read_stack 限
+  level 1–1,000,000），`handleTool` 纯函数把 MCP 参数映射为宿主 JSON-RPC 调用
+  （press_keys 使用 120s 超时），`registerTools` 注册到 `McpServer` 并把结果序列化为
+  文本内容、错误返回 `isError`。
+- `src/index.ts` 以 `StdioServerTransport` 启动，socket 路径取 `MAC50G_CONTROL_SOCKET`
+  或共享默认值；附 `README.md`（构建/运行/Claude Desktop 注册示例）。
+
+验证：
+
+- `pnpm build`（shared→mcp 拓扑序）与 `pnpm test`（mcp 8 项 + shared 3 项）通过，
+  覆盖 schema 校验、press_keys/read_stack/cancel 参数映射、未知工具抛错与注册不抛错。
+- stdio 端到端冒烟：手写 `initialize` + `notifications/initialized` + `tools/list`
+  经 stdin 得到协议 2024-11-05 的 serverInfo 与 7 个工具（draft-07 schema）完整列表。
+
+范围与下一步：
+
+- 本片只完成 MCP 桥接；宿主侧 `read_stack` 数值/文本解码与 `mac50g-agent` 尚未实现，
+  按计划第 8 节后续切片推进。
