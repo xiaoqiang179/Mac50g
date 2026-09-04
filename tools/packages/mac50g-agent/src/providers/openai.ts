@@ -4,6 +4,7 @@ import type {
   LLMProvider,
   LLMResponse,
   MCPToolInfo,
+  ToolCall,
 } from "./provider.js";
 
 export function toOpenAITools(tools: MCPToolInfo[]): Record<string, unknown>[] {
@@ -46,6 +47,21 @@ function toOpenAIMessages(
   });
 }
 
+function parseArguments(raw: string): Record<string, unknown> {
+  try {
+    return JSON.parse(raw || "{}") as Record<string, unknown>;
+  } catch {
+    // 参数解析失败时按空参数处理，交由宿主校验。
+    return {};
+  }
+}
+
+interface PendingToolCall {
+  id: string;
+  name: string;
+  arguments: string;
+}
+
 export class OpenAIProvider implements LLMProvider {
   constructor(
     private readonly client: OpenAI,
@@ -57,8 +73,9 @@ export class OpenAIProvider implements LLMProvider {
     system: string;
     messages: ConversationMessage[];
     tools: MCPToolInfo[];
+    callbacks?: { onReasoningDelta?: (t: string) => void; onTextDelta?: (t: string) => void };
   }): Promise<LLMResponse> {
-    const response = await this.client.chat.completions.create({
+    const stream = await this.client.chat.completions.create({
       model: this.model,
       messages: [
         { role: "system", content: params.system },
@@ -67,27 +84,43 @@ export class OpenAIProvider implements LLMProvider {
       ],
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       tools: toOpenAITools(params.tools) as any,
+      stream: true,
     });
 
-    const message = response.choices[0]?.message;
-    const toolCalls = message?.tool_calls;
-    if (toolCalls && toolCalls.length > 0) {
-      return {
-        kind: "tool_calls",
-        calls: toolCalls.map((call) => {
-          const fn = (call as {
-            function?: { name?: string; arguments?: string };
-          }).function;
-          let args: Record<string, unknown> = {};
-          try {
-            args = JSON.parse(fn?.arguments || "{}") as Record<string, unknown>;
-          } catch {
-            // 参数解析失败时按空参数处理，交由宿主校验。
-          }
-          return { id: call.id, name: fn?.name ?? "", arguments: args };
-        }),
-      };
+    let text = "";
+    const toolCalls = new Map<number, PendingToolCall>();
+
+    for await (const chunk of stream) {
+      const delta = chunk.choices?.[0]?.delta;
+      if (!delta) continue;
+
+      // DeepSeek 等 OpenAI 兼容推理模型会随流返回 reasoning_content（思考过程）。
+      const reasoning = (delta as unknown as { reasoning_content?: string }).reasoning_content;
+      if (reasoning) {
+        params.callbacks?.onReasoningDelta?.(reasoning);
+      }
+      if (delta.content) {
+        text += delta.content;
+        params.callbacks?.onTextDelta?.(delta.content);
+      }
+      for (const call of delta.tool_calls ?? []) {
+        const index = call.index;
+        const acc = toolCalls.get(index) ?? { id: "", name: "", arguments: "" };
+        if (call.id) acc.id = call.id;
+        if (call.function?.name) acc.name += call.function.name;
+        if (call.function?.arguments) acc.arguments += call.function.arguments;
+        toolCalls.set(index, acc);
+      }
     }
-    return { kind: "final", text: message?.content ?? "" };
+
+    if (toolCalls.size > 0) {
+      const calls: ToolCall[] = [...toolCalls.values()].map((call) => ({
+        id: call.id,
+        name: call.name,
+        arguments: parseArguments(call.arguments),
+      }));
+      return { kind: "tool_calls", calls };
+    }
+    return { kind: "final", text };
   }
 }

@@ -138,3 +138,44 @@ test("runAgent 超过最大迭代次数抛错", async () => {
     /最大迭代次数/,
   );
 });
+
+class ToolListingMCP extends FakeMCP {
+  async listTools(): Promise<MCPToolInfo[]> {
+    return [
+      { name: "read_display", description: "截图" },
+      { name: "read_display_text", description: "读屏" },
+      { name: "press_keys", description: "按键" },
+    ];
+  }
+}
+
+class RecordingLLM implements LLMProvider {
+  readonly name = "recording";
+  lastTools: MCPToolInfo[] = [];
+
+  constructor(private readonly response: LLMResponse) {}
+
+  async complete(
+    params: Parameters<LLMProvider["complete"]>[0],
+  ): Promise<LLMResponse> {
+    this.lastTools = params.tools;
+    return this.response;
+  }
+}
+
+test("runAgent 面向 LLM 的工具面排除 read_display 截图工具", async () => {
+  const mcp = new ToolListingMCP();
+  const provider = new RecordingLLM({ kind: "final", text: "完成" });
+
+  await runAgent({
+    provider,
+    mcp,
+    intent: "计算 1+1",
+    options: { settleMs: 0, maxIterations: 2 },
+  });
+
+  const names = provider.lastTools.map((tool) => tool.name);
+  assert.ok(!names.includes("read_display"), "文本模型不应拿到截图工具 read_display");
+  assert.ok(names.includes("read_display_text"));
+  assert.ok(names.includes("press_keys"));
+});

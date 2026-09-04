@@ -27,6 +27,9 @@ export function buildSystemPrompt(
     "RPN 示例：12 × 34 → one two enter three four multiply；12 ÷ 3 → one two enter three divide；",
     "负号用 negate，小数点用 decimal，开方用 squareRoot，正弦用 sine。",
     "",
-    "完成任务后用中文一句话给出最终答案，并附上计算器读回的数字。",
+    "在每次按键前先思考：把计算意图拆成 RPN 按键序列，再逐步调用 press_keys 执行；",
+    "每步之间用 read_display_text 核对屏幕，不要一次注入过多按键。",
+    "",
+    "完成任务后用中文一句话给出最终答案，并附上计算器读回的数字与实际按键序列。",
   ].join("\n");
 }
