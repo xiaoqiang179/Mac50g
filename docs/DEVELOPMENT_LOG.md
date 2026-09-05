@@ -6874,3 +6874,32 @@ Save Animation 被读成混杂乱码的问题。
 
 限制：当前开发版复用本机 Node 20+ 与仓库 pnpm 依赖；公开发行包仍需内置并签名独立
 Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三方许可材料。
+
+## 2026-09-06 — 记录 0195 — AI 助手凭据迁入 Keychain 并完善 sidecar 回收
+
+目的：避免内嵌前端继续把 API Key 明文写入网页 localStorage，并保证动态回环端口和
+应用异常退出不会造成设置丢失或遗留 agent 进程。
+
+实现：
+
+- 新增按 bundle identifier 和供应商隔离的 Keychain generic-password 存储，使用
+  when-unlocked 可访问级别；空值删除对应项，不配置共享 access group。
+- `WKScriptMessageHandlerWithReply` 只接受当前 127.0.0.1 origin 的主 frame，请求体
+  仅允许 deepseek/openai/claude 的 read/write；前端检测原生桥时不再把密钥写入
+  localStorage，普通浏览器模式仍按供应商使用浏览器本地存储。
+- provider/model/baseURL/thinking 经另一条受同源限制的桥写入 UserDefaults，解决
+  `--port 0` 每次产生不同 web origin 后普通 localStorage 无法跨启动恢复的问题。
+- AppKit 为 sidecar stdin 保持专用父进程存活管道；Node 仅在宿主设置
+  `MAC50G_PARENT_PIPE=1` 时监听 EOF，并在 EOF/SIGTERM/SIGINT 后关闭 HTTP 服务，
+  保留普通独立网页模式。旧启动代次回调继续由 generation 隔离。
+- 增加 Swift 假存储桥接测试和前端 native/browser 凭据分流测试。
+
+验证：
+
+- Swift XCTest 390 项与 Swift Testing 35 项全量通过，其中 Keychain/设置桥接定向测试
+  3 项通过；tools 测试 26 项通过（shared 3、web 4、MCP 8、agent 11），
+  `pnpm typecheck` 和 `pnpm build` 通过。
+- 真实 AppKit 窗口重启后在新动态端口完整加载，供应商、模型与 Keychain 凭据均恢复，
+  证明设置不依赖端口 origin；API Key 仅以密码点显示。
+- 记录宿主 PID 95298、agent PID 96026 和 MCP PID 96192 后再次运行启动脚本；宿主
+  退出产生 stdin EOF，旧 agent 与 MCP 均自动退出。另清理了修复前遗留的孤儿 sidecar。

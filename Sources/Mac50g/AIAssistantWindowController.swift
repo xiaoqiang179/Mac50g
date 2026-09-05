@@ -128,6 +128,7 @@ final class AIAgentSidecar: @unchecked Sendable {
     private var process: Process?
     private var outputPipe: Pipe?
     private var errorPipe: Pipe?
+    private var inputPipe: Pipe?
     private var startupWorkItem: DispatchWorkItem?
     private var lastErrorOutput = ""
     private var generation = 0
@@ -148,6 +149,7 @@ final class AIAgentSidecar: @unchecked Sendable {
             let task = Process()
             let output = Pipe()
             let errors = Pipe()
+            let input = Pipe()
             let lines = SidecarLineBuffer()
             let errorLines = SidecarLineBuffer()
             task.executableURL = configuration.nodeURL
@@ -159,9 +161,11 @@ final class AIAgentSidecar: @unchecked Sendable {
             ]
             var environment = ProcessInfo.processInfo.environment
             environment["MAC50G_WEB_DIST"] = configuration.webDistURL.path
+            environment["MAC50G_PARENT_PIPE"] = "1"
             task.environment = environment
             task.standardOutput = output
             task.standardError = errors
+            task.standardInput = input
             output.fileHandleForReading.readabilityHandler = { [weak self] handle in
                 for line in lines.append(handle.availableData) {
                     guard let url = AIAgentLaunchConfiguration.serverURL(from: line) else { continue }
@@ -184,6 +188,7 @@ final class AIAgentSidecar: @unchecked Sendable {
             process = task
             outputPipe = output
             errorPipe = errors
+            inputPipe = input
             let timeout = DispatchWorkItem { [weak self] in
                 guard let self, self.generation == runGeneration, self.serverURL == nil else { return }
                 self.stop()
@@ -203,10 +208,12 @@ final class AIAgentSidecar: @unchecked Sendable {
         startupWorkItem = nil
         outputPipe?.fileHandleForReading.readabilityHandler = nil
         errorPipe?.fileHandleForReading.readabilityHandler = nil
+        try? inputPipe?.fileHandleForWriting.close()
         if process?.isRunning == true { process?.terminate() }
         process = nil
         outputPipe = nil
         errorPipe = nil
+        inputPipe = nil
         serverURL = nil
     }
 
@@ -234,7 +241,9 @@ final class AIAgentSidecar: @unchecked Sendable {
 final class AIAssistantWindowController: NSWindowController, WKNavigationDelegate {
     private let sidecar: AIAgentSidecar
     private let controlSocketPath: String
-    private let webView = WKWebView(frame: .zero)
+    private let webView: WKWebView
+    private let credentialHandler: AICredentialScriptHandler
+    private let settingsHandler: AIAssistantSettingsScriptHandler
     private let statusLabel = NSTextField(labelWithString: "正在启动 AI 服务…")
     private let progress = NSProgressIndicator()
     private let retryButton = NSButton(title: "重试", target: nil, action: nil)
@@ -244,6 +253,43 @@ final class AIAssistantWindowController: NSWindowController, WKNavigationDelegat
     init(controlSocketPath: String, sidecar: AIAgentSidecar = AIAgentSidecar()) {
         self.controlSocketPath = controlSocketPath
         self.sidecar = sidecar
+        credentialHandler = AICredentialScriptHandler()
+        settingsHandler = AIAssistantSettingsScriptHandler()
+        let webConfiguration = WKWebViewConfiguration()
+        let script = WKUserScript(
+            source: """
+            window.mac50gCredentials = {
+              read(provider) {
+                return window.webkit.messageHandlers.mac50gCredentials.postMessage({ operation: 'read', provider });
+              },
+              write(provider, value) {
+                return window.webkit.messageHandlers.mac50gCredentials.postMessage({ operation: 'write', provider, value });
+              }
+            };
+            window.mac50gSettings = {
+              read() {
+                return window.webkit.messageHandlers.mac50gSettings.postMessage({ operation: 'read' });
+              },
+              write(value) {
+                return window.webkit.messageHandlers.mac50gSettings.postMessage({ operation: 'write', value });
+              }
+            };
+            """,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true
+        )
+        webConfiguration.userContentController.addUserScript(script)
+        webConfiguration.userContentController.addScriptMessageHandler(
+            credentialHandler,
+            contentWorld: .page,
+            name: AICredentialScriptHandler.messageName
+        )
+        webConfiguration.userContentController.addScriptMessageHandler(
+            settingsHandler,
+            contentWorld: .page,
+            name: AIAssistantSettingsScriptHandler.messageName
+        )
+        webView = WKWebView(frame: .zero, configuration: webConfiguration)
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 760, height: 760),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -274,6 +320,14 @@ final class AIAssistantWindowController: NSWindowController, WKNavigationDelegat
 
     func stop() {
         webView.stopLoading()
+        webView.configuration.userContentController.removeScriptMessageHandler(
+            forName: AICredentialScriptHandler.messageName,
+            contentWorld: .page
+        )
+        webView.configuration.userContentController.removeScriptMessageHandler(
+            forName: AIAssistantSettingsScriptHandler.messageName,
+            contentWorld: .page
+        )
         sidecar.stop()
     }
 
@@ -317,6 +371,8 @@ final class AIAssistantWindowController: NSWindowController, WKNavigationDelegat
 
     private func load(_ url: URL) {
         allowedOrigin = Self.origin(of: url)
+        credentialHandler.allowedOrigin = allowedOrigin
+        settingsHandler.allowedOrigin = allowedOrigin
         webView.load(URLRequest(url: url))
         webView.isHidden = false
         statusContainer.isHidden = true
