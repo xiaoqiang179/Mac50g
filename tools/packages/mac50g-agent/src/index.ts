@@ -19,6 +19,7 @@ interface CLIOptions {
   settleMs: number;
   maxIterations: number;
   thinking: boolean;
+  vision: boolean;
   model?: string;
   baseURL?: string;
   web: boolean;
@@ -48,6 +49,7 @@ function parseArgs(argv: string[]): CLIOptions {
   let settleMs = 400;
   let maxIterations = 100;
   let thinking = false;
+  let vision = false;
   let model: string | undefined;
   let baseURL: string | undefined;
   let web = false;
@@ -75,6 +77,9 @@ function parseArgs(argv: string[]): CLIOptions {
         break;
       case "--thinking":
         thinking = true;
+        break;
+      case "--vision":
+        vision = true;
         break;
       case "--model":
         model = next();
@@ -112,6 +117,7 @@ function parseArgs(argv: string[]): CLIOptions {
     settleMs,
     maxIterations,
     thinking,
+    vision,
     model,
     baseURL,
     web,
@@ -134,6 +140,7 @@ function printHelp(): void {
       "  --settle-ms N                       press_keys 后的稳定等待毫秒（默认 400）",
       "  --max-iterations N                  最大 LLM 迭代轮数（默认 100）",
       "  --thinking                          开启思考/推理模式",
+      "  --vision                            把屏幕截图喂给模型（多模态/视觉模型）",
       "  --web                               启动网页对话框",
       "  --port N                            网页服务端口（默认 8080）",
       "",
@@ -201,7 +208,12 @@ async function main(): Promise<void> {
       provider,
       mcp,
       intent: opts.prompt,
-      options: { settleMs: opts.settleMs, maxIterations: opts.maxIterations, thinking: opts.thinking },
+      options: {
+        settleMs: opts.settleMs,
+        maxIterations: opts.maxIterations,
+        thinking: opts.thinking,
+        vision: opts.vision,
+      },
     });
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   } finally {

@@ -4,11 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { runAgent } from "../src/agent.js";
+import { runAgent, readDisplayContent } from "../src/agent.js";
 import type { MCPToolHandle } from "../src/mcp-client.js";
-import { toAnthropicTools } from "../src/providers/claude.js";
-import { toOpenAITools } from "../src/providers/openai.js";
+import { toAnthropicMessages, toAnthropicTools } from "../src/providers/claude.js";
+import { toOpenAIMessages, toOpenAITools } from "../src/providers/openai.js";
 import type {
+  ConversationMessage,
   LLMProvider,
   LLMResponse,
   MCPToolInfo,
@@ -109,6 +110,61 @@ test("buildSystemPrompt 包含组合键 hold_key 指引", () => {
   assert.match(prompt, /按住修饰键再按目标键/);
   assert.match(prompt, /hold_key\{leftShift,true\}/);
   assert.match(prompt, /cancel 一键释放/);
+});
+
+test("buildSystemPrompt 视觉模式包含截图指引", () => {
+  const prompt = buildSystemPrompt({ keys: ["one"] }, [], true);
+  assert.match(prompt, /read_display 获取屏幕截图/);
+  assert.match(prompt, /多模态/);
+  // 文本模式不应出现“看图”专属指引。
+  const textPrompt = buildSystemPrompt({ keys: ["one"] }, [], false);
+  assert.doesNotMatch(textPrompt, /read_display 获取屏幕截图/);
+  assert.doesNotMatch(textPrompt, /多模态/);
+});
+
+test("readDisplayContent 把 pngBase64 转成 image 内容块", () => {
+  const image = readDisplayContent({ pngBase64: "AAAA", width: 786, height: 480 });
+  assert.deepEqual(image, [{ type: "image", mediaType: "image/png", data: "AAAA" }]);
+  // 缺 pngBase64 时回退为文本。
+  const text = readDisplayContent({ available: false });
+  assert.equal(text[0].type, "text");
+});
+
+test("toAnthropicMessages 把 image 工具结果转成 image 块", () => {
+  const messages = toAnthropicMessages([
+    {
+      role: "tool_result",
+      toolCallId: "t1",
+      name: "read_display",
+      content: [{ type: "image", mediaType: "image/png", data: "AAAA" }],
+    },
+  ]);
+  const block = messages[0] as { content: Array<{ type: string; content: unknown }> };
+  assert.equal(block.content[0].type, "tool_result");
+  const inner = block.content[0].content as Array<{ type: string; source?: unknown }>;
+  assert.equal(inner[0].type, "image");
+  assert.deepEqual(inner[0].source, {
+    type: "base64",
+    media_type: "image/png",
+    data: "AAAA",
+  });
+});
+
+test("toOpenAIMessages 把 image 工具结果转成 image_url 块", () => {
+  const messages = toOpenAIMessages([
+    {
+      role: "tool_result",
+      toolCallId: "t1",
+      name: "read_display",
+      content: [{ type: "image", mediaType: "image/png", data: "AAAA" }],
+    },
+  ]);
+  const block = messages[0] as { role: string; content: Array<Record<string, unknown>> };
+  assert.equal(block.role, "tool");
+  assert.deepEqual(block.content[0], {
+    type: "image_url",
+    image_url: { url: "data:image/png;base64,AAAA" },
+  });
 });
 
 test("extractKeys 提取按键序列", () => {
@@ -232,6 +288,74 @@ test("runAgent 面向 LLM 的工具面排除 read_display 截图工具", async (
   assert.ok(names.includes("press_keys"));
 });
 
+test("runAgent 视觉模式保留 read_display 截图工具", async () => {
+  const mcp = new ToolListingMCP();
+  const provider = new RecordingLLM({ kind: "final", text: "完成" });
+
+  await runAgent({
+    provider,
+    mcp,
+    intent: "计算 1+1",
+    options: { settleMs: 0, maxIterations: 2, vision: true },
+  });
+
+  const names = provider.lastTools.map((tool) => tool.name);
+  assert.ok(names.includes("read_display"), "视觉模型应拿到截图工具 read_display");
+  assert.ok(names.includes("read_display_text"));
+});
+
+class ScreenshotMCP extends FakeMCP {
+  override async callTool(name: string, args: Record<string, unknown>): Promise<unknown> {
+    if (name === "read_display") {
+      return { available: true, width: 786, height: 480, pngBase64: "AAAA" };
+    }
+    return super.callTool(name, args);
+  }
+}
+
+class CapturingLLM implements LLMProvider {
+  readonly name = "capturing";
+  messagesSeen: ConversationMessage[][] = [];
+
+  constructor(private readonly responses: LLMResponse[]) {}
+
+  async complete(
+    params: Parameters<LLMProvider["complete"]>[0],
+  ): Promise<LLMResponse> {
+    this.messagesSeen.push(params.messages);
+    return this.responses.shift() ?? { kind: "final", text: "done" };
+  }
+
+  async listModels(): Promise<string[]> {
+    return [];
+  }
+}
+
+test("runAgent 视觉模式把 read_display 结果作为图片注入消息", async () => {
+  const mcp = new ScreenshotMCP();
+  const provider = new CapturingLLM([
+    {
+      kind: "tool_calls",
+      calls: [{ id: "c1", name: "read_display", arguments: {} }],
+    },
+    { kind: "final", text: "看到屏幕了" },
+  ]);
+
+  await runAgent({
+    provider,
+    mcp,
+    intent: "看屏幕",
+    options: { settleMs: 0, maxIterations: 4, vision: true },
+  });
+
+  const second = provider.messagesSeen[1];
+  const toolResult = second.find((m) => m.role === "tool_result");
+  assert.ok(toolResult && toolResult.role === "tool_result");
+  assert.deepEqual(toolResult.content, [
+    { type: "image", mediaType: "image/png", data: "AAAA" },
+  ]);
+});
+
 // 模拟 MCP 服务端 schema 校验：read_display_text 不接受 level 参数。
 class StrictMCP extends FakeMCP {
   override async callTool(
@@ -288,7 +412,9 @@ test("runAgent 工具调用失败时回喂错误并继续，不中断整轮", as
   // 错误作为 tool_result 回喂给模型，便于下一轮纠正。
   const toolResults = provider.lastMessages.filter((m) => m.role === "tool_result");
   assert.ok(
-    toolResults.some((m) => m.content.includes("工具调用失败")),
+    toolResults.some(
+      (m) => typeof m.content === "string" && m.content.includes("工具调用失败"),
+    ),
     "工具错误应作为 tool_result 回喂给模型",
   );
 });
@@ -350,11 +476,18 @@ description: "实数四则与函数"
 
     const toolResults = provider.lastMessages.filter((m) => m.role === "tool_result");
     assert.ok(
-      toolResults.some((m) => m.content.includes("hp50g-ch03-real-numbers")),
+      toolResults.some(
+        (m) => typeof m.content === "string" && m.content.includes("hp50g-ch03-real-numbers"),
+      ),
       "list_hp50g_skills 应返回技能目录",
     );
     assert.ok(
-      toolResults.some((m) => m.content.includes("press_keys") && m.content.includes("实数四则")),
+      toolResults.some(
+        (m) =>
+          typeof m.content === "string" &&
+          m.content.includes("press_keys") &&
+          m.content.includes("实数四则"),
+      ),
       "load_hp50g_skill 应返回技能正文",
     );
   } finally {

@@ -7139,3 +7139,37 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   文档为文字同步，无自动化断言。
 
 限制：真实组合键（Shift+F1 副功能）在真实 ROM 下的端到端可见结果仍需人工验收。
+
+## 2026-09-06 — 记录 0204 — agent 支持视觉模式：把截图喂给多模态模型
+
+目的：
+
+- 文字识别（字形匹配 + Vision OCR）对复杂界面精确度不足；为多模态模型增加“把
+  `read_display` 截图直接注入模型输入”的能力，非多模态模型仍回退到文字识别结果。
+  判定方式由用户手动开关（`vision` 选项）控制，不做 provider/model 自动判定。
+
+实现：
+
+- `providers/provider.ts`：`ConversationMessage` 的 `tool_result.content` 由纯字符串扩展为
+  `string | ContentPart[]`；新增 `ContentPart`（`text` 或 `image{mediaType,data}`）。
+- `providers/claude.ts`/`openai.ts`：导出 `toAnthropicMessages`/`toOpenAIMessages`，
+  tool_result 内容为图片块时分别转成 Anthropic `image` block（base64 source）与
+  OpenAI `image_url`（data URL）。
+- `agent.ts`：`AgentOptions` 新增 `vision`；工具面按 vision 过滤 `read_display`（关闭时
+  剔除、开启时保留）；模型调用 `read_display` 且 vision 时用 `readDisplayContent` 把
+  `pngBase64` 转成图片内容块注入消息（缺 png 回退文本）；系统提示传入 vision。
+- `system-prompt.ts`：vision=true 时新增“视觉模式”指引（优先 read_display 看截图，
+  read_display_text 作辅助）；通用读屏指引改为“视觉/文本模式”双表述。
+- `index.ts` 增加 `--vision` CLI；`web.ts` `/api/run` 接受 `vision` 字段。
+- 测试：新增 8 项——系统提示视觉指引、readDisplayContent 转换、Anthropic/OpenAI 图片块
+  转换、vision 开/关工具面、视觉模式 read_display 结果作为图片注入消息；修正既有 3 处
+  `m.content.includes` 因 content 联合类型需先做字符串收窄。
+
+验证：
+
+- `pnpm typecheck` 全通过；`mac50g-agent` 测试 26 项 0 失败；`pnpm test` 全通过
+  （shared/web/mcp/agent）。
+
+限制：默认 `vision=false`（文本模式，行为不变）；用户需在网页/CLI 手动开启。真实
+多模态模型下“看截图读屏”的端到端效果待人工验收；DeepSeek `deepseek-chat/reasoner`
+本身不支持图像，开启 vision 会报错，属用户自行选择。

@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import type { MCPToolHandle } from './mcp-client.js'
 import type { AgentEvent } from './events.js'
 import type {
+  ContentPart,
   ConversationMessage,
   LLMProvider,
   MCPToolInfo,
@@ -15,6 +16,8 @@ export interface AgentOptions {
   settleMs?: number;
   /** 是否开启思考/推理模式。 */
   thinking?: boolean;
+  /** 是否把截图喂给模型（视觉/多模态模型）。开启后 read_display 结果以图片注入。 */
+  vision?: boolean;
   /** HP 50g 章节技能目录；缺省由 resolveSkillsDir() 推导（MAC50G_SKILLS_DIR / 仓库根）。 */
   skillsDir?: string;
 }
@@ -36,10 +39,25 @@ export interface AgentParams {
   onEvent?: (event: AgentEvent) => void;
 }
 
-// 文本模型无法理解截图，`read_display`（返回 pixels/png）只对多模态模型有意义；
-// 面向 LLM 的工具面只保留 `read_display_text`（确定性字形读屏），从源头避免模型
-// 调用截图工具后拿到无法使用的 base64 图。
-const EXCLUDED_LLM_TOOLS = new Set<string>(['read_display']);
+// 文本模型无法理解截图，`read_display`（返回 pixels/png）只对多模态模型有意义。
+// vision=false 时从 LLM 工具面剔除 read_display，只留 read_display_text（确定性字形
+// 读屏），从源头避免模型调用截图工具后拿到无法使用的 base64 图；vision=true 时保留
+// read_display，且其返回的 pngBase64 会转成图片内容块直接交给模型“看屏”。
+function filterLLMTools(tools: MCPToolInfo[], vision: boolean): MCPToolInfo[] {
+  return vision
+    ? tools
+    : tools.filter((tool) => tool.name !== 'read_display');
+}
+
+// 把 read_display 的返回转成可直接喂给视觉模型的内容块：优先取 pngBase64 作为图片，
+// 缺失时回退为文本（把 JSON 原样给模型）。
+export function readDisplayContent(result: unknown): ContentPart[] {
+  const png = (result as { pngBase64?: string } | null)?.pngBase64;
+  if (png) {
+    return [{ type: 'image', mediaType: 'image/png', data: png }];
+  }
+  return [{ type: 'text', text: stringify(result) }];
+}
 
 // LLM 工具循环 + 读回验证回环：启动即取工具表与键名注入系统提示，逐轮执行
 // 模型产出的工具调用，读回屏幕/栈结果，最终返回答案与可验证证据。可选 onEvent
@@ -51,12 +69,13 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
     maxIterations: params.options?.maxIterations ?? 100,
     settleMs: params.options?.settleMs ?? 400,
     thinking: params.options?.thinking ?? false,
+    vision: params.options?.vision ?? false,
     skillsDir: params.options?.skillsDir,
   };
 
   onEvent?.({ type: 'status', message: '正在连接计算器控制接口…' });
   const tools: MCPToolInfo[] = await params.mcp.listTools();
-  const llmTools = tools.filter((tool) => !EXCLUDED_LLM_TOOLS.has(tool.name));
+  const llmTools = filterLLMTools(tools, options.vision);
 
   // HP 50g 章节技能：只在技能目录存在时暴露 list/load 两个本地工具，让模型按需
   // 加载当前章节，避免把所有章节一次性塞进上下文。
@@ -83,7 +102,7 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
   const allLlmTools = [...llmTools, ...skillTools];
 
   const capabilities = await params.mcp.callTool('get_capabilities', {});
-  const system = buildSystemPrompt(capabilities, allLlmTools);
+  const system = buildSystemPrompt(capabilities, allLlmTools, options.vision);
 
   const messages: ConversationMessage[] = [
     { role: 'user', content: params.intent },
@@ -145,11 +164,16 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
         error = err instanceof Error ? err.message : String(err);
       }
       onEvent?.({ type: 'tool_result', id: call.id, name: call.name, args: call.arguments, result, error });
+      const content: string | ContentPart[] = error
+        ? `工具调用失败：${error}`
+        : call.name === 'read_display' && options.vision
+          ? readDisplayContent(result)
+          : stringify(result);
       messages.push({
         role: 'tool_result',
         toolCallId: call.id,
         name: call.name,
-        content: error ? `工具调用失败：${error}` : stringify(result),
+        content,
       });
       if (call.name === 'press_keys' && !error) {
         keys.push(...extractKeys(call.arguments));

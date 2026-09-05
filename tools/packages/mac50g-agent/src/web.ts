@@ -102,6 +102,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         model?: string;
         baseURL?: string;
         thinking?: boolean;
+        vision?: boolean;
       };
       try {
         body = JSON.parse(await readBody(req)) as typeof body;
@@ -147,6 +148,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
             settleMs: options.settleMs,
             maxIterations: options.maxIterations,
             thinking: body.thinking,
+            vision: body.vision,
           },
           onEvent: (event: AgentEvent) => {
             if (!writeSSE(res, event)) {

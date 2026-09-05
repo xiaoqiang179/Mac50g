@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type {
+  ContentPart,
   ConversationMessage,
   LLMProvider,
   LLMResponse,
@@ -14,7 +15,17 @@ export function toAnthropicTools(tools: MCPToolInfo[]): Record<string, unknown>[
   }));
 }
 
-function toAnthropicMessages(
+function toAnthropicContentPart(part: ContentPart): Record<string, unknown> {
+  if (part.type === "text") {
+    return { type: "text", text: part.text };
+  }
+  return {
+    type: "image",
+    source: { type: "base64", media_type: part.mediaType, data: part.data },
+  };
+}
+
+export function toAnthropicMessages(
   messages: ConversationMessage[],
 ): Record<string, unknown>[] {
   return messages.map((message) => {
@@ -32,13 +43,16 @@ function toAnthropicMessages(
         })),
       };
     }
+    const resultBlocks = typeof message.content === "string"
+      ? [message.content]
+      : message.content.map(toAnthropicContentPart);
     return {
       role: "user",
       content: [
         {
           type: "tool_result",
           tool_use_id: message.toolCallId,
-          content: message.content,
+          content: resultBlocks,
         },
       ],
     };
