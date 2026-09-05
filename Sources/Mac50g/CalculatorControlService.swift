@@ -90,6 +90,10 @@ protocol CalculatorControlHost: AnyObject {
     /// 1× 下等于墙钟毫秒；N× 下墙钟按住时长按 1/N 折算，避免高倍速把短按
     /// 放大成过长按住触发过量重复键）。
     func enqueueKeyTap(_ key: HP50gKey, holdMilliseconds: UInt64) -> UInt64
+    /// 按下或释放一个按键并保持（不自动释放）。`down=true` 按下，`down=false` 释放；
+    /// 每个键使用独立来源，可同时按住多个键组成和弦（如按住 leftShift 再按 F1）；
+    /// `cancel` 会释放全部已按住的键。语义幂等：重复按下/释放不产生额外边沿。
+    func holdKey(_ key: HP50gKey, down: Bool)
     func cancelKeyboardInput()
 }
 
@@ -133,6 +137,8 @@ final class CalculatorControlHandler {
     private let scheduleVisualRelease: VisualReleaseScheduler
     private let keyByName: [String: HP50gKey]
     private let keyNameList: [String]
+    /// 当前由外部控制按住、尚未释放的按键（供幂等与视觉反馈、`heldKeys` 回报）。
+    private var heldKeys: Set<HP50gKey> = []
 
     /// 视觉反馈的最短保持时长，与 worker `KeyboardInputState.minimumHold` 对齐，
     /// 保证即使 `holdMs` 为 0 时按键仍有一段可见的按下高亮。
@@ -212,10 +218,12 @@ final class CalculatorControlHandler {
         case "get_capabilities": return getCapabilities()
         case "get_status": return try getStatus()
         case "press_keys": return try pressKeys(params)
+        case "hold_key": return try holdKey(params)
         case "read_display": return readDisplay()
         case "read_display_text": return readDisplayText()
         case "read_stack": return try readStack(params)
         case "cancel":
+            heldKeys.removeAll()
             host.cancelKeyboardInput()
             clearVisualFeedback()
             return .object(["ok": .bool(true)])
@@ -231,7 +239,7 @@ final class CalculatorControlHandler {
             "lcdHeight": .number(Double(Self.lcdHeight)),
             "keys": .array(keyNameList.map { .string($0) }),
             "tools": .array([
-                "get_capabilities", "get_status", "press_keys",
+                "get_capabilities", "get_status", "press_keys", "hold_key",
                 "read_display", "read_display_text", "read_stack", "cancel"
             ].map { .string($0) })
         ])
@@ -290,6 +298,43 @@ final class CalculatorControlHandler {
         scheduleVisualRelease(hold) { [visualKeyFeedback] in
             visualKeyFeedback(key, false)
         }
+    }
+
+    /// 按住/释放一个按键（组合键基础）。`down=true` 按下并保持（直到显式释放或
+    /// `cancel`），`down=false` 释放。重复按下/释放由 heldKeys 幂等去重，视觉反馈
+    /// 只在状态实际改变时发出。
+    private func holdKey(
+        _ params: [String: ControlJSONValue]
+    ) throws -> ControlJSONValue {
+        let name = try string(params["key"], name: "key")
+        guard let key = keyByName[name] else {
+            return .object([
+                "accepted": .bool(false),
+                "key": .string(name),
+                "reason": .string("unknown key")
+            ])
+        }
+        let down = try bool(params["down"], name: "down")
+        if down {
+            if heldKeys.insert(key).inserted {
+                visualKeyFeedback(key, true)
+            }
+            host.holdKey(key, down: true)
+        } else {
+            host.holdKey(key, down: false)
+            if heldKeys.remove(key) != nil {
+                visualKeyFeedback(key, false)
+            }
+        }
+        return .object([
+            "accepted": .bool(true),
+            "key": .string(name),
+            "down": .bool(down),
+            "held": .bool(heldKeys.contains(key)),
+            "heldKeys": .array(
+                heldKeys.sorted { $0.rawValue < $1.rawValue }
+                    .map { .string($0.rawValue) })
+        ])
     }
 
     private func readDisplay() -> ControlJSONValue {
@@ -478,6 +523,26 @@ final class CalculatorControlHandler {
             }
             return text
         }
+    }
+
+    private func string(
+        _ value: ControlJSONValue?,
+        name: String
+    ) throws -> String {
+        guard case .string(let text)? = value else {
+            throw ControlRequestError.invalidParams("\(name) must be a string")
+        }
+        return text
+    }
+
+    private func bool(
+        _ value: ControlJSONValue?,
+        name: String
+    ) throws -> Bool {
+        guard case .bool(let flag)? = value else {
+            throw ControlRequestError.invalidParams("\(name) must be a boolean")
+        }
+        return flag
     }
 
     private func uint64(

@@ -7010,3 +7010,35 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 限制：实体键盘与鼠标点击的真实按住时长由用户动作决定，本修改只保证宿主自持的
 保持（tap 时长、最短保持）不随倍速放大；高倍速下菜单滚动的可见结果留给用户
 在真实运行中人工验收。
+
+## 2026-09-06 — 记录 0199 — 控制接口新增 hold_key 按住/释放按键
+
+目的：
+
+- 支持“按住一个按键再按另一个”的组合键场景（如按住 `leftShift` 再按 F1，或按住
+  `rightShift`/`alpha` 输入副功能），此前 `press_keys` 只有 tap（按后自动释放）语义，
+  AI/MCP agent 无法表达和弦。
+
+实现：
+
+- `CalculatorControlHost` 新增 `holdKey(_ key: HP50gKey, down: Bool)`；`EmulatorSession`
+  提供 `nonisolated holdKey`，按每键独立来源 `control/<key>` 走 worker `.change` 路径，
+  因此可同时按住多个键（多来源互不覆盖）；`cancel`/退出/失焦沿用既有路径释放全部。
+- `CalculatorControlHandler` 新增 `hold_key` 分派与 `heldKeys` 状态：`down=true` 按下并
+  保持（幂等），`down=false` 释放；返回 `{accepted,key,down,held,heldKeys}`，未知键名
+  返回 `accepted=false` + `reason`；按下/释放各发一次视觉高亮，`cancel` 清空 heldKeys
+  与视觉。
+- `get_capabilities().tools` 由 7 增至 8（插入 `hold_key`）；新增 `string`/`bool` 参数
+  解析助手。
+- 测试：`CalculatorControlServiceTests` 增加 4 项——按下/释放的状态与视觉、重复按下与
+  未知键幂等、`down` 缺省报错、`cancel` 释放按住键并清理视觉；`capabilities` 工具数
+  断言改为 8。
+
+验证：
+
+- `swift test --disable-sandbox --filter CalculatorControlServiceTests` 通过（25 项 0
+  失败）；全量 `swift test --disable-sandbox` 通过（XCTest 394 项 + Swift Testing
+  44 项，0 失败）。
+
+限制：真实组合键（Shift+F1 的副功能）的屏幕可见结果仍需在真实 ROM 下人工验收；本提交
+只落宿主与协议层，MCP 工具、agent 提示与技能文档在后续提交补齐。

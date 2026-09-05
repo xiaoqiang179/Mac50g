@@ -33,6 +33,8 @@ private final class FakeControlHost: CalculatorControlHost {
         tappedKeys.append((key, holdMilliseconds))
         return UInt64(tappedKeys.count)
     }
+    private(set) var heldKeys: [(HP50gKey, Bool)] = []
+    func holdKey(_ key: HP50gKey, down: Bool) { heldKeys.append((key, down)) }
     func cancelKeyboardInput() { cancelCount += 1 }
 }
 
@@ -115,7 +117,7 @@ struct CalculatorControlServiceTests {
             Issue.record("keys must be an array")
         }
         if case .array(let tools)? = object["tools"] {
-            #expect(tools.count == 7)
+            #expect(tools.count == 8)
         } else {
             Issue.record("tools must be an array")
         }
@@ -233,6 +235,107 @@ struct CalculatorControlServiceTests {
 
         // holdMs 缺省为 0 时，视觉释放仍保持最短 50ms 可见高亮。
         #expect(recorder.delays == [0.05])
+    }
+
+    @Test func holdKeyDownAndUpTracksHeldKeysAndVisuals() {
+        let host = FakeControlHost()
+        let recorder = VisualFeedbackRecorder()
+        let handler = CalculatorControlHandler(
+            host: host,
+            visualKeyFeedback: { key, pressed in recorder.record(key, pressed) }
+        )
+
+        let down = handler.handle(request(
+            method: "hold_key",
+            params: ["key": .string("leftShift"), "down": .bool(true)]
+        ))
+        #expect(down.error == nil)
+        var object = objectValue(down.result ?? .null)
+        #expect(object["accepted"] == .bool(true))
+        #expect(object["held"] == .bool(true))
+        #expect(object["heldKeys"] == .array([.string("leftShift")]))
+        #expect(host.heldKeys.map(\.0) == [.leftShift])
+        #expect(host.heldKeys.map(\.1) == [true])
+
+        let up = handler.handle(request(
+            method: "hold_key",
+            params: ["key": .string("leftShift"), "down": .bool(false)]
+        ))
+        #expect(up.error == nil)
+        object = objectValue(up.result ?? .null)
+        #expect(object["held"] == .bool(false))
+        #expect(object["heldKeys"] == .array([]))
+        #expect(host.heldKeys.map(\.0) == [.leftShift, .leftShift])
+        #expect(host.heldKeys.map(\.1) == [true, false])
+        // 按下一次视觉 press，释放一次视觉 release。
+        #expect(recorder.events.map(\.0) == [.leftShift, .leftShift])
+        #expect(recorder.events.map(\.1) == [true, false])
+    }
+
+    @Test func holdKeyIsIdempotentForRepeatDownAndUnknownKey() {
+        let host = FakeControlHost()
+        let recorder = VisualFeedbackRecorder()
+        let handler = CalculatorControlHandler(
+            host: host,
+            visualKeyFeedback: { key, pressed in recorder.record(key, pressed) }
+        )
+
+        _ = handler.handle(request(
+            method: "hold_key",
+            params: ["key": .string("alpha"), "down": .bool(true)]
+        ))
+        _ = handler.handle(request(
+            method: "hold_key",
+            params: ["key": .string("alpha"), "down": .bool(true)]
+        ))
+        // 重复按下只发一次视觉 press。
+        #expect(recorder.events.map(\.1) == [true])
+
+        let unknown = handler.handle(request(
+            method: "hold_key",
+            params: ["key": .string("bogus"), "down": .bool(true)]
+        ))
+        let object = objectValue(unknown.result ?? .null)
+        #expect(object["accepted"] == .bool(false))
+        #expect(object["reason"] == .string("unknown key"))
+        #expect(host.heldKeys.map(\.0) == [.alpha, .alpha])
+    }
+
+    @Test func holdKeyRequiresDownBoolean() {
+        let host = FakeControlHost()
+        let handler = CalculatorControlHandler(host: host)
+        let response = handler.handle(request(
+            method: "hold_key",
+            params: ["key": .string("leftShift")]
+        ))
+        #expect(response.error?.code == -32602)
+        #expect(host.heldKeys.isEmpty)
+    }
+
+    @Test func cancelReleasesHeldKeysAndClearsVisuals() {
+        let host = FakeControlHost()
+        let recorder = VisualFeedbackRecorder()
+        let handler = CalculatorControlHandler(
+            host: host,
+            visualKeyFeedback: { key, pressed in recorder.record(key, pressed) },
+            clearVisualFeedback: { recorder.recordClear() }
+        )
+        _ = handler.handle(request(
+            method: "hold_key",
+            params: ["key": .string("leftShift"), "down": .bool(true)]
+        ))
+        _ = handler.handle(request(method: "cancel"))
+
+        #expect(host.cancelCount == 1)
+        #expect(recorder.clearCount == 1)
+        // 取消后 heldKeys 清空；再释放不会重复发视觉 release。
+        let up = handler.handle(request(
+            method: "hold_key",
+            params: ["key": .string("leftShift"), "down": .bool(false)]
+        ))
+        let object = objectValue(up.result ?? .null)
+        #expect(object["held"] == .bool(false))
+        #expect(recorder.events.map(\.1) == [true])
     }
 
     @Test func cancelClearsVisualFeedback() {
