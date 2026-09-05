@@ -1,5 +1,6 @@
 import OpenAI from "openai";
 import type {
+  ContentPart,
   ConversationMessage,
   LLMProvider,
   LLMResponse,
@@ -18,7 +19,17 @@ export function toOpenAITools(tools: MCPToolInfo[]): Record<string, unknown>[] {
   }));
 }
 
-function toOpenAIMessages(
+function toOpenAIContentPart(part: ContentPart): Record<string, unknown> {
+  if (part.type === "text") {
+    return { type: "text", text: part.text };
+  }
+  return {
+    type: "image_url",
+    image_url: { url: `data:${part.mediaType};base64,${part.data}` },
+  };
+}
+
+export function toOpenAIMessages(
   messages: ConversationMessage[],
 ): Record<string, unknown>[] {
   return messages.map((message) => {
@@ -42,7 +53,9 @@ function toOpenAIMessages(
     return {
       role: "tool",
       tool_call_id: message.toolCallId,
-      content: message.content,
+      content: typeof message.content === "string"
+        ? message.content
+        : message.content.map(toOpenAIContentPart),
     };
   });
 }
