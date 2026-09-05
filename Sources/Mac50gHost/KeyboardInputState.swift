@@ -30,6 +30,10 @@ public struct KeyboardMatrixChange: Equatable, Sendable {
 
 /// Shared by physical keys, screen buttons, KML buttons and debug taps on the worker.
 /// Time is supplied by the caller so hold deadlines and cancellation are testable.
+///
+/// 时间语义：所有 `at` 时间与 `minimumHold` 都以“计算器时间”（1× 墙钟秒）计；
+/// `KeyboardInputPipeline` 负责把墙钟按运行倍速折算后传入，因此快速点按的
+/// 最短保持不会随倍速放大成过长按住。
 public struct KeyboardInputState: Sendable {
     private var sources: [String: Set<KeyboardMatrixKey>] = [:]
     private var pressedAt: [KeyboardMatrixKey: TimeInterval] = [:]

@@ -86,6 +86,9 @@ protocol CalculatorControlHost: AnyObject {
         _ level: UInt32,
         capacity: Int
     ) -> (HPEmu48LegacyStatus, [UInt8])
+    /// 注入一次按键 tap。`holdMilliseconds` 为计算器时间毫秒（倍速无关：
+    /// 1× 下等于墙钟毫秒；N× 下墙钟按住时长按 1/N 折算，避免高倍速把短按
+    /// 放大成过长按住触发过量重复键）。
     func enqueueKeyTap(_ key: HP50gKey, holdMilliseconds: UInt64) -> UInt64
     func cancelKeyboardInput()
 }

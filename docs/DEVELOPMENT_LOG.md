@@ -6970,3 +6970,43 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 限制：判定阈值 `> 0.5` 为启发式，针对旋转大字栈（未识别占比约 1）可靠；若后续发现
 图形/绘图屏也被追加栈值造成噪音，可上调阈值或按界面类型收紧。字形匹配器本身仍只支持
 正向字形，真正的旋转字形识别留待后续。
+
+## 2026-09-06 — 记录 0198 — 按键保持时长按计算器时间折算，跟随运行速度
+
+目的：
+
+- 用户反馈高倍速（5×～20×，1× 正常）下按键出现“连按”，AI/MCP `press_keys`
+  注入按住方向键滚动菜单时重复量过大。根因是按键保持与最短释放都按墙钟时间计：
+  倍速 N× 时同样的墙钟按住时长在计算器内部相当于 N 倍时长，被 ROM 当作过长
+  按住，按机器时间节奏触发过量重复键。
+
+实现：
+
+- `KeyboardInputPipeline.process` 增加 `speedMultiplier`（默认 1.0，行为不变）；
+  内部新增“计算器时间”时钟，把两次 process 之间的墙钟增量 × 当前倍速积分推进。
+  最短保持（`KeyboardInputState.minimumHold`，0.05s）与 tap 的 `holdDuration`
+  均按计算器时间计，矩阵释放截止与 active tap 到期都在计算器时间域判断，使
+  任意运行倍速下一次点按保持相同长度的计算器时间（1× 下与修改前完全一致）。
+- `KeyboardInputState` 补充注释：所有 `at` 时间与 `minimumHold` 为计算器时间，
+  由 `KeyboardInputPipeline` 把墙钟按倍速折算后传入。
+- `Emu48Worker.drainKeyboardInput` / `cancelQueuedKeyboardInput` 按 stateLock
+  中的当前 `speedMultiplier` 调用 process。
+- `holdMs` 语义从墙钟毫秒改为**计算器毫秒**（倍速无关，1× 下等于墙钟毫秒；
+  N× 下墙钟按住时长按 1/N 折算）；`intervalMs` 保持墙钟毫秒，只决定注入节奏，
+  不随倍速折算。同步更新 `CalculatorControlService`、`EmulatorSession` 注释，
+  `docs/AI_MCP_AGENT_PLAN.md` 工具表说明与 `tools/packages/mac50g-mcp` 的
+  `tools.ts` 参数描述。
+
+验证：
+
+- 新增 4 项 `KeyboardInputPipelineTests`：20× 下 0.1 计算器秒 tap 约 0.005
+  墙钟秒即到期释放；0.5× 下需约 0.2 墙钟秒；20× 下快速物理点按的最短保持约
+  2.5ms 墙钟到期；倍速中途切换按墙钟增量 × 当时倍速积分，总计算器时长不变。
+  原 8 项保持通过（合计 12 项 0 失败）。
+- 全量 `swift test --disable-sandbox` 0 失败：XCTest 394 项（含新增 4 项）与
+  Swift Testing 40 项；`swift build --disable-sandbox` 通过；tools
+  `pnpm typecheck` 与 `pnpm test`（shared/web/mcp/agent）全部通过。
+
+限制：实体键盘与鼠标点击的真实按住时长由用户动作决定，本修改只保证宿主自持的
+保持（tap 时长、最短保持）不随倍速放大；高倍速下菜单滚动的可见结果留给用户
+在真实运行中人工验收。
