@@ -300,7 +300,7 @@ EmulatorSession → worker → HP 50g ROM
 当前状态（POC 宿主侧已完成）：
 
 - 已在本仓库实现 0600 Unix domain socket 上的 JSON-RPC 2.0 白名单工具：
-  `get_capabilities` / `get_status` / `press_keys` / `read_display` /
+  `get_capabilities` / `get_status` / `press_keys` / `hold_key` / `read_display` /
   `read_display_text` / `read_stack` / `cancel`；宿主只读栈/LCD/状态访问器与
   `AppDelegate` 接线完成，`read_display_text` 已走确定性字形匹配读屏。
   详见“当前工作”第 29 项与开发日志记录 0166–0174。
@@ -310,10 +310,12 @@ EmulatorSession → worker → HP 50g ROM
 
 首版工具与安全边界：
 
-- 只读/受限工具固定为上述六个；AI 只能调用白名单，不开放内存读写、shell、文件系统
+- 只读/受限工具固定为上述八个；AI 只能调用白名单，不开放内存读写、shell、文件系统
   或核心全局状态。
-- `press_keys` 携带键名序列 + interval/hold，限制单请求键数、超时与醒目 Stop；AI
-  运行期间锁定普通输入，使用独立输入来源（如 `ai/<run-id>`），取消释放全部 AI 按键。
+- `press_keys` 携带键名序列 + interval/hold，限制单请求键数、超时与醒目 Stop；
+  `hold_key` 按单个键名 + `down` 表达“按住/释放”，支持组合键（按住 leftShift 再按
+  F1 等），幂等且 `cancel` 一键释放全部按住的键；AI 运行期间锁定普通输入，使用独立
+  输入来源（如 `ai/<run-id>`），取消释放全部 AI 按键。
 - API 密钥不打包进应用：个人版存 macOS Keychain，公开发行版由服务端保存。
 - 默认只发送用户意图与必要的 LCD/栈结果，不上传 ROM、机器快照或 SD 卡内容。
 - 对重置内存、删除栈等破坏性动作必须再次确认。
@@ -552,12 +554,12 @@ Emu48 全部用户功能、设备行为、调试工具、Win32 替代方案及�
      复制，经核心内存遍历与 `hpemu48_legacy_is_rom_loaded` 谓词），配 31 项单元测试。
      `RPL_SkipOb`、`RPL_Replace`、`RPL_Push`（写指针/分配）仍待迁移。
  29. **进行中：** AI POC 本机控制接口。已在 0600 权限 Unix domain socket 上暴露
-     JSON-RPC 2.0 白名单工具（get_capabilities/get_status/press_keys/read_display/
-     read_display_text/read_stack/cancel），宿主侧只读栈/LCD/状态访问器与 AppDelegate
-     接线完成，`read_display_text` 已走确定性字形匹配读屏（header/menu Type 27 +
-     主显示 FONT8）。下一步按
+     JSON-RPC 2.0 白名单工具（get_capabilities/get_status/press_keys/hold_key/
+     read_display/read_display_text/read_stack/cancel），宿主侧只读栈/LCD/状态访问器与
+     AppDelegate 接线完成，`read_display_text` 已走确定性字形匹配读屏（header/menu
+     Type 27 + 主显示 FONT8）。下一步按
      [`AI_MCP_AGENT_PLAN.md`](AI_MCP_AGENT_PLAN.md) 推进：先落 `tools/` pnpm
-     workspace 与 shared socket 客户端，再实现 `mac50g-mcp`（stdio MCP server，7 工具
+     workspace 与 shared socket 客户端，再实现 `mac50g-mcp`（stdio MCP server，8 工具
      1:1 映射）、宿主侧 `read_stack` 数值/文本解码，以及 `mac50g-agent`（可配置
      Claude/OpenAI 的 LLM 工具循环 + 读回验证回环）。真实 ROM 端到端按键验收随
      `mac50g-agent` 闭环完成。

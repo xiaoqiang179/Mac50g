@@ -7114,3 +7114,28 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 
 限制：仅更新总索引与键盘入门章；其余章节仍以 `„X`/`…X` 记号出现，agent 依赖总索引
 约定翻译为 hold_key 三段，未逐章改写。
+
+## 2026-09-06 — 记录 0203 — 同步计划文档与控制客户端到 8 工具（含 hold_key）
+
+目的：
+
+- 把 AI/MCP 控制接口从 7 工具升级为 8 工具（新增 `hold_key`）的事实同步到长期计划
+  文档，并给本地控制客户端补 `hold` 子命令，便于人工/脚本驱动组合键。
+
+实现：
+
+- `docs/AI_MCP_AGENT_PLAN.md`：工具清单、架构图、目录结构、工具映射表（新增
+  `hold_key` 行）、关键设计、安全边界、实施切片与验收标准中的“7”统一改为“8”，并补
+  `hold_key` 的按住/释放语义与组合键三段式说明。
+- `docs/PROJECT_PLAN.md`：POC 段落工具清单补 `hold_key`，“只读/受限工具”与“当前工作
+  第 29 项”表述同步为 8 工具，补充 `hold_key` 组合键与取消释放的安全边界。
+- `tools/packages/mac50g-mcp/README.md`：工具数 7→8，工具列表补 `hold_key`。
+- `script/mac50g-control`：新增 `hold KEY [--up]` 子命令（默认按下并保持，`--up` 释放），
+  头注释与示例同步 8 工具。
+
+验证：
+
+- `script/mac50g-control` 经 `ast.parse` 语法校验通过，`--help` 列出 `hold` 子命令；
+  文档为文字同步，无自动化断言。
+
+限制：真实组合键（Shift+F1 副功能）在真实 ROM 下的端到端可见结果仍需人工验收。
