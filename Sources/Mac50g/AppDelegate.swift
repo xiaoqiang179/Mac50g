@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var emulatorSession: EmulatorSession?
     private var preferencesWindowController: PreferencesWindowController?
     private var printerWindowController: PrinterWindowController?
+    private var aiAssistantWindowController: AIAssistantWindowController?
     private var controlService: CalculatorControlService?
     private(set) var processExitCode: Int32 = 0
 
@@ -81,6 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationWillTerminate(_ notification: Notification) {
         debugTask?.cancel()
+        aiAssistantWindowController?.stop()
         controlService?.stop()
         emulatorSession?.stop()
     }
@@ -355,6 +357,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         controller.window?.makeKeyAndOrderFront(sender)
     }
 
+    @objc private func showAIAssistant(_ sender: Any?) {
+        guard let socketPath = controlService?.socketPath else { return }
+        if aiAssistantWindowController == nil {
+            aiAssistantWindowController = AIAssistantWindowController(controlSocketPath: socketPath)
+        }
+        aiAssistantWindowController?.showWindow(sender)
+        aiAssistantWindowController?.window?.makeKeyAndOrderFront(sender)
+    }
+
     @objc private func openPrinterData(_ sender: Any?) {
         guard let controller = printerController() else { return }
         controller.showWindow(sender)
@@ -576,6 +587,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         )
         printerItem.keyEquivalentModifierMask = [.command, .shift]
         printerItem.target = self
+        let aiItem = windowMenu.addItem(
+            withTitle: "AI Assistant",
+            action: #selector(showAIAssistant(_:)),
+            keyEquivalent: "a"
+        )
+        aiItem.keyEquivalentModifierMask = [.command, .shift]
+        aiItem.target = self
         windowItem.submenu = windowMenu
         NSApp.windowsMenu = windowMenu
 
