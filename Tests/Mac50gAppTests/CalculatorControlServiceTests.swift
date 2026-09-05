@@ -345,6 +345,40 @@ struct CalculatorControlServiceTests {
         #expect(object["averageConfidence"] == .number(1.0))
     }
 
+    @Test func readDisplayTextFallsBackToStackForUnrecognizedMainInk() {
+        let host = FakeControlHost()
+        var pixels = [UInt8](repeating: 0, count: 131 * 80)
+        // 可识别的 FONT8 '7'，保证字形路径返回非空文本。
+        let glyph = HP50gSystemFontData.glyphs[8]![0x37]
+        for row in 0..<8 {
+            let byte = glyph[row]
+            for column in 0..<6 where (byte >> column) & 1 == 1 {
+                pixels[(16 + row) * 131 + column] = 1
+            }
+        }
+        // 主区放一块无法被任何字形匹配的实心块（模拟大字库旋转绘制的栈数值）。
+        for y in 24..<60 {
+            for x in 0..<10 { pixels[y * 131 + x] = 1 }
+        }
+        host.pixels = pixels
+        // 栈层 1：Real 12.5（DOREAL prolog + 16 个 BCD nibbles）。
+        host.depth = 1
+        host.stackLevels = [1: [3, 3, 9, 2, 0] +
+            [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 2, 1, 0]]
+        let handler = CalculatorControlHandler(host: host)
+        let response = handler.handle(request(method: "read_display_text"))
+
+        let object = objectValue(response.result ?? .null)
+        #expect(object["available"] == .bool(true))
+        #expect(object["method"] == .string("glyph+stack"))
+        guard case .string(let text)? = object["text"] else {
+            Issue.record("text must be a string")
+            return
+        }
+        #expect(text.contains("7"))
+        #expect(text.contains("1: 12.5"))
+    }
+
     @Test func readDisplayTextHandlesRecognitionFailure() {
         struct RecognitionFailure: Error {}
         let host = FakeControlHost()

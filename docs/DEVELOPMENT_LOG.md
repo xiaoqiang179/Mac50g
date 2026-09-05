@@ -6940,3 +6940,33 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 限制：技能正文基于 `pdftotext` 抽取的原文由子代理归纳，个别菜单/软键/键位名称最终应以
 计算器读回与 `get_capabilities().keys` 为准；官方 PDF 受版权保护，仅作为本地开发输入，
 不进入发布制品。
+
+## 2026-09-06 — 记录 0197 — read_display_text 读不出大字旋转栈数值时回退读栈值
+
+目的：HP 50g 大字库 RPN 栈把数值旋转 90° 绘制（竖排窄字形），确定性字形匹配器只做
+正向匹配、读不出这串数字，导致模型拿不到栈层数值。采用较小的改动：当主显示区墨迹
+大量未被字形匹配器识别时，回退追加确定性读栈值，不改变字形匹配器既有行为。
+
+实现：
+
+- `HP50gGlyphMatcher` 新增纯函数 `mainRegionUnrecognizedRatio`：统计 header 与底部菜单
+  之间主显示区的墨迹，减去被字形匹配器（SYSTEM FONT / MiniFont，正反两态）覆盖的墨迹，
+  返回“未识别墨迹占比”。大字旋转栈数值无法匹配 → 占比趋近 1；普通小字界面 → 低。
+- `CalculatorControlHandler`：`read_display_text` 在 glyph 文本非空且
+  `mainRegionUnrecognizedRatio > 0.5` 时，追加 `readStackSummary()`（逐层 `N: <解码值>`），
+  `method` 记为 `glyph+stack`；否则维持 `glyph`。`readStackSummary` 只读、无副作用，
+  复用既有 `decodeStackObject` 解码 RPL 对象。
+- 新增 `Tests/Mac50gHostTests/HP50gUnrecognizedRatioTests.swift`（4 项：空白帧为 0、
+  不可解码主墨迹占比高、底部菜单被排除、可识别字形占比低），并在
+  `Tests/Mac50gAppTests/CalculatorControlServiceTests.swift` 增加回退读栈的集成测试。
+
+验证：
+
+- `swift build` 通过；`swift test` 全量通过：XCTest 390 项 + Swift Testing 40 项，0 失败。
+- 回退路径单测证明：主区含不可解码墨迹且栈层 1 为 Real 12.5 时，`read_display_text`
+  返回 `method = glyph+stack`，文本含 `1: 12.5`；`readDisplayTextUsesGlyphMatching`
+  等既有用例仍走 `glyph`。
+
+限制：判定阈值 `> 0.5` 为启发式，针对旋转大字栈（未识别占比约 1）可靠；若后续发现
+图形/绘图屏也被追加栈值造成噪音，可上调阈值或按界面类型收紧。字形匹配器本身仍只支持
+正向字形，真正的旋转字形识别留待后续。
