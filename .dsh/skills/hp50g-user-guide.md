@@ -1,0 +1,90 @@
+---
+name: hp50g-user-guide
+description: "HP 50g 使用技能总索引。使用计算器前先加载本篇，了解 RPN 规则、7 个控制工具与 27 章分技能目录，再按需加载对应章节技能，避免一次载入过多内容。"
+whenToUse: "任何 HP 50g 计算任务开始前，先读取总览；以及需要找到哪个章节技能应对当前问题时"
+---
+# HP 50g 使用技能总索引
+
+本篇是 Mac50g 内置 HP 50g 计算器代理的**总索引/总览**。每当要使用计算器完成任务时，
+**先加载本篇**，从中了解 RPN 输入规则、控制计算器的工具，以及按章节组织的分技能目录，
+**再按需加载对应章节技能**，不要把所有章节一次性载入——这正是防止上下文过大的方式。
+
+## 如何消费这些技能
+
+1. 任务开始时调用 `get_status` 了解计算器运行状态；`shutdown=true` 表示已关机，需先按 `on` 开机。
+2. 调用 `list_hp50g_skills` 查看可用技能目录（本节技能与 27 章分技能）。
+3. 根据任务匹配章节，用 `load_hp50g_skill` 只加载**当前需要的那一章**正文，读完按提示操作。
+4. 完成或切换任务时，可再次加载其它章节；每次只保留所需章节，避免上下文膨胀。
+
+## 控制计算器的工具
+
+模型通过下面这些工具驱动真实 HP 50g ROM（大小写敏感的键名以 `get_capabilities().keys` 为准）：
+
+- `get_capabilities`：查询机型、LCD 尺寸、键名与工具表；**先调用取权威键名**。
+- `get_status`：ROM 是否载入、是否关机、程序计数器、周期数与栈深度。
+- `press_keys`：注入按键序列（`keys` 数组、`intervalMs`、`holdMs`）。
+- `read_display`：读取 LCD 帧缓冲（131×80，pixels/base64、文本位图、PNG）；文本模型不适用。
+- `read_display_text`：确定性读屏文字，含 header、主显示区与底部软键 F1–F6（soft1–soft6）。
+- `read_stack`：读取指定栈层 RPL 对象（`level`，1 为栈顶）。
+- `cancel`：释放已按下但未释放的按键，取消进行中的按键序列。
+
+## RPN 与按键约定
+
+HP 50g 使用 RPN（逆波兰）输入：先输入操作数，再输入运算符。例如 `12 × 34` 的按键序列为
+`one two enter three four multiply`。转换关系：负数用 `negate`、小数点用 `decimal`、开方用 `squareRoot`、
+正弦用 `sine`、左/右 Shift 用 `leftShift`/`rightShift`。底部软键 F1–F6 对应 `soft1`–`soft6`；
+`[空]` 保留原键位，不得把后续功能前移；`[未识别]` 不是空键，应读取屏幕确认。
+
+**硬约束**
+
+- 所有计算必须由真实 ROM 执行：先 `press_keys`，再 `read_display_text` 确认，不得心算后假装是计算器输出。
+- 只报告计算器读回的值（`read_display_text` 或 `read_stack` 的结果）。
+- 每步 `press_keys` 后都要 `read_display_text` 核对屏幕，再决定下一步；出错时用 `cancel` 释放按键。
+- 异常恢复：开始新计算先按一次 `on` 取消残留输入/菜单回到主界面；读屏空白/黑屏/陌生界面时
+  先按一次 `on` 再读屏确认，仍异常再按一次，不要反复猜测。
+
+## 章节技能目录
+
+每章一个技能，正文为该章节的操作要点、关键菜单/按键与实操路径。根据当前任务只加载对应一章：
+
+| 章 | 主题 | 技能名 |
+| --- | --- | --- |
+| 1 | Getting started | `hp50g-ch01-getting-started` |
+| 2 | Introducing the calculator | `hp50g-ch02-introducing-calculator` |
+| 3 | Calculation with real numbers | `hp50g-ch03-real-numbers` |
+| 4 | Calculations with complex numbers | `hp50g-ch04-complex-numbers` |
+| 5 | Algebraic and arithmetic operations | `hp50g-ch05-algebraic-arithmetic` |
+| 6 | Solution to single equations | `hp50g-ch06-single-equations` |
+| 7 | Solving multiple equations | `hp50g-ch07-multiple-equations` |
+| 8 | Operations with lists | `hp50g-ch08-lists` |
+| 9 | Vectors | `hp50g-ch09-vectors` |
+| 10 | Creating and manipulating matrices | `hp50g-ch10-matrices` |
+| 11 | Matrix Operations and Linear Algebra | `hp50g-ch11-matrix-linear-algebra` |
+| 12 | Graphics | `hp50g-ch12-graphics` |
+| 13 | Calculus Applications | `hp50g-ch13-calculus` |
+| 14 | Multi-variate Calculus Applications | `hp50g-ch14-multivariate-calculus` |
+| 15 | Vector Analysis Applications | `hp50g-ch15-vector-analysis` |
+| 16 | Differential Equations | `hp50g-ch16-differential-equations` |
+| 17 | Probability Applications | `hp50g-ch17-probability` |
+| 18 | Statistical Applications | `hp50g-ch18-statistics` |
+| 19 | Numbers in Different Bases | `hp50g-ch19-number-bases` |
+| 20 | Customizing menus and keyboard | `hp50g-ch20-customize-menus-keyboard` |
+| 21 | Programming in User RPL language | `hp50g-ch21-user-rpl-programming` |
+| 22 | Programs for graphics manipulation | `hp50g-ch22-graphics-programs` |
+| 23 | Character strings | `hp50g-ch23-character-strings` |
+| 24 | Calculator objects and flags | `hp50g-ch24-objects-flags` |
+| 25 | Date and Time Functions | `hp50g-ch25-date-time` |
+| 26 | Managing memory | `hp50g-ch26-memory-management` |
+| 27 | The Equation Library | `hp50g-ch27-equation-library` |
+
+## 使用建议
+
+- 普通四则/函数：加载 `hp50g-ch03-real-numbers`。
+- 输入并操作表达式（方程书写器）：`hp50g-ch05-algebraic-arithmetic`。
+- 解方程/方程组：`hp50g-ch06-single-equations` 或 `hp50g-ch07-multiple-equations`。
+- 微积分/微分方程：`hp50g-ch13-calculus`、`hp50g-ch16-differential-equations`。
+- 统计/概率：`hp50g-ch18-statistics`、`hp50g-ch17-probability`。
+- 绘图：`hp50g-ch12-graphics`。
+- 编程/字符串/内存：`hp50g-ch21-user-rpl-programming`、`hp50g-ch23-character-strings`、`hp50g-ch26-memory-management`。
+
+加载后，先理解该章节的输入与运算方式，再按硬约束逐步 `press_keys`、`read_display_text` 验证，最后给出计算器读回的中文结论与按键序列。
