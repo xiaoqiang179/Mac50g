@@ -156,6 +156,7 @@ public enum HP50gGlyphMatcher {
         width: Int,
         height: Int,
         fontHeights: [Int],
+        inverted: Bool = false,
         rowRange: Range<Int>? = nil
     ) -> [HP50gGlyphMatch] {
         var all: [HP50gGlyphMatch] = []
@@ -165,7 +166,7 @@ public enum HP50gGlyphMatcher {
             all.append(contentsOf: matchGlyphs(
                 pixels: pixels, width: width, height: height,
                 glyphWidth: 6, fontHeight: fontHeight,
-                codeByPattern: table, inverted: false, rowRange: rowRange))
+                codeByPattern: table, inverted: inverted, rowRange: rowRange))
         }
         let sorted = all.sorted {
             $0.row != $1.row ? $0.row < $1.row :
@@ -275,6 +276,42 @@ public enum HP50gGlyphMatcher {
         return top
     }
 
+    /// 找出行范围内「以黑为底」的连续行段（>50% 像素为黑），用于识别反色/高亮选中的项。
+    /// 选中的菜单条目通常是整行反色（白字黑底），普通正文黑字白底不会命中。
+    private static func invertedBands(
+        pixels: [UInt8],
+        width: Int,
+        height: Int,
+        rowRange: Range<Int>
+    ) -> [Range<Int>] {
+        var bands: [Range<Int>] = []
+        var start: Int? = nil
+        for y in rowRange {
+            var black = 0
+            let rowStart = y * width
+            for x in 0..<width where pixels[rowStart + x] == 1 {
+                black += 1
+            }
+            if black * 2 > width {
+                if start == nil { start = y }
+            } else if let s = start {
+                bands.append(s..<y)
+                start = nil
+            }
+        }
+        if let s = start {
+            bands.append(s..<rowRange.upperBound)
+        }
+        return bands
+    }
+
+    /// 把反色行段收紧到「字形完全落在段内」的起始行范围；段高不足字号时返回 nil。
+    private static func invertedRows(forBand band: Range<Int>, fontHeight: Int) -> Range<Int>? {
+        let end = band.upperBound - fontHeight + 1
+        guard end > band.lowerBound else { return nil }
+        return band.lowerBound..<end
+    }
+
     /// 把匹配结果按阅读顺序重建为多行文本；列间出现空隙即补一个空格。
     public static func renderText(
         from matches: [HP50gGlyphMatch],
@@ -368,6 +405,23 @@ public enum HP50gGlyphMatcher {
             all.append(contentsOf: systemFontMatches(
                 pixels: pixels, width: width, height: height,
                 fontHeights: [8], rowRange: headerEnd..<mainEnd))
+            // 反色/高亮选中的项（如列表菜单中被选中的条目）是白字黑底，正色匹配会漏掉；
+            // 仅在「以黑为底」的行段内做反相匹配，避免把正文白底误判成反色字。
+            for band in invertedBands(
+                pixels: pixels, width: width, height: height,
+                rowRange: headerEnd..<mainEnd
+            ) {
+                if let rows = invertedRows(forBand: band, fontHeight: 6) {
+                    all.append(contentsOf: miniFontMatches(
+                        pixels: pixels, width: width, height: height,
+                        inverted: true, rowRange: rows))
+                }
+                if let rows = invertedRows(forBand: band, fontHeight: 8) {
+                    all.append(contentsOf: systemFontMatches(
+                        pixels: pixels, width: width, height: height,
+                        fontHeights: [8], inverted: true, rowRange: rows))
+                }
+            }
         }
         if menuTop < height {
             all.append(contentsOf: miniFontMatches(
