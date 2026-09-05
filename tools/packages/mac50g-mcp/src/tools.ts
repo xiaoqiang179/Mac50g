@@ -49,6 +49,16 @@ export const pressKeysSchema = z.object({
     ),
 });
 
+export const holdKeySchema = z.object({
+  key: z
+    .string()
+    .min(1)
+    .describe("HP50g 键名（区分大小写，见 get_capabilities().keys）"),
+  down: z
+    .boolean()
+    .describe("true 按下并保持（直到显式释放或 cancel），false 释放该键"),
+});
+
 export const readStackSchema = z.object({
   level: z
     .number()
@@ -87,6 +97,15 @@ const TOOLS: ToolSpec[] = [
       "（默认 0），holdMs 为单键保持计算器毫秒（默认 60，倍速无关；" +
       "高倍速下按住方向键等长按的量与 1× 一致）。",
     schema: pressKeysSchema,
+  },
+  {
+    name: "hold_key",
+    description:
+      "按住或释放一个按键（不自动释放），用于组合键：例如按住 leftShift 再按 soft1。" +
+      "down=true 按下并保持（重复按下幂等），down=false 释放；同时按住多个键即可组成" +
+      "和弦。所有按住的键可用 cancel 一键释放。组合键示例：hold_key(leftShift,true) → " +
+      "press_keys([soft1]) → hold_key(leftShift,false)。",
+    schema: holdKeySchema,
   },
   {
     name: "read_display",
@@ -137,6 +156,8 @@ export async function handleTool(
         },
         PRESS_KEYS_TIMEOUT_MS,
       );
+    case "hold_key":
+      return client.request("hold_key", { key: args.key, down: args.down });
     case "read_display":
       return client.request("read_display");
     case "read_display_text":

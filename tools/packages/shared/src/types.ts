@@ -11,11 +11,12 @@ export const DEFAULT_SOCKET_PATH = join(
   "control.sock",
 );
 
-// 宿主侧白名单工具名（CalculatorControlService.swift 暴露的 7 个工具）。
+// 宿主侧白名单工具名（CalculatorControlService.swift 暴露的 8 个工具）。
 export const TOOL_NAMES = [
   "get_capabilities",
   "get_status",
   "press_keys",
+  "hold_key",
   "read_display",
   "read_display_text",
   "read_stack",

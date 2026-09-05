@@ -8,6 +8,7 @@ import {
   getCapabilitiesSchema,
   getStatusSchema,
   handleTool,
+  holdKeySchema,
   pressKeysSchema,
   readDisplaySchema,
   readDisplayTextSchema,
@@ -53,6 +54,21 @@ test("readStackSchema 校验层级", () => {
   assert.equal(readStackSchema.safeParse({ level: 0 }).success, false);
 });
 
+test("holdKeySchema 校验 key 与 down", () => {
+  assert.deepEqual(
+    holdKeySchema.parse({ key: "leftShift", down: true }),
+    { key: "leftShift", down: true },
+  );
+  assert.equal(
+    holdKeySchema.safeParse({ key: "leftShift" }).success,
+    false,
+  );
+  assert.equal(
+    holdKeySchema.safeParse({ key: "", down: true }).success,
+    false,
+  );
+});
+
 test("空参数 schema 拒绝未知字段", () => {
   assert.deepEqual(getStatusSchema.parse({}), {});
   assert.equal(getStatusSchema.safeParse({ bogus: 1 }).success, false);
@@ -63,6 +79,7 @@ test("全部工具 schema 可解析最小参数", () => {
     getCapabilitiesSchema,
     getStatusSchema,
     pressKeysSchema,
+    holdKeySchema,
     readDisplaySchema,
     readDisplayTextSchema,
     readStackSchema,
@@ -92,6 +109,27 @@ test("handleTool 映射 press_keys 参数与默认值", async () => {
   assert.deepEqual(result, { accepted: ["one"], rejected: [] });
 });
 
+test("handleTool 映射 hold_key 参数", async () => {
+  const client = new FakeClient();
+  client.responses["hold_key"] = {
+    accepted: true,
+    key: "leftShift",
+    down: true,
+    held: true,
+    heldKeys: ["leftShift"],
+  };
+
+  const result = await handleTool(client, "hold_key", {
+    key: "leftShift",
+    down: true,
+  });
+
+  assert.equal(client.calls.length, 1);
+  assert.equal(client.calls[0].method, "hold_key");
+  assert.deepEqual(client.calls[0].params, { key: "leftShift", down: true });
+  assert.equal((result as { held: boolean }).held, true);
+});
+
 test("handleTool 映射 read_stack 与 cancel", async () => {
   const client = new FakeClient();
   client.responses["read_stack"] = { available: true, level: 1 };
@@ -112,7 +150,7 @@ test("handleTool 对未知工具抛错", async () => {
   await assert.rejects(handleTool(client, "nope", {}), /unknown tool nope/);
 });
 
-test("registerTools 注册 7 个工具不抛错", () => {
+test("registerTools 注册 8 个工具不抛错", () => {
   const server = new McpServer({ name: "test", version: "0.0.0" });
   const client = new FakeClient();
   assert.doesNotThrow(() => registerTools(server, client));

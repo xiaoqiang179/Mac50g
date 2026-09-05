@@ -4,7 +4,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { ControlSocketClient, DEFAULT_SOCKET_PATH } from "@mac50g/shared";
 import { registerTools } from "./tools.js";
 
-// mac50g-mcp：把 Mac50g 宿主的 7 个 JSON-RPC 白名单工具暴露为 MCP 工具，
+// mac50g-mcp：把 Mac50g 宿主的 8 个 JSON-RPC 白名单工具暴露为 MCP 工具，
 // 经 stdio 供任意 MCP 客户端（Claude Desktop / Cursor / mac50g-agent）调用。
 
 async function main(): Promise<void> {
