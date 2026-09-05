@@ -14,7 +14,7 @@
 
 硬约束：
 
-- 复用宿主侧已就绪的 7 个 JSON-RPC 白名单工具，**不改协议、不开放新权限**。
+- 复用宿主侧已就绪的 8 个 JSON-RPC 白名单工具，**不改协议、不开放新权限**。
 - 「由真实 HP 50g ROM 执行计算、结果可验证、不由模型代算后假装操作计算器」。
 - 代码进入本仓库 `tools/` 子项目；相对宿主 app 仍是独立外部进程，不参与 SwiftPM
   构建，不进入应用签名/公证范围。
@@ -25,7 +25,7 @@
 | 层 | 现状 |
 | --- | --- |
 | 宿主控制接口 | `Sources/Mac50g/CalculatorControlService.swift`：0600 Unix domain socket、换行分隔 JSON-RPC 2.0 |
-| 白名单工具 | `get_capabilities` / `get_status` / `press_keys` / `read_display` / `read_display_text` / `read_stack` / `cancel` |
+| 白名单工具 | `get_capabilities` / `get_status` / `press_keys` / `hold_key` / `read_display` / `read_display_text` / `read_stack` / `cancel` |
 | 读屏 | `read_display_text` 已走确定性字形匹配（Type 27 MiniFont + 主显示 FONT8），`method=glyph`，`averageConfidence=1` |
 | 键名 | `HP50gKey.rawValue` 51 键（见 `Sources/Mac50gHost/HP50gKey.swift`） |
 | 本地客户端 | `script/mac50g-control`（Python 3，仅标准库） |
@@ -46,7 +46,7 @@ mac50g-agent（TypeScript 独立进程：LLM 工具循环 + 验证回环）
         ↓ 作为 MCP 客户端（stdio 子进程）调用
 mac50g-mcp（TypeScript MCP server，stdio transport）
         ↓ 本机 JSON-RPC 2.0（0600 Unix domain socket）
-CalculatorControlService（Mac50g 宿主，7 个白名单工具）
+CalculatorControlService（Mac50g 宿主，8 个白名单工具）
         ↓
 EmulatorSession → worker → HP 50g ROM
 ```
@@ -68,7 +68,7 @@ tools/
       src/types.ts
     mac50g-mcp/              # MCP server（stdio）
       src/index.ts           # McpServer + StdioServerTransport
-      src/tools.ts           # 7 工具 name/description/inputSchema + handler
+      src/tools.ts           # 8 工具 name/description/inputSchema + handler
       src/jsonrpc.ts         # 用 @mac50g/shared 连 Unix socket
       test/tools.test.ts
     mac50g-agent/            # agent 进程
@@ -107,6 +107,7 @@ tools/
 | `get_capabilities` | 同名 | `{}` | model/lcdWidth/lcdHeight/**keys 51 项**/tools |
 | `get_status` | 同名 | `{}` | romLoaded/shutdown/programCounter/cycles/stackDepth |
 | `press_keys` | 同名 | `keys: string[]`(必填)，`intervalMs`(0–5000,默认0)，`holdMs`(0–2000,默认60) | accepted/rejected |
+| `hold_key` | 同名 | `key: string`(必填)，`down: bool`(必填) | accepted/key/down/held/heldKeys |
 | `read_display` | 同名 | `{}` | available/width/height/pixelsBase64/textBitmap/pngBase64 |
 | `read_display_text` | 同名 | `{}` | available/text/method/averageConfidence |
 | `read_stack` | 同名 | `level: int(≥1)`(必填) | available/depth/level/nibbleCount/nibblesBase64，解码后另含 `objectType`/`text`（见 §7） |
@@ -115,11 +116,18 @@ tools/
 > `press_keys` 的 `holdMs` 为**计算器时间**毫秒（倍速无关，1× 下等于墙钟毫秒）；
 > 宿主按当前运行倍速折算墙钟按住时长，避免高倍速把短按放大成长按触发过量重复键
 > （菜单/方向键滚动过快）。`intervalMs` 保持墙钟毫秒，只决定注入节奏，不随倍速折算。
+>
+> `hold_key` 为**按住/释放**语义（不自动释放）：`down=true` 按下并保持（幂等），
+> `down=false` 释放；每键独立来源，可同时按住多个键组成和弦（如按住 `leftShift` 再按
+> `soft1`）。所有按住的键由 `cancel` 一键释放，宿主退出/失焦沿用既有路径兜底释放。
 
 关键设计：
 
 - `press_keys` 的 description 明确写「先调 `get_capabilities` 取 `keys` 权威键名；
   键名区分大小写（如 `multiply`、`squareRoot`、`rightShift`）」。
+- `hold_key` 的 description 给出组合键三段式示例（`hold_key{leftShift,true}` →
+  `press_keys{[soft1]}` → `hold_key{leftShift,false}`），并强调完成后释放、出错用
+  `cancel`。
 - 桥接只做协议翻译与 schema 校验，不缓存、不重试宿主调用。
 
 ## 6. AI Agent（`mac50g-agent`）
@@ -151,7 +159,7 @@ tools/
   最终答案仍以计算器读回为准，不违反「不由模型代算」）。
 
 **安全**：复用宿主侧白名单 / 输入锁定 / `cancel`；agent 侧加最大轮数、超时、退出时
-`cancel` 释放按键；不上传 ROM / 快照 / SD 内容；破坏性动作（当前 7 工具不含）留待后续
+`cancel` 释放按键；不上传 ROM / 快照 / SD 内容；破坏性动作（当前 8 工具不含）留待后续
 增强工具再议。
 
 ## 7. 宿主侧补充（v1 必做）
@@ -163,7 +171,7 @@ tools/
   输出 `objectType` 与人类可读 `text`；List/Program 等未覆盖类型返回明确的「未识别」
   标记而非失败。复用阶段 5B 已迁移的 `RPL_ObjectSize`/`RPL_Pick` 边界，只读、不修改
   机器状态。
-- 结果以新增字段回填 `read_stack` 响应（`objectType` + `text`，可空），保持工具数 7
+- 结果以新增字段回填 `read_stack` 响应（`objectType` + `text`，可空），保持工具数 8
   且向后兼容；`script/mac50g-control` 同步展示解码结果。
 - 配单元测试与真实 ROM 栈解码验收。
 
@@ -178,7 +186,7 @@ tools/
 | --- | --- | --- |
 | 1 | `docs(plan): 新增 AI/MCP 控制计划并修订项目计划` | 本文档 + 修订 PROJECT_PLAN「不在本仓库」表述 + 开发日志 |
 | 2 | `build(tools): 新增 pnpm workspace 与 shared Unix socket 客户端` | tools/ 脚手架 + `.gitignore` |
-| 3 | `feat(mcp): 新增 mac50g-mcp stdio 服务器与 7 工具映射` | MCP server + schema + 单测（mock socket） |
+| 3 | `feat(mcp): 新增 mac50g-mcp stdio 服务器与 8 工具映射` | MCP server + schema + 单测（mock socket） |
 | 4 | `feat(control): read_stack 数值/文本解码` | 宿主侧 C ABI + 工具字段 + 单测 + 客户端展示 |
 | 5 | `feat(agent): 新增 mac50g-agent CLI 与 provider 抽象` | Claude/OpenAI 两 provider |
 | 6 | `feat(agent): LLM 工具循环与 MCP 客户端` | agent 拉起 mac50g-mcp |
@@ -187,7 +195,7 @@ tools/
 
 ## 9. 验收标准（POC 级）
 
-1. `mac50g-mcp` 能在 stdio 下被 Claude Desktop / Cursor 识别到 7 个工具；schema 合法。
+1. `mac50g-mcp` 能在 stdio 下被 Claude Desktop / Cursor 识别到 8 个工具；schema 合法。
 2. 外部进程经 socket 驱动一次**代表性四则/函数计算**，读到真实 LCD dump 与读回结果。
 3. `mac50g-agent` 对同一意图给出「按键序列 + 屏幕证据 + verified 读回值」，且读回值与
    真实 ROM 输出一致；`read_stack` 解码值可确定性核对。

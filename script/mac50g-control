@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 # Mac50g AI 控制接口的本地命令行客户端。经 Unix domain socket 以 JSON-RPC 2.0
-# 调用运行中 app 暴露的七个白名单工具（get_capabilities / get_status / press_keys /
-# read_display / read_display_text / read_stack / cancel）。仅依赖 Python 标准库。
+# 调用运行中 app 暴露的八个白名单工具（get_capabilities / get_status / press_keys /
+# hold_key / read_display / read_display_text / read_stack / cancel）。仅依赖标准库。
 #
 # 用法示例：
 #   script/mac50g-control capabilities
 #   script/mac50g-control display-text
 #   script/mac50g-control display --png /tmp/screen.png
 #   script/mac50g-control keys one enter two add --interval 120 --hold 60
+#   script/mac50g-control hold leftShift --down
+#   script/mac50g-control keys f1
+#   script/mac50g-control hold leftShift --up
 #   script/mac50g-control stack --level 1
 #   script/mac50g-control call '{"method":"get_status"}'
 #
@@ -143,6 +146,13 @@ def cmd_cancel(args: argparse.Namespace, socket_path: str) -> None:
     print(json.dumps(response, indent=2, ensure_ascii=False))
 
 
+def cmd_hold(args: argparse.Namespace, socket_path: str) -> None:
+    params = {"key": args.key, "down": not args.up}
+    response = rpc(socket_path, "hold_key", params, timeout=args.timeout)
+    result = require_result(response)
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+
+
 def cmd_call(args: argparse.Namespace, socket_path: str) -> None:
     try:
         request = json.loads(args.request)
@@ -190,6 +200,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     subparsers.add_parser("cancel", help="cancel：释放 AI 按键")
 
+    hold = subparsers.add_parser("hold", help="hold_key：按住/释放单个按键（组合键）")
+    hold.add_argument("key", help="HP50gKey 键名（如 leftShift）")
+    hold.add_argument("--up", action="store_true", help="释放该键（默认按下并保持）")
+
     call = subparsers.add_parser("call", help="直接发送任意 JSON 请求")
     call.add_argument("request", help='JSON 请求，如 \'{"method":"get_status"}\'')
 
@@ -213,6 +227,8 @@ def main() -> None:
         cmd_stack(args, socket_path)
     elif args.command == "cancel":
         cmd_cancel(args, socket_path)
+    elif args.command == "hold":
+        cmd_hold(args, socket_path)
     elif args.command == "call":
         cmd_call(args, socket_path)
 
