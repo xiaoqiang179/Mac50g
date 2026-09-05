@@ -49,6 +49,50 @@ private func objectValue(_ value: ControlJSONValue) -> [String: ControlJSONValue
     return object
 }
 
+/// 线程安全地记录按键视觉反馈，供 `@Sendable` 注入闭包跨队列记录。
+private final class VisualFeedbackRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _events: [(HP50gKey, Bool)] = []
+    private var _delays: [TimeInterval] = []
+    private var _clearCount = 0
+
+    func record(_ key: HP50gKey, _ pressed: Bool) {
+        lock.lock()
+        _events.append((key, pressed))
+        lock.unlock()
+    }
+
+    func recordDelay(_ delay: TimeInterval) {
+        lock.lock()
+        _delays.append(delay)
+        lock.unlock()
+    }
+
+    func recordClear() {
+        lock.lock()
+        _clearCount += 1
+        lock.unlock()
+    }
+
+    var events: [(HP50gKey, Bool)] {
+        lock.lock()
+        defer { lock.unlock() }
+        return _events
+    }
+
+    var delays: [TimeInterval] {
+        lock.lock()
+        defer { lock.unlock() }
+        return _delays
+    }
+
+    var clearCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return _clearCount
+    }
+}
+
 @Suite(.serialized)
 struct CalculatorControlServiceTests {
     @Test func capabilitiesListsModelKeysAndTools() {
@@ -142,6 +186,67 @@ struct CalculatorControlServiceTests {
 
         #expect(response.error?.code == -32602)
         #expect(host.tappedKeys.isEmpty)
+    }
+
+    @Test func pressKeysPublishesVisualPressAndRelease() {
+        let host = FakeControlHost()
+        let recorder = VisualFeedbackRecorder()
+        let handler = CalculatorControlHandler(
+            host: host,
+            visualKeyFeedback: { key, pressed in
+                recorder.record(key, pressed)
+            },
+            scheduleVisualRelease: { delay, work in
+                recorder.recordDelay(delay)
+                work() // 同步执行释放，保证确定性断言
+            }
+        )
+        let response = handler.handle(request(
+            method: "press_keys",
+            params: [
+                "keys": .array([.string("one"), .string("add")]),
+                "holdMs": .number(60)
+            ]
+        ))
+
+        #expect(response.error == nil)
+        // 每个接受键先按下后释放。
+        #expect(recorder.events.map(\.0) == [.one, .one, .add, .add])
+        #expect(recorder.events.map(\.1) == [true, false, true, false])
+        #expect(host.tappedKeys.map(\.0) == [.one, .add])
+        #expect(recorder.delays == [0.06, 0.06])
+    }
+
+    @Test func pressKeysUsesMinimumVisualHoldWhenHoldIsZero() {
+        let host = FakeControlHost()
+        let recorder = VisualFeedbackRecorder()
+        let handler = CalculatorControlHandler(
+            host: host,
+            scheduleVisualRelease: { delay, _ in
+                recorder.recordDelay(delay)
+            }
+        )
+        _ = handler.handle(request(
+            method: "press_keys",
+            params: ["keys": .array([.string("enter")])]
+        ))
+
+        // holdMs 缺省为 0 时，视觉释放仍保持最短 50ms 可见高亮。
+        #expect(recorder.delays == [0.05])
+    }
+
+    @Test func cancelClearsVisualFeedback() {
+        let host = FakeControlHost()
+        let recorder = VisualFeedbackRecorder()
+        let handler = CalculatorControlHandler(
+            host: host,
+            clearVisualFeedback: { recorder.recordClear() }
+        )
+        let response = handler.handle(request(method: "cancel"))
+
+        #expect(response.error == nil)
+        #expect(host.cancelCount == 1)
+        #expect(recorder.clearCount == 1)
     }
 
     @Test func readDisplayReturnsBase64Pixels() {

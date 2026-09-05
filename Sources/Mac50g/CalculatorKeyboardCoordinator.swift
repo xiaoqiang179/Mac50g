@@ -15,6 +15,8 @@ final class CalculatorKeyboardCoordinator: NSObject {
     private var consumedKeyCodes: Set<UInt16> = []
     private nonisolated(unsafe) var eventMonitor: Any?
     private var cancelling = false
+    /// 外部控制（AI/MCP agent）注入按键时保持按下的逻辑键集合，用于界面高亮。
+    private var aiPressedKeys: Set<HP50gKey> = []
 
     init(session: EmulatorSession, rootView: CalculatorKeyboardView, panel: HP50gKeyboardPanel) {
         self.session = session
@@ -159,9 +161,28 @@ final class CalculatorKeyboardCoordinator: NSObject {
         refreshHighlights()
     }
 
+    /// 外部控制（AI/MCP agent）按键的界面视觉反馈入口。按下加入高亮集合，释放移除，
+    /// 让屏幕按键呈现与鼠标点击一致的效果。
+    func setAIKeyVisual(_ key: HP50gKey, pressed: Bool) {
+        if pressed {
+            aiPressedKeys.insert(key)
+        } else {
+            aiPressedKeys.remove(key)
+        }
+        refreshHighlights()
+    }
+
+    /// 取消时清除全部外部控制（AI/MCP agent）按键的界面高亮。
+    func clearAIVisual() {
+        guard !aiPressedKeys.isEmpty else { return }
+        aiPressedKeys.removeAll()
+        refreshHighlights()
+    }
+
     private func refreshHighlights() {
-        keyboardPanel?.setExternalPressedKeys(router.activeKeys)
-        skinView?.setCustomPressedKeys(router.activeKeys)
+        let externalKeys = router.activeKeys.union(aiPressedKeys)
+        keyboardPanel?.setExternalPressedKeys(externalKeys)
+        skinView?.setCustomPressedKeys(externalKeys)
     }
 
     @objc private func applicationDeactivated() { cancelInput() }
