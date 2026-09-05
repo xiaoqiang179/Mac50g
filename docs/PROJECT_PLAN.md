@@ -314,8 +314,8 @@ EmulatorSession → worker → HP 50g ROM
   或核心全局状态。
 - `press_keys` 携带键名序列 + interval/hold，限制单请求键数、超时与醒目 Stop；
   `hold_key` 按单个键名 + `down` 表达“按住/释放”，支持组合键（按住 leftShift 再按
-  F1 等），幂等且 `cancel` 一键释放全部按住的键；AI 运行期间锁定普通输入，使用独立
-  输入来源（如 `ai/<run-id>`），取消释放全部 AI 按键。
+  F1 等），幂等且 `cancel` 一键释放全部按住的键；AI 运行期间锁定普通输入，使用
+  每键独立输入来源（`control/<key>`），取消释放全部 AI 按键。
 - API 密钥不打包进应用：个人版存 macOS Keychain，公开发行版由服务端保存。
 - 默认只发送用户意图与必要的 LCD/栈结果，不上传 ROM、机器快照或 SD 卡内容。
 - 对重置内存、删除栈等破坏性动作必须再次确认。
