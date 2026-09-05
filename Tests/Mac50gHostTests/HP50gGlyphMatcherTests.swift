@@ -166,8 +166,34 @@ final class HP50gGlyphMatcherTests: XCTestCase {
         )
         XCTAssertEqual(
             HP50gGlyphMatcher.recognizeDisplay(pixels: frame),
-            "EDIT VIEW RCL STO► PURGE CLEAR"
+            "F1: EDIT | F2: VIEW | F3: RCL | F4: STO► | F5: PURGE | F6: CLEAR"
         )
+    }
+
+    func testSoftKeysPreserveEmptySlots() {
+        for occupied in [[], [1], [0, 2, 5]] as [[Int]] {
+            var frame = blankFrame()
+            for row in 73..<80 {
+                for slot in 0..<6 {
+                    for column in (slot * 22)..<(slot * 22 + 21) {
+                        frame[row * width + column] = 1
+                    }
+                }
+            }
+            for slot in occupied {
+                let glyph = HP50gSystemFontData.miniGlyphs[0x41]
+                for row in 0..<6 {
+                    for column in 0..<4 where (glyph[row] >> column) & 1 == 1 {
+                        frame[(74 + row) * width + slot * 22 + 3 + column] = 0
+                    }
+                }
+            }
+            let expected = (0..<6).map {
+                "F\($0 + 1): \(occupied.contains($0) ? "A" : "[空]")"
+            }.joined(separator: " | ")
+            XCTAssertEqual(HP50gGlyphMatcher.recognizeDisplay(pixels: frame), expected)
+        }
+        XCTAssertEqual(HP50gGlyphMatcher.recognizeDisplay(pixels: blankFrame()), "")
     }
 
     func testMenuMatcherRequiresCompleteSoftKeyFrame() {

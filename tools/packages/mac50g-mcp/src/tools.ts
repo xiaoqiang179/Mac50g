@@ -95,6 +95,7 @@ const TOOLS: ToolSpec[] = [
     name: "read_display_text",
     description:
       "读取当前 LCD 屏幕文字（确定性字形匹配，含 header、主显示区与菜单）。" +
+      "底部软键按 F1–F6 对应 soft1–soft6，保留 [空] 占位；[未识别] 表示有内容但未匹配。" +
       "本工具不接受任何参数；读取指定栈层用 read_stack(level)。",
     schema: readDisplayTextSchema,
   },

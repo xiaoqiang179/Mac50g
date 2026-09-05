@@ -405,11 +405,11 @@ public enum HP50gGlyphMatcher {
             all.append(contentsOf: systemFontMatches(
                 pixels: pixels, width: width, height: height,
                 fontHeights: [8], rowRange: headerEnd..<mainEnd))
-            // 反色/高亮选中的项（如列表菜单中被选中的条目）是白字黑底，正色匹配会漏掉；
-            // 仅在「以黑为底」的行段内做反相匹配，避免把正文白底误判成反色字。
+            // 反色/高亮（白字黑底）：header 标题/状态栏与主区选中项都可能是反色，正色匹配会漏掉；
+            // 在 header + 主区（0..<mainEnd）内按「以黑为底」的行段做反相匹配，避免把正文白底误判成反色字。
             for band in invertedBands(
                 pixels: pixels, width: width, height: height,
-                rowRange: headerEnd..<mainEnd
+                rowRange: 0..<mainEnd
             ) {
                 if let rows = invertedRows(forBand: band, fontHeight: 6) {
                     all.append(contentsOf: miniFontMatches(
@@ -422,6 +422,26 @@ public enum HP50gGlyphMatcher {
                         fontHeights: [8], inverted: true, rowRange: rows))
                 }
             }
+        }
+        let body = renderText(from: dedupeAcrossRegions(all))
+        // 软键是固定位置的六个槽位，不能按普通文字间距拼接，否则空键会导致错位。
+        if width == lcdWidth, menuTop < height,
+           (0..<width).filter({ pixels[menuTop * width + $0] == 1 }).count >= width - 5 {
+            let matches = menuMatches(pixels: pixels, width: width, height: height)
+            let labels = (0..<6).map { slot in
+                let start = slot * 22
+                let label = renderText(from: matches.filter {
+                    $0.column >= start && $0.column + $0.width <= start + 21
+                })
+                // 白色内容存在但未匹配时不能声称该键为空。
+                let hasContent = (menuTop..<height).contains { row in
+                    (start..<(start + 21)).contains { pixels[row * width + $0] == 0 }
+                }
+                let value = label.isEmpty ? (hasContent ? "[未识别]" : "[空]") : label
+                return "F\(slot + 1): \(value)"
+            }
+            return [body, labels.joined(separator: " | ")].filter { !$0.isEmpty }
+                .joined(separator: "\n")
         }
         if menuTop < height {
             all.append(contentsOf: miniFontMatches(
