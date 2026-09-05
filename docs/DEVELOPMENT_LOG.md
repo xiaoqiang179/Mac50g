@@ -6635,3 +6635,33 @@ macOS keyCode：
 范围与下一步：
 
 - 端到端（真实 ROM 观察模型在陌生界面/睡眠态下的恢复）留待用户确认。
+
+## 2026-09-05 — 记录 0187 — 读屏支持反色（高亮选中项）识别
+
+目的：
+
+- 修复 `read_display_text` 无法识别反色字（白字黑底），导致菜单等高亮选中项读不出
+  的问题。
+
+修改文件：
+
+- `Sources/Mac50gHost/HP50gGlyphMatcher.swift`：`systemFontMatches` 增加 `inverted`
+  参数；新增 `invertedBands` / `invertedRows` 辅助，识别主显示区内「以黑为底」的
+  连续行段；`recognizeDisplay` 对这些行段做 MiniFont 与 FONT8 反相匹配（字形完全落
+  在行段内），与正色匹配互补，最后由 `dedupeAcrossRegions` 去重。
+- `Tests/Mac50gHostTests/HP50gGlyphMatcherTests.swift`：新增反色选中项识别测试与
+  「普通正文不被误判为反色」回归测试。
+
+行为变化：
+
+- 主显示区内整行反色的选中项（白字黑底，如列表菜单被高亮条目）现可被确定性字形
+  匹配读出；正色正文不受影响，短黑线（分隔线等）因不足一个字号高度不会误匹配。
+
+验证：
+
+- `swift test` 通过 379 项测试 0 失败；字形匹配测试由 12 项增至 14 项（含新增 2 项
+  反色相关）。
+
+范围与下一步：
+
+- 端到端（真实 ROM 菜单选中项读屏确认）留待用户观察确认。

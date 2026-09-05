@@ -185,4 +185,38 @@ final class HP50gGlyphMatcherTests: XCTestCase {
         }
         XCTAssertTrue(HP50gGlyphMatcher.menuMatches(pixels: frame).isEmpty)
     }
+
+    func testRecognizesInvertedSelectedMenuItemInMainArea() {
+        // 反色选中项：主显示区 y=20..<26 整行黑底、白字 MiniFont "EDIT"，
+        // 模拟列表菜单中被高亮选中的条目（正色匹配会漏掉）。
+        var frame = blankFrame()
+        let bandTop = 20
+        for row in 0..<6 {
+            for column in 0..<width {
+                frame[(bandTop + row) * width + column] = 1
+            }
+        }
+        for (index, code) in Array("EDIT".utf8).enumerated() {
+            let glyph = HP50gSystemFontData.miniGlyphs[Int(code)]
+            for row in 0..<6 {
+                for column in 0..<4 where (glyph[row] >> column) & 1 == 1 {
+                    frame[(bandTop + row) * width + index * 4 + column] = 0
+                }
+            }
+        }
+        XCTAssertEqual(
+            HP50gGlyphMatcher.recognizeDisplay(pixels: frame),
+            "EDIT"
+        )
+    }
+
+    func testInvertedMatchingDoesNotFakeNormalTextAsInverted() {
+        // 普通黑字白底正文不应被反相匹配误读；反相匹配只应作用于黑底行段。
+        var frame = blankFrame()
+        place(code: 0x37, at: 0, 16, in: &frame)  // '7'（正常黑字）
+        XCTAssertEqual(
+            HP50gGlyphMatcher.recognizeDisplay(pixels: frame),
+            "7"
+        )
+    }
 }
