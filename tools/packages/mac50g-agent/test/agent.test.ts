@@ -187,3 +187,64 @@ test("runAgent 面向 LLM 的工具面排除 read_display 截图工具", async (
   assert.ok(names.includes("read_display_text"));
   assert.ok(names.includes("press_keys"));
 });
+
+// 模拟 MCP 服务端 schema 校验：read_display_text 不接受 level 参数。
+class StrictMCP extends FakeMCP {
+  override async callTool(
+    name: string,
+    args: Record<string, unknown>,
+  ): Promise<unknown> {
+    if (name === "read_display_text" && args["level"] !== undefined) {
+      throw new Error(
+        'MCP error -32602: Invalid arguments for tool read_display_text: Unrecognized key: "level"',
+      );
+    }
+    return super.callTool(name, args);
+  }
+}
+
+class MessageRecordingLLM implements LLMProvider {
+  readonly name = "recording";
+  lastMessages: Parameters<LLMProvider["complete"]>[0]["messages"] = [];
+
+  constructor(private readonly responses: LLMResponse[]) {}
+
+  async complete(
+    params: Parameters<LLMProvider["complete"]>[0],
+  ): Promise<LLMResponse> {
+    this.lastMessages = params.messages;
+    return this.responses.shift() ?? { kind: "final", text: "done" };
+  }
+
+  async listModels(): Promise<string[]> {
+    return [];
+  }
+}
+
+test("runAgent 工具调用失败时回喂错误并继续，不中断整轮", async () => {
+  const mcp = new StrictMCP();
+  const provider = new MessageRecordingLLM([
+    {
+      kind: "tool_calls",
+      calls: [{ id: "bad", name: "read_display_text", arguments: { level: 1 } }],
+    },
+    { kind: "final", text: "结果是 408" },
+  ]);
+
+  const result = await runAgent({
+    provider,
+    mcp,
+    intent: "计算 12×34",
+    options: { settleMs: 0, maxIterations: 4 },
+  });
+
+  // 不中断，最终给出答复并读回证据。
+  assert.equal(result.answer, "结果是 408");
+  assert.equal(result.verified, true);
+  // 错误作为 tool_result 回喂给模型，便于下一轮纠正。
+  const toolResults = provider.lastMessages.filter((m) => m.role === "tool_result");
+  assert.ok(
+    toolResults.some((m) => m.content.includes("工具调用失败")),
+    "工具错误应作为 tool_result 回喂给模型",
+  );
+});

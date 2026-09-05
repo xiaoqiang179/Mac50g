@@ -41,7 +41,7 @@ export interface ChatMessage {
 export type StreamEvent =
   | { type: 'status'; message: string }
   | { type: 'tool_start'; id: string; name: string; args: Record<string, unknown> }
-  | { type: 'tool_result'; id: string; name: string; args: Record<string, unknown>; result: unknown }
+  | { type: 'tool_result'; id: string; name: string; args: Record<string, unknown>; result?: unknown; error?: string }
   | { type: 'reasoning_delta'; text: string }
   | { type: 'answer_delta'; text: string }
   | { type: 'evidence'; displayText?: string; stack?: { objectType?: string; text?: string }; verified: boolean }

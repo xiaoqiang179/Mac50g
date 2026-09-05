@@ -93,7 +93,8 @@ const TOOLS: ToolSpec[] = [
   {
     name: "read_display_text",
     description:
-      "读取当前 LCD 屏幕文字（确定性字形匹配，含 header、主显示区与菜单）。",
+      "读取当前 LCD 屏幕文字（确定性字形匹配，含 header、主显示区与菜单）。" +
+      "本工具不接受任何参数；读取指定栈层用 read_stack(level)。",
     schema: readDisplayTextSchema,
   },
   {

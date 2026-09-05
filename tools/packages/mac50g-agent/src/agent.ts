@@ -97,15 +97,23 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
     for (const call of response.calls) {
       toolCallCount += 1;
       onEvent?.({ type: 'tool_start', id: call.id, name: call.name, args: call.arguments });
-      const result = await params.mcp.callTool(call.name, call.arguments);
-      onEvent?.({ type: 'tool_result', id: call.id, name: call.name, args: call.arguments, result });
+      // 单次工具调用失败不应中断整轮：把错误作为 tool_result 回喂给模型，让它
+      // 在下一轮据错误纠正参数（例如模型给 read_display_text 误传了 level）。
+      let result: unknown;
+      let error: string | undefined;
+      try {
+        result = await params.mcp.callTool(call.name, call.arguments);
+      } catch (err) {
+        error = err instanceof Error ? err.message : String(err);
+      }
+      onEvent?.({ type: 'tool_result', id: call.id, name: call.name, args: call.arguments, result, error });
       messages.push({
         role: 'tool_result',
         toolCallId: call.id,
         name: call.name,
-        content: stringify(result),
+        content: error ? `工具调用失败：${error}` : stringify(result),
       });
-      if (call.name === 'press_keys') {
+      if (call.name === 'press_keys' && !error) {
         keys.push(...extractKeys(call.arguments));
       }
     }
