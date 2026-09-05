@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createReadStream, existsSync, statSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { runAgent } from './agent.js';
 import type { AgentEvent } from './events.js';
@@ -17,6 +18,12 @@ export interface WebServerOptions {
   webDist: string;
   settleMs: number;
   maxIterations: number;
+}
+
+export interface WebServerHandle {
+  port: number;
+  url: string;
+  close: () => Promise<void>;
 }
 
 const MIME_TYPES: Record<string, string> = {
@@ -81,8 +88,12 @@ function serveStatic(res: ServerResponse, webDist: string, pathname: string): vo
   createReadStream(filePath).pipe(res);
 }
 
-export async function startWebServer(options: WebServerOptions): Promise<void> {
+export async function startWebServer(options: WebServerOptions): Promise<WebServerHandle> {
   const server = createServer(async (req, res) => {
+    if (req.method === 'GET' && req.url === '/api/health') {
+      writeJSON(res, 200, { ok: true });
+      return;
+    }
     if (req.method === 'POST' && req.url === '/api/run') {
       let body: {
         intent?: string;
@@ -202,6 +213,13 @@ export async function startWebServer(options: WebServerOptions): Promise<void> {
     server.once('error', reject);
     server.listen(options.port, '127.0.0.1', resolvePromise);
   });
-  // eslint-disable-next-line no-console
-  console.log(`mac50g-agent 网页界面：http://127.0.0.1:${options.port}`);
+  const address = server.address() as AddressInfo;
+  const port = address.port;
+  return {
+    port,
+    url: `http://127.0.0.1:${port}`,
+    close: () => new Promise<void>((resolvePromise, reject) => {
+      server.close(error => error ? reject(error) : resolvePromise());
+    }),
+  };
 }

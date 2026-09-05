@@ -6831,3 +6831,20 @@ Save Animation 被读成混杂乱码的问题。
 
 限制：点阵背景、反显框或复选框仍可能读成 ▒/█/下划线等图形字符；本次修复文字
 遗漏、错位和串行，不将反显统一解释为“选中”，也不改变工具 JSON 契约。
+
+## 2026-09-05 — 记录 0193 — AI 网页服务增加嵌入式启动握手
+
+目的：为 Mac50g 原生 AI 助手窗口管理本地 agent sidecar 建立无固定端口的启动与
+就绪契约，避免默认 8080 端口冲突。
+
+实现：
+
+- `startWebServer` 在传入端口 0 时使用系统分配的回环端口，返回实际 URL、端口和
+  可等待的关闭函数；CLI 启动成功后输出单行 `MAC50G_AGENT_URL=<url>` 握手。
+- 新增 `GET /api/health`，供 AppKit 宿主在加载 `WKWebView` 前确认服务已就绪。
+- 新增真实回环 HTTP 测试，覆盖动态端口、健康响应、静态首页和显式关闭。
+
+验证：
+
+- `pnpm --filter @mac50g/agent test` 通过；`pnpm --filter @mac50g/agent typecheck`
+  通过。测试需要本机回环监听权限。
