@@ -415,6 +415,13 @@ final class EmulatorSession {
         )
     }
 
+    /// 按住/释放一个按键（组合键基础）。每个键使用独立来源 `control/<key>`，
+    /// 因此可同时按住多个键组成和弦；`cancelKeyboardInput` 会释放全部。
+    /// 幂等：重复按下/释放不产生额外矩阵边沿。
+    nonisolated func holdKey(_ key: HP50gKey, down: Bool) {
+        worker.enqueueKey(key, pressed: down, source: "control/\(key.rawValue)")
+    }
+
     func takeKeyTapResult(_ identifier: UInt64) -> Bool? {
         worker.takeTapResult(identifier)
     }
