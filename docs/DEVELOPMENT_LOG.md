@@ -7042,3 +7042,27 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 
 限制：真实组合键（Shift+F1 的副功能）的屏幕可见结果仍需在真实 ROM 下人工验收；本提交
 只落宿主与协议层，MCP 工具、agent 提示与技能文档在后续提交补齐。
+
+## 2026-09-06 — 记录 0200 — mac50g-mcp 与 shared 新增 hold_key 工具映射
+
+目的：
+
+- 把宿主侧已落地的 `hold_key` JSON-RPC 工具经 `mac50g-mcp` 暴露为 MCP 工具，使任意
+  MCP 客户端与内置 agent 都能表达“按住一个键再按另一个”的组合键。
+
+实现：
+
+- `tools/packages/shared/src/types.ts`：`TOOL_NAMES` 由 7 增至 8（`press_keys` 后插入
+  `hold_key`）。
+- `tools/packages/mac50g-mcp/src/tools.ts`：新增 `holdKeySchema`（`key` 必填 + `down`
+  必填布尔）、`hold_key` 工具描述（含按住左 Shift 再按软键的组合示例）与 `handleTool`
+  的 `hold_key` 分支（1:1 映射宿主）。
+- `tools/packages/mac50g-mcp/src/index.ts` 注释由 7 工具改为 8 工具。
+- 测试：`tools.test.ts` 增加 `holdKeySchema` 校验（缺 `down`、空 `key` 拒绝）与
+  `handleTool` 的 `hold_key` 参数映射；工具清单与注册计数断言同步为 8。
+
+验证：
+
+- `pnpm typecheck` 全通过；`pnpm test` 全通过（shared/web/mcp/agent，0 失败）。
+
+限制：本提交只覆盖 MCP 桥接层；agent 系统提示与技能文档对组合键的指引在后续提交补齐。
