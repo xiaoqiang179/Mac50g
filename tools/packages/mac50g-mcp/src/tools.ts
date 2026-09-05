@@ -35,7 +35,7 @@ export const pressKeysSchema = z.object({
     .max(5000)
     .optional()
     .default(0)
-    .describe("按键间隔毫秒，默认 0"),
+    .describe("键间隔墙钟毫秒，默认 0；只决定注入节奏，不随运行倍速折算"),
   holdMs: z
     .number()
     .int()
@@ -43,7 +43,10 @@ export const pressKeysSchema = z.object({
     .max(2000)
     .optional()
     .default(60)
-    .describe("单键保持毫秒，默认 60"),
+    .describe(
+      "单键保持计算器毫秒，默认 60（倍速无关：1× 下等于墙钟毫秒，" +
+        "N× 下墙钟按住时长按 1/N 折算，避免高倍速被当作过长按住而重复输入）",
+    ),
 });
 
 export const readStackSchema = z.object({
@@ -80,8 +83,9 @@ const TOOLS: ToolSpec[] = [
     name: "press_keys",
     description:
       "向 HP 50g 注入按键序列。HP 50g 是 RPN 计算器；keys 为 HP50g 键名数组" +
-      "（区分大小写，先调用 get_capabilities 获取）。intervalMs 为键间隔毫秒" +
-      "（默认 0），holdMs 为单键保持毫秒（默认 60）。",
+      "（区分大小写，先调用 get_capabilities 获取）。intervalMs 为键间隔墙钟毫秒" +
+      "（默认 0），holdMs 为单键保持计算器毫秒（默认 60，倍速无关；" +
+      "高倍速下按住方向键等长按的量与 1× 一致）。",
     schema: pressKeysSchema,
   },
   {

@@ -112,6 +112,10 @@ tools/
 | `read_stack` | 同名 | `level: int(≥1)`(必填) | available/depth/level/nibbleCount/nibblesBase64，解码后另含 `objectType`/`text`（见 §7） |
 | `cancel` | 同名 | `{}` | ok |
 
+> `press_keys` 的 `holdMs` 为**计算器时间**毫秒（倍速无关，1× 下等于墙钟毫秒）；
+> 宿主按当前运行倍速折算墙钟按住时长，避免高倍速把短按放大成长按触发过量重复键
+> （菜单/方向键滚动过快）。`intervalMs` 保持墙钟毫秒，只决定注入节奏，不随倍速折算。
+
 关键设计：
 
 - `press_keys` 的 description 明确写「先调 `get_capabilities` 取 `keys` 权威键名；

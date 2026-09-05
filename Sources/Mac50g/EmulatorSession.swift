@@ -403,6 +403,8 @@ final class EmulatorSession {
         worker.cancelKeyboardInput()
     }
 
+    /// 注入一次按键 tap。`holdMilliseconds` 为计算器时间毫秒（倍速无关，1× 下
+    /// 等于墙钟毫秒）；worker 把墙钟按当前运行倍速折算，保持时长跟随运行速度。
     nonisolated func enqueueKeyTap(
         _ key: HP50gKey,
         holdMilliseconds: UInt64
@@ -711,6 +713,8 @@ private final class Emu48Worker: @unchecked Sendable {
         }
     }
 
+    /// `holdDuration` 以计算器时间秒计（1× 下等于墙钟秒）；worker 处理 tap 时
+    /// 按当前倍速折算成墙钟保持时长。
     func enqueueTap(_ key: HP50gKey, holdDuration: TimeInterval) -> UInt64 {
         let identifier = stateLock.withLock {
             nextTapIdentifier &+= 1
@@ -1185,13 +1189,20 @@ private final class Emu48Worker: @unchecked Sendable {
     }
 
     private func drainKeyboardInput(at now: TimeInterval) {
-        applyKeyboardOutput(keyboardInput.process(inputMailbox.takeAll(), at: now))
+        let multiplier = stateLock.withLock { speedMultiplier }
+        applyKeyboardOutput(
+            keyboardInput.process(inputMailbox.takeAll(), at: now, speedMultiplier: multiplier)
+        )
     }
 
     private func cancelQueuedKeyboardInput() {
         // The final barrier discards queued presses, instead of briefly waking ON then releasing.
         let commands = inputMailbox.takeAll() + [.cancel]
-        applyKeyboardOutput(keyboardInput.process(commands, at: ProcessInfo.processInfo.systemUptime))
+        let multiplier = stateLock.withLock { speedMultiplier }
+        applyKeyboardOutput(
+            keyboardInput.process(commands, at: ProcessInfo.processInfo.systemUptime,
+                                  speedMultiplier: multiplier)
+        )
     }
 
     private func applyKeyboardOutput(_ output: KeyboardInputOutput) {
