@@ -11,6 +11,8 @@ import ThinkingPanel from './components/ThinkingPanel.vue'
 import ToolCallCard from './components/ToolCallCard.vue'
 import { fetchModels, streamRun } from './stream'
 import { applyActivityEvent, finishActivity } from './activity'
+import { createCredentialStore } from './credential-store'
+import { nativeSettingsBridge, type AssistantSettings } from './settings-store'
 import type { ChatMessage, ProviderName, RunPayload, StreamEvent } from './types'
 
 const PROVIDERS: { value: ProviderName; label: string; placeholder: string }[] = [
@@ -37,6 +39,11 @@ const running = ref(false)
 const activeAssistantId = ref<string | null>(null)
 const statusText = ref('')
 const errorText = ref('')
+const credentialStore = createCredentialStore()
+const settingsBridge = nativeSettingsBridge()
+const settingsReady = ref(false)
+const loadingCredential = ref(false)
+let credentialGeneration = 0
 let controller: AbortController | null = null
 
 const selectedProvider = computed(() => PROVIDERS.find(p => p.value === provider.value))
@@ -54,27 +61,19 @@ function uid(): string {
     : `${Date.now()}-${Math.random().toString(16).slice(2)}`
 }
 
-// ---- 持久化：供应商/模型/密钥/端点/思考开关存入 localStorage ----
+// ---- 持久化：原生窗口使用 Keychain/UserDefaults，普通浏览器使用 localStorage ----
 
-interface PersistedSettings {
-  provider?: ProviderName
-  model?: string
-  apiKey?: string
-  baseURL?: string
-  thinking?: boolean
-}
-
-function loadSettings(): void {
+async function loadSettings(): Promise<void> {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw)
-      return
-    const s = JSON.parse(raw) as PersistedSettings
+    const local = raw ? JSON.parse(raw) as AssistantSettings : undefined
+    const s = await settingsBridge?.read() ?? local
+    if (!s) return
     if (s.provider && PROVIDERS.some(p => p.value === s.provider))
       provider.value = s.provider
     if (typeof s.model === 'string')
       model.value = s.model
-    if (typeof s.apiKey === 'string')
+    if (!credentialStore.native && typeof s.apiKey === 'string')
       apiKey.value = s.apiKey
     if (typeof s.baseURL === 'string')
       baseURL.value = s.baseURL
@@ -87,13 +86,29 @@ function loadSettings(): void {
 }
 
 function saveSettings(): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({
+  const settings: AssistantSettings = {
     provider: provider.value,
     model: model.value,
-    apiKey: apiKey.value,
     baseURL: baseURL.value,
     thinking: thinking.value,
-  }))
+  }
+  if (settingsBridge) void settingsBridge.write(settings)
+  else localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
+  if (settingsBridge) localStorage.removeItem(STORAGE_KEY)
+}
+
+async function loadProviderCredential(): Promise<void> {
+  const generation = ++credentialGeneration
+  loadingCredential.value = true
+  try {
+    const value = await credentialStore.read(provider.value)
+    if (generation === credentialGeneration)
+      apiKey.value = value
+  }
+  finally {
+    if (generation === credentialGeneration)
+      loadingCredential.value = false
+  }
 }
 
 // ---- 模型列表：从 provider 的 /models 接口拉取 ----
@@ -131,7 +146,19 @@ watch([provider, apiKey, baseURL], () => {
   clearTimeout(modelsTimer)
   modelsTimer = setTimeout(refreshModels, 400)
 })
-watch([provider, model, apiKey, baseURL, thinking], saveSettings)
+watch([provider, model, baseURL, thinking], () => {
+  if (settingsReady.value) saveSettings()
+})
+watch(provider, () => {
+  if (settingsReady.value) void loadProviderCredential()
+})
+let credentialTimer: ReturnType<typeof setTimeout> | undefined
+watch(apiKey, (value) => {
+  if (!settingsReady.value || loadingCredential.value) return
+  clearTimeout(credentialTimer)
+  const selectedProvider = provider.value
+  credentialTimer = setTimeout(() => void credentialStore.write(selectedProvider, value.trim()), 250)
+})
 
 function handleEvent(assistantId: string, event: StreamEvent): void {
   const msg = messages.value.find(m => m.id === assistantId)
@@ -231,7 +258,19 @@ function pickSuggestion(text: string): void {
   void onSubmit({ text, files: [] })
 }
 
-loadSettings()
+async function initializeSettings(): Promise<void> {
+  await loadSettings()
+  const legacyKey = apiKey.value
+  await loadProviderCredential()
+  if (!credentialStore.native && !apiKey.value && legacyKey) {
+    apiKey.value = legacyKey
+    await credentialStore.write(provider.value, legacyKey)
+  }
+  saveSettings()
+  settingsReady.value = true
+}
+
+void initializeSettings()
 </script>
 
 <template>

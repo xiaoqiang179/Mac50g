@@ -7,5 +7,5 @@
     "skipLibCheck": true,
     "outDir": "dist/test-build"
   },
-  "include": ["test/*.ts", "src/activity.ts", "src/types.ts", "src/tool-summary.ts"]
+  "include": ["test/*.ts", "src/activity.ts", "src/credential-store.ts", "src/settings-store.ts", "src/types.ts", "src/tool-summary.ts"]
 }

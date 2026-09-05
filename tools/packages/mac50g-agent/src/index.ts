@@ -172,6 +172,20 @@ async function main(): Promise<void> {
       maxIterations: opts.maxIterations,
     });
     process.stdout.write(`MAC50G_AGENT_URL=${server.url}\n`);
+    let shuttingDown = false;
+    const shutdown = async () => {
+      if (shuttingDown) return;
+      shuttingDown = true;
+      try { await server.close(); }
+      finally { process.exit(0); }
+    };
+    process.once("SIGTERM", () => void shutdown());
+    process.once("SIGINT", () => void shutdown());
+    // AppKit 宿主把专用管道接到 stdin；父进程异常退出时 EOF 也会回收 sidecar。
+    if (process.env.MAC50G_PARENT_PIPE === "1") {
+      process.stdin.resume();
+      process.stdin.once("end", () => void shutdown());
+    }
     return;
   }
 
