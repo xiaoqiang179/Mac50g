@@ -7192,3 +7192,24 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - `pnpm typecheck`（含 `vue-tsc`）通过；`pnpm test` 全通过。
 
 限制：前端只负责把 vision 传给后端并持久化；实际截图注入行为由记录 0204 的 agent 决定。
+
+## 2026-09-06 — 记录 0206 — 原生设置桥接持久化视觉模式
+
+目的：
+
+- 把网页“截图”视觉模式设置经原生桥接写入 UserDefaults，跨重启恢复，与 provider/
+  model/baseURL/thinking 同一通道。
+
+实现：
+
+- `Sources/Mac50g/AICredentialStore.swift`：`AIAssistantSettings` 增加 `vision: Bool`，
+  自定义 `init(from:)` 对缺失字段按 `false` 解码（旧设置向后兼容）；读/写 handler 增加
+  `vision` 字段（写侧缺省按 false）。
+- `Tests/Mac50gAppTests/AICredentialScriptHandlerTests.swift`：既有往返测试补 `vision`
+  断言，新增“缺失 vision 默认 false”测试。
+
+验证：
+
+- 全量 `swift test --disable-sandbox` 通过：XCTest 395 项 + Swift Testing 44 项，0 失败。
+
+限制：视觉模式仅控制 agent 是否喂截图；宿主侧设置只负责持久化，不做模型能力校验。

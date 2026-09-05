@@ -38,16 +38,30 @@ final class AICredentialScriptHandlerTests: XCTestCase {
             "operation": "write",
             "value": [
                 "provider": "claude", "model": "sonnet", "baseURL": "",
-                "thinking": true,
+                "thinking": true, "vision": true,
             ] as [String: Any],
         ])
         XCTAssertEqual(store.value, AIAssistantSettings(
-            provider: "claude", model: "sonnet", baseURL: "", thinking: true
+            provider: "claude", model: "sonnet", baseURL: "", thinking: true, vision: true
         ))
         let result = try XCTUnwrap(handler.handle(["operation": "read"]) as? [String: Any])
         XCTAssertEqual(result["provider"] as? String, "claude")
         XCTAssertEqual(result["thinking"] as? Bool, true)
+        XCTAssertEqual(result["vision"] as? Bool, true)
         XCTAssertNil(result["apiKey"])
+    }
+
+    func testAssistantSettingsDefaultsVisionWhenAbsent() throws {
+        let store = MemorySettingsStore()
+        let handler = AIAssistantSettingsScriptHandler(store: store)
+        _ = try handler.handle([
+            "operation": "write",
+            "value": [
+                "provider": "openai", "model": "gpt-4o", "baseURL": "",
+                "thinking": false,
+            ] as [String: Any],
+        ])
+        XCTAssertEqual(store.value?.vision, false)
     }
 }
 
