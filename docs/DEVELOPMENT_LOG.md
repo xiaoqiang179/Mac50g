@@ -6903,3 +6903,40 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   证明设置不依赖端口 origin；API Key 仅以密码点显示。
 - 记录宿主 PID 95298、agent PID 96026 和 MCP PID 96192 后再次运行启动脚本；宿主
   退出产生 stdin EOF，旧 agent 与 MCP 均自动退出。另清理了修复前遗留的孤儿 sidecar。
+
+## 2026-09-06 — 记录 0196 — 内置 agent 按需加载 HP 50g 章节技能
+
+目的：把官方 HP 50g User's Guide 转换成文本、按章归纳成技能，并让 mac50g 内置智能体
+按需加载当前章节，避免把整本手册塞进上下文（“总索引 + 每章一个技能 + 按需跳转”）。
+
+实现：
+
+- 用 `pdftotext` 把 `reference/hp50g-users-guide-en.pdf`（887 页、27 章）抽取为每章文本，
+  放在 gitignore 的 `.build/skill-work/ug/01-*~27-*.txt` 作为本地工作输入，不入库，
+  不复制受版权保护的手册正文。
+- 在 `.dsh/skills/` 新增 28 个技能 markdown：总索引 `hp50g-user-guide`（含 RPN 规则、
+  7 个控制工具与 27 章分技能目录）+ 27 个 `hp50g-chNN-*`（每章一份中文正文：该章做什么、
+  入口菜单/Shift、按键序列、可用 `press_keys` 驱动的示例与 `read_display_text`/`read_stack`
+  验证方式、注意事项）。frontmatter 用 `name`/`description`/`whenToUse`，与 DSH 技能同构。
+- `mac50g-agent` 新增 `src/skills.ts`：解析 frontmatter；`resolveSkillsDir()` 依次取
+  `MAC50G_SKILLS_DIR`、向上找含 `.git` 的仓库根的 `.dsh/skills`、回退到相对模块路径；
+  `listSkills()`/`loadSkill()` 读目录并校验 name/description（kebab-case）。
+- `src/agent.ts`：技能目录存在时向 LLM 追加 `list_hp50g_skills`（目录）+ `load_hp50g_skill`
+  （正文）两个本地工具，并在工具循环内按名称拦截处理，不转发给 MCP；`AgentOptions` 增加
+  `skillsDir`，默认沿用推导结果。
+- `src/system-prompt.ts`：存在技能工具时在提示词中补充章节技能指引，提醒先列目录、只加载
+  当前章节、键名仍以计算器读回与 `get_capabilities().keys` 为准。
+- `test/skills.test.ts` 新增解析/列举/加载/目录推导测试；`test/agent.test.ts` 新增
+  技能工具暴露与按需加载拦截测试；README 增加技能与 `MAC50G_SKILLS_DIR` 说明。
+
+验证：
+
+- `pnpm typecheck` 全通过（shared / mac50g-web / mac50g-mcp / mac50g-agent）。
+- `pnpm test` 全通过：shared 3、mac50g-web 4、mac50g-mcp 8、mac50g-agent 18（0 失败）。
+- 从 `tools/` 运行 `resolveSkillsDir()` 解析到仓库根 `.dsh/skills`，`listSkills()` 返回 28，
+  `loadSkill()` 成功读回 `hp50g-user-guide` 与 `hp50g-ch03-real-numbers` 正文。
+- 当前 DSH 会话的技能目录已出现全部 28 项（含总索引），确认 `.dsh/skills` 被正常扫描。
+
+限制：技能正文基于 `pdftotext` 抽取的原文由子代理归纳，个别菜单/软键/键位名称最终应以
+计算器读回与 `get_capabilities().keys` 为准；官方 PDF 受版权保护，仅作为本地开发输入，
+不进入发布制品。

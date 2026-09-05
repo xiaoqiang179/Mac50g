@@ -9,10 +9,11 @@ export interface Capabilities {
 // 生成 agent 系统提示词：强调 RPN、只报告计算器读回值、注入权威键名与示例。
 export function buildSystemPrompt(
   capabilities: unknown,
-  _tools: MCPToolInfo[],
+  tools: MCPToolInfo[],
 ): string {
   const caps = capabilities as Capabilities;
   const keys = caps.keys ?? [];
+  const hasSkills = tools.some((tool) => tool.name === "list_hp50g_skills");
   return [
     "你是 Mac50g 的 HP 50g 计算器控制代理。HP 50g 使用 RPN（逆波兰）输入。",
     "",
@@ -41,6 +42,15 @@ export function buildSystemPrompt(
     "",
     "在每次按键前先思考：把计算意图拆成 RPN 按键序列，再逐步调用 press_keys 执行；",
     "每步之间用 read_display_text 核对屏幕，不要一次注入过多按键。",
+    ...(hasSkills
+      ? [
+          "",
+          "可用的 HP 50g 章节技能（按章节组织的使用知识）：",
+          "动手前先调用 list_hp50g_skills 查看目录，再用 load_hp50g_skill 只加载当前任务对应的一章；",
+          "不要把所有章节一次性载入（避免上下文过大）。技能正文给出该章的入口菜单、按键序列与验证方式；",
+          "键名与菜单仍以计算器读回与 get_capabilities().keys 为准。",
+        ]
+      : []),
     "",
     "完成任务后用中文一句话给出最终答案，并附上计算器读回的数字与实际按键序列。",
   ].join("\n");

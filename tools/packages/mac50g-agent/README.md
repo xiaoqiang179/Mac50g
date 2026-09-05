@@ -49,3 +49,15 @@ node tools/packages/mac50g-agent/dist/src/index.js "计算 12 × 34" --provider 
 （实际按键序列）、`displayText`（字形读回）、`stack`（栈层解码）与 `verified` 标志。
 
 参数与密钥配置见 `--help`。API 密钥只从环境变量或网页输入读取，不入库。
+
+## HP 50g 章节技能
+
+模型按需加载按章节组织的 HP 50g 使用知识（官方 User's Guide 27 章 + 总索引），避免把
+整本手册塞进上下文。技能文件位于仓库根 `.dsh/skills/*.md`（YAML frontmatter
+`name`/`description`/`whenToUse` + 中文正文），与 DSH 技能同构。
+
+- `list_hp50g_skills`：列出可用技能名称与简介。
+- `load_hp50g_skill`：按名称加载当前章节技能正文（入口菜单、按键序列与验证方式）。
+
+技能目录缺省从 cwd 向上找含 `.git` 的仓库根取 `.dsh/skills`；可用环境变量
+`MAC50G_SKILLS_DIR` 覆盖（打包分发时指向内置技能目录）。目录不存在时不暴露这两个工具。
