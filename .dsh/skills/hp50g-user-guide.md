@@ -23,6 +23,7 @@ whenToUse: "任何 HP 50g 计算任务开始前，先读取总览；以及需要
 - `get_capabilities`：查询机型、LCD 尺寸、键名与工具表；**先调用取权威键名**。
 - `get_status`：ROM 是否载入、是否关机、程序计数器、周期数与栈深度。
 - `press_keys`：注入按键序列（`keys` 数组、`intervalMs`、`holdMs`）。
+- `hold_key`：按住/释放单个按键（`key` + `down`），用于组合键（按住 Shift/Alpha 再按目标键）。
 - `read_display`：读取 LCD 帧缓冲（131×80，pixels/base64、文本位图、PNG）；文本模型不适用。
 - `read_display_text`：确定性读屏文字，含 header、主显示区与底部软键 F1–F6（soft1–soft6）。
 - `read_stack`：读取指定栈层 RPL 对象（`level`，1 为栈顶）。
@@ -34,6 +35,12 @@ HP 50g 使用 RPN（逆波兰）输入：先输入操作数，再输入运算符
 `one two enter three four multiply`。转换关系：负数用 `negate`、小数点用 `decimal`、开方用 `squareRoot`、
 正弦用 `sine`、左/右 Shift 用 `leftShift`/`rightShift`。底部软键 F1–F6 对应 `soft1`–`soft6`；
 `[空]` 保留原键位，不得把后续功能前移；`[未识别]` 不是空键，应读取屏幕确认。
+
+**组合键（Shift/Alpha 按住再按）**：章节里 `leftShift+X` / `rightShift+X`（写作 `„X` / `…X`）表示
+按住修饰键再按 `X`，用 `hold_key` 表达三段：`hold_key{修饰键,down:true}` → `press_keys{[X]}` →
+`hold_key{修饰键,down:false}`。例如 `leftShift+down`（`„˜`）= `hold_key{leftShift,true}` →
+`press_keys{[down]}` → `hold_key{leftShift,false}`。`alpha` 是自锁修饰键，其余按键同理。完成组合
+后务必释放；出错或结束本轮用 `cancel` 一键释放所有仍按住的键。
 
 **硬约束**
 
