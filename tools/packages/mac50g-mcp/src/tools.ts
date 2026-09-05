@@ -72,7 +72,8 @@ const TOOLS: ToolSpec[] = [
   {
     name: "get_status",
     description:
-      "查询运行状态：ROM 是否载入、是否关机、程序计数器、周期数与栈深度。",
+      "查询运行状态：ROM 是否载入、是否处于低功耗睡眠（shutdown，可按任意键唤醒）、" +
+      "程序计数器、周期数与栈深度。注意 shutdown=true 不代表计算器关机，只是睡眠。",
     schema: getStatusSchema,
   },
   {

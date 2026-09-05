@@ -92,6 +92,14 @@ test("buildSystemPrompt 包含键名与 RPN 指引", () => {
   assert.match(prompt, /RPN/);
 });
 
+test("buildSystemPrompt 包含异常恢复指引（按 on 回主界面）", () => {
+  const prompt = buildSystemPrompt({ keys: ["on", "one"] }, []);
+  assert.match(prompt, /异常恢复/);
+  assert.match(prompt, /按.*on/);
+  assert.match(prompt, /低功耗睡眠/);
+  assert.match(prompt, /不代表计算器关机/);
+});
+
 test("extractKeys 提取按键序列", () => {
   assert.deepEqual(extractKeys({ keys: ["one", "multiply"] }), ["one", "multiply"]);
   assert.deepEqual(extractKeys({}), []);
