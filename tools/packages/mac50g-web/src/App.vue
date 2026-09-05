@@ -10,7 +10,7 @@ import { computed, ref, watch } from 'vue'
 import ThinkingPanel from './components/ThinkingPanel.vue'
 import ToolCallCard from './components/ToolCallCard.vue'
 import { fetchModels, streamRun } from './stream'
-import { buildToolRecord, toolDetail } from './tool-summary'
+import { applyActivityEvent, finishActivity } from './activity'
 import type { ChatMessage, ProviderName, RunPayload, StreamEvent } from './types'
 
 const PROVIDERS: { value: ProviderName; label: string; placeholder: string }[] = [
@@ -140,35 +140,25 @@ function handleEvent(assistantId: string, event: StreamEvent): void {
 
   switch (event.type) {
     case 'status':
+      finishActivity(msg.activity)
       statusText.value = event.message
       break
     case 'tool_start':
-      msg.tools.push(buildToolRecord(event.id, event.name, event.args, 'running'))
-      break
-    case 'tool_result': {
-      const rec = msg.tools.find(t => t.id === event.id)
-      if (rec) {
-        if (event.error) {
-          rec.status = 'error'
-          rec.detail = event.error
-        }
-        else {
-          rec.status = 'done'
-          rec.detail = toolDetail(event.name, event.args, event.result)
-        }
-      }
-      break
-    }
+    case 'tool_result':
     case 'reasoning_delta':
-      msg.reasoning += event.text
+      applyActivityEvent(msg.activity, event)
       break
     case 'answer_delta':
+      applyActivityEvent(msg.activity, event)
       msg.text += event.text
       break
     case 'evidence':
       msg.evidence = { displayText: event.displayText, stack: event.stack, verified: event.verified }
       break
     case 'done':
+      finishActivity(msg.activity)
+      if (!msg.text && event.result.answer)
+        applyActivityEvent(msg.activity, { type: 'answer_delta', text: event.result.answer })
       msg.text = msg.text || event.result.answer
       msg.evidence = { displayText: event.result.displayText, stack: event.result.stack, verified: event.result.verified }
       break
@@ -190,9 +180,9 @@ async function onSubmit(message: PromptInputMessage): Promise<void> {
   }
 
   errorText.value = ''
-  messages.value.push({ id: uid(), role: 'user', text: intent, reasoning: '', tools: [] })
+  messages.value.push({ id: uid(), role: 'user', text: intent, activity: [] })
   const assistantId = uid()
-  messages.value.push({ id: assistantId, role: 'assistant', text: '', reasoning: '', tools: [] })
+  messages.value.push({ id: assistantId, role: 'assistant', text: '', activity: [] })
   running.value = true
   activeAssistantId.value = assistantId
   statusText.value = '正在连接计算器…'
@@ -224,6 +214,8 @@ async function onSubmit(message: PromptInputMessage): Promise<void> {
     }
   }
   finally {
+    const msg = messages.value.find(m => m.id === assistantId)
+    if (msg) finishActivity(msg.activity)
     running.value = false
     activeAssistantId.value = null
     statusText.value = ''
@@ -284,7 +276,7 @@ loadSettings()
       </div>
     </div>
 
-    <Conversation class="flex-1">
+    <Conversation class="min-h-0 flex-1" resize="instant">
       <ConversationContent>
         <ConversationEmptyState v-if="messages.length === 0">
           <div class="flex flex-col items-center gap-4 py-12">
@@ -301,12 +293,15 @@ loadSettings()
 
         <template v-for="msg in messages" :key="msg.id">
           <Message :from="msg.role">
-            <MessageContent>
-              <ThinkingPanel v-if="msg.reasoning" :reasoning="msg.reasoning" :streaming="running && msg.id === activeAssistantId" />
-              <div v-if="msg.tools.length" class="mb-2 w-full">
-                <ToolCallCard v-for="tool in msg.tools" :key="tool.id" :tool="tool" />
+            <MessageContent :class="msg.role === 'assistant' ? 'w-full min-w-0' : ''">
+              <div v-if="msg.activity.length" class="w-full min-w-0">
+                <template v-for="entry in msg.activity" :key="entry.id">
+                  <ThinkingPanel v-if="entry.type === 'reasoning'" :reasoning="entry.text" :streaming="entry.streaming && running && msg.id === activeAssistantId" />
+                  <ToolCallCard v-else-if="entry.type === 'tool'" :tool="entry.tool" />
+                  <div v-else class="whitespace-pre-wrap py-2 text-sm">{{ entry.text }}</div>
+                </template>
               </div>
-              <div v-if="msg.text" class="whitespace-pre-wrap text-sm">{{ msg.text }}</div>
+              <div v-if="msg.text && !msg.activity.some(entry => entry.type === 'answer')" class="whitespace-pre-wrap text-sm">{{ msg.text }}</div>
               <div v-if="msg.evidence && msg.evidence.verified" class="mt-2 flex flex-col gap-1 rounded-md border bg-card px-3 py-2 text-xs">
                 <div class="flex items-center gap-1.5 font-medium text-emerald-600">
                   <CheckIcon class="size-3.5" />

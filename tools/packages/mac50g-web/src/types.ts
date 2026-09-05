@@ -28,12 +28,16 @@ export interface Evidence {
   verified: boolean
 }
 
+export type ActivityEntry =
+  | { id: string; type: 'answer'; text: string }
+  | { id: string; type: 'reasoning'; text: string; streaming: boolean }
+  | { id: string; type: 'tool'; tool: ToolCallRecord }
+
 export interface ChatMessage {
   id: string
   role: 'user' | 'assistant'
   text: string
-  reasoning: string
-  tools: ToolCallRecord[]
+  activity: ActivityEntry[]
   evidence?: Evidence
   error?: string
 }

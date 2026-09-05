@@ -1,4 +1,4 @@
-import type { ToolCallRecord } from './types'
+import type { ToolCallRecord } from './types.js'
 
 // 把 MCP 工具调用映射为界面可读的标题与详情。按键与读回是 POC 的核心证据，
 // 直接展示真实键名、屏幕文字与栈层解码结果。

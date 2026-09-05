@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "skipLibCheck": true,
+    "outDir": "dist/test-build"
+  },
+  "include": ["test/*.ts", "src/activity.ts", "src/types.ts", "src/tool-summary.ts"]
+}
