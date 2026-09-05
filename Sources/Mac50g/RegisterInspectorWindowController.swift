@@ -152,8 +152,10 @@ private final class RegisterInspectorViewController: NSViewController,
         let state: String
         if let failureCode = runtime.failureCode {
             state = "core failed (\(failureCode))"
+        } else if !runtime.lcdDisplayOn {
+            state = "off"
         } else if runtime.shutdown {
-            state = "shutdown"
+            state = "sleeping"
         } else {
             state = "running"
         }

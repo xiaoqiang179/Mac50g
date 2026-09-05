@@ -1123,6 +1123,20 @@ final class Emu48LegacyCoreTests: XCTestCase {
         XCTAssertEqual(state.shutdown, 1)
     }
 
+    func testProbeStateDisplayOnTracksDONIndependentOfShutdown() {
+        // Set the DON (Display On) bit at BITOFFSET (IO 0x00). An idle HP50g
+        // keeps the display on while the CPU enters deep sleep (Shutdn), so the
+        // power state must be read from DON, not from the sleep flag.
+        var don: [UInt8] = [8] // DON = 0x08
+        XCTAssertEqual(
+            hpemu48_legacy_probe_write_io(0x00, &don, 1),
+            HPEmu48LegacyStatusOK
+        )
+        let state = execute([8, 0, 0xB, 0, 1])
+        XCTAssertEqual(state.shutdown, 1)
+        XCTAssertEqual(state.displayOn, 1)
+    }
+
     func testAppleBUSCCOffConsumesPendingTimerWake() {
         var timer1: [UInt8] = [8]
         var timer1Control: [UInt8] = [4]
