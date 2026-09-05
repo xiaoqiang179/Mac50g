@@ -91,15 +91,37 @@ public enum HP50gGlyphMatcher {
         return codeByPattern
     }
 
+    private static func inkColumns(code: Int, width: Int, height: Int, column: Int) -> Range<Int> {
+        let rows = width <= 4 ? HP50gSystemFontData.miniGlyphs[code]
+            : HP50gSystemFontData.glyphs[height]![code]
+        let mask = rows.prefix(height).reduce(UInt8(0), |)
+        let columns = (0..<width).filter { mask & (1 << $0) != 0 }
+        guard let first = columns.first, let last = columns.last else { return column..<column }
+        return (column + first)..<(column + last + 1)
+    }
+
     private static func dedupe(_ raw: [RawMatch]) -> [RawMatch] {
-        let sorted = raw.sorted()
+        // 同一基线上的相邻字形优先于上移后偶然命中的标点碎片。
+        let support = raw.map { candidate in
+            raw.filter {
+                $0.row == candidate.row && $0.width == candidate.width &&
+                    abs($0.column - candidate.column) <= candidate.width * 2 &&
+                    $0.column != candidate.column &&
+                    ($0.column - candidate.column) % candidate.width == 0
+            }.count
+        }
+        let sorted = raw.indices.sorted {
+            support[$0] != support[$1] ? support[$0] > support[$1] : raw[$0] < raw[$1]
+        }.map { raw[$0] }
         var kept: [RawMatch] = []
         kept.reserveCapacity(sorted.count)
         for candidate in sorted {
             var overlaps = false
             for existing in kept {
-                if candidate.column < existing.column + existing.width &&
-                    existing.column < candidate.column + candidate.width &&
+                if inkColumns(code: candidate.code, width: candidate.width, height: candidate.height,
+                              column: candidate.column).overlaps(
+                        inkColumns(code: existing.code, width: existing.width, height: existing.height,
+                                   column: existing.column)) &&
                     candidate.row < existing.row + existing.height &&
                     existing.row < candidate.row + candidate.height {
                     overlaps = true
@@ -135,6 +157,15 @@ public enum HP50gGlyphMatcher {
                 if let code = codeByPattern[pattern] {
                     raw.append(RawMatch(row: y, column: x, width: glyphWidth,
                                         height: fontHeight, code: code))
+                } else if glyphWidth == 4 {
+                    // MiniFont 标点可紧贴下一字符或反显框，右侧间隔列不属于字形墨迹。
+                    let compact = pack(
+                        pixels: pixels, width: width, x: x, y: y,
+                        glyphWidth: 3, height: fontHeight, inverted: inverted)
+                    if let code = codeByPattern[compact], [0x28, 0x29, 0x3A].contains(code) {
+                        raw.append(RawMatch(row: y, column: x, width: 3,
+                                            height: fontHeight, code: code))
+                    }
                 }
             }
         }
@@ -175,8 +206,9 @@ public enum HP50gGlyphMatcher {
         var kept: [HP50gGlyphMatch] = []
         for candidate in sorted {
             let overlaps = kept.contains {
-                candidate.column < $0.column + $0.width &&
-                    $0.column < candidate.column + candidate.width &&
+                inkColumns(code: candidate.code, width: candidate.width, height: candidate.height,
+                           column: candidate.column).overlaps(
+                    inkColumns(code: $0.code, width: $0.width, height: $0.height, column: $0.column)) &&
                     candidate.row < $0.row + $0.height &&
                     $0.row < candidate.row + candidate.height
             }
@@ -276,42 +308,6 @@ public enum HP50gGlyphMatcher {
         return top
     }
 
-    /// 找出行范围内「以黑为底」的连续行段（>50% 像素为黑），用于识别反色/高亮选中的项。
-    /// 选中的菜单条目通常是整行反色（白字黑底），普通正文黑字白底不会命中。
-    private static func invertedBands(
-        pixels: [UInt8],
-        width: Int,
-        height: Int,
-        rowRange: Range<Int>
-    ) -> [Range<Int>] {
-        var bands: [Range<Int>] = []
-        var start: Int? = nil
-        for y in rowRange {
-            var black = 0
-            let rowStart = y * width
-            for x in 0..<width where pixels[rowStart + x] == 1 {
-                black += 1
-            }
-            if black * 2 > width {
-                if start == nil { start = y }
-            } else if let s = start {
-                bands.append(s..<y)
-                start = nil
-            }
-        }
-        if let s = start {
-            bands.append(s..<rowRange.upperBound)
-        }
-        return bands
-    }
-
-    /// 把反色行段收紧到「字形完全落在段内」的起始行范围；段高不足字号时返回 nil。
-    private static func invertedRows(forBand band: Range<Int>, fontHeight: Int) -> Range<Int>? {
-        let end = band.upperBound - fontHeight + 1
-        guard end > band.lowerBound else { return nil }
-        return band.lowerBound..<end
-    }
-
     /// 把匹配结果按阅读顺序重建为多行文本；列间出现空隙即补一个空格。
     public static func renderText(
         from matches: [HP50gGlyphMatch],
@@ -323,7 +319,7 @@ public enum HP50gGlyphMatcher {
         var lines: [[HP50gGlyphMatch]] = []
         for match in sorted {
             if let lastLine = lines.last,
-               let lastRow = lastLine.last?.row,
+               let lastRow = lastLine.first?.row,
                abs(match.row - lastRow) <= lineTolerance {
                 lines[lines.count - 1].append(match)
             } else {
@@ -369,8 +365,9 @@ public enum HP50gGlyphMatcher {
         var kept: [HP50gGlyphMatch] = []
         for candidate in sorted {
             let overlaps = kept.contains {
-                candidate.column < $0.column + $0.width &&
-                    $0.column < candidate.column + candidate.width &&
+                inkColumns(code: candidate.code, width: candidate.width, height: candidate.height,
+                           column: candidate.column).overlaps(
+                    inkColumns(code: $0.code, width: $0.width, height: $0.height, column: $0.column)) &&
                     candidate.row < $0.row + $0.height &&
                     $0.row < candidate.row + candidate.height
             }
@@ -405,24 +402,15 @@ public enum HP50gGlyphMatcher {
             all.append(contentsOf: systemFontMatches(
                 pixels: pixels, width: width, height: height,
                 fontHeights: [8], rowRange: headerEnd..<mainEnd))
-            // 反色/高亮（白字黑底）：header 标题/状态栏与主区选中项都可能是反色，正色匹配会漏掉；
-            // 在 header + 主区（0..<mainEnd）内按「以黑为底」的行段做反相匹配，避免把正文白底误判成反色字。
-            for band in invertedBands(
-                pixels: pixels, width: width, height: height,
-                rowRange: 0..<mainEnd
-            ) {
-                if let rows = invertedRows(forBand: band, fontHeight: 6) {
-                    all.append(contentsOf: miniFontMatches(
-                        pixels: pixels, width: width, height: height,
-                        inverted: true, rowRange: rows))
-                }
-                if let rows = invertedRows(forBand: band, fontHeight: 8) {
-                    all.append(contentsOf: systemFontMatches(
-                        pixels: pixels, width: width, height: height,
-                        fontHeights: [8], inverted: true, rowRange: rows))
-                }
-            }
         }
+        // 精确匹配包括字形自身的背景像素，不要求反显区域占满半屏。
+        // 局部选中字段与整行反显使用同一套完整字形校验。
+        all.append(contentsOf: miniFontMatches(
+            pixels: pixels, width: width, height: height,
+            inverted: true, rowRange: 0..<mainEnd))
+        all.append(contentsOf: systemFontMatches(
+            pixels: pixels, width: width, height: height,
+            fontHeights: [8], inverted: true, rowRange: 0..<mainEnd))
         let body = renderText(from: dedupeAcrossRegions(all))
         // 软键是固定位置的六个槽位，不能按普通文字间距拼接，否则空键会导致错位。
         if width == lcdWidth, menuTop < height,
