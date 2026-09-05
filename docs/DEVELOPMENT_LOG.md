@@ -6605,3 +6605,33 @@ macOS keyCode：
 范围与下一步：
 
 - 端到端（真实 ROM + 真实密钥，观察模型据错误纠正）留待用户确认。
+
+## 2026-09-05 — 记录 0186 — agent 增加主界面恢复与睡眠误判处理
+
+目的：
+
+- 修复 agent 操作几次后误判计算器关机（实为低功耗睡眠或落在陌生界面）而卡住的问题；
+  增加「按 on 回到主界面再操作」的异常恢复指引。
+
+修改文件：
+
+- `tools/packages/mac50g-agent/src/system-prompt.ts`：新增「异常恢复」段，明确
+  `shutdown=true` 只是低功耗睡眠、不代表关机，每次新计算先按 on 取消残留输入回主
+  界面，读屏空白/陌生界面时按 on 恢复；硬约束第 4 条改为结合 read_display_text 判断。
+- `tools/packages/mac50g-mcp/src/tools.ts`：get_status 描述说明 shutdown 为低功耗
+  睡眠（可按键唤醒）而非关机。
+- `tools/packages/mac50g-agent/test/agent.test.ts`：新增异常恢复指引断言测试。
+
+行为变化：
+
+- 模型不再仅凭 shutdown 字段判定关机；每次计算前先 on 回主界面，读屏异常时按 on
+  恢复后再操作，降低在菜单/半截输入中卡住和误判关机的概率。
+
+验证：
+
+- `pnpm -r build` / `typecheck` / `test` 全部通过；workspace 共 21 项测试
+  （shared 3 + mcp 8 + agent 10）0 失败。
+
+范围与下一步：
+
+- 端到端（真实 ROM 观察模型在陌生界面/睡眠态下的恢复）留待用户确认。
