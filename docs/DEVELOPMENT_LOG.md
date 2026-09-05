@@ -7066,3 +7066,27 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - `pnpm typecheck` 全通过；`pnpm test` 全通过（shared/web/mcp/agent，0 失败）。
 
 限制：本提交只覆盖 MCP 桥接层；agent 系统提示与技能文档对组合键的指引在后续提交补齐。
+
+## 2026-09-06 — 记录 0201 — agent 系统提示与按键记录支持 hold_key 组合键
+
+目的：
+
+- 让内置 `mac50g-agent` 知道并会用 `hold_key` 表达组合键（按住修饰键再按目标键），
+  并在最终报告的“实际按键序列”里体现按住/释放，便于人工核验和弦。
+
+实现：
+
+- `tools/packages/mac50g-agent/src/system-prompt.ts`：在键名与 RPN 示例后新增“组合键
+  （hold_key，按住再按）”说明，给出 `hold_key{leftShift,true} → press_keys{[soft1]} →
+  hold_key{leftShift,false}` 示例，强调完成后释放、出错用 `cancel` 一键释放。
+- `tools/packages/mac50g-agent/src/agent.ts`：工具循环里对成功的 `hold_key` 把
+  `key↓`/`key↑` 记入 `keys`，与 `press_keys` 提取的普通键名一起组成最终按键序列。
+- 测试：`agent.test.ts` 增加 2 项——系统提示包含 hold_key 指引、`runAgent` 把
+  `leftShift↓/soft1/leftShift↑` 记入结果按键序列。
+
+验证：
+
+- `pnpm typecheck` 全通过；`mac50g-agent` 测试 20 项 0 失败。
+
+限制：组合键的屏幕可见副功能结果仍依赖真实 ROM 下人工验收；skill 文档对组合键的
+描述在后续提交补齐。

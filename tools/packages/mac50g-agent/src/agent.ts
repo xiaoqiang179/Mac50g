@@ -153,6 +153,12 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
       });
       if (call.name === 'press_keys' && !error) {
         keys.push(...extractKeys(call.arguments));
+      } else if (call.name === 'hold_key' && !error) {
+        // 把按住/释放也记入按键序列（如 leftShift↓ / leftShift↑），便于报告和弦。
+        const key = String(call.arguments?.key ?? '');
+        if (key) {
+          keys.push(`${key}${call.arguments?.down === true ? '↓' : '↑'}`);
+        }
       }
     }
   }
