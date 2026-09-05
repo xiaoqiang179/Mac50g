@@ -148,8 +148,14 @@ function handleEvent(assistantId: string, event: StreamEvent): void {
     case 'tool_result': {
       const rec = msg.tools.find(t => t.id === event.id)
       if (rec) {
-        rec.status = 'done'
-        rec.detail = toolDetail(event.name, event.args, event.result)
+        if (event.error) {
+          rec.status = 'error'
+          rec.detail = event.error
+        }
+        else {
+          rec.status = 'done'
+          rec.detail = toolDetail(event.name, event.args, event.result)
+        }
       }
       break
     }

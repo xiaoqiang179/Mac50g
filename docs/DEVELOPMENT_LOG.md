@@ -6569,3 +6569,39 @@ macOS keyCode：
 范围与下一步：
 
 - 端到端（真实密钥拉取模型列表 + 下拉选择 + 思考开关驱动真实 ROM）留待用户确认。
+
+## 2026-09-05 — 记录 0185 — agent 工具调用失败改为回喂纠正而非中断
+
+目的：
+
+- 修复模型给 `read_display_text` 误传 `level` 等参数导致 MCP `-32602` 校验错误时
+  agent 直接退出整轮的问题；单次工具调用失败应作为 `tool_result` 回喂模型并继续，
+  而不是中断整个运行。
+
+修改文件：
+
+- `tools/packages/mac50g-agent/src/agent.ts`：工具调用包 try/catch，失败时把错误
+  文本作为 `tool_result` 回喂（content 前缀「工具调用失败：」），`press_keys` 失败时
+  不累计按键，循环继续。
+- `tools/packages/mac50g-agent/src/events.ts`：`tool_result` 事件增加可选 `error`
+  字段，`result` 改为可选。
+- `tools/packages/mac50g-mcp/src/tools.ts`：`read_display_text` 描述明确「不接受任何
+  参数；读取指定栈层用 `read_stack(level)`」，从源头降低模型误传 `level`。
+- `tools/packages/mac50g-web/src/types.ts`、`App.vue`：`tool_result` 处理 `error`，
+  失败的工具卡片显示「失败」与错误信息。
+- `tools/packages/mac50g-agent/test/agent.test.ts`：新增工具失败回喂不中断测试
+  （`StrictMCP` 模拟 -32602，`MessageRecordingLLM` 断言错误回喂）。
+
+行为变化：
+
+- 工具调用失败不再抛出中断整轮，而是作为带错误说明的 `tool_result` 回喂模型，模型
+  下一轮可据错误纠正；前端工具卡片对失败调用显示「失败」与错误文本。
+
+验证：
+
+- `pnpm -r build` / `typecheck` / `test` 全部通过；workspace 共 20 项测试
+  （shared 3 + mcp 8 + agent 9）0 失败，agent 新增工具失败回喂测试。
+
+范围与下一步：
+
+- 端到端（真实 ROM + 真实密钥，观察模型据错误纠正）留待用户确认。
