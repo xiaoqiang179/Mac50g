@@ -163,7 +163,7 @@ async function main(): Promise<void> {
   const opts = parseArgs(process.argv.slice(2));
 
   if (opts.web) {
-    await startWebServer({
+    const server = await startWebServer({
       port: opts.port,
       socketPath: opts.socketPath,
       serverEntry: opts.serverEntry,
@@ -171,6 +171,7 @@ async function main(): Promise<void> {
       settleMs: opts.settleMs,
       maxIterations: opts.maxIterations,
     });
+    process.stdout.write(`MAC50G_AGENT_URL=${server.url}\n`);
     return;
   }
 
