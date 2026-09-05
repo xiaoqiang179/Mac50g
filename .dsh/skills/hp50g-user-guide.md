@@ -39,7 +39,8 @@ HP 50g 使用 RPN（逆波兰）输入：先输入操作数，再输入运算符
 **组合键（Shift/Alpha 按住再按）**：章节里 `leftShift+X` / `rightShift+X`（写作 `„X` / `…X`）表示
 按住修饰键再按 `X`，用 `hold_key` 表达三段：`hold_key{修饰键,down:true}` → `press_keys{[X]}` →
 `hold_key{修饰键,down:false}`。例如 `leftShift+down`（`„˜`）= `hold_key{leftShift,true}` →
-`press_keys{[down]}` → `hold_key{leftShift,false}`。`alpha` 是自锁修饰键，其余按键同理。完成组合
+`press_keys{[down]}` → `hold_key{leftShift,false}`。`leftShift`/`rightShift` 是瞬时修饰键
+（按住有效）；`alpha` 是自锁键（`press_keys{[alpha]}` 按一次切换，一般不需 hold）。完成组合
 后务必释放；出错或结束本轮用 `cancel` 一键释放所有仍按住的键。
 
 **硬约束**
