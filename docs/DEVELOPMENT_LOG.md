@@ -6848,3 +6848,29 @@ Save Animation 被读成混杂乱码的问题。
 
 - `pnpm --filter @mac50g/agent test` 通过；`pnpm --filter @mac50g/agent typecheck`
   通过。测试需要本机回环监听权限。
+
+## 2026-09-05 — 记录 0194 — 在 AppKit 窗口内嵌 AI 前端
+
+目的：把独立浏览器中的 AI 对话界面整合进 Mac50g，消除计算器与 agent 前端之间的
+窗口和启动流程割裂。
+
+实现：
+
+- 新增纯 AppKit `AIAssistantWindowController`，以 `WKWebView` 承载现有 Vue 前端，
+  提供启动进度、失败原因与重试界面；只允许导航到动态分配的 127.0.0.1 同源地址。
+- 新增 `AIAgentSidecar`，首次打开窗口时解析 Node、agent、MCP 和 web 构建产物，
+  通过 `Process` 启动 `--web --port 0`，读取握手 URL；应用退出时终止 sidecar。
+  启动代次隔离避免旧进程的迟到退出回调污染新一轮重试。
+- Window 菜单增加 `AI Assistant`（Command-Shift-A）；窗口尺寸与位置可恢复。
+- 开发构建入口先执行 tools workspace build，并在开发/发布 Info.plist 允许本机网络。
+- 新增路径覆盖与回环 URL 握手测试；显式环境变量优先于开发仓库和应用资源路径。
+
+验证：
+
+- `swift build` 与 `AIAgentLaunchConfigurationTests` 通过。
+- `./script/build_and_run.sh --verify` 完成 Vue/TypeScript、Swift 构建和 AppKit 启动；
+  真实 Window 菜单显示 AI Assistant，打开后 sidecar 监听系统分配端口，健康检查返回
+  200，WKWebView 可见供应商、API Key、建议问题、输入框与模型控件。
+
+限制：当前开发版复用本机 Node 20+ 与仓库 pnpm 依赖；公开发行包仍需内置并签名独立
+Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三方许可材料。

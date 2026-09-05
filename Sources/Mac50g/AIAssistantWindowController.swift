@@ -1,0 +1,366 @@
+import AppKit
+import WebKit
+
+struct AIAgentLaunchConfiguration: Equatable {
+    let nodeURL: URL
+    let agentEntryURL: URL
+    let mcpEntryURL: URL
+    let webDistURL: URL
+
+    static func resolve(
+        bundle: Bundle = .main,
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        currentDirectoryURL: URL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+    ) throws -> Self {
+        let manager = FileManager.default
+        let resources = bundle.resourceURL
+        let developmentRoot: URL? = bundle.bundleURL.pathExtension == "app"
+            ? bundle.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+            : nil
+
+        func firstFile(_ candidates: [URL?], executable: Bool = false) -> URL? {
+            candidates.compactMap { $0 }.first {
+                executable ? manager.isExecutableFile(atPath: $0.path) : manager.fileExists(atPath: $0.path)
+            }
+        }
+        func environmentURL(_ name: String) -> URL? {
+            environment[name].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
+        }
+        func toolURL(root: URL, _ path: String) -> URL {
+            root.appendingPathComponent("tools", isDirectory: true).appendingPathComponent(path)
+        }
+
+        let bundledRoot = resources?.appendingPathComponent("AIAgent", isDirectory: true)
+        let roots = [developmentRoot, currentDirectoryURL]
+        let agentEntry = firstFile(
+            [environmentURL("MAC50G_AGENT_ENTRY"), bundledRoot?.appendingPathComponent("mac50g-agent/dist/src/index.js")]
+                + roots.map { $0.map { toolURL(root: $0, "packages/mac50g-agent/dist/src/index.js") } }
+        )
+        let mcpEntry = firstFile(
+            [environmentURL("MAC50G_MCP_ENTRY"), bundledRoot?.appendingPathComponent("mac50g-mcp/dist/src/index.js")]
+                + roots.map { $0.map { toolURL(root: $0, "packages/mac50g-mcp/dist/src/index.js") } }
+        )
+        let webDist = firstFile(
+            [environmentURL("MAC50G_WEB_DIST"), bundledRoot?.appendingPathComponent("mac50g-web/dist", isDirectory: true)]
+                + roots.map { $0.map { toolURL(root: $0, "packages/mac50g-web/dist") } }
+        )
+
+        var nodeCandidates: [URL?] = [
+            environmentURL("MAC50G_NODE"),
+            bundledRoot?.appendingPathComponent("node"),
+        ]
+        if let path = environment["PATH"] {
+            nodeCandidates += path.split(separator: ":").map {
+                URL(fileURLWithPath: String($0)).appendingPathComponent("node")
+            }
+        }
+        nodeCandidates += [
+            URL(fileURLWithPath: "/opt/homebrew/bin/node"),
+            URL(fileURLWithPath: "/usr/local/bin/node"),
+            URL(fileURLWithPath: "/usr/bin/node"),
+        ]
+
+        guard let node = firstFile(nodeCandidates, executable: true) else {
+            throw AIAgentSidecarError.missingComponent("Node.js 20+")
+        }
+        guard let agentEntry else {
+            throw AIAgentSidecarError.missingComponent("mac50g-agent build")
+        }
+        guard let mcpEntry else {
+            throw AIAgentSidecarError.missingComponent("mac50g-mcp build")
+        }
+        guard let webDist else {
+            throw AIAgentSidecarError.missingComponent("mac50g-web build")
+        }
+        return Self(nodeURL: node, agentEntryURL: agentEntry, mcpEntryURL: mcpEntry, webDistURL: webDist)
+    }
+
+    static func serverURL(from outputLine: String) -> URL? {
+        let prefix = "MAC50G_AGENT_URL="
+        guard outputLine.hasPrefix(prefix) else { return nil }
+        let value = String(outputLine.dropFirst(prefix.count))
+        guard let url = URL(string: value), url.scheme == "http", url.host == "127.0.0.1",
+              url.port != nil else { return nil }
+        return url
+    }
+}
+
+enum AIAgentSidecarError: LocalizedError, Equatable {
+    case missingComponent(String)
+    case launchFailed(String)
+    case exited(Int32, String)
+    case startupTimedOut
+
+    var errorDescription: String? {
+        switch self {
+        case .missingComponent(let name):
+            return "缺少 \(name)。请先在 tools 目录运行 pnpm build。"
+        case .launchFailed(let reason):
+            return "AI 服务启动失败：\(reason)"
+        case .exited(let status, let reason):
+            return reason.isEmpty ? "AI 服务已退出（\(status)）。" : "AI 服务已退出（\(status)）：\(reason)"
+        case .startupTimedOut:
+            return "AI 服务启动超时。"
+        }
+    }
+}
+
+private final class SidecarLineBuffer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var data = Data()
+
+    func append(_ incoming: Data) -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        data.append(incoming)
+        var lines: [String] = []
+        while let newline = data.firstIndex(of: 0x0A) {
+            let line = data[..<newline]
+            data.removeSubrange(...newline)
+            lines.append(String(decoding: line, as: UTF8.self))
+        }
+        return lines
+    }
+}
+
+@MainActor
+final class AIAgentSidecar: @unchecked Sendable {
+    private var process: Process?
+    private var outputPipe: Pipe?
+    private var errorPipe: Pipe?
+    private var startupWorkItem: DispatchWorkItem?
+    private var lastErrorOutput = ""
+    private var generation = 0
+    private(set) var serverURL: URL?
+    var onReady: ((URL) -> Void)?
+    var onFailure: ((Error) -> Void)?
+
+    func start(controlSocketPath: String) {
+        if let serverURL {
+            onReady?(serverURL)
+            return
+        }
+        guard process == nil else { return }
+        generation += 1
+        let runGeneration = generation
+        do {
+            let configuration = try AIAgentLaunchConfiguration.resolve()
+            let task = Process()
+            let output = Pipe()
+            let errors = Pipe()
+            let lines = SidecarLineBuffer()
+            let errorLines = SidecarLineBuffer()
+            task.executableURL = configuration.nodeURL
+            task.arguments = [
+                configuration.agentEntryURL.path,
+                "--web", "--port", "0",
+                "--socket", controlSocketPath,
+                "--server", configuration.mcpEntryURL.path,
+            ]
+            var environment = ProcessInfo.processInfo.environment
+            environment["MAC50G_WEB_DIST"] = configuration.webDistURL.path
+            task.environment = environment
+            task.standardOutput = output
+            task.standardError = errors
+            output.fileHandleForReading.readabilityHandler = { [weak self] handle in
+                for line in lines.append(handle.availableData) {
+                    guard let url = AIAgentLaunchConfiguration.serverURL(from: line) else { continue }
+                    Task { @MainActor [weak self] in
+                        self?.didBecomeReady(url, generation: runGeneration)
+                    }
+                }
+            }
+            errors.fileHandleForReading.readabilityHandler = { [weak self] handle in
+                let joined = errorLines.append(handle.availableData).joined(separator: "\n")
+                guard !joined.isEmpty else { return }
+                Task { @MainActor [weak self] in self?.lastErrorOutput = joined }
+            }
+            task.terminationHandler = { [weak self] task in
+                Task { @MainActor [weak self] in
+                    self?.didTerminate(status: task.terminationStatus, generation: runGeneration)
+                }
+            }
+            try task.run()
+            process = task
+            outputPipe = output
+            errorPipe = errors
+            let timeout = DispatchWorkItem { [weak self] in
+                guard let self, self.generation == runGeneration, self.serverURL == nil else { return }
+                self.stop()
+                self.onFailure?(AIAgentSidecarError.startupTimedOut)
+            }
+            startupWorkItem = timeout
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: timeout)
+        } catch {
+            stop()
+            onFailure?(error is AIAgentSidecarError ? error : AIAgentSidecarError.launchFailed(error.localizedDescription))
+        }
+    }
+
+    func stop() {
+        generation += 1
+        startupWorkItem?.cancel()
+        startupWorkItem = nil
+        outputPipe?.fileHandleForReading.readabilityHandler = nil
+        errorPipe?.fileHandleForReading.readabilityHandler = nil
+        if process?.isRunning == true { process?.terminate() }
+        process = nil
+        outputPipe = nil
+        errorPipe = nil
+        serverURL = nil
+    }
+
+    private func didBecomeReady(_ url: URL, generation: Int) {
+        guard self.generation == generation, process?.isRunning == true else { return }
+        startupWorkItem?.cancel()
+        startupWorkItem = nil
+        serverURL = url
+        onReady?(url)
+    }
+
+    private func didTerminate(status: Int32, generation: Int) {
+        guard self.generation == generation else { return }
+        let wasReady = serverURL != nil
+        process = nil
+        serverURL = nil
+        startupWorkItem?.cancel()
+        startupWorkItem = nil
+        guard status != 0 || wasReady else { return }
+        onFailure?(AIAgentSidecarError.exited(status, lastErrorOutput))
+    }
+}
+
+@MainActor
+final class AIAssistantWindowController: NSWindowController, WKNavigationDelegate {
+    private let sidecar: AIAgentSidecar
+    private let controlSocketPath: String
+    private let webView = WKWebView(frame: .zero)
+    private let statusLabel = NSTextField(labelWithString: "正在启动 AI 服务…")
+    private let progress = NSProgressIndicator()
+    private let retryButton = NSButton(title: "重试", target: nil, action: nil)
+    private let statusContainer = NSStackView()
+    private var allowedOrigin: String?
+
+    init(controlSocketPath: String, sidecar: AIAgentSidecar = AIAgentSidecar()) {
+        self.controlSocketPath = controlSocketPath
+        self.sidecar = sidecar
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 760, height: 760),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Mac50g AI Assistant"
+        window.contentMinSize = NSSize(width: 560, height: 520)
+        window.isReleasedWhenClosed = false
+        window.setFrameAutosaveName("Mac50gAIAssistantWindow")
+        super.init(window: window)
+        shouldCascadeWindows = true
+        configureContent()
+        sidecar.onReady = { [weak self] url in self?.load(url) }
+        sidecar.onFailure = { [weak self] error in self?.show(error: error) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func showWindow(_ sender: Any?) {
+        super.showWindow(sender)
+        if sidecar.serverURL == nil {
+            showStarting()
+            sidecar.start(controlSocketPath: controlSocketPath)
+        }
+    }
+
+    func stop() {
+        webView.stopLoading()
+        sidecar.stop()
+    }
+
+    private func configureContent() {
+        guard let contentView = window?.contentView else { return }
+        webView.navigationDelegate = self
+        webView.translatesAutoresizingMaskIntoConstraints = false
+        statusContainer.orientation = .vertical
+        statusContainer.alignment = .centerX
+        statusContainer.spacing = 14
+        statusContainer.translatesAutoresizingMaskIntoConstraints = false
+        progress.style = .spinning
+        progress.controlSize = .regular
+        retryButton.target = self
+        retryButton.action = #selector(retry(_:))
+        statusContainer.addArrangedSubview(progress)
+        statusContainer.addArrangedSubview(statusLabel)
+        statusContainer.addArrangedSubview(retryButton)
+        contentView.addSubview(webView)
+        contentView.addSubview(statusContainer)
+        NSLayoutConstraint.activate([
+            webView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            webView.topAnchor.constraint(equalTo: contentView.topAnchor),
+            webView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+            statusContainer.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
+            statusContainer.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            statusLabel.widthAnchor.constraint(lessThanOrEqualTo: contentView.widthAnchor, constant: -48),
+        ])
+        showStarting()
+    }
+
+    private func showStarting() {
+        webView.isHidden = true
+        statusContainer.isHidden = false
+        statusLabel.stringValue = "正在启动 AI 服务…"
+        retryButton.isHidden = true
+        progress.isHidden = false
+        progress.startAnimation(nil)
+    }
+
+    private func load(_ url: URL) {
+        allowedOrigin = Self.origin(of: url)
+        webView.load(URLRequest(url: url))
+        webView.isHidden = false
+        statusContainer.isHidden = true
+        progress.stopAnimation(nil)
+    }
+
+    private func show(error: Error) {
+        webView.isHidden = true
+        statusContainer.isHidden = false
+        progress.stopAnimation(nil)
+        progress.isHidden = true
+        statusLabel.stringValue = error.localizedDescription
+        retryButton.isHidden = false
+    }
+
+    @objc private func retry(_ sender: Any?) {
+        sidecar.stop()
+        showStarting()
+        sidecar.start(controlSocketPath: controlSocketPath)
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        didFailProvisionalNavigation navigation: WKNavigation!,
+        withError error: Error
+    ) {
+        show(error: error)
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
+    ) {
+        guard let url = navigationAction.request.url else {
+            decisionHandler(.cancel)
+            return
+        }
+        let allowed = url.scheme == "about" || Self.origin(of: url) == allowedOrigin
+        decisionHandler(allowed ? .allow : .cancel)
+    }
+
+    private static func origin(of url: URL) -> String? {
+        guard let scheme = url.scheme, let host = url.host, let port = url.port else { return nil }
+        return "\(scheme)://\(host):\(port)"
+    }
+}
