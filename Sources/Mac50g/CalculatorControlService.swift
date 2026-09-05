@@ -99,6 +99,20 @@ typealias DisplayTextRecognizer = (
     _ height: Int
 ) throws -> LCDTextRecognitionResult
 
+/// 界面按键按下/释放的视觉反馈；跨控制队列与主线程传递，故要求 `@Sendable`。
+typealias KeyVisualFeedback = @Sendable (HP50gKey, Bool) -> Void
+typealias ClearVisualFeedback = @Sendable () -> Void
+typealias VisualReleaseScheduler =
+    @Sendable (TimeInterval, @escaping @Sendable () -> Void) -> Void
+
+extension Notification.Name {
+    /// 外部控制（如 AI/MCP agent）经 `press_keys` 注入按键时，界面按键按下/释放
+    /// 的视觉反馈通知。`userInfo` 携带 `key`（HP50gKey）与 `pressed`（Bool）。
+    static let mac50gControlKeyVisualState = Notification.Name(
+        "Mac50g.ControlKeyVisualState"
+    )
+}
+
 /// 把 JSON-RPC 请求转换成宿主调用并组装结果。纯逻辑、可独立测试。
 final class CalculatorControlHandler {
     private static let lcdWidth = HPEmu48LegacyLCDWidth
@@ -111,8 +125,15 @@ final class CalculatorControlHandler {
 
     private let host: CalculatorControlHost
     private let recognizeDisplayText: DisplayTextRecognizer
+    private let visualKeyFeedback: KeyVisualFeedback
+    private let clearVisualFeedback: ClearVisualFeedback
+    private let scheduleVisualRelease: VisualReleaseScheduler
     private let keyByName: [String: HP50gKey]
     private let keyNameList: [String]
+
+    /// 视觉反馈的最短保持时长，与 worker `KeyboardInputState.minimumHold` 对齐，
+    /// 保证即使 `holdMs` 为 0 时按键仍有一段可见的按下高亮。
+    private static let minimumVisualHold: TimeInterval = 0.05
 
     init(
         host: CalculatorControlHost,
@@ -124,10 +145,34 @@ final class CalculatorControlHandler {
                 height: height,
                 scale: CalculatorControlHandler.lcdScale
             )
+        },
+        visualKeyFeedback: @escaping KeyVisualFeedback = { key, pressed in
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(
+                    name: .mac50gControlKeyVisualState,
+                    object: nil,
+                    userInfo: ["key": key, "pressed": pressed]
+                )
+            }
+        },
+        clearVisualFeedback: @escaping ClearVisualFeedback = {
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(
+                    name: .mac50gControlKeyVisualState,
+                    object: nil,
+                    userInfo: ["clearAll": true]
+                )
+            }
+        },
+        scheduleVisualRelease: @escaping VisualReleaseScheduler = { delay, work in
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
         }
     ) {
         self.host = host
         self.recognizeDisplayText = recognizeDisplayText
+        self.visualKeyFeedback = visualKeyFeedback
+        self.clearVisualFeedback = clearVisualFeedback
+        self.scheduleVisualRelease = scheduleVisualRelease
         var mapping: [String: HP50gKey] = [:]
         for key in HP50gKey.allCases {
             mapping[key.rawValue] = key
@@ -169,6 +214,7 @@ final class CalculatorControlHandler {
         case "read_stack": return try readStack(params)
         case "cancel":
             host.cancelKeyboardInput()
+            clearVisualFeedback()
             return .object(["ok": .bool(true)])
         default:
             throw ControlRequestError.methodNotFound(method)
@@ -221,7 +267,7 @@ final class CalculatorControlHandler {
                 rejected.append(name)
                 continue
             }
-            _ = host.enqueueKeyTap(key, holdMilliseconds: holdMs)
+            enqueueVisualKeyTap(key, holdMilliseconds: holdMs)
             accepted.append(name)
             if intervalMs != 0 && names.last != name {
                 Thread.sleep(forTimeInterval: Double(intervalMs) / 1_000)
@@ -231,6 +277,16 @@ final class CalculatorControlHandler {
             "accepted": .array(accepted.map { .string($0) }),
             "rejected": .array(rejected.map { .string($0) })
         ])
+    }
+
+    /// 注入一次按键 tap，并同步发布按下/释放视觉反馈，使屏幕按键与鼠标点击一样高亮。
+    private func enqueueVisualKeyTap(_ key: HP50gKey, holdMilliseconds: UInt64) {
+        visualKeyFeedback(key, true)
+        _ = host.enqueueKeyTap(key, holdMilliseconds: holdMilliseconds)
+        let hold = max(Double(holdMilliseconds) / 1_000, Self.minimumVisualHold)
+        scheduleVisualRelease(hold) { [visualKeyFeedback] in
+            visualKeyFeedback(key, false)
+        }
     }
 
     private func readDisplay() -> ControlJSONValue {

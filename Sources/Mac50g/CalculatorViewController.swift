@@ -42,6 +42,12 @@ final class CalculatorViewController: NSViewController {
         keyboardCoordinator = CalculatorKeyboardCoordinator(session: session, rootView: rootView,
                                                             panel: keyboardPanel)
         keyboardCoordinator?.apply(AppSettings.shared.keyboardConfiguration)
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleControlKeyVisualState(_:)),
+            name: .mac50gControlKeyVisualState,
+            object: nil
+        )
 
         let annunciatorSymbols = ["⇦", "⇨", "α", "●", "◈", "⇅"]
         let annunciatorRow = NSStackView(views: annunciatorSymbols.map { symbol in
@@ -299,6 +305,17 @@ final class CalculatorViewController: NSViewController {
     func cancelKeyboardInput() { keyboardCoordinator?.cancelInput() }
     var keyboardInterfaceDescription: String {
         keyboardCoordinator?.interfaceDescription ?? "Default HP 50g keyboard"
+    }
+
+    /// 外部控制（AI/MCP agent）按键的视觉反馈：把按下/释放转发给协调器，使屏幕按键高亮。
+    @objc private func handleControlKeyVisualState(_ notification: Notification) {
+        if let clearAll = notification.userInfo?["clearAll"] as? Bool, clearAll {
+            keyboardCoordinator?.clearAIVisual()
+            return
+        }
+        guard let key = notification.userInfo?["key"] as? HP50gKey,
+              let pressed = notification.userInfo?["pressed"] as? Bool else { return }
+        keyboardCoordinator?.setAIKeyVisual(key, pressed: pressed)
     }
 
     func debugHostKeyDown(_ stroke: HostKeyStroke) { keyboardCoordinator?.debugKeyDown(stroke) }

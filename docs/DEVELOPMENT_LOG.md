@@ -6666,6 +6666,49 @@ macOS keyCode：
 
 - 端到端（真实 ROM 菜单选中项读屏确认）留待用户观察确认。
 
+## 2026-09-05 — 记录 0188 — agent 按键在界面同步高亮反馈
+
+目的：
+
+- 让 AI/MCP agent 经 `press_keys` 注入的按键在计算器界面上有可见反应：按键按下时
+  屏幕按键像鼠标点击一样高亮，释放后恢复，不再只改变核心矩阵而界面毫无反馈。
+
+修改文件：
+
+- `Sources/Mac50g/CalculatorControlService.swift`：新增 `Notification.Name
+  .mac50gControlKeyVisualState`；新增 `KeyVisualFeedback`/`ClearVisualFeedback`/
+  `VisualReleaseScheduler` 三个 `@Sendable` 类型别名；`CalculatorControlHandler`
+  增加可注入的 `visualKeyFeedback`/`clearVisualFeedback`/`scheduleVisualRelease`
+  （默认在主队列发布通知 / 延迟调度释放）；`press_keys` 改为经
+  `enqueueVisualKeyTap` 注入，按下即发反馈、按 `max(holdMs, 50ms)` 调度释放；
+  `cancel` 额外发布清空视觉反馈。
+- `Sources/Mac50g/CalculatorKeyboardCoordinator.swift`：新增 `aiPressedKeys` 集合与
+  `setAIKeyVisual`/`clearAIVisual`；`refreshHighlights` 改为把 `router.activeKeys` 与
+  `aiPressedKeys` 合并后同时应用到默认键盘面板与 KML 皮肤。
+- `Sources/Mac50g/CalculatorViewController.swift`：`loadView` 注册
+  `mac50gControlKeyVisualState` 观察者，把按下/释放/清空转发给协调器。
+- `Tests/Mac50gAppTests/CalculatorControlServiceTests.swift`：新增 3 项测试，覆盖
+  按下/释放顺序与时长、holdMs 为 0 时的最短 50ms 视觉保持、cancel 清空反馈；新增
+  `VisualFeedbackRecorder` 线程安全记录器支撑 `@Sendable` 注入闭包。
+
+行为变化：
+
+- agent 按键的按下/释放现在会实时反映到默认 HP50g 键盘按键与 KML 皮肤的按下态；
+  视觉保持最短 50ms 与 worker `KeyboardInputState.minimumHold` 对齐，避免闪瞬不可见。
+- 取消（`cancel`）会同步清除全部外部控制按键的高亮，不与自定义快捷键高亮混淆。
+
+验证：
+
+- `swift build` 通过，无并发警告；`CalculatorControlServiceTests` 20 项通过（含新增
+  3 项）；全量 `swift test` 通过：380 项 XCTest + 35 项 Swift Testing，0 失败。
+- `codegraph sync .` 完成。
+
+范围与下一步：
+
+- 端到端（真实 ROM + mac50g-agent 驱动时观察按键逐次高亮）留待用户观察确认；视觉
+  释放为固定时长近似，与 worker 实际释放时刻存在毫秒级偏差，属 POC 级，后续可按
+  `AI_MCP_AGENT_PLAN.md` §7.2 的 idle/LCD 更新信号对齐。
+
 ## 2026-09-05 — 记录 0189 — 修正关机状态读取（以显示 DON 位而非 CPU 深睡眠）
 
 目的：
