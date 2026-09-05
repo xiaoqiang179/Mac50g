@@ -6,7 +6,8 @@
   "scripts": {
     "build": "vite build",
     "dev": "vite",
-    "typecheck": "vue-tsc --noEmit"
+    "typecheck": "vue-tsc --noEmit",
+    "test": "tsc -p tsconfig.test.json && node --test dist/test-build/test/*.test.js"
   },
   "dependencies": {
     "@lucide/vue": "^1.0.0",

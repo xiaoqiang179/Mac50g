@@ -9,22 +9,16 @@ defineProps<{
 </script>
 
 <template>
-  <Collapsible :default-open="true" class="mb-3 w-full rounded-md border">
-    <CollapsibleTrigger class="flex w-full items-center justify-between gap-3 p-3">
-      <div class="flex min-w-0 items-center gap-2">
-        <BrainIcon class="size-4 shrink-0 text-muted-foreground" />
-        <span class="text-sm font-medium">思考过程</span>
-        <span v-if="streaming" class="flex items-center gap-1 text-xs text-muted-foreground">
-          <span class="size-1.5 animate-pulse rounded-full bg-muted-foreground" />
-          思考中…
-        </span>
-      </div>
-      <ChevronDownIcon class="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+  <Collapsible :default-open="false" class="group w-full min-w-0">
+    <CollapsibleTrigger class="flex h-11 w-full min-w-0 items-center gap-2 text-left text-sm text-muted-foreground" aria-label="展开或收起思考过程">
+      <BrainIcon class="size-4 shrink-0" :class="{ 'animate-pulse': streaming }" />
+      <span class="shrink-0">思考</span>
+      <span aria-hidden="true">·</span>
+      <span class="min-w-0 flex-1 truncate">{{ reasoning }}</span>
+      <ChevronDownIcon class="size-3.5 shrink-0 transition-transform group-data-[state=open]:rotate-180" />
     </CollapsibleTrigger>
-    <CollapsibleContent class="border-t px-3 py-2">
-      <div class="whitespace-pre-wrap break-words text-xs text-muted-foreground">
-        {{ reasoning || '（模型未输出思考过程）' }}
-      </div>
+    <CollapsibleContent class="pb-3 pl-6">
+      <div class="whitespace-pre-wrap break-words text-sm text-muted-foreground">{{ reasoning }}</div>
     </CollapsibleContent>
   </Collapsible>
 </template>

@@ -25,11 +25,11 @@ const statusLabel = computed(() => {
 </script>
 
 <template>
-  <Tool :default-open="tool.status === 'running'" class="mb-3">
-    <CollapsibleTrigger class="flex w-full items-center justify-between gap-3 p-3">
+  <Tool :default-open="false" class="mb-0 rounded-none border-0">
+    <CollapsibleTrigger class="flex w-full items-center justify-between gap-3 py-3">
       <div class="flex min-w-0 items-center gap-2">
         <WrenchIcon class="size-4 shrink-0 text-muted-foreground" />
-        <span class="truncate text-sm font-medium">{{ tool.title }}</span>
+        <span class="truncate text-sm text-muted-foreground">{{ tool.title }}</span>
       </div>
       <div class="flex shrink-0 items-center gap-2">
         <span
