@@ -72,6 +72,7 @@ typedef struct HPEmu48LegacyProbeState {
     uint8_t port0AddressConfigured;
     uint8_t port0SizeConfigured;
     uint8_t shutdown;
+    uint8_t displayOn;
     uint8_t memoryReserved;
     uint32_t headerDisplayLines;
     uint32_t headerDisplayAddressPage;

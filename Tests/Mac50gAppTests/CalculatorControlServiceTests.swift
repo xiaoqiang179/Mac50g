@@ -80,7 +80,7 @@ struct CalculatorControlServiceTests {
     @Test func statusReflectsHostState() {
         let host = FakeControlHost()
         host.romLoaded = true
-        host.state.shutdown = 1
+        host.state.displayOn = 0
         host.state.programCounter = 0x12345
         host.state.cycles = 9_999
         host.depthStatus = HPEmu48LegacyStatusOK
@@ -96,6 +96,21 @@ struct CalculatorControlServiceTests {
         #expect(object["programCounter"] == .number(0x12345))
         #expect(object["stackDepth"] == .number(3))
         #expect(object["stackDepthValid"] == .bool(true))
+    }
+
+    @Test func statusReportsOnWhileCPUIsSleeping() {
+        let host = FakeControlHost()
+        host.romLoaded = true
+        host.state.displayOn = 1
+        host.state.shutdown = 1
+        host.depthStatus = HPEmu48LegacyStatusOK
+
+        let handler = CalculatorControlHandler(host: host)
+        let response = handler.handle(request(method: "get_status"))
+
+        #expect(response.error == nil)
+        let object = objectValue(response.result ?? .null)
+        #expect(object["shutdown"] == .bool(false))
     }
 
     @Test func pressKeysAcceptsKnownKeysAndRejectsUnknown() {

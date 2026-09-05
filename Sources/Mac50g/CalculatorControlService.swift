@@ -193,7 +193,7 @@ final class CalculatorControlHandler {
         let (depthStatus, depth) = host.readStackDepth()
         return .object([
             "romLoaded": .bool(host.isROMLoaded()),
-            "shutdown": .bool(state.shutdown != 0),
+            "shutdown": .bool(state.displayOn == 0),
             "programCounter": .number(Double(state.programCounter)),
             "cycles": .number(Double(state.cycles)),
             "stackDepth": .number(Double(depth)),

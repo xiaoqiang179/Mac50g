@@ -6665,3 +6665,54 @@ macOS keyCode：
 范围与下一步：
 
 - 端到端（真实 ROM 菜单选中项读屏确认）留待用户观察确认。
+
+## 2026-09-05 — 记录 0189 — 修正关机状态读取（以显示 DON 位而非 CPU 深睡眠）
+
+目的：
+
+- 修复关机状态读取错误：此前 `shutdown` 字段直接取自内核 `Chipset.Shutdn`（CPU
+  低功耗深睡眠），而 HP50g 开机空闲时 CPU 会进入深睡眠、显示仍点亮，导致开机状态
+  被误报为关机——界面显示 SHUTDOWN、agent 收到 shutdown=true，严重干扰 AI 判断。
+  参考 Emu48 原版（`DDESERV.C`「HP off」、`EMU48DLL.C`「calculator off, turn on」等）
+  以 `DON`（Display On）位判定关机。
+
+修改文件：
+
+- `Sources/Emu48LegacyCore/include/Emu48LegacyCore.h`：`HPEmu48LegacyProbeState`
+  新增 `displayOn` 字段，与 `shutdown`（CPU 深睡眠）分离。
+- `Sources/Emu48LegacyCore/LegacyPlatformProbe.c`：`probe_copy_state` 用
+  `Chipset.IORam[BITOFFSET] & DON` 填充 `displayOn`。
+- `Sources/Mac50g/CalculatorControlService.swift`：`get_status` 的 `shutdown` 改为
+  `displayOn == 0`，即真实关机（屏幕关闭）。
+- `Sources/Mac50g/CalculatorViewController.swift`：状态区按 `lcdDisplayOn` 区分
+  `POWER OFF` / `SLEEPING` / `CORE RUNNING`。
+- `Sources/Mac50g/RegisterInspectorWindowController.swift`：状态改为
+  `off` / `sleeping` / `running`。
+- `tools/packages/mac50g-mcp/src/tools.ts`：`get_status` 描述改为 `shutdown=true`
+  表示已关机（屏幕关闭，按 on 开机）。
+- `tools/packages/mac50g-agent/src/system-prompt.ts`：硬约束与异常恢复段改为
+  `shutdown=true` 即关机、需先按 on 开机，移除「shutdown 只是睡眠」旧指引。
+- 测试：`Tests/Emu48LegacyCoreTests/Emu48LegacyCoreTests.swift` 新增
+  `testProbeStateDisplayOnTracksDONIndependentOfShutdown`；`Tests/Mac50gAppTests/
+  CalculatorControlServiceTests.swift` 更新 `statusReflectsHostState` 并新增
+  `statusReportsOnWhileCPUIsSleeping`；`tools/packages/mac50g-agent/test/agent.test.ts`
+  同步断言。
+
+行为变化：
+
+- agent `get_status().shutdown` 只在计算器真正关机（显示关闭）时为 true；开机但 CPU
+  深睡眠时返回 false，AI 不再误判关机。
+- 界面状态区在开机空闲时显示 `SLEEPING`（而非误导的 `SHUTDOWN`），关机时显示
+  `POWER OFF`。
+- CPU 深睡眠 `shutdown` 字段保留原语义，worker 睡眠/唤醒循环不受影响。
+
+验证：
+
+- `swift build` 通过；新增回归测试 `testProbeStateDisplayOnTracksDONIndependentOfShutdown`
+  通过（置 DON 后执行 OFF，断言 `shutdown==1` 且 `displayOn==1`）；全量 `swift test`
+  通过，0 失败。
+- `pnpm -r test` 通过（shared 3 + mcp 8 + agent 10，0 失败）。
+
+范围与下一步：
+
+- 端到端（真实 ROM + mac50g-agent 观察关机/开机态读取）留待用户确认。

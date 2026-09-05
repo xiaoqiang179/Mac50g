@@ -243,8 +243,10 @@ final class CalculatorViewController: NSViewController {
             if let failureCode = runtime.failureCode {
                 cancelKeyboardInput()
                 state = "CORE FAILED (\(failureCode))"
+            } else if !runtime.lcdDisplayOn {
+                state = "POWER OFF"
             } else if runtime.shutdown {
-                state = "SHUTDOWN"
+                state = "SLEEPING"
             } else {
                 state = "CORE RUNNING"
             }
