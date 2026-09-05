@@ -7173,3 +7173,22 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 限制：默认 `vision=false`（文本模式，行为不变）；用户需在网页/CLI 手动开启。真实
 多模态模型下“看截图读屏”的端到端效果待人工验收；DeepSeek `deepseek-chat/reasoner`
 本身不支持图像，开启 vision 会报错，属用户自行选择。
+
+## 2026-09-06 — 记录 0205 — 网页前端增加“截图”视觉模式开关
+
+目的：
+
+- 让用户在 AI 助手网页里手动开启/关闭“把截图喂给模型”的视觉模式，并随设置持久化。
+
+实现：
+
+- `mac50g-web/src/types.ts`：`RunPayload` 增加 `vision?: boolean`。
+- `settings-store.ts`：`AssistantSettings` 增加 `vision?: boolean`，随原生/本地设置持久化。
+- `App.vue`：新增 `vision` 状态、载入/保存、`watch` 与发送到 `/api/run`；在“思考”旁
+  新增“截图”切换按钮（ImageIcon），标题说明需模型支持图像输入。
+
+验证：
+
+- `pnpm typecheck`（含 `vue-tsc`）通过；`pnpm test` 全通过。
+
+限制：前端只负责把 vision 传给后端并持久化；实际截图注入行为由记录 0204 的 agent 决定。

@@ -3,6 +3,7 @@ export interface AssistantSettings {
   model?: string
   baseURL?: string
   thinking?: boolean
+  vision?: boolean
   apiKey?: string
 }
 
