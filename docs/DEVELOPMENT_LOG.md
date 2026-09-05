@@ -7090,3 +7090,27 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 
 限制：组合键的屏幕可见副功能结果仍依赖真实 ROM 下人工验收；skill 文档对组合键的
 描述在后续提交补齐。
+
+## 2026-09-06 — 记录 0202 — 技能文档补充 hold_key 组合键约定
+
+目的：
+
+- 让 HP 50g 章节技能向内置 agent 说明如何用 `hold_key` 表达手册里 `leftShift+X`/
+  `rightShift+X`（`„X`/`…X`）这类“按住修饰键再按 X”的组合键，避免 agent 只会
+  `press_keys` 而无法输入副功能。
+
+实现：
+
+- `.dsh/skills/hp50g-user-guide.md`（总索引，始终先加载）：工具表新增 `hold_key`，
+  「RPN 与按键约定」增加“组合键（Shift/Alpha 按住再按）”说明与 `leftShift+down`
+  的三段示例，并强调完成后释放、出错用 `cancel`。
+- `.dsh/skills/hp50g-ch02-introducing-calculator.md`：「注意事项」补一条把章节内
+  `„X`/`…X` 组合键映射为 `hold_key` 三段表达的约定（指向总索引）。
+
+验证：
+
+- 文档为技能说明，无自动化断言；`list_hp50g_skills`/`load_hp50g_skill` 仍能正常
+  解析（frontmatter 未变）。
+
+限制：仅更新总索引与键盘入门章；其余章节仍以 `„X`/`…X` 记号出现，agent 依赖总索引
+约定翻译为 hold_key 三段，未逐章改写。
