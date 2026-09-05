@@ -9,6 +9,7 @@ export interface RunPayload {
   model?: string
   baseURL?: string
   thinking?: boolean
+  vision?: boolean
 }
 
 export type ToolStatus = 'running' | 'done' | 'error'

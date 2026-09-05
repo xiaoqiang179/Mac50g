@@ -5,7 +5,7 @@ import { Message, MessageContent } from '@/components/ai-elements/message'
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from '@/components/ai-elements/prompt-input'
 import { Suggestion } from '@/components/ai-elements/suggestion'
 import type { PromptInputMessage } from '@/components/ai-elements/prompt-input'
-import { BrainIcon, CalculatorIcon, CheckIcon, RefreshCwIcon, Settings2Icon, XIcon } from '@lucide/vue'
+import { BrainIcon, CalculatorIcon, CheckIcon, ImageIcon, RefreshCwIcon, Settings2Icon, XIcon } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import ThinkingPanel from './components/ThinkingPanel.vue'
 import ToolCallCard from './components/ToolCallCard.vue'
@@ -30,6 +30,7 @@ const model = ref('')
 const apiKey = ref('')
 const baseURL = ref('')
 const thinking = ref(false)
+const vision = ref(false)
 const showSettings = ref(true)
 const models = ref<string[]>([])
 const modelsLoading = ref(false)
@@ -79,6 +80,8 @@ async function loadSettings(): Promise<void> {
       baseURL.value = s.baseURL
     if (typeof s.thinking === 'boolean')
       thinking.value = s.thinking
+    if (typeof s.vision === 'boolean')
+      vision.value = s.vision
   }
   catch {
     // 忽略损坏的本地配置
@@ -91,6 +94,7 @@ function saveSettings(): void {
     model: model.value,
     baseURL: baseURL.value,
     thinking: thinking.value,
+    vision: vision.value,
   }
   if (settingsBridge) void settingsBridge.write(settings)
   else localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
@@ -146,7 +150,7 @@ watch([provider, apiKey, baseURL], () => {
   clearTimeout(modelsTimer)
   modelsTimer = setTimeout(refreshModels, 400)
 })
-watch([provider, model, baseURL, thinking], () => {
+watch([provider, model, baseURL, thinking, vision], () => {
   if (settingsReady.value) saveSettings()
 })
 watch(provider, () => {
@@ -222,6 +226,7 @@ async function onSubmit(message: PromptInputMessage): Promise<void> {
     model: model.value.trim() || undefined,
     baseURL: baseURL.value.trim() || undefined,
     thinking: thinking.value,
+    vision: vision.value,
   }
 
   try {
@@ -408,6 +413,17 @@ void initializeSettings()
             >
               <BrainIcon class="size-3.5" />
               思考
+            </button>
+            <button
+              type="button"
+              class="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs font-medium transition-colors"
+              :class="vision ? 'border-primary bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-secondary'"
+              :aria-pressed="vision"
+              title="把计算器屏幕截图喂给模型（需模型支持图像/多模态输入）"
+              @click="vision = !vision"
+            >
+              <ImageIcon class="size-3.5" />
+              截图
             </button>
           </div>
           <div class="flex items-center gap-1">
