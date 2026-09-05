@@ -329,6 +329,21 @@ final class CalculatorControlHandler {
             height: Self.lcdHeight
         )
         if !glyphText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            // HP 50g 大字库 RPN 栈把数值旋转 90° 绘制，正文字形匹配不到；此时主显示区
+            // 大量墨迹未被识别，回退追加确定性读栈值（如 `1: 4.2006`）。
+            let unrecognized = HP50gGlyphMatcher.mainRegionUnrecognizedRatio(
+                pixels: pixels,
+                width: Self.lcdWidth,
+                height: Self.lcdHeight
+            )
+            if unrecognized > 0.5, let stack = readStackSummary() {
+                return .object([
+                    "available": .bool(true),
+                    "text": .string(glyphText + "\n" + stack),
+                    "method": .string("glyph+stack"),
+                    "averageConfidence": .number(1.0)
+                ])
+            }
             return .object([
                 "available": .bool(true),
                 "text": .string(glyphText),
@@ -354,6 +369,23 @@ final class CalculatorControlHandler {
                 "error": .string(error.localizedDescription)
             ])
         }
+    }
+
+    /// 读取栈顶至栈底各层的确定性解码值，用于“屏幕大字旋转读不出”时回退。
+    /// 只读、无副作用；深度读取失败即停止。返回 `1: <值>` 逐行拼接，无内容时 nil。
+    private func readStackSummary() -> String? {
+        let (depthStatus, depth) = host.readStackDepth()
+        guard depthStatus == HPEmu48LegacyStatusOK, depth > 0 else { return nil }
+        var lines: [String] = []
+        let limit = min(Int(depth), 200)
+        for level in 1...limit {
+            let (status, nibbles) = host.readStackLevel(
+                UInt32(level), capacity: Self.maximumObjectNibbles)
+            guard status == HPEmu48LegacyStatusOK else { break }
+            let decoded = Self.decodeStackObject(nibbles)
+            lines.append("\(level): \(decoded.text ?? "[未解码]")")
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
     private func readStack(

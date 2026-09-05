@@ -438,4 +438,69 @@ public enum HP50gGlyphMatcher {
         }
         return renderText(from: dedupeAcrossRegions(all))
     }
+
+    /// 主显示区（header 与底部菜单之间）未被字形匹配器识别的墨迹比例，0…1。
+    ///
+    /// HP 50g 大字库 RPN 栈会把数值旋转 90° 绘制（竖排窄字形），正文字形匹配不到，
+    /// 于是该比例趋近 1；普通小字界面（数值、菜单、对话框）可被匹配，比例很低。
+    /// 供上层在“屏幕读不出文字”时回退为读确定性栈值。
+    public static func mainRegionUnrecognizedRatio(
+        pixels: [UInt8],
+        width: Int = lcdWidth,
+        height: Int = lcdHeight,
+        headerLines: Int = defaultHeaderLines
+    ) -> Double {
+        guard width > 0, height > 0, pixels.count == width * height else { return 0 }
+        let menuTop = menuRegionTop(pixels: pixels, width: width, height: height)
+        let headerEnd = min(max(headerLines, 0), height)
+        let mainEnd = menuTop < height ? menuTop : height
+        guard mainEnd > headerEnd else { return 0 }
+
+        var totalInk = 0
+        for y in headerEnd..<mainEnd {
+            let rowStart = y * width
+            for x in 0..<width where pixels[rowStart + x] == 1 {
+                totalInk += 1
+            }
+        }
+        guard totalInk > 0 else { return 0 }
+
+        var covered = [Bool](repeating: false, count: width * height)
+        var matched: [HP50gGlyphMatch] = []
+        matched.append(contentsOf: systemFontMatches(
+            pixels: pixels, width: width, height: height,
+            fontHeights: [8], rowRange: headerEnd..<mainEnd))
+        matched.append(contentsOf: systemFontMatches(
+            pixels: pixels, width: width, height: height,
+            fontHeights: [8], inverted: true, rowRange: headerEnd..<mainEnd))
+        matched.append(contentsOf: miniFontMatches(
+            pixels: pixels, width: width, height: height,
+            inverted: false, rowRange: headerEnd..<mainEnd))
+        matched.append(contentsOf: miniFontMatches(
+            pixels: pixels, width: width, height: height,
+            inverted: true, rowRange: headerEnd..<mainEnd))
+        for match in matched {
+            let bottom = min(match.row + match.height, height)
+            for row in match.row..<bottom {
+                let columns = inkColumns(
+                    code: match.code, width: match.width,
+                    height: match.height, column: match.column)
+                for column in columns where column >= 0 && column < width {
+                    let index = row * width + column
+                    if pixels[index] == 1 {
+                        covered[index] = true
+                    }
+                }
+            }
+        }
+
+        var coveredInk = 0
+        for y in headerEnd..<mainEnd {
+            let rowStart = y * width
+            for x in 0..<width where pixels[rowStart + x] == 1 && covered[rowStart + x] {
+                coveredInk += 1
+            }
+        }
+        return Double(totalInk - coveredInk) / Double(totalInk)
+    }
 }
