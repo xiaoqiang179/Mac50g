@@ -103,6 +103,14 @@ test("buildSystemPrompt 包含异常恢复指引（按 on 回主界面）", () =
   assert.match(prompt, /按 on 开机/);
 });
 
+test("buildSystemPrompt 包含组合键 hold_key 指引", () => {
+  const prompt = buildSystemPrompt({ keys: ["leftShift", "soft1"] }, []);
+  assert.match(prompt, /hold_key/);
+  assert.match(prompt, /按住修饰键再按目标键/);
+  assert.match(prompt, /hold_key\{leftShift,true\}/);
+  assert.match(prompt, /cancel 一键释放/);
+});
+
 test("extractKeys 提取按键序列", () => {
   assert.deepEqual(extractKeys({ keys: ["one", "multiply"] }), ["one", "multiply"]);
   assert.deepEqual(extractKeys({}), []);
@@ -134,6 +142,31 @@ test("runAgent 执行工具循环并读回证据", async () => {
   assert.deepEqual(result.stack, { objectType: "real", text: "408" });
   assert.equal(result.verified, true);
   assert.equal(result.toolCallCount, 1);
+});
+
+test("runAgent 记录 hold_key 和弦到按键序列", async () => {
+  const mcp = new FakeMCP();
+  const provider = new FakeLLMProvider([
+    {
+      kind: "tool_calls",
+      calls: [
+        { id: "c1", name: "hold_key", arguments: { key: "leftShift", down: true } },
+        { id: "c2", name: "press_keys", arguments: { keys: ["soft1"] } },
+        { id: "c3", name: "hold_key", arguments: { key: "leftShift", down: false } },
+      ],
+    },
+    { kind: "final", text: "完成" },
+  ]);
+
+  const result = await runAgent({
+    provider,
+    mcp,
+    intent: "取左 Shift 的 F1 副功能",
+    options: { settleMs: 0, maxIterations: 4 },
+  });
+
+  assert.deepEqual(result.keys, ["leftShift↓", "soft1", "leftShift↑"]);
+  assert.equal(result.toolCallCount, 3);
 });
 
 test("runAgent 超过最大迭代次数抛错", async () => {

@@ -40,6 +40,13 @@ export function buildSystemPrompt(
     "RPN 示例：12 × 34 → one two enter three four multiply；12 ÷ 3 → one two enter three divide；",
     "负号用 negate，小数点用 decimal，开方用 squareRoot，正弦用 sine。",
     "",
+    "组合键（hold_key，按住再按）：",
+    "修饰键与副功能需要“按住修饰键再按目标键”：hold_key(key, down=true) 按下并保持，",
+    "再 press_keys 目标键，最后 hold_key(key, down=false) 释放。例如取左 Shift 的 F1 副功能：" +
+      "hold_key{leftShift,true} → press_keys{[soft1]} → hold_key{leftShift,false}；",
+    "ALPHA 输入用 rightShift/alpha 同理。按住的键必须在完成组合后立即释放；",
+    "出错或结束本轮时用 cancel 一键释放所有仍按住的键。",
+    "",
     "在每次按键前先思考：把计算意图拆成 RPN 按键序列，再逐步调用 press_keys 执行；",
     "每步之间用 read_display_text 核对屏幕，不要一次注入过多按键。",
     ...(hasSkills
