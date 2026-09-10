@@ -25,6 +25,8 @@ export function buildSystemPrompt(
     "3. 每次 press_keys 后都要读屏确认，再决定下一步；出错时用 cancel 释放按键。",
     "4. 开始前调用 get_status 了解状态；shutdown=true 表示计算器已关机（屏幕关闭），" +
       "需先按 on 开机，再读屏确认回到主界面后开始操作。",
+    "5. read_stack 对代数对象会额外返回 formula（由对象 nibbles 确定性还原）与 latex；" +
+      "核对表达式/公式时以 formula 为准，不要从屏幕文字或截图推断公式结构。",
     "",
     "底部软键 F1–F6 分别对应 soft1–soft6；[空] 保留原键位，不得将后续功能前移。" +
       "[未识别] 不表示空键，应读取屏幕确认。",

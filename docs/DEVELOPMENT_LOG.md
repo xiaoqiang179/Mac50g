@@ -7253,3 +7253,46 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 表的起止边界未确认；其余库命令的 `(库号, 命令号)` 未系统采集；结论尚未接入
 产品代码，代数对象解码、元数消费与公式渲染均待实现。实验脚本位于 `/tmp`，
 未纳入仓库。
+
+## 2026-09-11 — 记录 0208 — agent 侧落地 RPL 代数对象到公式的确定性解码
+
+目的：
+
+- 记录 0207 提取的命令地址表尚未接入，`read_stack` 对代数对象仍只返回
+  `nibblesBase64`。为让 agent 直接读到公式而不从像素或屏幕文字推断，在 agent
+  侧落地确定性解码，并现场验证效果。
+
+实现：
+
+- `tools/packages/shared/src/rpl-object.ts`：新增解码器，固化 prolog 常量、
+  58 条内建命令地址、6 条 `DOROMP` 库命令与 ROM 小整数常量表；按 RPN 后缀序
+  建表达式树，输出线性公式与 LaTeX。未收录地址、未支持数值类型、截断对象
+  一律返回明确 `error`，不产出可能错误的公式。
+- `tools/packages/mac50g-agent/src/stack-formula.ts`：把解码结果并入
+  `read_stack` 的工具结果（补 `objectType=algebraic` 与 `formula`/`latex`）；
+  宿主已给出 `objectType`/`text` 时自动让位，便于内核将来接入后收敛。
+- `agent.ts` 在发布 `tool_result` 前统一富化 `read_stack` 结果；`verify.ts` 的
+  读回证据纳入公式并计入 `verified`；系统提示新增一条「以 `formula` 为准、
+  不从屏幕推断公式结构」的硬约束。
+- 为支撑解码，另补两项实测：ROM 小整数常量表（`0`…`9`，`1`…`9` 满足
+  `0x273B6 + (N-1)*12`，`0` 在 `0x273AB`；这些地址不在命令入口表内，不先判定
+  会被误判为未知命令），以及 `DOINT` 的 BCD 位序（低位在前、末位为符号 nibble，
+  实测 `12` → `[2,1,0]`、`345` → `[5,4,3,0]`、`1000` → `[0,0,0,1,0]`）。
+- 新增测试：shared 13 项、agent 4 项，全部使用本次实验采集的**真实 nibbles**。
+
+验证：
+
+- `pnpm typecheck` 全通过（shared/mcp/agent/web）。
+- `pnpm test` 全通过：shared 16、mcp 10、agent 30、web 4，0 失败。
+- 现场演示（对真实运行中的应用构造对象后解码，4 个表达式）：
+
+| 构造 | 宿主 `read_stack` | agent 解码后 |
+| --- | --- | --- |
+| `X^2` | 仅 `nibbleCount=29` | `X^2` / `X^{2}` |
+| `X+2` | 仅 `nibbleCount=29` | `X+2` / `X + 2` |
+| `SINH(X)` | 仅 `nibbleCount=24` | `SINH(X)` / `\sinh\left(X\right)` |
+| `∫(1,2,X,X)` | 仅 `nibbleCount=63` | `∫(1,2,X,X)` / `\int_{1}^{2} X \, dX` |
+
+限制：宿主内核仍未接入代数解码，`HPEmu48LegacyRPLObjectType` 枚举尚无代数类型；
+`DOBINT`/`DOREAL`/`DOCMP` 因缺少实测位序证据明确返回未支持而非猜测；入口表仍有
+约 19 条命令未识别；列表、程序与单位对象不参与公式还原。
