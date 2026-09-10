@@ -8,6 +8,7 @@ import type {
   MCPToolInfo,
 } from './providers/provider.js'
 import { loadSkill, listSkills, resolveSkillsDir } from './skills.js'
+import { enrichStackResult } from './stack-formula.js'
 import { buildSystemPrompt } from './system-prompt.js'
 import { extractKeys, readBack } from './verify.js'
 
@@ -162,6 +163,10 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
         }
       } catch (err) {
         error = err instanceof Error ? err.message : String(err);
+      }
+      // 代数对象由 agent 侧确定性还原成公式后再交给模型，避免模型从像素猜公式。
+      if (!error && call.name === 'read_stack') {
+        result = enrichStackResult(result);
       }
       onEvent?.({ type: 'tool_result', id: call.id, name: call.name, args: call.arguments, result, error });
       const content: string | ContentPart[] = error
