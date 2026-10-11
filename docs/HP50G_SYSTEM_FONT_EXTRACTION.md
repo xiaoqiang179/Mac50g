@@ -6,6 +6,10 @@
 
 本文不研究方程编辑器（EQW）的大号比例或复合字库。
 
+2026-10-11 更正：§8 的代码地址必须绑定银行状态。复位 bank 0 的 `0x026FE`
+与常驻 bank 1 的同名地址不同，前者的 GOTO 不能证明后者的对象执行语义。
+本轮更正不改变已经验证的字库对象物理位置或点阵数据。
+
 ## 1. 结论摘要
 
 - `FONT6`、`FONT7`、`FONT8` 是三个独立的 Type 30 Font 对象，prolog 为
@@ -18,9 +22,9 @@
 - FONT6/7/8 的对象高度分别为 6、7、8；未使用的底部行仍保存在固定 8 行槽内。
 - 三张表不是 FONT8 的运行时截断：FONT6/FONT7、FONT7/FONT8、FONT6/FONT8 分别有
   244、227、248 个字符槽不同。
-- `DOMINIFONT=0x026FE` 不是 FONT6/7/8 的字符绘制入口，而是另一种 Type 27
-  MiniFont 对象的 prolog/执行处理入口。它没有“字符码、字体高度、LCD 目标地址”这组
-  绘字寄存器 ABI。
+- `DOMINIFONT=0x026FE` 是另一种 Type 27 MiniFont 对象的 prolog/tag；尚未建立
+  把这个数值当作 FONT6/7/8 字符绘制入口所需的“字符码、字体高度、LCD 目标地址”
+  寄存器 ABI。解释其同名代码地址必须绑定银行状态。
 - LCD 顶部 header 状态行实际使用该 Type 27 MiniFont：256 个槽按字符码直接索引，每槽
   6 nibbles，形成 4×6 字模；真实 header 帧已经逐位解出 `RAD XYZ HEX R= 'X'` 和
   `{HOME}`。
@@ -235,26 +239,29 @@ Appendix J “ASCII Character Codes and Translations”。
 `0x026FE` 执行绘字。上游 `DISRPL.C` 对它的处理也是反编译 `MINIFONT <hexstream>` 对象，
 不是 LCD blit。
 
-复用上游 `DISASM.C` 对 `0x026FE` 反汇编，首条指令为：
+在**复位 bank 0** 复用上游 `DISASM.C` 对 `0x026FE` 反汇编，首条指令为：
 
 ```text
 026FE  GOTO -0059F [0215F]
 ```
 
-这说明 `0x026FE` 是对象执行处理入口/prolog 地址，立即转入通用 RPL 对象处理路径；入口
-前没有读取字符码、字体高度或 LCD 地址的指令。
+该结果只描述复位 bank 0，不能据此判定常驻系统的入口。2026-10-11 重新核实：
+常驻低窗 bank 1 中 CPU `0x026FE` 对应物理 `0x0426FE`，指令为
+`D=D-1 A; HS=0 0; GOC 02716; D1-=5; DAT1=A A`，随后在 `0x0270C`
+执行 `A=DAT0 A; D0+=5; PC=(A)`，呈现 RPL 压栈与续跳路径。
+对象类型 tag 的数值不能单独证明该地址是某种字体绘制函数。
 
-所以针对本任务要求的寄存器契约，正确答案是：
+所以针对本任务要求的寄存器契约，目前能确认的是：
 
 ```text
-字符码输入寄存器：不存在
-FONT6/7/8 高度输入寄存器：不存在
-LCD 目标地址输入寄存器：不存在
-字模指针或位图输出寄存器：不存在
+字符码输入寄存器：未建立该绘字ABI
+FONT6/7/8 高度输入寄存器：未建立该绘字ABI
+LCD 目标地址输入寄存器：未建立该绘字ABI
+字模指针或位图输出寄存器：未建立该绘字ABI
 ```
 
-直接把 PC 设置为 `0x026FE` 并传入上述参数不是有效的字形提取方式。它仍然服从 ROM 内部
-RPL evaluator 的私有调用状态，但那不是 FONT6/7/8 字符绘制 ABI。
+没有证据支持把 PC 设置为 `0x026FE` 并传入上述参数进行字形提取；静态提取
+已经足够获得字模。具体 evaluator 私有调用状态尚未建立完整契约。
 
 ### 8.2 `DOMINIFONT` 地址本身的文件位置
 
@@ -265,6 +272,10 @@ Saturn 地址：          0x026FE
 展开 ROM nibble 偏移：0x0026FE
 packed 文件偏移：     0x00137F low
 ```
+
+常驻 bank 1 的同一 CPU 地址则是物理 nibble `0x0426FE`、packed
+`0x02137F low`。两处内容不可互换；详见
+[`HP50G_ROM_REVERSE_ENGINEERING.md`](HP50G_ROM_REVERSE_ENGINEERING.md)。
 
 ### 8.3 独立的 Type 27 MiniFont 对象
 
