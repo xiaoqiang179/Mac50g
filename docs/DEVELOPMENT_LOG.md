@@ -7296,3 +7296,56 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 限制：宿主内核仍未接入代数解码，`HPEmu48LegacyRPLObjectType` 枚举尚无代数类型；
 `DOBINT`/`DOREAL`/`DOCMP` 因缺少实测位序证据明确返回未支持而非猜测；入口表仍有
 约 19 条命令未识别；列表、程序与单位对象不参与公式还原。
+
+## 2026-10-11 — 记录 0209 — 深度逆向模拟器 ROM 并更正符号表对齐
+
+目的：
+
+- 对用户指定的 `emu48/hp4950emurom/rom.49g` 做可重复的只读逆向，建立物理
+  银行、启动、RPL、符号表及库名字索引证据，继续解答记录0207的未知项。
+
+实现：
+
+- 新增 `docs/HP50G_ROM_REVERSE_ENGINEERING.md`：记录样本SHA-256、16 bank
+  布局、CPU/物理/packed地址映射、初始启动、RAM换银行trampoline、RPL对象、
+  BUSCC解码限制、85条符号元数据及17个库；明确结构验证与运行证据的区别。
+- 新增 `script/inspect_hp50g_rom.py`，使用标准库只读解析；先限定精确ROM摘要，
+  导出库头、名字bucket/倒向索引/link、符号表、常量、字库头和bank摘要JSON。
+  不修改ROM、机器状态或产品行为；再生证据只输出到`/tmp`。
+- 新增`script/rom-disasm/`最小离线兼容桩，临时复制原`DISASM.C`即可编译，
+  报告给出完整命令；无需依赖本轮临时目录。校验输入大小、参数与物理bank边界。
+- 更正记录0207及其文档中的完整记录起点：旧`0x17DCE0+26`仍能读命令字段，
+  但跨接了前一条名字。实际`/`记录起于物理nibble`0x17DCFA`，命令/元数/名字
+  分别在`+0/+5/+18`，两个字段为相对处理入口，不是名字绝对指针。
+- 直接从ROM解出XROOT、IFTE、APPLY、LNP1、MOD、RATIO等原未知标签；记录0208
+  的产品解码器仍只支持原58条，本次未扩大产品支持范围。
+- 更正常量与命令地址的银行解释：`0x273AB`、`0x39B58`等是CPU地址，实际对象
+  在bank1的`0x673AB`、`0x79B58`。字库说明§8原bank0 `0x026FE`反汇编不能
+  证明常驻bank1同名地址语义；bank1实际是压栈/续跳序列，绘字ABI未建立。
+
+验证：
+
+- REA固件扫描明确返回`capability_unavailable`（需要Linux/Binwalk），未产生
+  成功REA Evidence ID；按技能继续使用原Emu48参考及直接二进制结构证据。
+- 脚本执行通过：17个严格结构候选库、215条名字、214条倒向索引、27个非零
+  名字长度bucket全部一致；2788个link槽含内部无名入口，不当作用户命令数。
+- 85条元数据中80条非FFFFF入口、79个唯一入口；两个相对字段各47条归到共享
+  物理入口`0x1773E8/0x178B3F`。10个小整数对象、四个字库头校验通过；错误
+  SHA样本拒绝测试通过。ERABLE/CAS2的6条已知库命令与旧真实按键采样一致。
+- 机械复用只读原`DISASM.C`，在`/tmp`编译兼容桩，核对启动配置、bank1续跳、
+  RAM trampoline及两个相对入口的局部机器码；没有线性反汇编RPL数据冒充代码。
+  持久化兼容桩重新编译无警告，与临时调查工具的选定输出逐字节一致；非法参数、
+  截断输入与bank边界拒绝检查通过。
+- 首次Swift测试因默认用户缓存目录不可写失败；将Clang/SwiftPM缓存改到`/tmp`
+  后，定向真实ROM测试`testRepositoryROMExecutesThroughInitialMemoryConfiguration`
+  通过，执行1项、0失败、未跳过：前10步累计89 cycles，I/O/P0配置正确。
+  构建成功，存在原有的size_t转换及Swift Testing宏警告。
+- 执行`codegraph sync .`及`git diff --check`，提交前仅暂存本次分析工具、报告、
+  两份更正文档及本日志；保留原有测试、tools包文件与count_lines脚本改动。
+
+限制与下一步：
+
+- 未验证库CRC、无名link槽语义、元数据尾标志或两个处理入口的具体职责；17库
+  仅覆盖内部驻留DOHSTR表的格式，不宣称为完整目录。
+- 未动态观测最终选bank1的锁存瞬间；未完成CAS/数值算法反编译或新增实时LCD
+  验收。后续可沿`314:02C` GCD建立对象感知调用图并进行确定性差分执行。
