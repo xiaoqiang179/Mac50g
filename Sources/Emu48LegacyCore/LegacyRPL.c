@@ -918,3 +918,135 @@ DWORD hpemu48_rpl_create_temp_without_gc(DWORD objectSize)
     hpemu48_rpl_write5(tempTop + allocationSize - 5, allocationSize);
     return tempTop + 1;
 }
+
+/*
+ * Allocate objectSize nibbles of system temp memory and copy one unpacked RPL
+ * object into it. The caller must have validated space first when it also needs
+ * a stack entry. Returns the object's base address (tempTop + 1), matching
+ * Emu48 Plus CreateTemp.
+ */
+static HPEmu48LegacyStatus hpemu48_rpl_allocate_object(
+    const uint8_t *nibbles,
+    size_t count,
+    DWORD *objectAddress
+)
+{
+    if (nibbles == NULL || objectAddress == NULL) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+
+    size_t objectSize = 0;
+    HPEmu48LegacyStatus status = hpemu48_legacy_rpl_object_size(
+        nibbles, count, &objectSize);
+    if (status != HPEmu48LegacyStatusOK) {
+        return status;
+    }
+    if (objectSize == 0 || objectSize > HP_EMU48_RPL_MAX_OBJECT_NIBBLES) {
+        return HPEmu48LegacyStatusMalformedObject;
+    }
+
+    const DWORD address = hpemu48_rpl_create_temp_without_gc((DWORD)objectSize);
+    if (address == 0) {
+        return HPEmu48LegacyStatusOutOfMemory;
+    }
+    Nwrite((BYTE *)nibbles, address, (UINT)objectSize);
+    *objectAddress = address;
+    return HPEmu48LegacyStatusOK;
+}
+
+HPEmu48LegacyStatus hpemu48_legacy_rpl_push(
+    uint32_t level,
+    const uint8_t *nibbles,
+    size_t count
+)
+{
+    if (level == 0 || nibbles == NULL || count == 0) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+
+    uint32_t depth = 0;
+    HPEmu48LegacyStatus status = hpemu48_legacy_rpl_depth(&depth);
+    if (status != HPEmu48LegacyStatusOK) {
+        return status;
+    }
+    if (level > depth + 1) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+
+    size_t objectSize = 0;
+    status = hpemu48_legacy_rpl_object_size(nibbles, count, &objectSize);
+    if (status != HPEmu48LegacyStatusOK) {
+        return status;
+    }
+    if (objectSize == 0 || objectSize > HP_EMU48_RPL_MAX_OBJECT_NIBBLES) {
+        return HPEmu48LegacyStatusMalformedObject;
+    }
+
+    /*
+     * Reserve the new 5-nibble stack entry as well as the object allocation, so
+     * a successful CreateTemp always leaves AVMEM > 0 for the push below. This
+     * is stricter than RPL_Push alone because the host buffer copy happens
+     * before the stack write and must not leave a half-applied operation.
+     */
+    const DWORD returnStackTop = hpemu48_rpl_read5(HP_EMU48_Q_RSKTOP);
+    const DWORD dataStackTop = hpemu48_rpl_read5(HP_EMU48_Q_DSKTOP);
+    const DWORD allocationSize = (DWORD)objectSize + 6;
+    if (returnStackTop + allocationSize + 5 > dataStackTop) {
+        return HPEmu48LegacyStatusOutOfMemory;
+    }
+    if (hpemu48_rpl_read5(HP_EMU48_Q_AVMEM) == 0) {
+        return HPEmu48LegacyStatusOutOfMemory;
+    }
+
+    DWORD objectAddress = 0;
+    status = hpemu48_rpl_allocate_object(nibbles, count, &objectAddress);
+    if (status != HPEmu48LegacyStatusOK) {
+        return status;
+    }
+
+    DWORD stackTop = hpemu48_rpl_read5(HP_EMU48_Q_DSKTOP) - 5;
+    hpemu48_rpl_write5(HP_EMU48_Q_DSKTOP, stackTop);
+    for (uint32_t index = 1; index < level; ++index) {
+        hpemu48_rpl_write5(stackTop, hpemu48_rpl_read5(stackTop + 5));
+        stackTop += 5;
+    }
+    hpemu48_rpl_write5(stackTop, objectAddress);
+    hpemu48_rpl_write5(
+        HP_EMU48_Q_AVMEM,
+        hpemu48_rpl_read5(HP_EMU48_Q_AVMEM) - 1
+    );
+    return HPEmu48LegacyStatusOK;
+}
+
+HPEmu48LegacyStatus hpemu48_legacy_rpl_replace(
+    uint32_t level,
+    const uint8_t *nibbles,
+    size_t count
+)
+{
+    if (level == 0 || nibbles == NULL || count == 0) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+
+    uint32_t depth = 0;
+    HPEmu48LegacyStatus status = hpemu48_legacy_rpl_depth(&depth);
+    if (status != HPEmu48LegacyStatusOK) {
+        return status;
+    }
+    if (level > depth) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+
+    DWORD objectAddress = 0;
+    status = hpemu48_rpl_allocate_object(nibbles, count, &objectAddress);
+    if (status != HPEmu48LegacyStatusOK) {
+        return status;
+    }
+
+    const DWORD dataStackTop = hpemu48_rpl_read5(HP_EMU48_Q_DSKTOP);
+    hpemu48_rpl_write5(
+        dataStackTop + (level - 1) * 5,
+        objectAddress
+    );
+    return HPEmu48LegacyStatusOK;
+}

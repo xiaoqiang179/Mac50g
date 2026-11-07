@@ -1,6 +1,6 @@
 # Mac50g 项目计划
 
-最后更新：2026-09-05
+最后更新：2026-11-08
 
 ## 1. 产品目标
 
@@ -549,10 +549,11 @@ Emu48 全部用户功能、设备行为、调试工具、Win32 替代方案及�
      LCD 运算、AppKit 录制/Command/跨界面和重启恢复验收通过；覆盖与硬件限制见
      [`KEYBOARD_SHORTCUTS_PLAN.md`](KEYBOARD_SHORTCUTS_PLAN.md)。宏、菜单重绑定和
      系统全局热键不属于首版范围，不据此标记其他兼容工作完成。
- 28. **进行中：** 阶段 5B 第 1 项——迁移 Emu48 `RPL.C` 的对象与栈访问。已迁移
-     `RPL_ObjectSize`（纯缓冲容量查询）、`RPL_Depth` 与 `RPL_Pick`（只读栈深度/按层
-     复制，经核心内存遍历与 `hpemu48_legacy_is_rom_loaded` 谓词），配 31 项单元测试。
-     `RPL_SkipOb`、`RPL_Replace`、`RPL_Push`（写指针/分配）仍待迁移。
+ 28. **已完成：** 阶段 5B 第 1 项——迁移 Emu48 `RPL.C` 的对象与栈访问。已迁移
+     `RPL_ObjectSize`（纯缓冲容量查询）、`RPL_Depth`/`RPL_Pick`（只读栈深度与按层
+     复制），以及 `RPL_Replace`/`RPL_Push` 的缓冲区式写入 ABI（无 GC、失败不改栈）；
+     `RPL_SkipOb` 的地址遍历由 `hpemu48_rpl_core_object_size` 承载。配 37 项 RPL
+     单元测试。下一项为 5B.2 `HPHP49-` 对象头与 packed byte/nibble 导入导出。
  29. **进行中：** AI POC 本机控制接口。已在 0600 权限 Unix domain socket 上暴露
      JSON-RPC 2.0 白名单工具（get_capabilities/get_status/press_keys/hold_key/
      read_display/read_display_text/read_stack/cancel），宿主侧只读栈/LCD/状态访问器与

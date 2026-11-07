@@ -7410,3 +7410,40 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 
 - `wc -l` 只统计以换行结尾的行，末行无换行时会少计一行；
 - 不统计无扩展名文件，也不区分注释与代码行（未使用 cloc 时）。
+
+## 2026-11-08 — 记录 0212 — 迁移 RPL_Push / RPL_Replace 并补齐栈写入 ABI
+
+目的：
+
+- 阶段 5B 第 1 项的剩余部分：对象导入、剪贴板和菜单写入需要把宿主缓冲区中的
+  RPL 对象落到计算器数据栈；此前只有只读的 depth/pick。
+- RPL_SkipOb 的地址遍历已经由既有 hpemu48_rpl_core_object_size 与
+  hpemu48_legacy_rpl_object_size 承载，本轮补齐写入侧，不新增重复遍历实现。
+
+实现：
+
+- Sources/Emu48LegacyCore/LegacyRPL.c：新增 hpemu48_rpl_allocate_object
+  （校验对象、调用无 GC 的 CreateTemp、按对象长度 Nwrite 复制）、
+  hpemu48_legacy_rpl_push（校验 level ≤ depth+1，预留对象与 5-nibble 栈条目
+  空间，更新 DSKTOP/AVMEM 并按 level 下移条目）和
+  hpemu48_legacy_rpl_replace（校验 level ≤ depth，分配后改写对应栈条目指针）。
+  失败路径不改变栈指针、AVMEM、TEMPTOP 或 RSKTOP。
+- Sources/Emu48LegacyCore/include/Emu48LegacyCore.h：公开上述两个缓冲区式
+  C ABI，不向宿主暴露核心地址。
+- Tests/Emu48LegacyCoreTests/LegacyRPLTests.swift：新增 6 项测试，覆盖 Level 1/2
+  插入、替换、参数与 ROM 校验、畸形对象回滚、临时区不足回滚，并核对新对象在
+  TEMPTOP+1、长度尾字段为对象长度+6、AVMEM 递减与栈深度变化。
+
+验证：
+
+- 定向 swift test --filter LegacyRPLTests：37 项全通过，0 失败。
+- 全量 swift test --disable-sandbox：XCTest 395 项与 Swift Testing 44 项；仅既有
+  LCDTextRecognizerTests.testRecognizesBlankFrameWithoutObservations 因 Vision
+  nilError 失败，与本次改动无关。
+- git diff --check 通过。
+
+限制与下一步：
+
+- 本轮不接垃圾回收重试；临时区不足直接返回 OutOfMemory，不破坏运行中机器。
+- 尚未提供 Swift 宿主封装、菜单入口或剪贴板接线；下一项按 5B.2 迁移
+  HPHP49- 二进制头、packed byte/nibble 转换与 Level 1 对象导入导出。
