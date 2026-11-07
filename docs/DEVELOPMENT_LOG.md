@@ -7349,3 +7349,32 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   仅覆盖内部驻留DOHSTR表的格式，不宣称为完整目录。
 - 未动态观测最终选bank1的锁存瞬间；未完成CAS/数值算法反编译或新增实时LCD
   验收。后续可沿`314:02C` GCD建立对象感知调用图并进行确定性差分执行。
+
+## 2026-11-08 — 记录 0210 — 补真实 ROM 反色菜单读屏回归测试
+
+目的：
+
+- 反色高亮菜单项（反显标题与正色列表项同屏）此前只有局部修复，缺少真实 ROM
+  帧的回归覆盖，字体匹配调整时容易再次漏识别。
+
+实现：
+
+- `Tests/Mac50gHostTests/HP50gGlyphMatcherTests.swift`：新增
+  `testRealROMMenuScreenRecognizesInvertedSelection`，用 131×80 的真实 APPS
+  目录屏点阵（反色标题 `1.Plot functions…` 与正色 `Numeric solver` 等项）
+  构造帧，断言两段文字都能被 `HP50gGlyphMatcher.recognizeDisplay` 识别。
+
+验证：
+
+- 定向运行
+  `swift test --filter 'HP50gGlyphMatcherTests/testRealROMMenuScreenRecognizesInvertedSelection'`
+  通过：1 项、0 失败。
+- 全量 `swift test --disable-sandbox`：XCTest 395 项与 Swift Testing 44 项中，
+  仅 `LCDTextRecognizerTests.testRecognizesBlankFrameWithoutObservations` 失败
+  （Vision `perform` 抛 `nilError`，与本次改动无关，需在正常桌面会话复跑
+  确认）；`HP50gGlyphMatcherTests` 其余用例全部通过。
+
+限制：
+
+- 该用例固定当前字体匹配实现能够识别的真实帧，不证明任意反色布局；
+  Vision OCR 的失败未在本记录中修复。
