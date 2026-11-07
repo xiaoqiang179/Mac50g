@@ -449,6 +449,34 @@ HPEmu48LegacyStatus hpemu48_legacy_rpl_pick(
     size_t *written
 );
 
+/*
+ * Push a copy of the unpacked RPL object in `nibbles` onto the Q-series data
+ * stack at 1-based `level` (level 1 = top; at most depth + 1). The object is
+ * validated with hpemu48_legacy_rpl_object_size, copied into freshly allocated
+ * system memory, and the data-stack pointers/AVMEM are updated like Emu48 Plus
+ * RPL_Push. No garbage collection is attempted; returns OutOfMemory when the
+ * system temp area cannot hold the object plus the new stack entry. On any
+ * failure the stack, AVMEM and temp pointers are left unchanged.
+ */
+HPEmu48LegacyStatus hpemu48_legacy_rpl_push(
+    uint32_t level,
+    const uint8_t *nibbles,
+    size_t count
+);
+
+/*
+ * Replace the object pointer at 1-based `level` (1...depth) with a copy of the
+ * unpacked RPL object in `nibbles`. The previous object is left for the
+ * calculator's own collector, matching Emu48 Plus RPL_Replace. No garbage
+ * collection is attempted. On any failure the stack and temp pointers are left
+ * unchanged.
+ */
+HPEmu48LegacyStatus hpemu48_legacy_rpl_replace(
+    uint32_t level,
+    const uint8_t *nibbles,
+    size_t count
+);
+
 typedef enum HPEmu48LegacyRPLObjectType {
     HPEmu48LegacyRPLObjectTypeUnsupported = 0,
     HPEmu48LegacyRPLObjectTypeInteger = 1,

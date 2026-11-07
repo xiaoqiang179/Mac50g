@@ -458,4 +458,242 @@ final class LegacyRPLTests: XCTestCase {
         XCTAssertEqual(result.1, list.count)
         XCTAssertEqual(Array(result.2.prefix(list.count)), list)
     }
+
+    // MARK: - Data-stack write access (RPL_Push / RPL_Replace)
+
+    private func packedValue(at address: UInt32) -> UInt32 {
+        var buffer = [UInt8](repeating: 0, count: 5)
+        XCTAssertEqual(
+            hpemu48_legacy_probe_read_memory(address, &buffer, buffer.count),
+            HPEmu48LegacyStatusOK
+        )
+        return buffer.enumerated().reduce(0) {
+            $0 | (UInt32($1.element & 0xF) << ($1.offset * 4))
+        }
+    }
+
+    private func readNibbles(at address: UInt32, count: Int) -> [UInt8] {
+        var buffer = [UInt8](repeating: 0, count: count)
+        XCTAssertEqual(
+            hpemu48_legacy_probe_read_memory(address, &buffer, count),
+            HPEmu48LegacyStatusOK
+        )
+        return buffer
+    }
+
+    /// Writes the Q-series system pointers for a stack with the given depth.
+    private func configureStackMemory(
+        depth: UInt32,
+        tempTop: UInt32 = 0x81000,
+        returnStackTop: UInt32 = 0x81000,
+        dataStackTop: UInt32 = 0x91000,
+        availableMemory: UInt32 = 0x400
+    ) {
+        writePointer(tempTop, at: 0x806EE)         // TEMPTOP
+        writePointer(returnStackTop, at: 0x806F3)  // RSKTOP
+        writePointer(dataStackTop, at: 0x806F8)    // DSKTOP
+        writePointer(
+            dataStackTop + (depth + 1) * 5,
+            at: 0x806FD                            // EDITLINE
+        )
+        writePointer(availableMemory, at: 0x80E9B) // AVMEM
+    }
+
+    private func pushObject(
+        _ object: [UInt8],
+        level: UInt32
+    ) -> HPEmu48LegacyStatus {
+        object.withUnsafeBufferPointer {
+            hpemu48_legacy_rpl_push(level, $0.baseAddress, $0.count)
+        }
+    }
+
+    private func replaceObject(
+        _ object: [UInt8],
+        level: UInt32
+    ) -> HPEmu48LegacyStatus {
+        object.withUnsafeBufferPointer {
+            hpemu48_legacy_rpl_replace(level, $0.baseAddress, $0.count)
+        }
+    }
+
+    func testRPLPushAtLevelOneShiftsExistingEntries() {
+        configureQSystemRAM()
+        configureStackMemory(depth: 1)
+
+        let character = nibbles(Prolog.doCharacter) + [3, 4]
+        writeNibbles(character, at: 0x80000)
+        writePointer(0x80000, at: 0x91000)
+
+        let real = nibbles(Prolog.doReal) + [UInt8](repeating: 1, count: 16)
+        XCTAssertEqual(pushObject(real, level: 1), HPEmu48LegacyStatusOK)
+
+        var depth: UInt32 = 0
+        XCTAssertEqual(hpemu48_legacy_rpl_depth(&depth), HPEmu48LegacyStatusOK)
+        XCTAssertEqual(depth, 2)
+
+        let level1 = pickLevel(1, capacity: 21)
+        XCTAssertEqual(level1.0, HPEmu48LegacyStatusOK)
+        XCTAssertEqual(Array(level1.2.prefix(21)), real)
+
+        let level2 = pickLevel(2, capacity: 7)
+        XCTAssertEqual(level2.0, HPEmu48LegacyStatusOK)
+        XCTAssertEqual(Array(level2.2.prefix(7)), character)
+
+        // The new object starts at TEMPTOP + 1 and carries the upstream
+        // allocation-size trailer (object size + 6).
+        let base = packedValue(at: 0x90FFB)
+        XCTAssertEqual(base, 0x81001)
+        XCTAssertEqual(readNibbles(at: base, count: 21), real)
+        XCTAssertEqual(packedValue(at: base + 21), 27)
+        XCTAssertEqual(
+            packedValue(at: 0x80E9B),
+            (0x91000 - 0x81000 - 27) / 5 - 1
+        )
+    }
+
+    func testRPLPushAtLevelTwoKeepsExistingTop() {
+        configureQSystemRAM()
+        configureStackMemory(depth: 1)
+
+        let character = nibbles(Prolog.doCharacter) + [3, 4]
+        writeNibbles(character, at: 0x80000)
+        writePointer(0x80000, at: 0x91000)
+
+        let real = nibbles(Prolog.doReal) + [UInt8](repeating: 1, count: 16)
+        XCTAssertEqual(pushObject(real, level: 2), HPEmu48LegacyStatusOK)
+
+        var depth: UInt32 = 0
+        XCTAssertEqual(hpemu48_legacy_rpl_depth(&depth), HPEmu48LegacyStatusOK)
+        XCTAssertEqual(depth, 2)
+
+        let level1 = pickLevel(1, capacity: 7)
+        XCTAssertEqual(level1.0, HPEmu48LegacyStatusOK)
+        XCTAssertEqual(Array(level1.2.prefix(7)), character)
+
+        let level2 = pickLevel(2, capacity: 21)
+        XCTAssertEqual(level2.0, HPEmu48LegacyStatusOK)
+        XCTAssertEqual(Array(level2.2.prefix(21)), real)
+    }
+
+    func testRPLReplaceRewritesSelectedLevelOnly() {
+        configureQSystemRAM()
+        configureStackMemory(depth: 2)
+
+        let character = nibbles(Prolog.doCharacter) + [3, 4]
+        let real = nibbles(Prolog.doReal) + [UInt8](repeating: 1, count: 16)
+        writeNibbles(character, at: 0x80000)
+        writeNibbles(real, at: 0x80020)
+        writePointer(0x80000, at: 0x91000) // level 1 -> character
+        writePointer(0x80020, at: 0x91005) // level 2 -> real
+
+        // The 5-nibble length field includes itself: 5 + 3 payload nibbles.
+        let replacement = nibbles(Prolog.doString) + nibbles(8) + [1, 2, 3]
+        XCTAssertEqual(
+            replaceObject(replacement, level: 1),
+            HPEmu48LegacyStatusOK
+        )
+
+        var depth: UInt32 = 0
+        XCTAssertEqual(hpemu48_legacy_rpl_depth(&depth), HPEmu48LegacyStatusOK)
+        XCTAssertEqual(depth, 2)
+
+        let level1 = pickLevel(1, capacity: replacement.count)
+        XCTAssertEqual(level1.0, HPEmu48LegacyStatusOK)
+        XCTAssertEqual(Array(level1.2.prefix(replacement.count)), replacement)
+
+        let level2 = pickLevel(2, capacity: 21)
+        XCTAssertEqual(level2.0, HPEmu48LegacyStatusOK)
+        XCTAssertEqual(Array(level2.2.prefix(21)), real)
+    }
+
+    func testRPLPushAndReplaceValidateArgumentsAndROM() {
+        let object = nibbles(Prolog.doCharacter) + [1, 2]
+
+        hpemu48_legacy_unload_rom()
+        XCTAssertEqual(pushObject(object, level: 1), HPEmu48LegacyStatusROMNotLoaded)
+        XCTAssertEqual(
+            replaceObject(object, level: 1),
+            HPEmu48LegacyStatusROMNotLoaded
+        )
+
+        configureQSystemRAM()
+        configureStackMemory(depth: 1)
+        XCTAssertEqual(
+            pushObject(object, level: 0),
+            HPEmu48LegacyStatusInvalidArgument
+        )
+        XCTAssertEqual(
+            pushObject(object, level: 3),
+            HPEmu48LegacyStatusInvalidArgument
+        )
+        XCTAssertEqual(
+            replaceObject(object, level: 0),
+            HPEmu48LegacyStatusInvalidArgument
+        )
+        XCTAssertEqual(
+            replaceObject(object, level: 2),
+            HPEmu48LegacyStatusInvalidArgument
+        )
+        XCTAssertEqual(
+            hpemu48_legacy_rpl_push(1, nil, 0),
+            HPEmu48LegacyStatusInvalidArgument
+        )
+        XCTAssertEqual(
+            hpemu48_legacy_rpl_replace(1, nil, 0),
+            HPEmu48LegacyStatusInvalidArgument
+        )
+    }
+
+    func testRPLPushAndReplaceRejectMalformedObjectsWithoutChangingStack() {
+        configureQSystemRAM()
+        configureStackMemory(depth: 1)
+        writePointer(0x80000, at: 0x91000)
+
+        let stackTopBefore = packedValue(at: 0x806F8)
+        let tempTopBefore = packedValue(at: 0x806EE)
+        let returnStackTopBefore = packedValue(at: 0x806F3)
+
+        XCTAssertEqual(
+            pushObject(nibbles(Prolog.doReal), level: 1),
+            HPEmu48LegacyStatusMalformedObject
+        )
+        XCTAssertEqual(
+            pushObject(nibbles(Prolog.semi), level: 1),
+            HPEmu48LegacyStatusMalformedObject
+        )
+        XCTAssertEqual(
+            replaceObject(nibbles(Prolog.semi), level: 1),
+            HPEmu48LegacyStatusMalformedObject
+        )
+
+        XCTAssertEqual(packedValue(at: 0x806F8), stackTopBefore)
+        XCTAssertEqual(packedValue(at: 0x806EE), tempTopBefore)
+        XCTAssertEqual(packedValue(at: 0x806F3), returnStackTopBefore)
+    }
+
+    func testRPLPushReportsOutOfMemoryWithoutChangingStack() {
+        configureQSystemRAM()
+        configureStackMemory(
+            depth: 1,
+            returnStackTop: 0x91000 - 10
+        )
+        writePointer(0x80000, at: 0x91000)
+
+        let real = nibbles(Prolog.doReal) + [UInt8](repeating: 1, count: 16)
+        let stackTopBefore = packedValue(at: 0x806F8)
+        let tempTopBefore = packedValue(at: 0x806EE)
+        let returnStackTopBefore = packedValue(at: 0x806F3)
+        let availableBefore = packedValue(at: 0x80E9B)
+
+        XCTAssertEqual(
+            pushObject(real, level: 1),
+            HPEmu48LegacyStatusOutOfMemory
+        )
+
+        XCTAssertEqual(packedValue(at: 0x806F8), stackTopBefore)
+        XCTAssertEqual(packedValue(at: 0x806EE), tempTopBefore)
+        XCTAssertEqual(packedValue(at: 0x806F3), returnStackTopBefore)
+        XCTAssertEqual(packedValue(at: 0x80E9B), availableBefore)
+    }
 }
