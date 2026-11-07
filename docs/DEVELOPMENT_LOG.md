@@ -7378,3 +7378,35 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 
 - 该用例固定当前字体匹配实现能够识别的真实帧，不证明任意反色布局；
   Vision OCR 的失败未在本记录中修复。
+
+## 2026-11-08 — 记录 0211 — 新增代码行数统计脚本
+
+目的：
+
+- 提供不依赖第三方工具的项目源码规模统计入口，便于进度汇报与迁移盘点，
+  避免临时命令或统计口径不一致。
+
+实现：
+
+- 新增 `script/count_lines.sh`：优先调用 cloc，缺失时回退到兼容 macOS
+  bash 3.2 的内置计数器；按扩展名归类，输出文件数、空行与非空行。
+- 默认排除 `.git`、`.build`、`.swiftpm`、`.codegraph`、`node_modules`、
+  `.pnpm-store`、`dist`、`docs`、`reference`、`emu48` 等目录；
+  `--include-docs` 与 `--include-reference` 可放开对应目录，`--no-cloc`
+  强制使用内置计数器。
+- 使用 `find -print0` 读取路径，可处理含空格的目录。
+
+验证：
+
+- `script/count_lines.sh --help` 正常输出用法与选项。
+- `script/count_lines.sh --no-cloc` 通过：214 个文件、4,706 空行、
+  46,785 非空行（不含文档、参考源码与构建产物）。
+- 默认 cloc 路径同样通过：249 个文件、47,258 行代码（cloc 另计入 Vue、Java、
+  CSS、HTML 等扩展类型）。
+- 初版未排除 `node_modules` 与 `.pnpm-store`，统计一度膨胀到 5,869 个文件；
+  补齐排除项后复跑得到上述结果。
+
+限制：
+
+- `wc -l` 只统计以换行结尾的行，末行无换行时会少计一行；
+- 不统计无扩展名文件，也不区分注释与代码行（未使用 cloc 时）。
