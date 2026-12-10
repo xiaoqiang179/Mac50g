@@ -7447,3 +7447,15 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - 本轮不接垃圾回收重试；临时区不足直接返回 OutOfMemory，不破坏运行中机器。
 - 尚未提供 Swift 宿主封装、菜单入口或剪贴板接线；下一项按 5B.2 迁移
   HPHP49- 二进制头、packed byte/nibble 转换与 Level 1 对象导入导出。
+
+## 2026-12-10 — 记录 0213 — 集中 AI Assistant 界面和章节资源
+
+- 助手文件统一放在 `tools/ai-assistant/`。其中 `native/` 保存 AppKit 窗口与凭据、设置桥接，
+  `native-tests/` 保存原生测试，`web/` 保存 Vue 前端、样式和前端测试，`skills/` 保存
+  HP 50g 总索引和 27 个章节。原有 DSH 技能入口通过相对符号链接指向同一份资源。
+- SwiftPM 和 pnpm 工作区均从新目录构建。原生窗口与浏览器 CLI 均能找到新前端产物，
+  原生窗口也支持原有应用包资源布局。模型调用、HTTP 服务和 MCP 通信继续由后端提供。
+- 冻结锁文件安装、pnpm 全量构建、类型检查和测试通过。Swift 全量测试通过
+  （402 项 XCTest、44 项 Swift Testing），其中包括助手默认资源位置的回归测试。
+- 从仓库外启动网页服务，首页、JavaScript 和 CSS 的 HTTP 响应均与构建文件逐字节一致。
+  同一工作目录下可发现全部 28 项技能并读取总索引；Mac50g 在临时用户目录启动并正常退出。

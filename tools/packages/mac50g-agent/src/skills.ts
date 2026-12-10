@@ -1,4 +1,4 @@
-// HP 50g 章节技能：从 `.dsh/skills/*.md` 读取按章节组织的知识。
+// HP 50g 章节技能：从 `tools/ai-assistant/skills/*.md` 读取按章节组织的知识。
 // 模型通过 `list_hp50g_skills` / `load_hp50g_skill` 按需加载，避免把所有章节一次性
 // 塞进上下文。技能文件与 DSH 技能同构（YAML frontmatter name/description/whenToUse + 正文），
 // 这样同一批文件既能被 mac50g 内置 agent 消费，也能被任意 DSH 会话用 skill 工具加载。
@@ -64,22 +64,25 @@ function parseFrontmatter(text: string): { fm: Frontmatter; body: string } | und
 
 /**
  * 定位技能目录：优先 `MAC50G_SKILLS_DIR`；否则从 cwd 向上找含 `.git` 的仓库根，
- * 取其 `.dsh/skills`；找不到则回退到相对本模块的仓库根路径（打包/回退场景）。
+ * 取其 `tools/ai-assistant/skills`；找不到则回退到相对本模块的仓库根路径（打包/回退场景）。
  */
 export function resolveSkillsDir(): string {
   const env = process.env.MAC50G_SKILLS_DIR;
   if (env && env.trim()) return resolve(env);
   let current = process.cwd();
   while (true) {
-    if (existsSync(join(current, ".git"))) return join(current, ".dsh", "skills");
+    if (existsSync(join(current, ".git"))) {
+      const skills = join(current, "tools", "ai-assistant", "skills");
+      if (existsSync(skills)) return skills;
+    }
     const parent = dirname(current);
     if (parent === current) break;
     current = parent;
   }
   const moduleDir = dirname(fileURLToPath(import.meta.url));
   // 编译产物位于 <repo>/tools/packages/mac50g-agent/dist/src/skills.js，
-  // 向上 5 层回到仓库根。
-  return join(moduleDir, "../../../../../.dsh/skills");
+  // 向上 4 层回到 tools 工作区。
+  return join(moduleDir, "../../../../ai-assistant/skills");
 }
 
 /** 列出目录下所有合法技能（按名称排序）。目录不存在或为空时返回 []。 */

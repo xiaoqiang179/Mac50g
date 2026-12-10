@@ -1,5 +1,5 @@
 import XCTest
-@testable import Mac50g
+@testable import Mac50gAIAssistant
 
 final class AIAgentLaunchConfigurationTests: XCTestCase {
     func testParsesOnlyLoopbackSidecarHandshake() {
@@ -39,5 +39,23 @@ final class AIAgentLaunchConfigurationTests: XCTestCase {
         XCTAssertEqual(resolved.agentEntryURL, agent)
         XCTAssertEqual(resolved.mcpEntryURL, mcp)
         XCTAssertEqual(resolved.webDistURL, web)
+    }
+
+    func testFindsWebBuildInAssistantDirectory() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let web = root.appendingPathComponent("tools/ai-assistant/web/dist", isDirectory: true)
+        try FileManager.default.createDirectory(at: web, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let resolved = try AIAgentLaunchConfiguration.resolve(
+            environment: [
+                "MAC50G_NODE": "/bin/sh",
+                "MAC50G_AGENT_ENTRY": "/bin/sh",
+                "MAC50G_MCP_ENTRY": "/bin/sh",
+            ],
+            currentDirectoryURL: root
+        )
+        XCTAssertEqual(resolved.webDistURL.path, web.path)
     }
 }
