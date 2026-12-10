@@ -7472,3 +7472,10 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - 将用户提供的截图原样保存到 `docs/images/mac50g-ai-assistant.jpg`，并在 `README.md`
   的项目简介下用相对路径嵌入。截图展示 AI 助手、HP 50g 正弦曲线和 HP 82240B 打印机。
 - 确认 Markdown 图片引用指向原图副本，文件逐字节一致，JPEG 尺寸为 3522 × 1946。
+
+## 2026-12-10 — 记录 0216 — 更新 README 功能和构建入口
+
+- 在 `README.md` 的运行截图下补充 AI 计算助手、HP 82240B 打印机、自定义键盘快捷键、
+  目录型 SD 卡和 MCP 接入说明，并补充源码构建所需的 Node.js、pnpm 和依赖安装命令。
+- 对照源码和使用说明核对菜单、快捷键和功能范围。用 `cmark` 渲染 README，确认 13 处
+  链接和图片引用均指向存在的仓库文件。

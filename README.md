@@ -10,6 +10,25 @@ Mac50g 是一个原生 macOS AppKit 模拟器项目，目标是支持 HP 48/49/5
 
 ![Mac50g 运行截图：AI 助手、显示正弦曲线的 HP 50g 和 HP 82240B 打印机](docs/images/mac50g-ai-assistant.jpg)
 
+## 当前功能
+
+- **AI 计算助手**。载入 HP 50g ROM 后，从 `Window → AI Assistant`（`⌘⇧A`）打开，
+  在设置中选择 DeepSeek、OpenAI 或 Claude，填写 API Key 并选择模型。试试输入
+  “绘制正弦曲线”。助手通过按键操作 HP 50g，由 ROM 执行计算，并读回屏幕和 RPL 栈供你核对。
+  使用支持图像输入的模型时，可开启“截图”，让助手读取 LCD 图像。
+  [AI 助手使用说明](tools/ai-assistant/README.md)
+- **HP 82240B 打印机**。从 `Window → HP 82240B Printer`（`⌘⇧P`）打开，查看 HP 50g 的
+  打印输出，可在纸带和文本视图之间切换。在 `File` 菜单可导入、保存原始打印数据，或将纸带
+  导出为 PNG、PDF，也可通过 macOS 打印。
+- **自定义键盘快捷键**。在 `Mac50g → Preferences… → Keyboard`（`⌘,` 打开设置）选择
+  `Custom`，为 HP 50g 的 51 个按键录制一个或多个快捷键。默认界面和 KML 皮肤共用这套配置。
+  [快捷键使用说明](docs/KEYBOARD_SHORTCUTS.md)
+- **目录型 SD 卡**。通过 `File → New SD Card Folder…` 新建，或通过
+  `File → Insert SD Card Folder…` 将现有 Mac 文件夹挂载到 HP 50g 的 Port 3，
+  用 `File → Eject SD Card` 弹出。
+- **MCP 接入**。外部 MCP 客户端可通过 `mac50g-mcp` 连接正在运行的 Mac50g，发送按键并读取
+  计算器屏幕和栈。[MCP 构建和接入说明](tools/packages/mac50g-mcp/README.md)
+
 ## 开发入口
 
 - 项目计划：[`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md)
@@ -17,7 +36,8 @@ Mac50g 是一个原生 macOS AppKit 模拟器项目，目标是支持 HP 48/49/5
 - Emu48 功能迁移盘点：[`docs/EMU48_MIGRATION_AUDIT.md`](docs/EMU48_MIGRATION_AUDIT.md)
 - HP82240B 内置打印机方案：[`docs/HP82240B_INTEGRATION_PLAN.md`](docs/HP82240B_INTEGRATION_PLAN.md)
 - 强制变更日志：[`docs/DEVELOPMENT_LOG.md`](docs/DEVELOPMENT_LOG.md)
-- 构建并启动：`./script/build_and_run.sh`
+- 构建并启动：准备 Node.js 和 pnpm，先执行 `pnpm --dir tools install`，
+  再执行 `./script/build_and_run.sh`。
 - 生成 Release DMG：`./script/package_dmg.sh 0.1.0`
 - 发布签名与公证说明：[`docs/RELEASING.md`](docs/RELEASING.md)
 - 运行测试：`swift test`
