@@ -1,7 +1,6 @@
 // HP 50g 章节技能：从 `tools/ai-assistant/skills/*.md` 读取按章节组织的知识。
 // 模型通过 `list_hp50g_skills` / `load_hp50g_skill` 按需加载，避免把所有章节一次性
-// 塞进上下文。技能文件与 DSH 技能同构（YAML frontmatter name/description/whenToUse + 正文），
-// 这样同一批文件既能被 mac50g 内置 agent 消费，也能被任意 DSH 会话用 skill 工具加载。
+// 塞进上下文。技能文件采用 DSH 格式（YAML frontmatter name/description/whenToUse + 正文）。
 import { existsSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
