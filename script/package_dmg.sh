@@ -46,6 +46,8 @@ fail() {
 [[ "$BUNDLE_IDENTIFIER" =~ ^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$ ]] || \
     fail "BUNDLE_IDENTIFIER 不是有效的反向域名标识符"
 [[ -f "$PLIST_TEMPLATE" ]] || fail "缺少 $PLIST_TEMPLATE"
+command -v node > /dev/null || fail "打包 AI 助手需要 Node.js"
+command -v pnpm > /dev/null || fail "打包 AI 助手需要 pnpm"
 
 SOURCE_COMMIT="$(git -C "$ROOT_DIR" rev-parse --verify 'HEAD^{commit}')"
 SOURCE_ARCHIVE_BASENAME="$APP_NAME-$VERSION-source.tar.gz"
@@ -121,6 +123,50 @@ SOURCE_ARCHIVE_SHA256="$(shasum -a 256 "$SOURCE_ARCHIVE" | awk '{print $1}')"
 
 mkdir -p "$APP_CONTENTS/MacOS" "$APP_CONTENTS/Resources/Licenses"
 mkdir -p "$BUILD_ROOT" "$STAGING_DIR" "$MOUNT_POINT"
+
+echo "构建并打包 AI 助手..."
+SOURCE_ROOT="$PACKAGE_TMP/$APP_NAME-$VERSION-source"
+tar -xzf "$SOURCE_ARCHIVE" -C "$PACKAGE_TMP" "$APP_NAME-$VERSION-source/tools"
+BUILD_TOOLS="$SOURCE_ROOT/tools"
+PNPM_STORE="$BUILD_ROOT/pnpm-store"
+pnpm --dir "$BUILD_TOOLS" install --frozen-lockfile --store-dir "$PNPM_STORE"
+pnpm --dir "$BUILD_TOOLS" build
+
+AI_RUNTIME="$APP_CONTENTS/Resources/AIAgent"
+mkdir -p "$AI_RUNTIME/ai-assistant/web"
+cp "$BUILD_TOOLS/"{package.json,pnpm-workspace.yaml,pnpm-lock.yaml} "$AI_RUNTIME/"
+cp "$BUILD_TOOLS/ai-assistant/web/package.json" "$AI_RUNTIME/ai-assistant/web/"
+for package in mac50g-agent mac50g-mcp shared; do
+    package_dir="$AI_RUNTIME/packages/$package"
+    mkdir -p "$package_dir"
+    cp "$BUILD_TOOLS/packages/$package/package.json" "$package_dir/"
+    ditto "$BUILD_TOOLS/packages/$package/dist/src" "$package_dir/dist/src"
+done
+pnpm --dir "$AI_RUNTIME" --filter '@mac50g/agent...' --filter '@mac50g/mcp...' \
+    install --prod --frozen-lockfile --store-dir "$PNPM_STORE"
+ditto "$BUILD_TOOLS/ai-assistant/web/dist" "$AI_RUNTIME/ai-assistant/web/dist"
+ditto "$BUILD_TOOLS/ai-assistant/skills" "$AI_RUNTIME/ai-assistant/skills"
+ln -s packages/mac50g-agent "$AI_RUNTIME/mac50g-agent"
+ln -s packages/mac50g-mcp "$AI_RUNTIME/mac50g-mcp"
+ln -s ai-assistant/web "$AI_RUNTIME/mac50g-web"
+
+WEB_LICENSES="$APP_CONTENTS/Resources/Licenses/AI-frontend"
+pnpm --dir "$BUILD_TOOLS" --filter @mac50g/web list --prod --depth Infinity --parseable \
+    > "$PACKAGE_TMP/ai-web-dependencies.txt"
+while IFS= read -r dependency; do
+    case "$dependency" in
+        "$BUILD_TOOLS/node_modules/.pnpm/"*) ;;
+        *) continue ;;
+    esac
+    dependency_path="${dependency#"$BUILD_TOOLS/node_modules/.pnpm/"}"
+    for notice in "$dependency"/{LICENSE,LICENCE,COPYING,NOTICE}*; do
+        [[ -f "$notice" ]] || continue
+        mkdir -p "$WEB_LICENSES/$dependency_path"
+        cp "$notice" "$WEB_LICENSES/$dependency_path/"
+    done
+done < "$PACKAGE_TMP/ai-web-dependencies.txt"
+mkdir -p "$WEB_LICENSES/tailwindcss"
+cp "$BUILD_TOOLS/ai-assistant/web/node_modules/tailwindcss/LICENSE" "$WEB_LICENSES/tailwindcss/"
 
 ARCH_BINARIES=()
 for arch in "${ARCH_LIST[@]}"; do
@@ -233,6 +279,11 @@ LICENSE_DIR="$MOUNT_POINT/$APP_NAME.app/Contents/Resources/Licenses"
 /usr/bin/grep -Fqx "SHA-256：$SOURCE_ARCHIVE_SHA256" \
     "$LICENSE_DIR/SOURCE_MANIFEST.txt" || fail "应用源码归档校验值错误"
 codesign --verify --deep --strict --verbose=2 "$MOUNT_POINT/$APP_NAME.app"
+MOUNTED_AI="$MOUNT_POINT/$APP_NAME.app/Contents/Resources/AIAgent"
+[[ -f "$MOUNTED_AI/mac50g-web/dist/index.html" ]] || fail "应用缺少 AI 助手网页"
+[[ -f "$MOUNTED_AI/mac50g-mcp/dist/src/index.js" ]] || fail "应用缺少 MCP 服务"
+[[ -d "$MOUNTED_AI/ai-assistant/skills" ]] || fail "应用缺少 AI 助手章节技能"
+node "$MOUNTED_AI/mac50g-agent/dist/src/index.js" --help > /dev/null
 
 if [[ -n "$NOTARYTOOL_PROFILE" ]]; then
     if LC_ALL=C spctl --status 2>&1 | \

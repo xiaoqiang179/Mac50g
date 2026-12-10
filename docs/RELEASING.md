@@ -6,6 +6,9 @@
 
 ## 本地验证制品
 
+打包需要 Node.js 和 pnpm。DMG 内含 AI 助手的网页、后端、MCP 服务和 HP 50g 章节技能，
+安装后使用 AI 助手时需单独安装 Node.js。
+
 运行：
 
 ```sh
@@ -19,9 +22,10 @@
    `Contents/Resources/Licenses` 中收录 `COPYING`、`NOTICE.md`、第三方逐文件来源
    矩阵、HP50g 键位来源记录和源码身份清单；不收录 ROM、皮肤、状态文件或本地
    说明书。
-3. 对完整 `.app` 做 ad-hoc 签名并启用 Hardened Runtime，验证签名、架构和 plist。
-4. 创建只含 `Mac50g.app` 和 `Applications -> /Applications` 的压缩 DMG。
-5. 只读挂载 DMG，复查布局和其中的应用签名，并输出 SHA-256。
+3. 从对应源码归档的锁文件安装依赖，构建 AI 助手并把运行文件与第三方许可放入应用包。
+4. 对完整 `.app` 做 ad-hoc 签名并启用 Hardened Runtime，验证签名、架构和 plist。
+5. 创建只含 `Mac50g.app` 和 `Applications -> /Applications` 的压缩 DMG。
+6. 只读挂载 DMG，复查布局、应用签名和 AI 助手资源，用 Node.js 验证后端入口并输出 SHA-256。
 
 制品位于 `dist/Mac50g-<版本>.dmg`，对应源码位于
 `dist/Mac50g-<版本>-source.tar.gz`，两者必须成对发布；源码校验文件使用同名
@@ -71,8 +75,7 @@ BUILD_NUMBER=42 \
 
 正式路径会使用安全时间戳和 Hardened Runtime 签名应用及 DMG，等待 Apple 公证完成，
 随后把票据 staple 到 DMG 并验证。凭据只通过钥匙串配置读取，不应写入仓库或脚本。
-当前应用没有 helper、私有 framework 或需要额外授权的能力，因此不提供空的
-entitlements 文件，也不启用 Mac App Store 的 App Sandbox。
+AI 助手后端通过用户安装的 Node.js 运行，应用包使用 Hardened Runtime 默认权限。
 
 脚本只在系统报告 Gatekeeper assessment 已启用时，才对 DMG 执行 `open` 评估并对
 其中的应用执行 `execute` 评估；如果本机关闭了该策略，脚本会明确警告并跳过，不能
