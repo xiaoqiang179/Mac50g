@@ -7479,3 +7479,12 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   目录型 SD 卡和 MCP 接入说明，并补充源码构建所需的 Node.js、pnpm 和依赖安装命令。
 - 对照源码和使用说明核对菜单、快捷键和功能范围。用 `cmark` 渲染 README，确认 13 处
   链接和图片引用均指向存在的仓库文件。
+
+## 2026-12-10 — 记录 0217 — 将 AI 助手运行文件打入 DMG
+
+- `script/package_dmg.sh` 从对应源码归档提取 `tools/`，用冻结锁文件构建 AI 助手、MCP 服务和
+  前端，把生产依赖、网页、章节技能及第三方许可打入应用，并在 DMG 的只读挂载上检查资源和
+  后端入口。`docs/RELEASING.md` 记录打包要求和使用 AI 助手所需的 Node.js。
+- `bash -n` 和 `git diff --check` 通过。验证了从归档提取 `tools/`，并在仓库外用锁定的生产依赖
+  运行 agent 的 `--help`。`swift test --disable-sandbox` 通过（402 项 XCTest、44 项 Swift Testing），
+  `pnpm --dir tools test` 通过（60 项）。
