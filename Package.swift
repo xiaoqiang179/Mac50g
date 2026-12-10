@@ -34,9 +34,13 @@ let package = Package(
             dependencies: ["Emu48LegacyCore", "HP82240Core"],
             path: "Sources/Mac50gHost"
         ),
+        .target(
+            name: "Mac50gAIAssistant",
+            path: "tools/ai-assistant/native"
+        ),
         .executableTarget(
             name: "Mac50g",
-            dependencies: ["Emu48LegacyCore", "Mac50gHost"],
+            dependencies: ["Emu48LegacyCore", "Mac50gHost", "Mac50gAIAssistant"],
             path: "Sources/Mac50g"
         ),
         .executableTarget(
@@ -68,6 +72,11 @@ let package = Package(
         .testTarget(
             name: "Mac50gAppTests",
             dependencies: ["Mac50g", "Mac50gHost"]
+        ),
+        .testTarget(
+            name: "Mac50gAIAssistantTests",
+            dependencies: ["Mac50gAIAssistant"],
+            path: "tools/ai-assistant/native-tests"
         )
     ]
 )

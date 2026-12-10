@@ -1,4 +1,5 @@
 import AppKit
+import Mac50gAIAssistant
 import Mac50gHost
 
 @MainActor

@@ -39,7 +39,7 @@ function defaultServerEntry(): string {
 
 function defaultWebDist(): string {
   const here = dirname(fileURLToPath(import.meta.url));
-  return join(here, "../../../mac50g-web/dist");
+  return join(here, "../../../../ai-assistant/web/dist");
 }
 
 function parseArgs(argv: string[]): CLIOptions {

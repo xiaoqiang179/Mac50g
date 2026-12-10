@@ -1,7 +1,11 @@
-# mac50g-web
+# Mac50g AI Assistant
 
-`mac50g-agent` 的网页前端，基于 [ai-elements-vue](https://www.ai-elements-vue.com)
+Mac50g 的 AI 助手通过 AppKit 窗口或浏览器打开。网页界面基于 [ai-elements-vue](https://www.ai-elements-vue.com)
 （Vue 3 + Vite + Tailwind CSS 4 + shadcn-vue）构建，提供 AI 计算器控制对话界面。
+
+原生窗口和凭据、设置桥接位于 `native/`，对应的 Swift 测试位于 `native-tests/`。
+`web/` 包含 Vue 源码、样式、构建配置和前端测试。
+`skills/` 存放助手按需加载的 HP 50g 章节和索引，原有 DSH 入口通过相对符号链接访问同一份文件。
 
 ## 功能
 
@@ -16,16 +20,16 @@
 ```bash
 cd tools
 pnpm install
-pnpm --filter @mac50g/web build   # 输出到 dist/
+pnpm --filter @mac50g/web build   # 输出到 ai-assistant/web/dist/
 ```
 
 构建产物由 `mac50g-agent` 的网页服务（`node packages/mac50g-agent/dist/src/index.js
 --web`）静态托管，`/api/run` 以 SSE 流式返回运行进度。
 
-## 目录
+## 网页源码目录
 
 ```text
-src/
+web/src/
   App.vue                  # 对话界面主组件
   components/
     ai-elements/           # ai-elements-vue 组件（conversation/message/prompt-input/tool/loader/suggestion）

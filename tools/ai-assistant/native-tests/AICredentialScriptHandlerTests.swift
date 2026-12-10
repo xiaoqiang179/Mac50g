@@ -1,5 +1,5 @@
 import XCTest
-@testable import Mac50g
+@testable import Mac50gAIAssistant
 
 @MainActor
 final class AICredentialScriptHandlerTests: XCTestCase {

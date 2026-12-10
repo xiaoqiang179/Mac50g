@@ -12,9 +12,9 @@ pnpm build      # 同时构建 shared / mac50g-mcp / mac50g-agent / mac50g-web �
 pnpm test
 ```
 
-`mac50g-web` 是基于 [ai-elements-vue](https://www.ai-elements-vue.com) 的 Vue 3 +
+[AI Assistant](../../ai-assistant/README.md) 是基于 [ai-elements-vue](https://www.ai-elements-vue.com) 的 Vue 3 +
 Vite + Tailwind 对话前端，`pnpm build` 会把它构建到
-`packages/mac50g-web/dist/`，供 agent 的网页服务静态托管。
+`ai-assistant/web/dist/`，供 agent 的网页服务静态托管。
 
 ## 运行（网页对话框，推荐）
 
@@ -36,7 +36,7 @@ node packages/mac50g-agent/dist/src/index.js --web
   （文本模型无法理解图片，只保留 `read_display_text` 确定性读屏）。
 
 前端构建产物路径可用 `MAC50G_WEB_DIST` 覆盖（默认相对解析到
-`packages/mac50g-web/dist`）。
+`ai-assistant/web/dist`）。
 
 ## 运行（命令行）
 
@@ -53,11 +53,11 @@ node tools/packages/mac50g-agent/dist/src/index.js "计算 12 × 34" --provider 
 ## HP 50g 章节技能
 
 模型按需加载按章节组织的 HP 50g 使用知识（官方 User's Guide 27 章 + 总索引），避免把
-整本手册塞进上下文。技能文件位于仓库根 `.dsh/skills/*.md`（YAML frontmatter
+整本手册塞进上下文。技能文件位于`tools/ai-assistant/skills/*.md`（YAML frontmatter
 `name`/`description`/`whenToUse` + 中文正文），与 DSH 技能同构。
 
 - `list_hp50g_skills`：列出可用技能名称与简介。
 - `load_hp50g_skill`：按名称加载当前章节技能正文（入口菜单、按键序列与验证方式）。
 
-技能目录缺省从 cwd 向上找含 `.git` 的仓库根取 `.dsh/skills`；可用环境变量
+技能目录缺省从 cwd 向上找仓库内的 `tools/ai-assistant/skills`，也支持从已编译的 agent 所在位置查找；可用环境变量
 `MAC50G_SKILLS_DIR` 覆盖（打包分发时指向内置技能目录）。目录不存在时不暴露这两个工具。

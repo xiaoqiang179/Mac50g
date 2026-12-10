@@ -41,8 +41,11 @@ struct AIAgentLaunchConfiguration: Equatable {
                 + roots.map { $0.map { toolURL(root: $0, "packages/mac50g-mcp/dist/src/index.js") } }
         )
         let webDist = firstFile(
-            [environmentURL("MAC50G_WEB_DIST"), bundledRoot?.appendingPathComponent("mac50g-web/dist", isDirectory: true)]
-                + roots.map { $0.map { toolURL(root: $0, "packages/mac50g-web/dist") } }
+            [
+                environmentURL("MAC50G_WEB_DIST"),
+                resources?.appendingPathComponent("AIAssistant/web/dist", isDirectory: true),
+                bundledRoot?.appendingPathComponent("mac50g-web/dist", isDirectory: true),
+            ] + roots.map { $0.map { toolURL(root: $0, "ai-assistant/web/dist") } }
         )
 
         var nodeCandidates: [URL?] = [
@@ -238,8 +241,8 @@ final class AIAgentSidecar: @unchecked Sendable {
 }
 
 @MainActor
-final class AIAssistantWindowController: NSWindowController, WKNavigationDelegate {
-    private let sidecar: AIAgentSidecar
+package final class AIAssistantWindowController: NSWindowController, WKNavigationDelegate {
+    private let sidecar = AIAgentSidecar()
     private let controlSocketPath: String
     private let webView: WKWebView
     private let credentialHandler: AICredentialScriptHandler
@@ -250,9 +253,8 @@ final class AIAssistantWindowController: NSWindowController, WKNavigationDelegat
     private let statusContainer = NSStackView()
     private var allowedOrigin: String?
 
-    init(controlSocketPath: String, sidecar: AIAgentSidecar = AIAgentSidecar()) {
+    package init(controlSocketPath: String) {
         self.controlSocketPath = controlSocketPath
-        self.sidecar = sidecar
         credentialHandler = AICredentialScriptHandler()
         settingsHandler = AIAssistantSettingsScriptHandler()
         let webConfiguration = WKWebViewConfiguration()
@@ -310,7 +312,7 @@ final class AIAssistantWindowController: NSWindowController, WKNavigationDelegat
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    override func showWindow(_ sender: Any?) {
+    package override func showWindow(_ sender: Any?) {
         super.showWindow(sender)
         if sidecar.serverURL == nil {
             showStarting()
@@ -318,7 +320,7 @@ final class AIAssistantWindowController: NSWindowController, WKNavigationDelegat
         }
     }
 
-    func stop() {
+    package func stop() {
         webView.stopLoading()
         webView.configuration.userContentController.removeScriptMessageHandler(
             forName: AICredentialScriptHandler.messageName,
@@ -394,7 +396,7 @@ final class AIAssistantWindowController: NSWindowController, WKNavigationDelegat
         sidecar.start(controlSocketPath: controlSocketPath)
     }
 
-    func webView(
+    package func webView(
         _ webView: WKWebView,
         didFailProvisionalNavigation navigation: WKNavigation!,
         withError error: Error
@@ -402,7 +404,7 @@ final class AIAssistantWindowController: NSWindowController, WKNavigationDelegat
         show(error: error)
     }
 
-    func webView(
+    package func webView(
         _ webView: WKWebView,
         decidePolicyFor navigationAction: WKNavigationAction,
         decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
