@@ -127,7 +127,7 @@ mkdir -p "$BUILD_ROOT" "$STAGING_DIR" "$MOUNT_POINT"
 echo "构建并打包 AI 助手..."
 SOURCE_ROOT="$PACKAGE_TMP/$APP_NAME-$VERSION-source"
 tar -xzf "$SOURCE_ARCHIVE" -C "$PACKAGE_TMP" "$APP_NAME-$VERSION-source/tools"
-BUILD_TOOLS="$SOURCE_ROOT/tools"
+BUILD_TOOLS="$(cd "$SOURCE_ROOT/tools" && pwd -P)"
 PNPM_STORE="$BUILD_ROOT/pnpm-store"
 pnpm --dir "$BUILD_TOOLS" install --frozen-lockfile --store-dir "$PNPM_STORE"
 pnpm --dir "$BUILD_TOOLS" build
@@ -165,6 +165,7 @@ while IFS= read -r dependency; do
         cp "$notice" "$WEB_LICENSES/$dependency_path/"
     done
 done < "$PACKAGE_TMP/ai-web-dependencies.txt"
+[[ -d "$WEB_LICENSES" ]] || fail "未找到 AI 前端生产依赖的许可文件"
 mkdir -p "$WEB_LICENSES/tailwindcss"
 cp "$BUILD_TOOLS/ai-assistant/web/node_modules/tailwindcss/LICENSE" "$WEB_LICENSES/tailwindcss/"
 

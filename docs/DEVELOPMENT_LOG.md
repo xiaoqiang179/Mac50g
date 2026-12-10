@@ -7488,3 +7488,10 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - `bash -n` 和 `git diff --check` 通过。验证了从归档提取 `tools/`，并在仓库外用锁定的生产依赖
   运行 agent 的 `--help`。`swift test --disable-sandbox` 通过（402 项 XCTest、44 项 Swift Testing），
   `pnpm --dir tools test` 通过（60 项）。
+
+## 2026-12-10 — 记录 0218 — 修正前端许可文件归档路径
+
+- 首次 DMG 挂载检查发现，pnpm 将 `/tmp` 规范化成 `/private/tmp`，导致依赖许可复制匹配不到
+  列表中的路径。`script/package_dmg.sh` 现在使用构建目录的物理路径，并在缺少前端生产依赖
+  许可时终止打包。
+- `bash -n` 和 `git diff --check` 通过。将以重新打包的 0.2.0 DMG 复核许可证与运行资源。
