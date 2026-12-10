@@ -7466,3 +7466,9 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   `tools/ai-assistant/skills/` 提供，打包场景仍可用 `MAC50G_SKILLS_DIR` 指定路径。
 - agent 构建与 5 项技能测试全部通过。使用编译后的加载器从仓库根目录和临时目录分别
   验证，均定位到新目录、列出 28 项技能并读到总索引。
+
+## 2026-12-10 — 记录 0215 — 在 README 展示运行截图
+
+- 将用户提供的截图原样保存到 `docs/images/mac50g-ai-assistant.jpg`，并在 `README.md`
+  的项目简介下用相对路径嵌入。截图展示 AI 助手、HP 50g 正弦曲线和 HP 82240B 打印机。
+- 确认 Markdown 图片引用指向原图副本，文件逐字节一致，JPEG 尺寸为 3522 × 1946。

@@ -8,6 +8,8 @@ Mac50g 是一个原生 macOS AppKit 模拟器项目，目标是支持 HP 48/49/5
 
 应用界面严格使用 AppKit，不采用 SwiftUI。
 
+![Mac50g 运行截图：AI 助手、显示正弦曲线的 HP 50g 和 HP 82240B 打印机](docs/images/mac50g-ai-assistant.jpg)
+
 ## 开发入口
 
 - 项目计划：[`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md)
