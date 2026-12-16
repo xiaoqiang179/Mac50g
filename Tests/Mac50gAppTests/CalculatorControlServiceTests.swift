@@ -190,6 +190,44 @@ struct CalculatorControlServiceTests {
         #expect(host.tappedKeys.isEmpty)
     }
 
+    @Test func pressKeysWaitsBetweenRepeatedKeysIncludingSameKey() {
+        let host = FakeControlHost()
+        let recorder = VisualFeedbackRecorder()
+        let handler = CalculatorControlHandler(
+            host: host,
+            waitForKeyInterval: { interval in recorder.recordDelay(interval) }
+        )
+        let response = handler.handle(request(
+            method: "press_keys",
+            params: [
+                "keys": .array([.string("down"), .string("down"), .string("down")]),
+                "intervalMs": .number(150),
+                "holdMs": .number(60)
+            ]
+        ))
+
+        #expect(response.error == nil)
+        #expect(host.tappedKeys.map(\.0) == [.down, .down, .down])
+        #expect(recorder.delays == [0.15, 0.15])
+    }
+
+    @Test func pressKeysDoesNotWaitAfterLastKey() {
+        let host = FakeControlHost()
+        let recorder = VisualFeedbackRecorder()
+        let handler = CalculatorControlHandler(
+            host: host,
+            waitForKeyInterval: { interval in recorder.recordDelay(interval) }
+        )
+        _ = handler.handle(request(
+            method: "press_keys",
+            params: [
+                "keys": .array([.string("one"), .string("add")]),
+                "intervalMs": .number(30)
+            ]
+        ))
+        #expect(recorder.delays == [0.03])
+    }
+
     @Test func pressKeysPublishesVisualPressAndRelease() {
         let host = FakeControlHost()
         let recorder = VisualFeedbackRecorder()

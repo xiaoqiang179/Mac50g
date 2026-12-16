@@ -7588,3 +7588,14 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   证据、手册检索与答复、检索失败错误记录。更新 `mac50g-agent` 与 AI 助手说明。
 - `pnpm --dir tools test` 全部通过（web 4、shared 16、agent 32、MCP 10），
   `pnpm --dir tools build`、`git diff --check` 与 `codegraph sync .` 通过。
+
+## 2026-12-16 — 记录 0226 — 修复 press_keys 连续同键间隔并设置默认节奏
+
+- `CalculatorControlService` 原先以 `names.last != name` 判断是否等待，连续相同键（如
+  `down,down,down`）都等于末项，导致 `intervalMs` 形同虚设、tap 零间隔入队并被 ROM
+  漏掉。改为按位置判断，只在最后一个键后不等待，并为等待函数增加测试注入点。
+- MCP `press_keys` 的 `intervalMs` 默认从 0 改为 100ms，`handleTool` 的回退值与 schema
+  同步；相邻按键（包括连续同键）都会留出间隔。更新控制接口计划中的参数说明。
+- 新增 Swift 回归测试验证重复键逐键等待、最后一个键后不等待；
+  `swift test --disable-sandbox --filter CalculatorControlServiceTests`（27 项）与 MCP
+  测试（10 项）通过。

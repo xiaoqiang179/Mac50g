@@ -106,7 +106,7 @@ tools/
 | --- | --- | --- | --- |
 | `get_capabilities` | 同名 | `{}` | model/lcdWidth/lcdHeight/**keys 51 项**/tools |
 | `get_status` | 同名 | `{}` | romLoaded/shutdown/programCounter/cycles/stackDepth |
-| `press_keys` | 同名 | `keys: string[]`(必填)，`intervalMs`(0–5000,默认0)，`holdMs`(0–2000,默认60) | accepted/rejected |
+| `press_keys` | 同名 | `keys: string[]`(必填)，`intervalMs`(0–5000,默认100)，`holdMs`(0–2000,默认60) | accepted/rejected |
 | `hold_key` | 同名 | `key: string`(必填)，`down: bool`(必填) | accepted/key/down/held/heldKeys |
 | `read_display` | 同名 | `{}` | available/width/height/pixelsBase64/textBitmap/pngBase64 |
 | `read_display_text` | 同名 | `{}` | available/text/method/averageConfidence |
@@ -115,7 +115,8 @@ tools/
 
 > `press_keys` 的 `holdMs` 为**计算器时间**毫秒（倍速无关，1× 下等于墙钟毫秒）；
 > 宿主按当前运行倍速折算墙钟按住时长，避免高倍速把短按放大成长按触发过量重复键
-> （菜单/方向键滚动过快）。`intervalMs` 保持墙钟毫秒，只决定注入节奏，不随倍速折算。
+> （菜单/方向键滚动过快）。`intervalMs` 保持墙钟毫秒，只决定注入节奏，不随倍速折算；
+> 相邻按键（包括连续相同键）均按该值等待，避免 ROM 在零间隔连续 tap 中漏键。
 >
 > `hold_key` 为**按住/释放**语义（不自动释放）：`down=true` 按下并保持（幂等），
 > `down=false` 释放；每键独立来源，可同时按住多个键组成和弦（如按住 `leftShift` 再按

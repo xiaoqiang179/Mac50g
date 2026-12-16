@@ -135,6 +135,7 @@ final class CalculatorControlHandler {
     private let visualKeyFeedback: KeyVisualFeedback
     private let clearVisualFeedback: ClearVisualFeedback
     private let scheduleVisualRelease: VisualReleaseScheduler
+    private let waitForKeyInterval: @Sendable (TimeInterval) -> Void
     private let keyByName: [String: HP50gKey]
     private let keyNameList: [String]
     /// 当前由外部控制按住、尚未释放的按键（供幂等与视觉反馈、`heldKeys` 回报）。
@@ -175,6 +176,9 @@ final class CalculatorControlHandler {
         },
         scheduleVisualRelease: @escaping VisualReleaseScheduler = { delay, work in
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        },
+        waitForKeyInterval: @escaping @Sendable (TimeInterval) -> Void = { interval in
+            Thread.sleep(forTimeInterval: interval)
         }
     ) {
         self.host = host
@@ -182,6 +186,7 @@ final class CalculatorControlHandler {
         self.visualKeyFeedback = visualKeyFeedback
         self.clearVisualFeedback = clearVisualFeedback
         self.scheduleVisualRelease = scheduleVisualRelease
+        self.waitForKeyInterval = waitForKeyInterval
         var mapping: [String: HP50gKey] = [:]
         for key in HP50gKey.allCases {
             mapping[key.rawValue] = key
@@ -273,15 +278,16 @@ final class CalculatorControlHandler {
 
         var accepted: [String] = []
         var rejected: [String] = []
-        for name in names {
+        for (index, name) in names.enumerated() {
             guard let key = keyByName[name] else {
                 rejected.append(name)
                 continue
             }
             enqueueVisualKeyTap(key, holdMilliseconds: holdMs)
             accepted.append(name)
-            if intervalMs != 0 && names.last != name {
-                Thread.sleep(forTimeInterval: Double(intervalMs) / 1_000)
+            // 连续同键也必须留出间隔：只在最后一个位置跳过等待。
+            if intervalMs != 0 && index < names.count - 1 {
+                waitForKeyInterval(Double(intervalMs) / 1_000)
             }
         }
         return .object([
