@@ -2,13 +2,13 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { extname, join, normalize, resolve, sep } from 'node:path';
-import { runAgent } from './agent.js';
+import { runAssistant } from './assistant.js';
 import type { AgentEvent } from './events.js';
 import { Mac50gMCPClient } from './mcp-client.js';
 import { createProvider, type ProviderName } from './providers/factory.js';
 
 // 本地网页前端：浏览器打开后进入由 ai-elements-vue 构建的对话界面，输入意图
-// 与供应商，后端复用 runAgent 驱动真实 HP 50g ROM，并把进度以 SSE 逐事件返回。
+// 与供应商，后端分流到手册查询或 HP 50g ROM 操作，并把进度以 SSE 逐事件返回。
 // 仅监听 127.0.0.1。
 
 export interface WebServerOptions {
@@ -139,10 +139,12 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
           model: body.model || undefined,
           baseURL: body.baseURL || undefined,
         });
-        await mcp.connect();
-        const result = await runAgent({
+        const result = await runAssistant({
           provider,
-          mcp,
+          openCalculator: async () => {
+            await mcp.connect();
+            return mcp;
+          },
           intent: body.intent,
           options: {
             settleMs: options.settleMs,

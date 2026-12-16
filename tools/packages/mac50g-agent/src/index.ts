@@ -2,7 +2,7 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_SOCKET_PATH } from "@mac50g/shared";
-import { runAgent } from "./agent.js";
+import { runAssistant } from "./assistant.js";
 import { Mac50gMCPClient } from "./mcp-client.js";
 import { createProvider, type ProviderName } from "./providers/factory.js";
 import type { LLMProvider } from "./providers/provider.js";
@@ -128,7 +128,7 @@ function parseArgs(argv: string[]): CLIOptions {
 function printHelp(): void {
   process.stdout.write(
     [
-      "用法：mac50g-agent [选项] <计算意图>",
+      "用法：mac50g-agent [选项] <使用问题或计算意图>",
       "      mac50g-agent --web [--port 8080]   # 打开本地网页对话框",
       "",
       "选项：",
@@ -202,11 +202,13 @@ async function main(): Promise<void> {
     args: [opts.serverEntry],
     env: { MAC50G_CONTROL_SOCKET: opts.socketPath },
   });
-  await mcp.connect();
   try {
-    const result = await runAgent({
+    const result = await runAssistant({
       provider,
-      mcp,
+      openCalculator: async () => {
+        await mcp.connect();
+        return mcp;
+      },
       intent: opts.prompt,
       options: {
         settleMs: opts.settleMs,

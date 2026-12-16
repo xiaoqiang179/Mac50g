@@ -98,7 +98,7 @@ export class ClaudeProvider implements LLMProvider {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       messages: toAnthropicMessages(params.messages) as any,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      tools: toAnthropicTools(params.tools) as any,
+      tools: params.tools.length ? toAnthropicTools(params.tools) as any : undefined,
       thinking,
     });
 

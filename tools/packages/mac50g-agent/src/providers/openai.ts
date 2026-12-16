@@ -104,8 +104,7 @@ export class OpenAIProvider implements LLMProvider {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         ...(toOpenAIMessages(params.messages) as any),
       ],
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      tools: toOpenAITools(params.tools) as any,
+      ...(params.tools.length ? { tools: toOpenAITools(params.tools) } : {}),
       stream: true,
     };
 

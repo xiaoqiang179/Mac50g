@@ -148,6 +148,7 @@ ditto "$BUILD_TOOLS/ai-assistant/web/dist" "$AI_RUNTIME/ai-assistant/web/dist"
 ditto "$BUILD_TOOLS/ai-assistant/skills" "$AI_RUNTIME/ai-assistant/skills"
 mkdir -p "$AI_RUNTIME/ai-assistant/knowledge-base"
 cp "$BUILD_TOOLS/ai-assistant/knowledge-base/hp50g.sqlite" "$AI_RUNTIME/ai-assistant/knowledge-base/"
+cp "$BUILD_TOOLS/ai-assistant/knowledge-base/build-pdf.py" "$AI_RUNTIME/ai-assistant/knowledge-base/"
 ln -s packages/mac50g-agent "$AI_RUNTIME/mac50g-agent"
 ln -s packages/mac50g-mcp "$AI_RUNTIME/mac50g-mcp"
 ln -s ai-assistant/web "$AI_RUNTIME/mac50g-web"
@@ -288,6 +289,7 @@ MOUNTED_AI="$MOUNT_POINT/$APP_NAME.app/Contents/Resources/AIAgent"
 [[ -d "$MOUNTED_AI/ai-assistant/skills" ]] || fail "应用缺少 AI 助手章节技能"
 cmp -s "$BUILD_TOOLS/ai-assistant/knowledge-base/hp50g.sqlite" \
     "$MOUNTED_AI/ai-assistant/knowledge-base/hp50g.sqlite" || fail "应用缺少同版本的 HP 50g 手册知识库"
+[[ -f "$MOUNTED_AI/ai-assistant/knowledge-base/build-pdf.py" ]] || fail "应用缺少手册查询脚本"
 node "$MOUNTED_AI/mac50g-agent/dist/src/index.js" --help > /dev/null
 
 if [[ -n "$NOTARYTOOL_PROFILE" ]]; then

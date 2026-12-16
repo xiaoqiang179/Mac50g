@@ -14,7 +14,10 @@ Markdown 章节是原文来源。数据库保存小节、原文行号、章节 S
 1024 维 Float32 小端序向量。源码归档和 DMG 使用同一份数据库。
 
 手册更新后，启动本机 Ollama 并用 Node.js 22.13 或更新版本重建数据库，再把数据库与原文
-改动一同提交。重建成功后会原子替换旧文件，现有对话仍按需读取 Markdown 章节。
+改动一同提交。重建成功后会原子替换旧文件。助手优先查询项目内的逐页 PDF 库，找不到该库时
+查询随应用发布的章节摘要 SQLite。查说明时使用本机 Python。Ollama 可用且模型匹配时融合向量
+和关键词，离线时使用关键词。可用 `MAC50G_PDF_KNOWLEDGE_DB` 指定完整库路径，
+或用 `MAC50G_PYTHON` 指定 Python 解释器。
 
 ```bash
 ollama pull qwen3-embedding:0.6b
@@ -58,6 +61,7 @@ python3 tools/ai-assistant/knowledge-base/build-pdf.py reference/hp50g-users-gui
 ## 功能
 
 - 对话式输入计算意图，AI 通过按键驱动真实 HP 50g ROM 计算；
+- 询问按键用法、硬件维护或设置时，助手直接查询 SQLite 手册并附来源页码，这条路径无需启动模拟器；
 - 以可展开的「工具卡片」逐步展示 `press_keys` / `read_display_text` /
   `read_stack` 等工具调用与结果；
 - 最终答案附带屏幕文字与栈层解码，并显示 `已由计算器验证` 标记；

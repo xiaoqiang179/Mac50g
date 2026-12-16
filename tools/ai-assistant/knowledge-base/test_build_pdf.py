@@ -48,6 +48,24 @@ class PdfKnowledgeBaseTests(unittest.TestCase):
         self.assertEqual(request.call_count, 2)
         self.assertIn('previous response failed', request.call_args.args[2]['messages'][0]['content'][0]['text'])
 
+    def test_searches_english_backup_battery_with_chinese_question_offline(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            path = root / 'manuals.sqlite'
+            source = root / 'guide.pdf'
+            source.write_bytes(b'test PDF')
+            db = build_pdf.open_database(path)
+            self.addCleanup(db.close)
+            texts = ['Main batteries are size AAA.', 'To install the backup battery use a CR2032.']
+            with patch.object(build_pdf, 'extract_pages', return_value=texts):
+                document = build_pdf.register_pdf(db, source)['id']
+            for page, text in enumerate(texts, 1):
+                build_pdf.store_chunks(db, document, page, 'text', [text], [VECTOR])
+            result = build_pdf.search_manual(path, '如何更换记忆电池？')
+            self.assertEqual(result['mode'], 'keyword')
+            self.assertEqual(result['results'][0]['page'], 2)
+            self.assertIn('CR2032', result['results'][0]['text'])
+
     def test_accumulation_and_resuming_visual_embedding(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)

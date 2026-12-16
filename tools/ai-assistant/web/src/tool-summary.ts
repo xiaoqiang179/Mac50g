@@ -10,6 +10,7 @@ const TITLES: Record<string, string> = {
   read_display: '读取显示',
   read_display_text: '读取屏幕文字',
   read_stack: '读取栈',
+  search_hp50g_manual: '查询 HP 50g 手册',
   cancel: '取消',
 }
 
@@ -24,6 +25,15 @@ export function toolTitle(name: string): string {
 export function toolDetail(name: string, args: Record<string, unknown>, result: unknown): string {
   const r = asRecord(result)
   switch (name) {
+    case 'search_hp50g_manual': {
+      const passages = Array.isArray(r['results']) ? r['results'].map(asRecord) : []
+      return passages.map((passage) => {
+        const page = typeof passage['page'] === 'number' ? `PDF 第 ${passage['page']} 页` : ''
+        const printed = passage['printed_page'] ? `（手册 ${passage['printed_page']}）` : ''
+        const line = passage['start_line'] ? `第 ${passage['start_line']} 行` : ''
+        return `${passage['source']} ${page}${printed}${line}\n${passage['text']}`
+      }).join('\n\n') || '未找到手册片段'
+    }
     case 'press_keys': {
       const keys = args['keys']
       const list = Array.isArray(keys) ? keys.join(' ') : ''
