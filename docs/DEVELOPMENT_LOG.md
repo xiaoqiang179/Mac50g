@@ -7718,3 +7718,12 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - 系统提示改为说明任务开始前状态已自动规范化，不再要求模型在开头主动调用它。新增
   测试断言计算器路由会先执行预处理、消息包含状态、日志记录预处理事件；agent 39 项
   测试通过。
+
+## 2026-12-17 — 记录 0238 — 建立基于真实 JSONL 日志的回放评测
+
+- 从真实运行日志导出 2 个回放场景（`sqrt-169`、`limit-sin`），保存路由答复、模型响应
+  序列、最终 `displayText`/`stack` 与期望的 `answer`/`keys`/`verified`/`toolCallCount`，
+  放在 `tools/packages/mac50g-agent/test/fixtures/replay/`。
+- 新增 `test/replay-eval.test.ts`：用顺序回放的 FakeProvider 与返回最终读回证据的
+  FakeMCP，经 `runAssistant` 回放全部模型响应，断言路由、自动 `prepare_calculator`、
+  工具循环、状态注入、答案/按键/验证标记与工具计数均与原日志一致。agent 测试 40 项通过。
