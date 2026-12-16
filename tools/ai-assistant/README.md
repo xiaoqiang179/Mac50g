@@ -67,6 +67,9 @@ python3 tools/ai-assistant/knowledge-base/build-pdf.py reference/hp50g-users-gui
   `read_stack` 等工具调用与结果；
 - 最终答案附带屏幕文字与栈层解码，并显示 `已由计算器验证` 标记；
 - 供应商/模型/API Key/Base URL 可在界面内覆盖。
+- 每次对话的路由、模型输入输出、思考、工具调用与结果持久化为 JSONL（默认在
+  `~/Library/Application Support/com.sunyongqiang.Mac50g/ai-assistant/conversations/`，
+  可用 `MAC50G_AGENT_LOG_DIR` 覆盖），便于复盘 agent 未完成的任务；API Key 不写入记录。
 
 ## 构建
 

@@ -4,7 +4,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { runAgent, type AgentParams, type AgentResult } from './agent.js';
+import { errorRecord } from './conversation-log.js';
 import type { MCPToolHandle } from './mcp-client.js';
+import type { LLMResponse } from './providers/provider.js';
 
 const runProcess = promisify(execFile);
 
@@ -90,41 +92,122 @@ const MANUAL_PROMPT = [
 ].join('\n');
 
 export async function runAssistant(params: AssistantParams): Promise<AgentResult> {
-  const messages = [{ role: 'user' as const, content: params.intent }];
-  const route = await params.provider.complete({ system: ROUTE_PROMPT, messages, tools: [], thinking: false });
-  if (route.kind === 'final' && route.text.trim().toLowerCase() === 'calculator') {
-    return runAgent({
-      ...params, mcp: await params.openCalculator(),
-      lookupManual: params.lookupManual ?? ((query) => searchManual(query, params.options?.skillsDir, true)),
-    });
-  }
-
-  const id = 'manual-search';
-  const name = 'search_hp50g_manual';
-  const args = { query: params.intent };
-  const onEvent = params.onEvent;
-  onEvent?.({ type: 'status', message: '正在查阅 HP 50g 手册…' });
-  onEvent?.({ type: 'tool_start', id, name, args });
-  let result: ManualSearchResult;
+  const log = params.log;
+  const startedAt = Date.now();
+  const finish = (status: 'ok' | 'error', data: Record<string, unknown>): void => {
+    log?.write('run_end', { status, durationMs: Date.now() - startedAt, ...data });
+  };
   try {
-    result = await (params.lookupManual ?? ((query) => searchManual(query, params.options?.skillsDir)))(params.intent);
-  } catch (cause) {
-    const error = cause instanceof Error ? cause.message : String(cause);
-    onEvent?.({ type: 'tool_result', id, name, args, error });
-    throw cause;
-  }
-  onEvent?.({ type: 'tool_result', id, name, args, result });
+    const messages = [{ role: 'user' as const, content: params.intent }];
+    log?.write('model_request', {
+      phase: 'route', system: ROUTE_PROMPT, messages, tools: [], thinking: false,
+    });
+    const routeStartedAt = Date.now();
+    let routeReasoning = '';
+    let route: LLMResponse;
+    try {
+      route = await params.provider.complete({
+        system: ROUTE_PROMPT,
+        messages,
+        tools: [],
+        thinking: false,
+        callbacks: { onReasoningDelta: (text) => { routeReasoning += text; } },
+      });
+    } catch (error) {
+      log?.write('model_error', {
+        phase: 'route', error: errorRecord(error), durationMs: Date.now() - routeStartedAt,
+      });
+      throw error;
+    }
+    const routeDecision = route.kind === 'final' && route.text.trim().toLowerCase() === 'calculator'
+      ? 'calculator'
+      : 'manual';
+    log?.write('model_response', {
+      phase: 'route',
+      response: route,
+      decision: routeDecision,
+      ...(routeReasoning ? { reasoning: routeReasoning } : {}),
+      durationMs: Date.now() - routeStartedAt,
+    });
+    if (routeDecision === 'calculator') {
+      const result = await runAgent({
+        ...params, mcp: await params.openCalculator(),
+        lookupManual: params.lookupManual ?? ((query) => searchManual(query, params.options?.skillsDir, true)),
+      });
+      finish('ok', { route: 'calculator', result });
+      return result;
+    }
 
-  const answer = await params.provider.complete({
-    system: MANUAL_PROMPT,
-    messages: [{ role: 'user', content: `${params.intent}\n\n手册检索结果\n${JSON.stringify(result.results)}` }],
-    tools: [],
-    thinking: params.options?.thinking,
-    callbacks: {
-      onReasoningDelta: (text) => onEvent?.({ type: 'reasoning_delta', text }),
-      onTextDelta: (text) => onEvent?.({ type: 'answer_delta', text }),
-    },
-  });
-  if (answer.kind !== 'final') throw new Error('模型未生成手册答复');
-  return { answer: answer.text, keys: [], verified: false, toolCallCount: 1 };
+    const id = 'manual-search';
+    const name = 'search_hp50g_manual';
+    const args = { query: params.intent };
+    const onEvent = params.onEvent;
+    onEvent?.({ type: 'status', message: '正在查阅 HP 50g 手册…' });
+    onEvent?.({ type: 'tool_start', id, name, args });
+    log?.write('tool_start', { phase: 'manual', id, name, args });
+    let result: ManualSearchResult;
+    try {
+      result = await (params.lookupManual ?? ((query) => searchManual(query, params.options?.skillsDir)))(params.intent);
+    } catch (cause) {
+      const error = cause instanceof Error ? cause.message : String(cause);
+      log?.write('tool_result', { phase: 'manual', id, name, args, error });
+      onEvent?.({ type: 'tool_result', id, name, args, error });
+      throw cause;
+    }
+    log?.write('tool_result', { phase: 'manual', id, name, args, result });
+    onEvent?.({ type: 'tool_result', id, name, args, result });
+
+    const manualMessages = [{
+      role: 'user' as const,
+      content: `${params.intent}\n\n手册检索结果\n${JSON.stringify(result.results)}`,
+    }];
+    log?.write('model_request', {
+      phase: 'manual',
+      system: MANUAL_PROMPT,
+      messages: manualMessages,
+      tools: [],
+      thinking: params.options?.thinking ?? false,
+    });
+    const answerStartedAt = Date.now();
+    let reasoning = '';
+    let streamedText = '';
+    let answer: LLMResponse;
+    try {
+      answer = await params.provider.complete({
+        system: MANUAL_PROMPT,
+        messages: manualMessages,
+        tools: [],
+        thinking: params.options?.thinking,
+        callbacks: {
+          onReasoningDelta: (text) => {
+            reasoning += text;
+            onEvent?.({ type: 'reasoning_delta', text });
+          },
+          onTextDelta: (text) => {
+            streamedText += text;
+            onEvent?.({ type: 'answer_delta', text });
+          },
+        },
+      });
+    } catch (error) {
+      log?.write('model_error', {
+        phase: 'manual', error: errorRecord(error), durationMs: Date.now() - answerStartedAt,
+      });
+      throw error;
+    }
+    log?.write('model_response', {
+      phase: 'manual',
+      response: answer,
+      ...(reasoning ? { reasoning } : {}),
+      ...(streamedText ? { streamedText } : {}),
+      durationMs: Date.now() - answerStartedAt,
+    });
+    if (answer.kind !== 'final') throw new Error('模型未生成手册答复');
+    const assistantResult: AgentResult = { answer: answer.text, keys: [], verified: false, toolCallCount: 1 };
+    finish('ok', { route: 'manual', result: assistantResult });
+    return assistantResult;
+  } catch (error) {
+    finish('error', { error: errorRecord(error) });
+    throw error;
+  }
 }

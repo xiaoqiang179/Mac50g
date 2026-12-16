@@ -52,6 +52,20 @@ node tools/packages/mac50g-agent/dist/src/index.js "计算 12 × 34" --provider 
 LLM 工具循环默认不限迭代轮数；需要限制时可用 `--max-iterations N`（`0` 或
 `unlimited` 表示不限）。
 
+## 对话记录
+
+每次助手运行（网页和 CLI）都会把一条完整对话追加到单独的 JSONL 文件，默认目录为
+`~/Library/Application Support/com.sunyongqiang.Mac50g/ai-assistant/conversations/`，
+可用环境变量 `MAC50G_AGENT_LOG_DIR` 覆盖。文件名按 UTC 时间排序，每条记录带 `at` 与
+`type`，包括 `run_start`、路由与手册/计算器分支的 `model_request` / `model_response`
+（含系统提示、工具定义、消息快照、思考与流式正文）、`model_error`、`tool_start` /
+`tool_result`、`agent_setup`、`evidence` 和 `run_end`（最终结果或错误）。API Key
+不会写入对话记录。查看最近一次记录：
+
+```bash
+ls -t ~/Library/Application\ Support/com.sunyongqiang.Mac50g/ai-assistant/conversations/ | head -1
+```
+
 ## HP 50g 手册检索
 
 使用说明走独立的 SQLite 查阅路径，答复附来源。实际操作计算器前会先检索菜单、按键和读回

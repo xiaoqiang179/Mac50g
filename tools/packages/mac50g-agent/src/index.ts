@@ -3,6 +3,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_SOCKET_PATH } from "@mac50g/shared";
 import { runAssistant } from "./assistant.js";
+import {
+  flushConversationLog,
+  openConversationLogOrWarn,
+  type ConversationLog,
+} from "./conversation-log.js";
 import { Mac50gMCPClient } from "./mcp-client.js";
 import { createProvider, type ProviderName } from "./providers/factory.js";
 import type { LLMProvider } from "./providers/provider.js";
@@ -158,6 +163,7 @@ function printHelp(): void {
       "  DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY   云模型密钥",
       "  DEEPSEEK_MODEL / OPENAI_MODEL / CLAUDE_MODEL            模型名（可选）",
       "  DEEPSEEK_BASE_URL / OPENAI_BASE_URL / ANTHROPIC_BASE_URL 端点（可选）",
+      "  MAC50G_AGENT_LOG_DIR                 对话记录目录（默认 Application Support 下）",
       "",
     ].join("\n"),
   );
@@ -212,7 +218,21 @@ async function main(): Promise<void> {
     args: [opts.serverEntry],
     env: { MAC50G_CONTROL_SOCKET: opts.socketPath },
   });
+  let log: ConversationLog | undefined;
   try {
+    const configuredBaseURL = opts.baseURL ?? process.env[PROVIDER_ENV[opts.provider].baseURL];
+    log = await openConversationLogOrWarn({
+      provider: provider.name,
+      ...(provider.model ? { model: provider.model } : {}),
+      ...(configuredBaseURL ? { baseURL: configuredBaseURL } : {}),
+      intent: opts.prompt,
+      options: {
+        settleMs: opts.settleMs,
+        maxIterations: Number.isFinite(opts.maxIterations) ? opts.maxIterations : "unlimited",
+        thinking: opts.thinking,
+        vision: opts.vision,
+      },
+    });
     const result = await runAssistant({
       provider,
       openCalculator: async () => {
@@ -220,6 +240,7 @@ async function main(): Promise<void> {
         return mcp;
       },
       intent: opts.prompt,
+      log,
       options: {
         settleMs: opts.settleMs,
         maxIterations: opts.maxIterations,
@@ -229,6 +250,7 @@ async function main(): Promise<void> {
     });
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   } finally {
+    await flushConversationLog(log);
     await mcp.close();
   }
 }

@@ -72,7 +72,7 @@ export class ClaudeProvider implements LLMProvider {
 
   constructor(
     private readonly client: Anthropic,
-    private readonly model: string,
+    readonly model: string,
   ) {}
 
   async listModels(): Promise<string[]> {
