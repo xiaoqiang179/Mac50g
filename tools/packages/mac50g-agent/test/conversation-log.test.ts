@@ -129,6 +129,7 @@ test("计算器对话持久化路由、模型轮次、思考、工具结果与�
       "run_start",
       "model_request", "model_response",
       "tool_start", "tool_result",
+      "tool_start", "tool_result",
       "agent_setup",
       "model_request", "model_response",
       "tool_start", "tool_result",
@@ -139,27 +140,31 @@ test("计算器对话持久化路由、模型轮次、思考、工具结果与�
     assert.equal(records[1].phase, "route");
     assert.equal(records[2].decision, "calculator");
     assert.equal(records[3].phase, "agent");
-    assert.equal(records[4].name, "search_hp50g_manual");
-    assert.match(JSON.stringify(records[4].result), /按数字键输入/);
-    assert.match(records[5].system, /HP 50g/);
-    assert.ok(records[5].tools.some((tool: any) => tool.name === "press_keys"));
-    assert.ok(records[5].tools.some((tool: any) => tool.name === "search_hp50g_manual"));
-    assert.match(JSON.stringify(records[5].messages), /SQLite 操作手册片段/);
-    assert.equal(records[5].options.maxIterations, "unlimited");
-    assert.equal(records[7].reasoning, "先按数字键");
-    assert.equal(records[7].streamedText, "准备按 2");
-    assert.deepEqual(records[7].response.calls[0], {
+    assert.equal(records[4].name, "prepare_calculator");
+    assert.equal(records[5].phase, "agent");
+    assert.equal(records[6].name, "search_hp50g_manual");
+    assert.match(JSON.stringify(records[6].result), /按数字键输入/);
+    assert.match(records[7].system, /HP 50g/);
+    assert.ok(records[7].tools.some((tool: any) => tool.name === "press_keys"));
+    assert.ok(records[7].tools.some((tool: any) => tool.name === "search_hp50g_manual"));
+    assert.match(JSON.stringify(records[7].messages), /SQLite 操作手册片段/);
+    assert.match(JSON.stringify(records[7].messages), /任务开始前的计算器状态/);
+    assert.equal(records[7].options.maxIterations, "unlimited");
+    assert.equal(records[7].options.autoPrepare, true);
+    assert.equal(records[9].reasoning, "先按数字键");
+    assert.equal(records[9].streamedText, "准备按 2");
+    assert.deepEqual(records[9].response.calls[0], {
       id: "c1", name: "press_keys", arguments: { keys: ["two"] },
     });
-    assert.equal(records[8].name, "press_keys");
-    assert.equal(records[9].name, "press_keys");
-    assert.deepEqual(records[9].result, { ok: true });
-    assert.equal(records[11].streamedText, "结果是 2");
-    assert.equal(records[11].response.text, "结果是 2");
-    assert.equal(records[12].verified, true);
-    assert.equal(records[13].status, "ok");
-    assert.equal(records[13].route, "calculator");
-    assert.equal(records[13].result.answer, "结果是 2");
+    assert.equal(records[10].name, "press_keys");
+    assert.equal(records[11].name, "press_keys");
+    assert.deepEqual(records[11].result, { ok: true });
+    assert.equal(records[13].streamedText, "结果是 2");
+    assert.equal(records[13].response.text, "结果是 2");
+    assert.equal(records[14].verified, true);
+    assert.equal(records[15].status, "ok");
+    assert.equal(records[15].route, "calculator");
+    assert.equal(records[15].result.answer, "结果是 2");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

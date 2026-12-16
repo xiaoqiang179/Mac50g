@@ -7706,4 +7706,15 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   60ms 是当前 `holdMs=60` 下实测可用下界，为保留余量将 MCP `press_keys` 默认
   `intervalMs` 从 100ms 降为 80ms（10×10 矩阵约 478 键可省约 9.6 秒），并同步文档与测试。
 - 同一隔离实例中验证 `rightShift`+`backspace` 将栈深度从 3 清为 0，并确认头栏给出
-  `ALG`/`HEX`/`R=` 状态。MCP 10 项测试通过。
+ `ALG`/`HEX`/`R=` 状态。MCP 10 项测试通过。
+
+## 2026-12-17 — 记录 0237 — 计算器任务自动预处理并注入状态
+
+- `runAssistant` 对 calculator 路由默认设置 `autoPrepare: true`；`runAgent` 在进入模型
+  循环前自动执行 `prepareCalculator`，以工具事件形式通知前端并写入对话日志，然后把
+  `cleared/stackDepth/mode/angle/base/exact/displayText` 状态追加到首条用户消息。
+  自动预处理不计入模型 `toolCallCount` 与按键序列；`prepare_calculator` 工具仍保留供中途
+  重新清理。`autoPrepare: false` 可显式关闭。
+- 系统提示改为说明任务开始前状态已自动规范化，不再要求模型在开头主动调用它。新增
+  测试断言计算器路由会先执行预处理、消息包含状态、日志记录预处理事件；agent 39 项
+  测试通过。

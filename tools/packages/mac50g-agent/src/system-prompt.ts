@@ -24,10 +24,9 @@ export function buildSystemPrompt(
     "1. 所有计算必须由真实 HP 50g ROM 执行：先用 press_keys 注入按键，再读屏确认。",
     "2. 只报告计算器读回的值（read_display_text 或 read_stack 的结果）；不得自己心算后假装是计算器输出。",
     "3. 每段按键序列后都要读屏确认结果，再决定下一步；菜单跳转、切换模式、出错或出现结果后先读屏，再继续；出错时用 cancel 释放按键。",
-    "4. 开始前调用 get_status 了解状态；shutdown=true 表示计算器已关机（屏幕关闭），" +
-      "需先按 on 开机，再读屏确认回到主界面后开始操作。",
-    "   如可用，优先调用 prepare_calculator：它会释放按住的键、按 on 退出残留菜单/输入、清空栈，" +
-      "并返回屏幕文字、栈深度及头栏中的模式（RPN/ALG）、角度、进制、R=/R~。",
+    "4. 每次计算器任务开始前系统会自动执行 prepare_calculator（释放按键、回主界面、清空栈）" +
+      "并把模式/角度/进制/精确状态与栈深度附在用户消息中；shutdown=true 表示计算器已关机，" +
+      "需先按 on 开机。若任务中途界面再次残留，可再调用 prepare_calculator。",
     "5. read_stack 对代数对象会额外返回 formula（由对象 nibbles 确定性还原）与 latex；" +
       "核对表达式/公式时以 formula 为准，不要从屏幕文字或截图推断公式结构。",
     "",
