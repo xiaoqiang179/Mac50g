@@ -17,6 +17,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
+import unicodedata
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -61,27 +62,27 @@ class ServiceError(RuntimeError):
         super().__init__(f'{service} 返回 HTTP {status}')
 
 
-def request_json(url, service, body=None, token=None):
+def request_json(url, service, body=None, token=None, attempts=4, timeout=120):
     headers = {'Content-Type': 'application/json'}
     if token:
         headers['Authorization'] = f'Bearer {token}'
     data = json.dumps(body).encode() if body is not None else None
     request = Request(url, data=data, headers=headers)
     opener = build_opener(NoRedirect())
-    for attempt in range(4):
+    for attempt in range(attempts):
         try:
-            with opener.open(request, timeout=120) as response:
+            with opener.open(request, timeout=timeout) as response:
                 return json.load(response)
         except HTTPError as error:
             status = error.code
             retry_after = error.headers.get('Retry-After', '')
             error.close()
-            if status not in (408, 429, 500, 502, 503, 504) or attempt == 3:
+            if status not in (408, 429, 500, 502, 503, 504) or attempt == attempts - 1:
                 raise ServiceError(service, status) from None
             time.sleep(max(2 ** attempt, min(30, int(retry_after))) if retry_after.isdecimal()
                        else 2 ** attempt)
         except (URLError, TimeoutError) as error:
-            if attempt == 3:
+            if attempt == attempts - 1:
                 raise RuntimeError(f'{service} 连接失败：{error}') from None
             time.sleep(2 ** attempt)
 
@@ -97,20 +98,20 @@ def ollama_endpoint():
     return f'{endpoint.scheme}://{endpoint.netloc}'
 
 
-def embedding_digest(endpoint):
-    payload = request_json(f'{endpoint}/api/tags', 'Ollama')
+def embedding_digest(endpoint, **request_options):
+    payload = request_json(f'{endpoint}/api/tags', 'Ollama', **request_options)
     for model in payload['models']:
         if model['name'] == EMBEDDING_MODEL and re.fullmatch('[0-9a-f]{64}', model['digest']):
             return model['digest']
     raise RuntimeError(f'找不到本机 Ollama 模型 {EMBEDDING_MODEL}')
 
 
-def embed(endpoint, texts):
+def embed(endpoint, texts, **request_options):
     if not texts:
         return []
     result = request_json(f'{endpoint}/api/embed', 'Ollama', {
         'model': EMBEDDING_MODEL, 'dimensions': DIMENSIONS, 'truncate': False, 'input': texts,
-    })['embeddings']
+    }, **request_options)['embeddings']
     if len(result) != len(texts):
         raise ValueError('Ollama 向量数量与输入不一致')
     vectors = []
@@ -415,15 +416,100 @@ def api_key(use_keychain):
     return key
 
 
+def manual_terms(query):
+    stop_words = {'a', 'an', 'and', 'can', 'do', 'how', 'i', 'in', 'is', 'my', 'on', 'the', 'to', 'what'}
+    terms = {token: 1 for token in re.findall(r'[a-z][a-z0-9_]+|\b\d+[a-z][a-z0-9]*', query)
+             if token not in stop_words}
+    for label, equivalents, weight in (
+        (r'记忆电池|記憶電池|备用电池|備用電池|备份电池|備份電池|后备电池|backup batter|memory batter',
+         ('backup battery', 'backup batteries', 'memory backup', '备用电池', '备份电池'), 6),
+        (r'电池|電池|batter', ('battery', 'batteries', '电池', '電池'), 2),
+        (r'更换|更換|换电池|換電池|replace|install', ('replace', 'install', '更换', '更換'), 2),
+    ):
+        if re.search(label, query):
+            for term in equivalents:
+                terms[term] = max(terms.get(term, 0), weight)
+    for phrase in re.findall(r'[\u3400-\u9fff]{2,}', query):
+        for index in range(len(phrase) - 1):
+            term = phrase[index:index + 2]
+            if term not in {'如何', '怎么', '怎样', '請問', '请问', '可以', '一下', '说明', '手册'}:
+                terms.setdefault(term, 1)
+    return terms
+
+
+def search_manual(path, query):
+    query = unicodedata.normalize('NFKC', query).lower().strip()
+    terms = manual_terms(query)
+    with closing(sqlite3.connect(f'{path.resolve().as_uri()}?mode=ro', uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        full_pdf = db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='pdf_chunks'").fetchone()
+        if full_pdf:
+            digest = db.execute("SELECT value FROM pdf_settings WHERE key='embedding_digest'").fetchone()
+            select = '''
+                SELECT filename AS source, page_number AS page, printed_page, NULL AS start_line, kind,
+                       content AS text, {vector} FROM pdf_chunks
+                JOIN pdf_pages USING (document_id, page_number) JOIN pdf_documents ON document_id = pdf_documents.id
+            '''
+        else:
+            digest = db.execute('SELECT model_digest FROM index_metadata').fetchone()
+            select = '''
+                SELECT source_path AS source, NULL AS page, NULL AS printed_page, start_line,
+                       'summary' AS kind, text, {vector} FROM chunks JOIN documents ON document_id=documents.id
+            '''
+        query_vector = None
+        if digest:
+            try:
+                endpoint = ollama_endpoint()
+                if embedding_digest(endpoint, attempts=1, timeout=2) == digest[0]:
+                    prompt = 'Instruct: Retrieve HP 50g manual passages that explain the requested operation.\n'
+                    vector, = embed(endpoint, [prompt + 'Query: ' + query], attempts=1, timeout=8)
+                    query_vector = struct.unpack(f'<{DIMENSIONS}f', vector)
+            except (OSError, RuntimeError, ValueError):
+                pass
+
+        ranked = []
+        for row in db.execute(select.format(vector='embedding' if query_vector else 'NULL AS embedding')):
+            text = unicodedata.normalize('NFKC', row['text']).lower()
+            lexical = sum(weight * (1 + 0.25 * (term in text[:200]))
+                          for term, weight in terms.items() if term in text)
+            similarity = sum(a * b for a, b in zip(
+                query_vector, struct.unpack(f'<{DIMENSIONS}f', row['embedding']),
+            )) if query_vector else 0
+            if lexical or similarity >= 0.45:
+                rank = lexical + 18 * similarity
+                ranked.append((rank, dict(row)))
+
+    results = []
+    seen = set()
+    for _, row in sorted(ranked, key=lambda entry: entry[0], reverse=True):
+        location = (row['source'], row['page'] or row['start_line'], row['kind'])
+        if location in seen:
+            continue
+        seen.add(location)
+        del row['embedding']
+        row['text'] = row['text'][:2800]
+        results.append(row)
+        if len(results) == 4:
+            break
+    return {'mode': 'hybrid' if query_vector else 'keyword', 'results': results}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('pdf', type=Path, help='本地 PDF 路径，可重复运行以追加不同手册')
+    parser.add_argument('pdf', nargs='?', type=Path, help='本地 PDF 路径，可重复运行以追加不同手册')
     parser.add_argument('--db', type=Path, default=DEFAULT_DB, help='本地 SQLite 路径')
+    parser.add_argument('--search', help='只读检索已有数据库并输出 JSON')
     parser.add_argument('--phase', choices=('extract', 'text', 'vision', 'all'), default='all')
     parser.add_argument('--pages', help='索引的 PDF 页码，例 30,90-92。默认全部页')
     parser.add_argument('--jobs', type=int, choices=range(1, 9), default=3, help='视觉请求并发数')
     parser.add_argument('--keychain', action='store_true', help='读取 Mac50g 原生助手已保存的 DeepSeek 密钥')
     args = parser.parse_args()
+
+    if args.search is not None:
+        print(json.dumps(search_manual(args.db, args.search), ensure_ascii=False))
+        return
+    if args.pdf is None:
+        parser.error('请提供 PDF 路径或 --search')
 
     pdf = args.pdf.resolve(strict=True)
     with closing(open_database(args.db)) as db:

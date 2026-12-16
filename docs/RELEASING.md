@@ -7,7 +7,8 @@
 ## 本地验证制品
 
 打包需要 Node.js 和 pnpm。DMG 内含 AI 助手的网页、后端、MCP 服务、HP 50g 章节技能和
-仓库中的 `hp50g.sqlite` 手册知识库。安装后使用 AI 助手时需单独安装 Node.js。
+仓库中的 `hp50g.sqlite` 手册知识库。安装后使用 AI 助手需单独安装 Node.js，查询手册
+另外使用本机 Python。应用可以通过 `MAC50G_PDF_KNOWLEDGE_DB` 读取项目生成的逐页手册库。
 
 运行：
 
