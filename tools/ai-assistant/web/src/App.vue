@@ -9,6 +9,7 @@ import { BrainIcon, CalculatorIcon, CheckIcon, ImageIcon, RefreshCwIcon, Setting
 import { computed, ref, watch } from 'vue'
 import ThinkingPanel from './components/ThinkingPanel.vue'
 import ToolCallCard from './components/ToolCallCard.vue'
+import MarkdownContent from './components/MarkdownContent.vue'
 import { fetchModels, streamRun } from './stream'
 import { applyActivityEvent, finishActivity } from './activity'
 import { createCredentialStore } from './credential-store'
@@ -342,10 +343,13 @@ void initializeSettings()
                 <template v-for="entry in msg.activity" :key="entry.id">
                   <ThinkingPanel v-if="entry.type === 'reasoning'" :reasoning="entry.text" :streaming="entry.streaming && running && msg.id === activeAssistantId" />
                   <ToolCallCard v-else-if="entry.type === 'tool'" :tool="entry.tool" />
-                  <div v-else class="whitespace-pre-wrap py-2 text-sm">{{ entry.text }}</div>
+                  <MarkdownContent v-else :source="entry.text" class="py-2" />
                 </template>
               </div>
-              <div v-if="msg.text && !msg.activity.some(entry => entry.type === 'answer')" class="whitespace-pre-wrap text-sm">{{ msg.text }}</div>
+              <template v-if="msg.text && !msg.activity.some(entry => entry.type === 'answer')">
+                <div v-if="msg.role === 'user'" class="whitespace-pre-wrap text-sm">{{ msg.text }}</div>
+                <MarkdownContent v-else :source="msg.text" />
+              </template>
               <div v-if="msg.evidence && msg.evidence.verified" class="mt-2 flex flex-col gap-1 rounded-md border bg-card px-3 py-2 text-xs">
                 <div class="flex items-center gap-1.5 font-medium text-emerald-600">
                   <CheckIcon class="size-3.5" />
