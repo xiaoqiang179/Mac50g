@@ -7599,3 +7599,12 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - 新增 Swift 回归测试验证重复键逐键等待、最后一个键后不等待；
   `swift test --disable-sandbox --filter CalculatorControlServiceTests`（27 项）与 MCP
   测试（10 项）通过。
+
+## 2026-12-16 — 记录 0227 — 允许 AI 助手合并无分支连续按键
+
+- 系统提示硬约束从“每次 press_keys 后都要读屏”改为“每段按键序列后读屏”：无分支的
+  连续输入（数字、表达式、已知菜单路径）合并为一次 `press_keys` 调用后只读屏一次；
+  菜单跳转、模式切换、长度不确定的列表翻页、出错恢复再分步确认。
+- 保留手册检索说明，并声明检索片段中的旧“每次按键后读屏”提示以系统提示的分组按键
+  策略为准；视觉模式的读屏指引同步改为每段序列后执行。
+- 新增提示词回归测试；`pnpm --dir tools --filter @mac50g/agent test`（33 项）通过。
