@@ -7619,3 +7619,10 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   `/` 缺少操作数的问题；被积函数现解码为 `X^4*(1-X)^4/(1+X^2)`。
 - 新增两项真实 nibbles 回归测试；`pnpm --dir tools test` 全部通过（shared 18、mcp 10、
   agent 33、web 4）。
+
+## 2026-12-16 — 记录 0229 — 结果读回一致后及时结束
+
+- 第二次积分运行在得到精确结果后又花约 83 秒重复完整计算、数值验证和清理；系统提示
+  新增约束：得到结果后用一次 `read_display_text` 或 `read_stack` 读回核对，读回明确且
+  与预期一致时立即给出最终答案，不重复完整计算或额外数值验证。
+- 新增提示词回归测试；`pnpm --dir tools --filter @mac50g/agent test`（34 项）通过。
