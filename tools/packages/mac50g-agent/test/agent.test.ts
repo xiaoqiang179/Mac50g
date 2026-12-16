@@ -450,3 +450,10 @@ test("buildSystemPrompt 允许合并无分支连续按键并分块读屏", () =>
   assert.ok(!prompt.includes("不要一次注入过多按键"));
   assert.ok(!prompt.includes("每次 press_keys 后都要读屏"));
 });
+
+test("buildSystemPrompt 要求读回一致后及时结束", () => {
+  const prompt = buildSystemPrompt({ keys: ["one"] }, []);
+  assert.match(prompt, /得到结果后，用一次 read_display_text 或 read_stack 读回核对/);
+  assert.match(prompt, /立即给出最终答案/);
+  assert.match(prompt, /不要重复完整计算或额外做数值验证/);
+});
