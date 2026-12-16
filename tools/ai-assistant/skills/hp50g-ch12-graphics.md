@@ -8,7 +8,7 @@ whenToUse: "模型需要绘制函数图象、设置绘图窗口或读取图上�
 
 ## 本章能力与适用场景
 
-本章讲 HP 50g 的图形功能：既画平面直角坐标函数 y=f(x)，也支持极坐标 r=f(θ)、参数曲线 x=x(t)/y=y(t)、圆锥曲线、直方图/条形图/散点图，以及多种三维曲面（Fast3D、Wireframe、Ps-Contour、Y-Slice、Gridmap、Pr-Surface）；还覆盖一阶微分方程数值解图形（Diff Eq）、不等式区域图（Truth）和斜率场（Slopefield）。需「把函数画出来、设置绘图窗口、或在图上读取坐标/根/斜率/面积」时加载。
+本章讲 HP 50g 的图形功能：既画平面直角坐标函数 y=f(x)，也支持极坐标 r=f(θ)、参数曲线 x=x(t)/y=y(t)、圆锥曲线、直方图/条形图/散点图，以及多种三维曲面（Fast3D、Wireframe、Ps-Contour、Y-Slice、Gridmap、Pr-Surface）；还覆盖一阶微分方程数值解图形（Diff Eq）、不等式区域图（Truth）和斜率场（Slopefield）。需「把函数画出来、设置绘图窗口、或在图上读取坐标/根/斜率/面积」时查阅。
 
 绘图是三步流程：PLOT SETUP（选类型与自变量）→ PLOT-FUNCTION（填要画的函数）→ PLOT WINDOW（设窗口范围）→ `@ERASE` `@DRAW` 绘制 → 需要时加标签、追踪或进 FCN/EDIT/ZOOM 菜单读信息；绘制出的图象以图形对象存入栈。开始前先 `get_status`（`shutdown=true` 先按 `on` 开机），每次新操作先按一次 `on` 回主界面，每步 `press_keys` 后都用 `read_display_text` 核对屏幕与软键，结果以计算器读回为准，出错用 `cancel`。
 

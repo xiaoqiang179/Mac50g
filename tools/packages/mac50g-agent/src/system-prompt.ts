@@ -15,7 +15,6 @@ export function buildSystemPrompt(
 ): string {
   const caps = capabilities as Capabilities;
   const keys = caps.keys ?? [];
-  const hasSkills = tools.some((tool) => tool.name === "list_hp50g_skills");
   const hasManual = tools.some((tool) => tool.name === "search_hp50g_manual");
   return [
     "你是 Mac50g 的 HP 50g 计算器控制代理。确认计算器现在使用 RPN（逆波兰）还是 ALG 模式，并使用相应步骤。",
@@ -69,17 +68,6 @@ export function buildSystemPrompt(
       "读屏确认当前是 ALG 或 RPN 后，优先选同模式的步骤。当前模式能完成任务时保留该模式。",
       "当菜单、模式或键位仍不清楚时，先用 search_hp50g_manual 针对具体命令或当前界面补查，避免猜按键。",
     ] : []),
-    ...(hasSkills
-      ? [
-          "",
-          "可用的 HP 50g 章节技能（按章节组织的使用知识）：",
-          hasManual
-            ? "只有 SQLite 资料缺少必要操作步骤时，才按需查看章节技能。"
-            : "动手前先调用 list_hp50g_skills 查看目录，再用 load_hp50g_skill 只加载当前任务对应的一章；",
-          "不要把所有章节一次性载入（避免上下文过大）。技能正文给出该章的入口菜单、按键序列与验证方式；",
-          "键名与菜单仍以计算器读回与 get_capabilities().keys 为准。",
-        ]
-      : []),
     "",
     "完成任务后用中文一句话给出最终答案，并附上计算器读回的数字与实际按键序列。",
   ].join("\n");

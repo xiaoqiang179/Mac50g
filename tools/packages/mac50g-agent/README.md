@@ -50,14 +50,9 @@ node tools/packages/mac50g-agent/dist/src/index.js "计算 12 × 34" --provider 
 
 参数与密钥配置见 `--help`。API 密钥只从环境变量或网页输入读取，不入库。
 
-## HP 50g 章节技能
+## HP 50g 手册检索
 
-模型按需加载按章节组织的 HP 50g 使用知识（官方 User's Guide 27 章 + 总索引），避免把
-整本手册塞进上下文。技能文件位于`tools/ai-assistant/skills/*.md`（YAML frontmatter
-`name`/`description`/`whenToUse` + 中文正文），与 DSH 技能同构。
-
-- `list_hp50g_skills`：列出可用技能名称与简介。
-- `load_hp50g_skill`：按名称加载当前章节技能正文（入口菜单、按键序列与验证方式）。
-
-技能目录缺省从 cwd 向上找仓库内的 `tools/ai-assistant/skills`，也支持从已编译的 agent 所在位置查找；可用环境变量
-`MAC50G_SKILLS_DIR` 覆盖（打包分发时指向内置技能目录）。目录不存在时不暴露这两个工具。
+使用说明走独立的 SQLite 查阅路径，答复附来源。实际操作计算器前会先检索菜单、按键和读回
+步骤，并可用 `search_hp50g_manual` 针对当前菜单或命令补查。完整 PDF 库由
+`MAC50G_PDF_KNOWLEDGE_DB` 指定，开发环境默认读取项目内的本地库。随应用提供的章节摘要
+SQLite 补充针对模拟器的操作示例，本机 Ollama 可用时同时采用向量和关键词检索。

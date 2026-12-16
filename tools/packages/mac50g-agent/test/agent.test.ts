@@ -1,7 +1,4 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { test } from "node:test";
 
 import { runAgent, readDisplayContent } from "../src/agent.js";
@@ -419,78 +416,10 @@ test("runAgent 工具调用失败时回喂错误并继续，不中断整轮", as
   );
 });
 
-test("buildSystemPrompt 在存在技能工具时包含章节技能指引", () => {
-  const prompt = buildSystemPrompt(
-    { keys: ["on", "one"] },
-    [{ name: "list_hp50g_skills", description: "x" }],
-  );
-  assert.match(prompt, /list_hp50g_skills/);
-  assert.match(prompt, /load_hp50g_skill/);
-  // 没有技能工具时不出现技能指引，避免误导。
-  const bare = buildSystemPrompt({ keys: [] }, []);
-  assert.ok(!bare.includes("list_hp50g_skills"));
-});
-
-test("runAgent 提供技能工具并按需加载，不误发到 MCP", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "mac50g-skills-agent-"));
-  try {
-    await writeFile(
-      join(dir, "hp50g-ch03-real-numbers.md"),
-      `---
-name: hp50g-ch03-real-numbers
-description: "实数四则与函数"
----
-# 实数计算
-真实ROM请用 press_keys 输入实数的四则与函数。
-`,
-      "utf8",
-    );
-    const mcp = new FakeMCP();
-    const provider = new MessageRecordingLLM([
-      {
-        kind: "tool_calls",
-        calls: [
-          { id: "s1", name: "list_hp50g_skills", arguments: {} },
-        ],
-      },
-      {
-        kind: "tool_calls",
-        calls: [
-          { id: "s2", name: "load_hp50g_skill", arguments: { name: "hp50g-ch03-real-numbers" } },
-        ],
-      },
-      { kind: "final", text: "完成" },
-    ]);
-
-    const result = await runAgent({
-      provider,
-      mcp,
-      intent: "计算实数",
-      options: { settleMs: 0, maxIterations: 6, skillsDir: dir },
-    });
-
-    assert.equal(result.answer, "完成");
-    // 技能工具在本地处理，不应发给 MCP。
-    assert.ok(!mcp.toolCalls.some((c) => c.name === "list_hp50g_skills"));
-    assert.ok(!mcp.toolCalls.some((c) => c.name === "load_hp50g_skill"));
-
-    const toolResults = provider.lastMessages.filter((m) => m.role === "tool_result");
-    assert.ok(
-      toolResults.some(
-        (m) => typeof m.content === "string" && m.content.includes("hp50g-ch03-real-numbers"),
-      ),
-      "list_hp50g_skills 应返回技能目录",
-    );
-    assert.ok(
-      toolResults.some(
-        (m) =>
-          typeof m.content === "string" &&
-          m.content.includes("press_keys") &&
-          m.content.includes("实数四则"),
-      ),
-      "load_hp50g_skill 应返回技能正文",
-    );
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
+test("操作提示词要求按模式选择 SQLite 步骤", () => {
+  const prompt = buildSystemPrompt({ keys: ["on"] }, [{ name: "search_hp50g_manual" }]);
+  assert.match(prompt, /当前模式能完成任务时保留该模式/);
+  assert.match(prompt, /search_hp50g_manual/);
+  assert.ok(!prompt.includes("list_hp50g_skills"));
+  assert.ok(!prompt.includes("load_hp50g_skill"));
 });

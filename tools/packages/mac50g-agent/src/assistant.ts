@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { runAgent, type AgentParams, type AgentResult } from './agent.js';
 import type { MCPToolHandle } from './mcp-client.js';
-import { resolveSkillsDir } from './skills.js';
 
 const runProcess = promisify(execFile);
 
@@ -27,10 +27,24 @@ type AssistantParams = Omit<AgentParams, 'mcp'> & {
   lookupManual?: (query: string) => Promise<ManualSearchResult>;
 };
 
+function knowledgeBaseDirectory(skillsDirectory?: string): string {
+  const legacyDirectory = skillsDirectory ?? process.env.MAC50G_SKILLS_DIR?.trim();
+  if (legacyDirectory) return resolve(legacyDirectory, '../knowledge-base');
+  let current = process.cwd();
+  while (true) {
+    const directory = join(current, 'tools', 'ai-assistant', 'knowledge-base');
+    if (existsSync(join(current, '.git')) && existsSync(directory)) return directory;
+    const parent = dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+  return fileURLToPath(new URL('../../../../ai-assistant/knowledge-base/', import.meta.url));
+}
+
 export async function searchManual(
-  query: string, skillsDirectory = resolveSkillsDir(), operation = false,
+  query: string, skillsDirectory?: string, operation = false,
 ): Promise<ManualSearchResult> {
-  const directory = resolve(skillsDirectory, '../knowledge-base');
+  const directory = knowledgeBaseDirectory(skillsDirectory);
   const pdfDatabase = resolve(directory, 'local/manuals.sqlite');
   const summary = resolve(directory, 'hp50g.sqlite');
   const database = process.env.MAC50G_PDF_KNOWLEDGE_DB?.trim() ||

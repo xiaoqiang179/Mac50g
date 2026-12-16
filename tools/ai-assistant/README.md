@@ -5,7 +5,7 @@ Mac50g 的 AI 助手通过 AppKit 窗口或浏览器打开。网页界面基于 
 
 原生窗口和凭据、设置桥接位于 `native/`，对应的 Swift 测试位于 `native-tests/`。
 `web/` 包含 Vue 源码、样式、构建配置和前端测试。
-`skills/` 存放 HP 50g 章节和总索引，助手默认从此目录按需加载。
+`skills/` 存放 HP 50g 章节 Markdown 和总索引；章节是摘要 SQLite 的构建输入，运行时不直接加载。
 
 ## 手册知识库
 
@@ -61,6 +61,7 @@ python3 tools/ai-assistant/knowledge-base/build-pdf.py reference/hp50g-users-gui
 ## 功能
 
 - 对话式输入计算意图，AI 通过按键驱动真实 HP 50g ROM 计算；
+- 操作前查询 SQLite 的菜单、按键和读回步骤，也能按当前界面补查；
 - 询问按键用法、硬件维护或设置时，助手直接查询 SQLite 手册并附来源页码，这条路径无需启动模拟器；
 - 以可展开的「工具卡片」逐步展示 `press_keys` / `read_display_text` /
   `read_stack` 等工具调用与结果；

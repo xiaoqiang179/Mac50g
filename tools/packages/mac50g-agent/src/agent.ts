@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs'
 import type { ManualSearchResult } from './assistant.js'
 import type { MCPToolHandle } from './mcp-client.js'
 import type { AgentEvent } from './events.js'
@@ -8,7 +7,6 @@ import type {
   LLMProvider,
   MCPToolInfo,
 } from './providers/provider.js'
-import { loadSkill, listSkills, resolveSkillsDir } from './skills.js'
 import { enrichStackResult } from './stack-formula.js'
 import { buildSystemPrompt } from './system-prompt.js'
 import { extractKeys, readBack } from './verify.js'
@@ -20,7 +18,7 @@ export interface AgentOptions {
   thinking?: boolean;
   /** 是否把截图喂给模型（视觉/多模态模型）。开启后 read_display 结果以图片注入。 */
   vision?: boolean;
-  /** HP 50g 章节技能目录；缺省由 resolveSkillsDir() 推导（MAC50G_SKILLS_DIR / 仓库根）。 */
+  /** 兼容旧配置，从相邻的 knowledge-base 目录定位 SQLite。 */
   skillsDir?: string;
 }
 
@@ -68,42 +66,19 @@ export function readDisplayContent(result: unknown): ContentPart[] {
 // 前端，实现实时思考过程与答复的流式展示。
 export async function runAgent(params: AgentParams): Promise<AgentResult> {
   const onEvent = params.onEvent;
-  const options: Required<Omit<AgentOptions, "skillsDir">> & { skillsDir?: string } = {
+  const options = {
     maxIterations: params.options?.maxIterations ?? 100,
     settleMs: params.options?.settleMs ?? 400,
     thinking: params.options?.thinking ?? false,
     vision: params.options?.vision ?? false,
-    skillsDir: params.options?.skillsDir,
   };
 
   onEvent?.({ type: 'status', message: '正在连接计算器控制接口…' });
   const tools: MCPToolInfo[] = await params.mcp.listTools();
-  const llmTools = filterLLMTools(tools, options.vision);
+  const llmTools = [...filterLLMTools(tools, options.vision)];
 
-  // HP 50g 章节技能：只在技能目录存在时暴露 list/load 两个本地工具，让模型按需
-  // 加载当前章节，避免把所有章节一次性塞进上下文。
-  const skillsDir = params.options?.skillsDir ?? resolveSkillsDir();
-  const skillsEnabled = existsSync(skillsDir);
-  const skillsCatalog = skillsEnabled ? await listSkills(skillsDir) : [];
-  const skillTools: MCPToolInfo[] = [];
-  if (skillsEnabled) {
-    skillTools.push({
-      name: 'list_hp50g_skills',
-      description:
-        '列出可用的 HP 50g 章节技能（名称+简介）。先调用它了解有哪些按章节组织的知识，' +
-        '再按需用 load_hp50g_skill 只加载当前需要的那一章。',
-      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-    });
-    skillTools.push({
-      name: 'load_hp50g_skill',
-      description:
-        '加载指定名称的 HP 50g 章节技能正文（含该章的入口菜单、按键序列与验证方式）。' +
-        'name 取 list_hp50g_skills 返回的名称；一次只加载当前章节，避免上下文过大。',
-      inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
-    });
-  }
   if (params.lookupManual) {
-    skillTools.push({
+    llmTools.push({
       name: 'search_hp50g_manual',
       description: '通过 SQLite 查找 HP 50g 的操作步骤、菜单名和读回方法。可按当前界面、RPN/ALG 和命令名补查。',
       inputSchema: {
@@ -111,10 +86,8 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
       },
     });
   }
-  const allLlmTools = [...llmTools, ...skillTools];
-
   const capabilities = await params.mcp.callTool('get_capabilities', {});
-  const system = buildSystemPrompt(capabilities, allLlmTools, options.vision);
+  const system = buildSystemPrompt(capabilities, llmTools, options.vision);
 
   const messages: ConversationMessage[] = [
     { role: 'user', content: params.intent },
@@ -144,7 +117,7 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
     const response = await params.provider.complete({
       system,
       messages,
-      tools: allLlmTools,
+      tools: llmTools,
       thinking: options.thinking,
       callbacks: {
         onReasoningDelta: (text) => onEvent?.({ type: 'reasoning_delta', text }),
@@ -184,12 +157,6 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
           const query = call.arguments.query;
           if (typeof query !== 'string' || !query.trim()) throw new Error('手册查询需要非空 query');
           result = await params.lookupManual(query);
-        } else if (call.name === 'list_hp50g_skills' && skillsEnabled) {
-          result = { skills: skillsCatalog };
-        } else if (call.name === 'load_hp50g_skill' && skillsEnabled) {
-          const name = String(call.arguments?.name ?? '');
-          const skill = await loadSkill(skillsDir, name);
-          result = skill ?? { error: `未找到技能 ${name || '(空)'}` };
         } else {
           result = await params.mcp.callTool(call.name, call.arguments);
         }

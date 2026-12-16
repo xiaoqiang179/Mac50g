@@ -77,7 +77,7 @@ test('明确请求计算时先提供 SQLite 步骤，再进入按键流程', asy
     options: { settleMs: 0 },
   });
   assert.match(String(requests[1].messages[0].content), /SQLite 操作手册片段[\s\S]*按数字键输入/);
-  assert.ok(requests[1].tools.some(({ name }) => name === 'search_hp50g_manual'));
+  assert.deepEqual(requests[1].tools.map(({ name }) => name), ['press_keys', 'search_hp50g_manual']);
   assert.deepEqual(result.keys, ['two']);
   assert.deepEqual(calls, ['get_capabilities', 'press_keys', 'read_display_text', 'read_stack']);
 });
