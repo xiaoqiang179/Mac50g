@@ -7688,3 +7688,13 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - 用本机 Ollama 重建 `hp50g.sqlite`（27 份文档、299 个片段），关键词与混合检索均能
   优先返回 RANK/Matrix Writer/定积分/极限的新配方；SQLite 完整性检查与 Python 7 项
   测试通过。
+
+## 2026-12-16 — 记录 0235 — 增加 prepare_calculator 一键状态规范化
+
+- 新增 `mac50g-agent/src/calculator-state.ts`：`parseDisplayHeader` 从头栏解析 RPN/ALG、
+  RAD/DEG、DEC/HEX 等进制与 R=/R~；`prepareCalculator` 依次释放按键、按 `on` 取消残留
+  菜单/输入、按住 `rightShift` 按 `backspace`（CLEAR）清栈，再读回屏幕与栈深度并返回
+  `cleared/displayText/stackDepth/mode/angle/base/exact`。
+- `runAgent` 始终向模型暴露本地工具 `prepare_calculator`（不发给 MCP）；系统提示引导
+  新任务开始前调用它规范化状态。隔离 ROM harness 验证 `rightShift`+`backspace` 可清空
+  栈；新增 3 项单元测试，agent 测试 39 项通过。
