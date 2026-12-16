@@ -18,6 +18,7 @@ function pack(nibbles: ArrayLike<number>, offset: number, count: number): number
 /** RPL prolog 常量（Emu48 Plus RPL.C，已与真实栈对象交叉验证）。 */
 export const RPL_PROLOG = {
   DOINT: 0x02614,
+  DOMATRIX: 0x02686,
   DOBINT: 0x02911,
   DOREAL: 0x02933,
   DOCMP: 0x02977,
@@ -47,6 +48,16 @@ export const RPL_ROM_CONSTANTS: Readonly<Record<number, string>> = {
   0x273fe: '7',
   0x2740a: '8',
   0x27416: '9',
+  // 负整数常量位于 0 之前，步长 12；ROM bank 1 对象均以 DOINT + 符号 nibble 9 验证。
+  0x2739f: '-1',
+  0x27393: '-2',
+  0x27387: '-3',
+  0x2737b: '-4',
+  0x2736f: '-5',
+  0x27363: '-6',
+  0x27357: '-7',
+  0x2734b: '-8',
+  0x2733f: '-9',
 };
 
 /**
@@ -145,11 +156,13 @@ export const RPL_LIBRARY_COMMANDS: Readonly<Record<string, RPLCommandInfo>> = {
 export type RPLNode =
   | { kind: 'name'; name: string }
   | { kind: 'number'; text: string }
-  | { kind: 'command'; info: RPLCommandInfo; args: RPLNode[] };
+  | { kind: 'command'; info: RPLCommandInfo; args: RPLNode[] }
+  | { kind: 'vector'; items: RPLNode[] }
+  | { kind: 'matrix'; rows: RPLNode[][] };
 
 export interface RPLDecodeResult {
   /** 对象类别；`unsupported` 表示不是代数对象或未接入解码。 */
-  objectType: 'algebraic' | 'unsupported';
+  objectType: 'algebraic' | 'matrix' | 'vector' | 'unsupported';
   /** 线性公式，例如 `SIN(X)+2`。 */
   formula?: string;
   /** LaTeX 形式。 */
@@ -234,6 +247,9 @@ function parseObject(nibbles: Uint8Array, start: number): Parsed | string {
   if (prolog === RPL_PROLOG.DOSYMB) {
     return parseAlgebraic(nibbles, start);
   }
+  if (prolog === RPL_PROLOG.DOMATRIX) {
+    return parseMatrixContainer(nibbles, start);
+  }
   if (prolog === RPL_PROLOG.DOIDNT || prolog === RPL_PROLOG.DOLAM) {
     const length = pack(nibbles, start + 5, 2);
     const name = readName(nibbles, start + 7, length);
@@ -291,6 +307,31 @@ function parseObject(nibbles: Uint8Array, start: number): Parsed | string {
     return `未收录的命令地址 0x${prolog.toString(16).toUpperCase()}`;
   }
   return { node: { kind: 'command', info, args: [] }, next: start + 5 };
+}
+
+/**
+ * 解析 DOMATRIX 容器：元素为标量时是向量，元素全为行容器时是矩阵。
+ * 每个 DOMATRIX 以 SEMI 结束，矩阵为外层 DOMATRIX 包多行 DOMATRIX。
+ */
+function parseMatrixContainer(nibbles: Uint8Array, start: number): Parsed | string {
+  let cursor = start + 5;
+  const children: RPLNode[] = [];
+  for (;;) {
+    if (cursor + 5 > nibbles.length) return '矩阵/向量对象缺少结束符 SEMI';
+    if (pack(nibbles, cursor, 5) === RPL_PROLOG.SEMI) {
+      cursor += 5;
+      break;
+    }
+    const parsed = parseObject(nibbles, cursor);
+    if (typeof parsed === 'string') return parsed;
+    cursor = parsed.next;
+    children.push(parsed.node);
+  }
+  if (children.length > 0 && children.every((child) => child.kind === 'vector')) {
+    const rows = children.map((child) => child.kind === 'vector' ? child.items : []);
+    return { node: { kind: 'matrix', rows }, next: cursor };
+  }
+  return { node: { kind: 'vector', items: children }, next: cursor };
 }
 
 /**
@@ -354,6 +395,13 @@ function isBinary(node: RPLNode): boolean {
 function renderFormula(node: RPLNode, parentPrecedence: number): string {
   if (node.kind === 'name') return node.name;
   if (node.kind === 'number') return node.text;
+  if (node.kind === 'vector') {
+    return `[${node.items.map((item) => renderFormula(item, -1)).join(' ')}]`;
+  }
+  if (node.kind === 'matrix') {
+    const rows = node.rows.map((row) => `[${row.map((item) => renderFormula(item, -1)).join(' ')}]`);
+    return `[${rows.join(' ')}]`;
+  }
   const { info, args } = node;
   const rendered = args.map((arg) => renderFormula(arg, precedenceOf(node)));
   let text: string;
@@ -371,6 +419,14 @@ function renderFormula(node: RPLNode, parentPrecedence: number): string {
 function renderLatex(node: RPLNode): string {
   if (node.kind === 'name') return node.name;
   if (node.kind === 'number') return node.text === 'π' ? '\\pi' : node.text;
+  const backslash = String.fromCharCode(92);
+  if (node.kind === 'vector') {
+    return `${backslash}begin{bmatrix}${node.items.map(renderLatex).join(' & ')}${backslash}end{bmatrix}`;
+  }
+  if (node.kind === 'matrix') {
+    const rows = node.rows.map((row) => row.map(renderLatex).join(' & '));
+    return `${backslash}begin{bmatrix}${rows.join(` ${backslash}${backslash} `)}${backslash}end{bmatrix}`;
+  }
   const { info, args } = node;
   const rendered = args.map(renderLatex);
   if (info.latex && args.length === 1) {
@@ -407,18 +463,28 @@ function renderLatex(node: RPLNode): string {
 /** 解码一个代数对象的 nibbles；不是代数对象时返回 `unsupported`。 */
 export function decodeRPLObject(nibbles: Uint8Array): RPLDecodeResult {
   if (nibbles.length < 5) return { objectType: 'unsupported' };
-  if (pack(nibbles, 0, 5) !== RPL_PROLOG.DOSYMB) {
-    return { objectType: 'unsupported' };
+  const prolog = pack(nibbles, 0, 5);
+  if (prolog === RPL_PROLOG.DOSYMB) {
+    const parsed = parseAlgebraic(nibbles, 0);
+    if (typeof parsed === 'string') return { objectType: 'algebraic', error: parsed };
+    return {
+      objectType: 'algebraic',
+      formula: renderFormula(parsed.node, -1),
+      latex: renderLatex(parsed.node),
+    };
   }
-  const parsed = parseAlgebraic(nibbles, 0);
-  if (typeof parsed === 'string') {
-    return { objectType: 'algebraic', error: parsed };
+  if (prolog === RPL_PROLOG.DOMATRIX) {
+    const parsed = parseMatrixContainer(nibbles, 0);
+    if (typeof parsed === 'string') return { objectType: 'matrix', error: parsed };
+    if (parsed.node.kind === 'vector' || parsed.node.kind === 'matrix') {
+      return {
+        objectType: parsed.node.kind,
+        formula: renderFormula(parsed.node, -1),
+        latex: renderLatex(parsed.node),
+      };
+    }
   }
-  return {
-    objectType: 'algebraic',
-    formula: renderFormula(parsed.node, -1),
-    latex: renderLatex(parsed.node),
-  };
+  return { objectType: 'unsupported' };
 }
 
 /** 便捷入口：直接解 `read_stack` 返回的 `nibblesBase64`。 */

@@ -111,6 +111,35 @@ test("解码真实 ROM 的定积分结果（π 为 ROM 符号常量）", () => {
   assert.equal(result.latex, "-\\frac{7 \\cdot \\pi - 22}{7}");
 });
 
+test("解码 -1/6（负整数常量）", () => {
+  const result = decodeStackNibbles("CAsKAgAPCQMHAgIPAwcCCQQPCQMLAgEDAA==");
+  assert.equal(result.error, undefined);
+  assert.equal(result.formula, "-1/6");
+  assert.equal(result.latex, "\\frac{-1}{6}");
+});
+
+test("解码真实整数向量与 4×5 矩阵", () => {
+  const vector = decodeStackNibbles("BggGAgACDAMHAg4MAwcCDwkDBwILAgEDAA==");
+  assert.equal(vector.objectType, "vector");
+  assert.equal(vector.formula, "[2 3 -1]");
+  assert.equal(vector.latex, "\\begin{bmatrix}2 & 3 & -1\\end{bmatrix}");
+  const matrix = decodeStackNibbles(
+    "BggGAgAGCAYCAAYLAwcCAgwDBwILCgMHAg4MAwcCDwkDBwILAgEDAAYIBgIAAgwDBwIKDQMHAgYLAwcCBg4DBwILCgMHAgsCAQMABggGAgALCgMHAgsKAwcCBgsDBwIPCQMHAgIMAwcCCwIBAwAGCAYCAAsKAwcCBgsDBwICDAMHAg4MAwcCCg0DBwILAgEDAAsCAQMA",
+  );
+  assert.equal(matrix.objectType, "matrix");
+  assert.equal(matrix.formula, "[[1 2 0 3 -1] [2 4 1 5 0] [0 0 1 -1 2] [0 1 2 3 4]]");
+});
+
+test("解码真实 10×10 整数矩阵", () => {
+  const matrix = decodeStackNibbles(
+    "BggGAgAGCAYCAAYLAwcCAgwDBwILCgMHAgYLAwcCDwkDBwILCgMHAg4MAwcCAgwDBwIGCwMHAgsKAwcCCwIBAwAGCAYCAAsKAwcCBgsDBwIGCwMHAgIMAwcCCwoDBwIPCQMHAgYLAwcCCwoDBwICDAMHAgYLAwcCCwIBAwAGCAYCAAIMAwcCCwoDBwIGCwMHAg8JAwcCBgsDBwICDAMHAgsKAwcCBgsDBwILCgMHAg4MAwcCCwIBAwAGCAYCAAYLAwcCDwkDBwICDAMHAgsKAwcCBgsDBwILCgMHAgIMAwcCDwkDBwIGCwMHAgIMAwcCCwIBAwAGCAYCAAsKAwcCAgwDBwIPCQMHAgYLAwcCCwoDBwIODAMHAgYLAwcCAgwDBwIPCQMHAgsKAwcCCwIBAwAGCAYCAA4MAwcCBgsDBwILCgMHAgIMAwcCDwkDBwIGCwMHAgsKAwcCAgwDBwIGCwMHAgMJAwcCCwIBAwAGCAYCAAYLAwcCCwoDBwICDAMHAgYLAwcCAgwDBwIPCQMHAgYLAwcCCwoDBwIODAMHAgYLAwcCCwIBAwAGCAYCAAYLAwcCDgwDBwIGCwMHAg4MAwcCDwkDBwIPCQMHAgoNAwcCAgwDBwIODAMHAgYLAwcCCwIBAwAGCAYCAAYLAwcCBgsDBwIPCQMHAg8JAwcCCwoDBwICDAMHAgMJAwcCAgwDBwIPCQMHAgYLAwcCCwIBAwAGCAYCAAIMAwcCDgwDBwIHCAMHAgIMAwcCBwgDBwIGDgMHAgsKAwcCCg0DBwIHCAMHAgcIAwcCCwIBAwALAgEDAA==",
+  );
+  assert.equal(matrix.objectType, "matrix");
+  assert.equal(matrix.error, undefined);
+  assert.ok(matrix.formula?.startsWith("[[1 2 0 1 -1 0 3 2 1 0] [0 1 1 2 0 -1 1 0 2 1]"));
+  assert.ok(matrix.formula?.endsWith("[2 3 -3 2 -3 5 0 4 -3 -3]]"));
+});
+
 test("非代数对象返回 unsupported（整数 5 的实测 nibbles）", () => {
   const result = decodeRPLObject(hex("416207000050"));
   assert.equal(result.objectType, "unsupported");
@@ -153,4 +182,6 @@ test("命令表与常量表无重复键且元数合法", () => {
   }
   assert.equal(RPL_ROM_CONSTANTS[0x273c2], "2");
   assert.equal(RPL_ROM_SYMBOL_CONSTANTS[0x39ac7], "π");
+  assert.equal(RPL_ROM_CONSTANTS[0x2739f], "-1");
+  assert.equal(RPL_ROM_CONSTANTS[0x27387], "-3");
 });
