@@ -63,7 +63,9 @@ export async function searchManual(
         args, { timeout: 15_000, maxBuffer: 256 * 1024 });
       return JSON.parse(stdout) as ManualSearchResult;
     };
-    if (!operation || database === summary || !existsSync(summary)) return await lookup(database);
+    // PDF 完整库存在时也合并摘要库：摘要包含为计算器代理整理的中文步骤（如模式切换、
+    // 矩阵录入），只在缺摘要库或直接用摘要库时退化为单库查询。
+    if (database === summary || !existsSync(summary)) return await lookup(database);
     const [recipes, reference] = await Promise.all([lookup(summary), lookup(database)]);
     return {
       mode: recipes.mode === 'hybrid' || reference.mode === 'hybrid' ? 'hybrid' : 'keyword',
@@ -77,10 +79,15 @@ export async function searchManual(
 
 const ROUTE_PROMPT = [
   '仅判断当前 HP 50g 请求的意图，回复一个词 manual 或 calculator。',
-  'manual 用于询问使用说明、按键方法、设置、故障排查、硬件操作、功能含义或请解释一个流程。',
-  '询问「如何更换记忆电池」「怎么输入定积分」「求导命令在哪里」都属于 manual。',
-  '只有用户明确请求你实际操控模拟器、执行按键、算出结果、绘图或读取当前机器时才回复 calculator。',
-  '例如「计算 12 × 34」「在计算器上为我画正弦曲线」属于 calculator。意图不明时回复 manual。',
+  'manual：询问使用方法、按键说明、操作步骤、设置方法、原理、故障排查或硬件说明。',
+  '例如「如何切换到 ALG 模式」「怎么输入定积分」「如何更换记忆电池」都属于 manual。',
+  'calculator：明确要求你操作模拟器或改变计算器状态，包括执行按键、计算、绘图、读取机器，',
+  '以及把模式/进制/角度/精确模式设置为某值、清空栈、输入变量等动作。',
+  '例如「计算 12 × 34」「在计算器上画正弦曲线」「帮我将计算器设置为 ALG 模式」',
+  '「把角度改成弧度」「清空计算器栈」都属于 calculator。',
+  '区分关键：以“如何/怎么/是什么/为什么/在哪里/请解释”询问知识或步骤的归 manual；',
+  '以“帮我/请/把……设为/切换到/清空/执行/计算……”提出实际动作或状态修改的归 calculator。',
+  '意图不明或既像提问又像动作时，只有明确要求你实际执行才回复 calculator，否则回复 manual。',
 ].join('\n');
 
 const MANUAL_PROMPT = [
