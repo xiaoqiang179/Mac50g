@@ -7640,3 +7640,14 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   步骤仍排各自查询首位；SQLite 完整性检查通过。
 - `pnpm --dir tools test`（shared 18、mcp 10、agent 34、web 4）、`pnpm --dir tools build`、
   Python 7 项测试与 `git diff --check` 通过。
+
+## 2026-12-16 — 记录 0231 — AI 页面渲染 Markdown 答复
+
+- 前端引入 `markdown-it@14.3.4`（关闭原始 HTML，开启 linkify 与单换行），新增
+  `src/markdown.ts`、`src/components/MarkdownContent.vue`；`App.vue` 的助手正文（流式
+  answer 事件与最终 `msg.text` 回退）改用 Markdown 渲染，用户消息仍按纯文本显示。
+- 增加 `.markdown-content` 样式（标题、列表、行内代码、代码块、引用、表格、链接、分隔线），
+  宽表格横向滚动；更新测试配置、web 说明与 `pnpm-lock.yaml`。
+- 新增 4 项渲染测试（标题/强调/列表/代码/表格、原始 HTML 转义、单换行与未闭合代码块、
+  javascript 链接拦截）；`pnpm --dir tools --filter @mac50g/web test` 8 项、typecheck、
+  build 与全套 `pnpm --dir tools test`（shared 18、mcp 10、agent 34、web 8）通过。

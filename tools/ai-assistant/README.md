@@ -65,6 +65,7 @@ python3 tools/ai-assistant/knowledge-base/build-pdf.py reference/hp50g-users-gui
 - 询问按键用法、硬件维护或设置时，助手直接查询 SQLite 手册并附来源页码，这条路径无需启动模拟器；
 - 以可展开的「工具卡片」逐步展示 `press_keys` / `read_display_text` /
   `read_stack` 等工具调用与结果；
+- 助手答复按 Markdown 渲染（标题、列表、代码块、表格等），禁用模型输出的原始 HTML；
 - 最终答案附带屏幕文字与栈层解码，并显示 `已由计算器验证` 标记；
 - 供应商/模型/API Key/Base URL 可在界面内覆盖。
 - 每次对话的路由、模型输入输出、思考、工具调用与结果持久化为 JSONL（默认在
@@ -93,8 +94,10 @@ web/src/
     ToolCallCard.vue       # 工具调用卡片
   lib/utils.ts             # cn() 工具
   stream.ts                # SSE 客户端
+  markdown.ts              # Markdown 渲染（markdown-it，关闭原始 HTML）
   tool-summary.ts          # 工具调用结果摘要
   types.ts                 # 前后端共享事件/状态类型
+  components/MarkdownContent.vue  # 助手 Markdown 答复组件
 ```
 
 > 组件源码由 `ai-elements-vue` 与 shadcn-vue 官方 registry 落盘生成，属于可定制的
