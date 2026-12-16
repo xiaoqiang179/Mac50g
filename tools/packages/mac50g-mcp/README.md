@@ -1,10 +1,10 @@
 # mac50g-mcp
 
-把 Mac50g 宿主暴露在 0600 Unix domain socket 上的 8 个 JSON-RPC 2.0 白名单工具，
+把 Mac50g 宿主暴露在 0600 Unix domain socket 上的 9 个 JSON-RPC 2.0 白名单工具，
 以 MCP server 形式经 stdio 暴露给任意 MCP 客户端。
 
 工具：`get_capabilities` / `get_status` / `press_keys` / `hold_key` / `read_display` /
-`read_display_text` / `read_stack` / `cancel`。
+`read_display_text` / `read_stack` / `read_printer` / `cancel`。
 
 ## 构建与测试
 

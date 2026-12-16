@@ -21,6 +21,7 @@ export const getStatusSchema = emptySchema;
 export const readDisplaySchema = emptySchema;
 export const readDisplayTextSchema = emptySchema;
 export const cancelSchema = emptySchema;
+export const readPrinterSchema = emptySchema;
 
 export const pressKeysSchema = z.object({
   keys: z
@@ -133,6 +134,13 @@ const TOOLS: ToolSpec[] = [
     description: "释放 AI 按下但尚未释放的按键，取消进行中的按键序列。",
     schema: cancelSchema,
   },
+  {
+    name: "read_printer",
+    description:
+      "读取 HP 82240B 打印机纸带当前的文本内容。HP 50g 执行打印命令后可用它确认实际打印了哪些行。" +
+      "不接受参数，返回 available、bytes、lineCount、graphicsLineCount 与 text。",
+    schema: readPrinterSchema,
+  },
 ];
 
 // 把 MCP 工具参数映射为宿主 JSON-RPC 调用并返回宿主结果。纯逻辑、可独立测试。
@@ -164,6 +172,8 @@ export async function handleTool(
       return client.request("read_display_text");
     case "read_stack":
       return client.request("read_stack", { level: args.level });
+    case "read_printer":
+      return client.request("read_printer");
     case "cancel":
       return client.request("cancel");
     default:

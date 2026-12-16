@@ -7742,3 +7742,22 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   摘要库（27 份文档、300 个片段）；离线关键词/混合检索及 operation 查询都将该步骤排在首位。
 - 新增路由提示词与手册合并查询回归测试；全套 `pnpm --dir tools test`（shared 21、mcp 10、
   agent 42、web 8）、`pnpm --dir tools build`、Python 7 项测试通过。
+
+## 2026-12-17 — 记录 0240 — 让 AI 触发打印并读回 HP 82240B 纸带
+
+- 调查“打印全部的内容到打印机”日志：该请求路由为 manual，且知识库没有任何打印章节，
+  只回复无法给出步骤。给 `ROUTE_PROMPT` 增加“打印屏幕/栈/对象到 HP 82240B 打印机”的
+  calculator 示例；系统提示补充打印流程。
+- 新增宿主 JSON-RPC 白名单工具 `read_printer`：通过 control query mailbox 在 worker
+  空闲点处理 `printerPipeline`（不能 `queue.sync`，否则与持续运行的核心死锁），用
+  `HP82240PaperTextDecoder` 解码纸带，返回 available/bytes/lineCount/graphicsLineCount/text。
+  MCP 工具、get_capabilities 的 tools、Web 工具摘要同步扩展为 9 个工具。
+- 新增 `hp50g-ch28-printing.md`：Print display 菜单路径（APPS→2→3）与 RPN 下用 ALPHA
+  输入 PRST 打印全部栈对象，并说明 read_printer 的整卷语义和图形行 text 为空。重建
+  `hp50g.sqlite`（28 份文档、305 个片段），关键词检索“打印全部的内容到打印机”首位为
+  打印章节。
+- 隔离真实 ROM 验证：APPS→2→3 Print display 后 `read_printer` 的 bytes 0→1350、
+  lineCount 10、graphicsLineCount 10；切 RPN 后 ALPHA 输入 PRST 打印栈文本，bytes 增至
+  1439，text 出现 `1: 34`、`2: 12` 等行。
+- 测试：`swift test --disable-sandbox` 全量通过；`pnpm --dir tools test`（shared 21、
+  mcp 11、agent 42、web 9）与 build、Python 7 项通过。

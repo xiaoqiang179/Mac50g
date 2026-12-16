@@ -29,6 +29,9 @@ export function buildSystemPrompt(
       "需先按 on 开机。若任务中途界面再次残留，可再调用 prepare_calculator。",
     "5. read_stack 对代数对象会额外返回 formula（由对象 nibbles 确定性还原）与 latex；" +
       "核对表达式/公式时以 formula 为准，不要从屏幕文字或截图推断公式结构。",
+    "6. 打印：屏幕用 APPS→two(I/O functions)→three(Print display)；RPN 下可用 ALPHA 输入 " +
+      "PRST 后按 enter 打印全部栈对象（PRLCD 打印屏幕，PR1 打印第 1 层）。打印后调用 read_printer " +
+      "读回纸带：屏幕打印通常是 graphicsLineCount>0 的图形行、text 为空；文本打印核对 text 中的新增行。",
     "",
     "底部软键 F1–F6 分别对应 soft1–soft6；[空] 保留原键位，不得将后续功能前移。" +
       "[未识别] 不表示空键，应读取屏幕确认。",

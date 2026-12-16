@@ -456,6 +456,10 @@ final class EmulatorSession {
         worker.readStackLevel(level, capacity: capacity)
     }
 
+    nonisolated func copyPrinterRawDataForControl() -> Data? {
+        worker.copyPrinterRawDataViaControlQuery()
+    }
+
     private func applyLegacyPatch(at url: URL, to nibbles: inout [UInt8]) {
         guard let data = try? Data(contentsOf: url),
               let text = String(data: data, encoding: .utf8)
@@ -1274,6 +1278,13 @@ private final class Emu48Worker: @unchecked Sendable {
         performControlQuery {
             var depth: UInt32 = 0
             return (hpemu48_legacy_rpl_depth(&depth), depth)
+        }
+    }
+
+    func copyPrinterRawDataViaControlQuery() -> Data? {
+        performControlQuery {
+            self.processPrinterPipeline()
+            return self.printerPipeline?.copyRawData()
         }
     }
 

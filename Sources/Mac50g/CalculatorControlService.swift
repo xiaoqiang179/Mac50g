@@ -86,6 +86,8 @@ protocol CalculatorControlHost: AnyObject {
         _ level: UInt32,
         capacity: Int
     ) -> (HPEmu48LegacyStatus, [UInt8])
+    /// 读取 HP 82240B 当前纸带的原始协议字节；nil 表示打印机管线尚不可用。
+    func copyPrinterRawDataForControl() -> Data?
     /// 注入一次按键 tap。`holdMilliseconds` 为计算器时间毫秒（倍速无关：
     /// 1× 下等于墙钟毫秒；N× 下墙钟按住时长按 1/N 折算，避免高倍速把短按
     /// 放大成过长按住触发过量重复键）。
@@ -227,6 +229,7 @@ final class CalculatorControlHandler {
         case "read_display": return readDisplay()
         case "read_display_text": return readDisplayText()
         case "read_stack": return try readStack(params)
+        case "read_printer": return readPrinter()
         case "cancel":
             heldKeys.removeAll()
             host.cancelKeyboardInput()
@@ -245,7 +248,7 @@ final class CalculatorControlHandler {
             "keys": .array(keyNameList.map { .string($0) }),
             "tools": .array([
                 "get_capabilities", "get_status", "press_keys", "hold_key",
-                "read_display", "read_display_text", "read_stack", "cancel"
+                "read_display", "read_display_text", "read_stack", "read_printer", "cancel"
             ].map { .string($0) })
         ])
     }
@@ -369,6 +372,20 @@ final class CalculatorControlHandler {
             result["pngBase64"] = .string(png.base64EncodedString())
         }
         return .object(result)
+    }
+
+    private func readPrinter() -> ControlJSONValue {
+        guard let rawData = host.copyPrinterRawDataForControl() else {
+            return .object(["available": .bool(false)])
+        }
+        let lines = HP82240PaperTextDecoder.decode(rawData)
+        return .object([
+            "available": .bool(true),
+            "bytes": .number(Double(rawData.count)),
+            "lineCount": .number(Double(lines.count)),
+            "graphicsLineCount": .number(Double(lines.filter(\.containsGraphics).count)),
+            "text": .string(lines.map(\.text).joined(separator: "\n")),
+        ])
     }
 
     private func readDisplayText() -> ControlJSONValue {
