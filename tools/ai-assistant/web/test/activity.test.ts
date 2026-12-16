@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { applyActivityEvent, finishActivity } from '../src/activity.js'
+import { toolDetail, toolTitle } from '../src/tool-summary.js'
 import type { ActivityEntry } from '../src/types.js'
 
 test('思考、工具、正文按到达顺序保留，迟到结果只更新原工具', () => {
@@ -30,4 +31,14 @@ test('模型轮次与结束封存思考，空增量不生成条目', () => {
   finishActivity(entries)
   assert.equal(entries.length, 2)
   assert.ok(entries.every(e => e.type === 'reasoning' && !e.streaming))
+})
+
+test('read_printer 工具摘要显示纸带字节与文本', () => {
+  assert.equal(toolTitle('read_printer'), '读取打印机纸带')
+  const detail = toolDetail('read_printer', {}, {
+    available: true, bytes: 3, lineCount: 2, graphicsLineCount: 0, text: 'A\nB',
+  })
+  assert.match(detail, /字节 3 · 2 行 · 图形 0 行/)
+  assert.match(detail, /A\nB/)
+  assert.equal(toolDetail('read_printer', {}, { available: false }), '(打印机不可用)')
 })

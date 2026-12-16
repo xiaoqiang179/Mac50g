@@ -10,6 +10,7 @@ const TITLES: Record<string, string> = {
   read_display: '读取显示',
   read_display_text: '读取屏幕文字',
   read_stack: '读取栈',
+  read_printer: '读取打印机纸带',
   search_hp50g_manual: '查询 HP 50g 手册',
   cancel: '取消',
 }
@@ -50,6 +51,9 @@ export function toolDetail(name: string, args: Record<string, unknown>, result: 
       const text = typeof r['text'] === 'string' ? r['text'] : ''
       return text ? `${objectType}: ${text}` : `(未识别 ${objectType})`
     }
+    case 'read_printer':
+      if (!r['available']) return '(打印机不可用)'
+      return `字节 ${String(r['bytes'] ?? '-')} · ${String(r['lineCount'] ?? '-')} 行 · 图形 ${String(r['graphicsLineCount'] ?? '-')} 行\n${typeof r['text'] === 'string' && r['text'] ? r['text'] : '(无文本行)'}`
     case 'get_status':
       return [
         `ROM: ${r['romLoaded'] ? '已载入' : '未载入'}`,

@@ -106,6 +106,7 @@ test('路由提示词区分动作请求与用法询问', async () => {
   assert.match(system, /帮我将计算器设置为 ALG 模式/);
   assert.match(system, /如何切换到 ALG 模式/);
   assert.match(system, /把角度改成弧度/);
+  assert.match(system, /打印全部的内容到打印机/);
   assert.doesNotMatch(system, /manual 用于询问使用说明、按键方法、设置/);
 });
 

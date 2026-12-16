@@ -14,7 +14,7 @@
 
 硬约束：
 
-- 复用宿主侧已就绪的 8 个 JSON-RPC 白名单工具，**不改协议、不开放新权限**。
+- 复用宿主侧已就绪的 9 个 JSON-RPC 白名单工具，**不改协议、不开放新权限**。
 - 「由真实 HP 50g ROM 执行计算、结果可验证、不由模型代算后假装操作计算器」。
 - 代码进入本仓库 `tools/` 子项目；相对宿主 app 仍是独立外部进程，不参与 SwiftPM
   构建，不进入应用签名/公证范围。
@@ -25,7 +25,7 @@
 | 层 | 现状 |
 | --- | --- |
 | 宿主控制接口 | `Sources/Mac50g/CalculatorControlService.swift`：0600 Unix domain socket、换行分隔 JSON-RPC 2.0 |
-| 白名单工具 | `get_capabilities` / `get_status` / `press_keys` / `hold_key` / `read_display` / `read_display_text` / `read_stack` / `cancel` |
+| 白名单工具 | `get_capabilities` / `get_status` / `press_keys` / `hold_key` / `read_display` / `read_display_text` / `read_stack` / `read_printer` / `cancel` |
 | 读屏 | `read_display_text` 已走确定性字形匹配（Type 27 MiniFont + 主显示 FONT8），`method=glyph`，`averageConfidence=1` |
 | 键名 | `HP50gKey.rawValue` 51 键（见 `Sources/Mac50gHost/HP50gKey.swift`） |
 | 本地客户端 | `script/mac50g-control`（Python 3，仅标准库） |
@@ -46,7 +46,7 @@ mac50g-agent（TypeScript 独立进程：LLM 工具循环 + 验证回环）
         ↓ 作为 MCP 客户端（stdio 子进程）调用
 mac50g-mcp（TypeScript MCP server，stdio transport）
         ↓ 本机 JSON-RPC 2.0（0600 Unix domain socket）
-CalculatorControlService（Mac50g 宿主，8 个白名单工具）
+CalculatorControlService（Mac50g 宿主，9 个白名单工具）
         ↓
 EmulatorSession → worker → HP 50g ROM
 ```
@@ -111,6 +111,7 @@ tools/
 | `read_display` | 同名 | `{}` | available/width/height/pixelsBase64/textBitmap/pngBase64 |
 | `read_display_text` | 同名 | `{}` | available/text/method/averageConfidence |
 | `read_stack` | 同名 | `level: int(≥1)`(必填) | available/depth/level/nibbleCount/nibblesBase64，解码后另含 `objectType`/`text`（见 §7） |
+| `read_printer` | 同名 | `{}` | available/bytes/lineCount/graphicsLineCount/text（HP 82240B 当前纸带的文本行） |
 | `cancel` | 同名 | `{}` | ok |
 
 > `press_keys` 的 `holdMs` 为**计算器时间**毫秒（倍速无关，1× 下等于墙钟毫秒）；
@@ -172,7 +173,7 @@ tools/
   输出 `objectType` 与人类可读 `text`；List/Program 等未覆盖类型返回明确的「未识别」
   标记而非失败。复用阶段 5B 已迁移的 `RPL_ObjectSize`/`RPL_Pick` 边界，只读、不修改
   机器状态。
-- 结果以新增字段回填 `read_stack` 响应（`objectType` + `text`，可空），保持工具数 8
+- 结果以新增字段回填 `read_stack` 响应（`objectType` + `text`，可空），当前工具数 9
   且向后兼容；`script/mac50g-control` 同步展示解码结果。
 - 配单元测试与真实 ROM 栈解码验收。
 
@@ -196,7 +197,7 @@ tools/
 
 ## 9. 验收标准（POC 级）
 
-1. `mac50g-mcp` 能在 stdio 下被 Claude Desktop / Cursor 识别到 8 个工具；schema 合法。
+1. `mac50g-mcp` 能在 stdio 下被 Claude Desktop / Cursor 识别到 9 个工具；schema 合法。
 2. 外部进程经 socket 驱动一次**代表性四则/函数计算**，读到真实 LCD dump 与读回结果。
 3. `mac50g-agent` 对同一意图给出「按键序列 + 屏幕证据 + verified 读回值」，且读回值与
    真实 ROM 输出一致；`read_stack` 解码值可确定性核对。

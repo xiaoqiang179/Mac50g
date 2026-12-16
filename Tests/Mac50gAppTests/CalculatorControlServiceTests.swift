@@ -14,6 +14,7 @@ private final class FakeControlHost: CalculatorControlHost {
     var depth: UInt32 = 0
     var stackStatus = HPEmu48LegacyStatusOK
     var stackLevels: [UInt32: [UInt8]] = [:]
+    var printerRawData: Data?
     private(set) var tappedKeys: [(HP50gKey, UInt64)] = []
     private(set) var cancelCount = 0
 
@@ -29,6 +30,7 @@ private final class FakeControlHost: CalculatorControlHost {
     ) -> (HPEmu48LegacyStatus, [UInt8]) {
         (stackStatus, stackLevels[level] ?? [])
     }
+    func copyPrinterRawDataForControl() -> Data? { printerRawData }
     func enqueueKeyTap(_ key: HP50gKey, holdMilliseconds: UInt64) -> UInt64 {
         tappedKeys.append((key, holdMilliseconds))
         return UInt64(tappedKeys.count)
@@ -117,7 +119,7 @@ struct CalculatorControlServiceTests {
             Issue.record("keys must be an array")
         }
         if case .array(let tools)? = object["tools"] {
-            #expect(tools.count == 8)
+            #expect(tools.count == 9)
         } else {
             Issue.record("tools must be an array")
         }
@@ -540,6 +542,31 @@ struct CalculatorControlServiceTests {
         host.pixels = nil
         let handler = CalculatorControlHandler(host: host)
         let response = handler.handle(request(method: "read_display_text"))
+
+        let object = objectValue(response.result ?? .null)
+        #expect(object["available"] == .bool(false))
+    }
+
+    @Test func readPrinterDecodesPaperText() {
+        let host = FakeControlHost()
+        host.printerRawData = Data([0x41, 0x04, 0x42])
+        let handler = CalculatorControlHandler(host: host)
+        let response = handler.handle(request(method: "read_printer"))
+
+        #expect(response.error == nil)
+        let object = objectValue(response.result ?? .null)
+        #expect(object["available"] == .bool(true))
+        #expect(object["text"] == .string("A\nB"))
+        #expect(object["bytes"] == .number(3))
+        #expect(object["lineCount"] == .number(2))
+        #expect(object["graphicsLineCount"] == .number(0))
+    }
+
+    @Test func readPrinterUnavailableWithoutPrinterData() {
+        let host = FakeControlHost()
+        host.printerRawData = nil
+        let handler = CalculatorControlHandler(host: host)
+        let response = handler.handle(request(method: "read_printer"))
 
         let object = objectValue(response.result ?? .null)
         #expect(object["available"] == .bool(false))

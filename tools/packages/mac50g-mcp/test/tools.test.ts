@@ -13,6 +13,7 @@ import {
   readDisplaySchema,
   readDisplayTextSchema,
   readStackSchema,
+  readPrinterSchema,
   registerTools,
   type ControlClient,
 } from "../src/tools.js";
@@ -83,6 +84,7 @@ test("全部工具 schema 可解析最小参数", () => {
     readDisplaySchema,
     readDisplayTextSchema,
     readStackSchema,
+    readPrinterSchema,
     cancelSchema,
   ];
   for (const schema of schemas) {
@@ -145,12 +147,20 @@ test("handleTool 映射 read_stack 与 cancel", async () => {
   assert.deepEqual(cancel, { ok: true });
 });
 
+test("handleTool 映射 read_printer", async () => {
+  const client = new FakeClient();
+  client.responses["read_printer"] = { available: true, text: "12", bytes: 2 };
+  const result = await handleTool(client, "read_printer", {});
+  assert.equal(client.calls[0].method, "read_printer");
+  assert.deepEqual(result, { available: true, text: "12", bytes: 2 });
+});
+
 test("handleTool 对未知工具抛错", async () => {
   const client = new FakeClient();
   await assert.rejects(handleTool(client, "nope", {}), /unknown tool nope/);
 });
 
-test("registerTools 注册 8 个工具不抛错", () => {
+test("registerTools 注册 9 个工具不抛错", () => {
   const server = new McpServer({ name: "test", version: "0.0.0" });
   const client = new FakeClient();
   assert.doesNotThrow(() => registerTools(server, client));
