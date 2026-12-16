@@ -145,7 +145,6 @@ done
 pnpm --dir "$AI_RUNTIME" --filter '@mac50g/agent...' --filter '@mac50g/mcp...' \
     install --prod --frozen-lockfile --store-dir "$PNPM_STORE"
 ditto "$BUILD_TOOLS/ai-assistant/web/dist" "$AI_RUNTIME/ai-assistant/web/dist"
-ditto "$BUILD_TOOLS/ai-assistant/skills" "$AI_RUNTIME/ai-assistant/skills"
 mkdir -p "$AI_RUNTIME/ai-assistant/knowledge-base"
 cp "$BUILD_TOOLS/ai-assistant/knowledge-base/hp50g.sqlite" "$AI_RUNTIME/ai-assistant/knowledge-base/"
 cp "$BUILD_TOOLS/ai-assistant/knowledge-base/build-pdf.py" "$AI_RUNTIME/ai-assistant/knowledge-base/"
@@ -286,7 +285,6 @@ codesign --verify --deep --strict --verbose=2 "$MOUNT_POINT/$APP_NAME.app"
 MOUNTED_AI="$MOUNT_POINT/$APP_NAME.app/Contents/Resources/AIAgent"
 [[ -f "$MOUNTED_AI/mac50g-web/dist/index.html" ]] || fail "应用缺少 AI 助手网页"
 [[ -f "$MOUNTED_AI/mac50g-mcp/dist/src/index.js" ]] || fail "应用缺少 MCP 服务"
-[[ -d "$MOUNTED_AI/ai-assistant/skills" ]] || fail "应用缺少 AI 助手章节技能"
 cmp -s "$BUILD_TOOLS/ai-assistant/knowledge-base/hp50g.sqlite" \
     "$MOUNTED_AI/ai-assistant/knowledge-base/hp50g.sqlite" || fail "应用缺少同版本的 HP 50g 手册知识库"
 [[ -f "$MOUNTED_AI/ai-assistant/knowledge-base/build-pdf.py" ]] || fail "应用缺少手册查询脚本"

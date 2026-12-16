@@ -7548,3 +7548,19 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - 离线关键词与 Ollama 在线混合检索均将三条已验证的 ALG 步骤排在相应摘要查询首位。
   首次自由按键试跑虽从 SQLite 召回了微积分菜单，也在选择模式时耗尽迭代。本记录的执行
   证据来自确定性的矩阵按键与真实 LCD/栈读取。
+
+## 2026-12-16 — 记录 0223 — 移除旧 Markdown 技能调用工具
+
+- 在绘图、求导和解方程的步骤均已通过真实 ROM 验证且能从 SQLite 命中后，移除
+  `list_hp50g_skills` 和 `load_hp50g_skill` 的注册、执行和系统提示，删除 `src/skills.ts`
+  及其测试。计算器可按需补查 `search_hp50g_manual`。Markdown 保留为 SQLite 的构建输入，
+  DMG 只携带查询脚本与摘要库。
+- `assistant.ts` 直接定位 `knowledge-base`，保留 `skillsDir` 与 `MAC50G_SKILLS_DIR`
+  的旧配置兼容。清理章节 Markdown 中已失效的“加载技能/总索引”指引，更新维护索引与
+  助手说明，并用本机 Ollama 重建 `hp50g.sqlite`（27 份文档、295 个片段）。
+- 更新操作路由测试，精确断言模型侧计算工具列表包含按键与手册搜索，且系统提示不再出现
+  已移除工具；手册说明路径保持独立，无需连接模拟器。
+- `pnpm --dir tools test` 全部通过（web 4、shared 16、agent 26、MCP 10），Python
+  7 项测试通过，SQLite 完整性与 27 份文档/295 个片段核对通过；离线关键词和本机 Ollama
+  混合检索都将画正弦、求导、解方程三条已验证步骤排在对应查询首位。
+  `bash -n script/package_dmg.sh`、`git diff --check` 与 `codegraph sync .` 通过。

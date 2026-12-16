@@ -1,20 +1,19 @@
 ---
 name: hp50g-user-guide
-description: "HP 50g 使用技能总索引。使用计算器前先加载本篇，了解 RPN 规则、7 个控制工具与 27 章分技能目录，再按需加载对应章节技能，避免一次载入过多内容。"
-whenToUse: "任何 HP 50g 计算任务开始前，先读取总览；以及需要找到哪个章节技能应对当前问题时"
+description: "HP 50g 章节文档维护总索引。列出 RPN 规则、控制计算器工具与 27 章文档目录，供维护手册资料时参考。"
+whenToUse: "维护 tools/ai-assistant/skills/ 章节 Markdown 或核对章节主题时"
 ---
-# HP 50g 使用技能总索引
+# HP 50g 手册维护总索引
 
-本篇是 Mac50g 内置 HP 50g 计算器代理的**总索引/总览**。每当要使用计算器完成任务时，
-**先加载本篇**，从中了解 RPN 输入规则、控制计算器的工具，以及按章节组织的分技能目录，
-**再按需加载对应章节技能**，不要把所有章节一次性载入——这正是防止上下文过大的方式。
+本篇是 Mac50g 的 HP 50g 章节 Markdown 维护索引。运行时助手通过 SQLite 检索
+（`search_hp50g_manual` 或计算器操作前自动检索）获取章节摘要，不再整体加载这些 Markdown。
+`build.mjs` 以 `hp50g-chNN-*.md` 为输入重建 `hp50g.sqlite`。
 
-## 如何消费这些技能
+## 如何维护章节资料
 
-1. 任务开始时调用 `get_status` 了解计算器运行状态；`shutdown=true` 表示已关机，需先按 `on` 开机。
-2. 调用 `list_hp50g_skills` 查看可用技能目录（本节技能与 27 章分技能）。
-3. 根据任务匹配章节，用 `load_hp50g_skill` 只加载**当前需要的那一章**正文，读完按提示操作。
-4. 完成或切换任务时，可再次加载其它章节；每次只保留所需章节，避免上下文膨胀。
+1. 修改 `tools/ai-assistant/skills/hp50g-chNN-*.md` 章节正文；总索引不进入 SQLite。
+2. 运行 `node tools/ai-assistant/knowledge-base/build.mjs`（需本机 Ollama 与 `qwen3-embedding:0.6b`）重建 `hp50g.sqlite`。
+3. 新增或删除章节后，同步本页目录与 `tools/ai-assistant/README.md` 的说明。
 
 ## 控制计算器的工具
 
@@ -51,11 +50,11 @@ HP 50g 使用 RPN（逆波兰）输入：先输入操作数，再输入运算符
 - 异常恢复：开始新计算先按一次 `on` 取消残留输入/菜单回到主界面；读屏空白/黑屏/陌生界面时
   先按一次 `on` 再读屏确认，仍异常再按一次，不要反复猜测。
 
-## 章节技能目录
+## 章节文档目录
 
-每章一个技能，正文为该章节的操作要点、关键菜单/按键与实操路径。根据当前任务只加载对应一章：
+每章一个 Markdown 文档，正文为该章节的操作要点、关键菜单/按键与实操路径：
 
-| 章 | 主题 | 技能名 |
+| 章 | 主题 | 文档名 |
 | --- | --- | --- |
 | 1 | Getting started | `hp50g-ch01-getting-started` |
 | 2 | Introducing the calculator | `hp50g-ch02-introducing-calculator` |
@@ -85,9 +84,9 @@ HP 50g 使用 RPN（逆波兰）输入：先输入操作数，再输入运算符
 | 26 | Managing memory | `hp50g-ch26-memory-management` |
 | 27 | The Equation Library | `hp50g-ch27-equation-library` |
 
-## 使用建议
+## 主题索引
 
-- 普通四则/函数：加载 `hp50g-ch03-real-numbers`。
+- 普通四则/函数：`hp50g-ch03-real-numbers`。
 - 输入并操作表达式（方程书写器）：`hp50g-ch05-algebraic-arithmetic`。
 - 解方程/方程组：`hp50g-ch06-single-equations` 或 `hp50g-ch07-multiple-equations`。
 - 微积分/微分方程：`hp50g-ch13-calculus`、`hp50g-ch16-differential-equations`。
@@ -95,4 +94,4 @@ HP 50g 使用 RPN（逆波兰）输入：先输入操作数，再输入运算符
 - 绘图：`hp50g-ch12-graphics`。
 - 编程/字符串/内存：`hp50g-ch21-user-rpl-programming`、`hp50g-ch23-character-strings`、`hp50g-ch26-memory-management`。
 
-加载后，先理解该章节的输入与运算方式，再按硬约束逐步 `press_keys`、`read_display_text` 验证，最后给出计算器读回的中文结论与按键序列。
+助手检索到章节片段后，先理解该章节的输入与运算方式，再按硬约束逐步 `press_keys`、`read_display_text` 验证，最后给出计算器读回的中文结论与按键序列。

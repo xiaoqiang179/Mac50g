@@ -14,7 +14,7 @@ whenToUse: "模型做组合、分布、期望等概率计算时"
 的上尾函数（NDIST、UTPN、UTPT、UTPC、UTPF），以及由这些函数反求**逆累积分布**（求 x 使 P(X<x)=p）。
 
 适用场景：数组合/排列个数、生成并复现随机数、按分布算概率、以及统计推断里由概率反推临界值。
-做这些练习前建议先读总索引 `hp50g-user-guide`，了解 RPN/ALG 与菜单、软键、CHOOSE 框基础。
+做这些练习前需了解 RPN/ALG 与菜单、软键、CHOOSE 框基础。
 
 ## MTH / PROBABILITY 子菜单
 
