@@ -31,6 +31,15 @@ whenToUse: "模型要解一个方程、求根或做数值求零点时"
 这几个函数给出的是**有理/多项式意义下的符号解**；若方程只是数值系数、或根本没闭式解，就改用
 下面的数值求解器。
 
+### 实操示例（ALG 用 SOLVEVX 解 X²−4＝0）
+
+在 `ALG` 主屏且 CAS 默认变量为 `X` 时，可以把左侧多项式作为 `SOLVEVX` 的参数，求其零点。
+
+1. 按住 `leftShift` 后按 `seven` 打开 `S.SLV MENU`，释放 Shift 并读屏。
+2. 第 1 项高亮时，按四次 `down` 选中第 5 项 `SOLVEVX`，按 `enter`，输入行应显示 `SOLVEVX(`。
+3. 依次按 `variable`、`power`、`two`、`subtract`、`four`，再按 `enter`。
+4. 真实 ROM 的 LCD 显示解集 `{X=−2 X=2}`，结果位于 level 1。若页面横向截断，结合 `read_stack` 或展开显示核对两根。
+
 ## 数值求解（NUM.SLV）
 
 按 `rightShift`+`seven` 弹出下拉菜单，常用项为：1. Solve equation…（单方程）、3. Solve poly…

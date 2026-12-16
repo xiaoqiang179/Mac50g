@@ -79,6 +79,18 @@ TYPE 默认是 Function。按 `@CHOOS` 弹下拉菜单，用 `up`/`down` 方向�
 
 ## 实操示例
 
+### 实操示例（ALG 绘制正弦曲线 y=SIN(X)）
+
+从 `RAD`、`ALG` 主屏开始。默认直角坐标和绘图窗口范围足够画出正弦图。
+
+1. 同时按住 `leftShift` 和 `soft1` 打开 `PLOT - FUNCTION`。空白列表应提示 `No Equ., Press ADD`。
+2. 根据软键标签按 `ADD`（默认 `soft2`），进入 Equation Writer。依次按 `sine`、`variable`，画面显示 `Y1(X)=SIN(X)`。
+3. 按 `enter` 回到函数列表，核对 `Y1(X)=SIN(X)`。按 `DRAW`（默认 `soft6`），读取真实 LCD。
+4. 成功画面包含坐标轴和上下交替的正弦曲线。底部出现 `ZOOM`、`TRACE`、`FCN`、`EDIT`、`CANCL`。
+   绘图结果留在图形屏时，通过 LCD 验证即可，栈可能仍为空。
+
+### RPN 图形追踪示例
+
 以 RPN 绘制 y=ln(x) 并读取其根为例。先 `get_status` 确认未关机，再按一次 `on` 回主界面，确认绘图类型为 Function。逐步（`soft?` 表示先 `read_display_text` 找出当前屏幕上持有某标签的软键，再按对应 `soft1`–`soft6`）：
 
 ```

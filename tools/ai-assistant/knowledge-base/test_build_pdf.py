@@ -66,6 +66,20 @@ class PdfKnowledgeBaseTests(unittest.TestCase):
             self.assertEqual(result['results'][0]['page'], 2)
             self.assertIn('CR2032', result['results'][0]['text'])
 
+    def test_retrieves_operation_steps_from_the_released_sqlite_offline(self):
+        cases = (
+            ('用 HP 50g 实际画正弦曲线 y=sin(X)', 'hp50g-ch12-', 'ALG 绘制正弦曲线'),
+            ('用 HP 50g 求 X^2 的导数', 'hp50g-ch13-', 'ALG 用 DERVX'),
+            ('用 HP 50g 解方程 X^2-4=0', 'hp50g-ch06-', 'ALG 用 SOLVEVX'),
+        )
+        path = Path(__file__).with_name('hp50g.sqlite')
+        with patch.object(build_pdf, 'ollama_endpoint', side_effect=ValueError('offline')):
+            for question, expected_source, step in cases:
+                with self.subTest(question=question):
+                    matches = build_pdf.search_manual(path, question, operation=True)['results'][:3]
+                    self.assertTrue(any(expected_source in row['source'] and step in row['text']
+                                        for row in matches), matches)
+
     def test_accumulation_and_resuming_visual_embedding(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)

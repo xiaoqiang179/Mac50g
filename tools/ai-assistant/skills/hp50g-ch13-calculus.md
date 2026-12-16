@@ -106,6 +106,15 @@ press_keys(["softN", ...])                                   # 以 read_display_
 read_stack(level=1)   # 预期 '3*X^2-8*X-11'
 ```
 
+## 实操示例（ALG 用 DERVX 对 X² 求导）
+
+在 `ALG` 主屏且 CAS 默认变量为 `X` 时，可直接在当前模式求导。
+
+1. 按住 `leftShift` 后按 `four` 打开 `CALC MENU`，释放 Shift 并读屏。
+2. 菜单首项 `DERIV. & INTEG.` 高亮时，按四次 `down` 移到第 5 项 `DERVX`，再按 `enter`。输入行应显示 `DERVX(`。
+3. 按 `variable`、`power`、`two` 输入 `X^2`，按 `enter` 求值。另一个带括号的表达式同样应先核对输入行。
+4. 真实 LCD 的结果为 `X·2`，与 `2*X` 等价。读取 level 1 时优先使用已解码的代数对象。
+
 ## 注意事项 / 常见坑
 - **无穷大**用 `„è`（0 键 Shift）；单侧极限靠给变量加 `+0`/`-0`，别漏。
 - 求导/积分对象必须用单引号括起（RPN），否则字母会被当数值或变量引用。
