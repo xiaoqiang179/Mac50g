@@ -1,4 +1,5 @@
 import type { ManualSearchResult } from './assistant.js'
+import { prepareCalculator } from './calculator-state.js'
 import { errorRecord, type ConversationLog } from './conversation-log.js'
 import type { MCPToolHandle } from './mcp-client.js'
 import type { AgentEvent } from './events.js'
@@ -92,6 +93,11 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
       },
     });
   }
+  llmTools.push({
+    name: 'prepare_calculator',
+    description: '一键规范化计算器状态：释放按住的按键、按 on 取消残留菜单/输入、清空栈，并返回屏幕文字、栈深度以及头栏中的模式(RPN/ALG)、角度、进制、精确/近似状态。开始新任务或界面残留时可先调用。',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  });
   const capabilities = await params.mcp.callTool('get_capabilities', {});
   const system = buildSystemPrompt(capabilities, llmTools, options.vision);
 
@@ -225,7 +231,9 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
       let result: unknown;
       let error: string | undefined;
       try {
-        if (call.name === 'search_hp50g_manual' && params.lookupManual) {
+        if (call.name === 'prepare_calculator') {
+          result = await prepareCalculator(params.mcp, options.settleMs);
+        } else if (call.name === 'search_hp50g_manual' && params.lookupManual) {
           const query = call.arguments.query;
           if (typeof query !== 'string' || !query.trim()) throw new Error('手册查询需要非空 query');
           result = await params.lookupManual(query);
