@@ -7495,3 +7495,17 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   列表中的路径。`script/package_dmg.sh` 现在使用构建目录的物理路径，并在缺少前端生产依赖
   许可时终止打包。
 - `bash -n` 和 `git diff --check` 通过。将以重新打包的 0.2.0 DMG 复核许可证与运行资源。
+
+## 2026-12-16 — 记录 0219 — 将 HP 50g 手册 SQLite 收入源码和应用资源
+
+- 在 `tools/ai-assistant/knowledge-base/` 纳入 `hp50g.sqlite` 和重建脚本 `build.mjs`。
+  以仓库的 27 个编号章节为输入，按 Markdown 小节提取 292 段原文，记录来源文件、行号和
+  章节 SHA-256。本机 Ollama 使用 Qwen3-Embedding-0.6B 的官方 Q8_0 权重，生成 1024 维
+  Float32 小端序向量。数据库记录模型摘要和切分版本，成功生成后原子替换目标文件。
+- 修改 `script/package_dmg.sh`，从源码归档复制 SQLite，挂载检查时逐字节比对。更新
+  `tools/ai-assistant/README.md` 和 `docs/RELEASING.md`，记录重建和发布方式。
+- SQLite 完整性及外键检查通过，逐条核对 27 个来源摘要、292 个原文片段和向量维度。
+  用同一模型抽查相交点、默认变量求导和矩阵解方程组，三项的相关小节均进入前三条。
+  `pnpm --dir tools test`、脚本语法检查及 `git diff --check` 通过。
+- 此切片交付项目资产及发布资源接线。现有助手仍从 Markdown 加载章节，后续再接入
+  向量查询工具。

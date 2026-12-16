@@ -6,8 +6,8 @@
 
 ## 本地验证制品
 
-打包需要 Node.js 和 pnpm。DMG 内含 AI 助手的网页、后端、MCP 服务和 HP 50g 章节技能，
-安装后使用 AI 助手时需单独安装 Node.js。
+打包需要 Node.js 和 pnpm。DMG 内含 AI 助手的网页、后端、MCP 服务、HP 50g 章节技能和
+仓库中的 `hp50g.sqlite` 手册知识库。安装后使用 AI 助手时需单独安装 Node.js。
 
 运行：
 
