@@ -25,6 +25,36 @@ node tools/ai-assistant/knowledge-base/build.mjs
 的 Q8_0 权重，并以 `qwen3-embedding:0.6b` 导入本机 Ollama。现有资产使用的权重 SHA-256 为
 `06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439`。
 
+### 从原版 PDF 构建详细知识库
+
+`knowledge-base/build-pdf.py` 使用 Python 3.11+ 和 Poppler，逐页提取原版 PDF 的文本层，
+渲染页面并将有助于看清屏幕标签的小图一起发给 [DeepSeek Flash](https://api-docs.deepseek.com/guides/vision/)。
+正文和视觉解读分开切片，均由本机 Ollama 的 `qwen3-embedding:0.6b` 生成向量。
+SQLite 记录 PDF 的 SHA-256、文件页码、可提取的印刷页码、视觉模型和每页用量。
+
+默认生成 `tools/ai-assistant/knowledge-base/local/manuals.sqlite`。该文件保存在项目目录内，
+用途为本地检索和复核，源手册及其全文派生库按 `reference/README.md` 的资源约定由 Git 忽略。
+可向同一文件追加不同 PDF。相同 SHA-256 代表同一份文档，重复执行会继续未完成的页。
+模型摘要或分块版本不同的向量应放入新的数据库，避免混合坐标空间。
+
+```bash
+# 提取原文，可在没有 Ollama 和 API Key 的环境运行。
+python3 tools/ai-assistant/knowledge-base/build-pdf.py reference/hp50g-users-guide-en.pdf --phase extract
+
+# 给整本手册的正文生成本地向量。
+python3 tools/ai-assistant/knowledge-base/build-pdf.py reference/hp50g-users-guide-en.pdf --phase text
+
+# 从 Mac50g 钥匙串取已保存的 DeepSeek 密钥，先核对代表性页面。
+python3 tools/ai-assistant/knowledge-base/build-pdf.py reference/hp50g-users-guide-en.pdf --phase vision --pages 30,70,450 --keychain
+
+# 续跑整本手册的视觉步骤。
+python3 tools/ai-assistant/knowledge-base/build-pdf.py reference/hp50g-users-guide-en.pdf --phase vision --keychain
+```
+
+也可通过 `DEEPSEEK_API_KEY` 提供密钥。`--pages` 使用 PDF 中从 1 开始的物理页码，
+支持 `30,70,450-455`。`--jobs` 控制视觉请求并发，默认为 3。`--db` 可指定 SQLite 路径。
+视觉响应先保存到 SQLite，再生成视觉向量，向量阶段失败后可复用该页已保存的响应。
+
 ## 功能
 
 - 对话式输入计算意图，AI 通过按键驱动真实 HP 50g ROM 计算；

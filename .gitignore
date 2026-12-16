@@ -14,6 +14,8 @@ DerivedData/
 
 # Local HP calculator manuals downloaded from the hpcalc official literature archive.
 /reference/*.pdf
+/tools/ai-assistant/knowledge-base/local/
+/tools/ai-assistant/knowledge-base/__pycache__/
 
 /sd/
 
