@@ -5,6 +5,7 @@ import {
   RPL_BUILTIN_COMMANDS,
   RPL_LIBRARY_COMMANDS,
   RPL_ROM_CONSTANTS,
+  RPL_ROM_SYMBOL_CONSTANTS,
   decodeRPLObject,
   decodeStackNibbles,
   nibblesFromBase64,
@@ -93,6 +94,23 @@ test("解码四参数 'Σ'(求和)", () => {
   assert.equal(result.latex, "\\sum_{X=1}^{2} X");
 });
 
+test("解码真实 ROM 的定积分被积函数（二元 + 后接 / 不吞左侧节点）", () => {
+  const result = decodeStackNibbles(
+    "CAsKAgAIBA4CAAEACAUKDQMHAgcJAAoDBgsDBwIIBA4CAAEACAUMDwwJAwoNAwcCBwkACgMIDg0JAwYLAwcCCAQOAgABAAgFAgwDBwIHCQAKAwgFCwkDCQQPCQMLAgEDAA==",
+  );
+  assert.equal(result.error, undefined);
+  assert.equal(result.formula, "X^4*(1-X)^4/(1+X^2)");
+});
+
+test("解码真实 ROM 的定积分结果（π 为 ROM 符号常量）", () => {
+  const result = decodeStackNibbles(
+    "CAsKAgAODwMHAgcMCgkDCA4NCQMEAQYCAAgAAAAAAgIADA8MCQMODwMHAgkEDwkDBgcJCQMLAgEDAA==",
+  );
+  assert.equal(result.error, undefined);
+  assert.equal(result.formula, "-((7*π-22)/7)");
+  assert.equal(result.latex, "-\\frac{7 \\cdot \\pi - 22}{7}");
+});
+
 test("非代数对象返回 unsupported（整数 5 的实测 nibbles）", () => {
   const result = decodeRPLObject(hex("416207000050"));
   assert.equal(result.objectType, "unsupported");
@@ -134,4 +152,5 @@ test("命令表与常量表无重复键且元数合法", () => {
     assert.ok(info.arity >= 1, `${info.name} 元数非法`);
   }
   assert.equal(RPL_ROM_CONSTANTS[0x273c2], "2");
+  assert.equal(RPL_ROM_SYMBOL_CONSTANTS[0x39ac7], "π");
 });

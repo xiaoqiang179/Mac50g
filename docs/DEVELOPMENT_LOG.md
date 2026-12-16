@@ -7608,3 +7608,14 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - 保留手册检索说明，并声明检索片段中的旧“每次按键后读屏”提示以系统提示的分组按键
   策略为准；视觉模式的读屏指引同步改为每段序列后执行。
 - 新增提示词回归测试；`pnpm --dir tools --filter @mac50g/agent test`（33 项）通过。
+
+## 2026-12-16 — 记录 0228 — 修复含 π 代数表达式解码
+
+- 真实 ROM 定积分结果对象中的 `0x39AC7` 是 π 符号常量；新增
+  `RPL_ROM_SYMBOL_CONSTANTS`，该对象现解码为 `-((7*π-22)/7)`，LaTeX 输出 `\pi`。
+  在 `docs/HP50G_RPL_COMMAND_TABLE.md` 补充地址证据。
+- 移除代数解析器的可变元数消费逻辑：`AND`/`OR`/`XOR`/`+`/`*` 按入口表二元元数
+  从栈顶弹出操作数，修正真实被积函数对象里 `+` 后接 `/` 时 `+` 吞掉下层节点导致
+  `/` 缺少操作数的问题；被积函数现解码为 `X^4*(1-X)^4/(1+X^2)`。
+- 新增两项真实 nibbles 回归测试；`pnpm --dir tools test` 全部通过（shared 18、mcp 10、
+  agent 33、web 4）。
