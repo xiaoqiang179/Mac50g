@@ -440,3 +440,13 @@ test("操作提示词要求按模式选择 SQLite 步骤", () => {
   assert.ok(!prompt.includes("list_hp50g_skills"));
   assert.ok(!prompt.includes("load_hp50g_skill"));
 });
+
+test("buildSystemPrompt 允许合并无分支连续按键并分块读屏", () => {
+  const prompt = buildSystemPrompt({ keys: ["one"] }, [{ name: "search_hp50g_manual" }]);
+  assert.match(prompt, /可合并为一次 press_keys 调用/);
+  assert.match(prompt, /整段结束后再读屏核对/);
+  assert.match(prompt, /菜单跳转、模式切换、长度不确定的列表翻页或出错恢复时/);
+  assert.match(prompt, /系统提示的分组按键策略执行/);
+  assert.ok(!prompt.includes("不要一次注入过多按键"));
+  assert.ok(!prompt.includes("每次 press_keys 后都要读屏"));
+});
