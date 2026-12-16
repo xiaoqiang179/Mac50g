@@ -7651,3 +7651,14 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - 新增 4 项渲染测试（标题/强调/列表/代码/表格、原始 HTML 转义、单换行与未闭合代码块、
   javascript 链接拦截）；`pnpm --dir tools --filter @mac50g/web test` 8 项、typecheck、
   build 与全套 `pnpm --dir tools test`（shared 18、mcp 10、agent 34、web 8）通过。
+
+## 2026-12-16 — 记录 0232 — 向模型注入键位速查与常用菜单入口
+
+- 新增 `mac50g-agent/src/key-legend.ts`，依据 `docs/HP50G_KEY_FUNCTIONS.md` 整理 51 键的
+  主功能/左 Shift/右 Shift/ALPHA 速查与常用菜单入口（MTRW、EQW、MTH、CAT、CALC、ALG、
+  MATRICES、BASE、S.SLV、NUM.SLV 等），并注入系统提示，避免模型每次任务重新搜索键位。
+- 修正系统提示的 ALPHA 语义：`leftShift`/`rightShift` 是瞬时修饰键，用 `hold_key` 组合；
+  `alpha` 是自锁键，按一次切换字母输入，不应按 `rightShift+alpha` 当按住修饰键使用。
+- 补充状态检查与清理提示：`mode` 查看 RPN/ALG，头栏读取进制与 R=/R~，`rightShift+enter`
+  切换精确/近似，`rightShift+three` 进入 BASE 菜单，`rightShift+backspace`/`soft6` 清栈。
+- 新增键位速查回归断言；`pnpm --dir tools --filter @mac50g/agent test`（35 项）通过。

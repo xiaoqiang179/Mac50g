@@ -457,3 +457,15 @@ test("buildSystemPrompt 要求读回一致后及时结束", () => {
   assert.match(prompt, /立即给出最终答案/);
   assert.match(prompt, /不要重复完整计算或额外做数值验证/);
 });
+
+test("buildSystemPrompt 注入键位速查与常用菜单入口", () => {
+  const prompt = buildSystemPrompt({ keys: ["one"] }, []);
+  assert.match(prompt, /键位速查/);
+  assert.match(prompt, /MTRW（矩阵书写器）=leftShift\+quote/);
+  assert.match(prompt, /CAT（命令目录）=rightShift\+symbolic/);
+  assert.match(prompt, /ALG=rightShift\+four（不是命令目录）/);
+  assert.match(prompt, /subtract=− L:\(\)/);
+  assert.match(prompt, /alpha 是自锁键/);
+  assert.match(prompt, /rightShift\+backspace 是 CLEAR 清栈/);
+  assert.ok(!prompt.includes("ALPHA 输入用 rightShift/alpha 同理"));
+});

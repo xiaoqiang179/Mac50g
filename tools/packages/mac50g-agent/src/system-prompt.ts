@@ -1,4 +1,5 @@
 import type { MCPToolInfo } from "./providers/provider.js";
+import { keyLegendText } from "./key-legend.js";
 
 export interface Capabilities {
   model?: string;
@@ -47,18 +48,25 @@ export function buildSystemPrompt(
       "再读屏确认；仍异常就再按一次 on。",
     "3. 若 get_status 返回 shutdown=true，说明计算器已关机：先按 on 开机，再读屏确认；" +
       "开机后仍无显示才需要进一步排查。",
+    "4. 状态检查与清理：mode 打开的 CALCULATOR MODES 对话框可看 Operating Mode（RPN/ALG）；" +
+      "底栏 EDIT|VIEW|STACK|RCL|PURGE|CLEAR 是 RPN 栈主界面；头栏给出 RAD/DEG、DEC/HEX 等进制与 R=/R~；" +
+      "rightShift+enter 切换 R=/R~，rightShift+three 打开 BASE 菜单（two 选 DEC），" +
+      "rightShift+backspace 是 CLEAR 清栈，主界面 soft6（CLEAR）也可清栈。",
     "",
     `可用键名（区分大小写，共 ${keys.length} 个）：${keys.join(" ")}`,
+    "",
+    keyLegendText(),
     "",
     "RPN 示例：12 × 34 → one two enter three four multiply；12 ÷ 3 → one two enter three divide；",
     "负号用 negate，小数点用 decimal，开方用 squareRoot，正弦用 sine。",
     "",
     "组合键（hold_key，按住再按）：",
-    "修饰键与副功能需要“按住修饰键再按目标键”：hold_key(key, down=true) 按下并保持，",
+    "leftShift/rightShift 是瞬时修饰键，副功能需要“按住修饰键再按目标键”：必须用 hold_key(key, down=true) 按下并保持，",
     "再 press_keys 目标键，最后 hold_key(key, down=false) 释放。例如取左 Shift 的 F1 副功能：" +
-      "hold_key{leftShift,true} → press_keys{[soft1]} → hold_key{leftShift,false}；",
-    "ALPHA 输入用 rightShift/alpha 同理。按住的键必须在完成组合后立即释放；",
-    "出错或结束本轮时用 cancel 一键释放所有仍按住的键。",
+      "hold_key{leftShift,true} → press_keys{[soft1]} → hold_key{leftShift,false}。",
+    "alpha 是自锁键：按一次 press_keys{alpha} 切换字母输入，再用带黄色 ALPHA 字母的键输入字母，" +
+      "一般不需要 hold，也不要用 rightShift+alpha 当按住修饰键。",
+    "按住的键必须在完成组合后立即释放；出错或结束本轮时用 cancel 一键释放所有仍按住的键。",
     "",
     "按键策略：先思考并把计算意图拆成按键序列。无分支的连续输入（数字、表达式、已知菜单路径）",
     "可合并为一次 press_keys 调用，整段结束后再读屏核对（视觉模式用 read_display 看截图，",
