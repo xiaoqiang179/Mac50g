@@ -7698,3 +7698,12 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - `runAgent` 始终向模型暴露本地工具 `prepare_calculator`（不发给 MCP）；系统提示引导
   新任务开始前调用它规范化状态。隔离 ROM harness 验证 `rightShift`+`backspace` 可清空
   栈；新增 3 项单元测试，agent 测试 39 项通过。
+
+## 2026-12-16 — 记录 0236 — 实测并降低 press_keys 默认间隔
+
+- 用隔离应用实例（`CFFIXED_USER_HOME` 临时目录）向真实 ROM 连续注入 10 个相同按键做
+  间隔实测：80/70/60ms 各 3 次均完整输入；40/30/20ms 会丢失重复键（5 键只保留 2～3 键）。
+  60ms 是当前 `holdMs=60` 下实测可用下界，为保留余量将 MCP `press_keys` 默认
+  `intervalMs` 从 100ms 降为 80ms（10×10 矩阵约 478 键可省约 9.6 秒），并同步文档与测试。
+- 同一隔离实例中验证 `rightShift`+`backspace` 将栈深度从 3 清为 0，并确认头栏给出
+  `ALG`/`HEX`/`R=` 状态。MCP 10 项测试通过。

@@ -34,8 +34,8 @@ export const pressKeysSchema = z.object({
     .min(0)
     .max(5000)
     .optional()
-    .default(100)
-    .describe("键间隔墙钟毫秒，默认 100；相邻按键（含连续同键）之间都会等待，避免 ROM 漏键"),
+    .default(80)
+    .describe("键间隔墙钟毫秒，默认 80；相邻按键（含连续同键）之间都会等待，避免 ROM 漏键"),
   holdMs: z
     .number()
     .int()
@@ -94,7 +94,7 @@ const TOOLS: ToolSpec[] = [
     description:
       "向 HP 50g 注入按键序列。HP 50g 是 RPN 计算器；keys 为 HP50g 键名数组" +
       "（区分大小写，先调用 get_capabilities 获取）。intervalMs 为键间隔墙钟毫秒" +
-      "（默认 100），holdMs 为单键保持计算器毫秒（默认 60，倍速无关；" +
+      "（默认 80），holdMs 为单键保持计算器毫秒（默认 60，倍速无关；" +
       "高倍速下按住方向键等长按的量与 1× 一致）。",
     schema: pressKeysSchema,
   },
@@ -151,7 +151,7 @@ export async function handleTool(
         "press_keys",
         {
           keys: args.keys,
-          intervalMs: args.intervalMs ?? 100,
+          intervalMs: args.intervalMs ?? 80,
           holdMs: args.holdMs ?? 60,
         },
         PRESS_KEYS_TIMEOUT_MS,

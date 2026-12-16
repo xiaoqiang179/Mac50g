@@ -106,7 +106,7 @@ tools/
 | --- | --- | --- | --- |
 | `get_capabilities` | 同名 | `{}` | model/lcdWidth/lcdHeight/**keys 51 项**/tools |
 | `get_status` | 同名 | `{}` | romLoaded/shutdown/programCounter/cycles/stackDepth |
-| `press_keys` | 同名 | `keys: string[]`(必填)，`intervalMs`(0–5000,默认100)，`holdMs`(0–2000,默认60) | accepted/rejected |
+| `press_keys` | 同名 | `keys: string[]`(必填)，`intervalMs`(0–5000,默认80)，`holdMs`(0–2000,默认60) | accepted/rejected |
 | `hold_key` | 同名 | `key: string`(必填)，`down: bool`(必填) | accepted/key/down/held/heldKeys |
 | `read_display` | 同名 | `{}` | available/width/height/pixelsBase64/textBitmap/pngBase64 |
 | `read_display_text` | 同名 | `{}` | available/text/method/averageConfidence |
