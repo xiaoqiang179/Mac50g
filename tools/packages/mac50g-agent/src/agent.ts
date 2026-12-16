@@ -1,10 +1,12 @@
 import type { ManualSearchResult } from './assistant.js'
+import { errorRecord, type ConversationLog } from './conversation-log.js'
 import type { MCPToolHandle } from './mcp-client.js'
 import type { AgentEvent } from './events.js'
 import type {
   ContentPart,
   ConversationMessage,
   LLMProvider,
+  LLMResponse,
   MCPToolInfo,
 } from './providers/provider.js'
 import { enrichStackResult } from './stack-formula.js'
@@ -39,6 +41,8 @@ export interface AgentParams {
   options?: AgentOptions;
   onEvent?: (event: AgentEvent) => void;
   lookupManual?: (query: string) => Promise<ManualSearchResult>;
+  /** 可选的对话记录器；用于持久化模型输入输出与工具结果。 */
+  log?: ConversationLog;
 }
 
 // 文本模型无法理解截图，`read_display`（返回 pixels/png）只对多模态模型有意义。
@@ -67,6 +71,7 @@ export function readDisplayContent(result: unknown): ContentPart[] {
 // 前端，实现实时思考过程与答复的流式展示。
 export async function runAgent(params: AgentParams): Promise<AgentResult> {
   const onEvent = params.onEvent;
+  const log = params.log;
   const options = {
     maxIterations: params.options?.maxIterations ?? Number.POSITIVE_INFINITY,
     settleMs: params.options?.settleMs ?? 400,
@@ -101,32 +106,82 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
     const args = { query: params.intent };
     toolCallCount += 1;
     onEvent?.({ type: 'tool_start', id, name, args });
+    log?.write('tool_start', { phase: 'agent', id, name, args });
     try {
       const result = await params.lookupManual(params.intent);
+      log?.write('tool_result', { phase: 'agent', id, name, args, result });
       onEvent?.({ type: 'tool_result', id, name, args, result });
       if (result.results.length) {
         messages[0] = { role: 'user', content: `${params.intent}\n\nSQLite 操作手册片段\n${stringify(result.results)}` };
       }
     } catch (cause) {
       const error = cause instanceof Error ? cause.message : String(cause);
+      log?.write('tool_result', { phase: 'agent', id, name, args, error });
       onEvent?.({ type: 'tool_result', id, name, args, error });
     }
   }
+
+  log?.write('agent_setup', {
+    system,
+    tools: llmTools,
+    messages,
+    capabilities,
+    options: {
+      maxIterations: Number.isFinite(options.maxIterations) ? options.maxIterations : 'unlimited',
+      settleMs: options.settleMs,
+      thinking: options.thinking,
+      vision: options.vision,
+    },
+  });
 
   for (let iteration = 0; ; iteration++) {
     if (Number.isFinite(options.maxIterations) && iteration >= options.maxIterations) {
       throw new Error(`超过最大迭代次数（${options.maxIterations}）`);
     }
     onEvent?.({ type: 'status', message: '正在思考…' });
-    const response = await params.provider.complete({
-      system,
+    log?.write('model_request', {
+      phase: 'agent',
+      iteration,
       messages,
-      tools: llmTools,
       thinking: options.thinking,
-      callbacks: {
-        onReasoningDelta: (text) => onEvent?.({ type: 'reasoning_delta', text }),
-        onTextDelta: (text) => onEvent?.({ type: 'answer_delta', text }),
-      },
+    });
+    const modelStartedAt = Date.now();
+    let reasoning = '';
+    let streamedText = '';
+    let response: LLMResponse;
+    try {
+      response = await params.provider.complete({
+        system,
+        messages,
+        tools: llmTools,
+        thinking: options.thinking,
+        callbacks: {
+          onReasoningDelta: (text) => {
+            reasoning += text;
+            onEvent?.({ type: 'reasoning_delta', text });
+          },
+          onTextDelta: (text) => {
+            streamedText += text;
+            onEvent?.({ type: 'answer_delta', text });
+          },
+        },
+      });
+    } catch (error) {
+      log?.write('model_error', {
+        phase: 'agent',
+        iteration,
+        error: errorRecord(error),
+        durationMs: Date.now() - modelStartedAt,
+      });
+      throw error;
+    }
+    log?.write('model_response', {
+      phase: 'agent',
+      iteration,
+      response,
+      ...(reasoning ? { reasoning } : {}),
+      ...(streamedText ? { streamedText } : {}),
+      durationMs: Date.now() - modelStartedAt,
     });
 
     if (response.kind === 'final') {
@@ -134,6 +189,11 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
       const evidence = await readBack(params.mcp, options.settleMs, onEvent);
       onEvent?.({
         type: 'evidence',
+        displayText: evidence.displayText,
+        stack: evidence.stack,
+        verified: evidence.verified,
+      });
+      log?.write('evidence', {
         displayText: evidence.displayText,
         stack: evidence.stack,
         verified: evidence.verified,
@@ -152,6 +212,14 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
     for (const call of response.calls) {
       toolCallCount += 1;
       onEvent?.({ type: 'tool_start', id: call.id, name: call.name, args: call.arguments });
+      log?.write('tool_start', {
+        phase: 'agent',
+        iteration,
+        id: call.id,
+        name: call.name,
+        args: call.arguments,
+      });
+      const toolStartedAt = Date.now();
       // 单次工具调用失败不应中断整轮：把错误作为 tool_result 回喂给模型，让它
       // 在下一轮据错误纠正参数（例如模型给 read_display_text 误传了 level）。
       let result: unknown;
@@ -171,6 +239,15 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
       if (!error && call.name === 'read_stack') {
         result = enrichStackResult(result);
       }
+      log?.write('tool_result', {
+        phase: 'agent',
+        iteration,
+        id: call.id,
+        name: call.name,
+        args: call.arguments,
+        ...(error ? { error } : { result }),
+        durationMs: Date.now() - toolStartedAt,
+      });
       onEvent?.({ type: 'tool_result', id: call.id, name: call.name, args: call.arguments, result, error });
       const content: string | ContentPart[] = error
         ? `工具调用失败：${error}`

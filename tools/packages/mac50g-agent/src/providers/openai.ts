@@ -78,7 +78,7 @@ interface PendingToolCall {
 export class OpenAIProvider implements LLMProvider {
   constructor(
     private readonly client: OpenAI,
-    private readonly model: string,
+    readonly model: string,
     readonly name: string = "openai",
   ) {}
 

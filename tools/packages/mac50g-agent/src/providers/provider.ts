@@ -42,6 +42,8 @@ export interface LLMStreamCallbacks {
 
 export interface LLMProvider {
   readonly name: string;
+  /** 实际使用的模型名，可写入对话记录便于复盘。 */
+  readonly model?: string;
   complete(params: {
     system: string;
     messages: ConversationMessage[];

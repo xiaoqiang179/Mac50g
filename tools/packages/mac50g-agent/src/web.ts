@@ -3,6 +3,11 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { runAssistant } from './assistant.js';
+import {
+  flushConversationLog,
+  openConversationLogOrWarn,
+  type ConversationLog,
+} from './conversation-log.js';
 import type { AgentEvent } from './events.js';
 import { Mac50gMCPClient } from './mcp-client.js';
 import { createProvider, type ProviderName } from './providers/factory.js';
@@ -133,11 +138,24 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         args: [options.serverEntry],
         env: { MAC50G_CONTROL_SOCKET: options.socketPath },
       });
+      let log: ConversationLog | undefined;
       try {
         const provider = createProvider(body.provider as ProviderName, {
           apiKey: body.apiKey,
           model: body.model || undefined,
           baseURL: body.baseURL || undefined,
+        });
+        log = await openConversationLogOrWarn({
+          provider: provider.name,
+          ...(provider.model ? { model: provider.model } : {}),
+          ...(body.baseURL ? { baseURL: body.baseURL } : {}),
+          intent: body.intent,
+          options: {
+            settleMs: options.settleMs,
+            maxIterations: Number.isFinite(options.maxIterations) ? options.maxIterations : 'unlimited',
+            thinking: body.thinking === true,
+            vision: body.vision === true,
+          },
         });
         const result = await runAssistant({
           provider,
@@ -152,6 +170,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
             thinking: body.thinking,
             vision: body.vision,
           },
+          log,
           onEvent: (event: AgentEvent) => {
             if (!writeSSE(res, event)) {
               throw clientGone;
@@ -167,6 +186,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
           });
         }
       } finally {
+        await flushConversationLog(log);
         await mcp.close();
         res.end();
       }

@@ -7573,4 +7573,18 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - 新增回归测试：构造 120 轮工具调用确认省略 `maxIterations` 时可完成；原有显式上限
   抛错测试保留。更新 `mac50g-agent` 说明中的 CLI 默认行为。
 - `pnpm --dir tools test`（web 4、shared 16、agent 27、MCP 10）与 `git diff --check`
-  通过；`pnpm --dir tools build` 通过。
+ 通过；`pnpm --dir tools build` 通过。
+
+## 2026-12-16 — 记录 0225 — 持久化 AI 助手对话记录
+
+- 新增 `mac50g-agent/src/conversation-log.ts`：每次网页或 CLI 运行在
+  `~/Library/Application Support/com.sunyongqiang.Mac50g/ai-assistant/conversations/`
+  生成一个 JSONL 文件，可用 `MAC50G_AGENT_LOG_DIR` 覆盖；逐条记录 `run_start`、
+  路由与手册/计算器分支的模型请求/响应（含系统提示、工具定义、消息快照、思考与流式
+  正文）、模型错误、工具调用结果、`agent_setup`、读回证据和 `run_end`。API Key 不写入。
+- `runAssistant` 与 `runAgent` 接受可选记录器，网页 `/api/run` 与 CLI 在每次运行创建并
+  刷新记录；模型供应商公开实际模型名以写入 `run_start`。写入失败只告警，不中断助手。
+- 新增 5 项记录测试，覆盖 JSONL 顺序与刷新、目录环境变量覆盖、计算器完整轮次/思考/工具/
+  证据、手册检索与答复、检索失败错误记录。更新 `mac50g-agent` 与 AI 助手说明。
+- `pnpm --dir tools test` 全部通过（web 4、shared 16、agent 32、MCP 10），
+  `pnpm --dir tools build`、`git diff --check` 与 `codegraph sync .` 通过。
