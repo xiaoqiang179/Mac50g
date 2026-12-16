@@ -49,13 +49,20 @@ export const RPL_ROM_CONSTANTS: Readonly<Record<number, string>> = {
   0x27416: '9',
 };
 
+/**
+ * ROM 内的符号常量对象：在代数对象里同样以裸地址引用，不是命令入口表成员。
+ * 0x39AC7 来自真实 ROM 计算 `∫(0,1,X^4*(1-X)^4/(1+X^2),'X')` 返回的
+ * `-(7·π−22)/7` 对象；该地址在代数流中对应屏幕上的 π。
+ */
+export const RPL_ROM_SYMBOL_CONSTANTS: Readonly<Record<number, string>> = {
+  0x39ac7: 'π',
+};
+
 export interface RPLCommandInfo {
   /** 命令名，用于公式展示。 */
   name: string;
   /** 元数（取自命令入口表偏移 31）。 */
   arity: number;
-  /** 变元命令：可消费任意多个（≥arity）操作数，例如 RPL 的 `+`。 */
-  variadic?: boolean;
   /** 一元函数在公式里的写法，`#` 为操作数占位。 */
   latex?: string;
 }
@@ -67,13 +74,13 @@ export const RPL_BUILTIN_COMMANDS: Readonly<Record<number, RPLCommandInfo>> = {
   0x39f49: { name: '/', arity: 2 },
   0x3a097: { name: '^', arity: 2 },
   0x3a9b7: { name: 'EXP', arity: 1, latex: 'e^{#}' },
-  0x3ca07: { name: 'AND', arity: 2, variadic: true },
-  0x3ca8d: { name: 'OR', arity: 2, variadic: true },
-  0x3cb7a: { name: 'XOR', arity: 2, variadic: true },
+  0x3ca07: { name: 'AND', arity: 2 },
+  0x3ca8d: { name: 'OR', arity: 2 },
+  0x3cb7a: { name: 'XOR', arity: 2 },
   0x3d258: { name: '∂', arity: 2 },
-  0x39b58: { name: '+', arity: 2, variadic: true },
+  0x39b58: { name: '+', arity: 2 },
   0x39cfc: { name: '-', arity: 2 },
-  0x39de8: { name: '*', arity: 2, variadic: true },
+  0x39de8: { name: '*', arity: 2 },
   0x3cd21: { name: '≠', arity: 2 },
   0x3ce42: { name: '<', arity: 2 },
   0x3cee1: { name: '>', arity: 2 },
@@ -275,6 +282,10 @@ function parseObject(nibbles: Uint8Array, start: number): Parsed | string {
   if (constant !== undefined) {
     return { node: { kind: 'number', text: constant }, next: start + 5 };
   }
+  const symbolConstant = RPL_ROM_SYMBOL_CONSTANTS[prolog];
+  if (symbolConstant !== undefined) {
+    return { node: { kind: 'number', text: symbolConstant }, next: start + 5 };
+  }
   const info = RPL_BUILTIN_COMMANDS[prolog];
   if (!info) {
     return `未收录的命令地址 0x${prolog.toString(16).toUpperCase()}`;
@@ -310,14 +321,13 @@ function parseAlgebraic(nibbles: Uint8Array, start: number): Parsed | string {
       stack.push(node);
       continue;
     }
-    const wanted = info.variadic ? Math.max(info.arity, stack.length) : info.arity;
+    // 代数对象内的运算命令按固定元数消费栈顶操作数；不能吞掉下方无关节点，
+    // 否则像 `A/(1+X^2)` 中 `/` 左侧的 A 会被 `+` 错误并入而报缺少操作数。
+    const wanted = info.arity;
     if (stack.length < wanted) {
       return `命令 ${info.name} 需要 ${wanted} 个操作数，实际只有 ${stack.length} 个`;
     }
-    const args =
-      info.variadic && stack.length > info.arity
-        ? stack.splice(0, wanted)
-        : stack.splice(stack.length - wanted, wanted);
+    const args = stack.splice(stack.length - wanted, wanted);
     stack.push({ kind: 'command', info, args });
   }
 }
@@ -360,7 +370,7 @@ function renderFormula(node: RPLNode, parentPrecedence: number): string {
 
 function renderLatex(node: RPLNode): string {
   if (node.kind === 'name') return node.name;
-  if (node.kind === 'number') return node.text;
+  if (node.kind === 'number') return node.text === 'π' ? '\\pi' : node.text;
   const { info, args } = node;
   const rendered = args.map(renderLatex);
   if (info.latex && args.length === 1) {
