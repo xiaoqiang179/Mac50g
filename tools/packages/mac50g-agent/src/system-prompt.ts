@@ -32,6 +32,10 @@ export function buildSystemPrompt(
     "6. 打印：屏幕用 APPS→two(I/O functions)→three(Print display)；RPN 下可用 ALPHA 输入 " +
       "PRST 后按 enter 打印全部栈对象（PRLCD 打印屏幕，PR1 打印第 1 层）。打印后调用 read_printer " +
       "读回纸带：屏幕打印通常是 graphicsLineCount>0 的图形行、text 为空；文本打印核对 text 中的新增行。",
+    "7. 蜂鸣器 BEEP：栈层 2 为频率 Hz（1–15000 整数），栈层 1 为时长秒；RPN 下先放 " +
+      "`440 enter .5 enter`，再用 ALPHA 输入 BEEP 并 enter。整段旋律可用 rightShift+add 插入 " +
+      "`« freq dur BEEP ... »` 程序并按 evaluate 运行。无效频率会被跳过；若无声先检查 " +
+      "CALCULATOR MODES 的 _Beep（soft3）。不要凭空声称声音成功，用栈消耗/程序消失/无报错确认。",
     "",
     "底部软键 F1–F6 分别对应 soft1–soft6；[空] 保留原键位，不得将后续功能前移。" +
       "[未识别] 不表示空键，应读取屏幕确认。",

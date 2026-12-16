@@ -7759,5 +7759,19 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - 隔离真实 ROM 验证：APPS→2→3 Print display 后 `read_printer` 的 bytes 0→1350、
   lineCount 10、graphicsLineCount 10；切 RPN 后 ALPHA 输入 PRST 打印栈文本，bytes 增至
   1439，text 出现 `1: 34`、`2: 12` 等行。
-- 测试：`swift test --disable-sandbox` 全量通过；`pnpm --dir tools test`（shared 21、
   mcp 11、agent 42、web 9）与 build、Python 7 项通过。
+
+## 2026-12-17 — 记录 0241 — 蜂鸣器 BEEP 编曲意图路由与配方
+
+- 两条新日志“用蜂鸣器编个曲子”“用蜂鸣器编 EVA主题曲”都被路由为 manual，没有任何按键；
+  根因是 ROUTE_PROMPT 缺蜂鸣器动作示例，知识库也没有 BEEP 语法或 RPL 编曲步骤。
+- ROUTE_PROMPT 增加“用蜂鸣器编个曲子”“用 BEEP 播放一段旋律”属于 calculator 的示例；
+  系统提示增加 BEEP 参数（栈层 2 频率 Hz 1–15000 整数、栈层 1 时长秒）、单音与程序方式、
+  `_Beep` 检查及不要空口声称听到声音的约束。
+- 新增 `hp50g-ch29-beep-melody.md`：`BEEP` 从栈取频率/时长，RPN 下以 `440 .5` 入栈并用
+  ALPHA 序列输入 `BEEP`；`rightShift+add` 插入 `« freq dur BEEP ... »` 程序后按 evaluate 播放。
+  重建 `hp50g.sqlite`（29 份文档、309 个片段）；关键词检索两条原始意图均把新章节排第一。
+- 隔离真实 ROM 验证（RPN）：440/.5 入栈后 ALPHA 输入 BEEP 并 enter，参数被消耗、栈清空且
+  无报错；用 `rightShift+add` 建程序并收入 `« 440 .5 BEEP »`，按 evaluate 后程序对象消失、
+  栈清空回到主界面，确认程序控制路径可用。
+- 全套 `pnpm --dir tools test`（shared 21、mcp 11、agent 42、web 9）、build、Python 7 项通过。
