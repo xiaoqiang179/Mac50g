@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import type { ManualSearchResult } from './assistant.js'
 import type { MCPToolHandle } from './mcp-client.js'
 import type { AgentEvent } from './events.js'
 import type {
@@ -38,6 +39,7 @@ export interface AgentParams {
   intent: string;
   options?: AgentOptions;
   onEvent?: (event: AgentEvent) => void;
+  lookupManual?: (query: string) => Promise<ManualSearchResult>;
 }
 
 // 文本模型无法理解截图，`read_display`（返回 pixels/png）只对多模态模型有意义。
@@ -100,6 +102,15 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
       inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
     });
   }
+  if (params.lookupManual) {
+    skillTools.push({
+      name: 'search_hp50g_manual',
+      description: '通过 SQLite 查找 HP 50g 的操作步骤、菜单名和读回方法。可按当前界面、RPN/ALG 和命令名补查。',
+      inputSchema: {
+        type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false,
+      },
+    });
+  }
   const allLlmTools = [...llmTools, ...skillTools];
 
   const capabilities = await params.mcp.callTool('get_capabilities', {});
@@ -110,6 +121,23 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
   ];
   const keys: string[] = [];
   let toolCallCount = 0;
+  if (params.lookupManual) {
+    const id = 'operation-manual-search';
+    const name = 'search_hp50g_manual';
+    const args = { query: params.intent };
+    toolCallCount += 1;
+    onEvent?.({ type: 'tool_start', id, name, args });
+    try {
+      const result = await params.lookupManual(params.intent);
+      onEvent?.({ type: 'tool_result', id, name, args, result });
+      if (result.results.length) {
+        messages[0] = { role: 'user', content: `${params.intent}\n\nSQLite 操作手册片段\n${stringify(result.results)}` };
+      }
+    } catch (cause) {
+      const error = cause instanceof Error ? cause.message : String(cause);
+      onEvent?.({ type: 'tool_result', id, name, args, error });
+    }
+  }
 
   for (let iteration = 0; iteration < options.maxIterations; iteration++) {
     onEvent?.({ type: 'status', message: '正在思考…' });
@@ -152,7 +180,11 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
       let result: unknown;
       let error: string | undefined;
       try {
-        if (call.name === 'list_hp50g_skills' && skillsEnabled) {
+        if (call.name === 'search_hp50g_manual' && params.lookupManual) {
+          const query = call.arguments.query;
+          if (typeof query !== 'string' || !query.trim()) throw new Error('手册查询需要非空 query');
+          result = await params.lookupManual(query);
+        } else if (call.name === 'list_hp50g_skills' && skillsEnabled) {
           result = { skills: skillsCatalog };
         } else if (call.name === 'load_hp50g_skill' && skillsEnabled) {
           const name = String(call.arguments?.name ?? '');

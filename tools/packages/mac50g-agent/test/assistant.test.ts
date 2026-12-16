@@ -49,8 +49,8 @@ test('维修说明直接查手册并引用来源，不打开计算器', async ()
   assert.ok(!events.some((event) => event.type === 'evidence'));
 });
 
-test('明确请求计算时沿用按键流程', async () => {
-  const { model } = provider([
+test('明确请求计算时先提供 SQLite 步骤，再进入按键流程', async () => {
+  const { model, requests } = provider([
     { kind: 'final', text: 'calculator' },
     { kind: 'tool_calls', calls: [{ id: 'op', name: 'press_keys', arguments: { keys: ['two'] } }] },
     { kind: 'final', text: '2' },
@@ -67,9 +67,17 @@ test('明确请求计算时沿用按键流程', async () => {
   };
   const result = await runAssistant({
     provider: model, intent: '用 HP 50g 输入 2', openCalculator: async () => mcp,
-    lookupManual: async () => { throw new Error('计算流程不做说明检索'); },
+    lookupManual: async (query) => {
+      assert.equal(query, '用 HP 50g 输入 2');
+      return { mode: 'keyword', results: [{
+        source: 'hp50g-users-guide-en.pdf', page: 42, printed_page: '1-13', start_line: null,
+        kind: 'text', text: '按数字键输入，按 ENTER 提交。',
+      }] };
+    },
     options: { settleMs: 0 },
   });
+  assert.match(String(requests[1].messages[0].content), /SQLite 操作手册片段[\s\S]*按数字键输入/);
+  assert.ok(requests[1].tools.some(({ name }) => name === 'search_hp50g_manual'));
   assert.deepEqual(result.keys, ['two']);
   assert.deepEqual(calls, ['get_capabilities', 'press_keys', 'read_display_text', 'read_stack']);
 });

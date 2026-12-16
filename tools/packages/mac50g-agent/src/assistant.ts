@@ -27,20 +27,32 @@ type AssistantParams = Omit<AgentParams, 'mcp'> & {
   lookupManual?: (query: string) => Promise<ManualSearchResult>;
 };
 
-export async function searchManual(query: string, skillsDirectory = resolveSkillsDir()): Promise<ManualSearchResult> {
+export async function searchManual(
+  query: string, skillsDirectory = resolveSkillsDir(), operation = false,
+): Promise<ManualSearchResult> {
   const directory = resolve(skillsDirectory, '../knowledge-base');
   const pdfDatabase = resolve(directory, 'local/manuals.sqlite');
+  const summary = resolve(directory, 'hp50g.sqlite');
   const database = process.env.MAC50G_PDF_KNOWLEDGE_DB?.trim() ||
-    (existsSync(pdfDatabase) ? pdfDatabase : resolve(directory, 'hp50g.sqlite'));
+    (existsSync(pdfDatabase) ? pdfDatabase : summary);
   const script = resolve(directory, 'build-pdf.py');
   if (!existsSync(database) || !existsSync(script)) {
     throw new Error('找不到 HP 50g 手册知识库或查询脚本');
   }
   try {
-    const { stdout } = await runProcess(process.env.MAC50G_PYTHON || 'python3',
-      [script, '--db', database, `--search=${query.slice(0, 4000)}`],
-      { timeout: 15_000, maxBuffer: 256 * 1024 });
-    return JSON.parse(stdout) as ManualSearchResult;
+    const lookup = async (path: string): Promise<ManualSearchResult> => {
+      const args = [script, '--db', path, `--search=${query.slice(0, 4000)}`];
+      if (operation) args.push('--operation');
+      const { stdout } = await runProcess(process.env.MAC50G_PYTHON || 'python3',
+        args, { timeout: 15_000, maxBuffer: 256 * 1024 });
+      return JSON.parse(stdout) as ManualSearchResult;
+    };
+    if (!operation || database === summary || !existsSync(summary)) return await lookup(database);
+    const [recipes, reference] = await Promise.all([lookup(summary), lookup(database)]);
+    return {
+      mode: recipes.mode === 'hybrid' || reference.mode === 'hybrid' ? 'hybrid' : 'keyword',
+      results: [...recipes.results.slice(0, 3), ...reference.results.slice(0, 3)],
+    };
   } catch (error) {
     const detail = (error as { stderr?: string; code?: string }).stderr?.trim();
     throw new Error(detail || '手册查询失败，请检查本机 Python 和数据库');
@@ -67,7 +79,10 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
   const messages = [{ role: 'user' as const, content: params.intent }];
   const route = await params.provider.complete({ system: ROUTE_PROMPT, messages, tools: [], thinking: false });
   if (route.kind === 'final' && route.text.trim().toLowerCase() === 'calculator') {
-    return runAgent({ ...params, mcp: await params.openCalculator() });
+    return runAgent({
+      ...params, mcp: await params.openCalculator(),
+      lookupManual: params.lookupManual ?? ((query) => searchManual(query, params.options?.skillsDir, true)),
+    });
   }
 
   const id = 'manual-search';

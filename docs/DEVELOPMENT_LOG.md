@@ -7537,3 +7537,14 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   唯一的工具调用为手册搜索，结果附完整指南第 1-1、1-2 页，按键序列为空，无计算器验证标记。
   `pnpm --dir tools build`、`pnpm --dir tools test`、6 项 Python 单元测试与脚本语法检查通过。
   `script/build_and_run.sh --verify` 成功构建并启动本地 AppKit 应用。
+
+## 2026-12-16 — 记录 0222 — 计算器操作前检索 SQLite 手册
+
+- 计算器流程在首次按键前查询 SQLite，可在菜单或输入方式不清楚时补查。检索同时召回
+  原版 PDF 的来源与章节摘要库的操作步骤，并对命令、当前任务和含示例的片段排序。
+- 在项目的 HP 50g ROM 上，通过 Legacy C ABI 注入键盘矩阵，分别验证 ALG 下的绘图、
+  `DERVX` 和 `SOLVEVX`。LCD dump 直接显示 `Y1(X)=SIN(X)` 的曲线、`X·2` 和 `{X=−2 X=2}`，
+  求导和求解结果也以真实 RPL 对象留在 level 1。过程与注意点写入对应章节并重建 SQLite。
+- 离线关键词与 Ollama 在线混合检索均将三条已验证的 ALG 步骤排在相应摘要查询首位。
+  首次自由按键试跑虽从 SQLite 召回了微积分菜单，也在选择模式时耗尽迭代。本记录的执行
+  证据来自确定性的矩阵按键与真实 LCD/栈读取。

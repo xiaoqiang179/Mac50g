@@ -437,9 +437,29 @@ def manual_terms(query):
     return terms
 
 
-def search_manual(path, query):
-    query = unicodedata.normalize('NFKC', query).lower().strip()
+def operation_terms(query):
+    groups = (
+        (r'绘图|繪圖|画.{0,8}(?:图|曲线)|畫.{0,8}(?:圖|曲線)|\bplot\b|\bgraph\b',
+         ('绘制函数', '绘图', 'plot-function', 'plot setup', 'plot window', '@draw')),
+        (r'求导|求導|导数|導數|微分|derivative|differentiat|dervx',
+         ('导数', 'derivative', 'deriv', 'dervx')),
+        (r'解.{0,8}方程|求根|方程组|方程組|solve|polynomial root',
+         ('符号求解', 'solve equation', 'solvevx', 'zeros', 'numerical solver', '解方程')),
+    )
+    return {term for pattern, terms in groups if re.search(pattern, query) for term in terms}
+
+
+def search_manual(path, query, operation=False):
+    def normalized(text):
+        return unicodedata.normalize('NFKC', text.translate(str.maketrans({
+            '²': '^2', '³': '^3', '−': '-', '–': '-',
+        }))).lower().strip()
+
+    query = normalized(query)
     terms = manual_terms(query)
+    anchors = operation_terms(query) if operation else set()
+    math_text = set(re.findall(r'[a-z]+(?:\([a-z0-9,+*/^-]{1,30}\)|\^\d+(?:[+-]\d+(?:=\d+)?)?)',
+                               re.sub(r'\s+', '', query))) if operation else set()
     with closing(sqlite3.connect(f'{path.resolve().as_uri()}?mode=ro', uri=True)) as db:
         db.row_factory = sqlite3.Row
         full_pdf = db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='pdf_chunks'").fetchone()
@@ -469,14 +489,25 @@ def search_manual(path, query):
 
         ranked = []
         for row in db.execute(select.format(vector='embedding' if query_vector else 'NULL AS embedding')):
-            text = unicodedata.normalize('NFKC', row['text']).lower()
+            text = normalized(row['text'])
             lexical = sum(weight * (1 + 0.25 * (term in text[:200]))
                           for term, weight in terms.items() if term in text)
             similarity = sum(a * b for a, b in zip(
                 query_vector, struct.unpack(f'<{DIMENSIONS}f', row['embedding']),
             )) if query_vector else 0
-            if lexical or similarity >= 0.45:
-                rank = lexical + 18 * similarity
+            anchor_count = sum(term in text for term in anchors)
+            if lexical or anchor_count or similarity >= 0.45:
+                rank = lexical + 18 * similarity + 6 * anchor_count
+                if operation and anchor_count:
+                    if row['kind'] in ('text', 'summary'):
+                        rank += 3
+                    if re.search(r'实操示例|基本步骤|press_keys|read_display|to plot|step by step|press the', text):
+                        rank += 5
+                    title = text.split('\n', 1)[0]
+                    if '实操示例' in title:
+                        rank += 12
+                    if title.startswith('#') and any(term in re.sub(r'\s+', '', title) for term in math_text):
+                        rank += 18
                 ranked.append((rank, dict(row)))
 
     results = []
@@ -499,6 +530,7 @@ def main():
     parser.add_argument('pdf', nargs='?', type=Path, help='本地 PDF 路径，可重复运行以追加不同手册')
     parser.add_argument('--db', type=Path, default=DEFAULT_DB, help='本地 SQLite 路径')
     parser.add_argument('--search', help='只读检索已有数据库并输出 JSON')
+    parser.add_argument('--operation', action='store_true', help='检索时优先召回操作步骤')
     parser.add_argument('--phase', choices=('extract', 'text', 'vision', 'all'), default='all')
     parser.add_argument('--pages', help='索引的 PDF 页码，例 30,90-92。默认全部页')
     parser.add_argument('--jobs', type=int, choices=range(1, 9), default=3, help='视觉请求并发数')
@@ -506,7 +538,7 @@ def main():
     args = parser.parse_args()
 
     if args.search is not None:
-        print(json.dumps(search_manual(args.db, args.search), ensure_ascii=False))
+        print(json.dumps(search_manual(args.db, args.search, args.operation), ensure_ascii=False))
         return
     if args.pdf is None:
         parser.error('请提供 PDF 路径或 --search')
