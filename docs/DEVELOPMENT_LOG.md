@@ -7509,3 +7509,18 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   `pnpm --dir tools test`、脚本语法检查及 `git diff --check` 通过。
 - 此切片交付项目资产及发布资源接线。现有助手仍从 Markdown 加载章节，后续再接入
   向量查询工具。
+
+## 2026-12-16 — 记录 0220 — 增加原版 PDF 的逐页知识库工具
+
+- 新增 `tools/ai-assistant/knowledge-base/build-pdf.py`。Poppler 逐页提取原文并渲染页面，
+  DeepSeek Flash 理解整页和原尺寸嵌入小图，本机 Ollama 分别为正文和视觉解读生成向量。
+  SQLite 保存 PDF SHA-256、物理页码、印刷页码、视觉 JSON 和向量。每页结果可独立续跑，
+  已保存的视觉响应在向量阶段重试时可复用，同一文件按摘要去重。
+- 更新 `.gitignore` 和助手说明。原版 PDF 的全文数据库写到项目内的
+  `tools/ai-assistant/knowledge-base/local/manuals.sqlite`，遵守 `reference/README.md` 的本地资料
+  约定。原有 Markdown 摘要资产继续随应用发布，凭据从环境变量或现有 macOS 钥匙串读取。
+- 真实用户指南完成 887 页文字提取及 892 个正文向量。第 30、70、450 页分别抽查示意图、
+  屏幕截图和积分公式。发现整页视觉结果会误读细小软键，加入原尺寸小图后重新抽查。
+  全书视觉处理在页 34 遇到无效 JSON，增加有界重试并验证从该页继续。
+- Python 单元测试 5 项通过。将 887 页用户指南和 184 页简明手册写入临时数据库，再重复
+  导入用户指南，得到 2 份文档和 1071 页，SQLite 完整性检查通过。
