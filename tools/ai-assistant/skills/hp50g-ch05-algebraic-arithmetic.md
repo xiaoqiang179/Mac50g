@@ -27,7 +27,7 @@ whenToUse: "模型需要输入并操作符号表达式、用方程书写器构�
 **赋值给变量**：把对象存入变量用存值键（store / K）。手册示例把 'π*R^2' 存入 A1 的 RPN 写法：³„ì*~rQ2 ` ~a1 K。存入后用变量菜单（J 键恢复）取出 A1、A2 再运算，例如 RPN 下 A1 加 A2：@@A1@@ @@A2@@ add；另有减、乘、除、平方等对应运算符。
 
 ## ALG 菜单（代数菜单）
-ALG 菜单用 /4 键的 Shift（手册 ‚×）调出。用 CHOOSE 框（系统 flag 117）显示常用函数，如 COLLECT、EXPAND、FACTOR、LNCOLLECT、LIN、PARTFRAC、SOLVE、SUBST、TEXPAND 等。用法与其它 RPN 函数一致：先输参数，再从 ALG 菜单（或函数目录 ‚N）选函数执行。
+ALG 菜单用 /4 键的 Shift（手册 ‚×）调出（`rightShift`+`four`）。用 CHOOSE 框（系统 flag 117）显示常用函数，如 COLLECT、EXPAND、FACTOR、LNCOLLECT、LIN、PARTFRAC、SOLVE、SUBST、TEXPAND 等。用法与其它 RPN 函数一致：先输参数，再从 ALG 菜单（或命令目录 `CAT`，`rightShift`+`symbolic`）选函数执行。
 
 各函数用途可看帮助 I L @HELP：输入函数首字母（如 ~c）配上/下方向键定到该条，按 @OK@ 打开；帮助界面的 @SEE1!（EXPAND）、@SEE2!（FACTOR）可跳到相关条目，@ECHO! 把示例复制到栈再按 ` 执行。另可用 TOOL NEXT CASCMD 浏览所有 CAS 命令。
 
@@ -62,7 +62,7 @@ ALG 菜单用 /4 键的 Shift（手册 ‚×）调出。用 CHOOSE 框（系统 
 - PCOEF / PROOT：根列→系数列 / 系数列→根。
 - PTAYL：PTAYL(P,a) = Q(X-a)，即按 (X-a) 幂展开的 Taylor 多项式。
 - QUOT / REMAINDER：多项式相除的商与余。
-- PEVAL 求值多项式；EPSX0 把绝对值小于 EPS（默认 1e-10）的系数置 0。PEVAL、EPSX0 不在 ARITHMETIC 菜单，需从函数目录 ‚N 调出。
+- PEVAL 求值多项式；EPSX0 把绝对值小于 EPS（默认 1e-10）的系数置 0。PEVAL、EPSX0 不在 ARITHMETIC 菜单，需从命令目录 `CAT`（`rightShift`+`symbolic`）调出。
 - TCHEBYCHEFF(n)：契比雪夫多项式（n<0 时为第二类）。
 - 分式：EXPAND/FACTOR（ALG 菜单）展开与因式分解；SIMP2 化为最简分子/分母；PROPFRAC 化为「整数+真分式」；PARTFRAC 部分分式分解；FCOEF / FROOTS 按根与极点构造/提取分式。
 
@@ -86,5 +86,5 @@ REWRITE 中作用于代数表达式的函数：DISTRIB、EXPLN、EXP2POW、FDIST
 - VX 是 CAS 优先自变量变量，编程时避免用 VX 命名自己的变量。
 - 模运算做除法并非总是存在（如 mod 12 下 5/6 无定义）；DIVMOD 只给商，DIV2MOD 给商与余数，别混用。
 - MOD 结果总在 [0, n-1] 内，用于奇偶/倍数判断很顺手。
-- PEVAL、EPSX0 等不在 ARITHMETIC 菜单，需从函数目录 ‚N 调出，别在菜单里找不到就以为没有。
+- PEVAL、EPSX0 等不在 ARITHMETIC 菜单，需从命令目录 `CAT`（`rightShift`+`symbolic`）调出，别在菜单里找不到就以为没有。
 - 手册中 Shift 键符号（‚/„）的左右标注可能因版本而异，调出菜单以实际屏幕为准；不确定时在菜单里确认为妥。每次关键操作都真实读回核对才可下结论。

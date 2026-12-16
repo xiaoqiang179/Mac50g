@@ -7672,3 +7672,19 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   真实极限结果 `-1/6` 与含负数的矩阵现可完整解码。
 - 新增真实 nibbles 回归测试（-1/6、[2 3 -1]、4×5 与 10×10 矩阵）；全套
   `pnpm --dir tools test` 通过（shared 21、mcp 10、agent 36、web 8）。
+
+## 2026-12-16 — 记录 0234 — 补充矩阵/极限已验证配方并修正键盘提示
+
+- `hp50g-ch10-matrices.md` 增加实测 Matrix Writer 配方：`leftShift`+`quote`（或
+  `apps`→`eight`→`soft6`）打开，逐格 `值 enter` 后用 `right`/`down`/`left` 明确移动，
+  换行后 `left`×(列数−1)，填完再 `enter` 回栈；补充 RPN 直接输入 `[ ]`/`[[ ]]`、
+  `space` 分隔、`negate` 取负的键位。
+- `hp50g-ch11-matrix-linear-algebra.md` 增加 RANK 实测路径（`leftShift`+`symbolic` 打开
+  MTH → `2. MATRIX` → `2. NORM` → `7. RANK`）与 alpha 逐字输入备用方案，并增加
+  b/A 解三元一次方程组的实测步骤（读回 `[2 3 -1]`）。
+- `hp50g-ch13-calculus.md` 增加 RPN 极限实测配方（`lim (SIN(X)-X)/X^3` 得 `-1/6`），
+  并将错误的“函数目录 `rightShift`+`four`”统一更正为 `CAT`（`rightShift`+`symbolic`）；
+  `hp50g-ch05-algebraic-arithmetic.md` 同步更正。
+- 用本机 Ollama 重建 `hp50g.sqlite`（27 份文档、299 个片段），关键词与混合检索均能
+  优先返回 RANK/Matrix Writer/定积分/极限的新配方；SQLite 完整性检查与 Python 7 项
+  测试通过。

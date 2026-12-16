@@ -43,6 +43,15 @@ whenToUse: "模型做矩阵运算、行列式、求逆、特征值或线性代�
 - `SRAD`：谱半径 = 特征值绝对值最大的那个。
 - `COND`：条件数 = ||A||·||A⁻¹||，取 ||A||=max(RNRM,CNRM)、||A⁻¹||=min(RNRM,CNRM)。奇异矩阵条件数为无穷大；非奇异矩阵条件数越大越接近奇异。
 - `RANK`：秩 = 最大线性无关行或列数。rank(A)=n 则非奇异有逆；rank(A)<n 则奇异无逆。
+
+## 实操示例（RPN 求矩阵的秩）
+
+真实 ROM 2.15 验证：
+
+1. 先录好矩阵并压栈，`read_stack(level=1)` 应得到 `objectType=matrix`（含可读 `formula`）；矩阵录入见第 10 章，大矩阵用 Matrix Writer（`leftShift`+`quote`）。
+2. 打开 MTH 菜单：`leftShift`+`symbolic`（键帽 `MTH`）；在 CHOOSE/软菜单中按数字键后用 `soft6`（OK）确认，路径为勾选 `2. MATRIX...` → 再选 `2. NORM` → 子菜单 `7. RANK` → `soft6` 执行（实测菜单显示 `1.ABS 2.SNRM ... 7.RANK 8.DET...`）。
+3. 读回：`read_stack(level=1)` 返回整数（如 4×5 示例矩阵为 `3`）。
+   备用：`rightShift`+`symbolic` 为 `CAT` 命令目录；或按自锁键 `alpha` 后用字母键逐字输入 `RANK` 再 `enter`（R=`squareRoot`, A=`soft1`, N=`evaluate`, K=`store`）。注意 `rightShift`+`four` 是 `ALG` 菜单，不是函数目录。
 - `DET`：行列式。2×2 用对角线交叉相乘相减；3×3 用「复制前两列增广重排」法；更高阶可用余子式展开（低效）或高斯消元得到（数值应用更常用）。det(A)=0 表示矩阵奇异。
 - `TRACE`：迹 = 主对角线元素之和。
 
@@ -67,6 +76,14 @@ MATRICES/OPERATIONS 菜单（`leftShift` 组合）含前述 NORM 的部分函数
 - 逆矩阵法：A 为方阵时 x = A⁻¹·b。
 - 「除法」法：矩阵没有除法的正式定义，但可用 `/` 键算 b/A，手册解释为 A⁻¹·b，与求逆同解。
 - 多组同系数方程：写成 A·X = B，把 B、A 依次压栈后按 `divide`，一次求出所有解向量列。
+
+### 实操示例（RPN 用 b/A 解三元一次方程组）
+
+真实 ROM 2.15 验证（RPN）：
+
+1. 输入右端向量 b：`leftShift`+`multiply` 得到 `[ ]`，在括号内用 `space` 分隔元素（负号用 `negate`），例如 `[8 -11 -3]`；按 `enter` 入栈。
+2. 输入系数矩阵 A：`leftShift`+`multiply` 两次得到 `[[ ]]`，先输入第一行元素（`space` 分隔），按 `right` 越过内层 `]`，再输入其余行元素，按 `enter`；或直接用 Matrix Writer 输入 3×3 矩阵。读屏应为 3×3 矩阵。
+3. 栈底为 b、栈顶为 A 时按 `divide`（即 b/A = A⁻¹·b），栈顶得到解向量 `[2 3 -1]`，对应 x=2、y=3、z=-1；用 `read_stack(level=1)` 核对 `formula`。
 
 ## 高斯 / 高斯-乔丹消元
 

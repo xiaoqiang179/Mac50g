@@ -14,9 +14,11 @@ whenToUse: "模型需要录入/编辑矩阵、管理矩阵变量时"
 
 ## 输入矩阵
 
-**方法一：矩阵编辑器（Matrix Writer）**。用 `rightShift`/`leftShift` 组合键（具体键位以 `get_capabilities().keys` 为准）呼出，像一张可滚动表格。先在首层软键里选中面向矩阵的选项（如 `@GO→`，控制按行生成），再逐个输入元素：每一格用数字键（`negate` 变负、`decimal` 打小数点）输入后按 `enter`，用方向键 `up`/`down`/`left`/`right` 在格子间移动换行换列。填完后按一次 `enter` 把整个矩阵放到堆栈。例如录入矩阵 `[[-2.5,4.2,2],[0.3,1.9,2.8],[2,-0.1,0.5]]`：`two decimal five negate enter`、`four decimal two enter`、`two enter`…，再用方向键换行继续填 `.3`、`1.9`、`2.8`、`2`、`.1`（负号给 .1 用 `negate`）、`.5`。
+**方法一：矩阵编辑器（Matrix Writer）**。真实 ROM 验证入口：`leftShift`+`quote`（键帽 `MTRW`；也可 `apps`→`eight`→`soft6`）。打开后底栏为 `EDIT | VEC | ←WID | WID→ | GO→ | GO↓`，可按 `soft2` 切换 VEC，按 `soft5`/`soft6` 选择 `GO→`/`GO↓`。逐格录入（每格数字可含 `negate`、`decimal`），按 `enter` 提交当前格；**不要假设提交后光标一定前进**，用方向键明确移动：同一行内按 `right` 到下一列，换行时按 `down` 再按 `left`（列数−1）次回到下一行首格。稳定批量写法：`值 enter right 值 enter right ...`，每行最后一个值后 `enter` 不按 `right`，改为 `down` 加若干 `left`。填完最后一个元素并提交后，再按一次 `enter` 把矩阵送回栈（若仍在网格编辑状态可再按一次 `enter`）；用 `read_stack(level=1)` 核对 `objectType=matrix` 与 `formula`。
 
 **方法二：直接在堆栈输入**。打开一组外层方括号 `[`，每一行再用一组内层方括号包住，行内与行间元素用逗号（`rightShift` 相关组合键）分隔，如 `[[1,2,3],[4,5,6],[7,8,9]]`。在 RPN 模式下，第一组内括号之后可以省略后面的内括号，直接写 `[[1 2 3] 4 5 6 7 8 9]`。输入完毕按 `enter` 结束。要长期使用可存入变量：RPN 用 `³` 加变量名（如 `~a`）+ 键 `K`（STO）保存为 `A`，ALG 用 `K~a`；之后按 `J` 再点变量软键即可回读。
+
+**直接输入键位（RPN 实测）**：`leftShift`+`multiply` 插入一对 `[ ]`（光标在内），连按两次得到 `[[ ]]`；元素之间用 `space` 分隔，负号用 `negate`。向量 `[8 -11 -3]` 的完整按键为 `leftShift`+`multiply` → `eight space one one negate space three negate enter`。3×3 矩阵可用 `[[2 1 -1]` → `right`（越过内层 `]`）→ 其余元素以空格分隔 → `enter` 的格式输入，实测读回 `[[2 1 -1] [-3 -1 2] [-2 1 2]]`。较大的矩阵优先用 Matrix Writer。
 
 ## 生成矩阵的函数：MAKE / CREATE 菜单
 

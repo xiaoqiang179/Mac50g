@@ -15,17 +15,26 @@ RPN/ALG 输入与 CAS 模式给出结果。适合的时机：需要对表达式�
 
 ## CALC（微积分）菜单
 - **进入**：CALC 菜单经 `leftShift`+`four`（手册 „Ö，4 键）调出；具体盘位以 `get_capabilities().keys`
-  为准，若该组合调出的是别的菜单，就在菜单里确认、或改用函数目录 `rightShift`+`four`（`‚N`）搜索。
+  为准，若该组合调出的是别的菜单，就在菜单里确认、或改用命令目录 `CAT`（`rightShift`+`symbolic`）搜索。
 - 菜单前四项是子菜单：① 导数与积分（DERIV&INTEG）、② 极限与级数（LIMITS & SERIES）、③ 微分方程
   （第 16 章）、④ 图形（第 12 章）。第 ⑤ 项 **DERVX**、第 ⑥ 项 **INTVX** 直接对 CAS 默认变量求导/求不定积分。
 - 默认初值前先按一次 `on` 回主界面；每段连续按键后都要 `read_display_text` 核对再走下一步。
 
 ## 极限（Function lim）
 - 入参：一个表达式 + 计算极限处的值。ALG 写作 `lim(f(x),x=a)`；RPN 先把函数压栈，再压入表达式
-  `'x=a'`，最后执行 `lim`。入口：函数目录 `‚N` 搜 `lim`，或 CALC 第 ② 项 `LIMITS & SERIES` 菜单。
+  `'x=a'`，最后执行 `lim`。入口：命令目录 `CAT`（`rightShift`+`symbolic`）搜 `lim`，或 CALC 第 ② 项 `LIMITS & SERIES` 菜单。
 - 无穷大：`„è`（0 键的左 Shift），如极限趋向 `x=∞` 就把值写成无穷大。
 - 单侧极限：给变量的值加上 `+0`（右极限）或 `-0`（左极限）。例如 `lim(x-1, x=1+0)` 是从右侧逼近 1。
 - `LIMITS & SERIES` 菜单另含 `DIVPC`（两多项式相除并展开为级数）、`TAYLR0`、`TAYLR`、`SERIES` 等。
+
+## 实操示例（RPN 计算极限）
+
+真实 ROM 2.15 验证（RPN、`R=`），以 `lim (SIN(X)-X)/X^3`（X→0）为例：
+
+1. 构造表达式：`quote` 进入代数输入，`leftShift`+`subtract` 生成括号 `()`（光标在内），依次 `sine variable right subtract variable right divide variable power three`，屏幕应为 `(SIN(X)-X)/X^3`，按 `enter` 入栈；`read_stack(level=1)` 的 `formula` 应为 `(SIN(X)-X)/X^3`。
+2. 构造极限点：`quote variable`，按住 `rightShift` 按 `negate`（输入 `=`），再 `zero enter`；`read_stack(level=1)` 应为 `X=0`。
+3. 执行：`leftShift`+`four` 打开 `CALC MENU` → `down` 选中 `2. LIMITS & SERIES...` → `enter` → 菜单中出现 `2. liM`，`down` 选中后 `enter`（或 `two` + 确认键）。
+4. 读屏应为精确结果 `-1/6`；`read_stack(level=1)` 现可解码为 `-1/6`。
 
 ## 导数（DERIV / DERVX / ∂）
 - **DERIV(f, 变量)**：对任意指定变量求导，需给表达式与变量名两个参数；**DERVX(f)**：仅对 CAS 默认变量
@@ -77,9 +86,9 @@ RPN/ALG 输入与 CAS 模式给出结果。适合的时机：需要对表达式�
 `@FCN@ @SLOPE` 得斜率（示例约 4.45），`@TANL` 得切线方程并同图绘制。斜率与切线会写进栈。
 
 ## 分析辅助（DOMAIN / TABVAL / SIGNTAB / TABVAR）
-- **DOMAIN**（函数目录 `‚N`）：给出函数的**定义域**，用一组数与说明表示（`+` 为有定义，`?` 为无定义）。
+- **DOMAIN**（命令目录 `CAT`，`rightShift`+`symbolic`）：给出函数的**定义域**，用一组数与说明表示（`+` 为有定义，`?` 为无定义）。
 - **TABVAL(f(X), {a,b})**（函数目录或 CALC 的 GRAPH 子菜单）：对给定定义域列表返回输入值与对应值域。
-- **SIGNTAB(f)**（函数目录 `‚N`）：给出函数在定义域上的**符号表**（正/负），如 TAN(X) 在 −π/2..0 为负、0..π/2 为正；
+- **SIGNTAB(f)**（命令目录 `CAT`，`rightShift`+`symbolic`）：给出函数在定义域上的**符号表**（正/负），如 TAN(X) 在 −π/2..0 为负、0..π/2 为正；
   主定义域之外可能不给出信息。
 - **TABVAR(f(VX))**（函数目录或 CALC 的 GRAPH 子菜单）：返回**变分表**。RPN 下层 3 是函数、层 2 是两张列表
   （独立变量 / 因变量的增减变化）、层 1 是展示如何计算变分表的**图形对象**。看完按 `˜` 展开、`$` 复原、
