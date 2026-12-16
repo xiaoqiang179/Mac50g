@@ -7564,3 +7564,13 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   7 项测试通过，SQLite 完整性与 27 份文档/295 个片段核对通过；离线关键词和本机 Ollama
   混合检索都将画正弦、求导、解方程三条已验证步骤排在对应查询首位。
   `bash -n script/package_dmg.sh`、`git diff --check` 与 `codegraph sync .` 通过。
+
+## 2026-12-16 — 记录 0224 — AI 助手默认不限迭代轮数
+
+- 交互式助手和 CLI 的 `maxIterations` 默认改为 `Infinity`：`runAgent` 工具循环在省略或
+  为 `Infinity` 时不再因 100 轮上限中止。`--max-iterations N` 仍可按需限制轮数，`0`
+  或 `unlimited` 表示不限；网页服务继续透传该配置。
+- 新增回归测试：构造 120 轮工具调用确认省略 `maxIterations` 时可完成；原有显式上限
+  抛错测试保留。更新 `mac50g-agent` 说明中的 CLI 默认行为。
+- `pnpm --dir tools test`（web 4、shared 16、agent 27、MCP 10）与 `git diff --check`
+  通过；`pnpm --dir tools build` 通过。

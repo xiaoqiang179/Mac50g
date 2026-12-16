@@ -42,12 +42,22 @@ function defaultWebDist(): string {
   return join(here, "../../../../ai-assistant/web/dist");
 }
 
+function parseMaxIterations(value: string | undefined): number {
+  if (value === undefined) throw new Error("--max-iterations 需要参数");
+  if (value === "0" || value === "unlimited") return Number.POSITIVE_INFINITY;
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new Error("--max-iterations 需要正整数、0 或 unlimited");
+  }
+  return parsed;
+}
+
 function parseArgs(argv: string[]): CLIOptions {
   let provider: ProviderName = "claude";
   let socketPath = process.env.MAC50G_CONTROL_SOCKET ?? DEFAULT_SOCKET_PATH;
   let serverEntry = process.env.MAC50G_MCP_ENTRY ?? defaultServerEntry();
   let settleMs = 400;
-  let maxIterations = 100;
+  let maxIterations = Number.POSITIVE_INFINITY;
   let thinking = false;
   let vision = false;
   let model: string | undefined;
@@ -73,7 +83,7 @@ function parseArgs(argv: string[]): CLIOptions {
         settleMs = Number(next());
         break;
       case "--max-iterations":
-        maxIterations = Number(next());
+        maxIterations = parseMaxIterations(next());
         break;
       case "--thinking":
         thinking = true;
@@ -138,7 +148,7 @@ function printHelp(): void {
       "  --socket PATH                       宿主控制 socket（默认 Application Support 下）",
       "  --server PATH                       mac50g-mcp 入口脚本路径",
       "  --settle-ms N                       press_keys 后的稳定等待毫秒（默认 400）",
-      "  --max-iterations N                  最大 LLM 迭代轮数（默认 100）",
+      "  --max-iterations N                  最大 LLM 迭代轮数（默认不限；0 或 unlimited 表示不限）",
       "  --thinking                          开启思考/推理模式",
       "  --vision                            把屏幕截图喂给模型（多模态/视觉模型）",
       "  --web                               启动网页对话框",

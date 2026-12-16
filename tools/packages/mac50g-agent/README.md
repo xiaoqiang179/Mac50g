@@ -49,6 +49,8 @@ node tools/packages/mac50g-agent/dist/src/index.js "计算 12 × 34" --provider 
 （实际按键序列）、`displayText`（字形读回）、`stack`（栈层解码）与 `verified` 标志。
 
 参数与密钥配置见 `--help`。API 密钥只从环境变量或网页输入读取，不入库。
+LLM 工具循环默认不限迭代轮数；需要限制时可用 `--max-iterations N`（`0` 或
+`unlimited` 表示不限）。
 
 ## HP 50g 手册检索
 
