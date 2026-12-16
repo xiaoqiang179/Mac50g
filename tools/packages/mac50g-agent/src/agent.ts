@@ -12,6 +12,7 @@ import { buildSystemPrompt } from './system-prompt.js'
 import { extractKeys, readBack } from './verify.js'
 
 export interface AgentOptions {
+  /** 最大 LLM 迭代轮数；省略或 Infinity 表示不限。 */
   maxIterations?: number;
   settleMs?: number;
   /** 是否开启思考/推理模式。 */
@@ -67,7 +68,7 @@ export function readDisplayContent(result: unknown): ContentPart[] {
 export async function runAgent(params: AgentParams): Promise<AgentResult> {
   const onEvent = params.onEvent;
   const options = {
-    maxIterations: params.options?.maxIterations ?? 100,
+    maxIterations: params.options?.maxIterations ?? Number.POSITIVE_INFINITY,
     settleMs: params.options?.settleMs ?? 400,
     thinking: params.options?.thinking ?? false,
     vision: params.options?.vision ?? false,
@@ -112,7 +113,10 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
     }
   }
 
-  for (let iteration = 0; iteration < options.maxIterations; iteration++) {
+  for (let iteration = 0; ; iteration++) {
+    if (Number.isFinite(options.maxIterations) && iteration >= options.maxIterations) {
+      throw new Error(`超过最大迭代次数（${options.maxIterations}）`);
+    }
     onEvent?.({ type: 'status', message: '正在思考…' });
     const response = await params.provider.complete({
       system,
@@ -191,7 +195,6 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
     }
   }
 
-  throw new Error(`超过最大迭代次数（${options.maxIterations}）`);
 }
 
 function stringify(value: unknown): string {

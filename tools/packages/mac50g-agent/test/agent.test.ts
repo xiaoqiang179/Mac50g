@@ -240,6 +240,23 @@ test("runAgent 超过最大迭代次数抛错", async () => {
   );
 });
 
+test("runAgent 未设置最大迭代次数时不限轮数", async () => {
+  const mcp = new FakeMCP();
+  const responses: LLMResponse[] = Array.from({ length: 120 }, (_, index) => ({
+    kind: "tool_calls",
+    calls: [{ id: `c${index}`, name: "press_keys", arguments: { keys: ["one"] } }],
+  }));
+  responses.push({ kind: "final", text: "done" });
+  const result = await runAgent({
+    provider: new FakeLLMProvider(responses),
+    mcp,
+    intent: "长循环",
+    options: { settleMs: 0 },
+  });
+  assert.equal(result.answer, "done");
+  assert.equal(result.toolCallCount, 120);
+});
+
 class ToolListingMCP extends FakeMCP {
   async listTools(): Promise<MCPToolInfo[]> {
     return [
