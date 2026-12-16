@@ -7662,3 +7662,13 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - 补充状态检查与清理提示：`mode` 查看 RPN/ALG，头栏读取进制与 R=/R~，`rightShift+enter`
   切换精确/近似，`rightShift+three` 进入 BASE 菜单，`rightShift+backspace`/`soft6` 清栈。
 - 新增键位速查回归断言；`pnpm --dir tools --filter @mac50g/agent test`（35 项）通过。
+
+## 2026-12-16 — 记录 0233 — 解码负整数常量与整数向量矩阵
+
+- `rpl-object.ts` 增加 `DOMATRIX`（`0x02686`）容器解析：标量序列解码为向量、行容器序列
+  解码为矩阵，返回 `objectType=vector/matrix`、空格分隔的 `formula` 与 LaTeX；
+  `stack-formula.ts` 将这两类结果同样并入 `read_stack`。
+- 增加 ROM 负整数常量 `-1`～`-9`（`0x2739F` 起每步 12，经 ROM 对象载荷与符号验证），
+  真实极限结果 `-1/6` 与含负数的矩阵现可完整解码。
+- 新增真实 nibbles 回归测试（-1/6、[2 3 -1]、4×5 与 10×10 矩阵）；全套
+  `pnpm --dir tools test` 通过（shared 21、mcp 10、agent 36、web 8）。

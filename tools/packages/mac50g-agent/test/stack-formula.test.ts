@@ -24,6 +24,21 @@ test("宿主已解出的对象不被覆盖", () => {
   assert.deepEqual(enrichStackResult(original), original);
 });
 
+test("整数向量与矩阵补上 objectType 与 formula", () => {
+  const vector = enrichStackResult({
+    available: true, depth: 1, level: 1, nibbleCount: 25,
+    nibblesBase64: "BggGAgACDAMHAg4MAwcCDwkDBwILAgEDAA==",
+  }) as Record<string, unknown>;
+  assert.equal(vector.objectType, "vector");
+  assert.equal(vector.formula, "[2 3 -1]");
+  const matrix = enrichStackResult({
+    available: true, depth: 1, level: 1, nibbleCount: 150,
+    nibblesBase64: "BggGAgAGCAYCAAYLAwcCAgwDBwILCgMHAg4MAwcCDwkDBwILAgEDAAYIBgIAAgwDBwIKDQMHAgYLAwcCBg4DBwILCgMHAgsCAQMABggGAgALCgMHAgsKAwcCBgsDBwIPCQMHAgIMAwcCCwIBAwAGCAYCAAsKAwcCBgsDBwICDAMHAg4MAwcCCg0DBwILAgEDAAsCAQMA",
+  }) as Record<string, unknown>;
+  assert.equal(matrix.objectType, "matrix");
+  assert.equal(matrix.formula, "[[1 2 0 3 -1] [2 4 1 5 0] [0 0 1 -1 2] [0 1 2 3 4]]");
+});
+
 test("非代数对象保持原样", () => {
   const original = {
     available: true,
