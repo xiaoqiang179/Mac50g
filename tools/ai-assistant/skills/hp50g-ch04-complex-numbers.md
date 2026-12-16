@@ -15,7 +15,7 @@ whenToUse: "模型处理复数输入、复数运算或坐标形式转换时"
 带上虚部 i、或结果的显示想按幅角形式呈现」时查阅。
 
 先确认计算器状态：`get_status` 若 `shutdown=true`（已关机），先按一次 `on` 开机；每次新计算前
-先按一次 `on` 回到主界面；每步 `press_keys` 后都用 `read_display_text` 核对，结果以计算器读回
+先按一次 `on` 回到主界面；每段连续按键后都用 `read_display_text` 核对，结果以计算器读回
 （`read_display_text` / `read_stack`）为准，不要心算冒充；出错用 `cancel` 释放按键。
 
 ## 定义速览
@@ -111,7 +111,7 @@ leftShift，divide（ABS 幅值函数）       → read_display_text/read_stack 
 leftShift 组合（或 rightShift+one 的 CMPLX 菜单）取 ARG → 读回 ≈0.33029…
 ```
 
-每次 `press_keys` 后调用 `read_display_text` 核对：圆括号与逗号的精确键位先由
+每段连续按键后调用 `read_display_text` 核对：圆括号与逗号的精确键位先由
 `get_capabilities().keys` 确认再执行；`ABS` 幅值结果以计算器读回为准（本例读回 `3.7`，与手册的
 `r=3.7` 一致），不要心算冒充。读回确认后如需再算，按一次 `on` 清场。
 
@@ -124,5 +124,5 @@ leftShift 组合（或 rightShift+one 的 CMPLX 菜单）取 ARG → 读回 ≈0
 - flag 117 决定 CMPLX 是滚动列表（CHOOSE boxes，默认）还是底部软键（soft MENU）；改回后注意按
   `enter` 两次返回。MTH/CMPLX 与 CYLIN/RECT/DROITE 等入口的层级与键位不同，不确定先读屏。
 - 三角函数用于复数时参数不再是角，角度单位的设置对这些函数没有影响；`EXPM` 与 `LNP1` 不支持复数。
-- 键名区分大小写，以 `get_capabilities().keys` 为准；每步 `press_keys` 后都要 `read_display_text`
+- 键名区分大小写，以 `get_capabilities().keys` 为准；每段连续按键后都要 `read_display_text`
   核对，出错用 `cancel`，开始新计算先按一次 `on`；关机态先按一次 `on` 开机。

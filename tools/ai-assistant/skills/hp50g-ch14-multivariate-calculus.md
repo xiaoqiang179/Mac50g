@@ -10,7 +10,7 @@ whenToUse: "模型做偏导、多重积分等多变量微积分时"
 
 本章处理「两个或更多变量的函数」，即多变量函数。核心两块：一是**偏导数**（含一阶、高阶/混合偏导、链式法则、全微分），二是**多重积分**（二重积分及其坐标变换、极坐标、雅可比行列式）。此外给出用 Hessian 矩阵分析**二元函数极值**的方法。适用场景：符号层面处理 `f(x,y)`、`g(x,y,z)` 这类多变量函数，求 `∂f/∂x`、`∂²f/∂y∂x`，用 `HESS` 求临界点并判极大/极小/鞍点，或在方程书写器（Equation Writer）里直接求二重积分。所有结果都在符号层面，以计算器真实读回为准。
 
-开始前确认状态：`get_status` 若 `shutdown=true`（已关机）先按一次 `on` 开机；每次新计算先按一次 `on` 回主界面；每步 `press_keys` 后都 `read_display_text` 核对，结果以 `read_display_text` / `read_stack` 读回为准，出错用 `cancel` 释放按键。涉及 CAS 命令（见下文）的入口菜单路径需在菜单里确认，不要臆断键位。
+开始前确认状态：`get_status` 若 `shutdown=true`（已关机）先按一次 `on` 开机；每次新计算先按一次 `on` 回主界面；每段连续按键后都 `read_display_text` 核对，结果以 `read_display_text` / `read_stack` 读回为准，出错用 `cancel` 释放按键。涉及 CAS 命令（见下文）的入口菜单路径需在菜单里确认，不要臆断键位。
 
 ## 定义与求值多变量函数
 
@@ -90,4 +90,4 @@ enter
 - **多重积分要带雅可比**：极坐标换元必须含 `|J|=r`；坐标变换一般情形也要乘 `|J|=det(J)`，否则体积/积分错一个因子。
 - **方程书写器做积分**：先高亮**整个**表达式再 `@EVAL`，只高亮被积函数会得到中间而非最终结果；想看分步在 CAS MODES 开 Step/Step。
 - **键入符号与字母**：表达式/变量用 `quote` 进入符号输入，字母（如 Y、Z）需 `alpha` 模式或 `variable` 键，具体键位以 `get_capabilities().keys` 为准；每一处菜单入口不确定时先进菜单核对，不要硬编。
-- **通用**：键名区分大小写，权威键名以 `get_capabilities().keys` 为准；每步 `press_keys` 后 `read_display_text` 核对，出错用 `cancel`，开始新计算先按一次 `on`。
+- **通用**：键名区分大小写，权威键名以 `get_capabilities().keys` 为准；每段连续按键后 `read_display_text` 核对，出错用 `cancel`，开始新计算先按一次 `on`。

@@ -7,7 +7,7 @@ whenToUse: "模型做日期时间计算或读取时间对象时"
 
 本章介绍 HP 50g 处理「日期与时间」的函数与计算。机器内部维护一个系统时钟（可显示当前日期时间），并提供一批把日期、时间当作数值对象操纵的函数：读取或设置系统日期/时间，在两个日期之间做加减、求相隔天数，读取系统时钟的「滴答（TICKS）」计数，以及用 HH.MMSS 格式对时间做加减与进制互转。适用场景如：算某日期之后 N 天是哪一天、求两个日期相隔几天、把时间从十进制表达转成 HH.MMSS、对闹钟做增删改查等。
 
-开始前先确认状态：`get_status` 若 `shutdown=true`（已关机）先按一次 `on` 开机；每次新计算前先按一次 `on` 回到主界面；每步 `press_keys` 后都 `read_display_text` 核对，结果以计算器读回（`read_display_text` / `read_stack`）为准，出错用 `cancel`；键名以 `get_capabilities().keys` 为准，大小写敏感。
+开始前先确认状态：`get_status` 若 `shutdown=true`（已关机）先按一次 `on` 开机；每次新计算前先按一次 `on` 回到主界面；每段连续按键后都 `read_display_text` 核对，结果以计算器读回（`read_display_text` / `read_stack`）为准，出错用 `cancel`；键名以 `get_capabilities().keys` 为准，大小写敏感。
 
 ## 进入 TIME 菜单
 
@@ -84,7 +84,7 @@ six decimal one six two zero zero three enter     # 6.162003（2003-06-16）入�
 ddays                                             # 层2 与 层1 的日期相隔天数
 ```
 
-验证（每步 `press_keys` 后都 `read_display_text` 核对）：
+验证（每段连续按键后都 `read_display_text` 核对）：
 
 - 输入第一个日期并回车后，栈层 1 应显示 `6.092003`；输入第二个日期并回车后，层 1 为 `6.162003`、层 2 为 `6.092003`。
 - 执行 `DDAYS` 后，`read_stack`(level=1) 应返回一个天数（此例两日相差 7 天左右，确切值以计算器读回为准）。
@@ -97,4 +97,4 @@ ddays                                             # 层2 与 层1 的日期相�
 - `TICKS` 的单位是「滴答」，1 tick = 1/8192 秒，数值随运行实时变化；用它做计时或种子时要注意其是二进制整数且持续增长。
 - `HH.MMSS` 是「时.分秒」的分段表达，不是普通的十进制小数；`HMS+`/`HMS-` 会按 60 进位，直接当普通小数加减会出错。该格式与度分秒 DMS 可互相套用。
 - 日期形如 `mm.ddyyyy`（月.日年），注意月/日各有两位、年份四位，输入时用小数字键与 `decimal`（小数点）即可；日期与时间输入格式以计算器读回/表单提示为准。
-- 键名大小写敏感；每步 `press_keys` 后都 `read_display_text` 核对；出错用 `cancel`；开始新计算先按一次 `on` 回主界面。
+- 键名大小写敏感；每段连续按键后都 `read_display_text` 核对；出错用 `cancel`；开始新计算先按一次 `on` 回主界面。

@@ -76,7 +76,7 @@ REWRITE 中作用于代数表达式的函数：DISTRIB、EXPLN、EXP2POW、FDIST
 即：先输入表达式 'x+x^2'，再输入代入列表 {x 2}，最后按 /I 键的 Shift（‚¦）执行代入。完成后：
 - 用 read_display_text 看栈顶与底部软键；用 read_stack 读层级 1 取回符号结果。
 - 结果应为代入后的表达式（以计算器读回为准，不得心算冒充）。
-- 若屏幕异常，先按一次 on 回主界面重来；出错按 cancel；每次 press_keys 后都必须 read_display_text 核对。
+- 若屏幕异常，先按一次 on 回主界面重来；出错按 cancel；每段连续按键后都必须 read_display_text 核对。
 
 ## 注意事项 / 常见坑
 - 代数对象必须用单引号括起来；不带引号的字母/数字会被当作数值或变量引用，容易得到意外结果。

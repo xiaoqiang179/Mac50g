@@ -12,7 +12,7 @@ User RPL 是给 HP 50g 编程最常用的语言。把指令按顺序夹在一对
 
 建议先设系统 flag 117 为 SOFT 菜单（见第 2 章），便于在行编辑器里把编程命令作为软键标签直接输入。本章示例大多在 RPN 模式下给出并调试，程序本身在 RPN 与 ALG 下都能运行。
 
-开始前先 `get_status`：`shutdown=true` 表示已关机，先按一次 `on` 开机；每次新计算前先按一次 `on` 回到主界面；每步 `press_keys` 后都 `read_display_text` 核对，结果以计算器读回（`read_display_text` / `read_stack`）为准，出错用 `cancel` 释放按键。
+开始前先 `get_status`：`shutdown=true` 表示已关机，先按一次 `on` 开机；每次新计算前先按一次 `on` 回到主界面；每段连续按键后都 `read_display_text` 核对，结果以计算器读回（`read_display_text` / `read_stack`）为准，出错用 `cancel` 释放按键。
 
 ## 程序对象与存取
 
@@ -131,4 +131,4 @@ ALG 模式下用函数 `RPL>`（命令目录 `‚N` 中选）包住程序，再�
 - 含代数式（如 `'2*a^2+3'`）的函数若不给数值结果，需在代数式后补 `→NUM`（或 `EVAL`）。
 - `INFORM`/`CHOOSE` 返回 `0` 表示用户取消，可用 `IF THEN ELSE … MSGBOX END` 处理。
 - 程序容器 `« »` 成对出现：插入时先 `‚å` 再删多余一边，配好子程序层数。
-- 键名大小写敏感，以 `get_capabilities().keys` 为准；每步 `press_keys` 后 `read_display_text` 核对，出错用 `cancel`，开始新计算先按一次 `on`，关机态先按 `on` 开机。
+- 键名大小写敏感，以 `get_capabilities().keys` 为准；每段连续按键后 `read_display_text` 核对，出错用 `cancel`，开始新计算先按一次 `on`，关机态先按 `on` 开机。

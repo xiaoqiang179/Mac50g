@@ -95,7 +95,7 @@ read_stack(level=1)                                # 读回解（含 INT/EXP 的
 
 ## 注意事项 / 常见坑
 
-- 键名区分大小写，权威列表为 `get_capabilities().keys`（例 `rightShift`、`leftShift`、`negate`、`multiply`、`enter`、`soft1`–`soft6`、`up`/`down`/`left`/`right`、`cancel`、`on`）；每次 `press_keys` 后必须 `read_display_text` 核对，读回空白/陌生界面先按一次 `on` 再读。出错或按键卡住用 `cancel` 释放；开始新计算先按 `on` 回主界面；关机态先按 `on` 开机。
+- 键名区分大小写，权威列表为 `get_capabilities().keys`（例 `rightShift`、`leftShift`、`negate`、`multiply`、`enter`、`soft1`–`soft6`、`up`/`down`/`left`/`right`、`cancel`、`on`）；每段连续按键后必须 `read_display_text` 核对，读回空白/陌生界面先按一次 `on` 再读。出错或按键卡住用 `cancel` 释放；开始新计算先按 `on` 回主界面；关机态先按 `on` 开机。
 - 依赖变量必须带自变量：写成 `y(x)` 或 `u(t)`，`d1y(x)` 不能省略 `(x)`。这是解不出方程的最常见原因。
 - LAP/ILAP 与 LDEC 前先把 CAS 设为 Real、Exact，默认自变量设 `X`；L{·}、L^(-1){·} 结果都是 `X` 的函数，别和原自变量 `t` 混。
 - 初值条件用**精确分数**（`6/5`、`-1/2`）而非小数，`→Q` 可把小数转分数，简化求解。

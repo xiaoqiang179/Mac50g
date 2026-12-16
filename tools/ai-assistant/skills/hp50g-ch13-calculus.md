@@ -18,7 +18,7 @@ RPN/ALG 输入与 CAS 模式给出结果。适合的时机：需要对表达式�
   为准，若该组合调出的是别的菜单，就在菜单里确认、或改用函数目录 `rightShift`+`four`（`‚N`）搜索。
 - 菜单前四项是子菜单：① 导数与积分（DERIV&INTEG）、② 极限与级数（LIMITS & SERIES）、③ 微分方程
   （第 16 章）、④ 图形（第 12 章）。第 ⑤ 项 **DERVX**、第 ⑥ 项 **INTVX** 直接对 CAS 默认变量求导/求不定积分。
-- 默认初值前先按一次 `on` 回主界面；每步 `press_keys` 后都要 `read_display_text` 核对再走下一步。
+- 默认初值前先按一次 `on` 回主界面；每段连续按键后都要 `read_display_text` 核对再走下一步。
 
 ## 极限（Function lim）
 - 入参：一个表达式 + 计算极限处的值。ALG 写作 `lim(f(x),x=a)`；RPN 先把函数压栈，再压入表达式
@@ -49,10 +49,13 @@ RPN/ALG 输入与 CAS 模式给出结果。适合的时机：需要对表达式�
 - 部分分式：`PARTFRAC`（见第 5 章）把复杂分式拆成简单分式，便于逐项积分；章节示例即先拆再积。
 
 ## 定积分
-- 定积分 `∫ₐᵇf(x)dx = F(b)-F(a)`。最快用 **`PREVAL`**，或直接积出原函数代入上下限相减。
-- 积分符号 **`‚Á`**（U 键）：在 EQW 里按 `‚Á` 会给出积分号与上下限 (a,b)、被积函数 f(x)、积分变量 x 四个
-  占位符。用 `™` 依次跳到下限→上限→被积函数→微分占位符并填入，按 ` 送回栈，再按 ` 求值；EQW 内选整式后 `@EVAL`。
-- 直接入栈的定积分一般格式为 `∫(下限, 上限, 被积函数, 积分变量)`。
+- 定积分 `∫ₐᵇf(x)dx = F(b)-F(a)`。直接对栈上四参数求值用 **`rightShift`+`tangent`**（`∫` 命令；
+  注意 `leftShift`+`tangent` 是 `ATAN(`）。该命令立即按下限、上限、被积函数、积分变量的顺序从
+  栈顶取四个参数，ALG 和 RPN 下都可用栈运算准备这四个对象；参数不足四个会报 `Too Few Arguments`。
+- 也可先用 `INTVX`/`INT` 求原函数，再用 `PREVAL(f,a,b)` 代入上下限；EQW 的 `‚Á` 可插入积分模板，
+  占位符依次为下限、上限、被积函数、积分变量。
+- 若 `X` 已被数值赋值，`variable`+`enter` 会得到数值而非符号；用 `quote`+`variable`+`enter` 压入 `'X'`，
+  必要时用 TOOL 菜单 `PURGE` 清除旧的 `X` 变量。
 - **分步求值**：在 CAS MODES（第 1 章）打开 Step/Step 后，按 `@EVAL` 会逐步展示链式法则、有理化、化简等
   中间步骤，直到再次求值不再改变为止。
 
@@ -115,6 +118,27 @@ read_stack(level=1)   # 预期 '3*X^2-8*X-11'
 3. 按 `variable`、`power`、`two` 输入 `X^2`，按 `enter` 求值。另一个带括号的表达式同样应先核对输入行。
 4. 真实 LCD 的结果为 `X·2`，与 `2*X` 等价。读取 level 1 时优先使用已解码的代数对象。
 
+## 实操示例（ALG 模式用栈参数计算定积分）
+
+真实 ROM 2.15 验证（`ALG` 模式、精确模式 `R=`），以 `X^4*(1-X)^4/(1+X^2)` 在 0 到 1 的定积分为例：
+
+1. `get_status` 确认已开机；关机先按 `on`。读屏确认顶栏为 `ALG` 与 `R=`。
+2. 确保 `X` 是符号变量：若 `variable`+`enter` 得到数值，先 `quote`+`variable`+`enter` 压入 `'X'`，
+   再打开 `toolbox` 按 `soft5`（PURGE）清除旧 `X` 变量，重新 `variable`+`enter` 读回应为 `'X'`。
+3. 清栈（`soft6` = CLEAR），压入积分限：`zero` `enter`、`one` `enter`；栈底到栈顶为 `0, 1`。
+4. 用栈运算构造被积函数并压入变量：
+   - `variable` `enter` → `'X'`，`four` `enter`，`power` → `X^4`；
+   - `one` `enter`，`variable` `enter`，`subtract`，`four` `enter`，`power` → `(1-X)^4`，
+     `multiply` → `X^4*(1-X)^4`；
+   - `one` `enter`，`variable` `enter`，`two` `enter`，`power`，`add` → `1+X^2`，
+     `divide` → `X^4*(1-X)^4/(1+X^2)`；
+   - `variable` `enter` 压入 `'X'`。四项顺序为 `0, 1, 被积函数, 'X'`。
+5. 按住 `rightShift` 按 `tangent` 释放：精确结果读回为 `-(7·π−22)/7`（即 `22/7−π`），
+   `read_stack(level=1)` 的 formula 为 `-((7*π-22)/7)`。
+6. 数值核对（可选）：再 `enter` 复制结果，按 `rightShift`+`enter` 把顶栏 `R=` 切为 `R~`，
+   按 `evaluate` 得 `1.26448927143E-3`；再按 `rightShift`+`enter` 回到 `R=`，用 STACK 菜单 `DROP`
+   删除复制件。`rightShift`+`enter` 是精确/近似模式切换，不会直接把栈顶对象转成数值。
+
 ## 注意事项 / 常见坑
 - **无穷大**用 `„è`（0 键 Shift）；单侧极限靠给变量加 `+0`/`-0`，别漏。
 - 求导/积分对象必须用单引号括起（RPN），否则字母会被当数值或变量引用。
@@ -127,5 +151,5 @@ read_stack(level=1)   # 预期 '3*X^2-8*X-11'
 - 菜单按系统 flag 117 会显示为 CHOOSE 框或底部软键，两者正常；菜单标签/键位若不确定，先在菜单里确认
   （手册 Shift 符号 „/‚ 左右可能因版本而异）。
 - 变分表结果之一是个**图形对象**，需 `˜` 展开、`$` 复原、`ƒ` 丢栈，别把图形对象误当列表。
-- 每次 `press_keys` 后都要 `read_display_text` 核对；结果以计算器读回为准；出错用 `cancel`；
+- 每段连续按键后都要 `read_display_text` 核对；结果以计算器读回为准；出错用 `cancel`；
   开始新计算先按一次 `on`；关机态先按 `on` 开机。

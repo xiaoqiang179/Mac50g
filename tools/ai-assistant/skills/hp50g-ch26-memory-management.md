@@ -75,7 +75,7 @@ read_display_text()                       # 核对库列表与端口软键
 
 ## 注意事项 / 常见坑
 
-- 键名**区分大小写**，以 `get_capabilities().keys` 为准；每次 `press_keys` 后都要 `read_display_text()` 核对屏幕再走下一步；结果以计算器读回为准；出错用 `cancel`；开始新计算先按一次 `on` 回主界面；关机态（`get_status().shutdown=true`）先按 `on` 开机。
+- 键名**区分大小写**，以 `get_capabilities().keys` 为准；每段连续按键后都要 `read_display_text()` 核对屏幕再走下一步；结果以计算器读回为准；出错用 `cancel`；开始新计算先按一次 `on` 回主界面；关机态（`get_status().shutdown=true`）先按 `on` 开机。
 - **RESTORE 会覆盖 HOME 并重启**，未备份的数据永久丢失，是本章最危险的一条命令；执行前确认要留的数据都已备份。ARCHIVE 同理要对端口空间心里有数。
 - 备份对象**不可直接改**、**不可放回 HOME**；`::` 容器（`leftShift`+`decimal`）用于端口与名字，别与普通引用混淆。
 - 端口 0/1/2 **不能**分成子目录，只能放备份对象或库；普通变量只能放 HOME 及其子目录。

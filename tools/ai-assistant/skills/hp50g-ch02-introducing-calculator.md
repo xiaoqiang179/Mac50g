@@ -88,5 +88,5 @@ CHOOSE 是屏幕上的滚动选择列表；flag 117 设成 soft MENU 后同一�
 - 变量名不能与内置命令同名；`→A` 合法但单独的 `→` 不合法。
 - 手册示例默认 flag 117 **未设置**（CHOOSE boxes）；若你已设成 soft MENU，请先清除再照做。
 - EQW 求值/化简依赖 CAS：EXACT 给符号结果，想得到浮点数用 NUM；`…¯` 可随时恢复原始表达式。
-- 每次 `press_keys` 后都要 `read_display_text` 核对；结果以计算器读回为准；出错用 `cancel`；
+- 每段连续按键后都要 `read_display_text` 核对；结果以计算器读回为准；出错用 `cancel`；
   开始新计算先按一次 `on`；关机态先按 `on` 开机。

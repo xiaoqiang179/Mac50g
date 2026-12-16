@@ -118,7 +118,7 @@ read_display_text()                              # 核对屏幕
 
 ## 注意事项 / 常见坑
 
-- 键名**区分大小写**，以 `get_capabilities().keys` 为准；每次 `press_keys` 后都要 `read_display_text`
+- 键名**区分大小写**，以 `get_capabilities().keys` 为准；每段连续按键后都要 `read_display_text`
   核对再走下一步；出错按 `cancel`；开始新计算前先按一次 `on` 回主界面。
 - **UTP 函数都是上尾**：P(X<…) 需用 1−UTP(…) 换算，别直接拿 UTP 当左尾。
 - `UTPN` 第二个参数是**方差 σ²**，不是标准差 σ，传错会得错误概率。

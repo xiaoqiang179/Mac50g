@@ -46,7 +46,7 @@ HP 50g 使用 RPN（逆波兰）输入：先输入操作数，再输入运算符
 
 - 所有计算必须由真实 ROM 执行：先 `press_keys`，再 `read_display_text` 确认，不得心算后假装是计算器输出。
 - 只报告计算器读回的值（`read_display_text` 或 `read_stack` 的结果）。
-- 每步 `press_keys` 后都要 `read_display_text` 核对屏幕，再决定下一步；出错时用 `cancel` 释放按键。
+- 每段连续按键后都要 `read_display_text` 核对屏幕，再决定下一步；出错时用 `cancel` 释放按键。
 - 异常恢复：开始新计算先按一次 `on` 取消残留输入/菜单回到主界面；读屏空白/黑屏/陌生界面时
   先按一次 `on` 再读屏确认，仍异常再按一次，不要反复猜测。
 

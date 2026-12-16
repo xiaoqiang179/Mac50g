@@ -10,7 +10,7 @@ whenToUse: "模型需要录入/编辑矩阵、管理矩阵变量时"
 
 本章讲如何在 HP 50g 上创建矩阵并操作其元素。矩阵是「按行列排布的矩形对象数组」，一个 n 行 m 列的矩阵有 n×m 个元素，用 `aij` 表示第 i 行第 j 列的元素；当行数等于列数（m=n）时为方阵，主对角线是 `aii`。本章覆盖：如何录入矩阵（矩阵编辑器或直接在堆栈输入）、如何存取与拆分元素、如何用函数生成各类矩阵（常数阵/单位阵/随机阵/范德蒙阵/希尔伯特阵等）、如何按列与按行操作矩阵，以及矩阵变量（如 A）的保存与回读。
 
-开始前先确认状态：`get_status` 若 `shutdown=true`（已关机）先按一次 `on` 开机；每次新计算前先按一次 `on` 回到主界面；每步 `press_keys` 后都用 `read_display_text` 核对，结果以计算器读回（`read_display_text` / `read_stack`）为准，出错用 `cancel` 释放按键。
+开始前先确认状态：`get_status` 若 `shutdown=true`（已关机）先按一次 `on` 开机；每次新计算前先按一次 `on` 回到主界面；每段连续按键后都用 `read_display_text` 核对，结果以计算器读回（`read_display_text` / `read_stack`）为准，出错用 `cancel` 释放按键。
 
 ## 输入矩阵
 
@@ -88,7 +88,7 @@ one decimal five negate enter
 [打开 MAKE/CREATE 菜单，选择 CON]
 ```
 
-每步 `press_keys` 后调用 `read_display_text` 核对：第一段应回显列表 `{4 3}`（或 `{4,3}`），第二段应显示常数 `-1.5`，应用 `CON` 后堆栈应出现一个 4×3 矩阵，全部元素为 −1.5。用 `read_stack` 读取 level 1：应读回一个 4×3 的矩阵对象（元素均为 −1.5）。大括号、逗号与菜单入口的具体键位请先由 `get_capabilities().keys` 确认再执行，不要心算冒充结果；读回确认后如需再算，按一次 `on` 清场。
+每段连续按键后调用 `read_display_text` 核对：第一段应回显列表 `{4 3}`（或 `{4,3}`），第二段应显示常数 `-1.5`，应用 `CON` 后堆栈应出现一个 4×3 矩阵，全部元素为 −1.5。用 `read_stack` 读取 level 1：应读回一个 4×3 的矩阵对象（元素均为 −1.5）。大括号、逗号与菜单入口的具体键位请先由 `get_capabilities().keys` 确认再执行，不要心算冒充结果；读回确认后如需再算，按一次 `on` 清场。
 
 ## 注意事项 / 常见坑
 
@@ -100,4 +100,4 @@ one decimal five negate enter
 - `COL→`/`ROW→` 要求把向量放在栈层 n+1…2、个数 n 放栈层 1，顺序颠倒会拼错；`→COL`/`→ROW` 分解后原矩阵不再存活。
 - `RCI` 是「乘常数替换本职行」，`RCIJ` 是「乘常数加到另一行」，参数顺序别弄反（矩阵、常数、被乘行、被替换行）。
 - 矩阵功能在 MAKE 与 CREATE 菜单中各有一个入口，内容几乎相同；系统 flag 117 决定它显示为 CHOOSE 列表还是 soft MENU 软键，具体以 `get_capabilities().keys` 与菜单为准。
-- 键名大小写敏感，以 `get_capabilities().keys` 为准；每步 `press_keys` 后都要 `read_display_text` 核对，出错用 `cancel`，开始新计算先按一次 `on`，关机态先按一次 `on` 开机。
+- 键名大小写敏感，以 `get_capabilities().keys` 为准；每段连续按键后都要 `read_display_text` 核对，出错用 `cancel`，开始新计算先按一次 `on`，关机态先按一次 `on` 开机。

@@ -10,7 +10,7 @@ whenToUse: "模型需要绘制函数图象、设置绘图窗口或读取图上�
 
 本章讲 HP 50g 的图形功能：既画平面直角坐标函数 y=f(x)，也支持极坐标 r=f(θ)、参数曲线 x=x(t)/y=y(t)、圆锥曲线、直方图/条形图/散点图，以及多种三维曲面（Fast3D、Wireframe、Ps-Contour、Y-Slice、Gridmap、Pr-Surface）；还覆盖一阶微分方程数值解图形（Diff Eq）、不等式区域图（Truth）和斜率场（Slopefield）。需「把函数画出来、设置绘图窗口、或在图上读取坐标/根/斜率/面积」时查阅。
 
-绘图是三步流程：PLOT SETUP（选类型与自变量）→ PLOT-FUNCTION（填要画的函数）→ PLOT WINDOW（设窗口范围）→ `@ERASE` `@DRAW` 绘制 → 需要时加标签、追踪或进 FCN/EDIT/ZOOM 菜单读信息；绘制出的图象以图形对象存入栈。开始前先 `get_status`（`shutdown=true` 先按 `on` 开机），每次新操作先按一次 `on` 回主界面，每步 `press_keys` 后都用 `read_display_text` 核对屏幕与软键，结果以计算器读回为准，出错用 `cancel`。
+绘图是三步流程：PLOT SETUP（选类型与自变量）→ PLOT-FUNCTION（填要画的函数）→ PLOT WINDOW（设窗口范围）→ `@ERASE` `@DRAW` 绘制 → 需要时加标签、追踪或进 FCN/EDIT/ZOOM 菜单读信息；绘制出的图象以图形对象存入栈。开始前先 `get_status`（`shutdown=true` 先按 `on` 开机），每次新操作先按一次 `on` 回主界面，每段连续按键后都用 `read_display_text` 核对屏幕与软键，结果以计算器读回为准，出错用 `cancel`。
 
 ## 六个绘图入口（leftShift + soft1…soft6）
 
@@ -102,7 +102,7 @@ leftShift soft2           # 打开 PLOT WINDOW (B / WIN); 设 H-VIEW 为 -1..10�
 enter                     # 回到主界面，读栈确认
 ```
 
-验证：每步 `press_keys` 后都用 `read_display_text` 核对窗口标题与软键标签。最后用 `read_stack` 读 level 1，对 ln(x) 应返回 1（与「Root: 1」一致，印证 ln(1)=0）；若读回不是 1，说明光标未定位到根附近，改试 `@TRACE` 后用 `left`/`right` 移光标到根附近再 `@ROOT`。
+验证：每段连续按键后都用 `read_display_text` 核对窗口标题与软键标签。最后用 `read_stack` 读 level 1，对 ln(x) 应返回 1（与「Root: 1」一致，印证 ln(1)=0）；若读回不是 1，说明光标未定位到根附近，改试 `@TRACE` 后用 `left`/`right` 移光标到根附近再 `@ROOT`。
 
 ## 注意事项 / 常见坑
 
@@ -111,4 +111,4 @@ enter                     # 回到主界面，读栈确认
 - `@AUTO` 只按「第一个」函数的范围生成垂直范围：多条函数同绘时可能只顾及第一条，需手动改 V-VIEW 才能同时看清全部曲线。
 - 函数表 `@ZOOM` 的放大倍数会连乘：多次 In 会让步长变小（0.0125 等），要恢复用 Out/Un-zoom。`@)ZOOM` 里的命令仅交互可用、不可编程；别把它与别处的 ZFACTOR 混淆。
 - 三维图（Fast3D/Wireframe/Pr-Surface）绘制后会生成 VPAR，且 Step Indep/Depnd 越大越慢。
-- 通用硬约束：键名区分大小写，以 `get_capabilities().keys` 为准；每次 `press_keys` 后必须 `read_display_text` 核对；结果以计算器读回为准；出错用 `cancel`；开始新计算先按一次 `on`；关机态先按 `on` 开机。
+- 通用硬约束：键名区分大小写，以 `get_capabilities().keys` 为准；每段连续按键后必须 `read_display_text` 核对；结果以计算器读回为准；出错用 `cancel`；开始新计算先按一次 `on`；关机态先按 `on` 开机。

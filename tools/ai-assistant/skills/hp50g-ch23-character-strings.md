@@ -10,7 +10,7 @@ whenToUse: "模型处理字符串、拼接/查找/替换或生成可读输出时
 
 字符串（character string）是计算器里用双引号 `" "` 括起来的文本对象，计算器把它当纯文本处理，与数字、列表等其它对象并列。它既能作为程序输入，也能出现在程序输出里，还能被转成图形对象（GROB）给图标注。本章让代理学会：创建并**拼接**字符串（用加号 `+`）；在 `TYPE`、`CHARS` 子菜单里做字符串与对象/数之间的转换（`OBJ→`、`→STR`、`CHR`、`NUM`）与标记/去标记（`→TAG`、`DTAG`）；用 `SIZE`、`POS`、`HEAD`、`TAIL`、`SUB`、`REPL`、`SREPL` 对字符串做求长、定位、取首尾、截取、替换与子串替换；以及用**字符集（CHARS）**查找并插入任意字符（尤其那些没有对应按键的字符，如某些希腊字母 ρ）。这些都是「生成可读输出」和「程序内组织文本」的常用能力。
 
-开始前先确认状态：`get_status` 若 `shutdown=true`（已关机）先按一次 `on` 开机；每次新计算前先按一次 `on` 回到主界面；每步 `press_keys` 后都 `read_display_text` 核对，结果以计算器读回（`read_display_text` / `read_stack`）为准，出错用 `cancel`；键名以 `get_capabilities().keys` 为准，大小写敏感。
+开始前先确认状态：`get_status` 若 `shutdown=true`（已关机）先按一次 `on` 开机；每次新计算前先按一次 `on` 回到主界面；每段连续按键后都 `read_display_text` 核对，结果以计算器读回（`read_display_text` / `read_stack`）为准，出错用 `cancel`；键名以 `get_capabilities().keys` 为准，大小写敏感。
 
 ## 进入字符串相关菜单
 
@@ -62,7 +62,7 @@ add                                       # 拼接：栈层1 + 栈层2，都转�
 [进入 CHARS 子菜单或命令目录] 选 SIZE ... enter
 ```
 
-验证（每步 `press_keys` 后都 `read_display_text` 核对）：
+验证（每段连续按键后都 `read_display_text` 核对）：
 - 输入第一段后栈层 1 应为 `"GOOD"`；输入第二段后层 1 `"JOB"`、层 2 `"GOOD"`；按 `add` 后层 1 应显示拼接结果 `"GOODJOB"`（二字之间无空格，因输入本就不含空格）。
 - 对拼接结果取 `SIZE` 后，`read_stack`(level=1) 应读回 `6`（`"GOODJOB"` 含 6 个字符）。若换成 `"MY NAME IS CYRILLE"`，`SIZE` 应读回含空格后的字符数（含空格共 18），此处以读回为准，不要心算代入；与预期不符先按一次 `on` 清场重试，出错用 `cancel`。
 
@@ -73,4 +73,4 @@ add                                       # 拼接：栈层1 + 栈层2，都转�
 - `HEAD`/`TAIL` 处理的是**首字符**，`SUB`/`REPL`/`SREPL` 需要准确的起止位置或起始位置，定位容易错位，务必读回核对。
 - 数字字符、字母、希腊字符在字符集里显示不同的「取得按键序列」，有些字符（如 ρ）只能靠 `@ECHO1@`/`@ECHO` 从字符列表取得，没有直接按键。
 - 进入 PRG、TYPE、CHARS 子菜单、字符集 `‚±`、以及各软键/菜单项的确切键名与位置以 `get_capabilities().keys` 与读屏为准，不确定先在机上确认，不要臆造。
-- 键名大小写敏感；每步 `press_keys` 后都 `read_display_text` 核对；出错用 `cancel`；开始新计算先按一次 `on`。
+- 键名大小写敏感；每段连续按键后都 `read_display_text` 核对；出错用 `cancel`；开始新计算先按一次 `on`。

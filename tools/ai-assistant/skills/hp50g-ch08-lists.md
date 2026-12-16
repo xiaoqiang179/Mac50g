@@ -10,7 +10,7 @@ whenToUse: "模型需要处理列表数据、对列表逐元素运算时"
 
 本章介绍 HP 50g 上列表（list）对象的创建、存取与运算。列表是一组被 `{ }` 包围、元素之间用空格（RPN 模式）或逗号（ALG/两种模式）分隔的对象序列。元素可以是数字、字母、字符串、变量名或运算符（本章以数值列表为主）。列表既适合批量数据处理（对一组数做同样的运算），也用于编程。它覆盖：如何创建并存取列表；如何把列表拆成元素、再把元素合成列表；如何对列表做逐元素运算（变号、加减乘除、键盘实数函数、MTH 菜单实数函数、`ADD` 逐元素加法）；MTH/LIST 与 PRG/LIST 下的列表专用函数（`ΣLIST`、`ΔLIST`、`ΠLIST`、`SORT`、`REVLIST`、`SIZE`、`GET/PUT/POS/HEAD/TAIL`、`SEQ`、`MAP`）；以及用列表做的一些统计应用。
 
-开始前先确认计算器状态：`get_status` 若 `shutdown=true`（已关机），先按一次 `on` 开机；每次新计算前先按一次 `on` 回到主界面；每步 `press_keys` 后都调用 `read_display_text` 核对，结果以计算器读回（`read_display_text` / `read_stack`）为准，出错用 `cancel` 释放按键。
+开始前先确认计算器状态：`get_status` 若 `shutdown=true`（已关机），先按一次 `on` 开机；每次新计算前先按一次 `on` 回到主界面；每段连续按键后都调用 `read_display_text` 核对，结果以计算器读回（`read_display_text` / `read_stack`）为准，出错用 `cancel` 释放按键。
 
 ## 创建与存储列表
 
@@ -104,7 +104,7 @@ K                 # 存键，把列表装入 L1
 [leftShift 进入命令目录] 选 SIZE ... enter
 ```
 
-每次 `press_keys` 后调用 `read_display_text` 核对：创建后栈顶应显示 `{1 2 3 4}`；对 `L1` 取 `SIZE` 后栈顶应为 `4`（列表长度）。花括号键、空格、命令目录/`SIZE` 的确切键名请先由 `get_capabilities().keys` 确认再执行；不要心算冒充结果，读回确认后再继续。
+每段连续按键后调用 `read_display_text` 核对：创建后栈顶应显示 `{1 2 3 4}`；对 `L1` 取 `SIZE` 后栈顶应为 `4`（列表长度）。花括号键、空格、命令目录/`SIZE` 的确切键名请先由 `get_capabilities().keys` 确认再执行；不要心算冒充结果，读回确认后再继续。
 
 ## 注意事项 / 常见坑
 
@@ -114,4 +114,4 @@ K                 # 存键，把列表装入 L1
 - 用 `DEFINE` 定的函数若含加法，须把 `+` 换成 `ADD`，否则对列表求值失败。
 - `OBJ→` 仅 RPN 下真正拆分列表；ALG 下只是复现并附长度。
 - 花括号键与 `+` 键关联、元素间分隔符（RPN 空格 / ALG 逗号）的键名请以 `get_capabilities().keys` 为准，不确定先读屏确认。
-- 键名大小写敏感，以 `get_capabilities().keys` 为准；每步 `press_keys` 后都要 `read_display_text` 核对，出错用 `cancel`，开始新计算先按一次 `on`。
+- 键名大小写敏感，以 `get_capabilities().keys` 为准；每段连续按键后都要 `read_display_text` 核对，出错用 `cancel`，开始新计算先按一次 `on`。

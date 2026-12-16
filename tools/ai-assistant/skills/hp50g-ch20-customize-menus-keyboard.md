@@ -64,7 +64,7 @@ read_stack(level=1)                       # 读回 e^2 的数值
 
 ## 注意事项 / 常见坑
 
-- 键名**区分大小写**，以 `get_capabilities().keys` 为准；每次 `press_keys` 后都要 `read_display_text()` 核对屏幕再走下一步；出错按 `cancel` 释放按键。开始新计算先按一次 `on` 回主界面。
+- 键名**区分大小写**，以 `get_capabilities().keys` 为准；每段连续按键后都要 `read_display_text()` 核对屏幕再走下一步；出错按 `cancel` 释放按键。开始新计算先按一次 `on` 回主界面。
 - 做本章练习前，先把**系统旗标 117 设为 SOFT 菜单**（见第 2 章），否则可能看不到自定义菜单的软键效果。
 - ALG 与 RPN 对菜单规格列表的写法不同：RPN 里命令名既是标签又是动作（如 `EXP`）；ALG 里动作得是带括号的字符串（如 `"EXP("`），否则命令不执行。ALG 形式通常为 `{"label","function(","ls(","rs("}`，RPN 形式为 `{"label",function,ls,rs}`，其中 `ls`/`rs` 分别是该软键的左/右 Shift 动作。不确认时按本格式并进菜单核对。
 - `MENU` 会写 `CST`，`TMENU` 不写；要一份可反复调用的持久菜单用 `MENU`，只要临时用用就用 `TMENU`，免得污染 `CST`。
