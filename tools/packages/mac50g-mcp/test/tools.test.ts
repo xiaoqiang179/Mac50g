@@ -34,7 +34,7 @@ test("pressKeysSchema 校验键序列与默认值", () => {
   const parsed = pressKeysSchema.parse({ keys: ["one", "multiply"] });
   assert.deepEqual(parsed, {
     keys: ["one", "multiply"],
-    intervalMs: 0,
+    intervalMs: 100,
     holdMs: 60,
   });
 
@@ -103,7 +103,7 @@ test("handleTool 映射 press_keys 参数与默认值", async () => {
   assert.equal(client.calls[0].method, "press_keys");
   assert.deepEqual(client.calls[0].params, {
     keys: ["one"],
-    intervalMs: 0,
+    intervalMs: 100,
     holdMs: 80,
   });
   assert.deepEqual(result, { accepted: ["one"], rejected: [] });
