@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { runAssistant } from '../src/assistant.js';
+import { runAssistant, searchManual } from '../src/assistant.js';
 import type { AgentEvent } from '../src/events.js';
 import type { MCPToolHandle } from '../src/mcp-client.js';
 import type { LLMProvider, LLMResponse } from '../src/providers/provider.js';
@@ -85,4 +88,48 @@ test('明确请求计算时先提供 SQLite 步骤，再进入按键流程', asy
     'cancel', 'press_keys', 'press_keys', 'hold_key', 'press_keys', 'hold_key', 'read_display_text', 'get_status',
     'press_keys', 'read_display_text', 'read_stack',
   ]);
+});
+
+test('路由提示词区分动作请求与用法询问', async () => {
+  const { model, requests } = provider([
+    { kind: 'final', text: 'manual' },
+    { kind: 'final', text: '说明。' },
+  ]);
+  await runAssistant({
+    provider: model,
+    intent: '帮我将计算器设置为 alg 模式',
+    openCalculator: async () => { throw new Error('不应连接计算器'); },
+    lookupManual: async () => ({ mode: 'keyword', results: [] }),
+  });
+  const system = String(requests[0].system ?? '');
+  assert.match(system, /manual：询问使用方法/);
+  assert.match(system, /帮我将计算器设置为 ALG 模式/);
+  assert.match(system, /如何切换到 ALG 模式/);
+  assert.match(system, /把角度改成弧度/);
+  assert.doesNotMatch(system, /manual 用于询问使用说明、按键方法、设置/);
+});
+
+test('manual 手册查询同时合并摘要库与 PDF 库', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'mac50g-search-'));
+  const previous = process.env.MAC50G_PDF_KNOWLEDGE_DB;
+  try {
+    delete process.env.MAC50G_PDF_KNOWLEDGE_DB;
+    await mkdir(join(root, 'knowledge-base', 'local'), { recursive: true });
+    await writeFile(join(root, 'knowledge-base', 'hp50g.sqlite'), '');
+    await writeFile(join(root, 'knowledge-base', 'local', 'manuals.sqlite'), '');
+    const fakeScript = [
+      'import json, os, sys',
+      'args = sys.argv[1:]',
+      "db = args[args.index('--db') + 1]",
+      "source = 'summary' if os.path.basename(db) == 'hp50g.sqlite' else 'pdf'",
+      "print(json.dumps({'mode': 'keyword', 'results': [{'source': source, 'page': None, 'printed_page': None, 'start_line': None, 'kind': 'text', 'text': source}]}))",
+    ].join('\n');
+    await writeFile(join(root, 'knowledge-base', 'build-pdf.py'), fakeScript);
+    const result = await searchManual('如何切换到 ALG 模式', join(root, 'skills'));
+    assert.deepEqual(result.results.map((item) => item.source), ['summary', 'pdf']);
+  } finally {
+    if (previous === undefined) delete process.env.MAC50G_PDF_KNOWLEDGE_DB;
+    else process.env.MAC50G_PDF_KNOWLEDGE_DB = previous;
+    await rm(root, { recursive: true, force: true });
+  }
 });

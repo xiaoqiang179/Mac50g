@@ -7727,3 +7727,18 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - 新增 `test/replay-eval.test.ts`：用顺序回放的 FakeProvider 与返回最终读回证据的
   FakeMCP，经 `runAssistant` 回放全部模型响应，断言路由、自动 `prepare_calculator`、
   工具循环、状态注入、答案/按键/验证标记与工具计数均与原日志一致。agent 测试 40 项通过。
+
+## 2026-12-17 — 记录 0239 — 修正模式切换意图路由并合并手册检索库
+
+- 调查发现“帮我将计算器设置为 alg / 帮我设置为 alg 模式”被路由为 `manual`，没有调用
+  任何按键，最终只返回文字说明。根因是 `ROUTE_PROMPT` 把“设置”归入 manual 且缺少
+  动作请求示例；现明确区分“如何/怎么/是什么”类提问归 manual，“帮我/请/把……设为/
+  切换到/清空/执行/计算”类实际操作归 calculator，并加入 ALG 模式切换与弧度制例子。
+- `searchManual` 不再在 `operation=false` 时跳过摘要库：只要本地 PDF 完整库与摘要 SQLite
+  同时存在，手册问答也合并两者（摘要前 3 + PDF 前 3）。此前 manual 分支只查 PDF，
+  导致 ch01 中已有的 `mode` 切换步骤完全未被检索。
+- `hp50g-ch01-getting-started.md` 增加“把计算器设置为 ALG / RPN 模式”实操步骤
+  （`mode` → `soft2` @CHOOS → `up/down` 选 Algebraic/RPN → `soft6` @OK 两次），并重建
+  摘要库（27 份文档、300 个片段）；离线关键词/混合检索及 operation 查询都将该步骤排在首位。
+- 新增路由提示词与手册合并查询回归测试；全套 `pnpm --dir tools test`（shared 21、mcp 10、
+  agent 42、web 8）、`pnpm --dir tools build`、Python 7 项测试通过。

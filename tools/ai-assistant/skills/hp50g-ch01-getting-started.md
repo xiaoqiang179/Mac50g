@@ -50,6 +50,16 @@ whenToUse: "模型要开始操作计算器、开机/唤醒、确认回到主界�
 - **坐标系**：`down` 三次到 Coordinate System，在 Cartesian/Rectangular、Cylindrical/Polar、Spherical 间选。
 - **蜂鸣/按键声/Last Stack**：`down` 到相关项，用 `@CHK`（`soft3`）勾选/取消：`_Beep`（报错提示音）、`_Key Click`（逐键点击声）、`_Last Stack`（保留上一栈内容供 UNDO/ANS）。
 
+## 实操示例（把计算器设置为 ALG / RPN 模式）
+
+要把计算器从 RPN 切换为 ALG（或反向切换到 RPN）：
+
+1. 在主界面按 `mode` 打开 `CALCULATOR MODES` 表单。
+2. `Operating Mode` 字段默认高亮，当前值显示 `Algebraic`（ALG）或 `RPN`。
+3. 按 `soft2`（@CHOOS）打开候选项，用 `up`/`down` 选中 `Algebraic` 或 `RPN`，按 `soft6`（@OK）确认。
+4. 再按 `soft6`（@OK）退出表单回到主界面。
+5. 核对：ALG 模式顶栏右侧显示 `ALG` 并出现输入行；RPN 模式显示栈层 1:–7: 与底栏 EDIT/VIEW/STACK/RCL/PURGE/CLEAR。结果以 `read_display_text`/`read_stack` 读回为准。
+
 ## 显示样式与 CAS 设置
 
 - 显示样式：在 CALCULATOR MODES 表单里按 `@DISP` 进入 DISPLAY MODES，用箭头导航、`@CHK`（`soft3`）勾选/取消、`@CHOOS`（`soft2`）选字体，`@OK`（`soft6`）两次返回。可调字体（系统 8/7/6 或 Browse）与 Stack/EQW/行编辑器的 `_Small`、`_Full page`、`_Indent`、`_Textbook` 等选项，以及页眉行数（Header，默认 2）与时钟（`_Clock`/`_Analog`）。
