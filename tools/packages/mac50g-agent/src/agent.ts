@@ -1,5 +1,5 @@
 import type { ManualSearchResult } from './assistant.js'
-import { prepareCalculator } from './calculator-state.js'
+import { prepareCalculator, type PreparedCalculatorState } from './calculator-state.js'
 import { errorRecord, type ConversationLog } from './conversation-log.js'
 import type { MCPToolHandle } from './mcp-client.js'
 import type { AgentEvent } from './events.js'
@@ -24,6 +24,8 @@ export interface AgentOptions {
   vision?: boolean;
   /** 兼容旧配置，从相邻的 knowledge-base 目录定位 SQLite。 */
   skillsDir?: string;
+    /** 开始前自动执行 prepare_calculator（回主界面并清栈）并把状态注入首条用户消息。 */
+  autoPrepare?: boolean;
 }
 
 export interface AgentResult {
@@ -78,6 +80,7 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
     settleMs: params.options?.settleMs ?? 400,
     thinking: params.options?.thinking ?? false,
     vision: params.options?.vision ?? false,
+    autoPrepare: params.options?.autoPrepare ?? false,
   };
 
   onEvent?.({ type: 'status', message: '正在连接计算器控制接口…' });
@@ -95,11 +98,31 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
   }
   llmTools.push({
     name: 'prepare_calculator',
-    description: '一键规范化计算器状态：释放按住的按键、按 on 取消残留菜单/输入、清空栈，并返回屏幕文字、栈深度以及头栏中的模式(RPN/ALG)、角度、进制、精确/近似状态。开始新任务或界面残留时可先调用。',
+    description: '重新规范化计算器状态：释放按住的按键、按 on 取消残留菜单/输入、清空栈，并返回屏幕文字、栈深度以及模式(RPN/ALG)、角度、进制、精确/近似状态。任务开始时通常会自动执行一次，仅在任务中途需要重新清理时调用。',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   });
   const capabilities = await params.mcp.callTool('get_capabilities', {});
   const system = buildSystemPrompt(capabilities, llmTools, options.vision);
+
+  let preparedState: PreparedCalculatorState | undefined;
+  if (options.autoPrepare) {
+    onEvent?.({ type: 'status', message: '正在准备计算器（回主界面并清栈）…' });
+    const id = 'prepare-calculator';
+    const name = 'prepare_calculator';
+    const args = {};
+    onEvent?.({ type: 'tool_start', id, name, args });
+    log?.write('tool_start', { phase: 'agent', id, name, args });
+    try {
+      preparedState = await prepareCalculator(params.mcp, options.settleMs);
+      log?.write('tool_result', { phase: 'agent', id, name, args, result: preparedState });
+      onEvent?.({ type: 'tool_result', id, name, args, result: preparedState });
+    } catch (cause) {
+      const error = cause instanceof Error ? cause.message : String(cause);
+      log?.write('tool_result', { phase: 'agent', id, name, args, error });
+      onEvent?.({ type: 'tool_result', id, name, args, error });
+      throw cause;
+    }
+  }
 
   const messages: ConversationMessage[] = [
     { role: 'user', content: params.intent },
@@ -126,6 +149,15 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
       onEvent?.({ type: 'tool_result', id, name, args, error });
     }
   }
+  if (preparedState) {
+    const first = messages[0];
+    if (first.role === 'user' && typeof first.content === 'string') {
+      messages[0] = {
+        role: 'user',
+        content: `${first.content}\n\n任务开始前的计算器状态（prepare_calculator 已自动执行）\n${stringify(preparedState)}`,
+      };
+    }
+  }
 
   log?.write('agent_setup', {
     system,
@@ -137,6 +169,7 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
       settleMs: options.settleMs,
       thinking: options.thinking,
       vision: options.vision,
+      autoPrepare: options.autoPrepare,
     },
   });
 

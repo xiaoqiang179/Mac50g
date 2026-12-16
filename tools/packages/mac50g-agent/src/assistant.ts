@@ -132,6 +132,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     if (routeDecision === 'calculator') {
       const result = await runAgent({
         ...params, mcp: await params.openCalculator(),
+        options: { ...params.options, autoPrepare: params.options?.autoPrepare ?? true },
         lookupManual: params.lookupManual ?? ((query) => searchManual(query, params.options?.skillsDir, true)),
       });
       finish('ok', { route: 'calculator', result });
