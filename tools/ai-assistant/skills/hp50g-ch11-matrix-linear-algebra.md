@@ -10,7 +10,7 @@ whenToUse: "模型做矩阵运算、行列式、求逆、特征值或线性代�
 
 本章介绍 HP 50g 上的矩阵运算与线性代数应用：矩阵的加减、标量与矩阵乘、矩阵乘、逐项乘、矩阵实数次幂、转置/共轭转置、行列式、逆、迹、秩，以及若干「刻画」矩阵的量（Frobenius 范数、谱范数、行/列范数、谱半径、条件数），并延伸到线性方程组求解、特征值/特征向量、矩阵分解与二次型。适合模型需要做矩阵求值、判断矩阵性质、解线性系统、计算特征量，或做分解/对角化/二次型化简的任务。
 
-开始前先确认计算器状态：`get_status` 若 `shutdown=true`（已关机）先按一次 `on` 开机；每次新计算先按一次 `on` 回到主界面；每步 `press_keys` 后都调用 `read_display_text` 核对，结果以计算器读回（`read_display_text` / `read_stack`）为准，出错用 `cancel` 释放，键名大小写以 `get_capabilities().keys` 为准。涉及菜单、软键或函数的具体键位，通常需要在对应菜单里确认后再执行。
+开始前先确认计算器状态：`get_status` 若 `shutdown=true`（已关机）先按一次 `on` 开机；每次新计算先按一次 `on` 回到主界面；每段连续按键后都调用 `read_display_text` 核对，结果以计算器读回（`read_display_text` / `read_stack`）为准，出错用 `cancel` 释放，键名大小写以 `get_capabilities().keys` 为准。涉及菜单、软键或函数的具体键位，通常需要在对应菜单里确认后再执行。
 
 ## 生成与存入矩阵
 
@@ -129,7 +129,7 @@ MATRICES/EIGEN 菜单（`leftShift` 组合）提供：
 divide
 ```
 
-「除法」算的是 b/A，故先压入向量 b、再压入矩阵 A，`divide` 后栈顶得到解。方括号与逗号的具体键位先由 `get_capabilities().keys` 确认，或用 Matrix Writer（`leftShift` 组合，`MTRW`）输入 A，输入完用结束键送回栈。每次 `press_keys` 后调用 `read_display_text` 核对；按 `divide` 后用 `read_display_text` / `read_stack` 读回栈顶解向量，应与 x = [1,2,-1] 一致。结果以计算器读回为准，不心算冒充；与预期不符时按一次 `on` 清场重试，出错用 `cancel`。
+「除法」算的是 b/A，故先压入向量 b、再压入矩阵 A，`divide` 后栈顶得到解。方括号与逗号的具体键位先由 `get_capabilities().keys` 确认，或用 Matrix Writer（`leftShift` 组合，`MTRW`）输入 A，输入完用结束键送回栈。每段连续按键后调用 `read_display_text` 核对；按 `divide` 后用 `read_display_text` / `read_stack` 读回栈顶解向量，应与 x = [1,2,-1] 一致。结果以计算器读回为准，不心算冒充；与预期不符时按一次 `on` 清场重试，出错用 `cancel`。
 
 ## 注意事项 / 常见坑
 
@@ -141,4 +141,4 @@ divide
 - 消元时若主元为 0 无法除，需列主元/全主元交换行、列；交换会改变未知量顺序，须用置换矩阵 P 记录并还原。
 - 特征值与分解类函数（PCAR、EGVL、EGV、JORDAN、MAD、LU、LQ、QR、SCHUR、SVD、SVL 等）的栈层输出顺序、返回数量依 RPN/ALG 模式与是否精确模式而异，不确定时用 help facility 确认。
 - 精确模式下 `EGVL` 可能返回空列表，将 CAS 改为 Approx 重算。
-- 键名大小写敏感，以 `get_capabilities().keys` 为准；每步 `press_keys` 后 `read_display_text` 核对，出错 `cancel`，开始新计算先按 `on`。
+- 键名大小写敏感，以 `get_capabilities().keys` 为准；每段连续按键后 `read_display_text` 核对，出错 `cancel`，开始新计算先按 `on`。

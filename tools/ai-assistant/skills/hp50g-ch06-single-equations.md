@@ -119,7 +119,7 @@ read_stack(level=1)                                → 读回解出的数值
 
 ## 注意事项 / 常见坑
 
-- 键名**区分大小写**，以 `get_capabilities().keys` 为准；每次 `press_keys` 后都要 `read_display_text`
+- 键名**区分大小写**，以 `get_capabilities().keys` 为准；每段连续按键后都要 `read_display_text`
   核对屏幕再走下一步；出错按 `cancel` 释放按键。开始新计算先按一次 `on` 回主界面。
 - `=`（等式）在写方程时用 `rightShift`+`negate`，别用别的等价键。
 - 符号函数只处理**有理/多项式**方程；不能化简的方程符号求解会失败，改用数值求解器。

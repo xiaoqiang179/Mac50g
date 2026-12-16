@@ -15,7 +15,7 @@ whenToUse: "模型录入数据、求统计量或做回归分析时"
 统计功能入口统一在那个 STAT 组合键上（手册记作 `‚Ù`，是**数字 5 键**的 shift 功能），也就是
 `leftShift`+`five`。多数统计应用要求数据以**列向量**形式存放在变量 `ΣDAT` 里，因此本章先讲数据
 录入，再讲各应用。开始前先确认状态：`get_status` 若 `shutdown=true` 先按 `on` 开机；每次新计算
-先按一次 `on` 回主界面；每步 `press_keys` 后都 `read_display_text` 核对，结果以计算器读回为准。
+先按一次 `on` 回主界面；每段连续按键后都 `read_display_text` 核对，结果以计算器读回为准。
 
 ## 录入数据（存入 ΣDAT）
 
@@ -134,5 +134,5 @@ read_stack(level=1)                 # 读回栈顶统计结果
   `Bin Width=1`，要做整段分组（如 (10,90) 分 8 类、宽 10）记得改这仨。
 - RPN 下频数结果**栈层 1 是「离群数」向量**，栈层 2 才是频数列；别把离群向量当成频数。
 - 拟合优度看 `Correlation`（越靠近 ±1 越好）与 `BESTFIT`；多项式/多重拟合还可用 SSE 与残差图判优。
-- 键名区分大小写，以 `get_capabilities().keys` 为准；每步 `press_keys` 后都要 `read_display_text` 核对，
+- 键名区分大小写，以 `get_capabilities().keys` 为准；每段连续按键后都要 `read_display_text` 核对，
   出错用 `cancel`，开始新计算先按一次 `on`。菜单/软键名不确定时读屏确认或用稳妥措辞，不要臆造。

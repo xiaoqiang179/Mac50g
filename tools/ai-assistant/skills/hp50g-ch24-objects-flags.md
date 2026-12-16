@@ -16,7 +16,7 @@ whenToUse: "模型需要了解对象类型、读取或设置系统标志时"
 单位制（SI/ENGL）、是否使用单位等行为由哪个标志决定。
 
 开始前先按本指南通用流程：`get_status` 若 `shutdown=true`（已关机）先按一次 `on` 开机；
-每次新计算前先按一次 `on` 回到主界面；每步 `press_keys` 后都 `read_display_text` 核对；
+每次新计算前先按一次 `on` 回到主界面；每段连续按键后都 `read_display_text` 核对；
 结果以计算器读回（`read_display_text`/`read_stack`）为准，不要心算冒充；出错用 `cancel`；
 键名以 `get_capabilities().keys` 为准、大小写敏感。
 
@@ -106,7 +106,7 @@ soft1       # @FLAGS（F1）：进入系统标志列表，显示第一屏
 down        # 下移，查看下一个标志的编号与说明
 ```
 
-验证（每步 `press_keys` 后都 `read_display_text` 核对）：
+验证（每段连续按键后都 `read_display_text` 核对）：
 - 按 `H` 后屏幕出现 `@FLAGS` 软键；按 `soft1` 后应显示 `SYSTEM FLAGS` 列表，每个标志带
   编号与简短说明——`read_display_text` 应能看到类似 flag 95（代数）、flag 103（复数）、
   flag 117（CHOOSE / SOFT MENU）等条目。
@@ -129,5 +129,5 @@ down        # 下移，查看下一个标志的编号与说明
 - 标志函数（`SF`/`CF`/`FS?`/`FC?`/`FS?C`/`FC?C`/`STOF`/`RCLF`/`RESET`）的确切菜单路径、
   软键位置，以及 `H`→`@FLAGS` 的软键，以 `get_capabilities().keys` 与读屏为准；不确定时
   在菜单里确认，不要臆造按键或菜单名。
-- 每次 `press_keys` 后都 `read_display_text` 核对；结果以计算器读回为准；出错用 `cancel`；
+- 每段连续按键后都 `read_display_text` 核对；结果以计算器读回为准；出错用 `cancel`；
   开始新计算先按一次 `on`；关机态先按 `on` 开机。

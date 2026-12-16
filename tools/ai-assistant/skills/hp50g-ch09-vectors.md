@@ -10,7 +10,7 @@ whenToUse: "模型处理向量、计算点积叉积或范数时"
 
 本章介绍 HP 50g 上向量的输入与运算。这里的「向量」既指数学上由两个或更多元素排成的行或列数组（如 `[1, -3, 5, 2]`），也指物理上表示位置、速度、加速度、力、力矩、角动量等量的二/三维向量（如 `A = [Ax, Ay, Az]`）。它覆盖：如何输入向量，如何存取与拆分其元素，如何做点积/叉积/范数，如何在矩形/柱坐标/球坐标三种系统间切换，以及合力、向量夹角、力臂力矩、平面方程等几何应用。
 
-开始前先确认计算器状态：`get_status` 若 `shutdown=true`（已关机），先按一次 `on` 开机；每次新计算前先按一次 `on` 回到主界面；每步 `press_keys` 后都调用 `read_display_text` 核对，结果以计算器读回（`read_display_text` / `read_stack`）为准，出错用 `cancel` 释放按键。
+开始前先确认计算器状态：`get_status` 若 `shutdown=true`（已关机），先按一次 `on` 开机；每次新计算前先按一次 `on` 回到主界面；每段连续按键后都调用 `read_display_text` 核对，结果以计算器读回（`read_display_text` / `read_stack`）为准，出错用 `cancel` 释放按键。
 
 ## 输入向量
 
@@ -73,7 +73,7 @@ add
 add
 ```
 
-每次 `press_keys` 后调用 `read_display_text` 核对：两处回车后应分别回显 `[3. 5. 2.]` 与 `[-2. 3. -5.]`；最后两次 `add` 后栈顶应显示 `[3. 8. -6.]`（即合力 `R = 3i+8j−6k`）。方括号具体键位请先由 `get_capabilities().keys` 确认再执行，不要心算冒充结果；读回确认后如需再算，可按一次 `on` 清场。
+每段连续按键后调用 `read_display_text` 核对：两处回车后应分别回显 `[3. 5. 2.]` 与 `[-2. 3. -5.]`；最后两次 `add` 后栈顶应显示 `[3. 8. -6.]`（即合力 `R = 3i+8j−6k`）。方括号具体键位请先由 `get_capabilities().keys` 确认再执行，不要心算冒充结果；读回确认后如需再算，可按一次 `on` 清场。
 
 一点题：点积/叉积/范数可直接用函数 `DOT`、`CROSS`、`ABS`，在 MTH/VECTOR 菜单里按 `soft1`–`soft6` 选择对应函数。
 
@@ -85,4 +85,4 @@ add
 - 向量显示按当前坐标系默认呈现：柱/球坐标系统下只有实数分量才转换成相应坐标形式，整数分量保持 Cartesian。
 - ALG 模式不能对元素直接存值（`Invalid Syntax`），改元素请用 `PUT`。
 - 二维向量参与叉积时按 `[Ax, Ay, 0]` 处理，结果为沿 z 方向的向量。
-- 键名大小写敏感，以 `get_capabilities().keys` 为准；每步 `press_keys` 后都要 `read_display_text` 核对，出错用 `cancel`，开始新计算先按一次 `on`。
+- 键名大小写敏感，以 `get_capabilities().keys` 为准；每段连续按键后都要 `read_display_text` 核对，出错用 `cancel`，开始新计算先按一次 `on`。

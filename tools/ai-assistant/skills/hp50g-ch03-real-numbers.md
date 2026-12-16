@@ -83,7 +83,7 @@ five  enter  three decimal two  add  seven  enter  two decimal two  subtract  di
 - **键名以 `get_capabilities().keys` 为准**：本文按手册符号映射（负号 `\`→`negate`、倒数 `Y`→`inverse`、
   `R`→`squareRoot`、`Q`→`power`、`V`→`eex`、`S/T/U`→`sine/cosine/tangent`、`„`→`leftShift`、`‚`→`rightShift`、
   `~`→`alpha`、底部 `soft1`–`soft6`）。个别菜单/软键的确切键位需在计算器上按 `get_capabilities().keys` 确认。
-- **每次 `press_keys` 后**都要 `read_display_text` 或 `read_stack` 核对，结果以计算器读回为准；出错用 `cancel` 释放按键。
+- **每段连续按键后**都要 `read_display_text` 或 `read_stack` 核对，结果以计算器读回为准；出错用 `cancel` 释放按键。
 - **开始新计算先按一次 `on`**：清掉残留输入/菜单回主界面；关机态（`get_status().shutdown=true`）先按 `on` 开机。
 - 函数与运算符不同：函数对单个参数前置（如 `ABS(x)`），运算符（`+ - * /`）置于两操作数之间，`!`（阶乘）置于单操作数之后。
   `MOD` 是运算符（`15 MOD 4`=3），不是函数。

@@ -10,7 +10,7 @@ whenToUse: "模型做进制转换、位运算或处理不同进制数时"
 
 本章处理「十进制以外的数」。日常算术多用十进制（10 个数字 0–9），而计算机用二进制（两个状态 0/1），以及八进制（0–7）与十六进制（0–9、A–F）。进制的本质是「位的相对位置决定数值」：一串数字 `(a1a2…an.c1c2…cm)b` 的每一位乘上对应基数次方再加总，例如十进制 `(15.234)10 = 1×10 + 5×1 + …`，二进制 `(101.111)2 = 1×4 + 0×2 + 1×1 + …`。本章让代理学会：用 BASE 菜单切换当前进制（HEX/DEC/OCT/BIN）；用 `#` 前缀输入非十进制数；在进制之间转换；了解字长（wordsize）的影响；对二进制整数做加减乘除与取负；以及用 LOGIC/BIT/BYTE 菜单做按位（bit/byte）逻辑与位移运算。
 
-开始前先确认状态：`get_status` 若 `shutdown=true`（已关机）先按一次 `on` 开机；每次新计算前先按一次 `on` 回到主界面；每步 `press_keys` 后都 `read_display_text` 核对，结果以计算器读回（`read_display_text` / `read_stack`）为准，出错用 `cancel`；键名以 `get_capabilities().keys` 为准，大小写敏感。
+开始前先确认状态：`get_status` 若 `shutdown=true`（已关机）先按一次 `on` 开机；每次新计算前先按一次 `on` 回到主界面；每段连续按键后都 `read_display_text` 核对，结果以计算器读回（`read_display_text` / `read_stack`）为准，出错用 `cancel`；键名以 `get_capabilities().keys` 为准，大小写敏感。
 
 ## 进制表示与 `#` 前缀
 
@@ -77,7 +77,7 @@ one one enter             # 输入 11，enter → #11b
 add                       # 层2 + 层1：101b + 11b
 ```
 
-验证（每步 `press_keys` 后都 `read_display_text` 核对）：
+验证（每段连续按键后都 `read_display_text` 核对）：
 - 输入并回车后，栈层 1 应显示带后缀的 `#101b`；输入第二个 `#11b` 后层 1 为 `#11b`、层 2 为 `#101b`；按 `add` 后层 1 应显示 `#1000b`（`101b + 11b = 1000b`，十进制为 8）。
 - `read_stack`(level=1)：检查读回值与其后缀 `b`；不要心算代入，以此处读回为准。
 - 若读回空白/非预期界面，先按一次 `on` 回主界面再读屏，别反复乱按；出错用 `cancel`。
@@ -89,4 +89,4 @@ add                       # 层2 + 层1：101b + 11b
 - 字长默认 64 位；若二进制整数超过字长，运算前先导位会被丢弃。做位/字节运算前用 `RCWS`/`STWS` 确认或设置字长。
 - BIT 的 `SL/RL` 与 BYTE 的 `SLB/RLB` 是两套不同的粒度（位 vs 字节），且「循环 rotate」与「移位 shift」语义不同，易混，结果务必读回核对。
 - 打开 BASE 菜单、输入 `#`、选择进制、以及各软键/菜单项的确切键名与位置以 `get_capabilities().keys` 与读屏为准；不确定先读屏，不要臆造菜单名或软键。
-- 键名大小写敏感；每步 `press_keys` 后都 `read_display_text` 核对；出错用 `cancel`；开始新计算先按一次 `on`。
+- 键名大小写敏感；每段连续按键后都 `read_display_text` 核对；出错用 `cancel`；开始新计算先按一次 `on`。

@@ -72,7 +72,7 @@ whenToUse: "模型要开始操作计算器、开机/唤醒、确认回到主界�
 ## 注意事项 / 常见坑
 
 - 键名区分大小写，权威列表为 `get_capabilities().keys`（例 `multiply`、`squareRoot`、`rightShift`、`next`、`mode`、`on`），先查询再按键；软键位置（如 `@CHOOS` 是 `soft2`、`@OK` 是 `soft6`、`@CHK` 是 `soft3`）以读屏实际标签为准。
-- 每次 `press_keys` 后必须 `read_display_text` 核对，再决定下一步；读回空白/黑屏/陌生界面时先按一次 `on` 再读屏，仍异常再按一次，不要反复猜测。
+- 每段连续按键后必须 `read_display_text` 核对，再决定下一步；读回空白/黑屏/陌生界面时先按一次 `on` 再读屏，仍异常再按一次，不要反复猜测。
 - 出错或按键被卡住用 `cancel` 释放未松开的键；开始新计算先按一次 `on` 回主界面。
 - 关机态先按 `on` 开机并确认主界面，不要假设已在正确状态。
 - 默认是 ALG 模式；大量 RPN 技巧前先确认模式，否则 `one` `two` `three` `enter`… 会被当成表达式输入而非栈操作。

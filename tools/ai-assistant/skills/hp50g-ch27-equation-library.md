@@ -124,7 +124,7 @@ read_stack(level=1)                          → 读回结果
 
 ## 注意事项 / 常见坑
 
-- 键名**区分大小写**，以 `get_capabilities().keys` 为准；每次 `press_keys` 后都 `read_display_text` 核对
+- 键名**区分大小写**，以 `get_capabilities().keys` 为准；每段连续按键后都 `read_display_text` 核对
   再走下一步；出错按 `cancel`（`on`）释放。开始新计算先按一次 `on` 回主界面。
 - 变量软键、`SOLV`/`ALL`/`PIC`/`EQN` 等**标签位置随菜单变化**，务必以 `read_display_text` 读回的实际
   标签为准，不要用内存中假设的编号。

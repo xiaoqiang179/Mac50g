@@ -10,7 +10,7 @@ whenToUse: "模型用程序处理图形对象、绘制或叠加图形时"
 
 本章讲如何**用程序（而非纯交互）操作图形的对象（GROB）**，包括绘制、叠加、标注与屏幕对象的处理。相比第 12 章用预置输入表单做交互式图形，本章的重点是：把图形命令写进 RPL 程序，用来在数值结果之外补充图形，例如给一个函数画图、给统计矩阵 ΣDAT 画柱状图，或做图形叠加与动画。建议按第 21 章的方式使用 RPN 模式，并把系统 flag 117 设为 SOFT MENU（软菜单标签）。
 
-开始前先确认状态：`get_status` 若 `shutdown=true`（已关机）先按一次 `on` 开机；每次新计算前先按一次 `on` 回到主界面；每步 `press_keys` 后都用 `read_display_text` 核对，结果以计算器读回（`read_display_text` / `read_stack`）为准，出错用 `cancel` 释放按键。
+开始前先确认状态：`get_status` 若 `shutdown=true`（已关机）先按一次 `on` 开机；每次新计算前先按一次 `on` 回到主界面；每段连续按键后都用 `read_display_text` 核对，结果以计算器读回（`read_display_text` / `read_stack`）为准，出错用 `cancel` 释放按键。
 
 ## 进入 PLOT 菜单
 
@@ -106,7 +106,7 @@ one negate [decimal] enter one decimal five enter @YRNG   # 设 y 范围
 @PLOT @ERASE @DRAX [L] @LABEL [L] @DRAW   # 清屏、画轴、加标签、画图
 ```
 
-每步 `press_keys` 后 `read_display_text` 核对菜单项与软键标签；画完用 `@INFO` 核对 PPAR 中 Xrng/Yrng/Res 是否如所设（Range 以读回为准），用 `read_stack` 读 level 1 的 `EQ` 应回显 `'√r'`。`„°…` 菜单入口、引号输入与软键的确切键名请先由 `get_capabilities().keys` 确认再执行；不要心算冒充结果，读回确认后再继续。程序化做法是把同一组命令写进程序（结尾加 `PICTURE`），存入一个变量名（如 `PLOT1`）后按 `J` 再按对应软键运行。
+每段连续按键后 `read_display_text` 核对菜单项与软键标签；画完用 `@INFO` 核对 PPAR 中 Xrng/Yrng/Res 是否如所设（Range 以读回为准），用 `read_stack` 读 level 1 的 `EQ` 应回显 `'√r'`。`„°…` 菜单入口、引号输入与软键的确切键名请先由 `get_capabilities().keys` 确认再执行；不要心算冒充结果，读回确认后再继续。程序化做法是把同一组命令写进程序（结尾加 `PICTURE`），存入一个变量名（如 `PLOT1`）后按 `J` 再按对应软键运行。
 
 ## 注意事项 / 常见坑
 
@@ -117,4 +117,4 @@ one negate [decimal] enter one decimal five enter @YRNG   # 设 y 范围
 - `GOR`/`GXOR` 叠加目标是 PICT 时不产出结果，需用 `PICT RCL` 或 `PICTURE` 回读。
 - 三维图的 VPAR、统计二维图的 ΣPAR 各有自己的变量格式；面向 ΣDAT 的图不需要 EQ，但需要 ΣPAR（含 x/y 列、斜率、截距、模型）。
 - 程序里生成图结束要用 `PICTURE` 把图形屏幕回收到堆栈，否则看不到/取不到结果；`@EO`/`@CANCL` 等结束绘图要回到正常显示。
-- 键名大小写敏感，以 `get_capabilities().keys` 为准；每步 `press_keys` 后都要 `read_display_text` 核对，出错用 `cancel`，开始新计算先按一次 `on`，关机态先按一次 `on` 开机。
+- 键名大小写敏感，以 `get_capabilities().keys` 为准；每段连续按键后都要 `read_display_text` 核对，出错用 `cancel`，开始新计算先按一次 `on`，关机态先按一次 `on` 开机。

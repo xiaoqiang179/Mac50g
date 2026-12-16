@@ -7626,3 +7626,17 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   新增约束：得到结果后用一次 `read_display_text` 或 `read_stack` 读回核对，读回明确且
   与预期一致时立即给出最终答案，不重复完整计算或额外数值验证。
 - 新增提示词回归测试；`pnpm --dir tools --filter @mac50g/agent test`（34 项）通过。
+
+## 2026-12-16 — 记录 0230 — 补充定积分操作步骤并同步分组按键规则
+
+- 在 `hp50g-ch13-calculus.md` 增加经真实 ROM 2.15 验证的 ALG 栈参数定积分示例：
+  `rightShift`+`tangent` 立即从栈顶取下限、上限、被积函数、积分变量，记录 `Too Few
+  Arguments` 行为、`X` 数值变量的处理，以及 `R=`/`R~` 切换与 `evaluate` 数值核对；
+  修正原“最快用 PREVAL / EQW 占位符”的含糊描述。
+- 27 个章节 Markdown 与维护索引把“每次 press_keys 后读屏”统一改为“每段连续按键后读屏”，
+  与系统提示的分组按键策略一致；用本机 Ollama 重建 `hp50g.sqlite`（27 份文档、296 个
+  片段）。
+- 离线关键词和混合检索均把定积分示例/规则排在相关查询首位，原有画正弦、求导、解方程
+  步骤仍排各自查询首位；SQLite 完整性检查通过。
+- `pnpm --dir tools test`（shared 18、mcp 10、agent 34、web 4）、`pnpm --dir tools build`、
+  Python 7 项测试与 `git diff --check` 通过。
