@@ -6,15 +6,14 @@ import Mac50gHost
 final class CalculatorFaceView: NSView {
     private let lcd: LCDView
     private let keyboard: HP50gKeyboardPanel
-    private let indicators: NSStackView
+    let indicators = CalculatorAnnunciatorView()
     private let status: NSTextField
     private let title = NSTextField(labelWithString: "HP 50g")
     private var bezel = NSRect.zero
 
-    init(lcd: LCDView, keyboard: HP50gKeyboardPanel, indicators: NSStackView, status: NSTextField) {
+    init(lcd: LCDView, keyboard: HP50gKeyboardPanel, status: NSTextField) {
         self.lcd = lcd
         self.keyboard = keyboard
-        self.indicators = indicators
         self.status = status
         super.init(frame: .zero)
         autoresizingMask = [.width, .height]
@@ -36,7 +35,7 @@ final class CalculatorFaceView: NSView {
         let width = min(bounds.width, bounds.height * 0.6)
         let scale = width / 576
         let left = (bounds.midX - 274 * scale).rounded()
-        let top = (33 * scale).rounded()
+        let top = max(30, (33 * scale).rounded())
         let bezelWidth = bounds.width - left * 2
         let horizontalInset = CGFloat(geometry.bezelInset) + 3
         let verticalInset = CGFloat(geometry.bezelInset) - 1
@@ -48,7 +47,7 @@ final class CalculatorFaceView: NSView {
         title.font = .systemFont(ofSize: max(13, 16 * scale), weight: .semibold)
         title.sizeToFit()
         title.setFrameOrigin(NSPoint(x: left + 10 * scale, y: ((top - title.frame.height) / 2).rounded()))
-        indicators.frame = NSRect(x: bezel.maxX - 172, y: 0, width: 164, height: top)
+        indicators.frame = NSRect(x: bezel.maxX - 179, y: ((top - 24) / 2).rounded(), width: 178, height: 24)
         let keyTop = bezel.maxY + (12 * scale).rounded()
         let keyHeight = min(655 * scale, bounds.height - keyTop - (54 * scale).rounded())
         keyboard.frame = NSRect(x: left, y: keyTop, width: bezelWidth, height: max(0, keyHeight.rounded()))

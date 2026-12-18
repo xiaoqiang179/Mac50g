@@ -11,7 +11,6 @@ final class CalculatorViewController: NSViewController {
     private var userInputLocked = false
     private var statusBeforeInputLock: String?
     private var defaultFace: CalculatorFaceView?
-    private var annunciatorLabels: [NSTextField] = []
     private var skinView: Emu48KMLSkinView?
     private var keyboardCoordinator: CalculatorKeyboardCoordinator?
     var onSkinChange: ((Emu48KMLSize, String) -> Void)?
@@ -50,19 +49,6 @@ final class CalculatorViewController: NSViewController {
             object: nil
         )
 
-        let annunciatorSymbols = ["⇦", "⇨", "α", "●", "◈", "⇅"]
-        let annunciatorRow = NSStackView(views: annunciatorSymbols.map { symbol in
-            let label = NSTextField(labelWithString: symbol)
-            label.font = .systemFont(ofSize: 18, weight: .medium)
-            label.textColor = .clear
-            label.alignment = .center
-            annunciatorLabels.append(label)
-            return label
-        })
-        annunciatorRow.orientation = .horizontal
-        annunciatorRow.distribution = .fillEqually
-        annunciatorRow.spacing = 4
-
         statusLabel.font = .systemFont(ofSize: 12, weight: .medium)
         statusLabel.alignment = .center
         statusLabel.textColor = NSColor(white: 0.86, alpha: 1)
@@ -70,8 +56,7 @@ final class CalculatorViewController: NSViewController {
         statusLabel.lineBreakMode = .byWordWrapping
         statusLabel.stringValue = "请选择本地 HP 50g ROM 以启动计算器"
 
-        let face = CalculatorFaceView(lcd: lcdView, keyboard: keyboardPanel,
-                                      indicators: annunciatorRow, status: statusLabel)
+        let face = CalculatorFaceView(lcd: lcdView, keyboard: keyboardPanel, status: statusLabel)
         face.frame = rootView.bounds
         rootView.addSubview(face)
         defaultFace = face
@@ -216,10 +201,7 @@ final class CalculatorViewController: NSViewController {
                     }
                 } else {
                     lcdView.update(pixels: pixels)
-                    for id in 1...6 {
-                        let on = runtime.annunciators & (1 << UInt8(id - 1)) != 0
-                        annunciatorLabels[id - 1].textColor = on ? .white : .clear
-                    }
+                    defaultFace?.indicators.update(runtime.annunciators)
                 }
             }
             statusLabel.toolTip = "Emu48 \(state) · PC 0x\(pc) · \(runtime.cycles) cycles\n" +
