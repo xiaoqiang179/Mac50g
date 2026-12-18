@@ -713,6 +713,36 @@ struct CalculatorControlServiceTests {
         #expect(object["romLoaded"] == .bool(true))
     }
 
+    @Test func peerDisconnectWhileWritingResponseDoesNotBreakService() throws {
+        let host = FakeControlHost()
+        let handler = CalculatorControlHandler(host: host)
+        let service = CalculatorControlService(handler: handler)
+        let path = "/tmp/m50g-\(UUID().uuidString).sock"
+        try service.start(at: path)
+        defer { service.stop() }
+
+        let closing = try #require(openControlSocket(path))
+        sendLine(closing, """
+        {"jsonrpc":"2.0","id":1,"method":"press_keys","params":{"keys":["one","two"],"intervalMs":400}}
+        """)
+        let tapDeadline = Date().addingTimeInterval(2)
+        while host.tappedKeys.isEmpty && Date() < tapDeadline {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        #expect(host.tappedKeys.map(\.0) == [.one])
+        close(closing)
+
+        // 等服务端在客户端关闭后写出 press_keys 响应；未禁用 SIGPIPE 会终止测试进程。
+        Thread.sleep(forTimeInterval: 0.6)
+
+        let next = try #require(openControlSocket(path))
+        defer { close(next) }
+        sendLine(next, #"{"jsonrpc":"2.0","id":2,"method":"get_capabilities"}"#)
+        let line = try #require(readControlLine(next, timeout: 2))
+        let response = try JSONDecoder().decode(ControlResponse.self, from: line)
+        #expect(response.error == nil)
+    }
+
     @Test func cancelDuringInjectedWaitDropsKeysNotYetPressed() {
         let host = FakeControlHost()
         let entered = DispatchSemaphore(value: 0)
@@ -928,6 +958,10 @@ private final class ResponseBox: @unchecked Sendable {
 private func openControlSocket(_ path: String) -> Int32? {
     let client = socket(AF_UNIX, SOCK_STREAM, 0)
     guard client >= 0 else { return nil }
+    var noSigPipe: Int32 = 1
+    _ = setsockopt(
+        client, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe,
+        socklen_t(MemoryLayout<Int32>.size))
     var address = sockaddr_un()
     address.sun_family = sa_family_t(AF_UNIX)
     let copied = path.withCString { source -> Bool in

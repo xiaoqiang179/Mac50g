@@ -8220,3 +8220,33 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 
 - 新增 `lock_input` 迟到 token 补解锁、`close()` 带 token、过期 token 不能取消新
   持有者（Swift）以及 MCP token 透传用例；agent、mcp 与相关 Swift 测试通过。
+
+## 2026-12-19 — 记录 0256 — 修复控制 socket 关闭竞态与断连 SIGPIPE
+
+目的：
+
+- 新增并发取消测试后，全量 `Mac50gAppTests` 偶发 `secondConnectionCanCancelWhilePressKeysWaits`
+  等待超时，或测试进程被 SIGPIPE（signal 13）终止。
+- `stop()` 在 `source.cancel()` 后立刻 `close(listenSocket)`，异步 cancel handler
+  又 `close(socketFD)` 一次；其间文件描述符被下一连接复用时，可能被误关。
+  客户端在响应写出前断开时，对端 `send` 也会收到 SIGPIPE。
+
+文件：
+
+- `Sources/Mac50g/CalculatorControlService.swift`
+- `Tests/Mac50gAppTests/CalculatorControlServiceTests.swift`
+
+行为：
+
+- `stop()` 只把 `listenSocket` 置空并 unlink 路径，唯一的 `close(listenSocket)`
+  留给 DispatchSource 的 cancel handler，避免重复关闭。
+- 每个已接受的控制连接在 handoff 时设置 `SO_NOSIGPIPE`，对端断开后由 `send`
+  返回错误并关闭连接；测试客户端 socket 同样设置该选项，避免测试进程被信号带走。
+- 新增 `peerDisconnectWhileWritingResponseDoesNotBreakService`：客户端收到第一键后
+  关闭，服务端继续在响应阶段写入，随后新连接仍能读到 `get_capabilities` 结果。
+
+验证：
+
+- `swift test --filter CalculatorControlServiceTests` 通过（含新断连用例）。
+- 修复后 `swift test --filter Mac50gAppTests` 连续 20 次通过；修复前同一命令曾多次
+  出现超时或 SIGPIPE。

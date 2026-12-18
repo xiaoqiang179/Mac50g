@@ -874,10 +874,9 @@ final class CalculatorControlService {
         acceptNonBlocking = false
         source?.cancel()
         source = nil
-        if listenSocket >= 0 {
-            close(listenSocket)
-            listenSocket = -1
-        }
+        // listen socket 由 source 的 cancel handler 关闭；这里不能再 close 一次，
+        // 否则异步 cancel handler 可能关掉已经被下一连接复用的文件描述符。
+        listenSocket = -1
         if let socketPath {
             unlink(socketPath)
         }
@@ -899,6 +898,11 @@ final class CalculatorControlService {
     }
 
     private func handoff(_ clientFD: Int32) {
+        // 客户端可能在响应写出前断开。忽略 SIGPIPE，让 send 返回 EPIPE 后正常关闭连接。
+        var noSigPipe: Int32 = 1
+        _ = setsockopt(
+            clientFD, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe,
+            socklen_t(MemoryLayout<Int32>.size))
         connections.async { [weak self] in
             guard let self else {
                 close(clientFD)
