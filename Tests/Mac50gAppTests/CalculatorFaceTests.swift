@@ -18,6 +18,51 @@ struct CalculatorFaceTests {
         )
     }
 
+    @Test func annunciatorsRemainVisibleAboveLCDAndFollowIndividualBits() throws {
+        let controller = makeController()
+        let window = try #require(controller.window)
+        defer { window.close() }
+        let root = try #require(window.contentView)
+        window.setContentSize(NSSize(width: 460, height: 820))
+        root.layoutSubtreeIfNeeded()
+        func descendants(_ view: NSView) -> [NSView] {
+            view.subviews.flatMap { [$0] + descendants($0) }
+        }
+        let face = try #require(descendants(root).compactMap { $0 as? CalculatorFaceView }.first)
+        let row = face.indicators
+        let lcd = try #require(face.subviews.compactMap { $0 as? LCDView }.first)
+        #expect(row.frame.minY >= 3)
+        #expect(row.frame.maxY <= lcd.frame.minY)
+        #expect(face.bounds.contains(row.frame))
+        let icons = descendants(row).compactMap { $0 as? NSImageView }
+        let labels = ["左换挡", "右换挡", "字母", "提醒", "忙碌", "传输"]
+        #expect(icons.map { $0.accessibilityLabel() ?? "" } == labels)
+        let dimImages = icons.map(\.image)
+        func check(_ mask: UInt8) {
+            row.update(mask)
+            root.layoutSubtreeIfNeeded()
+            var rightEdge = row.bounds.minX
+            for (index, icon) in icons.enumerated() {
+                let frame = icon.convert(icon.bounds, to: row)
+                #expect(!frame.isEmpty && row.bounds.contains(frame))
+                #expect(frame.minX >= rightEdge)
+                rightEdge = frame.maxX
+                #expect(icon.image != nil)
+                #expect(!icon.isHiddenOrHasHiddenAncestor && icon.alphaValue > 0)
+                let on = mask & (1 << index) != 0
+                #expect((icon.image !== dimImages[index]) == on)
+                #expect(icon.accessibilityValue() as? String == (on ? "亮起" : "熄灭"))
+            }
+        }
+        check(0)
+        for index in labels.indices {
+            check(1 << index)
+            check(0)
+        }
+        check(0x3F)
+        check(0)
+    }
+
     @Test func resizingKeepsEveryKeyVisibleAndReachable() throws {
         let controller = makeController()
         let window = try #require(controller.window)
