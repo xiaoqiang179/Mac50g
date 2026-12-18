@@ -8280,3 +8280,34 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - 重新构建并启动 `script/build_and_run.sh verify` 后，用 `ControlSocketClient`
   请求 `get_status`/`get_capabilities` 成功；ROM 加载后 `romLoaded=true`，51 键、
   11 工具完整返回。
+
+## 2026-12-19 — 记录 0258 — 空白 LCD 跳过 Vision OCR，避免 read_display_text 卡住
+
+目的：
+
+- 实际计算任务停在 `prepare_calculator`，日志显示 `read_display_text` 等待
+  `ControlSocketClient` 的 30 秒超时；统一日志里 `CRImageReader.init` 到
+  `results(...)` 间隔约 25 秒，而当时 LCD 帧 10480 像素中 1 的数量为 0。
+- `read_display_text` 在字形匹配为空时无条件降级 Vision OCR；关机/空白屏本来没有
+  文字，却可能因 OCR 冷启动超过 30 秒而卡住任务，也占着控制 gate 阻碍取消。
+
+文件：
+
+- `Sources/Mac50g/CalculatorControlService.swift`
+- `Tests/Mac50gAppTests/CalculatorControlServiceTests.swift`
+- `docs/DEVELOPMENT_LOG.md`
+
+行为：
+
+- 取到 LCD 帧后若没有任何墨迹像素（`pixels.contains(1) == false`），直接返回
+  `available=true, text="", method="blank", averageConfidence=1.0`，不进入字形
+  匹配和 Vision 路径。非空帧路径不变。
+- 原有两个依赖 Vision 降级的测试改用“最底行单个墨点”（字高放不下，字形匹配必为
+  空）的帧；新增 `readDisplayTextBlankScreenSkipsVision` 锁定空白帧不再调用 OCR。
+
+验证：
+
+- `swift test` 全量通过（45 项 App 测试）。
+- 新增 6 项 `readDisplayText*` 定向用例全部通过；重建并启动
+  `script/build_and_run.sh verify` 后，`read_display_text` 约 400ms 返回当前屏幕
+  字形文本（`method="glyph"`）。
