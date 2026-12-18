@@ -141,9 +141,14 @@ final class CalculatorControlHandler {
     private let visualKeyFeedback: KeyVisualFeedback
     private let clearVisualFeedback: ClearVisualFeedback
     private let scheduleVisualRelease: VisualReleaseScheduler
-    private let waitForKeyInterval: @Sendable (TimeInterval) -> Void
+    /// 测试注入的间隔等待。缺省时用可被 `cancel` 打断的条件等待。
+    private let waitForKeyInterval: (@Sendable (TimeInterval) -> Void)?
     private let keyByName: [String: HP50gKey]
     private let keyNameList: [String]
+    /// 串行化按键序列与其它控制状态。等待间隔时会放开，让 `cancel` 和读屏能进来。
+    private let gate = NSCondition()
+    private var pressEpoch = 0
+    private var pressActive = false
     /// 当前由外部控制按住、尚未释放的按键（供幂等与视觉反馈、`heldKeys` 回报）。
     private var heldKeys: Set<HP50gKey> = []
 
@@ -183,9 +188,7 @@ final class CalculatorControlHandler {
         scheduleVisualRelease: @escaping VisualReleaseScheduler = { delay, work in
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
         },
-        waitForKeyInterval: @escaping @Sendable (TimeInterval) -> Void = { interval in
-            Thread.sleep(forTimeInterval: interval)
-        }
+        waitForKeyInterval: (@Sendable (TimeInterval) -> Void)? = nil
     ) {
         self.host = host
         self.recognizeDisplayText = recognizeDisplayText
@@ -203,10 +206,17 @@ final class CalculatorControlHandler {
 
     func handle(_ request: ControlRequest) -> ControlResponse {
         do {
-            let result = try dispatch(
-                method: request.method,
-                params: request.params ?? [:]
-            )
+            let result: ControlJSONValue
+            switch request.method {
+            case "press_keys":
+                result = try pressKeys(request.params ?? [:])
+            case "cancel":
+                result = cancelActiveKeys()
+            default:
+                result = try withGate {
+                    try dispatch(method: request.method, params: request.params ?? [:])
+                }
+            }
             return ControlResponse(
                 jsonrpc: "2.0", id: request.id, result: result, error: nil)
         } catch let error as ControlRequestError {
@@ -228,17 +238,11 @@ final class CalculatorControlHandler {
         switch method {
         case "get_capabilities": return getCapabilities()
         case "get_status": return try getStatus()
-        case "press_keys": return try pressKeys(params)
         case "hold_key": return try holdKey(params)
         case "read_display": return readDisplay()
         case "read_display_text": return readDisplayText()
         case "read_stack": return try readStack(params)
         case "read_printer": return readPrinter()
-        case "cancel":
-            heldKeys.removeAll()
-            host.cancelControlKeyboardInput()
-            clearVisualFeedback()
-            return .object(["ok": .bool(true)])
         default:
             throw ControlRequestError.methodNotFound(method)
         }
@@ -297,19 +301,91 @@ final class CalculatorControlHandler {
                 "unknown keys: \(unknown.joined(separator: ", "))")
         }
 
+        let epoch = beginPress()
+        defer { endPress() }
+
         var accepted: [String] = []
         for (index, item) in resolved.enumerated() {
+            if pressWasCancelled(epoch) {
+                return pressResult(accepted, cancelled: true)
+            }
             enqueueVisualKeyTap(item.key, holdMilliseconds: holdMs)
             accepted.append(item.name)
             // 连续同键也必须留出间隔：只在最后一个位置跳过等待。
-            if intervalMs != 0 && index < resolved.count - 1 {
-                waitForKeyInterval(Double(intervalMs) / 1_000)
+            let hasNext = intervalMs != 0 && index < resolved.count - 1
+            if hasNext && !pauseBetweenKeys(epoch: epoch, milliseconds: intervalMs) {
+                return pressResult(accepted, cancelled: true)
             }
         }
-        return .object([
+        return pressResult(accepted, cancelled: false)
+    }
+
+    private func pressResult(_ accepted: [String], cancelled: Bool) -> ControlJSONValue {
+        .object([
             "accepted": .array(accepted.map { .string($0) }),
-            "rejected": .array([])
+            "rejected": .array([]),
+            "cancelled": .bool(cancelled),
         ])
+    }
+
+    /// 同一时刻只跑一段按键序列。其它 `press_keys` 会等到这一段结束或被取消。
+    private func beginPress() -> Int {
+        gate.lock()
+        while pressActive {
+            gate.wait()
+        }
+        pressActive = true
+        let epoch = pressEpoch
+        gate.unlock()
+        return epoch
+    }
+
+    private func endPress() {
+        gate.lock()
+        pressActive = false
+        gate.broadcast()
+        gate.unlock()
+    }
+
+    private func pressWasCancelled(_ epoch: Int) -> Bool {
+        gate.lock()
+        defer { gate.unlock() }
+        return pressEpoch != epoch
+    }
+
+    /// 返回 false 表示这段间隔被 `cancel` 打断，调用方应停止注入后续键。
+    private func pauseBetweenKeys(epoch: Int, milliseconds: UInt64) -> Bool {
+        let seconds = Double(milliseconds) / 1_000
+        if let waitForKeyInterval {
+            waitForKeyInterval(seconds)
+            return !pressWasCancelled(epoch)
+        }
+        gate.lock()
+        defer { gate.unlock() }
+        let deadline = Date().addingTimeInterval(seconds)
+        while pressEpoch == epoch {
+            if !gate.wait(until: deadline) {
+                return pressEpoch == epoch
+            }
+        }
+        return false
+    }
+
+    private func cancelActiveKeys() -> ControlJSONValue {
+        gate.lock()
+        pressEpoch += 1
+        heldKeys.removeAll()
+        gate.broadcast()
+        gate.unlock()
+        host.cancelControlKeyboardInput()
+        clearVisualFeedback()
+        return .object(["ok": .bool(true)])
+    }
+
+    private func withGate<T>(_ body: () throws -> T) rethrows -> T {
+        gate.lock()
+        defer { gate.unlock() }
+        return try body()
     }
 
     /// 注入一次按键 tap，并同步发布按下/释放视觉反馈，使屏幕按键与鼠标点击一样高亮。
@@ -602,12 +678,16 @@ final class CalculatorControlHandler {
     }
 }
 
-/// Unix domain socket 上的 JSON-RPC 服务。每个连接按换行分隔读取请求，逐条同步
-/// 处理并写回响应。socket 文件权限固定为 0600。
+/// Unix domain socket 上的 JSON-RPC 服务。accept 循环只接收连接；每个连接在独立队列上
+/// 读请求并写回响应，因此一段 `press_keys` 的间隔等待不会堵住随后的 `cancel` 或读屏。
+/// socket 文件权限固定为 0600。
 final class CalculatorControlService {
     private let handler: CalculatorControlHandler
     private let queue = DispatchQueue(label: "Mac50g.ControlService")
+    private let connections = DispatchQueue(
+        label: "Mac50g.ControlConnection", attributes: .concurrent)
     private var listenSocket: Int32 = -1
+    private var acceptNonBlocking = false
     private var source: DispatchSourceRead?
 
     var socketPath: String?
@@ -644,7 +724,9 @@ final class CalculatorControlService {
             throw ControlServiceError.posix(errno)
         }
         chmod(path, S_IRUSR | S_IWUSR)
-        guard listen(socketFD, 1) == 0 else {
+        let flags = fcntl(socketFD, F_GETFL)
+        acceptNonBlocking = flags >= 0 && fcntl(socketFD, F_SETFL, flags | O_NONBLOCK) == 0
+        guard listen(socketFD, 16) == 0 else {
             close(socketFD)
             throw ControlServiceError.posix(errno)
         }
@@ -665,6 +747,7 @@ final class CalculatorControlService {
     }
 
     func stop() {
+        acceptNonBlocking = false
         source?.cancel()
         source = nil
         if listenSocket >= 0 {
@@ -678,10 +761,28 @@ final class CalculatorControlService {
     }
 
     private func acceptAndServe() {
-        let clientFD = accept(listenSocket, nil, nil)
-        guard clientFD >= 0 else { return }
-        defer { close(clientFD) }
-        serve(clientFD)
+        if !acceptNonBlocking {
+            let clientFD = accept(listenSocket, nil, nil)
+            guard clientFD >= 0 else { return }
+            handoff(clientFD)
+            return
+        }
+        while true {
+            let clientFD = accept(listenSocket, nil, nil)
+            if clientFD < 0 { return }
+            handoff(clientFD)
+        }
+    }
+
+    private func handoff(_ clientFD: Int32) {
+        connections.async { [weak self] in
+            guard let self else {
+                close(clientFD)
+                return
+            }
+            self.serve(clientFD)
+            close(clientFD)
+        }
     }
 
     private func serve(_ clientFD: Int32) {

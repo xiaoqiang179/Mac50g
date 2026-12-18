@@ -7836,3 +7836,33 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 
 - `hold_key` 对单个未知键仍返回 `accepted: false`，不在这次范围内。
 - 下一步：按键间隔不再堵住控制口，`cancel` 能打断尚未注入的剩余键。
+
+## 2026-12-19 — 记录 0244 — press_keys 等待不再堵住 cancel
+
+目的：
+
+- `press_keys` 在处理连接的线程上 `Thread.sleep`，而 accept 循环又在同一条队列里，
+  一段按键序列期间 `cancel` 和读屏都进不来。
+
+文件：
+
+- `Sources/Mac50g/CalculatorControlService.swift`
+- `Tests/Mac50gAppTests/CalculatorControlServiceTests.swift`
+
+行为：
+
+- accept 循环只接收连接，每个连接在独立队列上处理。监听 backlog 提到 16，监听 socket 设为非阻塞并一次取完已排队的连接。
+- 按键序列开始前校验完整键名。间隔等待使用 `NSCondition`，`cancel` 增加代数并唤醒等待，尚未注入的键不再发出。
+- 同一时刻只有一段 `press_keys`。结果增加 `cancelled`。成功时仍返回 `accepted` 和空的 `rejected`。
+- 测试可以注入不等待的间隔回调；缺省路径才会睡到超时或被取消。
+
+验证：
+
+- `swift test --filter CalculatorControlServiceTests` 中与 press/cancel/socket 相关的用例通过。
+- `secondConnectionCanCancelWhilePressKeysWaits`：第一键已注入后，另一条连接的 `cancel` 在间隔结束前返回，后续键没有注入。
+- `defaultIntervalWaitReturnsWhenCancelled` 和 `cancelDuringInjectedWaitDropsKeysNotYetPressed` 覆盖条件等待与注入等待。
+
+限制与下一步：
+
+- 已经交给 worker 的当前 tap 仍会走完自己的保持时间；`cancel` 会释放其来源。
+- 下一步：输入锁使用令牌，避免失败的锁定方把别人的锁解开，并在解锁时恢复状态栏。
