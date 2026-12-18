@@ -35,6 +35,11 @@ package struct HP82240PrinterSnapshot: Sendable, Equatable {
     package let errorByteCount: UInt64
     package let lastInputCycle: UInt64
     package let failureCode: Int32?
+    package var hasTransportWarning = false
+
+    package var outOfMemory: Bool {
+        failureCode == Int32(HP82240StatusOutOfMemory.rawValue)
+    }
 }
 
 package final class HP82240PrinterPipeline: @unchecked Sendable {
@@ -64,6 +69,8 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
     private var lastInputCycle: UInt64 = 0
     private var transportBurstIndex: UInt64 = 0
     private var failureCode: Int32?
+    private var hasTransportWarning = false
+    private var performedOperation = false
     private var lastSnapshotRawByteCount: UInt64 = 0
     private var snapshotRawData = Data()
 
@@ -97,11 +104,21 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
     }
 
     package func processPendingInput() {
+        let errors = errorByteCount
+        let dropped = transportState.droppedByteCount
+        let serialDropped = serialState.droppedByteCount
+        performedOperation = false
         drainTransportBytes()
         drainSerialBytes()
         applyCommands()
         hpemu48_legacy_copy_printer_transport_state(&transportState)
         hpemu48_legacy_copy_serial_transport_state(&serialState)
+        // 累计计数保留作诊断，灯仅反映最近一次有效操作。空轮询不改变灯态。
+        if performedOperation {
+            hasTransportWarning = errorByteCount > errors ||
+                transportState.droppedByteCount > dropped ||
+                serialState.droppedByteCount > serialDropped
+        }
     }
 
     package func takeSnapshot() -> HP82240PrinterSnapshot {
@@ -180,7 +197,8 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
             correctedByteCount: correctedByteCount,
             errorByteCount: errorByteCount,
             lastInputCycle: lastInputCycle,
-            failureCode: failureCode
+            failureCode: failureCode,
+            hasTransportWarning: hasTransportWarning
         )
     }
 
@@ -259,20 +277,7 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
             "[PRINTER-RX] burst=\(burst, privacy: .public) cycle=\(cycle, privacy: .public) bytes=\(count, privacy: .public) hex=\(hex, privacy: .public) ascii=\(ascii, privacy: .public)"
         )
 
-        var accepted = 0
-        let status = values.withUnsafeBufferPointer {
-            hp82240_printer_write_bytes(
-                printer,
-                $0.baseAddress,
-                $0.count,
-                &accepted
-            )
-        }
-        recordFailure(status)
-        if accepted != values.count && status == HP82240StatusOK {
-            failureCode = Int32(HP82240StatusOutOfMemory.rawValue)
-        }
-        accumulateDirtyState()
+        writeInput(values)
     }
 
     private func drainSerialBytes() {
@@ -310,20 +315,15 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
             "[PRINTER-SERIAL] burst=\(burst, privacy: .public) cycle=\(cycle, privacy: .public) bytes=\(count, privacy: .public) hex=\(hex, privacy: .public) ascii=\(ascii, privacy: .public)"
         )
 
-        var accepted = 0
+        writeInput(values)
+    }
+
+    private func writeInput(_ values: [UInt8]) {
+        // 关机时内核主动忽略输入，成功且接收零字节。只有内核能判定分配失败。
         let status = values.withUnsafeBufferPointer {
-            hp82240_printer_write_bytes(
-                printer,
-                $0.baseAddress,
-                $0.count,
-                &accepted
-            )
+            hp82240_printer_write_bytes(printer, $0.baseAddress, $0.count, nil)
         }
-        recordFailure(status)
-        if accepted != values.count && status == HP82240StatusOK {
-            failureCode = Int32(HP82240StatusOutOfMemory.rawValue)
-        }
-        accumulateDirtyState()
+        recordOperation(status)
     }
 
     private func applyCommands() {
@@ -350,9 +350,16 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
                     )
                 }
             }
-            recordFailure(status)
-            accumulateDirtyState()
+            recordOperation(status)
         }
+    }
+
+    private func recordOperation(_ status: HP82240Status) {
+        // 下一批写入或控制操作可恢复，读快照和同批成功操作不能冲掉真实故障。
+        if !performedOperation { failureCode = nil }
+        performedOperation = true
+        recordFailure(status)
+        accumulateDirtyState()
     }
 
     private func accumulateDirtyState() {

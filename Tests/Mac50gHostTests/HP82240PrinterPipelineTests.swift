@@ -78,6 +78,7 @@ final class HP82240PrinterPipelineTests: XCTestCase {
         XCTAssertTrue(snapshot.replacesPaper)
         XCTAssertEqual(snapshot.correctedByteCount, 1)
         XCTAssertEqual(snapshot.errorByteCount, 1)
+        XCTAssertTrue(snapshot.hasTransportWarning)
         XCTAssertEqual(snapshot.lastInputCycle, 123)
         XCTAssertEqual(snapshot.transportQueuedByteCount, 0)
         XCTAssertEqual(snapshot.transportDroppedByteCount, 0)
@@ -86,6 +87,13 @@ final class HP82240PrinterPipelineTests: XCTestCase {
             Array(snapshot.changedColumns.prefix(6)),
             [0x7C, 0x12, 0x12, 0x12, 0x7C, 0]
         )
+        pipeline.processPendingInput()
+        XCTAssertTrue(pipeline.takeSnapshot().hasTransportWarning)
+        emit(0x41)
+        pipeline.processPendingInput()
+        let recovered = pipeline.takeSnapshot()
+        XCTAssertFalse(recovered.hasTransportWarning)
+        XCTAssertEqual(recovered.errorByteCount, 1)
     }
 
     func testCommandsRunAfterQueuedTransportAndPreserveCoreSemantics() throws {
@@ -125,15 +133,21 @@ final class HP82240PrinterPipelineTests: XCTestCase {
         pipeline.processPendingInput()
         snapshot = pipeline.takeSnapshot()
         XCTAssertFalse(snapshot.poweredOn)
+        XCTAssertNil(snapshot.failureCode)
         XCTAssertEqual(pipeline.copyRawData(), replacement)
 
         pipeline.enqueuePower(true)
         pipeline.processPendingInput()
         snapshot = pipeline.takeSnapshot()
         XCTAssertTrue(snapshot.poweredOn)
+        XCTAssertNil(snapshot.failureCode)
         XCTAssertFalse(snapshot.expanded)
         XCTAssertFalse(snapshot.underlined)
         XCTAssertFalse(snapshot.ecma94)
+        emit(0x44)
+        pipeline.processPendingInput()
+        XCTAssertEqual(pipeline.copyRawData(), replacement + Data([0x44]))
+        XCTAssertNil(pipeline.takeSnapshot().failureCode)
     }
 
     func testTransportOverflowReachesPublishedDiagnostics() throws {
@@ -150,14 +164,17 @@ final class HP82240PrinterPipelineTests: XCTestCase {
         XCTAssertEqual(raw.first, 1)
         XCTAssertEqual(raw.last, 0)
         XCTAssertEqual(snapshot.transportDroppedByteCount, 1)
+        XCTAssertTrue(snapshot.hasTransportWarning)
         XCTAssertEqual(snapshot.transportQueuedByteCount, 0)
         XCTAssertNil(snapshot.failureCode)
+        pipeline.enqueueClear()
+        pipeline.processPendingInput()
+        let cleared = pipeline.takeSnapshot()
+        XCTAssertFalse(cleared.hasTransportWarning)
+        XCTAssertEqual(cleared.transportDroppedByteCount, 1)
     }
 
-    func testSerialBytesFlowIntoPrinterCore() throws {
-        let pipeline = try XCTUnwrap(HP82240PrinterPipeline())
-        hpemu48_legacy_probe_advance_cycles(100)
-
+    private func sendSerialA() {
         var ioc: UInt8 = 0x08 // SON
         XCTAssertEqual(
             hpemu48_legacy_probe_write_io(0x10, &ioc, 1),
@@ -170,7 +187,35 @@ final class HP82240PrinterPipelineTests: XCTestCase {
             },
             HPEmu48LegacyStatusOK
         )
+    }
 
+    func testSerialInputWhileOffIsIgnoredWithoutLatchingAnError() throws {
+        let pipeline = try XCTUnwrap(HP82240PrinterPipeline())
+        pipeline.enqueuePower(false)
+        pipeline.processPendingInput()
+        sendSerialA()
+        pipeline.processPendingInput()
+        let off = pipeline.takeSnapshot()
+        XCTAssertFalse(off.poweredOn)
+        XCTAssertTrue(off.rawData.isEmpty)
+        XCTAssertEqual(off.serialQueuedByteCount, 0)
+        XCTAssertNil(off.failureCode)
+
+        pipeline.enqueuePower(true)
+        pipeline.processPendingInput()
+        XCTAssertNil(pipeline.takeSnapshot().failureCode)
+        sendSerialA()
+        pipeline.processPendingInput()
+        let ready = pipeline.takeSnapshot()
+        XCTAssertTrue(ready.poweredOn)
+        XCTAssertEqual(ready.rawData, Data([0x41]))
+        XCTAssertNil(ready.failureCode)
+    }
+
+    func testSerialBytesFlowIntoPrinterCore() throws {
+        let pipeline = try XCTUnwrap(HP82240PrinterPipeline())
+        hpemu48_legacy_probe_advance_cycles(100)
+        sendSerialA()
         pipeline.processPendingInput()
         let snapshot = pipeline.takeSnapshot()
 

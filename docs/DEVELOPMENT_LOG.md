@@ -8606,3 +8606,17 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   隔离 AppKit 窗口重现仅初始化时设置浮层仍被系统改回常驻样式，修复后检查浅色
   375 pt 和深色 360 pt 长卷，纸带视口分别为 375 和 360 pt，文本仍按系统预留宽度。
   已同步 CodeGraph。下一步核查关机接收数据导致状态灯误报。
+
+## 2026-12-19 — 记录 0277 — 修复关机收到数据后红灯误报和历史告警滞留
+
+- 对照 HP82240BDlg.cpp 的 OnPwrOff 断开通信逻辑和本地 HP82240Core.cpp 的 write。
+  关机时忽略输入并返回成功、接收数为零。HP82240PrinterPipeline.swift 原来在红外和
+  串口路径把这个结果都误译为内存不足。两路现在共用写入逻辑，以内核返回值为准。
+- 在 HP82240PrinterPipeline.swift、EmulatorSession.swift 和 PrinterWindowController.swift
+  区分最近一批操作与累计诊断。关机熄灯，正常开机就绪，传输告警保留到下一次正常
+  操作，空轮询不清除告警。真实故障用红灯和中文描述，错误码和累计计数保留在提示中。
+- HP82240PrinterPipelineTests.swift 对两种输入各验证关机、重开、恢复打印。修复前
+  六处断言均读到 3，修复后通过。补测异常解码、丢包、后续恢复与累计计数保留。
+  PrinterPanelTests.swift 核对关机暗灯与开机绿灯。完整 swift test 通过（XCTest 415 项、
+  Swift Testing 69 项），swift build 通过，已同步 CodeGraph。更新 dist 调试应用，
+  独立目录启动长纸卷预览，LCD 导出确认到达主屏。未强制制造真实内存耗尽。
