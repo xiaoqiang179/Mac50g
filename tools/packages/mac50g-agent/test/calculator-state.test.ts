@@ -48,6 +48,7 @@ test("prepareCalculator 释放按键、回主界面清栈并读回状态", async
   assert.deepEqual(calls[5]?.args, { key: "rightShift", down: false });
   assert.equal(waits.length, 4);
   assert.equal(state.cleared, true);
+  assert.equal(state.shutdown, false);
   assert.equal(state.stackDepth, 0);
   assert.equal(state.mode, "RPN");
   assert.equal(state.base, "DEC");

@@ -13,6 +13,7 @@ import type {
 } from "../src/providers/provider.js";
 import { buildSystemPrompt } from "../src/system-prompt.js";
 import { extractKeys } from "../src/verify.js";
+import { enterRPN } from "../src/rpn-entry.js";
 
 class FakeMCP implements MCPToolHandle {
   toolCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
@@ -444,7 +445,7 @@ test("操作提示词要求按模式选择 SQLite 步骤", () => {
 test("buildSystemPrompt 允许合并无分支连续按键并分块读屏", () => {
   const prompt = buildSystemPrompt({ keys: ["one"] }, [{ name: "search_hp50g_manual" }]);
   assert.match(prompt, /可合并为一次 press_keys 调用/);
-  assert.match(prompt, /整段结束后再读屏核对/);
+  assert.match(prompt, /整段结束后再读回核对/);
   assert.match(prompt, /菜单跳转、模式切换、长度不确定的列表翻页或出错恢复时/);
   assert.match(prompt, /系统提示的分组按键策略执行/);
   assert.ok(!prompt.includes("不要一次注入过多按键"));
@@ -465,9 +466,75 @@ test("buildSystemPrompt 注入键位速查与常用菜单入口", () => {
   assert.match(prompt, /CAT（命令目录）=rightShift\+symbolic/);
   assert.match(prompt, /ALG=rightShift\+four（不是命令目录）/);
   assert.match(prompt, /subtract=− L:\(\)/);
-  assert.match(prompt, /alpha 是自锁键/);
+  assert.match(prompt, /每个字母前都单独按一次 alpha/);
+  assert.match(prompt, /leftShift add one zero space one zero enter/);
   assert.match(prompt, /rightShift\+backspace 是 CLEAR 清栈/);
   assert.ok(!prompt.includes("ALPHA 输入用 rightShift/alpha 同理"));
+});
+
+test("enter_rpn 将实际按键和 ROM 读回交给模型并计入运行轨迹", async () => {
+  const keys: string[][] = [];
+  let index = 0;
+  let busyPolls = 0;
+  const screen = "RAD XYZ DEC R= 'X'\n{HOME}\n1: 10\nF1: EDIT | F2: VIEW | F3: RCL | F4: STO | F5: PURGE | F6: CLEAR";
+  const mcp: MCPToolHandle = {
+    listTools: async () => ['press_keys', 'get_status', 'read_stack', 'read_display_text'].map(name => ({ name })),
+    callTool: async (name, args) => {
+      if (name === 'get_capabilities') return { keys: ['alpha', 'leftShift', 'add'] };
+      if (name === 'get_status') {
+        if (index === 3 && busyPolls++ < 2) {
+          return { shutdown: false, cpuIdle: busyPolls === 1, keyboardPending: busyPolls === 1 };
+        }
+        return { shutdown: false, cpuIdle: true, keyboardPending: false };
+      }
+      if (name === 'read_display_text') return { available: true, text: screen };
+      if (name === 'press_keys') {
+        keys.push(args.keys as string[]);
+        index++;
+        return { accepted: args.keys, cancelled: false };
+      }
+      if (name === 'read_stack') {
+        assert.ok(index !== 3 || busyPolls >= 3, '运算未完成时不得读取临时栈');
+        return { available: true, objectType: 'integer', text: '10' };
+      }
+      throw new Error(name);
+    },
+    close: async () => {},
+  };
+  const provider = new FakeLLMProvider([
+    ...['{10 10}', 'RANM', 'RANK'].map((value, i): LLMResponse => ({
+      kind: 'tool_calls', calls: [{ id: String(i), name: 'enter_rpn', arguments: { value } }],
+    })),
+    { kind: 'final', text: '秩为 10' },
+  ]);
+  const result = await runAgent({ provider, mcp, intent: '生成随机 10 x 10 矩阵并计算其 rank',
+    options: { settleMs: 0, maxIterations: 4 } });
+  assert.deepEqual(keys, [
+    ['leftShift', 'add', 'one', 'zero', 'space', 'one', 'zero', 'enter'],
+    ['alpha', 'squareRoot', 'alpha', 'soft1', 'alpha', 'evaluate', 'alpha', 'history', 'enter'],
+    ['alpha', 'squareRoot', 'alpha', 'soft1', 'alpha', 'evaluate', 'alpha', 'store', 'enter'],
+  ]);
+  assert.deepEqual(result.keys, keys.flat());
+  assert.equal(result.verified, true);
+  assert.equal(result.toolCallCount, 3);
+});
+
+test("enter_rpn 拒绝不支持的输入及非 RPN 主栈，不注入按键", async () => {
+  const calls: string[] = [];
+  const mcp: MCPToolHandle = {
+    listTools: async () => [],
+    callTool: async (name) => {
+      calls.push(name);
+      if (name === 'get_status') return { shutdown: false, cpuIdle: true, keyboardPending: false };
+      if (name === 'read_display_text') return { available: true, text: 'RAD XYZ DEC ALG\nCALCULATOR MODES' };
+      throw new Error(name);
+    },
+    close: async () => {},
+  };
+  await assert.rejects(enterRPN(mcp, "{10,10}", [], 0), /仅支持/);
+  assert.deepEqual(calls, []);
+  await assert.rejects(enterRPN(mcp, "RANK", [], 0), /RPN 主栈/);
+  assert.deepEqual(calls, ['get_status', 'read_display_text']);
 });
 
 test("用户没有要求清栈时 prepare_calculator 不会注入清栈按键", async () => {

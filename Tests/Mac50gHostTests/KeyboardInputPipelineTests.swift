@@ -90,21 +90,25 @@ final class KeyboardInputPipelineTests: XCTestCase {
 
     func testMinimumHoldAndSequentialTapResults() {
         var pipeline = KeyboardInputPipeline()
+        XCTAssertFalse(pipeline.hasPendingTaps)
         let initial = pipeline.process([
             .tap(tap(1, .one, holdDuration: 0)),
             .tap(tap(2, .two, holdDuration: 0.1))
         ], at: 0)
         XCTAssertEqual(initial.changes, edges(.one, pressed: true))
+        XCTAssertTrue(pipeline.hasPendingTaps)
         let beforeDeadline = pipeline.process([], at: 0.049)
         XCTAssertTrue(beforeDeadline.changes.isEmpty)
         XCTAssertTrue(beforeDeadline.tapResults.isEmpty)
         let next = pipeline.process([], at: 0.05)
         XCTAssertEqual(next.changes, edges(.one, pressed: false) + edges(.two, pressed: true))
         XCTAssertEqual(next.tapResults, [1: true])
+        XCTAssertTrue(pipeline.hasPendingTaps)
         XCTAssertTrue(pipeline.process([], at: 0.149).tapResults.isEmpty)
         let completed = pipeline.process([], at: 0.151)
         XCTAssertEqual(completed.changes, edges(.two, pressed: false))
         XCTAssertEqual(completed.tapResults, [2: true])
+        XCTAssertFalse(pipeline.hasPendingTaps)
     }
 
     func testCancelClearsDeferredReleaseWithoutAffectingNewSource() {

@@ -45,6 +45,10 @@ public struct KeyboardInputPipeline: Sendable {
 
     public init() {}
 
+    public var hasPendingTaps: Bool {
+        activeTap != nil || !pendingTaps.isEmpty
+    }
+
     public mutating func process(
         _ commands: [KeyboardInputCommand], at now: TimeInterval,
         speedMultiplier: Double = 1.0

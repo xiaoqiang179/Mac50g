@@ -9,6 +9,7 @@ import Testing
 private final class FakeControlHost: CalculatorControlHost {
     var romLoaded = false
     var state = HPEmu48LegacyProbeState()
+    var keyboardPending = false
     var pixels: [UInt8]?
     var depthStatus = HPEmu48LegacyStatusOK
     var depth: UInt32 = 0
@@ -25,7 +26,9 @@ private final class FakeControlHost: CalculatorControlHost {
     private(set) var cancelCount = 0
 
     func isROMLoaded() -> Bool { romLoaded }
-    func copyControlState() -> HPEmu48LegacyProbeState { state }
+    func copyControlState() -> (state: HPEmu48LegacyProbeState, keyboardPending: Bool) {
+        (state, keyboardPending)
+    }
     func copyLCDPixels() -> [UInt8]? { pixels }
     func readStackDepth() -> (HPEmu48LegacyStatus, UInt32) {
         (depthStatus, depth)
@@ -143,6 +146,7 @@ struct CalculatorControlServiceTests {
         host.state.displayOn = 0
         host.state.programCounter = 0x12345
         host.state.cycles = 9_999
+        host.keyboardPending = true
         host.depthStatus = HPEmu48LegacyStatusOK
         host.depth = 3
 
@@ -153,6 +157,8 @@ struct CalculatorControlServiceTests {
         let object = objectValue(response.result ?? .null)
         #expect(object["romLoaded"] == .bool(true))
         #expect(object["shutdown"] == .bool(true))
+        #expect(object["cpuIdle"] == .bool(false))
+        #expect(object["keyboardPending"] == .bool(true))
         #expect(object["programCounter"] == .number(0x12345))
         #expect(object["stackDepth"] == .number(3))
         #expect(object["stackDepthValid"] == .bool(true))
@@ -171,6 +177,8 @@ struct CalculatorControlServiceTests {
         #expect(response.error == nil)
         let object = objectValue(response.result ?? .null)
         #expect(object["shutdown"] == .bool(false))
+        #expect(object["cpuIdle"] == .bool(true))
+        #expect(object["keyboardPending"] == .bool(false))
     }
 
     @Test func pressKeysAcceptsKnownKeys() {

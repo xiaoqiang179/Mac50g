@@ -16,6 +16,7 @@ import { buildSystemPrompt } from './system-prompt.js'
 import { extractKeys, readBack } from './verify.js'
 import { boundTranscript, transcriptMessages } from './history.js'
 import { assessConsistency } from './verification.js'
+import { enterRPN, RPN_ENTRY_TOOL } from './rpn-entry.js'
 
 export interface AgentOptions {
   /** 最大 LLM 迭代轮数；省略或 Infinity 表示不限。网页和 CLI 会传入默认上限。 */
@@ -130,6 +131,11 @@ async function runAgentLoop(
   onEvent?.({ type: 'status', message: '正在连接计算器控制接口…' });
   const tools: MCPToolInfo[] = await abortable(params.mcp.listTools(signal), signal);
   const llmTools = [...filterLLMTools(tools, options.vision)];
+  if (['press_keys', 'get_status', 'read_display_text', 'read_stack'].every(
+    name => tools.some(tool => tool.name === name),
+  )) {
+    llmTools.push(RPN_ENTRY_TOOL);
+  }
 
   if (params.lookupManual) {
     llmTools.push({
@@ -374,6 +380,12 @@ async function runAgentLoop(
           const query = call.arguments.query;
           if (typeof query !== 'string' || !query.trim()) throw new Error('手册查询需要非空 query');
           result = await params.lookupManual(query, signal);
+        } else if (call.name === RPN_ENTRY_TOOL.name && llmTools.includes(RPN_ENTRY_TOOL)) {
+          if (typeof call.arguments.value === 'string' && call.arguments.value.trim() === 'CLEAR' &&
+              !userAskedToClearStack(params.intent)) {
+            throw new Error('清空栈需要用户在本轮明确要求。当前栈会保留。');
+          }
+          result = await enterRPN(params.mcp, call.arguments.value, keys, options.settleMs, signal);
         } else {
           result = await params.mcp.callTool(call.name, call.arguments, signal);
         }
