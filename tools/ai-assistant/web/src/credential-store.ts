@@ -1,6 +1,64 @@
+import { ref } from 'vue'
+
 export interface NativeCredentialBridge {
   read(provider: string): Promise<string | null>
   write(provider: string, value: string): Promise<void>
+}
+
+export function useProviderCredential(store: CredentialStore) {
+  // undefined 表示尚未访问钥匙串，空串表示确实没有密钥或用户已清空。
+  const apiKey = ref<string>()
+  const loadingCredential = ref(false)
+  const credentialError = ref('')
+  let provider = ''
+  let generation = 0
+
+  async function readCredential() {
+    if (apiKey.value !== undefined || loadingCredential.value) return
+    const current = generation
+    loadingCredential.value = true
+    credentialError.value = ''
+    try {
+      const key = await store.read(provider)
+      if (current === generation) apiKey.value = key
+    }
+    catch {
+      if (current === generation)
+        credentialError.value = '未能读取 API Key，请重试或手动填写。'
+    }
+    finally {
+      if (current === generation) loadingCredential.value = false
+    }
+  }
+
+  async function saveCredential() {
+    if (apiKey.value === undefined) return
+    const current = generation
+    credentialError.value = ''
+    try {
+      await store.write(provider, apiKey.value.trim())
+    }
+    catch {
+      if (current === generation)
+        credentialError.value = 'API Key 保存失败，本次仍可使用。'
+    }
+  }
+
+  async function selectProvider(name: string, legacyKey?: string) {
+    provider = name
+    generation++
+    loadingCredential.value = false
+    credentialError.value = ''
+    apiKey.value = undefined
+    if (store.native) return
+    await readCredential()
+    if (apiKey.value === '' && legacyKey) {
+      apiKey.value = legacyKey
+      await saveCredential()
+    }
+  }
+
+  return { apiKey, loadingCredential, credentialError, selectProvider, readCredential, saveCredential }
 }
 
 export interface CredentialStore {

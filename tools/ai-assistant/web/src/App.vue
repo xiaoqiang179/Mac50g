@@ -12,7 +12,7 @@ import ToolCallCard from './components/ToolCallCard.vue'
 import MarkdownContent from './components/MarkdownContent.vue'
 import { fetchModels, streamRun } from './stream'
 import { applyActivityEvent, finishActivity } from './activity'
-import { createCredentialStore } from './credential-store'
+import { createCredentialStore, useProviderCredential } from './credential-store'
 import { nativeSettingsBridge, type AssistantSettings } from './settings-store'
 import type { ChatMessage, ProviderName, RunPayload, StreamEvent } from './types'
 
@@ -28,7 +28,6 @@ const STORAGE_KEY = 'mac50g-web-settings'
 
 const provider = ref<ProviderName>('deepseek')
 const model = ref('')
-const apiKey = ref('')
 const baseURL = ref('')
 const thinking = ref(false)
 const vision = ref(false)
@@ -44,8 +43,9 @@ const errorText = ref('')
 const credentialStore = createCredentialStore()
 const settingsBridge = nativeSettingsBridge()
 const settingsReady = ref(false)
-const loadingCredential = ref(false)
-let credentialGeneration = 0
+const { apiKey, loadingCredential, credentialError, selectProvider, readCredential, saveCredential }
+  = useProviderCredential(credentialStore)
+const settingsBusy = computed(() => !settingsReady.value || loadingCredential.value)
 let controller: AbortController | null = null
 
 const selectedProvider = computed(() => PROVIDERS.find(p => p.value === provider.value))
@@ -65,7 +65,7 @@ function uid(): string {
 
 // ---- 持久化：原生窗口使用 Keychain/UserDefaults，普通浏览器使用 localStorage ----
 
-async function loadSettings(): Promise<void> {
+async function loadSettings(): Promise<string | undefined> {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     const local = raw ? JSON.parse(raw) as AssistantSettings : undefined
@@ -75,14 +75,14 @@ async function loadSettings(): Promise<void> {
       provider.value = s.provider
     if (typeof s.model === 'string')
       model.value = s.model
-    if (!credentialStore.native && typeof s.apiKey === 'string')
-      apiKey.value = s.apiKey
     if (typeof s.baseURL === 'string')
       baseURL.value = s.baseURL
     if (typeof s.thinking === 'boolean')
       thinking.value = s.thinking
     if (typeof s.vision === 'boolean')
       vision.value = s.vision
+    if (!credentialStore.native && typeof s.apiKey === 'string')
+      return s.apiKey
   }
   catch {
     // 忽略损坏的本地配置
@@ -102,29 +102,34 @@ function saveSettings(): void {
   if (settingsBridge) localStorage.removeItem(STORAGE_KEY)
 }
 
-async function loadProviderCredential(): Promise<void> {
-  const generation = ++credentialGeneration
-  loadingCredential.value = true
-  try {
-    const value = await credentialStore.read(provider.value)
-    if (generation === credentialGeneration)
-      apiKey.value = value
+async function prepareCredential(): Promise<string | undefined> {
+  if (settingsBusy.value) return
+  errorText.value = ''
+  await readCredential()
+  const key = apiKey.value?.trim()
+  if (!key) {
+    if (!credentialError.value) credentialError.value = '请先填写 API Key'
+    showSettings.value = true
   }
-  finally {
-    if (generation === credentialGeneration)
-      loadingCredential.value = false
-  }
+  return key
 }
 
 // ---- 模型列表：从 provider 的 /models 接口拉取 ----
 
+const modelPlaceholder = computed(() => {
+  if (modelsLoading.value) return '加载模型…'
+  if (modelsError.value) return modelsError.value
+  if (apiKey.value === '') return '先填 API Key'
+  return model.value || '默认模型'
+})
+
+let modelsGeneration = 0
+let modelsTimer: ReturnType<typeof setTimeout> | undefined
 async function refreshModels(): Promise<void> {
-  const key = apiKey.value.trim()
-  if (!key) {
-    models.value = []
-    modelsError.value = ''
-    return
-  }
+  clearTimeout(modelsTimer)
+  const key = apiKey.value?.trim()
+  if (!key) return
+  const generation = ++modelsGeneration
   modelsLoading.value = true
   modelsError.value = ''
   try {
@@ -133,36 +138,40 @@ async function refreshModels(): Promise<void> {
       apiKey: key,
       baseURL: baseURL.value.trim() || undefined,
     })
+    if (generation !== modelsGeneration) return
     models.value = list
     if (list.length > 0 && !list.includes(model.value))
       model.value = list[0]
   }
   catch (err) {
+    if (generation !== modelsGeneration) return
     models.value = []
     modelsError.value = err instanceof Error ? err.message : String(err)
   }
   finally {
-    modelsLoading.value = false
+    if (generation === modelsGeneration) modelsLoading.value = false
   }
 }
 
-let modelsTimer: ReturnType<typeof setTimeout> | undefined
+async function requestModels(): Promise<void> {
+  if (await prepareCredential()) await refreshModels()
+}
+
 watch([provider, apiKey, baseURL], () => {
   clearTimeout(modelsTimer)
-  modelsTimer = setTimeout(refreshModels, 400)
+  modelsGeneration++
+  modelsLoading.value = false
+  models.value = []
+  modelsError.value = ''
+  if (apiKey.value?.trim()) modelsTimer = setTimeout(refreshModels, 400)
 })
 watch([provider, model, baseURL, thinking, vision], () => {
   if (settingsReady.value) saveSettings()
 })
 watch(provider, () => {
-  if (settingsReady.value) void loadProviderCredential()
-})
-let credentialTimer: ReturnType<typeof setTimeout> | undefined
-watch(apiKey, (value) => {
-  if (!settingsReady.value || loadingCredential.value) return
-  clearTimeout(credentialTimer)
-  const selectedProvider = provider.value
-  credentialTimer = setTimeout(() => void credentialStore.write(selectedProvider, value.trim()), 250)
+  if (!settingsReady.value) return
+  model.value = ''
+  void selectProvider(provider.value)
 })
 
 function handleEvent(assistantId: string, event: StreamEvent): void {
@@ -227,17 +236,12 @@ function handleEvent(assistantId: string, event: StreamEvent): void {
   }
 }
 
-async function onSubmit(message: PromptInputMessage): Promise<void> {
+async function onSubmit(message: PromptInputMessage): Promise<boolean> {
   const intent = message.text.trim()
-  if (!intent)
-    return
-  if (!apiKey.value.trim()) {
-    errorText.value = '请先填写 API Key'
-    showSettings.value = true
-    return
-  }
+  if (!intent || running.value) return false
+  const key = await prepareCredential()
+  if (!key) return false
 
-  errorText.value = ''
   messages.value.push({ id: uid(), role: 'user', text: intent, activity: [] })
   const assistantId = uid()
   messages.value.push({ id: assistantId, role: 'assistant', text: '', activity: [] })
@@ -265,7 +269,7 @@ async function onSubmit(message: PromptInputMessage): Promise<void> {
         }
       }),
     provider: provider.value,
-    apiKey: apiKey.value.trim(),
+    apiKey: key,
     model: model.value.trim() || undefined,
     baseURL: baseURL.value.trim() || undefined,
     thinking: thinking.value,
@@ -296,6 +300,7 @@ async function onSubmit(message: PromptInputMessage): Promise<void> {
     statusText.value = ''
     controller = null
   }
+  return true
 }
 
 async function cancel(): Promise<void> {
@@ -317,13 +322,8 @@ function pickSuggestion(text: string): void {
 }
 
 async function initializeSettings(): Promise<void> {
-  await loadSettings()
-  const legacyKey = apiKey.value
-  await loadProviderCredential()
-  if (!credentialStore.native && !apiKey.value && legacyKey) {
-    apiKey.value = legacyKey
-    await credentialStore.write(provider.value, legacyKey)
-  }
+  const legacyKey = await loadSettings()
+  await selectProvider(provider.value, legacyKey)
   saveSettings()
   settingsReady.value = true
 }
@@ -358,17 +358,22 @@ void initializeSettings()
       <div class="grid grid-cols-3 gap-3">
         <label class="text-xs">
           <span class="mb-1 block text-muted-foreground">供应商</span>
-          <select v-model="provider" class="h-9 w-full rounded-md border bg-background px-2 text-sm outline-none">
+          <select v-model="provider" :disabled="settingsBusy" class="h-9 w-full rounded-md border bg-background px-2 text-sm outline-none">
             <option v-for="p in PROVIDERS" :key="p.value" :value="p.value">{{ p.label }}</option>
           </select>
         </label>
         <label class="text-xs">
           <span class="mb-1 block text-muted-foreground">API Key</span>
-          <input v-model="apiKey" type="password" class="h-9 w-full rounded-md border bg-background px-2 text-sm outline-none" placeholder="sk-…">
+          <input
+            v-model="apiKey" type="password" :disabled="settingsBusy"
+            class="h-9 w-full rounded-md border bg-background px-2 text-sm outline-none"
+            :placeholder="apiKey === undefined && credentialStore.native ? '使用时读取钥匙串' : 'sk-…'"
+            @change="saveCredential"
+          >
         </label>
         <label class="text-xs">
           <span class="mb-1 block text-muted-foreground">Base URL（可选）</span>
-          <input v-model="baseURL" class="h-9 w-full rounded-md border bg-background px-2 text-sm outline-none" :placeholder="selectedProvider?.placeholder || ''">
+          <input v-model="baseURL" :disabled="settingsBusy" class="h-9 w-full rounded-md border bg-background px-2 text-sm outline-none" :placeholder="selectedProvider?.placeholder || ''">
         </label>
       </div>
     </div>
@@ -436,9 +441,9 @@ void initializeSettings()
     </Conversation>
 
     <footer class="border-t bg-card p-4">
-      <div v-if="errorText && !running" class="mb-2 flex items-center gap-1.5 text-xs text-destructive">
+      <div v-if="(credentialError || errorText) && !running" class="mb-2 flex items-center gap-1.5 text-xs text-destructive">
         <XIcon class="size-3.5" />
-        {{ errorText }}
+        {{ credentialError || errorText }}
       </div>
       <PromptInput @submit="onSubmit">
         <PromptInputBody>
@@ -452,16 +457,15 @@ void initializeSettings()
               :disabled="!models.length"
               :title="modelsError || '选择模型'"
             >
-              <option v-if="modelsLoading" value="">加载模型…</option>
-              <option v-else-if="!models.length" value="">{{ apiKey ? (modelsError || '无可用模型') : '先填 API Key' }}</option>
+              <option v-if="!models.length" :value="model">{{ modelPlaceholder }}</option>
               <option v-for="m in models" :key="m" :value="m">{{ m }}</option>
             </select>
             <button
               type="button"
               class="inline-flex size-7 items-center justify-center rounded-md border text-muted-foreground hover:bg-secondary disabled:opacity-40"
-              :disabled="modelsLoading || !apiKey"
+              :disabled="settingsBusy || modelsLoading || apiKey === ''"
               title="刷新模型列表"
-              @click="refreshModels"
+              @click="requestModels"
             >
               <RefreshCwIcon :class="{ 'animate-spin': modelsLoading }" class="size-3.5" />
             </button>
@@ -498,7 +502,7 @@ void initializeSettings()
             >
               <XIcon class="size-4" />
             </button>
-            <PromptInputSubmit :status="submitStatus" :disabled="running" />
+            <PromptInputSubmit :status="submitStatus" :disabled="running || settingsBusy" />
           </div>
         </PromptInputFooter>
       </PromptInput>
