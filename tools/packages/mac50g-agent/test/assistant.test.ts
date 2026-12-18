@@ -87,7 +87,7 @@ test('明确请求计算时先提供 SQLite 步骤，再进入按键流程', asy
   assert.deepEqual(calls, [
     'lock_input',
     'get_capabilities',
-    'cancel', 'press_keys', 'press_keys', 'hold_key', 'press_keys', 'hold_key', 'read_display_text', 'get_status',
+    'cancel', 'read_display_text', 'get_status',
     'press_keys', 'read_display_text', 'read_stack',
     'cancel', 'unlock_input',
   ]);

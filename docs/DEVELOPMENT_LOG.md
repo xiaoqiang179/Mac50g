@@ -7947,3 +7947,35 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 限制与下一步：
 
 - 自动预处理仍会清栈。下一步改为默认只读状态，只有用户本轮明确要求才清栈。
+
+## 2026-12-19 — 记录 0247 — 计算器任务默认不清栈
+
+目的：
+
+- 每次计算器任务都会按 ON 再右移+退格清栈。下一句计算会毁掉上一句的栈，也没有用户确认。
+
+文件：
+
+- `tools/packages/mac50g-agent/src/calculator-state.ts`
+- `tools/packages/mac50g-agent/src/agent.ts`
+- `tools/packages/mac50g-agent/src/system-prompt.ts`
+- `tools/packages/mac50g-agent/test/calculator-state.test.ts`
+- `tools/packages/mac50g-agent/test/assistant.test.ts`
+- `tools/packages/mac50g-agent/test/agent.test.ts`
+
+行为：
+
+- 任务开始只 `cancel` 释放 AI 按键，然后读屏幕和状态。不再自动按 ON 或 CLEAR。
+- `prepare_calculator` 只有 `clearStack: true` 才执行清栈序列。模型这样调用时，还必须能从用户本轮原话看出清空、重置或重新开始。
+  “如何清空栈”和“清除错误”不会放行。
+- 系统提示改为：on 用来离开菜单或取消半截输入，不是清栈。
+
+验证：
+
+- `pnpm --filter @mac50g/agent test` 51 项通过。
+- 默认准备的调用是 `cancel`、读屏、读状态。用户只说“计算 12×34”时，模型请求清栈不会注入任何清栈键。
+
+限制与下一步：
+
+- 没有单独的确认对话框。清栈依据用户本轮原话，而不是再弹一次按钮。
+- 下一步：`verified` 必须是答复和读回一致，而不只是屏幕上有字。

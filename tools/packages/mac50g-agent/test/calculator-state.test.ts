@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { parseDisplayHeader, prepareCalculator } from "../src/calculator-state.js";
+import { parseDisplayHeader, prepareCalculator, userAskedToClearStack } from "../src/calculator-state.js";
 import type { MCPToolHandle } from "../src/mcp-client.js";
 
 test("解析头栏中的模式、角度、进制与精确状态", () => {
@@ -33,6 +33,7 @@ test("prepareCalculator 释放按键、回主界面清栈并读回状态", async
   const waits: number[] = [];
   const state = await prepareCalculator(mcp, {
     settleMs: 120,
+    clearStack: true,
     wait: async (ms) => { waits.push(ms); },
   });
   assert.deepEqual(calls.map((call) => call.name), [
@@ -65,7 +66,34 @@ test("prepareCalculator 在栈未清空时报告 cleared=false", async () => {
     },
     close: async () => {},
   };
-  const state = await prepareCalculator(mcp, { settleMs: 0 });
+  const state = await prepareCalculator(mcp, { settleMs: 0, clearStack: true });
   assert.equal(state.cleared, false);
   assert.equal(state.stackDepth, 1);
+});
+
+test("默认 prepareCalculator 只释放按键并读状态，不按清栈键", async () => {
+  const calls: string[] = [];
+  const mcp: MCPToolHandle = {
+    listTools: async () => [],
+    callTool: async (name) => {
+      calls.push(name);
+      if (name === "read_display_text") return { available: true, text: "RAD\n1: 13" };
+      if (name === "get_status") return { stackDepth: 1 };
+      return {};
+    },
+    close: async () => {},
+  };
+  const state = await prepareCalculator(mcp, { settleMs: 50 });
+  assert.deepEqual(calls, ["cancel", "read_display_text", "get_status"]);
+  assert.equal(state.cleared, false);
+  assert.equal(state.stackDepth, 1);
+});
+
+test("只有明确要求才允许清栈", () => {
+  assert.equal(userAskedToClearStack("请清空栈"), true);
+  assert.equal(userAskedToClearStack("重新开始计算"), true);
+  assert.equal(userAskedToClearStack("clear the stack"), true);
+  assert.equal(userAskedToClearStack("计算 12×34"), false);
+  assert.equal(userAskedToClearStack("如何清空栈"), false);
+  assert.equal(userAskedToClearStack("清除错误"), false);
 });

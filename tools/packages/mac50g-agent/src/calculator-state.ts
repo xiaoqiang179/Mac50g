@@ -1,9 +1,7 @@
 import { sleep, throwIfAborted } from './abort.js';
 import type { MCPToolHandle } from './mcp-client.js';
 
-// 一键规范化计算器状态：释放按住的键、按 on 取消残留菜单/输入、用 rightShift+backspace
-// （CLEAR）清空栈，并读回屏幕文字与栈深度。返回头栏中的模式/角度/进制/精确状态，
-// 让模型不必在每次新任务开头靠试探按键确认状态。
+// 读取计算器状态，并释放 AI 仍按住的键。清栈是破坏性动作，只有 clearStack 为 true 才执行。
 
 export interface PreparedCalculatorState {
   cleared: boolean;
@@ -37,10 +35,17 @@ type StatusResult = { stackDepth?: number } | undefined;
 
 export interface PrepareCalculatorOptions {
   settleMs: number;
-  /** 为 true 时执行 ON、ON、右移+退格清栈。缺省仍清栈，产品入口会显式关掉。 */
+  /** 为 true 时按 ON、ON，再用右移+退格清栈。默认不清。 */
   clearStack?: boolean;
   signal?: AbortSignal;
   wait?: (ms: number) => Promise<void>;
+}
+
+/** 用户本轮原话是否明确要求清空或重新开始。问句里的“如何清空”不算。 */
+export function userAskedToClearStack(intent: string): boolean {
+  const text = intent.trim();
+  if (/如何|怎么|怎样|为什么|是什么/.test(text)) return false;
+  return /(?:清空|清除|清掉|重置).{0,8}(?:栈|计算器)|重新开始|\bclear\b.{0,16}\bstack\b|\breset\b.{0,20}\b(?:stack|calculator)\b/i.test(text);
 }
 
 export async function prepareCalculator(
@@ -56,7 +61,7 @@ export async function prepareCalculator(
   };
   throwIfAborted(signal);
   await mcp.callTool('cancel', {}, signal);
-  if (options.clearStack !== false) {
+  if (options.clearStack === true) {
     await mcp.callTool('press_keys', { keys: ['on'] }, signal);
     if (pause) await pending(pause);
     await mcp.callTool('press_keys', { keys: ['on'] }, signal);
@@ -74,7 +79,7 @@ export async function prepareCalculator(
   const parsed = text ? parseDisplayHeader(text) : {};
   const stackDepth = typeof status?.stackDepth === 'number' ? status.stackDepth : undefined;
   return {
-    cleared: options.clearStack !== false && stackDepth === 0,
+    cleared: options.clearStack === true && stackDepth === 0,
     ...(text !== undefined ? { displayText: text } : {}),
     ...(stackDepth !== undefined ? { stackDepth } : {}),
     ...parsed,
