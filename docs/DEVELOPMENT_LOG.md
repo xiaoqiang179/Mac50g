@@ -7775,3 +7775,38 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   无报错；用 `rightShift+add` 建程序并收入 `« 440 .5 BEEP »`，按 evaluate 后程序对象消失、
   栈清空回到主界面，确认程序控制路径可用。
 - 全套 `pnpm --dir tools test`（shared 21、mcp 11、agent 42、web 9）、build、Python 7 项通过。
+
+## 2026-12-19 — 记录 0242 — cancel 按来源释放键盘
+
+目的：
+
+- 控制口 `cancel` 原先走全量 `cancelKeyboardInput()`，会松开用户正在按住的键。
+  若把取消实现成“整批命令截断”，同一 mailbox 里尚未应用的用户按键也会被丢掉。
+
+文件：
+
+- `Sources/Mac50gHost/KeyboardInputState.swift`
+- `Sources/Mac50gHost/KeyboardInputPipeline.swift`
+- `Sources/Mac50g/EmulatorSession.swift`
+- `Sources/Mac50g/CalculatorControlService.swift`
+- `Tests/Mac50gHostTests/KeyboardInputPipelineTests.swift`
+- `Tests/Mac50gHostTests/KeyboardInputStateTests.swift`
+- `Tests/Mac50gAppTests/CalculatorControlServiceTests.swift`
+
+行为：
+
+- 管道按取消命令逐个设屏障。全量 `cancel` 仍丢弃屏障前未应用的按键并释放全部来源。
+- `cancelControl` 只释放 `tap/` 与 `host/control/`，同一批里的用户按键仍会应用，未应用的
+  AI tap 与 control 按住键不会先打进矩阵。
+- `cancelUser` 只释放用户来源，同一批里的 AI tap 与 control 按键仍会应用。锁定普通输入时用它，
+  避免异步通知里的全量取消冲掉已经开始的 AI 按键。
+- 控制口 `cancel` 改为调用 `cancelControlKeyboardInput()`。窗口失焦等用户路径仍走全量取消。
+
+验证：
+
+- `swift test --filter 'KeyboardInputPipelineTests|KeyboardInputStateTests|CalculatorControlServiceTests'`
+  通过。新增同批用户按键保留、control/tap 释放，以及 `cancelSources` 只松开匹配来源的用例。
+
+限制与下一步：
+
+- 按键间隔仍在控制连接上睡眠，进行中的 `press_keys` 还不能被 `cancel` 打断。下一步处理这件事。

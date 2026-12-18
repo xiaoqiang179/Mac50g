@@ -93,10 +93,14 @@ protocol CalculatorControlHost: AnyObject {
     /// 放大成过长按住触发过量重复键）。
     func enqueueKeyTap(_ key: HP50gKey, holdMilliseconds: UInt64) -> UInt64
     /// 按下或释放一个按键并保持（不自动释放）。`down=true` 按下，`down=false` 释放；
-    /// 每个键使用独立来源，可同时按住多个键组成和弦（如按住 leftShift 再按 F1）；
-    /// `cancel` 会释放全部已按住的键。语义幂等：重复按下/释放不产生额外边沿。
+    /// 每个键使用独立来源，可同时按住多个键组成和弦（如按住 leftShift 再按 F1）。
+    /// 语义幂等：重复按下/释放不产生额外边沿。
     func holdKey(_ key: HP50gKey, down: Bool)
     func cancelKeyboardInput()
+    /// 只释放 AI/control 与 tap 来源。
+    func cancelControlKeyboardInput()
+    /// 只释放用户键盘来源。
+    func cancelUserKeyboardInput()
 }
 
 extension EmulatorSession: CalculatorControlHost {}
@@ -232,7 +236,7 @@ final class CalculatorControlHandler {
         case "read_printer": return readPrinter()
         case "cancel":
             heldKeys.removeAll()
-            host.cancelKeyboardInput()
+            host.cancelControlKeyboardInput()
             clearVisualFeedback()
             return .object(["ok": .bool(true)])
         default:
