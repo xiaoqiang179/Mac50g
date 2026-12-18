@@ -242,6 +242,7 @@ final class AIAgentSidecar: @unchecked Sendable {
 
 @MainActor
 package final class AIAssistantWindowController: NSWindowController, WKNavigationDelegate {
+    package let panelContent = NSViewController()
     private let sidecar = AIAgentSidecar()
     private let controlSocketPath: String
     private let webView: WKWebView
@@ -299,7 +300,9 @@ package final class AIAssistantWindowController: NSWindowController, WKNavigatio
             defer: false
         )
         window.title = "Mac50g AI Assistant"
-        window.contentMinSize = NSSize(width: 560, height: 520)
+        window.contentMinSize = NSSize(width: 360, height: 450)
+        panelContent.view = NSView(frame: window.contentLayoutRect)
+        window.contentViewController = panelContent
         window.isReleasedWhenClosed = false
         window.setFrameAutosaveName("Mac50gAIAssistantWindow")
         super.init(window: window)
@@ -314,10 +317,18 @@ package final class AIAssistantWindowController: NSWindowController, WKNavigatio
 
     package override func showWindow(_ sender: Any?) {
         super.showWindow(sender)
+        startIfNeeded()
+    }
+
+    package func startIfNeeded() {
         if sidecar.serverURL == nil {
             showStarting()
             sidecar.start(controlSocketPath: controlSocketPath)
         }
+    }
+
+    package func cancelTask() {
+        webView.evaluateJavaScript("window.dispatchEvent(new Event('mac50g-cancel'))")
     }
 
     package func stop() {
@@ -334,7 +345,9 @@ package final class AIAssistantWindowController: NSWindowController, WKNavigatio
     }
 
     private func configureContent() {
-        guard let contentView = window?.contentView else { return }
+        let contentView = panelContent.view
+        statusLabel.lineBreakMode = .byWordWrapping
+        statusLabel.maximumNumberOfLines = 0
         webView.navigationDelegate = self
         webView.translatesAutoresizingMaskIntoConstraints = false
         statusContainer.orientation = .vertical
