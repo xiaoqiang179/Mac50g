@@ -93,5 +93,6 @@ function containsToken(haystack: string, needle: string): boolean {
 }
 
 function isBoundary(character: string): boolean {
-  return character === "" || !/[a-z0-9.]/i.test(character);
+  // 正负号属于数值 token；否则读回 13 时，答复“-13”也会被当成包含 13。
+  return character === "" || !/[a-z0-9.+-]/i.test(character);
 }

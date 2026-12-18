@@ -8052,3 +8052,26 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 
 - 历史存在浏览器内存里，刷新页面后消失。服务端不保存会话。
 - 没有对真实供应商思考接口做在线调用，协议测试停在请求体映射。
+
+## 2026-12-19 — 记录 0250 — verified 匹配避免正负号误判
+
+目的：
+
+- `assessConsistency` 的 token 边界把 `-` 当成分隔符，答复 `-13` 会被读回 `13`
+  误标为已由计算器验证；负分数 `-1/6` 对 `1/6` 也会误判。
+
+文件：
+
+- `tools/packages/mac50g-agent/src/verification.ts`
+- `tools/packages/mac50g-agent/test/verification.test.ts`
+
+行为：
+
+- `containsToken` 的边界判断把正负号也视为数值 token 的一部分，`-13` 对 `13`、
+  `-1/6` 对 `1/6` 不再通过；符号一致时仍通过，`13.`、`1.3E1` 等原有用例不变。
+- 数值匹配仍由既有 NUMBER 正则按数值比较，不改动读回值的来源选择。
+
+验证：
+
+- `pnpm --dir tools --filter @mac50g/agent test` 56 项通过，新增负数、Unicode 负号、
+  负分数和同号仍通过的断言。

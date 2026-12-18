@@ -26,6 +26,17 @@ test("屏幕有字但答复不是读回值时不验证", () => {
   const buried = assessConsistency("我按了 130 次", { stack: { text: "13" } });
   assert.equal(buried.verified, false);
 
+  const oppositeSign = assessConsistency("结果是 -13", { stack: { text: "13" } });
+  assert.equal(oppositeSign.verified, false);
+  const sameSign = assessConsistency("结果是 -13", { stack: { text: "-13" } });
+  assert.equal(sameSign.verified, true);
+  const unicodeMinus = assessConsistency("结果是 −13", { stack: { text: "13" } });
+  assert.equal(unicodeMinus.verified, false);
+  const oppositeFraction = assessConsistency("结果为 -1/6", { stack: { formula: "1/6" } });
+  assert.equal(oppositeFraction.verified, false);
+  const sameFraction = assessConsistency("结果为 -1/6", { stack: { formula: "-1/6" } });
+  assert.equal(sameFraction.verified, true);
+
   const empty = assessConsistency("13", {});
   assert.equal(empty.readBack, false);
   assert.equal(empty.verified, false);
