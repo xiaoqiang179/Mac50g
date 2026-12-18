@@ -77,6 +77,13 @@ struct PrinterPanelTests {
         }
         #expect(document.frame.height > scroll.contentSize.height)
         #expect(scroll.contentView.bounds.maxY >= document.frame.height - 1)
+        // 即使系统请求常驻滚动条，纸仓仍应与机身中轴对齐。
+        #expect(scroll.scrollerStyle == .overlay)
+        #expect(scroll.hasVerticalScroller)
+        #expect(scroll.contentSize.width == body.bounds.width)
+        #expect(document.frame.width == body.bounds.width)
+        #expect(body.cutter.frame.midX == body.bounds.midX)
+        #expect(scroll.contentView.bounds.maxY >= document.frame.height - 1)
         host.setContentSize(NSSize(width: 360, height: 420))
         panel.view.layoutSubtreeIfNeeded()
         #expect(scroll.contentView.bounds.maxY >= document.frame.height - 1)
@@ -118,6 +125,7 @@ struct PrinterPanelTests {
         defer { window.close() }
         let panel = try #require(printer.panelContent.view as? PrinterPanelView)
         let document = try #require(panel.scroll.documentView as? NSTextView)
+        #expect(panel.scroll.scrollerStyle == NSScroller.preferredScrollerStyle)
         window.setContentSize(NSSize(width: 380, height: 760))
         panel.layoutSubtreeIfNeeded()
         var bytes = Data(String(repeating: "123456789\n", count: 120).utf8)

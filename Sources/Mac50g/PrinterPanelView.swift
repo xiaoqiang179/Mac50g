@@ -1,12 +1,20 @@
 import AppKit
 
+/// 停靠或弹出时 AppKit 会重新应用系统滚动条样式。纸仓始终使用浮层，文本沿用系统设置。
+private final class PrinterScrollView: NSScrollView {
+    override var scrollerStyle: NSScroller.Style {
+        get { super.scrollerStyle }
+        set { super.scrollerStyle = documentView is PrinterPaperView ? .overlay : newValue }
+    }
+}
+
 /// 纸带从切纸口向上延伸，卷轴、操作键与底栏固定在窗口中。
 @MainActor
 final class PrinterPanelView: NSView {
     let mode = NSSegmentedControl(labels: ["纸带", "文本"], trackingMode: .selectOne, target: nil, action: nil)
     let lineNumbers = NSButton(checkboxWithTitle: "行号", target: nil, action: nil)
     let follow = NSButton(checkboxWithTitle: "自动滚动", target: nil, action: nil)
-    let scroll = NSScrollView()
+    let scroll: NSScrollView = PrinterScrollView()
     let deck = PrinterControlDeck()
     let cutter = PrinterCutter()
     let printButton = actionButton("打印", "printer")
@@ -36,7 +44,7 @@ final class PrinterPanelView: NSView {
         scroll.autohidesScrollers = true
         scroll.borderType = .noBorder
         scroll.drawsBackground = false
-        // 常驻式滚动条随纸卷长度出现或消失，纸带和切刀要共用新的净宽。
+        // 文本模式下系统滚动条的出现或消失会改变净宽。
         scroll.contentView.postsFrameChangedNotifications = true
         NotificationCenter.default.addObserver(self, selector: #selector(clipResized),
             name: NSView.frameDidChangeNotification, object: scroll.contentView)
@@ -55,6 +63,9 @@ final class PrinterPanelView: NSView {
     func showText(_ enabled: Bool) {
         lineNumbers.isHidden = !enabled
         cutter.isHidden = enabled
+        // 纸仓和机身共用中轴，滚动提示浮在纸仓内，不能占用出纸口的宽度。
+        scroll.scrollerStyle = enabled ? NSScroller.preferredScrollerStyle : .overlay
+        scroll.verticalScroller?.controlSize = enabled ? .regular : .small
         needsLayout = true
     }
 
