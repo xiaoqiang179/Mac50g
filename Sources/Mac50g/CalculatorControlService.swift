@@ -898,6 +898,12 @@ final class CalculatorControlService {
     }
 
     private func handoff(_ clientFD: Int32) {
+        // 监听 socket 的 O_NONBLOCK 在 macOS 上会被 accept 继承；连接处理需要阻塞读，
+        // 否则客户端稍晚才发请求时 read 立即 EAGAIN，被误当成断连并关闭连接。
+        let flags = fcntl(clientFD, F_GETFL)
+        if flags >= 0 {
+            _ = fcntl(clientFD, F_SETFL, flags & ~O_NONBLOCK)
+        }
         // 客户端可能在响应写出前断开。忽略 SIGPIPE，让 send 返回 EPIPE 后正常关闭连接。
         var noSigPipe: Int32 = 1
         _ = setsockopt(
@@ -920,7 +926,11 @@ final class CalculatorControlService {
             let count = readBuffer.withUnsafeMutableBytes {
                 read(clientFD, $0.baseAddress, $0.count)
             }
-            if count <= 0 { return }
+            if count < 0 {
+                if errno == EINTR { continue }
+                return
+            }
+            if count == 0 { return }
             buffer.append(contentsOf: readBuffer[..<count])
             while let newline = buffer.firstIndex(of: 0x0A) {
                 let line = Array(buffer[..<newline])
