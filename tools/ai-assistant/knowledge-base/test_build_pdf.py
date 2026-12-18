@@ -88,6 +88,8 @@ class PdfKnowledgeBaseTests(unittest.TestCase):
             'Full Command and Function Reference 3-191',
             '→LIST\nType: Command\nDescription: To list.\n'
             'LIST\nType: Command\nDescription: Other list function.\n'
+            'MENU\nType: Command\nDescription: Display menu.\n'
+            'PATH\nType: Command\nDescription: Current path.\n'
             'NEXT\nType: Command\nDescription: Loop.\nNEXT\nType: Operation\nDescription: Step.\n'
             '3-192 Full Command and Function Reference',
             'Command Type Library Size Keys Menu ? First\n'
@@ -110,8 +112,8 @@ class PdfKnowledgeBaseTests(unittest.TestCase):
             with patch.object(build_pdf, 'extract_pages', return_value=pages):
                 document = build_pdf.register_pdf(db, source)['id']
             entries = build_pdf.index_advanced_reference(db, document)
-            self.assertEqual(len(entries), 10)
-            self.assertEqual(len(build_pdf.index_advanced_reference(db, document)), 10)
+            self.assertEqual(len(entries), 12)
+            self.assertEqual(len(build_pdf.index_advanced_reference(db, document)), 12)
             result = build_pdf.search_manual(path, '计算随机矩阵求秩', operation=True)['results']
             rank = next(row for row in result if row['text'].startswith('RANK\n'))
             ranm = next(row for row in result if row['text'].startswith('RANM\n'))
@@ -120,6 +122,18 @@ class PdfKnowledgeBaseTests(unittest.TestCase):
             self.assertIn('MTH MATRX NORM NXT', rank['text'])
             self.assertNotIn('Full Command and Function Reference', rank['text'])
             self.assertIn('MATRICES CREAT NXT NXT', ranm['text'])
+            for query in ('生成随机 10 x 10 矩阵并计算其 rank', '生成随机 100×100 的矩阵并求秩'):
+                with self.subTest(query=query):
+                    result = build_pdf.search_manual(path, query, operation=True)['results']
+                    self.assertEqual([row['text'].splitlines()[0] for row in result if row['kind'] == 'command'],
+                                     ['RANM', 'RANK'])
+            result = build_pdf.search_manual(path, 'RANM random matrix command menu path MTH MATRICES')['results']
+            self.assertEqual([row['text'].splitlines()[0] for row in result if row['kind'] == 'command'], ['RANM'])
+            for query, name in (('menu 参数', 'MENU'), ('path', 'PATH'), ('MENU PATH', 'MENU')):
+                with self.subTest(query=query):
+                    result = build_pdf.search_manual(path, query)['results']
+                    self.assertTrue(result[0]['text'].startswith(name + '\n'))
+                    self.assertEqual(result[0]['kind'], 'command')
             result = build_pdf.search_manual(path, '→LIST')['results']
             self.assertEqual(result[0]['kind'], 'command')
             self.assertTrue(result[0]['text'].startswith('→LIST\n'))

@@ -567,7 +567,10 @@ def exact_command_passages(db, query):
     for row in rows:
         groups.setdefault(normalize_command_name(row['name']), []).append(row)
 
-    query_normalized = normalize_command_name(query).strip()
+    # 英文检索中的小写 menu path 是菜单路径说明，不是 MENU、PATH 命令名。
+    # 保留单独查询及显式大写命令，以免漏掉这两个真实命令。
+    exact_query = re.sub(r'\bmenu\s+path\b', ' ', query)
+    query_normalized = normalize_command_name(exact_query).strip()
     common_words = {'and', 'or', 'not', 'if', 'then', 'else', 'for', 'do', 'while', 'next',
                     'to', 'in', 'as', 'is', 'at', 'by', 'get', 'put', 'from', 'of', 'the', 'all'}
     matches = []
@@ -582,7 +585,7 @@ def exact_command_passages(db, query):
         match = re.search(r'(?<![a-z0-9_])' + re.escape(name) + r'(?![a-z0-9_])', query_normalized)
         if match:
             matches.append((match.start(), name))
-    for pattern, name in ((r'随机.{0,6}(?:矩阵|矩陣)|random matrix', 'ranm'),
+    for pattern, name in ((r'随机(?:\s*\d+\s*[x×*乘]\s*\d+\s*(?:阶|的)?\s*|.{0,6})矩[阵陣]|random matrix', 'ranm'),
                           (r'矩[阵陣].{0,8}(?:的秩|求秩)|求秩|矩[阵陣]秩', 'rank')):
         match = re.search(pattern, query_normalized)
         if match and name in groups and all(item[1] != name for item in matches):
