@@ -3,6 +3,7 @@ import Mac50gHost
 
 @MainActor
 final class CalculatorWindowController: NSWindowController {
+    let workspace: CalculatorWorkspace
     private let calculatorViewController: CalculatorViewController
     private let sdCardManager = SDCardManager()
     private var registerInspectorWindowController: RegisterInspectorWindowController?
@@ -10,11 +11,13 @@ final class CalculatorWindowController: NSWindowController {
     private var latestRuntimeSequence: UInt64 = 0
     private var latestRuntimeReceivedAt: TimeInterval = 0
 
-    init(session: EmulatorSession) {
+    init(session: EmulatorSession, restoreLayout: Bool = true) {
         calculatorViewController = CalculatorViewController(
             session: session
         )
 
+        workspace = CalculatorWorkspace(calculator: calculatorViewController,
+                                        defaults: restoreLayout ? .standard : nil)
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 560, height: 1020),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -23,25 +26,16 @@ final class CalculatorWindowController: NSWindowController {
         )
         window.title = "Mac50g — HP 50g"
         window.isOpaque = true
-        window.backgroundColor = .black
-        window.contentMinSize = NSSize(width: 460, height: 940)
-        window.contentViewController = calculatorViewController
-        window.center()
-        window.setFrameAutosaveName("Mac50gCalculatorWindow")
-        calculatorViewController.onSkinChange = { [weak window] size, title in
-            guard let window else { return }
-            let contentSize = NSSize(
+        workspace.install(in: window)
+        workspace.focusCalculator = { [weak calculatorViewController] in
+            calculatorViewController?.focusKeyboard()
+        }
+        calculatorViewController.onSkinChange = { [weak window, weak workspace] size, title in
+            window?.title = "Mac50g — \(title)"
+            workspace?.applySkin(size: NSSize(
                 width: max(CGFloat(size.width), 320),
                 height: max(CGFloat(size.height), 320)
-            )
-            window.title = "Mac50g — \(title)"
-            window.contentAspectRatio = contentSize
-            window.contentMinSize = NSSize(
-                width: min(contentSize.width, 420),
-                height: min(contentSize.height, 420)
-            )
-            window.setContentSize(contentSize)
-            window.center()
+            ))
         }
 
         super.init(window: window)

@@ -529,7 +529,7 @@ Emu48 全部用户功能、设备行为、调试工具、Win32 替代方案及�
     `EmulatorSession` 已提升为 `AppDelegate` 持有并显式注入计算器窗口，为打印机
     窗口共享同一 worker 生命周期建立边界。`Emu48Worker` 已逐批排空 Redeye 队列与
     串口 `TBR` 队列，通过 mailbox 串行执行电源/走纸/清除/原始流命令，并发布不可变
-    dirty-line 纸带快照和纠错、错误、溢出诊断。原生 AppKit 打印机窗口已通过“窗口”菜单和
+    dirty-line 纸带快照和纠错、错误、溢出诊断。原生 AppKit 打印机面板已通过“显示”菜单和
     `⌘⇧P` 接入共享会话，提供电源、走纸、确认清除、自动滚动、状态与 166 点纸带
     显示。独立 `PrinterStateStore` 已将活动纸卷原子保存到 Application Support，
     启动时重放恢复；File 菜单可无损打开/保存兼容 `.bin` 原始流，并已接通原生
