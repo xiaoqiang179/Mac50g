@@ -5,7 +5,8 @@ import { Message, MessageContent } from '@/components/ai-elements/message'
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from '@/components/ai-elements/prompt-input'
 import { Suggestion } from '@/components/ai-elements/suggestion'
 import type { PromptInputMessage } from '@/components/ai-elements/prompt-input'
-import { BrainIcon, CalculatorIcon, CheckIcon, ImageIcon, RefreshCwIcon, Settings2Icon, XIcon } from '@lucide/vue'
+import { BrainIcon, CalculatorIcon, CheckIcon, ImageIcon, RefreshCwIcon, SettingsIcon, XIcon } from '@lucide/vue'
+import { useEventListener, usePreferredDark } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
 import ThinkingPanel from './components/ThinkingPanel.vue'
 import ToolCallCard from './components/ToolCallCard.vue'
@@ -31,7 +32,6 @@ const model = ref('')
 const baseURL = ref('')
 const thinking = ref(false)
 const vision = ref(false)
-const showSettings = ref(true)
 const models = ref<string[]>([])
 const modelsLoading = ref(false)
 const modelsError = ref('')
@@ -42,6 +42,9 @@ const statusText = ref('')
 const errorText = ref('')
 const credentialStore = createCredentialStore()
 const settingsBridge = nativeSettingsBridge()
+const isDark = usePreferredDark()
+// 原生宿主已提供标题和窗口按钮，设置从输入区展开。
+const showSettings = ref(!settingsBridge)
 const settingsReady = ref(false)
 const { apiKey, loadingCredential, credentialError, selectProvider, readCredential, saveCredential }
   = useProviderCredential(credentialStore)
@@ -317,6 +320,12 @@ async function cancel(): Promise<void> {
   }, 5000)
 }
 
+if (settingsBridge) {
+  useEventListener(window, 'mac50g-cancel', () => {
+    if (running.value) void cancel()
+  })
+}
+
 function pickSuggestion(text: string): void {
   void onSubmit({ text, files: [] })
 }
@@ -332,8 +341,8 @@ void initializeSettings()
 </script>
 
 <template>
-  <div class="flex h-dvh flex-col bg-background">
-    <header class="flex items-center justify-between border-b px-4 py-3">
+  <div class="flex h-dvh flex-col bg-background text-foreground [overflow-wrap:anywhere]" :class="{ dark: isDark }">
+    <header v-if="!settingsBridge" class="flex items-center justify-between border-b px-4 py-3">
       <div class="flex items-center gap-2">
         <CalculatorIcon class="size-5 text-foreground" />
         <div>
@@ -342,20 +351,30 @@ void initializeSettings()
         </div>
       </div>
       <div class="flex items-center gap-3">
-        <span v-if="statusText" class="max-w-56 truncate text-xs text-muted-foreground">{{ statusText }}</span>
+        <span v-if="statusText" class="hidden max-w-56 truncate text-xs text-muted-foreground md:block">{{ statusText }}</span>
         <button
           type="button"
-          class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium hover:bg-secondary"
+          class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap hover:bg-secondary"
+          :aria-expanded="showSettings"
           @click="showSettings = !showSettings"
         >
-          <Settings2Icon class="size-3.5" />
+          <SettingsIcon class="size-3.5" />
           设置
         </button>
       </div>
     </header>
 
-    <div v-if="showSettings" class="border-b bg-card px-4 py-3">
-      <div class="grid grid-cols-3 gap-3">
+    <section
+      v-if="showSettings"
+      class="max-h-[40dvh] overflow-y-auto bg-card px-4 py-3"
+      :class="settingsBridge ? 'order-1 border-t' : 'border-b'"
+      aria-label="模型设置"
+    >
+      <div v-if="settingsBridge" class="mb-2 flex items-center justify-between text-xs font-medium">
+        模型设置
+        <button class="text-primary hover:underline" @click="showSettings = false">完成</button>
+      </div>
+      <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <label class="text-xs">
           <span class="mb-1 block text-muted-foreground">供应商</span>
           <select v-model="provider" :disabled="settingsBusy" class="h-9 w-full rounded-md border bg-background px-2 text-sm outline-none">
@@ -371,21 +390,21 @@ void initializeSettings()
             @change="saveCredential"
           >
         </label>
-        <label class="text-xs">
+        <label class="col-span-2 text-xs sm:col-span-1">
           <span class="mb-1 block text-muted-foreground">Base URL（可选）</span>
           <input v-model="baseURL" :disabled="settingsBusy" class="h-9 w-full rounded-md border bg-background px-2 text-sm outline-none" :placeholder="selectedProvider?.placeholder || ''">
         </label>
       </div>
-    </div>
+    </section>
 
     <Conversation class="min-h-0 flex-1" resize="instant">
       <ConversationContent>
-        <ConversationEmptyState v-if="messages.length === 0">
-          <div class="flex flex-col items-center gap-4 py-12">
-            <div class="text-4xl">🧮</div>
+        <ConversationEmptyState v-if="messages.length === 0" class="p-2 sm:p-8">
+          <div class="flex flex-col items-center gap-4 py-6 sm:py-12">
+            <CalculatorIcon class="size-8 text-muted-foreground" />
             <div class="text-center text-sm text-muted-foreground">
-              输入计算意图，AI 会通过按键驱动真实 HP 50g ROM 计算<br>
-              并读回屏幕与栈作为可验证证据。
+              说说你想算什么，助手会操作 HP 50g，<br>
+              再读取屏幕和栈来核对结果。
             </div>
             <div class="flex flex-wrap justify-center gap-2">
               <Suggestion v-for="s in SUGGESTIONS" :key="s" :suggestion="s" @click="pickSuggestion(s)" />
@@ -394,7 +413,7 @@ void initializeSettings()
         </ConversationEmptyState>
 
         <template v-for="msg in messages" :key="msg.id">
-          <Message :from="msg.role">
+          <Message :from="msg.role" :class="{ 'max-w-full sm:max-w-[80%]': msg.role === 'assistant' }">
             <MessageContent :class="msg.role === 'assistant' ? 'w-full min-w-0' : ''">
               <div v-if="msg.activity.length" class="w-full min-w-0">
                 <template v-for="entry in msg.activity" :key="entry.id">
@@ -440,29 +459,40 @@ void initializeSettings()
       <ConversationScrollButton />
     </Conversation>
 
-    <footer class="border-t bg-card p-4">
-      <div v-if="(credentialError || errorText) && !running" class="mb-2 flex items-center gap-1.5 text-xs text-destructive">
+    <footer class="order-2 shrink-0 border-t bg-card p-3 sm:p-4">
+      <div v-if="(credentialError || errorText) && !running" class="mb-2 flex max-h-[12dvh] items-start gap-1.5 overflow-y-auto text-xs text-destructive">
         <XIcon class="size-3.5" />
         {{ credentialError || errorText }}
       </div>
       <PromptInput @submit="onSubmit">
         <PromptInputBody>
-          <PromptInputTextarea placeholder="输入计算意图，例如：计算 12 × 34" />
+          <PromptInputTextarea class="max-h-[min(12rem,24dvh)]" placeholder="输入问题，例如：计算 12 × 34" />
         </PromptInputBody>
         <PromptInputFooter>
           <div class="flex min-w-0 items-center gap-1">
+            <button
+              v-if="settingsBridge"
+              type="button"
+              class="inline-flex size-7 shrink-0 items-center justify-center rounded-md hover:bg-secondary aria-expanded:bg-secondary"
+              title="模型设置"
+              aria-label="模型设置"
+              :aria-expanded="showSettings"
+              @click="showSettings = !showSettings"
+            >
+              <SettingsIcon class="size-4" />
+            </button>
             <select
               v-model="model"
-              class="h-7 max-w-44 rounded-md border bg-background px-1.5 text-xs outline-none"
+              class="h-7 min-w-0 max-w-44 truncate rounded-md border bg-background px-1.5 text-xs outline-none"
               :disabled="!models.length"
-              :title="modelsError || '选择模型'"
+              :title="modelsError || model || '选择模型'"
             >
               <option v-if="!models.length" :value="model">{{ modelPlaceholder }}</option>
               <option v-for="m in models" :key="m" :value="m">{{ m }}</option>
             </select>
             <button
               type="button"
-              class="inline-flex size-7 items-center justify-center rounded-md border text-muted-foreground hover:bg-secondary disabled:opacity-40"
+              class="inline-flex size-7 shrink-0 items-center justify-center rounded-md border text-muted-foreground hover:bg-secondary disabled:opacity-40"
               :disabled="settingsBusy || modelsLoading || apiKey === ''"
               title="刷新模型列表"
               @click="requestModels"
@@ -471,28 +501,28 @@ void initializeSettings()
             </button>
             <button
               type="button"
-              class="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs font-medium transition-colors"
+              class="inline-flex size-7 shrink-0 items-center justify-center gap-1 rounded-md border text-xs font-medium transition-colors sm:w-auto sm:px-2"
               :class="thinking ? 'border-primary bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-secondary'"
               :aria-pressed="thinking"
               title="开启/关闭思考（推理）模式"
               @click="thinking = !thinking"
             >
               <BrainIcon class="size-3.5" />
-              思考
+              <span class="sr-only sm:not-sr-only">思考</span>
             </button>
             <button
               type="button"
-              class="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs font-medium transition-colors"
+              class="inline-flex size-7 shrink-0 items-center justify-center gap-1 rounded-md border text-xs font-medium transition-colors sm:w-auto sm:px-2"
               :class="vision ? 'border-primary bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-secondary'"
               :aria-pressed="vision"
               title="把计算器屏幕截图喂给模型（需模型支持图像/多模态输入）"
               @click="vision = !vision"
             >
               <ImageIcon class="size-3.5" />
-              截图
+              <span class="sr-only sm:not-sr-only">截图</span>
             </button>
           </div>
-          <div class="flex items-center gap-1">
+          <div class="flex shrink-0 items-center gap-1">
             <button
               v-if="running"
               type="button"
