@@ -8014,3 +8014,41 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 
 - 分数在屏幕上拆成上下两行时，现有文字读回对不上 `−1/6`。这需要栈对象自己带 text 或 formula，而不是从像素猜。
 - 下一步：把近期对话文本送进下一轮，并回放思考模式的 thinking / reasoning_content。
+
+## 2026-12-19 — 记录 0249 — 多轮文本上下文与思考块回放
+
+目的：
+
+- 界面留着历史，但每次请求只送当前一句，追问会失忆。
+- Claude 思考模式的后续请求丢掉 thinking 块；DeepSeek 的 `reasoning_content` 也没有带回。非思考 Claude 的 `max_tokens` 只有 1024。
+
+文件：
+
+- `tools/packages/mac50g-agent/src/history.ts`
+- `tools/packages/mac50g-agent/src/assistant.ts`
+- `tools/packages/mac50g-agent/src/agent.ts`
+- `tools/packages/mac50g-agent/src/web.ts`
+- `tools/packages/mac50g-agent/src/providers/provider.ts`
+- `tools/packages/mac50g-agent/src/providers/claude.ts`
+- `tools/packages/mac50g-agent/src/providers/openai.ts`
+- `tools/packages/mac50g-agent/test/history.test.ts`
+- `tools/ai-assistant/web/src/App.vue`
+- `tools/ai-assistant/web/src/types.ts`
+
+行为：
+
+- 网页提交时带上此前的用户和助手可见文本。服务端只接受这两种角色，默认保留最近 8 轮、每轮 2000 字、合计 8000 字，丢掉更旧的。按键轨迹不进入下一轮。
+- 路由看到“最近对话”和“本轮请求”。计算器循环把这些文本放在本轮意图前面。手册回答同样带上文本历史。
+- Claude 工具轮把上一轮完整 content（含 thinking 与 signature）原样放进下一次请求。非思考 `max_tokens` 提到 4096，思考模式 8192。`stop_reason=max_tokens` 时报截断，不执行半截工具调用。
+- OpenAI/DeepSeek 在思考或收到 `reasoning_content` 时，把该字段随 assistant 工具消息回传。`finish_reason=length` 同样报截断。
+
+验证：
+
+- `pnpm --filter @mac50g/agent test` 56 项通过。追问“再加 1”会出现在路由和计算器消息里，消息体不含 `press_keys`。
+- Claude thinking 块和 DeepSeek `reasoning_content` 的第二轮请求体有对应用例。
+- `pnpm --filter @mac50g/web typecheck` 通过。
+
+限制与下一步：
+
+- 历史存在浏览器内存里，刷新页面后消失。服务端不保存会话。
+- 没有对真实供应商思考接口做在线调用，协议测试停在请求体映射。

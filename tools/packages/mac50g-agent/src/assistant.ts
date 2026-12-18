@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { bindTimeoutSignal, isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from './abort.js';
 import { runAgent, type AgentParams, type AgentResult } from './agent.js';
 import { CalculatorSession } from './calculator-session.js';
+import { boundTranscript, routeUserContent, transcriptMessages } from './history.js';
 import { DEFAULT_MAX_ITERATIONS, DEFAULT_TIMEOUT_MS, lockTtlMs } from './limits.js';
 import { readBack } from './verify.js';
 import { errorRecord } from './conversation-log.js';
@@ -96,6 +97,8 @@ const ROUTE_PROMPT = [
   '区分关键：以“如何/怎么/是什么/为什么/在哪里/请解释”询问知识或步骤的归 manual；',
   '以“帮我/请/把……设为/切换到/清空/执行/计算……”提出实际动作或状态修改的归 calculator。',
   '意图不明或既像提问又像动作时，只有明确要求你实际执行才回复 calculator，否则回复 manual。',
+  '如果给出了最近对话，本轮请求才是要分类的内容。延续上一轮计算或操作的追问（如“再算一遍”“把刚才的结果加 1”）回复 calculator；',
+  '延续上一轮说明的追问回复 manual。只回复一个词。',
 ].join('\n');
 
 const MANUAL_PROMPT = [
@@ -121,7 +124,8 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
   let calculator: AgentParams["mcp"] | undefined;
   try {
     throwIfAborted(signal);
-    const messages = [{ role: 'user' as const, content: params.intent }];
+    const history = boundTranscript(params.history);
+    const messages = [{ role: 'user' as const, content: routeUserContent(params.intent, history) }];
     log?.write('model_request', {
       phase: 'route', system: ROUTE_PROMPT, messages, tools: [], thinking: false,
     });
@@ -162,6 +166,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
         ...params,
         mcp,
         signal,
+        history,
         options: {
           ...params.options,
           autoPrepare: params.options?.autoPrepare ?? true,
@@ -199,10 +204,13 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     log?.write('tool_result', { phase: 'manual', id, name, args, result });
     onEvent?.({ type: 'tool_result', id, name, args, result });
 
-    const manualMessages = [{
-      role: 'user' as const,
-      content: `${params.intent}\n\n手册检索结果\n${JSON.stringify(result.results)}`,
-    }];
+    const manualMessages = [
+      ...transcriptMessages(history),
+      {
+        role: 'user' as const,
+        content: `${params.intent}\n\n手册检索结果\n${JSON.stringify(result.results)}`,
+      },
+    ];
     log?.write('model_request', {
       phase: 'manual',
       system: MANUAL_PROMPT,

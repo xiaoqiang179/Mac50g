@@ -10,6 +10,7 @@ export interface RunPayload {
   baseURL?: string
   thinking?: boolean
   vision?: boolean
+  history?: Array<{ role: 'user' | 'assistant'; content: string }>
 }
 
 export type ToolStatus = 'running' | 'done' | 'error'

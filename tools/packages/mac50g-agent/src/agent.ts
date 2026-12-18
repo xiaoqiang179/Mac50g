@@ -14,6 +14,7 @@ import type {
 import { enrichStackResult } from './stack-formula.js'
 import { buildSystemPrompt } from './system-prompt.js'
 import { extractKeys, readBack } from './verify.js'
+import { boundTranscript, transcriptMessages } from './history.js'
 import { assessConsistency } from './verification.js'
 
 export interface AgentOptions {
@@ -56,6 +57,8 @@ export interface AgentParams {
   log?: ConversationLog;
   /** 停止、断开或超时时中止模型和工具调用。 */
   signal?: AbortSignal;
+  /** 之前几轮的可见文本。服务端会丢掉工具轨迹和超长内容。 */
+  history?: unknown;
 }
 
 // 文本模型无法理解截图，`read_display`（返回 pixels/png）只对多模态模型有意义。
@@ -171,6 +174,7 @@ async function runAgentLoop(
   }
 
   const messages: ConversationMessage[] = [
+    ...transcriptMessages(boundTranscript(params.history)),
     { role: 'user', content: params.intent },
   ];
   const keys = progress.keys;
@@ -189,7 +193,7 @@ async function runAgentLoop(
       log?.write('tool_result', { phase: 'agent', id, name, args, result });
       onEvent?.({ type: 'tool_result', id, name, args, result });
       if (result.results.length) {
-        messages[0] = { role: 'user', content: `${params.intent}\n\nSQLite 操作手册片段\n${stringify(result.results)}` };
+        appendToLatestUser(messages, `SQLite 操作手册片段\n${stringify(result.results)}`);
       }
     } catch (cause) {
       if (signal?.aborted || isAbortError(cause)) throw cause;
@@ -199,13 +203,10 @@ async function runAgentLoop(
     }
   }
   if (preparedState) {
-    const first = messages[0];
-    if (first.role === 'user' && typeof first.content === 'string') {
-      messages[0] = {
-        role: 'user',
-        content: `${first.content}\n\n任务开始前的计算器状态（prepare_calculator 已自动执行）\n${stringify(preparedState)}`,
-      };
-    }
+    appendToLatestUser(
+      messages,
+      `任务开始前的计算器状态（prepare_calculator 已自动执行）\n${stringify(preparedState)}`,
+    );
   }
 
   log?.write('agent_setup', {
@@ -328,7 +329,12 @@ async function runAgentLoop(
       };
     }
 
-    messages.push({ role: 'assistant', content: '', toolCalls: response.calls });
+    messages.push({
+      role: 'assistant',
+      content: streamedText,
+      toolCalls: response.calls,
+      ...(response.replay ? { replay: response.replay } : {}),
+    });
     for (const call of response.calls) {
       toolCallCount += 1;
       onEvent?.({ type: 'tool_start', id: call.id, name: call.name, args: call.arguments });
@@ -402,6 +408,15 @@ async function runAgentLoop(
     }
   }
 
+}
+
+function appendToLatestUser(messages: ConversationMessage[], extra: string): void {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message?.role !== 'user') continue;
+    messages[index] = { role: 'user', content: `${message.content}\n\n${extra}` };
+    return;
+  }
 }
 
 function stringify(value: unknown): string {
