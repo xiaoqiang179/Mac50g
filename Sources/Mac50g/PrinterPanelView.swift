@@ -36,6 +36,10 @@ final class PrinterPanelView: NSView {
         scroll.autohidesScrollers = true
         scroll.borderType = .noBorder
         scroll.drawsBackground = false
+        // 常驻式滚动条随纸卷长度出现或消失，纸带和切刀要共用新的净宽。
+        scroll.contentView.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(clipResized),
+            name: NSView.frameDidChangeNotification, object: scroll.contentView)
         for child in [mode, follow, lineNumbers, scroll, cutter, deck, printButton, exportButton, shareButton] {
             addSubview(child)
         }
@@ -43,6 +47,10 @@ final class PrinterPanelView: NSView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func clipResized() {
+        if scroll.contentSize.width != scroll.documentView?.frame.width { needsLayout = true }
+    }
 
     func showText(_ enabled: Bool) {
         lineNumbers.isHidden = !enabled
@@ -141,6 +149,9 @@ final class PrinterPanelView: NSView {
 /// 仿 82240B 的烟茶色透光导纸罩。点击切刀仍须确认清除。
 @MainActor
 final class PrinterCutter: NSButton {
+    var travel: CGFloat = 0 {
+        didSet { if oldValue != travel { needsDisplay = true } }
+    }
     override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -159,6 +170,14 @@ final class PrinterCutter: NSButton {
                                   xRadius: 5, yRadius: 5)
         NSGradient(colors: [0x151516, 0x727173, 0x353537, 0x0f0f10].map(NSColor.init(graphiteRGB:)))?
             .draw(in: roller, angle: 90)
+        NSGraphicsContext.saveGraphicsState()
+        roller.addClip()
+        NSColor.white.withAlphaComponent(0.15).setFill()
+        let highlight = 22 + travel.truncatingRemainder(dividingBy: 8)
+        for y in [highlight, highlight + 8] {
+            NSRect(x: 5, y: y, width: bounds.width - 10, height: 1).fill()
+        }
+        NSGraphicsContext.restoreGraphicsState()
         let teeth = NSBezierPath()
         let count = Int((bounds.width - 28) / 3)
         let start = (bounds.width - CGFloat(count * 3)) / 2

@@ -112,6 +112,10 @@ private final class PrinterViewController: NSViewController {
         panel.lineNumbers.target = self
         panel.lineNumbers.action = #selector(toggleLineNumbers(_:))
         panel.lineNumbers.state = AppSettings.shared.printerLineNumbers ? .on : .off
+        paperView.onTravel = { [weak panel] offset in
+            panel?.cutter.travel = offset
+            panel?.deck.pulse = min(1, offset / PrinterPaperView.lineHeight)
+        }
         panel.onViewportChange = { [weak self] in self?.fitDocumentWidth() }
         configureTextView()
         applyDisplayMode()
@@ -128,12 +132,11 @@ private final class PrinterViewController: NSViewController {
         } else if document.frame.width != scrollView.contentSize.width {
             document.setFrameSize(NSSize(width: scrollView.contentSize.width, height: document.frame.height))
         }
-        // 在高矮不同的窗口间移动时，原本停在纸卷末尾的视口继续跟随。
+        // AppKit 调整窗口时会先裁剪旧的滚动范围，按新纸长重新对齐切纸口。
         let viewport = scrollView.contentView.bounds
         let previousHeight = previousViewportHeight
         previousViewportHeight = viewport.height
-        guard viewport.height != previousHeight, panel.follow.state == .on,
-              viewport.minY + previousHeight >= document.bounds.height - 1 else { return }
+        guard viewport.height != previousHeight, panel.follow.state == .on else { return }
         scrollPaperToBottom()
     }
 
@@ -148,7 +151,8 @@ private final class PrinterViewController: NSViewController {
             return
         }
 
-        paperView.update(paper)
+        let moved = snapshot.currentLine != paperView.head
+        paperView.update(paper, snapshot: snapshot, following: panel.follow.state == .on)
         fitDocumentWidth()
         refreshTextView()
         panel.deck.clearButton.isEnabled = !snapshot.rawData.isEmpty
@@ -158,12 +162,10 @@ private final class PrinterViewController: NSViewController {
         updateStatus(with: snapshot)
 
         if panel.follow.state == .on &&
-            (snapshot.replacesPaper ||
+            (moved || snapshot.replacesPaper ||
                 snapshot.changedLineCount != 0 ||
                 snapshot.paperLineCount != oldLineCount) {
-            DispatchQueue.main.async { [weak self] in
-                self?.scrollPaperToBottom()
-            }
+            followOutput()
         }
     }
 
@@ -287,9 +289,7 @@ private final class PrinterViewController: NSViewController {
         fitDocumentWidth()
         refreshTextView()
         if panel.follow.state == .on {
-            DispatchQueue.main.async { [weak self] in
-                self?.scrollPaperToBottom()
-            }
+            followOutput()
         }
     }
 
@@ -329,12 +329,29 @@ private final class PrinterViewController: NSViewController {
         }
     }
 
+    private func followOutput() {
+        if scrollView.documentView === paperView {
+            scrollPaperToBottom()
+        } else {
+            // TextKit 在下一轮布局后才能取得包含点阵附件的全文高度。
+            DispatchQueue.main.async { [weak self] in
+                guard let self, panel.follow.state == .on, scrollView.documentView === textView else { return }
+                scrollPaperToBottom()
+            }
+        }
+    }
+
     @objc private func toggleFollow(_ sender: NSButton) {
-        if sender.state == .on { scrollPaperToBottom() }
+        if sender.state == .on { scrollPaperToBottom() } else { paperView.stopMotion() }
     }
 
     private func scrollPaperToBottom() {
         guard let documentView = scrollView.documentView else { return }
+        if documentView === textView {
+            // 长文本会分段排版，先让 TextKit 排到末尾，再按包含图形的实际高度滚动。
+            let end = textView.textStorage?.length ?? 0
+            textView.scrollRangeToVisible(NSRange(location: end, length: 0))
+        }
         let visibleHeight = scrollView.contentView.bounds.height
         let targetY = max(documentView.bounds.height - visibleHeight, 0)
         scrollView.contentView.scroll(
