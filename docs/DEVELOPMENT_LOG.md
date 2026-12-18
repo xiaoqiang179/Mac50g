@@ -7810,3 +7810,29 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 限制与下一步：
 
 - 按键间隔仍在控制连接上睡眠，进行中的 `press_keys` 还不能被 `cancel` 打断。下一步处理这件事。
+
+## 2026-12-19 — 记录 0243 — 非法键名整段拒绝 press_keys
+
+目的：
+
+- 未知键名原先只记入 `rejected`，已知键仍会注入，半截序列已经改变计算器状态。
+
+文件：
+
+- `Sources/Mac50g/CalculatorControlService.swift`
+- `Tests/Mac50gAppTests/CalculatorControlServiceTests.swift`
+
+行为：
+
+- 先解析整段键名。任一键不在权威键表中就返回 `-32602`，并列出全部未知键名，一个键也不注入。
+- 全部合法时仍返回 `accepted` 和空的 `rejected`，已有客户端不用改解析。
+
+验证：
+
+- `swift test --filter CalculatorControlServiceTests/pressKeys` 通过。
+  `pressKeysRejectsEntireSequenceWhenAnyKeyUnknown` 断言中间出现 `bogus` 时 `tappedKeys` 为空。
+
+限制与下一步：
+
+- `hold_key` 对单个未知键仍返回 `accepted: false`，不在这次范围内。
+- 下一步：按键间隔不再堵住控制口，`cancel` 能打断尚未注入的剩余键。

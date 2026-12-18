@@ -164,13 +164,13 @@ struct CalculatorControlServiceTests {
         #expect(object["shutdown"] == .bool(false))
     }
 
-    @Test func pressKeysAcceptsKnownKeysAndRejectsUnknown() {
+    @Test func pressKeysAcceptsKnownKeys() {
         let host = FakeControlHost()
         let handler = CalculatorControlHandler(host: host)
         let response = handler.handle(request(
             method: "press_keys",
             params: [
-                "keys": .array([.string("one"), .string("add"), .string("bogus")]),
+                "keys": .array([.string("one"), .string("add")]),
                 "holdMs": .number(60)
             ]
         ))
@@ -178,9 +178,25 @@ struct CalculatorControlServiceTests {
         #expect(response.error == nil)
         let object = objectValue(response.result ?? .null)
         #expect(object["accepted"] == .array([.string("one"), .string("add")]))
-        #expect(object["rejected"] == .array([.string("bogus")]))
+        #expect(object["rejected"] == .array([]))
         #expect(host.tappedKeys.map(\.0) == [.one, .add])
         #expect(host.tappedKeys.allSatisfy { $0.1 == 60 })
+    }
+
+    @Test func pressKeysRejectsEntireSequenceWhenAnyKeyUnknown() {
+        let host = FakeControlHost()
+        let handler = CalculatorControlHandler(host: host)
+        let response = handler.handle(request(
+            method: "press_keys",
+            params: [
+                "keys": .array([.string("one"), .string("bogus"), .string("add")]),
+                "holdMs": .number(60)
+            ]
+        ))
+
+        #expect(response.error?.code == -32602)
+        #expect(response.error?.message.contains("bogus") == true)
+        #expect(host.tappedKeys.isEmpty)
     }
 
     @Test func pressKeysRejectsNonArrayKeys() {
