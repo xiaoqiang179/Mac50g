@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { runAssistant } from "../src/assistant.js";
-import { boundTranscript, routeUserContent } from "../src/history.js";
+import { boundTranscript, routeUserContent, transcriptMessages } from "../src/history.js";
 import type { MCPToolHandle } from "../src/mcp-client.js";
 import { toAnthropicMessages } from "../src/providers/claude.js";
 import { toOpenAIMessages } from "../src/providers/openai.js";
@@ -114,4 +114,25 @@ test("思考块和 reasoning_content 在下一轮请求里回放", () => {
   ]);
   assert.equal(openai[0]?.reasoning_content, "因为是加法");
   assert.equal(openai[0]?.content, "先按 1");
+
+  const withoutToolCalls = toOpenAIMessages([
+    { role: "user", content: "算" },
+    {
+      role: "assistant",
+      content: "13",
+      toolCalls: [],
+      replay: { reasoningContent: "先按 1" },
+    },
+  ]);
+  assert.equal(withoutToolCalls[1]?.reasoning_content, "先按 1");
+
+  const history = boundTranscript([
+    { role: "user", content: "算 13" },
+    { role: "assistant", content: "13", reasoningContent: "先按 1" },
+  ]);
+  assert.equal(history[1]?.reasoningContent, "先按 1");
+  assert.equal(
+    toOpenAIMessages(transcriptMessages(history))[1]?.reasoning_content,
+    "先按 1",
+  );
 });

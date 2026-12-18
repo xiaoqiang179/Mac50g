@@ -255,7 +255,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     });
     if (answer.kind !== 'final') throw new Error('模型未生成手册答复');
     const assistantResult: AgentResult = {
-      answer: answer.text, keys: [], verified: false, readBack: false, toolCallCount: 1,
+      answer: answer.text, keys: [], verified: false, readBack: false, mismatch: false, toolCallCount: 1,
     };
     finish('ok', { route: 'manual', result: assistantResult });
     return assistantResult;

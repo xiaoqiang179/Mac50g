@@ -8126,3 +8126,40 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 
 - `pnpm --dir tools --filter @mac50g/agent test` 57 项通过；新增按轮数裁剪、按字数裁剪
   和只剩 assistant 时清空历史的断言。
+
+## 2026-12-19 — 记录 0253 — 收紧 verified 核对并补齐 reasoning_content 回放
+
+目的：
+
+- 复核发现 `NUMBER` 的 `[+-−]` 未转义 `-` 而形成字符范围，会把前置标点吞进数值
+  （`结果:1.3E1` 解析失败、`1,000` 被当成 `1` 命中）；栈上有旧值时，模式切换等
+  非数值答复也会被标为“不一致”并回喂重试两轮。
+- OpenAI 没有返回 `reasoning_content` 时仍回传空字段；DeepSeek 思考模式带 tools 时，
+  final 答复和追问历史的 `reasoning_content` 没有回传，会返回 400。
+
+文件：
+
+- `tools/packages/mac50g-agent/src/verification.ts`
+- `tools/packages/mac50g-agent/src/agent.ts`、`events.ts`、`assistant.ts`
+- `tools/packages/mac50g-agent/src/history.ts`
+- `tools/packages/mac50g-agent/src/providers/openai.ts`、`provider.ts`
+- `tools/ai-assistant/web/src/App.vue`、`types.ts`
+- 对应 `verification.test.ts`、`history.test.ts`、`agent.test.ts`
+
+行为：
+
+- `NUMBER` 改为显式符号字符类并支持逗号千分位，`normalize` 同步去掉合法千分位
+  分隔符；负号、Unicode 负号和科学计数法号位不再串号。
+- `assessConsistency` 增加 `mismatch`：只有读回值与答复明确数值冲突时才回喂模型；
+  非数值答复 `verified=false, mismatch=false`，网页显示“已读回，未做数值核对”，
+  不再显示“与答复不一致”。
+- 只有实际收到非空 `reasoning_content` 才写 replay；final 响应也带 replay，验证重试
+  保留该 assistant 回放；多轮历史把上一轮 `activity` 中的 reasoning 作为
+  `reasoningContent` 回传（每轮上限 8000 字），无工具调用的助手消息也回放该字段。
+
+验证：
+
+- `pnpm --dir tools --filter @mac50g/agent test` 61 项通过；
+  `pnpm --dir tools --filter @mac50g/web typecheck` 通过。
+- 新增负数/千分位/紧邻标点解析、非数值不回喂、final replay 与历史 reasoning 回放
+  的断言。

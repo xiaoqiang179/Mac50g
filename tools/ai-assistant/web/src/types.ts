@@ -10,7 +10,7 @@ export interface RunPayload {
   baseURL?: string
   thinking?: boolean
   vision?: boolean
-  history?: Array<{ role: 'user' | 'assistant'; content: string }>
+  history?: Array<{ role: 'user' | 'assistant'; content: string; reasoningContent?: string }>
 }
 
 export type ToolStatus = 'running' | 'done' | 'error'
@@ -29,6 +29,7 @@ export interface Evidence {
   stack?: { objectType?: string; text?: string; formula?: string }
   verified: boolean
   readBack?: boolean
+  mismatch?: boolean
 }
 
 export type ActivityEntry =
@@ -51,8 +52,8 @@ export type StreamEvent =
   | { type: 'tool_result'; id: string; name: string; args: Record<string, unknown>; result?: unknown; error?: string }
   | { type: 'reasoning_delta'; text: string }
   | { type: 'answer_delta'; text: string }
-  | { type: 'evidence'; displayText?: string; stack?: { objectType?: string; text?: string; formula?: string }; verified: boolean; readBack?: boolean }
-  | { type: 'done'; result: { answer: string; keys: string[]; displayText?: string; stack?: { objectType?: string; text?: string; formula?: string }; verified: boolean; readBack?: boolean; toolCallCount: number } }
+  | { type: 'evidence'; displayText?: string; stack?: { objectType?: string; text?: string; formula?: string }; verified: boolean; readBack?: boolean; mismatch?: boolean }
+  | { type: 'done'; result: { answer: string; keys: string[]; displayText?: string; stack?: { objectType?: string; text?: string; formula?: string }; verified: boolean; readBack?: boolean; mismatch?: boolean; toolCallCount: number } }
   | { type: 'error'; message: string }
   | { type: 'cancelled'; message: string; displayText?: string; stack?: { objectType?: string; text?: string; formula?: string } }
   | { type: 'answer_reset' }

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { runAgent, readDisplayContent } from "../src/agent.js";
 import type { MCPToolHandle } from "../src/mcp-client.js";
 import { toAnthropicMessages, toAnthropicTools } from "../src/providers/claude.js";
-import { toOpenAIMessages, toOpenAITools } from "../src/providers/openai.js";
+import { OpenAIProvider, toOpenAIMessages, toOpenAITools } from "../src/providers/openai.js";
 import type {
   ConversationMessage,
   LLMProvider,
@@ -489,4 +489,61 @@ test("用户没有要求清栈时 prepare_calculator 不会注入清栈按键", 
   assert.deepEqual(mcp.toolCalls.map((call) => call.name), [
     "get_capabilities", "read_display_text", "read_stack",
   ]);
+});
+
+test("OpenAI 未返回 reasoning_content 时不回传空字段", async () => {
+  const stream = (async function* () {
+    yield {
+      choices: [{
+        delta: {
+          tool_calls: [{
+            index: 0,
+            id: "c1",
+            function: { name: "press_keys", arguments: "{\"keys\":[\"one\"]}" },
+          }],
+        },
+      }],
+    };
+    yield { choices: [{ finish_reason: "tool_calls", delta: {} }] };
+  })();
+  const client = {
+    chat: { completions: { create: async () => stream } },
+  } as unknown as ConstructorParameters<typeof OpenAIProvider>[0];
+  const provider = new OpenAIProvider(client, "gpt-test", "openai");
+  const response = await provider.complete({
+    system: "",
+    messages: [],
+    tools: [],
+    thinking: true,
+  });
+  if (response.kind !== "tool_calls") throw new Error("应当返回工具调用");
+  assert.equal("replay" in response, false);
+
+  const streamed = toOpenAIMessages([{
+    role: "assistant",
+    content: "",
+    toolCalls: response.calls,
+    ...(response.replay ? { replay: response.replay } : {}),
+  }]);
+  assert.equal("reasoning_content" in (streamed[0] ?? {}), false);
+});
+
+test("DeepSeek 思考响应把 reasoning_content 放进 final 的 replay", async () => {
+  const stream = (async function* () {
+    yield { choices: [{ delta: { reasoning_content: "先按 1" } }] };
+    yield { choices: [{ finish_reason: "stop", delta: { content: "13" } }] };
+  })();
+  const client = {
+    chat: { completions: { create: async () => stream } },
+  } as unknown as ConstructorParameters<typeof OpenAIProvider>[0];
+  const provider = new OpenAIProvider(client, "deepseek-test", "deepseek");
+  const response = await provider.complete({
+    system: "",
+    messages: [],
+    tools: [],
+    thinking: true,
+  });
+  if (response.kind !== "final") throw new Error("应当返回最终答复");
+  assert.equal(response.text, "13");
+  assert.deepEqual(response.replay, { reasoningContent: "先按 1" });
 });

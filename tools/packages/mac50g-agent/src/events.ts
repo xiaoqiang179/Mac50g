@@ -13,6 +13,7 @@ export type AgentEvent =
       stack?: { objectType?: string; text?: string; formula?: string };
       verified: boolean;
       readBack: boolean;
+      mismatch: boolean;
       reason?: string;
     }
   | { type: 'cancelled'; message: string; displayText?: string; stack?: { objectType?: string; text?: string } }
