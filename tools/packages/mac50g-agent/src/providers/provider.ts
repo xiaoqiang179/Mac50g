@@ -51,6 +51,8 @@ export interface LLMProvider {
     callbacks?: LLMStreamCallbacks;
     /** 是否开启思考/推理模式（provider 各自映射到原生机制）。 */
     thinking?: boolean;
+    /** 停止、断开或超时时中止这一次模型调用。 */
+    signal?: AbortSignal;
   }): Promise<LLMResponse>;
   /** 从 provider 的 /models 接口拉取可用模型 id 列表。 */
   listModels(): Promise<string[]>;

@@ -185,7 +185,26 @@ function handleEvent(assistantId: string, event: StreamEvent): void {
       msg.text += event.text
       break
     case 'evidence':
-      msg.evidence = { displayText: event.displayText, stack: event.stack, verified: event.verified }
+      msg.evidence = {
+        displayText: event.displayText,
+        stack: event.stack,
+        verified: event.verified,
+        readBack: event.readBack,
+      }
+      break
+    case 'answer_reset':
+      msg.text = ''
+      break
+    case 'cancelled':
+      msg.text = msg.text || event.message
+      if (event.displayText || event.stack) {
+        msg.evidence = {
+          displayText: event.displayText,
+          stack: event.stack,
+          verified: false,
+          readBack: Boolean(event.displayText || event.stack?.text || event.stack?.formula),
+        }
+      }
       break
     case 'done':
       finishActivity(msg.activity)
@@ -256,8 +275,18 @@ async function onSubmit(message: PromptInputMessage): Promise<void> {
   }
 }
 
-function cancel(): void {
-  controller?.abort()
+async function cancel(): Promise<void> {
+  const current = controller
+  try {
+    await fetch('/api/cancel', { method: 'POST' })
+  }
+  catch {
+    current?.abort()
+    return
+  }
+  window.setTimeout(() => {
+    if (controller === current) current?.abort()
+  }, 5000)
 }
 
 function pickSuggestion(text: string): void {

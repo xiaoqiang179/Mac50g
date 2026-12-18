@@ -95,6 +95,7 @@ export class OpenAIProvider implements LLMProvider {
     tools: MCPToolInfo[];
     callbacks?: { onReasoningDelta?: (t: string) => void; onTextDelta?: (t: string) => void };
     thinking?: boolean;
+    signal?: AbortSignal;
   }): Promise<LLMResponse> {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const body: Record<string, unknown> = {
@@ -119,7 +120,10 @@ export class OpenAIProvider implements LLMProvider {
     }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const stream = (await this.client.chat.completions.create(body as any)) as unknown as AsyncIterable<{
+    const stream = (await this.client.chat.completions.create(
+      body as any,
+      params.signal ? { signal: params.signal } : undefined,
+    )) as unknown as AsyncIterable<{
       choices?: Array<{
         delta?: {
           content?: string | null;

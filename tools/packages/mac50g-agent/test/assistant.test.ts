@@ -63,6 +63,7 @@ test('明确请求计算时先提供 SQLite 步骤，再进入按键流程', asy
     listTools: async () => [{ name: 'press_keys' }],
     callTool: async (name) => {
       calls.push(name);
+      if (name === 'lock_input') return { token: 'test', locked: true };
       if (name === 'read_display_text') return { available: true, text: '2' };
       return {};
     },
@@ -84,9 +85,11 @@ test('明确请求计算时先提供 SQLite 步骤，再进入按键流程', asy
   assert.deepEqual(requests[1].tools.map(({ name }) => name), ['press_keys', 'search_hp50g_manual', 'prepare_calculator']);
   assert.deepEqual(result.keys, ['two']);
   assert.deepEqual(calls, [
+    'lock_input',
     'get_capabilities',
     'cancel', 'press_keys', 'press_keys', 'hold_key', 'press_keys', 'hold_key', 'read_display_text', 'get_status',
     'press_keys', 'read_display_text', 'read_stack',
+    'cancel', 'unlock_input',
   ]);
 });
 

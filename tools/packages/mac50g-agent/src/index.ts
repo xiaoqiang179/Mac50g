@@ -4,6 +4,12 @@ import { fileURLToPath } from "node:url";
 import { DEFAULT_SOCKET_PATH } from "@mac50g/shared";
 import { runAssistant } from "./assistant.js";
 import {
+  DEFAULT_MAX_ITERATIONS,
+  DEFAULT_TIMEOUT_MS,
+  parseMaxIterations,
+  parseTimeoutMs,
+} from "./limits.js";
+import {
   flushConversationLog,
   openConversationLogOrWarn,
   type ConversationLog,
@@ -23,6 +29,7 @@ interface CLIOptions {
   serverEntry: string;
   settleMs: number;
   maxIterations: number;
+  timeoutMs: number;
   thinking: boolean;
   vision: boolean;
   model?: string;
@@ -47,22 +54,13 @@ function defaultWebDist(): string {
   return join(here, "../../../../ai-assistant/web/dist");
 }
 
-function parseMaxIterations(value: string | undefined): number {
-  if (value === undefined) throw new Error("--max-iterations 需要参数");
-  if (value === "0" || value === "unlimited") return Number.POSITIVE_INFINITY;
-  const parsed = Number(value);
-  if (!Number.isInteger(parsed) || parsed <= 0) {
-    throw new Error("--max-iterations 需要正整数、0 或 unlimited");
-  }
-  return parsed;
-}
-
 function parseArgs(argv: string[]): CLIOptions {
   let provider: ProviderName = "claude";
   let socketPath = process.env.MAC50G_CONTROL_SOCKET ?? DEFAULT_SOCKET_PATH;
   let serverEntry = process.env.MAC50G_MCP_ENTRY ?? defaultServerEntry();
   let settleMs = 400;
-  let maxIterations = Number.POSITIVE_INFINITY;
+  let maxIterations = DEFAULT_MAX_ITERATIONS;
+  let timeoutMs = DEFAULT_TIMEOUT_MS;
   let thinking = false;
   let vision = false;
   let model: string | undefined;
@@ -89,6 +87,9 @@ function parseArgs(argv: string[]): CLIOptions {
         break;
       case "--max-iterations":
         maxIterations = parseMaxIterations(next());
+        break;
+      case "--timeout-ms":
+        timeoutMs = parseTimeoutMs(next());
         break;
       case "--thinking":
         thinking = true;
@@ -131,6 +132,7 @@ function parseArgs(argv: string[]): CLIOptions {
     serverEntry,
     settleMs,
     maxIterations,
+    timeoutMs,
     thinking,
     vision,
     model,
@@ -153,7 +155,8 @@ function printHelp(): void {
       "  --socket PATH                       宿主控制 socket（默认 Application Support 下）",
       "  --server PATH                       mac50g-mcp 入口脚本路径",
       "  --settle-ms N                       press_keys 后的稳定等待毫秒（默认 400）",
-      "  --max-iterations N                  最大 LLM 迭代轮数（默认不限；0 或 unlimited 表示不限）",
+      "  --max-iterations N                  最大 LLM 迭代轮数（默认 24；0 或 unlimited 表示不限）",
+      "  --timeout-ms N                      整次任务墙钟超时毫秒（默认 180000；0 或 unlimited 表示不限）",
       "  --thinking                          开启思考/推理模式",
       "  --vision                            把屏幕截图喂给模型（多模态/视觉模型）",
       "  --web                               启动网页对话框",
@@ -193,6 +196,7 @@ async function main(): Promise<void> {
       webDist: process.env.MAC50G_WEB_DIST ?? defaultWebDist(),
       settleMs: opts.settleMs,
       maxIterations: opts.maxIterations,
+      timeoutMs: opts.timeoutMs,
     });
     process.stdout.write(`MAC50G_AGENT_URL=${server.url}\n`);
     let shuttingDown = false;
@@ -213,6 +217,10 @@ async function main(): Promise<void> {
   }
 
   const provider = buildCLIProvider(opts, process.env);
+  const abort = new AbortController();
+  const onStop = () => abort.abort();
+  process.once("SIGINT", onStop);
+  process.once("SIGTERM", onStop);
   const mcp = new Mac50gMCPClient({
     command: process.execPath,
     args: [opts.serverEntry],
@@ -229,6 +237,7 @@ async function main(): Promise<void> {
       options: {
         settleMs: opts.settleMs,
         maxIterations: Number.isFinite(opts.maxIterations) ? opts.maxIterations : "unlimited",
+        timeoutMs: Number.isFinite(opts.timeoutMs) ? opts.timeoutMs : "unlimited",
         thinking: opts.thinking,
         vision: opts.vision,
       },
@@ -241,15 +250,19 @@ async function main(): Promise<void> {
       },
       intent: opts.prompt,
       log,
+      signal: abort.signal,
       options: {
         settleMs: opts.settleMs,
         maxIterations: opts.maxIterations,
+        timeoutMs: opts.timeoutMs,
         thinking: opts.thinking,
         vision: opts.vision,
       },
     });
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   } finally {
+    process.off("SIGINT", onStop);
+    process.off("SIGTERM", onStop);
     await flushConversationLog(log);
     await mcp.close();
   }

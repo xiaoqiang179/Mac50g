@@ -160,7 +160,13 @@ test("handleTool 对未知工具抛错", async () => {
   await assert.rejects(handleTool(client, "nope", {}), /unknown tool nope/);
 });
 
-test("registerTools 注册 9 个工具不抛错", () => {
+test("unlock_input 把 token 原样交给宿主", async () => {
+  const client = new FakeClient();
+  await handleTool(client, "unlock_input", { token: "abc" });
+  assert.deepEqual(client.calls, [{ method: "unlock_input", params: { token: "abc" } }]);
+});
+
+test("registerTools 注册工具不抛错", () => {
   const server = new McpServer({ name: "test", version: "0.0.0" });
   const client = new FakeClient();
   assert.doesNotThrow(() => registerTools(server, client));

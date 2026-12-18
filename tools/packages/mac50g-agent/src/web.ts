@@ -2,7 +2,10 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { extname, join, normalize, resolve, sep } from 'node:path';
+import { isAbortError, RunStopped } from './abort.js';
 import { runAssistant } from './assistant.js';
+import { DEFAULT_TIMEOUT_MS } from './limits.js';
+import type { MCPToolHandle } from './mcp-client.js';
 import {
   flushConversationLog,
   openConversationLogOrWarn,
@@ -23,6 +26,31 @@ export interface WebServerOptions {
   webDist: string;
   settleMs: number;
   maxIterations: number;
+  timeoutMs?: number;
+  /** 测试注入，避免真实模型和计算器。 */
+  createProvider?: typeof createProvider;
+  createMCPClient?: () => MCPToolHandle & { connect?: () => Promise<void> };
+}
+
+class RunGate {
+  private current: AbortController | null = null;
+
+  enter(): AbortController | undefined {
+    if (this.current) return undefined;
+    const controller = new AbortController();
+    this.current = controller;
+    return controller;
+  }
+
+  cancel(): boolean {
+    if (!this.current) return false;
+    this.current.abort();
+    return true;
+  }
+
+  leave(controller: AbortController): void {
+    if (this.current === controller) this.current = null;
+  }
 }
 
 export interface WebServerHandle {
@@ -94,9 +122,14 @@ function serveStatic(res: ServerResponse, webDist: string, pathname: string): vo
 }
 
 export async function startWebServer(options: WebServerOptions): Promise<WebServerHandle> {
+  const gate = new RunGate();
   const server = createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/api/health') {
       writeJSON(res, 200, { ok: true });
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/cancel') {
+      writeJSON(res, 200, { ok: gate.cancel() });
       return;
     }
     if (req.method === 'POST' && req.url === '/api/run') {
@@ -124,6 +157,11 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         writeJSON(res, 400, { error: `未知 provider：${body.provider}` });
         return;
       }
+      const run = gate.enter();
+      if (!run) {
+        writeJSON(res, 409, { error: '已有 AI 任务在运行' });
+        return;
+      }
 
       res.writeHead(200, {
         'content-type': 'text/event-stream; charset=utf-8',
@@ -132,15 +170,19 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         'x-accel-buffering': 'no',
       });
 
-      const clientGone = new Error('客户端已断开');
-      const mcp = new Mac50gMCPClient({
+      const onClientGone = () => {
+        if (!res.writableEnded) run.abort();
+      };
+      res.on('close', onClientGone);
+      const mcp = options.createMCPClient?.() ?? new Mac50gMCPClient({
         command: process.execPath,
         args: [options.serverEntry],
         env: { MAC50G_CONTROL_SOCKET: options.socketPath },
       });
+      const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
       let log: ConversationLog | undefined;
       try {
-        const provider = createProvider(body.provider as ProviderName, {
+        const provider = (options.createProvider ?? createProvider)(body.provider as ProviderName, {
           apiKey: body.apiKey,
           model: body.model || undefined,
           baseURL: body.baseURL || undefined,
@@ -153,6 +195,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
           options: {
             settleMs: options.settleMs,
             maxIterations: Number.isFinite(options.maxIterations) ? options.maxIterations : 'unlimited',
+            timeoutMs: Number.isFinite(timeoutMs) ? timeoutMs : 'unlimited',
             thinking: body.thinking === true,
             vision: body.vision === true,
           },
@@ -160,35 +203,40 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         const result = await runAssistant({
           provider,
           openCalculator: async () => {
-            await mcp.connect();
+            if (typeof mcp.connect === 'function') await mcp.connect();
             return mcp;
           },
           intent: body.intent,
+          signal: run.signal,
           options: {
             settleMs: options.settleMs,
             maxIterations: options.maxIterations,
+            timeoutMs,
             thinking: body.thinking,
             vision: body.vision,
           },
           log,
           onEvent: (event: AgentEvent) => {
             if (!writeSSE(res, event)) {
-              throw clientGone;
+              run.abort();
+              throw new Error('客户端已断开');
             }
           },
         });
         writeSSE(res, { type: 'done', result });
       } catch (error) {
-        if (error !== clientGone) {
+        if (!(error instanceof RunStopped) && !isAbortError(error) && !run.signal.aborted) {
           writeSSE(res, {
             type: 'error',
             message: error instanceof Error ? error.message : String(error),
           });
         }
       } finally {
+        res.off('close', onClientGone);
         await flushConversationLog(log);
         await mcp.close();
-        res.end();
+        if (!res.writableEnded) res.end();
+        gate.leave(run);
       }
       return;
     }

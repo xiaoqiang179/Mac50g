@@ -25,8 +25,9 @@ export interface ToolCallRecord {
 
 export interface Evidence {
   displayText?: string
-  stack?: { objectType?: string; text?: string }
+  stack?: { objectType?: string; text?: string; formula?: string }
   verified: boolean
+  readBack?: boolean
 }
 
 export type ActivityEntry =
@@ -49,6 +50,8 @@ export type StreamEvent =
   | { type: 'tool_result'; id: string; name: string; args: Record<string, unknown>; result?: unknown; error?: string }
   | { type: 'reasoning_delta'; text: string }
   | { type: 'answer_delta'; text: string }
-  | { type: 'evidence'; displayText?: string; stack?: { objectType?: string; text?: string }; verified: boolean }
-  | { type: 'done'; result: { answer: string; keys: string[]; displayText?: string; stack?: { objectType?: string; text?: string }; verified: boolean; toolCallCount: number } }
+  | { type: 'evidence'; displayText?: string; stack?: { objectType?: string; text?: string; formula?: string }; verified: boolean; readBack?: boolean }
+  | { type: 'done'; result: { answer: string; keys: string[]; displayText?: string; stack?: { objectType?: string; text?: string; formula?: string }; verified: boolean; readBack?: boolean; toolCallCount: number } }
   | { type: 'error'; message: string }
+  | { type: 'cancelled'; message: string; displayText?: string; stack?: { objectType?: string; text?: string; formula?: string } }
+  | { type: 'answer_reset' }

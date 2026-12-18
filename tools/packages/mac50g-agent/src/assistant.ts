@@ -3,7 +3,11 @@ import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { bindTimeoutSignal, isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from './abort.js';
 import { runAgent, type AgentParams, type AgentResult } from './agent.js';
+import { CalculatorSession } from './calculator-session.js';
+import { DEFAULT_MAX_ITERATIONS, DEFAULT_TIMEOUT_MS, lockTtlMs } from './limits.js';
+import { readBack } from './verify.js';
 import { errorRecord } from './conversation-log.js';
 import type { MCPToolHandle } from './mcp-client.js';
 import type { LLMResponse } from './providers/provider.js';
@@ -44,8 +48,9 @@ function knowledgeBaseDirectory(skillsDirectory?: string): string {
 }
 
 export async function searchManual(
-  query: string, skillsDirectory?: string, operation = false,
+  query: string, skillsDirectory?: string, operation = false, signal?: AbortSignal,
 ): Promise<ManualSearchResult> {
+  throwIfAborted(signal);
   const directory = knowledgeBaseDirectory(skillsDirectory);
   const pdfDatabase = resolve(directory, 'local/manuals.sqlite');
   const summary = resolve(directory, 'hp50g.sqlite');
@@ -60,7 +65,7 @@ export async function searchManual(
       const args = [script, '--db', path, `--search=${query.slice(0, 4000)}`];
       if (operation) args.push('--operation');
       const { stdout } = await runProcess(process.env.MAC50G_PYTHON || 'python3',
-        args, { timeout: 15_000, maxBuffer: 256 * 1024 });
+        args, { timeout: 15_000, maxBuffer: 256 * 1024, signal });
       return JSON.parse(stdout) as ManualSearchResult;
     };
     // PDF 完整库存在时也合并摘要库：摘要包含为计算器代理整理的中文步骤（如模式切换、
@@ -72,6 +77,7 @@ export async function searchManual(
       results: [...recipes.results.slice(0, 3), ...reference.results.slice(0, 3)],
     };
   } catch (error) {
+    if (signal?.aborted || isAbortError(error)) throw error;
     const detail = (error as { stderr?: string; code?: string }).stderr?.trim();
     throw new Error(detail || '手册查询失败，请检查本机 Python 和数据库');
   }
@@ -102,11 +108,19 @@ const MANUAL_PROMPT = [
 
 export async function runAssistant(params: AssistantParams): Promise<AgentResult> {
   const log = params.log;
+  const onEvent = params.onEvent;
   const startedAt = Date.now();
   const finish = (status: 'ok' | 'error', data: Record<string, unknown>): void => {
     log?.write('run_end', { status, durationMs: Date.now() - startedAt, ...data });
   };
+  const timeoutMs = params.options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const maxIterations = params.options?.maxIterations ?? DEFAULT_MAX_ITERATIONS;
+  const bound = bindTimeoutSignal(params.signal, timeoutMs);
+  const signal = bound.signal;
+  let session: CalculatorSession | undefined;
+  let calculator: AgentParams["mcp"] | undefined;
   try {
+    throwIfAborted(signal);
     const messages = [{ role: 'user' as const, content: params.intent }];
     log?.write('model_request', {
       phase: 'route', system: ROUTE_PROMPT, messages, tools: [], thinking: false,
@@ -121,6 +135,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
         tools: [],
         thinking: false,
         callbacks: { onReasoningDelta: (text) => { routeReasoning += text; } },
+        signal,
       });
     } catch (error) {
       log?.write('model_error', {
@@ -139,10 +154,24 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       durationMs: Date.now() - routeStartedAt,
     });
     if (routeDecision === 'calculator') {
+      const mcp = await params.openCalculator();
+      calculator = mcp;
+      session = new CalculatorSession(mcp);
+      await session.lock(lockTtlMs(timeoutMs), signal);
       const result = await runAgent({
-        ...params, mcp: await params.openCalculator(),
-        options: { ...params.options, autoPrepare: params.options?.autoPrepare ?? true },
-        lookupManual: params.lookupManual ?? ((query) => searchManual(query, params.options?.skillsDir, true)),
+        ...params,
+        mcp,
+        signal,
+        options: {
+          ...params.options,
+          autoPrepare: params.options?.autoPrepare ?? true,
+          maxIterations,
+          timeoutMs,
+        },
+        lookupManual: params.lookupManual
+          ?? ((query, lookupSignal) => searchManual(
+            query, params.options?.skillsDir, true, lookupSignal ?? signal,
+          )),
       });
       finish('ok', { route: 'calculator', result });
       return result;
@@ -151,13 +180,16 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     const id = 'manual-search';
     const name = 'search_hp50g_manual';
     const args = { query: params.intent };
-    const onEvent = params.onEvent;
+    throwIfAborted(signal);
     onEvent?.({ type: 'status', message: '正在查阅 HP 50g 手册…' });
     onEvent?.({ type: 'tool_start', id, name, args });
     log?.write('tool_start', { phase: 'manual', id, name, args });
     let result: ManualSearchResult;
     try {
-      result = await (params.lookupManual ?? ((query) => searchManual(query, params.options?.skillsDir)))(params.intent);
+      result = await (params.lookupManual
+        ?? ((query, lookupSignal) => searchManual(query, params.options?.skillsDir, false, lookupSignal)))(
+        params.intent, signal,
+      );
     } catch (cause) {
       const error = cause instanceof Error ? cause.message : String(cause);
       log?.write('tool_result', { phase: 'manual', id, name, args, error });
@@ -198,6 +230,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
             onEvent?.({ type: 'answer_delta', text });
           },
         },
+        signal,
       });
     } catch (error) {
       log?.write('model_error', {
@@ -217,7 +250,44 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     finish('ok', { route: 'manual', result: assistantResult });
     return assistantResult;
   } catch (error) {
-    finish('error', { error: errorRecord(error) });
-    throw error;
+    const reported = isTimeoutReason(signal?.reason) ? signal.reason : error;
+    const stopped = reported instanceof RunStopped || isAbortError(reported) || signal?.aborted;
+    if (stopped && session?.acquired && calculator) {
+      await session.close();
+      session = undefined;
+      await reportStop(calculator, reported, onEvent);
+    } else if (stopped) {
+      onEvent?.({
+        type: 'cancelled',
+        message: reported instanceof Error ? reported.message : '已取消',
+      });
+    }
+    finish('error', { error: errorRecord(reported) });
+    throw reported;
+  } finally {
+    await session?.close();
+    bound.dispose();
   }
+}
+
+async function reportStop(
+  mcp: AgentParams['mcp'],
+  error: unknown,
+  onEvent: AgentParams['onEvent'],
+): Promise<void> {
+  let displayText: string | undefined;
+  let stack: { objectType?: string; text?: string } | undefined;
+  try {
+    const evidence = await readBack(mcp, 0);
+    displayText = evidence.displayText;
+    stack = evidence.stack;
+  } catch {
+    // 读回失败时仍把停止原因交给界面。
+  }
+  onEvent?.({
+    type: 'cancelled',
+    message: error instanceof Error ? error.message : '已取消',
+    ...(displayText !== undefined ? { displayText } : {}),
+    ...(stack !== undefined ? { stack } : {}),
+  });
 }

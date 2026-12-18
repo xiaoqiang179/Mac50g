@@ -8,3 +8,5 @@ export type AgentEvent =
   | { type: 'reasoning_delta'; text: string }
   | { type: 'answer_delta'; text: string }
   | { type: 'evidence'; displayText?: string; stack?: { objectType?: string; text?: string }; verified: boolean }
+  | { type: 'cancelled'; message: string; displayText?: string; stack?: { objectType?: string; text?: string } }
+  | { type: 'answer_reset' }
