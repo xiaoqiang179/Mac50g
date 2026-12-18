@@ -1,3 +1,4 @@
+import { sleep, throwIfAborted } from './abort.js';
 import type { MCPToolHandle } from './mcp-client.js';
 
 // 一键规范化计算器状态：释放按住的键、按 on 取消残留菜单/输入、用 rightShift+backspace
@@ -34,30 +35,46 @@ export function parseDisplayHeader(text: string): DisplayHeaderState {
 type KeyResult = { available?: boolean; text?: string } | undefined;
 type StatusResult = { stackDepth?: number } | undefined;
 
+export interface PrepareCalculatorOptions {
+  settleMs: number;
+  /** 为 true 时执行 ON、ON、右移+退格清栈。缺省仍清栈，产品入口会显式关掉。 */
+  clearStack?: boolean;
+  signal?: AbortSignal;
+  wait?: (ms: number) => Promise<void>;
+}
+
 export async function prepareCalculator(
   mcp: MCPToolHandle,
-  settleMs: number,
-  wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  options: PrepareCalculatorOptions,
 ): Promise<PreparedCalculatorState> {
-  const pause = Math.max(settleMs, 0);
-  await mcp.callTool('cancel', {});
-  await mcp.callTool('press_keys', { keys: ['on'] });
-  if (pause) await wait(pause);
-  await mcp.callTool('press_keys', { keys: ['on'] });
-  if (pause) await wait(pause);
-  await mcp.callTool('hold_key', { key: 'rightShift', down: true });
-  await mcp.callTool('press_keys', { keys: ['backspace'] });
-  if (pause) await wait(pause);
-  await mcp.callTool('hold_key', { key: 'rightShift', down: false });
-  if (pause) await wait(pause);
+  const signal = options.signal;
+  const pause = Math.max(options.settleMs, 0);
+  const pending = async (ms: number) => {
+    if (options.wait) await options.wait(ms);
+    else await sleep(ms, signal);
+    throwIfAborted(signal);
+  };
+  throwIfAborted(signal);
+  await mcp.callTool('cancel', {}, signal);
+  if (options.clearStack !== false) {
+    await mcp.callTool('press_keys', { keys: ['on'] }, signal);
+    if (pause) await pending(pause);
+    await mcp.callTool('press_keys', { keys: ['on'] }, signal);
+    if (pause) await pending(pause);
+    await mcp.callTool('hold_key', { key: 'rightShift', down: true }, signal);
+    await mcp.callTool('press_keys', { keys: ['backspace'] }, signal);
+    if (pause) await pending(pause);
+    await mcp.callTool('hold_key', { key: 'rightShift', down: false }, signal);
+    if (pause) await pending(pause);
+  }
 
-  const display = (await mcp.callTool('read_display_text', {})) as KeyResult;
-  const status = (await mcp.callTool('get_status', {})) as StatusResult;
+  const display = (await mcp.callTool('read_display_text', {}, signal)) as KeyResult;
+  const status = (await mcp.callTool('get_status', {}, signal)) as StatusResult;
   const text = display && display.available !== false ? display.text : undefined;
   const parsed = text ? parseDisplayHeader(text) : {};
   const stackDepth = typeof status?.stackDepth === 'number' ? status.stackDepth : undefined;
   return {
-    cleared: stackDepth === 0,
+    cleared: options.clearStack !== false && stackDepth === 0,
     ...(text !== undefined ? { displayText: text } : {}),
     ...(stackDepth !== undefined ? { stackDepth } : {}),
     ...parsed,

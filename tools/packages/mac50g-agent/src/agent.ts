@@ -1,3 +1,4 @@
+import { isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from './abort.js'
 import type { ManualSearchResult } from './assistant.js'
 import { prepareCalculator, type PreparedCalculatorState } from './calculator-state.js'
 import { errorRecord, type ConversationLog } from './conversation-log.js'
@@ -15,8 +16,10 @@ import { buildSystemPrompt } from './system-prompt.js'
 import { extractKeys, readBack } from './verify.js'
 
 export interface AgentOptions {
-  /** 最大 LLM 迭代轮数；省略或 Infinity 表示不限。 */
+  /** 最大 LLM 迭代轮数；省略或 Infinity 表示不限。网页和 CLI 会传入默认上限。 */
   maxIterations?: number;
+  /** 整次任务墙钟超时毫秒。由 runAssistant 合成到 signal，这里只用于记录。 */
+  timeoutMs?: number;
   settleMs?: number;
   /** 是否开启思考/推理模式。 */
   thinking?: boolean;
@@ -43,19 +46,24 @@ export interface AgentParams {
   intent: string;
   options?: AgentOptions;
   onEvent?: (event: AgentEvent) => void;
-  lookupManual?: (query: string) => Promise<ManualSearchResult>;
+  lookupManual?: (query: string, signal?: AbortSignal) => Promise<ManualSearchResult>;
   /** 可选的对话记录器；用于持久化模型输入输出与工具结果。 */
   log?: ConversationLog;
+  /** 停止、断开或超时时中止模型和工具调用。 */
+  signal?: AbortSignal;
 }
 
 // 文本模型无法理解截图，`read_display`（返回 pixels/png）只对多模态模型有意义。
 // vision=false 时从 LLM 工具面剔除 read_display，只留 read_display_text（确定性字形
 // 读屏），从源头避免模型调用截图工具后拿到无法使用的 base64 图；vision=true 时保留
 // read_display，且其返回的 pngBase64 会转成图片内容块直接交给模型“看屏”。
+const SESSION_TOOLS = new Set(['lock_input', 'unlock_input']);
+
 function filterLLMTools(tools: MCPToolInfo[], vision: boolean): MCPToolInfo[] {
-  return vision
-    ? tools
-    : tools.filter((tool) => tool.name !== 'read_display');
+  return tools.filter((tool) => {
+    if (SESSION_TOOLS.has(tool.name)) return false;
+    return vision || tool.name !== 'read_display';
+  });
 }
 
 // 把 read_display 的返回转成可直接喂给视觉模型的内容块：优先取 pngBase64 作为图片，
@@ -73,8 +81,33 @@ export function readDisplayContent(result: unknown): ContentPart[] {
 // 回调把进度（状态、工具调用、思考增量、答复增量、读回证据）逐步发布给网页 SSE
 // 前端，实现实时思考过程与答复的流式展示。
 export async function runAgent(params: AgentParams): Promise<AgentResult> {
+  const progress = { keys: [] as string[] };
+  try {
+    return await runAgentLoop(params, progress);
+  } catch (error) {
+    if (error instanceof RunStopped) throw error;
+    if (params.signal?.aborted || isAbortError(error)) {
+      const listed = progress.keys.join(" ") || "无";
+      if (isTimeoutReason(params.signal?.reason)) {
+        throw new RunStopped(
+          `${params.signal.reason.message}。已执行按键：${listed}`,
+          "timeout",
+          progress.keys,
+        );
+      }
+      throw new RunStopped(`已取消。已执行按键：${listed}`, "cancelled", progress.keys);
+    }
+    throw error;
+  }
+}
+
+async function runAgentLoop(
+  params: AgentParams,
+  progress: { keys: string[] },
+): Promise<AgentResult> {
   const onEvent = params.onEvent;
   const log = params.log;
+  const signal = params.signal;
   const options = {
     maxIterations: params.options?.maxIterations ?? Number.POSITIVE_INFINITY,
     settleMs: params.options?.settleMs ?? 400,
@@ -101,7 +134,8 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
     description: '重新规范化计算器状态：释放按住的按键、按 on 取消残留菜单/输入、清空栈，并返回屏幕文字、栈深度以及模式(RPN/ALG)、角度、进制、精确/近似状态。任务开始时通常会自动执行一次，仅在任务中途需要重新清理时调用。',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   });
-  const capabilities = await params.mcp.callTool('get_capabilities', {});
+  throwIfAborted(signal);
+  const capabilities = await params.mcp.callTool('get_capabilities', {}, signal);
   const system = buildSystemPrompt(capabilities, llmTools, options.vision);
 
   let preparedState: PreparedCalculatorState | undefined;
@@ -113,7 +147,7 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
     onEvent?.({ type: 'tool_start', id, name, args });
     log?.write('tool_start', { phase: 'agent', id, name, args });
     try {
-      preparedState = await prepareCalculator(params.mcp, options.settleMs);
+      preparedState = await prepareCalculator(params.mcp, { settleMs: options.settleMs, signal });
       log?.write('tool_result', { phase: 'agent', id, name, args, result: preparedState });
       onEvent?.({ type: 'tool_result', id, name, args, result: preparedState });
     } catch (cause) {
@@ -127,7 +161,7 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
   const messages: ConversationMessage[] = [
     { role: 'user', content: params.intent },
   ];
-  const keys: string[] = [];
+  const keys = progress.keys;
   let toolCallCount = 0;
   if (params.lookupManual) {
     const id = 'operation-manual-search';
@@ -137,13 +171,15 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
     onEvent?.({ type: 'tool_start', id, name, args });
     log?.write('tool_start', { phase: 'agent', id, name, args });
     try {
-      const result = await params.lookupManual(params.intent);
+      throwIfAborted(signal);
+      const result = await params.lookupManual(params.intent, signal);
       log?.write('tool_result', { phase: 'agent', id, name, args, result });
       onEvent?.({ type: 'tool_result', id, name, args, result });
       if (result.results.length) {
         messages[0] = { role: 'user', content: `${params.intent}\n\nSQLite 操作手册片段\n${stringify(result.results)}` };
       }
     } catch (cause) {
+      if (signal?.aborted || isAbortError(cause)) throw cause;
       const error = cause instanceof Error ? cause.message : String(cause);
       log?.write('tool_result', { phase: 'agent', id, name, args, error });
       onEvent?.({ type: 'tool_result', id, name, args, error });
@@ -174,8 +210,14 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
   });
 
   for (let iteration = 0; ; iteration++) {
+    throwIfAborted(signal);
     if (Number.isFinite(options.maxIterations) && iteration >= options.maxIterations) {
-      throw new Error(`超过最大迭代次数（${options.maxIterations}）`);
+      const listed = keys.join(" ") || "无";
+      throw new RunStopped(
+        `超过最大迭代次数（${options.maxIterations}）。已执行按键：${listed}`,
+        "iterations",
+        keys,
+      );
     }
     onEvent?.({ type: 'status', message: '正在思考…' });
     log?.write('model_request', {
@@ -194,6 +236,7 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
         messages,
         tools: llmTools,
         thinking: options.thinking,
+        signal,
         callbacks: {
           onReasoningDelta: (text) => {
             reasoning += text;
@@ -225,7 +268,7 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
 
     if (response.kind === 'final') {
       onEvent?.({ type: 'status', message: '正在读回屏幕与栈…' });
-      const evidence = await readBack(params.mcp, options.settleMs, onEvent);
+      const evidence = await readBack(params.mcp, options.settleMs, onEvent, signal);
       onEvent?.({
         type: 'evidence',
         displayText: evidence.displayText,
@@ -264,16 +307,18 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
       let result: unknown;
       let error: string | undefined;
       try {
+        throwIfAborted(signal);
         if (call.name === 'prepare_calculator') {
-          result = await prepareCalculator(params.mcp, options.settleMs);
+          result = await prepareCalculator(params.mcp, { settleMs: options.settleMs, signal });
         } else if (call.name === 'search_hp50g_manual' && params.lookupManual) {
           const query = call.arguments.query;
           if (typeof query !== 'string' || !query.trim()) throw new Error('手册查询需要非空 query');
-          result = await params.lookupManual(query);
+          result = await params.lookupManual(query, signal);
         } else {
-          result = await params.mcp.callTool(call.name, call.arguments);
+          result = await params.mcp.callTool(call.name, call.arguments, signal);
         }
       } catch (err) {
+        if (signal?.aborted || isAbortError(err)) throw err;
         error = err instanceof Error ? err.message : String(err);
       }
       // 代数对象由 agent 侧确定性还原成公式后再交给模型，避免模型从像素猜公式。

@@ -7900,3 +7900,50 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 限制与下一步：
 
 - 模型工具面还没有隐藏这两个工具。下一步由助手会话负责加锁、解锁和取消，不让模型自己调用。
+
+## 2026-12-19 — 记录 0246 — 助手运行有单一会话、默认上限和可取消的停止
+
+目的：
+
+- 停止按钮只断开浏览器时，计算器和模型调用还会继续。
+- 网页和命令行默认不限制模型轮数。多个 `/api/run` 会同时操作同一台计算器。
+- 取消、解锁如果散落在好几层 `finally` 里，失败的锁定会把别人的锁解开。
+
+文件：
+
+- `tools/packages/mac50g-agent/src/abort.ts`
+- `tools/packages/mac50g-agent/src/limits.ts`
+- `tools/packages/mac50g-agent/src/calculator-session.ts`
+- `tools/packages/mac50g-agent/src/assistant.ts`
+- `tools/packages/mac50g-agent/src/agent.ts`
+- `tools/packages/mac50g-agent/src/web.ts`
+- `tools/packages/mac50g-agent/src/index.ts`
+- `tools/packages/mac50g-agent/src/mcp-client.ts`
+- `tools/packages/mac50g-agent/src/calculator-state.ts`
+- `tools/packages/mac50g-agent/src/verify.ts`
+- `tools/packages/mac50g-agent/src/events.ts`
+- `tools/packages/mac50g-agent/src/providers/provider.ts`
+- `tools/packages/mac50g-agent/src/providers/claude.ts`
+- `tools/packages/mac50g-agent/src/providers/openai.ts`
+- 对应测试、`tools/packages/mac50g-agent/README.md`
+- `tools/packages/mac50g-mcp/test/tools.test.ts`
+- `tools/ai-assistant/web/src/App.vue`
+- `tools/ai-assistant/web/src/types.ts`
+
+行为：
+
+- `CalculatorSession` 是计算器任务唯一的锁和取消所有者。`lock_input` 成功才记下 token；结束时先 `cancel` 再按 token `unlock`。锁定失败不会调用这两者。
+- `runAssistant` 把父信号和墙钟超时合成一个 `AbortSignal`，传给路由、模型、手册进程和 MCP。停止、断开或超时都会变成 `RunStopped`。
+- 网页同一时刻只接受一个 `/api/run`，第二个返回 409。停止按钮改为 `POST /api/cancel`，连接保持到服务端写出取消事件和读回。
+- 命令行默认 24 轮、180 秒。`0` 或 `unlimited` 仍表示不限。`runAgent` 在调用方省略上限时保持不限，回放测试显式使用 80 轮。
+- 超限或取消的错误带上已经执行的按键。模型工具面不包含 `lock_input` / `unlock_input`。
+- `prepareCalculator` 改为选项对象，取消信号能打断清栈等待。缺省仍会清栈，下一步再改成默认保留栈。
+
+验证：
+
+- `pnpm --filter @mac50g/agent test` 48 项通过。其中包括：锁定失败不解锁、超时中止卡住的路由、默认 24 轮错误含已执行按键、`/api/cancel` 之后的调用顺序是 `cancel`、`unlock_input`、读屏、读栈，以及第二个 `/api/run` 返回 409。
+- `pnpm --filter @mac50g/mcp test` 12 项通过。`pnpm --filter @mac50g/web typecheck` 通过。
+
+限制与下一步：
+
+- 自动预处理仍会清栈。下一步改为默认只读状态，只有用户本轮明确要求才清栈。

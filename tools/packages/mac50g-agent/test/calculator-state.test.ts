@@ -31,7 +31,10 @@ test("prepareCalculator 释放按键、回主界面清栈并读回状态", async
     close: async () => {},
   };
   const waits: number[] = [];
-  const state = await prepareCalculator(mcp, 120, async (ms) => { waits.push(ms); });
+  const state = await prepareCalculator(mcp, {
+    settleMs: 120,
+    wait: async (ms) => { waits.push(ms); },
+  });
   assert.deepEqual(calls.map((call) => call.name), [
     "cancel",
     "press_keys", "press_keys",
@@ -62,7 +65,7 @@ test("prepareCalculator 在栈未清空时报告 cleared=false", async () => {
     },
     close: async () => {},
   };
-  const state = await prepareCalculator(mcp, 0);
+  const state = await prepareCalculator(mcp, { settleMs: 0 });
   assert.equal(state.cleared, false);
   assert.equal(state.stackDepth, 1);
 });

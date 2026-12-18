@@ -1,11 +1,16 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { throwIfAborted } from "./abort.js";
 import type { MCPToolInfo } from "./providers/provider.js";
 
 // 面向 agent 的工具句柄：连接 mac50g-mcp（stdio），列出工具并调用之。
 export interface MCPToolHandle {
   listTools(): Promise<MCPToolInfo[]>;
-  callTool(name: string, args: Record<string, unknown>): Promise<unknown>;
+  callTool(
+    name: string,
+    args: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<unknown>;
   close(): Promise<void>;
 }
 
@@ -46,11 +51,17 @@ export class Mac50gMCPClient implements MCPToolHandle {
   async callTool(
     name: string,
     args: Record<string, unknown>,
+    signal?: AbortSignal,
   ): Promise<unknown> {
     if (!this.client) {
       throw new Error("MCP 客户端未连接");
     }
-    const result = await this.client.callTool({ name, arguments: args });
+    throwIfAborted(signal);
+    const result = await this.client.callTool(
+      { name, arguments: args },
+      undefined,
+      signal ? { signal } : undefined,
+    );
     const text = extractText(result);
     if (result.isError) {
       throw new Error(text || `工具 ${name} 调用失败`);

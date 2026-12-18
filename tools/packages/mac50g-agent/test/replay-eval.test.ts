@@ -61,6 +61,8 @@ function replayMCP(
       if (name === "read_stack") {
         return { available: true, level: 1, depth: 1, ...fixture.finalStack };
       }
+      if (name === "lock_input") return { ok: true, locked: true, token: "replay" };
+      if (name === "unlock_input") return { ok: true, locked: false };
       return { ok: true };
     },
     close: async () => {},
@@ -85,7 +87,7 @@ test("JSONL 日志回放：路由、自动预处理、工具循环与最终证�
       intent: fixture.intent,
       openCalculator: async () => replayMCP(fixture, calls),
       lookupManual: async () => ({ mode: "keyword", results: [] }),
-      options: { settleMs: 0 },
+      options: { settleMs: 0, maxIterations: 80, timeoutMs: Number.POSITIVE_INFINITY },
       onEvent: (event) => events.push(event),
     });
 

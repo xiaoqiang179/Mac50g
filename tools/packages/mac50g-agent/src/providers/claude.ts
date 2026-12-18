@@ -86,6 +86,7 @@ export class ClaudeProvider implements LLMProvider {
     tools: MCPToolInfo[];
     callbacks?: { onReasoningDelta?: (t: string) => void; onTextDelta?: (t: string) => void };
     thinking?: boolean;
+    signal?: AbortSignal;
   }): Promise<LLMResponse> {
     // 扩展思考需要 max_tokens 大于 thinking budget（最小 budget 1024）。
     const thinking = params.thinking
@@ -100,7 +101,7 @@ export class ClaudeProvider implements LLMProvider {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       tools: params.tools.length ? toAnthropicTools(params.tools) as any : undefined,
       thinking,
-    });
+    }, params.signal ? { signal: params.signal } : undefined);
 
     let text = "";
     stream.on("text", (delta) => {

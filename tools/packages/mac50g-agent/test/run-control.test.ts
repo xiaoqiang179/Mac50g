@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { runAssistant } from "../src/assistant.js";
+import {
+  DEFAULT_MAX_ITERATIONS,
+  DEFAULT_TIMEOUT_MS,
+  parseMaxIterations,
+  parseTimeoutMs,
+} from "../src/limits.js";
+import type { MCPToolHandle } from "../src/mcp-client.js";
+import type { LLMProvider, LLMResponse } from "../src/providers/provider.js";
+
+test("轮数和超时参数接受 unlimited", () => {
+  assert.equal(DEFAULT_MAX_ITERATIONS, 24);
+  assert.equal(DEFAULT_TIMEOUT_MS, 180_000);
+  assert.equal(parseMaxIterations("unlimited"), Number.POSITIVE_INFINITY);
+  assert.equal(parseTimeoutMs("0"), Number.POSITIVE_INFINITY);
+  assert.throws(() => parseTimeoutMs("abc"), /正整数/);
+});
+
+test("锁定失败不会 cancel 或 unlock", async () => {
+  const calls: string[] = [];
+  const provider: LLMProvider = {
+    name: "fake",
+    listModels: async () => [],
+    complete: async () => ({ kind: "final", text: "calculator" }),
+  };
+  await assert.rejects(
+    runAssistant({
+      provider,
+      intent: "计算 1+1",
+      openCalculator: async () => ({
+        listTools: async () => [],
+        callTool: async (name) => {
+          calls.push(name);
+          if (name === "lock_input") throw new Error("user input already locked");
+          return {};
+        },
+        close: async () => {},
+      }),
+      lookupManual: async () => ({ mode: "keyword", results: [] }),
+      options: { timeoutMs: 5_000, settleMs: 0 },
+    }),
+    /already locked/,
+  );
+  assert.deepEqual(calls, ["lock_input"]);
+});
+
+test("墙钟超时会中止卡住的手册路由", async () => {
+  const provider: LLMProvider = {
+    name: "hanging",
+    listModels: async () => [],
+    complete: (params) => new Promise<LLMResponse>((_resolve, reject) => {
+      const fail = () => reject(Object.assign(new Error("已取消"), { name: "AbortError" }));
+      if (params.signal?.aborted) {
+        fail();
+        return;
+      }
+      params.signal?.addEventListener("abort", fail, { once: true });
+    }),
+  };
+  await assert.rejects(
+    runAssistant({
+      provider,
+      intent: "如何更换电池",
+      openCalculator: async () => {
+        throw new Error("手册路径不应打开计算器");
+      },
+      lookupManual: async () => ({ mode: "keyword", results: [] }),
+      options: { timeoutMs: 30, settleMs: 0 },
+    }),
+    /超过墙钟超时/,
+  );
+});
+
+test("未指定轮数时计算器循环在默认上限停止并带上已执行按键", async () => {
+  const mcp: MCPToolHandle = {
+    listTools: async () => [{ name: "press_keys" }],
+    callTool: async (name) => {
+      if (name === "lock_input") return { token: "tok", locked: true };
+      if (name === "get_capabilities") return { keys: ["one"] };
+      if (name === "read_display_text") return { available: true, text: "1" };
+      if (name === "get_status") return { stackDepth: 0 };
+      if (name === "read_stack") return { available: true, text: "1" };
+      return { ok: true };
+    },
+    close: async () => {},
+  };
+  const provider: LLMProvider = {
+    name: "loop",
+    listModels: async () => [],
+    complete: async (request) => {
+      if (request.tools.length === 0) return { kind: "final", text: "calculator" };
+      return {
+        kind: "tool_calls",
+        calls: [{ id: "c", name: "press_keys", arguments: { keys: ["one"] } }],
+      };
+    },
+  };
+  await assert.rejects(
+    runAssistant({
+      provider,
+      intent: "一直按 1",
+      openCalculator: async () => mcp,
+      lookupManual: async () => ({ mode: "keyword", results: [] }),
+      options: { settleMs: 0, timeoutMs: Number.POSITIVE_INFINITY },
+    }),
+    /超过最大迭代次数（24）。已执行按键：(?:one ?){24}/,
+  );
+});
