@@ -89,7 +89,7 @@ test("JSONL 日志回放：路由、自动预处理、工具循环与最终证�
       lookupManual: async () => ({ mode: "keyword", results: [] }),
       options: {
         settleMs: 0,
-        maxIterations: 80,
+        // 不传 maxIterations：默认 64 轮必须足以跑完 57 轮真实回放。
         timeoutMs: Number.POSITIVE_INFINITY,
         verificationRetries: 0,
       },

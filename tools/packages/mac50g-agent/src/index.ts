@@ -155,7 +155,7 @@ function printHelp(): void {
       "  --socket PATH                       宿主控制 socket（默认 Application Support 下）",
       "  --server PATH                       mac50g-mcp 入口脚本路径",
       "  --settle-ms N                       press_keys 后的稳定等待毫秒（默认 400）",
-      "  --max-iterations N                  最大 LLM 迭代轮数（默认 24；0 或 unlimited 表示不限）",
+      "  --max-iterations N                  最大 LLM 迭代轮数（默认 64；0 或 unlimited 表示不限）",
       "  --timeout-ms N                      整次任务墙钟超时毫秒（默认 180000；0 或 unlimited 表示不限）",
       "  --thinking                          开启思考/推理模式",
       "  --vision                            把屏幕截图喂给模型（多模态/视觉模型）",
