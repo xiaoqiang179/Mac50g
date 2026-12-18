@@ -190,6 +190,7 @@ function handleEvent(assistantId: string, event: StreamEvent): void {
         stack: event.stack,
         verified: event.verified,
         readBack: event.readBack,
+        mismatch: event.mismatch,
       }
       break
     case 'answer_reset':
@@ -216,6 +217,7 @@ function handleEvent(assistantId: string, event: StreamEvent): void {
         stack: event.result.stack,
         verified: event.result.verified,
         readBack: event.result.readBack,
+        mismatch: event.result.mismatch,
       }
       break
     case 'error':
@@ -249,7 +251,19 @@ async function onSubmit(message: PromptInputMessage): Promise<void> {
     history: messages.value
       .slice(0, -2)
       .filter(message => message.text.trim())
-      .map(message => ({ role: message.role, content: message.text.trim() })),
+      .map((message) => {
+        const reasoningContent = message.role === 'assistant'
+          ? message.activity
+              .flatMap(entry => entry.type === 'reasoning' ? [entry.text] : [])
+              .join('\n')
+              .trim()
+          : ''
+        return {
+          role: message.role,
+          content: message.text.trim(),
+          ...(reasoningContent ? { reasoningContent } : {}),
+        }
+      }),
     provider: provider.value,
     apiKey: apiKey.value.trim(),
     model: model.value.trim() || undefined,
@@ -393,9 +407,10 @@ void initializeSettings()
                   <CheckIcon class="size-3.5" />
                   已由计算器验证
                 </div>
-                <div v-else-if="msg.evidence.readBack" class="font-medium text-amber-700">
+                <div v-else-if="msg.evidence.readBack && msg.evidence.mismatch" class="font-medium text-amber-700">
                   已读回，但与答复不一致
                 </div>
+                <div v-else-if="msg.evidence.readBack" class="text-muted-foreground">已读回，未做数值核对</div>
                 <div v-else class="text-muted-foreground">未能从计算器读回</div>
                 <div v-if="msg.evidence.displayText" class="text-muted-foreground">屏幕：{{ msg.evidence.displayText }}</div>
                 <div v-if="msg.evidence.stack?.text" class="text-muted-foreground">栈层：{{ msg.evidence.stack.text }}</div>

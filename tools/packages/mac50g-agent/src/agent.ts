@@ -43,6 +43,8 @@ export interface AgentResult {
   verified: boolean;
   /** 读回了非空的屏幕或栈。与 verified 分开：有读回不等于答复一致。 */
   readBack: boolean;
+  /** 读回中有可比较的数值且与答复冲突。非数值动作任务不会触发回喂重试。 */
+  mismatch: boolean;
   toolCallCount: number;
 }
 
@@ -286,11 +288,16 @@ async function runAgentLoop(
       const verdict = assessConsistency(response.text, evidence);
       const iterationRoom = !Number.isFinite(options.maxIterations)
         || iteration + 1 < options.maxIterations;
-      if (!verdict.verified && verdict.readBack
+      if (verdict.mismatch
         && verificationRetries < options.verificationRetries && iterationRoom) {
         verificationRetries += 1;
         onEvent?.({ type: 'answer_reset' });
-        messages.push({ role: 'assistant', content: response.text, toolCalls: [] });
+        messages.push({
+          role: 'assistant',
+          content: response.text,
+          toolCalls: [],
+          ...(response.replay ? { replay: response.replay } : {}),
+        });
         messages.push({
           role: 'user',
           content: [
@@ -309,6 +316,7 @@ async function runAgentLoop(
         stack: evidence.stack,
         verified: verdict.verified,
         readBack: verdict.readBack,
+        mismatch: verdict.mismatch,
         reason: verdict.reason,
       });
       log?.write('evidence', {
@@ -316,6 +324,7 @@ async function runAgentLoop(
         stack: evidence.stack,
         verified: verdict.verified,
         readBack: verdict.readBack,
+        mismatch: verdict.mismatch,
         reason: verdict.reason,
       });
       return {
@@ -325,6 +334,7 @@ async function runAgentLoop(
         stack: evidence.stack,
         verified: verdict.verified,
         readBack: verdict.readBack,
+        mismatch: verdict.mismatch,
         toolCallCount,
       };
     }

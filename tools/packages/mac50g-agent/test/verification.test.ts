@@ -13,6 +13,7 @@ test("屏幕有字但答复不是读回值时不验证", () => {
   });
   assert.equal(mismatch.readBack, true);
   assert.equal(mismatch.verified, false);
+  assert.equal(mismatch.mismatch, true);
 
   const match = assessConsistency("结果是 13", { stack: { text: "13." } });
   assert.equal(match.verified, true);
@@ -37,12 +38,61 @@ test("屏幕有字但答复不是读回值时不验证", () => {
   const sameFraction = assessConsistency("结果为 -1/6", { stack: { formula: "-1/6" } });
   assert.equal(sameFraction.verified, true);
 
+  const action = assessConsistency("已切换到 ALG 模式", {
+    displayText: "RAD XYZ DEC ALG\n{HOME}\n1: 13",
+    stack: { text: "13" },
+  });
+  assert.equal(action.readBack, true);
+  assert.equal(action.verified, false);
+  assert.equal(action.mismatch, false);
+
   const empty = assessConsistency("13", {});
   assert.equal(empty.readBack, false);
   assert.equal(empty.verified, false);
 });
 
+test("数值解析不把前置标点或逗号千分位解析错", () => {
+  assert.equal(assessConsistency("答案是 1,000", { stack: { text: "1" } }).verified, false);
+  assert.equal(assessConsistency("答案是 1,000", { stack: { text: "1000" } }).verified, true);
+  assert.equal(assessConsistency("结果:1.3E1", { stack: { text: "13" } }).verified, true);
+});
+
+test("非数值答复不会因栈上的旧值回喂重试", async () => {
+  let completions = 0;
+  const mcp: MCPToolHandle = {
+    listTools: async () => [],
+    callTool: async (name) => {
+      if (name === "get_capabilities") return { keys: ["one"] };
+      if (name === "read_display_text") {
+        return { available: true, text: "RAD XYZ DEC ALG\n{HOME}\n1: 13" };
+      }
+      if (name === "read_stack") return { available: true, text: "13" };
+      return { ok: true };
+    },
+    close: async () => {},
+  };
+  const provider: LLMProvider = {
+    name: "fake",
+    listModels: async () => [],
+    complete: async () => {
+      completions += 1;
+      return { kind: "final", text: "已切换到 ALG 模式" };
+    },
+  };
+  const result = await runAgent({
+    provider,
+    mcp,
+    intent: "切换到 ALG 模式",
+    options: { settleMs: 0, autoPrepare: false, maxIterations: 4 },
+  });
+  assert.equal(result.verified, false);
+  assert.equal(result.readBack, true);
+  assert.equal(result.mismatch, false);
+  assert.equal(completions, 1);
+});
+
 test("答复与读回不一致时回喂一次，修正后才标 verified", async () => {
+  const requests: Array<Parameters<LLMProvider["complete"]>[0]> = [];
   const mcp: MCPToolHandle = {
     listTools: async () => [],
     callTool: async (name) => {
@@ -54,13 +104,16 @@ test("答复与读回不一致时回喂一次，修正后才标 verified", async
     close: async () => {},
   };
   const responses: LLMResponse[] = [
-    { kind: "final", text: "结果是 12" },
+    { kind: "final", text: "结果是 12", replay: { reasoningContent: "先猜一个" } },
     { kind: "final", text: "结果是 13" },
   ];
   const provider: LLMProvider = {
     name: "fake",
     listModels: async () => [],
-    complete: async () => responses.shift() ?? { kind: "final", text: "没有了" },
+    complete: async (request) => {
+      requests.push(request);
+      return responses.shift() ?? { kind: "final", text: "没有了" };
+    },
   };
   const result = await runAgent({
     provider,
@@ -72,4 +125,6 @@ test("答复与读回不一致时回喂一次，修正后才标 verified", async
   assert.equal(result.readBack, true);
   assert.equal(result.verified, true);
   assert.equal(responses.length, 0);
+  assert.ok(requests[1]?.messages.some((message) =>
+    message.role === "assistant" && message.replay?.reasoningContent === "先猜一个"));
 });

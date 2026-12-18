@@ -38,7 +38,13 @@ export function toOpenAIMessages(
     }
     if (message.role === "assistant") {
       if (message.toolCalls.length === 0) {
-        return { role: "assistant", content: message.content };
+        return {
+          role: "assistant",
+          content: message.content,
+          ...(message.replay?.reasoningContent
+            ? { reasoning_content: message.replay.reasoningContent }
+            : {}),
+        };
       }
       return {
         role: "assistant",
@@ -187,11 +193,13 @@ export class OpenAIProvider implements LLMProvider {
       return {
         kind: "tool_calls",
         calls,
-        ...((params.thinking || reasoning)
-          ? { replay: { reasoningContent: reasoning } }
-          : {}),
+        ...(reasoning ? { replay: { reasoningContent: reasoning } } : {}),
       };
     }
-    return { kind: "final", text };
+    return {
+      kind: "final",
+      text,
+      ...(reasoning ? { replay: { reasoningContent: reasoning } } : {}),
+    };
   }
 }

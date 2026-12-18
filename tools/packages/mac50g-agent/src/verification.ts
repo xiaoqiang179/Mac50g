@@ -8,27 +8,38 @@ export interface VerificationEvidence {
 export interface Consistency {
   readBack: boolean;
   verified: boolean;
+  /** 读回值可核对且与答复冲突；只有这种情况才回喂模型修正。 */
+  mismatch: boolean;
   reason: string;
 }
 
-const NUMBER = /[+-−]?(?:\d+\.\d*|\.\d+|\d+)(?:[eEᴇ][+-]?\d+)?/g;
+const NUMBER = /[-+−]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)(?:[eEᴇ][-+−]?\d+)?/g;
 
 export function assessConsistency(answer: string, evidence: VerificationEvidence): Consistency {
   const primary = primaryValue(evidence);
   if (!primary) {
-    return { readBack: false, verified: false, reason: "没有读到屏幕或栈内容" };
+    return { readBack: false, verified: false, mismatch: false, reason: "没有读到屏幕或栈内容" };
   }
   const answerText = answer.trim();
   if (!answerText) {
-    return { readBack: true, verified: false, reason: "答复为空" };
+    return { readBack: true, verified: false, mismatch: false, reason: "答复为空" };
   }
   if (valueMatches(answerText, primary)) {
-    return { readBack: true, verified: true, reason: "答复包含计算器读回的结果" };
+    return {
+      readBack: true,
+      verified: true,
+      mismatch: false,
+      reason: "答复包含计算器读回的结果",
+    };
   }
+  const mismatch = numericComparison(answerText, primary) === "mismatch";
   return {
     readBack: true,
     verified: false,
-    reason: `答复与读回不一致。读回：${primary}`,
+    mismatch,
+    reason: mismatch
+      ? `答复与读回不一致。读回：${primary}`
+      : `答复未包含可核对的数值。读回：${primary}`,
   };
 }
 
@@ -48,28 +59,43 @@ function valueMatches(answer: string, primary: string): boolean {
   const normalizedAnswer = normalize(answer);
   const normalizedPrimary = normalize(primary);
   if (normalizedPrimary && containsToken(normalizedAnswer, normalizedPrimary)) return true;
+  return numericComparison(answer, primary) === "match";
+}
+
+function numericComparison(
+  answer: string,
+  primary: string,
+): "match" | "mismatch" | "none" {
+  const answerNumbers = numbersIn(answer);
+  if (!answerNumbers.length) return "none";
   const primaryNumbers = numbersIn(primary);
   if (primaryNumbers.length === 1) {
     const target = primaryNumbers[0]!;
-    if (numbersIn(answer).some((value) => nearlyEqual(value, target))) return true;
+    return answerNumbers.some((value) => nearlyEqual(value, target)) ? "match" : "mismatch";
   }
   const fraction = /^\s*([+-−]?\d+)\s*\/\s*(\d+)\s*$/.exec(primary);
   if (fraction) {
-    const value = Number(fraction[1]!.replace("−", "-")) / Number(fraction[2]);
-    if (Number.isFinite(value) && numbersIn(answer).some((item) => nearlyEqual(item, value))) {
-      return true;
+    const denominator = Number(fraction[2]);
+    const value = Number(fraction[1]!.replace("−", "-")) / denominator;
+    if (denominator !== 0 && Number.isFinite(value)) {
+      return answerNumbers.some((item) => nearlyEqual(item, value)) ? "match" : "mismatch";
     }
   }
-  return false;
+  return "none";
 }
 
 function normalize(value: string): string {
-  return value.replace(/\s+/g, "").replace(/−/g, "-").replace(/ᴇ/gi, "e").toLowerCase();
+  return value
+    .replace(/(\d),(?=\d{3}(?!\d))/g, "$1")
+    .replace(/\s+/g, "")
+    .replace(/−/g, "-")
+    .replace(/ᴇ/gi, "e")
+    .toLowerCase();
 }
 
 function numbersIn(text: string): number[] {
   return [...text.matchAll(NUMBER)].flatMap((match) => {
-    const value = Number(match[0].replace("−", "-").replace(/ᴇ/gi, "e"));
+    const value = Number(match[0].replace(/,/g, "").replace("−", "-").replace(/ᴇ/gi, "e"));
     return Number.isFinite(value) ? [value] : [];
   });
 }
