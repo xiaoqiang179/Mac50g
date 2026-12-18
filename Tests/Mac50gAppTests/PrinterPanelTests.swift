@@ -178,7 +178,15 @@ struct PrinterPanelTests {
         }
         #expect(!panel.deck.advanceButton.isEnabled)
         #expect(panel.deck.lightColor == nil)
+        #expect(panel.deck.statusLabel.stringValue == "已关机")
         #expect(actions.allSatisfy { $0.isEnabled })
+        panel.deck.powerButton.performClick(nil)
+        for _ in 0..<100 {
+            if panel.deck.advanceButton.isEnabled { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(panel.deck.lightColor == NSColor(graphiteRGB: 0x44ef87))
+        #expect(panel.deck.statusLabel.stringValue == "就绪")
         session.clearPrinterPaper()
         #expect(try await session.copyPrinterRawData().isEmpty)
         for _ in 0..<100 {

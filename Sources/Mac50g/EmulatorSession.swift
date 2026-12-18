@@ -1345,6 +1345,7 @@ private final class Emu48Worker: @unchecked Sendable {
 
 private struct PrinterPublicationKey: Equatable {
     let generation: UInt64
+    let hasTransportWarning: Bool
     let transportQueuedByteCount: UInt32
     let transportDroppedByteCount: UInt64
     let serialQueuedByteCount: UInt32
@@ -1356,6 +1357,7 @@ private struct PrinterPublicationKey: Equatable {
 
     init(snapshot: HP82240PrinterSnapshot) {
         generation = snapshot.generation
+        hasTransportWarning = snapshot.hasTransportWarning
         transportQueuedByteCount = snapshot.transportQueuedByteCount
         transportDroppedByteCount = snapshot.transportDroppedByteCount
         serialQueuedByteCount = snapshot.serialQueuedByteCount

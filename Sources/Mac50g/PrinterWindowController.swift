@@ -305,13 +305,13 @@ private final class PrinterViewController: NSViewController {
 
     private func updateStatus(with snapshot: HP82240PrinterSnapshot) {
         let state: (String, NSColor?)
-        if let code = snapshot.failureCode {
-            state = ("打印错误 \(code)", .systemRed)
-        } else if !snapshot.poweredOn {
+        if !snapshot.poweredOn {
             state = ("已关机", nil)
+        } else if snapshot.failureCode != nil {
+            state = (snapshot.outOfMemory ? "内存不足" : "打印失败", .systemRed)
         } else if snapshot.paperOut {
             state = ("缺纸", .systemOrange)
-        } else if snapshot.transportDroppedByteCount > 0 || snapshot.errorByteCount > 0 {
+        } else if snapshot.hasTransportWarning {
             state = ("传输异常", .systemOrange)
         } else {
             state = ("就绪", NSColor(graphiteRGB: 0x44ef87))
@@ -321,7 +321,8 @@ private final class PrinterViewController: NSViewController {
         panel.deck.lightColor = state.1
         let details = "\(snapshot.rawByteCount) 字节 · \(snapshot.paperLineCount) 行" +
             " · 纠正 \(snapshot.correctedByteCount) · 解码错误 \(snapshot.errorByteCount)" +
-            " · 丢失 \(snapshot.transportDroppedByteCount)"
+            " · 红外丢失 \(snapshot.transportDroppedByteCount) · 串口丢失 \(snapshot.serialDroppedByteCount)" +
+            (snapshot.failureCode.map { " · 错误码 \($0)" } ?? "")
         statusLabel.toolTip = details
         statusLabel.setAccessibilityHelp(details)
         for button in [panel.printButton, panel.exportButton, panel.shareButton] {
