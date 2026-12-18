@@ -11,6 +11,8 @@ final class CalculatorKeyboardView: NSView {
     private var pressedKeys: [UInt16: HP50gKey] = [:]
     private var activeSources: [HP50gKey: Set<InputSource>] = [:]
 
+    var activeKeys: Set<HP50gKey> { Set(activeSources.keys) }
+
     override var acceptsFirstResponder: Bool { true }
 
     override init(frame frameRect: NSRect) {

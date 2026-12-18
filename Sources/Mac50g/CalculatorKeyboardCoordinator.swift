@@ -30,6 +30,7 @@ final class CalculatorKeyboardCoordinator: NSObject {
         rootView.onInputCancellation = { [weak self] in self?.cancelInput() }
         rootView.onKeyChange = { [weak self] key, pressed in
             guard let self else { return }
+            refreshHighlights()
             session.setKey(key, pressed: pressed, source: "native/\(identifier)/\(key.rawValue)")
         }
         panel.isInputAllowed = { [weak self] in self?.isInputScopeActive == true }
@@ -215,7 +216,7 @@ final class CalculatorKeyboardCoordinator: NSObject {
 
     private func refreshHighlights() {
         let externalKeys = router.activeKeys.union(aiPressedKeys)
-        keyboardPanel?.setExternalPressedKeys(externalKeys)
+        keyboardPanel?.setExternalPressedKeys(externalKeys.union(rootView?.activeKeys ?? []), aiKeys: aiPressedKeys)
         skinView?.setCustomPressedKeys(externalKeys)
     }
 

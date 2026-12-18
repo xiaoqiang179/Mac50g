@@ -7,8 +7,14 @@ final class HP50gKeyboardPanel: NSView {
     var isInputAllowed: (() -> Bool)?
     private var controls: [HP50gKey: CalculatorKeyControl] = [:]
 
-    func setExternalPressedKeys(_ keys: Set<HP50gKey>) {
-        for (key, control) in controls { control.externalPressed = keys.contains(key) }
+    private var rows: [[CalculatorKeyControl]] = []
+    private var directions: [CalculatorKeyControl] = []
+
+    func setExternalPressedKeys(_ keys: Set<HP50gKey>, aiKeys: Set<HP50gKey> = []) {
+        for (key, control) in controls {
+            control.externalPressed = keys.contains(key)
+            control.aiHighlighted = aiKeys.contains(key)
+        }
     }
 
     func cancelInput() {
@@ -22,7 +28,6 @@ final class HP50gKeyboardPanel: NSView {
         let leftShift: String?
         let rightShift: String?
         let alpha: String?
-        let style: CalculatorKeyControl.Style
 
         init(
             key: HP50gKey,
@@ -30,8 +35,7 @@ final class HP50gKeyboardPanel: NSView {
             accessibilityLabel: String,
             leftShift: String? = nil,
             rightShift: String? = nil,
-            alpha: String? = nil,
-            style: CalculatorKeyControl.Style = .standard
+            alpha: String? = nil
         ) {
             self.key = key
             self.title = title
@@ -39,7 +43,6 @@ final class HP50gKeyboardPanel: NSView {
             self.leftShift = leftShift
             self.rightShift = rightShift
             self.alpha = alpha
-            self.style = style
         }
     }
 
@@ -80,21 +83,21 @@ final class HP50gKeyboardPanel: NSView {
                 key(.divide, "÷", "除", leftShift: "ABS", rightShift: "ARG", alpha: "Z")
             ]),
             makeRow([
-                key(.alpha, "ALPHA", "字母模式", leftShift: "USER", rightShift: "ENTRY", style: .alpha),
+                key(.alpha, "ALPHA", "字母模式", leftShift: "USER", rightShift: "ENTRY"),
                 key(.seven, "7", "数字七", leftShift: "S.SLV", rightShift: "NUM.SLV"),
                 key(.eight, "8", "数字八", leftShift: "EXP&LN", rightShift: "TRIG"),
                 key(.nine, "9", "数字九", leftShift: "FINANCE", rightShift: "TIME"),
                 key(.multiply, "×", "乘", leftShift: "[ ]", rightShift: "\" \"")
             ]),
             makeRow([
-                key(.leftShift, "⇦", "左 Shift", style: .leftShift),
+                key(.leftShift, "⇦", "左 Shift"),
                 key(.four, "4", "数字四", leftShift: "CALC", rightShift: "ALG"),
                 key(.five, "5", "数字五", leftShift: "MATRICES", rightShift: "STAT"),
                 key(.six, "6", "数字六", leftShift: "CONVERT", rightShift: "UNITS"),
                 key(.subtract, "−", "减", leftShift: "( )", rightShift: "_")
             ]),
             makeRow([
-                key(.rightShift, "⇨", "右 Shift", style: .rightShift),
+                key(.rightShift, "⇨", "右 Shift"),
                 key(.one, "1", "数字一", leftShift: "ARITH", rightShift: "CMPLX"),
                 key(.two, "2", "数字二", leftShift: "DEF", rightShift: "LIB"),
                 key(.three, "3", "数字三", leftShift: "#", rightShift: "BASE"),
@@ -109,27 +112,11 @@ final class HP50gKeyboardPanel: NSView {
             ])
         ]
 
-        softRow.heightAnchor.constraint(equalToConstant: 40).isActive = true
-        navigationBlock.heightAnchor.constraint(equalToConstant: 80).isActive = true
-        for row in lowerRows {
-            row.heightAnchor.constraint(equalToConstant: 50).isActive = true
-        }
-
-        let sections: [NSView] = [softRow, navigationBlock] + lowerRows
-        let stack = NSStackView(views: sections)
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.distribution = .fill
-        stack.spacing = 0
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
-
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
-            stack.topAnchor.constraint(equalTo: topAnchor),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor)
-        ] + sections.map { $0.widthAnchor.constraint(equalTo: stack.widthAnchor) })
+        rows = [softRow] + navigationBlock + lowerRows
+        directions = makeRow([
+            key(.up, "▲", "向上"), key(.left, "◀", "向左"),
+            key(.right, "▶", "向右"), key(.down, "▼", "向下")
+        ])
 
         precondition(
             renderedKeys == Set(HP50gKey.allCases),
@@ -142,8 +129,8 @@ final class HP50gKeyboardPanel: NSView {
         fatalError("init(coder:) is not supported")
     }
 
-    private func makeNavigationBlock() -> NSStackView {
-        let commandRows = [
+    private func makeNavigationBlock() -> [[CalculatorKeyControl]] {
+        [
             makeRow([
                 key(.apps, "APPS", "应用", leftShift: "FILES", rightShift: "BEGIN", alpha: "G"),
                 key(.mode, "MODE", "模式", leftShift: "CUSTOM", rightShift: "END", alpha: "H"),
@@ -155,52 +142,50 @@ final class HP50gKeyboardPanel: NSView {
                 key(.next, "NXT", "下一页", leftShift: "PREV", rightShift: "PASTE", alpha: "L")
             ])
         ]
-        let commandStack = NSStackView(views: commandRows)
-        commandStack.orientation = .vertical
-        commandStack.alignment = .leading
-        commandStack.distribution = .fillEqually
-        commandStack.spacing = 0
-
-        let arrowRows = [
-            makeArrowRow([nil, key(.up, "▲", "向上"), nil]),
-            makeArrowRow([key(.left, "◀", "向左"), nil, key(.right, "▶", "向右")]),
-            makeArrowRow([nil, key(.down, "▼", "向下"), nil])
-        ]
-        let arrowStack = NSStackView(views: arrowRows)
-        arrowStack.orientation = .vertical
-        arrowStack.alignment = .leading
-        arrowStack.distribution = .fillEqually
-        arrowStack.spacing = 0
-
-        let block = NSStackView(views: [commandStack, arrowStack])
-        block.orientation = .horizontal
-        block.alignment = .top
-        block.distribution = .fillEqually
-        block.spacing = 0
-        commandStack.heightAnchor.constraint(equalTo: block.heightAnchor).isActive = true
-        arrowStack.heightAnchor.constraint(equalTo: block.heightAnchor).isActive = true
-        return block
     }
 
-    private func makeRow(_ descriptors: [KeyDescriptor]) -> NSStackView {
-        let row = NSStackView(views: descriptors.map(makeButton))
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        row.distribution = .fillEqually
-        row.spacing = 0
-        return row
-    }
+    override var isFlipped: Bool { true }
 
-    private func makeArrowRow(_ descriptors: [KeyDescriptor?]) -> NSStackView {
-        let views = descriptors.map { descriptor -> NSView in
-            descriptor.map(makeButton) ?? NSView()
+    override func layout() {
+        super.layout()
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        // 按 548 × 598 的键区分配行距。横纵独立伸缩，方向盘始终为正圆。
+        let sx = bounds.width / 548
+        let sy = bounds.height / 598
+        func place(_ row: [CalculatorKeyControl], y: CGFloat, height: CGFloat,
+                   width: CGFloat = 548, gap: CGFloat = 4) {
+            let stride = (width + gap) / CGFloat(row.count)
+            for (index, key) in row.enumerated() {
+                let x = CGFloat(index) * stride
+                let left = (x * sx).rounded()
+                let top = (y * sy).rounded()
+                key.frame = NSRect(x: left, y: top, width: ((x + stride - gap) * sx).rounded() - left,
+                                   height: ((y + height) * sy).rounded() - top)
+            }
         }
-        let row = NSStackView(views: views)
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        row.distribution = .fillEqually
-        row.spacing = 0
-        return row
+        place(rows[0], y: 0, height: 56)
+        place(rows[1], y: 67, height: 58, width: 345, gap: 8)
+        place(rows[2], y: 130, height: 58, width: 345, gap: 8)
+        let diameter = (130 * min(sx, sy)).rounded()
+        let pad = NSRect(x: (448 * sx - diameter / 2).rounded(), y: (131 * sy - diameter / 2).rounded(),
+                         width: diameter, height: diameter)
+        for key in directions { key.frame = pad }
+        for (index, row) in rows.dropFirst(3).enumerated() {
+            place(row, y: 199 + CGFloat(index) * 57, height: index == 6 ? 57 : 55)
+        }
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let pad = directions.first?.frame, pad.intersects(dirtyRect) else { return }
+        let rim = NSBezierPath(ovalIn: pad)
+        NSGradient(starting: .black, ending: NSColor(white: 0.54, alpha: 1))?.draw(in: rim, angle: 90)
+        NSColor(white: 0.055, alpha: 1).setFill()
+        NSBezierPath(ovalIn: pad.insetBy(dx: 1, dy: 1)).fill()
+    }
+
+    private func makeRow(_ descriptors: [KeyDescriptor]) -> [CalculatorKeyControl] {
+        descriptors.map(makeButton)
     }
 
     private func makeButton(_ descriptor: KeyDescriptor) -> CalculatorKeyControl {
@@ -211,13 +196,13 @@ final class HP50gKeyboardPanel: NSView {
             accessibilityLabel: descriptor.accessibilityLabel,
             leftShift: descriptor.leftShift,
             rightShift: descriptor.rightShift,
-            alpha: descriptor.alpha,
-            style: descriptor.style
+            alpha: descriptor.alpha
         )
         button.onPressedChange = { [weak self] key, pressed in
             self?.onKeyChange?(key, pressed)
         }
         button.isInputAllowed = { [weak self] in self?.isInputAllowed?() != false }
+        addSubview(button)
         controls[descriptor.key] = button
         return button
     }
@@ -228,8 +213,7 @@ final class HP50gKeyboardPanel: NSView {
         _ accessibilityLabel: String,
         leftShift: String? = nil,
         rightShift: String? = nil,
-        alpha: String? = nil,
-        style: CalculatorKeyControl.Style = .standard
+        alpha: String? = nil
     ) -> KeyDescriptor {
         KeyDescriptor(
             key: key,
@@ -237,8 +221,7 @@ final class HP50gKeyboardPanel: NSView {
             accessibilityLabel: accessibilityLabel,
             leftShift: leftShift,
             rightShift: rightShift,
-            alpha: alpha,
-            style: style
+            alpha: alpha
         )
     }
 }
