@@ -8103,3 +8103,26 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 
 - `pnpm --dir tools --filter @mac50g/agent test` 56 项通过，包括 64 轮上限停止断言、
   对话记录中的 `options.maxIterations` 和 `limit-sin` 全量回放。
+
+## 2026-12-19 — 记录 0252 — 历史裁剪后保证以用户消息开头
+
+目的：
+
+- `boundTranscript` 的 `slice(-maxTurns)` 和按总字数继续前移可能从一方助手消息开始；
+  过滤空助手答复或上下文本身不成对时也可能出现。严格校验首条角色的 Messages 兼容端
+  会因此拒收整个请求。
+
+文件：
+
+- `tools/packages/mac50g-agent/src/history.ts`
+- `tools/packages/mac50g-agent/test/history.test.ts`
+
+行为：
+
+- 完成轮数和总字数裁剪后，移除开头连续的 assistant 消息；若没有保留的用户消息就返回空
+  历史。仍只带用户与助手的可见文本，不引入按键或工具轨迹。
+
+验证：
+
+- `pnpm --dir tools --filter @mac50g/agent test` 57 项通过；新增按轮数裁剪、按字数裁剪
+  和只剩 assistant 时清空历史的断言。

@@ -22,6 +22,28 @@ test("历史只保留可见文本并丢掉过旧轮次", () => {
     "最近对话：\n助手：结果是 2\n\n本轮请求：再加 1");
 });
 
+test("历史按轮数或字数裁剪后仍以用户消息开头", () => {
+  const byTurns = boundTranscript([
+    { role: "user", content: "u1" },
+    { role: "assistant", content: "a1" },
+    { role: "user", content: "u2" },
+    { role: "assistant", content: "a2" },
+    { role: "user", content: "u3" },
+  ], { maxTurns: 4 });
+  assert.deepEqual(byTurns.map((turn) => turn.role), ["user", "assistant", "user"]);
+  assert.equal(byTurns[0]?.content, "u2");
+
+  const byChars = boundTranscript([
+    { role: "user", content: "x".repeat(10) },
+    { role: "assistant", content: "a".repeat(10) },
+    { role: "user", content: "end" },
+  ], { maxChars: 15 });
+  assert.deepEqual(byChars.map((turn) => turn.role), ["user"]);
+  assert.equal(byChars[0]?.content, "end");
+
+  assert.deepEqual(boundTranscript([{ role: "assistant", content: "a" }]), []);
+});
+
 test("追问会进入路由和计算器消息，工具轨迹不会", async () => {
   const requests: Array<{ tools: unknown[]; messages: Array<{ role: string; content: unknown }> }> = [];
   const provider: LLMProvider = {
