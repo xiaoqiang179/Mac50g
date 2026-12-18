@@ -150,7 +150,7 @@ test("计算器对话持久化路由、模型轮次、思考、工具结果与�
     assert.ok(records[7].tools.some((tool: any) => tool.name === "search_hp50g_manual"));
     assert.match(JSON.stringify(records[7].messages), /SQLite 操作手册片段/);
     assert.match(JSON.stringify(records[7].messages), /任务开始前的计算器状态/);
-    assert.equal(records[7].options.maxIterations, 24);
+    assert.equal(records[7].options.maxIterations, 64);
     assert.equal(records[7].options.autoPrepare, true);
     assert.equal(records[9].reasoning, "先按数字键");
     assert.equal(records[9].streamedText, "准备按 2");

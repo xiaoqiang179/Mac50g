@@ -8075,3 +8075,31 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 
 - `pnpm --dir tools --filter @mac50g/agent test` 56 项通过，新增负数、Unicode 负号、
   负分数和同号仍通过的断言。
+
+## 2026-12-19 — 记录 0251 — 放宽默认迭代上限至 64 轮
+
+目的：
+
+- 此前默认 24 轮会把仓库真实 `limit-sin` 回放（57 条模型响应）截断；回放测试被显式
+  调到 80 轮掩盖了这个问题，实际网页和 CLI 默认路径会在同类任务中途中止。
+
+文件：
+
+- `tools/packages/mac50g-agent/src/limits.ts`
+- `tools/packages/mac50g-agent/src/index.ts`
+- `tools/packages/mac50g-agent/README.md`
+- `tools/packages/mac50g-agent/test/run-control.test.ts`
+- `tools/packages/mac50g-agent/test/conversation-log.test.ts`
+- `tools/packages/mac50g-agent/test/replay-eval.test.ts`
+
+行为：
+
+- `DEFAULT_MAX_ITERATIONS` 从 24 调到 64；`--max-iterations` 的帮助文案和 README
+  同步。`runAgent` 未传上限时仍保持不限，`0`/`unlimited` 仍可显式解除产品入口上限。
+- 回放测试删掉显式 `maxIterations: 80`，改用默认 64 轮跑满 57 条响应，防止默认值
+  再被调低到不足以完成已验收任务。
+
+验证：
+
+- `pnpm --dir tools --filter @mac50g/agent test` 56 项通过，包括 64 轮上限停止断言、
+  对话记录中的 `options.maxIterations` 和 `limit-sin` 全量回放。

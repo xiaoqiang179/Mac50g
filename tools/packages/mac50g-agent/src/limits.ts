@@ -1,7 +1,8 @@
 // 产品入口（网页和 CLI）的默认边界。runAgent 在调用方没传上限时仍不限制，
 // 方便回放和库测试显式选择轮数。
 
-export const DEFAULT_MAX_ITERATIONS = 24;
+// 真实回放 limit-sin 需要 57 轮迭代；默认上限留出余量，避免截断已验证过的任务。
+export const DEFAULT_MAX_ITERATIONS = 64;
 export const DEFAULT_TIMEOUT_MS = 180_000;
 export const DEFAULT_LOCK_TTL_MS = 180_000;
 export const MAX_LOCK_TTL_MS = 3_600_000;

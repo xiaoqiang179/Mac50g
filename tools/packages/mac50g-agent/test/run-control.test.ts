@@ -12,7 +12,7 @@ import type { MCPToolHandle } from "../src/mcp-client.js";
 import type { LLMProvider, LLMResponse } from "../src/providers/provider.js";
 
 test("轮数和超时参数接受 unlimited", () => {
-  assert.equal(DEFAULT_MAX_ITERATIONS, 24);
+  assert.equal(DEFAULT_MAX_ITERATIONS, 64);
   assert.equal(DEFAULT_TIMEOUT_MS, 180_000);
   assert.equal(parseMaxIterations("unlimited"), Number.POSITIVE_INFINITY);
   assert.equal(parseTimeoutMs("0"), Number.POSITIVE_INFINITY);
@@ -106,6 +106,6 @@ test("未指定轮数时计算器循环在默认上限停止并带上已执行�
       lookupManual: async () => ({ mode: "keyword", results: [] }),
       options: { settleMs: 0, timeoutMs: Number.POSITIVE_INFINITY },
     }),
-    /超过最大迭代次数（24）。已执行按键：(?:one ?){24}/,
+    /超过最大迭代次数（64）。已执行按键：(?:one ?){64}/,
   );
 });
