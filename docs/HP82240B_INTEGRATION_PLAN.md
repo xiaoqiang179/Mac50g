@@ -171,7 +171,8 @@ size_t hpemu48_legacy_drain_printer_bytes(
 ### 4.4 AppKit 打印机窗口
 
 已新增 `PrinterWindowController`、`PrinterViewController` 和 `PrinterPaperView`，
-全部使用 AppKit；通过“窗口”菜单或 `⌘⇧P` 打开单一打印机窗口。
+全部使用 AppKit。通过 `View` 菜单或 `⌘⇧P` 切换左侧打印机面板。弹出为独立窗口和
+重新停靠时复用同一视图，保留纸带和显示模式。
 
 当前已实现：
 

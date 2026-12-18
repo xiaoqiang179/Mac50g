@@ -39,9 +39,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         )
         emulatorSession = session
         startControlService(session: session)
-        let controller = CalculatorWindowController(session: session)
+        let controller = CalculatorWindowController(session: session, restoreLayout: !options.isEnabled)
         calculatorWindowController = controller
+        controller.workspace.makePanel = { [weak self] in self?.makePanel($0) }
+        controller.workspace.onShow = { [weak self] tool in
+            if tool == .assistant { self?.aiAssistantWindowController?.startIfNeeded() }
+        }
         controller.showWindow(nil)
+        controller.workspace.restorePanels()
 
         if let romFlag = arguments.firstIndex(of: "--rom"),
            arguments.indices.contains(arguments.index(after: romFlag)) {
@@ -352,61 +357,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         calculatorWindowController?.showRegisterInspector()
     }
 
+    private func makePanel(_ tool: WorkspaceTool) -> WorkspacePanel? {
+        switch tool {
+        case .printer:
+            guard let controller = printerController(), let window = controller.window else { return nil }
+            return WorkspacePanel(tool: tool, window: window, content: controller.panelContent)
+        case .assistant:
+            guard let socketPath = controlService?.socketPath else { return nil }
+            let controller = AIAssistantWindowController(controlSocketPath: socketPath)
+            aiAssistantWindowController = controller
+            guard let window = controller.window else { return nil }
+            return WorkspacePanel(tool: tool, window: window, content: controller.panelContent)
+        }
+    }
+
     @objc private func showPrinter(_ sender: Any?) {
-        guard let controller = printerController() else { return }
-        controller.showWindow(sender)
-        controller.window?.makeKeyAndOrderFront(sender)
+        calculatorWindowController?.workspace.toggle(.printer)
     }
 
     @objc private func showAIAssistant(_ sender: Any?) {
-        guard let socketPath = controlService?.socketPath else { return }
-        if aiAssistantWindowController == nil {
-            aiAssistantWindowController = AIAssistantWindowController(controlSocketPath: socketPath)
-        }
-        aiAssistantWindowController?.showWindow(sender)
-        aiAssistantWindowController?.window?.makeKeyAndOrderFront(sender)
+        calculatorWindowController?.workspace.toggle(.assistant)
+    }
+
+    @objc private func stopAssistant(_ sender: Any?) {
+        aiAssistantWindowController?.cancelTask()
+    }
+
+    private func visiblePrinter() -> PrinterWindowController? {
+        calculatorWindowController?.workspace.reveal(.printer)
+        return printerWindowController
     }
 
     @objc private func openPrinterData(_ sender: Any?) {
-        guard let controller = printerController() else { return }
-        controller.showWindow(sender)
-        controller.window?.makeKeyAndOrderFront(sender)
-        controller.chooseAndLoadRawData()
+        visiblePrinter()?.chooseAndLoadRawData()
     }
 
     @objc private func savePrinterData(_ sender: Any?) {
-        guard let controller = printerController() else { return }
-        controller.showWindow(sender)
-        controller.window?.makeKeyAndOrderFront(sender)
-        controller.chooseAndSaveRawData()
+        visiblePrinter()?.chooseAndSaveRawData()
     }
 
     @objc private func copyPrinterPaper(_ sender: Any?) {
-        guard let controller = printerController() else { return }
-        controller.showWindow(sender)
-        controller.window?.makeKeyAndOrderFront(sender)
-        controller.copyPaper()
+        visiblePrinter()?.copyPaper()
     }
 
     @objc private func exportPrinterPNG(_ sender: Any?) {
-        guard let controller = printerController() else { return }
-        controller.showWindow(sender)
-        controller.window?.makeKeyAndOrderFront(sender)
-        controller.chooseAndExportPNG()
+        visiblePrinter()?.chooseAndExportPNG()
     }
 
     @objc private func exportPrinterPDF(_ sender: Any?) {
-        guard let controller = printerController() else { return }
-        controller.showWindow(sender)
-        controller.window?.makeKeyAndOrderFront(sender)
-        controller.chooseAndExportPDF()
+        visiblePrinter()?.chooseAndExportPDF()
     }
 
     @objc private func printPrinterPaper(_ sender: Any?) {
-        guard let controller = printerController() else { return }
-        controller.showWindow(sender)
-        controller.window?.makeKeyAndOrderFront(sender)
-        controller.printPaper()
+        visiblePrinter()?.printPaper()
     }
 
     private func printerController() -> PrinterWindowController? {
@@ -581,20 +584,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         )
         registersItem.keyEquivalentModifierMask = [.command, .shift]
         registersItem.target = self
-        let printerItem = windowMenu.addItem(
+        let viewItem = NSMenuItem()
+        mainMenu.insertItem(viewItem, at: mainMenu.index(of: windowItem))
+        let viewMenu = NSMenu(title: "View")
+        viewItem.submenu = viewMenu
+        let printerItem = viewMenu.addItem(
             withTitle: "HP 82240B Printer",
             action: #selector(showPrinter(_:)),
             keyEquivalent: "p"
         )
         printerItem.keyEquivalentModifierMask = [.command, .shift]
         printerItem.target = self
-        let aiItem = windowMenu.addItem(
+        let aiItem = viewMenu.addItem(
             withTitle: "AI Assistant",
             action: #selector(showAIAssistant(_:)),
             keyEquivalent: "a"
         )
         aiItem.keyEquivalentModifierMask = [.command, .shift]
         aiItem.target = self
+        viewMenu.addItem(.separator())
+        viewMenu.addItem(withTitle: "Stop AI Task", action: #selector(stopAssistant(_:)),
+                         keyEquivalent: "").target = self
         windowItem.submenu = windowMenu
         NSApp.windowsMenu = windowMenu
 
@@ -602,6 +612,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(showPrinter(_:)) || menuItem.action == #selector(showAIAssistant(_:)) {
+            let tool: WorkspaceTool = menuItem.action == #selector(showPrinter(_:)) ? .printer : .assistant
+            let hidden = calculatorWindowController?.workspace.placement(of: tool) == .hidden
+            menuItem.title = (hidden ? "Show " : "Hide ") + tool.title
+            return tool == .printer || controlService != nil
+        }
+        if menuItem.action == #selector(stopAssistant(_:)) { return aiAssistantWindowController != nil }
         if menuItem.action == #selector(resetCalculatorMemory(_:)) {
             return calculatorWindowController?.canResetCalculatorMemory == true
         }

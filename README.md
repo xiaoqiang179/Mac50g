@@ -12,12 +12,17 @@ Mac50g 是一个原生 macOS AppKit 模拟器项目，目标是支持 HP 48/49/5
 
 ## 当前功能
 
-- **AI 计算助手**。载入 HP 50g ROM 后，从 `Window → AI Assistant`（`⌘⇧A`）打开，
-  在设置中选择 DeepSeek、OpenAI 或 Claude，填写 API Key 并选择模型。试试输入
+主窗口左侧是打印机，右侧是 AI 助手。点击工具栏两端的按钮分别收放，拖动分隔线调宽。
+点击面板右上角的弹出按钮可在独立窗口使用，点击独立窗口的 `Dock` 可重新停靠。
+应用会记住布局。屏幕空间不足以容纳三栏时，新打开的工具会独立显示。
+
+- **AI 计算助手**。载入 HP 50g ROM 后，从 `View → Show AI Assistant`（`⌘⇧A`）打开，
+  点击输入框下方的齿轮，在设置中选择 DeepSeek、OpenAI 或 Claude，填写 API Key 并选择模型。试试输入
   “绘制正弦曲线”。助手通过按键操作 HP 50g，由 ROM 执行计算，并读回屏幕和 RPL 栈供你核对。
   使用支持图像输入的模型时，可开启“截图”，让助手读取 LCD 图像。
+  收起面板会保留本次会话和草稿，仍可从 `View → Stop AI Task` 停止正在执行的任务。
   [AI 助手使用说明](tools/ai-assistant/README.md)
-- **HP 82240B 打印机**。从 `Window → HP 82240B Printer`（`⌘⇧P`）打开，查看 HP 50g 的
+- **HP 82240B 打印机**。从 `View → Show HP 82240B Printer`（`⌘⇧P`）打开，查看 HP 50g 的
   打印输出，可在纸带和文本视图之间切换。在 `File` 菜单可导入、保存原始打印数据，或将纸带
   导出为 PNG、PDF，也可通过 macOS 打印。
 - **自定义键盘快捷键**。在 `Mac50g → Preferences… → Keyboard`（`⌘,` 打开设置）选择

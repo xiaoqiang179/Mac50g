@@ -84,7 +84,7 @@ final class CalculatorViewController: NSViewController {
         lcdBezel.addSubview(lcdView)
 
         statusLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        statusLabel.textColor = .secondaryLabelColor
+        statusLabel.textColor = NSColor(white: 0.82, alpha: 1)
         statusLabel.maximumNumberOfLines = 3
         statusLabel.lineBreakMode = .byWordWrapping
         statusLabel.stringValue = "No ROM loaded · choose the local HP 50g ROM to start"
@@ -145,7 +145,11 @@ final class CalculatorViewController: NSViewController {
 
     override func viewDidAppear() {
         super.viewDidAppear()
-        view.window?.makeFirstResponder(view)
+        focusKeyboard()
+    }
+
+    func focusKeyboard() {
+        view.window?.makeFirstResponder(skinView ?? view)
     }
 
     func chooseAndLoadROM() {
@@ -237,7 +241,6 @@ final class CalculatorViewController: NSViewController {
         defaultStack = nil
         view.layer?.backgroundColor = NSColor.black.cgColor
         view.window?.isOpaque = true
-        view.window?.backgroundColor = .black
         newSkinView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(newSkinView)
         NSLayoutConstraint.activate([

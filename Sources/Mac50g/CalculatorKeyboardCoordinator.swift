@@ -109,7 +109,12 @@ final class CalculatorKeyboardCoordinator: NSObject {
         guard !cancelling else { return }
         cancelling = true
         releaseTrackedUserKeys()
-        session.cancelKeyboardInput()
+        // 在助手和计算器之间切换焦点时，不中断正在执行的控制序列。
+        if userInputLocked {
+            session.cancelUserKeyboardInput()
+        } else {
+            session.cancelKeyboardInput()
+        }
         cancelling = false
     }
 
