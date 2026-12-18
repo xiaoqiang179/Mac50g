@@ -31,6 +31,16 @@ Copyright 2019 Carl Reinke，并以 GPL 第 2 版或任何后续版本发布。O
 源码树中的 `docs/HP50G_KEY_MATRIX_PROVENANCE.md`；随应用分发时该文档位于本文件
 同一许可证目录。皮肤包和 ROM 不随项目分发。
 
+默认键盘的 `KeyLegends.svg` 使用以下字体排版，应用只嵌入键帽图例的 SVG 轮廓，
+不分发字体文件。
+
+- [Latin Modern Math](https://ctan.org/pkg/lm-math) 1.959，© 2012–2014 B. Jackowski、
+  P. Strzelczyk 和 P. Pianowski（代表 TeX 用户组），采用
+  [GUST Font License](https://tug.org/fonts/licenses/GUST-FONT-LICENSE.txt)。
+- [Fira Sans](https://github.com/bBoxType/FiraSans) 4.301，© 2012–2018 The Mozilla
+  Foundation、Telefonica S.A.、bBox Type GmbH 和 Carrois Corporate GbR，保留字体名
+  Fira，采用 [SIL Open Font License 1.1](https://openfontlicense.org/open-font-license-official-text/)。
+
 本地只读 `emu48/e48sp67plus` 和 `emu48/e48sp68` 参考目录不由 Git 跟踪，也不参与
 应用编译或源码归档；两者包含的 LodePNG 20250506 由 Lode Vandevenne 开发，使用
 其文件头所载的 zlib 风格许可证。文档中的 Calypso 2K 皮肤截图展示 Carl Reinke 的

@@ -63,6 +63,42 @@ struct CalculatorFaceTests {
         check(0)
     }
 
+    @Test func vectorLegendsFitEveryKeyThroughoutPress() throws {
+        _ = NSApplication.shared
+        let panel = HP50gKeyboardPanel(frame: .zero)
+        let keys = controls(in: panel)
+        let fixedStrip: Set<HP50gKey> = [.zero, .one, .two, .three, .four, .five, .six, .seven,
+                                         .eight, .nine, .decimal, .space, .enter]
+        for size in [NSSize(width: 438, height: 460), NSSize(width: 548, height: 596),
+                     NSSize(width: 760, height: 540)] {
+            panel.setFrameSize(size)
+            panel.layoutSubtreeIfNeeded()
+            var names = Set<String>()
+            for key in keys {
+                let normal = key.cap.legends(in: key.bounds, travel: 0)
+                let down = key.cap.legends(in: key.bounds, travel: CalculatorKeycap.travel)
+                try #require(normal.map(\.name) == down.map(\.name))
+                for (index, legend) in normal.enumerated() {
+                    names.insert(legend.name)
+                    #expect(legend.image != nil, "\(legend.name)")
+                    for group in [normal, down] {
+                        let frame = group[index].frame
+                        #expect(!frame.isEmpty && key.bounds.contains(frame), "\(legend.name) @ \(size)")
+                        for other in group.dropFirst(index + 1) {
+                            #expect(!frame.intersects(other.frame), "\(legend.name) / \(other.name)")
+                        }
+                    }
+                    let shift = legend.frame.midY - down[index].frame.midY
+                    let isFixed = fixedStrip.contains(key.calculatorKey) && legend.name != key.cap.title
+                    let expected = isFixed ? 0 : CalculatorKeycap.travel
+                    #expect(abs(shift - expected) < 0.001, "\(legend.name)")
+                }
+            }
+            #expect(names.count == 161)
+            #expect(names == Set(CalculatorKeycap.Legend.images.keys))
+        }
+    }
+
     @Test func resizingKeepsEveryKeyVisibleAndReachable() throws {
         let controller = makeController()
         let window = try #require(controller.window)

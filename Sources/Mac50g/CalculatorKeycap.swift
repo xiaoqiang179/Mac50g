@@ -78,12 +78,11 @@ struct CalculatorKeycap {
             path.close()
             path.lineJoinStyle = .round
             shade(path, pressed: pressed, hover: hover, outlined: outlined)
-            label(title, center: NSPoint(x: tip.x, y: tip.y - travel), size: bounds.width * 0.17,
-                  color: .white, width: bounds.width / 4)
+            drawLegends(in: bounds, travel: travel)
             return
         }
 
-        let scale = min(bounds.height / 55, bounds.width / 86, 1.45)
+        let (scale, backing, face) = geometry(in: bounds, travel: travel)
         let radius = 8 * scale
         let rim = NSRect(x: 1, y: 2, width: bounds.width - 2, height: bounds.height - 3)
         let base = NSBezierPath(roundedRect: rim, xRadius: radius, yRadius: radius)
@@ -97,58 +96,107 @@ struct CalculatorKeycap {
         base.fill()
         NSGraphicsContext.restoreGraphicsState()
 
-        var face = rim.insetBy(dx: 0.7, dy: 0.5)
-        face.origin.y += 2.4
-        face.size.height -= 2.4
-        let legendHeight = 15 * scale
         if hasLegendStrip {
-            let strip = NSBezierPath(roundedRect: face, xRadius: radius, yRadius: radius)
+            let strip = NSBezierPath(roundedRect: backing, xRadius: radius, yRadius: radius)
             NSGradient(starting: NSColor(graphiteRGB: 0x353538), ending: NSColor(graphiteRGB: 0x1e1e20))?
                 .draw(in: strip, angle: -90)
             NSColor.white.withAlphaComponent(0.13).setStroke()
             strip.stroke()
-            face.size.height -= legendHeight
         }
-        let top = face.maxY + (hasLegendStrip ? legendHeight : -travel)
-        face.origin.y -= travel
         let path = NSBezierPath(roundedRect: face, xRadius: radius - 1, yRadius: radius - 1)
         shade(path, pressed: pressed, hover: hover, outlined: outlined)
-        let margin = (hasLegendStrip ? 4 : 6) * scale
-        let available = face.width - 2 * margin
-        let legendY = top - legendHeight / 2 - (hasLegendStrip ? 0 : scale)
-        let isAlpha = key == .alpha
-        let legendSize = max(9, scale * 11.8)
-        let font = NSFont.systemFont(ofSize: legendSize, weight: .medium)
-        let lw = left?.size(withAttributes: [.font: font]).width ?? 0
-        let rw = right?.size(withAttributes: [.font: font]).width ?? 0
-        let fit = min(1, (available - 4) / max(1, lw + rw))
-        if let left {
-            label(left, center: NSPoint(x: face.minX + margin + lw * fit / 2, y: legendY),
-                  size: legendSize, color: NSColor(graphiteRGB: isAlpha ? 0x14519e : 0x8bcaff), width: lw * fit)
-        }
-        if let right {
-            label(right, center: NSPoint(x: face.maxX - margin - rw * fit / 2, y: legendY),
-                  size: legendSize, color: NSColor(graphiteRGB: isAlpha ? 0xa03c26 : 0xffac87), width: rw * fit)
-        }
-        let y = face.midY - (hasLegendStrip || left == nil ? 0 : 5.5 * scale)
-        if let alpha {
-            label(alpha, center: NSPoint(x: face.maxX - margin - 5 * scale, y: y),
-                  size: 12.5 * scale, color: NSColor(graphiteRGB: 0x95dda1), width: 12 * scale)
-        }
-        label(title, center: NSPoint(x: face.midX, y: y), size: titleSize * scale, weight: .semibold,
-              color: isAlpha ? NSColor(graphiteRGB: 0x102c20) : .white,
-              width: available - (alpha == nil ? 0 : 21 * scale))
+        drawLegends(in: bounds, travel: travel)
     }
 
-    private var titleSize: CGFloat {
-        switch key {
-        case .leftShift, .rightShift: 30
-        case .multiply, .divide, .subtract, .add, .negate: 22
-        case .enter, .space: 19
-        case .backspace: 22
-        case .alpha: 17
-        case .soft1, .soft2, .soft3, .soft4, .soft5, .soft6: 21
-        default: hasLegendStrip ? 25 : (title.count >= 4 ? 17 : 20)
+    // 每枚图例独立缩放，副标向左右贴边，字母与主标保留间隔。
+    // 键帽纵向压下时，数字区底座上的双色条保持原位。
+    func legends(in bounds: NSRect, travel: CGFloat) -> [Legend] {
+        if let direction {
+            let tip = direction.iconCenter(in: bounds)
+            return [Legend(title, center: NSPoint(x: tip.x, y: tip.y - travel), scale: bounds.width / 130)]
+        }
+        let (scale, backing, face) = geometry(in: bounds, travel: travel)
+        let margin = (hasLegendStrip ? 4 : 6) * scale
+        let available = face.width - 2 * margin
+        let legendY = hasLegendStrip ? backing.maxY - 7.5 * scale : face.maxY - 10 * scale
+        let lw = left.map(Legend.width) ?? 0
+        let rw = right.map(Legend.width) ?? 0
+        let fit = min(scale, (available - 4 * scale) / max(1, lw + rw))
+        var result = [Legend]()
+        if let left {
+            let center = NSPoint(x: face.minX + margin + lw * fit / 2, y: legendY)
+            result.append(Legend(left, center: center, scale: fit))
+        }
+        if let right {
+            let center = NSPoint(x: face.maxX - margin - rw * fit / 2, y: legendY)
+            result.append(Legend(right, center: center, scale: fit))
+        }
+        let y = face.midY - (hasLegendStrip || left == nil ? 0 : 6 * scale)
+        if let alpha {
+            let center = NSPoint(x: face.maxX - margin - 5 * scale, y: y)
+            result.append(Legend("alpha-\(alpha)", center: center, scale: scale))
+        }
+        let room = available - (alpha == nil ? 0 : 26 * scale)
+        let center = NSPoint(x: face.midX, y: y)
+        result.append(Legend(title, center: center, scale: min(scale, room / max(1, Legend.width(title)))))
+        return result
+    }
+
+    private func geometry(in bounds: NSRect, travel: CGFloat) -> (scale: CGFloat, backing: NSRect, face: NSRect) {
+        let scale = min(bounds.height / 55, bounds.width / 86, 1.45)
+        var backing = bounds.insetBy(dx: 1.7, dy: 1.5)
+        backing.origin.y += 3.4
+        backing.size.height -= 3.4
+        var face = backing.offsetBy(dx: 0, dy: -travel)
+        if hasLegendStrip { face.size.height -= 15 * scale }
+        return (scale, backing, face)
+    }
+
+    private func drawLegends(in bounds: NSRect, travel: CGFloat) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        context.saveGState()
+        if key != .alpha && key != .leftShift && key != .rightShift {
+            context.setShadow(offset: CGSize(width: 0, height: -0.5), blur: 0.6,
+                              color: NSColor.black.withAlphaComponent(0.4).cgColor)
+        }
+        for legend in legends(in: bounds, travel: travel) {
+            // 对齐设备像素，避免小号副标在半像素位置被二次插值。
+            var rect = legend.frame
+            let point = context.convertToDeviceSpace(rect.origin)
+            rect.origin = context.convertToUserSpace(CGPoint(x: point.x.rounded(), y: point.y.rounded()))
+            legend.image?.draw(in: rect)
+        }
+        context.restoreGState()
+    }
+
+    @MainActor
+    struct Legend {
+        // 图版中每个子 SVG 的宽高单位为 0.1 pt。只在首次绘制时拆分，按原始路径缓存。
+        static let images: [String: NSImage] = {
+            let data = Data(PackageResources.KeyLegends_svg)
+            guard let root = try? XMLDocument(data: data).rootElement() else { return [:] }
+            var images = [String: NSImage]()
+            for svg in root.elements(forName: "svg") {
+                guard let name = svg.attribute(forName: "data-label")?.stringValue else { continue }
+                let image = NSImage(data: Data(svg.xmlString.utf8))
+                image?.cacheMode = .never
+                images[name] = image
+            }
+            return images
+        }()
+
+        let name: String
+        let frame: NSRect
+        var image: NSImage? { Self.images[name] }
+
+        static func width(_ name: String) -> CGFloat { (images[name]?.size.width ?? 0) / 10 }
+
+        init(_ name: String, center: NSPoint, scale: CGFloat) {
+            self.name = name
+            let size = Self.images[name]?.size ?? .zero
+            let w = size.width * scale / 10
+            let h = size.height * scale / 10
+            frame = NSRect(x: center.x - w / 2, y: center.y - h / 2, width: w, height: h)
         }
     }
 
@@ -179,23 +227,5 @@ struct CalculatorKeycap {
         path.lineWidth = outlined ? 2 : 1
         (outlined ? NSColor(graphiteRGB: 0x69bdff) : NSColor.black.withAlphaComponent(0.55)).setStroke()
         path.stroke()
-    }
-
-    private func label(_ text: String, center: NSPoint, size: CGFloat, weight: NSFont.Weight = .medium,
-                       color: NSColor, width: CGFloat) {
-        guard width > 0 else { return }
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color,
-            .kern: size > 14 ? 0.25 : 0
-        ]
-        let box = text.size(withAttributes: attrs)
-        guard let context = NSGraphicsContext.current?.cgContext, box.width > 0 else { return }
-        context.saveGState()
-        context.translateBy(x: center.x, y: center.y)
-        context.scaleBy(x: min(1, width / box.width), y: 1)
-        context.setShadow(offset: CGSize(width: 0, height: -0.6), blur: 1,
-                          color: NSColor.black.withAlphaComponent(0.45).cgColor)
-        text.draw(at: NSPoint(x: -box.width / 2, y: -box.height / 2), withAttributes: attrs)
-        context.restoreGState()
     }
 }

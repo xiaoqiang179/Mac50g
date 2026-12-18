@@ -1,6 +1,6 @@
 # 第三方代码、数据与来源矩阵
 
-最后更新：2026-07-29
+最后更新：2026-12-19
 
 本文档记录 Mac50g 当前仓库中可追溯到外部项目的代码、行为、数据和图像来源，供迁移
 审计、发布打包和源码提供检查使用。它描述工程事实，不替代法律意见。对于“参考行为
@@ -57,6 +57,7 @@ Carlier、Christoph Gießelink 及其他贡献者开发，并以 GPL 第 2 版�
 
 | 本地路径 | 来源与方式 | 是否进入应用/DMG | 处理状态 |
 | --- | --- | --- | --- |
+| `Sources/Mac50g/KeyLegends.svg` | `script/draw_key_legends.swift` 使用 Latin Modern Math 1.959 和 Fira Sans 4.301 排版，另绘方向、退格并复用换挡指示灯图形 | 仅 SVG 图例嵌入应用，不打包字体 | 字体来源、署名、GUST Font License 与 SIL OFL 1.1 见 `NOTICE.md` |
 | `Sources/Mac50gHost/Emu48KML.swift` | 参考上游 `KML.C`、`KML.H` 的 token、参数和解释语义，以 Swift 实现 KML 解析与运行时 | 编译进应用 | 按 Emu48 KML 子系统保守纳入 GPL 发布边界；已补来源和 SPDX 标识 |
 | `Sources/Mac50g/Emu48KMLSkinView.swift` | 按 Emu48 KML 的坐标、命中、缩放、按下态和输入语义进行 AppKit 重写；未发现逐字复制 | 编译进应用 | 与 KML 子系统一起记录，AppKit-only 平台实现 |
 | `Sources/HPEmuCore/HPEmuCore.c`、`HPEmuNibble.c`、`HPEmuSaturnField.c`、`include/HPEmuCore.h` | 早期按 Emu48 CPU、ROM/MMU、nibble 与字段行为实现的历史目标；`HPEmuSaturnField.c` 自身明确追溯 `OPCODES.C/H` | 不进入应用或 DMG，仅测试 target 编译 | 源码冻结；只可读取既有对照行为，后续删除或收敛为不重复实现的门面；已补冻结边界、来源和 SPDX 标识 |

@@ -8620,3 +8620,20 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   PrinterPanelTests.swift 核对关机暗灯与开机绿灯。完整 swift test 通过（XCTest 415 项、
   Swift Testing 69 项），swift build 通过，已同步 CodeGraph。更新 dist 调试应用，
   独立目录启动长纸卷预览，LCD 导出确认到达主屏。未强制制造真实内存耗尽。
+
+## 2026-12-19 — 记录 0278 — 默认键帽改用 SVG 图例与 LaTeX 风格数学排版
+
+- 阶段 3 默认键盘外观。新增 script/draw_key_legends.swift 及 KeyLegends.svg，
+  用 Latin Modern Math 绘制斜体变量、幂、根式、上下分式和运算符，Fira Sans 用于
+  数字、功能名和字母。换挡键复用顶部指示灯的轮廓。字体来源记入 NOTICE.md 和
+  THIRD_PARTY_SOURCE_MATRIX.md。连续生成两次，图版 SHA-256 一致。
+- Package.swift 嵌入图版，CalculatorKeycap.swift 按轮廓尺寸缩放、对齐设备像素。
+  按下时保留双色条位置。应用不需要安装字体或 TeX。保留原有键位、辅助功能、
+  回弹与外部 KML 路径，未修改内核及 LCD 字模。
+- CalculatorKeyControl.swift 开放只读键帽供 CalculatorFaceTests.swift 核对。三种尺寸下
+  检查 51 键共 161 处图例的资源覆盖、边界、重叠和按压位移。swift build 和完整
+  swift test 通过（XCTest 415 项、Swift Testing 70 项）。已同步 CodeGraph 和检查差异。
+- 用 AppKit 离屏检查 460 × 820、576 × 1040 的一倍与两倍图，调整上标、根号横线、
+  分数间距和细笔画。临时应用使用独立目录和真实 ROM，经 worker 输入平方根、9、
+  回车，LCD 导出确认 √9 得到 3。已更新 dist 调试应用并核对二进制一致，未重启
+  日常会话。未在实体非 Retina 显示器上复核。
