@@ -523,6 +523,14 @@ struct CalculatorControlServiceTests {
         #expect(object["text"] == .string("7"))
         #expect(object["method"] == .string("glyph"))
         #expect(object["averageConfidence"] == .number(1.0))
+        let screenshot = objectValue(handler.handle(request(method: "read_display")).result ?? .null)
+        #expect(screenshot["elements"] == object["elements"])
+        #expect(object["elements"] == .array([.object([
+            "text": .string("7"), "x": .number(0), "y": .number(16),
+            "width": .number(6), "height": .number(8),
+            "inverted": .bool(false), "selected": .bool(false)
+        ])]))
+        #expect(screenshot["unrecognizedRegions"] == .array([]))
     }
 
     @Test func readDisplayTextFallsBackToStackForUnrecognizedMainInk() {
@@ -551,6 +559,9 @@ struct CalculatorControlServiceTests {
         let object = objectValue(response.result ?? .null)
         #expect(object["available"] == .bool(true))
         #expect(object["method"] == .string("glyph+stack"))
+        #expect(object["stackSummary"] == .string("1: 12.5"))
+        #expect(object["averageConfidence"] != .number(1))
+        #expect(object["unrecognizedRegions"] != .array([]))
         guard case .string(let text)? = object["text"] else {
             Issue.record("text must be a string")
             return

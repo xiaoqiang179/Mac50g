@@ -319,10 +319,24 @@ test("runAgent 视觉模式保留 read_display 截图工具", async () => {
   assert.ok(names.includes("read_display_text"));
 });
 
+const layout = {
+  width: 131, height: 80,
+  elements: [
+    { text: "-32", x: 42, y: 18, width: 18, height: 8, inverted: true, selected: true,
+      selectionBounds: { x: 41, y: 17, width: 19, height: 9 } },
+    { text: "OK", x: 110, y: 73, width: 21, height: 7, inverted: true, selected: false, key: "soft6" },
+  ],
+  unrecognizedRegions: [{ x: 1, y: 33, width: 3, height: 4 }],
+  mainRegionUnrecognizedRatio: 0.04,
+};
+
 class ScreenshotMCP extends FakeMCP {
   override async callTool(name: string, args: Record<string, unknown>): Promise<unknown> {
     if (name === "read_display") {
-      return { available: true, width: 786, height: 480, pngBase64: "AAAA" };
+      return { available: true, ...layout, pngBase64: "AAAA", text: "-32", pixelsBase64: "RAW", textBitmap: "###" };
+    }
+    if (name === "read_display_text") {
+      return { available: true, ...layout, text: "-32" };
     }
     return super.callTool(name, args);
   }
@@ -346,7 +360,22 @@ class CapturingLLM implements LLMProvider {
   }
 }
 
-test("runAgent 视觉模式把 read_display 结果作为图片注入消息", async () => {
+test("文字模型在初始状态和读屏工具中都收到完整布局", async () => {
+  const provider = new CapturingLLM([
+    { kind: "tool_calls", calls: [{ id: "r", name: "read_display_text", arguments: {} }] },
+    { kind: "final", text: "完成" },
+  ]);
+  await runAgent({ provider, mcp: new ScreenshotMCP(), intent: "读出高亮项",
+    options: { settleMs: 0, maxIterations: 4, autoPrepare: true, vision: false } });
+  const initial = provider.messagesSeen[0].find((m) => m.role === "user");
+  assert.ok(initial && initial.role === "user");
+  assert.ok(initial.content.includes(JSON.stringify(layout)));
+  const result = provider.messagesSeen[1].find((m) => m.role === "tool_result");
+  assert.ok(result && typeof result.content === "string");
+  assert.deepEqual(JSON.parse(result.content).elements, layout.elements);
+});
+
+test("视觉模型同时收到截图与同帧布局，不重复注入位图", async () => {
   const mcp = new ScreenshotMCP();
   const provider = new CapturingLLM([
     {
@@ -368,6 +397,7 @@ test("runAgent 视觉模式把 read_display 结果作为图片注入消息", asy
   assert.ok(toolResult && toolResult.role === "tool_result");
   assert.deepEqual(toolResult.content, [
     { type: "image", mediaType: "image/png", data: "AAAA" },
+    { type: "text", text: JSON.stringify({ text: "-32", ...layout }) },
   ]);
 });
 
