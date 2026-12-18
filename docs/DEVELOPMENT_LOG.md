@@ -8637,3 +8637,17 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   分数间距和细笔画。临时应用使用独立目录和真实 ROM，经 worker 输入平方根、9、
   回车，LCD 导出确认 √9 得到 3。已更新 dist 调试应用并核对二进制一致，未重启
   日常会话。未在实体非 Retina 显示器上复核。
+
+## 2026-12-19 — 记录 0279 — 按实物照片校正默认面板的键帽明暗分区
+
+- 阶段 3 默认键盘外观。对照本地 hp50g-front.webp，CalculatorKeycap.swift 将键色与
+  副标条布局分开。F1 到 F6 改为浅银灰，APPS 到倒数键共 20 键改为中灰，除号、
+  其余四则键、数字、小数点、SPC 和 ON 改为近黑。保留 ALPHA、两枚换挡和 ENTER
+  的现有配色。方向盘保留四分区造型，统一绘制银色反光。
+- 调整 script/draw_key_legends.swift 并重新生成 KeyLegends.svg，浅色键面用深色字
+  和箭头。CalculatorFaceTests.swift 在 AppKit 绘制结果上检查三个明暗区间和除号
+  分界。修改前功能键偏暗、数字键偏亮，修改后通过。未修改键位、模拟内核或 KML。
+- swift build 和完整 swift test 通过（XCTest 415 项、Swift Testing 71 项）。已同步
+  CodeGraph。检查 460 × 820、576 × 1040 面板的一倍、两倍图与按下态。隔离应用
+  通过 worker 输入 9 ÷ 3，真实 LCD 导出显示结果为 3。已更新 dist 调试应用并比较
+  二进制一致，未重启用户会话。色调按照片明暗关系调整，未对实物做仪器测色。

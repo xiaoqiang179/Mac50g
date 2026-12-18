@@ -63,6 +63,40 @@ struct CalculatorFaceTests {
         check(0)
     }
 
+    @Test func physicalKeyGroupsHaveDistinctFaceBrightness() throws {
+        _ = NSApplication.shared
+        let panel = HP50gKeyboardPanel(frame: NSRect(x: 0, y: 0, width: 548, height: 598))
+        panel.layoutSubtreeIfNeeded()
+        for control in controls(in: panel) {
+            let cap = control.cap
+            let bounds = control.bounds
+            let bitmap = try #require(control.bitmapImageRepForCachingDisplay(in: bounds))
+            control.cacheDisplay(in: bounds, to: bitmap)
+            // 在主标左侧取样，避开文字、双色条和倒角。圆盘取各扇区靠近圆心处。
+            var sample = NSPoint(x: 12, y: 18)
+            if let tip = cap.direction?.iconCenter(in: bounds) {
+                sample = NSPoint(x: (bounds.midX + tip.x) / 2, y: (bounds.midY + tip.y) / 2)
+            }
+            let x = Int(sample.x * CGFloat(bitmap.pixelsWide) / bounds.width)
+            let y = Int((bounds.height - sample.y) * CGFloat(bitmap.pixelsHigh) / bounds.height)
+            let ink = try #require(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+            let level = Int(ink.greenComponent * 255)
+            let key = control.calculatorKey
+            switch key {
+            case .soft1, .soft2, .soft3, .soft4, .soft5, .soft6, .left, .right, .up, .down:
+                #expect(level > 135, "\(key) = \(level)")
+            case .apps, .mode, .toolbox, .variables, .store, .next,
+                 .history, .evaluate, .quote, .symbolic, .backspace,
+                 .power, .squareRoot, .sine, .cosine, .tangent,
+                 .exponent, .negate, .variable, .reciprocal:
+                #expect((70...125).contains(level), "\(key) = \(level)")
+            case .alpha, .leftShift, .rightShift, .enter: break
+            default:
+                #expect(level < 60, "\(key) = \(level)")
+            }
+        }
+    }
+
     @Test func vectorLegendsFitEveryKeyThroughoutPress() throws {
         _ = NSApplication.shared
         let panel = HP50gKeyboardPanel(frame: .zero)
