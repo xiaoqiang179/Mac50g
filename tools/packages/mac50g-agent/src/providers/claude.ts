@@ -33,6 +33,9 @@ export function toAnthropicMessages(
       return { role: "user", content: message.content };
     }
     if (message.role === "assistant") {
+      if (message.replay?.anthropicContent?.length) {
+        return { role: "assistant", content: message.replay.anthropicContent };
+      }
       if (message.toolCalls.length === 0) {
         return { role: "assistant", content: message.content };
       }
@@ -99,7 +102,7 @@ export class ClaudeProvider implements LLMProvider {
       : { type: "disabled" as const };
     const stream = this.client.messages.stream({
       model: this.model,
-      max_tokens: params.thinking ? 4096 : 1024,
+      max_tokens: params.thinking ? 8192 : 4096,
       system: params.system,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       messages: toAnthropicMessages(params.messages) as any,
@@ -118,6 +121,9 @@ export class ClaudeProvider implements LLMProvider {
     });
 
     const finalMessage = await stream.finalMessage();
+    if (finalMessage.stop_reason === "max_tokens") {
+      throw new Error("模型输出被 max_tokens 截断，本轮没有完整的工具调用或答复");
+    }
     const content = finalMessage.content as unknown as ContentBlock[];
 
     const toolUses = content.filter((block) => block.type === "tool_use");
@@ -129,6 +135,7 @@ export class ClaudeProvider implements LLMProvider {
           name: block.name ?? "",
           arguments: (block.input ?? {}) as Record<string, unknown>,
         })),
+        replay: { anthropicContent: JSON.parse(JSON.stringify(content)) as unknown[] },
       };
     }
 

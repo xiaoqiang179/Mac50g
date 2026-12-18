@@ -3,6 +3,7 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { isAbortError, RunStopped } from './abort.js';
+import { boundTranscript } from './history.js';
 import { runAssistant } from './assistant.js';
 import { DEFAULT_TIMEOUT_MS } from './limits.js';
 import type { MCPToolHandle } from './mcp-client.js';
@@ -141,6 +142,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         baseURL?: string;
         thinking?: boolean;
         vision?: boolean;
+        history?: unknown;
       };
       try {
         body = JSON.parse(await readBody(req)) as typeof body;
@@ -207,6 +209,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
             return mcp;
           },
           intent: body.intent,
+          history: boundTranscript(body.history),
           signal: run.signal,
           options: {
             settleMs: options.settleMs,

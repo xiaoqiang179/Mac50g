@@ -43,6 +43,9 @@ export function toOpenAIMessages(
       return {
         role: "assistant",
         content: message.content || null,
+        ...(message.replay?.reasoningContent !== undefined
+          ? { reasoning_content: message.replay.reasoningContent }
+          : {}),
         tool_calls: message.toolCalls.map((call) => ({
           id: call.id,
           type: "function",
@@ -128,6 +131,7 @@ export class OpenAIProvider implements LLMProvider {
       params.signal ? { signal: params.signal } : undefined,
     )) as unknown as AsyncIterable<{
       choices?: Array<{
+        finish_reason?: string | null;
         delta?: {
           content?: string | null;
           reasoning_content?: string;
@@ -141,16 +145,21 @@ export class OpenAIProvider implements LLMProvider {
     }>;
 
     let text = "";
+    let reasoning = "";
+    let finishReason: string | null | undefined;
     const toolCalls = new Map<number, PendingToolCall>();
 
     for await (const chunk of stream) {
-      const delta = chunk.choices?.[0]?.delta;
+      const choice = chunk.choices?.[0];
+      if (choice?.finish_reason) finishReason = choice.finish_reason;
+      const delta = choice?.delta;
       if (!delta) continue;
 
       // DeepSeek 等 OpenAI 兼容推理模型会随流返回 reasoning_content（思考过程）。
-      const reasoning = (delta as unknown as { reasoning_content?: string }).reasoning_content;
-      if (reasoning) {
-        params.callbacks?.onReasoningDelta?.(reasoning);
+      const reasoningDelta = (delta as unknown as { reasoning_content?: string }).reasoning_content;
+      if (reasoningDelta) {
+        reasoning += reasoningDelta;
+        params.callbacks?.onReasoningDelta?.(reasoningDelta);
       }
       if (delta.content) {
         text += delta.content;
@@ -166,13 +175,22 @@ export class OpenAIProvider implements LLMProvider {
       }
     }
 
+    if (finishReason === "length") {
+      throw new Error("模型输出被长度限制截断，本轮没有完整的工具调用或答复");
+    }
     if (toolCalls.size > 0) {
       const calls: ToolCall[] = [...toolCalls.values()].map((call) => ({
         id: call.id,
         name: call.name,
         arguments: parseArguments(call.arguments),
       }));
-      return { kind: "tool_calls", calls };
+      return {
+        kind: "tool_calls",
+        calls,
+        ...((params.thinking || reasoning)
+          ? { replay: { reasoningContent: reasoning } }
+          : {}),
+      };
     }
     return { kind: "final", text };
   }

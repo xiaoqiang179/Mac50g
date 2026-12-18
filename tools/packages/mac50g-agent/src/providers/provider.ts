@@ -6,8 +6,14 @@ export interface ToolCall {
   arguments: Record<string, unknown>;
 }
 
+/** 下一轮必须原样带回的供应商字段。界面展示用的增量不放这里。 */
+export interface AssistantReplay {
+  anthropicContent?: unknown[];
+  reasoningContent?: string;
+}
+
 export type LLMResponse =
-  | { kind: "tool_calls"; calls: ToolCall[] }
+  | { kind: "tool_calls"; calls: ToolCall[]; replay?: AssistantReplay }
   | { kind: "final"; text: string };
 
 // 工具返回内容的组成块：普通文本或一张图片（base64 数据，不含 data: 前缀）。
@@ -18,7 +24,7 @@ export type ContentPart =
 
 export type ConversationMessage =
   | { role: "user"; content: string }
-  | { role: "assistant"; content: string; toolCalls: ToolCall[] }
+  | { role: "assistant"; content: string; toolCalls: ToolCall[]; replay?: AssistantReplay }
   | {
       role: "tool_result";
       toolCallId: string;

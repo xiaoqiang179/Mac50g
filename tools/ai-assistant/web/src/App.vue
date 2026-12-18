@@ -246,6 +246,10 @@ async function onSubmit(message: PromptInputMessage): Promise<void> {
 
   const payload: RunPayload = {
     intent,
+    history: messages.value
+      .slice(0, -2)
+      .filter(message => message.text.trim())
+      .map(message => ({ role: message.role, content: message.text.trim() })),
     provider: provider.value,
     apiKey: apiKey.value.trim(),
     model: model.value.trim() || undefined,
