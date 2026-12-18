@@ -89,7 +89,9 @@ func words(_ list: String, _ size: CGFloat, _ color: String = white, font: CTFon
     }
 }
 
-words("F1 F2 F3 F4 F5 F6", 22)
+// 浅银灰软键和方向盘使用深色印字，保留换挡蓝和字母绿的区分。
+let charcoal = "1c1c21", darkBlue = "123f70"
+words("F1 F2 F3 F4 F5 F6", 22, charcoal)
 words("APPS MODE TOOL VAR STO▶ NXT HIST EVAL SYMB SIN COS TAN EEX SPC ENTER", 19)
 words("ON", 21)
 words("ALPHA", 18, "102c20")
@@ -97,15 +99,16 @@ words("0 1 2 3 4 5 6 7 8 9", 28)
 words(".", 31)
 words("'", 24)
 for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" {
-    label("alpha-\(letter)", "9ce7ac", outline(String(letter), semibold, 13))
+    label("alpha-\(letter)", letter <= "F" ? "174825" : "9ce7ac", outline(String(letter), semibold, 13))
 }
-words("WIN GRAPH 2D/3D TBLSET TABLE FILES CUSTOM UPDIR RCL PREV CMD PRG MTRW MTH DEL ASIN ACOS ATAN ABS S.SLV EXP&LN FINANCE CALC MATRICES CONVERT ARITH DEF # CONT ANS", 12.5, blue, font: medium)
+words("WIN GRAPH 2D/3D TBLSET TABLE", 12.5, darkBlue, font: medium)
+words("FILES CUSTOM UPDIR RCL PREV CMD PRG MTRW MTH DEL ASIN ACOS ATAN ABS S.SLV EXP&LN FINANCE CALC MATRICES CONVERT ARITH DEF # CONT ANS", 12.5, blue, font: medium)
 words("BEGIN END COPY CUT PASTE UNDO CHARS EQW CAT CLEAR LN LOG ARG NUM.SLV TRIG TIME ALG STAT UNITS CMPLX LIB BASE OFF", 12.5, orange, font: medium)
 words("USER", 12.5, "14519e")
 words("ENTRY", 12.5, "92331e")
 
 // Latin Modern 的细笔画在小键帽上补偿字重，保留斜体变量和直立数字。
-label("Y=", blue, outline("𝒀=", math, 12.5), stroke: 0.35)
+label("Y=", darkBlue, outline("𝒀=", math, 12.5), stroke: 0.45)
 for sign in ["+", "−", "×", "÷"] {
     label(sign, white, outline(sign, math, sign == "×" ? 26 : 23), stroke: 1.45)
 }
@@ -171,7 +174,7 @@ root("√X", "𝑿", 20, white, indexed: false)
 root("ˣ√Y", "𝒚", 12, orange, indexed: true)
 
 for (index, arrow) in ["▲", "▶", "▼", "◀"].enumerated() {
-    add(arrow, white, 160, 160, """
+    add(arrow, charcoal, 160, 160, """
     <path transform="rotate(\(90 * index) 320 320)" d="M270 76Q320 -8 370 76L613 510Q655 595 560 595H80Q-15 595 27 510Z"/>
     """)
 }

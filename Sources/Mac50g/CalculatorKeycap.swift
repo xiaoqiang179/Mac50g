@@ -54,13 +54,25 @@ struct CalculatorKeycap {
         }
     }
 
-    private var tones: [Int] {
+    // 键面颜色独立于副标条布局。实物在倒数键与除号之间从中灰过渡到黑色。
+    private var palette: (tones: [Int], darkInk: Bool) {
         switch key {
-        case .alpha: [0x9cdcb0, 0x86cfa3, 0x77b991]
-        case .leftShift: [0x96c5ff, 0x80b3f8, 0x70a1e2]
-        case .rightShift: [0xffb095, 0xf6977f, 0xdf826b]
-        case .enter: [0x689be9, 0x5185d9, 0x416fbc]
-        default: hasLegendStrip ? [0x78787a, 0x616163, 0x707073] : [0x38383a, 0x2e2e30, 0x3a3a3c]
+        case .soft1, .soft2, .soft3, .soft4, .soft5, .soft6:
+            ([0xd4d3d1, 0xb9b8b8, 0xaaa8aa, 0x969598], true)
+        case .up, .down, .left, .right:
+            ([0x99999e, 0xe7e7e8, 0xbdbdc0, 0x9b9b9f, 0xbcb9b8, 0x838387], true)
+        case .apps, .mode, .toolbox, .variables, .store, .next,
+             .history, .evaluate, .quote, .symbolic, .backspace,
+             .power, .squareRoot, .sine, .cosine, .tangent,
+             .exponent, .negate, .variable, .reciprocal:
+            ([0x696b6f, 0x4b4c50, 0x5c5d61, 0x505155], false)
+        case .zero, .one, .two, .three, .four, .five, .six, .seven, .eight, .nine,
+             .decimal, .space, .on, .multiply, .divide, .subtract, .add:
+            ([0x353639, 0x222326, 0x1c1c1e], false)
+        case .alpha: ([0x9cdcb0, 0x86cfa3, 0x77b991], true)
+        case .leftShift: ([0x96c5ff, 0x80b3f8, 0x70a1e2], true)
+        case .rightShift: ([0xffb095, 0xf6977f, 0xdf826b], true)
+        case .enter: ([0x689be9, 0x5185d9, 0x416fbc], false)
         }
     }
 
@@ -77,7 +89,7 @@ struct CalculatorKeycap {
                            startAngle: angle - 44.4, endAngle: angle + 44.4)
             path.close()
             path.lineJoinStyle = .round
-            shade(path, pressed: pressed, hover: hover, outlined: outlined)
+            shade(path, pressed: pressed, hover: hover, outlined: outlined, pad: bounds)
             drawLegends(in: bounds, travel: travel)
             return
         }
@@ -155,7 +167,7 @@ struct CalculatorKeycap {
     private func drawLegends(in bounds: NSRect, travel: CGFloat) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         context.saveGState()
-        if key != .alpha && key != .leftShift && key != .rightShift {
+        if !palette.darkInk {
             context.setShadow(offset: CGSize(width: 0, height: -0.5), blur: 0.6,
                               color: NSColor.black.withAlphaComponent(0.4).cgColor)
         }
@@ -200,15 +212,20 @@ struct CalculatorKeycap {
         }
     }
 
-    private func shade(_ path: NSBezierPath, pressed: Bool, hover: Bool, outlined: Bool) {
-        let colors = tones.map(NSColor.init(graphiteRGB:))
-        NSGradient(colors: colors)?.draw(in: path, angle: -90)
+    private func shade(_ path: NSBezierPath, pressed: Bool, hover: Bool, outlined: Bool, pad: NSRect? = nil) {
+        let gradient = NSGradient(colors: palette.tones.map(NSColor.init(graphiteRGB:)))
+        NSGraphicsContext.saveGraphicsState()
+        path.addClip()
+        // 四个扇区共用整个圆盘的金属反光，按压和悬停仍只改变单个扇区。
+        if let pad {
+            gradient?.draw(in: pad, angle: -65)
+        } else {
+            gradient?.draw(in: path.bounds, angle: -90)
+        }
         if pressed || hover {
             (pressed ? NSColor.black : NSColor.white).withAlphaComponent(pressed ? 0.23 : 0.08).setFill()
             path.fill()
         }
-        NSGraphicsContext.saveGraphicsState()
-        path.addClip()
         path.lineWidth = 2
         NSColor.white.withAlphaComponent(pressed ? 0.04 : 0.15).setStroke()
         path.stroke()
