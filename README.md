@@ -1,93 +1,125 @@
-# Mac50g
+<h1 align="center">Mac50g</h1>
+<p align="center"><strong>HP 50g graphing calculator emulator for macOS</strong></p>
+<p align="center">
+  English · <a href="README_ZH.md">简体中文</a>
+</p>
+<p align="center">
+  <a href="https://github.com/xiaoqiang179/Mac50g/releases">Releases</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#keyboard-and-skins">Keyboard and skins</a> ·
+  <a href="#development">Development</a> ·
+  <a href="COPYING">GPL-2.0-or-later</a>
+</p>
 
-[English](README_EN.md)
+Mac50g runs the HP 50g ROM in a native AppKit interface on **macOS 13 or later**.
+Work in algebraic or RPN mode, plot functions, and inspect printed output alongside
+the calculator. You can use the calculator offline without an AI account.
 
-Mac50g 是一个原生 macOS AppKit 模拟器项目，目标是支持 HP 48/49/50
-系列计算器，并完整复刻 Emu48+ 的功能。开发从兼容 HP 50g 的 Emu48+
-执行模型开始，按可测试的小功能逐步推进。
+![Mac50g with a sine plot on the HP 82240B paper roll, the HP 50g calculator, and the AI assistant](docs/images/mac50g-ai-assistant.jpg)
 
-应用界面严格使用 AppKit，不采用 SwiftUI。
+*The current development build. The printer shows a sample paper roll. The LCD shows two calculations performed by the HP 50g ROM.*
 
-![Mac50g 运行截图：AI 助手、显示正弦曲线的 HP 50g 和 HP 82240B 打印机](docs/images/mac50g-ai-assistant.jpg)
+## Quick start
 
-## 当前功能
+1. Open Mac50g and choose **File → Open ROM…** (⌘O). Supply your own HP 50g ROM.
+   The project does not distribute calculator firmware.
+2. Once the calculator is ready, check the top line of the LCD. The examples below
+   use **ALG** mode and **RAD** angle units.
+3. Press the keys in order. To enter π, press the blue left Shift key, then **SPC**.
 
-主窗口左侧是打印机，右侧是 AI 助手。点击工具栏两端的按钮分别收放，拖动分隔线调宽。
-点击面板右上角的弹出按钮可在独立窗口使用，点击独立窗口的 `Dock` 可重新停靠。
-应用会记住布局。屏幕空间不足以容纳三栏时，新打开的工具会独立显示。
+| Calculation | Keys on the calculator | Result |
+| --- | --- | ---: |
+| 2¹⁰ | `2` → `Yˣ` → `1` → `0` → `ENTER` | 1024 |
+| sin(π/2) | `SIN` → `Left Shift` → `SPC` → `÷` → `2` → `ENTER` | 1 |
 
-- **AI 计算助手**。载入 HP 50g ROM 后，从 `View → Show AI Assistant`（`⌘⇧A`）打开，
-  点击输入框下方的齿轮，在设置中选择 DeepSeek、OpenAI 或 Claude，填写 API Key 并选择模型。试试输入
-  “绘制正弦曲线”。助手通过按键操作 HP 50g，由 ROM 执行计算，并读回屏幕和 RPL 栈供你核对。
-  使用支持图像输入的模型时，可开启“截图”，让助手读取 LCD 图像。
-  收起面板会保留本次会话和草稿，仍可从 `View → Stop AI Task` 停止正在执行的任务。
-  [AI 助手使用说明](tools/ai-assistant/README.md)
-- **HP 82240B 打印机**。从 `View → Show HP 82240B Printer`（`⌘⇧P`）打开，查看 HP 50g 的
-  打印输出，可在纸带和文本视图之间切换。每次打印换行或按下“进纸”，纸带向上走一行。
-  关闭“自动滚动”可回看长纸卷。底栏可打印、导出 PNG、PDF 或原始数据，也可共享纸带图像。
-  从 `File` 菜单可导入原始数据。点击切纸口或“清除”并确认后，纸带和原始数据会一起清除，
-  无法撤销。如需保留请先导出。打开 macOS 的“减少动态效果”会跳过走纸和撕纸动画。
-- **自定义键盘快捷键**。在 `Mac50g → Preferences… → Keyboard`（`⌘,` 打开设置）选择
-  `Custom`，为 HP 50g 的 51 个按键录制一个或多个快捷键。默认界面和 KML 皮肤共用这套配置。
-  [快捷键使用说明](docs/KEYBOARD_SHORTCUTS.md)
-- **目录型 SD 卡**。通过 `File → New SD Card Folder…` 新建，或通过
-  `File → Insert SD Card Folder…` 将现有 Mac 文件夹挂载到 HP 50g 的 Port 3，
-  用 `File → Eject SD Card` 弹出。
-- **MCP 接入**。外部 MCP 客户端可通过 `mac50g-mcp` 连接正在运行的 Mac50g，发送按键并读取
-  计算器屏幕和栈。[MCP 构建和接入说明](tools/packages/mac50g-mcp/README.md)
+### Build from source
 
-## 开发入口
+For the interface shown above, build the current branch with a Swift 6 toolchain,
+Node.js 20 or later, and pnpm. Save your work first. The launch script closes any
+running Mac50g process.
 
-- 项目计划：[`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md)
-- 项目规约：[`docs/PROJECT_CONVENTIONS.md`](docs/PROJECT_CONVENTIONS.md)
-- Emu48 功能迁移盘点：[`docs/EMU48_MIGRATION_AUDIT.md`](docs/EMU48_MIGRATION_AUDIT.md)
-- HP82240B 内置打印机方案：[`docs/HP82240B_INTEGRATION_PLAN.md`](docs/HP82240B_INTEGRATION_PLAN.md)
-- 强制变更日志：[`docs/DEVELOPMENT_LOG.md`](docs/DEVELOPMENT_LOG.md)
-- 构建并启动：准备 Node.js 和 pnpm，先执行 `pnpm --dir tools install`，
-  再执行 `./script/build_and_run.sh`。
-- 生成 Release DMG：`./script/package_dmg.sh 0.1.0`
-- 发布签名与公证说明：[`docs/RELEASING.md`](docs/RELEASING.md)
-- 运行测试：`swift test`
-- 同步代码索引：`codegraph sync .`
-
-## Saturn 寄存器查看器
-
-应用运行后可使用“窗口 → Saturn Registers”（`⌘⇧R`）打开只读实时窗口。窗口按
-Emu48 调试器口径展示 A～D、R0～R4、D0/D1、P、PC、OUT、IN、ST、CY、Mode 和
-HST 四个状态位共 22 项，并另外展示 8 槽返回栈与栈顶位置。数据沿应用现有状态通道
-以 20 Hz 更新，发生变化的值显示为橙色；窗口不会暂停模拟器，也不直接访问内核全局
-状态。窗口顶部的绿色 `Beeper active` 指示器同时跟踪 OUT 方波边沿和 `BEEP2` 显式
-音调，短促蜂鸣会至少保持 120 ms，便于肉眼观察。
-
-## Emu48 KML 皮肤
-
-| 默认皮肤 | Calypso KML 皮肤 |
-|:---:|:---:|
-| ![默认皮肤](docs/images/default_skin.jpg) | ![Calypso 皮肤](docs/images/calypso2k-de-50g-skin.jpg) |
-
-应用已支持 Emu48 的 KML 皮肤包。使用菜单”文件 → 打开 Emu48 KML 皮肤…”
-（`⌘⇧O`）选择主 `.kml` 文件；也可以从命令行启动：
-
-```text
-Mac50g --kml /path/to/skin.kml
+```sh
+git clone https://github.com/xiaoqiang179/Mac50g.git
+cd Mac50g
+pnpm --dir tools install
+./script/build_and_run.sh
 ```
 
-KML 引用的 ROM、位图、补丁和 `.kmi` include 文件应保留原皮肤包中的相对目录
-关系。解析器兼容 Emu48 的大小写敏感 token、Windows-1252 文本、Locale、Include、
-按钮脚本、Scancode、LCD、annunciator、透明色和缩放规则。当前模拟器执行内核仍只
-支持 HP 50g 的 `Q` 机型，因此其他机型的 KML 可以解析，但应用会拒绝运行。
+The script builds the tools and launches `dist/Mac50g.app`.
 
-## 确定性按键与 LCD dump
+## Workspace
 
-调试计算器行为时，可以通过命令行把按键送入与 AppKit 键盘相同的 worker mailbox，
-并从最近一次内核发布的 LCD 快照生成文本或 PBM，不需要先靠坐标点击或截图猜测：
+Use the toolbar to show the printer on the left and the assistant on the right.
+Drag a divider to resize a panel, or detach it and choose **Dock** to bring it back.
+Mac50g remembers the layout and opens a separate window when space is limited.
 
-```text
-Mac50g --rom /path/to/rom.bin \
+| Tool | Shortcut | What you can do |
+| --- | --- | --- |
+| HP 82240B printer | ⌘⇧P | Read the paper roll or text, feed paper, and print or export output. |
+| AI assistant | ⌘⇧A | Ask the assistant to operate the calculator and check the LCD and RPL stack. |
+| Saturn registers | ⌘⇧R | Watch registers, flags, the return stack, and beeper activity while the CPU runs. |
+| Keyboard preferences | ⌘, | Choose **Keyboard → Custom** to assign shortcuts to any of the 51 keys. |
+
+**Printer.** Import a saved stream with **File → Open Printer Data…**. Export PNG,
+PDF, or raw data before clearing the roll. Confirming a tear at the cutter also
+deletes the underlying data. Turn off auto-scroll to inspect earlier lines.
+The macOS Reduce Motion setting disables feed and tear animations.
+
+**Optional AI assistant.** Choose DeepSeek, OpenAI, or Claude in the assistant
+settings, then enter an API key and select a model. Try asking it to plot a sine
+curve. Models with image input can also receive LCD screenshots. Hiding the panel
+keeps the session and draft. Use **View → Stop AI Task** to cancel a task.
+The assistant needs Node.js, and manual search uses Python.
+[Assistant guide](tools/ai-assistant/README.md)
+
+**MCP integration.** Connect an external client to the running app through
+[`mac50g-mcp`](tools/packages/mac50g-mcp/README.md) to send keys, read the LCD
+and stack, or inspect printer output.
+
+**SD card.** Choose **File → New SD Card Folder…** or **Insert SD Card Folder…**
+to mount a Mac folder as Port 3. Use **Eject SD Card** to disconnect it.
+
+## Keyboard and skins
+
+The default face uses scalable SVG legends, Latin Modern Math for formulas, and
+Fira Sans for numbers and labels. Custom shortcuts work across both interfaces.
+[Keyboard shortcut guide](docs/KEYBOARD_SHORTCUTS.md)
+
+| Native AppKit keyboard | Calypso 2K by Carl Reinke |
+| :---: | :---: |
+| <img src="docs/images/default_skin.jpg" width="380" alt="Native HP 50g keyboard with silver function keys and typeset math symbols"> | <img src="docs/images/calypso2k-de-50g-skin.jpg" width="380" alt="Calypso 2K KML skin showing the same two calculations"> |
+
+Open **File → Open Emu48 KML Skin…** (⌘⇧O) and select the main `.kml` file.
+Keep its ROM, bitmaps, patches, and `.kmi` includes in their original relative
+locations. From the repository root, you can also run
+`dist/Mac50g.app/Contents/MacOS/Mac50g --kml /path/to/skin.kml`.
+
+The KML parser supports Windows-1252 text, case-sensitive tokens, locale and
+include directives, button scripts, scancodes, LCD indicators, transparency, and scaling.
+The emulator currently runs **HP 50g (Q)** firmware. It can parse KML files for
+other models, but cannot run them yet. Broader HP 48/49/50 support and Emu48+
+compatibility are [project goals](docs/PROJECT_PLAN.md).
+
+## Development
+
+Run `swift test` for the native targets and `pnpm --dir tools test` for the tools.
+See the [migration audit](docs/EMU48_MIGRATION_AUDIT.md),
+[printer design](docs/HP82240B_INTEGRATION_PLAN.md), and
+[development log](docs/DEVELOPMENT_LOG.md) for implementation details.
+The engineering notes are in Chinese.
+
+<details>
+<summary>Replay calculator keys and capture the LCD and printer</summary>
+
+The CLI feeds the same worker queue as the AppKit keyboard. This example saves
+the display and printer output from a debug session. The ROM may display a
+first-run prompt, so check the captured LCD before interpreting the result.
+
+```sh
+dist/Mac50g.app/Contents/MacOS/Mac50g --rom /path/to/rom.bin \
   --debug-wait-ms 1500 \
   --debug-key on --debug-key one --debug-key enter \
-  --debug-settle-ms 500 \
-  --debug-timeout-ms 15000 \
+  --debug-settle-ms 500 --debug-timeout-ms 15000 \
   --debug-dump-lcd /tmp/mac50g-lcd.txt \
   --debug-dump-lcd /tmp/mac50g-lcd.pbm \
   --debug-dump-printer /tmp/mac50g-printer.bin \
@@ -95,37 +127,45 @@ Mac50g --rom /path/to/rom.bin \
   --debug-exit
 ```
 
-`--debug-key` 可重复，名称使用 `HP50gKey` case（例如 `leftShift`，也接受
-`left-shift`）；worker 会依次完成每次至少 60 ms 的按下与释放，连续相同按键不会合并。
-`--debug-dump-lcd` 可重复，`.pbm` 输出可直接查看的 PBM，`.txt` 输出包含宽高、
-display-on、对比度、annunciator 位、发布序号和 `#`/`.` 像素行；其他扩展名会报错。
-启动和最后一次释放后的静置时间分别由 `--debug-wait-ms`、`--debug-settle-ms` 控制，
-总超时由 `--debug-timeout-ms` 控制，范围均为 0～60000 ms。工具等待静置截止点后新发布
-的 LCD 帧，再让所有 dump 使用同一快照。普通调试会话不恢复或保存正式状态且禁用音频；
-`--debug-use-state` 可显式恢复并保存正式机器状态，便于把多次确定性 CLI 操作串成同一
-真实 ROM 会话。`--debug-clear-printer` 会在按键前清空活动纸卷；
-`--debug-dump-printer` 可重复，支持兼容原始流 `.bin`/`.raw`、1:1 灰度 `.png`
-和分页 `.pdf`。显式指定 `--debug-reset-memory` 时也会启用正式状态存储；它会删除当前
-ROM 的正式机器快照、清空内存并重新装载 ROM。调试器会再次等待
-`--debug-wait-ms` 及其后的新 LCD 帧，才开始执行 `--debug-key`，避免按键早于 ROM
-恢复提示。应用 File 菜单中的
-`Reset Calculator Memory…` 调用同一重置路径，并在执行前显示不可撤销确认。
-dump 本身不暂停或改写 CPU、MMU、IO、Timer 与显示状态。
+- Repeat `--debug-key` with [HP50gKey](Sources/Mac50gHost/HP50gKey.swift) names.
+  Both `leftShift` and `left-shift` work. Each press lasts at least 60 ms and is
+  released separately, even for repeated keys.
+- Wait, settle, and timeout values accept 0–60000 ms. The worker waits for a new
+  frame after settling. All LCD captures use that same snapshot without pausing
+  the CPU. A `.pbm` stores pixels, while a `.txt` also records display state,
+  contrast, indicators, and the frame sequence.
+- Printer exports support raw `.bin` or `.raw`, grayscale `.png`, and paginated
+  `.pdf`. Use `--debug-clear-printer` to clear the roll before sending keys.
+- Debug sessions disable audio and normally leave saved state alone.
+  `--debug-use-state` restores and saves the regular session.
+  **`--debug-reset-memory` deletes the saved snapshot for this ROM** and reloads
+  it with cleared memory. The app asks for confirmation under
+  **File → Reset Calculator Memory…**.
 
-`emu48/` 下的 Emu48 源码、ROM 和工具只作为本地参考输入。macOS target
-不会直接编译这些 Windows 源文件，整个目录均由 Git 忽略且不进入发布制品。
+</details>
 
-## Git 提交规范
+<details>
+<summary>Inspect the CPU, contribute, or package a release</summary>
 
-项目使用规约式提交，格式为：
+**Window → Saturn Registers** samples 22 values and the eight-entry return stack
+at 20 Hz. Changes appear in orange. The green beeper indicator stays on for at
+least 120 ms so short tones remain visible.
 
-```text
-<类型>(<可选范围>): <简短中文说明>
-```
+Follow the [project conventions](docs/PROJECT_CONVENTIONS.md). Keep each change
+independently testable and include its tests and development log entry in one
+commit. Use a short Chinese commit subject, for example
+`fix(keyboard): 校正键帽明暗分区`. In an indexed checkout, start with
+`codegraph explore` or `codegraph node` and run `codegraph sync .` after source edits.
 
-常用类型：`feat`、`fix`、`test`、`refactor`、`docs`、`build`、`chore`。
-每完成一个可独立验证的小功能立即提交；测试和对应变更日志应与该功能放在
-同一提交中，禁止把多个无关功能合并成大型提交。
+From a clean working tree, run `./script/package_dmg.sh <version>` to build a DMG
+and matching source archive. See the [release guide](docs/RELEASING.md) for
+signing and notarization.
 
-仓库已经启用 CodeGraph。理解或定位代码时应优先使用 `codegraph explore` 和
-`codegraph node`；源码修改后使用 `codegraph sync .` 增量更新本地索引。
+</details>
+
+## License
+
+Mac50g uses the Emu48+ execution model and is distributed under
+[GPL-2.0-or-later](COPYING). See the [third-party notices](NOTICE.md) for code,
+fonts, and skin credits. Local reference files under `emu48/` stay outside Git
+and the release packages.

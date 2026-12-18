@@ -8651,3 +8651,14 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   CodeGraph。检查 460 × 820、576 × 1040 面板的一倍、两倍图与按下态。隔离应用
   通过 worker 输入 9 ÷ 3，真实 LCD 导出显示结果为 3。已更新 dist 调试应用并比较
   二进制一致，未重启用户会话。色调按照片明暗关系调整，未对实物做仪器测色。
+
+## 2026-12-19 — 记录 0280 — 默认展示英文 README 并更新三张界面图
+
+- 按用户要求将英文版合并到 README.md，中文入口移至 README_ZH.md，移除独立的
+  README_EN.md。两版同步整理上手示例、构建要求、工作区、皮肤与开发说明。
+- 更新 docs/images 下的 mac50g-ai-assistant.jpg、default_skin.jpg 和
+  calypso2k-de-50g-skin.jpg。使用 bd68c21 的 AppKit 视图离屏渲染。三栏图左侧回放
+  正弦曲线样例纸卷，右侧嵌入隔离的本地助手初始页快照，未请求模型。计算器与
+  两张皮肤对比图使用同一份真实 ROM 的 LCD 导出，核对 2¹⁰ 得 1024、sin(π/2) 得 1。
+- 用 Markdown 渲染检查两版的语言切换、页内导航、相对链接、表格和图片，人工查看
+  三张图并检查 Git 差异。仅修改 README、配图和本条记录，未改程序，未发布到远端。
