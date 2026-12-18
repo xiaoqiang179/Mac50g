@@ -1,4 +1,4 @@
-import { isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from './abort.js'
+import { abortable, isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from './abort.js'
 import type { ManualSearchResult } from './assistant.js'
 import { prepareCalculator, userAskedToClearStack, type PreparedCalculatorState } from './calculator-state.js'
 import { errorRecord, type ConversationLog } from './conversation-log.js'
@@ -128,7 +128,7 @@ async function runAgentLoop(
   };
 
   onEvent?.({ type: 'status', message: '正在连接计算器控制接口…' });
-  const tools: MCPToolInfo[] = await params.mcp.listTools();
+  const tools: MCPToolInfo[] = await abortable(params.mcp.listTools(signal), signal);
   const llmTools = [...filterLLMTools(tools, options.vision)];
 
   if (params.lookupManual) {

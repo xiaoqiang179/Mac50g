@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { bindTimeoutSignal, isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from './abort.js';
+import { abortable, bindTimeoutSignal, isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from './abort.js';
 import { runAgent, type AgentParams, type AgentResult } from './agent.js';
 import { CalculatorSession } from './calculator-session.js';
 import { boundTranscript, routeUserContent, transcriptMessages } from './history.js';
@@ -30,7 +30,7 @@ export interface ManualSearchResult {
 }
 
 type AssistantParams = Omit<AgentParams, 'mcp'> & {
-  openCalculator: () => Promise<MCPToolHandle>;
+  openCalculator: (signal?: AbortSignal) => Promise<MCPToolHandle>;
   lookupManual?: (query: string) => Promise<ManualSearchResult>;
 };
 
@@ -158,7 +158,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       durationMs: Date.now() - routeStartedAt,
     });
     if (routeDecision === 'calculator') {
-      const mcp = await params.openCalculator();
+      const mcp = await abortable(params.openCalculator(signal), signal);
       calculator = mcp;
       session = new CalculatorSession(mcp);
       await session.lock(lockTtlMs(timeoutMs), signal);

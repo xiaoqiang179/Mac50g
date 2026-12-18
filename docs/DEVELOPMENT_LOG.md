@@ -8163,3 +8163,31 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   `pnpm --dir tools --filter @mac50g/web typecheck` 通过。
 - 新增负数/千分位/紧邻标点解析、非数值不回喂、final replay 与历史 reasoning 回放
   的断言。
+
+## 2026-12-19 — 记录 0254 — 让连接与工具发现阶段响应取消
+
+目的：
+
+- Stop/墙钟超时覆盖不到 `openCalculator()`（真实路径是 MCP `connect`）和
+  `listTools()`；连接或握手卡住时任务不结束，网页单飞锁会一直占用。
+
+文件：
+
+- `tools/packages/mac50g-agent/src/abort.ts`
+- `tools/packages/mac50g-agent/src/mcp-client.ts`
+- `tools/packages/mac50g-agent/src/assistant.ts`、`agent.ts`、`web.ts`、`index.ts`
+- `tools/packages/mac50g-agent/test/run-control.test.ts`
+
+行为：
+
+- 新增 `abortable`：对不感知 signal 的 Promise 用同一取消原因拒绝等待。
+  `MCPToolHandle.listTools(signal)`、`Mac50gMCPClient.connect(signal)` 和
+  `openCalculator(signal)` 全链传递 signal；SDK 的 `connect`/`listTools` 请求也带
+  `{ signal }`。
+- 即使注入的 `openCalculator`/`listTools` 忽略 signal 或永远不结算，墙钟超时也会
+  立即结束等待并走原有清理（先解锁再结束任务）。
+
+验证：
+
+- 新增 `openCalculator` 挂起和 `listTools` 挂起两个 30ms 超时用例；后者同时断言
+  `unlock_input` 被调用。agent 测试通过。

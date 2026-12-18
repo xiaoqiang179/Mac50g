@@ -244,8 +244,8 @@ async function main(): Promise<void> {
     });
     const result = await runAssistant({
       provider,
-      openCalculator: async () => {
-        await mcp.connect();
+      openCalculator: async (signal) => {
+        await mcp.connect(signal);
         return mcp;
       },
       intent: opts.prompt,

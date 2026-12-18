@@ -30,7 +30,7 @@ export interface WebServerOptions {
   timeoutMs?: number;
   /** 测试注入，避免真实模型和计算器。 */
   createProvider?: typeof createProvider;
-  createMCPClient?: () => MCPToolHandle & { connect?: () => Promise<void> };
+  createMCPClient?: () => MCPToolHandle & { connect?: (signal?: AbortSignal) => Promise<void> };
 }
 
 class RunGate {
@@ -204,8 +204,8 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         });
         const result = await runAssistant({
           provider,
-          openCalculator: async () => {
-            if (typeof mcp.connect === 'function') await mcp.connect();
+          openCalculator: async (signal) => {
+            if (typeof mcp.connect === 'function') await mcp.connect(signal);
             return mcp;
           },
           intent: body.intent,
