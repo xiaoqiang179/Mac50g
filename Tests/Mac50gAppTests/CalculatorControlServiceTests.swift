@@ -131,7 +131,7 @@ struct CalculatorControlServiceTests {
             Issue.record("keys must be an array")
         }
         if case .array(let tools)? = object["tools"] {
-            #expect(tools.count == 9)
+            #expect(tools.count == 11)
         } else {
             Issue.record("tools must be an array")
         }
@@ -811,6 +811,73 @@ struct CalculatorControlServiceTests {
         #expect(object["cancelled"] == .bool(true))
         #expect(object["accepted"] == .array([.string("one")]))
         #expect(host.tappedKeys.map(\.0) == [.one])
+    }
+
+    @Test func lockInputRequiresMatchingTokenAndExpires() {
+        let host = FakeControlHost()
+        let recorder = LockFeedbackRecorder()
+        final class Clock: @unchecked Sendable {
+            var date = Date(timeIntervalSince1970: 1_000)
+        }
+        let clock = Clock()
+        let handler = CalculatorControlHandler(
+            host: host,
+            now: { clock.date },
+            makeLockToken: { "token-a" },
+            userInputLockFeedback: { locked in recorder.record(locked) }
+        )
+
+        let first = handler.handle(request(method: "lock_input"))
+        #expect(first.error == nil)
+        let locked = objectValue(first.result ?? .null)
+        #expect(locked["token"] == .string("token-a"))
+        #expect(locked["locked"] == .bool(true))
+        #expect(host.userCancelCount == 1)
+
+        let second = handler.handle(request(method: "lock_input"))
+        #expect(second.error?.code == -32602)
+
+        let wrong = handler.handle(request(
+            method: "unlock_input",
+            params: ["token": .string("other")]
+        ))
+        #expect(wrong.error?.code == -32602)
+        let missing = handler.handle(request(method: "unlock_input"))
+        #expect(missing.error?.code == -32602)
+        let statusWhileLocked = handler.handle(request(method: "get_status"))
+        #expect(objectValue(statusWhileLocked.result ?? .null)["inputLocked"] == .bool(true))
+
+        let unlocked = handler.handle(request(
+            method: "unlock_input",
+            params: ["token": .string("token-a")]
+        ))
+        #expect(objectValue(unlocked.result ?? .null)["locked"] == .bool(false))
+        let again = handler.handle(request(method: "unlock_input"))
+        #expect(again.error == nil)
+
+        _ = handler.handle(request(method: "lock_input", params: ["ttlMs": .number(1_000)]))
+        clock.date = clock.date.addingTimeInterval(1)
+        let expired = handler.handle(request(method: "get_status"))
+        #expect(objectValue(expired.result ?? .null)["inputLocked"] == .bool(false))
+        #expect(recorder.events == [true, false, true, false])
+        #expect(host.userCancelCount == 2)
+    }
+}
+
+private final class LockFeedbackRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [Bool] = []
+
+    func record(_ locked: Bool) {
+        lock.lock()
+        stored.append(locked)
+        lock.unlock()
+    }
+
+    var events: [Bool] {
+        lock.lock()
+        defer { lock.unlock() }
+        return stored
     }
 }
 

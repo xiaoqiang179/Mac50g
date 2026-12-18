@@ -22,6 +22,13 @@ export const readDisplaySchema = emptySchema;
 export const readDisplayTextSchema = emptySchema;
 export const cancelSchema = emptySchema;
 export const readPrinterSchema = emptySchema;
+export const lockInputSchema = z.object({
+  ttlMs: z.number().int().min(0).max(3_600_000).optional()
+    .describe("锁定毫秒数。省略或 0 使用宿主默认 180 秒，到期自动放开。"),
+}).strict();
+export const unlockInputSchema = z.object({
+  token: z.string().min(1).describe("lock_input 返回的 token。不匹配则保持锁定。"),
+}).strict();
 
 export const pressKeysSchema = z.object({
   keys: z
@@ -141,6 +148,18 @@ const TOOLS: ToolSpec[] = [
       "不接受参数，返回 available、bytes、lineCount、graphicsLineCount 与 text。",
     schema: readPrinterSchema,
   },
+  {
+    name: "lock_input",
+    description:
+      "锁定计算器的普通键盘。成功时返回 token；已被锁定时失败。" +
+      "任务结束必须用同一个 token 调用 unlock_input。不要把它交给模型自行调用。",
+    schema: lockInputSchema,
+  },
+  {
+    name: "unlock_input",
+    description: "用 lock_input 返回的 token 放开普通键盘。未锁定时成功且不改变状态。",
+    schema: unlockInputSchema,
+  },
 ];
 
 // 把 MCP 工具参数映射为宿主 JSON-RPC 调用并返回宿主结果。纯逻辑、可独立测试。
@@ -176,6 +195,12 @@ export async function handleTool(
       return client.request("read_printer");
     case "cancel":
       return client.request("cancel");
+    case "lock_input":
+      return client.request("lock_input", {
+        ...(typeof args.ttlMs === "number" ? { ttlMs: args.ttlMs } : {}),
+      });
+    case "unlock_input":
+      return client.request("unlock_input", { token: args.token });
     default:
       throw new Error(`unknown tool ${name}`);
   }

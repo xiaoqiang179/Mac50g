@@ -7866,3 +7866,37 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 
 - 已经交给 worker 的当前 tap 仍会走完自己的保持时间；`cancel` 会释放其来源。
 - 下一步：输入锁使用令牌，避免失败的锁定方把别人的锁解开，并在解锁时恢复状态栏。
+
+## 2026-12-19 — 记录 0245 — 输入锁只由持有者放开
+
+目的：
+
+- AI 运行期间要挡住普通键盘，但不能让一次失败的解锁把另一段任务的锁清掉。
+- 锁定时如果走全量取消，异步通知可能把已经开始的 AI 按键一起松开。
+
+文件：
+
+- `Sources/Mac50g/CalculatorControlService.swift`
+- `Sources/Mac50g/CalculatorKeyboardCoordinator.swift`
+- `Sources/Mac50g/CalculatorViewController.swift`
+- `Tests/Mac50gAppTests/CalculatorControlServiceTests.swift`
+- `tools/packages/shared/src/types.ts`
+- `tools/packages/mac50g-mcp/src/tools.ts`
+
+行为：
+
+- `lock_input` 返回 token，并调用 `cancelUserKeyboardInput` 只松开用户来源。重复锁定失败。
+- `unlock_input` 必须带同一个 token。未锁定时幂等成功。token 不匹配则保持锁定。
+- 省略 `ttlMs` 时 180 秒后自动放开，最长 1 小时。到期只解除输入锁，不取消 AI 按键。
+- 协调器在锁定期间让 `isInputScopeActive` 为假，并只清界面上跟踪的用户键。
+- 状态栏显示“AI 正在操作 · 普通键盘输入已锁定”。运行状态刷新不会把它盖掉；解锁后恢复原来的文字，随后的状态回调再写回实时状态。
+- 共享工具名补上宿主已经提供的 `read_printer`，并加入 `lock_input` / `unlock_input`。
+
+验证：
+
+- `swift test --filter 'CalculatorControlServiceTests/lockInput|CalculatorControlServiceTests/capabilities'` 通过。
+  覆盖重复锁定、错误 token、缺 token、到期后 `inputLocked` 变回 false，以及每次成功锁定都会取消用户来源。
+
+限制与下一步：
+
+- 模型工具面还没有隐藏这两个工具。下一步由助手会话负责加锁、解锁和取消，不让模型自己调用。
