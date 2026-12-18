@@ -2,8 +2,9 @@
 import type { HTMLAttributes } from 'vue'
 import { InputGroupTextarea } from '@/components/ui/input-group'
 import { cn } from '@/lib/utils'
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { usePromptInput } from './context'
+import { createPromptEnterHandler } from './enter'
 
 type PromptInputTextareaProps = InstanceType<typeof InputGroupTextarea>['$props']
 
@@ -14,14 +15,14 @@ interface Props extends /* @vue-ignore */ PromptInputTextareaProps {
 const props = defineProps<Props>()
 
 const { textInput, setTextInput, addFiles, files, removeFile } = usePromptInput()
-const isComposing = ref(false)
+const enter = createPromptEnterHandler()
 
 function handleKeyDown(e: KeyboardEvent) {
-  if (e.key === 'Enter') {
-    if (isComposing.value || e.isComposing || e.shiftKey)
-      return
-
+  const action = enter.keyDown(e)
+  if (action !== 'native') {
     e.preventDefault()
+    if (action === 'ignore')
+      return
 
     const textarea = e.currentTarget as HTMLTextAreaElement | null
     const submitButton = textarea?.form?.querySelector('button[type="submit"]') as HTMLButtonElement | null
@@ -78,7 +79,8 @@ const modelValue = computed({
     v-bind="props"
     @keydown="handleKeyDown"
     @paste="handlePaste"
-    @compositionstart="isComposing = true"
-    @compositionend="isComposing = false"
+    @keyup="enter.keyUp"
+    @compositionstart="enter.compositionStart"
+    @compositionend="enter.compositionEnd"
   />
 </template>
