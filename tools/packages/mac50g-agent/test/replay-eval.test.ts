@@ -87,7 +87,12 @@ test("JSONL 日志回放：路由、自动预处理、工具循环与最终证�
       intent: fixture.intent,
       openCalculator: async () => replayMCP(fixture, calls),
       lookupManual: async () => ({ mode: "keyword", results: [] }),
-      options: { settleMs: 0, maxIterations: 80, timeoutMs: Number.POSITIVE_INFINITY },
+      options: {
+        settleMs: 0,
+        maxIterations: 80,
+        timeoutMs: Number.POSITIVE_INFINITY,
+        verificationRetries: 0,
+      },
       onEvent: (event) => events.push(event),
     });
 

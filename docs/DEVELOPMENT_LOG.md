@@ -7979,3 +7979,38 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 
 - 没有单独的确认对话框。清栈依据用户本轮原话，而不是再弹一次按钮。
 - 下一步：`verified` 必须是答复和读回一致，而不只是屏幕上有字。
+
+## 2026-12-19 — 记录 0248 — verified 改为答复与读回一致
+
+目的：
+
+- 只要屏幕或栈有任意文字就标“已由计算器验证”。模型心算后用户仍会看到绿色标记。
+
+文件：
+
+- `tools/packages/mac50g-agent/src/verification.ts`
+- `tools/packages/mac50g-agent/src/verify.ts`
+- `tools/packages/mac50g-agent/src/agent.ts`
+- `tools/packages/mac50g-agent/src/events.ts`
+- `tools/packages/mac50g-agent/src/providers/claude.ts`
+- `tools/packages/mac50g-agent/src/providers/openai.ts`
+- `tools/packages/mac50g-agent/test/verification.test.ts`
+- `tools/packages/mac50g-agent/test/fixtures/replay/limit-sin.json`
+- `tools/packages/mac50g-agent/test/replay-eval.test.ts`
+- `tools/ai-assistant/web/src/App.vue`
+
+行为：
+
+- `verified` 仅当答复里的数值或公式能对上栈顶 `formula`/`text`，否则对上屏幕正文。`13` 与 `13.`、`1.3E1` 视为同一个数。`13` 不会误配 `130`。
+- 另外返回 `readBack`：有读回但答复不一致。界面分别显示绿色“已由计算器验证”、琥珀色“已读回，但与答复不一致”和“未能从计算器读回”。
+- 不一致且还有迭代余量时，把差异回喂模型，最多 2 次。回放评测关闭回喂，因为夹具只有脚本化的最后一轮。
+- `limit-sin` 夹具的栈对象没有 text/formula，屏幕文字也不是 `−1/6`，按新规则不再标 verified。
+
+验证：
+
+- `pnpm --filter @mac50g/agent test` 中核对、回喂和回放用例通过。屏幕是 13、答复是 12 时不验证；下一轮改成 13 后验证。
+
+限制与下一步：
+
+- 分数在屏幕上拆成上下两行时，现有文字读回对不上 `−1/6`。这需要栈对象自己带 text 或 formula，而不是从像素猜。
+- 下一步：把近期对话文本送进下一轮，并回放思考模式的 thinking / reasoning_content。

@@ -14,6 +14,7 @@ import type {
 import { enrichStackResult } from './stack-formula.js'
 import { buildSystemPrompt } from './system-prompt.js'
 import { extractKeys, readBack } from './verify.js'
+import { assessConsistency } from './verification.js'
 
 export interface AgentOptions {
   /** 最大 LLM 迭代轮数；省略或 Infinity 表示不限。网页和 CLI 会传入默认上限。 */
@@ -29,6 +30,8 @@ export interface AgentOptions {
   skillsDir?: string;
     /** 开始前读取计算器状态。默认不清栈。 */
   autoPrepare?: boolean;
+  /** 答复与读回不一致时回喂模型的次数。默认 2。 */
+  verificationRetries?: number;
 }
 
 export interface AgentResult {
@@ -37,6 +40,8 @@ export interface AgentResult {
   displayText?: string;
   stack?: { objectType?: string; text?: string };
   verified: boolean;
+  /** 读回了非空的屏幕或栈。与 verified 分开：有读回不等于答复一致。 */
+  readBack: boolean;
   toolCallCount: number;
 }
 
@@ -114,6 +119,7 @@ async function runAgentLoop(
     thinking: params.options?.thinking ?? false,
     vision: params.options?.vision ?? false,
     autoPrepare: params.options?.autoPrepare ?? false,
+    verificationRetries: params.options?.verificationRetries ?? 2,
   };
 
   onEvent?.({ type: 'status', message: '正在连接计算器控制接口…' });
@@ -169,6 +175,7 @@ async function runAgentLoop(
   ];
   const keys = progress.keys;
   let toolCallCount = 0;
+  let verificationRetries = 0;
   if (params.lookupManual) {
     const id = 'operation-manual-search';
     const name = 'search_hp50g_manual';
@@ -275,23 +282,48 @@ async function runAgentLoop(
     if (response.kind === 'final') {
       onEvent?.({ type: 'status', message: '正在读回屏幕与栈…' });
       const evidence = await readBack(params.mcp, options.settleMs, onEvent, signal);
+      const verdict = assessConsistency(response.text, evidence);
+      const iterationRoom = !Number.isFinite(options.maxIterations)
+        || iteration + 1 < options.maxIterations;
+      if (!verdict.verified && verdict.readBack
+        && verificationRetries < options.verificationRetries && iterationRoom) {
+        verificationRetries += 1;
+        onEvent?.({ type: 'answer_reset' });
+        messages.push({ role: 'assistant', content: response.text, toolCalls: [] });
+        messages.push({
+          role: 'user',
+          content: [
+            '计算器读回与你的答复不一致，不能标为已验证。',
+            `屏幕：${evidence.displayText ?? '（无）'}`,
+            `栈：${evidence.stack?.formula ?? evidence.stack?.text ?? '（无）'}`,
+            verdict.reason,
+            '请继续用按键修正，不要心算。修正后只报告读回值。',
+          ].join('\n'),
+        });
+        continue;
+      }
       onEvent?.({
         type: 'evidence',
         displayText: evidence.displayText,
         stack: evidence.stack,
-        verified: evidence.verified,
+        verified: verdict.verified,
+        readBack: verdict.readBack,
+        reason: verdict.reason,
       });
       log?.write('evidence', {
         displayText: evidence.displayText,
         stack: evidence.stack,
-        verified: evidence.verified,
+        verified: verdict.verified,
+        readBack: verdict.readBack,
+        reason: verdict.reason,
       });
       return {
         answer: response.text,
         keys,
         displayText: evidence.displayText,
         stack: evidence.stack,
-        verified: evidence.verified,
+        verified: verdict.verified,
+        readBack: verdict.readBack,
         toolCallCount,
       };
     }
