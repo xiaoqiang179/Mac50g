@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 @MainActor
 final class PrinterWindowController: NSWindowController {
     private let printerViewController: PrinterViewController
+    var panelContent: NSViewController { printerViewController }
 
     init(session: EmulatorSession) {
         printerViewController = PrinterViewController(session: session)
@@ -16,7 +17,7 @@ final class PrinterWindowController: NSWindowController {
             defer: false
         )
         window.title = "HP 82240B Printer"
-        window.contentMinSize = NSSize(width: 400, height: 420)
+        window.contentMinSize = NSSize(width: 360, height: 420)
         window.contentViewController = printerViewController
         window.isReleasedWhenClosed = false
         window.setFrameAutosaveName("Mac50gHP82240BPrinterWindow")
@@ -94,13 +95,11 @@ private final class PrinterViewController: NSViewController {
     )
     private let statusLabel = NSTextField(labelWithString: "Printer ready")
     private var paper = HP82240PaperModel()
+    private var previousViewportHeight: CGFloat = 0
 
     init(session: EmulatorSession) {
         self.session = session
         super.init(nibName: nil, bundle: nil)
-        session.setPrinterStatusHandler { [weak self] snapshot in
-            self?.update(with: snapshot)
-        }
     }
 
     @available(*, unavailable)
@@ -154,15 +153,15 @@ private final class PrinterViewController: NSViewController {
         statusLabel.lineBreakMode = .byTruncatingTail
         statusLabel.setAccessibilityLabel("Printer status")
 
-        let controls = NSStackView(views: [
-            powerButton,
-            advanceButton,
-            clearButton,
-            autoScrollButton,
-        ])
+        let buttons = [powerButton, advanceButton, clearButton, autoScrollButton]
+        for button in buttons {
+            button.controlSize = .small
+            button.font = .systemFont(ofSize: NSFont.systemFontSize(for: .small))
+        }
+        let controls = NSStackView(views: buttons)
         controls.orientation = .horizontal
         controls.alignment = .centerY
-        controls.spacing = 12
+        controls.spacing = 8
         controls.translatesAutoresizingMaskIntoConstraints = false
 
         let displayControls = NSStackView(views: [
@@ -177,7 +176,7 @@ private final class PrinterViewController: NSViewController {
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
-        scrollView.borderType = .bezelBorder
+        scrollView.borderType = .noBorder
         scrollView.drawsBackground = true
         scrollView.backgroundColor = .windowBackgroundColor
         scrollView.translatesAutoresizingMaskIntoConstraints = false
@@ -230,26 +229,41 @@ private final class PrinterViewController: NSViewController {
                 constant: 8
             ),
 
-            scrollView.leadingAnchor.constraint(
-                equalTo: root.leadingAnchor,
-                constant: 12
-            ),
-            scrollView.trailingAnchor.constraint(
-                equalTo: root.trailingAnchor,
-                constant: -12
-            ),
+            scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             scrollView.topAnchor.constraint(
                 equalTo: statusLabel.bottomAnchor,
                 constant: 8
             ),
-            scrollView.bottomAnchor.constraint(
-                equalTo: root.bottomAnchor,
-                constant: -12
-            ),
+            scrollView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
         ])
 
         applyDisplayMode()
         view = root
+        // 注册时可能同步收到已恢复的纸卷和电源状态。
+        session.setPrinterStatusHandler { [weak self] snapshot in
+            self?.update(with: snapshot)
+        }
+    }
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        fitDocumentWidth()
+        // 在高矮不同的窗口间移动时，原本停在纸卷末尾的视口继续跟随。
+        let viewport = scrollView.contentView.bounds
+        let previousHeight = previousViewportHeight
+        previousViewportHeight = viewport.height
+        guard viewport.height != previousHeight, autoScrollButton.state == .on,
+              let document = scrollView.documentView,
+              viewport.minY + previousHeight >= document.bounds.height - 1 else { return }
+        scrollPaperToBottom()
+    }
+
+    private func fitDocumentWidth() {
+        let width = scrollView.contentSize.width
+        guard width > 0, let document = scrollView.documentView,
+              document.frame.width != width else { return }
+        document.setFrameSize(NSSize(width: width, height: document.frame.height))
     }
 
     private func update(with snapshot: HP82240PrinterSnapshot) {
@@ -344,7 +358,7 @@ private final class PrinterViewController: NSViewController {
                     lineIndex: index,
                     columns: columns
                 ) {
-                    let attachment = NSTextAttachment()
+                    let attachment = PrinterGraphicAttachment()
                     attachment.image = image
                     document.append(NSAttributedString(attachment: attachment))
                 }
@@ -400,6 +414,7 @@ private final class PrinterViewController: NSViewController {
         modeControl.selectedSegment = textMode ? 1 : 0
         lineNumbersButton.isEnabled = textMode
         scrollView.documentView = textMode ? textView : paperView
+        fitDocumentWidth()
         refreshTextView()
         if autoScrollButton.state == .on {
             DispatchQueue.main.async { [weak self] in
@@ -481,7 +496,7 @@ private final class PrinterViewController: NSViewController {
         alert.addButton(withTitle: "Clear")
         alert.addButton(withTitle: "Cancel")
 
-        if let window = view.window {
+        if let window = presentationWindow {
             alert.beginSheetModal(for: window) { [weak self] response in
                 if response == .alertFirstButtonReturn {
                     self?.session.clearPrinterPaper()
@@ -489,6 +504,31 @@ private final class PrinterViewController: NSViewController {
             }
         } else if alert.runModal() == .alertFirstButtonReturn {
             session.clearPrinterPaper()
+        }
+    }
+
+    private var presentationWindow: NSWindow? {
+        guard let window = view.window, window.isVisible else { return nil }
+        return window
+    }
+
+    private func chooseURL(
+        with panel: NSSavePanel,
+        perform action: @escaping @MainActor (URL) async throws -> Void
+    ) {
+        Task { @MainActor in
+            let response: NSApplication.ModalResponse
+            if let window = presentationWindow {
+                response = await panel.beginSheetModal(for: window)
+            } else {
+                response = await panel.begin()
+            }
+            guard response == .OK, let url = panel.url else { return }
+            do {
+                try await action(url)
+            } catch {
+                present(error: error)
+            }
         }
     }
 
@@ -502,11 +542,8 @@ private final class PrinterViewController: NSViewController {
             panel.allowedContentTypes = [binaryType]
         }
 
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
+        chooseURL(with: panel) { [session] url in
             try session.loadPrinterRawData(at: url)
-        } catch {
-            present(error: error)
         }
     }
 
@@ -519,14 +556,8 @@ private final class PrinterViewController: NSViewController {
             panel.allowedContentTypes = [binaryType]
         }
 
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            do {
-                try await session.savePrinterRawData(to: url)
-            } catch {
-                present(error: error)
-            }
+        chooseURL(with: panel) { [session] url in
+            try await session.savePrinterRawData(to: url)
         }
     }
 
@@ -556,20 +587,12 @@ private final class PrinterViewController: NSViewController {
         panel.prompt = "Export"
         panel.nameFieldStringValue = "HP82240B-Paper.png"
         panel.allowedContentTypes = [.png]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-
-        let currentPaper = paper
-        Task { @MainActor [weak self] in
-            do {
-                let data = try await Task.detached(priority: .userInitiated) {
-                    try HP82240PaperDocumentEncoder.makePNGData(
-                        paper: currentPaper
-                    )
-                }.value
+        chooseURL(with: panel) { [self] url in
+            let currentPaper = paper
+            try await Task.detached(priority: .userInitiated) {
+                let data = try HP82240PaperDocumentEncoder.makePNGData(paper: currentPaper)
                 try data.write(to: url, options: .atomic)
-            } catch {
-                self?.present(error: error)
-            }
+            }.value
         }
     }
 
@@ -579,20 +602,12 @@ private final class PrinterViewController: NSViewController {
         panel.prompt = "Export"
         panel.nameFieldStringValue = "HP82240B-Paper.pdf"
         panel.allowedContentTypes = [.pdf]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-
-        let currentPaper = paper
-        Task { @MainActor [weak self] in
-            do {
-                let data = try await Task.detached(priority: .userInitiated) {
-                    try HP82240PaperDocumentEncoder.makePDFData(
-                        paper: currentPaper
-                    )
-                }.value
+        chooseURL(with: panel) { [self] url in
+            let currentPaper = paper
+            try await Task.detached(priority: .userInitiated) {
+                let data = try HP82240PaperDocumentEncoder.makePDFData(paper: currentPaper)
                 try data.write(to: url, options: .atomic)
-            } catch {
-                self?.present(error: error)
-            }
+            }.value
         }
     }
 
@@ -619,7 +634,11 @@ private final class PrinterViewController: NSViewController {
                 )
                 operation.showsPrintPanel = true
                 operation.showsProgressPanel = true
-                _ = operation.run()
+                if let window = self?.presentationWindow {
+                    operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+                } else {
+                    _ = operation.run()
+                }
             } catch {
                 self?.present(error: error)
             }
@@ -630,7 +649,7 @@ private final class PrinterViewController: NSViewController {
         statusLabel.stringValue = error.localizedDescription
         statusLabel.textColor = .systemRed
         let alert = NSAlert(error: error)
-        if let window = view.window {
+        if let window = presentationWindow {
             alert.beginSheetModal(for: window)
         } else {
             alert.runModal()
@@ -650,7 +669,8 @@ private enum PrinterPaperOutputError: LocalizedError {
 @MainActor
 private final class PrinterPaperView: NSView {
     private static let scale: CGFloat = 2
-    private static let horizontalMargin: CGFloat = 24
+    private static let tapeWidth: CGFloat = 166 * scale
+    private var horizontalMargin: CGFloat { max(0, floor((bounds.width - Self.tapeWidth) / 2)) }
     private static let verticalMargin: CGFloat = 20
     private static let minimumHeight: CGFloat = 420
 
@@ -658,6 +678,7 @@ private final class PrinterPaperView: NSView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
+        autoresizingMask = [.width]
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
         setAccessibilityLabel("HP 82240B paper tape")
@@ -693,9 +714,9 @@ private final class PrinterPaperView: NSView {
             CGFloat(snapshot.changedLineCount * 8) * Self.scale
         setNeedsDisplay(
             NSRect(
-                x: Self.horizontalMargin,
+                x: horizontalMargin,
                 y: y,
-                width: CGFloat(166) * Self.scale,
+                width: Self.tapeWidth,
                 height: height
             )
         )
@@ -706,9 +727,9 @@ private final class PrinterPaperView: NSView {
         dirtyRect.fill()
 
         let paperRect = NSRect(
-            x: Self.horizontalMargin,
+            x: horizontalMargin,
             y: 0,
-            width: CGFloat(166) * Self.scale,
+            width: Self.tapeWidth,
             height: bounds.height
         )
         NSColor(calibratedWhite: 0.985, alpha: 1).setFill()
@@ -746,7 +767,7 @@ private final class PrinterPaperView: NSView {
                     for bit in 0..<8 where bits & (1 << UInt8(bit)) != 0 {
                         ink.appendRect(
                             NSRect(
-                                x: Self.horizontalMargin +
+                                x: paperRect.minX +
                                     CGFloat(column) * Self.scale,
                                 y: Self.verticalMargin +
                                     CGFloat(line * 8 + bit) * Self.scale,
@@ -763,15 +784,12 @@ private final class PrinterPaperView: NSView {
     }
 
     private func updateFrameSize() {
-        let width =
-            CGFloat(166) * Self.scale +
-            Self.horizontalMargin * 2
         let contentHeight =
             CGFloat(paper.lineCount) * 8 * Self.scale +
             Self.verticalMargin * 2
         setFrameSize(
             NSSize(
-                width: width,
+                width: frame.width,
                 height: max(contentHeight, Self.minimumHeight)
             )
         )
@@ -791,6 +809,34 @@ private final class PrinterPaperView: NSView {
             ),
             withAttributes: attributes
         )
+    }
+}
+
+// 显示行号时会切换到 NSLayoutManager，两种 TextKit 路径都要按实际行宽容纳图形。
+private final class PrinterGraphicAttachment: NSTextAttachment {
+    override func attachmentBounds(
+        for textContainer: NSTextContainer?,
+        proposedLineFragment lineFrag: CGRect,
+        glyphPosition position: CGPoint,
+        characterIndex charIndex: Int
+    ) -> CGRect {
+        graphicBounds(in: lineFrag, container: textContainer)
+    }
+
+    override func attachmentBounds(
+        for attributes: [NSAttributedString.Key: Any],
+        location: any NSTextLocation,
+        textContainer: NSTextContainer?,
+        proposedLineFragment: CGRect,
+        position: CGPoint
+    ) -> CGRect {
+        graphicBounds(in: proposedLineFragment, container: textContainer)
+    }
+
+    private func graphicBounds(in fragment: CGRect, container: NSTextContainer?) -> CGRect {
+        let padding = container?.lineFragmentPadding ?? 0
+        let width = min(332, max(1, fragment.width - padding * 2))
+        return CGRect(x: 0, y: 0, width: width, height: width * 8 / 166)
     }
 }
 
