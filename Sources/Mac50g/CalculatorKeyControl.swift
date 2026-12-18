@@ -3,13 +3,6 @@ import AppKit
 
 @MainActor
 final class CalculatorKeyControl: NSControl {
-    enum Style {
-        case standard
-        case alpha
-        case leftShift
-        case rightShift
-    }
-
     let calculatorKey: HP50gKey
     var onPressedChange: ((HP50gKey, Bool) -> Void)?
     var isInputAllowed: (() -> Bool)?
@@ -17,11 +10,16 @@ final class CalculatorKeyControl: NSControl {
         didSet { if oldValue != externalPressed { refreshPressedAppearance() } }
     }
 
-    private let keyTitle: String
-    private let leftShiftLabel: String?
-    private let rightShiftLabel: String?
-    private let alphaLabel: String?
-    private let style: Style
+    var aiHighlighted = false {
+        didSet { if oldValue != aiHighlighted { needsDisplay = true } }
+    }
+    private let cap: CalculatorKeycap
+    private var hovered = false {
+        didSet { if oldValue != hovered { needsDisplay = true } }
+    }
+    private var wasPressed = false
+    private var travel: CGFloat = 0
+    private var rebound: Task<Void, Never>?
     private var keyPressed = false
     private var mouseTracking = false
     private var inputGeneration: UInt64 = 0
@@ -33,21 +31,20 @@ final class CalculatorKeyControl: NSControl {
         accessibilityLabel: String,
         leftShift: String? = nil,
         rightShift: String? = nil,
-        alpha: String? = nil,
-        style: Style = .standard
+        alpha: String? = nil
     ) {
         calculatorKey = key
-        keyTitle = title
-        leftShiftLabel = leftShift
-        rightShiftLabel = rightShift
-        alphaLabel = alpha
-        self.style = style
+        cap = CalculatorKeycap(key: key, title: title, left: leftShift, right: rightShift, alpha: alpha)
         super.init(frame: .zero)
+        wantsLayer = true
+        var options: NSTrackingArea.Options = [.activeInKeyWindow, .inVisibleRect, .mouseEnteredAndExited]
+        if cap.direction != nil { options.insert(.mouseMoved) }
+        addTrackingArea(NSTrackingArea(rect: .zero, options: options, owner: self, userInfo: nil))
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel(accessibilityLabel)
         setAccessibilityValue("未按下")
-        toolTip = accessibilityLabel
+        if cap.direction == nil { toolTip = accessibilityLabel }
     }
 
     @available(*, unavailable)
@@ -62,12 +59,12 @@ final class CalculatorKeyControl: NSControl {
         guard isInputAllowed?() != false else { return }
         inputGeneration &+= 1
         mouseTracking = true
-        setPressed(bounds.contains(convert(event.locationInWindow, from: nil)))
+        setPressed(contains(event))
     }
 
     override func mouseDragged(with event: NSEvent) {
         guard mouseTracking, isInputAllowed?() != false else { return }
-        setPressed(bounds.contains(convert(event.locationInWindow, from: nil)))
+        setPressed(contains(event))
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -89,89 +86,29 @@ final class CalculatorKeyControl: NSControl {
         return true
     }
 
+    private func contains(_ event: NSEvent) -> Bool {
+        cap.contains(convert(event.locationInWindow, from: nil), in: bounds)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard cap.contains(convert(point, from: superview), in: bounds) else { return nil }
+        return super.hitTest(point)
+    }
+
+    override func accessibilityFrame() -> NSRect {
+        guard let window, let direction = cap.direction else { return super.accessibilityFrame() }
+        let center = direction.iconCenter(in: bounds)
+        let radius = bounds.width * 0.14
+        let rect = NSRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius)
+        return window.convertToScreen(convert(rect, to: nil))
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovered = contains(event) }
+    override func mouseMoved(with event: NSEvent) { hovered = contains(event) }
+    override func mouseExited(with event: NSEvent) { hovered = false }
+
     override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        let fillColor = appearsPressed ? pressedColor : normalColor
-        let borderColor = appearsPressed
-            ? NSColor(calibratedRed: 0.98, green: 0.80, blue: 0.34, alpha: 1)
-            : NSColor(calibratedWhite: 0.42, alpha: 1)
-        let path = NSBezierPath(rect: bounds.insetBy(dx: 0.5, dy: 0.5))
-        fillColor.setFill()
-        path.fill()
-        borderColor.setStroke()
-        path.lineWidth = 1
-        path.stroke()
-
-        let subFont = NSFont.systemFont(ofSize: 11, weight: .medium)
-        let subTop = bounds.maxY - subFont.ascender - 2
-        if let leftText = leftShiftLabel {
-            let leftAttributes: [NSAttributedString.Key: Any] = [
-                .font: subFont,
-                .foregroundColor: NSColor(calibratedRed: 0.35, green: 0.56, blue: 0.88, alpha: 1)
-            ]
-            leftText.draw(at: NSPoint(x: bounds.minX + 3, y: subTop), withAttributes: leftAttributes)
-        }
-        if let rightText = rightShiftLabel {
-            let rightAttributes: [NSAttributedString.Key: Any] = [
-                .font: subFont,
-                .foregroundColor: NSColor(calibratedRed: 0.93, green: 0.42, blue: 0.39, alpha: 1)
-            ]
-            let size = rightText.size(withAttributes: rightAttributes)
-            rightText.draw(at: NSPoint(x: bounds.maxX - size.width - 3, y: subTop), withAttributes: rightAttributes)
-        }
-        if let alphaText = alphaLabel {
-            let alphaAttributes: [NSAttributedString.Key: Any] = [
-                .font: subFont,
-                .foregroundColor: NSColor(calibratedRed: 0.40, green: 0.76, blue: 0.53, alpha: 1)
-            ]
-            let size = alphaText.size(withAttributes: alphaAttributes)
-            let alphaRect = NSRect(
-                x: bounds.maxX - size.width - 4,
-                y: bounds.midY - size.height / 2,
-                width: size.width + 2,
-                height: size.height
-            )
-            alphaText.draw(in: alphaRect, withAttributes: alphaAttributes)
-        }
-
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.alignment = .center
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: titleFontSize, weight: .semibold),
-            .foregroundColor: style == .alpha ? NSColor.black : NSColor.white,
-            .paragraphStyle: paragraph
-        ]
-        let titleSize = keyTitle.size(withAttributes: attributes)
-        let titleRect = NSRect(
-            x: bounds.minX,
-            y: bounds.midY - titleSize.height / 2,
-            width: bounds.width,
-            height: titleSize.height
-        )
-        keyTitle.draw(in: titleRect, withAttributes: attributes)
-    }
-
-    private var titleFontSize: CGFloat {
-        if keyTitle.count >= 6 { return 12 }
-        if keyTitle.count >= 4 { return 14 }
-        return 18
-    }
-
-    private var normalColor: NSColor {
-        switch style {
-        case .standard:
-            return NSColor(calibratedWhite: 0.12, alpha: 1)
-        case .alpha:
-            return NSColor(calibratedRed: 0.40, green: 0.76, blue: 0.53, alpha: 1)
-        case .leftShift:
-            return NSColor(calibratedRed: 0.35, green: 0.56, blue: 0.88, alpha: 1)
-        case .rightShift:
-            return NSColor(calibratedRed: 0.93, green: 0.42, blue: 0.39, alpha: 1)
-        }
-    }
-
-    private var pressedColor: NSColor {
-        normalColor.blended(withFraction: 0.32, of: .white) ?? normalColor
+        cap.draw(in: bounds, travel: travel, pressed: appearsPressed, hover: hovered, outlined: aiHighlighted)
     }
 
     private func setPressed(_ pressed: Bool) {
@@ -188,6 +125,23 @@ final class CalculatorKeyControl: NSControl {
     }
 
     private func refreshPressedAppearance() {
+        guard appearsPressed != wasPressed else { return }
+        wasPressed = appearsPressed
+        rebound?.cancel()
+        travel = appearsPressed ? CalculatorKeycap.travel : 0
+        // 只回弹键面，底座、数字键上方的副标和实际输入时序不参与动画。
+        if !appearsPressed, window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let start = CACurrentMediaTime()
+            rebound = Task { [weak self] in
+                while let self, !Task.isCancelled {
+                    let remaining = max(0, 1 - (CACurrentMediaTime() - start) / 0.09)
+                    travel = CalculatorKeycap.travel * remaining * remaining
+                    needsDisplay = true
+                    if remaining == 0 { break }
+                    try? await Task.sleep(for: .milliseconds(12))
+                }
+            }
+        }
         setAccessibilityValue(appearsPressed ? "已按下" : "未按下")
         needsDisplay = true
     }

@@ -31,7 +31,7 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate, NSToolba
     private var widths: [WorkspaceTool: CGFloat] = [:]
     private var buttons: [WorkspaceTool: NSButton] = [:]
     private var changing = false
-    private var minimum = NSSize(width: 460, height: 940)
+    private var minimum = NSSize(width: 460, height: 820)
     var makePanel: ((WorkspaceTool) -> WorkspacePanel?)?
     var focusCalculator: (() -> Void)?
     var onShow: ((WorkspaceTool) -> Void)?

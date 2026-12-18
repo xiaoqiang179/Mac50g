@@ -10,7 +10,7 @@ final class CalculatorViewController: NSViewController {
     private let inputLockStatus = "AI 正在操作 · 普通键盘输入已锁定"
     private var userInputLocked = false
     private var statusBeforeInputLock: String?
-    private var defaultStack: NSStackView?
+    private var defaultFace: CalculatorFaceView?
     private var annunciatorLabels: [NSTextField] = []
     private var skinView: Emu48KMLSkinView?
     private var keyboardCoordinator: CalculatorKeyboardCoordinator?
@@ -30,15 +30,7 @@ final class CalculatorViewController: NSViewController {
     }
 
     override func loadView() {
-        let lcdGeometry = LCDBezelGeometry.hp50g
-        let lcdBezelInset = CGFloat(lcdGeometry.bezelInset)
         let rootView = CalculatorKeyboardView()
-        rootView.onKeyChange = { [weak self] key, pressed in
-            self?.session.setKey(key, pressed: pressed)
-        }
-        keyboardPanel.onKeyChange = { [weak rootView] key, pressed in
-            rootView?.setScreenKey(key, pressed: pressed)
-        }
         rootView.wantsLayer = true
         rootView.layer?.backgroundColor = NSColor(calibratedWhite: 0.20, alpha: 1).cgColor
         view = rootView
@@ -62,7 +54,7 @@ final class CalculatorViewController: NSViewController {
         let annunciatorRow = NSStackView(views: annunciatorSymbols.map { symbol in
             let label = NSTextField(labelWithString: symbol)
             label.font = .systemFont(ofSize: 18, weight: .medium)
-            label.textColor = .tertiaryLabelColor
+            label.textColor = .clear
             label.alignment = .center
             annunciatorLabels.append(label)
             return label
@@ -71,76 +63,18 @@ final class CalculatorViewController: NSViewController {
         annunciatorRow.distribution = .fillEqually
         annunciatorRow.spacing = 4
 
-        let lcdBezel = NSBox()
-        lcdBezel.boxType = .custom
-        lcdBezel.cornerRadius = 8
-        lcdBezel.borderWidth = 4
-        lcdBezel.borderColor = NSColor(calibratedWhite: 0.08, alpha: 1)
-        lcdBezel.fillColor = NSColor(calibratedWhite: 0.10, alpha: 1)
-        lcdBezel.contentViewMargins = NSSize(
-            width: lcdBezelInset,
-            height: lcdBezelInset
-        )
-        lcdBezel.addSubview(lcdView)
-
-        statusLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        statusLabel.textColor = NSColor(white: 0.82, alpha: 1)
-        statusLabel.maximumNumberOfLines = 3
+        statusLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        statusLabel.alignment = .center
+        statusLabel.textColor = NSColor(white: 0.86, alpha: 1)
+        statusLabel.maximumNumberOfLines = 2
         statusLabel.lineBreakMode = .byWordWrapping
-        statusLabel.stringValue = "No ROM loaded · choose the local HP 50g ROM to start"
+        statusLabel.stringValue = "请选择本地 HP 50g ROM 以启动计算器"
 
-        let stack = NSStackView(views: [
-            annunciatorRow,
-            lcdBezel,
-            keyboardPanel,
-            statusLabel
-        ])
-        stack.orientation = .vertical
-        stack.alignment = .centerX
-        stack.spacing = 12
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stack)
-        defaultStack = stack
-
-        annunciatorRow.translatesAutoresizingMaskIntoConstraints = false
-        lcdView.translatesAutoresizingMaskIntoConstraints = false
-        lcdBezel.translatesAutoresizingMaskIntoConstraints = false
-        statusLabel.translatesAutoresizingMaskIntoConstraints = false
-        keyboardPanel.translatesAutoresizingMaskIntoConstraints = false
-
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: view.topAnchor),
-
-            annunciatorRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            lcdBezel.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            lcdBezel.heightAnchor.constraint(
-                equalTo: lcdBezel.widthAnchor,
-                multiplier: CGFloat(lcdGeometry.outerHeightMultiplier),
-                constant: CGFloat(lcdGeometry.outerHeightConstant)
-            ),
-            lcdView.leadingAnchor.constraint(
-                equalTo: lcdBezel.leadingAnchor,
-                constant: lcdBezelInset
-            ),
-            lcdView.trailingAnchor.constraint(
-                equalTo: lcdBezel.trailingAnchor,
-                constant: -lcdBezelInset
-            ),
-            lcdView.topAnchor.constraint(
-                equalTo: lcdBezel.topAnchor,
-                constant: lcdBezelInset
-            ),
-            lcdView.bottomAnchor.constraint(
-                equalTo: lcdBezel.bottomAnchor,
-                constant: -lcdBezelInset
-            ),
-
-            keyboardPanel.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            keyboardPanel.heightAnchor.constraint(equalToConstant: 520),
-            statusLabel.widthAnchor.constraint(equalTo: stack.widthAnchor)
-        ])
+        let face = CalculatorFaceView(lcd: lcdView, keyboard: keyboardPanel,
+                                      indicators: annunciatorRow, status: statusLabel)
+        face.frame = rootView.bounds
+        rootView.addSubview(face)
+        defaultFace = face
     }
 
     override func viewDidAppear() {
@@ -237,8 +171,8 @@ final class CalculatorViewController: NSViewController {
         skinView?.removeFromSuperview()
         skinView = newSkinView
         keyboardCoordinator?.installSkin(newSkinView)
-        defaultStack?.removeFromSuperview()
-        defaultStack = nil
+        defaultFace?.removeFromSuperview()
+        defaultFace = nil
         view.layer?.backgroundColor = NSColor.black.cgColor
         view.window?.isOpaque = true
         newSkinView.translatesAutoresizingMaskIntoConstraints = false
@@ -284,16 +218,15 @@ final class CalculatorViewController: NSViewController {
                     lcdView.update(pixels: pixels)
                     for id in 1...6 {
                         let on = runtime.annunciators & (1 << UInt8(id - 1)) != 0
-                        annunciatorLabels[id - 1].textColor = on ? .white : .tertiaryLabelColor
+                        annunciatorLabels[id - 1].textColor = on ? .white : .clear
                     }
                 }
             }
-            if userInputLocked {
-                statusLabel.stringValue = inputLockStatus
-            } else {
-                statusLabel.stringValue =
-                    "Emu48 \(state) · PC 0x\(pc) · \(runtime.cycles) cycles\n" +
-                    "\(runtime.executedInstructions) instructions · keyboard active · LCD active"
+            statusLabel.toolTip = "Emu48 \(state) · PC 0x\(pc) · \(runtime.cycles) cycles\n" +
+                "\(runtime.executedInstructions) instructions"
+            if !userInputLocked {
+                let message = runtime.failureCode != nil || !runtime.lcdDisplayOn ? state : ""
+                if statusLabel.stringValue != message { statusLabel.stringValue = message }
             }
         }
     }
