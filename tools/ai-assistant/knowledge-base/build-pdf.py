@@ -6,6 +6,7 @@ import base64
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import hashlib
+from itertools import chain
 import json
 import math
 import os
@@ -26,11 +27,18 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 DEFAULT_DB = Path(__file__).resolve().parent / 'local' / 'manuals.sqlite'
 EMBEDDING_MODEL = 'qwen3-embedding:0.6b'
 DIMENSIONS = 1024
+# 同一官方 Q8_0 GGUF 权重（SHA-256 06507c7b…）在两次 Ollama 导入时的
+# manifest 摘要不同；旧库正文、视觉及摘要向量复算逐字节一致。
+EQUIVALENT_EMBEDDING_DIGESTS = {
+    '8b752ab34efb5f17a84567801ec213e5d2c2da504b5501775cec3588258cc13d',
+    '189b49bd611bfe97dc070d280a20698f3937e220d41beacfaa56198a015a2716',
+}
 VISION_MODEL = 'deepseek-flash'
 VISION_VERSION = 2
 TEXT_VERSION = 1
 VISION_URL = 'https://api.deepseek.com/chat/completions'
 KINDS = {'diagram', 'screen', 'table', 'formula', 'key_sequence', 'other'}
+ADVANCED_REFERENCE = 'hp50g-advanced-users-reference-en.pdf'
 VISION_PROMPT = '''Examine this single page of the HP 50g manual. The first image shows the complete
 page. Any subsequent images are original embedded image details of the same page, in their
 extraction order. Use them to read fine detail and describe each region only once.
@@ -104,6 +112,10 @@ def embedding_digest(endpoint, **request_options):
         if model['name'] == EMBEDDING_MODEL and re.fullmatch('[0-9a-f]{64}', model['digest']):
             return model['digest']
     raise RuntimeError(f'找不到本机 Ollama 模型 {EMBEDDING_MODEL}')
+
+
+def compatible_embedding_digest(first, second):
+    return first == second or {first, second} <= EQUIVALENT_EMBEDDING_DIGESTS
 
 
 def embed(endpoint, texts, **request_options):
@@ -225,6 +237,91 @@ def register_pdf(db, pdf):
     return document
 
 
+def advanced_printed_page(text):
+    lines = text.strip().splitlines()
+    if not lines:
+        return None
+    footer = lines[-1].strip()
+    match = re.fullmatch(r'([0-9A-Z]+\s*-\s*\d+)\s+.+|.+?\s+([0-9A-Z]+\s*-\s*\d+)', footer)
+    if match:
+        return re.sub(r'\s+', '', match[1] or match[2])
+    match = re.fullmatch(r'(Contents|Index)\s*-\s*(\d+)', footer)
+    return f'{match[1]}-{match[2]}' if match else None
+
+
+def command_name(title):
+    name = title.split()[0]
+    # Store 键在 PDF 文本层被编码成控制字符；原图为实心向右三角。
+    return '▸' if name == '\x01' else name
+
+
+def advanced_entries(pages):
+    """按参考手册命令标题及菜单表行切分，跨页延续上一条。"""
+    reference_lines = []
+    menu_lines = []
+    for page, text in pages:
+        printed = advanced_printed_page(text)
+        lines = text.rstrip().splitlines()
+        if printed and printed.startswith('3-') and int(printed[2:]) >= 5:
+            reference_lines.extend((page, line) for line in lines[:-1])
+        elif printed and printed.startswith('I-') and int(printed[2:]) >= 2:
+            menu_lines.extend((page, line) for line in lines[1:-1])
+
+    def sections(lines, starts, kind):
+        for start, end in zip(starts, starts[1:] + [len(lines)]):
+            page, heading = lines[start]
+            content = lines[start:end]
+            while content and not content[-1][1].strip():
+                content.pop()
+            text = '\n'.join(line for _, line in content).strip()
+            if heading.lstrip().startswith('\x01'):
+                text = text.replace('\x01', '▸', 1)
+            yield kind, command_name(heading), page, content[-1][0], text
+
+    starts = []
+    previous = None
+    for index, (_, line) in enumerate(reference_lines):
+        if re.match(r'^\s*Type\s*:', line) and previous is not None:
+            starts.append(previous)
+        if line.strip():
+            previous = index
+    yield from sections(reference_lines, starts, 'command')
+
+    starts = [
+        index for index, (_, line) in enumerate(menu_lines)
+        if re.match(r'^\S+\s+[FCA]\s+\d+(?:\s*-\s*\d+)?\s+\d+(?:\.\d+)?\s+', line)
+    ]
+    yield from sections(menu_lines, starts, 'menu')
+
+
+def index_advanced_reference(db, document):
+    rows = db.execute('SELECT page_number, pdf_text FROM pdf_pages WHERE document_id = ? ORDER BY page_number',
+                      (document,)).fetchall()
+    pages = [(row['page_number'], row['pdf_text']) for row in rows]
+    entries = list(advanced_entries(pages))
+    with db:
+        db.execute('''
+            CREATE TABLE IF NOT EXISTS pdf_command_entries (
+                document_id INTEGER NOT NULL REFERENCES pdf_documents(id),
+                ordinal INTEGER NOT NULL,
+                kind TEXT NOT NULL CHECK (kind IN ('command', 'menu')),
+                name TEXT NOT NULL,
+                page_number INTEGER NOT NULL,
+                end_page INTEGER NOT NULL,
+                content TEXT NOT NULL,
+                PRIMARY KEY (document_id, ordinal),
+                FOREIGN KEY (document_id, page_number) REFERENCES pdf_pages(document_id, page_number),
+                FOREIGN KEY (document_id, end_page) REFERENCES pdf_pages(document_id, page_number)
+            )
+        ''')
+        db.executemany('UPDATE pdf_pages SET printed_page = ? WHERE document_id = ? AND page_number = ?',
+                       ((advanced_printed_page(text), document, page) for page, text in pages))
+        db.execute('DELETE FROM pdf_command_entries WHERE document_id = ?', (document,))
+        db.executemany('INSERT INTO pdf_command_entries VALUES (?, ?, ?, ?, ?, ?, ?)',
+                       ((document, i, *entry) for i, entry in enumerate(entries, 1)))
+    return entries
+
+
 def pin_embedding(db, endpoint):
     config = {
         'embedding_model': EMBEDDING_MODEL, 'embedding_digest': embedding_digest(endpoint),
@@ -233,7 +330,9 @@ def pin_embedding(db, endpoint):
     with db:
         for key, value in config.items():
             db.execute('INSERT OR IGNORE INTO pdf_settings VALUES (?, ?)', (key, value))
-            if db.execute('SELECT value FROM pdf_settings WHERE key = ?', (key,)).fetchone()[0] != value:
+            previous = db.execute('SELECT value FROM pdf_settings WHERE key = ?', (key,)).fetchone()[0]
+            compatible = compatible_embedding_digest(previous, value) if key == 'embedding_digest' else previous == value
+            if not compatible:
                 raise ValueError(f'知识库的 {key} 已固定为其他值，请使用原模型或新建数据库')
 
 
@@ -449,12 +548,80 @@ def operation_terms(query):
     return {term for pattern, terms in groups if re.search(pattern, query) for term in terms}
 
 
+def normalize_command_name(name):
+    return unicodedata.normalize('NFKC', name).translate(str.maketrans({'−': '-', '–': '-'})).lower()
+
+
+def exact_command_passages(db, query):
+    if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='pdf_command_entries'").fetchone():
+        return []
+    rows = db.execute('''
+        SELECT filename AS source, e.page_number AS page, p.printed_page,
+               last.printed_page AS end_printed_page, e.end_page, e.kind, e.name, e.content
+        FROM pdf_command_entries e JOIN pdf_documents d ON e.document_id = d.id
+        JOIN pdf_pages p ON p.document_id = e.document_id AND p.page_number = e.page_number
+        JOIN pdf_pages last ON last.document_id = e.document_id AND last.page_number = e.end_page
+        ORDER BY e.ordinal
+    ''').fetchall()
+    groups = {}
+    for row in rows:
+        groups.setdefault(normalize_command_name(row['name']), []).append(row)
+
+    query_normalized = normalize_command_name(query).strip()
+    common_words = {'and', 'or', 'not', 'if', 'then', 'else', 'for', 'do', 'while', 'next',
+                    'to', 'in', 'as', 'is', 'at', 'by', 'get', 'put', 'from', 'of', 'the', 'all'}
+    matches = []
+    for name in groups:
+        if name in common_words and name != query_normalized and name.upper() not in query:
+            continue
+        if not any(char.isalnum() for char in name):
+            # 普通运算表达式中的运算符由现有正文检索处理。
+            if query_normalized == name or re.search(r'(?<!\S)' + re.escape(name) + r'(?!\S)', query_normalized):
+                matches.append((query_normalized.index(name), name))
+            continue
+        match = re.search(r'(?<![a-z0-9_])' + re.escape(name) + r'(?![a-z0-9_])', query_normalized)
+        if match:
+            matches.append((match.start(), name))
+    for pattern, name in ((r'随机.{0,6}(?:矩阵|矩陣)|random matrix', 'ranm'),
+                          (r'矩[阵陣].{0,8}(?:的秩|求秩)|求秩|矩[阵陣]秩', 'rank')):
+        match = re.search(pattern, query_normalized)
+        if match and name in groups and all(item[1] != name for item in matches):
+            matches.append((match.start(), name))
+
+    # 选择较长的重叠名称（如 →LIST、STO+），避免误取其前缀或后缀。
+    selected = []
+    end = -1
+    for start, name in sorted(matches, key=lambda item: (item[0], -len(item[1]))):
+        if start < end:
+            continue
+        selected.append(name)
+        end = start + len(name) if query_normalized[start:].startswith(name) else start
+
+    results = []
+    for name in selected:
+        entries = groups[name]
+        commands = [row for row in entries if row['kind'] == 'command']
+        menus = [row for row in entries if row['kind'] == 'menu']
+        for row in commands or menus:
+            printed = row['printed_page']
+            if row['end_printed_page'] != printed:
+                printed = f"{printed}–{row['end_printed_page']}"
+            text = row['content']
+            if row['kind'] == 'command':
+                for menu in menus:
+                    text += f"\n\nCommand Menu-Path Table ({menu['printed_page']}, PDF {menu['page']}):\n{menu['content']}"
+            results.append({'source': row['source'], 'page': row['page'], 'printed_page': printed,
+                            'start_line': None, 'kind': row['kind'], 'text': text})
+    return results
+
+
 def search_manual(path, query, operation=False):
     def normalized(text):
         return unicodedata.normalize('NFKC', text.translate(str.maketrans({
             '²': '^2', '³': '^3', '−': '-', '–': '-',
         }))).lower().strip()
 
+    original_query = query
     query = normalized(query)
     terms = manual_terms(query)
     anchors = operation_terms(query) if operation else set()
@@ -464,6 +631,7 @@ def search_manual(path, query, operation=False):
         db.row_factory = sqlite3.Row
         full_pdf = db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='pdf_chunks'").fetchone()
         if full_pdf:
+            command_results = exact_command_passages(db, original_query)
             digest = db.execute("SELECT value FROM pdf_settings WHERE key='embedding_digest'").fetchone()
             select = '''
                 SELECT filename AS source, page_number AS page, printed_page, NULL AS start_line, kind,
@@ -471,6 +639,7 @@ def search_manual(path, query, operation=False):
                 JOIN pdf_pages USING (document_id, page_number) JOIN pdf_documents ON document_id = pdf_documents.id
             '''
         else:
+            command_results = []
             digest = db.execute('SELECT model_digest FROM index_metadata').fetchone()
             select = '''
                 SELECT source_path AS source, NULL AS page, NULL AS printed_page, start_line,
@@ -480,7 +649,7 @@ def search_manual(path, query, operation=False):
         if digest:
             try:
                 endpoint = ollama_endpoint()
-                if embedding_digest(endpoint, attempts=1, timeout=2) == digest[0]:
+                if compatible_embedding_digest(embedding_digest(endpoint, attempts=1, timeout=2), digest[0]):
                     prompt = 'Instruct: Retrieve HP 50g manual passages that explain the requested operation.\n'
                     vector, = embed(endpoint, [prompt + 'Query: ' + query], attempts=1, timeout=8)
                     query_vector = struct.unpack(f'<{DIMENSIONS}f', vector)
@@ -488,13 +657,24 @@ def search_manual(path, query, operation=False):
                 pass
 
         ranked = []
-        for row in db.execute(select.format(vector='embedding' if query_vector else 'NULL AS embedding')):
+        rows = db.execute(select.format(vector='embedding' if query_vector else 'NULL AS embedding'))
+        if full_pdf:
+            unindexed = db.execute('''
+                    SELECT filename AS source, page_number AS page, printed_page, pdf_text
+                    FROM pdf_pages JOIN pdf_documents ON document_id = id WHERE text_indexed = 0
+                ''')
+            rows = chain(rows, (
+                dict(source=page['source'], page=page['page'], printed_page=page['printed_page'],
+                     start_line=None, kind='text', text=section, embedding=None)
+                for page in unindexed for section in text_chunks(page['pdf_text'])
+            ))
+        for row in rows:
             text = normalized(row['text'])
             lexical = sum(weight * (1 + 0.25 * (term in text[:200]))
                           for term, weight in terms.items() if term in text)
             similarity = sum(a * b for a, b in zip(
                 query_vector, struct.unpack(f'<{DIMENSIONS}f', row['embedding']),
-            )) if query_vector else 0
+            )) if query_vector and row['embedding'] is not None else 0
             anchor_count = sum(term in text for term in anchors)
             if lexical or anchor_count or similarity >= 0.45:
                 rank = lexical + 18 * similarity + 6 * anchor_count
@@ -510,9 +690,11 @@ def search_manual(path, query, operation=False):
                         rank += 18
                 ranked.append((rank, dict(row)))
 
-    results = []
+    results = command_results[:4]
     seen = set()
     for _, row in sorted(ranked, key=lambda entry: entry[0], reverse=True):
+        if len(results) >= 4:
+            break
         location = (row['source'], row['page'] or row['start_line'], row['kind'])
         if location in seen:
             continue
@@ -548,6 +730,10 @@ def main():
         document = register_pdf(db, pdf)
         numbers = select_pages(args.pages, document['page_count'])
         doc_id = document['id']
+        if pdf.name == ADVANCED_REFERENCE:
+            entries = index_advanced_reference(db, doc_id)
+            print(f'已索引命令说明 {sum(entry[0] == "command" for entry in entries)} 条、'
+                  f'菜单路径 {sum(entry[0] == "menu" for entry in entries)} 条', flush=True)
         if args.phase != 'extract':
             endpoint = ollama_endpoint()
             pin_embedding(db, endpoint)

@@ -45,7 +45,7 @@ whenToUse: "模型需要录入/编辑矩阵、管理矩阵变量时"
 ## 重定维度与随机阵：RDM / RANM
 
 - `RDM`：重新定维度（向量↔矩阵互转）。输入为原向量/矩阵 + 一个尺寸列表：单元素 `{n}` 表示转成 n 元向量，两个元素 `{rows,cols}` 表示转成 rows×cols 矩阵。RPN：`[1,2,3,4,5,6] enter {2,3} enter RDM` 得 2×3 矩阵；对已有矩阵 `{3,2} enter RDM` 变 3×2；`{6} enter RDM` 把 6 元矩阵变回 6 元向量。
-- `RANM`：`{rows,cols}` → 随机整数矩阵，整数在 [−10,10] 内均匀分布。RPN：`{2,3} enter RANM`。结果随机，可用于生成任意尺寸矩阵演示运算。
+- `RANM`：`{rows,cols}` → 随机整数矩阵，也可传入矩阵以生成相同尺寸的新矩阵。RPN：`{2,3} enter RANM`。根据《Advanced User’s Reference Manual》印刷页 3-191，元素为 −9 至 9 的整数，0 的概率为 0.1，其余各整数的概率为 0.05。
 
 ## 子矩阵：SUB / REPL
 

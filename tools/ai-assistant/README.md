@@ -47,6 +47,9 @@ python3 tools/ai-assistant/knowledge-base/build-pdf.py reference/hp50g-users-gui
 # 给整本手册的正文生成本地向量。
 python3 tools/ai-assistant/knowledge-base/build-pdf.py reference/hp50g-users-guide-en.pdf --phase text
 
+# 追加高级用户参考手册的全部正文及命令索引。
+python3 tools/ai-assistant/knowledge-base/build-pdf.py reference/hp50g-advanced-users-reference-en.pdf --phase text
+
 # 从 Mac50g 钥匙串取已保存的 DeepSeek 密钥，先核对代表性页面。
 python3 tools/ai-assistant/knowledge-base/build-pdf.py reference/hp50g-users-guide-en.pdf --phase vision --pages 30,70,450 --keychain
 
@@ -57,6 +60,18 @@ python3 tools/ai-assistant/knowledge-base/build-pdf.py reference/hp50g-users-gui
 也可通过 `DEEPSEEK_API_KEY` 提供密钥。`--pages` 使用 PDF 中从 1 开始的物理页码，
 支持 `30,70,450-455`。`--jobs` 控制视觉请求并发，默认为 3。`--db` 可指定 SQLite 路径。
 视觉响应先保存到 SQLite，再生成视觉向量，向量阶段失败后可复用该页已保存的响应。
+
+高级用户参考手册第 3 章的命令说明与附录 I 的菜单路径在提取阶段自动建立索引。
+命令条目按标题合并跨页内容，保留输入、输出、系统标志、菜单路径和印刷页码。
+明确查询命令名（如 `RANM`、`RANK`、`→LIST`）时优先召回完整条目。未生成向量的
+正文仍可通过关键词检索。
+
+```bash
+python3 tools/ai-assistant/knowledge-base/build-pdf.py --search='计算 5x5 随机矩阵的 rank' --operation
+```
+
+原 Q8_0 权重重导入 Ollama 后若 manifest 摘要发生变化，仅已逐字节验证输出一致的两个
+摘要视为兼容；其他模型摘要仍由数据库构建器严格校验。
 
 ## 功能
 

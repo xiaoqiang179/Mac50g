@@ -80,6 +80,74 @@ class PdfKnowledgeBaseTests(unittest.TestCase):
                     self.assertTrue(any(expected_source in row['source'] and step in row['text']
                                         for row in matches), matches)
 
+    def test_advanced_command_entries_merge_pages_and_menu_paths(self):
+        pages = [
+            'RANK\nType: Command\nDescription: Matrix rank.\n\n3-190 Full Command and Function Reference',
+            '    Flags: singular values\nInput/Output: matrix → integer\n'
+            'RANM\nType: Command\nInput/Output: dimensions → matrix\n'
+            'Full Command and Function Reference 3-191',
+            '→LIST\nType: Command\nDescription: To list.\n'
+            'LIST\nType: Command\nDescription: Other list function.\n'
+            'NEXT\nType: Command\nDescription: Loop.\nNEXT\nType: Operation\nDescription: Step.\n'
+            '3-192 Full Command and Function Reference',
+            'Command Type Library Size Keys Menu ? First\n'
+            'RANK  C  171-42  5.5 MATRICES OPER NXT  7.02\n'
+            '                        MTH MATRX NORM NXT 147\n'
+            'RANM  C  171-53  5.5 MTH MATRX MAKE  6\n'
+            'I-20 The Command Menu-Path Table',
+            'Command Type Library Size Keys Menu ? First\n'
+            '                        MATRICES CREAT NXT NXT\n'
+            '→LIST C  171-1  5.5 PRG LIST\n'
+            'MENUONLY C  171-2  5.5 CAT\n'
+            'The Command Menu-Path Table I-21',
+        ]
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / 'manuals.sqlite'
+            source = Path(temp) / build_pdf.ADVANCED_REFERENCE
+            source.write_bytes(b'advanced reference')
+            db = build_pdf.open_database(path)
+            self.addCleanup(db.close)
+            with patch.object(build_pdf, 'extract_pages', return_value=pages):
+                document = build_pdf.register_pdf(db, source)['id']
+            entries = build_pdf.index_advanced_reference(db, document)
+            self.assertEqual(len(entries), 10)
+            self.assertEqual(len(build_pdf.index_advanced_reference(db, document)), 10)
+            result = build_pdf.search_manual(path, '计算随机矩阵求秩', operation=True)['results']
+            rank = next(row for row in result if row['text'].startswith('RANK\n'))
+            ranm = next(row for row in result if row['text'].startswith('RANM\n'))
+            self.assertEqual(rank['printed_page'], '3-190–3-191')
+            self.assertIn('Input/Output: matrix → integer', rank['text'])
+            self.assertIn('MTH MATRX NORM NXT', rank['text'])
+            self.assertNotIn('Full Command and Function Reference', rank['text'])
+            self.assertIn('MATRICES CREAT NXT NXT', ranm['text'])
+            result = build_pdf.search_manual(path, '→LIST')['results']
+            self.assertEqual(result[0]['kind'], 'command')
+            self.assertTrue(result[0]['text'].startswith('→LIST\n'))
+            self.assertFalse(any(row['kind'] == 'command' and row['text'].startswith('LIST\n') for row in result))
+            result = build_pdf.search_manual(path, 'MENUONLY')['results']
+            self.assertEqual(result[0]['kind'], 'menu')
+            result = build_pdf.search_manual(path, 'NEXT')['results']
+            self.assertEqual([row['kind'] for row in result[:2]], ['command', 'command'])
+
+    def test_extracted_pages_are_searchable_before_embedding(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / 'manuals.sqlite'
+            source = Path(temp) / 'guide.pdf'
+            source.write_bytes(b'guide')
+            db = build_pdf.open_database(path)
+            self.addCleanup(db.close)
+            with patch.object(build_pdf, 'extract_pages', return_value=['The ZEBRA command description.']):
+                build_pdf.register_pdf(db, source)
+            result = build_pdf.search_manual(path, 'ZEBRA')
+            self.assertEqual(result['mode'], 'keyword')
+            self.assertIn('ZEBRA command', result['results'][0]['text'])
+
+    def test_only_verified_embedding_manifests_are_interchangeable(self):
+        first, second = build_pdf.EQUIVALENT_EMBEDDING_DIGESTS
+        self.assertTrue(build_pdf.compatible_embedding_digest(first, second))
+        self.assertTrue(build_pdf.compatible_embedding_digest('other', 'other'))
+        self.assertFalse(build_pdf.compatible_embedding_digest(first, 'other'))
+
     def test_accumulation_and_resuming_visual_embedding(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)
