@@ -100,7 +100,7 @@ struct CalculatorWorkspaceTests {
                 #expect(keyboardFrame() == initial)
                 #expect(content.window === window)
                 #expect(panel.view.frame.width == tool.defaultWidth)
-                #expect(content.frame.height == 682)
+                #expect(content.frame.height == (tool == .printer ? 640 : 682))
                 #expect(tool == .printer ? split.arrangedSubviews.first === panel.view :
                             split.arrangedSubviews.last === panel.view)
                 #expect(window.makeFirstResponder(content))

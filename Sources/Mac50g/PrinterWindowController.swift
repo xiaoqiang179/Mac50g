@@ -61,39 +61,10 @@ private final class PrinterViewController: NSViewController {
     private let session: EmulatorSession
     private let paperView = PrinterPaperView()
     private let textView = PrinterTextView(frame: .zero)
-    private let scrollView = NSScrollView()
-    private let modeControl = NSSegmentedControl(
-        labels: ["Paper", "Text"],
-        trackingMode: .selectOne,
-        target: nil,
-        action: nil
-    )
-    private let lineNumbersButton = NSButton(
-        checkboxWithTitle: "Line numbers",
-        target: nil,
-        action: nil
-    )
-    private let powerButton = NSButton(
-        checkboxWithTitle: "Power",
-        target: nil,
-        action: nil
-    )
-    private let advanceButton = NSButton(
-        title: "Advance",
-        target: nil,
-        action: nil
-    )
-    private let clearButton = NSButton(
-        title: "Clear…",
-        target: nil,
-        action: nil
-    )
-    private let autoScrollButton = NSButton(
-        checkboxWithTitle: "Auto-scroll",
-        target: nil,
-        action: nil
-    )
-    private let statusLabel = NSTextField(labelWithString: "Printer ready")
+    private let panel = PrinterPanelView(frame: NSRect(x: 0, y: 0, width: 440, height: 680))
+    private var scrollView: NSScrollView { panel.scroll }
+    private var statusLabel: NSTextField { panel.deck.statusLabel }
+    private var sharingPicker: NSSharingServicePicker?
     private var paper = HP82240PaperModel()
     private var previousViewportHeight: CGFloat = 0
 
@@ -108,162 +79,62 @@ private final class PrinterViewController: NSViewController {
     }
 
     override func loadView() {
-        let root = NSView(
-            frame: NSRect(x: 0, y: 0, width: 440, height: 680)
-        )
-
-        powerButton.target = self
-        powerButton.action = #selector(togglePower(_:))
-        powerButton.state = .on
-        powerButton.toolTip = "Turn the virtual HP 82240B printer on or off"
-        powerButton.setAccessibilityLabel("Printer power")
-
-        advanceButton.target = self
-        advanceButton.action = #selector(advancePaper(_:))
-        advanceButton.toolTip = "Advance the paper by one printer line"
-        advanceButton.setAccessibilityLabel("Advance printer paper")
-
-        clearButton.target = self
-        clearButton.action = #selector(confirmClear(_:))
-        clearButton.toolTip = "Clear the current virtual paper roll"
-        clearButton.setAccessibilityLabel("Clear printer paper")
-
-        autoScrollButton.state = .on
-        autoScrollButton.toolTip = "Keep the newest printer output visible"
-        autoScrollButton.setAccessibilityLabel("Automatically scroll printer paper")
-
-        modeControl.target = self
-        modeControl.action = #selector(changeDisplayMode(_:))
-        modeControl.selectedSegment = AppSettings.shared.printerTextMode ? 1 : 0
-        modeControl.toolTip = "Show simulated thermal paper or decoded text"
-        modeControl.setAccessibilityLabel("Printer display mode")
-
-        lineNumbersButton.target = self
-        lineNumbersButton.action = #selector(toggleLineNumbers(_:))
-        lineNumbersButton.state =
-            AppSettings.shared.printerLineNumbers ? .on : .off
-        lineNumbersButton.toolTip = "Prefix each text line with its line number"
-        lineNumbersButton.setAccessibilityLabel("Show printer line numbers")
-
-        statusLabel.font = .monospacedSystemFont(
-            ofSize: NSFont.smallSystemFontSize,
-            weight: .regular
-        )
-        statusLabel.textColor = .secondaryLabelColor
-        statusLabel.lineBreakMode = .byTruncatingTail
-        statusLabel.setAccessibilityLabel("Printer status")
-
-        let buttons = [powerButton, advanceButton, clearButton, autoScrollButton]
-        for button in buttons {
-            button.controlSize = .small
-            button.font = .systemFont(ofSize: NSFont.systemFontSize(for: .small))
-        }
-        let controls = NSStackView(views: buttons)
-        controls.orientation = .horizontal
-        controls.alignment = .centerY
-        controls.spacing = 8
-        controls.translatesAutoresizingMaskIntoConstraints = false
-
-        let displayControls = NSStackView(views: [
-            modeControl,
-            lineNumbersButton,
-        ])
-        displayControls.orientation = .horizontal
-        displayControls.alignment = .centerY
-        displayControls.spacing = 12
-        displayControls.translatesAutoresizingMaskIntoConstraints = false
-
-        scrollView.hasVerticalScroller = true
-        scrollView.hasHorizontalScroller = false
-        scrollView.autohidesScrollers = true
-        scrollView.borderType = .noBorder
-        scrollView.drawsBackground = true
-        scrollView.backgroundColor = .windowBackgroundColor
-        scrollView.translatesAutoresizingMaskIntoConstraints = false
-
+        view = panel
+        let deck = panel.deck
+        deck.powerButton.target = self
+        deck.powerButton.action = #selector(togglePower(_:))
+        deck.powerButton.state = .on
+        deck.advanceButton.target = self
+        deck.advanceButton.action = #selector(advancePaper(_:))
+        deck.clearButton.target = self
+        deck.clearButton.action = #selector(confirmClear(_:))
+        for button in [panel.printButton, panel.exportButton, panel.shareButton] { button.isEnabled = false }
+        panel.cutter.target = self
+        panel.cutter.action = #selector(confirmClear(_:))
+        panel.cutter.isBordered = false
+        panel.cutter.title = ""
+        panel.cutter.isEnabled = false
+        deck.clearButton.isEnabled = false
+        panel.cutter.toolTip = "撕下并清除纸带…"
+        panel.cutter.setAccessibilityLabel("撕下并清除纸带")
+        panel.printButton.target = self
+        panel.printButton.action = #selector(printPaper)
+        panel.exportButton.target = self
+        panel.exportButton.action = #selector(exportPaper(_:))
+        panel.shareButton.target = self
+        panel.shareButton.action = #selector(sharePaper(_:))
+        panel.follow.state = .on
+        panel.follow.target = self
+        panel.follow.action = #selector(toggleFollow(_:))
+        panel.mode.target = self
+        panel.mode.action = #selector(changeDisplayMode(_:))
+        panel.mode.setAccessibilityLabel("打印机显示模式")
+        panel.lineNumbers.target = self
+        panel.lineNumbers.action = #selector(toggleLineNumbers(_:))
+        panel.lineNumbers.state = AppSettings.shared.printerLineNumbers ? .on : .off
+        panel.onViewportChange = { [weak self] in self?.fitDocumentWidth() }
         configureTextView()
-
-        statusLabel.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(controls)
-        root.addSubview(displayControls)
-        root.addSubview(statusLabel)
-        root.addSubview(scrollView)
-
-        NSLayoutConstraint.activate([
-            controls.leadingAnchor.constraint(
-                equalTo: root.leadingAnchor,
-                constant: 14
-            ),
-            controls.trailingAnchor.constraint(
-                lessThanOrEqualTo: root.trailingAnchor,
-                constant: -14
-            ),
-            controls.topAnchor.constraint(
-                equalTo: root.topAnchor,
-                constant: 12
-            ),
-
-            displayControls.leadingAnchor.constraint(
-                equalTo: root.leadingAnchor,
-                constant: 14
-            ),
-            displayControls.trailingAnchor.constraint(
-                lessThanOrEqualTo: root.trailingAnchor,
-                constant: -14
-            ),
-            displayControls.topAnchor.constraint(
-                equalTo: controls.bottomAnchor,
-                constant: 8
-            ),
-
-            statusLabel.leadingAnchor.constraint(
-                equalTo: root.leadingAnchor,
-                constant: 14
-            ),
-            statusLabel.trailingAnchor.constraint(
-                equalTo: root.trailingAnchor,
-                constant: -14
-            ),
-            statusLabel.topAnchor.constraint(
-                equalTo: displayControls.bottomAnchor,
-                constant: 8
-            ),
-
-            scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            scrollView.topAnchor.constraint(
-                equalTo: statusLabel.bottomAnchor,
-                constant: 8
-            ),
-            scrollView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-        ])
-
         applyDisplayMode()
-        view = root
         // 注册时可能同步收到已恢复的纸卷和电源状态。
         session.setPrinterStatusHandler { [weak self] snapshot in
             self?.update(with: snapshot)
         }
     }
 
-    override func viewDidLayout() {
-        super.viewDidLayout()
-        fitDocumentWidth()
+    private func fitDocumentWidth() {
+        guard let document = scrollView.documentView, scrollView.contentSize.width > 0 else { return }
+        if document === paperView {
+            paperView.fit(scrollView.contentSize)
+        } else if document.frame.width != scrollView.contentSize.width {
+            document.setFrameSize(NSSize(width: scrollView.contentSize.width, height: document.frame.height))
+        }
         // 在高矮不同的窗口间移动时，原本停在纸卷末尾的视口继续跟随。
         let viewport = scrollView.contentView.bounds
         let previousHeight = previousViewportHeight
         previousViewportHeight = viewport.height
-        guard viewport.height != previousHeight, autoScrollButton.state == .on,
-              let document = scrollView.documentView,
+        guard viewport.height != previousHeight, panel.follow.state == .on,
               viewport.minY + previousHeight >= document.bounds.height - 1 else { return }
         scrollPaperToBottom()
-    }
-
-    private func fitDocumentWidth() {
-        let width = scrollView.contentSize.width
-        guard width > 0, let document = scrollView.documentView,
-              document.frame.width != width else { return }
-        document.setFrameSize(NSSize(width: width, height: document.frame.height))
     }
 
     private func update(with snapshot: HP82240PrinterSnapshot) {
@@ -277,17 +148,16 @@ private final class PrinterViewController: NSViewController {
             return
         }
 
-        paperView.update(
-            paper: paper,
-            snapshot: snapshot,
-            oldLineCount: oldLineCount
-        )
+        paperView.update(paper)
+        fitDocumentWidth()
         refreshTextView()
-        powerButton.state = snapshot.poweredOn ? .on : .off
-        advanceButton.isEnabled = snapshot.poweredOn
+        panel.deck.clearButton.isEnabled = !snapshot.rawData.isEmpty
+        panel.cutter.isEnabled = !snapshot.rawData.isEmpty
+        panel.deck.powerButton.state = snapshot.poweredOn ? .on : .off
+        panel.deck.advanceButton.isEnabled = snapshot.poweredOn && !snapshot.paperOut
         updateStatus(with: snapshot)
 
-        if autoScrollButton.state == .on &&
+        if panel.follow.state == .on &&
             (snapshot.replacesPaper ||
                 snapshot.changedLineCount != 0 ||
                 snapshot.paperLineCount != oldLineCount) {
@@ -326,7 +196,7 @@ private final class PrinterViewController: NSViewController {
         let document: NSAttributedString
         if lines.isEmpty {
             document = NSAttributedString(
-                string: "No printout yet",
+                string: "暂无打印记录",
                 attributes: [
                     .font: NSFont.systemFont(ofSize: 13),
                     .foregroundColor: NSColor.secondaryLabelColor,
@@ -411,12 +281,12 @@ private final class PrinterViewController: NSViewController {
 
     private func applyDisplayMode() {
         let textMode = AppSettings.shared.printerTextMode
-        modeControl.selectedSegment = textMode ? 1 : 0
-        lineNumbersButton.isEnabled = textMode
+        panel.mode.selectedSegment = textMode ? 1 : 0
+        panel.showText(textMode)
         scrollView.documentView = textMode ? textView : paperView
         fitDocumentWidth()
         refreshTextView()
-        if autoScrollButton.state == .on {
+        if panel.follow.state == .on {
             DispatchQueue.main.async { [weak self] in
                 self?.scrollPaperToBottom()
             }
@@ -434,39 +304,33 @@ private final class PrinterViewController: NSViewController {
     }
 
     private func updateStatus(with snapshot: HP82240PrinterSnapshot) {
-        var components: [String] = []
-        if let failureCode = snapshot.failureCode {
-            components.append("Core error \(failureCode)")
-            statusLabel.textColor = .systemRed
+        let state: (String, NSColor?)
+        if let code = snapshot.failureCode {
+            state = ("打印错误 \(code)", .systemRed)
         } else if !snapshot.poweredOn {
-            components.append("Power off")
-            statusLabel.textColor = .secondaryLabelColor
+            state = ("已关机", nil)
         } else if snapshot.paperOut {
-            components.append("Out of paper")
-            statusLabel.textColor = .systemOrange
-        } else if snapshot.rawByteCount == 0 {
-            components.append("Ready")
-            statusLabel.textColor = .secondaryLabelColor
+            state = ("缺纸", .systemOrange)
+        } else if snapshot.transportDroppedByteCount > 0 || snapshot.errorByteCount > 0 {
+            state = ("传输异常", .systemOrange)
         } else {
-            components.append("Receiving")
-            statusLabel.textColor = .secondaryLabelColor
+            state = ("就绪", NSColor(graphiteRGB: 0x44ef87))
         }
+        statusLabel.stringValue = state.0
+        statusLabel.textColor = .white
+        panel.deck.lightColor = state.1
+        let details = "\(snapshot.rawByteCount) 字节 · \(snapshot.paperLineCount) 行" +
+            " · 纠正 \(snapshot.correctedByteCount) · 解码错误 \(snapshot.errorByteCount)" +
+            " · 丢失 \(snapshot.transportDroppedByteCount)"
+        statusLabel.toolTip = details
+        statusLabel.setAccessibilityHelp(details)
+        for button in [panel.printButton, panel.exportButton, panel.shareButton] {
+            button.isEnabled = snapshot.paperLineCount != 0
+        }
+    }
 
-        components.append("\(snapshot.rawByteCount) bytes")
-        components.append("\(snapshot.paperLineCount) lines")
-        if snapshot.correctedByteCount != 0 {
-            components.append("\(snapshot.correctedByteCount) corrected")
-        }
-        if snapshot.errorByteCount != 0 {
-            components.append("\(snapshot.errorByteCount) decode errors")
-        }
-        if snapshot.transportDroppedByteCount != 0 {
-            components.append(
-                "\(snapshot.transportDroppedByteCount) dropped"
-            )
-            statusLabel.textColor = .systemRed
-        }
-        statusLabel.stringValue = components.joined(separator: " · ")
+    @objc private func toggleFollow(_ sender: NSButton) {
+        if sender.state == .on { scrollPaperToBottom() }
     }
 
     private func scrollPaperToBottom() {
@@ -489,12 +353,12 @@ private final class PrinterViewController: NSViewController {
 
     @objc private func confirmClear(_ sender: Any?) {
         let alert = NSAlert()
-        alert.messageText = "Clear Printer Paper?"
+        alert.messageText = "撕下并清除纸带？"
         alert.informativeText =
-            "This removes the current paper roll and its raw printer data."
+            "当前纸卷和原始打印数据将被清除，无法撤销。如需保留，请先导出。"
         alert.alertStyle = .warning
-        alert.addButton(withTitle: "Clear")
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "撕下并清除")
+        alert.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
 
         if let window = presentationWindow {
             alert.beginSheetModal(for: window) { [weak self] response in
@@ -547,7 +411,7 @@ private final class PrinterViewController: NSViewController {
         }
     }
 
-    func chooseAndSaveRawData() {
+    @objc func chooseAndSaveRawData() {
         let panel = NSSavePanel()
         panel.title = "Save HP 82240B Printer Data"
         panel.prompt = "Save"
@@ -581,7 +445,34 @@ private final class PrinterViewController: NSViewController {
         }
     }
 
-    func chooseAndExportPNG() {
+    @objc private func exportPaper(_ sender: NSButton) {
+        let menu = NSMenu()
+        for (name, action) in [("导出 PNG…", #selector(chooseAndExportPNG)),
+                               ("导出 PDF…", #selector(chooseAndExportPDF)),
+                               ("保存原始数据…", #selector(chooseAndSaveRawData))] {
+            menu.addItem(withTitle: name, action: action, keyEquivalent: "").target = self
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY), in: sender)
+    }
+
+    @objc private func sharePaper(_ sender: NSButton) {
+        let currentPaper = paper
+        Task { [weak self] in
+            do {
+                let data = try await Task.detached(priority: .userInitiated) {
+                    try HP82240PaperDocumentEncoder.makePNGData(paper: currentPaper)
+                }.value
+                guard let self, sender.window?.isVisible == true, let image = NSImage(data: data) else { return }
+                let picker = NSSharingServicePicker(items: [image])
+                sharingPicker = picker
+                picker.show(relativeTo: sender.bounds, of: sender, preferredEdge: .maxY)
+            } catch {
+                self?.present(error: error)
+            }
+        }
+    }
+
+    @objc func chooseAndExportPNG() {
         let panel = NSSavePanel()
         panel.title = "Export HP 82240B Paper as PNG"
         panel.prompt = "Export"
@@ -596,7 +487,7 @@ private final class PrinterViewController: NSViewController {
         }
     }
 
-    func chooseAndExportPDF() {
+    @objc func chooseAndExportPDF() {
         let panel = NSSavePanel()
         panel.title = "Export HP 82240B Paper as PDF"
         panel.prompt = "Export"
@@ -611,7 +502,7 @@ private final class PrinterViewController: NSViewController {
         }
     }
 
-    func printPaper() {
+    @objc func printPaper() {
         let currentPaper = paper
         Task { @MainActor [weak self] in
             do {
@@ -663,152 +554,6 @@ private enum PrinterPaperOutputError: LocalizedError {
 
     var errorDescription: String? {
         "The HP 82240B paper image could not be copied to the clipboard."
-    }
-}
-
-@MainActor
-private final class PrinterPaperView: NSView {
-    private static let scale: CGFloat = 2
-    private static let tapeWidth: CGFloat = 166 * scale
-    private var horizontalMargin: CGFloat { max(0, floor((bounds.width - Self.tapeWidth) / 2)) }
-    private static let verticalMargin: CGFloat = 20
-    private static let minimumHeight: CGFloat = 420
-
-    private var paper = HP82240PaperModel()
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        autoresizingMask = [.width]
-        setAccessibilityElement(true)
-        setAccessibilityRole(.image)
-        setAccessibilityLabel("HP 82240B paper tape")
-        updateFrameSize()
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override var isFlipped: Bool { true }
-    override var isOpaque: Bool { true }
-    override var acceptsFirstResponder: Bool { true }
-
-    func update(
-        paper: HP82240PaperModel,
-        snapshot: HP82240PrinterSnapshot,
-        oldLineCount: UInt32
-    ) {
-        self.paper = paper
-        updateFrameSize()
-
-        if snapshot.replacesPaper ||
-            snapshot.paperLineCount != oldLineCount {
-            needsDisplay = true
-            return
-        }
-        guard snapshot.changedLineCount != 0 else { return }
-        let y = Self.verticalMargin +
-            CGFloat(snapshot.changedLineStart * 8) * Self.scale
-        let height =
-            CGFloat(snapshot.changedLineCount * 8) * Self.scale
-        setNeedsDisplay(
-            NSRect(
-                x: horizontalMargin,
-                y: y,
-                width: Self.tapeWidth,
-                height: height
-            )
-        )
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.setFill()
-        dirtyRect.fill()
-
-        let paperRect = NSRect(
-            x: horizontalMargin,
-            y: 0,
-            width: Self.tapeWidth,
-            height: bounds.height
-        )
-        NSColor(calibratedWhite: 0.985, alpha: 1).setFill()
-        paperRect.intersection(dirtyRect).fill()
-
-        guard paper.lineCount != 0 else {
-            drawEmptyMessage(in: paperRect)
-            return
-        }
-
-        let lineHeight = CGFloat(8) * Self.scale
-        let firstLine = max(
-            Int((dirtyRect.minY - Self.verticalMargin) / lineHeight),
-            0
-        )
-        let lastLine = min(
-            Int(
-                ceil(
-                    (dirtyRect.maxY - Self.verticalMargin) / lineHeight
-                )
-            ),
-            Int(paper.lineCount)
-        )
-        guard firstLine < lastLine else { return }
-
-        NSGraphicsContext.current?.shouldAntialias = false
-        let ink = NSBezierPath()
-        paper.columns.withUnsafeBytes { rawBuffer in
-            let columns = rawBuffer.bindMemory(to: UInt8.self)
-            for line in firstLine..<lastLine {
-                let lineOffset = line * 166
-                for column in 0..<166 {
-                    let bits = columns[lineOffset + column]
-                    guard bits != 0 else { continue }
-                    for bit in 0..<8 where bits & (1 << UInt8(bit)) != 0 {
-                        ink.appendRect(
-                            NSRect(
-                                x: paperRect.minX +
-                                    CGFloat(column) * Self.scale,
-                                y: Self.verticalMargin +
-                                    CGFloat(line * 8 + bit) * Self.scale,
-                                width: Self.scale,
-                                height: Self.scale
-                            )
-                        )
-                    }
-                }
-            }
-        }
-        NSColor.black.setFill()
-        ink.fill()
-    }
-
-    private func updateFrameSize() {
-        let contentHeight =
-            CGFloat(paper.lineCount) * 8 * Self.scale +
-            Self.verticalMargin * 2
-        setFrameSize(
-            NSSize(
-                width: frame.width,
-                height: max(contentHeight, Self.minimumHeight)
-            )
-        )
-    }
-
-    private func drawEmptyMessage(in paperRect: NSRect) {
-        let message = "No printout yet"
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 13),
-            .foregroundColor: NSColor.secondaryLabelColor,
-        ]
-        let size = message.size(withAttributes: attributes)
-        message.draw(
-            at: NSPoint(
-                x: paperRect.midX - size.width / 2,
-                y: Self.verticalMargin + 8
-            ),
-            withAttributes: attributes
-        )
     }
 }
 
