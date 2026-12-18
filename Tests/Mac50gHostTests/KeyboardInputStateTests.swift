@@ -62,6 +62,17 @@ final class KeyboardInputStateTests: XCTestCase {
         XCTAssertEqual(state.heldKeys, key)
     }
 
+    func testCancelSourcesReleasesOnlyMatchingSource() {
+        var state = KeyboardInputState(minimumHold: 0)
+        let user = KeyboardMatrixKey.targets(for: .one)
+        let control = KeyboardMatrixKey.targets(for: .leftShift)
+        _ = state.change(source: "host/native/one", targets: user, pressed: true, at: 0)
+        _ = state.change(source: "host/control/leftShift", targets: control, pressed: true, at: 0)
+        let released = state.cancelSources { $0.hasPrefix("host/control/") }
+        XCTAssertEqual(released, control.sorted().map { KeyboardMatrixChange(key: $0, pressed: false) })
+        XCTAssertEqual(state.heldKeys, user)
+    }
+
     func testInvalidMatrixNeverProducesInput() {
         XCTAssertTrue(KeyboardMatrixKey.targets(output: 9, input: 1).isEmpty)
         XCTAssertTrue(KeyboardMatrixKey.targets(output: 0, input: 256).isEmpty)

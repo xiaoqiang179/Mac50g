@@ -403,6 +403,16 @@ final class EmulatorSession {
         worker.cancelKeyboardInput()
     }
 
+    /// 只释放 AI/control 与 tap 来源，用户正在按住的键保持不动。
+    nonisolated func cancelControlKeyboardInput() {
+        worker.cancelControlKeyboardInput()
+    }
+
+    /// 只释放用户键盘来源。锁定普通输入时用它清掉用户按住的键，不碰 AI 序列。
+    nonisolated func cancelUserKeyboardInput() {
+        worker.cancelUserKeyboardInput()
+    }
+
     /// 注入一次按键 tap。`holdMilliseconds` 为计算器时间毫秒（倍速无关，1× 下
     /// 等于墙钟毫秒）；worker 把墙钟按当前运行倍速折算，保持时长跟随运行速度。
     nonisolated func enqueueKeyTap(
@@ -416,8 +426,8 @@ final class EmulatorSession {
     }
 
     /// 按住/释放一个按键（组合键基础）。每个键使用独立来源 `control/<key>`，
-    /// 因此可同时按住多个键组成和弦；`cancelKeyboardInput` 会释放全部。
-    /// 幂等：重复按下/释放不产生额外矩阵边沿。
+    /// 因此可同时按住多个键组成和弦。`cancelControlKeyboardInput` 只释放这些
+    /// AI 来源；`cancelKeyboardInput` 才释放全部。幂等：重复按下/释放不产生额外边沿。
     nonisolated func holdKey(_ key: HP50gKey, down: Bool) {
         worker.enqueueKey(key, pressed: down, source: "control/\(key.rawValue)")
     }
@@ -721,6 +731,20 @@ private final class Emu48Worker: @unchecked Sendable {
         inputMailbox.append(.cancel)
         if stateLock.withLock({ !runLoopActive }) {
             queue.async { [weak self] in self?.cancelQueuedKeyboardInput() }
+        }
+    }
+
+    func cancelControlKeyboardInput() {
+        inputMailbox.append(.cancelControl)
+        if stateLock.withLock({ !runLoopActive }) {
+            queue.async { [weak self] in self?.cancelQueuedControlKeyboardInput() }
+        }
+    }
+
+    func cancelUserKeyboardInput() {
+        inputMailbox.append(.cancelUser)
+        if stateLock.withLock({ !runLoopActive }) {
+            queue.async { [weak self] in self?.cancelQueuedUserKeyboardInput() }
         }
     }
 
@@ -1208,7 +1232,21 @@ private final class Emu48Worker: @unchecked Sendable {
 
     private func cancelQueuedKeyboardInput() {
         // The final barrier discards queued presses, instead of briefly waking ON then releasing.
-        let commands = inputMailbox.takeAll() + [.cancel]
+        applyQueuedCancellation(.cancel)
+    }
+
+    private func cancelQueuedControlKeyboardInput() {
+        applyQueuedCancellation(.cancelControl)
+    }
+
+    private func cancelQueuedUserKeyboardInput() {
+        applyQueuedCancellation(.cancelUser)
+    }
+
+    /// 运行循环未启动时，邮箱里的命令不会被 drain。把已入队的取消再补一条屏障，
+    /// 立刻在 worker 队列上应用。补上的同类命令由管道按顺序处理，不会改掉更早的用户或 AI 按键。
+    private func applyQueuedCancellation(_ command: KeyboardInputCommand) {
+        let commands = inputMailbox.takeAll() + [command]
         let multiplier = stateLock.withLock { speedMultiplier }
         applyKeyboardOutput(
             keyboardInput.process(commands, at: ProcessInfo.processInfo.systemUptime,

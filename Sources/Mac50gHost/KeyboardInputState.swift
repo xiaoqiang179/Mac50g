@@ -89,4 +89,23 @@ public struct KeyboardInputState: Sendable {
         releases.removeAll()
         return changes
     }
+
+    /// 立即释放匹配来源仍按住的键，不走最短保持。其他来源继续保持。
+    public mutating func cancelSources(
+        where matches: (String) -> Bool
+    ) -> [KeyboardMatrixChange] {
+        let removed = sources.keys.filter(matches)
+        guard !removed.isEmpty else { return [] }
+        for source in removed {
+            sources[source] = nil
+        }
+        let desired = sources.values.reduce(into: Set<KeyboardMatrixKey>()) { $0.formUnion($1) }
+        var changes: [KeyboardMatrixChange] = []
+        for key in Set(pressedAt.keys).subtracting(desired).sorted() {
+            pressedAt[key] = nil
+            releases[key] = nil
+            changes.append(.init(key: key, pressed: false))
+        }
+        return changes
+    }
 }

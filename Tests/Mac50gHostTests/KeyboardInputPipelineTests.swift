@@ -202,6 +202,45 @@ final class KeyboardInputPipelineTests: XCTestCase {
         XCTAssertEqual(completed.tapResults, [1: true])
     }
 
+    func testCancelControlKeepsSameBatchUserPressAndDropsControlPress() {
+        var pipeline = KeyboardInputPipeline()
+        let output = pipeline.process([
+            .change(source: "native/one", targets: targets(.one), pressed: true),
+            .change(source: "control/leftShift", targets: targets(.leftShift), pressed: true),
+            .cancelControl,
+        ], at: 0)
+        XCTAssertEqual(output.changes, edges(.one, pressed: true))
+        XCTAssertTrue(pipeline.process([], at: 0.2).changes.isEmpty)
+    }
+
+    func testCancelControlReleasesHeldControlKeyAndActiveTap() {
+        var pipeline = KeyboardInputPipeline()
+        _ = pipeline.process([
+            .change(source: "native/one", targets: targets(.one), pressed: true),
+            .change(source: "control/leftShift", targets: targets(.leftShift), pressed: true),
+            .tap(tap(1, .two)),
+        ], at: 0)
+        let output = pipeline.process([.cancelControl], at: 0.01)
+        assertReleased(output.changes, [.leftShift, .two])
+        XCTAssertEqual(output.tapResults, [1: false])
+        XCTAssertTrue(pipeline.process([], at: 0.2).changes.isEmpty)
+    }
+
+    func testCancelUserDropsUnappliedUserPressAndKeepsControlHold() {
+        var pipeline = KeyboardInputPipeline()
+        let output = pipeline.process([
+            .change(source: "native/one", targets: targets(.one), pressed: true),
+            .change(source: "control/leftShift", targets: targets(.leftShift), pressed: true),
+            .tap(tap(1, .two)),
+            .cancelUser,
+        ], at: 0)
+        XCTAssertEqual(output.changes, edges(.leftShift, pressed: true) + edges(.two, pressed: true))
+        XCTAssertTrue(output.tapResults.isEmpty)
+        let release = pipeline.process([.cancelControl], at: 0.01)
+        assertReleased(release.changes, [.leftShift, .two])
+        XCTAssertEqual(release.tapResults, [1: false])
+    }
+
     private func targets(_ key: HP50gKey) -> Set<KeyboardMatrixKey> {
         KeyboardMatrixKey.targets(for: key)
     }
@@ -214,5 +253,13 @@ final class KeyboardInputPipelineTests: XCTestCase {
 
     private func edges(_ key: HP50gKey, pressed: Bool) -> [KeyboardMatrixChange] {
         targets(key).sorted().map { .init(key: $0, pressed: pressed) }
+    }
+
+    private func assertReleased(_ changes: [KeyboardMatrixChange], _ keys: [HP50gKey]) {
+        XCTAssertTrue(changes.allSatisfy { !$0.pressed })
+        XCTAssertEqual(
+            Set(changes.map(\.key)),
+            Set(keys.flatMap { edges($0, pressed: false).map(\.key) })
+        )
     }
 }

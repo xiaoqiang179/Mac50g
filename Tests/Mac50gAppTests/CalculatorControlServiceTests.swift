@@ -38,6 +38,9 @@ private final class FakeControlHost: CalculatorControlHost {
     private(set) var heldKeys: [(HP50gKey, Bool)] = []
     func holdKey(_ key: HP50gKey, down: Bool) { heldKeys.append((key, down)) }
     func cancelKeyboardInput() { cancelCount += 1 }
+    func cancelControlKeyboardInput() { cancelCount += 1 }
+    func cancelUserKeyboardInput() { userCancelCount += 1 }
+    private(set) var userCancelCount = 0
 }
 
 private func request(
