@@ -862,6 +862,46 @@ struct CalculatorControlServiceTests {
         #expect(recorder.events == [true, false, true, false])
         #expect(host.userCancelCount == 2)
     }
+
+    @Test func staleCancelTokenDoesNotCancelNewInputLockOwner() {
+        let host = FakeControlHost()
+        final class Clock: @unchecked Sendable {
+            var date = Date(timeIntervalSince1970: 1_000)
+        }
+        final class Tokens: @unchecked Sendable {
+            private var values = ["token-a", "token-b"]
+            func next() -> String { values.removeFirst() }
+        }
+        let clock = Clock()
+        let tokens = Tokens()
+        let handler = CalculatorControlHandler(
+            host: host,
+            now: { clock.date },
+            makeLockToken: { tokens.next() },
+            userInputLockFeedback: { _ in }
+        )
+
+        _ = handler.handle(request(method: "lock_input", params: ["ttlMs": .number(1_000)]))
+        clock.date = clock.date.addingTimeInterval(1)
+        _ = handler.handle(request(method: "get_status"))
+        let second = handler.handle(request(method: "lock_input"))
+        #expect(objectValue(second.result ?? .null)["token"] == .string("token-b"))
+
+        let before = host.cancelCount
+        let stale = handler.handle(request(
+            method: "cancel",
+            params: ["token": .string("token-a")]
+        ))
+        #expect(objectValue(stale.result ?? .null)["cancelled"] == .bool(false))
+        #expect(host.cancelCount == before)
+
+        let valid = handler.handle(request(
+            method: "cancel",
+            params: ["token": .string("token-b")]
+        ))
+        #expect(objectValue(valid.result ?? .null)["ok"] == .bool(true))
+        #expect(host.cancelCount == before + 1)
+    }
 }
 
 private final class LockFeedbackRecorder: @unchecked Sendable {

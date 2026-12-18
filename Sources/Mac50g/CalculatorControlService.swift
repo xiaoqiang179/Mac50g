@@ -241,7 +241,7 @@ final class CalculatorControlHandler {
             case "press_keys":
                 result = try pressKeys(request.params ?? [:])
             case "cancel":
-                result = cancelActiveKeys()
+                result = try cancelActiveKeys(request.params ?? [:])
             default:
                 result = try withGate {
                     try dispatch(method: request.method, params: request.params ?? [:])
@@ -486,8 +486,17 @@ final class CalculatorControlHandler {
         return false
     }
 
-    private func cancelActiveKeys() -> ControlJSONValue {
+    private func cancelActiveKeys(
+        _ params: [String: ControlJSONValue]
+    ) throws -> ControlJSONValue {
+        let token = try optionalString(params["token"], name: "token")
         gate.lock()
+        expireInputLockIfNeeded()
+        if let token, !(userInputLocked && lockToken == token) {
+            gate.unlock()
+            // 已过期的旧持有者不能取消新持有者的按键。
+            return .object(["ok": .bool(false), "cancelled": .bool(false)])
+        }
         pressEpoch += 1
         heldKeys.removeAll()
         gate.broadcast()

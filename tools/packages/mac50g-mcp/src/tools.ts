@@ -20,7 +20,10 @@ export const getCapabilitiesSchema = emptySchema;
 export const getStatusSchema = emptySchema;
 export const readDisplaySchema = emptySchema;
 export const readDisplayTextSchema = emptySchema;
-export const cancelSchema = emptySchema;
+export const cancelSchema = z.object({
+  token: z.string().min(1).optional()
+    .describe("仅内部任务结束时传 lock_input 返回的 token，防止过期任务取消新持有者的按键；模型调用不要传。"),
+}).strict();
 export const readPrinterSchema = emptySchema;
 export const lockInputSchema = z.object({
   ttlMs: z.number().int().min(0).max(3_600_000).optional()
@@ -194,7 +197,10 @@ export async function handleTool(
     case "read_printer":
       return client.request("read_printer");
     case "cancel":
-      return client.request("cancel");
+      return client.request(
+        "cancel",
+        typeof args.token === "string" && args.token ? { token: args.token } : undefined,
+      );
     case "lock_input":
       return client.request("lock_input", {
         ...(typeof args.ttlMs === "number" ? { ttlMs: args.ttlMs } : {}),

@@ -8191,3 +8191,32 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 
 - 新增 `openCalculator` 挂起和 `listTools` 挂起两个 30ms 超时用例；后者同时断言
   `unlock_input` 被调用。agent 测试通过。
+
+## 2026-12-19 — 记录 0255 — 补齐输入锁的响应丢失与过期取消边界
+
+目的：
+
+- 超时恰好发生在 `lock_input` 已到宿主、但客户端还没拿到响应 token 时，无法解锁；
+  旧任务在 TTL 过期、新任务拿到锁之后，`close()` 仍会发全局 `cancel`，可能打断新任务
+  正在执行的 `press_keys`。
+
+文件：
+
+- `tools/packages/mac50g-agent/src/calculator-session.ts`
+- `tools/packages/mac50g-agent/test/run-control.test.ts`
+- `tools/packages/mac50g-mcp/src/tools.ts`、`test/tools.test.ts`
+- `Sources/Mac50g/CalculatorControlService.swift`
+- `Tests/Mac50gAppTests/CalculatorControlServiceTests.swift`
+
+行为：
+
+- `lock()` 发出不带 signal 的 `lock_input` 请求，用 `abortable` 等待结果；取消先到时，
+  迟到的 token 响应会立即调用 `unlock_input`，不必等 210 秒 TTL。
+- `CalculatorSession.close()` 的 `cancel` 带上当前 token。宿主 `cancel` 在带 token
+  时只接受当前锁持有者，已过期或 token 不匹配返回 `cancelled=false` 且不改按键/epoch；
+  不带 token 的模型 `cancel` 行为保持兼容。MCP `cancelSchema` 增加可选内部 token 字段。
+
+验证：
+
+- 新增 `lock_input` 迟到 token 补解锁、`close()` 带 token、过期 token 不能取消新
+  持有者（Swift）以及 MCP token 透传用例；agent、mcp 与相关 Swift 测试通过。
