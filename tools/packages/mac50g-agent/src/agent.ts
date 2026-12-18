@@ -1,6 +1,6 @@
 import { isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from './abort.js'
 import type { ManualSearchResult } from './assistant.js'
-import { prepareCalculator, type PreparedCalculatorState } from './calculator-state.js'
+import { prepareCalculator, userAskedToClearStack, type PreparedCalculatorState } from './calculator-state.js'
 import { errorRecord, type ConversationLog } from './conversation-log.js'
 import type { MCPToolHandle } from './mcp-client.js'
 import type { AgentEvent } from './events.js'
@@ -27,7 +27,7 @@ export interface AgentOptions {
   vision?: boolean;
   /** 兼容旧配置，从相邻的 knowledge-base 目录定位 SQLite。 */
   skillsDir?: string;
-    /** 开始前自动执行 prepare_calculator（回主界面并清栈）并把状态注入首条用户消息。 */
+    /** 开始前读取计算器状态。默认不清栈。 */
   autoPrepare?: boolean;
 }
 
@@ -131,8 +131,12 @@ async function runAgentLoop(
   }
   llmTools.push({
     name: 'prepare_calculator',
-    description: '重新规范化计算器状态：释放按住的按键、按 on 取消残留菜单/输入、清空栈，并返回屏幕文字、栈深度以及模式(RPN/ALG)、角度、进制、精确/近似状态。任务开始时通常会自动执行一次，仅在任务中途需要重新清理时调用。',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    description: '重新读取计算器状态并释放 AI 仍按住的键。默认保留栈。只有用户本轮明确要求清空、重置或重新开始时才传 clearStack:true。',
+    inputSchema: {
+      type: 'object',
+      properties: { clearStack: { type: 'boolean' } },
+      additionalProperties: false,
+    },
   });
   throwIfAborted(signal);
   const capabilities = await params.mcp.callTool('get_capabilities', {}, signal);
@@ -140,14 +144,16 @@ async function runAgentLoop(
 
   let preparedState: PreparedCalculatorState | undefined;
   if (options.autoPrepare) {
-    onEvent?.({ type: 'status', message: '正在准备计算器（回主界面并清栈）…' });
+    onEvent?.({ type: 'status', message: '正在读取计算器状态…' });
     const id = 'prepare-calculator';
     const name = 'prepare_calculator';
     const args = {};
     onEvent?.({ type: 'tool_start', id, name, args });
     log?.write('tool_start', { phase: 'agent', id, name, args });
     try {
-      preparedState = await prepareCalculator(params.mcp, { settleMs: options.settleMs, signal });
+      preparedState = await prepareCalculator(params.mcp, {
+        settleMs: options.settleMs, signal, clearStack: false,
+      });
       log?.write('tool_result', { phase: 'agent', id, name, args, result: preparedState });
       onEvent?.({ type: 'tool_result', id, name, args, result: preparedState });
     } catch (cause) {
@@ -309,7 +315,13 @@ async function runAgentLoop(
       try {
         throwIfAborted(signal);
         if (call.name === 'prepare_calculator') {
-          result = await prepareCalculator(params.mcp, { settleMs: options.settleMs, signal });
+          const wantsClear = call.arguments.clearStack === true;
+          if (wantsClear && !userAskedToClearStack(params.intent)) {
+            throw new Error('清空栈需要用户在本轮明确要求。当前栈会保留。');
+          }
+          result = await prepareCalculator(params.mcp, {
+            settleMs: options.settleMs, signal, clearStack: wantsClear,
+          });
         } else if (call.name === 'search_hp50g_manual' && params.lookupManual) {
           const query = call.arguments.query;
           if (typeof query !== 'string' || !query.trim()) throw new Error('手册查询需要非空 query');

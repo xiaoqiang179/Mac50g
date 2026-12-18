@@ -469,3 +469,24 @@ test("buildSystemPrompt 注入键位速查与常用菜单入口", () => {
   assert.match(prompt, /rightShift\+backspace 是 CLEAR 清栈/);
   assert.ok(!prompt.includes("ALPHA 输入用 rightShift/alpha 同理"));
 });
+
+test("用户没有要求清栈时 prepare_calculator 不会注入清栈按键", async () => {
+  const mcp = new FakeMCP();
+  const provider = new FakeLLMProvider([
+    {
+      kind: "tool_calls",
+      calls: [{ id: "p", name: "prepare_calculator", arguments: { clearStack: true } }],
+    },
+    { kind: "final", text: "408" },
+  ]);
+  const result = await runAgent({
+    provider,
+    mcp,
+    intent: "计算 12×34",
+    options: { settleMs: 0, autoPrepare: false, maxIterations: 3 },
+  });
+  assert.equal(result.answer, "408");
+  assert.deepEqual(mcp.toolCalls.map((call) => call.name), [
+    "get_capabilities", "read_display_text", "read_stack",
+  ]);
+});
