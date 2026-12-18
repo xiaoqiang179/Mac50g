@@ -4,6 +4,29 @@ import Testing
 
 @Suite(.serialized) @MainActor
 struct PrinterPanelTests {
+    @Test func feedAccumulatesWithoutJumpingAndTearEndsOnFreshPaper() {
+        var motion = PrinterPaperMotion()
+        motion.advance(by: 16, at: 0)
+        #expect(motion.offset == 16)
+        motion.step(at: 0.1)
+        let remaining = motion.offset
+        #expect(remaining > 0 && remaining < 16)
+        motion.advance(by: 16, at: 0.1)
+        #expect(motion.offset == remaining + 16)
+        motion.advance(by: 1600, at: 0.1)
+        #expect(motion.offset == 160)
+        motion.step(at: 0.6)
+        #expect(!motion.active)
+        motion.advance(by: 16, at: 0.9)
+        motion.detach(at: 1)
+        #expect(motion.offset == 0)
+        #expect(motion.tear == 0)
+        motion.step(at: 1.39)
+        #expect(abs((motion.tear ?? 0) - 0.5) < 0.001)
+        motion.step(at: 1.8)
+        #expect(!motion.active)
+    }
+
     @Test func reparentingKeepsPaperAndFitsNarrowPane() async throws {
         _ = NSApplication.shared
         let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
@@ -57,10 +80,61 @@ struct PrinterPanelTests {
         host.setContentSize(NSSize(width: 360, height: 420))
         panel.view.layoutSubtreeIfNeeded()
         #expect(scroll.contentView.bounds.maxY >= document.frame.height - 1)
+        host.setContentSize(NSSize(width: 360, height: 780))
+        panel.view.layoutSubtreeIfNeeded()
+        #expect(scroll.contentView.bounds.maxY >= document.frame.height - 1)
+        body.follow.performClick(nil)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 100))
+        let before = document.frame.height
+        session.advancePrinterPaper()
+        for _ in 0..<100 {
+            if document.frame.height > before { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(document.frame.height == before + PrinterPaperView.lineHeight)
+        #expect(scroll.contentView.bounds.minY == 100)
+        body.follow.performClick(nil)
+        #expect(scroll.contentView.bounds.maxY >= document.frame.height - 1)
         host.contentViewController = nil
         original.contentViewController = panel
         #expect(panel.view.window === original)
         #expect(scroll.documentView === document)
+    }
+
+    @Test func textFollowsPastLazyLayoutAndGraphicAttachments() async throws {
+        _ = NSApplication.shared
+        let defaults = UserDefaults.standard
+        let domain = UserDefaults.argumentDomain
+        let saved = defaults.volatileDomain(forName: domain)
+        var options = saved
+        options["PrinterTextMode"] = true
+        options["PrinterLineNumbers"] = true
+        defaults.setVolatileDomain(options, forName: domain)
+        defer { defaults.setVolatileDomain(saved, forName: domain) }
+
+        let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
+        let printer = PrinterWindowController(session: session)
+        let window = try #require(printer.window)
+        defer { window.close() }
+        let panel = try #require(printer.panelContent.view as? PrinterPanelView)
+        let document = try #require(panel.scroll.documentView as? NSTextView)
+        window.setContentSize(NSSize(width: 380, height: 760))
+        panel.layoutSubtreeIfNeeded()
+        var bytes = Data(String(repeating: "123456789\n", count: 120).utf8)
+        for _ in 0..<12 {
+            bytes.append(contentsOf: [0x1b, 166])
+            bytes.append(Data(repeating: 0x80, count: 166))
+            bytes.append(10)
+        }
+        session.replacePrinterRawData(bytes)
+        #expect(try await session.copyPrinterRawData() == bytes)
+        for _ in 0..<100 {
+            if document.frame.height > 1800,
+               panel.scroll.contentView.bounds.maxY >= document.frame.height - 1 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(document.string.contains("\u{fffc}"))
+        #expect(panel.scroll.contentView.bounds.maxY >= document.frame.height - 1)
     }
 
     @Test func deckControlsAndFooterFollowRealPaper() async throws {
@@ -97,5 +171,13 @@ struct PrinterPanelTests {
         #expect(!panel.deck.advanceButton.isEnabled)
         #expect(panel.deck.lightColor == nil)
         #expect(actions.allSatisfy { $0.isEnabled })
+        session.clearPrinterPaper()
+        #expect(try await session.copyPrinterRawData().isEmpty)
+        for _ in 0..<100 {
+            if !panel.cutter.isEnabled { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(!panel.cutter.isEnabled && !panel.deck.clearButton.isEnabled)
+        #expect(actions.allSatisfy { !$0.isEnabled })
     }
 }

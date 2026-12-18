@@ -10,6 +10,13 @@ final class PrinterControlDeck: NSView {
     var lightColor: NSColor? {
         didSet { needsDisplay = true }
     }
+    var pulse: CGFloat = 0 {
+        didSet {
+            if pulse != oldValue {
+                setNeedsDisplay(NSRect(x: lightCenter.x - 30, y: lightCenter.y - 30, width: 60, height: 60))
+            }
+        }
+    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -91,9 +98,9 @@ final class PrinterControlDeck: NSView {
             let glow = NSShadow()
             glow.shadowColor = lightColor.withAlphaComponent(0.85)
             glow.shadowOffset = .zero
-            glow.shadowBlurRadius = 9
+            glow.shadowBlurRadius = 9 + pulse * 7
             glow.set()
-            lightColor.setFill()
+            (lightColor.blended(withFraction: pulse * 0.5, of: .white) ?? lightColor).setFill()
             lens.fill()
         } else {
             NSColor(graphiteRGB: 0x202224).setFill()
