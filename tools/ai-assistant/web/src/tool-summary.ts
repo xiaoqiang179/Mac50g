@@ -7,6 +7,7 @@ const TITLES: Record<string, string> = {
   get_capabilities: '获取能力',
   get_status: '读取状态',
   press_keys: '注入按键',
+  enter_rpn: '录入 RPN 对象或命令',
   read_display: '读取显示',
   read_display_text: '读取屏幕文字',
   read_stack: '读取栈',
@@ -44,6 +45,13 @@ export function toolDetail(name: string, args: Record<string, unknown>, result: 
         : ''
       return `${list}${rejectedList}`
     }
+    case 'enter_rpn': {
+      const stack = asRecord(r['stack'])
+      const value = stack['formula'] ?? stack['text']
+      const keys = Array.isArray(r['keys']) ? r['keys'].join(' ') : ''
+      return [String(args['value'] ?? ''), keys, r['pending'] === true ? '计算器正在执行' : '',
+        typeof value === 'string' ? value : ''].filter(Boolean).join('\n')
+    }
     case 'read_display_text':
       return typeof r['text'] === 'string' ? r['text'] : '(无屏幕文字)'
     case 'read_stack': {
@@ -58,6 +66,7 @@ export function toolDetail(name: string, args: Record<string, unknown>, result: 
       return [
         `ROM: ${r['romLoaded'] ? '已载入' : '未载入'}`,
         `关机: ${r['shutdown'] ? '是' : '否'}`,
+        ...(typeof r['cpuIdle'] === 'boolean' ? [`CPU: ${r['cpuIdle'] ? '空闲' : '运行'}`] : []),
         `PC: ${String(r['programCounter'] ?? '-')}`,
         `周期: ${String(r['cycles'] ?? '-')}`,
       ].join(' · ')

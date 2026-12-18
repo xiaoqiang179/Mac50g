@@ -97,7 +97,8 @@ const TOOLS: ToolSpec[] = [
     name: "get_status",
     description:
       "查询运行状态：ROM 是否载入、是否已关机（shutdown=true 表示计算器已关机、屏幕关闭，" +
-      "按 on 可开机）、程序计数器、周期数与栈深度。",
+      "按 on 可开机）、CPU 是否休眠等待（cpuIdle）、键盘是否仍有排队或按下的 tap（keyboardPending）、程序计数器、周期数与栈深度。" +
+      "长时间计算时等 cpuIdle=true 且 keyboardPending=false 后再读栈。",
     schema: getStatusSchema,
   },
   {

@@ -447,7 +447,7 @@ final class EmulatorSession {
         worker.isROMLoaded()
     }
 
-    nonisolated func copyControlState() -> HPEmu48LegacyProbeState {
+    nonisolated func copyControlState() -> (state: HPEmu48LegacyProbeState, keyboardPending: Bool) {
         worker.copyProbeState()
     }
 
@@ -1300,11 +1300,11 @@ private final class Emu48Worker: @unchecked Sendable {
         performControlQuery { hpemu48_legacy_is_rom_loaded() != 0 }
     }
 
-    func copyProbeState() -> HPEmu48LegacyProbeState {
+    func copyProbeState() -> (state: HPEmu48LegacyProbeState, keyboardPending: Bool) {
         performControlQuery {
             var state = HPEmu48LegacyProbeState()
             hpemu48_legacy_probe_copy_state(&state)
-            return state
+            return (state, self.keyboardInput.hasPendingTaps || self.inputMailbox.hasPendingEvents)
         }
     }
 
@@ -1453,6 +1453,10 @@ private struct RuntimeDiagnostics {
 private final class KeyboardInputMailbox: @unchecked Sendable {
     private let lock = NSLock()
     private var events: [KeyboardInputCommand] = []
+
+    var hasPendingEvents: Bool {
+        lock.withLock { !events.isEmpty }
+    }
 
     func append(_ event: KeyboardInputCommand) {
         lock.withLock { events.append(event) }

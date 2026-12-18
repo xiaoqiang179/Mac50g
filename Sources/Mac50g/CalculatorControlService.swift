@@ -79,7 +79,7 @@ struct ControlRequestError: Error {
 /// 任意队列调用这些方法。
 protocol CalculatorControlHost: AnyObject {
     func isROMLoaded() -> Bool
-    func copyControlState() -> HPEmu48LegacyProbeState
+    func copyControlState() -> (state: HPEmu48LegacyProbeState, keyboardPending: Bool)
     func copyLCDPixels() -> [UInt8]?
     func readStackDepth() -> (HPEmu48LegacyStatus, UInt32)
     func readStackLevel(
@@ -296,11 +296,13 @@ final class CalculatorControlHandler {
     }
 
     private func getStatus() throws -> ControlJSONValue {
-        let state = host.copyControlState()
+        let (state, keyboardPending) = host.copyControlState()
         let (depthStatus, depth) = host.readStackDepth()
         return .object([
             "romLoaded": .bool(host.isROMLoaded()),
             "shutdown": .bool(state.displayOn == 0),
+            "cpuIdle": .bool(state.shutdown != 0),
+            "keyboardPending": .bool(keyboardPending),
             "programCounter": .number(Double(state.programCounter)),
             "cycles": .number(Double(state.cycles)),
             "stackDepth": .number(Double(depth)),

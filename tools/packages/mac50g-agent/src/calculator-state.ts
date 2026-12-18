@@ -7,6 +7,7 @@ export interface PreparedCalculatorState {
   cleared: boolean;
   displayText?: string;
   stackDepth?: number;
+  shutdown?: boolean;
   mode?: 'RPN' | 'ALG';
   angle?: string;
   base?: string;
@@ -31,7 +32,7 @@ export function parseDisplayHeader(text: string): DisplayHeaderState {
 }
 
 type KeyResult = { available?: boolean; text?: string } | undefined;
-type StatusResult = { stackDepth?: number } | undefined;
+type StatusResult = { stackDepth?: number; shutdown?: boolean } | undefined;
 
 export interface PrepareCalculatorOptions {
   settleMs: number;
@@ -82,6 +83,7 @@ export async function prepareCalculator(
     cleared: options.clearStack === true && stackDepth === 0,
     ...(text !== undefined ? { displayText: text } : {}),
     ...(stackDepth !== undefined ? { stackDepth } : {}),
+    ...(typeof status?.shutdown === 'boolean' ? { shutdown: status.shutdown } : {}),
     ...parsed,
   };
 }
