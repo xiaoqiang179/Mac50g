@@ -1,6 +1,5 @@
-import { sleep, throwIfAborted } from './abort.js'
+import { requireReady, submitEntry } from './key-readback.js'
 import type { MCPToolHandle } from './mcp-client.js'
-import { enrichStackResult } from './stack-formula.js'
 import type { MCPToolInfo } from './providers/provider.js'
 
 // 每个字母使用一次 ALPHA，映射取自 HP 50g 键帽。
@@ -44,28 +43,6 @@ function entryKeys(value: unknown): string[] {
   return [...(list ? ['leftShift', 'add'] : []), ...keys, 'enter']
 }
 
-interface KeyResponse {
-  accepted?: string[]
-  cancelled?: boolean
-}
-
-interface StatusResponse {
-  shutdown?: boolean
-  cpuIdle?: boolean
-  keyboardPending?: boolean
-}
-
-async function waitForIdle(mcp: MCPToolHandle, signal?: AbortSignal): Promise<StatusResponse> {
-  const deadline = Date.now() + 60_000
-  while (true) {
-    throwIfAborted(signal)
-    const status = await mcp.callTool('get_status', {}, signal) as StatusResponse
-    if (status.shutdown || (status.cpuIdle !== false && status.keyboardPending !== true) ||
-        Date.now() >= deadline) return status
-    await sleep(150, signal)
-  }
-}
-
 export async function enterRPN(
   mcp: MCPToolHandle,
   value: unknown,
@@ -74,13 +51,7 @@ export async function enterRPN(
   signal?: AbortSignal,
 ): Promise<unknown> {
   const keys = entryKeys(value)
-  throwIfAborted(signal)
-  const status = await waitForIdle(mcp, signal)
-  if (status.shutdown === true) throw new Error('计算器已关机，请按 on 开机后再录入')
-  if (status.cpuIdle === undefined || status.keyboardPending === undefined) {
-    throw new Error('当前计算器控制接口未提供完整的运行状态，请更新宿主')
-  }
-  if (!status.cpuIdle || status.keyboardPending) throw new Error('计算器仍在运行或有按键等待，请等待后再录入')
+  await requireReady(mcp, signal)
   const before = await mcp.callTool('read_display_text', {}, signal) as { available?: boolean; text?: string }
   const lines = before.text?.split('\n') ?? []
   if (before.available === false || /\bALG\b|\bPR\(/.test(lines[0] ?? '') ||
@@ -88,19 +59,5 @@ export async function enterRPN(
         line.includes('F5: PURGE') && line.includes('F6: CLEAR'))) {
     throw new Error('enter_rpn 需要 RPN 主栈，当前界面请先读屏确认并返回主栈')
   }
-  const result = await mcp.callTool('press_keys', { keys }, signal) as KeyResponse
-  const accepted = result.accepted ?? []
-  progress.push(...accepted)
-  if (result.cancelled || accepted.length !== keys.length || accepted.some((key, index) => key !== keys[index])) {
-    throw new Error('按键序列未完整送入计算器')
-  }
-  // press_keys 返回已入队的按键，最后一键仍需等待 ROM 完成后才能读回。
-  await sleep(Math.max(200, settleMs), signal)
-  const after = await waitForIdle(mcp, signal)
-  if (!after.cpuIdle || after.keyboardPending || after.shutdown) {
-    return { keys: accepted, pending: !after.shutdown, status: after }
-  }
-  const display = await mcp.callTool('read_display_text', {}, signal)
-  const stack = enrichStackResult(await mcp.callTool('read_stack', { level: 1 }, signal))
-  return { keys: accepted, display, stack }
+  return submitEntry(mcp, keys, progress, Math.max(200, settleMs), true, signal)
 }

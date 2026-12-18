@@ -16,6 +16,7 @@ export function buildSystemPrompt(
 ): string {
   const caps = capabilities as Capabilities;
   const keys = caps.keys ?? [];
+  const autoRead = ['press_keys', 'get_status', 'read_display_text'].every(name => tools.some(t => t.name === name));
   const hasManual = tools.some((tool) => tool.name === "search_hp50g_manual");
   const hasRPNEntry = tools.some((tool) => tool.name === "enter_rpn");
   return [
@@ -39,7 +40,11 @@ export function buildSystemPrompt(
       "`« freq dur BEEP ... »` 程序并按 evaluate 运行。无效频率会被跳过；若无声先检查 " +
       "CALCULATOR MODES 的 _Beep（soft3）。不要凭空声称声音成功，用栈消耗/程序消失/无报错确认。",
     "",
-    "读屏优先使用 read_display_text。它和初始 displayLayout 中的 elements 按 LCD 左上角 (0,0) 给出文字块的 x、y、width、height，x 向右，y 向下。软键用 key 和整格坐标。",
+    ...(autoRead ? [
+      "press_keys 自动等待执行后返回 display。组合键在最后一个 hold_key 释放时返回 display。直接用其中的文字和选中项决定下一步，无需再调 read_display_text。",
+      "pending=true 时先等 get_status 显示 cpuIdle=true 且 keyboardPending=false。readbackError 表示按键已发送但读回失败，此时先读屏核对，切勿重发。",
+    ] : []),
+    "display、read_display_text 和初始 displayLayout 的 elements 按 LCD 左上角 (0,0) 给出文字块的 x、y、width、height，x 向右，y 向下。软键用 key 和整格坐标。",
     "inverted 表示反显，selected=true 表示可辨认的高亮选中项，null 表示无法判断。selectionBounds 是高亮区域。按位置关联同行标签与值，黑底软键不能当作焦点。",
     "输入或确认前先核对选中位置。unrecognizedRegions 可能含图形或漏字，若与目标重叠，不要猜数字或焦点。stackSummary 是额外栈值，不属于屏幕文字。",
     "底部软键 F1–F6 分别对应 soft1–soft6；[空] 保留原键位，不得将后续功能前移。" +
@@ -85,7 +90,7 @@ export function buildSystemPrompt(
     "按住的键必须在完成组合后立即释放；出错或结束本轮时用 cancel 一键释放所有仍按住的键。",
     "",
     "按键策略：先思考并把计算意图拆成按键序列。无分支的连续输入（数字、表达式、已知菜单路径）",
-    "可合并为一次 press_keys 调用，整段结束后再读回核对（栈用 read_stack，界面用 read_display 或 read_display_text）；",
+    "可合并为一次 press_keys 调用，整段结束后再读回核对。优先使用工具已返回的 display 或 stack。",
     "菜单跳转、模式切换、长度不确定的列表翻页或出错恢复时，",
     "再分步按键并逐步读屏确认。不要因为担心按键丢失而把每个键拆成单独一次调用。",
     ...(hasRPNEntry ? [
@@ -100,7 +105,7 @@ export function buildSystemPrompt(
       "若手册片段仍写“每次 press_keys 后读屏”，按本系统提示的分组按键策略执行。",
     ] : []),
     "",
-    "得到结果后，用一次 read_display_text 或 read_stack 读回核对；读回明确且与预期一致时立即给出最终答案，",
+    "仅在缺少结果证据时用一次 read_display_text 或 read_stack 读回核对。读回明确且与预期一致时立即给出最终答案，",
     "不要重复完整计算或额外做数值验证（除非读回不确定或与预期不符）。",
     "完成任务后用中文一句话给出最终答案，并附上计算器读回的数字与实际按键序列。",
   ].join("\n");

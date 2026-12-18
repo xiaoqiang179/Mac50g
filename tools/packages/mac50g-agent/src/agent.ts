@@ -16,6 +16,7 @@ import { buildSystemPrompt } from './system-prompt.js'
 import { extractKeys, readBack } from './verify.js'
 import { boundTranscript, transcriptMessages } from './history.js'
 import { assessConsistency } from './verification.js'
+import { readAfterKeys } from './key-readback.js'
 import { enterRPN, RPN_ENTRY_TOOL } from './rpn-entry.js'
 
 export interface AgentOptions {
@@ -132,10 +133,16 @@ async function runAgentLoop(
 
   onEvent?.({ type: 'status', message: '正在连接计算器控制接口…' });
   const tools: MCPToolInfo[] = await abortable(params.mcp.listTools(signal), signal);
-  const llmTools = [...filterLLMTools(tools, options.vision)];
-  if (['press_keys', 'get_status', 'read_display_text', 'read_stack'].every(
+  const autoRead = ['press_keys', 'get_status', 'read_display_text'].every(
     name => tools.some(tool => tool.name === name),
-  )) {
+  );
+  const heldKeys = new Set<string>();
+  const llmTools = filterLLMTools(tools, options.vision).map(tool => {
+    if (!autoRead || tool.name !== 'press_keys') return tool;
+    return { ...tool, description: (tool.description ?? '') +
+      '按键执行后自动返回 display（文字、位置、选中项、软键）。组合键在最后一次 hold_key 释放后读回。' };
+  });
+  if (autoRead && tools.some(tool => tool.name === 'read_stack')) {
     llmTools.push(RPN_ENTRY_TOOL);
   }
 
@@ -378,11 +385,13 @@ async function runAgentLoop(
           result = await prepareCalculator(params.mcp, {
             settleMs: options.settleMs, signal, clearStack: wantsClear,
           });
+          heldKeys.clear();
         } else if (call.name === 'search_hp50g_manual' && params.lookupManual) {
           const query = call.arguments.query;
           if (typeof query !== 'string' || !query.trim()) throw new Error('手册查询需要非空 query');
           result = await params.lookupManual(query, signal);
         } else if (call.name === RPN_ENTRY_TOOL.name && llmTools.includes(RPN_ENTRY_TOOL)) {
+          if (heldKeys.size) throw new Error('请先释放按住的键，再直接录入');
           if (typeof call.arguments.value === 'string' && call.arguments.value.trim() === 'CLEAR' &&
               !userAskedToClearStack(params.intent)) {
             throw new Error('清空栈需要用户在本轮明确要求。当前栈会保留。');
@@ -390,6 +399,26 @@ async function runAgentLoop(
           result = await enterRPN(params.mcp, call.arguments.value, keys, options.settleMs, signal);
         } else {
           result = await params.mcp.callTool(call.name, call.arguments, signal);
+          const response = result as { accepted?: string[] | boolean; cancelled?: boolean };
+          if (call.name === 'press_keys') {
+            const accepted = Array.isArray(response?.accepted) ? response.accepted : extractKeys(call.arguments);
+            keys.push(...accepted);
+            if (autoRead && accepted.length && !response?.cancelled) {
+              result = heldKeys.size
+                ? { ...response, deferredUntilRelease: true }
+                : { ...response, ...await readAfterKeys(params.mcp, options.settleMs, false, signal) };
+            }
+          } else if (call.name === 'hold_key' && response?.accepted !== false) {
+            const key = String(call.arguments.key ?? '');
+            const down = call.arguments.down === true;
+            if (key) keys.push(key + (down ? '↓' : '↑'));
+            if (down) heldKeys.add(key);
+            else if (heldKeys.delete(key) && !heldKeys.size && autoRead) {
+              result = { ...response, ...await readAfterKeys(params.mcp, options.settleMs, false, signal) };
+            }
+          } else if (call.name === 'cancel') {
+            heldKeys.clear();
+          }
         }
       } catch (err) {
         if (signal?.aborted || isAbortError(err)) throw err;
@@ -420,18 +449,8 @@ async function runAgentLoop(
         name: call.name,
         content,
       });
-      if (call.name === 'press_keys' && !error) {
-        keys.push(...extractKeys(call.arguments));
-      } else if (call.name === 'hold_key' && !error) {
-        // 把按住/释放也记入按键序列（如 leftShift↓ / leftShift↑），便于报告和弦。
-        const key = String(call.arguments?.key ?? '');
-        if (key) {
-          keys.push(`${key}${call.arguments?.down === true ? '↓' : '↑'}`);
-        }
-      }
     }
   }
-
 }
 
 function appendToLatestUser(messages: ConversationMessage[], extra: string): void {
