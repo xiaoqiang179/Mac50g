@@ -16,6 +16,7 @@ import { buildSystemPrompt } from './system-prompt.js'
 import { extractKeys, readBack } from './verify.js'
 import { boundTranscript, transcriptMessages } from './history.js'
 import { assessConsistency } from './verification.js'
+import { enterNumber, NUMBER_ENTRY_TOOL } from './number-entry.js'
 import { readAfterKeys } from './key-readback.js'
 import { enterRPN, RPN_ENTRY_TOOL } from './rpn-entry.js'
 
@@ -143,7 +144,7 @@ async function runAgentLoop(
       '按键执行后自动返回 display（文字、位置、选中项、软键）。组合键在最后一次 hold_key 释放后读回。' };
   });
   if (autoRead && tools.some(tool => tool.name === 'read_stack')) {
-    llmTools.push(RPN_ENTRY_TOOL);
+    llmTools.push(NUMBER_ENTRY_TOOL, RPN_ENTRY_TOOL);
   }
 
   if (params.lookupManual) {
@@ -390,6 +391,9 @@ async function runAgentLoop(
           const query = call.arguments.query;
           if (typeof query !== 'string' || !query.trim()) throw new Error('手册查询需要非空 query');
           result = await params.lookupManual(query, signal);
+        } else if (call.name === NUMBER_ENTRY_TOOL.name && llmTools.includes(NUMBER_ENTRY_TOOL)) {
+          if (heldKeys.size) throw new Error('请先释放按住的键，再直接录入');
+          result = await enterNumber(params.mcp, call.arguments, keys, options.settleMs, signal);
         } else if (call.name === RPN_ENTRY_TOOL.name && llmTools.includes(RPN_ENTRY_TOOL)) {
           if (heldKeys.size) throw new Error('请先释放按住的键，再直接录入');
           if (typeof call.arguments.value === 'string' && call.arguments.value.trim() === 'CLEAR' &&

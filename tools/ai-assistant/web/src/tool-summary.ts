@@ -7,6 +7,8 @@ const TITLES: Record<string, string> = {
   get_capabilities: '获取能力',
   get_status: '读取状态',
   press_keys: '注入按键',
+  hold_key: '按住或释放键',
+  enter_number: '录入数值',
   enter_rpn: '录入 RPN 对象或命令',
   read_display: '读取显示',
   read_display_text: '读取屏幕文字',
@@ -24,6 +26,38 @@ export function toolTitle(name: string): string {
   return TITLES[name] ?? name
 }
 
+function readbackLines(result: Record<string, unknown>): string[] {
+  if (result.cancelled === true) return ['按键已取消']
+
+  const lines: string[] = []
+  if (typeof result.readbackError === 'string') lines.push(`读回失败 · ${result.readbackError}`)
+  if (result.pending === true) return [...lines, '计算器正在执行']
+  if (result.matched === false) {
+    lines.push(typeof result.observed === 'string' ? `数值不符 · 读到 ${result.observed}` : '数值不符')
+  }
+  else if (result.matched === null) lines.push('未能核对数值')
+  else if (result.matched === true) lines.push('数值已核对')
+
+  const stack = asRecord(result.stack)
+  const value = stack.formula ?? stack.text
+  if (typeof value === 'string' && value) lines.push(`栈顶 · ${value}`)
+  const display = asRecord(result.display)
+  if (display.available === false) {
+    if (!result.readbackError) lines.push('屏幕不可用')
+  }
+  else if (typeof display.text === 'string') {
+    const elements = Array.isArray(display.elements) ? display.elements.map(asRecord) : []
+    for (const item of elements) {
+      if (item.selected === true && typeof item.text === 'string') {
+        const position = typeof item.x === 'number' && typeof item.y === 'number' ? ` (${item.x}, ${item.y})` : ''
+        lines.push(`当前选中 · ${item.text}${position}`)
+      }
+    }
+    lines.push(display.text || '(无屏幕文字)')
+  }
+  return lines
+}
+
 export function toolDetail(name: string, args: Record<string, unknown>, result: unknown): string {
   const r = asRecord(result)
   switch (name) {
@@ -36,21 +70,25 @@ export function toolDetail(name: string, args: Record<string, unknown>, result: 
         return `${passage['source']} ${page}${printed}${line}\n${passage['text']}`
       }).join('\n\n') || '未找到手册片段'
     }
+    case 'hold_key': {
+      const action = args.down ? '按住' : '释放'
+      return [`${action} ${args.key}`, r.accepted === false ? '未接收' : '', ...readbackLines(r)].filter(Boolean).join('\n')
+    }
     case 'press_keys': {
-      const keys = args['keys']
+      const keys = Array.isArray(r.accepted) ? r.accepted : args['keys']
       const list = Array.isArray(keys) ? keys.join(' ') : ''
       const rejected = r['rejected']
       const rejectedList = Array.isArray(rejected) && rejected.length > 0
-        ? `\n拒绝：${rejected.join(' ')}`
+        ? `拒绝：${rejected.join(' ')}`
         : ''
-      return `${list}${rejectedList}`
+      return [list, rejectedList, ...readbackLines(r)].filter(Boolean).join('\n')
     }
+    case 'enter_number':
     case 'enter_rpn': {
-      const stack = asRecord(r['stack'])
-      const value = stack['formula'] ?? stack['text']
+      const target = r.target ?? args.target
+      const prefix = target === 'field' ? '表单 · ' : target === 'stack' ? '入栈 · ' : ''
       const keys = Array.isArray(r['keys']) ? r['keys'].join(' ') : ''
-      return [String(args['value'] ?? ''), keys, r['pending'] === true ? '计算器正在执行' : '',
-        typeof value === 'string' ? value : ''].filter(Boolean).join('\n')
+      return [prefix + String(args['value'] ?? ''), keys, ...readbackLines(r)].filter(Boolean).join('\n')
     }
     case 'read_display_text':
       return typeof r['text'] === 'string' ? r['text'] : '(无屏幕文字)'
