@@ -606,6 +606,17 @@ final class CalculatorControlHandler {
             return .object(["available": .bool(false)])
         }
 
+        // 空白屏（关机/未启动）没有可读文字。不要调用 Vision：它可能冷启动数十秒，
+        // 而 AI 的 read_display_text 等待超时只有 30 秒，会把正常任务卡成超时。
+        if !pixels.contains(1) {
+            return .object([
+                "available": .bool(true),
+                "text": .string(""),
+                "method": .string("blank"),
+                "averageConfidence": .number(1.0)
+            ])
+        }
+
         // 1) 确定性字形匹配（header/menu MiniFont + 主显示区 FONT8）：零幻觉，优先返回。
         let glyphText = HP50gGlyphMatcher.recognizeDisplay(
             pixels: pixels,

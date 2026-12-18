@@ -471,7 +471,8 @@ struct CalculatorControlServiceTests {
 
     @Test func readDisplayTextReturnsRecognizedText() {
         let host = FakeControlHost()
-        host.pixels = [UInt8](repeating: 0, count: 131 * 80)
+        // 非空但匹配不到字形，走 Vision 降级路径。
+        host.pixels = unrecognizedInkPixels()
         let handler = CalculatorControlHandler(
             host: host,
             recognizeDisplayText: { _, _, _ in
@@ -553,7 +554,7 @@ struct CalculatorControlServiceTests {
     @Test func readDisplayTextHandlesRecognitionFailure() {
         struct RecognitionFailure: Error {}
         let host = FakeControlHost()
-        host.pixels = [UInt8](repeating: 0, count: 131 * 80)
+        host.pixels = unrecognizedInkPixels()
         let handler = CalculatorControlHandler(
             host: host,
             recognizeDisplayText: { _, _, _ in throw RecognitionFailure() }
@@ -563,6 +564,23 @@ struct CalculatorControlServiceTests {
         let object = objectValue(response.result ?? .null)
         #expect(object["available"] == .bool(false))
         #expect(object["error"] != nil)
+    }
+
+    @Test func readDisplayTextBlankScreenSkipsVision() {
+        let host = FakeControlHost()
+        host.pixels = [UInt8](repeating: 0, count: 131 * 80)
+        let handler = CalculatorControlHandler(
+            host: host,
+            recognizeDisplayText: { _, _, _ in
+                throw NSError(domain: "blank-screen-test", code: 1)
+            }
+        )
+        let response = handler.handle(request(method: "read_display_text"))
+
+        let object = objectValue(response.result ?? .null)
+        #expect(object["available"] == .bool(true))
+        #expect(object["text"] == .string(""))
+        #expect(object["method"] == .string("blank"))
     }
 
     @Test func readDisplayTextUnavailableWithoutPixels() {
@@ -972,6 +990,13 @@ private final class LockFeedbackRecorder: @unchecked Sendable {
 
 private final class ResponseBox: @unchecked Sendable {
     var response: ControlResponse?
+}
+
+private func unrecognizedInkPixels() -> [UInt8] {
+    var pixels = [UInt8](repeating: 0, count: 131 * 80)
+    // 最底行的一个墨点：有墨迹，但所有字高都放不下，字形匹配必为空。
+    pixels[79 * 131] = 1
+    return pixels
 }
 
 private func openControlSocket(_ path: String) -> Int32? {
