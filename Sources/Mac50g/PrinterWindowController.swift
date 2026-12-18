@@ -284,8 +284,8 @@ private final class PrinterViewController: NSViewController {
     private func applyDisplayMode() {
         let textMode = AppSettings.shared.printerTextMode
         panel.mode.selectedSegment = textMode ? 1 : 0
-        panel.showText(textMode)
         scrollView.documentView = textMode ? textView : paperView
+        panel.showText(textMode)
         fitDocumentWidth()
         refreshTextView()
         if panel.follow.state == .on {
