@@ -13,7 +13,7 @@ final class CalculatorKeyControl: NSControl {
     var aiHighlighted = false {
         didSet { if oldValue != aiHighlighted { needsDisplay = true } }
     }
-    private let cap: CalculatorKeycap
+    let cap: CalculatorKeycap
     private var hovered = false {
         didSet { if oldValue != hovered { needsDisplay = true } }
     }

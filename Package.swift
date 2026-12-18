@@ -42,7 +42,7 @@ let package = Package(
             name: "Mac50g",
             dependencies: ["Emu48LegacyCore", "Mac50gHost", "Mac50gAIAssistant"],
             path: "Sources/Mac50g",
-            resources: [.embedInCode("Indicators")]
+            resources: [.embedInCode("Indicators"), .embedInCode("KeyLegends.svg")]
         ),
         .executableTarget(
             name: "HP50gFontExtractor",
