@@ -122,7 +122,7 @@ const TOOLS: ToolSpec[] = [
   {
     name: "read_display",
     description:
-      "读取当前 LCD 帧缓冲（131×80 像素 base64、文本位图与 PNG 截图）。" +
+      "读取当前 LCD 帧缓冲（131×80 像素 base64、文本位图与 PNG 截图）以及与 read_display_text 相同的字形布局 elements。" +
       "仅需屏幕文字时优先用 read_display_text。",
     schema: readDisplaySchema,
   },
@@ -130,6 +130,7 @@ const TOOLS: ToolSpec[] = [
     name: "read_display_text",
     description:
       "读取当前 LCD 屏幕文字（确定性字形匹配，含 header、主显示区与菜单）。" +
+      "elements 含文字、原屏左上角起算的 x/y/width/height、反显 inverted、选中 selected（null 为未知）、高亮框 selectionBounds 和软键 key。unrecognizedRegions 为未解释区域。" +
       "底部软键按 F1–F6 对应 soft1–soft6，保留 [空] 占位；[未识别] 表示有内容但未匹配。" +
       "本工具不接受任何参数；读取指定栈层用 read_stack(level)。",
     schema: readDisplayTextSchema,

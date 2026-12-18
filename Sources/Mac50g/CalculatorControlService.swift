@@ -571,6 +571,10 @@ final class CalculatorControlHandler {
             "height": .number(Double(Self.lcdHeight)),
             "pixelsBase64": .string(Data(pixels).base64EncodedString())
         ]
+        if pixels.count == Self.lcdWidth * Self.lcdHeight {
+            let screen = HP50gLCDRecognition.recognize(pixels: pixels)
+            result.merge(displayFields(screen)) { _, value in value }
+        }
         if let bitmap = try? LCDFrameDump.textBitmap(
             pixels: pixels,
             width: Self.lcdWidth,
@@ -603,69 +607,65 @@ final class CalculatorControlHandler {
         ])
     }
 
+    private func displayFields(_ screen: HP50gLCDRecognitionResult) -> [String: ControlJSONValue] {
+        func coordinates(_ box: HP50gLCDBounds) -> [String: ControlJSONValue] {
+            ["x": .number(Double(box.x)), "y": .number(Double(box.y)),
+             "width": .number(Double(box.width)), "height": .number(Double(box.height))]
+        }
+        let elements = screen.elements.map { element -> ControlJSONValue in
+            var fields = coordinates(element.bounds)
+            fields["text"] = .string(element.text)
+            fields["inverted"] = .bool(element.inverted)
+            fields["selected"] = element.selected.map(ControlJSONValue.bool) ?? .null
+            if let key = element.key { fields["key"] = .string(key) }
+            if let box = element.selectionBounds {
+                fields["selectionBounds"] = .object(coordinates(box))
+            }
+            return .object(fields)
+        }
+        return [
+            "available": .bool(true),
+            "width": .number(Double(screen.width)), "height": .number(Double(screen.height)),
+            "text": .string(screen.text), "elements": .array(elements),
+            "unrecognizedRegions": .array(screen.unrecognizedRegions.map { .object(coordinates($0)) }),
+            "mainRegionUnrecognizedRatio": .number(screen.mainRegionUnrecognizedRatio)
+        ]
+    }
+
     private func readDisplayText() -> ControlJSONValue {
-        guard let pixels = host.copyLCDPixels() else {
+        guard let pixels = host.copyLCDPixels(), pixels.count == Self.lcdWidth * Self.lcdHeight else {
             return .object(["available": .bool(false)])
         }
-
-        // 空白屏（关机/未启动）没有可读文字。不要调用 Vision：它可能冷启动数十秒，
-        // 而 AI 的 read_display_text 等待超时只有 30 秒，会把正常任务卡成超时。
+        let screen = HP50gLCDRecognition.recognize(pixels: pixels)
+        var result = displayFields(screen)
+        // 空屏跳过 Vision，避免关机时冷启动阻塞。
         if !pixels.contains(1) {
-            return .object([
-                "available": .bool(true),
-                "text": .string(""),
-                "method": .string("blank"),
-                "averageConfidence": .number(1.0)
-            ])
-        }
-
-        // 1) 确定性字形匹配（header/menu MiniFont + 主显示区 FONT8）：零幻觉，优先返回。
-        let glyphText = HP50gGlyphMatcher.recognizeDisplay(
-            pixels: pixels,
-            width: Self.lcdWidth,
-            height: Self.lcdHeight
-        )
-        if !glyphText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            // HP 50g 大字库 RPN 栈把数值旋转 90° 绘制，正文字形匹配不到；此时主显示区
-            // 大量墨迹未被识别，回退追加确定性读栈值（如 `1: 4.2006`）。
-            let unrecognized = HP50gGlyphMatcher.mainRegionUnrecognizedRatio(
-                pixels: pixels,
-                width: Self.lcdWidth,
-                height: Self.lcdHeight
-            )
-            if unrecognized > 0.5, let stack = readStackSummary() {
-                return .object([
-                    "available": .bool(true),
-                    "text": .string(glyphText + "\n" + stack),
-                    "method": .string("glyph+stack"),
-                    "averageConfidence": .number(1.0)
-                ])
+            result["method"] = .string("blank")
+            result["averageConfidence"] = .number(1)
+        } else if !screen.text.isEmpty {
+            result["method"] = .string("glyph")
+            // 兼容旧字段。字形路径报告正文墨迹覆盖率，不代表字符正确概率。
+            result["averageConfidence"] = .number(1 - screen.mainRegionUnrecognizedRatio)
+            if screen.mainRegionUnrecognizedRatio > 0.5,
+               !screen.elements.contains(where: { $0.selected == true }),
+               let stack = readStackSummary() {
+                result["method"] = .string("glyph+stack")
+                result["stackSummary"] = .string(stack)
+                result["text"] = .string(screen.text + "\n" + stack)
             }
-            return .object([
-                "available": .bool(true),
-                "text": .string(glyphText),
-                "method": .string("glyph"),
-                "averageConfidence": .number(1.0)
-            ])
+        } else {
+            // Vision 与补充栈值均无对应字格，不能为其编造坐标。
+            do {
+                let recognition = try recognizeDisplayText(pixels, Self.lcdWidth, Self.lcdHeight)
+                result["text"] = .string(recognition.text)
+                result["method"] = .string("vision")
+                result["averageConfidence"] = .number(Double(recognition.averageConfidence))
+            } catch {
+                result["available"] = .bool(false)
+                result["error"] = .string(error.localizedDescription)
+            }
         }
-
-        // 2) 降级路径：Vision OCR。
-        do {
-            let recognition = try recognizeDisplayText(
-                pixels, Self.lcdWidth, Self.lcdHeight)
-            return .object([
-                "available": .bool(true),
-                "text": .string(recognition.text),
-                "method": .string("vision"),
-                "averageConfidence": .number(
-                    Double(recognition.averageConfidence))
-            ])
-        } catch {
-            return .object([
-                "available": .bool(false),
-                "error": .string(error.localizedDescription)
-            ])
-        }
+        return .object(result)
     }
 
     /// 读取栈顶至栈底各层的确定性解码值，用于“屏幕大字旋转读不出”时回退。

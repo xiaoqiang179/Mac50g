@@ -1,6 +1,6 @@
 import { abortable, isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from './abort.js'
 import type { ManualSearchResult } from './assistant.js'
-import { prepareCalculator, userAskedToClearStack, type PreparedCalculatorState } from './calculator-state.js'
+import { displayLayout, prepareCalculator, userAskedToClearStack, type PreparedCalculatorState } from './calculator-state.js'
 import { errorRecord, type ConversationLog } from './conversation-log.js'
 import type { MCPToolHandle } from './mcp-client.js'
 import type { AgentEvent } from './events.js'
@@ -77,14 +77,16 @@ function filterLLMTools(tools: MCPToolInfo[], vision: boolean): MCPToolInfo[] {
   });
 }
 
-// 把 read_display 的返回转成可直接喂给视觉模型的内容块：优先取 pngBase64 作为图片，
-// 缺失时回退为文本（把 JSON 原样给模型）。
+// 截图和结构来自同一帧；兼容尚未提供布局的旧宿主。
 export function readDisplayContent(result: unknown): ContentPart[] {
-  const png = (result as { pngBase64?: string } | null)?.pngBase64;
-  if (png) {
-    return [{ type: 'image', mediaType: 'image/png', data: png }];
+  const display = result as { pngBase64?: string; text?: string } | null;
+  const parts: ContentPart[] = [];
+  if (display?.pngBase64) {
+    parts.push({ type: 'image', mediaType: 'image/png', data: display.pngBase64 });
   }
-  return [{ type: 'text', text: stringify(result) }];
+  const layout = displayLayout(result);
+  if (layout) parts.push({ type: 'text', text: stringify({ text: display?.text, ...layout }) });
+  return parts.length ? parts : [{ type: 'text', text: stringify(result) }];
 }
 
 // LLM 工具循环 + 读回验证回环：启动即取工具表与键名注入系统提示，逐轮执行

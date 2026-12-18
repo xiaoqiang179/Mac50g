@@ -39,13 +39,16 @@ export function buildSystemPrompt(
       "`« freq dur BEEP ... »` 程序并按 evaluate 运行。无效频率会被跳过；若无声先检查 " +
       "CALCULATOR MODES 的 _Beep（soft3）。不要凭空声称声音成功，用栈消耗/程序消失/无报错确认。",
     "",
+    "读屏优先使用 read_display_text。它和初始 displayLayout 中的 elements 按 LCD 左上角 (0,0) 给出文字块的 x、y、width、height，x 向右，y 向下。软键用 key 和整格坐标。",
+    "inverted 表示反显，selected=true 表示可辨认的高亮选中项，null 表示无法判断。selectionBounds 是高亮区域。按位置关联同行标签与值，黑底软键不能当作焦点。",
+    "输入或确认前先核对选中位置。unrecognizedRegions 可能含图形或漏字，若与目标重叠，不要猜数字或焦点。stackSummary 是额外栈值，不属于屏幕文字。",
     "底部软键 F1–F6 分别对应 soft1–soft6；[空] 保留原键位，不得将后续功能前移。" +
       "[未识别] 不表示空键，应读取屏幕确认。",
     "",
     ...(vision
       ? [
           "视觉模式（你有多模态/看图能力）：",
-          "读屏请调用 read_display 获取屏幕截图（返回图片，可直接查看界面文字与菜单）；",
+          "需要核对图形、漏字或高亮时，调用 read_display 获取屏幕截图及同一帧的 elements。",
           "菜单、输入行或错误对话框不明时用 read_display 看截图；计算结果优先 read_stack，" +
             "已有工具返回栈与屏幕证据时直接使用，避免重复截图。",
           "",
