@@ -283,23 +283,32 @@ final class CalculatorControlHandler {
         let holdMs = try uint64(
             params["holdMs"], name: "holdMs", maximum: Self.maximumHoldMilliseconds)
 
-        var accepted: [String] = []
-        var rejected: [String] = []
-        for (index, name) in names.enumerated() {
-            guard let key = keyByName[name] else {
-                rejected.append(name)
-                continue
+        var resolved: [(name: String, key: HP50gKey)] = []
+        var unknown: [String] = []
+        for name in names {
+            if let key = keyByName[name] {
+                resolved.append((name, key))
+            } else {
+                unknown.append(name)
             }
-            enqueueVisualKeyTap(key, holdMilliseconds: holdMs)
-            accepted.append(name)
+        }
+        if !unknown.isEmpty {
+            throw ControlRequestError.invalidParams(
+                "unknown keys: \(unknown.joined(separator: ", "))")
+        }
+
+        var accepted: [String] = []
+        for (index, item) in resolved.enumerated() {
+            enqueueVisualKeyTap(item.key, holdMilliseconds: holdMs)
+            accepted.append(item.name)
             // 连续同键也必须留出间隔：只在最后一个位置跳过等待。
-            if intervalMs != 0 && index < names.count - 1 {
+            if intervalMs != 0 && index < resolved.count - 1 {
                 waitForKeyInterval(Double(intervalMs) / 1_000)
             }
         }
         return .object([
             "accepted": .array(accepted.map { .string($0) }),
-            "rejected": .array(rejected.map { .string($0) })
+            "rejected": .array([])
         ])
     }
 
