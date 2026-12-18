@@ -2,11 +2,12 @@ import { isAbortError, sleep, throwIfAborted } from './abort.js'
 import type { MCPToolHandle } from './mcp-client.js'
 import { enrichStackResult } from './stack-formula.js'
 
-interface Status {
+export interface Status {
   shutdown?: boolean
   cpuIdle?: boolean
   keyboardPending?: boolean
   stackDepth?: number
+  stackDepthValid?: boolean
 }
 
 interface Readback {

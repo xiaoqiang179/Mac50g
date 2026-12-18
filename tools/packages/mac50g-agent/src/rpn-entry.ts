@@ -1,3 +1,4 @@
+import { enterNumber } from './number-entry.js'
 import { requireReady, submitEntry } from './key-readback.js'
 import type { MCPToolHandle } from './mcp-client.js'
 import type { MCPToolInfo } from './providers/provider.js'
@@ -13,10 +14,10 @@ const digits = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', '
 
 export const RPN_ENTRY_TOOL: MCPToolInfo = {
   name: 'enter_rpn',
-  description: '在已开机、无未完成输入的 RPN 主栈中录入一个非负整数、整数列表（如 {10 10}）或大写字母数字命令（如 RANM、RANK），按 ENTER 执行后返回真实屏幕和栈顶。自动处理 ALPHA、列表括号与按键组合；每次只录入一项，根据读回决定下一项。',
+  description: '在已开机、无未完成输入的 RPN 主栈中录入一个数值（含负数和小数）、非负整数列表（如 {10 10}）或大写字母数字命令（如 RANM、RANK），按 ENTER 执行后返回真实屏幕和栈顶。自动处理 ALPHA、列表括号与按键组合；每次只录入一项，根据读回决定下一项。',
   inputSchema: {
     type: 'object',
-    properties: { value: { type: 'string', description: '单个整数、空格分隔的整数列表或一个命令名' } },
+    properties: { value: { type: 'string', description: '单个十进制数、空格分隔的整数列表或一个命令名' } },
     required: ['value'],
     additionalProperties: false,
   },
@@ -34,13 +35,13 @@ function entryKeys(value: unknown): string[] {
     return [...keys, 'enter']
   }
   const list = /^\{\s*(\d+(?:\s+\d+)*)\s*\}$/.exec(text)
-  if (!list && !/^\d+$/.test(text)) {
-    throw new Error('enter_rpn 仅支持非负整数、整数列表或大写字母数字命令')
+  if (!list) {
+    throw new Error('enter_rpn 仅支持十进制数、非负整数列表或大写字母数字命令')
   }
-  const numberText = list ? list[1]!.replace(/\s+/g, ' ') : text
+  const numberText = list[1]!.replace(/\s+/g, ' ')
   const keys = [...numberText].map(char => char === ' ' ? 'space' : digits[Number(char)]!)
   // 左 Shift 的单次 tap + ADD 在 RPN 中插入配对列表括号；ENTER 自动结束。
-  return [...(list ? ['leftShift', 'add'] : []), ...keys, 'enter']
+  return ['leftShift', 'add', ...keys, 'enter']
 }
 
 export async function enterRPN(
@@ -50,6 +51,9 @@ export async function enterRPN(
   settleMs: number,
   signal?: AbortSignal,
 ): Promise<unknown> {
+  if (typeof value === 'string' && /^[+−.0-9-]/.test(value.trim())) {
+    return enterNumber(mcp, { value, target: 'stack' }, progress, settleMs, signal, true)
+  }
   const keys = entryKeys(value)
   await requireReady(mcp, signal)
   const before = await mcp.callTool('read_display_text', {}, signal) as { available?: boolean; text?: string }

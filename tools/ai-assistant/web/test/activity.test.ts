@@ -42,3 +42,49 @@ test('read_printer 工具摘要显示纸带字节与文本', () => {
   assert.match(detail, /A\nB/)
   assert.equal(toolDetail('read_printer', {}, { available: false }), '(打印机不可用)')
 })
+
+test('数值卡区分目标、实际按键、原字段核对和输入后的新选中项', () => {
+  const entries: ActivityEntry[] = []
+  const call = { id: 'n', name: 'enter_number', args: { value: '-0.50', target: 'field' } }
+  applyActivityEvent(entries, { type: 'tool_start', ...call })
+  applyActivityEvent(entries, { type: 'tool_result', ...call, result: {
+    keys: ['zero', 'decimal', 'five', 'zero', 'negate', 'enter'],
+    matched: true,
+    display: {
+      text: 'X: -0.50\nY: 3',
+      elements: [
+        { text: '3', x: 20, y: 21, selected: true },
+        { text: 'OK', inverted: true, selected: false },
+      ],
+    },
+  } })
+  const [entry] = entries
+  assert.ok(entry.type === 'tool')
+  assert.equal(entry.tool.title, '录入数值')
+  assert.equal(entry.tool.detail, [
+    '表单 · -0.50', 'zero decimal five zero negate enter', '数值已核对',
+    '当前选中 · 3 (20, 21)', 'X: -0.50', 'Y: 3',
+  ].join('\n'))
+  const mismatch = toolDetail('enter_number', { target: 'stack', value: '-5' }, {
+    keys: ['five', 'negate', 'enter'], matched: false, observed: '5', stack: { text: '5' },
+  })
+  assert.match(mismatch, /入栈 · -5\nfive negate enter\n数值不符 · 读到 5\n栈顶 · 5/)
+  assert.match(toolDetail('enter_number', { value: '0' }, { matched: null }), /未能核对数值/)
+})
+
+test('按键卡展示自动读屏和实际接受的按键，兼容旧记录和读回异常', () => {
+  assert.equal(toolDetail('hold_key', { key: 'leftShift', down: false }, { display: { text: 'X: 1' } }),
+    '释放 leftShift\nX: 1')
+  const args = { keys: ['down', 'bad'] }
+  assert.equal(toolDetail('press_keys', args, { rejected: ['bad'] }), 'down bad\n拒绝：bad')
+  assert.equal(toolDetail('press_keys', args, {
+    accepted: ['down'], rejected: ['bad'], display: { text: 'Y: 2' },
+  }), 'down\n拒绝：bad\nY: 2')
+  assert.equal(toolDetail('press_keys', args, { accepted: [], cancelled: true }), '按键已取消')
+  assert.equal(toolDetail('press_keys', args, { accepted: ['down'], readbackError: '超时' }),
+    'down\n读回失败 · 超时')
+  assert.equal(toolDetail('enter_rpn', { value: 'RANK' }, { pending: true, stack: { text: '旧值' } }),
+    'RANK\n计算器正在执行')
+  assert.equal(toolDetail('enter_rpn', { value: 'RANK' }, { stack: { text: '10' }, display: { text: '1: 10' } }),
+    'RANK\n栈顶 · 10\n1: 10')
+})

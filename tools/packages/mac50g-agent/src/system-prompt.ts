@@ -18,6 +18,7 @@ export function buildSystemPrompt(
   const keys = caps.keys ?? [];
   const autoRead = ['press_keys', 'get_status', 'read_display_text'].every(name => tools.some(t => t.name === name));
   const hasManual = tools.some((tool) => tool.name === "search_hp50g_manual");
+  const hasNumberEntry = tools.some(tool => tool.name === "enter_number");
   const hasRPNEntry = tools.some((tool) => tool.name === "enter_rpn");
   return [
     "你是 Mac50g 的 HP 50g 计算器控制代理。确认计算器现在使用 RPN（逆波兰）还是 ALG 模式，并使用相应步骤。",
@@ -75,8 +76,16 @@ export function buildSystemPrompt(
     "",
     keyLegendText(),
     "",
-    "RPN 示例：12 × 34 → one two enter three four multiply；12 ÷ 3 → one two enter three divide；",
-    "负号用 negate，小数点用 decimal，开方用 squareRoot，正弦用 sine。",
+    ...(hasNumberEntry ? [
+      '独立数值优先用 enter_number，直接传十进制字符串，不要自己逐个数零或拼负号。主界面用 {"target":"stack","value":"140000"}，支持 RPN 和 ALG。',
+      '表单先核对当前 selected=true 的文字和同行标签，把该文字块的 x、y 原样传给 enter_number，例如 {"target":"field","x":25,"y":9,"value":"-4.25"}。不传 selectionBounds 的坐标。',
+      '工具已按一次 ENTER。matched 对比原位置的显示值或新栈顶。焦点可能已前移，按返回的 display 决定下一步。字段已满足时用方向键移动，勿为跳过字段空按 ENTER。',
+      'matched=false 或 null 时，先核对 observed、显示精度和当前焦点，勿原样重发。每次只提交当前已确认的一项。',
+    ] : [
+      "RPN 示例：12 × 34 → one two enter three four multiply；12 ÷ 3 → one two enter three divide；",
+      "小数点用 decimal，输入完整数值后再用 negate 变号。",
+    ]),
+    "开方用 squareRoot，正弦用 sine。",
     "",
     "组合键（hold_key，按住再按）：",
     "需要组合键时“按住修饰键再按目标键”：用 hold_key(key, down=true) 按下并保持，",
@@ -94,7 +103,7 @@ export function buildSystemPrompt(
     "菜单跳转、模式切换、长度不确定的列表翻页或出错恢复时，",
     "再分步按键并逐步读屏确认。不要因为担心按键丢失而把每个键拆成单独一次调用。",
     ...(hasRPNEntry ? [
-      "RPN 主栈已就绪时，优先用 enter_rpn 录入整数、整数列表和已知的大写命令名，不必滚动菜单或手动拼字母。",
+      "RPN 主栈已就绪时，优先用 enter_rpn 录入整数列表和已知的大写命令名，不必滚动菜单或手动拼字母。",
       "例如随机矩阵求秩依次使用 enter_rpn({value:\"{10 10}\"})、enter_rpn({value:\"RANM\"})、enter_rpn({value:\"RANK\"})。",
       "工具会等待所有按键释放且 CPU 休眠后返回真实屏幕和栈。每次读回无误再进行下一项；pending=true 时等待 cpuIdle=true 且 keyboardPending=false 后再读栈。",
     ] : []),
