@@ -6,7 +6,6 @@ import { enrichStackResult } from './stack-formula.js'
 export interface ReadBack {
   displayText?: string;
   stack?: { objectType?: string; text?: string; formula?: string; latex?: string };
-  verified: boolean;
 }
 
 // 稳定等待后读回屏幕文字与栈层对象，形成可验证证据。宿主暂无「LCD 已更新」
@@ -53,12 +52,7 @@ export async function readBack(
         ...(stack.latex !== undefined ? { latex: stack.latex } : {}),
       }
     : undefined;
-  const verified = Boolean(
-    (displayText && displayText.trim()) ||
-      (stackObj && stackObj.text && stackObj.text.trim()) ||
-      (stackObj && stackObj.formula && stackObj.formula.trim()),
-  );
-  return { displayText, stack: stackObj, verified };
+  return { displayText, stack: stackObj };
 }
 
 export function extractKeys(args: Record<string, unknown>): string[] {

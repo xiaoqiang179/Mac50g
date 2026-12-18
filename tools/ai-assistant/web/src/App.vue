@@ -211,7 +211,12 @@ function handleEvent(assistantId: string, event: StreamEvent): void {
       if (!msg.text && event.result.answer)
         applyActivityEvent(msg.activity, { type: 'answer_delta', text: event.result.answer })
       msg.text = msg.text || event.result.answer
-      msg.evidence = { displayText: event.result.displayText, stack: event.result.stack, verified: event.result.verified }
+      msg.evidence = {
+        displayText: event.result.displayText,
+        stack: event.result.stack,
+        verified: event.result.verified,
+        readBack: event.result.readBack,
+      }
       break
     case 'error':
       msg.error = event.message
@@ -379,13 +384,18 @@ void initializeSettings()
                 <div v-if="msg.role === 'user'" class="whitespace-pre-wrap text-sm">{{ msg.text }}</div>
                 <MarkdownContent v-else :source="msg.text" />
               </template>
-              <div v-if="msg.evidence && msg.evidence.verified" class="mt-2 flex flex-col gap-1 rounded-md border bg-card px-3 py-2 text-xs">
-                <div class="flex items-center gap-1.5 font-medium text-emerald-600">
+              <div v-if="msg.evidence" class="mt-2 flex flex-col gap-1 rounded-md border bg-card px-3 py-2 text-xs">
+                <div v-if="msg.evidence.verified" class="flex items-center gap-1.5 font-medium text-emerald-600">
                   <CheckIcon class="size-3.5" />
                   已由计算器验证
                 </div>
+                <div v-else-if="msg.evidence.readBack" class="font-medium text-amber-700">
+                  已读回，但与答复不一致
+                </div>
+                <div v-else class="text-muted-foreground">未能从计算器读回</div>
                 <div v-if="msg.evidence.displayText" class="text-muted-foreground">屏幕：{{ msg.evidence.displayText }}</div>
                 <div v-if="msg.evidence.stack?.text" class="text-muted-foreground">栈层：{{ msg.evidence.stack.text }}</div>
+                <div v-if="msg.evidence.stack?.formula" class="text-muted-foreground">公式：{{ msg.evidence.stack.formula }}</div>
               </div>
               <div v-if="msg.error" class="mt-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
                 {{ msg.error }}

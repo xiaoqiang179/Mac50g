@@ -33,15 +33,20 @@ export function toAnthropicMessages(
       return { role: "user", content: message.content };
     }
     if (message.role === "assistant") {
-      return {
-        role: "assistant",
-        content: message.toolCalls.map((call) => ({
+      if (message.toolCalls.length === 0) {
+        return { role: "assistant", content: message.content };
+      }
+      const blocks: Record<string, unknown>[] = [];
+      if (message.content) blocks.push({ type: "text", text: message.content });
+      for (const call of message.toolCalls) {
+        blocks.push({
           type: "tool_use",
           id: call.id,
           name: call.name,
           input: call.arguments,
-        })),
-      };
+        });
+      }
+      return { role: "assistant", content: blocks };
     }
     const resultBlocks = typeof message.content === "string"
       ? [message.content]

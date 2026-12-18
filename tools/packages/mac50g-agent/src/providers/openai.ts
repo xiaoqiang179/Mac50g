@@ -37,9 +37,12 @@ export function toOpenAIMessages(
       return { role: "user", content: message.content };
     }
     if (message.role === "assistant") {
+      if (message.toolCalls.length === 0) {
+        return { role: "assistant", content: message.content };
+      }
       return {
         role: "assistant",
-        content: null,
+        content: message.content || null,
         tool_calls: message.toolCalls.map((call) => ({
           id: call.id,
           type: "function",

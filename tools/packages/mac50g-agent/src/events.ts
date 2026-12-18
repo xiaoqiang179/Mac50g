@@ -7,6 +7,13 @@ export type AgentEvent =
   | { type: 'tool_result'; id: string; name: string; args: Record<string, unknown>; result?: unknown; error?: string }
   | { type: 'reasoning_delta'; text: string }
   | { type: 'answer_delta'; text: string }
-  | { type: 'evidence'; displayText?: string; stack?: { objectType?: string; text?: string }; verified: boolean }
+  | {
+      type: 'evidence';
+      displayText?: string;
+      stack?: { objectType?: string; text?: string; formula?: string };
+      verified: boolean;
+      readBack: boolean;
+      reason?: string;
+    }
   | { type: 'cancelled'; message: string; displayText?: string; stack?: { objectType?: string; text?: string } }
   | { type: 'answer_reset' }
