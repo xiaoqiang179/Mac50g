@@ -1,6 +1,6 @@
 # Mac50g 项目计划
 
-最后更新：2026-11-08
+最后更新：2026-12-19
 
 ## 1. 产品目标
 
@@ -297,7 +297,10 @@ CalculatorControlService（Mac50g 宿主控制接口）
 EmulatorSession → worker → HP 50g ROM
 ```
 
-当前状态（POC 宿主侧已完成）：
+后续工作见[Agent 升级与简历提升计划](AI_AGENT_ROADMAP.md)，包括执行安全、
+任务验证、真实 ROM 评测和作品集证据。以下保留首版 POC 的设计范围与验收目标。
+
+首版宿主基线：
 
 - 已在本仓库实现 0600 Unix domain socket 上的 JSON-RPC 2.0 白名单工具：
   `get_capabilities` / `get_status` / `press_keys` / `hold_key` / `read_display` /
@@ -554,13 +557,8 @@ Emu48 全部用户功能、设备行为、调试工具、Win32 替代方案及�
      复制），以及 `RPL_Replace`/`RPL_Push` 的缓冲区式写入 ABI（无 GC、失败不改栈）；
      `RPL_SkipOb` 的地址遍历由 `hpemu48_rpl_core_object_size` 承载。配 37 项 RPL
      单元测试。下一项为 5B.2 `HPHP49-` 对象头与 packed byte/nibble 导入导出。
- 29. **进行中：** AI POC 本机控制接口。已在 0600 权限 Unix domain socket 上暴露
-     JSON-RPC 2.0 白名单工具（get_capabilities/get_status/press_keys/hold_key/
-     read_display/read_display_text/read_stack/cancel），宿主侧只读栈/LCD/状态访问器与
-     AppDelegate 接线完成，`read_display_text` 已走确定性字形匹配读屏（header/menu
-     Type 27 + 主显示 FONT8）。下一步按
-     [`AI_MCP_AGENT_PLAN.md`](AI_MCP_AGENT_PLAN.md) 推进：先落 `tools/` pnpm
-     workspace 与 shared socket 客户端，再实现 `mac50g-mcp`（stdio MCP server，8 工具
-     1:1 映射）、宿主侧 `read_stack` 数值/文本解码，以及 `mac50g-agent`（可配置
-     Claude/OpenAI 的 LLM 工具循环 + 读回验证回环）。真实 ROM 端到端按键验收随
-     `mac50g-agent` 闭环完成。
+ 29. **进行中：** AI/MCP 附带 POC。已有宿主控制接口、`mac50g-mcp`、`mac50g-agent`、
+     手册检索、结构化读屏与栈读回、RPN 和数值录入。首版设计见
+     [AI/MCP 控制计划](AI_MCP_AGENT_PLAN.md)。后续按
+     [Agent 升级与简历提升计划](AI_AGENT_ROADMAP.md)推进，先补操作授权和任务验证，
+     并建立可复现的评测基线。真实模型的端到端收益待测。
