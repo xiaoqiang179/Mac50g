@@ -15,7 +15,13 @@ private final class FakeControlHost: CalculatorControlHost {
     var stackStatus = HPEmu48LegacyStatusOK
     var stackLevels: [UInt32: [UInt8]] = [:]
     var printerRawData: Data?
-    private(set) var tappedKeys: [(HP50gKey, UInt64)] = []
+    private let tapLock = NSLock()
+    private var storedTaps: [(HP50gKey, UInt64)] = []
+    var tappedKeys: [(HP50gKey, UInt64)] {
+        tapLock.lock()
+        defer { tapLock.unlock() }
+        return storedTaps
+    }
     private(set) var cancelCount = 0
 
     func isROMLoaded() -> Bool { romLoaded }
@@ -32,8 +38,11 @@ private final class FakeControlHost: CalculatorControlHost {
     }
     func copyPrinterRawDataForControl() -> Data? { printerRawData }
     func enqueueKeyTap(_ key: HP50gKey, holdMilliseconds: UInt64) -> UInt64 {
-        tappedKeys.append((key, holdMilliseconds))
-        return UInt64(tappedKeys.count)
+        tapLock.lock()
+        storedTaps.append((key, holdMilliseconds))
+        let count = storedTaps.count
+        tapLock.unlock()
+        return UInt64(count)
     }
     private(set) var heldKeys: [(HP50gKey, Bool)] = []
     func holdKey(_ key: HP50gKey, down: Bool) { heldKeys.append((key, down)) }
@@ -703,4 +712,167 @@ struct CalculatorControlServiceTests {
         let object = objectValue(decoded?.result ?? .null)
         #expect(object["romLoaded"] == .bool(true))
     }
+
+    @Test func cancelDuringInjectedWaitDropsKeysNotYetPressed() {
+        let host = FakeControlHost()
+        let entered = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        let handler = CalculatorControlHandler(
+            host: host,
+            waitForKeyInterval: { _ in
+                entered.signal()
+                release.wait()
+            }
+        )
+        let box = ResponseBox()
+        let finished = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            box.response = handler.handle(request(
+                method: "press_keys",
+                params: [
+                    "keys": .array([.string("one"), .string("two"), .string("three")]),
+                    "intervalMs": .number(1_000),
+                ]
+            ))
+            finished.signal()
+        }
+        #expect(entered.wait(timeout: .now() + 1) == .success)
+        let cancel = handler.handle(request(method: "cancel"))
+        #expect(cancel.error == nil)
+        release.signal()
+        #expect(finished.wait(timeout: .now() + 1) == .success)
+        let object = objectValue(box.response?.result ?? .null)
+        #expect(object["cancelled"] == .bool(true))
+        #expect(object["accepted"] == .array([.string("one")]))
+        #expect(host.tappedKeys.map(\.0) == [.one])
+    }
+
+    @Test func defaultIntervalWaitReturnsWhenCancelled() {
+        let host = FakeControlHost()
+        let handler = CalculatorControlHandler(host: host)
+        let box = ResponseBox()
+        let finished = DispatchSemaphore(value: 0)
+        let started = Date()
+        DispatchQueue.global().async {
+            box.response = handler.handle(request(
+                method: "press_keys",
+                params: [
+                    "keys": .array([.string("one"), .string("two"), .string("three")]),
+                    "intervalMs": .number(2_000),
+                ]
+            ))
+            finished.signal()
+        }
+        let deadline = Date().addingTimeInterval(1)
+        while host.tappedKeys.isEmpty && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        #expect(host.tappedKeys.map(\.0) == [.one])
+        #expect(handler.handle(request(method: "cancel")).error == nil)
+        #expect(finished.wait(timeout: .now() + 1) == .success)
+        #expect(Date().timeIntervalSince(started) < 1)
+        let object = objectValue(box.response?.result ?? .null)
+        #expect(object["cancelled"] == .bool(true))
+        #expect(object["accepted"] == .array([.string("one")]))
+    }
+
+    @Test func secondConnectionCanCancelWhilePressKeysWaits() throws {
+        let host = FakeControlHost()
+        let handler = CalculatorControlHandler(host: host)
+        let service = CalculatorControlService(handler: handler)
+        // sockaddr_un.sun_path 只有 104 字节，系统临时目录加 UUID 会超长。
+        let path = "/tmp/m50g-\(UUID().uuidString).sock"
+        try service.start(at: path)
+        defer { service.stop() }
+
+        let press = try #require(openControlSocket(path))
+        defer { close(press) }
+        sendLine(press, """
+        {"jsonrpc":"2.0","id":1,"method":"press_keys","params":{"keys":["one","two","three","add"],"intervalMs":1500}}
+        """)
+        let started = Date()
+        let firstTap = Date().addingTimeInterval(1)
+        while host.tappedKeys.isEmpty && Date() < firstTap {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        #expect(host.tappedKeys.map(\.0) == [.one])
+
+        let cancel = try #require(openControlSocket(path))
+        defer { close(cancel) }
+        sendLine(cancel, #"{"jsonrpc":"2.0","id":2,"method":"cancel"}"#)
+        let cancelLine = try #require(readControlLine(cancel, timeout: 0.8))
+        let cancelResponse = try JSONDecoder().decode(ControlResponse.self, from: cancelLine)
+        #expect(cancelResponse.error == nil)
+        #expect(Date().timeIntervalSince(started) < 1)
+
+        let pressLine = try #require(readControlLine(press, timeout: 1))
+        let pressResponse = try JSONDecoder().decode(ControlResponse.self, from: pressLine)
+        let object = objectValue(pressResponse.result ?? .null)
+        #expect(object["cancelled"] == .bool(true))
+        #expect(object["accepted"] == .array([.string("one")]))
+        #expect(host.tappedKeys.map(\.0) == [.one])
+    }
+}
+
+private final class ResponseBox: @unchecked Sendable {
+    var response: ControlResponse?
+}
+
+private func openControlSocket(_ path: String) -> Int32? {
+    let client = socket(AF_UNIX, SOCK_STREAM, 0)
+    guard client >= 0 else { return nil }
+    var address = sockaddr_un()
+    address.sun_family = sa_family_t(AF_UNIX)
+    let copied = path.withCString { source -> Bool in
+        withUnsafeMutablePointer(to: &address.sun_path) { pointer in
+            let destination = UnsafeMutableRawPointer(pointer)
+                .assumingMemoryBound(to: CChar.self)
+            let length = strlen(source)
+            guard length < 104 else { return false }
+            memcpy(destination, source, length + 1)
+            return true
+        }
+    }
+    guard copied else {
+        close(client)
+        return nil
+    }
+    let connected = withUnsafePointer(to: &address) { pointer in
+        pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            connect(client, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+        }
+    }
+    guard connected == 0 else {
+        close(client)
+        return nil
+    }
+    var timeout = timeval(tv_sec: 0, tv_usec: 200_000)
+    _ = setsockopt(
+        client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+    return client
+}
+
+private func sendLine(_ fd: Int32, _ text: String) {
+    var line = text
+    if !line.hasSuffix("\n") { line.append("\n") }
+    let data = Data(line.utf8)
+    data.withUnsafeBytes { raw in
+        _ = send(fd, raw.baseAddress, raw.count, 0)
+    }
+}
+
+private func readControlLine(_ fd: Int32, timeout: TimeInterval) -> Data? {
+    var response = Data()
+    let deadline = Date().addingTimeInterval(timeout)
+    var buffer = [UInt8](repeating: 0, count: 4096)
+    while !response.contains(0x0A) && Date() < deadline {
+        let count = buffer.withUnsafeMutableBytes {
+            read(fd, $0.baseAddress, $0.count)
+        }
+        if count > 0 {
+            response.append(contentsOf: buffer[..<count])
+        }
+    }
+    guard let newline = response.firstIndex(of: 0x0A) else { return nil }
+    return Data(response[..<newline])
 }
