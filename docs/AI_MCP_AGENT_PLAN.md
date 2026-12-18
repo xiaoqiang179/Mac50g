@@ -1,10 +1,11 @@
 # Mac50g AI/MCP 控制计划（MCP 桥接 + AI Agent）
 
-最后更新：2026-09-05
+首版设计日期：2026-09-05
 
-本文档规划 `docs/PROJECT_PLAN.md` 阶段 5「附带 POC：AI/MCP 计算器控制」中尚未实现的
-两部分：TypeScript MCP 桥接（`mac50g-mcp`）与 AI agent（`mac50g-agent`）。两者均为
-**外部进程**、**概念验证（POC）**，不纳入阶段 0–8 兼容验收门槛。
+本文保留阶段 5 附带 POC 的首版设计。文中的工具数量、实现状态和实施顺序均以当时为准。
+截至 2026-12-19，TypeScript MCP 桥接（`mac50g-mcp`）与 AI agent（`mac50g-agent`）
+均已有实现。后续工作见[Agent 升级与简历提升计划](AI_AGENT_ROADMAP.md)，
+不纳入阶段 0–8 兼容验收门槛。
 
 ## 1. 目标与范围
 
