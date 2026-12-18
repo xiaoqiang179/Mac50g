@@ -5,7 +5,7 @@ import type { MCPToolInfo } from "./providers/provider.js";
 
 // 面向 agent 的工具句柄：连接 mac50g-mcp（stdio），列出工具并调用之。
 export interface MCPToolHandle {
-  listTools(): Promise<MCPToolInfo[]>;
+  listTools(signal?: AbortSignal): Promise<MCPToolInfo[]>;
   callTool(
     name: string,
     args: Record<string, unknown>,
@@ -26,21 +26,22 @@ export class Mac50gMCPClient implements MCPToolHandle {
 
   constructor(private readonly options: Mac50gMCPClientOptions) {}
 
-  async connect(): Promise<void> {
+  async connect(signal?: AbortSignal): Promise<void> {
     this.transport = new StdioClientTransport({
       command: this.options.command,
       args: this.options.args,
       env: this.options.env,
     });
     this.client = new Client({ name: "mac50g-agent", version: "0.1.0" });
-    await this.client.connect(this.transport);
+    await this.client.connect(this.transport, signal ? { signal } : undefined);
   }
 
-  async listTools(): Promise<MCPToolInfo[]> {
+  async listTools(signal?: AbortSignal): Promise<MCPToolInfo[]> {
     if (!this.client) {
       throw new Error("MCP 客户端未连接");
     }
-    const result = await this.client.listTools();
+    throwIfAborted(signal);
+    const result = await this.client.listTools(undefined, signal ? { signal } : undefined);
     return result.tools.map((tool) => ({
       name: tool.name,
       description: tool.description,

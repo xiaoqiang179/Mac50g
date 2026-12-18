@@ -74,6 +74,56 @@ test("墙钟超时会中止卡住的手册路由", async () => {
   );
 });
 
+test("openCalculator 卡住时也会被墙钟超时中止", { timeout: 2_000 }, async () => {
+  const provider: LLMProvider = {
+    name: "hanging-connect",
+    listModels: async () => [],
+    complete: async () => ({ kind: "final", text: "calculator" }),
+  };
+  await assert.rejects(
+    runAssistant({
+      provider,
+      intent: "计算 1+1",
+      openCalculator: () => new Promise<MCPToolHandle>(() => {}),
+      lookupManual: async () => ({ mode: "keyword", results: [] }),
+      options: { timeoutMs: 30, settleMs: 0 },
+    }),
+    /超过墙钟超时/,
+  );
+});
+
+test("listTools 卡住时超时仍解锁并结束任务", { timeout: 2_000 }, async () => {
+  let unlocked = false;
+  const mcp: MCPToolHandle = {
+    listTools: () => new Promise(() => {}),
+    callTool: async (name) => {
+      if (name === "lock_input") return { token: "tok", locked: true };
+      if (name === "unlock_input") {
+        unlocked = true;
+        return { locked: false };
+      }
+      return {};
+    },
+    close: async () => {},
+  };
+  const provider: LLMProvider = {
+    name: "hanging-tools",
+    listModels: async () => [],
+    complete: async () => ({ kind: "final", text: "calculator" }),
+  };
+  await assert.rejects(
+    runAssistant({
+      provider,
+      intent: "计算 1+1",
+      openCalculator: async () => mcp,
+      lookupManual: async () => ({ mode: "keyword", results: [] }),
+      options: { timeoutMs: 30, settleMs: 0 },
+    }),
+    /超过墙钟超时/,
+  );
+  assert.equal(unlocked, true);
+});
+
 test("未指定轮数时计算器循环在默认上限停止并带上已执行按键", async () => {
   const mcp: MCPToolHandle = {
     listTools: async () => [{ name: "press_keys" }],

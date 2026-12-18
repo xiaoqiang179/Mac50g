@@ -34,11 +34,39 @@ export function isTimeoutReason(reason: unknown): reason is RunStopped {
   return reason instanceof RunStopped && reason.reason === "timeout";
 }
 
+function abortErrorFor(signal: AbortSignal): Error {
+  if (signal.reason instanceof RunStopped || signal.reason instanceof AgentAbortError) {
+    return signal.reason;
+  }
+  return new AgentAbortError();
+}
+
 export function throwIfAborted(signal?: AbortSignal): void {
   if (!signal?.aborted) return;
-  if (isTimeoutReason(signal.reason)) throw signal.reason;
-  if (signal.reason instanceof AgentAbortError) throw signal.reason;
-  throw new AgentAbortError();
+  throw abortErrorFor(signal);
+}
+
+/** 让不感知 signal 的 Promise 也能在停止/超时时立即退出等待。 */
+export function abortable<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    promise.catch(() => {});
+    throw abortErrorFor(signal);
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(abortErrorFor(signal));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
 }
 
 export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
