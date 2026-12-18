@@ -7,6 +7,9 @@ final class CalculatorViewController: NSViewController {
     private let lcdView: LCDView
     private let keyboardPanel = HP50gKeyboardPanel()
     private let statusLabel = NSTextField(labelWithString: "")
+    private let inputLockStatus = "AI 正在操作 · 普通键盘输入已锁定"
+    private var userInputLocked = false
+    private var statusBeforeInputLock: String?
     private var defaultStack: NSStackView?
     private var annunciatorLabels: [NSTextField] = []
     private var skinView: Emu48KMLSkinView?
@@ -46,6 +49,12 @@ final class CalculatorViewController: NSViewController {
             self,
             selector: #selector(handleControlKeyVisualState(_:)),
             name: .mac50gControlKeyVisualState,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleControlUserInputLock(_:)),
+            name: .mac50gControlUserInputLock,
             object: nil
         )
 
@@ -276,9 +285,13 @@ final class CalculatorViewController: NSViewController {
                     }
                 }
             }
-            statusLabel.stringValue =
-                "Emu48 \(state) · PC 0x\(pc) · \(runtime.cycles) cycles\n" +
-                "\(runtime.executedInstructions) instructions · keyboard active · LCD active"
+            if userInputLocked {
+                statusLabel.stringValue = inputLockStatus
+            } else {
+                statusLabel.stringValue =
+                    "Emu48 \(state) · PC 0x\(pc) · \(runtime.cycles) cycles\n" +
+                    "\(runtime.executedInstructions) instructions · keyboard active · LCD active"
+            }
         }
     }
 
@@ -303,6 +316,23 @@ final class CalculatorViewController: NSViewController {
     }
 
     func cancelKeyboardInput() { keyboardCoordinator?.cancelInput() }
+
+    @objc private func handleControlUserInputLock(_ notification: Notification) {
+        let locked = notification.userInfo?["locked"] as? Bool ?? false
+        if locked {
+            if !userInputLocked {
+                statusBeforeInputLock = statusLabel.stringValue
+            }
+            userInputLocked = true
+            statusLabel.stringValue = inputLockStatus
+        } else {
+            userInputLocked = false
+            if let statusBeforeInputLock {
+                statusLabel.stringValue = statusBeforeInputLock
+            }
+            self.statusBeforeInputLock = nil
+        }
+    }
     var keyboardInterfaceDescription: String {
         keyboardCoordinator?.interfaceDescription ?? "Default HP 50g keyboard"
     }

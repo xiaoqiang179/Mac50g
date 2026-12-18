@@ -124,7 +124,13 @@ extension Notification.Name {
     static let mac50gControlKeyVisualState = Notification.Name(
         "Mac50g.ControlKeyVisualState"
     )
+    /// AI 任务锁定或释放普通键盘输入。`userInfo["locked"]` 为 Bool。
+    static let mac50gControlUserInputLock = Notification.Name(
+        "Mac50g.ControlUserInputLock"
+    )
 }
+
+typealias UserInputLockFeedback = @Sendable (Bool) -> Void
 
 /// 把 JSON-RPC 请求转换成宿主调用并组装结果。纯逻辑、可独立测试。
 final class CalculatorControlHandler {
@@ -134,6 +140,8 @@ final class CalculatorControlHandler {
     private static let maximumKeysPerRequest = 256
     private static let maximumIntervalMilliseconds: UInt64 = 5_000
     private static let maximumHoldMilliseconds: UInt64 = 2_000
+    private static let defaultLockMilliseconds: UInt64 = 180_000
+    private static let maximumLockMilliseconds: UInt64 = 3_600_000
     private static let maximumObjectNibbles = 0x100000
 
     private let host: CalculatorControlHost
@@ -151,6 +159,14 @@ final class CalculatorControlHandler {
     private var pressActive = false
     /// 当前由外部控制按住、尚未释放的按键（供幂等与视觉反馈、`heldKeys` 回报）。
     private var heldKeys: Set<HP50gKey> = []
+    /// 输入锁只属于拿到 token 的那一次 lock。到期或持有者 unlock 才会放开。
+    private var userInputLocked = false
+    private var lockToken: String?
+    private var lockExpiresAt: Date?
+    private var lockExpiration: DispatchWorkItem?
+    private let now: @Sendable () -> Date
+    private let makeLockToken: @Sendable () -> String
+    private let userInputLockFeedback: UserInputLockFeedback
 
     /// 视觉反馈的最短保持时长，与 worker `KeyboardInputState.minimumHold` 对齐，
     /// 保证即使 `holdMs` 为 0 时按键仍有一段可见的按下高亮。
@@ -188,7 +204,18 @@ final class CalculatorControlHandler {
         scheduleVisualRelease: @escaping VisualReleaseScheduler = { delay, work in
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
         },
-        waitForKeyInterval: (@Sendable (TimeInterval) -> Void)? = nil
+        waitForKeyInterval: (@Sendable (TimeInterval) -> Void)? = nil,
+        now: @escaping @Sendable () -> Date = Date.init,
+        makeLockToken: @escaping @Sendable () -> String = { UUID().uuidString },
+        userInputLockFeedback: @escaping UserInputLockFeedback = { locked in
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(
+                    name: .mac50gControlUserInputLock,
+                    object: nil,
+                    userInfo: ["locked": locked]
+                )
+            }
+        }
     ) {
         self.host = host
         self.recognizeDisplayText = recognizeDisplayText
@@ -196,6 +223,9 @@ final class CalculatorControlHandler {
         self.clearVisualFeedback = clearVisualFeedback
         self.scheduleVisualRelease = scheduleVisualRelease
         self.waitForKeyInterval = waitForKeyInterval
+        self.now = now
+        self.makeLockToken = makeLockToken
+        self.userInputLockFeedback = userInputLockFeedback
         var mapping: [String: HP50gKey] = [:]
         for key in HP50gKey.allCases {
             mapping[key.rawValue] = key
@@ -235,6 +265,7 @@ final class CalculatorControlHandler {
         method: String,
         params: [String: ControlJSONValue]
     ) throws -> ControlJSONValue {
+        expireInputLockIfNeeded()
         switch method {
         case "get_capabilities": return getCapabilities()
         case "get_status": return try getStatus()
@@ -243,6 +274,8 @@ final class CalculatorControlHandler {
         case "read_display_text": return readDisplayText()
         case "read_stack": return try readStack(params)
         case "read_printer": return readPrinter()
+        case "lock_input": return try lockInput(params)
+        case "unlock_input": return try unlockInput(params)
         default:
             throw ControlRequestError.methodNotFound(method)
         }
@@ -256,7 +289,8 @@ final class CalculatorControlHandler {
             "keys": .array(keyNameList.map { .string($0) }),
             "tools": .array([
                 "get_capabilities", "get_status", "press_keys", "hold_key",
-                "read_display", "read_display_text", "read_stack", "read_printer", "cancel"
+                "read_display", "read_display_text", "read_stack", "read_printer", "cancel",
+                "lock_input", "unlock_input"
             ].map { .string($0) })
         ])
     }
@@ -270,8 +304,89 @@ final class CalculatorControlHandler {
             "programCounter": .number(Double(state.programCounter)),
             "cycles": .number(Double(state.cycles)),
             "stackDepth": .number(Double(depth)),
-            "stackDepthValid": .bool(depthStatus == HPEmu48LegacyStatusOK)
+            "stackDepthValid": .bool(depthStatus == HPEmu48LegacyStatusOK),
+            "inputLocked": .bool(userInputLocked)
         ])
+    }
+
+    private func lockInput(
+        _ params: [String: ControlJSONValue]
+    ) throws -> ControlJSONValue {
+        if userInputLocked {
+            throw ControlRequestError.invalidParams("user input already locked")
+        }
+        let requested = try uint64(
+            params["ttlMs"], name: "ttlMs", maximum: Self.maximumLockMilliseconds)
+        let ttlMs = requested == 0 ? Self.defaultLockMilliseconds : requested
+        let token = makeLockToken()
+        lockToken = token
+        lockExpiresAt = now().addingTimeInterval(Double(ttlMs) / 1_000)
+        userInputLocked = true
+        armLockExpiration(after: Double(ttlMs) / 1_000)
+        userInputLockFeedback(true)
+        host.cancelUserKeyboardInput()
+        return .object([
+            "ok": .bool(true),
+            "locked": .bool(true),
+            "token": .string(token),
+            "ttlMs": .number(Double(ttlMs)),
+        ])
+    }
+
+    private func unlockInput(
+        _ params: [String: ControlJSONValue]
+    ) throws -> ControlJSONValue {
+        if !userInputLocked {
+            return .object(["ok": .bool(true), "locked": .bool(false)])
+        }
+        let token = try optionalString(params["token"], name: "token")
+        guard token == lockToken else {
+            throw ControlRequestError.invalidParams("unlock token does not match")
+        }
+        clearInputLock()
+        return .object(["ok": .bool(true), "locked": .bool(false)])
+    }
+
+    /// 调用方必须已经持有 `gate`。锁到期后放开普通输入，不释放 AI 按键。
+    private func expireInputLockIfNeeded() {
+        guard userInputLocked, let lockExpiresAt, now() >= lockExpiresAt else { return }
+        clearInputLock()
+    }
+
+    private func clearInputLock() {
+        userInputLocked = false
+        lockToken = nil
+        lockExpiresAt = nil
+        lockExpiration?.cancel()
+        lockExpiration = nil
+        userInputLockFeedback(false)
+    }
+
+    private func armLockExpiration(after seconds: TimeInterval) {
+        lockExpiration?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.gate.lock()
+            defer { self.gate.unlock() }
+            self.expireInputLockIfNeeded()
+        }
+        lockExpiration = item
+        DispatchQueue.global(qos: .utility).asyncAfter(
+            deadline: .now() + seconds, execute: item)
+    }
+
+    private func optionalString(
+        _ value: ControlJSONValue?,
+        name: String
+    ) throws -> String? {
+        switch value {
+        case nil:
+            return nil
+        case .string(let text):
+            return text
+        default:
+            throw ControlRequestError.invalidParams("\(name) must be a string")
+        }
     }
 
     private func pressKeys(

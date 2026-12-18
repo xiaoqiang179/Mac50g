@@ -17,6 +17,8 @@ final class CalculatorKeyboardCoordinator: NSObject {
     private var cancelling = false
     /// 外部控制（AI/MCP agent）注入按键时保持按下的逻辑键集合，用于界面高亮。
     private var aiPressedKeys: Set<HP50gKey> = []
+    /// AI 任务运行期间忽略屏幕键盘、KML 与实体键。
+    private var userInputLocked = false
 
     init(session: EmulatorSession, rootView: CalculatorKeyboardView, panel: HP50gKeyboardPanel) {
         self.session = session
@@ -45,6 +47,8 @@ final class CalculatorKeyboardCoordinator: NSObject {
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(applicationDeactivated),
                            name: NSApplication.didResignActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(handleUserInputLock(_:)),
+                           name: .mac50gControlUserInputLock, object: nil)
         for name in [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification,
                      NSWindow.willBeginSheetNotification] {
             center.addObserver(self, selector: #selector(windowInputEnded(_:)), name: name, object: nil)
@@ -61,7 +65,15 @@ final class CalculatorKeyboardCoordinator: NSObject {
         return "默认 HP 50g 界面"
     }
 
+    func setUserInputLocked(_ locked: Bool) {
+        userInputLocked = locked
+        if locked {
+            releaseUserFacingKeys()
+        }
+    }
+
     private var isInputScopeActive: Bool {
+        guard !userInputLocked else { return false }
         guard NSApp?.isActive == true, session.hasLoadedROM,
               let rootView, let window = rootView.window,
               window.isKeyWindow, window.attachedSheet == nil else { return false }
@@ -96,12 +108,29 @@ final class CalculatorKeyboardCoordinator: NSObject {
     func cancelInput() {
         guard !cancelling else { return }
         cancelling = true
+        releaseTrackedUserKeys()
+        session.cancelKeyboardInput()
+        cancelling = false
+    }
+
+    /// 锁定普通输入时只清用户界面上按住的键。全量 `cancelKeyboardInput` 会把已经开始的 AI tap 一起清掉。
+    private func releaseUserFacingKeys() {
+        guard !cancelling else { return }
+        cancelling = true
+        releaseTrackedUserKeys()
+        cancelling = false
+    }
+
+    private func releaseTrackedUserKeys() {
         send(router.cancel())
         rootView?.cancelInput()
         keyboardPanel?.cancelInput()
         skinView?.resetInput()
-        session.cancelKeyboardInput()
-        cancelling = false
+    }
+
+    @objc private func handleUserInputLock(_ notification: Notification) {
+        let locked = notification.userInfo?["locked"] as? Bool ?? false
+        setUserInputLocked(locked)
     }
 
     func debugKeyDown(_ stroke: HostKeyStroke) {
