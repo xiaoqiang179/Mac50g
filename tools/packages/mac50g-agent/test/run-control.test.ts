@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { runAssistant } from "../src/assistant.js";
+import { CalculatorSession } from "../src/calculator-session.js";
 import {
   DEFAULT_MAX_ITERATIONS,
   DEFAULT_TIMEOUT_MS,
@@ -122,6 +123,51 @@ test("listTools 卡住时超时仍解锁并结束任务", { timeout: 2_000 }, as
     /超过墙钟超时/,
   );
   assert.equal(unlocked, true);
+});
+
+test("lock_input 超时后才返回 token 时会立刻补解锁", async () => {
+  const calls: string[] = [];
+  let releaseLock: ((value: { token: string }) => void) | undefined;
+  const pendingLock = new Promise<{ token: string }>((resolve) => {
+    releaseLock = resolve;
+  });
+  const mcp: MCPToolHandle = {
+    listTools: async () => [],
+    callTool: async (name) => {
+      calls.push(name);
+      if (name === "lock_input") return pendingLock;
+      return {};
+    },
+    close: async () => {},
+  };
+  const session = new CalculatorSession(mcp);
+  const abort = new AbortController();
+  const locking = session.lock(60_000, abort.signal);
+  abort.abort();
+  await assert.rejects(locking);
+  assert.equal(session.acquired, false);
+  releaseLock?.({ token: "tok" });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, ["lock_input", "unlock_input"]);
+});
+
+test("会话结束时 cancel 带上当前锁 token", async () => {
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+  const mcp: MCPToolHandle = {
+    listTools: async () => [],
+    callTool: async (name, args) => {
+      calls.push({ name, args });
+      if (name === "lock_input") return { token: "tok", locked: true };
+      return {};
+    },
+    close: async () => {},
+  };
+  const session = new CalculatorSession(mcp);
+  await session.lock(60_000);
+  await session.close();
+  assert.deepEqual(calls.map((call) => call.name), ["lock_input", "cancel", "unlock_input"]);
+  assert.deepEqual(calls[1]?.args, { token: "tok" });
+  assert.deepEqual(calls[2]?.args, { token: "tok" });
 });
 
 test("未指定轮数时计算器循环在默认上限停止并带上已执行按键", async () => {

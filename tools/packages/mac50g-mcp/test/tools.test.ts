@@ -145,6 +145,8 @@ test("handleTool 映射 read_stack 与 cancel", async () => {
   const cancel = await handleTool(client, "cancel", {});
   assert.equal(client.calls[1].method, "cancel");
   assert.deepEqual(cancel, { ok: true });
+  await handleTool(client, "cancel", { token: "tok" });
+  assert.deepEqual(client.calls[2], { method: "cancel", params: { token: "tok" } });
 });
 
 test("handleTool 映射 read_printer", async () => {
