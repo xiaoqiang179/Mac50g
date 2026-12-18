@@ -8250,3 +8250,33 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - `swift test --filter CalculatorControlServiceTests` 通过（含新断连用例）。
 - 修复后 `swift test --filter Mac50gAppTests` 连续 20 次通过；修复前同一命令曾多次
   出现超时或 SIGPIPE。
+
+## 2026-12-19 — 记录 0257 — 修复 accept 继承 O_NONBLOCK 导致控制 socket 立即断开
+
+目的：
+
+- 实际启动 `dist/Mac50g.app` 后，网页助手报
+  `无法连接 .../control.sock：write EPIPE`；直接对 live socket 发 `get_status` 也稳定复现。
+- 监听 socket 为做非阻塞 `accept` 循环设置了 `O_NONBLOCK`；macOS 上 accept 出的连接
+  会继承该标志，`serve` 的第一次 `read` 在客户端稍晚发请求时立即 EAGAIN，
+  `count <= 0` 被当成断连并关闭连接。新并发测试偶发超时也是这个竞态。
+
+文件：
+
+- `Sources/Mac50g/CalculatorControlService.swift`
+- `Tests/Mac50gAppTests/CalculatorControlServiceTests.swift`
+- `docs/DEVELOPMENT_LOG.md`
+
+行为：
+
+- `handoff` 在入队前把 accepted fd 的 `O_NONBLOCK` 清掉，恢复阻塞读；`read` 返回
+  `EINTR` 时重试而不是当成断连。`SO_NOSIGPIPE` 保留。
+- 新增 `acceptedConnectionWaitsForDelayedFirstRequest`：连接后等 100ms 再发请求，
+  必须仍能收到响应；该用例在修复前会关闭连接而失败。
+
+验证：
+
+- `swift test` 全量通过（44 项 App 测试，含新延迟请求用例）。
+- 重新构建并启动 `script/build_and_run.sh verify` 后，用 `ControlSocketClient`
+  请求 `get_status`/`get_capabilities` 成功；ROM 加载后 `romLoaded=true`，51 键、
+  11 工具完整返回。

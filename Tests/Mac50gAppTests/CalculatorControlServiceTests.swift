@@ -713,6 +713,25 @@ struct CalculatorControlServiceTests {
         #expect(object["romLoaded"] == .bool(true))
     }
 
+    @Test func acceptedConnectionWaitsForDelayedFirstRequest() throws {
+        let host = FakeControlHost()
+        host.romLoaded = true
+        let handler = CalculatorControlHandler(host: host)
+        let service = CalculatorControlService(handler: handler)
+        let path = "/tmp/m50g-\(UUID().uuidString).sock"
+        try service.start(at: path)
+        defer { service.stop() }
+
+        let client = try #require(openControlSocket(path))
+        defer { close(client) }
+        Thread.sleep(forTimeInterval: 0.1)
+        sendLine(client, #"{"jsonrpc":"2.0","id":3,"method":"get_capabilities"}"#)
+        let line = try #require(readControlLine(client, timeout: 1))
+        let response = try JSONDecoder().decode(ControlResponse.self, from: line)
+        #expect(response.error == nil)
+        #expect(response.id == 3)
+    }
+
     @Test func peerDisconnectWhileWritingResponseDoesNotBreakService() throws {
         let host = FakeControlHost()
         let handler = CalculatorControlHandler(host: host)
