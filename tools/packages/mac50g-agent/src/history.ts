@@ -29,6 +29,10 @@ export function boundTranscript(
   while (kept.reduce((sum, turn) => sum + turn.content.length, 0) > maxChars && kept.length > 1) {
     kept.shift();
   }
+  // 裁剪可能从半轮开始；Claude 等 Messages 接口要求历史以用户消息开头。
+  while (kept[0]?.role === "assistant") {
+    kept.shift();
+  }
   if (kept[0] && kept[0].content.length > maxChars) {
     kept[0] = { ...kept[0], content: kept[0].content.slice(-maxChars) };
   }
