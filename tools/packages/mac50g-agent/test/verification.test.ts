@@ -150,3 +150,9 @@ test("答复与读回不一致时回喂一次，修正后才标 verified", async
   assert.ok(requests[1]?.messages.some((message) =>
     message.role === "assistant" && message.replay?.reasoningContent === "先猜一个"));
 });
+
+test('数值声明后重复同一算式可以识别，括号结论不同则不通过', () => {
+  const stack = { text: '408' };
+  assert.equal(assessConsistency('读回栈顶为 **408**（12×34=408），原值保留。', { stack }).verified, true);
+  assert.equal(assessConsistency('结果为 408（12×34=409）', { stack }).verified, false);
+});

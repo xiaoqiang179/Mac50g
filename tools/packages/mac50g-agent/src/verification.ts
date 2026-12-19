@@ -27,12 +27,15 @@ export function primaryValue(evidence: VerificationEvidence): string | undefined
 // 声明优先于推导中间的等式。找不到声明时，只接受独立值或末行等式的右端。
 function finalClaim(answer: string): string {
   const text = answer.trim().replace(/\*\*|[`$]/g, "");
-  const marker = /(?:结果|答案|极限|公式|秩|栈顶值?|得数|结论)\s*(?:等于|是|为|[:：=≈])|(?:读回|算出|等于)\s*[:：]?|\b(?:result|answer|limit|rank)\s*(?:is\b|[:=≈])/gi;
+  const marker = /(?:结果|答案|极限|公式|秩|栈顶值?|得数|结论)\s*(?:等于|是|为|[:：=≈])|(?:读回(?:栈顶(?:值)?(?:为|是)?)?|算出|等于)\s*[:：]?|\b(?:result|answer|limit|rank)\s*(?:is\b|[:=≈])/gi;
   const claims = [...text.matchAll(marker)].filter(match =>
     !/(?:原来|原|之前|上次|旧|previous|old)\s*(?:的)?$/i.test(text.slice(0, match.index)));
   claims.reverse();
   const last = claims.find(match => /(?:最终|本次|final)\s*$/i.test(text.slice(0, match.index))) ?? claims[0];
   const value = last ? text.slice(last.index + last[0].length) : text.split("\n").at(-1)!.split(/[=≈]/).at(-1)!;
+  // 数值后有括号重述算式时，只在两个结果逐字相同的情况下去掉重述。
+  const repeated = /^([+−-]?[\d.]+)\s*[（(][\d .+×÷*\/−-]+[=＝]\s*\1[）)](?:[，。；,\s]|$)/.exec(value.trim());
+  if (repeated) return repeated[1];
   return value.trim().split(/[，。；;\n]|,\s+/)[0].trim().replace(/[.]$/, "");
 }
 
