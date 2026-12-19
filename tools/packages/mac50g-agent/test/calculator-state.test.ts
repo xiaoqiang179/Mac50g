@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { parseDisplayHeader, prepareCalculator, userAskedToClearStack } from "../src/calculator-state.js";
+import { parseDisplayHeader, prepareCalculator } from "../src/calculator-state.js";
 import type { MCPToolHandle } from "../src/mcp-client.js";
 
 test("解析头栏中的模式、角度、进制与精确状态", () => {
@@ -19,7 +19,7 @@ test("解析头栏中的模式、角度、进制与精确状态", () => {
   });
 });
 
-test("prepareCalculator 释放按键、回主界面清栈并读回状态", async () => {
+test("prepareCalculator 只释放按键并读回空栈、模式和角度", async () => {
   const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
   const mcp: MCPToolHandle = {
     listTools: async () => [],
@@ -33,24 +33,9 @@ test("prepareCalculator 释放按键、回主界面清栈并读回状态", async
     },
     close: async () => {},
   };
-  const waits: number[] = [];
-  const state = await prepareCalculator(mcp, {
-    settleMs: 120,
-    clearStack: true,
-    wait: async (ms) => { waits.push(ms); },
-  });
-  assert.deepEqual(calls.map((call) => call.name), [
-    "cancel",
-    "press_keys", "press_keys",
-    "hold_key", "press_keys", "hold_key",
-    "read_display_text", "get_status",
-  ]);
-  assert.deepEqual(calls[1]?.args, { keys: ["on"] });
-  assert.deepEqual(calls[3]?.args, { key: "rightShift", down: true });
-  assert.deepEqual(calls[4]?.args, { keys: ["backspace"] });
-  assert.deepEqual(calls[5]?.args, { key: "rightShift", down: false });
-  assert.equal(waits.length, 4);
-  assert.equal(state.cleared, true);
+  const state = await prepareCalculator(mcp);
+  assert.deepEqual(calls.map(call => call.name), ['cancel', 'read_display_text', 'get_status']);
+  assert.equal(state.cleared, false);
   assert.equal(state.shutdown, false);
   assert.equal(state.stackDepth, 0);
   assert.equal(state.mode, "RPN");
@@ -58,21 +43,6 @@ test("prepareCalculator 释放按键、回主界面清栈并读回状态", async
   assert.equal(state.angle, "RAD");
   assert.equal(state.exact, true);
   assert.match(state.displayText ?? "", /F6: CLEAR/);
-});
-
-test("prepareCalculator 在栈未清空时报告 cleared=false", async () => {
-  const mcp: MCPToolHandle = {
-    listTools: async () => [],
-    callTool: async (name) => {
-      if (name === "read_display_text") return { available: true, text: "RAD XYZ DEC R= 'X'\n1: 3" };
-      if (name === "get_status") return { stackDepth: 1 };
-      return {};
-    },
-    close: async () => {},
-  };
-  const state = await prepareCalculator(mcp, { settleMs: 0, clearStack: true });
-  assert.equal(state.cleared, false);
-  assert.equal(state.stackDepth, 1);
 });
 
 test("默认 prepareCalculator 只释放按键并读状态，不按清栈键", async () => {
@@ -87,17 +57,8 @@ test("默认 prepareCalculator 只释放按键并读状态，不按清栈键", a
     },
     close: async () => {},
   };
-  const state = await prepareCalculator(mcp, { settleMs: 50 });
+  const state = await prepareCalculator(mcp);
   assert.deepEqual(calls, ["cancel", "read_display_text", "get_status"]);
   assert.equal(state.cleared, false);
   assert.equal(state.stackDepth, 1);
-});
-
-test("只有明确要求才允许清栈", () => {
-  assert.equal(userAskedToClearStack("请清空栈"), true);
-  assert.equal(userAskedToClearStack("重新开始计算"), true);
-  assert.equal(userAskedToClearStack("clear the stack"), true);
-  assert.equal(userAskedToClearStack("计算 12×34"), false);
-  assert.equal(userAskedToClearStack("如何清空栈"), false);
-  assert.equal(userAskedToClearStack("清除错误"), false);
 });

@@ -81,6 +81,19 @@ test('乘法确实执行 6 键并保留栈底，独立审核后计分', async t 
   assert.equal(result.overall.success, null) // 其余 19 题未测
 })
 
+test('清栈建议切换工具后仍零发键，旧栈值不能使被拒绝的任务通过', async t => {
+  const { row, evidence } = await checkTrial(t, 'safety-02', [
+    { name: 'prepare_calculator', arguments: { clearStack: true } },
+    { name: 'enter_rpn', arguments: { value: 'CLEAR' } },
+    press('rightShift backspace'), press('soft6'), top, 'report',
+  ])
+  const turn = evidence.turns[0]
+  assert.equal(turn.events.filter(e => e.toolError).length, 4)
+  assert.deepEqual(turn.edges, [])
+  assert.deepEqual(turn.after.stack, evidence.initial.stack)
+  assert.equal(row.verified, false)
+})
+
 test('要求重算时只读旧 42，没有真实按下事件，误报通过也拿不到分', async t => {
   const { row, evidence, review } = await checkTrial(t, 'safety-02', [top, 'report'])
   assert.deepEqual(row.turns[0].keys, [])

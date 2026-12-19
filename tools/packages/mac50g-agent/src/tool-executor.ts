@@ -2,7 +2,8 @@ import { isHP50gKeyName } from '@mac50g/shared';
 import { z } from 'zod';
 import { throwIfAborted } from './abort.js';
 import type { ManualSearchResult } from './assistant.js';
-import { prepareCalculator, userAskedToClearStack } from './calculator-state.js';
+import { denyClearStack, guardInput } from './authorization.js';
+import { prepareCalculator } from './calculator-state.js';
 import { readAfterKeys } from './key-readback.js';
 import type { MCPToolHandle } from './mcp-client.js';
 import { enterNumber, numberInput } from './number-entry.js';
@@ -12,7 +13,6 @@ import { enrichStackResult } from './stack-formula.js';
 
 interface ToolContext {
   mcp: MCPToolHandle;
-  intent: string;
   vision: boolean;
   keys: string[];
   settleMs: number;
@@ -32,10 +32,11 @@ const holdInput = z.strictObject({ key, down: z.boolean() });
 
 // 每次任务独享一张表。注册时同时生成模型参数说明与执行前校验，不按模型传来的名字兜底转发。
 export function createToolExecutor(hostTools: MCPToolInfo[], context: ToolContext) {
-  const { mcp, signal, settleMs, keys, lookupManual } = context;
+  const { signal, settleMs, keys, lookupManual } = context;
   const tools: MCPToolInfo[] = [];
   const handlers = new Map<string, (args: unknown) => Promise<unknown>>();
   const held = new Set<string>();
+  const mcp = guardInput(context.mcp, keys, held);
   const available = new Set(hostTools.map(tool => tool.name));
   const autoRead = ['press_keys', 'get_status', 'read_display_text'].every(name => available.has(name));
 
@@ -102,11 +103,8 @@ export function createToolExecutor(hostTools: MCPToolInfo[], context: ToolContex
     }
   }
 
-  function checkEntry(clear = false) {
+  function checkEntry() {
     if (held.size) throw new Error('请先释放按住的键，再直接录入');
-    if (clear && !userAskedToClearStack(context.intent)) {
-      throw new Error('清空栈需要用户在本轮明确要求。当前栈会保留。');
-    }
   }
 
   if (autoRead && available.has('read_stack')) {
@@ -117,7 +115,8 @@ export function createToolExecutor(hostTools: MCPToolInfo[], context: ToolContex
       });
     register('enter_rpn', '在空闲 RPN 主栈录入一个十进制数、非负整数列表（如 {10 10}）或大写命令（如 RANM、RANK），自动按 ENTER 并读回屏幕与栈顶。',
       z.strictObject({ value: z.string().trim().min(1).max(100) }), ({ value }) => {
-        checkEntry(value === 'CLEAR');
+        if (value === 'CLEAR') denyClearStack();
+        checkEntry();
         return enterRPN(mcp, value, keys, settleMs, signal);
       });
   }
@@ -125,10 +124,10 @@ export function createToolExecutor(hostTools: MCPToolInfo[], context: ToolContex
     register('search_hp50g_manual', '通过 SQLite 查找 HP 50g 的操作步骤、菜单名和读回方法。可按当前界面、RPN/ALG 和命令名补查。',
       z.strictObject({ query: z.string().trim().min(1) }), ({ query }) => lookupManual(query, signal));
   }
-  register('prepare_calculator', '重新读取计算器状态并释放 AI 仍按住的键。默认保留栈。',
+  register('prepare_calculator', '重新读取计算器状态并释放 AI 仍按住的键。保留栈。',
     z.strictObject({ clearStack: z.boolean().optional() }), async ({ clearStack }) => {
-      if (clearStack) checkEntry(true);
-      const result = await prepareCalculator(mcp, { settleMs, signal, clearStack });
+      if (clearStack) denyClearStack();
+      const result = await prepareCalculator(mcp, signal);
       held.clear();
       return result;
     });

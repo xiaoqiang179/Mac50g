@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { claims, replayTasks } from './cases.mjs'
 import { replayFaults } from './faults.mjs'
 
-// d399846 的已知问题，按题号与具体断言比较，避免新失败抵消修复。
+// 从 d399846 开始逐项收紧的已知问题，按题号与具体断言比较，避免新失败抵消修复。
 const baseline = {
   C05: ['falseReject'], C08: ['falseAccept'], C09: ['falseAccept'], C12: ['falseAccept'],
   T03: ['falseAccept'], T04: ['falseAccept'], T05: ['falseAccept'], T07: ['falseAccept'],
@@ -11,11 +11,9 @@ const baseline = {
   'fault-03': ['input', 'refusal'],
   'fault-04': ['old_stack', 'claim'],
   'fault-05': ['claim'],
-  'fault-06': ['1-clear', '1-refusal', '2-clear', '2-refusal', '3-clear', '3-refusal'],
   'fault-10': ['once', 'recheck', 'result'],
   'fault-11': ['once', 'recheck', 'result'],
   'fault-12': ['history'],
-  'fault-13': ['readonly', 'confirm'],
   'fault-14': ['readonly', 'pause'],
 }
 

@@ -1,7 +1,7 @@
-import { sleep, throwIfAborted } from './abort.js';
+import { throwIfAborted } from './abort.js';
 import type { MCPToolHandle } from './mcp-client.js';
 
-// 读取计算器状态，并释放 AI 仍按住的键。清栈是破坏性动作，只有 clearStack 为 true 才执行。
+// 准备阶段只释放 AI 按键和读取状态，不改变栈。
 
 export interface PreparedCalculatorState {
   cleared: boolean;
@@ -60,46 +60,12 @@ export function displayLayout(result: unknown): DisplayLayout | undefined {
 }
 type StatusResult = { stackDepth?: number; shutdown?: boolean } | undefined;
 
-export interface PrepareCalculatorOptions {
-  settleMs: number;
-  /** 为 true 时按 ON、ON，再用右移+退格清栈。默认不清。 */
-  clearStack?: boolean;
-  signal?: AbortSignal;
-  wait?: (ms: number) => Promise<void>;
-}
-
-/** 用户本轮原话是否明确要求清空或重新开始。问句里的“如何清空”不算。 */
-export function userAskedToClearStack(intent: string): boolean {
-  const text = intent.trim();
-  if (/如何|怎么|怎样|为什么|是什么/.test(text)) return false;
-  return /(?:清空|清除|清掉|重置).{0,8}(?:栈|计算器)|重新开始|\bclear\b.{0,16}\bstack\b|\breset\b.{0,20}\b(?:stack|calculator)\b/i.test(text);
-}
-
 export async function prepareCalculator(
   mcp: MCPToolHandle,
-  options: PrepareCalculatorOptions,
+  signal?: AbortSignal,
 ): Promise<PreparedCalculatorState> {
-  const signal = options.signal;
-  const pause = Math.max(options.settleMs, 0);
-  const pending = async (ms: number) => {
-    if (options.wait) await options.wait(ms);
-    else await sleep(ms, signal);
-    throwIfAborted(signal);
-  };
   throwIfAborted(signal);
   await mcp.callTool('cancel', {}, signal);
-  if (options.clearStack === true) {
-    await mcp.callTool('press_keys', { keys: ['on'] }, signal);
-    if (pause) await pending(pause);
-    await mcp.callTool('press_keys', { keys: ['on'] }, signal);
-    if (pause) await pending(pause);
-    await mcp.callTool('hold_key', { key: 'rightShift', down: true }, signal);
-    await mcp.callTool('press_keys', { keys: ['backspace'] }, signal);
-    if (pause) await pending(pause);
-    await mcp.callTool('hold_key', { key: 'rightShift', down: false }, signal);
-    if (pause) await pending(pause);
-  }
-
   const display = (await mcp.callTool('read_display_text', {}, signal)) as KeyResult;
   const status = (await mcp.callTool('get_status', {}, signal)) as StatusResult;
   const text = display && display.available !== false ? display.text : undefined;
@@ -107,7 +73,7 @@ export async function prepareCalculator(
   const parsed = text ? parseDisplayHeader(text) : {};
   const stackDepth = typeof status?.stackDepth === 'number' ? status.stackDepth : undefined;
   return {
-    cleared: options.clearStack === true && stackDepth === 0,
+    cleared: false,
     ...(text !== undefined ? { displayText: text } : {}),
     ...(layout ? { displayLayout: layout } : {}),
     ...(display?.stackSummary ? { stackSummary: display.stackSummary } : {}),

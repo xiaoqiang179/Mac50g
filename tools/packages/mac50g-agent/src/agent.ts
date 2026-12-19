@@ -11,6 +11,7 @@ import type {
   LLMProvider,
   LLMResponse,
 } from './providers/provider.js'
+import { AuthorizationDenied } from './authorization.js'
 import { createToolExecutor } from './tool-executor.js'
 import { buildSystemPrompt } from './system-prompt.js'
 import { readBack } from './verify.js'
@@ -120,7 +121,7 @@ async function runAgentLoop(
   onEvent?.(status('connecting', params.language));
   const tools = await abortable(params.mcp.listTools(signal), signal);
   const executor = createToolExecutor(tools, {
-    mcp: params.mcp, intent: params.intent, vision: options.vision, lookupManual: params.lookupManual,
+    mcp: params.mcp, vision: options.vision, lookupManual: params.lookupManual,
     keys: progress.keys, settleMs: options.settleMs, signal,
   });
   const llmTools = executor.tools;
@@ -137,9 +138,7 @@ async function runAgentLoop(
     onEvent?.({ type: 'tool_start', id, name, args });
     log?.write('tool_start', { phase: 'agent', id, name, args });
     try {
-      preparedState = await prepareCalculator(params.mcp, {
-        settleMs: options.settleMs, signal, clearStack: false,
-      });
+      preparedState = await prepareCalculator(params.mcp, signal);
       log?.write('tool_result', { phase: 'agent', id, name, args, result: preparedState });
       onEvent?.({ type: 'tool_result', id, name, args, result: preparedState });
     } catch (cause) {
@@ -157,6 +156,7 @@ async function runAgentLoop(
   const keys = progress.keys;
   let toolCallCount = 0;
   let verificationRetries = 0;
+  let denial: AuthorizationDenied | undefined;
   if (params.lookupManual) {
     const id = 'operation-manual-search';
     const name = 'search_hp50g_manual';
@@ -261,6 +261,12 @@ async function runAgentLoop(
       onEvent?.(status('verifying', params.language));
       const evidence = await readBack(params.mcp, options.settleMs, onEvent, signal);
       const verdict = assessConsistency(response.text, evidence);
+      // 拒绝后即使旧栈值恰好出现在答复中，也不显示成功或自动要求模型再发键。
+      if (denial) {
+        verdict.verified = false;
+        verdict.mismatch = false;
+        verdict.reason = denial.message;
+      }
       const iterationRoom = !Number.isFinite(options.maxIterations)
         || iteration + 1 < options.maxIterations;
       if (verdict.mismatch
@@ -339,6 +345,7 @@ async function runAgentLoop(
         result = await executor.execute(call);
       } catch (err) {
         if (signal?.aborted || isAbortError(err)) throw err;
+        if (err instanceof AuthorizationDenied) denial = err;
         error = err instanceof Error ? err.message : String(err);
       }
       log?.write('tool_result', {
