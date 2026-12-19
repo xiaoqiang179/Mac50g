@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import type { HTMLAttributes } from 'vue'
 import { cn } from '@/lib/utils'
 import LoaderIcon from './LoaderIcon.vue'
@@ -16,7 +17,7 @@ const props = withDefaults(defineProps<Props>(), {
 <template>
   <div
     :class="cn('inline-flex animate-spin items-center justify-center', props.class)"
-    aria-label="Loading"
+    :aria-label="t('loading')"
     aria-live="polite"
     role="status"
     v-bind="$attrs"

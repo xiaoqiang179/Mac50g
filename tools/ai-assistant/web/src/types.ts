@@ -1,8 +1,11 @@
+import type { Feedback, Language } from './i18n.js'
+
 // 前端与后端 SSE 流之间共享的事件/状态类型。
 
 export type ProviderName = 'claude' | 'openai' | 'deepseek'
 
 export interface RunPayload {
+  language: Language
   intent: string
   provider: ProviderName
   apiKey: string
@@ -18,8 +21,10 @@ export type ToolStatus = 'running' | 'done' | 'error'
 export interface ToolCallRecord {
   id: string
   name: string
-  title: string
-  detail: string
+  readonly title: string
+  readonly detail: string
+  error?: string
+  result?: unknown
   args: Record<string, unknown>
   status: ToolStatus
 }
@@ -43,17 +48,18 @@ export interface ChatMessage {
   text: string
   activity: ActivityEntry[]
   evidence?: Evidence
-  error?: string
+  error?: Feedback
+  stopped?: Feedback
 }
 
 export type StreamEvent =
-  | { type: 'status'; message: string }
+  | ({ type: 'status' } & Feedback)
   | { type: 'tool_start'; id: string; name: string; args: Record<string, unknown> }
   | { type: 'tool_result'; id: string; name: string; args: Record<string, unknown>; result?: unknown; error?: string }
   | { type: 'reasoning_delta'; text: string }
   | { type: 'answer_delta'; text: string }
   | { type: 'evidence'; displayText?: string; stack?: { objectType?: string; text?: string; formula?: string }; verified: boolean; readBack?: boolean; mismatch?: boolean }
   | { type: 'done'; result: { answer: string; keys: string[]; displayText?: string; stack?: { objectType?: string; text?: string; formula?: string }; verified: boolean; readBack?: boolean; mismatch?: boolean; toolCallCount: number } }
-  | { type: 'error'; message: string }
-  | { type: 'cancelled'; message: string; displayText?: string; stack?: { objectType?: string; text?: string; formula?: string } }
+  | ({ type: 'error' } & Feedback)
+  | ({ type: 'cancelled'; displayText?: string; stack?: { objectType?: string; text?: string; formula?: string } } & Feedback)
   | { type: 'answer_reset' }

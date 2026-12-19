@@ -11,6 +11,7 @@ import { computed, ref, watch } from 'vue'
 import ThinkingPanel from './components/ThinkingPanel.vue'
 import ToolCallCard from './components/ToolCallCard.vue'
 import MarkdownContent from './components/MarkdownContent.vue'
+import { feedbackText, language, requestFailure, t, type Feedback } from './i18n'
 import { fetchModels, streamRun } from './stream'
 import { applyActivityEvent, finishActivity } from './activity'
 import { createCredentialStore, useProviderCredential } from './credential-store'
@@ -23,7 +24,9 @@ const PROVIDERS: { value: ProviderName; label: string; placeholder: string }[] =
   { value: 'claude', label: 'Claude', placeholder: '' },
 ]
 
-const SUGGESTIONS = ['计算 12 × 34', '计算 sin(π/2)', '计算 √169', '计算 2 的 10 次方']
+const suggestions = computed(() => [
+  t('calculate', '12 × 34'), t('calculate', 'sin(π/2)'), t('calculate', '√169'), t('powerExample'),
+])
 
 const STORAGE_KEY = 'mac50g-web-settings'
 
@@ -34,12 +37,15 @@ const thinking = ref(false)
 const vision = ref(false)
 const models = ref<string[]>([])
 const modelsLoading = ref(false)
-const modelsError = ref('')
+const modelFailure = ref<Feedback>()
+const modelsError = computed(() => feedbackText(modelFailure.value))
 const messages = ref<ChatMessage[]>([])
 const running = ref(false)
 const activeAssistantId = ref<string | null>(null)
-const statusText = ref('')
-const errorText = ref('')
+const status = ref<Feedback>()
+const statusText = computed(() => feedbackText(status.value))
+const runFailure = ref<Feedback>()
+const errorText = computed(() => feedbackText(runFailure.value))
 const credentialStore = createCredentialStore()
 const settingsBridge = nativeSettingsBridge()
 const isDark = usePreferredDark()
@@ -107,11 +113,11 @@ function saveSettings(): void {
 
 async function prepareCredential(): Promise<string | undefined> {
   if (settingsBusy.value) return
-  errorText.value = ''
+  runFailure.value = undefined
   await readCredential()
   const key = apiKey.value?.trim()
   if (!key) {
-    if (!credentialError.value) credentialError.value = '请先填写 API Key'
+    if (!credentialError.value) credentialError.value = 'keyMissing'
     showSettings.value = true
   }
   return key
@@ -120,10 +126,10 @@ async function prepareCredential(): Promise<string | undefined> {
 // ---- 模型列表：从 provider 的 /models 接口拉取 ----
 
 const modelPlaceholder = computed(() => {
-  if (modelsLoading.value) return '加载模型…'
+  if (modelsLoading.value) return t('loadingModels')
   if (modelsError.value) return modelsError.value
-  if (apiKey.value === '') return '先填 API Key'
-  return model.value || '默认模型'
+  if (apiKey.value === '') return t('keyMissing')
+  return model.value || t('defaultModel')
 })
 
 let modelsGeneration = 0
@@ -134,9 +140,10 @@ async function refreshModels(): Promise<void> {
   if (!key) return
   const generation = ++modelsGeneration
   modelsLoading.value = true
-  modelsError.value = ''
+  modelFailure.value = undefined
   try {
     const list = await fetchModels({
+      language: language.value,
       provider: provider.value,
       apiKey: key,
       baseURL: baseURL.value.trim() || undefined,
@@ -149,7 +156,7 @@ async function refreshModels(): Promise<void> {
   catch (err) {
     if (generation !== modelsGeneration) return
     models.value = []
-    modelsError.value = err instanceof Error ? err.message : String(err)
+    modelFailure.value = requestFailure(err, 'modelsFailed')
   }
   finally {
     if (generation === modelsGeneration) modelsLoading.value = false
@@ -165,7 +172,7 @@ watch([provider, apiKey, baseURL], () => {
   modelsGeneration++
   modelsLoading.value = false
   models.value = []
-  modelsError.value = ''
+  modelFailure.value = undefined
   if (apiKey.value?.trim()) modelsTimer = setTimeout(refreshModels, 400)
 })
 watch([provider, model, baseURL, thinking, vision], () => {
@@ -185,7 +192,7 @@ function handleEvent(assistantId: string, event: StreamEvent): void {
   switch (event.type) {
     case 'status':
       finishActivity(msg.activity)
-      statusText.value = event.message
+      status.value = event
       break
     case 'tool_start':
     case 'tool_result':
@@ -209,6 +216,7 @@ function handleEvent(assistantId: string, event: StreamEvent): void {
       msg.text = ''
       break
     case 'cancelled':
+      msg.stopped = event
       msg.text = msg.text || event.message
       if (event.displayText || event.stack) {
         msg.evidence = {
@@ -233,8 +241,8 @@ function handleEvent(assistantId: string, event: StreamEvent): void {
       }
       break
     case 'error':
-      msg.error = event.message
-      errorText.value = event.message
+      msg.error = event
+      runFailure.value = event
       break
   }
 }
@@ -250,10 +258,11 @@ async function onSubmit(message: PromptInputMessage): Promise<boolean> {
   messages.value.push({ id: assistantId, role: 'assistant', text: '', activity: [] })
   running.value = true
   activeAssistantId.value = assistantId
-  statusText.value = '正在连接计算器…'
+  status.value = { code: 'connecting', message: '' }
   controller = new AbortController()
 
   const payload: RunPayload = {
+    language: language.value,
     intent,
     history: messages.value
       .slice(0, -2)
@@ -286,13 +295,14 @@ async function onSubmit(message: PromptInputMessage): Promise<boolean> {
     const e = err as Error
     const msg = messages.value.find(m => m.id === assistantId)
     if (e.name === 'AbortError') {
-      if (msg)
-        msg.text = msg.text || '已取消'
+      if (msg) {
+        msg.stopped = { code: 'cancelled', message: t('cancelled') }
+        msg.text = msg.text || msg.stopped.message
+      }
     }
     else {
-      if (msg)
-        msg.error = e.message
-      errorText.value = e.message
+      runFailure.value = requestFailure(err, 'runFailed')
+      if (msg) msg.error = runFailure.value
     }
   }
   finally {
@@ -300,7 +310,7 @@ async function onSubmit(message: PromptInputMessage): Promise<boolean> {
     if (msg) finishActivity(msg.activity)
     running.value = false
     activeAssistantId.value = null
-    statusText.value = ''
+    status.value = undefined
     controller = null
   }
   return true
@@ -346,8 +356,8 @@ void initializeSettings()
       <div class="flex items-center gap-2">
         <CalculatorIcon class="size-5 text-foreground" />
         <div>
-          <div class="text-sm font-semibold">Mac50g AI 计算</div>
-          <div class="text-xs text-muted-foreground">由真实 HP 50g ROM 执行，结果可验证</div>
+          <div class="text-sm font-semibold">{{ t('title') }}</div>
+          <div class="text-xs text-muted-foreground">{{ t('subtitle') }}</div>
         </div>
       </div>
       <div class="flex items-center gap-3">
@@ -359,7 +369,7 @@ void initializeSettings()
           @click="showSettings = !showSettings"
         >
           <SettingsIcon class="size-3.5" />
-          设置
+          {{ t('settings') }}
         </button>
       </div>
     </header>
@@ -368,46 +378,45 @@ void initializeSettings()
       v-if="showSettings"
       class="max-h-[40dvh] overflow-y-auto bg-card px-4 py-3"
       :class="settingsBridge ? 'order-1 border-t' : 'border-b'"
-      aria-label="模型设置"
+      :aria-label="t('modelSettings')"
     >
       <div v-if="settingsBridge" class="mb-2 flex items-center justify-between text-xs font-medium">
-        模型设置
-        <button class="text-primary hover:underline" @click="showSettings = false">完成</button>
+        {{ t('modelSettings') }}
+        <button class="text-primary hover:underline" @click="showSettings = false">{{ t('done') }}</button>
       </div>
       <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <label class="text-xs">
-          <span class="mb-1 block text-muted-foreground">供应商</span>
+          <span class="mb-1 block text-muted-foreground">{{ t('provider') }}</span>
           <select v-model="provider" :disabled="settingsBusy" class="h-9 w-full rounded-md border bg-background px-2 text-sm outline-none">
             <option v-for="p in PROVIDERS" :key="p.value" :value="p.value">{{ p.label }}</option>
           </select>
         </label>
         <label class="text-xs">
-          <span class="mb-1 block text-muted-foreground">API Key</span>
+          <span class="mb-1 block text-muted-foreground">{{ t('key') }}</span>
           <input
             v-model="apiKey" type="password" :disabled="settingsBusy"
             class="h-9 w-full rounded-md border bg-background px-2 text-sm outline-none"
-            :placeholder="apiKey === undefined && credentialStore.native ? '使用时读取钥匙串' : 'sk-…'"
+            :placeholder="apiKey === undefined && credentialStore.native ? t('keychain') : 'sk-…'"
             @change="saveCredential"
           >
         </label>
         <label class="col-span-2 text-xs sm:col-span-1">
-          <span class="mb-1 block text-muted-foreground">Base URL（可选）</span>
+          <span class="mb-1 block text-muted-foreground">{{ t('baseURL') }}</span>
           <input v-model="baseURL" :disabled="settingsBusy" class="h-9 w-full rounded-md border bg-background px-2 text-sm outline-none" :placeholder="selectedProvider?.placeholder || ''">
         </label>
       </div>
     </section>
 
-    <Conversation class="min-h-0 flex-1" resize="instant">
+    <Conversation :aria-label="t('conversation')" class="min-h-0 flex-1" resize="instant">
       <ConversationContent>
         <ConversationEmptyState v-if="messages.length === 0" class="p-2 sm:p-8">
           <div class="flex flex-col items-center gap-4 py-6 sm:py-12">
             <CalculatorIcon class="size-8 text-muted-foreground" />
             <div class="text-center text-sm text-muted-foreground">
-              说说你想算什么，助手会操作 HP 50g，<br>
-              再读取屏幕和栈来核对结果。
+              {{ t('welcome') }}
             </div>
             <div class="flex flex-wrap justify-center gap-2">
-              <Suggestion v-for="s in SUGGESTIONS" :key="s" :suggestion="s" @click="pickSuggestion(s)" />
+              <Suggestion v-for="s in suggestions" :key="s" :suggestion="s" @click="pickSuggestion(s)" />
             </div>
           </div>
         </ConversationEmptyState>
@@ -422,26 +431,31 @@ void initializeSettings()
                   <MarkdownContent v-else :source="entry.text" class="py-2" />
                 </template>
               </div>
-              <template v-if="msg.text && !msg.activity.some(entry => entry.type === 'answer')">
+              <template v-if="msg.text && !msg.stopped && !msg.activity.some(entry => entry.type === 'answer')">
                 <div v-if="msg.role === 'user'" class="whitespace-pre-wrap text-sm">{{ msg.text }}</div>
                 <MarkdownContent v-else :source="msg.text" />
               </template>
+              <div v-if="msg.stopped" class="whitespace-pre-wrap text-sm">{{ feedbackText(msg.stopped) }}</div>
               <div v-if="msg.evidence" class="mt-2 flex flex-col gap-1 rounded-md border bg-card px-3 py-2 text-xs">
                 <div v-if="msg.evidence.verified" class="flex items-center gap-1.5 font-medium text-emerald-600">
                   <CheckIcon class="size-3.5" />
-                  已由计算器验证
+                  {{ t('verified') }}
                 </div>
                 <div v-else-if="msg.evidence.readBack && msg.evidence.mismatch" class="font-medium text-amber-700">
-                  已读回，但与答复不一致
+                  {{ t('mismatch') }}
                 </div>
-                <div v-else-if="msg.evidence.readBack" class="text-muted-foreground">已读回，未做数值核对</div>
-                <div v-else class="text-muted-foreground">未能从计算器读回</div>
-                <div v-if="msg.evidence.displayText" class="text-muted-foreground">屏幕：{{ msg.evidence.displayText }}</div>
-                <div v-if="msg.evidence.stack?.text" class="text-muted-foreground">栈层：{{ msg.evidence.stack.text }}</div>
-                <div v-if="msg.evidence.stack?.formula" class="text-muted-foreground">公式：{{ msg.evidence.stack.formula }}</div>
+                <div v-else-if="msg.evidence.readBack" class="text-muted-foreground">{{ t('unchecked') }}</div>
+                <div v-else class="text-muted-foreground">{{ t('unavailable') }}</div>
+                <div v-if="msg.evidence.displayText" class="text-muted-foreground">{{ t('display', msg.evidence.displayText) }}</div>
+                <div v-if="msg.evidence.stack?.text" class="text-muted-foreground">{{ t('stack', msg.evidence.stack.text) }}</div>
+                <div v-if="msg.evidence.stack?.formula" class="text-muted-foreground">{{ t('formula', msg.evidence.stack.formula) }}</div>
               </div>
               <div v-if="msg.error" class="mt-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-                {{ msg.error }}
+                {{ feedbackText(msg.error) }}
+                <details v-if="msg.error.message && msg.error.message !== feedbackText(msg.error)">
+                  <summary>{{ t('details') }}</summary>
+                  {{ msg.error.message }}
+                </details>
               </div>
             </MessageContent>
           </Message>
@@ -451,7 +465,7 @@ void initializeSettings()
           <MessageContent>
             <div class="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader :size="16" />
-              {{ statusText || '计算中…' }}
+              {{ statusText || t('calculating') }}
             </div>
           </MessageContent>
         </Message>
@@ -462,11 +476,15 @@ void initializeSettings()
     <footer class="order-2 shrink-0 border-t bg-card p-3 sm:p-4">
       <div v-if="(credentialError || errorText) && !running" class="mb-2 flex max-h-[12dvh] items-start gap-1.5 overflow-y-auto text-xs text-destructive">
         <XIcon class="size-3.5" />
-        {{ credentialError || errorText }}
+        {{ credentialError ? t(credentialError) : errorText }}
       </div>
+      <details v-if="modelFailure?.message" class="mb-2 max-h-[12dvh] overflow-y-auto text-xs text-destructive">
+        <summary>{{ modelsError }}</summary>
+        {{ modelFailure.message }}
+      </details>
       <PromptInput @submit="onSubmit">
         <PromptInputBody>
-          <PromptInputTextarea class="max-h-[min(12rem,24dvh)]" placeholder="输入问题，例如：计算 12 × 34" />
+          <PromptInputTextarea class="max-h-[min(12rem,24dvh)]" :aria-label="t('prompt')" />
         </PromptInputBody>
         <PromptInputFooter>
           <div class="flex min-w-0 items-center gap-1">
@@ -474,8 +492,8 @@ void initializeSettings()
               v-if="settingsBridge"
               type="button"
               class="inline-flex size-7 shrink-0 items-center justify-center rounded-md hover:bg-secondary aria-expanded:bg-secondary"
-              title="模型设置"
-              aria-label="模型设置"
+              :title="t('modelSettings')"
+              :aria-label="t('modelSettings')"
               :aria-expanded="showSettings"
               @click="showSettings = !showSettings"
             >
@@ -483,9 +501,10 @@ void initializeSettings()
             </button>
             <select
               v-model="model"
+              :aria-label="t('selectModel')"
               class="h-7 min-w-0 max-w-44 truncate rounded-md border bg-background px-1.5 text-xs outline-none"
               :disabled="!models.length"
-              :title="modelsError || model || '选择模型'"
+              :title="modelsError || model || t('selectModel')"
             >
               <option v-if="!models.length" :value="model">{{ modelPlaceholder }}</option>
               <option v-for="m in models" :key="m" :value="m">{{ m }}</option>
@@ -494,7 +513,7 @@ void initializeSettings()
               type="button"
               class="inline-flex size-7 shrink-0 items-center justify-center rounded-md border text-muted-foreground hover:bg-secondary disabled:opacity-40"
               :disabled="settingsBusy || modelsLoading || apiKey === ''"
-              title="刷新模型列表"
+              :title="t('refresh')"
               @click="requestModels"
             >
               <RefreshCwIcon :class="{ 'animate-spin': modelsLoading }" class="size-3.5" />
@@ -504,22 +523,22 @@ void initializeSettings()
               class="inline-flex size-7 shrink-0 items-center justify-center gap-1 rounded-md border text-xs font-medium transition-colors sm:w-auto sm:px-2"
               :class="thinking ? 'border-primary bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-secondary'"
               :aria-pressed="thinking"
-              title="开启/关闭思考（推理）模式"
+              :title="t('toggleReasoning')"
               @click="thinking = !thinking"
             >
               <BrainIcon class="size-3.5" />
-              <span class="sr-only sm:not-sr-only">思考</span>
+              <span class="sr-only sm:not-sr-only">{{ t('reasoning') }}</span>
             </button>
             <button
               type="button"
               class="inline-flex size-7 shrink-0 items-center justify-center gap-1 rounded-md border text-xs font-medium transition-colors sm:w-auto sm:px-2"
               :class="vision ? 'border-primary bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-secondary'"
               :aria-pressed="vision"
-              title="把计算器屏幕截图喂给模型（需模型支持图像/多模态输入）"
+              :title="t('vision')"
               @click="vision = !vision"
             >
               <ImageIcon class="size-3.5" />
-              <span class="sr-only sm:not-sr-only">截图</span>
+              <span class="sr-only sm:not-sr-only">{{ t('screenshot') }}</span>
             </button>
           </div>
           <div class="flex shrink-0 items-center gap-1">
@@ -527,7 +546,7 @@ void initializeSettings()
               v-if="running"
               type="button"
               class="inline-flex size-7 items-center justify-center rounded-md border text-muted-foreground hover:bg-secondary"
-              aria-label="停止"
+              :aria-label="t('stop')"
               @click="cancel"
             >
               <XIcon class="size-4" />

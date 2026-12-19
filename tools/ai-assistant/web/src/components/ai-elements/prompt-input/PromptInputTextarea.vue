@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import type { HTMLAttributes } from 'vue'
 import { InputGroupTextarea } from '@/components/ui/input-group'
 import { cn } from '@/lib/utils'
@@ -73,7 +74,7 @@ const modelValue = computed({
 <template>
   <InputGroupTextarea
     v-model="modelValue"
-    placeholder="What would you like to know?"
+    :placeholder="t('prompt')"
     name="message"
     :class="cn('field-sizing-content max-h-48 min-h-16', props.class)"
     v-bind="props"

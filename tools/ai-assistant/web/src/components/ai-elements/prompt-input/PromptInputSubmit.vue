@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 // import type { InputGroupButtonVariants } from '@/components/ui/input-group'
 import type { ChatStatus } from 'ai'
 import type { HTMLAttributes } from 'vue'
@@ -46,7 +47,7 @@ const { status, size, variant, class: _, ...restProps } = props
 
 <template>
   <InputGroupButton
-    aria-label="Submit"
+    :aria-label="t('submit')"
     :class="cn(props.class)"
     :size="size"
     :variant="variant"

@@ -1,5 +1,5 @@
 import type { ActivityEntry, StreamEvent } from './types.js'
-import { buildToolRecord, toolDetail } from './tool-summary.js'
+import { buildToolRecord } from './tool-summary.js'
 
 // 仅连续的思考增量合并；工具调用和模型轮次边界封存旧条目。
 export function finishActivity(entries: ActivityEntry[]): void {
@@ -33,6 +33,7 @@ export function applyActivityEvent(entries: ActivityEntry[], event: StreamEvent)
     const entry = entries.find(e => e.type === 'tool' && e.tool.id === event.id)
     if (entry?.type !== 'tool') return
     entry.tool.status = event.error ? 'error' : 'done'
-    entry.tool.detail = event.error || toolDetail(event.name, event.args, event.result)
+    entry.tool.error = event.error
+    entry.tool.result = event.result
   }
 }

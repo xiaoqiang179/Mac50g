@@ -8740,3 +8740,11 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - 更新 KeyboardEventAdapterTests、KeyboardPreferencesTests、ShortcutRecorderTests，
   改用稳定标识定位。与语言资源和菜单回归合计 13 项定向 swift test 通过，含实际下拉框
   action 切换、三页文字和键位搜索。已同步 CodeGraph。助手界面仍需联调。
+
+## 2026-12-19 — 记录 0289 — 让助手网页在当前对话中切换语言
+
+- I5 修改 tools/ai-assistant/web 的入口、Vue 组件、消息和工具摘要、凭据及请求处理。
+  新增 i18n.ts。内嵌页读取宿主语言并监听变化，浏览器按偏好匹配，设置、进度、工具卡和
+  错误按代码渲染。模型和执行请求携带当前语言，不重建会话。
+- 更新 activity.test.ts，新增 i18n.test.ts。该包 pnpm typecheck、21 项测试、build 通过，
+  模拟语言事件与请求检查历史和运行状态。已同步 CodeGraph。下一步验证原生桥接。

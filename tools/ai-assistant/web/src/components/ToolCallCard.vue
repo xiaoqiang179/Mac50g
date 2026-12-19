@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { Tool, ToolContent } from '@/components/ai-elements/tool'
 import { CollapsibleTrigger } from '@/components/ui/collapsible'
 import { CheckCircle2Icon, ChevronDownIcon, Loader2Icon, WrenchIcon, XCircleIcon } from '@lucide/vue'
@@ -17,10 +18,10 @@ const statusIcon = computed(() => {
 
 const statusLabel = computed(() => {
   if (props.tool.status === 'running')
-    return '执行中'
+    return t('running')
   if (props.tool.status === 'error')
-    return '失败'
-  return '完成'
+    return t('failed')
+  return t('done')
 })
 </script>
 
@@ -43,7 +44,7 @@ const statusLabel = computed(() => {
       </div>
     </CollapsibleTrigger>
     <ToolContent class="border-t px-3 py-2">
-      <pre class="whitespace-pre-wrap break-all font-mono text-xs text-muted-foreground">{{ tool.detail || '(无详情)' }}</pre>
+      <pre class="whitespace-pre-wrap break-all font-mono text-xs text-muted-foreground">{{ tool.detail || t('noDetails') }}</pre>
     </ToolContent>
   </Tool>
 </template>

@@ -1,8 +1,11 @@
-import { test } from 'node:test'
+import { beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { applyActivityEvent, finishActivity } from '../src/activity.js'
 import { toolDetail, toolTitle } from '../src/tool-summary.js'
 import type { ActivityEntry } from '../src/types.js'
+import { language } from '../src/i18n.js'
+
+beforeEach(() => { language.value = 'zh-Hans' })
 
 test('思考、工具、正文按到达顺序保留，迟到结果只更新原工具', () => {
   const entries: ActivityEntry[] = []

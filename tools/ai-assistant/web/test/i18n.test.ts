@@ -1,0 +1,93 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { computed, reactive } from 'vue'
+import { applyActivityEvent } from '../src/activity.js'
+import { feedbackText, installLanguage, language, requestFailure, resolveLanguage, t, translations } from '../src/i18n.js'
+import { fetchModels, streamRun } from '../src/stream.js'
+import type { ActivityEntry, StreamEvent } from '../src/types.js'
+
+test('优先使用宿主语言，独立浏览器按语言偏好选择，无匹配回退英语', () => {
+  assert.equal(resolveLanguage('en', ['zh-CN']), 'en')
+  assert.equal(resolveLanguage('zh-Hans', ['en']), 'zh-Hans')
+  assert.equal(resolveLanguage(undefined, ['fr', 'zh-SG', 'en']), 'zh-Hans')
+  assert.equal(resolveLanguage(undefined, ['zh-Hant', 'en-GB', 'zh-CN']), 'en')
+  assert.equal(resolveLanguage(undefined, ['invalid_tag', 'zh-Hans-CN']), 'zh-Hans')
+  assert.equal(resolveLanguage(undefined, ['de']), 'en')
+})
+
+test('词条双语齐全，参数编号一致，插入的文字保持原样', () => {
+  for (const [key, [en, zh]] of Object.entries(translations)) {
+    assert.ok(en.trim() && zh.trim(), key)
+    assert.deepEqual(en.match(/\{\d+\}/g)?.sort(), zh.match(/\{\d+\}/g)?.sort(), key)
+  }
+  language.value = 'en'
+  assert.equal(t('display', 'X: {1} $&'), 'Display: X: {1} $&')
+})
+
+test('切换已打开页面的标题、状态和工具卡，继续接收同一条执行记录', () => {
+  const host = Object.assign(new EventTarget(), {
+    document: { title: '', documentElement: { lang: '' } },
+    mac50gLanguage: 'zh-Hans',
+    navigator: { languages: ['en'] },
+  })
+  installLanguage(host as unknown as Window)
+  const history = reactive<ActivityEntry[]>([])
+  const call = { id: 'step-1', name: 'press_keys', args: { keys: ['one'] } }
+  applyActivityEvent(history, { type: 'answer_delta', text: '原有回答' })
+  applyActivityEvent(history, { type: 'tool_start', ...call })
+  const entry = history[1]
+  assert.ok(entry.type === 'tool')
+  const title = computed(() => entry.tool.title)
+  const detail = computed(() => entry.tool.detail)
+  const status = computed(() => feedbackText({ code: 'thinking', message: 'old' }))
+  assert.equal(host.document.title, 'Mac50g AI 助手')
+  assert.equal(host.document.documentElement.lang, 'zh-Hans')
+  assert.equal(title.value, '注入按键')
+  assert.equal(status.value, '正在思考…')
+  assert.equal(detail.value, '')
+  host.mac50gLanguage = 'en'
+  host.dispatchEvent(new Event('mac50g-language'))
+  assert.equal(host.document.title, 'Mac50g AI Assistant')
+  assert.equal(host.document.documentElement.lang, 'en')
+  assert.equal(title.value, 'Press keys')
+  assert.equal(status.value, 'Thinking…')
+  assert.equal(entry.tool.status, 'running')
+  applyActivityEvent(history, { type: 'tool_result', ...call, result: {
+    matched: true, stack: { text: '1' }, display: { text: 'LCD 1' },
+  } })
+  assert.equal(detail.value, 'one\nValue verified\nTop of stack · 1\nLCD 1')
+  host.mac50gLanguage = 'zh-Hans'
+  host.dispatchEvent(new Event('mac50g-language'))
+  assert.equal(detail.value, 'one\n数值已核对\n栈顶 · 1\nLCD 1')
+  assert.equal(history.length, 2)
+  assert.equal(history[0].type === 'answer' && history[0].text, '原有回答')
+})
+
+test('模型和运行请求均携带语言，超时、取消、错误可按新语言显示', async (context) => {
+  const seen: unknown[] = []
+  context.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body))
+    seen.push([url, body.language])
+    if (url === '/api/models')
+      return Response.json({ code: 'modelsFailed', error: 'provider detail' }, { status: 500 })
+    return new Response('data: {"type":"cancelled","code":"timeout","message":"old","keys":["one","enter"]}\n\n')
+  })
+  language.value = 'en'
+  const request = { provider: 'openai' as const, apiKey: 'test' }
+  const error = await fetchModels({ ...request, language: language.value })
+    .then(() => assert.fail(), err => requestFailure(err, 'runFailed'))
+  assert.equal(feedbackText(error), 'Couldn’t load models.')
+  assert.equal(error.message, 'provider detail')
+  language.value = 'zh-Hans'
+  assert.equal(feedbackText(error), '模型加载失败。')
+  const events: StreamEvent[] = []
+  await streamRun({ ...request, language: language.value, intent: '1' }, event => events.push(event))
+  assert.deepEqual(seen, [['/api/models', 'en'], ['/api/run', 'zh-Hans']])
+  const [stop] = events
+  assert.ok(stop.type === 'cancelled')
+  assert.equal(feedbackText(stop), '任务超时\n已执行按键：one enter')
+  language.value = 'en'
+  assert.equal(feedbackText(stop), 'Task timed out\nKeys pressed: one enter')
+  assert.equal(feedbackText({ code: 'cancelled', message: '', keys: [] }), 'Cancelled\nKeys pressed: None')
+  assert.equal(feedbackText({ message: 'old server message' }), 'old server message')
+})

@@ -1,7 +1,9 @@
-import type { ProviderName, RunPayload, StreamEvent } from './types'
+import type { ProviderName, RunPayload, StreamEvent } from './types.js'
+import type { Language } from './i18n.js'
 
 // 从后端拉取指定 provider 的可用模型 id 列表。
 export async function fetchModels(params: {
+  language: Language
   provider: ProviderName
   apiKey: string
   baseURL?: string
@@ -11,9 +13,9 @@ export async function fetchModels(params: {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(params),
   })
-  const data = (await resp.json().catch(() => ({}))) as { models?: string[]; error?: string }
+  const data = (await resp.json().catch(() => ({}))) as { models?: string[]; error?: string; code?: string }
   if (!resp.ok) {
-    throw new Error(data.error || `HTTP ${resp.status}`)
+    throw Object.assign(new Error(data.error || `HTTP ${resp.status}`), { code: data.code })
   }
   return data.models ?? []
 }
@@ -32,19 +34,21 @@ export async function streamRun(
   })
 
   if (!resp.ok) {
+    let code: string | undefined
     let message = `HTTP ${resp.status}`
     try {
-      const data = (await resp.json()) as { error?: string }
+      const data = (await resp.json()) as { error?: string; code?: string }
+      code = data.code
       message = data.error || message
     }
     catch {
       // 保留 HTTP 状态描述
     }
-    throw new Error(message)
+    throw Object.assign(new Error(message), { code })
   }
 
   if (!resp.body) {
-    throw new Error('响应没有可读流')
+    throw Object.assign(new Error(), { code: 'noStream' })
   }
 
   const reader = resp.body.getReader()

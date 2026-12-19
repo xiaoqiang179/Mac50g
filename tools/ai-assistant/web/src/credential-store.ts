@@ -9,7 +9,7 @@ export function useProviderCredential(store: CredentialStore) {
   // undefined 表示尚未访问钥匙串，空串表示确实没有密钥或用户已清空。
   const apiKey = ref<string>()
   const loadingCredential = ref(false)
-  const credentialError = ref('')
+  const credentialError = ref<'' | 'keyMissing' | 'keyRead' | 'keyWrite'>('')
   let provider = ''
   let generation = 0
 
@@ -24,7 +24,7 @@ export function useProviderCredential(store: CredentialStore) {
     }
     catch {
       if (current === generation)
-        credentialError.value = '未能读取 API Key，请重试或手动填写。'
+        credentialError.value = 'keyRead'
     }
     finally {
       if (current === generation) loadingCredential.value = false
@@ -40,7 +40,7 @@ export function useProviderCredential(store: CredentialStore) {
     }
     catch {
       if (current === generation)
-        credentialError.value = 'API Key 保存失败，本次仍可使用。'
+        credentialError.value = 'keyWrite'
     }
   }
 

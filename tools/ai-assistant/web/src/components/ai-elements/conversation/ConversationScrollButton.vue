@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import type { HTMLAttributes } from 'vue'
 import { ArrowDownIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
@@ -26,7 +27,7 @@ function handleClick() {
       'absolute bottom-4 left-[50%] translate-x-[-50%] rounded-full dark:bg-background dark:hover:bg-muted',
       props.class,
     )"
-    aria-label="Scroll to bottom"
+    :aria-label="t('scroll')"
     size="icon"
     type="button"
     variant="outline"
