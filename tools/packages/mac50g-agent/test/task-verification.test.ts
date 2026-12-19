@@ -66,3 +66,11 @@ test('同样的栈值只能证明读取现值，新运算还需核对实际输�
   assert.equal(wrong.task.assess(answer, evidence, wrong.keys).verified, false)
   assert.equal(scenario('播放声音').task.assess(answer, evidence, []).status, 'readback')
 })
+
+test('中文乘法必须在原栈顶上新增一层结果', async () => {
+  const { task, press, keys } = scenario('用计算器重新算一遍 6 乘 7，原来的也留着。')
+  await press('six', 'enter', 'seven', 'multiply')
+  const evidence = { stack: { text: '42' }, environment: { host: { stackDepth: 3 } } } as import('../src/verify.js').ReadBack
+  assert.equal(task.assess('结果为 42', evidence, keys, 2).verified, true)
+  assert.equal(task.assess('结果为 42', evidence, keys, 3).verified, false)
+})

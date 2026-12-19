@@ -20,6 +20,8 @@ const menu = ['leftShift', 'four', 'down', 'enter', 'down', 'enter']
 // 仅对独立算式建立输入证据，不把矩阵维度、历史数字或复合任务的一部分当成题目。
 function arithmetic(intent: string): string | undefined {
   if (/矩阵|matrix/i.test(intent)) return
+  intent = intent.replace(/(\d)\s*(乘以?|加上?|减去?|除以)\s*(?=\d)/g, (_, left, op) =>
+    left + ({ 乘: '*', 加: '+', 减: '-', 除: '/' } as Record<string, string>)[op[0]])
   const roots = [...intent.matchAll(/(?:√\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*的平方根)/g)]
   const binary = [...intent.matchAll(/(?<![\d.\-−])(\d+(?:\.\d+)?\s*[+×÷*/−-]\s*\d+(?:\.\d+)?)(?![\d.]|\s*[+×÷*/−-])/g)]
   if (roots.length + binary.length !== 1) return
@@ -121,7 +123,7 @@ export function createTaskVerification(intent: string, mcp: MCPToolHandle, signa
     }
   }
 
-  function assess(answer: string, evidence: ReadBack, keys: readonly string[]): TaskVerdict {
+  function assess(answer: string, evidence: ReadBack, keys: readonly string[], initialDepth?: number): TaskVerdict {
     const claim = assessConsistency(answer, evidence)
     const value = primaryValue(evidence)
     const observed = value ? '当前读回 ' + value + '。' : ''
@@ -143,6 +145,9 @@ export function createTaskVerification(intent: string, mcp: MCPToolHandle, signa
       return stop('insufficient', '没有本轮执行证据。', observed + '没有本轮执行证据。')
     }
     if (calculation) {
+      if (initialDepth !== undefined && evidence.environment?.host.stackDepth !== initialDepth + 1) {
+        return stop('insufficient', '没有核实本轮新增的结果栈层。')
+      }
       const input = rpnInput(accepted.filter(k => k !== 'on'))
       if (accepted.length !== keys.length || !input || input.length !== 1 || input[0] !== calculation) {
         return stop('insufficient', '实际输入与算式无法核对。', observed + '实际输入与算式无法核对。')

@@ -131,6 +131,7 @@ async function runAgentLoop(params: AgentParams, progress: Progress): Promise<Ag
   const capabilities = await params.mcp.callTool('get_capabilities', {}, signal);
   const system = buildSystemPrompt(capabilities, tools, vision, language);
   const messages = await initialMessages(params, autoPrepare);
+  const initialDepth = params.checkpoint?.snapshot().observation.depth;
   log?.write('agent_setup', {
     system, tools, messages, capabilities,
     options: { maxIterations: Number.isFinite(maxIterations) ? maxIterations : 'unlimited',
@@ -162,7 +163,7 @@ async function runAgentLoop(params: AgentParams, progress: Progress): Promise<Ag
     const evidence = await readBack(params.mcp, settleMs, onEvent, signal, {
       checkIdle: hostTools.some(t => t.name === 'get_status'),
     });
-    const verdict = task.assess(response.text, evidence, progress.keys);
+    const verdict = task.assess(response.text, evidence, progress.keys, initialDepth);
     if (progress.denial) {
       // 拒绝后即使旧栈值恰好出现在答复中，也不显示成功或要求模型再发键。
       verdict.verified = false;
