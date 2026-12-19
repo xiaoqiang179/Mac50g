@@ -8704,3 +8704,12 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   为隔离并行本地化修改，在 833f536 加本次六份源码和测试的临时副本中执行 swift build
   和 swift test --no-parallel，均通过。用样例纸卷检查 AppKit 离屏渲染的纸带、深色窄栏
   和文本模式；未实际发送系统打印或共享任务。
+
+## 2026-12-19 — 记录 0285 — 按助手请求传递回答语言和进度代码
+
+- I5 服务端独立切片。mac50g-agent 新增 language.ts，修改 agent、assistant、events、
+  system-prompt 和 web。手册和计算请求各自指定默认回答语言，保留用户明确要求。
+  状态、取消及错误提供代码，兼容旧消息字段和旧客户端默认语言。
+- assistant.test.ts 和 web.test.ts 覆盖并发双语及缺省请求、模型列表缺参和取消。
+  pnpm typecheck 通过，允许本机回环监听后该包 81 项测试通过。已同步 CodeGraph。
+  使用模拟模型，未验证外部模型实际答复。后续接入网页与原生语言通知。

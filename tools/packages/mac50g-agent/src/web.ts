@@ -135,6 +135,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
     }
     if (req.method === 'POST' && req.url === '/api/run') {
       let body: {
+        language?: string;
         intent?: string;
         provider?: string;
         apiKey?: string;
@@ -147,21 +148,21 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       try {
         body = JSON.parse(await readBody(req)) as typeof body;
       } catch {
-        writeJSON(res, 400, { error: '请求体不是合法 JSON' });
+        writeJSON(res, 400, { code: 'invalidJSON', error: '请求体不是合法 JSON' });
         return;
       }
 
       if (!body.intent || !body.apiKey || !body.provider) {
-        writeJSON(res, 400, { error: '缺少 intent / apiKey / provider' });
+        writeJSON(res, 400, { code: 'missingFields', error: body.language === 'en' ? 'Missing intent, API key or provider.' : '缺少 intent / apiKey / provider' });
         return;
       }
       if (body.provider !== 'deepseek' && body.provider !== 'openai' && body.provider !== 'claude') {
-        writeJSON(res, 400, { error: `未知 provider：${body.provider}` });
+        writeJSON(res, 400, { code: 'unknownProvider', error: body.language === 'en' ? 'Unknown provider.' : `未知 provider：${body.provider}` });
         return;
       }
       const run = gate.enter();
       if (!run) {
-        writeJSON(res, 409, { error: '已有 AI 任务在运行' });
+        writeJSON(res, 409, { code: 'busy', error: body.language === 'en' ? 'An AI task is already running.' : '已有 AI 任务在运行' });
         return;
       }
 
@@ -203,6 +204,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
           },
         });
         const result = await runAssistant({
+          language: body.language === 'en' ? 'en' : 'zh-Hans',
           provider,
           openCalculator: async (signal) => {
             if (typeof mcp.connect === 'function') await mcp.connect(signal);
@@ -230,7 +232,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       } catch (error) {
         if (!(error instanceof RunStopped) && !isAbortError(error) && !run.signal.aborted) {
           writeSSE(res, {
-            type: 'error',
+            type: 'error', code: 'runFailed',
             message: error instanceof Error ? error.message : String(error),
           });
         }
@@ -245,19 +247,19 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
     }
 
     if (req.method === 'POST' && req.url === '/api/models') {
-      let body: { provider?: string; apiKey?: string; baseURL?: string };
+      let body: { language?: string; provider?: string; apiKey?: string; baseURL?: string };
       try {
         body = JSON.parse(await readBody(req)) as typeof body;
       } catch {
-        writeJSON(res, 400, { error: '请求体不是合法 JSON' });
+        writeJSON(res, 400, { code: 'invalidJSON', error: '请求体不是合法 JSON' });
         return;
       }
       if (!body.provider || !body.apiKey) {
-        writeJSON(res, 400, { error: '缺少 provider / apiKey' });
+        writeJSON(res, 400, { code: 'missingFields', error: body.language === 'en' ? 'Missing provider or API key.' : '缺少 provider / apiKey' });
         return;
       }
       if (body.provider !== 'deepseek' && body.provider !== 'openai' && body.provider !== 'claude') {
-        writeJSON(res, 400, { error: `未知 provider：${body.provider}` });
+        writeJSON(res, 400, { code: 'unknownProvider', error: body.language === 'en' ? 'Unknown provider.' : `未知 provider：${body.provider}` });
         return;
       }
       try {
@@ -269,6 +271,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         writeJSON(res, 200, { models });
       } catch (error) {
         writeJSON(res, 500, {
+          code: 'modelsFailed',
           error: error instanceof Error ? error.message : String(error),
         });
       }

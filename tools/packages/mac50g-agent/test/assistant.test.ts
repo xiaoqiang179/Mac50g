@@ -138,3 +138,37 @@ test('manual 手册查询同时合并摘要库与 PDF 库', async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('手册和计算请求分别选择回答语言，省略时沿用中文', async () => {
+  async function check(route: 'manual' | 'calculator', language?: 'zh-Hans' | 'en') {
+    const { model, requests } = provider([
+      { kind: 'final', text: route },
+      { kind: 'final', text: '2' },
+    ]);
+    const events: AgentEvent[] = [];
+    const result = await runAssistant({
+      language, provider: model, intent: '2',
+      openCalculator: async () => ({
+        listTools: async () => [],
+        callTool: async name => {
+          if (name === 'lock_input') return { token: 'test', locked: true };
+          if (name === 'read_display_text') return { available: true, text: '2' };
+          return {};
+        },
+        close: async () => {},
+      }),
+      lookupManual: async () => ({ mode: 'keyword', results: [] }),
+      options: { settleMs: 0 },
+      onEvent: event => events.push(event),
+    });
+    assert.equal(result.answer, '2');
+    assert.match(String(requests[1].system), language === 'en'
+      ? /Answer in English unless the user explicitly requests another language/
+      : /默认使用简体中文回答/);
+    const first = events.find(event => event.type === 'status');
+    assert.equal(first?.code, route === 'manual' ? 'manual' : 'connecting');
+    assert.match(first!.message, language === 'en' ? /^(Searching|Connecting)/ : /^正在/);
+  }
+  await Promise.all((['manual', 'calculator'] as const).flatMap(route =>
+    (['en', 'zh-Hans', undefined] as const).map(language => check(route, language))));
+});

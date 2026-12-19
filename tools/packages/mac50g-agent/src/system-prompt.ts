@@ -1,3 +1,4 @@
+import { answerLanguage, type Language } from './language.js';
 import type { MCPToolInfo } from "./providers/provider.js";
 import { keyLegendText } from "./key-legend.js";
 
@@ -13,6 +14,7 @@ export function buildSystemPrompt(
   capabilities: unknown,
   tools: MCPToolInfo[],
   vision = false,
+  language?: Language,
 ): string {
   const caps = capabilities as Capabilities;
   const keys = caps.keys ?? [];
@@ -116,6 +118,7 @@ export function buildSystemPrompt(
     "",
     "仅在缺少结果证据时用一次 read_display_text 或 read_stack 读回核对。读回明确且与预期一致时立即给出最终答案，",
     "不要重复完整计算或额外做数值验证（除非读回不确定或与预期不符）。",
-    "完成任务后用中文一句话给出最终答案，并附上计算器读回的数字与实际按键序列。",
+    "完成任务后用一句话给出最终答案，并附上计算器读回的数字与实际按键序列。",
+    answerLanguage(language),
   ].join("\n");
 }

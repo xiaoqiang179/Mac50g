@@ -23,6 +23,10 @@ test("web server selects an available port and exposes readiness", async () => {
     const health = await fetch(`${server.url}/api/health`);
     assert.equal(health.status, 200);
     assert.deepEqual(await health.json(), { ok: true });
+    const missing = await fetch(`${server.url}/api/models`, {
+      method: "POST", body: JSON.stringify({ language: "en" }),
+    });
+    assert.deepEqual(await missing.json(), { code: "missingFields", error: "Missing provider or API key." });
     const page = await fetch(server.url);
     assert.match(await page.text(), /Mac50g/);
   } finally {
@@ -147,7 +151,7 @@ test("POST /api/cancel 会在模型等待期间调用宿主 cancel 并按 token 
     const response = await fetch(`${server.url}/api/run`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ intent: "计算 1+1", provider: "openai", apiKey: "k" }),
+      body: JSON.stringify({ intent: "计算 1+1", provider: "openai", apiKey: "k", language: "en" }),
     });
     const started = Date.now();
     while (!modelEntered && Date.now() - started < 2000) {
@@ -164,7 +168,9 @@ test("POST /api/cancel 会在模型等待期间调用宿主 cancel 并按 token 
     assert.deepEqual(callsAfterStop, [
       "cancel", "unlock_input", "read_display_text", "read_stack",
     ]);
-    await response.text();
+    const stream = await response.text();
+    assert.match(stream, /"code":"cancelled"/);
+    assert.match(stream, /"message":"Cancelled/);
   } finally {
     await server.close();
     await rm(webDist, { recursive: true, force: true });

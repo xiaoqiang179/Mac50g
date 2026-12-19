@@ -1,3 +1,4 @@
+import { status, type Language } from './language.js'
 import { abortable, isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from './abort.js'
 import type { ManualSearchResult } from './assistant.js'
 import { displayLayout, prepareCalculator, userAskedToClearStack, type PreparedCalculatorState } from './calculator-state.js'
@@ -52,6 +53,7 @@ export interface AgentResult {
 }
 
 export interface AgentParams {
+  language?: Language;
   provider: LLMProvider;
   mcp: MCPToolHandle;
   intent: string;
@@ -132,7 +134,7 @@ async function runAgentLoop(
     verificationRetries: params.options?.verificationRetries ?? 2,
   };
 
-  onEvent?.({ type: 'status', message: '正在连接计算器控制接口…' });
+  onEvent?.(status('connecting', params.language));
   const tools: MCPToolInfo[] = await abortable(params.mcp.listTools(signal), signal);
   const autoRead = ['press_keys', 'get_status', 'read_display_text'].every(
     name => tools.some(tool => tool.name === name),
@@ -167,11 +169,11 @@ async function runAgentLoop(
   });
   throwIfAborted(signal);
   const capabilities = await params.mcp.callTool('get_capabilities', {}, signal);
-  const system = buildSystemPrompt(capabilities, llmTools, options.vision);
+  const system = buildSystemPrompt(capabilities, llmTools, options.vision, params.language);
 
   let preparedState: PreparedCalculatorState | undefined;
   if (options.autoPrepare) {
-    onEvent?.({ type: 'status', message: '正在读取计算器状态…' });
+    onEvent?.(status('reading', params.language));
     const id = 'prepare-calculator';
     const name = 'prepare_calculator';
     const args = {};
@@ -251,7 +253,7 @@ async function runAgentLoop(
         keys,
       );
     }
-    onEvent?.({ type: 'status', message: '正在思考…' });
+    onEvent?.(status('thinking', params.language));
     log?.write('model_request', {
       phase: 'agent',
       iteration,
@@ -299,7 +301,7 @@ async function runAgentLoop(
     });
 
     if (response.kind === 'final') {
-      onEvent?.({ type: 'status', message: '正在读回屏幕与栈…' });
+      onEvent?.(status('verifying', params.language));
       const evidence = await readBack(params.mcp, options.settleMs, onEvent, signal);
       const verdict = assessConsistency(response.text, evidence);
       const iterationRoom = !Number.isFinite(options.maxIterations)
