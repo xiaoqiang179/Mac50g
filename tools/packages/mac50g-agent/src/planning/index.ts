@@ -1,7 +1,7 @@
 import { isAbortError, RunStopped } from '../abort.js';
 import { AuthorizationDenied } from '../authorization.js';
 import type { MCPToolInfo, ToolCall } from '../providers/provider.js';
-import { applyCommand, createMatrix } from './matrix.js';
+import { applyCommand, createMatrix, recoverMatrix } from './matrix.js';
 import { calculator, check, mainScreen, type Execute, type ObjectRead } from './observe.js';
 import { planSchema, type Step } from './request.js';
 import { calculus, setMode, updateField } from './skills.js';
@@ -12,6 +12,7 @@ interface Completed {
   source: string;
   output?: ObjectRead;
   screen?: string;
+  recovered?: boolean;
 }
 
 interface PlanState {
@@ -78,14 +79,16 @@ export function createPlanner(intent: string) {
     }
     const calc = calculator(invoke);
     const start = state.completed.length;
-    let previous = prior?.output;
+    let previous = prior;
+    let expectedDepth: number | undefined;
     let manual: unknown;
     try {
       for (const step of steps) {
         const { display, status } = await calc.observe();
         state.latest = display.text;
         const level = candidates.find(c => c.id === step.action)?.level ?? 'L3';
-        const source = 'source' in step ? step.source === 'stack' ? 'stack:1' : 'step:' + state.completed.length : 'original';
+        const source = 'source' in step ? step.source === 'stack' ? 'stack:1' :
+          'step:' + (state.completed.indexOf(previous!) + 1) : 'original';
         const done: Completed = { step, level, source };
         if (step.action === 'explore') {
           manual = await invoke('search_hp50g_manual', { query: step.query });
@@ -103,13 +106,14 @@ export function createPlanner(intent: string) {
             check(header.angle === 'RAD', '该技能需要弧度模式');
             done.output = await calculus(calc, step, depth);
           } else if (step.action === 'RANM' || step.action === 'matrix') {
+            expectedDepth = depth + 1;
             done.output = await createMatrix(calc, step, depth);
           } else {
             const preserve = /保留|不要丢|不消耗|keep|preserve/i.test(intent);
-            done.output = await applyCommand(calc, step, previous, preserve);
+            done.output = await applyCommand(calc, step, previous?.output, preserve);
           }
         }
-        previous = done.output;
+        previous = done;
         state.completed.push(done);
         state.remaining.shift();
         delete state.pending;
@@ -122,9 +126,19 @@ export function createPlanner(intent: string) {
       state.issue = error instanceof Error ? error.message : '计划中断';
       state.phase = error instanceof AuthorizationDenied ? 'denied' : 'paused';
       if (state.phase !== 'denied' && !isAbortError(error) && !(error instanceof RunStopped)) {
-        // 保留引发中断的异常。只重读一次，不把未核实的写入当作可以重试的步骤。
+        // 保留原始异常。恢复只记录已发生的写入，不自动发键或跳过下一步检查。
         const reread = await calc.observe().catch(() => undefined);
         state.latest = reread?.display.text;
+        const step = state.remaining[0];
+        if (step?.action === 'RANM' && state.pending?.arguments.value === 'RANM' &&
+            expectedDepth !== undefined && reread?.status.stackDepth === expectedDepth) {
+          const output = await recoverMatrix(calc, step, expectedDepth).catch(() => undefined);
+          if (output) {
+            state.completed.push({ step, level: 'L1', source: 'original', output, recovered: true });
+            state.remaining.shift();
+            delete state.pending;
+          }
+        }
       }
       throw error;
     }

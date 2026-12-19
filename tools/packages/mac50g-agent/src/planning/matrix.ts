@@ -25,12 +25,7 @@ export async function createMatrix(
     const list = await calc.stack();
     check(list.depth === depth + 1 && dimensions(list, rows, cols), '未确认本次的尺寸列表，未生成矩阵');
     mainScreen(await calc.rpn('RANM'));
-    const result = await calc.stack();
-    const actual = matrix(result);
-    check(result.depth === depth + 1 && actual.length === rows &&
-      actual.every(row => row.length === cols && row.every(n => /^-?\d$/.test(n))),
-    '随机矩阵的维度或元素不符，停止后续命令');
-    return result;
+    return randomMatrix(await calc.stack(), rows, cols, depth + 1);
   }
 
   const expected = matrixRows(step.value);
@@ -48,6 +43,27 @@ export async function createMatrix(
   check(result.depth === depth + 1 && JSON.stringify(matrix(result)) === JSON.stringify(expected),
     '录入的矩阵与原题不符');
   return result;
+}
+
+function randomMatrix(result: ObjectRead, rows: number, cols: number, depth: number) {
+  const actual = matrix(result);
+  check(result.depth === depth && actual.length === rows &&
+    actual.every(row => row.length === cols && row.every(n => /^-?\d$/.test(n))),
+    '随机矩阵的维度或元素不符，停止后续命令');
+  return result;
+}
+
+// 仅在已核实尺寸列表且提交了 RANM 后调用。两次空闲观测必须指向同一个完整对象。
+export async function recoverMatrix(
+  calc: Calculator, step: Extract<Step, { action: 'RANM' }>, depth: number,
+) {
+  const first = randomMatrix(await calc.stack(), step.rows, step.cols, depth);
+  const { display, status } = await calc.observe();
+  mainScreen(display);
+  const second = await calc.stack();
+  check(status.stackDepth === depth && second.depth === depth && sameObject(first, second),
+    '两次观测没有指向同一个矩阵');
+  return second;
 }
 
 export async function applyCommand(

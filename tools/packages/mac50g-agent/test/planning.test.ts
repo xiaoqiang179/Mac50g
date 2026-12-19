@@ -171,3 +171,40 @@ test('写入响应丢失或授权拒绝后不再执行计划或等效原始按�
     assert.deepEqual(inputs, ['{10 10}']);
   }
 });
+
+test('RANM 已生效但响应丢失，复核两次后仅继续原矩阵上的 RANK', async () => {
+  const p = createPlanner(request);
+  const { execute, inputs } = replayMatrix();
+  let samples = 0;
+  const lost: Execute = async call => {
+    const result = await execute(call);
+    if (call.arguments.value === 'RANM') throw new Error('响应丢失');
+    if (call.name === 'read_stack' && inputs.length === 2) samples++;
+    return result;
+  };
+  await assert.rejects(p.run(plan(generate, rank), lost), /响应丢失/);
+  assert.equal(p.state.phase, 'paused');
+  assert.equal(samples, 2);
+  assert.equal(p.state.completed[0].recovered, true);
+  assert.deepEqual(p.state.remaining, [rank]);
+  await assert.rejects(p.run(plan(generate, rank), lost), /已执行/);
+  await p.run(plan(rank), lost);
+  assert.equal(p.state.phase, 'done');
+  assert.deepEqual(inputs, ['{10 10}', 'RANM', 'RANK']);
+});
+
+test('恢复时两次读取不同，保持结果未知，不能继续写入', async () => {
+  const p = createPlanner(request);
+  const { execute } = replayMatrix();
+  let reads = 0;
+  const changed: Execute = async call => {
+    const result = await execute(call);
+    if (call.arguments.value === 'RANM') throw new Error('响应丢失');
+    if (call.name === 'read_stack' && ++reads === 3) return { ...(result as object), nibblesBase64: 'changed' };
+    return result;
+  };
+  await assert.rejects(p.run(plan(generate, rank), changed), /响应丢失/);
+  assert.equal(p.state.pending?.arguments.value, 'RANM');
+  assert.equal(p.state.completed.length, 0);
+  await assert.rejects(p.run(plan(rank), execute), /不确定/);
+});
