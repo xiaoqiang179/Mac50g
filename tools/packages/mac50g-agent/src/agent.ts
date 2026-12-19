@@ -150,7 +150,9 @@ async function runAgentLoop(params: AgentParams, progress: Progress): Promise<Ag
     }
 
     onEvent?.(status('verifying', language));
-    const evidence = await readBack(params.mcp, settleMs, onEvent, signal);
+    const evidence = await readBack(params.mcp, settleMs, onEvent, signal, {
+      checkIdle: hostTools.some(t => t.name === 'get_status'),
+    });
     const verdict = assessConsistency(response.text, evidence);
     if (progress.denial) {
       // 拒绝后即使旧栈值恰好出现在答复中，也不显示成功或要求模型再发键。

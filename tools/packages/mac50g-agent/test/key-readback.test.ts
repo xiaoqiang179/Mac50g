@@ -19,6 +19,7 @@ async function run(calls: ToolCall[], reply: (name: string) => unknown) {
     },
     close: async () => {},
   }
+  let endOfTools = 0
   let results: Record<string, any>[] = []
   const result = await runAgent({
     mcp, intent: '读屏', options: { settleMs: 0, maxIterations: 2 },
@@ -28,12 +29,13 @@ async function run(calls: ToolCall[], reply: (name: string) => unknown) {
         assert.match(tools.find(t => t.name === 'press_keys')!.description!, /自动返回 display/)
         assert.match(system, /无需再调 read_display_text/)
         results = messages.flatMap(m => m.role === 'tool_result' ? [JSON.parse(String(m.content))] : [])
+        endOfTools = trace.length
         return results.length ? { kind: 'final', text: '125' } : { kind: 'tool_calls', calls }
       },
     },
   })
   // 排除最终答复的独立核验。
-  return { results, result, trace: trace.slice(1, -2) }
+  return { results, result, trace: trace.slice(1, endOfTools) }
 }
 
 test('整批键只回读一次，等唤醒、键盘队列和 CPU 依次完成后将布局交给模型', async () => {

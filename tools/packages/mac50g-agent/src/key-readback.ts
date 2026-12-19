@@ -3,6 +3,7 @@ import type { MCPToolHandle } from './mcp-client.js'
 import { enrichStackResult } from './stack-formula.js'
 
 export interface Status {
+  heldKeys?: string[]
   shutdown?: boolean
   cpuIdle?: boolean
   keyboardPending?: boolean
@@ -19,7 +20,7 @@ interface Readback {
 }
 
 // 发送成功只说明 tap 已入队。唤醒过程中即使 LCD 暂时关闭，也必须等最后一键释放。
-async function waitForIdle(mcp: MCPToolHandle, timeoutMs: number, signal?: AbortSignal): Promise<Status> {
+export async function waitForIdle(mcp: MCPToolHandle, timeoutMs: number, signal?: AbortSignal): Promise<Status> {
   const deadline = Date.now() + timeoutMs
   while (true) {
     throwIfAborted(signal)

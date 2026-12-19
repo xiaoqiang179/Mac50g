@@ -1,36 +1,84 @@
-import { sleep, throwIfAborted } from './abort.js'
+import { isAbortError, sleep, throwIfAborted } from './abort.js'
+import { waitForIdle, type Status } from './key-readback.js'
+import { parseDisplayHeader } from './calculator-state.js'
 import type { MCPToolHandle } from './mcp-client.js'
 import type { AgentEvent } from './events.js'
 import { enrichStackResult } from './stack-formula.js'
 
 export interface ReadBack {
+  pending?: boolean;
+  readbackError?: string;
+  environment?: ReturnType<typeof environment>;
   displayText?: string;
   stack?: { objectType?: string; text?: string; formula?: string; latex?: string };
 }
 
-// 稳定等待后读回屏幕文字与栈层对象，形成可验证证据。宿主暂无「LCD 已更新」
-// 信号，故用固定 settle 等待（POC 级）。读回调用通过 onEvent 暴露为工具事件，
-// 让网页前端能把「读取屏幕 / 读取栈」作为可展开的工具卡片展示。
+interface Display {
+  available?: boolean;
+  text?: string;
+  mainRegionUnrecognizedRatio?: number;
+  elements?: { text: string; selected?: boolean; x: number; y: number }[];
+}
+
+function environment(status: Status, display: Display) {
+  const text = display.available ? display.text ?? '' : '';
+  const header = parseDisplayHeader(text);
+  const focus = display.elements?.filter(item => item.selected === true) ?? [];
+  const visible = text && (display.mainRegionUnrecognizedRatio ?? 0) < 0.5;
+  return {
+    version: 1, observedAt: Date.now(),
+    host: { shutdown: status.shutdown, cpuIdle: status.cpuIdle, keyboardPending: status.keyboardPending,
+      stackDepth: status.stackDepthValid === false ? undefined : status.stackDepth, heldKeys: status.heldKeys },
+    lcd: visible ? { ...header, focus: focus.length === 1 ? focus[0] : undefined } : undefined,
+    modeSource: !visible || !header.mode ? 'unknown' : /\b(RPN|ALG)\b/.test(text.split('\n')[0]) ? 'lcd' : 'inferred',
+  };
+}
+
+// 只发布稳定的一组证据。两次采样之间有输入、焦点移动或 RPL 对象变化就重新观察。
 export async function readBack(
-  mcp: MCPToolHandle,
-  settleMs: number,
-  onEvent?: (event: AgentEvent) => void,
-  signal?: AbortSignal,
+  mcp: MCPToolHandle, settleMs: number, onEvent?: (event: AgentEvent) => void,
+  signal?: AbortSignal, { checkIdle = true, timeoutMs = 60_000 } = {},
 ): Promise<ReadBack> {
   throwIfAborted(signal);
   await sleep(settleMs, signal);
+  const deadline = Date.now() + timeoutMs;
+  let last: string | undefined;
+  try {
+    do {
+      const idle = async () => waitForIdle(mcp, Math.max(0, deadline - Date.now()), signal);
+      const status = checkIdle ? await idle() : undefined;
+      if (status && (status.keyboardPending || !status.cpuIdle)) return { pending: true };
+      if (status?.shutdown) return { readbackError: '计算器已关机' };
+      const display = await mcp.callTool('read_display_text', {}, signal) as Display;
+      const raw = await mcp.callTool('read_stack', { level: 1 }, signal);
+      if (!status) return publish(display, raw, onEvent);
+      const after = await idle();
+      if (after.keyboardPending || !after.cpuIdle) return { pending: true };
+      const current = JSON.stringify([display.text, display.elements, raw, after.stackDepth, after.heldKeys]);
+      if (current === last && !after.shutdown && status.stackDepth === after.stackDepth) {
+        if (!display.available || (display.mainRegionUnrecognizedRatio ?? 0) >= 0.5) {
+          return { readbackError: '屏幕不可用或无法辨认，请先核对现场' };
+        }
+        return { ...publish(display, raw, onEvent), environment: environment(after, display) };
+      }
+      last = current;
+      await sleep(50, signal);
+    } while (Date.now() < deadline);
+    return { pending: true };
+  } catch (error) {
+    if (signal?.aborted || isAbortError(error)) throw error;
+    return { readbackError: '读回失败，请先重查状态，勿重发按键' };
+  }
+}
 
+function publish(display: Display, raw: unknown, onEvent?: (event: AgentEvent) => void): ReadBack {
   const displayId = 'readback-display';
   onEvent?.({ type: 'tool_start', id: displayId, name: 'read_display_text', args: {} });
-  const display = (await mcp.callTool('read_display_text', {}, signal)) as {
-    available?: boolean;
-    text?: string;
-  };
   onEvent?.({ type: 'tool_result', id: displayId, name: 'read_display_text', args: {}, result: display });
 
   const stackId = 'readback-stack';
   onEvent?.({ type: 'tool_start', id: stackId, name: 'read_stack', args: { level: 1 } });
-  const rawStack = (await mcp.callTool('read_stack', { level: 1 }, signal)) as {
+  const rawStack = raw as {
     available?: boolean;
     objectType?: string;
     text?: string;

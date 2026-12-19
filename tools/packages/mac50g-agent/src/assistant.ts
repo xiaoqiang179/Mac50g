@@ -30,7 +30,7 @@ export interface ManualSearchResult {
   results: ManualPassage[];
 }
 
-type AssistantParams = Omit<AgentParams, 'mcp'> & {
+export type AssistantParams = Omit<AgentParams, 'mcp'> & {
   openCalculator: (signal?: AbortSignal) => Promise<MCPToolHandle>;
 };
 
@@ -217,7 +217,12 @@ async function reportStop(
   let displayText: string | undefined;
   let stack: { objectType?: string; text?: string } | undefined;
   try {
-    const evidence = await readBack(mcp, 0);
+    // 停止后的补读也有独立上限，不能让卡住的宿主阻塞停止事件。
+    const signal = AbortSignal.timeout(500);
+    const tools = await abortable(mcp.listTools(signal), signal);
+    const evidence = await abortable(readBack(mcp, 0, undefined, signal, {
+      checkIdle: tools.some(t => t.name === 'get_status'), timeoutMs: 500,
+    }), signal);
     displayText = evidence.displayText;
     stack = evidence.stack;
   } catch {
