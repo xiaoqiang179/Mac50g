@@ -44,7 +44,7 @@ pnpm --dir tools eval:probes
 pnpm --dir tools eval:probes --strict
 ```
 
-`test:eval` 包含存档核对和这组[定向测试](probes/README.md)。直接运行项目里的验证器和 Agent，脚本提供模型响应及按操作推进的模拟宿主。按具体断言与已知基线比较，新增失败使日常测试失败。已知问题显示为 TODO，修复后应同步收紧基线。严格模式下只要有失败就返回非零。三组分别报告，避免以定向样本推算真实请求成功率。
+`test:eval` 包含存档核对和这组[定向测试](probes/README.md)。直接运行项目里的验证器和 Agent，脚本提供模型响应及按操作推进的模拟宿主。按具体断言与已知基线比较，新增失败使日常测试失败。34 个定向回放的已知失败列表已清空。严格模式下只要有失败就返回非零。三组分别报告，避免以定向样本推算真实请求成功率。
 
 ## 真实 Agent、MCP 与隔离 ROM
 
@@ -53,9 +53,19 @@ pnpm --dir tools eval:smoke
 pnpm --dir tools eval:all
 ```
 
-在 macOS 上，`eval:smoke` 先编译 Swift 测试、MCP 和 Agent。用脚本模拟模型请求，从 `runAssistant` 经 MCP 调用真实宿主。验证乘法、跨工具拒绝清栈、误用旧栈、改写极限原式和多轮只读复盘。每题新建独立进程和临时套接字，结束即释放，不需启动日常应用。用于编译的首次 `swift test` 跳过服务测试属正常，随后每题才会显式启用。串行运行，避免与其他 SwiftPM 命令争用构建目录。端到端测试在临时目录生成并清理证据。
+在 macOS 上，`eval:smoke` 先编译 Swift 测试、MCP 和 Agent。用脚本模拟模型请求，从 `runAssistant` 经 MCP 调用真实宿主。共 12 个场景，包括[基础操作与复盘](agent.smoke.mjs)、[独立授权](clear.smoke.mjs)、[矩阵、金融、丢包、跨轮恢复与打印](plan.smoke.mjs)和[导师跟练](tutor.smoke.mjs)。每题新建独立进程和临时套接字，结束即释放，不需启动日常应用。用于编译的首次 `swift test` 跳过服务测试属正常，随后每题才会显式启用。串行运行，避免与其他 SwiftPM 命令争用构建目录。端到端测试在临时目录生成并清理证据。若另有已预编译的 Swift 测试目录，直接运行联调脚本时可用 `MAC50G_EVAL_SCRATCH_PATH` 指定以隔离构建锁。
 
 `eval:all` 顺序执行日常评测、全量 ROM 回放和上述联调。不会调用外部模型，也不包含耗时较长的逐键删除实验。
+
+### Flash 预算与离线报告
+
+[Flash 专用入口](flash.mjs)固定服务地址、模型和输出上限，每次请求前预留费用，未取得用量时保留全部预留。同一实验名跨批次共用账本。通用入口没有这项金额限制。参数、样本与实测成本见[实测记录](../../docs/AI_AGENT_EVALUATION.md)。
+
+[报告工具](report.mjs)可以离线展示已跑题次。先复制评审文件并完成独立判题。只输出分类和计数等白名单内容，原始对话、栈和 LCD 仍留在本地证据包内。
+
+```sh
+node tools/evals/report.mjs tools/evals/runs/run-示例/judged.json tools/evals/runs/run-示例/report.html
+```
 
 ### 选用真实模型
 

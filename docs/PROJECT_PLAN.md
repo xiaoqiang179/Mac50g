@@ -284,14 +284,14 @@ KML 皮肤间共用配置，停止物理 KML Scancode 输入，避免脚本与�
 - 用户输入计算意图，外部 AI agent 生成受约束的工具调用；Mac50g 校验并执行按键序列，
   由真实 HP 50g ROM 完成计算，再读取 LCD/RPL 栈结果交回模型解释。每一步计算都由
   计算器真实执行，结果可验证，不由模型自行算完再假装操作计算器。
-- 规划独立的[计算器导师模式](AI_AGENT_ROADMAP.md#计算器导师模式)。用户亲手操作，
+- 提供独立的[计算器导师模式](AI_AGENT_ROADMAP.md#计算器导师模式)。用户亲手操作，
   助手结合手册、当前 LCD 和栈分步讲解、提示与纠错，再用同类新题检验独立操作能力。
   教学时保留用户输入权，用户明确请求上机演示时才切换到执行模式。
 
 架构（Swift 控制计算器，外部进程负责 AI）：
 
 ```text
-Python / TypeScript AI agent
+TypeScript 单 Agent（Vercel AI SDK + Zod）
         ↓ MCP
 mac50g-mcp 适配器（外部进程）
         ↓ 本机 JSON-RPC（0600 Unix domain socket）
@@ -303,8 +303,8 @@ EmulatorSession → worker → HP 50g ROM
 ##### Agent 当前实现与后续规划
 
 [架构导读](AI_AGENT_ARCHITECTURE.md)记录现有调用链。已用 Vercel AI SDK 统一三家模型，
-用 Zod 生成工具参数定义并在本地检查。A1 已拦截已知的未授权清栈路径，独立确认尚待实现。
-下列动态提槽、分层执行与任务验证属于后续目标。
+用 Zod 生成候选能力与工具参数定义并在本地检查。单独请求清栈须经独立批准并复核所有栈层。
+删除变量和重置内存仍禁用。动态提槽、分层执行与任务验证已覆盖已核实技能。
 
 保留 TypeScript 单 Agent、MCP 桥接和 Swift 宿主。模型负责理解、规划和解释，
 同一计算器只有一个串行执行器。HP 50g ROM 负责计算，本地程序核对执行证据并展示结果。
@@ -586,10 +586,8 @@ Emu48 全部用户功能、设备行为、调试工具、Win32 替代方案及�
      单元测试。下一项为 5B.2 `HPHP49-` 对象头与 packed byte/nibble 导入导出。
  29. **进行中：** AI/MCP 附带 POC。已有宿主控制接口、`mac50g-mcp`、`mac50g-agent`、
      手册检索、结构化读屏与栈读回、RPN 和数值录入。首版设计见
-     [AI/MCP 控制计划](AI_MCP_AGENT_PLAN.md)。后续按
-     [Agent 升级与简历提升计划](AI_AGENT_ROADMAP.md)继续推进操作授权（A1）
-     和评测基线（B1），再补齐按键记录、稳定读回和按任务验证。
-     [可运行评测](../tools/evals/README.md)已覆盖 100 道 ROM 参考路径和 34 个离线样本，
-     以独立判题和同题配对比较重构收益。动态提槽与分层执行
-     尚待实施。导师模式计划从 RPN 乘法跟练开始，教学效果单独评估。
-     真实模型的端到端收益待测。
+     [AI/MCP 控制计划](AI_MCP_AGENT_PLAN.md)。[升级清单](AI_AGENT_ROADMAP.md)记录各项实施范围。
+     已接入会话授权、稳定读回、分层计划、执行核验和只读复盘。已确认的矩阵可在同一会话中断后续算。
+     [可运行评测](../tools/evals/README.md)覆盖 100 道 ROM 参考路径和 34 个离线样本。
+     [Flash 实测](AI_AGENT_EVALUATION.md)另列四题配对和矩阵七配置。RPN 乘法首课已通过隔离跟练，
+     真人教学效果、长任务和跨模型收益仍待评估。
