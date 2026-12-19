@@ -21,3 +21,6 @@ DerivedData/
 
 # Node/TypeScript toolchain（tools/ 外部进程）。
 node_modules/
+
+# 本地供应商密钥
+/*-apikey.txt
