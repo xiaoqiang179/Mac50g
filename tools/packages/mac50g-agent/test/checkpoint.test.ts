@@ -148,3 +148,39 @@ test('宿主报告长按没有变化时保留原观测，不记录虚构边沿',
   await mcp.callTool('hold_key', { key: 'leftShift', down: false })
   assert.deepEqual(checkpoint.snapshot(), before)
 })
+
+test('跨轮恢复须先锁定，锁定前被替换的矩阵不会收到后续命令', async () => {
+  const { runAssistant } = await import('../src/assistant.js')
+  const { checkpoint, mcp, host } = fixture(async () => assert.fail('不得向变更后的栈发键'))
+  checkpoint.begin('生成 2×2 随机矩阵并求秩。')
+  const formula = '[[1 2] [3 4]]'
+  host.stack = ['73', formula]
+  await readBack(mcp, 0)
+  checkpoint.setPlan(['RANM', 'RANK'], 1, {
+    previous: { step: { action: 'RANM', rows: 2, cols: 2 }, level: 'L1', source: 'original',
+      output: { available: true, objectType: 'matrix', depth: 2, formula } },
+    next: { action: 'RANK', source: 'previous' },
+  })
+  const trace: string[] = []
+  const result = await runAssistant({
+    intent: '/resume', checkpoint,
+    provider: { name: 'test', listModels: async () => [], complete: async () => assert.fail() },
+    openCalculator: async () => ({
+      ...mcp,
+      async callTool(name, args, signal) {
+        trace.push(name)
+        if (name === 'lock_input') {
+          host.stack[1] = '[[1 2] [2 4]]'
+          return { token: 'test' }
+        }
+        if (name === 'unlock_input' || name === 'cancel') return { ok: true }
+        return mcp.callTool(name, args, signal)
+      },
+    }),
+  })
+  assert.equal(trace[0], 'lock_input')
+  assert.equal(trace.at(-1), 'unlock_input')
+  assert.deepEqual(result.keys, [])
+  assert.match(result.answer, /不一致/)
+  assert.equal(host.writes, 0)
+})

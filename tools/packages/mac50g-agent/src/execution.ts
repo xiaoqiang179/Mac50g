@@ -1,7 +1,7 @@
 import { planAnswer } from './plan-answer.js';
 import type { AgentParams } from './agent.js';
 import { AuthorizationDenied } from './authorization.js';
-import { createPlanner } from './planning/index.js';
+import { createPlanner, type MatrixContinuation } from './planning/index.js';
 import { missingActions } from './planning/request.js';
 import { observeTool } from './run-steps.js';
 import { createTaskVerification } from './task-verification.js';
@@ -11,7 +11,9 @@ import type { ReadBack } from './verify.js';
 import { assessConsistency } from './verification.js';
 
 // 每个任务只有这一条写入路径。计划子步骤也通过同一组验证、工具参数和权限检查。
-export function createExecution(params: AgentParams, host: MCPToolInfo[], keys: string[]) {
+export function createExecution(
+  params: AgentParams, host: MCPToolInfo[], keys: string[], resume?: MatrixContinuation,
+) {
   const { signal, intent, mcp, options, checkpoint } = params;
   const variant = options?.variant ?? 'full';
   const executor = createToolExecutor(host, {
@@ -22,7 +24,7 @@ export function createExecution(params: AgentParams, host: MCPToolInfo[], keys: 
   const semantic = variant !== 'react' && variant !== 'no-semantic';
   const supportsPlan = ['get_status', 'read_stack', 'read_display_text', 'press_keys'].every(
     name => host.some(tool => tool.name === name));
-  const planner = supportsPlan && variant !== 'react' && variant !== 'no-plan' ? createPlanner(intent) : undefined;
+  const planner = supportsPlan && variant !== 'react' && variant !== 'no-plan' ? createPlanner(intent, resume) : undefined;
   const tools = executor.tools.filter(t => semantic || !['enter_number', 'enter_rpn'].includes(t.name));
   if (planner) tools.push(...planner.tools);
   const allowed = new Set(tools.map(t => t.name));
@@ -45,7 +47,7 @@ export function createExecution(params: AgentParams, host: MCPToolInfo[], keys: 
     } finally {
       const { completed, remaining, phase } = planner.state;
       const actions = [...completed.map(item => item.step), ...remaining].map(step => step.action);
-      checkpoint?.setPlan(actions, completed.length);
+      checkpoint?.setPlan(actions, completed.length, planner.continuation());
       params.log?.write('plan', { phase, actions, completed: completed.length });
     }
   }

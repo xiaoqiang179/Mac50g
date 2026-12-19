@@ -1,5 +1,6 @@
 import { isAbortError, throwIfAborted } from './abort.js'
 import type { MCPToolHandle } from './mcp-client.js'
+import type { MatrixContinuation } from './planning/index.js'
 import { matrixRows } from './planning/request.js'
 import { entryKeys } from './rpn-entry.js'
 import { enrichStackResult } from './stack-formula.js'
@@ -28,13 +29,15 @@ const generation = entryKeys('RANM').filter(key => key !== 'alpha').join(' ')
 function newTask(intent: string) {
   return {
     intent, steps: [] as string[], completed: 0, writes: [] as Write[], observation: {} as Observation,
+    // 单次续算凭据仅在本地内存中持有，不放入复盘、模型上下文或日志。
+    continuation: undefined as MatrixContinuation | undefined,
     idle: false, obscured: false, busy: false, lost: undefined as Write | undefined,
     before: {} as Observation, samples: 0,
   }
 }
 type Task = ReturnType<typeof newTask>
 
-// 只留复盘所需的可读字段。凭据、原始对象和截图都不进入检查点。
+// 只留复盘所需的可读字段。凭据、原始对象和截图都不进入可导出的快照。
 function observe(task: Task, name: string, args: Record<string, unknown>, result: unknown) {
   if (!result || typeof result !== 'object') return
   const data = result as Record<string, unknown>
@@ -78,7 +81,7 @@ function canUseMatrix(task: Task, requested: string[]) {
     (depth === task.before.depth && previous === generation && task.writes.at(-2)?.accepted.join(' ') === list)
 }
 
-// 每个计算器会话各持有一个实例，不持久化，不还原机器，也不在恢复时自动发键。
+// 每个计算器会话各持有一个实例，不持久化或还原机器。这里仅复核现场，续算由执行器处理。
 export function createCheckpoint() {
   let task = newTask('')
   const handles = new WeakMap<MCPToolHandle, MCPToolHandle>()
@@ -101,6 +104,7 @@ export function createCheckpoint() {
         if (!release && active.obscured) throw new Error(dialog)
         if (!release && active.lost && !canUseMatrix(active, requested)) throw new Error(uncertain)
         const write: Write = { tool: name, requested, accepted: [], state: 'requested' }
+        active.continuation = undefined
         active.writes.push(write)
         active.before = active.observation
         active.observation = {}
@@ -146,11 +150,12 @@ export function createCheckpoint() {
     const host = handles.get(mcp) ?? mcp
     const stop = (reason: string) => ({ canContinue: false, reason })
     if (!previous.intent || previous.busy) return stop('没有可恢复的空闲任务。')
+    // 冻结旧证据，不能让复查期间的读回改写对照值。
+    const expected = { ...previous.observation }
     const tools = await host.listTools(signal)
     if (!tools.some(tool => tool.name === 'get_status')) return stop('宿主未提供状态，无法核对。')
     const current = await readBack(host, 0, undefined, signal, { timeoutMs: 2000 })
     if (current.pending || current.readbackError || !current.environment) return stop('当前现场不稳定，请稍后重试。')
-    const expected = previous.observation
     const { stackDepth, heldKeys } = current.environment.host
     if (previous !== task || previous.busy || previous.lost || previous.writes.at(-1)?.state === 'unknown') return stop(uncertain)
     if (previous.obscured || heldKeys?.length || !expected.displayText || current.displayText !== expected.displayText ||
@@ -165,16 +170,23 @@ export function createCheckpoint() {
     if (previous.writes.at(-1)?.state === 'accepted') return stop('仅确认按键已接收，请先核对执行结果。')
     if (previous.steps.length && previous.completed >= previous.steps.length) return stop('计划已全部完成，无需重发。')
     if (!previous.steps.length && previous.writes.at(-1)?.state === 'verified') return stop('上次操作已验证，无需重发。')
-    return { canContinue: true, reason: '现场与检查点一致，仅继续尚未执行的步骤。' }
+    return { canContinue: true, reason: '现场与检查点一致，没有可安全续算的完整步骤，未发键。' }
   }
 
   return {
     wrap, resume,
     begin(intent: string) { task = newTask(intent) },
-    setPlan(steps: readonly string[], completed: number) {
+    hasContinuation() { return !!task.continuation },
+    takeContinuation() {
+      const saved = task.continuation
+      task.continuation = undefined
+      return saved
+    },
+    setPlan(steps: readonly string[], completed: number, continuation?: MatrixContinuation) {
       if (!Number.isInteger(completed) || completed < 0 || completed > steps.length) throw new RangeError('计划进度超出步骤范围')
       task.steps = [...steps]
       task.completed = completed
+      task.continuation = structuredClone(continuation)
     },
     finish(verified: boolean) {
       if (!verified || task.lost) return

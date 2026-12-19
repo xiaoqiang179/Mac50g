@@ -1,3 +1,4 @@
+import { resumeMatrix } from './resume.js';
 import { createTutor } from './tutor.js';
 import { localAnswer, recap } from './recap.js';
 import { clearStack, requestsClear, type ConfirmClear } from './clear-stack.js';
@@ -161,8 +162,16 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       const checkpoint = params.checkpoint;
       if (!checkpoint?.snapshot().intent) return localAnswer('没有可恢复的任务。');
       const mcp = await abortable(params.openCalculator(signal), signal);
+      calculator = mcp;
+      if (checkpoint.hasContinuation()) {
+        session = new CalculatorSession(mcp);
+        await session.lock(lockTtlMs(timeoutMs), signal);
+      }
+      // 必须在获得写锁后再次检查现场。普通复核不申请写权限。
       const state = await checkpoint.resume(mcp, signal);
-      const result = localAnswer(state.reason);
+      const result = state.canContinue && session
+        ? await resumeMatrix({ ...params, signal, checkpoint, mcp: session.tools })
+        : localAnswer(state.reason);
       finish('ok', { route: 'resume', result });
       return result;
     }

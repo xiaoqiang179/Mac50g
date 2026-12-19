@@ -170,3 +170,62 @@ test('RANM 已在 ROM 执行但回包丢失，下一份计划只继续 RANK', as
     t.diagnostic('仅执行一次 RANM，' + result.answer)
   })
 })
+
+test('生成矩阵后用户停止，下一轮只对原矩阵求秩，重复恢复不会发键', async t => {
+  await withHost(['seven', 'three', 'enter'], async (client, edges) => {
+    const checkpoint = createCheckpoint()
+    const controller = new AbortController()
+    let calls = 0
+    let matrixReads = 0
+    let matrix
+    const request = {
+      intent: '生成 3×3 随机矩阵，再求它的秩。', checkpoint,
+      lookupManual: async () => ({ mode: 'keyword', results: [] }),
+      provider: {
+        name: 'script',
+        async complete() {
+          calls++
+          if (calls === 1) return { kind: 'final', text: 'calculator' }
+          assert.equal(calls, 2)
+          const steps = [{ action: 'RANM', rows: 3, cols: 3 }, { action: 'RANK', source: 'previous' }]
+          return { kind: 'tool_calls', calls: [{ name: 'execute_plan', id: 'plan', arguments: { steps } }] }
+        },
+      },
+      openCalculator: async () => ({
+        listTools: signal => client.listTools(signal), close: async () => {},
+        async callTool(name, args, signal) {
+          // 录入后的自动读回和技能复核均已完成，在下一步首次观察时中断。
+          if (matrixReads === 2 && name === 'get_status' && !controller.signal.aborted) {
+            controller.abort()
+            controller.signal.throwIfAborted()
+          }
+          const result = await client.callTool(name, args, signal)
+          if (name === 'read_stack' && result.nibblesBase64) {
+            const object = decodeStackNibbles(result.nibblesBase64)
+            if (object.objectType === 'matrix') {
+              matrixReads++
+              matrix = object.formula
+            }
+          }
+          return result
+        },
+      }),
+    }
+    await assert.rejects(runAssistant({ ...request, signal: controller.signal }), { reason: 'cancelled' })
+    assert.equal(checkpoint.hasContinuation(), true)
+    assert.equal((await client.callTool('get_status', {})).inputLocked, false)
+    const rows = Array.from(matrix.matchAll(/\[([\d -]+)\]/g), m => m[1].split(' ').map(BigInt))
+    assert.equal(rows.length, 3)
+    const result = await runAssistant({ ...request, intent: '继续上次任务' })
+    assert.equal(result.verified, true, result.answer)
+    assert.deepEqual(result.keys, entryKeys('RANK'))
+    assert.equal(result.stack.text, String(rank(rows)))
+    assert.equal((await client.callTool('read_stack', { level: 2 })).text, '73')
+    const retry = await runAssistant({ ...request, intent: '/resume' })
+    assert.deepEqual(retry.keys, [])
+    assert.equal(calls, 2)
+    assert.equal((await client.callTool('get_status', {})).inputLocked, false)
+    assert.deepEqual(edges().filter(e => e.down).map(e => e.key), ['{3 3}', 'RANM', 'RANK'].flatMap(entryKeys))
+    t.diagnostic('恢复后只提交 RANK，最终秩 ' + result.stack.text)
+  })
+})

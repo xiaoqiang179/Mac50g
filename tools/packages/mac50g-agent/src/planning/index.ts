@@ -4,7 +4,7 @@ import { AuthorizationDenied } from '../authorization.js';
 import type { MCPToolInfo, ToolCall } from '../providers/provider.js';
 import { applyCommand, createMatrix, recoverMatrix } from './matrix.js';
 import { calculator, check, mainScreen, type Execute, type ObjectRead } from './observe.js';
-import { planSchema, type Step } from './request.js';
+import { planSchema, type Command, type Step } from './request.js';
 import { calculus, setMode, supportsLimit, updateField } from './skills.js';
 
 interface Completed {
@@ -31,9 +31,28 @@ function writing(call: ToolCall) {
     (call.name === 'hold_key' && call.arguments.down === true);
 }
 
-export function createPlanner(intent: string) {
+// 只保存已完整读回的矩阵和一个尚未发送的计算命令。打印和未知写入没有自动恢复路径。
+export interface MatrixContinuation {
+  previous: Completed;
+  next: Exclude<Command, { action: 'PR1' }>;
+}
+
+function continuation(state: PlanState): MatrixContinuation | undefined {
+  const [previous] = state.completed;
+  const [next] = state.remaining;
+  if (state.phase !== 'paused' || state.pending || state.completed.length !== 1 || state.remaining.length !== 1 ||
+      !['matrix', 'RANM'].includes(previous.step.action) || previous.output?.objectType !== 'matrix' ||
+      previous.recovered || !('source' in next) || next.source !== 'previous' || next.action === 'PR1') return;
+  return { previous, next };
+}
+
+export function createPlanner(intent: string, resume?: MatrixContinuation) {
   const { candidates, inputSchema, parse } = planSchema(intent);
   const state: PlanState = { phase: 'ready', original: intent, completed: [], remaining: [] };
+  if (resume) {
+    parse({ steps: [resume.previous.step, resume.next] });
+    state.completed.push(resume.previous);
+  }
   const tools: MCPToolInfo[] = [{
     name: 'execute_plan',
     description: '成组执行已核实的步骤。先完整验参，每步核对现场。explore 仅查手册和现场，必须放在最后。',
@@ -151,5 +170,5 @@ export function createPlanner(intent: string) {
     }
   }
 
-  return { tools, context, state, run };
+  return { tools, context, state, run, continuation: () => continuation(state) };
 }
