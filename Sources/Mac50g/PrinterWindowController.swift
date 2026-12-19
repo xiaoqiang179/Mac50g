@@ -1,4 +1,5 @@
 import AppKit
+import Mac50gL10n
 import Mac50gHost
 import UniformTypeIdentifiers
 
@@ -16,7 +17,7 @@ final class PrinterWindowController: NSWindowController {
             backing: .buffered,
             defer: false
         )
-        window.title = "HP 82240B Printer"
+        window.title = L10n.printer("window.title")
         window.contentMinSize = NSSize(width: 360, height: 420)
         window.contentViewController = printerViewController
         window.isReleasedWhenClosed = false
@@ -24,6 +25,13 @@ final class PrinterWindowController: NSWindowController {
 
         super.init(window: window)
         shouldCascadeWindows = true
+        NotificationCenter.default.addObserver(self, selector: #selector(languageChanged),
+                                               name: L10n.didChange, object: nil)
+    }
+
+    @objc private func languageChanged() {
+        window?.title = L10n.printer("window.title")
+        printerViewController.refreshLocalization()
     }
 
     @available(*, unavailable)
@@ -65,6 +73,13 @@ private final class PrinterViewController: NSViewController {
     private var scrollView: NSScrollView { panel.scroll }
     private var sharingPicker: NSSharingServicePicker?
     private var paper = HP82240PaperModel()
+    private enum Status {
+        case snapshot(HP82240PrinterSnapshot)
+        case rejected(Error)
+        case operationFailed(Error)
+    }
+    private var status: Status? { didSet { refreshStatus() } }
+    private var showingEmptyText = false
     private var previousViewportHeight: CGFloat = 0
 
     init(session: EmulatorSession) {
@@ -94,8 +109,6 @@ private final class PrinterViewController: NSViewController {
         panel.cutter.title = ""
         panel.cutter.isEnabled = false
         deck.clearButton.isEnabled = false
-        panel.cutter.toolTip = "撕下并清除纸带…"
-        panel.cutter.setAccessibilityLabel("撕下并清除纸带")
         deck.printButton.target = self
         deck.printButton.action = #selector(printPaper)
         deck.exportButton.target = self
@@ -107,7 +120,6 @@ private final class PrinterViewController: NSViewController {
         panel.follow.action = #selector(toggleFollow(_:))
         panel.mode.target = self
         panel.mode.action = #selector(changeDisplayMode(_:))
-        panel.mode.setAccessibilityLabel("打印机显示模式")
         panel.lineNumbers.target = self
         panel.lineNumbers.action = #selector(toggleLineNumbers(_:))
         panel.lineNumbers.state = AppSettings.shared.printerLineNumbers ? .on : .off
@@ -116,12 +128,21 @@ private final class PrinterViewController: NSViewController {
             panel?.deck.pulse = min(1, offset / PrinterPaperView.lineHeight)
         }
         panel.onViewportChange = { [weak self] in self?.fitDocumentWidth() }
+        refreshLocalization()
         configureTextView()
         applyDisplayMode()
         // 注册时可能同步收到已恢复的纸卷和电源状态。
         session.setPrinterStatusHandler { [weak self] snapshot in
             self?.update(with: snapshot)
         }
+    }
+
+    func refreshLocalization() {
+        panel.refreshLocalization()
+        paperView.setAccessibilityLabel(L10n.printer("paper.label"))
+        refreshStatus()
+        // 不重建有内容的文本，以保留用户的选区、附件和阅读位置。
+        if showingEmptyText { refreshTextView() }
     }
 
     private func fitDocumentWidth() {
@@ -144,7 +165,7 @@ private final class PrinterViewController: NSViewController {
         do {
             try paper.apply(snapshot)
         } catch {
-            showStatus("纸带更新失败", color: .systemRed, details: error.localizedDescription)
+            status = .rejected(error)
             return
         }
 
@@ -156,7 +177,7 @@ private final class PrinterViewController: NSViewController {
         panel.cutter.isEnabled = !snapshot.rawData.isEmpty
         panel.deck.powerButton.state = snapshot.poweredOn ? .on : .off
         panel.deck.advanceButton.isEnabled = snapshot.poweredOn && !snapshot.paperOut
-        updateStatus(with: snapshot)
+        status = .snapshot(snapshot)
 
         if panel.follow.state == .on &&
             (moved || snapshot.replacesPaper ||
@@ -193,9 +214,10 @@ private final class PrinterViewController: NSViewController {
         textView.showsLineNumbers = AppSettings.shared.printerLineNumbers
         let lines = HP82240PaperTextDecoder.decode(paper.rawData)
         let document: NSAttributedString
+        showingEmptyText = lines.isEmpty
         if lines.isEmpty {
             document = NSAttributedString(
-                string: "暂无打印记录",
+                string: L10n.printer("paper.empty"),
                 attributes: [
                     .font: NSFont.systemFont(ofSize: 13),
                     .foregroundColor: NSColor.secondaryLabelColor,
@@ -300,24 +322,42 @@ private final class PrinterViewController: NSViewController {
         applyDisplayMode()
     }
 
+    private func refreshStatus() {
+        switch status {
+        case .snapshot(let snapshot):
+            updateStatus(with: snapshot)
+        case .rejected(let error):
+            showStatus(L10n.printer("error.update"), color: .systemRed, details: errorSummary(error))
+        case .operationFailed(let error):
+            showStatus(L10n.printer("error.operation"), color: .systemRed, details: errorSummary(error))
+        case nil:
+            break
+        }
+    }
+
     private func updateStatus(with snapshot: HP82240PrinterSnapshot) {
         let state: (String, NSColor?)
         if !snapshot.poweredOn {
-            state = ("已关机", nil)
+            state = (L10n.printer("status.off"), nil)
         } else if snapshot.failureCode != nil {
-            state = (snapshot.outOfMemory ? "内存不足" : "打印失败", .systemRed)
+            state = (snapshot.outOfMemory ? L10n.printer("status.memory") : L10n.printer("status.failed"), .systemRed)
         } else if snapshot.paperOut {
-            state = ("缺纸", .systemOrange)
+            state = (L10n.printer("status.paper"), .systemOrange)
         } else if snapshot.hasTransportWarning {
-            state = ("传输异常", .systemOrange)
+            state = (L10n.printer("status.transport"), .systemOrange)
         } else {
-            state = ("就绪", NSColor(graphiteRGB: 0x44ef87))
+            state = (L10n.printer("status.ready"), NSColor(graphiteRGB: 0x44ef87))
         }
-        let details = "\(snapshot.rawByteCount) 字节 · \(snapshot.paperLineCount) 行" +
-            " · 纠正 \(snapshot.correctedByteCount) · 解码错误 \(snapshot.errorByteCount)" +
-            " · 红外丢失 \(snapshot.transportDroppedByteCount) · 串口丢失 \(snapshot.serialDroppedByteCount)" +
-            (snapshot.failureCode.map { " · 错误码 \($0)" } ?? "")
-        showStatus(state.0, color: state.1, details: details)
+        var diagnostics = [
+            L10n.printer(snapshot.rawByteCount == 1 ? "status.bytes.one" : "status.bytes.other",
+                         snapshot.rawByteCount),
+            L10n.printer(snapshot.paperLineCount == 1 ? "status.lines.one" : "status.lines.other",
+                         snapshot.paperLineCount),
+            L10n.printer("status.diagnostics", snapshot.correctedByteCount, snapshot.errorByteCount,
+                         snapshot.transportDroppedByteCount, snapshot.serialDroppedByteCount)
+        ]
+        if let code = snapshot.failureCode { diagnostics.append(L10n.printer("status.code", code)) }
+        showStatus(state.0, color: state.1, details: diagnostics.joined(separator: " · "))
         let deck = panel.deck
         for button in [deck.printButton, deck.exportButton, deck.shareButton] {
             button.isEnabled = snapshot.paperLineCount != 0
@@ -327,8 +367,8 @@ private final class PrinterViewController: NSViewController {
     private func showStatus(_ status: String, color: NSColor?, details: String) {
         panel.deck.lightColor = color
         let power = panel.deck.powerButton
-        power.toolTip = "打开或关闭打印机 · \(status)\n\(details)"
-        power.setAccessibilityLabel("打印机电源，\(status)")
+        power.toolTip = L10n.printer("power.status", status, details)
+        power.setAccessibilityLabel(L10n.printer("power.label", status))
         power.setAccessibilityHelp(details)
     }
 
@@ -373,12 +413,12 @@ private final class PrinterViewController: NSViewController {
 
     @objc private func confirmClear(_ sender: Any?) {
         let alert = NSAlert()
-        alert.messageText = "撕下并清除纸带？"
+        alert.messageText = L10n.printer("tear.confirm")
         alert.informativeText =
-            "当前纸卷和原始打印数据将被清除，无法撤销。如需保留，请先导出。"
+            L10n.printer("tear.warning")
         alert.alertStyle = .warning
-        alert.addButton(withTitle: "撕下并清除")
-        alert.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: L10n.printer("tear.action"))
+        alert.addButton(withTitle: L10n.printer("cancel")).keyEquivalent = "\u{1b}"
 
         if let window = presentationWindow {
             alert.beginSheetModal(for: window) { [weak self] response in
@@ -418,8 +458,8 @@ private final class PrinterViewController: NSViewController {
 
     func chooseAndLoadRawData() {
         let panel = NSOpenPanel()
-        panel.title = "Open HP 82240B Printer Data"
-        panel.prompt = "Open"
+        panel.title = L10n.printer("open.title")
+        panel.prompt = L10n.printer("open.action")
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         if let binaryType = UTType(filenameExtension: "bin") {
@@ -433,8 +473,8 @@ private final class PrinterViewController: NSViewController {
 
     @objc func chooseAndSaveRawData() {
         let panel = NSSavePanel()
-        panel.title = "Save HP 82240B Printer Data"
-        panel.prompt = "Save"
+        panel.title = L10n.printer("save.title")
+        panel.prompt = L10n.printer("save.action")
         panel.nameFieldStringValue = "HP82240B.bin"
         if let binaryType = UTType(filenameExtension: "bin") {
             panel.allowedContentTypes = [binaryType]
@@ -467,9 +507,9 @@ private final class PrinterViewController: NSViewController {
 
     @objc private func exportPaper(_ sender: NSButton) {
         let menu = NSMenu()
-        for (name, action) in [("导出 PNG…", #selector(chooseAndExportPNG)),
-                               ("导出 PDF…", #selector(chooseAndExportPDF)),
-                               ("保存原始数据…", #selector(chooseAndSaveRawData))] {
+        for (name, action) in [(L10n.printer("export.png"), #selector(chooseAndExportPNG)),
+                               (L10n.printer("export.pdf"), #selector(chooseAndExportPDF)),
+                               (L10n.printer("export.raw"), #selector(chooseAndSaveRawData))] {
             menu.addItem(withTitle: name, action: action, keyEquivalent: "").target = self
         }
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY), in: sender)
@@ -494,8 +534,8 @@ private final class PrinterViewController: NSViewController {
 
     @objc func chooseAndExportPNG() {
         let panel = NSSavePanel()
-        panel.title = "Export HP 82240B Paper as PNG"
-        panel.prompt = "Export"
+        panel.title = L10n.printer("export.png.title")
+        panel.prompt = L10n.printer("export")
         panel.nameFieldStringValue = "HP82240B-Paper.png"
         panel.allowedContentTypes = [.png]
         chooseURL(with: panel) { [self] url in
@@ -509,8 +549,8 @@ private final class PrinterViewController: NSViewController {
 
     @objc func chooseAndExportPDF() {
         let panel = NSSavePanel()
-        panel.title = "Export HP 82240B Paper as PDF"
-        panel.prompt = "Export"
+        panel.title = L10n.printer("export.pdf.title")
+        panel.prompt = L10n.printer("export")
         panel.nameFieldStringValue = "HP82240B-Paper.pdf"
         panel.allowedContentTypes = [.pdf]
         chooseURL(with: panel) { [self] url in
@@ -556,9 +596,30 @@ private final class PrinterViewController: NSViewController {
         }
     }
 
+    private func errorSummary(_ error: Error) -> String {
+        switch error {
+        case is PrinterPaperOutputError:
+            return L10n.printer("error.copy")
+        case is HP82240PaperDocumentEncoderError, is HP82240PaperRendererError:
+            return L10n.printer("error.render")
+        case EmulatorSession.SessionError.printerDataUnavailable:
+            return L10n.printer("error.raw")
+        case let error as CocoaError where error.isFileError:
+            return L10n.printer(error.code.rawValue < CocoaError.Code.fileWriteUnknown.rawValue
+                ? "error.read" : "error.write")
+        default:
+            let info = error as NSError
+            return L10n.printer("error.detail", info.domain, info.code)
+        }
+    }
+
     private func present(error: Error) {
-        showStatus("操作失败", color: .systemRed, details: error.localizedDescription)
-        let alert = NSAlert(error: error)
+        status = .operationFailed(error)
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = L10n.printer("error.operation")
+        alert.informativeText = errorSummary(error)
+        alert.addButton(withTitle: L10n.printer("ok"))
         if let window = presentationWindow {
             alert.beginSheetModal(for: window)
         } else {
@@ -568,12 +629,8 @@ private final class PrinterViewController: NSViewController {
     }
 }
 
-private enum PrinterPaperOutputError: LocalizedError {
+private enum PrinterPaperOutputError: Error {
     case pasteboardWriteFailed
-
-    var errorDescription: String? {
-        "The HP 82240B paper image could not be copied to the clipboard."
-    }
 }
 
 // 显示行号时会切换到 NSLayoutManager，两种 TextKit 路径都要按实际行宽容纳图形。

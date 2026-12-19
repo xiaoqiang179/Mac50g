@@ -33,4 +33,29 @@ struct LanguageSwitchTests {
             #expect(menus.first { $0.title == view }?.items.last?.title == stop)
         }
     }
+
+    @Test func dockedAssistantKeepsDocumentAndLabels() throws {
+        _ = NSApplication.shared
+        let previous = L10n.preference
+        defer { L10n.preference = previous }
+        L10n.preference = .english
+        let content = NSViewController()
+        let draft = NSTextView()
+        draft.string = "草稿"
+        content.view = draft
+        let host = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 600),
+                            styleMask: [.titled], backing: .buffered, defer: false)
+        host.isReleasedWhenClosed = false
+        defer { host.close() }
+        let panel = WorkspacePanel(tool: .assistant, window: host, content: content)
+        panel.move(to: .docked)
+        let dock = try #require(host.titlebarAccessoryViewControllers.first?.view as? NSButton)
+        #expect(dock.title == "Dock")
+        L10n.preference = .simplifiedChinese
+        #expect(dock.title == "停靠")
+        #expect(dock.toolTip == "将AI 助手停靠在计算器窗口中")
+        #expect(panel.placement == .docked)
+        #expect(content.view === draft)
+        #expect(draft.string == "草稿")
+    }
 }

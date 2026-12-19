@@ -67,4 +67,8 @@ public enum L10n {
     public static func app(_ key: String, _ arguments: CVarArg...) -> String {
         text(key, table: "Localizable", language: language, arguments: arguments)
     }
+
+    public static func printer(_ key: String, _ arguments: CVarArg...) -> String {
+        text(key, table: "Printer", language: language, arguments: arguments)
+    }
 }

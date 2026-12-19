@@ -8713,3 +8713,12 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - assistant.test.ts 和 web.test.ts 覆盖并发双语及缺省请求、模型列表缺参和取消。
   pnpm typecheck 通过，允许本机回环监听后该包 81 项测试通过。已同步 CodeGraph。
   使用模拟模型，未验证外部模型实际答复。后续接入网页与原生语言通知。
+
+## 2026-12-19 — 记录 0286 — 切换工作区与打印机语言并保留纸带
+
+- I2 在紧凑打印机布局上修改 CalculatorWorkspace、WorkspacePanel、PrinterControlDeck、
+  PrinterPanelView、PrinterPaperView 和 PrinterWindowController。Mac50gL10n 新增 Printer 表，
+  切换时更新工作区工具、弹窗标题、状态提示和辅助标签，保留内容和选区。
+- 更新 PrinterPanelTests 和 LanguageSwitchTests。首次回归发现赋新标题会改变图标布局，
+  恢复仅图标显示后，资源、菜单、工作区和打印机定向测试共 15 项通过，覆盖 360 pt
+  窄栏、纸带读回和英中英切换。已同步 CodeGraph。已打开的系统文件面板沿用原语言。

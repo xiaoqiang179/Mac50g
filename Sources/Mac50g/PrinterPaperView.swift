@@ -54,7 +54,6 @@ final class PrinterPaperView: NSView {
         super.init(frame: frameRect)
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
-        setAccessibilityLabel("HP 82240B 纸带")
     }
 
     @available(*, unavailable)

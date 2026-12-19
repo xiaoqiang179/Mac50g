@@ -1,9 +1,10 @@
+import Mac50gL10n
 import AppKit
 
 enum WorkspaceTool: String, CaseIterable {
     case printer, assistant
 
-    var title: String { self == .printer ? "HP 82240B Printer" : "AI Assistant" }
+    var title: String { L10n.app(self == .printer ? "menu.printer" : "menu.assistant") }
     var symbol: String { self == .printer ? "sidebar.left" : "sidebar.right" }
     var defaultWidth: CGFloat { self == .printer ? 380 : 420 }
     static let minimumWidth: CGFloat = 360
@@ -21,6 +22,10 @@ final class WorkspacePanel: NSViewController, NSWindowDelegate {
     var onChange: ((PanelPlacement) -> Void)?
     private(set) var placement: PanelPlacement = .hidden
     private let header = NSStackView()
+    private let headerTitle = NSTextField(labelWithString: "")
+    private lazy var dock = NSButton(title: "", target: self, action: #selector(dockPanel))
+    private lazy var pop = button("arrow.up.right.square", #selector(popOut))
+    private lazy var close = button("xmark", #selector(hidePanel))
     private var headerHeight: NSLayoutConstraint?
     private let content: NSViewController
 
@@ -32,12 +37,12 @@ final class WorkspacePanel: NSViewController, NSWindowDelegate {
         window.contentViewController = nil
         window.delegate = self
         let accessory = NSTitlebarAccessoryViewController()
-        let dock = NSButton(title: "Dock", target: self, action: #selector(dockPanel))
         dock.image = NSImage(systemSymbolName: tool.symbol, accessibilityDescription: nil)
         dock.imagePosition = .imageLeading
         dock.bezelStyle = .accessoryBarAction
-        dock.toolTip = "Dock \(tool.title) in Calculator Window"
-        dock.sizeToFit()
+        NotificationCenter.default.addObserver(self, selector: #selector(updateLanguage),
+                                               name: L10n.didChange, object: nil)
+        updateLanguage()
         accessory.view = dock
         accessory.layoutAttribute = .right
         window.addTitlebarAccessoryViewController(accessory)
@@ -52,16 +57,13 @@ final class WorkspacePanel: NSViewController, NSWindowDelegate {
         let body = content.view
         body.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(body)
-        let pop = button("arrow.up.right.square", "Open in Separate Window", #selector(popOut))
-        let close = button("xmark", "Hide \(tool.title)", #selector(hidePanel))
         header.spacing = 8
         if let printer = body as? PrinterPanelView {
             printer.installWorkspaceActions(header)
             body.topAnchor.constraint(equalTo: root.topAnchor).isActive = true
         } else {
-            let title = NSTextField(labelWithString: tool.title)
-            title.font = .systemFont(ofSize: 13, weight: .semibold)
-            header.addArrangedSubview(title)
+            headerTitle.font = .systemFont(ofSize: 13, weight: .semibold)
+            header.addArrangedSubview(headerTitle)
             header.addArrangedSubview(NSView())
             header.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(header)
@@ -84,13 +86,22 @@ final class WorkspacePanel: NSViewController, NSWindowDelegate {
         view = root
     }
 
-    private func button(_ symbol: String, _ label: String, _ action: Selector) -> NSButton {
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)!
+    @objc private func updateLanguage() {
+        headerTitle.stringValue = tool.title
+        dock.title = L10n.app("menu.dock")
+        dock.toolTip = L10n.app("menu.dockHint", tool.title)
+        dock.sizeToFit()
+        for (button, label) in [(pop, L10n.app("menu.detach")), (close, L10n.app("menu.hide", tool.title))] {
+            button.toolTip = label
+            button.setAccessibilityLabel(label)
+        }
+    }
+
+    private func button(_ symbol: String, _ action: Selector) -> NSButton {
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)!
         let button = NSButton(image: image, target: self, action: action)
         button.isBordered = false
         button.contentTintColor = .secondaryLabelColor
-        button.toolTip = label
-        button.setAccessibilityLabel(label)
         button.widthAnchor.constraint(equalToConstant: 24).isActive = true
         return button
     }

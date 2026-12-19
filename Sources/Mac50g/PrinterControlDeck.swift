@@ -1,4 +1,5 @@
 import AppKit
+import Mac50gL10n
 
 /// 打印机底座。电源和纸卷状态由宿主的打印机快照驱动。
 @MainActor
@@ -6,15 +7,30 @@ final class PrinterControlDeck: NSView {
     let powerButton: NSButton = PrinterDeckButton(.power)
     let advanceButton: NSButton = PrinterDeckButton(.advance)
     let clearButton: NSButton = PrinterDeckButton(.clear)
-    let printButton = actionButton("打印", "printer")
-    let exportButton = actionButton("导出", "square.and.arrow.down")
-    let shareButton = actionButton("共享", "square.and.arrow.up")
+    let printButton = actionButton("printer")
+    let exportButton = actionButton("square.and.arrow.down")
+    let shareButton = actionButton("square.and.arrow.up")
 
     var lightColor: NSColor? {
         didSet { updatePowerLight() }
     }
     var pulse: CGFloat = 0 {
         didSet { if pulse != oldValue { updatePowerLight() } }
+    }
+
+    func refreshLocalization() {
+        func configure(_ button: NSButton, _ title: String, _ help: String? = nil) {
+            button.title = title
+            if button.image != nil { button.imagePosition = .imageOnly }
+            button.toolTip = help ?? title
+            button.setAccessibilityLabel(title)
+        }
+        configure(powerButton, L10n.printer("power"), L10n.printer("power.help"))
+        configure(advanceButton, L10n.printer("feed"), L10n.printer("feed.help"))
+        configure(clearButton, L10n.printer("clear"), L10n.printer("clear.help"))
+        configure(printButton, L10n.printer("print"))
+        configure(exportButton, L10n.printer("export"))
+        configure(shareButton, L10n.printer("share"))
     }
 
     private func updatePowerLight() {
@@ -24,6 +40,7 @@ final class PrinterControlDeck: NSView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
+        refreshLocalization()
         for button in [powerButton, advanceButton, clearButton, printButton, exportButton, shareButton] {
             addSubview(button)
         }
@@ -32,15 +49,13 @@ final class PrinterControlDeck: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    private static func actionButton(_ name: String, _ symbol: String) -> NSButton {
-        let button = NSButton(title: name, target: nil, action: nil)
+    private static func actionButton(_ symbol: String) -> NSButton {
+        let button = NSButton(title: "", target: nil, action: nil)
         button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 19, weight: .regular))
         button.imagePosition = .imageOnly
         button.isBordered = false
         button.contentTintColor = .white
-        button.toolTip = name
-        button.setAccessibilityLabel(name)
         return button
     }
 
@@ -84,11 +99,7 @@ final class PrinterControlDeck: NSView {
 /// 保留 NSButton 的事件跟踪、切换和辅助功能行为，按下只改变键面的行程。
 @MainActor
 private final class PrinterDeckButton: NSButton {
-    enum Kind: String {
-        case power = "电源"
-        case advance = "进纸"
-        case clear = "清除"
-    }
+    enum Kind { case power, advance, clear }
 
     private let kind: Kind
 
@@ -97,13 +108,6 @@ private final class PrinterDeckButton: NSButton {
         super.init(frame: .zero)
         setButtonType(kind == .power ? .pushOnPushOff : .momentaryPushIn)
         isBordered = false
-        title = kind.rawValue
-        setAccessibilityLabel(title)
-        toolTip = switch kind {
-        case .power: "打开或关闭打印机"
-        case .advance: "进纸一行"
-        case .clear: "清除当前纸带…"
-        }
     }
 
     @available(*, unavailable)

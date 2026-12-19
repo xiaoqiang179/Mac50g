@@ -1,4 +1,5 @@
 import AppKit
+import Mac50gL10n
 
 /// 停靠或弹出时 AppKit 会重新应用系统滚动条样式。纸仓始终使用浮层，文本沿用系统设置。
 private final class PrinterScrollView: NSScrollView {
@@ -11,9 +12,9 @@ private final class PrinterScrollView: NSScrollView {
 /// 纸带从切纸口向上延伸，上下两行工具栏高度固定，缩放时只改变纸仓。
 @MainActor
 final class PrinterPanelView: NSView {
-    let mode = NSSegmentedControl(labels: ["纸带", "文本"], trackingMode: .selectOne, target: nil, action: nil)
-    let lineNumbers = NSButton(checkboxWithTitle: "行号", target: nil, action: nil)
-    let follow = NSButton(checkboxWithTitle: "自动滚动", target: nil, action: nil)
+    let mode = NSSegmentedControl(labels: ["", ""], trackingMode: .selectOne, target: nil, action: nil)
+    let lineNumbers = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    let follow = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     let scroll: NSScrollView = PrinterScrollView()
     let deck = PrinterControlDeck()
     let cutter = PrinterCutter()
@@ -34,6 +35,7 @@ final class PrinterPanelView: NSView {
         mode.font = .systemFont(ofSize: 13, weight: .medium)
         follow.font = .systemFont(ofSize: 13)
         lineNumbers.font = follow.font
+        refreshLocalization()
         icon.image = NSImage(systemSymbolName: "printer", accessibilityDescription: "HP 82240B")?
             .withSymbolConfiguration(.init(pointSize: 21, weight: .regular))
         icon.contentTintColor = .labelColor
@@ -61,6 +63,22 @@ final class PrinterPanelView: NSView {
         if scroll.contentSize.width != scroll.documentView?.frame.width { needsLayout = true }
     }
 
+    func refreshLocalization() {
+        mode.setLabel(L10n.printer("mode.paper"), forSegment: 0)
+        mode.setLabel(L10n.printer("mode.text"), forSegment: 1)
+        mode.setAccessibilityLabel(L10n.printer("mode.label"))
+        lineNumbers.title = L10n.printer("mode.numbers")
+        lineNumbers.toolTip = L10n.printer("mode.numbers.help")
+        lineNumbers.setAccessibilityLabel(lineNumbers.toolTip)
+        follow.title = L10n.printer("mode.follow")
+        follow.toolTip = L10n.printer("mode.follow.help")
+        follow.setAccessibilityLabel(follow.toolTip)
+        cutter.toolTip = L10n.printer("tear.help")
+        cutter.setAccessibilityLabel(L10n.printer("tear.label"))
+        deck.refreshLocalization()
+        needsLayout = true
+    }
+
     func showText(_ enabled: Bool) {
         lineNumbers.isHidden = !enabled
         cutter.isHidden = enabled
@@ -85,19 +103,21 @@ final class PrinterPanelView: NSView {
         }
         let right = width - (docked ? 84 : 12)
         let textMode = !lineNumbers.isHidden
-        // 窄栏文本模式给行号让位，保留全部操作。
-        icon.isHidden = textMode && right < 320
+        let gap: CGFloat = textMode ? 6 : 12
+        let followWidth = ceil(follow.intrinsicContentSize.width)
+        let numbersWidth = textMode ? ceil(lineNumbers.intrinsicContentSize.width) : 0
+        let available = right - followWidth - gap - (textMode ? numbersWidth + gap : 0)
+        // 在最窄停靠宽度下优先保证两种语言的控件标题完整。
+        icon.isHidden = available - 48 < max(114, mode.intrinsicContentSize.width)
         icon.frame = NSRect(x: 12, y: 9, width: 26, height: 26)
         let left: CGFloat = icon.isHidden ? 10 : 48
-        let gap: CGFloat = textMode ? 6 : 12
-        let modeWidth = min(148, right - left - 84 - gap - (textMode ? 60 : 0))
-        mode.frame = NSRect(x: left, y: 9, width: modeWidth, height: 26)
+        mode.frame = NSRect(x: left, y: 9, width: min(148, max(0, available - left)), height: 26)
         var x = mode.frame.maxX + gap
         if textMode {
-            lineNumbers.frame = NSRect(x: x, y: 11, width: 54, height: 22)
-            x += 60
+            lineNumbers.frame = NSRect(x: x, y: 11, width: numbersWidth, height: 22)
+            x += numbersWidth + gap
         }
-        follow.frame = NSRect(x: x, y: 11, width: 84, height: 22)
+        follow.frame = NSRect(x: x, y: 11, width: followWidth, height: 22)
     }
 
     override func layout() {

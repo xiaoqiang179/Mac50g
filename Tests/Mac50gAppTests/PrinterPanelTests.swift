@@ -1,4 +1,5 @@
 import AppKit
+import Mac50gL10n
 import Testing
 @testable import Mac50g
 
@@ -186,6 +187,15 @@ struct PrinterPanelTests {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(document.string.contains("\u{fffc}"))
+        let selection = NSRange(location: 1, length: 3)
+        let content = document.string
+        document.setSelectedRange(selection)
+        let previous = L10n.preference
+        defer { L10n.preference = previous }
+        L10n.preference = L10n.language == "en" ? .simplifiedChinese : .english
+        #expect(panel.scroll.documentView === document)
+        #expect(document.selectedRange() == selection)
+        #expect(document.string == content)
         #expect(panel.scroll.contentView.bounds.maxY >= document.frame.height - 1)
     }
 
@@ -199,7 +209,9 @@ struct PrinterPanelTests {
         window.setContentSize(NSSize(width: 360, height: 420))
         panel.layoutSubtreeIfNeeded()
         let actions = [panel.deck.printButton, panel.deck.exportButton, panel.deck.shareButton]
-        #expect(actions.map(\.title) == ["打印", "导出", "共享"])
+        let english = L10n.language == "en"
+        let titles = english ? ["Print", "Export", "Share"] : ["打印", "导出", "共享"]
+        #expect(actions.map(\.title) == titles)
         #expect(actions.allSatisfy { $0.imagePosition == .imageOnly && $0.image != nil })
         #expect(actions.allSatisfy { $0.target != nil && $0.action != nil && !$0.isEnabled })
         #expect(panel.cutter.action == panel.deck.clearButton.action)
@@ -213,7 +225,10 @@ struct PrinterPanelTests {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(actions.allSatisfy { $0.isEnabled })
-        #expect(panel.deck.powerButton.toolTip?.contains("就绪") == true)
+        #expect(panel.deck.powerButton.toolTip?.contains(english ? "Ready" : "就绪") == true)
+        // 在同一纸卷上更改语言，不能重开会话、改变电源状态或释放文档。
+        verifyLanguageSwitch(window: window, panel: panel)
+        #expect(try await session.copyPrinterRawData() == bytes)
         panel.deck.advanceButton.performClick(nil)
         #expect(try await session.copyPrinterRawData() == bytes + Data([4]))
         panel.deck.powerButton.performClick(nil)
@@ -223,7 +238,7 @@ struct PrinterPanelTests {
         }
         #expect(!panel.deck.advanceButton.isEnabled)
         #expect(panel.deck.lightColor == nil)
-        #expect(panel.deck.powerButton.toolTip?.contains("已关机") == true)
+        #expect(panel.deck.powerButton.toolTip?.contains(english ? "Powered off" : "已关机") == true)
         #expect(actions.allSatisfy { $0.isEnabled })
         panel.deck.powerButton.performClick(nil)
         for _ in 0..<100 {
@@ -231,7 +246,7 @@ struct PrinterPanelTests {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(panel.deck.lightColor == NSColor(graphiteRGB: 0x44ef87))
-        #expect(panel.deck.powerButton.toolTip?.contains("就绪") == true)
+        #expect(panel.deck.powerButton.toolTip?.contains(english ? "Ready" : "就绪") == true)
         session.clearPrinterPaper()
         #expect(try await session.copyPrinterRawData().isEmpty)
         for _ in 0..<100 {
@@ -240,5 +255,50 @@ struct PrinterPanelTests {
         }
         #expect(!panel.cutter.isEnabled && !panel.deck.clearButton.isEnabled)
         #expect(actions.allSatisfy { !$0.isEnabled })
+    }
+
+    private func verifyLanguageSwitch(window: NSWindow, panel: PrinterPanelView) {
+        let previous = L10n.preference
+        defer { L10n.preference = previous }
+        let document = panel.scroll.documentView
+        let selected = panel.mode.selectedSegment
+        let power = panel.deck.powerButton
+        for language: LanguagePreference in [.english, .simplifiedChinese, .english] {
+            L10n.preference = language
+            let en = language == .english
+            #expect(window.title == (en ? "HP 82240B Printer" : "HP 82240B 打印机"))
+            #expect(panel.mode.label(forSegment: 0) == (en ? "Paper" : "纸带"))
+            #expect(panel.mode.label(forSegment: 1) == (en ? "Text" : "文本"))
+            #expect(panel.mode.selectedSegment == selected)
+            #expect(panel.scroll.documentView === document)
+            #expect(panel.deck.advanceButton.title == (en ? "Feed" : "进纸"))
+            #expect(panel.deck.printButton.toolTip == (en ? "Print" : "打印"))
+            #expect(panel.deck.shareButton.accessibilityLabel() == (en ? "Share" : "共享"))
+            #expect(panel.deck.exportButton.isEnabled)
+            #expect(power.state == .on)
+            #expect(power.toolTip?.contains(en ? "6 bytes" : "6 字节") == true)
+            #expect(power.accessibilityLabel() == (en ? "Printer power, Ready" : "打印机电源，就绪"))
+        }
+    }
+
+    @Test func localizedTextOptionsFitNarrowDock() {
+        _ = NSApplication.shared
+        let previous = L10n.preference
+        defer { L10n.preference = previous }
+        for language: LanguagePreference in [.english, .simplifiedChinese] {
+            L10n.preference = language
+            let panel = PrinterPanelView(frame: NSRect(x: 0, y: 0, width: 360, height: 420))
+            let actions = NSStackView()
+            panel.installWorkspaceActions(actions)
+            panel.showText(true)
+            panel.layoutSubtreeIfNeeded()
+            #expect(panel.mode.frame.width >= panel.mode.intrinsicContentSize.width)
+            #expect(panel.mode.frame.maxX <= panel.lineNumbers.frame.minX)
+            #expect(panel.lineNumbers.frame.maxX <= panel.follow.frame.minX)
+            #expect(panel.follow.frame.maxX <= actions.frame.minX)
+            for button in [panel.follow, panel.lineNumbers] {
+                #expect(button.frame.width >= button.intrinsicContentSize.width)
+            }
+        }
     }
 }

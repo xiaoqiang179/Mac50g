@@ -1,3 +1,4 @@
+import Mac50gL10n
 import AppKit
 
 /// 以计算器的屏幕坐标为基准，只增减面板一侧的宽度。
@@ -40,6 +41,8 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate, NSToolba
         self.calculator = calculator
         self.defaults = defaults
         super.init(nibName: nil, bundle: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(updateLanguage),
+                                               name: L10n.didChange, object: nil)
         for tool in WorkspaceTool.allCases {
             let saved = defaults?.double(forKey: "workspace.\(tool.rawValue).width") ?? 0
             widths[tool] = saved >= WorkspaceTool.minimumWidth ? saved : tool.defaultWidth
@@ -238,6 +241,20 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate, NSToolba
         proposed - (splitView.arrangedSubviews[index + 1] === calculator.view ? minimum.width : WorkspaceTool.minimumWidth)
     }
 
+    @objc private func updateLanguage() {
+        for item in mainWindow?.toolbar?.items ?? [] {
+            guard let tool = WorkspaceTool(rawValue: item.itemIdentifier.rawValue),
+                  let button = buttons[tool] else { continue }
+            localize(item, button, tool)
+        }
+    }
+
+    private func localize(_ item: NSToolbarItem, _ button: NSButton, _ tool: WorkspaceTool) {
+        item.label = tool.title
+        button.toolTip = L10n.app("menu.toggle", tool.title, tool == .printer ? "⇧⌘P" : "⇧⌘A")
+        button.setAccessibilityLabel(tool.title)
+    }
+
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [.init("printer"), .flexibleSpace, .init("assistant")]
     }
@@ -250,14 +267,12 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate, NSToolba
                  willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
         guard let tool = WorkspaceTool(rawValue: identifier.rawValue) else { return nil }
         let item = NSToolbarItem(itemIdentifier: identifier)
-        item.label = tool.title
         item.isNavigational = tool == .printer
         let image = NSImage(systemSymbolName: tool.symbol, accessibilityDescription: tool.title)!
         let button = NSButton(image: image, target: self, action: #selector(togglePanel(_:)))
         button.bezelStyle = .texturedRounded
         button.setButtonType(.toggle)
-        button.toolTip = "Show or Hide \(tool.title)" + (tool == .printer ? " (⇧⌘P)" : " (⇧⌘A)")
-        button.setAccessibilityLabel(tool.title)
+        localize(item, button, tool)
         button.state = placement(of: tool) == .hidden ? .off : .on
         buttons[tool] = button
         item.view = button
