@@ -52,6 +52,12 @@ export function createExecution(
     }
   }
 
+  function plottedCurve() {
+    const plan = planner?.state;
+    const last = plan?.completed.at(-1)?.step;
+    if (plan?.phase === 'done' && last?.action === 'plot' && keys.length === lastPlanKeys) return last.expression;
+  }
+
   function assess(answer: string, evidence: ReadBack, depth?: number) {
     const verdict = task.assess(answer, evidence, keys, depth);
     const plan = planner?.state;
@@ -59,7 +65,13 @@ export function createExecution(
       const reason = plan.issue || '计划尚有未核实的输入，已暂停。';
       return { ...verdict, verified: false, mismatch: false, status: 'failed' as const, answer: reason, reason };
     }
-    // 最后一步经过技能的独立检查后，再对照稳定栈顶。缺少后续步骤或输出时只显示读回。
+    // 绘图以真实 LCD 为依据，其余计算步骤核对稳定栈顶。
+    const curve = plottedCurve();
+    if (plan && curve && evidence.curve === curve) {
+      const reason = '已核对两轴范围和稳定 LCD 曲线。';
+      const answer = planAnswer(plan.completed.map(item => item.step), keys, 'Y1(X)=' + curve, params.language);
+      return { ...verdict, verified: true, readBack: true, mismatch: false, status: 'verified' as const, reason, answer };
+    }
     const output = plan?.completed.at(-1)?.output;
     const value = output?.formula ?? output?.text;
     if (plan?.phase !== 'done' || keys.length !== lastPlanKeys || !value) return verdict;
@@ -86,7 +98,7 @@ export function createExecution(
     return { ...verdict, ...claim, status, answer: programAnswer };
   }
 
-  return { tools, context: planner?.context, execute, assess,
-    hasPlanOutput: () => !!planner?.state.completed.at(-1)?.output };
+  return { tools, context: planner?.context, execute, assess, plottedCurve,
+    hasPlanOutput: () => !!plottedCurve() || !!planner?.state.completed.at(-1)?.output };
 
 }

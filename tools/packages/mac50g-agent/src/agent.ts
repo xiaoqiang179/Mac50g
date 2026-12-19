@@ -174,7 +174,7 @@ async function runAgentLoop(params: AgentParams, progress: Progress): Promise<Ag
 
     onEvent?.(status('verifying', language));
     const evidence = await readBack(params.mcp, settleMs, onEvent, signal, {
-      checkIdle: hostTools.some(t => t.name === 'get_status'),
+      checkIdle: hostTools.some(t => t.name === 'get_status'), curve: execution.plottedCurve(),
     });
     const verdict = execution.assess(response.text, evidence, initialDepth);
     if (progress.denial) {

@@ -8,6 +8,7 @@ export function planAnswer(steps: readonly Step[], keys: readonly string[], valu
       case 'lim': return 'lim(' + step.expression + ', ' + step.variable + '=' + step.point + ')';
       case 'RANM': return 'RANM ' + step.rows + '×' + step.cols;
       case 'integral': return '∫ ' + step.expression + ' [' + step.lower + ', ' + step.upper + ']';
+      case 'plot': return 'Y1 → PLOT WINDOW → DRAW';
       case 'mode': return step.target;
       case 'tvm': return 'PV = ' + step.value;
       case 'window': return 'H-View → ' + step.value;

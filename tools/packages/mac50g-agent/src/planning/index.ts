@@ -5,6 +5,7 @@ import type { MCPToolInfo, ToolCall } from '../providers/provider.js';
 import { applyCommand, createMatrix, recoverMatrix } from './matrix.js';
 import { calculator, check, mainScreen, type Execute, type ObjectRead } from './observe.js';
 import { planSchema, type Command, type Step } from './request.js';
+import { drawCurve } from './plot.js';
 import { calculus, setMode, supportsLimit, updateField } from './skills.js';
 
 interface Completed {
@@ -120,6 +121,9 @@ export function createPlanner(intent: string, resume?: MatrixContinuation) {
           manual = await invoke('search_hp50g_manual', { query: step.query });
           done.screen = display.text;
           state.phase = 'observe';
+        } else if (step.action === 'plot') {
+          check(!previous, '绘图只能从任务起点执行');
+          done.screen = await drawCurve(calc, display, step.expression);
         } else if (step.action === 'mode') {
           done.screen = (await setMode(calc, display, step.target)).text;
         } else if (step.action === 'tvm' || step.action === 'window') {

@@ -88,6 +88,13 @@ export const catalog = [
     effects: '新增一层结果', recovery: inspect,
   },
   {
+    id: 'plot', level: 'L1', keywords: ['画', '绘图'],
+    source: '用户指南 12-13～12-15，另见 stats-09', evidence: 'stats-02',
+    requires: 'ALG、弧度、空函数表', input: 'X^2 或 SIN(X)，需明确给出两轴范围',
+    action: '录入 Y1，核对四个边界后 DRAW', output: '原始 LCD 上的曲线与函数逐列对应',
+    effects: '增加 Y1，更新窗口，停在图上', recovery: '不清图，不改写已有函数，范围不符时停止',
+  },
+  {
     id: 'window', level: 'L1', keywords: ['绘图窗口', 'H-View', '横轴', '水平范围'],
     source: '用户指南 12-14～12-15', evidence: 'stats-10',
     requires: 'PLOT WINDOW，H-View 右端已选中', input: '原文水平上限',

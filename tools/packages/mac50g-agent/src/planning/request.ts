@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { canonicalExpression, parseLimit } from '../limit-expression.js';
+import { requestedCurve } from './plot.js';
 import { queryCatalog, type Action } from './catalog.js';
 
 // 第一阶段只保留文本证据，不把复合目标压缩成单一意图标签。
@@ -27,6 +28,7 @@ const definitions = {
   DET: z.strictObject({ action: z.literal('DET'), source }),
   PR1: z.strictObject({ action: z.literal('PR1'), source }),
   tvm: z.strictObject({ action: z.literal('tvm'), value: numeric }),
+  plot: z.strictObject({ action: z.literal('plot'), expression: z.enum(['X^2', 'SIN(X)']) }),
   window: z.strictObject({ action: z.literal('window'), value: numeric }),
   explore: z.strictObject({ action: z.literal('explore'), query: z.string().trim().min(1).max(128) })
     .describe('L3 最后一步，用原题片段查手册并重读现场，依据返回值规划下一步'),
@@ -93,6 +95,8 @@ function checkSource(text: string, step: Step) {
     }
     case 'tvm':
       return one(text, /(?:现值|\bPV)\s*(?:改|设|填|输入|=)\s*[成为至]?\s*([+−-]?\d+(?:\.\d+)?)(?![.\d,万亿])/gi)?.[1] === step.value;
+    case 'plot':
+      return requestedCurve(text) === step.expression;
     case 'window':
       return one(text, /(?:横轴|水平|H-View)\s*(?:右端点?|上限|最大值)\s*(?:改|设|=)[成为至]?\s*([+−-]?\d+(?:\.\d+)?)(?![.\d])/gi)?.[1] === step.value;
     case 'explore':
@@ -108,13 +112,14 @@ function checkSource(text: string, step: Step) {
 // 第二阶段按候选生成模型 Schema。整份计划先验参再发键，避免错误的后续步骤留下半成品。
 export function planSchema(original: string) {
   const facts = understand(original);
-  const candidates = queryCatalog(facts.goals.join('\n'));
+  const candidates = queryCatalog(facts.goals.join('\n')).filter(c => c.id !== 'plot' || requestedCurve(original));
   const choices = candidates.map(candidate => definitions[candidate.id]);
   const schema = z.strictObject({
     steps: z.array(z.union([...choices, definitions.explore])).min(1).max(8),
   });
   function parse(args: unknown, prior?: Step): Step[] {
     const { steps } = schema.parse(args);
+    if (steps.some(s => s.action === 'plot') && steps.length !== 1) throw new Error('绘图只能单独执行');
     const seen = new Set<string>();
     for (const step of steps) {
       if (!checkSource(original, step)) {

@@ -265,3 +265,21 @@ test('只打印栈顶一次，保留下层对象并在纸带核对本次新增�
     t.diagnostic('纸带新增一份 ' + paper.text.trim() + '，原栈保持 60、73。')
   })
 })
+
+for (const [id, expression] of [['stats-02', 'X^2'], ['stats-09', 'SIN(X)']]) {
+  test('从空函数表开始核对两轴及实际 LCD 曲线 ' + expression, async t => {
+    await demonstrate(t, id, [{ action: 'plot', expression }], async ({ client, result }) => {
+      const { pixelsBase64, text } = await client.callTool('read_display', {})
+      assert.match(text, /TRACE/)
+      assert.equal(result.verified, true, result.answer)
+      assert.deepEqual(result.keys, row('paths.jsonl', id).turns[0].segments.flat())
+      // 按各题的特征点独立检查 LCD，另由运行时逐列检查曲线。
+      const points = id === 'stats-02' ? [[32, 53], [65, 66], [98, 53]] : [[33, 66], [65, 40], [97, 13]]
+      const pixels = Buffer.from(pixelsBase64, 'base64')
+      for (const [x, y] of points) {
+        assert.ok([-2, -1, 0, 1, 2].some(offset => pixels[(y + offset) * 131 + x]))
+      }
+      t.diagnostic('已核对 LCD 特征点 ' + JSON.stringify(points))
+    })
+  })
+}
