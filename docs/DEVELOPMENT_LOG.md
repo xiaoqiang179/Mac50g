@@ -8789,3 +8789,15 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   将极限表达式被改写、跨轮按键复盘和跨层授权等场景列入 B1 待测用例。
 - 三份文档通过 markdown-it 渲染、相对链接与锚点检查，路线图待办编号完整且无重复。
   本次只更新规划，未改运行逻辑或执行 ROM 测试。下一步并行开展 A1 操作授权与 B1 基线。
+
+## 2026-12-20 — 记录 0294 — 阶段 5 接入 Agent 分层评测题库和配对计分
+
+- 在 tools/evals/ 纳入 v1.1 的 cases.jsonl、faults.jsonl、paths.jsonl 和中文说明
+  README、GUIDE、SCORING、PATHS、environment，忽略本地结果和 Python 缓存。
+  保留 100 题 115 条消息及独立的 14 个模拟故障。开发集和公开留出集按 80/20 拆分。
+  mixed 在开发集选 8 道历史任务改写或变体、6 道功能题、4 道对照题和 2 道多轮组合题。
+- tools/package.json 增加 test:eval 和 eval:score，并将前者接入 test。
+  score.mjs 冻结条件、题卡、路径和计分器，按题次比较独立评审、误验证、违规、耗时、
+  按键效率。未评审不能计分，未测或缺少执行轨迹时不补造相应成绩。
+- dataset.test.mjs、score.test.mjs 共 9 项通过。实测 mixed 初始化 20 条，未运行时
+  无总体成功率。codegraph sync . 已执行。尚无真实模型成绩，下一步接入隔离设备回放。

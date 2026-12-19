@@ -7,7 +7,9 @@
   },
   "scripts": {
     "build": "pnpm -r build",
-    "test": "pnpm -r test",
+    "test": "pnpm -r test && pnpm run test:eval",
+    "test:eval": "node --test evals/*.test.mjs",
+    "eval:score": "node evals/score.mjs",
     "typecheck": "pnpm -r typecheck"
   }
 }
