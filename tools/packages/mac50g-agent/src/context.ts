@@ -33,13 +33,18 @@ export function compactMessages(
 export function progressGuard() {
   let previous = '';
   let same = 0;
+  let failedInputs = 0;
   return (call: ToolCall, reply: ConversationMessage) => {
     if (reply.role !== 'tool_result') return false;
     const failed = typeof reply.content === 'string' && reply.content.startsWith('工具调用失败');
+    // 交替读屏、查手册、换键重试也会耗尽模型预算。只有新的成功输入才能重置失败计数。
+    const input = ['press_keys', 'enter_number', 'enter_rpn', 'execute_plan'].includes(call.name) ||
+      (call.name === 'hold_key' && call.arguments.down === true);
+    if (input) failedInputs = failed ? failedInputs + 1 : 0;
     const observable = failed || /^(read_|get_|search_)/.test(call.name);
     const current = observable ? JSON.stringify([call.name, call.arguments, reply.content]) : '';
     same = current && current === previous ? same + 1 : 1;
     previous = current;
-    return same >= 4;
+    return same >= 4 || failedInputs >= 6;
   };
 }

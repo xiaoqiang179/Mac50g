@@ -166,7 +166,7 @@ async function runAgentLoop(params: AgentParams, progress: Progress): Promise<Ag
         const reply = await runTool(params, step, call, input => execution.execute(input, iteration), progress);
         messages.push(reply);
         if (stalled(call, reply)) {
-          throw new RunStopped('连续四次调用没有新证据，已暂停输入，请核对现场。', 'iterations', progress.keys);
+          throw new RunStopped('重复观测无变化或多次输入失败，已暂停输入，请核对现场。', 'iterations', progress.keys);
         }
       }
       continue;

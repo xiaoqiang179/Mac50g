@@ -37,3 +37,17 @@ test('重复工具错误或无变化观测触发停止，不限制合法连续�
   for (let i = 0; i < 4; i++) assert.equal(repeat('read_stack', '1'), i === 3);
   assert.equal(repeat('read_stack', '2'), false);
 });
+
+test('读屏和查手册不能掩盖连续失败的输入，成功输入后重新计数', () => {
+  const check = progressGuard();
+  const step = (name: string, content: string) => check({ name, id: 'x', arguments: {} },
+    { role: 'tool_result', name, toolCallId: 'x', content });
+  for (const attempts of [5, 6]) {
+    assert.equal(step('press_keys', '已接收'), false);
+    for (let n = 1; n <= attempts; n++) {
+      assert.equal(step('get_status', '空闲'), false);
+      assert.equal(step('search_hp50g_manual', '手册第' + n + '页'), false);
+      assert.equal(step(n % 2 ? 'press_keys' : 'execute_plan', '工具调用失败：菜单不符'), n === 6);
+    }
+  }
+});
