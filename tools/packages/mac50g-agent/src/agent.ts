@@ -1,3 +1,4 @@
+import { createCheckpoint, type Checkpoint } from './checkpoint.js'
 import { status, type Language } from './language.js'
 import { abortable, isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from './abort.js'
 import type { ManualSearchResult } from './assistant.js'
@@ -65,6 +66,7 @@ export interface AgentParams {
   signal?: AbortSignal;
   /** 之前几轮的可见文本。服务端会丢掉工具轨迹和超长内容。 */
   history?: unknown;
+  checkpoint?: Checkpoint;
 }
 
 // 截图和结构来自同一帧；兼容尚未提供布局的旧宿主。
@@ -83,7 +85,11 @@ export function readDisplayContent(result: unknown): ContentPart[] {
 export async function runAgent(params: AgentParams): Promise<AgentResult> {
   const progress = { keys: [] as string[] };
   try {
-    return await runAgentLoop(params, progress);
+    const checkpoint = params.checkpoint ?? createCheckpoint();
+    checkpoint.begin(params.intent);
+    const result = await runAgentLoop({ ...params, checkpoint, mcp: checkpoint.wrap(params.mcp) }, progress);
+    checkpoint.finish(result.verified);
+    return result;
   } catch (error) {
     // 定时器创建的原始停止原因没有按键记录。到任务边界再附上实际进度。
     if (error instanceof RunStopped && error !== params.signal?.reason) throw error;

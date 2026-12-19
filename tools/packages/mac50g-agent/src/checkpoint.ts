@@ -1,0 +1,177 @@
+import { isAbortError, throwIfAborted } from './abort.js'
+import type { MCPToolHandle } from './mcp-client.js'
+import { entryKeys } from './rpn-entry.js'
+import { enrichStackResult } from './stack-formula.js'
+import { readBack } from './verify.js'
+
+interface Observation {
+  displayText?: string
+  stack?: string
+  printer?: string
+  depth?: number
+}
+
+interface Write extends Observation {
+  tool: 'press_keys' | 'hold_key'
+  requested: string[]
+  accepted: string[]
+  state: 'requested' | 'accepted' | 'executed' | 'verified' | 'unknown'
+  error?: string
+}
+
+const uncertain = '上次按键结果未知，请先读回栈或纸带核对，勿重发。'
+const dialog = '未识别当前弹窗，暂停输入。请先重新读屏核对现场。'
+const reductions = ['RANK', 'DET', 'TRN'].map(command => entryKeys(command).join(' '))
+const generation = entryKeys('RANM').filter(key => key !== 'alpha').join(' ')
+
+function newTask(intent: string) {
+  return {
+    intent, steps: [] as string[], completed: 0, writes: [] as Write[], observation: {} as Observation,
+    idle: false, obscured: false, busy: false, lost: undefined as Write | undefined,
+    before: {} as Observation, samples: 0,
+  }
+}
+type Task = ReturnType<typeof newTask>
+
+// 只留复盘所需的可读字段。凭据、原始对象和截图都不进入检查点。
+function observe(task: Task, name: string, args: Record<string, unknown>, result: unknown) {
+  if (!result || typeof result !== 'object') return
+  const data = result as Record<string, unknown>
+  const current = task.observation
+  if (name === 'get_status') {
+    task.idle = data.cpuIdle === true && data.keyboardPending === false && !data.shutdown
+    current.depth = data.stackDepthValid !== false && typeof data.stackDepth === 'number' ? data.stackDepth : undefined
+  } else if (name === 'read_display_text' || name === 'read_display') {
+    current.displayText = typeof data.text === 'string' ? data.text : undefined
+    task.obscured = Number(data.mainRegionUnrecognizedRatio) >= 0.5 ||
+      /^\[未识别\]$/.test(current.displayText?.trim() ?? '')
+  } else if (name === 'read_stack' && args.level === 1) {
+    const object = enrichStackResult(result) as { text?: string; formula?: string }
+    const value = data.available ? object.formula ?? object.text : undefined
+    task.samples = value && value === current.stack ? task.samples + 1 : 1
+    current.stack = value
+  } else if (name === 'read_printer') {
+    current.printer = data.available && typeof data.text === 'string' ? data.text.slice(-2048) : undefined
+  } else return
+  const write = task.writes.at(-1)
+  if (!write) return
+  Object.assign(write, current)
+  // 无法仅凭“队列空了”推断按键效果，还需可见的状态变化。
+  const changed = (Object.keys(current) as (keyof Observation)[])
+    .some(key => current[key] !== undefined && task.before[key] !== undefined && current[key] !== task.before[key])
+  if (write.state === 'accepted' && task.idle && !task.obscured && changed) write.state = 'executed'
+}
+
+function canUseMatrix(task: Task, requested: string[]) {
+  const { stack, depth } = task.observation
+  // 逐字 ALPHA 和锁定 ALPHA 均可输入命令；只接受确实以生成命令结束的未决操作。
+  const previous = task.lost?.requested.filter(key => key !== 'alpha').join(' ')
+  return task.idle && task.samples >= 2 && task.before.depth !== undefined && depth === task.before.depth + 1 &&
+    !!previous?.endsWith(generation) && !!stack?.startsWith('[[') && stack.endsWith(']]') &&
+    reductions.includes(requested.join(' '))
+}
+
+// 每个计算器会话各持有一个实例，不持久化，不还原机器，也不在恢复时自动发键。
+export function createCheckpoint() {
+  let task = newTask('')
+  const handles = new WeakMap<MCPToolHandle, MCPToolHandle>()
+
+  function wrap(mcp: MCPToolHandle): MCPToolHandle {
+    const wrapped: MCPToolHandle = {
+      listTools: signal => mcp.listTools(signal),
+      close: () => mcp.close(),
+      async callTool(name, args, signal) {
+        throwIfAborted(signal)
+        const active = task
+        if (name !== 'press_keys' && name !== 'hold_key') {
+          const result = await mcp.callTool(name, args, signal)
+          observe(active, name, args, result)
+          return result
+        }
+        const release = name === 'hold_key' && args.down === false
+        const requested = name === 'press_keys' ? [...args.keys as string[]] : [String(args.key) + (release ? '↑' : '↓')]
+        if (active.busy) throw new Error('请等待上次输入完成。')
+        if (!release && active.obscured) throw new Error(dialog)
+        if (!release && active.lost && !canUseMatrix(active, requested)) throw new Error(uncertain)
+        const write: Write = { tool: name, requested, accepted: [], state: 'requested' }
+        active.writes.push(write)
+        active.before = active.observation
+        active.observation = {}
+        active.samples = 0
+        active.idle = false
+        active.busy = true
+        try {
+          const result = await mcp.callTool(name, args, signal) as { accepted?: string[] | boolean; cancelled?: boolean }
+          const received = name === 'hold_key' && result?.accepted === true ? requested : result?.accepted
+          if (Array.isArray(received) && received.every((key, i) => key === requested[i])) write.accepted = [...received]
+          if (result?.cancelled || write.accepted.length !== requested.length) {
+            write.state = 'unknown'
+            write.error = '未确认完整接收本次输入。'
+            if (result?.cancelled || result?.accepted !== undefined) active.lost = write
+          } else {
+            write.state = 'accepted'
+          }
+          return result
+        } catch (error) {
+          active.lost = write
+          write.state = 'unknown'
+          write.error = uncertain
+          if (signal?.aborted || isAbortError(error)) throw error
+          throw new Error(uncertain)
+        } finally {
+          active.busy = false
+        }
+      },
+    }
+    handles.set(wrapped, mcp)
+    return wrapped
+  }
+
+  async function resume(mcp: MCPToolHandle, signal?: AbortSignal) {
+    const previous = task
+    const host = handles.get(mcp) ?? mcp
+    const stop = (reason: string) => ({ canContinue: false, reason })
+    if (!previous.intent || previous.busy) return stop('没有可恢复的空闲任务。')
+    const tools = await host.listTools(signal)
+    if (!tools.some(tool => tool.name === 'get_status')) return stop('宿主未提供状态，无法核对。')
+    const current = await readBack(host, 0, undefined, signal, { timeoutMs: 2000 })
+    if (current.pending || current.readbackError || !current.environment) return stop('当前现场不稳定，请稍后重试。')
+    const expected = previous.observation
+    const { stackDepth, heldKeys } = current.environment.host
+    if (previous !== task || previous.busy || previous.lost || previous.writes.at(-1)?.state === 'unknown') return stop(uncertain)
+    if (previous.obscured || heldKeys?.length || !expected.displayText || current.displayText !== expected.displayText ||
+        expected.depth === undefined || stackDepth !== expected.depth ||
+        (stackDepth && (!expected.stack || (current.stack?.formula ?? current.stack?.text) !== expected.stack))) {
+      return stop('现场与检查点不一致或证据不足，不能直接继续。')
+    }
+    if (expected.printer !== undefined) {
+      const paper = await host.callTool('read_printer', {}, signal) as { available: boolean; text?: string }
+      if (!paper.available || paper.text?.slice(-2048) !== expected.printer) return stop('纸带已变化，请重新核对。')
+    }
+    if (previous.writes.at(-1)?.state === 'accepted') return stop('仅确认按键已接收，请先核对执行结果。')
+    if (previous.steps.length && previous.completed >= previous.steps.length) return stop('计划已全部完成，无需重发。')
+    if (!previous.steps.length && previous.writes.at(-1)?.state === 'verified') return stop('上次操作已验证，无需重发。')
+    return { canContinue: true, reason: '现场与检查点一致，仅继续尚未执行的步骤。' }
+  }
+
+  return {
+    wrap, resume,
+    begin(intent: string) { task = newTask(intent) },
+    setPlan(steps: readonly string[], completed: number) {
+      if (!Number.isInteger(completed) || completed < 0 || completed > steps.length) throw new RangeError('计划进度超出步骤范围')
+      task.steps = [...steps]
+      task.completed = completed
+    },
+    finish(verified: boolean) {
+      if (!verified || task.lost) return
+      const last = task.writes.at(-1)
+      if (last?.state === 'executed') last.state = 'verified'
+    },
+    snapshot() {
+      const { intent, steps, completed, writes, observation } = task
+      return structuredClone({ intent, steps, completed, writes, observation, keys: writes.flatMap(w => w.accepted) })
+    },
+  }
+}
+
+export type Checkpoint = ReturnType<typeof createCheckpoint>

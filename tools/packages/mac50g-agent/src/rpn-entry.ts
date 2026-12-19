@@ -11,7 +11,7 @@ const letters = [
 ]
 const digits = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
 
-function entryKeys(value: unknown): string[] {
+export function entryKeys(value: unknown): string[] {
   if (typeof value !== 'string' || value.length > 100) {
     throw new Error('enter_rpn 需要不超过 100 个字符的一项 RPN 输入')
   }
