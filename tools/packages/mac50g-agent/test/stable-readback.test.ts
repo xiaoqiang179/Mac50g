@@ -45,3 +45,15 @@ test('无法确认状态或严重遮挡时不对外输出栈顶', async () => {
     assert.equal(evidence.stack, undefined);
   }
 });
+
+test('宿主返回同一对象时 JSON 字段顺序不影响稳定判定', async () => {
+  let reads = 0;
+  const mcp = host(async name => {
+    if (name === 'get_status') return { cpuIdle: true, keyboardPending: false };
+    if (name === 'read_display_text') return { available: true, text: '1: 7' };
+    return ++reads % 2 ? { available: true, text: '7' } : { text: '7', available: true };
+  });
+  const evidence = await readBack(mcp, 0, undefined, undefined, { timeoutMs: 500 });
+  assert.equal(evidence.stack?.text, '7');
+  assert.equal(reads, 2);
+});

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { isAbortError, sleep, throwIfAborted } from './abort.js'
 import { waitForIdle, type Status } from './key-readback.js'
 import { parseDisplayHeader } from './calculator-state.js'
@@ -42,7 +43,7 @@ export async function readBack(
   throwIfAborted(signal);
   await sleep(settleMs, signal);
   const deadline = Date.now() + timeoutMs;
-  let last: string | undefined;
+  let last: unknown;
   try {
     do {
       const idle = async () => waitForIdle(mcp, Math.max(0, deadline - Date.now()), signal);
@@ -54,8 +55,8 @@ export async function readBack(
       if (!status) return publish(display, raw, onEvent);
       const after = await idle();
       if (after.keyboardPending || !after.cpuIdle) return { pending: true };
-      const current = JSON.stringify([display.text, display.elements, raw, after.stackDepth, after.heldKeys]);
-      if (current === last && !after.shutdown && status.stackDepth === after.stackDepth) {
+      const current = [display.available, display.text, display.elements, raw, after.stackDepth, after.heldKeys];
+      if (isDeepStrictEqual(current, last) && !after.shutdown && status.stackDepth === after.stackDepth) {
         if (!display.available || (display.mainRegionUnrecognizedRatio ?? 0) >= 0.5) {
           return { readbackError: '屏幕不可用或无法辨认，请先核对现场' };
         }
