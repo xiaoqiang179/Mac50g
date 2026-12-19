@@ -101,7 +101,7 @@ function auditedClient(client, events) {
   }
 }
 
-export async function trial(task, row, provider, { host = withHost, lookupManual } = {}) {
+export async function trial(task, row, provider, { host = withHost, lookupManual, agentOptions } = {}) {
   const [maxIterations, timeoutMs] = limits[task.budget]
   let evidence
   const execute = async (client, readKeys) => {
@@ -125,13 +125,19 @@ export async function trial(task, row, provider, { host = withHost, lookupManual
         const result = await runAssistant({
           intent, history, checkpoint, provider, lookupManual,
           openCalculator: async () => mcp,
-          options: { maxIterations, timeoutMs, vision: false, thinking: false },
+          options: { ...agentOptions, maxIterations, timeoutMs, vision: false, thinking: false },
           log: {
             write(type, data) {
               if (type === 'model_request') {
                 row.calls++
                 if (data.phase !== 'route') metrics.rounds++
                 turn.events.push({ model: data.phase })
+              } else if (type === 'model_response') {
+                turn.events.push({ modelResult: data.phase, durationMs: data.durationMs, usage: data.response.usage })
+              } else if (type === 'evidence') {
+                turn.events.push({ verdict: data.status })
+              } else if (type === 'tool_result' && !data.error) {
+                turn.events.push({ toolResult: data.name, durationMs: data.durationMs })
               } else if (type === 'tool_start') {
                 row.tools++
                 turn.events.push({ tool: data.name, args: data.args })
@@ -190,7 +196,7 @@ function save(file, value) {
 }
 
 // 每次实验创建新目录，每题完成后替换待评审表。中途失败保留已跑记录。
-export async function runBatch({ suite, repeats, version, env, ids, provider, root, ...options }) {
+export async function runBatch({ suite, repeats, version, env, ids, provider, root, source = 'simulated', ...options }) {
   if (suite === 'sim') throw Error('故障集只允许模拟回放')
   const { plan, lock, rows, cases } = planFor({ suite, repeats, version, env })
   if (new Set(ids).size !== ids.length || ids.some(id => !rows.some(row => row.id === id))) {
@@ -200,7 +206,7 @@ export async function runBatch({ suite, repeats, version, env, ids, provider, ro
   const dir = mkdtempSync(join(root, 'run-'))
   const output = join(dir, 'review.json')
   console.log('本地评审记录', output)
-  save(join(dir, 'run.json'), { plan, lock, provider: provider.name, model: provider.model, ids })
+  save(join(dir, 'run.json'), { plan, lock, source, provider: provider.name, model: provider.model, ids })
   save(output, { plan, lock, rows })
   let failed = 0
   for (const row of rows) {
@@ -231,7 +237,7 @@ async function main(args) {
   const { createProvider } = await import('../packages/mac50g-agent/dist/src/providers/factory.js')
   const provider = createProvider(name, { apiKey, model })
   const root = fileURLToPath(new URL('runs/', import.meta.url))
-  const batch = await runBatch({ suite, repeats: Number(n), version, env, ids, provider, root })
+  const batch = await runBatch({ suite, repeats: Number(n), version, env, ids, provider, root, source: 'real' })
   if (batch.failed) process.exitCode = 1
 }
 

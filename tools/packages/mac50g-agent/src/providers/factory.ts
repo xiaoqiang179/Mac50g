@@ -38,7 +38,7 @@ export function createProvider(name: ProviderName, options: ProviderOptions): LL
   const { apiKey, fetch = globalThis.fetch } = options;
   const languageModel = name === 'claude'
     ? createAnthropic({ apiKey, baseURL, fetch })(model)
-    : createOpenAICompatible({ apiKey, baseURL, fetch, name }).chatModel(model);
+    : createOpenAICompatible({ apiKey, baseURL, fetch, name, includeUsage: name === 'deepseek' }).chatModel(model);
 
   return {
     name,

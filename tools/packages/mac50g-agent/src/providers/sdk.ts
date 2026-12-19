@@ -77,6 +77,9 @@ export async function streamCompletion(
     ? { kind: 'tool_calls', calls }
     : { kind: 'final', text: await result.text };
 
+  const { inputTokens, outputTokens } = await result.usage;
+  if (inputTokens !== undefined || outputTokens !== undefined) response.usage = { inputTokens, outputTokens };
+
   if (name === 'claude' && calls.length) {
     // SDK 保留思考签名、隐藏块和工具顺序，下一轮原样带回。
     const assistant = (await result.response).messages.find(message => message.role === 'assistant');

@@ -12,9 +12,9 @@ export interface AssistantReplay {
   reasoningContent?: string;
 }
 
-export type LLMResponse =
+export type LLMResponse = { usage?: { inputTokens?: number; outputTokens?: number } } & (
   | { kind: "tool_calls"; calls: ToolCall[]; replay?: AssistantReplay }
-  | { kind: "final"; text: string; replay?: AssistantReplay };
+  | { kind: "final"; text: string; replay?: AssistantReplay });
 
 // 工具返回内容的组成块：普通文本或一张图片（base64 数据，不含 data: 前缀）。
 // 视觉（多模态）模型调用 read_display 时，截图以 image 块注入消息，让模型直接看屏。
