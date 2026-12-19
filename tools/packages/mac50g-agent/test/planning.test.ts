@@ -208,3 +208,33 @@ test('恢复时两次读取不同，保持结果未知，不能继续写入', as
   assert.equal(p.state.completed.length, 0);
   await assert.rejects(p.run(plan(rank), execute), /不确定/);
 });
+
+test('尺寸列表兼容 ROM 小整数引用和普通精确整数，验证两个元素及终止符后才发送 RANM', async () => {
+  // 来自隔离宿主 read_stack 的 {3 3} 和 {2 10} 对象。错误尺寸和尾随数据应在生成前阻断。
+  for (const [rows, cols, raw, accepted] of [
+    [3, 3, '47a20ec372ec372b2130', true],
+    [2, 10, '47a202c3724162080000010b2130', true],
+    [3, 2, '47a20ec372ec372b2130', false],
+    [3, 3, '47a20ec372ec372b21300', false],
+  ] as const) {
+    const p = createPlanner(`生成 ${rows}×${cols} 随机矩阵`);
+    const sent: unknown[] = [];
+    const nibblesBase64 = Buffer.from(Array.from(raw, d => parseInt(d, 16))).toString('base64');
+    const matrix = '[' + ('[' + Array(cols).fill('1').join(' ') + ']').repeat(rows) + ']';
+    const execute: Execute = async call => {
+      switch (call.name) {
+        case 'get_status': return { cpuIdle: true, keyboardPending: false, stackDepth: 1 };
+        case 'read_display_text': return home;
+        case 'enter_rpn': sent.push(call.arguments.value); return { display: home };
+        case 'read_stack': return sent.length === 1
+          ? { available: true, depth: 2, nibblesBase64 }
+          : { available: true, depth: 2, objectType: 'matrix', formula: matrix };
+        default: assert.fail(call.name);
+      }
+    };
+    const result = p.run(plan({ action: 'RANM', rows, cols }), execute);
+    if (accepted) await result;
+    else await assert.rejects(result, /尺寸列表/);
+    assert.equal(sent.includes('RANM'), accepted);
+  }
+});

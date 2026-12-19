@@ -1,3 +1,4 @@
+import { RPL_PROLOG, RPL_ROM_CONSTANTS } from '@mac50g/shared';
 import { numberKeys } from '../number-entry.js';
 import { check, mainScreen, sameObject, type Calculator, type ObjectRead } from './observe.js';
 import { matrixRows, type Command, type Step } from './request.js';
@@ -8,12 +9,26 @@ function matrix(object: ObjectRead) {
   return matrixRows(text);
 }
 
-// 只识别 {1..10 1..10} 两个正整数的列表。对象头、长度和符号来自 matrix-02 的 RPL 实测。
+// 列表既可包含精确整数对象，也可引用 ROM 的小整数常量。只接受两个预期值和列表终止符。
 function dimensions(list: ObjectRead, rows: number, cols: number) {
   if (!list.nibblesBase64) return (list.formula ?? list.text) === `{${rows} ${cols}}`;
-  const integer = (value: number) => value === 10 ? '4162080000010' : '4162070000' + value + '0';
-  const raw = Array.from(Buffer.from(list.nibblesBase64, 'base64'), n => n.toString(16)).join('');
-  return raw === '47a20' + integer(rows) + integer(cols) + 'b2130';
+  const data = Buffer.from(list.nibblesBase64, 'base64');
+  if (data.some(n => n > 15)) return false;
+  let offset = 0;
+  function word() {
+    let value = 0;
+    for (let n = 0; n < 5; n++) value += data[offset++] * 16 ** n;
+    return value;
+  }
+  function matches(value: number) {
+    const type = word();
+    if (type !== RPL_PROLOG.DOINT) return RPL_ROM_CONSTANTS[type] === String(value);
+    const digits = [...String(value)].reverse();
+    return word() === digits.length + 6 && digits.every(digit => data[offset++] === Number(digit)) &&
+      data[offset++] === 0;
+  }
+  return word() === RPL_PROLOG.DOLIST && matches(rows) && matches(cols) &&
+    word() === RPL_PROLOG.SEMI && offset === data.length;
 }
 
 export async function createMatrix(
