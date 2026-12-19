@@ -1,5 +1,6 @@
 import { isAbortError, throwIfAborted } from './abort.js'
 import type { MCPToolHandle } from './mcp-client.js'
+import { matrixRows } from './planning/request.js'
 import { entryKeys } from './rpn-entry.js'
 import { enrichStackResult } from './stack-formula.js'
 import { readBack } from './verify.js'
@@ -66,9 +67,15 @@ function canUseMatrix(task: Task, requested: string[]) {
   const { stack, depth } = task.observation
   // 逐字 ALPHA 和锁定 ALPHA 均可输入命令；只接受确实以生成命令结束的未决操作。
   const previous = task.lost?.requested.filter(key => key !== 'alpha').join(' ')
-  return task.idle && task.samples >= 2 && task.before.depth !== undefined && depth === task.before.depth + 1 &&
-    !!previous?.endsWith(generation) && !!stack?.startsWith('[[') && stack.endsWith(']]') &&
-    reductions.includes(requested.join(' '))
+  if (!task.idle || task.samples < 2 || task.before.depth === undefined || !stack ||
+      !previous?.endsWith(generation) || !reductions.includes(requested.join(' '))) return false
+  let rows: string[][]
+  try { rows = matrixRows(stack) } catch { return false }
+  if (rows.length > 10 || rows[0].length > 10 || rows.some(row => row.some(cell => !/^-?\d$/.test(cell)))) return false
+  const list = entryKeys('{' + rows.length + ' ' + rows[0].length + '}').join(' ')
+  // 同批生成时新增一层。分两批时，本轮已接收的尺寸列表被同尺寸矩阵替换。
+  return (depth === task.before.depth + 1 && previous === list + ' ' + generation) ||
+    (depth === task.before.depth && previous === generation && task.writes.at(-2)?.accepted.join(' ') === list)
 }
 
 // 每个计算器会话各持有一个实例，不持久化，不还原机器，也不在恢复时自动发键。

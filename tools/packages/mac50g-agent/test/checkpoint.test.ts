@@ -74,7 +74,7 @@ test('矩阵请求回包丢失须复读新对象，重发、换键重试和未�
     return { accepted: args.keys }
   })
   await mcp.callTool('get_status', {})
-  await assert.rejects(press(...entryKeys('RANM')), /读回/)
+  await assert.rejects(press(...entryKeys('{2 2}'), ...entryKeys('RANM')), /读回/)
   assert.deepEqual(checkpoint.snapshot().keys, [])
   assert.doesNotMatch(JSON.stringify(checkpoint.snapshot()), /内部故障详情/)
   await assert.rejects(press(...entryKeys('RANK')))
