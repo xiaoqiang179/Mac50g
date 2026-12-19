@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { isAbortError, RunStopped } from './abort.js';
 import { boundTranscript } from './history.js';
-import { runAssistant } from './assistant.js';
+import { assistantTutor, runAssistant } from './assistant.js';
 import { DEFAULT_TIMEOUT_MS } from './limits.js';
 import type { MCPToolHandle } from './mcp-client.js';
 import {
@@ -127,7 +127,7 @@ function serveStatic(res: ServerResponse, webDist: string, pathname: string): vo
 export async function startWebServer(options: WebServerOptions): Promise<WebServerHandle> {
   const gate = new RunGate();
   // 本地网页一次只执行一个任务。切换窗口或重新载入后丢弃此前会话。
-  let conversation: { id: string; checkpoint: ReturnType<typeof createCheckpoint> } | undefined;
+  let conversation: { id: string; checkpoint: ReturnType<typeof createCheckpoint>; tutor: ReturnType<typeof assistantTutor> } | undefined;
   let pending: { id: string; finish: (approved: boolean) => void } | undefined;
   const server = createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/api/health') {
@@ -222,9 +222,10 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
           },
         });
         const id = body.conversationId;
-        if (!id || conversation?.id !== id) conversation = { id: id || randomUUID(), checkpoint: createCheckpoint() };
+        if (!id || conversation?.id !== id) conversation = { id: id || randomUUID(), checkpoint: createCheckpoint(), tutor: assistantTutor() };
         const result = await runAssistant({
           checkpoint: conversation.checkpoint,
+          tutor: conversation.tutor,
           confirmClear: (request, signal) => new Promise(resolve => {
             const id = randomUUID();
             function finish(approved: boolean) {

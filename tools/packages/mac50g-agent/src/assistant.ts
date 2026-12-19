@@ -1,3 +1,4 @@
+import { createTutor } from './tutor.js';
 import { localAnswer, recap } from './recap.js';
 import { clearStack, requestsClear, type ConfirmClear } from './clear-stack.js';
 import { answerLanguage, status, type Language } from './language.js';
@@ -34,6 +35,7 @@ export interface ManualSearchResult {
 
 export type AssistantParams = Omit<AgentParams, 'mcp'> & {
   confirmClear?: ConfirmClear;
+  tutor?: ReturnType<typeof createTutor>;
   openCalculator: (signal?: AbortSignal) => Promise<MCPToolHandle>;
 };
 
@@ -112,6 +114,23 @@ const MANUAL_PROMPT = [
   '若资料不足，明确说明缺少哪些信息。不要声称模拟器执行过用户的操作。',
 ].join('\n');
 
+export function assistantTutor() {
+  return createTutor({
+    demonstrate: async params => {
+      // 演示是独立的持锁计算任务。交还连接后，导师再用只读连接核对现场。
+      let device: MCPToolHandle | undefined;
+      try {
+        return await runAssistant({
+          ...params, tutor: undefined,
+          openCalculator: async signal => device = await params.openCalculator(signal),
+        });
+      } finally {
+        await device?.close();
+      }
+    },
+  });
+}
+
 export async function runAssistant(params: AssistantParams): Promise<AgentResult> {
   const log = params.log;
   const onEvent = params.onEvent;
@@ -127,6 +146,12 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
   let calculator: AgentParams["mcp"] | undefined;
   try {
     throwIfAborted(signal);
+    const tutor = params.tutor ?? assistantTutor();
+    if (tutor.accepts(params.intent)) {
+      const result = await tutor.run({ ...params, signal });
+      finish('ok', { route: 'tutor', result });
+      return result;
+    }
     const review = recap(params.intent, params.checkpoint);
     if (review) {
       finish('ok', { route: 'recap', result: review });

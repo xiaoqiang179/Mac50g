@@ -70,6 +70,7 @@ export const translations = {
   conversation: ['Conversation', '对话'],
   scroll: ['Scroll to bottom', '滚动到底部'],
   welcome: ['What would you like to calculate? The assistant uses the HP 50g and checks the display and stack.', '说说你想算什么，助手会操作 HP 50g，再读取屏幕和栈来核对结果。'],
+  tutorLesson: ['Teach me RPN multiplication', '教我用 RPN 做乘法'],
   calculate: ['Calculate {0}', '计算 {0}'],
   powerExample: ['Calculate 2 to the 10th power', '计算 2 的 10 次方'],
   verified: ['Verified on the calculator', '已由计算器验证'],

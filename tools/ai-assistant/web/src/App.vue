@@ -25,7 +25,7 @@ const PROVIDERS: { value: ProviderName; label: string; placeholder: string }[] =
 ]
 
 const suggestions = computed(() => [
-  t('calculate', '12 × 34'), t('calculate', 'sin(π/2)'), t('calculate', '√169'), t('powerExample'),
+  t('calculate', '12 × 34'), t('calculate', 'sin(π/2)'), t('calculate', '√169'), t('tutorLesson'),
 ])
 
 const STORAGE_KEY = 'mac50g-web-settings'
