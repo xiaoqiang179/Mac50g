@@ -8,7 +8,7 @@ export interface ToolCall {
 
 /** 下一轮必须原样带回的供应商字段。界面展示用的增量不放这里。 */
 export interface AssistantReplay {
-  anthropicContent?: unknown[];
+  assistant?: import("ai").AssistantModelMessage;
   reasoningContent?: string;
 }
 

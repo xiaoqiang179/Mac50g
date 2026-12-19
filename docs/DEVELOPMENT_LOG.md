@@ -8852,3 +8852,14 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   按安装包 engines 保留 Node 20 基线。此步只改依赖，下一步替换模型适配。
 - 在 Node 26.13.1 上通过 Agent 类型检查、构建、CLI --help 及四个模块的导入检查。
   未访问外部模型，未在 Node 20 实机验证。
+
+## 2026-12-20 — 记录 0299 — 用 Vercel AI SDK 统一三家模型的流式调用
+
+- 替换 providers 下的 openai.ts 和 claude.ts，factory.ts 提供端点与模型列表，
+  messages.ts 处理多模态和回放，sdk.ts 的 streamText 只生成一次答复或工具建议。
+  移除两份旧 SDK。Zod 校验列表和参数对象。保留 LLMProvider 注入点与原串行执行顺序。
+- Chat Completions 将截图放到同批工具结果后的图片消息，Claude 保留工具内图片与签名。
+  将原先对旧转换函数的测试迁到 sdk.test.ts，模拟 HTTP/SSE 检查实际请求和响应。
+  供应商目录按 wc -l 从 459 行缩至 253 行，含接口、注释和空行。
+- 类型检查、Agent 全部 82 项测试、CLI --help 通过。已同步 CodeGraph。
+  34 个离线样本无变化。未调用真实供应商，兼容端点差异仍需实测。

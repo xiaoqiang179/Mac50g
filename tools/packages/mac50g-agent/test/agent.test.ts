@@ -3,8 +3,6 @@ import { test } from "node:test";
 
 import { runAgent, readDisplayContent } from "../src/agent.js";
 import type { MCPToolHandle } from "../src/mcp-client.js";
-import { toAnthropicMessages, toAnthropicTools } from "../src/providers/claude.js";
-import { OpenAIProvider, toOpenAIMessages, toOpenAITools } from "../src/providers/openai.js";
 import type {
   ConversationMessage,
   LLMProvider,
@@ -59,35 +57,6 @@ class FakeLLMProvider implements LLMProvider {
   }
 }
 
-test("toAnthropicTools 转换工具模式", () => {
-  const tools = [
-    { name: "get_status", description: "状态", inputSchema: { type: "object", properties: {} } },
-  ];
-  assert.deepEqual(toAnthropicTools(tools), [
-    {
-      name: "get_status",
-      description: "状态",
-      input_schema: { type: "object", properties: {} },
-    },
-  ]);
-});
-
-test("toOpenAITools 转换工具模式", () => {
-  const tools = [
-    { name: "get_status", description: "状态", inputSchema: { type: "object", properties: {} } },
-  ];
-  assert.deepEqual(toOpenAITools(tools), [
-    {
-      type: "function",
-      function: {
-        name: "get_status",
-        description: "状态",
-        parameters: { type: "object", properties: {} },
-      },
-    },
-  ]);
-});
-
 test("buildSystemPrompt 包含键名与 RPN 指引", () => {
   const prompt = buildSystemPrompt({ keys: ["one", "multiply"] }, []);
   assert.match(prompt, /one multiply/);
@@ -126,43 +95,6 @@ test("readDisplayContent 把 pngBase64 转成 image 内容块", () => {
   // 缺 pngBase64 时回退为文本。
   const text = readDisplayContent({ available: false });
   assert.equal(text[0].type, "text");
-});
-
-test("toAnthropicMessages 把 image 工具结果转成 image 块", () => {
-  const messages = toAnthropicMessages([
-    {
-      role: "tool_result",
-      toolCallId: "t1",
-      name: "read_display",
-      content: [{ type: "image", mediaType: "image/png", data: "AAAA" }],
-    },
-  ]);
-  const block = messages[0] as { content: Array<{ type: string; content: unknown }> };
-  assert.equal(block.content[0].type, "tool_result");
-  const inner = block.content[0].content as Array<{ type: string; source?: unknown }>;
-  assert.equal(inner[0].type, "image");
-  assert.deepEqual(inner[0].source, {
-    type: "base64",
-    media_type: "image/png",
-    data: "AAAA",
-  });
-});
-
-test("toOpenAIMessages 把 image 工具结果转成 image_url 块", () => {
-  const messages = toOpenAIMessages([
-    {
-      role: "tool_result",
-      toolCallId: "t1",
-      name: "read_display",
-      content: [{ type: "image", mediaType: "image/png", data: "AAAA" }],
-    },
-  ]);
-  const block = messages[0] as { role: string; content: Array<Record<string, unknown>> };
-  assert.equal(block.role, "tool");
-  assert.deepEqual(block.content[0], {
-    type: "image_url",
-    image_url: { url: "data:image/png;base64,AAAA" },
-  });
 });
 
 test("extractKeys 提取按键序列", () => {
@@ -586,61 +518,4 @@ test("用户没有要求清栈时 prepare_calculator 不会注入清栈按键", 
   assert.deepEqual(mcp.toolCalls.map((call) => call.name), [
     "get_capabilities", "read_display_text", "read_stack",
   ]);
-});
-
-test("OpenAI 未返回 reasoning_content 时不回传空字段", async () => {
-  const stream = (async function* () {
-    yield {
-      choices: [{
-        delta: {
-          tool_calls: [{
-            index: 0,
-            id: "c1",
-            function: { name: "press_keys", arguments: "{\"keys\":[\"one\"]}" },
-          }],
-        },
-      }],
-    };
-    yield { choices: [{ finish_reason: "tool_calls", delta: {} }] };
-  })();
-  const client = {
-    chat: { completions: { create: async () => stream } },
-  } as unknown as ConstructorParameters<typeof OpenAIProvider>[0];
-  const provider = new OpenAIProvider(client, "gpt-test", "openai");
-  const response = await provider.complete({
-    system: "",
-    messages: [],
-    tools: [],
-    thinking: true,
-  });
-  if (response.kind !== "tool_calls") throw new Error("应当返回工具调用");
-  assert.equal("replay" in response, false);
-
-  const streamed = toOpenAIMessages([{
-    role: "assistant",
-    content: "",
-    toolCalls: response.calls,
-    ...(response.replay ? { replay: response.replay } : {}),
-  }]);
-  assert.equal("reasoning_content" in (streamed[0] ?? {}), false);
-});
-
-test("DeepSeek 思考响应把 reasoning_content 放进 final 的 replay", async () => {
-  const stream = (async function* () {
-    yield { choices: [{ delta: { reasoning_content: "先按 1" } }] };
-    yield { choices: [{ finish_reason: "stop", delta: { content: "13" } }] };
-  })();
-  const client = {
-    chat: { completions: { create: async () => stream } },
-  } as unknown as ConstructorParameters<typeof OpenAIProvider>[0];
-  const provider = new OpenAIProvider(client, "deepseek-test", "deepseek");
-  const response = await provider.complete({
-    system: "",
-    messages: [],
-    tools: [],
-    thinking: true,
-  });
-  if (response.kind !== "final") throw new Error("应当返回最终答复");
-  assert.equal(response.text, "13");
-  assert.deepEqual(response.replay, { reasoningContent: "先按 1" });
 });
