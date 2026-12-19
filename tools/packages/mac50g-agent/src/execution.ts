@@ -1,0 +1,71 @@
+import type { AgentParams } from './agent.js';
+import { AuthorizationDenied } from './authorization.js';
+import { createPlanner } from './planning/index.js';
+import { observeTool } from './run-steps.js';
+import { createTaskVerification } from './task-verification.js';
+import { createToolExecutor } from './tool-executor.js';
+import type { MCPToolInfo, ToolCall } from './providers/provider.js';
+import type { ReadBack } from './verify.js';
+import { assessConsistency } from './verification.js';
+
+// 每个任务只有这一条写入路径。计划子步骤也通过同一组验证、工具参数和权限检查。
+export function createExecution(params: AgentParams, host: MCPToolInfo[], keys: string[]) {
+  const { signal, intent, mcp, options, checkpoint } = params;
+  const variant = options?.variant ?? 'full';
+  const executor = createToolExecutor(host, {
+    mcp, intent, keys, signal, lookupManual: params.lookupManual,
+    vision: !!options?.vision, settleMs: options?.settleMs ?? 400,
+  });
+  const task = createTaskVerification(intent, mcp, signal);
+  const semantic = variant !== 'react' && variant !== 'no-semantic';
+  const supportsPlan = ['get_status', 'read_stack', 'read_display_text', 'press_keys'].every(
+    name => host.some(tool => tool.name === name));
+  const planner = supportsPlan && variant !== 'react' && variant !== 'no-plan' ? createPlanner(intent) : undefined;
+  const tools = executor.tools.filter(t => semantic || !['enter_number', 'enter_rpn'].includes(t.name));
+  if (planner) tools.push(...planner.tools);
+  const allowed = new Set(tools.map(t => t.name));
+  let remaining = 512;
+  let lastPlanKeys = -1;
+
+  async function execute(call: ToolCall, iteration: number) {
+    if (!allowed.has(call.name)) throw new Error('本轮未开放工具 ' + call.name);
+    const run = (input: ToolCall) => {
+      if (--remaining < 0) throw new AuthorizationDenied('超过本轮工具调用上限，已停止输入。');
+      return task.execute(input, executor.execute);
+    };
+    if (!planner) return run(call);
+    if (call.name !== 'execute_plan') return planner.run(call, run);
+    try {
+      const result = await planner.run(call, child => observeTool(params, { phase: 'agent', iteration },
+        { id: child.id, name: child.name, args: child.arguments }, () => run(child)));
+      lastPlanKeys = keys.length;
+      return result;
+    } finally {
+      const { completed, remaining, phase } = planner.state;
+      const actions = [...completed.map(item => item.step), ...remaining].map(step => step.action);
+      checkpoint?.setPlan(actions, completed.length);
+      params.log?.write('plan', { phase, actions, completed: completed.length });
+    }
+  }
+
+  function assess(answer: string, evidence: ReadBack, depth?: number) {
+    const verdict = task.assess(answer, evidence, keys, depth);
+    const plan = planner?.state;
+    if (plan?.phase === 'paused' || plan?.pending) {
+      const reason = plan.issue || '计划尚有未核实的输入，已暂停。';
+      return { ...verdict, verified: false, mismatch: false, status: 'failed' as const, answer: reason, reason };
+    }
+    // 最后一步经过技能的独立检查后，再对照稳定栈顶。缺少后续步骤或输出时只显示读回。
+    const output = plan?.completed.at(-1)?.output;
+    const value = output?.formula ?? output?.text;
+    if (plan?.phase !== 'done' || keys.length !== lastPlanKeys || !value ||
+        verdict.status !== 'readback' || evidence.environment?.host.stackDepth !== output?.depth ||
+        value !== (evidence.stack?.formula ?? evidence.stack?.text)) return verdict;
+    const claim = assessConsistency(answer, evidence);
+    return { ...verdict, ...claim, status: claim.verified ? 'verified' as const :
+      claim.mismatch ? 'mismatch' as const : verdict.status,
+      answer: claim.mismatch ? '最终声明不一致，当前读回 ' + value : answer };
+  }
+
+  return { tools, context: planner?.context, execute, assess };
+}

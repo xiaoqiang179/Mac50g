@@ -59,7 +59,7 @@ function replayMCP(
     callTool: async (name, args) => {
       calls.push({ name, args });
       if (name === "get_capabilities") return { model: "HP50g", keys: [] };
-      if (name === "get_status") return { stackDepth: inputs.length || 1, shutdown: false, cpuIdle: true, keyboardPending: false };
+      if (name === "get_status") return { stackDepth: fixture.name === 'sqrt-169' ? Number(taps.includes('squareRoot')) : inputs.length || 1, shutdown: false, cpuIdle: true, keyboardPending: false };
       if (name === "press_keys") {
         taps.push(...args.keys as string[]);
         if (fixture.name === "limit-sin") {

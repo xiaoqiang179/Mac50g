@@ -1,3 +1,4 @@
+import { compactMessages, forModel, progressGuard } from './context.js'
 import { recap } from './recap.js'
 import { createCheckpoint, type Checkpoint } from './checkpoint.js'
 import { status, type Language } from './language.js'
@@ -15,13 +16,15 @@ import type {
 } from './providers/provider.js'
 import { AuthorizationDenied } from './authorization.js'
 import { observeTool, requestModel } from './run-steps.js'
-import { createToolExecutor } from './tool-executor.js'
+import { createExecution } from './execution.js'
 import { buildSystemPrompt } from './system-prompt.js'
 import { readBack } from './verify.js'
 import { boundTranscript, transcriptMessages } from './history.js'
-import { createTaskVerification, type TaskStatus } from './task-verification.js'
+import type { TaskStatus } from './task-verification.js'
 
 export interface AgentOptions {
+  /** 仅由本地实验驱动设置，网页参数和模型均不能改变授权。 */
+  variant?: import('./context.js').Variant;
   /** 最大 LLM 迭代轮数；省略或 Infinity 表示不限。网页和 CLI 会传入默认上限。 */
   maxIterations?: number;
   /** 整次任务墙钟超时毫秒。由 runAssistant 合成到 signal，这里只用于记录。 */
@@ -33,7 +36,7 @@ export interface AgentOptions {
   vision?: boolean;
   /** 兼容旧配置，从相邻的 knowledge-base 目录定位 SQLite。 */
   skillsDir?: string;
-    /** 开始前读取计算器状态。默认不清栈。 */
+  /** 开始前读取计算器状态。默认不清栈。 */
   autoPrepare?: boolean;
   /** 答复与读回不一致时回喂模型的次数。默认 2。 */
   verificationRetries?: number;
@@ -90,7 +93,9 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
   try {
     const checkpoint = params.checkpoint ?? createCheckpoint();
     checkpoint.begin(params.intent);
-    const result = await runAgentLoop({ ...params, checkpoint, mcp: checkpoint.wrap(params.mcp) }, progress);
+    const rag = !['react', 'no-rag'].includes(params.options?.variant ?? '');
+    const result = await runAgentLoop({ ...params, checkpoint, mcp: checkpoint.wrap(params.mcp),
+      lookupManual: rag ? params.lookupManual : undefined }, progress);
     checkpoint.finish(result.verified);
     return result;
   } catch (error) {
@@ -125,15 +130,14 @@ async function runAgentLoop(params: AgentParams, progress: Progress): Promise<Ag
 
   onEvent?.(status('connecting', language));
   const hostTools = await abortable(params.mcp.listTools(signal), signal);
-  const { tools, execute: run } = createToolExecutor(hostTools, {
-    mcp: params.mcp, intent: params.intent, vision, lookupManual: params.lookupManual, keys: progress.keys, settleMs, signal,
-  });
+  const execution = createExecution(params, hostTools, progress.keys);
+  const { tools } = execution;
   throwIfAborted(signal);
-  const task = createTaskVerification(params.intent, params.mcp, signal);
-  const execute = (call: ToolCall) => task.execute(call, run);
   const capabilities = await params.mcp.callTool('get_capabilities', {}, signal);
-  const system = buildSystemPrompt(capabilities, tools, vision, language);
+  const system = [buildSystemPrompt(capabilities, tools, vision, language), execution.context].filter(Boolean).join('\n');
   const messages = await initialMessages(params, autoPrepare);
+  const initial = messages.length;
+  const stalled = progressGuard();
   const initialDepth = params.checkpoint?.snapshot().observation.depth;
   log?.write('agent_setup', {
     system, tools, messages, capabilities,
@@ -149,7 +153,8 @@ async function runAgentLoop(params: AgentParams, progress: Progress): Promise<Ag
     onEvent?.(status('thinking', language));
     const step = { phase: 'agent' as const, iteration };
     const { response, streamedText } = await requestModel(params, step, {
-      system, messages, tools, thinking, signal,
+      system, tools, thinking, signal,
+      messages: compactMessages(messages, initial, params.checkpoint!, params.options?.variant),
     });
 
     if (response.kind === 'tool_calls') {
@@ -157,7 +162,11 @@ async function runAgentLoop(params: AgentParams, progress: Progress): Promise<Ag
       // 同一台计算器上的后一个工具可能依赖前一个工具改变的状态。
       for (const call of response.calls) {
         toolCallCount++;
-        messages.push(await runTool(params, step, call, execute, progress));
+        const reply = await runTool(params, step, call, input => execution.execute(input, iteration), progress);
+        messages.push(reply);
+        if (stalled(call, reply)) {
+          throw new RunStopped('连续四次调用没有新证据，已暂停输入，请核对现场。', 'iterations', progress.keys);
+        }
       }
       continue;
     }
@@ -166,7 +175,7 @@ async function runAgentLoop(params: AgentParams, progress: Progress): Promise<Ag
     const evidence = await readBack(params.mcp, settleMs, onEvent, signal, {
       checkIdle: hostTools.some(t => t.name === 'get_status'),
     });
-    const verdict = task.assess(response.text, evidence, progress.keys, initialDepth);
+    const verdict = execution.assess(response.text, evidence, initialDepth);
     if (progress.denial) {
       // 拒绝后即使旧栈值恰好出现在答复中，也不显示成功或要求模型再发键。
       verdict.verified = false;
@@ -222,12 +231,13 @@ async function initialMessages(params: AgentParams, autoPrepare: boolean): Promi
         { id: 'operation-manual-search', name: 'search_hp50g_manual', args: { query: intent } },
         () => lookupManual(intent, signal),
       );
-      if (manual.results.length) context.push(`SQLite 操作手册片段\n${stringify(manual.results)}`);
+      const unique = [...new Map(manual.results.map(item => [item.text, item])).values()];
+      if (unique.length) context.push(`SQLite 操作手册片段\n${stringify(unique)}`);
     } catch (error) {
       if (signal?.aborted || isAbortError(error)) throw error;
     }
   }
-  if (prepared) context.push(`任务开始前的计算器状态（prepare_calculator 已自动执行）\n${stringify(prepared)}`);
+  if (prepared) context.push(`任务开始前的计算器状态（prepare_calculator 已自动执行）\n${forModel(prepared, params.options?.variant)}`);
   return [...transcriptMessages(boundTranscript(params.history)), { role: 'user', content: context.join('\n\n') }];
 }
 
@@ -240,7 +250,7 @@ async function runTool(
   try {
     const result = await observeTool(params, step, { id, name, args }, () => execute(call));
     const content = name === 'read_display' && params.options?.vision
-      ? readDisplayContent(result) : stringify(result);
+      ? readDisplayContent(result) : typeof result === 'string' ? result : forModel(result, params.options?.variant);
     return { ...reply, content };
   } catch (error) {
     if (params.signal?.aborted || isAbortError(error)) throw error;
