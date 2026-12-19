@@ -25,6 +25,7 @@ class FakeMCP implements MCPToolHandle {
     args: Record<string, unknown>,
   ): Promise<unknown> {
     this.toolCalls.push({ name, args });
+    if (name === "hold_key") return { accepted: true, changed: true };
     if (name === "press_keys") return { accepted: args.keys };
     if (name === "get_capabilities") {
       return { keys: ["one", "two", "multiply", "enter"] };

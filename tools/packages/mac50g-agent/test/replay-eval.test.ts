@@ -60,6 +60,7 @@ function replayMCP(
       calls.push({ name, args });
       if (name === "get_capabilities") return { model: "HP50g", keys: [] };
       if (name === "get_status") return { stackDepth: fixture.name === 'sqrt-169' ? Number(taps.includes('squareRoot')) : inputs.length || 1, shutdown: false, cpuIdle: true, keyboardPending: false };
+      if (name === "hold_key") return { accepted: true, changed: true };
       if (name === "press_keys") {
         taps.push(...args.keys as string[]);
         if (fixture.name === "limit-sin") {

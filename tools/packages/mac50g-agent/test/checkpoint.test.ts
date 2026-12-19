@@ -129,3 +129,22 @@ test('追问只引用当前会话已接收的按键，不开设备、不信任�
   assert.doesNotMatch(review.answer, /enter/)
   assert.match((await runAssistant(request)).answer, /缺少/)
 })
+
+test('无回执或回执不是原序列前缀时不推断已接收，也不能换键重试', async () => {
+  for (const reply of [{}, { accepted: ['three'] }]) {
+    const { press, checkpoint, host } = fixture(async () => reply)
+    await assert.rejects(press('one', 'two'), /结果未知/)
+    await assert.rejects(press('three'), /结果未知/)
+    assert.equal(host.writes, 1)
+    assert.deepEqual(checkpoint.snapshot().keys, [])
+    assert.equal(checkpoint.snapshot().writes[0].state, 'unknown')
+  }
+})
+
+test('宿主报告长按没有变化时保留原观测，不记录虚构边沿', async () => {
+  const { checkpoint, mcp } = fixture(async () => ({ accepted: true, changed: false }))
+  await readBack(mcp, 0)
+  const before = checkpoint.snapshot()
+  await mcp.callTool('hold_key', { key: 'leftShift', down: false })
+  assert.deepEqual(checkpoint.snapshot(), before)
+})

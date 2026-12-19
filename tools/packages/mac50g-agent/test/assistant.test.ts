@@ -89,8 +89,9 @@ test('明确请求计算时先提供 SQLite 步骤，再进入按键流程', asy
   const calls: string[] = [];
   const mcp: MCPToolHandle = {
     listTools: async () => [{ name: 'press_keys' }],
-    callTool: async (name) => {
+    callTool: async (name, args) => {
       calls.push(name);
+      if (name === 'press_keys') return { accepted: args.keys };
       if (name === 'lock_input') return { token: 'test', locked: true };
       if (name === 'read_display_text') return { available: true, text: '2' };
       return {};

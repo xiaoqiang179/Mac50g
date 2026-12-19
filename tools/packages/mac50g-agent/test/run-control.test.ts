@@ -174,7 +174,8 @@ test("会话结束时 cancel 带上当前锁 token", async () => {
 test("未指定轮数时计算器循环在默认上限停止并带上已执行按键", async () => {
   const mcp: MCPToolHandle = {
     listTools: async () => [{ name: "press_keys" }],
-    callTool: async (name) => {
+    callTool: async (name, args) => {
+      if (name === "press_keys") return { accepted: args.keys };
       if (name === "lock_input") return { token: "tok", locked: true };
       if (name === "get_capabilities") return { keys: ["one"] };
       if (name === "read_display_text") return { available: true, text: "1" };

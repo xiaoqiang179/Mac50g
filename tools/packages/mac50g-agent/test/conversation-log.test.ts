@@ -35,7 +35,8 @@ function fakeMCP(): MCPToolHandle {
       { name: "read_display_text", description: "读屏", inputSchema: { type: "object", properties: {} } },
       { name: "read_stack", description: "读栈", inputSchema: { type: "object", properties: {} } },
     ],
-    callTool: async (name) => {
+    callTool: async (name, args) => {
+      if (name === "press_keys") return { accepted: args.keys };
       if (name === "lock_input") return { token: "test", locked: true };
       if (name === "read_display_text") return { available: true, text: "2" };
       if (name === "read_stack") return { available: true, objectType: "real", text: "2" };
@@ -159,7 +160,7 @@ test("计算器对话持久化路由、模型轮次、思考、工具结果与�
     });
     assert.equal(records[10].name, "press_keys");
     assert.equal(records[11].name, "press_keys");
-    assert.deepEqual(records[11].result, { ok: true });
+    assert.deepEqual(records[11].result, { accepted: ["two"] });
     assert.equal(records[13].streamedText, "结果是 2");
     assert.equal(records[13].response.text, "结果是 2");
     assert.equal(records[14].verified, false);

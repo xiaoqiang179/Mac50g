@@ -108,13 +108,20 @@ export function createCheckpoint() {
         active.idle = false
         active.busy = true
         try {
-          const result = await mcp.callTool(name, args, signal) as { accepted?: string[] | boolean; cancelled?: boolean }
+          const result = await mcp.callTool(name, args, signal) as { accepted?: string[] | boolean; cancelled?: boolean; changed?: boolean }
+          // 宿主明确报告没有发生长按边沿时，不把重复请求当作新按键。
+          if (name === 'hold_key' && (result?.accepted === false || result?.changed === false)) {
+            active.writes.pop()
+            active.observation = active.before
+            return result
+          }
           const received = name === 'hold_key' && result?.accepted === true ? requested : result?.accepted
-          if (Array.isArray(received) && received.every((key, i) => key === requested[i])) write.accepted = [...received]
+          if (!Array.isArray(received) || !received.every((key, i) => key === requested[i])) throw new Error(uncertain)
+          write.accepted = [...received]
           if (result?.cancelled || write.accepted.length !== requested.length) {
             write.state = 'unknown'
             write.error = '未确认完整接收本次输入。'
-            if (result?.cancelled || result?.accepted !== undefined) active.lost = write
+            active.lost = write
           } else {
             write.state = 'accepted'
           }

@@ -53,7 +53,10 @@ export function createToolExecutor(hostTools: MCPToolInfo[], context: ToolContex
     const response = await mcp.callTool('press_keys', args, signal) as {
       accepted?: string[]; cancelled?: boolean;
     };
-    const accepted = Array.isArray(response?.accepted) ? response.accepted : args.keys;
+    const accepted = response?.accepted;
+    if (!Array.isArray(accepted) || !accepted.every((key, i) => key === args.keys[i])) {
+      throw new Error('未取得可靠的按键接收记录，请先读回现场。');
+    }
     keys.push(...accepted);
     if (!autoRead || !accepted.length || response?.cancelled) return response;
     if (held.size) return { ...response, deferredUntilRelease: true };
@@ -62,7 +65,7 @@ export function createToolExecutor(hostTools: MCPToolInfo[], context: ToolContex
 
   async function hold(args: z.infer<typeof holdInput>) {
     const response = await mcp.callTool('hold_key', args, signal) as { accepted?: boolean; changed?: boolean };
-    if (response?.accepted === false || response?.changed === false) return response;
+    if (response?.accepted !== true || response.changed === false) return response;
     keys.push(args.key + (args.down ? '↓' : '↑'));
     if (args.down) held.add(args.key);
     else if (held.delete(args.key) && !held.size && autoRead) {
