@@ -79,7 +79,10 @@ export async function withHost(setupKeys, run) {
     args: [join(root, "tools/packages/mac50g-mcp/dist/src/index.js")],
     env: { MAC50G_CONTROL_SOCKET: socket },
   });
-  const host = spawn("/usr/bin/swift", ["test", "--skip-build", "--filter", "AgentEvaluationHostTests"], {
+  // 同一 SwiftPM 构建目录在整个测试进程期间持锁。并行实验可指定另一个已预编译的测试目录。
+  const scratch = process.env.MAC50G_EVAL_SCRATCH_PATH;
+  const build = scratch ? ["--scratch-path", resolve(scratch)] : [];
+  const host = spawn("/usr/bin/swift", ["test", ...build, "--skip-build", "--filter", "AgentEvaluationHostTests"], {
     cwd: root,
     env: { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", HOME: homedir(), MAC50G_EVAL_DIR: directory, HP50G_ROM: rom },
     stdio: ["ignore", "ignore", "inherit"],
