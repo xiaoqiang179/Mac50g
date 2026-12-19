@@ -229,3 +229,39 @@ test('生成矩阵后用户停止，下一轮只对原矩阵求秩，重复恢�
     t.diagnostic('恢复后只提交 RANK，最终秩 ' + result.stack.text)
   })
 })
+
+test('只打印栈顶一次，保留下层对象并在纸带核对本次新增内容', async t => {
+  const { setupKeys, turns } = row('paths.jsonl', 'multi-08')
+  const [, intent] = row('cases.jsonl', 'multi-08').prompts
+  await withHost([...setupKeys, ...turns[0].segments.flat()], async (client, edges) => {
+    let calls = 0
+    const before = await client.callTool('read_printer', {})
+    assert.equal(before.bytes, 0)
+    const result = await runAssistant({
+      intent,
+      provider: {
+        name: 'script',
+        async complete({ messages }) {
+          calls++
+          if (calls === 1) return { kind: 'final', text: 'calculator' }
+          if (calls === 2) return { kind: 'tool_calls', calls: [{
+            name: 'execute_plan', id: 'print', arguments: { steps: [{ action: 'PR1', source: 'stack' }] },
+          }] }
+          const reply = messages.at(-1).content
+          assert.match(reply, /^\{/)
+          const { completed } = JSON.parse(reply)
+          return { kind: 'final', text: '打印结果为 ' + completed[0].result }
+        },
+      },
+      lookupManual: async () => ({ mode: 'keyword', results: [] }),
+      openCalculator: async () => client,
+    })
+    const paper = await client.callTool('read_printer', {})
+    assert.equal(paper.text.trim(), '60')
+    assert.equal(result.verified, true, result.answer)
+    assert.deepEqual(edges().filter(e => e.down).map(e => e.key), entryKeys('PR1'))
+    assert.equal((await client.callTool('read_stack', { level: 1 })).text, '60')
+    assert.equal((await client.callTool('read_stack', { level: 2 })).text, '73')
+    t.diagnostic('纸带新增一份 ' + paper.text.trim() + '，原栈保持 60、73。')
+  })
+})
