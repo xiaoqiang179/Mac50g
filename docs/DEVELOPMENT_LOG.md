@@ -8673,3 +8673,13 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - 使用 markdown-it 渲染并核对计划的标题、表格、列表和项目计划的相对链接，
   检查 Git 差异。本次只修改文档，未变更运行行为，未运行构建或应用测试。
   下一步为 I1，先验证两套资源在 SwiftPM 和独立应用中的加载与回退。
+
+## 2026-12-19 — 记录 0282 — 建立语言偏好、资源加载与应用打包
+
+- I1 修改 Package.swift，新增 Mac50gL10n 和 LocalizationTests。按用户要求更新
+  I18N_PLAN.md，语言支持跟随系统、简体中文和英语，用户选择持久化并同步通知界面。
+- 新增 install_localizations.sh，由 build_and_run.sh 和 package_dmg.sh 共用。
+  调试与发布使用同源主包资源，SwiftPM 使用模块资源，发布脚本在挂载后复核。
+- swift build --target Mac50gL10n 和 swift test --filter LocalizationTests 三项通过。
+  三个脚本语法检查通过，临时目录安装、比对成功，移走中文目录后校验如期失败。
+  已同步 CodeGraph。尚未制作 DMG，下一步接入菜单、工作区和设置界面。

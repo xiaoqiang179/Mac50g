@@ -28,6 +28,8 @@ cp "$BUILD_BINARY" "$APP_BINARY"
 chmod +x "$APP_BINARY"
 
 plutil -create xml1 "$INFO_PLIST"
+bash "$ROOT_DIR/script/install_localizations.sh" "$APP_CONTENTS/Resources"
+plutil -insert CFBundleDevelopmentRegion -string en "$INFO_PLIST"
 plutil -insert CFBundleExecutable -string "$APP_NAME" "$INFO_PLIST"
 plutil -insert CFBundleIdentifier -string "$BUNDLE_ID" "$INFO_PLIST"
 plutil -insert CFBundleName -string "$APP_NAME" "$INFO_PLIST"

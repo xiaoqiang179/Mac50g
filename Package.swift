@@ -4,6 +4,7 @@ import PackageDescription
 
 let package = Package(
     name: "Mac50g",
+    defaultLocalization: "en",
     platforms: [
         .macOS(.v13)
     ],
@@ -35,12 +36,17 @@ let package = Package(
             path: "Sources/Mac50gHost"
         ),
         .target(
+            name: "Mac50gL10n",
+            resources: [.process("Resources")]
+        ),
+        .target(
             name: "Mac50gAIAssistant",
+            dependencies: ["Mac50gL10n"],
             path: "tools/ai-assistant/native"
         ),
         .executableTarget(
             name: "Mac50g",
-            dependencies: ["Emu48LegacyCore", "Mac50gHost", "Mac50gAIAssistant"],
+            dependencies: ["Emu48LegacyCore", "Mac50gHost", "Mac50gAIAssistant", "Mac50gL10n"],
             path: "Sources/Mac50g",
             resources: [.embedInCode("Indicators"), .embedInCode("KeyLegends.svg")]
         ),
@@ -71,8 +77,12 @@ let package = Package(
             path: "Tests/Mac50gHostTests"
         ),
         .testTarget(
+            name: "Mac50gL10nTests",
+            dependencies: ["Mac50gL10n"]
+        ),
+        .testTarget(
             name: "Mac50gAppTests",
-            dependencies: ["Mac50g", "Mac50gHost"]
+            dependencies: ["Mac50g", "Mac50gHost", "Mac50gL10n"]
         ),
         .testTarget(
             name: "Mac50gAIAssistantTests",
