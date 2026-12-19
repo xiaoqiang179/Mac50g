@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createTaskVerification } from '../src/task-verification.js'
 import type { MCPToolHandle } from '../src/mcp-client.js'
+import { entryKeys } from '../src/rpn-entry.js'
 import { readBack } from '../src/verify.js'
 
 const intent = '求 cos(x) 在 x 趋于 3 时的极限'
@@ -73,4 +74,16 @@ test('中文乘法必须在原栈顶上新增一层结果', async () => {
   const evidence = { stack: { text: '42' }, environment: { host: { stackDepth: 3 } } } as import('../src/verify.js').ReadBack
   assert.equal(task.assess('结果为 42', evidence, keys, 2).verified, true)
   assert.equal(task.assess('结果为 42', evidence, keys, 3).verified, false)
+})
+
+test('蜂鸣器只报告收到的命令，旧栈和模型自述都不能证明听到了声音', async () => {
+  const { task, press, keys } = scenario('请用蜂鸣器发声')
+  const claim = '已听到 440 Hz 的声音'
+  const evidence = { stack: { text: '440' } }
+  assert.match(task.assess(claim, evidence, keys).answer, /未能核实/)
+  await press(...entryKeys('BEEP'))
+  const report = task.assess(claim, evidence, keys)
+  assert.equal(report.verified, false)
+  assert.match(report.answer, /已接收 BEEP.*无法确认是否发声/)
+  assert.doesNotMatch(report.answer, /已听到/)
 })

@@ -152,7 +152,7 @@ async function runAgentLoop(params: AgentParams, progress: Progress): Promise<Ag
     throwIfAborted(signal);
     onEvent?.(status('thinking', language));
     const step = { phase: 'agent' as const, iteration };
-    const observers = execution.hasPlanOutput() ? { ...params, onEvent: undefined } : params;
+    const observers = execution.useLocalAnswer() ? { ...params, onEvent: undefined } : params;
     const { response, streamedText } = await requestModel(observers, step, {
       system, tools, thinking, signal,
       messages: compactMessages(messages, initial, params.checkpoint!, params.options?.variant),

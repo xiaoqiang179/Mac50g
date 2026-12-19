@@ -65,6 +65,7 @@ export function createExecution(
       const reason = plan.issue || '计划尚有未核实的输入，已暂停。';
       return { ...verdict, verified: false, mismatch: false, status: 'failed' as const, answer: reason, reason };
     }
+    if (task.wantsSound) return verdict;
     // 绘图以真实 LCD 为依据，其余计算步骤核对稳定栈顶。
     const curve = plottedCurve();
     if (plan && curve && evidence.curve === curve) {
@@ -99,6 +100,6 @@ export function createExecution(
   }
 
   return { tools, context: planner?.context, execute, assess, plottedCurve,
-    hasPlanOutput: () => !!plottedCurve() || !!planner?.state.completed.at(-1)?.output };
+    useLocalAnswer: () => task.wantsSound || !!plottedCurve() || !!planner?.state.completed.at(-1)?.output };
 
 }

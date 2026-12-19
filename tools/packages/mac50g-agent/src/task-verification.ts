@@ -4,6 +4,7 @@ import { requireReady } from './key-readback.js'
 import { canonicalExpression, parseLimit, type LimitRequest } from './limit-expression.js'
 import type { MCPToolHandle } from './mcp-client.js'
 import type { ToolCall } from './providers/provider.js'
+import { entryKeys } from './rpn-entry.js'
 import { checkLimitProposal, rpnInput } from './rpn-input.js'
 import { assessConsistency, primaryValue, type Consistency } from './verification.js'
 import type { ReadBack } from './verify.js'
@@ -67,6 +68,7 @@ export function createTaskVerification(intent: string, mcp: MCPToolHandle, signa
   const limit = parseLimit(intent)
   const wantsLimit = /极限|\blim(?:it)?\b/i.test(intent)
   const calculation = wantsLimit ? undefined : arithmetic(intent)
+  const wantsSound = /蜂鸣|发声|鸣叫|播放声音|播放音|旋律|奏乐|\b(?:beep|play a sound|melody)\b/i.test(intent)
   const accepted: string[] = []
   let command = 0
   let expectedDepth: number | undefined
@@ -133,6 +135,13 @@ export function createTaskVerification(intent: string, mcp: MCPToolHandle, signa
     if (evidence.pending) return stop('pending', '计算器仍忙，尚无稳定读回。')
     if (evidence.readbackError) return stop('failed', evidence.readbackError)
     if (issue) return stop('failed', issue)
+    if (wantsSound) {
+      // 接受 BEEP 键序与实际听到声音是不同的证据。宿主目前没有音频回传。
+      const beep = entryKeys('BEEP')
+      const entered = accepted.slice(-beep.length).join(' ') === beep.join(' ')
+      const action = entered ? '宿主已接收 BEEP 的按键序列。' : '未能核实完整的 BEEP 按键序列。'
+      return stop(claim.readBack ? 'readback' : 'insufficient', action + '没有音频读回，无法确认是否发声。')
+    }
     if (wantsLimit && command !== menu.length) {
       return stop('insufficient', '未确认极限命令执行。', limit ? observed + '未确认极限命令执行。' : answer)
     }
@@ -161,5 +170,5 @@ export function createTaskVerification(intent: string, mcp: MCPToolHandle, signa
     return { ...claim, status, answer }
   }
 
-  return { execute, assess }
+  return { execute, assess, wantsSound }
 }
