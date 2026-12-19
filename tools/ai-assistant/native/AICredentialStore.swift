@@ -1,3 +1,4 @@
+import Mac50gL10n
 import Foundation
 import Security
 import WebKit
@@ -73,9 +74,9 @@ enum KeychainCredentialError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .status(let status):
-            return SecCopyErrorMessageString(status, nil) as String? ?? "Keychain error \(status)"
+            return L10n.app("assistant.keychain", status)
         case .invalidData:
-            return "Keychain 中的 API Key 不是有效 UTF-8。"
+            return L10n.app("assistant.invalidKey")
         }
     }
 }
@@ -143,8 +144,8 @@ enum AICredentialBridgeError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidRequest: return "无效的凭据请求。"
-        case .untrustedFrame: return "只允许 AI 助手本机主页面访问凭据。"
+        case .invalidRequest: return L10n.app("assistant.invalidRequest")
+        case .untrustedFrame: return L10n.app("assistant.untrusted")
         }
     }
 }

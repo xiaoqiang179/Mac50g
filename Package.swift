@@ -86,7 +86,7 @@ let package = Package(
         ),
         .testTarget(
             name: "Mac50gAIAssistantTests",
-            dependencies: ["Mac50gAIAssistant"],
+            dependencies: ["Mac50gAIAssistant", "Mac50gL10n"],
             path: "tools/ai-assistant/native-tests"
         )
     ]

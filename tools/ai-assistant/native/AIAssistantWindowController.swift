@@ -1,3 +1,4 @@
+import Mac50gL10n
 import AppKit
 import WebKit
 
@@ -97,13 +98,13 @@ enum AIAgentSidecarError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .missingComponent(let name):
-            return "缺少 \(name)。请先在 tools 目录运行 pnpm build。"
-        case .launchFailed(let reason):
-            return "AI 服务启动失败：\(reason)"
-        case .exited(let status, let reason):
-            return reason.isEmpty ? "AI 服务已退出（\(status)）。" : "AI 服务已退出（\(status)）：\(reason)"
+            return L10n.app("assistant.missing", name)
+        case .launchFailed:
+            return L10n.app("assistant.launchFailed")
+        case .exited(let status, _):
+            return L10n.app("assistant.exited", status)
         case .startupTimedOut:
-            return "AI 服务启动超时。"
+            return L10n.app("assistant.timeout")
         }
     }
 }
@@ -248,19 +249,70 @@ package final class AIAssistantWindowController: NSWindowController, WKNavigatio
     private let webView: WKWebView
     private let credentialHandler: AICredentialScriptHandler
     private let settingsHandler: AIAssistantSettingsScriptHandler
-    private let statusLabel = NSTextField(labelWithString: "正在启动 AI 服务…")
+    private let statusLabel = NSTextField(labelWithString: L10n.app("assistant.starting"))
     private let progress = NSProgressIndicator()
-    private let retryButton = NSButton(title: "重试", target: nil, action: nil)
+    private let retryButton = NSButton(title: L10n.app("assistant.retry"), target: nil, action: nil)
     private let statusContainer = NSStackView()
     private var allowedOrigin: String?
+    private var lastError: Error?
 
     package init(controlSocketPath: String) {
         self.controlSocketPath = controlSocketPath
         credentialHandler = AICredentialScriptHandler()
         settingsHandler = AIAssistantSettingsScriptHandler()
         let webConfiguration = WKWebViewConfiguration()
+        Self.installBridge(in: webConfiguration.userContentController)
+        webConfiguration.userContentController.addScriptMessageHandler(
+            credentialHandler,
+            contentWorld: .page,
+            name: AICredentialScriptHandler.messageName
+        )
+        webConfiguration.userContentController.addScriptMessageHandler(
+            settingsHandler,
+            contentWorld: .page,
+            name: AIAssistantSettingsScriptHandler.messageName
+        )
+        webView = WKWebView(frame: .zero, configuration: webConfiguration)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 760, height: 760),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = L10n.app("assistant.title")
+        window.contentMinSize = NSSize(width: 360, height: 450)
+        panelContent.view = NSView(frame: window.contentLayoutRect)
+        window.contentViewController = panelContent
+        window.isReleasedWhenClosed = false
+        window.setFrameAutosaveName("Mac50gAIAssistantWindow")
+        super.init(window: window)
+        shouldCascadeWindows = true
+        configureContent()
+        NotificationCenter.default.addObserver(self, selector: #selector(languageChanged),
+                                               name: L10n.didChange, object: nil)
+        sidecar.onReady = { [weak self] url in self?.load(url) }
+        sidecar.onFailure = { [weak self] error in self?.show(error: error) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    package override func showWindow(_ sender: Any?) {
+        super.showWindow(sender)
+        startIfNeeded()
+    }
+
+    package func startIfNeeded() {
+        if sidecar.serverURL == nil {
+            showStarting()
+            sidecar.start(controlSocketPath: controlSocketPath)
+        }
+    }
+
+    private static func installBridge(in controller: WKUserContentController) {
         let script = WKUserScript(
             source: """
+            window.mac50gLanguage = '\(L10n.language)';
             window.mac50gCredentials = {
               read(provider) {
                 return window.webkit.messageHandlers.mac50gCredentials.postMessage({ operation: 'read', provider });
@@ -281,50 +333,34 @@ package final class AIAssistantWindowController: NSWindowController, WKNavigatio
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true
         )
-        webConfiguration.userContentController.addUserScript(script)
-        webConfiguration.userContentController.addScriptMessageHandler(
-            credentialHandler,
-            contentWorld: .page,
-            name: AICredentialScriptHandler.messageName
-        )
-        webConfiguration.userContentController.addScriptMessageHandler(
-            settingsHandler,
-            contentWorld: .page,
-            name: AIAssistantSettingsScriptHandler.messageName
-        )
-        webView = WKWebView(frame: .zero, configuration: webConfiguration)
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 760, height: 760),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
-        window.title = "Mac50g AI Assistant"
-        window.contentMinSize = NSSize(width: 360, height: 450)
-        panelContent.view = NSView(frame: window.contentLayoutRect)
-        window.contentViewController = panelContent
-        window.isReleasedWhenClosed = false
-        window.setFrameAutosaveName("Mac50gAIAssistantWindow")
-        super.init(window: window)
-        shouldCascadeWindows = true
-        configureContent()
-        sidecar.onReady = { [weak self] url in self?.load(url) }
-        sidecar.onFailure = { [weak self] error in self?.show(error: error) }
+        controller.removeAllUserScripts()
+        controller.addUserScript(script)
     }
 
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    package override func showWindow(_ sender: Any?) {
-        super.showWindow(sender)
-        startIfNeeded()
-    }
-
-    package func startIfNeeded() {
-        if sidecar.serverURL == nil {
-            showStarting()
-            sidecar.start(controlSocketPath: controlSocketPath)
+    @objc private func languageChanged() {
+        window?.title = L10n.app("assistant.title")
+        retryButton.title = L10n.app("assistant.retry")
+        if let lastError {
+            show(error: lastError)
+        } else {
+            statusLabel.stringValue = L10n.app("assistant.starting")
         }
+        // 重新加载时使用新语言，已打开的页面只接收事件，保留输入和正在运行的请求。
+        Self.installBridge(in: webView.configuration.userContentController)
+        updatePageLanguage()
+    }
+
+    private func updatePageLanguage() {
+        webView.evaluateJavaScript("""
+            window.mac50gLanguage = '\(L10n.language)';
+            window.dispatchEvent(new Event('mac50g-language'));
+            """)
+    }
+
+    package func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        // 覆盖从开始导航到 Vue 挂载期间发生的切换。
+        updatePageLanguage()
     }
 
     package func cancelTask() {
@@ -376,9 +412,11 @@ package final class AIAssistantWindowController: NSWindowController, WKNavigatio
     }
 
     private func showStarting() {
+        lastError = nil
+        statusLabel.toolTip = nil
         webView.isHidden = true
         statusContainer.isHidden = false
-        statusLabel.stringValue = "正在启动 AI 服务…"
+        statusLabel.stringValue = L10n.app("assistant.starting")
         retryButton.isHidden = true
         progress.isHidden = false
         progress.startAnimation(nil)
@@ -399,7 +437,14 @@ package final class AIAssistantWindowController: NSWindowController, WKNavigatio
         statusContainer.isHidden = false
         progress.stopAnimation(nil)
         progress.isHidden = true
-        statusLabel.stringValue = error.localizedDescription
+        lastError = error
+        statusLabel.stringValue = (error as? AIAgentSidecarError)?.errorDescription ?? L10n.app("assistant.pageFailed")
+        switch error {
+        case AIAgentSidecarError.launchFailed(let detail), AIAgentSidecarError.exited(_, let detail):
+            statusLabel.toolTip = detail
+        default:
+            statusLabel.toolTip = error.localizedDescription
+        }
         retryButton.isHidden = false
     }
 

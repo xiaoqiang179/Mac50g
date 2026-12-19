@@ -31,3 +31,16 @@
 "menu.dock" = "停靠";
 "menu.dockHint" = "将%@停靠在计算器窗口中";
 "menu.detach" = "在独立窗口中打开";
+
+"assistant.title" = "Mac50g AI 助手";
+"assistant.retry" = "重试";
+"assistant.starting" = "正在启动 AI 服务…";
+"assistant.missing" = "缺少 %@。请先在 tools 目录运行 pnpm build。";
+"assistant.launchFailed" = "AI 服务启动失败。";
+"assistant.exited" = "AI 服务已退出，退出码为 %d。";
+"assistant.timeout" = "AI 服务启动超时。";
+"assistant.pageFailed" = "无法载入助手页面，请重试。";
+"assistant.keychain" = "钥匙串错误 %d。";
+"assistant.invalidKey" = "钥匙串中的 API 密钥不是有效的 UTF-8 文本。";
+"assistant.invalidRequest" = "无效的凭据请求。";
+"assistant.untrusted" = "只允许 AI 助手本机主页面访问凭据。";

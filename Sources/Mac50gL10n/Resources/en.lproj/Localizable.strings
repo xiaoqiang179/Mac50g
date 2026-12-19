@@ -31,3 +31,16 @@
 "menu.dock" = "Dock";
 "menu.dockHint" = "Dock %@ in Calculator Window";
 "menu.detach" = "Open in Separate Window";
+
+"assistant.title" = "Mac50g AI Assistant";
+"assistant.retry" = "Retry";
+"assistant.starting" = "Starting the AI service…";
+"assistant.missing" = "Missing %@. Run pnpm build in the tools directory.";
+"assistant.launchFailed" = "The AI service could not start.";
+"assistant.exited" = "The AI service exited with code %d.";
+"assistant.timeout" = "The AI service timed out during startup.";
+"assistant.pageFailed" = "Couldn’t load the assistant. Try again.";
+"assistant.keychain" = "Keychain error %d.";
+"assistant.invalidKey" = "The API key in Keychain is not valid UTF-8.";
+"assistant.invalidRequest" = "Invalid credential request.";
+"assistant.untrusted" = "Only the local assistant page can access credentials.";

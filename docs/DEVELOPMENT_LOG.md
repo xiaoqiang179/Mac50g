@@ -8748,3 +8748,12 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   错误按代码渲染。模型和执行请求携带当前语言，不重建会话。
 - 更新 activity.test.ts，新增 i18n.test.ts。该包 pnpm typecheck、21 项测试、build 通过，
   模拟语言事件与请求检查历史和运行状态。已同步 CodeGraph。下一步验证原生桥接。
+
+## 2026-12-19 — 记录 0290 — 同步原生助手和已加载网页的界面语言
+
+- I5 修改 AIAssistantWindowController、AICredentialStore 和 Localizable 资源，在页面
+  文档启动前设置语言，语言变更时通知现有页面，并在完成导航后再次同步。启动、重试、
+  错误和钥匙串提示使用所选语言。修改 Package.swift，新增 AssistantLanguageTests。
+- 定向 swift test 覆盖资源、助手启动、凭据和 WKWebView，全部通过。实际 WebKit 载入
+  本地测试页面，读取英中切换后的页面语言及草稿，确认未丢失。已同步 CodeGraph。
+  未调用外部模型，完整包和全量回归待验。
