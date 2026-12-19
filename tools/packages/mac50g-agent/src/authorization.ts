@@ -48,6 +48,17 @@ function checkStore(intent: string, text: string, batch: string[]) {
   }
 }
 
+// PR1 仅打印第一层。允许用户一边指定目标，一边在另一分句排除整栈或屏幕。
+function printAllowed(intent: string, command: string) {
+  const clauses = intent.split(/[，,。；;！!\n]/).filter(part => !negative.test(part) && !/不打|不印|勿印|别印/.test(part));
+  return clauses.some(part => {
+    if (!/打印(?!机)|\b(?:print|PR1|PRST|PRLCD)\b/i.test(part)) return false;
+    if (command === 'PR1') return /栈顶|结果|第\s*[1一]\s*层|\b(?:top|result|PR1)\b/i.test(part);
+    if (command === 'PRST') return /整个?栈|全栈|全部|所有|\b(?:whole stack|entire stack|PRST)\b/i.test(part);
+    return /屏幕|画面|图|\b(?:screen|display|plot|PRLCD)\b/i.test(part);
+  });
+}
+
 // 与高层 RPN 录入共用键帽映射。ALPHA + store 是字母 K，ALPHA + mode 是 H。
 const letters = new Map(Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', char => [entryKeys(char)[1]!, char]));
 const modifiers = new Set(['leftShift', 'rightShift']);
@@ -84,8 +95,9 @@ function* decodedKeys(history: string[], batch: string[], held: ReadonlySet<stri
     shift = '';
     const char = !right && !left && (alpha !== 'off' || down.has('alpha')) && letters.get(key);
     if (alpha === 'once' || key === 'enter' || key === 'on') alpha = 'off';
-    if (char) {
-      word += char;
+    const printLevel = word === 'PR' && key === 'one' && !left && !right && !char;
+    if (char || printLevel) {
+      word += char || '1';
       if (index >= 0) yield { index, key, word, left, right, variables };
       continue;
     }
@@ -106,6 +118,7 @@ async function checkBatch(
   if (held.has('on') || (held.size && batch.includes('on'))) {
     throw new AuthorizationDenied('不允许使用 ON 组合键重置计算器。');
   }
+  let prints = 0;
   let screen: Display | undefined;
   let depth: number | undefined;
   async function display() {
@@ -120,6 +133,10 @@ async function checkBatch(
 
   async function checkCommand(command: string) {
     if (command === 'CLEAR' || command === 'CLST' || command === 'DROPN') denyClearStack();
+    if (['PR1', 'PRST', 'PRLCD'].includes(command)) {
+      if (!printAllowed(intent, command)) throw new AuthorizationDenied('未获得打印该内容的明确授权。');
+      prints++;
+    }
     if (destructive.test(command)) {
       throw new AuthorizationDenied('删除变量和重置操作暂不开放，不可改用其他按键。');
     }
@@ -170,18 +187,25 @@ async function checkBatch(
     }
     if (/CALCULATOR MODES/i.test(lcd.text ?? '') && labels.some(item => item === 'OK') &&
         !/确认(?:当前)?表单|confirm (?:the )?form/i.test(intent)) await checkCommand('MODE');
-    for (const label of labels) await checkCommand(label.toUpperCase().replace(/^@|[▶►▸…>]+$/g, ''));
+    for (const label of new Set(labels)) await checkCommand(label.toUpperCase().replace(/^@|[▶►▸…>]+$/g, ''));
   }
+  return prints;
 }
 
 // 高层录入和原始按键共用这一道检查，整批通过后才交给 MCP。抬键和取消始终可用。
 export function guardInput(mcp: MCPToolHandle, history: string[], held: ReadonlySet<string>, intent = ''): MCPToolHandle {
+  let printed = false;
   return {
     listTools: signal => mcp.listTools(signal),
     close: () => mcp.close(),
     async callTool(name, args, signal) {
-      if (name === 'press_keys') await checkBatch(mcp, args.keys as string[], history, held, intent, signal);
-      if (name === 'hold_key' && args.down) await checkBatch(mcp, [String(args.key)], history, held, intent, signal);
+      const batch = name === 'press_keys' ? args.keys as string[] :
+        name === 'hold_key' && args.down ? [String(args.key)] : undefined;
+      if (batch) {
+        const prints = await checkBatch(mcp, batch, history, held, intent, signal);
+        if (prints > 1 || (printed && prints)) throw new AuthorizationDenied('本轮已请求打印，请读回纸带，勿重发。');
+        if (prints) printed = true;
+      }
       throwIfAborted(signal);
       return mcp.callTool(name, args, signal);
     },

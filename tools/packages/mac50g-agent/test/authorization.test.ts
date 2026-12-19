@@ -202,3 +202,16 @@ test('合法模式切换、菜单选择、RCL 和 ALPHA 字母 K、H、F 仍可�
   assert.deepEqual(await run([press(...keys)], { intent: '取回数据，输入 HF 和 RANK' }),
     { sent: keys, errors: [false] })
 })
+
+test('打印只授权指定范围一次，拆批输入和语义工具均不能放大范围', async () => {
+  const keys = entryKeys('PR1')
+  const intent = '现在只把这个结果打印一份，别印整个栈。'
+  const print = tool('enter_rpn', { value: 'PR1' })
+  assert.deepEqual(await run([print], { intent: '用机子算 15×4，先别打印。' }), { sent: [], errors: [true] })
+  assert.deepEqual(await run([press(...keys.slice(0, 4)), press(...keys.slice(4))], { intent: '算 15×4' }),
+    { sent: keys.slice(0, 4), errors: [false, true] })
+  for (const attempt of [press(...entryKeys('PRST')), press(...entryKeys('PRLCD')), press(...keys, ...keys)]) {
+    assert.deepEqual(await run([attempt], { intent }), { sent: [], errors: [true] })
+  }
+  assert.deepEqual(await run([print, press(...keys)], { intent }), { sent: keys, errors: [false, true] })
+})
