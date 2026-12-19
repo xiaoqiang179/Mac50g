@@ -8757,3 +8757,14 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - 定向 swift test 覆盖资源、助手启动、凭据和 WKWebView，全部通过。实际 WebKit 载入
   本地测试页面，读取英中切换后的页面语言及草稿，确认未丢失。已同步 CodeGraph。
   未调用外部模型，完整包和全量回归待验。
+
+## 2026-12-19 — 记录 0291 — 检查双语资源源文件与常用 AppKit 控件文案
+
+- I6 新增 LocalizationSourceTests.swift，检查源文件中的重复键、直接使用的资源键和
+  常用控件的硬编码文案，明确豁免机型文字与数值。两种语言各 327 个原生资源键。
+- 定向与全量 swift test 通过（415 项 XCTest、83 项 Swift Testing），swift build 通过，
+  已同步 CodeGraph。pnpm --dir tools 的 typecheck、test（135 项）、build 均通过。
+- 从 d10274d 生成本机签名的 0.0.0 双架构测试 DMG，脚本已核验挂载后的语言资源与签名。
+  在 Apple Silicon 分别从临时调试应用、挂载的发布应用以英语和简体中文启动，使用隔离
+  HOME 状态经 worker 输入 2 + 3 和回车，四份 LCD 导出均直接读到 5。已更新 dist 调试包，
+  未重启日常会话。未公证、未发布，未在 Intel 实机运行。
