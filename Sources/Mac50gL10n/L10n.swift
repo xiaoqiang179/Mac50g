@@ -75,4 +75,8 @@ public enum L10n {
     public static func calculator(_ key: String, _ arguments: CVarArg...) -> String {
         text(key, table: "Calculator", language: language, arguments: arguments)
     }
+
+    public static func settings(_ key: String, _ arguments: CVarArg...) -> String {
+        text(key, table: "Settings", language: language, arguments: arguments)
+    }
 }

@@ -1,4 +1,5 @@
 import AppKit
+import Mac50gL10n
 import Mac50gHost
 
 /// 原生快捷键编辑器；读写事务由宿主注入，录制候选不进入持久化配置。
@@ -17,18 +18,20 @@ final class KeyboardPreferencesViewController: NSViewController, NSTableViewData
     private var isRefreshingRows = false
     private var editingTarget: HP50gKey?
     private var editingBindingID: String?
+    private let modeLabel = NSTextField(labelWithString: "")
+    private let note = NSTextField(wrappingLabelWithString: "")
     private let modePopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let sourceLabel = NSTextField(wrappingLabelWithString: "")
     private let warningLabel = NSTextField(wrappingLabelWithString: "")
     private let searchField = NSSearchField()
     private let tableView = NSTableView()
-    private let selectionLabel = NSTextField(labelWithString: "Select an HP key")
+    private let selectionLabel = NSTextField(labelWithString: "")
     private let bindingPopup = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let addButton = NSButton(title: "Add…", target: nil, action: nil)
-    private let editButton = NSButton(title: "Edit…", target: nil, action: nil)
-    private let removeButton = NSButton(title: "Remove", target: nil, action: nil)
-    private let restoreButton = NSButton(title: "Restore Key Defaults", target: nil, action: nil)
-    private let restoreAllButton = NSButton(title: "Restore All Defaults…", target: nil, action: nil)
+    private let addButton = NSButton(title: "", target: nil, action: nil)
+    private let editButton = NSButton(title: "", target: nil, action: nil)
+    private let removeButton = NSButton(title: "", target: nil, action: nil)
+    private let restoreButton = NSButton(title: "", target: nil, action: nil)
+    private let restoreAllButton = NSButton(title: "", target: nil, action: nil)
     private let recorder = ShortcutRecorderView(frame: .zero)
     private let recordingTitle = NSTextField(labelWithString: "")
     private lazy var recordingStack = NSStackView(views: [recordingTitle, recorder])
@@ -62,7 +65,7 @@ final class KeyboardPreferencesViewController: NSViewController, NSTableViewData
     override func viewDidLoad() {
         super.viewDidLoad()
         buildUI()
-        refreshConfiguration()
+        refreshLanguage()
     }
 
     override func viewWillAppear() {
@@ -84,30 +87,54 @@ final class KeyboardPreferencesViewController: NSViewController, NSTableViewData
         guard isViewLoaded else { return }
         modePopup.selectItem(at: configuration.mode == .custom ? 1 : 0)
         sourceLabel.stringValue = configuration.mode == .custom
-            ? "Active: Custom shortcuts. KML physical-key scripts are replaced. Skin mouse buttons remain available, but mouse scripts using physical IfPressed state no longer receive it."
-            : "Active: \(activeInterfaceDescription()). Switch to Custom to edit the shared HP 50g shortcuts below."
-        warningLabel.stringValue = configurationWarning() ?? ""
+            ? L10n.settings("keyboard.source.custom")
+            : L10n.settings("keyboard.source.follow", activeInterfaceDescription())
+        warningLabel.stringValue = configurationWarning() == nil ? "" : L10n.settings("keyboard.loadFailed")
         warningLabel.isHidden = warningLabel.stringValue.isEmpty
         reloadRows()
         recorder.refreshCandidateLabel()
     }
 
+    func refreshLanguage() {
+        modeLabel.stringValue = L10n.settings("keyboard.mode")
+        modePopup.removeAllItems()
+        modePopup.addItems(withTitles: [L10n.settings("keyboard.follow"), L10n.settings("keyboard.custom")])
+        modePopup.setAccessibilityLabel(modeLabel.stringValue)
+        searchField.placeholderString = L10n.settings("keyboard.search")
+        searchField.setAccessibilityLabel(searchField.placeholderString)
+        bindingPopup.setAccessibilityLabel(L10n.settings("keyboard.selected"))
+        note.stringValue = L10n.settings("keyboard.note")
+        tableView.setAccessibilityLabel(L10n.settings("keyboard.table"))
+        for column in tableView.tableColumns {
+            switch column.identifier.rawValue {
+            case "key": column.title = L10n.settings("column.key")
+            case "bindings": column.title = L10n.settings("column.bindings")
+            case "state": column.title = L10n.settings("column.state")
+            default: break
+            }
+        }
+        addButton.title = L10n.settings("button.add")
+        editButton.title = L10n.settings("button.edit")
+        removeButton.title = L10n.settings("button.remove")
+        restoreButton.title = L10n.settings("button.restoreKey")
+        restoreAllButton.title = L10n.settings("button.restoreAll")
+        if let editingTarget { updateRecordingTitle(for: editingTarget) }
+        refreshConfiguration()
+        recorder.refreshLanguage()
+    }
+
     private func buildUI() {
-        modePopup.addItems(withTitles: ["Follow Current Interface", "Custom"])
         modePopup.target = self
         modePopup.action = #selector(modeChanged)
-        modePopup.setAccessibilityLabel("Keyboard mapping mode")
-        let modeRow = NSStackView(views: [NSTextField(labelWithString: "Keyboard Mode:"), modePopup])
+        let modeRow = NSStackView(views: [modeLabel, modePopup])
         modeRow.orientation = .horizontal
         modeRow.spacing = 10
         sourceLabel.textColor = .secondaryLabelColor
         sourceLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         warningLabel.textColor = .systemRed
         warningLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        searchField.placeholderString = "Search HP keys or shortcuts"
         searchField.delegate = self
         searchField.sendsSearchStringImmediately = true
-        searchField.setAccessibilityLabel("Search HP keys and shortcuts")
         configureTable()
         let scrollView = NSScrollView()
         scrollView.hasVerticalScroller = true
@@ -117,12 +144,13 @@ final class KeyboardPreferencesViewController: NSViewController, NSTableViewData
         selectionLabel.font = .systemFont(ofSize: 13, weight: .semibold)
         bindingPopup.target = self
         bindingPopup.action = #selector(bindingSelectionChanged)
-        bindingPopup.setAccessibilityLabel("Selected HP key shortcut")
         for button in [addButton, editButton, removeButton, restoreButton, restoreAllButton] {
             button.bezelStyle = .rounded
             button.target = self
-            button.setAccessibilityLabel(button.title)
         }
+        addButton.identifier = NSUserInterfaceItemIdentifier("shortcut.add")
+        editButton.identifier = NSUserInterfaceItemIdentifier("shortcut.edit")
+        removeButton.identifier = NSUserInterfaceItemIdentifier("shortcut.remove")
         addButton.action = #selector(addShortcut)
         editButton.action = #selector(editShortcut)
         removeButton.action = #selector(removeShortcut)
@@ -141,15 +169,13 @@ final class KeyboardPreferencesViewController: NSViewController, NSTableViewData
         recordingStack.isHidden = true
         recorder.validate = { [weak self] stroke in
             guard HostKeyStroke.isSupportedKeyCode(stroke.keyCode) else {
-                return "This physical key cannot be used as a shortcut (keyCode \(stroke.keyCode))."
+                return L10n.settings("error.unsupportedKey", Int(stroke.keyCode))
             }
             return self?.reservedReason(stroke)
         }
         recorder.onBeginRecording = { [weak self] in self?.cancelCalculatorInput() }
         recorder.onSave = { [weak self] stroke in self?.saveRecordedShortcut(stroke) }
         recorder.onCancel = { [weak self] in self?.endEditing() }
-        let note = NSTextField(wrappingLabelWithString:
-            "Shortcuts use physical key positions and apply only in the calculator. Menu shortcuts are reserved. macOS may intercept system or media keys.")
         note.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         note.textColor = .secondaryLabelColor
         let stack = NSStackView(views: [
@@ -179,9 +205,8 @@ final class KeyboardPreferencesViewController: NSViewController, NSTableViewData
     }
 
     private func configureTable() {
-        for (identifier, title, width) in [("key", "HP Key", 185.0), ("bindings", "Shortcuts", 380.0), ("state", "Status", 100.0)] {
+        for (identifier, width) in [("key", 185.0), ("bindings", 375.0), ("state", 100.0)] {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(identifier))
-            column.title = title
             column.width = width
             column.minWidth = identifier == "bindings" ? 180 : 80
             tableView.addTableColumn(column)
@@ -192,7 +217,6 @@ final class KeyboardPreferencesViewController: NSViewController, NSTableViewData
         tableView.usesAlternatingRowBackgroundColors = true
         tableView.allowsMultipleSelection = false
         tableView.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
-        tableView.setAccessibilityLabel("HP 50g keyboard mappings")
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { visibleKeys.count }
@@ -210,12 +234,13 @@ final class KeyboardPreferencesViewController: NSViewController, NSTableViewData
             label.textColor = bindings.isEmpty ? .tertiaryLabelColor : .labelColor
         default:
             let defaults = KeyboardShortcutConfiguration.defaults(mode: .custom).bindings.filter { $0.target == key }
-            label.stringValue = bindings.isEmpty ? "Unbound" :
-                Set(bindings.map(\.stroke)) == Set(defaults.map(\.stroke)) ? "Default" : "Custom"
+            let isDefault = Set(bindings.map(\.stroke)) == Set(defaults.map(\.stroke))
+            label.stringValue = bindings.isEmpty ? L10n.settings("state.unbound")
+                : isDefault ? L10n.settings("state.default") : L10n.settings("keyboard.custom")
             label.textColor = .secondaryLabelColor
         }
         label.toolTip = label.stringValue
-        label.setAccessibilityLabel("\(Self.keyName(key)): \(label.stringValue)")
+        label.setAccessibilityLabel(L10n.settings("keyboard.cell", Self.keyName(key), label.stringValue))
         return label
     }
 
@@ -245,9 +270,12 @@ final class KeyboardPreferencesViewController: NSViewController, NSTableViewData
         let oldSelection = selectedKey
         let query = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         visibleKeys = HP50gKey.allCases.filter { key in
-            query.isEmpty || (Self.keyName(key) + " " + key.rawValue + " " + configuration.bindings
-                .filter { $0.target == key }.map { KeyboardEventAdapter.displayName(for: $0.stroke) }
-                .joined(separator: " ")).localizedCaseInsensitiveContains(query)
+            // 切换语言后搜索词可能不再匹配，录制中的目标必须保留到编辑结束。
+            if query.isEmpty || key == editingTarget { return true }
+            let names = [Self.keyName(key), key.localizedName, key.rawValue]
+            let shortcuts = configuration.bindings.filter { $0.target == key }
+                .map { KeyboardEventAdapter.displayName(for: $0.stroke) }
+            return (names + shortcuts).joined(separator: " ").localizedCaseInsensitiveContains(query)
         }
         tableView.reloadData()
         if let oldSelection, let index = visibleKeys.firstIndex(of: oldSelection) {
@@ -263,13 +291,14 @@ final class KeyboardPreferencesViewController: NSViewController, NSTableViewData
     private func refreshSelection() {
         let oldID = selectedBinding?.id
         let key = selectedKey
-        selectionLabel.stringValue = key.map { "Shortcuts for \(Self.keyName($0))" } ?? "No matching HP keys"
+        selectionLabel.stringValue = key.map { L10n.settings("keyboard.selection", Self.keyName($0)) }
+            ?? L10n.settings("keyboard.noMatch")
         selectedBindings = configuration.bindings.filter { $0.target == key }
         bindingPopup.removeAllItems()
         for binding in selectedBindings {
             bindingPopup.addItem(withTitle: KeyboardEventAdapter.displayName(for: binding.stroke))
         }
-        if selectedBindings.isEmpty { bindingPopup.addItem(withTitle: "No shortcut assigned") }
+        if selectedBindings.isEmpty { bindingPopup.addItem(withTitle: L10n.settings("keyboard.noAssignment")) }
         if let oldID, let index = selectedBindings.firstIndex(where: { $0.id == oldID }) {
             bindingPopup.selectItem(at: index)
         }
@@ -294,9 +323,9 @@ final class KeyboardPreferencesViewController: NSViewController, NSTableViewData
         updated.mode = custom ? .custom : .followInterface
         if custom {
             confirm(
-                title: "Use custom keyboard shortcuts?",
-                message: "This replaces the current interface’s physical-key mappings, including KML keyboard scripts. The skin and mouse buttons remain available, but mouse scripts using physical IfPressed state no longer receive it. Switch back to Follow Current Interface when needed. Saved custom shortcuts are preserved.",
-                action: "Use Custom"
+                title: L10n.settings("custom.title"),
+                message: L10n.settings("custom.message"),
+                action: L10n.settings("custom.action")
             ) { [weak self] confirmed in
                 guard let self else { return }
                 if confirmed { self.saveConfiguration(updated) } else { self.refreshConfiguration() }
@@ -316,19 +345,26 @@ final class KeyboardPreferencesViewController: NSViewController, NSTableViewData
         guard configuration.mode == .custom, let key = selectedKey else { return }
         editingTarget = key
         editingBindingID = binding?.id
-        recordingTitle.stringValue = "\(binding == nil ? "Add" : "Edit") shortcut for \(Self.keyName(key))"
+        updateRecordingTitle(for: key)
         recordingStack.isHidden = false
         view.layoutSubtreeIfNeeded()
         refreshSelection()
         recorder.beginRecording(initial: binding?.stroke)
     }
 
+    private func updateRecordingTitle(for key: HP50gKey) {
+        recordingTitle.stringValue = editingBindingID == nil
+            ? L10n.settings("record.add", Self.keyName(key))
+            : L10n.settings("record.edit", Self.keyName(key))
+    }
+
     private func endEditing() {
+        guard editingTarget != nil else { return }
         recorder.finishRecording()
         editingTarget = nil
         editingBindingID = nil
         recordingStack.isHidden = true
-        if isViewLoaded { refreshSelection() }
+        if isViewLoaded { reloadRows() }
     }
 
     private func saveRecordedShortcut(_ stroke: HostKeyStroke) {
@@ -345,7 +381,7 @@ final class KeyboardPreferencesViewController: NSViewController, NSTableViewData
                 guard updated == current, updated.mode == .custom else {
                     self.endEditing()
                     self.refreshConfiguration()
-                    self.showError("Keyboard settings changed while editing. Please record the shortcut again.")
+                    self.showError(L10n.settings("error.recordAgain"))
                     return
                 }
                 if let oldID { updated = updated.removing(bindingID: oldID) }
@@ -354,13 +390,14 @@ final class KeyboardPreferencesViewController: NSViewController, NSTableViewData
                     updated.bindings[index].id = oldID
                 }
                 if self.saveConfiguration(updated) { self.endEditing() }
-            } catch { self.showError(error.localizedDescription) }
+            } catch { self.showError(Self.errorMessage(error)) }
         }
         if let conflicting {
             confirm(
-                title: "Replace an existing shortcut?",
-                message: "\(KeyboardEventAdapter.displayName(for: stroke)) is assigned to \(Self.keyName(conflicting.target)). Replace that assignment with \(Self.keyName(target))?",
-                action: "Replace"
+                title: L10n.settings("replace.title"),
+                message: L10n.settings("replace.message", KeyboardEventAdapter.displayName(for: stroke),
+                                       Self.keyName(conflicting.target), Self.keyName(target)),
+                action: L10n.settings("replace.action")
             ) { confirmed in if confirmed { apply(true) } }
         } else { apply(false) }
     }
@@ -377,31 +414,31 @@ final class KeyboardPreferencesViewController: NSViewController, NSTableViewData
             saveConfiguration(try current.restoringDefaults(for: key, replacingConflicts: false))
         } catch {
             confirm(
-                title: "Replace conflicting shortcuts?",
-                message: "Restoring defaults for \(Self.keyName(key)) conflicts with another HP key. \(error.localizedDescription)",
-                action: "Replace and Restore"
+                title: L10n.settings("restore.title"),
+                message: L10n.settings("restore.message", Self.keyName(key), Self.errorMessage(error)),
+                action: L10n.settings("restore.action")
             ) { [weak self] confirmed in
                 guard let self, confirmed else { return }
                 guard self.readConfiguration() == current else {
                     self.refreshConfiguration()
-                    self.showError("Keyboard settings changed. Please restore the key defaults again.")
+                    self.showError(L10n.settings("error.restoreAgain"))
                     return
                 }
                 do { self.saveConfiguration(try current.restoringDefaults(for: key, replacingConflicts: true)) }
-                catch { self.showError(error.localizedDescription) }
+                catch { self.showError(Self.errorMessage(error)) }
             }
         }
     }
 
     @objc private func restoreAll() {
         confirm(
-            title: "Restore all keyboard defaults?",
-            message: "This removes all custom assignments and restores the default HP 50g shortcuts. Custom mode stays enabled.",
-            action: "Restore Defaults"
+            title: L10n.settings("reset.title"),
+            message: L10n.settings("reset.message"),
+            action: L10n.settings("reset.action")
         ) { [weak self] confirmed in
             guard let self, confirmed else { return }
             do { self.saveConfiguration(try self.readConfiguration().restoringDefaults(for: nil, replacingConflicts: true)) }
-            catch { self.showError(error.localizedDescription) }
+            catch { self.showError(Self.errorMessage(error)) }
         }
     }
 
@@ -413,9 +450,36 @@ final class KeyboardPreferencesViewController: NSViewController, NSTableViewData
             refreshConfiguration()
             return true
         } catch {
-            showError(error.localizedDescription)
+            showError(Self.errorMessage(error))
             return false
         }
+    }
+
+    private static func errorMessage(_ error: Error) -> String {
+        if let shortcut = error as? KeyboardShortcutError {
+            switch shortcut {
+            case .unsupportedSchemaVersion(let value): return L10n.settings("error.version", value)
+            case .unsupportedDefaultRevision(let value): return L10n.settings("error.revision", value)
+            case .unsupportedModel(let model): return L10n.settings("error.model", model)
+            case .unsupportedKeyCode(let value): return L10n.settings("error.unsupportedKey", Int(value))
+            case .unsupportedModifiers(let flags): return L10n.settings("error.modifiers", Int(flags))
+            case .emptyBindingID: return L10n.settings("error.emptyID")
+            case .duplicateBindingID(let id): return L10n.settings("error.duplicateID", id)
+            case .duplicateStroke: return L10n.settings("error.duplicateStroke")
+            case .reservedStroke: return L10n.settings("error.reserved")
+            case .conflict(let stroke, let target):
+                return L10n.settings("error.conflict", KeyboardEventAdapter.displayName(for: stroke), keyName(target))
+            }
+        }
+        if let store = error as? KeyboardShortcutStore.StoreError {
+            switch store {
+            case .invalidStoredValue: return L10n.settings("error.invalid")
+            case .tooManyBindings: return L10n.settings("error.tooMany", KeyboardShortcutStore.maximumBindingCount)
+            case .dataTooLarge: return L10n.settings("error.tooLarge")
+            }
+        }
+        if (error as NSError).domain == "Mac50g.Keyboard" { return error.localizedDescription }
+        return L10n.settings("error.save", (error as NSError).code)
     }
 
     private func showError(_ message: String) {
@@ -430,7 +494,7 @@ final class KeyboardPreferencesViewController: NSViewController, NSTableViewData
         alert.informativeText = message
         alert.alertStyle = .warning
         alert.addButton(withTitle: action)
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: L10n.settings("button.cancel"))
         if let window = view.window {
             alert.beginSheetModal(for: window) { result in completion(result == .alertFirstButtonReturn) }
         } else {
@@ -454,21 +518,20 @@ final class KeyboardPreferencesViewController: NSViewController, NSTableViewData
         case .next: return "NXT"
         case .history: return "HIST"
         case .evaluate: return "EVAL"
-        case .quote: return "' (Quote)"
+        case .quote: return L10n.settings("keyboard.keyName", "'", key.localizedName)
         case .symbolic: return "SYMB"
-        case .backspace: return "⌫ (Backspace)"
-        case .power: return "Yˣ (Power)"
-        case .squareRoot: return "√ (Square Root)"
+        case .backspace: return L10n.settings("keyboard.keyName", "⌫", key.localizedName)
+        case .power: return L10n.settings("keyboard.keyName", "Yˣ", key.localizedName)
+        case .squareRoot: return L10n.settings("keyboard.keyName", "√", key.localizedName)
         case .sine: return "SIN"
         case .cosine: return "COS"
         case .tangent: return "TAN"
         case .exponent: return "EEX"
-        case .negate: return "+/− (Negate)"
+        case .negate: return L10n.settings("keyboard.keyName", "+/−", key.localizedName)
         case .variable: return "X"
         case .reciprocal: return "1/X"
         case .alpha: return "ALPHA"
-        case .leftShift: return "Left Shift"
-        case .rightShift: return "Right Shift"
+        case .leftShift, .rightShift: return key.localizedName
         case .zero: return "0"
         case .one: return "1"
         case .two: return "2"
@@ -479,17 +542,17 @@ final class KeyboardPreferencesViewController: NSViewController, NSTableViewData
         case .seven: return "7"
         case .eight: return "8"
         case .nine: return "9"
-        case .decimal: return ". (Decimal)"
+        case .decimal: return L10n.settings("keyboard.keyName", ".", key.localizedName)
         case .enter: return "ENTER"
-        case .add: return "+ (Add)"
-        case .subtract: return "− (Subtract)"
-        case .multiply: return "× (Multiply)"
-        case .divide: return "÷ (Divide)"
+        case .add: return L10n.settings("keyboard.keyName", "+", key.localizedName)
+        case .subtract: return L10n.settings("keyboard.keyName", "−", key.localizedName)
+        case .multiply: return L10n.settings("keyboard.keyName", "×", key.localizedName)
+        case .divide: return L10n.settings("keyboard.keyName", "÷", key.localizedName)
         case .space: return "SPC"
-        case .right: return "▶ (Right)"
-        case .down: return "▼ (Down)"
-        case .left: return "◀ (Left)"
-        case .up: return "▲ (Up)"
+        case .right: return L10n.settings("keyboard.keyName", "▶", key.localizedName)
+        case .down: return L10n.settings("keyboard.keyName", "▼", key.localizedName)
+        case .left: return L10n.settings("keyboard.keyName", "◀", key.localizedName)
+        case .up: return L10n.settings("keyboard.keyName", "▲", key.localizedName)
         case .on: return "ON / CANCEL"
         }
     }

@@ -1,8 +1,13 @@
 import AppKit
+import Mac50gL10n
 
-/// General preferences tab: emulation speed &amp; auto-save.
+/// 通用设置，包括界面语言、模拟速度与退出时自动保存。
 @MainActor
 final class GeneralPreferencesViewController: NSViewController {
+    private let languageLabel = NSTextField(labelWithString: "")
+    private let languagePopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let speedTitle = NSTextField(labelWithString: "")
+    private let filesTitle = NSTextField(labelWithString: "")
     private let speedSlider = NSSlider(
         value: AppSettings.shared.speedMultiplier,
         minValue: 0.5,
@@ -12,7 +17,7 @@ final class GeneralPreferencesViewController: NSViewController {
     )
     private let speedField = NSTextField()
     private let autoSaveCheckbox = NSButton(
-        checkboxWithTitle: "Automatically save machine state on exit",
+        checkboxWithTitle: "",
         target: nil,
         action: nil
     )
@@ -33,17 +38,51 @@ final class GeneralPreferencesViewController: NSViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         buildUI()
+        refreshLanguage()
         loadSettings()
     }
 
     // MARK: - UI
 
+    func refreshLanguage() {
+        languageLabel.stringValue = L10n.settings("general.language")
+        languagePopup.setAccessibilityLabel(languageLabel.stringValue)
+        languagePopup.removeAllItems()
+        for preference in LanguagePreference.allCases {
+            let title = switch preference {
+            case .system: L10n.settings("language.system")
+            case .simplifiedChinese: L10n.settings("language.simplifiedChinese")
+            case .english: L10n.settings("language.english")
+            }
+            languagePopup.addItem(withTitle: title)
+            languagePopup.lastItem?.representedObject = preference.rawValue
+        }
+        languagePopup.selectItem(at: languagePopup.indexOfItem(withRepresentedObject: L10n.preference.rawValue))
+        speedTitle.stringValue = L10n.settings("general.speed")
+        speedSlider.setAccessibilityLabel(speedTitle.stringValue)
+        speedField.setAccessibilityLabel(speedTitle.stringValue)
+        filesTitle.stringValue = L10n.settings("general.state")
+        autoSaveCheckbox.title = L10n.settings("general.autosave")
+    }
+
+    @objc private func languageChanged(_ sender: NSPopUpButton) {
+        guard let value = sender.selectedItem?.representedObject as? String,
+              let preference = LanguagePreference(rawValue: value) else { return }
+        L10n.preference = preference
+    }
+
     private func buildUI() {
+        languageLabel.font = .systemFont(ofSize: 14, weight: .semibold)
+        languagePopup.identifier = NSUserInterfaceItemIdentifier("settings.language")
+        languagePopup.target = self
+        languagePopup.action = #selector(languageChanged(_:))
+        let languageRow = NSStackView(views: [languageLabel, languagePopup])
+        languageRow.spacing = 12
+
         // -- Speed section --
-        let speedTitle = NSTextField(labelWithString: "Emulation Speed")
         speedTitle.font = .systemFont(ofSize: 14, weight: .semibold)
 
-        let slowLabel = NSTextField(labelWithString: "0.5×")
+        let slowLabel = NSTextField(labelWithString: Self.speedText(0.5) + "×")
         slowLabel.font = .systemFont(ofSize: 11)
         slowLabel.alignment = .left
 
@@ -61,8 +100,8 @@ final class GeneralPreferencesViewController: NSViewController {
         speedField.alignment = .center
         speedField.isEditable = true
         speedField.isSelectable = true
-        speedField.placeholderString = "1.0"
-        speedField.stringValue = String(format: "%.1f", speedSlider.doubleValue)
+        speedField.placeholderString = Self.speedText(1)
+        speedField.stringValue = Self.speedText(speedSlider.doubleValue)
         speedField.target = self
         speedField.action = #selector(speedFieldChanged(_:))
 
@@ -77,7 +116,6 @@ final class GeneralPreferencesViewController: NSViewController {
         speedRow.setCustomSpacing(4, after: speedSlider)
 
         // -- Auto-save section --
-        let filesTitle = NSTextField(labelWithString: "State Persistence")
         filesTitle.font = .systemFont(ofSize: 14, weight: .semibold)
 
         autoSaveCheckbox.state = AppSettings.shared.autoSaveState ? .on : .off
@@ -86,6 +124,8 @@ final class GeneralPreferencesViewController: NSViewController {
 
         // -- Layout --
         let stack = NSStackView(views: [
+            languageRow,
+            NSBox.horizontalSeparator(),
             speedTitle,
             speedRow,
             NSBox.horizontalSeparator(),
@@ -111,10 +151,14 @@ final class GeneralPreferencesViewController: NSViewController {
 
     // MARK: - Load / apply
 
+    private static func speedText(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(1)))
+    }
+
     private func loadSettings() {
         let settings = AppSettings.shared
         speedSlider.doubleValue = settings.speedMultiplier
-        speedField.stringValue = String(format: "%.1f", settings.speedMultiplier)
+        speedField.stringValue = Self.speedText(settings.speedMultiplier)
         autoSaveCheckbox.state = settings.autoSaveState ? .on : .off
     }
 
@@ -122,16 +166,16 @@ final class GeneralPreferencesViewController: NSViewController {
 
     @objc private func speedSliderChanged(_ sender: NSSlider) {
         let value = round(sender.doubleValue * 10) / 10
-        speedField.stringValue = String(format: "%.1f", value)
+        speedField.stringValue = Self.speedText(value)
         AppSettings.shared.speedMultiplier = value
     }
 
     @objc private func speedFieldChanged(_ sender: NSTextField) {
-        guard let value = Double(sender.stringValue.trimmingCharacters(
-            in: .whitespaces
-        )), value >= 0.1 else {
+        let input = sender.stringValue.trimmingCharacters(in: .whitespaces)
+        guard let value = try? Double(input, format: .number.grouping(.never), lenient: false),
+              value.isFinite, value >= 0.1 else {
             // Reset to current slider value on invalid input
-            sender.stringValue = String(format: "%.1f", speedSlider.doubleValue)
+            sender.stringValue = Self.speedText(speedSlider.doubleValue)
             return
         }
         let clamped = min(max(value, 0.5), 20)

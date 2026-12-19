@@ -1,4 +1,5 @@
 import AppKit
+import Mac50gL10n
 import Mac50gHost
 
 /// 只在专用 first responder 内录制；候选值与运行配置完全分离。
@@ -13,14 +14,16 @@ final class ShortcutRecorderView: NSView {
     private(set) var isRecording = false
     private let captureView = ShortcutCaptureView()
     private let messageLabel = NSTextField(wrappingLabelWithString: "")
-    private let recordButton = NSButton(title: "Record Again", target: nil, action: nil)
-    private let saveButton = NSButton(title: "Save", target: nil, action: nil)
-    private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
+    private let recordButton = NSButton(title: "", target: nil, action: nil)
+    private let saveButton = NSButton(title: "", target: nil, action: nil)
+    private let cancelButton = NSButton(title: "", target: nil, action: nil)
     private var eventMonitor: Any?
+    private var focusFailed = false
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         buildUI()
+        refreshLanguage()
         NotificationCenter.default.addObserver(
             self, selector: #selector(lostWindowFocus),
             name: NSApplication.didResignActiveNotification, object: nil
@@ -64,16 +67,13 @@ final class ShortcutRecorderView: NSView {
         onBeginRecording?()
         isRecording = true
         captureView.isCapturing = true
-        captureView.title = initial.map(KeyboardEventAdapter.displayName(for:))
-            ?? "Press a key or key combination"
-        messageLabel.stringValue = "Escape, Tab, Return and Delete are recorded as keys. Use the buttons to save or cancel."
-        messageLabel.textColor = .secondaryLabelColor
-        saveButton.isEnabled = initial.map { validate($0) == nil } ?? false
+        focusFailed = false
+        refreshCandidateLabel()
         guard window?.makeFirstResponder(captureView) == true else {
             stopCapturing()
             candidate = nil
-            messageLabel.stringValue = "Click Record Again to give the recorder keyboard focus."
-            saveButton.isEnabled = false
+            focusFailed = true
+            refreshCandidateLabel()
             return
         }
         // AppKit 菜单处理早于普通 keyDown；监视器只消费本窗口专用录制 responder。
@@ -94,8 +94,8 @@ final class ShortcutRecorderView: NSView {
     func finishRecording() {
         stopCapturing()
         candidate = nil
-        captureView.title = "No shortcut recorded"
-        saveButton.isEnabled = false
+        focusFailed = false
+        refreshCandidateLabel()
     }
 
     func cancelRecording() {
@@ -104,9 +104,33 @@ final class ShortcutRecorderView: NSView {
         if hadCandidate { onCancel?() }
     }
 
+    func refreshLanguage() {
+        captureView.setAccessibilityLabel(L10n.settings("record.label"))
+        recordButton.title = L10n.settings("record.again")
+        saveButton.title = L10n.settings("button.save")
+        cancelButton.title = L10n.settings("button.cancel")
+        recordButton.setAccessibilityLabel(L10n.settings("record.againLabel"))
+        saveButton.setAccessibilityLabel(L10n.settings("record.saveLabel"))
+        cancelButton.setAccessibilityLabel(L10n.settings("record.cancelLabel"))
+        refreshCandidateLabel()
+    }
+
     func refreshCandidateLabel() {
-        guard let candidate else { return }
-        captureView.title = KeyboardEventAdapter.displayName(for: candidate)
+        saveButton.isEnabled = false
+        messageLabel.textColor = .secondaryLabelColor
+        if let candidate {
+            captureView.title = KeyboardEventAdapter.displayName(for: candidate)
+            let error = validate(candidate)
+            saveButton.isEnabled = error == nil
+            messageLabel.stringValue = error ?? L10n.settings("record.candidate")
+            messageLabel.textColor = error == nil ? .secondaryLabelColor : .systemRed
+        } else if isRecording {
+            captureView.title = L10n.settings("record.prompt")
+            messageLabel.stringValue = L10n.settings("record.hint")
+        } else {
+            captureView.title = L10n.settings("record.empty")
+            messageLabel.stringValue = focusFailed ? L10n.settings("record.focus") : ""
+        }
     }
 
     private func buildUI() {
@@ -120,7 +144,6 @@ final class ShortcutRecorderView: NSView {
                 self.cancelRecording()
             }
         }
-        captureView.setAccessibilityLabel("Shortcut recorder")
         captureView.setAccessibilityElement(true)
         captureView.setAccessibilityRole(.textField)
         messageLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -128,8 +151,10 @@ final class ShortcutRecorderView: NSView {
             button.bezelStyle = .rounded
             button.target = self
             button.keyEquivalent = ""
-            button.setAccessibilityLabel(button.title + " shortcut")
         }
+        recordButton.identifier = NSUserInterfaceItemIdentifier("shortcut.again")
+        saveButton.identifier = NSUserInterfaceItemIdentifier("shortcut.save")
+        cancelButton.identifier = NSUserInterfaceItemIdentifier("shortcut.cancel")
         recordButton.action = #selector(recordAgain)
         saveButton.action = #selector(saveCandidate)
         cancelButton.action = #selector(cancelCandidate)
@@ -157,15 +182,8 @@ final class ShortcutRecorderView: NSView {
 
     private func capture(_ event: NSEvent) {
         guard isRecording, !event.isARepeat else { return }
-        let stroke = KeyboardEventAdapter.stroke(for: event)
-        candidate = stroke
-        captureView.title = KeyboardEventAdapter.displayName(for: stroke)
-        let error = validate(stroke)
-        saveButton.isEnabled = error == nil
-        messageLabel.stringValue = error
-            ?? "Candidate only — click Save to apply. Shortcuts use physical key positions."
-        messageLabel.textColor = error == nil ? .secondaryLabelColor : .systemRed
-        captureView.setAccessibilityValue(captureView.title)
+        candidate = KeyboardEventAdapter.stroke(for: event)
+        refreshCandidateLabel()
         NSAccessibility.post(element: captureView, notification: .valueChanged)
     }
 
@@ -195,7 +213,7 @@ private final class ShortcutCaptureView: NSView {
     var onKeyDown: ((NSEvent) -> Void)?
     var onResign: (() -> Void)?
     var isCapturing = false { didSet { needsDisplay = true } }
-    var title = "No shortcut recorded" {
+    var title = "" {
         didSet {
             needsDisplay = true
             setAccessibilityValue(title)

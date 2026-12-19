@@ -1,4 +1,5 @@
 import AppKit
+import Mac50gL10n
 import Carbon
 
 /// AppKit preferences with a dedicated, resizable keyboard editor.
@@ -17,7 +18,13 @@ final class PreferencesWindowController: NSWindowController {
             NSToolbarItem.Identifier(rawValue)
         }
 
-        var label: String { rawValue }
+        var label: String {
+            switch self {
+            case .general: L10n.settings("tab.general")
+            case .audio: L10n.settings("tab.audio")
+            case .keyboard: L10n.settings("tab.keyboard")
+            }
+        }
 
         var image: NSImage {
             switch self {
@@ -36,7 +43,7 @@ final class PreferencesWindowController: NSWindowController {
             backing: .buffered,
             defer: false
         )
-        window.title = "Preferences"
+        window.title = L10n.settings("window.title")
         window.center()
 
         super.init(window: window)
@@ -51,6 +58,8 @@ final class PreferencesWindowController: NSWindowController {
         }
 
         window.contentViewController = generalVC
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshLanguage),
+            name: L10n.didChange, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(refreshKeyboard),
             name: AppSettings.didChangeNotification, object: nil)
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(refreshKeyboard),
@@ -60,6 +69,20 @@ final class PreferencesWindowController: NSWindowController {
     deinit {
         NotificationCenter.default.removeObserver(self)
         DistributedNotificationCenter.default().removeObserver(self)
+    }
+
+    @objc private func refreshLanguage() {
+        guard let window else { return }
+        window.title = L10n.settings("window.title")
+        for item in window.toolbar?.items ?? [] {
+            if let tab = Tab(rawValue: item.itemIdentifier.rawValue) {
+                item.label = tab.label
+            }
+        }
+        // 原地更新，避免切换选项卡或丢弃录制中的候选键。
+        if generalVC.isViewLoaded { generalVC.refreshLanguage() }
+        if audioVC.isViewLoaded { audioVC.refreshLanguage() }
+        if keyboardVC.isViewLoaded { keyboardVC.refreshLanguage() }
     }
 
     @objc private func refreshKeyboard() { keyboardVC.refreshConfiguration() }

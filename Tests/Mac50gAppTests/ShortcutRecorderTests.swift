@@ -23,7 +23,7 @@ struct ShortcutRecorderTests {
             #expect(recorder.isRecording)
             #expect(saved.isEmpty)
         }
-        let save = try #require(descendants(recorder).compactMap { $0 as? NSButton }.first { $0.title == "Save" })
+        let save = try #require(descendants(recorder).compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == "shortcut.save" })
         save.performClick(nil)
         #expect(saved == [HostKeyStroke(keyCode: 51)])
         #expect(!recorder.isRecording)
@@ -63,7 +63,7 @@ struct ShortcutRecorderTests {
         recorder.onSave = { _ in saved = true }
         recorder.beginRecording()
         try #require(window.firstResponder).keyDown(with: try keyEvent(12, characters: "q", modifiers: .command, window: window))
-        let save = try #require(descendants(recorder).compactMap { $0 as? NSButton }.first { $0.title == "Save" })
+        let save = try #require(descendants(recorder).compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == "shortcut.save" })
         #expect(!save.isEnabled)
         save.performClick(nil)
         #expect(!saved)

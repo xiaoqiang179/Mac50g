@@ -8731,3 +8731,12 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - CalculatorFaceTests 新增英中英切换并检查状态、辅助文字和错误说明。资源、计算器与
   工作区定向 swift test 共 15 项通过，已同步 CodeGraph。未修改或验证 ROM 指令行为。
   下一步接入通用设置的语言下拉框。
+
+## 2026-12-19 — 记录 0288 — 在通用设置中即时切换界面语言
+
+- I4 修改 Settings 下三个设置页、设置窗口、快捷键录制器和 KeyboardEventAdapter，
+  在 Mac50gL10n 新增 Settings 表。通用页提供跟随系统、简体中文和 English，
+  切换时更新标题和控件，保持当前编辑器、搜索内容与录制候选。
+- 更新 KeyboardEventAdapterTests、KeyboardPreferencesTests、ShortcutRecorderTests，
+  改用稳定标识定位。与语言资源和菜单回归合计 13 项定向 swift test 通过，含实际下拉框
+  action 切换、三页文字和键位搜索。已同步 CodeGraph。助手界面仍需联调。

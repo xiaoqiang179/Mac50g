@@ -1,4 +1,5 @@
 import AppKit
+import Mac50gL10n
 import Carbon
 import Mac50gHost
 
@@ -24,12 +25,15 @@ enum KeyboardEventAdapter {
         if stroke.modifiers.contains(.option) { prefix += "⌥" }
         if stroke.modifiers.contains(.shift) { prefix += "⇧" }
         if stroke.modifiers.contains(.command) { prefix += "⌘" }
+        if let name = keypadKeyNames[stroke.keyCode] {
+            return prefix + L10n.settings("key.keypad", name)
+        }
         if let special = specialKeyNames[stroke.keyCode] { return prefix + special }
         if let key = translatedKey(stroke.keyCode, modifiers: []),
            !key.isEmpty, key.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) {
             return prefix + key.uppercased()
         }
-        return prefix + "Keycode \(stroke.keyCode)"
+        return prefix + L10n.settings("key.code", Int(stroke.keyCode))
     }
 
     static func reservedReason(for stroke: HostKeyStroke) -> String? {
@@ -56,12 +60,12 @@ enum KeyboardEventAdapter {
         translate: (HostKeyModifiers) -> String?
     ) -> String? {
         guard HostKeyStroke.isSupportedKeyCode(stroke.keyCode) else {
-            return "This physical key cannot be used as a shortcut (keyCode \(stroke.keyCode))."
+            return L10n.settings("error.unsupportedKey", Int(stroke.keyCode))
         }
         let characters = KeyCharacters(stroke: stroke, translate: translate)
         if let menu = NSApp?.mainMenu,
            let title = conflictingMenuTitle(in: menu, stroke: stroke, characters: characters) {
-            return "This shortcut is reserved by the menu command “\(title)”."
+            return L10n.settings("error.menu", title)
         }
         if let reason = standardCommandReason(stroke, characters: characters) { return reason }
         return nil
@@ -109,7 +113,7 @@ enum KeyboardEventAdapter {
         for item in menu.items {
             let required = modifiers(for: item.keyEquivalentModifierMask)
             if characters.matches(item.keyEquivalent, required: required, actualModifiers: stroke.modifiers) {
-                return item.title.isEmpty ? "Untitled Command" : item.title
+                return item.title.isEmpty ? L10n.settings("key.untitledCommand") : item.title
             }
             if let submenu = item.submenu,
                let title = conflictingMenuTitle(in: submenu, stroke: stroke, characters: characters) {
@@ -122,8 +126,8 @@ enum KeyboardEventAdapter {
     private static func standardCommandReason(_ stroke: HostKeyStroke, characters: KeyCharacters) -> String? {
         let flags = stroke.modifiers
         let base = characters.base.lowercased()
-        let editing = "This shortcut is reserved for a standard application, editing or window command."
-        let system = "This shortcut is reserved by macOS for a system action."
+        let editing = L10n.settings("error.standardCommand")
+        let system = L10n.settings("error.systemAction")
         if flags == .command, ["q", "w", ",", "o", "c", "v", "x", "a", "z", "s", "p", "h", "m", "n", "f", "g"].contains(base) {
             return editing
         }
@@ -153,7 +157,7 @@ enum KeyboardEventAdapter {
         }
         // 布局信息缺失时不可可靠确认 Command 菜单冲突，保守拒绝录制该类组合。
         if flags.contains(.command), characters.base.isEmpty {
-            return "The current keyboard layout cannot be read, so menu conflicts for this Command shortcut cannot be verified."
+            return L10n.settings("error.layout")
         }
         return nil
     }
@@ -195,13 +199,16 @@ enum KeyboardEventAdapter {
         return String(decoding: output.prefix(Int(length)), as: UTF16.self)
     }
 
+    private static let keypadKeyNames: [UInt16: String] = [
+        65: ".", 67: "×", 69: "+", 71: "Clear", 75: "÷", 76: "Enter", 78: "−", 81: "=",
+        82: "0", 83: "1", 84: "2", 85: "3", 86: "4", 87: "5",
+        88: "6", 89: "7", 91: "8", 92: "9", 95: ","
+    ]
+
+    // 保留 Mac 实体按键上的名称。
     private static let specialKeyNames: [UInt16: String] = [
         36: "Return", 48: "Tab", 49: "Space", 51: "Delete", 53: "Escape",
-        65: "Keypad .", 67: "Keypad ×", 69: "Keypad +", 71: "Keypad Clear",
-        75: "Keypad ÷", 76: "Keypad Enter", 78: "Keypad −", 81: "Keypad =",
-        82: "Keypad 0", 83: "Keypad 1", 84: "Keypad 2", 85: "Keypad 3",
-        86: "Keypad 4", 87: "Keypad 5", 88: "Keypad 6", 89: "Keypad 7",
-        91: "Keypad 8", 92: "Keypad 9", 95: "Keypad ,", 102: "Eisu", 104: "Kana",
+        102: "Eisu", 104: "Kana",
         64: "F17", 79: "F18", 80: "F19", 90: "F20", 96: "F5", 97: "F6",
         98: "F7", 99: "F3", 100: "F8", 101: "F9", 103: "F11", 105: "F13",
         106: "F16", 107: "F14", 109: "F10", 111: "F12", 113: "F15", 114: "Help",

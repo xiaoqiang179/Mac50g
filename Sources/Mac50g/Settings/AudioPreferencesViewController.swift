@@ -1,8 +1,12 @@
 import AppKit
+import Mac50gL10n
 
 /// Audio preferences tab: volume &amp; mute.
 @MainActor
 final class AudioPreferencesViewController: NSViewController {
+    private let volumeTitle = NSTextField(labelWithString: "")
+    private let quietImage = NSImageView()
+    private let loudImage = NSImageView()
     private let volumeSlider = NSSlider(
         value: Double(AppSettings.shared.audioVolume),
         minValue: 0,
@@ -12,7 +16,7 @@ final class AudioPreferencesViewController: NSViewController {
     )
     private let volumeLabel = NSTextField(labelWithString: "0%")
     private let muteCheckbox = NSButton(
-        checkboxWithTitle: "Mute audio output",
+        checkboxWithTitle: "",
         target: nil,
         action: nil
     )
@@ -33,25 +37,25 @@ final class AudioPreferencesViewController: NSViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         buildUI()
+        refreshLanguage()
         loadSettings()
     }
 
     // MARK: - UI
 
+    func refreshLanguage() {
+        volumeTitle.stringValue = L10n.settings("audio.title")
+        volumeSlider.setAccessibilityLabel(L10n.settings("audio.volume"))
+        quietImage.image = NSImage(systemSymbolName: "speaker.wave.1",
+                                   accessibilityDescription: L10n.settings("audio.quiet"))
+        loudImage.image = NSImage(systemSymbolName: "speaker.wave.3",
+                                  accessibilityDescription: L10n.settings("audio.loud"))
+        muteCheckbox.title = L10n.settings("audio.mute")
+    }
+
     private func buildUI() {
-        let title = NSTextField(labelWithString: "Beeper Audio")
-        title.font = .systemFont(ofSize: 14, weight: .semibold)
-
-        let quietImage = NSImageView(image: NSImage(
-            systemSymbolName: "speaker.wave.1",
-            accessibilityDescription: "Quiet"
-        )!)
+        volumeTitle.font = .systemFont(ofSize: 14, weight: .semibold)
         quietImage.contentTintColor = .secondaryLabelColor
-
-        let loudImage = NSImageView(image: NSImage(
-            systemSymbolName: "speaker.wave.3",
-            accessibilityDescription: "Loud"
-        )!)
         loudImage.contentTintColor = .secondaryLabelColor
 
         volumeSlider.minValue = 0
@@ -62,7 +66,6 @@ final class AudioPreferencesViewController: NSViewController {
 
         volumeLabel.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
         volumeLabel.alignment = .center
-        volumeLabel.stringValue = "\(volumeSlider.integerValue)%"
 
         let volumeRow = NSStackView(views: [
             quietImage,
@@ -79,7 +82,7 @@ final class AudioPreferencesViewController: NSViewController {
         muteCheckbox.action = #selector(muteChanged(_:))
 
         let stack = NSStackView(views: [
-            title,
+            volumeTitle,
             volumeRow,
             muteCheckbox,
             NSView() // spacer
@@ -104,7 +107,7 @@ final class AudioPreferencesViewController: NSViewController {
     private func loadSettings() {
         let settings = AppSettings.shared
         volumeSlider.integerValue = Int(settings.audioVolume * 100)
-        volumeLabel.stringValue = "\(volumeSlider.integerValue)%"
+        volumeLabel.stringValue = (Double(volumeSlider.integerValue) / 100).formatted(.percent.precision(.fractionLength(0)))
         muteCheckbox.state = settings.audioEnabled ? .off : .on
     }
 
@@ -112,7 +115,7 @@ final class AudioPreferencesViewController: NSViewController {
 
     @objc private func volumeSliderChanged(_ sender: NSSlider) {
         let value = sender.integerValue
-        volumeLabel.stringValue = "\(value)%"
+        volumeLabel.stringValue = (Double(value) / 100).formatted(.percent.precision(.fractionLength(0)))
         let amplitude = Float(value) / 100
         AppSettings.shared.audioVolume = amplitude
     }

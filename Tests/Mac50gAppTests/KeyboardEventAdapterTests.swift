@@ -1,4 +1,5 @@
 import AppKit
+import Mac50gL10n
 import Mac50gHost
 import Testing
 @testable import Mac50g
@@ -12,7 +13,8 @@ struct KeyboardEventAdapterTests {
             charactersIgnoringModifiers: "1", isARepeat: false, keyCode: 83))
         let stroke = KeyboardEventAdapter.stroke(for: event)
         #expect(stroke == HostKeyStroke(keyCode: 83, modifiers: .supported))
-        #expect(KeyboardEventAdapter.displayName(for: stroke).contains("Keypad 1"))
+        let name = L10n.language == "zh-Hans" ? "小键盘 1" : "Keypad 1"
+        #expect(KeyboardEventAdapter.displayName(for: stroke).contains(name))
         #expect(KeyboardEventAdapter.displayName(for: .init(keyCode: 90)) == "F20")
     }
 
