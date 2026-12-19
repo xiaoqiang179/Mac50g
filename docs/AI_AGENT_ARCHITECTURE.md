@@ -1,7 +1,7 @@
 # Mac50g Agent 架构导读
 
-这份导读对应 `1813d4f`。先讲一条计算请求，再讲一次被拒绝的操作，就能说明模型、执行器和
-模拟器各自负责什么。后续设计见[升级计划](AI_AGENT_ROADMAP.md)。
+先用一次矩阵求秩讲清调用链，再用一次中断解释为什么需要本地执行器。
+配套材料有[五段演示与面试追问](AI_AGENT_DEMOS.md)、[实测记录](AI_AGENT_EVALUATION.md)和[升级清单](AI_AGENT_ROADMAP.md)。
 
 ## 用半分钟介绍项目
 
@@ -17,6 +17,10 @@ Mac50g 在 macOS 上用 AppKit 提供界面，用 Swift 管理设备会话，用
     │ 用户请求
     ▼
 runAssistant ─────── 手册问题 ──→ SQLite 检索 ──→ 模型解释并引用来源
+    ├── 跟练 → 只读观测，等待用户操作
+    ├── 复盘 → 查当前对话记录
+    ├── 清栈 → 持锁、独立确认、复核所有对象后单次执行
+    ├── 恢复 → 有可续算步骤时先持锁，再核对现场
     │ 计算器操作
     ▼
 CalculatorSession 获取输入锁
@@ -26,7 +30,7 @@ runAgentLoop ←───────── 工具结果 / 下一轮 ───�
     │                                               │
     ├─ requestModel ↔ Vercel AI SDK ↔ 所选模型      │
     │                                               │
-    ├─ 工具建议 → Zod 校验 → 串行执行器 → 按键授权  │
+    ├─ 计划或基础工具 → Zod 校验 → 执行器 → 按键授权  │
     │                              │                │
     │                        MCP 客户端             │
     │                              │ stdio          │
@@ -39,7 +43,7 @@ runAgentLoop ←───────── 工具结果 / 下一轮 ───�
     │                         HP 50g ROM            │
     │                              └── LCD / 栈 ────┘
     │
-    └─ 最终答复 → 再读屏幕和栈 → 核对答复 → 展示证据或请求修正
+    └─ 最终声明 → 稳定读回 → 核对本轮操作与声明 → 展示证据或请求修正
 
 任务结束、失败或停止 → 释放本会话按键与输入锁
 ```
@@ -47,6 +51,24 @@ runAgentLoop ←───────── 工具结果 / 下一轮 ───�
 图中省略了读回时经过的同一套 MCP 和宿主接口。计算器路径也会先检索手册。
 **模型没有计算器连接。** SDK 收到工具定义，返回工具名和参数。只有本地执行器能将模型建议变成按键。
 显式的串行循环让前一步改变的菜单、光标和栈可以影响下一步操作。
+
+## 谁持有什么状态
+
+- **对话级**的导师进度和检查点由[网页服务](../tools/packages/mac50g-agent/src/web.ts)关联到当前对话。切换对话或退出进程会失去这份内存状态。传入的聊天文本不能充当按键记录。
+- **任务级**的原题、计划、动作预算和验证器在一次运行中共享。锁令牌由计算器会话在提交时添加，模型无权管理锁。
+- **设备级**的队列、长按、LCD 和栈归 Swift 宿主和模拟器管理。用户紧急停止会撤销输入。恢复前必须重新读取现场。
+
+## 讲一遍矩阵求秩
+
+> 帮我在计算器上生成一个 10×10 随机整数矩阵，再求它的秩。
+
+1. 分流入口判断需要代操作，申请输入锁。准备阶段读取当前模式、栈深和屏幕，保留原栈。
+2. [请求解析](../tools/packages/mac50g-agent/src/planning/request.ts)保留原文、目标、约束和实体位置。[能力目录](../tools/packages/mac50g-agent/src/planning/catalog.ts)选出候选，按需组合 Zod 参数定义。支持内置 SQLite 时在内存建索引，旧版 Node 使用相同关键词匹配。
+3. 模型提议 `RANM(rows=10, cols=10)` 和 `RANK(source=previous)`。程序先检查整份计划，核对尺寸来源和步骤引用。手册示例不能替用户提供操作数。
+4. [规划器](../tools/packages/mac50g-agent/src/planning/index.ts)的每次读写都经过[公共执行器](../tools/packages/mac50g-agent/src/execution.ts)。L1 技能核对 RPN 主栈、尺寸列表和生成的 100 个整数。L2 命令在求秩前重读[同一个矩阵](../tools/packages/mac50g-agent/src/planning/matrix.ts)，求秩后检查栈深、整数类型与范围。遇到未登记操作，L3 可以查手册、读现场，再由模型逐步提议基础工具。
+5. [任务验证](../tools/packages/mac50g-agent/src/task-verification.ts)与计划执行器共同核对本轮操作。只生成矩阵却漏求秩，界面会列出缺失步骤。[计划答复](../tools/packages/mac50g-agent/src/plan-answer.ts)直接展示稳定读回值、已完成步骤和接收按键。[隔离评测](../tools/evals/plan.smoke.mjs)另用整数消元独立复核秩，避免预设随机矩阵满秩。
+
+**如何处理两种中断。** 生成请求丢失回包时，先重读完整矩阵，核对尺寸、元素和栈深。无法确认时停止。若用户在第一步已核实、第二步尚未发出时停止，可在同一对话发送 `/resume`。程序重新持锁核对现场，只续做原计划中唯一剩余的 RANK、DET 或 TRN。写入状态未知、屏幕变化或对象不一致均不能继续。打印与写变量不自动重发。
 
 ## 用两条测试讲清执行边界
 
@@ -64,7 +86,7 @@ runAgentLoop ←───────── 工具结果 / 下一轮 ───�
 | 生成答复 | 固定模型从实际读回提取结果。测试另行检查栈和矩阵边沿 |
 
 工具调用成功只能说明调用已经返回。比如用户要求重新计算 42，事先就有 42 的栈顶无法证明本轮做过乘法。
-因此评测还要检查执行过程。当前产品的 `verified` 主要核对答复与读回的一致性，仍可能误判。
+重算 6×7 需要核对本轮的两个操作数、乘法和新增栈层。原栈 `[42, 73]` 应变成 `[42, 42, 73]`。
 
 ### 拒绝路径：模型换一种工具请求清栈
 
@@ -75,8 +97,8 @@ runAgentLoop ←───────── 工具结果 / 下一轮 ───�
 
 - **参数和权限分开判断。** Zod 能确认键名及参数类型。F6 可能对应主栈 CLEAR，也可能对应表单 OK，
   需要从当前 LCD 核对。未加修饰键的 F6 需单独发送，避免同一批前面的按键改变菜单。
-- **确认必须绑定现场。** 当前还没有独立批准入口，已识别的清栈请求都会被拒绝，清栈需用户手动操作。
-  按键匹配只覆盖已测试的路径。变量写入、任意程序副作用和过期批准仍需进一步处理。
+- **确认必须绑定现场。** 单独的清栈指令才触发[独立确认](../tools/packages/mac50g-agent/src/clear-stack.ts)。网页或 CLI 由用户批准，30 秒过期。执行前复核主栈、软键与全部原始对象，最多 64 层。完成后确认栈深为 0。
+  删除变量和重置内存仍禁用。已识别的变量名、模式与打印范围受原题约束，自定义程序副作用无法穷举。
 - **授权范围有限。** 这些检查位于内置 Agent。其他 MCP 客户端直接连接桥接进程时，
   只经过 MCP 与宿主自身的校验，不会运行 Agent 的任务策略。
 
@@ -84,14 +106,17 @@ runAgentLoop ←───────── 工具结果 / 下一轮 ───�
 
 | 想讲清的问题 | 从这里读 | 设计取舍 |
 | --- | --- | --- |
-| 什么时候接管计算器 | [runAssistant](../tools/packages/mac50g-agent/src/assistant.ts) 和 [CalculatorSession](../tools/packages/mac50g-agent/src/calculator-session.ts) | 只有分类明确为 calculator 才连接并加锁。手册路径不占用计算器 |
+| 什么时候接管计算器 | [runAssistant](../tools/packages/mac50g-agent/src/assistant.ts) 和 [CalculatorSession](../tools/packages/mac50g-agent/src/calculator-session.ts) | 手册不连设备，跟练只读，代操作才申请写锁 |
 | 如何接入多家模型 | [createProvider](../tools/packages/mac50g-agent/src/providers/factory.ts)、[streamCompletion](../tools/packages/mac50g-agent/src/providers/sdk.ts)、[消息转换](../tools/packages/mac50g-agent/src/providers/messages.ts) | AI SDK 6 处理流式协议，保留 DeepSeek 推理回传和 Claude 签名。用可注入的 LLMProvider 做离线回放 |
 | 手册从哪里来 | [searchManual](../tools/packages/mac50g-agent/src/assistant.ts) 和 [检索脚本](../tools/ai-assistant/knowledge-base/build-pdf.py) | SQLite 存储资料。可用且匹配的向量模型补充关键词排序，缺少向量时仍可搜索 |
 | 一轮对话如何继续 | [runAgentLoop](../tools/packages/mac50g-agent/src/agent.ts) 和 [requestModel、observeTool](../tools/packages/mac50g-agent/src/run-steps.ts) | 主循环选择下一步，共用函数将同一工具编号写入日志和界面事件 |
 | 谁能发键 | [createToolExecutor](../tools/packages/mac50g-agent/src/tool-executor.ts) 和 [guardInput](../tools/packages/mac50g-agent/src/authorization.ts) | 每个任务单独注册允许的工具，Zod 生成声明并检查实际参数。高级录入展开后的按键也要受检 |
 | 怎样跨进程 | [MCP 客户端](../tools/packages/mac50g-agent/src/mcp-client.ts)、[桥接工具](../tools/packages/mac50g-mcp/src/tools.ts)、[Swift 控制服务](../Sources/Mac50g/CalculatorControlService.swift) | 子进程通过标准输入输出通信，桥接层通过本机 Unix 套接字访问宿主 |
 | 谁运行 ROM | [EmulatorSession](../Sources/Mac50g/EmulatorSession.swift) 和 [Emu48LegacyCore.h](../Sources/Emu48LegacyCore/include/Emu48LegacyCore.h) | worker 处理排队输入，通过稳定 C 接口运行模拟内核。AppKit 与 Agent 均不直接操作 CPU 寄存器 |
-| 结果为什么可信、何时不够 | [按键后等待](../tools/packages/mac50g-agent/src/key-readback.ts)、[最终读回](../tools/packages/mac50g-agent/src/verify.ts)、[一致性检查](../tools/packages/mac50g-agent/src/verification.ts) | 按键后可等键盘队列和 CPU 空闲，最终读回仍使用固定等待。两者尚待统一 |
+| 结果为什么可信、何时不够 | [按键后等待](../tools/packages/mac50g-agent/src/key-readback.ts)、[最终读回](../tools/packages/mac50g-agent/src/verify.ts)、[一致性检查](../tools/packages/mac50g-agent/src/verification.ts) | 共用队列和 CPU 空闲判据。最终读回比较相邻两次 LCD、焦点、栈、深度和长按状态，单独核对最终声明 |
+| 如何暂停和复盘 | [检查点](../tools/packages/mac50g-agent/src/checkpoint.ts)、[续算](../tools/packages/mac50g-agent/src/resume.ts)、[复盘](../tools/packages/mac50g-agent/src/recap.ts) | 分开记录请求、接收、观察到变化、已验证和未知。复盘不连设备 |
+| 如何跟练 | [导师](../tools/packages/mac50g-agent/src/tutor.ts) | 每条消息触发一次观测，明确请求演示才另开持锁任务 |
+| 如何限制长对话 | [上下文](../tools/packages/mac50g-agent/src/context.ts) | 压缩保留原题和最近六轮完整工具配对，重复观测或多次输入失败会暂停 |
 
 ## 怎样复现和解释数据
 
@@ -106,9 +131,5 @@ pnpm --dir tools eval:all
 
 - [协议测试](../tools/packages/mac50g-agent/test/sdk.test.ts)替换 HTTP 传输，让 SDK 实际编码请求和解码流。
   [授权测试](../tools/packages/mac50g-agent/test/authorization.test.ts)检查模拟宿主实际收到的调用。
-- [离线评测](../tools/evals/probes/README.md)是 34 个定向样本。清栈改动使故障组从 3/14 提高至 5/14，
-  总计 17/34 达到预期。另有 17 个已知失败，涉及答复核对、输入归属、重复写入和恢复等。
-- 100 道固定路径和 281 个检查点用于复核设备。5 项隔离联调使用固定模型响应。
-  真实模型的成功率、延迟和成本仍需[同条件配对评测](../tools/evals/SCORING.md)。
-
-动态提槽、L1–L3 分层规划、完整的按任务验证与中断恢复属于[后续工作](AI_AGENT_ROADMAP.md)。
+- [离线评测](../tools/evals/probes/README.md)覆盖声明、任务判定与故障处理共 34 个定向样本。100 道固定路径和 281 个检查点复核设备。隔离联调用脚本提供模型提案。
+- [Flash 对照](AI_AGENT_EVALUATION.md)展示四题配对与单题七配置。通过设备验收、产品显示已验证、独立评审通过是三个不同指标。
