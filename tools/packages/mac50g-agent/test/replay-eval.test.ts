@@ -50,11 +50,12 @@ function replayMCP(
   calls: Array<{ name: string; args: Record<string, unknown> }>,
 ): MCPToolHandle {
   return {
-    listTools: async () => [{ name: "press_keys" }],
+    listTools: async () => ["get_capabilities", "get_status", "read_display", "read_display_text",
+      "read_stack", "press_keys", "hold_key"].map(name => ({ name })),
     callTool: async (name, args) => {
       calls.push({ name, args });
       if (name === "get_capabilities") return { model: "HP50g", keys: [] };
-      if (name === "get_status") return { stackDepth: 0, shutdown: false };
+      if (name === "get_status") return { stackDepth: 0, shutdown: false, cpuIdle: true, keyboardPending: false };
       if (name === "read_display_text") {
         return { available: true, text: fixture.finalDisplayText };
       }
@@ -88,7 +89,7 @@ test("JSONL 日志回放：路由、自动预处理、工具循环与最终证�
       openCalculator: async () => replayMCP(fixture, calls),
       lookupManual: async () => ({ mode: "keyword", results: [] }),
       options: {
-        settleMs: 0,
+        settleMs: 0, vision: true,
         // 不传 maxIterations：默认 64 轮必须足以跑完 57 轮真实回放。
         timeoutMs: Number.POSITIVE_INFINITY,
         verificationRetries: 0,

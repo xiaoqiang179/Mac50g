@@ -17,7 +17,7 @@ class FakeMCP implements MCPToolHandle {
   toolCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
 
   async listTools(): Promise<MCPToolInfo[]> {
-    return [];
+    return ["press_keys", "hold_key", "read_display", "read_display_text"].map(name => ({ name }));
   }
 
   async callTool(

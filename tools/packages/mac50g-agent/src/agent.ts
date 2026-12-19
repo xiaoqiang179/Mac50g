@@ -1,7 +1,7 @@
 import { status, type Language } from './language.js'
 import { abortable, isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from './abort.js'
 import type { ManualSearchResult } from './assistant.js'
-import { displayLayout, prepareCalculator, userAskedToClearStack, type PreparedCalculatorState } from './calculator-state.js'
+import { displayLayout, prepareCalculator, type PreparedCalculatorState } from './calculator-state.js'
 import { errorRecord, type ConversationLog } from './conversation-log.js'
 import type { MCPToolHandle } from './mcp-client.js'
 import type { AgentEvent } from './events.js'
@@ -10,16 +10,12 @@ import type {
   ConversationMessage,
   LLMProvider,
   LLMResponse,
-  MCPToolInfo,
 } from './providers/provider.js'
-import { enrichStackResult } from './stack-formula.js'
+import { createToolExecutor } from './tool-executor.js'
 import { buildSystemPrompt } from './system-prompt.js'
-import { extractKeys, readBack } from './verify.js'
+import { readBack } from './verify.js'
 import { boundTranscript, transcriptMessages } from './history.js'
 import { assessConsistency } from './verification.js'
-import { enterNumber, NUMBER_ENTRY_TOOL } from './number-entry.js'
-import { readAfterKeys } from './key-readback.js'
-import { enterRPN, RPN_ENTRY_TOOL } from './rpn-entry.js'
 
 export interface AgentOptions {
   /** 最大 LLM 迭代轮数；省略或 Infinity 表示不限。网页和 CLI 会传入默认上限。 */
@@ -66,19 +62,6 @@ export interface AgentParams {
   signal?: AbortSignal;
   /** 之前几轮的可见文本。服务端会丢掉工具轨迹和超长内容。 */
   history?: unknown;
-}
-
-// 文本模型无法理解截图，`read_display`（返回 pixels/png）只对多模态模型有意义。
-// vision=false 时从 LLM 工具面剔除 read_display，只留 read_display_text（确定性字形
-// 读屏），从源头避免模型调用截图工具后拿到无法使用的 base64 图；vision=true 时保留
-// read_display，且其返回的 pngBase64 会转成图片内容块直接交给模型“看屏”。
-const SESSION_TOOLS = new Set(['lock_input', 'unlock_input']);
-
-function filterLLMTools(tools: MCPToolInfo[], vision: boolean): MCPToolInfo[] {
-  return tools.filter((tool) => {
-    if (SESSION_TOOLS.has(tool.name)) return false;
-    return vision || tool.name !== 'read_display';
-  });
 }
 
 // 截图和结构来自同一帧；兼容尚未提供布局的旧宿主。
@@ -135,38 +118,12 @@ async function runAgentLoop(
   };
 
   onEvent?.(status('connecting', params.language));
-  const tools: MCPToolInfo[] = await abortable(params.mcp.listTools(signal), signal);
-  const autoRead = ['press_keys', 'get_status', 'read_display_text'].every(
-    name => tools.some(tool => tool.name === name),
-  );
-  const heldKeys = new Set<string>();
-  const llmTools = filterLLMTools(tools, options.vision).map(tool => {
-    if (!autoRead || tool.name !== 'press_keys') return tool;
-    return { ...tool, description: (tool.description ?? '') +
-      '按键执行后自动返回 display（文字、位置、选中项、软键）。组合键在最后一次 hold_key 释放后读回。' };
+  const tools = await abortable(params.mcp.listTools(signal), signal);
+  const executor = createToolExecutor(tools, {
+    mcp: params.mcp, intent: params.intent, vision: options.vision, lookupManual: params.lookupManual,
+    keys: progress.keys, settleMs: options.settleMs, signal,
   });
-  if (autoRead && tools.some(tool => tool.name === 'read_stack')) {
-    llmTools.push(NUMBER_ENTRY_TOOL, RPN_ENTRY_TOOL);
-  }
-
-  if (params.lookupManual) {
-    llmTools.push({
-      name: 'search_hp50g_manual',
-      description: '通过 SQLite 查找 HP 50g 的操作步骤、菜单名和读回方法。可按当前界面、RPN/ALG 和命令名补查。',
-      inputSchema: {
-        type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false,
-      },
-    });
-  }
-  llmTools.push({
-    name: 'prepare_calculator',
-    description: '重新读取计算器状态并释放 AI 仍按住的键。默认保留栈。只有用户本轮明确要求清空、重置或重新开始时才传 clearStack:true。',
-    inputSchema: {
-      type: 'object',
-      properties: { clearStack: { type: 'boolean' } },
-      additionalProperties: false,
-    },
-  });
+  const llmTools = executor.tools;
   throwIfAborted(signal);
   const capabilities = await params.mcp.callTool('get_capabilities', {}, signal);
   const system = buildSystemPrompt(capabilities, llmTools, options.vision, params.language);
@@ -379,60 +336,10 @@ async function runAgentLoop(
       let result: unknown;
       let error: string | undefined;
       try {
-        throwIfAborted(signal);
-        if (call.name === 'prepare_calculator') {
-          const wantsClear = call.arguments.clearStack === true;
-          if (wantsClear && !userAskedToClearStack(params.intent)) {
-            throw new Error('清空栈需要用户在本轮明确要求。当前栈会保留。');
-          }
-          result = await prepareCalculator(params.mcp, {
-            settleMs: options.settleMs, signal, clearStack: wantsClear,
-          });
-          heldKeys.clear();
-        } else if (call.name === 'search_hp50g_manual' && params.lookupManual) {
-          const query = call.arguments.query;
-          if (typeof query !== 'string' || !query.trim()) throw new Error('手册查询需要非空 query');
-          result = await params.lookupManual(query, signal);
-        } else if (call.name === NUMBER_ENTRY_TOOL.name && llmTools.includes(NUMBER_ENTRY_TOOL)) {
-          if (heldKeys.size) throw new Error('请先释放按住的键，再直接录入');
-          result = await enterNumber(params.mcp, call.arguments, keys, options.settleMs, signal);
-        } else if (call.name === RPN_ENTRY_TOOL.name && llmTools.includes(RPN_ENTRY_TOOL)) {
-          if (heldKeys.size) throw new Error('请先释放按住的键，再直接录入');
-          if (typeof call.arguments.value === 'string' && call.arguments.value.trim() === 'CLEAR' &&
-              !userAskedToClearStack(params.intent)) {
-            throw new Error('清空栈需要用户在本轮明确要求。当前栈会保留。');
-          }
-          result = await enterRPN(params.mcp, call.arguments.value, keys, options.settleMs, signal);
-        } else {
-          result = await params.mcp.callTool(call.name, call.arguments, signal);
-          const response = result as { accepted?: string[] | boolean; cancelled?: boolean };
-          if (call.name === 'press_keys') {
-            const accepted = Array.isArray(response?.accepted) ? response.accepted : extractKeys(call.arguments);
-            keys.push(...accepted);
-            if (autoRead && accepted.length && !response?.cancelled) {
-              result = heldKeys.size
-                ? { ...response, deferredUntilRelease: true }
-                : { ...response, ...await readAfterKeys(params.mcp, options.settleMs, false, signal) };
-            }
-          } else if (call.name === 'hold_key' && response?.accepted !== false) {
-            const key = String(call.arguments.key ?? '');
-            const down = call.arguments.down === true;
-            if (key) keys.push(key + (down ? '↓' : '↑'));
-            if (down) heldKeys.add(key);
-            else if (heldKeys.delete(key) && !heldKeys.size && autoRead) {
-              result = { ...response, ...await readAfterKeys(params.mcp, options.settleMs, false, signal) };
-            }
-          } else if (call.name === 'cancel') {
-            heldKeys.clear();
-          }
-        }
+        result = await executor.execute(call);
       } catch (err) {
         if (signal?.aborted || isAbortError(err)) throw err;
         error = err instanceof Error ? err.message : String(err);
-      }
-      // 代数对象由 agent 侧确定性还原成公式后再交给模型，避免模型从像素猜公式。
-      if (!error && call.name === 'read_stack') {
-        result = enrichStackResult(result);
       }
       log?.write('tool_result', {
         phase: 'agent',

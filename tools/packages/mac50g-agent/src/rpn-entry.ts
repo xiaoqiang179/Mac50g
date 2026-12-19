@@ -1,7 +1,6 @@
 import { enterNumber } from './number-entry.js'
 import { requireReady, submitEntry } from './key-readback.js'
 import type { MCPToolHandle } from './mcp-client.js'
-import type { MCPToolInfo } from './providers/provider.js'
 
 // 每个字母使用一次 ALPHA，映射取自 HP 50g 键帽。
 const letters = [
@@ -11,17 +10,6 @@ const letters = [
   'sine', 'cosine', 'tangent', 'exponent', 'negate', 'variable', 'reciprocal', 'divide',
 ]
 const digits = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
-
-export const RPN_ENTRY_TOOL: MCPToolInfo = {
-  name: 'enter_rpn',
-  description: '在已开机、无未完成输入的 RPN 主栈中录入一个数值（含负数和小数）、非负整数列表（如 {10 10}）或大写字母数字命令（如 RANM、RANK），按 ENTER 执行后返回真实屏幕和栈顶。自动处理 ALPHA、列表括号与按键组合；每次只录入一项，根据读回决定下一项。',
-  inputSchema: {
-    type: 'object',
-    properties: { value: { type: 'string', description: '单个十进制数、空格分隔的整数列表或一个命令名' } },
-    required: ['value'],
-    additionalProperties: false,
-  },
-}
 
 function entryKeys(value: unknown): string[] {
   if (typeof value !== 'string' || value.length > 100) {

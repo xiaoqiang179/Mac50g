@@ -1,23 +1,16 @@
 import { displayLayout, parseDisplayHeader } from './calculator-state.js'
 import { requireReady, submitEntry } from './key-readback.js'
 import type { MCPToolHandle } from './mcp-client.js'
-import type { MCPToolInfo } from './providers/provider.js'
+import { z } from 'zod'
 
-export const NUMBER_ENTRY_TOOL: MCPToolInfo = {
-  name: 'enter_number',
-  description: '输入一个十进制数并按一次 ENTER，自动核对数值。stack 用于空闲的 RPN/ALG 主界面，field 用于已选中的数值字段，需传选中文字的 x、y。返回实际按键、display 和 matched，主界面另返回 stack。无需自己数零、按负号或再次确认。',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      value: { type: 'string', description: '原样十进制字符串，如 "140000"、"-12.50"、".25"，不使用千分位或指数' },
-      target: { type: 'string', enum: ['stack', 'field'] },
-      x: { type: 'integer', description: 'field 必填，selected=true 文字块的 x' },
-      y: { type: 'integer', description: 'field 必填，selected=true 文字块的 y' },
-    },
-    required: ['value', 'target'],
-    additionalProperties: false,
-  },
-}
+export const numberInput = z.strictObject({
+  value: z.string().max(100).describe('原样十进制字符串，如 "140000"、"-12.50"、".25"，不使用千分位或指数'),
+  target: z.enum(['stack', 'field']),
+  x: z.int().optional().describe('field 必填，selected=true 文字块的 x'),
+  y: z.int().optional().describe('field 必填，selected=true 文字块的 y'),
+}).refine(({ target, x, y }) =>
+  target === 'field' ? x !== undefined && y !== undefined : x === undefined && y === undefined,
+  '仅 field 需要选中文字的整数坐标 x、y')
 
 const digits = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
 const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/
@@ -95,12 +88,7 @@ export async function enterNumber(
   mcp: MCPToolHandle, args: Record<string, unknown>, progress: string[], settleMs: number,
   signal?: AbortSignal, rpnOnly = false,
 ) {
-  const { value, target, x, y } = args
-  if (Object.keys(args).some(k => !['value', 'target', 'x', 'y'].includes(k)) ||
-      (target !== 'stack' && target !== 'field') ||
-      (target === 'field' ? !Number.isInteger(x) || !Number.isInteger(y) : x !== undefined || y !== undefined)) {
-    throw new Error('请指定 target 为 stack 或 field，仅 field 需要选中文字的整数坐标 x、y')
-  }
+  const { value, target, x, y } = numberInput.parse(args)
   const keys = numberKeys(value)
   const status = await requireReady(mcp, signal)
   const before = await mcp.callTool('read_display_text', {}, signal) as {

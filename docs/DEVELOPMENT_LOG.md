@@ -8863,3 +8863,13 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   供应商目录按 wc -l 从 459 行缩至 253 行，含接口、注释和空行。
 - 类型检查、Agent 全部 82 项测试、CLI --help 通过。已同步 CodeGraph。
   34 个离线样本无变化。未调用真实供应商，兼容端点差异仍需实测。
+
+## 2026-12-20 — 记录 0300 — 统一模型可见工具与执行前的参数校验
+
+- A1 首步。agent.ts 从每次任务独享的 tool-executor.ts 获取工具表和串行调用入口。
+  注册的 Zod 定义同时生成 JSON Schema 并校验参数。拒绝未知工具、未列明的 MCP
+  工具、会话管理、模型提供的取消令牌、无效键名和越界参数。number-entry.ts 和
+  rpn-entry.ts 移除手写的重复 JSON Schema。宿主和 MCP 自身的校验保留。
+- 新增 authorization.test.ts，修正 agent 与 replay-eval 模拟宿主的能力声明，
+  回放启用历史记录使用的视觉模式。Agent 构建和 84 项测试、CLI --help 通过，
+  离线 34 例无变化。已运行 codegraph sync .。清栈权限与组合键仍待下一步处理。
