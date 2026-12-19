@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { RunStopped } from "../src/abort.js";
 import { runAssistant } from "../src/assistant.js";
 import { CalculatorSession } from "../src/calculator-session.js";
 import {
@@ -204,4 +205,44 @@ test("未指定轮数时计算器循环在默认上限停止并带上已执行�
     }),
     /超过最大迭代次数（64）。已执行按键：(?:one ?){64}/,
   );
+});
+
+test("按键后的模型请求超时，异常和停止事件都保留宿主确认的按键", async () => {
+  const controller = new AbortController();
+  const stops: string[][] = [];
+  let pressed = false;
+  const mcp: MCPToolHandle = {
+    listTools: async () => [{ name: "press_keys" }],
+    async callTool(name) {
+      if (name === "lock_input") return { token: "t" };
+      if (name === "press_keys") {
+        pressed = true;
+        return { accepted: ["one"], cancelled: true };
+      }
+      return {};
+    },
+    close: async () => {},
+  };
+  await assert.rejects(runAssistant({
+    intent: "输入 12", signal: controller.signal, options: { timeoutMs: Infinity, settleMs: 0 },
+    openCalculator: async () => mcp, lookupManual: async () => ({ mode: "keyword", results: [] }),
+    onEvent(event) { if (event.type === "cancelled") stops.push(event.keys); },
+    provider: {
+      name: "timeout", listModels: async () => [],
+      async complete({ tools, signal }) {
+        if (!tools.length) return { kind: "final", text: "calculator" };
+        if (!pressed) return { kind: "tool_calls", calls: [
+          { id: "p", name: "press_keys", arguments: { keys: ["one", "two"] } },
+        ] };
+        controller.abort(new RunStopped("模拟超时", "timeout"));
+        throw signal?.reason;
+      },
+    },
+  }), (error: unknown) => {
+    assert.ok(error instanceof RunStopped);
+    assert.equal(error.reason, "timeout");
+    assert.deepEqual(error.keys, ["one"]);
+    return true;
+  });
+  assert.deepEqual(stops, [["one"]]);
 });

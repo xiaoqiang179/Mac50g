@@ -84,12 +84,13 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
   try {
     return await runAgentLoop(params, progress);
   } catch (error) {
-    if (error instanceof RunStopped) throw error;
+    // 定时器创建的原始停止原因没有按键记录。到任务边界再附上实际进度。
+    if (error instanceof RunStopped && error !== params.signal?.reason) throw error;
     if (params.signal?.aborted || isAbortError(error)) {
       const listed = progress.keys.join(" ") || "无";
       if (isTimeoutReason(params.signal?.reason)) {
         throw new RunStopped(
-          `${params.signal.reason.message}。已执行按键：${listed}`,
+          `${params.signal.reason.message}。已记录按键：${listed}`,
           "timeout",
           progress.keys,
         );

@@ -180,7 +180,8 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     finish('ok', { route: 'manual', result: assistantResult });
     return assistantResult;
   } catch (error) {
-    const reported = isTimeoutReason(signal?.reason) ? signal.reason : error;
+    const timedOut = isTimeoutReason(signal?.reason);
+    const reported = timedOut && !(error instanceof RunStopped) ? signal?.reason : error;
     const stopped = reported instanceof RunStopped || isAbortError(reported) || signal?.aborted;
     if (stopped && session?.acquired && calculator) {
       await session.close();
