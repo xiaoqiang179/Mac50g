@@ -126,7 +126,7 @@ async function runAgentLoop(params: AgentParams, progress: Progress): Promise<Ag
   onEvent?.(status('connecting', language));
   const hostTools = await abortable(params.mcp.listTools(signal), signal);
   const { tools, execute: run } = createToolExecutor(hostTools, {
-    mcp: params.mcp, vision, lookupManual: params.lookupManual, keys: progress.keys, settleMs, signal,
+    mcp: params.mcp, intent: params.intent, vision, lookupManual: params.lookupManual, keys: progress.keys, settleMs, signal,
   });
   throwIfAborted(signal);
   const task = createTaskVerification(params.intent, params.mcp, signal);

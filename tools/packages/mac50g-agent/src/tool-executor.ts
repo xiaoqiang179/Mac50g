@@ -13,6 +13,7 @@ import { enrichStackResult } from './stack-formula.js';
 
 interface ToolContext {
   mcp: MCPToolHandle;
+  intent?: string;
   vision: boolean;
   keys: string[];
   settleMs: number;
@@ -36,7 +37,7 @@ export function createToolExecutor(hostTools: MCPToolInfo[], context: ToolContex
   const tools: MCPToolInfo[] = [];
   const handlers = new Map<string, (args: unknown) => Promise<unknown>>();
   const held = new Set<string>();
-  const mcp = guardInput(context.mcp, keys, held);
+  const mcp = guardInput(context.mcp, keys, held, context.intent);
   const available = new Set(hostTools.map(tool => tool.name));
   const autoRead = ['press_keys', 'get_status', 'read_display_text'].every(name => available.has(name));
 

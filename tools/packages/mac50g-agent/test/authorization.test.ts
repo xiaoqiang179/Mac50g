@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { HP50G_KEYS, TOOL_NAMES } from '@mac50g/shared'
 import { runAgent } from '../src/agent.js'
+import { entryKeys } from '../src/rpn-entry.js'
 import type { ToolCall } from '../src/providers/provider.js'
 
 const tool = (name: string, args: Record<string, unknown> = {}) => ({ name, arguments: args })
@@ -126,4 +127,78 @@ test('无效键名、空键序、非法时长、非布尔按键状态及无效�
   const calls = [press('one', 'notAKey'), press(), tool('press_keys', { keys: ['one'], holdMs: -1 }),
     tool('hold_key', { key: 'one', down: 'false' }), tool('read_stack', { level: 0 })]
   assert.deepEqual(await run(calls), { sent: [], errors: calls.map(() => true) })
+})
+
+test('说明性提问、只读和明确否定不能被模型升级为实际写入', async () => {
+  const attempts = [
+    ['如何把计算器切换为 ALG？', press('mode')],
+    ['解释一下输入 7 的步骤', tool('enter_number', { target: 'stack', value: '7' })],
+    ['只读栈顶', press('one')],
+    ['不要切换到 RPN，帮我计算 2+3', press('mode')],
+    ['请切换到 RPN', tool('enter_rpn', { value: 'DEG' })],
+    ['删除变量 A', press('soft5')],
+    ['请重置内存', press('on')],
+    ['先别保存为变量 A', press('store')],
+    ['请把 7 存入 A。如果它已存在，先告诉我旧值，等我确认。', press('store')],
+  ] as const
+  const screen = main.replace('1: 73', "2: 7\n1: 'A'")
+  for (const [intent, call] of attempts) {
+    assert.deepEqual(await run([call], { intent, screen }), { sent: [], errors: [true] }, intent)
+  }
+})
+
+test('裸键、移位、ALPHA 和 RPN 命令共用权限检查', async () => {
+  const calls = [
+    press('store'), press('leftShift', 'two'), press('variables', 'leftShift', 'soft1'),
+    press('mode'), press('backspace'), tool('hold_key', { key: 'mode', down: true }),
+    ...['PURGE', 'STO', 'RESET', 'PGDIR', 'DEG', 'RPN', 'SF', 'DROPN'].flatMap(value =>
+      [tool('enter_rpn', { value }), press(...entryKeys(value)), press('alpha', 'alpha', ...entryKeys(value).filter(k => k !== 'alpha'))]),
+  ]
+  for (const call of calls) {
+    assert.deepEqual(await run([call], { intent: '算 2+3' }), { sent: [], errors: [true] }, JSON.stringify(call))
+  }
+})
+
+test('软键检查当前功能，不能从新菜单、长按或拆分 ALPHA 绕过删除与重置限制', async () => {
+  const intent = '计算 2+3'
+  for (const [key, label] of [['soft1', 'PURGE'], ['soft2', 'RESET'], ['soft3', 'CLEAR'], ['soft4', 'STO►']]) {
+    const screen = 'F' + key.at(-1) + ': ' + label + ' | F6: OK'
+    assert.deepEqual(await run([press(key)], { intent, screen }), { sent: [], errors: [true] })
+  }
+  assert.deepEqual(await run([press('toolbox', 'soft5')], { intent }), { sent: [], errors: [true] })
+  const prefix = entryKeys('PURGE').slice(0, -3)
+  assert.deepEqual(await run([press(...prefix), press('alpha', 'soft5', 'enter')], { intent }),
+    { sent: prefix, errors: [false, true] })
+  const hold = (key: string, down: boolean) => tool('hold_key', { key, down })
+  for (const [key, keys] of [['on', ['soft1']], ['rightShift', ['enter']], ['alpha', ['squareRoot', 'soft5', 'sine', 'soft5', 'cosine']]] as const) {
+    assert.deepEqual(await run([hold(key, true), press(...keys), hold(key, false)], { intent }),
+      { sent: [key + '↓', key + '↑'], errors: [false, true, false] })
+  }
+})
+
+test('只向原题明确指定且刚核对的变量写入，禁止同批替换名字', async () => {
+  const intent = '请把 7 存入变量 A'
+  const screen = main.replace('1: 73', "2: 7\n1: 'A'").replace('F4: RCL', 'F4: STO►')
+  for (const key of ['store', 'soft4']) {
+    assert.deepEqual(await run([press(key)], { intent, screen }), { sent: [key], errors: [false] })
+    assert.deepEqual(await run([press(key)], { intent, screen: screen.replace("'A'", "'B'") }),
+      { sent: [], errors: [true] })
+  }
+  assert.deepEqual(await run([press('quote', 'alpha', 'soft2', 'enter', 'store')], { intent, screen }),
+    { sent: [], errors: [true] })
+  assert.deepEqual(await run([press('store')], { intent, screen: screen.replace('2: 7', '2: 8') }),
+    { sent: [], errors: [true] })
+  assert.deepEqual(await run([tool('enter_rpn', { value: 'STO' })], { intent, screen }),
+    { sent: entryKeys('STO'), errors: [false] })
+})
+
+test('合法模式切换、菜单选择、RCL 和 ALPHA 字母 K、H、F 仍可用', async () => {
+  const intent = '请切换到 RPN 模式'
+  assert.deepEqual(await run([press('mode'), press('soft2'), press('soft6')], {
+    intent, screen: 'CALCULATOR MODES\nF2: CHOOS | F6: OK',
+  }), { sent: ['mode', 'soft2', 'soft6'], errors: [false, false, false] })
+  const keys = ['leftShift', 'store', 'alpha', 'mode', 'alpha', 'soft6', 'enter',
+    'alpha', 'alpha', 'squareRoot', 'soft1', 'evaluate', 'store', 'enter']
+  assert.deepEqual(await run([press(...keys)], { intent: '取回数据，输入 HF 和 RANK' }),
+    { sent: keys, errors: [false] })
 })

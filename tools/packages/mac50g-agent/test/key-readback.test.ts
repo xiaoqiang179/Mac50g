@@ -52,7 +52,8 @@ test('整批键只回读一次，等唤醒、键盘队列和 CPU 依次完成后
 
 test('组合键延迟至最后一个键释放才读屏', async () => {
   const hold = (down: boolean) => ({ id: String(down), name: 'hold_key', arguments: { key: 'leftShift', down } })
-  const { trace, results } = await run([hold(true), press, hold(false)], () => undefined)
+  const arcsin = { ...press, arguments: { keys: ['sine'] } }
+  const { trace, results } = await run([hold(true), arcsin, hold(false)], () => undefined)
   assert.deepEqual(trace, ['hold_key', 'press_keys', 'hold_key', 'get_status', 'read_display_text'])
   assert.equal(results[1].deferredUntilRelease, true)
   assert.deepEqual(results[2].display, display)
