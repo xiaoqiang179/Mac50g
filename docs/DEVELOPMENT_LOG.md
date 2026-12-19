@@ -8722,3 +8722,12 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - 更新 PrinterPanelTests 和 LanguageSwitchTests。首次回归发现赋新标题会改变图标布局，
   恢复仅图标显示后，资源、菜单、工作区和打印机定向测试共 15 项通过，覆盖 360 pt
   窄栏、纸带读回和英中英切换。已同步 CodeGraph。已打开的系统文件面板沿用原语言。
+
+## 2026-12-19 — 记录 0287 — 本地化计算器窗口及设备状态说明
+
+- I3 为 Mac50gL10n 新增 Calculator 表。修改计算器控制器、按键与指示灯、KML 视图、
+  键盘协调器、寄存器窗口、SD 管理和 AppDelegate 的默认键盘说明。EmulatorSession
+  将 ROM 载入与重置结果按字节数和内存状态传递，由 UI 翻译。保留 LCD 和键帽原图。
+- CalculatorFaceTests 新增英中英切换并检查状态、辅助文字和错误说明。资源、计算器与
+  工作区定向 swift test 共 15 项通过，已同步 CodeGraph。未修改或验证 ROM 指令行为。
+  下一步接入通用设置的语言下拉框。

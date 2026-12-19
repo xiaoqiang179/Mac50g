@@ -1,10 +1,17 @@
 import AppKit
+import Mac50gL10n
 import Mac50gHost
 import Testing
 @testable import Mac50g
 
 @Suite(.serialized) @MainActor
 struct CalculatorFaceTests {
+    private var chinese: Bool { L10n.language == "zh-Hans" }
+
+    private func pressedValue(_ active: Bool) -> String {
+        chinese ? (active ? "已按下" : "未按下") : (active ? "Pressed" : "Not pressed")
+    }
+
     private func controls(in view: NSView) -> [CalculatorKeyControl] {
         if let key = view as? CalculatorKeyControl { return [key] }
         return view.subviews.flatMap { controls(in: $0) }
@@ -35,7 +42,9 @@ struct CalculatorFaceTests {
         #expect(row.frame.maxY <= lcd.frame.minY)
         #expect(face.bounds.contains(row.frame))
         let icons = descendants(row).compactMap { $0 as? NSImageView }
-        let labels = ["左换挡", "右换挡", "字母", "提醒", "忙碌", "传输"]
+        let labels = chinese
+            ? ["左换挡", "右换挡", "字母", "提醒", "忙碌", "传输"]
+            : ["Left Shift", "Right Shift", "Alpha", "Alert", "Busy", "Transmit"]
         #expect(icons.map { $0.accessibilityLabel() ?? "" } == labels)
         let dimImages = icons.map(\.image)
         func check(_ mask: UInt8) {
@@ -51,7 +60,8 @@ struct CalculatorFaceTests {
                 #expect(!icon.isHiddenOrHasHiddenAncestor && icon.alphaValue > 0)
                 let on = mask & (1 << index) != 0
                 #expect((icon.image !== dimImages[index]) == on)
-                #expect(icon.accessibilityValue() as? String == (on ? "亮起" : "熄灭"))
+                let expected = chinese ? (on ? "亮起" : "熄灭") : (on ? "On" : "Off")
+                #expect(icon.accessibilityValue() as? String == expected)
             }
         }
         check(0)
@@ -61,6 +71,64 @@ struct CalculatorFaceTests {
         }
         check(0x3F)
         check(0)
+    }
+
+    @Test func languageChangePreservesKeyAndLampState() throws {
+        let previous = L10n.preference
+        defer { L10n.preference = previous }
+        L10n.preference = .english
+        let controller = makeController()
+        let window = try #require(controller.window)
+        let inspector = RegisterInspectorWindowController()
+        defer {
+            inspector.close()
+            window.close()
+        }
+        func descendants(_ view: NSView) -> [NSView] {
+            view.subviews.flatMap { [$0] + descendants($0) }
+        }
+        let root = try #require(window.contentView)
+        let face = try #require(descendants(root).compactMap { $0 as? CalculatorFaceView }.first)
+        let status = try #require(face.subviews.compactMap { $0 as? NSTextField }.first {
+            $0.stringValue == "Choose a local HP 50g ROM to start the calculator"
+        })
+        let registerRoot = try #require(inspector.window?.contentView)
+        let table = try #require(descendants(registerRoot).compactMap { $0 as? NSTableView }.first)
+        let sdCard = SDCardManager()
+        let invalidFolder = URL(fileURLWithPath: "/dev/null")
+        #expect(!sdCard.mountDirectory(at: invalidFolder))
+        #expect(sdCard.errorMessage == "SD card must be a local directory.")
+        #expect(table.tableColumns.map(\.title) == ["Register", "Hex value"])
+        let keys = controls(in: root)
+        let enter = try #require(keys.first { $0.calculatorKey == .enter })
+        let lamp = try #require(face.indicators.subviews.first as? NSImageView)
+        face.indicators.update(1)
+        let image = lamp.image
+        enter.externalPressed = true
+        #expect(enter.accessibilityLabel() == "Enter")
+        #expect(enter.accessibilityValue() as? String == "Pressed")
+        #expect(lamp.accessibilityLabel() == "Left Shift")
+        #expect(inspector.window?.title == "Saturn Registers")
+        let error = Emu48KMLParserError.unknownToken("Foo", "a.kml", 42)
+        #expect(CalculatorErrorMessage.describe(error) == "Unknown KML token Foo at a.kml:42")
+        L10n.preference = .simplifiedChinese
+        #expect(status.stringValue == "请选择本地 HP 50g ROM 以启动计算器")
+        #expect(controls(in: root) == keys)
+        #expect(enter.externalPressed)
+        #expect(enter.accessibilityLabel() == "回车")
+        #expect(enter.accessibilityValue() as? String == "已按下")
+        #expect(enter.toolTip == "回车")
+        #expect(lamp.accessibilityLabel() == "左换挡")
+        #expect(lamp.accessibilityValue() as? String == "亮起")
+        #expect(lamp.image === image)
+        #expect(inspector.window?.title == "Saturn 寄存器")
+        #expect(table.tableColumns.map(\.title) == ["寄存器", "十六进制值"])
+        #expect(!sdCard.mountDirectory(at: invalidFolder))
+        #expect(sdCard.errorMessage == "请选择本地文件夹作为 SD 卡。")
+        #expect(CalculatorErrorMessage.describe(error) == "未知的 KML 标记 Foo，位置 a.kml:42")
+        L10n.preference = .english
+        #expect(enter.externalPressed && enter.toolTip == "Enter")
+        #expect(lamp.accessibilityValue() as? String == "On")
     }
 
     @Test func physicalKeyGroupsHaveDistinctFaceBrightness() throws {
@@ -215,7 +283,7 @@ struct CalculatorFaceTests {
         left.mouseDragged(with: try event(.leftMouseDragged, start))
         left.mouseUp(with: try event(.leftMouseUp, start))
         #expect(transitions == [true, false, true, false])
-        #expect(left.accessibilityValue() as? String == "未按下")
+        #expect(left.accessibilityValue() as? String == pressedValue(false))
     }
 
     @Test func externalHighlightsTrackPressReleaseAndCancellation() throws {
@@ -234,7 +302,7 @@ struct CalculatorFaceTests {
                 let active = pressed.contains(key.calculatorKey)
                 #expect(key.externalPressed == active)
                 #expect(key.aiHighlighted == active)
-                #expect(key.accessibilityValue() as? String == (active ? "已按下" : "未按下"))
+                #expect(key.accessibilityValue() as? String == pressedValue(active))
             }
         }
         #expect(keys.count == 51)

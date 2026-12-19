@@ -1,4 +1,5 @@
 import AppKit
+import Mac50gL10n
 
 @MainActor
 final class RegisterInspectorWindowController: NSWindowController {
@@ -11,7 +12,6 @@ final class RegisterInspectorWindowController: NSWindowController {
             backing: .buffered,
             defer: false
         )
-        window.title = "Saturn Registers"
         window.contentMinSize = NSSize(width: 430, height: 420)
         window.contentViewController = inspectorViewController
         window.isReleasedWhenClosed = false
@@ -19,6 +19,15 @@ final class RegisterInspectorWindowController: NSWindowController {
 
         super.init(window: window)
         shouldCascadeWindows = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(localize), name: L10n.didChange, object: nil
+        )
+        localize()
+    }
+
+    @objc private func localize() {
+        window?.title = L10n.calculator("registers.title")
+        inspectorViewController.localize()
     }
 
     @available(*, unavailable)
@@ -47,35 +56,38 @@ private final class RegisterInspectorViewController: NSViewController,
         }
     }
 
-    private let summaryLabel = NSTextField(labelWithString: "No CPU snapshot yet")
+    private let summaryLabel = NSTextField(wrappingLabelWithString: "")
     private let beeperDot = NSView()
-    private let beeperLabel = NSTextField(labelWithString: "Beeper idle")
+    private let beeperLabel = NSTextField(labelWithString: "")
     private let tableView = NSTableView()
     private var values: [String: String] = [:]
     private var changedKeys: Set<String> = []
 
-    private let rows: [Row] = [
-        .section("64-bit working registers"),
-        .value("a", "A"), .value("b", "B"),
-        .value("c", "C"), .value("d", "D"),
-        .value("r0", "R0"), .value("r1", "R1"),
-        .value("r2", "R2"), .value("r3", "R3"),
-        .value("r4", "R4"),
-        .section("Address and status registers"),
-        .value("d0", "D0"), .value("d1", "D1"),
-        .value("p", "P"), .value("pc", "PC"),
-        .value("out", "OUT"), .value("in", "IN"),
-        .value("st", "ST"), .value("cy", "CY"),
-        .value("mode", "Mode"), .value("mp", "MP"),
-        .value("sr", "SR"), .value("sb", "SB"),
-        .value("xm", "XM"),
-        .section("Return stack (8 × 20-bit)"),
-        .value("rstkp", "Pointer"),
-        .value("stack0", "Slot 0"), .value("stack1", "Slot 1"),
-        .value("stack2", "Slot 2"), .value("stack3", "Slot 3"),
-        .value("stack4", "Slot 4"), .value("stack5", "Slot 5"),
-        .value("stack6", "Slot 6"), .value("stack7", "Slot 7")
-    ]
+    private var latestRuntime: EmulatorRuntimeStatus?
+    private var rows: [Row] = []
+
+    private static func makeRows() -> [Row] {
+        [
+            .section(L10n.calculator("registers.working")),
+            .value("a", "A"), .value("b", "B"),
+            .value("c", "C"), .value("d", "D"),
+            .value("r0", "R0"), .value("r1", "R1"),
+            .value("r2", "R2"), .value("r3", "R3"),
+            .value("r4", "R4"),
+            .section(L10n.calculator("registers.status")),
+            .value("d0", "D0"), .value("d1", "D1"),
+            .value("p", "P"), .value("pc", "PC"),
+            .value("out", "OUT"), .value("in", "IN"),
+            .value("st", "ST"), .value("cy", "CY"),
+            .value("mode", L10n.calculator("registers.mode")), .value("mp", "MP"),
+            .value("sr", "SR"), .value("sb", "SB"),
+            .value("xm", "XM"),
+            .section(L10n.calculator("registers.stack")),
+            .value("rstkp", L10n.calculator("registers.pointer"))
+        ] + (0..<8).map { index in
+            .value("stack\(index)", L10n.calculator("registers.slot", String(index)))
+        }
+    }
 
     override func loadView() {
         let rootView = NSView()
@@ -83,7 +95,8 @@ private final class RegisterInspectorViewController: NSViewController,
 
         summaryLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         summaryLabel.textColor = .secondaryLabelColor
-        summaryLabel.lineBreakMode = .byTruncatingTail
+        summaryLabel.lineBreakMode = .byWordWrapping
+        summaryLabel.maximumNumberOfLines = 3
         summaryLabel.translatesAutoresizingMaskIntoConstraints = false
 
         beeperDot.wantsLayer = true
@@ -92,7 +105,6 @@ private final class RegisterInspectorViewController: NSViewController,
         beeperDot.translatesAutoresizingMaskIntoConstraints = false
         beeperLabel.font = .monospacedSystemFont(ofSize: 12, weight: .semibold)
         beeperLabel.textColor = .secondaryLabelColor
-        beeperLabel.setAccessibilityLabel("Beeper indicator")
         let beeperIndicator = NSStackView(views: [beeperDot, beeperLabel])
         beeperIndicator.orientation = .horizontal
         beeperIndicator.alignment = .centerY
@@ -100,11 +112,9 @@ private final class RegisterInspectorViewController: NSViewController,
         beeperIndicator.translatesAutoresizingMaskIntoConstraints = false
 
         let nameColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("name"))
-        nameColumn.title = "Register"
         nameColumn.width = 100
         nameColumn.minWidth = 80
         let valueColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("value"))
-        valueColumn.title = "Hex value"
         valueColumn.width = 360
         valueColumn.minWidth = 240
         tableView.addTableColumn(nameColumn)
@@ -138,9 +148,27 @@ private final class RegisterInspectorViewController: NSViewController,
             scrollView.topAnchor.constraint(equalTo: summaryLabel.bottomAnchor, constant: 8),
             scrollView.bottomAnchor.constraint(equalTo: rootView.bottomAnchor, constant: -10)
         ])
+        localize()
+    }
+
+    func localize() {
+        guard isViewLoaded else { return }
+        rows = Self.makeRows()
+        beeperLabel.setAccessibilityLabel(L10n.calculator("registers.beeper"))
+        tableView.tableColumns[0].title = L10n.calculator("registers.name")
+        tableView.tableColumns[1].title = L10n.calculator("registers.value")
+        if let latestRuntime {
+            values = Self.makeValues(from: latestRuntime.registers)
+            refreshSummary(latestRuntime)
+        } else {
+            summaryLabel.stringValue = L10n.calculator("registers.empty")
+            beeperLabel.stringValue = L10n.calculator("registers.idle")
+        }
+        tableView.reloadData()
     }
 
     func update(with runtime: EmulatorRuntimeStatus) {
+        latestRuntime = runtime
         let nextValues = Self.makeValues(from: runtime.registers)
         if values.isEmpty {
             changedKeys = []
@@ -149,26 +177,23 @@ private final class RegisterInspectorViewController: NSViewController,
         }
         values = nextValues
 
-        let state: String
-        if let failureCode = runtime.failureCode {
-            state = "core failed (\(failureCode))"
-        } else if !runtime.lcdDisplayOn {
-            state = "off"
-        } else if runtime.shutdown {
-            state = "sleeping"
-        } else {
-            state = "running"
-        }
-        summaryLabel.stringValue =
-            "Saturn · \(state) · \(runtime.executedInstructions) instructions · " +
-            "\(runtime.cycles) cycles · 20 Hz snapshot"
+        refreshSummary(runtime)
+        tableView.reloadData()
+    }
+
+    private func refreshSummary(_ runtime: EmulatorRuntimeStatus) {
+        summaryLabel.stringValue = L10n.calculator(
+            "registers.summary", runtime.localizedState, runtime.executedInstructions.formatted(),
+            runtime.cycles.formatted()
+        )
         beeperDot.layer?.backgroundColor = (
             runtime.beeperActive ? NSColor.systemGreen : NSColor.tertiaryLabelColor
         ).cgColor
-        beeperLabel.stringValue = runtime.beeperActive ? "Beeper active" : "Beeper idle"
+        beeperLabel.stringValue = runtime.beeperActive ? L10n.calculator("registers.active") : L10n.calculator("registers.idle")
         beeperLabel.textColor = runtime.beeperActive ? .systemGreen : .secondaryLabelColor
-        beeperLabel.setAccessibilityValue(runtime.beeperActive ? "active" : "idle")
-        tableView.reloadData()
+        beeperLabel.setAccessibilityValue(runtime.beeperActive
+            ? L10n.calculator("registers.beeperActive")
+            : L10n.calculator("registers.beeperIdle"))
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int {
@@ -244,8 +269,8 @@ private final class RegisterInspectorViewController: NSViewController,
         ]
         let top = Int((snapshot.returnStackPointer &- 1) & 7)
         for (index, address) in snapshot.returnStack.enumerated() {
-            let marker = index == top ? "  ← top" : ""
-            result["stack\(index)"] = hex(address, width: 5) + marker
+            let value = hex(address, width: 5)
+            result["stack\(index)"] = index == top ? L10n.calculator("registers.top", value) : value
         }
         return result
     }

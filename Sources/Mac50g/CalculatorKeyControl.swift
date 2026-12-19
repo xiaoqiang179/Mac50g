@@ -1,5 +1,6 @@
 import Mac50gHost
 import AppKit
+import Mac50gL10n
 
 @MainActor
 final class CalculatorKeyControl: NSControl {
@@ -28,7 +29,6 @@ final class CalculatorKeyControl: NSControl {
     init(
         key: HP50gKey,
         title: String,
-        accessibilityLabel: String,
         leftShift: String? = nil,
         rightShift: String? = nil,
         alpha: String? = nil
@@ -42,9 +42,18 @@ final class CalculatorKeyControl: NSControl {
         addTrackingArea(NSTrackingArea(rect: .zero, options: options, owner: self, userInfo: nil))
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel(accessibilityLabel)
-        setAccessibilityValue("未按下")
-        if cap.direction == nil { toolTip = accessibilityLabel }
+        localize()
+    }
+
+    func localize() {
+        let label = calculatorKey.localizedName
+        setAccessibilityLabel(label)
+        if cap.direction == nil { toolTip = label }
+        updateAccessibilityValue()
+    }
+
+    private func updateAccessibilityValue() {
+        setAccessibilityValue(appearsPressed ? L10n.calculator("key.pressed") : L10n.calculator("key.released"))
     }
 
     @available(*, unavailable)
@@ -142,7 +151,7 @@ final class CalculatorKeyControl: NSControl {
                 }
             }
         }
-        setAccessibilityValue(appearsPressed ? "已按下" : "未按下")
+        updateAccessibilityValue()
         needsDisplay = true
     }
 
@@ -156,4 +165,8 @@ final class CalculatorKeyControl: NSControl {
             ancestor = current.superview
         }
     }
+}
+
+extension HP50gKey {
+    var localizedName: String { L10n.calculator("key.\(rawValue)") }
 }

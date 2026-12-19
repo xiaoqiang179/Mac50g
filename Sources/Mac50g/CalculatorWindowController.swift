@@ -1,4 +1,5 @@
 import AppKit
+import Mac50gL10n
 import Mac50gHost
 
 @MainActor
@@ -88,13 +89,11 @@ final class CalculatorWindowController: NSWindowController {
         guard canResetCalculatorMemory, let window else { return }
 
         let alert = NSAlert()
-        alert.messageText = "Reset Calculator Memory?"
-        alert.informativeText =
-            "This permanently clears calculator RAM for the loaded ROM and reloads the ROM. " +
-            "Printer paper and SD card files are kept."
+        alert.messageText = L10n.calculator("reset.title")
+        alert.informativeText = L10n.calculator("reset.details")
         alert.alertStyle = .critical
-        alert.addButton(withTitle: "Reset")
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: L10n.calculator("reset.confirm"))
+        alert.addButton(withTitle: L10n.calculator("action.cancel"))
         alert.beginSheetModal(for: window) { [weak self] response in
             guard response == .alertFirstButtonReturn else { return }
             Task { @MainActor [weak self] in
@@ -119,8 +118,8 @@ final class CalculatorWindowController: NSWindowController {
         panel.allowsMultipleSelection = false
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
-        panel.title = "Insert SD Card Folder"
-        panel.message = "Choose a folder to expose as HP 50g Port 3."
+        panel.title = L10n.calculator("sd.insert")
+        panel.message = L10n.calculator("sd.insertDetails")
         panel.begin { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             Task { @MainActor [weak self] in
@@ -131,7 +130,7 @@ final class CalculatorWindowController: NSWindowController {
 
     func insertSDCard(at url: URL) {
         guard sdCardManager.mountDirectory(at: url) else {
-            presentSDCardError(sdCardManager.errorMessage ?? "Unknown error.")
+            presentSDCardError(sdCardManager.errorMessage ?? L10n.calculator("sd.mountError"))
             return
         }
     }
@@ -139,9 +138,9 @@ final class CalculatorWindowController: NSWindowController {
     /// Present a save panel, create a dedicated card directory, then mount it.
     func chooseAndCreateSDCard() {
         let panel = NSSavePanel()
-        panel.title = "New SD Card Folder"
-        panel.message = "Choose a location and name for the new virtual SD card."
-        panel.nameFieldStringValue = "HP50g SD Card"
+        panel.title = L10n.calculator("sd.new")
+        panel.message = L10n.calculator("sd.newDetails")
+        panel.nameFieldStringValue = L10n.calculator("sd.filename")
         panel.begin { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             Task { @MainActor [weak self] in
@@ -153,7 +152,7 @@ final class CalculatorWindowController: NSWindowController {
     func createSDCard(at url: URL) {
         guard sdCardManager.createDirectory(at: url) else {
             presentSDCardError(
-                sdCardManager.errorMessage ?? "Failed to create SD card folder."
+                sdCardManager.errorMessage ?? L10n.calculator("sd.createError")
             )
             return
         }
@@ -166,15 +165,15 @@ final class CalculatorWindowController: NSWindowController {
 
     private func presentSDCardError(_ message: String) {
         let alert = NSAlert()
-        alert.messageText = "SD Card Error"
+        alert.messageText = L10n.calculator("sd.error")
         alert.informativeText = message
         alert.alertStyle = .warning
-        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: L10n.calculator("action.ok"))
         alert.beginSheetModal(for: window!)
     }
 
     private func presentCalculatorError(_ error: Error) {
-        let alert = NSAlert(error: error)
+        let alert = CalculatorErrorMessage.alert(for: error)
         if let window {
             alert.beginSheetModal(for: window)
         } else {

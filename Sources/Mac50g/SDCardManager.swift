@@ -1,5 +1,6 @@
 import Emu48LegacyCore
 import Foundation
+import Mac50gL10n
 
 /// Manages the virtual SD card directory lifecycle on the Swift host side.
 ///
@@ -23,7 +24,7 @@ final class SDCardManager: ObservableObject {
                 isDirectory: &isDirectory
               ),
               isDirectory.boolValue else {
-            errorMessage = "SD card must be a local directory."
+            errorMessage = L10n.calculator("sd.local")
             return false
         }
 
@@ -40,11 +41,11 @@ final class SDCardManager: ObservableObject {
             refreshInfo()
             return true
         case HPEmu48LegacyStatusROMNotLoaded:
-            errorMessage = "Load a ROM before inserting an SD card."
+            errorMessage = L10n.calculator("sd.noROM")
         case HPEmu48LegacyStatusInvalidArgument:
-            errorMessage = "Cannot open the selected directory."
+            errorMessage = L10n.calculator("sd.open")
         default:
-            errorMessage = "SD card mount failed (status \(status.rawValue))."
+            errorMessage = L10n.calculator("sd.status", String(status.rawValue))
         }
         isMounted = false
         mountedPath = nil
@@ -67,7 +68,7 @@ final class SDCardManager: ObservableObject {
             hpemu48_legacy_sd_create_directory(cPath)
         }
         if status != HPEmu48LegacyStatusOK {
-            errorMessage = "Failed to create the SD card directory."
+            errorMessage = L10n.calculator("sd.createError")
             return false
         }
         return true

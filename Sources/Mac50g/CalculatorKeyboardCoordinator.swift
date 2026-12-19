@@ -1,4 +1,5 @@
 import AppKit
+import Mac50gL10n
 import Mac50gHost
 
 /// 计算器范围只有此处解析自定义实体键；旧视图仅保留跟随界面模式。
@@ -62,8 +63,8 @@ final class CalculatorKeyboardCoordinator: NSObject {
     }
 
     var interfaceDescription: String {
-        if let skinView { return "KML：\(skinView.skin.title ?? "当前皮肤")" }
-        return "默认 HP 50g 界面"
+        guard let skinView else { return L10n.calculator("keyboard.default") }
+        return L10n.calculator("keyboard.skin", skinView.skin.title ?? L10n.calculator("keyboard.current"))
     }
 
     func setUserInputLocked(_ locked: Bool) {

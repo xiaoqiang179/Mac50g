@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import AppKit
+import Mac50gL10n
 import Mac50gHost
 
 @MainActor
@@ -577,14 +578,6 @@ final class Emu48KMLSkinView: NSView {
     }
 }
 
-private enum SkinViewError: LocalizedError {
+enum SkinViewError: Error {
     case missingBitmap(String?)
-
-    var errorDescription: String? {
-        switch self {
-        case .missingBitmap(let path):
-            return path.map { "Cannot load the KML bitmap at \($0)." }
-                ?? "The KML Global block does not declare a Bitmap."
-        }
-    }
 }

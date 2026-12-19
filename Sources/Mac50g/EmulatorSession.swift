@@ -83,9 +83,16 @@ struct EmulatorRuntimeStatus: Sendable {
 
 @MainActor
 final class EmulatorSession {
+    struct ROMLoadResult {
+        enum Memory { case fresh, restored, reset }
+        let packedBytes: Int
+        let memory: Memory
+    }
+
     enum SessionError: LocalizedError {
         case legacyCoreFailure(HPEmu48LegacyStatus)
-        case invalidKMLROM(String)
+        case emptyKMLROM
+        case invalidKMLROMSize
         case noROMLoaded
         case printerDataUnavailable
 
@@ -93,8 +100,10 @@ final class EmulatorSession {
             switch self {
             case .legacyCoreFailure(let status):
                 return "Emu48 rejected the operation (status \(status.rawValue))."
-            case .invalidKMLROM(let message):
-                return message
+            case .emptyKMLROM:
+                return "The ROM declared by the KML file is empty."
+            case .invalidKMLROMSize:
+                return "The ROM declared by the KML file has an invalid nibble count."
             case .noROMLoaded:
                 return "Load an HP 50g-compatible ROM before resetting calculator memory."
             case .printerDataUnavailable:
@@ -235,15 +244,15 @@ final class EmulatorSession {
         worker.unloadROM()
     }
 
-    func loadROM(at url: URL) throws -> String {
+    func loadROM(at url: URL) throws -> ROMLoadResult {
         let data = try Data(contentsOf: url, options: [.mappedIfSafe])
         return try loadPackedROM(data)
     }
 
-    func loadKMLROM(at url: URL, patches: [URL]) throws -> String {
+    func loadKMLROM(at url: URL, patches: [URL]) throws -> ROMLoadResult {
         let fileData = try Data(contentsOf: url, options: [.mappedIfSafe])
         guard !fileData.isEmpty else {
-            throw SessionError.invalidKMLROM("The ROM declared by the KML file is empty.")
+            throw SessionError.emptyKMLROM
         }
         var nibbles: [UInt8]
         if fileData.count.isMultiple(of: 2) && fileData.allSatisfy({ $0 <= 0x0F }) {
@@ -256,9 +265,7 @@ final class EmulatorSession {
             }
         }
         guard !nibbles.isEmpty, nibbles.count.isMultiple(of: 2) else {
-            throw SessionError.invalidKMLROM(
-                "The ROM declared by the KML file has an invalid nibble count."
-            )
+            throw SessionError.invalidKMLROMSize
         }
         for patchURL in patches {
             applyLegacyPatch(at: patchURL, to: &nibbles)
@@ -273,7 +280,7 @@ final class EmulatorSession {
         return try loadPackedROM(packed)
     }
 
-    private func loadPackedROM(_ data: Data) throws -> String {
+    private func loadPackedROM(_ data: Data) throws -> ROMLoadResult {
         stop()
         let status = worker.loadROM(data)
         guard status == HPEmu48LegacyStatusOK else {
@@ -309,10 +316,8 @@ final class EmulatorSession {
             : .freshMemory
         seedRealTimeClock(for: rtcContext)
 
-        let nibbleCount = data.count * 2
-        let stateText = restoredState ? "stored memory restored" : "fresh memory"
         scheduleAutosave()
-        return "Loaded \(data.count) packed bytes / \(nibbleCount) ROM nibbles · \(stateText)"
+        return ROMLoadResult(packedBytes: data.count, memory: restoredState ? .restored : .fresh)
     }
 
     private func seedRealTimeClock(for context: RTCSeedContext) {
@@ -366,7 +371,7 @@ final class EmulatorSession {
         saveMachineState()
     }
 
-    func resetMachineMemory() throws -> String {
+    func resetMachineMemory() throws -> ROMLoadResult {
         guard let loadedROMData else {
             throw SessionError.noROMLoaded
         }
@@ -383,11 +388,10 @@ final class EmulatorSession {
 
         seedRealTimeClock(for: .machineReset)
 
-        let nibbleCount = loadedROMData.count * 2
         emulatorLogger.info(
             "machine memory reset romBytes=\(loadedROMData.count, privacy: .public)"
         )
-        return "Reloaded \(loadedROMData.count) packed bytes / \(nibbleCount) ROM nibbles · fresh memory"
+        return ROMLoadResult(packedBytes: loadedROMData.count, memory: .reset)
     }
 
     func setKey(_ key: HP50gKey, pressed: Bool, source: String? = nil) {

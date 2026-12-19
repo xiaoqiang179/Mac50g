@@ -319,7 +319,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 reservedReason: { KeyboardEventAdapter.reservedReason(for: $0) },
                 cancelCalculatorInput: { [weak self] in self?.calculatorWindowController?.cancelKeyboardInput() },
                 activeInterfaceDescription: { [weak self] in
-                    self?.calculatorWindowController?.keyboardInterfaceDescription ?? "Default HP 50g keyboard"
+                    self?.calculatorWindowController?.keyboardInterfaceDescription ?? L10n.calculator("keyboard.default")
                 },
                 configurationWarning: { AppSettings.shared.keyboardConfigurationWarning }
             )
