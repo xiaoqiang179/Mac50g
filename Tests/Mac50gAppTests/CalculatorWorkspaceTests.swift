@@ -58,6 +58,42 @@ struct CalculatorWorkspaceTests {
         }
     }
 
+    @Test func dockedPrinterSharesItsToolbarWithWorkspaceActions() throws {
+        _ = NSApplication.shared
+        let printer = PrinterWindowController(session: EmulatorSession(persistenceEnabled: false, audioEnabled: false))
+        let window = try #require(printer.window)
+        defer { window.close() }
+        let panel = WorkspacePanel(tool: .printer, window: window, content: printer.panelContent)
+        panel.move(to: .docked)
+        let body = try #require(printer.panelContent.view as? PrinterPanelView)
+        let actions = try #require(body.workspaceActions)
+        let buttons = actions.arrangedSubviews.compactMap { $0 as? NSButton }
+        #expect(buttons.count == 2)
+        for width: CGFloat in [360, 380] {
+            panel.view.setFrameSize(NSSize(width: width, height: 968))
+            for text in [false, true] {
+                body.showText(text)
+                panel.view.layoutSubtreeIfNeeded()
+                #expect(body.frame == panel.view.bounds)
+                #expect(body.scroll.frame.minY == 44)
+                #expect(body.follow.frame.maxX <= actions.frame.minX)
+                for button in buttons {
+                    let frame = button.convert(button.bounds, to: body)
+                    #expect(!frame.isEmpty && body.bounds.contains(frame))
+                    #expect(frame.maxY <= body.scroll.frame.minY)
+                }
+            }
+        }
+        var changes: [PanelPlacement] = []
+        panel.onChange = { changes.append($0) }
+        for button in buttons { button.performClick(nil) }
+        #expect(changes == [.detached, .hidden])
+        panel.move(to: .detached)
+        #expect(actions.isHidden)
+        panel.move(to: .docked)
+        #expect(!actions.isHidden)
+    }
+
     @Test func switchingHostsKeepsContentsAndCalculatorFrame() throws {
         _ = NSApplication.shared
         let screen = try #require(NSScreen.main?.visibleFrame)
@@ -100,7 +136,7 @@ struct CalculatorWorkspaceTests {
                 #expect(keyboardFrame() == initial)
                 #expect(content.window === window)
                 #expect(panel.view.frame.width == tool.defaultWidth)
-                #expect(content.frame.height == (tool == .printer ? 640 : 682))
+                #expect(content.frame.height == 682)
                 #expect(tool == .printer ? split.arrangedSubviews.first === panel.view :
                             split.arrangedSubviews.last === panel.view)
                 #expect(window.makeFirstResponder(content))

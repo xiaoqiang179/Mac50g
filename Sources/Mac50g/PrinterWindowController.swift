@@ -63,7 +63,6 @@ private final class PrinterViewController: NSViewController {
     private let textView = PrinterTextView(frame: .zero)
     private let panel = PrinterPanelView(frame: NSRect(x: 0, y: 0, width: 440, height: 680))
     private var scrollView: NSScrollView { panel.scroll }
-    private var statusLabel: NSTextField { panel.deck.statusLabel }
     private var sharingPicker: NSSharingServicePicker?
     private var paper = HP82240PaperModel()
     private var previousViewportHeight: CGFloat = 0
@@ -88,7 +87,7 @@ private final class PrinterViewController: NSViewController {
         deck.advanceButton.action = #selector(advancePaper(_:))
         deck.clearButton.target = self
         deck.clearButton.action = #selector(confirmClear(_:))
-        for button in [panel.printButton, panel.exportButton, panel.shareButton] { button.isEnabled = false }
+        for button in [deck.printButton, deck.exportButton, deck.shareButton] { button.isEnabled = false }
         panel.cutter.target = self
         panel.cutter.action = #selector(confirmClear(_:))
         panel.cutter.isBordered = false
@@ -97,12 +96,12 @@ private final class PrinterViewController: NSViewController {
         deck.clearButton.isEnabled = false
         panel.cutter.toolTip = "撕下并清除纸带…"
         panel.cutter.setAccessibilityLabel("撕下并清除纸带")
-        panel.printButton.target = self
-        panel.printButton.action = #selector(printPaper)
-        panel.exportButton.target = self
-        panel.exportButton.action = #selector(exportPaper(_:))
-        panel.shareButton.target = self
-        panel.shareButton.action = #selector(sharePaper(_:))
+        deck.printButton.target = self
+        deck.printButton.action = #selector(printPaper)
+        deck.exportButton.target = self
+        deck.exportButton.action = #selector(exportPaper(_:))
+        deck.shareButton.target = self
+        deck.shareButton.action = #selector(sharePaper(_:))
         panel.follow.state = .on
         panel.follow.target = self
         panel.follow.action = #selector(toggleFollow(_:))
@@ -145,9 +144,7 @@ private final class PrinterViewController: NSViewController {
         do {
             try paper.apply(snapshot)
         } catch {
-            statusLabel.stringValue =
-                "Paper update rejected: \(error.localizedDescription)"
-            statusLabel.textColor = .systemRed
+            showStatus("纸带更新失败", color: .systemRed, details: error.localizedDescription)
             return
         }
 
@@ -316,18 +313,23 @@ private final class PrinterViewController: NSViewController {
         } else {
             state = ("就绪", NSColor(graphiteRGB: 0x44ef87))
         }
-        statusLabel.stringValue = state.0
-        statusLabel.textColor = .white
-        panel.deck.lightColor = state.1
         let details = "\(snapshot.rawByteCount) 字节 · \(snapshot.paperLineCount) 行" +
             " · 纠正 \(snapshot.correctedByteCount) · 解码错误 \(snapshot.errorByteCount)" +
             " · 红外丢失 \(snapshot.transportDroppedByteCount) · 串口丢失 \(snapshot.serialDroppedByteCount)" +
             (snapshot.failureCode.map { " · 错误码 \($0)" } ?? "")
-        statusLabel.toolTip = details
-        statusLabel.setAccessibilityHelp(details)
-        for button in [panel.printButton, panel.exportButton, panel.shareButton] {
+        showStatus(state.0, color: state.1, details: details)
+        let deck = panel.deck
+        for button in [deck.printButton, deck.exportButton, deck.shareButton] {
             button.isEnabled = snapshot.paperLineCount != 0
         }
+    }
+
+    private func showStatus(_ status: String, color: NSColor?, details: String) {
+        panel.deck.lightColor = color
+        let power = panel.deck.powerButton
+        power.toolTip = "打开或关闭打印机 · \(status)\n\(details)"
+        power.setAccessibilityLabel("打印机电源，\(status)")
+        power.setAccessibilityHelp(details)
     }
 
     private func followOutput() {
@@ -555,8 +557,7 @@ private final class PrinterViewController: NSViewController {
     }
 
     private func present(error: Error) {
-        statusLabel.stringValue = error.localizedDescription
-        statusLabel.textColor = .systemRed
+        showStatus("操作失败", color: .systemRed, details: error.localizedDescription)
         let alert = NSAlert(error: error)
         if let window = presentationWindow {
             alert.beginSheetModal(for: window)

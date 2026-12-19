@@ -27,6 +27,50 @@ struct PrinterPanelTests {
         #expect(!motion.active)
     }
 
+    @Test(arguments: [360, 380, 500])
+    func compactControlsLeaveExtraHeightToPaperAndText(width: Int) {
+        _ = NSApplication.shared
+        let panel = PrinterPanelView(frame: NSRect(x: 0, y: 0, width: CGFloat(width), height: 420))
+        let deck = panel.deck
+        let buttons = [deck.powerButton, deck.advanceButton, deck.clearButton,
+                       panel.deck.printButton, panel.deck.exportButton, panel.deck.shareButton]
+        for textMode in [false, true] {
+            panel.showText(textMode)
+            panel.setFrameSize(NSSize(width: width, height: 420))
+            panel.layoutSubtreeIfNeeded()
+            let shortViewport = panel.scroll.frame
+            panel.setFrameSize(NSSize(width: width, height: 968))
+            panel.layoutSubtreeIfNeeded()
+            let tallViewport = panel.scroll.frame
+            #expect(tallViewport.minY == shortViewport.minY)
+            #expect(tallViewport.height - shortViewport.height == CGFloat(968 - 420))
+            #expect(tallViewport.height >= panel.bounds.height * 0.85)
+            #expect(panel.cutter.isHidden == textMode)
+            #expect(panel.lineNumbers.isHidden != textMode)
+
+            var controls: [NSControl] = [panel.mode, panel.follow]
+            if textMode { controls.append(panel.lineNumbers) }
+            let top = controls.map { $0.convert($0.bounds, to: panel) }.sorted { $0.minX < $1.minX }
+            for rect in top {
+                #expect(!rect.isEmpty && panel.bounds.contains(rect))
+                #expect(rect.maxY <= tallViewport.minY)
+            }
+            for (left, right) in zip(top, top.dropFirst()) {
+                #expect(left.maxX <= right.minX)
+            }
+
+            var previousRight = deck.bounds.minX
+            for button in buttons {
+                let rect = button.convert(button.bounds, to: deck)
+                #expect(!button.isHiddenOrHasHiddenAncestor)
+                #expect(!rect.isEmpty && deck.bounds.contains(rect))
+                #expect(rect.minX >= previousRight)
+                #expect(abs(rect.midY - deck.powerButton.frame.midY) <= 1)
+                previousRight = rect.maxX
+            }
+        }
+    }
+
     @Test func reparentingKeepsPaperAndFitsNarrowPane() async throws {
         _ = NSApplication.shared
         let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
@@ -47,7 +91,7 @@ struct PrinterPanelTests {
         let document = try #require(scroll.documentView)
         let body = try #require(panel.view as? PrinterPanelView)
         let buttons = [body.deck.powerButton, body.deck.advanceButton, body.deck.clearButton,
-                       body.follow, body.printButton, body.exportButton, body.shareButton]
+                       body.follow, body.deck.printButton, body.deck.exportButton, body.deck.shareButton]
         original.contentViewController = nil
         let data = Data(String(repeating: "123456789\n", count: 100).utf8)
         session.replacePrinterRawData(data)
@@ -62,7 +106,7 @@ struct PrinterPanelTests {
             #expect(panel.view.bounds.width == width)
             #expect(scroll.contentSize.width >= 332)
             #expect(scroll.contentSize.width == document.frame.width)
-            #expect(body.deck.frame.maxY <= body.exportButton.frame.minY)
+            #expect(body.deck.frame.maxY == body.bounds.maxY)
             for button in buttons {
                 let rect = button.convert(button.bounds, to: panel.view)
                 #expect(!button.isHiddenOrHasHiddenAncestor)
@@ -145,7 +189,7 @@ struct PrinterPanelTests {
         #expect(panel.scroll.contentView.bounds.maxY >= document.frame.height - 1)
     }
 
-    @Test func deckControlsAndFooterFollowRealPaper() async throws {
+    @Test func compactDeckControlsFollowRealPaper() async throws {
         _ = NSApplication.shared
         let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
         let printer = PrinterWindowController(session: session)
@@ -154,8 +198,9 @@ struct PrinterPanelTests {
         let panel = try #require(printer.panelContent.view as? PrinterPanelView)
         window.setContentSize(NSSize(width: 360, height: 420))
         panel.layoutSubtreeIfNeeded()
-        let actions = [panel.printButton, panel.exportButton, panel.shareButton]
+        let actions = [panel.deck.printButton, panel.deck.exportButton, panel.deck.shareButton]
         #expect(actions.map(\.title) == ["打印", "导出", "共享"])
+        #expect(actions.allSatisfy { $0.imagePosition == .imageOnly && $0.image != nil })
         #expect(actions.allSatisfy { $0.target != nil && $0.action != nil && !$0.isEnabled })
         #expect(panel.cutter.action == panel.deck.clearButton.action)
         #expect(panel.cutter.frame.minY < panel.scroll.frame.maxY)
@@ -164,11 +209,11 @@ struct PrinterPanelTests {
         session.replacePrinterRawData(bytes)
         #expect(try await session.copyPrinterRawData() == bytes)
         for _ in 0..<100 {
-            if panel.printButton.isEnabled { break }
+            if panel.deck.printButton.isEnabled { break }
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(actions.allSatisfy { $0.isEnabled })
-        #expect(panel.deck.statusLabel.stringValue == "就绪")
+        #expect(panel.deck.powerButton.toolTip?.contains("就绪") == true)
         panel.deck.advanceButton.performClick(nil)
         #expect(try await session.copyPrinterRawData() == bytes + Data([4]))
         panel.deck.powerButton.performClick(nil)
@@ -178,7 +223,7 @@ struct PrinterPanelTests {
         }
         #expect(!panel.deck.advanceButton.isEnabled)
         #expect(panel.deck.lightColor == nil)
-        #expect(panel.deck.statusLabel.stringValue == "已关机")
+        #expect(panel.deck.powerButton.toolTip?.contains("已关机") == true)
         #expect(actions.allSatisfy { $0.isEnabled })
         panel.deck.powerButton.performClick(nil)
         for _ in 0..<100 {
@@ -186,7 +231,7 @@ struct PrinterPanelTests {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(panel.deck.lightColor == NSColor(graphiteRGB: 0x44ef87))
-        #expect(panel.deck.statusLabel.stringValue == "就绪")
+        #expect(panel.deck.powerButton.toolTip?.contains("就绪") == true)
         session.clearPrinterPaper()
         #expect(try await session.copyPrinterRawData().isEmpty)
         for _ in 0..<100 {

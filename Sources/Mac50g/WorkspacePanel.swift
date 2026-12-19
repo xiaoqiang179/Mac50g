@@ -21,8 +21,7 @@ final class WorkspacePanel: NSViewController, NSWindowDelegate {
     var onChange: ((PanelPlacement) -> Void)?
     private(set) var placement: PanelPlacement = .hidden
     private let header = NSStackView()
-    private var dockedHeaderHeight: CGFloat { tool == .printer ? 80 : 38 }
-    private var headerHeight: NSLayoutConstraint!
+    private var headerHeight: NSLayoutConstraint?
     private let content: NSViewController
 
     init(tool: WorkspaceTool, window: NSWindow, content: NSViewController) {
@@ -49,44 +48,35 @@ final class WorkspacePanel: NSViewController, NSWindowDelegate {
 
     override func loadView() {
         let root = NSView(frame: NSRect(x: 0, y: 0, width: tool.defaultWidth, height: 680))
-        let title = NSTextField(labelWithString: tool.title)
-        title.font = .systemFont(ofSize: 13, weight: .semibold)
-        let pop = button("arrow.up.right.square", "Open in Separate Window", #selector(popOut))
-        let close = button("xmark", "Hide \(tool.title)", #selector(hidePanel))
-        if tool == .printer {
-            let icon = NSImageView()
-            icon.image = NSImage(systemSymbolName: "printer", accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(pointSize: 29, weight: .regular))
-            icon.contentTintColor = .labelColor
-            title.stringValue = "打印机"
-            title.font = .systemFont(ofSize: 20, weight: .semibold)
-            let model = NSTextField(labelWithString: "HP 82240B")
-            model.font = .systemFont(ofSize: 14)
-            model.textColor = .secondaryLabelColor
-            let names = NSStackView(views: [title, model])
-            names.orientation = .vertical
-            names.alignment = .leading
-            names.spacing = 2
-            header.addArrangedSubview(icon)
-            header.addArrangedSubview(names)
-        } else {
-            header.addArrangedSubview(title)
-        }
-        for item in [NSView(), pop, close] { header.addArrangedSubview(item) }
-        headerHeight = header.heightAnchor.constraint(equalToConstant: dockedHeaderHeight)
-        header.spacing = 8
-        header.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(header)
         addChild(content)
         let body = content.view
         body.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(body)
+        let pop = button("arrow.up.right.square", "Open in Separate Window", #selector(popOut))
+        let close = button("xmark", "Hide \(tool.title)", #selector(hidePanel))
+        header.spacing = 8
+        if let printer = body as? PrinterPanelView {
+            printer.installWorkspaceActions(header)
+            body.topAnchor.constraint(equalTo: root.topAnchor).isActive = true
+        } else {
+            let title = NSTextField(labelWithString: tool.title)
+            title.font = .systemFont(ofSize: 13, weight: .semibold)
+            header.addArrangedSubview(title)
+            header.addArrangedSubview(NSView())
+            header.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(header)
+            headerHeight = header.heightAnchor.constraint(equalToConstant: 38)
+            headerHeight?.isActive = true
+            NSLayoutConstraint.activate([
+                header.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 14),
+                header.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
+                header.topAnchor.constraint(equalTo: root.topAnchor),
+                body.topAnchor.constraint(equalTo: header.bottomAnchor)
+            ])
+        }
+        header.addArrangedSubview(pop)
+        header.addArrangedSubview(close)
         NSLayoutConstraint.activate([
-            header.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: tool == .printer ? 24 : 14),
-            header.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
-            header.topAnchor.constraint(equalTo: root.topAnchor),
-            headerHeight,
-            body.topAnchor.constraint(equalTo: header.bottomAnchor),
             body.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             body.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             body.bottomAnchor.constraint(equalTo: root.bottomAnchor)
@@ -114,7 +104,8 @@ final class WorkspacePanel: NSViewController, NSWindowDelegate {
         // 面板始终拥有同一份视图层级。独立窗口有标题栏，隐藏重复的面板头。
         _ = view
         header.isHidden = destination == .detached
-        headerHeight.constant = header.isHidden ? 0 : dockedHeaderHeight
+        headerHeight?.constant = header.isHidden ? 0 : 38
+        content.view.needsLayout = true
         if destination == .detached {
             view.frame = NSRect(origin: .zero, size: floatingWindow.contentRect(forFrameRect: floatingWindow.frame).size)
             floatingWindow.contentViewController = self

@@ -8691,3 +8691,16 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   英文、中文、再切回英文时的文件菜单、停止任务、打开动作和快捷键。
 - swift test 定向运行 LanguageSwitchTests 与 LocalizationTests 共四项通过。
   已同步 CodeGraph。工作区工具名称和面板标题另行迁移。
+
+## 2026-12-19 — 记录 0284 — 将打印机上下操作各收为一行
+
+- 阶段 6A 界面调整。WorkspacePanel.swift 将弹出和隐藏按钮交给 PrinterPanelView.swift
+  的 44 pt 工具栏，独立窗口隐藏这组按钮。窄栏文本模式为行号让出图标位置。
+- PrinterControlDeck.swift 将六个操作合并到 48 pt 底座，保留进纸文字和蓝色键面。
+  PrinterWindowController.swift 通过电源图标颜色、悬停提示和辅助功能传达状态与诊断。
+  保留切刀清除确认和原有打印协议。380 × 968 pt 停靠时纸带滚动区高 868 pt。
+- PrinterPanelTests.swift 和 CalculatorWorkspaceTests.swift 覆盖宽度 360、380、500 pt、
+  高度变化、六键位置、状态提示及工作区按钮路由。定向测试通过，已同步 CodeGraph。
+  为隔离并行本地化修改，在 833f536 加本次六份源码和测试的临时副本中执行 swift build
+  和 swift test --no-parallel，均通过。用样例纸卷检查 AppKit 离屏渲染的纸带、深色窄栏
+  和文本模式；未实际发送系统打印或共享任务。

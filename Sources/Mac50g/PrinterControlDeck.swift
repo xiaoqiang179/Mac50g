@@ -6,109 +6,78 @@ final class PrinterControlDeck: NSView {
     let powerButton: NSButton = PrinterDeckButton(.power)
     let advanceButton: NSButton = PrinterDeckButton(.advance)
     let clearButton: NSButton = PrinterDeckButton(.clear)
-    let statusLabel = NSTextField(labelWithString: "就绪")
+    let printButton = actionButton("打印", "printer")
+    let exportButton = actionButton("导出", "square.and.arrow.down")
+    let shareButton = actionButton("共享", "square.and.arrow.up")
+
     var lightColor: NSColor? {
-        didSet { needsDisplay = true }
+        didSet { updatePowerLight() }
     }
     var pulse: CGFloat = 0 {
-        didSet {
-            if pulse != oldValue {
-                setNeedsDisplay(NSRect(x: lightCenter.x - 30, y: lightCenter.y - 30, width: 60, height: 60))
-            }
-        }
+        didSet { if pulse != oldValue { updatePowerLight() } }
+    }
+
+    private func updatePowerLight() {
+        powerButton.contentTintColor = lightColor?.blended(withFraction: pulse * 0.5, of: .white)
+        powerButton.needsDisplay = true
     }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        statusLabel.textColor = .white
-        statusLabel.lineBreakMode = .byTruncatingTail
-        statusLabel.setAccessibilityLabel("打印机状态")
-        addSubview(statusLabel)
-        addSubview(powerButton)
-        addSubview(advanceButton)
-        addSubview(clearButton)
+        for button in [powerButton, advanceButton, clearButton, printButton, exportButton, shareButton] {
+            addSubview(button)
+        }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    override var isFlipped: Bool { true }
-
-    private var scale: CGFloat { min(1, bounds.width / 402, max(0.85, bounds.height / 166)) }
-    private var lightCenter: NSPoint {
-        NSPoint(x: (bounds.width * 0.135).rounded(), y: (bounds.height * 0.19).rounded())
+    private static func actionButton(_ name: String, _ symbol: String) -> NSButton {
+        let button = NSButton(title: name, target: nil, action: nil)
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 19, weight: .regular))
+        button.imagePosition = .imageOnly
+        button.isBordered = false
+        button.contentTintColor = .white
+        button.toolTip = name
+        button.setAccessibilityLabel(name)
+        return button
     }
-    private var ventLeft: CGFloat { bounds.width - 128 * scale }
+
+    override var isFlipped: Bool { true }
+    private var dividerX: CGFloat { (bounds.width * 0.59).rounded() }
 
     override func layout() {
         super.layout()
         guard bounds.width > 0, bounds.height > 0 else { return }
-        let center = lightCenter
-        statusLabel.font = .systemFont(ofSize: 16 * scale, weight: .medium)
-        let labelHeight = ceil(statusLabel.intrinsicContentSize.height)
-        let labelLeft = center.x + (21 * scale).rounded()
-        statusLabel.frame = NSRect(x: labelLeft, y: (center.y - labelHeight / 2).rounded(),
-                                   width: max(0, ventLeft - labelLeft - 10), height: labelHeight)
-
-        let inset = (17 * scale).rounded()
-        let gap = (4 * scale).rounded()
-        let stride = (bounds.width - 2 * inset + gap) / 3
-        let top = (bounds.height * 0.39).rounded() - 3
-        let height = min(59, 43 + max(0, bounds.height - 100) * 0.24).rounded() + 8
-        for (index, button) in [powerButton, advanceButton, clearButton].enumerated() {
-            let x = inset + CGFloat(index) * stride
-            button.frame = NSRect(x: x.rounded(), y: top,
-                                  width: max(0, (x + stride - gap).rounded() - x.rounded()),
-                                  height: height)
+        // 进纸保留文字，其他键只显示图标。两组操作各自在可用宽度内居中。
+        let gap: CGFloat = 2
+        let keyWidth = min(56, (dividerX - 24 - 2 * gap) / 3.6).rounded()
+        let feedWidth = (keyWidth * 1.6).rounded()
+        let groupWidth = 2 * keyWidth + feedWidth + 2 * gap
+        var x = ((dividerX - groupWidth) / 2).rounded()
+        for button in [powerButton, advanceButton, clearButton] {
+            let width = button === advanceButton ? feedWidth : keyWidth
+            button.frame = NSRect(x: x, y: 4, width: width, height: bounds.height - 8)
+            x += width + gap
+        }
+        let column = min(56, (bounds.width - dividerX - 8) / 3)
+        x = (dividerX + bounds.width - 3 * column) / 2
+        for button in [printButton, exportButton, shareButton] {
+            button.frame = NSRect(x: x.rounded(), y: 4, width: (x + column).rounded() - x.rounded(),
+                                  height: bounds.height - 8)
+            x += column
         }
         needsDisplay = true
     }
 
     override func draw(_ dirtyRect: NSRect) {
         guard !bounds.isEmpty else { return }
-        let outline = NSBezierPath(roundedRect: bounds, xRadius: 10, yRadius: 10)
-        outline.appendRect(NSRect(x: 0, y: 0, width: bounds.width, height: 12))
-        NSGraphicsContext.saveGraphicsState()
-        outline.addClip()
         NSGradient(colors: [0x414143, 0x39393b, 0x323234].map(NSColor.init(graphiteRGB:)))?
             .draw(in: bounds, angle: 90)
         GraphiteFinish.drawGrain()
-        NSGraphicsContext.restoreGraphicsState()
-
-        let center = lightCenter
-        for offset: CGFloat in [-13, 4] {
-            let rect = NSRect(x: ventLeft, y: center.y + offset * scale - 3 * scale,
-                              width: 96 * scale, height: 6 * scale)
-            let lip = NSBezierPath(roundedRect: rect.offsetBy(dx: 0, dy: 1), xRadius: 3, yRadius: 3)
-            NSColor.white.withAlphaComponent(0.25).setFill()
-            lip.fill()
-            let slot = NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3)
-            NSGradient(starting: NSColor(graphiteRGB: 0x101012), ending: NSColor(graphiteRGB: 0x363638))?
-                .draw(in: slot, angle: 90)
-        }
-
-        let radius = (8 * scale).rounded()
-        let lens = NSBezierPath(ovalIn: NSRect(x: center.x - radius, y: center.y - radius,
-                                                width: radius * 2, height: radius * 2))
-        NSColor.black.withAlphaComponent(0.55).setStroke()
-        lens.lineWidth = 1.5
-        lens.stroke()
-        NSGraphicsContext.saveGraphicsState()
-        if let lightColor {
-            let glow = NSShadow()
-            glow.shadowColor = lightColor.withAlphaComponent(0.85)
-            glow.shadowOffset = .zero
-            glow.shadowBlurRadius = 9 + pulse * 7
-            glow.set()
-            (lightColor.blended(withFraction: pulse * 0.5, of: .white) ?? lightColor).setFill()
-            lens.fill()
-        } else {
-            NSColor(graphiteRGB: 0x202224).setFill()
-            lens.fill()
-        }
-        NSGraphicsContext.restoreGraphicsState()
-        NSGradient(starting: NSColor.white.withAlphaComponent(0.20), ending: .clear)?
-            .draw(in: lens, angle: 90)
+        NSColor.white.withAlphaComponent(0.33).setFill()
+        NSRect(x: dividerX, y: 10, width: 1, height: bounds.height - 20).fill()
     }
 }
 
@@ -146,9 +115,9 @@ private final class PrinterDeckButton: NSButton {
         guard bounds.width > 12, bounds.height > 12 else { return }
         let pressed = isHighlighted && isEnabled
         let blue = kind == .advance && isEnabled
-        let scale = min(1, bounds.width / 118, bounds.height / 60)
-        let radius = 11 * scale
-        let rect = NSRect(x: 3, y: 5, width: bounds.width - 6, height: bounds.height - 8)
+        let scale = min(0.8, bounds.height / 50)
+        let radius = 8 * scale
+        let rect = NSRect(x: 3, y: 3, width: bounds.width - 6, height: bounds.height - 5)
         let rim = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()
@@ -186,8 +155,9 @@ private final class PrinterDeckButton: NSButton {
             .font: NSFont.systemFont(ofSize: 18 * scale, weight: .semibold),
             .foregroundColor: color
         ]
-        let size = title.size(withAttributes: attributes)
-        let gap = 11 * scale
+        let label = kind == .advance ? title : ""
+        let size = label.size(withAttributes: attributes)
+        let gap = label.isEmpty ? 0 : 8 * scale
         let textX = face.midX + (23 * scale + gap - size.width) / 2
         let iconCenter = NSPoint(x: textX - gap - 11.5 * scale, y: face.midY)
         NSGraphicsContext.saveGraphicsState()
@@ -195,7 +165,7 @@ private final class PrinterDeckButton: NSButton {
         shadow.shadowOffset = NSSize(width: 0, height: -1)
         shadow.shadowBlurRadius = 1.5
         shadow.set()
-        title.draw(at: NSPoint(x: textX, y: face.midY - size.height / 2), withAttributes: attributes)
+        label.draw(at: NSPoint(x: textX, y: face.midY - size.height / 2), withAttributes: attributes)
         drawIcon(at: iconCenter, scale: scale, color: color)
         NSGraphicsContext.restoreGraphicsState()
     }
@@ -212,7 +182,7 @@ private final class PrinterDeckButton: NSButton {
         path.lineWidth = 2
         switch kind {
         case .power:
-            if state == .on && isEnabled { NSColor(graphiteRGB: 0x57f47f).setStroke() }
+            if state == .on && isEnabled { contentTintColor?.setStroke() }
             path.lineWidth = 2.6
             path.appendArc(withCenter: NSPoint(x: 0, y: -1), radius: 10,
                            startAngle: 121, endAngle: 419)
