@@ -8844,3 +8844,11 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - 统一入口 pnpm --dir tools eval:all 已从仓库根目录跑通，100 道参考路径共 281 个
   检查点匹配，4 项隔离联调全部通过。未调用外部模型。下一步按同一条件对重构前后
   分别运行真实模型，独立审阅输入、任务完成与副作用后再做配对比较。
+
+## 2026-12-20 — 记录 0298 — 配置 Agent 的模型与参数校验依赖
+
+- 在 tools/packages/mac50g-agent/package.json 和 tools/pnpm-lock.yaml 加入生产依赖
+  ai 6、@ai-sdk/openai-compatible 2、@ai-sdk/anthropic 3 及与 MCP 共用版本的 Zod 4。
+  按安装包 engines 保留 Node 20 基线。此步只改依赖，下一步替换模型适配。
+- 在 Node 26.13.1 上通过 Agent 类型检查、构建、CLI --help 及四个模块的导入检查。
+  未访问外部模型，未在 Node 20 实机验证。
