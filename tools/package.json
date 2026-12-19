@@ -14,7 +14,7 @@
     "eval:rom": "swift build --package-path .. && pnpm --filter @mac50g/shared build && node evals/rom/check.mjs && python3 -B evals/rom/replay.py",
     "eval:probes": "pnpm --filter @mac50g/agent... run build && node evals/probes/verify.mjs",
     "eval:prepare": "pnpm --filter @mac50g/agent... --filter @mac50g/mcp run build && swift test --package-path .. --filter AgentEvaluationHostTests",
-    "eval:smoke": "pnpm run eval:prepare && node --test --test-concurrency=1 evals/agent.smoke.mjs evals/clear.smoke.mjs evals/tutor.smoke.mjs",
+    "eval:smoke": "pnpm run eval:prepare && node --test --test-concurrency=1 evals/agent.smoke.mjs evals/clear.smoke.mjs evals/plan.smoke.mjs evals/tutor.smoke.mjs",
     "eval:agent": "pnpm run eval:prepare && node evals/agent.mjs",
     "eval:all": "pnpm run test:eval && pnpm run eval:rom && pnpm run eval:smoke"
   }

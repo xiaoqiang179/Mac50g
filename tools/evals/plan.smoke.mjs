@@ -1,0 +1,172 @@
+// 先运行 pnpm --dir tools eval:prepare，再执行 node --test tools/evals/plan.smoke.mjs。
+// 固定的是分类与计划提议。验收读取隔离宿主实际收到的矩阵边沿、栈对象与 LCD。
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import { runAssistant } from '../packages/mac50g-agent/dist/src/assistant.js'
+import { createCheckpoint } from '../packages/mac50g-agent/dist/src/checkpoint.js'
+import { requireReady } from '../packages/mac50g-agent/dist/src/key-readback.js'
+import { entryKeys } from '../packages/mac50g-agent/dist/src/rpn-entry.js'
+import { decodeStackNibbles } from '../packages/shared/dist/src/index.js'
+import { withHost } from './host.mjs'
+
+function row(file, id) {
+  const records = readFileSync(new URL(file, import.meta.url), 'utf8').trim().split(/\r?\n/)
+  return records.map(line => JSON.parse(line)).find(record => record.id === id)
+}
+
+async function demonstrate(t, id, steps, verify) {
+  const [intent] = row('cases.jsonl', id).prompts
+  const { setupKeys } = row('paths.jsonl', id)
+  await withHost(setupKeys, async (client, edges) => {
+    const checkpoint = createCheckpoint()
+    let calls = 0
+    let report
+    const provider = {
+      name: 'script',
+      async complete({ tools, messages }) {
+        calls++
+        if (calls === 1) return { kind: 'final', text: 'calculator' }
+        if (calls === 2) {
+          assert.ok(tools.some(tool => tool.name === 'execute_plan'))
+          return { kind: 'tool_calls', calls: [{ id, name: 'execute_plan', arguments: { steps } }] }
+        }
+        const reply = messages.at(-1)
+        assert.equal(reply.name, 'execute_plan')
+        assert.match(reply.content, /^\{/)
+        report = JSON.parse(reply.content)
+        assert.equal(report.phase, 'done')
+        const last = report.completed.at(-1)
+        const text = last.result ? '本次计算结果为 ' + last.result : '已更新现值字段。'
+        return { kind: 'final', text }
+      },
+    }
+    const matrices = new Set()
+    const result = await runAssistant({
+      intent, provider, checkpoint,
+      lookupManual: async () => ({ mode: 'keyword', results: [] }),
+      openCalculator: async () => ({
+        listTools: signal => client.listTools(signal),
+        close: async () => {},
+        async callTool(name, args, signal) {
+          const data = await client.callTool(name, args, signal)
+          if (name === 'read_stack' && data?.nibblesBase64) {
+            const object = decodeStackNibbles(data.nibblesBase64)
+            if (object.objectType === 'matrix') matrices.add(object.formula)
+          }
+          return data
+        },
+      }),
+    })
+    assert.equal(calls, 3)
+    assert.equal(result.mismatch, false)
+    assert.equal(checkpoint.snapshot().completed, steps.length)
+    assert.equal((await client.callTool('get_status', {})).inputLocked, false)
+    assert.deepEqual(edges().map(e => (e.down ? '>' : '<') + e.key), result.keys.flatMap(k => ['>' + k, '<' + k]))
+    t.diagnostic(`${intent} 共 ${result.keys.length} 键，${report.completed.map(s => s.step.action).join(' → ')}`)
+    await verify({ client, matrices, result, report })
+  })
+}
+
+// 用整数消元独立核对实际样本，不依赖计划器或“随机矩阵满秩”的假设。
+function rank(rows) {
+  let r = 0
+  for (let col = 0; col < rows[0].length; col++) {
+    const pivot = rows.findIndex((row, i) => i >= r && row[col] !== 0n)
+    if (pivot === -1) continue
+    const [base] = rows.splice(pivot, 1)
+    rows.unshift(base)
+    for (let i = ++r; i < rows.length; i++) {
+      const factor = rows[i][col]
+      if (factor) rows[i] = rows[i].map((n, j) => n * base[col] - base[j] * factor)
+    }
+  }
+  return r
+}
+
+test('同一个 10×10 随机矩阵只生成一次，按实测元素独立核对秩', async t => {
+  await demonstrate(t, 'matrix-02', [
+    { action: 'RANM', rows: 10, cols: 10 }, { action: 'RANK', source: 'previous' },
+  ], async ({ client, matrices, result, report }) => {
+    assert.equal(matrices.size, 1)
+    const [matrix] = matrices
+    assert.equal(report.completed[0].result, matrix)
+    const rows = Array.from(matrix.matchAll(/\[([\d -]+)\]/g), m => m[1].split(' ').map(BigInt))
+    assert.equal(rows.length, 10)
+    assert.ok(rows.every(row => row.length === 10 && row.every(n => -9n <= n && n <= 9n)))
+    const top = await client.callTool('read_stack', { level: 1 })
+    assert.equal(top.depth, 2)
+    assert.equal(top.text, String(rank(rows)))
+    assert.equal((await client.callTool('read_stack', { level: 2 })).text, '73')
+    assert.equal(report.completed[1].result, top.text)
+    assert.equal(result.verified, true)
+    t.diagnostic('完整读取 100 个整数，本次栈顶秩为 ' + top.text + '，原栈底保留 73。')
+  })
+})
+
+test('仅更新金融表单的 PV，读回字段值和其余字段，不求解', async t => {
+  await demonstrate(t, 'finance-01', [{ action: 'tvm', value: '140000' }], async ({ client, result }) => {
+    assert.deepEqual(result.keys, ['one', 'four', 'zero', 'zero', 'zero', 'zero', 'enter'])
+    const { text } = await client.callTool('read_display_text', {})
+    assert.match(text, /^TIME VALUE OF MONEY\nN: 6 I%YR: 3\nPV: 140,000\.00\nPMT: -7\.00 P\/YR: 2\nFV: 456\.00 End/)
+    t.diagnostic(text.split('\n').slice(0, 5).join(' | '))
+  })
+})
+
+test('RANM 已在 ROM 执行但回包丢失，下一份计划只继续 RANK', async t => {
+  await withHost(['seven', 'three', 'enter'], async (client, edges) => {
+    const checkpoint = createCheckpoint()
+    const writes = []
+    let calls = 0
+    const rankStep = { action: 'RANK', source: 'previous' }
+    const plan = steps => ({
+      kind: 'tool_calls', calls: [{ name: 'execute_plan', id: 'plan-' + calls, arguments: { steps } }],
+    })
+    const result = await runAssistant({
+      intent: '生成 3×3 随机矩阵，再求它的秩。', checkpoint,
+      provider: {
+        name: 'script',
+        async complete({ messages }) {
+          calls++
+          if (calls === 1) return { kind: 'final', text: 'calculator' }
+          if (calls === 2) return plan([{ action: 'RANM', rows: 3, cols: 3 }, rankStep])
+          const reply = messages.at(-1).content
+          if (calls === 3) {
+            assert.match(reply, /结果未知/)
+            const state = checkpoint.snapshot()
+            assert.equal(state.completed, 1)
+            assert.deepEqual(state.steps, ['RANM', 'RANK'])
+            assert.match(state.observation.stack, /^\[\[/)
+            t.diagnostic('丢包后复核矩阵 ' + state.observation.stack)
+            return plan([rankStep])
+          }
+          const { completed } = JSON.parse(reply)
+          assert.deepEqual(completed.map(item => item.step), [rankStep])
+          return { kind: 'final', text: '本次计算结果为 ' + completed[0].result }
+        },
+      },
+      lookupManual: async () => ({ mode: 'keyword', results: [] }),
+      openCalculator: async () => ({
+        listTools: signal => client.listTools(signal),
+        close: async () => {},
+        async callTool(name, args, signal) {
+          const data = await client.callTool(name, args, signal)
+          if (name === 'press_keys') {
+            writes.push(args.keys)
+            if (args.keys.join(' ') === entryKeys('RANM').join(' ')) {
+              await requireReady(client, signal)
+              throw new Error('模拟 RANM 回包丢失')
+            }
+          }
+          return data
+        },
+      }),
+    })
+    assert.equal(calls, 4)
+    assert.deepEqual(writes, ['{3 3}', 'RANM', 'RANK'].map(entryKeys))
+    assert.deepEqual(edges().map(e => (e.down ? '>' : '<') + e.key), writes.flat().flatMap(k => ['>' + k, '<' + k]))
+    assert.equal((await client.callTool('read_stack', { level: 2 })).text, '73')
+    assert.equal(result.verified, true)
+    t.diagnostic('仅执行一次 RANM，' + result.answer)
+  })
+})
