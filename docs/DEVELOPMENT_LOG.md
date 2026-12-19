@@ -8683,3 +8683,11 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - swift build --target Mac50gL10n 和 swift test --filter LocalizationTests 三项通过。
   三个脚本语法检查通过，临时目录安装、比对成功，移走中文目录后校验如期失败。
   已同步 CodeGraph。尚未制作 DMG，下一步接入菜单、工作区和设置界面。
+
+## 2026-12-19 — 记录 0283 — 让主菜单即时切换语言
+
+- I2 修改 AppDelegate.swift 和两套 Localizable.strings，主菜单在语言通知时更新，
+  显示与隐藏动作使用完整格式串。新增 LanguageSwitchTests.swift，直接读取 AppKit
+  英文、中文、再切回英文时的文件菜单、停止任务、打开动作和快捷键。
+- swift test 定向运行 LanguageSwitchTests 与 LocalizationTests 共四项通过。
+  已同步 CodeGraph。工作区工具名称和面板标题另行迁移。

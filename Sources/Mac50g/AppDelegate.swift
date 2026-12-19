@@ -1,3 +1,4 @@
+import Mac50gL10n
 import AppKit
 import Mac50gAIAssistant
 import Mac50gHost
@@ -15,7 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppSettings.shared.registerDefaults()
-        installMainMenu()
+        configureMenus()
 
         let arguments = Array(CommandLine.arguments.dropFirst())
         let options: Mac50gDebugOptions
@@ -422,27 +423,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return controller
     }
 
-    private func installMainMenu() {
+    func configureMenus() {
+        installMainMenu()
+        NotificationCenter.default.addObserver(self, selector: #selector(installMainMenu),
+                                               name: L10n.didChange, object: nil)
+    }
+
+    @objc private func installMainMenu() {
         let mainMenu = NSMenu()
 
         let applicationItem = NSMenuItem()
         mainMenu.addItem(applicationItem)
         let applicationMenu = NSMenu()
         applicationMenu.addItem(
-            withTitle: "About Mac50g",
+            withTitle: L10n.app("menu.about"),
             action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
             keyEquivalent: ""
         )
         applicationMenu.addItem(.separator())
         let prefsItem = applicationMenu.addItem(
-            withTitle: "Preferences…",
+            withTitle: L10n.app("menu.preferences"),
             action: #selector(showPreferences(_:)),
             keyEquivalent: ","
         )
         prefsItem.target = self
         applicationMenu.addItem(.separator())
         applicationMenu.addItem(
-            withTitle: "Quit Mac50g",
+            withTitle: L10n.app("menu.quit"),
             action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q"
         )
@@ -450,15 +457,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         let fileItem = NSMenuItem()
         mainMenu.addItem(fileItem)
-        let fileMenu = NSMenu(title: "File")
+        let fileMenu = NSMenu(title: L10n.app("menu.file"))
         let openItem = fileMenu.addItem(
-            withTitle: "Open ROM…",
+            withTitle: L10n.app("menu.openROM"),
             action: #selector(openROM(_:)),
             keyEquivalent: "o"
         )
         openItem.target = self
         let openKMLItem = fileMenu.addItem(
-            withTitle: "Open Emu48 KML Skin…",
+            withTitle: L10n.app("menu.openSkin"),
             action: #selector(openKML(_:)),
             keyEquivalent: "o"
         )
@@ -468,7 +475,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         fileMenu.addItem(.separator())
 
         let resetItem = fileMenu.addItem(
-            withTitle: "Reset Calculator Memory…",
+            withTitle: L10n.app("menu.reset"),
             action: #selector(resetCalculatorMemory(_:)),
             keyEquivalent: ""
         )
@@ -477,7 +484,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         fileMenu.addItem(.separator())
 
         let openPrinterItem = fileMenu.addItem(
-            withTitle: "Open Printer Data…",
+            withTitle: L10n.app("menu.openPrinter"),
             action: #selector(openPrinterData(_:)),
             keyEquivalent: "o"
         )
@@ -485,7 +492,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         openPrinterItem.target = self
 
         let savePrinterItem = fileMenu.addItem(
-            withTitle: "Save Printer Data As…",
+            withTitle: L10n.app("menu.savePrinter"),
             action: #selector(savePrinterData(_:)),
             keyEquivalent: "s"
         )
@@ -495,21 +502,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         fileMenu.addItem(.separator())
 
         let exportPNGItem = fileMenu.addItem(
-            withTitle: "Export Printer Paper as PNG…",
+            withTitle: L10n.app("menu.png"),
             action: #selector(exportPrinterPNG(_:)),
             keyEquivalent: ""
         )
         exportPNGItem.target = self
 
         let exportPDFItem = fileMenu.addItem(
-            withTitle: "Export Printer Paper as PDF…",
+            withTitle: L10n.app("menu.pdf"),
             action: #selector(exportPrinterPDF(_:)),
             keyEquivalent: ""
         )
         exportPDFItem.target = self
 
         let printPrinterItem = fileMenu.addItem(
-            withTitle: "Print Printer Paper…",
+            withTitle: L10n.app("menu.print"),
             action: #selector(printPrinterPaper(_:)),
             keyEquivalent: "p"
         )
@@ -518,21 +525,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         fileMenu.addItem(.separator())
 
         let newSDItem = fileMenu.addItem(
-            withTitle: "New SD Card Folder…",
+            withTitle: L10n.app("menu.newSD"),
             action: #selector(newSDCard(_:)),
             keyEquivalent: ""
         )
         newSDItem.target = self
 
         let insertSDItem = fileMenu.addItem(
-            withTitle: "Insert SD Card Folder…",
+            withTitle: L10n.app("menu.insertSD"),
             action: #selector(insertSDCard(_:)),
             keyEquivalent: ""
         )
         insertSDItem.target = self
 
         let ejectSDItem = fileMenu.addItem(
-            withTitle: "Eject SD Card",
+            withTitle: L10n.app("menu.ejectSD"),
             action: #selector(ejectSDCard(_:)),
             keyEquivalent: ""
         )
@@ -542,20 +549,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         let editItem = NSMenuItem()
         mainMenu.addItem(editItem)
-        let editMenu = NSMenu(title: "Edit")
+        let editMenu = NSMenu(title: L10n.app("menu.edit"))
         editMenu.addItem(
-            withTitle: "Copy",
+            withTitle: L10n.app("menu.copy"),
             action: #selector(NSText.copy(_:)),
             keyEquivalent: "c"
         )
         editMenu.addItem(
-            withTitle: "Select All",
+            withTitle: L10n.app("menu.selectAll"),
             action: #selector(NSText.selectAll(_:)),
             keyEquivalent: "a"
         )
         editMenu.addItem(.separator())
         let copyPrinterItem = editMenu.addItem(
-            withTitle: "Copy Printer Paper",
+            withTitle: L10n.app("menu.copyPrinter"),
             action: #selector(copyPrinterPaper(_:)),
             keyEquivalent: "c"
         )
@@ -565,20 +572,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         let windowItem = NSMenuItem()
         mainMenu.addItem(windowItem)
-        let windowMenu = NSMenu(title: "Window")
+        let windowMenu = NSMenu(title: L10n.app("menu.window"))
         windowMenu.addItem(
-            withTitle: "Minimize",
+            withTitle: L10n.app("menu.minimize"),
             action: #selector(NSWindow.performMiniaturize(_:)),
             keyEquivalent: "m"
         )
         windowMenu.addItem(
-            withTitle: "Zoom",
+            withTitle: L10n.app("menu.zoom"),
             action: #selector(NSWindow.performZoom(_:)),
             keyEquivalent: ""
         )
         windowMenu.addItem(.separator())
         let registersItem = windowMenu.addItem(
-            withTitle: "Saturn Registers",
+            withTitle: L10n.app("menu.registers"),
             action: #selector(showRegisters(_:)),
             keyEquivalent: "r"
         )
@@ -586,24 +593,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         registersItem.target = self
         let viewItem = NSMenuItem()
         mainMenu.insertItem(viewItem, at: mainMenu.index(of: windowItem))
-        let viewMenu = NSMenu(title: "View")
+        let viewMenu = NSMenu(title: L10n.app("menu.view"))
         viewItem.submenu = viewMenu
         let printerItem = viewMenu.addItem(
-            withTitle: "HP 82240B Printer",
+            withTitle: L10n.app("menu.printer"),
             action: #selector(showPrinter(_:)),
             keyEquivalent: "p"
         )
         printerItem.keyEquivalentModifierMask = [.command, .shift]
         printerItem.target = self
         let aiItem = viewMenu.addItem(
-            withTitle: "AI Assistant",
+            withTitle: L10n.app("menu.assistant"),
             action: #selector(showAIAssistant(_:)),
             keyEquivalent: "a"
         )
         aiItem.keyEquivalentModifierMask = [.command, .shift]
         aiItem.target = self
         viewMenu.addItem(.separator())
-        viewMenu.addItem(withTitle: "Stop AI Task", action: #selector(stopAssistant(_:)),
+        viewMenu.addItem(withTitle: L10n.app("menu.stop"), action: #selector(stopAssistant(_:)),
                          keyEquivalent: "").target = self
         windowItem.submenu = windowMenu
         NSApp.windowsMenu = windowMenu
@@ -615,7 +622,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if menuItem.action == #selector(showPrinter(_:)) || menuItem.action == #selector(showAIAssistant(_:)) {
             let tool: WorkspaceTool = menuItem.action == #selector(showPrinter(_:)) ? .printer : .assistant
             let hidden = calculatorWindowController?.workspace.placement(of: tool) == .hidden
-            menuItem.title = (hidden ? "Show " : "Hide ") + tool.title
+            menuItem.title = L10n.app(hidden ? "menu.show" : "menu.hide", tool.title)
             return tool == .printer || controlService != nil
         }
         if menuItem.action == #selector(stopAssistant(_:)) { return aiAssistantWindowController != nil }
