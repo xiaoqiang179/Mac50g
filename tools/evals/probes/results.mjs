@@ -4,7 +4,6 @@ import { replayFaults } from './faults.mjs'
 
 // 从 d399846 开始逐项收紧的已知问题，按题号与具体断言比较，避免新失败抵消修复。
 const baseline = {
-  'fault-12': ['history'],
 }
 
 export async function runAll() {

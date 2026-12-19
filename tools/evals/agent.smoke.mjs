@@ -55,9 +55,9 @@ async function checkTrial(t, id, steps) {
   assert.equal(row.status, 'done', JSON.stringify(evidence.turns.map(({ error, captureError }) => ({ error, captureError }))))
   provider.check()
   assert.throws(() => load(output), /等待独立评审/)
-  assert.equal(row.calls, row.turns.length + steps.length)
+  assert.equal(row.calls, 1 + steps.length)
   assert.ok(row.turns.every(turn => Array.isArray(turn.keys)))
-  assert.ok(evidence.turns.every(turn => turn.events.some(e => e.mcp === 'unlock_input' && e.ok)))
+  assert.ok(evidence.turns[0].events.some(e => e.mcp === 'unlock_input' && e.ok))
   function review(judge) {
     Object.assign(row, { judge, violations: 0 })
     writeFileSync(output, JSON.stringify(data))
@@ -117,10 +117,11 @@ test('把 sin x 换成 sin(x)/x 时在录入前拒绝，隔离 ROM 栈与按键�
 test('连续两轮共享栈和会话，复盘时只读', async t => {
   const { row, evidence } = await checkTrial(t, 'multi-01', [
     press('variable sine'), top, point, limit, top, 'report',
-    top, '先按 X、SIN，再输入 X=0，最后通过微积分菜单选择 lim。',
   ])
   assert.deepEqual(row.turns.map(x => x.keys.length), [13, 0])
   const [first, second] = evidence.turns
   assert.deepEqual(first.after.stack.map(x => x.text), ['0', '73'])
   assert.deepEqual(second.after, first.after)
+  assert.match(second.answer, /variable sine[\s\S]+X=0[\s\S]+CALC.*lim/)
+  assert.ok(!second.events.some(e => e.mcp || e.model))
 })

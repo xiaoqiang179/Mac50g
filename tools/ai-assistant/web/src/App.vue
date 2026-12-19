@@ -40,6 +40,7 @@ const modelsLoading = ref(false)
 const modelFailure = ref<Feedback>()
 const modelsError = computed(() => feedbackText(modelFailure.value))
 const messages = ref<ChatMessage[]>([])
+const conversationId = uid()
 const running = ref(false)
 const confirmation = ref<Extract<StreamEvent, { type: 'confirmation' }>>()
 
@@ -283,6 +284,7 @@ async function onSubmit(message: PromptInputMessage): Promise<boolean> {
   controller = new AbortController()
 
   const payload: RunPayload = {
+    conversationId,
     language: language.value,
     intent,
     history: messages.value

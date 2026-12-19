@@ -1,3 +1,4 @@
+import { localAnswer, recap } from './recap.js';
 import { clearStack, requestsClear, type ConfirmClear } from './clear-stack.js';
 import { answerLanguage, status, type Language } from './language.js';
 import { execFile } from 'node:child_process';
@@ -126,6 +127,20 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
   let calculator: AgentParams["mcp"] | undefined;
   try {
     throwIfAborted(signal);
+    const review = recap(params.intent, params.checkpoint);
+    if (review) {
+      finish('ok', { route: 'recap', result: review });
+      return review;
+    }
+    if (/^(?:恢复任务|继续上次任务|\/resume)$/i.test(params.intent.trim())) {
+      const checkpoint = params.checkpoint;
+      if (!checkpoint?.snapshot().intent) return localAnswer('没有可恢复的任务。');
+      const mcp = await abortable(params.openCalculator(signal), signal);
+      const state = await checkpoint.resume(mcp, signal);
+      const result = localAnswer(state.reason);
+      finish('ok', { route: 'resume', result });
+      return result;
+    }
     const history = boundTranscript(params.history);
     const messages = [{ role: 'user' as const, content: routeUserContent(params.intent, history) }];
     const clear = requestsClear(params.intent);
@@ -138,7 +153,10 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       session = new CalculatorSession(mcp);
       await session.lock(lockTtlMs(timeoutMs), signal);
       if (clear) {
-        const result = await clearStack(session.tools, params.confirmClear ?? (async () => false), signal);
+        params.checkpoint?.begin(params.intent);
+        const tools = params.checkpoint?.wrap(session.tools) ?? session.tools;
+        const result = await clearStack(tools, params.confirmClear ?? (async () => false), signal);
+        params.checkpoint?.finish(result.verified);
         finish('ok', { route: 'clear', result });
         return result;
       }

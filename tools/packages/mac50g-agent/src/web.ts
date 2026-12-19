@@ -1,3 +1,4 @@
+import { createCheckpoint } from './checkpoint.js';
 import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createReadStream, existsSync, statSync } from 'node:fs';
@@ -125,6 +126,8 @@ function serveStatic(res: ServerResponse, webDist: string, pathname: string): vo
 
 export async function startWebServer(options: WebServerOptions): Promise<WebServerHandle> {
   const gate = new RunGate();
+  // 本地网页一次只执行一个任务。切换窗口或重新载入后丢弃此前会话。
+  let conversation: { id: string; checkpoint: ReturnType<typeof createCheckpoint> } | undefined;
   let pending: { id: string; finish: (approved: boolean) => void } | undefined;
   const server = createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/api/health') {
@@ -158,6 +161,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         thinking?: boolean;
         vision?: boolean;
         history?: unknown;
+        conversationId?: string;
       };
       try {
         body = JSON.parse(await readBody(req)) as typeof body;
@@ -217,7 +221,10 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
             vision: body.vision === true,
           },
         });
+        const id = body.conversationId;
+        if (!id || conversation?.id !== id) conversation = { id: id || randomUUID(), checkpoint: createCheckpoint() };
         const result = await runAssistant({
+          checkpoint: conversation.checkpoint,
           confirmClear: (request, signal) => new Promise(resolve => {
             const id = randomUUID();
             function finish(approved: boolean) {

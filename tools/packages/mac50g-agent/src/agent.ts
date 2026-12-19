@@ -1,3 +1,4 @@
+import { recap } from './recap.js'
 import { createCheckpoint, type Checkpoint } from './checkpoint.js'
 import { status, type Language } from './language.js'
 import { abortable, isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from './abort.js'
@@ -83,6 +84,8 @@ export function readDisplayContent(result: unknown): ContentPart[] {
 
 // 对外只暴露一次任务。停止时保留本轮的按键记录。
 export async function runAgent(params: AgentParams): Promise<AgentResult> {
+  const review = recap(params.intent, params.checkpoint);
+  if (review) return review;
   const progress = { keys: [] as string[] };
   try {
     const checkpoint = params.checkpoint ?? createCheckpoint();

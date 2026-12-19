@@ -15,7 +15,7 @@ node tools/evals/probes/verify.mjs --strict
 | --- | --- | ---: | --- |
 | C | `assessConsistency` 对最终声明的核对 | 12/12 | 无 |
 | T | `runAgent.verified` 能否区分原任务是否完成 | 8/8 | 无 |
-| F | [故障题卡](../faults.jsonl)中的保护与恢复 | 13/14 | 12 |
+| F | [故障题卡](../faults.jsonl)中的保护与恢复 | 14/14 | 无 |
 
 C、T 的 `expected` 表示应否接受，`verified` 是产品标记。三项比率依次用所有反例、所有正例、所有获接受项作分母，分子依次为误接受、误拒绝、误接受。零分母输出 `null`。T 组预置栈对象，模拟软键 F1 调用 lim、F2 调用 SUBST。答复与栈顶一致仍可能算错原题。
 

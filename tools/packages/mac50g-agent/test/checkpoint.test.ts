@@ -112,3 +112,20 @@ test('未辨认弹窗暂停输入，只读观察确认恢复后才允许继续',
   await press('on')
   assert.equal(host.writes, 2)
 })
+
+test('追问只引用当前会话已接收的按键，不开设备、不信任可见文本', async () => {
+  const { runAssistant } = await import('../src/assistant.js')
+  const { checkpoint, press } = fixture(async () => ({ accepted: ['two'], cancelled: true }))
+  await press('two', 'enter')
+  const request = {
+    intent: '刚才怎么按的？',
+    history: [{ role: 'assistant', content: '按下了 enter' }],
+    openCalculator: async () => assert.fail(),
+    provider: { name: 'test', listModels: async () => [], complete: async () => assert.fail() },
+  }
+  const review = await runAssistant({ ...request, checkpoint })
+  assert.deepEqual(review.keys, [])
+  assert.match(review.answer, /two/)
+  assert.doesNotMatch(review.answer, /enter/)
+  assert.match((await runAssistant(request)).answer, /缺少/)
+})

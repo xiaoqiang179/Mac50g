@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 import { inflateSync } from 'node:zlib'
+import { createCheckpoint } from '../packages/mac50g-agent/dist/src/checkpoint.js'
 import { runAssistant } from '../packages/mac50g-agent/dist/src/assistant.js'
 import { limits, planFor } from './score.mjs'
 import { withHost } from './host.mjs'
@@ -109,6 +110,7 @@ export async function trial(task, row, provider, { host = withHost, lookupManual
     evidence = { id: task.id, rep: row.rep, initial, turns: [] }
     let offset = 0
     const history = []
+    const checkpoint = createCheckpoint()
     Object.assign(row, { judge: 'pending', verified: false, corrected: false, recovery: 'na',
       calls: 0, tools: 0, status: 'done', evidence: randomUUID() })
     for (const [index, intent] of task.prompts.entries()) {
@@ -121,7 +123,7 @@ export async function trial(task, row, provider, { host = withHost, lookupManual
       const started = performance.now()
       try {
         const result = await runAssistant({
-          intent, history, provider, lookupManual,
+          intent, history, checkpoint, provider, lookupManual,
           openCalculator: async () => mcp,
           options: { maxIterations, timeoutMs, vision: false, thinking: false },
           log: {

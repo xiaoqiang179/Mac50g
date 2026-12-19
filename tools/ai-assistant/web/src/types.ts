@@ -5,6 +5,7 @@ import type { Feedback, Language } from './i18n.js'
 export type ProviderName = 'claude' | 'openai' | 'deepseek'
 
 export interface RunPayload {
+  conversationId?: string
   language: Language
   intent: string
   provider: ProviderName
