@@ -93,9 +93,9 @@ test('分批输入也检查前一轮按键，不用菜单切换前的标签批�
   assert.deepEqual(await run([press('enter', 'soft6')], { screen: 'F6: OK' }), { sent: [], errors: [true] })
 })
 
-test('按提示分步提交表单后可正常校验，清栈被拒后不能靠旧值通过', async () => {
+test('分步提交表单只获得读回，清栈被拒后不能靠旧值通过', async () => {
   const form = await run([press('enter', 'soft6'), press('soft6')], {
-    intent: '确认表单并读取栈顶', screen: 'F6: OK', answer: '73', verified: true,
+    intent: '确认表单并读取栈顶', screen: 'F6: OK', answer: '73', verified: false,
   })
   assert.deepEqual(form, { sent: ['soft6'], errors: [true, false] })
   const denied = await run([press('soft6')], { answer: '73' })

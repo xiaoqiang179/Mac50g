@@ -17,7 +17,7 @@ import { createToolExecutor } from './tool-executor.js'
 import { buildSystemPrompt } from './system-prompt.js'
 import { readBack } from './verify.js'
 import { boundTranscript, transcriptMessages } from './history.js'
-import { assessConsistency } from './verification.js'
+import { createTaskVerification, type TaskStatus } from './task-verification.js'
 
 export interface AgentOptions {
   /** 最大 LLM 迭代轮数；省略或 Infinity 表示不限。网页和 CLI 会传入默认上限。 */
@@ -42,6 +42,7 @@ export interface AgentResult {
   keys: string[];
   displayText?: string;
   stack?: { objectType?: string; text?: string };
+  status?: TaskStatus;
   verified: boolean;
   /** 读回了非空的屏幕或栈。与 verified 分开：有读回不等于答复一致。 */
   readBack: boolean;
@@ -115,10 +116,12 @@ async function runAgentLoop(params: AgentParams, progress: Progress): Promise<Ag
 
   onEvent?.(status('connecting', language));
   const hostTools = await abortable(params.mcp.listTools(signal), signal);
-  const { tools, execute } = createToolExecutor(hostTools, {
+  const { tools, execute: run } = createToolExecutor(hostTools, {
     mcp: params.mcp, vision, lookupManual: params.lookupManual, keys: progress.keys, settleMs, signal,
   });
   throwIfAborted(signal);
+  const task = createTaskVerification(params.intent, params.mcp, signal);
+  const execute = (call: ToolCall) => task.execute(call, run);
   const capabilities = await params.mcp.callTool('get_capabilities', {}, signal);
   const system = buildSystemPrompt(capabilities, tools, vision, language);
   const messages = await initialMessages(params, autoPrepare);
@@ -153,12 +156,13 @@ async function runAgentLoop(params: AgentParams, progress: Progress): Promise<Ag
     const evidence = await readBack(params.mcp, settleMs, onEvent, signal, {
       checkIdle: hostTools.some(t => t.name === 'get_status'),
     });
-    const verdict = assessConsistency(response.text, evidence);
+    const verdict = task.assess(response.text, evidence, progress.keys);
     if (progress.denial) {
       // 拒绝后即使旧栈值恰好出现在答复中，也不显示成功或要求模型再发键。
       verdict.verified = false;
       verdict.mismatch = false;
-      verdict.reason = progress.denial.message;
+      verdict.status = 'failed';
+      verdict.answer = verdict.reason = progress.denial.message;
     }
     if (verdict.mismatch && retries < verificationRetries && iteration + 1 < maxIterations) {
       retries++;
@@ -168,16 +172,17 @@ async function runAgentLoop(params: AgentParams, progress: Progress): Promise<Ag
         '计算器读回与你的答复不一致，不能标为已验证。',
         `屏幕：${evidence.displayText ?? '（无）'}`,
         `栈：${evidence.stack?.formula ?? evidence.stack?.text ?? '（无）'}`,
-        verdict.reason, '请继续用按键修正，不要心算。修正后只报告读回值。',
+        verdict.reason, '先核对本轮证据，仅更正最终声明。结果不明时先重读，不要重复执行。',
       ].join('\n') });
       continue;
     }
 
+    if (streamedText && verdict.answer !== response.text) onEvent?.({ type: 'answer_reset' });
     const report = { ...evidence, ...verdict };
     onEvent?.({ type: 'evidence', ...report });
     log?.write('evidence', report);
     const { verified, readBack: observed, mismatch } = verdict;
-    return { answer: response.text, keys: progress.keys, ...evidence,
+    return { answer: verdict.answer, status: verdict.status, keys: progress.keys, ...evidence,
       verified, readBack: observed, mismatch, toolCallCount };
   }
 

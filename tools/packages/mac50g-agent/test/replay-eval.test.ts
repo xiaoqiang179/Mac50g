@@ -49,17 +49,34 @@ function replayMCP(
   fixture: ReplayFixture,
   calls: Array<{ name: string; args: Record<string, unknown> }>,
 ): MCPToolHandle {
+  // 日志只保留了最终快照。这里按实际提交的键序模拟极限录入后的中间栈，供执行前检查。
+  // 这些输入不是历史 ROM 的独立读回证据。故意保留原始终态中无法解码的分式。
+  const taps: string[] = [];
+  let inputs: string[] = [];
   return {
     listTools: async () => ["get_capabilities", "get_status", "read_display", "read_display_text",
       "read_stack", "press_keys", "hold_key"].map(name => ({ name })),
     callTool: async (name, args) => {
       calls.push({ name, args });
       if (name === "get_capabilities") return { model: "HP50g", keys: [] };
-      if (name === "get_status") return { stackDepth: 0, shutdown: false, cpuIdle: true, keyboardPending: false };
+      if (name === "get_status") return { stackDepth: inputs.length || 1, shutdown: false, cpuIdle: true, keyboardPending: false };
+      if (name === "press_keys") {
+        taps.push(...args.keys as string[]);
+        if (fixture.name === "limit-sin") {
+          const sequence = taps.join(" ");
+          if (sequence.endsWith("power three enter")) inputs = ["(SIN(X)-X)/X^3"];
+          if (sequence.endsWith("variable negate zero enter")) inputs.unshift("X=0");
+          if (sequence.endsWith("four down enter down enter")) inputs = [];
+        }
+        return { accepted: args.keys };
+      }
       if (name === "read_display_text") {
+        if (inputs.length) return { available: true, text: "RAD XYZ DEC R= 'X'\n" +
+          inputs.map((value, i) => `${i + 1}: ${value}`).reverse().join("\n") };
         return { available: true, text: fixture.finalDisplayText };
       }
       if (name === "read_stack") {
+        if (inputs.length) return { available: true, depth: inputs.length, formula: inputs[Number(args.level) - 1] };
         return { available: true, level: 1, depth: 1, ...fixture.finalStack };
       }
       if (name === "lock_input") return { ok: true, locked: true, token: "replay" };

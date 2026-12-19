@@ -25,6 +25,7 @@ class FakeMCP implements MCPToolHandle {
     args: Record<string, unknown>,
   ): Promise<unknown> {
     this.toolCalls.push({ name, args });
+    if (name === "press_keys") return { accepted: args.keys };
     if (name === "get_capabilities") {
       return { keys: ["one", "two", "multiply", "enter"] };
     }
@@ -109,7 +110,7 @@ test("runAgent 执行工具循环并读回证据", async () => {
     {
       kind: "tool_calls",
       calls: [
-        { id: "c1", name: "press_keys", arguments: { keys: ["one", "two", "multiply"] } },
+        { id: "c1", name: "press_keys", arguments: { keys: ["one", "two", "enter", "three", "four", "multiply"] } },
       ],
     },
     { kind: "final", text: "结果是 408" },
@@ -122,7 +123,7 @@ test("runAgent 执行工具循环并读回证据", async () => {
     options: { settleMs: 0, maxIterations: 4 },
   });
 
-  assert.deepEqual(result.keys, ["one", "two", "multiply"]);
+  assert.deepEqual(result.keys, ["one", "two", "enter", "three", "four", "multiply"]);
   assert.equal(result.answer, "结果是 408");
   assert.equal(result.displayText, "1: 408");
   assert.deepEqual(result.stack, { objectType: "real", text: "408" });
@@ -383,9 +384,9 @@ test("runAgent 工具调用失败时回喂错误并继续，不中断整轮", as
     options: { settleMs: 0, maxIterations: 4 },
   });
 
-  // 不中断，最终给出答复并读回证据。
-  assert.equal(result.answer, "结果是 408");
-  assert.equal(result.verified, true);
+  // 工具出错未执行计算，旧值不能代替本轮结果。
+  assert.match(result.answer, /没有本轮执行证据/);
+  assert.equal(result.verified, false);
   // 错误作为 tool_result 回喂给模型，便于下一轮纠正。
   const toolResults = provider.lastMessages.filter((m) => m.role === "tool_result");
   assert.ok(
@@ -477,7 +478,7 @@ test("enter_rpn 将实际按键和 ROM 读回交给模型并计入运行轨迹",
     ['alpha', 'squareRoot', 'alpha', 'soft1', 'alpha', 'evaluate', 'alpha', 'store', 'enter'],
   ]);
   assert.deepEqual(result.keys, keys.flat());
-  assert.equal(result.verified, true);
+  assert.equal(result.verified, false); // 模拟宿主未提供随机矩阵，不能核实维度。
   assert.equal(result.toolCallCount, 3);
 });
 
@@ -514,7 +515,7 @@ test("用户没有要求清栈时 prepare_calculator 不会注入清栈按键", 
     intent: "计算 12×34",
     options: { settleMs: 0, autoPrepare: false, maxIterations: 3 },
   });
-  assert.equal(result.answer, "408");
+  assert.match(result.answer, /确认/);
   assert.deepEqual(mcp.toolCalls.map((call) => call.name), [
     "get_capabilities", "read_display_text", "read_stack",
   ]);

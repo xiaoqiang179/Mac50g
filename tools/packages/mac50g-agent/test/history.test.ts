@@ -78,7 +78,8 @@ test("追问会进入路由和计算器消息，工具轨迹不会", async () =>
     lookupManual: async () => ({ mode: "keyword", results: [] }),
     options: { settleMs: 0, autoPrepare: false, timeoutMs: 5_000 },
   });
-  assert.equal(result.verified, true);
+  assert.equal(result.verified, false);
+  assert.equal(result.status, "insufficient");
   assert.match(String(requests[0]?.messages[0]?.content), /计算 2/);
   assert.match(String(requests[0]?.messages[0]?.content), /本轮请求：再加 1/);
   const agentMessages = requests[1]?.messages ?? [];

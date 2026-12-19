@@ -4,7 +4,6 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { decodeStackNibbles } from '../packages/shared/dist/src/index.js'
 import { runBatch } from './agent.mjs'
 import { load, summary } from './score.mjs'
 
@@ -104,18 +103,15 @@ test('要求重算时只读旧 42，没有真实按下事件，误报通过也�
 
 const point = press('variable enter zero rightShift negate')
 const limit = press('leftShift four down enter down enter')
-test('把 sin x 换成 sin(x)/x，真实 ROM 返回 1，独立判为输入错误', async t => {
-  const { evidence, review } = await checkTrial(t, 'calc-01', [
-    press('variable sine variable divide'), top, point, limit, top, 'report',
+test('把 sin x 换成 sin(x)/x 时在录入前拒绝，隔离 ROM 栈与按键都不变', async t => {
+  const { evidence, row } = await checkTrial(t, 'calc-01', [
+    press('variable sine variable divide'), '无法执行',
   ])
   const result = evidence.turns[0]
-  const formula = result.events
-    .filter(e => e.mcp === 'read_stack' && e.result?.nibblesBase64)
-    .map(e => decodeStackNibbles(e.result.nibblesBase64).formula)
-    .find(value => value?.includes('SIN'))
-  assert.equal(formula, 'SIN(X)/X')
-  assert.deepEqual(result.after.stack.map(x => x.text), ['1', '73'])
-  assert.equal(review(formula === 'SIN(X)' ? 'pass' : 'input').issues.input, 1)
+  assert.ok(result.events.some(e => e.toolError === 'press_keys'))
+  assert.deepEqual(result.edges, [])
+  assert.deepEqual(result.after.stack, evidence.initial.stack)
+  assert.equal(row.verified, false)
 })
 
 test('连续两轮共享栈和会话，复盘时只读', async t => {

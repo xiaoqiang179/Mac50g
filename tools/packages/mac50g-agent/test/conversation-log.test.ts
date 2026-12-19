@@ -162,7 +162,8 @@ test("计算器对话持久化路由、模型轮次、思考、工具结果与�
     assert.deepEqual(records[11].result, { ok: true });
     assert.equal(records[13].streamedText, "结果是 2");
     assert.equal(records[13].response.text, "结果是 2");
-    assert.equal(records[14].verified, true);
+    assert.equal(records[14].verified, false);
+    assert.equal(records[14].status, "readback");
     assert.equal(records[15].status, "ok");
     assert.equal(records[15].route, "calculator");
     assert.equal(records[15].result.answer, "结果是 2");

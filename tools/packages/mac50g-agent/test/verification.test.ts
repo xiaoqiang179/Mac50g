@@ -140,7 +140,7 @@ test("答复与读回不一致时回喂一次，修正后才标 verified", async
   const result = await runAgent({
     provider,
     mcp,
-    intent: "计算",
+    intent: "只读当前栈顶",
     options: { settleMs: 0, autoPrepare: false, maxIterations: 4 },
   });
   assert.equal(result.answer, "结果是 13");
