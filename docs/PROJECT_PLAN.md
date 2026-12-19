@@ -1,6 +1,6 @@
 # Mac50g 项目计划
 
-最后更新：2026-12-19
+最后更新：2026-12-20
 
 ## 1. 产品目标
 
@@ -300,7 +300,11 @@ CalculatorControlService（Mac50g 宿主控制接口）
 EmulatorSession → worker → HP 50g ROM
 ```
 
-##### Agent 当前规划（待实施）
+##### Agent 当前实现与后续规划
+
+[架构导读](AI_AGENT_ARCHITECTURE.md)记录现有调用链。已用 Vercel AI SDK 统一三家模型，
+用 Zod 生成工具参数定义并在本地检查。A1 已拦截已知的未授权清栈路径，独立确认尚待实现。
+下列动态提槽、分层执行与任务验证属于后续目标。
 
 保留 TypeScript 单 Agent、MCP 桥接和 Swift 宿主。模型负责理解、规划和解释，
 同一计算器只有一个串行执行器。HP 50g ROM 负责计算，本地程序核对执行证据并展示结果。
@@ -583,7 +587,7 @@ Emu48 全部用户功能、设备行为、调试工具、Win32 替代方案及�
  29. **进行中：** AI/MCP 附带 POC。已有宿主控制接口、`mac50g-mcp`、`mac50g-agent`、
      手册检索、结构化读屏与栈读回、RPN 和数值录入。首版设计见
      [AI/MCP 控制计划](AI_MCP_AGENT_PLAN.md)。后续按
-     [Agent 升级与简历提升计划](AI_AGENT_ROADMAP.md)推进，先并行开展操作授权（A1）
+     [Agent 升级与简历提升计划](AI_AGENT_ROADMAP.md)继续推进操作授权（A1）
      和评测基线（B1），再补齐按键记录、稳定读回和按任务验证。
      [可运行评测](../tools/evals/README.md)已覆盖 100 道 ROM 参考路径和 34 个离线样本，
      以独立判题和同题配对比较重构收益。动态提槽与分层执行

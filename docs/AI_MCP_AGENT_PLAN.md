@@ -3,8 +3,9 @@
 首版设计日期：2026-09-05
 
 本文保留阶段 5 附带 POC 的首版设计。文中的工具数量、实现状态和实施顺序均以当时为准。
-截至 2026-12-19，TypeScript MCP 桥接（`mac50g-mcp`）与 AI agent（`mac50g-agent`）
-均已有实现。后续工作见[Agent 升级与简历提升计划](AI_AGENT_ROADMAP.md)，
+截至 2026-12-20，TypeScript MCP 桥接（`mac50g-mcp`）与 AI agent（`mac50g-agent`）
+均已有实现。当前模型适配、工具校验与运行流程见[架构导读](AI_AGENT_ARCHITECTURE.md)。
+后续工作见[Agent 升级与简历提升计划](AI_AGENT_ROADMAP.md)，
 不纳入阶段 0–8 兼容验收门槛。
 
 ## 1. 目标与范围
