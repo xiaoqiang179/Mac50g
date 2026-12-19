@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Emu48LegacyCore
 import Foundation
@@ -948,6 +949,79 @@ struct CalculatorControlServiceTests {
         #expect(objectValue(expired.result ?? .null)["inputLocked"] == .bool(false))
         #expect(recorder.events == [true, false, true, false])
         #expect(host.userCancelCount == 2)
+    }
+
+    @MainActor @Test func inputLockAndLocalStopGateKeyboardAndMouse() async throws {
+        _ = NSApplication.shared
+        let bounds = NSRect(x: 0, y: 0, width: 460, height: 600)
+        let window = NSWindow(contentRect: bounds, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let root = CalculatorKeyboardView(frame: bounds)
+        let panel = HP50gKeyboardPanel(frame: bounds)
+        root.addSubview(panel)
+        window.contentView = root
+        try #require(window.makeFirstResponder(root))
+        root.layoutSubtreeIfNeeded()
+
+        // 窗口不显示，不加载 ROM。只替代前台和设备就绪条件，锁与首响应者仍走真实路由。
+        let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
+        let coordinator = CalculatorKeyboardCoordinator(
+            session: session, rootView: root, panel: panel, inputReady: { _, _ in true })
+        defer { coordinator.cancelInput() }
+        let handler = CalculatorControlHandler(host: session, makeLockToken: { "owner" })
+        let eight = try #require(panel.subviews.compactMap { $0 as? CalculatorKeyControl }
+            .first { $0.calculatorKey == .eight })
+        let center = eight.convert(NSPoint(x: eight.bounds.midX, y: eight.bounds.midY), to: nil)
+        func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(with: type, location: center, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 1, clickCount: 1, pressure: 1))
+        }
+        func keyboard(_ type: NSEvent.EventType) throws -> NSEvent {
+            try #require(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                characters: "7", charactersIgnoringModifiers: "7", isARepeat: false, keyCode: 26))
+        }
+        func pressBoth() throws {
+            root.keyDown(with: try keyboard(.keyDown))
+            eight.mouseDown(with: try mouse(.leftMouseDown))
+        }
+        // 宿主通过主队列发布锁通知，排在它之后检查，不按固定时长猜测。
+        func drainFeedback() async {
+            await withCheckedContinuation { continuation in
+                DispatchQueue.main.async { continuation.resume() }
+            }
+        }
+
+        try pressBoth()
+        #expect(root.activeKeys == [.seven, .eight])
+        #expect(handler.handle(request(method: "lock_input")).error == nil)
+        await drainFeedback()
+        #expect(root.activeKeys.isEmpty)
+        #expect(!eight.externalPressed)
+        try pressBoth()
+        #expect(root.activeKeys.isEmpty)
+        #expect(!eight.accessibilityPerformPress())
+        let hold = request(method: "hold_key", params: [
+            "token": .string("owner"), "key": .string("alpha"), "down": .bool(true),
+        ])
+        #expect(handler.handle(hold).error == nil)
+
+        handler.stopInput()
+        await drainFeedback()
+        let status = objectValue(handler.handle(request(method: "get_status")).result ?? .null)
+        #expect(status["inputLocked"] == .bool(false))
+        #expect(status["heldKeys"] == .array([]))
+        #expect(handler.handle(hold).error != nil)
+        eight.mouseDragged(with: try mouse(.leftMouseDragged))
+        #expect(root.activeKeys.isEmpty)
+        try pressBoth()
+        #expect(root.activeKeys == [.seven, .eight])
+        root.keyUp(with: try keyboard(.keyUp))
+        #expect(root.activeKeys == [.eight])
+        eight.mouseUp(with: try mouse(.leftMouseUp))
+        #expect(root.activeKeys.isEmpty)
     }
 
     @Test func socketRequiresOwnerForTapsHoldsAndCancellation() throws {

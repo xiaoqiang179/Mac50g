@@ -6,6 +6,7 @@ import Mac50gHost
 @MainActor
 final class CalculatorKeyboardCoordinator: NSObject {
     private let session: EmulatorSession
+    private let inputReady: (EmulatorSession, NSWindow) -> Bool
     private weak var rootView: CalculatorKeyboardView?
     private weak var keyboardPanel: HP50gKeyboardPanel?
     private weak var skinView: Emu48KMLSkinView?
@@ -21,8 +22,12 @@ final class CalculatorKeyboardCoordinator: NSObject {
     /// AI 任务运行期间忽略屏幕键盘、KML 与实体键。
     private var userInputLocked = false
 
-    init(session: EmulatorSession, rootView: CalculatorKeyboardView, panel: HP50gKeyboardPanel) {
+    init(session: EmulatorSession, rootView: CalculatorKeyboardView, panel: HP50gKeyboardPanel,
+         inputReady: @escaping (EmulatorSession, NSWindow) -> Bool = { session, window in
+             NSApp?.isActive == true && session.hasLoadedROM && window.isKeyWindow
+         }) {
         self.session = session
+        self.inputReady = inputReady
         self.rootView = rootView
         keyboardPanel = panel
         super.init()
@@ -75,10 +80,8 @@ final class CalculatorKeyboardCoordinator: NSObject {
     }
 
     private var isInputScopeActive: Bool {
-        guard !userInputLocked else { return false }
-        guard NSApp?.isActive == true, session.hasLoadedROM,
-              let rootView, let window = rootView.window,
-              window.isKeyWindow, window.attachedSheet == nil else { return false }
+        guard !userInputLocked, let rootView, let window = rootView.window,
+              inputReady(session, window), window.attachedSheet == nil else { return false }
         let responder = window.firstResponder
         return responder === rootView || (skinView != nil && responder === skinView)
     }
