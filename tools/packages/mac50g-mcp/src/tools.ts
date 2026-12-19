@@ -20,10 +20,9 @@ export const getCapabilitiesSchema = emptySchema;
 export const getStatusSchema = emptySchema;
 export const readDisplaySchema = emptySchema;
 export const readDisplayTextSchema = emptySchema;
-export const cancelSchema = z.object({
-  token: z.string().min(1).optional()
-    .describe("仅内部任务结束时传 lock_input 返回的 token，防止过期任务取消新持有者的按键；模型调用不要传。"),
-}).strict();
+const inputToken = z.string().min(1).optional()
+  .describe("持锁客户端必须传入本次 lock_input 返回的 token，未锁定时省略。");
+export const cancelSchema = z.object({ token: inputToken }).strict();
 export const readPrinterSchema = emptySchema;
 export const lockInputSchema = z.object({
   ttlMs: z.number().int().min(0).max(3_600_000).optional()
@@ -34,6 +33,7 @@ export const unlockInputSchema = z.object({
 }).strict();
 
 export const pressKeysSchema = z.object({
+  token: inputToken,
   keys: z
     .array(z.string())
     .min(1)
@@ -61,6 +61,7 @@ export const pressKeysSchema = z.object({
 });
 
 export const holdKeySchema = z.object({
+  token: inputToken,
   key: z
     .string()
     .min(1)
@@ -173,6 +174,7 @@ export async function handleTool(
   name: string,
   args: Record<string, unknown>,
 ): Promise<unknown> {
+  const owner = args.token === undefined ? undefined : { token: args.token };
   switch (name) {
     case "get_capabilities":
       return client.request("get_capabilities");
@@ -182,6 +184,7 @@ export async function handleTool(
       return client.request(
         "press_keys",
         {
+          ...owner,
           keys: args.keys,
           intervalMs: args.intervalMs ?? 80,
           holdMs: args.holdMs ?? 60,
@@ -189,7 +192,7 @@ export async function handleTool(
         PRESS_KEYS_TIMEOUT_MS,
       );
     case "hold_key":
-      return client.request("hold_key", { key: args.key, down: args.down });
+      return client.request("hold_key", { ...owner, key: args.key, down: args.down });
     case "read_display":
       return client.request("read_display");
     case "read_display_text":
@@ -199,10 +202,7 @@ export async function handleTool(
     case "read_printer":
       return client.request("read_printer");
     case "cancel":
-      return client.request(
-        "cancel",
-        typeof args.token === "string" && args.token ? { token: args.token } : undefined,
-      );
+      return client.request("cancel", owner);
     case "lock_input":
       return client.request("lock_input", {
         ...(typeof args.ttlMs === "number" ? { ttlMs: args.ttlMs } : {}),
@@ -215,17 +215,39 @@ export async function handleTool(
 }
 
 export function registerTools(server: McpServer, client: ControlClient): void {
+  // 宿主每个 RPC 都会重新建连。整个 MCP 连接结束时才归还本连接获得的锁。
+  const owned = new Set<string>();
+  let closed = false;
+  async function release(token: string) {
+    owned.delete(token);
+    try {
+      await client.request("unlock_input", { token }, 2_000);
+    } catch {
+      // 宿主不可达时由锁的有效期兜底。
+    }
+  }
+  server.server.onclose = () => {
+    closed = true;
+    for (const token of owned) void release(token);
+  };
   for (const tool of TOOLS) {
     server.registerTool(
       tool.name,
       { description: tool.description, inputSchema: tool.schema },
       async (args) => {
         try {
-          const result = await handleTool(
-            client,
-            tool.name,
-            args as Record<string, unknown>,
-          );
+          if (closed) throw new Error("MCP 连接已关闭");
+          const params = args as Record<string, unknown>;
+          const result = await handleTool(client, tool.name, params);
+          if (tool.name === "lock_input") {
+            const token = (result as { token?: unknown } | undefined)?.token;
+            if (typeof token === "string" && token) {
+              if (closed) await release(token);
+              else owned.add(token);
+            }
+          } else if (tool.name === "unlock_input" && typeof params.token === "string") {
+            owned.delete(params.token);
+          }
           return {
             content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
           };

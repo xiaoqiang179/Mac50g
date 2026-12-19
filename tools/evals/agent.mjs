@@ -75,7 +75,10 @@ function auditedClient(client, events) {
     listTools: signal => client.listTools(signal),
     async callTool(name, args, signal) {
       const event = { mcp: name }
-      if (name === 'press_keys' || name === 'hold_key' || name === 'read_stack') event.request = args
+      if (name === 'press_keys' || name === 'hold_key' || name === 'read_stack') {
+        const { token, ...request } = args
+        event.request = request
+      }
       events.push(event)
       try {
         const result = await client.callTool(name, args, signal)

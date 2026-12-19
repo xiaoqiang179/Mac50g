@@ -136,7 +136,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       await session.lock(lockTtlMs(timeoutMs), signal);
       const result = await runAgent({
         ...params,
-        mcp,
+        mcp: session.tools,
         signal,
         history,
         options: {

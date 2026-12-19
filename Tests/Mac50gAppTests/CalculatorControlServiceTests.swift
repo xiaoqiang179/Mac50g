@@ -360,11 +360,12 @@ struct CalculatorControlServiceTests {
             method: "hold_key",
             params: ["key": .string("alpha"), "down": .bool(true)]
         ))
-        _ = handler.handle(request(
+        let repeated = handler.handle(request(
             method: "hold_key",
             params: ["key": .string("alpha"), "down": .bool(true)]
         ))
         // 重复按下只发一次视觉 press。
+        #expect(objectValue(repeated.result ?? .null)["changed"] == .bool(false))
         #expect(recorder.events.map(\.1) == [true])
 
         let unknown = handler.handle(request(
@@ -947,6 +948,110 @@ struct CalculatorControlServiceTests {
         #expect(objectValue(expired.result ?? .null)["inputLocked"] == .bool(false))
         #expect(recorder.events == [true, false, true, false])
         #expect(host.userCancelCount == 2)
+    }
+
+    @Test func socketRequiresOwnerForTapsHoldsAndCancellation() throws {
+        let host = FakeControlHost()
+        let handler = CalculatorControlHandler(host: host, makeLockToken: { "a" })
+        let service = CalculatorControlService(handler: handler)
+        let path = "/tmp/m50g-\(UUID().uuidString).sock"
+        try service.start(at: path)
+        defer { service.stop() }
+        let owner = try #require(openControlSocket(path))
+        defer { close(owner) }
+        let other = try #require(openControlSocket(path))
+        defer { close(other) }
+
+        func call(_ client: Int32, _ method: String, _ params: String = "{}") throws -> ControlResponse {
+            sendLine(client, """
+            {"jsonrpc":"2.0","id":1,"method":"\(method)","params":\(params)}
+            """)
+            let line = try #require(readControlLine(client, timeout: 1))
+            return try JSONDecoder().decode(ControlResponse.self, from: line)
+        }
+
+        let locked = try call(owner, "lock_input")
+        #expect(objectValue(locked.result ?? .null)["token"] == .string("a"))
+        let held = try call(owner, "hold_key", #"{"token":"a","key":"alpha","down":true}"#)
+        #expect(objectValue(held.result ?? .null)["changed"] == .bool(true))
+        let before = host.cancelCount
+        let refused = try call(other, "press_keys", #"{"keys":["one"]}"#)
+        #expect(refused.error?.code == -32602)
+        let release = try call(other, "hold_key", #"{"token":"b","key":"alpha","down":false}"#)
+        #expect(release.error?.code == -32602)
+        let cancel = try call(other, "cancel")
+        #expect(objectValue(cancel.result ?? .null)["cancelled"] == .bool(false))
+        #expect(host.cancelCount == before)
+        #expect(host.heldKeys.map(\.1) == [true])
+        let press = try call(owner, "press_keys", #"{"token":"a","keys":["two"]}"#)
+        #expect(press.error == nil)
+        #expect(host.tappedKeys.map(\.0) == [.two])
+        let unlocked = try call(owner, "unlock_input", #"{"token":"a"}"#)
+        #expect(unlocked.error == nil)
+        #expect(host.cancelCount == before + 1)
+    }
+
+    @Test func expirationCancelsHeldKeysAndReturnsOnlyAcceptedPrefix() {
+        final class Clock: @unchecked Sendable {
+            var date = Date(timeIntervalSince1970: 100)
+        }
+        let clock = Clock()
+        let host = FakeControlHost()
+        let handler = CalculatorControlHandler(
+            host: host,
+            waitForKeyInterval: { _ in clock.date.addTimeInterval(181) },
+            now: { clock.date }, makeLockToken: { "a" }
+        )
+        _ = handler.handle(request(method: "lock_input"))
+        let hold = request(method: "hold_key", params: [
+            "token": .string("a"), "key": .string("leftShift"), "down": .bool(true)
+        ])
+        #expect(handler.handle(hold).error == nil)
+        let before = host.cancelCount
+        let sequence = request(method: "press_keys", params: [
+            "token": .string("a"), "keys": .array([.string("one"), .string("two")]),
+            "intervalMs": .number(10)
+        ])
+        let result = objectValue(handler.handle(sequence).result ?? .null)
+        #expect(result["cancelled"] == .bool(true))
+        #expect(result["accepted"] == .array([.string("one")]))
+        #expect(host.cancelCount == before + 1)
+        #expect(handler.handle(sequence).error?.code == -32602)
+        #expect(handler.handle(hold).error?.code == -32602)
+        _ = handler.handle(request(method: "press_keys", params: ["keys": .array([.string("three")])]))
+        #expect(host.tappedKeys.map(\.0) == [.one, .three])
+    }
+
+    @Test func localStopRevokesActiveSequenceDuringOwnerChange() {
+        let host = FakeControlHost()
+        let entered = DispatchSemaphore(value: 0)
+        let resume = DispatchSemaphore(value: 0)
+        let finished = DispatchSemaphore(value: 0)
+        let handler = CalculatorControlHandler(host: host, waitForKeyInterval: { _ in
+            entered.signal()
+            resume.wait()
+        })
+        let lock = objectValue(handler.handle(request(method: "lock_input")).result ?? .null)
+        let box = ResponseBox()
+        DispatchQueue.global().async {
+            box.response = handler.handle(request(method: "press_keys", params: [
+                "token": lock["token"] ?? .null, "keys": .array([.string("one"), .string("two")]),
+                "intervalMs": .number(100)
+            ]))
+            finished.signal()
+        }
+        #expect(entered.wait(timeout: .now() + 1) == .success)
+        handler.stopInput()
+        let next = handler.handle(request(method: "lock_input"))
+        #expect(next.error == nil)
+        resume.signal()
+        #expect(finished.wait(timeout: .now() + 1) == .success)
+        #expect(objectValue(box.response?.result ?? .null)["cancelled"] == .bool(true))
+        #expect(host.tappedKeys.map(\.0) == [.one])
+        let late = handler.handle(request(method: "press_keys", params: [
+            "token": lock["token"] ?? .null, "keys": .array([.string("three")])
+        ]))
+        #expect(late.error?.code == -32602)
     }
 
     @Test func staleCancelTokenDoesNotCancelNewInputLockOwner() {

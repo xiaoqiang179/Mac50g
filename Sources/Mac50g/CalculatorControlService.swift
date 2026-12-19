@@ -133,7 +133,8 @@ extension Notification.Name {
 typealias UserInputLockFeedback = @Sendable (Bool) -> Void
 
 /// 把 JSON-RPC 请求转换成宿主调用并组装结果。纯逻辑、可独立测试。
-final class CalculatorControlHandler {
+// gate 保护可变会话状态，宿主通过线程安全的 mailbox 接收按键。
+final class CalculatorControlHandler: @unchecked Sendable {
     private static let lcdWidth = HPEmu48LegacyLCDWidth
     private static let lcdHeight = HPEmu48LegacyLCDHeight
     private static let lcdScale = 6
@@ -160,7 +161,7 @@ final class CalculatorControlHandler {
     /// 当前由外部控制按住、尚未释放的按键（供幂等与视觉反馈、`heldKeys` 回报）。
     private var heldKeys: Set<HP50gKey> = []
     /// 输入锁只属于拿到 token 的那一次 lock。到期或持有者 unlock 才会放开。
-    private var userInputLocked = false
+    private var userInputLocked: Bool { lockToken != nil }
     private var lockToken: String?
     private var lockExpiresAt: Date?
     private var lockExpiration: DispatchWorkItem?
@@ -240,8 +241,6 @@ final class CalculatorControlHandler {
             switch request.method {
             case "press_keys":
                 result = try pressKeys(request.params ?? [:])
-            case "cancel":
-                result = try cancelActiveKeys(request.params ?? [:])
             default:
                 result = try withGate {
                     try dispatch(method: request.method, params: request.params ?? [:])
@@ -270,6 +269,7 @@ final class CalculatorControlHandler {
         case "get_capabilities": return getCapabilities()
         case "get_status": return try getStatus()
         case "hold_key": return try holdKey(params)
+        case "cancel": return try cancelActiveKeys(params)
         case "read_display": return readDisplay()
         case "read_display_text": return readDisplayText()
         case "read_stack": return try readStack(params)
@@ -307,6 +307,7 @@ final class CalculatorControlHandler {
             "cycles": .number(Double(state.cycles)),
             "stackDepth": .number(Double(depth)),
             "stackDepthValid": .bool(depthStatus == HPEmu48LegacyStatusOK),
+            "heldKeys": .array(heldKeys.map(\.rawValue).sorted().map(ControlJSONValue.string)),
             "inputLocked": .bool(userInputLocked)
         ])
     }
@@ -321,9 +322,10 @@ final class CalculatorControlHandler {
             params["ttlMs"], name: "ttlMs", maximum: Self.maximumLockMilliseconds)
         let ttlMs = requested == 0 ? Self.defaultLockMilliseconds : requested
         let token = makeLockToken()
+        // 锁定前无令牌客户端的长按和待发序列不得进入新会话。
+        revokeControlInput()
         lockToken = token
         lockExpiresAt = now().addingTimeInterval(Double(ttlMs) / 1_000)
-        userInputLocked = true
         armLockExpiration(after: Double(ttlMs) / 1_000)
         userInputLockFeedback(true)
         host.cancelUserKeyboardInput()
@@ -349,14 +351,14 @@ final class CalculatorControlHandler {
         return .object(["ok": .bool(true), "locked": .bool(false)])
     }
 
-    /// 调用方必须已经持有 `gate`。锁到期后放开普通输入，不释放 AI 按键。
+    /// 这些状态变更与按键入队共用 gate。先撤销旧输入，再移交用户或下一会话。
     private func expireInputLockIfNeeded() {
         guard userInputLocked, let lockExpiresAt, now() >= lockExpiresAt else { return }
         clearInputLock()
     }
 
     private func clearInputLock() {
-        userInputLocked = false
+        revokeControlInput()
         lockToken = nil
         lockExpiresAt = nil
         lockExpiration?.cancel()
@@ -418,15 +420,23 @@ final class CalculatorControlHandler {
                 "unknown keys: \(unknown.joined(separator: ", "))")
         }
 
-        let epoch = beginPress()
+        let token = try optionalString(params["token"], name: "token")
+        guard let epoch = try beginPress(token: token) else {
+            return pressResult([], cancelled: true)
+        }
         defer { endPress() }
 
         var accepted: [String] = []
         for (index, item) in resolved.enumerated() {
-            if pressWasCancelled(epoch) {
+            let sent = withGate {
+                expireInputLockIfNeeded()
+                guard epoch == pressEpoch, token == lockToken else { return false }
+                enqueueVisualKeyTap(item.key, holdMilliseconds: holdMs)
+                return true
+            }
+            if !sent {
                 return pressResult(accepted, cancelled: true)
             }
-            enqueueVisualKeyTap(item.key, holdMilliseconds: holdMs)
             accepted.append(item.name)
             // 连续同键也必须留出间隔：只在最后一个位置跳过等待。
             let hasNext = intervalMs != 0 && index < resolved.count - 1
@@ -445,15 +455,26 @@ final class CalculatorControlHandler {
         ])
     }
 
-    /// 同一时刻只跑一段按键序列。其它 `press_keys` 会等到这一段结束或被取消。
-    private func beginPress() -> Int {
-        gate.lock()
-        while pressActive {
-            gate.wait()
+    private func requireOwner(_ token: String?) throws {
+        // 未锁定时仅允许无令牌客户端，过期任务不可退化为普通客户端。
+        guard token == lockToken else {
+            throw ControlRequestError.invalidParams("input token does not match")
         }
-        pressActive = true
+    }
+
+    /// 排队前就记录取消代次，避免排队请求被唤醒后归到另一个会话。
+    private func beginPress(token: String?) throws -> Int? {
+        gate.lock()
+        defer { gate.unlock() }
+        expireInputLockIfNeeded()
+        try requireOwner(token)
         let epoch = pressEpoch
-        gate.unlock()
+        while pressActive && epoch == pressEpoch {
+            gate.wait()
+            expireInputLockIfNeeded()
+        }
+        guard epoch == pressEpoch else { return nil }
+        pressActive = true
         return epoch
     }
 
@@ -464,18 +485,12 @@ final class CalculatorControlHandler {
         gate.unlock()
     }
 
-    private func pressWasCancelled(_ epoch: Int) -> Bool {
-        gate.lock()
-        defer { gate.unlock() }
-        return pressEpoch != epoch
-    }
-
     /// 返回 false 表示这段间隔被 `cancel` 打断，调用方应停止注入后续键。
     private func pauseBetweenKeys(epoch: Int, milliseconds: UInt64) -> Bool {
         let seconds = Double(milliseconds) / 1_000
         if let waitForKeyInterval {
             waitForKeyInterval(seconds)
-            return !pressWasCancelled(epoch)
+            return withGate { pressEpoch == epoch }
         }
         gate.lock()
         defer { gate.unlock() }
@@ -492,20 +507,27 @@ final class CalculatorControlHandler {
         _ params: [String: ControlJSONValue]
     ) throws -> ControlJSONValue {
         let token = try optionalString(params["token"], name: "token")
-        gate.lock()
-        expireInputLockIfNeeded()
-        if let token, !(userInputLocked && lockToken == token) {
-            gate.unlock()
-            // 已过期的旧持有者不能取消新持有者的按键。
+        guard token == lockToken else {
             return .object(["ok": .bool(false), "cancelled": .bool(false)])
         }
-        pressEpoch += 1
+        revokeControlInput()
+        return .object(["ok": .bool(true)])
+    }
+
+    private func revokeControlInput() {
+        pressEpoch &+= 1
         heldKeys.removeAll()
-        gate.broadcast()
-        gate.unlock()
         host.cancelControlKeyboardInput()
         clearVisualFeedback()
-        return .object(["ok": .bool(true)])
+        gate.broadcast()
+    }
+
+    /// 仅供本机宿主停止服务或用户紧急停止，外部请求仍须校验归属。
+    func stopInput() {
+        withGate {
+            if userInputLocked { clearInputLock() }
+            else { revokeControlInput() }
+        }
     }
 
     private func withGate<T>(_ body: () throws -> T) rethrows -> T {
@@ -530,6 +552,7 @@ final class CalculatorControlHandler {
     private func holdKey(
         _ params: [String: ControlJSONValue]
     ) throws -> ControlJSONValue {
+        try requireOwner(optionalString(params["token"], name: "token"))
         let name = try string(params["key"], name: "key")
         guard let key = keyByName[name] else {
             return .object([
@@ -539,6 +562,7 @@ final class CalculatorControlHandler {
             ])
         }
         let down = try bool(params["down"], name: "down")
+        let changed = heldKeys.contains(key) != down
         if down {
             if heldKeys.insert(key).inserted {
                 visualKeyFeedback(key, true)
@@ -552,6 +576,7 @@ final class CalculatorControlHandler {
         }
         return .object([
             "accepted": .bool(true),
+            "changed": .bool(changed),
             "key": .string(name),
             "down": .bool(down),
             "held": .bool(heldKeys.contains(key)),
@@ -884,6 +909,7 @@ final class CalculatorControlService {
     }
 
     func stop() {
+        if listenSocket >= 0 { handler.stopInput() }
         acceptNonBlocking = false
         source?.cancel()
         source = nil

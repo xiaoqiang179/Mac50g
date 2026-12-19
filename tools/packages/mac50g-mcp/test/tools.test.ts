@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setImmediate } from "node:timers/promises";
 
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 import {
@@ -172,4 +175,58 @@ test("registerTools 注册工具不抛错", () => {
   const server = new McpServer({ name: "test", version: "0.0.0" });
   const client = new FakeClient();
   assert.doesNotThrow(() => registerTools(server, client));
+});
+
+async function connect(host: FakeClient) {
+  const client = new Client({ name: "client", version: "0" });
+  const server = new McpServer({ name: "server", version: "0" });
+  registerTools(server, host);
+  const [toServer, toClient] = InMemoryTransport.createLinkedPair();
+  await server.connect(toClient);
+  await client.connect(toServer);
+  return client;
+}
+
+test("MCP 透传归属与部分接收，断连只归还本连接仍持有的锁", async () => {
+  const host = new FakeClient();
+  const owner = { token: "owner" };
+  const partial = { accepted: ["one"], cancelled: true };
+  host.responses = {
+    lock_input: owner, press_keys: partial, hold_key: { changed: true }, cancel: { ok: true },
+  };
+  const client = await connect(host);
+  const call = (name: string, args = {}) => client.callTool({ name, arguments: args });
+  await call("lock_input");
+  const press = await call("press_keys", { ...owner, keys: ["one", "two"] });
+  assert.deepEqual(press.content, [{ type: "text", text: JSON.stringify(partial, null, 2) }]);
+  await call("hold_key", { ...owner, key: "leftShift", down: true });
+  await call("cancel", owner);
+  assert.equal((await call("press_keys", { token: "", keys: ["one"] })).isError, true);
+  await client.close();
+  assert.deepEqual(host.calls, [
+    { method: "lock_input", params: {} },
+    { method: "press_keys", params: { ...owner, keys: ["one", "two"], intervalMs: 80, holdMs: 60 } },
+    { method: "hold_key", params: { ...owner, key: "leftShift", down: true } },
+    { method: "cancel", params: owner },
+    { method: "unlock_input", params: owner },
+  ]);
+});
+
+test("断连时不重复归还已解锁令牌，迟到的授权立即归还", async () => {
+  const host = new FakeClient();
+  host.responses = { lock_input: { token: "first" }, unlock_input: { ok: true } };
+  const client = await connect(host);
+  await client.callTool({ name: "lock_input", arguments: {} });
+  await client.callTool({ name: "unlock_input", arguments: { token: "first" } });
+  let grant!: (owner: { token: string }) => void;
+  host.responses.lock_input = new Promise(resolve => { grant = resolve; });
+  const pending = assert.rejects(client.callTool({ name: "lock_input", arguments: {} }));
+  await setImmediate();
+  await client.close();
+  grant({ token: "late" });
+  await pending;
+  await setImmediate();
+  assert.deepEqual(host.calls.filter(c => c.method === "unlock_input").map(c => c.params), [
+    { token: "first" }, { token: "late" },
+  ]);
 });

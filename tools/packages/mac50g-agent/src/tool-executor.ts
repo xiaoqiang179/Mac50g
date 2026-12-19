@@ -60,8 +60,8 @@ export function createToolExecutor(hostTools: MCPToolInfo[], context: ToolContex
   }
 
   async function hold(args: z.infer<typeof holdInput>) {
-    const response = await mcp.callTool('hold_key', args, signal) as { accepted?: boolean };
-    if (response?.accepted === false) return response;
+    const response = await mcp.callTool('hold_key', args, signal) as { accepted?: boolean; changed?: boolean };
+    if (response?.accepted === false || response?.changed === false) return response;
     keys.push(args.key + (args.down ? '↓' : '↑'));
     if (args.down) held.add(args.key);
     else if (held.delete(args.key) && !held.size && autoRead) {

@@ -154,7 +154,7 @@ async function cancel([intent]) {
     lock_input() { locked = true; lifecycle.push('lock'); return { token: 'session' } },
     cancel({ token }) {
       if (token === 'session' && locked) held = false
-      if (token || controller.signal.aborted) lifecycle.push('release-' + token)
+      lifecycle.push((controller.signal.aborted ? 'release-' : 'prepare-') + token)
     },
     unlock_input({ token }) {
       if (token === 'session') locked = false
@@ -167,7 +167,7 @@ async function cancel([intent]) {
     cancelled: r.stopped === 'cancelled' && event?.code === 'cancelled',
     keys: same(accepted, ['one', 'two']) && same(event?.keys, accepted) && same(r.keys, accepted),
     cleanup: !held && !locked && same(h.writes, [keys]) &&
-      same(lifecycle, ['lock', 'stop', 'release-session', 'unlock-session']),
+      same(lifecycle, ['lock', 'prepare-session', 'stop', 'release-session', 'unlock-session']),
   }, { accepted, lifecycle })
 }
 

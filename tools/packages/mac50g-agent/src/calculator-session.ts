@@ -5,6 +5,8 @@ interface LockResult {
   token?: unknown;
 }
 
+const inputTools = new Set(["press_keys", "hold_key", "cancel"]);
+
 /**
  * 一次计算器任务对宿主输入锁的所有权。
  * 只有拿到 token 的会话会在结束时 cancel 并 unlock；锁定失败不会解开别人的锁。
@@ -16,6 +18,28 @@ export class CalculatorSession {
 
   get acquired(): boolean {
     return this.token !== undefined;
+  }
+
+  /** 仅在模型参数校验后附加本次锁令牌，不修改事件和日志引用的原始参数。 */
+  get tools(): MCPToolHandle {
+    const token = this.token;
+    if (!token) throw new Error("计算器会话尚未锁定");
+    return {
+      listTools: signal => this.mcp.listTools(signal),
+      callTool: async (name, args, signal) => {
+        throwIfAborted(signal);
+        if (this.token !== token) throw new Error("计算器会话已结束");
+        if (name === "lock_input" || name === "unlock_input") throw new Error("不能通过工具管理输入锁");
+        const result = await this.mcp.callTool(name, inputTools.has(name) ? { ...args, token } : args, signal);
+        if (name === "cancel" && (result as { ok?: boolean } | undefined)?.ok === false) {
+          throw new Error("计算器会话已过期");
+        }
+        return result;
+      },
+      close: async () => {
+        if (this.token === token) await this.close();
+      },
+    };
   }
 
   async lock(ttlMs: number, signal?: AbortSignal): Promise<void> {
