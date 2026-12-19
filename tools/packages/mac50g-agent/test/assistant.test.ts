@@ -52,6 +52,34 @@ test('维修说明直接查手册并引用来源，不打开计算器', async ()
   assert.ok(!events.some((event) => event.type === 'evidence'));
 });
 
+test('分类阶段的模型输出不显示，手册回答保留流式事件和同一个取消信号', async () => {
+  const deltas: string[] = [];
+  const signal = new AbortController().signal;
+  let round = 0;
+  await runAssistant({
+    intent: '解释 ENTER', signal, options: { timeoutMs: Infinity },
+    provider: {
+      name: 'stream', listModels: async () => [],
+      async complete(request) {
+        assert.equal(request.signal, signal);
+        const text = round++ === 0 ? 'manual' : '说明';
+        request.callbacks?.onReasoningDelta?.('思考' + text);
+        request.callbacks?.onTextDelta?.(text);
+        return { kind: 'final', text };
+      },
+    },
+    lookupManual: async (_, lookupSignal) => {
+      assert.equal(lookupSignal, signal);
+      return { mode: 'keyword', results: [] };
+    },
+    openCalculator: async () => { throw new Error('不应操作计算器'); },
+    onEvent(event) {
+      if (event.type === 'reasoning_delta' || event.type === 'answer_delta') deltas.push(event.text);
+    },
+  });
+  assert.deepEqual(deltas, ['思考说明', '说明']);
+});
+
 test('明确请求计算时先提供 SQLite 步骤，再进入按键流程', async () => {
   const { model, requests } = provider([
     { kind: 'final', text: 'calculator' },

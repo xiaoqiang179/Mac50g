@@ -1,0 +1,82 @@
+import type { AgentEvent } from './events.js';
+import { errorRecord, type ConversationLog } from './conversation-log.js';
+import type { LLMProvider, LLMResponse } from './providers/provider.js';
+
+interface Observers {
+  log?: ConversationLog;
+  onEvent?: (event: AgentEvent) => void;
+}
+
+type ModelRequest = Omit<Parameters<LLMProvider['complete']>[0], 'callbacks'>;
+type Phase = { phase: 'route' | 'manual' } | { phase: 'agent'; iteration: number };
+
+// 只有明确选择计算器才打开设备。异常输出保留在只读手册路径。
+function routeDecision(response: LLMResponse) {
+  if (response.kind === 'final' && response.text.trim().toLowerCase() === 'calculator') return 'calculator';
+  return 'manual';
+}
+
+// 三条模型路径共用日志与流式事件。分类输出只供路由使用，不能显示在回答正文中。
+export async function requestModel(
+  { provider, log, onEvent }: Observers & { provider: LLMProvider },
+  step: Phase, request: ModelRequest,
+) {
+  const { messages, thinking = false } = request;
+  // 执行阶段的提示和工具已经在 agent_setup 中记录，避免按轮重复写入。
+  const setup = step.phase === 'agent' ? {} : { system: request.system, tools: request.tools };
+  log?.write('model_request', { ...step, ...setup, messages, thinking });
+  const startedAt = Date.now();
+  const emit = step.phase === 'route' ? undefined : onEvent;
+  let reasoning = '';
+  let streamedText = '';
+  try {
+    const response = await provider.complete({
+      ...request,
+      callbacks: {
+        onReasoningDelta(text) {
+          reasoning += text;
+          emit?.({ type: 'reasoning_delta', text });
+        },
+        onTextDelta(text) {
+          streamedText += text;
+          emit?.({ type: 'answer_delta', text });
+        },
+      },
+    });
+    const decision = step.phase === 'route' ? routeDecision(response) : undefined;
+    log?.write('model_response', {
+      ...step, response, decision, durationMs: Date.now() - startedAt,
+      ...(reasoning ? { reasoning } : {}),
+      ...(streamedText && step.phase !== 'route' ? { streamedText } : {}),
+    });
+    return { response, streamedText, decision };
+  } catch (cause) {
+    log?.write('model_error', { ...step, error: errorRecord(cause), durationMs: Date.now() - startedAt });
+    throw cause;
+  }
+}
+
+// 相同的工具编号贯穿界面和日志。是否允许重试、忽略或中止由调用点决定。
+export async function observeTool<T>(
+  { log, onEvent }: Observers,
+  step: { phase: 'manual' | 'agent'; iteration?: number },
+  tool: { id: string; name: string; args: Record<string, unknown> },
+  run: () => Promise<T>,
+): Promise<T> {
+  onEvent?.({ type: 'tool_start', ...tool });
+  log?.write('tool_start', { ...step, ...tool });
+  const startedAt = Date.now();
+  function finish(outcome: { result: T } | { error: string }) {
+    log?.write('tool_result', { ...step, ...tool, ...outcome, durationMs: Date.now() - startedAt });
+    onEvent?.({ type: 'tool_result', ...tool, ...outcome });
+  }
+  let result: T;
+  try {
+    result = await run();
+  } catch (cause) {
+    finish({ error: cause instanceof Error ? cause.message : String(cause) });
+    throw cause;
+  }
+  finish({ result });
+  return result;
+}

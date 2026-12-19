@@ -12,7 +12,7 @@ import { DEFAULT_MAX_ITERATIONS, DEFAULT_TIMEOUT_MS, lockTtlMs } from './limits.
 import { readBack } from './verify.js';
 import { errorRecord } from './conversation-log.js';
 import type { MCPToolHandle } from './mcp-client.js';
-import type { LLMResponse } from './providers/provider.js';
+import { observeTool, requestModel } from './run-steps.js';
 
 const runProcess = promisify(execFile);
 
@@ -32,7 +32,6 @@ export interface ManualSearchResult {
 
 type AssistantParams = Omit<AgentParams, 'mcp'> & {
   openCalculator: (signal?: AbortSignal) => Promise<MCPToolHandle>;
-  lookupManual?: (query: string) => Promise<ManualSearchResult>;
 };
 
 function knowledgeBaseDirectory(skillsDirectory?: string): string {
@@ -127,38 +126,10 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     throwIfAborted(signal);
     const history = boundTranscript(params.history);
     const messages = [{ role: 'user' as const, content: routeUserContent(params.intent, history) }];
-    log?.write('model_request', {
-      phase: 'route', system: ROUTE_PROMPT, messages, tools: [], thinking: false,
+    const { decision } = await requestModel(params, { phase: 'route' }, {
+      system: ROUTE_PROMPT, messages, tools: [], thinking: false, signal,
     });
-    const routeStartedAt = Date.now();
-    let routeReasoning = '';
-    let route: LLMResponse;
-    try {
-      route = await params.provider.complete({
-        system: ROUTE_PROMPT,
-        messages,
-        tools: [],
-        thinking: false,
-        callbacks: { onReasoningDelta: (text) => { routeReasoning += text; } },
-        signal,
-      });
-    } catch (error) {
-      log?.write('model_error', {
-        phase: 'route', error: errorRecord(error), durationMs: Date.now() - routeStartedAt,
-      });
-      throw error;
-    }
-    const routeDecision = route.kind === 'final' && route.text.trim().toLowerCase() === 'calculator'
-      ? 'calculator'
-      : 'manual';
-    log?.write('model_response', {
-      phase: 'route',
-      response: route,
-      decision: routeDecision,
-      ...(routeReasoning ? { reasoning: routeReasoning } : {}),
-      durationMs: Date.now() - routeStartedAt,
-    });
-    if (routeDecision === 'calculator') {
+    if (decision === 'calculator') {
       const mcp = await abortable(params.openCalculator(signal), signal);
       calculator = mcp;
       session = new CalculatorSession(mcp);
@@ -183,27 +154,13 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       return result;
     }
 
-    const id = 'manual-search';
-    const name = 'search_hp50g_manual';
-    const args = { query: params.intent };
     throwIfAborted(signal);
     onEvent?.(status('manual', params.language));
-    onEvent?.({ type: 'tool_start', id, name, args });
-    log?.write('tool_start', { phase: 'manual', id, name, args });
-    let result: ManualSearchResult;
-    try {
-      result = await (params.lookupManual
-        ?? ((query, lookupSignal) => searchManual(query, params.options?.skillsDir, false, lookupSignal)))(
-        params.intent, signal,
-      );
-    } catch (cause) {
-      const error = cause instanceof Error ? cause.message : String(cause);
-      log?.write('tool_result', { phase: 'manual', id, name, args, error });
-      onEvent?.({ type: 'tool_result', id, name, args, error });
-      throw cause;
-    }
-    log?.write('tool_result', { phase: 'manual', id, name, args, result });
-    onEvent?.({ type: 'tool_result', id, name, args, result });
+    const result = await observeTool(params, { phase: 'manual' },
+      { id: 'manual-search', name: 'search_hp50g_manual', args: { query: params.intent } },
+      () => params.lookupManual?.(params.intent, signal)
+        ?? searchManual(params.intent, params.options?.skillsDir, false, signal),
+    );
 
     const manualPrompt = [MANUAL_PROMPT, answerLanguage(params.language)].join('\n');
     const manualMessages = [
@@ -213,47 +170,8 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
         content: `${params.intent}\n\n手册检索结果\n${JSON.stringify(result.results)}`,
       },
     ];
-    log?.write('model_request', {
-      phase: 'manual',
-      system: manualPrompt,
-      messages: manualMessages,
-      tools: [],
-      thinking: params.options?.thinking ?? false,
-    });
-    const answerStartedAt = Date.now();
-    let reasoning = '';
-    let streamedText = '';
-    let answer: LLMResponse;
-    try {
-      answer = await params.provider.complete({
-        system: manualPrompt,
-        messages: manualMessages,
-        tools: [],
-        thinking: params.options?.thinking,
-        callbacks: {
-          onReasoningDelta: (text) => {
-            reasoning += text;
-            onEvent?.({ type: 'reasoning_delta', text });
-          },
-          onTextDelta: (text) => {
-            streamedText += text;
-            onEvent?.({ type: 'answer_delta', text });
-          },
-        },
-        signal,
-      });
-    } catch (error) {
-      log?.write('model_error', {
-        phase: 'manual', error: errorRecord(error), durationMs: Date.now() - answerStartedAt,
-      });
-      throw error;
-    }
-    log?.write('model_response', {
-      phase: 'manual',
-      response: answer,
-      ...(reasoning ? { reasoning } : {}),
-      ...(streamedText ? { streamedText } : {}),
-      durationMs: Date.now() - answerStartedAt,
+    const { response: answer } = await requestModel(params, { phase: 'manual' }, {
+      system: manualPrompt, messages: manualMessages, tools: [], thinking: params.options?.thinking, signal,
     });
     if (answer.kind !== 'final') throw new Error('模型未生成手册答复');
     const assistantResult: AgentResult = {

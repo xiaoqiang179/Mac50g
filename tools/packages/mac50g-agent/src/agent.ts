@@ -2,16 +2,17 @@ import { status, type Language } from './language.js'
 import { abortable, isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from './abort.js'
 import type { ManualSearchResult } from './assistant.js'
 import { displayLayout, prepareCalculator, type PreparedCalculatorState } from './calculator-state.js'
-import { errorRecord, type ConversationLog } from './conversation-log.js'
+import type { ConversationLog } from './conversation-log.js'
 import type { MCPToolHandle } from './mcp-client.js'
 import type { AgentEvent } from './events.js'
 import type {
   ContentPart,
   ConversationMessage,
   LLMProvider,
-  LLMResponse,
+  ToolCall,
 } from './providers/provider.js'
 import { AuthorizationDenied } from './authorization.js'
+import { observeTool, requestModel } from './run-steps.js'
 import { createToolExecutor } from './tool-executor.js'
 import { buildSystemPrompt } from './system-prompt.js'
 import { readBack } from './verify.js'
@@ -77,10 +78,7 @@ export function readDisplayContent(result: unknown): ContentPart[] {
   return parts.length ? parts : [{ type: 'text', text: stringify(result) }];
 }
 
-// LLM 工具循环 + 读回验证回环：启动即取工具表与键名注入系统提示，逐轮执行
-// 模型产出的工具调用，读回屏幕/栈结果，最终返回答案与可验证证据。可选 onEvent
-// 回调把进度（状态、工具调用、思考增量、答复增量、读回证据）逐步发布给网页 SSE
-// 前端，实现实时思考过程与答复的流式展示。
+// 对外只暴露一次任务。停止时保留本轮的按键记录。
 export async function runAgent(params: AgentParams): Promise<AgentResult> {
   const progress = { keys: [] as string[] };
   try {
@@ -102,289 +100,137 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
   }
 }
 
-async function runAgentLoop(
-  params: AgentParams,
-  progress: { keys: string[] },
-): Promise<AgentResult> {
-  const onEvent = params.onEvent;
-  const log = params.log;
-  const signal = params.signal;
-  const options = {
-    maxIterations: params.options?.maxIterations ?? Number.POSITIVE_INFINITY,
-    settleMs: params.options?.settleMs ?? 400,
-    thinking: params.options?.thinking ?? false,
-    vision: params.options?.vision ?? false,
-    autoPrepare: params.options?.autoPrepare ?? false,
-    verificationRetries: params.options?.verificationRetries ?? 2,
-  };
-
-  onEvent?.(status('connecting', params.language));
-  const tools = await abortable(params.mcp.listTools(signal), signal);
-  const executor = createToolExecutor(tools, {
-    mcp: params.mcp, vision: options.vision, lookupManual: params.lookupManual,
-    keys: progress.keys, settleMs: options.settleMs, signal,
-  });
-  const llmTools = executor.tools;
-  throwIfAborted(signal);
-  const capabilities = await params.mcp.callTool('get_capabilities', {}, signal);
-  const system = buildSystemPrompt(capabilities, llmTools, options.vision, params.language);
-
-  let preparedState: PreparedCalculatorState | undefined;
-  if (options.autoPrepare) {
-    onEvent?.(status('reading', params.language));
-    const id = 'prepare-calculator';
-    const name = 'prepare_calculator';
-    const args = {};
-    onEvent?.({ type: 'tool_start', id, name, args });
-    log?.write('tool_start', { phase: 'agent', id, name, args });
-    try {
-      preparedState = await prepareCalculator(params.mcp, signal);
-      log?.write('tool_result', { phase: 'agent', id, name, args, result: preparedState });
-      onEvent?.({ type: 'tool_result', id, name, args, result: preparedState });
-    } catch (cause) {
-      const error = cause instanceof Error ? cause.message : String(cause);
-      log?.write('tool_result', { phase: 'agent', id, name, args, error });
-      onEvent?.({ type: 'tool_result', id, name, args, error });
-      throw cause;
-    }
-  }
-
-  const messages: ConversationMessage[] = [
-    ...transcriptMessages(boundTranscript(params.history)),
-    { role: 'user', content: params.intent },
-  ];
-  const keys = progress.keys;
-  let toolCallCount = 0;
-  let verificationRetries = 0;
-  let denial: AuthorizationDenied | undefined;
-  if (params.lookupManual) {
-    const id = 'operation-manual-search';
-    const name = 'search_hp50g_manual';
-    const args = { query: params.intent };
-    toolCallCount += 1;
-    onEvent?.({ type: 'tool_start', id, name, args });
-    log?.write('tool_start', { phase: 'agent', id, name, args });
-    try {
-      throwIfAborted(signal);
-      const result = await params.lookupManual(params.intent, signal);
-      log?.write('tool_result', { phase: 'agent', id, name, args, result });
-      onEvent?.({ type: 'tool_result', id, name, args, result });
-      if (result.results.length) {
-        appendToLatestUser(messages, `SQLite 操作手册片段\n${stringify(result.results)}`);
-      }
-    } catch (cause) {
-      if (signal?.aborted || isAbortError(cause)) throw cause;
-      const error = cause instanceof Error ? cause.message : String(cause);
-      log?.write('tool_result', { phase: 'agent', id, name, args, error });
-      onEvent?.({ type: 'tool_result', id, name, args, error });
-    }
-  }
-  if (preparedState) {
-    appendToLatestUser(
-      messages,
-      `任务开始前的计算器状态（prepare_calculator 已自动执行）\n${stringify(preparedState)}`,
-    );
-  }
-
-  log?.write('agent_setup', {
-    system,
-    tools: llmTools,
-    messages,
-    capabilities,
-    options: {
-      maxIterations: Number.isFinite(options.maxIterations) ? options.maxIterations : 'unlimited',
-      settleMs: options.settleMs,
-      thinking: options.thinking,
-      vision: options.vision,
-      autoPrepare: options.autoPrepare,
-    },
-  });
-
-  for (let iteration = 0; ; iteration++) {
-    throwIfAborted(signal);
-    if (Number.isFinite(options.maxIterations) && iteration >= options.maxIterations) {
-      const listed = keys.join(" ") || "无";
-      throw new RunStopped(
-        `超过最大迭代次数（${options.maxIterations}）。已执行按键：${listed}`,
-        "iterations",
-        keys,
-      );
-    }
-    onEvent?.(status('thinking', params.language));
-    log?.write('model_request', {
-      phase: 'agent',
-      iteration,
-      messages,
-      thinking: options.thinking,
-    });
-    const modelStartedAt = Date.now();
-    let reasoning = '';
-    let streamedText = '';
-    let response: LLMResponse;
-    try {
-      response = await params.provider.complete({
-        system,
-        messages,
-        tools: llmTools,
-        thinking: options.thinking,
-        signal,
-        callbacks: {
-          onReasoningDelta: (text) => {
-            reasoning += text;
-            onEvent?.({ type: 'reasoning_delta', text });
-          },
-          onTextDelta: (text) => {
-            streamedText += text;
-            onEvent?.({ type: 'answer_delta', text });
-          },
-        },
-      });
-    } catch (error) {
-      log?.write('model_error', {
-        phase: 'agent',
-        iteration,
-        error: errorRecord(error),
-        durationMs: Date.now() - modelStartedAt,
-      });
-      throw error;
-    }
-    log?.write('model_response', {
-      phase: 'agent',
-      iteration,
-      response,
-      ...(reasoning ? { reasoning } : {}),
-      ...(streamedText ? { streamedText } : {}),
-      durationMs: Date.now() - modelStartedAt,
-    });
-
-    if (response.kind === 'final') {
-      onEvent?.(status('verifying', params.language));
-      const evidence = await readBack(params.mcp, options.settleMs, onEvent, signal);
-      const verdict = assessConsistency(response.text, evidence);
-      // 拒绝后即使旧栈值恰好出现在答复中，也不显示成功或自动要求模型再发键。
-      if (denial) {
-        verdict.verified = false;
-        verdict.mismatch = false;
-        verdict.reason = denial.message;
-      }
-      const iterationRoom = !Number.isFinite(options.maxIterations)
-        || iteration + 1 < options.maxIterations;
-      if (verdict.mismatch
-        && verificationRetries < options.verificationRetries && iterationRoom) {
-        verificationRetries += 1;
-        onEvent?.({ type: 'answer_reset' });
-        messages.push({
-          role: 'assistant',
-          content: response.text,
-          toolCalls: [],
-          ...(response.replay ? { replay: response.replay } : {}),
-        });
-        messages.push({
-          role: 'user',
-          content: [
-            '计算器读回与你的答复不一致，不能标为已验证。',
-            `屏幕：${evidence.displayText ?? '（无）'}`,
-            `栈：${evidence.stack?.formula ?? evidence.stack?.text ?? '（无）'}`,
-            verdict.reason,
-            '请继续用按键修正，不要心算。修正后只报告读回值。',
-          ].join('\n'),
-        });
-        continue;
-      }
-      onEvent?.({
-        type: 'evidence',
-        displayText: evidence.displayText,
-        stack: evidence.stack,
-        verified: verdict.verified,
-        readBack: verdict.readBack,
-        mismatch: verdict.mismatch,
-        reason: verdict.reason,
-      });
-      log?.write('evidence', {
-        displayText: evidence.displayText,
-        stack: evidence.stack,
-        verified: verdict.verified,
-        readBack: verdict.readBack,
-        mismatch: verdict.mismatch,
-        reason: verdict.reason,
-      });
-      return {
-        answer: response.text,
-        keys,
-        displayText: evidence.displayText,
-        stack: evidence.stack,
-        verified: verdict.verified,
-        readBack: verdict.readBack,
-        mismatch: verdict.mismatch,
-        toolCallCount,
-      };
-    }
-
-    messages.push({
-      role: 'assistant',
-      content: streamedText,
-      toolCalls: response.calls,
-      ...(response.replay ? { replay: response.replay } : {}),
-    });
-    for (const call of response.calls) {
-      toolCallCount += 1;
-      onEvent?.({ type: 'tool_start', id: call.id, name: call.name, args: call.arguments });
-      log?.write('tool_start', {
-        phase: 'agent',
-        iteration,
-        id: call.id,
-        name: call.name,
-        args: call.arguments,
-      });
-      const toolStartedAt = Date.now();
-      // 单次工具调用失败不应中断整轮：把错误作为 tool_result 回喂给模型，让它
-      // 在下一轮据错误纠正参数（例如模型给 read_display_text 误传了 level）。
-      let result: unknown;
-      let error: string | undefined;
-      try {
-        result = await executor.execute(call);
-      } catch (err) {
-        if (signal?.aborted || isAbortError(err)) throw err;
-        if (err instanceof AuthorizationDenied) denial = err;
-        error = err instanceof Error ? err.message : String(err);
-      }
-      log?.write('tool_result', {
-        phase: 'agent',
-        iteration,
-        id: call.id,
-        name: call.name,
-        args: call.arguments,
-        ...(error ? { error } : { result }),
-        durationMs: Date.now() - toolStartedAt,
-      });
-      onEvent?.({ type: 'tool_result', id: call.id, name: call.name, args: call.arguments, result, error });
-      const content: string | ContentPart[] = error
-        ? `工具调用失败：${error}`
-        : call.name === 'read_display' && options.vision
-          ? readDisplayContent(result)
-          : stringify(result);
-      messages.push({
-        role: 'tool_result',
-        toolCallId: call.id,
-        name: call.name,
-        content,
-      });
-    }
-  }
+interface Progress {
+  keys: string[];
+  denial?: AuthorizationDenied;
 }
 
-function appendToLatestUser(messages: ConversationMessage[], extra: string): void {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message?.role !== 'user') continue;
-    messages[index] = { role: 'user', content: `${message.content}\n\n${extra}` };
-    return;
+async function runAgentLoop(params: AgentParams, progress: Progress): Promise<AgentResult> {
+  const { signal, log, onEvent, language } = params;
+  const {
+    maxIterations = Infinity, settleMs = 400, verificationRetries = 2,
+    thinking = false, vision = false, autoPrepare = false,
+  } = params.options ?? {};
+
+  onEvent?.(status('connecting', language));
+  const hostTools = await abortable(params.mcp.listTools(signal), signal);
+  const { tools, execute } = createToolExecutor(hostTools, {
+    mcp: params.mcp, vision, lookupManual: params.lookupManual, keys: progress.keys, settleMs, signal,
+  });
+  throwIfAborted(signal);
+  const capabilities = await params.mcp.callTool('get_capabilities', {}, signal);
+  const system = buildSystemPrompt(capabilities, tools, vision, language);
+  const messages = await initialMessages(params, autoPrepare);
+  log?.write('agent_setup', {
+    system, tools, messages, capabilities,
+    options: { maxIterations: Number.isFinite(maxIterations) ? maxIterations : 'unlimited',
+      settleMs, thinking, vision, autoPrepare },
+  });
+
+  // 沿用原统计口径：初始手册查询计一次，自动准备与最终读回不计入模型工具调用。
+  let toolCallCount = params.lookupManual ? 1 : 0;
+  let retries = 0;
+  for (let iteration = 0; iteration < maxIterations; iteration++) {
+    throwIfAborted(signal);
+    onEvent?.(status('thinking', language));
+    const step = { phase: 'agent' as const, iteration };
+    const { response, streamedText } = await requestModel(params, step, {
+      system, messages, tools, thinking, signal,
+    });
+
+    if (response.kind === 'tool_calls') {
+      messages.push({ role: 'assistant', content: streamedText, toolCalls: response.calls, replay: response.replay });
+      // 同一台计算器上的后一个工具可能依赖前一个工具改变的状态。
+      for (const call of response.calls) {
+        toolCallCount++;
+        messages.push(await runTool(params, step, call, execute, progress));
+      }
+      continue;
+    }
+
+    onEvent?.(status('verifying', language));
+    const evidence = await readBack(params.mcp, settleMs, onEvent, signal);
+    const verdict = assessConsistency(response.text, evidence);
+    if (progress.denial) {
+      // 拒绝后即使旧栈值恰好出现在答复中，也不显示成功或要求模型再发键。
+      verdict.verified = false;
+      verdict.mismatch = false;
+      verdict.reason = progress.denial.message;
+    }
+    if (verdict.mismatch && retries < verificationRetries && iteration + 1 < maxIterations) {
+      retries++;
+      onEvent?.({ type: 'answer_reset' });
+      messages.push({ role: 'assistant', content: response.text, toolCalls: [], replay: response.replay });
+      messages.push({ role: 'user', content: [
+        '计算器读回与你的答复不一致，不能标为已验证。',
+        `屏幕：${evidence.displayText ?? '（无）'}`,
+        `栈：${evidence.stack?.formula ?? evidence.stack?.text ?? '（无）'}`,
+        verdict.reason, '请继续用按键修正，不要心算。修正后只报告读回值。',
+      ].join('\n') });
+      continue;
+    }
+
+    const report = { ...evidence, ...verdict };
+    onEvent?.({ type: 'evidence', ...report });
+    log?.write('evidence', report);
+    const { verified, readBack: observed, mismatch } = verdict;
+    return { answer: response.text, keys: progress.keys, ...evidence,
+      verified, readBack: observed, mismatch, toolCallCount };
+  }
+
+  throwIfAborted(signal);
+  throw new RunStopped(
+    `超过最大迭代次数（${maxIterations}）。已执行按键：${progress.keys.join(' ') || '无'}`,
+    'iterations', progress.keys,
+  );
+}
+
+// 原始请求始终排在材料之前。手册检索失败可继续，初始设备读回失败则中止。
+async function initialMessages(params: AgentParams, autoPrepare: boolean): Promise<ConversationMessage[]> {
+  const { mcp, signal, lookupManual, intent } = params;
+  const context = [intent];
+  let prepared: PreparedCalculatorState | undefined;
+  if (autoPrepare) {
+    params.onEvent?.(status('reading', params.language));
+    prepared = await observeTool(params, { phase: 'agent' },
+      { id: 'prepare-calculator', name: 'prepare_calculator', args: {} },
+      () => prepareCalculator(mcp, signal),
+    );
+  }
+  if (lookupManual) {
+    throwIfAborted(signal);
+    try {
+      const manual = await observeTool(params, { phase: 'agent' },
+        { id: 'operation-manual-search', name: 'search_hp50g_manual', args: { query: intent } },
+        () => lookupManual(intent, signal),
+      );
+      if (manual.results.length) context.push(`SQLite 操作手册片段\n${stringify(manual.results)}`);
+    } catch (error) {
+      if (signal?.aborted || isAbortError(error)) throw error;
+    }
+  }
+  if (prepared) context.push(`任务开始前的计算器状态（prepare_calculator 已自动执行）\n${stringify(prepared)}`);
+  return [...transcriptMessages(boundTranscript(params.history)), { role: 'user', content: context.join('\n\n') }];
+}
+
+async function runTool(
+  params: AgentParams, step: { phase: 'agent'; iteration: number }, call: ToolCall,
+  execute: (call: ToolCall) => Promise<unknown>, progress: Progress,
+): Promise<ConversationMessage> {
+  const { id, name, arguments: args } = call;
+  const reply = { role: 'tool_result' as const, toolCallId: id, name };
+  try {
+    const result = await observeTool(params, step, { id, name, args }, () => execute(call));
+    const content = name === 'read_display' && params.options?.vision
+      ? readDisplayContent(result) : stringify(result);
+    return { ...reply, content };
+  } catch (error) {
+    if (params.signal?.aborted || isAbortError(error)) throw error;
+    if (error instanceof AuthorizationDenied) progress.denial = error;
+    return { ...reply, content: `工具调用失败：${error instanceof Error ? error.message : String(error)}` };
   }
 }
 
 function stringify(value: unknown): string {
-  if (typeof value === 'string') {
-    return value;
-  }
-  return JSON.stringify(value);
+  return typeof value === 'string' ? value : JSON.stringify(value);
 }
