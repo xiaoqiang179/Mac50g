@@ -8888,3 +8888,11 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   和 codegraph sync . 已执行。模型均为模拟响应。
 - 尚无绑定现场的独立二次确认，识别出的清栈请求均拒绝，用户可手动清栈。
   上述测试不覆盖任意程序、所有菜单和变量操作，也未验证批准后执行。A1 仍在进行。
+
+## 2026-12-20 — 记录 0302 — 保留模型流错误的可读消息
+
+- providers/sdk.ts 将供应商流中返回的普通错误对象转换为 Error，只提取消息，
+  避免网页出现 [object Object]。保留已有的 Error、取消和超时信号。
+- sdk.test.ts 新增模拟 OpenAI 与 Claude 事件流中断回归，检查消息及没有附带的
+  请求对象或控制台输出。8 项协议测试和 Agent 类型检查通过，已同步 CodeGraph。
+  未调用外部模型。

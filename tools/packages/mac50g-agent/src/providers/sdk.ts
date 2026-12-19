@@ -34,6 +34,14 @@ function declarations(tools: MCPToolInfo[]): ToolSet {
 }
 
 const argumentsObject = z.record(z.string(), z.unknown());
+const providerFailure = z.object({ message: z.string().trim().min(1) });
+
+function streamError(error: unknown): Error {
+  if (error instanceof Error) return error;
+  // 流中错误可能是普通对象。仅提取消息，不将请求参数或完整对象带入日志。
+  const parsed = providerFailure.safeParse(typeof error === 'string' ? { message: error } : error);
+  return new Error(parsed.success ? parsed.data.message : '模型响应流发生错误');
+}
 
 export async function streamCompletion(
   model: LanguageModel, name: ProviderName, request: Request,
@@ -51,7 +59,7 @@ export async function streamCompletion(
   });
 
   for await (const part of result.fullStream) {
-    if (part.type === 'error') throw part.error;
+    if (part.type === 'error') throw streamError(part.error);
     if (part.type === 'abort') throwIfAborted(request.signal);
     if (part.type === 'reasoning-delta') request.callbacks?.onReasoningDelta?.(part.text);
     if (part.type === 'text-delta') request.callbacks?.onTextDelta?.(part.text);

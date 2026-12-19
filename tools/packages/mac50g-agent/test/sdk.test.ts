@@ -162,6 +162,26 @@ test("输出被截断时拒绝返回残缺结果", async () => {
   await assert.rejects(fixture("claude", partial).provider.complete(prompt), /截断/);
 });
 
+test("流中断时只返回供应商的错误消息，不打印或携带原始请求", async t => {
+  const printed = t.mock.method(console, "error", () => {});
+  const error = { type: "overloaded_error", message: "服务繁忙", param: { apiKey: "test-key" } };
+  const openai = sse([{ choices: [{ delta: { content: "正在读取" } }] }, { error }]);
+  const anthropic = sse([
+    { type: "message_start", message: { id: "m1", role: "assistant", usage: { input_tokens: 2 } } },
+    { type: "error", error },
+  ]);
+  for (const { provider } of [fixture("openai", openai), fixture("claude", anthropic)]) {
+    await assert.rejects(provider.complete(prompt), cause => {
+      assert.ok(cause instanceof Error);
+      assert.equal(cause.message, "服务繁忙");
+      assert.equal(cause.cause, undefined);
+      assert.doesNotMatch(JSON.stringify(cause), /test-key/);
+      return true;
+    });
+  }
+  assert.equal(printed.mock.callCount(), 0);
+});
+
 test("取消信号传至正在进行的模型请求", async () => {
   const controller = new AbortController();
   const provider = createProvider("openai", {
