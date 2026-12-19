@@ -11,10 +11,10 @@
 
 | 事项 | 当前能力与验收证据 |
 | --- | --- |
-| A1 | [公共授权](../tools/packages/mac50g-agent/src/authorization.ts)检查高层工具、原始按键、变量名、模式和打印范围。[清栈确认](../tools/evals/clear.smoke.mjs)已接入网页及 CLI。删除变量、重置内存仍拒绝，尚无这两类动作的批准流程 |
+| A1 | [公共授权](../tools/packages/mac50g-agent/src/authorization.ts)检查高层工具、原始按键、变量名、模式和打印范围。[清栈确认](../tools/evals/clear.smoke.mjs)已接入网页及 CLI。MCP 缺少无副作用读取目标变量和完整待重置内存的接口。删除变量、重置内存仍拒绝，尚无这两类动作的批准流程 |
 | A2–A3、A5 | [宿主测试](../Tests/Mac50gAppTests/CalculatorControlServiceTests.swift)覆盖会话归属、断连、迟到写入和 AppKit 键鼠。隐藏窗口注入前台与 ROM 就绪条件。[稳定读回](../tools/packages/mac50g-agent/test/stable-readback.test.ts)核对队列、CPU、相邻读回、焦点和可见性。尚未实点网页停止按钮走完整链路 |
-| A4 | [原式](../tools/packages/mac50g-agent/test/limit-expression.test.ts)、[本轮证据](../tools/packages/mac50g-agent/test/task-verification.test.ts)、[计划完整性](../tools/packages/mac50g-agent/test/plan-completion.test.ts)、[最终声明](../tools/packages/mac50g-agent/test/verification.test.ts)分别验收。绘图当前有窗口字段检查，任意曲线、声音与无法解码的对象不承诺完整验证 |
-| A6、A8 | [能力目录](../tools/packages/mac50g-agent/src/planning/catalog.ts)有 11 项审定技能和命令，另保留 L3 探索。[规划测试](../tools/packages/mac50g-agent/test/planning.test.ts)覆盖提槽、参数来源与跨层拒绝，[设备联调](../tools/evals/plan.smoke.mjs)核对矩阵、金融字段与单份纸带 |
+| A4 | [原式](../tools/packages/mac50g-agent/test/limit-expression.test.ts)、[本轮证据](../tools/packages/mac50g-agent/test/task-verification.test.ts)、[计划完整性](../tools/packages/mac50g-agent/test/plan-completion.test.ts)、[最终声明](../tools/packages/mac50g-agent/test/verification.test.ts)分别验收。[绘图](../tools/packages/mac50g-agent/test/plot.test.ts)覆盖 X² 和 SIN(X) 两个实测窗口，另核对单份 PR1 纸带。缺少音频回传时仅报告 BEEP 键序的接收情况 |
+| A6、A8 | [能力目录](../tools/packages/mac50g-agent/src/planning/catalog.ts)有 12 项审定技能和命令，另保留 L3 探索。[规划测试](../tools/packages/mac50g-agent/test/planning.test.ts)覆盖提槽、参数来源与跨层拒绝，[设备联调](../tools/evals/plan.smoke.mjs)核对矩阵、金融字段、两条曲线与单份纸带 |
 | A7、A9 | [上下文测试](../tools/packages/mac50g-agent/test/context.test.ts)与[会话检查点](../tools/packages/mac50g-agent/test/checkpoint.test.ts)覆盖压缩、复盘和未知写入。`df8fdb3` 支持同一对话内核实矩阵后续算一个剩余命令。不恢复已退出进程，不自动重放打印和写变量 |
 | A10、B3 | [实测记录](AI_AGENT_EVALUATION.md)有 Flash 四题配对、矩阵七配置及费用。只获准使用 DeepSeek Flash，未做跨模型对比或启用动态路由。长任务和留出集尚无总体结论 |
 | T1–T4 | [RPN 乘法首课](../tools/packages/mac50g-agent/test/tutor.test.ts)与[隔离跟练](../tools/evals/tutor.smoke.mjs)通过。学员由脚本模拟，真人效果尚未评估，其他主题可用手册答疑 |
@@ -86,7 +86,7 @@ Vercel AI SDK 只负责模型交互，本地程序保留执行权。以下设计
 - [x] **A3 统一稳定读回。** 按键和最终验证共用队列排空、CPU 空闲与超时判定。
   忙碌时返回等待中，读回失败时先核对状态。用长时间运算、慢绘图和响应丢失验证
   不读取临时栈、不盲目重发。
-- [ ] **A4 按任务验证。** 由本地确定性程序检查原题与本轮执行的一致性。先用极限
+- [x] **A4 按任务验证。** 由本地确定性程序检查原题与本轮执行的一致性。先用极限
   案例实现以下检查，再由 A6、A8 扩展到更多任务。验证范围限于执行和结果来源，
   ROM 数学算法的正确性另行评测。
   - [x] **A4.1 原题。** 独立核对原文、操作、表达式与参数来源。重规划时保留原题和约束。
@@ -94,7 +94,7 @@ Vercel AI SDK 只负责模型交互，本地程序保留执行权。以下设计
     数值区分精确和近似，分数、代数式和矩阵按结构核对。
   - [x] **A4.3 执行。** 核对实际命令、选中项、执行前后状态、错误及允许的副作用。
     发送按键或工具返回成功都不足以证明计算完成。
-  - [ ] **A4.4 结果归属。** 将本轮动作与稳定读回关联，排除旧栈顶和临时值。绘图核对
+  - [x] **A4.4 结果归属。** 将本轮动作与稳定读回关联，排除旧栈顶和临时值。绘图核对
     LCD，打印核对新增纸带。缺少音频证据时只报告发声命令的执行情况。
   - [x] **A4.5 展示。** 程序直接呈现读回结果。将模型的最终声明与解释分开，
     只用对应证据核对最终声明，不能靠答复全文中出现过某个数字判定通过。

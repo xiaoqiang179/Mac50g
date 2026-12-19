@@ -9151,3 +9151,9 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 
 - task-verification.ts 根据宿主回执识别完整 BEEP 键序。agent.ts 与 execution.ts 对发声请求直接展示本地证据，避免先输出未经核实的模型听感描述。
 - task-verification.test.ts 共 5 项通过，包含无实际输入和确有命令回执的对照。宿主没有音频读回，无法据此确认声音或旋律。
+
+## 2026-12-20 — 记录 0351 — 阶段 5 记录非数值结果的验收边界
+
+- 同步 AI_AGENT_ARCHITECTURE、AI_AGENT_EVALUATION、AI_AGENT_ROADMAP 及评测 README。列明绘图区间、纸带份数和声音证据，区分两批共 14 个联调场景与 Flash 付费实验。
+- 最终工具工作区类型检查与构建通过，214 个包测试和 54 个评测测试通过。严格离线回放 34 项无失败，九份文档的相对链接检查通过。
+- 缺少目标变量与待重置内存的完整只读核验接口，暂不开放删除和重置的批准执行。人工跟练和多模型对照没有实测结论。

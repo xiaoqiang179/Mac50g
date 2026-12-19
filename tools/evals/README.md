@@ -53,7 +53,7 @@ pnpm --dir tools eval:smoke
 pnpm --dir tools eval:all
 ```
 
-在 macOS 上，`eval:smoke` 先编译 Swift 测试、MCP 和 Agent。用脚本模拟模型请求，从 `runAssistant` 经 MCP 调用真实宿主。共 12 个场景，包括[基础操作与复盘](agent.smoke.mjs)、[独立授权](clear.smoke.mjs)、[矩阵、金融、丢包、跨轮恢复与打印](plan.smoke.mjs)和[导师跟练](tutor.smoke.mjs)。每题新建独立进程和临时套接字，结束即释放，不需启动日常应用。用于编译的首次 `swift test` 跳过服务测试属正常，随后每题才会显式启用。串行运行，避免与其他 SwiftPM 命令争用构建目录。端到端测试在临时目录生成并清理证据。若另有已预编译的 Swift 测试目录，直接运行联调脚本时可用 `MAC50G_EVAL_SCRATCH_PATH` 指定以隔离构建锁。
+在 macOS 上，`eval:smoke` 先编译 Swift 测试、MCP 和 Agent。用脚本模拟模型请求，从 `runAssistant` 经 MCP 调用真实宿主。共 14 个场景，包括[基础操作与复盘](agent.smoke.mjs)、[独立授权](clear.smoke.mjs)、[矩阵、金融、丢包、跨轮恢复、打印与绘图](plan.smoke.mjs)和[导师跟练](tutor.smoke.mjs)。每题新建独立进程和临时套接字，结束即释放，不需启动日常应用。用于编译的首次 `swift test` 跳过服务测试属正常，随后每题才会显式启用。串行运行，避免与其他 SwiftPM 命令争用构建目录。端到端测试在临时目录生成并清理证据。若另有已预编译的 Swift 测试目录，直接运行联调脚本时可用 `MAC50G_EVAL_SCRATCH_PATH` 指定以隔离构建锁。
 
 `eval:all` 顺序执行日常评测、全量 ROM 回放和上述联调。不会调用外部模型，也不包含耗时较长的逐键删除实验。
 
