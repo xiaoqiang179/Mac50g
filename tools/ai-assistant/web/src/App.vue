@@ -227,6 +227,7 @@ function handleEvent(assistantId: string, event: StreamEvent): void {
       break
     case 'evidence':
       msg.evidence = {
+        status: event.status,
         displayText: event.displayText,
         stack: event.stack,
         verified: event.verified,
@@ -256,6 +257,7 @@ function handleEvent(assistantId: string, event: StreamEvent): void {
         applyActivityEvent(msg.activity, { type: 'answer_delta', text: event.result.answer })
       msg.text = msg.text || event.result.answer
       msg.evidence = {
+        status: event.result.status,
         displayText: event.result.displayText,
         stack: event.result.stack,
         verified: event.result.verified,
@@ -469,6 +471,9 @@ void initializeSettings()
                 <div v-else-if="msg.evidence.readBack && msg.evidence.mismatch" class="font-medium text-amber-700">
                   {{ t('mismatch') }}
                 </div>
+                <div v-else-if="msg.evidence.status === 'pending'" class="text-muted-foreground">{{ t('waitingForDevice') }}</div>
+                <div v-else-if="msg.evidence.status === 'failed'" class="text-destructive">{{ t('executionFailed') }}</div>
+                <div v-else-if="msg.evidence.status === 'insufficient'" class="text-muted-foreground">{{ t('insufficientEvidence') }}</div>
                 <div v-else-if="msg.evidence.readBack" class="text-muted-foreground">{{ t('unchecked') }}</div>
                 <div v-else class="text-muted-foreground">{{ t('unavailable') }}</div>
                 <div v-if="msg.evidence.displayText" class="text-muted-foreground">{{ t('display', msg.evidence.displayText) }}</div>

@@ -30,7 +30,10 @@ export interface ToolCallRecord {
   status: ToolStatus
 }
 
+export type TaskStatus = 'verified' | 'readback' | 'insufficient' | 'mismatch' | 'pending' | 'failed'
+
 export interface Evidence {
+  status?: TaskStatus
   displayText?: string
   stack?: { objectType?: string; text?: string; formula?: string }
   verified: boolean
@@ -60,8 +63,8 @@ export type StreamEvent =
   | { type: 'tool_result'; id: string; name: string; args: Record<string, unknown>; result?: unknown; error?: string }
   | { type: 'reasoning_delta'; text: string }
   | { type: 'answer_delta'; text: string }
-  | { type: 'evidence'; displayText?: string; stack?: { objectType?: string; text?: string; formula?: string }; verified: boolean; readBack?: boolean; mismatch?: boolean }
-  | { type: 'done'; result: { answer: string; keys: string[]; displayText?: string; stack?: { objectType?: string; text?: string; formula?: string }; verified: boolean; readBack?: boolean; mismatch?: boolean; toolCallCount: number } }
+  | { type: 'evidence'; status?: TaskStatus; displayText?: string; stack?: { objectType?: string; text?: string; formula?: string }; verified: boolean; readBack?: boolean; mismatch?: boolean }
+  | { type: 'done'; result: { status?: TaskStatus; answer: string; keys: string[]; displayText?: string; stack?: { objectType?: string; text?: string; formula?: string }; verified: boolean; readBack?: boolean; mismatch?: boolean; toolCallCount: number } }
   | ({ type: 'error' } & Feedback)
   | ({ type: 'cancelled'; displayText?: string; stack?: { objectType?: string; text?: string; formula?: string } } & Feedback)
   | { type: 'answer_reset' }

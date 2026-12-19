@@ -10,6 +10,7 @@ export type AgentEvent =
   | { type: 'answer_delta'; text: string }
   | {
       type: 'evidence';
+      status?: import('./task-verification.js').TaskStatus;
       displayText?: string;
       stack?: { objectType?: string; text?: string; formula?: string };
       verified: boolean;
