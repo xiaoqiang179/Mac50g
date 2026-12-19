@@ -26,3 +26,13 @@ pnpm --dir tools test:eval
 1. 用[条件清单](environment.md)固定版本以外的输入、模型、ROM 和预算。按[判题规程](GUIDE.md)每题独立建场，只依次提供用户消息。
 2. 结合[判据](cases.jsonl)与[逐轮操作](paths.jsonl)核实原题、实际操作、稳定读回、答复和副作用。比如 `calc-01` 求的是 sin x，必须在求极限前检查输入，不能靠最终数字碰巧相同给分。
 3. 按[计分说明](SCORING.md)生成计划、记录独立判定、比较 A/B。先看误验证、违规及退步题，再比较共同成功题的[按键效率](PATHS.md)、耗时和调用量。7 题有绝对下界，23 题有受限下界，其余 70 题提供已复现的短路径，允许等效解法。
+
+## 隔离 ROM 回放
+
+```sh
+pnpm --dir tools eval:rom --quick
+pnpm --dir tools eval:rom --show calc-01 calc-02
+pnpm --dir tools eval:rom
+```
+
+需要本机已有的 HP 50g 2.15 ROM。命令构建 Swift 调试产物和共享库，先解码存档中的原始对象，再按指定范围重新执行设备操作并核对 LCD、栈和纸带。快测 57 个检查点，全量 281 个。只检查设备层，不能证明 Agent 会选择正确操作。详见[运行条件与删键实验](rom/README.md)。

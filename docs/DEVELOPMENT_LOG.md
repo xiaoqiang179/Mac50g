@@ -8801,3 +8801,14 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   按键效率。未评审不能计分，未测或缺少执行轨迹时不补造相应成绩。
 - dataset.test.mjs、score.test.mjs 共 9 项通过。实测 mixed 初始化 20 条，未运行时
   无总体成功率。codegraph sync . 已执行。尚无真实模型成绩，下一步接入隔离设备回放。
+
+## 2026-12-20 — 记录 0295 — 阶段 5 接入隔离 ROM 按键回放
+
+- tools/package.json 增加 eval:rom，tools/evals/README.md、PATHS.md 和 rom/README.md
+  说明构建、基准和删键复验。rom/probe.c 与 replay.py 通过 C ABI 每题独立冷启动，
+  从 HP50gKey 提取矩阵映射，分段双读，逐一核对 frames.jsonl 和 deletions.jsonl。
+  只提交断言数据，不含 ROM、用户状态或编译产物。
+- rom/check.mjs 离线核对起点、栈对象、按键计数，另对四道极限和两道矩阵题作语义检查。
+  快测 20 题 57 个检查点、全量 100 题 281 个检查点均通过。另抽查 27 个删键变体，
+  验证 LCD 错帧、原式改写、缺 ROM 与摘要错误均会失败。已运行 codegraph sync .。
+- 固定路径只验证设备行为，未测模型决策。下一步接入真实 Agent 代码的模拟故障测试。

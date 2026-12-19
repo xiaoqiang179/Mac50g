@@ -10,6 +10,7 @@
     "test": "pnpm -r test && pnpm run test:eval",
     "test:eval": "node --test evals/*.test.mjs",
     "eval:score": "node evals/score.mjs",
-    "typecheck": "pnpm -r typecheck"
+    "typecheck": "pnpm -r typecheck",
+    "eval:rom": "swift build --package-path .. && pnpm --filter @mac50g/shared build && node evals/rom/check.mjs && python3 -B evals/rom/replay.py"
   }
 }
