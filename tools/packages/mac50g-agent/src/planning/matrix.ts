@@ -1,0 +1,98 @@
+import { numberKeys } from '../number-entry.js';
+import { check, mainScreen, sameObject, type Calculator, type ObjectRead } from './observe.js';
+import { matrixRows, type Command, type Step } from './request.js';
+
+function matrix(object: ObjectRead) {
+  const text = object.formula ?? object.text;
+  check(object.objectType === 'matrix' && text, '矩阵不完整或类型错误');
+  return matrixRows(text);
+}
+
+// 只识别 {1..10 1..10} 两个正整数的列表。对象头、长度和符号来自 matrix-02 的 RPL 实测。
+function dimensions(list: ObjectRead, rows: number, cols: number) {
+  if (!list.nibblesBase64) return (list.formula ?? list.text) === `{${rows} ${cols}}`;
+  const integer = (value: number) => value === 10 ? '4162080000010' : '4162070000' + value + '0';
+  const raw = Array.from(Buffer.from(list.nibblesBase64, 'base64'), n => n.toString(16)).join('');
+  return raw === '47a20' + integer(rows) + integer(cols) + 'b2130';
+}
+
+export async function createMatrix(
+  calc: Calculator, step: Extract<Step, { action: 'matrix' | 'RANM' }>, depth: number,
+) {
+  if (step.action === 'RANM') {
+    const { rows, cols } = step;
+    mainScreen(await calc.rpn(`{${rows} ${cols}}`));
+    const list = await calc.stack();
+    check(list.depth === depth + 1 && dimensions(list, rows, cols), '未确认本次的尺寸列表，未生成矩阵');
+    mainScreen(await calc.rpn('RANM'));
+    const result = await calc.stack();
+    const actual = matrix(result);
+    check(result.depth === depth + 1 && actual.length === rows &&
+      actual.every(row => row.length === cols && row.every(n => /^-?\d$/.test(n))),
+    '随机矩阵的维度或元素不符，停止后续命令');
+    return result;
+  }
+
+  const expected = matrixRows(step.value);
+  const keys = ['leftShift', 'multiply'];
+  for (const [i, row] of expected.entries()) {
+    if (i) keys.push('right');
+    keys.push('leftShift', 'multiply');
+    for (const [j, value] of row.entries()) {
+      if (j) keys.push('space');
+      keys.push(...numberKeys(value).slice(0, -1));
+    }
+  }
+  mainScreen(await calc.press(...keys, 'enter'));
+  const result = await calc.stack();
+  check(result.depth === depth + 1 && JSON.stringify(matrix(result)) === JSON.stringify(expected),
+    '录入的矩阵与原题不符');
+  return result;
+}
+
+export async function applyCommand(
+  calc: Calculator, step: Command, previous: ObjectRead | undefined, preserve: boolean,
+) {
+  const input = await calc.stack();
+  if (step.source === 'previous') {
+    check(previous && previous.depth === input.depth && sameObject(input, previous), '栈顶与上一步输出不同，停止执行');
+  }
+  if (step.action === 'PR1') {
+    const before = await calc.paper();
+    mainScreen(await calc.rpn('PR1'), false);
+    const after = await calc.paper();
+    const result = await calc.stack();
+    check(sameObject(result, input) && result.depth === input.depth, '打印前后栈不一致');
+    const appended = after.text.slice(before.text.length).trim();
+    check(after.bytes > before.bytes && after.text.startsWith(before.text) &&
+      appended && appended === (input.text ?? input.formula), '未核对到一份对应的新增纸带，不再打印');
+    return result;
+  }
+
+  const rows = matrix(input);
+  const height = rows.length;
+  const width = rows[0].length;
+  if (step.action === 'DET') check(height === width, '行列式要求方阵');
+  if (preserve) {
+    mainScreen(await calc.press('enter'));
+    const duplicate = await calc.stack();
+    check(duplicate.depth === input.depth + 1 && sameObject(input, duplicate), '未确认矩阵副本');
+  }
+
+  mainScreen(await calc.rpn(step.action));
+  const result = await calc.stack();
+  check(result.depth === input.depth + Number(preserve), '命令前后栈深度异常');
+  if (preserve) check(sameObject(input, await calc.stack(2)), '未确认保留原矩阵');
+  if (step.action === 'TRN') {
+    const output = matrix(result);
+    check(output.length === width && output[0].length === height &&
+      rows.every((row, i) => row.every((n, j) => n === output[j][i])), '转置后各项不对应');
+  } else {
+    check(result.objectType === 'integer' && /^-?\d+$/.test(result.text ?? ''), '没有读到精确整数');
+    if (step.action === 'RANK') {
+      const rank = Number(result.text);
+      check(rank >= 0 && rank <= Math.min(height, width), '秩超出矩阵维度');
+    }
+  }
+  return result;
+}

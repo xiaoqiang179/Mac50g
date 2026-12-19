@@ -3,6 +3,10 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { catalog, queryCatalog } from '../src/planning/catalog.js';
 import { matrixRows, planSchema } from '../src/planning/request.js';
+import { createPlanner } from '../src/planning/index.js';
+import { mainScreen, type Execute } from '../src/planning/observe.js';
+import { AuthorizationDenied } from '../src/authorization.js';
+import { enrichStackResult } from '../src/stack-formula.js';
 
 function records<T extends { id: string }>(path: string) {
   const file = new URL('../../../../evals/' + path, import.meta.url);
@@ -63,5 +67,107 @@ test('矩阵必须完整、每行等长，不能从截断的文本猜测维度',
   assert.deepEqual(matrixRows('[[1,−2],[3,4]]'), [['1', '-2'], ['3', '4']]);
   for (const value of ['[]', '[[1 2] [3]]', '[[1 2] ... [3 4]]', '[[1,2]']) {
     assert.throws(() => matrixRows(value));
+  }
+});
+
+const home = { available: true, text: "RAD XYZ DEC R= 'X'\n{HOME}\n1: 73\nF1: EDIT | F2: VIEW | F5: PURGE | F6: CLEAR" };
+const generate = { action: 'RANM', rows: 10, cols: 10 };
+const rank = { action: 'RANK', source: 'previous' };
+const plan = (...steps: object[]) => ({ name: 'execute_plan', id: 'task', arguments: { steps } });
+const request = '生成一个 10×10 随机整数矩阵，再求它的秩';
+
+test('分数和矩阵可跨行显示，但编辑行与闪烁光标不属于空闲主栈', () => {
+  const fraction = { ...home, text: home.text.replace('1: 73', '1: 8\n3') };
+  assert.equal(mainScreen(fraction).mode, 'RPN');
+  assert.throws(() => mainScreen({ ...home, text: home.text.replace('73', '73\n1◄') }), /主界面/);
+  assert.throws(() => mainScreen({ ...fraction, height: 80, elements: [{ x: 0, y: 64, height: 8, text: '3' }] }), /主界面/);
+});
+
+// 用设备采集的真实 RPL 作为回放。只有收到期望的录入动作才会推进，不把模型回答当现场。
+function replayMatrix() {
+  const rows = records<{ id: string; frames: { rpl: string[] }[] }>('rom/frames.jsonl');
+  const frames = rows.get('matrix-02')!.frames;
+  const inputs: string[] = [];
+  const execute: Execute = async call => {
+    const current = frames[inputs.length].rpl;
+    switch (call.name) {
+      case 'get_status': return { cpuIdle: true, keyboardPending: false, stackDepth: current.length };
+      case 'read_display_text': return home;
+      case 'enter_rpn':
+        assert.equal(call.arguments.value, ['{10 10}', 'RANM', 'RANK'][inputs.length]);
+        inputs.push(String(call.arguments.value));
+        return { display: home };
+      case 'read_stack': {
+        const raw = current[Number(call.arguments.level) - 1];
+        const nibblesBase64 = Buffer.from(Array.from(raw, n => parseInt(n, 16))).toString('base64');
+        const object = { nibblesBase64, available: true, depth: current.length };
+        if (!raw.startsWith('41620')) return enrichStackResult(object);
+        return { ...object, objectType: 'integer', text: raw.slice(10, -1).split('').reverse().join('') };
+      }
+      case 'search_hp50g_manual': return { results: [{ text: '手册片段' }] };
+      default: throw new Error('不允许的工具 ' + call.name);
+    }
+  };
+  return { execute, inputs };
+}
+
+test('一份计划从生成矩阵、求秩到查手册，三层串行复用相同工具入口', async () => {
+  const p = createPlanner(request + '，再研究后续绘图');
+  const { execute, inputs } = replayMatrix();
+  await p.run(plan(generate, rank, { action: 'explore', query: '绘图' }), execute);
+  assert.deepEqual(inputs, ['{10 10}', 'RANM', 'RANK']);
+  assert.deepEqual(p.state.completed.map(s => s.level), ['L1', 'L2', 'L3']);
+  assert.equal(p.state.completed[1].source, 'step:1');
+  assert.equal(matrixRows(p.state.completed[0].output!.formula!).flat().length, 100);
+  assert.equal(p.state.completed[1].output?.text, '10');
+  assert.equal(p.state.phase, 'observe');
+  await assert.rejects(p.run(plan(generate, rank), execute), /已执行/);
+});
+
+test('执行前拒绝非法槽，出现弹窗时重读并停机，原题保持不变', async () => {
+  const p = createPlanner(request);
+  const { execute, inputs } = replayMatrix();
+  await assert.rejects(p.run(plan({ ...generate, cols: 2 }, rank), execute), /原题/);
+  let reads = 0;
+  const popup: Execute = call => {
+    if (call.name === 'read_display_text') {
+      reads++;
+      return Promise.resolve({ ...home, text: 'Confirm?' });
+    }
+    return execute(call);
+  };
+  await assert.rejects(p.run(plan(generate, rank), popup), /主界面/);
+  assert.equal(reads, 2);
+  assert.equal(p.state.phase, 'paused');
+  assert.equal(p.state.original, request);
+  assert.deepEqual(inputs, []);
+  await p.run(plan(generate, rank), execute);
+  assert.equal(p.state.phase, 'done');
+});
+
+test('跨步骤再次比对实际对象，不会将同样维度的其他矩阵用于求秩', async () => {
+  const p = createPlanner(request);
+  const { execute, inputs } = replayMatrix();
+  await p.run(plan(generate), execute);
+  const swapped: Execute = async call => call.name === 'read_stack'
+    ? { ...p.state.completed[0].output, nibblesBase64: 'changed' } : execute(call);
+  await assert.rejects(p.run(plan(rank), swapped), /上一步/);
+  assert.deepEqual(inputs, ['{10 10}', 'RANM']);
+  await p.run(plan(rank), execute);
+  assert.deepEqual(inputs, ['{10 10}', 'RANM', 'RANK']);
+});
+
+test('写入响应丢失或授权拒绝后不再执行计划或等效原始按键', async () => {
+  for (const error of [new Error('响应丢失'), new AuthorizationDenied('授权拒绝')]) {
+    const p = createPlanner(request);
+    const { execute, inputs } = replayMatrix();
+    const fail: Execute = async call => {
+      if (call.arguments.value === 'RANM') throw error;
+      return execute(call);
+    };
+    await assert.rejects(p.run(plan(generate, rank), fail), error);
+    await assert.rejects(p.run(plan(generate), fail), /拒绝|不确定/);
+    await assert.rejects(p.run({ name: 'press_keys', id: 'retry', arguments: { keys: ['enter'] } }, fail), /拒绝|不确定/);
+    assert.deepEqual(inputs, ['{10 10}']);
   }
 });

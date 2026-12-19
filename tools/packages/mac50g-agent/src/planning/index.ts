@@ -1,0 +1,134 @@
+import { isAbortError, RunStopped } from '../abort.js';
+import { AuthorizationDenied } from '../authorization.js';
+import type { MCPToolInfo, ToolCall } from '../providers/provider.js';
+import { applyCommand, createMatrix } from './matrix.js';
+import { calculator, check, mainScreen, type Execute, type ObjectRead } from './observe.js';
+import { planSchema, type Step } from './request.js';
+import { calculus, setMode, updateField } from './skills.js';
+
+interface Completed {
+  step: Step;
+  level: 'L1' | 'L2' | 'L3';
+  source: string;
+  output?: ObjectRead;
+  screen?: string;
+}
+
+interface PlanState {
+  phase: 'ready' | 'running' | 'observe' | 'paused' | 'denied' | 'done';
+  original: string;
+  completed: Completed[];
+  remaining: Step[];
+  pending?: ToolCall;
+  latest?: string;
+  issue?: string;
+}
+
+function writing(call: ToolCall) {
+  return ['press_keys', 'enter_rpn', 'enter_number'].includes(call.name) ||
+    (call.name === 'hold_key' && call.arguments.down === true);
+}
+
+export function createPlanner(intent: string) {
+  const { candidates, inputSchema, parse } = planSchema(intent);
+  const state: PlanState = { phase: 'ready', original: intent, completed: [], remaining: [] };
+  const tools: MCPToolInfo[] = [{
+    name: 'execute_plan',
+    description: '成组执行已核实的步骤。先完整验参，每步核对现场。explore 仅查手册和现场，必须放在最后。',
+    inputSchema,
+  }];
+  const context = [
+    '能用 execute_plan 时优先一次提交关联步骤。参数只能来自原题、明确指定的栈顶或上一步对象。缺参先澄清。',
+    '未覆盖的步骤先查手册、读现场，再逐步调用基础工具，每步等待读回。禁止在拒绝或结果未确定后换工具重试。',
+    ...candidates.map(c => `${c.level} ${c.id}（${c.requires}）${c.input} → ${c.output}。${c.effects}。`),
+  ].join('\n');
+
+  let serial = 0;
+  async function run(call: ToolCall, execute: Execute): Promise<unknown> {
+    const planning = call.name === 'execute_plan';
+    if (planning || writing(call)) {
+      if (state.phase === 'denied') throw new AuthorizationDenied('此前的操作已被拒绝，不得改用其他工具执行');
+      check(state.phase !== 'running', '同一台计算器不能并行执行步骤');
+      check(!state.pending, '上一步结果仍不确定，只允许重新观测，请勿重发');
+    }
+    if (!planning) {
+      try {
+        return await execute(call);
+      } catch (error) {
+        if (error instanceof AuthorizationDenied) state.phase = 'denied';
+        throw error;
+      }
+    }
+
+    const prior = state.completed.slice().reverse().find(item => item.level !== 'L3');
+    const steps = parse(call.arguments, prior?.step);
+    check(!steps.some(step => step.action !== 'explore' &&
+      state.completed.some(item => item.step.action === step.action)), '此步骤已执行，请引用已有结果');
+    state.remaining = steps.slice();
+    state.phase = 'running';
+    delete state.issue;
+
+    async function invoke(name: string, args: Record<string, unknown> = {}) {
+      const sub = { name, arguments: args, id: call.id + '-' + ++serial };
+      if (writing(sub)) state.pending = sub;
+      const result = await execute(sub);
+      const updated = (result as { display?: { text?: string } } | null)?.display?.text;
+      if (updated) state.latest = updated;
+      return result;
+    }
+    const calc = calculator(invoke);
+    const start = state.completed.length;
+    let previous = prior?.output;
+    let manual: unknown;
+    try {
+      for (const step of steps) {
+        const { display, status } = await calc.observe();
+        state.latest = display.text;
+        const level = candidates.find(c => c.id === step.action)?.level ?? 'L3';
+        const source = 'source' in step ? step.source === 'stack' ? 'stack:1' : 'step:' + state.completed.length : 'original';
+        const done: Completed = { step, level, source };
+        if (step.action === 'explore') {
+          manual = await invoke('search_hp50g_manual', { query: step.query });
+          done.screen = display.text;
+          state.phase = 'observe';
+        } else if (step.action === 'mode') {
+          done.screen = (await setMode(calc, display, step.target)).text;
+        } else if (step.action === 'tvm' || step.action === 'window') {
+          done.screen = (await updateField(calc, display, step)).text;
+        } else {
+          const header = mainScreen(display, step.action !== 'PR1');
+          const depth = status.stackDepth;
+          check(status.stackDepthValid !== false && depth !== undefined, '未确认初始栈深度');
+          if (step.action === 'lim' || step.action === 'integral') {
+            check(header.angle === 'RAD', '该技能需要弧度模式');
+            done.output = await calculus(calc, step, depth);
+          } else if (step.action === 'RANM' || step.action === 'matrix') {
+            done.output = await createMatrix(calc, step, depth);
+          } else {
+            const preserve = /保留|不要丢|不消耗|keep|preserve/i.test(intent);
+            done.output = await applyCommand(calc, step, previous, preserve);
+          }
+        }
+        previous = done.output;
+        state.completed.push(done);
+        state.remaining.shift();
+        delete state.pending;
+      }
+      if (state.phase === 'running') state.phase = 'done';
+      return { phase: state.phase, completed: state.completed.slice(start).map(({ output, ...item }) => ({
+        ...item, result: output?.formula ?? output?.text,
+      })), manual };
+    } catch (error) {
+      state.issue = error instanceof Error ? error.message : '计划中断';
+      state.phase = error instanceof AuthorizationDenied ? 'denied' : 'paused';
+      if (state.phase !== 'denied' && !isAbortError(error) && !(error instanceof RunStopped)) {
+        // 保留引发中断的异常。只重读一次，不把未核实的写入当作可以重试的步骤。
+        const reread = await calc.observe().catch(() => undefined);
+        state.latest = reread?.display.text;
+      }
+      throw error;
+    }
+  }
+
+  return { tools, context, state, run };
+}
