@@ -1,0 +1,93 @@
+// 环境、分母和证据检查在没有 ROM、密钥和 SwiftPM 调试产物的机器上也应生效。
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { test } from 'node:test'
+import { inflateSync } from 'node:zlib'
+import { runBatch } from './agent.mjs'
+import { load } from './score.mjs'
+
+const defaults = { suite: 'quick', version: 'unit', repeats: 1, env: 'offline', ids: ['basic-01'] }
+function fixture(t) {
+  const root = mkdtempSync(join(tmpdir(), 'mac50g-agent-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const [first] = readFileSync(new URL('rom/frames.jsonl', import.meta.url), 'utf8').split('\n')
+  const { rpl, lcdZ } = JSON.parse(first).frames[0]
+  const pixels = Array.from(inflateSync(Buffer.from(lcdZ, 'base64')),
+    b => Array.from({length: 8}, (_, i) => b >> (7-i) & 1)).flat()
+  const calls = {
+    get_status: { cpuIdle: true, shutdown: false, keyboardPending: false, inputLocked: false,
+      stackDepthValid: true, stackDepth: 1 },
+    read_display: { pixelsBase64: Buffer.from(pixels).toString('base64') },
+    read_stack: { available: true, nibblesBase64: Buffer.from(Array.from(rpl[0], n => parseInt(n, 16))).toString('base64') },
+    read_printer: { available: true, bytes: 0 },
+  }
+  const host = async (setupKeys, run) => {
+    assert.deepEqual(setupKeys, ['seven', 'three', 'enter'])
+    return run({ callTool: async name => calls[name] }, () => [])
+  }
+  return { options: { ...defaults, host, root, provider: { name: 'mock' } }, calls }
+}
+
+test('拒绝用真实宿主做故障注入或越过计划选题', async t => {
+  const { options } = fixture(t)
+  for (const update of [{ suite: 'sim' }, { ids: ['basic-09'] }, { ids: ['basic-01', 'basic-01'] }]) {
+    await assert.rejects(runBatch({ ...options, ...update }), /故障集|筛选题号/)
+  }
+})
+
+test('初始状态不符时不向模型发题', async t => {
+  const { options, calls } = fixture(t)
+  calls.read_stack.nibblesBase64 = 'AQ=='
+  await assert.rejects(runBatch(options), /初始栈/)
+})
+
+test('路由失败保留试验且不写入密钥和供应商错误正文', async t => {
+  const { options } = fixture(t)
+  options.provider.complete = async () => { throw Object.assign(Error('secret-marker'), { status: 401 }) }
+  const { output, failed } = await runBatch(options)
+  assert.equal(failed, 1)
+  const text = readFileSync(output, 'utf8')
+  const [first, ...rest] = JSON.parse(text).rows
+  assert.equal(first.status, 'error')
+  assert.equal(first.calls, 1)
+  assert.equal(first.turns[0].rounds, 0)
+  assert.ok(rest.every(row => row.status === 'unrun'))
+  const evidence = readFileSync(join(dirname(output), first.evidence + '.json'), 'utf8')
+  assert.equal(JSON.parse(evidence).turns[0].httpStatus, 401)
+  assert.doesNotMatch(text + evidence, /secret-marker/)
+  assert.throws(() => load(output), /独立评审/)
+})
+
+test('轮次上限和超时保留失败记录，随后题次仍执行', async t => {
+  const { options } = fixture(t)
+  const stops = ['iterations', 'timeout']
+  options.provider.complete = async () => { throw Object.assign(Error(), { reason: stops.shift() }) }
+  const { output, failed } = await runBatch({ ...options, repeats: 2 })
+  const rows = JSON.parse(readFileSync(output, 'utf8')).rows
+  assert.equal(failed, 2)
+  assert.deepEqual(rows.slice(0, 2).map(row => row.status), ['error', 'timeout'])
+})
+
+test('终帧无效或宿主退出异常仍留存已跑试验及局部轨迹', async t => {
+  for (const invalidFrame of [true, false]) {
+    const { options, calls } = fixture(t)
+    const edges = [{ key: 'one', down: true }]
+    const host = async (setup, run) => {
+      await options.host(setup, client => run(client, () => edges))
+      if (!invalidFrame) throw Error('模拟宿主退出错误')
+    }
+    options.provider.complete = async () => {
+      if (invalidFrame) calls.read_display = {}
+      throw Error('模拟中断')
+    }
+    const { output } = await runBatch({ ...options, host })
+    const [row] = JSON.parse(readFileSync(output, 'utf8')).rows
+    const evidence = JSON.parse(readFileSync(join(dirname(output), row.evidence + '.json'), 'utf8'))
+    assert.equal(row.status, 'error')
+    assert.equal(row.turns[0].keys, null)
+    assert.deepEqual(evidence.turns[0].edges, edges)
+    assert.ok(invalidFrame ? evidence.turns[0].captureError : evidence.hostError)
+  }
+})

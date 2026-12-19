@@ -8824,3 +8824,23 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   因现有问题返回 1。临时反例验证了新失败被拦截和修复被识别。已运行 codegraph sync .。
 - 这些定向用例不代表用户总体成功率。提槽接口尚缺，首个故障从错误键序注入。
   下一步将真实 Agent、MCP 和独立 ROM 宿主连通，采集实际执行轨迹。
+
+## 2026-12-20 — 记录 0297 — 阶段 5 连接 Agent、MCP 和隔离 ROM 宿主
+
+- Sources/Mac50g/EmulatorSession.swift 仅在 DEBUG 提供矩阵观察点，在核心实际接收
+  边沿后回告。Tests/Mac50gAppTests/AgentEvaluationHostTests.swift 按需启动独立宿主，
+  关闭持久化和声音。tools/evals/host.mjs 验证 ROM、独占套接字和建场，退出清理。
+- tools/evals/agent.mjs 逐题冷启动，同题保留会话，分开记录工具建议、宿主响应、
+  实际矩阵、稳定读回及答复，剔除建场键数。独立评审前不计分。tools/package.json、
+  评测 README 和 AI_AGENT_ROADMAP.md 增加命令、评审说明和进度。
+- agent.test.mjs 验证选题边界、起点、失败脱敏、超时和异常时保留证据。
+  agent.smoke.mjs 走真实 Agent 和 MCP，固定模型响应。乘法 6 键，旧值误报 0 键，
+  改写极限 15 键，正确极限及复盘 13/0 键。初次断言错误地依赖代数式类型标签，
+  已改用原始 RPL 解码，定向复测认出 SIN(X)/X。另抽查 ALG、TVM、角度和重复长按。
+- pnpm 工具类型检查及完整测试通过，原有 135 项通过，评测 31 项通过、19 项已知失败。
+  swift test 和 swift build -c release 通过，原有 C 整数精度和 Swift Sendable 警告仍在。
+  全量删键 1120 个变体符合基准，1096 个终态不同，9 个终态相同，15 个未稳定取证。
+  已运行 codegraph sync .，检查中文文档链接和代码块。
+- 统一入口 pnpm --dir tools eval:all 已从仓库根目录跑通，100 道参考路径共 281 个
+  检查点匹配，4 项隔离联调全部通过。未调用外部模型。下一步按同一条件对重构前后
+  分别运行真实模型，独立审阅输入、任务完成与副作用后再做配对比较。

@@ -1,0 +1,74 @@
+#if DEBUG
+import Darwin
+import Foundation
+import Mac50gHost
+import Testing
+@testable import Mac50g
+
+/// 仅由评测脚本单独启动。每题一个进程，题内各轮共享同一台临时计算器。
+@MainActor
+struct AgentEvaluationHostTests {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["MAC50G_EVAL_DIR"] != nil))
+    func serveIsolatedCalculator() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        let directory = try #require(environment["MAC50G_EVAL_DIR"])
+
+        // start(at:) 会先 unlink。只接受当前用户在 /tmp 下新建的独占空目录。
+        let socket = directory + "/control.sock"
+        let files = FileManager.default
+        var original = stat()
+        try #require(directory.wholeMatch(of: #//(?:private/)?tmp/m50e-[a-zA-Z0-9_-]{6,}/#) != nil)
+        try #require(lstat(directory, &original) == 0)
+        try #require(original.st_uid == geteuid())
+        try #require(original.st_mode == (S_IFDIR | 0o700))
+        try #require(socket.utf8.count < MemoryLayout.size(ofValue: sockaddr_un().sun_path))
+        let contents = try files.contentsOfDirectory(atPath: directory)
+        try #require(contents.isEmpty)
+
+        let rom = try #require(environment["HP50G_ROM"])
+        try #require(rom.hasPrefix("/"))
+        let descriptor = open(directory + "/keys.jsonl", O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        try #require(descriptor >= 0)
+        let log = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        let names = Dictionary(uniqueKeysWithValues: HP50gKey.allCases.flatMap { key in
+            KeyboardMatrixKey.targets(for: key).map { ($0, key.rawValue) }
+        })
+        let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
+        defer {
+            session.stop()
+            session.setMatrixObserver(nil)
+            try? log.close()
+        }
+        _ = try session.loadROM(at: URL(fileURLWithPath: rom))
+        session.setMatrixObserver { edge in
+            guard let name = names[edge.key] else {
+                Issue.record("评测收到未知的按键矩阵位置")
+                return
+            }
+            let line = "{\"key\":\"\(name)\",\"down\":\(edge.pressed)}\n"
+            do {
+                try log.write(contentsOf: Data(line.utf8))
+            } catch {
+                Issue.record(error)
+            }
+        }
+        let service = CalculatorControlService(handler: CalculatorControlHandler(host: session))
+        session.start { _ in }
+        try service.start(at: socket)
+        defer { service.stop() }
+
+        let deadline = ContinuousClock.now + .seconds(900)
+        while ContinuousClock.now < deadline {
+            var current = stat()
+            guard lstat(directory, &current) == 0, current.st_dev == original.st_dev,
+                  current.st_ino == original.st_ino else {
+                service.socketPath = nil // 目录已移除或替换，清理时不要碰新目录。
+                return
+            }
+            if files.fileExists(atPath: directory + "/stop") { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        Issue.record("隔离评测宿主等待停止信号超时")
+    }
+}
+#endif

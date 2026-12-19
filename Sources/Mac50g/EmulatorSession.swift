@@ -440,6 +440,13 @@ final class EmulatorSession {
         worker.takeTapResult(identifier)
     }
 
+    #if DEBUG
+    /// 仅供隔离评测记录已写入核心的矩阵边沿。回调在 worker 队列执行。
+    func setMatrixObserver(_ observer: (@Sendable (KeyboardMatrixChange) -> Void)?) {
+        worker.setMatrixObserver(observer)
+    }
+    #endif
+
     func peekMemory(at address: UInt32) -> UInt8? {
         worker.peekMemory(at: address)
     }
@@ -577,6 +584,13 @@ private final class Emu48Worker: @unchecked Sendable {
     private var runToken: UInt64 = 0
     private var runLoopActive = false
     private var keyboardInput = KeyboardInputPipeline()
+    #if DEBUG
+    private var matrixObserver: (@Sendable (KeyboardMatrixChange) -> Void)?
+
+    func setMatrixObserver(_ observer: (@Sendable (KeyboardMatrixChange) -> Void)?) {
+        stateLock.withLock { matrixObserver = observer }
+    }
+    #endif
     private var nextTapIdentifier: UInt64 = 0
     private var tapResults: [UInt64: Bool] = [:]
     private var lastLCDContrast: UInt8 = 0
@@ -1270,9 +1284,18 @@ private final class Emu48Worker: @unchecked Sendable {
             if change.key.isON {
                 hpemu48_legacy_keyboard_set_on_key(change.pressed ? 1 : 0)
             } else {
-                _ = hpemu48_legacy_keyboard_set_key(change.key.row, change.key.mask,
-                                                   change.pressed ? 1 : 0)
+                let status = hpemu48_legacy_keyboard_set_key(change.key.row, change.key.mask,
+                                                              change.pressed ? 1 : 0)
+                #if DEBUG
+                guard status == HPEmu48LegacyStatusOK else { continue }
+                #else
+                _ = status
+                #endif
             }
+            #if DEBUG
+            let observer = stateLock.withLock { matrixObserver }
+            observer?(change)
+            #endif
         }
     }
 

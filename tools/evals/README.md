@@ -1,6 +1,6 @@
 # Mac50g Agent 评测
 
-从仓库根目录运行，需要 Node.js 20 以上和项目使用的 pnpm。首次使用先按工具链说明安装依赖。测试结果与证据只放在已忽略的 `tools/evals/runs/` 下。
+从仓库根目录运行，需要 Node.js 20 以上和项目使用的 pnpm。首次使用运行 `pnpm --dir tools install`。保留的评审表与证据只放在已忽略的 `tools/evals/runs/` 下。
 
 ```sh
 pnpm --dir tools test:eval
@@ -45,3 +45,28 @@ pnpm --dir tools eval:probes --strict
 ```
 
 `test:eval` 包含存档核对和这组[定向测试](probes/README.md)。直接运行项目里的验证器和 Agent，脚本提供模型响应及按操作推进的模拟宿主。按具体断言与已知基线比较，新增失败使日常测试失败。已知问题显示为 TODO，修复后应同步收紧基线。严格模式下只要有失败就返回非零。三组分别报告，避免以定向样本推算真实请求成功率。
+
+## 真实 Agent、MCP 与隔离 ROM
+
+```sh
+pnpm --dir tools eval:smoke
+pnpm --dir tools eval:all
+```
+
+在 macOS 上，`eval:smoke` 先编译 Swift 测试、MCP 和 Agent。用脚本模拟模型请求，从 `runAssistant` 经 MCP 调用真实宿主。验证乘法、误用旧栈、改写极限原式和多轮只读复盘。每题新建独立进程和临时套接字，结束即释放，不需启动日常应用。用于编译的首次 `swift test` 跳过服务测试属正常，随后每题才会显式启用。串行运行，避免与其他 SwiftPM 命令争用构建目录。端到端测试在临时目录生成并清理证据。
+
+`eval:all` 顺序执行日常评测、全量 ROM 回放和上述联调。不会调用外部模型，也不包含耗时较长的逐键删除实验。
+
+### 选用真实模型
+
+只有下方的 `--live` 命令会发送题目和工具结果给模型服务，可能产生费用。使用 `openai`、`claude`、`deepseek` 时分别在本地环境配置 `OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`DEEPSEEK_API_KEY`。不要把密钥写入命令、条件清单或评审表。示例从仓库根目录运行，先设置 `MODEL` 为要实测的模型名，替换条件代号。
+
+```sh
+pnpm --dir tools eval:agent --live mixed 1 "$(git rev-parse --short HEAD)" env01 openai "$MODEL" basic-02
+```
+
+参数依次为套件、每题次数、版本、固定条件、供应商、模型名、可选题号列表。省略题号会执行所选主集套件全部题次。明确给出题号时，保留未测项。自动使用本地手册检索和产品的准备、锁定、工具与验证流程，关闭视觉和思考选项。记录模型快照、服务端点、手册库版本、起始条件和评审规则，确保配对实验可比。每次只发送当前用户消息和同题可见历史，参考路径、判据和独立读回不送给模型。
+
+- 评测在 `tools/evals/runs/run-*/` 中新建 `run.json`、`review.json` 和逐题证据。每题建场前验证 ROM 摘要，建场后核对实测按键、LCD、栈及空纸带。建场失败不发题。每题结束即保存。超时或轮数耗尽后继续下一题，宿主、模型调用或独立取证异常会中止批次，余项保持未测。
+- 调试构建在 worker 实际写入矩阵后记录按下和松开。按下计数剔除建场，另存模型工具请求、MCP 接收情况、各轮前后稳定读回及答复。LCD 位图为 131×80、高位在先、逐行打包的 Base64。栈对象按第 1 层到栈底存十六进制半字节串。独立采样在计时外进行。
+- 复制 `review.json` 后按[规程](GUIDE.md)独立复核，逐行把 `judge: pending` 改为判定代码，补填 `violations`，核实 `corrected`、`verified` 和过程证据。自动纠错标记仅捕获产品的答复重置，其余重试要人工补核。缺少必要证据按 `evidence` 判失败。用[计分命令](SCORING.md)汇总或比较。模型用量和费用未知时保留空值。
