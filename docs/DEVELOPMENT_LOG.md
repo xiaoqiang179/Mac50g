@@ -8812,3 +8812,15 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   快测 20 题 57 个检查点、全量 100 题 281 个检查点均通过。另抽查 27 个删键变体，
   验证 LCD 错帧、原式改写、缺 ROM 与摘要错误均会失败。已运行 codegraph sync .。
 - 固定路径只验证设备行为，未测模型决策。下一步接入真实 Agent 代码的模拟故障测试。
+
+## 2026-12-20 — 记录 0296 — 阶段 5 固定 Agent 声明、任务和故障回归基线
+
+- 新增 tools/evals/probes/ 的 cases、faults、replay、results、verify、verify.test 模块
+  和 README。模型与宿主按动作推进，调用工作区验证器、Agent 循环和取消流程。
+  tools/package.json 与评测 README 接入日常门禁和严格模式，更新 PROJECT_PLAN.md、
+  AI_AGENT_ROADMAP.md 中 B1/B2 状态及计分入口。
+- test:eval 已构建并检查存档，45 项中 26 通过、19 个已知失败标 TODO，无新增失败。
+  其中声明核对 8/12、任务判断 4/8、故障处置 3/14 达到要求。eval:probes --strict
+  因现有问题返回 1。临时反例验证了新失败被拦截和修复被识别。已运行 codegraph sync .。
+- 这些定向用例不代表用户总体成功率。提槽接口尚缺，首个故障从错误键序注入。
+  下一步将真实 Agent、MCP 和独立 ROM 宿主连通，采集实际执行轨迹。

@@ -8,9 +8,10 @@
   "scripts": {
     "build": "pnpm -r build",
     "test": "pnpm -r test && pnpm run test:eval",
-    "test:eval": "node --test evals/*.test.mjs",
+    "test:eval": "pnpm --filter @mac50g/agent... run build && node evals/rom/check.mjs && node --test evals/*.test.mjs evals/probes/*.test.mjs",
     "eval:score": "node evals/score.mjs",
     "typecheck": "pnpm -r typecheck",
-    "eval:rom": "swift build --package-path .. && pnpm --filter @mac50g/shared build && node evals/rom/check.mjs && python3 -B evals/rom/replay.py"
+    "eval:rom": "swift build --package-path .. && pnpm --filter @mac50g/shared build && node evals/rom/check.mjs && python3 -B evals/rom/replay.py",
+    "eval:probes": "pnpm --filter @mac50g/agent... run build && node evals/probes/verify.mjs"
   }
 }

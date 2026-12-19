@@ -36,3 +36,12 @@ pnpm --dir tools eval:rom
 ```
 
 需要本机已有的 HP 50g 2.15 ROM。命令构建 Swift 调试产物和共享库，先解码存档中的原始对象，再按指定范围重新执行设备操作并核对 LCD、栈和纸带。快测 57 个检查点，全量 281 个。只检查设备层，不能证明 Agent 会选择正确操作。详见[运行条件与删键实验](rom/README.md)。
+
+## Agent 离线回归
+
+```sh
+pnpm --dir tools eval:probes
+pnpm --dir tools eval:probes --strict
+```
+
+`test:eval` 包含存档核对和这组[定向测试](probes/README.md)。直接运行项目里的验证器和 Agent，脚本提供模型响应及按操作推进的模拟宿主。按具体断言与已知基线比较，新增失败使日常测试失败。已知问题显示为 TODO，修复后应同步收紧基线。严格模式下只要有失败就返回非零。三组分别报告，避免以定向样本推算真实请求成功率。
