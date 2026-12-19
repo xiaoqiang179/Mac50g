@@ -17,7 +17,7 @@ the calculator. You can use the calculator offline without an AI account.
 
 ![Mac50g with a sine plot on the HP 82240B paper roll, the HP 50g calculator, and the AI assistant](docs/images/mac50g-ai-assistant.jpg)
 
-*The current development build. The printer shows a sample paper roll. The LCD shows two calculations performed by the HP 50g ROM.*
+*Workspace before the language selector and compact printer controls were added. The printer shows a sample paper roll. The LCD shows two calculations performed by the HP 50g ROM.*
 
 ## Quick start
 
@@ -48,6 +48,11 @@ pnpm --dir tools install
 The script builds the tools and launches `dist/Mac50g.app`.
 
 ## Workspace
+
+**Language**  Press **⌘,** and open **General → Language**. Choose **Follow System**,
+**简体中文**, or **English**. The interface updates immediately and remembers your choice.
+The assistant uses this language for new replies unless you request another one.
+HP key legends, the calculator display, and paper contents stay unchanged.
 
 Use the toolbar to show the printer on the left and the assistant on the right.
 Drag a divider to resize a panel, or detach it and choose **Dock** to bring it back.

@@ -17,11 +17,11 @@ Mac50g 在 **macOS 13 及以上版本**运行 HP 50g ROM。你可以在原生 Ap
 
 ![Mac50g 三栏界面，左侧为打印正弦曲线的 HP 82240B，中间为 HP 50g，右侧为 AI 助手](docs/images/mac50g-ai-assistant.jpg)
 
-*当前开发版界面。左侧显示导入的示例纸卷，中间的 LCD 显示由 HP 50g ROM 执行的两道计算。*
+*图为新增语言选择和紧凑打印机工具栏前的界面。左侧显示导入的示例纸卷，中间的 LCD 显示由 HP 50g ROM 执行的两道计算。*
 
 ## 快速上手
 
-1. 打开 Mac50g，选择 **File → Open ROM…**（⌘O），载入自己提供的 HP 50g ROM。项目不分发计算器固件。
+1. 打开 Mac50g，选择 **文件 → 打开 ROM…**（⌘O），载入自己提供的 HP 50g ROM。项目不分发计算器固件。
 2. 待计算器就绪，检查 LCD 顶部的模式。下列示例使用 **ALG** 代数模式和 **RAD** 弧度制。
 3. 按表中顺序逐键输入。输入 π 时，先按蓝色左换挡键，再按 **SPC**。
 
@@ -46,8 +46,13 @@ pnpm --dir tools install
 
 ## 工作区
 
+**界面语言**　按 **⌘,** 打开设置，在 **通用 → 语言** 中选择 **跟随系统**、
+**简体中文** 或 **English**。英文界面下对应 **General → Language**。选择立即生效，
+下次启动沿用。新提问默认按界面语言回答，也可以指定其他回答语言。
+切换时计算器键帽、LCD 和纸带内容保持原样。
+
 用工具栏两端的按钮收放左侧打印机和右侧助手。拖动分隔线可调整宽度，点击面板右上角
-的弹出按钮可在独立窗口使用，点击 **Dock** 可重新停靠。应用会记住布局，屏幕空间
+的弹出按钮可在独立窗口使用，点击 **停靠** 可重新停靠。应用会记住布局，屏幕空间
 不足时会将新打开的工具放在独立窗口中。
 
 | 工具 | 快捷键 | 用途 |
@@ -55,23 +60,23 @@ pnpm --dir tools install
 | HP 82240B 打印机 | ⌘⇧P | 查看纸带或文本，进纸、打印或导出结果。 |
 | AI 计算助手 | ⌘⇧A | 让助手操作计算器，并读取 LCD 和 RPL 栈核对结果。 |
 | Saturn 寄存器 | ⌘⇧R | 在 CPU 运行时查看寄存器、标志位、返回栈和蜂鸣器状态。 |
-| 键盘偏好设置 | ⌘, | 选择 **Keyboard → Custom**，为 51 个按键分别录制一个或多个快捷键。 |
+| 键盘偏好设置 | ⌘, | 选择 **键盘 → 自定义**，为 51 个按键分别录制一个或多个快捷键。 |
 
-**打印机**　通过 **File → Open Printer Data…** 打开原始数据。可导出 PNG、PDF 或原始流，
+**打印机**　通过 **文件 → 打开打印机数据…** 打开原始数据。可导出 PNG、PDF 或原始流，
 也可以共享纸带图像。点击切纸口或“清除”并确认后，纸带和原始数据会一起删除，无法撤销。
 如需保留请先导出。关闭“自动滚动”可回看长卷，启用 macOS“减少动态效果”可跳过走纸和撕纸动画。
 
-**AI 助手（可选）**　在助手设置中选择 DeepSeek、OpenAI 或 Claude，填入 API Key 并选择模型。
+**AI 助手（可选）**　在助手设置中选择 DeepSeek、OpenAI 或 Claude，填入 API 密钥 并选择模型。
 试试输入“绘制正弦曲线”。支持图像输入的模型还可以通过“截图”读取 LCD 图像。
-收起面板后会保留会话和草稿，选择 **View → Stop AI Task** 可停止任务。
+收起面板后会保留会话和草稿，选择 **显示 → 停止 AI 任务** 可停止任务。
 助手运行需要 Node.js，查询手册还需本机 Python。
 [助手使用说明](tools/ai-assistant/README.md)
 
 **MCP 接入**　外部客户端可通过 [`mac50g-mcp`](tools/packages/mac50g-mcp/README.md)
 连接正在运行的应用，发送按键、读取 LCD 和栈，或查看打印输出。
 
-**目录型 SD 卡**　通过 **File → New SD Card Folder…** 新建文件夹，或通过
-**Insert SD Card Folder…** 将现有 Mac 文件夹挂载到 Port 3。用 **Eject SD Card** 弹出。
+**目录型 SD 卡**　通过 **文件 → 新建 SD 卡文件夹…** 新建文件夹，或通过
+**插入 SD 卡文件夹…** 将现有 Mac 文件夹挂载到 Port 3。用 **推出 SD 卡** 弹出。
 
 ## 键盘与皮肤
 
@@ -82,7 +87,7 @@ Fira Sans。默认界面和 KML 皮肤共用自定义快捷键。[快捷键使�
 | :---: | :---: |
 | <img src="docs/images/default_skin.jpg" width="380" alt="银灰色功能键和数学公式键帽的默认界面"> | <img src="docs/images/calypso2k-de-50g-skin.jpg" width="380" alt="Calypso 2K 皮肤显示相同的两道计算"> |
 
-选择 **File → Open Emu48 KML Skin…**（⌘⇧O）打开主 `.kml` 文件。保持皮肤包中
+选择 **文件 → 打开 Emu48 KML 皮肤…**（⌘⇧O）打开主 `.kml` 文件。保持皮肤包中
 ROM、位图、补丁和 `.kmi` 引用文件的相对路径不变。也可在仓库根目录运行
 `dist/Mac50g.app/Contents/MacOS/Mac50g --kml /path/to/skin.kml`。
 
@@ -124,7 +129,7 @@ dist/Mac50g.app/Contents/MacOS/Mac50g --rom /path/to/rom.bin \
   `--debug-clear-printer` 会在按键前清空纸卷。
 - 调试会话默认关闭音频，不读写正式状态。用 `--debug-use-state` 可恢复并保存正式会话。
   **`--debug-reset-memory` 会删除当前 ROM 的正式快照**，清空内存并重新载入 ROM。
-  应用菜单 **File → Reset Calculator Memory…** 执行前会要求确认。
+  应用菜单 **文件 → 重置计算器内存…** 执行前会要求确认。
 
 </details>
 
