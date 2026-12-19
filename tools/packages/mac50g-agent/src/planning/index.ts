@@ -1,10 +1,11 @@
+import { parseLimit } from '../limit-expression.js';
 import { isAbortError, RunStopped } from '../abort.js';
 import { AuthorizationDenied } from '../authorization.js';
 import type { MCPToolInfo, ToolCall } from '../providers/provider.js';
 import { applyCommand, createMatrix, recoverMatrix } from './matrix.js';
 import { calculator, check, mainScreen, type Execute, type ObjectRead } from './observe.js';
 import { planSchema, type Step } from './request.js';
-import { calculus, setMode, updateField } from './skills.js';
+import { calculus, setMode, supportsLimit, updateField } from './skills.js';
 
 interface Completed {
   step: Step;
@@ -38,7 +39,13 @@ export function createPlanner(intent: string) {
     description: '成组执行已核实的步骤。先完整验参，每步核对现场。explore 仅查手册和现场，必须放在最后。',
     inputSchema,
   }];
+  // 只引用已独立解析且具备直接录入路径的原题对象，不把手册样例或预期答案填入槽位。
+  const limit = parseLimit(intent);
   const context = [
+    ...(limit && supportsLimit(limit) ? [
+      '原题已有可用的极限技能。核对原文后首先调用 execute_plan，参数为 ' +
+      JSON.stringify({ steps: [{ action: 'lim', ...limit }] }) + '。此技能自行录入并核对两层对象，无需另行探索或输入。',
+    ] : []),
     '能用 execute_plan 时优先一次提交关联步骤。参数只能来自原题、明确指定的栈顶或上一步对象。缺参先澄清。',
     '未覆盖的步骤先查手册、读现场，再逐步调用基础工具，每步等待读回。禁止在拒绝或结果未确定后换工具重试。',
     ...candidates.map(c => `${c.level} ${c.id}（${c.requires}）${c.input} → ${c.output}。${c.effects}。`),

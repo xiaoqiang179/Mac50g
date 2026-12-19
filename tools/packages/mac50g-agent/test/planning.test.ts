@@ -238,3 +238,12 @@ test('尺寸列表兼容 ROM 小整数引用和普通精确整数，验证两个
     assert.equal(sent.includes('RANM'), accepted);
   }
 });
+
+test('已核实的极限直接提供原题参数，缺参或未核实的原式不推荐直接录入', () => {
+  const request = createPlanner('求 sin x 在 x 趋于 0 时的极限。')
+  assert.match(request.context, /"expression":"SIN\(X\)"/)
+  assert.doesNotMatch(request.context, /SIN\(X\)\/X/)
+  for (const text of ['求 sin(x) 的极限', '求 cos x 在 x 趋于 1 时的极限']) {
+    assert.doesNotMatch(createPlanner(text).context, /首先调用/)
+  }
+})

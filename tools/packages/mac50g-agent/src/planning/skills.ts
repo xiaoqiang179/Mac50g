@@ -56,13 +56,17 @@ const formulas = new Map([
   ['(X^2-4)/(X-2)', 'variable leftShift squareRoot four subtract variable enter two subtract divide'],
 ]);
 
+export function supportsLimit(request: { expression: string; variable: string; point: string }) {
+  return request.variable === 'X' && formulas.has(request.expression) && /^\d+$/.test(request.point);
+}
+
 export async function calculus(
   calc: Calculator, step: Extract<Step, { action: 'lim' | 'integral' }>, depth: number,
 ) {
   if (step.action === 'lim') {
     const expression = canonicalExpression(step.expression)!;
     const path = formulas.get(expression);
-    check(path && /^\d+$/.test(step.point), '未核实此极限的直接录入路径');
+    check(path && supportsLimit({ ...step, expression }), '未核实此极限的直接录入路径');
     mainScreen(await calc.press(...path.split(' ')));
     const formula = await calc.stack();
     check(formula.depth === depth + 1 && formula.formula === expression, '原式录入不符');
