@@ -2,6 +2,7 @@ import { planAnswer } from './plan-answer.js';
 import type { AgentParams } from './agent.js';
 import { AuthorizationDenied } from './authorization.js';
 import { createPlanner } from './planning/index.js';
+import { missingActions } from './planning/request.js';
 import { observeTool } from './run-steps.js';
 import { createTaskVerification } from './task-verification.js';
 import { createToolExecutor } from './tool-executor.js';
@@ -72,6 +73,13 @@ export function createExecution(params: AgentParams, host: MCPToolInfo[], keys: 
     const claim = assessConsistency(answer, evidence);
     if (claim.mismatch) return { ...verdict, ...claim, status: 'mismatch' as const,
       answer: '最终声明不一致，当前读回 ' + value };
+    const missing = missingActions(intent, steps);
+    if (missing.length) {
+      const reason = params.language === 'en'
+        ? 'Execution of ' + missing.join(', ') + ' is unconfirmed.'
+        : '尚未核实 ' + missing.join('、') + ' 的执行。';
+      return { ...verdict, verified: false, status: 'readback' as const, reason, answer: programAnswer + '\n\n' + reason };
+    }
     const status = claim.verified ? 'verified' as const : 'readback' as const;
     return { ...verdict, ...claim, status, answer: programAnswer };
   }

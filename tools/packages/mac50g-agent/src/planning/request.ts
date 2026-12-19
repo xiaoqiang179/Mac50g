@@ -35,6 +35,23 @@ const definitions = {
 export type Step = z.infer<typeof definitions[keyof typeof definitions]>;
 export type Command = Extract<Step, { source: string }>;
 
+// 模型可能只提交了原题的前半段。最终核对累计完成的命令，不能把 RPN 等环境提示算成待执行步骤。
+export function missingActions(original: string, steps: readonly Step[]) {
+  const positive = original.replace(/(?:不要|不必|不用|无需|不求|不打印|(?<![分特])别|勿|禁止|without|don't|do not)[^,，。；！\n]*/gi, '');
+  const words = new Set(positive.toLowerCase().match(/[a-z][a-z0-9]*/g));
+  const done = new Set(steps.map(step => step.action));
+  return queryCatalog(positive)
+    .filter(c => {
+      if (c.id === 'matrix') return true;
+      if (c.id === 'RANM') return /生成|创建|\b(?:generate|create|RANM)\b/i.test(positive);
+      // 检索允许子串，验收则要求完整的命令或操作词，避免把 determine 认作 DET。
+      return c.level === 'L2' && c.keywords.some(term =>
+        /^[a-z]/i.test(term) ? words.has(term.toLowerCase()) : positive.includes(term));
+    })
+    .filter(c => !done.has(c.id))
+    .map(c => c.id);
+}
+
 function one(text: string, pattern: RegExp) {
   const matches = [...text.matchAll(pattern)];
   return matches.length === 1 ? matches[0] : undefined;
