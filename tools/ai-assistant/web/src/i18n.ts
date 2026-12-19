@@ -39,6 +39,9 @@ export function installLanguage(host: Window): void {
 
 // 同一行保存英文与简体中文。按编号替换参数，保留原始键名、读屏文字和引文。
 export const translations = {
+  confirmClear: ['Clear all {0} levels? Top first {1}', '确认清空全部 {0} 层吗？从栈顶起为 {1}'],
+  approveClear: ['Clear stack', '确认清栈'],
+  declineClear: ['Keep stack', '保留原栈'],
   title: ['Mac50g AI Assistant', 'Mac50g AI 助手'],
   subtitle: ['Check results against the HP 50g ROM', '由真实 HP 50g ROM 执行，结果可验证'],
   settings: ['Settings', '设置'],

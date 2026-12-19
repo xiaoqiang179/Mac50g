@@ -1,3 +1,4 @@
+import { clearStack, requestsClear, type ConfirmClear } from './clear-stack.js';
 import { answerLanguage, status, type Language } from './language.js';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -31,6 +32,7 @@ export interface ManualSearchResult {
 }
 
 export type AssistantParams = Omit<AgentParams, 'mcp'> & {
+  confirmClear?: ConfirmClear;
   openCalculator: (signal?: AbortSignal) => Promise<MCPToolHandle>;
 };
 
@@ -126,7 +128,8 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     throwIfAborted(signal);
     const history = boundTranscript(params.history);
     const messages = [{ role: 'user' as const, content: routeUserContent(params.intent, history) }];
-    const { decision } = await requestModel(params, { phase: 'route' }, {
+    const clear = requestsClear(params.intent);
+    const { decision } = clear ? { decision: 'calculator' } : await requestModel(params, { phase: 'route' }, {
       system: ROUTE_PROMPT, messages, tools: [], thinking: false, signal,
     });
     if (decision === 'calculator') {
@@ -134,6 +137,11 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       calculator = mcp;
       session = new CalculatorSession(mcp);
       await session.lock(lockTtlMs(timeoutMs), signal);
+      if (clear) {
+        const result = await clearStack(session.tools, params.confirmClear ?? (async () => false), signal);
+        finish('ok', { route: 'clear', result });
+        return result;
+      }
       const result = await runAgent({
         ...params,
         mcp: session.tools,

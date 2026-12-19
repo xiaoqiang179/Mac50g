@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
@@ -124,10 +125,23 @@ function serveStatic(res: ServerResponse, webDist: string, pathname: string): vo
 
 export async function startWebServer(options: WebServerOptions): Promise<WebServerHandle> {
   const gate = new RunGate();
+  let pending: { id: string; finish: (approved: boolean) => void } | undefined;
   const server = createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/api/health') {
       writeJSON(res, 200, { ok: true });
       return;
+    }
+    if (req.method === 'POST' && req.url === '/api/confirm') {
+      try {
+        const { id, approved } = JSON.parse(await readBody(req));
+        if (!pending || id !== pending.id || typeof approved !== 'boolean') {
+          return writeJSON(res, 409, { ok: false });
+        }
+        pending.finish(approved);
+        return writeJSON(res, 200, { ok: true });
+      } catch {
+        return writeJSON(res, 400, { ok: false });
+      }
     }
     if (req.method === 'POST' && req.url === '/api/cancel') {
       writeJSON(res, 200, { ok: gate.cancel() });
@@ -204,6 +218,18 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
           },
         });
         const result = await runAssistant({
+          confirmClear: (request, signal) => new Promise(resolve => {
+            const id = randomUUID();
+            function finish(approved: boolean) {
+              signal.removeEventListener('abort', cancel);
+              if (pending?.id === id) pending = undefined;
+              resolve(approved);
+            }
+            const cancel = () => finish(false);
+            pending = { id, finish };
+            signal.addEventListener('abort', cancel, { once: true });
+            if (signal.aborted || !writeSSE(res, { type: 'confirmation', id, ...request })) cancel();
+          }),
           language: body.language === 'en' ? 'en' : 'zh-Hans',
           provider,
           openCalculator: async (signal) => {

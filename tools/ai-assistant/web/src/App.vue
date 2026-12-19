@@ -41,6 +41,24 @@ const modelFailure = ref<Feedback>()
 const modelsError = computed(() => feedbackText(modelFailure.value))
 const messages = ref<ChatMessage[]>([])
 const running = ref(false)
+const confirmation = ref<Extract<StreamEvent, { type: 'confirmation' }>>()
+
+async function confirmClear(approved: boolean) {
+  if (!confirmation.value) return
+  const { id } = confirmation.value
+  confirmation.value = undefined
+  try {
+    const response = await fetch('/api/confirm', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id, approved }),
+    })
+    if (!response.ok) throw new Error(t('cancelled'))
+  }
+  catch (error) {
+    runFailure.value = requestFailure(error, 'runFailed')
+  }
+}
 const activeAssistantId = ref<string | null>(null)
 const status = ref<Feedback>()
 const statusText = computed(() => feedbackText(status.value))
@@ -190,6 +208,9 @@ function handleEvent(assistantId: string, event: StreamEvent): void {
     return
 
   switch (event.type) {
+    case 'confirmation':
+      confirmation.value = event
+      break
     case 'status':
       finishActivity(msg.activity)
       status.value = event
@@ -308,6 +329,7 @@ async function onSubmit(message: PromptInputMessage): Promise<boolean> {
   finally {
     const msg = messages.value.find(m => m.id === assistantId)
     if (msg) finishActivity(msg.activity)
+    confirmation.value = undefined
     running.value = false
     activeAssistantId.value = null
     status.value = undefined
@@ -482,6 +504,13 @@ void initializeSettings()
         <summary>{{ modelsError }}</summary>
         {{ modelFailure.message }}
       </details>
+      <div v-if="confirmation" role="alert" class="mb-3 space-y-2 text-sm">
+        <p class="break-words">{{ t('confirmClear', confirmation.depth, confirmation.preview.join(' · ')) }}</p>
+        <div class="flex gap-2">
+          <button class="rounded-md border px-3 py-2" @click="confirmClear(false)">{{ t('declineClear') }}</button>
+          <button class="rounded-md bg-destructive px-3 py-2 text-white" @click="confirmClear(true)">{{ t('approveClear') }}</button>
+        </div>
+      </div>
       <PromptInput @submit="onSubmit">
         <PromptInputBody>
           <PromptInputTextarea class="max-h-[min(12rem,24dvh)]" :aria-label="t('prompt')" />

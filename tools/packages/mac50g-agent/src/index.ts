@@ -2,6 +2,7 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_SOCKET_PATH } from "@mac50g/shared";
+import { createInterface } from "node:readline/promises";
 import { runAssistant } from "./assistant.js";
 import {
   DEFAULT_MAX_ITERATIONS,
@@ -243,6 +244,17 @@ async function main(): Promise<void> {
       },
     });
     const result = await runAssistant({
+      confirmClear: async ({ depth, preview }, signal) => {
+        if (!process.stdin.isTTY) return false;
+        const terminal = createInterface({ input: process.stdin, output: process.stderr });
+        try {
+          const prompt = `将清空 ${depth} 层，栈顶起为 ${JSON.stringify(preview)}。输入 CLEAR 确认，其他输入取消。
+`;
+          return await terminal.question(prompt, { signal }) === "CLEAR";
+        } finally {
+          terminal.close();
+        }
+      },
       provider,
       openCalculator: async (signal) => {
         await mcp.connect(signal);

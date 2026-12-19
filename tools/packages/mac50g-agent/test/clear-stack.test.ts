@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { clearStack, requestsClear } from '../src/clear-stack.js';
+import type { MCPToolHandle } from '../src/mcp-client.js';
+import { startWebServer } from '../src/web.js';
+
+function device() {
+  const stack = ['42', '73'];
+  const writes: string[][] = [];
+  const mcp: MCPToolHandle = {
+    listTools: async () => [], close: async () => {},
+    async callTool(name, args) {
+      if (name === 'lock_input') return { token: 'local' };
+      if (name === 'get_status') return { cpuIdle: true, keyboardPending: false, stackDepthValid: true, stackDepth: stack.length };
+      if (name === 'read_display_text') return { available: true,
+        text: 'RAD DEC RPN\n{HOME}\n1: 42\nF1: EDIT | F5: PURGE | F6: CLEAR' };
+      if (name === 'read_stack') {
+        const level = Number(args.level);
+        return { available: !!stack.length, level, depth: stack.length, nibblesBase64: stack[level - 1] };
+      }
+      if (name === 'press_keys') {
+        writes.push(args.keys as string[]);
+        stack.length = 0;
+        return { accepted: args.keys };
+      }
+      return { ok: true };
+    },
+  };
+  return { stack, writes, mcp };
+}
+
+test('清栈只接受独立指令，拒绝、超期和下层对象改变均零发键', async () => {
+  assert.ok(requestsClear('请清空栈'));
+  for (const text of ['不要清栈', '请清栈？', '清空栈会怎样', '我确认清空刚才那两层', '先清栈再计算']) {
+    assert.equal(requestsClear(text), false);
+  }
+  for (const mode of ['reject', 'expire', 'change']) {
+    const { mcp, writes, stack } = device();
+    const result = await clearStack(mcp, async request => {
+      assert.equal(request.depth, 2);
+      if (mode === 'change') stack[1] = '37';
+      if (mode === 'expire') await new Promise(resolve => setTimeout(resolve, 20));
+      return mode !== 'reject';
+    }, undefined, mode === 'expire' ? 5 : 1000);
+    assert.equal(result.verified, false);
+    assert.deepEqual(writes, []);
+  }
+});
+
+test('网页确认只允许本次随机编号一次，复读栈深后才成功且不调用模型', async () => {
+  const { mcp, writes } = device();
+  const server = await startWebServer({ port: 0, socketPath: '', serverEntry: '', webDist: '',
+    settleMs: 0, maxIterations: 1, createMCPClient: () => mcp,
+    createProvider: () => ({ name: 'test', listModels: async () => [], complete: async () => assert.fail() }),
+  });
+  const post = (path: string, data: unknown) => fetch(server.url + path, { method: 'POST', body: JSON.stringify(data) });
+  try {
+    const stream = await post('/api/run', { intent: '清空栈', provider: 'deepseek', apiKey: 'test' });
+    const reader = stream.body!.getReader();
+    const next = async () => JSON.parse(new TextDecoder().decode((await reader.read()).value).slice(6));
+    const prompt = await next();
+    assert.equal(prompt.type, 'confirmation');
+    assert.equal((await post('/api/confirm', { id: 'wrong', approved: true })).status, 409);
+    assert.deepEqual(writes, []);
+    const request = { id: prompt.id, approved: true };
+    assert.equal((await post('/api/confirm', request)).status, 200);
+    assert.equal((await post('/api/confirm', request)).status, 409);
+    const done = await next();
+    assert.equal(done.result.verified, true);
+    assert.deepEqual(writes, [['soft6']]);
+    assert.deepEqual(done.result.keys, ['soft6']);
+  } finally {
+    await server.close();
+  }
+});

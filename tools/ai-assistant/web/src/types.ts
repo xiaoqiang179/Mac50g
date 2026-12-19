@@ -53,6 +53,7 @@ export interface ChatMessage {
 }
 
 export type StreamEvent =
+  | { type: 'confirmation'; id: string; depth: number; preview: string[]; expiresAt: number }
   | ({ type: 'status' } & Feedback)
   | { type: 'tool_start'; id: string; name: string; args: Record<string, unknown> }
   | { type: 'tool_result'; id: string; name: string; args: Record<string, unknown>; result?: unknown; error?: string }

@@ -4,9 +4,9 @@ import type { MCPToolHandle } from './mcp-client.js';
 
 export class AuthorizationDenied extends Error {}
 
-// 尚无可信的二次确认入口。模型参数、对话历史和用户原话都不能充当绑定现场的批准。
+// 清栈仅由独立的确认流程发起。模型参数、对话历史和用户原话都不能充当绑定现场的批准。
 export function denyClearStack(): never {
-  throw new AuthorizationDenied('清空栈需要单独确认当前栈和动作。当前版本请用户手动操作，禁止换用其他按键。');
+  throw new AuthorizationDenied('清空栈需要单独确认当前栈和动作。请用户单独发送“清空栈”并在提示中确认，禁止换用其他按键。');
 }
 
 interface Display {
