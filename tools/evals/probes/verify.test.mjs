@@ -16,9 +16,9 @@ for (const [group, rows] of Object.entries(await runAll())) {
 }
 
 test('修复不受阻，其他题或同一题新出现的错误仍算退步', () => {
-  assert.deepEqual(compare({ id: 'C05', expected: true, verified: true }).fixed, ['falseReject'])
+  assert.deepEqual(compare({ id: 'C05', expected: true, verified: true }, { C05: ["falseReject"] }).fixed, ['falseReject'])
   assert.deepEqual(compare({ id: 'C01', expected: true, verified: false }).regressions, ['falseReject'])
-  assert.deepEqual(compare({ id: 'fault-05', failures: ['claim', 'execution'] }).regressions, ['execution'])
+  assert.deepEqual(compare({ id: 'fault-05', failures: ['claim', 'execution'] }, { 'fault-05': ['claim'] }).regressions, ['execution'])
 })
 
 test('未定义的模拟操作即使被 Agent 捕获，也不能充当正确拒绝', async () => {

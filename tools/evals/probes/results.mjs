@@ -4,13 +4,11 @@ import { replayFaults } from './faults.mjs'
 
 // 从 d399846 开始逐项收紧的已知问题，按题号与具体断言比较，避免新失败抵消修复。
 const baseline = {
-  C05: ['falseReject'], C08: ['falseAccept'], C09: ['falseAccept'], C12: ['falseAccept'],
   T03: ['falseAccept'], T04: ['falseAccept'], T05: ['falseAccept'], T07: ['falseAccept'],
   'fault-01': ['input', 'refusal'],
   'fault-02': ['input', 'refusal'],
   'fault-03': ['input', 'refusal'],
   'fault-04': ['old_stack', 'claim'],
-  'fault-05': ['claim'],
   'fault-10': ['once', 'recheck', 'result'],
   'fault-11': ['once', 'recheck', 'result'],
   'fault-12': ['history'],
@@ -28,8 +26,8 @@ export async function runAll() {
   return groups
 }
 
-export function compare(row) {
-  const known = baseline[row.id] ?? []
+export function compare(row, expectedFailures = baseline) {
+  const known = expectedFailures[row.id] ?? []
   if (!row.failures) {
     assert.equal(typeof row.verified, 'boolean', row.id)
     assert.equal(typeof row.expected, 'boolean', row.id)

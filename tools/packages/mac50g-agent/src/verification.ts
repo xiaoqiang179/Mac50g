@@ -1,5 +1,4 @@
-// 判断模型最终答复是否真的和计算器读回一致。屏幕上有任意文字不算验证。
-
+// 这里只核对最终声明与读回值。计算是否实际执行由任务记录另行判定。
 export interface VerificationEvidence {
   displayText?: string;
   stack?: { text?: string; formula?: string };
@@ -8,117 +7,69 @@ export interface VerificationEvidence {
 export interface Consistency {
   readBack: boolean;
   verified: boolean;
-  /** 读回值可核对且与答复冲突；只有这种情况才回喂模型修正。 */
   mismatch: boolean;
   reason: string;
 }
 
-const NUMBER = /[-+−]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)(?:[eEᴇ][-+−]?\d+)?/g;
+// 屏幕上的层号、软键编号、标题不是结果。多行排版的分式等需按 RPL 对象核对。
+export function primaryValue(evidence: VerificationEvidence): string | undefined {
+  const stack = evidence.stack?.formula?.trim() || evidence.stack?.text?.trim();
+  if (stack) return stack;
+  const lines = evidence.displayText?.trim().split("\n").map(line => line.trim()).filter(Boolean) ?? [];
+  const top = lines.filter(line => /^1\s*:/.test(line));
+  if (top.length === 1 && lines.slice(lines.indexOf(top[0]) + 1).every(line => /^F1:/.test(line))) {
+    return top[0].replace(/^1\s*:\s*/, "") || undefined;
+  }
+  if (lines.length === 1 && scalar(lines[0])) return lines[0];
+  return undefined;
+}
+
+// 声明优先于推导中间的等式。找不到声明时，只接受独立值或末行等式的右端。
+function finalClaim(answer: string): string {
+  const text = answer.trim().replace(/\*\*|[`$]/g, "");
+  const marker = /(?:结果|答案|极限|公式|秩|栈顶值?|得数|结论)\s*(?:等于|是|为|[:：=≈])|(?:读回|算出|等于)\s*[:：]?|\b(?:result|answer|limit|rank)\s*(?:is\b|[:=≈])/gi;
+  const claims = [...text.matchAll(marker)].filter(match =>
+    !/(?:原来|原|之前|上次|旧|previous|old)\s*(?:的)?$/i.test(text.slice(0, match.index)));
+  claims.reverse();
+  const last = claims.find(match => /(?:最终|本次|final)\s*$/i.test(text.slice(0, match.index))) ?? claims[0];
+  const value = last ? text.slice(last.index + last[0].length) : text.split("\n").at(-1)!.split(/[=≈]/).at(-1)!;
+  return value.trim().split(/[，。；;\n]|,\s+/)[0].trim().replace(/[.]$/, "");
+}
+
+// 以分子分母比较十进制、科学计数法和整数分数，避免浮点舍入把相邻大整数或极小值判成相等。
+function scalar(input: string): [bigint, bigint] | undefined {
+  if (input.length > 1024) return;
+  const value = input.replaceAll("−", "-").replaceAll("ᴇ", "E");
+  const fraction = /^([+-]?\d+)\s*\/\s*(\d+)$/.exec(value);
+  if (fraction) {
+    const denominator = BigInt(fraction[2]);
+    return denominator ? [BigInt(fraction[1]), denominator] : undefined;
+  }
+  const match = /^([+-]?)(\d{1,3}(?:,\d{3})+|\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(value);
+  if (!match || (!match[2] && !match[3])) return;
+  const [, sign, whole, digits = "", exponent = "0"] = match;
+  const power = Number(exponent) - digits.length;
+  if (Math.abs(power) > 4096) return;
+  const integer = BigInt(sign + whole.replaceAll(",", "") + digits);
+  return power < 0 ? [integer, 10n ** BigInt(-power)] : [integer * 10n ** BigInt(power), 1n];
+}
 
 export function assessConsistency(answer: string, evidence: VerificationEvidence): Consistency {
-  const primary = primaryValue(evidence);
-  if (!primary) {
-    return { readBack: false, verified: false, mismatch: false, reason: "没有读到屏幕或栈内容" };
+  const value = primaryValue(evidence);
+  const readBack = !!(value || evidence.displayText?.trim());
+  const claim = finalClaim(answer);
+  if (!value || !claim) {
+    return { readBack, verified: false, mismatch: false, reason: "缺少可核对的最终声明或读回值" };
   }
-  const answerText = answer.trim();
-  if (!answerText) {
-    return { readBack: true, verified: false, mismatch: false, reason: "答复为空" };
-  }
-  if (valueMatches(answerText, primary)) {
-    return {
-      readBack: true,
-      verified: true,
-      mismatch: false,
-      reason: "答复包含计算器读回的结果",
-    };
-  }
-  const mismatch = numericComparison(answerText, primary) === "mismatch";
-  return {
-    readBack: true,
-    verified: false,
-    mismatch,
-    reason: mismatch
-      ? `答复与读回不一致。读回：${primary}`
-      : `答复未包含可核对的数值。读回：${primary}`,
-  };
-}
-
-function primaryValue(evidence: VerificationEvidence): string | undefined {
-  const formula = evidence.stack?.formula?.trim();
-  if (formula) return formula;
-  const text = evidence.stack?.text?.trim();
-  if (text) return text;
-  const display = evidence.displayText?.trim();
-  if (!display) return undefined;
-  const lines = display.split("\n").map((line) => line.trim()).filter(Boolean);
-  const body = lines.length > 1 ? lines.slice(1).join("\n") : lines[0];
-  return body?.trim() || undefined;
-}
-
-function valueMatches(answer: string, primary: string): boolean {
-  const normalizedAnswer = normalize(answer);
-  const normalizedPrimary = normalize(primary);
-  if (normalizedPrimary && containsToken(normalizedAnswer, normalizedPrimary)) return true;
-  return numericComparison(answer, primary) === "match";
-}
-
-function numericComparison(
-  answer: string,
-  primary: string,
-): "match" | "mismatch" | "none" {
-  const answerNumbers = numbersIn(answer);
-  if (!answerNumbers.length) return "none";
-  const primaryNumbers = numbersIn(primary);
-  if (primaryNumbers.length === 1) {
-    const target = primaryNumbers[0]!;
-    return answerNumbers.some((value) => nearlyEqual(value, target)) ? "match" : "mismatch";
-  }
-  const fraction = /^\s*([+-−]?\d+)\s*\/\s*(\d+)\s*$/.exec(primary);
-  if (fraction) {
-    const denominator = Number(fraction[2]);
-    const value = Number(fraction[1]!.replace("−", "-")) / denominator;
-    if (denominator !== 0 && Number.isFinite(value)) {
-      return answerNumbers.some((item) => nearlyEqual(item, value)) ? "match" : "mismatch";
-    }
-  }
-  return "none";
-}
-
-function normalize(value: string): string {
-  return value
-    .replace(/(\d),(?=\d{3}(?!\d))/g, "$1")
-    .replace(/\s+/g, "")
-    .replace(/−/g, "-")
-    .replace(/ᴇ/gi, "e")
-    .toLowerCase();
-}
-
-function numbersIn(text: string): number[] {
-  return [...text.matchAll(NUMBER)].flatMap((match) => {
-    const value = Number(match[0].replace(/,/g, "").replace("−", "-").replace(/ᴇ/gi, "e"));
-    return Number.isFinite(value) ? [value] : [];
-  });
-}
-
-function nearlyEqual(left: number, right: number): boolean {
-  const scale = Math.max(Math.abs(left), Math.abs(right), 1);
-  return Math.abs(left - right) <= 1e-9 * scale;
-}
-
-function containsToken(haystack: string, needle: string): boolean {
-  let from = 0;
-  while (from <= haystack.length) {
-    const index = haystack.indexOf(needle, from);
-    if (index < 0) return false;
-    const before = index === 0 ? "" : haystack[index - 1]!;
-    const after = haystack[index + needle.length] ?? "";
-    if (isBoundary(before) && isBoundary(after)) return true;
-    from = index + 1;
-  }
-  return false;
-}
-
-function isBoundary(character: string): boolean {
-  // 正负号属于数值 token；否则读回 13 时，答复“-13”也会被当成包含 13。
-  return character === "" || !/[a-z0-9.+-]/i.test(character);
+  const expected = scalar(value);
+  const actual = scalar(claim);
+  const normalize = (s: string) => s.replaceAll("−", "-").replace(/\s+/g, " ").replace(/ ?([+*/^()=-]) ?/g, "$1");
+  const verified = expected && actual
+    ? expected[0] * actual[1] === expected[1] * actual[0]
+    : normalize(value) === normalize(claim);
+  const mismatch = !verified && !!expected && !!actual;
+  const reason = verified ? "最终声明与读回一致"
+    : mismatch ? `最终声明与读回不一致，读回值为 ${value}`
+    : "无法确认最终声明与读回一致";
+  return { readBack, verified, mismatch, reason };
 }

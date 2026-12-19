@@ -57,6 +57,28 @@ test("数值解析不把前置标点或逗号千分位解析错", () => {
   assert.equal(assessConsistency("结果:1.3E1", { stack: { text: "13" } }).verified, true);
 });
 
+test("只比较最终声明，排除层号、旧值、趋近点、分母和公式中的常数", () => {
+  const top = { stack: { text: "7" } };
+  for (const text of ["第 7 层的结果为 6", "原结果为 7，本次结果是 8", "当 t 趋于 7 时，极限为 8",
+    "Previous answer: 7. Final answer: 17", "最终结果为 8，旧结果为 7", "结果为 1/7", "结果为 T+7", "我按了 7 次"]) {
+    assert.equal(assessConsistency(text, top).verified, false, text);
+  }
+  assert.equal(assessConsistency("读回 **7**。", top).verified, true);
+  assert.equal(assessConsistency("结果为 T-7", { stack: { formula: "Z-7" } }).verified, false);
+  assert.equal(assessConsistency("结果为 9007199254740993", { stack: { text: "9007199254740992" } }).mismatch, true);
+  assert.equal(assessConsistency("结果为 0", { stack: { text: "1E-15" } }).mismatch, true);
+  assert.equal(assessConsistency("答案为 −.125", { stack: { formula: "-1 / 8" } }).verified, true);
+});
+
+test("只从明确且完整的一层 LCD 文字回读结果", () => {
+  const lcd = { displayText: "RAD DEC RPN\n2: 78\n1: 9\nF1: EDIT | F2: VIEW" };
+  assert.equal(assessConsistency("结果为 9", lcd).verified, true);
+  assert.equal(assessConsistency("结果为 78", lcd).mismatch, true);
+  for (const displayText of ["RAD\n1: 9\n12", "1: 9\n1: 0", "RAD\nF1: 9"]) {
+    assert.equal(assessConsistency("结果为 9", { displayText }).verified, false);
+  }
+});
+
 test("非数值答复不会因栈上的旧值回喂重试", async () => {
   let completions = 0;
   const mcp: MCPToolHandle = {
