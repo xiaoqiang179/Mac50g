@@ -8,7 +8,13 @@ export function finishActivity(entries: ActivityEntry[]): void {
 }
 
 export function applyActivityEvent(entries: ActivityEntry[], event: StreamEvent): void {
-  if (event.type === 'reasoning_delta') {
+  if (event.type === 'answer_reset') {
+    // 撤回旧声明及其流式文本，保留可展开的工具证据。
+    for (let i = entries.length - 1; i >= 0; i--) {
+      if (entries[i].type === 'answer') entries.splice(i, 1)
+    }
+  }
+  else if (event.type === 'reasoning_delta') {
     if (!event.text) return
     const last = entries.at(-1)
     if (last?.type === 'reasoning' && last.streaming) {

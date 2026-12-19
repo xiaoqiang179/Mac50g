@@ -18,4 +18,4 @@ export type AgentEvent =
       reason?: string;
     }
   | { type: 'cancelled'; code: 'timeout' | 'iterations' | 'cancelled'; keys: string[]; message: string; displayText?: string; stack?: { objectType?: string; text?: string } }
-  | { type: 'answer_reset' }
+  | { type: 'answer_reset'; replacement?: boolean }

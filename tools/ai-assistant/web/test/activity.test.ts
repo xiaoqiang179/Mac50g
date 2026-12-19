@@ -91,3 +91,13 @@ test('按键卡展示自动读屏和实际接受的按键，兼容旧记录和�
   assert.equal(toolDetail('enter_rpn', { value: 'RANK' }, { stack: { text: '10' }, display: { text: '1: 10' } }),
     'RANK\n栈顶 · 10\n1: 10')
 })
+
+test('撤回应答时不保留错误步骤，也不删除实际工具记录', () => {
+  const entries: ActivityEntry[] = []
+  applyActivityEvent(entries, { type: 'answer_delta', text: '按了 quote' })
+  applyActivityEvent(entries, { type: 'tool_start', id: 'a', name: 'read_stack', args: { level: 1 } })
+  applyActivityEvent(entries, { type: 'answer_reset' })
+  applyActivityEvent(entries, { type: 'answer_delta', text: 'variable sine' })
+  assert.deepEqual(entries.map(e => e.type), ['tool', 'answer'])
+  assert.doesNotMatch(JSON.stringify(entries), /quote/)
+})

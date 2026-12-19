@@ -152,7 +152,8 @@ async function runAgentLoop(params: AgentParams, progress: Progress): Promise<Ag
     throwIfAborted(signal);
     onEvent?.(status('thinking', language));
     const step = { phase: 'agent' as const, iteration };
-    const { response, streamedText } = await requestModel(params, step, {
+    const observers = execution.hasPlanOutput() ? { ...params, onEvent: undefined } : params;
+    const { response, streamedText } = await requestModel(observers, step, {
       system, tools, thinking, signal,
       messages: compactMessages(messages, initial, params.checkpoint!, params.options?.variant),
     });
@@ -196,7 +197,7 @@ async function runAgentLoop(params: AgentParams, progress: Progress): Promise<Ag
       continue;
     }
 
-    if (streamedText && verdict.answer !== response.text) onEvent?.({ type: 'answer_reset' });
+    if (streamedText && verdict.answer !== response.text) onEvent?.({ type: 'answer_reset', replacement: true });
     const report = { ...evidence, ...verdict };
     onEvent?.({ type: 'evidence', ...report });
     log?.write('evidence', report);

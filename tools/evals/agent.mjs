@@ -147,7 +147,7 @@ export async function trial(task, row, provider, { host = withHost, lookupManual
             },
           },
           onEvent(event) {
-            if (event.type === 'answer_reset') row.corrected = true
+            if (event.type === 'answer_reset' && !event.replacement) row.corrected = true
             if (event.type === 'cancelled') turn.stop = event.code
           },
         })

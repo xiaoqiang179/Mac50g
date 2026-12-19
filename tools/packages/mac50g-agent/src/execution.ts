@@ -1,3 +1,4 @@
+import { planAnswer } from './plan-answer.js';
 import type { AgentParams } from './agent.js';
 import { AuthorizationDenied } from './authorization.js';
 import { createPlanner } from './planning/index.js';
@@ -58,14 +59,24 @@ export function createExecution(params: AgentParams, host: MCPToolInfo[], keys: 
     // 最后一步经过技能的独立检查后，再对照稳定栈顶。缺少后续步骤或输出时只显示读回。
     const output = plan?.completed.at(-1)?.output;
     const value = output?.formula ?? output?.text;
-    if (plan?.phase !== 'done' || keys.length !== lastPlanKeys || !value ||
-        verdict.status !== 'readback' || evidence.environment?.host.stackDepth !== output?.depth ||
-        value !== (evidence.stack?.formula ?? evidence.stack?.text)) return verdict;
+    if (plan?.phase !== 'done' || keys.length !== lastPlanKeys || !value) return verdict;
+    if (verdict.status !== 'verified' && verdict.status !== 'readback') return verdict;
+    if (evidence.environment?.host.stackDepth !== output?.depth ||
+        value !== (evidence.stack?.formula ?? evidence.stack?.text)) {
+      const reason = '计划结束后栈顶或深度发生变化，无法核实结果。';
+      return { ...verdict, verified: false, status: 'insufficient' as const, reason, answer: reason };
+    }
+
+    const steps = plan.completed.map(item => item.step);
+    const programAnswer = planAnswer(steps, keys, value, params.language);
     const claim = assessConsistency(answer, evidence);
-    return { ...verdict, ...claim, status: claim.verified ? 'verified' as const :
-      claim.mismatch ? 'mismatch' as const : verdict.status,
-      answer: claim.mismatch ? '最终声明不一致，当前读回 ' + value : answer };
+    if (claim.mismatch) return { ...verdict, ...claim, status: 'mismatch' as const,
+      answer: '最终声明不一致，当前读回 ' + value };
+    const status = claim.verified ? 'verified' as const : 'readback' as const;
+    return { ...verdict, ...claim, status, answer: programAnswer };
   }
 
-  return { tools, context: planner?.context, execute, assess };
+  return { tools, context: planner?.context, execute, assess,
+    hasPlanOutput: () => !!planner?.state.completed.at(-1)?.output };
+
 }

@@ -235,6 +235,7 @@ function handleEvent(assistantId: string, event: StreamEvent): void {
       }
       break
     case 'answer_reset':
+      applyActivityEvent(msg.activity, event)
       msg.text = ''
       break
     case 'cancelled':
