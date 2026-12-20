@@ -15,6 +15,20 @@ export interface SavedObject extends ObjectOutput {
   final: boolean;
 }
 
+// 操作只引用对象编号。计算产生新对象，打印等操作只消费目标，不覆盖计算结果。
+export interface VerifiedOperation {
+  action: string;
+  inputId?: number;
+  resultId?: number;
+}
+
+// 目标可以来自更早的会话对象，也可以来自本轮某个输出。提交时按编号和实际读回双重核对。
+export interface ObjectUse {
+  action: string;
+  target: { id: number } | { index: number };
+  observed: ObjectRead;
+}
+
 const kinds = new Set(['integer', 'real', 'complex', 'string', 'algebraic', 'matrix', 'vector', 'list']);
 
 function snapshot(o: ObjectRead): ObjectRead | undefined {
@@ -32,21 +46,35 @@ export function createObjectMemory() {
   let serial = 0;
   let turn = 0;
 
-  function remember(outputs: readonly ObjectOutput[], top: ObjectRead) {
+  function remember(outputs: readonly ObjectOutput[], top: ObjectRead, use?: ObjectUse): VerifiedOperation[] {
     const last = outputs.at(-1)?.output;
-    if (last && (last.depth !== top.depth || !sameObject(last, top))) return;
-    if (!snapshot(top)) return;
-    const steps = outputs.length ? outputs.slice(-8) : [{ action: 'read_stack', output: top }];
+    if (last && (last.depth !== top.depth || !sameObject(last, top))) return [];
+    if (!snapshot(top)) return [];
+    const steps = outputs.length || use ? outputs : [{ action: 'read_stack', output: top }];
     const saved: SavedObject[] = [];
-    turn++;
-    for (const [index, item] of steps.entries()) {
+    const byIndex = new Map<number, SavedObject>();
+    const operations: VerifiedOperation[] = [];
+    if (steps.length) turn++;
+    for (let index = Math.max(0, steps.length - 8); index < steps.length; index++) {
+      const item = steps[index];
       const output = snapshot(item.output);
       if (!output) continue;
-      const sourceId = item.fromPrevious ? saved.at(-1)?.id : item.sourceId;
-      saved.push({ id: ++serial, turn, action: item.action, final: index === steps.length - 1, output, sourceId });
+      const sourceId = item.fromPrevious ? byIndex.get(index - 1)?.id : item.sourceId;
+      const record = { id: ++serial, turn, action: item.action, final: index === steps.length - 1, output, sourceId };
+      saved.push(record);
+      byIndex.set(index, record);
+      operations.push({ action: item.action, inputId: sourceId, resultId: record.id });
     }
-    turns.push(saved);
+    if (saved.length) turns.push(saved);
     if (turns.length > 8) turns.shift();
+    if (use) {
+      const ref = use.target;
+      const object = 'id' in ref ? turns.flat().find(o => o.id === ref.id) : byIndex.get(ref.index);
+      if (object && sameObject(object.output, use.observed)) {
+        operations.push({ action: use.action, inputId: object.id });
+      }
+    }
+    return operations;
   }
 
   return { remember, entries: () => structuredClone(turns.flat()) };

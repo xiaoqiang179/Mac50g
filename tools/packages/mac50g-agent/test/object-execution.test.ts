@@ -79,6 +79,8 @@ test('会话标量可只读查回，打印仅提交一次 PR1，忽略客户端�
   assert.equal(h.reads(), before);
   const result = await h.request('现在只把这个结果打印一份，别印整个栈。');
   assert.ok(result.verified, result.answer);
+  assert.deepEqual(h.checkpoint.operations(), [{ action: 'PR1', inputId: 1 }]);
+  assert.equal(h.checkpoint.objects().length, 1);
   assert.deepEqual(h.writes, [entryKeys('PR1')]);
   assert.equal(h.held(), false);
 });
@@ -119,6 +121,7 @@ test('纸带不一致或响应丢失时既不重打也不把本轮提升为可�
     assert.equal(result.status, 'failed');
     assert.deepEqual(h.writes, [entryKeys('PR1')]);
     assert.equal(h.checkpoint.objects().length, 1);
+    assert.deepEqual(h.checkpoint.operations(), []);
     assert.equal(h.held(), false);
   }
 });

@@ -4,6 +4,7 @@ import { AuthorizationDenied, type ObjectBinding } from './authorization.js';
 import { createPlanner, type MatrixContinuation } from './planning/index.js';
 import { createWake } from './planning/wake.js';
 import { missingActions } from './planning/request.js';
+import type { ObjectOutput, ObjectUse } from './object-memory.js';
 import { observeTool } from './run-steps.js';
 import { createTaskVerification } from './task-verification.js';
 import { createToolExecutor } from './tool-executor.js';
@@ -105,11 +106,22 @@ export function createExecution(
       return { ...verdict, verified: false, status: 'readback' as const, reason, answer: programAnswer + '\n\n' + reason };
     }
     const status = claim.verified ? 'verified' as const : 'readback' as const;
-    if (claim.verified) checkpoint?.stageOutputs(plan.completed.flatMap(({ step, input, output }) => [
-      ...(input ? [{ action: 'read_stack', output: input }] : []),
-      ...(output ? [{ action: step.action, output, fromPrevious: !!input ||
-        ('source' in step && step.source === 'previous') }] : []),
-    ]));
+    if (claim.verified && checkpoint) {
+      const outputs: ObjectOutput[] = [];
+      let use: ObjectUse | undefined;
+      for (const { step, input, output } of plan.completed) {
+        if (input) outputs.push({ action: 'read_stack', output: input });
+        if (!output) continue;
+        if (step.action === 'PR1') {
+          if (step.source === 'stack') outputs.push({ action: 'read_stack', output });
+          use = { action: step.action, target: { index: outputs.length - 1 }, observed: output };
+        } else {
+          outputs.push({ action: step.action, output, fromPrevious: !!input ||
+            ('source' in step && step.source === 'previous') });
+        }
+      }
+      checkpoint.stageOutputs(outputs, use);
+    }
     return { ...verdict, ...claim, status, answer: programAnswer };
   }
 

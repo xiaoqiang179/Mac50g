@@ -3,7 +3,7 @@ import { idleOff } from './key-readback.js'
 import type { MCPToolHandle } from './mcp-client.js'
 import type { MatrixContinuation } from './planning/index.js'
 import { sameObject, type ObjectRead } from './planning/observe.js'
-import { createObjectMemory, type ObjectOutput } from './object-memory.js'
+import { createObjectMemory, type ObjectOutput, type ObjectUse, type VerifiedOperation } from './object-memory.js'
 import { matrixRows } from './planning/request.js'
 import { entryKeys } from './rpn-entry.js'
 import { enrichStackResult } from './stack-formula.js'
@@ -35,6 +35,7 @@ function newTask(intent: string) {
     // 单次续算凭据仅在本地内存中持有，不放入复盘、模型上下文或日志。
     continuation: undefined as MatrixContinuation | undefined,
     top: undefined as ObjectRead | undefined, outputs: [] as ObjectOutput[], saved: false,
+    use: undefined as ObjectUse | undefined, operations: [] as VerifiedOperation[],
     idle: false, poweredOff: false, obscured: false, busy: false, lost: undefined as Write | undefined,
     before: {} as Observation, samples: 0,
   }
@@ -201,7 +202,12 @@ export function createCheckpoint() {
         !!task.top && task.top.depth === expected.depth && task.observation.depth === expected.depth &&
         sameObject(task.top, expected)
     },
-    stageOutputs(outputs: ObjectOutput[]) { task.outputs = structuredClone(outputs) },
+    // 只在当前设备任务验证后开放操作引用。begin 会清除旧关系，失败任务不回退到更早的操作。
+    operations: () => structuredClone(task.operations),
+    stageOutputs(outputs: ObjectOutput[], use?: ObjectUse) {
+      task.outputs = structuredClone(outputs)
+      task.use = structuredClone(use)
+    },
     begin(intent: string) { sizeQuestion = undefined; task = newTask(intent) },
     hasContinuation() { return !!task.continuation },
     takeContinuation() {
@@ -221,7 +227,7 @@ export function createCheckpoint() {
       if (last?.state === 'executed') last.state = 'verified'
       if (!task.saved && task.idle && !task.obscured && task.samples >= 2 && task.top &&
           task.top.depth === task.observation.depth && task.completed === task.steps.length) {
-        memory.remember(task.outputs, task.top)
+        task.operations = memory.remember(task.outputs, task.top, task.use)
         task.saved = true
       }
     },

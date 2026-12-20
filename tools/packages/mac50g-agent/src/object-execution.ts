@@ -5,7 +5,7 @@ import { createDeviceRunner } from './execution.js';
 import { numberKeys } from './number-entry.js';
 import type { ObjectBinding } from './authorization.js';
 import type { ObjectPlan } from './object-plan.js';
-import type { ObjectOutput } from './object-memory.js';
+import type { ObjectOutput, ObjectUse } from './object-memory.js';
 import { applyCommand, createMatrix } from './planning/matrix.js';
 import { calculator, check, mainScreen, sameObject, type Calculator, type ObjectRead } from './planning/observe.js';
 import { matrixRows } from './planning/request.js';
@@ -123,6 +123,7 @@ export async function runObjectRequest(
     const restored = saved && keys.length > beforeAcquire;
     if (!saved) validate(request, input);
     const outputs: ObjectOutput[] = [];
+    let use: ObjectUse | undefined;
     if (!saved) {
       outputs.push({ action: source.action, output: input });
       checkpoint.setPlan(actions, 1);
@@ -134,14 +135,16 @@ export async function runObjectRequest(
       computed = output.formula ?? output.text;
       outputs.push({ action: calculation, output, sourceId: saved?.id, fromPrevious: !saved });
       checkpoint.setPlan(actions, actions.length - Number(!!print));
-    } else if (saved) {
-      outputs.push({ action: print ? 'PR1' : 'recall', output, sourceId: saved.id });
+    } else if (saved && !print) {
+      outputs.push({ action: 'recall', output, sourceId: saved.id });
     }
     if (print) {
       const original = calculation && print === 'input';
       const target = original ? await swap(calc, binding, output, input) : output;
       binding.current = { action: 'PR1', output: target };
-      await applyCommand(calc, { action: 'PR1', source: 'previous' }, target, false);
+      const observed = await applyCommand(calc, { action: 'PR1', source: 'previous' }, target, false);
+      const reference = print === 'result' ? { index: outputs.length - 1 } : saved ? { id: saved.id } : { index: 0 };
+      use = { action: 'PR1', target: reference, observed };
       printed = true;
       if (original) await swap(calc, binding, target, output);
     }
@@ -152,7 +155,7 @@ export async function runObjectRequest(
     const value = output.formula ?? output.text;
     check(value, '无法确认对象内容');
     checkpoint.setPlan(actions, actions.length);
-    checkpoint.stageOutputs(outputs);
+    checkpoint.stageOutputs(outputs, use);
     const english = params.language === 'en';
     const reason = saved ? (english ? 'Object #' : '对象 #') + saved.id +
       (restored ? (english ? ' restored by value' : ' 已按原值重录') : (english ? ' matched the stack top' : ' 与栈顶一致'))

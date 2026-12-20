@@ -26,10 +26,13 @@ test('只收录已核实的同一组计划读回，跨任务保留，切换会�
   await readBack(mcp, 0);
   checkpoint.finish(false);
   assert.deepEqual(checkpoint.objects(), []);
+  assert.deepEqual(checkpoint.operations(), []);
   checkpoint.finish(true);
   checkpoint.finish(true);
+  assert.deepEqual(checkpoint.operations().map(o => o.action), ['RANM', 'RANK']);
   assert.doesNotMatch(JSON.stringify(checkpoint.snapshot()), /nibbles|BAEG/);
   checkpoint.begin('新任务');
+  assert.deepEqual(checkpoint.operations(), []);
   const entries = checkpoint.objects();
   assert.deepEqual(entries.map(o => [o.action, o.id, o.final]), [['RANM', 1, false], ['RANK', 2, true]]);
   entries[0].output.formula = '伪造';
@@ -57,6 +60,29 @@ test('保留最近八轮完整对象，拒绝过大、未解码或末步读回�
   assert.equal(memory.entries().length, 16);
   assert.equal(memory.entries()[0].id, 3);
   assert.equal(memory.entries().at(-1)?.output.text, '9');
+});
+
+test('输入、结果和使用目标按实际编号关联，不能借相同值、跳过的步骤或过期编号重新绑定', () => {
+  const memory = createObjectMemory();
+  const use = { action: 'PR1', target: { index: 0 }, observed: input };
+  const actions = memory.remember([
+    { action: 'matrix', output: input }, { action: 'TRN', output: input, fromPrevious: true },
+  ], input, use);
+  assert.deepEqual(actions.slice(1), [
+    { action: 'TRN', inputId: 1, resultId: 2 }, { action: 'PR1', inputId: 1 },
+  ]);
+  const reused = { ...use, target: { id: 1 } };
+  assert.deepEqual(memory.remember([], input, reused), [{ action: 'PR1', inputId: 1 }]);
+  assert.deepEqual(memory.remember([], input, { ...reused, observed: top }), []);
+  assert.equal(memory.entries().length, 2);
+  const skipped = memory.remember([
+    { action: 'matrix', output: input }, { action: 'unknown', output: { ...input, available: false } },
+    { action: 'RANK', output: top, fromPrevious: true },
+  ], top, { ...use, target: { index: 1 } });
+  assert.equal(skipped.at(-1)?.action, 'RANK');
+  assert.equal(skipped.at(-1)?.inputId, undefined);
+  for (let i = 0; i < 7; i++) memory.remember([], input);
+  assert.deepEqual(memory.remember([], input, reused), []);
 });
 
 test('取消、单次采样、同名异值与失去回执都不能产生可信对象', async () => {

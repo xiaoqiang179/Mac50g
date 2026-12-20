@@ -67,6 +67,10 @@ test('同一输入打印原对象与打印结果使用不同的目标，结果�
   assert.deepEqual(derived.commands, ['RANK', 'PR1']);
   assert.deepEqual(derived.stack, ['1', '73']);
   assert.equal(derived.printed, '1');
+  assert.deepEqual(original.checkpoint.operations().slice(-2), [
+    { action: 'RANK', inputId: 1, resultId: 2 }, { action: 'PR1', inputId: 1 },
+  ]);
+  assert.deepEqual(derived.checkpoint.operations().at(-1), { action: 'PR1', inputId: 2 });
 });
 
 test('开始前纸带不可读、交换无效、打印回执不明或结果被替换时停止，不重试', async () => {
@@ -78,6 +82,7 @@ test('开始前纸带不可读、交换无效、打印回执不明或结果被�
     assert.deepEqual(commands, expected, result.answer);
     assert.equal(result.verified, false);
     assert.deepEqual(checkpoint.objects(), []);
+    assert.deepEqual(checkpoint.operations(), []);
     if (fault !== 'preflight') assert.match(result.answer, /已读回 1/);
     if (fault === 'change') assert.match(result.answer, /已核实一份/);
     if (fault === 'lost') assert.match(result.answer, /打印未核实/);
