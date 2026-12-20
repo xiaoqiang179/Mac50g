@@ -90,7 +90,7 @@ export async function applyCommand(
   calc: Calculator, step: Command, previous: ObjectRead | undefined, preserve: boolean,
 ) {
   const input = await calc.stack();
-  if (step.source === 'previous') {
+  if (previous || step.source === 'previous') {
     check(previous && previous.depth === input.depth && sameObject(input, previous), '栈顶与上一步输出不同，停止执行');
   }
   if (step.action === 'PR1') {

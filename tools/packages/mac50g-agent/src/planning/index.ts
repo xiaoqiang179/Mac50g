@@ -12,6 +12,7 @@ interface Completed {
   step: Step;
   level: 'L1' | 'L2' | 'L3';
   source: string;
+  input?: ObjectRead;
   output?: ObjectRead;
   screen?: string;
   recovered?: boolean;
@@ -140,7 +141,11 @@ export function createPlanner(intent: string, resume?: MatrixContinuation) {
             done.output = await createMatrix(calc, step, depth);
           } else {
             const preserve = /保留|不要丢|不消耗|keep|preserve/i.test(intent);
-            done.output = await applyCommand(calc, step, previous?.output, preserve);
+            if (step.source === 'stack' && step.action !== 'PR1') {
+              done.input = await calc.stack();
+              check(done.input.depth === depth, '已指定的栈顶深度发生变化');
+            }
+            done.output = await applyCommand(calc, step, done.input ?? previous?.output, preserve);
           }
         }
         previous = done;
@@ -149,7 +154,7 @@ export function createPlanner(intent: string, resume?: MatrixContinuation) {
         delete state.pending;
       }
       if (state.phase === 'running') state.phase = 'done';
-      return { phase: state.phase, completed: state.completed.slice(start).map(({ output, ...item }) => ({
+      return { phase: state.phase, completed: state.completed.slice(start).map(({ input, output, ...item }) => ({
         ...item, result: output?.formula ?? output?.text,
       })), manual };
     } catch (error) {

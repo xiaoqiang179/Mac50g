@@ -90,7 +90,7 @@ export async function runObjectRequest(
     const value = output.formula ?? output.text;
     check(value, '无法确认对象内容');
     checkpoint.setPlan([action], 1);
-    checkpoint.stageOutputs([{ action, output }]);
+    checkpoint.stageOutputs([{ action, output, sourceId: target.id }]);
     const english = params.language === 'en';
     const source = (english ? 'Object #' : '对象 #') + target.id +
       (restored ? (english ? ' restored by value' : ' 已按原值重录') : (english ? ' matched the stack top' : ' 与栈顶一致'));

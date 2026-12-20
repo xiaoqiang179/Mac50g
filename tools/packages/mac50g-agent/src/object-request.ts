@@ -71,9 +71,19 @@ function candidates(entries: SavedObject[], source: string, action: Action) {
     (!matrix || o.output.objectType === 'matrix') &&
     (!kind || kind[1].some(t => t === o.output.objectType)));
   // 无类型的“它”不跨过上一轮去猜。指定类型时取最近包含该类型的一轮。
-  const turn = kind ? matches.at(-1)?.turn : entries.at(-1)?.turn;
+  const turn = kind && !/上一?轮|这次/.test(source) ? matches.at(-1)?.turn : entries.at(-1)?.turn;
   matches = matches.filter(o => o.turn === turn);
-  if (/原|original/i.test(source)) return matches.slice(0, 1);
+  if (/原|original/i.test(source)) {
+    // 例如多轮转置后仍能定位最初的矩阵。来源已淘汰时，不能改用当前值。
+    let original = matches[0];
+    while (original?.sourceId) {
+      const parent = entries.find(o => o.id === original.sourceId && o.id < original.id);
+      if (!parent) return [];
+      if (kind && !kind[1].some(t => t === parent.output.objectType)) break;
+      original = parent;
+    }
+    return original ? [original] : [];
+  }
   if (/中间/.test(source)) return matches.filter(o => !o.final);
   return matches;
 }

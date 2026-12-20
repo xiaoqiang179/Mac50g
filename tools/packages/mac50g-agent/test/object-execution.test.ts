@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runAssistant } from '../src/assistant.js';
+import { runAgent } from '../src/agent.js';
 import { createCheckpoint } from '../src/checkpoint.js';
 import type { MCPToolHandle } from '../src/mcp-client.js';
 import { entryKeys } from '../src/rpn-entry.js';
@@ -115,4 +116,40 @@ test('未解析出唯一目标、只有客户端历史或操作被否定时，�
     assert.equal(result.verified, false);
     assert.match(result.answer, /没有发键/);
   }
+});
+
+test('从已有栈层开始的变换保留输入，计划回包和复盘不携带原始对象字节', async () => {
+  const checkpoint = createCheckpoint();
+  const frames = ['[[1 2] [3 4]]', '[[1 3] [2 4]]'];
+  let index = 0;
+  const host: MCPToolHandle = {
+    close: async () => {},
+    listTools: async () => ['read_stack', 'read_display_text', 'get_status', 'press_keys'].map(name => ({ name })),
+    async callTool(name, args) {
+      if (name === 'get_capabilities') return {};
+      if (name === 'get_status') return { stackDepth: 1, cpuIdle: true, keyboardPending: false };
+      if (name === 'read_stack') return { available: true, depth: 1, objectType: 'matrix',
+        formula: frames[index], nibblesBase64: index ? 'Ag==' : 'AQ==' };
+      if (name === 'read_display_text') return { available: true,
+        text: "RAD DEC R= 'X'\n{HOME}\n1: " + frames[index] + '\nF1: EDIT | F2: VIEW | F5: PURGE | F6: CLEAR' };
+      assert.equal(name, 'press_keys');
+      assert.deepEqual(args.keys, entryKeys('TRN'));
+      index++;
+      return { accepted: args.keys };
+    },
+  };
+  const result = await runAgent({
+    intent: '转置栈顶矩阵', checkpoint, mcp: host, options: { settleMs: 0, maxIterations: 2 },
+    provider: { ...provider, async complete({ messages }) {
+      if (!index) return { kind: 'tool_calls', calls: [{ id: 'trn', name: 'execute_plan',
+        arguments: { steps: [{ action: 'TRN', source: 'stack' }] } }] };
+      assert.doesNotMatch(JSON.stringify(messages.at(-1)), /nibbles|AQ==|Ag==/);
+      return { kind: 'final', text: '结果为 ' + frames[1] };
+    } },
+  });
+  assert.ok(result.verified, result.answer);
+  assert.deepEqual(checkpoint.objects().map(o => [o.sourceId, o.output.formula]), [[undefined, frames[0]], [1, frames[1]]]);
+  const read = await runAssistant({ intent: '查看原矩阵', checkpoint, provider, openCalculator: unused });
+  assert.ok(read.answer.includes(frames[0]));
+  assert.doesNotMatch(JSON.stringify(checkpoint.snapshot()), /nibbles|AQ==|Ag==/);
 });

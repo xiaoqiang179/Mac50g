@@ -4,6 +4,9 @@ import { sameObject, type ObjectRead } from './planning/observe.js';
 export interface ObjectOutput {
   action: string;
   output: ObjectRead;
+  /** 仅保存来源编号，淘汰时不能靠对象间的引用保留旧数据。 */
+  sourceId?: number;
+  fromPrevious?: boolean;
 }
 
 export interface SavedObject extends ObjectOutput {
@@ -39,7 +42,8 @@ export function createObjectMemory() {
     for (const [index, item] of steps.entries()) {
       const output = snapshot(item.output);
       if (!output) continue;
-      saved.push({ id: ++serial, turn, action: item.action, final: index === steps.length - 1, output });
+      const sourceId = item.fromPrevious ? saved.at(-1)?.id : item.sourceId;
+      saved.push({ id: ++serial, turn, action: item.action, final: index === steps.length - 1, output, sourceId });
     }
     turns.push(saved);
     if (turns.length > 8) turns.shift();
@@ -49,8 +53,9 @@ export function createObjectMemory() {
 }
 
 export function describeObject(item: SavedObject, full = false) {
-  const { id, action, output } = item;
+  const { id, action, output, sourceId } = item;
   const value = output.formula ?? output.text!;
   const preview = full || value.length <= 64 ? value : value.slice(0, 64) + '…';
-  return '#' + id + ' · ' + action + ' · ' + output.objectType + '\n\n```\n' + preview + '\n```';
+  const link = sourceId ? ' ← #' + sourceId : '';
+  return '#' + id + link + ' · ' + action + ' · ' + output.objectType + '\n\n```\n' + preview + '\n```';
 }

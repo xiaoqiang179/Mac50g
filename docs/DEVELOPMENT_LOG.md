@@ -9189,3 +9189,8 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 
 - operation-scope.ts 和 authorization.ts 在执行独立打印前限制实际键序及软键功能。直接按键和语义指令的 RAND、RANM 均检查本轮是否要求新的随机对象，避免把读取已有随机对象解释成再次生成。
 - authorization.test.ts 增加跨批次放行、拒绝先换目标、错误软键与随机数权限用例。相关测试 46 项和离线定向回放 34 项均通过。Swift 构建和完整测试通过。仍不能判断任意自定义 RPL 程序的内部副作用。
+
+## 2026-12-20 — 记录 0358 — 阶段 5 追踪跨轮变换的来源对象
+
+- object-memory.ts、object-request.ts、object-execution.ts 用编号关联上一步或此前任务的实际输入，沿来源查找原对象。来源过期时拒绝替代。planning/index.ts、planning/matrix.ts 和 execution.ts 也会核对并记下原题明确引用且将被消耗的已有栈对象。
+- object-request.test.ts、object-execution.test.ts 增加跨轮来源过期、转置原始栈对象、指定上一轮及原始字节隔离测试。相关对象与计划测试共 36 项通过。来源编号只在当前会话有效。

@@ -63,3 +63,18 @@ test('拒绝过期、否定、歧义、问法、范围扩大和混合操作，�
   const missing = resolveObjectRequest('打印这个数组', () => []);
   assert.ok(missing && 'answer' in missing && missing.answer.includes('找不到'));
 });
+
+test('连续变换后的原对象沿来源编号查找，旧来源过期时不能改用变换结果', () => {
+  const { remember, entries } = history();
+  const transposed = { ...matrix, formula: '[[1 3] [2 4]]' };
+  remember([{ action: 'TRN', output: transposed, sourceId: 1 }], transposed);
+  remember([{ action: 'PR1', output: transposed, sourceId: 3 }], transposed);
+  const request = resolveObjectRequest('恢复原矩阵', entries);
+  assert.ok(request && 'target' in request);
+  assert.equal(request.target.id, 1);
+  for (let i = 0; i < 6; i++) remember([], answer);
+  const expired = resolveObjectRequest('打印原矩阵', entries);
+  assert.ok(expired && 'answer' in expired && expired.answer.includes('找不到'));
+  const wrongTurn = resolveObjectRequest('打印上一轮的矩阵', entries);
+  assert.ok(wrongTurn && 'answer' in wrongTurn && wrongTurn.answer.includes('找不到'));
+});
