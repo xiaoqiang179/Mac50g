@@ -202,6 +202,7 @@ chmod +x "$APP_EXECUTABLE"
 
 bash "$ROOT_DIR/script/install_localizations.sh" "$APP_CONTENTS/Resources"
 cp "$PLIST_TEMPLATE" "$APP_CONTENTS/Info.plist"
+bash "$ROOT_DIR/script/install_app_icon.sh" "$APP_CONTENTS"
 /usr/libexec/PlistBuddy -c \
     "Set :CFBundleShortVersionString $VERSION" "$APP_CONTENTS/Info.plist"
 /usr/libexec/PlistBuddy -c \
@@ -276,6 +277,7 @@ hdiutil attach "$DMG_PATH" -readonly -nobrowse -mountpoint "$MOUNT_POINT" -quiet
 [[ "$(readlink "$MOUNT_POINT/Applications")" == "/Applications" ]] || \
     fail "Applications 链接目标错误"
 bash "$ROOT_DIR/script/install_localizations.sh" "$MOUNT_POINT/$APP_NAME.app/Contents/Resources" --verify
+bash "$ROOT_DIR/script/install_app_icon.sh" "$MOUNT_POINT/$APP_NAME.app/Contents" --verify
 LICENSE_DIR="$MOUNT_POINT/$APP_NAME.app/Contents/Resources/Licenses"
 [[ -f "$LICENSE_DIR/SOURCE_MANIFEST.txt" ]] || fail "应用缺少源码身份清单"
 [[ -f "$LICENSE_DIR/THIRD_PARTY_SOURCE_MATRIX.md" ]] || \

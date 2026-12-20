@@ -9275,3 +9275,10 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - 复现拖动分隔线后 `NSSplitView` 将子视图重新铺满窗口的问题。改由 `WorkspacePanel` 和 `CalculatorViewController` 将停靠内容、外部皮肤约束在各自的安全区内，窗口尺寸补回皮肤所需的高度。新增原生窗口按钮、拖动命中、停靠面板、分隔线布局和菜单快捷键回归检查。
 - macOS 27.3 上用隔离会话导出 131×80 LCD，验证主窗口缩放、打印机和助手的快捷键收放。临时调试副本测得默认面板的系统按钮和指示灯中心均距顶部 16 pt，Calypso 2K 皮肤在 32 pt 安全区下保留 426×702 pt。顶部空白处拖动已进入 AppKit 的 `performDrag`，合成事件未产生实际位移，仍待实鼠确认。
 - 全量 `swift test` 通过 504 项，隔离评测宿主条件跳过 1 项。已同步 CodeGraph，核对 `dist/Mac50g.app` 的主程序与 Debug 构建一致，Debug 和 arm64、x86_64 Release 的部署目标为 13.0、SDK 为 27.3。尚未在 macOS 13 或 Intel 实机运行。
+
+## 2026-12-21 — 记录 0373 — 阶段 8 为调试和发布应用设置图形计算器图标
+
+- 将选定的 F 款窗口与掌上计算器图案制成 1024×1024 透明 PNG，保存在 `Packaging/AppIcon.icon/Assets/Calculator.png`，不标注机型。普通位图资源目录在本机显示宽灰边，改用 Icon Composer 的 `icon.json` 调整图层占比和位置，保留窗口按钮及底排按键。
+- 新增 `script/install_app_icon.sh`。调试和发布脚本在组装主包时用 Xcode 的 `actool` 编译图标，将生成的索引项合入主包 `Info.plist`。没有 Icon Composer 工具链时从同一 PNG 生成十档 ICNS。`script/package_dmg.sh` 挂载后只读核对图标，`script/package_source.sh` 检查归档中的图源、配置和安装脚本。
+- macOS 27.3 上通过 `script/build_and_run.sh` 重建调试包，隔离启动导出 131×80 LCD 并正常退出。目视核对系统返回的图标，调试包、运行进程和临时双架构应用的 256 像素图标一致。临时应用通过本地签名和严格校验，编译资源含 1024 像素图标。仅命令行工具路径解包核对十档尺寸及透明通道，缺少 ICNS、缺少资源目录或名称不符均被拒绝。
+- 脚本语法和差异检查通过，全量 `swift test` 通过 504 项，隔离评测宿主条件跳过 1 项。已同步 CodeGraph。尚未在 macOS 13 或 Intel 实机检查显示效果，下一步从干净提交验证本地安装镜像。

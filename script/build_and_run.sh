@@ -40,6 +40,7 @@ plutil -insert CFBundlePackageType -string "APPL" "$INFO_PLIST"
 plutil -insert LSMinimumSystemVersion -string "$MIN_SYSTEM_VERSION" "$INFO_PLIST"
 plutil -insert NSPrincipalClass -string "NSApplication" "$INFO_PLIST"
 plutil -insert NSAppTransportSecurity -json '{"NSAllowsLocalNetworking":true}' "$INFO_PLIST"
+bash "$ROOT_DIR/script/install_app_icon.sh" "$APP_CONTENTS"
 
 open_app() {
     if [[ -f "$DEVELOPMENT_ROM" ]]; then
