@@ -1,3 +1,5 @@
+import { operationNoun, repeatedAction } from './operation-reference.js';
+
 // 授权只从本轮用户原话派生。模型、手册、对话历史都不能自行扩大目标或份数。
 export const readOnly = /如何|怎样|怎么|什么用|是什么|会发生|为什么|只读|只(?:想)?(?:问|看|了解|解释|说明)|(?:不要|禁止|不许|别|勿)\s*(?:操作|按键|执行|动手)|^(?:请)?(?:解释|说明|介绍|教我)|\b(?:how (?:can|do|to)|what (?:does|if)|explain|read.only|do not (?:execute|press))\b/i;
 export const negative = /不(?:要|用|许|允许|准|得|必|可|能|切|改|设|存|写|覆盖)|禁止|别|勿|无需|保持|等我|先确认|如果|若|未经|[?？]|\b(?:without|never|don['’]t|do not|unless|if)\b/i;
@@ -40,6 +42,9 @@ function targets(part: string): PrintScope[] {
 
 // 保留“只打印结果，别印整个栈”这种明确的排除条件。含糊、否定和多个正向目标都不授权。
 export function printScope(intent: string): PrintScope | undefined {
+  // 省略宾语只能交给本机已绑定的对象操作，不能凭这句话直接打印栈顶。
+  if (repeatedAction(intent) === 'PR1') return 'object';
+  intent = intent.replace(operationNoun, '对象');
   if (!printing.test(intent) || readOnly.test(intent) || /如果|若|等我|先确认|未经|[?？]|\b(?:if|unless)\b/i.test(intent)) return;
   const requested: PrintScope[] = [];
   const forbidden = new Set<PrintScope>();
@@ -70,6 +75,8 @@ export function printCommand(scope?: PrintScope) {
 
 // 独立打印请求不能隐含“先改栈再打印”。含计算步骤的请求仍须逐步通过原题与权限检查。
 export function printOnly(intent: string) {
+  if (repeatedAction(intent) === 'PR1') return true;
+  intent = intent.replace(operationNoun, '对象');
   const clauses = intent.split(/[，,。；;！!\n]/).map(s => s.trim()).filter(s => s && !exclude.test(s));
   return clauses.length === 1 && printing.test(clauses[0]) &&
     !/计算|算出|求|生成|录入|输入|画出|\b(?:calculate|compute|create|generate|enter|draw)\b/i.test(clauses[0]);

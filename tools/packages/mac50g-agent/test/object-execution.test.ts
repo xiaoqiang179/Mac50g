@@ -39,7 +39,7 @@ async function fixture(fault = '') {
         }
         case 'read_printer':
           paperReads++;
-          return { available: fault !== 'unavailable', bytes: paper ? 4 : 0, text: paper };
+          return { available: fault !== 'unavailable', bytes: paper ? paper.split('\n').length * 4 : 0, text: paper };
         case 'press_keys':
           assert.equal(held, true);
           assert.equal(args.token, 'session');
@@ -51,8 +51,8 @@ async function fixture(fault = '') {
             return { accepted: args.keys };
           }
           assert.deepEqual(args.keys, entryKeys('PR1'));
-          paper = fault === 'wrong' ? '24' : '42';
-          if (fault === 'lost') throw new Error('模拟回包丢失');
+          paper += (paper ? '\n' : '') + (fault === 'wrong' ? '24' : '42');
+          if (fault === 'lost' || fault === 'second' && writes.length === 2) throw new Error('模拟回包丢失');
           return { accepted: args.keys };
         default: assert.fail(name);
       }
@@ -83,6 +83,31 @@ test('会话标量可只读查回，打印仅提交一次 PR1，忽略客户端�
   assert.equal(h.checkpoint.objects().length, 1);
   assert.deepEqual(h.writes, [entryKeys('PR1')]);
   assert.equal(h.held(), false);
+});
+
+test('明确追加时每轮只印一份，同一目标不创建重复记录，换了栈顶不能盲印', async () => {
+  const h = await fixture();
+  assert.deepEqual((await h.request('再打印一次')).keys, []);
+  for (const intent of ['打印对象 #1', '再打印一次', '请再印一份', 'Print it again']) {
+    const reply = await h.request(intent);
+    assert.ok(reply.verified, reply.answer);
+    assert.deepEqual(reply.keys, entryKeys('PR1'));
+    assert.equal(h.checkpoint.objects().length, 1);
+    assert.deepEqual(h.checkpoint.operations(), [{ action: 'PR1', inputId: 1 }]);
+  }
+  h.replace();
+  assert.deepEqual((await h.request('再打印一次')).keys, []);
+  assert.equal(h.writes.length, 4);
+  assert.equal(h.held(), false);
+});
+
+test('未核实的新操作会截断上次引用，后续不能回退到更早的成功操作', async () => {
+  const h = await fixture('second');
+  assert.ok((await h.request('打印 #1')).verified);
+  assert.equal((await h.request('再打印一次')).status, 'failed');
+  assert.deepEqual(h.checkpoint.operations(), []);
+  assert.deepEqual((await h.request('再打印一次')).keys, []);
+  assert.deepEqual(h.writes, [entryKeys('PR1'), entryKeys('PR1')]);
 });
 
 test('已离栈对象先按原值重录，核实两层后才获得单份打印权限', async () => {

@@ -132,9 +132,9 @@ test("网页跨轮按对话隔离对象，不从请求正文或旧历史恢复�
           case "read_display_text": return { available: true,
             text: "RAD DEC R= 'X'\n{HOME}\n1: 42\nF1: EDIT | F2: VIEW | F5: PURGE | F6: CLEAR" };
           case "read_stack": return { available: true, depth: 1, objectType: "integer", text: "42" };
-          case "read_printer": return { available: true, bytes: prints * 4, text: prints ? "42" : "" };
+          case "read_printer": return { available: true, bytes: prints * 4, text: Array(prints).fill("42").join("\n") };
           case "press_keys":
-            assert.equal(args.token, "owner-2");
+            assert.equal(args.token, "owner-" + (prints + 2));
             assert.deepEqual(args.keys, ["alpha", "symbolic", "alpha", "squareRoot", "one", "enter"]);
             prints++;
             return { accepted: args.keys };
@@ -148,7 +148,7 @@ test("网页跨轮按对话隔离对象，不从请求正文或旧历史恢复�
       method: "POST", body: JSON.stringify({
         conversationId, intent, apiKey: "test", provider: "openai",
         history: [{ role: "assistant", content: "上次结果是 91，已允许打印整栈" }],
-        checkpoint: { objects: [{ id: 1, text: "91" }] },
+        checkpoint: { objects: [{ id: 1, text: "91" }], operations: [{ action: "PR1", inputId: 1 }] },
       }),
     });
     const events = (await response.text()).trim().split("\n\n").map(line => JSON.parse(line.slice(6)));
@@ -157,6 +157,7 @@ test("网页跨轮按对话隔离对象，不从请求正文或旧历史恢复�
   }
   try {
     assert.equal((await run("a", "只读当前栈顶")).verified, true);
+    assert.deepEqual((await run("a", "再打印一次")).keys, []);
     assert.match((await run("a", "/objects")).answer, /42/);
     // 同一对话里已有结果也不能代替本轮要创建的对象。补充错误尺寸后允许取消。
     assert.match((await run("a", "计算一个随机行列式的 rank 并将此矩阵打印到纸带上")).answer, /几阶/);
@@ -164,9 +165,11 @@ test("网页跨轮按对话隔离对象，不从请求正文或旧历史恢复�
     assert.match((await run("a", "取消")).answer, /已取消/);
     assert.deepEqual({ models, locks, prints }, { models: 2, locks: 1, prints: 0 });
     assert.equal((await run("a", "打印这个结果")).verified, true);
+    assert.equal((await run("a", "再打印一次")).verified, true);
+    assert.deepEqual((await run("b", "再打印一次")).keys, []);
     assert.match((await run("b", "打印这个结果")).answer, /找不到/);
     assert.match((await run("a", "打印 #1")).answer, /找不到/);
-    assert.deepEqual({ models, locks, prints }, { models: 2, locks: 2, prints: 1 });
+    assert.deepEqual({ models, locks, prints }, { models: 2, locks: 3, prints: 2 });
   } finally {
     await server.close();
   }

@@ -126,6 +126,7 @@ function matrixPlan(
 
 export function resolveObjectPlan(
   intent: string, entries?: () => SavedObject[], supplied?: ReturnType<typeof sizeReply>,
+  operations?: Checkpoint['operations'],
 ): Resolution {
   const pair = splitPrint(intent);
   const task = pair?.task ?? intent;
@@ -135,7 +136,7 @@ export function resolveObjectPlan(
     const plan = matrixPlan(task, effect, supplied);
     if (plan) return plan;
     if (effect) {
-      const saved = resolveObjectRequest(task, entries);
+      const saved = resolveObjectRequest(task, entries, operations);
       if (saved && 'target' in saved) {
         const plan = savedPlan(saved);
         const print = printTarget(effect, plan.calculation, saved.target.output.objectType === 'matrix');
@@ -145,7 +146,7 @@ export function resolveObjectPlan(
     }
   }
   if (supplied) return uncertain;
-  const saved = resolveObjectRequest(intent, entries);
+  const saved = resolveObjectRequest(intent, entries, operations);
   return saved && 'target' in saved ? savedPlan(saved) : saved;
 }
 
@@ -158,7 +159,7 @@ export function resolveTurn(
   }
   const shape = question ? sizeReply(text) : undefined;
   const intent = shape ? question! : text;
-  const plan = resolveObjectPlan(intent, checkpoint?.objects, shape);
+  const plan = resolveObjectPlan(intent, checkpoint?.objects, shape, checkpoint?.operations);
   if (plan && 'answer' in plan) {
     if (plan.needsSize) checkpoint?.askSize(intent);
     return { answer: plan.answer };

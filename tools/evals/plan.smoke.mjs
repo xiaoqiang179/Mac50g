@@ -206,6 +206,23 @@ async function printOriginal(t, size, powerOff) {
     assert.equal(final.stackDepth, depth + 2)
     t.diagnostic('ON ' + keys.filter(k => k === 'on').length + ' 次，纸带核对 ' + size * size + ' 项，原栈保留 ' + depth + ' 层。')
     t.diagnostic(result.answer)
+    if (!powerOff) {
+      const offset = edges().length
+      const again = await runAssistant({ ...params, intent: '再打印一次', openCalculator: async () => client })
+      assert.ok(again.verified, again.answer)
+      const repeat = [...entryKeys('SWAP'), ...entryKeys('PR1'), ...entryKeys('SWAP')]
+      assert.deepEqual(again.keys, repeat)
+      assert.deepEqual(edges().slice(offset).map(e => (e.down ? '>' : '<') + e.key), repeat.flatMap(k => ['>' + k, '<' + k]))
+      const after = await client.callTool('read_printer', {})
+      assert.equal(after.text, paper.text + '\n' + paper.text)
+      assert.equal(after.bytes, paper.bytes * 2)
+      assert.equal(after.lineCount, paper.lineCount * 2)
+      assert.equal((await client.callTool('get_status', {})).stackDepth, final.stackDepth)
+      for (const [i, bytes] of [computed.output.nibblesBase64, source.output.nibblesBase64, ...prior].entries()) {
+        assert.equal((await client.callTool('read_stack', { level: i + 1 })).nibblesBase64, bytes)
+      }
+      t.diagnostic('后续重印只交换、打印和换回，纸带追加同一矩阵，原栈各层不变。')
+    }
   })
 }
 
@@ -392,17 +409,74 @@ test('生成矩阵后用户停止，下一轮只对原矩阵求秩，重复恢�
   })
 })
 
+test('跨轮操作引用从计算开始，逐轮核对不打印、单份、再打印与换动作续算', async t => {
+  const { setupKeys, turns } = row('paths.jsonl', 'multi-08')
+  const { prompts } = row('cases.jsonl', 'multi-08')
+  const first = turns[0].segments.flat()
+  const print = turns[1].segments.flat()
+  await withHost(setupKeys, async (client, edges) => {
+    const checkpoint = createCheckpoint()
+    const openCalculator = async () => client
+    const unused = async () => assert.fail('操作引用不能靠模型、手册或客户端记录补全')
+    const local = { checkpoint, openCalculator, lookupManual: unused, provider: { name: 'unused', complete: unused } }
+    let calls = 0
+    const provider = { name: 'script', async complete() {
+      calls++
+      if (calls === 1) return { kind: 'final', text: 'calculator' }
+      if (calls === 2) return { kind: 'tool_calls', calls: [
+        { id: 'product', name: 'press_keys', arguments: { keys: first } },
+      ] }
+      assert.equal(calls, 3)
+      return { kind: 'final', text: '结果为 60' }
+    } }
+    const base = (await client.callTool('read_stack', { level: 1 })).nibblesBase64
+    let initial
+    for (const [i, intent] of [...prompts, '再打印一次'].entries()) {
+      const start = edges().length
+      const result = await runAssistant(i === 0
+        ? { checkpoint, openCalculator, intent, provider, lookupManual: async () => ({ mode: 'keyword', results: [] }) }
+        : { ...local, intent })
+      assert.ok(result.verified, result.answer)
+      const keys = i ? print : first
+      assert.deepEqual(result.keys, keys)
+      assert.deepEqual(edges().slice(start).map(e => (e.down ? '>' : '<') + e.key), keys.flatMap(k => ['>' + k, '<' + k]))
+      const top = await client.callTool('read_stack', { level: 1 })
+      if (i === 0) initial = top.nibblesBase64
+      assert.equal(top.text, '60')
+      assert.equal(top.depth, 2)
+      assert.equal(top.nibblesBase64, initial)
+      assert.equal((await client.callTool('read_stack', { level: 2 })).nibblesBase64, base)
+      const paper = await client.callTool('read_printer', {})
+      assert.equal(paper.text, Array(i).fill('60').join('\n'))
+      assert.equal(paper.bytes, i * 4)
+      assert.equal((await client.callTool('get_status', {})).inputLocked, false)
+      t.diagnostic(intent + ' 收到 ' + keys.length + ' 键，纸带 ' + paper.bytes + ' 字节。')
+    }
+    assert.equal(calls, 3)
+    assert.equal(checkpoint.objects().length, 1)
+    const next = await runAssistant({ ...local, intent: '把刚才打印的数乘以 3，就地替换。' })
+    assert.ok(next.verified, next.answer)
+    assert.deepEqual(next.keys, ['three', 'enter', 'multiply'])
+    assert.equal((await client.callTool('read_stack', { level: 1 })).text, '180')
+    assert.equal((await client.callTool('read_stack', { level: 2 })).nibblesBase64, base)
+    assert.equal((await client.callTool('read_printer', {})).text, '60\n60')
+    assert.equal((await client.callTool('get_status', {})).inputLocked, false)
+  })
+})
+
 async function printTop(t, powerOff) {
   const { setupKeys, turns } = row('paths.jsonl', 'multi-08')
-  const [, intent] = row('cases.jsonl', 'multi-08').prompts
+  // 这两项用例只准备设备栈，没有上一轮对话。代词必须由上面的完整多轮用例验证。
+  const intent = '现在只打印栈顶一份，别印整个栈。'
   await withHost([...setupKeys, ...turns[0].segments.flat()], async (client, edges) => {
     if (powerOff) await turnOff(client, 2)
     const start = edges().length
     let calls = 0
     const before = await client.callTool('read_printer', {})
     assert.equal(before.bytes, 0)
+    const checkpoint = createCheckpoint()
     const result = await runAssistant({
-      intent,
+      intent, checkpoint,
       provider: {
         name: 'script',
         async complete({ messages }) {
@@ -421,8 +495,9 @@ async function printTop(t, powerOff) {
       openCalculator: async () => client,
     })
     const paper = await client.callTool('read_printer', {})
-    assert.equal(paper.text.trim(), '60')
     assert.equal(result.verified, true, result.answer)
+    assert.equal(paper.text.trim(), '60')
+    assert.deepEqual(checkpoint.operations().at(-1), { action: 'PR1', inputId: 1 })
     const keys = [...(powerOff ? ['on'] : []), ...entryKeys('PR1')]
     assert.deepEqual(result.keys, keys)
     assert.deepEqual(edges().slice(start).map(e => (e.down ? '>' : '<') + e.key), keys.flatMap(k => ['>' + k, '<' + k]))

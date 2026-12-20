@@ -1,4 +1,5 @@
-import { describeObject, type SavedObject } from './object-memory.js';
+import { describeObject, type SavedObject, type VerifiedOperation } from './object-memory.js';
+import { mentionsRepetition, operationNoun, referencedIds, repeatedAction } from './operation-reference.js';
 import { negative, printScope, priorReference, readOnly, withoutPaperDestination } from './operation-scope.js';
 import { matrixRows, type Command } from './planning/request.js';
 
@@ -23,6 +24,7 @@ const kinds = [
 ] as const;
 const dimensions = /(\d+)\s*[×x*]\s*(\d+)/i;
 const reference = new RegExp([
+  operationNoun.source,
   /(?:对象|object)?\s*#\d+/.source,
   /(?:刚才|刚刚|上[轮次]|上一[轮个次]|之前|这次|这|那|此|该|原来|原始|原)(?:用来求秩的|求秩用的|生成的|创建的|算出的|求出的|用的|的)?/.source +
     /(?:这|那)?(?:个|份|组|条|道)?\s*(?:\d+\s*[×x*]\s*\d+\s*的?\s*)?(?:随机)?(?:整数|原始|中间)?/.source +
@@ -61,16 +63,21 @@ function operation(text: string, intent: string): { action: Action; operand?: st
   }
 }
 
-function candidates(entries: SavedObject[], source: string, action: Action) {
+function candidates(entries: SavedObject[], source: string, action: Action, operations: VerifiedOperation[]) {
   const id = /#(\d+)/.exec(source);
   if (id) return entries.filter(o => o.id === Number(id[1]));
   const kind = kinds.find(([pattern]) => pattern.test(source));
   const matrix = ['RANK', 'TRN', 'DET'].includes(action);
   const result = /结果|答案|得数|result|answer/i.test(source);
+  // 上次只使用了一个对象而没有产生新值时，代词指向它，不能因编号较小误选更新的对象。
+  const focus = operations.length === 1 && !operations[0].resultId && /^(?:它|it|这个对象|该对象)$/i.test(source)
+    ? [operations[0].inputId] : undefined;
+  const ids = referencedIds(source, operations) ?? focus;
   let matches = entries.filter(o =>
-    (!result || o.final) &&
+    (ids ? ids.includes(o.id) : !result || o.final) &&
     (!matrix || o.output.objectType === 'matrix') &&
     (!kind || kind[1].some(t => t === o.output.objectType)));
+  if (ids) return matches;
   // 无类型的“它”不跨过上一轮去猜。指定类型时取最近包含该类型的一轮。
   const turn = kind && !/上一?轮|这次/.test(source) ? matches.at(-1)?.turn : entries.at(-1)?.turn;
   matches = matches.filter(o => o.turn === turn);
@@ -103,8 +110,16 @@ function candidates(entries: SavedObject[], source: string, action: Action) {
 }
 
 export function resolveObjectRequest(
-  intent: string, entries?: () => SavedObject[],
+  intent: string, entries?: () => SavedObject[], operations?: () => VerifiedOperation[],
 ): ObjectRequest | { answer: string } | undefined {
+  const repeat = repeatedAction(intent);
+  if (repeat) {
+    const actions = operations?.().filter(item => item.action === repeat) ?? [];
+    const id = actions.length === 1 && actions[0].inputId;
+    const target = id && entries?.().find(item => item.id === id);
+    if (!target) return { answer: '上次任务没有可唯一核实的操作目标。请指定对象或用 /objects 查看编号。本次没有发键。' };
+    return { action: repeat, target, inPlace: repeat === 'PR1', preserve: false };
+  }
   // 明确指定当前现场、原题提供了一个新对象，或在同一句中新建再引用，都由普通计划处理。
   const main = withoutPaperDestination(intent.trim().replace(/[。！!.]+$/, '')
     .replace(/[,，]\s*(?:别印|不要打印|不打印)(?:整个栈|全栈|屏幕)$/, ''));
@@ -116,12 +131,13 @@ export function resolveObjectRequest(
   }
   const parts = [...main.matchAll(reference)];
   if (!parts.length) {
+    if (mentionsRepetition(intent) && !printScope(intent)) {
+      return { answer: '请明确指定要操作的对象和单次动作。本次没有发键。' };
+    }
     if (printScope(intent) === 'object') return { answer: '请用 /objects 查看并指定要打印的对象编号。本次没有发键。' };
     return;
   }
   const source = parts[0][0];
-  // 无会话调用方仍可按原约定直接对本机的当前结果执行 PR1。
-  if (!entries && source === '这个结果' && printScope(intent) === 'result') return;
   const inPlace = /就地|原地|替换|in place/i.test(main);
   const preserve = /保留|留着|keep|preserve/i.test(main);
   const text = main.replace(reference, '@').replace(/\s+/g, '').replaceAll('−', '-')
@@ -131,7 +147,7 @@ export function resolveObjectRequest(
   if (!op || inPlace && preserve || main.includes('@') || (parts.length > 1 && !/[,，]替换这个数$/.test(main))) {
     return { answer: '请只指定一个对象和一个明确动作。可用 /objects 查看编号。本次没有发键。' };
   }
-  const possible = candidates(entries?.() ?? [], source, op.action);
+  const possible = candidates(entries?.() ?? [], source, op.action, operations?.() ?? []);
   if (possible.length !== 1) {
     const reason = possible.length ? '有多个符合的对象 ' + possible.map(o => '#' + o.id).join('、') :
       '当前会话中找不到已核实的对应对象';

@@ -82,6 +82,17 @@ async function acquire(calc: Calculator, request: ObjectPlan, depth: number) {
   return current;
 }
 
+// 原地使用已确认对象时不重录。第 2 层可以通过现有的双向交换路径使用，不移动其他层。
+async function locate(calc: Calculator, saved: ObjectRead, depth: number) {
+  const top = await calc.stack();
+  check(top.depth === depth, '未确认当前栈深度');
+  if (sameObject(saved, top)) return { input: top };
+  const below = depth > 1 ? await calc.stack(2) : undefined;
+  check(below && below.depth === depth && sameObject(saved, below),
+    '无法在栈顶两层核实上次的操作对象，未改栈。请用 /objects 确认对象编号。');
+  return { input: below, above: top };
+}
+
 // 所有步骤共享同一输入锁、预算与单次打印计数。只有本地执行器可以在核对后绑定下一步。
 export async function runObjectRequest(
   params: AgentParams & { checkpoint: Checkpoint }, request: ObjectPlan, keys: string[],
@@ -119,7 +130,10 @@ export async function runObjectRequest(
     // 离栈重录先绑定已核实的原值。此阶段不能打印或计算，直到两层身份复核通过。
     if (saved) binding.current = { action: 'recall', output: saved.output };
     const beforeAcquire = keys.length;
-    const input = await acquire(calc, request, status.stackDepth);
+    const located = saved && request.inPlace && print && !calculation
+      ? await locate(calc, saved.output, status.stackDepth) : undefined;
+    const input = located?.input ?? await acquire(calc, request, status.stackDepth);
+    if (located?.above) mainScreen(display);
     const restored = saved && keys.length > beforeAcquire;
     if (!saved) validate(request, input);
     const outputs: ObjectOutput[] = [];
@@ -128,7 +142,7 @@ export async function runObjectRequest(
       outputs.push({ action: source.action, output: input });
       checkpoint.setPlan(actions, 1);
     }
-    let output = input;
+    let output = located?.above ?? input;
     if (calculation) {
       binding.current = { action: calculation, output: input };
       output = await apply(calc, request, input);
@@ -139,14 +153,14 @@ export async function runObjectRequest(
       outputs.push({ action: 'recall', output, sourceId: saved.id });
     }
     if (print) {
-      const original = calculation && print === 'input';
-      const target = original ? await swap(calc, binding, output, input) : output;
+      const below = !!located?.above || (!!calculation && print === 'input');
+      const target = below ? await swap(calc, binding, output, input) : output;
       binding.current = { action: 'PR1', output: target };
       const observed = await applyCommand(calc, { action: 'PR1', source: 'previous' }, target, false);
       const reference = print === 'result' ? { index: outputs.length - 1 } : saved ? { id: saved.id } : { index: 0 };
       use = { action: 'PR1', target: reference, observed };
       printed = true;
-      if (original) await swap(calc, binding, target, output);
+      if (below) await swap(calc, binding, target, output);
     }
     binding.current = undefined;
     const evidence = await readBack(mcp, params.options?.settleMs ?? 400, onEvent, signal);
@@ -158,7 +172,8 @@ export async function runObjectRequest(
     checkpoint.stageOutputs(outputs, use);
     const english = params.language === 'en';
     const reason = saved ? (english ? 'Object #' : '对象 #') + saved.id +
-      (restored ? (english ? ' restored by value' : ' 已按原值重录') : (english ? ' matched the stack top' : ' 与栈顶一致'))
+      (located?.above ? (english ? ' matched level 2, stack order restored' : ' 与第 2 层一致，已恢复原栈顺序') :
+        restored ? (english ? ' restored by value' : ' 已按原值重录') : (english ? ' matched the stack top' : ' 与栈顶一致'))
       : actions.join(' → ');
     const lines = [saved ? reason + ' · ' + actions.join(' → ') : reason];
     if (!print || calculation) {
