@@ -2,6 +2,13 @@
 
 import PackageDescription
 
+// Swift Build 在链接阶段可能丢失 SDKROOT，导致链接器用最低系统版本代替 SDK 版本。
+// 将 SwiftPM 选中的 SDK 传给 Clang，保留独立的 macOS 13 部署目标。
+let appLinkerSettings: [LinkerSetting] = {
+    guard let sdk = Context.environment["SDKROOT"], sdk.hasPrefix("/") else { return [] }
+    return [.unsafeFlags(["-Xclang-linker", "-isysroot", "-Xclang-linker", sdk])]
+}()
+
 let package = Package(
     name: "Mac50g",
     defaultLocalization: "en",
@@ -48,7 +55,8 @@ let package = Package(
             name: "Mac50g",
             dependencies: ["Emu48LegacyCore", "Mac50gHost", "Mac50gAIAssistant", "Mac50gL10n"],
             path: "Sources/Mac50g",
-            resources: [.embedInCode("Indicators"), .embedInCode("KeyLegends.svg")]
+            resources: [.embedInCode("Indicators"), .embedInCode("KeyLegends.svg")],
+            linkerSettings: appLinkerSettings
         ),
         .executableTarget(
             name: "HP50gFontExtractor",

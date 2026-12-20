@@ -18,9 +18,12 @@ DEVELOPMENT_ROM="$ROOT_DIR/emu48/hp4950emurom/rom.49g"
 pkill -x "$APP_NAME" >/dev/null 2>&1 || true
 
 pnpm --dir "$ROOT_DIR/tools" build
+SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+export SDKROOT
 swift build --package-path "$ROOT_DIR"
 BUILD_PATH="$(swift build --package-path "$ROOT_DIR" --show-bin-path)"
 BUILD_BINARY="$BUILD_PATH/$APP_NAME"
+bash "$ROOT_DIR/script/verify_macos_sdk.sh" "$BUILD_BINARY" "$MIN_SYSTEM_VERSION"
 
 rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_MACOS"

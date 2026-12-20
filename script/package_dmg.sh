@@ -172,6 +172,8 @@ mkdir -p "$WEB_LICENSES/tailwindcss"
 cp "$BUILD_TOOLS/ai-assistant/web/node_modules/tailwindcss/LICENSE" "$WEB_LICENSES/tailwindcss/"
 
 ARCH_BINARIES=()
+SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+export SDKROOT
 for arch in "${ARCH_LIST[@]}"; do
     triple="${arch}-apple-macosx${MIN_SYSTEM_VERSION}"
     scratch_path="$BUILD_ROOT/$arch"
@@ -187,6 +189,7 @@ for arch in "${ARCH_LIST[@]}"; do
     bin_path="$(swift build "${build_args[@]}" --show-bin-path)"
     binary="$bin_path/$APP_NAME"
     [[ -x "$binary" ]] || fail "没有找到 $arch 可执行文件：$binary"
+    bash "$ROOT_DIR/script/verify_macos_sdk.sh" "$binary" "$MIN_SYSTEM_VERSION"
     ARCH_BINARIES+=("$binary")
 done
 

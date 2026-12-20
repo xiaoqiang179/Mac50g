@@ -9262,3 +9262,9 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 
 - 更新 docs/AI_AGENT_ARCHITECTURE.md 的动作、输入与结果选择规则以及省略宾语的授权范围。docs/AI_AGENT_EVALUATION.md 和 tools/evals/README.md 区分预置栈的设备测试与真实按键开始的多轮用例，记录 21 个联调场景的结果。
 - 核对变更行中 9 个相对链接和全部代码块。两条筛选命令分别匹配预期的四项开关机对照和两项多轮引用测试。
+
+## 2026-12-21 — 记录 0371 — 阶段 8 让主应用链接当前 macOS SDK 并保留 13.0 部署目标
+
+- 在 macOS 27.3 的全新构建目录复现主程序 `LC_BUILD_VERSION` 的 `minos` 和 `sdk` 均为 13.0。重放 Swift Build 的链接命令，确认仅有 `--sysroot` 时 Clang 给链接器传入了两个 13.0。临时 AppKit 窗口对照显示，同一系统下按旧版和当前 SDK 链接的原生按钮外观和占用范围不同。
+- `Package.swift` 只对 Mac50g 目标向 Clang 链接驱动显式传递当前 SDK 的 `-isysroot`。`script/build_and_run.sh` 和 `script/package_dmg.sh` 通过 `xcrun` 选择 SDK，调用新增的 `script/verify_macos_sdk.sh` 检查每个架构的实际链接结果。未提高最低系统版本。
+- 脚本语法、旧 SDK 和最低版本不符的拒绝用例通过。Debug 及按打包参数构建的 arm64、x86_64 Release 均为 `minos 13.0`、`sdk 27.3`。全量 `swift test` 通过 502 项，隔离评测宿主条件跳过 1 项。临时应用包用隔离 ROM 会话启动、导出 131×80 LCD 后正常退出。已同步 CodeGraph。尚未在 macOS 13 或 Intel 实机运行，下一步精简计算器主窗口。
