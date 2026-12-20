@@ -9205,3 +9205,8 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - object-request.ts、operation-scope.ts 和 planning/request.ts 统一核对显式历史来源、新建意图和随机命令权限。带尺寸的回指先确定对象再核对尺寸，独立来源有歧义时不擅自选择。明确请求新样本时仍支持一次生成与后续运算。
 - 补充 object-request、object-execution、authorization、planning 和 plan-completion 测试，调整 tools/evals/plan.smoke.mjs 的跨轮用例。用“计算一个随机 10x10 矩阵的秩”和“打印这个数组”两句联调，隔离 ROM 中新对象只生成一次，重录字节、100 项纸带、保留的秩及原栈底全部吻合。
 - 工具类型检查及构建通过，工具包测试 244 项、评测测试 54 项、严格定向回放 34 项全部通过。新建与引用的自然语言识别仍受支持的语法和操作限制。
+
+## 2026-12-20 — 记录 0361 — 阶段 5 记录跨轮对象的使用方式与验收范围
+
+- 更新 docs/AI_AGENT_ARCHITECTURE.md、docs/AI_AGENT_ROADMAP.md 与 docs/PROJECT_PLAN.md，说明对象编号、来源、保留期限、本轮权限和可安全重录的类型。区分本地只读查询、新操作与中断恢复。
+- docs/AI_AGENT_EVALUATION.md 和 tools/evals/README.md 补充三项跨轮场景及 17 项隔离联调结果。检查本次新增或调整的 18 处文档链接及锚点，均指向现有文件或章节。未调用付费模型，未改动日常计算器的栈或纸带。
