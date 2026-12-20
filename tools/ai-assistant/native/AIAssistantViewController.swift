@@ -242,8 +242,7 @@ final class AIAgentSidecar: @unchecked Sendable {
 }
 
 @MainActor
-package final class AIAssistantWindowController: NSWindowController, WKNavigationDelegate {
-    package let panelContent = NSViewController()
+package final class AIAssistantViewController: NSViewController, WKNavigationDelegate {
     private let sidecar = AIAgentSidecar()
     private let controlSocketPath: String
     private let webView: WKWebView
@@ -273,20 +272,9 @@ package final class AIAssistantWindowController: NSWindowController, WKNavigatio
             name: AIAssistantSettingsScriptHandler.messageName
         )
         webView = WKWebView(frame: .zero, configuration: webConfiguration)
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 760, height: 760),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
-        window.title = L10n.app("assistant.title")
-        window.contentMinSize = NSSize(width: 360, height: 450)
-        panelContent.view = NSView(frame: window.contentLayoutRect)
-        window.contentViewController = panelContent
-        window.isReleasedWhenClosed = false
-        window.setFrameAutosaveName("Mac50gAIAssistantWindow")
-        super.init(window: window)
-        shouldCascadeWindows = true
+        super.init(nibName: nil, bundle: nil)
+        view = NSView(frame: NSRect(x: 0, y: 0, width: 420, height: 680))
+        title = L10n.app("assistant.title")
         configureContent()
         NotificationCenter.default.addObserver(self, selector: #selector(languageChanged),
                                                name: L10n.didChange, object: nil)
@@ -296,11 +284,6 @@ package final class AIAssistantWindowController: NSWindowController, WKNavigatio
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-    package override func showWindow(_ sender: Any?) {
-        super.showWindow(sender)
-        startIfNeeded()
-    }
 
     package func startIfNeeded() {
         if sidecar.serverURL == nil {
@@ -339,7 +322,7 @@ package final class AIAssistantWindowController: NSWindowController, WKNavigatio
 
 
     @objc private func languageChanged() {
-        window?.title = L10n.app("assistant.title")
+        title = L10n.app("assistant.title")
         retryButton.title = L10n.app("assistant.retry")
         if let lastError {
             show(error: lastError)
@@ -381,7 +364,7 @@ package final class AIAssistantWindowController: NSWindowController, WKNavigatio
     }
 
     private func configureContent() {
-        let contentView = panelContent.view
+        let contentView = view
         statusLabel.lineBreakMode = .byWordWrapping
         statusLabel.maximumNumberOfLines = 0
         webView.navigationDelegate = self

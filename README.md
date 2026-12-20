@@ -55,8 +55,8 @@ The assistant uses this language for new replies unless you request another one.
 HP key legends, the calculator display, and paper contents stay unchanged.
 
 Use the **View** menu or the shortcuts below to toggle the printer on the left and the assistant on the right.
-Drag a divider to resize a panel, or detach it and choose **Dock** to bring it back.
-Mac50g remembers the layout and opens a separate window when space is limited.
+Both panels stay in the calculator window. Drag a divider to resize a panel.
+Mac50g remembers the layout. When only one panel fits, opening one hides the other.
 
 | Tool | Shortcut | What you can do |
 | --- | --- | --- |

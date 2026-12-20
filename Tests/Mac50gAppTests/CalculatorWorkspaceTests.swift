@@ -20,6 +20,12 @@ struct CalculatorWorkspaceTests {
         #expect(shifted.maxX == 0 && shifted.width == 921)
     }
 
+    @Test func narrowScreensLimitPanelsToTheSpaceBesideTheCalculator() {
+        for (width, count) in [(820, 0), (821, 1), (1181, 1), (1182, 2), (1920, 2)] {
+            #expect(WorkspaceGeometry.panelCapacity(width: CGFloat(width), calculator: 460, divider: 1) == count)
+        }
+    }
+
     @Test func restoresPanelsWithOrWithoutAnExpandedWindowFrame() throws {
         _ = NSApplication.shared
         let name = "Mac50g.WorkspaceTests." + UUID().uuidString
@@ -37,16 +43,15 @@ struct CalculatorWorkspaceTests {
             workspace.makePanel = { tool in
                 let content = NSViewController()
                 content.view = NSView()
-                let host = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 600),
-                                    styleMask: [.titled], backing: .buffered, defer: false)
-                host.isReleasedWhenClosed = false
-                return WorkspacePanel(tool: tool, window: host, content: content)
+                return WorkspacePanel(tool: tool, content: content)
             }
             for tool in WorkspaceTool.allCases {
-                defaults.set("docked", forKey: "workspace.\(tool.rawValue).placement")
+                defaults.set(tool == .assistant ? "detached" : "docked", forKey: "workspace.\(tool.rawValue).placement")
                 defaults.set(tool.defaultWidth, forKey: "workspace.\(tool.rawValue).width")
             }
             workspace.restorePanels()
+            #expect(defaults.string(forKey: "workspace.assistant.placement") == workspace.placement(of: .assistant).rawValue)
+            #expect(workspace.children.allSatisfy { $0.view.window === window })
             #expect(calculator.view.frame.width >= 460)
             if let screen = window.screen, screen.visibleFrame.width >= 1402 {
                 #expect(calculator.view.frame.width == 560)
@@ -60,15 +65,12 @@ struct CalculatorWorkspaceTests {
 
     @Test func dockedPrinterSharesItsToolbarWithWorkspaceActions() throws {
         _ = NSApplication.shared
-        let printer = PrinterWindowController(session: EmulatorSession(persistenceEnabled: false, audioEnabled: false))
-        let window = try #require(printer.window)
-        defer { window.close() }
-        let panel = WorkspacePanel(tool: .printer, window: window, content: printer.panelContent)
-        panel.move(to: .docked)
-        let body = try #require(printer.panelContent.view as? PrinterPanelView)
-        let actions = try #require(body.workspaceActions)
-        let buttons = actions.arrangedSubviews.compactMap { $0 as? NSButton }
-        #expect(buttons.count == 2)
+        let printer = PrinterViewController(session: EmulatorSession(persistenceEnabled: false, audioEnabled: false))
+        let panel = WorkspacePanel(tool: .printer, content: printer)
+        _ = panel.view
+        let body = try #require(printer.view as? PrinterPanelView)
+        let close = panel.closeButton
+        #expect(close.superview === body)
         for width: CGFloat in [360, 380] {
             panel.view.setFrameSize(NSSize(width: width, height: 968))
             for text in [false, true] {
@@ -76,58 +78,46 @@ struct CalculatorWorkspaceTests {
                 panel.view.layoutSubtreeIfNeeded()
                 #expect(body.frame == panel.view.bounds)
                 #expect(body.scroll.frame.minY == 44)
-                #expect(body.follow.frame.maxX <= actions.frame.minX)
-                for button in buttons {
-                    let frame = button.convert(button.bounds, to: body)
-                    #expect(!frame.isEmpty && body.bounds.contains(frame))
-                    #expect(frame.maxY <= body.scroll.frame.minY)
-                }
+                #expect(body.follow.frame.maxX <= close.frame.minX)
+                #expect(!close.frame.isEmpty && body.bounds.contains(close.frame))
+                #expect(close.frame.maxY <= body.scroll.frame.minY)
             }
         }
-        var changes: [PanelPlacement] = []
-        panel.onChange = { changes.append($0) }
-        for button in buttons { button.performClick(nil) }
-        #expect(changes == [.detached, .hidden])
-        panel.move(to: .detached)
-        #expect(actions.isHidden)
-        panel.move(to: .docked)
-        #expect(!actions.isHidden)
+        var hidden = false
+        panel.onHide = { hidden = true }
+        close.performClick(nil)
+        #expect(hidden)
     }
 
     @Test func printerControlsStayBelowWindowButtonsWhenDocked() throws {
         _ = NSApplication.shared
         let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
         let controller = CalculatorWindowController(session: session, restoreLayout: false)
-        let printer = PrinterWindowController(session: session)
+        let printer = PrinterViewController(session: session)
         let window = try #require(controller.window)
-        let host = try #require(printer.window)
-        defer {
-            host.close()
-            window.close()
-        }
+        defer { window.close() }
         let split = try #require(window.contentView as? NSSplitView)
         let screen = try #require(window.screen ?? NSScreen.main)
         let needed = window.contentMinSize.width + WorkspaceTool.minimumWidth + split.dividerThickness
         guard screen.visibleFrame.width >= needed else { return }
         let workspace = controller.workspace
-        let panel = WorkspacePanel(tool: .printer, window: host, content: printer.panelContent)
+        let panel = WorkspacePanel(tool: .printer, content: printer)
         workspace.makePanel = { _ in panel }
         workspace.show(.printer)
         try #require(workspace.placement(of: .printer) == .docked)
-        let body = try #require(printer.panelContent.view as? PrinterPanelView)
-        let actions = try #require(body.workspaceActions)
+        let body = try #require(printer.view as? PrinterPanelView)
         for width: CGFloat in [380, 360] {
             split.setPosition(width, ofDividerAt: 0)
             split.layoutSubtreeIfNeeded()
             #expect(body.convert(body.bounds, to: nil).maxY == window.contentLayoutRect.maxY)
-            for control in [body.mode, body.follow, actions] as [NSView] {
+            for control in [body.mode, body.follow, panel.closeButton] as [NSView] {
                 let rect = control.convert(control.bounds, to: nil)
                 #expect(!rect.isEmpty && window.contentLayoutRect.contains(rect))
             }
         }
     }
 
-    @Test func switchingHostsKeepsContentsAndCalculatorFrame() throws {
+    @Test func closingAndReopeningKeepsContentsAndCalculatorFrame() throws {
         _ = NSApplication.shared
         let screen = try #require(NSScreen.main?.visibleFrame)
         let controller = CalculatorWindowController(
@@ -138,19 +128,13 @@ struct CalculatorWorkspaceTests {
         let keyboard = try #require(split.arrangedSubviews.first)
         var panels = [WorkspaceTool: WorkspacePanel]()
         workspace.makePanel = { tool in
-            let host = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 680),
-                                styleMask: [.titled, .resizable, .closable], backing: .buffered, defer: false)
-            host.isReleasedWhenClosed = false
             let content = NSViewController()
             content.view = NSTextView()
-            let panel = WorkspacePanel(tool: tool, window: host, content: content)
+            let panel = WorkspacePanel(tool: tool, content: content)
             panels[tool] = panel
             return panel
         }
-        defer {
-            for panel in panels.values { panel.floatingWindow.close() }
-            window.close()
-        }
+        defer { window.close() }
         workspace.applySkin(size: NSSize(width: 420, height: 720))
         window.center()
         func keyboardFrame() -> NSRect {
@@ -176,8 +160,9 @@ struct CalculatorWorkspaceTests {
                             split.arrangedSubviews.last === panel.view)
                 #expect(window.makeFirstResponder(content))
             }
-            workspace.show(tool, as: .detached)
-            #expect(content.window === panel.floatingWindow)
+            panel.closeButton.performClick(nil)
+            #expect(workspace.placement(of: tool) == .hidden)
+            #expect(content.window == nil)
             #expect(content.string == "草稿")
             if screen.width >= 1300 {
                 #expect(keyboardFrame() == initial)
@@ -212,12 +197,10 @@ struct CalculatorWorkspaceTests {
             workspace.toggle(.printer)
             #expect(panels[.printer]?.view.frame.width == width)
         }
-        workspace.show(.assistant, as: .detached)
-        // 退出时的直接 close 不应覆盖上次布局，用户主动关闭则应记为隐藏。
-        panels[.assistant]?.floatingWindow.close()
-        #expect(workspace.placement(of: .assistant) == .detached)
-        workspace.reveal(.assistant)
-        panels[.assistant]?.floatingWindow.performClose(nil)
+        workspace.show(.assistant)
+        #expect(workspace.placement(of: .assistant) == .docked)
+        #expect(panels[.assistant]?.view.window === window)
+        panels[.assistant]?.closeButton.performClick(nil)
         #expect(workspace.placement(of: .assistant) == .hidden)
     }
 }

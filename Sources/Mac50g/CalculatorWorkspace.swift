@@ -2,6 +2,11 @@ import AppKit
 
 /// 以计算器的屏幕坐标为基准，只增减面板一侧的宽度。
 struct WorkspaceGeometry {
+    static func panelCapacity(width: CGFloat, calculator: CGFloat, divider: CGFloat) -> Int {
+        let available = max(0, width - calculator)
+        return min(WorkspaceTool.allCases.count, Int(available / (WorkspaceTool.minimumWidth + divider)))
+    }
+
     static func expanding(_ frame: NSRect, on side: WorkspaceTool, by preferred: CGFloat,
                           minimum: CGFloat, within screen: NSRect) -> NSRect {
         let available = side == .printer ? frame.minX - screen.minX : screen.maxX - frame.maxX
@@ -72,16 +77,29 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
         }
     }
 
+    private var panelCapacity: Int {
+        guard let window = mainWindow else { return 0 }
+        let screenWidth = window.screen?.visibleFrame.width ?? NSScreen.main?.visibleFrame.width
+        let width = window.styleMask.contains(.fullScreen) ? split.bounds.width : screenWidth ?? split.bounds.width
+        return WorkspaceGeometry.panelCapacity(width: width, calculator: minimum.width, divider: split.dividerThickness)
+    }
+
     func restorePanels() {
-        // AppKit 保存的是整窗尺寸。只有原窗框足够容纳全部栏时才能直接复用。
-        let count = WorkspaceTool.allCases.filter {
-            defaults?.string(forKey: "workspace.\($0.rawValue).placement") == PanelPlacement.docked.rawValue
-        }.count
-        let fits = split.bounds.width >= minimum.width + CGFloat(count) * (WorkspaceTool.minimumWidth + split.dividerThickness)
-        for tool in WorkspaceTool.allCases {
-            guard let value = defaults?.string(forKey: "workspace.\(tool.rawValue).placement"),
-                  let placement = PanelPlacement(rawValue: value), placement != .hidden else { continue }
-            show(tool, as: placement, restoring: fits)
+        guard let defaults else { return }
+        // 先恢复原来停靠的面板，再将旧版的独立窗口纳入同一布局。
+        func saved(_ tool: WorkspaceTool) -> String? {
+            defaults.string(forKey: "workspace.\(tool.rawValue).placement")
+        }
+        let docked = WorkspaceTool.allCases.filter { saved($0) == PanelPlacement.docked.rawValue }
+        let legacy = WorkspaceTool.allCases.filter { saved($0) == "detached" }
+        let visible = (docked + legacy).prefix(panelCapacity)
+        let fits = split.bounds.width >= minimum.width + CGFloat(visible.count)
+            * (WorkspaceTool.minimumWidth + split.dividerThickness)
+        for tool in visible {
+            show(tool, restoring: fits)
+        }
+        for tool in legacy {
+            defaults.set(placement(of: tool).rawValue, forKey: "workspace.\(tool.rawValue).placement")
         }
     }
 
@@ -105,45 +123,38 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
     }
 
     func placement(of tool: WorkspaceTool) -> PanelPlacement {
-        panels[tool]?.placement ?? .hidden
+        panels[tool]?.parent === self ? .docked : .hidden
     }
 
     func toggle(_ tool: WorkspaceTool) {
-        if placement(of: tool) == .hidden {
-            show(tool)
-        } else {
-            show(tool, as: .hidden)
+        show(tool, as: placement(of: tool) == .hidden ? .docked : .hidden)
+    }
+
+    func show(_ tool: WorkspaceTool, as target: PanelPlacement = .docked, restoring: Bool = false) {
+        guard let window = mainWindow, window.attachedSheet == nil else { return }
+        let old = placement(of: tool)
+        if old == target {
+            if target == .docked {
+                onShow?(tool)
+                window.makeKeyAndOrderFront(nil)
+            }
+            return
         }
-    }
-
-    func reveal(_ tool: WorkspaceTool) {
-        let current = placement(of: tool)
-        show(tool, as: current == .hidden ? .docked : current)
-    }
-
-    func show(_ tool: WorkspaceTool, as requested: PanelPlacement = .docked, restoring: Bool = false) {
-        guard let window = mainWindow, window.attachedSheet == nil,
-              let panel = panels[tool] ?? makePanel?(tool),
-              panel.floatingWindow.attachedSheet == nil else { return }
+        if target == .docked && panelCapacity == 0 { return }
+        guard let panel = panels[tool] ?? makePanel?(tool) else { return }
         panels[tool] = panel
-        panel.onChange = { [weak self] in self?.show(tool, as: $0) }
-        let old = panel.placement
+        panel.onHide = { [weak self] in self?.show(tool, as: .hidden) }
+        if target == .docked {
+            // 新面板可用后才收起另一侧，避免创建失败时丢失正在使用的布局。
+            if panelCapacity == 1, let other = WorkspaceTool.allCases.first(where: { placement(of: $0) == .docked }) {
+                show(other, as: .hidden)
+            }
+            onShow?(tool)
+        }
         let screen = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? window.frame
         let fullScreen = window.styleMask.contains(.fullScreen)
         let divider = split.dividerThickness
         let minGrowth = WorkspaceTool.minimumWidth + divider
-        var target = requested
-        if target == .docked, old != .docked,
-           window.contentMinSize.width + minGrowth > (fullScreen ? split.bounds.width : screen.width) {
-            target = .detached
-        }
-        if target != .hidden { onShow?(tool) }
-        if old == target {
-            if target == .detached { panel.floatingWindow.makeKeyAndOrderFront(nil) }
-            if target == .docked { window.makeKeyAndOrderFront(nil) }
-            return
-        }
-
         changing = true
         var frame = window.frame
         if old == .docked {
@@ -156,7 +167,6 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
             panel.view.removeFromSuperview()
             panel.removeFromParent()
         }
-        panel.move(to: target)
         if target == .docked {
             if !fullScreen && !restoring {
                 let expanded = WorkspaceGeometry.expanding(frame, on: tool,

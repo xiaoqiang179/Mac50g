@@ -368,7 +368,7 @@ EmulatorSession → worker → HP 50g ROM
 - 串口、红外抽象、网络或 UDP 传输，以及 Emu48 暴露的打印或截图功能。
 - 阶段 6A 先实现进程内直连的 HP82240B：恢复 `LCR/LBR` 和 Redeye 解码（HP48 兼容
   红外路径），并实现串口 UART `TBR` 发送路径（HP50g 实际打印路径），接入无界面
-  打印协议/光栅核心、独立纸带持久化和原生 AppKit 打印机窗口。
+  打印协议/光栅核心、独立纸带持久化和计算器主窗口内的原生 AppKit 打印机面板。
 - HP82240B 的详细模块边界、状态归属、实施切片和验收见
   [`HP82240B_INTEGRATION_PLAN.md`](HP82240B_INTEGRATION_PLAN.md)。
 - 超出原 Emu48+ 空实现范围的可选 SD 行为单独跟踪，不混入兼容性验收。

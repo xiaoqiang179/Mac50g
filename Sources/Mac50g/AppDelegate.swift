@@ -9,8 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var debugTask: Task<Void, Never>?
     private var emulatorSession: EmulatorSession?
     private var preferencesWindowController: PreferencesWindowController?
-    private var printerWindowController: PrinterWindowController?
-    private var aiAssistantWindowController: AIAssistantWindowController?
+    private var printerViewController: PrinterViewController?
+    private var aiAssistantViewController: AIAssistantViewController?
     private var controlService: CalculatorControlService?
     private(set) var processExitCode: Int32 = 0
 
@@ -44,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         calculatorWindowController = controller
         controller.workspace.makePanel = { [weak self] in self?.makePanel($0) }
         controller.workspace.onShow = { [weak self] tool in
-            if tool == .assistant { self?.aiAssistantWindowController?.startIfNeeded() }
+            if tool == .assistant { self?.aiAssistantViewController?.startIfNeeded() }
         }
         controller.showWindow(nil)
         controller.workspace.restorePanels()
@@ -89,7 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationWillTerminate(_ notification: Notification) {
         debugTask?.cancel()
-        aiAssistantWindowController?.stop()
+        aiAssistantViewController?.stop()
         controlService?.stop()
         emulatorSession?.stop()
     }
@@ -361,14 +361,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func makePanel(_ tool: WorkspaceTool) -> WorkspacePanel? {
         switch tool {
         case .printer:
-            guard let controller = printerController(), let window = controller.window else { return nil }
-            return WorkspacePanel(tool: tool, window: window, content: controller.panelContent)
+            guard let emulatorSession else { return nil }
+            let controller = PrinterViewController(session: emulatorSession)
+            printerViewController = controller
+            return WorkspacePanel(tool: tool, content: controller)
         case .assistant:
             guard let socketPath = controlService?.socketPath else { return nil }
-            let controller = AIAssistantWindowController(controlSocketPath: socketPath)
-            aiAssistantWindowController = controller
-            guard let window = controller.window else { return nil }
-            return WorkspacePanel(tool: tool, window: window, content: controller.panelContent)
+            let controller = AIAssistantViewController(controlSocketPath: socketPath)
+            aiAssistantViewController = controller
+            return WorkspacePanel(tool: tool, content: controller)
         }
     }
 
@@ -381,12 +382,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func stopAssistant(_ sender: Any?) {
-        aiAssistantWindowController?.cancelTask()
+        aiAssistantViewController?.cancelTask()
     }
 
-    private func visiblePrinter() -> PrinterWindowController? {
-        calculatorWindowController?.workspace.reveal(.printer)
-        return printerWindowController
+    private func visiblePrinter() -> PrinterViewController? {
+        guard let workspace = calculatorWindowController?.workspace else { return nil }
+        workspace.show(.printer)
+        return workspace.placement(of: .printer) == .docked ? printerViewController : nil
     }
 
     @objc private func openPrinterData(_ sender: Any?) {
@@ -411,16 +413,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc private func printPrinterPaper(_ sender: Any?) {
         visiblePrinter()?.printPaper()
-    }
-
-    private func printerController() -> PrinterWindowController? {
-        guard let emulatorSession else { return nil }
-        if let existing = printerWindowController {
-            return existing
-        }
-        let controller = PrinterWindowController(session: emulatorSession)
-        printerWindowController = controller
-        return controller
     }
 
     func configureMenus() {
@@ -625,7 +617,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             menuItem.title = L10n.app(hidden ? "menu.show" : "menu.hide", tool.title)
             return tool == .printer || controlService != nil
         }
-        if menuItem.action == #selector(stopAssistant(_:)) { return aiAssistantWindowController != nil }
+        if menuItem.action == #selector(stopAssistant(_:)) { return aiAssistantViewController != nil }
         if menuItem.action == #selector(resetCalculatorMemory(_:)) {
             return calculatorWindowController?.canResetCalculatorMemory == true
         }

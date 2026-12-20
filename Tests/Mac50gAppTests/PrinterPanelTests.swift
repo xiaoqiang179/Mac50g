@@ -72,28 +72,26 @@ struct PrinterPanelTests {
         }
     }
 
-    @Test func reparentingKeepsPaperAndFitsNarrowPane() async throws {
+    private func makeHost(_ controller: PrinterViewController) -> NSWindow {
+        let host = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 520),
+                            styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        host.isReleasedWhenClosed = false
+        host.contentViewController = controller
+        return host
+    }
+
+    @Test func reopeningKeepsPaperAndFitsNarrowPane() async throws {
         _ = NSApplication.shared
         let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
-        let printer = PrinterWindowController(session: session)
-        let original = try #require(printer.window)
-        let panel = printer.panelContent
-        let host = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 360, height: 520),
-            styleMask: [.titled, .resizable], backing: .buffered, defer: false
-        )
-        host.isReleasedWhenClosed = false
-        defer {
-            host.close()
-            original.close()
-        }
-
+        let panel = PrinterViewController(session: session)
+        let host = makeHost(panel)
+        defer { host.close() }
         let scroll = try #require(panel.view.subviews.compactMap { $0 as? NSScrollView }.first)
         let document = try #require(scroll.documentView)
         let body = try #require(panel.view as? PrinterPanelView)
         let buttons = [body.deck.powerButton, body.deck.advanceButton, body.deck.clearButton,
                        body.follow, body.deck.printButton, body.deck.exportButton, body.deck.shareButton]
-        original.contentViewController = nil
+        host.contentViewController = nil
         let data = Data(String(repeating: "123456789\n", count: 100).utf8)
         session.replacePrinterRawData(data)
         #expect(try await session.copyPrinterRawData() == data)
@@ -148,8 +146,9 @@ struct PrinterPanelTests {
         body.follow.performClick(nil)
         #expect(scroll.contentView.bounds.maxY >= document.frame.height - 1)
         host.contentViewController = nil
-        original.contentViewController = panel
-        #expect(panel.view.window === original)
+        #expect(panel.view.window == nil)
+        host.contentViewController = panel
+        #expect(panel.view.window === host)
         #expect(scroll.documentView === document)
     }
 
@@ -165,10 +164,10 @@ struct PrinterPanelTests {
         defer { defaults.setVolatileDomain(saved, forName: domain) }
 
         let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
-        let printer = PrinterWindowController(session: session)
-        let window = try #require(printer.window)
+        let printer = PrinterViewController(session: session)
+        let window = makeHost(printer)
         defer { window.close() }
-        let panel = try #require(printer.panelContent.view as? PrinterPanelView)
+        let panel = try #require(printer.view as? PrinterPanelView)
         let document = try #require(panel.scroll.documentView as? NSTextView)
         #expect(panel.scroll.scrollerStyle == NSScroller.preferredScrollerStyle)
         window.setContentSize(NSSize(width: 380, height: 760))
@@ -202,10 +201,10 @@ struct PrinterPanelTests {
     @Test func compactDeckControlsFollowRealPaper() async throws {
         _ = NSApplication.shared
         let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
-        let printer = PrinterWindowController(session: session)
-        let window = try #require(printer.window)
+        let printer = PrinterViewController(session: session)
+        let window = makeHost(printer)
         defer { window.close() }
-        let panel = try #require(printer.panelContent.view as? PrinterPanelView)
+        let panel = try #require(printer.view as? PrinterPanelView)
         window.setContentSize(NSSize(width: 360, height: 420))
         panel.layoutSubtreeIfNeeded()
         let actions = [panel.deck.printButton, panel.deck.exportButton, panel.deck.shareButton]
@@ -227,7 +226,7 @@ struct PrinterPanelTests {
         #expect(actions.allSatisfy { $0.isEnabled })
         #expect(panel.deck.powerButton.toolTip?.contains(english ? "Ready" : "就绪") == true)
         // 在同一纸卷上更改语言，不能重开会话、改变电源状态或释放文档。
-        verifyLanguageSwitch(window: window, panel: panel)
+        verifyLanguageSwitch(printer: printer, panel: panel)
         #expect(try await session.copyPrinterRawData() == bytes)
         panel.deck.advanceButton.performClick(nil)
         #expect(try await session.copyPrinterRawData() == bytes + Data([4]))
@@ -257,7 +256,7 @@ struct PrinterPanelTests {
         #expect(actions.allSatisfy { !$0.isEnabled })
     }
 
-    private func verifyLanguageSwitch(window: NSWindow, panel: PrinterPanelView) {
+    private func verifyLanguageSwitch(printer: PrinterViewController, panel: PrinterPanelView) {
         let previous = L10n.preference
         defer { L10n.preference = previous }
         let document = panel.scroll.documentView
@@ -266,7 +265,7 @@ struct PrinterPanelTests {
         for language: LanguagePreference in [.english, .simplifiedChinese, .english] {
             L10n.preference = language
             let en = language == .english
-            #expect(window.title == (en ? "HP 82240B Printer" : "HP 82240B 打印机"))
+            #expect(printer.title == (en ? "HP 82240B Printer" : "HP 82240B 打印机"))
             #expect(panel.mode.label(forSegment: 0) == (en ? "Paper" : "纸带"))
             #expect(panel.mode.label(forSegment: 1) == (en ? "Text" : "文本"))
             #expect(panel.mode.selectedSegment == selected)
@@ -288,14 +287,14 @@ struct PrinterPanelTests {
         for language: LanguagePreference in [.english, .simplifiedChinese] {
             L10n.preference = language
             let panel = PrinterPanelView(frame: NSRect(x: 0, y: 0, width: 360, height: 420))
-            let actions = NSStackView()
-            panel.installWorkspaceActions(actions)
+            let close = NSButton()
+            panel.installCloseButton(close)
             panel.showText(true)
             panel.layoutSubtreeIfNeeded()
             #expect(panel.mode.frame.width >= panel.mode.intrinsicContentSize.width)
             #expect(panel.mode.frame.maxX <= panel.lineNumbers.frame.minX)
             #expect(panel.lineNumbers.frame.maxX <= panel.follow.frame.minX)
-            #expect(panel.follow.frame.maxX <= actions.frame.minX)
+            #expect(panel.follow.frame.maxX <= close.frame.minX)
             for button in [panel.follow, panel.lineNumbers] {
                 #expect(button.frame.width >= button.intrinsicContentSize.width)
             }

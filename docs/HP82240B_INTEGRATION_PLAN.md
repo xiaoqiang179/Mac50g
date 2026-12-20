@@ -28,7 +28,7 @@ HP82240Core：ESC/字符集/图形协议 + 166 点宽光栅纸带
 EmulatorSession：串行消费、持久化协调、不可变纸带更新
         |
         v
-AppKit PrinterWindowController / PrinterPaperView
+AppKit PrinterViewController / PrinterPaperView
 ```
 
 该功能归入项目阶段 6，并作为可独立验收的“阶段 6A：内置 HP82240B”实施。Redeye
@@ -153,7 +153,7 @@ size_t hpemu48_legacy_drain_printer_bytes(
 
 `EmulatorSession` 已提升为 `AppDelegate` 的应用级共享所有权，并显式注入
 `CalculatorWindowController` 与 `CalculatorViewController`；控制器不再自行创建或
-停止会话。后续打印机窗口复用同一会话，应用退出和调试命令结束统一由
+停止会话。打印机面板复用同一会话，应用退出和调试命令结束统一由
 `AppDelegate` 停止 worker 与保存状态。
 
 `Emu48Worker` 继续拥有核心执行队列，并已增加：
@@ -168,11 +168,10 @@ size_t hpemu48_legacy_drain_printer_bytes(
 打印机协议解析和光栅化不在主线程执行；AppKit 视图不得访问 `Chipset`、C++ 容器或
 可变纸带缓冲区。
 
-### 4.4 AppKit 打印机窗口
+### 4.4 AppKit 打印机面板
 
-已新增 `PrinterWindowController`、`PrinterViewController` 和 `PrinterPaperView`，
-全部使用 AppKit。通过 `View` 菜单或 `⌘⇧P` 切换左侧打印机面板。弹出为独立窗口和
-重新停靠时复用同一视图，保留纸带和显示模式。
+`PrinterViewController` 与 `PrinterPaperView` 在计算器主窗口左侧显示。
+通过“显示”菜单或 `⌘⇧P` 收放面板，重新展开时复用同一视图，保留纸带和显示模式。
 
 当前已实现：
 
@@ -300,7 +299,7 @@ Redeye 层：
 由用户在真实 HP 50g ROM 中手动执行代表性的文本打印和图形/屏幕打印操作，直接
 观察并确认：
 
-- 打印机窗口出现与计算器操作对应的文字或图形。
+- 打印机面板出现与计算器操作对应的文字或图形。
 - 字符模式、走纸、清除、电源关闭/开启行为正确。
 - 保存原始数据、重新打开和导出结果与可见纸带一致。
 - 计算器继续运行，打印不会阻塞键盘、LCD 或状态保存。

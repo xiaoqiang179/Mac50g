@@ -1,7 +1,7 @@
 import AppKit
 import Mac50gL10n
 
-/// 停靠或弹出时 AppKit 会重新应用系统滚动条样式。纸仓始终使用浮层，文本沿用系统设置。
+/// 重新展开面板时 AppKit 会重新应用系统滚动条样式。纸仓始终使用浮层，文本沿用系统设置。
 private final class PrinterScrollView: NSScrollView {
     override var scrollerStyle: NSScroller.Style {
         get { super.scrollerStyle }
@@ -19,7 +19,7 @@ final class PrinterPanelView: NSView {
     let deck = PrinterControlDeck()
     let cutter = PrinterCutter()
     private let icon = NSImageView()
-    private(set) var workspaceActions: NSStackView?
+    private var closeButton: NSButton?
     private let divider = NSBox()
     private var well = NSRect.zero
     private var shoulder = NSRect.zero
@@ -88,20 +88,17 @@ final class PrinterPanelView: NSView {
         needsLayout = true
     }
 
-    func installWorkspaceActions(_ actions: NSStackView) {
-        workspaceActions = actions
-        addSubview(actions)
+    func installCloseButton(_ button: NSButton) {
+        closeButton = button
+        addSubview(button)
+        divider.isHidden = false
         needsLayout = true
     }
 
     private func layoutToolbar(width: CGFloat) {
-        let docked = workspaceActions?.isHidden == false
-        divider.isHidden = !docked
-        if docked {
-            workspaceActions?.frame = NSRect(x: width - 66, y: 0, width: 56, height: 44)
-            divider.frame = NSRect(x: width - 76, y: 10, width: 1, height: 24)
-        }
-        let right = width - (docked ? 84 : 12)
+        closeButton?.frame = NSRect(x: width - 34, y: 10, width: 24, height: 24)
+        divider.frame = NSRect(x: width - 44, y: 10, width: 1, height: 24)
+        let right = width - (closeButton == nil ? 12 : 52)
         let textMode = !lineNumbers.isHidden
         let gap: CGFloat = textMode ? 6 : 12
         let followWidth = ceil(follow.intrinsicContentSize.width)

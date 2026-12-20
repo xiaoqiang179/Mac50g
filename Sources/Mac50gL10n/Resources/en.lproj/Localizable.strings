@@ -27,9 +27,6 @@
 "menu.stop" = "Stop AI Task";
 "menu.show" = "Show %@";
 "menu.hide" = "Hide %@";
-"menu.dock" = "Dock";
-"menu.dockHint" = "Dock %@ in Calculator Window";
-"menu.detach" = "Open in Separate Window";
 
 "assistant.title" = "Mac50g AI Assistant";
 "assistant.retry" = "Retry";

@@ -11,9 +11,10 @@ struct AssistantLanguageTests {
         let original = L10n.preference
         defer { L10n.preference = original }
         L10n.preference = .english
-        let host = AIAssistantWindowController(controlSocketPath: "/tmp/unused.sock")
-        defer { host.stop(); host.close() }
-        let web = try #require(host.panelContent.view.subviews.compactMap { $0 as? WKWebView }.first)
+        let host = AIAssistantViewController(controlSocketPath: "/tmp/unused.sock")
+        defer { host.stop() }
+        #expect(host.view.window == nil)
+        let web = try #require(host.view.subviews.compactMap { $0 as? WKWebView }.first)
         web.loadHTMLString("""
             <textarea>草稿</textarea>
             <script>
@@ -29,7 +30,7 @@ struct AssistantLanguageTests {
         let initial = try await web.evaluateJavaScript(read) as? String
         #expect(initial == "en:草稿")
         L10n.preference = .simplifiedChinese
-        #expect(host.window?.title == "Mac50g AI 助手")
+        #expect(host.title == "Mac50g AI 助手")
         #expect(AIAgentSidecarError.startupTimedOut.errorDescription == "AI 服务启动超时。")
         let changed = try await web.evaluateJavaScript(read) as? String
         #expect(changed == "zh-Hans:草稿")

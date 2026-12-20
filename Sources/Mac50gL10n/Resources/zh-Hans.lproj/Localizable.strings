@@ -27,9 +27,6 @@
 "menu.stop" = "停止 AI 任务";
 "menu.show" = "显示%@";
 "menu.hide" = "隐藏%@";
-"menu.dock" = "停靠";
-"menu.dockHint" = "将%@停靠在计算器窗口中";
-"menu.detach" = "在独立窗口中打开";
 
 "assistant.title" = "Mac50g AI 助手";
 "assistant.retry" = "重试";

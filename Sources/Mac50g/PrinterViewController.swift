@@ -4,68 +4,7 @@ import Mac50gHost
 import UniformTypeIdentifiers
 
 @MainActor
-final class PrinterWindowController: NSWindowController {
-    private let printerViewController: PrinterViewController
-    var panelContent: NSViewController { printerViewController }
-
-    init(session: EmulatorSession) {
-        printerViewController = PrinterViewController(session: session)
-
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 440, height: 680),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
-        window.title = L10n.printer("window.title")
-        window.contentMinSize = NSSize(width: 360, height: 420)
-        window.contentViewController = printerViewController
-        window.isReleasedWhenClosed = false
-        window.setFrameAutosaveName("Mac50gHP82240BPrinterWindow")
-
-        super.init(window: window)
-        shouldCascadeWindows = true
-        NotificationCenter.default.addObserver(self, selector: #selector(languageChanged),
-                                               name: L10n.didChange, object: nil)
-    }
-
-    @objc private func languageChanged() {
-        window?.title = L10n.printer("window.title")
-        printerViewController.refreshLocalization()
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    func chooseAndLoadRawData() {
-        printerViewController.chooseAndLoadRawData()
-    }
-
-    func chooseAndSaveRawData() {
-        printerViewController.chooseAndSaveRawData()
-    }
-
-    func copyPaper() {
-        printerViewController.copyPaper()
-    }
-
-    func chooseAndExportPNG() {
-        printerViewController.chooseAndExportPNG()
-    }
-
-    func chooseAndExportPDF() {
-        printerViewController.chooseAndExportPDF()
-    }
-
-    func printPaper() {
-        printerViewController.printPaper()
-    }
-}
-
-@MainActor
-private final class PrinterViewController: NSViewController {
+final class PrinterViewController: NSViewController {
     private let session: EmulatorSession
     private let paperView = PrinterPaperView()
     private let textView = PrinterTextView(frame: .zero)
@@ -128,6 +67,8 @@ private final class PrinterViewController: NSViewController {
             panel?.deck.pulse = min(1, offset / PrinterPaperView.lineHeight)
         }
         panel.onViewportChange = { [weak self] in self?.fitDocumentWidth() }
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshLocalization),
+                                               name: L10n.didChange, object: nil)
         refreshLocalization()
         configureTextView()
         applyDisplayMode()
@@ -137,7 +78,9 @@ private final class PrinterViewController: NSViewController {
         }
     }
 
-    func refreshLocalization() {
+    @objc private func refreshLocalization() {
+        title = L10n.printer("window.title")
+        panel.setAccessibilityLabel(title)
         panel.refreshLocalization()
         paperView.setAccessibilityLabel(L10n.printer("paper.label"))
         refreshStatus()
