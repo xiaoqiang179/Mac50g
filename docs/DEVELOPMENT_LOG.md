@@ -9210,3 +9210,8 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 
 - 更新 docs/AI_AGENT_ARCHITECTURE.md、docs/AI_AGENT_ROADMAP.md 与 docs/PROJECT_PLAN.md，说明对象编号、来源、保留期限、本轮权限和可安全重录的类型。区分本地只读查询、新操作与中断恢复。
 - docs/AI_AGENT_EVALUATION.md 和 tools/evals/README.md 补充三项跨轮场景及 17 项隔离联调结果。检查本次新增或调整的 18 处文档链接及锚点，均指向现有文件或章节。未调用付费模型，未改动日常计算器的栈或纸带。
+
+## 2026-12-20 — 记录 0362 — 阶段 5 按子句分辨新建和打印权限
+
+- 真实请求“计算一个随机行列式的 rank 并将此矩阵打印到纸带上”在创建前被当作已有对象查询，上一版只验证了先生成、下一轮再打印。operation-scope.ts 分开识别生成子句和打印宾语，拒绝同句多个打印目标。object-request.ts 可识别“此”“该”和纸带去向。
+- operation-scope.test.ts、object-request.test.ts 增加有无逗号、否定、打印范围和同义表述回归。相关 48 项测试通过。本步只修授权与已有对象表述，仍需接入同轮对象来源和缺参澄清。

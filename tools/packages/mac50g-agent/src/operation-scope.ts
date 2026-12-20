@@ -6,13 +6,32 @@ const exclude = /不打|不印|勿印|别印|不要|禁止|别|不许|勿|don't|
 
 export type PrintScope = 'top' | 'result' | 'object' | 'stack' | 'screen';
 
+// 识别同一条指令中最后的打印动作。“并将它打印”与“，然后将它打印”具有相同的宾语。
+// 仅切分动作，授权仍须检查整句的条件、否定、次数和所有打印请求。
+export function splitPrint(intent: string) {
+  const verb = printing.exec(intent);
+  if (!verb) return;
+  const before = intent.slice(0, verb.index);
+  const joins = /(?:[，,。；;！!\n]\s*)?(?:然后|接着|并且|并|同时|最后|再|\band(?: then)?\b|\bthen\b)\s*|[，,。；;！!\n]\s*/gi;
+  const join = [...before.matchAll(joins)].at(-1);
+  if (!join?.index) return;
+  const task = before.slice(0, join.index).trim();
+  const effect = intent.slice(join.index + join[0].length).trim();
+  if (task) return { task, effect };
+}
+
+export function withoutPaperDestination(text: string) {
+  return text.replace(/(?:到|在|至)(?:打印机的?)?纸带上?$|(?:到|至)打印机(?:上)?$|\s+on (?:the )?(?:paper|tape)$/i, '');
+}
+
 function targets(part: string): PrintScope[] {
   const scopes: PrintScope[] = [];
   if (/栈顶|第\s*[1一]\s*层|\b(?:top|PR1)\b/i.test(part)) scopes.push('top');
   if (/整个?栈|全栈|全部|所有|\b(?:whole stack|entire stack|PRST)\b/i.test(part)) scopes.push('stack');
   if (/屏幕|画面|图像?|显示屏|\b(?:screen|display|plot|PRLCD)\b/i.test(part)) scopes.push('screen');
   if (/结果|答案|得数|\b(?:result|answer)\b/i.test(part) && !scopes.includes('top')) scopes.push('result');
-  if (!scopes.length && /#\d+|矩阵|数组|向量|数值|个数|整数|字符串|列表|公式|对象|表达式|它|\b(?:it|matrix|array|vector|object|number|scalar|expression|formula|string|list)\b/i.test(part)) {
+  const object = /#\d+|矩阵|数组|向量|数值|个数|整数|字符串|列表|公式|对象|表达式|它|秩|行列式|\b(?:it|matrix|array|vector|object|number|scalar|expression|formula|string|list|rank|determinant)\b/i;
+  if (object.test(part) && (!scopes.length || /和|与|及|还有|、|以及|\band\b/i.test(part))) {
     scopes.push('object');
   }
   return scopes;
@@ -23,13 +42,15 @@ export function printScope(intent: string): PrintScope | undefined {
   if (!printing.test(intent) || readOnly.test(intent) || /如果|若|等我|先确认|未经|[?？]|\b(?:if|unless)\b/i.test(intent)) return;
   const requested: PrintScope[] = [];
   const forbidden = new Set<PrintScope>();
-  for (const part of intent.split(/[，,。；;！!\n]/)) {
+  for (const clause of intent.split(/[，,。；;！!\n]/)) {
+    const part = splitPrint(clause)?.effect ?? clause;
     const scopes = targets(part);
-    if (exclude.test(part)) {
+    if (exclude.test(clause)) {
       if (!scopes.length && printing.test(part)) return;
       for (const scope of scopes) forbidden.add(scope);
     } else if (printing.test(part)) {
-      if (negative.test(part) || scopes.length !== 1 || /(?:[二两三四五六七八九十多]|[2-9]|\d\d+)\s*[份次]|copies|twice/i.test(part)) return;
+      if (negative.test(clause) || scopes.length !== 1 || /(?:[二两三四五六七八九十多]|[2-9]|\d\d+)\s*[份次]|copies|twice/i.test(part)) return;
+      if (printing.test(part.replace(printing, '')) || /(?:和|与|及|、|\band\b)/i.test(part)) return;
       requested.push(scopes[0]);
     }
   }
@@ -58,7 +79,9 @@ export const priorReference = /#\d+|刚才|刚刚|上一?[次轮个]|之前|已�
 
 // 有“随机”字样的历史对象并不授权消耗新的随机数。
 export function mayGenerate(intent: string, command: string) {
-  return intent.split(/[，,。；;！!\n]/).some(part => {
+  if (readOnly.test(intent)) return false;
+  return intent.split(/[，,。；;！!\n]/).some(clause => {
+    const part = splitPrint(clause)?.task ?? clause;
     if (negative.test(part) || readOnly.test(part) || printing.test(part) && printOnly(intent)) return false;
     if (priorReference.test(part)) return false;
     const named = command === 'RANM' ? /\bRANM\b/i : /\bRAND\b/i;
@@ -68,7 +91,7 @@ export function mayGenerate(intent: string, command: string) {
     const sample = /(?:一个|一份|新的|任意)[^，。]*随机|\b(?:a|one|new)\s+random\b/i.test(part) &&
       !/读取|查看|显示|栈顶|[这那]一|(?:这|那)个|\b(?:read|show|top|this|that)\b/i.test(part);
     if (!create && !sample) return false;
-    return command === 'RANM' ? /随机.*(?:阵|数组)|\brandom (?:integer )?matrix\b/i.test(part) :
+    return command === 'RANM' ? /随机.*(?:阵|数组|行列式)|\brandom (?:integer )?matrix\b/i.test(part) :
       /随机数(?!组)|\brandom number\b/i.test(part);
   });
 }

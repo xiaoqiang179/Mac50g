@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { printCommand, printScope } from '../src/operation-scope.js';
+import { mayGenerate, printCommand, printScope, splitPrint } from '../src/operation-scope.js';
 import { planSchema } from '../src/planning/request.js';
 
 test('区分打印范围，显式排除其他范围不扩大授权', () => {
@@ -13,11 +13,30 @@ test('区分打印范围，显式排除其他范围不扩大授权', () => {
     ['不要打印结果', undefined, undefined], ['先确认，再打印栈顶。', undefined, undefined],
     ['print top twice', undefined, undefined], ['打印两份结果', undefined, undefined],
     ['打印栈顶和屏幕', undefined, undefined], ['打印全栈，打印结果', undefined, undefined],
+    ['打印原矩阵与屏幕', undefined, undefined], ['生成一个随机矩阵并打印结果和原矩阵', undefined, undefined],
+    ['打印这个结果并打印这个结果', undefined, undefined], ['只打印 #1 和 #2', undefined, undefined],
     ['打印结果，别印结果', undefined, undefined], ['先别打印。', undefined, undefined],
   ] as const) {
     assert.equal(printScope(intent), scope, intent);
     assert.equal(printCommand(printScope(intent)), command, intent);
   }
+});
+
+test('复合请求按动作判断生成和打印权限，逗号不改变打印宾语或来源', () => {
+  for (const join of ['并', '，再', '，然后', '，', '并且']) {
+    const task = '计算一个随机 10x10 矩阵的秩';
+    const effect = '将这个矩阵打印到纸带上';
+    const intent = task + join + effect;
+    assert.deepEqual(splitPrint(intent), { task, effect }, intent);
+    assert.equal(mayGenerate(intent, 'RANM'), true);
+    assert.equal(printScope(intent), 'object');
+    assert.equal(printScope(task + join + '打印结果'), 'result');
+    assert.equal(mayGenerate('求刚才生成的矩阵的秩' + join + effect, 'RANM'), false);
+  }
+  const intent = '计算一个随机行列式的 rank 并将此矩阵打印到纸带上';
+  assert.equal(mayGenerate(intent, 'RANM'), true);
+  assert.equal(printCommand(printScope(intent)), undefined);
+  assert.equal(mayGenerate('请解释，生成一个 3×3 随机矩阵并打印结果', 'RANM'), false);
 });
 
 test('在第一步发键前检验打印授权和目标，模型参数不能把其他范围变成 PR1', () => {

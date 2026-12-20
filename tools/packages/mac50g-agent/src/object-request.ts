@@ -1,5 +1,5 @@
 import { describeObject, type SavedObject } from './object-memory.js';
-import { negative, printScope, priorReference, readOnly } from './operation-scope.js';
+import { negative, printScope, priorReference, readOnly, withoutPaperDestination } from './operation-scope.js';
 import { matrixRows, type Command } from './planning/request.js';
 
 type Action = Command['action'] | 'recall' | 'show' | 'add' | 'subtract' | 'multiply' | 'divide' | 'square';
@@ -24,7 +24,7 @@ const kinds = [
 const dimensions = /(\d+)\s*[×x*]\s*(\d+)/i;
 const reference = new RegExp([
   /(?:对象|object)?\s*#\d+/.source,
-  /(?:刚才|刚刚|上[轮次]|上一[轮个次]|之前|这次|这|那|原来|原始|原)(?:用来求秩的|求秩用的|生成的|创建的|算出的|求出的|用的|的)?/.source +
+  /(?:刚才|刚刚|上[轮次]|上一[轮个次]|之前|这次|这|那|此|该|原来|原始|原)(?:用来求秩的|求秩用的|生成的|创建的|算出的|求出的|用的|的)?/.source +
     /(?:这|那)?(?:个|份|组|条|道)?\s*(?:\d+\s*[×x*]\s*\d+\s*的?\s*)?(?:随机)?(?:整数|原始|中间)?/.source +
     /(?:矩阵|数组|向量|表达式|公式|字符串|列表|数值|数字|整数|对象|结果|答案|得数|数(?!学))/.source,
   /它(?!们)/.source,
@@ -106,8 +106,8 @@ export function resolveObjectRequest(
   intent: string, entries?: () => SavedObject[],
 ): ObjectRequest | { answer: string } | undefined {
   // 明确指定当前现场、原题提供了一个新对象，或在同一句中新建再引用，都由普通计划处理。
-  const main = intent.trim().replace(/[。！!.]+$/, '')
-    .replace(/[,，]\s*(?:别印|不要打印|不打印)(?:整个栈|全栈|屏幕)$/, '');
+  const main = withoutPaperDestination(intent.trim().replace(/[。！!.]+$/, '')
+    .replace(/[,，]\s*(?:别印|不要打印|不打印)(?:整个栈|全栈|屏幕)$/, ''));
   if (!priorReference.test(main)) {
     if (/栈顶这个|当前栈顶|\d\s*这个数|\[\[/.test(main)) return;
     // 带尺寸的新建请求可以在同一计划内用代词引用该步结果。条件式变量请求仍由原授权入口处理。
