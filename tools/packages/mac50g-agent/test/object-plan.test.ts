@@ -24,7 +24,7 @@ test('复合请求只追问缺失的尺寸，补参只能在原会话使用一�
   const answer = resolveTurn('3 阶', checkpoint, checkpoint.takeSizeQuestion());
   assert.ok('plan' in answer);
   assert.deepEqual(answer.plan, { input: { action: 'RANM', rows: 3, cols: 3 }, calculation: 'RANK',
-    print: 'input', preserve: false });
+    print: ['input'], preserve: false });
   assert.equal(checkpoint.takeSizeQuestion(), undefined);
 });
 
@@ -62,13 +62,13 @@ test('新建、显式输入、栈顶和已核实的旧对象使用相同的输�
   ] as const) {
     const plan = resolveObjectPlan(intent, memory.entries);
     assert.ok(plan && 'input' in plan, intent);
-    assert.deepEqual([plan.input.action, plan.calculation, plan.print], [source, action, print], intent);
+    assert.deepEqual([plan.input.action, plan.calculation, plan.print], [source, action, [print]], intent);
   }
 });
 
 test('打印意图含歧义、额外动作、范围扩大、错类型或无效尺寸时不允许提前写入', () => {
   for (const text of [
-    '生成一个 3×3 随机矩阵，求秩并打印它', '生成一个 3×3 随机矩阵，求秩并打印结果和原矩阵',
+    '生成一个 3×3 随机矩阵，求秩并打印它', '生成一个 3×3 随机矩阵，求秩并打印结果和秩',
     '生成一个 3×3 随机矩阵，求秩并打印 #8', '生成一个 3×3 随机矩阵，求秩并打印原矩阵两份',
     '生成一个 3×3 随机矩阵，求秩并打印行列式', '转置栈顶矩阵，打印这个矩阵',
     '生成一个随机矩阵，求秩再清栈并打印结果', '生成 3×4 随机矩阵，求行列式并打印结果',
@@ -77,5 +77,60 @@ test('打印意图含歧义、额外动作、范围扩大、错类型或无效�
     const plan = resolveObjectPlan(text, () => []);
     assert.ok(plan && 'answer' in plan, text);
     assert.match(plan.answer, /没有发键/);
+  }
+});
+
+test('尺寸声明和打印顺序独立解析，输入只能来自唯一的创建请求', () => {
+  const task = '生成随机矩阵并计算 rank';
+  const output = '计算完成后打印这个矩阵和秩';
+  for (const dimension of ['矩阵 10*10', '矩阵大小为10×10', '尺寸 10行10列', '矩阵的尺寸是十阶']) {
+    for (const parts of [[task, output, dimension], [dimension, task, output], [task, dimension, output]]) {
+      const intent = parts.join('，');
+      const plan = resolveObjectPlan(intent);
+      assert.ok(plan && 'input' in plan, intent);
+      assert.deepEqual(plan.input, { action: 'RANM', rows: 10, cols: 10 });
+      assert.equal(plan.calculation, 'RANK');
+      assert.deepEqual(plan.print, ['input', 'result']);
+    }
+  }
+  const checkpoint = createCheckpoint();
+  const question = resolveTurn(task + '，' + output, checkpoint);
+  assert.ok('answer' in question && /原矩阵和计算结果/.test(question.answer));
+  const reply = resolveTurn('4×5', checkpoint, checkpoint.takeSizeQuestion());
+  assert.ok('plan' in reply);
+  assert.deepEqual(reply.plan?.print, ['input', 'result']);
+  assert.deepEqual(reply.plan?.input, { action: 'RANM', rows: 4, cols: 5 });
+});
+
+test('同一份目标列表可作用于字面值、会话对象和栈，名称按本轮计算消歧', () => {
+  const memory = createObjectMemory();
+  memory.remember([], { available: true, objectType: 'integer', text: '42', depth: 1 });
+  for (const [intent, action, order] of [
+    ['生成一个 3×3 随机矩阵，求秩并打印结果和原矩阵', 'RANK', ['result', 'input']],
+    ['求栈顶矩阵的行列式，并打印原矩阵与行列式', 'DET', ['input', 'result']],
+    ['转置 [[1 2] [3 4]]，打印转置结果、原矩阵', 'TRN', ['result', 'input']],
+    ['把对象 #1 加 7，然后将原数和结果分别打印到纸带上', 'add', ['input', 'result']],
+    ['把刚才的结果乘以 3，并打印计算结果和原数', 'multiply', ['result', 'input']],
+  ] as const) {
+    const plan = resolveObjectPlan(intent, memory.entries);
+    assert.ok(plan && 'input' in plan, intent);
+    assert.equal(plan.calculation, action);
+    assert.deepEqual(plan.print, order);
+  }
+});
+
+test('清单有未知目标、重复别名、额外操作或尺寸冲突时整份计划零发键', async () => {
+  for (const intent of [
+    '生成随机矩阵并求秩，打印矩阵和行列式，矩阵 2*2',
+    '生成随机矩阵并求秩，打印矩阵和秩，矩阵 2*2，矩阵 4*4',
+    '生成随机 2×2 矩阵并求秩，打印原矩阵和秩，尺寸3×3',
+    '生成随机矩阵并求秩，打印矩阵和秩，矩阵 2*2，再清空栈',
+    '生成随机矩阵并求秩，打印矩阵和秩，矩阵 2*2，写入 A',
+    ...['秩和结果', '原矩阵和这个矩阵', '它和结果', '矩阵和屏幕', '秩和全栈', '矩阵和秩和结果',
+      '矩阵两份和秩', '矩阵和秩各两份', '矩阵和秩，再打印结果'].map(s => '求栈顶矩阵的秩，打印' + s),
+  ]) {
+    const reply = await runAssistant({ ...local, intent, checkpoint: createCheckpoint() });
+    assert.deepEqual(reply.keys, [], intent);
+    assert.match(reply.answer, /没有发键/, intent);
   }
 });

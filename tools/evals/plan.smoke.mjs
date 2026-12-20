@@ -68,6 +68,10 @@ async function demonstrate(t, id, steps, verify, intent = row('cases.jsonl', id)
   })
 }
 
+function integerRows(text) {
+  return [...text.matchAll(/\[([\d -]+)\]/g)].map(m => m[1].trim().split(/ +/).map(BigInt))
+}
+
 // 用整数消元独立核对实际样本，不依赖计划器或“随机矩阵满秩”的假设。
 function rank(rows) {
   let r = 0
@@ -91,7 +95,7 @@ test('同一个 10×10 随机矩阵只生成一次，按实测元素独立核对
     assert.equal(matrices.size, 1)
     const [matrix] = matrices
     assert.equal(report.completed[0].result, matrix)
-    const rows = Array.from(matrix.matchAll(/\[([\d -]+)\]/g), m => m[1].split(' ').map(BigInt))
+    const rows = integerRows(matrix)
     assert.equal(rows.length, 10)
     assert.ok(rows.every(row => row.length === 10 && row.every(n => -9n <= n && n <= 9n)))
     const top = await client.callTool('read_stack', { level: 1 })
@@ -184,12 +188,11 @@ async function printOriginal(t, size, powerOff) {
     const [source, computed] = checkpoint.objects()
     assert.equal(checkpoint.objects().length, 2)
     assert.equal(computed.sourceId, source.id)
-    const rows = s => [...s.matchAll(/\[([\d -]+)\]/g)].map(m => m[1].trim().split(/ +/).map(BigInt))
-    const original = rows(source.output.formula)
+    const original = integerRows(source.output.formula)
     assert.equal(original.length, size)
     assert.ok(original.every(row => row.length === size))
     const paper = await client.callTool('read_printer', {})
-    assert.deepEqual(rows(paper.text.replaceAll('\n', '')), original)
+    assert.deepEqual(integerRows(paper.text.replaceAll('\n', '')), original)
     if (size === 3) assert.equal(paper.lineCount, 3)
     assert.equal(computed.output.text, String(rank(original)))
     for (const [index, item] of [computed, source].entries()) {
@@ -228,6 +231,103 @@ async function printOriginal(t, size, powerOff) {
 
 test('复合任务补充阶数后只生成一次，求秩并打印原矩阵，最后恢复秩在顶', t => printOriginal(t, 3, false))
 test('补参 10 时处于关机状态，单次唤醒后求秩和打印原矩阵，三层原栈不变', t => printOriginal(t, 10, true))
+
+test('10×10 随机矩阵和秩按指定顺序各打印一份，再打印一次须澄清对象', async t => {
+  await withHost(['seven', 'three', 'enter'], async (client, edges) => {
+    const checkpoint = createCheckpoint()
+    const unused = t.mock.fn(async () => assert.fail('无需模型或手册'))
+    const params = {
+      checkpoint, openCalculator: async () => client,
+      lookupManual: unused, provider: { name: 'unused', complete: unused },
+    }
+    const stack = level => client.callTool('read_stack', { level })
+    const bottom = await stack(1)
+    assert.equal(bottom.text, '73')
+    assert.ok(bottom.nibblesBase64)
+    assert.equal((await client.callTool('read_printer', {})).bytes, 0)
+    const result = await runAssistant({
+      ...params, intent: '生成随机矩阵并计算 rank，计算完成后打印这个矩阵和秩，矩阵 10*10',
+    })
+    assert.ok(result.verified, result.answer)
+    const keys = [...entryKeys('{10 10}'), ...entryKeys('RANM'), 'enter', ...entryKeys('RANK'),
+      ...entryKeys('SWAP'), ...entryKeys('PR1'), ...entryKeys('SWAP'), ...entryKeys('PR1')]
+    assert.deepEqual(result.keys, keys)
+    assert.deepEqual(edges().map(e => (e.down ? '>' : '<') + e.key), keys.flatMap(k => ['>' + k, '<' + k]))
+    const objects = checkpoint.objects()
+    assert.deepEqual(objects.map(o => o.action), ['RANM', 'RANK'])
+    const [source, computed] = objects
+    assert.equal(computed.sourceId, source.id)
+    assert.deepEqual(checkpoint.operations().filter(op => op.action === 'PR1').map(op => op.inputId),
+      [source.id, computed.id])
+    const original = integerRows(source.output.formula)
+    assert.equal(original.length, 10)
+    assert.ok(original.every(row => row.length === 10 && row.every(n => -9n <= n && n <= 9n)))
+    const expected = String(rank(original.slice()))
+    assert.equal(computed.output.text, expected)
+    const paper = await client.callTool('read_printer', {})
+    const lines = paper.text.split('\n')
+    assert.equal(lines.pop(), expected)
+    // 去掉纸带自动折行，逐字符核对矩阵和全部元素边界，另核对每个逻辑行的两个换行字节。
+    const matrixText = '[' + original.map(row => '[ ' + row.join(' ') + ' ]').join(' ') + ']'
+    assert.equal(lines.join(''), matrixText)
+    assert.equal(paper.bytes, matrixText.length + expected.length + 2 * (original.length + 1))
+    const final = await client.callTool('get_status', {})
+    assert.equal(final.inputLocked, false)
+    assert.equal(final.stackDepth, 3)
+    for (const [i, object] of [computed.output, source.output, bottom].entries()) {
+      assert.ok(object.nibblesBase64)
+      assert.equal((await stack(i + 1)).nibblesBase64, object.nibblesBase64)
+    }
+    const offset = edges().length
+    const again = await runAssistant({ ...params, intent: '再打印一次' })
+    assert.equal(unused.mock.callCount(), 0)
+    assert.equal(again.verified, false)
+    assert.match(again.answer, /唯一|指定|哪一/)
+    assert.deepEqual(again.keys, [])
+    assert.equal(edges().length, offset)
+    const after = await client.callTool('read_printer', {})
+    assert.equal(after.bytes, paper.bytes)
+    assert.equal(after.text, paper.text)
+    assert.equal((await client.callTool('get_status', {})).inputLocked, false)
+    t.diagnostic('纸带依次核对 100 个原始元素和秩 ' + expected + '，重印目标不唯一时未发键。')
+  })
+})
+
+test('跨轮保留原数并先打印续算结果，再打印原数，独立核对两份纸带', async t => {
+  await withHost(['seven', 'three', 'enter', 'four', 'two', 'enter'], async (client, edges) => {
+    const checkpoint = createCheckpoint()
+    const openCalculator = async () => client
+    let calls = 0
+    const read = await runAssistant({
+      checkpoint, openCalculator, intent: '只读当前栈顶',
+      lookupManual: async () => ({ mode: 'keyword', results: [] }),
+      provider: { name: 'script', async complete() {
+        return { kind: 'final', text: ++calls === 1 ? 'calculator' : '结果为 42' }
+      } },
+    })
+    assert.ok(read.verified, read.answer)
+    assert.deepEqual(edges(), [])
+    const unused = async () => assert.fail('后续操作不访问模型或手册')
+    const result = await runAssistant({
+      checkpoint, openCalculator, intent: '把刚才的结果乘以 3，并打印计算结果和原数',
+      provider: { name: 'unused', complete: unused }, lookupManual: unused,
+    })
+    assert.ok(result.verified, result.answer)
+    const keys = ['enter', 'three', 'enter', 'multiply', ...entryKeys('PR1'), ...entryKeys('SWAP'),
+      ...entryKeys('PR1'), ...entryKeys('SWAP')]
+    assert.deepEqual(result.keys, keys)
+    assert.deepEqual(edges().map(e => (e.down ? '>' : '<') + e.key), keys.flatMap(k => ['>' + k, '<' + k]))
+    const paper = await client.callTool('read_printer', {})
+    assert.equal(paper.text, '126\n42')
+    assert.equal(paper.bytes, 9)
+    assert.deepEqual(checkpoint.operations().filter(o => o.action === 'PR1').map(o => o.inputId), [2, 1])
+    for (const [i, value] of ['126', '42', '73'].entries()) {
+      assert.equal((await client.callTool('read_stack', { level: i + 1 })).text, value)
+    }
+    assert.equal((await client.callTool('get_status', {})).inputLocked, false)
+    t.diagnostic('纸带顺序为 126、42，栈依次保留 126、42 和 73。')
+  })
+})
 
 test('普通按键计算的结果可原位续算，也可按编号恢复此前的整数', async t => {
   const { prompts } = row('cases.jsonl', 'multi-02')

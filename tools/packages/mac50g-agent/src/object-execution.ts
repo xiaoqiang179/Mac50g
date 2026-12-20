@@ -4,7 +4,7 @@ import type { Checkpoint } from './checkpoint.js';
 import { createDeviceRunner } from './execution.js';
 import { numberKeys } from './number-entry.js';
 import type { ObjectBinding } from './authorization.js';
-import type { ObjectPlan } from './object-plan.js';
+import type { ObjectPlan, PrintTarget } from './object-plan.js';
 import type { ObjectOutput, ObjectUse } from './object-memory.js';
 import { applyCommand, createMatrix } from './planning/matrix.js';
 import { calculator, check, mainScreen, sameObject, type Calculator, type ObjectRead } from './planning/observe.js';
@@ -32,7 +32,7 @@ function validate(request: ObjectPlan, output: ObjectRead) {
 
 async function apply(calc: Calculator, request: ObjectPlan, input: ObjectRead) {
   const { calculation: action, operand } = request;
-  const preserve = !!request.preserve || request.print === 'input';
+  const preserve = !!request.preserve || !!request.print?.includes('input');
   if (!action) return input;
   if (action === 'RANK' || action === 'TRN' || action === 'DET') {
     return applyCommand(calc, { action, source: 'previous' }, input, preserve);
@@ -93,28 +93,30 @@ async function locate(calc: Calculator, saved: ObjectRead, depth: number) {
   return { input: below, above: top };
 }
 
-// 所有步骤共享同一输入锁、预算与单次打印计数。只有本地执行器可以在核对后绑定下一步。
+// 所有步骤共享同一输入锁、预算和按对象分配的打印权限。仅本机在确认上一步后绑定下一步。
 export async function runObjectRequest(
   params: AgentParams & { checkpoint: Checkpoint }, request: ObjectPlan, keys: string[],
 ): Promise<AgentResult> {
   const { checkpoint, signal, mcp, log, onEvent } = params;
-  const { calculation, input: source, print } = request;
+  const { calculation, input: source, print = [] } = request;
   const saved = 'id' in source ? source : undefined;
-  const actions = [...(saved ? [] : [source.action]), ...(calculation ? [calculation] : []), ...(print ? ['PR1'] : [])];
+  const actions = [...(saved ? [] : [source.action]), ...(calculation ? [calculation] : []), ...print.map(() => 'PR1')];
   if (!actions.length) actions.push('recall');
   let toolCallCount = 0;
   let computed: string | undefined;
-  let printed = false;
+  const printed: PrintTarget[] = [];
   const title = (saved ? '对象 #' + saved.id + ' · ' : '') + actions.join(' → ');
   log?.write('object_request', { actions, objectId: saved?.id, source: source.action, print });
   try {
     throwIfAborted(signal);
+    check(new Set(print).size === print.length && print.every(role =>
+      role === 'input' || (role === 'result' && calculation)), '打印目标重复或没有对应的计算结果');
     if (saved) validate(request, saved.output);
     const host = await mcp.listTools(signal);
     const binding: ObjectBinding = {};
     const { run, executor, wake } = createDeviceRunner(params, host, keys, binding);
     const required = ['get_status', 'read_stack', 'read_display_text', 'press_keys'];
-    if (print) required.push('read_printer');
+    if (print.length) required.push('read_printer');
     check(required.every(name => executor.tools.some(t => t.name === name)), '宿主缺少本次操作需要的工具');
     const calc = calculator(async (name, args = {}) => {
       const id = 'object-' + ++toolCallCount;
@@ -126,11 +128,11 @@ export async function runObjectRequest(
     const header = mainScreen(display, !!calculation || !saved);
     check(header.mode === 'RPN', '需要 RPN 主栈');
     check(status.stackDepthValid !== false && status.stackDepth !== undefined, '未确认初始栈深度');
-    if (print) await calc.paper();
+    if (print.length) await calc.paper();
     // 离栈重录先绑定已核实的原值。此阶段不能打印或计算，直到两层身份复核通过。
     if (saved) binding.current = { action: 'recall', output: saved.output };
     const beforeAcquire = keys.length;
-    const located = saved && request.inPlace && print && !calculation
+    const located = saved && request.inPlace && print.length && !calculation
       ? await locate(calc, saved.output, status.stackDepth) : undefined;
     const input = located?.input ?? await acquire(calc, request, status.stackDepth);
     if (located?.above) mainScreen(display);
@@ -148,19 +150,21 @@ export async function runObjectRequest(
       output = await apply(calc, request, input);
       computed = output.formula ?? output.text;
       outputs.push({ action: calculation, output, sourceId: saved?.id, fromPrevious: !saved });
-      checkpoint.setPlan(actions, actions.length - Number(!!print));
-    } else if (saved && !print) {
+      checkpoint.setPlan(actions, actions.length - print.length);
+    } else if (saved && !print.length) {
       outputs.push({ action: 'recall', output, sourceId: saved.id });
     }
-    if (print) {
-      const below = !!located?.above || (!!calculation && print === 'input');
+    binding.prints = print.map(role => ({ role, output: role === 'input' ? input : output }));
+    for (const role of print) {
+      const below = !!located?.above || (!!calculation && role === 'input');
       const target = below ? await swap(calc, binding, output, input) : output;
-      binding.current = { action: 'PR1', output: target };
+      binding.current = { action: 'PR1', output: target, role };
       const observed = await applyCommand(calc, { action: 'PR1', source: 'previous' }, target, false);
-      const reference = print === 'result' ? { index: outputs.length - 1 } : saved ? { id: saved.id } : { index: 0 };
+      const reference = role === 'result' ? { index: outputs.length - 1 } : saved ? { id: saved.id } : { index: 0 };
       uses.push({ action: 'PR1', target: reference, observed });
-      printed = true;
+      printed.push(role);
       if (below) await swap(calc, binding, target, output);
+      checkpoint.setPlan(actions, actions.length - print.length + printed.length);
     }
     binding.current = undefined;
     const evidence = await readBack(mcp, params.options?.settleMs ?? 400, onEvent, signal);
@@ -176,16 +180,18 @@ export async function runObjectRequest(
         restored ? (english ? ' restored by value' : ' 已按原值重录') : (english ? ' matched the stack top' : ' 与栈顶一致'))
       : actions.join(' → ');
     const lines = [saved ? reason + ' · ' + actions.join(' → ') : reason];
-    if (!print || calculation) {
+    if (!print.length || calculation) {
       const label = calculation === 'RANK' ? (english ? 'Rank' : '矩阵的秩为') :
         calculation === 'DET' ? (english ? 'Determinant' : '行列式的值为') : (english ? 'Readback' : '计算器读回');
       lines.push(label + ' **' + value + '**');
     }
-    if (print) {
-      const label = print === 'result' ? '计算结果' : input.objectType === 'matrix' ? '原矩阵' : '原对象';
-      lines.push(english ? 'Verified one printed copy of the ' + print + '.' : '已核对纸带新增一份' + label + '。');
-      if (calculation && print === 'input') {
-        lines.push(english ? 'The result is on top, with the input at level 2.' : '计算结果在栈顶，' + label + '保留在第 2 层。');
+    if (print.length) {
+      const original = input.objectType === 'matrix' ? '原矩阵' : '原对象';
+      const labels = print.map(role => role === 'result' ? '计算结果' : original);
+      lines.push(english ? 'Verified one printed copy of the ' + print.join(' and one of the ') + '.' :
+        print.length === 1 ? '已核对纸带新增一份' + labels[0] + '。' : '已按顺序核对纸带新增的' + labels.join('和') + '，各一份。');
+      if (calculation && print.includes('input')) {
+        lines.push(english ? 'The result is on top, with the input at level 2.' : '计算结果在栈顶，' + original + '保留在第 2 层。');
       }
     }
     const answer = lines.join('\n\n');
@@ -198,7 +204,10 @@ export async function runObjectRequest(
     if (signal?.aborted || isAbortError(error)) throw error;
     const reason = error instanceof Error ? error.message : '对象操作未完成';
     const detail = (computed ? '计算器已读回 ' + computed + '。' : '') +
-      (printed ? '已核实一份纸带。' : print ? '打印未核实。' : '');
+      (printed.length ? '已核实' + (printed.length === 1 ? '一' : '两') + '份纸带。' : '') +
+      (print.length > 1 ? print.map(role => (role === 'input' ? '原对象' : '计算结果') +
+        (printed.includes(role) ? '打印已核实。' : '打印未核实。')).join('') :
+        print.length && !printed.length ? '打印未核实。' : '');
     const answer = title + ' 未完成。' + detail + reason + (keys.length ? '。请核对现场，未自动重发。' : '');
     const report = { answer, status: 'failed' as const, verified: false, mismatch: false, readBack: false, reason };
     log?.write('evidence', report);

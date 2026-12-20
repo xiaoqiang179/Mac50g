@@ -2,10 +2,10 @@ import { operationNoun, repeatedAction } from './operation-reference.js';
 
 // 授权只从本轮用户原话派生。模型、手册、对话历史都不能自行扩大目标或份数。
 export const readOnly = /如何|怎样|怎么|什么用|是什么|会发生|为什么|只读|只(?:想)?(?:问|看|了解|解释|说明)|(?:不要|禁止|不许|别|勿)\s*(?:操作|按键|执行|动手)|^(?:请)?(?:解释|说明|介绍|教我)|\b(?:how (?:can|do|to)|what (?:does|if)|explain|read.only|do not (?:execute|press))\b/i;
-export const negative = /不(?:要|用|许|允许|准|得|必|可|能|切|改|设|存|写|覆盖)|禁止|别|勿|无需|保持|等我|先确认|如果|若|未经|[?？]|\b(?:without|never|don['’]t|do not|unless|if)\b/i;
+export const negative = /不(?:要|用|许|允许|准|得|必|可|能|切|改|设|存|写|覆盖)|禁止|(?<!分)别|勿|无需|保持|等我|先确认|如果|若|未经|[?？]|\b(?:without|never|don['’]t|do not|unless|if)\b/i;
 export const noWake = /(?:勿|不[要用许准得]?|别|禁止|无需)\s*(?:自动)?(?:开机|唤醒|按\s*on)|保持关机|\b(?:do not|don['’]t|never|without)\s+(?:wake|waking|(?:turn|power|press)(?:ing)? on)\b/i;
 const printing = /打印(?!机)|\b(?:print|PR1|PRST|PRLCD)\b/i;
-const exclude = /不打|不印|勿印|别印|不要|禁止|别|不许|勿|don't|do not|without|never/i;
+const exclude = /不打|不印|勿印|不要|禁止|(?<!分)别|不许|勿|don't|do not|without|never/i;
 
 export type PrintScope = 'top' | 'result' | 'object' | 'stack' | 'screen';
 

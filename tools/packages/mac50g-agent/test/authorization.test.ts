@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { HP50G_KEYS, TOOL_NAMES } from '@mac50g/shared'
 import { runAgent } from '../src/agent.js'
+import { AuthorizationDenied, guardInput, type ObjectBinding } from '../src/authorization.js'
 import { entryKeys } from '../src/rpn-entry.js'
 import type { ToolCall } from '../src/providers/provider.js'
 
@@ -223,6 +224,47 @@ test('打印只授权指定范围一次，拆批输入和语义工具均不能�
     assert.deepEqual(await run([attempt], { intent }), { sent: [], errors: [true] })
   }
   assert.deepEqual(await run([print, press(...keys)], { intent }), { sent: keys, errors: [false, true] })
+})
+
+test('有序输出逐项核对角色、值和完整命令，原始工具不能直接使用多项授权', async () => {
+  const intent = '计算栈顶矩阵的秩并打印原矩阵和秩'
+  const input = { available: true, depth: 2, objectType: 'matrix', text: '[[1 2] [2 4]]' }
+  const result = { available: true, depth: 2, objectType: 'integer', text: '1' }
+  let top = input
+  const sent: unknown[] = []
+  const make = (binding?: ObjectBinding) => guardInput({
+    listTools: async () => [], close: async () => {},
+    async callTool(name, args) {
+      if (name === 'get_status') return { cpuIdle: true, keyboardPending: false, stackDepth: 2 }
+      if (name === 'read_stack') return top
+      assert.equal(name, 'press_keys')
+      sent.push(args.keys)
+      return { accepted: args.keys }
+    },
+  }, [], new Set(), intent, binding)
+  const keys = entryKeys('PR1')
+  await assert.rejects(make().callTool('press_keys', { keys }), AuthorizationDenied)
+  const binding: ObjectBinding = { prints: [{ role: 'input', output: input }, { role: 'result', output: result }] }
+  const device = make(binding)
+  const send = (batch = keys) => device.callTool('press_keys', { keys: batch })
+  binding.current = { action: 'PR1', role: 'result', output: result }
+  top = result
+  await assert.rejects(send(), AuthorizationDenied)
+  binding.current = { action: 'PR1', role: 'input', output: result }
+  await assert.rejects(send(), AuthorizationDenied)
+  binding.current = { action: 'PR1', role: 'input', output: input }
+  await assert.rejects(send(), AuthorizationDenied)
+  top = input
+  await assert.rejects(send(entryKeys('PRST')), AuthorizationDenied)
+  await assert.rejects(send([...keys, ...keys]), AuthorizationDenied)
+  assert.deepEqual(sent, [])
+  await send()
+  await assert.rejects(send(), AuthorizationDenied)
+  top = result
+  binding.current = { action: 'PR1', role: 'result', output: result }
+  await send()
+  await assert.rejects(send(), AuthorizationDenied)
+  assert.deepEqual(sent, [keys, keys])
 })
 
 test('独立打印只允许相符的命令，不能先替换目标，按键和高级工具都受限', async () => {

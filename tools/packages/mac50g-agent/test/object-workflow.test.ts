@@ -8,7 +8,7 @@ import { entryKeys } from '../src/rpn-entry.js';
 const unused = async (): Promise<never> => assert.fail('不许另行规划或替换目标');
 const provider = { name: 'unused', listModels: unused, complete: unused };
 
-async function compute(target: string, fault?: 'swap' | 'lost' | 'change' | 'preflight') {
+async function compute(target: string, fault?: 'swap' | 'lost' | 'change' | 'preflight' | 'second' | 'mismatch') {
   const checkpoint = createCheckpoint();
   const commands: string[] = [];
   const matrix = { objectType: 'matrix', text: '[[1 2] [2 4]]', nibblesBase64: 'AQ==' };
@@ -41,8 +41,10 @@ async function compute(target: string, fault?: 'swap' | 'lost' | 'change' | 'pre
       if (command === 'RANK') stack[0] = rank;
       if (command === 'SWAP' && fault !== 'swap') [stack[0], stack[1]] = [stack[1], stack[0]];
       if (command === 'PR1') {
-        printed = stack[0] === matrix ? '[[ 1 2 ]\n [ 2 4 ]]' : stack[0].text;
-        if (fault === 'lost') throw new Error('响应丢失');
+        const second = !!printed;
+        const value = stack[0] === matrix ? '[[ 1 2 ]\n [ 2 4 ]]' : stack[0].text;
+        printed += (second ? '\n' : '') + (second && fault === 'mismatch' ? '9' : value);
+        if (fault === 'lost' || second && fault === 'second') throw new Error('响应丢失');
         if (fault === 'change') stack[1] = { ...rank, nibblesBase64: 'BA==' };
       }
       return { accepted: args.keys };
@@ -86,5 +88,31 @@ test('开始前纸带不可读、交换无效、打印回执不明或结果被�
     if (fault !== 'preflight') assert.match(result.answer, /已读回 1/);
     if (fault === 'change') assert.match(result.answer, /已核实一份/);
     if (fault === 'lost') assert.match(result.answer, /打印未核实/);
+  }
+});
+
+test('分项打印的顺序、纸带和对象编号一致，两次打印不新增计算结果', async () => {
+  for (const reverse of [false, true]) {
+    const h = await compute(reverse ? '结果和矩阵' : '原矩阵和秩');
+    assert.ok(h.result.verified, h.result.answer);
+    const paper = ['[[ 1 2 ]\n [ 2 4 ]]', '1'];
+    assert.equal(h.printed, (reverse ? paper.reverse() : paper).join('\n'));
+    assert.deepEqual(h.stack, ['1', '[[1 2] [2 4]]', '73']);
+    assert.equal(h.checkpoint.objects().length, 2);
+    assert.deepEqual(h.checkpoint.operations().slice(-2).map(o => o.inputId), reverse ? [2, 1] : [1, 2]);
+    assert.deepEqual(h.checkpoint.snapshot().steps, ['stack', 'RANK', 'PR1', 'PR1']);
+    assert.equal(h.checkpoint.snapshot().completed, 4);
+  }
+});
+
+test('分项打印遇到首份回执丢失、第二份回执丢失或纸带不符就停止，不重复请求', async () => {
+  for (const fault of ['lost', 'second', 'mismatch'] as const) {
+    const h = await compute('原矩阵和秩', fault);
+    assert.equal(h.result.verified, false);
+    assert.equal(h.commands.filter(c => c === 'PR1').length, fault === 'lost' ? 1 : 2);
+    assert.match(h.result.answer, fault === 'lost' ? /原对象打印未核实/ : /原对象打印已核实/);
+    assert.match(h.result.answer, /计算结果打印未核实/);
+    assert.equal(h.checkpoint.snapshot().completed, fault === 'lost' ? 2 : 3);
+    assert.deepEqual(h.checkpoint.operations(), []);
   }
 });

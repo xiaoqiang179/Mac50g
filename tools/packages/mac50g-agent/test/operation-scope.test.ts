@@ -11,6 +11,8 @@ test('区分打印范围，显式排除其他范围不扩大授权', () => {
     ['打印整个栈，不要打印屏幕', 'stack', 'PRST'], ['print screen', 'screen', 'PRLCD'],
     ['打印机有纸吗？', undefined, undefined], ['教我打印栈顶', undefined, undefined],
     ['不要打印结果', undefined, undefined], ['先确认，再打印栈顶。', undefined, undefined],
+    ['别打印原矩阵和结果', undefined, undefined], ['请分别打印原矩阵和秩', undefined, undefined],
+    ['生成随机矩阵并计算 rank，计算完成后打印这个矩阵和秩，矩阵 10*10', undefined, undefined],
     ['print top twice', undefined, undefined], ['打印两份结果', undefined, undefined],
     ['打印栈顶和屏幕', undefined, undefined], ['打印全栈，打印结果', undefined, undefined],
     ['打印原矩阵与屏幕', undefined, undefined], ['生成一个随机矩阵并打印结果和原矩阵', undefined, undefined],

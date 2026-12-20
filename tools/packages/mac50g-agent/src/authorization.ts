@@ -1,5 +1,6 @@
 import { throwIfAborted } from './abort.js';
 import { requireReady } from './key-readback.js';
+import type { PrintTarget } from './object-plan.js';
 import { entryKeys } from './rpn-entry.js';
 import { mayGenerate, negative, noWake, printCommand, printOnly, printScope, readOnly } from './operation-scope.js';
 import { sameObject, type ObjectRead } from './planning/observe.js';
@@ -100,6 +101,7 @@ function* decodedKeys(history: string[], batch: string[], held: ReadonlySet<stri
 async function checkBatch(
   mcp: MCPToolHandle, batch: string[], history: string[], held: ReadonlySet<string>,
   intent: string, signal?: AbortSignal, binding?: ObjectBinding['current'], waking = false,
+  nextPrint?: PrintGrant,
 ) {
   if (readOnly.test(intent)) throw new AuthorizationDenied('本次请求是说明或只读查询，不允许发键。');
   if (!negative.test(intent) && /删除变量|重置内存|清空内存|恢复出厂|\b(?:purge|factory reset)\b/i.test(intent)) {
@@ -147,8 +149,8 @@ async function checkBatch(
       throw new AuthorizationDenied('本轮未要求生成新的随机对象。请先核对已有对象。');
     }
     if (['PR1', 'PRST', 'PRLCD'].includes(command)) {
-      const allowed = binding ? binding.action === 'PR1' && command === 'PR1' &&
-        (scope === 'object' || scope === 'result') : requested === command;
+      const allowed = binding ? binding.action === 'PR1' && command === 'PR1' && nextPrint &&
+        binding.role === nextPrint.role && sameObject(nextPrint.output, binding.output) : requested === command;
       if (!allowed) throw new AuthorizationDenied('未获得打印该内容的明确授权。');
       prints++;
     }
@@ -220,9 +222,11 @@ async function checkBatch(
   return prints;
 }
 
-// 绑定由会话执行器传入，不进入工具参数或对话历史。
+// 本地对象计划先绑定输出顺序和各自的真实值，不能从工具参数或对话历史传入。
+interface PrintGrant { role: PrintTarget; output: ObjectRead }
 export interface ObjectBinding {
-  current?: { action: string; output: ObjectRead };
+  current?: { action: string; output: ObjectRead; role?: PrintTarget };
+  prints?: readonly PrintGrant[];
   waking?: boolean;
 }
 
@@ -230,7 +234,8 @@ export interface ObjectBinding {
 export function guardInput(
   mcp: MCPToolHandle, history: string[], held: ReadonlySet<string>, intent = '', binding?: ObjectBinding,
 ): MCPToolHandle {
-  let printed = false;
+  const printed = new Set<PrintTarget | 'direct'>();
+  let grants: readonly PrintGrant[] | undefined;
   let woke = false;
   return {
     listTools: signal => mcp.listTools(signal),
@@ -244,11 +249,19 @@ export function guardInput(
           throw new AuthorizationDenied('不能重复唤醒或长按 ON。');
         }
         // 保留真实按键记录。只有本地核准的开机前缀不参与后续打印命令的匹配。
+        if (binding?.prints && !grants) grants = structuredClone(binding.prints);
+        const current = binding?.current;
         const prints = await checkBatch(mcp, batch, woke && history[0] === 'on' ? history.slice(1) : history,
-          held, intent, signal, binding?.current, waking);
+          held, intent, signal, current, waking, grants?.[printed.size]);
         if (waking) woke = true;
-        if (prints > 1 || (printed && prints)) throw new AuthorizationDenied('本轮已请求打印，请读回纸带，勿重发。');
-        if (prints) printed = true;
+        if (prints) {
+          const role = current?.role ?? 'direct';
+          if (prints !== 1 || printed.has(role) || printed.has('direct') || (grants && role === 'direct')) {
+            throw new AuthorizationDenied('本轮已请求打印，请读回纸带，勿重发。');
+          }
+          // 发送前消耗当前目标的权限。丢包和取消都不能把它退回。
+          printed.add(role);
+        }
       }
       throwIfAborted(signal);
       return mcp.callTool(name, args, signal);

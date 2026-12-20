@@ -4,16 +4,17 @@ import { resolveObjectRequest, type ObjectRequest } from './object-request.js';
 import { mayGenerate, negative, printScope, readOnly, splitPrint, withoutPaperDestination } from './operation-scope.js';
 import { matrixRows, type Step } from './planning/request.js';
 
-// 先确定输入、计算与输出去向。打印只消费其中一个值，不会成为下一个计算结果。
+// 先确定输入、计算和要求输出的对象。打印只使用已绑定的值，不会产生新的计算结果。
 type Input = SavedObject | Extract<Step, { action: 'RANM' | 'matrix' }> | { action: 'stack' };
 type Calculation = Exclude<ObjectRequest['action'], 'PR1' | 'recall'>;
+export type PrintTarget = 'input' | 'result';
 export interface ObjectPlan {
   input: Input;
   calculation?: Calculation;
   operand?: string;
   inPlace?: boolean;
   preserve?: boolean;
-  print?: 'input' | 'result';
+  print?: readonly PrintTarget[];
 }
 type Clarification = { answer: string; needsSize?: boolean };
 type Resolution = ObjectPlan | Clarification | undefined;
@@ -37,14 +38,10 @@ const commands = {
   RANK: /秩|rank/i, DET: /行列式|det(?:erminant)?/i, TRN: /转置|trn|transpose/i,
 };
 const labels = { RANK: '求秩', DET: '求行列式', TRN: '转置' };
-const uncertain = { answer: '请明确要对哪个输入做哪项计算，以及打印原对象还是计算结果。本次没有发键。' };
+const uncertain = { answer: '请明确输入、计算步骤和要打印的对象。可以按顺序列出原对象和结果，每项一份。本次没有发键。' };
 
-function printTarget(effect: string, calculation: Calculation | undefined, matrix: boolean) {
-  const text = withoutPaperDestination(effect.trim().replace(/[。！!.]+$/, ''))
-    .replace(/\s+/g, '').replace(/^(?:请)?(?:只)?(?:将|把)?/, '');
-  const verb = /^(?:打印|print)(?:一份)?(.+?)$|^(.+?)打印(?:出来|一下)?$/i.exec(text.replace(/(?:一份|一次|1份|1次)$/, ''));
-  if (!verb) return;
-  const noun = (verb[1] ?? verb[2]).replace(/^(?:这个|这张|此|该|其|the|this)/i, '');
+function targetRole(name: string, calculation: Calculation | undefined, matrix: boolean): PrintTarget | undefined {
+  const noun = name.replace(/\s+/g, '').replace(/^(?:这个|这张|此|该|其|the|this)/i, '');
   if (/^(?:计算)?(?:结果|得数|答案|result|answer)$/i.test(noun)) return calculation ? 'result' : 'input';
   if (calculation === 'RANK' && /^(?:秩|rank)$/i.test(noun) ||
       calculation === 'DET' && /^(?:行列式|det|determinant)$/i.test(noun) ||
@@ -56,14 +53,31 @@ function printTarget(effect: string, calculation: Calculation | undefined, matri
   if (!calculation && /^(?:对象|它|it|object)$/i.test(noun)) return 'input';
 }
 
+// 整个宾语列表必须能逐个匹配到本次计划的对象。别名落在同一角色时不能据此多印一份。
+function printTargets(effect: string, calculation: Calculation | undefined, matrix: boolean) {
+  const text = withoutPaperDestination(effect.trim().replace(/[。！!.]+$/, ''))
+    .replace(/^(?:(?:计算|操作|求解|算)(?:完成|结束|完毕|完)?之?后\s*)?(?:再)?(?:请)?(?:只)?(?:分别)?(?:将|把)?\s*/, '')
+    .replace(/(?:各)?(?:一份|一次|1份|1次)$/, '').trim();
+  const verb = /^(?:打印|print)\s*(?:一份)?(.+?)$|^(.+?)(?:分别|都)?打印(?:出来|一下)?$/i.exec(text);
+  if (!verb) return;
+  const names = (verb[1] ?? verb[2]).split(/以及|和|与|及|、|\band\b/i);
+  const selected: PrintTarget[] = [];
+  for (const name of names) {
+    const role = targetRole(name, calculation, matrix);
+    if (!role || selected.includes(role)) return;
+    selected.push(role);
+  }
+  return selected;
+}
+
 function savedPlan(request: ObjectRequest): ObjectPlan {
   const { action, target, operand, inPlace, preserve } = request;
   return { input: target, operand, inPlace, preserve,
     calculation: action === 'recall' || action === 'PR1' ? undefined : action,
-    print: action === 'PR1' ? 'input' : undefined };
+    print: action === 'PR1' ? ['input'] : undefined };
 }
 
-// 只覆盖可以完整分解为一个来源、至多一次计算和一次明确输出的请求。
+// 只覆盖可以完整分解为一个来源、至多一次计算和明确输出列表的请求。
 // 普通的完整计算计划仍交给已有规划器。未知文本不能被截掉后执行其余部分。
 function matrixPlan(
   task: string, effect: string | undefined, supplied?: ReturnType<typeof sizeReply>,
@@ -99,7 +113,7 @@ function matrixPlan(
     .replace(/计算一下|计算|求出|求|算出|算|生成|创建|产生|新建|输入|录入|对|将|把|用|它|其|(?:此|该|这个)矩阵/g, '')
     .replace(/generate|create|calculate|compute|find|then|the|of|and|its|it|a/gi, '');
   if (rest !== '@') return effect || supplied ? uncertain : undefined;
-  const print = effect ? printTarget(effect, calculation, true) : undefined;
+  const print = effect ? printTargets(effect, calculation, true) : undefined;
   if (effect && !print) return uncertain;
   if (!random) {
     if (literal) {
@@ -118,31 +132,43 @@ function matrixPlan(
     const ask = squareOnly ? '需要几阶随机方阵？请回复 1 到 10 阶，例如“3 阶”或“3×3”。' :
       '随机矩阵需要几行几列？请回复尺寸，例如“3×4”，行列数各限 1 到 10。';
     const action = calculation ? '并' + labels[calculation] : '';
-    const output = !print ? '' : print === 'input' ? '，再把原矩阵打印一份到纸带上' : '，再把计算结果打印一份到纸带上';
+    const output = !print ? '' : '，再把' + print.map(role => role === 'input' ? '原矩阵' : '计算结果').join('和') +
+      (print.length > 1 ? '按顺序各打印一份' : '打印一份') + '到纸带上';
     return { needsSize: true, answer: ask + '\n\n收到尺寸后，我会生成一个随机整数矩阵' + action + output + '。本次没有发键。' };
   }
   return { input: { action: 'RANM', ...shape }, calculation, preserve, print };
 }
 
+// 先提取独立的尺寸声明，避免把后置参数当成打印宾语。只允许绑定单一的新建来源。
+const sizeClause = new RegExp(
+  '(?:^|[，,。；;\\n])\\s*(?:(?:矩阵|数组|方阵)(?:的)?(?:大小|尺寸|阶数)?|大小|尺寸|阶数)' +
+  '\\s*(?:为|是|取|=|：|:)?\\s*(' + sizePattern.source + ')\\s*(?=[，,。；;！!.\\n]|$)', 'gi');
+
 export function resolveObjectPlan(
   intent: string, entries?: () => SavedObject[], supplied?: ReturnType<typeof sizeReply>,
   operations?: Checkpoint['operations'],
 ): Resolution {
-  const pair = splitPrint(intent);
-  const task = pair?.task ?? intent;
-  const effect = pair?.effect;
   if (!negative.test(intent) && !readOnly.test(intent) && !/不打|不印/.test(intent)) {
-    if (effect && /矩阵|方阵|数组|行列式|随机|栈顶|#\d+|\[\[|matrix/i.test(task) && !printScope(intent)) return uncertain;
-    const plan = matrixPlan(task, effect, supplied);
+    const declarations = /随机|random/i.test(intent) ? [...intent.matchAll(sizeClause)] : [];
+    const body = declarations.length ? intent.replace(sizeClause, '').replace(/^\s*[，,。；;\n]/, '') : intent;
+    const pair = splitPrint(body);
+    const task = pair?.task ?? body;
+    const effect = pair?.effect;
+    if (declarations.length && (declarations.length !== 1 || !mayGenerate(task, 'RANM') || sizePattern.test(task))) {
+      return { answer: '请为要生成的矩阵指定一个明确的尺寸。本次没有发键。' };
+    }
+    const shape = supplied ?? (declarations.length ? sizeReply(declarations[0][1]) : undefined);
+    const plan = matrixPlan(task, effect, shape);
     if (plan) return plan;
     if (effect) {
       const saved = resolveObjectRequest(task, entries, operations);
       if (saved && 'target' in saved) {
         const plan = savedPlan(saved);
-        const print = printTarget(effect, plan.calculation, saved.target.output.objectType === 'matrix');
-        if (!print || !printScope(intent) || plan.print || plan.inPlace && print === 'input') return uncertain;
+        const print = printTargets(effect, plan.calculation, saved.target.output.objectType === 'matrix');
+        if (!print || plan.print || plan.inPlace && print.includes('input')) return uncertain;
         return { ...plan, print };
       }
+      if (saved || /矩阵|方阵|数组|行列式|随机|栈顶|#\d+|\[\[|matrix/i.test(task) && !printScope(intent)) return uncertain;
     }
   }
   if (supplied) return uncertain;
