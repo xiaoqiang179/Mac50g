@@ -35,7 +35,7 @@ function newTask(intent: string) {
     // 单次续算凭据仅在本地内存中持有，不放入复盘、模型上下文或日志。
     continuation: undefined as MatrixContinuation | undefined,
     top: undefined as ObjectRead | undefined, outputs: [] as ObjectOutput[], saved: false,
-    use: undefined as ObjectUse | undefined, operations: [] as VerifiedOperation[],
+    uses: [] as ObjectUse[], operations: [] as VerifiedOperation[],
     idle: false, poweredOff: false, obscured: false, busy: false, lost: undefined as Write | undefined,
     before: {} as Observation, samples: 0,
   }
@@ -204,9 +204,9 @@ export function createCheckpoint() {
     },
     // 只在当前设备任务验证后开放操作引用。begin 会清除旧关系，失败任务不回退到更早的操作。
     operations: () => structuredClone(task.operations),
-    stageOutputs(outputs: ObjectOutput[], use?: ObjectUse) {
+    stageOutputs(outputs: ObjectOutput[], uses: ObjectUse[] = []) {
       task.outputs = structuredClone(outputs)
-      task.use = structuredClone(use)
+      task.uses = structuredClone(uses)
     },
     begin(intent: string) { sizeQuestion = undefined; task = newTask(intent) },
     hasContinuation() { return !!task.continuation },
@@ -227,7 +227,7 @@ export function createCheckpoint() {
       if (last?.state === 'executed') last.state = 'verified'
       if (!task.saved && task.idle && !task.obscured && task.samples >= 2 && task.top &&
           task.top.depth === task.observation.depth && task.completed === task.steps.length) {
-        task.operations = memory.remember(task.outputs, task.top, task.use)
+        task.operations = memory.remember(task.outputs, task.top, task.uses)
         task.saved = true
       }
     },

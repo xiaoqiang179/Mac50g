@@ -46,11 +46,11 @@ export function createObjectMemory() {
   let serial = 0;
   let turn = 0;
 
-  function remember(outputs: readonly ObjectOutput[], top: ObjectRead, use?: ObjectUse): VerifiedOperation[] {
+  function remember(outputs: readonly ObjectOutput[], top: ObjectRead, uses: readonly ObjectUse[] = []): VerifiedOperation[] {
     const last = outputs.at(-1)?.output;
     if (last && (last.depth !== top.depth || !sameObject(last, top))) return [];
     if (!snapshot(top)) return [];
-    const steps = outputs.length || use ? outputs : [{ action: 'read_stack', output: top }];
+    const steps = outputs.length || uses.length ? outputs : [{ action: 'read_stack', output: top }];
     const saved: SavedObject[] = [];
     const byIndex = new Map<number, SavedObject>();
     const operations: VerifiedOperation[] = [];
@@ -67,14 +67,15 @@ export function createObjectMemory() {
     }
     if (saved.length) turns.push(saved);
     if (turns.length > 8) turns.shift();
-    if (use) {
+    // 同组目标要么全部可追溯，要么全部不可引用。只留其中一个会让下一轮误以为目标唯一。
+    const verified: VerifiedOperation[] = [];
+    for (const use of uses) {
       const ref = use.target;
       const object = 'id' in ref ? turns.flat().find(o => o.id === ref.id) : byIndex.get(ref.index);
-      if (object && sameObject(object.output, use.observed)) {
-        operations.push({ action: use.action, inputId: object.id });
-      }
+      if (!object || !sameObject(object.output, use.observed)) return operations;
+      verified.push({ action: use.action, inputId: object.id });
     }
-    return operations;
+    return [...operations, ...verified];
   }
 
   return { remember, entries: () => structuredClone(turns.flat()) };

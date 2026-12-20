@@ -137,7 +137,7 @@ export async function runObjectRequest(
     const restored = saved && keys.length > beforeAcquire;
     if (!saved) validate(request, input);
     const outputs: ObjectOutput[] = [];
-    let use: ObjectUse | undefined;
+    const uses: ObjectUse[] = [];
     if (!saved) {
       outputs.push({ action: source.action, output: input });
       checkpoint.setPlan(actions, 1);
@@ -158,7 +158,7 @@ export async function runObjectRequest(
       binding.current = { action: 'PR1', output: target };
       const observed = await applyCommand(calc, { action: 'PR1', source: 'previous' }, target, false);
       const reference = print === 'result' ? { index: outputs.length - 1 } : saved ? { id: saved.id } : { index: 0 };
-      use = { action: 'PR1', target: reference, observed };
+      uses.push({ action: 'PR1', target: reference, observed });
       printed = true;
       if (below) await swap(calc, binding, target, output);
     }
@@ -169,7 +169,7 @@ export async function runObjectRequest(
     const value = output.formula ?? output.text;
     check(value, '无法确认对象内容');
     checkpoint.setPlan(actions, actions.length);
-    checkpoint.stageOutputs(outputs, use);
+    checkpoint.stageOutputs(outputs, uses);
     const english = params.language === 'en';
     const reason = saved ? (english ? 'Object #' : '对象 #') + saved.id +
       (located?.above ? (english ? ' matched level 2, stack order restored' : ' 与第 2 层一致，已恢复原栈顺序') :

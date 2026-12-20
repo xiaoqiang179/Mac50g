@@ -108,19 +108,19 @@ export function createExecution(
     const status = claim.verified ? 'verified' as const : 'readback' as const;
     if (claim.verified && checkpoint) {
       const outputs: ObjectOutput[] = [];
-      let use: ObjectUse | undefined;
+      const uses: ObjectUse[] = [];
       for (const { step, input, output } of plan.completed) {
         if (input) outputs.push({ action: 'read_stack', output: input });
         if (!output) continue;
         if (step.action === 'PR1') {
           if (step.source === 'stack') outputs.push({ action: 'read_stack', output });
-          use = { action: step.action, target: { index: outputs.length - 1 }, observed: output };
+          uses.push({ action: step.action, target: { index: outputs.length - 1 }, observed: output });
         } else {
           outputs.push({ action: step.action, output, fromPrevious: !!input ||
             ('source' in step && step.source === 'previous') });
         }
       }
-      checkpoint.stageOutputs(outputs, use);
+      checkpoint.stageOutputs(outputs, uses);
     }
     return { ...verdict, ...claim, status, answer: programAnswer };
   }

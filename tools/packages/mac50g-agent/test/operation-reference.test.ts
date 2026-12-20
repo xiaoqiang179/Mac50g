@@ -15,7 +15,7 @@ function history(action: string, value: typeof integer | typeof matrix = integer
   const memory = createObjectMemory();
   const operations = memory.remember([
     { action: 'matrix', output: matrix }, { action, output: value, fromPrevious: true },
-  ], value, { action: 'PR1', target: { index: 0 }, observed: matrix });
+  ], value, [{ action: 'PR1', target: { index: 0 }, observed: matrix }]);
   return (intent: string, evidence: VerifiedOperation[] = operations) =>
     resolveObjectRequest(intent, memory.entries, () => evidence);
 }
@@ -70,7 +70,7 @@ test('省略宾语按本轮动作找唯一输入，既不取最新值也不连�
 test('计算结果或输入在前一轮被使用后可换动作，无需继承旧权限', () => {
   const memory = createObjectMemory();
   memory.remember([], integer);
-  const last = memory.remember([], integer, { action: 'PR1', observed: integer, target: { id: 1 } });
+  const last = memory.remember([], integer, [{ action: 'PR1', observed: integer, target: { id: 1 } }]);
   for (const [verb, action] of [['加', 'add'], ['减', 'subtract'], ['乘以', 'multiply'], ['除以', 'divide']]) {
     const request = '把刚才打印的数' + verb + ' 3，就地替换。';
     const plan = resolveObjectPlan(request, memory.entries, undefined, () => last);

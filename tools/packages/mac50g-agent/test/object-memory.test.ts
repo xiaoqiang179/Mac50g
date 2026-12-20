@@ -67,22 +67,35 @@ test('输入、结果和使用目标按实际编号关联，不能借相同值�
   const use = { action: 'PR1', target: { index: 0 }, observed: input };
   const actions = memory.remember([
     { action: 'matrix', output: input }, { action: 'TRN', output: input, fromPrevious: true },
-  ], input, use);
+  ], input, [use]);
   assert.deepEqual(actions.slice(1), [
     { action: 'TRN', inputId: 1, resultId: 2 }, { action: 'PR1', inputId: 1 },
   ]);
   const reused = { ...use, target: { id: 1 } };
-  assert.deepEqual(memory.remember([], input, reused), [{ action: 'PR1', inputId: 1 }]);
-  assert.deepEqual(memory.remember([], input, { ...reused, observed: top }), []);
+  assert.deepEqual(memory.remember([], input, [reused]), [{ action: 'PR1', inputId: 1 }]);
+  assert.deepEqual(memory.remember([], input, [{ ...reused, observed: top }]), []);
   assert.equal(memory.entries().length, 2);
   const skipped = memory.remember([
     { action: 'matrix', output: input }, { action: 'unknown', output: { ...input, available: false } },
     { action: 'RANK', output: top, fromPrevious: true },
-  ], top, { ...use, target: { index: 1 } });
+  ], top, [{ ...use, target: { index: 1 } }]);
   assert.equal(skipped.at(-1)?.action, 'RANK');
   assert.equal(skipped.at(-1)?.inputId, undefined);
   for (let i = 0; i < 7; i++) memory.remember([], input);
-  assert.deepEqual(memory.remember([], input, reused), []);
+  assert.deepEqual(memory.remember([], input, [reused]), []);
+});
+
+test('一组操作按使用顺序保留全部目标，缺少任一读回时不能退化为唯一目标', () => {
+  const memory = createObjectMemory();
+  memory.remember([], input);
+  const old = { action: 'PR1', target: { id: 1 }, observed: input };
+  const current = { action: 'PR1', target: { index: 0 }, observed: top };
+  const operations = memory.remember([{ action: 'DET', output: top, sourceId: 1 }], top, [current, old]);
+  assert.deepEqual(operations, [
+    { action: 'DET', inputId: 1, resultId: 2 }, { action: 'PR1', inputId: 2 }, { action: 'PR1', inputId: 1 },
+  ]);
+  assert.deepEqual(memory.remember([], top, [old, { ...old, target: { id: 2 } }]), []);
+  assert.equal(memory.entries().length, 2);
 });
 
 test('取消、单次采样、同名异值与失去回执都不能产生可信对象', async () => {
