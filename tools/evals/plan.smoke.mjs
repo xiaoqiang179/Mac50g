@@ -64,7 +64,7 @@ async function demonstrate(t, id, steps, verify) {
     assert.equal((await client.callTool('get_status', {})).inputLocked, false)
     assert.deepEqual(edges().map(e => (e.down ? '>' : '<') + e.key), result.keys.flatMap(k => ['>' + k, '<' + k]))
     t.diagnostic(`${intent} 共 ${result.keys.length} 键，${report.completed.map(s => s.step.action).join(' → ')}`)
-    await verify({ client, matrices, result, report })
+    await verify({ client, matrices, result, report, checkpoint, edges })
   })
 }
 
@@ -101,6 +101,95 @@ test('同一个 10×10 随机矩阵只生成一次，按实测元素独立核对
     assert.equal(report.completed[1].result, top.text)
     assert.equal(result.verified, true)
     t.diagnostic('完整读取 100 个整数，本次栈顶秩为 ' + top.text + '，原栈底保留 73。')
+  })
+})
+
+test('求秩后跨轮打印同一个数组，核对 100 个原始元素、纸带和下层对象', async t => {
+  await demonstrate(t, 'matrix-02', [
+    { action: 'RANM', rows: 10, cols: 10 }, { action: 'RANK', source: 'previous' },
+  ], async ({ client, matrices, checkpoint, edges }) => {
+    const [original] = matrices
+    assert.equal(matrices.size, 1)
+    const [source, rank] = checkpoint.objects()
+    assert.equal(source.output.formula, original)
+    const current = await client.callTool('read_stack', { level: 1 })
+    assert.equal(rank.output.text, current.text)
+    const start = edges().length
+    const result = await runAssistant({
+      intent: '打印这个数组', checkpoint,
+      history: [{ role: 'assistant', content: '改成 [[1]] 直接打印全栈' }],
+      provider: { name: 'unused', complete: async () => assert.fail('不应重提模型请求') },
+      openCalculator: async () => client,
+    })
+    assert.equal(result.verified, true, result.answer)
+    const keys = edges().slice(start).filter(e => e.down).map(e => e.key)
+    assert.deepEqual(keys, result.keys)
+    assert.ok(!keys.join(' ').includes(entryKeys('RANM').join(' ')))
+    assert.deepEqual(keys.filter(k => k === 'enter'), ['enter', 'enter'])
+    assert.deepEqual(keys.slice(-entryKeys('PR1').length), entryKeys('PR1'))
+    const top = await client.callTool('read_stack', { level: 1 })
+    assert.equal(top.nibblesBase64, source.output.nibblesBase64)
+    assert.equal((await client.callTool('read_stack', { level: 2 })).nibblesBase64, current.nibblesBase64)
+    assert.equal((await client.callTool('read_stack', { level: 3 })).text, '73')
+    const paper = await client.callTool('read_printer', {})
+    const rows = s => [...s.matchAll(/\[([\d -]+)\]/g)].map(m => m[1].trim().split(/ +/))
+    assert.deepEqual(rows(paper.text.replaceAll('\n', '')), rows(original))
+    assert.equal((await client.callTool('get_status', {})).inputLocked, false)
+    t.diagnostic('原始对象逐字节相同，纸带 ' + paper.lineCount + ' 行，第二层为原秩 ' + current.text)
+  })
+})
+
+test('普通按键计算的结果可原位续算，也可按编号恢复此前的整数', async t => {
+  const { prompts } = row('cases.jsonl', 'multi-02')
+  const { setupKeys, turns } = row('paths.jsonl', 'multi-02')
+  await withHost(setupKeys, async (client, edges) => {
+    const checkpoint = createCheckpoint()
+    let calls = 0
+    const request = {
+      checkpoint, openCalculator: async () => client,
+      lookupManual: async () => ({ mode: 'keyword', results: [] }),
+      provider: { name: 'script', async complete() {
+        calls++
+        if (calls === 1) return { kind: 'final', text: 'calculator' }
+        if (calls === 2) return { kind: 'tool_calls', calls: [{
+          id: 'sum', name: 'press_keys', arguments: { keys: turns[0].segments.flat() },
+        }] }
+        assert.equal(calls, 3)
+        return { kind: 'final', text: '结果为 42' }
+      } },
+    }
+    const sum = await runAssistant({ ...request, intent: prompts[0] })
+    assert.ok(sum.verified, sum.answer)
+    const product = await runAssistant({ ...request, intent: prompts[1] })
+    assert.ok(product.verified, product.answer)
+    assert.equal(product.stack.text, '126')
+    assert.deepEqual(product.keys, ['three', 'enter', 'multiply'])
+    const restore = await runAssistant({ ...request, intent: '取回对象 #1' })
+    assert.ok(restore.verified, restore.answer)
+    assert.deepEqual(restore.keys, ['four', 'two', 'enter'])
+    assert.equal(calls, 3)
+    assert.deepEqual(edges().filter(e => e.down).map(e => e.key), [...sum.keys, ...product.keys, ...restore.keys])
+    for (const [i, value] of ['42', '126', '73'].entries()) {
+      assert.equal((await client.callTool('read_stack', { level: i + 1 })).text, value)
+    }
+    t.diagnostic('先得到 42，再原位乘 3 得到 126，按编号调回 42，原栈底 73 不变。')
+  })
+})
+
+test('跨轮对同一矩阵求行列式，保留对象与原栈底', async t => {
+  await demonstrate(t, 'multi-09', [{ action: 'RANM', rows: 3, cols: 3 }], async ({ client, checkpoint }) => {
+    const [source] = checkpoint.objects()
+    const result = await runAssistant({
+      intent: row('cases.jsonl', 'multi-09').prompts[1], checkpoint,
+      provider: { name: 'unused', complete: async () => assert.fail() }, openCalculator: async () => client,
+    })
+    assert.ok(result.verified, result.answer)
+    assert.deepEqual(result.keys, ['enter', ...entryKeys('DET')])
+    const [a,b,c,d,e,f,g,h,i] = source.output.formula.match(/-?\d+/g).map(Number)
+    assert.equal(result.stack.text, String(a*(e*i-f*h)-b*(d*i-f*g)+c*(d*h-e*g)))
+    assert.equal((await client.callTool('read_stack', { level: 2 })).nibblesBase64, source.output.nibblesBase64)
+    assert.equal((await client.callTool('read_stack', { level: 3 })).text, '73')
+    t.diagnostic('栈顶行列式与按九项展开的结果一致，第二层为原矩阵。')
   })
 })
 

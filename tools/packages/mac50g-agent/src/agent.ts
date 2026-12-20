@@ -1,5 +1,7 @@
 import { compactMessages, forModel, progressGuard } from './context.js'
-import { recap } from './recap.js'
+import { localAnswer, recap } from './recap.js'
+import { resolveObjectRequest } from './object-request.js'
+import { runObjectRequest } from './object-execution.js'
 import { createCheckpoint, type Checkpoint } from './checkpoint.js'
 import { status, type Language } from './language.js'
 import { abortable, isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from './abort.js'
@@ -89,13 +91,17 @@ export function readDisplayContent(result: unknown): ContentPart[] {
 export async function runAgent(params: AgentParams): Promise<AgentResult> {
   const review = recap(params.intent, params.checkpoint);
   if (review) return review;
+  const reference = resolveObjectRequest(params.intent, params.checkpoint?.objects);
+  if (reference && 'answer' in reference) return localAnswer(reference.answer);
   const progress = { keys: [] as string[] };
   try {
     const checkpoint = params.checkpoint ?? createCheckpoint();
     checkpoint.begin(params.intent);
     const rag = !['react', 'no-rag'].includes(params.options?.variant ?? '');
-    const result = await runAgentLoop({ ...params, checkpoint, mcp: checkpoint.wrap(params.mcp),
-      lookupManual: rag ? params.lookupManual : undefined }, progress);
+    const task = { ...params, checkpoint, mcp: checkpoint.wrap(params.mcp),
+      lookupManual: rag ? params.lookupManual : undefined };
+    const result = reference ? await runObjectRequest(task, reference, progress.keys) :
+      await runAgentLoop(task, progress);
     checkpoint.finish(result.verified);
     return result;
   } catch (error) {

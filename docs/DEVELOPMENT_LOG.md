@@ -9177,3 +9177,10 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 
 - 新增 planning/restore-object.ts、restore-object.test.ts，在 planning/matrix.ts 提取按行构造的整数矩阵键序，在 planning/observe.ts 共用分批录入。先检查对象身份和现场，原位要求不符时拒绝。仅在精确十进制 RPN 主栈重录整数与受限整数矩阵，不重放生成命令。
 - 恢复与原规划测试 20 项通过。隔离 ROM 验证一组 10×10 随机矩阵求秩后，按三行分批共 266 键重录，原始对象字节一致，秩和下层的 73 未变。其他类型离开栈顶后暂不重录。下一步接入跨轮请求。
+
+## 2026-12-20 — 记录 0356 — 阶段 5 将跨轮操作绑定到已核实对象
+
+- 新增 object-request.ts、object-execution.ts 和两份同名测试。agent.ts、assistant.ts 在开设备前识别按编号、类型或前一结果的引用。多义或缺失先澄清，查询只读。核实单个目标后可取回、打印、求秩、转置、求行列式或做整数续算。
+- execution.ts 提取共用的工具与预算检查，tool-executor.ts、authorization.ts、operation-scope.ts 将本次操作和目标一同核对，不向模型开放历史对象写入权。checkpoint.ts 和 planning/observe.ts 复核稳定读回。错误、取消和回执不明均不切换路径重试。
+- Agent 181 个测试通过。扩展 tools/evals/plan.smoke.mjs，三条新增隔离 ROM 联调通过。求秩后跨轮打印与原矩阵逐字节一致，纸带全部 100 项吻合，秩和栈底未变。另验证 42 乘 3 再取回 42、保留矩阵求行列式。联调使用脚本模型，未调用云端。
+- 一次只允许一个明确的历史对象操作。不能确认的输入组合要求指定编号或澄清，未放开清栈、写变量、删除和重置。后续继续检查非计划路径及跨轮异常。

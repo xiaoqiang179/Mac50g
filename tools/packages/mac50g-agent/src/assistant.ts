@@ -1,4 +1,5 @@
 import { resumeMatrix } from './resume.js';
+import { resolveObjectRequest } from './object-request.js';
 import { createTutor } from './tutor.js';
 import { localAnswer, recap } from './recap.js';
 import { clearStack, requestsClear, type ConfirmClear } from './clear-stack.js';
@@ -175,10 +176,16 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       finish('ok', { route: 'resume', result });
       return result;
     }
+    const reference = resolveObjectRequest(params.intent, params.checkpoint?.objects);
+    if (reference && 'answer' in reference) {
+      const result = localAnswer(reference.answer);
+      finish('ok', { route: 'objects', result });
+      return result;
+    }
     const history = boundTranscript(params.history);
     const messages = [{ role: 'user' as const, content: routeUserContent(params.intent, history) }];
     const clear = requestsClear(params.intent);
-    const { decision } = clear ? { decision: 'calculator' } : await requestModel(params, { phase: 'route' }, {
+    const { decision } = clear || reference ? { decision: 'calculator' } : await requestModel(params, { phase: 'route' }, {
       system: ROUTE_PROMPT, messages, tools: [], thinking: false, signal,
     });
     if (decision === 'calculator') {

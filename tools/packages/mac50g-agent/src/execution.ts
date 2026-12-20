@@ -1,6 +1,6 @@
 import { planAnswer } from './plan-answer.js';
 import type { AgentParams } from './agent.js';
-import { AuthorizationDenied } from './authorization.js';
+import { AuthorizationDenied, type ObjectBinding } from './authorization.js';
 import { createPlanner, type MatrixContinuation } from './planning/index.js';
 import { missingActions } from './planning/request.js';
 import { observeTool } from './run-steps.js';
@@ -10,17 +10,30 @@ import type { MCPToolInfo, ToolCall } from './providers/provider.js';
 import type { ReadBack } from './verify.js';
 import { assessConsistency } from './verification.js';
 
-// 每个任务只有这一条写入路径。计划子步骤也通过同一组验证、工具参数和权限检查。
-export function createExecution(
-  params: AgentParams, host: MCPToolInfo[], keys: string[], resume?: MatrixContinuation,
+// 计划、基础工具和引用会话对象的操作共用参数、预算与输入授权。
+export function createDeviceRunner(
+  params: AgentParams, host: MCPToolInfo[], keys: string[], binding?: ObjectBinding,
 ) {
-  const { signal, intent, mcp, options, checkpoint } = params;
-  const variant = options?.variant ?? 'full';
+  const { signal, intent, mcp, options } = params;
   const executor = createToolExecutor(host, {
-    mcp, intent, keys, signal, lookupManual: params.lookupManual,
+    mcp, intent, keys, signal, binding, lookupManual: params.lookupManual,
     vision: !!options?.vision, settleMs: options?.settleMs ?? 400,
   });
   const task = createTaskVerification(intent, mcp, signal);
+  let remaining = 512;
+  const run = (input: ToolCall) => {
+    if (--remaining < 0) throw new AuthorizationDenied('超过本轮工具调用上限，已停止输入。');
+    return task.execute(input, executor.execute);
+  };
+  return { executor, task, run };
+}
+
+export function createExecution(
+  params: AgentParams, host: MCPToolInfo[], keys: string[], resume?: MatrixContinuation,
+) {
+  const { intent, options, checkpoint } = params;
+  const variant = options?.variant ?? 'full';
+  const { executor, task, run } = createDeviceRunner(params, host, keys);
   const semantic = variant !== 'react' && variant !== 'no-semantic';
   const supportsPlan = ['get_status', 'read_stack', 'read_display_text', 'press_keys'].every(
     name => host.some(tool => tool.name === name));
@@ -28,15 +41,10 @@ export function createExecution(
   const tools = executor.tools.filter(t => semantic || !['enter_number', 'enter_rpn'].includes(t.name));
   if (planner) tools.push(...planner.tools);
   const allowed = new Set(tools.map(t => t.name));
-  let remaining = 512;
   let lastPlanKeys = -1;
 
   async function execute(call: ToolCall, iteration: number) {
     if (!allowed.has(call.name)) throw new Error('本轮未开放工具 ' + call.name);
-    const run = (input: ToolCall) => {
-      if (--remaining < 0) throw new AuthorizationDenied('超过本轮工具调用上限，已停止输入。');
-      return task.execute(input, executor.execute);
-    };
     if (!planner) return run(call);
     if (call.name !== 'execute_plan') return planner.run(call, run);
     try {

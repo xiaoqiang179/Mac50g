@@ -48,9 +48,11 @@ export function mainScreen(display: Display, exactRPN = true) {
 }
 
 export function sameObject(a: ObjectRead, b: ObjectRead) {
-  if (a.nibblesBase64 || b.nibblesBase64) return a.nibblesBase64 === b.nibblesBase64;
+  if (!a.available || !b.available || a.objectType !== b.objectType) return false;
+  if (a.nibblesBase64 || b.nibblesBase64) return a.nibblesBase64 === b.nibblesBase64 &&
+    (a.formula ?? a.text) === (b.formula ?? b.text);
   const text = a.formula ?? a.text;
-  return !!text && a.objectType === b.objectType && text === (b.formula ?? b.text);
+  return !!text && text === (b.formula ?? b.text);
 }
 
 // 仅持有公共工具回调。规划器没有 MCP 句柄，所有读写都受同一会话、预算和授权约束。

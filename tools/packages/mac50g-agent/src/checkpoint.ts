@@ -183,6 +183,11 @@ export function createCheckpoint() {
   return {
     wrap, resume,
     objects: memory.entries,
+    matchesTop(expected: ObjectRead) {
+      return task.idle && !task.obscured && !task.lost && task.samples >= 2 &&
+        !!task.top && task.top.depth === expected.depth && task.observation.depth === expected.depth &&
+        sameObject(task.top, expected)
+    },
     stageOutputs(outputs: ObjectOutput[]) { task.outputs = structuredClone(outputs) },
     begin(intent: string) { task = newTask(intent) },
     hasContinuation() { return !!task.continuation },

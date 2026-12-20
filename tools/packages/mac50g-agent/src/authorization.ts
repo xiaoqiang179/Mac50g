@@ -2,6 +2,8 @@ import { throwIfAborted } from './abort.js';
 import { requireReady } from './key-readback.js';
 import { entryKeys } from './rpn-entry.js';
 import { negative, printCommand, printScope, readOnly } from './operation-scope.js';
+import { sameObject, type ObjectRead } from './planning/observe.js';
+import { enrichStackResult } from './stack-formula.js';
 import type { MCPToolHandle } from './mcp-client.js';
 
 export class AuthorizationDenied extends Error {}
@@ -97,7 +99,7 @@ function* decodedKeys(history: string[], batch: string[], held: ReadonlySet<stri
 
 async function checkBatch(
   mcp: MCPToolHandle, batch: string[], history: string[], held: ReadonlySet<string>,
-  intent: string, signal?: AbortSignal,
+  intent: string, signal?: AbortSignal, binding?: ObjectBinding,
 ) {
   if (readOnly.test(intent)) throw new AuthorizationDenied('本次请求是说明或只读查询，不允许发键。');
   if (!negative.test(intent) && /删除变量|重置内存|清空内存|恢复出厂|\b(?:purge|factory reset)\b/i.test(intent)) {
@@ -122,8 +124,20 @@ async function checkBatch(
   async function checkCommand(command: string) {
     if (command === 'CLEAR' || command === 'CLST' || command === 'DROPN') denyClearStack();
     if (['PR1', 'PRST', 'PRLCD'].includes(command)) {
-      if (printCommand(printScope(intent)) !== command) throw new AuthorizationDenied('未获得打印该内容的明确授权。');
+      const scope = printScope(intent);
+      const allowed = binding ? binding.action === 'PR1' && command === 'PR1' &&
+        (scope === 'object' || scope === 'result') : printCommand(scope) === command;
+      if (!allowed) throw new AuthorizationDenied('未获得打印该内容的明确授权。');
       prints++;
+    }
+    if (binding && ['RANK', 'DET', 'TRN', 'PR1', 'RANM', 'RAND'].includes(command)) {
+      if (binding.action !== command || batch.join(' ') !== entryKeys(command).join(' ')) {
+        throw new AuthorizationDenied('不能更换已授权的动作或重新生成对象。');
+      }
+      const status = await requireReady(mcp, signal);
+      const top = enrichStackResult(await mcp.callTool('read_stack', { level: 1 }, signal)) as ObjectRead;
+      if (!top.available || status.stackDepthValid === false || top.depth !== status.stackDepth ||
+          !sameObject(top, binding.output)) throw new AuthorizationDenied('操作前对象已变化，停止执行。');
     }
     if (destructive.test(command)) {
       throw new AuthorizationDenied('删除变量和重置操作暂不开放，不可改用其他按键。');
@@ -180,8 +194,13 @@ async function checkBatch(
   return prints;
 }
 
+// 绑定由会话执行器传入，不进入工具参数或对话历史。
+export interface ObjectBinding { action: string; output: ObjectRead }
+
 // 高层录入和原始按键共用这一道检查，整批通过后才交给 MCP。抬键和取消始终可用。
-export function guardInput(mcp: MCPToolHandle, history: string[], held: ReadonlySet<string>, intent = ''): MCPToolHandle {
+export function guardInput(
+  mcp: MCPToolHandle, history: string[], held: ReadonlySet<string>, intent = '', binding?: ObjectBinding,
+): MCPToolHandle {
   let printed = false;
   return {
     listTools: signal => mcp.listTools(signal),
@@ -190,7 +209,7 @@ export function guardInput(mcp: MCPToolHandle, history: string[], held: Readonly
       const batch = name === 'press_keys' ? args.keys as string[] :
         name === 'hold_key' && args.down ? [String(args.key)] : undefined;
       if (batch) {
-        const prints = await checkBatch(mcp, batch, history, held, intent, signal);
+        const prints = await checkBatch(mcp, batch, history, held, intent, signal, binding);
         if (prints > 1 || (printed && prints)) throw new AuthorizationDenied('本轮已请求打印，请读回纸带，勿重发。');
         if (prints) printed = true;
       }

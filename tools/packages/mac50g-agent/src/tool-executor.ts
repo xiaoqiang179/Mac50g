@@ -2,7 +2,7 @@ import { isHP50gKeyName } from '@mac50g/shared';
 import { z } from 'zod';
 import { throwIfAborted } from './abort.js';
 import type { ManualSearchResult } from './assistant.js';
-import { denyClearStack, guardInput } from './authorization.js';
+import { denyClearStack, guardInput, type ObjectBinding } from './authorization.js';
 import { prepareCalculator } from './calculator-state.js';
 import { readAfterKeys } from './key-readback.js';
 import type { MCPToolHandle } from './mcp-client.js';
@@ -12,6 +12,7 @@ import { enterRPN } from './rpn-entry.js';
 import { enrichStackResult } from './stack-formula.js';
 
 interface ToolContext {
+  binding?: ObjectBinding;
   mcp: MCPToolHandle;
   intent?: string;
   vision: boolean;
@@ -37,7 +38,7 @@ export function createToolExecutor(hostTools: MCPToolInfo[], context: ToolContex
   const tools: MCPToolInfo[] = [];
   const handlers = new Map<string, (args: unknown) => Promise<unknown>>();
   const held = new Set<string>();
-  const mcp = guardInput(context.mcp, keys, held, context.intent);
+  const mcp = guardInput(context.mcp, keys, held, context.intent, context.binding);
   const available = new Set(hostTools.map(tool => tool.name));
   const autoRead = ['press_keys', 'get_status', 'read_display_text'].every(name => available.has(name));
 
