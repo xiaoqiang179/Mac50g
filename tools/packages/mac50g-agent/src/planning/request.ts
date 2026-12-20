@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { printCommand, printScope } from '../operation-scope.js';
 import { canonicalExpression, parseLimit } from '../limit-expression.js';
 import { requestedCurve } from './plot.js';
 import { queryCatalog, type Action } from './catalog.js';
@@ -102,8 +103,7 @@ function checkSource(text: string, step: Step) {
     case 'explore':
       return text.includes(step.query);
     case 'PR1':
-      if (/(?:不|别|勿|禁止|don't|without)\s*(?:要|用)?\s*(?:打印|print)/i.test(text)) return false;
-      return step.source === 'previous' || /栈顶|这个结果|stack top/i.test(text);
+      return printCommand(printScope(text)) === 'PR1';
     default:
       return step.source === 'previous' || /栈顶|stack top/i.test(text);
   }

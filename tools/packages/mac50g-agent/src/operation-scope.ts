@@ -1,0 +1,47 @@
+// 授权只从本轮用户原话派生。模型、手册、对话历史都不能自行扩大目标或份数。
+export const readOnly = /如何|怎样|怎么|什么用|是什么|会发生|为什么|只读|只(?:想)?(?:问|看|了解|解释|说明)|(?:不要|禁止|不许|别|勿)\s*(?:操作|按键|执行|动手)|^(?:请)?(?:解释|说明|介绍|教我)|\b(?:how (?:can|do|to)|what (?:does|if)|explain|read.only|do not (?:execute|press))\b/i;
+export const negative = /不(?:要|用|许|允许|准|得|必|可|能|切|改|设|存|写|覆盖)|禁止|别|勿|无需|保持|等我|先确认|如果|若|未经|[?？]|\b(?:without|never|don['’]t|do not|unless|if)\b/i;
+const printing = /打印(?!机)|\b(?:print|PR1|PRST|PRLCD)\b/i;
+const exclude = /不打|不印|勿印|别印|不要|禁止|别|不许|勿|don't|do not|without|never/i;
+
+export type PrintScope = 'top' | 'result' | 'object' | 'stack' | 'screen';
+
+function targets(part: string): PrintScope[] {
+  const scopes: PrintScope[] = [];
+  if (/栈顶|第\s*[1一]\s*层|\b(?:top|PR1)\b/i.test(part)) scopes.push('top');
+  if (/整个?栈|全栈|全部|所有|\b(?:whole stack|entire stack|PRST)\b/i.test(part)) scopes.push('stack');
+  if (/屏幕|画面|图像?|显示屏|\b(?:screen|display|plot|PRLCD)\b/i.test(part)) scopes.push('screen');
+  if (/结果|答案|得数|\b(?:result|answer)\b/i.test(part) && !scopes.includes('top')) scopes.push('result');
+  if (!scopes.length && /#\d+|矩阵|数组|向量|数值|对象|表达式|它|\b(?:it|matrix|array|vector|object|number|expression)\b/i.test(part)) {
+    scopes.push('object');
+  }
+  return scopes;
+}
+
+// 保留“只打印结果，别印整个栈”这种明确的排除条件。含糊、否定和多个正向目标都不授权。
+export function printScope(intent: string): PrintScope | undefined {
+  if (!printing.test(intent) || readOnly.test(intent) || /如果|若|等我|先确认|未经|[?？]|\b(?:if|unless)\b/i.test(intent)) return;
+  const requested: PrintScope[] = [];
+  const forbidden = new Set<PrintScope>();
+  for (const part of intent.split(/[，,。；;！!\n]/)) {
+    const scopes = targets(part);
+    if (exclude.test(part)) {
+      if (!scopes.length && printing.test(part)) return;
+      for (const scope of scopes) forbidden.add(scope);
+    } else if (printing.test(part)) {
+      if (negative.test(part) || scopes.length !== 1 || /(?:[二两三四五六七八九十多]|[2-9]|\d\d+)\s*[份次]|copies|twice/i.test(part)) return;
+      requested.push(scopes[0]);
+    }
+  }
+  if (requested.length !== 1 || forbidden.has(requested[0])) return;
+  if (['top', 'result', 'object'].includes(requested[0]) &&
+      [...forbidden].some(scope => ['top', 'result', 'object'].includes(scope))) return;
+  return requested[0];
+}
+
+export function printCommand(scope?: PrintScope) {
+  if (scope === 'stack') return 'PRST';
+  if (scope === 'screen') return 'PRLCD';
+  if (scope === 'top' || scope === 'result') return 'PR1';
+  // 具名或回指的对象必须另有本地解析的绑定，不能凭 PR1 的按键获得许可。
+}

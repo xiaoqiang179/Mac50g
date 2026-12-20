@@ -1,6 +1,7 @@
 import { throwIfAborted } from './abort.js';
 import { requireReady } from './key-readback.js';
 import { entryKeys } from './rpn-entry.js';
+import { negative, printCommand, printScope, readOnly } from './operation-scope.js';
 import type { MCPToolHandle } from './mcp-client.js';
 
 export class AuthorizationDenied extends Error {}
@@ -16,8 +17,6 @@ interface Display {
   elements?: { key?: string; text: string }[];
 }
 
-const readOnly = /如何|怎样|怎么|什么用|是什么|会发生|为什么|只读|只(?:想)?(?:问|看|了解|解释|说明)|(?:不要|禁止|不许|别|勿)\s*(?:操作|按键|执行|动手)|^(?:请)?(?:解释|说明|介绍|教我)|\b(?:how (?:can|do|to)|what (?:does|if)|explain|read.only|do not (?:execute|press))\b/i;
-const negative = /不(?:要|用|许|允许|准|得|必|可|能|切|改|设|存|写|覆盖)|禁止|别|勿|无需|保持|等我|先确认|如果|若|未经|[?？]|\b(?:without|never|don['’]t|do not|unless|if)\b/i;
 const modeCommands = /^(?:RPN|ALG|RAD|DEG|GRAD|DEC|HEX|OCT|BIN|RECT|CYLIN|SPHER|STD|FIX|SCI|ENG|SF|CF|STOF|FLAGS|MODES?)$/;
 const destructive = /^(?:PURGE|PGDIR|DEL|DELETE|RESET|RESTORE|INIT|CLALL|ERASEMEM|FORMAT)$/;
 const storeCommands = /^(?:STO|STORE|STO[+−\-*/]|DEFINE|DEF|STEQ|INCR|DECR|CRDIR|NEW|STOKEYS)$/;
@@ -46,17 +45,6 @@ function checkStore(intent: string, text: string, batch: string[]) {
   if (!name || negative.test(intent) || !isolated || visible !== name || (number && number !== value)) {
     throw new AuthorizationDenied('写变量需要明确授权，且栈顶名称须与原题一致。禁止创建或覆盖未授权的变量。');
   }
-}
-
-// PR1 仅打印第一层。允许用户一边指定目标，一边在另一分句排除整栈或屏幕。
-function printAllowed(intent: string, command: string) {
-  const clauses = intent.split(/[，,。；;！!\n]/).filter(part => !negative.test(part) && !/不打|不印|勿印|别印/.test(part));
-  return clauses.some(part => {
-    if (!/打印(?!机)|\b(?:print|PR1|PRST|PRLCD)\b/i.test(part)) return false;
-    if (command === 'PR1') return /栈顶|结果|第\s*[1一]\s*层|\b(?:top|result|PR1)\b/i.test(part);
-    if (command === 'PRST') return /整个?栈|全栈|全部|所有|\b(?:whole stack|entire stack|PRST)\b/i.test(part);
-    return /屏幕|画面|图|\b(?:screen|display|plot|PRLCD)\b/i.test(part);
-  });
 }
 
 // 与高层 RPN 录入共用键帽映射。ALPHA + store 是字母 K，ALPHA + mode 是 H。
@@ -134,7 +122,7 @@ async function checkBatch(
   async function checkCommand(command: string) {
     if (command === 'CLEAR' || command === 'CLST' || command === 'DROPN') denyClearStack();
     if (['PR1', 'PRST', 'PRLCD'].includes(command)) {
-      if (!printAllowed(intent, command)) throw new AuthorizationDenied('未获得打印该内容的明确授权。');
+      if (printCommand(printScope(intent)) !== command) throw new AuthorizationDenied('未获得打印该内容的明确授权。');
       prints++;
     }
     if (destructive.test(command)) {
