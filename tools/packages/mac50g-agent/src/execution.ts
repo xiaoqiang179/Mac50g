@@ -2,6 +2,7 @@ import { planAnswer } from './plan-answer.js';
 import type { AgentParams } from './agent.js';
 import { AuthorizationDenied, type ObjectBinding } from './authorization.js';
 import { createPlanner, type MatrixContinuation } from './planning/index.js';
+import { createWake } from './planning/wake.js';
 import { missingActions } from './planning/request.js';
 import { observeTool } from './run-steps.js';
 import { createTaskVerification } from './task-verification.js';
@@ -12,7 +13,7 @@ import { assessConsistency } from './verification.js';
 
 // 计划、基础工具和引用会话对象的操作共用参数、预算与输入授权。
 export function createDeviceRunner(
-  params: AgentParams, host: MCPToolInfo[], keys: string[], binding?: ObjectBinding,
+  params: AgentParams, host: MCPToolInfo[], keys: string[], binding: ObjectBinding = {},
 ) {
   const { signal, intent, mcp, options } = params;
   const executor = createToolExecutor(host, {
@@ -25,7 +26,7 @@ export function createDeviceRunner(
     if (--remaining < 0) throw new AuthorizationDenied('超过本轮工具调用上限，已停止输入。');
     return task.execute(input, executor.execute);
   };
-  return { executor, task, run };
+  return { executor, task, run, wake: createWake(intent, keys, binding, signal) };
 }
 
 export function createExecution(
@@ -33,11 +34,11 @@ export function createExecution(
 ) {
   const { intent, options, checkpoint } = params;
   const variant = options?.variant ?? 'full';
-  const { executor, task, run } = createDeviceRunner(params, host, keys);
+  const { executor, task, run, wake } = createDeviceRunner(params, host, keys);
   const semantic = variant !== 'react' && variant !== 'no-semantic';
   const supportsPlan = ['get_status', 'read_stack', 'read_display_text', 'press_keys'].every(
     name => host.some(tool => tool.name === name));
-  const planner = supportsPlan && variant !== 'react' && variant !== 'no-plan' ? createPlanner(intent, resume) : undefined;
+  const planner = supportsPlan && variant !== 'react' && variant !== 'no-plan' ? createPlanner(intent, resume, wake) : undefined;
   const tools = executor.tools.filter(t => semantic || !['enter_number', 'enter_rpn'].includes(t.name));
   if (planner) tools.push(...planner.tools);
   const allowed = new Set(tools.map(t => t.name));

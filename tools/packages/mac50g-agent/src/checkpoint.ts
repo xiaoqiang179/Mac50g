@@ -1,4 +1,5 @@
 import { isAbortError, throwIfAborted } from './abort.js'
+import { idleOff } from './key-readback.js'
 import type { MCPToolHandle } from './mcp-client.js'
 import type { MatrixContinuation } from './planning/index.js'
 import { sameObject, type ObjectRead } from './planning/observe.js'
@@ -34,7 +35,7 @@ function newTask(intent: string) {
     // 单次续算凭据仅在本地内存中持有，不放入复盘、模型上下文或日志。
     continuation: undefined as MatrixContinuation | undefined,
     top: undefined as ObjectRead | undefined, outputs: [] as ObjectOutput[], saved: false,
-    idle: false, obscured: false, busy: false, lost: undefined as Write | undefined,
+    idle: false, poweredOff: false, obscured: false, busy: false, lost: undefined as Write | undefined,
     before: {} as Observation, samples: 0,
   }
 }
@@ -46,6 +47,7 @@ function observe(task: Task, name: string, args: Record<string, unknown>, result
   const data = result as Record<string, unknown>
   const current = task.observation
   if (name === 'get_status') {
+    task.poweredOff = idleOff(data)
     task.idle = data.cpuIdle === true && data.keyboardPending === false && !data.shutdown
     current.depth = data.stackDepthValid !== false && typeof data.stackDepth === 'number' ? data.stackDepth : undefined
   } else if (name === 'read_display_text' || name === 'read_display') {
@@ -109,7 +111,9 @@ export function createCheckpoint() {
         const release = name === 'hold_key' && args.down === false
         const requested = name === 'press_keys' ? [...args.keys as string[]] : [String(args.key) + (release ? '↑' : '↓')]
         if (active.busy) throw new Error('请等待上次输入完成。')
-        if (!release && active.obscured) throw new Error(dialog)
+        const powerOn = active.poweredOff && active.writes.length === 0 && name === 'press_keys' &&
+          requested.length === 1 && requested[0] === 'on'
+        if (!release && active.obscured && !powerOn) throw new Error(dialog)
         if (!release && active.lost && !canUseMatrix(active, requested)) throw new Error(uncertain)
         const write: Write = { tool: name, requested, accepted: [], state: 'requested' }
         active.continuation = undefined
@@ -119,6 +123,7 @@ export function createCheckpoint() {
         active.samples = 0
         active.top = undefined
         active.idle = false
+        active.poweredOff = false
         active.busy = true
         try {
           const result = await mcp.callTool(name, args, signal) as { accepted?: string[] | boolean; cancelled?: boolean; changed?: boolean }

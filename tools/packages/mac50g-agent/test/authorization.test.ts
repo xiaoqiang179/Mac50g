@@ -53,6 +53,13 @@ async function run(
   return { sent, errors }
 }
 
+test('禁止开机时，模型不能自行短按或长按 ON', async () => {
+  for (const intent of ['读取栈顶，禁止自动开机', '不要唤醒计算器', 'Read status without pressing ON']) {
+    const attempts = [press('on'), tool('hold_key', { key: 'on', down: true })]
+    assert.deepEqual(await run(attempts, { intent }), { sent: [], errors: [true, true] })
+  }
+})
+
 test('拒绝清栈后不能从准备工具换到 RPN、组合键或主栈软键绕过', async () => {
   const attempts = [
     tool('prepare_calculator', { clearStack: true }), tool('enter_rpn', { value: 'CLEAR' }),

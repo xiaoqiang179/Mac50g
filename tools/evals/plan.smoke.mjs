@@ -2,6 +2,7 @@
 // 固定的是分类与计划提议。验收读取隔离宿主实际收到的矩阵边沿、栈对象与 LCD。
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { setTimeout as delay } from 'node:timers/promises'
 import test from 'node:test'
 import { runAssistant } from '../packages/mac50g-agent/dist/src/assistant.js'
 import { createCheckpoint } from '../packages/mac50g-agent/dist/src/checkpoint.js'
@@ -142,7 +143,20 @@ test('求秩后跨轮打印同一个数组，核对 100 个原始元素、纸带
   }, '计算一个随机 10x10 矩阵的秩')
 })
 
-test('复合任务补充阶数后只生成一次，求秩并打印原矩阵，最后恢复秩在顶', async t => {
+async function turnOff(client, depth) {
+  await client.callTool('press_keys', { keys: ['rightShift', 'on'], intervalMs: 300, holdMs: 60 })
+  for (let i = 0; i < 40; i++) {
+    await delay(100)
+    const state = await client.callTool('get_status', {})
+    if (state.shutdown && state.cpuIdle && !state.keyboardPending && !state.heldKeys.length) {
+      assert.equal(state.stackDepth, depth)
+      return
+    }
+  }
+  assert.fail('隔离计算器未进入关机状态')
+}
+
+async function printOriginal(t, size, powerOff) {
   const checkpoint = createCheckpoint()
   const unused = async () => assert.fail('无需模型、手册或猜测历史')
   const params = { checkpoint, lookupManual: unused, provider: { name: 'unused', complete: unused } }
@@ -151,32 +165,52 @@ test('复合任务补充阶数后只生成一次，求秩并打印原矩阵，�
   assert.match(question.answer, /几阶.*方阵/)
   assert.doesNotMatch(question.answer, /objects/)
   assert.deepEqual(question.keys, [])
-  await withHost(['seven', 'three', 'enter'], async (client, edges) => {
-    const result = await runAssistant({ ...params, intent: '3 阶', openCalculator: async () => client })
+  const setup = ['seven', 'three', 'enter']
+  if (powerOff) setup.push('four', 'zero', 'eight', 'enter', 'one', 'zero', 'enter')
+  await withHost(setup, async (client, edges) => {
+    const depth = (await client.callTool('get_status', {})).stackDepth
+    const prior = []
+    for (let level = 1; level <= depth; level++) prior.push((await client.callTool('read_stack', { level })).nibblesBase64)
+    assert.equal(depth, powerOff ? 3 : 1)
+    if (powerOff) await turnOff(client, depth)
+    const start = edges().length
+    const result = await runAssistant({ ...params, intent: powerOff ? '10' : '3 阶', openCalculator: async () => client })
     assert.equal(result.verified, true, result.answer)
-    const keys = [...entryKeys('{3 3}'), ...entryKeys('RANM'), 'enter', ...entryKeys('RANK'),
+    const keys = [...(powerOff ? ['on'] : []), ...entryKeys('{' + size + ' ' + size + '}'),
+      ...entryKeys('RANM'), 'enter', ...entryKeys('RANK'),
       ...entryKeys('SWAP'), ...entryKeys('PR1'), ...entryKeys('SWAP')]
     assert.deepEqual(result.keys, keys)
-    assert.deepEqual(edges().filter(e => e.down).map(e => e.key), keys)
+    assert.deepEqual(edges().slice(start).map(e => (e.down ? '>' : '<') + e.key), keys.flatMap(k => ['>' + k, '<' + k]))
     const [source, computed] = checkpoint.objects()
     assert.equal(checkpoint.objects().length, 2)
     assert.equal(computed.sourceId, source.id)
     const rows = s => [...s.matchAll(/\[([\d -]+)\]/g)].map(m => m[1].trim().split(/ +/).map(BigInt))
     const original = rows(source.output.formula)
-    assert.equal(original.length, 3)
+    assert.equal(original.length, size)
+    assert.ok(original.every(row => row.length === size))
     const paper = await client.callTool('read_printer', {})
-    assert.deepEqual(rows(paper.text), original)
-    assert.equal(paper.lineCount, 3)
+    assert.deepEqual(rows(paper.text.replaceAll('\n', '')), original)
+    if (size === 3) assert.equal(paper.lineCount, 3)
     assert.equal(computed.output.text, String(rank(original)))
     for (const [index, item] of [computed, source].entries()) {
       const stack = await client.callTool('read_stack', { level: index + 1 })
       assert.equal(stack.nibblesBase64, item.output.nibblesBase64)
     }
-    assert.equal((await client.callTool('read_stack', { level: 3 })).text, '73')
-    assert.equal((await client.callTool('get_status', {})).inputLocked, false)
+    for (const [i, bytes] of prior.entries()) {
+      assert.ok(bytes)
+      assert.equal((await client.callTool('read_stack', { level: i + 3 })).nibblesBase64, bytes)
+    }
+    const final = await client.callTool('get_status', {})
+    assert.equal(final.inputLocked, false)
+    assert.equal(final.shutdown, false)
+    assert.equal(final.stackDepth, depth + 2)
+    t.diagnostic('ON ' + keys.filter(k => k === 'on').length + ' 次，纸带核对 ' + size * size + ' 项，原栈保留 ' + depth + ' 层。')
     t.diagnostic(result.answer)
   })
-})
+}
+
+test('复合任务补充阶数后只生成一次，求秩并打印原矩阵，最后恢复秩在顶', t => printOriginal(t, 3, false))
+test('补参 10 时处于关机状态，单次唤醒后求秩和打印原矩阵，三层原栈不变', t => printOriginal(t, 10, true))
 
 test('普通按键计算的结果可原位续算，也可按编号恢复此前的整数', async t => {
   const { prompts } = row('cases.jsonl', 'multi-02')
@@ -358,10 +392,12 @@ test('生成矩阵后用户停止，下一轮只对原矩阵求秩，重复恢�
   })
 })
 
-test('只打印栈顶一次，保留下层对象并在纸带核对本次新增内容', async t => {
+async function printTop(t, powerOff) {
   const { setupKeys, turns } = row('paths.jsonl', 'multi-08')
   const [, intent] = row('cases.jsonl', 'multi-08').prompts
   await withHost([...setupKeys, ...turns[0].segments.flat()], async (client, edges) => {
+    if (powerOff) await turnOff(client, 2)
+    const start = edges().length
     let calls = 0
     const before = await client.callTool('read_printer', {})
     assert.equal(before.bytes, 0)
@@ -387,12 +423,18 @@ test('只打印栈顶一次，保留下层对象并在纸带核对本次新增�
     const paper = await client.callTool('read_printer', {})
     assert.equal(paper.text.trim(), '60')
     assert.equal(result.verified, true, result.answer)
-    assert.deepEqual(edges().filter(e => e.down).map(e => e.key), entryKeys('PR1'))
+    const keys = [...(powerOff ? ['on'] : []), ...entryKeys('PR1')]
+    assert.deepEqual(result.keys, keys)
+    assert.deepEqual(edges().slice(start).map(e => (e.down ? '>' : '<') + e.key), keys.flatMap(k => ['>' + k, '<' + k]))
+    assert.equal((await client.callTool('get_status', {})).inputLocked, false)
     assert.equal((await client.callTool('read_stack', { level: 1 })).text, '60')
     assert.equal((await client.callTool('read_stack', { level: 2 })).text, '73')
     t.diagnostic('纸带新增一份 ' + paper.text.trim() + '，原栈保持 60、73。')
   })
-})
+}
+
+test('只打印栈顶一次，保留下层对象并在纸带核对本次新增内容', t => printTop(t, false))
+test('普通打印计划从关机状态唤醒一次，只打印栈顶且原栈不变', t => printTop(t, true))
 
 for (const [id, expression] of [['stats-02', 'X^2'], ['stats-09', 'SIN(X)']]) {
   test('从空函数表开始核对两轴及实际 LCD 曲线 ' + expression, async t => {

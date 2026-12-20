@@ -1,7 +1,7 @@
 import { throwIfAborted } from './abort.js';
 import { requireReady } from './key-readback.js';
 import { entryKeys } from './rpn-entry.js';
-import { mayGenerate, negative, printCommand, printOnly, printScope, readOnly } from './operation-scope.js';
+import { mayGenerate, negative, noWake, printCommand, printOnly, printScope, readOnly } from './operation-scope.js';
 import { sameObject, type ObjectRead } from './planning/observe.js';
 import { enrichStackResult } from './stack-formula.js';
 import type { MCPToolHandle } from './mcp-client.js';
@@ -99,14 +99,21 @@ function* decodedKeys(history: string[], batch: string[], held: ReadonlySet<stri
 
 async function checkBatch(
   mcp: MCPToolHandle, batch: string[], history: string[], held: ReadonlySet<string>,
-  intent: string, signal?: AbortSignal, binding?: ObjectBinding['current'],
+  intent: string, signal?: AbortSignal, binding?: ObjectBinding['current'], waking = false,
 ) {
   if (readOnly.test(intent)) throw new AuthorizationDenied('本次请求是说明或只读查询，不允许发键。');
   if (!negative.test(intent) && /删除变量|重置内存|清空内存|恢复出厂|\b(?:purge|factory reset)\b/i.test(intent)) {
     throw new AuthorizationDenied('删除变量和重置操作暂不开放。');
   }
+  if (batch.includes('on') && noWake.test(intent)) throw new AuthorizationDenied('本次没有授权开机。');
   if (held.has('on') || (held.size && batch.includes('on'))) {
     throw new AuthorizationDenied('不允许使用 ON 组合键重置计算器。');
+  }
+  if (waking) {
+    if (held.size || history.length || batch.length !== 1 || batch[0] !== 'on') {
+      throw new AuthorizationDenied('唤醒只允许单独按一次 ON。');
+    }
+    return 0;
   }
   const scope = printScope(intent);
   const requested = printCommand(scope);
@@ -214,13 +221,17 @@ async function checkBatch(
 }
 
 // 绑定由会话执行器传入，不进入工具参数或对话历史。
-export interface ObjectBinding { current?: { action: string; output: ObjectRead } }
+export interface ObjectBinding {
+  current?: { action: string; output: ObjectRead };
+  waking?: boolean;
+}
 
 // 高层录入和原始按键共用这一道检查，整批通过后才交给 MCP。抬键和取消始终可用。
 export function guardInput(
   mcp: MCPToolHandle, history: string[], held: ReadonlySet<string>, intent = '', binding?: ObjectBinding,
 ): MCPToolHandle {
   let printed = false;
+  let woke = false;
   return {
     listTools: signal => mcp.listTools(signal),
     close: () => mcp.close(),
@@ -228,7 +239,14 @@ export function guardInput(
       const batch = name === 'press_keys' ? args.keys as string[] :
         name === 'hold_key' && args.down ? [String(args.key)] : undefined;
       if (batch) {
-        const prints = await checkBatch(mcp, batch, history, held, intent, signal, binding?.current);
+        const waking = binding?.waking === true;
+        if ((waking && name !== 'press_keys') || (woke && batch.includes('on'))) {
+          throw new AuthorizationDenied('不能重复唤醒或长按 ON。');
+        }
+        // 保留真实按键记录。只有本地核准的开机前缀不参与后续打印命令的匹配。
+        const prints = await checkBatch(mcp, batch, woke && history[0] === 'on' ? history.slice(1) : history,
+          held, intent, signal, binding?.current, waking);
+        if (waking) woke = true;
         if (prints > 1 || (printed && prints)) throw new AuthorizationDenied('本轮已请求打印，请读回纸带，勿重发。');
         if (prints) printed = true;
       }

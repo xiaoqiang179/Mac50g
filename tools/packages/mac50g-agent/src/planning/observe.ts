@@ -5,6 +5,7 @@ import type { ToolCall } from '../providers/provider.js';
 
 export type Execute = (call: ToolCall) => Promise<unknown>;
 export type Invoke = (name: string, args?: Record<string, unknown>) => Promise<unknown>;
+export type Wake = (status: Status, invoke: Invoke) => Promise<Status>;
 
 export interface ObjectRead {
   available: boolean;
@@ -48,6 +49,10 @@ export function mainScreen(display: Display, exactRPN = true) {
   return header;
 }
 
+export function identifiable(object: ObjectRead) {
+  return object.available && (object.nibblesBase64 || (object.objectType && (object.formula ?? object.text)));
+}
+
 export function sameObject(a: ObjectRead, b: ObjectRead) {
   if (!a.available || !b.available || a.objectType !== b.objectType) return false;
   if (a.nibblesBase64 || b.nibblesBase64) return a.nibblesBase64 === b.nibblesBase64 &&
@@ -58,8 +63,10 @@ export function sameObject(a: ObjectRead, b: ObjectRead) {
 
 // 仅持有公共工具回调。规划器没有 MCP 句柄，所有读写都受同一会话、预算和授权约束。
 export function calculator(invoke: Invoke) {
-  async function observe() {
+  async function observe(wake?: Wake) {
     let status = await invoke('get_status') as Status;
+    // 仅在已验参计划的首个写步骤显式传入。后续观察和故障复查不会唤醒设备。
+    if (status.shutdown === true && wake) status = await wake(status, invoke);
     // 两次读回之间 CPU 可能短暂唤醒。仅在没有待处理按键时重读状态，不重放任何操作。
     for (let i = 0; i < 5 && status.cpuIdle === false && status.keyboardPending === false &&
         !status.shutdown && !status.heldKeys?.length; i++) {

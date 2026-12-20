@@ -3,7 +3,7 @@ import { isAbortError, RunStopped } from '../abort.js';
 import { AuthorizationDenied } from '../authorization.js';
 import type { MCPToolInfo, ToolCall } from '../providers/provider.js';
 import { applyCommand, createMatrix, recoverMatrix } from './matrix.js';
-import { calculator, check, mainScreen, type Execute, type ObjectRead } from './observe.js';
+import { calculator, check, mainScreen, type Execute, type ObjectRead, type Wake } from './observe.js';
 import { planSchema, type Command, type Step } from './request.js';
 import { drawCurve } from './plot.js';
 import { calculus, setMode, supportsLimit, updateField } from './skills.js';
@@ -48,7 +48,7 @@ function continuation(state: PlanState): MatrixContinuation | undefined {
   return { previous, next };
 }
 
-export function createPlanner(intent: string, resume?: MatrixContinuation) {
+export function createPlanner(intent: string, resume?: MatrixContinuation, wake?: Wake) {
   const { candidates, inputSchema, parse } = planSchema(intent);
   const state: PlanState = { phase: 'ready', original: intent, completed: [], remaining: [] };
   if (resume) {
@@ -112,7 +112,8 @@ export function createPlanner(intent: string, resume?: MatrixContinuation) {
     let manual: unknown;
     try {
       for (const step of steps) {
-        const { display, status } = await calc.observe();
+        const initialWrite = !resume && !state.completed.length && step.action !== 'explore';
+        const { display, status } = await calc.observe(initialWrite ? wake : undefined);
         state.latest = display.text;
         const level = candidates.find(c => c.id === step.action)?.level ?? 'L3';
         const source = 'source' in step ? step.source === 'stack' ? 'stack:1' :

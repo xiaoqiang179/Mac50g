@@ -65,12 +65,16 @@ test("buildSystemPrompt 包含键名与 RPN 指引", () => {
   assert.match(prompt, /RPN/);
 });
 
-test("buildSystemPrompt 包含异常恢复指引（按 on 回主界面）", () => {
+test("开机指引区分计划与基础工具，禁止黑屏后反复按 on", () => {
   const prompt = buildSystemPrompt({ keys: ["on", "one"] }, []);
   assert.match(prompt, /异常恢复/);
   assert.match(prompt, /按.*on/);
   assert.match(prompt, /已关机/);
   assert.match(prompt, /按 on 开机/);
+  assert.doesNotMatch(prompt, /execute_plan|再按一次 on/);
+  const planned = buildSystemPrompt({}, [{ name: 'execute_plan' }]);
+  assert.match(planned, /execute_plan.*按需唤醒一次.*不要自行先按 on/);
+  assert.match(planned, /禁止补按 on/);
 });
 
 test("buildSystemPrompt 包含组合键 hold_key 指引", () => {

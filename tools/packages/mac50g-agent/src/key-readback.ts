@@ -3,12 +3,21 @@ import type { MCPToolHandle } from './mcp-client.js'
 import { enrichStackResult } from './stack-formula.js'
 
 export interface Status {
+  romLoaded?: boolean
+  inputLocked?: boolean
   heldKeys?: string[]
   shutdown?: boolean
   cpuIdle?: boolean
   keyboardPending?: boolean
   stackDepth?: number
   stackDepthValid?: boolean
+}
+
+export function idleOff(status: Status) {
+  return status.romLoaded === true && status.inputLocked === true && status.shutdown === true &&
+    status.cpuIdle === true && status.keyboardPending === false && Array.isArray(status.heldKeys) &&
+    status.heldKeys.length === 0 && status.stackDepthValid === true && typeof status.stackDepth === 'number' &&
+    Number.isSafeInteger(status.stackDepth) && status.stackDepth >= 0
 }
 
 interface Readback {

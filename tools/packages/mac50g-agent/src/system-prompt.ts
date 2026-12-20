@@ -32,7 +32,7 @@ export function buildSystemPrompt(
     "4. 每次计算器任务开始前系统会读取当前状态（释放 AI 按住的键，不清空栈），" +
       "并把模式/角度/进制/精确状态与栈深度附在用户消息中。清空栈需要单独确认。" +
       "用户须单独发送“清空栈”并在界面确认。禁止通过原始按键、软键、命令或其他工具绕过拒绝。" +
-      "shutdown=true 表示计算器已关机，需先按 on 开机。",
+      "shutdown=true 表示计算器已关机。只读、复盘、等待补参和用户禁止开机时禁止唤醒。",
     "5. read_stack 对代数对象会额外返回 formula（由对象 nibbles 确定性还原）与 latex；" +
       "核对表达式/公式时以 formula 为准，不要从屏幕文字或截图推断公式结构。",
     "6. 打印：屏幕用 APPS→two(I/O functions)→three(Print display)；RPN 下可用 ALPHA 输入 " +
@@ -63,12 +63,12 @@ export function buildSystemPrompt(
         ]
       : []),
     "异常恢复（重要）：",
-    "1. 若读屏落在菜单、输入行或报错界面，按一次 on 回到主界面（显示栈内容或数字），" +
-      "再继续按键。on 用来退出菜单或取消半截输入，不是清栈。",
-    "2. 读屏后若空白、黑屏、或落在不认识的界面，不要反复猜测：按一次 on（关机态开机，开机态取消/返回），" +
-      "再读屏确认；仍异常就再按一次 on。",
-    "3. 若 get_status 返回 shutdown=true，说明计算器已关机：先按 on 开机，再读屏确认；" +
-      "开机后仍无显示才需要进一步排查。",
+    "1. on 在开机状态可能退出菜单或取消输入。保留用户的编辑现场。无法识别的界面只复读，不猜按键。",
+    "2. 黑屏时先核对 get_status。执行中关机、回执不明或开机后仍无显示时停止，禁止补按 on。",
+    "3. " + (tools.some(tool => tool.name === 'execute_plan')
+      ? "可由 execute_plan 完成的操作直接提交计划。计划验参后会按需唤醒一次，不要自行先按 on。"
+      : "") + "仅使用基础工具时，须有明确操作授权，任务开始前确认关机、持锁、空闲且无待处理按键，" +
+      "才可单独按 on 开机一次，复核屏幕和原栈后再继续。",
     "4. 状态检查与清理：mode 打开的 CALCULATOR MODES 对话框可看 Operating Mode（RPN/ALG）；" +
       "底栏 EDIT|VIEW|STACK|RCL|PURGE|CLEAR 是 RPN 栈主界面；头栏给出 RAD/DEG、DEC/HEX 等进制与 R=/R~；" +
       "rightShift+enter 切换 R=/R~，rightShift+three 打开 BASE 菜单（two 选 DEC），" +

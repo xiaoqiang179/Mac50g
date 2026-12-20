@@ -1,12 +1,8 @@
 import { parseDisplayHeader } from '../calculator-state.js';
 import { numberKeys } from '../number-entry.js';
 import { matrixEntryRows } from './matrix.js';
-import { check, mainScreen, sameObject, type Calculator, type ObjectRead } from './observe.js';
+import { check, identifiable, mainScreen, sameObject, type Calculator, type ObjectRead } from './observe.js';
 import { matrixRows } from './request.js';
-
-function identifiable(object: ObjectRead) {
-  return object.available && (object.nibblesBase64 || (object.objectType && (object.formula ?? object.text)));
-}
 
 // 只重录已读回的值。先构造并检查全部批次，不能让后面的坏数据留下半个编辑行。
 function entryBatches(saved: ObjectRead): string[][] {

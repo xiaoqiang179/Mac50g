@@ -101,7 +101,7 @@ export async function runObjectRequest(
     if (saved) validate(request, saved.output);
     const host = await mcp.listTools(signal);
     const binding: ObjectBinding = {};
-    const { run, executor } = createDeviceRunner(params, host, keys, binding);
+    const { run, executor, wake } = createDeviceRunner(params, host, keys, binding);
     const required = ['get_status', 'read_stack', 'read_display_text', 'press_keys'];
     if (print) required.push('read_printer');
     check(required.every(name => executor.tools.some(t => t.name === name)), '宿主缺少本次操作需要的工具');
@@ -111,15 +111,16 @@ export async function runObjectRequest(
         () => run({ name, arguments: args, id }));
     });
     checkpoint.setPlan(actions, 0);
-    const { display, status } = await calc.observe();
+    const { display, status } = await calc.observe(wake);
     const header = mainScreen(display, !!calculation || !saved);
     check(header.mode === 'RPN', '需要 RPN 主栈');
     check(status.stackDepthValid !== false && status.stackDepth !== undefined, '未确认初始栈深度');
     if (print) await calc.paper();
     // 离栈重录先绑定已核实的原值。此阶段不能打印或计算，直到两层身份复核通过。
     if (saved) binding.current = { action: 'recall', output: saved.output };
+    const beforeAcquire = keys.length;
     const input = await acquire(calc, request, status.stackDepth);
-    const restored = saved && keys.length > 0;
+    const restored = saved && keys.length > beforeAcquire;
     if (!saved) validate(request, input);
     const outputs: ObjectOutput[] = [];
     if (!saved) {
