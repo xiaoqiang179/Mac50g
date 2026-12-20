@@ -11,12 +11,19 @@ const large = matrix('[' + Array(10).fill(row).join(' ') + ']');
 
 function host(result: ObjectRead, stack = [integer('10')], fault = '') {
   const batches: string[][] = [];
+  let statusReads = 0;
+  let busy = false;
   let text = fault === 'approx' ? home.replace('R=', 'R~') : home;
   const calc = calculator(async (name, args) => {
     switch (name) {
-      case 'get_status': return {
-        cpuIdle: true, keyboardPending: false, stackDepth: stack.length, stackDepthValid: fault !== 'depth',
-      };
+      case 'get_status': {
+        statusReads++;
+        const status = { cpuIdle: !busy, keyboardPending: busy && fault === 'queued',
+          heldKeys: busy && fault === 'held' ? ['enter'] : [], shutdown: busy && fault === 'off',
+          stackDepth: stack.length, stackDepthValid: fault !== 'depth' };
+        if (fault === 'transient') busy = false;
+        return status;
+      }
       case 'read_display_text': return { available: true, text };
       case 'read_stack': return { ...stack[Number(args?.level) - 1], depth: stack.length };
       case 'press_keys': {
@@ -24,6 +31,7 @@ function host(result: ObjectRead, stack = [integer('10')], fault = '') {
         assert.equal(args?.holdMs, 60);
         assert.equal(args?.intervalMs, 150);
         batches.push(keys);
+        busy = ['transient', 'busy', 'queued', 'held', 'off'].includes(fault);
         if (fault === 'partial') return { accepted: keys.slice(0, -1) };
         if (keys.at(-1) === 'enter') {
           if (fault === 'replace') stack.shift();
@@ -38,7 +46,7 @@ function host(result: ObjectRead, stack = [integer('10')], fault = '') {
       default: assert.fail(name);
     }
   });
-  return { calc, batches, stack };
+  return { calc, batches, stack, statusReads: () => statusReads };
 }
 
 test('目标仍在栈顶时返回当前读回，不重复录入；要求原地操作时拒绝替换', async () => {
@@ -70,6 +78,23 @@ test('10×10 整数矩阵跨批次只提交一次，原秩留在第二层', asyn
   assert.equal(h.batches.length, 4);
   assert.ok(h.batches.every(batch => batch.length <= 256));
   assert.deepEqual(h.stack, [large, integer('10')]);
+});
+
+test('批次之间短暂忙碌只重读状态，每个录入批次仍只执行一次', async () => {
+  const h = host(large, undefined, 'transient');
+  assert.deepEqual(await ensureObject(h.calc, large), { ...large, depth: 2 });
+  assert.equal(h.statusReads(), 9);
+  assert.equal(h.batches.length, 4);
+  assert.equal(h.batches.flat().filter(key => key === 'enter').length, 1);
+});
+
+test('持续忙碌只有限等待，按键排队、长按或关机时立即停止', async () => {
+  for (const fault of ['busy', 'queued', 'held', 'off']) {
+    const h = host(large, undefined, fault);
+    await assert.rejects(ensureObject(h.calc, large), /尚未就绪/);
+    assert.equal(h.statusReads(), fault === 'busy' ? 7 : 2);
+    assert.equal(h.batches.length, 1);
+  }
 });
 
 test('未完整读回、无法安全重录或超限的对象均在首键前拒绝', async () => {

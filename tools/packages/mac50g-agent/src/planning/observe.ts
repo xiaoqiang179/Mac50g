@@ -1,3 +1,4 @@
+import { sleep } from '../abort.js';
 import { parseDisplayHeader } from '../calculator-state.js';
 import type { Status } from '../key-readback.js';
 import type { ToolCall } from '../providers/provider.js';
@@ -58,7 +59,13 @@ export function sameObject(a: ObjectRead, b: ObjectRead) {
 // 仅持有公共工具回调。规划器没有 MCP 句柄，所有读写都受同一会话、预算和授权约束。
 export function calculator(invoke: Invoke) {
   async function observe() {
-    const status = await invoke('get_status') as Status;
+    let status = await invoke('get_status') as Status;
+    // 两次读回之间 CPU 可能短暂唤醒。仅在没有待处理按键时重读状态，不重放任何操作。
+    for (let i = 0; i < 5 && status.cpuIdle === false && status.keyboardPending === false &&
+        !status.shutdown && !status.heldKeys?.length; i++) {
+      await sleep(60);
+      status = await invoke('get_status') as Status;
+    }
     check(status.cpuIdle && status.keyboardPending === false && !status.shutdown && !status.heldKeys?.length,
       '计算器尚未就绪，暂停计划');
     const display = await invoke('read_display_text') as Display;
