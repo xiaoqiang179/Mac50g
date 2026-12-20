@@ -45,20 +45,24 @@ export async function createMatrix(
   }
 
   const expected = matrixRows(step.value);
-  const keys = ['leftShift', 'multiply'];
-  for (const [i, row] of expected.entries()) {
-    if (i) keys.push('right');
+  mainScreen(await calc.press(...matrixEntryRows(expected).flat()));
+  const result = await calc.stack();
+  check(result.depth === depth + 1 && JSON.stringify(matrix(result)) === JSON.stringify(expected),
+    '录入的矩阵与原题不符');
+  return result;
+}
+
+export function matrixEntryRows(rows: string[][]): string[][] {
+  return rows.map((row, i) => {
+    const keys = i ? ['right'] : ['leftShift', 'multiply'];
     keys.push('leftShift', 'multiply');
     for (const [j, value] of row.entries()) {
       if (j) keys.push('space');
       keys.push(...numberKeys(value).slice(0, -1));
     }
-  }
-  mainScreen(await calc.press(...keys, 'enter'));
-  const result = await calc.stack();
-  check(result.depth === depth + 1 && JSON.stringify(matrix(result)) === JSON.stringify(expected),
-    '录入的矩阵与原题不符');
-  return result;
+    if (i === rows.length - 1) keys.push('enter');
+    return keys;
+  });
 }
 
 function randomMatrix(result: ObjectRead, rows: number, cols: number, depth: number) {

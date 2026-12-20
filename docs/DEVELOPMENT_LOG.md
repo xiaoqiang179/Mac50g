@@ -9172,3 +9172,8 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 
 - 新增 operation-scope.ts、operation-scope.test.ts，authorization.ts 与 planning/request.ts 共用当前请求的单一范围判定，区分结果、栈顶、特定对象、全栈和屏幕。显式否定、含糊份数和范围冲突时不发放权限。对象类目标需要额外身份核对。
 - 授权、规划和完成判断定向测试 34 项通过，严格离线回放 34 项通过。后续把会话中定位出的目标绑定到受控执行路径。
+
+## 2026-12-20 — 记录 0355 — 阶段 5 按原值恢复可安全录入的栈对象
+
+- 新增 planning/restore-object.ts、restore-object.test.ts，在 planning/matrix.ts 提取按行构造的整数矩阵键序，在 planning/observe.ts 共用分批录入。先检查对象身份和现场，原位要求不符时拒绝。仅在精确十进制 RPN 主栈重录整数与受限整数矩阵，不重放生成命令。
+- 恢复与原规划测试 20 项通过。隔离 ROM 验证一组 10×10 随机矩阵求秩后，按三行分批共 266 键重录，原始对象字节一致，秩和下层的 73 未变。其他类型离开栈顶后暂不重录。下一步接入跨轮请求。

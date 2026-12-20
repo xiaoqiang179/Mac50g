@@ -87,6 +87,8 @@ export function calculator(invoke: Invoke) {
   return {
     observe, stack,
     press: (...keys: string[]) => write('press_keys', { keys, intervalMs: 300, holdMs: 60 }),
+    // 数字和矩阵编辑按数值录入的节奏分批提交，每批仍核对完整按键回执和稳定读屏。
+    pressEntry: (keys: string[]) => write('press_keys', { keys, intervalMs: 150, holdMs: 60 }),
     rpn: (value: string) => write('enter_rpn', { value }),
     field: (value: string, x: number, y: number) => write('enter_number', { target: 'field', value, x, y }),
     paper: async () => {
