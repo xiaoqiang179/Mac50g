@@ -233,11 +233,14 @@ test('引用已有随机对象不能隐含授权再次改变随机状态', async
   for (const command of ['RANM', 'RAND']) {
     const keys = entryKeys(command)
     for (const call of [tool('enter_rpn', { value: command }), press(...keys)]) {
-      for (const intent of ['读取栈顶随机矩阵', '计算 3+4', '不要生成随机数或随机矩阵']) {
-        assert.deepEqual(await run([call], { intent }), { sent: [], errors: [true] })
+      for (const intent of ['读取栈顶随机矩阵', '计算 3+4', '不要生成随机数或随机矩阵',
+        '查看生成的随机数', '把随机数加 1', '求随机矩阵的秩']) {
+        assert.deepEqual(await run([call], { intent }), { sent: [], errors: [true] }, intent)
       }
       const intent = command === 'RAND' ? '生成一个随机数' : '请生成一个 3×3 随机矩阵，留在栈顶'
       assert.deepEqual(await run([call], { intent }), { sent: keys, errors: [false] })
+      const sample = command === 'RAND' ? '计算一个随机数的平方' : '计算一个随机 10x10 矩阵的秩'
+      assert.deepEqual(await run([call], { intent: sample }), { sent: keys, errors: [false] })
     }
   }
 })

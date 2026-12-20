@@ -1,6 +1,6 @@
 import { describeObject, type SavedObject } from './object-memory.js';
-import { negative, printScope, readOnly } from './operation-scope.js';
-import type { Command } from './planning/request.js';
+import { negative, printScope, priorReference, readOnly } from './operation-scope.js';
+import { matrixRows, type Command } from './planning/request.js';
 
 type Action = Command['action'] | 'recall' | 'show' | 'add' | 'subtract' | 'multiply' | 'divide' | 'square';
 export interface ObjectRequest {
@@ -19,16 +19,17 @@ const kinds = [
   [/表达式|公式|expression|formula/i, ['algebraic']],
   [/字符串|string/i, ['string']],
   [/列表|list/i, ['list']],
-  [/数字|数值|整数|个数|number|scalar/i, ['integer', 'real', 'complex']],
+  [/数字|数值|整数|数$|number|scalar/i, ['integer', 'real', 'complex']],
 ] as const;
+const dimensions = /(\d+)\s*[×x*]\s*(\d+)/i;
 const reference = new RegExp([
   /(?:对象|object)?\s*#\d+/.source,
-  /(?:刚才|刚刚|上[轮次]|上一[轮个次]|之前|这次|这|那|原来|原始|原)(?:用来求秩的|求秩用的|生成的|算出的|求出的|用的|的)?/.source +
-    /(?:这|那)?(?:个|份|组|条|道)?(?:随机)?(?:整数|原始|中间)?/.source +
+  /(?:刚才|刚刚|上[轮次]|上一[轮个次]|之前|这次|这|那|原来|原始|原)(?:用来求秩的|求秩用的|生成的|创建的|算出的|求出的|用的|的)?/.source +
+    /(?:这|那)?(?:个|份|组|条|道)?\s*(?:\d+\s*[×x*]\s*\d+\s*的?\s*)?(?:随机)?(?:整数|原始|中间)?/.source +
     /(?:矩阵|数组|向量|表达式|公式|字符串|列表|数值|数字|整数|对象|结果|答案|得数|数(?!学))/.source,
   /它(?!们)/.source,
   /\bit\b/.source,
-  /\b(?:this|that|previous|last|original|the)\s+(?:(?:original|previous|last|random)\s+)?/.source +
+  /\b(?:this|that|previous|last|original|the)\s+(?:(?:original|previous|last)\s+)?(?:\d+\s*[×x*]\s*\d+\s+)?(?:random\s+)?/.source +
     /(?:matrix|array|vector|expression|formula|string|list|number|scalar|object|result|answer)\b/.source,
 ].join('|'), 'gi');
 const compute = [
@@ -73,17 +74,30 @@ function candidates(entries: SavedObject[], source: string, action: Action) {
   // 无类型的“它”不跨过上一轮去猜。指定类型时取最近包含该类型的一轮。
   const turn = kind && !/上一?轮|这次/.test(source) ? matches.at(-1)?.turn : entries.at(-1)?.turn;
   matches = matches.filter(o => o.turn === turn);
-  if (/原|original/i.test(source)) {
-    // 例如多轮转置后仍能定位最初的矩阵。来源已淘汰时，不能改用当前值。
-    let original = matches[0];
-    while (original?.sourceId) {
-      const parent = entries.find(o => o.id === original.sourceId && o.id < original.id);
-      if (!parent) return [];
-      if (kind && !kind[1].some(t => t === parent.output.objectType)) break;
-      original = parent;
+  const random = /随机|random/i.test(source);
+  if (random || /原|original/i.test(source)) {
+    // 每个候选都沿来源查找。多个独立的源对象不能默认选第一份。
+    const roots = new Set<SavedObject>();
+    for (let current of matches) {
+      while (current.sourceId) {
+        const parent = entries.find(o => o.id === current.sourceId && o.id < current.id);
+        if (!parent) return [];
+        if (kind && !kind[1].some(t => t === parent.output.objectType)) break;
+        current = parent;
+      }
+      if (!random || current.action === 'RANM' || current.action === 'RAND') roots.add(current);
     }
-    return original ? [original] : [];
+    matches = [...roots];
   }
+  // 尺寸只能核对本轮所指的对象，不能凭相似的尺寸跳到更早一轮。
+  const size = dimensions.exec(source);
+  if (size) matches = matches.filter(({ output }) => {
+    if (output.objectType !== 'matrix') return false;
+    try {
+      const rows = matrixRows(output.formula ?? output.text ?? '');
+      return rows.length === Number(size[1]) && rows[0].length === Number(size[2]);
+    } catch { return false }
+  });
   if (/中间/.test(source)) return matches.filter(o => !o.final);
   return matches;
 }
@@ -94,10 +108,12 @@ export function resolveObjectRequest(
   // 明确指定当前现场、原题提供了一个新对象，或在同一句中新建再引用，都由普通计划处理。
   const main = intent.trim().replace(/[。！!.]+$/, '')
     .replace(/[,，]\s*(?:别印|不要打印|不打印)(?:整个栈|全栈|屏幕)$/, '');
-  if (/栈顶这个|当前栈顶|\d\s*这个数|\[\[/.test(main)) return;
-  // 带尺寸的新建请求可以在同一计划内用代词引用该步结果。条件式变量请求仍由原授权入口处理。
-  if (/(?:生成|创建|generate|create).*\d+\s*[×x*]\s*\d+/i.test(main) ||
-      /(?:存入|写入|保存为|store)\s*[a-z]\w*/i.test(main) && /如果|若|\bif\b/i.test(main)) return;
+  if (!priorReference.test(main)) {
+    if (/栈顶这个|当前栈顶|\d\s*这个数|\[\[/.test(main)) return;
+    // 带尺寸的新建请求可以在同一计划内用代词引用该步结果。条件式变量请求仍由原授权入口处理。
+    if (/(?:生成|创建|generate|create)/i.test(main) && dimensions.test(main) ||
+        /(?:存入|写入|保存为|store)\s*[a-z]\w*/i.test(main) && /如果|若|\bif\b/i.test(main)) return;
+  }
   const parts = [...main.matchAll(reference)];
   if (!parts.length) {
     if (printScope(intent) === 'object') return { answer: '请用 /objects 查看并指定要打印的对象编号。本次没有发键。' };

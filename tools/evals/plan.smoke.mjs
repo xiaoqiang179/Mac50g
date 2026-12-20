@@ -15,8 +15,7 @@ function row(file, id) {
   return records.map(line => JSON.parse(line)).find(record => record.id === id)
 }
 
-async function demonstrate(t, id, steps, verify) {
-  const [intent] = row('cases.jsonl', id).prompts
+async function demonstrate(t, id, steps, verify, intent = row('cases.jsonl', id).prompts[0]) {
   const { setupKeys } = row('paths.jsonl', id)
   await withHost(setupKeys, async (client, edges) => {
     const checkpoint = createCheckpoint()
@@ -136,7 +135,7 @@ test('求秩后跨轮打印同一个数组，核对 100 个原始元素、纸带
     assert.deepEqual(rows(paper.text.replaceAll('\n', '')), rows(original))
     assert.equal((await client.callTool('get_status', {})).inputLocked, false)
     t.diagnostic('原始对象逐字节相同，纸带 ' + paper.lineCount + ' 行，第二层为原秩 ' + current.text)
-  })
+  }, '计算一个随机 10x10 矩阵的秩')
 })
 
 test('普通按键计算的结果可原位续算，也可按编号恢复此前的整数', async t => {

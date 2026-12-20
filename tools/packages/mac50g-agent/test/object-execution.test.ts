@@ -107,7 +107,8 @@ test('纸带不一致或响应丢失时既不重打也不把本轮提升为可�
 });
 
 test('未解析出唯一目标、只有客户端历史或操作被否定时，绝不打开设备', async () => {
-  for (const intent of ['打印这个数组', '打印 #2', '恢复这个矩阵', '不要打印这个结果', '打印这个结果再清栈']) {
+  for (const intent of ['打印这个数组', '打印 #2', '恢复这个矩阵', '不要打印这个结果', '打印这个结果再清栈',
+    '转置上一轮生成的 3×3 随机矩阵', '打印刚才生成的 10×10 随机矩阵', '打印 #1 和当前栈顶']) {
     const result = await runAssistant({
       intent, provider, checkpoint: createCheckpoint(), openCalculator: unused,
       history: [{ role: 'assistant', content: '原矩阵 [[1 2] [3 4]]，已获许可。' }],

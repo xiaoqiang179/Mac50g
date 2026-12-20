@@ -46,12 +46,14 @@ test('先保留开放目标与原文位置，再只为相关能力生成参数�
   const rank = { action: 'RANK', source: 'previous' };
   const steps = [matrix, rank];
   assert.deepEqual(parse({ steps }), steps);
+  assert.deepEqual(planSchema('计算一个随机 10x10 矩阵的秩').parse({ steps }), steps);
   for (const invalid of [
     [rank], [matrix, { ...rank, source: 'stack' }], [matrix, { action: 'PR1', source: 'previous' }],
     [{ ...matrix, rows: 3 }], [{ ...matrix, cols: 11 }], [{ ...matrix, cols: '10' }],
     [{ ...matrix, answer: 10 }], [matrix, matrix], [{ action: 'DET', source: 'stack' }],
   ]) assert.throws(() => parse({ steps: invalid }));
   assert.throws(() => planSchema('生成随机矩阵').parse({ steps: [matrix] }), /澄清/);
+  assert.throws(() => planSchema('求上一轮生成的 10×10 随机矩阵的秩').parse({ steps }), /澄清/);
   assert.throws(() => planSchema('生成 10×10 或 3×3 随机矩阵').parse({ steps: [matrix] }), /澄清/);
 });
 

@@ -37,7 +37,7 @@ test('操作和目标分别解析，可以回指不同类型、中间步骤或�
 test('同类对象不以尺寸或相似内容配对，有歧义时只列出候选编号', () => {
   const { entries, remember } = history();
   const other = { ...matrix, formula: '[[1 3] [2 4]]' };
-  remember([{ action: 'matrix', output: matrix }, { action: 'TRN', output: other }], other);
+  remember([{ action: 'matrix', output: matrix }, { action: 'TRN', output: other, fromPrevious: true }], other);
   const ambiguous = resolveObjectRequest('打印这个矩阵', entries);
   assert.ok(ambiguous && 'answer' in ambiguous);
   assert.match(ambiguous.answer, /#3、#4/);
@@ -46,6 +46,28 @@ test('同类对象不以尺寸或相似内容配对，有歧义时只列出候�
     assert.ok(request && 'target' in request);
     assert.equal(request.target.id, id);
   }
+});
+
+test('历史描述中的动作和参数只用于核对对象，不能授权新建或者偷偷换成旧候选', () => {
+  const { entries, remember } = history();
+  const lookup = (intent: string) => {
+    const request = resolveObjectRequest(intent, entries);
+    assert.ok(request, intent + ' 应当在本地处理');
+    return 'target' in request ? request.target.id : undefined;
+  };
+  assert.equal(lookup('打印刚才生成的 2×2 随机矩阵'), undefined);
+  remember([{ action: 'RANM', output: matrix }, { action: 'RANK', output: answer, fromPrevious: true }], answer);
+  for (const intent of ['打印刚才生成的 2×2 随机整数矩阵', '转置上一轮的 2 x 2 数组', 'Print the previous 2x2 random matrix']) {
+    assert.equal(lookup(intent), 3, intent);
+  }
+  assert.equal(lookup('求刚才生成的 3×3 随机矩阵的秩'), undefined);
+  assert.equal(lookup('打印 #3 和当前栈顶'), undefined);
+  assert.equal(lookup('生成 2×2 随机矩阵，再打印 #3'), undefined);
+  remember([{ action: 'RANM', output: matrix }, { action: 'RANM', output: matrix }], matrix);
+  assert.equal(lookup('打印原矩阵'), undefined);
+  assert.equal(lookup('打印这个随机矩阵'), undefined);
+  remember([], { ...matrix, formula: '[[1]]' });
+  assert.equal(lookup('打印刚才的 2×2 矩阵'), undefined);
 });
 
 test('拒绝过期、否定、歧义、问法、范围扩大和混合操作，不把生成任务误当历史请求', () => {

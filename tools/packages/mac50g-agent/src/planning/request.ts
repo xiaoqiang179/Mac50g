@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { printCommand, printScope } from '../operation-scope.js';
+import { mayGenerate, printCommand, printScope } from '../operation-scope.js';
 import { canonicalExpression, parseLimit } from '../limit-expression.js';
 import { requestedCurve } from './plot.js';
 import { queryCatalog, type Action } from './catalog.js';
@@ -46,7 +46,7 @@ export function missingActions(original: string, steps: readonly Step[]) {
   return queryCatalog(positive)
     .filter(c => {
       if (c.id === 'matrix') return true;
-      if (c.id === 'RANM') return /生成|创建|\b(?:generate|create|RANM)\b/i.test(positive);
+      if (c.id === 'RANM') return mayGenerate(positive, c.id);
       // 检索允许子串，验收则要求完整的命令或操作词，避免把 determine 认作 DET。
       return c.level === 'L2' && c.keywords.some(term =>
         /^[a-z]/i.test(term) ? words.has(term.toLowerCase()) : positive.includes(term));
@@ -82,7 +82,7 @@ function checkSource(text: string, step: Step) {
       return step.value === one(text, /\[\[[^\n]+?\]\]/g)?.[0] && matrixRows(step.value).length > 0;
     case 'RANM': {
       const dims = one(text, /(?<![\d.−-])(\d+)\s*[×x*]\s*(\d+)(?![.\d])/gi);
-      return /随机.*矩阵|RANM|random matrix/i.test(text) && dims &&
+      return mayGenerate(text, step.action) && dims &&
         Number(dims[1]) === step.rows && Number(dims[2]) === step.cols;
     }
     case 'lim': {

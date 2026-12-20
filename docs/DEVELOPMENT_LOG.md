@@ -9199,3 +9199,9 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 
 - tools/packages/mac50g-agent/test/web.test.ts 通过本机 HTTP 接口核对同一会话的只读查询和单份打印。切换对话后，即使传入伪造检查点、旧答复和原编号也不得复用对象或发键。网页测试的会话日志统一写入临时目录。
 - 四项网页接口测试通过。工具包共 243 项测试和 54 项评测测试通过，17 项隔离 ROM 联调全部通过。接口测试使用模拟模型与宿主，隔离联调使用脚本模型和真实计算器内核。
+
+## 2026-12-20 — 记录 0360 — 阶段 5 区分新样本请求和对已有对象的描述
+
+- object-request.ts、operation-scope.ts 和 planning/request.ts 统一核对显式历史来源、新建意图和随机命令权限。带尺寸的回指先确定对象再核对尺寸，独立来源有歧义时不擅自选择。明确请求新样本时仍支持一次生成与后续运算。
+- 补充 object-request、object-execution、authorization、planning 和 plan-completion 测试，调整 tools/evals/plan.smoke.mjs 的跨轮用例。用“计算一个随机 10x10 矩阵的秩”和“打印这个数组”两句联调，隔离 ROM 中新对象只生成一次，重录字节、100 项纸带、保留的秩及原栈底全部吻合。
+- 工具类型检查及构建通过，工具包测试 244 项、评测测试 54 项、严格定向回放 34 项全部通过。新建与引用的自然语言识别仍受支持的语法和操作限制。

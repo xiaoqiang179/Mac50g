@@ -53,13 +53,22 @@ export function printOnly(intent: string) {
     !/计算|算出|求|生成|录入|输入|画出|\b(?:calculate|compute|create|generate|enter|draw)\b/i.test(clauses[0]);
 }
 
+// 同一句里有创建动词和参数，也可能只是在描述先前的对象。
+export const priorReference = /#\d+|刚才|刚刚|上一?[次轮个]|之前|已有|原来|原始|(?:生成|创建|算出|求出)(?:出来)?的|\b(?:last|existing|previous|original|generated|created)\b/i;
+
 // 有“随机”字样的历史对象并不授权消耗新的随机数。
 export function mayGenerate(intent: string, command: string) {
   return intent.split(/[，,。；;！!\n]/).some(part => {
     if (negative.test(part) || readOnly.test(part) || printing.test(part) && printOnly(intent)) return false;
-    if (/上次|刚才|已有|原来|之前|\b(?:last|existing|previous)\b/i.test(part)) return false;
-    if (/栈顶|stack top/i.test(part) && !/生成|创建|generate|create/i.test(part)) return false;
-    return command === 'RANM' ? /随机.*(?:阵|数组)|\b(?:RANM|random (?:integer )?matrix)\b/i.test(part) :
-      /随机数(?!组)|\b(?:RAND|random number)\b/i.test(part);
+    if (priorReference.test(part)) return false;
+    const named = command === 'RANM' ? /\bRANM\b/i : /\bRAND\b/i;
+    if (named.test(part) && !/读取|查看|显示|栈顶|\b(?:read|show|top)\b/i.test(part)) return true;
+    const create = /生成|创建|产生|新建|\b(?:generate|create|make)\b/i.test(part);
+    // “计算一个随机数的平方”也需要新样本。指示词、读取现值和指定栈层不授予这种权限。
+    const sample = /(?:一个|一份|新的|任意)[^，。]*随机|\b(?:a|one|new)\s+random\b/i.test(part) &&
+      !/读取|查看|显示|栈顶|[这那]一|(?:这|那)个|\b(?:read|show|top|this|that)\b/i.test(part);
+    if (!create && !sample) return false;
+    return command === 'RANM' ? /随机.*(?:阵|数组)|\brandom (?:integer )?matrix\b/i.test(part) :
+      /随机数(?!组)|\brandom number\b/i.test(part);
   });
 }

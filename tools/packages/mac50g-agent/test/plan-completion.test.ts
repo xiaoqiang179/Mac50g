@@ -70,5 +70,6 @@ test('已确认秩值仍不能证明纸带输出，否定的打印要求不算�
 
 test('需要核实的矩阵操作来自原题，命令名子串不增加无关目标', () => {
   assert.deepEqual(missingActions('Determine the rank of the stack top matrix.', []), ['RANK']);
+  assert.deepEqual(missingActions('计算一个随机 10x10 矩阵的秩', []), ['RANM', 'RANK']);
   assert.deepEqual(missingActions('对栈顶随机矩阵先转置，再计算行列式。', []), ['TRN', 'DET']);
 });
