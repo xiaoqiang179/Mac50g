@@ -1,5 +1,6 @@
 import { RPL_PROLOG, RPL_ROM_CONSTANTS } from '@mac50g/shared';
 import { numberKeys } from '../number-entry.js';
+import { matchesPrintedObject } from './paper.js';
 import { check, mainScreen, sameObject, type Calculator, type ObjectRead } from './observe.js';
 import { matrixRows, type Command, type Step } from './request.js';
 
@@ -94,9 +95,7 @@ export async function applyCommand(
     const after = await calc.paper();
     const result = await calc.stack();
     check(sameObject(result, input) && result.depth === input.depth, '打印前后栈不一致');
-    const appended = after.text.slice(before.text.length).trim();
-    check(after.bytes > before.bytes && after.text.startsWith(before.text) &&
-      appended && appended === (input.text ?? input.formula), '未核对到一份对应的新增纸带，不再打印');
+    check(matchesPrintedObject(before, after, input), '未核对到一份对应的新增纸带，不再打印');
     return result;
   }
 
