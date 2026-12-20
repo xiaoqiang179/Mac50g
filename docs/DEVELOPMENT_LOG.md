@@ -9184,3 +9184,8 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - execution.ts 提取共用的工具与预算检查，tool-executor.ts、authorization.ts、operation-scope.ts 将本次操作和目标一同核对，不向模型开放历史对象写入权。checkpoint.ts 和 planning/observe.ts 复核稳定读回。错误、取消和回执不明均不切换路径重试。
 - Agent 181 个测试通过。扩展 tools/evals/plan.smoke.mjs，三条新增隔离 ROM 联调通过。求秩后跨轮打印与原矩阵逐字节一致，纸带全部 100 项吻合，秩和栈底未变。另验证 42 乘 3 再取回 42、保留矩阵求行列式。联调使用脚本模型，未调用云端。
 - 一次只允许一个明确的历史对象操作。不能确认的输入组合要求指定编号或澄清，未放开清栈、写变量、删除和重置。后续继续检查非计划路径及跨轮异常。
+
+## 2026-12-20 — 记录 0357 — 阶段 5 限制单独打印时的改栈和隐式随机生成
+
+- operation-scope.ts 和 authorization.ts 在执行独立打印前限制实际键序及软键功能。直接按键和语义指令的 RAND、RANM 均检查本轮是否要求新的随机对象，避免把读取已有随机对象解释成再次生成。
+- authorization.test.ts 增加跨批次放行、拒绝先换目标、错误软键与随机数权限用例。相关测试 46 项和离线定向回放 34 项均通过。Swift 构建和完整测试通过。仍不能判断任意自定义 RPL 程序的内部副作用。

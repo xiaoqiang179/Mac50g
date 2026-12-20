@@ -45,3 +45,21 @@ export function printCommand(scope?: PrintScope) {
   if (scope === 'top' || scope === 'result') return 'PR1';
   // 具名或回指的对象必须另有本地解析的绑定，不能凭 PR1 的按键获得许可。
 }
+
+// 独立打印请求不能隐含“先改栈再打印”。含计算步骤的请求仍须逐步通过原题与权限检查。
+export function printOnly(intent: string) {
+  const clauses = intent.split(/[，,。；;！!\n]/).map(s => s.trim()).filter(s => s && !exclude.test(s));
+  return clauses.length === 1 && printing.test(clauses[0]) &&
+    !/计算|算出|求|生成|录入|输入|画出|\b(?:calculate|compute|create|generate|enter|draw)\b/i.test(clauses[0]);
+}
+
+// 有“随机”字样的历史对象并不授权消耗新的随机数。
+export function mayGenerate(intent: string, command: string) {
+  return intent.split(/[，,。；;！!\n]/).some(part => {
+    if (negative.test(part) || readOnly.test(part) || printing.test(part) && printOnly(intent)) return false;
+    if (/上次|刚才|已有|原来|之前|\b(?:last|existing|previous)\b/i.test(part)) return false;
+    if (/栈顶|stack top/i.test(part) && !/生成|创建|generate|create/i.test(part)) return false;
+    return command === 'RANM' ? /随机.*(?:阵|数组)|\b(?:RANM|random (?:integer )?matrix)\b/i.test(part) :
+      /随机数(?!组)|\b(?:RAND|random number)\b/i.test(part);
+  });
+}

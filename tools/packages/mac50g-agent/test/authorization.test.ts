@@ -215,3 +215,29 @@ test('打印只授权指定范围一次，拆批输入和语义工具均不能�
   }
   assert.deepEqual(await run([print, press(...keys)], { intent }), { sent: keys, errors: [false, true] })
 })
+
+test('独立打印只允许相符的命令，不能先替换目标，按键和高级工具都受限', async () => {
+  const intent = '请打印栈顶'
+  const keys = entryKeys('PR1')
+  for (const call of [tool('enter_rpn', { value: '{3 3}' }), press('one', 'enter', ...keys),
+    press('apps', 'two', 'three'), press('soft1'), press('enter'), shift(true)]) {
+    assert.deepEqual(await run([call], { intent }), { sent: [], errors: [true] })
+  }
+  assert.deepEqual(await run([press(...keys.slice(0, 2)), press(...keys.slice(2))], { intent }),
+    { sent: keys, errors: [false, false] })
+  assert.deepEqual(await run([press('soft1')], { intent, screen: main.replace('EDIT', 'PR1') }),
+    { sent: ['soft1'], errors: [false] })
+})
+
+test('引用已有随机对象不能隐含授权再次改变随机状态', async () => {
+  for (const command of ['RANM', 'RAND']) {
+    const keys = entryKeys(command)
+    for (const call of [tool('enter_rpn', { value: command }), press(...keys)]) {
+      for (const intent of ['读取栈顶随机矩阵', '计算 3+4', '不要生成随机数或随机矩阵']) {
+        assert.deepEqual(await run([call], { intent }), { sent: [], errors: [true] })
+      }
+      const intent = command === 'RAND' ? '生成一个随机数' : '请生成一个 3×3 随机矩阵，留在栈顶'
+      assert.deepEqual(await run([call], { intent }), { sent: keys, errors: [false] })
+    }
+  }
+})

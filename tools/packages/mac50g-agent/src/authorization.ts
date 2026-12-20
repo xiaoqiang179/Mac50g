@@ -1,7 +1,7 @@
 import { throwIfAborted } from './abort.js';
 import { requireReady } from './key-readback.js';
 import { entryKeys } from './rpn-entry.js';
-import { negative, printCommand, printScope, readOnly } from './operation-scope.js';
+import { mayGenerate, negative, printCommand, printOnly, printScope, readOnly } from './operation-scope.js';
 import { sameObject, type ObjectRead } from './planning/observe.js';
 import { enrichStackResult } from './stack-formula.js';
 import type { MCPToolHandle } from './mcp-client.js';
@@ -108,6 +108,19 @@ async function checkBatch(
   if (held.has('on') || (held.size && batch.includes('on'))) {
     throw new AuthorizationDenied('不允许使用 ON 组合键重置计算器。');
   }
+  const scope = printScope(intent);
+  const requested = printCommand(scope);
+  const single = !binding && printOnly(intent);
+  if (single) {
+    if (!requested) throw new AuthorizationDenied('请先明确要打印的对象和范围。');
+    const paths = [entryKeys(requested)];
+    if (requested === 'PRLCD') paths.push(['apps', 'two', 'three']);
+    const keys = [...history, ...batch];
+    const soft = keys.length === 1 && /^soft[1-6]$/.test(keys[0]);
+    if (!soft && !paths.some(path => keys.every((key, i) => path[i] === key))) {
+      throw new AuthorizationDenied('只允许打印指定内容，不能先换掉目标或执行其他命令。');
+    }
+  }
   let prints = 0;
   let screen: Display | undefined;
   let depth: number | undefined;
@@ -123,10 +136,12 @@ async function checkBatch(
 
   async function checkCommand(command: string) {
     if (command === 'CLEAR' || command === 'CLST' || command === 'DROPN') denyClearStack();
+    if ((command === 'RAND' || command === 'RANM') && !mayGenerate(intent, command)) {
+      throw new AuthorizationDenied('本轮未要求生成新的随机对象。请先核对已有对象。');
+    }
     if (['PR1', 'PRST', 'PRLCD'].includes(command)) {
-      const scope = printScope(intent);
       const allowed = binding ? binding.action === 'PR1' && command === 'PR1' &&
-        (scope === 'object' || scope === 'result') : printCommand(scope) === command;
+        (scope === 'object' || scope === 'result') : requested === command;
       if (!allowed) throw new AuthorizationDenied('未获得打印该内容的明确授权。');
       prints++;
     }
@@ -189,7 +204,11 @@ async function checkBatch(
     }
     if (/CALCULATOR MODES/i.test(lcd.text ?? '') && labels.some(item => item === 'OK') &&
         !/确认(?:当前)?表单|confirm (?:the )?form/i.test(intent)) await checkCommand('MODE');
-    for (const label of new Set(labels)) await checkCommand(label.toUpperCase().replace(/^@|[▶►▸…>]+$/g, ''));
+    for (const label of new Set(labels)) {
+      const command = label.toUpperCase().replace(/^@|[▶►▸…>]+$/g, '');
+      if (single && command !== requested) throw new AuthorizationDenied('软键与获准打印的范围不符。');
+      await checkCommand(command);
+    }
   }
   return prints;
 }
