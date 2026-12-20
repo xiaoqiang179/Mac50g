@@ -120,6 +120,10 @@ test('求秩后跨轮打印同一个数组，核对 100 个原始元素、纸带
       provider: { name: 'unused', complete: async () => assert.fail('不应重提模型请求') },
       openCalculator: async () => client,
     })
+    if (!result.verified) {
+      const lcd = await client.callTool('read_display_text', {})
+      t.diagnostic(result.answer + ' 接收 ' + result.keys.length + ' 键。实际 LCD\n' + lcd.text)
+    }
     assert.equal(result.verified, true, result.answer)
     const keys = edges().slice(start).filter(e => e.down).map(e => e.key)
     assert.deepEqual(keys, result.keys)
@@ -136,6 +140,42 @@ test('求秩后跨轮打印同一个数组，核对 100 个原始元素、纸带
     assert.equal((await client.callTool('get_status', {})).inputLocked, false)
     t.diagnostic('原始对象逐字节相同，纸带 ' + paper.lineCount + ' 行，第二层为原秩 ' + current.text)
   }, '计算一个随机 10x10 矩阵的秩')
+})
+
+test('复合任务补充阶数后只生成一次，求秩并打印原矩阵，最后恢复秩在顶', async t => {
+  const checkpoint = createCheckpoint()
+  const unused = async () => assert.fail('无需模型、手册或猜测历史')
+  const params = { checkpoint, lookupManual: unused, provider: { name: 'unused', complete: unused } }
+  const question = await runAssistant({ ...params, openCalculator: unused,
+    intent: '计算一个随机行列式的 rank 并将此矩阵打印到纸带上' })
+  assert.match(question.answer, /几阶.*方阵/)
+  assert.doesNotMatch(question.answer, /objects/)
+  assert.deepEqual(question.keys, [])
+  await withHost(['seven', 'three', 'enter'], async (client, edges) => {
+    const result = await runAssistant({ ...params, intent: '3 阶', openCalculator: async () => client })
+    assert.equal(result.verified, true, result.answer)
+    const keys = [...entryKeys('{3 3}'), ...entryKeys('RANM'), 'enter', ...entryKeys('RANK'),
+      ...entryKeys('SWAP'), ...entryKeys('PR1'), ...entryKeys('SWAP')]
+    assert.deepEqual(result.keys, keys)
+    assert.deepEqual(edges().filter(e => e.down).map(e => e.key), keys)
+    const [source, computed] = checkpoint.objects()
+    assert.equal(checkpoint.objects().length, 2)
+    assert.equal(computed.sourceId, source.id)
+    const rows = s => [...s.matchAll(/\[([\d -]+)\]/g)].map(m => m[1].trim().split(/ +/).map(BigInt))
+    const original = rows(source.output.formula)
+    assert.equal(original.length, 3)
+    const paper = await client.callTool('read_printer', {})
+    assert.deepEqual(rows(paper.text), original)
+    assert.equal(paper.lineCount, 3)
+    assert.equal(computed.output.text, String(rank(original)))
+    for (const [index, item] of [computed, source].entries()) {
+      const stack = await client.callTool('read_stack', { level: index + 1 })
+      assert.equal(stack.nibblesBase64, item.output.nibblesBase64)
+    }
+    assert.equal((await client.callTool('read_stack', { level: 3 })).text, '73')
+    assert.equal((await client.callTool('get_status', {})).inputLocked, false)
+    t.diagnostic(result.answer)
+  })
 })
 
 test('普通按键计算的结果可原位续算，也可按编号恢复此前的整数', async t => {

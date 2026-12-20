@@ -1,5 +1,5 @@
 import { resumeMatrix } from './resume.js';
-import { resolveObjectRequest } from './object-request.js';
+import { resolveTurn } from './object-plan.js';
 import { createTutor } from './tutor.js';
 import { localAnswer, recap } from './recap.js';
 import { clearStack, requestsClear, type ConfirmClear } from './clear-stack.js';
@@ -10,7 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { abortable, bindTimeoutSignal, isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from './abort.js';
-import { runAgent, type AgentParams, type AgentResult } from './agent.js';
+import { runResolvedAgent, type AgentParams, type AgentResult } from './agent.js';
 import { CalculatorSession } from './calculator-session.js';
 import { boundTranscript, routeUserContent, transcriptMessages } from './history.js';
 import { DEFAULT_MAX_ITERATIONS, DEFAULT_TIMEOUT_MS, lockTtlMs } from './limits.js';
@@ -148,6 +148,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
   let calculator: AgentParams["mcp"] | undefined;
   try {
     throwIfAborted(signal);
+    const question = params.checkpoint?.takeSizeQuestion();
     const tutor = params.tutor ?? assistantTutor();
     if (tutor.accepts(params.intent)) {
       const result = await tutor.run({ ...params, signal });
@@ -176,16 +177,16 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       finish('ok', { route: 'resume', result });
       return result;
     }
-    const reference = resolveObjectRequest(params.intent, params.checkpoint?.objects);
-    if (reference && 'answer' in reference) {
-      const result = localAnswer(reference.answer);
+    const turn = resolveTurn(params.intent, params.checkpoint, question);
+    if ('answer' in turn) {
+      const result = localAnswer(turn.answer);
       finish('ok', { route: 'objects', result });
       return result;
     }
     const history = boundTranscript(params.history);
     const messages = [{ role: 'user' as const, content: routeUserContent(params.intent, history) }];
     const clear = requestsClear(params.intent);
-    const { decision } = clear || reference ? { decision: 'calculator' } : await requestModel(params, { phase: 'route' }, {
+    const { decision } = clear || turn.plan ? { decision: 'calculator' } : await requestModel(params, { phase: 'route' }, {
       system: ROUTE_PROMPT, messages, tools: [], thinking: false, signal,
     });
     if (decision === 'calculator') {
@@ -201,8 +202,9 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
         finish('ok', { route: 'clear', result });
         return result;
       }
-      const result = await runAgent({
+      const result = await runResolvedAgent({
         ...params,
+        intent: turn.intent,
         mcp: session.tools,
         signal,
         history,
@@ -216,7 +218,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
           ?? ((query, lookupSignal) => searchManual(
             query, params.options?.skillsDir, true, lookupSignal ?? signal,
           )),
-      });
+      }, turn.plan);
       finish('ok', { route: 'calculator', result });
       return result;
     }

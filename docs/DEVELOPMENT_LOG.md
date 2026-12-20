@@ -9215,3 +9215,10 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 
 - 真实请求“计算一个随机行列式的 rank 并将此矩阵打印到纸带上”在创建前被当作已有对象查询，上一版只验证了先生成、下一轮再打印。operation-scope.ts 分开识别生成子句和打印宾语，拒绝同句多个打印目标。object-request.ts 可识别“此”“该”和纸带去向。
 - operation-scope.test.ts、object-request.test.ts 增加有无逗号、否定、打印范围和同义表述回归。相关 48 项测试通过。本步只修授权与已有对象表述，仍需接入同轮对象来源和缺参澄清。
+
+## 2026-12-20 — 记录 0363 — 阶段 5 同一请求绑定原始输入、计算结果和打印目标
+
+- 新增 object-plan.ts，assistant.ts 与 agent.ts 共享解析结果。输入可来自本次新建、原文、指定栈顶或会话记录。checkpoint.ts 只在当前会话等待下一条尺寸回复。取消、新任务、切换对话均不会带走原授权。object-request.ts 与 operation-scope.ts 补充秩、行列式和原值的表述。
+- object-execution.ts、authorization.ts 逐步绑定原值重录、计算、交换和打印，共用一次输入锁和打印计数。需打印输入时先保留它，计算后核对两层再交换并打印，最后恢复结果在顶。输出与纸带分别核实，失败不切换路径、不重发。一个计划目前限一次计算和一份打印。
+- 新增 object-plan.test.ts、object-workflow.test.ts，补充 object-execution.test.ts 和 web.test.ts。工具包 252 项、评测 54 项、严格回放 34 项通过。类型检查、构建及网页会话回归通过。tools/evals/plan.smoke.mjs 新增缺阶数再补参的真实 ROM 场景，验证3×3 方阵的九项纸带、独立求秩、原始字节和实际键序。
+- 18 项联调初跑 17 项通过。独立打印已离栈对象的前置重录被误拒，增加专门的重录绑定和整数回归后，10×10 重测通过。另一次独立重测遇到瞬时忙碌提前停止，后续单独处理。

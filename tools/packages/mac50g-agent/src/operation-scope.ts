@@ -30,7 +30,7 @@ function targets(part: string): PrintScope[] {
   if (/整个?栈|全栈|全部|所有|\b(?:whole stack|entire stack|PRST)\b/i.test(part)) scopes.push('stack');
   if (/屏幕|画面|图像?|显示屏|\b(?:screen|display|plot|PRLCD)\b/i.test(part)) scopes.push('screen');
   if (/结果|答案|得数|\b(?:result|answer)\b/i.test(part) && !scopes.includes('top')) scopes.push('result');
-  const object = /#\d+|矩阵|数组|向量|数值|个数|整数|字符串|列表|公式|对象|表达式|它|秩|行列式|\b(?:it|matrix|array|vector|object|number|scalar|expression|formula|string|list|rank|determinant)\b/i;
+  const object = /#\d+|矩阵|方阵|数组|向量|数值|个数|整数|原数|原值|字符串|列表|公式|对象|表达式|它|秩|行列式|\b(?:it|matrix|array|vector|object|number|scalar|expression|formula|string|list|rank|determinant)\b/i;
   if (object.test(part) && (!scopes.length || /和|与|及|还有|、|以及|\band\b/i.test(part))) {
     scopes.push('object');
   }

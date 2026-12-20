@@ -18,6 +18,8 @@ async function fixture(fault = '') {
   let paperReads = 0;
   let reads = 0;
   let top = { objectType: 'integer', text: '42', nibblesBase64: 'AQ==' };
+  const source = top;
+  let below: typeof top | undefined;
   const host: MCPToolHandle = {
     close: async () => {},
     listTools: async () => ['read_stack', 'read_display_text', 'read_printer', 'get_status', 'press_keys']
@@ -27,13 +29,13 @@ async function fixture(fault = '') {
         case 'lock_input': held = true; return { token: 'session' };
         case 'unlock_input': held = false; return { ok: true };
         case 'cancel': return { ok: true };
-        case 'get_status': return { cpuIdle: true, keyboardPending: false, stackDepth: 1 };
+        case 'get_status': return { cpuIdle: true, keyboardPending: false, stackDepth: below ? 2 : 1 };
         case 'read_display_text': return { available: true,
           text: "RAD DEC R= 'X'\n{HOME}\n1: 42\nF1: EDIT | F2: VIEW | F5: PURGE | F6: CLEAR" };
         case 'read_stack': {
           reads++;
           if (fault === 'swap' && paperReads >= 2) top = { ...top, nibblesBase64: 'Ag==' };
-          return { available: true, depth: 1, ...top };
+          return { available: true, depth: below ? 2 : 1, ...(args.level === 2 ? below : top) };
         }
         case 'read_printer':
           paperReads++;
@@ -42,6 +44,12 @@ async function fixture(fault = '') {
           assert.equal(held, true);
           assert.equal(args.token, 'session');
           writes.push(args.keys as string[]);
+          if (fault === 'restore' && !below) {
+            assert.deepEqual(args.keys, ['four', 'two', 'enter']);
+            below = top;
+            top = source;
+            return { accepted: args.keys };
+          }
           assert.deepEqual(args.keys, entryKeys('PR1'));
           paper = fault === 'wrong' ? '24' : '42';
           if (fault === 'lost') throw new Error('模拟回包丢失');
@@ -72,6 +80,15 @@ test('会话标量可只读查回，打印仅提交一次 PR1，忽略客户端�
   const result = await h.request('现在只把这个结果打印一份，别印整个栈。');
   assert.ok(result.verified, result.answer);
   assert.deepEqual(h.writes, [entryKeys('PR1')]);
+  assert.equal(h.held(), false);
+});
+
+test('已离栈对象先按原值重录，核实两层后才获得单份打印权限', async () => {
+  const h = await fixture('restore');
+  h.replace();
+  const result = await h.request('打印对象 #1');
+  assert.ok(result.verified, result.answer);
+  assert.deepEqual(h.writes, [['four', 'two', 'enter'], entryKeys('PR1')]);
   assert.equal(h.held(), false);
 });
 

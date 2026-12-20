@@ -1,6 +1,6 @@
 import { compactMessages, forModel, progressGuard } from './context.js'
 import { localAnswer, recap } from './recap.js'
-import { resolveObjectRequest } from './object-request.js'
+import { resolveTurn, type ObjectPlan } from './object-plan.js'
 import { runObjectRequest } from './object-execution.js'
 import { createCheckpoint, type Checkpoint } from './checkpoint.js'
 import { status, type Language } from './language.js'
@@ -89,10 +89,16 @@ export function readDisplayContent(result: unknown): ContentPart[] {
 
 // 对外只暴露一次任务。停止时保留本轮的按键记录。
 export async function runAgent(params: AgentParams): Promise<AgentResult> {
+  const question = params.checkpoint?.takeSizeQuestion();
   const review = recap(params.intent, params.checkpoint);
   if (review) return review;
-  const reference = resolveObjectRequest(params.intent, params.checkpoint?.objects);
-  if (reference && 'answer' in reference) return localAnswer(reference.answer);
+  const turn = resolveTurn(params.intent, params.checkpoint, question);
+  if ('answer' in turn) return localAnswer(turn.answer);
+  return runResolvedAgent({ ...params, intent: turn.intent }, turn.plan);
+}
+
+// 只有本地入口调用。持锁后直接执行本轮已解析的计划，不能再消费一次待补的参数。
+export async function runResolvedAgent(params: AgentParams, reference?: ObjectPlan): Promise<AgentResult> {
   const progress = { keys: [] as string[] };
   try {
     const checkpoint = params.checkpoint ?? createCheckpoint();

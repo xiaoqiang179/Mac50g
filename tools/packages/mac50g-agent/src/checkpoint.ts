@@ -90,6 +90,8 @@ function canUseMatrix(task: Task, requested: string[]) {
 export function createCheckpoint() {
   let task = newTask('')
   const memory = createObjectMemory()
+  // 只供下一条回复补全本地已经识别的尺寸。导出检查点和客户端历史都不携带这份请求。
+  let sizeQuestion: string | undefined
   const handles = new WeakMap<MCPToolHandle, MCPToolHandle>()
 
   function wrap(mcp: MCPToolHandle): MCPToolHandle {
@@ -182,6 +184,12 @@ export function createCheckpoint() {
 
   return {
     wrap, resume,
+    askSize(intent: string) { sizeQuestion = intent },
+    takeSizeQuestion() {
+      const question = sizeQuestion
+      sizeQuestion = undefined
+      return question
+    },
     objects: memory.entries,
     matchesTop(expected: ObjectRead) {
       return task.idle && !task.obscured && !task.lost && task.samples >= 2 &&
@@ -189,7 +197,7 @@ export function createCheckpoint() {
         sameObject(task.top, expected)
     },
     stageOutputs(outputs: ObjectOutput[]) { task.outputs = structuredClone(outputs) },
-    begin(intent: string) { task = newTask(intent) },
+    begin(intent: string) { sizeQuestion = undefined; task = newTask(intent) },
     hasContinuation() { return !!task.continuation },
     takeContinuation() {
       const saved = task.continuation

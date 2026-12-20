@@ -3,17 +3,19 @@ import { isAbortError, throwIfAborted } from './abort.js';
 import type { Checkpoint } from './checkpoint.js';
 import { createDeviceRunner } from './execution.js';
 import { numberKeys } from './number-entry.js';
-import type { ObjectRequest } from './object-request.js';
-import { applyCommand } from './planning/matrix.js';
+import type { ObjectBinding } from './authorization.js';
+import type { ObjectPlan } from './object-plan.js';
+import type { ObjectOutput } from './object-memory.js';
+import { applyCommand, createMatrix } from './planning/matrix.js';
 import { calculator, check, mainScreen, sameObject, type Calculator, type ObjectRead } from './planning/observe.js';
 import { matrixRows } from './planning/request.js';
 import { ensureObject } from './planning/restore-object.js';
 import { observeTool } from './run-steps.js';
 import { readBack } from './verify.js';
 
-function validate(request: ObjectRequest) {
-  const { action, target: { output }, operand } = request;
-  if (action === 'recall' || action === 'PR1') return;
+function validate(request: ObjectPlan, output: ObjectRead) {
+  const { calculation: action, operand } = request;
+  if (!action) return;
   if (action === 'RANK' || action === 'DET' || action === 'TRN') {
     check(output.objectType === 'matrix', '该命令需要矩阵');
     const rows = matrixRows(output.formula ?? output.text ?? '');
@@ -28,10 +30,11 @@ function validate(request: ObjectRequest) {
   }
 }
 
-async function apply(calc: Calculator, request: ObjectRequest, input: ObjectRead) {
-  const { action, preserve, operand } = request;
-  if (action === 'recall') return input;
-  if (action === 'RANK' || action === 'TRN' || action === 'DET' || action === 'PR1') {
+async function apply(calc: Calculator, request: ObjectPlan, input: ObjectRead) {
+  const { calculation: action, operand } = request;
+  const preserve = !!request.preserve || request.print === 'input';
+  if (!action) return input;
+  if (action === 'RANK' || action === 'TRN' || action === 'DET') {
     return applyCommand(calc, { action, source: 'previous' }, input, preserve);
   }
 
@@ -54,59 +57,130 @@ async function apply(calc: Calculator, request: ObjectRequest, input: ObjectRead
   return result;
 }
 
-// 只有解析出唯一目标和单一动作时才能进入。没有向模型开放的重录或授权工具。
+// 只在两层均核实后交换。打印原输入时，派生值暂居第二层，打印后再恢复结果在顶。
+async function swap(calc: Calculator, binding: ObjectBinding, top: ObjectRead, below: ObjectRead) {
+  async function pair(first: ObjectRead, second: ObjectRead) {
+    const a = await calc.stack();
+    const b = await calc.stack(2);
+    check(a.depth === top.depth && b.depth === top.depth && sameObject(a, first) && sameObject(b, second),
+      '两层对象的顺序或内容已变化，停止执行');
+    return a;
+  }
+  await pair(top, below);
+  binding.current = { action: 'SWAP', output: top };
+  mainScreen(await calc.rpn('SWAP'));
+  return pair(below, top);
+}
+
+async function acquire(calc: Calculator, request: ObjectPlan, depth: number) {
+  const input = request.input;
+  if ('id' in input) return ensureObject(calc, input.output, request.inPlace);
+  if (input.action !== 'stack') return createMatrix(calc, input, depth);
+  const current = await calc.stack();
+  check(current.depth === depth, '未确认当前栈顶');
+  check(current.objectType === 'matrix', '当前栈顶不是所需的矩阵');
+  return current;
+}
+
+// 所有步骤共享同一输入锁、预算与单次打印计数。只有本地执行器可以在核对后绑定下一步。
 export async function runObjectRequest(
-  params: AgentParams & { checkpoint: Checkpoint }, request: ObjectRequest, keys: string[],
+  params: AgentParams & { checkpoint: Checkpoint }, request: ObjectPlan, keys: string[],
 ): Promise<AgentResult> {
   const { checkpoint, signal, mcp, log, onEvent } = params;
-  const { action, target } = request;
+  const { calculation, input: source, print } = request;
+  const saved = 'id' in source ? source : undefined;
+  const actions = [...(saved ? [] : [source.action]), ...(calculation ? [calculation] : []), ...(print ? ['PR1'] : [])];
+  if (!actions.length) actions.push('recall');
   let toolCallCount = 0;
-  const record = { action, objectId: target.id, source: target.action };
-  log?.write('object_request', record);
+  let computed: string | undefined;
+  let printed = false;
+  const title = (saved ? '对象 #' + saved.id + ' · ' : '') + actions.join(' → ');
+  log?.write('object_request', { actions, objectId: saved?.id, source: source.action, print });
   try {
     throwIfAborted(signal);
-    validate(request);
+    if (saved) validate(request, saved.output);
     const host = await mcp.listTools(signal);
-    const { run, executor } = createDeviceRunner(params, host, keys, { action, output: target.output });
+    const binding: ObjectBinding = {};
+    const { run, executor } = createDeviceRunner(params, host, keys, binding);
     const required = ['get_status', 'read_stack', 'read_display_text', 'press_keys'];
-    if (action === 'PR1') required.push('read_printer');
+    if (print) required.push('read_printer');
     check(required.every(name => executor.tools.some(t => t.name === name)), '宿主缺少本次操作需要的工具');
     const calc = calculator(async (name, args = {}) => {
       const id = 'object-' + ++toolCallCount;
       return observeTool(params, { phase: 'agent' }, { name, args, id },
         () => run({ name, arguments: args, id }));
     });
-    checkpoint.setPlan([action], 0);
-    const { display } = await calc.observe();
-    const header = mainScreen(display, action !== 'recall' && action !== 'PR1');
+    checkpoint.setPlan(actions, 0);
+    const { display, status } = await calc.observe();
+    const header = mainScreen(display, !!calculation || !saved);
     check(header.mode === 'RPN', '需要 RPN 主栈');
-    if (action === 'PR1') await calc.paper();
-    const input = await ensureObject(calc, target.output, request.inPlace);
-    const restored = keys.length > 0;
-    const output = await apply(calc, request, input);
+    check(status.stackDepthValid !== false && status.stackDepth !== undefined, '未确认初始栈深度');
+    if (print) await calc.paper();
+    // 离栈重录先绑定已核实的原值。此阶段不能打印或计算，直到两层身份复核通过。
+    if (saved) binding.current = { action: 'recall', output: saved.output };
+    const input = await acquire(calc, request, status.stackDepth);
+    const restored = saved && keys.length > 0;
+    if (!saved) validate(request, input);
+    const outputs: ObjectOutput[] = [];
+    if (!saved) {
+      outputs.push({ action: source.action, output: input });
+      checkpoint.setPlan(actions, 1);
+    }
+    let output = input;
+    if (calculation) {
+      binding.current = { action: calculation, output: input };
+      output = await apply(calc, request, input);
+      computed = output.formula ?? output.text;
+      outputs.push({ action: calculation, output, sourceId: saved?.id, fromPrevious: !saved });
+      checkpoint.setPlan(actions, actions.length - Number(!!print));
+    } else if (saved) {
+      outputs.push({ action: print ? 'PR1' : 'recall', output, sourceId: saved.id });
+    }
+    if (print) {
+      const original = calculation && print === 'input';
+      const target = original ? await swap(calc, binding, output, input) : output;
+      binding.current = { action: 'PR1', output: target };
+      await applyCommand(calc, { action: 'PR1', source: 'previous' }, target, false);
+      printed = true;
+      if (original) await swap(calc, binding, target, output);
+    }
+    binding.current = undefined;
     const evidence = await readBack(mcp, params.options?.settleMs ?? 400, onEvent, signal);
     check(!evidence.pending && !evidence.readbackError && evidence.environment?.host.stackDepth === output.depth &&
       checkpoint.matchesTop(output), '最终稳定读回与本次操作不符，请核对现场，勿重发');
     const value = output.formula ?? output.text;
     check(value, '无法确认对象内容');
-    checkpoint.setPlan([action], 1);
-    checkpoint.stageOutputs([{ action, output, sourceId: target.id }]);
+    checkpoint.setPlan(actions, actions.length);
+    checkpoint.stageOutputs(outputs);
     const english = params.language === 'en';
-    const source = (english ? 'Object #' : '对象 #') + target.id +
-      (restored ? (english ? ' restored by value' : ' 已按原值重录') : (english ? ' matched the stack top' : ' 与栈顶一致'));
-    const detail = action === 'PR1' ? (english ? 'Verified one printed copy.' : '已核对纸带新增一份。') :
-      (english ? 'Readback' : '计算器读回') + ' **' + value + '**';
-    const answer = source + ' · ' + action + '\n\n' + detail;
+    const reason = saved ? (english ? 'Object #' : '对象 #') + saved.id +
+      (restored ? (english ? ' restored by value' : ' 已按原值重录') : (english ? ' matched the stack top' : ' 与栈顶一致'))
+      : actions.join(' → ');
+    const lines = [saved ? reason + ' · ' + actions.join(' → ') : reason];
+    if (!print || calculation) {
+      const label = calculation === 'RANK' ? (english ? 'Rank' : '矩阵的秩为') :
+        calculation === 'DET' ? (english ? 'Determinant' : '行列式的值为') : (english ? 'Readback' : '计算器读回');
+      lines.push(label + ' **' + value + '**');
+    }
+    if (print) {
+      const label = print === 'result' ? '计算结果' : input.objectType === 'matrix' ? '原矩阵' : '原对象';
+      lines.push(english ? 'Verified one printed copy of the ' + print + '.' : '已核对纸带新增一份' + label + '。');
+      if (calculation && print === 'input') {
+        lines.push(english ? 'The result is on top, with the input at level 2.' : '计算结果在栈顶，' + label + '保留在第 2 层。');
+      }
+    }
+    const answer = lines.join('\n\n');
     const report = { ...evidence, answer, status: 'verified' as const, verified: true, mismatch: false,
-      readBack: true, reason: source };
+      readBack: true, reason };
     onEvent?.({ type: 'evidence', ...report });
     log?.write('evidence', report);
     return { ...report, keys, toolCallCount };
   } catch (error) {
     if (signal?.aborted || isAbortError(error)) throw error;
     const reason = error instanceof Error ? error.message : '对象操作未完成';
-    const answer = '对象 #' + target.id + ' · ' + action + ' 未核实。' + reason +
-      (keys.length ? '。请核对现场，未自动重发。' : '');
+    const detail = (computed ? '计算器已读回 ' + computed + '。' : '') +
+      (printed ? '已核实一份纸带。' : print ? '打印未核实。' : '');
+    const answer = title + ' 未完成。' + detail + reason + (keys.length ? '。请核对现场，未自动重发。' : '');
     const report = { answer, status: 'failed' as const, verified: false, mismatch: false, readBack: false, reason };
     log?.write('evidence', report);
     onEvent?.({ type: 'evidence', ...report });

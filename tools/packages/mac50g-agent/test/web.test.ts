@@ -158,6 +158,11 @@ test("网页跨轮按对话隔离对象，不从请求正文或旧历史恢复�
   try {
     assert.equal((await run("a", "只读当前栈顶")).verified, true);
     assert.match((await run("a", "/objects")).answer, /42/);
+    // 同一对话里已有结果也不能代替本轮要创建的对象。补充错误尺寸后允许取消。
+    assert.match((await run("a", "计算一个随机行列式的 rank 并将此矩阵打印到纸带上")).answer, /几阶/);
+    assert.match((await run("a", "3×4")).answer, /方阵/);
+    assert.match((await run("a", "取消")).answer, /已取消/);
+    assert.deepEqual({ models, locks, prints }, { models: 2, locks: 1, prints: 0 });
     assert.equal((await run("a", "打印这个结果")).verified, true);
     assert.match((await run("b", "打印这个结果")).answer, /找不到/);
     assert.match((await run("a", "打印 #1")).answer, /找不到/);

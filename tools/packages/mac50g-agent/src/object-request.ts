@@ -33,8 +33,8 @@ const reference = new RegExp([
     /(?:matrix|array|vector|expression|formula|string|list|number|scalar|object|result|answer)\b/.source,
 ].join('|'), 'gi');
 const compute = [
-  [/^(?:(?:计算|求|算|计算一下)?@(?:的)?秩|@(?:求|计算)秩|(?:rank(?:of)?)@)$/i, 'RANK'],
-  [/^(?:(?:计算|求|算)?@(?:的)?行列式|@(?:求|计算)行列式|(?:det(?:erminant)?(?:of)?)@)$/i, 'DET'],
+  [/^(?:(?:计算|求|算|计算一下)?@(?:的)?(?:秩|rank)|@(?:求|计算)(?:秩|rank)|(?:rank(?:of)?)@)$/i, 'RANK'],
+  [/^(?:(?:计算|求|算)?@(?:的)?(?:行列式|det)|@(?:求|计算)(?:行列式|det)|(?:det(?:erminant)?(?:of)?)@)$/i, 'DET'],
   [/^(?:(?:计算|求|算)?@(?:的)?转置|@(?:做|求|进行)转置|(?:转置|trn|transpose)@)$/i, 'TRN'],
   [/^(?:@(?:的)?平方|square@)$/i, 'square'],
   [/^@(?:再)?(?:加上?|plus|\+)(-?\d{1,100})$/i, 'add'],
