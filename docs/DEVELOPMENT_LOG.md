@@ -9194,3 +9194,8 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 
 - object-memory.ts、object-request.ts、object-execution.ts 用编号关联上一步或此前任务的实际输入，沿来源查找原对象。来源过期时拒绝替代。planning/index.ts、planning/matrix.ts 和 execution.ts 也会核对并记下原题明确引用且将被消耗的已有栈对象。
 - object-request.test.ts、object-execution.test.ts 增加跨轮来源过期、转置原始栈对象、指定上一轮及原始字节隔离测试。相关对象与计划测试共 36 项通过。来源编号只在当前会话有效。
+
+## 2026-12-20 — 记录 0359 — 阶段 5 验证网页会话的对象和权限隔离
+
+- tools/packages/mac50g-agent/test/web.test.ts 通过本机 HTTP 接口核对同一会话的只读查询和单份打印。切换对话后，即使传入伪造检查点、旧答复和原编号也不得复用对象或发键。网页测试的会话日志统一写入临时目录。
+- 四项网页接口测试通过。工具包共 243 项测试和 54 项评测测试通过，17 项隔离 ROM 联调全部通过。接口测试使用模拟模型与宿主，隔离联调使用脚本模型和真实计算器内核。
