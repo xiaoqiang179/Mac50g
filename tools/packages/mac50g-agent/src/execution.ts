@@ -96,6 +96,8 @@ export function createExecution(
       return { ...verdict, verified: false, status: 'readback' as const, reason, answer: programAnswer + '\n\n' + reason };
     }
     const status = claim.verified ? 'verified' as const : 'readback' as const;
+    if (claim.verified) checkpoint?.stageOutputs(plan.completed.flatMap(({ step, output }) =>
+      output ? [{ action: step.action, output }] : []));
     return { ...verdict, ...claim, status, answer: programAnswer };
   }
 

@@ -1,6 +1,8 @@
 import { isAbortError, throwIfAborted } from './abort.js'
 import type { MCPToolHandle } from './mcp-client.js'
 import type { MatrixContinuation } from './planning/index.js'
+import { sameObject, type ObjectRead } from './planning/observe.js'
+import { createObjectMemory, type ObjectOutput } from './object-memory.js'
 import { matrixRows } from './planning/request.js'
 import { entryKeys } from './rpn-entry.js'
 import { enrichStackResult } from './stack-formula.js'
@@ -31,6 +33,7 @@ function newTask(intent: string) {
     intent, steps: [] as string[], completed: 0, writes: [] as Write[], observation: {} as Observation,
     // 单次续算凭据仅在本地内存中持有，不放入复盘、模型上下文或日志。
     continuation: undefined as MatrixContinuation | undefined,
+    top: undefined as ObjectRead | undefined, outputs: [] as ObjectOutput[], saved: false,
     idle: false, obscured: false, busy: false, lost: undefined as Write | undefined,
     before: {} as Observation, samples: 0,
   }
@@ -50,9 +53,11 @@ function observe(task: Task, name: string, args: Record<string, unknown>, result
     task.obscured = Number(data.mainRegionUnrecognizedRatio) >= 0.5 ||
       /^\[未识别\]$/.test(current.displayText?.trim() ?? '')
   } else if (name === 'read_stack' && args.level === 1) {
-    const object = enrichStackResult(result) as { text?: string; formula?: string }
+    const object = enrichStackResult(result) as ObjectRead
     const value = data.available ? object.formula ?? object.text : undefined
-    task.samples = value && value === current.stack ? task.samples + 1 : 1
+    task.samples = value && task.top && task.top.depth === object.depth && sameObject(task.top, object)
+      ? task.samples + 1 : 1
+    task.top = object
     current.stack = value
   } else if (name === 'read_printer') {
     current.printer = data.available && typeof data.text === 'string' ? data.text.slice(-2048) : undefined
@@ -84,6 +89,7 @@ function canUseMatrix(task: Task, requested: string[]) {
 // 每个计算器会话各持有一个实例，不持久化或还原机器。这里仅复核现场，续算由执行器处理。
 export function createCheckpoint() {
   let task = newTask('')
+  const memory = createObjectMemory()
   const handles = new WeakMap<MCPToolHandle, MCPToolHandle>()
 
   function wrap(mcp: MCPToolHandle): MCPToolHandle {
@@ -109,6 +115,7 @@ export function createCheckpoint() {
         active.before = active.observation
         active.observation = {}
         active.samples = 0
+        active.top = undefined
         active.idle = false
         active.busy = true
         try {
@@ -175,6 +182,8 @@ export function createCheckpoint() {
 
   return {
     wrap, resume,
+    objects: memory.entries,
+    stageOutputs(outputs: ObjectOutput[]) { task.outputs = structuredClone(outputs) },
     begin(intent: string) { task = newTask(intent) },
     hasContinuation() { return !!task.continuation },
     takeContinuation() {
@@ -192,6 +201,11 @@ export function createCheckpoint() {
       if (!verified || task.lost) return
       const last = task.writes.at(-1)
       if (last?.state === 'executed') last.state = 'verified'
+      if (!task.saved && task.idle && !task.obscured && task.samples >= 2 && task.top &&
+          task.top.depth === task.observation.depth && task.completed === task.steps.length) {
+        memory.remember(task.outputs, task.top)
+        task.saved = true
+      }
     },
     snapshot() {
       const { intent, steps, completed, writes, observation } = task

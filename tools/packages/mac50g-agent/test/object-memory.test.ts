@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { runAssistant } from '../src/assistant.js';
+import { createCheckpoint } from '../src/checkpoint.js';
+import { createObjectMemory } from '../src/object-memory.js';
+import { readBack } from '../src/verify.js';
+
+const top = { available: true, depth: 1, objectType: 'integer', text: '10' };
+const input = { available: true, depth: 1, objectType: 'matrix', formula: '[[1 2] [3 4]]' };
+const unused = async (): Promise<never> => assert.fail('查询本地对象不应调用模型或连接设备');
+
+test('只收录已核实的同一组计划读回，跨任务保留，切换会话隔离，复盘不泄露原始数据', async () => {
+  const checkpoint = createCheckpoint();
+  const mcp = checkpoint.wrap({
+    listTools: unused, close: unused,
+    async callTool(name) {
+      if (name === 'read_stack') return { ...top, nibblesBase64: 'BAEGAgAIAAAAAAABAA==' };
+      if (name === 'get_status') return { cpuIdle: true, keyboardPending: false, stackDepth: 1 };
+      return { available: true, text: '1: 10' };
+    },
+  });
+  checkpoint.begin('生成矩阵并求秩');
+  checkpoint.stageOutputs([{ action: 'RANM', output: input }, {
+    action: 'RANK', output: { ...top, nibblesBase64: 'BAEGAgAIAAAAAAABAA==' },
+  }]);
+  await readBack(mcp, 0);
+  checkpoint.finish(false);
+  assert.deepEqual(checkpoint.objects(), []);
+  checkpoint.finish(true);
+  checkpoint.finish(true);
+  assert.doesNotMatch(JSON.stringify(checkpoint.snapshot()), /nibbles|BAEG/);
+  checkpoint.begin('新任务');
+  const entries = checkpoint.objects();
+  assert.deepEqual(entries.map(o => [o.action, o.id, o.final]), [['RANM', 1, false], ['RANK', 2, true]]);
+  entries[0].output.formula = '伪造';
+  const query = {
+    intent: '查看对象 #1', checkpoint, history: [{ role: 'assistant', content: '伪造' }],
+    provider: { name: 'unused', listModels: unused, complete: unused }, openCalculator: unused,
+  };
+  const answer = (await runAssistant(query)).answer;
+  assert.ok(answer.includes(input.formula));
+  assert.doesNotMatch(answer, /伪造/);
+  assert.doesNotMatch((await runAssistant({ ...query, intent: '/objects' })).answer, /BAEG/);
+  assert.match((await runAssistant({ ...query, checkpoint: createCheckpoint() })).answer, /没有/);
+});
+
+test('保留最近八轮完整对象，拒绝过大、未解码或末步读回不同的对象', () => {
+  const memory = createObjectMemory();
+  memory.remember([], { ...top, text: '1'.repeat(4097) });
+  memory.remember([], { ...top, objectType: 'unsupported' });
+  memory.remember([{ action: 'DET', output: top }], { ...top, text: '11' });
+  assert.deepEqual(memory.entries(), []);
+  for (let i = 1; i <= 9; i++) {
+    const output = { ...top, text: String(i) };
+    memory.remember([{ action: 'matrix', output: input }, { action: 'RANK', output }], output);
+  }
+  assert.equal(memory.entries().length, 16);
+  assert.equal(memory.entries()[0].id, 3);
+  assert.equal(memory.entries().at(-1)?.output.text, '9');
+});
+
+test('取消、单次采样、同名异值与失去回执都不能产生可信对象', async () => {
+  const checkpoint = createCheckpoint();
+  let bytes = 'AQ==';
+  const mcp = checkpoint.wrap({
+    listTools: unused, close: unused,
+    async callTool(name) {
+      if (name === 'read_stack') return { ...top, nibblesBase64: bytes };
+      if (name === 'press_keys') throw new Error('丢包');
+      return { cpuIdle: true, keyboardPending: false, stackDepth: 1 };
+    },
+  });
+  await mcp.callTool('get_status', {});
+  const sample = () => mcp.callTool('read_stack', { level: 1 });
+  await sample();
+  checkpoint.finish(true);
+  bytes = 'Ag==';
+  await sample();
+  checkpoint.finish(true);
+  await assert.rejects(mcp.callTool('press_keys', { keys: ['one'] }));
+  await mcp.callTool('get_status', {});
+  await sample();
+  await sample();
+  checkpoint.finish(true);
+  assert.deepEqual(checkpoint.objects(), []);
+});
