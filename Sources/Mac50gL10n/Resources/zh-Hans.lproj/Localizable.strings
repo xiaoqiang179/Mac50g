@@ -27,7 +27,6 @@
 "menu.stop" = "停止 AI 任务";
 "menu.show" = "显示%@";
 "menu.hide" = "隐藏%@";
-"menu.toggle" = "显示或隐藏%1$@（%2$@）";
 "menu.dock" = "停靠";
 "menu.dockHint" = "将%@停靠在计算器窗口中";
 "menu.detach" = "在独立窗口中打开";

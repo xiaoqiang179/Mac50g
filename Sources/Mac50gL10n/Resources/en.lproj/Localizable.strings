@@ -27,7 +27,6 @@
 "menu.stop" = "Stop AI Task";
 "menu.show" = "Show %@";
 "menu.hide" = "Hide %@";
-"menu.toggle" = "Show or Hide %1$@ (%2$@)";
 "menu.dock" = "Dock";
 "menu.dockHint" = "Dock %@ in Calculator Window";
 "menu.detach" = "Open in Separate Window";

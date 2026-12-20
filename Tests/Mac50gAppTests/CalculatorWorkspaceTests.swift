@@ -94,6 +94,39 @@ struct CalculatorWorkspaceTests {
         #expect(!actions.isHidden)
     }
 
+    @Test func printerControlsStayBelowWindowButtonsWhenDocked() throws {
+        _ = NSApplication.shared
+        let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
+        let controller = CalculatorWindowController(session: session, restoreLayout: false)
+        let printer = PrinterWindowController(session: session)
+        let window = try #require(controller.window)
+        let host = try #require(printer.window)
+        defer {
+            host.close()
+            window.close()
+        }
+        let split = try #require(window.contentView as? NSSplitView)
+        let screen = try #require(window.screen ?? NSScreen.main)
+        let needed = window.contentMinSize.width + WorkspaceTool.minimumWidth + split.dividerThickness
+        guard screen.visibleFrame.width >= needed else { return }
+        let workspace = controller.workspace
+        let panel = WorkspacePanel(tool: .printer, window: host, content: printer.panelContent)
+        workspace.makePanel = { _ in panel }
+        workspace.show(.printer)
+        try #require(workspace.placement(of: .printer) == .docked)
+        let body = try #require(printer.panelContent.view as? PrinterPanelView)
+        let actions = try #require(body.workspaceActions)
+        for width: CGFloat in [380, 360] {
+            split.setPosition(width, ofDividerAt: 0)
+            split.layoutSubtreeIfNeeded()
+            #expect(body.convert(body.bounds, to: nil).maxY == window.contentLayoutRect.maxY)
+            for control in [body.mode, body.follow, actions] as [NSView] {
+                let rect = control.convert(control.bounds, to: nil)
+                #expect(!rect.isEmpty && window.contentLayoutRect.contains(rect))
+            }
+        }
+    }
+
     @Test func switchingHostsKeepsContentsAndCalculatorFrame() throws {
         _ = NSApplication.shared
         let screen = try #require(NSScreen.main?.visibleFrame)
@@ -122,11 +155,12 @@ struct CalculatorWorkspaceTests {
         window.center()
         func keyboardFrame() -> NSRect {
             window.contentView?.layoutSubtreeIfNeeded()
-            return window.convertToScreen(keyboard.convert(keyboard.bounds, to: nil))
+            return window.convertToScreen(keyboard.convert(keyboard.safeAreaRect, to: nil))
         }
         let initial = keyboardFrame()
         #expect(initial.width == 420)
         #expect(initial.height == 720)
+        #expect(window.contentLayoutRect == keyboard.convert(keyboard.safeAreaRect, to: nil))
         for tool in WorkspaceTool.allCases {
             workspace.toggle(tool)
             let panel = try #require(panels[tool])
@@ -136,6 +170,7 @@ struct CalculatorWorkspaceTests {
                 #expect(keyboardFrame() == initial)
                 #expect(content.window === window)
                 #expect(panel.view.frame.width == tool.defaultWidth)
+                #expect(window.contentLayoutRect.contains(content.convert(content.bounds, to: nil)))
                 #expect(content.frame.height == 682)
                 #expect(tool == .printer ? split.arrangedSubviews.first === panel.view :
                             split.arrangedSubviews.last === panel.view)
@@ -161,6 +196,16 @@ struct CalculatorWorkspaceTests {
             #expect(keyboardFrame() == initial)
             window.setContentSize(NSSize(width: window.contentLayoutRect.width + 100, height: 720))
             split.setPosition(410, ofDividerAt: 0)
+            split.layoutSubtreeIfNeeded()
+            for pane in split.arrangedSubviews {
+                let frame = pane.convert(pane.safeAreaRect, to: nil)
+                #expect(window.contentLayoutRect.contains(frame))
+                #expect(frame.height == window.contentLayoutRect.height)
+            }
+            for panel in panels.values {
+                let body = try #require(panel.children.first?.view)
+                #expect(body.frame.height == window.contentLayoutRect.height - 38)
+            }
             let width = try #require(panels[.printer]?.view.frame.width)
             #expect(width == 410)
             workspace.toggle(.printer)

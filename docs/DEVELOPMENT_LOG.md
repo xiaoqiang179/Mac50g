@@ -9268,3 +9268,10 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - 在 macOS 27.3 的全新构建目录复现主程序 `LC_BUILD_VERSION` 的 `minos` 和 `sdk` 均为 13.0。重放 Swift Build 的链接命令，确认仅有 `--sysroot` 时 Clang 给链接器传入了两个 13.0。临时 AppKit 窗口对照显示，同一系统下按旧版和当前 SDK 链接的原生按钮外观和占用范围不同。
 - `Package.swift` 只对 Mac50g 目标向 Clang 链接驱动显式传递当前 SDK 的 `-isysroot`。`script/build_and_run.sh` 和 `script/package_dmg.sh` 通过 `xcrun` 选择 SDK，调用新增的 `script/verify_macos_sdk.sh` 检查每个架构的实际链接结果。未提高最低系统版本。
 - 脚本语法、旧 SDK 和最低版本不符的拒绝用例通过。Debug 及按打包参数构建的 arm64、x86_64 Release 均为 `minos 13.0`、`sdk 27.3`。全量 `swift test` 通过 502 项，隔离评测宿主条件跳过 1 项。临时应用包用隔离 ROM 会话启动、导出 131×80 LCD 后正常退出。已同步 CodeGraph。尚未在 macOS 13 或 Intel 实机运行，下一步精简计算器主窗口。
+
+## 2026-12-21 — 记录 0372 — 阶段 3 将原生窗口按钮融入计算器面板上沿
+
+- `CalculatorWindowController` 采用全尺寸内容视图和透明标题栏，保留窗口名称与 AppKit 标准按钮。`CalculatorFaceView` 去掉左上角型号文字，将六个指示灯排在系统按钮对侧，按安全区为 LCD 留出空间。`CalculatorWorkspace` 移除主窗口工具栏，保留显示菜单、⇧⌘P 和 ⇧⌘A，清理两种语言的旧提示并更新中英文 README。
+- 复现拖动分隔线后 `NSSplitView` 将子视图重新铺满窗口的问题。改由 `WorkspacePanel` 和 `CalculatorViewController` 将停靠内容、外部皮肤约束在各自的安全区内，窗口尺寸补回皮肤所需的高度。新增原生窗口按钮、拖动命中、停靠面板、分隔线布局和菜单快捷键回归检查。
+- macOS 27.3 上用隔离会话导出 131×80 LCD，验证主窗口缩放、打印机和助手的快捷键收放。临时调试副本测得默认面板的系统按钮和指示灯中心均距顶部 16 pt，Calypso 2K 皮肤在 32 pt 安全区下保留 426×702 pt。顶部空白处拖动已进入 AppKit 的 `performDrag`，合成事件未产生实际位移，仍待实鼠确认。
+- 全量 `swift test` 通过 504 项，隔离评测宿主条件跳过 1 项。已同步 CodeGraph，核对 `dist/Mac50g.app` 的主程序与 Debug 构建一致，Debug 和 arm64、x86_64 Release 的部署目标为 13.0、SDK 为 27.3。尚未在 macOS 13 或 Intel 实机运行。

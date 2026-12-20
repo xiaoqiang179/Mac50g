@@ -25,6 +25,40 @@ struct CalculatorFaceTests {
         )
     }
 
+    @Test func nativeWindowButtonsShareTheTopOfTheFaceWithIndicators() throws {
+        let controller = makeController()
+        let window = try #require(controller.window)
+        defer { window.close() }
+        #expect(window.styleMask.contains([.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]))
+        #expect(window.titleVisibility == .hidden && !window.title.isEmpty)
+        #expect(window.titlebarAppearsTransparent)
+        #expect(window.titlebarSeparatorStyle == .none)
+        #expect(window.toolbar == nil)
+        #expect(window.isMovable)
+        let split = try #require(window.contentView as? NSSplitView)
+        let face = try #require(split.arrangedSubviews.first?.subviews.compactMap { $0 as? CalculatorFaceView }.first)
+        let lcd = try #require(face.subviews.compactMap { $0 as? LCDView }.first)
+        #expect(!face.subviews.contains { ($0 as? NSTextField)?.stringValue == "HP 50g" })
+        for size in [window.contentMinSize, NSSize(width: 576, height: 1040)] {
+            window.setContentSize(size)
+            split.superview?.layoutSubtreeIfNeeded()
+            #expect(face.convert(face.bounds, to: nil).maxY == window.frame.height)
+            #expect(window.contentLayoutRect.contains(lcd.convert(lcd.bounds, to: nil)))
+            let dragPoint = NSPoint(x: face.bounds.midX, y: face.indicators.frame.midY)
+            let hit = face.hitTest(face.convert(dragPoint, to: face.superview))
+            #expect(hit === face && face.mouseDownCanMoveWindow)
+            for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                let button = try #require(window.standardWindowButton(type))
+                let frame = button.convert(button.bounds, to: face)
+                #expect(button.isEnabled && !button.isHiddenOrHasHiddenAncestor && !frame.isEmpty)
+                #expect(face.bounds.contains(frame))
+                #expect(frame.maxY <= lcd.frame.minY)
+                #expect(!frame.intersects(face.indicators.frame))
+                #expect((face.indicators.frame.minY...face.indicators.frame.maxY).contains(frame.midY))
+            }
+        }
+    }
+
     @Test func annunciatorsRemainVisibleAboveLCDAndFollowIndividualBits() throws {
         let controller = makeController()
         let window = try #require(controller.window)

@@ -30,7 +30,14 @@ struct LanguageSwitchTests {
             #expect(first.title == open)
             #expect(first.keyEquivalent == "o")
             #expect(first.action == NSSelectorFromString("openROM:"))
-            #expect(menus.first { $0.title == view }?.items.last?.title == stop)
+            let viewItems = try #require(menus.first { $0.title == view }?.items)
+            #expect(viewItems.last?.title == stop)
+            for (action, key) in [("showPrinter:", "p"), ("showAIAssistant:", "a")] {
+                let item = try #require(viewItems.first { $0.action == NSSelectorFromString(action) })
+                #expect(item.target === delegate)
+                #expect(item.keyEquivalent == key)
+                #expect(item.keyEquivalentModifierMask == [.command, .shift])
+            }
         }
     }
 

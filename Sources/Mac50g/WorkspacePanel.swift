@@ -57,10 +57,12 @@ final class WorkspacePanel: NSViewController, NSWindowDelegate {
         let body = content.view
         body.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(body)
+        // NSSplitView 始终铺满整窗，停靠内容在系统窗口按钮下方开始。
+        let top = root.safeAreaLayoutGuide.topAnchor
         header.spacing = 8
         if let printer = body as? PrinterPanelView {
             printer.installWorkspaceActions(header)
-            body.topAnchor.constraint(equalTo: root.topAnchor).isActive = true
+            body.topAnchor.constraint(equalTo: top).isActive = true
         } else {
             headerTitle.font = .systemFont(ofSize: 13, weight: .semibold)
             header.addArrangedSubview(headerTitle)
@@ -72,7 +74,7 @@ final class WorkspacePanel: NSViewController, NSWindowDelegate {
             NSLayoutConstraint.activate([
                 header.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 14),
                 header.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
-                header.topAnchor.constraint(equalTo: root.topAnchor),
+                header.topAnchor.constraint(equalTo: top),
                 body.topAnchor.constraint(equalTo: header.bottomAnchor)
             ])
         }

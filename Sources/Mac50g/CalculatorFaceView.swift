@@ -8,7 +8,6 @@ final class CalculatorFaceView: NSView {
     private let keyboard: HP50gKeyboardPanel
     let indicators = CalculatorAnnunciatorView()
     private let status: NSTextField
-    private let title = NSTextField(labelWithString: "HP 50g")
     private var bezel = NSRect.zero
 
     init(lcd: LCDView, keyboard: HP50gKeyboardPanel, status: NSTextField) {
@@ -17,10 +16,9 @@ final class CalculatorFaceView: NSView {
         self.status = status
         super.init(frame: .zero)
         autoresizingMask = [.width, .height]
-        title.textColor = NSColor(graphiteRGB: 0xe1e1e2)
         lcd.layer?.cornerRadius = 8
         lcd.layer?.masksToBounds = true
-        for child in [title, indicators, lcd, keyboard, status] { addSubview(child) }
+        for child in [indicators, lcd, keyboard, status] { addSubview(child) }
     }
 
     @available(*, unavailable)
@@ -35,7 +33,8 @@ final class CalculatorFaceView: NSView {
         let width = min(bounds.width, bounds.height * 0.6)
         let scale = width / 576
         let left = (bounds.midX - 274 * scale).rounded()
-        let top = max(30, (33 * scale).rounded())
+        // 顶部与系统窗口按钮共用一行，LCD 始终在 AppKit 的无遮挡区域内。
+        let top = max(30, safeAreaInsets.top, (33 * scale).rounded())
         let bezelWidth = bounds.width - left * 2
         let horizontalInset = CGFloat(geometry.bezelInset) + 3
         let verticalInset = CGFloat(geometry.bezelInset) - 1
@@ -44,10 +43,9 @@ final class CalculatorFaceView: NSView {
             + 2 * (verticalInset + margin)
         bezel = NSRect(x: left, y: top, width: bezelWidth, height: height.rounded())
         lcd.frame = bezel.insetBy(dx: horizontalInset, dy: verticalInset)
-        title.font = .systemFont(ofSize: max(13, 16 * scale), weight: .semibold)
-        title.sizeToFit()
-        title.setFrameOrigin(NSPoint(x: left + 10 * scale, y: ((top - title.frame.height) / 2).rounded()))
-        indicators.frame = NSRect(x: bezel.maxX - 179, y: ((top - 24) / 2).rounded(), width: 178, height: 24)
+        let lightsOnRight = window?.windowTitlebarLayoutDirection == .rightToLeft
+        indicators.frame = NSRect(x: lightsOnRight ? bezel.minX + 1 : bezel.maxX - 179,
+                                  y: ((top - 24) / 2).rounded(), width: 178, height: 24)
         let keyTop = bezel.maxY + (12 * scale).rounded()
         let keyHeight = min(655 * scale, bounds.height - keyTop - (54 * scale).rounded())
         keyboard.frame = NSRect(x: left, y: keyTop, width: bezelWidth, height: max(0, keyHeight.rounded()))

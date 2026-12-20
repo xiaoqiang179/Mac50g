@@ -21,11 +21,14 @@ final class CalculatorWindowController: NSWindowController {
                                         defaults: restoreLayout ? .standard : nil)
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 560, height: 1020),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.title = "Mac50g — HP 50g"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
         window.isOpaque = true
         workspace.install(in: window)
         workspace.focusCalculator = { [weak calculatorViewController] in

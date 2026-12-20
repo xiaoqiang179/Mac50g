@@ -54,7 +54,7 @@ The script builds the tools and launches `dist/Mac50g.app`.
 The assistant uses this language for new replies unless you request another one.
 HP key legends, the calculator display, and paper contents stay unchanged.
 
-Use the toolbar to show the printer on the left and the assistant on the right.
+Use the **View** menu or the shortcuts below to toggle the printer on the left and the assistant on the right.
 Drag a divider to resize a panel, or detach it and choose **Dock** to bring it back.
 Mac50g remembers the layout and opens a separate window when space is limited.
 

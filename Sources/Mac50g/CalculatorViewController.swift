@@ -173,7 +173,7 @@ final class CalculatorViewController: NSViewController {
         NSLayoutConstraint.activate([
             newSkinView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             newSkinView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            newSkinView.topAnchor.constraint(equalTo: view.topAnchor),
+            newSkinView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             newSkinView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
         view.window?.makeFirstResponder(newSkinView)

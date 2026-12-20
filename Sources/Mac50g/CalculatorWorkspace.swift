@@ -1,4 +1,3 @@
-import Mac50gL10n
 import AppKit
 
 /// 以计算器的屏幕坐标为基准，只增减面板一侧的宽度。
@@ -23,14 +22,13 @@ struct WorkspaceGeometry {
 }
 
 @MainActor
-final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate, NSToolbarDelegate {
+final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
     private let calculator: NSViewController
     private let split = NSSplitView()
     private weak var mainWindow: NSWindow?
     private let defaults: UserDefaults?
     private var panels: [WorkspaceTool: WorkspacePanel] = [:]
     private var widths: [WorkspaceTool: CGFloat] = [:]
-    private var buttons: [WorkspaceTool: NSButton] = [:]
     private var changing = false
     private var minimum = NSSize(width: 460, height: 820)
     var makePanel: ((WorkspaceTool) -> WorkspacePanel?)?
@@ -41,8 +39,6 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate, NSToolba
         self.calculator = calculator
         self.defaults = defaults
         super.init(nibName: nil, bundle: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(updateLanguage),
-                                               name: L10n.didChange, object: nil)
         for tool in WorkspaceTool.allCases {
             let saved = defaults?.double(forKey: "workspace.\(tool.rawValue).width") ?? 0
             widths[tool] = saved >= WorkspaceTool.minimumWidth ? saved : tool.defaultWidth
@@ -63,14 +59,9 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate, NSToolba
 
     func install(in window: NSWindow) {
         mainWindow = window
-        view.frame = window.contentLayoutRect
+        view.frame = window.contentRect(forFrameRect: window.frame)
         window.contentViewController = self
         window.contentMinSize = minimum
-        let toolbar = NSToolbar(identifier: "CalculatorTools")
-        toolbar.displayMode = .iconOnly
-        toolbar.delegate = self
-        window.toolbarStyle = .unifiedCompact
-        window.toolbar = toolbar
         window.center()
         if defaults === UserDefaults.standard {
             let initialFrame = window.frame
@@ -96,12 +87,14 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate, NSToolba
 
     func applySkin(size: NSSize) {
         guard let window = mainWindow else { return }
-        minimum = NSSize(width: min(size.width, 420), height: min(size.height, 420))
+        // 皮肤从窗口安全区开始，保留其原有的有效高度和按键坐标。
+        let inset = split.safeAreaInsets.top
+        minimum = NSSize(width: min(size.width, 420), height: min(size.height, 420) + inset)
         updateMinimum()
         guard !window.styleMask.contains(.fullScreen) else { return }
         let extra = split.bounds.width - calculator.view.frame.width
-        var rect = window.frameRect(forContentRect: NSRect(origin: .zero,
-            size: NSSize(width: size.width, height: max(size.height, window.contentMinSize.height))))
+        let height = max(size.height + inset, window.contentMinSize.height)
+        var rect = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: size.width, height: height))
         rect.size.width += extra
         if let screen = window.screen?.visibleFrame {
             rect.size.width = min(screen.width, rect.width)
@@ -187,16 +180,16 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate, NSToolba
         layoutPanes()
         changing = false
         if target == .docked && !restoring { window.makeKeyAndOrderFront(nil) }
-        buttons[tool]?.state = target == .hidden ? .off : .on
         defaults?.set(target.rawValue, forKey: "workspace.\(tool.rawValue).placement")
         saveWidths()
     }
 
     private func updateMinimum() {
         let count = CGFloat(split.arrangedSubviews.count - 1)
+        let panelHeight = count > 0 ? 450 + split.safeAreaInsets.top : 0
         mainWindow?.contentMinSize = NSSize(
             width: minimum.width + count * (WorkspaceTool.minimumWidth + split.dividerThickness),
-            height: count > 0 ? max(450, minimum.height) : minimum.height)
+            height: max(panelHeight, minimum.height))
     }
 
     private func layoutPanes() {
@@ -239,49 +232,5 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate, NSToolba
     func splitView(_ splitView: NSSplitView, constrainMaxCoordinate proposed: CGFloat,
                    ofSubviewAt index: Int) -> CGFloat {
         proposed - (splitView.arrangedSubviews[index + 1] === calculator.view ? minimum.width : WorkspaceTool.minimumWidth)
-    }
-
-    @objc private func updateLanguage() {
-        for item in mainWindow?.toolbar?.items ?? [] {
-            guard let tool = WorkspaceTool(rawValue: item.itemIdentifier.rawValue),
-                  let button = buttons[tool] else { continue }
-            localize(item, button, tool)
-        }
-    }
-
-    private func localize(_ item: NSToolbarItem, _ button: NSButton, _ tool: WorkspaceTool) {
-        item.label = tool.title
-        button.toolTip = L10n.app("menu.toggle", tool.title, tool == .printer ? "⇧⌘P" : "⇧⌘A")
-        button.setAccessibilityLabel(tool.title)
-    }
-
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.init("printer"), .flexibleSpace, .init("assistant")]
-    }
-
-    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        toolbarDefaultItemIdentifiers(toolbar)
-    }
-
-    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
-                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
-        guard let tool = WorkspaceTool(rawValue: identifier.rawValue) else { return nil }
-        let item = NSToolbarItem(itemIdentifier: identifier)
-        item.isNavigational = tool == .printer
-        let image = NSImage(systemSymbolName: tool.symbol, accessibilityDescription: tool.title)!
-        let button = NSButton(image: image, target: self, action: #selector(togglePanel(_:)))
-        button.bezelStyle = .texturedRounded
-        button.setButtonType(.toggle)
-        localize(item, button, tool)
-        button.state = placement(of: tool) == .hidden ? .off : .on
-        buttons[tool] = button
-        item.view = button
-        return item
-    }
-
-    @objc private func togglePanel(_ sender: NSButton) {
-        guard let tool = buttons.first(where: { $0.value === sender })?.key else { return }
-        toggle(tool)
-        sender.state = placement(of: tool) == .hidden ? .off : .on
     }
 }
