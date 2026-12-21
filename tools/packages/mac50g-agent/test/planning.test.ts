@@ -1,3 +1,4 @@
+import { readInterpretation } from '../src/planning/intent.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -37,8 +38,19 @@ test('按原文检索相关技能和命令，未核实的手册命令不参与�
 
 test('先保留开放目标与原文位置，再只为相关能力生成参数定义', () => {
   const request = '生成一个 10×10 随机整数矩阵，再求它的秩，不打印。';
-  const { inputSchema, facts, parse } = planSchema(request);
-  assert.ok(facts.entities.every(e => request.slice(e.start, e.start + e.text.length) === e.text));
+  const facts = readInterpretation({ kind: 'tool_calls', calls: [{
+    name: 'interpret_request', id: 'intent', arguments: {
+      route: 'calculator',
+      goals: [
+        { source: '生成一个 10×10 随机整数矩阵', goal: '生成随机矩阵', terms: ['RANM'], dependsOn: [] },
+        { source: '再求它的秩，不打印。', goal: '求秩', terms: ['RANK'], dependsOn: [1] },
+      ],
+      entities: [{ role: 'shape', source: '10×10' }], constraints: ['不打印'],
+    },
+  }] }, request);
+  assert.ok(facts);
+  const { inputSchema, parse } = planSchema(request, facts);
+  assert.ok(facts.entities.every(e => request.slice(e.start, e.start + e.source.length) === e.source));
   assert.deepEqual(facts.constraints, ['不打印']);
   assert.match(JSON.stringify(inputSchema), /RANM/);
   assert.doesNotMatch(JSON.stringify(inputSchema), /现值|DET|lim"/);
@@ -241,11 +253,9 @@ test('尺寸列表兼容 ROM 小整数引用和普通精确整数，验证两个
   }
 });
 
-test('已核实的极限直接提供原题参数，缺参或未核实的原式不推荐直接录入', () => {
+test('极限技能下发参数定义，由模型填写原题参数', () => {
   const request = createPlanner('求 sin x 在 x 趋于 0 时的极限。')
-  assert.match(request.context, /"expression":"SIN\(X\)"/)
-  assert.doesNotMatch(request.context, /SIN\(X\)\/X/)
-  for (const text of ['求 sin(x) 的极限', '求 cos x 在 x 趋于 1 时的极限']) {
-    assert.doesNotMatch(createPlanner(text).context, /首先调用/)
-  }
+  assert.match(request.context, /L1 lim/)
+  assert.match(JSON.stringify(request.tools), /"expression"/)
+  assert.doesNotMatch(request.context, /"expression"|首先调用|SIN\(X\)/)
 })

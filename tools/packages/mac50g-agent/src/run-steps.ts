@@ -1,3 +1,4 @@
+import { readInterpretation } from './planning/intent.js';
 import type { AgentEvent } from './events.js';
 import { errorRecord, type ConversationLog } from './conversation-log.js';
 import type { LLMProvider, LLMResponse } from './providers/provider.js';
@@ -8,13 +9,7 @@ interface Observers {
 }
 
 type ModelRequest = Omit<Parameters<LLMProvider['complete']>[0], 'callbacks'>;
-type Phase = { phase: 'route' | 'manual' } | { phase: 'agent'; iteration: number };
-
-// 只有明确选择计算器才打开设备。异常输出保留在只读手册路径。
-function routeDecision(response: LLMResponse) {
-  if (response.kind === 'final' && response.text.trim().toLowerCase() === 'calculator') return 'calculator';
-  return 'manual';
-}
+type Phase = { phase: 'route'; original: string } | { phase: 'manual' } | { phase: 'agent'; iteration: number };
 
 // 三条模型路径共用日志与流式事件。分类输出只供路由使用，不能显示在回答正文中。
 export async function requestModel(
@@ -43,13 +38,14 @@ export async function requestModel(
         },
       },
     });
-    const decision = step.phase === 'route' ? routeDecision(response) : undefined;
+    const understanding = step.phase === 'route' ? readInterpretation(response, step.original) : undefined;
+    const decision = understanding?.route;
     log?.write('model_response', {
       ...step, response, decision, durationMs: Date.now() - startedAt,
       ...(reasoning ? { reasoning } : {}),
       ...(streamedText && step.phase !== 'route' ? { streamedText } : {}),
     });
-    return { response, streamedText, decision };
+    return { response, streamedText, understanding };
   } catch (cause) {
     log?.write('model_error', { ...step, error: errorRecord(cause), durationMs: Date.now() - startedAt });
     throw cause;

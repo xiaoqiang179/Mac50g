@@ -2,18 +2,8 @@ import { z } from 'zod';
 import { mayGenerate, printCommand, printScope } from '../operation-scope.js';
 import { canonicalExpression, parseLimit } from '../limit-expression.js';
 import { requestedCurve } from './plot.js';
-import { queryCatalog, type Action } from './catalog.js';
-
-// 第一阶段只保留文本证据，不把复合目标压缩成单一意图标签。
-export function understand(original: string) {
-  const clauses = original.split(/[，。；！\n]/).map(s => s.trim()).filter(Boolean);
-  const constraints = clauses.filter(s => /不|别|只|禁止|保留|精确|近似|without|don't|only|keep/i.test(s));
-  const entities = [...original.matchAll(/\[\[[^\n]+?\]\]|\d+\s*[×x*]\s*\d+|[−+-]?\d+(?:\.\d+)?|[a-z]+|栈顶|上一步/gi)]
-    .map(match => ({ text: match[0], start: match.index! }));
-  const goals = clauses.filter(s => !/^(?:请)?(?:不|别|禁止|勿|don't|do not)/i.test(s));
-  const terms = [...new Set([...goals, ...entities.map(e => e.text)])];
-  return { original, goals, entities, constraints, terms };
-}
+import { catalog, queryCatalog, type Action } from './catalog.js';
+import { retrieve, type Understanding } from './intent.js';
 
 const source = z.enum(['stack', 'previous']).describe('stack 须原文明确引用栈顶，previous 为上一步实际输出');
 const size = z.int().min(1).max(10);
@@ -110,9 +100,10 @@ function checkSource(text: string, step: Step) {
 }
 
 // 第二阶段按候选生成模型 Schema。整份计划先验参再发键，避免错误的后续步骤留下半成品。
-export function planSchema(original: string) {
-  const facts = understand(original);
-  const candidates = queryCatalog(facts.goals.join('\n')).filter(c => c.id !== 'plot' || requestedCurve(original));
+export function planSchema(original: string, facts?: Understanding) {
+  if (facts && facts.original !== original) throw new Error('任务理解与本轮原文不符');
+  const hits = facts ? facts.goals.flatMap(retrieve) : queryCatalog(original);
+  const candidates = catalog.filter(c => hits.includes(c));
   const choices = candidates.map(candidate => definitions[candidate.id]);
   const schema = z.strictObject({
     steps: z.array(z.union([...choices, definitions.explore])).min(1).max(8),
@@ -140,5 +131,5 @@ export function planSchema(original: string) {
     return steps;
   }
   const { $schema, ...inputSchema } = z.toJSONSchema(schema, { io: 'input' });
-  return { facts, candidates, inputSchema, parse };
+  return { candidates, inputSchema, parse };
 }

@@ -1,3 +1,4 @@
+import { interpretationPrompt, interpretationTool, manualQuery } from './planning/intent.js';
 import { resumeMatrix } from './resume.js';
 import { resolveTurn } from './object-plan.js';
 import { createTutor } from './tutor.js';
@@ -35,7 +36,7 @@ export interface ManualSearchResult {
   results: ManualPassage[];
 }
 
-export type AssistantParams = Omit<AgentParams, 'mcp'> & {
+export type AssistantParams = Omit<AgentParams, 'mcp' | 'understanding'> & {
   confirmClear?: ConfirmClear;
   tutor?: ReturnType<typeof createTutor>;
   openCalculator: (signal?: AbortSignal) => Promise<MCPToolHandle>;
@@ -90,23 +91,6 @@ export async function searchManual(
     throw new Error(detail || '手册查询失败，请检查本机 Python 和数据库');
   }
 }
-
-const ROUTE_PROMPT = [
-  '仅判断当前 HP 50g 请求的意图，回复一个词 manual 或 calculator。',
-  'manual：询问使用方法、按键说明、操作步骤、设置方法、原理、故障排查或硬件说明。',
-  '例如「如何切换到 ALG 模式」「怎么输入定积分」「如何更换记忆电池」都属于 manual。',
-  'calculator：明确要求你操作模拟器或改变计算器状态，包括执行按键、计算、绘图、读取机器，',
-  '打印屏幕/栈/对象到 HP 82240B 打印机、用蜂鸣器 BEEP 发声或编曲，以及把模式/进制/角度/精确模式',
-  '设置为某值、清空栈、输入变量等动作。',
-  '例如「计算 12 × 34」「在计算器上画正弦曲线」「帮我将计算器设置为 ALG 模式」',
-  '「把角度改成弧度」「清空计算器栈」「打印全部的内容到打印机」都属于 calculator。',
-  '「用蜂鸣器编个曲子」「用 BEEP 播放一段旋律」也属于 calculator。',
-  '区分关键：以“如何/怎么/是什么/为什么/在哪里/请解释”询问知识或步骤的归 manual；',
-  '以“帮我/请/把……设为/切换到/清空/执行/计算……”提出实际动作或状态修改的归 calculator。',
-  '意图不明或既像提问又像动作时，只有明确要求你实际执行才回复 calculator，否则回复 manual。',
-  '如果给出了最近对话，本轮请求才是要分类的内容。延续上一轮计算或操作的追问（如“再算一遍”“把刚才的结果加 1”）回复 calculator；',
-  '延续上一轮说明的追问回复 manual。只回复一个词。',
-].join('\n');
 
 const MANUAL_PROMPT = [
   '你是 HP 50g 使用说明助手。根据给出的手册片段回答问题。',
@@ -186,10 +170,19 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     const history = boundTranscript(params.history);
     const messages = [{ role: 'user' as const, content: routeUserContent(params.intent, history) }];
     const clear = requestsClear(params.intent);
-    const { decision } = clear || turn.plan ? { decision: 'calculator' } : await requestModel(params, { phase: 'route' }, {
-      system: ROUTE_PROMPT, messages, tools: [], thinking: false, signal,
-    });
-    if (decision === 'calculator') {
+    const local = clear || !!turn.plan;
+    const understanding = local ? undefined : (await requestModel(params,
+      { phase: 'route', original: params.intent }, {
+        system: interpretationPrompt, messages, tools: [interpretationTool], thinking: false, signal,
+      })).understanding;
+    if (!local && (!understanding || understanding.route === 'clarify')) {
+      const result = localAnswer(understanding?.goals[0].goal ?? (params.language === 'en'
+        ? 'I could not validate the request. No calculator actions were taken.'
+        : '无法核对模型提取的完整请求，本次未操作计算器。'));
+      finish('ok', { route: 'clarify', result });
+      return result;
+    }
+    if (local || understanding?.route === 'calculator') {
       const mcp = await abortable(params.openCalculator(signal), signal);
       calculator = mcp;
       session = new CalculatorSession(mcp);
@@ -204,7 +197,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       }
       const result = await runResolvedAgent({
         ...params,
-        intent: turn.intent,
+        intent: turn.intent, understanding,
         mcp: session.tools,
         signal,
         history,
@@ -225,10 +218,11 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
 
     throwIfAborted(signal);
     onEvent?.(status('manual', params.language));
+    const query = manualQuery(params.intent, understanding);
     const result = await observeTool(params, { phase: 'manual' },
-      { id: 'manual-search', name: 'search_hp50g_manual', args: { query: params.intent } },
-      () => params.lookupManual?.(params.intent, signal)
-        ?? searchManual(params.intent, params.options?.skillsDir, false, signal),
+      { id: 'manual-search', name: 'search_hp50g_manual', args: { query } },
+      () => params.lookupManual?.(query, signal)
+        ?? searchManual(query, params.options?.skillsDir, false, signal),
     );
 
     const manualPrompt = [MANUAL_PROMPT, answerLanguage(params.language)].join('\n');

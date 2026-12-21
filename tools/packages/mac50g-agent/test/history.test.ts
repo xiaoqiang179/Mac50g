@@ -5,6 +5,7 @@ import { runAssistant } from "../src/assistant.js";
 import { boundTranscript, routeUserContent, transcriptMessages } from "../src/history.js";
 import type { MCPToolHandle } from "../src/mcp-client.js";
 import type { LLMProvider } from "../src/providers/provider.js";
+import { interpretation } from "./interpret-fixture.js";
 
 test("历史只保留可见文本并丢掉过旧轮次", () => {
   const turns = boundTranscript([
@@ -43,14 +44,16 @@ test("历史按轮数或字数裁剪后仍以用户消息开头", () => {
 });
 
 test("追问会进入路由和计算器消息，工具轨迹不会", async () => {
+  const intent = "再加 1";
   const requests: Array<{ tools: unknown[]; messages: Array<{ role: string; content: unknown }> }> = [];
   const provider: LLMProvider = {
     name: "fake",
     listModels: async () => [],
     complete: async (request) => {
       requests.push({ tools: request.tools, messages: request.messages });
-      if (request.tools.length === 0 && requests.length === 1) {
-        return { kind: "final", text: "calculator" };
+      if (requests.length === 1) {
+        assert.deepEqual(request.tools.map(tool => tool.name), ["interpret_request"]);
+        return interpretation(intent);
       }
       return { kind: "final", text: "结果是 3" };
     },
@@ -69,7 +72,7 @@ test("追问会进入路由和计算器消息，工具轨迹不会", async () =>
   };
   const result = await runAssistant({
     provider,
-    intent: "再加 1",
+    intent,
     history: [
       { role: "user", content: "计算 2" },
       { role: "assistant", content: "结果是 2" },

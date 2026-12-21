@@ -7,6 +7,7 @@ import { runAssistant, searchManual } from '../src/assistant.js';
 import type { AgentEvent } from '../src/events.js';
 import type { MCPToolHandle } from '../src/mcp-client.js';
 import type { LLMProvider, LLMResponse } from '../src/providers/provider.js';
+import { interpretation } from './interpret-fixture.js';
 
 function provider(responses: LLMResponse[]) {
   const requests: Parameters<LLMProvider['complete']>[0][] = [];
@@ -24,11 +25,11 @@ function provider(responses: LLMResponse[]) {
 }
 
 test('维修说明直接查手册并引用来源，不打开计算器', async () => {
+  const intent = '如何更换记忆电池？';
   const { model, requests } = provider([
-    { kind: 'final', text: 'manual' },
+    interpretation(intent, 'manual'),
     { kind: 'final', text: '见手册 1-2。' },
   ]);
-  const intent = '如何更换记忆电池？';
   const events: AgentEvent[] = [];
   const result = await runAssistant({
     provider: model, intent,
@@ -46,26 +47,28 @@ test('维修说明直接查手册并引用来源，不打开计算器', async ()
   assert.deepEqual(result.keys, []);
   assert.equal(result.verified, false);
   assert.equal(result.toolCallCount, 1);
-  assert.deepEqual(requests.map(({ tools }) => tools), [[], []]);
+  assert.deepEqual(requests.map(({ tools }) => tools.map(tool => tool.name)), [['interpret_request'], []]);
   assert.match(String(requests[1].messages[0].content), /hp50g-users-guide-en\.pdf/);
   assert.ok(events.some((event) => event.type === 'tool_result' && event.name === 'search_hp50g_manual'));
   assert.ok(!events.some((event) => event.type === 'evidence'));
 });
 
-test('分类阶段的模型输出不显示，手册回答保留流式事件和同一个取消信号', async () => {
+test('意图理解阶段的模型输出不显示，手册回答保留流式事件和同一个取消信号', async () => {
+  const intent = '解释 ENTER';
   const deltas: string[] = [];
   const signal = new AbortController().signal;
   let round = 0;
   await runAssistant({
-    intent: '解释 ENTER', signal, options: { timeoutMs: Infinity },
+    intent, signal, options: { timeoutMs: Infinity },
     provider: {
       name: 'stream', listModels: async () => [],
       async complete(request) {
         assert.equal(request.signal, signal);
-        const text = round++ === 0 ? 'manual' : '说明';
+        const first = round++ === 0;
+        const text = first ? '理解请求' : '说明';
         request.callbacks?.onReasoningDelta?.('思考' + text);
         request.callbacks?.onTextDelta?.(text);
-        return { kind: 'final', text };
+        return first ? interpretation(intent, 'manual') : { kind: 'final', text };
       },
     },
     lookupManual: async (_, lookupSignal) => {
@@ -81,8 +84,9 @@ test('分类阶段的模型输出不显示，手册回答保留流式事件和�
 });
 
 test('明确请求计算时先提供 SQLite 步骤，再进入按键流程', async () => {
+  const intent = '用 HP 50g 输入 2';
   const { model, requests } = provider([
-    { kind: 'final', text: 'calculator' },
+    interpretation(intent),
     { kind: 'tool_calls', calls: [{ id: 'op', name: 'press_keys', arguments: { keys: ['two'] } }] },
     { kind: 'final', text: '2' },
   ]);
@@ -99,9 +103,9 @@ test('明确请求计算时先提供 SQLite 步骤，再进入按键流程', asy
     close: async () => {},
   };
   const result = await runAssistant({
-    provider: model, intent: '用 HP 50g 输入 2', openCalculator: async () => mcp,
+    provider: model, intent, openCalculator: async () => mcp,
     lookupManual: async (query) => {
-      assert.equal(query, '用 HP 50g 输入 2');
+      assert.equal(query, intent);
       return { mode: 'keyword', results: [{
         source: 'hp50g-users-guide-en.pdf', page: 42, printed_page: '1-13', start_line: null,
         kind: 'text', text: '按数字键输入，按 ENTER 提交。',
@@ -109,6 +113,7 @@ test('明确请求计算时先提供 SQLite 步骤，再进入按键流程', asy
     },
     options: { settleMs: 0 },
   });
+  assert.deepEqual(requests[0].tools.map(tool => tool.name), ['interpret_request']);
   assert.match(String(requests[1].messages[0].content), /SQLite 操作手册片段[\s\S]*按数字键输入/);
   assert.match(String(requests[1].messages[0].content), /任务开始前的计算器状态/);
   assert.deepEqual(requests[1].tools.map(({ name }) => name), ['press_keys', 'search_hp50g_manual', 'prepare_calculator']);
@@ -122,25 +127,26 @@ test('明确请求计算时先提供 SQLite 步骤，再进入按键流程', asy
   ]);
 });
 
-test('路由提示词区分动作请求与用法询问', async () => {
+test('首轮只提供意图结构，动作措辞不能让手册分支获得设备权限', async () => {
+  const intent = '帮我将计算器设置为 alg 模式';
   const { model, requests } = provider([
-    { kind: 'final', text: 'manual' },
+    interpretation(intent, 'manual'),
     { kind: 'final', text: '说明。' },
   ]);
-  await runAssistant({
+  const result = await runAssistant({
     provider: model,
-    intent: '帮我将计算器设置为 alg 模式',
+    intent,
     openCalculator: async () => { throw new Error('不应连接计算器'); },
     lookupManual: async () => ({ mode: 'keyword', results: [] }),
   });
-  const system = String(requests[0].system ?? '');
-  assert.match(system, /manual：询问使用方法/);
-  assert.match(system, /帮我将计算器设置为 ALG 模式/);
-  assert.match(system, /如何切换到 ALG 模式/);
-  assert.match(system, /把角度改成弧度/);
-  assert.match(system, /打印全部的内容到打印机/);
-  assert.match(system, /用蜂鸣器编个曲子/);
-  assert.doesNotMatch(system, /manual 用于询问使用说明、按键方法、设置/);
+  assert.deepEqual(requests[0].messages, [{ role: 'user', content: intent }]);
+  assert.deepEqual(requests[0].tools.map(tool => tool.name), ['interpret_request']);
+  const schema = requests[0].tools[0].inputSchema;
+  assert.equal(schema?.type, 'object');
+  assert.deepEqual(Object.keys(schema?.properties ?? {}).sort(), ['constraints', 'entities', 'goals', 'route']);
+  assert.deepEqual(requests[1].tools, []);
+  assert.equal(result.answer, '说明。');
+  assert.deepEqual(result.keys, []);
 });
 
 test('manual 手册查询同时合并摘要库与 PDF 库', async () => {
@@ -171,7 +177,7 @@ test('manual 手册查询同时合并摘要库与 PDF 库', async () => {
 test('手册和计算请求分别选择回答语言，省略时沿用中文', async () => {
   async function check(route: 'manual' | 'calculator', language?: 'zh-Hans' | 'en') {
     const { model, requests } = provider([
-      { kind: 'final', text: route },
+      interpretation('2', route),
       { kind: 'final', text: '2' },
     ]);
     const events: AgentEvent[] = [];

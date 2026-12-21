@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
+import { interpretation } from '../packages/mac50g-agent/dist/test/interpret-fixture.js'
 import { runBatch } from './agent.mjs'
 import { load, summary } from './score.mjs'
 
@@ -17,9 +18,9 @@ function scripted(steps) {
   return {
     name: 'script',
     async complete({ tools, messages }) {
-      if (tools.length === 0) {
+      if (tools.length === 1 && tools[0].name === 'interpret_request') {
         prior.push(messages[0].content)
-        return { kind: 'final', text: 'calculator' }
+        return interpretation(messages[0].content.split('本轮请求：').at(-1))
       }
       const action = steps[count++]
       if (action === 'report') {

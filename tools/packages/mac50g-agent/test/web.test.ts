@@ -6,6 +6,7 @@ import { after, before, test } from "node:test";
 import { startWebServer } from "../src/web.js";
 import type { MCPToolHandle } from "../src/mcp-client.js";
 import type { LLMProvider, LLMResponse } from "../src/providers/provider.js";
+import { interpretation } from "./interpret-fixture.js";
 
 const previousLogDirectory = process.env.MAC50G_AGENT_LOG_DIR;
 let logDirectory: string;
@@ -48,6 +49,7 @@ test("web server selects an available port and exposes readiness", async () => {
 });
 
 test("第二个 /api/run 在任务进行中返回 409", async () => {
+  const intent = "如何更换电池";
   const webDist = await mkdtemp(join(tmpdir(), "mac50g-web-"));
   await writeFile(join(webDist, "index.html"), "<!doctype html><title>Mac50g</title>");
   let release: (() => void) | undefined;
@@ -65,7 +67,7 @@ test("第二个 /api/run 在任务进行中返回 409", async () => {
       complete: () => new Promise<LLMResponse>((resolve) => {
         if (!routed) {
           routed = true;
-          release = () => resolve({ kind: "final", text: "manual" });
+          release = () => resolve(interpretation(intent, "manual"));
           return;
         }
         resolve({ kind: "final", text: "说明" });
@@ -82,7 +84,7 @@ test("第二个 /api/run 在任务进行中返回 409", async () => {
     const first = fetch(`${server.url}/api/run`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ intent: "如何更换电池", provider: "openai", apiKey: "k" }),
+      body: JSON.stringify({ intent, provider: "openai", apiKey: "k" }),
     });
     const started = Date.now();
     while (!release && Date.now() - started < 2000) {
@@ -106,6 +108,7 @@ test("第二个 /api/run 在任务进行中返回 409", async () => {
 });
 
 test("网页跨轮按对话隔离对象，不从请求正文或旧历史恢复权限", async t => {
+  const readTop = "只读当前栈顶";
   const webDist = await mkdtemp(join(tmpdir(), "mac50g-web-"));
   t.after(() => rm(webDist, { recursive: true, force: true }));
   let models = 0;
@@ -118,7 +121,7 @@ test("网页跨轮按对话隔离对象，不从请求正文或旧历史恢复�
       name: "fake", listModels: async () => [],
       async complete() {
         assert.ok(++models <= 2);
-        return { kind: "final", text: models === 1 ? "calculator" : "结果为 42" };
+        return models === 1 ? interpretation(readTop) : { kind: "final", text: "结果为 42" };
       },
     }),
     createMCPClient: () => ({
@@ -156,7 +159,7 @@ test("网页跨轮按对话隔离对象，不从请求正文或旧历史恢复�
     return events.at(-1).result;
   }
   try {
-    assert.equal((await run("a", "只读当前栈顶")).verified, true);
+    assert.equal((await run("a", readTop)).verified, true);
     assert.deepEqual((await run("a", "再打印一次")).keys, []);
     assert.match((await run("a", "/objects")).answer, /42/);
     // 同一对话里已有结果也不能代替本轮要创建的对象。补充错误尺寸后允许取消。
@@ -176,6 +179,7 @@ test("网页跨轮按对话隔离对象，不从请求正文或旧历史恢复�
 });
 
 test("POST /api/cancel 会在模型等待期间调用宿主 cancel 并按 token 解锁", async () => {
+  const intent = "计算 1+1";
   const webDist = await mkdtemp(join(tmpdir(), "mac50g-web-"));
   await writeFile(join(webDist, "index.html"), "<!doctype html><title>Mac50g</title>");
   let modelEntered = false;
@@ -206,7 +210,7 @@ test("POST /api/cancel 会在模型等待期间调用宿主 cancel 并按 token 
     complete: (params) => new Promise<LLMResponse>((resolve, reject) => {
       completes += 1;
       if (completes === 1) {
-        resolve({ kind: "final", text: "calculator" });
+        resolve(interpretation(intent));
         return;
       }
       modelEntered = true;
@@ -233,7 +237,7 @@ test("POST /api/cancel 会在模型等待期间调用宿主 cancel 并按 token 
     const response = await fetch(`${server.url}/api/run`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ intent: "计算 1+1", provider: "openai", apiKey: "k", language: "en" }),
+      body: JSON.stringify({ intent, provider: "openai", apiKey: "k", language: "en" }),
     });
     const started = Date.now();
     while (!modelEntered && Date.now() - started < 2000) {

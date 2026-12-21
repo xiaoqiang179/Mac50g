@@ -16,7 +16,9 @@ Mac50g 在 macOS 上用 AppKit 提供界面，用 Swift 管理设备会话，用
 网页 / CLI
     │ 用户请求
     ▼
-runAssistant ─────── 手册问题 ──→ SQLite 检索 ──→ 模型解释并引用来源
+runAssistant ─────── 通用请求 → 模型提出目标、依赖、实体、约束与检索词
+    │                         ├── 证据缺失或需要澄清 → 不连接设备
+    │                         └── 手册问题 → SQLite 检索 → 模型解释并引用来源
     ├── 跟练 → 只读观测，等待用户操作
     ├── 复盘 → 查当前对话记录
     ├── 对象引用 → 本地查询或澄清，需要操作时持锁核对对象、执行并验证
@@ -63,8 +65,8 @@ runAgentLoop ←───────── 工具结果 / 下一轮 ───�
 
 > 帮我在计算器上生成一个 10×10 随机整数矩阵，再求它的秩。
 
-1. 分流入口判断需要代操作，申请输入锁。准备阶段读取当前模式、栈深和屏幕，保留原栈。
-2. [请求解析](../tools/packages/mac50g-agent/src/planning/request.ts)保留原文、目标、约束和实体位置。[能力目录](../tools/packages/mac50g-agent/src/planning/catalog.ts)选出候选，按需组合 Zod 参数定义。支持内置 SQLite 时在内存建索引，旧版 Node 使用相同关键词匹配。
+1. 对通用请求，入口只向模型提供 [interpret_request](../tools/packages/mac50g-agent/src/planning/intent.ts)。模型提出开放目标、前序依赖、检索词、实体角色与原文片段、约束。程序核实摘录覆盖本轮全文、依赖顺序及实体位置。提案无效或需要澄清时不连接设备。原文摘录正确也无法证明模型理解正确。
+2. 确认为代操作后，申请输入锁并读取模式、栈深和屏幕。用目标、原文及检索词查[能力目录](../tools/packages/mac50g-agent/src/planning/catalog.ts)，用原文及检索词查手册。[请求解析](../tools/packages/mac50g-agent/src/planning/request.ts)只为召回的技能和命令组合 Zod 参数定义。支持内置 SQLite 时在内存建索引，旧版 Node 使用相同关键词匹配。
 3. 模型提议 `RANM(rows=10, cols=10)` 和 `RANK(source=previous)`。程序先检查整份计划，核对尺寸来源和步骤引用。手册示例不能替用户提供操作数。
 4. [规划器](../tools/packages/mac50g-agent/src/planning/index.ts)的每次读写都经过[公共执行器](../tools/packages/mac50g-agent/src/execution.ts)。L1 技能核对 RPN 主栈、尺寸列表和生成的 100 个整数。L2 命令在求秩前重读[同一个矩阵](../tools/packages/mac50g-agent/src/planning/matrix.ts)，求秩后检查栈深、整数类型与范围。遇到未登记操作，L3 可以查手册、读现场，再由模型逐步提议基础工具。
 5. [任务验证](../tools/packages/mac50g-agent/src/task-verification.ts)与计划执行器共同核对本轮操作。只生成矩阵却漏求秩，界面会列出缺失步骤。[计划答复](../tools/packages/mac50g-agent/src/plan-answer.ts)直接展示稳定读回值、已完成步骤和接收按键。[隔离评测](../tools/evals/plan.smoke.mjs)另用整数消元独立复核秩，避免预设随机矩阵满秩。

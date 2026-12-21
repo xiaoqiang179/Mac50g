@@ -1,5 +1,5 @@
 // 先运行 pnpm --dir tools eval:prepare，再执行 node --test tools/evals/plan.smoke.mjs。
-// 固定的是分类与计划提议。验收读取隔离宿主实际收到的矩阵边沿、栈对象与 LCD。
+// 固定的是语义理解与计划提议。验收读取隔离宿主实际收到的矩阵边沿、栈对象与 LCD。
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -8,6 +8,7 @@ import { runAssistant } from '../packages/mac50g-agent/dist/src/assistant.js'
 import { createCheckpoint } from '../packages/mac50g-agent/dist/src/checkpoint.js'
 import { requireReady } from '../packages/mac50g-agent/dist/src/key-readback.js'
 import { entryKeys } from '../packages/mac50g-agent/dist/src/rpn-entry.js'
+import { interpretation } from '../packages/mac50g-agent/dist/test/interpret-fixture.js'
 import { decodeStackNibbles } from '../packages/shared/dist/src/index.js'
 import { withHost } from './host.mjs'
 
@@ -26,7 +27,16 @@ async function demonstrate(t, id, steps, verify, intent = row('cases.jsonl', id)
       name: 'script',
       async complete({ tools, messages }) {
         calls++
-        if (calls === 1) return { kind: 'final', text: 'calculator' }
+        if (calls === 1) {
+          assert.deepEqual(tools.map(tool => tool.name), ['interpret_request'])
+          const proposal = interpretation(intent)
+          if (steps[0].action === 'plot') {
+            Object.assign(proposal.calls[0].arguments.goals[0], {
+              goal: '按指定坐标范围画函数曲线', terms: ['绘图', 'PLOT'],
+            })
+          }
+          return proposal
+        }
         if (calls === 2) {
           assert.ok(tools.some(tool => tool.name === 'execute_plan'))
           return { kind: 'tool_calls', calls: [{ id, name: 'execute_plan', arguments: { steps } }] }
@@ -298,11 +308,13 @@ test('跨轮保留原数并先打印续算结果，再打印原数，独立核�
     const checkpoint = createCheckpoint()
     const openCalculator = async () => client
     let calls = 0
+    const intent = '只读当前栈顶'
     const read = await runAssistant({
-      checkpoint, openCalculator, intent: '只读当前栈顶',
+      checkpoint, openCalculator, intent,
       lookupManual: async () => ({ mode: 'keyword', results: [] }),
       provider: { name: 'script', async complete() {
-        return { kind: 'final', text: ++calls === 1 ? 'calculator' : '结果为 42' }
+        if (++calls === 1) return interpretation(intent)
+        return { kind: 'final', text: '结果为 42' }
       } },
     })
     assert.ok(read.verified, read.answer)
@@ -340,7 +352,7 @@ test('普通按键计算的结果可原位续算，也可按编号恢复此前�
       lookupManual: async () => ({ mode: 'keyword', results: [] }),
       provider: { name: 'script', async complete() {
         calls++
-        if (calls === 1) return { kind: 'final', text: 'calculator' }
+        if (calls === 1) return interpretation(prompts[0])
         if (calls === 2) return { kind: 'tool_calls', calls: [{
           id: 'sum', name: 'press_keys', arguments: { keys: turns[0].segments.flat() },
         }] }
@@ -401,13 +413,14 @@ test('RANM 已在 ROM 执行但回包丢失，下一份计划只继续 RANK', as
     const plan = steps => ({
       kind: 'tool_calls', calls: [{ name: 'execute_plan', id: 'plan-' + calls, arguments: { steps } }],
     })
+    const intent = '生成 3×3 随机矩阵，再求它的秩。'
     const result = await runAssistant({
-      intent: '生成 3×3 随机矩阵，再求它的秩。', checkpoint,
+      intent, checkpoint,
       provider: {
         name: 'script',
         async complete({ messages }) {
           calls++
-          if (calls === 1) return { kind: 'final', text: 'calculator' }
+          if (calls === 1) return interpretation(intent)
           if (calls === 2) return plan([{ action: 'RANM', rows: 3, cols: 3 }, rankStep])
           const reply = messages.at(-1).content
           if (calls === 3) {
@@ -464,7 +477,7 @@ test('生成矩阵后用户停止，下一轮只对原矩阵求秩，重复恢�
         name: 'script',
         async complete() {
           calls++
-          if (calls === 1) return { kind: 'final', text: 'calculator' }
+          if (calls === 1) return interpretation(request.intent)
           assert.equal(calls, 2)
           const steps = [{ action: 'RANM', rows: 3, cols: 3 }, { action: 'RANK', source: 'previous' }]
           return { kind: 'tool_calls', calls: [{ name: 'execute_plan', id: 'plan', arguments: { steps } }] }
@@ -522,7 +535,7 @@ test('跨轮操作引用从计算开始，逐轮核对不打印、单份、再�
     let calls = 0
     const provider = { name: 'script', async complete() {
       calls++
-      if (calls === 1) return { kind: 'final', text: 'calculator' }
+      if (calls === 1) return interpretation(prompts[0])
       if (calls === 2) return { kind: 'tool_calls', calls: [
         { id: 'product', name: 'press_keys', arguments: { keys: first } },
       ] }
@@ -581,7 +594,7 @@ async function printTop(t, powerOff) {
         name: 'script',
         async complete({ messages }) {
           calls++
-          if (calls === 1) return { kind: 'final', text: 'calculator' }
+          if (calls === 1) return interpretation(intent)
           if (calls === 2) return { kind: 'tool_calls', calls: [{
             name: 'execute_plan', id: 'print', arguments: { steps: [{ action: 'PR1', source: 'stack' }] },
           }] }

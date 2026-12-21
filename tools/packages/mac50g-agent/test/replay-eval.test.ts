@@ -8,6 +8,7 @@ import { runAssistant } from "../src/assistant.js";
 import type { AgentEvent } from "../src/events.js";
 import type { MCPToolHandle } from "../src/mcp-client.js";
 import type { LLMProvider, LLMResponse } from "../src/providers/provider.js";
+import { interpretation } from "./interpret-fixture.js";
 
 // 从真实运行日志导出的回放场景；源日志名记录在每个场景的 sourceLog 字段。
 const fixturesDirectory = fileURLToPath(new URL("../../test/fixtures/replay/", import.meta.url));
@@ -16,7 +17,7 @@ interface ReplayFixture {
   name: string;
   sourceLog: string;
   intent: string;
-  routeText: string;
+  routeText: "manual" | "calculator";
   responses: LLMResponse[];
   finalDisplayText: string;
   finalStack?: { objectType?: string; text?: string };
@@ -95,8 +96,9 @@ test("JSONL 日志回放：路由、自动预处理、工具循环与最终证�
     const fixture = JSON.parse(
       await readFile(join(fixturesDirectory, file), "utf8"),
     ) as ReplayFixture;
+    // 历史记录的首轮只有分流结果。按新接口提供原题，保留后续模型响应和设备预期。
     const provider = scriptedProvider([
-      { kind: "final", text: fixture.routeText },
+      interpretation(fixture.intent, fixture.routeText),
       ...fixture.responses,
     ]);
     const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
@@ -116,6 +118,7 @@ test("JSONL 日志回放：路由、自动预处理、工具循环与最终证�
     });
 
     assert.equal(provider.remaining.length, 0, `${fixture.name} 有未消费的模型响应`);
+    assert.deepEqual(provider.requests[0].tools.map(tool => tool.name), ["interpret_request"]);
     assert.equal(result.answer, fixture.expected.answer);
     assert.deepEqual(result.keys, fixture.expected.keys);
     assert.equal(result.verified, fixture.expected.verified);

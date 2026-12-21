@@ -11,6 +11,7 @@ import {
 } from "../src/conversation-log.js";
 import type { MCPToolHandle } from "../src/mcp-client.js";
 import type { LLMProvider, LLMResponse } from "../src/providers/provider.js";
+import { interpretation } from "./interpret-fixture.js";
 
 type CompleteParams = Parameters<LLMProvider["complete"]>[0];
 type ScriptedResponse = LLMResponse | ((request: CompleteParams) => LLMResponse);
@@ -90,8 +91,9 @@ test("对话记录目录可用 MAC50G_AGENT_LOG_DIR 覆盖", () => {
 test("计算器对话持久化路由、模型轮次、思考、工具结果与读回证据", async () => {
   const directory = await mkdtemp(join(tmpdir(), "mac50g-conversation-calc-"));
   try {
+    const intent = "用 HP 50g 输入 2";
     const provider = scriptedProvider([
-      { kind: "final", text: "calculator" },
+      interpretation(intent),
       (request) => {
         request.callbacks?.onReasoningDelta?.("先按数字键");
         request.callbacks?.onTextDelta?.("准备按 2");
@@ -108,11 +110,11 @@ test("计算器对话持久化路由、模型轮次、思考、工具结果与�
     const log = await openConversationLog({
       provider: provider.name,
       model: provider.model,
-      intent: "用 HP 50g 输入 2",
+      intent,
     }, directory);
     const result = await runAssistant({
       provider,
-      intent: "用 HP 50g 输入 2",
+      intent,
       openCalculator: async () => fakeMCP(),
       lookupManual: async () => ({
         mode: "keyword",
@@ -140,6 +142,9 @@ test("计算器对话持久化路由、模型轮次、思考、工具结果与�
       "run_end",
     ]);
     assert.equal(records[1].phase, "route");
+    assert.deepEqual(records[1].tools.map((tool: { name: string }) => tool.name), ["interpret_request"]);
+    assert.equal(records[2].phase, "route");
+    assert.deepEqual(records[2].response, interpretation(intent));
     assert.equal(records[2].decision, "calculator");
     assert.equal(records[3].phase, "agent");
     assert.equal(records[4].name, "prepare_calculator");
@@ -176,8 +181,9 @@ test("计算器对话持久化路由、模型轮次、思考、工具结果与�
 test("手册说明对话持久化检索结果与模型答复", async () => {
   const directory = await mkdtemp(join(tmpdir(), "mac50g-conversation-manual-"));
   try {
+    const intent = "如何更换记忆电池？";
     const provider = scriptedProvider([
-      { kind: "final", text: "manual" },
+      interpretation(intent, "manual"),
       (request) => {
         request.callbacks?.onReasoningDelta?.("引用第 1-2 页");
         request.callbacks?.onTextDelta?.("见手册 1-2。");
@@ -185,11 +191,11 @@ test("手册说明对话持久化检索结果与模型答复", async () => {
       },
     ]);
     const log = await openConversationLog({
-      provider: provider.name, model: provider.model, intent: "如何更换记忆电池？",
+      provider: provider.name, model: provider.model, intent,
     }, directory);
     const result = await runAssistant({
       provider,
-      intent: "如何更换记忆电池？",
+      intent,
       openCalculator: async () => { throw new Error("不应连接计算器"); },
       lookupManual: async () => ({
         mode: "keyword",
@@ -210,6 +216,8 @@ test("手册说明对话持久化检索结果与模型答复", async () => {
       "model_request", "model_response",
       "run_end",
     ]);
+    assert.equal(records[2].phase, "route");
+    assert.deepEqual(records[2].response, interpretation(intent, "manual"));
     assert.equal(records[2].decision, "manual");
     assert.equal(records[4].name, "search_hp50g_manual");
     assert.match(JSON.stringify(records[5].messages), /backup battery CR2032/);
@@ -227,13 +235,14 @@ test("手册说明对话持久化检索结果与模型答复", async () => {
 test("手册检索失败时对话记录保留错误与 run_end", async () => {
   const directory = await mkdtemp(join(tmpdir(), "mac50g-conversation-error-"));
   try {
+    const intent = "如何更换记忆电池？";
     const log = await openConversationLog({
-      provider: "fake", intent: "如何更换记忆电池？",
+      provider: "fake", intent,
     }, directory);
     await assert.rejects(
       runAssistant({
-        provider: scriptedProvider([{ kind: "final", text: "manual" }]),
-        intent: "如何更换记忆电池？",
+        provider: scriptedProvider([interpretation(intent, "manual")]),
+        intent,
         openCalculator: async () => { throw new Error("不应连接计算器"); },
         lookupManual: async () => { throw new Error("手册查询失败"); },
         log,

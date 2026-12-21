@@ -4,6 +4,7 @@ import { HP50G_KEYS } from '../../packages/shared/dist/src/types.js'
 import { runAgent } from '../../packages/mac50g-agent/dist/src/agent.js'
 import { runAssistant } from '../../packages/mac50g-agent/dist/src/assistant.js'
 import { RunStopped } from '../../packages/mac50g-agent/dist/src/abort.js'
+import { interpretation } from '../../packages/mac50g-agent/dist/test/interpret-fixture.js'
 
 export const tool = (name, args = {}) => ({ name, arguments: args })
 export const press = keys => tool('press_keys', { keys: keys.split(' ') })
@@ -58,7 +59,7 @@ export async function replay(h, intent, steps, { history, signal, maxIterations 
   const provider = {
     name: 'offline',
     async complete({ messages, tools }) {
-      if (signal && !tools.length) return { kind: 'final', text: 'calculator' }
+      if (tools.length === 1 && tools[0].name === 'interpret_request') return interpretation(intent)
       const step = steps[round++]
       assert.ok(step, '超出回放脚本')
       const last = messages.at(-1)

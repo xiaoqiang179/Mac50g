@@ -12,6 +12,7 @@ import {
 } from "../src/limits.js";
 import type { MCPToolHandle } from "../src/mcp-client.js";
 import type { LLMProvider, LLMResponse } from "../src/providers/provider.js";
+import { interpretation } from "./interpret-fixture.js";
 
 test("轮数和超时参数接受 unlimited", () => {
   assert.equal(DEFAULT_MAX_ITERATIONS, 64);
@@ -22,16 +23,17 @@ test("轮数和超时参数接受 unlimited", () => {
 });
 
 test("锁定失败不会 cancel 或 unlock", async () => {
+  const intent = "计算 1+1";
   const calls: string[] = [];
   const provider: LLMProvider = {
     name: "fake",
     listModels: async () => [],
-    complete: async () => ({ kind: "final", text: "calculator" }),
+    complete: async () => interpretation(intent),
   };
   await assert.rejects(
     runAssistant({
       provider,
-      intent: "计算 1+1",
+      intent,
       openCalculator: async () => ({
         listTools: async () => [],
         callTool: async (name) => {
@@ -77,15 +79,16 @@ test("墙钟超时会中止卡住的手册路由", async () => {
 });
 
 test("openCalculator 卡住时也会被墙钟超时中止", { timeout: 2_000 }, async () => {
+  const intent = "计算 1+1";
   const provider: LLMProvider = {
     name: "hanging-connect",
     listModels: async () => [],
-    complete: async () => ({ kind: "final", text: "calculator" }),
+    complete: async () => interpretation(intent),
   };
   await assert.rejects(
     runAssistant({
       provider,
-      intent: "计算 1+1",
+      intent,
       openCalculator: () => new Promise<MCPToolHandle>(() => {}),
       lookupManual: async () => ({ mode: "keyword", results: [] }),
       options: { timeoutMs: 30, settleMs: 0 },
@@ -95,6 +98,7 @@ test("openCalculator 卡住时也会被墙钟超时中止", { timeout: 2_000 }, 
 });
 
 test("listTools 卡住时超时仍解锁并结束任务", { timeout: 2_000 }, async () => {
+  const intent = "计算 1+1";
   let unlocked = false;
   const mcp: MCPToolHandle = {
     listTools: () => new Promise(() => {}),
@@ -111,12 +115,12 @@ test("listTools 卡住时超时仍解锁并结束任务", { timeout: 2_000 }, as
   const provider: LLMProvider = {
     name: "hanging-tools",
     listModels: async () => [],
-    complete: async () => ({ kind: "final", text: "calculator" }),
+    complete: async () => interpretation(intent),
   };
   await assert.rejects(
     runAssistant({
       provider,
-      intent: "计算 1+1",
+      intent,
       openCalculator: async () => mcp,
       lookupManual: async () => ({ mode: "keyword", results: [] }),
       options: { timeoutMs: 30, settleMs: 0 },
@@ -172,6 +176,7 @@ test("会话结束时 cancel 带上当前锁 token", async () => {
 });
 
 test("未指定轮数时计算器循环在默认上限停止并带上已执行按键", async () => {
+  const intent = "一直按 1";
   const mcp: MCPToolHandle = {
     listTools: async () => [{ name: "press_keys" }],
     callTool: async (name, args) => {
@@ -189,7 +194,7 @@ test("未指定轮数时计算器循环在默认上限停止并带上已执行�
     name: "loop",
     listModels: async () => [],
     complete: async (request) => {
-      if (request.tools.length === 0) return { kind: "final", text: "calculator" };
+      if (request.tools[0]?.name === "interpret_request") return interpretation(intent);
       return {
         kind: "tool_calls",
         calls: [{ id: "c", name: "press_keys", arguments: { keys: ["one"] } }],
@@ -199,7 +204,7 @@ test("未指定轮数时计算器循环在默认上限停止并带上已执行�
   await assert.rejects(
     runAssistant({
       provider,
-      intent: "一直按 1",
+      intent,
       openCalculator: async () => mcp,
       lookupManual: async () => ({ mode: "keyword", results: [] }),
       options: { settleMs: 0, timeoutMs: Number.POSITIVE_INFINITY },
@@ -211,6 +216,7 @@ test("未指定轮数时计算器循环在默认上限停止并带上已执行�
 test("按键后的模型请求超时，异常和停止事件都保留宿主确认的按键", async () => {
   const controller = new AbortController();
   const stops: string[][] = [];
+  const intent = "输入 12";
   let pressed = false;
   const mcp: MCPToolHandle = {
     listTools: async () => [{ name: "press_keys" }],
@@ -225,13 +231,13 @@ test("按键后的模型请求超时，异常和停止事件都保留宿主确�
     close: async () => {},
   };
   await assert.rejects(runAssistant({
-    intent: "输入 12", signal: controller.signal, options: { timeoutMs: Infinity, settleMs: 0 },
+    intent, signal: controller.signal, options: { timeoutMs: Infinity, settleMs: 0 },
     openCalculator: async () => mcp, lookupManual: async () => ({ mode: "keyword", results: [] }),
     onEvent(event) { if (event.type === "cancelled") stops.push(event.keys); },
     provider: {
       name: "timeout", listModels: async () => [],
       async complete({ tools, signal }) {
-        if (!tools.length) return { kind: "final", text: "calculator" };
+        if (tools[0]?.name === "interpret_request") return interpretation(intent);
         if (!pressed) return { kind: "tool_calls", calls: [
           { id: "p", name: "press_keys", arguments: { keys: ["one", "two"] } },
         ] };

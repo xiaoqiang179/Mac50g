@@ -39,7 +39,7 @@ export function createExecution(
   const semantic = variant !== 'react' && variant !== 'no-semantic';
   const supportsPlan = ['get_status', 'read_stack', 'read_display_text', 'press_keys'].every(
     name => host.some(tool => tool.name === name));
-  const planner = supportsPlan && variant !== 'react' && variant !== 'no-plan' ? createPlanner(intent, resume, wake) : undefined;
+  const planner = supportsPlan && variant !== 'react' && variant !== 'no-plan' ? createPlanner(intent, resume, wake, params.understanding) : undefined;
   const tools = executor.tools.filter(t => semantic || !['enter_number', 'enter_rpn'].includes(t.name));
   if (planner) tools.push(...planner.tools);
   const allowed = new Set(tools.map(t => t.name));

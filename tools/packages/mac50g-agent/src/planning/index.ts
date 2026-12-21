@@ -1,4 +1,4 @@
-import { parseLimit } from '../limit-expression.js';
+import type { Understanding } from './intent.js';
 import { isAbortError, RunStopped } from '../abort.js';
 import { AuthorizationDenied } from '../authorization.js';
 import type { MCPToolInfo, ToolCall } from '../providers/provider.js';
@@ -6,7 +6,7 @@ import { applyCommand, createMatrix, recoverMatrix } from './matrix.js';
 import { calculator, check, mainScreen, type Execute, type ObjectRead, type Wake } from './observe.js';
 import { planSchema, type Command, type Step } from './request.js';
 import { drawCurve } from './plot.js';
-import { calculus, setMode, supportsLimit, updateField } from './skills.js';
+import { calculus, setMode, updateField } from './skills.js';
 
 interface Completed {
   step: Step;
@@ -48,8 +48,8 @@ function continuation(state: PlanState): MatrixContinuation | undefined {
   return { previous, next };
 }
 
-export function createPlanner(intent: string, resume?: MatrixContinuation, wake?: Wake) {
-  const { candidates, inputSchema, parse } = planSchema(intent);
+export function createPlanner(intent: string, resume?: MatrixContinuation, wake?: Wake, facts?: Understanding) {
+  const { candidates, inputSchema, parse } = planSchema(intent, facts);
   const state: PlanState = { phase: 'ready', original: intent, completed: [], remaining: [] };
   if (resume) {
     parse({ steps: [resume.previous.step, resume.next] });
@@ -60,13 +60,8 @@ export function createPlanner(intent: string, resume?: MatrixContinuation, wake?
     description: '成组执行已核实的步骤。先完整验参，每步核对现场。explore 仅查手册和现场，必须放在最后。',
     inputSchema,
   }];
-  // 只引用已独立解析且具备直接录入路径的原题对象，不把手册样例或预期答案填入槽位。
-  const limit = parseLimit(intent);
   const context = [
-    ...(limit && supportsLimit(limit) ? [
-      '原题已有可用的极限技能。核对原文后首先调用 execute_plan，参数为 ' +
-      JSON.stringify({ steps: [{ action: 'lim', ...limit }] }) + '。此技能自行录入并核对两层对象，无需另行探索或输入。',
-    ] : []),
+    '根据下列候选与 execute_plan 的参数定义填写每个槽位，逐项核对原文、限制和目标依赖。检索词不授予权限。',
     '能用 execute_plan 时优先一次提交关联步骤。参数只能来自原题、明确指定的栈顶或上一步对象。缺参先澄清。',
     '未覆盖的步骤先查手册、读现场，再逐步调用基础工具，每步等待读回。禁止在拒绝或结果未确定后换工具重试。',
     ...candidates.map(c => `${c.level} ${c.id}（${c.requires}）${c.input} → ${c.output}。${c.effects}。`),
