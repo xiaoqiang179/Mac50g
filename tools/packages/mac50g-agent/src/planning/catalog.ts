@@ -83,7 +83,7 @@ export const catalog = [
     effects: '改变 TVM 现值与焦点', recovery: '焦点变化时停下复读，禁止求解',
   },
   {
-    fields: { expression: '被积式', lower: '积分下限', upper: '积分上限' },
+    fields: { expression: '被积式', lower: '下限', upper: '上限' },
     id: 'integral', level: 'L1', keywords: ['定积分', '∫', 'integral'],
     source: '高级用户参考手册 3-288', evidence: 'calc-08',
     requires: 'RPN 主栈，精确模式', input: '4: 下限，3: 上限，2: X²，1: X',

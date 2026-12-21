@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runAssistant } from '../src/assistant.js';
-import { manualQuery, readInterpretation, type Goal } from '../src/planning/intent.js';
+import { manualQuery, readInterpretation, requirements, type Goal } from '../src/planning/intent.js';
 import { planSchema } from '../src/planning/request.js';
 import type { LLMProvider, LLMResponse } from '../src/providers/provider.js';
 
@@ -161,7 +161,39 @@ test('先按模型目标召回，拒绝不完整计划和直接发键，旧栈�
     }),
   });
   assert.equal(result.verified, false);
-  assert.equal(result.status, 'insufficient');
+  assert.equal(result.status, 'failed');
+  assert.match(result.answer, /目标或依赖/);
   assert.ok(!received.includes('press_keys'));
   assert.deepEqual(result.keys, []);
+});
+
+test('宽泛检索与必填角色分开，单字命中不要求读屏或打印画面的用户补窗口', () => {
+  for (const source of ['打印当前画面', '读一下当前画面']) {
+    const facts = readInterpretation(proposal([{ source, goal: source, terms: ['screen'], dependsOn: [] }]), source);
+    assert.ok(facts);
+    assert.equal(requirements(facts).planOnly, false);
+    assert.deepEqual(requirements(facts).missing, []);
+  }
+  const source = '请画 sin(x)';
+  const facts = readInterpretation(proposal([{ source, goal: '显示正弦函数曲线', terms: ['SIN'], dependsOn: [] }]), source);
+  assert.ok(requirements(facts).planOnly);
+  assert.ok(requirements(facts).roles.includes('xMin'));
+});
+
+test('模型检索词不能把明示的秩换成行列式，单步与多步都在执行前拒绝', () => {
+  const create = { source: '生成 2×2 随机矩阵', goal: '新建矩阵', terms: ['RANM'], dependsOn: [] };
+  const replace = { source: '求栈顶矩阵的秩', goal: '求秩', terms: ['DET'], dependsOn: [] };
+  for (const multi of [false, true]) {
+    const goals = multi ? [create, { ...replace, source: '求它的秩', dependsOn: [1] }] : [replace];
+    const original = goals.map(g => g.source).join('，');
+    const facts = readInterpretation(proposal(goals), original);
+    assert.ok(facts);
+    const { parse } = planSchema(original, facts);
+    const proposed = (action: string) => ({ steps: [
+      ...(multi ? [{ action: 'RANM', rows: 2, cols: 2 }] : []),
+      { action, source: multi ? 'previous' : 'stack' },
+    ] });
+    assert.throws(() => parse(proposed('DET')), /目标或依赖/);
+    assert.deepEqual(parse(proposed('RANK')), proposed('RANK').steps);
+  }
 });

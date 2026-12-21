@@ -45,3 +45,12 @@ test('拒绝重叠引用、猜值、重复角色、子表达式、越界截数�
   const reused = [entities[0], entities[1], { role: 'upper', source: '0' }];
   assert.throws(() => proposed('计算定积分，函数 X^2，下限 0', reused).parse({ steps: [{ ...step, upper: '0' }] }));
 });
+
+test('用完整表达式消解重复数字，模型两次都写反明示的参数名也不允许输入', () => {
+  const source = '对 X^2 求定积分，上限 2、下限 0';
+  const valid = [entities[0], entities[1], { role: 'upper', source: '2' }];
+  const steps = [{ ...step, upper: '2' }];
+  assert.deepEqual(proposed(source, valid).parse({ steps }), steps);
+  const wrong = [entities[0], { role: 'lower', source: '2' }, { role: 'upper', source: '0' }];
+  assert.throws(() => proposed(source, wrong).parse({ steps: [{ ...step, upper: '0', lower: '2' }] }), /原题/);
+});

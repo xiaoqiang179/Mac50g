@@ -4,7 +4,7 @@ import { canonicalExpression, parseLimit } from '../limit-expression.js';
 import { grounded } from './grounding.js';
 import { supportsPlot } from './plot.js';
 import { catalog, queryCatalog, type Action } from './catalog.js';
-import { goalCandidates, retrieve, type Understanding } from './intent.js';
+import { retrieve, type Understanding } from './intent.js';
 
 const source = z.enum(['stack', 'previous']).describe('stack 须原文明确引用栈顶，previous 为上一步实际输出');
 const size = z.int().min(1).max(10);
@@ -86,14 +86,14 @@ function checkSource(text: string, step: Step, facts?: Understanding) {
     }
     case 'integral': {
       const { action, ...slots } = step;
-      return !readOnly.test(text) && !negative.test(text) && grounded(facts, slots);
+      return !readOnly.test(text) && !negative.test(text) && grounded(facts, action, slots);
     }
     case 'tvm':
       return one(text, /(?:现值|\bPV)\s*(?:改|设|填|输入|=)\s*[成为至]?\s*([+−-]?\d+(?:\.\d+)?)(?![.\d,万亿])/gi)?.[1] === step.value;
     case 'plot': {
       const { action, ...slots } = step;
       return facts?.goals.length === 1 && !readOnly.test(text) && !negative.test(text) &&
-        !splitPrint(text) && !printScope(text) && grounded(facts, slots) &&
+        !splitPrint(text) && !printScope(text) && grounded(facts, action, slots) &&
         supportsPlot(step.expression, [step.xMin, step.xMax, step.yMin, step.yMax]);
     }
     case 'window':
@@ -109,13 +109,14 @@ function checkSource(text: string, step: Step, facts?: Understanding) {
 
 // 当前执行器一次传递一个实际输出。逐目标比对顺序和对象来源，探索或多余的动作不算完成。
 export function coversGoals(facts: Understanding | undefined, steps: readonly Step[]) {
-  if (!facts || facts.goals.length === 1) return true;
+  if (!facts) return true;
+  if (missingActions(facts.original, steps).length) return false;
+  if (facts.goals.length === 1) return true;
   const actions = steps.filter(s => s.action !== 'explore');
   if (actions.length !== facts.goals.length) return false;
   return facts.goals.every((goal, i) => {
     const step = actions[i];
-    const candidates = goalCandidates(goal);
-    if (!(candidates.length ? candidates : retrieve(goal)).some(c => c.id === step.action)) return false;
+    if (!retrieve(goal).some(c => c.id === step.action) || missingActions(goal.source, [step]).length) return false;
     const fromPrevious = 'source' in step && step.source === 'previous';
     return fromPrevious ? goal.dependsOn.length === 1 && goal.dependsOn[0] === i
       : goal.dependsOn.length === 0;

@@ -58,7 +58,10 @@ export function readInterpretation(response: LLMResponse, original: string): Und
     cursor = start + source.length;
   }
   if (original.slice(cursor).replace(/[\s，,。；;！!]/g, '') || constraints.some(s => !original.includes(s))) return;
-  const anchored = entities.map(e => ({ ...e, start: locate(original, e.source, e.occurrence) }));
+  const expressions = entities.filter(e => e.role === 'expression')
+    .map(e => ({ ...e, start: locate(original, e.source, e.occurrence) }));
+  const anchored = entities.map(e => ({ ...e, start: locate(original, e.source, e.occurrence,
+    e.role === 'expression' ? [] : expressions) }));
   if (anchored.some(e => e.start < 0)) return;
   return { ...result.data, original, entities: anchored };
 }
@@ -75,25 +78,24 @@ export function retrieve({ source, goal, terms }: Goal) {
   return catalog.filter(c => ids.has(c.id.toLowerCase()) || matches.includes(c));
 }
 
-// 仅用模型语义收紧输入要求。没有命中的目标仍可查手册，不能把查询词当作操作许可。
-export function goalCandidates(goal: Goal) {
-  const all = retrieve(goal);
-  const ids = new Set(goal.terms.map(s => s.toLowerCase()));
-  const explicit = all.filter(c => ids.has(c.id.toLowerCase()));
-  if (explicit.length) return explicit;
-  return retrieve({ ...goal, source: '' });
-}
-
+// 检索命中只给出候选。模型明确指向带参数的技能，或目标含有对应的数学输入时才要求补槽。
+// 不能因为原文与某条能力的说明碰巧共享一个汉字，就把全部候选的输入都当成用户必填项。
 export function requirements(facts?: Understanding) {
   const missing = new Map<string, string>();
   let planOnly = false;
   if (facts) {
     planOnly = facts.goals.length > 1;
     for (const goal of facts.goals) {
-      for (const c of goalCandidates(goal)) {
+      const ids = new Set(goal.terms.map(s => s.toLowerCase()));
+      for (const c of retrieve(goal)) {
         if (!('fields' in c)) continue;
+        const fields = Object.entries(c.fields);
+        const requested = ids.has(c.id.toLowerCase()) ||
+          facts.entities.some(e => Object.hasOwn(c.fields, e.role) && goal.source.includes(e.source)) ||
+          ('expression' in c.fields && /[a-z]\s*(?:\(|\^|²|³)/i.test(goal.source));
+        if (!requested) continue;
         planOnly = true;
-        for (const [role, label] of Object.entries(c.fields)) {
+        for (const [role, label] of fields) {
           if (facts.entities.filter(e => e.role === role).length !== 1) missing.set(role, label);
         }
       }

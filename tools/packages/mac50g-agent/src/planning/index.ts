@@ -69,6 +69,7 @@ export function createPlanner(intent: string, resume?: MatrixContinuation, wake?
   ].join('\n');
 
   let serial = 0;
+  let needsValidPlan = false;
   async function run(call: ToolCall, execute: Execute): Promise<unknown> {
     const planning = call.name === 'execute_plan';
     if (planning || writing(call)) {
@@ -77,6 +78,7 @@ export function createPlanner(intent: string, resume?: MatrixContinuation, wake?
       check(!state.pending, '上一步结果仍不确定，只允许重新观测，请勿重发');
     }
     if (!planning) {
+      check(!needsValidPlan || !writing(call), '计划尚未通过原文与参数校验，不可改用基础工具发键。');
       try {
         return await execute(call);
       } catch (error) {
@@ -86,7 +88,16 @@ export function createPlanner(intent: string, resume?: MatrixContinuation, wake?
     }
 
     const prior = state.completed.slice().reverse().find(item => item.level !== 'L3');
-    const steps = parse(call.arguments, state.completed.filter(c => c.level !== 'L3').map(c => c.step));
+    let steps: Step[];
+    try {
+      steps = parse(call.arguments, state.completed.filter(c => c.level !== 'L3').map(c => c.step));
+    } catch (error) {
+      needsValidPlan = true;
+      state.phase = 'paused';
+      state.issue = error instanceof Error && error.name !== 'ZodError' ? error.message : '计划参数未通过校验，请核对原题。';
+      throw error;
+    }
+    if (steps.some(s => s.action !== 'explore')) needsValidPlan = false;
     check(!steps.some(step => step.action !== 'explore' &&
       state.completed.some(item => item.step.action === step.action)), '此步骤已执行，请引用已有结果');
     state.remaining = steps.slice();

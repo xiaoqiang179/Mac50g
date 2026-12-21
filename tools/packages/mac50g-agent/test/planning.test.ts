@@ -259,3 +259,14 @@ test('极限技能下发参数定义，由模型填写原题参数', () => {
   assert.match(JSON.stringify(request.tools), /"expression"/)
   assert.doesNotMatch(request.context, /"expression"|首先调用|SIN\(X\)/)
 })
+
+test('拒绝错误提槽后仍能重新观测和修正计划，不能用探索或裸键绕行', async () => {
+  const planner = createPlanner(request);
+  const { execute, inputs } = replayMatrix();
+  await assert.rejects(planner.run(plan({ ...generate, rows: 4 }, rank), execute), /原题/);
+  await planner.run(plan({ action: 'explore', query: '矩阵' }), execute);
+  await assert.rejects(planner.run({ id: 'raw', name: 'press_keys', arguments: { keys: ['four'] } }, execute), /参数校验/);
+  assert.deepEqual(inputs, []);
+  await planner.run(plan(generate, rank), execute);
+  assert.deepEqual(inputs, ['{10 10}', 'RANM', 'RANK']);
+});
