@@ -10,11 +10,15 @@
 #include "LegacySerial.h"
 #include "Legacy/IO.h"
 
-enum {
-    HPEmu48LegacyTimer2CyclesPerTick = 664
-};
+/* ENGINE.C selects dwT2Cycles per 1/16384 s. TIMER.C uses a 62 ms
+ * Timer1 period and integer division for the cycle estimate in CalcT2. */
+static uint64_t hpemu48_timer1_phase_threshold(void) {
+    return (uint64_t)dwT2Cycles * 16384 * 62;
+}
 
-static const uint64_t HPEmu48LegacyTimer1PhaseThreshold = 374833152ULL;
+static uint32_t hpemu48_timer2_cycles_per_tick(void) {
+    return (9 * dwT2Cycles) / 5;
+}
 
 static BOOL gTimersRunning;
 static uint64_t gTimerLastCycles;
@@ -93,18 +97,18 @@ static void hpemu48_legacy_timers_advance_delta(uint64_t cycleDelta) {
         return;
     }
 
+    const uint64_t timer1Threshold = hpemu48_timer1_phase_threshold();
     gTimer1PhaseMilliCycles += cycleDelta * 1000;
-    while (gTimer1PhaseMilliCycles >= HPEmu48LegacyTimer1PhaseThreshold) {
-        gTimer1PhaseMilliCycles -= HPEmu48LegacyTimer1PhaseThreshold;
+    while (gTimer1PhaseMilliCycles >= timer1Threshold) {
+        gTimer1PhaseMilliCycles -= timer1Threshold;
         Chipset.t1 = (Chipset.t1 - 1) & 0x0F;
         hpemu48_legacy_check_timer1(Chipset.t1);
     }
 
+    const uint32_t timer2Period = hpemu48_timer2_cycles_per_tick();
     const uint64_t timer2Cycles = gTimer2CycleRemainder + cycleDelta;
-    const uint64_t timer2Ticks =
-        timer2Cycles / HPEmu48LegacyTimer2CyclesPerTick;
-    gTimer2CycleRemainder =
-        (uint32_t)(timer2Cycles % HPEmu48LegacyTimer2CyclesPerTick);
+    const uint64_t timer2Ticks = timer2Cycles / timer2Period;
+    gTimer2CycleRemainder = (uint32_t)(timer2Cycles % timer2Period);
     if (timer2Ticks != 0) {
         Chipset.t2 -= (DWORD)timer2Ticks;
         if (Chipset.inte && (Chipset.t2 & 0x80000000U) != 0 &&
@@ -146,7 +150,7 @@ HPEmu48LegacyStatus hpemu48_legacy_idle(
 }
 
 void StartTimers(void) {
-    if (gTimersRunning || (Chipset.IORam[TIMER2_CTRL] & RUN) == 0) {
+    if (gTimersRunning || dwT2Cycles == 0 || (Chipset.IORam[TIMER2_CTRL] & RUN) == 0) {
         return;
     }
     gTimersRunning = TRUE;
@@ -199,15 +203,47 @@ void SetT2(DWORD value) {
     hpemu48_legacy_check_timer2(Chipset.t2);
 }
 
+/* MOPS.C ReadIO(0x19): the card contacts can pull the interrupt lines low
+ * when detection is off. A debugger/LCD peek must not acknowledge anything. */
+static BYTE hpemu48_read_srq2(BOOL update) {
+    if (update) {
+        UpdateKdnBit();
+    }
+    BYTE value = Chipset.IORam[SRQ2];
+    BOOL nint2 = Chipset.IORam[SRQ1] == 0 && (value & LSRQ) == 0;
+    if ((Chipset.IORam[CARDCTL] & ECDT) == 0 &&
+        (Chipset.IORam[TIMER2_CTRL] & RUN) != 0) {
+        nint2 = nint2 && (Chipset.cards_status & (P2W | P2C)) != P2C;
+        if ((Chipset.cards_status & (P1W | P1C)) == P1C) {
+            value &= (BYTE)~NINT;
+        }
+    }
+    value = (value & (BYTE)~NINT2) | (nint2 ? NINT2 : 0);
+    if (update) {
+        Chipset.IORam[SRQ2] = value;
+    }
+    return value;
+}
+
 void ReadIO(BYTE *destination, DWORD offset, DWORD count, BOOL update) {
     for (DWORD index = 0; index < count; ++index) {
         const DWORD current = offset + index;
-        if (current == CARDCTL) {
-            Chipset.IORam[current] &= (ECDT | RCDT);
-            if ((Chipset.IORam[SRQ2] & NINT) == 0) {
-                Chipset.IORam[current] |= SMP;
-            }
+        if (current >= CRC && current < CRC + 4) {
+            destination[index] = (Chipset.crc >> ((current - CRC) * 4)) & 0x0F;
+        } else if (current == LPE) {
             destination[index] = Chipset.IORam[current];
+            if (update) {
+                Chipset.IORam[current] &= (BYTE)~RST;
+            }
+        } else if (current == CARDCTL) {
+            BYTE control = Chipset.IORam[current] & (ECDT | RCDT);
+            if ((Chipset.IORam[SRQ2] & NINT) == 0) {
+                control |= SMP;
+            }
+            destination[index] = control;
+            if (update) {
+                Chipset.IORam[current] = control;
+            }
         } else if (current == CARDSTAT) {
             destination[index] =
                 (Chipset.IORam[CARDCTL] & ECDT) != 0
@@ -229,22 +265,38 @@ void ReadIO(BYTE *destination, DWORD offset, DWORD count, BOOL update) {
                 Chipset.IORam[RCS] &= (BYTE)~RBF;
                 hpemu48_legacy_serial_update_usrq();
             }
+        } else if (current == SRQ2) {
+            destination[index] = hpemu48_read_srq2(update);
         } else if (current == LCR) {
             destination[index] =
                 Chipset.IORam[current] & (LED | ELBE);
         } else if (current == LBR) {
             destination[index] = Chipset.IORam[current] & LBO;
+        } else if ((current >= DISP1CTL && current < LINECOUNT) ||
+                   (current >= DISP2CTL && current < DISP2CTL + 5)) {
+            destination[index] = 3; /* Write-only LCD address/stride registers. */
+        } else if (current == LINECOUNT + 1) {
+            destination[index] = Chipset.IORam[current];
+            if (update) {
+                /* MOPS.C latches the high nibble into 0x2A..0x2D on read. */
+                memset(&Chipset.IORam[current + 1], destination[index], 4);
+            }
         } else if (current == TIMER1_CTRL) {
-            (void)ReadT1();
+            if (update) {
+                (void)ReadT1();
+            }
             destination[index] = Chipset.IORam[current];
         } else if (current == TIMER2_CTRL) {
-            (void)ReadT2();
+            if (update) {
+                (void)ReadT2();
+            }
             destination[index] = Chipset.IORam[current];
         } else if (current == TIMER1) {
-            destination[index] = ReadT1();
+            destination[index] = update ? ReadT1() : Chipset.t1;
         } else if (current >= TIMER2 && current < 0x40) {
+            const DWORD timer2 = update ? ReadT2() : Chipset.t2;
             destination[index] =
-                (BYTE)((ReadT2() >> ((current - TIMER2) * 4)) & 0x0F);
+                (BYTE)((timer2 >> ((current - TIMER2) * 4)) & 0x0F);
         } else {
             destination[index] = Chipset.IORam[current];
         }
@@ -257,7 +309,16 @@ void WriteIO(BYTE *source, DWORD offset, DWORD count) {
     while (index < count) {
         const DWORD current = offset + index;
         const BYTE value = source[index] & 0x0F;
-        if (current == BAUD) {
+        if (current >= CRC && current < CRC + 4) {
+            const DWORD shift = (current - CRC) * 4;
+            Chipset.crc = (WORD)((Chipset.crc & ~(0x0FU << shift)) |
+                                 ((DWORD)value << shift));
+        } else if (current == LPD || current == 0x0A || current == CARDSTAT ||
+                   current == SRQ1 || current == SRQ2 ||
+                   (current > LINECOUNT + 1 && current < TIMER1_CTRL) ||
+                   current == 0x35 || current == 0x36) {
+            /* Read-only status registers and reserved LCD addresses. */
+        } else if (current == BAUD) {
             Chipset.IORam[current] =
                 (Chipset.IORam[current] & UCK) | (value & 0x07);
         } else if (current == CARDCTL) {
@@ -343,6 +404,13 @@ void WriteIO(BYTE *source, DWORD offset, DWORD count) {
         } else if (current == LBR) {
             hpemu48_legacy_redeye_write(value & LBO);
             Chipset.IORam[current] = value & LBO;
+        } else if (current == LINECOUNT + 1) {
+            /* Only the two LC bits set display geometry. The GX bus samples
+             * DA19 directly here on each ROM access. M32 is read-only. */
+            Chipset.lcounter =
+                (Chipset.lcounter & ~0x30U) | ((value & (LC5 | LC4)) << 4);
+            Chipset.IORam[current] = (Chipset.IORam[current] & M32) |
+                                     (value & (DA19 | LC5 | LC4));
         } else if (current == TIMER1_CTRL) {
             Chipset.IORam[current] = value;
             (void)ReadT1();
@@ -403,9 +471,6 @@ void WriteIO(BYTE *source, DWORD offset, DWORD count) {
                 Chipset.loffset = (signed short)lineOffset;
             } else if (current == LINECOUNT) {
                 Chipset.lcounter = (Chipset.lcounter & ~0x0FU) | value;
-            } else if (current == LINECOUNT + 1) {
-                Chipset.lcounter =
-                    (Chipset.lcounter & ~0x30U) | ((value & 0x03U) << 4);
             } else if (current >= DISP2CTL && current < DISP2CTL + 5) {
                 DWORD address = 0;
                 for (DWORD nibble = 0; nibble < 5; ++nibble) {
@@ -473,8 +538,8 @@ void hpemu48_legacy_timers_restore_phase_state(
     uint64_t phaseMilliCycles,
     uint32_t cycleRemainder
 ) {
-    gTimer1PhaseMilliCycles = phaseMilliCycles % HPEmu48LegacyTimer1PhaseThreshold;
-    gTimer2CycleRemainder = cycleRemainder % HPEmu48LegacyTimer2CyclesPerTick;
+    gTimer1PhaseMilliCycles = phaseMilliCycles % hpemu48_timer1_phase_threshold();
+    gTimer2CycleRemainder = cycleRemainder % hpemu48_timer2_cycles_per_tick();
     gTimerLastCycles = Chipset.cycles;
 }
 
@@ -498,7 +563,7 @@ HPEmu48LegacyStatus hpemu48_legacy_probe_read_io(
         count > 0x40 - offset) {
         return HPEmu48LegacyStatusInvalidArgument;
     }
-    ReadIO(nibbles, offset, count, update != 0);
+    ReadIO(nibbles, offset, (DWORD)count, update != 0);
     if (update != 0 && offset + count == 0x40) {
         const BYTE nibble = nibbles[count - 1];
         Chipset.crc =
@@ -521,6 +586,6 @@ HPEmu48LegacyStatus hpemu48_legacy_probe_write_io(
             return HPEmu48LegacyStatusInvalidArgument;
         }
     }
-    WriteIO((BYTE *)nibbles, offset, count);
+    WriteIO((BYTE *)nibbles, offset, (DWORD)count);
     return HPEmu48LegacyStatusOK;
 }

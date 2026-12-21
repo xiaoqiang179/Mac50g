@@ -1,6 +1,6 @@
 # 第三方代码、数据与来源矩阵
 
-最后更新：2026-12-19
+最后更新：2026-12-21
 
 本文档记录 Mac50g 当前仓库中可追溯到外部项目的代码、行为、数据和图像来源，供迁移
 审计、发布打包和源码提供检查使用。它描述工程事实，不替代法律意见。对于“参考行为
@@ -52,6 +52,11 @@ Carlier、Christoph Gießelink 及其他贡献者开发，并以 GPL 第 2 版�
 | `Sources/Emu48LegacyCore/LegacyPlatformProbe.c` | `ENGINE.C`、`KEYBOARD.C`、`SOUND.C`，全局声明另见 `FILES.C`、`MOPS.C` | 项目宿主适配；键盘扫描、KDN 和部分音调入口沿用上游行为，事件队列、pthread 保护、状态快照和 drain ABI 为项目实现 | 编译进应用；按混合来源保守记录 |
 | `Sources/Emu48LegacyCore/Emu48LegacyCompat.h` | 主要参考 `EMU48.H` | 项目编译兼容层；替代 Win32 类型/PCH，汇总上游全局和函数声明 | 编译进应用；不是单一上游文件复制 |
 | `Sources/Emu48LegacyCore/include/Emu48LegacyCore.h` | 无单一对应文件；状态字段参考 `Types.h`、`IO.h` 和设备状态 | 项目公开 C ABI；定义所有权、状态码、ROM、step、键盘、音频、打印传输、LCD、存储和观察边界 | 编译进应用；项目接口 |
+
+48GX 扩展沿用上表许可和来源。机型配置来自 `FILES.C::NewDocument` 和
+`ENGINE.C::SetT2Cycles`。G 型无外卡映射、DA19、CRC、SRQ、Timer 及显示尺寸按
+`MOPS.C`、`TIMER.C`、`DISPLAY.C`、`EMU48.H` 适配。普通栈读回按 `RPL.C`
+选择 G 型系统指针和对象长度规则。机型查询 ABI、存档隔离和确定性 CLI 为项目实现。
 
 ## 3. 其他已跟踪的来源
 

@@ -38,6 +38,45 @@ extern void EvalOpcode(LPBYTE instructionWindow);
 extern void hpemu48_legacy_timers_reset(void);
 extern void hpemu48_legacy_restore_loaded_storage_metadata(void);
 
+/* FILES.C NewDocument and ENGINE.C SetT2Cycles. Capacities exclude any
+ * external Port 2 card. Describing a model does not enable its execution. */
+const HPEmu48LegacyModelInfo *hpemu48_legacy_model_info(HPEmu48LegacyModel model) {
+    static const HPEmu48LegacyModelInfo models[] = {
+        {
+            .model = HPEmu48LegacyModel50g, .calculatorClass = 50,
+            .packedROMBytes = 2 * 1024 * 1024, .cyclesPerSample = 369,
+            .lcdWidth = HPEmu48LegacyLCDWidth, .lcdHeight = 80,
+            .port0KiB = 256, .port1KiB = 128, .port2KiB = 128,
+            .initialCardsStatus = 0xF, .hasFlash = 1, .hasSD = 1, .canLoad = 1
+        },
+        {
+            .model = HPEmu48LegacyModel48GX,
+            .packedROMBytes = 512 * 1024, .cyclesPerSample = 123,
+            .lcdWidth = HPEmu48LegacyLCDWidth, .lcdHeight = 64,
+            .port0KiB = 128, .port1KiB = 128,
+            .initialCardsStatus = 0xA, .canLoad = 1
+        },
+        {
+            .model = HPEmu48LegacyModel48SX,
+            .packedROMBytes = 256 * 1024, .cyclesPerSample = 82,
+            .lcdWidth = HPEmu48LegacyLCDWidth, .lcdHeight = 64,
+            .port0KiB = 32, .port1KiB = 128,
+            .initialCardsStatus = 0x5
+        },
+        {
+            .model = HPEmu48LegacyModel49G,
+            .packedROMBytes = 2 * 1024 * 1024, .cyclesPerSample = 123,
+            .lcdWidth = HPEmu48LegacyLCDWidth, .lcdHeight = 64,
+            .port0KiB = 256, .port1KiB = 128, .port2KiB = 128,
+            .initialCardsStatus = 0xF, .hasFlash = 1
+        }
+    };
+    for (size_t i = 0; i < ARRAYSIZEOF(models); ++i) {
+        if (models[i].model == model) return &models[i];
+    }
+    return NULL;
+}
+
 static WORD hpemu48_legacy_keyboard_input(void) {
     WORD input = 0;
     for (BYTE row = 0; row < HPEmu48LegacyKeyboardRowCount; ++row) {
@@ -59,13 +98,16 @@ static void hpemu48_legacy_reset_audio_edges(void) {
 }
 
 void hpemu48_legacy_probe_reset(void) {
+    const HPEmu48LegacyModelInfo *model = hpemu48_legacy_current_model_info();
+    if (model == NULL) model = hpemu48_legacy_model_info(HPEmu48LegacyModel50g);
     memset(&Chipset, 0, sizeof(Chipset));
-    Chipset.type = 'Q';
+    cCurrentRomType = Chipset.type = (BYTE)model->model;
+    nCurrentClass = model->calculatorClass;
     Chipset.IOBase = 0x100000;
     Chipset.inte = TRUE;
     Chipset.intk = TRUE;
     Chipset.IORam[LPE] = RST;
-    dwT2Cycles = 123 * 3;
+    dwT2Cycles = model->cyclesPerSample;
     bInterrupt = FALSE;
     hpemu48_legacy_reset_audio_edges();
     hpemu48_legacy_redeye_reset();

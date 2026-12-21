@@ -9515,6 +9515,21 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - 对照 Plus SP67 和 SP68 源码核对四款配置，复核本地四个 ZIP 的 CRC、解出镜像与本地文件的一致性及 SHA-256。检查四份文档的 49 个本地链接、13 个标题锚点、9 张表格、代码围栏和 git diff --check。
 - 本次只改文档，未改动 ROM 或运行模拟器。下一步先增加四款机型的只读配置查询与 50g 回归，准备 48GX 键表、KML 和参考轨迹。
 
+## 2026-12-21 — 记录 0413 — 阶段 8A 接通无外卡的 48GX
+
+- 在 Emu48LegacyCore 的 Emu48LegacyCore.h、LegacyPlatformProbe.c、LegacyMemoryBus.c、
+  LegacyTimerIO.c 和 LegacyRPL.c 增加机型配置与显式加载。Q 默认为 50g，G 可运行，
+  S 和 X 仅可查询。48GX 使用普通 Saturn、512 KiB 只读 ROM、128 KiB P0/P1、
+  123 周期采样、64 行显示及 G 型只读普通栈。支持 DA19、卡状态、CRC、SRQ 和复位。
+- GX 的 v3 快照不含可写 ROM、外卡和 Flash 状态。恢复时先检查机型、镜像身份、
+  端口、块和设备字段。探针与快照共用卡状态检查，拒绝非法高位及不存在的外卡。
+  50g 保留旧 C 加载入口及 v2/v3 兼容。新增 LegacyGXModelTests、LegacyGXTimerTests、
+  LegacyGXStackTests，覆盖复位、错机型、损坏快照、无副作用读取、计时、栈对象和写保护。
+- 对照只读 Plus SP67 的 MOPS.C 临时差分，GX 190,552 次、Q 63,560 次 MMU 访问相符，
+  每款另核对 8,192 个 ROM 地址及 36 次配置。与 RPL.C 对照 17 个合成对象。
+  G 和 Q 快照均通过保存、复位、恢复、再次导出的逐字节比对。
+  未覆盖完整 ROM 指令轨迹、外部 P2、实时逐行 LCD 扫描、Metakernel 和对象交换。
+
 ## 2026-12-21 — 记录 0419 — 确定计算器助手的分层规划与执行架构
 
 - 在 AI_AGENT_ARCHITECTURE.md 确定单 Agent、分层 Plan-and-Execute、按需动态重规划和局部受限 ReAct。

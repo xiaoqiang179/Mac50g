@@ -31,6 +31,9 @@ Copyright 2019 Carl Reinke，并以 GPL 第 2 版或任何后续版本发布。O
 源码树中的 `docs/HP50G_KEY_MATRIX_PROVENANCE.md`；随应用分发时该文档位于本文件
 同一许可证目录。皮肤包和 ROM 不随项目分发。
 
+HP 48GX 的经典 Saturn 内存映射、计时、显示和普通栈读取依据 Emu48 Plus SP67
+的 `FILES.C`、`ENGINE.C`、`MOPS.C`、`TIMER.C`、`DISPLAY.C` 和 `RPL.C` 适配。
+
 默认键盘的 `KeyLegends.svg` 使用以下字体排版，应用只嵌入键帽图例的 SVG 轮廓，
 不分发字体文件。
 

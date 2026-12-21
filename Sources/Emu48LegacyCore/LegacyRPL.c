@@ -13,10 +13,13 @@
 #include <stdint.h>
 #include <stdio.h>
 
+/* RPL.C: the ordinary GX and Q stacks share these two system pointers. */
+#define HP_EMU48_GQ_DSKTOP   0x806F8
+#define HP_EMU48_GQ_EDITLINE 0x806FD
+
+/* Allocation and stack writes are Q-only. GX has a different AVMEM. */
 #define HP_EMU48_Q_TEMPTOP 0x806EE
 #define HP_EMU48_Q_RSKTOP  0x806F3
-#define HP_EMU48_Q_DSKTOP  0x806F8
-#define HP_EMU48_Q_EDITLINE 0x806FD
 #define HP_EMU48_Q_AVMEM   0x80E9B
 
 #define HP_EMU48_RPL_DOINT      0x02614
@@ -317,6 +320,20 @@ static HPEmu48LegacyStatus hpemu48_rpl_core_object_size(
     }
 
     const DWORD prolog = hpemu48_rpl_core_pack(address, 5);
+    /* RPL_SkipOb: on GX, HP49-only prologs are single five-nibble words. */
+    if (cCurrentRomType == 'G') {
+        switch (prolog) {
+        case HP_EMU48_RPL_DOINT:
+        case HP_EMU48_RPL_DOLNGREAL:
+        case HP_EMU48_RPL_DOLNGCMP:
+        case HP_EMU48_RPL_DOMATRIX:
+        case HP_EMU48_RPL_DOFLASHP:
+        case HP_EMU48_RPL_DOAPLET:
+        case HP_EMU48_RPL_DOMINIFONT:
+            *objectSize = 5;
+            return HPEmu48LegacyStatusOK;
+        }
+    }
     size_t length = 0;
     switch (prolog) {
     case HP_EMU48_RPL_DOFLASHP: length = 12; break;
@@ -485,8 +502,11 @@ HPEmu48LegacyStatus hpemu48_legacy_rpl_depth(uint32_t *depth)
         return HPEmu48LegacyStatusROMNotLoaded;
     }
 
-    const DWORD editLine = hpemu48_rpl_read5(HP_EMU48_Q_EDITLINE);
-    const DWORD dataStackTop = hpemu48_rpl_read5(HP_EMU48_Q_DSKTOP);
+    if (cCurrentRomType != 'G' && cCurrentRomType != 'Q') {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+    const DWORD editLine = hpemu48_rpl_read5(HP_EMU48_GQ_EDITLINE);
+    const DWORD dataStackTop = hpemu48_rpl_read5(HP_EMU48_GQ_DSKTOP);
     if (editLine < dataStackTop || (editLine - dataStackTop) < 5) {
         return HPEmu48LegacyStatusMalformedObject;
     }
@@ -515,7 +535,7 @@ HPEmu48LegacyStatus hpemu48_legacy_rpl_pick(
         return HPEmu48LegacyStatusInvalidArgument;
     }
 
-    const DWORD dataStackTop = hpemu48_rpl_read5(HP_EMU48_Q_DSKTOP);
+    const DWORD dataStackTop = hpemu48_rpl_read5(HP_EMU48_GQ_DSKTOP);
     const DWORD entryAddress = hpemu48_rpl_core_add(
         dataStackTop, (size_t)(level - 1) * 5);
     const DWORD objectAddress = hpemu48_rpl_read5(entryAddress);
@@ -893,7 +913,7 @@ DWORD hpemu48_rpl_create_temp_without_gc(DWORD objectSize)
 
     const DWORD allocationSize = objectSize + 6;
     const DWORD returnStackTop = hpemu48_rpl_read5(HP_EMU48_Q_RSKTOP);
-    const DWORD dataStackTop = hpemu48_rpl_read5(HP_EMU48_Q_DSKTOP);
+    const DWORD dataStackTop = hpemu48_rpl_read5(HP_EMU48_GQ_DSKTOP);
 
     if (returnStackTop + allocationSize > dataStackTop) {
         return 0;
@@ -969,7 +989,7 @@ HPEmu48LegacyStatus hpemu48_legacy_rpl_push(
     if (status != HPEmu48LegacyStatusOK) {
         return status;
     }
-    if (level > depth + 1) {
+    if (cCurrentRomType != 'Q' || level > depth + 1) {
         return HPEmu48LegacyStatusInvalidArgument;
     }
 
@@ -989,7 +1009,7 @@ HPEmu48LegacyStatus hpemu48_legacy_rpl_push(
      * before the stack write and must not leave a half-applied operation.
      */
     const DWORD returnStackTop = hpemu48_rpl_read5(HP_EMU48_Q_RSKTOP);
-    const DWORD dataStackTop = hpemu48_rpl_read5(HP_EMU48_Q_DSKTOP);
+    const DWORD dataStackTop = hpemu48_rpl_read5(HP_EMU48_GQ_DSKTOP);
     const DWORD allocationSize = (DWORD)objectSize + 6;
     if (returnStackTop + allocationSize + 5 > dataStackTop) {
         return HPEmu48LegacyStatusOutOfMemory;
@@ -1004,8 +1024,8 @@ HPEmu48LegacyStatus hpemu48_legacy_rpl_push(
         return status;
     }
 
-    DWORD stackTop = hpemu48_rpl_read5(HP_EMU48_Q_DSKTOP) - 5;
-    hpemu48_rpl_write5(HP_EMU48_Q_DSKTOP, stackTop);
+    DWORD stackTop = hpemu48_rpl_read5(HP_EMU48_GQ_DSKTOP) - 5;
+    hpemu48_rpl_write5(HP_EMU48_GQ_DSKTOP, stackTop);
     for (uint32_t index = 1; index < level; ++index) {
         hpemu48_rpl_write5(stackTop, hpemu48_rpl_read5(stackTop + 5));
         stackTop += 5;
@@ -1033,7 +1053,7 @@ HPEmu48LegacyStatus hpemu48_legacy_rpl_replace(
     if (status != HPEmu48LegacyStatusOK) {
         return status;
     }
-    if (level > depth) {
+    if (cCurrentRomType != 'Q' || level > depth) {
         return HPEmu48LegacyStatusInvalidArgument;
     }
 
@@ -1043,7 +1063,7 @@ HPEmu48LegacyStatus hpemu48_legacy_rpl_replace(
         return status;
     }
 
-    const DWORD dataStackTop = hpemu48_rpl_read5(HP_EMU48_Q_DSKTOP);
+    const DWORD dataStackTop = hpemu48_rpl_read5(HP_EMU48_GQ_DSKTOP);
     hpemu48_rpl_write5(
         dataStackTop + (level - 1) * 5,
         objectAddress

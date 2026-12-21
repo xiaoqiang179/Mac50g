@@ -19,6 +19,7 @@ enum { HPEmu48LegacyStatusRegisterNibbleCount = 4 };
 enum { HPEmu48LegacyReturnStackDepth = 8 };
 enum { HPEmu48LegacyKeyboardRowCount = 9 };
 enum { HPEmu48LegacyLCDWidth = 131 };
+/* Maximum frame capacity. Use the active model's dimensions for the image. */
 enum { HPEmu48LegacyLCDHeight = 80 };
 enum { HPEmu48LegacyLCDPixelCount = HPEmu48LegacyLCDWidth * HPEmu48LegacyLCDHeight };
 enum { HPEmu48LegacySystemFontGlyphCount = 256 };
@@ -88,6 +89,34 @@ typedef enum HPEmu48LegacyStatus {
     HPEmu48LegacyStatusBufferTooSmall = 4,
     HPEmu48LegacyStatusMalformedObject = 5
 } HPEmu48LegacyStatus;
+
+/* Values match Emu48 KML Model. Q here denotes the HP 50g (Class 50) only. */
+typedef enum HPEmu48LegacyModel {
+    HPEmu48LegacyModel50g = 'Q',
+    HPEmu48LegacyModel48GX = 'G',
+    HPEmu48LegacyModel48SX = 'S',
+    HPEmu48LegacyModel49G = 'X'
+} HPEmu48LegacyModel;
+
+typedef struct HPEmu48LegacyModelInfo {
+    HPEmu48LegacyModel model;
+    uint32_t packedROMBytes;
+    uint16_t lcdWidth;
+    uint16_t lcdHeight;
+    uint16_t cyclesPerSample; /* cycles per 1/16384 second */
+    uint16_t port0KiB;
+    uint16_t port1KiB;
+    uint16_t port2KiB; /* internal RAM only, zero for an external slot */
+    uint8_t calculatorClass;
+    uint8_t initialCardsStatus;
+    uint8_t hasFlash;
+    uint8_t hasSD;
+    uint8_t canLoad;
+} HPEmu48LegacyModelInfo;
+
+/* Immutable process-lifetime records. Unknown model or no loaded ROM -> NULL. */
+const HPEmu48LegacyModelInfo *hpemu48_legacy_model_info(HPEmu48LegacyModel model);
+const HPEmu48LegacyModelInfo *hpemu48_legacy_current_model_info(void);
 
 typedef enum HPEmu48LegacyModule {
     HPEmu48LegacyModulePort0 = 0,
@@ -274,6 +303,13 @@ typedef struct HPEmu48LegacySystemFontInfo {
 void hpemu48_legacy_probe_reset(void);
 void hpemu48_legacy_eval_opcode(uint8_t *instructionWindow);
 void hpemu48_legacy_probe_copy_state(HPEmu48LegacyProbeState *state);
+/* Explicit model loading validates packed size before replacing any state. */
+HPEmu48LegacyStatus hpemu48_legacy_load_packed_rom_for_model(
+    HPEmu48LegacyModel model,
+    const uint8_t *bytes,
+    size_t byteCount
+);
+/* Original 50g loader, also used with short synthetic ROMs in tests. */
 HPEmu48LegacyStatus hpemu48_legacy_load_packed_rom(
     const uint8_t *bytes,
     size_t byteCount
@@ -378,7 +414,8 @@ HPEmu48LegacyStatus hpemu48_legacy_probe_write_memory(
 );
 
 /*
- * Resolve one Q-series Saturn ROM-view address without changing Bank_FF.
+ * Resolve a Saturn ROM-view address without changing Bank_FF.
+ * GX uses the current DA19 setting and ignores bankSelectAddress.
  * `bankSelectAddress` is the value written through RomSwitch; packed ROM
  * bytes expand low nibble first, then high nibble.
  */
@@ -388,7 +425,7 @@ HPEmu48LegacyStatus hpemu48_legacy_resolve_rom_address(
     HPEmu48LegacyROMAddress *resolved
 );
 
-/* Copy unpacked ROM nibbles through the same Q bank mapping used by Npeek. */
+/* Copy unpacked ROM nibbles through the same ROM mapping used by Npeek. */
 HPEmu48LegacyStatus hpemu48_legacy_copy_rom_nibbles(
     uint32_t bankSelectAddress,
     uint32_t saturnAddress,
@@ -430,7 +467,8 @@ HPEmu48LegacyStatus hpemu48_legacy_rpl_object_size(
 );
 
 /*
- * Report the current Q-series RPL data-stack depth (0 when empty).
+ * Report the 50g or standard 48GX RPL data-stack depth (0 when empty).
+ * The GX stack is read-only. Push and replace are available only on the 50g.
  * Returns ROMNotLoaded before a ROM is loaded and MalformedObject when the
  * system stack pointers are inconsistent.
  */

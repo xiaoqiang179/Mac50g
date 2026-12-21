@@ -1,5 +1,5 @@
 /*
- * HP49/50 memory, configuration, I/O, ROM-bank, and LCD behavior adapted from
+ * HP48/49/50 memory, configuration, I/O, ROM-bank, and LCD behavior adapted from
  * Emu48 MOPS.C, FILES.C, and DISPLAY.C. Snapshot and public ABI code is Mac50g.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -42,6 +42,7 @@ static const BYTE gStorageSnapshotMagic[8] = {
     'H', 'P', '4', '8', 'S', 'T', 'G', '1'
 };
 
+static const HPEmu48LegacyModelInfo *gModel;
 static BYTE *gROM;
 static size_t gROMNibbleCount;
 static BYTE *gPort0;
@@ -71,6 +72,13 @@ static size_t hpemu48_rom_index(
     DWORD saturnAddress,
     BYTE *physicalBank
 ) {
+    /* On the GX the bank latch selects an external card, never ROM.
+     * With DA19 low the lower 256 KiB repeats at nibble address 0x80000. */
+    if (cCurrentRomType == 'G') {
+        if (physicalBank != NULL) *physicalBank = 0;
+        return (Chipset.IORam[LINECOUNT + 1] & DA19)
+            ? saturnAddress : saturnAddress & 0x7FFFF;
+    }
     const DWORD latch = (bankSelectAddress >> 1) & 0x3F;
     const BYTE bank = (BYTE)(
         (saturnAddress & HPEmu48ROMViewSelectBit) != 0
@@ -166,10 +174,20 @@ static BOOL hpemu48_nibbles_are_valid(const BYTE *nibbles, size_t count) {
     return TRUE;
 }
 
+static BOOL hpemu48_cards_status_is_valid(BYTE status) {
+    /* On GX the P1 bits describe external Port 2, which is currently empty. */
+    return status <= 0x0F &&
+        (!gModel || gModel->model != HPEmu48LegacyModel48GX || !(status & (P1C | P1W)));
+}
+
 static BOOL hpemu48_chipset_is_valid(const CHIPSET *chipset) {
-    return chipset != NULL && chipset->type == 'Q' &&
-        chipset->Port0Size == 256 && chipset->Port1Size == 128 &&
-        chipset->Port2Size == 128 &&
+    return chipset != NULL && gModel != NULL && chipset->type == gModel->model &&
+        chipset->Port0Size == gModel->port0KiB &&
+        chipset->Port1Size == gModel->port1KiB &&
+        chipset->Port2Size == gModel->port2KiB &&
+        chipset->boffset < 8 &&
+        hpemu48_cards_status_is_valid(chipset->cards_status) &&
+        (chipset->type != 'G' || (chipset->d0size == 0 && chipset->d0address == 0)) &&
         chipset->pc <= HPEmu48AddressMask &&
         chipset->d0 <= HPEmu48AddressMask &&
         chipset->d1 <= HPEmu48AddressMask &&
@@ -223,7 +241,7 @@ static DWORD hpemu48_flash_address(DWORD address) {
 }
 
 static size_t hpemu48_port0_index(DWORD address) {
-    return address & (HPEmu48Port0NibbleCount - 1);
+    return address & (Chipset.Port0Size * 2048u - 1);
 }
 
 static size_t hpemu48_port1_index(DWORD address) {
@@ -261,68 +279,81 @@ static size_t hpemu48_d0_index(DWORD address) {
 }
 
 void hpemu48_legacy_restore_loaded_storage_metadata(void) {
-    if (gROM == NULL) {
+    if (gModel == NULL) {
         return;
     }
-    Chipset.Port0Size = 256;
-    Chipset.Port1Size = 128;
-    Chipset.Port2Size = 128;
-    Chipset.cards_status = 0x0F;
+    Chipset.Port0Size = gModel->port0KiB;
+    Chipset.Port1Size = gModel->port1KiB;
+    Chipset.Port2Size = gModel->port2KiB;
+    Chipset.cards_status = gModel->initialCardsStatus;
 }
 
-HPEmu48LegacyStatus hpemu48_legacy_load_packed_rom(
+const HPEmu48LegacyModelInfo *hpemu48_legacy_current_model_info(void) {
+    return gModel;
+}
+
+static HPEmu48LegacyStatus load_packed_rom(
+    const HPEmu48LegacyModelInfo *model,
     const uint8_t *bytes,
     size_t byteCount
 ) {
     if (bytes == NULL || byteCount == 0 ||
         (byteCount & (byteCount - 1)) != 0 ||
-        byteCount > SIZE_MAX / 2) {
+        byteCount > UINT32_MAX / 2) {
         return HPEmu48LegacyStatusInvalidArgument;
     }
 
     BYTE *expanded = malloc(byteCount * 2);
-    if (expanded == NULL) {
-        return HPEmu48LegacyStatusOutOfMemory;
-    }
-    BYTE *port0 = calloc(HPEmu48Port0NibbleCount, sizeof(BYTE));
-    if (port0 == NULL) {
-        free(expanded);
-        return HPEmu48LegacyStatusOutOfMemory;
-    }
-    BYTE *port1 = calloc(HPEmu48Port1NibbleCount, sizeof(BYTE));
-    if (port1 == NULL) {
-        free(port0);
-        free(expanded);
-        return HPEmu48LegacyStatusOutOfMemory;
-    }
-    BYTE *port2 = calloc(HPEmu48Port2NibbleCount, sizeof(BYTE));
-    if (port2 == NULL) {
+    BYTE *port0 = calloc(model->port0KiB, 2048);
+    BYTE *port1 = calloc(model->port1KiB, 2048);
+    BYTE *port2 = model->port2KiB ? calloc(model->port2KiB, 2048) : NULL;
+    if (!expanded || !port0 || !port1 || (model->port2KiB && !port2)) {
+        free(port2);
         free(port1);
         free(port0);
         free(expanded);
         return HPEmu48LegacyStatusOutOfMemory;
     }
 
-    for (size_t index = 0; index < byteCount; ++index) {
-        expanded[index * 2] = bytes[index] & 0x0F;
-        expanded[index * 2 + 1] = bytes[index] >> 4;
-    }
+    hpemu48_unpack_nibbles(expanded, bytes, byteCount);
+    const uint64_t identity = hpemu48_hash_bytes(bytes, byteCount);
 
+    if (gModel != NULL) hpemu48_sd_deinit();
+    hpemu48_legacy_flash_unload();
     free(gROM);
     free(gPort0);
     free(gPort1);
     free(gPort2);
+    gModel = model;
     gROM = expanded;
     gROMNibbleCount = byteCount * 2;
     gPort0 = port0;
     gPort1 = port1;
     gPort2 = port2;
-    gROMIdentity = hpemu48_hash_bytes(bytes, byteCount);
-    hpemu48_legacy_flash_init(gROM, gROMNibbleCount);
+    gROMIdentity = identity;
+    if (model->hasFlash) hpemu48_legacy_flash_init(gROM, gROMNibbleCount);
     hpemu48_legacy_probe_reset();
-    hpemu48_legacy_restore_loaded_storage_metadata();
     hpemu48_sd_init();
     return HPEmu48LegacyStatusOK;
+}
+
+HPEmu48LegacyStatus hpemu48_legacy_load_packed_rom_for_model(
+    HPEmu48LegacyModel model,
+    const uint8_t *bytes,
+    size_t byteCount
+) {
+    const HPEmu48LegacyModelInfo *info = hpemu48_legacy_model_info(model);
+    if (!info || !info->canLoad || byteCount != info->packedROMBytes) {
+        return HPEmu48LegacyStatusInvalidArgument;
+    }
+    return load_packed_rom(info, bytes, byteCount);
+}
+
+HPEmu48LegacyStatus hpemu48_legacy_load_packed_rom(
+    const uint8_t *bytes,
+    size_t byteCount
+) {
+    return load_packed_rom(hpemu48_legacy_model_info(HPEmu48LegacyModel50g), bytes, byteCount);
 }
 
 void hpemu48_legacy_unload_rom(void) {
@@ -332,6 +363,7 @@ void hpemu48_legacy_unload_rom(void) {
     free(gPort0);
     free(gPort1);
     free(gPort2);
+    gModel = NULL;
     gROM = NULL;
     gPort0 = NULL;
     gPort1 = NULL;
@@ -747,21 +779,35 @@ static int hpemu48_block_kind(const BYTE *header) {
     return 0;
 }
 
+/* Snapshot sizes are packed byte counts. The cardless GX stores P0/P1
+ * only. Its read-only ROM is identified by the header, never overwritten. */
+typedef struct {
+    uint32_t flash, port0, port1, port2;
+} StorageSizes;
+
+static StorageSizes storage_sizes(void) {
+    return (StorageSizes){
+        .flash = gModel->hasFlash ? (uint32_t)(gROMNibbleCount / 2) : 0,
+        .port0 = gModel->port0KiB * 1024u,
+        .port1 = gModel->port1KiB * 1024u,
+        .port2 = gModel->port2KiB * 1024u
+    };
+}
+
 size_t hpemu48_legacy_storage_snapshot_size(void) {
-    if (gROM == NULL || gPort0 == NULL || gPort1 == NULL || gPort2 == NULL ||
+    if (!gModel || !gROM || !gPort0 || !gPort1 || (gModel->port2KiB && !gPort2) ||
         gROMNibbleCount == 0 || (gROMNibbleCount & 1) != 0) {
         return 0;
     }
-    const size_t storPayload =
-        gROMNibbleCount / 2 + HPEmu48Port0NibbleCount / 2 +
-        HPEmu48Port1NibbleCount / 2 + HPEmu48Port2NibbleCount / 2;
+    const StorageSizes sizes = storage_sizes();
+    const size_t storPayload = sizes.flash + sizes.port0 + sizes.port1 + sizes.port2;
     const size_t blocksSection =
         (HPEmu48StorageBlockHeaderSize + HPEmu48BlockCorePayloadSize) +
         (HPEmu48StorageBlockHeaderSize + HPEmu48BlockMmuPayloadSize) +
         (HPEmu48StorageBlockHeaderSize + HPEmu48BlockIoPayloadSize) +
         (HPEmu48StorageBlockHeaderSize + HPEmu48BlockTimrPayloadSize) +
         (HPEmu48StorageBlockHeaderSize + HPEmu48BlockDispPayloadSize) +
-        (HPEmu48StorageBlockHeaderSize + HPEmu48BlockFstaPayloadSize) +
+        (sizes.flash ? HPEmu48StorageBlockHeaderSize + HPEmu48BlockFstaPayloadSize : 0) +
         (HPEmu48StorageBlockHeaderSize + storPayload);
     return HPEmu48StorageSnapshotHeaderSize + blocksSection;
 }
@@ -780,12 +826,13 @@ HPEmu48LegacyStatus hpemu48_legacy_copy_storage_snapshot(
 
     hpemu48_legacy_timers_advance();
     const size_t required = hpemu48_legacy_storage_snapshot_size();
+    const StorageSizes sizes = storage_sizes();
     if (required == 0 ||
         !hpemu48_chipset_is_valid(&Chipset) ||
-        !hpemu48_nibbles_are_valid(gROM, gROMNibbleCount) ||
-        !hpemu48_nibbles_are_valid(gPort0, HPEmu48Port0NibbleCount) ||
-        !hpemu48_nibbles_are_valid(gPort1, HPEmu48Port1NibbleCount) ||
-        !hpemu48_nibbles_are_valid(gPort2, HPEmu48Port2NibbleCount)) {
+        (sizes.flash && !hpemu48_nibbles_are_valid(gROM, gROMNibbleCount)) ||
+        !hpemu48_nibbles_are_valid(gPort0, sizes.port0 * 2) ||
+        !hpemu48_nibbles_are_valid(gPort1, sizes.port1 * 2) ||
+        (sizes.port2 && !hpemu48_nibbles_are_valid(gPort2, sizes.port2 * 2))) {
         return HPEmu48LegacyStatusInvalidArgument;
     }
     *written = required;
@@ -793,20 +840,15 @@ HPEmu48LegacyStatus hpemu48_legacy_copy_storage_snapshot(
         return HPEmu48LegacyStatusBufferTooSmall;
     }
 
-    const uint32_t flashByteCount = (uint32_t)(gROMNibbleCount / 2);
-    const uint32_t port0ByteCount = HPEmu48Port0NibbleCount / 2;
-    const uint32_t port1ByteCount = HPEmu48Port1NibbleCount / 2;
-    const uint32_t port2ByteCount = HPEmu48Port2NibbleCount / 2;
-    const uint32_t storPayload = flashByteCount + port0ByteCount +
-        port1ByteCount + port2ByteCount;
+    const uint32_t storPayload = sizes.flash + sizes.port0 + sizes.port1 + sizes.port2;
     memcpy(destination, gStorageSnapshotMagic, sizeof(gStorageSnapshotMagic));
     hpemu48_write_u32_le(destination + 8, HPEmu48StorageSnapshotVersion);
-    hpemu48_write_u32_le(destination + 12, (uint32_t)'Q');
+    hpemu48_write_u32_le(destination + 12, gModel->model);
     hpemu48_write_u64_le(destination + 16, gROMIdentity);
-    hpemu48_write_u32_le(destination + 24, flashByteCount);
-    hpemu48_write_u32_le(destination + 28, port0ByteCount);
-    hpemu48_write_u32_le(destination + 32, port1ByteCount);
-    hpemu48_write_u32_le(destination + 36, port2ByteCount);
+    hpemu48_write_u32_le(destination + 24, sizes.flash);
+    hpemu48_write_u32_le(destination + 28, sizes.port0);
+    hpemu48_write_u32_le(destination + 32, sizes.port1);
+    hpemu48_write_u32_le(destination + 36, sizes.port2);
     hpemu48_write_u32_le(
         destination + 40,
         (uint32_t)(required - HPEmu48StorageSnapshotHeaderSize)
@@ -819,17 +861,17 @@ HPEmu48LegacyStatus hpemu48_legacy_copy_storage_snapshot(
     cursor += hpemu48_write_io_block(cursor);
     cursor += hpemu48_write_timr_block(cursor);
     cursor += hpemu48_write_disp_block(cursor);
-    cursor += hpemu48_write_fsta_block(cursor);
+    if (sizes.flash) cursor += hpemu48_write_fsta_block(cursor);
 
     hpemu48_write_block_header(cursor, "STOR", 1, storPayload);
     cursor += HPEmu48StorageBlockHeaderSize;
-    hpemu48_pack_nibbles(cursor, gROM, gROMNibbleCount);
-    cursor += flashByteCount;
-    hpemu48_pack_nibbles(cursor, gPort0, HPEmu48Port0NibbleCount);
-    cursor += port0ByteCount;
-    hpemu48_pack_nibbles(cursor, gPort1, HPEmu48Port1NibbleCount);
-    cursor += port1ByteCount;
-    hpemu48_pack_nibbles(cursor, gPort2, HPEmu48Port2NibbleCount);
+    if (sizes.flash) hpemu48_pack_nibbles(cursor, gROM, gROMNibbleCount);
+    cursor += sizes.flash;
+    hpemu48_pack_nibbles(cursor, gPort0, sizes.port0 * 2);
+    cursor += sizes.port0;
+    hpemu48_pack_nibbles(cursor, gPort1, sizes.port1 * 2);
+    cursor += sizes.port1;
+    if (sizes.port2) hpemu48_pack_nibbles(cursor, gPort2, sizes.port2 * 2);
     return HPEmu48LegacyStatusOK;
 }
 
@@ -926,23 +968,21 @@ HPEmu48LegacyStatus hpemu48_legacy_restore_storage_snapshot(
         return HPEmu48LegacyStatusInvalidArgument;
     }
     if (hpemu48_read_u32_le(source + 8) == 2) {
+        if (gModel->model != HPEmu48LegacyModel50g) return HPEmu48LegacyStatusInvalidArgument;
         return hpemu48_legacy_restore_v2_snapshot(source, count);
     }
 
-    const uint32_t expectedFlashBytes = (uint32_t)(gROMNibbleCount / 2);
-    const uint32_t expectedPort0Bytes = HPEmu48Port0NibbleCount / 2;
-    const uint32_t expectedPort1Bytes = HPEmu48Port1NibbleCount / 2;
-    const uint32_t expectedPort2Bytes = HPEmu48Port2NibbleCount / 2;
-    const uint32_t expectedStorPayload = expectedFlashBytes + expectedPort0Bytes +
-        expectedPort1Bytes + expectedPort2Bytes;
+    const StorageSizes sizes = storage_sizes();
+    const uint32_t expectedStorPayload = sizes.flash + sizes.port0 + sizes.port1 + sizes.port2;
     if (memcmp(source, gStorageSnapshotMagic, sizeof(gStorageSnapshotMagic)) != 0 ||
         hpemu48_read_u32_le(source + 8) != HPEmu48StorageSnapshotVersion ||
-        hpemu48_read_u32_le(source + 12) != (uint32_t)'Q' ||
+        hpemu48_read_u32_le(source + 12) != gModel->model ||
         hpemu48_read_u64_le(source + 16) != gROMIdentity ||
-        hpemu48_read_u32_le(source + 24) != expectedFlashBytes ||
-        hpemu48_read_u32_le(source + 28) != expectedPort0Bytes ||
-        hpemu48_read_u32_le(source + 32) != expectedPort1Bytes ||
-        hpemu48_read_u32_le(source + 36) != expectedPort2Bytes ||
+        hpemu48_read_u32_le(source + 24) != sizes.flash ||
+        hpemu48_read_u32_le(source + 28) != sizes.port0 ||
+        hpemu48_read_u32_le(source + 32) != sizes.port1 ||
+        hpemu48_read_u32_le(source + 36) != sizes.port2 ||
+        hpemu48_read_u32_le(source + 40) != count - HPEmu48StorageSnapshotHeaderSize ||
         hpemu48_read_u32_le(source + 44) != HPEmu48StorageSnapshotHeaderSize ||
         count != hpemu48_legacy_storage_snapshot_size()) {
         return HPEmu48LegacyStatusInvalidArgument;
@@ -955,30 +995,19 @@ HPEmu48LegacyStatus hpemu48_legacy_restore_storage_snapshot(
     HPEmu48LegacyFlashWSMState restoredWSM;
     memset(&restoredWSM, 0, sizeof(restoredWSM));
 
-    BYTE *restoredROM = malloc(gROMNibbleCount);
-    BYTE *restoredPort0 = malloc(HPEmu48Port0NibbleCount);
-    BYTE *restoredPort1 = malloc(HPEmu48Port1NibbleCount);
-    BYTE *restoredPort2 = malloc(HPEmu48Port2NibbleCount);
-    if (restoredROM == NULL || restoredPort0 == NULL || restoredPort1 == NULL ||
-        restoredPort2 == NULL) {
-        free(restoredROM);
-        free(restoredPort0);
-        free(restoredPort1);
-        free(restoredPort2);
-        return HPEmu48LegacyStatusOutOfMemory;
-    }
-
+    const BYTE *storage = NULL;
+    const uint32_t requiredMask = sizes.flash ? 0x7Fu : 0x5Fu; /* FSTA is Flash-only */
     uint32_t seenMask = 0;
     const BYTE *cursor = source + HPEmu48StorageSnapshotHeaderSize;
     const BYTE *end = source + count;
     BOOL ok = TRUE;
-    while (cursor + HPEmu48StorageBlockHeaderSize <= end) {
+    while ((size_t)(end - cursor) >= HPEmu48StorageBlockHeaderSize) {
         const uint32_t blockVersion = hpemu48_read_u32_le(cursor + 4);
         const uint32_t blockLength = hpemu48_read_u32_le(cursor + 8);
         const BYTE *payload = cursor + HPEmu48StorageBlockHeaderSize;
         const int kind = hpemu48_block_kind(cursor);
 
-        if (payload + blockLength > end) {
+        if (blockLength > (size_t)(end - payload)) {
             ok = FALSE;
             break;
         }
@@ -999,7 +1028,7 @@ HPEmu48LegacyStatus hpemu48_legacy_restore_storage_snapshot(
         case 7: expected = expectedStorPayload; break;
         default: ok = FALSE; break;
         }
-        if (!ok || blockLength != expected) {
+        if (!ok || blockLength != expected || (seenMask & (1u << (kind - 1)))) {
             ok = FALSE;
             break;
         }
@@ -1026,17 +1055,9 @@ HPEmu48LegacyStatus hpemu48_legacy_restore_storage_snapshot(
         case 6:
             ok = hpemu48_read_fsta_block(payload, blockLength, &restoredWSM);
             break;
-        case 7: {
-            const BYTE *storCursor = payload;
-            hpemu48_unpack_nibbles(restoredROM, storCursor, expectedFlashBytes);
-            storCursor += expectedFlashBytes;
-            hpemu48_unpack_nibbles(restoredPort0, storCursor, expectedPort0Bytes);
-            storCursor += expectedPort0Bytes;
-            hpemu48_unpack_nibbles(restoredPort1, storCursor, expectedPort1Bytes);
-            storCursor += expectedPort1Bytes;
-            hpemu48_unpack_nibbles(restoredPort2, storCursor, expectedPort2Bytes);
+        case 7:
+            storage = payload;
             break;
-        }
         default:
             ok = FALSE;
             break;
@@ -1048,33 +1069,28 @@ HPEmu48LegacyStatus hpemu48_legacy_restore_storage_snapshot(
         cursor = payload + blockLength;
     }
 
-    if (!ok || seenMask != 0x7Fu ||
-        !hpemu48_chipset_is_valid(&restoredChipset) ||
-        !hpemu48_nibbles_are_valid(restoredROM, gROMNibbleCount) ||
-        !hpemu48_nibbles_are_valid(restoredPort0, HPEmu48Port0NibbleCount) ||
-        !hpemu48_nibbles_are_valid(restoredPort1, HPEmu48Port1NibbleCount) ||
-        !hpemu48_nibbles_are_valid(restoredPort2, HPEmu48Port2NibbleCount)) {
-        free(restoredROM);
-        free(restoredPort0);
-        free(restoredPort1);
-        free(restoredPort2);
+    if (!ok || cursor != end || seenMask != requiredMask || storage == NULL ||
+        !hpemu48_chipset_is_valid(&restoredChipset)) {
         return HPEmu48LegacyStatusInvalidArgument;
     }
 
-    free(gROM);
-    free(gPort0);
-    free(gPort1);
-    free(gPort2);
-    gROM = restoredROM;
-    gPort0 = restoredPort0;
-    gPort1 = restoredPort1;
-    gPort2 = restoredPort2;
+    /* All sizes, blocks and device state have been checked. Every packed
+     * byte expands to two valid nibbles, so this commit cannot fail. */
+    if (sizes.flash) hpemu48_unpack_nibbles(gROM, storage, sizes.flash);
+    storage += sizes.flash;
+    hpemu48_unpack_nibbles(gPort0, storage, sizes.port0);
+    storage += sizes.port0;
+    hpemu48_unpack_nibbles(gPort1, storage, sizes.port1);
+    storage += sizes.port1;
+    if (sizes.port2) hpemu48_unpack_nibbles(gPort2, storage, sizes.port2);
     Chipset = restoredChipset;
     hpemu48_legacy_redeye_reset();
     hpemu48_legacy_serial_reset();
     hpemu48_legacy_net_reset();
-    hpemu48_legacy_flash_init(gROM, gROMNibbleCount);
-    hpemu48_legacy_flash_restore_wsm_state(&restoredWSM);
+    if (sizes.flash) {
+        hpemu48_legacy_flash_init(gROM, gROMNibbleCount);
+        hpemu48_legacy_flash_restore_wsm_state(&restoredWSM);
+    }
     bInterrupt = Chipset.SoftInt;
     hpemu48_legacy_timers_resume_from_snapshot();
     hpemu48_legacy_timers_restore_phase_state(restoredPhase, restoredRemainder);
@@ -1183,7 +1199,7 @@ void Npeek(BYTE *destination, DWORD address, UINT count) {
             destination[index] = hpemu48_open_bus(current);
             break;
         default:
-            destination[index] = hpemu48_legacy_flash_is_array_mode()
+            destination[index] = cCurrentRomType == 'G' || hpemu48_legacy_flash_is_array_mode()
                 ? hpemu48_read_rom(current)
                 : hpemu48_open_bus(current);
             break;
@@ -1245,7 +1261,7 @@ void Nread(BYTE *destination, DWORD address, UINT count) {
         } else if (mapping == M_BS) {
             destination[index] = hpemu48_open_bus(current);
         } else {
-            destination[index] = hpemu48_legacy_flash_is_array_mode()
+            destination[index] = cCurrentRomType == 'G' || hpemu48_legacy_flash_is_array_mode()
                 ? hpemu48_read_rom(current)
                 : hpemu48_open_bus(current);
         }
@@ -1523,7 +1539,7 @@ HPEmu48LegacyStatus hpemu48_legacy_probe_configure_module(
 }
 
 HPEmu48LegacyStatus hpemu48_legacy_probe_set_cards_status(uint8_t status) {
-    if (status > 0x0F) {
+    if (!hpemu48_cards_status_is_valid(status)) {
         return HPEmu48LegacyStatusInvalidArgument;
     }
     Chipset.cards_status = status;
@@ -1641,20 +1657,21 @@ HPEmu48LegacyStatus hpemu48_legacy_copy_lcd_frame(
     size_t capacity,
     HPEmu48LegacyDisplayState *state
 ) {
-    if (pixels == NULL || state == NULL ||
-        capacity < HPEmu48LegacyLCDPixelCount) {
+    if (pixels == NULL || state == NULL) {
         return HPEmu48LegacyStatusInvalidArgument;
     }
     if (gROM == NULL) {
         return HPEmu48LegacyStatusROMNotLoaded;
     }
 
-    memset(pixels, 0, HPEmu48LegacyLCDPixelCount);
+    const size_t pixelCount = gModel->lcdWidth * gModel->lcdHeight;
+    if (capacity < pixelCount) return HPEmu48LegacyStatusInvalidArgument;
+    memset(pixels, 0, pixelCount);
     memset(state, 0, sizeof(*state));
-    const UINT headerLines = Chipset.d0size < HPEmu48LegacyLCDHeight
+    const UINT headerLines = Chipset.d0size < gModel->lcdHeight
         ? Chipset.d0size
-        : HPEmu48LegacyLCDHeight;
-    const UINT screenLines = HPEmu48LegacyLCDHeight - headerLines;
+        : gModel->lcdHeight;
+    const UINT screenLines = gModel->lcdHeight - headerLines;
     UINT menuLines = 0;
     if (Chipset.lcounter != 0 && Chipset.lcounter < 63) {
         const UINT requestedMenuLines = 63 - Chipset.lcounter;
@@ -1741,6 +1758,7 @@ HPEmu48LegacyStatus hpemu48_legacy_sd_mount(const char *path) {
     if (gROM == NULL) {
         return HPEmu48LegacyStatusROMNotLoaded;
     }
+    if (!gModel->hasSD) return HPEmu48LegacyStatusInvalidArgument;
     const int result = hpemu48_sd_mount(path);
     return result == 0 ? HPEmu48LegacyStatusOK
                        : HPEmu48LegacyStatusInvalidArgument;
