@@ -230,6 +230,7 @@ printf '%s\n' \
 /usr/libexec/PlistBuddy -c \
     "Add :Mac50gSourceCommit string $SOURCE_COMMIT" "$APP_CONTENTS/Info.plist"
 plutil -lint "$APP_CONTENTS/Info.plist"
+python3 "$ROOT_DIR/script/verify_package.py" "$APP_BUNDLE"
 
 ensure_source_identity
 
@@ -282,6 +283,7 @@ hdiutil attach "$DMG_PATH" -readonly -nobrowse -mountpoint "$MOUNT_POINT" -quiet
     fail "Applications 链接目标错误"
 bash "$ROOT_DIR/script/install_localizations.sh" "$MOUNT_POINT/$APP_NAME.app/Contents/Resources" --verify
 bash "$ROOT_DIR/script/install_app_icon.sh" "$MOUNT_POINT/$APP_NAME.app/Contents" --verify
+python3 "$ROOT_DIR/script/verify_package.py" "$MOUNT_POINT/$APP_NAME.app"
 LICENSE_DIR="$MOUNT_POINT/$APP_NAME.app/Contents/Resources/Licenses"
 [[ -f "$LICENSE_DIR/SOURCE_MANIFEST.txt" ]] || fail "应用缺少源码身份清单"
 [[ -f "$LICENSE_DIR/THIRD_PARTY_SOURCE_MATRIX.md" ]] || \

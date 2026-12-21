@@ -3,10 +3,11 @@ set -euo pipefail
 
 MODE="${1:-run}"
 APP_NAME="Mac50g"
-BUNDLE_ID="com.sunyongqiang.Mac50g"
-MIN_SYSTEM_VERSION="13.0"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PLIST_TEMPLATE="$ROOT_DIR/Packaging/Info.plist"
+BUNDLE_ID="$(plutil -extract CFBundleIdentifier raw "$PLIST_TEMPLATE")"
+MIN_SYSTEM_VERSION="$(plutil -extract LSMinimumSystemVersion raw "$PLIST_TEMPLATE")"
 DIST_DIR="$ROOT_DIR/dist"
 APP_BUNDLE="$DIST_DIR/$APP_NAME.app"
 APP_CONTENTS="$APP_BUNDLE/Contents"
@@ -35,17 +36,10 @@ mkdir -p "$APP_MACOS"
 cp "$BUILD_BINARY" "$APP_BINARY"
 chmod +x "$APP_BINARY"
 
-plutil -create xml1 "$INFO_PLIST"
+cp "$PLIST_TEMPLATE" "$INFO_PLIST"
 bash "$ROOT_DIR/script/install_localizations.sh" "$APP_CONTENTS/Resources"
-plutil -insert CFBundleDevelopmentRegion -string en "$INFO_PLIST"
-plutil -insert CFBundleExecutable -string "$APP_NAME" "$INFO_PLIST"
-plutil -insert CFBundleIdentifier -string "$BUNDLE_ID" "$INFO_PLIST"
-plutil -insert CFBundleName -string "$APP_NAME" "$INFO_PLIST"
-plutil -insert CFBundlePackageType -string "APPL" "$INFO_PLIST"
-plutil -insert LSMinimumSystemVersion -string "$MIN_SYSTEM_VERSION" "$INFO_PLIST"
-plutil -insert NSPrincipalClass -string "NSApplication" "$INFO_PLIST"
-plutil -insert NSAppTransportSecurity -json '{"NSAllowsLocalNetworking":true}' "$INFO_PLIST"
 bash "$ROOT_DIR/script/install_app_icon.sh" "$APP_CONTENTS"
+python3 "$ROOT_DIR/script/verify_package.py" "$APP_BUNDLE"
 
 open_development_rom() {
     if [[ ! -f "$1" ]]; then

@@ -6,7 +6,7 @@
 
 ## 本地验证制品
 
-打包需要 Node.js 和 pnpm。DMG 内含 AI 助手的网页、后端、MCP 服务和仓库中的
+打包需要 Node.js、pnpm 和 Python 3。DMG 内含 AI 助手的网页、后端、MCP 服务和仓库中的
 `hp50g.sqlite` 手册知识库。安装后使用 AI 助手需要 Node.js 20 或更高版本，手册查询在同一进程完成。
 应用可以通过 `MAC50G_PDF_KNOWLEDGE_DB` 读取离线生成的逐页手册库。Python 建库工具不随应用分发。
 
@@ -21,10 +21,12 @@
 1. 从 `Packaging/Info.plist` 生成带版本号、构建号、最低系统版本和应用类别的 bundle。
 2. 要求工作区干净，先从同一 HEAD 生成确定性的完整源码归档和 SHA-256，再在
    `Contents/Resources/Licenses` 中收录 `COPYING`、`NOTICE.md`、第三方逐文件来源
-   矩阵、HP50g 键位来源记录和源码身份清单；不收录 ROM、皮肤、状态文件或本地
-   说明书。
+   矩阵、HP50g 键位来源记录和源码身份清单。制品不收录 ROM、皮肤、计算器存档、
+   旧版状态文件或本地说明书。
 3. 从对应源码归档的锁文件安装依赖，构建 AI 助手并把运行文件与第三方许可放入应用包。
-4. 对完整 `.app` 做 ad-hoc 签名并启用 Hardened Runtime，验证签名、架构和 plist。
+4. 用 `script/verify_package.py` 检查应用的 `.mac50g` 文档关联，按文件名和文件头检查
+   应用和源码归档中是否夹带个人存档或 ROM。对完整 `.app` 做 ad-hoc 签名并启用
+   Hardened Runtime，验证签名、架构和 plist。
 5. 创建只含 `Mac50g.app` 和 `Applications -> /Applications` 的压缩 DMG。
 6. 只读挂载 DMG，复查布局、应用签名和 AI 助手资源，用 Node.js 验证后端入口，在空 PATH 下
    离线查询内置手册，最后输出 SHA-256。

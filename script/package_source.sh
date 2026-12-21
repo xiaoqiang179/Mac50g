@@ -13,7 +13,7 @@ if [[ "$VERSION" == "-h" || "$VERSION" == "--help" ]]; then
 从干净工作区的当前 HEAD 生成确定性完整源码归档和 SHA-256 校验文件：
   ./script/package_source.sh 1.0.0
 
-归档只包含 Git 跟踪内容，不包含 ROM、皮肤、状态、PDF、构建产物或其他本地输入。
+归档只包含 Git 跟踪内容，不包含用户文档、ROM、皮肤、存档、构建产物或其他本地输入。
 EOF
     exit 0
 fi
@@ -49,6 +49,7 @@ git -C "$ROOT_DIR" archive \
     --format=tar \
     --prefix="$ARCHIVE_PREFIX" \
     "$SOURCE_COMMIT" > "$PACKAGE_TMP/source.tar"
+python3 "$ROOT_DIR/script/verify_package.py" "$PACKAGE_TMP/source.tar"
 gzip -n -9 -c "$PACKAGE_TMP/source.tar" > "$PACKAGE_TMP/$ARCHIVE_BASENAME"
 tar -tzf "$PACKAGE_TMP/$ARCHIVE_BASENAME" > "$PACKAGE_TMP/contents.txt"
 
@@ -56,6 +57,7 @@ REQUIRED_PATHS=(
     "COPYING"
     "NOTICE.md"
     "Package.swift"
+    "Packaging/Info.plist"
     "Packaging/AppIcon.icon/icon.json"
     "Packaging/AppIcon.icon/Assets/Calculator.png"
     "Packaging/AppIcon.icon/Assets/Window.svg"
@@ -68,6 +70,7 @@ REQUIRED_PATHS=(
     "script/install_app_icon.sh"
     "script/package_dmg.sh"
     "script/package_source.sh"
+    "script/verify_package.py"
     "Sources/Emu48LegacyCore/include/Emu48LegacyCore.h"
 )
 for required_path in "${REQUIRED_PATHS[@]}"; do

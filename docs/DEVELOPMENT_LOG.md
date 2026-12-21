@@ -9650,13 +9650,14 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   未命名时询问保存、放弃或取消，已命名时默认在退出或切换时保存，可在通用设置关闭。
   文件被外部替换、保存取消、写入或载入失败时保留原机。最近打开只列存档，清空列表也清除启动记录。
   默认每 60 秒单独写恢复副本，意外退出后按时间提示，可恢复为未命名副本、删除或稍后处理。
-- 同步中英文资源、使用说明、项目计划、移植审计。保留显式 ROM 和 KML 调试入口。
+- 同步中英文资源、使用说明、项目计划、移植审计及发布说明。开发包与发布包共用文档类型声明，
+  `script/verify_package.py` 检查关联及本地数据。保留显式 ROM 和 KML 调试入口。
 - 新增 `CalculatorDocumentTests`、`DocumentSessionTests` 和 `CalculatorDocumentCoordinatorTests`，
   覆盖损坏文件、移走原 ROM、同镜像隔离、回滚、旧档导入、恢复和 2.10 共用镜像。用真实 AppKit 菜单
   事件验证 ⌘N、⌘O、⌘S 和 ⇧⌘S，修正另存为的大写 S 注册。扩展 `GXEmulatorSessionTests`，
   50g 2.15 和 48GX R 导入、保存再从最近菜单打开后，栈顶分别读回 7 和 5，LCD 与保存帧逐像素一致。
 - 隔离应用和用户目录，使用 macOS 打开事件传入 48GX 文档，关闭主窗口后无参数重启，
-  验证两次都打开指定存档，LCD 导出与原计算结果一致。
+  验证两次都打开指定存档，LCD 导出与原计算结果一致。检查临时制品对夹带存档的拒绝行为。
 - `swift test` 通过 477 项 XCTest 和 108 项 Swift Testing，独立服务用例 `serveIsolatedCalculator`
   按配置跳过。现有控制服务并发捕获和测试中冗余 `#require` 警告仍在。Release 构建和
   `./script/build_and_run.sh --verify` 启动及 LCD 检查通过。未生成发布 DMG，未暂存或提交。

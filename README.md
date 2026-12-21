@@ -51,7 +51,7 @@ without firmware.
 ### Build from source
 
 For the interface shown above, build the current branch with a Swift 6 toolchain,
-Node.js 20 or later, and pnpm. Quit Mac50g first so it can save your work.
+Node.js 20 or later, pnpm, and Python 3 for bundle verification. Quit Mac50g first so it can save your work.
 The script stops before rebuilding if Mac50g is running.
 
 ```sh
