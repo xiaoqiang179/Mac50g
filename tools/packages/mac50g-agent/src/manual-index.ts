@@ -35,7 +35,8 @@ export function normalizeText(value: string) {
 // 不在应用包内创建锁文件，也无需按处理器架构分发原生扩展。
 async function openManual(path: string) {
   const sqlite = process.getBuiltinModule?.('node:sqlite');
-  if (sqlite) {
+  // Node 22.12 开启实验选项时也能加载模块，但还没有逐行读取的 iterate。
+  if (typeof sqlite?.StatementSync?.prototype.iterate === 'function') {
     const db = new sqlite.DatabaseSync(path, { readOnly: true });
     return {
       rows: (sql: string) => db.prepare(sql).iterate(),

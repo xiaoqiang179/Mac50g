@@ -92,6 +92,17 @@ test('只读合并章节和逐页资料，无需构建脚本，外部指定的�
   await assert.rejects(query('ALG', false, AbortSignal.abort()), { name: 'AbortError' });
 });
 
+test('内置 SQLite 缺少逐行读取接口时用内存副本检索', async t => {
+  const { summary, save, query } = await fixture(t);
+  await save(summary, summaryDB);
+  const builtin = process.getBuiltinModule;
+  if (builtin) {
+    t.mock.method(process, 'getBuiltinModule', (name: string) =>
+      name === 'node:sqlite' ? { StatementSync: class {} } : builtin(name));
+  }
+  assert.equal((await query('ALG')).results[0].source, 'summary.md');
+});
+
 test('命令行默认复用助手查询，指定文件时只查该库，缺库时不创建文件', async t => {
   const { summary, pdf, save, query, knowledge } = await fixture(t);
   await save(summary, summaryDB);
