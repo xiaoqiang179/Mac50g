@@ -25,6 +25,7 @@ export interface Capability {
   slots?: Slots;
   groups?: Record<string, readonly string[]>;
   fields?: Record<string, string>;
+  standalone?: string; // 只能独立执行时，给出面向用户的动作名称。
   defaults?: { when: Record<string, string>; values: Record<string, string> }[];
   source: string;
   // tools/evals/paths.jsonl 和 rom/frames.jsonl 中同名的路径及设备记录。
@@ -124,7 +125,7 @@ export const catalog = [
       xMin: slot('decimal', '横轴下限', 'x下限'), xMax: slot('decimal', '横轴上限', 'x上限'),
       yMin: slot('decimal', '纵轴下限', 'y下限'), yMax: slot('decimal', '纵轴上限', 'y上限'),
     }),
-    defaults: windows,
+    defaults: windows, standalone: '绘图',
     id: 'plot', level: 'L1', keywords: ['画', '绘图'],
     source: '用户指南 12-13～12-15，另见 stats-09', evidence: 'stats-02',
     requires: 'ALG、弧度、空函数表', input: 'X^2 或 SIN(X)，两轴范围须逐项提供或明确委托选取',

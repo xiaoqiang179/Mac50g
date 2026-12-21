@@ -124,3 +124,35 @@ test('只有明确委托的已核实参数能交给模型，不能用默认值�
   await assert.rejects(run('你来定'), accepted);
   assert.equal(requests.length, 0);
 });
+
+test('可代选的缺项已经解决后，独立技能遇到组合目标明确说明限制，不重复索要参数或执行半份计划', async () => {
+  const checkpoint = createCheckpoint();
+  const intent = '绘制 sin(x)图像并打印';
+  const pending = interpret(intent, 'plot', [['expression', 'sin(x)']], {
+    route: 'clarify', questions: [{ goal: 1, roles: axes, question: '坐标范围怎么取？' }],
+    goals: [
+      { source: '绘制 sin(x)图像', goal: '绘制正弦曲线', terms: ['plot'], dependsOn: [] },
+      { source: '并打印', goal: '打印本次曲线', terms: ['PRLCD'], dependsOn: [1] },
+    ],
+  });
+  const responses = [
+    pending,
+    tool('resolve_request', { action: 'continue', delegations: [{ goal: 1, roles: axes, source: '你随便' }] }),
+  ];
+  const run = (intent: string) => runAssistant({
+    intent, checkpoint, language: 'en', lookupManual: unused, openCalculator: unused,
+    provider: provider(async () => responses.shift() ?? unused()),
+  });
+  assert.match((await run(intent)).answer, /坐标范围/);
+  const result = await run('你随便');
+  assert.match(result.answer, /单独执行.*并打印/);
+  assert.doesNotMatch(result.answer, /坐标范围|横轴下限|PR1/);
+  assert.equal(result.verified, false);
+  assert.deepEqual(result.keys, []);
+  assert.equal(checkpoint.pendingRequest(), undefined);
+  const source = '画 sin(x)';
+  const invalid = interpret(source, 'plot', [['expression', 'sin(x)']], {
+    delegations: [{ goal: 1, roles: axes, source: 'sin(x)' }],
+  });
+  assert.equal(readInterpretation(invalid, source), undefined);
+});

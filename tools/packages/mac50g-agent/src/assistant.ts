@@ -221,8 +221,11 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       if (understanding) {
         const planned = await preparePlan({ ...params, signal, lookupManual }, understanding);
         if ('questions' in planned) return clarify(ask(planned.questions), planned);
-        if ('reason' in planned) return clarify(pending && understanding.turns?.length !== 1
-          ? planned.reason + '\n\n' + ask(pending.questions) : planned.reason);
+        if ('reason' in planned) {
+          if (planned.terminal) checkpoint?.setPending();
+          const retry = !planned.terminal && pending && understanding.turns?.length !== 1;
+          return clarify(retry ? planned.reason + '\n\n' + ask(pending.questions) : planned.reason);
+        }
         understanding = planned.facts;
         approved = planned.approved;
         preparedPlan = planned.preparedPlan;

@@ -84,6 +84,8 @@ export function readInterpretation(response: LLMResponse, original: string): Und
   const anchored = entities.map(e => ({ ...e, start: locate(original, e.source, e.occurrence,
     e.role === 'expression' ? [] : expressions) }));
   if (anchored.some(e => e.start < 0)) return;
+  // 同一个数学输入不能同时充当代选授权。
+  if (delegations.some(d => anchored.some(e => e.source.includes(d.source)))) return;
   return { ...result.data, original, turns: [original], entities: anchored };
 }
 
@@ -104,6 +106,7 @@ export function requirements(facts?: Understanding) {
   const missing = new Map<string, string>();
   const questions: Question[] = [];
   let planOnly = false;
+  let standalone: string | undefined;
   if (facts) {
     planOnly = facts.goals.length > 1 || (facts.turns?.length ?? 1) > 1;
     for (const [i, goal] of facts.goals.entries()) {
@@ -118,6 +121,7 @@ export function requirements(facts?: Understanding) {
           c.keywords.some(k => k.length > 1 && [goal.goal, ...goal.terms].join(' ').includes(k)))) planOnly = true;
       if (matches.length !== 1) continue;
       const [c] = matches;
+      if ('standalone' in c && facts.goals.length > 1) standalone = c.standalone;
       if (!('fields' in c)) continue;
       const delegated = facts.delegations?.filter(d => d.goal === i + 1).flatMap(d => d.roles) ?? [];
       const defaults = verifiedDefaults(facts, c.id, delegated, i + 1);
@@ -130,5 +134,5 @@ export function requirements(facts?: Understanding) {
       }
     }
   }
-  return { planOnly, missing: [...missing.values()], roles: [...missing.keys()], questions };
+  return { planOnly, standalone, missing: [...missing.values()], roles: [...missing.keys()], questions };
 }

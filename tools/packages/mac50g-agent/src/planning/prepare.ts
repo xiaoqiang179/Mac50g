@@ -12,7 +12,7 @@ import { missingActions, planSchema } from './request.js';
 
 type Context = Omit<AgentParams, 'mcp'>;
 type Prepared = { facts: Understanding; preparedPlan?: AgentParams['preparedPlan']; approved?: ObjectPlan };
-type Clarify = { facts: Understanding; questions: Question[] } | { reason: string };
+type Clarify = { facts: Understanding; questions: Question[] } | { reason: string; terminal?: boolean };
 
 const binding = z.strictObject({
   entity: z.int().min(1).max(48).describe('第一阶段原文实体编号，从 1 开始'),
@@ -65,8 +65,14 @@ async function operationManual(params: Context, facts: Understanding) {
 // 在此之前不创建计算器连接，模型也看不到发键工具。
 export async function preparePlan(params: Context, facts: Understanding): Promise<Prepared | Clarify> {
   const { signal, options } = params;
-  const { planOnly, questions } = requirements(facts);
+  const { planOnly, questions, standalone } = requirements(facts);
   const original = facts.turns?.[0] ?? facts.original;
+  const english = params.language === 'en' && !/\p{Script=Han}/u.test(original);
+  if (standalone && !questions.length) {
+    return { terminal: true, reason: english
+      ? 'This request includes a step that can only run on its own. No calculator actions were taken.'
+      : standalone + '目前只能单独执行，无法一起完成并核对“' + original + '”中的全部要求。本次未操作计算器。' };
+  }
   const schema = planSchema(facts.original, facts);
   const candidates = schema.candidates;
   const explicit = missingActions(original, []);
@@ -92,7 +98,7 @@ export async function preparePlan(params: Context, facts: Understanding): Promis
     system: prompt, tools: [tool], thinking: options?.thinking, signal,
     messages: [{ role: 'user', content: JSON.stringify({ request: facts, choices, manual: manual?.results }) }],
   });
-  const failed = () => questions.length ? { facts, questions } : { reason: params.language === 'en' && !/\p{Script=Han}/u.test(original)
+  const failed = () => questions.length ? { facts, questions } : { reason: english
     ? 'I could not verify every goal, parameter and requested output. No calculator actions were taken.'
     : '无法逐项核对原题目标或依赖、参数与输出对象。本次未操作计算器。' };
   if (response.kind !== 'tool_calls' || response.calls.length !== 1 || response.calls[0].name !== tool.name) return failed();

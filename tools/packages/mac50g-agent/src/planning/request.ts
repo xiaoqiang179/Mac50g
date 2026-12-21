@@ -115,7 +115,10 @@ export function planSchema(original: string, facts?: Understanding) {
   function parse(args: unknown, completed: Step[] = []): Step[] {
     let prior = completed.at(-1);
     const { steps } = schema.parse(args);
-    if (steps.some(s => s.action === 'plot') && steps.length !== 1) throw new Error('绘图只能单独执行');
+    if (steps.length + completed.length > 1 && steps.some(s =>
+      candidates.some(c => c.id === s.action && 'standalone' in c))) {
+      throw new Error('计划中有只能单独执行的步骤，不能确认所有目标。');
+    }
     if (facts && steps.some(s => s.action === 'explore') && steps.length > 1) throw new Error('目标或依赖未核实，探索不能夹带写入');
     if (steps.some(s => s.action !== 'explore') && !coversGoals(facts, [...completed, ...steps])) {
       throw new Error('计划未逐项覆盖原题目标或依赖关系，不能执行部分操作。请先补全计划或澄清。');
