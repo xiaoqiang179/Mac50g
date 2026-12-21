@@ -1,6 +1,9 @@
 {
   "fill": {
-    "solid": "srgb:0.05490,0.10196,0.17255,1.00000"
+    "linear-gradient": [
+      "srgb:0.04706,0.50000,0.92549,1.00000",
+      "srgb:0.04706,0.29412,0.73725,1.00000"
+    ]
   },
   "groups": [
     {
@@ -9,10 +12,10 @@
           "image-name": "Calculator.png",
           "name": "Calculator",
           "position": {
-            "scale": 1.055,
+            "scale": 1.155,
             "translation-in-points": [
-              0,
-              -12
+              18,
+              -11
             ]
           }
         }
