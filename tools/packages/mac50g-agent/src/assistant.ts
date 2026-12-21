@@ -1,7 +1,8 @@
-import { objectProposal } from './planning/objects.js';
-import { interpretationPrompt, interpretationTool, manualQuery, requirements } from './planning/intent.js';
+import { preparePlan } from './planning/prepare.js';
+import { ask, candidateRoles, questionsFor, resolvePrompt, resolveReply, resolveTool, type PendingRequest } from './planning/dialogue.js';
+import { interpretationPrompt, interpretationTool, manualQuery, type Understanding } from './planning/intent.js';
 import { resumeMatrix } from './resume.js';
-import { resolveTurn } from './object-plan.js';
+import { resolveTurn, type ObjectPlan } from './object-plan.js';
 import { createTutor } from './tutor.js';
 import { localAnswer, recap } from './recap.js';
 import { clearStack, requestsClear, type ConfirmClear } from './clear-stack.js';
@@ -37,7 +38,7 @@ export interface ManualSearchResult {
   results: ManualPassage[];
 }
 
-export type AssistantParams = Omit<AgentParams, 'mcp' | 'understanding'> & {
+export type AssistantParams = Omit<AgentParams, 'mcp' | 'understanding' | 'preparedPlan'> & {
   confirmClear?: ConfirmClear;
   tutor?: ReturnType<typeof createTutor>;
   openCalculator: (signal?: AbortSignal) => Promise<MCPToolHandle>;
@@ -133,20 +134,22 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
   let calculator: AgentParams["mcp"] | undefined;
   try {
     throwIfAborted(signal);
-    const question = params.checkpoint?.takeSizeQuestion();
+    const { checkpoint } = params;
     const tutor = params.tutor ?? assistantTutor();
     if (tutor.accepts(params.intent)) {
+      checkpoint?.setPending();
       const result = await tutor.run({ ...params, signal });
       finish('ok', { route: 'tutor', result });
       return result;
     }
     const review = recap(params.intent, params.checkpoint);
     if (review) {
+      checkpoint?.setPending();
       finish('ok', { route: 'recap', result: review });
       return review;
     }
     if (/^(?:恢复任务|继续上次任务|\/resume)$/i.test(params.intent.trim())) {
-      const checkpoint = params.checkpoint;
+      checkpoint?.setPending();
       if (!checkpoint?.snapshot().intent) return localAnswer('没有可恢复的任务。');
       const mcp = await abortable(params.openCalculator(signal), signal);
       calculator = mcp;
@@ -162,60 +165,67 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       finish('ok', { route: 'resume', result });
       return result;
     }
-    const turn = resolveTurn(params.intent, params.checkpoint, question);
-    if ('answer' in turn) {
-      const result = localAnswer(turn.answer);
-      finish('ok', { route: 'objects', result });
-      return result;
-    }
     const history = boundTranscript(params.history);
-    const messages = [{ role: 'user' as const, content: routeUserContent(params.intent, history) }];
     const clear = requestsClear(params.intent);
-    // 已绑定对象和本机会话的补参不重新规划。新输入仍由模型理解，原文授权只作独立核对。
-    const boundObject = turn.plan && ('id' in turn.plan.input || turn.plan.input.action === 'stack' ||
-      turn.intent !== params.intent);
-    const local = clear || !!boundObject;
-    const understanding = local ? undefined : (await requestModel(params,
-      { phase: 'route', original: params.intent }, {
+    const clarify = (answer: string, pending?: PendingRequest) => {
+      if (pending) checkpoint?.setPending(pending);
+      const result = localAnswer(answer);
+      finish('ok', { route: 'clarify', result });
+      return result;
+    };
+    const turn = resolveTurn(params.intent, checkpoint);
+    if ('answer' in turn) {
+      checkpoint?.setPending();
+      return clarify(turn.answer);
+    }
+    let approved: ObjectPlan | undefined = turn.plan;
+    let understanding: Understanding | undefined;
+    const local = clear || !!approved;
+    if (local) checkpoint?.setPending();
+    const pending = checkpoint?.pendingRequest();
+    const english = params.language === 'en' && !/\p{Script=Han}/u.test(pending?.facts.original ?? params.intent);
+    if (pending) {
+      const { response } = await requestModel(params, { phase: 'resolve' }, {
+        system: resolvePrompt, tools: [resolveTool], thinking: false, signal,
+        messages: [{ role: 'user', content: JSON.stringify({ pending, candidates: candidateRoles(pending.facts), reply: params.intent }) }],
+      });
+      const reply = resolveReply(pending, params.intent, response);
+      if (!reply) return clarify(ask(pending.questions));
+      if (reply.action === 'continue') {
+        if (reply.pending.questions.length) return clarify(ask(reply.pending.questions), reply.pending);
+        understanding = reply.pending.facts;
+      } else {
+        checkpoint?.setPending();
+        if (reply.action === 'cancel') return clarify(english ? 'Cancelled.' : '已取消待澄清的任务。');
+      }
+    }
+    if (!local && !understanding) {
+      const messages = [{ role: 'user' as const, content: routeUserContent(params.intent, history) }];
+      understanding = (await requestModel(params, { phase: 'route', original: params.intent }, {
         system: interpretationPrompt, messages, tools: [interpretationTool], thinking: false, signal,
       })).understanding;
-    if (!local && (!understanding || understanding.route === 'clarify')) {
-      const result = localAnswer(understanding?.goals[0].goal ?? (params.language === 'en'
+      if (!understanding) return clarify(english
         ? 'I could not validate the request. No calculator actions were taken.'
-        : '无法核对模型提取的完整请求，本次未操作计算器。'));
-      finish('ok', { route: 'clarify', result });
-      return result;
-    }
-    if (turn.manualOnly && understanding?.route !== 'manual') {
-      const result = localAnswer(turn.manualOnly);
-      finish('ok', { route: 'clarify', result });
-      return result;
-    }
-    if (local || understanding?.route === 'calculator') {
-      const { missing, roles } = requirements(understanding);
-      if (missing.length) {
-        const result = localAnswer(params.language === 'en'
-          ? 'Please confirm ' + roles.join(', ') + '. No calculator actions were taken.'
-          : '请确认' + missing.join('、') + '。暂时无法从原文逐一核实，本次未操作计算器。');
-        finish('ok', { route: 'clarify', result });
-        return result;
+        : '无法核对模型提取的完整请求，本次未操作计算器。');
+      if (understanding.route === 'clarify' || understanding.questions?.length) {
+        const questions = questionsFor(understanding);
+        return clarify(ask(questions), { facts: understanding, questions });
       }
-      let approved = turn.plan;
-      if (turn.plan && understanding) {
-        const proposal = objectProposal(understanding);
-        const planned = proposal && await requestModel(params, { phase: 'plan' }, {
-          system: '对照原文，每个目标填写一个步骤。按要求的顺序把输出对象合并在同一个打印步骤中。只调用一次 execute_plan。',
-          messages: [{ role: 'user', content: JSON.stringify(understanding) }],
-          tools: [proposal.tool], thinking: params.options?.thinking, signal,
-        });
-        approved = planned && proposal.validate(planned.response, turn.plan);
-        if (!approved) {
-          const result = localAnswer(params.language === 'en'
-            ? 'Please confirm the input, operation and requested outputs. No calculator actions were taken.'
-            : '无法逐项核对输入、计算和输出对象。请确认这些要求，本次未操作计算器。');
-          finish('ok', { route: 'clarify', result });
-          return result;
-        }
+    }
+    if (turn.manualOnly && understanding?.route !== 'manual') return clarify(turn.manualOnly);
+    if (local || understanding?.route === 'calculator') {
+      const intent = understanding?.original ?? params.intent;
+      const lookupManual = params.lookupManual ?? ((query, lookupSignal) =>
+        searchManual(query, params.options?.skillsDir, true, lookupSignal ?? signal));
+      let preparedPlan: AgentParams['preparedPlan'];
+      if (understanding) {
+        const planned = await preparePlan({ ...params, signal, lookupManual }, understanding);
+        if ('questions' in planned) return clarify(ask(planned.questions), planned);
+        if ('reason' in planned) return clarify(pending && understanding.turns?.length !== 1
+          ? planned.reason + '\n\n' + ask(pending.questions) : planned.reason);
+        understanding = planned.facts;
+        approved = planned.approved;
+        preparedPlan = planned.preparedPlan;
       }
       const mcp = await abortable(params.openCalculator(signal), signal);
       calculator = mcp;
@@ -231,7 +241,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       }
       const result = await runResolvedAgent({
         ...params,
-        intent: turn.intent, understanding,
+        intent, understanding, preparedPlan,
         mcp: session.tools,
         signal,
         history,
@@ -241,10 +251,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
           maxIterations,
           timeoutMs,
         },
-        lookupManual: params.lookupManual
-          ?? ((query, lookupSignal) => searchManual(
-            query, params.options?.skillsDir, true, lookupSignal ?? signal,
-          )),
+        lookupManual,
       }, approved);
       finish('ok', { route: 'calculator', result });
       return result;

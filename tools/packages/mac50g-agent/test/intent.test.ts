@@ -123,7 +123,6 @@ test('先按模型目标召回，拒绝不完整计划和直接发键，旧栈�
     { source: '再测线性无关的列数', goal: '求矩阵的秩', terms: ['RANK'], dependsOn: [1] },
   ];
   const original = goals.map(g => g.source).join('，');
-  const received: string[] = [];
   let round = 0;
   const result = await runAssistant({
     intent: original, options: { autoPrepare: false, settleMs: 0 },
@@ -139,31 +138,17 @@ test('先按模型目标召回，拒绝不完整计划和直接发键，旧栈�
           { name: 'press_keys', id: 'raw', arguments: { keys: ['two'] } },
         ] };
       }
-      assert.match(String(messages.at(-2)?.content), /目标或依赖/);
-      assert.match(String(messages.at(-1)?.content), /未开放工具/);
-      return { kind: 'final', text: '结果为2。' };
+      return assert.fail('未通过预检时不得继续请求模型');
     } },
     lookupManual: async query => {
       assert.match(query, /RANM RANK/);
       return { mode: 'keyword', results: [] };
     },
-    openCalculator: async () => ({
-      listTools: async () => ['get_status', 'read_stack', 'read_display_text', 'press_keys'].map(name => ({ name })),
-      close: async () => {},
-      async callTool(name) {
-        received.push(name);
-        if (name === 'lock_input') return { token: 'test', locked: true };
-        if (name === 'get_status') return { stackDepth: 1, cpuIdle: true, keyboardPending: false };
-        if (name === 'read_display_text') return { available: true, text: '1: 2' };
-        if (name === 'read_stack') return { available: true, depth: 1, text: '2' };
-        return {};
-      },
-    }),
+    openCalculator: unused,
   });
   assert.equal(result.verified, false);
-  assert.equal(result.status, 'failed');
+  assert.equal(round, 2);
   assert.match(result.answer, /目标或依赖/);
-  assert.ok(!received.includes('press_keys'));
   assert.deepEqual(result.keys, []);
 });
 

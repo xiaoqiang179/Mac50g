@@ -110,7 +110,17 @@ test('已验参的普通计划可从黑屏启动，独立打印仍只允许一�
 test('只读、补参、探索、无效计划及明确禁止开机时均不唤醒', async () => {
   const h = await fixture();
   await h.request('查看这个结果');
-  await h.request('计算一个随机行列式的 rank 并将此矩阵打印到纸带上');
+  const source = '生成随机矩阵';
+  const result = await runAssistant({
+    intent: source, checkpoint: h.checkpoint, openCalculator: unused, lookupManual: unused,
+    provider: { ...provider, complete: async () => ({ kind: 'tool_calls', calls: [{
+      id: 'clarify', name: 'interpret_request', arguments: {
+        route: 'clarify', goals: [{ source, goal: '生成矩阵', terms: ['RANM'], dependsOn: [] }],
+        entities: [], constraints: [], questions: [{ goal: 1, roles: ['rows', 'cols'], question: '需要几行几列？' }],
+      },
+    }] }) },
+  });
+  assert.equal(result.answer, '需要几行几列？');
   assert.deepEqual(h.writes, []);
   const plan = await h.plan();
   await assert.rejects(plan({ action: 'PR1', source: 'previous' }));

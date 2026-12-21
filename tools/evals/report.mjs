@@ -8,7 +8,7 @@ import { load, planFor, summary } from './score.mjs'
 const usage = 'node report.mjs 评审记录.json 报告.html [--source real|simulated]'
 const origins = { real: '真实模型 · 隔离 ROM', simulated: '模拟模型 · 隔离 ROM', unknown: '模型来源未标明' }
 const providers = { openai: 'OpenAI', claude: 'Claude', deepseek: 'DeepSeek', script: '固定脚本' }
-const phases = { route: '路由', manual: '手册问答', agent: '任务规划', tutor: '导师' }
+const phases = { route: '理解请求', resolve: '理解补充', plan: '填写计划参数', manual: '手册问答', agent: '任务规划', tutor: '导师' }
 const verdicts = {
   verified: '执行已验证', readback: '仅已读回', insufficient: '证据不足', mismatch: '读回不符',
   pending: '等待中', failed: '执行失败',

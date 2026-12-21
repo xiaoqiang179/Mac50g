@@ -115,7 +115,8 @@ export function requirements(facts?: Understanding) {
       const matches = named.length ? named : hits.filter(c =>
         entities.some(e => slotRoles(c.id, e.role).length) ||
         ('fields' in c && 'expression' in c.fields && /[a-z]\s*(?:\(|\^|²|³)/i.test(goal.source)));
-      if (matches.length) planOnly = true;
+      if (matches.length || retrieve({ ...goal, source: '' }).some(c => c.level === 'L1' &&
+          c.keywords.some(k => k.length > 1 && [goal.goal, ...goal.terms].join(' ').includes(k)))) planOnly = true;
       if (matches.length !== 1) continue;
       const [c] = matches;
       if (!('fields' in c)) continue;

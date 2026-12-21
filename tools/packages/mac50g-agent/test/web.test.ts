@@ -109,6 +109,29 @@ test("第二个 /api/run 在任务进行中返回 409", async () => {
 
 test("网页跨轮按对话隔离对象，不从请求正文或旧历史恢复权限", async t => {
   const readTop = "只读当前栈顶";
+  const original = "计算一个随机行列式的 rank 并将此矩阵打印到纸带上";
+  const call = (name: string, args: Record<string, unknown>): LLMResponse =>
+    ({ kind: "tool_calls", calls: [{ name, id: name, arguments: args }] });
+  const question = call("interpret_request", {
+    route: "clarify", goals: [
+      { source: "计算一个随机行列式的", goal: "生成随机方阵", terms: ["RANM"], dependsOn: [] },
+      { source: "rank", goal: "求秩", terms: ["RANK"], dependsOn: [1] },
+      { source: "并将此矩阵打印到纸带上", goal: "打印原矩阵", terms: ["PR1"], dependsOn: [1] },
+    ], entities: [], constraints: [],
+    questions: [{ goal: 1, roles: ["rows", "cols"], question: "需要几阶随机方阵？" }],
+  });
+  const replies: LLMResponse[] = [
+    interpretation(readTop), { kind: "final", text: "结果为 42" },
+    question,
+    call("resolve_request", { action: "continue", answers: [{ goal: 1, role: "shape", source: "3×4" }], constraints: [] }),
+    call("execute_plan", { steps: [
+      { action: "RANM", rows: 3, cols: 4 }, { action: "RANK", source: "previous" }, { action: "PR1", targets: ["input"] },
+    ] }),
+    call("resolve_request", { action: "cancel" }),
+    question,
+    // 换会话后模型仍援引旧任务，本地必须拒绝跨会话的原文和授权。
+    question,
+  ];
   const webDist = await mkdtemp(join(tmpdir(), "mac50g-web-"));
   t.after(() => rm(webDist, { recursive: true, force: true }));
   let models = 0;
@@ -119,9 +142,11 @@ test("网页跨轮按对话隔离对象，不从请求正文或旧历史恢复�
     webDist, settleMs: 0, maxIterations: 2,
     createProvider: () => ({
       name: "fake", listModels: async () => [],
-      async complete() {
-        assert.ok(++models <= 2);
-        return models === 1 ? interpretation(readTop) : { kind: "final", text: "结果为 42" };
+      async complete({ tools }) {
+        const reply = replies[models++];
+        assert.ok(reply);
+        if (reply.kind === "tool_calls") assert.deepEqual(tools.map(t => t.name), [reply.calls[0].name]);
+        return reply;
       },
     }),
     createMCPClient: () => ({
@@ -163,16 +188,20 @@ test("网页跨轮按对话隔离对象，不从请求正文或旧历史恢复�
     assert.deepEqual((await run("a", "再打印一次")).keys, []);
     assert.match((await run("a", "/objects")).answer, /42/);
     // 同一对话里已有结果也不能代替本轮要创建的对象。补充错误尺寸后允许取消。
-    assert.match((await run("a", "计算一个随机行列式的 rank 并将此矩阵打印到纸带上")).answer, /几阶/);
+    assert.match((await run("a", original)).answer, /几阶/);
     assert.match((await run("a", "3×4")).answer, /方阵/);
     assert.match((await run("a", "取消")).answer, /已取消/);
-    assert.deepEqual({ models, locks, prints }, { models: 2, locks: 1, prints: 0 });
+    assert.deepEqual({ models, locks, prints }, { models: 6, locks: 1, prints: 0 });
     assert.equal((await run("a", "打印这个结果")).verified, true);
     assert.equal((await run("a", "再打印一次")).verified, true);
+    assert.deepEqual({ models, locks, prints }, { models: 6, locks: 3, prints: 2 });
+    assert.match((await run("a", original)).answer, /几阶/);
+    assert.deepEqual((await run("b", "3 阶")).keys, []);
+    assert.equal(models, replies.length);
     assert.deepEqual((await run("b", "再打印一次")).keys, []);
     assert.match((await run("b", "打印这个结果")).answer, /找不到/);
     assert.match((await run("a", "打印 #1")).answer, /找不到/);
-    assert.deepEqual({ models, locks, prints }, { models: 2, locks: 3, prints: 2 });
+    assert.deepEqual({ models, locks, prints }, { models: replies.length, locks: 3, prints: 2 });
   } finally {
     await server.close();
   }

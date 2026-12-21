@@ -17,6 +17,15 @@ function row(file, id) {
   return records.map(line => JSON.parse(line)).find(record => record.id === id)
 }
 
+function matrixProposal(intent, size, input = intent, action) {
+  const proposal = interpretation(intent)
+  const { goals, entities } = proposal.calls[0].arguments
+  goals[0] = { source: input, goal: '新建随机矩阵', terms: ['RANM'], dependsOn: [] }
+  if (action) goals.push({ source: action, goal: '计算秩', terms: ['RANK'], dependsOn: [1] })
+  entities.push({ role: 'shape', source: size })
+  return proposal
+}
+
 async function demonstrate(t, id, steps, verify, intent = row('cases.jsonl', id).prompts[0]) {
   const { setupKeys } = row('paths.jsonl', id)
   await withHost(setupKeys, async (client, edges) => {
@@ -29,16 +38,17 @@ async function demonstrate(t, id, steps, verify, intent = row('cases.jsonl', id)
         calls++
         if (calls === 1) {
           assert.deepEqual(tools.map(tool => tool.name), ['interpret_request'])
-          const proposal = interpretation(intent)
           if (id === 'matrix-02') {
-            const [input, action, size] = intent === row('cases.jsonl', id).prompts[0]
-              ? ['帮我在计算器上生成一个 10×10 随机整数矩阵', '再求它的秩。', '10×10']
-              : ['计算一个随机 10x10 矩阵', '的秩', '10x10']
-            proposal.calls[0].arguments.goals = [
-              { source: input, goal: '新建随机矩阵', terms: ['RANM'], dependsOn: [] },
-              { source: action, goal: '计算秩', terms: ['RANK'], dependsOn: [1] },
-            ]
-            proposal.calls[0].arguments.entities = [{ role: 'shape', source: size }]
+            return intent === row('cases.jsonl', id).prompts[0]
+              ? matrixProposal(intent, '10×10', '帮我在计算器上生成一个 10×10 随机整数矩阵', '再求它的秩。')
+              : matrixProposal(intent, '10x10', '计算一个随机 10x10 矩阵', '的秩')
+          }
+          if (id === 'multi-09') return matrixProposal(intent, '3×3')
+          const proposal = interpretation(intent)
+          if (steps[0].action === 'tvm') {
+            Object.assign(proposal.calls[0].arguments.goals[0], { goal: '修改现值', terms: ['tvm'] })
+            proposal.calls[0].arguments.entities = [{ role: 'value', source: '140000' }]
+            proposal.calls[0].arguments.constraints = ['只填这一项', '别求解']
           }
           if (steps[0].action === 'plot') {
             Object.assign(proposal.calls[0].arguments.goals[0], {
@@ -50,6 +60,7 @@ async function demonstrate(t, id, steps, verify, intent = row('cases.jsonl', id)
               .map((role, index) => ({ role, source: quotes[index] }))
           }
           if (steps[0].action === 'integral') {
+            Object.assign(proposal.calls[0].arguments.goals[0], { goal: '计算定积分', terms: ['integral'] })
             proposal.calls[0].arguments.entities = [
               { role: 'expression', source: 'X^2' }, { role: 'lower', source: '0' },
               { role: 'upper', source: '2', occurrence: 2 },
@@ -58,7 +69,7 @@ async function demonstrate(t, id, steps, verify, intent = row('cases.jsonl', id)
           return proposal
         }
         if (calls === 2) {
-          assert.ok(tools.some(tool => tool.name === 'execute_plan'))
+          assert.deepEqual(tools.map(tool => tool.name), ['execute_plan'])
           return { kind: 'tool_calls', calls: [{ id, name: 'execute_plan', arguments: { steps } }] }
         }
         const reply = messages.at(-1)
@@ -75,18 +86,21 @@ async function demonstrate(t, id, steps, verify, intent = row('cases.jsonl', id)
     const result = await runAssistant({
       intent, provider, checkpoint,
       lookupManual: async () => ({ mode: 'keyword', results: [] }),
-      openCalculator: async () => ({
-        listTools: signal => client.listTools(signal),
-        close: async () => {},
-        async callTool(name, args, signal) {
-          const data = await client.callTool(name, args, signal)
-          if (name === 'read_stack' && data?.nibblesBase64) {
-            const object = decodeStackNibbles(data.nibblesBase64)
-            if (object.objectType === 'matrix') matrices.add(object.formula)
-          }
-          return data
-        },
-      }),
+      openCalculator: async () => {
+        assert.equal(calls, 2, '打开计算器前须先提议计划')
+        return {
+          listTools: signal => client.listTools(signal),
+          close: async () => {},
+          async callTool(name, args, signal) {
+            const data = await client.callTool(name, args, signal)
+            if (name === 'read_stack' && data?.nibblesBase64) {
+              const object = decodeStackNibbles(data.nibblesBase64)
+              if (object.objectType === 'matrix') matrices.add(object.formula)
+            }
+            return data
+          },
+        }
+      },
     })
     assert.equal(calls, 3)
     assert.equal(result.mismatch, false)
@@ -192,10 +206,38 @@ async function turnOff(client, depth) {
 
 async function printOriginal(t, size, powerOff) {
   const checkpoint = createCheckpoint()
-  const unused = async () => assert.fail('无需模型、手册或猜测历史')
-  const params = { checkpoint, lookupManual: unused, provider: { name: 'unused', complete: unused } }
-  const question = await runAssistant({ ...params, openCalculator: unused,
-    intent: '计算一个随机行列式的 rank 并将此矩阵打印到纸带上' })
+  const intent = '计算一个随机行列式的 rank 并将此矩阵打印到纸带上'
+  const answer = powerOff ? '10' : '3 阶'
+  const first = interpretation(intent)
+  Object.assign(first.calls[0].arguments, {
+    route: 'clarify',
+    goals: [
+      { source: '计算一个随机行列式的', goal: '生成随机方阵', terms: ['RANM'], dependsOn: [] },
+      { source: 'rank', goal: '求秩', terms: ['RANK'], dependsOn: [1] },
+      { source: '并将此矩阵打印到纸带上', goal: '打印原矩阵', terms: ['PR1'], dependsOn: [1] },
+    ],
+    questions: [{ goal: 1, roles: ['rows', 'cols'], question: '需要几阶随机方阵？后续将求秩并打印原矩阵。' }],
+  })
+  const unused = t.mock.fn(async () => assert.fail('澄清时不能访问设备，重印无需模型，均无需手册'))
+  let calls = 0
+  const provider = { name: 'script', async complete({ tools }) {
+    const name = ['interpret_request', 'resolve_request', 'execute_plan'][calls++]
+    assert.deepEqual(tools.map(tool => tool.name), [name])
+    if (name === 'interpret_request') return first
+    if (name === 'resolve_request') return { kind: 'tool_calls', calls: [{
+      id: 'size', name, arguments: {
+        action: 'continue', answers: [{ goal: 1, role: 'shape', source: answer }], constraints: [],
+      },
+    }] }
+    return { kind: 'tool_calls', calls: [{ id: 'print', name, arguments: { steps: [
+      { action: 'RANM', rows: size, cols: size }, { action: 'RANK', source: 'previous' },
+      { action: 'PR1', targets: ['input'] },
+    ] } }] }
+  } }
+  const params = { checkpoint, lookupManual: unused, provider }
+  const question = await runAssistant({ ...params, openCalculator: unused, intent })
+  assert.equal(calls, 1)
+  assert.equal(unused.mock.callCount(), 0)
   assert.match(question.answer, /几阶.*方阵/)
   assert.doesNotMatch(question.answer, /objects/)
   assert.deepEqual(question.keys, [])
@@ -208,7 +250,14 @@ async function printOriginal(t, size, powerOff) {
     assert.equal(depth, powerOff ? 3 : 1)
     if (powerOff) await turnOff(client, depth)
     const start = edges().length
-    const result = await runAssistant({ ...params, intent: powerOff ? '10' : '3 阶', openCalculator: async () => client })
+    const result = await runAssistant({
+      ...params, intent: answer,
+      openCalculator: async () => {
+        assert.equal(calls, 3, '补参和计划提议完成后才能打开计算器')
+        return client
+      },
+    })
+    assert.equal(calls, 3)
     assert.equal(result.verified, true, result.answer)
     const keys = [...(powerOff ? ['on'] : []), ...entryKeys('{' + size + ' ' + size + '}'),
       ...entryKeys('RANM'), 'enter', ...entryKeys('RANK'),
@@ -241,7 +290,10 @@ async function printOriginal(t, size, powerOff) {
     t.diagnostic(result.answer)
     if (!powerOff) {
       const offset = edges().length
-      const again = await runAssistant({ ...params, intent: '再打印一次', openCalculator: async () => client })
+      const again = await runAssistant({
+        ...params, intent: '再打印一次', openCalculator: async () => client,
+        provider: { name: 'unused', complete: unused },
+      })
       assert.ok(again.verified, again.answer)
       const repeat = [...entryKeys('SWAP'), ...entryKeys('PR1'), ...entryKeys('SWAP')]
       assert.deepEqual(again.keys, repeat)
@@ -256,6 +308,7 @@ async function printOriginal(t, size, powerOff) {
       }
       t.diagnostic('后续重印只交换、打印和换回，纸带追加同一矩阵，原栈各层不变。')
     }
+    assert.equal(unused.mock.callCount(), 0)
   })
 }
 
@@ -286,6 +339,10 @@ test('10×10 随机矩阵和秩按指定顺序各打印一份，再打印一次�
     let calls = 0
     const result = await runAssistant({
       ...params, intent,
+      openCalculator: async () => {
+        assert.equal(calls, 2, '打开计算器前须先提议计划')
+        return client
+      },
       provider: { name: 'script', async complete({ tools }) {
         assert.deepEqual(tools.map(tool => tool.name), [++calls === 1 ? 'interpret_request' : 'execute_plan'])
         if (calls === 1) return first
@@ -456,10 +513,16 @@ test('RANM 已在 ROM 执行但回包丢失，下一份计划只继续 RANK', as
       intent, checkpoint,
       provider: {
         name: 'script',
-        async complete({ messages }) {
+        async complete({ messages, tools }) {
           calls++
-          if (calls === 1) return interpretation(intent)
-          if (calls === 2) return plan([{ action: 'RANM', rows: 3, cols: 3 }, rankStep])
+          if (calls === 1) {
+            assert.deepEqual(tools.map(tool => tool.name), ['interpret_request'])
+            return matrixProposal(intent, '3×3', '生成 3×3 随机矩阵', '再求它的秩。')
+          }
+          if (calls === 2) {
+            assert.deepEqual(tools.map(tool => tool.name), ['execute_plan'])
+            return plan([{ action: 'RANM', rows: 3, cols: 3 }, rankStep])
+          }
           const reply = messages.at(-1).content
           if (calls === 3) {
             assert.match(reply, /结果未知/)
@@ -513,9 +576,10 @@ test('生成矩阵后用户停止，下一轮只对原矩阵求秩，重复恢�
       lookupManual: async () => ({ mode: 'keyword', results: [] }),
       provider: {
         name: 'script',
-        async complete() {
+        async complete({ tools }) {
           calls++
-          if (calls === 1) return interpretation(request.intent)
+          assert.deepEqual(tools.map(tool => tool.name), [calls === 1 ? 'interpret_request' : 'execute_plan'])
+          if (calls === 1) return matrixProposal(request.intent, '3×3', '生成 3×3 随机矩阵', '再求它的秩。')
           assert.equal(calls, 2)
           const steps = [{ action: 'RANM', rows: 3, cols: 3 }, { action: 'RANK', source: 'previous' }]
           return { kind: 'tool_calls', calls: [{ name: 'execute_plan', id: 'plan', arguments: { steps } }] }
@@ -646,6 +710,7 @@ async function printTop(t, powerOff) {
       openCalculator: async () => client,
     })
     const paper = await client.callTool('read_printer', {})
+    assert.equal(calls, 3)
     assert.equal(result.verified, true, result.answer)
     assert.equal(paper.text.trim(), '60')
     assert.deepEqual(checkpoint.operations().at(-1), { action: 'PR1', inputId: 1 })
@@ -693,3 +758,73 @@ test('模型按命名上下限填槽，核对原式、栈和定积分结果', as
     assert.deepEqual(result.keys, row('paths.jsonl', 'calc-08').turns[0].segments.flat())
   }, '计算定积分，函数 X^2，下限 0，上限 2')
 })
+
+for (const example of [
+  {
+    id: 'calc-08', intent: '计算定积分，被积式 X^2，下限 0', reply: '上限是 2',
+    entities: [{ role: 'expression', source: 'X^2' }, { role: 'lower', source: '0' }],
+    roles: ['upper'], question: '积分上限是多少？',
+    supplement: { answers: [{ goal: 1, role: 'upper', source: '2' }] },
+    step: { action: 'integral', expression: 'X^2', lower: '0', upper: '2' },
+  },
+  {
+    id: 'stats-09', intent: '在计算器上绘制 sin(x) 曲线', reply: '取合适的范围就行',
+    entities: [{ role: 'expression', source: 'sin(x)' }],
+    roles: ['xMin', 'xMax', 'yMin', 'yMax'], question: '横轴和纵轴各取什么范围？',
+    supplement: { delegations: [{ goal: 1, roles: ['xMin', 'xMax', 'yMin', 'yMax'], source: '取合适的范围就行' }] },
+    step: { action: 'plot', expression: 'SIN(X)', xMin: '-3.2', xMax: '3.2', yMin: '-1.5', yMax: '1.5' },
+  },
+]) {
+  const { id, intent, reply, roles, question, entities, step, supplement } = example
+  test('跨轮提槽后用原题和独立补充完成 ' + step.action, async t => {
+    await withHost(row('paths.jsonl', id).setupKeys, async (client, edges) => {
+      const checkpoint = createCheckpoint()
+      const initial = interpretation(intent)
+      Object.assign(initial.calls[0].arguments, {
+        route: 'clarify', goals: [{ source: intent, goal: step.action, terms: [step.action], dependsOn: [] }],
+        entities, questions: [{ goal: 1, roles, question }],
+      })
+      let calls = 0
+      const provider = { name: 'script', async complete({ messages, tools }) {
+        calls++
+        if (calls <= 3) assert.deepEqual(tools.map(t => t.name), [['interpret_request'], ['resolve_request'], ['execute_plan']][calls - 1])
+        if (calls === 1) return initial
+        if (calls === 2) return { kind: 'tool_calls', calls: [{
+          id: 'resolve', name: 'resolve_request', arguments: { action: 'continue', ...supplement },
+        }] }
+        if (calls === 3) {
+          const { request, choices } = JSON.parse(messages[0].content)
+          assert.deepEqual(request.turns, [intent, reply])
+          if (step.action === 'plot') assert.equal(choices[0][0].defaults.xMin, '-3.2')
+          return { kind: 'tool_calls', calls: [{ id: 'plan', name: 'execute_plan', arguments: { steps: [step] } }] }
+        }
+        const report = JSON.parse(messages.at(-1).content)
+        assert.equal(report.phase, 'done')
+        return { kind: 'final', text: report.completed[0].result ?? '已核对曲线。' }
+      } }
+      const params = { checkpoint, provider, lookupManual: async () => ({ mode: 'keyword', results: [] }),
+        openCalculator: async () => { assert.equal(calls, 3); return client } }
+      const first = await runAssistant({ ...params, intent })
+      assert.equal(first.answer, question)
+      assert.deepEqual(edges(), [])
+      const result = await runAssistant({ ...params, intent: reply })
+      assert.equal(calls, 4)
+      assert.equal(result.verified, true, result.answer)
+      assert.equal(checkpoint.pendingRequest(), undefined)
+      assert.deepEqual(result.keys, row('paths.jsonl', id).turns[0].segments.flat())
+      assert.deepEqual(edges().filter(e => e.down).map(e => e.key), result.keys)
+      if (step.action === 'integral') {
+        const top = await client.callTool('read_stack', { level: 1 })
+        assert.equal(decodeStackNibbles(top.nibblesBase64).formula, '8/3')
+        assert.equal((await client.callTool('read_stack', { level: 2 })).text, '73')
+      } else {
+        const lcd = await client.callTool('read_display', {})
+        assert.match(lcd.text, /TRACE/)
+        const pixels = Buffer.from(lcd.pixelsBase64, 'base64')
+        for (const [x, y] of [[33, 66], [65, 40], [97, 13]]) {
+          assert.ok([-2, -1, 0, 1, 2].some(d => pixels[(y + d) * 131 + x]))
+        }
+      }
+    })
+  })
+}

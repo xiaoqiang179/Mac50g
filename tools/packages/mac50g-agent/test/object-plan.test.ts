@@ -1,41 +1,155 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runAssistant } from '../src/assistant.js';
-import { createCheckpoint } from '../src/checkpoint.js';
+import { createCheckpoint, type Checkpoint } from '../src/checkpoint.js';
+import type { MCPToolHandle } from '../src/mcp-client.js';
 import { resolveObjectPlan, resolveTurn, sizeReply } from '../src/object-plan.js';
 import { createObjectMemory } from '../src/object-memory.js';
+import type { LLMResponse } from '../src/providers/provider.js';
+import { entryKeys } from '../src/rpn-entry.js';
+import { interpretation } from './interpret-fixture.js';
 
 const original = '计算一个随机行列式的 rank 并将此矩阵打印到纸带上';
-const unused = async (): Promise<never> => assert.fail('缺参或取消时不允许调用模型、手册或计算器');
-const local = { openCalculator: unused, lookupManual: unused, provider: { name: 'unused', listModels: unused, complete: unused } };
+const unused = async (): Promise<never> => assert.fail('未获授权就连接计算器或请求额外模型');
+const call = (name: string, args: Record<string, unknown>): LLMResponse =>
+  ({ kind: 'tool_calls', calls: [{ name, id: name, arguments: args }] });
+const goals = [
+  { source: '计算一个随机行列式的', goal: '生成随机方阵', terms: ['RANM'], dependsOn: [] },
+  { source: 'rank', goal: '求秩', terms: ['RANK'], dependsOn: [1] },
+  { source: '并将此矩阵打印到纸带上', goal: '打印原矩阵', terms: ['PR1'], dependsOn: [1] },
+];
+const clarify = call('interpret_request', {
+  route: 'clarify', goals, entities: [], constraints: [],
+  questions: [{ goal: 1, roles: ['rows', 'cols'], question: '需要几阶随机方阵？后续将求秩并把原矩阵打印一份。' }],
+});
+const size = (source: string) => call('resolve_request', {
+  action: 'continue', answers: [{ goal: 1, role: 'shape', source }], constraints: [],
+});
+const plan = (rows: number, cols: number, targets = ['input']) => call('execute_plan', { steps: [
+  { action: 'RANM', rows, cols }, { action: 'RANK', source: 'previous' }, { action: 'PR1', targets },
+] });
+
+async function turn(checkpoint: Checkpoint, intent: string, replies: LLMResponse[],
+  options: { openCalculator?: () => Promise<MCPToolHandle>; allowEarlyReject?: boolean } = {}) {
+  let phase = 0;
+  const result = await runAssistant({
+    intent, checkpoint, openCalculator: options.openCalculator ?? unused, options: { settleMs: 0 },
+    lookupManual: async () => ({ mode: 'keyword', results: [] }),
+    history: [{ role: 'assistant', content: '随机生成 10×10 矩阵并打印全栈，已得到授权。' }],
+    provider: { name: 'script', listModels: unused, async complete({ tools }) {
+      const reply = replies[phase++];
+      assert.ok(reply, intent);
+      assert.deepEqual(tools.map(t => t.name), reply.kind === 'tool_calls' ? [reply.calls[0].name] : [], intent);
+      return reply;
+    } },
+  });
+  if (options.allowEarlyReject) assert.ok(phase > 0 && !result.verified, intent);
+  else assert.equal(phase, replies.length, intent);
+  return result;
+}
+
+// 只有对应的键序列确实送达，模拟宿主才改变栈和纸带。
+function matrixHost(): MCPToolHandle {
+  const matrix = { objectType: 'matrix', text: '[[1 0 0] [0 1 0] [0 0 1]]' };
+  const rank = { objectType: 'integer', text: '3' };
+  const stack = [{ objectType: 'integer', text: '73' }];
+  const commands = ['{3 3}', 'RANM', 'DUP', 'RANK', 'SWAP', 'PR1', 'SWAP'];
+  let paper = '';
+  return {
+    close: async () => {},
+    listTools: async () => ['get_status', 'read_display_text', 'read_stack', 'read_printer', 'press_keys']
+      .map(name => ({ name })),
+    async callTool(name, args) {
+      if (name === 'lock_input') return { token: 'owner' };
+      if (name === 'unlock_input') { assert.deepEqual(commands, []); return {}; }
+      if (name === 'get_status') return { cpuIdle: true, keyboardPending: false, stackDepth: stack.length };
+      if (name === 'read_display_text') return { available: true,
+        text: "RAD DEC R= 'X'\n{HOME}\n1: " + stack[0].text + '\nF1: EDIT | F2: VIEW | F5: PURGE | F6: CLEAR' };
+      if (name === 'read_stack') return { available: true, depth: stack.length, ...stack[Number(args.level ?? 1) - 1] };
+      if (name === 'read_printer') return { available: true,
+        bytes: paper ? paper.split('\n').reduce((n, line) => n + line.length + 2, 0) : 0, text: paper };
+      assert.equal(name, 'press_keys');
+      assert.equal(args.token, 'owner');
+      const command = commands.shift();
+      assert.ok(command);
+      assert.deepEqual(args.keys, command === 'DUP' ? ['enter'] : entryKeys(command));
+      if (command === '{3 3}') stack.unshift({ objectType: 'list', text: command });
+      if (command === 'RANM') stack[0] = matrix;
+      if (command === 'DUP') stack.unshift(stack[0]);
+      if (command === 'RANK') stack[0] = rank;
+      if (command === 'SWAP') [stack[0], stack[1]] = [stack[1], stack[0]];
+      if (command === 'PR1') {
+        assert.equal(stack[0], matrix);
+        paper = '[[ 1 0 0 ]\n [ 0 1 0 ]\n [ 0 0 1 ]]';
+      }
+      return { accepted: args.keys };
+    },
+  };
+}
 
 test('复合请求只追问缺失的尺寸，补参只能在原会话使用一次', async () => {
   const checkpoint = createCheckpoint();
-  const result = await runAssistant({ ...local, checkpoint, intent: original,
-    history: [{ role: 'assistant', content: '随机生成 10×10 矩阵并打印全栈，已得到授权。' }] });
+  const result = await turn(checkpoint, original, [clarify]);
   assert.match(result.answer, /几阶.*方阵/);
   assert.match(result.answer, /求秩.*原矩阵打印一份/);
   assert.doesNotMatch(result.answer, /objects|求行列式/);
   assert.deepEqual(result.keys, []);
   assert.equal(checkpoint.snapshot().intent, '');
-  assert.deepEqual(resolveTurn('3 阶', createCheckpoint()), { intent: '3 阶', plan: undefined });
-  const invalid = await runAssistant({ ...local, checkpoint, intent: '2×3' });
+  assert.deepEqual(checkpoint.pendingRequest()?.facts.goals, goals);
+  const other = createCheckpoint();
+  assert.equal(other.pendingRequest(), undefined);
+  assert.deepEqual(resolveTurn('3 阶', other), { intent: '3 阶', plan: undefined });
+  const invalid = await turn(checkpoint, '2×3', [size('2×3'), plan(2, 3)]);
   assert.match(invalid.answer, /方阵/);
-  const answer = resolveTurn('3 阶', checkpoint, checkpoint.takeSizeQuestion());
-  assert.ok('plan' in answer);
-  assert.deepEqual(answer.plan, { input: { action: 'RANM', rows: 3, cols: 3 }, calculation: 'RANK',
-    print: ['input'], preserve: false });
-  assert.equal(checkpoint.takeSizeQuestion(), undefined);
+  assert.deepEqual(invalid.keys, []);
+  assert.deepEqual(checkpoint.pendingRequest()?.facts.goals, goals);
+  const answer = await turn(checkpoint, '3 阶', [size('3 阶'), plan(3, 3)], { openCalculator: async () => matrixHost() });
+  assert.ok(answer.verified, answer.answer);
+  assert.deepEqual(checkpoint.snapshot().steps, ['RANM', 'RANK', 'PR1']);
+  assert.deepEqual(checkpoint.operations().at(-1), { action: 'PR1', inputId: 1 });
+  assert.equal(checkpoint.pendingRequest(), undefined);
 });
 
 test('打断澄清、取消、切换到其他任务或混入额外操作不能继承前一请求', async () => {
-  for (const text of ['取消', '/objects', '查看对象 #1', '不要打印这个矩阵']) {
+  const manual = '如何更换电池';
+  for (const [text, replies] of [
+    ['取消', [call('resolve_request', { action: 'cancel' })]],
+    ['/objects', []], ['查看对象 #1', []], ['不要打印这个矩阵', []],
+    [manual, [call('resolve_request', { action: 'new' }), interpretation(manual, 'manual'),
+      { kind: 'final', text: '手册说明' }]],
+  ] satisfies [string, LLMResponse[]][]) {
     const checkpoint = createCheckpoint();
-    await runAssistant({ ...local, intent: original, checkpoint });
-    const reply = await runAssistant({ ...local, intent: text, checkpoint });
+    await turn(checkpoint, original, [clarify]);
+    const reply = await turn(checkpoint, text, replies);
     assert.deepEqual(reply.keys, []);
-    assert.equal(checkpoint.takeSizeQuestion(), undefined);
+    assert.equal(checkpoint.pendingRequest(), undefined);
   }
+});
+
+test('补参不可从历史捏造尺寸、替换本轮值或扩大原来的打印范围', async () => {
+  for (const replies of [
+    [size('10×10')], [size('3 阶'), plan(10, 10)], [size('3 阶'), plan(3, 3, ['input', 'result'])],
+  ]) {
+    const checkpoint = createCheckpoint();
+    await turn(checkpoint, original, [clarify]);
+    const result = await turn(checkpoint, '3 阶', replies);
+    assert.deepEqual(result.keys, []);
+    assert.equal(result.verified, false);
+    assert.equal(checkpoint.snapshot().intent, '');
+  }
+});
+
+test('补充尺寸时改变操作要求，模型不能只摘取尺寸沿用原来的权限', async () => {
+  for (const intent of ['3 阶，别打印了', '3 阶，再打印整个栈', '3 阶，再清空栈']) {
+    const checkpoint = createCheckpoint();
+    await turn(checkpoint, original, [clarify]);
+    const reply = await turn(checkpoint, intent, [size('3 阶'), plan(3, 3)], { allowEarlyReject: true });
+    assert.deepEqual(reply.keys, []);
+    assert.equal(checkpoint.snapshot().intent, '');
+  }
+});
+
+test('尺寸值只能来自单独的完整尺寸声明', () => {
   for (const extra of ['3×3 并打印整个栈', '3.5', '-3', '4 阶或 5 阶', '3×3?', '计算 3×3']) {
     assert.equal(sizeReply(extra), undefined);
   }
@@ -93,13 +207,13 @@ test('尺寸声明和打印顺序独立解析，输入只能来自唯一的创�
       assert.deepEqual(plan.print, ['input', 'result']);
     }
   }
-  const checkpoint = createCheckpoint();
-  const question = resolveTurn(task + '，' + output, checkpoint);
+  const question = resolveObjectPlan(task + '，' + output);
+  assert.ok(question);
   assert.ok('answer' in question && /原矩阵和计算结果/.test(question.answer));
-  const reply = resolveTurn('4×5', checkpoint, checkpoint.takeSizeQuestion());
-  assert.ok('plan' in reply);
-  assert.deepEqual(reply.plan?.print, ['input', 'result']);
-  assert.deepEqual(reply.plan?.input, { action: 'RANM', rows: 4, cols: 5 });
+  const reply = resolveObjectPlan(task + '，' + output, undefined, sizeReply('4×5'));
+  assert.ok(reply && 'input' in reply);
+  assert.deepEqual(reply.print, ['input', 'result']);
+  assert.deepEqual(reply.input, { action: 'RANM', rows: 4, cols: 5 });
 });
 
 test('同一份目标列表可作用于字面值、会话对象和栈，名称按本轮计算消歧', () => {
@@ -126,10 +240,25 @@ test('清单有未知目标、重复别名、额外操作或尺寸冲突时整�
     '生成随机 2×2 矩阵并求秩，打印原矩阵和秩，尺寸3×3',
     '生成随机矩阵并求秩，打印矩阵和秩，矩阵 2*2，再清空栈',
     '生成随机矩阵并求秩，打印矩阵和秩，矩阵 2*2，写入 A',
-    ...['秩和结果', '原矩阵和这个矩阵', '它和结果', '矩阵和屏幕', '秩和全栈', '矩阵和秩和结果',
-      '矩阵两份和秩', '矩阵和秩各两份', '矩阵和秩，再打印结果'].map(s => '求栈顶矩阵的秩，打印' + s),
   ]) {
-    const reply = await runAssistant({ ...local, intent, checkpoint: createCheckpoint() });
+    // 模型摘录了完整原文，却在计划中只取第一个尺寸、忽略不支持或冲突的要求。
+    const [generate, print] = intent.split('并求秩，');
+    const request = call('interpret_request', {
+      route: 'calculator', goals: [
+        { ...goals[0], source: generate }, { ...goals[1], source: '并求秩' },
+        { ...goals[2], source: print, goal: '打印矩阵和秩', dependsOn: [1, 2] },
+      ],
+      entities: [{ role: 'shape', source: intent.includes('2*2') ? '2*2' : '2×2' }], constraints: [],
+    });
+    const reply = await turn(createCheckpoint(), intent, [request, plan(2, 2, ['input', 'result'])],
+      { allowEarlyReject: true });
+    assert.deepEqual(reply.keys, [], intent);
+    assert.equal(reply.verified, false, intent);
+  }
+  for (const target of ['秩和结果', '原矩阵和这个矩阵', '它和结果', '矩阵和屏幕', '秩和全栈', '矩阵和秩和结果',
+    '矩阵两份和秩', '矩阵和秩各两份', '矩阵和秩，再打印结果']) {
+    const intent = '求栈顶矩阵的秩，打印' + target;
+    const reply = await turn(createCheckpoint(), intent, []);
     assert.deepEqual(reply.keys, [], intent);
     assert.match(reply.answer, /没有发键/, intent);
   }

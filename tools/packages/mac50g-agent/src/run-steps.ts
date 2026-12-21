@@ -9,7 +9,7 @@ interface Observers {
 }
 
 type ModelRequest = Omit<Parameters<LLMProvider['complete']>[0], 'callbacks'>;
-type Phase = { phase: 'route'; original: string } | { phase: 'manual' | 'plan' } | { phase: 'agent'; iteration: number };
+type Phase = { phase: 'route'; original: string } | { phase: 'manual' | 'plan' | 'resolve' } | { phase: 'agent'; iteration: number };
 
 // 任务理解和写入前的参数提案不向用户流式展示。
 export async function requestModel(
@@ -21,7 +21,7 @@ export async function requestModel(
   const setup = step.phase === 'agent' ? {} : { system: request.system, tools: request.tools };
   log?.write('model_request', { ...step, ...setup, messages, thinking });
   const startedAt = Date.now();
-  const internal = step.phase === 'route' || step.phase === 'plan';
+  const internal = step.phase !== 'agent' && step.phase !== 'manual';
   const emit = internal ? undefined : onEvent;
   let reasoning = '';
   let streamedText = '';

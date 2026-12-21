@@ -1,3 +1,4 @@
+import type { PendingRequest } from './planning/dialogue.js'
 import { isAbortError, throwIfAborted } from './abort.js'
 import { idleOff } from './key-readback.js'
 import type { MCPToolHandle } from './mcp-client.js'
@@ -93,8 +94,8 @@ function canUseMatrix(task: Task, requested: string[]) {
 export function createCheckpoint() {
   let task = newTask('')
   const memory = createObjectMemory()
-  // 只供下一条回复补全本地已经识别的尺寸。导出检查点和客户端历史都不携带这份请求。
-  let sizeQuestion: string | undefined
+  // 待澄清任务不导出到客户端，也不覆盖上次执行证据。
+  let pending: PendingRequest | undefined
   const handles = new WeakMap<MCPToolHandle, MCPToolHandle>()
 
   function wrap(mcp: MCPToolHandle): MCPToolHandle {
@@ -190,12 +191,9 @@ export function createCheckpoint() {
 
   return {
     wrap, resume,
-    askSize(intent: string) { sizeQuestion = intent },
-    takeSizeQuestion() {
-      const question = sizeQuestion
-      sizeQuestion = undefined
-      return question
-    },
+    // 尚未核准的澄清只留在本会话，不覆盖已执行任务，不能从客户端历史重建。
+    pendingRequest: () => pending && structuredClone(pending),
+    setPending(value?: PendingRequest) { pending = value && structuredClone(value) },
     objects: memory.entries,
     matchesTop(expected: ObjectRead) {
       return task.idle && !task.obscured && !task.lost && task.samples >= 2 &&
@@ -208,7 +206,7 @@ export function createCheckpoint() {
       task.outputs = structuredClone(outputs)
       task.uses = structuredClone(uses)
     },
-    begin(intent: string) { sizeQuestion = undefined; task = newTask(intent) },
+    begin(intent: string) { pending = undefined; task = newTask(intent) },
     hasContinuation() { return !!task.continuation },
     takeContinuation() {
       const saved = task.continuation

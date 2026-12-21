@@ -1,3 +1,5 @@
+import { sizePattern, dimensions, sizeReply } from './planning/matrix-literal.js';
+export { sizeReply } from './planning/matrix-literal.js';
 import type { Checkpoint } from './checkpoint.js';
 import type { SavedObject } from './object-memory.js';
 import { resolveObjectRequest, type ObjectRequest } from './object-request.js';
@@ -18,21 +20,6 @@ export interface ObjectPlan {
 }
 type Clarification = { answer: string; needsSize?: boolean; canExplain?: boolean };
 type Resolution = ObjectPlan | Clarification | undefined;
-
-const sizePattern = /(\d+|[一二三四五六七八九十])\s*(?:[×x*乘]\s*(\d+|[一二三四五六七八九十])|行\s*(\d+|[一二三四五六七八九十])\s*列|阶)/i;
-const digit = (s: string) => /^\d+$/.test(s) ? Number(s) : '零一二三四五六七八九十'.indexOf(s);
-
-function dimensions(match: RegExpExecArray) {
-  return { rows: digit(match[1]), cols: digit(match[2] ?? match[3] ?? match[1]) };
-}
-
-export function sizeReply(text: string) {
-  const value = text.trim().replace(/[。！!.]+$/, '').replace(/^(?:就用|用|要|选|设为|来个)\s*/, '')
-    .replace(/\s*(?:的(?:矩阵|方阵)?|矩阵|方阵)$/, '');
-  const match = sizePattern.exec(value);
-  if (match && match[0] === value) return dimensions(match);
-  if (/^(?:\d+|[一二三四五六七八九十])$/.test(value)) return { rows: digit(value), cols: digit(value) };
-}
 
 const commands = {
   RANK: /秩|rank/i, DET: /行列式|det(?:erminant)?/i, TRN: /转置|trn|transpose/i,
@@ -176,20 +163,16 @@ export function resolveObjectPlan(
   return saved && 'target' in saved ? savedPlan(saved) : saved;
 }
 
-// 只有本机上一轮确实询问过尺寸，且整句是尺寸时，才可补全原指令。新任务不继承先前权限。
+// 只在本机确定已有对象的身份。新建任务所需的参数交给模型和候选定义。
 export function resolveTurn(
-  text: string, checkpoint?: Checkpoint, question?: string,
+  intent: string, checkpoint?: Checkpoint,
 ): { answer: string } | { intent: string; plan?: ObjectPlan; manualOnly?: string } {
-  if (question && /^(?:取消|算了|不用了|停止|别算了|不打了|cancel)[。！!.]?$/i.test(text.trim())) {
-    return { answer: '已取消上次请求。本次没有发键。' };
-  }
-  const shape = question ? sizeReply(text) : undefined;
-  const intent = shape ? question! : text;
-  const plan = resolveObjectPlan(intent, checkpoint?.objects, shape, checkpoint?.operations);
+  if (mayGenerate(intent, 'RANM') || intent.includes('[[')) return { intent, plan: undefined };
+  const plan = resolveObjectPlan(intent, checkpoint?.objects, undefined, checkpoint?.operations);
   if (plan && 'answer' in plan) {
     if (plan.canExplain) return { intent, manualOnly: plan.answer };
-    if (plan.needsSize) checkpoint?.askSize(intent);
+    if (plan.needsSize) return { intent };
     return { answer: plan.answer };
   }
-  return { intent: shape ? intent + '\n' + text : intent, plan };
+  return { intent, plan };
 }

@@ -18,17 +18,18 @@ export function createDeviceRunner(
   params: AgentParams, host: MCPToolInfo[], keys: string[], binding: ObjectBinding = {},
 ) {
   const { signal, intent, mcp, options } = params;
+  const authority = params.understanding?.turns?.[0] ?? intent;
   const executor = createToolExecutor(host, {
-    mcp, intent, keys, signal, binding, lookupManual: params.lookupManual,
+    mcp, intent: authority, keys, signal, binding, lookupManual: params.lookupManual,
     vision: !!options?.vision, settleMs: options?.settleMs ?? 400,
   });
-  const task = createTaskVerification(intent, mcp, signal);
+  const task = createTaskVerification(intent, mcp, signal, params.preparedPlan?.limit);
   let remaining = 512;
   const run = (input: ToolCall) => {
     if (--remaining < 0) throw new AuthorizationDenied('超过本轮工具调用上限，已停止输入。');
     return task.execute(input, executor.execute);
   };
-  return { executor, task, run, wake: createWake(intent, keys, binding, signal) };
+  return { executor, task, run, wake: createWake(authority, keys, binding, signal) };
 }
 
 export function createExecution(
@@ -41,7 +42,7 @@ export function createExecution(
   const supportsPlan = ['get_status', 'read_stack', 'read_display_text', 'press_keys'].every(
     name => host.some(tool => tool.name === name));
   const planner = supportsPlan && variant !== 'react' && variant !== 'no-plan' ? createPlanner(intent, resume, wake, params.understanding) : undefined;
-  const { planOnly } = requirements(params.understanding);
+  const planOnly = !!params.preparedPlan || requirements(params.understanding).planOnly;
   const tools = executor.tools.filter(t =>
     (!planOnly || !['press_keys', 'hold_key', 'enter_number', 'enter_rpn'].includes(t.name)) &&
     (semantic || !['enter_number', 'enter_rpn'].includes(t.name)));

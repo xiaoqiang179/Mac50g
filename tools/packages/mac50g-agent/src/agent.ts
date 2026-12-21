@@ -15,6 +15,7 @@ import type {
   ContentPart,
   ConversationMessage,
   LLMProvider,
+  LLMResponse,
   ToolCall,
 } from './providers/provider.js'
 import { AuthorizationDenied } from './authorization.js'
@@ -61,6 +62,11 @@ export interface AgentResult {
 
 export interface AgentParams {
   understanding?: Understanding;
+  preparedPlan?: {
+    response: Extract<LLMResponse, { kind: 'tool_calls' }>;
+    manual?: ManualSearchResult;
+    limit?: import('./limit-expression.js').LimitRequest;
+  };
   language?: Language;
   provider: LLMProvider;
   mcp: MCPToolHandle;
@@ -91,10 +97,9 @@ export function readDisplayContent(result: unknown): ContentPart[] {
 
 // 对外只暴露一次任务。停止时保留本轮的按键记录。
 export async function runAgent(params: AgentParams): Promise<AgentResult> {
-  const question = params.checkpoint?.takeSizeQuestion();
   const review = recap(params.intent, params.checkpoint);
   if (review) return review;
-  const turn = resolveTurn(params.intent, params.checkpoint, question);
+  const turn = resolveTurn(params.intent, params.checkpoint);
   if ('answer' in turn) return localAnswer(turn.answer);
   if (turn.manualOnly) return localAnswer(turn.manualOnly);
   return runResolvedAgent({ ...params, intent: turn.intent }, turn.plan);
@@ -168,10 +173,12 @@ async function runAgentLoop(params: AgentParams, progress: Progress): Promise<Ag
     onEvent?.(status('thinking', language));
     const step = { phase: 'agent' as const, iteration };
     const observers = execution.useLocalAnswer() ? { ...params, onEvent: undefined } : params;
-    const { response, streamedText } = await requestModel(observers, step, {
-      system, tools, thinking, signal,
-      messages: compactMessages(messages, initial, params.checkpoint!, params.options?.variant),
-    });
+    const { response, streamedText } = iteration === 0 && params.preparedPlan
+      ? { response: params.preparedPlan.response, streamedText: '' }
+      : await requestModel(observers, step, {
+        system, tools, thinking, signal,
+        messages: compactMessages(messages, initial, params.checkpoint!, params.options?.variant),
+      });
 
     if (response.kind === 'tool_calls') {
       messages.push({ role: 'assistant', content: streamedText, toolCalls: response.calls, replay: response.replay });
@@ -250,7 +257,7 @@ async function initialMessages(params: AgentParams, autoPrepare: boolean): Promi
     throwIfAborted(signal);
     try {
       const query = manualQuery(intent, understanding);
-      const manual = await observeTool(params, { phase: 'agent' },
+      const manual = params.preparedPlan?.manual ?? await observeTool(params, { phase: 'agent' },
         { id: 'operation-manual-search', name: 'search_hp50g_manual', args: { query } },
         () => lookupManual(query, signal),
       );

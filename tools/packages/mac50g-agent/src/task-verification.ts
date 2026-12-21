@@ -71,9 +71,9 @@ async function checkOperands(
 }
 
 // 只在同一任务中保留操作证据。高层录入与原始按键继续共用原执行器及其授权边界。
-export function createTaskVerification(intent: string, mcp: MCPToolHandle, signal?: AbortSignal) {
-  const limit = parseLimit(intent)
-  const wantsLimit = /极限|\blim(?:it)?\b/i.test(intent)
+export function createTaskVerification(intent: string, mcp: MCPToolHandle, signal?: AbortSignal, verifiedLimit?: LimitRequest) {
+  const limit = parseLimit(intent) ?? verifiedLimit
+  const wantsLimit = !!limit || /极限|\blim(?:it)?\b/i.test(intent)
   const request = wantsLimit ? undefined : arithmetic(intent)
   const calculation = request?.expression
   const wantsSound = /蜂鸣|发声|鸣叫|播放声音|播放音|旋律|奏乐|\b(?:beep|play a sound|melody)\b/i.test(intent)
