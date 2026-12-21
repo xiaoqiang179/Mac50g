@@ -44,6 +44,18 @@ struct CalculatorFaceTests {
             split.superview?.layoutSubtreeIfNeeded()
             #expect(face.convert(face.bounds, to: nil).maxY == window.frame.height)
             #expect(window.contentLayoutRect.contains(lcd.convert(lcd.bounds, to: nil)))
+            let controls = controller.workspace.controls
+            let group = controls.convert(controls.bounds, to: face)
+            #expect(face.bounds.contains(group))
+            #expect(!group.intersects(face.indicators.frame) && group.maxY <= lcd.frame.minY)
+            let root = try #require(split.superview)
+            for button in [controls.printer, controls.assistant] {
+                let frame = button.convert(button.bounds, to: root)
+                let point = NSPoint(x: frame.midX, y: frame.midY)
+                #expect(!button.isHiddenOrHasHiddenAncestor && button.image != nil)
+                #expect(frame.width >= 24 && frame.height >= 20)
+                #expect(root.hitTest(point) === button)
+            }
             let dragPoint = NSPoint(x: face.bounds.midX, y: face.indicators.frame.midY)
             let hit = face.hitTest(face.convert(dragPoint, to: face.superview))
             #expect(hit === face && face.mouseDownCanMoveWindow)
@@ -52,6 +64,7 @@ struct CalculatorFaceTests {
                 let frame = button.convert(button.bounds, to: face)
                 #expect(button.isEnabled && !button.isHiddenOrHasHiddenAncestor && !frame.isEmpty)
                 #expect(face.bounds.contains(frame))
+                #expect(!frame.intersects(group))
                 #expect(frame.maxY <= lcd.frame.minY)
                 #expect(!frame.intersects(face.indicators.frame))
                 #expect((face.indicators.frame.minY...face.indicators.frame.maxY).contains(frame.midY))

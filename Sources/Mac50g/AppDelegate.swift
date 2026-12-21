@@ -42,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         startControlService(session: session)
         let controller = CalculatorWindowController(session: session, restoreLayout: !options.isEnabled)
         calculatorWindowController = controller
+        controller.workspace.assistantAvailable = controlService != nil
         controller.workspace.makePanel = { [weak self] in self?.makePanel($0) }
         controller.workspace.onShow = { [weak self] tool in
             if tool == .assistant { self?.aiAssistantViewController?.startIfNeeded() }

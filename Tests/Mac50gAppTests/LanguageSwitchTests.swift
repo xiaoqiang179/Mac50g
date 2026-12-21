@@ -50,10 +50,16 @@ struct LanguageSwitchTests {
         let draft = NSTextView()
         draft.string = "草稿"
         content.view = draft
+        let workspace = CalculatorWorkspace(calculator: NSViewController(), defaults: nil)
+        let controls = workspace.controls
+        #expect(controls.assistant.toolTip == "Show AI Assistant (⇧⌘A)")
+        #expect(controls.printer.accessibilityLabel() == "HP 82240B Printer")
         let panel = WorkspacePanel(tool: .assistant, content: content)
         _ = panel.view
         #expect(panel.closeButton.toolTip == "Hide AI Assistant")
         L10n.preference = .simplifiedChinese
+        #expect(controls.assistant.toolTip == "显示AI 助手 (⇧⌘A)")
+        #expect(controls.printer.accessibilityLabel() == "HP 82240B 打印机")
         #expect(panel.closeButton.toolTip == "隐藏AI 助手")
         #expect(panel.closeButton.accessibilityLabel() == "隐藏AI 助手")
         #expect(panel.children.first === content)

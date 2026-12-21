@@ -4,6 +4,13 @@ import Testing
 
 @Suite(.serialized) @MainActor
 struct CalculatorWorkspaceTests {
+    // 直接走控件的 target/action，避免在 Swift Testing 的主循环中嵌套 AppKit 按压动画。
+    private func press(_ button: NSButton) {
+        #expect(button.isEnabled)
+        button.setNextState()
+        #expect(button.sendAction(button.action, to: button.target))
+    }
+
     @Test func anchoredGrowthAndEdgeClamping() {
         let screen = NSRect(x: -1600, y: 40, width: 1600, height: 1080)
         let frame = NSRect(x: -1100, y: 100, width: 560, height: 1000)
@@ -51,6 +58,8 @@ struct CalculatorWorkspaceTests {
             }
             workspace.restorePanels()
             #expect(defaults.string(forKey: "workspace.assistant.placement") == workspace.placement(of: .assistant).rawValue)
+            #expect(workspace.controls.printer.state == (workspace.placement(of: .printer) == .docked ? .on : .off))
+            #expect(workspace.controls.assistant.state == (workspace.placement(of: .assistant) == .docked ? .on : .off))
             #expect(workspace.children.allSatisfy { $0.view.window === window })
             #expect(calculator.view.frame.width >= 460)
             if let screen = window.screen, screen.visibleFrame.width >= 1402 {
@@ -61,6 +70,46 @@ struct CalculatorWorkspaceTests {
             for tool in WorkspaceTool.allCases { workspace.show(tool, as: .hidden) }
             #expect(calculator.view.frame.width >= 460)
         }
+    }
+
+    @Test func panelSwitchesFollowClicksCommandsAndCloseButtons() throws {
+        _ = NSApplication.shared
+        let controller = CalculatorWindowController(
+            session: EmulatorSession(persistenceEnabled: false, audioEnabled: false), restoreLayout: false)
+        let window = try #require(controller.window)
+        defer { window.close() }
+        let workspace = controller.workspace
+        let controls = workspace.controls
+        #expect(controls.printer.state == .off && controls.assistant.state == .off)
+        // 尚无面板工厂时，NSButton 的自动切换必须被撤销。
+        press(controls.assistant)
+        #expect(controls.assistant.state == .off)
+        workspace.assistantAvailable = false
+        #expect(!controls.assistant.isEnabled && controls.printer.isEnabled)
+        workspace.assistantAvailable = true
+        let screen = try #require(window.screen ?? NSScreen.main)
+        guard screen.visibleFrame.width >= 821 else { return }
+        workspace.makePanel = { tool in
+            let content = NSViewController()
+            content.view = NSView()
+            return WorkspacePanel(tool: tool, content: content)
+        }
+        press(controls.printer)
+        #expect(controls.printer.state == .on && workspace.placement(of: .printer) == .docked)
+        let split = try #require(window.contentView as? NSSplitView)
+        let panel = try #require(workspace.children.compactMap { $0 as? WorkspacePanel }.first)
+        #expect(panel.view.window === window)
+        press(controls.assistant)
+        #expect(controls.assistant.state == .on && workspace.placement(of: .assistant) == .docked)
+        #expect(controls.printer.state == (screen.visibleFrame.width >= 1182 ? .on : .off))
+        #expect(split.arrangedSubviews.allSatisfy { $0.window === window })
+        workspace.toggle(.assistant)
+        #expect(controls.assistant.state == .off)
+        workspace.show(.printer)
+        #expect(controls.printer.state == .on)
+        press(panel.closeButton)
+        #expect(controls.printer.state == .off && workspace.placement(of: .printer) == .hidden)
+        #expect(window.toolbar == nil)
     }
 
     @Test func dockedPrinterSharesItsToolbarWithWorkspaceActions() throws {
@@ -85,7 +134,7 @@ struct CalculatorWorkspaceTests {
         }
         var hidden = false
         panel.onHide = { hidden = true }
-        close.performClick(nil)
+        press(close)
         #expect(hidden)
     }
 
@@ -160,7 +209,7 @@ struct CalculatorWorkspaceTests {
                             split.arrangedSubviews.last === panel.view)
                 #expect(window.makeFirstResponder(content))
             }
-            panel.closeButton.performClick(nil)
+            press(panel.closeButton)
             #expect(workspace.placement(of: tool) == .hidden)
             #expect(content.window == nil)
             #expect(content.string == "草稿")
@@ -200,7 +249,7 @@ struct CalculatorWorkspaceTests {
         workspace.show(.assistant)
         #expect(workspace.placement(of: .assistant) == .docked)
         #expect(panels[.assistant]?.view.window === window)
-        panels[.assistant]?.closeButton.performClick(nil)
+        press(try #require(panels[.assistant]?.closeButton))
         #expect(workspace.placement(of: .assistant) == .hidden)
     }
 }

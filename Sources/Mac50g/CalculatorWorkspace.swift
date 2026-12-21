@@ -1,4 +1,5 @@
 import AppKit
+import Mac50gL10n
 
 /// 以计算器的屏幕坐标为基准，只增减面板一侧的宽度。
 struct WorkspaceGeometry {
@@ -30,6 +31,11 @@ struct WorkspaceGeometry {
 final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
     private let calculator: NSViewController
     private let split = NSSplitView()
+    let controls = WorkspaceControls()
+    var assistantAvailable: Bool {
+        get { controls.assistant.isEnabled }
+        set { controls.assistant.isEnabled = newValue }
+    }
     private weak var mainWindow: NSWindow?
     private let defaults: UserDefaults?
     private var panels: [WorkspaceTool: WorkspacePanel] = [:]
@@ -44,6 +50,10 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
         self.calculator = calculator
         self.defaults = defaults
         super.init(nibName: nil, bundle: nil)
+        controls.onToggle = { [weak self] in self?.toggle($0) }
+        NotificationCenter.default.addObserver(self, selector: #selector(updateControls),
+                                               name: L10n.didChange, object: nil)
+        updateControls()
         for tool in WorkspaceTool.allCases {
             let saved = defaults?.double(forKey: "workspace.\(tool.rawValue).width") ?? 0
             widths[tool] = saved >= WorkspaceTool.minimumWidth ? saved : tool.defaultWidth
@@ -66,6 +76,11 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
         mainWindow = window
         view.frame = window.contentRect(forFrameRect: window.frame)
         window.contentViewController = self
+        // 由 AppKit 将开关放在标准按钮旁，保留系统的间距与窗口拖动区域。
+        let accessory = NSTitlebarAccessoryViewController()
+        accessory.view = controls
+        accessory.layoutAttribute = window.windowTitlebarLayoutDirection == .rightToLeft ? .right : .left
+        window.addTitlebarAccessoryViewController(accessory)
         window.contentMinSize = minimum
         window.center()
         if defaults === UserDefaults.standard {
@@ -126,11 +141,19 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
         panels[tool]?.parent === self ? .docked : .hidden
     }
 
+    @objc private func updateControls() {
+        for tool in WorkspaceTool.allCases {
+            controls.update(tool, visible: placement(of: tool) == .docked)
+        }
+    }
+
     func toggle(_ tool: WorkspaceTool) {
         show(tool, as: placement(of: tool) == .hidden ? .docked : .hidden)
     }
 
     func show(_ tool: WorkspaceTool, as target: PanelPlacement = .docked, restoring: Bool = false) {
+        // 无法打开面板时也要撤销按钮自行切换的选中状态。
+        defer { updateControls() }
         guard let window = mainWindow, window.attachedSheet == nil else { return }
         let old = placement(of: tool)
         if old == target {

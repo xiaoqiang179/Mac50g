@@ -94,4 +94,15 @@ enum GraphiteFinish {
         context.draw(grain, in: CGRect(x: 0, y: 0, width: 64, height: 64), byTiling: true)
         context.restoreGState()
     }
+
+    static func drawInset(in bounds: NSRect) {
+        let rim = NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8)
+        NSGradient(colors: [0x0d0e11, 0x36383d, 0x6d7075].map(NSColor.init(graphiteRGB:)))?
+            .draw(in: rim, angle: -90)
+        NSColor(graphiteRGB: 0x15161a).setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.7, dy: 0.7), xRadius: 7.4, yRadius: 7.4).fill()
+        let inset = NSBezierPath(roundedRect: bounds.insetBy(dx: 1.4, dy: 1.4), xRadius: 6.6, yRadius: 6.6)
+        NSGradient(colors: [0x212327, 0x2a2d31, 0x303338].map(NSColor.init(graphiteRGB:)))?
+            .draw(in: inset, angle: -90)
+    }
 }
