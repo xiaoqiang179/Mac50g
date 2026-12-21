@@ -4,7 +4,7 @@ import { canonicalExpression, parseLimit } from '../limit-expression.js';
 import { grounded } from './grounding.js';
 import { supportsPlot } from './plot.js';
 import { catalog, queryCatalog, type Action } from './catalog.js';
-import { retrieve, type Understanding } from './intent.js';
+import { goalCandidates, retrieve, type Understanding } from './intent.js';
 
 const source = z.enum(['stack', 'previous']).describe('stack 须原文明确引用栈顶，previous 为上一步实际输出');
 const size = z.int().min(1).max(10);
@@ -107,6 +107,21 @@ function checkSource(text: string, step: Step, facts?: Understanding) {
   }
 }
 
+// 当前执行器一次传递一个实际输出。逐目标比对顺序和对象来源，探索或多余的动作不算完成。
+export function coversGoals(facts: Understanding | undefined, steps: readonly Step[]) {
+  if (!facts || facts.goals.length === 1) return true;
+  const actions = steps.filter(s => s.action !== 'explore');
+  if (actions.length !== facts.goals.length) return false;
+  return facts.goals.every((goal, i) => {
+    const step = actions[i];
+    const candidates = goalCandidates(goal);
+    if (!(candidates.length ? candidates : retrieve(goal)).some(c => c.id === step.action)) return false;
+    const fromPrevious = 'source' in step && step.source === 'previous';
+    return fromPrevious ? goal.dependsOn.length === 1 && goal.dependsOn[0] === i
+      : goal.dependsOn.length === 0;
+  });
+}
+
 // 第二阶段按候选生成模型 Schema。整份计划先验参再发键，避免错误的后续步骤留下半成品。
 export function planSchema(original: string, facts?: Understanding) {
   if (facts && facts.original !== original) throw new Error('任务理解与本轮原文不符');
@@ -116,9 +131,13 @@ export function planSchema(original: string, facts?: Understanding) {
   const schema = z.strictObject({
     steps: z.array(z.union([...choices, definitions.explore])).min(1).max(8),
   });
-  function parse(args: unknown, prior?: Step): Step[] {
+  function parse(args: unknown, completed: Step[] = []): Step[] {
+    let prior = completed.at(-1);
     const { steps } = schema.parse(args);
     if (steps.some(s => s.action === 'plot') && steps.length !== 1) throw new Error('绘图只能单独执行');
+    if (steps.some(s => s.action !== 'explore') && !coversGoals(facts, [...completed, ...steps])) {
+      throw new Error('计划未逐项覆盖原题目标或依赖关系，不能执行部分操作。请先补全计划或澄清。');
+    }
     const seen = new Set<string>();
     for (const step of steps) {
       if (!checkSource(original, step, facts)) {

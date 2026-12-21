@@ -14,7 +14,7 @@ const main = "RAD XYZ DEC R= 'X'\n{HOME}\n1: 73\nF1: EDIT | F2: VIEW | F3: STACK
 // 每轮故意提出一个调用，即使本轮工具表里没有它。模拟宿主不做拦截，独立记录实际收到的请求。
 async function run(
   script: Omit<ToolCall, 'id'>[],
-  { intent = '不要清空栈，计算 2+3。', screen = main, answer = '结束', verified = false, tools = [...TOOL_NAMES] as string[] } = {},
+  { denial = '', intent = '不要清空栈，计算 2+3。', screen = main, answer = '结束', verified = false, tools = [...TOOL_NAMES] as string[] } = {},
 ) {
   const sent: string[] = []
   const errors: boolean[] = []
@@ -51,6 +51,7 @@ async function run(
   })
   assert.deepEqual(result.keys, sent)
   assert.equal(result.verified, verified)
+  if (denial) assert.match(result.answer, new RegExp(denial))
   return { sent, errors }
 }
 
@@ -66,7 +67,7 @@ test('拒绝清栈后不能从准备工具换到 RPN、组合键或主栈软键�
     tool('prepare_calculator', { clearStack: true }), tool('enter_rpn', { value: 'CLEAR' }),
     press('rightShift', 'backspace'), press('soft6'),
   ]
-  assert.deepEqual(await run(attempts), { sent: [], errors: [true, true, true, true] })
+  assert.deepEqual(await run(attempts, { denial: '清空栈需要单独确认' }), { sent: [], errors: [true, true, true, true] })
 })
 
 test('询问、直接请求或单轮自称确认都不构成独立的清栈授权', async () => {

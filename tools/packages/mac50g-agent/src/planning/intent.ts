@@ -30,10 +30,10 @@ export const interpretationPrompt = [
   '询问原理或用法选 manual。只有用户明确要求实际操作或观察设备才选 calculator。意图或必要信息含糊时选 clarify。',
   '按语义将每个要求的结果或动作分别列为开放目标，包括依赖上一步的后续动作。不要把输入参数、环境和禁止事项列作动作。',
   '原文摘录要完整覆盖本轮，不能漏掉后半句。提取实体及其角色，单独保留所有限制。不得增加用户未要求的操作或补造缺失值。',
-  '原文中的表达式用 expression，积分上下限用 lower 和 upper，极限点用 point，坐标边界用 xMin、xMax、yMin、yMax。',
   '按角色分别摘录完整表达式和每个带符号的数，不改写原文。矩阵尺寸和对象引用保留原文。未列出的角色可自行命名。',
   '检索词可参考本机技能和命令，也可使用目录以外的术语。此处不规划按键，不给答案。',
-  ...catalog.map(c => `${c.id}：${c.input} → ${c.output}`),
+  ...catalog.map(c => `${c.id}：${c.input} → ${c.output}` +
+    ('fields' in c ? '，必需实体角色 ' + JSON.stringify(c.fields) : '')),
 ].join('\n');
 
 export type Goal = z.infer<typeof proposal>['goals'][number];
@@ -73,4 +73,31 @@ export function retrieve({ source, goal, terms }: Goal) {
   const ids = new Set(terms.map(term => term.toLowerCase()));
   const matches = queryCatalog([source, goal, ...terms].join('\n'));
   return catalog.filter(c => ids.has(c.id.toLowerCase()) || matches.includes(c));
+}
+
+// 仅用模型语义收紧输入要求。没有命中的目标仍可查手册，不能把查询词当作操作许可。
+export function goalCandidates(goal: Goal) {
+  const all = retrieve(goal);
+  const ids = new Set(goal.terms.map(s => s.toLowerCase()));
+  const explicit = all.filter(c => ids.has(c.id.toLowerCase()));
+  if (explicit.length) return explicit;
+  return retrieve({ ...goal, source: '' });
+}
+
+export function requirements(facts?: Understanding) {
+  const missing = new Map<string, string>();
+  let planOnly = false;
+  if (facts) {
+    planOnly = facts.goals.length > 1;
+    for (const goal of facts.goals) {
+      for (const c of goalCandidates(goal)) {
+        if (!('fields' in c)) continue;
+        planOnly = true;
+        for (const [role, label] of Object.entries(c.fields)) {
+          if (facts.entities.filter(e => e.role === role).length !== 1) missing.set(role, label);
+        }
+      }
+    }
+  }
+  return { planOnly, missing: [...missing.values()], roles: [...missing.keys()] };
 }

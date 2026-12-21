@@ -63,6 +63,7 @@ export function createPlanner(intent: string, resume?: MatrixContinuation, wake?
   const context = [
     '根据下列候选与 execute_plan 的参数定义填写每个槽位，逐项核对原文、限制和目标依赖。检索词不授予权限。',
     '能用 execute_plan 时优先一次提交关联步骤。参数只能来自原题、明确指定的栈顶或上一步对象。缺参先澄清。',
+    '多个目标须按原文顺序一次提交，每个目标对应一个可核实的步骤。依赖上一步实际结果用 previous。无法绑定时先澄清。',
     '未覆盖的步骤先查手册、读现场，再逐步调用基础工具，每步等待读回。禁止在拒绝或结果未确定后换工具重试。',
     ...candidates.map(c => `${c.level} ${c.id}（${c.requires}）${c.input} → ${c.output}。${c.effects}。`),
   ].join('\n');
@@ -85,7 +86,7 @@ export function createPlanner(intent: string, resume?: MatrixContinuation, wake?
     }
 
     const prior = state.completed.slice().reverse().find(item => item.level !== 'L3');
-    const steps = parse(call.arguments, prior?.step);
+    const steps = parse(call.arguments, state.completed.filter(c => c.level !== 'L3').map(c => c.step));
     check(!steps.some(step => step.action !== 'explore' &&
       state.completed.some(item => item.step.action === step.action)), '此步骤已执行，请引用已有结果');
     state.remaining = steps.slice();

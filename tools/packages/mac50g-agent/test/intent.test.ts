@@ -82,3 +82,86 @@ test('手册检索使用本轮原文及去重术语，动作词不提供设备�
   });
   assert.equal(result.answer, '说明');
 });
+
+test('绘图缺少窗口时逐项澄清，复合请求不能误打印当前栈顶或盲改已有函数', async () => {
+  for (const goals of [[first], [first, next]]) {
+    const result = await runAssistant({
+      intent: goals.map(g => g.source).join(''),
+      provider: { name: 'script', listModels: unused,
+        complete: async () => proposal(goals, { entities: [{ role: 'expression', source: 'sin(x)' }] }) },
+      lookupManual: unused, openCalculator: unused,
+    });
+    assert.match(result.answer, /横轴下限、横轴上限、纵轴下限、纵轴上限/);
+    assert.equal(result.verified, false);
+    assert.deepEqual(result.keys, []);
+  }
+});
+
+test('复合目标在首次写入前核对顺序、依赖和数量，探索不会代替缺失目标', () => {
+  const goals = [
+    { source: '生成 2×2 随机矩阵', goal: '创建矩阵', terms: ['RANM'], dependsOn: [] },
+    { source: '求它的秩', goal: '求秩', terms: ['RANK'], dependsOn: [1] },
+  ];
+  const original = goals.map(g => g.source).join('，');
+  const facts = readInterpretation(proposal(goals), original)!;
+  const { parse } = planSchema(original, facts);
+  const create = { action: 'RANM', rows: 2, cols: 2 } as const;
+  const rank = { action: 'RANK', source: 'previous' };
+  const explore = { action: 'explore', query: '矩阵' };
+  assert.deepEqual(parse({ steps: [create, rank] }), [create, rank]);
+  assert.deepEqual(parse({ steps: [rank] }, [create]), [rank]);
+  for (const steps of [[create], [create, explore], [rank, create], [create, { ...rank, source: 'stack' }]]) {
+    assert.throws(() => parse({ steps }), /目标或依赖/);
+  }
+  const independent = readInterpretation(proposal([goals[0], { ...goals[1], dependsOn: [] }]), original)!;
+  assert.throws(() => planSchema(original, independent).parse({ steps: [create, rank] }), /目标或依赖/);
+});
+
+test('先按模型目标召回，拒绝不完整计划和直接发键，旧栈值不能替代第二个目标', async () => {
+  const goals = [
+    { source: '生成 2×2 随机矩阵', goal: '创建矩阵', terms: ['RANM'], dependsOn: [] },
+    { source: '再测线性无关的列数', goal: '求矩阵的秩', terms: ['RANK'], dependsOn: [1] },
+  ];
+  const original = goals.map(g => g.source).join('，');
+  const received: string[] = [];
+  let round = 0;
+  const result = await runAssistant({
+    intent: original, options: { autoPrepare: false, settleMs: 0 },
+    provider: { name: 'script', listModels: unused, async complete({ tools, messages }) {
+      if (++round === 1) return proposal(goals);
+      const schema = tools.find(t => t.name === 'execute_plan')?.inputSchema;
+      assert.match(JSON.stringify(schema), /RANK/);
+      assert.ok(!tools.some(t => ['press_keys', 'enter_rpn', 'enter_number', 'hold_key'].includes(t.name)));
+      if (round === 2) {
+        assert.match(String(messages.at(-1)?.content), /线性无关/);
+        return { kind: 'tool_calls', calls: [
+          { name: 'execute_plan', id: 'half', arguments: { steps: [{ action: 'RANM', rows: 2, cols: 2 }] } },
+          { name: 'press_keys', id: 'raw', arguments: { keys: ['two'] } },
+        ] };
+      }
+      assert.match(String(messages.at(-2)?.content), /目标或依赖/);
+      assert.match(String(messages.at(-1)?.content), /未开放工具/);
+      return { kind: 'final', text: '结果为2。' };
+    } },
+    lookupManual: async query => {
+      assert.match(query, /RANM RANK/);
+      return { mode: 'keyword', results: [] };
+    },
+    openCalculator: async () => ({
+      listTools: async () => ['get_status', 'read_stack', 'read_display_text', 'press_keys'].map(name => ({ name })),
+      close: async () => {},
+      async callTool(name) {
+        received.push(name);
+        if (name === 'lock_input') return { token: 'test', locked: true };
+        if (name === 'get_status') return { stackDepth: 1, cpuIdle: true, keyboardPending: false };
+        if (name === 'read_display_text') return { available: true, text: '1: 2' };
+        if (name === 'read_stack') return { available: true, depth: 1, text: '2' };
+        return {};
+      },
+    }),
+  });
+  assert.equal(result.verified, false);
+  assert.equal(result.status, 'insufficient');
+  assert.ok(!received.includes('press_keys'));
+  assert.deepEqual(result.keys, []);
+});

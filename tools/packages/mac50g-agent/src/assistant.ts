@@ -1,4 +1,4 @@
-import { interpretationPrompt, interpretationTool, manualQuery } from './planning/intent.js';
+import { interpretationPrompt, interpretationTool, manualQuery, requirements } from './planning/intent.js';
 import { resumeMatrix } from './resume.js';
 import { resolveTurn } from './object-plan.js';
 import { createTutor } from './tutor.js';
@@ -183,6 +183,14 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       return result;
     }
     if (local || understanding?.route === 'calculator') {
+      const { missing, roles } = requirements(understanding);
+      if (missing.length) {
+        const result = localAnswer(params.language === 'en'
+          ? 'Please confirm ' + roles.join(', ') + '. No calculator actions were taken.'
+          : '请确认' + missing.join('、') + '。暂时无法从原文逐一核实，本次未操作计算器。');
+        finish('ok', { route: 'clarify', result });
+        return result;
+      }
       const mcp = await abortable(params.openCalculator(signal), signal);
       calculator = mcp;
       session = new CalculatorSession(mcp);

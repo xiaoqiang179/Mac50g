@@ -5,6 +5,8 @@ interface Capability {
   id: string;
   level: 'L1' | 'L2';
   keywords: string[];
+  // 这些原文槽必须在理解阶段逐一引用。具名参数未通过校验时不能降级成裸按键。
+  fields?: Record<string, string>;
   source: string;
   // tools/evals/paths.jsonl 和 rom/frames.jsonl 中同名的路径及设备记录。
   evidence: string;
@@ -81,6 +83,7 @@ export const catalog = [
     effects: '改变 TVM 现值与焦点', recovery: '焦点变化时停下复读，禁止求解',
   },
   {
+    fields: { expression: '被积式', lower: '积分下限', upper: '积分上限' },
     id: 'integral', level: 'L1', keywords: ['定积分', '∫', 'integral'],
     source: '高级用户参考手册 3-288', evidence: 'calc-08',
     requires: 'RPN 主栈，精确模式', input: '4: 下限，3: 上限，2: X²，1: X',
@@ -88,6 +91,7 @@ export const catalog = [
     effects: '新增一层结果', recovery: inspect,
   },
   {
+    fields: { expression: '函数表达式', xMin: '横轴下限', xMax: '横轴上限', yMin: '纵轴下限', yMax: '纵轴上限' },
     id: 'plot', level: 'L1', keywords: ['画', '绘图'],
     source: '用户指南 12-13～12-15，另见 stats-09', evidence: 'stats-02',
     requires: 'ALG、弧度、空函数表', input: 'X^2 或 SIN(X)，需明确给出两轴范围',

@@ -276,7 +276,7 @@ async function runTool(
     return { ...reply, content };
   } catch (error) {
     if (params.signal?.aborted || isAbortError(error)) throw error;
-    if (error instanceof AuthorizationDenied) progress.denial = error;
+    if (error instanceof AuthorizationDenied) progress.denial ??= error;
     return { ...reply, content: `工具调用失败：${error instanceof Error ? error.message : String(error)}` };
   }
 }

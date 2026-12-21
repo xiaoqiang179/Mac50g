@@ -1,9 +1,10 @@
+import { requirements } from './planning/intent.js';
 import { planAnswer } from './plan-answer.js';
 import type { AgentParams } from './agent.js';
 import { AuthorizationDenied, type ObjectBinding } from './authorization.js';
 import { createPlanner, type MatrixContinuation } from './planning/index.js';
 import { createWake } from './planning/wake.js';
-import { missingActions } from './planning/request.js';
+import { coversGoals, missingActions } from './planning/request.js';
 import type { ObjectOutput, ObjectUse } from './object-memory.js';
 import { observeTool } from './run-steps.js';
 import { createTaskVerification } from './task-verification.js';
@@ -40,7 +41,10 @@ export function createExecution(
   const supportsPlan = ['get_status', 'read_stack', 'read_display_text', 'press_keys'].every(
     name => host.some(tool => tool.name === name));
   const planner = supportsPlan && variant !== 'react' && variant !== 'no-plan' ? createPlanner(intent, resume, wake, params.understanding) : undefined;
-  const tools = executor.tools.filter(t => semantic || !['enter_number', 'enter_rpn'].includes(t.name));
+  const { planOnly } = requirements(params.understanding);
+  const tools = executor.tools.filter(t =>
+    (!planOnly || !['press_keys', 'hold_key', 'enter_number', 'enter_rpn'].includes(t.name)) &&
+    (semantic || !['enter_number', 'enter_rpn'].includes(t.name)));
   if (planner) tools.push(...planner.tools);
   const allowed = new Set(tools.map(t => t.name));
   let lastPlanKeys = -1;
@@ -75,6 +79,14 @@ export function createExecution(
       const reason = plan.issue || '计划尚有未核实的输入，已暂停。';
       return { ...verdict, verified: false, mismatch: false, status: 'failed' as const, answer: reason, reason };
     }
+    const steps = plan?.completed.map(item => item.step) ?? [];
+    if (planOnly && (plan?.phase !== 'done' || !coversGoals(params.understanding, steps) ||
+        !steps.some(s => s.action !== 'explore'))) {
+      const reason = params.language === 'en'
+        ? 'The complete request and its dependencies have not been verified.'
+        : '尚未核实原题的全部目标及其依赖，不能确认任务完成。';
+      return { ...verdict, verified: false, mismatch: false, status: 'insufficient' as const, reason, answer: reason };
+    }
     if (task.wantsSound) return verdict;
     // 绘图以真实 LCD 为依据，其余计算步骤核对稳定栈顶。
     const curve = plottedCurve();
@@ -93,7 +105,6 @@ export function createExecution(
       return { ...verdict, verified: false, status: 'insufficient' as const, reason, answer: reason };
     }
 
-    const steps = plan.completed.map(item => item.step);
     const programAnswer = planAnswer(steps, keys, value, params.language);
     const claim = assessConsistency(answer, evidence);
     if (claim.mismatch) return { ...verdict, ...claim, status: 'mismatch' as const,

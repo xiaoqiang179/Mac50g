@@ -30,6 +30,16 @@ async function demonstrate(t, id, steps, verify, intent = row('cases.jsonl', id)
         if (calls === 1) {
           assert.deepEqual(tools.map(tool => tool.name), ['interpret_request'])
           const proposal = interpretation(intent)
+          if (id === 'matrix-02') {
+            const [input, action, size] = intent === row('cases.jsonl', id).prompts[0]
+              ? ['帮我在计算器上生成一个 10×10 随机整数矩阵', '再求它的秩。', '10×10']
+              : ['计算一个随机 10x10 矩阵', '的秩', '10x10']
+            proposal.calls[0].arguments.goals = [
+              { source: input, goal: '新建随机矩阵', terms: ['RANM'], dependsOn: [] },
+              { source: action, goal: '计算秩', terms: ['RANK'], dependsOn: [1] },
+            ]
+            proposal.calls[0].arguments.entities = [{ role: 'shape', source: size }]
+          }
           if (steps[0].action === 'plot') {
             Object.assign(proposal.calls[0].arguments.goals[0], {
               goal: '按指定坐标范围画函数曲线', terms: ['绘图', 'PLOT'],
@@ -651,7 +661,7 @@ for (const [id, expression] of [['stats-02', 'X^2'], ['stats-09', 'SIN(X)']]) {
         assert.ok([-2, -1, 0, 1, 2].some(offset => pixels[(y + offset) * 131 + x]))
       }
       t.diagnostic('已核对 LCD 特征点 ' + JSON.stringify(points))
-    })
+    }, row('cases.jsonl', id).prompts[0].replace('请画', '请绘制'))
   })
 }
 
