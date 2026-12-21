@@ -1,3 +1,4 @@
+import { objectProposal } from './planning/objects.js';
 import { interpretationPrompt, interpretationTool, manualQuery, requirements } from './planning/intent.js';
 import { resumeMatrix } from './resume.js';
 import { resolveTurn } from './object-plan.js';
@@ -170,7 +171,10 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     const history = boundTranscript(params.history);
     const messages = [{ role: 'user' as const, content: routeUserContent(params.intent, history) }];
     const clear = requestsClear(params.intent);
-    const local = clear || !!turn.plan;
+    // 已绑定对象和本机会话的补参不重新规划。新输入仍由模型理解，原文授权只作独立核对。
+    const boundObject = turn.plan && ('id' in turn.plan.input || turn.plan.input.action === 'stack' ||
+      turn.intent !== params.intent);
+    const local = clear || !!boundObject;
     const understanding = local ? undefined : (await requestModel(params,
       { phase: 'route', original: params.intent }, {
         system: interpretationPrompt, messages, tools: [interpretationTool], thinking: false, signal,
@@ -190,6 +194,23 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
           : '请确认' + missing.join('、') + '。暂时无法从原文逐一核实，本次未操作计算器。');
         finish('ok', { route: 'clarify', result });
         return result;
+      }
+      let approved = turn.plan;
+      if (turn.plan && understanding) {
+        const proposal = objectProposal(understanding);
+        const planned = proposal && await requestModel(params, { phase: 'plan' }, {
+          system: '对照原文，每个目标填写一个步骤。按要求的顺序把输出对象合并在同一个打印步骤中。只调用一次 execute_plan。',
+          messages: [{ role: 'user', content: JSON.stringify(understanding) }],
+          tools: [proposal.tool], thinking: params.options?.thinking, signal,
+        });
+        approved = planned && proposal.validate(planned.response, turn.plan);
+        if (!approved) {
+          const result = localAnswer(params.language === 'en'
+            ? 'Please confirm the input, operation and requested outputs. No calculator actions were taken.'
+            : '无法逐项核对输入、计算和输出对象。请确认这些要求，本次未操作计算器。');
+          finish('ok', { route: 'clarify', result });
+          return result;
+        }
       }
       const mcp = await abortable(params.openCalculator(signal), signal);
       calculator = mcp;
@@ -219,7 +240,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
           ?? ((query, lookupSignal) => searchManual(
             query, params.options?.skillsDir, true, lookupSignal ?? signal,
           )),
-      }, turn.plan);
+      }, approved);
       finish('ok', { route: 'calculator', result });
       return result;
     }

@@ -275,9 +275,27 @@ test('10×10 随机矩阵和秩按指定顺序各打印一份，再打印一次�
     assert.equal(bottom.text, '73')
     assert.ok(bottom.nibblesBase64)
     assert.equal((await client.callTool('read_printer', {})).bytes, 0)
+    const intent = '生成随机矩阵并计算 rank，计算完成后打印这个矩阵和秩，矩阵 10*10'
+    const first = interpretation(intent)
+    first.calls[0].arguments.goals = [
+      { source: '生成随机矩阵', goal: '创建随机矩阵', terms: ['RANM'], dependsOn: [] },
+      { source: '并计算 rank', goal: '求秩', terms: ['RANK'], dependsOn: [1] },
+      { source: '计算完成后打印这个矩阵和秩，矩阵 10*10', goal: '输出矩阵和秩', terms: ['PR1'], dependsOn: [1, 2] },
+    ]
+    first.calls[0].arguments.entities = [{ role: 'shape', source: '10*10' }]
+    let calls = 0
     const result = await runAssistant({
-      ...params, intent: '生成随机矩阵并计算 rank，计算完成后打印这个矩阵和秩，矩阵 10*10',
+      ...params, intent,
+      provider: { name: 'script', async complete({ tools }) {
+        assert.deepEqual(tools.map(tool => tool.name), [++calls === 1 ? 'interpret_request' : 'execute_plan'])
+        if (calls === 1) return first
+        return { kind: 'tool_calls', calls: [{ id: 'output', name: 'execute_plan', arguments: { steps: [
+          { action: 'RANM', rows: 10, cols: 10 }, { action: 'RANK', source: 'previous' },
+          { action: 'PR1', targets: ['input', 'result'] },
+        ] } }] }
+      } },
     })
+    assert.equal(calls, 2)
     assert.ok(result.verified, result.answer)
     const keys = [...entryKeys('{10 10}'), ...entryKeys('RANM'), 'enter', ...entryKeys('RANK'),
       ...entryKeys('SWAP'), ...entryKeys('PR1'), ...entryKeys('SWAP'), ...entryKeys('PR1')]

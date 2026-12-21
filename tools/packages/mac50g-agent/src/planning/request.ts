@@ -9,7 +9,7 @@ import { retrieve, type Understanding } from './intent.js';
 const source = z.enum(['stack', 'previous']).describe('stack 须原文明确引用栈顶，previous 为上一步实际输出');
 const size = z.int().min(1).max(10);
 const numeric = z.string().regex(/^[+−-]?\d+(?:\.\d+)?$/).max(100);
-const definitions = {
+export const definitions = {
   mode: z.strictObject({ action: z.literal('mode'), target: z.enum(['RPN', 'ALG']) }),
   RANM: z.strictObject({ action: z.literal('RANM'), rows: size, cols: size }),
   matrix: z.strictObject({ action: z.literal('matrix'), value: z.string().max(200).describe('原文中的整数矩阵') }),

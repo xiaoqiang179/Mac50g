@@ -9,9 +9,9 @@ interface Observers {
 }
 
 type ModelRequest = Omit<Parameters<LLMProvider['complete']>[0], 'callbacks'>;
-type Phase = { phase: 'route'; original: string } | { phase: 'manual' } | { phase: 'agent'; iteration: number };
+type Phase = { phase: 'route'; original: string } | { phase: 'manual' | 'plan' } | { phase: 'agent'; iteration: number };
 
-// 三条模型路径共用日志与流式事件。分类输出只供路由使用，不能显示在回答正文中。
+// 任务理解和写入前的参数提案不向用户流式展示。
 export async function requestModel(
   { provider, log, onEvent }: Observers & { provider: LLMProvider },
   step: Phase, request: ModelRequest,
@@ -21,7 +21,8 @@ export async function requestModel(
   const setup = step.phase === 'agent' ? {} : { system: request.system, tools: request.tools };
   log?.write('model_request', { ...step, ...setup, messages, thinking });
   const startedAt = Date.now();
-  const emit = step.phase === 'route' ? undefined : onEvent;
+  const internal = step.phase === 'route' || step.phase === 'plan';
+  const emit = internal ? undefined : onEvent;
   let reasoning = '';
   let streamedText = '';
   try {
@@ -43,7 +44,7 @@ export async function requestModel(
     log?.write('model_response', {
       ...step, response, decision, durationMs: Date.now() - startedAt,
       ...(reasoning ? { reasoning } : {}),
-      ...(streamedText && step.phase !== 'route' ? { streamedText } : {}),
+      ...(streamedText && !internal ? { streamedText } : {}),
     });
     return { response, streamedText, understanding };
   } catch (cause) {
