@@ -69,6 +69,8 @@ test('伪造历史原文、模型指令、重叠字段、无默认值的委托�
     ['1', reply({ answers: [lower, { ...lower, role: 'xMax' }] })],
     ['1', reply({ answers: [{ ...lower, goal: 2 }] })],
     ['1，另写入 A', reply({ answers: [lower] })],
+    ['1再清空栈', reply({ answers: [lower] })],
+    ['1并写入 A', reply({ answers: [lower] })],
     ['1', reply({ delegations: [{ goal: 2, roles: ['output'], source: '1' }] })],
     ['随你', reply({ delegations: [{ goal: 1, roles: axes, source: '代选' }] })],
     ['随你', reply({ delegations: [{ goal: 1, roles: ['expression'], source: '随你' }] })],

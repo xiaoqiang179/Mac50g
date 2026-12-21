@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { LLMResponse, MCPToolInfo } from '../providers/provider.js';
-import { negative, readOnly, splitPrint, printScope } from '../operation-scope.js';
+import { needsSeparateAuthorization, negative, readOnly, splitPrint, printScope } from '../operation-scope.js';
 import { locate, slotLabels, slotRoles, verifiedDefaults } from './grounding.js';
 import { delegation, retrieve, type Question, type Understanding } from './intent.js';
 import type { Action, Capability } from './catalog.js';
@@ -87,7 +87,7 @@ export function resolveReply(
   if (turns.length >= 8 || facts.original.length + original.length > 16384 ||
       constraints.some(s => !original.includes(s)) || (!answers.length && !delegations.length)) return;
   // 补参不能放宽首轮的副作用授权。出现禁止、改变输出或额外操作时必须独立重判。
-  if (negative.test(original) || readOnly.test(original) || splitPrint(original) || printScope(original)) return;
+  if (negative.test(original) || needsSeparateAuthorization(original) || readOnly.test(original) || splitPrint(original) || printScope(original)) return;
   const quotes = [...answers, ...delegations].map(a => a.source);
   if (original.split(/[，,。；;！!\n]/).some(part => part.trim() &&
       !quotes.some(q => part.includes(q) || q.includes(part.trim())))) return;

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { mayGenerate, negative, printCommand, printScope, readOnly, splitPrint } from '../operation-scope.js';
+import { mayGenerate, needsSeparateAuthorization, negative, printCommand, printScope, readOnly, splitPrint } from '../operation-scope.js';
 import { validateSlots } from './grounding.js';
 export { matrixRows } from './matrix-literal.js';
 import { delegated } from './dialogue.js';
@@ -61,7 +61,7 @@ function modeAllowed(text: string, target: string) {
 export function checkSource(facts: Understanding, step: Step, goal?: number) {
   const original = facts.turns?.[0] ?? facts.original;
   if (step.action === 'explore') return facts.original.includes(step.query);
-  if (readOnly.test(original)) return false;
+  if (readOnly.test(original) || needsSeparateAuthorization(original)) return false;
   if ('source' in step) {
     if (step.action === 'PR1') return printCommand(printScope(original)) === 'PR1';
     if (step.source === 'stack' && !/栈顶|stack top/i.test(original)) return false;

@@ -226,6 +226,10 @@ test('打印含歧义、额外动作、范围扩大、错类型或无效尺寸�
   }
   assert.equal(proposalFor(['生成一个随机矩阵，', '求秩再清栈', '并打印结果'],
     '', create, 'RANK', ['result']), undefined);
+  for (const extra of ['再清栈', '并写入 A', '再重置内存']) {
+    assert.equal(proposalFor(['生成一个 3×3 随机矩阵，', '求秩' + extra, '并打印结果'],
+      '3×3', create, 'RANK', ['result']), undefined);
+  }
   assert.equal(proposalFor(['生成 3×4 随机矩阵，', '求行列式', '并打印结果'],
     '3×4', { ...create, cols: 4 }, 'DET', ['result']), undefined);
   assert.equal(proposalFor(['生成一个 11×3 随机矩阵，', '打印此矩阵'],

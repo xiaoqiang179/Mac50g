@@ -4,6 +4,7 @@ import type { AgentResult } from './agent.js';
 import { parseDisplayHeader } from './calculator-state.js';
 import { requireReady } from './key-readback.js';
 import type { MCPToolHandle } from './mcp-client.js';
+import { clearRequest } from './operation-scope.js';
 import { readBack } from './verify.js';
 
 export interface ClearRequest {
@@ -15,7 +16,7 @@ export type ConfirmClear = (request: ClearRequest, signal: AbortSignal) => Promi
 
 // 单独的用户指令只能发起询问。历史消息和工具参数均不能批准本次操作。
 export function requestsClear(intent: string) {
-  return /^(?:(?:请)?(?:帮我)?清(?:空|除)?(?:计算器|当前)?(?:堆)?栈|(?:please )?clear (?:the )?stack)[。.!！]?$/i.test(intent.trim());
+  return new RegExp('^' + clearRequest.source + '[。.!！]?$', 'i').test(intent.trim());
 }
 
 async function snapshot(mcp: MCPToolHandle, signal?: AbortSignal) {

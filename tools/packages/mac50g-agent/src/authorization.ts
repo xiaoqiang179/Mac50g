@@ -2,7 +2,7 @@ import { throwIfAborted } from './abort.js';
 import { requireReady } from './key-readback.js';
 import type { PrintTarget } from './object-plan.js';
 import { entryKeys } from './rpn-entry.js';
-import { mayGenerate, negative, noWake, printCommand, printOnly, printScope, readOnly } from './operation-scope.js';
+import { destructiveRequest, storeTarget, mayGenerate, negative, noWake, printCommand, printOnly, printScope, readOnly } from './operation-scope.js';
 import { sameObject, type ObjectRead } from './planning/observe.js';
 import { enrichStackResult } from './stack-formula.js';
 import type { MCPToolHandle } from './mcp-client.js';
@@ -37,8 +37,7 @@ function modeAllowed(intent: string, command: string) {
 
 // 只授权原话明确指定的一个名字。写入前须在现场看到独立的带引号名，不能由模型声明目标。
 function checkStore(intent: string, text: string, batch: string[]) {
-  const target = /(?:存入|存到|保存为|写入|赋值给|覆盖|store .{1,24} (?:in|as))\s*(?:变量\s*)?['‘“]?([a-z][a-z0-9]*)\b/i;
-  const name = target.exec(intent)?.[1];
+  const name = storeTarget.exec(intent)?.[1];
   const lines = text.split('\nF1:')[0].trimEnd().split('\n');
   const visible = /^1:\s*['‘]([A-Z][A-Z0-9]*)['’]$/.exec(lines.at(-1) ?? '')?.[1];
   const number = /(?:把|将|store)\s*([−+-]?\d+(?:\.\d+)?)\s*(?:存入|存到|保存为|写入|赋值给|in|as)/i.exec(intent)?.[1];
@@ -104,7 +103,7 @@ async function checkBatch(
   nextPrint?: PrintGrant,
 ) {
   if (readOnly.test(intent)) throw new AuthorizationDenied('本次请求是说明或只读查询，不允许发键。');
-  if (!negative.test(intent) && /删除变量|重置内存|清空内存|恢复出厂|\b(?:purge|factory reset)\b/i.test(intent)) {
+  if (!negative.test(intent) && destructiveRequest.test(intent)) {
     throw new AuthorizationDenied('删除变量和重置操作暂不开放。');
   }
   if (batch.includes('on') && noWake.test(intent)) throw new AuthorizationDenied('本次没有授权开机。');
