@@ -295,6 +295,7 @@ package final class AIAssistantViewController: NSViewController, WKNavigationDel
     private static func installBridge(in controller: WKUserContentController) {
         let script = WKUserScript(
             source: """
+            document.documentElement.classList.add('dark', 'graphite');
             window.mac50gLanguage = '\(L10n.language)';
             window.mac50gCredentials = {
               read(provider) {
@@ -367,6 +368,8 @@ package final class AIAssistantViewController: NSViewController, WKNavigationDel
         let contentView = view
         statusLabel.lineBreakMode = .byWordWrapping
         statusLabel.maximumNumberOfLines = 0
+        // 加载和弹性滚动时透出工作区的石墨色底板。
+        webView.underPageBackgroundColor = .clear
         webView.navigationDelegate = self
         webView.translatesAutoresizingMaskIntoConstraints = false
         statusContainer.orientation = .vertical

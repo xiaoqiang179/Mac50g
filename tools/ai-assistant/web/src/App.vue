@@ -378,7 +378,8 @@ void initializeSettings()
 </script>
 
 <template>
-  <div class="flex h-dvh flex-col bg-background text-foreground [overflow-wrap:anywhere]" :class="{ dark: isDark }">
+  <!-- 原生面板在文档创建时已设置根主题，独立网页仍跟随系统外观。 -->
+  <div class="flex h-dvh flex-col bg-background text-foreground [overflow-wrap:anywhere]" :class="{ dark: !settingsBridge && isDark }">
     <header v-if="!settingsBridge" class="flex items-center justify-between border-b px-4 py-3">
       <div class="flex items-center gap-2">
         <CalculatorIcon class="size-5 text-foreground" />
@@ -437,12 +438,12 @@ void initializeSettings()
     <Conversation :aria-label="t('conversation')" class="min-h-0 flex-1" resize="instant">
       <ConversationContent>
         <ConversationEmptyState v-if="messages.length === 0" class="p-2 sm:p-8">
-          <div class="flex flex-col items-center gap-4 py-6 sm:py-12">
+          <div class="welcome flex flex-col items-center gap-4 py-6 sm:py-12">
             <CalculatorIcon class="size-8 text-muted-foreground" />
             <div class="text-center text-sm text-muted-foreground">
               {{ t('welcome') }}
             </div>
-            <div class="flex flex-wrap justify-center gap-2">
+            <div class="suggestions flex flex-wrap justify-center gap-2">
               <Suggestion v-for="s in suggestions" :key="s" :suggestion="s" @click="pickSuggestion(s)" />
             </div>
           </div>
@@ -464,11 +465,11 @@ void initializeSettings()
               </template>
               <div v-if="msg.stopped" class="whitespace-pre-wrap text-sm">{{ feedbackText(msg.stopped) }}</div>
               <div v-if="msg.evidence" class="mt-2 flex flex-col gap-1 rounded-md border bg-card px-3 py-2 text-xs">
-                <div v-if="msg.evidence.verified" class="flex items-center gap-1.5 font-medium text-emerald-600">
+                <div v-if="msg.evidence.verified" class="flex items-center gap-1.5 font-medium text-emerald-600 dark:text-emerald-300">
                   <CheckIcon class="size-3.5" />
                   {{ t('verified') }}
                 </div>
-                <div v-else-if="msg.evidence.readBack && msg.evidence.mismatch" class="font-medium text-amber-700">
+                <div v-else-if="msg.evidence.readBack && msg.evidence.mismatch" class="font-medium text-amber-700 dark:text-amber-300">
                   {{ t('mismatch') }}
                 </div>
                 <div v-else-if="msg.evidence.status === 'pending'" class="text-muted-foreground">{{ t('waitingForDevice') }}</div>
@@ -516,7 +517,7 @@ void initializeSettings()
         <p class="break-words">{{ t('confirmClear', confirmation.depth, confirmation.preview.join(' · ')) }}</p>
         <div class="flex gap-2">
           <button class="rounded-md border px-3 py-2" @click="confirmClear(false)">{{ t('declineClear') }}</button>
-          <button class="rounded-md bg-destructive px-3 py-2 text-white" @click="confirmClear(true)">{{ t('approveClear') }}</button>
+          <button class="rounded-md bg-destructive px-3 py-2 text-destructive-foreground" @click="confirmClear(true)">{{ t('approveClear') }}</button>
         </div>
       </div>
       <PromptInput @submit="onSubmit">

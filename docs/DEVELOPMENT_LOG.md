@@ -9319,3 +9319,10 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - PrinterPanelView、PrinterPaperView 与 PrinterViewController 将纸仓和文字底色改为深灰，纸卷与文本中的图形行采用接近 LCD 的灰绿色。保留附件的黑白原图及整卷复制、导出和打印路径。截图检查还发现 NSTextView 裁掉了行号，现恢复绘图前的裁剪区并按文本容器原点对齐。
 - CalculatorWorkspaceTests 和 PrinterPanelTests 覆盖明暗外观、标题栏下方与内容区底色、纸带色调、图形附件和行号对比。定向 34 项通过。全量串行 Swift 测试通过 508 项，隔离评测宿主条件跳过 1 项。已同步 CodeGraph，swift build 通过。
 - macOS 27.3 临时应用用隔离 ROM 会话导出 131×80 LCD，装入示例打印流，目视核对纸带、文本、行号、矩阵和曲线。未连接实体打印机。助手内页仍有独立的网页配色，下一步对齐加载背景、消息和输入控件。
+
+## 2026-12-21 — 记录 0380 — 阶段 3 让内嵌 AI 助手沿用计算器的配色和按键样式
+
+- 只指定 AppKit 深色外观后，WebKit 读回网页正文底色仍为白色，对话区域为近黑。AIAssistantViewController 现在在页面脚本之前为根节点设置石墨主题，并让页面下方透出原生面板。AssistantLanguageTests 检查页面初始化、切换语言后主题和草稿的保留，以及页面下方的透明度。
+- App.vue 与 style.css 将对话底色对齐原生纸仓，区分消息、输入框和设置区。示例问题使用两列等高按键，发送键沿用蓝色，调亮深色背景上的核对与警告文字。i18n.ts 防止欢迎语的 HP 50g 在窄面板内断行。独立网页保留跟随系统外观的逻辑。
+- macOS 27.3 隔离会话导出 131×80 LCD，检查 AppKit 和 WebKit 截图。两种系统外观下 360 pt 面板的网页可用宽度和内容宽度均为 344 pt，中英文控件没有横向溢出。网页正文与对话区域均读回 RGB(33, 35, 39)。用本地模拟消息核对成功、结果不符和失败提示，未请求真实模型。
+- 工具包类型检查、网页构建和 22 项网页测试通过。全量串行 Swift 测试通过 508 项，隔离评测宿主条件跳过 1 项。已同步 CodeGraph。script/build_and_run.sh --verify 重建并启动调试应用，主程序与 Debug 构建一致，部署目标 13.0，SDK 27.3。尚未在 macOS 13 或 Intel 实机检查外观。
