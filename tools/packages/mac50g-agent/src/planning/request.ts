@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { mayGenerate, negative, printCommand, printScope, readOnly, splitPrint } from '../operation-scope.js';
-import { canonicalExpression, parseLimit } from '../limit-expression.js';
-import { grounded } from './grounding.js';
+import { validateSlots } from './grounding.js';
+export { matrixRows } from './matrix-literal.js';
+import { delegated } from './dialogue.js';
 import { supportsPlot } from './plot.js';
 import { catalog, queryCatalog, type Action } from './catalog.js';
 import { retrieve, type Understanding } from './intent.js';
@@ -23,7 +24,7 @@ export const definitions = {
   plot: z.strictObject({
     action: z.literal('plot'), expression: z.enum(['X^2', 'SIN(X)']),
     xMin: numeric, xMax: numeric, yMin: numeric, yMax: numeric,
-  }).describe('必须给出原文中两轴的全部边界，不能自行选取窗口'),
+  }).describe('逐项使用原文边界，只有明确委托的字段可采用给定的已核实默认值'),
   window: z.strictObject({ action: z.literal('window'), value: numeric }),
   explore: z.strictObject({ action: z.literal('explore'), query: z.string().trim().min(1).max(128) })
     .describe('L3 最后一步，用原题片段查手册并重读现场，依据返回值规划下一步'),
@@ -49,69 +50,42 @@ export function missingActions(original: string, steps: readonly Step[]) {
     .map(c => c.id);
 }
 
-function one(text: string, pattern: RegExp) {
-  const matches = [...text.matchAll(pattern)];
-  return matches.length === 1 ? matches[0] : undefined;
+// 模式切换必须有独立的操作授权，提到当前模式不能视为同意变更。
+function modeAllowed(text: string, target: string) {
+  const matches = [...text.matchAll(/(?:切换?|改|设置?|调|switch|set)\s*(?:到|为|成|至|to)?\s*(RPN|ALG|逆波兰|代数模式)/gi)];
+  return !negative.test(text) && matches.length === 1 &&
+    target === (/RPN|逆波兰/i.test(matches[0][1]) ? 'RPN' : 'ALG');
 }
 
-export function matrixRows(value: string): string[][] {
-  const normalized = value.replaceAll('−', '-');
-  if (!normalized.startsWith('[[') || !normalized.endsWith(']]')) throw new Error('需要完整的整数矩阵');
-  const rows = normalized.slice(2, -2).split(/\]\s*,?\s*\[/).map(row => {
-    const values = row.trim().split(/\s*,\s*|\s+/);
-    if (!values.every(v => /^-?\d+$/.test(v))) throw new Error('需要完整的整数矩阵');
-    return values;
-  });
-  if (rows.some(row => row.length !== rows[0].length)) throw new Error('矩阵各行长度不一致');
-  return rows;
-}
-
-function checkSource(text: string, step: Step, facts?: Understanding) {
-  switch (step.action) {
-    case 'mode': {
-      const target = one(text, /(?:切换?|改|设置?|调|switch|set)\s*(?:到|为|成|至|to)?\s*(RPN|ALG|逆波兰|代数模式)/gi)?.[1];
-      return target && step.target === (/RPN|逆波兰/i.test(target) ? 'RPN' : 'ALG');
-    }
-    case 'matrix':
-      return step.value === one(text, /\[\[[^\n]+?\]\]/g)?.[0] && matrixRows(step.value).length > 0;
-    case 'RANM': {
-      const dims = one(text, /(?<![\d.−-])(\d+)\s*[×x*]\s*(\d+)(?![.\d])/gi);
-      return mayGenerate(text, step.action) && dims &&
-        Number(dims[1]) === step.rows && Number(dims[2]) === step.cols;
-    }
-    case 'lim': {
-      const original = parseLimit(text);
-      return original && original.expression === canonicalExpression(step.expression) &&
-        original.variable === step.variable && original.point === step.point;
-    }
-    case 'integral': {
-      const { action, ...slots } = step;
-      return !readOnly.test(text) && !negative.test(text) && grounded(facts, action, slots);
-    }
-    case 'tvm':
-      return one(text, /(?:现值|\bPV)\s*(?:改|设|填|输入|=)\s*[成为至]?\s*([+−-]?\d+(?:\.\d+)?)(?![.\d,万亿])/gi)?.[1] === step.value;
-    case 'plot': {
-      const { action, ...slots } = step;
-      return facts?.goals.length === 1 && !readOnly.test(text) && !negative.test(text) &&
-        !splitPrint(text) && !printScope(text) && grounded(facts, action, slots) &&
-        supportsPlot(step.expression, [step.xMin, step.xMax, step.yMin, step.yMax]);
-    }
-    case 'window':
-      return one(text, /(?:横轴|水平|H-View)\s*(?:右端点?|上限|最大值)\s*(?:改|设|=)[成为至]?\s*([+−-]?\d+(?:\.\d+)?)(?![.\d])/gi)?.[1] === step.value;
-    case 'explore':
-      return text.includes(step.query);
-    case 'PR1':
-      return printCommand(printScope(text)) === 'PR1';
-    default:
-      return step.source === 'previous' || /栈顶|stack top/i.test(text);
+// 原文控制权限。检索词只召回定义，不授予模式变更、对象消耗或打印权限。
+export function checkSource(facts: Understanding, step: Step, goal?: number) {
+  const original = facts.turns?.[0] ?? facts.original;
+  if (step.action === 'explore') return facts.original.includes(step.query);
+  if (readOnly.test(original)) return false;
+  if ('source' in step) {
+    if (step.action === 'PR1') return printCommand(printScope(original)) === 'PR1';
+    if (step.source === 'stack' && !/栈顶|stack top/i.test(original)) return false;
+    const source = goal ? facts.goals[goal - 1]?.source : original;
+    const mentions = source?.split(/[，,。；;！!\n]/).filter(part => queryCatalog(part).some(c => c.id === step.action));
+    return !!mentions?.length && mentions.every(part => !negative.test(part));
   }
+  if (step.action === 'RANM' && !mayGenerate(original, step.action)) return false;
+  if (step.action === 'mode' && !modeAllowed(original, step.target)) return false;
+  if (step.action === 'tvm' || step.action === 'window') {
+    const source = goal ? facts.goals[goal - 1].source : original;
+    if (!/(?:改|调|填|设|写|输入|=|\b(?:set|enter|change|fill)\b)/i.test(source) ||
+        negative.test(source.split(/[，,。；;！!\n]/).find(s => queryCatalog(s).some(c => c.id === step.action)) ?? source)) return false;
+  }
+  if (step.action === 'plot' && (splitPrint(original) || printScope(original) ||
+      !supportsPlot(step.expression, [step.xMin, step.xMax, step.yMin, step.yMax]))) return false;
+  if ((step.action === 'integral' || step.action === 'plot') && negative.test(original)) return false;
+  return validateSlots(facts, step, goal ? delegated(facts, goal) : [], goal);
 }
 
 // 当前执行器一次传递一个实际输出。逐目标比对顺序和对象来源，探索或多余的动作不算完成。
 export function coversGoals(facts: Understanding | undefined, steps: readonly Step[]) {
   if (!facts) return true;
   if (missingActions(facts.original, steps).length) return false;
-  if (facts.goals.length === 1) return true;
   const actions = steps.filter(s => s.action !== 'explore');
   if (actions.length !== facts.goals.length) return false;
   return facts.goals.every((goal, i) => {
@@ -126,6 +100,7 @@ export function coversGoals(facts: Understanding | undefined, steps: readonly St
 // 第二阶段按候选生成模型 Schema。整份计划先验参再发键，避免错误的后续步骤留下半成品。
 export function planSchema(original: string, facts?: Understanding) {
   if (facts && facts.original !== original) throw new Error('任务理解与本轮原文不符');
+  const evidence = facts ?? { route: 'calculator', original, goals: [], entities: [], constraints: [] };
   const hits = facts ? facts.goals.flatMap(retrieve) : queryCatalog(original);
   const candidates = catalog.filter(c => hits.includes(c));
   const choices = candidates.map(candidate => definitions[candidate.id]);
@@ -136,12 +111,13 @@ export function planSchema(original: string, facts?: Understanding) {
     let prior = completed.at(-1);
     const { steps } = schema.parse(args);
     if (steps.some(s => s.action === 'plot') && steps.length !== 1) throw new Error('绘图只能单独执行');
+    if (facts && steps.some(s => s.action === 'explore') && steps.length > 1) throw new Error('目标或依赖未核实，探索不能夹带写入');
     if (steps.some(s => s.action !== 'explore') && !coversGoals(facts, [...completed, ...steps])) {
       throw new Error('计划未逐项覆盖原题目标或依赖关系，不能执行部分操作。请先补全计划或澄清。');
     }
     const seen = new Set<string>();
     for (const step of steps) {
-      if (!checkSource(original, step, facts)) {
+      if (!checkSource(evidence, step, facts ? completed.length + seen.size + 1 : undefined)) {
         throw new Error(`${step.action} 缺少明确参数或与原题不符，请澄清，不可从手册示例补值`);
       }
       if (seen.has(step.action)) throw new Error('不重复执行同一个步骤');
@@ -159,5 +135,5 @@ export function planSchema(original: string, facts?: Understanding) {
     return steps;
   }
   const { $schema, ...inputSchema } = z.toJSONSchema(schema, { io: 'input' });
-  return { candidates, inputSchema, parse };
+  return { candidates, schema, inputSchema, parse };
 }

@@ -270,3 +270,22 @@ test('拒绝错误提槽后仍能重新观测和修正计划，不能用探索�
   await planner.run(plan(generate, rank), execute);
   assert.deepEqual(inputs, ['{10 10}', 'RANM', 'RANK']);
 });
+
+test('候选与目标描述不能把读栈、否定或保留字段变成修改授权', () => {
+  for (const [original, step, entities] of [
+    ['读取当前栈顶', { action: 'RANK', source: 'stack' }, []],
+    ['不要对栈顶矩阵求秩', { action: 'RANK', source: 'stack' }, []],
+    ['保留现值 800', { action: 'tvm', value: '800' }, [{ role: 'value', source: '800' }]],
+    ['不要把横轴上限设为 8', { action: 'window', value: '8' }, [{ role: 'value', source: '8' }]],
+    ['现在是 RPN', { action: 'mode', target: 'RPN' }, [{ role: 'target', source: 'RPN' }]],
+  ] as const) {
+    const facts = readInterpretation({ kind: 'tool_calls', calls: [{
+      name: 'interpret_request', id: 'model', arguments: {
+        route: 'calculator', entities, constraints: [],
+        goals: [{ source: original, goal: '执行 ' + step.action, terms: [step.action], dependsOn: [] }],
+      },
+    }] }, original);
+    assert.ok(facts);
+    assert.throws(() => planSchema(original, facts).parse({ steps: [step] }), /原题|缺少/, original);
+  }
+});

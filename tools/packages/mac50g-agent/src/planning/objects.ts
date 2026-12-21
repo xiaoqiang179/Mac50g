@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { ObjectPlan } from '../object-plan.js';
 import type { LLMResponse, MCPToolInfo } from '../providers/provider.js';
 import { retrieve, type Understanding } from './intent.js';
+import { validateSlots } from './grounding.js';
 import { definitions } from './request.js';
 
 // 对象执行器可保留原输入，并能按指定顺序输出多份不同的对象。只向模型公开可用参数，
@@ -45,11 +46,11 @@ export function objectProposal(facts: Understanding) {
       return isDeepStrictEqual([...goal.dependsOn].sort(), sources.sort());
     })) return;
     const [input, operation] = steps;
-    if (input.action !== 'RANM' && input.action !== 'matrix') return;
+    if ((input.action !== 'RANM' && input.action !== 'matrix') || !validateSlots(facts, input, [], 1)) return;
     const calculation = operation && 'source' in operation ? operation.action : undefined;
     const last = steps.at(-1);
     const print = last && 'targets' in last ? last.targets : undefined;
     return { input, calculation, print, preserve: grant.preserve };
   }
-  return { tool, validate };
+  return { tool, schema, validate };
 }
