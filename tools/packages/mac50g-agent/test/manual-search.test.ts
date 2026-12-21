@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import init, { type Database } from 'sql.js';
 import { searchManual } from '../src/assistant.js';
 
@@ -90,6 +92,26 @@ test('只读合并章节和逐页资料，无需构建脚本，外部指定的�
   await assert.rejects(query('ALG', false, AbortSignal.abort()), { name: 'AbortError' });
 });
 
+test('命令行默认复用助手查询，指定文件时只查该库，缺库时不创建文件', async t => {
+  const { summary, pdf, save, query, knowledge } = await fixture(t);
+  await save(summary, summaryDB);
+  await save(pdf, pdfDB);
+  const script = fileURLToPath(new URL('../../../../ai-assistant/knowledge-base/search.mjs', import.meta.url));
+  const run = (...args: string[]) => spawnSync(process.execPath, [script, '--search=ALG', '--operation', ...args], {
+    encoding: 'utf8', env: { ...process.env, PATH: '', MAC50G_SKILLS_DIR: join(knowledge, '../skills') },
+  });
+  const combined = run();
+  assert.equal(combined.status, 0, combined.stderr);
+  assert.deepEqual(JSON.parse(combined.stdout), await query('ALG', true));
+  const single = run('--db', pdf);
+  assert.equal(single.status, 0, single.stderr);
+  assert.deepEqual(JSON.parse(single.stdout).results.map((r: { source: string }) => r.source), ['guide.pdf']);
+  const missing = run('--db', join(knowledge, 'missing.sqlite'));
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /找不到.*知识库/);
+  assert.deepEqual((await readdir(knowledge)).sort(), ['hp50g.sqlite', 'local']);
+});
+
 test('同一查询只取一次向量，匹配库可按相似度召回，摘要不匹配时只走关键词', async t => {
   const { summary, pdf, save, query } = await fixture(t);
   await save(summary, summaryDB);
@@ -152,6 +174,8 @@ test('命令优先显示跨页说明及菜单路径，区分同名命令、长�
   }
   const commands = async (text: string) => (await query(text)).results.filter(r => r.kind === 'command').map(r => r.text);
   assert.deepEqual(await commands('RANM random matrix command menu path MTH MATRICES'), ['RANM description']);
+  assert.deepEqual(await commands('menu 参数'), ['MENU']);
+  assert.deepEqual(await commands('path'), ['PATH']);
   assert.deepEqual(await commands('MENU PATH'), ['MENU', 'PATH']);
   assert.deepEqual(await commands('→LIST'), ['→LIST']);
   assert.deepEqual(await commands('NEXT'), ['Loop', 'Step']);

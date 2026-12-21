@@ -6,7 +6,6 @@ import base64
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import hashlib
-from itertools import chain
 import json
 import math
 import os
@@ -18,7 +17,6 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
-import unicodedata
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -106,8 +104,8 @@ def ollama_endpoint():
     return f'{endpoint.scheme}://{endpoint.netloc}'
 
 
-def embedding_digest(endpoint, **request_options):
-    payload = request_json(f'{endpoint}/api/tags', 'Ollama', **request_options)
+def embedding_digest(endpoint):
+    payload = request_json(f'{endpoint}/api/tags', 'Ollama')
     for model in payload['models']:
         if model['name'] == EMBEDDING_MODEL and re.fullmatch('[0-9a-f]{64}', model['digest']):
             return model['digest']
@@ -118,12 +116,12 @@ def compatible_embedding_digest(first, second):
     return first == second or {first, second} <= EQUIVALENT_EMBEDDING_DIGESTS
 
 
-def embed(endpoint, texts, **request_options):
+def embed(endpoint, texts):
     if not texts:
         return []
     result = request_json(f'{endpoint}/api/embed', 'Ollama', {
         'model': EMBEDDING_MODEL, 'dimensions': DIMENSIONS, 'truncate': False, 'input': texts,
-    }, **request_options)['embeddings']
+    })['embeddings']
     if len(result) != len(texts):
         raise ValueError('Ollama 向量数量与输入不一致')
     vectors = []
@@ -515,218 +513,15 @@ def api_key(use_keychain):
     return key
 
 
-def manual_terms(query):
-    stop_words = {'a', 'an', 'and', 'can', 'do', 'how', 'i', 'in', 'is', 'my', 'on', 'the', 'to', 'what'}
-    terms = {token: 1 for token in re.findall(r'[a-z][a-z0-9_]+|\b\d+[a-z][a-z0-9]*', query)
-             if token not in stop_words}
-    for label, equivalents, weight in (
-        (r'记忆电池|記憶電池|备用电池|備用電池|备份电池|備份電池|后备电池|backup batter|memory batter',
-         ('backup battery', 'backup batteries', 'memory backup', '备用电池', '备份电池'), 6),
-        (r'电池|電池|batter', ('battery', 'batteries', '电池', '電池'), 2),
-        (r'更换|更換|换电池|換電池|replace|install', ('replace', 'install', '更换', '更換'), 2),
-    ):
-        if re.search(label, query):
-            for term in equivalents:
-                terms[term] = max(terms.get(term, 0), weight)
-    for phrase in re.findall(r'[\u3400-\u9fff]{2,}', query):
-        for index in range(len(phrase) - 1):
-            term = phrase[index:index + 2]
-            if term not in {'如何', '怎么', '怎样', '請問', '请问', '可以', '一下', '说明', '手册'}:
-                terms.setdefault(term, 1)
-    return terms
-
-
-def operation_terms(query):
-    groups = (
-        (r'绘图|繪圖|画.{0,8}(?:图|曲线)|畫.{0,8}(?:圖|曲線)|\bplot\b|\bgraph\b',
-         ('绘制函数', '绘图', 'plot-function', 'plot setup', 'plot window', '@draw')),
-        (r'求导|求導|导数|導數|微分|derivative|differentiat|dervx',
-         ('导数', 'derivative', 'deriv', 'dervx')),
-        (r'解.{0,8}方程|求根|方程组|方程組|solve|polynomial root',
-         ('符号求解', 'solve equation', 'solvevx', 'zeros', 'numerical solver', '解方程')),
-    )
-    return {term for pattern, terms in groups if re.search(pattern, query) for term in terms}
-
-
-def normalize_command_name(name):
-    return unicodedata.normalize('NFKC', name).translate(str.maketrans({'−': '-', '–': '-'})).lower()
-
-
-def exact_command_passages(db, query):
-    if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='pdf_command_entries'").fetchone():
-        return []
-    rows = db.execute('''
-        SELECT filename AS source, e.page_number AS page, p.printed_page,
-               last.printed_page AS end_printed_page, e.end_page, e.kind, e.name, e.content
-        FROM pdf_command_entries e JOIN pdf_documents d ON e.document_id = d.id
-        JOIN pdf_pages p ON p.document_id = e.document_id AND p.page_number = e.page_number
-        JOIN pdf_pages last ON last.document_id = e.document_id AND last.page_number = e.end_page
-        ORDER BY e.ordinal
-    ''').fetchall()
-    groups = {}
-    for row in rows:
-        groups.setdefault(normalize_command_name(row['name']), []).append(row)
-
-    # 英文检索中的小写 menu path 是菜单路径说明，不是 MENU、PATH 命令名。
-    # 保留单独查询及显式大写命令，以免漏掉这两个真实命令。
-    exact_query = re.sub(r'\bmenu\s+path\b', ' ', query)
-    query_normalized = normalize_command_name(exact_query).strip()
-    common_words = {'and', 'or', 'not', 'if', 'then', 'else', 'for', 'do', 'while', 'next',
-                    'to', 'in', 'as', 'is', 'at', 'by', 'get', 'put', 'from', 'of', 'the', 'all'}
-    matches = []
-    for name in groups:
-        if name in common_words and name != query_normalized and name.upper() not in query:
-            continue
-        if not any(char.isalnum() for char in name):
-            # 普通运算表达式中的运算符由现有正文检索处理。
-            if query_normalized == name or re.search(r'(?<!\S)' + re.escape(name) + r'(?!\S)', query_normalized):
-                matches.append((query_normalized.index(name), name))
-            continue
-        match = re.search(r'(?<![a-z0-9_])' + re.escape(name) + r'(?![a-z0-9_])', query_normalized)
-        if match:
-            matches.append((match.start(), name))
-    for pattern, name in ((r'随机(?:\s*\d+\s*[x×*乘]\s*\d+\s*(?:阶|的)?\s*|.{0,6})矩[阵陣]|random matrix', 'ranm'),
-                          (r'矩[阵陣].{0,8}(?:的秩|求秩)|求秩|矩[阵陣]秩', 'rank')):
-        match = re.search(pattern, query_normalized)
-        if match and name in groups and all(item[1] != name for item in matches):
-            matches.append((match.start(), name))
-
-    # 选择较长的重叠名称（如 →LIST、STO+），避免误取其前缀或后缀。
-    selected = []
-    end = -1
-    for start, name in sorted(matches, key=lambda item: (item[0], -len(item[1]))):
-        if start < end:
-            continue
-        selected.append(name)
-        end = start + len(name) if query_normalized[start:].startswith(name) else start
-
-    results = []
-    for name in selected:
-        entries = groups[name]
-        commands = [row for row in entries if row['kind'] == 'command']
-        menus = [row for row in entries if row['kind'] == 'menu']
-        for row in commands or menus:
-            printed = row['printed_page']
-            if row['end_printed_page'] != printed:
-                printed = f"{printed}–{row['end_printed_page']}"
-            text = row['content']
-            if row['kind'] == 'command':
-                for menu in menus:
-                    text += f"\n\nCommand Menu-Path Table ({menu['printed_page']}, PDF {menu['page']}):\n{menu['content']}"
-            results.append({'source': row['source'], 'page': row['page'], 'printed_page': printed,
-                            'start_line': None, 'kind': row['kind'], 'text': text})
-    return results
-
-
-def search_manual(path, query, operation=False):
-    def normalized(text):
-        return unicodedata.normalize('NFKC', text.translate(str.maketrans({
-            '²': '^2', '³': '^3', '−': '-', '–': '-',
-        }))).lower().strip()
-
-    original_query = query
-    query = normalized(query)
-    terms = manual_terms(query)
-    anchors = operation_terms(query) if operation else set()
-    math_text = set(re.findall(r'[a-z]+(?:\([a-z0-9,+*/^-]{1,30}\)|\^\d+(?:[+-]\d+(?:=\d+)?)?)',
-                               re.sub(r'\s+', '', query))) if operation else set()
-    with closing(sqlite3.connect(f'{path.resolve().as_uri()}?mode=ro', uri=True)) as db:
-        db.row_factory = sqlite3.Row
-        full_pdf = db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='pdf_chunks'").fetchone()
-        if full_pdf:
-            command_results = exact_command_passages(db, original_query)
-            digest = db.execute("SELECT value FROM pdf_settings WHERE key='embedding_digest'").fetchone()
-            select = '''
-                SELECT filename AS source, page_number AS page, printed_page, NULL AS start_line, kind,
-                       content AS text, {vector} FROM pdf_chunks
-                JOIN pdf_pages USING (document_id, page_number) JOIN pdf_documents ON document_id = pdf_documents.id
-            '''
-        else:
-            command_results = []
-            digest = db.execute('SELECT model_digest FROM index_metadata').fetchone()
-            select = '''
-                SELECT source_path AS source, NULL AS page, NULL AS printed_page, start_line,
-                       'summary' AS kind, text, {vector} FROM chunks JOIN documents ON document_id=documents.id
-            '''
-        query_vector = None
-        if digest:
-            try:
-                endpoint = ollama_endpoint()
-                if compatible_embedding_digest(embedding_digest(endpoint, attempts=1, timeout=2), digest[0]):
-                    prompt = 'Instruct: Retrieve HP 50g manual passages that explain the requested operation.\n'
-                    vector, = embed(endpoint, [prompt + 'Query: ' + query], attempts=1, timeout=8)
-                    query_vector = struct.unpack(f'<{DIMENSIONS}f', vector)
-            except (OSError, RuntimeError, ValueError):
-                pass
-
-        ranked = []
-        rows = db.execute(select.format(vector='embedding' if query_vector else 'NULL AS embedding'))
-        if full_pdf:
-            unindexed = db.execute('''
-                    SELECT filename AS source, page_number AS page, printed_page, pdf_text
-                    FROM pdf_pages JOIN pdf_documents ON document_id = id WHERE text_indexed = 0
-                ''')
-            rows = chain(rows, (
-                dict(source=page['source'], page=page['page'], printed_page=page['printed_page'],
-                     start_line=None, kind='text', text=section, embedding=None)
-                for page in unindexed for section in text_chunks(page['pdf_text'])
-            ))
-        for row in rows:
-            text = normalized(row['text'])
-            lexical = sum(weight * (1 + 0.25 * (term in text[:200]))
-                          for term, weight in terms.items() if term in text)
-            similarity = sum(a * b for a, b in zip(
-                query_vector, struct.unpack(f'<{DIMENSIONS}f', row['embedding']),
-            )) if query_vector and row['embedding'] is not None else 0
-            anchor_count = sum(term in text for term in anchors)
-            if lexical or anchor_count or similarity >= 0.45:
-                rank = lexical + 18 * similarity + 6 * anchor_count
-                if operation and anchor_count:
-                    if row['kind'] in ('text', 'summary'):
-                        rank += 3
-                    if re.search(r'实操示例|基本步骤|press_keys|read_display|to plot|step by step|press the', text):
-                        rank += 5
-                    title = text.split('\n', 1)[0]
-                    if '实操示例' in title:
-                        rank += 12
-                    if title.startswith('#') and any(term in re.sub(r'\s+', '', title) for term in math_text):
-                        rank += 18
-                ranked.append((rank, dict(row)))
-
-    results = command_results[:4]
-    seen = set()
-    for _, row in sorted(ranked, key=lambda entry: entry[0], reverse=True):
-        if len(results) >= 4:
-            break
-        location = (row['source'], row['page'] or row['start_line'], row['kind'])
-        if location in seen:
-            continue
-        seen.add(location)
-        del row['embedding']
-        row['text'] = row['text'][:2800]
-        results.append(row)
-        if len(results) == 4:
-            break
-    return {'mode': 'hybrid' if query_vector else 'keyword', 'results': results}
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('pdf', nargs='?', type=Path, help='本地 PDF 路径，可重复运行以追加不同手册')
+    parser.add_argument('pdf', type=Path, help='本地 PDF 路径，可重复运行以追加不同手册')
     parser.add_argument('--db', type=Path, default=DEFAULT_DB, help='本地 SQLite 路径')
-    parser.add_argument('--search', help='只读检索已有数据库并输出 JSON')
-    parser.add_argument('--operation', action='store_true', help='检索时优先召回操作步骤')
     parser.add_argument('--phase', choices=('extract', 'text', 'vision', 'all'), default='all')
     parser.add_argument('--pages', help='索引的 PDF 页码，例 30,90-92。默认全部页')
     parser.add_argument('--jobs', type=int, choices=range(1, 9), default=3, help='视觉请求并发数')
     parser.add_argument('--keychain', action='store_true', help='读取 Mac50g 原生助手已保存的 DeepSeek 密钥')
     args = parser.parse_args()
-
-    if args.search is not None:
-        print(json.dumps(search_manual(args.db, args.search, args.operation), ensure_ascii=False))
-        return
-    if args.pdf is None:
-        parser.error('请提供 PDF 路径或 --search')
 
     pdf = args.pdf.resolve(strict=True)
     with closing(open_database(args.db)) as db:

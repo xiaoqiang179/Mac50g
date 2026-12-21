@@ -48,38 +48,6 @@ class PdfKnowledgeBaseTests(unittest.TestCase):
         self.assertEqual(request.call_count, 2)
         self.assertIn('previous response failed', request.call_args.args[2]['messages'][0]['content'][0]['text'])
 
-    def test_searches_english_backup_battery_with_chinese_question_offline(self):
-        with TemporaryDirectory() as temp:
-            root = Path(temp)
-            path = root / 'manuals.sqlite'
-            source = root / 'guide.pdf'
-            source.write_bytes(b'test PDF')
-            db = build_pdf.open_database(path)
-            self.addCleanup(db.close)
-            texts = ['Main batteries are size AAA.', 'To install the backup battery use a CR2032.']
-            with patch.object(build_pdf, 'extract_pages', return_value=texts):
-                document = build_pdf.register_pdf(db, source)['id']
-            for page, text in enumerate(texts, 1):
-                build_pdf.store_chunks(db, document, page, 'text', [text], [VECTOR])
-            result = build_pdf.search_manual(path, '如何更换记忆电池？')
-            self.assertEqual(result['mode'], 'keyword')
-            self.assertEqual(result['results'][0]['page'], 2)
-            self.assertIn('CR2032', result['results'][0]['text'])
-
-    def test_retrieves_operation_steps_from_the_released_sqlite_offline(self):
-        cases = (
-            ('用 HP 50g 实际画正弦曲线 y=sin(X)', 'hp50g-ch12-', 'ALG 绘制正弦曲线'),
-            ('用 HP 50g 求 X^2 的导数', 'hp50g-ch13-', 'ALG 用 DERVX'),
-            ('用 HP 50g 解方程 X^2-4=0', 'hp50g-ch06-', 'ALG 用 SOLVEVX'),
-        )
-        path = Path(__file__).with_name('hp50g.sqlite')
-        with patch.object(build_pdf, 'ollama_endpoint', side_effect=ValueError('offline')):
-            for question, expected_source, step in cases:
-                with self.subTest(question=question):
-                    matches = build_pdf.search_manual(path, question, operation=True)['results'][:3]
-                    self.assertTrue(any(expected_source in row['source'] and step in row['text']
-                                        for row in matches), matches)
-
     def test_advanced_command_entries_merge_pages_and_menu_paths(self):
         pages = [
             'RANK\nType: Command\nDescription: Matrix rank.\n\n3-190 Full Command and Function Reference',
@@ -114,36 +82,21 @@ class PdfKnowledgeBaseTests(unittest.TestCase):
             entries = build_pdf.index_advanced_reference(db, document)
             self.assertEqual(len(entries), 12)
             self.assertEqual(len(build_pdf.index_advanced_reference(db, document)), 12)
-            result = build_pdf.search_manual(path, '计算随机矩阵求秩', operation=True)['results']
-            rank = next(row for row in result if row['text'].startswith('RANK\n'))
-            ranm = next(row for row in result if row['text'].startswith('RANM\n'))
-            self.assertEqual(rank['printed_page'], '3-190–3-191')
-            self.assertIn('Input/Output: matrix → integer', rank['text'])
-            self.assertIn('MTH MATRX NORM NXT', rank['text'])
-            self.assertNotIn('Full Command and Function Reference', rank['text'])
-            self.assertIn('MATRICES CREAT NXT NXT', ranm['text'])
-            for query in ('生成随机 10 x 10 矩阵并计算其 rank', '生成随机 100×100 的矩阵并求秩'):
-                with self.subTest(query=query):
-                    result = build_pdf.search_manual(path, query, operation=True)['results']
-                    self.assertEqual([row['text'].splitlines()[0] for row in result if row['kind'] == 'command'],
-                                     ['RANM', 'RANK'])
-            result = build_pdf.search_manual(path, 'RANM random matrix command menu path MTH MATRICES')['results']
-            self.assertEqual([row['text'].splitlines()[0] for row in result if row['kind'] == 'command'], ['RANM'])
-            for query, name in (('menu 参数', 'MENU'), ('path', 'PATH'), ('MENU PATH', 'MENU')):
-                with self.subTest(query=query):
-                    result = build_pdf.search_manual(path, query)['results']
-                    self.assertTrue(result[0]['text'].startswith(name + '\n'))
-                    self.assertEqual(result[0]['kind'], 'command')
-            result = build_pdf.search_manual(path, '→LIST')['results']
-            self.assertEqual(result[0]['kind'], 'command')
-            self.assertTrue(result[0]['text'].startswith('→LIST\n'))
-            self.assertFalse(any(row['kind'] == 'command' and row['text'].startswith('LIST\n') for row in result))
-            result = build_pdf.search_manual(path, 'MENUONLY')['results']
-            self.assertEqual(result[0]['kind'], 'menu')
-            result = build_pdf.search_manual(path, 'NEXT')['results']
-            self.assertEqual([row['kind'] for row in result[:2]], ['command', 'command'])
+            printed = db.execute('SELECT printed_page FROM pdf_pages ORDER BY page_number')
+            self.assertEqual([row[0] for row in printed], ['3-190', '3-191', '3-192', 'I-20', 'I-21'])
+            rows = db.execute('SELECT * FROM pdf_command_entries ORDER BY ordinal').fetchall()
+            self.assertEqual(len(rows), 12)
+            rank = next(row for row in rows if row['kind'] == 'command' and row['name'] == 'RANK')
+            self.assertEqual((rank['page_number'], rank['end_page']), (1, 2))
+            self.assertIn('Input/Output: matrix → integer', rank['content'])
+            self.assertNotIn('Full Command and Function Reference', rank['content'])
+            menus = {row['name']: row for row in rows if row['kind'] == 'menu'}
+            self.assertIn('MTH MATRX NORM NXT', menus['RANK']['content'])
+            self.assertIn('MATRICES CREAT NXT NXT', menus['RANM']['content'])
+            self.assertEqual((menus['RANM']['page_number'], menus['RANM']['end_page']), (4, 5))
+            self.assertEqual(sum(row['name'] == 'NEXT' for row in rows), 2)
 
-    def test_extracted_pages_are_searchable_before_embedding(self):
+    def test_extracted_pages_keep_unindexed_text(self):
         with TemporaryDirectory() as temp:
             path = Path(temp) / 'manuals.sqlite'
             source = Path(temp) / 'guide.pdf'
@@ -152,9 +105,8 @@ class PdfKnowledgeBaseTests(unittest.TestCase):
             self.addCleanup(db.close)
             with patch.object(build_pdf, 'extract_pages', return_value=['The ZEBRA command description.']):
                 build_pdf.register_pdf(db, source)
-            result = build_pdf.search_manual(path, 'ZEBRA')
-            self.assertEqual(result['mode'], 'keyword')
-            self.assertIn('ZEBRA command', result['results'][0]['text'])
+            row = db.execute('SELECT pdf_text, text_indexed FROM pdf_pages').fetchone()
+            self.assertEqual(tuple(row), ('The ZEBRA command description.', 0))
 
     def test_only_verified_embedding_manifests_are_interchangeable(self):
         first, second = build_pdf.EQUIVALENT_EMBEDDING_DIGESTS

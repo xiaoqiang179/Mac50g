@@ -14,8 +14,8 @@ Markdown 章节是原文来源。数据库保存小节、原文行号、章节 S
 1024 维 Float32 小端序向量。源码归档和 DMG 使用同一份数据库。
 
 手册更新后，启动本机 Ollama 并用 Node.js 22.13 或更新版本重建数据库，再把数据库与原文
-改动一同提交。重建成功后会原子替换旧文件。助手优先查询项目内的逐页 PDF 库，找不到该库时
-查询随应用发布的章节摘要 SQLite。两库均可用时各取前三条。可用 `MAC50G_PDF_KNOWLEDGE_DB` 指定完整库路径。
+改动一同提交。重建成功后会原子替换旧文件。助手默认查询随应用发布的章节摘要库。
+项目内的逐页 PDF 库也可用时，两库各取前三条。可用 `MAC50G_PDF_KNOWLEDGE_DB` 指定逐页库路径。
 
 手册检索在 Agent 的 Node.js 进程中完成，无需 Python。优先使用内置 SQLite，旧版 Node 用随包的
 `sql.js` 读取数据库的内存副本。只读索引按文件版本缓存，替换数据库后会重新载入。Ollama 可用且模型
@@ -68,12 +68,19 @@ python3 tools/ai-assistant/knowledge-base/build-pdf.py reference/hp50g-users-gui
 明确查询命令名（如 `RANM`、`RANK`、`→LIST`）时优先召回完整条目。未生成向量的
 正文仍可通过关键词检索。
 
-```bash
-python3 tools/ai-assistant/knowledge-base/build-pdf.py --search='计算 5x5 随机矩阵的 rank' --operation
-```
-
 原 Q8_0 权重重导入 Ollama 后若 manifest 摘要发生变化，仅已逐字节验证输出一致的两个
-摘要视为兼容；其他模型摘要仍由数据库构建器严格校验。
+摘要视为兼容，其他模型摘要仍由数据库构建器严格校验。
+
+### 从命令行检索手册
+
+安装工具依赖后，在仓库根目录构建 Agent，再用 `search.mjs` 输出 JSON。默认与助手使用同一组库，
+`--db` 限定只查指定文件，`--operation` 提高操作步骤的排序权重。
+
+```bash
+pnpm --dir tools --filter @mac50g/agent... build
+node tools/ai-assistant/knowledge-base/search.mjs --search='计算 5x5 随机矩阵的 rank' --operation
+node tools/ai-assistant/knowledge-base/search.mjs --search='RPN' --db tools/ai-assistant/knowledge-base/hp50g.sqlite
+```
 
 ## 功能
 

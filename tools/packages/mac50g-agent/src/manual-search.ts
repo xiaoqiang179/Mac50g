@@ -159,6 +159,8 @@ function knowledgeBaseDirectory(skillsDirectory?: string): string {
   return fileURLToPath(new URL('../../../../ai-assistant/knowledge-base/', import.meta.url));
 }
 
+type ManualFiles = [string] | [string, string];
+
 export async function searchManual(
   query: string, skillsDirectory?: string, operation = false, signal?: AbortSignal,
 ): Promise<ManualSearchResult> {
@@ -167,8 +169,15 @@ export async function searchManual(
   const pdf = resolve(directory, 'local/manuals.sqlite');
   const summary = resolve(directory, 'hp50g.sqlite');
   const database = resolve(process.env.MAC50G_PDF_KNOWLEDGE_DB?.trim() || (existsSync(pdf) ? pdf : summary));
-  if (!existsSync(database)) throw new Error('找不到 HP 50g 手册知识库');
-  const paths = database !== summary && existsSync(summary) ? [summary, database] : [database];
+  const paths: ManualFiles = database !== summary && existsSync(summary) ? [summary, database] : [database];
+  return searchManualFiles(query, paths, operation, signal);
+}
+
+export async function searchManualFiles(
+  query: string, paths: ManualFiles, operation = false, signal?: AbortSignal,
+): Promise<ManualSearchResult> {
+  throwIfAborted(signal);
+  if (paths.some(path => !existsSync(path))) throw new Error('找不到 HP 50g 手册知识库');
   const indexes = await Promise.all(paths.map(path => manualIndex(path, signal)));
   const original = query.slice(0, 4000);
   const normalized = normalizeText(original);
