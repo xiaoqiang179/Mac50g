@@ -2,21 +2,21 @@
 
 核对日期　2026-12-21　｜　[项目计划](PROJECT_PLAN.md) 阶段 8A　｜　规划中
 
-**目标是覆盖 Emu48+ 列出的 12 款计算器。** 目前仅 HP 50g 有运行基线，计划新增 11 款。
+**只做 HP 48、49、50 系列的 6 款计算器。** 目前仅 HP 50g 有运行基线，计划新增 5 款。
 先用 HP 49g+ 与 50g 共用的 ROM 验证机型选择、切换和存档隔离，再用 HP 48gII 验证 64 行显示，
 随后接入经典 Saturn 机型。每款分别记录启动、日常使用和兼容验收的进度。
 
 ## 机型和版本
 
-[Emu48 标准版 SP68](https://hp.giesselink.com/emu48.htm) 列出 HP 38G、39G、40G、
-48SX、48GX、49G。[Emu48+ SP68](https://www.hpcalc.org/details/6523) 增加 HP 39g+、
-39gs、40gs、48gII、49g+、50g。随包手册第 14 节限定 48gII 为**硬件修订 1**。
-Plus 通过 Saturn 指令扩展支持这些机器，目标范围不含通用 ARM CPU 模拟。
+[Emu48 标准版 SP68](https://hp.giesselink.com/emu48.htm) 支持目标中的 48SX、48GX、49G。
+[Emu48+ SP68](https://www.hpcalc.org/details/6523) 通过 Saturn 指令扩展支持 48gII、
+49g+、50g。随包手册第 14 节限定 48gII 为**硬件修订 1**。完整上游清单见
+[迁移盘点](EMU48_MIGRATION_AUDIT.md#8-其他机型)。
 
-本地标准版 `emu48/e48sp68/` 的 `EMU48.H` 接受 `6AEGSX`。现有移植来自
+本地标准版源码在 `emu48/e48sp68/`。现有 Plus 移植来自
 `emu48/e48sp67plus/emu 48 plus source/`。已比对公开的 `e48sp68plus.zip`
 （2026-12-01，SHA-256 为 `2a4c744464ba403a3d385f9c26edff66f04f0841960545e16932745286c36d62`）。
-两版 Plus 的机型表和 KML 对应关系一致，均接受 **9 个 Model**，其中 `2/P/Q` 走
+两版 Plus 对下表的配置一致。计划支持 **5 个 Model**，其中 `2`、`Q` 走
 Saturnator 扩展。下表用 Plus 的 `FILES.C::NewDocument`、`ENGINE.C::SetT2Cycles`、
 `EMU48.H`、`KML.C` 和随包 `Emu48.htm` 第 1、14 节交叉核对。
 
@@ -28,21 +28,30 @@ Saturnator 扩展。下表用 Plus 的 `FILES.C::NewDocument`、`ENGINE.C::SetT2
 | 49G | `X` | 可省略 | 131×64 | 256 / 128 / 128 | 0xF | 123 | .e49 |
 | 48GX | `G` | 可省略 | 131×64 | 128 / 128 / 外卡 | 0xA | 123 | .e48 |
 | 48SX | `S` | 可省略 | 131×64 | 32 / 128 / 外卡 | 0x5 | 82 | .e48 |
-| 39G | `E` | 非 40 | 131×64 | 128 / 0 / 128 | 0xF | 123 | .e39 |
-| 40G | `E` | 40 | 131×64 | 128 / 0 / 128 | 0xF | 123 | .e39 |
-| 39g+、39gs | `P` | 39 | 131×64 | 128 / 0 / 128 | 0xF | 369 | .e39 |
-| 40gs | `P` | 40 | 131×64 | 128 / 0 / 128 | 0xF | 369 | .e39 |
-| 38G（32 KiB） | `A` | 可省略 | 131×64 | 32 / 0 / 0 | 0x0 | 123 | .e38 |
-| 38G（64 KiB） | `6` | 可省略 | 131×64 | 64 / 0 / 0 | 0x0 | 123 | .e38 |
 
 - Model 选择硬件，Class 区分衍生型号。`KML.C` 每次装载先把 Class 清零。
   `APPLE.C` 的 `BUSCC 0x2E` 只判断 Class 是否等于 50。49g+ 允许省略 Class。
-  39g+ 与 39gs 共用 `P/39`，产品名还需 ROM 或用户选择佐证。两款分别验收。
-- 38G 按内存容量分两行，39g+ 与 39gs 共用一行。手册中的 48S/SX、48G/GX 是面板名称，
-  分别按 `S`、`G` 处理，独立硬件支持以实测为准。
+- 手册中的 48S/SX、48G/GX 是面板名称，分别按 `S`、`G` 处理，按 48SX、48GX 验收。
 - 容量是新建会话分配的内存，卡状态是挂外卡前的值。可见端口、换页和写权限另查
   `MOPS.C`、`DISMEM.C` 与 `FILES.C::MapRom`。周期数是每 1/16384 秒的默认预算，
   例如 `Q` 的 369 对应每秒 6,045,696 周期。后缀仅用于 Emu48 文档筛选。
+
+## ROM 来源与验证
+
+2026-12-21 从 HP Calculator Archive 读取下列 4 个 ZIP，在内存中解压指定文件并核对
+CRC。表内大小和 SHA-256 前 12 位均指应用补丁前的镜像。导入和存档匹配使用完整摘要。
+
+| 计划验证的机型 | HPcalc 下载页 | ZIP 内文件 | 字节数 | SHA-256 前 12 位 |
+| --- | --- | --- | ---: | --- |
+| 48gII（修订 1）、49g+、50g | [模拟器版 2.15](https://www.hpcalc.org/details/6744) | `rom.49g` | 2,097,152 | `b01c13e24a69` |
+| 49G | [2.10 合集](https://www.hpcalc.org/details/8888) | `rom.49g` | 2,097,152 | `58c3de6b7fc7` |
+| 48GX | [修订版 R](https://www.hpcalc.org/details/4368) | `gxrom-r` | 524,288 | `de3a5a07b0f0` |
+| 48SX | [修订版 J](https://www.hpcalc.org/details/4371) | `sxrom-j` | 262,144 | `e5eb3af020e4` |
+
+2.15 与本地 `emu48/hp4950emurom/rom.49g` 逐字节一致。2.10 合集也含真机升级文件，
+测试选用表内的模拟器镜像。两个版本同名同大小，应分目录保存。三款共用 2.15 的机型
+还要靠 KML 或显式选择区分。下载和校验只证明样本可取得，各机型的启动、按键和状态恢复
+仍须分别验证。ROM 由用户导入，仓库和应用包均不收录。
 
 ## 第一个里程碑
 
@@ -51,16 +60,15 @@ Saturnator 扩展。下表用 Plus 的 `FILES.C::NewDocument`、`ENGINE.C::SetT2
 [内核复位](../Sources/Emu48LegacyCore/LegacyPlatformProbe.c) 固定使用 `Q/50`，
 [自动存档](../Sources/Mac50gHost/MachineStateStore.swift) 只按 ROM 摘要分文件。
 因此缺省 Class 的 `Q` 皮肤也会运行 50g，并有共用存档的风险。
-本地四份 KML 都是 `Q/50`，其中三份引用 `rom.49g`。现有 ROM 2.15 可作 49g+ 差分候选，
-不能由文件名推定 49G 或宣告新机型通过。
+本地四份 KML 都是 `Q/50`，其中三份引用 `rom.49g`。首批还需要匹配的 49g+ 键表和皮肤。
 
 下列工作依次落地，每项按可独立验证、回退的小改动提交。先保持默认 50g 路径可用，
 通过隔离和回滚测试后再开放第二款机器。
 
 1. **建立配置表和回归样本。** 在 `Emu48LegacyCore` 收拢 Model、Class、端口、时序、
    显示和设备能力，通过 [C ABI](../Sources/Emu48LegacyCore/include/Emu48LegacyCore.h)
-   提供只读查询。保留旧加载入口的 50g 默认值。先用表驱动测试覆盖全部行、缺省 Class、
-   未知 Model、错配和连续换机，保存现有 50g 启动与复位对照。沿用单实例 worker，
+   提供只读查询。保留旧加载入口的 50g 默认值和启动、复位对照。用表驱动测试覆盖六款机型、缺省 Class、
+   范围外 Model、错配和连续换机。范围外配置应在替换当前机器前明确拒绝。沿用单实例 worker，
    `HPEmuCore` 仅保留冻结测试用途。
 2. **统一导入。** 让 [EmulatorSession](../Sources/Mac50g/EmulatorSession.swift)
    的裸 ROM、KML、菜单和 CLI 共用加载流程。识别 packed 与 unpacked，校验尺寸和半字节，
@@ -88,9 +96,6 @@ Saturnator 扩展。下表用 Plus 的 `FILES.C::NewDocument`、`ENGINE.C::SetT2
 | 1 | 48gII 修订 1 | 沿用 Saturnator 和三段内存。引入 64 行显示与 246 周期预算，验证 `0x2B` 为真、`0x2C` 为假、无 SD 卡入口，区分内部端口分配和调试器可见区域。 |
 | 2 | 49G | 保留分页 ROM 和 49 系对象，切换到经典 Saturn 分派。验证 Flash 窗口、LCR 变化、无红外发射和扩展指令回退。 |
 | 3 | 48GX → 48SX | 先做 ROM 镜像、DA19、48 系对象及 GX 的 BS 外卡换页，再做 SX 的模块配置顺序、端口优先级、卡位反转和 RTC 偏移。分别用无卡、只读、插拔、换页及卡内容变化测试。 |
-| 4 | 39G → 40G | 复用分页 ROM 与 64 行显示，支持空 P1。以 `E` 的 IRI 位及红外发送差异验证 Class，关闭宿主栈操作。 |
-| 5 | 39g+、39gs → 40gs | 复用上一批内存布局和 48gII 的 Saturnator 路径。分别验证 `P/39` 两款机型与 `P/40`，核对内部临时对象分配和串口行为。 |
-| 6 | 38G | 复用镜像 ROM。对 `A` 和 `6` 分别验证 32/64 KiB 边界、无 P1/P2、零长度分块及越界访问，互换存档必须拒绝。 |
 
 **在 48gII 前打通显示和计时。** 从核心按帧发布尺寸、d0、像素和指示灯。
 只有 `Q` 的 `NewDocument` 初设 16 行 d0，按 `DISPLAY.C` 验证主区和菜单边界。
@@ -109,15 +114,15 @@ Saturnator 扩展。下表用 Plus 的 `FILES.C::NewDocument`、`ENGINE.C::SetT2
 
 | 能力 | 验收要求 | 参考文件 |
 | --- | --- | --- |
-| CPU 与存储 | `E/P/X/2/Q` 验证双 ROM 视图，`A/6/G/S` 验证镜像。分开测试 Flash 初始化、LED 窗口和写回。仅 `X/Q` 有上游可写 ROM 选项，Mac 只改工作副本。 | `MOPS.C`、`I28F160.C`、`FILES.C` |
-| 栈与对象 | `S/G` 用 `HPHP48-`，`X/2/Q` 用 `HPHP49-`，核对系统指针、对象尺寸、精确数粘贴和错误头。禁用 `6/A/E/P` 的宿主栈、对象导入导出及对象拖放，保留 ROM 内部所需操作。 | `RPL.C`、`STACK.C`、`EMU48.C`、`KML.C` |
-| 卡与文档 | `S/G` 的 Port 2 使用展开的半字节卡镜像，SX 最多可见前 128 KiB。用参考程序与 Mac50g 双向打开和保存四类 Emu48 文档，核对签名、版本、KML、机型、卡 CRC 和备份恢复。 | `FILES.C`、`TYPES.H`、`MOPS.C` |
-| 传输与调试 | 分机型验证串口、红外、打印和中断。仅 `E/40` 和 `X` 跳过 Redeye 发射，仍检查 LSRQ。验证断点、单步、各物理区域及 RPL 检视的可见范围。 | `SERIAL.C`、`REDEYE.C`、`DISMEM.C`、`DEBUGGER.C` |
+| CPU 与存储 | `X/2/Q` 验证双 ROM 视图，`G/S` 验证镜像。分开测试 Flash 初始化、LED 窗口和写回。仅 `X/Q` 有上游可写 ROM 选项，Mac 只改工作副本。 | `MOPS.C`、`I28F160.C`、`FILES.C` |
+| 栈与对象 | `S/G` 用 `HPHP48-`，`X/2/Q` 用 `HPHP49-`。核对系统指针、对象尺寸、精确数粘贴和错误头，逐款验收对象导入导出、剪贴板和拖放。 | `RPL.C`、`STACK.C`、`EMU48.C`、`KML.C` |
+| 卡与文档 | `S/G` 的 Port 2 使用展开的半字节卡镜像，SX 最多可见前 128 KiB。用参考程序与 Mac50g 双向打开和保存 `.e48`、`.e49` 文档，核对签名、版本、KML、机型、卡 CRC 和备份恢复。 | `FILES.C`、`TYPES.H`、`MOPS.C` |
+| 传输与调试 | 分机型验证串口、红外、打印和中断。49G 跳过 Redeye 发射，仍检查 LSRQ。验证断点、单步、各物理区域及 RPL 检视的可见范围。 | `SERIAL.C`、`REDEYE.C`、`DISMEM.C`、`DEBUGGER.C` |
 
 **SP68+ 相对 SP67+ 的增量单独验收。** 现有代码保留原来源记录，新增移植先建两版差分，
 再按模块更新[来源清单](THIRD_PARTY_SOURCE_MATRIX.md)和测试。
 
-- `FETCH.C`、`OPCODES.C` 增加 `2/P/Q` 的 `81B8`～`81BE`。按 `APPLE.C` 核对
+- 对 `2/Q` 验证 `FETCH.C`、`OPCODES.C` 增加的 `81B8`～`81BE`。按 `APPLE.C` 核对
   BUSCC `01/02`、`03/04/06`、`14`、`41/42`，覆盖下溢、重叠复制、自检重启、
   Flash 擦写与映射恢复。保留原 50g 回归，并记录有证据的版本差异。
 - `Q` 的 Port 3 按 `SDCARD.C`、`FAT16.C`、`FILES.C` 验证 `0x60`～`0x66`。
