@@ -9671,3 +9671,11 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - 对照 C 内核常量和机型表复算 48GX、50g 文件大小，解码两处十六进制示例并检查文档链接、
   锚点、表格、代码围栏及 `git diff --check`。使用已有 Debug 测试包运行 `CalculatorDocumentTests`，
   7 项全部通过。仅修改文档。
+
+## 2026-12-21 — 记录 0422 — 明确关键代码的注释要求
+
+- 设备时序和存档兼容要求有时难以从代码直接看出。为减少误改，在 `AGENTS.md` 和
+  `docs/PROJECT_CONVENTIONS.md` 第 2 节同步规定，关键位置必须用简短的中文注释
+  说明原因和约束。逻辑变化时同步更新或删除过时注释。
+- 核对两处条文、文档链接和 Markdown 格式，`git diff --check` 通过。本次仅修改文档，
+  后续在新增或修改关键逻辑时按此规约检查注释。
