@@ -156,3 +156,16 @@ test('数值声明后重复同一算式可以识别，括号结论不同则不�
   assert.equal(assessConsistency('读回栈顶为 **408**（12×34=408），原值保留。', { stack }).verified, true);
   assert.equal(assessConsistency('结果为 408（12×34=409）', { stack }).verified, false);
 });
+
+test("本轮数值声明必须全部一致，未能识别的后续结论不得沿用前一个值", () => {
+  const evidence = { stack: { text: "5" } };
+  for (const answer of ["结果为5，最终答案应为6。", "结果为5。\n6", "读回 5，另一个值 X+1", "2+3=6=5",
+    "Result is 5, the final value should be 8.", "结果为5，最终答案为6。", "最终结果为6，本次结果为5。"]) {
+    assert.equal(assessConsistency(answer, evidence).verified, false, answer);
+  }
+  assert.equal(assessConsistency("结果为5，最终答案为6。", evidence).mismatch, true);
+  assert.equal(assessConsistency("结果为5，最终答案为10/2。", evidence).verified, true);
+  assert.equal(assessConsistency("旧结果为6，答案为5。", evidence).verified, true);
+  assert.equal(assessConsistency("2+3 = 5\n结果为5。", evidence).verified, true);
+  assert.equal(assessConsistency("2+3 = 5。", evidence).verified, true);
+});

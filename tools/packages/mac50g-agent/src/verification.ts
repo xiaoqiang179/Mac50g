@@ -1,3 +1,5 @@
+import { canonicalExpression } from './limit-expression.js';
+
 // 这里只核对最终声明与读回值。计算是否实际执行由任务记录另行判定。
 export interface VerificationEvidence {
   displayText?: string;
@@ -24,19 +26,30 @@ export function primaryValue(evidence: VerificationEvidence): string | undefined
   return undefined;
 }
 
-// 声明优先于推导中间的等式。找不到声明时，只接受独立值或末行等式的右端。
-function finalClaim(answer: string): string {
+// 不以“最后一次匹配标签”替代最终声明。同一轮有多份声明时，每份都要能独立核对。
+function finalClaims(answer: string): string[] {
   const text = answer.trim().replace(/\*\*|[`$]/g, "");
   const marker = /(?:结果|答案|极限|公式|秩|栈顶值?|得数|结论)\s*(?:等于|是|为|[:：=≈])|(?:读回(?:栈顶(?:值)?(?:为|是)?)?|算出|等于)\s*[:：]?|\b(?:result|answer|limit|rank)\s*(?:is\b|[:=≈])/gi;
-  const claims = [...text.matchAll(marker)].filter(match =>
-    !/(?:原来|原|之前|上次|旧|previous|old)\s*(?:的)?$/i.test(text.slice(0, match.index)));
-  claims.reverse();
-  const last = claims.find(match => /(?:最终|本次|final)\s*$/i.test(text.slice(0, match.index))) ?? claims[0];
-  const value = last ? text.slice(last.index + last[0].length) : text.split("\n").at(-1)!.split(/[=≈]/).at(-1)!;
-  // 数值后有括号重述算式时，只在两个结果逐字相同的情况下去掉重述。
-  const repeated = /^([+−-]?[\d.]+)\s*[（(][\d .+×÷*\/−-]+[=＝]\s*\1[）)](?:[，。；,\s]|$)/.exec(value.trim());
-  if (repeated) return repeated[1];
-  return value.trim().split(/[，。；;\n]|,\s+/)[0].trim().replace(/[.]$/, "");
+  const labels = [...text.matchAll(marker)];
+  if (!labels.length) {
+    // 无标签的旧版答复只取独立末行的值或等式右端。
+    const parts = text.split("\n").at(-1)!.split(/[=≈]/);
+    if (parts.length > 2 || (parts.length === 2 && !canonicalExpression(parts[0].replaceAll('√', 'SQRT ')))) return [];
+    const last = parts.at(-1)!.trim().replace(/[.。]$/, "");
+    return last ? [last] : [];
+  }
+  const claims: string[] = [];
+  for (const [index, label] of labels.entries()) {
+    if (/(?:原来|原|之前|上次|旧|previous|old)\s*(?:的)?$/i.test(text.slice(labels[index - 1]?.index ?? 0, label.index))) continue;
+    const segment = text.slice(label.index + label[0].length, labels[index + 1]?.index).trim();
+    const [first, ...tail] = segment.split(/[，。；;\n]|,\s+/);
+    // 额外的数值或公式没有对应标签，无法确定它是解释还是另一个结论。
+    if (!first || tail.some(part => /\p{Number}|\b[A-Z]\b|[+×÷*/^−-]/u.test(part))) return [];
+    const value = first.trim().replace(/[.]$/, "");
+    const repeated = /^([+−-]?[\d.]+)\s*[（(][\d .+×÷*\/−-]+[=＝]\s*\1[）)]$/.exec(value);
+    claims.push(repeated?.[1] ?? value);
+  }
+  return claims;
 }
 
 // 以分子分母比较十进制、科学计数法和整数分数，避免浮点舍入把相邻大整数或极小值判成相等。
@@ -60,17 +73,23 @@ function scalar(input: string): [bigint, bigint] | undefined {
 export function assessConsistency(answer: string, evidence: VerificationEvidence): Consistency {
   const value = primaryValue(evidence);
   const readBack = !!(value || evidence.displayText?.trim());
-  const claim = finalClaim(answer);
-  if (!value || !claim) {
-    return { readBack, verified: false, mismatch: false, reason: "缺少可核对的最终声明或读回值" };
+  const claims = finalClaims(answer);
+  if (!value || !claims.length) {
+    return { readBack, verified: false, mismatch: false, reason: "无法确定完整的最终声明或读回值" };
   }
   const expected = scalar(value);
-  const actual = scalar(claim);
   const normalize = (s: string) => s.replaceAll("−", "-").replace(/\s+/g, " ").replace(/ ?([+*/^()=-]) ?/g, "$1");
-  const verified = expected && actual
-    ? expected[0] * actual[1] === expected[1] * actual[0]
-    : normalize(value) === normalize(claim);
-  const mismatch = !verified && !!expected && !!actual;
+  let verified = true;
+  let mismatch = false;
+  for (const claim of claims) {
+    const actual = scalar(claim);
+    if (expected && actual) {
+      if (expected[0] * actual[1] !== expected[1] * actual[0]) {
+        verified = false;
+        mismatch = true;
+      }
+    } else if (normalize(value) !== normalize(claim)) verified = false;
+  }
   const reason = verified ? "最终声明与读回一致"
     : mismatch ? `最终声明与读回不一致，读回值为 ${value}`
     : "无法确认最终声明与读回一致";

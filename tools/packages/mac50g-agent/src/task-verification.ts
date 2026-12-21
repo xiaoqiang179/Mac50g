@@ -3,6 +3,7 @@ import { parseDisplayHeader } from './calculator-state.js'
 import { requireReady } from './key-readback.js'
 import { canonicalExpression, parseLimit, type LimitRequest } from './limit-expression.js'
 import type { MCPToolHandle } from './mcp-client.js'
+import { missingActions } from './planning/request.js'
 import type { ToolCall } from './providers/provider.js'
 import { entryKeys } from './rpn-entry.js'
 import { checkLimitProposal, rpnInput } from './rpn-input.js'
@@ -18,16 +19,22 @@ export interface TaskVerdict extends Consistency {
 // 已在隔离 ROM 上核对的 CALC → LIMITS & SERIES → lim。也允许现场明确标为 lim 的软键。
 const menu = ['leftShift', 'four', 'down', 'enter', 'down', 'enter']
 
-// 仅对独立算式建立输入证据，不把矩阵维度、历史数字或复合任务的一部分当成题目。
-function arithmetic(intent: string): string | undefined {
+// 基础按键只证明一个独立算式。允许的附加约束都由纯 RPN 键序满足。
+// 无法完整消耗原文时只报告读回，不从复合任务中挑出恰好匹配键序的一段。
+function arithmetic(intent: string): { expression?: string } | undefined {
   if (/矩阵|matrix/i.test(intent)) return
-  intent = intent.replace(/(\d)\s*(乘以?|加上?|减去?|除以)\s*(?=\d)/g, (_, left, op) =>
-    left + ({ 乘: '*', 加: '+', 减: '-', 除: '/' } as Record<string, string>)[op[0]])
-  const roots = [...intent.matchAll(/(?:√\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*的平方根)/g)]
-  const binary = [...intent.matchAll(/(?<![\d.\-−])(\d+(?:\.\d+)?\s*[+×÷*/−-]\s*\d+(?:\.\d+)?)(?![\d.]|\s*[+×÷*/−-])/g)]
-  if (roots.length + binary.length !== 1) return
-  if (roots.length) return 'SQRT(' + (roots[0][1] ?? roots[0][2]) + ')'
-  return canonicalExpression(binary[0][1])
+  const text = intent.replace(/乘以?|加上?|减去?|除以/g, op =>
+    ({ 乘: '*', 加: '+', 减: '-', 除: '/' } as Record<string, string>)[op[0]])
+  if (!/\d/.test(text) || !/[√+×÷*/^−²³-]|平方根/.test(text)) return
+  const protection = /^(?:先?(?:别|不要|不)(?:打印|清空?栈)|(?=.*(?:保留|留着))(?:保留|原来|原有|的|栈|也|留着)+)$/
+  const clauses = text.split(/[，,。；;！!\n]/).map(s => s.trim()).filter(s => s && !protection.test(s))
+  if (clauses.length !== 1) return {}
+  const source = clauses[0]
+    .replace(/^(?:请|帮我)?(?:[在用](?:这台)?(?:计算器|机子)上?)?(?:重新)?(?:计算|算|求)?(?:一下|一遍|出)?\s*/, '')
+    .replace(/^(?:please\s+)?(?:calculate|compute|evaluate)\s+/i, '')
+    .replace(/^(\d+(?:\.\d+)?)\s*的正?平方根$/, '√$1')
+  if (!/^[\s\d.()√+×÷*/^−²³-]+$/.test(source)) return {}
+  return { expression: canonicalExpression(source.replaceAll('√', 'SQRT ')) }
 }
 
 async function checkOperands(
@@ -67,7 +74,8 @@ async function checkOperands(
 export function createTaskVerification(intent: string, mcp: MCPToolHandle, signal?: AbortSignal) {
   const limit = parseLimit(intent)
   const wantsLimit = /极限|\blim(?:it)?\b/i.test(intent)
-  const calculation = wantsLimit ? undefined : arithmetic(intent)
+  const request = wantsLimit ? undefined : arithmetic(intent)
+  const calculation = request?.expression
   const wantsSound = /蜂鸣|发声|鸣叫|播放声音|播放音|旋律|奏乐|\b(?:beep|play a sound|melody)\b/i.test(intent)
   const accepted: string[] = []
   let command = 0
@@ -148,17 +156,22 @@ export function createTaskVerification(intent: string, mcp: MCPToolHandle, signa
     if (expectedDepth !== undefined && evidence.environment?.host.stackDepth !== expectedDepth) {
       return stop('insufficient', '极限执行后的栈深无法确认。')
     }
-    const readOnly = !keys.length && !calculation &&
-      /^(?:请)?(?:只读|查看|读取|读出|显示)?(?:当前)?栈顶(?:值|数字|是多少)?[。？?]?$|^(?:read|show|inspect) (?:the )?(?:current )?(?:stack top|top of (?:the )?stack)[.?]?$/i.test(intent.trim())
-    if (!keys.length && (calculation || /重新算|重算|再[加减乘除]|\brecalculate\b/i.test(intent))) {
+    if (!keys.length && (request || /重新算|重算|再[加减乘除]|\brecalculate\b/i.test(intent))) {
       return stop('insufficient', '没有本轮执行证据。', observed + '没有本轮执行证据。')
     }
+    if ((request && !calculation) || (wantsLimit && missingActions(intent, []).length)) {
+      const reason = '未能核实原题的全部操作。'
+      return stop(claim.readBack ? 'readback' : 'insufficient', reason, observed + reason)
+    }
+    const readOnly = !keys.length && !calculation &&
+      /^(?:请)?(?:只读|查看|读取|读出|显示)?(?:当前)?栈顶(?:值|数字|是多少)?[。？?]?$|^(?:read|show|inspect) (?:the )?(?:current )?(?:stack top|top of (?:the )?stack)[.?]?$/i.test(intent.trim())
     if (calculation) {
       if (initialDepth !== undefined && evidence.environment?.host.stackDepth !== initialDepth + 1) {
         return stop('insufficient', '没有核实本轮新增的结果栈层。')
       }
-      const input = rpnInput(accepted.filter(k => k !== 'on'))
-      if (accepted.length !== keys.length || !input || input.length !== 1 || input[0] !== calculation) {
+      const input = rpnInput(accepted[0] === 'on' ? accepted.slice(1) : accepted)
+      if (accepted.length !== keys.length || accepted.some((key, i) => key !== keys[i]) ||
+          !input || input.length !== 1 || input[0] !== calculation) {
         return stop('insufficient', '实际输入与算式无法核对。', observed + '实际输入与算式无法核对。')
       }
     }
@@ -167,6 +180,7 @@ export function createTaskVerification(intent: string, mcp: MCPToolHandle, signa
     }
     if (claim.mismatch) return { ...claim, status: 'mismatch', answer: observed + '最终声明与读回值不符。' }
     const status = claim.verified ? 'verified' : claim.readBack ? 'readback' : 'insufficient'
+    if (!claim.verified && value) return stop(status, claim.reason, observed + claim.reason + '。')
     return { ...claim, status, answer }
   }
 

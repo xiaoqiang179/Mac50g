@@ -76,6 +76,56 @@ test('中文乘法必须在原栈顶上新增一层结果', async () => {
   assert.equal(task.assess('结果为 42', evidence, keys, 3).verified, false)
 })
 
+async function arithmeticRun(intent: string, batch: string[], text: string, answer = '结果为 ' + text) {
+  const { task, press, keys } = scenario(intent)
+  await press(...batch)
+  return task.assess(answer, { stack: { text } }, keys)
+}
+
+test('按键还原的整棵算式须与原题一致，不能只验末尾子式或改变括号', async () => {
+  const product = ['three', 'enter', 'four', 'multiply']
+  const full = ['two', 'enter', ...product, 'add']
+  const grouped = ['two', 'enter', 'three', 'add', 'four', 'multiply']
+  assert.equal((await arithmeticRun('计算 2+3*4', product, '12')).verified, false)
+  assert.equal((await arithmeticRun('计算 2+3*4', full, '14')).verified, true)
+  assert.equal((await arithmeticRun('计算 (2+3)×4', full, '14')).verified, false)
+  assert.equal((await arithmeticRun('计算 (2+3)×4', grouped, '20')).verified, true)
+  assert.equal((await arithmeticRun('计算 2 加 3 乘以 4', full, '14')).verified, true)
+  assert.equal((await arithmeticRun('计算 2+3*', grouped.slice(0, 4), '5')).verified, false)
+})
+
+test('单独算式的证据不能覆盖输出、额外动作或未核实的约束', async () => {
+  const sum = ['two', 'enter', 'three', 'add']
+  for (const intent of ['计算 2+3 并打印结果', '计算 2+3，然后保存到 A', '精确计算 2+3', '计算 2+3，求平方']) {
+    const result = await arithmeticRun(intent, sum, '5', '结果为5，已打印。')
+    assert.equal(result.status, 'readback', intent)
+    assert.equal(result.verified, false)
+    assert.match(result.answer, /读回 5/)
+    assert.doesNotMatch(result.answer, /已打印/)
+  }
+  assert.equal((await arithmeticRun('计算 2+3，先别打印。', sum, '5')).verified, true)
+  assert.equal((await arithmeticRun('用机子算 15×4，先别打印。', ['one', 'five', 'enter', 'four', 'multiply'], '60')).verified, true)
+  assert.equal((await arithmeticRun('计算 2+3', ['two', 'on', ...sum.slice(1)], '5')).verified, false)
+})
+
+test('极限命令与对象均已核对，也不能把其他未执行的请求标为已验证', async () => {
+  const { task, press, keys, stack, mcp } = scenario(intent + '，并打印结果')
+  await press('soft2')
+  stack.splice(0, 2, 'COS(3)')
+  const result = task.assess('结果为 COS(3)，已打印。', await readBack(mcp, 0), keys)
+  assert.equal(result.status, 'readback')
+  assert.equal(result.verified, false)
+  assert.doesNotMatch(result.answer, /已打印/)
+})
+
+test('基础按键也不会展示与读回有冲突或无法确认的结论', async () => {
+  const sum = ['two', 'enter', 'three', 'add']
+  const result = await arithmeticRun('计算 2+3', sum, '5', '结果为5，最终答案应为6。')
+  assert.equal(result.verified, false)
+  assert.match(result.answer, /读回 5/)
+  assert.doesNotMatch(result.answer, /6/)
+})
+
 test('蜂鸣器只报告收到的命令，旧栈和模型自述都不能证明听到了声音', async () => {
   const { task, press, keys } = scenario('请用蜂鸣器发声')
   const claim = '已听到 440 Hz 的声音'
