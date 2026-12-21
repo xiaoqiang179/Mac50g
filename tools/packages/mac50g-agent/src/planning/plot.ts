@@ -1,10 +1,11 @@
+import { plotWindows } from './catalog.js';
 import { numberKeys } from '../number-entry.js';
 import { check, mainScreen, type Calculator, type Display } from './observe.js';
 
-// 两个经隔离 ROM 实测的绘图区间。只有原文明确给出全部边界时才允许选择。
+// 两个经隔离 ROM 实测的绘图区间。显式边界和已委托的默认值共用同一份核实记录。
 const plots = {
-  'X^2': { bounds: [-2, 2, -1, 5], keys: ['variable', 'power', 'two'], evaluate: (x: number) => x * x },
-  'SIN(X)': { bounds: [-3.2, 3.2, -1.5, 1.5], keys: ['sine', 'variable'], evaluate: Math.sin },
+  'X^2': { bounds: plotWindows['X^2'], keys: ['variable', 'power', 'two'], evaluate: (x: number) => x * x },
+  'SIN(X)': { bounds: plotWindows['SIN(X)'], keys: ['sine', 'variable'], evaluate: Math.sin },
 };
 export type Curve = keyof typeof plots;
 

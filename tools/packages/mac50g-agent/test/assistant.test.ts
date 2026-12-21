@@ -143,7 +143,7 @@ test('首轮只提供意图结构，动作措辞不能让手册分支获得设�
   assert.deepEqual(requests[0].tools.map(tool => tool.name), ['interpret_request']);
   const schema = requests[0].tools[0].inputSchema;
   assert.equal(schema?.type, 'object');
-  assert.deepEqual(Object.keys(schema?.properties ?? {}).sort(), ['constraints', 'entities', 'goals', 'route']);
+  assert.deepEqual(Object.keys(schema?.properties ?? {}).sort(), ['constraints', 'delegations', 'entities', 'goals', 'questions', 'route']);
   assert.deepEqual(requests[1].tools, []);
   assert.equal(result.answer, '说明。');
   assert.deepEqual(result.keys, []);
