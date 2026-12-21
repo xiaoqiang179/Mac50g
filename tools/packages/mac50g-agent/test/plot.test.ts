@@ -1,8 +1,9 @@
+import { readInterpretation } from '../src/planning/intent.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { inflateSync } from 'node:zlib';
-import { matchesCurve, requestedCurve } from '../src/planning/plot.js';
+import { matchesCurve } from '../src/planning/plot.js';
 import { planSchema } from '../src/planning/request.js';
 
 function lcd(id: string) {
@@ -27,13 +28,37 @@ test('完整 LCD 对应指定窗口和曲线，拒绝空图、错图、额外线
   assert.ok(!matchesCurve('SIN(X)', sine));
 });
 
+const bounds = { xMin: '-3.2', xMax: '3.2', yMin: '-1.5', yMax: '1.5' };
+const step = { action: 'plot', expression: 'SIN(X)', ...bounds };
+const goal = '请画正弦曲线，横轴 −3.2 到 3.2，纵轴 −1.5 到 1.5，用弧度，停在图上。';
+
+function proposal(source: string, values = { expression: '正弦曲线', ...bounds }) {
+  return readInterpretation({ kind: 'tool_calls', calls: [{
+    id: 'intent', name: 'interpret_request', arguments: {
+      route: 'calculator', goals: [{ source, goal: '展示函数曲线', terms: ['plot'], dependsOn: [] }],
+      constraints: [],
+      entities: Object.entries(values).map(([role, value]) => ({ role, source: value.replace('-', '−') })),
+    },
+  }] }, source);
+}
+
+test('模型按角色提取坐标范围，换动词、轴序、标点均与同一提案相符', () => {
+  for (const source of [goal, goal.replace('请画', '请绘制'),
+    '我想看看正弦曲线，纵坐标 [−1.5,1.5]，横坐标 [−3.2,3.2]。']) {
+    const facts = proposal(source);
+    assert.ok(facts);
+    const plan = planSchema(source, facts);
+    assert.ok(plan.candidates.some(c => c.id === 'plot'));
+    assert.deepEqual(plan.parse({ steps: [step] }), [step]);
+  }
+});
+
 test('绘图提案不从手册或模型引入函数和边界，拒绝歧义或否定', () => {
-  const goal = '请画正弦曲线，横轴 −3.2 到 3.2，纵轴 −1.5 到 1.5，用弧度，停在图上。';
-  const plan = { steps: [{ action: 'plot', expression: 'SIN(X)' }] };
-  assert.deepEqual(planSchema(goal).parse(plan), plan.steps);
-  assert.throws(() => planSchema(goal).parse({ steps: [{ action: 'plot', expression: 'X^2' }] }));
-  for (const invalid of ['不要' + goal, '画正弦曲线', goal.replace('3.2', '3.3'), goal + '再打印。']) {
-    assert.equal(requestedCurve(invalid), undefined);
-    assert.throws(() => planSchema(invalid).parse(plan));
+  const plan = planSchema(goal, proposal(goal));
+  for (const change of [{ expression: 'X^2' }, { xMin: '3.2' }, { yMax: undefined }]) {
+    assert.throws(() => plan.parse({ steps: [{ ...step, ...change }] }));
+  }
+  for (const invalid of ['不要' + goal, '画正弦曲线', goal.replace('3.2', '3.3'), goal + '再打印。', goal + '上限 8']) {
+    assert.throws(() => planSchema(invalid, proposal(invalid)).parse({ steps: [step] }));
   }
 });

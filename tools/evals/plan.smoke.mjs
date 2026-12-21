@@ -34,6 +34,16 @@ async function demonstrate(t, id, steps, verify, intent = row('cases.jsonl', id)
             Object.assign(proposal.calls[0].arguments.goals[0], {
               goal: '按指定坐标范围画函数曲线', terms: ['绘图', 'PLOT'],
             })
+            const quotes = id === 'stats-02'
+              ? ['X²', '−2', '2', '−1', '5'] : ['正弦曲线', '−3.2', '3.2', '−1.5', '1.5']
+            proposal.calls[0].arguments.entities = ['expression', 'xMin', 'xMax', 'yMin', 'yMax']
+              .map((role, index) => ({ role, source: quotes[index] }))
+          }
+          if (steps[0].action === 'integral') {
+            proposal.calls[0].arguments.entities = [
+              { role: 'expression', source: 'X^2' }, { role: 'lower', source: '0' },
+              { role: 'upper', source: '2', occurrence: 2 },
+            ]
           }
           return proposal
         }
@@ -626,7 +636,10 @@ test('普通打印计划从关机状态唤醒一次，只打印栈顶且原栈�
 
 for (const [id, expression] of [['stats-02', 'X^2'], ['stats-09', 'SIN(X)']]) {
   test('从空函数表开始核对两轴及实际 LCD 曲线 ' + expression, async t => {
-    await demonstrate(t, id, [{ action: 'plot', expression }], async ({ client, result }) => {
+    const bounds = id === 'stats-02'
+      ? { xMin: '-2', xMax: '2', yMin: '-1', yMax: '5' }
+      : { xMin: '-3.2', xMax: '3.2', yMin: '-1.5', yMax: '1.5' }
+    await demonstrate(t, id, [{ action: 'plot', expression, ...bounds }], async ({ client, result }) => {
       const { pixelsBase64, text } = await client.callTool('read_display', {})
       assert.match(text, /TRACE/)
       assert.equal(result.verified, true, result.answer)
@@ -641,3 +654,14 @@ for (const [id, expression] of [['stats-02', 'X^2'], ['stats-09', 'SIN(X)']]) {
     })
   })
 }
+
+test('模型按命名上下限填槽，核对原式、栈和定积分结果', async t => {
+  const steps = [{ action: 'integral', expression: 'X^2', lower: '0', upper: '2' }]
+  await demonstrate(t, 'calc-08', steps, async ({ client, result }) => {
+    const top = await client.callTool('read_stack', { level: 1 })
+    assert.equal(result.verified, true, result.answer)
+    assert.equal(decodeStackNibbles(top.nibblesBase64).formula, '8/3')
+    assert.equal((await client.callTool('read_stack', { level: 2 })).text, '73')
+    assert.deepEqual(result.keys, row('paths.jsonl', 'calc-08').turns[0].segments.flat())
+  }, '计算定积分，函数 X^2，下限 0，上限 2')
+})

@@ -1,3 +1,4 @@
+import { locate } from './grounding.js';
 import { z } from 'zod';
 import type { LLMResponse, MCPToolInfo } from '../providers/provider.js';
 import { catalog, queryCatalog } from './catalog.js';
@@ -29,6 +30,8 @@ export const interpretationPrompt = [
   '询问原理或用法选 manual。只有用户明确要求实际操作或观察设备才选 calculator。意图或必要信息含糊时选 clarify。',
   '按语义将每个要求的结果或动作分别列为开放目标，包括依赖上一步的后续动作。不要把输入参数、环境和禁止事项列作动作。',
   '原文摘录要完整覆盖本轮，不能漏掉后半句。提取实体及其角色，单独保留所有限制。不得增加用户未要求的操作或补造缺失值。',
+  '原文中的表达式用 expression，积分上下限用 lower 和 upper，极限点用 point，坐标边界用 xMin、xMax、yMin、yMax。',
+  '按角色分别摘录完整表达式和每个带符号的数，不改写原文。矩阵尺寸和对象引用保留原文。未列出的角色可自行命名。',
   '检索词可参考本机技能和命令，也可使用目录以外的术语。此处不规划按键，不给答案。',
   ...catalog.map(c => `${c.id}：${c.input} → ${c.output}`),
 ].join('\n');
@@ -38,15 +41,6 @@ export type Understanding = Omit<z.infer<typeof proposal>, 'entities'> & {
   original: string;
   entities: Array<z.infer<typeof proposal>['entities'][number] & { start: number }>;
 };
-
-function anchor(original: string, source: string, occurrence = 1) {
-  let start = -1;
-  for (let i = 0; i < occurrence; i++) {
-    start = original.indexOf(source, start + 1);
-    if (start < 0) break;
-  }
-  return start;
-}
 
 // 只校验模型交回的证据。未覆盖的文字、越界引用或来自历史的参数不能默默降级成另一条可执行请求。
 export function readInterpretation(response: LLMResponse, original: string): Understanding | undefined {
@@ -64,7 +58,7 @@ export function readInterpretation(response: LLMResponse, original: string): Und
     cursor = start + source.length;
   }
   if (original.slice(cursor).replace(/[\s，,。；;！!]/g, '') || constraints.some(s => !original.includes(s))) return;
-  const anchored = entities.map(e => ({ ...e, start: anchor(original, e.source, e.occurrence) }));
+  const anchored = entities.map(e => ({ ...e, start: locate(original, e.source, e.occurrence) }));
   if (anchored.some(e => e.start < 0)) return;
   return { ...result.data, original, entities: anchored };
 }

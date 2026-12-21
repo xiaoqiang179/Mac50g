@@ -8,17 +8,8 @@ const plots = {
 };
 export type Curve = keyof typeof plots;
 
-export function requestedCurve(original: string): Curve | undefined {
-  const text = original.replaceAll('−', '-').replace(/[\s，,。]/g, '').toUpperCase();
-  const parts = text.split(/横轴|纵轴/);
-  if (parts.length !== 3 || text.indexOf('横轴') < 0 || text.indexOf('纵轴') < text.indexOf('横轴')) return;
-  const goal = /^(?:请)?(?:用绘图功能)?画(?:出)?(?:Y=)?(X²|X\^2|正弦曲线|SIN\(X\))$/.exec(parts[0]);
-  if (!goal) return;
-  const curve = goal[1].startsWith('X') ? 'X^2' : 'SIN(X)';
-  const x = parts[1].replace(/^从/, '').split('到');
-  const y = parts[2].replace(/^从/, '').replace(/(?:用弧度)?(?:[停留]在图上)?$/, '').split('到');
-  const values = [...x, ...y];
-  if (x.length === 2 && y.length === 2 && plots[curve].bounds.every((n, i) => String(n) === values[i])) return curve;
+export function supportsPlot(curve: Curve, bounds: string[]) {
+  return bounds.length === 4 && plots[curve].bounds.every((n, i) => String(n) === bounds[i].replaceAll('−', '-'));
 }
 
 export async function drawCurve(calc: Calculator, display: Display, curve: Curve) {

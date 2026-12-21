@@ -1,7 +1,8 @@
 import { z } from 'zod';
-import { mayGenerate, printCommand, printScope } from '../operation-scope.js';
+import { mayGenerate, negative, printCommand, printScope, readOnly, splitPrint } from '../operation-scope.js';
 import { canonicalExpression, parseLimit } from '../limit-expression.js';
-import { requestedCurve } from './plot.js';
+import { grounded } from './grounding.js';
+import { supportsPlot } from './plot.js';
 import { catalog, queryCatalog, type Action } from './catalog.js';
 import { retrieve, type Understanding } from './intent.js';
 
@@ -19,7 +20,10 @@ const definitions = {
   DET: z.strictObject({ action: z.literal('DET'), source }),
   PR1: z.strictObject({ action: z.literal('PR1'), source }),
   tvm: z.strictObject({ action: z.literal('tvm'), value: numeric }),
-  plot: z.strictObject({ action: z.literal('plot'), expression: z.enum(['X^2', 'SIN(X)']) }),
+  plot: z.strictObject({
+    action: z.literal('plot'), expression: z.enum(['X^2', 'SIN(X)']),
+    xMin: numeric, xMax: numeric, yMin: numeric, yMax: numeric,
+  }).describe('必须给出原文中两轴的全部边界，不能自行选取窗口'),
   window: z.strictObject({ action: z.literal('window'), value: numeric }),
   explore: z.strictObject({ action: z.literal('explore'), query: z.string().trim().min(1).max(128) })
     .describe('L3 最后一步，用原题片段查手册并重读现场，依据返回值规划下一步'),
@@ -62,7 +66,7 @@ export function matrixRows(value: string): string[][] {
   return rows;
 }
 
-function checkSource(text: string, step: Step) {
+function checkSource(text: string, step: Step, facts?: Understanding) {
   switch (step.action) {
     case 'mode': {
       const target = one(text, /(?:切换?|改|设置?|调|switch|set)\s*(?:到|为|成|至|to)?\s*(RPN|ALG|逆波兰|代数模式)/gi)?.[1];
@@ -81,13 +85,17 @@ function checkSource(text: string, step: Step) {
         original.variable === step.variable && original.point === step.point;
     }
     case 'integral': {
-      const bounds = one(text, /X(?:²|\^2)\s*从\s*(\d+)\s*到\s*(\d+)\s*的?定积分/gi);
-      return bounds && bounds[1] === step.lower && bounds[2] === step.upper;
+      const { action, ...slots } = step;
+      return !readOnly.test(text) && !negative.test(text) && grounded(facts, slots);
     }
     case 'tvm':
       return one(text, /(?:现值|\bPV)\s*(?:改|设|填|输入|=)\s*[成为至]?\s*([+−-]?\d+(?:\.\d+)?)(?![.\d,万亿])/gi)?.[1] === step.value;
-    case 'plot':
-      return requestedCurve(text) === step.expression;
+    case 'plot': {
+      const { action, ...slots } = step;
+      return facts?.goals.length === 1 && !readOnly.test(text) && !negative.test(text) &&
+        !splitPrint(text) && !printScope(text) && grounded(facts, slots) &&
+        supportsPlot(step.expression, [step.xMin, step.xMax, step.yMin, step.yMax]);
+    }
     case 'window':
       return one(text, /(?:横轴|水平|H-View)\s*(?:右端点?|上限|最大值)\s*(?:改|设|=)[成为至]?\s*([+−-]?\d+(?:\.\d+)?)(?![.\d])/gi)?.[1] === step.value;
     case 'explore':
@@ -113,7 +121,7 @@ export function planSchema(original: string, facts?: Understanding) {
     if (steps.some(s => s.action === 'plot') && steps.length !== 1) throw new Error('绘图只能单独执行');
     const seen = new Set<string>();
     for (const step of steps) {
-      if (!checkSource(original, step)) {
+      if (!checkSource(original, step, facts)) {
         throw new Error(`${step.action} 缺少明确参数或与原题不符，请澄清，不可从手册示例补值`);
       }
       if (seen.has(step.action)) throw new Error('不重复执行同一个步骤');
