@@ -33,6 +33,11 @@ Copyright 2019 Carl Reinke，并以 GPL 第 2 版或任何后续版本发布。O
 
 HP 48GX 的经典 Saturn 内存映射、计时、显示和普通栈读取依据 Emu48 Plus SP67
 的 `FILES.C`、`ENGINE.C`、`MOPS.C`、`TIMER.C`、`DISPLAY.C` 和 `RPL.C` 适配。
+49 个键的位置及矩阵接点逐项核对了 Eric Rechlin 的
+[Real Calcs 3.0](https://www.hpcalc.org/details/3684) 与
+[x48 的 buttons_gx](https://github.com/czodroid/x48/blob/main/src/x48_x11.c#L455-L577)
+（Copyright © 1994 Eddie C. Dost，GPL 第 2 版或任何后续版本）。
+原生键盘由 AppKit 绘制。未内嵌 x48 界面代码、Real Calcs 位图、KML、KMI 或固件。
 
 默认键盘的 `KeyLegends.svg` 使用以下字体排版，应用只嵌入键帽图例的 SVG 轮廓，
 不分发字体文件。

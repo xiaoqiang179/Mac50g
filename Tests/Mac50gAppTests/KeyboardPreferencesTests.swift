@@ -1,4 +1,5 @@
 import AppKit
+import Emu48LegacyCore
 import Mac50gL10n
 import Mac50gHost
 import Testing
@@ -6,6 +7,76 @@ import Testing
 
 @Suite(.serialized) @MainActor
 struct KeyboardPreferencesTests {
+    @Test func gxKeepsPreferencesMenuAndDisablesOnlyUnsupportedDevices() throws {
+        let app = NSApplication.shared
+        let original = app.mainMenu
+        let windows = app.windowsMenu
+        let delegate = AppDelegate()
+        let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false, model: HPEmu48LegacyModel48GX)
+        let calculator = CalculatorWindowController(session: session, restoreLayout: false)
+        defer {
+            calculator.close()
+            NotificationCenter.default.removeObserver(delegate)
+            app.mainMenu = original
+            app.windowsMenu = windows
+        }
+        delegate.bindCalculator(calculator)
+        delegate.configureMenus()
+        let items = try #require(app.mainMenu).items.compactMap(\.submenu).flatMap(\.items)
+        let settings = try #require(items.first { $0.action == NSSelectorFromString("showPreferences:") })
+        #expect(settings.target === delegate)
+        #expect(settings.keyEquivalent == ",")
+        #expect(settings.keyEquivalentModifierMask == .command)
+        #expect(delegate.validateMenuItem(settings))
+        for selector in ["newSDCard:", "insertSDCard:", "ejectSDCard:"] {
+            let item = try #require(items.first { $0.action == NSSelectorFromString(selector) })
+            #expect(!delegate.validateMenuItem(item))
+        }
+    }
+
+    @Test func changingKeyboardAvailabilityPreservesGeneralAndAudioAndCancelsRecording() throws {
+        _ = NSApplication.shared
+        var writes = 0
+        let keyboard = KeyboardPreferencesViewController(
+            readConfiguration: { .defaults(mode: .custom) }, writeConfiguration: { _ in writes += 1 },
+            reservedReason: { _ in nil }, cancelCalculatorInput: {},
+            activeInterfaceDescription: { "HP 50g" })
+        let settings = PreferencesWindowController(keyboardViewController: keyboard)
+        let window = try #require(settings.window)
+        defer { window.close() }
+        let general = try #require(window.contentViewController)
+        let toolbar = try #require(window.toolbar)
+        let audioTab = try #require(toolbar.items.first { $0.itemIdentifier.rawValue == "Audio" })
+        let keyTab = try #require(toolbar.items.first { $0.itemIdentifier.rawValue == "Keyboard" })
+        let keyboardAction = try #require(keyTab.action)
+        settings.keyboardEditingEnabled = false
+        toolbar.validateVisibleItems()
+        #expect(!keyTab.isEnabled)
+        #expect(keyTab.toolTip == L10n.settings("keyboard.unavailable"))
+        #expect(window.contentViewController === general)
+        let audioAction = try #require(audioTab.action)
+        #expect(NSApp.sendAction(audioAction, to: audioTab.target, from: audioTab))
+        let audio = try #require(window.contentViewController)
+        #expect(audio is AudioPreferencesViewController)
+        _ = NSApp.sendAction(keyboardAction, to: keyTab.target, from: keyTab)
+        #expect(window.contentViewController === audio)
+        settings.keyboardEditingEnabled = true
+        #expect(window.contentViewController === audio)
+        #expect(keyTab.isEnabled && keyTab.toolTip == nil)
+        #expect(NSApp.sendAction(keyboardAction, to: keyTab.target, from: keyTab))
+        #expect(window.contentViewController === keyboard)
+        try button("shortcut.add", in: descendants(keyboard.view)).performClick(nil)
+        try sendKey(98, window: window)
+        settings.keyboardEditingEnabled = false
+        #expect(window.contentViewController === general)
+        #expect(toolbar.selectedItemIdentifier?.rawValue == "General")
+        #expect(!window.styleMask.contains(.resizable))
+        #expect(writes == 0)
+        settings.keyboardEditingEnabled = true
+        #expect(NSApp.sendAction(keyboardAction, to: keyTab.target, from: keyTab))
+        #expect(try button("shortcut.add", in: descendants(keyboard.view)).isEnabled)
+    }
+
     @Test func editTransactionPreservesIdentityAndRemovalHasNoFallback() throws {
         _ = NSApplication.shared
         var config = KeyboardShortcutConfiguration.defaults(mode: .custom)

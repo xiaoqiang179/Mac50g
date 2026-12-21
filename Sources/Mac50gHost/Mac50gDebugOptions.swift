@@ -1,8 +1,12 @@
+import Emu48LegacyCore
 import Foundation
 
 public struct Mac50gDebugOptions: Equatable, Sendable {
     public static let maximumDelayMilliseconds: UInt64 = 60_000
 
+    public let model: HPEmu48LegacyModel
+    let isolatedROMPath: String?
+    let postKeyDelayMilliseconds: [Int: UInt64]
     public let keyNames: [String]
     public let hostKeyboardScriptPath: String?
     public let dumpPaths: [String]
@@ -16,7 +20,8 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
     public let exitAfterCommands: Bool
 
     public var isEnabled: Bool {
-        !keyNames.isEmpty ||
+        isolatedROMPath != nil ||
+            !keyNames.isEmpty ||
             hostKeyboardScriptPath != nil ||
             !dumpPaths.isEmpty ||
             !printerDumpPaths.isEmpty ||
@@ -27,12 +32,18 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
     }
 
     public static func parse(arguments: [String]) throws -> Self {
+        // 只有独立调试模式接管整条命令。常规启动仍由 AppDelegate 处理 --rom 等参数。
+        let isolated = arguments.contains("--debug-model")
+        var model = HPEmu48LegacyModel50g
+        var isolatedROMPath: String?
+        var postKeyDelayMilliseconds = [Int: UInt64]()
+        var seen = Set<String>()
         var keyNames: [String] = []
         var hostKeyboardScriptPath: String?
         var dumpPaths: [String] = []
         var printerDumpPaths: [String] = []
         var startupDelayMilliseconds: UInt64 = 1_000
-        var settleDelayMilliseconds: UInt64 = 250
+        var settleDelayMilliseconds: UInt64 = isolated ? 500 : 250
         var timeoutMilliseconds: UInt64 = 15_000
         var resetMemory = false
         var usePersistedState = false
@@ -41,8 +52,35 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
         var index = 0
 
         while index < arguments.count {
-            switch arguments[index] {
-            case "--debug-host-keyboard":
+            let option = arguments[index]
+            if isolated, option != "--debug-key", option != "--debug-dump-lcd",
+               option != "--debug-wait-ms" || keyNames.isEmpty,
+               !seen.insert(option).inserted {
+                throw Mac50gDebugOptionsError.duplicateOption(option)
+            }
+            switch option {
+            case "--model" where !isolated:
+                guard seen.insert(option).inserted else {
+                    throw Mac50gDebugOptionsError.duplicateOption(option)
+                }
+                let name = try value(after: index, in: arguments)
+                switch name.lowercased() {
+                case "48gx": model = HPEmu48LegacyModel48GX
+                case "50g": model = HPEmu48LegacyModel50g
+                default: throw Mac50gDebugOptionsError.unsupportedModel(name)
+                }
+                index += 2
+            case "--debug-model":
+                let name = try value(after: index, in: arguments)
+                guard name.lowercased() == "48gx" else {
+                    throw Mac50gDebugOptionsError.unsupportedModel(name)
+                }
+                model = HPEmu48LegacyModel48GX
+                index += 2
+            case "--rom" where isolated:
+                isolatedROMPath = try value(after: index, in: arguments)
+                index += 2
+            case "--debug-host-keyboard" where !isolated:
                 hostKeyboardScriptPath = try value(after: index, in: arguments)
                 index += 2
             case "--debug-key":
@@ -52,12 +90,21 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
             case "--debug-dump-lcd":
                 dumpPaths.append(try value(after: index, in: arguments))
                 index += 2
-            case "--debug-dump-printer":
+            case "--debug-dump-printer" where !isolated:
                 printerDumpPaths.append(try value(after: index, in: arguments))
                 index += 2
             case "--debug-wait-ms":
                 let value = try value(after: index, in: arguments)
-                startupDelayMilliseconds = try delay(value, option: arguments[index])
+                let milliseconds = try delay(value, option: option)
+                if isolated, let key = keyNames.indices.last {
+                    // 独立模式允许为每个键指定一次释放后的等待，如确认冷启动提示。
+                    guard postKeyDelayMilliseconds[key] == nil else {
+                        throw Mac50gDebugOptionsError.duplicateOption(option)
+                    }
+                    postKeyDelayMilliseconds[key] = milliseconds
+                } else {
+                    startupDelayMilliseconds = milliseconds
+                }
                 index += 2
             case "--debug-settle-ms":
                 let value = try value(after: index, in: arguments)
@@ -67,26 +114,42 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
                 let value = try value(after: index, in: arguments)
                 timeoutMilliseconds = try delay(value, option: arguments[index])
                 index += 2
-            case "--debug-reset-memory":
+            case "--debug-reset-memory" where !isolated:
                 resetMemory = true
                 index += 1
-            case "--debug-use-state":
+            case "--debug-use-state" where !isolated:
                 usePersistedState = true
                 index += 1
-            case "--debug-clear-printer":
+            case "--debug-clear-printer" where !isolated:
                 clearPrinter = true
                 index += 1
             case "--debug-exit":
                 exitAfterCommands = true
                 index += 1
-            case let option where option.hasPrefix("--debug-"):
+            case let option where isolated || option.hasPrefix("--debug-"):
                 throw Mac50gDebugOptionsError.unknownOption(option)
             default:
                 index += 1
             }
         }
 
+        if isolated && (isolatedROMPath ?? "").isEmpty {
+            throw Mac50gDebugOptionsError.missingValue("--rom")
+        }
+        if !isolated && model == HPEmu48LegacyModel48GX {
+            if let flag = arguments.first(where: { $0.hasPrefix("--debug-") }) {
+                throw Mac50gDebugOptionsError.incompatibleGXOption(flag)
+            }
+            for flag in ["--rom", "--kml"] {
+                let matches = arguments.indices.filter { arguments[$0] == flag }
+                if matches.count > 1 { throw Mac50gDebugOptionsError.duplicateOption(flag) }
+                if let index = matches.first { _ = try value(after: index, in: arguments) }
+            }
+        }
         return Self(
+            model: model,
+            isolatedROMPath: isolatedROMPath,
+            postKeyDelayMilliseconds: postKeyDelayMilliseconds,
             keyNames: keyNames,
             hostKeyboardScriptPath: hostKeyboardScriptPath,
             dumpPaths: dumpPaths,
@@ -126,6 +189,10 @@ public enum Mac50gDebugOptionsError: LocalizedError, Equatable {
     case missingValue(String)
     case invalidDelay(String, String)
     case unknownOption(String)
+    case duplicateOption(String)
+    case unsupportedModel(String)
+    case incompatibleGXOption(String)
+    case invalidKey(String)
 
     public var errorDescription: String? {
         switch self {
@@ -135,6 +202,14 @@ public enum Mac50gDebugOptionsError: LocalizedError, Equatable {
             return "Invalid delay for \(option): \(value); expected 0...\(Mac50gDebugOptions.maximumDelayMilliseconds)."
         case .unknownOption(let option):
             return "Unknown Mac50g debug option: \(option)."
+        case .duplicateOption(let option):
+            return "Duplicate option \(option)."
+        case .unsupportedModel(let model):
+            return "Unsupported model '\(model)'. Use --model 50g, --model 48gx or --debug-model 48gx."
+        case .incompatibleGXOption(let flag):
+            return "\(flag) cannot be used with --model 48gx. Use --rom for the window or --debug-model 48gx for LCD dumps."
+        case .invalidKey(let key):
+            return "Invalid 48GX key '\(key)'. Use a key name or an output row and input mask such as 2:0x04."
         }
     }
 }

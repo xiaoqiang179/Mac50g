@@ -1,11 +1,16 @@
 import AppKit
+import Emu48LegacyCore
 import Mac50gL10n
 import Mac50gHost
 
 @MainActor
 final class CalculatorWindowController: NSWindowController {
     let workspace: CalculatorWorkspace
-    private let calculatorViewController: CalculatorViewController
+    private var calculatorViewController: CalculatorViewController
+    var session: EmulatorSession { calculatorViewController.session }
+    var willReplaceCalculator: (() -> Void)?
+    var didReplaceCalculator: ((_ success: Bool) -> Void)?
+    var didOpenROM: ((URL) -> Void)?
     private let sdCardManager = SDCardManager()
     private var registerInspectorWindowController: RegisterInspectorWindowController?
     private var latestRuntimeStatus: EmulatorRuntimeStatus?
@@ -25,31 +30,17 @@ final class CalculatorWindowController: NSWindowController {
             backing: .buffered,
             defer: false
         )
-        window.title = "Mac50g — HP 50g"
+        window.title = session.model == HPEmu48LegacyModel48GX ? "Mac50g — HP 48GX" : "Mac50g — HP 50g"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
         window.isOpaque = true
         workspace.install(in: window)
-        workspace.focusCalculator = { [weak calculatorViewController] in
-            calculatorViewController?.focusKeyboard()
-        }
-        calculatorViewController.onSkinChange = { [weak window, weak workspace] size, title in
-            window?.title = "Mac50g — \(title)"
-            workspace?.applySkin(size: NSSize(
-                width: max(CGFloat(size.width), 320),
-                height: max(CGFloat(size.height), 320)
-            ))
-        }
 
         super.init(window: window)
         shouldCascadeWindows = false
-        calculatorViewController.onRuntimeStatus = { [weak self] runtime in
-            self?.latestRuntimeStatus = runtime
-            self?.latestRuntimeSequence &+= 1
-            self?.latestRuntimeReceivedAt = ProcessInfo.processInfo.systemUptime
-            self?.registerInspectorWindowController?.update(with: runtime)
-        }
+        workspace.focusCalculator = { [weak self] in self?.calculatorViewController.focusKeyboard() }
+        bindRuntimeStatus()
 
         // React to preference changes in real time.
         NotificationCenter.default.addObserver(
@@ -68,20 +59,77 @@ final class CalculatorWindowController: NSWindowController {
         fatalError("init(coder:) is not supported")
     }
 
-    func chooseAndLoadROM() {
-        calculatorViewController.chooseAndLoadROM()
-    }
-
-    func chooseAndLoadKML() {
-        calculatorViewController.chooseAndLoadKML()
+    private func bindRuntimeStatus() {
+        calculatorViewController.onRuntimeStatus = { [weak self] runtime in
+            self?.latestRuntimeStatus = runtime
+            self?.latestRuntimeSequence &+= 1
+            self?.latestRuntimeReceivedAt = ProcessInfo.processInfo.systemUptime
+            self?.registerInspectorWindowController?.update(with: runtime)
+        }
     }
 
     func loadROM(at url: URL) {
-        calculatorViewController.loadROM(at: url)
+        do { try open(CalculatorFile(at: url, existing50gStates: session.existing50gStates)) }
+        catch { presentCalculatorError(error) }
     }
 
-    func loadKML(at url: URL) {
-        calculatorViewController.loadKML(at: url)
+    func loadKML(at url: URL, romOverride: URL? = nil) {
+        do { try open(CalculatorFile(at: url, asKML: true, romOverride: romOverride)) }
+        catch { presentCalculatorError(error) }
+    }
+
+    func open(_ file: CalculatorFile) throws {
+        try activate(rom: file.packedROM, model: file.model, file: file)
+        if file.skinView == nil { didOpenROM?(file.url) }
+    }
+
+    private func activate(rom: Data, model: HPEmu48LegacyModel, file: CalculatorFile) throws {
+        let current = session
+        let initial = !current.hasLoadedROM
+        let sameMachine = current.isCurrentROM(rom, model: model)
+        let rebuild = current.model != model || (current.hasLoadedROM && !sameMachine)
+            || (calculatorViewController.hasSkin && file.skinView == nil)
+        let mountedPath = sdCardManager.mountedPath
+        cancelKeyboardInput()
+        if rebuild { willReplaceCalculator?() }
+        let loaded: (session: EmulatorSession, result: EmulatorSession.ROMLoadResult)
+        do {
+            loaded = try current.replacingROM(rom, model: model)
+        } catch {
+            if let mountedPath, current.hasLoadedROM, hpemu48_legacy_sd_is_mounted() == 0 {
+                sdCardManager.mountDirectory(at: URL(fileURLWithPath: mountedPath))
+            }
+            if rebuild { didReplaceCalculator?(false) }
+            if current.hasLoadedROM {
+                calculatorViewController.startSession()
+                calculatorViewController.focusKeyboard()
+            }
+            throw error
+        }
+
+        latestRuntimeStatus = nil
+        latestRuntimeReceivedAt = 0
+        if rebuild {
+            if mountedPath != nil && !sameMachine { sdCardManager.unmount() }
+            calculatorViewController.onRuntimeStatus = nil
+            calculatorViewController = CalculatorViewController(session: loaded.session)
+            workspace.replaceCalculator(with: calculatorViewController, native: file.skinView == nil, initial: initial)
+            bindRuntimeStatus()
+            applySettings(AppSettings.shared)
+            didReplaceCalculator?(true)
+        }
+        calculatorViewController.display(loaded.result, skin: file.skinView)
+        if let skin = file.skinView?.skin {
+            let title = skin.title ?? file.url.deletingPathExtension().lastPathComponent
+            window?.title = "Mac50g — \(title)"
+            let size = skin.preferredSize
+            workspace.applySkin(size: NSSize(width: max(CGFloat(size.width), 320),
+                                             height: max(CGFloat(size.height), 320)))
+        } else {
+            window?.title = model == HPEmu48LegacyModel48GX ? "Mac50g — HP 48GX" : "Mac50g — HP 50g"
+        }
+        if rebuild { workspace.restorePanels() }
+        calculatorViewController.focusKeyboard()
     }
 
     var canResetCalculatorMemory: Bool {
@@ -175,7 +223,7 @@ final class CalculatorWindowController: NSWindowController {
         alert.beginSheetModal(for: window!)
     }
 
-    private func presentCalculatorError(_ error: Error) {
+    func presentCalculatorError(_ error: Error) {
         let alert = CalculatorErrorMessage.alert(for: error)
         if let window {
             alert.beginSheetModal(for: window)
@@ -267,10 +315,11 @@ final class CalculatorWindowController: NSWindowController {
               let pixels = latestRuntimeStatus.lcdPixels else {
             throw CalculatorDebugError.lcdFrameUnavailable
         }
+        let geometry = LCDView.geometry(for: session.model)
         let data = try LCDFrameDump.encode(
             pixels: pixels,
-            width: 131,
-            height: 80,
+            width: geometry.pixelWidth,
+            height: geometry.pixelHeight,
             contrast: latestRuntimeStatus.lcdContrast,
             displayOn: latestRuntimeStatus.lcdDisplayOn,
             annunciators: latestRuntimeStatus.annunciators,

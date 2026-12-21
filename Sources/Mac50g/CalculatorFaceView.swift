@@ -5,12 +5,12 @@ import Mac50gHost
 @MainActor
 final class CalculatorFaceView: NSView {
     private let lcd: LCDView
-    private let keyboard: HP50gKeyboardPanel
+    private let keyboard: NSView
     let indicators = CalculatorAnnunciatorView()
     private let status: NSTextField
     private var bezel = NSRect.zero
 
-    init(lcd: LCDView, keyboard: HP50gKeyboardPanel, status: NSTextField) {
+    init(lcd: LCDView, keyboard: NSView, status: NSTextField) {
         self.lcd = lcd
         self.keyboard = keyboard
         self.status = status
@@ -29,7 +29,7 @@ final class CalculatorFaceView: NSView {
     override func layout() {
         super.layout()
         guard bounds.width > 0, bounds.height > 0 else { return }
-        let geometry = LCDBezelGeometry.hp50g
+        let geometry = lcd.geometry
         let width = min(bounds.width, bounds.height * 0.6)
         let scale = width / 576
         let left = (bounds.midX - 274 * scale).rounded()

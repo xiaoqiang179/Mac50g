@@ -8,6 +8,24 @@ final class PreferencesWindowController: NSWindowController {
     private let generalVC = GeneralPreferencesViewController()
     private let audioVC = AudioPreferencesViewController()
     private let keyboardVC: KeyboardPreferencesViewController
+    var keyboardEditingEnabled = true {
+        didSet {
+            guard oldValue != keyboardEditingEnabled else { return }
+            if !keyboardEditingEnabled, let window, window.contentViewController === keyboardVC {
+                // 正在录制或确认的快捷键属于上一台计算器。
+                if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .cancel) }
+                switchTo(tab: .general)
+            }
+            if let item = window?.toolbar?.items.first(where: { $0.itemIdentifier == Tab.keyboard.identifier }) {
+                configureKeyboardItem(item)
+            }
+        }
+    }
+
+    private func configureKeyboardItem(_ item: NSToolbarItem) {
+        item.isEnabled = validateToolbarItem(item)
+        item.toolTip = keyboardEditingEnabled ? nil : L10n.settings("keyboard.unavailable")
+    }
 
     private enum Tab: String, CaseIterable {
         case general = "General"
@@ -77,6 +95,7 @@ final class PreferencesWindowController: NSWindowController {
         for item in window.toolbar?.items ?? [] {
             if let tab = Tab(rawValue: item.itemIdentifier.rawValue) {
                 item.label = tab.label
+                if tab == .keyboard { configureKeyboardItem(item) }
             }
         }
         // 原地更新，避免切换选项卡或丢弃录制中的候选键。
@@ -112,7 +131,11 @@ final class PreferencesWindowController: NSWindowController {
 
 // MARK: - NSToolbarDelegate
 
-extension PreferencesWindowController: NSToolbarDelegate {
+extension PreferencesWindowController: NSToolbarDelegate, NSToolbarItemValidation {
+    func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
+        item.itemIdentifier != Tab.keyboard.identifier || keyboardEditingEnabled
+    }
+
     func toolbar(
         _ toolbar: NSToolbar,
         itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
@@ -127,6 +150,7 @@ extension PreferencesWindowController: NSToolbarDelegate {
         item.image = tab.image
         item.target = self
         item.action = #selector(toolbarItemSelected(_:))
+        if tab == .keyboard { configureKeyboardItem(item) }
         return item
     }
 
@@ -149,7 +173,7 @@ extension PreferencesWindowController: NSToolbarDelegate {
     }
 
     @objc private func toolbarItemSelected(_ sender: NSToolbarItem) {
-        guard let tab = Tab.allCases.first(where: {
+        guard validateToolbarItem(sender), let tab = Tab.allCases.first(where: {
             $0.identifier == sender.itemIdentifier
         }) else { return }
         switchTo(tab: tab)

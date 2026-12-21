@@ -1,17 +1,27 @@
 import AppKit
+import Emu48LegacyCore
 import Mac50gHost
 
 @MainActor
 final class LCDView: NSView {
-    private let pixelWidth: Int
-    private let pixelHeight: Int
+    let geometry: LCDBezelGeometry
     private var pixels: [UInt8]
     private let palette = LCDAppearance.hp50g
-    private let geometry = LCDBezelGeometry.hp50g
+
+    static func geometry(for model: HPEmu48LegacyModel) -> LCDBezelGeometry {
+        guard let info = hpemu48_legacy_model_info(model)?.pointee, info.canLoad != 0 else {
+            preconditionFailure("Unsupported calculator model")
+        }
+        var geometry = LCDBezelGeometry.hp50g
+        geometry.pixelWidth = Int(info.lcdWidth)
+        geometry.pixelHeight = Int(info.lcdHeight)
+        return geometry
+    }
 
     init(pixelWidth: Int, pixelHeight: Int) {
-        self.pixelWidth = pixelWidth
-        self.pixelHeight = pixelHeight
+        geometry = LCDBezelGeometry(pixelWidth: pixelWidth, pixelHeight: pixelHeight,
+                                    bezelInset: LCDBezelGeometry.hp50g.bezelInset,
+                                    screenContentInset: LCDBezelGeometry.hp50g.screenContentInset)
         pixels = [UInt8](repeating: 0, count: pixelWidth * pixelHeight)
         super.init(frame: .zero)
         wantsLayer = true
@@ -44,6 +54,8 @@ final class LCDView: NSView {
         guard pixelBounds.width > 0, pixelBounds.height > 0 else { return }
 
         // 开态像素：四周留出细微像素间隙，露出底色。
+        let pixelWidth = geometry.pixelWidth
+        let pixelHeight = geometry.pixelHeight
         let cellWidth = pixelBounds.width / CGFloat(pixelWidth)
         let cellHeight = pixelBounds.height / CGFloat(pixelHeight)
         let insetX = cellWidth * CGFloat(palette.gapFraction) / 2

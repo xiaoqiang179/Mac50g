@@ -89,10 +89,31 @@ final class EmulatorSession {
         let memory: Memory
     }
 
+    struct ROMSizeError: LocalizedError {
+        let expectedBytes: Int
+
+        var errorDescription: String? {
+            "The selected calculator requires a packed ROM of \(expectedBytes) bytes."
+        }
+    }
+
+    enum ReplacementError: LocalizedError {
+        case snapshotUnavailable
+        case invalidSavedState
+        case rollbackFailed
+
+        var errorDescription: String? {
+            switch self {
+            case .snapshotUnavailable: "Could not save the current calculator state."
+            case .invalidSavedState: "The saved calculator state is invalid or incompatible."
+            case .rollbackFailed: "Could not restore the previous calculator state."
+            }
+        }
+    }
+
     enum SessionError: LocalizedError {
         case legacyCoreFailure(HPEmu48LegacyStatus)
-        case emptyKMLROM
-        case invalidKMLROMSize
+        case invalidROMNibble
         case noROMLoaded
         case printerDataUnavailable
 
@@ -100,18 +121,20 @@ final class EmulatorSession {
             switch self {
             case .legacyCoreFailure(let status):
                 return "Emu48 rejected the operation (status \(status.rawValue))."
-            case .emptyKMLROM:
-                return "The ROM declared by the KML file is empty."
-            case .invalidKMLROMSize:
-                return "The ROM declared by the KML file has an invalid nibble count."
+            case .invalidROMNibble:
+                return "The unpacked ROM contains an invalid nibble."
             case .noROMLoaded:
-                return "Load an HP 50g-compatible ROM before resetting calculator memory."
+                return "Load a compatible ROM before resetting calculator memory."
             case .printerDataUnavailable:
                 return "The HP 82240B printer data could not be exported."
             }
         }
     }
 
+    let model: HPEmu48LegacyModel
+    private let persistenceEnabled: Bool
+    private let audioEnabled: Bool
+    private let applicationSupport: URL?
     private let worker: Emu48Worker
     private let stateStore: MachineStateStore?
     private let printerStateStore: PrinterStateStore?
@@ -126,8 +149,29 @@ final class EmulatorSession {
         loadedROMData != nil
     }
 
+    /// 旧版本只模拟 50g。共用镜像的旧存档可以确定原来使用的配置。
+    var existing50gStates: MachineStateStore? {
+        guard persistenceEnabled else { return nil }
+        if model == HPEmu48LegacyModel50g, let stateStore { return stateStore }
+        return try? Self.stateStores(for: HPEmu48LegacyModel50g, applicationSupport: applicationSupport).machine
+    }
+
+    func legacySnapshot(for rom: Data, model: HPEmu48LegacyModel) throws -> Data? {
+        guard persistenceEnabled else { return nil }
+        let stores = try Self.stateStores(for: model, applicationSupport: applicationSupport)
+        do {
+            return try stores.machine.loadPayload(forROM: rom)
+        } catch is MachineStateStore.StoreError {
+            throw ReplacementError.invalidSavedState
+        }
+    }
+
+    func isCurrentROM(_ data: Data, model: HPEmu48LegacyModel) -> Bool {
+        self.model == model && loadedROMData == data
+    }
+
     /// Set the emulation speed multiplier.
-    /// - Parameter multiplier: 1.0 = real HP 50g speed; 2.0 = double speed, etc.
+    /// - Parameter multiplier: 1.0 = real calculator speed; 2.0 = double speed, etc.
     ///   Values below 0.1 are clamped.
     func setSpeedMultiplier(_ multiplier: Double) {
         worker.setSpeedMultiplier(max(multiplier, 0.1))
@@ -185,23 +229,29 @@ final class EmulatorSession {
         return data
     }
 
-    init(persistenceEnabled: Bool = true, audioEnabled: Bool = true) {
-        worker = Emu48Worker(audioEnabled: audioEnabled)
+    init(
+        persistenceEnabled: Bool = true,
+        audioEnabled: Bool = true,
+        model: HPEmu48LegacyModel = HPEmu48LegacyModel50g,
+        applicationSupport: URL? = FileManager.default.urls(
+            for: .applicationSupportDirectory, in: .userDomainMask
+        ).first
+    ) {
+        self.model = model
+        self.persistenceEnabled = persistenceEnabled
+        self.audioEnabled = audioEnabled
+        self.applicationSupport = applicationSupport
+        worker = Emu48Worker(model: model, audioEnabled: audioEnabled)
         var configuredStateStore: MachineStateStore?
         var configuredPrinterStateStore: PrinterStateStore?
         if persistenceEnabled {
             do {
-                configuredStateStore = try MachineStateStore()
+                (configuredStateStore, configuredPrinterStateStore) = try Self.stateStores(
+                    for: model, applicationSupport: applicationSupport
+                )
             } catch {
                 emulatorLogger.error(
                     "state store unavailable error=\(error.localizedDescription, privacy: .public)"
-                )
-            }
-            do {
-                configuredPrinterStateStore = try PrinterStateStore()
-            } catch {
-                emulatorLogger.error(
-                    "printer state store unavailable error=\(error.localizedDescription, privacy: .public)"
                 )
             }
         }
@@ -209,7 +259,7 @@ final class EmulatorSession {
         printerStateStore = configuredPrinterStateStore
         worker.setPrinterPublisher { [weak self] snapshot in
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self, !worker.isRetired else { return }
                 latestPrinterSnapshot = snapshot
                 printerStatusHandler?(snapshot)
             }
@@ -234,41 +284,73 @@ final class EmulatorSession {
             forName: NSWorkspace.didWakeNotification,
             object: nil,
             queue: .main
-        ) { _ in
-            wakeWorker.handleHostWake()
+        ) { [weak wakeWorker] _ in
+            wakeWorker?.handleHostWake()
         }
     }
 
     deinit {
-        worker.stop()
-        worker.unloadROM()
-    }
-
-    func loadROM(at url: URL) throws -> ROMLoadResult {
-        let data = try Data(contentsOf: url, options: [.mappedIfSafe])
-        return try loadPackedROM(data)
-    }
-
-    func loadKMLROM(at url: URL, patches: [URL]) throws -> ROMLoadResult {
-        let fileData = try Data(contentsOf: url, options: [.mappedIfSafe])
-        guard !fileData.isEmpty else {
-            throw SessionError.emptyKMLROM
+        if loadedROMData != nil {
+            worker.unloadROM()
         }
+    }
+
+    /// 50g 沿用既有目录。其他机型必须显式指定自己的存档和纸卷目录。
+    static func stateStores(
+        for model: HPEmu48LegacyModel,
+        applicationSupport: URL?
+    ) throws -> (machine: MachineStateStore, printer: PrinterStateStore) {
+        guard let applicationSupport else { throw CocoaError(.fileNoSuchFile) }
+        var root = applicationSupport.appendingPathComponent("Mac50g", isDirectory: true)
+        switch model {
+        case HPEmu48LegacyModel50g:
+            break
+        case HPEmu48LegacyModel48GX:
+            root.appendPathComponent("48GX", isDirectory: true)
+        default:
+            throw SessionError.legacyCoreFailure(HPEmu48LegacyStatusInvalidArgument)
+        }
+        return (
+            try MachineStateStore(directoryURL: root.appendingPathComponent("States", isDirectory: true)),
+            try PrinterStateStore(directoryURL: root.appendingPathComponent("Printer", isDirectory: true))
+        )
+    }
+
+    func loadROM(at url: URL, patches: [URL] = []) throws -> ROMLoadResult {
+        let data = try Self.prepareROM(at: url, patches: patches, model: model)
+        return try replacePreparedROM(data, model: model, reuseSession: true).result
+    }
+
+    static func prepareROM(
+        at url: URL, patches: [URL] = [], model: HPEmu48LegacyModel
+    ) throws -> Data {
+        try prepareROM(Data(contentsOf: url), patches: patches, model: model)
+    }
+
+    static func prepareROM(
+        _ fileData: Data, patches: [URL] = [], model: HPEmu48LegacyModel
+    ) throws -> Data {
+        guard let info = hpemu48_legacy_model_info(model)?.pointee, info.canLoad != 0 else {
+            throw SessionError.legacyCoreFailure(HPEmu48LegacyStatusInvalidArgument)
+        }
+        let expected = Int(info.packedROMBytes)
+        // 已知机型的长度能消除 packed 文件恰好只含低半字节时的歧义。
+        if fileData.count == expected && patches.isEmpty { return fileData }
         var nibbles: [UInt8]
-        if fileData.count.isMultiple(of: 2) && fileData.allSatisfy({ $0 <= 0x0F }) {
+        if fileData.count == expected * 2 {
+            guard fileData.allSatisfy({ $0 <= 0x0F }) else { throw SessionError.invalidROMNibble }
             nibbles = Array(fileData)
-        } else {
+        } else if fileData.count == expected {
             nibbles = [UInt8](repeating: 0, count: fileData.count * 2)
             for (index, byte) in fileData.enumerated() {
                 nibbles[index * 2] = byte & 0x0F
                 nibbles[index * 2 + 1] = byte >> 4
             }
-        }
-        guard !nibbles.isEmpty, nibbles.count.isMultiple(of: 2) else {
-            throw SessionError.invalidKMLROMSize
+        } else {
+            throw ROMSizeError(expectedBytes: expected)
         }
         for patchURL in patches {
-            applyLegacyPatch(at: patchURL, to: &nibbles)
+            try applyLegacyPatch(at: patchURL, to: &nibbles)
         }
         var packed = Data(count: nibbles.count / 2)
         packed.withUnsafeMutableBytes { rawBuffer in
@@ -277,47 +359,91 @@ final class EmulatorSession {
                 destination[index / 2] = nibbles[index] | (nibbles[index + 1] << 4)
             }
         }
-        return try loadPackedROM(packed)
+        return packed
     }
 
-    private func loadPackedROM(_ data: Data) throws -> ROMLoadResult {
-        stop()
+    /// 与 Emu48 OpenDocument 一致，先留出旧机备份，目标成功后才交给窗口。
+    func replacingROM(
+        _ data: Data, model: HPEmu48LegacyModel
+    ) throws -> (session: EmulatorSession, result: ROMLoadResult) {
+        try replacePreparedROM(data, model: model, reuseSession: model == self.model && !hasLoadedROM)
+    }
+
+    private func replacePreparedROM(
+        _ data: Data, model: HPEmu48LegacyModel, reuseSession: Bool
+    ) throws -> (session: EmulatorSession, result: ROMLoadResult) {
+        guard !worker.isRetired, let info = hpemu48_legacy_model_info(model)?.pointee,
+              info.canLoad != 0 else {
+            throw SessionError.legacyCoreFailure(HPEmu48LegacyStatusInvalidArgument)
+        }
+        guard data.count == Int(info.packedROMBytes) else {
+            throw ROMSizeError(expectedBytes: Int(info.packedROMBytes))
+        }
+        // 文件读取及外层校验在停机前完成。损坏的存档不能当作新机覆盖。
+        if isCurrentROM(data, model: model) {
+            cancelKeyboardInput()
+            return (self, ROMLoadResult(packedBytes: data.count, memory: .restored))
+        }
+        let targetSnapshot = try legacySnapshot(for: data, model: model)
+
+        pause()
+        let oldROM = loadedROMData
+        let backup: Data?
+        do {
+            backup = try oldROM.map { rom in
+                guard let snapshot = worker.copyMachineSnapshot() else {
+                    throw ReplacementError.snapshotUnavailable
+                }
+                try stateStore?.save(payload: snapshot, forROM: rom)
+                return snapshot
+            }
+            if !reuseSession || oldROM != nil { try persistPrinterState() }
+        } catch {
+            if oldROM != nil { scheduleAutosave() }
+            throw error
+        }
+
+        // 内核和串口队列是进程全局的。旧 worker 交还后才能创建带打印机的新会话。
+        if oldROM != nil { worker.unloadROM() }
+        loadedROMData = nil
+        if !reuseSession { worker.setRetired(true) }
+        let target = reuseSession ? self : EmulatorSession(
+            persistenceEnabled: persistenceEnabled, audioEnabled: audioEnabled,
+            model: model, applicationSupport: applicationSupport
+        )
+        do {
+            let result = try target.activateROM(data, snapshot: targetSnapshot)
+            if !reuseSession { printerStatusHandler = nil }
+            return (target, result)
+        } catch {
+            if !reuseSession {
+                target.worker.setRetired(true)
+                worker.setRetired(false)
+            }
+            if let oldROM, let backup {
+                do {
+                    _ = try activateROM(oldROM, snapshot: backup)
+                } catch {
+                    throw ReplacementError.rollbackFailed
+                }
+            }
+            throw error
+        }
+    }
+
+    private func activateROM(_ data: Data, snapshot: Data?) throws -> ROMLoadResult {
         let status = worker.loadROM(data)
         guard status == HPEmu48LegacyStatusOK else {
             throw SessionError.legacyCoreFailure(status)
         }
-        loadedROMData = data
-
-        var restoredState = false
-        if let stateStore {
-            do {
-                if let snapshot = try stateStore.loadPayload(forROM: data) {
-                    let restoreStatus = worker.restoreMachineSnapshot(snapshot)
-                    if restoreStatus == HPEmu48LegacyStatusOK {
-                        restoredState = true
-                        emulatorLogger.info(
-                            "machine state restored bytes=\(snapshot.count, privacy: .public)"
-                        )
-                    } else {
-                        emulatorLogger.error(
-                            "machine state rejected status=\(restoreStatus.rawValue, privacy: .public)"
-                        )
-                    }
-                }
-            } catch {
-                emulatorLogger.error(
-                    "machine state load failed error=\(error.localizedDescription, privacy: .public)"
-                )
-            }
+        if let snapshot, worker.restoreMachineSnapshot(snapshot) != HPEmu48LegacyStatusOK {
+            worker.unloadROM()
+            throw ReplacementError.invalidSavedState
         }
-
-        let rtcContext: RTCSeedContext = restoredState
-            ? .restoredMachineState
-            : .freshMemory
-        seedRealTimeClock(for: rtcContext)
-
+        loadedROMData = data
+        seedRealTimeClock(for: snapshot == nil ? .freshMemory : .restoredMachineState)
         scheduleAutosave()
-        return ROMLoadResult(packedBytes: data.count, memory: restoredState ? .restored : .fresh)
+        return ROMLoadResult(packedBytes: data.count, memory: snapshot == nil ? .fresh : .restored)
     }
 
     private func seedRealTimeClock(for context: RTCSeedContext) {
@@ -351,6 +477,7 @@ final class EmulatorSession {
     func start(
         onStatus: @escaping @MainActor @Sendable (EmulatorRuntimeStatus) -> Void
     ) {
+        guard hasLoadedROM else { return }
         generation &+= 1
         worker.stop()
         let activeGeneration = generation
@@ -362,11 +489,16 @@ final class EmulatorSession {
         }
     }
 
-    func stop() {
+    private func pause() {
         generation &+= 1
         autosaveTimer?.invalidate()
         autosaveTimer = nil
         worker.stop()
+    }
+
+    func stop() {
+        guard !worker.isRetired else { return }
+        pause()
         savePrinterState()
         saveMachineState()
     }
@@ -481,13 +613,12 @@ final class EmulatorSession {
         worker.copyPrinterRawDataViaControlQuery()
     }
 
-    private func applyLegacyPatch(at url: URL, to nibbles: inout [UInt8]) {
-        guard let data = try? Data(contentsOf: url),
-              let text = String(data: data, encoding: .utf8)
+    private static func applyLegacyPatch(at url: URL, to nibbles: inout [UInt8]) throws {
+        let data = try Data(contentsOf: url)
+        guard let text = String(data: data, encoding: .utf8)
                 ?? String(data: data, encoding: .windowsCP1252)
                 ?? String(data: data, encoding: .isoLatin1) else {
-            emulatorLogger.warning("KML patch unavailable path=\(url.path, privacy: .public)")
-            return
+            throw CocoaError(.fileReadInapplicableStringEncoding, userInfo: [NSFilePathErrorKey: url.path])
         }
         for sourceLine in text.split(whereSeparator: { $0 == "\n" || $0 == "\r" }) {
             let line = sourceLine.drop(while: { $0 == " " || $0 == "\t" })
@@ -497,9 +628,8 @@ final class EmulatorSession {
             var destination = address
             for character in line[line.index(after: colon)...] {
                 guard let value = character.hexDigitValue else { break }
-                if nibbles.indices.contains(destination) {
-                    nibbles[destination] = UInt8(value)
-                }
+                guard nibbles.indices.contains(destination) else { break }
+                nibbles[destination] = UInt8(value)
                 destination += 1
             }
         }
@@ -526,10 +656,12 @@ final class EmulatorSession {
     /// 运行期自动保存：走非阻塞导出，避免在核心运行期间用 queue.sync 卡住调用线程。
     private func saveMachineStateAsync() async {
         guard let stateStore, let loadedROMData else { return }
+        let requestedGeneration = generation
         guard let snapshot = await worker.copyMachineSnapshotAsync() else {
             emulatorLogger.error("machine state export failed")
             return
         }
+        guard generation == requestedGeneration else { return }
         do {
             try stateStore.save(payload: snapshot, forROM: loadedROMData)
             emulatorLogger.info(
@@ -542,17 +674,17 @@ final class EmulatorSession {
         }
     }
 
-    private func savePrinterState() {
+    private func persistPrinterState() throws {
         guard let printerStateStore else { return }
         guard let rawData = worker.copyPrinterRawDataSynchronously() else {
-            emulatorLogger.error("printer state export failed")
-            return
+            throw SessionError.printerDataUnavailable
         }
+        try printerStateStore.save(rawData: rawData)
+    }
+
+    private func savePrinterState() {
         do {
-            try printerStateStore.save(rawData: rawData)
-            emulatorLogger.info(
-                "printer state saved bytes=\(rawData.count, privacy: .public)"
-            )
+            try persistPrinterState()
         } catch {
             emulatorLogger.error(
                 "printer state save failed error=\(error.localizedDescription, privacy: .public)"
@@ -562,7 +694,8 @@ final class EmulatorSession {
 }
 
 private final class Emu48Worker: @unchecked Sendable {
-    private static let cyclesPerSecond = 6_045_696.0
+    let modelInfo: HPEmu48LegacyModelInfo?
+    private let cyclesPerSecond: Double
     private static let batchSize = 512
     private static let audioDrainInterval = 32
     /// Publish emulator status at ~60 Hz so LCD updates land on
@@ -583,6 +716,7 @@ private final class Emu48Worker: @unchecked Sendable {
     private var tones = [HPEmu48LegacyTone](repeating: .init(), count: 16)
     private var runToken: UInt64 = 0
     private var runLoopActive = false
+    private var retired = false
     private var keyboardInput = KeyboardInputPipeline()
     #if DEBUG
     private var matrixObserver: (@Sendable (KeyboardMatrixChange) -> Void)?
@@ -602,8 +736,11 @@ private final class Emu48Worker: @unchecked Sendable {
         (@Sendable (HP82240PrinterSnapshot) -> Void)?
     private var lastPrinterPublicationKey: PrinterPublicationKey?
 
-    init(audioEnabled: Bool) {
-        beeperAudio = audioEnabled ? BeeperAudioOutput() : nil
+    init(model: HPEmu48LegacyModel, audioEnabled: Bool) {
+        modelInfo = hpemu48_legacy_model_info(model)?.pointee
+        cyclesPerSecond = Double(modelInfo?.cyclesPerSample ?? 0) * 16_384
+        beeperAudio = audioEnabled && cyclesPerSecond > 0
+            ? BeeperAudioOutput(cyclesPerSecond: cyclesPerSecond) : nil
         printerPipeline = HP82240PrinterPipeline()
         if printerPipeline == nil {
             emulatorLogger.error("HP82240 printer core allocation failed")
@@ -611,11 +748,23 @@ private final class Emu48Worker: @unchecked Sendable {
         queue.setSpecific(key: queueKey, value: 1)
     }
 
+    var isRetired: Bool { stateLock.withLock { retired } }
+
+    /// 在旧队列上建立屏障。已经排队的读取必须完成，新请求只能得到无 ROM 的结果。
+    func setRetired(_ value: Bool) {
+        performSynchronously {
+            stateLock.withLock { retired = value }
+            inputMailbox.removeAll()
+        }
+    }
+
     func loadROM(_ data: Data) -> HPEmu48LegacyStatus {
+        guard let modelInfo else { return HPEmu48LegacyStatusInvalidArgument }
         stop()
         let status = queue.sync {
             data.withUnsafeBytes { rawBuffer in
-                hpemu48_legacy_load_packed_rom(
+                hpemu48_legacy_load_packed_rom_for_model(
+                    modelInfo.model,
                     rawBuffer.bindMemory(to: UInt8.self).baseAddress,
                     rawBuffer.count
                 )
@@ -634,8 +783,9 @@ private final class Emu48Worker: @unchecked Sendable {
         }
     }
 
+    /// 保存时不打断长按或正在执行的按键序列。在指令边界取快照，也适用于已暂停的核心。
     func copyMachineSnapshot() -> Data? {
-        performSynchronously {
+        performControlQuery(or: nil) {
             let size = hpemu48_legacy_storage_snapshot_size()
             guard size != 0 else { return nil }
             var snapshot = Data(count: size)
@@ -736,11 +886,13 @@ private final class Emu48Worker: @unchecked Sendable {
     }
 
     func enqueueKey(_ key: HP50gKey, pressed: Bool, source: String) {
+        guard !isRetired, modelInfo?.model == HPEmu48LegacyModel50g else { return }
         inputMailbox.append(.change(source: source, targets: KeyboardMatrixKey.targets(for: key),
                                     pressed: pressed))
     }
 
     func enqueueMatrixKey(output: Int, input: Int, pressed: Bool, source: String) {
+        guard !isRetired else { return }
         inputMailbox.append(.change(source: source,
             targets: KeyboardMatrixKey.targets(output: output, input: input), pressed: pressed))
     }
@@ -773,6 +925,10 @@ private final class Emu48Worker: @unchecked Sendable {
             nextTapIdentifier &+= 1
             return nextTapIdentifier
         }
+        guard !isRetired, modelInfo?.model == HPEmu48LegacyModel50g else {
+            stateLock.withLock { tapResults[identifier] = false }
+            return identifier
+        }
         inputMailbox.append(.tap(.init(identifier: identifier,
             targets: KeyboardMatrixKey.targets(for: key), holdDuration: holdDuration)))
         return identifier
@@ -783,7 +939,7 @@ private final class Emu48Worker: @unchecked Sendable {
     }
 
     func peekMemory(at address: UInt32) -> UInt8? {
-        performSynchronously {
+        performControlQuery(or: nil) {
             var nibble: UInt8 = 0
             let status = hpemu48_legacy_probe_peek_memory(address, &nibble, 1)
             return status == HPEmu48LegacyStatusOK ? nibble : nil
@@ -867,6 +1023,9 @@ private final class Emu48Worker: @unchecked Sendable {
             stateLock.withLock { runLoopActive = false }
             cancelQueuedKeyboardInput()
             processPrinterPipeline()
+            // 停机前已排队的快照和只读请求应在本次 ROM 仍有效时完成。
+            processMachineExport()
+            processControlQueries()
         }
         var executedInstructions: UInt64 = 0
         var state = HPEmu48LegacyProbeState()
@@ -904,7 +1063,7 @@ private final class Emu48Worker: @unchecked Sendable {
                 let now = ProcessInfo.processInfo.systemUptime
                 let elapsed = max(now - idleHostTime, 0)
                 idleHostTime = now
-                let effectiveCPS = Self.cyclesPerSecond * multiplier
+                let effectiveCPS = cyclesPerSecond * multiplier
                 let exactCycles = elapsed * effectiveCPS + idleCycleFraction
                 let deviceCycles = UInt64(exactCycles)
                 idleCycleFraction = exactCycles - Double(deviceCycles)
@@ -1066,7 +1225,7 @@ private final class Emu48Worker: @unchecked Sendable {
                 continue
             }
 
-            let effectiveCPS = Self.cyclesPerSecond * multiplier
+            let effectiveCPS = cyclesPerSecond * multiplier
             let emulatedSeconds = Double(state.cycles &- pacingCycles) / effectiveCPS
             let hostSeconds = ProcessInfo.processInfo.systemUptime - pacingHostStart
             let pacingDelay = min(max(emulatedSeconds - hostSeconds, 0), 0.01)
@@ -1122,7 +1281,10 @@ private final class Emu48Worker: @unchecked Sendable {
     }
 
     private func processPrinterPipeline(forcePublication: Bool = false) {
-        guard let printerPipeline else { return }
+        guard !isRetired, let printerPipeline else {
+            for request in printerExportMailbox.takeAll() { request(nil) }
+            return
+        }
         printerPipeline.processPendingInput()
         let snapshot = printerPipeline.takeSnapshot()
         let exportRequests = printerExportMailbox.takeAll()
@@ -1174,20 +1336,21 @@ private final class Emu48Worker: @unchecked Sendable {
     /// 在核心运行期间安全执行的只读查询：经 mailbox 交给 run 循环在空闲点执行，
     /// 并用信号量同步等待结果，避免 `queue.sync` 卡在永不出返回的 run 块上。
     private func performControlQuery<Result>(
+        or fallback: Result,
         _ operation: @escaping @Sendable () -> Result
     ) -> Result {
         if DispatchQueue.getSpecific(key: queueKey) != nil {
-            return operation()
+            return isRetired ? fallback : operation()
         }
         let box = SynchronousResultBox<Result>()
         let semaphore = DispatchSemaphore(value: 0)
         controlQueryMailbox.append {
-            box.value = operation()
+            if !self.isRetired { box.value = operation() }
             semaphore.signal()
         }
         scheduleControlQueries()
         semaphore.wait()
-        return box.value!
+        return box.value ?? fallback
     }
 
     private func drainAudioEdges() {
@@ -1265,6 +1428,7 @@ private final class Emu48Worker: @unchecked Sendable {
     /// 立刻在 worker 队列上应用。补上的同类命令由管道按顺序处理，不会改掉更早的用户或 AI 按键。
     private func applyQueuedCancellation(_ command: KeyboardInputCommand) {
         let commands = inputMailbox.takeAll() + [command]
+        guard !isRetired else { return }
         let multiplier = stateLock.withLock { speedMultiplier }
         applyKeyboardOutput(
             keyboardInput.process(commands, at: ProcessInfo.processInfo.systemUptime,
@@ -1300,9 +1464,10 @@ private final class Emu48Worker: @unchecked Sendable {
     }
 
     private func captureLCDFrame() -> [UInt8]? {
+        guard let modelInfo else { return nil }
         var pixels = [UInt8](
             repeating: 0,
-            count: Int(HPEmu48LegacyLCDPixelCount)
+            count: Int(modelInfo.lcdWidth) * Int(modelInfo.lcdHeight)
         )
         var display = HPEmu48LegacyDisplayState()
         let status = pixels.withUnsafeMutableBufferPointer {
@@ -1324,11 +1489,11 @@ private final class Emu48Worker: @unchecked Sendable {
     // the worker serial queue at a quiescent instruction boundary via the
     // control mailbox, so it never blocks behind the run loop's `queue.sync`.
     func isROMLoaded() -> Bool {
-        performControlQuery { hpemu48_legacy_is_rom_loaded() != 0 }
+        performControlQuery(or: false) { hpemu48_legacy_is_rom_loaded() != 0 }
     }
 
     func copyProbeState() -> (state: HPEmu48LegacyProbeState, keyboardPending: Bool) {
-        performControlQuery {
+        performControlQuery(or: (HPEmu48LegacyProbeState(), false)) {
             var state = HPEmu48LegacyProbeState()
             hpemu48_legacy_probe_copy_state(&state)
             return (state, self.keyboardInput.hasPendingTaps || self.inputMailbox.hasPendingEvents)
@@ -1336,18 +1501,18 @@ private final class Emu48Worker: @unchecked Sendable {
     }
 
     func copyLCDPixels() -> [UInt8]? {
-        performControlQuery { self.captureLCDFrame() }
+        performControlQuery(or: nil) { self.captureLCDFrame() }
     }
 
     func readStackDepth() -> (HPEmu48LegacyStatus, UInt32) {
-        performControlQuery {
+        performControlQuery(or: (HPEmu48LegacyStatusROMNotLoaded, 0)) {
             var depth: UInt32 = 0
             return (hpemu48_legacy_rpl_depth(&depth), depth)
         }
     }
 
     func copyPrinterRawDataViaControlQuery() -> Data? {
-        performControlQuery {
+        performControlQuery(or: nil) {
             self.processPrinterPipeline()
             return self.printerPipeline?.copyRawData()
         }
@@ -1357,7 +1522,7 @@ private final class Emu48Worker: @unchecked Sendable {
         _ level: UInt32,
         capacity: Int
     ) -> (HPEmu48LegacyStatus, [UInt8]) {
-        performControlQuery {
+        performControlQuery(or: (HPEmu48LegacyStatusROMNotLoaded, [])) {
             var buffer = [UInt8](repeating: 0, count: capacity)
             var written = 0
             let status = buffer.withUnsafeMutableBufferPointer {

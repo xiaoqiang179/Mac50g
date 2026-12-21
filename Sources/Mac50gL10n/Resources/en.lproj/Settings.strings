@@ -16,9 +16,10 @@
 "audio.mute" = "Mute audio output";
 
 "keyboard.mode" = "Keyboard Mode";
+"keyboard.unavailable" = "The HP 48GX uses a fixed keyboard layout. Custom shortcuts are available on the HP 50g.";
 "keyboard.follow" = "Follow Current Interface";
 "keyboard.custom" = "Custom";
-"keyboard.source.custom" = "Custom shortcuts replace KML keyboard scripts. Skin buttons still work, but mouse scripts can no longer check physical key presses with IfPressed.";
+"keyboard.source.custom" = "The physical keyboard uses your custom shortcuts. You can still click the on-screen keys.";
 "keyboard.source.follow" = "Current mapping: %@. Choose Custom to edit the shared HP 50g shortcuts below.";
 "keyboard.loadFailed" = "Saved shortcuts could not be loaded. Mac50g is following the current interface. Your saved shortcuts are unchanged.";
 "keyboard.note" = "Shortcuts use physical key positions and apply only to the calculator. Menu shortcuts are reserved. macOS may intercept system or media keys.";
@@ -60,7 +61,7 @@
 "record.empty" = "No shortcut recorded";
 
 "custom.title" = "Use custom keyboard shortcuts?";
-"custom.message" = "Custom shortcuts replace the current keyboard mappings, including KML keyboard scripts. Skin buttons still work, but mouse scripts can no longer check physical key presses with IfPressed. You can switch back to Follow Current Interface without losing your custom shortcuts.";
+"custom.message" = "Custom shortcuts replace the default keyboard mappings. You can switch back to Follow Current Interface without losing your custom shortcuts.";
 "custom.action" = "Use Custom";
 "replace.title" = "Replace an existing shortcut?";
 "replace.message" = "%@ is assigned to %@. Assign it to %@ instead?";

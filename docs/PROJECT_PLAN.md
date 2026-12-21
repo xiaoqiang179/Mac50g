@@ -550,9 +550,10 @@ HP50g 银行化 ROM 取指和单指令执行边界已经完成。接下来按以
     保留按钮命中、NoHold/Virtual、Map、Press/Release、IfFlag/IfPressed/IfMem、
     MenuItem/SysItem 与键盘映射语义；AppKit 视图按原始位图坐标绘制背景、LCD、
     annunciator 和按下态，并支持透明色容差与 Scale。宿主可从 KML 加载相对路径
-    ROM、文本 Patch 和资源，菜单及 `--kml` 均可打开皮肤。已用 Calypso 2K 的
-    `calypso2k.kml`、PNG、KMI 和 packed ROM 实机验证渲染及 F6 矩阵输入。当前
-    运行内核仍仅支持 `Q` 机型；其他机型皮肤可解析但不会启动。
+    ROM、文本 Patch 和资源。已隐藏皮肤菜单，保留 `--kml` 供开发回归。已用 Calypso 2K 的
+    `calypso2k.kml`、PNG、KMI 和 packed ROM 实机验证渲染及 F6 矩阵输入。当前入口
+    校验会话与 KML 的 Model/Class。50g 要求 `Q/50`，48GX 要求 `G/0`，省略 Class 视作 0。
+    Real 48GX 中号皮肤已验证 64 行 LCD、KMI 映射和加法。
 19. **部分完成：** 已建立同时驱动 `HPEmuCore` 与 `Emu48LegacyCore` 的独立差分
     测试 target，首个 synthetic ROM 轨迹覆盖 ROM 取指、P/模式控制、相对跳转、
     长调用、周期、返回栈和 `RESET` 配置清理。通用 RAM/MMU 与更多 opcode 差分仍待
@@ -621,5 +622,5 @@ HP50g 银行化 ROM 取指和单指令执行边界已经完成。接下来按以
      [可运行评测](../tools/evals/README.md)覆盖 100 道 ROM 参考路径和 34 个离线样本。
      [Flash 实测](AI_AGENT_EVALUATION.md)另列四题配对和矩阵七配置。RPN 乘法首课已通过隔离跟练，
      真人教学效果、长任务和跨模型收益仍待评估。
- 30. **多机型扩展进行中。** 已接入四款配置查询和无外卡 48GX 内核。下一步验证
-     [48GX](MODEL_EXPANSION_PLAN.md#第一个里程碑) 的输入、显示和同窗口切换。
+ 30. **多机型扩展进行中。** 50g 和 [48GX](MODEL_EXPANSION_PLAN.md#第一个里程碑)
+     已在同一扇窗口按 ROM 切换，48SX、49G 仅提供配置查询。

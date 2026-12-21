@@ -2,6 +2,7 @@
 // KML.C/KML.H, adapted to a platform-independent host model.
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import Emu48LegacyCore
 import Foundation
 
 public struct Emu48KMLPoint: Equatable, Sendable {
@@ -142,6 +143,15 @@ public struct Emu48KMLSkin: Sendable {
     public let buttons: [Emu48KMLButton]
     public let annunciators: [Emu48KMLAnnunciator]
     public let scancodes: [Int: [Emu48KMLAction]]
+
+    /// 与 FILES.C/KML.C 一样，省略 Class 时按 0 处理。仅返回已开放的运行配置。
+    package var calculatorModel: HPEmu48LegacyModel? {
+        switch (model, calculatorClass ?? 0) {
+        case ("G", 0): HPEmu48LegacyModel48GX
+        case ("Q", 50): HPEmu48LegacyModel50g
+        default: nil
+        }
+    }
 
     public var preferredSize: Emu48KMLSize {
         let numerator = scaleNumerator > 0 && scaleDenominator > 0

@@ -16,9 +16,10 @@
 "audio.mute" = "静音";
 
 "keyboard.mode" = "键盘模式";
+"keyboard.unavailable" = "HP 48GX 使用固定键位，目前只有 HP 50g 支持自定义快捷键。";
 "keyboard.follow" = "跟随当前界面";
 "keyboard.custom" = "自定义";
-"keyboard.source.custom" = "自定义快捷键会替代 KML 键盘脚本。皮肤按钮仍可点击，但鼠标脚本无法再用 IfPressed 检查实体键的按下状态。";
+"keyboard.source.custom" = "实体键使用自定义快捷键，屏幕按键仍可点击。";
 "keyboard.source.follow" = "当前映射为%@。选择“自定义”即可编辑下方的 HP 50g 共用快捷键。";
 "keyboard.loadFailed" = "无法载入已保存的快捷键，已改为跟随当前界面。原有快捷键配置保持不变。";
 "keyboard.note" = "快捷键按实体键位置识别，仅在计算器中生效。菜单快捷键已保留，macOS 可能会拦截系统快捷键或媒体键。";
@@ -60,7 +61,7 @@
 "record.empty" = "尚未录制快捷键";
 
 "custom.title" = "使用自定义快捷键？";
-"custom.message" = "自定义快捷键会替代当前的键盘映射，包括 KML 键盘脚本。皮肤按钮仍可点击，但鼠标脚本无法再用 IfPressed 检查实体键的按下状态。切换回“跟随当前界面”时会保留自定义快捷键。";
+"custom.message" = "自定义快捷键会替代默认键盘映射。切回“跟随当前界面”时会保留你的自定义快捷键。";
 "custom.action" = "使用自定义快捷键";
 "replace.title" = "替换已有快捷键？";
 "replace.message" = "%@ 已分配给 %@。要将它改为分配给 %@ 吗？";

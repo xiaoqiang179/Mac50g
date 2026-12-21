@@ -33,7 +33,7 @@ private final class WorkspaceSplitView: NSSplitView {
 
 @MainActor
 final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
-    private let calculator: NSViewController
+    private var calculator: NSViewController
     private let split = WorkspaceSplitView()
     let controls = WorkspaceControls()
     var assistantAvailable: Bool {
@@ -44,8 +44,12 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
     private let defaults: UserDefaults?
     private var panels: [WorkspaceTool: WorkspacePanel] = [:]
     private var widths: [WorkspaceTool: CGFloat] = [:]
+    private var placements: [WorkspaceTool: PanelPlacement] = [:]
     private var changing = false
-    private var minimum = NSSize(width: 460, height: 820)
+    private var restoringInitialFrame = true
+    private static let nativeMinimum = NSSize(width: 460, height: 820)
+    private var minimum = CalculatorWorkspace.nativeMinimum
+    private var nativeSize: NSSize?
     var makePanel: ((WorkspaceTool) -> WorkspacePanel?)?
     var focusCalculator: (() -> Void)?
     var onShow: ((WorkspaceTool) -> Void)?
@@ -103,42 +107,98 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
         return WorkspaceGeometry.panelCapacity(width: width, calculator: minimum.width, divider: split.dividerThickness)
     }
 
+    /// 只替换内容。调用方重绑新会话、按需设置皮肤后，再恢复侧栏和键盘焦点。
+    func replaceCalculator(with next: NSViewController, native: Bool, initial: Bool = false) {
+        guard calculator !== next else { return }
+        guard isViewLoaded else {
+            calculator = next
+            return
+        }
+        let previous = calculator.view.frame
+        let frame = mainWindow?.frame
+        let hadSidebars = split.arrangedSubviews.count > 1
+        if let responder = mainWindow?.firstResponder as? NSView, responder.isDescendant(of: split) {
+            mainWindow?.makeFirstResponder(nil)
+        }
+        changing = true
+        defer { changing = false }
+        if !initial { restoringInitialFrame = false }
+        // 不走 show(.hidden)，以免把会话交接误记成用户收起面板。
+        for panel in panels.values {
+            panel.onHide = nil
+            if panel.parent === self {
+                panel.view.removeFromSuperview()
+                panel.removeFromParent()
+            }
+        }
+        panels.removeAll()
+        calculator.view.removeFromSuperview()
+        calculator.removeFromParent()
+        calculator = next
+        addChild(next)
+        split.addArrangedSubview(next.view)
+        if native { minimum = Self.nativeMinimum }
+        updateMinimum()
+        if let window = mainWindow, let frame, !window.styleMask.contains(.fullScreen),
+           hadSidebars || (native && nativeSize != nil) {
+            // 临时扣除两侧停靠宽度，恢复时由新会话按可用设备重新展开。
+            let size = native ? nativeSize ?? previous.size : previous.size
+            let corner = NSPoint(x: frame.minX + previous.minX, y: frame.maxY)
+            resizeWindow(window, to: size, topLeft: corner)
+        }
+        if native { nativeSize = nil }
+        layoutPanes()
+        updateControls()
+    }
+
     func restorePanels() {
-        guard let defaults else { return }
         // 先恢复原来停靠的面板，再将旧版的独立窗口纳入同一布局。
         func saved(_ tool: WorkspaceTool) -> String? {
-            defaults.string(forKey: "workspace.\(tool.rawValue).placement")
+            guard tool != .assistant || assistantAvailable else { return nil }
+            return defaults?.string(forKey: "workspace.\(tool.rawValue).placement") ?? placements[tool]?.rawValue
         }
         let docked = WorkspaceTool.allCases.filter { saved($0) == PanelPlacement.docked.rawValue }
         let legacy = WorkspaceTool.allCases.filter { saved($0) == "detached" }
         let visible = (docked + legacy).prefix(panelCapacity)
-        let fits = split.bounds.width >= minimum.width + CGFloat(visible.count)
+        // 启动时窗口存档可能已经包含侧栏。换机后即使计算器很宽，也应在它两侧展开。
+        let fits = restoringInitialFrame && split.bounds.width >= minimum.width + CGFloat(visible.count)
             * (WorkspaceTool.minimumWidth + split.dividerThickness)
         for tool in visible {
             show(tool, restoring: fits)
         }
         for tool in legacy {
-            defaults.set(placement(of: tool).rawValue, forKey: "workspace.\(tool.rawValue).placement")
+            defaults?.set(placement(of: tool).rawValue, forKey: "workspace.\(tool.rawValue).placement")
         }
     }
 
     func applySkin(size: NSSize) {
         guard let window = mainWindow else { return }
+        if minimum == Self.nativeMinimum && !window.styleMask.contains(.fullScreen) {
+            nativeSize = calculator.view.frame.size
+        }
+        let topLeft = NSPoint(x: window.frame.minX, y: window.frame.maxY)
         // 皮肤从窗口安全区开始，保留其原有的有效高度和按键坐标。
         let inset = split.safeAreaInsets.top
         minimum = NSSize(width: min(size.width, 420), height: min(size.height, 420) + inset)
         updateMinimum()
         guard !window.styleMask.contains(.fullScreen) else { return }
         let extra = split.bounds.width - calculator.view.frame.width
-        let height = max(size.height + inset, window.contentMinSize.height)
-        var rect = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: size.width, height: height))
-        rect.size.width += extra
+        resizeWindow(window, to: NSSize(width: size.width + extra, height: size.height + inset), topLeft: topLeft)
+    }
+
+    private func resizeWindow(_ window: NSWindow, to size: NSSize, topLeft: NSPoint) {
+        let minimum = window.contentMinSize
+        let content = NSRect(x: 0, y: 0, width: max(size.width, minimum.width),
+                             height: max(size.height, minimum.height))
+        var rect = window.frameRect(forContentRect: content)
+        rect.origin = NSPoint(x: topLeft.x, y: topLeft.y - rect.height)
         if let screen = window.screen?.visibleFrame {
             rect.size.width = min(screen.width, rect.width)
             rect.size.height = min(screen.height, rect.height)
+            rect.origin.x = min(max(screen.minX, topLeft.x), screen.maxX - rect.width)
+            rect.origin.y = min(max(screen.minY, topLeft.y - rect.height), screen.maxY - rect.height)
         }
-        window.setFrame(rect, display: true)
-        window.center()
+        if window.frame != rect { window.setFrame(rect, display: true) }
     }
 
     func placement(of tool: WorkspaceTool) -> PanelPlacement {
@@ -217,6 +277,7 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
         layoutPanes()
         changing = false
         if target == .docked && !restoring { window.makeKeyAndOrderFront(nil) }
+        placements[tool] = target
         defaults?.set(target.rawValue, forKey: "workspace.\(tool.rawValue).placement")
         saveWidths()
     }

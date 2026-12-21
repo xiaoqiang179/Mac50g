@@ -102,6 +102,141 @@ struct CalculatorWorkspaceTests {
         }
     }
 
+    @Test func replacingCalculatorKeepsWindowAndRestoresNativeSizeAfterSkins() throws {
+        _ = NSApplication.shared
+        let initial = NSViewController()
+        initial.view = CalculatorKeyboardView()
+        let workspace = CalculatorWorkspace(calculator: initial, defaults: nil)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 510, height: 850),
+                              styleMask: [.titled, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        workspace.install(in: window)
+        let split = try #require(window.contentView as? NSSplitView)
+        let accessory = try #require(window.titlebarAccessoryViewControllers.first)
+        let nativeFrame = window.frame
+        let nativeMinimum = window.contentMinSize
+        #expect(window.makeFirstResponder(initial.view))
+        for width: CGFloat in [320, 420] {
+            let skin = NSViewController()
+            skin.view = NSView()
+            workspace.replaceCalculator(with: skin, native: false)
+            let frame = window.frame
+            workspace.applySkin(size: NSSize(width: width, height: 540))
+            #expect(window.frame.width == width)
+            #expect(window.contentMinSize.width == width)
+            #expect(window.frame.minX == frame.minX)
+            #expect(window.frame.maxY == frame.maxY)
+            #expect(split.arrangedSubviews.count == 1 && split.arrangedSubviews.first === skin.view)
+        }
+        let next = NSViewController()
+        next.view = HP48GXKeyboardPanel(frame: .zero)
+        workspace.replaceCalculator(with: next, native: true)
+        #expect(window.contentViewController === workspace)
+        #expect(window.titlebarAccessoryViewControllers.first === accessory)
+        #expect(workspace.controls.window === window)
+        #expect(initial.parent == nil && initial.view.window == nil)
+        #expect(window.firstResponder !== initial.view)
+        #expect(workspace.children.count == 1 && workspace.children.first === next)
+        #expect(split.arrangedSubviews.count == 1 && split.arrangedSubviews.first === next.view)
+        #expect(next.view.frame == split.bounds)
+        #expect(window.contentMinSize == nativeMinimum)
+        if let screen = window.screen, screen.visibleFrame.contains(nativeFrame) {
+            #expect(window.frame == nativeFrame)
+        }
+        let restored = window.frame
+        workspace.replaceCalculator(with: initial, native: true)
+        #expect(window.frame == restored)
+        #expect(window.makeFirstResponder(initial.view))
+    }
+
+    @Test func replacingSessionDiscardsHiddenAndDockedPanelsWithoutChangingPreferences() throws {
+        _ = NSApplication.shared
+        let name = "Mac50g.WorkspaceTests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let initial = NSViewController()
+        initial.view = NSView()
+        let workspace = CalculatorWorkspace(calculator: initial, defaults: defaults)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 820),
+                              styleMask: [.titled, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        workspace.install(in: window)
+        let screen = try #require(window.screen ?? NSScreen.main)
+        guard screen.visibleFrame.width >= 821 else { return }
+        var panels = [WorkspaceTool: WorkspacePanel]()
+        workspace.makePanel = { tool in
+            let content = NSViewController()
+            content.view = NSTextView()
+            let panel = WorkspacePanel(tool: tool, content: content)
+            panels[tool] = panel
+            return panel
+        }
+        workspace.show(.assistant)
+        workspace.toggle(.assistant)
+        if screen.visibleFrame.width >= 1700 {
+            window.setContentSize(NSSize(width: 850, height: 820))
+        }
+        workspace.show(.printer)
+        let printer = try #require(panels[.printer])
+        let assistant = try #require(panels[.assistant])
+        let width = printer.view.frame.width
+        let originalFrame = window.frame
+        let calculatorWidth = initial.view.frame.width
+        #expect(defaults.double(forKey: "workspace.printer.width") == Double(width))
+        #expect(window.makeFirstResponder(printer.children.first?.view))
+        let next = NSViewController()
+        next.view = HP48GXKeyboardPanel(frame: .zero)
+        workspace.replaceCalculator(with: next, native: true)
+        #expect(printer.parent == nil && printer.view.window == nil)
+        #expect(printer.onHide == nil && assistant.onHide == nil)
+        #expect(workspace.placement(of: .printer) == .hidden && workspace.controls.printer.state == .off)
+        #expect(defaults.string(forKey: "workspace.printer.placement") == "docked")
+        #expect(defaults.string(forKey: "workspace.assistant.placement") == "hidden")
+        #expect(defaults.double(forKey: "workspace.printer.width") == Double(width))
+        workspace.focusCalculator = { [weak next, weak window] in window?.makeFirstResponder(next?.view) }
+        workspace.restorePanels()
+        let replacement = try #require(panels[.printer])
+        #expect(replacement !== printer && replacement.view.window === window)
+        #expect(next.view.frame.width == calculatorWidth)
+        #expect(replacement.view.frame.width == width)
+        if screen.visibleFrame.contains(originalFrame) { #expect(window.frame == originalFrame) }
+        #expect(workspace.controls.printer.state == .on)
+        #expect(window.makeFirstResponder(replacement.children.first?.view))
+        press(replacement.closeButton)
+        #expect(window.firstResponder === next.view)
+        workspace.show(.assistant)
+        #expect(panels[.assistant] !== assistant)
+    }
+
+    @Test func unavailableAssistantRetainsItsInMemoryPlacementUntilTheNextSession() throws {
+        _ = NSApplication.shared
+        let controller = CalculatorWindowController(
+            session: EmulatorSession(persistenceEnabled: false, audioEnabled: false), restoreLayout: false)
+        let window = try #require(controller.window)
+        defer { window.close() }
+        let screen = try #require(window.screen ?? NSScreen.main)
+        guard screen.visibleFrame.width >= 821 else { return }
+        let workspace = controller.workspace
+        workspace.makePanel = { tool in
+            let content = NSViewController()
+            content.view = NSView()
+            return WorkspacePanel(tool: tool, content: content)
+        }
+        workspace.show(.assistant)
+        for available in [false, true] {
+            let next = NSViewController()
+            next.view = NSView()
+            workspace.replaceCalculator(with: next, native: true)
+            workspace.assistantAvailable = available
+            workspace.restorePanels()
+            #expect(workspace.placement(of: .assistant) == (available ? .docked : .hidden))
+        }
+    }
+
     @Test func panelSwitchesFollowClicksCommandsAndCloseButtons() throws {
         _ = NSApplication.shared
         let controller = CalculatorWindowController(

@@ -1,17 +1,17 @@
 <h1 align="center">Mac50g</h1>
-<p align="center"><strong>HP 50g graphing calculator emulator for macOS</strong></p>
+<p align="center"><strong>HP 50g and 48GX graphing calculator emulator for macOS</strong></p>
 <p align="center">
   English · <a href="README_ZH.md">简体中文</a>
 </p>
 <p align="center">
   <a href="https://github.com/xiaoqiang179/Mac50g/releases">Releases</a> ·
   <a href="#quick-start">Quick start</a> ·
-  <a href="#keyboard-and-skins">Keyboard and skins</a> ·
+  <a href="#native-keyboards">Native keyboards</a> ·
   <a href="#development">Development</a> ·
   <a href="COPYING">GPL-2.0-or-later</a>
 </p>
 
-Mac50g runs the HP 50g ROM in a native AppKit interface on **macOS 13 or later**.
+Mac50g runs HP 50g and HP 48GX ROMs in a native AppKit interface on **macOS 13 or later**.
 Work in algebraic or RPN mode, plot functions, and inspect printed output alongside
 the calculator. You can use the calculator offline without an AI account.
 
@@ -21,9 +21,8 @@ the calculator. You can use the calculator offline without an AI account.
 
 ## Quick start
 
-1. Open Mac50g and choose **File → Open ROM…** (⌘O). Supply your own HP 50g ROM.
-   The project does not distribute calculator firmware.
-2. Once the calculator is ready, check the top line of the LCD. The examples below
+1. Choose **File → Open ROM…** (⌘O) and select your own HP 50g or HP 48GX emulator ROM.
+2. Once the calculator is ready, check the top line of the LCD. The HP 50g examples below
    use **ALG** mode and **RAD** angle units.
 3. Press the keys in order. To enter π, press the blue left Shift key, then **SPC**.
 
@@ -35,8 +34,8 @@ the calculator. You can use the calculator offline without an AI account.
 ### Build from source
 
 For the interface shown above, build the current branch with a Swift 6 toolchain,
-Node.js 20 or later, and pnpm. Save your work first. The launch script closes any
-running Mac50g process.
+Node.js 20 or later, and pnpm. Quit Mac50g first so it can save your work.
+The script stops before rebuilding if Mac50g is running.
 
 ```sh
 git clone https://github.com/xiaoqiang179/Mac50g.git
@@ -45,7 +44,8 @@ pnpm --dir tools install
 ./script/build_and_run.sh
 ```
 
-The script builds the tools and launches `dist/Mac50g.app`.
+The script builds the tools and launches `dist/Mac50g.app`. Pass `50g` or `48gx` to start
+with a local development ROM.
 
 ## Workspace
 
@@ -87,26 +87,13 @@ and stack, or inspect printer output.
 **SD card.** Choose **File → New SD Card Folder…** or **Insert SD Card Folder…**
 to mount a Mac folder as Port 3. Use **Eject SD Card** to disconnect it.
 
-## Keyboard and skins
+## Native keyboards
 
-The default face uses scalable SVG legends, Latin Modern Math for formulas, and
-Fira Sans for numbers and labels. Custom shortcuts work across both interfaces.
-[Keyboard shortcut guide](docs/KEYBOARD_SHORTCUTS.md)
+The HP 50g keyboard uses scalable SVG legends, Latin Modern Math for formulas, and
+Fira Sans for numbers and labels. See the [keyboard shortcut guide](docs/KEYBOARD_SHORTCUTS.md).
+The HP 48GX has its own 49-key layout with a double-width ENTER and a 131×64 display.
 
-| Native AppKit keyboard | Calypso 2K by Carl Reinke |
-| :---: | :---: |
-| <img src="docs/images/default_skin.jpg" width="380" alt="Native HP 50g keyboard with silver function keys and typeset math symbols"> | <img src="docs/images/calypso2k-de-50g-skin.jpg" width="380" alt="Calypso 2K KML skin showing the same two calculations"> |
-
-Open **File → Open Emu48 KML Skin…** (⌘⇧O) and select the main `.kml` file.
-Keep its ROM, bitmaps, patches, and `.kmi` includes in their original relative
-locations. From the repository root, you can also run
-`dist/Mac50g.app/Contents/MacOS/Mac50g --kml /path/to/skin.kml`.
-
-The KML parser supports Windows-1252 text, case-sensitive tokens, locale and
-include directives, button scripts, scancodes, LCD indicators, transparency, and scaling.
-The emulator currently runs **HP 50g (Q)** firmware. It can parse KML files for
-other models, but cannot run them yet. Broader HP 48/49/50 support and Emu48+
-compatibility are [project goals](docs/PROJECT_PLAN.md).
+Tested ROMs include HP 50g emulator version 2.15 and HP 48GX revision R.
 
 ## Development
 
@@ -145,8 +132,8 @@ dist/Mac50g.app/Contents/MacOS/Mac50g --rom /path/to/rom.bin \
 - Printer exports support raw `.bin` or `.raw`, grayscale `.png`, and paginated
   `.pdf`. Use `--debug-clear-printer` to clear the roll before sending keys.
 - Debug sessions disable audio and normally leave saved state alone.
-  `--debug-use-state` restores and saves the regular session.
-  **`--debug-reset-memory` deletes the saved snapshot for this ROM** and reloads
+  `--debug-use-state` restores and saves a legacy session keyed by ROM.
+  **`--debug-reset-memory` deletes the snapshot for this ROM** and reloads
   it with cleared memory. The app asks for confirmation under
   **File → Reset Calculator Memory…**.
 

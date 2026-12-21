@@ -5,28 +5,39 @@
 "error.bitmap" = "无法载入 KML 位图（%@）。";
 "error.core" = "Emu48 拒绝了该操作（状态码 %@）。";
 "error.denied" = "无权访问：%@";
-"error.empty" = "KML 指定的 ROM 文件为空。";
 "error.encoding" = "KML 文件的编码必须为 UTF-8、Windows-1252 或 ISO Latin-1：%@";
 "error.include" = "KML 的 Include 引用了自身：%@";
 "error.missingEnd" = "KML 块缺少 End，起始位置 %@:%@";
 "error.missingFile" = "找不到文件：%@";
 "error.noBitmap" = "KML 的 Global 块未指定 Bitmap。";
-"error.noModel" = "仅支持 HP 50g/Q ROM。KML 未指定机型。";
+"error.noModel" = "KML 未指定机型。";
 "error.noROM" = "KML 的 Global 块未指定 Rom 文件。";
 "error.other" = "计算器操作失败（%@，%@）。";
 "error.parameters" = "KML 标记 %@ 的参数无效，位置 %@:%@";
 "error.printer" = "无法导出 HP 82240B 打印机数据。";
-"error.reset" = "请先载入与 HP 50g 兼容的 ROM，再重置计算器内存。";
-"error.size" = "KML 指定的 ROM 半字节数无效。";
+"error.reset" = "请先载入与当前机型兼容的 ROM，再重置计算器内存。";
+"error.romSize" = "当前机型需要 %@ 字节的打包 ROM，请检查机型及文件格式。";
+"error.size" = "未打包的 ROM 中每个字节只能包含一个半字节（0 至 15）。";
 "error.structure" = "KML 命令的嵌套结构无效，位置 %@:%@";
 "error.token" = "未知的 KML 标记 %@，位置 %@:%@";
 "error.unexpectedEnd" = "多余的 End，位置 %@:%@";
 "error.unreadable" = "无法读取 KML 文件：%@";
-"error.unsupported" = "仅支持 HP 50g/Q ROM。KML 指定的机型为 %@。";
+"error.hardware" = "此 KML 使用不兼容的硬件平台 %@。";
+"error.unknownROM" = "无法识别此文件。请选择 HP 50g 或 HP 48GX 的模拟器 ROM。";
+"error.ambiguousROM" = "多个机型共用此 ROM，无法确定机型。请使用 HP 50g 2.15 模拟器 ROM。";
+"error.modelMismatch" = "ROM 与指定的机型不匹配。";
+"error.snapshot" = "无法保存当前计算器的进度，已取消打开。";
+"error.savedState" = "此 ROM 的存档已损坏或不兼容，原存档已保留。";
+"error.rollback" = "无法恢复之前的计算器。请重新打开原来的存档。";
+"error.unsupported" = "暂不支持此 KML 的机型 %@ 和 Class %@。";
 "error.unterminated" = "KML 字符串未闭合，位置 %@:%@";
 
 "key.add" = "加";
 "key.alpha" = "字母模式";
+"key.custom" = "自定义菜单";
+"key.delete" = "向前删除";
+"key.math" = "数学菜单";
+"key.program" = "编程菜单";
 "key.apps" = "应用";
 "key.backspace" = "退格";
 "key.cosine" = "余弦";
@@ -81,10 +92,9 @@
 
 "keyboard.current" = "当前皮肤";
 "keyboard.default" = "默认 HP 50g 键盘";
+"keyboard.gx" = "HP 48GX 键盘";
 "keyboard.skin" = "KML：%@";
 
-"kml.choose" = "选择 Emu48 KML 皮肤";
-"kml.load" = "载入皮肤";
 
 "lamp.alert" = "提醒";
 "lamp.alpha" = "字母";
@@ -114,10 +124,10 @@
 "registers.working" = "64 位工作寄存器";
 
 "reset.confirm" = "重置";
-"reset.details" = "此操作会永久清空当前 ROM 的计算器内存（RAM），并重新载入 ROM。打印机纸带和 SD 卡文件将保留。";
+"reset.details" = "将清空当前计算器的内存，并用初始 ROM 重置 Flash。打印机纸带和 SD 卡文件会保留。";
 "reset.title" = "重置计算器内存？";
 
-"rom.choose" = "选择与 HP 50g 兼容的 ROM";
+"rom.choose" = "选择 HP 50g 或 HP 48GX ROM";
 "rom.load" = "载入 ROM";
 
 "sd.createError" = "无法创建 SD 卡文件夹。";
@@ -133,7 +143,7 @@
 "sd.open" = "无法打开所选文件夹。";
 "sd.status" = "无法挂载 SD 卡（状态码 %@）。";
 
-"status.chooseROM" = "请选择本地 HP 50g ROM 以启动计算器";
+"status.chooseROM" = "请选择本地 HP 50g 或 HP 48GX ROM 以启动计算器";
 "status.failure" = "内核运行失败（%@）";
 "status.fresh" = "已载入 ROM · 打包字节数 %@ · 半字节数 %@ · 新内存";
 "status.locked" = "AI 正在操作 · 普通键盘输入已锁定";

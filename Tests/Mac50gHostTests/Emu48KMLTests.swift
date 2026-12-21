@@ -1,8 +1,24 @@
+import Emu48LegacyCore
 import Foundation
 import Testing
 @testable import Mac50gHost
 
 struct Emu48KMLTests {
+    @Test func runnableModelRequiresCompatibleModelAndClass() throws {
+        let fixture = try KMLFixture()
+        let cases: [(String, String, HPEmu48LegacyModel?)] = [
+            ("G", "", HPEmu48LegacyModel48GX), ("G", "Class 0", HPEmu48LegacyModel48GX),
+            ("Q", "Class 50", HPEmu48LegacyModel50g), ("G", "Class 50", nil),
+            ("Q", "", nil), ("Q", "Class 49", nil), ("X", "", nil), ("S", "", nil)
+        ]
+        for (model, declaration, expected) in cases {
+            let url = try fixture.write("Global\n Model \"\(model)\"\n \(declaration)\nEnd\n",
+                                        named: "model.kml")
+            let skin = try Emu48KMLParser().parse(url: url)
+            #expect(skin.calculatorModel == expected)
+        }
+    }
+
     @Test
     func parsesLegacyBlocksIncludesLocaleAndResources() throws {
         let fixture = try KMLFixture()

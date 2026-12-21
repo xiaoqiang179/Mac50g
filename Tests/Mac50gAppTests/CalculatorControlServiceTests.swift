@@ -115,6 +115,18 @@ private final class VisualFeedbackRecorder: @unchecked Sendable {
 
 @Suite(.serialized)
 struct CalculatorControlServiceTests {
+    @Test func closedSessionRejectsLateRequestsFromConnectedClients() {
+        let host = FakeControlHost()
+        let handler = CalculatorControlHandler(host: host)
+        let service = CalculatorControlService(handler: handler)
+        service.stop(retiring: true)
+        #expect(handler.handle(request(method: "lock_input")).error != nil)
+        #expect(handler.handle(request(method: "get_status")).error != nil)
+        #expect(handler.handle(request(method: "press_keys", params: ["keys": .array([.string("one")])])).error != nil)
+        #expect(host.tappedKeys.isEmpty)
+        #expect(host.userCancelCount == 0)
+    }
+
     @Test func capabilitiesListsModelKeysAndTools() {
         let host = FakeControlHost()
         let handler = CalculatorControlHandler(host: host)

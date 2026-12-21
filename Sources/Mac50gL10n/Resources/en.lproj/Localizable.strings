@@ -3,7 +3,6 @@
 "menu.quit" = "Quit Mac50g";
 "menu.file" = "File";
 "menu.openROM" = "Open ROM…";
-"menu.openSkin" = "Open Emu48 KML Skin…";
 "menu.reset" = "Reset Calculator Memory…";
 "menu.openPrinter" = "Open Printer Data…";
 "menu.savePrinter" = "Save Printer Data As…";

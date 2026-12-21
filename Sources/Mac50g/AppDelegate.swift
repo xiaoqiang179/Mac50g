@@ -1,5 +1,6 @@
 import Mac50gL10n
 import AppKit
+import Emu48LegacyCore
 import Mac50gAIAssistant
 import Mac50gHost
 
@@ -7,7 +8,7 @@ import Mac50gHost
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var calculatorWindowController: CalculatorWindowController?
     private var debugTask: Task<Void, Never>?
-    private var emulatorSession: EmulatorSession?
+    private var emulatorSession: EmulatorSession? { calculatorWindowController?.session }
     private var preferencesWindowController: PreferencesWindowController?
     private var printerViewController: PrinterViewController?
     private var aiAssistantViewController: AIAssistantViewController?
@@ -31,45 +32,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return
         }
 
-        let session = EmulatorSession(
-            persistenceEnabled:
-                options.resetMemory ||
-                options.usePersistedState ||
-                !options.isEnabled,
-            audioEnabled: !options.isEnabled
-        )
-        emulatorSession = session
-        startControlService(session: session)
-        let controller = CalculatorWindowController(session: session, restoreLayout: !options.isEnabled)
-        calculatorWindowController = controller
-        controller.workspace.assistantAvailable = controlService != nil
-        controller.workspace.makePanel = { [weak self] in self?.makePanel($0) }
-        controller.workspace.onShow = { [weak self] tool in
-            if tool == .assistant { self?.aiAssistantViewController?.startIfNeeded() }
+        func fileArgument(_ flag: String) -> URL? {
+            guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else { return nil }
+            return URL(fileURLWithPath: arguments[index + 1])
         }
+        let rom = fileArgument("--rom")
+        let kml = fileArgument("--kml")
+        let expected = options.isEnabled || arguments.contains("--model") ? options.model : nil
+        let initial = Result<CalculatorFile?, Error> {
+            guard let url = kml ?? rom else { return nil }
+            return try CalculatorFile(at: url, asKML: kml != nil, romOverride: rom, expectedModel: expected,
+                                      existing50gStates: options.isEnabled ? nil : try? MachineStateStore())
+        }
+        let session = EmulatorSession(
+            persistenceEnabled: options.resetMemory || options.usePersistedState || !options.isEnabled,
+            audioEnabled: !options.isEnabled,
+            model: (try? initial.get())?.model ?? options.model
+        )
+        if !options.isEnabled && session.model == HPEmu48LegacyModel50g {
+            startControlService(session: session)
+        }
+        let controller = CalculatorWindowController(session: session, restoreLayout: !options.isEnabled)
+        bindCalculator(controller)
         controller.showWindow(nil)
         controller.workspace.restorePanels()
-
-        if let romFlag = arguments.firstIndex(of: "--rom"),
-           arguments.indices.contains(arguments.index(after: romFlag)) {
-            let romPath = arguments[arguments.index(after: romFlag)]
-            controller.loadROM(at: URL(fileURLWithPath: romPath))
-        }
-        if let kmlFlag = arguments.firstIndex(of: "--kml"),
-           arguments.indices.contains(arguments.index(after: kmlFlag)) {
-            let kmlPath = arguments[arguments.index(after: kmlFlag)]
-            controller.loadKML(at: URL(fileURLWithPath: kmlPath))
+        controller.applySettings(AppSettings.shared)
+        do {
+            if let file = try initial.get() { try controller.open(file) }
+        } catch {
+            if options.isEnabled {
+                writeDebugMessage(CalculatorErrorMessage.describe(error), error: true)
+                finishDebugCommands(exitCode: 1)
+                return
+            }
+            controller.presentCalculatorError(error)
         }
         if let speedFlag = arguments.firstIndex(of: "--speed"),
            arguments.indices.contains(arguments.index(after: speedFlag)),
            let speed = Double(arguments[arguments.index(after: speedFlag)]),
            speed >= 0.1 {
-            AppSettings.shared.speedMultiplier = speed
+            if controller.session.model == HPEmu48LegacyModel50g { AppSettings.shared.speedMultiplier = speed }
+            controller.setSpeedMultiplier(speed)
         }
-
-        // Apply persisted settings.  CLI flags (--speed) take precedence
-        // because we already wrote them to AppSettings above.
-        controller.applySettings(AppSettings.shared)
 
         if options.isEnabled {
             startDebugCommands(
@@ -80,6 +84,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
 
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private var supportsKeyboardShortcuts: Bool {
+        emulatorSession?.model == HPEmu48LegacyModel50g
+    }
+
+    func bindCalculator(_ controller: CalculatorWindowController) {
+        calculatorWindowController = controller
+        controller.workspace.assistantAvailable = controlService != nil
+        controller.workspace.makePanel = { [weak self] in self?.makePanel($0) }
+        controller.workspace.onShow = { [weak self] tool in
+            if tool == .assistant { self?.aiAssistantViewController?.startIfNeeded() }
+        }
+        controller.willReplaceCalculator = { [weak self] in
+            self?.aiAssistantViewController?.cancelTask()
+            self?.controlService?.stop(retiring: true)
+            self?.controlService = nil
+        }
+        controller.didReplaceCalculator = { [weak self] success in
+            self?.rebindCalculator(afterSuccess: success)
+        }
+    }
+
+    private func rebindCalculator(afterSuccess success: Bool) {
+        guard let controller = calculatorWindowController else { return }
+        if success {
+            printerViewController = nil
+            aiAssistantViewController?.stop()
+            aiAssistantViewController = nil
+        }
+        if controller.session.model == HPEmu48LegacyModel50g && controller.session.hasLoadedROM {
+            startControlService(session: controller.session)
+        }
+        preferencesWindowController?.keyboardEditingEnabled = supportsKeyboardShortcuts
+        controller.workspace.assistantAvailable = controlService != nil
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(
@@ -308,6 +347,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             let keyboard = KeyboardPreferencesViewController(
                 readConfiguration: { AppSettings.shared.keyboardConfiguration },
                 writeConfiguration: { [weak self] configuration in
+                    guard self?.supportsKeyboardShortcuts == true else { return }
                     for binding in configuration.bindings where configuration.mode == .custom {
                         if let reason = KeyboardEventAdapter.reservedReason(for: binding.stroke) {
                             throw NSError(domain: "Mac50g.Keyboard", code: 1,
@@ -327,16 +367,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             preferencesWindowController = PreferencesWindowController(keyboardViewController: keyboard)
         }
         calculatorWindowController?.cancelKeyboardInput()
+        preferencesWindowController?.keyboardEditingEnabled = supportsKeyboardShortcuts
         preferencesWindowController?.showWindow(sender)
         preferencesWindowController?.window?.makeKeyAndOrderFront(sender)
     }
 
     @objc private func openROM(_ sender: Any?) {
-        calculatorWindowController?.chooseAndLoadROM()
-    }
-
-    @objc private func openKML(_ sender: Any?) {
-        calculatorWindowController?.chooseAndLoadKML()
+        guard let controller = calculatorWindowController else { return }
+        let panel = NSOpenPanel()
+        panel.title = L10n.app("menu.openROM")
+        panel.message = L10n.calculator("rom.choose")
+        panel.prompt = L10n.calculator("rom.load")
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        controller.loadROM(at: url)
     }
 
     @objc private func resetCalculatorMemory(_ sender: Any?) {
@@ -457,13 +502,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             keyEquivalent: "o"
         )
         openItem.target = self
-        let openKMLItem = fileMenu.addItem(
-            withTitle: L10n.app("menu.openSkin"),
-            action: #selector(openKML(_:)),
-            keyEquivalent: "o"
-        )
-        openKMLItem.keyEquivalentModifierMask = [.command, .shift]
-        openKMLItem.target = self
 
         fileMenu.addItem(.separator())
 
@@ -612,6 +650,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if emulatorSession?.model == HPEmu48LegacyModel48GX,
+           let action = menuItem.action,
+           [#selector(newSDCard(_:)), #selector(insertSDCard(_:)),
+            #selector(ejectSDCard(_:))].contains(action) {
+            return false
+        }
         if menuItem.action == #selector(showPrinter(_:)) || menuItem.action == #selector(showAIAssistant(_:)) {
             let tool: WorkspaceTool = menuItem.action == #selector(showPrinter(_:)) ? .printer : .assistant
             let hidden = calculatorWindowController?.workspace.placement(of: tool) == .hidden

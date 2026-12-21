@@ -10,25 +10,25 @@ private let beeperLogger = Logger(
 
 final class BeeperAudioOutput: @unchecked Sendable {
     private static let sampleRate = 48_000.0
-    private static let cyclesPerSecond = 6_045_696.0
     static let maximumToneDuration = 10.0
 
     private let engine = AVAudioEngine()
     private let sampleBuffer = AudioSampleRingBuffer(capacity: 480_000)
     private var sourceNode: AVAudioSourceNode!
     private let synthLock = NSLock()
-    private var synthesizer = BeeperWaveformSynthesizer(
-        sampleRate: sampleRate,
-        cyclesPerSecond: cyclesPerSecond,
-        amplitude: 0.25
-    )
+    private var synthesizer: BeeperWaveformSynthesizer
     private var nextStartAttempt = 0.0
 
     /// When `false`, ``consume(_:)`` and ``consume(_:)`` drain audio
     /// data without rendering, effectively muting the output.
     var isEnabled = true
 
-    init() {
+    init(cyclesPerSecond: Double) {
+        synthesizer = BeeperWaveformSynthesizer(
+            sampleRate: Self.sampleRate,
+            cyclesPerSecond: cyclesPerSecond,
+            amplitude: 0.25
+        )
         let format = AVAudioFormat(
             commonFormat: .pcmFormatFloat32,
             sampleRate: Self.sampleRate,

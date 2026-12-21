@@ -9530,6 +9530,102 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   G 和 Q 快照均通过保存、复位、恢复、再次导出的逐字节比对。
   未覆盖完整 ROM 指令轨迹、外部 P2、实时逐行 LCD 扫描、Metakernel 和对象交换。
 
+## 2026-12-21 — 记录 0414 — 阶段 8A 独立键表和确定性 ROM 验证
+
+- 新增 Mac50gHost/HP48GXKey.swift、ModelDebugCommand.swift、HP48GXKeyTests 和
+  ModelDebugCommandTests。修改 Mac50gDebugOptions.swift 与 Mac50g/main.swift。
+  独立 CLI 按模拟周期执行逻辑键或 Out/In，固定 RTC，支持键后等待、超时及文本或 PBM
+  导出，阻止用转储路径覆盖 ROM，不启动 AppKit、自动存档和控制服务。
+- 对照 Real Calcs 3.0 的四份 48GX KML 及 x48 的 buttons_gx，49 个接点全部一致。
+  验证同排、组合、独立 ON、按下和释放。用本机修订版 R 从空内存启动，LCD 直接读到
+  `Try To Recover Memory?`。F6 选 NO，等待初始化后用 `2 ENTER 3 +` 得到 HOME 和
+  栈顶 5。键间等待用于扫描，最后增加 500 ms 让 ROM 完成栈操作。右换挡后按 ON 关机，
+  ON 唤醒和恢复快照均保留原帧及栈值。后续还需扩大长按、连按和复杂对象样本。
+
+## 2026-12-21 — 记录 0415 — 阶段 8A 接入 48GX 原生窗口、皮肤和独立存档
+
+- 更新 AppDelegate.swift、CalculatorViewController.swift、CalculatorWindowController.swift、
+  CalculatorFaceView.swift、LCDView.swift、Emu48KMLSkinView.swift、Emu48KML.swift、
+  EmulatorSession.swift、BeeperAudioOutput.swift 和中英文 Calculator.strings。新增
+  HP48GXKeyboardPanel.swift。修改 script/build_and_run.sh，增加独立 48gx 开发包。
+  机型在启动时选定。原生面板使用 9 排 49 键、双宽 ENTER、紫色和青色换挡键。
+  KML 由自身的 Scancode 驱动，检查 Q/50 或 G/0。50g 皮肤需明确声明 Class 50。
+- 裸 ROM 与 KML 共用长度检查、展开格式校验、补丁和打包入口。按机型控制节流、音频、
+  显示尺寸和存储目录。保留原 50g 目录。GX 关闭 SD 菜单、50g 快捷键配置和控制服务，
+  不改助手。更新 README、README_ZH、NOTICE、THIRD_PARTY_SOURCE_MATRIX、
+  PROJECT_PLAN、MODEL_EXPANSION_PLAN 和 EMU48_MIGRATION_AUDIT。
+- 新增 GXEmulatorSessionTests、HP48GXKeyboardPanelTests、HP48GXWindowTests，扩充
+  Emu48KMLTests。隔离目录用本地 2.15 和 R 验证 50g → 48GX → 50g → 48GX 会话重建。
+  读回 80/64/80/64 行和 369/123/369/123 周期，恢复帧逐像素一致，栈值分别为 7 和 5。
+  修正离屏测试对 key window 和休眠周期的假设，按 AppKit 命中结果派发鼠标事件，键盘走
+  NSWindow。原生窗口和 Real 48GX 中号全版皮肤与 Release CLI 的 131×64 输出逐像素相同。
+- 实际运行 `./script/build_and_run.sh 48gx`，用面板 F6、ENTER、加号和实体键盘事件
+  2、3 完成运算，窗口实见 HOME 第 1 层为 5。观察到窗口有后续输入，保留原会话。
+  最后增加的 Finder 启动默认机型标记等待下次重新组装预览包验证。
+- 带本机 ROM 和 KML 的完整 swift test 通过，XCTest 448 项、Swift Testing 102 项通过，
+  另跳过 1 项独立评测服务器。Debug、Release 构建通过。保留原控制服务并发捕获和测试
+  宏警告。运行 CodeGraph 同步、脚本语法、文档链接和 Git 差异检查。没有暂存、提交或
+  打包用户 ROM、皮肤和快照。下一项为同窗口切换及失败回滚，尚未做实际蜂鸣器听测。
+
+## 2026-12-21 — 记录 0416 — 统一 Mac50g 应用包并设计同窗口换机
+
+- 取代记录 0415 的独立预览包方案。修改 script/build_and_run.sh 和 AppDelegate.swift，
+  50g 与 48GX 都使用 `dist/Mac50g.app`、`Mac50g` 和 `com.sunyongqiang.Mac50g`。
+  移除预览包默认机型标记，48gx 仅传启动参数。构建前检查运行中的进程，取消强制结束和
+  强制新开实例，增加仅组装的 `--build`。确认两个进程均未运行后，将本地旧预览保留为
+  `.build/preview/Mac50g-48GX.app.disabled`。未改用户存档。
+- 更新 README、README_ZH、PROJECT_PLAN 和当时的同窗口切换设计。后续改为[按 ROM 打开](MODEL_EXPANSION_PLAN.md#按-rom-打开)。
+  参考 Plus SP67 的 EMU48.C 和 FILES.C，定义机型菜单、ROM 版本管理、先保存再交还内核、
+  失败恢复和同窗口往返验收。用现有 AppKit 面板和两份测试 LCD 生成离屏设计预览。
+  应用内仍在启动时选择机型，标题栏菜单、记忆上次机型和运行时回滚均待实现。
+- 本机 ROM 和 KML 完整测试通过，XCTest 448 项、Swift Testing 102 项，跳过独立评测服务器
+  1 项。实际执行 `./script/build_and_run.sh --build`，核对包名、唯一可执行文件、标识符、
+  SDK、图标和本地化。包内隔离 CLI 运行 48GX 的 F6、2、ENTER、3、+，LCD 与之前的
+  Release 转储逐像素一致。临时脚本替代进程查询和启动命令，核对 7 种参数和运行中分支。
+  检查脚本语法、文档链接、CodeGraph 同步和 Git 差异。未暂存或提交。
+
+## 2026-12-21 — 记录 0417 — 以 ROM 为入口，在原窗口打开并恢复计算器
+
+- 取代记录 0416 的机型按钮提案。按用户要求收起皮肤 UI。文件菜单保留“打开 ROM…”和
+  “最近打开”，沿用一个 Mac50g 应用和主窗口。KML 解析与 `--kml` 开发回归保留，不记入历史。
+  参考标准 SP68 和 Plus SP67 的 EMU48.C、KML.C 和 FILES.C，区分上游 KML 选择逻辑与
+  [本项目的原生 ROM 识别](MODEL_EXPANSION_PLAN.md#按-rom-打开)。
+- 新增 CalculatorROM.swift、CalculatorFile.swift、RecentCalculatorMenu.swift。更新 AppDelegate、
+  CalculatorWindowController、CalculatorViewController、CalculatorWorkspace、LCDView、EmulatorSession、
+  CalculatorControlService、中英文资源和启动脚本。按 ROM 内容校验机型、恢复点和资源，然后
+  交接单实例 worker，失效旧控制请求，更新键盘、指示灯、LCD 和侧栏。原机保存失败时终止打开，
+  恢复目标失败时保留损坏文件并还原原机。更换 ROM 会断开原先 50g 的 SD 目录。
+- 本地 Calypso 2.10 与 49G 合集镜像相同。使用明确的 50g 配置，在临时目录与 GX 做往返计算
+  通过。直接打开共用镜像时要求命中对应摘要的旧 50g 存档，否则提示歧义。当前原生识别已验证
+  50g 2.15 和 GX R，其他修订版仍要补样本。更新 README、README_ZH、KEYBOARD_SHORTCUTS、
+  PROJECT_PLAN、MODEL_EXPANSION_PLAN 和 EMU48_MIGRATION_AUDIT。
+- 新增 CalculatorROMTests、ROMOpeningTests、ROMReplacementTests。扩充 GXEmulatorSessionTests、
+  CalculatorWorkspaceTests、CalculatorFaceTests、CalculatorControlServiceTests 和 LanguageSwitchTests。
+  同一 NSWindow 两次直接打开、两次使用最近菜单，读回原生键盘焦点和 LCD 的 80/64/80/64 行，
+  对照计算结果 7/5/7/5 的帧逐像素一致。另测同名路径、清除历史、错误输入、旧会话延迟释放、
+  写入失败、坏档回滚与迟到请求。使用内存替身隔离系统最近记录，未改用户最近列表。
+- 带本地 ROM 和 KML 的完整 swift test 通过，XCTest 460 项，Swift Testing 106 项通过，
+  跳过独立评测服务器 1 项。Release 与 `./script/build_and_run.sh --build` 通过。用
+  `/usr/bin/open` 隔离启动成品，50g 的 131×80 LCD 读到 `Try To Recover Memory?`。
+  包内 GX 隔离 CLI 的 131×64 加法结果与参考帧相同。检查启动参数、资源、文档链接、
+  CodeGraph 和 Git 差异。保留已有 Swift 并发捕获与测试宏警告，未暂存或提交。
+
+## 2026-12-21 — 记录 0418 — 恢复 48GX 的通用与音频设置
+
+- 原先 AppDelegate 在 48GX 下禁用了整个“设置…”菜单，并在打开 GX 时关闭设置窗口。
+  现在两款机型均可通过菜单或 `⌘,` 打开设置。48GX 沿用固定键位，只禁用“键盘”页，
+  保留原有 SD 卡限制。设置窗口若正在显示“通用”或“音频”，打开 ROM 后保留当前页。
+- PreferencesWindowController 在 50g 键盘页转入 GX 时取消待确认操作，返回“通用”。
+  AppDelegate 在写入快捷键前再确认机型。切回 50g 后重新允许编辑。更新中英文
+  Settings.strings 和 KEYBOARD_SHORTCUTS.md。
+- KeyboardPreferencesTests 新增菜单校验、工具栏刷新、页面保留与录制取消测试。
+  首轮发现 AppKit 刷新时会重新启用“键盘”按钮，改由 NSToolbarItemValidation 按机型校验。
+  完整 `swift test` 通过，XCTest 460 项，Swift Testing 108 项，另跳过独立评测服务器 1 项。
+  `./script/build_and_run.sh --build` 通过。隔离 AppKit 测试从 50g 键盘页打开本地 GX R，
+  确认同一窗口回到“通用”，隐藏后通过主菜单派发 `⌘,` 可再次显示并进入“音频”。
+- 本次只调整设置入口与键盘编辑权限。两款机型的退出保存流程尚未读取“退出时自动保存”
+  选项，本次未更改存档策略。未暂存或提交。
+
 ## 2026-12-21 — 记录 0419 — 确定计算器助手的分层规划与执行架构
 
 - 在 AI_AGENT_ARCHITECTURE.md 确定单 Agent、分层 Plan-and-Execute、按需动态重规划和局部受限 ReAct。

@@ -5,28 +5,39 @@
 "error.bitmap" = "Cannot load the KML bitmap at %@.";
 "error.core" = "Emu48 rejected the operation (status %@).";
 "error.denied" = "Access denied: %@";
-"error.empty" = "The ROM declared by the KML file is empty.";
 "error.encoding" = "KML text is not UTF-8, Windows-1252, or ISO Latin-1: %@";
 "error.include" = "Recursive KML Include detected: %@";
 "error.missingEnd" = "Missing End for KML block starting at %@:%@";
 "error.missingFile" = "File not found: %@";
 "error.noBitmap" = "The KML Global block does not declare a Bitmap.";
-"error.noModel" = "Only HP 50g/Q ROMs are supported. The KML model is unspecified.";
+"error.noModel" = "The KML model is unspecified.";
 "error.noROM" = "The KML Global block does not declare a Rom file.";
 "error.other" = "The calculator operation failed (%@, %@).";
 "error.parameters" = "Invalid parameters for KML token %@ at %@:%@";
 "error.printer" = "The HP 82240B printer data could not be exported.";
-"error.reset" = "Load an HP 50g-compatible ROM before resetting calculator memory.";
-"error.size" = "The ROM declared by the KML file has an invalid nibble count.";
+"error.reset" = "Load a compatible ROM before resetting calculator memory.";
+"error.romSize" = "This model requires a %@-byte packed ROM. Check the model and file format.";
+"error.size" = "An unpacked ROM must contain one nibble per byte (0 to 15).";
 "error.structure" = "Invalid nested KML command structure at %@:%@";
 "error.token" = "Unknown KML token %@ at %@:%@";
 "error.unexpectedEnd" = "Unexpected End at %@:%@";
 "error.unreadable" = "Cannot read KML file: %@";
-"error.unsupported" = "Only HP 50g/Q ROMs are supported. The KML model is %@.";
+"error.hardware" = "Incompatible KML hardware platform %@.";
+"error.unknownROM" = "Unrecognized file. Choose an HP 50g or HP 48GX emulator ROM.";
+"error.ambiguousROM" = "Several calculators share this ROM. Use the HP 50g 2.15 emulator ROM to identify the model.";
+"error.modelMismatch" = "The ROM does not match the specified calculator model.";
+"error.snapshot" = "Unable to save the current calculator. The new file was not opened.";
+"error.savedState" = "The saved state for this ROM is damaged or incompatible. The original file was preserved.";
+"error.rollback" = "Unable to restore the previous calculator. Reopen its ROM.";
+"error.unsupported" = "Unsupported KML model %@ and class %@.";
 "error.unterminated" = "Unterminated KML string at %@:%@";
 
 "key.add" = "Add";
 "key.alpha" = "Alpha mode";
+"key.custom" = "Custom menu";
+"key.delete" = "Forward delete";
+"key.math" = "Math menu";
+"key.program" = "Program menu";
 "key.apps" = "Applications";
 "key.backspace" = "Backspace";
 "key.cosine" = "Cosine";
@@ -81,10 +92,9 @@
 
 "keyboard.current" = "Current skin";
 "keyboard.default" = "Default HP 50g keyboard";
+"keyboard.gx" = "HP 48GX keyboard";
 "keyboard.skin" = "KML: %@";
 
-"kml.choose" = "Choose an Emu48 KML skin";
-"kml.load" = "Load Skin";
 
 "lamp.alert" = "Alert";
 "lamp.alpha" = "Alpha";
@@ -114,10 +124,10 @@
 "registers.working" = "64-bit working registers";
 
 "reset.confirm" = "Reset";
-"reset.details" = "This permanently clears calculator RAM for the loaded ROM and reloads the ROM. Printer paper and SD card files are kept.";
+"reset.details" = "Clear this calculator’s memory and restore flash from its original ROM. Printer paper and SD card files will be kept.";
 "reset.title" = "Reset Calculator Memory?";
 
-"rom.choose" = "Choose an HP 50g-compatible ROM";
+"rom.choose" = "Choose an HP 50g or HP 48GX ROM";
 "rom.load" = "Load ROM";
 
 "sd.createError" = "Failed to create SD card folder.";
@@ -133,7 +143,7 @@
 "sd.open" = "Cannot open the selected directory.";
 "sd.status" = "SD card mount failed (status %@).";
 
-"status.chooseROM" = "Choose a local HP 50g ROM to start the calculator";
+"status.chooseROM" = "Choose a local HP 50g or HP 48GX ROM to start the calculator";
 "status.failure" = "Core failed (%@)";
 "status.fresh" = "ROM loaded · Packed bytes: %@ · Nibbles: %@ · Fresh memory";
 "status.locked" = "AI in control · Keyboard input locked";

@@ -1,17 +1,17 @@
 <h1 align="center">Mac50g</h1>
-<p align="center"><strong>原生 macOS HP 50g 图形计算器模拟器</strong></p>
+<p align="center"><strong>原生 macOS HP 50g 和 48GX 图形计算器模拟器</strong></p>
 <p align="center">
   <a href="README.md">English</a> · 简体中文
 </p>
 <p align="center">
   <a href="https://github.com/xiaoqiang179/Mac50g/releases">发布版本</a> ·
   <a href="#快速上手">快速上手</a> ·
-  <a href="#键盘与皮肤">键盘与皮肤</a> ·
+  <a href="#原生键盘">原生键盘</a> ·
   <a href="#开发与测试">开发与测试</a> ·
   <a href="COPYING">GPL-2.0-or-later</a>
 </p>
 
-Mac50g 在 **macOS 13 及以上版本**运行 HP 50g ROM。你可以在原生 AppKit 界面中使用
+Mac50g 在 **macOS 13 及以上版本**运行 HP 50g 和 HP 48GX ROM。你可以在原生 AppKit 界面中使用
 代数或逆波兰（RPN）模式计算、绘制函数曲线，同时在旁边查看打印输出。
 计算器可以离线使用，无需 AI 账户。
 
@@ -21,8 +21,8 @@ Mac50g 在 **macOS 13 及以上版本**运行 HP 50g ROM。你可以在原生 Ap
 
 ## 快速上手
 
-1. 打开 Mac50g，选择 **文件 → 打开 ROM…**（⌘O），载入自己提供的 HP 50g ROM。项目不分发计算器固件。
-2. 待计算器就绪，检查 LCD 顶部的模式。下列示例使用 **ALG** 代数模式和 **RAD** 弧度制。
+1. 首次使用时，选择 **文件 → 打开 ROM…**（⌘O），提供自己的 HP 50g 或 48GX 模拟器 ROM。
+2. 待计算器就绪，检查 LCD 顶部的模式。下列 50g 示例使用 **ALG** 代数模式和 **RAD** 弧度制。
 3. 按表中顺序逐键输入。输入 π 时，先按蓝色左换挡键，再按 **SPC**。
 
 | 算式 | 计算器按键 | 结果 |
@@ -33,7 +33,7 @@ Mac50g 在 **macOS 13 及以上版本**运行 HP 50g ROM。你可以在原生 Ap
 ### 从源码构建
 
 要使用截图中的界面，请从当前分支构建。需要 Swift 6 工具链、Node.js 20 或更新版本及 pnpm。
-启动脚本会结束正在运行的 Mac50g 进程，请先保存当前工作。
+如果 Mac50g 正在运行，请先正常退出。启动脚本会检查已有进程，避免中断保存。
 
 ```sh
 git clone https://github.com/xiaoqiang179/Mac50g.git
@@ -42,7 +42,18 @@ pnpm --dir tools install
 ./script/build_and_run.sh
 ```
 
-脚本会构建配套工具并启动 `dist/Mac50g.app`。
+脚本会构建配套工具并启动 `dist/Mac50g.app`。只构建可用 `./script/build_and_run.sh --build`。
+
+### 试用 HP 48GX
+
+用 48GX 修订版 R 的 `gxrom-r` 启动计算器。要继续之前的 50g 计算，打开原 50g ROM。
+开发脚本支持 `./script/build_and_run.sh 50g` 和 `./script/build_and_run.sh 48gx`。后者会传入
+`HP48GX_ROM` 或默认路径 `emu48/roms/HP48GX-R/gxrom-r` 下的 ROM。
+
+首次用空白内存启动修订版 R，看到 `Try To Recover Memory?` 可按最右侧的 **F6** 选择 **NO**。
+等到 HOME 出现后，按 `2 ENTER 3 +`，栈顶应显示 `5`。原生面板采用 48GX 的 49 键布局。
+键盘上的 `[` 和 `]` 对应左右换挡，Tab 对应 α，Esc 对应 ON。更多键位及限制见
+[48GX 移植进度](docs/MODEL_EXPANSION_PLAN.md#第一个里程碑)。
 
 ## 工作区
 
@@ -80,23 +91,13 @@ pnpm --dir tools install
 **目录型 SD 卡**　通过 **文件 → 新建 SD 卡文件夹…** 新建文件夹，或通过
 **插入 SD 卡文件夹…** 将现有 Mac 文件夹挂载到 Port 3。用 **推出 SD 卡** 弹出。
 
-## 键盘与皮肤
+## 原生键盘
 
-默认键盘使用可缩放的 SVG 图例。数学公式采用 Latin Modern Math，数字和功能名采用
-Fira Sans。默认界面和 KML 皮肤共用自定义快捷键。[快捷键使用说明](docs/KEYBOARD_SHORTCUTS.md)
+50g 默认键盘使用可缩放的 SVG 图例。数学公式采用 Latin Modern Math，数字和功能名采用
+Fira Sans。可在 50g 的设置中[自定义快捷键](docs/KEYBOARD_SHORTCUTS.md)。
+48GX 使用自己的 49 键布局、双宽 ENTER 和 131×64 LCD。
 
-| 原生 AppKit 键盘 | Carl Reinke 的 Calypso 2K 皮肤 |
-| :---: | :---: |
-| <img src="docs/images/default_skin.jpg" width="380" alt="银灰色功能键和数学公式键帽的默认界面"> | <img src="docs/images/calypso2k-de-50g-skin.jpg" width="380" alt="Calypso 2K 皮肤显示相同的两道计算"> |
-
-选择 **文件 → 打开 Emu48 KML 皮肤…**（⌘⇧O）打开主 `.kml` 文件。保持皮肤包中
-ROM、位图、补丁和 `.kmi` 引用文件的相对路径不变。也可在仓库根目录运行
-`dist/Mac50g.app/Contents/MacOS/Mac50g --kml /path/to/skin.kml`。
-
-KML 解析器支持 Windows-1252 文本、区分大小写的标记、Locale、Include、按钮脚本、
-Scancode、LCD 指示灯、透明色和缩放。当前内核只运行 **HP 50g（Q）** 的 ROM。
-其他机型的 KML 可解析，暂时无法运行。
-支持更多 HP 48/49/50 机型和完整兼容 Emu48+ 是后续的[项目目标](docs/PROJECT_PLAN.md)。
+已验证的镜像包括 HP 50g 模拟器版 2.15 和 HP 48GX 修订版 R。
 
 ## 开发与测试
 
@@ -129,8 +130,8 @@ dist/Mac50g.app/Contents/MacOS/Mac50g --rom /path/to/rom.bin \
   显示开关、对比度、指示灯状态和帧序号。
 - 打印机支持原始流 `.bin`、`.raw`、灰度 `.png` 和分页 `.pdf`。
   `--debug-clear-printer` 会在按键前清空纸卷。
-- 调试会话默认关闭音频，不读写正式状态。用 `--debug-use-state` 可恢复并保存正式会话。
-  **`--debug-reset-memory` 会删除当前 ROM 的正式快照**，清空内存并重新载入 ROM。
+- 调试会话默认关闭音频，不读写自动存档。用 `--debug-use-state` 可恢复并保存按 ROM 匹配的进度。
+  **`--debug-reset-memory` 会删除当前 ROM 的快照**，清空内存并重新载入 ROM。
   应用菜单 **文件 → 重置计算器内存…** 执行前会要求确认。
 
 </details>

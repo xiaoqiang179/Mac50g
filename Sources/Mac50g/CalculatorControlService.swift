@@ -156,6 +156,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
     private let keyNameList: [String]
     /// 串行化按键序列与其它控制状态。等待间隔时会放开，让 `cancel` 和读屏能进来。
     private let gate = NSCondition()
+    private var retired = false
     private var pressEpoch = 0
     private var pressActive = false
     /// 当前由外部控制按住、尚未释放的按键（供幂等与视觉反馈、`heldKeys` 回报）。
@@ -243,7 +244,8 @@ final class CalculatorControlHandler: @unchecked Sendable {
                 result = try pressKeys(request.params ?? [:])
             default:
                 result = try withGate {
-                    try dispatch(method: request.method, params: request.params ?? [:])
+                    guard !retired else { throw ControlRequestError.internalError("calculator closed") }
+                    return try dispatch(method: request.method, params: request.params ?? [:])
                 }
             }
             return ControlResponse(
@@ -466,6 +468,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
     private func beginPress(token: String?) throws -> Int? {
         gate.lock()
         defer { gate.unlock() }
+        guard !retired else { throw ControlRequestError.internalError("calculator closed") }
         expireInputLockIfNeeded()
         try requireOwner(token)
         let epoch = pressEpoch
@@ -523,8 +526,9 @@ final class CalculatorControlHandler: @unchecked Sendable {
     }
 
     /// 仅供本机宿主停止服务或用户紧急停止，外部请求仍须校验归属。
-    func stopInput() {
+    func stopInput(retiring: Bool = false) {
         withGate {
+            if retiring { retired = true }
             if userInputLocked { clearInputLock() }
             else { revokeControlInput() }
         }
@@ -908,8 +912,9 @@ final class CalculatorControlService {
         self.source = source
     }
 
-    func stop() {
-        if listenSocket >= 0 { handler.stopInput() }
+    func stop(retiring: Bool = false) {
+        // 监听停止后，已接受的连接仍可能有请求在途中。交还内核时一并失效。
+        if listenSocket >= 0 || retiring { handler.stopInput(retiring: retiring) }
         acceptNonBlocking = false
         source?.cancel()
         source = nil

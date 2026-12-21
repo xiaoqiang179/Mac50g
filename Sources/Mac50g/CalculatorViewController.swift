@@ -1,18 +1,19 @@
 import AppKit
+import Emu48LegacyCore
 import Mac50gL10n
 import Mac50gHost
 
 @MainActor
 final class CalculatorViewController: NSViewController {
-    private let session: EmulatorSession
+    let session: EmulatorSession
     private let lcdView: LCDView
-    private let keyboardPanel = HP50gKeyboardPanel()
+    private var gxPanel: HP48GXKeyboardPanel?
+    private var isGX: Bool { session.model == HPEmu48LegacyModel48GX }
     private let statusLabel = NSTextField(labelWithString: "")
     private enum Status {
         case waiting
         case loaded(EmulatorSession.ROMLoadResult)
         case running(EmulatorRuntimeStatus)
-        case failed(Error)
     }
     private var status: Status = .waiting {
         didSet { refreshStatus() }
@@ -21,12 +22,13 @@ final class CalculatorViewController: NSViewController {
     private var defaultFace: CalculatorFaceView?
     private var skinView: Emu48KMLSkinView?
     private var keyboardCoordinator: CalculatorKeyboardCoordinator?
-    var onSkinChange: ((Emu48KMLSize, String) -> Void)?
+    var hasSkin: Bool { skinView != nil }
     var onRuntimeStatus: ((EmulatorRuntimeStatus) -> Void)?
 
     init(session: EmulatorSession) {
         self.session = session
-        lcdView = LCDView(pixelWidth: 131, pixelHeight: 80)
+        let geometry = LCDView.geometry(for: session.model)
+        lcdView = LCDView(pixelWidth: geometry.pixelWidth, pixelHeight: geometry.pixelHeight)
 
         super.init(nibName: nil, bundle: nil)
     }
@@ -37,25 +39,28 @@ final class CalculatorViewController: NSViewController {
     }
 
     override func loadView() {
-        let rootView = CalculatorKeyboardView()
+        let rootView: NSView
+        let keyboardPanel: NSView
+        if isGX {
+            rootView = NSView()
+            let panel = HP48GXKeyboardPanel(frame: .zero)
+            panel.onKeyChange = { [weak session] key, pressed in
+                guard let session, session.hasLoadedROM else { return }
+                session.setMatrixKey(output: Int(key.row), input: Int(key.inputMask),
+                                     pressed: pressed, source: "gx/\(key.rawValue)")
+            }
+            gxPanel = panel
+            keyboardPanel = panel
+        } else {
+            let root = CalculatorKeyboardView()
+            let panel = HP50gKeyboardPanel()
+            rootView = root
+            keyboardPanel = panel
+            configure50gKeyboard(root: root, panel: panel)
+        }
         rootView.wantsLayer = true
         rootView.layer?.backgroundColor = NSColor(calibratedWhite: 0.20, alpha: 1).cgColor
         view = rootView
-        keyboardCoordinator = CalculatorKeyboardCoordinator(session: session, rootView: rootView,
-                                                            panel: keyboardPanel)
-        keyboardCoordinator?.apply(AppSettings.shared.keyboardConfiguration)
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleControlKeyVisualState(_:)),
-            name: .mac50gControlKeyVisualState,
-            object: nil
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleControlUserInputLock(_:)),
-            name: .mac50gControlUserInputLock,
-            object: nil
-        )
 
         statusLabel.font = .systemFont(ofSize: 12, weight: .medium)
         statusLabel.alignment = .center
@@ -73,75 +78,36 @@ final class CalculatorViewController: NSViewController {
         defaultFace = face
     }
 
+    private func configure50gKeyboard(root: CalculatorKeyboardView, panel: HP50gKeyboardPanel) {
+        keyboardCoordinator = CalculatorKeyboardCoordinator(session: session, rootView: root, panel: panel)
+        keyboardCoordinator?.apply(AppSettings.shared.keyboardConfiguration)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(handleControlKeyVisualState(_:)),
+            name: .mac50gControlKeyVisualState, object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(handleControlUserInputLock(_:)),
+            name: .mac50gControlUserInputLock, object: nil
+        )
+    }
+
     override func viewDidAppear() {
         super.viewDidAppear()
         focusKeyboard()
     }
 
     func focusKeyboard() {
-        view.window?.makeFirstResponder(skinView ?? view)
+        view.window?.makeFirstResponder(gxPanel ?? skinView ?? view)
     }
 
-    func chooseAndLoadROM() {
-        let panel = NSOpenPanel()
-        panel.title = L10n.calculator("rom.choose")
-        panel.prompt = L10n.calculator("rom.load")
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = []
-
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        loadROM(at: url)
-    }
-
-    func chooseAndLoadKML() {
-        let panel = NSOpenPanel()
-        panel.title = L10n.calculator("kml.choose")
-        panel.prompt = L10n.calculator("kml.load")
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = []
-
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        loadKML(at: url)
-    }
-
-    func loadKML(at url: URL) {
-        do {
-            let skin = try Emu48KMLParser().parse(url: url)
-            guard skin.model == "Q" else {
-                throw KMLLoadError.unsupportedModel(skin.model)
-            }
-            guard skin.background.size.width > 0, skin.background.size.height > 0 else {
-                throw KMLLoadError.invalidBackground
-            }
-            guard let romURL = skin.romURL else {
-                throw KMLLoadError.missingROM
-            }
-            let newSkinView = try Emu48KMLSkinView(skin: skin)
-            newSkinView.peekMemory = { [weak self] address in
-                self?.session.peekMemory(at: address) ?? 0
-            }
-
-            cancelKeyboardInput()
-            status = .loaded(try session.loadKMLROM(at: romURL, patches: skin.patchURLs))
-            installSkinView(newSkinView)
-            startSession()
-            let title = skin.title ?? url.deletingPathExtension().lastPathComponent
-            onSkinChange?(skin.preferredSize, title)
-        } catch {
-            present(error: error)
+    func display(_ result: EmulatorSession.ROMLoadResult, skin: Emu48KMLSkinView?) {
+        _ = view
+        if let skin {
+            skin.peekMemory = { [weak session] address in session?.peekMemory(at: address) ?? 0 }
+            installSkinView(skin)
         }
-    }
-
-    func loadROM(at url: URL) {
-        do {
-            cancelKeyboardInput()
-            status = .loaded(try session.loadROM(at: url))
-            startSession()
-        } catch {
-            present(error: error)
-        }
+        status = .loaded(result)
+        startSession()
     }
 
     var canResetCalculatorMemory: Bool {
@@ -163,7 +129,16 @@ final class CalculatorViewController: NSViewController {
         cancelKeyboardInput()
         skinView?.removeFromSuperview()
         skinView = newSkinView
-        keyboardCoordinator?.installSkin(newSkinView)
+        if isGX {
+            gxPanel = nil
+            newSkinView.onInputCancellation = { [weak self] in self?.cancelKeyboardInput() }
+            newSkinView.onButtonMatrixChange = { [weak session] id, output, input, pressed in
+                session?.setMatrixKey(output: output, input: input, pressed: pressed,
+                                      source: "kml/gx/\(id)")
+            }
+        } else {
+            keyboardCoordinator?.installSkin(newSkinView)
+        }
         defaultFace?.removeFromSuperview()
         defaultFace = nil
         view.layer?.backgroundColor = NSColor.black.cgColor
@@ -179,7 +154,7 @@ final class CalculatorViewController: NSViewController {
         view.window?.makeFirstResponder(newSkinView)
     }
 
-    private func startSession() {
+    func startSession() {
         session.start { [weak self] runtime in
             guard let self else { return }
             onRuntimeStatus?(runtime)
@@ -224,25 +199,15 @@ final class CalculatorViewController: NSViewController {
             let state = runtime.localizedState
             tooltip = L10n.calculator("status.runtime", state, pc, runtime.cycles.formatted(),
                                       runtime.executedInstructions.formatted())
-            message = runtime.failureCode != nil || !runtime.lcdDisplayOn ? state : ""
-        case .failed(let error):
-            message = CalculatorErrorMessage.describe(error)
-            tooltip = message
+            if runtime.failureCode != nil || !runtime.lcdDisplayOn {
+                message = state
+            } else {
+                message = isGX ? "HP 48GX" : ""
+            }
         }
         statusLabel.toolTip = tooltip
         let visible = userInputLocked ? L10n.calculator("status.locked") : message
         if statusLabel.stringValue != visible { statusLabel.stringValue = visible }
-    }
-
-    private func present(error: Error) {
-        status = .failed(error)
-        let alert = CalculatorErrorMessage.alert(for: error)
-        if let window = view.window {
-            alert.beginSheetModal(for: window)
-        } else {
-            alert.runModal()
-        }
-        NSSound.beep()
     }
 
     func setSpeedMultiplier(_ multiplier: Double) {
@@ -254,7 +219,14 @@ final class CalculatorViewController: NSViewController {
         keyboardCoordinator?.apply(configuration)
     }
 
-    func cancelKeyboardInput() { keyboardCoordinator?.cancelInput() }
+    func cancelKeyboardInput() {
+        if isGX {
+            gxPanel?.cancelInput()
+            skinView?.resetInput()
+            session.cancelUserKeyboardInput()
+        }
+        keyboardCoordinator?.cancelInput()
+    }
 
     @objc private func handleControlUserInputLock(_ notification: Notification) {
         userInputLocked = notification.userInfo?["locked"] as? Bool ?? false
@@ -262,7 +234,7 @@ final class CalculatorViewController: NSViewController {
     }
 
     var keyboardInterfaceDescription: String {
-        keyboardCoordinator?.interfaceDescription ?? L10n.calculator("keyboard.default")
+        keyboardCoordinator?.interfaceDescription ?? L10n.calculator(isGX ? "keyboard.gx" : "keyboard.default")
     }
 
     /// 外部控制（AI/MCP agent）按键的视觉反馈：把按下/释放转发给协调器，使屏幕按键高亮。
@@ -297,12 +269,6 @@ final class CalculatorViewController: NSViewController {
     }
 }
 
-private enum KMLLoadError: Error {
-    case unsupportedModel(Character?)
-    case invalidBackground
-    case missingROM
-}
-
 extension EmulatorRuntimeStatus {
     var localizedState: String {
         if let failureCode { return L10n.calculator("status.failure", String(failureCode)) }
@@ -322,22 +288,38 @@ enum CalculatorErrorMessage {
 
     static func describe(_ error: Error) -> String {
         switch error {
-        case let error as KMLLoadError:
+        case is MachineStateStore.StoreError:
+            return L10n.calculator("error.savedState")
+        case let error as CalculatorROM.DetectionError:
             switch error {
-            case .unsupportedModel(let model):
+            case .unrecognized: return L10n.calculator("error.unknownROM")
+            case .ambiguous: return L10n.calculator("error.ambiguousROM")
+            case .modelMismatch: return L10n.calculator("error.modelMismatch")
+            }
+        case let error as EmulatorSession.ReplacementError:
+            switch error {
+            case .snapshotUnavailable: return L10n.calculator("error.snapshot")
+            case .invalidSavedState: return L10n.calculator("error.savedState")
+            case .rollbackFailed: return L10n.calculator("error.rollback")
+            }
+        case let error as CalculatorFile.FileError:
+            switch error {
+            case .unsupportedKML(let model, let calculatorClass):
                 guard let model else { return L10n.calculator("error.noModel") }
-                return L10n.calculator("error.unsupported", String(model))
+                return L10n.calculator("error.unsupported", String(model), String(calculatorClass ?? 0))
+            case .invalidPlatform(let platform): return L10n.calculator("error.hardware", platform)
             case .invalidBackground: return L10n.calculator("error.background")
             case .missingROM: return L10n.calculator("error.noROM")
             }
         case SkinViewError.missingBitmap(let path):
             guard let path else { return L10n.calculator("error.noBitmap") }
             return L10n.calculator("error.bitmap", path)
+        case let error as EmulatorSession.ROMSizeError:
+            return L10n.calculator("error.romSize", error.expectedBytes.formatted())
         case let error as EmulatorSession.SessionError:
             switch error {
             case .legacyCoreFailure(let status): return L10n.calculator("error.core", String(status.rawValue))
-            case .emptyKMLROM: return L10n.calculator("error.empty")
-            case .invalidKMLROMSize: return L10n.calculator("error.size")
+            case .invalidROMNibble: return L10n.calculator("error.size")
             case .noROMLoaded: return L10n.calculator("error.reset")
             case .printerDataUnavailable: return L10n.calculator("error.printer")
             }

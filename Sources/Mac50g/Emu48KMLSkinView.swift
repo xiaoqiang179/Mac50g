@@ -23,7 +23,8 @@ final class Emu48KMLSkinView: NSView {
 
     private let mainImage: NSImage
     private let annunciatorImage: NSImage?
-    private var lcdPixels = [UInt8](repeating: 0, count: 131 * 80)
+    private let lcdGeometry: LCDBezelGeometry
+    private var lcdPixels: [UInt8]
     private var lcdContrast: UInt8 = 0
     private var annunciatorStates = [Bool](repeating: false, count: 6)
     private var pressedKeyCodes: [UInt16: Int] = [:]
@@ -32,13 +33,15 @@ final class Emu48KMLSkinView: NSView {
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
 
-    init(skin: Emu48KMLSkin) throws {
+    init(skin: Emu48KMLSkin, lcdGeometry: LCDBezelGeometry) throws {
         guard let bitmapURL = skin.bitmapURL,
               let image = NSImage(contentsOf: bitmapURL) else {
             throw SkinViewError.missingBitmap(skin.bitmapURL?.path)
         }
         Self.normalizePixelSize(of: image)
         self.skin = skin
+        self.lcdGeometry = lcdGeometry
+        lcdPixels = [UInt8](repeating: 0, count: lcdGeometry.pixelWidth * lcdGeometry.pixelHeight)
         mainImage = Self.applyingColorKey(
             to: image,
             color: skin.transparencyColor,
@@ -254,14 +257,14 @@ final class Emu48KMLSkinView: NSView {
         let frame = Emu48KMLRect(
             x: display.origin.x,
             y: display.origin.y,
-            width: 131 * display.zoomX,
-            height: 80 * display.zoomY
+            width: lcdGeometry.pixelWidth * display.zoomX,
+            height: lcdGeometry.pixelHeight * display.zoomY
         )
         let destination = viewRect(for: frame, contentRect: contentRect)
         let colors = display.resolvedColors(contrast: lcdContrast)
 
         guard let context = NSGraphicsContext.current?.cgContext,
-              let lcdImage = Self.makeLCDImage(
+              let lcdImage = makeLCDImage(
                 pixels: lcdPixels,
                 background: colors.background,
                 foreground: colors.foreground
@@ -271,15 +274,13 @@ final class Emu48KMLSkinView: NSView {
         context.draw(lcdImage, in: destination)
     }
 
-    /// Build a CGImage from the 131×80 LCD pixel buffer — a single blit
-    /// replaces thousands of per-pixel `fill()` calls.
-    private static func makeLCDImage(
+    private func makeLCDImage(
         pixels: [UInt8],
         background: Emu48KMLColor,
         foreground: Emu48KMLColor
     ) -> CGImage? {
-        let pixelWidth = 131
-        let pixelHeight = 80
+        let pixelWidth = lcdGeometry.pixelWidth
+        let pixelHeight = lcdGeometry.pixelHeight
         let bytesPerRow = pixelWidth * 4
         var bitmap = [UInt8](repeating: 0, count: pixelHeight * bytesPerRow)
 

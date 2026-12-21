@@ -1,6 +1,6 @@
 # Mac50g 多机型扩展计划
 
-核对日期　2026-12-21　｜　[项目计划](PROJECT_PLAN.md) 阶段 8A　｜　48GX 优先
+核对日期　2026-12-21　｜　[项目计划](PROJECT_PLAN.md) 阶段 8A　｜　48GX 首版可试用
 
 **保留 HP 50g，只新增 48GX、48SX 和 49G。**
 先用 48GX 打通经典 Saturn、64 行显示和跨机型存档隔离。48SX 复用 48 系的对象和外卡工作流。
@@ -54,6 +54,39 @@
 
 **让 48GX 无外卡冷启动，完成一次运算，并能切回 50g 恢复原来的计算。**
 
+### 已验证的路径
+
+在同一个 `Mac50g.app` 里通过 **文件 → 打开 ROM…** 选择 `gxrom-r`。
+应用支持 512 KiB packed 或 1 MiB unpacked GX ROM。开发脚本 `./script/build_and_run.sh 48gx`
+仅指定开发用 ROM 路径，默认查找 `emu48/roms/HP48GX-R/gxrom-r`，也可设置 `HP48GX_ROM`。
+脚本在 Mac50g 已运行时停止构建。已有命令行 `--model` 可用于检查 ROM 与预期机型是否一致。
+
+| 路径 | 当前结果 |
+| --- | --- |
+| 原生面板 | [键表](../Sources/Mac50gHost/HP48GXKey.swift) 含 48 个扫描键及独立 ON。共 9 排，ENTER 双宽。A～X 对应前 4 排，Y、Z 对应正负号和 EEX。支持 F1～F6、方向键、数字区、小键盘、Tab 对应 α、左右方括号对应两枚换挡键、Esc 对应 ON。 |
+| KML 兼容测试 | [Real Calcs 3.0](https://www.hpcalc.org/details/3684) 的四款 GX 皮肤逐项核对 49 键。中号全版经 `keyb48.kmi` 执行 F6、2、ENTER、3、+，LCD 与原生面板逐像素相同。 |
+| 内核与存档 | 修订版 R 无外卡运行，P0/P1 各 128 KiB。自动状态和打印纸卷按机型隔离。 |
+| 恢复 | 同一窗口依次打开 50g、48GX 并切回，核对 LCD 和栈顶。 |
+
+独立调试只读本地 packed ROM，使用固定 RTC 和模拟周期，不启动窗口或读写用户存档。
+以下示例先确认全新内存的 NO，再等待初始化结束，默认向标准输出写出 LCD。
+
+```sh
+.build/debug/Mac50g --debug-model 48gx --rom emu48/roms/HP48GX-R/gxrom-r \
+  --debug-wait-ms 500 --debug-key F6 --debug-wait-ms 2000 \
+  --debug-key 2 --debug-key ENTER --debug-key 3 --debug-key +
+```
+
+可用 `--debug-key 4:0x10` 直接注入 ENTER 对应的 Out 行与 In 掩码，
+用 `--debug-dump-lcd /tmp/gx.pbm` 导出位图。实时窗口及换机回归可设置
+`HP48GX_ROM`、`HP50G_ROM` 和 `HP48GX_KML`（Real 48GX 主文件）后运行
+`swift test --filter 'GXEmulatorSessionTests|HP48GXWindowTests'`。
+
+### 剩余验收范围
+
+同窗口打开不同 ROM 和失败回滚已接入。后续扩大与 Emu48+ 的指令级差分。48GX 普通栈只读，外部 P2、对象交换、自定义快捷键和
+助手尚未接入。48SX 和 49G 只有配置表。
+
 1. **建立配置表和回归样本。** 在 `Emu48LegacyCore` 收拢 Model、Class、端口、时序、
    显示和设备能力，通过 [C ABI](../Sources/Emu48LegacyCore/include/Emu48LegacyCore.h)
    提供只读查询。保留旧加载入口的 50g 默认值和启动、复位对照。表驱动测试覆盖四款机型、
@@ -83,6 +116,10 @@
    行数 `80 → 64 → 80`、周期预算 `369 → 123 → 369`，确认键表和设备菜单跟随机型。
    在两台机器上分别输入不同算式并保存，重启后用真实 LCD dump 和栈读回核对结果。
    重置其中一台不改变另一台。
+
+### 按 ROM 打开
+
+在文件菜单选择 ROM 后按内容识别机型，键盘、屏幕与菜单一起切换。
 
 ## 后续批次
 

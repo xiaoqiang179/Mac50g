@@ -137,7 +137,7 @@ struct CalculatorFaceTests {
         let root = try #require(window.contentView)
         let face = try #require(descendants(root).compactMap { $0 as? CalculatorFaceView }.first)
         let status = try #require(face.subviews.compactMap { $0 as? NSTextField }.first {
-            $0.stringValue == "Choose a local HP 50g ROM to start the calculator"
+            $0.stringValue == "Choose a local HP 50g or HP 48GX ROM to start the calculator"
         })
         let registerRoot = try #require(inspector.window?.contentView)
         let table = try #require(descendants(registerRoot).compactMap { $0 as? NSTableView }.first)
@@ -159,7 +159,7 @@ struct CalculatorFaceTests {
         let error = Emu48KMLParserError.unknownToken("Foo", "a.kml", 42)
         #expect(CalculatorErrorMessage.describe(error) == "Unknown KML token Foo at a.kml:42")
         L10n.preference = .simplifiedChinese
-        #expect(status.stringValue == "请选择本地 HP 50g ROM 以启动计算器")
+        #expect(status.stringValue == "请选择本地 HP 50g 或 HP 48GX ROM 以启动计算器")
         #expect(controls(in: root) == keys)
         #expect(enter.externalPressed)
         #expect(enter.accessibilityLabel() == "回车")
