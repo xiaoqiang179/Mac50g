@@ -252,6 +252,10 @@ async function printOriginal(t, size, powerOff) {
     const start = edges().length
     const result = await runAssistant({
       ...params, intent: answer,
+      lookupManual: async query => {
+        assert.match(query, /RANM RANK PR1/)
+        return { mode: 'keyword', results: [] }
+      },
       openCalculator: async () => {
         assert.equal(calls, 3, '补参和计划提议完成后才能打开计算器')
         return client
@@ -339,6 +343,10 @@ test('10×10 随机矩阵和秩按指定顺序各打印一份，再打印一次�
     let calls = 0
     const result = await runAssistant({
       ...params, intent,
+      lookupManual: async query => {
+        assert.match(query, /RANM RANK PR1/)
+        return { mode: 'keyword', results: [] }
+      },
       openCalculator: async () => {
         assert.equal(calls, 2, '打开计算器前须先提议计划')
         return client

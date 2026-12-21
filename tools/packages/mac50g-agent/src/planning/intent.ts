@@ -1,4 +1,4 @@
-import { locate, slotRoles, verifiedDefaults } from './grounding.js';
+import { goalRanges, locate, slotRoles, verifiedDefaults } from './grounding.js';
 import { z } from 'zod';
 import type { LLMResponse, MCPToolInfo } from '../providers/provider.js';
 import { catalog, queryCatalog } from './catalog.js';
@@ -20,7 +20,7 @@ export const delegation = z.strictObject({
 const proposal = z.strictObject({
   route: z.enum(['manual', 'calculator', 'clarify']),
   goals: z.array(z.strictObject({
-    source: quote.describe('按原文顺序连续摘录，所有目标合起来覆盖本轮全文，保留限定词'),
+    source: quote.describe('每个目标逐字摘录对应片段，合起来不重叠地覆盖本轮全文。按执行依赖列目标，保留限定词'),
     goal: z.string().trim().min(1).max(512).describe('独立、可核对的开放目标。追问写在 questions 中'),
     terms: z.array(term).max(8).describe('用于检索的命令、技能标识、同义词或手册术语'),
     dependsOn: z.array(z.int().min(1).max(8)).max(7).describe('依赖的前序目标编号，从 1 开始'),
@@ -72,14 +72,13 @@ export function readInterpretation(response: LLMResponse, original: string): Und
   const { goals, constraints, entities, questions = [], delegations = [] } = result.data;
   if ([...entities, ...questions, ...delegations].some(e => e.goal && e.goal > goals.length) ||
       delegations.some(d => !original.includes(d.source))) return;
-  let cursor = 0;
-  for (const [i, { source, dependsOn }] of goals.entries()) {
+  const ranges = goalRanges(original, goals);
+  if (!ranges || constraints.some(s => !original.includes(s))) return;
+  for (const [i, { dependsOn }] of goals.entries()) {
     if (new Set(dependsOn).size !== dependsOn.length || dependsOn.some(n => n > i)) return;
-    const start = original.indexOf(source, cursor);
-    if (start < 0 || /[^\s，,。；;！!]/.test(original.slice(cursor, start))) return;
-    cursor = start + source.length;
+    // 允许“动词 + 输入”按数据依赖执行，独立目标不可擅自换序。
+    if (i && ranges[i].start < ranges[i - 1].start && !dependsOn.includes(i)) return;
   }
-  if (original.slice(cursor).replace(/[\s，,。；;！!]/g, '') || constraints.some(s => !original.includes(s))) return;
   const expressions = entities.filter(e => e.role === 'expression')
     .map(e => ({ ...e, start: locate(original, e.source, e.occurrence) }));
   const anchored = entities.map(e => ({ ...e, start: locate(original, e.source, e.occurrence,

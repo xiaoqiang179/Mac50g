@@ -73,7 +73,7 @@ test('计算结果或输入在前一轮被使用后可换动作，无需继承�
   const last = memory.remember([], integer, [{ action: 'PR1', observed: integer, target: { id: 1 } }]);
   for (const [verb, action] of [['加', 'add'], ['减', 'subtract'], ['乘以', 'multiply'], ['除以', 'divide']]) {
     const request = '把刚才打印的数' + verb + ' 3，就地替换。';
-    const plan = resolveObjectPlan(request, memory.entries, undefined, () => last);
+    const plan = resolveObjectPlan(request, memory.entries, () => last);
     assert.ok(plan && 'input' in plan && 'id' in plan.input);
     assert.equal(plan.input.id, 1);
     assert.equal(plan.calculation, action);

@@ -3,7 +3,10 @@ import test from 'node:test';
 import { runAssistant } from '../src/assistant.js';
 import { createCheckpoint, type Checkpoint } from '../src/checkpoint.js';
 import type { MCPToolHandle } from '../src/mcp-client.js';
-import { resolveObjectPlan, resolveTurn, sizeReply } from '../src/object-plan.js';
+import { resolveObjectPlan, resolveTurn } from '../src/object-plan.js';
+import { sizeReply } from '../src/planning/matrix-literal.js';
+import { readInterpretation } from '../src/planning/intent.js';
+import { objectProposal } from '../src/planning/objects.js';
 import { createObjectMemory } from '../src/object-memory.js';
 import type { LLMResponse } from '../src/providers/provider.js';
 import { entryKeys } from '../src/rpn-entry.js';
@@ -159,16 +162,51 @@ test('尺寸值只能来自单独的完整尺寸声明', () => {
   assert.deepEqual(sizeReply('10 x 10'), { rows: 10, cols: 10 });
 });
 
-test('新建、显式输入、栈顶和已核实的旧对象使用相同的输入与结果选择规则', () => {
+// 逐条给出独立的模型提案。测试的目标分段和参数不依赖生产解析逻辑。
+function proposalFor(
+  sources: string[], literal: string, input: Record<string, unknown>, command: string | undefined,
+  targets: string[], original = sources.join(''),
+) {
+  const steps = [input, ...(command ? [{ action: command, source: 'previous' }] : []), { action: 'PR1', targets }];
+  const reply = call('interpret_request', {
+    route: 'calculator', goals: sources.map((source, i) => ({
+      source, goal: '执行' + steps[i].action, terms: [steps[i].action],
+      dependsOn: !i ? [] : i === sources.length - 1 ? targets.map(t => t === 'input' ? 1 : 2) : [1],
+    })),
+    entities: literal ? [{ role: input.action === 'matrix' ? 'value' : 'shape', source: literal, goal: 1 }] : [],
+    constraints: [],
+  });
+  const facts = readInterpretation(reply, original);
+  assert.ok(facts, original);
+  return objectProposal(facts)?.validate(call('execute_plan', { steps }));
+}
+
+test('模型选择输入、动作和输出，前置动词与后置输入不改变执行依赖', () => {
+  for (const [first, action, output, shape, rows, cols, command, targets] of [
+    ['计算一个随机 10×10 矩阵的', 'rank', '并将这个矩阵打印到纸带上', '10×10', 10, 10, 'RANK', ['input']],
+    ['生成一个 2x3 随机矩阵，', '再求它的秩', '，然后打印结果', '2x3', 2, 3, 'RANK', ['result']],
+    ['求一个随机三阶方阵的', '行列式', '并打印行列式', '三阶', 3, 3, 'DET', ['result']],
+    ['生成一个 4×4 随机整数矩阵', '', '，并将该矩阵打印到纸带', '4×4', 4, 4, undefined, ['input']],
+    ['生成一个 3×3 随机矩阵，', '求秩', '并打印结果和原矩阵', '3×3', 3, 3, 'RANK', ['result', 'input']],
+    ['请生成 2×3 随机矩阵供实验，', '测量线性无关的列数', '，打印原矩阵', '2×3', 2, 3, 'RANK', ['input']],
+  ] as const) {
+    const values = { action: 'RANM', rows, cols };
+    const approved = proposalFor([first, action, output].filter(Boolean), shape, values, command, [...targets]);
+    assert.ok(approved, first);
+    assert.deepEqual([approved.input, approved.calculation, approved.print], [values, command, targets]);
+  }
+  const value = '[[1 2] [3 4]]';
+  for (const [output, targets] of [['打印原矩阵', ['input']], ['打印转置结果、原矩阵', ['result', 'input']]] as const) {
+    const approved = proposalFor([value, '转置', output], value, { action: 'matrix', value }, 'TRN', [...targets],
+      '转置 ' + value + '，' + output);
+    assert.deepEqual(approved?.print, targets);
+  }
+});
+
+test('栈顶和已核实的旧对象使用相同的输入与结果选择规则', () => {
   const memory = createObjectMemory();
-  const input = { available: true, depth: 1, objectType: 'integer', text: '42' };
-  memory.remember([], input);
+  memory.remember([], { available: true, depth: 1, objectType: 'integer', text: '42' });
   for (const [intent, source, action, print] of [
-    ['计算一个随机 10×10 矩阵的 rank 并将这个矩阵打印到纸带上', 'RANM', 'RANK', 'input'],
-    ['生成一个 2x3 随机矩阵，再求它的秩，然后打印结果', 'RANM', 'RANK', 'result'],
-    ['求一个随机三阶方阵的行列式并打印行列式', 'RANM', 'DET', 'result'],
-    ['生成一个 4×4 随机整数矩阵，并将该矩阵打印到纸带', 'RANM', undefined, 'input'],
-    ['转置 [[1 2] [3 4]]，打印原矩阵', 'matrix', 'TRN', 'input'],
     ['求栈顶矩阵的秩并打印秩', 'stack', 'RANK', 'result'],
     ['对栈顶矩阵求行列式，再打印原矩阵', 'stack', 'DET', 'input'],
     ['把刚才的结果乘以 3，然后打印原数', 'read_stack', 'multiply', 'input'],
@@ -180,49 +218,45 @@ test('新建、显式输入、栈顶和已核实的旧对象使用相同的输�
   }
 });
 
-test('打印意图含歧义、额外动作、范围扩大、错类型或无效尺寸时不允许提前写入', () => {
-  for (const text of [
-    '生成一个 3×3 随机矩阵，求秩并打印它', '生成一个 3×3 随机矩阵，求秩并打印结果和秩',
-    '生成一个 3×3 随机矩阵，求秩并打印 #8', '生成一个 3×3 随机矩阵，求秩并打印原矩阵两份',
-    '生成一个 3×3 随机矩阵，求秩并打印行列式', '转置栈顶矩阵，打印这个矩阵',
-    '生成一个随机矩阵，求秩再清栈并打印结果', '生成 3×4 随机矩阵，求行列式并打印结果',
-    '生成一个 11×3 随机矩阵，打印此矩阵', '求栈顶矩阵的秩并将原矩阵打印到纸带上，再清栈',
-  ]) {
-    const plan = resolveObjectPlan(text, () => []);
-    assert.ok(plan && 'answer' in plan, text);
-    assert.match(plan.answer, /没有发键/);
+test('打印含歧义、额外动作、范围扩大、错类型或无效尺寸时不允许提前写入', () => {
+  const create = { action: 'RANM', rows: 3, cols: 3 };
+  for (const output of ['它', '结果和秩', '#8', '原矩阵两份', '行列式']) {
+    assert.equal(proposalFor(['生成一个 3×3 随机矩阵，', '求秩', '并打印' + output],
+      '3×3', create, 'RANK', ['result']), undefined);
+  }
+  assert.equal(proposalFor(['生成一个随机矩阵，', '求秩再清栈', '并打印结果'],
+    '', create, 'RANK', ['result']), undefined);
+  assert.equal(proposalFor(['生成 3×4 随机矩阵，', '求行列式', '并打印结果'],
+    '3×4', { ...create, cols: 4 }, 'DET', ['result']), undefined);
+  assert.equal(proposalFor(['生成一个 11×3 随机矩阵，', '打印此矩阵'],
+    '11×3', { ...create, rows: 11 }, undefined, ['input']), undefined);
+  for (const text of ['转置栈顶矩阵，打印这个矩阵', '求栈顶矩阵的秩并将原矩阵打印到纸带上，再清栈']) {
+    const bound = resolveObjectPlan(text, () => []);
+    assert.ok(bound && 'answer' in bound, text);
+    assert.match(bound.answer, /没有发键/);
   }
 });
 
-test('尺寸声明和打印顺序独立解析，输入只能来自唯一的创建请求', () => {
-  const task = '生成随机矩阵并计算 rank';
+test('尺寸声明和打印授权独立核对，模型可以引用整题中明确属于输入的尺寸', () => {
   const output = '计算完成后打印这个矩阵和秩';
-  for (const dimension of ['矩阵 10*10', '矩阵大小为10×10', '尺寸 10行10列', '矩阵的尺寸是十阶']) {
-    for (const parts of [[task, output, dimension], [dimension, task, output], [task, dimension, output]]) {
-      const intent = parts.join('，');
-      const plan = resolveObjectPlan(intent);
-      assert.ok(plan && 'input' in plan, intent);
-      assert.deepEqual(plan.input, { action: 'RANM', rows: 10, cols: 10 });
-      assert.equal(plan.calculation, 'RANK');
-      assert.deepEqual(plan.print, ['input', 'result']);
+  for (const [dimension, quote] of [['矩阵 10*10', '10*10'], ['矩阵大小为10×10', '10×10'],
+    ['尺寸 10行10列', '10行10列'], ['矩阵的尺寸是十阶', '十阶']]) {
+    for (const parts of [['生成随机矩阵', '并计算 rank', output + '，' + dimension],
+      [dimension + '，生成随机矩阵', '并计算 rank', output],
+      ['生成随机矩阵', '并计算 rank，' + dimension, output]]) {
+      const input = { action: 'RANM', rows: 10, cols: 10 };
+      const approved = proposalFor(parts, quote, input, 'RANK', ['input', 'result'], parts.join('，'));
+      assert.deepEqual(approved?.input, input, parts.join('，'));
+      assert.deepEqual(approved?.print, ['input', 'result']);
     }
   }
-  const question = resolveObjectPlan(task + '，' + output);
-  assert.ok(question);
-  assert.ok('answer' in question && /原矩阵和计算结果/.test(question.answer));
-  const reply = resolveObjectPlan(task + '，' + output, undefined, sizeReply('4×5'));
-  assert.ok(reply && 'input' in reply);
-  assert.deepEqual(reply.print, ['input', 'result']);
-  assert.deepEqual(reply.input, { action: 'RANM', rows: 4, cols: 5 });
 });
 
 test('同一份目标列表可作用于字面值、会话对象和栈，名称按本轮计算消歧', () => {
   const memory = createObjectMemory();
   memory.remember([], { available: true, objectType: 'integer', text: '42', depth: 1 });
   for (const [intent, action, order] of [
-    ['生成一个 3×3 随机矩阵，求秩并打印结果和原矩阵', 'RANK', ['result', 'input']],
     ['求栈顶矩阵的行列式，并打印原矩阵与行列式', 'DET', ['input', 'result']],
-    ['转置 [[1 2] [3 4]]，打印转置结果、原矩阵', 'TRN', ['result', 'input']],
     ['把对象 #1 加 7，然后将原数和结果分别打印到纸带上', 'add', ['input', 'result']],
     ['把刚才的结果乘以 3，并打印计算结果和原数', 'multiply', ['result', 'input']],
   ] as const) {

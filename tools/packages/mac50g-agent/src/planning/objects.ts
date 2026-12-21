@@ -1,13 +1,12 @@
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import type { ObjectPlan } from '../object-plan.js';
+import { outputAuthority, type ObjectPlan } from '../object-plan.js';
 import type { LLMResponse, MCPToolInfo } from '../providers/provider.js';
 import { retrieve, type Understanding } from './intent.js';
-import { validateSlots } from './grounding.js';
-import { definitions } from './request.js';
+import { checkSource, definitions, matrixRows, missingActions } from './request.js';
 
 // 对象执行器可保留原输入，并能按指定顺序输出多份不同的对象。只向模型公开可用参数，
-// 本机独立核对出的输入、操作和打印授权不进入提示，也不在缺参时替模型补值。
+// 由模型选择输入、计算和输出。程序独立检查来源、依赖、授权和实际可执行的对象类型。
 const outputs = z.strictObject({
   action: z.literal('PR1'),
   targets: z.array(z.enum(['input', 'result'])).min(1).max(2)
@@ -28,16 +27,11 @@ export function objectProposal(facts: Understanding) {
     description: '按原文先创建输入对象，计算时用 previous 指向它。仅在用户要求时列出打印目标。',
   };
 
-  function validate(response: LLMResponse, grant: ObjectPlan): ObjectPlan | undefined {
+  function validate(response: LLMResponse): ObjectPlan | undefined {
     if (response.kind !== 'tool_calls' || response.calls.length !== 1 || response.calls[0].name !== tool.name) return;
     const proposal = schema.safeParse(response.calls[0].arguments);
     if (!proposal.success) return;
     const { steps } = proposal.data;
-    const expected = [grant.input,
-      ...(grant.calculation ? [{ action: grant.calculation, source: 'previous' }] : []),
-      ...(grant.print ? [{ action: 'PR1', targets: grant.print }] : []),
-    ];
-    if (!isDeepStrictEqual(steps, expected)) return;
     if (facts.goals.length !== steps.length || !facts.goals.every((goal, i) => {
       const step = steps[i];
       if (!step || !retrieve(goal).some(c => c.id === step.action)) return false;
@@ -46,11 +40,26 @@ export function objectProposal(facts: Understanding) {
       return isDeepStrictEqual([...goal.dependsOn].sort(), sources.sort());
     })) return;
     const [input, operation] = steps;
-    if ((input.action !== 'RANM' && input.action !== 'matrix') || !validateSlots(facts, input, [], 1)) return;
-    const calculation = operation && 'source' in operation ? operation.action : undefined;
-    const last = steps.at(-1);
-    const print = last && 'targets' in last ? last.targets : undefined;
-    return { input, calculation, print, preserve: grant.preserve };
+    const output = steps.at(-1);
+    if ((input.action !== 'RANM' && input.action !== 'matrix') || !checkSource(facts, input, 1) ||
+        !output || !('targets' in output)) return;
+    const command = steps.length === 3 && 'source' in operation ? operation : undefined;
+    if (steps.length !== (command ? 3 : 2) || command &&
+        (command.source !== 'previous' || !checkSource(facts, command, 2))) return;
+    if (input.action === 'matrix') {
+      const rows = matrixRows(input.value);
+      if (rows.length > 10 || rows[0].length > 10 ||
+          command?.action === 'DET' && rows.length !== rows[0].length) return;
+    } else if (command?.action === 'DET' && input.rows !== input.cols) return;
+
+    const calculation = command?.action;
+    const grant = outputAuthority(facts.turns?.[0] ?? facts.original, calculation);
+    if (!grant || !isDeepStrictEqual(output.targets, grant.print)) return;
+    // 纸带宾语中的命令名称不是额外的计算要求。对已提议的计算按原目标核对，
+    // 未提议计算时检查完整任务，防止漏掉明示步骤。
+    if (command ? missingActions(facts.goals[1].source, [command]).length :
+        missingActions(grant.task, [input]).length) return;
+    return { input, calculation, print: output.targets, preserve: grant.preserve };
   }
   return { tool, schema, validate };
 }

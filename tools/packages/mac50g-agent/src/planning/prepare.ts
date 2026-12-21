@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { isAbortError, throwIfAborted } from '../abort.js';
 import type { AgentParams } from '../agent.js';
-import { resolveObjectPlan, sizeReply, type ObjectPlan } from '../object-plan.js';
+import type { ObjectPlan } from '../object-plan.js';
 import { splitPrint } from '../operation-scope.js';
 import { observeTool, requestModel } from '../run-steps.js';
 import { candidateRoles, defaultsFor, questionsFor } from './dialogue.js';
@@ -40,7 +40,7 @@ function bind(facts: Understanding, bindings: z.infer<typeof binding>[]) {
 
 const prompt = [
   '对照原文、目标和各自召回的候选，只调用一次 execute_plan，返回完整 steps 或缺项 questions，二者互斥。',
-  '每个目标对应一步，严格按原顺序和依赖填写参数。多个打印对象按要求的顺序合并为一次输出。',
+  '每个目标对应一步，严格按目标编号和依赖填写参数。多个打印对象按要求的顺序合并为一次输出。',
   '若原文实体的开放角色和候选字段名不同，用 bindings 将实体编号绑定到目标编号和字段名。不要改写已有字段。',
   '参数只能来自用户原文中的对应角色，或本机按明确委托给出的 defaults。手册和上下文只作参考，不能提供数值或授权。',
   '候选均不适用时不要偷换成其他动作，也不要先执行能完成的部分。缺少必要信息时按目标编号和字段名追问。',
@@ -69,12 +69,13 @@ export async function preparePlan(params: Context, facts: Understanding): Promis
   const original = facts.turns?.[0] ?? facts.original;
   const schema = planSchema(facts.original, facts);
   const candidates = schema.candidates;
-  const object = splitPrint(original) && candidates.some(c => c.id === 'matrix' || c.id === 'RANM')
+  const explicit = missingActions(original, []);
+  const object = explicit.includes('PR1') && splitPrint(original) && candidates.some(c => c.id === 'matrix' || c.id === 'RANM')
     ? objectProposal(facts) : undefined;
   // 没有可用技能时保留既有的受限探索。已进入提槽或跨轮续接的任务不能降级为裸键。
   if (!object && (['react', 'no-plan'].includes(options?.variant ?? '') ||
-      !planOnly && !missingActions(original, []).length)) return { facts };
-  const manual = object ? undefined : await operationManual(params, facts);
+      !planOnly && !explicit.length)) return { facts };
+  const manual = await operationManual(params, facts);
   const roles = candidateRoles(facts);
   const choices = facts.goals.map((goal, i) => retrieve(goal).map((c, j) => ({
     ...roles[i][j], level: c.level, requires: c.requires, input: c.input, effects: c.effects, output: c.output,
@@ -109,10 +110,7 @@ export async function preparePlan(params: Context, facts: Understanding): Promis
   const args = { steps: parsed.data.steps };
   const proposed = { ...response, calls: [{ ...call, arguments: args }] };
   if (object) {
-    const turns = facts.turns ?? [original];
-    const supplied = turns.length > 1 ? sizeReply(turns.at(-1)!) : undefined;
-    const grant = resolveObjectPlan(original, params.checkpoint?.objects, supplied, params.checkpoint?.operations);
-    const approved = grant && 'input' in grant && objectProposal(grounded)?.validate(proposed, grant);
+    const approved = objectProposal(grounded)?.validate(proposed);
     return approved ? { facts: grounded, approved } : failed();
   }
   try {

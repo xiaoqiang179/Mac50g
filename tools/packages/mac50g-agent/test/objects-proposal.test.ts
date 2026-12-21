@@ -3,7 +3,6 @@ import test from 'node:test';
 import { runAssistant } from '../src/assistant.js';
 import { readInterpretation } from '../src/planning/intent.js';
 import { objectProposal } from '../src/planning/objects.js';
-import { resolveObjectPlan } from '../src/object-plan.js';
 import type { LLMResponse } from '../src/providers/provider.js';
 
 const intent = '生成一个 2x3 随机矩阵，再求它的秩，然后打印结果';
@@ -29,16 +28,13 @@ const unused = async (): Promise<never> => assert.fail('核对通过前不能连
 
 test('新对象计划只展示召回的定义，按模型选择的顺序引用输入和计算结果', () => {
   const facts = readInterpretation(interpret(), intent)!;
-  const grant = resolveObjectPlan(intent);
-  assert.ok(grant && 'input' in grant);
   const proposal = objectProposal(facts)!;
   assert.doesNotMatch(JSON.stringify(proposal.tool.inputSchema), /DET|lim"|plot|TRN/);
   const response = propose(create, rank, output);
-  const approved = proposal.validate(response, grant);
-  assert.deepEqual(approved, grant);
-  assert.notEqual(approved, grant);
+  const approved = proposal.validate(response);
+  assert.deepEqual(approved, { input: create, calculation: 'RANK', print: ['result'], preserve: false });
   const invalid = objectProposal({ ...facts, goals: [...goals.slice(0, 2), { ...goals[2], dependsOn: [1] }] });
-  assert.equal(invalid?.validate(response, grant), undefined);
+  assert.equal(invalid?.validate(response), undefined);
 });
 
 test('本地能解析完整请求时仍让模型理解和提槽，拒绝擅改尺寸、遗漏计算及扩大打印范围', async () => {
@@ -50,13 +46,18 @@ test('本地能解析完整请求时仍让模型理解和提槽，拒绝擅改�
   ]) {
     const phases: string[] = [];
     const result = await runAssistant({
-      intent, openCalculator: unused, lookupManual: unused,
+      intent, openCalculator: unused,
+      lookupManual: async query => {
+        phases.push('manual');
+        assert.match(query, /RANM RANK PR1/);
+        return { mode: 'keyword', results: [] };
+      },
       provider: { name: 'script', listModels: unused, async complete({ tools }) {
         phases.push(...tools.map(t => t.name));
         return phases.length === 1 ? interpret() : response;
       } },
     });
-    assert.deepEqual(phases, ['interpret_request', 'execute_plan']);
+    assert.deepEqual(phases, ['interpret_request', 'manual', 'execute_plan']);
     assert.deepEqual(result.keys, []);
     assert.equal(result.verified, false);
     assert.match(result.answer, /无法逐项核对/);

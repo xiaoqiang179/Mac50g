@@ -51,20 +51,33 @@ function consistentLabel(text: string, entity: Entity, rule: Capability, context
   return true;
 }
 
+// 动词可能先于它的输入。用原文位置核对覆盖和归属，执行顺序另由步骤依赖约束。
+export function goalRanges(first: string, goals: Understanding['goals']) {
+  const segments: { start: number; end: number }[] = [];
+  for (const { source } of goals) {
+    if (!source) return;
+    let start = first.indexOf(source);
+    while (start >= 0 && segments.some(s => start < s.end && start + source.length > s.start)) {
+      start = first.indexOf(source, start + 1);
+    }
+    if (start < 0) return;
+    segments.push({ start, end: start + source.length });
+  }
+  let cursor = 0;
+  for (const { start, end } of [...segments].sort((a, b) => a.start - b.start)) {
+    if (/[^\s，,。；;！!]/.test(first.slice(cursor, start))) return;
+    cursor = end;
+  }
+  if (!/[^\s，,。；;！!]/.test(first.slice(cursor))) return segments;
+}
+
 // 只扣除其他目标可核实的参数，保留全文绝对位置。不能整段删去后续目标，否则会漏掉后置尺寸或冲突数值。
 function forGoal(facts: Understanding, action: Action, goal?: number) {
   const { original, entities, goals } = facts;
   const first = facts.turns?.[0] ?? original;
   if (goal === undefined) return { original, entities, context: first };
-  if (!goals[goal - 1]) return;
-  let cursor = 0;
-  const segments: { start: number; end: number }[] = [];
-  for (const { source } of goals) {
-    const start = first.indexOf(source, cursor);
-    if (start < 0) return;
-    cursor = start + source.length;
-    segments.push({ start, end: cursor });
-  }
+  const segments = goalRanges(first, goals);
+  if (!segments || !goals[goal - 1]) return;
   const owner = (e: Entity) => e.goal ?? segments.findIndex(s =>
     e.start >= s.start && e.start + e.source.length <= s.end) + 1;
   const mine: Entity[] = [];

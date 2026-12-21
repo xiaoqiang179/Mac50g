@@ -67,9 +67,14 @@ export function checkSource(facts: Understanding, step: Step, goal?: number) {
     if (step.source === 'stack' && !/栈顶|stack top/i.test(original)) return false;
     const source = goal ? facts.goals[goal - 1]?.source : original;
     const mentions = source?.split(/[，,。；;！!\n]/).filter(part => queryCatalog(part).some(c => c.id === step.action));
+    // 消耗现有栈值需要独立授权。新建中间对象的后续语义由模型确定，明示操作仍逐项核对。
+    if (!mentions?.length && source && step.source === 'previous' && goal) {
+      return !negative.test(source) && !missingActions(source, [step]).length;
+    }
     return !!mentions?.length && mentions.every(part => !negative.test(part));
   }
   if (step.action === 'RANM' && !mayGenerate(original, step.action)) return false;
+  if (step.action === 'matrix' && negative.test(goal ? facts.goals[goal - 1].source : original)) return false;
   if (step.action === 'mode' && !modeAllowed(original, step.target)) return false;
   if (step.action === 'tvm' || step.action === 'window') {
     const source = goal ? facts.goals[goal - 1].source : original;
