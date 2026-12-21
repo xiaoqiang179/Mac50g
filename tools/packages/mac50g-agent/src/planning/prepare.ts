@@ -5,7 +5,8 @@ import type { ObjectPlan } from '../object-plan.js';
 import { splitPrint } from '../operation-scope.js';
 import { observeTool, requestModel } from '../run-steps.js';
 import { candidateRoles, defaultsFor, questionsFor } from './dialogue.js';
-import { slotRoles, slotTypes } from './grounding.js';
+import { slotTypes } from './grounding.js';
+import { binding, bindEntities } from './bindings.js';
 import { manualQuery, question, requirements, retrieve, type Question, type Understanding } from './intent.js';
 import { objectProposal } from './objects.js';
 import { missingActions, planSchema } from './request.js';
@@ -13,30 +14,6 @@ import { missingActions, planSchema } from './request.js';
 type Context = Omit<AgentParams, 'mcp'>;
 type Prepared = { facts: Understanding; preparedPlan?: AgentParams['preparedPlan']; approved?: ObjectPlan };
 type Clarify = { facts: Understanding; questions: Question[] } | { reason: string; terminal?: boolean };
-
-const binding = z.strictObject({
-  entity: z.int().min(1).max(48).describe('第一阶段原文实体编号，从 1 开始'),
-  goal: z.int().min(1).max(8), role: z.string().trim().min(1).max(80),
-});
-
-// 首轮给出的是开放角色。只有找到参数定义后，模型才能把它绑定到具体字段。
-// 绑定只能引用已有证据，不能改动原文、位置、已知角色或其他目标的输入。
-function bind(facts: Understanding, bindings: z.infer<typeof binding>[]) {
-  const result = structuredClone(facts);
-  const used = new Set<number>();
-  for (const { entity, goal, role } of bindings) {
-    const quote = result.entities[entity - 1];
-    const target = facts.goals[goal - 1];
-    if (used.has(entity) || !quote || !target || quote.goal && quote.goal !== goal) return;
-    const options = retrieve(target);
-    if (!options.some(c => slotRoles(c.id, role).length) ||
-        (quote.role !== role && options.some(c => slotRoles(c.id, quote.role).length))) return;
-    if (!quote.goal && !target.source.includes(quote.source)) return;
-    used.add(entity);
-    Object.assign(quote, { role, goal });
-  }
-  return result;
-}
 
 const prompt = [
   '对照原文、目标和各自召回的候选，只调用一次 execute_plan，返回完整 steps 或缺项 questions，二者互斥。',
@@ -105,7 +82,7 @@ export async function preparePlan(params: Context, facts: Understanding): Promis
   const call = response.calls[0];
   const parsed = form.safeParse(call.arguments);
   if (!parsed.success || !!parsed.data.questions === !!parsed.data.steps) return failed();
-  const grounded = bind(facts, parsed.data.bindings ?? []);
+  const grounded = bindEntities(facts, parsed.data.bindings ?? []);
   if (!grounded) return failed();
   if (parsed.data.questions) {
     const questions = parsed.data.questions;

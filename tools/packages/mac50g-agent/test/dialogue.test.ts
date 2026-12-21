@@ -83,3 +83,27 @@ test('伪造历史原文、模型指令、重叠字段、无默认值的委托�
     assert.deepEqual(resolveReply(pending, '换个问题', reply({ action })), { action });
   }
 });
+
+test('追问阶段可将原实体和未决问题的开放角色映射到同一目标的候选字段', () => {
+  const pending = initial();
+  pending.facts.entities[0].role = '函数';
+  pending.questions[0].roles = ['坐标范围'];
+  const bind = { goal: 1, entity: 1, role: 'expression' };
+  const question = { goal: 1, role: '坐标范围', fields: axes };
+  const source = '选个合适的';
+  const delegations = [{ goal: 1, roles: axes, source }];
+  const result = resolveReply(pending, source, reply({ bindings: [bind], questionBindings: [question], delegations }));
+  assert.ok(result?.action === 'continue');
+  assert.deepEqual(result.pending.questions, []);
+  assert.equal(result.pending.facts.entities[0].role, 'expression');
+  assert.equal(defaultsFor(result.pending.facts, 1, 'plot').xMin, '-3.2');
+  assert.equal(pending.facts.entities[0].role, '函数');
+  for (const bad of [{ goal: 2 }, { role: '其他问题' }, { fields: ['input'] }, { fields: ['xMin', 'xMin'] }]) {
+    assert.equal(resolveReply(pending, source, reply({
+      bindings: [bind], questionBindings: [{ ...question, ...bad }], delegations,
+    })), undefined);
+  }
+  assert.equal(resolveReply(initial(), source, reply({
+    questionBindings: [{ goal: 1, role: 'xMin', fields: axes }], delegations,
+  })), undefined);
+});

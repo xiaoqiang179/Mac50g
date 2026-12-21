@@ -777,9 +777,13 @@ for (const example of [
   },
   {
     id: 'stats-09', intent: '在计算器上绘制 sin(x) 曲线', reply: '取合适的范围就行',
-    entities: [{ role: 'expression', source: 'sin(x)' }],
-    roles: ['xMin', 'xMax', 'yMin', 'yMax'], question: '横轴和纵轴各取什么范围？',
-    supplement: { delegations: [{ goal: 1, roles: ['xMin', 'xMax', 'yMin', 'yMax'], source: '取合适的范围就行' }] },
+    entities: [{ role: '函数', source: 'sin(x)' }],
+    roles: ['坐标范围'], question: '横轴和纵轴各取什么范围？',
+    supplement: {
+      bindings: [{ entity: 1, goal: 1, role: 'expression' }],
+      questionBindings: [{ goal: 1, role: '坐标范围', fields: ['xMin', 'xMax', 'yMin', 'yMax'] }],
+      delegations: [{ goal: 1, roles: ['xMin', 'xMax', 'yMin', 'yMax'], source: '取合适的范围就行' }],
+    },
     step: { action: 'plot', expression: 'SIN(X)', xMin: '-3.2', xMax: '3.2', yMin: '-1.5', yMax: '1.5' },
   },
 ]) {

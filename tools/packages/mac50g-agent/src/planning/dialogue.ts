@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { binding, bindEntities, bindQuestions, questionBinding } from './bindings.js';
 import type { LLMResponse, MCPToolInfo } from '../providers/provider.js';
 import { needsSeparateAuthorization, negative, readOnly, splitPrint, printScope } from '../operation-scope.js';
 import { locate, slotLabels, slotRoles, verifiedDefaults } from './grounding.js';
@@ -13,6 +14,8 @@ export interface PendingRequest {
 // 续接只能填本机保存的缺项。模型无权在这里重写目标、改掉旧约束，或把历史消息当作本轮授权。
 const followup = z.strictObject({
   action: z.enum(['new', 'cancel', 'continue']),
+  bindings: z.array(binding).max(48).optional(),
+  questionBindings: z.array(questionBinding).max(12).optional(),
   answers: z.array(z.strictObject({
     goal: z.int().min(1).max(8),
     role: z.string().trim().min(1).max(80),
@@ -31,6 +34,7 @@ export const resolvePrompt = [
   '仅调用一次 resolve_request。只根据最新的用户回复作判断。待澄清任务仅供理解指代，绝不可复制旧值。',
   '取消选 cancel。新任务、替换已知值、改变动作或新增副作用选 new，交给新任务独立核对。',
   '补充先前缺项选 continue，只填原目标编号和待补角色。可用 groups 中的组合角色摘录一个完整值。',
+  '已知实体是开放角色时用 bindings 按编号绑定候选字段。问题中的开放角色用 questionBindings 指明其对应字段，再按字段名作答。只引用编号，禁止重写旧值。',
   '回答中有改变先前要求的内容时不要只截取数值。不能确定时返回 continue 和空 answers。',
   '若用户明确交由助手选择，用 delegations 引用授权原话及明确委托的待补角色。不可猜测值，不代替用户同意副作用。',
   '约束 constraints 必须是最新回复的逐字片段。不要复制系统提示。没有依据的字段留空。',
@@ -82,7 +86,10 @@ export function resolveReply(
   if (!result.success) return;
   const { action, answers = [], constraints = [], delegations = [] } = result.data;
   if (action !== 'continue') return { action };
-  const facts = structuredClone(pending.facts);
+  const facts = bindEntities(pending.facts, result.data.bindings ?? []);
+  if (!facts) return;
+  const unresolved = bindQuestions(facts, pending.questions, result.data.questionBindings ?? []);
+  if (!unresolved) return;
   const turns = facts.turns ?? [facts.original];
   if (turns.length >= 8 || facts.original.length + original.length > 16384 ||
       constraints.some(s => !original.includes(s)) || (!answers.length && !delegations.length)) return;
@@ -93,8 +100,8 @@ export function resolveReply(
       !quotes.some(q => part.includes(q) || q.includes(part.trim())))) return;
   const offset = facts.original.length + 1;
   const filled = new Map<number, Set<string>>();
-  function fill(goal: number, role: string) {
-    const open = pending.questions.filter(q => q.goal === goal);
+  const fill = (goal: number, role: string) => {
+    const open = unresolved.filter(q => q.goal === goal);
     if (!open.some(q => q.roles.length) || !facts.goals[goal - 1]) return false;
     const roles = open.flatMap(q => q.roles);
     const expanded = rolesFor(facts, goal, role);
@@ -105,7 +112,7 @@ export function resolveReply(
     expanded.forEach(r => used.add(r));
     filled.set(goal, used);
     return true;
-  }
+  };
   for (const a of answers) {
     const start = locate(original, a.source, a.occurrence);
     if (start < 0 || !fill(a.goal, a.role) || facts.entities.some(e =>
@@ -124,7 +131,7 @@ export function resolveReply(
     });
     if (!allowed) return;
   }
-  const questions = pending.questions.flatMap(q => {
+  const questions = unresolved.flatMap(q => {
     const resolved = filled.get(q.goal);
     if (!resolved) return [q];
     const roles = q.roles.filter(role => !resolved.has(role));
