@@ -196,6 +196,58 @@ struct CalculatorWorkspaceTests {
         }
     }
 
+    @Test func assistantHeaderUsesFreeTitlebarSpace() throws {
+        _ = NSApplication.shared
+        let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
+        let controller = CalculatorWindowController(session: session, restoreLayout: false)
+        let window = try #require(controller.window)
+        defer { window.close() }
+        let split = try #require(window.contentView as? NSSplitView)
+        let root = try #require(split.superview)
+        let content = NSViewController()
+        content.view = NSView()
+        let panel = WorkspacePanel(tool: .assistant, content: content)
+        controller.workspace.makePanel = { _ in panel }
+        let screen = try #require(window.screen ?? NSScreen.main)
+        guard screen.visibleFrame.width >= window.contentMinSize.width + 420 + split.dividerThickness else { return }
+        for width: CGFloat in [360, 420] {
+            controller.workspace.show(.assistant)
+            split.setPosition(split.bounds.width - width - split.dividerThickness, ofDividerAt: 0)
+            root.layoutSubtreeIfNeeded()
+            #expect(panel.view.frame.width == width)
+            let close = panel.closeButton
+            let rect = close.convert(close.bounds, to: root)
+            let hit = root.hitTest(NSPoint(x: rect.midX, y: rect.midY))
+            #expect(hit === close)
+            let offset = window.windowTitlebarLayoutDirection == .rightToLeft ? panel.view.safeAreaInsets.top : 0
+            #expect(content.view.frame.minY == offset + 44)
+            #expect(abs(close.convert(close.bounds, to: panel.view).midY - (offset + 22)) <= 0.5)
+            #expect(window.contentLayoutRect.contains(content.view.convert(content.view.bounds, to: nil)))
+            press(close)
+            #expect(controller.workspace.placement(of: .assistant) == .hidden)
+        }
+    }
+
+    @Test func assistantAvoidsRightHandWindowButtons() throws {
+        final class RightHandWindow: NSWindow {
+            override var windowTitlebarLayoutDirection: NSUserInterfaceLayoutDirection { .rightToLeft }
+        }
+        _ = NSApplication.shared
+        let window = RightHandWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 580),
+                                     styleMask: [.titled, .closable, .fullSizeContentView],
+                                     backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let content = NSViewController()
+        content.view = NSView()
+        let panel = WorkspacePanel(tool: .assistant, content: content)
+        window.contentViewController = panel
+        panel.view.layoutSubtreeIfNeeded()
+        #expect(panel.view.safeAreaInsets.top > 0)
+        #expect(content.view.frame.minY == panel.view.safeAreaInsets.top + 44)
+        #expect(window.contentLayoutRect.contains(panel.closeButton.convert(panel.closeButton.bounds, to: nil)))
+    }
+
     @Test func closingAndReopeningKeepsContentsAndCalculatorFrame() throws {
         _ = NSApplication.shared
         let screen = try #require(NSScreen.main?.visibleFrame)
@@ -220,6 +272,10 @@ struct CalculatorWorkspaceTests {
             window.contentView?.layoutSubtreeIfNeeded()
             return window.convertToScreen(keyboard.convert(keyboard.safeAreaRect, to: nil))
         }
+        func contentHeight(_ tool: WorkspaceTool) -> CGFloat {
+            let usesTitlebar = tool == .assistant && window.windowTitlebarLayoutDirection == .leftToRight
+            return (usesTitlebar ? split.bounds.height : window.contentLayoutRect.height) - 44 - 8
+        }
         let initial = keyboardFrame()
         #expect(initial.width == 420)
         #expect(initial.height == 720)
@@ -234,7 +290,7 @@ struct CalculatorWorkspaceTests {
                 #expect(content.window === window)
                 #expect(panel.view.frame.width == tool.defaultWidth)
                 #expect(window.contentLayoutRect.contains(content.convert(content.bounds, to: nil)))
-                #expect(content.frame.height == window.contentLayoutRect.height - 44 - 8)
+                #expect(content.frame.height == contentHeight(tool))
                 #expect(content.frame.minX == 8)
                 #expect(content.frame.maxX == panel.view.bounds.maxX - 8)
                 #expect(tool == .printer ? split.arrangedSubviews.first === panel.view :
@@ -270,7 +326,7 @@ struct CalculatorWorkspaceTests {
             }
             for panel in panels.values {
                 let body = try #require(panel.children.first?.view)
-                #expect(body.frame.height == window.contentLayoutRect.height - 44 - 8)
+                #expect(body.frame.height == contentHeight(panel.tool))
             }
             let width = try #require(panels[.printer]?.view.frame.width)
             #expect(width == 410)

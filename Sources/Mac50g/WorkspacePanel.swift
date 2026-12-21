@@ -13,9 +13,15 @@ enum PanelPlacement: String {
     case hidden, docked
 }
 
-/// 机身延伸到透明标题栏下方，工具栏和正文仍避开窗口按钮。
+/// 助手固定在右侧。窗口按钮也在右侧时，标题仍须避让。
 private final class PanelHousing: NSView {
+    var avoidWindowButtons: NSLayoutConstraint?
     override var isFlipped: Bool { true }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        avoidWindowButtons?.isActive = window?.windowTitlebarLayoutDirection == .rightToLeft
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         GraphiteFinish.drawHousing(in: bounds)
@@ -80,12 +86,19 @@ final class WorkspacePanel: NSViewController {
             let header = NSStackView(views: [icon, headerTitle, NSView(), closeButton])
             header.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(header)
+            let headerTop = header.topAnchor.constraint(equalTo: tool == .assistant ? root.topAnchor : top)
+            if tool == .assistant {
+                headerTop.priority = .defaultHigh
+                root.avoidWindowButtons = header.topAnchor.constraint(greaterThanOrEqualTo: top)
+            }
             NSLayoutConstraint.activate([
                 closeButton.widthAnchor.constraint(equalToConstant: 24),
+                closeButton.heightAnchor.constraint(equalToConstant: 24),
                 header.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 14),
                 header.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
-                header.topAnchor.constraint(equalTo: top),
+                headerTop,
                 header.heightAnchor.constraint(equalToConstant: Self.toolbarHeight),
+                body.topAnchor.constraint(greaterThanOrEqualTo: top),
                 body.topAnchor.constraint(equalTo: header.bottomAnchor)
             ])
         }
