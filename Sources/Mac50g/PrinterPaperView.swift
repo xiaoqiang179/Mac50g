@@ -41,6 +41,8 @@ struct PrinterPaperMotion {
 @MainActor
 final class PrinterPaperView: NSView {
     static let lineHeight: CGFloat = 16
+    // 屏幕上的纸卷和文本图形行共用比 LCD 略浅的灰绿色，导出仍使用原始黑白点阵。
+    nonisolated static let paperColor = NSColor(graphiteRGB: 0xc6ceba)
     private var paper = HP82240PaperModel()
     private var leader: CGFloat = 0
     private(set) var head: UInt32 = 0
@@ -182,13 +184,14 @@ final class PrinterPaperView: NSView {
         shadow.shadowOffset = NSSize(width: 0, height: -3)
         shadow.shadowBlurRadius = 8
         shadow.set()
-        NSColor(graphiteRGB: 0xfcfaf6).setFill()
+        Self.paperColor.setFill()
         shape.fill()
         NSGraphicsContext.restoreGraphicsState()
 
         NSGraphicsContext.saveGraphicsState()
         shape.addClip()
-        NSGradient(colors: [0xeeeae5, 0xfaf7f3, 0xfffdf9, 0xfaf7f4, 0xeeeae8].map(NSColor.init(graphiteRGB:)))?
+        let edge = NSColor(graphiteRGB: 0xb1baa6)
+        NSGradient(colors: [edge, Self.paperColor, NSColor(graphiteRGB: 0xcdd5c1), Self.paperColor, edge])?
             .draw(in: NSRect(x: tape.minX, y: dirtyRect.minY, width: tape.width, height: dirtyRect.height), angle: 0)
         GraphiteFinish.drawGrain()
         drawInk(model, in: dirtyRect, top: ink)
@@ -238,7 +241,7 @@ final class PrinterPaperView: NSView {
         let start = floor(bounds.midX) - 166
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current?.shouldAntialias = false
-        NSColor(graphiteRGB: 0x222023).setFill()
+        NSColor(graphiteRGB: 0x141b16).setFill()
         paper.columns.withUnsafeBytes { buffer in
             let columns = buffer.bindMemory(to: UInt8.self)
             for line in first..<last {

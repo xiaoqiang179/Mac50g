@@ -54,9 +54,7 @@ final class CalculatorFaceView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSGradient(colors: [0x4e5053, 0x3c3d40, 0x2a2b2e].map(NSColor.init(graphiteRGB:)))?
-            .draw(in: bounds, angle: 63)
-        GraphiteFinish.drawGrain()
+        GraphiteFinish.drawHousing(in: bounds)
         guard bezel.width > 0 else { return }
         let outer = NSBezierPath(roundedRect: bezel, xRadius: 17, yRadius: 17)
         NSGradient(colors: [0x212224, 0x2c2d2f, 0x303033, 0x4a4b4d].map(NSColor.init(graphiteRGB:)))?
@@ -75,6 +73,12 @@ final class CalculatorFaceView: NSView {
 /// 同一块细微的哑光纹理平铺到面板和键面，避免每帧重新生成噪点。
 @MainActor
 enum GraphiteFinish {
+    static func drawHousing(in bounds: NSRect) {
+        NSGradient(colors: [0x4e5053, 0x3c3d40, 0x2a2b2e].map(NSColor.init(graphiteRGB:)))?
+            .draw(in: bounds, angle: 63)
+        drawGrain()
+    }
+
     private static let grain: CGImage? = {
         var state: UInt32 = 50
         let pixels = (0..<(128 * 128)).map { _ -> UInt8 in

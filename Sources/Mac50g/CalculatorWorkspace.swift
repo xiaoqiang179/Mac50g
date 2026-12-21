@@ -27,10 +27,14 @@ struct WorkspaceGeometry {
     }
 }
 
+private final class WorkspaceSplitView: NSSplitView {
+    override var dividerColor: NSColor { NSColor(graphiteRGB: 0x191a1c) }
+}
+
 @MainActor
 final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
     private let calculator: NSViewController
-    private let split = NSSplitView()
+    private let split = WorkspaceSplitView()
     let controls = WorkspaceControls()
     var assistantAvailable: Bool {
         get { controls.assistant.isEnabled }

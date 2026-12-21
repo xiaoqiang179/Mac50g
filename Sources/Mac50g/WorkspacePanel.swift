@@ -13,9 +13,23 @@ enum PanelPlacement: String {
     case hidden, docked
 }
 
+/// 机身延伸到透明标题栏下方，工具栏和正文仍避开窗口按钮。
+private final class PanelHousing: NSView {
+    override var isFlipped: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        GraphiteFinish.drawHousing(in: bounds)
+    }
+}
+
 /// 收起时由工作区保留面板，再次展开沿用原来的纸卷或助手页面。
 @MainActor
 final class WorkspacePanel: NSViewController {
+    static let toolbarHeight: CGFloat = 44
+    static let inset: CGFloat = 8
+    static let cornerRadius: CGFloat = 16
+    static let contentColor = NSColor(graphiteRGB: 0x212327)
+
     let tool: WorkspaceTool
     var onHide: (() -> Void)?
     private let content: NSViewController
@@ -40,18 +54,30 @@ final class WorkspacePanel: NSViewController {
     required init?(coder: NSCoder) { fatalError() }
 
     override func loadView() {
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: tool.defaultWidth, height: 680))
+        let root = PanelHousing(frame: NSRect(x: 0, y: 0, width: tool.defaultWidth, height: 680))
+        root.appearance = NSAppearance(named: .darkAqua)
         addChild(content)
         let body = content.view
         body.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(body)
         let top = root.safeAreaLayoutGuide.topAnchor
+        let margin: CGFloat
         if let printer = body as? PrinterPanelView {
+            margin = 0
             printer.installCloseButton(closeButton)
             body.topAnchor.constraint(equalTo: top).isActive = true
         } else {
+            margin = Self.inset
+            body.wantsLayer = true
+            body.layer?.backgroundColor = Self.contentColor.cgColor
+            body.layer?.cornerRadius = Self.cornerRadius
+            body.layer?.masksToBounds = true
+            let icon = NSImageView()
+            icon.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 18, weight: .medium))
+            icon.contentTintColor = .labelColor
             headerTitle.font = .systemFont(ofSize: 13, weight: .semibold)
-            let header = NSStackView(views: [headerTitle, NSView(), closeButton])
+            let header = NSStackView(views: [icon, headerTitle, NSView(), closeButton])
             header.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(header)
             NSLayoutConstraint.activate([
@@ -59,14 +85,14 @@ final class WorkspacePanel: NSViewController {
                 header.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 14),
                 header.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
                 header.topAnchor.constraint(equalTo: top),
-                header.heightAnchor.constraint(equalToConstant: 38),
+                header.heightAnchor.constraint(equalToConstant: Self.toolbarHeight),
                 body.topAnchor.constraint(equalTo: header.bottomAnchor)
             ])
         }
         NSLayoutConstraint.activate([
-            body.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            body.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            body.bottomAnchor.constraint(equalTo: root.bottomAnchor)
+            body.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: margin),
+            body.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -margin),
+            body.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -margin)
         ])
         view = root
     }

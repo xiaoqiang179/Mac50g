@@ -9312,3 +9312,10 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - 补充最小窗口和常用尺寸下的原生按钮避让、开关命中、布局恢复、中英文提示、辅助功能标签及开关状态测试。排查测试提前结束时，LLDB 看到主运行循环停止且进程退出码为零。工作区单测改为通过按钮的 target/action 分发动作，避免嵌套 `performClick` 按压动画。默认并发和串行两次全量测试均通过 506 项，隔离评测宿主各跳过 1 项，应用测试组均完整结束。
 - macOS 27.3 调试副本用隔离会话导出 131×80 LCD。实机点击打印机和 AI 两个开关后，同一主窗口同时显示左侧纸带和右侧助手。按 ⇧⌘P 后打印机收起，助手仍亮，点击助手关闭按钮后两开关均关闭。已核对窗口上沿的实际渲染和辅助功能状态，未发送助手任务。
 - `script/build_and_run.sh --verify` 已重建并启动调试应用，核对主程序、图标、语言资源和 `minos 13.0 / sdk 27.3`。已同步 CodeGraph。窄屏容量边界已用自动化测试覆盖，未在 macOS 13 或 Intel 实机验证。
+
+## 2026-12-21 — 记录 0379 — 阶段 3 统一停靠面板和打印预览的石墨配色
+
+- 在浅色外观下复现两侧工具栏和打印纸仓偏白。CalculatorFaceView 与 WorkspacePanel 共用 GraphiteFinish 的机身渐变和哑光纹理，仅对侧栏使用深色外观。CalculatorWorkspace 改用深灰分隔线。两侧工具栏均高 44 pt，内容区边距和圆角一致。
+- PrinterPanelView、PrinterPaperView 与 PrinterViewController 将纸仓和文字底色改为深灰，纸卷与文本中的图形行采用接近 LCD 的灰绿色。保留附件的黑白原图及整卷复制、导出和打印路径。截图检查还发现 NSTextView 裁掉了行号，现恢复绘图前的裁剪区并按文本容器原点对齐。
+- CalculatorWorkspaceTests 和 PrinterPanelTests 覆盖明暗外观、标题栏下方与内容区底色、纸带色调、图形附件和行号对比。定向 34 项通过。全量串行 Swift 测试通过 508 项，隔离评测宿主条件跳过 1 项。已同步 CodeGraph，swift build 通过。
+- macOS 27.3 临时应用用隔离 ROM 会话导出 131×80 LCD，装入示例打印流，目视核对纸带、文本、行号、矩阵和曲线。未连接实体打印机。助手内页仍有独立的网页配色，下一步对齐加载背景、消息和输入控件。

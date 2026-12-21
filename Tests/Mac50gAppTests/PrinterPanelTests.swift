@@ -5,6 +5,18 @@ import Testing
 
 @Suite(.serialized) @MainActor
 struct PrinterPanelTests {
+    @Test func paperPreviewUsesMutedGreenStock() throws {
+        _ = NSApplication.shared
+        let paper = PrinterPaperView()
+        paper.fit(NSSize(width: 380, height: 110))
+        let bitmap = try #require(paper.bitmapImageRepForCachingDisplay(in: paper.bounds))
+        paper.cacheDisplay(in: paper.bounds, to: bitmap)
+        let center = try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)?
+            .usingColorSpace(.sRGB))
+        #expect((0.6...0.9).contains(center.greenComponent))
+        #expect(center.greenComponent > center.redComponent && center.redComponent > center.blueComponent)
+    }
+
     @Test func feedAccumulatesWithoutJumpingAndTearEndsOnFreshPaper() {
         var motion = PrinterPaperMotion()
         motion.advance(by: 16, at: 0)
@@ -72,7 +84,7 @@ struct PrinterPanelTests {
         }
     }
 
-    private func makeHost(_ controller: PrinterViewController) -> NSWindow {
+    private func makeHost(_ controller: NSViewController) -> NSWindow {
         let host = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 520),
                             styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         host.isReleasedWhenClosed = false
@@ -165,10 +177,12 @@ struct PrinterPanelTests {
 
         let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
         let printer = PrinterViewController(session: session)
-        let window = makeHost(printer)
+        let window = makeHost(WorkspacePanel(tool: .printer, content: printer))
         defer { window.close() }
         let panel = try #require(printer.view as? PrinterPanelView)
         let document = try #require(panel.scroll.documentView as? NSTextView)
+        #expect(panel.scroll.drawsBackground && panel.scroll.backgroundColor == WorkspacePanel.contentColor)
+        #expect(document.backgroundColor == panel.scroll.backgroundColor)
         #expect(panel.scroll.scrollerStyle == NSScroller.preferredScrollerStyle)
         window.setContentSize(NSSize(width: 380, height: 760))
         panel.layoutSubtreeIfNeeded()
@@ -185,7 +199,25 @@ struct PrinterPanelTests {
                panel.scroll.contentView.bounds.maxY >= document.frame.height - 1 { break }
             try await Task.sleep(for: .milliseconds(10))
         }
-        #expect(document.string.contains("\u{fffc}"))
+        let graphic = try #require(document.string.firstIndex(of: "\u{fffc}"))
+        let index = graphic.utf16Offset(in: document.string)
+        let attachment = try #require(document.textStorage?.attribute(.attachment, at: index,
+                                                                       effectiveRange: nil) as? NSTextAttachment)
+        let original = try #require(attachment.image)
+        let preview = try #require(attachment.image(forBounds: NSRect(origin: .zero, size: original.size),
+                                                    textContainer: document.textContainer, characterIndex: index))
+        #expect(preview !== original && preview.size == original.size)
+        // 只检查行号栏的明暗对比，正文和图形均在右侧文本容器内。
+        let gutter = NSRect(x: 0, y: document.visibleRect.minY + 20,
+                            width: document.textContainerOrigin.x, height: 40)
+        let sample = try #require(document.bitmapImageRepForCachingDisplay(in: gutter))
+        document.cacheDisplay(in: gutter, to: sample)
+        let hasLightInk = (0..<sample.pixelsHigh).contains { y in
+            (0..<sample.pixelsWide).contains { x in
+                (sample.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)?.greenComponent ?? 0) > 0.45
+            }
+        }
+        #expect(hasLightInk)
         let selection = NSRange(location: 1, length: 3)
         let content = document.string
         document.setSelectedRange(selection)

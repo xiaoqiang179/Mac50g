@@ -33,6 +33,36 @@ struct CalculatorWorkspaceTests {
         }
     }
 
+    @Test func panelSurfacesStayDarkInBothWindowAppearances() throws {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 380, height: 580),
+                              styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
+        let assistant = NSViewController()
+        assistant.view = NSView()
+        for tool in WorkspaceTool.allCases {
+            let content = tool == .printer ? PrinterViewController(session: session) : assistant
+            let panel = WorkspacePanel(tool: tool, content: content)
+            window.contentViewController = panel
+            for name in [NSAppearance.Name.aqua, .darkAqua] {
+                window.appearance = NSAppearance(named: name)
+                panel.view.layoutSubtreeIfNeeded()
+                #expect(content.view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
+                #expect(window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == name)
+                // 在窗口按钮背后和空白内容区取样，避开工具栏、纸头和切刀。
+                let bounds = panel.view.bounds
+                let bitmap = try #require(panel.view.bitmapImageRepForCachingDisplay(in: bounds))
+                panel.view.cacheDisplay(in: bounds, to: bitmap)
+                for y in [bitmap.pixelsHigh / 50, bitmap.pixelsHigh / 2] {
+                    let color = try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: y)?.usingColorSpace(.sRGB))
+                    #expect(color.alphaComponent == 1 && color.brightnessComponent < 0.4)
+                }
+            }
+        }
+    }
+
     @Test func restoresPanelsWithOrWithoutAnExpandedWindowFrame() throws {
         _ = NSApplication.shared
         let name = "Mac50g.WorkspaceTests." + UUID().uuidString
@@ -204,7 +234,9 @@ struct CalculatorWorkspaceTests {
                 #expect(content.window === window)
                 #expect(panel.view.frame.width == tool.defaultWidth)
                 #expect(window.contentLayoutRect.contains(content.convert(content.bounds, to: nil)))
-                #expect(content.frame.height == 682)
+                #expect(content.frame.height == window.contentLayoutRect.height - 44 - 8)
+                #expect(content.frame.minX == 8)
+                #expect(content.frame.maxX == panel.view.bounds.maxX - 8)
                 #expect(tool == .printer ? split.arrangedSubviews.first === panel.view :
                             split.arrangedSubviews.last === panel.view)
                 #expect(window.makeFirstResponder(content))
@@ -238,7 +270,7 @@ struct CalculatorWorkspaceTests {
             }
             for panel in panels.values {
                 let body = try #require(panel.children.first?.view)
-                #expect(body.frame.height == window.contentLayoutRect.height - 38)
+                #expect(body.frame.height == window.contentLayoutRect.height - 44 - 8)
             }
             let width = try #require(panels[.printer]?.view.frame.width)
             #expect(width == 410)

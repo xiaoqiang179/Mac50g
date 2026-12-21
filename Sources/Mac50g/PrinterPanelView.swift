@@ -46,6 +46,8 @@ final class PrinterPanelView: NSView {
         scroll.hasHorizontalScroller = false
         scroll.autohidesScrollers = true
         scroll.borderType = .noBorder
+        scroll.wantsLayer = true
+        scroll.backgroundColor = WorkspacePanel.contentColor
         scroll.drawsBackground = false
         // 文本模式下系统滚动条的出现或消失会改变净宽。
         scroll.contentView.postsFrameChangedNotifications = true
@@ -82,6 +84,9 @@ final class PrinterPanelView: NSView {
     func showText(_ enabled: Bool) {
         lineNumbers.isHidden = !enabled
         cutter.isHidden = enabled
+        scroll.drawsBackground = enabled
+        scroll.layer?.cornerRadius = enabled ? WorkspacePanel.cornerRadius : 0
+        scroll.layer?.masksToBounds = enabled
         // 纸仓和机身共用中轴，滚动提示浮在纸仓内，不能占用出纸口的宽度。
         scroll.scrollerStyle = enabled ? NSScroller.preferredScrollerStyle : .overlay
         scroll.verticalScroller?.controlSize = enabled ? .regular : .small
@@ -124,12 +129,14 @@ final class PrinterPanelView: NSView {
         layoutToolbar(width: w)
         let deckY = h - 48
         let slitY = cutter.isHidden ? deckY : deckY - 8
-        let viewport = NSRect(x: 0, y: 44, width: w, height: slitY - 44)
-        scroll.frame = viewport
+        let top = WorkspacePanel.toolbarHeight
+        let viewport = NSRect(x: 0, y: top, width: w, height: slitY - top)
+        well = viewport.insetBy(dx: WorkspacePanel.inset, dy: 0)
+        // 纸带的边缘与切刀共用整幅宽度。文字只在纸仓内滚动。
+        scroll.frame = cutter.isHidden ? well : viewport
         scroll.tile()
         onViewportChange?()
 
-        well = viewport.insetBy(dx: 8, dy: 0)
         well.size.height += 16
         let tape = PrinterPaperView.tapeRect(width: scroll.contentSize.width)
         let span = min(w - 18, tape.width + 14)
@@ -141,15 +148,11 @@ final class PrinterPanelView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.setFill()
-        bounds.fill()
-        NSColor.separatorColor.setFill()
-        NSRect(x: 0, y: scroll.frame.minY - 1, width: bounds.width, height: 1).fill()
         guard !cutter.isHidden, !well.isEmpty else { return }
-        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let tray = NSBezierPath(roundedRect: well, xRadius: 17, yRadius: 17)
-        let tones = dark ? [0x171719, 0x252528, 0x202023] : [0xd1d0d2, 0xeae9eb, 0xd9d8db]
-        NSGradient(colors: tones.map(NSColor.init(graphiteRGB:)))?.draw(in: tray, angle: 90)
+        let radius = WorkspacePanel.cornerRadius
+        let tray = NSBezierPath(roundedRect: well, xRadius: radius, yRadius: radius)
+        NSGradient(colors: [WorkspacePanel.contentColor, NSColor(graphiteRGB: 0x292b2f),
+                            NSColor(graphiteRGB: 0x1b1c20)])?.draw(in: tray, angle: 90)
         NSGraphicsContext.saveGraphicsState()
         tray.addClip()
         NSGradient(starting: NSColor.black.withAlphaComponent(0.14), ending: .clear)?

@@ -135,7 +135,7 @@ final class PrinterViewController: NSViewController {
         textView.isSelectable = true
         textView.isRichText = true
         textView.drawsBackground = true
-        textView.backgroundColor = .windowBackgroundColor
+        textView.backgroundColor = WorkspacePanel.contentColor
         textView.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         textView.minSize = NSSize(width: 0, height: 0)
         textView.maxSize = NSSize(
@@ -578,6 +578,30 @@ private enum PrinterPaperOutputError: Error {
 
 // 显示行号时会切换到 NSLayoutManager，两种 TextKit 路径都要按实际行宽容纳图形。
 private final class PrinterGraphicAttachment: NSTextAttachment {
+    // 只替换 TextKit 绘制的图像，复制富文本时仍保留附件的黑白原图。
+    private lazy var preview: NSImage? = image.map { original in
+        NSImage(size: original.size, flipped: false) { rect in
+            original.draw(in: rect)
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            context.saveGState()
+            context.setBlendMode(.multiply)
+            context.setFillColor(PrinterPaperView.paperColor.cgColor)
+            context.fill(rect)
+            context.restoreGState()
+            return true
+        }
+    }
+
+    override func image(forBounds imageBounds: CGRect, textContainer: NSTextContainer?,
+                        characterIndex charIndex: Int) -> NSImage? {
+        preview
+    }
+
+    override func image(for bounds: CGRect, attributes: [NSAttributedString.Key: Any],
+                        location: any NSTextLocation, textContainer: NSTextContainer?) -> NSImage? {
+        preview
+    }
+
     override func attachmentBounds(
         for textContainer: NSTextContainer?,
         proposedLineFragment lineFrag: CGRect,
@@ -643,7 +667,10 @@ private final class PrinterTextView: NSTextView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        // NSTextView 绘制正文时会把裁剪区收紧到文本容器，行号在该区域之外。
+        NSGraphicsContext.saveGraphicsState()
         super.draw(dirtyRect)
+        NSGraphicsContext.restoreGraphicsState()
         if showsLineNumbers {
             drawLineNumbers(in: dirtyRect)
         }
@@ -661,8 +688,10 @@ private final class PrinterTextView: NSTextView {
 
     private func drawLineNumbers(in rect: NSRect) {
         guard let textContainer, let layoutManager else { return }
+        let origin = textContainerOrigin
         let glyphRange = layoutManager.glyphRange(
-            forBoundingRect: rect,
+            forBoundingRect: NSRect(x: 0, y: rect.minY - origin.y,
+                                    width: textContainer.size.width, height: rect.height),
             in: textContainer
         )
         let text = string as NSString
@@ -680,7 +709,7 @@ private final class PrinterTextView: NSTextView {
             let number = String(self.lineNumber(at: charIndex, in: text))
             let size = (number as NSString).size(withAttributes: attributes)
             let x = Self.gutterWidth - Self.gutterPadding - size.width
-            let y = lineRect.minY + (lineRect.height - size.height) / 2
+            let y = origin.y + lineRect.minY + (lineRect.height - size.height) / 2
             (number as NSString).draw(
                 at: NSPoint(x: x, y: y),
                 withAttributes: attributes
