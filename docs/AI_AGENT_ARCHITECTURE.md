@@ -187,7 +187,7 @@ runAgentLoop ←───────── 工具结果 / 下一轮 ───�
 | --- | --- | --- |
 | 什么时候接管计算器 | [runAssistant](../tools/packages/mac50g-agent/src/assistant.ts) 和 [CalculatorSession](../tools/packages/mac50g-agent/src/calculator-session.ts) | 手册不连设备，跟练只读，代操作才申请写锁 |
 | 如何接入多家模型 | [createProvider](../tools/packages/mac50g-agent/src/providers/factory.ts)、[streamCompletion](../tools/packages/mac50g-agent/src/providers/sdk.ts)、[消息转换](../tools/packages/mac50g-agent/src/providers/messages.ts) | AI SDK 6 处理流式协议，保留 DeepSeek 推理回传和 Claude 签名。用可注入的 LLMProvider 做离线回放 |
-| 手册从哪里来 | [searchManual](../tools/packages/mac50g-agent/src/assistant.ts) 和 [检索脚本](../tools/ai-assistant/knowledge-base/build-pdf.py) | SQLite 存储资料。可用且匹配的向量模型补充关键词排序，缺少向量时仍可搜索 |
+| 手册从哪里来 | [手册检索](../tools/packages/mac50g-agent/src/manual-search.ts) 和 [只读索引](../tools/packages/mac50g-agent/src/manual-index.ts) | Agent 在 Node.js 进程内读取 SQLite。两库共享一次本机查询向量，摘要不匹配的库只按关键词检索 |
 | 一轮对话如何继续 | [runAgentLoop](../tools/packages/mac50g-agent/src/agent.ts) 和 [requestModel、observeTool](../tools/packages/mac50g-agent/src/run-steps.ts) | 主循环选择下一步，共用函数将同一工具编号写入日志和界面事件 |
 | 谁能发键 | [createToolExecutor](../tools/packages/mac50g-agent/src/tool-executor.ts) 和 [guardInput](../tools/packages/mac50g-agent/src/authorization.ts) | 每个任务单独注册允许的工具，Zod 生成声明并检查实际参数。高级录入展开后的按键也要受检 |
 | 怎样跨进程 | [MCP 客户端](../tools/packages/mac50g-agent/src/mcp-client.ts)、[桥接工具](../tools/packages/mac50g-mcp/src/tools.ts)、[Swift 控制服务](../Sources/Mac50g/CalculatorControlService.swift) | 子进程通过标准输入输出通信，桥接层通过本机 Unix 套接字访问宿主 |

@@ -71,7 +71,7 @@ pnpm --dir tools install
 **AI 助手（可选）**　在助手设置中选择 DeepSeek、OpenAI 或 Claude，填入 API 密钥 并选择模型。
 试试输入“绘制正弦曲线”。支持图像输入的模型还可以通过“截图”读取 LCD 图像。
 收起面板后会保留会话和草稿，选择 **显示 → 停止 AI 任务** 可停止任务。
-助手运行需要 Node.js，查询手册还需本机 Python。
+助手和手册查询使用 Node.js 20 或更新版本，无需安装 Python。
 [助手使用说明](tools/ai-assistant/README.md)
 
 **MCP 接入**　外部客户端可通过 [`mac50g-mcp`](tools/packages/mac50g-mcp/README.md)

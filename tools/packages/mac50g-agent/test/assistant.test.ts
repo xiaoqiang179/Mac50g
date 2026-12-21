@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
-import { runAssistant, searchManual } from '../src/assistant.js';
+import { runAssistant } from '../src/assistant.js';
 import type { AgentEvent } from '../src/events.js';
 import type { MCPToolHandle } from '../src/mcp-client.js';
 import type { LLMProvider, LLMResponse } from '../src/providers/provider.js';
@@ -147,31 +144,6 @@ test('首轮只提供意图结构，动作措辞不能让手册分支获得设�
   assert.deepEqual(requests[1].tools, []);
   assert.equal(result.answer, '说明。');
   assert.deepEqual(result.keys, []);
-});
-
-test('manual 手册查询同时合并摘要库与 PDF 库', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'mac50g-search-'));
-  const previous = process.env.MAC50G_PDF_KNOWLEDGE_DB;
-  try {
-    delete process.env.MAC50G_PDF_KNOWLEDGE_DB;
-    await mkdir(join(root, 'knowledge-base', 'local'), { recursive: true });
-    await writeFile(join(root, 'knowledge-base', 'hp50g.sqlite'), '');
-    await writeFile(join(root, 'knowledge-base', 'local', 'manuals.sqlite'), '');
-    const fakeScript = [
-      'import json, os, sys',
-      'args = sys.argv[1:]',
-      "db = args[args.index('--db') + 1]",
-      "source = 'summary' if os.path.basename(db) == 'hp50g.sqlite' else 'pdf'",
-      "print(json.dumps({'mode': 'keyword', 'results': [{'source': source, 'page': None, 'printed_page': None, 'start_line': None, 'kind': 'text', 'text': source}]}))",
-    ].join('\n');
-    await writeFile(join(root, 'knowledge-base', 'build-pdf.py'), fakeScript);
-    const result = await searchManual('如何切换到 ALG 模式', join(root, 'skills'));
-    assert.deepEqual(result.results.map((item) => item.source), ['summary', 'pdf']);
-  } finally {
-    if (previous === undefined) delete process.env.MAC50G_PDF_KNOWLEDGE_DB;
-    else process.env.MAC50G_PDF_KNOWLEDGE_DB = previous;
-    await rm(root, { recursive: true, force: true });
-  }
 });
 
 test('手册和计算请求分别选择回答语言，省略时沿用中文', async () => {

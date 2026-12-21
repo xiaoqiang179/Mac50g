@@ -7,11 +7,7 @@ import { createTutor } from './tutor.js';
 import { localAnswer, recap } from './recap.js';
 import { clearStack, requestsClear, type ConfirmClear } from './clear-stack.js';
 import { answerLanguage, status, type Language } from './language.js';
-import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
+import { searchManual, type ManualSearchResult } from './manual-search.js';
 import { abortable, bindTimeoutSignal, isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from './abort.js';
 import { runResolvedAgent, type AgentParams, type AgentResult } from './agent.js';
 import { CalculatorSession } from './calculator-session.js';
@@ -22,77 +18,13 @@ import { errorRecord } from './conversation-log.js';
 import type { MCPToolHandle } from './mcp-client.js';
 import { observeTool, requestModel } from './run-steps.js';
 
-const runProcess = promisify(execFile);
-
-interface ManualPassage {
-  source: string;
-  page: number | null;
-  printed_page: string | null;
-  start_line: number | null;
-  kind: string;
-  text: string;
-}
-
-export interface ManualSearchResult {
-  mode: 'hybrid' | 'keyword';
-  results: ManualPassage[];
-}
+export { searchManual, type ManualSearchResult };
 
 export type AssistantParams = Omit<AgentParams, 'mcp' | 'understanding' | 'preparedPlan'> & {
   confirmClear?: ConfirmClear;
   tutor?: ReturnType<typeof createTutor>;
   openCalculator: (signal?: AbortSignal) => Promise<MCPToolHandle>;
 };
-
-function knowledgeBaseDirectory(skillsDirectory?: string): string {
-  const legacyDirectory = skillsDirectory ?? process.env.MAC50G_SKILLS_DIR?.trim();
-  if (legacyDirectory) return resolve(legacyDirectory, '../knowledge-base');
-  let current = process.cwd();
-  while (true) {
-    const directory = join(current, 'tools', 'ai-assistant', 'knowledge-base');
-    if (existsSync(join(current, '.git')) && existsSync(directory)) return directory;
-    const parent = dirname(current);
-    if (parent === current) break;
-    current = parent;
-  }
-  return fileURLToPath(new URL('../../../../ai-assistant/knowledge-base/', import.meta.url));
-}
-
-export async function searchManual(
-  query: string, skillsDirectory?: string, operation = false, signal?: AbortSignal,
-): Promise<ManualSearchResult> {
-  throwIfAborted(signal);
-  const directory = knowledgeBaseDirectory(skillsDirectory);
-  const pdfDatabase = resolve(directory, 'local/manuals.sqlite');
-  const summary = resolve(directory, 'hp50g.sqlite');
-  const database = process.env.MAC50G_PDF_KNOWLEDGE_DB?.trim() ||
-    (existsSync(pdfDatabase) ? pdfDatabase : summary);
-  const script = resolve(directory, 'build-pdf.py');
-  if (!existsSync(database) || !existsSync(script)) {
-    throw new Error('找不到 HP 50g 手册知识库或查询脚本');
-  }
-  try {
-    const lookup = async (path: string): Promise<ManualSearchResult> => {
-      const args = [script, '--db', path, `--search=${query.slice(0, 4000)}`];
-      if (operation) args.push('--operation');
-      const { stdout } = await runProcess(process.env.MAC50G_PYTHON || 'python3',
-        args, { timeout: 15_000, maxBuffer: 256 * 1024, signal });
-      return JSON.parse(stdout) as ManualSearchResult;
-    };
-    // PDF 完整库存在时也合并摘要库：摘要包含为计算器代理整理的中文步骤（如模式切换、
-    // 矩阵录入），只在缺摘要库或直接用摘要库时退化为单库查询。
-    if (database === summary || !existsSync(summary)) return await lookup(database);
-    const [recipes, reference] = await Promise.all([lookup(summary), lookup(database)]);
-    return {
-      mode: recipes.mode === 'hybrid' || reference.mode === 'hybrid' ? 'hybrid' : 'keyword',
-      results: [...recipes.results.slice(0, 3), ...reference.results.slice(0, 3)],
-    };
-  } catch (error) {
-    if (signal?.aborted || isAbortError(error)) throw error;
-    const detail = (error as { stderr?: string; code?: string }).stderr?.trim();
-    throw new Error(detail || '手册查询失败，请检查本机 Python 和数据库');
-  }
-}
 
 const MANUAL_PROMPT = [
   '你是 HP 50g 使用说明助手。根据给出的手册片段回答问题。',

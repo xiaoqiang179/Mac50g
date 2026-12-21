@@ -7,8 +7,8 @@
 ## 本地验证制品
 
 打包需要 Node.js 和 pnpm。DMG 内含 AI 助手的网页、后端、MCP 服务和仓库中的
-`hp50g.sqlite` 手册知识库。安装后使用 AI 助手需单独安装 Node.js，查询手册
-另外使用本机 Python。应用可以通过 `MAC50G_PDF_KNOWLEDGE_DB` 读取项目生成的逐页手册库。
+`hp50g.sqlite` 手册知识库。安装后使用 AI 助手需要 Node.js 20 或更高版本，手册查询在同一进程完成。
+应用可以通过 `MAC50G_PDF_KNOWLEDGE_DB` 读取离线生成的逐页手册库。Python 建库工具不随应用分发。
 
 运行：
 
@@ -26,7 +26,8 @@
 3. 从对应源码归档的锁文件安装依赖，构建 AI 助手并把运行文件与第三方许可放入应用包。
 4. 对完整 `.app` 做 ad-hoc 签名并启用 Hardened Runtime，验证签名、架构和 plist。
 5. 创建只含 `Mac50g.app` 和 `Applications -> /Applications` 的压缩 DMG。
-6. 只读挂载 DMG，复查布局、应用签名和 AI 助手资源，用 Node.js 验证后端入口并输出 SHA-256。
+6. 只读挂载 DMG，复查布局、应用签名和 AI 助手资源，用 Node.js 验证后端入口，在空 PATH 下
+   离线查询内置手册，最后输出 SHA-256。
 
 制品位于 `dist/Mac50g-<版本>.dmg`，对应源码位于
 `dist/Mac50g-<版本>-source.tar.gz`，两者必须成对发布；源码校验文件使用同名

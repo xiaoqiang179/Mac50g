@@ -1,0 +1,174 @@
+import assert from 'node:assert/strict';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test, { type TestContext } from 'node:test';
+import init, { type Database } from 'sql.js';
+import { searchManual } from '../src/assistant.js';
+
+const digest = 'a'.repeat(64);
+const vector = new Uint8Array(4096);
+new DataView(vector.buffer).setFloat32(0, 1, true);
+
+async function fixture(t: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), 'mac50g-search-'));
+  const knowledge = join(root, 'knowledge-base');
+  const summary = join(knowledge, 'hp50g.sqlite');
+  const pdf = join(knowledge, 'local', 'manuals.sqlite');
+  const skills = join(root, 'skills');
+  const saved = { OLLAMA_HOST: process.env.OLLAMA_HOST, MAC50G_PDF_KNOWLEDGE_DB: process.env.MAC50G_PDF_KNOWLEDGE_DB };
+  t.after(async () => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await rm(root, { recursive: true, force: true });
+  });
+  delete process.env.MAC50G_PDF_KNOWLEDGE_DB;
+  process.env.OLLAMA_HOST = 'offline.invalid';
+  await mkdir(join(knowledge, 'local'), { recursive: true });
+  const SQL = await init();
+  async function save(path: string, populate: (db: Database) => void) {
+    const db = new SQL.Database();
+    try {
+      populate(db);
+      await writeFile(path, db.export());
+    } finally {
+      db.close();
+    }
+  }
+  const query = (text: string, operation = false, signal?: AbortSignal) => searchManual(text, skills, operation, signal);
+  return { knowledge, summary, pdf, save, query };
+}
+
+function summaryDB(db: Database) {
+  db.exec(`
+    CREATE TABLE index_metadata(model_digest);
+    CREATE TABLE documents(id, source_path);
+    CREATE TABLE chunks(document_id, start_line, text, embedding);
+    INSERT INTO documents VALUES(1, 'summary.md');`);
+  db.run('INSERT INTO index_metadata VALUES(?)', [digest]);
+  db.run('INSERT INTO chunks VALUES(1, 15, ?, ?)', ['切换到 ALG 模式', vector]);
+}
+
+function pdfDB(db: Database) {
+  db.exec(`
+    CREATE TABLE pdf_settings(key, value);
+    CREATE TABLE pdf_documents(id, filename);
+    CREATE TABLE pdf_pages(document_id, page_number, printed_page, pdf_text, text_indexed);
+    CREATE TABLE pdf_chunks(document_id, page_number, kind, content, embedding);
+    INSERT INTO pdf_documents VALUES(1, 'guide.pdf');
+    INSERT INTO pdf_pages VALUES(1, 1, '3-190', '', 1), (1, 2, '3-191', '', 1), (1, 3, 'I-20', '', 1);`);
+  db.run("INSERT INTO pdf_settings VALUES('embedding_digest', ?)", [digest]);
+  db.run("INSERT INTO pdf_chunks VALUES(1, 1, 'visual', ?, ?)", ['Choose ALG', vector]);
+}
+
+test('只读合并章节和逐页资料，无需构建脚本，外部指定的库保持独立', async t => {
+  const { summary, pdf, save, query, knowledge } = await fixture(t);
+  await assert.rejects(query('ALG'), /找不到.*知识库/);
+  await save(summary, summaryDB);
+  await save(pdf, pdfDB);
+  const before = await readFile(summary);
+  assert.deepEqual(await query('ALG'), {
+    mode: 'keyword',
+    results: [
+      { source: 'summary.md', page: null, printed_page: null, start_line: 15, kind: 'summary', text: '切换到 ALG 模式' },
+      { source: 'guide.pdf', page: 1, printed_page: '3-190', start_line: null, kind: 'visual', text: 'Choose ALG' },
+    ],
+  });
+  assert.deepEqual(await readFile(summary), before);
+  assert.deepEqual((await readdir(knowledge)).sort(), ['hp50g.sqlite', 'local']);
+  process.env.MAC50G_PDF_KNOWLEDGE_DB = summary;
+  assert.equal((await query('ALG')).results.length, 1);
+  const replacement = join(knowledge, 'new.sqlite');
+  await save(replacement, db => {
+    summaryDB(db);
+    db.exec("UPDATE chunks SET text = 'ALG 替换后的版本'");
+  });
+  await rename(replacement, summary);
+  assert.equal((await query('ALG')).results[0].text, 'ALG 替换后的版本');
+  await assert.rejects(query('ALG', false, AbortSignal.abort()), { name: 'AbortError' });
+});
+
+test('同一查询只取一次向量，匹配库可按相似度召回，摘要不匹配时只走关键词', async t => {
+  const { summary, pdf, save, query } = await fixture(t);
+  await save(summary, summaryDB);
+  await save(pdf, pdfDB);
+  const http = t.mock.method(globalThis, 'fetch', async (url: URL) => Response.json(
+    url.pathname === '/api/tags'
+      ? { models: [{ name: 'qwen3-embedding:0.6b', digest }] }
+      : { embeddings: [[1, ...Array(1023).fill(0)]] }));
+  process.env.OLLAMA_HOST = '127.0.0.1:11434';
+  const hybrid = await query('unrelated');
+  assert.equal(hybrid.mode, 'hybrid');
+  assert.deepEqual(hybrid.results.map(r => r.source), ['summary.md', 'guide.pdf']);
+  assert.equal(http.mock.callCount(), 2);
+  await save(pdf, db => {
+    pdfDB(db);
+    db.exec("UPDATE pdf_settings SET value = 'other'");
+  });
+  assert.deepEqual((await query('unrelated')).results.map(r => r.source), ['summary.md']);
+  assert.equal((await query('ALG')).results.length, 2);
+});
+
+test('实库离线检索保留三组操作步骤，支持数学上标和全角字符', async t => {
+  const { summary, query } = await fixture(t);
+  await copyFile(new URL('../../../../ai-assistant/knowledge-base/hp50g.sqlite', import.meta.url), summary);
+  for (const [question, chapter, step] of [
+    ['用 HP 50g 实际画正弦曲线 y=sin(X)', 'hp50g-ch12-', 'ALG 绘制正弦曲线'],
+    ['用 HP 50g 求 X^2 的导数', 'hp50g-ch13-', 'ALG 用 DERVX'],
+    ['用 HP 50g 解方程 X^2-4=0', 'hp50g-ch06-', 'ALG 用 SOLVEVX'],
+  ]) {
+    const result = await query(question, true);
+    assert.equal(result.mode, 'keyword');
+    assert.ok(result.results.slice(0, 3).some(r => r.source.includes(chapter) && r.text.includes(step)));
+  }
+  assert.deepEqual(await query('解方程 Ｘ²−4=0', true), await query('解方程 X^2-4=0', true));
+});
+
+test('命令优先显示跨页说明及菜单路径，区分同名命令、长名称和普通英文', async t => {
+  const { pdf, save, query } = await fixture(t);
+  await save(pdf, db => {
+    pdfDB(db);
+    db.exec(`
+      CREATE TABLE pdf_command_entries(document_id, ordinal, kind, name, page_number, end_page, content);
+      INSERT INTO pdf_command_entries VALUES
+        (1, 1, 'command', 'RANK', 1, 2, 'RANK description'),
+        (1, 2, 'menu', 'RANK', 3, 3, 'MATRICES OPER NXT'),
+        (1, 3, 'command', 'RANM', 2, 2, 'RANM description'),
+        (1, 4, 'command', 'LIST', 2, 2, 'LIST'),
+        (1, 5, 'command', '→LIST', 2, 2, '→LIST'),
+        (1, 6, 'command', 'MENU', 2, 2, 'MENU'),
+        (1, 7, 'command', 'PATH', 2, 2, 'PATH'),
+        (1, 8, 'menu', 'MENUONLY', 3, 3, 'menu key'),
+        (1, 9, 'command', 'NEXT', 2, 2, 'Loop'),
+        (1, 10, 'command', 'NEXT', 2, 2, 'Step');`);
+  });
+  for (const text of ['计算随机矩阵求秩', '生成随机 10 x 10 矩阵并计算其 rank', '生成随机 100×100 的矩阵并求秩']) {
+    const { results } = await query(text, true);
+    assert.equal(results[0].text, 'RANM description');
+    assert.equal(results[1].printed_page, '3-190–3-191');
+    assert.match(results[1].text, /RANK description\n\nCommand Menu-Path Table \(I-20, PDF 3\):\nMATRICES OPER NXT/);
+  }
+  const commands = async (text: string) => (await query(text)).results.filter(r => r.kind === 'command').map(r => r.text);
+  assert.deepEqual(await commands('RANM random matrix command menu path MTH MATRICES'), ['RANM description']);
+  assert.deepEqual(await commands('MENU PATH'), ['MENU', 'PATH']);
+  assert.deepEqual(await commands('→LIST'), ['→LIST']);
+  assert.deepEqual(await commands('NEXT'), ['Loop', 'Step']);
+  assert.equal((await query('MENUONLY')).results[0].kind, 'menu');
+});
+
+test('未索引页按段检索，中文检索英文资料，按 Unicode 码点加权和截断', async t => {
+  const { pdf, save, query } = await fixture(t);
+  await save(pdf, db => {
+    pdfDB(db);
+    db.run("UPDATE pdf_pages SET text_indexed=0, pdf_text=? WHERE page_number=1", ['😀'.repeat(144) + ' lexicalword']);
+    db.exec(`
+      UPDATE pdf_pages SET text_indexed=0, pdf_text='lexicalword. Main batteries are size AAA.' WHERE page_number=2;
+      UPDATE pdf_pages SET text_indexed=0, pdf_text='To install the backup battery use a CR2032.' WHERE page_number=3;`);
+    db.run("INSERT INTO pdf_chunks VALUES(1, 2, 'text', ?, NULL)", ['ZEBRA ' + '😀'.repeat(2800)]);
+  });
+  assert.equal((await query('lexicalword')).results[0].page, 1);
+  assert.ok((await query('如何更换记忆电池？')).results[0].text.includes('CR2032'));
+  assert.equal(Array.from((await query('ZEBRA')).results[0].text).length, 2800);
+});

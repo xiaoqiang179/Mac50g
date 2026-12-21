@@ -15,9 +15,11 @@ Markdown 章节是原文来源。数据库保存小节、原文行号、章节 S
 
 手册更新后，启动本机 Ollama 并用 Node.js 22.13 或更新版本重建数据库，再把数据库与原文
 改动一同提交。重建成功后会原子替换旧文件。助手优先查询项目内的逐页 PDF 库，找不到该库时
-查询随应用发布的章节摘要 SQLite。查说明时使用本机 Python。Ollama 可用且模型匹配时融合向量
-和关键词，离线时使用关键词。可用 `MAC50G_PDF_KNOWLEDGE_DB` 指定完整库路径，
-或用 `MAC50G_PYTHON` 指定 Python 解释器。
+查询随应用发布的章节摘要 SQLite。两库均可用时各取前三条。可用 `MAC50G_PDF_KNOWLEDGE_DB` 指定完整库路径。
+
+手册检索在 Agent 的 Node.js 进程中完成，无需 Python。优先使用内置 SQLite，旧版 Node 用随包的
+`sql.js` 读取数据库的内存副本。只读索引按文件版本缓存，替换数据库后会重新载入。Ollama 可用且模型
+摘要匹配时融合向量和关键词，两份库共享同一次查询向量。离线或模型不兼容时仍可按关键词查询。
 
 ```bash
 ollama pull qwen3-embedding:0.6b

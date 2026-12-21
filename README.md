@@ -77,7 +77,7 @@ The macOS Reduce Motion setting disables feed and tear animations.
 settings, then enter an API key and select a model. Try asking it to plot a sine
 curve. Models with image input can also receive LCD screenshots. Hiding the panel
 keeps the session and draft. Use **View → Stop AI Task** to cancel a task.
-The assistant needs Node.js, and manual search uses Python.
+The assistant and manual search require Node.js 20 or later.
 [Assistant guide](tools/ai-assistant/README.md)
 
 **MCP integration.** Connect an external client to the running app through

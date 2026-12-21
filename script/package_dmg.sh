@@ -144,10 +144,14 @@ for package in mac50g-agent mac50g-mcp shared; do
 done
 pnpm --dir "$AI_RUNTIME" --filter '@mac50g/agent...' --filter '@mac50g/mcp...' \
     install --prod --frozen-lockfile --store-dir "$PNPM_STORE"
+# 旧版 Node 的 SQLite 兼容包还含浏览器、调试版和压缩包。安装副本只保留 Node 入口及对应的 WASM。
+SQLJS_DIST="$AI_RUNTIME/packages/mac50g-agent/node_modules/sql.js/dist"
+mv "$SQLJS_DIST" "$PACKAGE_TMP/sqljs-dist"
+mkdir "$SQLJS_DIST"
+cp "$PACKAGE_TMP/sqljs-dist"/sql-wasm.{js,wasm} "$SQLJS_DIST/"
 ditto "$BUILD_TOOLS/ai-assistant/web/dist" "$AI_RUNTIME/ai-assistant/web/dist"
 mkdir -p "$AI_RUNTIME/ai-assistant/knowledge-base"
 cp "$BUILD_TOOLS/ai-assistant/knowledge-base/hp50g.sqlite" "$AI_RUNTIME/ai-assistant/knowledge-base/"
-cp "$BUILD_TOOLS/ai-assistant/knowledge-base/build-pdf.py" "$AI_RUNTIME/ai-assistant/knowledge-base/"
 ln -s packages/mac50g-agent "$AI_RUNTIME/mac50g-agent"
 ln -s packages/mac50g-mcp "$AI_RUNTIME/mac50g-mcp"
 ln -s ai-assistant/web "$AI_RUNTIME/mac50g-web"
@@ -294,8 +298,19 @@ MOUNTED_AI="$MOUNT_POINT/$APP_NAME.app/Contents/Resources/AIAgent"
 [[ -f "$MOUNTED_AI/mac50g-mcp/dist/src/index.js" ]] || fail "应用缺少 MCP 服务"
 cmp -s "$BUILD_TOOLS/ai-assistant/knowledge-base/hp50g.sqlite" \
     "$MOUNTED_AI/ai-assistant/knowledge-base/hp50g.sqlite" || fail "应用缺少同版本的 HP 50g 手册知识库"
-[[ -f "$MOUNTED_AI/ai-assistant/knowledge-base/build-pdf.py" ]] || fail "应用缺少手册查询脚本"
 node "$MOUNTED_AI/mac50g-agent/dist/src/index.js" --help > /dev/null
+(
+    cd "$MOUNTED_AI"
+    NODE_BIN="$(command -v node)"
+    unset MAC50G_SKILLS_DIR MAC50G_PDF_KNOWLEDGE_DB
+    PATH='' OLLAMA_HOST=offline.invalid "$NODE_BIN" --input-type=module <<'NODE'
+import { searchManual } from './mac50g-agent/dist/src/manual-search.js';
+const result = await searchManual('RPN');
+if (result.mode !== 'keyword' || !result.results.some(row => row.kind === 'summary')) {
+  throw new Error('应用内置手册离线查询失败');
+}
+NODE
+)
 
 if [[ -n "$NOTARYTOOL_PROFILE" ]]; then
     if LC_ALL=C spctl --status 2>&1 | \
