@@ -9661,3 +9661,13 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - `swift test` 通过 477 项 XCTest 和 108 项 Swift Testing，独立服务用例 `serveIsolatedCalculator`
   按配置跳过。现有控制服务并发捕获和测试中冗余 `#require` 警告仍在。Release 构建和
   `./script/build_and_run.sh --verify` 启动及 LCD 检查通过。未生成发布 DMG，未暂存或提交。
+
+## 2026-12-21 — 记录 0421 — 记录计算器存档 v1 的两层 TLV 和 Flash 还原规则
+
+- 新增[计算器存档格式 v1](CALCULATOR_DOCUMENT_FORMAT.md)，在项目计划的阶段 5A 和机型扩展计划
+  的存档章节加入入口。列出文件头与快照头偏移、各块长度、页记录、校验范围和未知标签处理规则。
+- 标出 50g 省略完整 Flash 后仍按原始长度填写的两个字段，即快照头 `+0x28` 和 `STOR.Length`。
+  将后续按实际字节数记录长度的建议单列，保留现有 v1 格式和读写行为。
+- 对照 C 内核常量和机型表复算 48GX、50g 文件大小，解码两处十六进制示例并检查文档链接、
+  锚点、表格、代码围栏及 `git diff --check`。使用已有 Debug 测试包运行 `CalculatorDocumentTests`，
+  7 项全部通过。仅修改文档。

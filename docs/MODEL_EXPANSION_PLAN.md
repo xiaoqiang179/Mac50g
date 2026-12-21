@@ -132,11 +132,10 @@
 | 最近打开 | 系统列表只显示存档。同名文件显示路径，清除列表保留原文件 |
 | 关闭或换机 | 未命名时询问。已命名时按设置自动保存或询问。取消或保存失败继续运行原机 |
 
-[文档格式 v1](../Sources/Mac50gHost/CalculatorDocument.swift) 的头部保存魔数、版本、UUID、
-Model/Class 和 ROM 的 SHA-256。`ROM ` 块保存初始 packed 镜像，`SNAP` 保存核心 v3
-状态中除完整 Flash 以外的数据。`FLSH` 只在可写机型出现，按页号保存变更的 4096 字节页。
-末尾校验覆盖文件头和全部块。打开时还原完整 v3，再由核心校验并恢复。外部卡和打印纸卷
-不随文档移动。存档包含固件和用户数据，分享前请核对内容。
+[存档格式 v1](CALCULATOR_DOCUMENT_FORMAT.md) 记录文件头、两层 TLV、Flash 差量和校验规则。
+[编解码器](../Sources/Mac50gHost/CalculatorDocument.swift) 保存初始 ROM 和运行状态，
+打开 50g 存档时先还原完整的核心 v3 快照。外部卡和打印纸卷不随文档移动。
+存档包含固件和用户数据，分享前请核对内容。
 
 [文档协调器](../Sources/Mac50g/CalculatorDocumentCoordinator.swift) 只在交接成功后更新文档和最近菜单。
 同一 ROM 的不同文档也会重建计算器会话，断开旧机 SD 目录，失效旧的输入和控制请求。

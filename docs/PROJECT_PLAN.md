@@ -192,7 +192,7 @@ Mac50g 在同一窗口管理一份活动的 [`.mac50g` 存档](MODEL_EXPANSION_P
 
 #### 阶段 5A：计算器文档、最近文档和备份
 
-1. **已接入** [单文件格式 v1](../Sources/Mac50gHost/CalculatorDocument.swift)。保存初始 ROM、
+1. **已接入** [单文件格式 v1](CALCULATOR_DOCUMENT_FORMAT.md)。保存初始 ROM、
    核心 v3 状态和 4 KiB 的 Flash 变更页。对 50g 去掉 v3 中重复的完整 Flash，48GX 的核心状态
    只含两个内部端口及机器状态。校验文件长度、版本、摘要、机型与内存布局。
 2. **已接入** [AppKit 文档流程](../Sources/Mac50g/CalculatorDocumentCoordinator.swift)。
