@@ -148,6 +148,18 @@ test('实库离线检索保留三组操作步骤，支持数学上标和全角�
   assert.deepEqual(await query('解方程 Ｘ²−4=0', true), await query('解方程 X^2-4=0', true));
 });
 
+test('幂次后直接跟等号时，仍按幂表达式匹配手册标题', async t => {
+  const { summary, save, query } = await fixture(t);
+  await save(summary, db => {
+    summaryDB(db);
+    db.exec(`
+      INSERT INTO chunks VALUES(1, 20, '# 解方程 Y^2 = 0', NULL);
+      INSERT INTO chunks VALUES(1, 30, '# 解方程 X^2 - 4 = 0', NULL);`);
+  });
+  const result = await query('解方程 X²=4', true);
+  assert.deepEqual(result.results.map(row => row.start_line), [30, 20]);
+});
+
 test('命令优先显示跨页说明及菜单路径，区分同名命令、长名称和普通英文', async t => {
   const { pdf, save, query } = await fixture(t);
   await save(pdf, db => {

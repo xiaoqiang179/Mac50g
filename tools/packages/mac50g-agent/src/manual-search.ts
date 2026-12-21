@@ -105,7 +105,7 @@ async function rank(
   if (results.length === 4) return results;
   const terms = termsFor(query);
   const anchors = operation ? headings.flatMap(([pattern, words]) => pattern.test(query) ? [...words] : []) : [];
-  const math = query.replace(/\s+/g, '').match(/[a-z]+(?:\([a-z0-9,+*/^-]{1,30}\)|\^\d+(?:[+-]\d+)?(?:=\d+)?)/g) ?? [];
+  const math = query.replace(/\s+/g, '').match(/[a-z]+(?:\([a-z0-9,+*/^-]{1,30}\)|\^\d+(?:[+-]\d+(?:=\d+)?)?)/g) ?? [];
   const ranked: { score: number; passage: ManualPassage }[] = [];
   for (const [i, { normalized: text, embedding, passage }] of index.chunks.entries()) {
     if (i % 256 === 0) {
