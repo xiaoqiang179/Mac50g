@@ -98,6 +98,61 @@ final class GXEmulatorSessionTests: XCTestCase {
         let gxFrame = try run(HPEmu48LegacyModel48GX, restoring: false)
         XCTAssertEqual(try run(HPEmu48LegacyModel50g, restoring: true), qFrame)
         XCTAssertEqual(try run(HPEmu48LegacyModel48GX, restoring: true), gxFrame)
+
+        // 同一扇窗口导入旧版自动存档，保存为含 ROM 的独立文档，再通过“最近打开”恢复。
+        _ = NSApplication.shared
+        let controller = CalculatorWindowController(
+            session: EmulatorSession(audioEnabled: false, applicationSupport: support, documentMode: true),
+            restoreLayout: false
+        )
+        let window = try XCTUnwrap(controller.window)
+        defer { controller.session.stop(); window.close() }
+        let files = InMemoryRecentROMs()
+        let recent = RecentCalculatorMenu(files: files)
+        let menu = recent.makeMenu()
+        let dialogs = TestDocumentDialogs()
+        dialogs.migration = .restore
+        dialogs.autoSave = true
+        let domain = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let documents = CalculatorDocumentCoordinator(controller: controller, recent: recent, dialogs: dialogs,
+                                                       defaults: defaults, applicationSupport: support)
+        let qURL = support.appendingPathComponent("50g.mac50g").standardizedFileURL
+        let gxURL = support.appendingPathComponent("48GX.mac50g").standardizedFileURL
+        for (step, url) in [qURL, gxURL, qURL, gxURL].enumerated() {
+            let started = ProcessInfo.processInfo.systemUptime
+            if step < 2 {
+                try documents.create(from: URL(fileURLWithPath: step == 0 ? q : gx))
+                XCTAssertNil(documents.current?.url)
+                try documents.save(to: url)
+            } else {
+                recent.menuNeedsUpdate(menu)
+                XCTAssertEqual(menu.items[1].representedObject as? URL, url)
+                menu.performActionForItem(at: 1)
+            }
+            let isGX = url == gxURL
+            XCTAssertTrue(dialogs.errors.isEmpty)
+            XCTAssertEqual(documents.current?.url, url)
+            XCTAssertTrue(controller.window === window)
+            XCTAssertEqual(controller.session.model, isGX ? HPEmu48LegacyModel48GX : HPEmu48LegacyModel50g)
+            XCTAssertEqual(files.recentDocumentURLs.first, url)
+            XCTAssertEqual(files.recentDocumentURLs.count, min(2, step + 1))
+            XCTAssertTrue(isGX ? window.firstResponder is HP48GXKeyboardPanel
+                                : window.firstResponder is CalculatorKeyboardView)
+            try await controller.waitForLCDFrame(receivedAfter: started, timeoutAt: started + 4)
+            let dump = support.appendingPathComponent("window-\(step).txt")
+            try controller.writeLCDDump(to: dump)
+            let text = try String(contentsOf: dump, encoding: .utf8)
+            XCTAssertTrue(text.contains(isGX ? "height=64\n" : "height=80\n"))
+            let bitmap = text.split(separator: "\n").dropFirst(8).joined(separator: "\n") + "\n"
+            XCTAssertEqual(bitmap, isGX ? gxFrame : qFrame)
+            XCTAssertEqual(controller.session.readStackDepth().1, 1)
+        }
+        let before = controller.session
+        XCTAssertThrowsError(try documents.openDocument(at: support.appendingPathComponent("missing.mac50g")))
+        XCTAssertTrue(controller.session === before)
+        XCTAssertEqual(files.recentDocumentURLs, [gxURL, qURL])
     }
 
     @MainActor

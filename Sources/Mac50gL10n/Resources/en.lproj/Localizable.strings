@@ -1,8 +1,15 @@
+"app.name" = "Mac50g";
 "menu.about" = "About Mac50g";
 "menu.preferences" = "Settings…";
 "menu.quit" = "Quit Mac50g";
 "menu.file" = "File";
-"menu.openROM" = "Open ROM…";
+"menu.newCalculator" = "New Calculator…";
+"menu.openRecent" = "Open Recent";
+"menu.clearRecent" = "Clear Menu";
+"menu.openCalculator" = "Open…";
+"menu.close" = "Close";
+"menu.save" = "Save";
+"menu.saveAs" = "Save As…";
 "menu.reset" = "Reset Calculator Memory…";
 "menu.openPrinter" = "Open Printer Data…";
 "menu.savePrinter" = "Save Printer Data As…";

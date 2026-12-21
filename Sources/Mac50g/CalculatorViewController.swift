@@ -10,6 +10,9 @@ final class CalculatorViewController: NSViewController {
     private var gxPanel: HP48GXKeyboardPanel?
     private var isGX: Bool { session.model == HPEmu48LegacyModel48GX }
     private let statusLabel = NSTextField(labelWithString: "")
+    var documentName: String? {
+        didSet { refreshStatus() }
+    }
     private enum Status {
         case waiting
         case loaded(EmulatorSession.ROMLoadResult)
@@ -201,6 +204,8 @@ final class CalculatorViewController: NSViewController {
                                       runtime.executedInstructions.formatted())
             if runtime.failureCode != nil || !runtime.lcdDisplayOn {
                 message = state
+            } else if let documentName {
+                message = "\(documentName) · \(isGX ? "HP 48GX" : "HP 50g")"
             } else {
                 message = isGX ? "HP 48GX" : ""
             }
@@ -288,6 +293,14 @@ enum CalculatorErrorMessage {
 
     static func describe(_ error: Error) -> String {
         switch error {
+        case let error as CalculatorDocument.DocumentError:
+            switch error {
+            case .unsupportedVersion: return L10n.calculator("document.version")
+            case .incompatibleROM: return L10n.calculator("document.invalidROM")
+            default: return L10n.calculator("document.damaged")
+            }
+        case let error as CalculatorDocumentCoordinator.DocumentIssue:
+            return error.localizedDescription
         case is MachineStateStore.StoreError:
             return L10n.calculator("error.savedState")
         case let error as CalculatorROM.DetectionError:

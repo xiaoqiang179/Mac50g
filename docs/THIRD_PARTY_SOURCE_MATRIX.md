@@ -107,7 +107,7 @@ Carlier、Christoph Gießelink 及其他贡献者开发，并以 GPL 第 2 版�
 - `skins/` 和其他本地 KML/皮肤包：只用于兼容测试，不得误入提交或制品。
 - `reference/` 根目录的 HP 官方说明书：只作本地开发参考，身份和哈希见
   `reference/README.md`；`reference/satrun/` 不属于本项。
-- ROM、状态文件、下载的 ZIP/EXE/DLL 和构建产物：均不属于项目分发内容。
+- ROM、含固件的 `.mac50g` 存档、旧版状态文件、下载的 ZIP/EXE/DLL 和构建产物均不随项目分发。
 
 ## 6. 发布阻断项
 

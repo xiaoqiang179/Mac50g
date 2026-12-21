@@ -4,7 +4,46 @@ import Mac50gHost
 import XCTest
 @testable import Mac50g
 
+@MainActor
+final class InMemoryRecentROMs: RecentCalculatorFiles {
+    private(set) var recentDocumentURLs: [URL] = []
+
+    func noteNewRecentDocumentURL(_ url: URL) {
+        recentDocumentURLs.removeAll { $0 == url }
+        recentDocumentURLs.insert(url, at: 0)
+    }
+
+    func clearRecentDocuments(_ sender: Any?) { recentDocumentURLs.removeAll() }
+}
+
 final class ROMOpeningTests: XCTestCase {
+    @MainActor
+    func testRecentMenuDistinguishesSameNamesAndClearsOnlyHistory() throws {
+        _ = NSApplication.shared
+        let files = InMemoryRecentROMs()
+        let recent = RecentCalculatorMenu(files: files)
+        let menu = recent.makeMenu()
+        let a = URL(fileURLWithPath: "/Users/test/one/work.mac50g")
+        let b = URL(fileURLWithPath: "/Users/test/two/work.mac50g")
+        let rom = URL(fileURLWithPath: "/Users/test/rom.49g")
+        recent.record(rom)
+        XCTAssertTrue(files.recentDocumentURLs.isEmpty)
+        files.noteNewRecentDocumentURL(rom) // 老版本留下的记录不会列入存档菜单。
+        var reopened: URL?
+        recent.onOpen = { reopened = $0 }
+        for url in [a, b, a] { recent.record(url) }
+        recent.menuNeedsUpdate(menu)
+        XCTAssertEqual(menu.items.count, 4)
+        XCTAssertNotEqual(menu.items[0].title, menu.items[1].title)
+        menu.performActionForItem(at: 1)
+        XCTAssertEqual(reopened, b)
+        menu.performActionForItem(at: 3)
+        recent.menuNeedsUpdate(menu)
+        XCTAssertTrue(files.recentDocumentURLs.isEmpty)
+        XCTAssertEqual(menu.items.count, 1)
+        XCTAssertFalse(menu.items[0].isEnabled)
+    }
+
     @MainActor
     func testSharedROMUsesOnlyMatching50gHistoryAndKMLStaysOutOfRecent() throws {
         guard let path = ProcessInfo.processInfo.environment["HP50G_KML"] else {

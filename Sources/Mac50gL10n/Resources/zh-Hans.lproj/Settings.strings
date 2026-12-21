@@ -8,7 +8,7 @@
 "language.english" = "English";
 "general.speed" = "模拟速度";
 "general.state" = "计算器状态";
-"general.autosave" = "退出时自动保存计算器状态";
+"general.autosave" = "关闭或切换计算器时自动保存已命名的存档";
 "audio.title" = "蜂鸣器";
 "audio.volume" = "音量";
 "audio.quiet" = "低音量";

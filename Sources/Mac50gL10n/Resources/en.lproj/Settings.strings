@@ -8,7 +8,7 @@
 "language.english" = "English";
 "general.speed" = "Emulation Speed";
 "general.state" = "Calculator State";
-"general.autosave" = "Automatically save calculator state on exit";
+"general.autosave" = "Auto-save named documents on close or switch";
 "audio.title" = "Beeper Audio";
 "audio.volume" = "Volume";
 "audio.quiet" = "Quiet";

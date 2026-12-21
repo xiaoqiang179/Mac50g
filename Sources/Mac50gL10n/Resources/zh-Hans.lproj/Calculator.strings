@@ -128,7 +128,7 @@
 "reset.title" = "重置计算器内存？";
 
 "rom.choose" = "选择 HP 50g 或 HP 48GX ROM";
-"rom.load" = "载入 ROM";
+"rom.load" = "新建";
 
 "sd.createError" = "无法创建 SD 卡文件夹。";
 "sd.error" = "SD 卡错误";
@@ -143,7 +143,7 @@
 "sd.open" = "无法打开所选文件夹。";
 "sd.status" = "无法挂载 SD 卡（状态码 %@）。";
 
-"status.chooseROM" = "请选择本地 HP 50g 或 HP 48GX ROM 以启动计算器";
+"status.chooseROM" = "按 ⌘N 新建计算器，或按 ⌘O 打开存档";
 "status.failure" = "内核运行失败（%@）";
 "status.fresh" = "已载入 ROM · 打包字节数 %@ · 半字节数 %@ · 新内存";
 "status.locked" = "AI 正在操作 · 普通键盘输入已锁定";
@@ -153,3 +153,33 @@
 "status.running" = "运行中";
 "status.runtime" = "Emu48 · %@ · PC 0x%@\n周期数：%@ · 指令数：%@";
 "status.sleeping" = "休眠中";
+
+"document.title" = "%@ — %@";
+"document.open" = "打开存档…";
+"document.includesROM" = "存档包含你的 ROM 和计算器数据。分享文件时也会分享这些内容。";
+"document.welcome" = "选择 ROM 新建计算器，或打开存档继续上次的计算。";
+"document.untitled" = "未命名";
+"document.copy" = "%@ 副本";
+"document.saveQuestion" = "要保存对“%@”的更改吗？";
+"document.saveDetail" = "如果不保存，本次对计算器内存和 Flash 的更改会丢失。";
+"document.save" = "保存";
+"document.discard" = "不保存";
+"document.importQuestion" = "导入旧版 Mac50g 的计算进度吗？";
+"document.importDetail" = "找到了与此 ROM 匹配的旧版自动存档。导入后可另存为独立存档，旧文件会保留。";
+"document.import" = "导入旧存档";
+"document.fresh" = "从空白开始";
+"document.legacyDamaged" = "无法读取此 ROM 的旧存档";
+"document.legacyDetail" = "可以继续新建计算器。旧存档会保留。";
+"document.shared" = "使用 HP 50g 配置新建计算器吗？";
+"document.sharedDetail" = "此 ROM 可能用于 49G 或 50g。目前只支持按 50g 运行。保存后会记住机型。";
+"document.use50g" = "使用 HP 50g";
+"document.recovery" = "要恢复 %@ 的计算进度吗？";
+"document.recoveryDetail" = "可将上次的进度恢复为未命名副本。原存档不会被覆盖。";
+"document.restore" = "恢复副本";
+"document.removeRecovery" = "删除恢复副本";
+"document.later" = "稍后";
+"document.changed" = "原存档已被移动、替换或修改。请使用“另存为…”保存当前进度。";
+"document.invalidDestination" = "请选择一个可写入的 .mac50g 文件。";
+"document.damaged" = "无法打开此存档。文件已损坏或格式不兼容。";
+"document.invalidROM" = "存档的机型与内嵌 ROM 不匹配。";
+"document.version" = "此版本的 Mac50g 无法读取该存档格式。";

@@ -8,6 +8,8 @@ DerivedData/
 
 # Local Emu48 reference sources, ROMs, tools, and runtime inputs.
 /emu48/
+*.mac50g
+*.mac50gstate
 
 # Local downloaded skin packages.
 /skins/

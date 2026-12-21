@@ -5,10 +5,13 @@ import Mac50gAIAssistant
 import Mac50gHost
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     private var calculatorWindowController: CalculatorWindowController?
     private var debugTask: Task<Void, Never>?
     private var emulatorSession: EmulatorSession? { calculatorWindowController?.session }
+    private let recentDocuments = RecentCalculatorMenu()
+    private var documents: CalculatorDocumentCoordinator?
+    private var launchURL: URL?
     private var preferencesWindowController: PreferencesWindowController?
     private var printerViewController: PrinterViewController?
     private var aiAssistantViewController: AIAssistantViewController?
@@ -38,25 +41,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         let rom = fileArgument("--rom")
         let kml = fileArgument("--kml")
+        let useDocuments = !options.isEnabled && kml == nil
+        let finderDocument = launchURL
+        launchURL = nil
         let expected = options.isEnabled || arguments.contains("--model") ? options.model : nil
         let initial = Result<CalculatorFile?, Error> {
-            guard let url = kml ?? rom else { return nil }
+            // 只有旧调试入口读写按 ROM 隔离的内部状态。
+            guard !useDocuments, let url = kml ?? rom else { return nil }
             return try CalculatorFile(at: url, asKML: kml != nil, romOverride: rom, expectedModel: expected,
                                       existing50gStates: options.isEnabled ? nil : try? MachineStateStore())
         }
         let session = EmulatorSession(
             persistenceEnabled: options.resetMemory || options.usePersistedState || !options.isEnabled,
             audioEnabled: !options.isEnabled,
-            model: (try? initial.get())?.model ?? options.model
+            model: (try? initial.get())?.model ?? options.model,
+            documentMode: useDocuments
         )
-        if !options.isEnabled && session.model == HPEmu48LegacyModel50g {
+        if !useDocuments && !options.isEnabled && session.model == HPEmu48LegacyModel50g {
             startControlService(session: session)
         }
         let controller = CalculatorWindowController(session: session, restoreLayout: !options.isEnabled)
-        bindCalculator(controller)
+        let coordinator = useDocuments
+            ? CalculatorDocumentCoordinator(controller: controller, recent: recentDocuments) : nil
+        bindCalculator(controller, documents: coordinator)
         controller.showWindow(nil)
-        controller.workspace.restorePanels()
+        if !useDocuments { controller.workspace.restorePanels() }
         controller.applySettings(AppSettings.shared)
+        documents?.launch(document: finderDocument, rom: rom, expected: expected)
         do {
             if let file = try initial.get() { try controller.open(file) }
         } catch {
@@ -86,12 +97,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let url = urls.first else { return }
+        if let documents {
+            documents.open(url: url)
+        } else {
+            launchURL = url
+        }
+    }
+
     private var supportsKeyboardShortcuts: Bool {
         emulatorSession?.model == HPEmu48LegacyModel50g
     }
 
-    func bindCalculator(_ controller: CalculatorWindowController) {
+    func bindCalculator(_ controller: CalculatorWindowController, documents: CalculatorDocumentCoordinator? = nil) {
         calculatorWindowController = controller
+        self.documents = documents
+        if documents != nil { controller.window?.delegate = self }
         controller.workspace.assistantAvailable = controlService != nil
         controller.workspace.makePanel = { [weak self] in self?.makePanel($0) }
         controller.workspace.onShow = { [weak self] tool in
@@ -125,6 +147,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         _ sender: NSApplication
     ) -> Bool {
         true
+    }
+
+    // 主窗口是唯一的计算器。红色关闭按钮、⌘W、⌘Q 复用同一次可取消的保存判断。
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard sender === calculatorWindowController?.window, documents != nil else { return true }
+        NSApp.terminate(sender)
+        return false
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        documents?.prepareToTerminate() == false ? .terminateCancel : .terminateNow
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -372,17 +405,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         preferencesWindowController?.window?.makeKeyAndOrderFront(sender)
     }
 
-    @objc private func openROM(_ sender: Any?) {
-        guard let controller = calculatorWindowController else { return }
-        let panel = NSOpenPanel()
-        panel.title = L10n.app("menu.openROM")
-        panel.message = L10n.calculator("rom.choose")
-        panel.prompt = L10n.calculator("rom.load")
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        controller.loadROM(at: url)
-    }
+    @objc private func newCalculator(_ sender: Any?) { documents?.newCalculator() }
+    @objc private func openCalculator(_ sender: Any?) { documents?.open() }
+    @objc private func saveCalculator(_ sender: Any?) { documents?.save() }
+    @objc private func saveCalculatorAs(_ sender: Any?) { documents?.save(as: true) }
 
     @objc private func resetCalculatorMemory(_ sender: Any?) {
         calculatorWindowController?.confirmAndResetCalculatorMemory()
@@ -496,12 +522,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let fileItem = NSMenuItem()
         mainMenu.addItem(fileItem)
         let fileMenu = NSMenu(title: L10n.app("menu.file"))
+        let newItem = fileMenu.addItem(
+            withTitle: L10n.app("menu.newCalculator"),
+            action: #selector(newCalculator(_:)),
+            keyEquivalent: "n"
+        )
+        newItem.target = self
         let openItem = fileMenu.addItem(
-            withTitle: L10n.app("menu.openROM"),
-            action: #selector(openROM(_:)),
+            withTitle: L10n.app("menu.openCalculator"),
+            action: #selector(openCalculator(_:)),
             keyEquivalent: "o"
         )
         openItem.target = self
+        let recent = fileMenu.addItem(withTitle: L10n.app("menu.openRecent"), action: nil, keyEquivalent: "")
+        recent.submenu = recentDocuments.makeMenu()
+
+        fileMenu.addItem(.separator())
+        fileMenu.addItem(withTitle: L10n.app("menu.close"), action: #selector(NSWindow.performClose(_:)),
+                         keyEquivalent: "w")
+        let save = fileMenu.addItem(withTitle: L10n.app("menu.save"), action: #selector(saveCalculator(_:)),
+                                    keyEquivalent: "s")
+        save.target = self
+        let saveAs = fileMenu.addItem(withTitle: L10n.app("menu.saveAs"), action: #selector(saveCalculatorAs(_:)),
+                                      keyEquivalent: "S")
+        saveAs.keyEquivalentModifierMask = [.command, .shift]
+        saveAs.target = self
 
         fileMenu.addItem(.separator())
 
@@ -650,6 +695,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(newCalculator(_:)) || menuItem.action == #selector(openCalculator(_:)) {
+            return documents?.busy == false
+        }
+        if menuItem.action == #selector(saveCalculator(_:)) || menuItem.action == #selector(saveCalculatorAs(_:)) {
+            return documents?.current != nil && documents?.busy == false
+        }
+        if documents != nil && documents?.current == nil {
+            return menuItem.action == #selector(showPreferences(_:))
+        }
         if emulatorSession?.model == HPEmu48LegacyModel48GX,
            let action = menuItem.action,
            [#selector(newSDCard(_:)), #selector(insertSDCard(_:)),

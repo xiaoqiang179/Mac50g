@@ -21,7 +21,9 @@ the calculator. You can use the calculator offline without an AI account.
 
 ## Quick start
 
-1. Choose **File → Open ROM…** (⌘O) and select your own HP 50g or HP 48GX emulator ROM.
+1. Choose **File → New Calculator…** (⌘N) and select your own HP 50g or HP 48GX emulator ROM.
+   If you already have a `.mac50g` document, press **⌘O** to open it. Mac50g restores its model,
+   display and keyboard in the same window.
 2. Once the calculator is ready, check the top line of the LCD. The HP 50g examples below
    use **ALG** mode and **RAD** angle units.
 3. Press the keys in order. To enter π, press the blue left Shift key, then **SPC**.
@@ -30,6 +32,21 @@ the calculator. You can use the calculator offline without an AI account.
 | --- | --- | ---: |
 | 2¹⁰ | `2` → `Yˣ` → `1` → `0` → `ENTER` | 1024 |
 | sin(π/2) | `SIN` → `Left Shift` → `SPC` → `÷` → `2` → `ENTER` | 1 |
+
+### Saving and recovery
+
+Press **⌘S** to save a standalone `.mac50g` document. It contains the initial ROM, calculator memory
+and running state. You can open it on another Mac with Mac50g installed. **Sharing a document also
+shares its firmware and calculator data.** Printer rolls and external cards stay separate. The app ships
+without firmware.
+
+- **Save As…** (⇧⌘S) creates an independent copy. You can create multiple calculators from one ROM.
+- Mac50g normally reopens your last document. Use **File → Open Recent** to switch calculators.
+- Closing or switching prompts you to save an untitled calculator. Named documents save automatically
+  by default. Change this in **Settings → General**. A cancelled or failed save keeps the calculator open.
+- Upgrading from an earlier version? Create a calculator with the original ROM and choose to import
+  the matching session. Press **⌘S** to keep it. The old save stays intact.
+- After a crash, Mac50g can reopen a periodic recovery snapshot as an untitled copy.
 
 ### Build from source
 
@@ -93,7 +110,9 @@ The HP 50g keyboard uses scalable SVG legends, Latin Modern Math for formulas, a
 Fira Sans for numbers and labels. See the [keyboard shortcut guide](docs/KEYBOARD_SHORTCUTS.md).
 The HP 48GX has its own 49-key layout with a double-width ENTER and a 131×64 display.
 
-Tested ROMs include HP 50g emulator version 2.15 and HP 48GX revision R.
+Tested ROMs include HP 50g emulator version 2.15 and HP 48GX revision R. For the shared 2.10 image,
+confirm the 50g model when creating the calculator. The [document](docs/MODEL_EXPANSION_PLAN.md#计算器存档)
+records that choice.
 
 ## Development
 
@@ -133,7 +152,7 @@ dist/Mac50g.app/Contents/MacOS/Mac50g --rom /path/to/rom.bin \
   `.pdf`. Use `--debug-clear-printer` to clear the roll before sending keys.
 - Debug sessions disable audio and normally leave saved state alone.
   `--debug-use-state` restores and saves a legacy session keyed by ROM.
-  **`--debug-reset-memory` deletes the snapshot for this ROM** and reloads
+  **`--debug-reset-memory` deletes the legacy snapshot for this ROM** and reloads
   it with cleared memory. The app asks for confirmation under
   **File → Reset Calculator Memory…**.
 

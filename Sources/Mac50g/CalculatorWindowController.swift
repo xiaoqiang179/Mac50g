@@ -78,23 +78,33 @@ final class CalculatorWindowController: NSWindowController {
         catch { presentCalculatorError(error) }
     }
 
+    /// 旧 ROM/KML 调试入口保留原先按镜像复用的行为。
     func open(_ file: CalculatorFile) throws {
-        try activate(rom: file.packedROM, model: file.model, file: file)
+        try activate(rom: file.packedROM, model: file.model, file: file, snapshot: nil)
         if file.skinView == nil { didOpenROM?(file.url) }
     }
 
-    private func activate(rom: Data, model: HPEmu48LegacyModel, file: CalculatorFile) throws {
+    func activateDocument(rom: Data, model: HPEmu48LegacyModel, snapshot: Data?) throws {
+        try activate(rom: rom, model: model, file: nil, snapshot: snapshot)
+    }
+
+    private func activate(rom: Data, model: HPEmu48LegacyModel, file: CalculatorFile?, snapshot: Data?) throws {
         let current = session
+        // 两个存档即使来自同一个 ROM，也必须交接内核、键盘、外部介质和控制服务。
         let initial = !current.hasLoadedROM
-        let sameMachine = current.isCurrentROM(rom, model: model)
-        let rebuild = current.model != model || (current.hasLoadedROM && !sameMachine)
-            || (calculatorViewController.hasSkin && file.skinView == nil)
+        let sameMachine = file != nil && current.isCurrentROM(rom, model: model)
+        let rebuild = file == nil || current.model != model || (current.hasLoadedROM && !sameMachine)
+            || (calculatorViewController.hasSkin && file?.skinView == nil)
         let mountedPath = sdCardManager.mountedPath
         cancelKeyboardInput()
         if rebuild { willReplaceCalculator?() }
         let loaded: (session: EmulatorSession, result: EmulatorSession.ROMLoadResult)
         do {
-            loaded = try current.replacingROM(rom, model: model)
+            if file == nil {
+                loaded = try current.replacingDocument(rom, model: model, snapshot: snapshot)
+            } else {
+                loaded = try current.replacingROM(rom, model: model)
+            }
         } catch {
             if let mountedPath, current.hasLoadedROM, hpemu48_legacy_sd_is_mounted() == 0 {
                 sdCardManager.mountDirectory(at: URL(fileURLWithPath: mountedPath))
@@ -113,13 +123,13 @@ final class CalculatorWindowController: NSWindowController {
             if mountedPath != nil && !sameMachine { sdCardManager.unmount() }
             calculatorViewController.onRuntimeStatus = nil
             calculatorViewController = CalculatorViewController(session: loaded.session)
-            workspace.replaceCalculator(with: calculatorViewController, native: file.skinView == nil, initial: initial)
+            workspace.replaceCalculator(with: calculatorViewController, native: file?.skinView == nil, initial: initial)
             bindRuntimeStatus()
             applySettings(AppSettings.shared)
             didReplaceCalculator?(true)
         }
-        calculatorViewController.display(loaded.result, skin: file.skinView)
-        if let skin = file.skinView?.skin {
+        calculatorViewController.display(loaded.result, skin: file?.skinView)
+        if let file, let skin = file.skinView?.skin {
             let title = skin.title ?? file.url.deletingPathExtension().lastPathComponent
             window?.title = "Mac50g — \(title)"
             let size = skin.preferredSize
@@ -130,6 +140,13 @@ final class CalculatorWindowController: NSWindowController {
         }
         if rebuild { workspace.restorePanels() }
         calculatorViewController.focusKeyboard()
+    }
+
+    func showDocumentName(_ name: String, url: URL?) {
+        let model = session.model == HPEmu48LegacyModel48GX ? "HP 48GX" : "HP 50g"
+        window?.representedURL = url
+        window?.title = L10n.calculator("document.title", name, model)
+        calculatorViewController.documentName = name
     }
 
     var canResetCalculatorMemory: Bool {

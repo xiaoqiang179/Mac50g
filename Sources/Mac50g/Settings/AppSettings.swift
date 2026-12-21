@@ -70,7 +70,7 @@ final class AppSettings {
         }
     }
 
-    /// Whether machine state is automatically saved to disk on stop / exit.
+    /// 关闭或切换时自动保存已命名文档。未命名的计算器始终询问。
     var autoSaveState: Bool {
         get { defaults.bool(forKey: Key.autoSaveState.rawValue) }
         set {
@@ -79,9 +79,7 @@ final class AppSettings {
         }
     }
 
-    /// Periodic autosave interval in seconds; 0 disables periodic autosave.
-    /// A crash loses at most this much wall-clock progress because saves are
-    /// atomic and the last one is replayed on the next launch.
+    /// 内部恢复副本的更新间隔（秒）。0 禁用周期保存，用户文档单独写入。
     var autosaveInterval: TimeInterval {
         get {
             let raw = defaults.double(forKey: Key.autosaveInterval.rawValue)

@@ -28,7 +28,7 @@
 "error.modelMismatch" = "The ROM does not match the specified calculator model.";
 "error.snapshot" = "Unable to save the current calculator. The new file was not opened.";
 "error.savedState" = "The saved state for this ROM is damaged or incompatible. The original file was preserved.";
-"error.rollback" = "Unable to restore the previous calculator. Reopen its ROM.";
+"error.rollback" = "Unable to restore the previous calculator. Reopen its document.";
 "error.unsupported" = "Unsupported KML model %@ and class %@.";
 "error.unterminated" = "Unterminated KML string at %@:%@";
 
@@ -128,7 +128,7 @@
 "reset.title" = "Reset Calculator Memory?";
 
 "rom.choose" = "Choose an HP 50g or HP 48GX ROM";
-"rom.load" = "Load ROM";
+"rom.load" = "Create";
 
 "sd.createError" = "Failed to create SD card folder.";
 "sd.error" = "SD Card Error";
@@ -143,7 +143,7 @@
 "sd.open" = "Cannot open the selected directory.";
 "sd.status" = "SD card mount failed (status %@).";
 
-"status.chooseROM" = "Choose a local HP 50g or HP 48GX ROM to start the calculator";
+"status.chooseROM" = "Press ⌘N to create a calculator or ⌘O to open a document";
 "status.failure" = "Core failed (%@)";
 "status.fresh" = "ROM loaded · Packed bytes: %@ · Nibbles: %@ · Fresh memory";
 "status.locked" = "AI in control · Keyboard input locked";
@@ -153,3 +153,33 @@
 "status.running" = "Running";
 "status.runtime" = "Emu48 · %@ · PC 0x%@\nCycles: %@ · Instructions: %@";
 "status.sleeping" = "Sleeping";
+
+"document.title" = "%@ — %@";
+"document.open" = "Open Document…";
+"document.includesROM" = "This document includes your ROM and calculator data. Sharing the file shares both.";
+"document.welcome" = "Choose a ROM to start a new calculator or open a document to continue your work.";
+"document.untitled" = "Untitled";
+"document.copy" = "%@ copy";
+"document.saveQuestion" = "Save changes to “%@”?";
+"document.saveDetail" = "If you don’t save, changes to the calculator’s memory and flash will be lost.";
+"document.save" = "Save";
+"document.discard" = "Don’t Save";
+"document.importQuestion" = "Import the previous Mac50g session?";
+"document.importDetail" = "A previous automatic save matches this ROM. Import it into a new document. The original save will be kept.";
+"document.import" = "Import Session";
+"document.fresh" = "Start Fresh";
+"document.legacyDamaged" = "The previous session could not be read.";
+"document.legacyDetail" = "You can still start a new calculator. The previous save will be kept.";
+"document.shared" = "Create an HP 50g calculator?";
+"document.sharedDetail" = "This ROM may be used with a 49G or a 50g. Only the 50g is currently supported. The document will remember the model.";
+"document.use50g" = "Use HP 50g";
+"document.recovery" = "Recover the calculator session from %@?";
+"document.recoveryDetail" = "Recover the session as an untitled copy. Your saved document will remain unchanged.";
+"document.restore" = "Recover Copy";
+"document.removeRecovery" = "Delete Recovery Copy";
+"document.later" = "Later";
+"document.changed" = "The original document was moved, replaced, or modified. Use Save As to keep your current work.";
+"document.invalidDestination" = "Choose a writable .mac50g file.";
+"document.damaged" = "This document is damaged or incompatible.";
+"document.invalidROM" = "The embedded ROM does not match the document’s calculator model.";
+"document.version" = "This version of Mac50g cannot read the document format.";

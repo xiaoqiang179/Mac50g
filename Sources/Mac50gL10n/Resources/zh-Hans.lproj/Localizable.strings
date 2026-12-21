@@ -1,8 +1,15 @@
+"app.name" = "Mac50g";
 "menu.about" = "关于 Mac50g";
 "menu.preferences" = "设置…";
 "menu.quit" = "退出 Mac50g";
 "menu.file" = "文件";
-"menu.openROM" = "打开 ROM…";
+"menu.newCalculator" = "新建计算器…";
+"menu.openRecent" = "最近打开";
+"menu.clearRecent" = "清除菜单";
+"menu.openCalculator" = "打开…";
+"menu.close" = "关闭";
+"menu.save" = "保存";
+"menu.saveAs" = "另存为…";
 "menu.reset" = "重置计算器内存…";
 "menu.openPrinter" = "打开打印机数据…";
 "menu.savePrinter" = "将打印机数据存储为…";

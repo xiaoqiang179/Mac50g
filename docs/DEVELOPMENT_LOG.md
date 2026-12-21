@@ -9634,3 +9634,29 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   与会话上下文开始评审，七批代码迁移仍待验收。保留 50g 实现基线和现有验证范围。
 - 检查三份文档的本地链接、标题锚点、表格、代码围栏、六步顺序和七批待办，运行 git diff --check。
   仅更新设计文档，未改动运行逻辑，未将架构决策计为真实模型或跨机型执行通过。
+
+## 2026-12-21 — 记录 0420 — 在一扇窗口新建和恢复内嵌 ROM 的计算器存档
+
+- 根据用户确认的方案调整记录 0417 的入口。对照 Emu48+ SP67 和标准版 SP68 的
+  `EMU48.C`、`FILES.C` 和 `KML.C`，沿用新建、打开、保存、另存为、最近文档和关闭确认流程。
+  上游由 KML 引用外部 ROM。Mac50g 仅在新建时选择 ROM，打开存档时直接使用内嵌镜像和机型。
+- `Mac50gHost/CalculatorDocument.swift` 定义带校验的 `.mac50g` v1，记录 UUID、机型、初始 ROM、
+  摘要和核心 v3 快照。50g 的可写 Flash 只保存相对初始镜像变化的 4 KiB 页。48GX 保存内部端口，
+  无 Flash 块。写入采用原子替换。外部存储卡、打印机纸卷单独管理，未实现 Emu48 原生存档导入。
+- `EmulatorSession` 在文档模式停用按 ROM 自动读写旧状态，借助 worker 安全采集快照，恢复后释放旧按键。
+  同一 ROM 可新建多份独立文档。用原 ROM 新建可选择导入匹配的旧状态，首次保存成功后记录导入标记，
+  原文件保留。欢迎页退出时不写空白 50g 纸卷。
+- `CalculatorDocumentCoordinator` 和 AppKit 面板在同一窗口处理 Finder 打开、菜单和退出。
+  未命名时询问保存、放弃或取消，已命名时默认在退出或切换时保存，可在通用设置关闭。
+  文件被外部替换、保存取消、写入或载入失败时保留原机。最近打开只列存档，清空列表也清除启动记录。
+  默认每 60 秒单独写恢复副本，意外退出后按时间提示，可恢复为未命名副本、删除或稍后处理。
+- 同步中英文资源、使用说明、项目计划、移植审计。保留显式 ROM 和 KML 调试入口。
+- 新增 `CalculatorDocumentTests`、`DocumentSessionTests` 和 `CalculatorDocumentCoordinatorTests`，
+  覆盖损坏文件、移走原 ROM、同镜像隔离、回滚、旧档导入、恢复和 2.10 共用镜像。用真实 AppKit 菜单
+  事件验证 ⌘N、⌘O、⌘S 和 ⇧⌘S，修正另存为的大写 S 注册。扩展 `GXEmulatorSessionTests`，
+  50g 2.15 和 48GX R 导入、保存再从最近菜单打开后，栈顶分别读回 7 和 5，LCD 与保存帧逐像素一致。
+- 隔离应用和用户目录，使用 macOS 打开事件传入 48GX 文档，关闭主窗口后无参数重启，
+  验证两次都打开指定存档，LCD 导出与原计算结果一致。
+- `swift test` 通过 477 项 XCTest 和 108 项 Swift Testing，独立服务用例 `serveIsolatedCalculator`
+  按配置跳过。现有控制服务并发捕获和测试中冗余 `#require` 警告仍在。Release 构建和
+  `./script/build_and_run.sh --verify` 启动及 LCD 检查通过。未生成发布 DMG，未暂存或提交。

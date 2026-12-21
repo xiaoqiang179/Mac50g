@@ -132,6 +132,7 @@ final class EmulatorSession {
     }
 
     let model: HPEmu48LegacyModel
+    let documentMode: Bool
     private let persistenceEnabled: Bool
     private let audioEnabled: Bool
     private let applicationSupport: URL?
@@ -156,6 +157,7 @@ final class EmulatorSession {
         return try? Self.stateStores(for: HPEmu48LegacyModel50g, applicationSupport: applicationSupport).machine
     }
 
+    /// 只在显式迁移旧存档时读取，不让文档的恢复点与按 ROM 保存的状态相互覆盖。
     func legacySnapshot(for rom: Data, model: HPEmu48LegacyModel) throws -> Data? {
         guard persistenceEnabled else { return nil }
         let stores = try Self.stateStores(for: model, applicationSupport: applicationSupport)
@@ -164,6 +166,14 @@ final class EmulatorSession {
         } catch is MachineStateStore.StoreError {
             throw ReplacementError.invalidSavedState
         }
+    }
+
+    func captureDocumentSnapshot() throws -> Data {
+        guard hasLoadedROM else { throw SessionError.noROMLoaded }
+        guard let snapshot = worker.copyMachineSnapshot() else {
+            throw ReplacementError.snapshotUnavailable
+        }
+        return snapshot
     }
 
     func isCurrentROM(_ data: Data, model: HPEmu48LegacyModel) -> Bool {
@@ -235,9 +245,11 @@ final class EmulatorSession {
         model: HPEmu48LegacyModel = HPEmu48LegacyModel50g,
         applicationSupport: URL? = FileManager.default.urls(
             for: .applicationSupportDirectory, in: .userDomainMask
-        ).first
+        ).first,
+        documentMode: Bool = false
     ) {
         self.model = model
+        self.documentMode = documentMode
         self.persistenceEnabled = persistenceEnabled
         self.audioEnabled = audioEnabled
         self.applicationSupport = applicationSupport
@@ -255,7 +267,8 @@ final class EmulatorSession {
                 )
             }
         }
-        stateStore = configuredStateStore
+        // 文档由窗口协调保存和恢复。不给会话挂接旧机器存档，打印机仍独立持久化。
+        stateStore = documentMode ? nil : configuredStateStore
         printerStateStore = configuredPrinterStateStore
         worker.setPrinterPublisher { [weak self] snapshot in
             Task { @MainActor [weak self] in
@@ -369,8 +382,20 @@ final class EmulatorSession {
         try replacePreparedROM(data, model: model, reuseSession: model == self.model && !hasLoadedROM)
     }
 
+    func replacingDocument(
+        _ data: Data, model: HPEmu48LegacyModel, snapshot: Data?
+    ) throws -> (session: EmulatorSession, result: ROMLoadResult) {
+        try replacePreparedROM(data, model: model, reuseSession: model == self.model && !hasLoadedROM,
+                               source: .document(snapshot))
+    }
+
+    private enum LoadSource {
+        case rom
+        case document(Data?)
+    }
+
     private func replacePreparedROM(
-        _ data: Data, model: HPEmu48LegacyModel, reuseSession: Bool
+        _ data: Data, model: HPEmu48LegacyModel, reuseSession: Bool, source: LoadSource = .rom
     ) throws -> (session: EmulatorSession, result: ROMLoadResult) {
         guard !worker.isRetired, let info = hpemu48_legacy_model_info(model)?.pointee,
               info.canLoad != 0 else {
@@ -380,11 +405,18 @@ final class EmulatorSession {
             throw ROMSizeError(expectedBytes: Int(info.packedROMBytes))
         }
         // 文件读取及外层校验在停机前完成。损坏的存档不能当作新机覆盖。
-        if isCurrentROM(data, model: model) {
-            cancelKeyboardInput()
-            return (self, ROMLoadResult(packedBytes: data.count, memory: .restored))
+        let targetSnapshot: Data?
+        switch source {
+        case .rom:
+            if isCurrentROM(data, model: model) {
+                cancelKeyboardInput()
+                return (self, ROMLoadResult(packedBytes: data.count, memory: .restored))
+            }
+            targetSnapshot = documentMode ? nil : try legacySnapshot(for: data, model: model)
+        case .document(let snapshot):
+            // 同一 ROM 也可以对应不同文档。nil 明确表示新建一台空内存机器。
+            targetSnapshot = snapshot
         }
-        let targetSnapshot = try legacySnapshot(for: data, model: model)
 
         pause()
         let oldROM = loadedROMData
@@ -409,10 +441,11 @@ final class EmulatorSession {
         if !reuseSession { worker.setRetired(true) }
         let target = reuseSession ? self : EmulatorSession(
             persistenceEnabled: persistenceEnabled, audioEnabled: audioEnabled,
-            model: model, applicationSupport: applicationSupport
+            model: model, applicationSupport: applicationSupport, documentMode: documentMode
         )
         do {
             let result = try target.activateROM(data, snapshot: targetSnapshot)
+            if case .document(.some) = source { target.worker.releaseRestoredKeys() }
             if !reuseSession { printerStatusHandler = nil }
             return (target, result)
         } catch {
@@ -675,6 +708,8 @@ final class EmulatorSession {
     }
 
     private func persistPrinterState() throws {
+        // 欢迎页尚未打开任何计算器，不能用占位会话覆盖 50g 的纸卷。
+        guard !documentMode || hasLoadedROM else { return }
         guard let printerStateStore else { return }
         guard let rawData = worker.copyPrinterRawDataSynchronously() else {
             throw SessionError.printerDataUnavailable
@@ -822,6 +857,20 @@ private final class Emu48Worker: @unchecked Sendable {
                     $0.bindMemory(to: UInt8.self).baseAddress,
                     $0.count
                 )
+            }
+        }
+    }
+
+    /// 周期恢复点可能记录了按住的键。新文档没有对应的宿主按键来源，须释放这些接点。
+    func releaseRestoredKeys() {
+        performSynchronously {
+            var state = HPEmu48LegacyPeripheralState()
+            hpemu48_legacy_copy_peripheral_state(&state)
+            if state.onKeyMask != 0 { hpemu48_legacy_keyboard_set_on_key(0) }
+            withUnsafeBytes(of: state.keyboardRows) { rows in
+                for (row, mask) in rows.enumerated() where mask != 0 {
+                    _ = hpemu48_legacy_keyboard_set_key(UInt8(row), UInt16(mask), 0)
+                }
             }
         }
     }
