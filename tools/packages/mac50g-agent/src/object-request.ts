@@ -111,7 +111,7 @@ function candidates(entries: SavedObject[], source: string, action: Action, oper
 
 export function resolveObjectRequest(
   intent: string, entries?: () => SavedObject[], operations?: () => VerifiedOperation[],
-): ObjectRequest | { answer: string } | undefined {
+): ObjectRequest | { answer: string; canExplain?: boolean } | undefined {
   const repeat = repeatedAction(intent);
   if (repeat) {
     const actions = operations?.().filter(item => item.action === repeat) ?? [];
@@ -145,7 +145,9 @@ export function resolveObjectRequest(
     .replace(/[,，](?:就地替换|原地替换|替换@|(?:原)?(?:矩阵|数组|对象|结果)?也?留着|保留原(?:矩阵|对象|结果)|inplace)$/i, '');
   const op = operation(text, intent);
   if (!op || inPlace && preserve || main.includes('@') || (parts.length > 1 && !/[,，]替换这个数$/.test(main))) {
-    return { answer: '请只指定一个对象和一个明确动作。可用 /objects 查看编号。本次没有发键。' };
+    // 引用尚未绑定时仍可解释用法。模型不能据此获得本机对象或写权限。
+    return { answer: '请只指定一个对象和一个明确动作。可用 /objects 查看编号。本次没有发键。',
+      canExplain: !op && readOnly.test(intent) };
   }
   const possible = candidates(entries?.() ?? [], source, op.action, operations?.() ?? []);
   if (possible.length !== 1) {

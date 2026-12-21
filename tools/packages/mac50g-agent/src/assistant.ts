@@ -186,6 +186,11 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       finish('ok', { route: 'clarify', result });
       return result;
     }
+    if (turn.manualOnly && understanding?.route !== 'manual') {
+      const result = localAnswer(turn.manualOnly);
+      finish('ok', { route: 'clarify', result });
+      return result;
+    }
     if (local || understanding?.route === 'calculator') {
       const { missing, roles } = requirements(understanding);
       if (missing.length) {

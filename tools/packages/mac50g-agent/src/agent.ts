@@ -96,6 +96,7 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
   if (review) return review;
   const turn = resolveTurn(params.intent, params.checkpoint, question);
   if ('answer' in turn) return localAnswer(turn.answer);
+  if (turn.manualOnly) return localAnswer(turn.manualOnly);
   return runResolvedAgent({ ...params, intent: turn.intent }, turn.plan);
 }
 

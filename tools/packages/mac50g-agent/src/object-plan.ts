@@ -16,7 +16,7 @@ export interface ObjectPlan {
   preserve?: boolean;
   print?: readonly PrintTarget[];
 }
-type Clarification = { answer: string; needsSize?: boolean };
+type Clarification = { answer: string; needsSize?: boolean; canExplain?: boolean };
 type Resolution = ObjectPlan | Clarification | undefined;
 
 const sizePattern = /(\d+|[一二三四五六七八九十])\s*(?:[×x*乘]\s*(\d+|[一二三四五六七八九十])|行\s*(\d+|[一二三四五六七八九十])\s*列|阶)/i;
@@ -179,7 +179,7 @@ export function resolveObjectPlan(
 // 只有本机上一轮确实询问过尺寸，且整句是尺寸时，才可补全原指令。新任务不继承先前权限。
 export function resolveTurn(
   text: string, checkpoint?: Checkpoint, question?: string,
-): { answer: string } | { intent: string; plan?: ObjectPlan } {
+): { answer: string } | { intent: string; plan?: ObjectPlan; manualOnly?: string } {
   if (question && /^(?:取消|算了|不用了|停止|别算了|不打了|cancel)[。！!.]?$/i.test(text.trim())) {
     return { answer: '已取消上次请求。本次没有发键。' };
   }
@@ -187,6 +187,7 @@ export function resolveTurn(
   const intent = shape ? question! : text;
   const plan = resolveObjectPlan(intent, checkpoint?.objects, shape, checkpoint?.operations);
   if (plan && 'answer' in plan) {
+    if (plan.canExplain) return { intent, manualOnly: plan.answer };
     if (plan.needsSize) checkpoint?.askSize(intent);
     return { answer: plan.answer };
   }
