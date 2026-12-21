@@ -308,10 +308,13 @@ EmulatorSession → worker → HP 50g ROM
 重新打开通用意图理解、跨步骤规划与任务验证的验收。详见
 [重构复核与实施顺序](AI_AGENT_ROADMAP.md#重构复核与实施顺序)。
 
-首批重构已接入[模型理解](../tools/packages/mac50g-agent/src/planning/intent.ts)和
-[候选参数定义](../tools/packages/mac50g-agent/src/planning/request.ts)。原来的三个误验证
-已用隔离 ROM 复查。当前仍需覆盖未绑定的组合任务、绘图后打印、更多参数来源和
-真实模型自主规划，验收范围见[本轮进展](AI_AGENT_ROADMAP.md#首批重构进展与验收边界)。
+本轮打通通用请求的[模型理解](../tools/packages/mac50g-agent/src/planning/intent.ts)、
+[候选提槽与执行前核对](../tools/packages/mac50g-agent/src/planning/prepare.ts)和
+[跨轮澄清](../tools/packages/mac50g-agent/src/planning/dialogue.ts)。新建对象由模型组合步骤。
+已登记的结构化任务先核对整份计划，再连接计算器。已绑定对象与敏感操作保留独立的本地授权。
+固定模型提案下，隔离 ROM 已核对跨轮补尺寸、定积分上限和委托选择绘图窗口。
+图像打印、跨层重规划和真实模型对新表述的自主理解仍待验收，详见
+[本轮进展](AI_AGENT_ROADMAP.md#跨轮澄清与参数来源)。
 
 保留 TypeScript 单 Agent、MCP 桥接和 Swift 宿主。模型负责理解、规划和解释，
 同一计算器只有一个串行执行器。HP 50g ROM 负责计算，本地程序核对执行证据并展示结果。
@@ -321,7 +324,7 @@ EmulatorSession → worker → HP 50g ROM
    根据候选能力的参数定义（动态 Schema）填槽。程序独立检查来源、类型、范围和权限。
    参数可来自用户原文、明确引用的栈对象、上一步结果或已核实的默认值。缺少关键参数
    或歧义影响结果时再澄清。未知目标保留原意，新措辞和组合任务不逐句添加分支。
-   [跨轮澄清与参数来源](AI_AGENT_ROADMAP.md#跨轮澄清与参数来源)已登记，随通用规划验收。
+   [跨轮澄清与参数来源](AI_AGENT_ROADMAP.md#跨轮澄清与参数来源)按提案、执行、验证分开验收。
 2. **逐步选择执行方式。** L1 运行经验证的技能，L2 组合已知命令，L3 在手册和现场
    观测支持下用 ReAct 受限探索。三层共用操作授权、工具白名单、执行预算和停止机制。
 3. **依据本轮执行验证。** 依次核对原题、环境、实际输入、命令执行和稳定读回。
