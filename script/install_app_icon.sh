@@ -21,8 +21,8 @@ if [[ "${2:-}" != "--verify" ]]; then
             --output-format human-readable-text --warnings --notices
         /usr/libexec/PlistBuddy -c "Merge '$work/AppIcon.plist'" "$plist"
     else
-        # 旧版 Xcode 或仅有命令行工具时，从同一张原图生成标准及 Retina 图标。
-        png="$icon/Assets/Calculator.png"
+        # 旧工具链无法合成图层，使用系统渲染的完整 macOS 图标。
+        png="$(dirname "$icon")/AppIcon-legacy.png"
         iconset="$work/AppIcon.iconset"
         mkdir "$iconset"
         for size in 16 32 128 256 512; do

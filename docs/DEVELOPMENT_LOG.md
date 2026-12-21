@@ -9339,3 +9339,11 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - 旧图标的透明留白露出了 Icon Composer 的深蓝底色，80 像素图标左右各有约 3 像素的深色条。修改 `Packaging/AppIcon.icon/icon.json`，让背景渐变衔接窗口的蓝色，将图层缩放从 1.055 调到 1.155，偏移改为 (18, -11)。保留原始 PNG 和旧工具链的打包路径。
 - macOS 27.3 上用 `script/build_and_run.sh --verify` 重建并启动调试应用。分别用 `NSWorkspace` 和 `NSRunningApplication` 读取应用包和进程图标，按 32、64、80、128、256、512 像素绘制并比较，六档结果一致。目视核对修改前后的 80 和 128 像素图标，蓝色背景已延伸至两侧，左上角三个按钮与底排按键均完整。
 - 用发布版 `Info.plist` 模板组装临时应用，图标安装和 `--verify` 校验通过。全量串行 Swift 测试通过 510 项，隔离评测宿主按条件跳过 1 项。已同步 CodeGraph。未在 macOS 13 实机检查，后续验收时需核对旧系统的 ICNS 显示。
+
+## 2026-12-21 — 记录 0383 — 阶段 8 分离图标的窗口与计算器，保留完整机身
+
+- 补充记录 0382 的验收结果。此前放大合成图消除了黑边，也裁掉了部分机身上下沿，原图自带的窗口圆角仍会与系统遮罩重叠。按 [Apple 图标规范](https://developer.apple.com/design/human-interface-guidelines/app-icons)改为满版背景和独立前景，所有外圆角由系统遮罩生成。
+- 在 `Packaging/AppIcon.icon` 中新增 1024 × 1024 的 `Assets/Window.svg`，绘制不透明的银色标题栏、三个窗口按钮和蓝色网格。用内置图像工具从原图提取透明的 `Assets/Calculator.png`。在 `icon.json` 中分成两组，只缩放和移动计算器。机身约占画布高度的 90%，上下各留约 5%。
+- `script/install_app_icon.sh` 在无 Icon Composer 的工具链上改用独立的 `Packaging/AppIcon-legacy.png`，避免只打包前景。`script/package_source.sh` 增加两项必需资源检查。后续调整任一层时，需从新版应用的默认外观重新导出 1024 像素的系统图标，同步兼容图。
+- 新增 `AppIconTests.swift` 检查分组、背景尺寸及四角不透明度，并抽样检查机身在变换后仍处于画布内。定向测试通过。全量串行 Swift 测试通过 511 项，隔离评测宿主按条件跳过 1 项。已同步 CodeGraph。
+- macOS 27.3 上运行 `script/build_and_run.sh --verify`，用 `assetutil` 核对资源目录中的矢量窗口和透明计算器。应用包与运行进程返回的 16、32、64、80、128、256、512、1024 像素图标一致。目视核对 80、128、256 像素下的圆角、机身及底排按键。用命令行工具单独打包并解出十档 ICNS，核对窗口和机身均在。未在 macOS 13 实机验证。

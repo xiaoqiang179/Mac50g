@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="paper" cx="0.1" cy="0.2" r="0.95">
+      <stop stop-color="#239cff"/>
+      <stop offset="0.46" stop-color="#0864d7"/>
+      <stop offset="1" stop-color="#113fac"/>
+    </radialGradient>
+    <linearGradient id="grid">
+      <stop stop-color="#a2edff" stop-opacity="0"/>
+      <stop offset="0.14" stop-color="#a2edff" stop-opacity="0.58"/>
+      <stop offset="0.58" stop-color="#a2edff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="column" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#a2edff" stop-opacity="0"/>
+      <stop offset="0.18" stop-color="#a2edff" stop-opacity="0.65"/>
+      <stop offset="1" stop-color="#a2edff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="titlebar" x1="0" y1="0" x2="0.1" y2="1">
+      <stop stop-color="#f6f8fc"/>
+      <stop offset="1" stop-color="#bdc9dc"/>
+    </linearGradient>
+    <radialGradient id="red" cx="0.38" cy="0.26" r="0.78">
+      <stop stop-color="#ff8680"/>
+      <stop offset="0.65" stop-color="#ff4840"/>
+      <stop offset="1" stop-color="#da3028"/>
+    </radialGradient>
+    <radialGradient id="yellow" cx="0.38" cy="0.26" r="0.78">
+      <stop stop-color="#ffe785"/>
+      <stop offset="0.65" stop-color="#ffc027"/>
+      <stop offset="1" stop-color="#ed9906"/>
+    </radialGradient>
+    <radialGradient id="green" cx="0.38" cy="0.26" r="0.78">
+      <stop stop-color="#91f878"/>
+      <stop offset="0.65" stop-color="#41d532"/>
+      <stop offset="1" stop-color="#19a32b"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1024" height="1024" fill="url(#paper)"/>
+  <g fill="none" stroke-width="4">
+    <g stroke="url(#grid)">
+      <path d="M32 306H992 M32 402H992 M32 498H992"/>
+      <path d="M32 594H992 M32 690H992" opacity="0.7"/>
+      <path d="M32 786H992 M32 882H992" opacity="0.35"/>
+    </g>
+    <path stroke="url(#column)" d="M128 216V976 M224 216V976 M320 216V976 M416 216V976 M512 216V976"/>
+  </g>
+  <rect width="1024" height="180" fill="url(#titlebar)"/>
+  <path d="M0 179H1024" stroke="#fff" stroke-opacity="0.7" stroke-width="3"/>
+  <path d="M0 183H1024" stroke="#082673" stroke-opacity="0.3" stroke-width="4"/>
+  <g stroke-width="3">
+    <circle cx="130" cy="102" r="32" fill="url(#red)" stroke="#c93129"/>
+    <circle cx="212" cy="102" r="32" fill="url(#yellow)" stroke="#de920c"/>
+    <circle cx="294" cy="102" r="32" fill="url(#green)" stroke="#259829"/>
+  </g>
+</svg>
