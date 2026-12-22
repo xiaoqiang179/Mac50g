@@ -85,10 +85,10 @@
 ## 5. Git 与提交规约
 
 1. 所有项目修改必须通过 Git 管理。
-2. 使用规约式提交，格式为 `<类型>(<可选范围>): <简短中文说明>`；常用类型包括
-   `feat`、`fix`、`test`、`refactor`、`docs`、`build` 和 `chore`。
-   提交主题必须是明确的中文动作说明；`Implement ...`、`Update files`、`WIP` 等
-   英文或无法判断范围的主题不合规。
+2. Git 提交统一使用英文，采用规约式格式 `<type>(<scope>): <summary>`，范围可省略。
+   常用类型包括 `feat`、`fix`、`test`、`refactor`、`docs`、`build` 和 `chore`。
+   主题用英文动词说明具体改动，例如 `fix(keyboard): release held keys on cancel`。
+   正文和尾注中的说明文字也使用英文。避免使用 `Update files`、`WIP` 等含糊的主题。
 3. 每完成一个可独立说明、验证和回退的小功能立即提交。禁止把多个无关功能或大量
    文件积累到一次提交中。
 4. 功能实现、对应测试和本次开发日志属于同一提交；独立文档整理、构建配置和无关
