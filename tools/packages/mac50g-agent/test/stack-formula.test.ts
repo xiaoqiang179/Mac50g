@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { enrichStackResult } from "../src/stack-formula.js";
 
-/** 真实实验采集的 'X^2' 对象（见 docs/HP50G_RPL_COMMAND_TABLE.md）。 */
+/** 真实实验采集的 'X^2' 对象（见 docs/reference/HP50G_RPL_COMMAND_TABLE.md）。 */
 const X_POW_2_BASE64 = "CAsKAgAIBA4CAAEACAUCDAMHAgcJAAoDCwIBAwA=";
 
 test("代数对象补上 formula 与 latex", () => {

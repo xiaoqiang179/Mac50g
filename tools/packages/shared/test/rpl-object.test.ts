@@ -13,7 +13,7 @@ import {
 
 /**
  * 测试数据全部取自真实计算器实验（HP 50g ROM 2.15，
- * 见 docs/HP50G_RPL_COMMAND_TABLE.md）：在计算器上构造代数对象后
+ * 见 docs/reference/HP50G_RPL_COMMAND_TABLE.md）：在计算器上构造代数对象后
  * 经 read_stack 取回 nibbles。
  */
 function hex(text: string): Uint8Array {

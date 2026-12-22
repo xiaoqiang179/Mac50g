@@ -4,8 +4,8 @@
 当前支持 HP 48GX 和 HP 50g。外部存储卡、打印纸卷和皮肤资源单独管理。
 **存档包含完整固件和计算器内的数据，分享前请核对内容。**
 
-本文记录 [Swift 编解码器](../Sources/Mac50gHost/CalculatorDocument.swift) 和
-[C 内核快照](../Sources/Emu48LegacyCore/LegacyMemoryBus.c) 的现行实现。
+本文记录 [Swift 编解码器](../../Sources/Mac50gHost/CalculatorDocument.swift) 和
+[C 内核快照](../../Sources/Emu48LegacyCore/LegacyMemoryBus.c) 的现行实现。
 [保存、另存为和启动恢复](MODEL_EXPANSION_PLAN.md#计算器存档)共用这一格式。
 旧版 `.mac50gstate` 的魔数为 `Mac50g01`，需要用原 ROM 导入。Emu48 的 `.e48` 和 `.e49` 另有格式。
 
@@ -127,14 +127,14 @@ v1 编码器移除 Flash 字节，保留内核原有的两个长度字段。**�
 FLSH          长度 4100      页号 3          覆盖 Flash 偏移 0x3000
 ```
 
-[文档协调器](../Sources/Mac50g/CalculatorDocumentCoordinator.swift)从运行会话采集快照，
+[文档协调器](../../Sources/Mac50g/CalculatorDocumentCoordinator.swift)从运行会话采集快照，
 编码后原子写入文件。保存到原路径保留 UUID，已命名文档另存到新路径时分配新 UUID。
 恢复副本单独写入，包含相同的 ROM 和用户数据。
 
 1. 打开时检查魔数、版本、长度和文件摘要。核对 Model/Class、ROM 内容及摘要、快照中的 ROM 标识与端口容量。
 2. 对 50g，检查 `FLSH.Length` 能被 4,100 整除。在 `STOR` 的 P0 前插入初始 ROM，
    逐条校验页号并从 Flash 起点的 `页号 × 4096` 处覆盖一页。48GX 直接使用完整快照。
-3. [模拟器会话](../Sources/Mac50g/EmulatorSession.swift)加载内嵌 ROM，交由 C 内核校验并恢复完整 v3 快照。
+3. [模拟器会话](../../Sources/Mac50g/EmulatorSession.swift)加载内嵌 ROM，交由 C 内核校验并恢复完整 v3 快照。
    文档恢复后释放没有对应宿主输入的按键。
 
 ### 文件大小复核
@@ -146,7 +146,7 @@ FLSH          长度 4100      页号 3          覆盖 Flash 偏移 0x3000
 | 48GX | 795,275 | 约 776.6 KiB |
 | 50g | 2,630,356 + 4,100 × N | 无变更约 2.51 MiB，512 页全变更时为 4,729,556 B |
 
-[编解码回归测试](../Tests/Mac50gHostTests/CalculatorDocumentTests.swift)覆盖两机型往返、全部 Flash 页变更、
+[编解码回归测试](../../Tests/Mac50gHostTests/CalculatorDocumentTests.swift)覆盖两机型往返、全部 Flash 页变更、
 损坏检测及未知块处理。可运行 `swift test --filter CalculatorDocumentTests` 复核。
 
 ## 4. 后续改进建议

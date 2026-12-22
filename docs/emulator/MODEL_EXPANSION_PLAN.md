@@ -63,7 +63,7 @@
 
 | 路径 | 当前结果 |
 | --- | --- |
-| 原生面板 | [键表](../Sources/Mac50gHost/HP48GXKey.swift) 含 48 个扫描键及独立 ON。共 9 排，ENTER 双宽。A～X 对应前 4 排，Y、Z 对应正负号和 EEX。支持 F1～F6、方向键、数字区、小键盘、Tab 对应 α、左右方括号对应两枚换挡键、Esc 对应 ON。 |
+| 原生面板 | [键表](../../Sources/Mac50gHost/HP48GXKey.swift) 含 48 个扫描键及独立 ON。共 9 排，ENTER 双宽。A～X 对应前 4 排，Y、Z 对应正负号和 EEX。支持 F1～F6、方向键、数字区、小键盘、Tab 对应 α、左右方括号对应两枚换挡键、Esc 对应 ON。 |
 | KML 兼容测试 | [Real Calcs 3.0](https://www.hpcalc.org/details/3684) 的四款 GX 皮肤逐项核对 49 键。中号全版经 `keyb48.kmi` 执行 F6、2、ENTER、3、+，LCD 与原生面板逐像素相同。 |
 | 内核与存档 | 修订版 R 无外卡运行，P0/P1 各 128 KiB。每台计算器独立保存，文档嵌入 ROM。G 型核心快照不含 ROM、Flash 或 P2。旧存档和打印纸卷仍按机型隔离。 |
 | 恢复 | 同一窗口依次打开 50g、48GX，再从最近菜单重开两者。50g 的 4 + 3 得 7，48GX 的 2 + 3 得 5。两次重开的 LCD 与原帧分别一致，栈顶读回一致。右换挡后按 ON 可关机，再按 ON 恢复。 |
@@ -82,23 +82,24 @@
 `HP48GX_ROM`、`HP50G_ROM` 和 `HP48GX_KML`（Real 48GX 主文件）后运行
 `swift test --filter 'GXEmulatorSessionTests|HP48GXWindowTests'`。
 
-### 剩余验收范围
+### 机型回归范围
 
-同窗口打开不同存档和坏档回滚已接入。后续扩大与 Emu48+ 的指令级差分。48GX 普通栈只读，外部 P2、对象交换、自定义快捷键和
+共用功能的进度见[迁移盘点](EMU48_MIGRATION_AUDIT.md#3-功能迁移矩阵)。
+以下为各批次的回归清单，部分项目已有首版证据。48GX 普通栈只读，外部 P2、对象交换、自定义快捷键和
 助手尚未接入。48SX 和 49G 只有配置表。
 
 1. **建立配置表和回归样本。** 在 `Emu48LegacyCore` 收拢 Model、Class、端口、时序、
-   显示和设备能力，通过 [C ABI](../Sources/Emu48LegacyCore/include/Emu48LegacyCore.h)
+   显示和设备能力，通过 [C ABI](../../Sources/Emu48LegacyCore/include/Emu48LegacyCore.h)
    提供只读查询。保留旧加载入口的 50g 默认值和启动、复位对照。表驱动测试覆盖四款机型、
    Class 缺省与错配、范围外 Model 和连续换机。未开放或不支持的配置在替换当前机器前明确拒绝。
    沿用单实例 worker，`HPEmuCore` 仅保留冻结测试用途。
-2. **统一导入。** 让 [EmulatorSession](../Sources/Mac50g/EmulatorSession.swift)
+2. **统一导入。** 让 [EmulatorSession](../../Sources/Mac50g/EmulatorSession.swift)
    的裸 ROM、KML、菜单和 CLI 共用加载流程。识别 packed 与 unpacked，校验尺寸和半字节，
    按顺序应用补丁，再计算有效 ROM 摘要。调试用 KML 传递 Model 和 Class。
    新建时遇到共用镜像要求明确确认配置，存档打开时校验其已记录的选择。
 3. **隔离状态。** 每份文档保存自己的机型、ROM、运行状态与内存。核心快照校验配置和端口长度。
    旧存档按机型目录和 ROM 摘要只读导入，保留原文件。快捷键按机型跨文档复用。
-   [核心 v3](../Sources/Emu48LegacyCore/LegacyMemoryBus.c) 对 50g 保存完整可写 Flash，
+   [核心 v3](../../Sources/Emu48LegacyCore/LegacyMemoryBus.c) 对 50g 保存完整可写 Flash，
    文档编码时将它拆为初始 ROM 与变更页。48GX 的 ROM 只存在于文档的 ROM 块中。
 4. **接通 48GX 内核。** 按 `OPCODES.C` 验证经典 Saturn 分派，避免执行 50g 扩展。
    按 `MOPS.C` 验证 512 KiB ROM 在 `DA19=0` 时的镜像、128 KiB P0、P1 和无卡 P2。
@@ -133,18 +134,18 @@
 | 关闭或换机 | 未命名时询问。已命名时按设置自动保存或询问。取消或保存失败继续运行原机 |
 
 [存档格式 v1](CALCULATOR_DOCUMENT_FORMAT.md) 记录文件头、两层 TLV、Flash 差量和校验规则。
-[编解码器](../Sources/Mac50gHost/CalculatorDocument.swift) 保存初始 ROM 和运行状态，
+[编解码器](../../Sources/Mac50gHost/CalculatorDocument.swift) 保存初始 ROM 和运行状态，
 打开 50g 存档时先还原完整的核心 v3 快照。外部卡和打印纸卷不随文档移动。
 存档包含固件和用户数据，分享前请核对内容。
 
-[文档协调器](../Sources/Mac50g/CalculatorDocumentCoordinator.swift) 只在交接成功后更新文档和最近菜单。
+[文档协调器](../../Sources/Mac50g/CalculatorDocumentCoordinator.swift) 只在交接成功后更新文档和最近菜单。
 同一 ROM 的不同文档也会重建计算器会话，断开旧机 SD 目录，失效旧的输入和控制请求。
 失败时恢复原机，必要时尝试重新挂载旧卡。周期副本单独写入，异常退出后可选择恢复为
 未命名副本、删除副本或稍后处理。正式存档只在保存操作或启用自动保存的关闭、换机时写入。
 
 ### 按 ROM 打开
 
-常规界面只在新建时选择 ROM。[ROM 识别](../Sources/Mac50gHost/CalculatorROM.swift)检查镜像长度、
+常规界面只在新建时选择 ROM。[ROM 识别](../../Sources/Mac50gHost/CalculatorROM.swift)检查镜像长度、
 半字节编码、启动区和固件标识，忽略文件名。已验证 50g 2.15、48GX R 的 packed 和 unpacked
 两种形式。展开版 48SX 与打包版 48GX 大小相同，按内容区分。48SX 与 49G 尚不能独立运行。
 
@@ -188,7 +189,7 @@ Mac50g 沿用文档工作流，改为将初始 ROM 和机型一起保存，取�
 | 传输与调试 | 分机型验证串口、红外、打印和中断。49G 跳过 Redeye 发射，仍检查 LSRQ。验证断点、单步、各物理区域及 RPL 检视的可见范围。 | `SERIAL.C`、`REDEYE.C`、`DISMEM.C`、`DEBUGGER.C` |
 
 **50g 的 SP68+ 增量单独验收。** 现有代码保留原来源记录，新增移植先建两版差分，
-再按模块更新[来源清单](THIRD_PARTY_SOURCE_MATRIX.md)和测试。
+再按模块更新[来源清单](../release/THIRD_PARTY_SOURCE_MATRIX.md)和测试。
 
 - 对 `Q/50` 验证 `FETCH.C`、`OPCODES.C` 增加的 `81B8`～`81BE`。按 `APPLE.C` 核对
   BUSCC `01/02`、`03/04/06`、`14`、`41/42`，覆盖下溢、重叠复制、自检重启、

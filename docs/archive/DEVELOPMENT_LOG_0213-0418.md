@@ -2021,7 +2021,7 @@
 
 ## 2026-12-21 — 记录 0405 — 制定阶段 8A 多机型扩展计划
 
-- 新增 [MODEL_EXPANSION_PLAN.md](../MODEL_EXPANSION_PLAN.md)，同步 PROJECT_PLAN.md 与 EMU48_MIGRATION_AUDIT.md。核对标准版 SP68、仓库内 Plus SP67 及公开 Plus SP68 的手册与源码，列出 12 款机型、9 个 Model、Class 判据和每批验收条件。将 SP68+ 的指令差异和 Q 型 FAT16 镜像列为单独验收项。
+- 新增 [MODEL_EXPANSION_PLAN.md](../emulator/MODEL_EXPANSION_PLAN.md)，同步 PROJECT_PLAN.md 与 EMU48_MIGRATION_AUDIT.md。核对标准版 SP68、仓库内 Plus SP67 及公开 Plus SP68 的手册与源码，列出 12 款机型、9 个 Model、Class 判据和每批验收条件。将 SP68+ 的指令差异和 Q 型 FAT16 镜像列为单独验收项。
 - 更正原盘点。KML 入口只检查 Q，内核固定按 50g 运行。P 还覆盖 39gs、40gs，48gII 限硬件修订 1。按记录 0136、0151 同步 v2 快照迁移与恢复时保留 Port0 的规则。内部 v3 快照含完整 ROM，用户文档需分离可写差量。
 - 从两版 Plus 源码提取并核对 12 行配置的端口容量、卡状态、屏幕高度、周期预算与文档后缀。检查四份文档的 48 个本地链接、12 个标题锚点、8 张表格、代码围栏和 git diff --check。
 - 本次只改文档，未运行模拟器或新增机型。下一项先建立只读机型配置查询和 50g 回归，再用 49g+ 验证同 ROM 跨 Class 的切换和存档隔离。其余机型仍需匹配的 ROM、KML 与参考轨迹。
@@ -2128,7 +2128,7 @@
   移除预览包默认机型标记，48gx 仅传启动参数。构建前检查运行中的进程，取消强制结束和
   强制新开实例，增加仅组装的 `--build`。确认两个进程均未运行后，将本地旧预览保留为
   `.build/preview/Mac50g-48GX.app.disabled`。未改用户存档。
-- 更新 README、README_ZH、PROJECT_PLAN 和当时的同窗口切换设计。后续改为[按 ROM 打开](../MODEL_EXPANSION_PLAN.md#按-rom-打开)。
+- 更新 README、README_ZH、PROJECT_PLAN 和当时的同窗口切换设计。后续改为[按 ROM 打开](../emulator/MODEL_EXPANSION_PLAN.md#按-rom-打开)。
   参考 Plus SP67 的 EMU48.C 和 FILES.C，定义机型菜单、ROM 版本管理、先保存再交还内核、
   失败恢复和同窗口往返验收。用现有 AppKit 面板和两份测试 LCD 生成离屏设计预览。
   应用内仍在启动时选择机型，标题栏菜单、记忆上次机型和运行时回滚均待实现。
@@ -2143,7 +2143,7 @@
 - 取代记录 0416 的机型按钮提案。按用户要求收起皮肤 UI。文件菜单保留“打开 ROM…”和
   “最近打开”，沿用一个 Mac50g 应用和主窗口。KML 解析与 `--kml` 开发回归保留，不记入历史。
   参考标准 SP68 和 Plus SP67 的 EMU48.C、KML.C 和 FILES.C，区分上游 KML 选择逻辑与
-  [本项目的原生 ROM 识别](../MODEL_EXPANSION_PLAN.md#按-rom-打开)。
+  [本项目的原生 ROM 识别](../emulator/MODEL_EXPANSION_PLAN.md#按-rom-打开)。
 - 新增 CalculatorROM.swift、CalculatorFile.swift、RecentCalculatorMenu.swift。更新 AppDelegate、
   CalculatorWindowController、CalculatorViewController、CalculatorWorkspace、LCDView、EmulatorSession、
   CalculatorControlService、中英文资源和启动脚本。按 ROM 内容校验机型、恢复点和资源，然后

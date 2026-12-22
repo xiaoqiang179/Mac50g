@@ -15,7 +15,7 @@
 - DMG 包含应用、`COPYING`、`NOTICE.md`、依赖许可和源码身份
   清单，不包含 `emu48/` 参考快照、ROM、皮肤、状态文件、测试或文档图像。
 - 与公开二进制绑定的完整对应源码归档包含该版本的项目源码、构建脚本、接口定义、
-  `COPYING`、`NOTICE.md` 和本矩阵。生成与校验流程见 `RELEASING.md`；发布者仍须把
+  `COPYING`、`NOTICE.md` 和本矩阵。生成与校验流程见[发布说明](RELEASING.md)；发布者仍须把
   源码归档与 DMG 放在同一发布位置，不能把“DMG 内有许可证”视为已完成源码提供。
 - 整个 `emu48/`、`skins/`、`reference/` 根目录的 HP 官方 PDF 和本地 KML 包均被
   Git 忽略，只属于开发参考输入。`reference/satrun/` 例外，由 Git 跟踪并进入源码
@@ -67,10 +67,11 @@ Carlier、Christoph Gießelink 及其他贡献者开发，并以 GPL 第 2 版�
 | `Sources/Mac50gHost/Emu48KML.swift` | 参考上游 `KML.C`、`KML.H` 的 token、参数和解释语义，以 Swift 实现 KML 解析与运行时 | 编译进应用 | 按 Emu48 KML 子系统保守纳入 GPL 发布边界；已补来源和 SPDX 标识 |
 | `Sources/Mac50g/Emu48KMLSkinView.swift` | 按 Emu48 KML 的坐标、命中、缩放、按下态和输入语义进行 AppKit 重写；未发现逐字复制 | 编译进应用 | 与 KML 子系统一起记录，AppKit-only 平台实现 |
 | `Sources/HPEmuCore/HPEmuCore.c`、`HPEmuNibble.c`、`HPEmuSaturnField.c`、`include/HPEmuCore.h` | 早期按 Emu48 CPU、ROM/MMU、nibble 与字段行为实现的历史目标；`HPEmuSaturnField.c` 自身明确追溯 `OPCODES.C/H` | 不进入应用或 DMG，仅测试 target 编译 | 源码冻结；只可读取既有对照行为，后续删除或收敛为不重复实现的门面；已补冻结边界、来源和 SPDX 标识 |
-| `Sources/Mac50gHost/HP50gKey.swift` | 历史记录来自 Real Calcs 3.0；当前 50 个普通 row/mask 已逐项复核 Carl Reinke 的 GPL-2.0-or-later Calypso 2K KML，ON 使用独立 wake 路径 | 通过宿主模块编译进应用 | 署名和参考版本见 [NOTICE](../NOTICE.md#键盘)。`KeyboardShortcutsTests` 逐键核对矩阵和独立唤醒线 |
+| `Sources/Mac50gHost/HP50gKey.swift` | 历史记录来自 Real Calcs 3.0；当前 50 个普通 row/mask 已逐项复核 Carl Reinke 的 GPL-2.0-or-later Calypso 2K KML，ON 使用独立 wake 路径 | 通过宿主模块编译进应用 | 署名和参考版本见 [NOTICE](../../NOTICE.md#键盘)。`KeyboardShortcutsTests` 逐键核对矩阵和独立唤醒线 |
 | `Sources/Mac50gHost/HP48GXKey.swift`、`Sources/Mac50g/HP48GXKeyboardPanel.swift` | 用 Eric Rechlin 的 Real 48GX 核对布局、图例和矩阵，另以 x48 的 `buttons_gx` 核对 49 个接点 | 原生 AppKit 绘制、逻辑键和矩阵数据编译进应用 | 不复制上游界面、图片、皮肤及脚本。核对方法见下文 |
-| `docs/images/calypso2k-de-50g-skin.jpg` | 展示 Carl Reinke 的 Calypso 2K HP 50g 皮肤；本地 KML 声明 GPL 第 2 版或后续版本 | 不进入应用或 DMG；进入完整仓库源码归档时会包含 | 文档中保留来源和署名；发布前复核截图内固件输出、商标与美术再现边界 |
-| `docs/images/default_skin.jpg` | 项目自有 AppKit 外观截图，LCD 区域包含 ROM 运行输出 | 不进入应用或 DMG；进入完整仓库源码归档时会包含 | 不列为第三方组件；公开发布前仍复核固件输出和商标，必要时换用合成显示内容 |
+| `docs/archive/images/calypso2k-de-50g-skin.jpg` | 展示 Carl Reinke 的 Calypso 2K HP 50g 皮肤；本地 KML 声明 GPL 第 2 版或后续版本 | 不进入应用或 DMG；进入完整仓库源码归档时会包含 | 文档中保留来源和署名；发布前复核截图内固件输出、商标与美术再现边界 |
+| `docs/images/mac50g-ai-assistant.jpg` | 中英文使用说明的三栏工作区截图 | 仅进入源码归档 | 发布前复核 LCD 与纸带内容 |
+| `docs/archive/images/default_skin.jpg` | 项目自有 AppKit 外观截图，LCD 区域包含 ROM 运行输出 | 不进入应用或 DMG；进入完整仓库源码归档时会包含 | 不列为第三方组件；公开发布前仍复核固件输出和商标，必要时换用合成显示内容 |
 | `reference/satrun/` | Gilbert Fernandes、Eric Rechlin、Matthew Mastracci 的 Saturn 汇编、处理器和 Saturn+ opcode 资料；文件身份、来源与分发条件见 `reference/README.md` | 不进入应用或 DMG；进入 Git 源码归档 | 保留原始 PDF/TXT 字节、作者署名和文件内分发条件；只作事实参考，不替代迁移文件的逐项来源记录 |
 
 ### 离线许可

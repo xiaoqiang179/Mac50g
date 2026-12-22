@@ -13,6 +13,8 @@
 原日志有两条 0172，一条记录 SYSTEM 字库提取，一条记录确定性字形匹配。两条均保留原编号和顺序。
 跨卷追溯时按编号查找，归档前的路径和命令以各次提交为准。
 
+旧版[默认界面](images/default_skin.jpg)和 [Calypso 皮肤](images/calypso2k-de-50g-skin.jpg)截图保留在本目录。
+
 ## 追溯旧稿
 
 助手实测与知识库试验见[评测基线](../../tools/evals/BASELINES.md)。

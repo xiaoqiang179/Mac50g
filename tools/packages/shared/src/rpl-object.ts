@@ -1,7 +1,7 @@
 /**
  * HP 50g RPL 代数对象解码：nibbles → 表达式树 → 线性公式 / LaTeX。
  *
- * 结构与地址表来源见 docs/HP50G_RPL_COMMAND_TABLE.md（真实 ROM 2.15，
+ * 结构与地址表来源见 docs/reference/HP50G_RPL_COMMAND_TABLE.md（真实 ROM 2.15，
  * SHA-256 b01c13e2…f1ca，经真实计算器实验验证）。只做确定性解码：
  * 遇到未收录的地址或结构时返回明确的 error，不猜测、不产出可能错误的公式。
  */
@@ -72,13 +72,13 @@ export const RPL_ROM_SYMBOL_CONSTANTS: Readonly<Record<number, string>> = {
 export interface RPLCommandInfo {
   /** 命令名，用于公式展示。 */
   name: string;
-  /** 元数（取自命令入口表偏移 31）。 */
+  /** 元数（取自符号元数据的偏移 5）。 */
   arity: number;
   /** 一元函数在公式里的写法，`#` 为操作数占位。 */
   latex?: string;
 }
 
-/** 内建命令：Saturn ROM 地址 → 命令信息（命令入口表，基址 nibble 0x17DCE0）。 */
+/** 内建命令：Saturn ROM 地址 → 命令信息（符号元数据，物理起点 nibble 0x17DC3A）。 */
 export const RPL_BUILTIN_COMMANDS: Readonly<Record<number, RPLCommandInfo>> = {
   0x3abfd: { name: 'FACT', arity: 1, latex: '\\operatorname{FACT}\\left(#\\right)' },
   0x398b9: { name: '=', arity: 2 },

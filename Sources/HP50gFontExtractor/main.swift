@@ -115,7 +115,7 @@ private func swiftStringLiteral(_ value: String) -> String {
 private func swiftSource(for export: Export) -> Data {
     var lines = [
         "// 自动生成，来自 assets/hp50g-system-fonts-2.15.json（HP 50g ROM 2.15）。",
-        "// 不要手工编辑；重新生成：见 docs/HP50G_SYSTEM_FONT_EXTRACTION.md。",
+        "// 不要手工编辑；重新生成：见 docs/reference/HP50G_SYSTEM_FONT_EXTRACTION.md。",
         "// SPDX-License-Identifier: GPL-2.0-or-later",
         "",
         "/// HP 50g SYSTEM FONT6/7/8、Type 27 MiniFont 与字符码映射。",

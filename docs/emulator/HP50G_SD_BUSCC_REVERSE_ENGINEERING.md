@@ -45,13 +45,10 @@ Bootloader 单独从 `0x00000000` 装载；其 SVC 向量通过 SRAM `0x08000008
 
 ## 3. 可复现命令
 
-当前机器的 Ghidra 位于
-`/Users/sunyongqiang/Downloads/ghidra_12.1.2_PUBLIC`。JDK 21 和临时工程可按下例
-配置：
+原实验使用 Ghidra 12.1.2 和 JDK 21。将 `TASK_GHIDRA_DIR` 指向本机 Ghidra 安装目录。
 
 ```bash
-TASK_GHIDRA_DIR=/Users/sunyongqiang/Downloads/ghidra_12.1.2_PUBLIC
-TASK_JDK_HOME=/Users/sunyongqiang/Library/Java/JavaVirtualMachines/temurin-21.0.9/Contents/Home
+TASK_JDK_HOME="$(/usr/libexec/java_home -v 21)"
 TASK_GHIDRA_USER_DIR=/private/tmp/mac50g-ghidra-user
 TASK_GHIDRA_PROJECT_DIR=/private/tmp/mac50g-ghidra-proj
 

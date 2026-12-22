@@ -290,7 +290,7 @@ PERTBL、PTPROP、PERINFO。名字与入口存在不证明已在本轮运行这�
 本轮重新校验 MiniFont 头 `0x0C0731`（prolog `026FE`、size `00607`）及
 SYSTEM 8/7/6 三对象头、名称和高度。FONT8 的 A 行字节为
 `0E 11 11 1F 11 11 11 00`。具体字模格式与历史真实 LCD 验证见
-[字库提取说明](HP50G_SYSTEM_FONT_EXTRACTION.md)；本轮未新增 LCD 采集，
+[字库提取说明](../reference/HP50G_SYSTEM_FONT_EXTRACTION.md)；本轮未新增 LCD 采集，
 也未把静态字库存在写成实时显示验收。
 
 ## 9. 复现与后续边界（E08）

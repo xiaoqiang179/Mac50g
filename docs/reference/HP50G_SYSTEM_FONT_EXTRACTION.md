@@ -275,7 +275,7 @@ packed 文件偏移：     0x00137F low
 
 常驻 bank 1 的同一 CPU 地址则是物理 nibble `0x0426FE`、packed
 `0x02137F low`。两处内容不可互换；详见
-[`HP50G_ROM_REVERSE_ENGINEERING.md`](HP50G_ROM_REVERSE_ENGINEERING.md)。
+[`HP50G_ROM_REVERSE_ENGINEERING.md`](../emulator/HP50G_ROM_REVERSE_ENGINEERING.md)。
 
 ### 8.3 独立的 Type 27 MiniFont 对象
 
@@ -474,7 +474,7 @@ JSON 与工作区数据逐字节相同，并已执行 `codegraph sync .`、`git 
 4. 使用 `characters[code]` 输出 Unicode，控制字符保留结构化名称；
 5. 将 Vision OCR 仅作为无法完成字形分割时的降级路径。
 
-[字形匹配](../Sources/Mac50gHost/HP50gGlyphMatcher.swift)已接入 `read_display_text`，
+[字形匹配](../../Sources/Mac50gHost/HP50gGlyphMatcher.swift)已接入 `read_display_text`，
 覆盖 FONT8、Type 27 状态行和标准六软键菜单的边框验证与局部反相。记录 0172–0174、
 0187 和 0191–0192 分别保留接入和反显回归的证据。以下情况仍需单独核对。
 

@@ -68,7 +68,7 @@ pnpm --dir tools install
 首次用空白内存启动修订版 R，看到 `Try To Recover Memory?` 可按最右侧的 **F6** 选择 **NO**。
 等到 HOME 出现后，按 `2 ENTER 3 +`，栈顶应显示 `5`。原生面板采用 48GX 的 49 键布局。
 键盘上的 `[` 和 `]` 对应左右换挡，Tab 对应 α，Esc 对应 ON。更多键位及限制见
-[48GX 移植进度](docs/MODEL_EXPANSION_PLAN.md#第一个里程碑)。
+[48GX 移植进度](docs/emulator/MODEL_EXPANSION_PLAN.md#第一个里程碑)。
 
 ## 工作区
 
@@ -109,16 +109,16 @@ pnpm --dir tools install
 ## 原生键盘
 
 50g 默认键盘使用可缩放的 SVG 图例。数学公式采用 Latin Modern Math，数字和功能名采用
-Fira Sans。可在 50g 的设置中[自定义快捷键](docs/KEYBOARD_SHORTCUTS.md)。
+Fira Sans。可在 50g 的设置中[自定义快捷键](docs/emulator/KEYBOARD_SHORTCUTS.md)。
 48GX 使用自己的 49 键布局、双宽 ENTER 和 131×64 LCD。
 
 已验证的镜像包括 HP 50g 模拟器版 2.15 和 HP 48GX 修订版 R。使用多机型共用的 2.10 镜像时，
-新建时需确认按 50g 运行。机型随[计算器存档](docs/MODEL_EXPANSION_PLAN.md#计算器存档)保存。
+新建时需确认按 50g 运行。机型随[计算器存档](docs/emulator/MODEL_EXPANSION_PLAN.md#计算器存档)保存。
 
 ## 开发与测试
 
 运行 `swift test` 测试原生模块，运行 `pnpm --dir tools test` 测试配套工具。
-按任务查阅[文档目录](docs/README.md)，实现进度见 [Emu48 迁移盘点](docs/EMU48_MIGRATION_AUDIT.md)
+按任务查阅[文档目录](docs/README.md)，实现进度见 [Emu48 迁移盘点](docs/emulator/EMU48_MIGRATION_AUDIT.md)
 和[最新开发记录](docs/DEVELOPMENT_LOG.md)。
 
 <details>
@@ -164,7 +164,7 @@ dist/Mac50g.app/Contents/MacOS/Mac50g --rom /path/to/rom.bin \
 `codegraph sync .`。
 
 在干净的工作区运行 `./script/package_dmg.sh <版本号>` 生成 DMG 和对应的源码归档。
-签名与公证步骤见[发布说明](docs/RELEASING.md)。
+签名与公证步骤见[发布说明](docs/release/RELEASING.md)。
 
 </details>
 

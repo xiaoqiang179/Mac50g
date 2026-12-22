@@ -67,7 +67,7 @@ package enum CalculatorROM {
                 throw DetectionError.unrecognized
             }
             // 50g 模拟器版的复位入口 GOTO 0001F、GOSUBL 0014F，见
-            // docs/HP50G_ROM_REVERSE_ENGINEERING.md §4。经典引导镜像也可被
+            // docs/emulator/HP50G_ROM_REVERSE_ENGINEERING.md §4。经典引导镜像也可被
             // Q/50 皮肤使用（如 Calypso 的 2.10），此时需要 KML 明确指定。
             if declaredModel == nil &&
                 !(matches([0xE6, 0x01], at: 0) && matches([0xE8, 0x2A, 0x01], at: 0x1F)) {

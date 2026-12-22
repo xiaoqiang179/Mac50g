@@ -8,7 +8,7 @@
 
 2026-10-11 更正：旧记录对齐跨接了上一条名字与下一条命令；CPU 地址也不可
 直接作为物理 nibble 偏移。现已静态验证 85 条完整元数据与库名字索引，详见
-[`HP50G_ROM_REVERSE_ENGINEERING.md`](HP50G_ROM_REVERSE_ENGINEERING.md)。
+[`HP50G_ROM_REVERSE_ENGINEERING.md`](../emulator/HP50G_ROM_REVERSE_ENGINEERING.md)。
 下述 58 条清单保留为历史按键实验覆盖，不代表目前全部可识别范围。
 
 ## 1. 结论摘要
@@ -375,8 +375,8 @@ GCD(X,2)  →  ... 2 9 E 2 0 │ 4 1 3 │ C 2 0 │ ...     DOROMP + lib=0x314 
 - `Sources/Mac50g/CalculatorControlService.swift`：`read_stack` 的 JSON-RPC 字段。
 - `reference/hp50g-advanced-users-reference-en.pdf`：附录 I Command Menu-Path Table；
   附录 J 字符码表。
-- `docs/HP50G_SYSTEM_FONT_EXTRACTION.md`：字库与 nibble 打包约定。
-- `docs/HP50G_KEY_FUNCTIONS.md`：51 键印刷功能与 ALPHA 字母位置。
+- `docs/reference/HP50G_SYSTEM_FONT_EXTRACTION.md`：字库与 nibble 打包约定。
+- `docs/reference/HP50G_KEY_FUNCTIONS.md`：51 键印刷功能与 ALPHA 字母位置。
 - `tools/packages/shared/src/rpl-object.ts`：agent 侧确定性解码器，
   §3–§5 的 prolog、命令地址表、ROM 常量表与库命令表即固化于此，
   导出 `decodeRPLObject` / `decodeStackNibbles`。

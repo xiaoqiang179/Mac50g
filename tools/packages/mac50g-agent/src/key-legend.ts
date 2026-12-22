@@ -1,4 +1,4 @@
-// HP 50g 实体键盘速查（依据 docs/HP50G_KEY_FUNCTIONS.md 与真实键盘照片）。
+// HP 50g 实体键盘速查（依据 docs/reference/HP50G_KEY_FUNCTIONS.md 与真实键盘照片）。
 // 系统提示直接注入这些键位和常用菜单入口，避免模型在每次任务里反复搜索键位。
 
 export const KEY_LEGEND_LINES: readonly string[] = [

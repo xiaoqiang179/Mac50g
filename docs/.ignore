@@ -1,2 +1,5 @@
-# 默认搜索只看现行文档。需要追溯历史时可显式指定 docs/archive/。
+# 默认只搜顶层入口，查具体专题时显式指定对应目录。
 /archive/
+/emulator/
+/reference/
+/release/

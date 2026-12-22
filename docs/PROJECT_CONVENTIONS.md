@@ -74,7 +74,7 @@
 3. 文档只记录已经取得证据的事实。发现旧结论错误时，必须明确更正原记录并追加
    更正说明，不得保留会误导后续开发的完成声明。
 4. `PROJECT_PLAN.md` 负责长期目标和阶段状态；本文件负责强制工作规约；
-   `EMU48_MIGRATION_AUDIT.md` 负责横向兼容矩阵；`DEVELOPMENT_LOG.md` 负责按时间
+   [迁移盘点](emulator/EMU48_MIGRATION_AUDIT.md) 负责横向兼容矩阵；`DEVELOPMENT_LOG.md` 负责按时间
    记录实际修改和验证结果。
 5. 开始工作前完整阅读本规约、项目计划及开发日志的最新记录。
    完成上述必读后，计算器助手迭代以 `docs/AI_AGENT_ARCHITECTURE.md` 为唯一现行设计文档。

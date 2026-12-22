@@ -107,18 +107,18 @@ to mount a Mac folder as Port 3. Use **Eject SD Card** to disconnect it.
 ## Native keyboards
 
 The HP 50g keyboard uses scalable SVG legends, Latin Modern Math for formulas, and
-Fira Sans for numbers and labels. See the [keyboard shortcut guide](docs/KEYBOARD_SHORTCUTS.md).
+Fira Sans for numbers and labels. See the [keyboard shortcut guide](docs/emulator/KEYBOARD_SHORTCUTS.md).
 The HP 48GX has its own 49-key layout with a double-width ENTER and a 131×64 display.
 
 Tested ROMs include HP 50g emulator version 2.15 and HP 48GX revision R. For the shared 2.10 image,
-confirm the 50g model when creating the calculator. The [document](docs/MODEL_EXPANSION_PLAN.md#计算器存档)
+confirm the 50g model when creating the calculator. The [document](docs/emulator/MODEL_EXPANSION_PLAN.md#计算器存档)
 records that choice.
 
 ## Development
 
 Run `swift test` for the native targets and `pnpm --dir tools test` for the tools.
 See the [documentation index](docs/README.md),
-[migration audit](docs/EMU48_MIGRATION_AUDIT.md), and
+[migration audit](docs/emulator/EMU48_MIGRATION_AUDIT.md), and
 [development log](docs/DEVELOPMENT_LOG.md) for implementation details.
 The engineering notes are in Chinese.
 
@@ -172,7 +172,7 @@ commit. Use a short Chinese commit subject, for example
 `codegraph explore` or `codegraph node` and run `codegraph sync .` after source edits.
 
 From a clean working tree, run `./script/package_dmg.sh <version>` to build a DMG
-and matching source archive. See the [release guide](docs/RELEASING.md) for
+and matching source archive. See the [release guide](docs/release/RELEASING.md) for
 signing and notarization.
 
 </details>
