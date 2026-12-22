@@ -15,8 +15,9 @@
 </p>
 
 Mac50g runs HP 50g and HP 48GX ROMs in a native AppKit interface on **macOS 13 or later**.
-Work in algebraic or RPN mode, plot functions, and inspect printed output alongside
-the calculator. You can use the calculator offline without an AI account.
+Each model keeps its original key layout, and HP’s firmware displays the menus and runs your RPL programs.
+Mac50g saves each calculator as a document. Reopening it restores your stack just as you left it,
+even on another Mac.
 
 ![Mac50g workspace with the HP 82240B printer on the left, the HP 50g in the center, and the AI assistant on the right](website/src/media/workspace-en.jpg)
 

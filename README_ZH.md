@@ -14,9 +14,9 @@
   <a href="COPYING">GPL-2.0-or-later</a>
 </p>
 
-Mac50g 在 **macOS 13 及以上版本**运行 HP 50g 和 HP 48GX ROM。你可以在原生 AppKit 界面中使用
-代数或逆波兰（RPN）模式计算、绘制函数曲线，同时在旁边查看打印输出。
-计算器可以离线使用，无需 AI 账户。
+Mac50g 在 **macOS 13 及以上版本**运行 HP 50g 和 HP 48GX ROM，界面采用原生 AppKit 构建。
+两款机型都保留了真机的按键布局，由 HP 原版固件显示菜单、执行 RPL 程序。
+每台计算器都可以存成一份文档。即使换一台 Mac 打开，计算栈也会恢复到保存时的状态。
 
 ![Mac50g 工作区，左侧为 HP 82240B 打印机，中间为 HP 50g，右侧为 AI 助手](website/src/media/workspace-zh.jpg)
 
