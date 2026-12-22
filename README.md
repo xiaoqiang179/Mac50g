@@ -25,24 +25,16 @@ even on another Mac.
 
 ## Quick start
 
-1. Choose **File → New Calculator…** (⌘N) and select your own HP 50g or HP 48GX emulator ROM.
-   If you already have a `.mac50g` document, press **⌘O** to open it. Mac50g restores its model,
-   display and keyboard in the same window.
-2. Once the calculator is ready, check the top line of the LCD. The HP 50g examples below
-   use **ALG** mode and **RAD** angle units.
-3. Press the keys in order. To enter π, press the blue left Shift key, then **SPC**.
+Mac50g ships without ROMs. To create a calculator, choose **File → New Calculator…** (⌘N)
+and select your HP 50g or HP 48GX emulator ROM.
 
-| Calculation | Keys on the calculator | Result |
-| --- | --- | ---: |
-| 2¹⁰ | `2` → `Yˣ` → `1` → `0` → `ENTER` | 1024 |
-| sin(π/2) | `SIN` → `Left Shift` → `SPC` → `÷` → `2` → `ENTER` | 1 |
+If you already have a `.mac50g` document, open it with **⌘O**. You don’t need the original ROM file.
 
 ### Saving and recovery
 
 Press **⌘S** to save a standalone `.mac50g` document. It contains the initial ROM, calculator memory
 and running state. You can open it on another Mac with Mac50g installed. **Sharing a document also
-shares its firmware and calculator data.** Printer rolls and external cards stay separate. The app ships
-without firmware.
+shares its firmware and calculator data.** Printer rolls and external cards stay separate.
 
 - **Save As…** (⇧⌘S) creates an independent copy. You can create multiple calculators from one ROM.
 - Mac50g normally reopens your last document. Use **File → Open Recent** to switch calculators.
