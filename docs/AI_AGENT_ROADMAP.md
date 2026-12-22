@@ -1,6 +1,6 @@
 # Mac50g Agent 升级与简历提升计划
 
-更新于 2026-12-21。复选框标记各项进展。每项完成后补上提交、测试或报告链接，
+更新于 2026-12-22。复选框标记各项进展。每项完成后补上提交、测试或报告链接，
 再勾选对应条目。此计划延续[首版 AI/MCP 设计](AI_MCP_AGENT_PLAN.md)，仍属于
 [项目计划](PROJECT_PLAN.md)阶段 5 的附带探索，不改变模拟器兼容性验收条件。
 
@@ -14,7 +14,7 @@
 
 | 事项 | 当前能力与验收证据 |
 | --- | --- |
-| A1 | [公共授权](../tools/packages/mac50g-agent/src/authorization.ts)检查高层工具、原始按键、变量名、模式和打印范围。[清栈确认](../tools/evals/clear.smoke.mjs)已接入网页及 CLI。MCP 缺少无副作用读取目标变量和完整待重置内存的接口。删除变量、重置内存仍拒绝，尚无这两类动作的批准流程 |
+| A1 | [公共授权](../tools/packages/mac50g-agent/src/authorization.ts)检查高层工具、原始按键、变量名、模式和打印范围。[清栈确认](../tools/evals/clear.smoke.mjs)已接入助手对话框。MCP 缺少无副作用读取目标变量和完整待重置内存的接口。删除变量、重置内存仍拒绝，尚无这两类动作的批准流程 |
 | A2–A3、A5 | [宿主测试](../Tests/Mac50gAppTests/CalculatorControlServiceTests.swift)覆盖会话归属、断连、迟到写入和 AppKit 键鼠。隐藏窗口注入前台与 ROM 就绪条件。[稳定读回](../tools/packages/mac50g-agent/test/stable-readback.test.ts)核对队列、CPU、相邻读回、焦点和可见性。尚未实点网页停止按钮走完整链路 |
 | A4 | [原式](../tools/packages/mac50g-agent/test/limit-expression.test.ts)、[本轮证据](../tools/packages/mac50g-agent/test/task-verification.test.ts)、[计划完整性](../tools/packages/mac50g-agent/test/plan-completion.test.ts)、[最终声明](../tools/packages/mac50g-agent/test/verification.test.ts)分别验收。[绘图](../tools/packages/mac50g-agent/test/plot.test.ts)覆盖 X² 和 SIN(X) 两个实测窗口，另核对单份 PR1 纸带。缺少音频回传时仅报告 BEEP 键序的接收情况 |
 | A6、A8 | [能力目录](../tools/packages/mac50g-agent/src/planning/catalog.ts)有 12 项审定技能和命令，另保留 L3 探索。[规划测试](../tools/packages/mac50g-agent/test/planning.test.ts)覆盖提槽、参数来源与跨层拒绝，[设备联调](../tools/evals/plan.smoke.mjs)核对矩阵、金融字段、两条曲线与单份纸带 |
@@ -74,7 +74,7 @@
 第 5、6 批共同落实步骤 6，第 7 批负责切换和清理。每批拆成可单独测试和回退的小提交。
 比较新旧计划时使用相同输入，只有当前生效的执行路径可以操作设备。
 
-1. [ ] **统一入口与基线。** 网页、CLI 和完整评测统一经过 `runAssistant`，纳入导师对话、历史引用和续接。
+1. [ ] **统一入口与基线。** 网页服务与完整评测统一经过 `runAssistant`，纳入导师对话、历史引用和续接。
    核对本轮原文、来源、对话与轮次。分别保存客户端聊天文本和本机可信记录。
    对照相同输入，验证自然语言受理阶段保留待办、不会预选能力或连接设备。切换对话不得继承其他会话的许可。
    本机命令、取消和批准事件独立处理。取消立即生效，确认绑定原操作，恢复仍须重读现场。

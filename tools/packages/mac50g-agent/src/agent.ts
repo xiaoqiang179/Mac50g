@@ -29,7 +29,7 @@ import type { TaskStatus } from './task-verification.js'
 export interface AgentOptions {
   /** 仅由本地实验驱动设置，网页参数和模型均不能改变授权。 */
   variant?: import('./context.js').Variant;
-  /** 最大 LLM 迭代轮数；省略或 Infinity 表示不限。网页和 CLI 会传入默认上限。 */
+  /** 最大 LLM 迭代轮数。网页服务传入默认上限，直接调用 runAgent 时可省略或传 Infinity 以取消限制。 */
   maxIterations?: number;
   /** 整次任务墙钟超时毫秒。由 runAssistant 合成到 signal，这里只用于记录。 */
   timeoutMs?: number;

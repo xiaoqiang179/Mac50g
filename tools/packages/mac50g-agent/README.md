@@ -16,7 +16,9 @@ pnpm test
 Vite + Tailwind 对话前端，`pnpm build` 会把它构建到
 `ai-assistant/web/dist/`，供 agent 的网页服务静态托管。
 
-## 运行（网页对话框，推荐）
+## 启动助手
+
+Mac50g 内置助手会自动启动本地网页服务。单独使用浏览器调试时，在仓库根目录运行以下命令。
 
 ```bash
 cd tools
@@ -24,7 +26,8 @@ pnpm build
 node packages/mac50g-agent/dist/src/index.js --web
 ```
 
-然后浏览器打开 `http://127.0.0.1:8080`，进入对话界面：
+在浏览器中打开终端输出的 `MAC50G_AGENT_URL` 地址，默认是 `http://127.0.0.1:8080`。
+在同一对话中可以补充参数、追问和跟练。实际操作计算器需要 Mac50g 宿主提供控制服务。
 
 - 输入计算意图（例如「计算 12 × 34」）即可对话；
 - 在「设置」里选择供应商并填写 API Key（可覆盖 Base URL）；
@@ -38,23 +41,13 @@ node packages/mac50g-agent/dist/src/index.js --web
 前端构建产物路径可用 `MAC50G_WEB_DIST` 覆盖（默认相对解析到
 `ai-assistant/web/dist`）。
 
-## 运行（命令行）
-
-```bash
-export DEEPSEEK_API_KEY=sk-...    # 或 OPENAI_API_KEY / ANTHROPIC_API_KEY
-node tools/packages/mac50g-agent/dist/src/index.js "计算 12 × 34" --provider deepseek
-```
-
-需先运行 Mac50g app（宿主监听 socket）。输出 JSON 含 `answer`（模型答复）、`keys`
-（实际按键序列）、`displayText`（字形读回）、`stack`（栈层解码）与 `verified` 标志。
-
-参数与密钥配置见 `--help`。API 密钥只从环境变量或网页输入读取，不入库。
-LLM 工具循环默认最多 64 轮、墙钟 180 秒；需要放宽时用 `--max-iterations N` 和 `--timeout-ms N`（`0` 或
+启动程序仅接受网页服务参数，使用 `--help` 查看选项。请在对话框中配置模型和提交请求。
+LLM 工具循环默认最多 64 轮、墙钟 180 秒。需要放宽时用 `--max-iterations N` 和 `--timeout-ms N`（`0` 或
 `unlimited` 表示不限）。
 
 ## 对话记录
 
-每次助手运行（网页和 CLI）都会把一条完整对话追加到单独的 JSONL 文件，默认目录为
+网页服务为每轮助手请求创建一个 JSONL 文件，默认目录为
 `~/Library/Application Support/com.sunyongqiang.Mac50g/ai-assistant/conversations/`，
 可用环境变量 `MAC50G_AGENT_LOG_DIR` 覆盖。文件名按 UTC 时间排序，每条记录带 `at` 与
 `type`，包括 `run_start`、路由与手册/计算器分支的 `model_request` / `model_response`

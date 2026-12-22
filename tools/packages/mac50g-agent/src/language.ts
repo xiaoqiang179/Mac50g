@@ -1,4 +1,4 @@
-// 请求级语言。旧客户端和 CLI 不传语言时保留原来的中文默认值。
+// 缺省时沿用中文，兼容未传语言的旧客户端。
 export type Language = 'en' | 'zh-Hans';
 
 export function answerLanguage(language?: Language): string {
