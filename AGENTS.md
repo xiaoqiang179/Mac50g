@@ -6,8 +6,10 @@
 2. `docs/PROJECT_PLAN.md`
 3. `docs/DEVELOPMENT_LOG.md` 的最新记录
 
-其余文档按 `docs/README.md` 的分类选读。日常阅读和检索默认跳过 `docs/archive/`，
-仅在追溯历史决策或验证证据时按需查阅。归档中的计划和待办不作为当前任务依据。
+完成上述必读后，计算器助手迭代以 `docs/AI_AGENT_ARCHITECTURE.md` 为唯一现行设计文档。
+按本次任务补查相关代码、测试和资料。其他专题按 `docs/README.md` 选读。
+日常阅读和检索默认跳过 `docs/archive/`，仅在追溯历史决策或验证证据时按需查阅。
+归档中的计划和待办不作为当前任务依据。
 
 以下规则为强制要求：
 
