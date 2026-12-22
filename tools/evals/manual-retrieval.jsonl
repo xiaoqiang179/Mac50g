@@ -1,0 +1,48 @@
+{"id":"U01","query":"刚开机的 HOME 主屏示意图中，右上角显示哪种运算模式？底部 F3、F4 分别对应什么？","target":{"manual":"U","page":32},"ranks":{"textWithNotes":110,"textOnly":18,"pageImage":6}}
+{"id":"U02","query":"看 SYMB 键的放大图，键帽上方左右两个标记分别是什么？右边灰色小方块里是哪个字母？","target":{"manual":"U","page":41},"ranks":{"textWithNotes":47,"textOnly":4,"pageImage":1}}
+{"id":"U03","query":"刚打开空白的公式编辑器 EQW 时，底部 EVAL 两侧紧挨着的软键各是什么？","target":{"manual":"U","page":70},"ranks":{"textWithNotes":8,"textOnly":3,"pageImage":5}}
+{"id":"U04","query":"贷款 200 万、年利率 6.5%、分 60 期的月供例子里，求解后金融表单反白的是哪一栏、显示多少？右下角显示期初还是期末付款？","target":{"manual":"U","page":216},"ranks":{"textWithNotes":1,"textOnly":3,"pageImage":1}}
+{"id":"U05","query":"照矩阵编辑器的例子输完左上角为 −2.5、右下角为 0.5 的三阶矩阵后，黑色光标在哪个单元格？左下角的坐标提示怎么写？","target":{"manual":"U","page":303},"ranks":{"textWithNotes":1,"textOnly":5,"pageImage":5}}
+{"id":"U06","query":"在数值求解器里选中 Solve lin sys 后，刚打开的线性方程组表单从上到下有哪些输入栏？初始高亮在哪一栏？","target":{"manual":"U","page":345},"ranks":{"textWithNotes":9,"textOnly":1,"pageImage":1}}
+{"id":"U07","query":"画正态密度曲线的示例中，PLOT SETUP 选 Function 时，Simult、Connect 和 Pixels 三个选项哪些打了勾？","target":{"manual":"U","page":386},"ranks":{"textWithNotes":6,"textOnly":37,"pageImage":19}}
+{"id":"U08","query":"用 Pr-Surface 绘制参数曲面 {X·sin(Y), X·cos(Y), X} 后，屏幕上的网格是什么形状？上下两部分是怎样相接的？","target":{"manual":"U","page":425},"ranks":{"textWithNotes":1,"textOnly":1,"pageImage":1}}
+{"id":"U09","query":"把 TAN(X) 的横向范围设成 −2 到 2、纵向范围设成 −5 到 5 后，图中除了纵轴还有几条竖线？分别在纵轴哪边？","target":{"manual":"U","page":443},"ranks":{"textWithNotes":1,"textOnly":1,"pageImage":2}}
+{"id":"U10","query":"在让计算器自动选择最佳回归模型的 FIT DATA 截图里，X-Col 和 Y-Col 各填几，Model 栏反白的内容是什么？","target":{"manual":"U","page":580},"ranks":{"textWithNotes":5,"textOnly":9,"pageImage":1}}
+{"id":"U11","query":"莫尔应力圆编程示意图中，穿过圆心的竖直虚线在上、下两端分别标了什么点？横轴上圆的最右端是哪个点？","target":{"manual":"U","page":750},"ranks":{"textWithNotes":5,"textOnly":6,"pageImage":1}}
+{"id":"U12","query":"SET ALARM 的“WAKE UP”例图里，闹钟设在上午还是下午、几点几分？展开重复次数列表时，最上方反白的选项是什么？","target":{"manual":"U","page":765},"ranks":{"textWithNotes":2,"textOnly":1,"pageImage":1}}
+{"id":"U13","query":"我想把弹出的 CHOOSE 列表改成屏幕下方的软菜单，要切换哪个系统标志？改好后怎样确认并退回主屏？","target":{"manual":"U","page":34},"ranks":{"textWithNotes":7,"textOnly":1,"pageImage":1}}
+{"id":"U14","query":"在 CASDIR 里软键只显示 PERIO，我怎样查看它的完整变量名，又不把变量值算出来？","target":{"manual":"U","page":97},"ranks":{"textWithNotes":2,"textOnly":1,"pageImage":1}}
+{"id":"U15","query":"用 QUAD 解 t²+5t+6=0 只返回一个根，怎样切换系统标志让它返回两个根？","target":{"manual":"U","page":125},"ranks":{"textWithNotes":1,"textOnly":2,"pageImage":1}}
+{"id":"U16","query":"为什么用加号把两个列表相加，结果变成了一个更长的列表？怎样让两个等长列表按位置逐项相加？","target":{"manual":"U","page":261},"ranks":{"textWithNotes":5,"textOnly":1,"pageImage":1}}
+{"id":"U17","query":"我在 Matrix Writer 横向输入 3、5、2，想得到一行三列的矩阵而非三元素向量，VEC 和自动移动方向要怎样设？","target":{"manual":"U","page":281},"ranks":{"textWithNotes":2,"textOnly":1,"pageImage":1}}
+{"id":"U18","query":"要算矩阵所有元素平方和的平方根，以及矩阵的最大奇异值，分别用哪两个函数？","target":{"manual":"U","page":335},"ranks":{"textWithNotes":110,"textOnly":58,"pageImage":5}}
+{"id":"U19","query":"在交互绘图界面用 CIRCL 画圆，怎样指定圆心和半径？画完后怎么退出画圆状态？","target":{"manual":"U","page":428},"ranks":{"textWithNotes":1,"textOnly":1,"pageImage":3}}
+{"id":"U20","query":"做随机数实验时，我想让 RAND 每次都从同一个数列开始，怎样把种子设成 0.25 并重现前三个数？","target":{"manual":"U","page":552},"ranks":{"textWithNotes":1,"textOnly":1,"pageImage":1}}
+{"id":"U21","query":"做二进制整数运算时，用什么命令读取和更改字长？整数位数超过当前字长时会怎样处理？","target":{"manual":"U","page":636},"ranks":{"textWithNotes":7,"textOnly":2,"pageImage":1}}
+{"id":"U22","query":"如何调出当前自定义键的分配列表？尚未给任何键分配功能时，返回的列表应该是什么样？","target":{"manual":"U","page":645},"ranks":{"textWithNotes":1,"textOnly":1,"pageImage":1}}
+{"id":"U23","query":"用程序调用 STOALARM 保存闹钟时，列表里的四项按什么顺序排列？下午 6 点 25 分怎样表示？","target":{"manual":"U","page":768},"ranks":{"textWithNotes":1,"textOnly":3,"pageImage":1}}
+{"id":"U24","query":"把栈顶的 PROG1 存到 SD 卡的 PROGS 子目录，应该用哪个端口，目录和文件名要用哪种引号括起来？","target":{"manual":"U","page":779},"ranks":{"textWithNotes":3,"textOnly":6,"pageImage":2}}
+{"id":"A01","query":"用 AMORT 做贷款摊还时，事先必须存好哪些财务变量？执行后本金、利息和余额分别在哪一层栈里？","target":{"manual":"A","page":131},"ranks":{"textWithNotes":6,"textOnly":1,"pageImage":4}}
+{"id":"A02","query":"用 BINS 做频数统计，分组起点、组距和组数按什么顺序入栈？超出分组范围的样本计在哪里？","target":{"manual":"A","page":149},"ranks":{"textWithNotes":1,"textOnly":1,"pageImage":4}}
+{"id":"A03","query":"我用 CHOOSE 做选择框，想让显示的名称和实际返回的对象不同，选项要怎么写？初始位置设成 0 会怎样？","target":{"manual":"A","page":155},"ranks":{"textWithNotes":12,"textOnly":1,"pageImage":3}}
+{"id":"A04","query":"DATE+ 能不能从给定日期往前推几天？这个命令允许的最早和最晚日期分别是什么？","target":{"manual":"A","page":170},"ranks":{"textWithNotes":2,"textOnly":1,"pageImage":1}}
+{"id":"A05","query":"FFT 遇到单行、单列和一般矩阵时分别做几维变换？行列数需要满足什么条件？","target":{"manual":"A","page":206},"ranks":{"textWithNotes":11,"textOnly":3,"pageImage":1}}
+{"id":"A06","query":"给 PROOT 的多项式系数该从高次还是低次排起？实系数数组最前面有零时，标志 −22 怎样影响结果？","target":{"manual":"A","page":299},"ranks":{"textWithNotes":3,"textOnly":1,"pageImage":1}}
+{"id":"A07","query":"用 QR 分解一个 m 行 n 列的矩阵，输出的三个矩阵各是什么尺寸？置换矩阵在等式的哪一边？","target":{"manual":"A","page":308},"ranks":{"textWithNotes":2,"textOnly":1,"pageImage":1}}
+{"id":"A08","query":"RND 的第二个参数分别填 2、−2 和 12，舍入规则有什么区别？","target":{"manual":"A","page":325},"ranks":{"textWithNotes":2,"textOnly":1,"pageImage":1}}
+{"id":"A09","query":"用 SRECV 读串口，超时时只收到了部分字符，这些字符还能取回吗？第 1、2 层各返回什么？","target":{"manual":"A","page":352},"ranks":{"textWithNotes":1,"textOnly":1,"pageImage":1}}
+{"id":"A10","query":"两次调用 TICKS 得到的二进制整数相差一个计数，代表多长时间？怎样把差值换算成实数秒？","target":{"manual":"A","page":373},"ranks":{"textWithNotes":2,"textOnly":1,"pageImage":1}}
+{"id":"A11","query":"我想让程序停下来等按键，同时显示刚切换的菜单。WAIT 参数用 0 还是 −1？","target":{"manual":"A","page":392},"ranks":{"textWithNotes":1,"textOnly":1,"pageImage":4}}
+{"id":"A12","query":"YSLICE 绘图时，视图参数里的 xstep 和 ystep 哪个管切片数量，哪个管切片内的采样间隔？","target":{"manual":"A","page":403},"ranks":{"textWithNotes":1,"textOnly":1,"pageImage":1}}
+{"id":"A13","query":"在 RPL 程序里，把另一个程序存在局部变量里，为什么直接写变量名只会把程序放到栈上？这和全局变量有何区别？","target":{"manual":"A","page":33},"ranks":{"textWithNotes":8,"textOnly":6,"pageImage":3}}
+{"id":"A14","query":"我想让一段循环至少跑一次，循环体结束后再判断。按高级手册里的流程图，测试结果是 0 时继续还是退出？","target":{"manual":"A","page":46},"ranks":{"textWithNotes":114,"textOnly":6,"pageImage":1}}
+{"id":"A15","query":"程序暂停调试时，想先预览后面一两个对象而不执行它们，应该按哪个菜单键？预览会保留多久？","target":{"manual":"A","page":57},"ranks":{"textWithNotes":272,"textOnly":17,"pageImage":22}}
+{"id":"A16","query":"高级手册里计算斐波那契数的两种程序，为什么递归版比循环版慢，而且项数越多差距越大？","target":{"manual":"A","page":84},"ranks":{"textWithNotes":1,"textOnly":1,"pageImage":3}}
+{"id":"A17","query":"在 CAS 设置表单里，模数栏能填哪些数值类型？用计算结果控制一个勾选项时，零和非零分别表示什么？","target":{"manual":"A","page":425},"ranks":{"textWithNotes":16,"textOnly":3,"pageImage":3}}
+{"id":"A18","query":"方程库的分流器例题中，两条并联支路的电阻分别是 10 Ω 和 6 Ω，总电流 15 A。第一条支路电流怎么算，手册给了多少安？","target":{"manual":"A","page":447},"ranks":{"textWithNotes":2,"textOnly":2,"pageImage":1}}
+{"id":"A19","query":"高级手册按编号排列的错误表里，十六进制代码 02A 和 02E 分别表示什么存储故障？","target":{"manual":"A","page":550},"ranks":{"textWithNotes":25,"textOnly":2,"pageImage":2}}
+{"id":"A20","query":"单位换算表里 mi 和 miUS 为什么分开列？这两种英里各等于多少米？","target":{"manual":"A","page":595},"ranks":{"textWithNotes":6,"textOnly":3,"pageImage":1}}
+{"id":"A21","query":"我只想关闭按键声和错误提示音，保留闹钟响铃。系统标志表里哪两个标志分别控制它们，该怎么设？","target":{"manual":"A","page":602},"ranks":{"textWithNotes":78,"textOnly":2,"pageImage":1}}
+{"id":"A22","query":"在 HP 50g 上，绘图窗口默认的左下角和右上角坐标各是多少？请按高级手册保留变量表中的 50g 那一行查。","target":{"manual":"A","page":615},"ranks":{"textWithNotes":133,"textOnly":9,"pageImage":4}}
+{"id":"A23","query":"想估算一个矩阵在计算器里占用的内存。按对象大小表，实数矩阵和复数矩阵的固定开销和每个元素的字节数各是多少？","target":{"manual":"A","page":623},"ranks":{"textWithNotes":1,"textOnly":1,"pageImage":1}}
+{"id":"A24","query":"代数表达式里连续写几个乘方时，普通数字的连乘方和附加单位的连乘方求值顺序一样吗？","target":{"manual":"A","page":627},"ranks":{"textWithNotes":64,"textOnly":5,"pageImage":5}}

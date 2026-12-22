@@ -1,31 +1,6 @@
-# Mac50g 文档归档
+# Mac50g 开发日志归档
 
-仅在追溯某次变更、设计取舍或验证证据时查阅。当前范围和待办以[项目计划](../PROJECT_PLAN.md)及
-[最新开发记录](../DEVELOPMENT_LOG.md)为准。
-
-## 计算器助手历史资料
-
-原有五份文档按整理前的版本留存。新架构及评审进度只在[计算器 Agent 架构](../AI_AGENT_ARCHITECTURE.md)维护。
-
-| 追溯内容 | 原文 |
-| --- | --- |
-| 旧实现、调用路径与逐题讲解 | [原架构导读](AI_AGENT_ARCHITECTURE_LEGACY.md) |
-| 旧升级任务、暂停的功能和作品集计划 | [原路线图](AI_AGENT_ROADMAP.md) |
-| 手册分块、模型对照及索引试验的原始细节 | [原知识库计划](AI_AGENT_KNOWLEDGE_BASE_PLAN.md) |
-| 演示脚本、面试问答及简历材料 | [演示案例](AI_AGENT_DEMOS.md) |
-| 历史模型实验、题集排名与费用 | [实验记录](AI_AGENT_EVALUATION.md) |
-
-## 已被替代的方案
-
-| 历史文档 | 归档依据 | 现行入口 |
-| --- | --- | --- |
-| [项目计划旧进度与首版 POC](PROJECT_PLAN_NOTES.md) | 旧清单跨越多个阶段，含快照、时钟和工具数量的过期判断。记录 0134、0146、0245–0246 和 0420 已更新这些实现 | [当前工作](../PROJECT_PLAN.md#当前工作) · [迁移盘点](../EMU48_MIGRATION_AUDIT.md) |
-| [AI/MCP 首版设计](AI_MCP_AGENT_PLAN.md) | 记录 0419、0423–0424 确定分层规划，移除单次问答入口并暂停独立问答与跟练 | [架构导读](../AI_AGENT_ARCHITECTURE.md) · [MCP 桥接](../../tools/packages/mac50g-mcp/README.md) |
-| [快捷键实现计划](KEYBOARD_SHORTCUTS_PLAN.md) | 记录 0154–0163 完成 50g 首版。记录 0418 补充 48GX 的设置限制 | [快捷键说明](../KEYBOARD_SHORTCUTS.md) |
-| [打印机集成方案](HP82240B_INTEGRATION_PLAN.md) | 记录 0130 更正 50g 发送路径，0375、0378 将界面收至主窗口左侧 | [打印路径与验收](../EMU48_MIGRATION_AUDIT.md#内置-hp-82240b) |
-| [多语言计划](I18N_PLAN.md) | 记录 0292 完成双语首版本机回归，原实施顺序及助手范围已过时 | [语言设置](../../README_ZH.md#工作区) · [发布验收](../EMULATOR_PLAN.md#阶段-8b-发布) |
-
-## 开发日志分卷
+按编号追溯历史证据。当前工作见[项目计划](../PROJECT_PLAN.md)，新记录追加到[开发日志](../DEVELOPMENT_LOG.md)。
 
 | 记录编号 | 日期（2026 年） | 主要内容 |
 | --- | --- | --- |
@@ -37,3 +12,14 @@
 记录 0298–0305 涵盖 Vercel AI SDK、Zod 与工具拆分，从 0306 起可追溯授权、验证、规划、导师及实测。
 原日志有两条 0172，一条记录 SYSTEM 字库提取，一条记录确定性字形匹配。两条均保留原编号和顺序。
 跨卷追溯时按编号查找，归档前的路径和命令以各次提交为准。
+
+## 追溯旧稿
+
+助手实测与知识库试验见[评测基线](../../tools/evals/BASELINES.md)。
+早期日志中引用的旧计划、演示和原始实验记录可从 Git 提交 `b126f32` 查阅。
+在仓库根目录列出当时的文件，再按文件名查看原文。
+
+```sh
+git ls-tree --name-only b126f32:docs/archive/
+git show b126f32:docs/archive/AI_AGENT_ROADMAP.md
+```
