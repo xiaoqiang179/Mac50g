@@ -117,8 +117,8 @@ records that choice.
 ## Development
 
 Run `swift test` for the native targets and `pnpm --dir tools test` for the tools.
-See the [migration audit](docs/EMU48_MIGRATION_AUDIT.md),
-[printer design](docs/HP82240B_INTEGRATION_PLAN.md), and
+See the [documentation index](docs/README.md),
+[migration audit](docs/EMU48_MIGRATION_AUDIT.md), and
 [development log](docs/DEVELOPMENT_LOG.md) for implementation details.
 The engineering notes are in Chinese.
 

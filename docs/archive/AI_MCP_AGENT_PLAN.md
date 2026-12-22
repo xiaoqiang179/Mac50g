@@ -1,12 +1,14 @@
 # Mac50g AI/MCP 控制计划（MCP 桥接 + AI Agent）
 
+> **历史方案。** 首版工具清单、单次命令行和模型调用流程已被替代。参阅[现行架构](../AI_AGENT_ARCHITECTURE.md)和[MCP 接入说明](../../tools/packages/mac50g-mcp/README.md)。
+
 首版设计日期：2026-09-05
 
 本文保留阶段 5 附带 POC 的首版设计。文中的工具数量、实现状态和实施顺序均以当时为准。
 TypeScript MCP 桥接（`mac50g-mcp`）与 AI agent（`mac50g-agent`）均已有实现。
-2026-12-22 已移除首版的单次 CLI 问答。当前[启动方式](../tools/packages/mac50g-agent/README.md)
-为 `mac50g-agent --web`，模型适配、工具校验与运行流程见[架构导读](AI_AGENT_ARCHITECTURE.md)。
-后续工作见[Agent 升级与简历提升计划](AI_AGENT_ROADMAP.md)，
+2026-12-22 已移除首版的单次 CLI 问答。当前[启动方式](../../tools/packages/mac50g-agent/README.md)
+为 `mac50g-agent --web`，模型适配、工具校验与运行流程见[架构导读](../AI_AGENT_ARCHITECTURE.md)。
+后续工作见[Agent 升级与简历提升计划](../AI_AGENT_ROADMAP.md)，
 不纳入阶段 0–8 兼容验收门槛。
 
 ## 1. 目标与范围

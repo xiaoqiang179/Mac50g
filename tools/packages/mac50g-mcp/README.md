@@ -1,10 +1,12 @@
 # mac50g-mcp
 
-把 Mac50g 宿主暴露在 0600 Unix domain socket 上的 9 个 JSON-RPC 2.0 白名单工具，
-以 MCP server 形式经 stdio 暴露给任意 MCP 客户端。
+MCP 客户端经 stdio 连接桥接进程，桥接进程通过权限为 0600 的本机 Unix 套接字访问宿主的
+JSON-RPC 2.0 白名单。先用 `get_capabilities` 查询当前机型、键名和工具，参数见[工具定义](src/tools.ts)。
 
-工具：`get_capabilities` / `get_status` / `press_keys` / `hold_key` / `read_display` /
-`read_display_text` / `read_stack` / `read_printer` / `cancel`。
+- 查询与读回包括 `get_capabilities`、`get_status`、`read_display`、`read_display_text`、`read_stack`、`read_printer`。
+- 键盘操作包括 `press_keys`、`hold_key` 和 `cancel`。
+- `lock_input` 与 `unlock_input` 用于管理输入锁。内置助手由会话持有令牌，模型不能自行加锁或解锁。
+  外部客户端直连时只经过桥接层和宿主校验，需自行管理操作授权。
 
 ## 构建与测试
 

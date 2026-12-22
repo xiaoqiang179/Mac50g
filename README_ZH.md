@@ -118,8 +118,8 @@ Fira Sans。可在 50g 的设置中[自定义快捷键](docs/KEYBOARD_SHORTCUTS.
 ## 开发与测试
 
 运行 `swift test` 测试原生模块，运行 `pnpm --dir tools test` 测试配套工具。
-实现进度见 [Emu48 迁移盘点](docs/EMU48_MIGRATION_AUDIT.md)、
-[打印机集成方案](docs/HP82240B_INTEGRATION_PLAN.md)和[开发日志](docs/DEVELOPMENT_LOG.md)。
+按任务查阅[文档目录](docs/README.md)，实现进度见 [Emu48 迁移盘点](docs/EMU48_MIGRATION_AUDIT.md)
+和[最新开发记录](docs/DEVELOPMENT_LOG.md)。
 
 <details>
 <summary>回放按键并导出 LCD 与打印机数据</summary>

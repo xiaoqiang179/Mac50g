@@ -2,7 +2,7 @@
 
 本文记录 HP 50g ROM 2.15 中 `FONT6`、`FONT7`、`FONT8` 系统小字库，以及 LCD header
 实际使用的 Type 27 MiniFont 的静态定位、对象格式、ROM 地址映射、字符码映射、提取接口
-和真实 LCD 验证结论，供后续实现确定性字形匹配读屏时直接复用。
+和真实 LCD 验证结论，供核对确定性字形匹配与读屏结果。
 
 本文不研究方程编辑器（EQW）的大号比例或复合字库。
 
@@ -474,12 +474,10 @@ JSON 与工作区数据逐字节相同，并已执行 `codegraph sync .`、`git 
 4. 使用 `characters[code]` 输出 Unicode，控制字符保留结构化名称；
 5. 将 Vision OCR 仅作为无法完成字形分割时的降级路径。
 
-当前尚未完成：
+[字形匹配](../Sources/Mac50gHost/HP50gGlyphMatcher.swift)已接入 `read_display_text`，
+覆盖 FONT8、Type 27 状态行和标准六软键菜单的边框验证与局部反相。记录 0172–0174、
+0187 和 0191–0192 分别保留接入和反显回归的证据。以下情况仍需单独核对。
 
-- ~~把字形匹配正式接入 `read_display_text`~~（已完成：`Mac50gHost/HP50gGlyphMatcher.swift`
-  已接入，FONT8 滑窗精确匹配为主、Vision OCR 降级，见开发日志 0172）；
-- ~~header 状态行的小号字体提取和匹配~~（已确认并接入 Type 27 MiniFont）；
-- ~~标准六软键菜单的反色小字验证~~（已确认复用 Type 27，并接入边框验证与局部反相）；
 - 非标准菜单外观，以及 Type 27 第六行非空字符在 5 行按钮内部的裁剪行为；
 - FONT6/7 按显示状态分区启用；
 - `π` 的无遮挡、非边缘完整 LCD 裁剪；
