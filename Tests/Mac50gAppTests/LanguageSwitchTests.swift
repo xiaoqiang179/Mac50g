@@ -77,13 +77,12 @@ struct LanguageSwitchTests {
             try text.write(to: folder.appending(path: file), atomically: true, encoding: .utf8)
         }
         L10n.preference = .english
+        // 与其他套件共用 NSApplication，离屏验证控件与资源，避免窗口抢占焦点或结束测试进程。
         let about = AboutWindowController(licenseDirectory: folder)
-        about.showWindow(nil)
-        about.licensesButton.performClick(nil)
         let viewer = about.licenses
-        defer { viewer.close(); about.close() }
+        #expect(about.licensesButton.target === about)
+        #expect(about.licensesButton.action == NSSelectorFromString("showLicenses"))
         #expect(about.sourceButton.title == "Source Code")
-        #expect(viewer.window?.isVisible == true)
         #expect(viewer.window?.title == "Open Source Licenses")
         #expect(viewer.picker.numberOfItems == files.count)
         #expect(viewer.textView.string.contains("Emu48"))
@@ -100,10 +99,6 @@ struct LanguageSwitchTests {
         #expect(viewer.window?.title == "开源许可")
         #expect(viewer.picker.titleOfSelectedItem == "AI 助手后端依赖")
         #expect(viewer.textView.string == "Vercel")
-        viewer.close()
-        about.licensesButton.performClick(nil)
-        #expect(about.licenses === viewer)
-        #expect(viewer.window?.isVisible == true)
 
         // 只有发布包随附具体提交和源码校验值。
         try "SHA-256".write(to: folder.appending(path: "SOURCE_MANIFEST.txt"), atomically: true, encoding: .utf8)
