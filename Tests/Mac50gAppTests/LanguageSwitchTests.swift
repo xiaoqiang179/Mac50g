@@ -88,6 +88,8 @@ struct LanguageSwitchTests {
         #expect(viewer.textView.string.contains("Emu48"))
         #expect(!viewer.textView.isEditable && viewer.textView.isSelectable)
         #expect(viewer.textView.usesFindBar && viewer.findButton.target === viewer.textView)
+        #expect(viewer.findButton.keyEquivalent == "f")
+        #expect(viewer.findButton.keyEquivalentModifierMask == .command)
         for (index, entry) in files.enumerated().dropFirst() {
             viewer.picker.selectItem(at: index)
             #expect(viewer.picker.sendAction(viewer.picker.action, to: viewer.picker.target))

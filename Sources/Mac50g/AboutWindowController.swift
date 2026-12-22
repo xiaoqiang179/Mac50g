@@ -118,7 +118,9 @@ final class LicenseWindowController: NSWindowController {
         findButton.bezelStyle = .rounded
         findButton.action = #selector(NSTextView.performFindPanelAction(_:))
         findButton.tag = NSTextFinder.Action.showFindInterface.rawValue
+        // NSButton 默认没有修饰键，输入普通字母 f 时不能抢占查找框。
         findButton.keyEquivalent = "f"
+        findButton.keyEquivalentModifierMask = .command
         textView.isEditable = false
         textView.isSelectable = true
         textView.usesFindBar = true
