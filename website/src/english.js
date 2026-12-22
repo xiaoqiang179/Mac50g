@@ -1,0 +1,45 @@
+import { repository } from "./copy.js";
+
+export const en = {
+  language: "中文", locale: "zh-Hans", otherPage: "../",
+  docs: repository + "/blob/main/README.md",
+  build: repository + "/blob/main/README.md#build-from-source",
+  nav: ["Walkthrough", "Quick start", "FAQ"],
+  menu: "Toggle navigation", home: "Home", light: "Use light theme", dark: "Use dark theme",
+  title: "Classic HP calculators, at home on Mac",
+  intro: "Calculate, graph, and print with the familiar keys of the HP 50g and 48GX.",
+  download: "Download Mac50g", guide: "User guide", system: "macOS 13 or later",
+  fit: "Fit to window", close: "Close", get: "Get Mac50g",
+  stable: "The release supports the HP 50g. The app is ad hoc signed and has not been notarized by Apple. No ROM is included.",
+  notes: "Release notes", source: "Build from source",
+  preview: "For the three-pane workspace shown here or the HP 48GX, build from the current source.",
+  views: "Product screenshots", workspace: "Workspace", expand: "Enlarge screenshot", original: "Full resolution",
+  images: [
+    "Mac50g in English with the HP 50g graph, its formula and curve on the printer roll, and the AI assistant.",
+    "HP 50g with the product of a sine and a cosine on its LCD.",
+    "The 49-key HP 48GX showing 5 on the stack after 2 ENTER 3 +.",
+  ],
+  captions: ["HP 50g · Printer and AI assistant", "HP 50g · 51 keys, ALG and RPN", "HP 48GX · 49 keys, RPN"],
+  tour: "From equation to paper", sectionLabel: "Plotting steps",
+  tourIntro: "Recreate this plot on the HP 50g in RPN mode with angles set to radians.",
+  steps: [
+    ["Enter a function", "Hold the blue shift key and press F1. Choose ADD, enter sin(3x) × cos(x/2), then press ENTER.", "The function list showing Y1(X) as SIN(3X) times COS(X/2)"],
+    ["Set the window", "Hold the blue shift key and press F2. Set the horizontal range to −3.25 through 3.25 and the vertical range to −1.25 through 1.25.", "Horizontal and vertical ranges in the plot window"],
+    ["Plot the curve", "Press DRAW to plot the wave on the LCD. Choose TRACE to read coordinates as you move along the curve.", "The curve on the HP 50g LCD with the zoom and trace menus"],
+    ["Print the result", "Press ⌘⇧P to open the HP 82240B. Return home, put the expression on the stack, and run PR1. Run PICT RCL, then PR1 to print the graph. Export the roll as PNG or PDF.", "The equation and plot on the HP 82240B paper roll"],
+  ],
+  startTitle: "Your first calculation", startIntro: "Try the HP 50g release.",
+  start: [
+    ["Install the app", "Open the DMG and drag Mac50g to Applications. It runs on Apple Silicon and Intel Macs."],
+    ["Load your ROM", "Choose File → Open ROM… and select your copy of the HP 50g emulator firmware, rom.49g."],
+    ["Calculate 2¹⁰", "In ALG mode, press these keys in order. The screen should show 1024."],
+  ],
+  faqTitle: "Frequently asked questions",
+  faqs: [
+    ["Does the download include a ROM?", "No. Supply an HP emulator ROM you have permission to use. The release uses rom.49g for the HP 50g. The source build also supports gxrom-r for the HP 48GX revision R."],
+    ["How do I get the workspace shown here?", "Build Mac50g from the current source. Press ⌘N to create a calculator from a ROM. Use ⌘⇧P for the printer and ⌘⇧A for the assistant. Drag the dividers to resize the panes."],
+    ["Can I work offline?", "Yes. Calculations, plots, and simulated printing work offline. The optional AI assistant operates the HP 50g and checks the display and stack. It requires Node.js 20 or later, a model provider, and an API key."],
+    ["How do I resume a calculation?", "In the source build, save a .mac50g file with ⌘S and reopen it with ⌘O. Take care when sharing it, since it includes the ROM, memory, and running state. Keep printer rolls and external cards separately."],
+  ],
+  back: "Back to top", license: "License",
+};

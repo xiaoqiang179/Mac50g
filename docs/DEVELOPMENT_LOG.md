@@ -9661,3 +9661,13 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
 - `swift test` 通过 477 项 XCTest 和 108 项 Swift Testing，独立服务用例 `serveIsolatedCalculator`
   按配置跳过。现有控制服务并发捕获和测试中冗余 `#require` 警告仍在。Release 构建和
   `./script/build_and_run.sh --verify` 启动及 LCD 检查通过。未生成发布 DMG，未暂存或提交。
+
+## 2026-12-22 — 记录 0443 — 添加中英文 Mac50g 宣传页与实机绘图演示
+
+- 新建独立的 `website/`，在根目录与 `en/` 提供中文和英文入口。支持切换机型、放大截图、
+  四步绘图与打印演示、安装说明、常见问题和深浅色。区分 v0.2.0 下载与当前源码功能。
+- 在运行的 HP 50g 上以 RPN 和弧度制绘制 `SIN(3*X)*COS(X/2)`，用 PR1、PICT RCL 和 PR1
+  打印公式与图。独立 AppKit 会话复现并导出中英文三栏窗口，逐行核对两份 LCD 像素相同。
+  另采集 HP 48GX 的 2 ENTER 3 + 结果。未向网站加入 ROM、用户存档或模型配置。
+- 干净目录 npm ci、构建与 4 项静态检查通过。浏览器复测中英文、缩放、手机菜单和子路径，
+  见 `website/design-qa.md`。下一步单独接入手动 Pages 发布，尚未对外部署。
