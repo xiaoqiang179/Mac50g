@@ -1,5 +1,5 @@
-// HP 50g matrix coordinates independently verified against Carl Reinke's
-// GPL-2.0-or-later Calypso 2K KML; see docs/HP50G_KEY_MATRIX_PROVENANCE.md.
+// 50 个普通接点按 Carl Reinke 的 Calypso 2K KML（GPL-2.0-or-later）复核，署名见 NOTICE.md。
+// ON 使用独立唤醒线，不能作为普通扫描位。改键时同步核对 KeyboardShortcutsTests 的逐键表。
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 public enum HP50gKey: String, CaseIterable, Codable, Hashable, Sendable {

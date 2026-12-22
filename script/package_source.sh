@@ -62,8 +62,6 @@ REQUIRED_PATHS=(
     "Packaging/AppIcon.icon/Assets/Calculator.png"
     "Packaging/AppIcon.icon/Assets/Window.svg"
     "Packaging/AppIcon-legacy.png"
-    "docs/HP50G_KEY_MATRIX_PROVENANCE.md"
-    "docs/THIRD_PARTY_SOURCE_MATRIX.md"
     "reference/satrun/asmtut.pdf"
     "reference/satrun/newopcodes.txt"
     "reference/satrun/saturn.pdf"

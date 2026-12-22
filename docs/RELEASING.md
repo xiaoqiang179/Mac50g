@@ -20,8 +20,7 @@
 
 1. 从 `Packaging/Info.plist` 生成带版本号、构建号、最低系统版本和应用类别的 bundle。
 2. 要求工作区干净，先从同一 HEAD 生成确定性的完整源码归档和 SHA-256，再在
-   `Contents/Resources/Licenses` 中收录 `COPYING`、`NOTICE.md`、第三方逐文件来源
-   矩阵、HP50g 键位来源记录和源码身份清单。制品不收录 ROM、皮肤、计算器存档、
+   `Contents/Resources/Licenses` 中收录 `COPYING`、`NOTICE.md`、依赖许可和源码身份清单。制品不收录 ROM、皮肤、计算器存档、
    旧版状态文件或本地说明书。
 3. 从对应源码归档的锁文件安装依赖，构建 AI 助手并把运行文件与第三方许可放入应用包。
 4. 用 `script/verify_package.py` 检查应用的 `.mac50g` 文档关联，按文件名和文件头检查
@@ -42,9 +41,8 @@
 ./script/package_source.sh 0.1.0
 ```
 
-该脚本通过 `git archive` 从当前 HEAD 取 Git 跟踪集，使用无时间戳 gzip 封装，并
-检查许可证、构建脚本、公开 C ABI、第三方矩阵和两份 Emu48 上游快照的许可哨兵是否
-齐全。它拒绝未提交改动，且不会把忽略的 ROM、HP82240B 本地参考工程、皮肤、PDF、
+该脚本通过 `git archive` 从当前 HEAD 取 Git 跟踪集（含开发文档，无固定文档路径要求），使用无时间戳 gzip 封装，并
+检查许可证、构建脚本、公开 C ABI、应用资源和三份 Saturn 资料是否齐全。它拒绝未提交改动，且不会把忽略的 ROM、HP82240B 本地参考工程、皮肤、PDF、
 状态或构建产物带入归档。同一提交和版本重复生成时，归档内容及 SHA-256 应保持一致。
 
 DMG 打包先在临时目录完成源码归档、应用、签名、磁盘映像和只读挂载验证，只有全部

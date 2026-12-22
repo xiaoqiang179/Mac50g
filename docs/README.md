@@ -23,7 +23,7 @@
 ## 技术参考与发布
 
 - **HP 50g 硬件与固件**　[键帽功能](HP50G_KEY_FUNCTIONS.md) · [ROM 布局](HP50G_ROM_REVERSE_ENGINEERING.md) · [RPL 命令表](HP50G_RPL_COMMAND_TABLE.md) · [SD 指令](HP50G_SD_BUSCC_REVERSE_ENGINEERING.md) · [点阵字库](HP50G_SYSTEM_FONT_EXTRACTION.md)
-- **来源与分发**　[Saturn 参考资料](../reference/README.md) · [键盘矩阵来源](HP50G_KEY_MATRIX_PROVENANCE.md) · [第三方来源矩阵](THIRD_PARTY_SOURCE_MATRIX.md) · [发布说明](RELEASING.md)
+- **来源与分发**　[Saturn 参考资料](../reference/README.md) · [键位与字体署名](../NOTICE.md#键盘) · [第三方来源矩阵](THIRD_PARTY_SOURCE_MATRIX.md) · [发布说明](RELEASING.md)
 
 技术参考中的结论受机型、ROM 版本和采集条件限制。判断功能是否接入及验收是否通过，请查项目计划和迁移盘点。
 

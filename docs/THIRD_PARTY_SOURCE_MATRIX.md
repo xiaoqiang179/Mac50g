@@ -1,6 +1,6 @@
 # 第三方代码、数据与来源矩阵
 
-最后更新：2026-12-21
+最后更新：2026-12-22
 
 本文档记录 Mac50g 当前仓库中可追溯到外部项目的代码、行为、数据和图像来源，供迁移
 审计、发布打包和源码提供检查使用。它描述工程事实，不替代法律意见。对于“参考行为
@@ -9,9 +9,10 @@
 
 ## 1. 分发边界
 
-- 应用运行时只编译 `Emu48LegacyCore`、`Mac50gHost` 和 `Mac50g`；
+- 应用编译 `Mac50g`、`Mac50gHost`、`Emu48LegacyCore`、`HP82240Core`、
+  `Mac50gL10n` 和 `Mac50gAIAssistant`。
   `HPEmuCore` 是源码冻结、仅供测试 target 使用的历史对照，不进入应用二进制。
-- DMG 包含应用、`COPYING`、`NOTICE.md`、本矩阵、HP50g 键位来源记录和源码身份
+- DMG 包含应用、`COPYING`、`NOTICE.md`、依赖许可和源码身份
   清单，不包含 `emu48/` 参考快照、ROM、皮肤、状态文件、测试或文档图像。
 - 与公开二进制绑定的完整对应源码归档包含该版本的项目源码、构建脚本、接口定义、
   `COPYING`、`NOTICE.md` 和本矩阵。生成与校验流程见 `RELEASING.md`；发布者仍须把
@@ -46,8 +47,8 @@ Carlier、Christoph Gießelink 及其他贡献者开发，并以 GPL 第 2 版�
 | `Sources/Emu48LegacyCore/LegacyMemoryBus.c` | 主要为 `MOPS.C`，辅助参考 `FILES.C`、`DISPLAY.C` | 按上游 MMU、I/O、ROM bank、配置和 LCD 寄存器行为重写；ROM 导入、存储快照、事务恢复、probe 和 step ABI 为项目实现 | 编译进应用；混合文件，不能描述为单个上游文件的机械复制 |
 | `Sources/Emu48LegacyCore/LegacyTimerIO.c` | `TIMER.C`、`MOPS.C`，时序参考 `ENGINE.C` | 按上游 Timer/SRQ/WKE 和 I/O 副作用确定性重写；以 cycle delta 取代 Win32 timer/thread | 编译进应用；含项目快照与 probe 接口 |
 | `Sources/Emu48LegacyCore/LegacyRedeye.c`、`LegacyRedeye.h` | Christoph Gießelink 的 `REDEYE.C`，I/O 副作用另见 `MOPS.C` | 机械迁移 Redeye 起始模式、半比特解码、纠错掩码和错误字符；把静态局部状态改为显式可复位状态，并增加有界队列、cycle/纠错诊断和 drain C ABI | 编译进应用；保留上游作者、来源和 GPL-2.0-or-later 标识 |
-| `Sources/HP82240Core/HP82240Core.cpp` | Christoph Gießelink 的 HP82240B 1.18 `Data.cpp`、`Graph.cpp` | 机械迁移 `Write82240`、有限自检、字符/图形列、分隔列、换行和纸尽语义；改为无界面、分块纸带和稳定 C ABI，不含 MFC/GDI/线程/网络/文件 API | 当前作为独立 SwiftPM target 编译并由测试直接链接；后续接入应用；保留上游作者和 GPL-2.0-or-later 许可头 |
-| `Sources/HP82240Core/HP82240FontData.cpp` | Christoph Gießelink 的 HP82240B 1.14 `GraphFont.cpp` | 逐项机械复制 HP82240B Roman-8 与 ECMA-94 两张 224 字符、每字符 5 列字模；未复制 HP82240A/HP82143A 表 | 当前作为独立 SwiftPM target 编译并由测试直接链接；后续接入应用；保留上游版权和 GPL-2.0-or-later 许可头 |
+| `Sources/HP82240Core/HP82240Core.cpp` | Christoph Gießelink 的 HP82240B 1.18 `Data.cpp`、`Graph.cpp` | 机械迁移 `Write82240`、有限自检、字符/图形列、分隔列、换行和纸尽语义；改为无界面、分块纸带和稳定 C ABI，不含 MFC/GDI/线程/网络/文件 API | 通过 Mac50gHost 链接进应用。保留上游作者和 GPL-2.0-or-later 许可头 |
+| `Sources/HP82240Core/HP82240FontData.cpp` | Christoph Gießelink 的 HP82240B 1.14 `GraphFont.cpp` | 逐项机械复制 HP82240B Roman-8 与 ECMA-94 两张 224 字符、每字符 5 列字模；未复制 HP82240A/HP82143A 表 | 通过 Mac50gHost 链接进应用。保留上游版权和 GPL-2.0-or-later 许可头 |
 | `Sources/HP82240Core/HP82240Internal.hpp`、`include/HP82240Core.h` | 无单一上游头文件；数据结构和状态语义来自上述 HP82240B 文件 | 项目内部字模声明和公开 C ABI，提供所有权、电源、重置、走纸、清除、批量输入、原始流重放、状态及纸带列快照边界 | 项目接口；不复制 MFC 类或 Windows 公开接口 |
 | `Sources/Emu48LegacyCore/LegacyPlatformProbe.c` | `ENGINE.C`、`KEYBOARD.C`、`SOUND.C`，全局声明另见 `FILES.C`、`MOPS.C` | 项目宿主适配；键盘扫描、KDN 和部分音调入口沿用上游行为，事件队列、pthread 保护、状态快照和 drain ABI 为项目实现 | 编译进应用；按混合来源保守记录 |
 | `Sources/Emu48LegacyCore/Emu48LegacyCompat.h` | 主要参考 `EMU48.H` | 项目编译兼容层；替代 Win32 类型/PCH，汇总上游全局和函数声明 | 编译进应用；不是单一上游文件复制 |
@@ -66,7 +67,7 @@ Carlier、Christoph Gießelink 及其他贡献者开发，并以 GPL 第 2 版�
 | `Sources/Mac50gHost/Emu48KML.swift` | 参考上游 `KML.C`、`KML.H` 的 token、参数和解释语义，以 Swift 实现 KML 解析与运行时 | 编译进应用 | 按 Emu48 KML 子系统保守纳入 GPL 发布边界；已补来源和 SPDX 标识 |
 | `Sources/Mac50g/Emu48KMLSkinView.swift` | 按 Emu48 KML 的坐标、命中、缩放、按下态和输入语义进行 AppKit 重写；未发现逐字复制 | 编译进应用 | 与 KML 子系统一起记录，AppKit-only 平台实现 |
 | `Sources/HPEmuCore/HPEmuCore.c`、`HPEmuNibble.c`、`HPEmuSaturnField.c`、`include/HPEmuCore.h` | 早期按 Emu48 CPU、ROM/MMU、nibble 与字段行为实现的历史目标；`HPEmuSaturnField.c` 自身明确追溯 `OPCODES.C/H` | 不进入应用或 DMG，仅测试 target 编译 | 源码冻结；只可读取既有对照行为，后续删除或收敛为不重复实现的门面；已补冻结边界、来源和 SPDX 标识 |
-| `Sources/Mac50gHost/HP50gKey.swift` | 历史记录来自 Real Calcs 3.0；当前 50 个普通 row/mask 已逐项复核 Carl Reinke 的 GPL-2.0-or-later Calypso 2K KML，ON 使用独立 wake 路径 | 通过宿主模块编译进应用 | 已固化包、提交、KML/许可证哈希和集合差分，详见 `HP50G_KEY_MATRIX_PROVENANCE.md` |
+| `Sources/Mac50gHost/HP50gKey.swift` | 历史记录来自 Real Calcs 3.0；当前 50 个普通 row/mask 已逐项复核 Carl Reinke 的 GPL-2.0-or-later Calypso 2K KML，ON 使用独立 wake 路径 | 通过宿主模块编译进应用 | 署名和参考版本见 [NOTICE](../NOTICE.md#键盘)。`KeyboardShortcutsTests` 逐键核对矩阵和独立唤醒线 |
 | `Sources/Mac50gHost/HP48GXKey.swift`、`Sources/Mac50g/HP48GXKeyboardPanel.swift` | 用 Eric Rechlin 的 Real 48GX 核对布局、图例和矩阵，另以 x48 的 `buttons_gx` 核对 49 个接点 | 原生 AppKit 绘制、逻辑键和矩阵数据编译进应用 | 不复制上游界面、图片、皮肤及脚本。核对方法见下文 |
 | `docs/images/calypso2k-de-50g-skin.jpg` | 展示 Carl Reinke 的 Calypso 2K HP 50g 皮肤；本地 KML 声明 GPL 第 2 版或后续版本 | 不进入应用或 DMG；进入完整仓库源码归档时会包含 | 文档中保留来源和署名；发布前复核截图内固件输出、商标与美术再现边界 |
 | `docs/images/default_skin.jpg` | 项目自有 AppKit 外观截图，LCD 区域包含 ROM 运行输出 | 不进入应用或 DMG；进入完整仓库源码归档时会包含 | 不列为第三方组件；公开发布前仍复核固件输出和商标，必要时换用合成显示内容 |
@@ -86,6 +87,9 @@ Carlier、Christoph Gießelink 及其他贡献者开发，并以 GPL 第 2 版�
   Out 行，低半字节为 In 位序，独立 ON 为 `0x8000`。与原生矩阵逐键相符。
 
 ## 4. 本地只读上游参考目录
+
+HP 50g 的 `calypso2k.kml` SHA-256 为 `c54e11178d319c09b3030a0cdd4ff169850534ce626922231181113630ddf09f`。
+核对时比较普通键的 OutIn 行号和掩码，单独检查 ON 的 `(0, 32768)`。
 
 `emu48/e48sp67plus/` 是 Emu48 Plus 迁移基线，`emu48/e48sp68/` 是 Emu48
 1.68/Service Pack 68 差分参考；`emu48/hp4950emurom/` 保存用户本地提供的 ROM

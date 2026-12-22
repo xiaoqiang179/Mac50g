@@ -20,12 +20,22 @@ final class KeyboardShortcutsTests: XCTestCase {
                 guard let key else { continue }
                 XCTAssertEqual(key.matrixBinding?.row, UInt8(row), key.rawValue)
                 XCTAssertEqual(key.matrixBinding?.mask, UInt16(1) << column, key.rawValue)
+                // 直接对照独立键表，避免键名互换或输入转换出错仍通过坐标集合检查。
+                let targets = KeyboardMatrixKey.targets(for: key)
+                XCTAssertEqual(targets.count, 1, key.rawValue)
+                let target = try XCTUnwrap(targets.first)
+                XCTAssertFalse(target.isON, key.rawValue)
+                XCTAssertEqual(target.row, UInt8(row), key.rawValue)
+                XCTAssertEqual(target.mask, UInt16(1) << column, key.rawValue)
                 XCTAssertTrue(verified.insert(key).inserted)
             }
         }
         XCTAssertEqual(HP50gKey.allCases.count, 51)
         XCTAssertEqual(verified, Set(HP50gKey.allCases))
         XCTAssertNil(HP50gKey.on.matrixBinding)
+        let wake = KeyboardMatrixKey.targets(for: .on)
+        XCTAssertEqual(wake.count, 1)
+        XCTAssertTrue(try XCTUnwrap(wake.first).isON)
         for key in HP50gKey.allCases {
             let data = try JSONEncoder().encode(key)
             XCTAssertEqual(String(data: data, encoding: .utf8), "\"\(key.rawValue)\"")

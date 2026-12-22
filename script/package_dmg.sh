@@ -215,10 +215,6 @@ bash "$ROOT_DIR/script/install_app_icon.sh" "$APP_CONTENTS"
     "Set :CFBundleIdentifier $BUNDLE_IDENTIFIER" "$APP_CONTENTS/Info.plist"
 ditto "$ROOT_DIR/COPYING" "$APP_CONTENTS/Resources/Licenses/COPYING"
 ditto "$ROOT_DIR/NOTICE.md" "$APP_CONTENTS/Resources/Licenses/NOTICE.md"
-ditto "$ROOT_DIR/docs/THIRD_PARTY_SOURCE_MATRIX.md" \
-    "$APP_CONTENTS/Resources/Licenses/THIRD_PARTY_SOURCE_MATRIX.md"
-ditto "$ROOT_DIR/docs/HP50G_KEY_MATRIX_PROVENANCE.md" \
-    "$APP_CONTENTS/Resources/Licenses/HP50G_KEY_MATRIX_PROVENANCE.md"
 printf '%s\n' \
     "Mac50g 完整对应源码身份" \
     "版本：$VERSION" \
@@ -286,10 +282,10 @@ bash "$ROOT_DIR/script/install_app_icon.sh" "$MOUNT_POINT/$APP_NAME.app/Contents
 python3 "$ROOT_DIR/script/verify_package.py" "$MOUNT_POINT/$APP_NAME.app"
 LICENSE_DIR="$MOUNT_POINT/$APP_NAME.app/Contents/Resources/Licenses"
 [[ -f "$LICENSE_DIR/SOURCE_MANIFEST.txt" ]] || fail "应用缺少源码身份清单"
-[[ -f "$LICENSE_DIR/THIRD_PARTY_SOURCE_MATRIX.md" ]] || \
-    fail "应用缺少第三方来源矩阵"
-[[ -f "$LICENSE_DIR/HP50G_KEY_MATRIX_PROVENANCE.md" ]] || \
-    fail "应用缺少 HP50g 键位来源记录"
+# 随应用分发的许可和署名必须与本次构建一致，逐文件审计资料随源码保存。
+for notice in COPYING NOTICE.md; do
+    cmp -s "$ROOT_DIR/$notice" "$LICENSE_DIR/$notice" || fail "应用缺少同版本的 $notice"
+done
 /usr/bin/grep -Fqx "Git 提交：$SOURCE_COMMIT" \
     "$LICENSE_DIR/SOURCE_MANIFEST.txt" || fail "应用源码提交身份错误"
 /usr/bin/grep -Fqx "SHA-256：$SOURCE_ARCHIVE_SHA256" \
