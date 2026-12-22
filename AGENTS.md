@@ -6,6 +6,9 @@
 2. `docs/PROJECT_PLAN.md`
 3. `docs/DEVELOPMENT_LOG.md` 的最新记录
 
+其余文档按 `docs/README.md` 的分类选读。日常阅读和检索默认跳过 `docs/archive/`，
+仅在追溯历史决策或验证证据时按需查阅。归档中的计划和待办不作为当前任务依据。
+
 以下规则为强制要求：
 
 - macOS 界面只能使用 AppKit，禁止引入 SwiftUI。
