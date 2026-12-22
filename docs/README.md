@@ -4,6 +4,10 @@
 [开发日志](DEVELOPMENT_LOG.md)末尾的最新记录。查进度可直接定位到[当前工作](PROJECT_PLAN.md#9-当前工作)。
 其余文档按任务选读。
 
+## 计算器助手
+
+迭代只维护一份[计算器 Agent 架构](AI_AGENT_ARCHITECTURE.md)，其中包含当前评审位置、运行步骤、迁移批次和验收条件。
+
 ## 模拟器与应用
 
 | 要查的内容 | 文档 |
@@ -14,15 +18,6 @@
 | 用户存档、快照与 Flash 还原 | [计算器存档格式](CALCULATOR_DOCUMENT_FORMAT.md) |
 | 键盘设置、冲突与输入回放 | [快捷键使用说明](KEYBOARD_SHORTCUTS.md) |
 | 比对内核执行结果 | [差分轨迹格式](CORE_DIFFERENTIAL_TRACE.md) |
-
-## 计算器助手
-
-| 要查的内容 | 文档 |
-| --- | --- |
-| 当前评审位置与实施批次 | [知识库评审进度](AI_AGENT_KNOWLEDGE_BASE_PLAN.md#从这里继续评审) · [升级清单](AI_AGENT_ROADMAP.md) |
-| 设计决策、现有调用链、授权和核验 | [架构导读](AI_AGENT_ARCHITECTURE.md) |
-| 使用、建库与接入 | [助手说明](../tools/ai-assistant/README.md) · [网页服务](../tools/packages/mac50g-agent/README.md) · [MCP 桥接](../tools/packages/mac50g-mcp/README.md) |
-| 复现与证据范围 | [评测入口](../tools/evals/README.md) · [实测记录](AI_AGENT_EVALUATION.md) · [演示](AI_AGENT_DEMOS.md) |
 
 ## 技术参考与发布
 

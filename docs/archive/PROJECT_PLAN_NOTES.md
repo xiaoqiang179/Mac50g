@@ -163,18 +163,18 @@ HP50g 银行化 ROM 取指和单指令执行边界已经完成。接下来按以
      单元测试。下一项为 5B.2 `HPHP49-` 对象头与 packed byte/nibble 导入导出。
  29. **进行中：** AI/MCP 附带 POC。已有宿主控制接口、`mac50g-mcp`、`mac50g-agent`、
      手册检索、结构化读屏与栈读回、RPN 和数值录入。首版设计见
-     [AI/MCP 控制计划](AI_MCP_AGENT_PLAN.md)。[升级清单](../AI_AGENT_ROADMAP.md)记录各项实施范围。
+     [AI/MCP 控制计划](AI_MCP_AGENT_PLAN.md)。[升级清单](AI_AGENT_ROADMAP.md)记录各项实施范围。
      已接入会话授权、稳定读回、分层计划、执行核验和只读复盘。已确认的矩阵可在同一会话中断后续算。
-     [分层规划与按需重规划](../AI_AGENT_ARCHITECTURE.md#顶层架构决策)方向已定，通用能力未验收。
+     [分层规划与按需重规划](AI_AGENT_ARCHITECTURE_LEGACY.md#顶层架构决策)方向已定，通用能力未验收。
      从第 1 步请求接收与会话上下文开始统一入口和任务记录，
-     在禁用设备时完成[模型自主规划验收](../AI_AGENT_ROADMAP.md#全局验收)，再统一执行、取证和恢复。
+     在禁用设备时完成[模型自主规划验收](AI_AGENT_ROADMAP.md#全局验收)，再统一执行、取证和恢复。
      [可运行评测](../../tools/evals/README.md)覆盖 100 道 ROM 参考路径和 34 个离线样本。
-     [Flash 实测](../AI_AGENT_EVALUATION.md)另列四题配对和矩阵七配置。当前集中验证计算器任务，
+     [Flash 实测](AI_AGENT_EVALUATION.md)另列四题配对和矩阵七配置。当前集中验证计算器任务，
      长任务和跨模型收益仍待评估。RPN 乘法首课仅保留隔离回归。
-     [手册检索对照](../AI_AGENT_EVALUATION.md#手册页面检索对照)已完成 50g 两册 48 题的纯向量测试。
-     [当前评审位置](../AI_AGENT_KNOWLEDGE_BASE_PLAN.md#从这里继续评审)为第 3 步的手册分块。
+     [手册检索对照](AI_AGENT_EVALUATION.md#手册页面检索对照)已完成 50g 两册 48 题的纯向量测试。
+     [当前评审位置](AI_AGENT_KNOWLEDGE_BASE_PLAN.md#从这里继续评审)为第 3 步的手册分块。
      已归档原分块的 2B 正文与整页向量，另完成两册手册的语义分块试验。先复核模式分支和跨页边界，
-     再按[知识库重构计划](../AI_AGENT_KNOWLEDGE_BASE_PLAN.md#实施顺序与退出条件)用同一 2B 模型验证新索引、
+     再按[知识库重构计划](AI_AGENT_KNOWLEDGE_BASE_PLAN.md#实施顺序与退出条件)用同一 2B 模型验证新索引、
      按目标召回和低内存回退。尚未切换运行时。
  30. **多机型扩展进行中。** 50g 和 [48GX](../MODEL_EXPANSION_PLAN.md#第一个里程碑)
      在同一扇窗口[打开计算器存档](../MODEL_EXPANSION_PLAN.md#计算器存档)。已接入原生面板、

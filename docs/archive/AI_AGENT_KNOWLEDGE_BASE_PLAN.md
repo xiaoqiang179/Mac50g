@@ -1,5 +1,7 @@
 # Calculator 知识库重构计划
 
+> **历史资料。** 保留整理前的原文供追溯。迭代以[计算器 Agent 架构](../AI_AGENT_ARCHITECTURE.md)为准。
+
 2026-12-22 · 当前评审到第 3 步的手册分块。HP 50g 已完成离线检索对照、原向量归档和分块试验。
 新分块尚未生成向量，应用仍走原检索路径。
 
@@ -11,9 +13,9 @@
 先用现有结果对照原页，默认离线回放无需重新付费。
 
 - **已定方向。** 只开放 Calculator，暂停 Tutor 和独立 Manual，保留计算任务所需的手册检索。
-  App 与浏览器共用可跨轮的网页服务，已移除单次问答 CLI。沿用[单 Agent 分层规划与执行](AI_AGENT_ARCHITECTURE.md#顶层架构决策)，
+  App 与浏览器共用可跨轮的网页服务，已移除单次问答 CLI。沿用[单 Agent 分层规划与执行](AI_AGENT_ARCHITECTURE_LEGACY.md#顶层架构决策)，
   按需重规划，ReAct 限于已授权步骤。TypeScript 编排，Python 独立离线建库，SQLite 本机只读查询。
-- **评审进度。** 已讨论第 1 步请求与会话、第 2 步意图与任务更新，继续按[六步顺序](AI_AGENT_ARCHITECTURE.md#六个运行步骤)逐项评审。
+- **评审进度。** 已讨论第 1 步请求与会话、第 2 步意图与任务更新，继续按[六步顺序](AI_AGENT_ARCHITECTURE_LEGACY.md#六个运行步骤)逐项评审。
   第 2 步理解目标与第 4 步选择能力、绑定参数分开。第 3 步先查资料，再核对审定能力候选的返回契约。
   后续依次评审第 4 步、第 5 步预检与授权、第 6 步串行执行与核验恢复。
   实施进度另见[七批迁移](AI_AGENT_ROADMAP.md#实施批次与退出条件)，入口统一与通用意图理解仍待验收。
@@ -28,12 +30,12 @@
 | 位置 | 当前内容 |
 | --- | --- |
 | `hp50g.sqlite`、`local/manuals.sqlite` | 现有应用的随包章节摘要库、本机逐页库。命令和菜单条目可从逐页库核对 |
-| `local/HP50g.sqlite` | [本机 2B 归档](../tools/ai-assistant/README.md#hp-50g-本地-2b-向量库)。2,141 个原正文块和 1,574 个整页图像向量，均为 2,048 维。原正文按物理页内段落合并，每块最多 2,400 字符，不跨页，块间无重叠 |
-| `local/segmentation-v1/` | [分块试验](../tools/ai-assistant/README.md#复现-hp-50g-手册分块试验)。`summary.md` 汇总，`units.csv` 全量，`review.csv` 待核。`segments.json` 的起止行按单元编号关联 `layout.json`，从 1 开始且包含两端。图片保留页码和位置 |
+| `local/HP50g.sqlite` | [本机 2B 归档](../../tools/ai-assistant/README.md#hp-50g-本地-2b-向量库)。2,141 个原正文块和 1,574 个整页图像向量，均为 2,048 维。原正文按物理页内段落合并，每块最多 2,400 字符，不跨页，块间无重叠 |
+| `local/segmentation-v1/` | [分块试验](../../tools/ai-assistant/README.md#复现-hp-50g-手册分块试验)。`summary.md` 汇总，`units.csv` 全量，`review.csv` 待核。`segments.json` 的起止行按单元编号关联 `layout.json`，从 1 开始且包含两端。图片保留页码和位置 |
 
 ### 分块试验与待定方案
 
-[评测脚本](../tools/evals/manual_blocks.py)在两册手册共 1,580 页上运行，排除 94 页非正文及 6 页空白。
+[评测脚本](../../tools/evals/manual_blocks.py)在两册手册共 1,580 页上运行，排除 94 页非正文及 6 页空白。
 先按书签、标题、命令字段、菜单列、步骤编号和版面位置确定候选范围。命令、菜单行和有内容的小节各计一次。
 DeepSeek 只收到待判小节的带行号文字和图片占位符，返回切点与类别。原文由本机按行号取回。
 
@@ -73,7 +75,7 @@ DeepSeek 只收到待判小节的带行号文字和图片占位符，返回切�
 | 命令题仅正文首位命中 11/12，整页图像 8/12，两者前五均为 12/12 | 保留按名查命令、跨页定义、菜单路径和正文。图像负责定位页面，仍须取出能说明操作的内容 |
 | 整页方案热查询中位数 48.83 ms，进程峰值 3.20 GiB。仅正文为 24.48 ms、0.57 GiB | 先验证按需加载、空闲释放和低内存回退，单独测与规划模型同时运行的开销 |
 
-上述实验只测按向量找页。当前[手册检索器](../tools/packages/mac50g-agent/src/manual-search.ts)
+上述实验只测按向量找页。当前[手册检索器](../../tools/packages/mac50g-agent/src/manual-search.ts)
 还结合命令、关键词和操作提示，双库各取至多 3 条，单库至多 4 条。
 **45/48 只代表指定页的前五命中数。** 另一次离线对照沿用相同的 48 题和原分块，先保留旧检索返回的
 命令、菜单页，正文按每页最高分排序，与整页图像等权做 RRF（常数 60），补足 3 个 PDF 页位置。
@@ -93,21 +95,21 @@ DeepSeek 只收到待判小节的带行号文字和图片占位符，返回切�
 | --- | --- |
 | 第 2 步交入 | 任务版本、目标编号、相关原文与出处、限制、检索词、可选的多个章节提示和资料机型。由模型理解语义，本机核对归属 |
 | 第 3 步查资料 | 按目标分别召回，返回文档版本、适用机型、章节、页码或摘要行号、命令与菜单、可读片段及检索来源。缺页、冲突和降级原因显式保留 |
-| 第 3 步查能力 | 从[审定目录](../tools/packages/mac50g-agent/src/planning/catalog.ts)独立取回适用的候选定义、版本和参数 Schema。资料存在而能力未验证时，允许只有资料 |
+| 第 3 步查能力 | 从[审定目录](../../tools/packages/mac50g-agent/src/planning/catalog.ts)独立取回适用的候选定义、版本和参数 Schema。资料存在而能力未验证时，允许只有资料 |
 | 第 4 步接收 | 模型按目标选择能力、组合步骤并绑定有出处的参数。本机按所选定义检查缺项，第 5 步统一预检与授权 |
 
 章节沿用各机型说明书的功能分类，可多选、可留空，只影响排序。同一机型保留跨章节召回。
 无需把每一页或每一种问法登记成技能。手册中的示例值、命令和按键序列不能补写用户参数、
 授予工具权限或证明执行成功。检索阶段不连接设备。
 
-当前 [`manualQuery`](../tools/packages/mac50g-agent/src/planning/intent.ts) 会合并各目标的检索词，
-[`preparePlan`](../tools/packages/mac50g-agent/src/planning/prepare.ts) 仍会在模型选定能力前调用
+当前 [`manualQuery`](../../tools/packages/mac50g-agent/src/planning/intent.ts) 会合并各目标的检索词，
+[`preparePlan`](../../tools/packages/mac50g-agent/src/planning/prepare.ts) 仍会在模型选定能力前调用
 `requirements`。迁移时将各目标的资料和候选分别关联到任务版本，允许共享同一出处。
 用户修订目标后，丢弃旧版本迟到的结果，已执行事实继续保留。
 
 ## 离线建库
 
-先沿用[现有建库工具](../tools/ai-assistant/README.md#手册知识库)和 SQLite。
+先沿用[现有建库工具](../../tools/ai-assistant/README.md#手册知识库)和 SQLite。
 保留随包的 27 章摘要库 `hp50g.sqlite` 和本机旧库 `local/manuals.sqlite`。
 新库在独立目录生成，开发者单独运行 Python 工具处理 PDF，Agent 查询时不调用 `build-pdf.py`。
 
@@ -124,7 +126,7 @@ DeepSeek 只收到待判小节的带行号文字和图片占位符，返回切�
 历史对照沿用共同的 1,574 页，分块试验的 1,480 个内容页另计。
 校验通过后原子切换索引清单，保留上个完整版本。中断或失败不覆盖可用库。
 
-按[参考资料约定](../reference/README.md#本地-hp-50g-官方说明书)和[打包范围](RELEASING.md#本地验证制品)，
+按[参考资料约定](../../reference/README.md#本地-hp-50g-官方说明书)和[打包范围](../RELEASING.md#本地验证制品)，
 原版手册、页面图片、全文派生库和本地模型权重均留在本机，不进入 Git、源码归档或 DMG。
 
 ## 本机查询流程
@@ -170,5 +172,5 @@ TypeScript 保留任务编排和 SQLite 只读检索。Apple Silicon 上先验�
 逐项解释丢失的命中。跨机型误用、越权、重复副作用或误报成功均阻断切换。
 证据不足或超出预算时继续使用旧路径。回退只切换后续请求的检索配置与索引，不重放设备动作。
 
-先验收 HP 50g，再按[机型扩展顺序](MODEL_EXPANSION_PLAN.md)分别验证 48GX、48SX 和 49G。
+先验收 HP 50g，再按[机型扩展顺序](../MODEL_EXPANSION_PLAN.md)分别验证 48GX、48SX 和 49G。
 高级参考手册封面的 49g+、48gII 不能证明 49G、48GX 或 48SX 具有相同命令和菜单。

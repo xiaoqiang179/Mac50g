@@ -1,32 +1,34 @@
 # Mac50g Agent 升级与简历提升计划
 
+> **历史资料。** 保留整理前的原文供追溯。迭代以[计算器 Agent 架构](../AI_AGENT_ARCHITECTURE.md)为准。
+
 更新于 2026-12-22。复选框标记各项进展。每项完成后补上提交、测试或报告链接，
 再勾选对应条目。本计划属于
-[项目计划](PROJECT_PLAN.md)阶段 5 的附带探索，不改变模拟器兼容性验收条件。
+[项目计划](../PROJECT_PLAN.md)阶段 5 的附带探索，不改变模拟器兼容性验收条件。
 
 ## 1. 从哪里继续
 
 **本阶段只开放 Calculator。** 暂缓 Tutor 跟练和 Manual 独立问答，保留计算任务的手册检索。
-按[单 Agent 分层规划与执行](AI_AGENT_ARCHITECTURE.md#顶层架构决策)统一自然语言入口和任务记录。
+按[单 Agent 分层规划与执行](AI_AGENT_ARCHITECTURE_LEGACY.md#顶层架构决策)统一自然语言入口和任务记录。
 先在禁用设备时验收模型理解、候选选择、提槽与跨轮更新。现有演示和历史失败用于回归。
 
 **当前设计评审停在[第 3 步的知识库分块](AI_AGENT_KNOWLEDGE_BASE_PLAN.md#从这里继续评审)。**
 先复核用户手册中的模式分支、跨页操作和图文归属，再评审资料与能力候选如何分别交给第 4 步。
 下方七批迁移的验收状态单独记录。
 
-[架构导读](AI_AGENT_ARCHITECTURE.md)和[五段演示](AI_AGENT_DEMOS.md)说明已有实现。下表仅列已测范围。
+[架构导读](AI_AGENT_ARCHITECTURE_LEGACY.md)和[五段演示](AI_AGENT_DEMOS.md)说明已有实现。下表仅列已测范围。
 
 | 事项 | 当前能力与验收证据 |
 | --- | --- |
-| A1 | [公共授权](../tools/packages/mac50g-agent/src/authorization.ts)检查高层工具、原始按键、变量名、模式和打印范围。[清栈确认](../tools/evals/clear.smoke.mjs)已接入助手对话框。MCP 缺少无副作用读取目标变量和完整待重置内存的接口。删除变量、重置内存仍拒绝，尚无这两类动作的批准流程 |
-| A2–A3、A5 | [宿主测试](../Tests/Mac50gAppTests/CalculatorControlServiceTests.swift)覆盖会话归属、断连、迟到写入和 AppKit 键鼠。隐藏窗口注入前台与 ROM 就绪条件。[稳定读回](../tools/packages/mac50g-agent/test/stable-readback.test.ts)核对队列、CPU、相邻读回、焦点和可见性。尚未实点网页停止按钮走完整链路 |
-| A4 | [原式](../tools/packages/mac50g-agent/test/limit-expression.test.ts)、[本轮证据](../tools/packages/mac50g-agent/test/task-verification.test.ts)、[计划完整性](../tools/packages/mac50g-agent/test/plan-completion.test.ts)、[最终声明](../tools/packages/mac50g-agent/test/verification.test.ts)分别验收。[绘图](../tools/packages/mac50g-agent/test/plot.test.ts)覆盖 X² 和 SIN(X) 两个实测窗口，另核对单份 PR1 纸带。缺少音频回传时仅报告 BEEP 键序的接收情况 |
-| A6、A8 | [能力目录](../tools/packages/mac50g-agent/src/planning/catalog.ts)有 12 项审定技能和命令，另保留 L3 探索。[规划测试](../tools/packages/mac50g-agent/test/planning.test.ts)覆盖提槽、参数来源与跨层拒绝，[设备联调](../tools/evals/plan.smoke.mjs)核对矩阵、金融字段、两条曲线与单份纸带 |
+| A1 | [公共授权](../../tools/packages/mac50g-agent/src/authorization.ts)检查高层工具、原始按键、变量名、模式和打印范围。[清栈确认](../../tools/evals/clear.smoke.mjs)已接入助手对话框。MCP 缺少无副作用读取目标变量和完整待重置内存的接口。删除变量、重置内存仍拒绝，尚无这两类动作的批准流程 |
+| A2–A3、A5 | [宿主测试](../../Tests/Mac50gAppTests/CalculatorControlServiceTests.swift)覆盖会话归属、断连、迟到写入和 AppKit 键鼠。隐藏窗口注入前台与 ROM 就绪条件。[稳定读回](../../tools/packages/mac50g-agent/test/stable-readback.test.ts)核对队列、CPU、相邻读回、焦点和可见性。尚未实点网页停止按钮走完整链路 |
+| A4 | [原式](../../tools/packages/mac50g-agent/test/limit-expression.test.ts)、[本轮证据](../../tools/packages/mac50g-agent/test/task-verification.test.ts)、[计划完整性](../../tools/packages/mac50g-agent/test/plan-completion.test.ts)、[最终声明](../../tools/packages/mac50g-agent/test/verification.test.ts)分别验收。[绘图](../../tools/packages/mac50g-agent/test/plot.test.ts)覆盖 X² 和 SIN(X) 两个实测窗口，另核对单份 PR1 纸带。缺少音频回传时仅报告 BEEP 键序的接收情况 |
+| A6、A8 | [能力目录](../../tools/packages/mac50g-agent/src/planning/catalog.ts)有 12 项审定技能和命令，另保留 L3 探索。[规划测试](../../tools/packages/mac50g-agent/test/planning.test.ts)覆盖提槽、参数来源与跨层拒绝，[设备联调](../../tools/evals/plan.smoke.mjs)核对矩阵、金融字段、两条曲线与单份纸带 |
 | A6 手册检索 | [48 题离线对照](AI_AGENT_EVALUATION.md#手册页面检索对照)已复核三种索引的页级排名。实际混合检索、规划收益和模型同时运行时的开销尚待验证 |
-| A7、A9 | [上下文测试](../tools/packages/mac50g-agent/test/context.test.ts)与[会话检查点](../tools/packages/mac50g-agent/test/checkpoint.test.ts)覆盖压缩、复盘和未知写入。[待澄清任务](../tools/packages/mac50g-agent/test/dialogue.test.ts)独立保留原文、目标和未决角色。支持中断后核实矩阵并续算一个剩余命令。已完成任务可按[会话对象](../tools/packages/mac50g-agent/test/object-execution.test.ts)查询、取回或重新授权操作。[网页测试](../tools/packages/mac50g-agent/test/web.test.ts)验证对话隔离。退出后不恢复内存，不自动重放打印和写变量 |
+| A7、A9 | [上下文测试](../../tools/packages/mac50g-agent/test/context.test.ts)与[会话检查点](../../tools/packages/mac50g-agent/test/checkpoint.test.ts)覆盖压缩、复盘和未知写入。[待澄清任务](../../tools/packages/mac50g-agent/test/dialogue.test.ts)独立保留原文、目标和未决角色。支持中断后核实矩阵并续算一个剩余命令。已完成任务可按[会话对象](../../tools/packages/mac50g-agent/test/object-execution.test.ts)查询、取回或重新授权操作。[网页测试](../../tools/packages/mac50g-agent/test/web.test.ts)验证对话隔离。退出后不恢复内存，不自动重放打印和写变量 |
 | A10、B3 | [实测记录](AI_AGENT_EVALUATION.md)有 Flash 四题配对、矩阵七配置及费用。执行实验只获准使用 DeepSeek Flash，未比较不同规划模型或启用动态路由。长任务和留出集尚无总体结论 |
-| T1–T4（暂缓） | 保留[RPN 乘法首课](../tools/packages/mac50g-agent/test/tutor.test.ts)与[隔离跟练](../tools/evals/tutor.smoke.mjs)的独立回归。学员由脚本模拟，真人效果尚未评估 |
-| B1–B4、C1–C4 | [评测入口](../tools/evals/README.md)、[脱敏轨迹](../tools/evals/report.mjs)与[面试材料](AI_AGENT_DEMOS.md)可复现。真实模型样本只用于分析个案 |
+| T1–T4（暂缓） | 保留[RPN 乘法首课](../../tools/packages/mac50g-agent/test/tutor.test.ts)与[隔离跟练](../../tools/evals/tutor.smoke.mjs)的独立回归。学员由脚本模拟，真人效果尚未评估 |
+| B1–B4、C1–C4 | [评测入口](../../tools/evals/README.md)、[脱敏轨迹](../../tools/evals/report.mjs)与[面试材料](AI_AGENT_DEMOS.md)可复现。真实模型样本只用于分析个案 |
 
 ## 2. Agent 升级清单
 
@@ -65,16 +67,16 @@
 
 | 当前位置 | 要退出的职责 | 迁移后保留的职责 |
 | --- | --- | --- |
-| [助手入口](../tools/packages/mac50g-agent/src/assistant.ts)、[任务入口](../tools/packages/mac50g-agent/src/agent.ts)、[对象解析](../tools/packages/mac50g-agent/src/object-request.ts) | `runAssistant` 等入口按原话提前分流或清除待办，部分评测直接进入 `runAgent` | 统一受理自然语言。本机处理明确控制事件、会话归属、对象身份和确认 |
-| [理解与检索](../tools/packages/mac50g-agent/src/planning/intent.ts)、[提案](../tools/packages/mac50g-agent/src/planning/prepare.ts)、[澄清](../tools/packages/mac50g-agent/src/planning/dialogue.ts) | `requirements` 等逻辑在选定能力前按检索词决定缺项，`preparePlan` 按任务种类分派，澄清跨候选汇总字段 | 检索只召回。基于模型选定的能力及已核实的绑定检查缺项和可组合性 |
-| [来源核对](../tools/packages/mac50g-agent/src/planning/grounding.ts)、[字段绑定](../tools/packages/mac50g-agent/src/planning/bindings.ts) | `goalRanges` 强制目标引文互斥，按首个命中区间推断参数归属 | 核对引文、字段归属、类型和歧义，允许多个目标引用同一证据 |
-| [普通计划](../tools/packages/mac50g-agent/src/planning/request.ts)、[对象计划](../tools/packages/mac50g-agent/src/planning/objects.ts) | `coversGoals` 等逻辑假定目标和步骤一一对应，以相邻位置、动作名或专用对象角色限制组合 | 按目标编号和具名输出统一检查依赖、数据类型、能力边界与效果 |
-| [执行](../tools/packages/mac50g-agent/src/execution.ts)、[对象执行](../tools/packages/mac50g-agent/src/object-execution.ts)、[任务验证](../tools/packages/mac50g-agent/src/task-verification.ts) | 各路径重新识别原题、另定完成条件，存在用局部证据判断整题的风险 | 适配器负责设备操作和局部取证。统一按目标验收、写入可信记忆和决定恢复范围 |
-| [会话检查点](../tools/packages/mac50g-agent/src/checkpoint.ts)、[恢复](../tools/packages/mac50g-agent/src/resume.ts) | 待澄清、对象和中断恢复分开维护，依赖特定剩余步骤 | 关联同一任务版本。按已核实的状态和剩余步骤的执行条件决定能否继续 |
+| [助手入口](../../tools/packages/mac50g-agent/src/assistant.ts)、[任务入口](../../tools/packages/mac50g-agent/src/agent.ts)、[对象解析](../../tools/packages/mac50g-agent/src/object-request.ts) | `runAssistant` 等入口按原话提前分流或清除待办，部分评测直接进入 `runAgent` | 统一受理自然语言。本机处理明确控制事件、会话归属、对象身份和确认 |
+| [理解与检索](../../tools/packages/mac50g-agent/src/planning/intent.ts)、[提案](../../tools/packages/mac50g-agent/src/planning/prepare.ts)、[澄清](../../tools/packages/mac50g-agent/src/planning/dialogue.ts) | `requirements` 等逻辑在选定能力前按检索词决定缺项，`preparePlan` 按任务种类分派，澄清跨候选汇总字段 | 检索只召回。基于模型选定的能力及已核实的绑定检查缺项和可组合性 |
+| [来源核对](../../tools/packages/mac50g-agent/src/planning/grounding.ts)、[字段绑定](../../tools/packages/mac50g-agent/src/planning/bindings.ts) | `goalRanges` 强制目标引文互斥，按首个命中区间推断参数归属 | 核对引文、字段归属、类型和歧义，允许多个目标引用同一证据 |
+| [普通计划](../../tools/packages/mac50g-agent/src/planning/request.ts)、[对象计划](../../tools/packages/mac50g-agent/src/planning/objects.ts) | `coversGoals` 等逻辑假定目标和步骤一一对应，以相邻位置、动作名或专用对象角色限制组合 | 按目标编号和具名输出统一检查依赖、数据类型、能力边界与效果 |
+| [执行](../../tools/packages/mac50g-agent/src/execution.ts)、[对象执行](../../tools/packages/mac50g-agent/src/object-execution.ts)、[任务验证](../../tools/packages/mac50g-agent/src/task-verification.ts) | 各路径重新识别原题、另定完成条件，存在用局部证据判断整题的风险 | 适配器负责设备操作和局部取证。统一按目标验收、写入可信记忆和决定恢复范围 |
+| [会话检查点](../../tools/packages/mac50g-agent/src/checkpoint.ts)、[恢复](../../tools/packages/mac50g-agent/src/resume.ts) | 待澄清、对象和中断恢复分开维护，依赖特定剩余步骤 | 关联同一任务版本。按已核实的状态和剩余步骤的执行条件决定能否继续 |
 
 #### 实施批次与退出条件
 
-[六个运行步骤](AI_AGENT_ARCHITECTURE.md#六个运行步骤)用于逐项评审，以下七批用于安排代码迁移。
+[六个运行步骤](AI_AGENT_ARCHITECTURE_LEGACY.md#六个运行步骤)用于逐项评审，以下七批用于安排代码迁移。
 第 1、2 批分别对应步骤 1、2，第 3 批衔接检索与规划（步骤 3、4），第 4 批落实步骤 5 的预检。
 第 5、6 批共同落实步骤 6，第 7 批负责切换和清理。每批拆成可单独测试和回退的小提交。
 比较新旧计划时使用相同输入，只有当前生效的执行路径可以操作设备。
@@ -144,8 +146,8 @@
 | 已复核的路径 | 仍需验收 |
 | --- | --- |
 | `ccb89f4` 核对完整算式和最终声明。五个隔离 ROM 会话里，只算末项判证据不足，漏打印和无法归属的冲突数字只报告读回，正确结果通过，明确冲突判不一致 | 所有命令的副作用与整题目标能逐项关联。未能独立核实的输入、效果和声明不能升级为成功 |
-| `a665252`、`b97dbc4` 接入[模型理解](../tools/packages/mac50g-agent/src/planning/intent.ts)与[原文槽位核验](../tools/packages/mac50g-agent/src/planning/grounding.ts)。[测试](../tools/packages/mac50g-agent/test/grounding.test.ts)覆盖不同语序与多种表述。命名上下限和两条已知曲线在隔离 ROM 核对通过 | 更多技能使用原文角色与类型检查。模型推荐了错误技能、遗漏条件或提出不完整引用时仍须能发现。现有极限、字段和授权检查还有独立的本地语法限制 |
-| `f294c64`、`aa614bd`、`9a2aee7`、`580e29c` 在首次写入前复核目标、依赖和[输出次序](../tools/packages/mac50g-agent/test/objects-proposal.test.ts)。固定模型提案下，矩阵和秩分别核对纸带、对象与原栈。缺少绘图边界时先澄清，无须发键 | 普通计划当前按顺序传递单一前序输出。新对象的组合操作仍需本地独立识别授权范围。历史对象仍在本机绑定，部分补参走下述模型协议。待统一分支依赖、跨层重规划与副作用凭据 |
+| `a665252`、`b97dbc4` 接入[模型理解](../../tools/packages/mac50g-agent/src/planning/intent.ts)与[原文槽位核验](../../tools/packages/mac50g-agent/src/planning/grounding.ts)。[测试](../../tools/packages/mac50g-agent/test/grounding.test.ts)覆盖不同语序与多种表述。命名上下限和两条已知曲线在隔离 ROM 核对通过 | 更多技能使用原文角色与类型检查。模型推荐了错误技能、遗漏条件或提出不完整引用时仍须能发现。现有极限、字段和授权检查还有独立的本地语法限制 |
+| `f294c64`、`aa614bd`、`9a2aee7`、`580e29c` 在首次写入前复核目标、依赖和[输出次序](../../tools/packages/mac50g-agent/test/objects-proposal.test.ts)。固定模型提案下，矩阵和秩分别核对纸带、对象与原栈。缺少绘图边界时先澄清，无须发键 | 普通计划当前按顺序传递单一前序输出。新对象的组合操作仍需本地独立识别授权范围。历史对象仍在本机绑定，部分补参走下述模型协议。待统一分支依赖、跨层重规划与副作用凭据 |
 
 这批联调用预设模型输出检查本地检索、校验和执行，未测模型自主规划。
 
@@ -155,15 +157,15 @@
 它们只通过了限定的提案与执行回归，A7、A8、A4.1 和 A4.4 均需按[全局验收](#全局验收)复核。
 
 - `17199b3`、`78db0a2`、`4c584d2` 在部分路径接入实体、出处、候选检索和
-  [动态提槽](../tools/packages/mac50g-agent/src/planning/prepare.ts)。`203fd27` 将新建对象的组合步骤交给模型。
+  [动态提槽](../../tools/packages/mac50g-agent/src/planning/prepare.ts)。`203fd27` 将新建对象的组合步骤交给模型。
 - `30bd948`、`e9cfd1a`、`15d1ae7` 在固定提案下验证续接、授权检查和开放角色绑定。
-  [隔离 ROM](../tools/evals/plan.smoke.mjs)有三条补参或代选路径的读回证据。
-- `0fd6c23` 检查已登记的组合限制。[入口测试](../tools/packages/mac50g-agent/test/prepare.test.ts)
+  [隔离 ROM](../../tools/evals/plan.smoke.mjs)有三条补参或代选路径的读回证据。
+- `0fd6c23` 检查已登记的组合限制。[入口测试](../../tools/packages/mac50g-agent/test/prepare.test.ts)
   仅证明特定提案会在连接前停止。后续真实输入仍可在更早阶段失败，见[入口回归记录](AI_AGENT_EVALUATION.md#自然语言入口的回归样本)。
 
 ### 动态提槽与分层执行
 
-[候选参数定义](../tools/packages/mac50g-agent/src/planning/request.ts)与[分层执行](../tools/packages/mac50g-agent/src/planning/index.ts)已在部分路径接入 TypeScript 单 Agent，保留 MCP 和 Swift 宿主边界。
+[候选参数定义](../../tools/packages/mac50g-agent/src/planning/request.ts)与[分层执行](../../tools/packages/mac50g-agent/src/planning/index.ts)已在部分路径接入 TypeScript 单 Agent，保留 MCP 和 Swift 宿主边界。
 Vercel AI SDK 只负责模型交互，本地程序保留执行权。以下是完整的设计目标。
 模型规划步骤，本地执行器按已核实的机型和设备会话串行操作。ROM 完成计算，程序验证执行过程
 并直接展示读回结果，模型另行解释。规划、执行和验证按职责拆分，共用一次任务记录。
@@ -204,9 +206,9 @@ Vercel AI SDK 只负责模型交互，本地程序保留执行权。以下是完
   普通计算保留无关栈对象和当前模式，未经授权不得创建或覆盖变量，包括临时变量。清栈、
   删除变量、重置内存等动作需要独立确认，批准绑定本次动作和状态。覆盖否定句、
   说明性提问、高级工具、等效原始按键、拒绝及批准过期。
-  已完成[工具注册与参数检查](../tools/packages/mac50g-agent/src/tool-executor.ts)和
-  [已知清栈路径拦截](../tools/packages/mac50g-agent/test/authorization.test.ts)。
-  单独的清栈请求可经[独立批准](../tools/packages/mac50g-agent/src/clear-stack.ts)执行。其他敏感操作的开放范围见上表。
+  已完成[工具注册与参数检查](../../tools/packages/mac50g-agent/src/tool-executor.ts)和
+  [已知清栈路径拦截](../../tools/packages/mac50g-agent/test/authorization.test.ts)。
+  单独的清栈请求可经[独立批准](../../tools/packages/mac50g-agent/src/clear-stack.ts)执行。其他敏感操作的开放范围见上表。
 - [x] **A2 会话归属与按键记录。** 写入和取消校验会话归属，过期撤销剩余输入并释放
   本会话长按，保留用户紧急停止。测试双客户端、断连、迟到写入和部分接收。
   高级工具和原始按键共用记录，区分请求、接收、执行和已验证。
@@ -301,19 +303,19 @@ Vercel AI SDK 只负责模型交互，本地程序保留执行权。以下是完
 
 ## 3. 评测与量化证据
 
-[可运行评测入口](../tools/evals/README.md)已接入 `pnpm --dir tools test`。
-[离线基线](../tools/evals/probes/README.md)从 `d399846` 开始，`6fe06e5` 时声明核对 8/12、任务判断 4/8、故障处置 5/14 达到预期。
+[可运行评测入口](../../tools/evals/README.md)已接入 `pnpm --dir tools test`。
+[离线基线](../../tools/evals/probes/README.md)从 `d399846` 开始，`6fe06e5` 时声明核对 8/12、任务判断 4/8、故障处置 5/14 达到预期。
 现有 34 个定向样本全部符合预期，已移除已知失败豁免。34 项回放、100 条参考路径和
 26 项联调分别验证限定行为，均不能证明模型的自主理解与提槽。Flash 四题配对两组严格通过数
 均为 3/4。原留出集的 `multi-09`、`stats-09`、`stats-10` 已用于开发或联调，须另取未见样本。
 
 `pnpm --dir tools eval:all` 另跑 100 条设备路径和隔离宿主联调。
-[实测入口](../tools/evals/agent.mjs)保存按键边沿、稳定读回、答复及待评审记录。
-[配对计分](../tools/evals/SCORING.md)与[小样本实测](AI_AGENT_EVALUATION.md)分开记录，未测项不计入总体成功率。
+[实测入口](../../tools/evals/agent.mjs)保存按键边沿、稳定读回、答复及待评审记录。
+[配对计分](../../tools/evals/SCORING.md)与[小样本实测](AI_AGENT_EVALUATION.md)分开记录，未测项不计入总体成功率。
 
 - [x] **B1 建立基线。** 保留现有固定响应回放用于编排回归，补充随动作推进的观测回放。
   先覆盖平方根、极限、矩阵、表单、取消和误验证。历史样本
-  [limit-sin](../tools/packages/mac50g-agent/test/fixtures/replay/limit-sin.json)
+  [limit-sin](../../tools/packages/mac50g-agent/test/fixtures/replay/limit-sin.json)
   有 57 轮模型响应和 70 次工具调用，仅作历史案例，不代表当前版本性能。
   另用脱敏用例覆盖以下情况。
   - 区分 `sin(x)` 与 `sin(x)/x` 在零点的极限。篡改提槽结果或录入对象都须在求值前
@@ -322,7 +324,7 @@ Vercel AI SDK 只负责模型交互，本地程序保留执行权。以下是完
     助手应指出缺口。
   - 用未预定义的组合任务覆盖 L1、L2、L3。验证缺参澄清、跨层授权拒绝、无进展停止，
     以及响应丢失时不重复写入或打印。
-- [ ] **B2 建立真实 ROM 评测集。** [主集](../tools/evals/cases.jsonl)共 100 题，基础运算、精确计算、三角与角度、
+- [ ] **B2 建立真实 ROM 评测集。** [主集](../../tools/evals/cases.jsonl)共 100 题，基础运算、精确计算、三角与角度、
   微积分、矩阵、方程、金融、统计与绘图、多轮操作、异常与安全各 10 题。每题定义
   初始状态、意图、允许的副作用、预算和独立判定条件。已在独立进程回放全部参考路径，
   核对 281 个设备检查点。参考路径的复现率单列。评估 Agent 时用隔离状态重复试验，
@@ -339,7 +341,7 @@ Vercel AI SDK 只负责模型交互，本地程序保留执行权。以下是完
 | 任务成功率、首次成功率 | 独立验收通过、无需纠错即通过的试验数分别除以总试验数，计入失败和超时 |
 | 误验证率 | 独立验收失败却标为已验证的次数除以全部标为已验证的次数，同时列出原始计数 |
 | 恢复率、意外修改 | 可恢复故障中恢复成功的比例，以及违反允许副作用的次数 |
-| 操作效率 | [按题比较](../tools/evals/PATHS.md)参考键数与实际按下次数，失败计零，零键题单列 |
+| 操作效率 | [按题比较](../../tools/evals/PATHS.md)参考键数与实际按下次数，失败计零，零键题单列 |
 | 调用量、成本与延迟 | 每任务模型调用（含路由）、工具调用、输入输出 Token、费用、端到端耗时中位数和 P95 |
 
 分母为零或供应商未提供数据时标为暂无数据。不同版本比较时同时报告样本量与成功率，
@@ -350,7 +352,7 @@ Vercel AI SDK 只负责模型交互，本地程序保留执行权。以下是完
 建议项目名为 **Mac50g Agent｜基于真实计算环境的多模态智能体执行系统**。
 面向 Agent 工程、Computer Use 和 AI 应用岗位，优先展示环境感知、工具执行和验证。
 
-- [x] **C1 架构材料。** [架构导读](AI_AGENT_ARCHITECTURE.md)提供模型、MCP、Swift 宿主、ROM 和读回的架构图。
+- [x] **C1 架构材料。** [架构导读](AI_AGENT_ARCHITECTURE_LEGACY.md)提供模型、MCP、Swift 宿主、ROM 和读回的架构图。
   通过乘法和清栈案例说明职责分工，附运行时、多模型适配、混合检索、LCD/RPL 的实现与测试入口。
 - [x] **C2 可复现演示。** 准备矩阵求秩、金融表单和一次安全拒绝或中断恢复。
   导师模式完成后，补充用户走错一步、导师按现场提示、用户独立完成新题的演示。
