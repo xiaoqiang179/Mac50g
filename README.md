@@ -5,6 +5,7 @@
 <p align="center">
   <a href="https://github.com/xiaoqiang179/Mac50g/releases">Releases</a> ·
   <a href="#compatibility">Compatibility</a> ·
+  <a href="#roadmap">Roadmap</a> ·
   <a href="#build-from-source">Build from source</a> ·
   <a href="docs/README.md">Documentation</a> ·
   <a href="README_ZH.md">简体中文</a>
@@ -51,6 +52,16 @@ memory, and execution state. Printer rolls and external storage remain separate.
 
 **Settings → General → Language** defaults to the system language. Switching between English and
 Simplified Chinese leaves the ROM display and key legends unchanged.
+
+## Roadmap
+
+1. **Core emulation** (complete) — Run HP 50g and HP 48GX ROMs, emulate the keypad and LCD,
+   and save and restore calculator state.
+2. **AI extensions** (in progress) — Improve how the HP 50g assistant searches the manual,
+   executes multi-step tasks, and verifies results against the LCD and RPL stack.
+3. **RPL debugger** (planned) — Write RPL code in a dedicated editor window and run it on the
+   emulated calculator. Set breakpoints, step through the source, and inspect the RPL stack as it changes.
+4. **To be determined**
 
 ## Build from source
 
