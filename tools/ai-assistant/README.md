@@ -74,6 +74,14 @@ python3 tools/ai-assistant/knowledge-base/build-pdf.py reference/hp50g-users-gui
 原 Q8_0 权重重导入 Ollama 后若 manifest 摘要发生变化，仅已逐字节验证输出一致的两个
 摘要视为兼容，其他模型摘要仍由数据库构建器严格校验。
 
+### HP 50g 本地 2B 向量库
+
+`knowledge-base/local/HP50g.sqlite` 保存 Qwen3-VL-Embedding-2B-8bit 对两册手册的编码结果。
+`text_embeddings` 保存 2,141 个正文片段及其向量，`image_embeddings` 保存 1,574 个整页图像向量，
+不含原图。两类向量均为 2048 维小端序 Float32，可通过 `documents` 和 `pages` 追溯手册及页码。
+`metadata` 记录模型和编码参数。该库仅供本机检索评估，由 Git 忽略，不随应用发布。
+当前助手仍读取 `knowledge-base/hp50g.sqlite` 和可选的 `knowledge-base/local/manuals.sqlite`。
+
 ### 从命令行检索手册
 
 安装工具依赖后，在仓库根目录构建 Agent，再用 `search.mjs` 输出 JSON。默认与助手使用同一组库，
