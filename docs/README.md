@@ -10,7 +10,7 @@
 | 助手按键、公式与读屏 | [键帽](reference/HP50G_KEY_FUNCTIONS.md) · [RPL 对象与命令](reference/HP50G_RPL_COMMAND_TABLE.md) · [点阵字库](reference/HP50G_SYSTEM_FONT_EXTRACTION.md) |
 | 操作和设置 | [使用说明](../README_ZH.md) · [键盘快捷键](emulator/KEYBOARD_SHORTCUTS.md) |
 | 模拟器实施 | [阶段验收](emulator/EMULATOR_PLAN.md) · [迁移盘点](emulator/EMU48_MIGRATION_AUDIT.md) · [机型差异](emulator/MODEL_EXPANSION_PLAN.md) |
-| 存档与测试 | [存档格式](emulator/CALCULATOR_DOCUMENT_FORMAT.md) · [差分轨迹](emulator/CORE_DIFFERENTIAL_TRACE.md) |
+| 存档与测试 | [存档格式](emulator/CALCULATOR_DOCUMENT_FORMAT.md) · [调试命令行](emulator/DEBUG_CLI.md) · [差分轨迹](emulator/CORE_DIFFERENTIAL_TRACE.md) |
 | 设备与固件 | [ROM](emulator/HP50G_ROM_REVERSE_ENGINEERING.md) · [SD](emulator/HP50G_SD_BUSCC_REVERSE_ENGINEERING.md) · [打印机](emulator/EMU48_MIGRATION_AUDIT.md#内置-hp-82240b) · [Saturn](../reference/README.md) |
 | 发布 | [打包](release/RELEASING.md) · [署名](../NOTICE.md) · [来源矩阵](release/THIRD_PARTY_SOURCE_MATRIX.md) |
 
