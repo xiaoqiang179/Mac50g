@@ -74,4 +74,4 @@
 使用 `--debug-use-state`，不得把正式状态当作可重置测试夹具。
 
 验收覆盖与未测范围见 [实现计划](KEYBOARD_SHORTCUTS_PLAN.md) 和
-[开发日志](DEVELOPMENT_LOG.md) 记录 0154～0163。
+[历史记录 0154～0163](archive/DEVELOPMENT_LOG_0130-0212.md)。

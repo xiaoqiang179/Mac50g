@@ -15,7 +15,6 @@
 下方七批迁移的验收状态单独记录。
 
 [架构导读](AI_AGENT_ARCHITECTURE.md)和[五段演示](AI_AGENT_DEMOS.md)说明已有实现。下表仅列已测范围。
-[开发日志](DEVELOPMENT_LOG.md)0298–0305 记录 Vercel AI SDK、Zod 与工具拆分，0306 起记录授权、验证、规划、导师及实测。
 
 | 事项 | 当前能力与验收证据 |
 | --- | --- |
