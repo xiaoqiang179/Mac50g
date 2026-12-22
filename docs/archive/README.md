@@ -19,11 +19,11 @@
 
 | 历史文档 | 归档依据 | 现行入口 |
 | --- | --- | --- |
-| [项目计划旧进度与首版 POC](PROJECT_PLAN_NOTES.md) | 旧清单跨越多个阶段，含快照、时钟和工具数量的过期判断。记录 0134、0146、0245–0246 和 0420 已更新这些实现 | [当前工作](../PROJECT_PLAN.md#9-当前工作) · [迁移盘点](../EMU48_MIGRATION_AUDIT.md) |
+| [项目计划旧进度与首版 POC](PROJECT_PLAN_NOTES.md) | 旧清单跨越多个阶段，含快照、时钟和工具数量的过期判断。记录 0134、0146、0245–0246 和 0420 已更新这些实现 | [当前工作](../PROJECT_PLAN.md#当前工作) · [迁移盘点](../EMU48_MIGRATION_AUDIT.md) |
 | [AI/MCP 首版设计](AI_MCP_AGENT_PLAN.md) | 记录 0419、0423–0424 确定分层规划，移除单次问答入口并暂停独立问答与跟练 | [架构导读](../AI_AGENT_ARCHITECTURE.md) · [MCP 桥接](../../tools/packages/mac50g-mcp/README.md) |
 | [快捷键实现计划](KEYBOARD_SHORTCUTS_PLAN.md) | 记录 0154–0163 完成 50g 首版。记录 0418 补充 48GX 的设置限制 | [快捷键说明](../KEYBOARD_SHORTCUTS.md) |
 | [打印机集成方案](HP82240B_INTEGRATION_PLAN.md) | 记录 0130 更正 50g 发送路径，0375、0378 将界面收至主窗口左侧 | [打印路径与验收](../EMU48_MIGRATION_AUDIT.md#内置-hp-82240b) |
-| [多语言计划](I18N_PLAN.md) | 记录 0292 完成双语首版本机回归，原实施顺序及助手范围已过时 | [语言设置](../../README_ZH.md#工作区) · [发布验收](../PROJECT_PLAN.md#阶段-8b-发布) |
+| [多语言计划](I18N_PLAN.md) | 记录 0292 完成双语首版本机回归，原实施顺序及助手范围已过时 | [语言设置](../../README_ZH.md#工作区) · [发布验收](../EMULATOR_PLAN.md#阶段-8b-发布) |
 
 ## 开发日志分卷
 

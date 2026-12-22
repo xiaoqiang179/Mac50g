@@ -1,7 +1,7 @@
 # Mac50g 文档目录
 
 日常开发先读[项目规约](PROJECT_CONVENTIONS.md)、[项目计划](PROJECT_PLAN.md)和
-[开发日志](DEVELOPMENT_LOG.md)末尾的最新记录。查进度可直接定位到[当前工作](PROJECT_PLAN.md#9-当前工作)。
+[开发日志](DEVELOPMENT_LOG.md)末尾的最新记录。查进度可直接定位到[当前工作](PROJECT_PLAN.md#当前工作)。
 其余文档按任务选读。
 
 ## 计算器助手
@@ -12,6 +12,7 @@
 
 | 要查的内容 | 文档 |
 | --- | --- |
+| 阶段 0–8 的详细计划和验收门槛 | [模拟器分册](EMULATOR_PLAN.md) |
 | 启动、操作、工作区、语言切换和调试命令 | [中文使用说明](../README_ZH.md) |
 | 设备行为、功能差距和验收范围 | [Emu48 迁移盘点](EMU48_MIGRATION_AUDIT.md) · [HP 82240B 打印机](EMU48_MIGRATION_AUDIT.md#内置-hp-82240b) |
 | 机型支持与移植顺序 | [多机型扩展计划](MODEL_EXPANSION_PLAN.md) |
