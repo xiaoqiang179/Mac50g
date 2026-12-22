@@ -82,6 +82,25 @@ python3 tools/ai-assistant/knowledge-base/build-pdf.py reference/hp50g-users-gui
 `metadata` 记录模型和编码参数。该库仅供本机检索评估，由 Git 忽略，不随应用发布。
 当前助手仍读取 `knowledge-base/hp50g.sqlite` 和可选的 `knowledge-base/local/manuals.sqlite`。
 
+### 复现 HP 50g 手册分块试验
+
+在仓库根目录运行[分块评测](../evals/manual_blocks.py)。本次使用 Python 3.12 和 PyMuPDF 2.3，
+读取上述两册英文 PDF 及本机 `manuals.sqlite`。脚本核对两册手册的 SHA-256，页码分区仅对这两个
+版次有效。默认只在本机解析和回放已有结果。输出在 `knowledge-base/local/segmentation-v1/`，
+包括 `summary.md`、`units.csv`、`review.csv` 和带原页位置的 JSON。不会改写向量库或切换助手。
+
+```sh
+python3 tools/evals/manual_blocks.py
+python3 -m unittest discover -s tools/evals -p test_manual_blocks.py
+```
+
+仅在明确需要付费实测时加 `--live`，用环境变量 `DEEPSEEK_API_KEY` 或仓库根目录已忽略的
+`deepseek-apikey.txt`。首轮向 DeepSeek Flash 发送有歧义的编号文字和图片占位符，模型返回行号和类型。
+再用 `--live --review` 复核触发结构警告的小节。两轮按请求摘要复用缓存，`--limit N` 限定新增请求数。
+共用同一输出目录时按[试验时的高峰价](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)
+预留最多 2 元，后续重跑须先复核费率。已预留但服务端用量未知的请求不自动重发。
+涉及断句、孤图或两种模式混合等风险的小节保留原文。通过结构检查也不能证明操作步骤语义完整。
+
 ### 从命令行检索手册
 
 安装工具依赖后，在仓库根目录构建 Agent，再用 `search.mjs` 输出 JSON。默认与助手使用同一组库，
