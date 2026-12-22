@@ -170,6 +170,9 @@ dist/Mac50g.app/Contents/MacOS/Mac50g --rom /path/to/rom.bin \
 
 ## 许可证
 
+在 **Mac50g → 关于 Mac50g → 开源许可** 中可离线查阅署名、GPL、键帽字体和助手依赖许可，
+按 ⌘F 查找组件。发布包还提供对应源码的提交号、文件名和校验值。点击 **项目源码** 可访问仓库。
+
 Mac50g 沿用 Emu48+ 的执行模型，采用 [GPL-2.0-or-later](COPYING) 发布。
 代码、字体与皮肤来源见[第三方声明](NOTICE.md)。本地 `emu48/` 参考目录由 Git 忽略，
 不进入发布制品。

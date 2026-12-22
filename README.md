@@ -179,6 +179,11 @@ signing and notarization.
 
 ## License
 
+Open **Mac50g → About Mac50g → Open Source Licenses** to read the notices, GPL,
+font licenses, and AI dependencies offline. Use ⌘F to find a component. Release
+builds also list the matching source commit, archive name, and checksum.
+**Source Code** opens the repository.
+
 Mac50g uses the Emu48+ execution model and is distributed under
 [GPL-2.0-or-later](COPYING). See the [third-party notices](NOTICE.md) for code,
 fonts, and skin credits. Local reference files under `emu48/` stay outside Git

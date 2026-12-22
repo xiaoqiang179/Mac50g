@@ -1,5 +1,17 @@
 "app.name" = "Mac50g";
 "menu.about" = "About Mac50g";
+"about.version" = "Version %@ (%@)";
+"about.description" = "HP Calculator Emulator";
+"about.source" = "Source Code";
+"about.licenses" = "Open Source Licenses";
+"licenses.notices" = "Third-Party Notices";
+"licenses.gpl" = "GNU General Public License (GPL v2)";
+"licenses.fonts" = "Keycap Fonts";
+"licenses.frontend" = "AI Assistant Frontend Dependencies";
+"licenses.backend" = "AI Assistant Backend Dependencies";
+"licenses.manifest" = "Source for This Build";
+"licenses.unavailable" = "The bundled file %@ could not be read.";
+"licenses.find" = "Find";
 "menu.preferences" = "Settings…";
 "menu.quit" = "Quit Mac50g";
 "menu.file" = "File";

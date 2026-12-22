@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var documents: CalculatorDocumentCoordinator?
     private var launchURL: URL?
     private var preferencesWindowController: PreferencesWindowController?
+    private lazy var about = AboutWindowController()
     private var printerViewController: PrinterViewController?
     private var aiAssistantViewController: AIAssistantViewController?
     private var controlService: CalculatorControlService?
@@ -375,6 +376,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         try data.write(to: url, options: .atomic)
     }
 
+    @objc private func showAbout(_ sender: Any?) {
+        about.showWindow(sender)
+    }
+
     @objc private func showPreferences(_ sender: Any?) {
         if preferencesWindowController == nil {
             let keyboard = KeyboardPreferencesViewController(
@@ -501,9 +506,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let applicationMenu = NSMenu()
         applicationMenu.addItem(
             withTitle: L10n.app("menu.about"),
-            action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
+            action: #selector(showAbout(_:)),
             keyEquivalent: ""
-        )
+        ).target = self
         applicationMenu.addItem(.separator())
         let prefsItem = applicationMenu.addItem(
             withTitle: L10n.app("menu.preferences"),
@@ -695,6 +700,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        // 欢迎页尚未加载计算器，许可和源码入口也必须可用。
+        if menuItem.action == #selector(showAbout(_:)) { return true }
         if menuItem.action == #selector(newCalculator(_:)) || menuItem.action == #selector(openCalculator(_:)) {
             return documents?.busy == false
         }

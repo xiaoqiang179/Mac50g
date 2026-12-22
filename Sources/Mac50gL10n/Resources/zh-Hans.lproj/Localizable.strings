@@ -1,5 +1,17 @@
 "app.name" = "Mac50g";
 "menu.about" = "关于 Mac50g";
+"about.version" = "版本 %@（%@）";
+"about.description" = "HP 计算器模拟器";
+"about.source" = "项目源码";
+"about.licenses" = "开源许可";
+"licenses.notices" = "第三方署名";
+"licenses.gpl" = "GNU 通用公共许可证（GPL v2）";
+"licenses.fonts" = "键帽字体";
+"licenses.frontend" = "AI 助手前端依赖";
+"licenses.backend" = "AI 助手后端依赖";
+"licenses.manifest" = "本版本源码信息";
+"licenses.unavailable" = "无法读取随应用提供的文件 %@。";
+"licenses.find" = "查找";
 "menu.preferences" = "设置…";
 "menu.quit" = "退出 Mac50g";
 "menu.file" = "文件";
