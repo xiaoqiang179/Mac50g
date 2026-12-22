@@ -5,7 +5,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -42,29 +41,46 @@ def notices(package):
     return result
 
 
-def packages(tools, filters):
-    # 工作区可能残留旧依赖，只取 pnpm 当前解析出的生产依赖。
-    args = ["pnpm", "--dir", str(tools)]
-    for value in filters:
-        args.extend(["--filter", value])
-    output = subprocess.check_output(
-        args + ["list", "--prod", "--depth", "Infinity", "--parseable"], text=True
-    )
-    paths = {Path(line).resolve(strict=True) for line in output.splitlines() if line}
-    dependencies = {p for p in paths if "node_modules" in p.relative_to(tools).parts}
+def packages(tools, roots):
+    # pnpm 的本地安装记录可能滞后。沿实际链接逐层取生产依赖，跳过残留包和开发工具。
+    pending = [tools / root for root in roots]
+    seen = set()
+    dependencies = {}
+    while pending:
+        package = pending.pop()
+        if package in seen:
+            continue
+        seen.add(package)
+        relative = package.relative_to(tools)
+        info = json.loads((package / "package.json").read_text(encoding="utf-8"))
+        if "node_modules" in relative.parts:
+            dependencies[package] = info
+        required = set(info.get("dependencies", {}))
+        if info["name"] == "@mac50g/web":
+            # Tailwind 作为开发依赖编译，样式会进入前端产物。
+            required.add("tailwindcss")
+        optional = set(info.get("optionalDependencies", {}))
+        peers = set(info.get("peerDependencies", {}))
+        for name in required | optional | peers:
+            # pnpm 的间接依赖通常链接在真实包目录的上层。查找到工作区根为止。
+            for parent in (package, *package.parents):
+                candidate = parent / "node_modules" / name
+                if (candidate / "package.json").is_file():
+                    pending.append(candidate.resolve(strict=True))
+                    break
+                if parent == tools:
+                    if name in required and name not in optional:
+                        raise ValueError(f"{info['name']} 缺少依赖 {name}")
+                    break
     if not dependencies:
-        raise ValueError(f"没有找到已安装的生产依赖：{filters}")
-    if "@mac50g/web" in filters:
-        # Tailwind 作为开发依赖编译，样式会进入前端产物。
-        dependencies.add((tools / "ai-assistant/web/node_modules/tailwindcss").resolve(strict=True))
+        raise ValueError(f"没有找到已安装的生产依赖：{roots}")
     return dependencies
 
 
-def collect(tools, title, *filters):
+def collect(tools, title, *roots):
     entries = {}
     apache = []
-    for package in sorted(packages(tools, filters)):
-        info = json.loads((package / "package.json").read_text(encoding="utf-8"))
+    for package, info in sorted(packages(tools, roots).items()):
         key = f"{info['name']}@{info['version']}"
         files = notices(package)
         if not any("/" not in name and name.lower().startswith(("license", "licence", "copying"))
@@ -91,8 +107,8 @@ def collect(tools, title, *filters):
 
 
 def install(tools, resources):
-    frontend = collect(tools, "前端", "@mac50g/web")
-    backend = collect(tools, "后端", "@mac50g/agent...", "@mac50g/mcp...")
+    frontend = collect(tools, "前端", "ai-assistant/web")
+    backend = collect(tools, "后端", "packages/mac50g-agent", "packages/mac50g-mcp")
     directory = resources / "Licenses"
     directory.mkdir(parents=True, exist_ok=True)
     for name in ("COPYING", "NOTICE.md"):
@@ -107,5 +123,5 @@ if __name__ == "__main__":
         sys.exit("用法：install_licenses.py <tools 路径> <应用 Contents/Resources 路径>")
     try:
         install(Path(sys.argv[1]).resolve(strict=True), Path(sys.argv[2]))
-    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, KeyError) as error:
         sys.exit(f"安装许可失败：{error}")
