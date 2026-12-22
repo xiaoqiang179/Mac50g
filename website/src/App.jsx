@@ -193,7 +193,7 @@ function QuickStart() {
         <span className="index">0{i + 1}</span>
         <h3>{title}</h3><p>{body}</p>
         {i === 0 && <a href={release.notes} className="text-link">Mac50g {release.tag}<ArrowUpRight /></a>}
-        {i === 1 && <kbd>⌘ O</kbd>}
+        {i === 1 && <kbd>⌘ N</kbd>}
         {i === 2 && <div className="flex gap-1.5">
           {["2", "Yˣ", "1", "0", "ENTER"].map(k => <kbd key={k}>{k}</kbd>)}
         </div>}
@@ -215,7 +215,7 @@ function FAQ() {
           </Accordion.Header>
           <Accordion.Panel className="answer">
             <p>{a}</p>
-            {i === 1 && <a className="text-link" href={t.build}>{t.source}<ArrowUpRight /></a>}
+            {i === 1 && <a className="text-link" href={t.docs}>{t.guide}<ArrowUpRight /></a>}
           </Accordion.Panel>
         </Accordion.Item>)}
     </Accordion.Root>

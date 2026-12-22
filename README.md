@@ -15,25 +15,25 @@ Mac50g runs HP 50g and HP 48GX ROMs in a native AppKit interface on **macOS 13 o
 Its [Saturn core](Sources/Emu48LegacyCore/) is a port of Emu48+. Mac50g emulates the HP 82240B
 printer, monitors CPU registers in real time, and exposes the HP 50g’s LCD and RPL stack to external tools.
 
-- [**v0.2.0**](https://github.com/xiaoqiang179/Mac50g/releases/tag/v0.2.0) supports the HP 50g on
-  Apple Silicon and Intel. The app uses an ad hoc signature and has not been notarized by Apple.
-- [**Build from source**](#build-from-source) for HP 48GX support, `.mac50g` documents, and the
-  three-pane workspace shown below.
+[**Download Mac50g v0.3.0**](https://github.com/xiaoqiang179/Mac50g/releases/tag/v0.3.0)
+for Apple Silicon and Intel. The app uses an ad hoc signature and has not been notarized by Apple.
 
 ![HP 50g plotting sin(3x) × cos(x/2), with the equation and graph on the HP 82240B paper roll and the AI assistant on the right](website/src/media/workspace-en.jpg)
 
 ## Compatibility
 
-ROMs are not included. Both packed and unpacked images of the following ROMs have been tested on `main`.
+Bring your own ROM to create a calculator. Mac50g supports both packed and unpacked images of the ROMs below.
 
 | Model | Tested ROM | LCD | Keyboard | External storage |
 | --- | --- | --- | --- | --- |
 | HP 50g | Emulator 2.15 (`rom.49g`) | 131×80 | [51 remappable keys](docs/emulator/KEYBOARD_SHORTCUTS.md) | Folder-backed SD card on Port 3 |
 | HP 48GX | Revision R (`gxrom-r`) | 131×64 | 49 fixed mappings | No external RAM cards |
 
-On `main`, **New Calculator** (⌘N) loads a ROM and **Open** (⌘O) restores a document.
-In v0.2.0, **Open ROM** (⌘O) loads the ROM directly. The [ROM notes](docs/emulator/MODEL_EXPANSION_PLAN.md#按-rom-打开)
-cover identification and the shared 2.10 image.
+Use **File → New Calculator…** (⌘N) to load a ROM and **Open…** (⌘O) to restore a document.
+The [ROM notes](docs/emulator/MODEL_EXPANSION_PLAN.md#按-rom-打开) cover identification and the shared 2.10 image.
+
+**Upgrading from v0.2.0?** Press ⌘N, select your original ROM, and choose **Import Session** when prompted.
+Press ⌘S to save a `.mac50g` file. Mac50g keeps your previous automatic save.
 
 Each [`.mac50g` document](docs/emulator/CALCULATOR_DOCUMENT_FORMAT.md) stores the model, original ROM,
 memory, and execution state. Printer rolls and external storage remain separate.

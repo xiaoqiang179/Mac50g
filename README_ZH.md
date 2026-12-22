@@ -15,24 +15,25 @@ Mac50g 是一款基于 AppKit 的图形计算器模拟器，可在 **macOS 13 �
 [Saturn 内核](Sources/Emu48LegacyCore/)移植自 Emu48+。Mac50g 内置 HP 82240B 打印机模拟器，
 支持实时查看 CPU 寄存器。外部工具可读取 HP 50g 的 LCD 和 RPL 栈。
 
-- [**v0.2.0 发布版**](https://github.com/xiaoqiang179/Mac50g/releases/tag/v0.2.0) 支持 HP 50g，
-  兼容 Apple Silicon 和 Intel。应用采用临时签名（ad hoc），未经 Apple 公证。
-- [**从源码构建**](#从源码构建)可使用 HP 48GX、`.mac50g` 存档和下图的三栏工作区。
+[**下载 Mac50g v0.3.0**](https://github.com/xiaoqiang179/Mac50g/releases/tag/v0.3.0)，
+兼容 Apple Silicon 和 Intel。应用采用临时签名（ad hoc），未经 Apple 公证。
 
 ![HP 50g 绘制 sin(3x) × cos(x/2)，左侧 HP 82240B 纸带印有公式和曲线，右侧为 AI 助手](website/src/media/workspace-zh.jpg)
 
 ## 机型兼容性
 
-Mac50g 不附带 ROM。`main` 分支已验证以下两款 ROM 的打包格式（packed）和展开格式（unpacked）。
+新建计算器需自备 ROM。Mac50g 已验证以下两款 ROM 的打包格式（packed）和展开格式（unpacked）。
 
 | 机型 | 已验证 ROM | LCD | 键盘 | 外部存储 |
 | --- | --- | --- | --- | --- |
 | HP 50g | 模拟器版 2.15（`rom.49g`） | 131×80 | 51 键，[快捷键可自定义](docs/emulator/KEYBOARD_SHORTCUTS.md) | Mac 目录挂载为 Port 3 SD 卡 |
 | HP 48GX | 修订版 R（`gxrom-r`） | 131×64 | 49 键，固定映射 | 暂不支持外部 RAM 卡 |
 
-`main` 分支用 **新建计算器**（⌘N）载入 ROM，用 **打开**（⌘O）恢复存档。
-v0.2.0 的 **Open ROM**（⌘O）直接载入 ROM。镜像识别与共用版 2.10 的机型选择见
+用 **文件 → 新建计算器…**（⌘N）载入 ROM，用 **打开…**（⌘O）恢复存档。镜像识别与共用版 2.10 的机型选择见
 [ROM 说明](docs/emulator/MODEL_EXPANSION_PLAN.md#按-rom-打开)。
+
+**从 v0.2.0 升级时**，按 ⌘N 选择原来的 ROM，看到提示后选择 **导入旧存档**，
+再按 ⌘S 保存为 `.mac50g` 文件。旧版自动存档会保留。
 
 每份 [`.mac50g` 存档](docs/emulator/CALCULATOR_DOCUMENT_FORMAT.md)包含机型、原始 ROM、内存和运行状态。
 打印纸卷和外部存储单独管理。**分享存档会同时分享固件和用户数据。**
