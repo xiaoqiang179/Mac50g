@@ -19,8 +19,9 @@
 | A2–A3、A5 | [宿主测试](../Tests/Mac50gAppTests/CalculatorControlServiceTests.swift)覆盖会话归属、断连、迟到写入和 AppKit 键鼠。隐藏窗口注入前台与 ROM 就绪条件。[稳定读回](../tools/packages/mac50g-agent/test/stable-readback.test.ts)核对队列、CPU、相邻读回、焦点和可见性。尚未实点网页停止按钮走完整链路 |
 | A4 | [原式](../tools/packages/mac50g-agent/test/limit-expression.test.ts)、[本轮证据](../tools/packages/mac50g-agent/test/task-verification.test.ts)、[计划完整性](../tools/packages/mac50g-agent/test/plan-completion.test.ts)、[最终声明](../tools/packages/mac50g-agent/test/verification.test.ts)分别验收。[绘图](../tools/packages/mac50g-agent/test/plot.test.ts)覆盖 X² 和 SIN(X) 两个实测窗口，另核对单份 PR1 纸带。缺少音频回传时仅报告 BEEP 键序的接收情况 |
 | A6、A8 | [能力目录](../tools/packages/mac50g-agent/src/planning/catalog.ts)有 12 项审定技能和命令，另保留 L3 探索。[规划测试](../tools/packages/mac50g-agent/test/planning.test.ts)覆盖提槽、参数来源与跨层拒绝，[设备联调](../tools/evals/plan.smoke.mjs)核对矩阵、金融字段、两条曲线与单份纸带 |
+| A6 手册检索 | [48 题离线对照](AI_AGENT_EVALUATION.md#手册页面检索对照)已复核三种索引的页级排名。实际混合检索、规划收益和模型同时运行时的开销尚待验证 |
 | A7、A9 | [上下文测试](../tools/packages/mac50g-agent/test/context.test.ts)与[会话检查点](../tools/packages/mac50g-agent/test/checkpoint.test.ts)覆盖压缩、复盘和未知写入。[待澄清任务](../tools/packages/mac50g-agent/test/dialogue.test.ts)独立保留原文、目标和未决角色。支持中断后核实矩阵并续算一个剩余命令。已完成任务可按[会话对象](../tools/packages/mac50g-agent/test/object-execution.test.ts)查询、取回或重新授权操作。[网页测试](../tools/packages/mac50g-agent/test/web.test.ts)验证对话隔离。退出后不恢复内存，不自动重放打印和写变量 |
-| A10、B3 | [实测记录](AI_AGENT_EVALUATION.md)有 Flash 四题配对、矩阵七配置及费用。只获准使用 DeepSeek Flash，未做跨模型对比或启用动态路由。长任务和留出集尚无总体结论 |
+| A10、B3 | [实测记录](AI_AGENT_EVALUATION.md)有 Flash 四题配对、矩阵七配置及费用。执行实验只获准使用 DeepSeek Flash，未比较不同规划模型或启用动态路由。长任务和留出集尚无总体结论 |
 | T1–T4（暂缓） | 保留[RPN 乘法首课](../tools/packages/mac50g-agent/test/tutor.test.ts)与[隔离跟练](../tools/evals/tutor.smoke.mjs)的独立回归。学员由脚本模拟，真人效果尚未评估 |
 | B1–B4、C1–C4 | [评测入口](../tools/evals/README.md)、[脱敏轨迹](../tools/evals/report.mjs)与[面试材料](AI_AGENT_DEMOS.md)可复现。真实模型样本只用于分析个案 |
 
@@ -87,7 +88,8 @@
    模型逐项对照原请求检查遗漏与否定，本机独立核验影响范围。整句引用只证明出处，不能证明理解完整。
    重复值无法唯一定位时保留歧义。修订使相关步骤与旧许可失效，已执行事实不可抹去。
    验收要求改写语序、共享证据和多轮纠正均保留原意，伪造出处、循环依赖和跨会话引用均被拒绝。
-3. [ ] **先选能力再验参数。** 本机按目标检索能力和手册，生成候选的动态 Schema。
+3. [ ] **先选能力再验参数。** 按[知识库重构计划](AI_AGENT_KNOWLEDGE_BASE_PLAN.md#实施顺序与退出条件)
+   先建立当前混合检索基线，再分离手册资料和审定能力。按目标生成候选的动态 Schema。
    需要调用能力时，第二阶段由模型为各目标选择能力，提交带依赖的步骤、参数及来源，
    标明待补项或无法满足的原因。目标与步骤可多对多关联，输入按编号引用任意前置步骤的具名输出。
    模型将开放角色绑定到字段，本机按所选定义核对必填项、可用默认值及输入输出类型。
@@ -229,7 +231,7 @@ Vercel AI SDK 只负责模型交互，本地程序保留执行权。以下是完
 - [ ] **A5 统一环境状态。** 区分用户询问的机型和宿主确认的机型、ROM 与会话。
   更换设备会话后作废旧许可，重新核实对象和现场。维护带版本和来源的电源、执行状态、模式、界面、焦点、
   栈及长按信息。区分直接观测、推断和未知。用遮挡、旧帧、焦点移动验证不会误输入。
-- [ ] **A6 技能与命令元数据。** 分开维护手册、命令定义和可执行技能。可从命令参考和
+- [ ] **A6 技能与命令元数据。** 分开维护[手册索引](AI_AGENT_KNOWLEDGE_BASE_PLAN.md#离线建库)、命令定义和可执行技能。可从命令参考和
   手册离线提取候选元数据，记录来源、适用模式、输入输出栈层及类型、参数约束和副作用。
   用隔离 ROM 核实后再作为执行与验证规则存入本地 SQLite。技能另声明前置条件、
   动作、验收和恢复方式。新增能力须可通过注册定义和适配器供统一规划、执行和验收使用。

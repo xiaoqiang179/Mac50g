@@ -9,6 +9,9 @@ Mac50g 的 AI 助手通过 AppKit 窗口或浏览器打开。网页界面基于 
 
 ## 手册知识库
 
+以下说明适用于当前版本。[知识库重构计划](../../docs/AI_AGENT_KNOWLEDGE_BASE_PLAN.md)中的
+本机整页图像检索尚在评估，现有助手无需安装 MLX 或下载多模态模型。
+
 `knowledge-base/hp50g.sqlite` 随源码和应用发布，通过 Git 管理。`skills/` 中编号的 27 个
 Markdown 章节是原文来源。数据库保存小节、原文行号、章节 SHA-256、Ollama 模型摘要及
 1024 维 Float32 小端序向量。源码归档和 DMG 使用同一份数据库。
