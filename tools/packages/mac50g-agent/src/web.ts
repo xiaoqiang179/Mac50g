@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { isAbortError, RunStopped } from './abort.js';
 import { boundTranscript } from './history.js';
-import { assistantTutor, runAssistant } from './assistant.js';
+import { runAssistant } from './assistant.js';
 import { DEFAULT_TIMEOUT_MS } from './limits.js';
 import type { MCPToolHandle } from './mcp-client.js';
 import {
@@ -19,7 +19,7 @@ import { Mac50gMCPClient } from './mcp-client.js';
 import { createProvider, type ProviderName } from './providers/factory.js';
 
 // 本地网页前端：浏览器打开后进入由 ai-elements-vue 构建的对话界面，输入意图
-// 与供应商，后端分流到手册查询或 HP 50g ROM 操作，并把进度以 SSE 逐事件返回。
+// 与供应商，后端仅开放计算器操作，并把进度以 SSE 逐事件返回。
 // 仅监听 127.0.0.1。
 
 export interface WebServerOptions {
@@ -127,7 +127,7 @@ function serveStatic(res: ServerResponse, webDist: string, pathname: string): vo
 export async function startWebServer(options: WebServerOptions): Promise<WebServerHandle> {
   const gate = new RunGate();
   // 本地网页一次只执行一个任务。切换窗口或重新载入后丢弃此前会话。
-  let conversation: { id: string; checkpoint: ReturnType<typeof createCheckpoint>; tutor: ReturnType<typeof assistantTutor> } | undefined;
+  let conversation: { id: string; checkpoint: ReturnType<typeof createCheckpoint> } | undefined;
   let pending: { id: string; finish: (approved: boolean) => void } | undefined;
   const server = createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/api/health') {
@@ -222,10 +222,9 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
           },
         });
         const id = body.conversationId;
-        if (!id || conversation?.id !== id) conversation = { id: id || randomUUID(), checkpoint: createCheckpoint(), tutor: assistantTutor() };
+        if (!id || conversation?.id !== id) conversation = { id: id || randomUUID(), checkpoint: createCheckpoint() };
         const result = await runAssistant({
           checkpoint: conversation.checkpoint,
-          tutor: conversation.tutor,
           confirmClear: (request, signal) => new Promise(resolve => {
             const id = randomUUID();
             function finish(approved: boolean) {

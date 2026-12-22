@@ -18,7 +18,8 @@ export const delegation = z.strictObject({
 });
 
 const proposal = z.strictObject({
-  route: z.enum(['manual', 'calculator', 'clarify']),
+  // manual 和 tutor 只标记未开放的请求，不能退回到代操作。
+  route: z.enum(['manual', 'tutor', 'calculator', 'clarify']),
   goals: z.array(z.strictObject({
     source: quote.describe('每个目标逐字摘录对应片段，合起来不重叠地覆盖本轮全文。按执行依赖列目标，保留限定词'),
     goal: z.string().trim().min(1).max(512).describe('独立、可核对的开放目标。追问写在 questions 中'),
@@ -42,7 +43,9 @@ export const interpretationTool: MCPToolInfo = {
 
 export const interpretationPrompt = [
   '理解本轮 HP 50g 请求，只调用一次 interpret_request。历史仅供消解指代，不能成为本轮原文或授权。',
-  '询问原理或用法选 manual。只有用户明确要求实际操作或观察设备才选 calculator。意图或必要信息含糊时选 clarify。',
+  '独立查询原理、用法或资料选 manual，希望自己动手并接受指导或纠错选 tutor。请求同时包含操作和独立问答或跟练时，保留问答或跟练分类，不能只执行操作部分。',
+  '用户明确委托操作或观察设备时选 calculator。为完成操作而查阅手册、汇报计算结果仍属于计算任务。',
+  '意图或必要信息含糊时选 clarify，是否委托操作不明时单独追问，roles 留空。',
   '按语义将每个要求的结果或动作分别列为开放目标，包括依赖上一步的后续动作。不要把输入参数、环境和禁止事项列作动作。',
   '每项实际操作单列一个目标，多个打印对象合为一步并列出依赖。不能以查询资料代替需要执行的动作。',
   '需追问时保留全部目标和已知参数，逐项填写 questions（目标编号、待补角色、用户问题）。',

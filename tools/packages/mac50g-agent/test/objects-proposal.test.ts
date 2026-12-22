@@ -64,19 +64,20 @@ test('本地能解析完整请求时仍让模型理解和提槽，拒绝擅改�
   }
 });
 
-test('本地能解析的矩阵指令也允许模型选择只读手册，绝不自动执行', async () => {
+test('本地能解析的矩阵指令被判为手册问答时停止，不回退到自动执行', async () => {
   const result = await runAssistant({
     intent, openCalculator: unused,
-    lookupManual: async () => ({ mode: 'keyword', results: [] }),
+    lookupManual: unused,
     provider: { name: 'script', listModels: unused, async complete({ tools }) {
-      return tools.length ? interpret('manual') : { kind: 'final', text: '仅解释步骤' };
+      assert.deepEqual(tools.map(t => t.name), ['interpret_request']);
+      return interpret('manual');
     } },
   });
   assert.deepEqual(result.keys, []);
-  assert.equal(result.answer, '仅解释步骤');
+  assert.match(result.answer, /已暂停/);
 });
 
-test('只读提问不因引用未绑定而丢掉手册路径，错误路由也拿不到设备', async () => {
+test('引用未绑定时，手册问答被暂停，误判为操作也拿不到设备', async () => {
   for (const route of ['manual', 'calculator'] as const) {
     const source = '如何打印这个矩阵？';
     let lookups = 0;
@@ -84,7 +85,7 @@ test('只读提问不因引用未绑定而丢掉手册路径，错误路由也�
       intent: source, openCalculator: unused,
       lookupManual: async () => { lookups++; return { mode: 'keyword', results: [] }; },
       provider: { name: 'script', listModels: unused, async complete({ tools }) {
-        if (!tools.length) return { kind: 'final', text: '说明打印步骤' };
+        assert.deepEqual(tools.map(t => t.name), ['interpret_request']);
         return { kind: 'tool_calls', calls: [{
           name: 'interpret_request', id: 'intent', arguments: {
             route, goals: [{ source, goal: '解释纸带输出', terms: ['PR1'], dependsOn: [] }],
@@ -93,8 +94,8 @@ test('只读提问不因引用未绑定而丢掉手册路径，错误路由也�
         }] };
       } },
     });
-    assert.equal(lookups, Number(route === 'manual'));
-    assert.match(result.answer, route === 'manual' ? /说明打印步骤/ : /没有发键/);
+    assert.equal(lookups, 0);
+    assert.match(result.answer, route === 'manual' ? /已暂停/ : /没有发键/);
     assert.deepEqual(result.keys, []);
   }
 });

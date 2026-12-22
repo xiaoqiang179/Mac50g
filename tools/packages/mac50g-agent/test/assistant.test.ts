@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { runAssistant } from '../src/assistant.js';
+import { runAssistant, type AssistantParams } from '../src/assistant.js';
+import { answerManual } from '../src/manual-answer.js';
 import type { AgentEvent } from '../src/events.js';
 import type { MCPToolHandle } from '../src/mcp-client.js';
 import type { LLMProvider, LLMResponse } from '../src/providers/provider.js';
-import { interpretation } from './interpret-fixture.js';
+import { interpretation, manualFacts } from './interpret-fixture.js';
 
 function provider(responses: LLMResponse[]) {
   const requests: Parameters<LLMProvider['complete']>[0][] = [];
@@ -21,16 +22,14 @@ function provider(responses: LLMResponse[]) {
   return { model, requests };
 }
 
-test('维修说明直接查手册并引用来源，不打开计算器', async () => {
+test('独立手册模块保留引用来源和检索记录', async () => {
   const intent = '如何更换记忆电池？';
   const { model, requests } = provider([
-    interpretation(intent, 'manual'),
     { kind: 'final', text: '见手册 1-2。' },
   ]);
   const events: AgentEvent[] = [];
-  const result = await runAssistant({
-    provider: model, intent,
-    openCalculator: async () => { throw new Error('不能连接计算器'); },
+  const result = await answerManual({
+    provider: model,
     lookupManual: async (query) => {
       assert.equal(query, intent);
       return { mode: 'keyword', results: [{
@@ -39,44 +38,41 @@ test('维修说明直接查手册并引用来源，不打开计算器', async ()
       }] };
     },
     onEvent: (event) => events.push(event),
-  });
+  }, manualFacts(intent));
   assert.equal(result.answer, '见手册 1-2。');
   assert.deepEqual(result.keys, []);
   assert.equal(result.verified, false);
   assert.equal(result.toolCallCount, 1);
-  assert.deepEqual(requests.map(({ tools }) => tools.map(tool => tool.name)), [['interpret_request'], []]);
-  assert.match(String(requests[1].messages[0].content), /hp50g-users-guide-en\.pdf/);
+  assert.deepEqual(requests.map(({ tools }) => tools.map(tool => tool.name)), [[]]);
+  assert.match(String(requests[0].messages[0].content), /hp50g-users-guide-en\.pdf/);
   assert.ok(events.some((event) => event.type === 'tool_result' && event.name === 'search_hp50g_manual'));
   assert.ok(!events.some((event) => event.type === 'evidence'));
 });
 
-test('意图理解阶段的模型输出不显示，手册回答保留流式事件和同一个取消信号', async () => {
+test('独立手册回答保留流式事件和同一个取消信号', async () => {
   const intent = '解释 ENTER';
   const deltas: string[] = [];
   const signal = new AbortController().signal;
-  let round = 0;
-  await runAssistant({
-    intent, signal, options: { timeoutMs: Infinity },
+  await answerManual({
+    signal,
     provider: {
       name: 'stream', listModels: async () => [],
       async complete(request) {
         assert.equal(request.signal, signal);
-        const first = round++ === 0;
-        const text = first ? '理解请求' : '说明';
+        const text = '说明';
         request.callbacks?.onReasoningDelta?.('思考' + text);
         request.callbacks?.onTextDelta?.(text);
-        return first ? interpretation(intent, 'manual') : { kind: 'final', text };
+        return { kind: 'final', text };
       },
     },
     lookupManual: async (_, lookupSignal) => {
       assert.equal(lookupSignal, signal);
       return { mode: 'keyword', results: [] };
     },
-    openCalculator: async () => { throw new Error('不应操作计算器'); },
     onEvent(event) {
       if (event.type === 'reasoning_delta' || event.type === 'answer_delta') deltas.push(event.text);
     },
-  });
+  }, manualFacts(intent));
   assert.deepEqual(deltas, ['思考说明', '说明']);
 });
 
@@ -128,32 +124,31 @@ test('首轮只提供意图结构，动作措辞不能让手册分支获得设�
   const intent = '帮我将计算器设置为 alg 模式';
   const { model, requests } = provider([
     interpretation(intent, 'manual'),
-    { kind: 'final', text: '说明。' },
   ]);
   const result = await runAssistant({
     provider: model,
     intent,
     openCalculator: async () => { throw new Error('不应连接计算器'); },
-    lookupManual: async () => ({ mode: 'keyword', results: [] }),
+    lookupManual: async () => assert.fail('不应检索手册'),
   });
   assert.deepEqual(requests[0].messages, [{ role: 'user', content: intent }]);
   assert.deepEqual(requests[0].tools.map(tool => tool.name), ['interpret_request']);
   const schema = requests[0].tools[0].inputSchema;
   assert.equal(schema?.type, 'object');
   assert.deepEqual(Object.keys(schema?.properties ?? {}).sort(), ['constraints', 'delegations', 'entities', 'goals', 'questions', 'route']);
-  assert.deepEqual(requests[1].tools, []);
-  assert.equal(result.answer, '说明。');
+  assert.equal(requests.length, 1);
+  assert.match(result.answer, /已暂停/);
   assert.deepEqual(result.keys, []);
 });
 
 test('手册和计算请求分别选择回答语言，省略时沿用中文', async () => {
   async function check(route: 'manual' | 'calculator', language?: 'zh-Hans' | 'en') {
     const { model, requests } = provider([
-      interpretation('2', route),
+      ...(route === 'calculator' ? [interpretation('2')] : []),
       { kind: 'final', text: '2' },
     ]);
     const events: AgentEvent[] = [];
-    const result = await runAssistant({
+    const params: AssistantParams = {
       language, provider: model, intent: '2',
       openCalculator: async () => ({
         listTools: async () => [],
@@ -167,9 +162,10 @@ test('手册和计算请求分别选择回答语言，省略时沿用中文', as
       lookupManual: async () => ({ mode: 'keyword', results: [] }),
       options: { settleMs: 0 },
       onEvent: event => events.push(event),
-    });
+    };
+    const result = route === 'manual' ? await answerManual(params, manualFacts('2')) : await runAssistant(params);
     assert.equal(result.answer, '2');
-    assert.match(String(requests[1].system), language === 'en'
+    assert.match(String(requests.at(-1)!.system), language === 'en'
       ? /Answer in English unless the user explicitly requests another language/
       : /默认使用简体中文回答/);
     const first = events.find(event => event.type === 'status');

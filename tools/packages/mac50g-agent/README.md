@@ -27,7 +27,8 @@ node packages/mac50g-agent/dist/src/index.js --web
 ```
 
 在浏览器中打开终端输出的 `MAC50G_AGENT_URL` 地址，默认是 `http://127.0.0.1:8080`。
-在同一对话中可以补充参数、追问和跟练。实际操作计算器需要 Mac50g 宿主提供控制服务。
+当前仅开放 Calculator，同一对话可以补充参数、续算和复盘。实际操作需要 Mac50g 宿主提供控制服务。
+独立手册问答（Manual）和导师跟练（Tutor）已暂停。识别为这两类请求时，助手会提示暂停并保留计算待办。
 
 - 输入计算意图（例如「计算 12 × 34」）即可对话；
 - 在「设置」里选择供应商并填写 API Key（可覆盖 Base URL）；
@@ -50,7 +51,7 @@ LLM 工具循环默认最多 64 轮、墙钟 180 秒。需要放宽时用 `--max
 网页服务为每轮助手请求创建一个 JSONL 文件，默认目录为
 `~/Library/Application Support/com.sunyongqiang.Mac50g/ai-assistant/conversations/`，
 可用环境变量 `MAC50G_AGENT_LOG_DIR` 覆盖。文件名按 UTC 时间排序，每条记录带 `at` 与
-`type`，包括 `run_start`、路由与手册/计算器分支的 `model_request` / `model_response`
+`type`，包括 `run_start`、意图理解和计算任务的 `model_request` / `model_response`
 （含系统提示、工具定义、消息快照、思考与流式正文）、`model_error`、`tool_start` /
 `tool_result`、`agent_setup`、`evidence` 和 `run_end`（最终结果或错误）。API Key
 不会写入对话记录。查看最近一次记录：
@@ -61,7 +62,7 @@ ls -t ~/Library/Application\ Support/com.sunyongqiang.Mac50g/ai-assistant/conver
 
 ## HP 50g 手册检索
 
-使用说明走独立的 SQLite 查阅路径，答复附来源。实际操作计算器前会先检索菜单、按键和读回
-步骤，并可用 `search_hp50g_manual` 针对当前菜单或命令补查。完整 PDF 库由
+计算任务仍可从 SQLite 检索菜单、按键和读回步骤，并用 `search_hp50g_manual`
+针对当前菜单或命令补查。完整 PDF 库由
 `MAC50G_PDF_KNOWLEDGE_DB` 指定，开发环境默认读取项目内的本地库。随应用提供的章节摘要
 SQLite 补充针对模拟器的操作示例，本机 Ollama 可用时同时采用向量和关键词检索。

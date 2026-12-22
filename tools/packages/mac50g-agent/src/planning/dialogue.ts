@@ -33,6 +33,7 @@ export const resolveTool: MCPToolInfo = {
 export const resolvePrompt = [
   '仅调用一次 resolve_request。只根据最新的用户回复作判断。待澄清任务仅供理解指代，绝不可复制旧值。',
   '取消选 cancel。新任务、替换已知值、改变动作或新增副作用选 new，交给新任务独立核对。',
+  '询问用法或希望自己跟练时选 new，不把其中的数值当成补参。确认操作意图也需按新请求核对。',
   '补充先前缺项选 continue，只填原目标编号和待补角色。可用 groups 中的组合角色摘录一个完整值。',
   '已知实体是开放角色时用 bindings 按编号绑定候选字段。问题中的开放角色用 questionBindings 指明其对应字段，再按字段名作答。只引用编号，禁止重写旧值。',
   '回答中有改变先前要求的内容时不要只截取数值。不能确定时返回 continue 和空 answers。',
@@ -86,6 +87,7 @@ export function resolveReply(
   if (!result.success) return;
   const { action, answers = [], constraints = [], delegations = [] } = result.data;
   if (action !== 'continue') return { action };
+  if (pending.facts.route === 'manual' || pending.facts.route === 'tutor') return;
   const facts = bindEntities(pending.facts, result.data.bindings ?? []);
   if (!facts) return;
   const unresolved = bindQuestions(facts, pending.questions, result.data.questionBindings ?? []);
@@ -133,7 +135,8 @@ export function resolveReply(
   }
   const questions = unresolved.flatMap(q => {
     const resolved = filled.get(q.goal);
-    if (!resolved) return [q];
+    // 补全同一目标的参数不代表用户已委托操作，不能顺带消除意图问题。
+    if (!resolved || !q.roles.length) return [q];
     const roles = q.roles.filter(role => !resolved.has(role));
     if (!roles.length) return [];
     if (roles.length === q.roles.length) return [q];

@@ -11,7 +11,7 @@ import { computed, ref, watch } from 'vue'
 import ThinkingPanel from './components/ThinkingPanel.vue'
 import ToolCallCard from './components/ToolCallCard.vue'
 import MarkdownContent from './components/MarkdownContent.vue'
-import { feedbackText, language, requestFailure, t, type Feedback } from './i18n'
+import { calculationSuggestions, feedbackText, language, requestFailure, t, type Feedback } from './i18n'
 import { fetchModels, streamRun } from './stream'
 import { applyActivityEvent, finishActivity } from './activity'
 import { createCredentialStore, useProviderCredential } from './credential-store'
@@ -24,9 +24,7 @@ const PROVIDERS: { value: ProviderName; label: string; placeholder: string }[] =
   { value: 'claude', label: 'Claude', placeholder: '' },
 ]
 
-const suggestions = computed(() => [
-  t('calculate', '12 × 34'), t('calculate', 'sin(π/2)'), t('calculate', '√169'), t('tutorLesson'),
-])
+const suggestions = computed(calculationSuggestions)
 
 const STORAGE_KEY = 'mac50g-web-settings'
 

@@ -40,6 +40,23 @@ test('保留每个目标、问题和原文，代选参数只影响有已核实�
   assert.deepEqual(start, initial(true));
 });
 
+test('同目标的参数补齐后仍须确认操作意图，旧手册或导师待办不能续算', () => {
+  const pending = initial();
+  const question = { goal: 1, roles: [], question: '是否委托实际操作？' };
+  pending.questions.push(question);
+  const source = '你随便';
+  const response = reply({ delegations: [{ goal: 1, roles: axes, source }] });
+  const next = resolveReply(pending, source, response);
+  assert.ok(next?.action === 'continue');
+  assert.deepEqual(next.pending.questions, [question]);
+  assert.equal(next.pending.facts.route, 'clarify');
+  for (const route of ['manual', 'tutor'] as const) {
+    const legacy = initial();
+    legacy.facts.route = route;
+    assert.equal(resolveReply(legacy, source, response), undefined);
+  }
+});
+
 test('分次补充保留独立原文位置，只提示仍未给出的参数，禁止后续覆盖', () => {
   const answer = (role: string, source: string) => ({ goal: 1, role, source });
   const half = resolveReply(initial(), '横轴从 −3.2 到 3.2', reply({ answers: [

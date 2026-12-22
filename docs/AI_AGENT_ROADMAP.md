@@ -6,7 +6,8 @@
 
 ## 1. 从哪里继续
 
-**已确定[单 Agent 分层规划与执行](AI_AGENT_ARCHITECTURE.md#顶层架构决策)。** 下一步先统一自然语言入口和任务记录。
+**本阶段只开放 Calculator。** 暂缓 Tutor 跟练和 Manual 独立问答，保留计算任务的手册检索。
+按[单 Agent 分层规划与执行](AI_AGENT_ARCHITECTURE.md#顶层架构决策)统一自然语言入口和任务记录。
 先在禁用设备时验收模型理解、候选选择、提槽与跨轮更新。现有演示和历史失败用于回归。
 
 [架构导读](AI_AGENT_ARCHITECTURE.md)和[五段演示](AI_AGENT_DEMOS.md)说明已有实现。下表仅列已测范围。
@@ -20,7 +21,7 @@
 | A6、A8 | [能力目录](../tools/packages/mac50g-agent/src/planning/catalog.ts)有 12 项审定技能和命令，另保留 L3 探索。[规划测试](../tools/packages/mac50g-agent/test/planning.test.ts)覆盖提槽、参数来源与跨层拒绝，[设备联调](../tools/evals/plan.smoke.mjs)核对矩阵、金融字段、两条曲线与单份纸带 |
 | A7、A9 | [上下文测试](../tools/packages/mac50g-agent/test/context.test.ts)与[会话检查点](../tools/packages/mac50g-agent/test/checkpoint.test.ts)覆盖压缩、复盘和未知写入。[待澄清任务](../tools/packages/mac50g-agent/test/dialogue.test.ts)独立保留原文、目标和未决角色。支持中断后核实矩阵并续算一个剩余命令。已完成任务可按[会话对象](../tools/packages/mac50g-agent/test/object-execution.test.ts)查询、取回或重新授权操作。[网页测试](../tools/packages/mac50g-agent/test/web.test.ts)验证对话隔离。退出后不恢复内存，不自动重放打印和写变量 |
 | A10、B3 | [实测记录](AI_AGENT_EVALUATION.md)有 Flash 四题配对、矩阵七配置及费用。只获准使用 DeepSeek Flash，未做跨模型对比或启用动态路由。长任务和留出集尚无总体结论 |
-| T1–T4 | [RPN 乘法首课](../tools/packages/mac50g-agent/test/tutor.test.ts)与[隔离跟练](../tools/evals/tutor.smoke.mjs)通过。学员由脚本模拟，真人效果尚未评估，其他主题可用手册答疑 |
+| T1–T4（暂缓） | 保留[RPN 乘法首课](../tools/packages/mac50g-agent/test/tutor.test.ts)与[隔离跟练](../tools/evals/tutor.smoke.mjs)的独立回归。学员由脚本模拟，真人效果尚未评估 |
 | B1–B4、C1–C4 | [评测入口](../tools/evals/README.md)、[脱敏轨迹](../tools/evals/report.mjs)与[面试材料](AI_AGENT_DEMOS.md)可复现。真实模型样本只用于分析个案 |
 
 ## 2. Agent 升级清单
@@ -74,7 +75,7 @@
 第 5、6 批共同落实步骤 6，第 7 批负责切换和清理。每批拆成可单独测试和回退的小提交。
 比较新旧计划时使用相同输入，只有当前生效的执行路径可以操作设备。
 
-1. [ ] **统一入口与基线。** 网页服务与完整评测统一经过 `runAssistant`，纳入导师对话、历史引用和续接。
+1. [ ] **统一入口与基线。** 网页服务与完整评测统一经过 `runAssistant`，覆盖计算操作、历史引用和续接。
    核对本轮原文、来源、对话与轮次。分别保存客户端聊天文本和本机可信记录。
    对照相同输入，验证自然语言受理阶段保留待办、不会预选能力或连接设备。切换对话不得继承其他会话的许可。
    本机命令、取消和批准事件独立处理。取消立即生效，确认绑定原操作，恢复仍须重读现场。
@@ -190,8 +191,7 @@ Vercel AI SDK 只负责模型交互，本地程序保留执行权。以下是完
 三层共用工具白名单、会话归属、授权、超时、步数预算、停止和证据记录。
 权限拒绝后不能换层或改用原始按键绕过。
 
-另设[计算器导师模式](#计算器导师模式)，让用户亲手操作 HP 50g，模型根据实际进度
-决定何时讲解、提示或让用户独立尝试。
+[计算器导师模式](#计算器导师模式)暂缓，先验收上述三层的计算任务。
 
 ### P0 执行安全与结果可信度
 
@@ -256,6 +256,8 @@ Vercel AI SDK 只负责模型交互，本地程序保留执行权。以下是完
   延迟和成本。仅在有实测收益时引入动态路由或并行只读研究，保留唯一写入执行器。
 
 ### 计算器导师模式
+
+以下为恢复教学后的设计目标。在此之前，网页助手和完整评测均不进入教学或独立问答流程。
 
 教学目标是让用户学会在 HP 50g 上独立完成同类任务。先用 RPN 入门验证教学流程，
 再扩展到模式与角度设置、金融表单、矩阵和绘图。与 A1、A3–A5 共用权限、观测和

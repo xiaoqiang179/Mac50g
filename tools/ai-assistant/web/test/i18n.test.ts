@@ -2,8 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { computed, reactive } from 'vue'
 import { applyActivityEvent } from '../src/activity.js'
-import { feedbackText, installLanguage, language, requestFailure, resolveLanguage, t, translations } from '../src/i18n.js'
+import { calculationSuggestions, feedbackText, installLanguage, language, requestFailure, resolveLanguage, t, translations } from '../src/i18n.js'
 import { fetchModels, streamRun } from '../src/stream.js'
+import { toolTitle } from '../src/tool-summary.js'
 import type { ActivityEntry, StreamEvent } from '../src/types.js'
 
 test('优先使用宿主语言，独立浏览器按语言偏好选择，无匹配回退英语', () => {
@@ -22,6 +23,18 @@ test('词条双语齐全，参数编号一致，插入的文字保持原样', ()
   }
   language.value = 'en'
   assert.equal(t('display', 'X: {1} $&'), 'Display: X: {1} $&')
+})
+
+test('中英文首页只推荐计算任务，保留计算过程中的手册检索展示', () => {
+  const suggestions = computed(calculationSuggestions)
+  language.value = 'zh-Hans'
+  assert.equal(t('prompt'), '输入计算任务，例如 12 × 34')
+  assert.deepEqual(suggestions.value, ['计算 12 × 34', '计算 sin(π/2)', '计算 √169', '计算 2 的 10 次方'])
+  assert.equal(toolTitle('search_hp50g_manual'), '查询 HP 50g 手册')
+  language.value = 'en'
+  assert.equal(t('prompt'), 'Enter a calculation, e.g. 12 × 34')
+  assert.deepEqual(suggestions.value, ['Calculate 12 × 34', 'Calculate sin(π/2)', 'Calculate √169', 'Calculate 2 to the 10th power'])
+  assert.equal(toolTitle('search_hp50g_manual'), 'Search the HP 50g manual')
 })
 
 test('切换已打开页面的标题、状态和工具卡，继续接收同一条执行记录', () => {

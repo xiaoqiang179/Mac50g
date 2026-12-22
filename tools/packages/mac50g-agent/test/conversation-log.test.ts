@@ -11,7 +11,8 @@ import {
 } from "../src/conversation-log.js";
 import type { MCPToolHandle } from "../src/mcp-client.js";
 import type { LLMProvider, LLMResponse } from "../src/providers/provider.js";
-import { interpretation } from "./interpret-fixture.js";
+import { answerManual } from "../src/manual-answer.js";
+import { interpretation, manualFacts } from "./interpret-fixture.js";
 
 type CompleteParams = Parameters<LLMProvider["complete"]>[0];
 type ScriptedResponse = LLMResponse | ((request: CompleteParams) => LLMResponse);
@@ -178,12 +179,55 @@ test("计算器对话持久化路由、模型轮次、思考、工具结果与�
   }
 });
 
-test("手册说明对话持久化检索结果与模型答复", async () => {
+test("助手记录分类和暂停结果，理解阶段不展示流式内容也不调用问答工具", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "mac50g-conversation-disabled-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const intent = "如何更换记忆电池？";
+  const log = await openConversationLog({ provider: "fake", intent }, directory);
+  const result = await runAssistant({
+    provider: scriptedProvider([request => {
+      request.callbacks?.onReasoningDelta?.("理解请求");
+      request.callbacks?.onTextDelta?.("说明");
+      return interpretation(intent, "manual");
+    }]),
+    intent, log,
+    openCalculator: async () => assert.fail("不应连接计算器"),
+    onEvent: () => assert.fail("不应展示中间内容"),
+  });
+  await log.flush();
+  const records = await readLogRecords(directory);
+  assert.deepEqual(records.map(r => r.type), ["run_start", "model_request", "model_response", "run_end"]);
+  assert.equal(records[2].phase, "route");
+  assert.deepEqual(records[2].response, interpretation(intent, "manual"));
+  assert.equal(records[2].decision, "manual");
+  assert.equal(records[3].route, "unavailable");
+  assert.equal(records[3].status, "ok");
+  assert.deepEqual(records[3].result, result);
+  assert.equal(result.verified, false);
+});
+
+test("助手在理解请求失败时记录错误和 run_end", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "mac50g-conversation-failed-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const intent = "输入 2";
+  const log = await openConversationLog({ provider: "fake", intent }, directory);
+  await assert.rejects(runAssistant({
+    provider: scriptedProvider([() => { throw new Error("理解失败"); }]),
+    intent, log,
+    openCalculator: async () => assert.fail("不应连接计算器"),
+  }), /理解失败/);
+  await log.flush();
+  const records = await readLogRecords(directory);
+  assert.equal(records.at(-1)?.type, "run_end");
+  assert.equal(records.at(-1)?.status, "error");
+  assert.equal(records.at(-1)?.error.message, "理解失败");
+});
+
+test("独立手册模块持久化检索结果与模型答复", async () => {
   const directory = await mkdtemp(join(tmpdir(), "mac50g-conversation-manual-"));
   try {
     const intent = "如何更换记忆电池？";
     const provider = scriptedProvider([
-      interpretation(intent, "manual"),
       (request) => {
         request.callbacks?.onReasoningDelta?.("引用第 1-2 页");
         request.callbacks?.onTextDelta?.("见手册 1-2。");
@@ -193,10 +237,8 @@ test("手册说明对话持久化检索结果与模型答复", async () => {
     const log = await openConversationLog({
       provider: provider.name, model: provider.model, intent,
     }, directory);
-    const result = await runAssistant({
+    const result = await answerManual({
       provider,
-      intent,
-      openCalculator: async () => { throw new Error("不应连接计算器"); },
       lookupManual: async () => ({
         mode: "keyword",
         results: [{
@@ -205,34 +247,24 @@ test("手册说明对话持久化检索结果与模型答复", async () => {
         }],
       }),
       log,
-    });
+    }, manualFacts(intent));
     await log.flush();
     assert.equal(result.answer, "见手册 1-2。");
     const records = await readLogRecords(directory);
     assert.deepEqual(records.map((record) => record.type), [
-      "run_start",
-      "model_request", "model_response",
-      "tool_start", "tool_result",
-      "model_request", "model_response",
-      "run_end",
+      "run_start", "tool_start", "tool_result", "model_request", "model_response",
     ]);
-    assert.equal(records[2].phase, "route");
-    assert.deepEqual(records[2].response, interpretation(intent, "manual"));
-    assert.equal(records[2].decision, "manual");
-    assert.equal(records[4].name, "search_hp50g_manual");
-    assert.match(JSON.stringify(records[5].messages), /backup battery CR2032/);
-    assert.equal(records[5].phase, "manual");
-    assert.equal(records[6].reasoning, "引用第 1-2 页");
-    assert.equal(records[6].streamedText, "见手册 1-2。");
-    assert.equal(records[7].status, "ok");
-    assert.equal(records[7].route, "manual");
-    assert.equal(records[7].result.answer, "见手册 1-2。");
+    assert.equal(records[2].name, "search_hp50g_manual");
+    assert.match(JSON.stringify(records[3].messages), /backup battery CR2032/);
+    assert.equal(records[3].phase, "manual");
+    assert.equal(records[4].reasoning, "引用第 1-2 页");
+    assert.equal(records[4].streamedText, "见手册 1-2。");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
 });
 
-test("手册检索失败时对话记录保留错误与 run_end", async () => {
+test("独立手册检索失败时记录工具错误", async () => {
   const directory = await mkdtemp(join(tmpdir(), "mac50g-conversation-error-"));
   try {
     const intent = "如何更换记忆电池？";
@@ -240,22 +272,17 @@ test("手册检索失败时对话记录保留错误与 run_end", async () => {
       provider: "fake", intent,
     }, directory);
     await assert.rejects(
-      runAssistant({
-        provider: scriptedProvider([interpretation(intent, "manual")]),
-        intent,
-        openCalculator: async () => { throw new Error("不应连接计算器"); },
+      answerManual({
+        provider: scriptedProvider([]),
         lookupManual: async () => { throw new Error("手册查询失败"); },
         log,
-      }),
+      }, manualFacts(intent)),
       /手册查询失败/,
     );
     await log.flush();
     const records = await readLogRecords(directory);
     const toolResult = records.find((record) => record.type === "tool_result");
     assert.equal(toolResult?.error, "手册查询失败");
-    assert.equal(records.at(-1)?.type, "run_end");
-    assert.equal(records.at(-1)?.status, "error");
-    assert.equal(records.at(-1)?.error.message, "手册查询失败");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

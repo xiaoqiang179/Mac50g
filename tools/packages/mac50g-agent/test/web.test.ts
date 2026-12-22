@@ -48,12 +48,51 @@ test("web server selects an available port and exposes readiness", async () => {
   }
 });
 
+test("网页只接受计算任务，客户端参数和历史不能恢复导师或手册问答", async t => {
+  let connections = 0;
+  const calls: string[] = [];
+  const server = await startWebServer({
+    port: 0, socketPath: "/tmp/unused.sock", serverEntry: "/tmp/unused-mcp.js",
+    webDist: join(logDirectory, "unused-web"), settleMs: 0, maxIterations: 1,
+    createProvider: () => ({
+      name: "fake", listModels: async () => [],
+      async complete({ tools }) {
+        calls.push(...tools.map(t => t.name));
+        assert.deepEqual(tools.map(t => t.name), ["interpret_request"]);
+        return calls.length === 1
+          ? interpretation("教我用 RPN 做乘法", "tutor")
+          : interpretation("What does ENTER do?", "manual");
+      },
+    }),
+    createMCPClient: () => ({
+      connect: async () => { connections++; },
+      listTools: async () => [], callTool: async () => assert.fail("不得调用设备"), close: async () => {},
+    }),
+  });
+  t.after(() => server.close());
+  for (const [intent, language] of [["/tutor", "zh-Hans"], ["教我用 RPN 做乘法", "zh-Hans"], ["What does ENTER do?", "en"]]) {
+    const response = await fetch(server.url + "/api/run", {
+      method: "POST", body: JSON.stringify({
+        provider: "openai", apiKey: "test", intent, language, conversationId: "one",
+        mode: "manual", tutor: true, history: [{ role: "user", content: "开启导师模式" }],
+      }),
+    });
+    const events = (await response.text()).trim().split("\n\n").map(line => JSON.parse(line.slice(6)));
+    assert.deepEqual(events.map(event => event.type), ["done"]);
+    assert.match(events[0].result.answer, language === "en" ? /currently|temporarily/i : /已暂停/);
+    assert.deepEqual(events[0].result.keys, []);
+    assert.equal(events[0].result.toolCallCount, 0);
+    assert.equal(events[0].result.verified, false);
+  }
+  assert.deepEqual(calls, ["interpret_request", "interpret_request"]);
+  assert.equal(connections, 0);
+});
+
 test("第二个 /api/run 在任务进行中返回 409", async () => {
   const intent = "如何更换电池";
   const webDist = await mkdtemp(join(tmpdir(), "mac50g-web-"));
   await writeFile(join(webDist, "index.html"), "<!doctype html><title>Mac50g</title>");
   let release: (() => void) | undefined;
-  let routed = false;
   const server = await startWebServer({
     port: 0,
     socketPath: "/tmp/unused.sock",
@@ -65,12 +104,8 @@ test("第二个 /api/run 在任务进行中返回 409", async () => {
       name: "fake",
       listModels: async () => [],
       complete: () => new Promise<LLMResponse>((resolve) => {
-        if (!routed) {
-          routed = true;
-          release = () => resolve(interpretation(intent, "manual"));
-          return;
-        }
-        resolve({ kind: "final", text: "说明" });
+        assert.equal(release, undefined);
+        release = () => resolve(interpretation(intent, "manual"));
       }),
     }),
     createMCPClient: () => ({
@@ -99,7 +134,7 @@ test("第二个 /api/run 在任务进行中返回 409", async () => {
     release?.();
     const firstResponse = await first;
     assert.equal(firstResponse.status, 200);
-    await firstResponse.text();
+    assert.match(await firstResponse.text(), /已暂停/);
   } finally {
     release?.();
     await server.close();

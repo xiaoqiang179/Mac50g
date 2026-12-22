@@ -10,6 +10,9 @@
 目标是让用户说明要取得的结果和限制，由助手在指定机型上完成获准的操作，并逐项给出可核实的证据。
 以下是后续实施和评审的依据。通用规划、跨机型执行与恢复仍待验收。
 
+**2026-12-22 起仅开放 Calculator。** 独立手册问答（Manual）和导师跟练（Tutor）暂停。
+计算器任务仍可检索说明书，核对菜单路径、按键和读回方法。
+
 - **全局计划管目标和依赖。** 模型先理解请求，看到候选能力后再提出步骤、输入来源和预期效果。
   计划保留用户要求的全部结果，具体按键取决于执行时的机型、模式、菜单和栈。
 - **本机状态机管任务生命周期。** TypeScript 控制器维护一份[带版本的任务记录](AI_AGENT_ROADMAP.md#统一任务记录)，
@@ -32,9 +35,23 @@
 | 5. 整体预检与授权 | 本机控制器 | 按已选定义核对目标覆盖、参数来源与类型、对象消耗、机型支持、权限和验收条件。提案错误交回模型修正，信息不足才追问用户，权限不足须独立确认或拒绝 |
 | 6. 串行执行、核验与恢复 | 本机执行器、宿主和 ROM | 按许可复核现场、执行、稳定读回并逐目标登记证据。模型依据实际记录解释结果。若有步骤受阻，按下方规则决定重规划、暂停或结束 |
 
-上述编号用于逐项评审。一次请求只经过需要的步骤。手册答疑可以在检索后直接引用来源回答，
-复盘只读当前对话记录，跟练默认只观察。写入必须经过整体预检，临时需要现场信息时先限定只读范围。
+上述编号用于逐项评审。一次请求只经过需要的步骤。复盘只读当前对话记录。
+写入必须经过整体预检，临时需要现场信息时先限定只读范围。
 停止按钮、显式控制命令和绑定原操作的确认事件由控制器单独处理。紧急停止不等待模型响应。
+
+### 第 2 步当前的受理范围
+
+| 模型给出的分类 | 本机处理 |
+| --- | --- |
+| `calculator` | 用户明确委托操作或观察计算器。先检查缺项，满足条件后再进入规划与授权 |
+| `clarify` | 保留目标与已知参数，追问未明确的意图或参数。补齐参数不能代替确认操作意图 |
+| `manual`、`tutor` | 仅用于识别暂停的请求。即使带有追问，也直接提示暂停，不连接设备、不检索答案、不覆盖计算待办 |
+
+若同一请求包含操作和独立问答或跟练目标，整轮暂停，避免只执行其中一部分。
+为完成计算而查阅手册、报告结果仍属于 Calculator。
+显式命令 `/tutor` 和 `/manual` 由入口直接提示暂停。有待办时，模型先判断本轮是否换题。
+换题后先核对新请求的分类，再决定是否替换待办。独立的[手册回答](../tools/packages/mac50g-agent/src/manual-answer.ts)
+和[导师](../tools/packages/mac50g-agent/src/tutor.ts)仅供回归测试。
 
 ### 计划、能力与机型
 
@@ -70,7 +87,7 @@
 ## 用半分钟介绍项目
 
 Mac50g 在 macOS 上用 AppKit 提供界面，用 Swift 管理设备会话，用 C 内核运行 HP 50g ROM。
-我把 AI 助手做成独立的 TypeScript 进程。用户可以问操作方法，也可以让助手实际按键。
+AI 助手运行在独立的 TypeScript 进程中。用户可以委托助手操作计算器、读取结果并复盘。
 模型提出动作，本地程序校验后依次执行。模拟器把屏幕和栈读回，助手据此回答。
 为了检查模型有没有做错题，我把模型建议、实际按键和计算结果分开记录，并用隔离的 ROM 宿主回放。
 
@@ -80,7 +97,7 @@ Mac50g 内嵌助手和浏览器都通过[网页服务](../tools/packages/mac50g-
 [启动程序](../tools/packages/mac50g-agent/src/index.ts)用 `--web` 启动服务，模型和用户输入由每轮请求提供。
 [完整评测](../tools/evals/agent.mjs)直接调用同一个 `runAssistant`。
 
-下图沿用 `9bbcc3b` 的分流逻辑。部分请求在进入两阶段模型调用前已由本地逻辑接管，
+下图展示当前入口。部分请求在进入两阶段模型调用前已由本地逻辑接管，
 候选检索、普通计划和对象计划也各有判断。图中的“通用请求”只代表其中一条路径。
 [目标架构](AI_AGENT_ROADMAP.md#统一任务记录)要求所有自然语言先由模型解释，
 提案、授权、执行和证据都关联到同一任务版本。迁移进展见[实施批次](AI_AGENT_ROADMAP.md#实施批次与退出条件)。
@@ -90,11 +107,11 @@ Mac50g 内嵌助手 / 浏览器
     │ POST /api/run
     ▼
 runAssistant ─────── 通用请求 → 模型提出目标、依赖、实体、约束与检索词
+    │                         ├── 手册问答或跟练 → 提示暂停，保留计算待办
     │                         ├── 证据缺失或需要澄清 → 不连接设备
-    │                         ├── 手册问题 → SQLite 检索 → 模型解释并引用来源
     │                         └── 已知能力 → 候选与手册 → 模型填槽 → 整份计划预检
     ├── 有待澄清任务 → 模型判断补充、委托、取消或换题 → 只合入可核对的回答
-    ├── 跟练 → 只读观测，等待用户操作
+    ├── /tutor 或 /manual → 提示暂停
     ├── 复盘 → 查当前对话记录
     ├── 对象引用 → 本地查询或澄清，需要操作时持锁核对对象、执行并验证
     ├── 清栈 → 持锁、独立确认、复核所有对象后单次执行
@@ -132,7 +149,7 @@ runAgentLoop ←───────── 工具结果 / 下一轮 ───�
 
 ## 谁持有什么状态
 
-- **对话级**的导师进度和检查点由[网页服务](../tools/packages/mac50g-agent/src/web.ts)关联到当前对话。切换对话或退出进程会失去这份内存状态。传入的聊天文本不能充当按键记录。
+- **对话级**的检查点由[网页服务](../tools/packages/mac50g-agent/src/web.ts)关联到当前对话。切换对话或退出进程会失去这份内存状态。传入的聊天文本不能充当按键记录。
 - **任务级**的原题、计划、动作预算和验证器在一次运行中共享。锁令牌由计算器会话在提交时添加，模型无权管理锁。
 - **设备级**的队列、长按、LCD 和栈归 Swift 宿主和模拟器管理。用户紧急停止会撤销输入。恢复前必须重新读取现场。
 
@@ -160,8 +177,8 @@ runAgentLoop ←───────── 工具结果 / 下一轮 ───�
 按原目标编号和未决角色交回。首轮追问也可以使用开放角色。模型在看到候选后使用
 [字段映射](../tools/packages/mac50g-agent/src/planning/bindings.ts)关联原实体和问题。
 例如，“函数”引用原始表达式，“坐标范围”通过 `questionBindings` 对应同一候选中的四个边界。
-程序逐轮核对原文位置，保留旧值和依赖。缺项未齐时继续问，
-取消或换题时清除旧任务。客户端历史、手册例题与模型指令都不能提供操作授权。
+程序逐轮核对原文位置，保留旧值和依赖。缺项未齐时继续问，取消时清除待办。
+换题时若模型返回暂停的分类，原待办仍可继续。客户端历史、手册例题与模型指令都不能提供操作授权。
 
 用户明确委托选择时，[参数核验](../tools/packages/mac50g-agent/src/planning/grounding.ts)
 只开放能力目录里与当前输入一致且尚未给出的值。当前仅支持两组实测窗口。
@@ -253,7 +270,7 @@ runAgentLoop ←───────── 工具结果 / 下一轮 ───�
 
 | 想讲清的问题 | 从这里读 | 设计取舍 |
 | --- | --- | --- |
-| 什么时候接管计算器 | [runAssistant](../tools/packages/mac50g-agent/src/assistant.ts) 和 [CalculatorSession](../tools/packages/mac50g-agent/src/calculator-session.ts) | 手册不连设备，跟练只读，代操作才申请写锁 |
+| 什么时候接管计算器 | [runAssistant](../tools/packages/mac50g-agent/src/assistant.ts) 和 [CalculatorSession](../tools/packages/mac50g-agent/src/calculator-session.ts) | 暂停的模式不连接设备，代操作须先申请写锁 |
 | 如何接入多家模型 | [createProvider](../tools/packages/mac50g-agent/src/providers/factory.ts)、[streamCompletion](../tools/packages/mac50g-agent/src/providers/sdk.ts)、[消息转换](../tools/packages/mac50g-agent/src/providers/messages.ts) | AI SDK 6 处理流式协议，保留 DeepSeek 推理回传和 Claude 签名。用可注入的 LLMProvider 做离线回放 |
 | 手册从哪里来 | [手册检索](../tools/packages/mac50g-agent/src/manual-search.ts) 和 [只读索引](../tools/packages/mac50g-agent/src/manual-index.ts) | Agent 在 Node.js 进程内读取 SQLite。两库共享一次本机查询向量，摘要不匹配的库只按关键词检索 |
 | 一轮对话如何继续 | [runAgentLoop](../tools/packages/mac50g-agent/src/agent.ts) 和 [requestModel、observeTool](../tools/packages/mac50g-agent/src/run-steps.ts) | 主循环选择下一步，共用函数将同一工具编号写入日志和界面事件 |
@@ -262,7 +279,6 @@ runAgentLoop ←───────── 工具结果 / 下一轮 ───�
 | 谁运行 ROM | [EmulatorSession](../Sources/Mac50g/EmulatorSession.swift) 和 [Emu48LegacyCore.h](../Sources/Emu48LegacyCore/include/Emu48LegacyCore.h) | worker 处理排队输入，通过稳定 C 接口运行模拟内核。AppKit 与 Agent 均不直接操作 CPU 寄存器 |
 | 结果为什么可信、何时不够 | [按键后等待](../tools/packages/mac50g-agent/src/key-readback.ts)、[最终读回](../tools/packages/mac50g-agent/src/verify.ts)、[一致性检查](../tools/packages/mac50g-agent/src/verification.ts) | 共用队列和 CPU 空闲判据。最终读回比较相邻两次 LCD、焦点、栈、深度和长按状态，单独核对最终声明 |
 | 如何暂停和复盘 | [检查点](../tools/packages/mac50g-agent/src/checkpoint.ts)、[续算](../tools/packages/mac50g-agent/src/resume.ts)、[复盘](../tools/packages/mac50g-agent/src/recap.ts) | 分开记录请求、接收、观察到变化、已验证和未知。复盘不连设备 |
-| 如何跟练 | [导师](../tools/packages/mac50g-agent/src/tutor.ts) | 每条消息触发一次观测，明确请求演示才另开持锁任务 |
 | 如何限制长对话 | [上下文](../tools/packages/mac50g-agent/src/context.ts) | 压缩保留原题和最近六轮完整工具配对，重复观测或多次输入失败会暂停 |
 
 ## 怎样复现和解释数据

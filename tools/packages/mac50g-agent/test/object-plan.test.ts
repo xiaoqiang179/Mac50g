@@ -113,13 +113,10 @@ test('复合请求只追问缺失的尺寸，补参只能在原会话使用一�
   assert.equal(checkpoint.pendingRequest(), undefined);
 });
 
-test('打断澄清、取消、切换到其他任务或混入额外操作不能继承前一请求', async () => {
-  const manual = '如何更换电池';
+test('打断澄清、取消或混入额外操作不能继承前一请求', async () => {
   for (const [text, replies] of [
     ['取消', [call('resolve_request', { action: 'cancel' })]],
     ['/objects', []], ['查看对象 #1', []], ['不要打印这个矩阵', []],
-    [manual, [call('resolve_request', { action: 'new' }), interpretation(manual, 'manual'),
-      { kind: 'final', text: '手册说明' }]],
   ] satisfies [string, LLMResponse[]][]) {
     const checkpoint = createCheckpoint();
     await turn(checkpoint, original, [clarify]);
@@ -127,6 +124,28 @@ test('打断澄清、取消、切换到其他任务或混入额外操作不能�
     assert.deepEqual(reply.keys, []);
     assert.equal(checkpoint.pendingRequest(), undefined);
   }
+});
+
+test('暂停的模式不覆盖计算待办，用户仍可补充原任务', async () => {
+  const checkpoint = createCheckpoint();
+  await turn(checkpoint, original, [clarify]);
+  const pending = checkpoint.pendingRequest();
+  assert.ok(pending);
+  for (const command of ['/tutor', '/tutor 暂停', '/manual ENTER']) {
+    const result = await turn(checkpoint, command, []);
+    assert.match(result.answer, /已暂停/);
+    assert.deepEqual(checkpoint.pendingRequest(), pending);
+  }
+  for (const [text, route] of [['如何更换电池', 'manual'], ['请带我练习乘法', 'tutor']] as const) {
+    const result = await turn(checkpoint, text, [
+      call('resolve_request', { action: 'new' }), interpretation(text, route),
+    ]);
+    assert.match(result.answer, /已暂停/);
+    assert.deepEqual(checkpoint.pendingRequest(), pending);
+  }
+  const continued = await turn(checkpoint, '3 阶', [size('3 阶'), plan(3, 3)], { openCalculator: async () => matrixHost() });
+  assert.ok(continued.verified, continued.answer);
+  assert.equal(checkpoint.pendingRequest(), undefined);
 });
 
 test('补参不可从历史捏造尺寸、替换本轮值或扩大原来的打印范围', async () => {

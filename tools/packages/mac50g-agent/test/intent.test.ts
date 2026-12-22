@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runAssistant } from '../src/assistant.js';
+import { createCheckpoint } from '../src/checkpoint.js';
 import { manualQuery, readInterpretation, requirements, type Goal } from '../src/planning/intent.js';
 import { planSchema } from '../src/planning/request.js';
-import type { LLMProvider, LLMResponse } from '../src/providers/provider.js';
+import type { LLMResponse } from '../src/providers/provider.js';
 
 function proposal(goals: Goal[], extra: Record<string, unknown> = {}): LLMResponse {
   return { kind: 'tool_calls', calls: [{
@@ -65,22 +66,38 @@ test('意图不完整时交还模型提出的问题，无需获得写锁', async
   assert.equal(result.verified, false);
 });
 
-test('手册检索使用本轮原文及去重术语，动作词不提供设备权限', async () => {
+test('检索词可用于内部检索，暂停的模式即使带操作词和追问也不会成为设备待办', async () => {
   const source = '这种图怎么出到纸上？';
-  const model: LLMProvider = {
-    name: 'script', listModels: unused,
-    complete: async ({ tools }) => tools.length
-      ? proposal([{ ...first, source, terms: ['PRLCD', 'PRLCD'] }], { route: 'manual' })
-      : { kind: 'final', text: '说明' },
-  };
-  const result = await runAssistant({
-    intent: source, provider: model, openCalculator: unused,
-    lookupManual: async query => {
-      assert.equal(query, source + '\nPRLCD');
-      return { mode: 'keyword', results: [] };
-    },
-  });
-  assert.equal(result.answer, '说明');
+  for (const route of ['manual', 'tutor']) {
+    const checkpoint = createCheckpoint();
+    const response = proposal([{ ...first, source, terms: ['PRLCD', 'PRLCD'] }], {
+      route, questions: [{ goal: 1, roles: ['target'], question: '打印哪个对象？' }],
+    });
+    const facts = readInterpretation(response, source);
+    assert.ok(facts);
+    assert.equal(manualQuery(source, facts), source + '\nPRLCD');
+    const result = await runAssistant({
+      intent: source, checkpoint, openCalculator: unused, lookupManual: unused,
+      provider: { name: 'script', listModels: unused, complete: async () => response },
+    });
+    assert.match(result.answer, /已暂停/);
+    assert.equal(result.toolCallCount, 0);
+    assert.equal(checkpoint.pendingRequest(), undefined);
+  }
+});
+
+test('多目标请求包含独立问答或跟练时，不提前执行其中的计算目标', async () => {
+  for (const [route, source] of [['manual', '再解释绘图菜单的用法'], ['tutor', '再带我练习调整窗口']]) {
+    const goals = [first, { source, goal: source, terms: ['PLOT'], dependsOn: [1] }];
+    const checkpoint = createCheckpoint();
+    const result = await runAssistant({
+      intent: first.source + source, checkpoint, openCalculator: unused, lookupManual: unused,
+      provider: { name: 'script', listModels: unused, complete: async () => proposal(goals, { route }) },
+    });
+    assert.match(result.answer, /已暂停/);
+    assert.deepEqual(result.keys, []);
+    assert.equal(checkpoint.pendingRequest(), undefined);
+  }
 });
 
 test('绘图缺少窗口时逐项澄清，复合请求不能误打印当前栈顶或盲改已有函数', async () => {

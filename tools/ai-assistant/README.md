@@ -84,9 +84,10 @@ node tools/ai-assistant/knowledge-base/search.mjs --search='RPN' --db tools/ai-a
 
 ## 功能
 
+当前仅开放计算器操作（Calculator）。独立手册问答（Manual）和导师跟练（Tutor）已暂停。
+
 - 对话式输入计算意图，AI 通过按键驱动真实 HP 50g ROM 计算；
 - 操作前查询 SQLite 的菜单、按键和读回步骤，也能按当前界面补查；
-- 询问按键用法、硬件维护或设置时，助手直接查询 SQLite 手册并附来源页码，这条路径无需启动模拟器；
 - 以可展开的「工具卡片」逐步展示 `press_keys` / `read_display_text` /
   `read_stack` 等工具调用与结果；
 - 助手答复按 Markdown 渲染（标题、列表、代码块、表格等），禁用模型输出的原始 HTML；

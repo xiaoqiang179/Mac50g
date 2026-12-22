@@ -65,12 +65,11 @@ export const translations = {
   vision: ['Send a screenshot of the calculator to the model. Requires image input support.', '将计算器屏幕截图发送给模型，需要模型支持图像输入。'],
   stop: ['Stop', '停止'],
   submit: ['Send', '发送'],
-  prompt: ['Ask a question, e.g. calculate 12 × 34', '输入问题，例如计算 12 × 34'],
+  prompt: ['Enter a calculation, e.g. 12 × 34', '输入计算任务，例如 12 × 34'],
   loading: ['Loading', '加载中'],
   conversation: ['Conversation', '对话'],
   scroll: ['Scroll to bottom', '滚动到底部'],
   welcome: ['What would you like to calculate? The assistant uses the HP\u00a050g and checks the display and stack.', '说说你想算什么，助手会操作 HP\u00a050g，再读取屏幕和栈来核对结果。'],
-  tutorLesson: ['Teach me RPN multiplication', '教我用 RPN 做乘法'],
   calculate: ['Calculate {0}', '计算 {0}'],
   powerExample: ['Calculate 2 to the 10th power', '计算 2 的 10 次方'],
   verified: ['Execution verified', '执行已验证'],
@@ -161,6 +160,11 @@ export type TextKey = keyof typeof translations
 export function t(key: TextKey, ...args: unknown[]): string {
   const text = translations[key][language.value === 'zh-Hans' ? 1 : 0]
   return text.replace(/\{(\d+)\}/g, (_, index) => String(args[index]))
+}
+
+// 点击建议会直接发送请求。当前只提供计算任务，执行中仍可显示手册检索记录。
+export function calculationSuggestions(): string[] {
+  return [t('calculate', '12 × 34'), t('calculate', 'sin(π/2)'), t('calculate', '√169'), t('powerExample')]
 }
 
 export interface Feedback {

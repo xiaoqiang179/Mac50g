@@ -9691,3 +9691,21 @@ Node helper、把 agent/MCP 打成无 node_modules 的 bundle，并补齐第三�
   和 `pnpm --dir tools test` 通过，工具与离线评测合计 387 项。用已有 Swift 测试包运行
   `AIAgentLaunchConfigurationTests`，3 项通过。另用构建后的服务核对首页和健康检查，
   在同一对话中暂停再退出教学，关闭父管道后服务正常退出。未调用真实模型或 ROM。
+
+## 2026-12-22 — 记录 0424 — 助手暂时只开放 Calculator
+
+- 阶段 5 助手先集中验证计算器任务。更新架构导读、项目计划、路线图、演示和工具说明。
+  网页 `App.vue`、`i18n.ts` 的中英文首页只推荐计算任务，`web.ts` 不再维护导师会话。
+- `assistant.ts` 直接拦截显式命令。自然语言继续由 `planning/intent.ts` 的模型提案分类。
+  识别为手册问答或跟练就提示暂停，不检索答案、不连接设备、不写入计算待办。
+  原手册回答移至独立的 `manual-answer.ts`，与导师模块分别保留测试。计算流程仍可查阅 SQLite 手册。
+- 修改 `planning/dialogue.ts` 和待办更新顺序。暂停的请求不替换原待办，补全参数不能消除
+  同一目标的意图问题。网页与 Agent 回归覆盖混合目标、旧客户端参数、日志、跨轮补参与设备调用边界。
+- `pnpm --dir tools build`、`typecheck`、`test` 通过，工具与离线评测合计 394 项。
+  `eval:probes --strict` 的 34 例无差异。用构建后的网页服务和本机模拟模型检查 SDK 事件流，
+  在同一对话交替发送显式命令、跟练和手册问题，三次待办快照一致，最后可取消原任务。
+- `eval:smoke` 的 26 个隔离 HP 50g ROM 场景通过，包含跨轮矩阵、积分、绘图和直接调用
+  导师模块的独立回归。`AIAgentLaunchConfigurationTests` 3 项通过。已同步 CodeGraph，
+  检查修改文档的本地链接并通过 `git diff --check`。
+- 未调用外部模型。下一步继续评审 Calculator 的意图提取、跨轮修订及原文依据，
+  并单独评估真实模型对操作、问答和跟练的区分情况。
