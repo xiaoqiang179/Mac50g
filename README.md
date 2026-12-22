@@ -1,3 +1,6 @@
+<p align="center">
+  <img src="Packaging/AppIcon-legacy.png" width="96" height="96" alt="Mac50g app icon">
+</p>
 <h1 align="center">Mac50g</h1>
 <p align="center"><strong>HP 50g and 48GX graphing calculator emulator for macOS</strong></p>
 <p align="center">
@@ -15,9 +18,9 @@ Mac50g runs HP 50g and HP 48GX ROMs in a native AppKit interface on **macOS 13 o
 Work in algebraic or RPN mode, plot functions, and inspect printed output alongside
 the calculator. You can use the calculator offline without an AI account.
 
-![Mac50g with a sine plot on the HP 82240B paper roll, the HP 50g calculator, and the AI assistant](docs/images/mac50g-ai-assistant.jpg)
+![Mac50g workspace with the HP 82240B printer on the left, the HP 50g in the center, and the AI assistant on the right](website/src/media/workspace-en.jpg)
 
-*Workspace before the language selector and compact printer controls were added. The printer shows a sample paper roll. The LCD shows two calculations performed by the HP 50g ROM.*
+*The HP 50g plots `SIN(3*X)*COS(X/2)` in radians. The paper roll shows the equation and its graph.*
 
 ## Quick start
 

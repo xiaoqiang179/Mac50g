@@ -1,3 +1,6 @@
+<p align="center">
+  <img src="Packaging/AppIcon-legacy.png" width="96" height="96" alt="Mac50g 应用图标">
+</p>
 <h1 align="center">Mac50g</h1>
 <p align="center"><strong>原生 macOS HP 50g 和 48GX 图形计算器模拟器</strong></p>
 <p align="center">
@@ -15,9 +18,9 @@ Mac50g 在 **macOS 13 及以上版本**运行 HP 50g 和 HP 48GX ROM。你可以
 代数或逆波兰（RPN）模式计算、绘制函数曲线，同时在旁边查看打印输出。
 计算器可以离线使用，无需 AI 账户。
 
-![Mac50g 三栏界面，左侧为打印正弦曲线的 HP 82240B，中间为 HP 50g，右侧为 AI 助手](docs/images/mac50g-ai-assistant.jpg)
+![Mac50g 工作区，左侧为 HP 82240B 打印机，中间为 HP 50g，右侧为 AI 助手](website/src/media/workspace-zh.jpg)
 
-*图为新增语言选择和紧凑打印机工具栏前的界面。左侧显示导入的示例纸卷，中间的 LCD 显示由 HP 50g ROM 执行的两道计算。*
+*HP 50g 在弧度制下绘制 `SIN(3*X)*COS(X/2)`，左侧纸带上印有公式和对应的曲线。*
 
 ## 快速上手
 

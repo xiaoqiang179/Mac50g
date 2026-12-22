@@ -70,7 +70,9 @@ Carlier、Christoph Gießelink 及其他贡献者开发，并以 GPL 第 2 版�
 | `Sources/Mac50gHost/HP50gKey.swift` | 历史记录来自 Real Calcs 3.0；当前 50 个普通 row/mask 已逐项复核 Carl Reinke 的 GPL-2.0-or-later Calypso 2K KML，ON 使用独立 wake 路径 | 通过宿主模块编译进应用 | 署名和参考版本见 [NOTICE](../../NOTICE.md#键盘)。`KeyboardShortcutsTests` 逐键核对矩阵和独立唤醒线 |
 | `Sources/Mac50gHost/HP48GXKey.swift`、`Sources/Mac50g/HP48GXKeyboardPanel.swift` | 用 Eric Rechlin 的 Real 48GX 核对布局、图例和矩阵，另以 x48 的 `buttons_gx` 核对 49 个接点 | 原生 AppKit 绘制、逻辑键和矩阵数据编译进应用 | 不复制上游界面、图片、皮肤及脚本。核对方法见下文 |
 | `docs/archive/images/calypso2k-de-50g-skin.jpg` | 展示 Carl Reinke 的 Calypso 2K HP 50g 皮肤；本地 KML 声明 GPL 第 2 版或后续版本 | 不进入应用或 DMG；进入完整仓库源码归档时会包含 | 文档中保留来源和署名；发布前复核截图内固件输出、商标与美术再现边界 |
-| `docs/images/mac50g-ai-assistant.jpg` | 中英文使用说明的三栏工作区截图 | 仅进入源码归档 | 发布前复核 LCD 与纸带内容 |
+| `website/src/media/workspace-en.jpg`、`website/src/media/workspace-zh.jpg` | 官网与中英文 README 共用的 Mac50g 三栏工作区截图 | 用于官网，随仓库源码归档，不进入应用或 DMG | 发布前复核 LCD 与纸带内容 |
+| `Packaging/AppIcon-legacy.png` | 系统渲染的 Mac50g 完整应用图标，中英文 README 直接引用 1024×1024 原图 | 旧工具链用它生成应用图标 | 支持 Icon Composer 的工具链使用 `Packaging/AppIcon.icon` |
+| `docs/archive/images/mac50g-ai-assistant.jpg` | 旧版三栏工作区截图 | 仅进入源码归档 | 发布前复核 LCD 与纸带内容 |
 | `docs/archive/images/default_skin.jpg` | 项目自有 AppKit 外观截图，LCD 区域包含 ROM 运行输出 | 不进入应用或 DMG；进入完整仓库源码归档时会包含 | 不列为第三方组件；公开发布前仍复核固件输出和商标，必要时换用合成显示内容 |
 | `reference/satrun/` | Gilbert Fernandes、Eric Rechlin、Matthew Mastracci 的 Saturn 汇编、处理器和 Saturn+ opcode 资料；文件身份、来源与分发条件见 `reference/README.md` | 不进入应用或 DMG；进入 Git 源码归档 | 保留原始 PDF/TXT 字节、作者署名和文件内分发条件；只作事实参考，不替代迁移文件的逐项来源记录 |
 
