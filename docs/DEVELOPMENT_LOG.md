@@ -106,3 +106,10 @@
   另采集 HP 48GX 的 2 ENTER 3 + 结果。未向网站加入 ROM、用户存档或模型配置。
 - 干净目录 npm ci、构建与 4 项静态检查通过。浏览器复测中英文、缩放、手机菜单和子路径，
   见 `website/design-qa.md`。下一步单独接入手动 Pages 发布，尚未对外部署。
+
+## 2026-12-22 — 记录 0444 — 配置 GitHub Pages 手动发布
+
+- 新增 `.github/workflows/pages.yml` 和 `website/README.md`。从 Actions 手动运行后，
+  在独立构建任务中安装依赖、打包并测试，仅上传 `website/dist/`。部署权限只授予发布任务。
+- 本地 actionlint 1.7.9 通过。另用 YAML 解析核对触发事件、固定的动作版本、命令顺序、
+  产物路径和部署权限。未推送、启用 Pages 或运行远程工作流。首次上线后还需复测线上入口。
