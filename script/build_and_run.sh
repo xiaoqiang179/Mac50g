@@ -38,6 +38,7 @@ chmod +x "$APP_BINARY"
 
 cp "$PLIST_TEMPLATE" "$INFO_PLIST"
 bash "$ROOT_DIR/script/install_localizations.sh" "$APP_CONTENTS/Resources"
+python3 "$ROOT_DIR/script/install_licenses.py" "$ROOT_DIR/tools" "$APP_CONTENTS/Resources"
 bash "$ROOT_DIR/script/install_app_icon.sh" "$APP_CONTENTS"
 python3 "$ROOT_DIR/script/verify_package.py" "$APP_BUNDLE"
 

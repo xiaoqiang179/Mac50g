@@ -156,24 +156,8 @@ ln -s packages/mac50g-agent "$AI_RUNTIME/mac50g-agent"
 ln -s packages/mac50g-mcp "$AI_RUNTIME/mac50g-mcp"
 ln -s ai-assistant/web "$AI_RUNTIME/mac50g-web"
 
-WEB_LICENSES="$APP_CONTENTS/Resources/Licenses/AI-frontend"
-pnpm --dir "$BUILD_TOOLS" --filter @mac50g/web list --prod --depth Infinity --parseable \
-    > "$PACKAGE_TMP/ai-web-dependencies.txt"
-while IFS= read -r dependency; do
-    case "$dependency" in
-        "$BUILD_TOOLS/node_modules/.pnpm/"*) ;;
-        *) continue ;;
-    esac
-    dependency_path="${dependency#"$BUILD_TOOLS/node_modules/.pnpm/"}"
-    for notice in "$dependency"/{LICENSE,LICENCE,COPYING,NOTICE}*; do
-        [[ -f "$notice" ]] || continue
-        mkdir -p "$WEB_LICENSES/$dependency_path"
-        cp "$notice" "$WEB_LICENSES/$dependency_path/"
-    done
-done < "$PACKAGE_TMP/ai-web-dependencies.txt"
-[[ -d "$WEB_LICENSES" ]] || fail "未找到 AI 前端生产依赖的许可文件"
-mkdir -p "$WEB_LICENSES/tailwindcss"
-cp "$BUILD_TOOLS/ai-assistant/web/node_modules/tailwindcss/LICENSE" "$WEB_LICENSES/tailwindcss/"
+# 在签名前按本次源码归档的依赖树汇总许可，避免读取开发机上其他版本的包。
+python3 "$ROOT_DIR/script/install_licenses.py" "$BUILD_TOOLS" "$APP_CONTENTS/Resources"
 
 ARCH_BINARIES=()
 SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
@@ -213,8 +197,6 @@ bash "$ROOT_DIR/script/install_app_icon.sh" "$APP_CONTENTS"
     "Set :CFBundleVersion $BUILD_NUMBER" "$APP_CONTENTS/Info.plist"
 /usr/libexec/PlistBuddy -c \
     "Set :CFBundleIdentifier $BUNDLE_IDENTIFIER" "$APP_CONTENTS/Info.plist"
-ditto "$ROOT_DIR/COPYING" "$APP_CONTENTS/Resources/Licenses/COPYING"
-ditto "$ROOT_DIR/NOTICE.md" "$APP_CONTENTS/Resources/Licenses/NOTICE.md"
 printf '%s\n' \
     "Mac50g 完整对应源码身份" \
     "版本：$VERSION" \
@@ -283,8 +265,11 @@ python3 "$ROOT_DIR/script/verify_package.py" "$MOUNT_POINT/$APP_NAME.app"
 LICENSE_DIR="$MOUNT_POINT/$APP_NAME.app/Contents/Resources/Licenses"
 [[ -f "$LICENSE_DIR/SOURCE_MANIFEST.txt" ]] || fail "应用缺少源码身份清单"
 # 随应用分发的许可和署名必须与本次构建一致，逐文件审计资料随源码保存。
-for notice in COPYING NOTICE.md; do
-    cmp -s "$ROOT_DIR/$notice" "$LICENSE_DIR/$notice" || fail "应用缺少同版本的 $notice"
+for notice in COPYING NOTICE.md Packaging/FontLicenses.txt; do
+    cmp -s "$ROOT_DIR/$notice" "$LICENSE_DIR/${notice##*/}" || fail "应用缺少同版本的 $notice"
+done
+for notice in AI-frontend.txt AI-backend.txt; do
+    cmp -s "$APP_CONTENTS/Resources/Licenses/$notice" "$LICENSE_DIR/$notice" || fail "应用缺少同版本的 $notice"
 done
 /usr/bin/grep -Fqx "Git 提交：$SOURCE_COMMIT" \
     "$LICENSE_DIR/SOURCE_MANIFEST.txt" || fail "应用源码提交身份错误"

@@ -58,6 +58,8 @@ REQUIRED_PATHS=(
     "NOTICE.md"
     "Package.swift"
     "Packaging/Info.plist"
+    "Packaging/FontLicenses.txt"
+    "script/install_licenses.py"
     "Packaging/AppIcon.icon/icon.json"
     "Packaging/AppIcon.icon/Assets/Calculator.png"
     "Packaging/AppIcon.icon/Assets/Window.svg"

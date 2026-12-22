@@ -73,6 +73,15 @@ Carlier、Christoph Gießelink 及其他贡献者开发，并以 GPL 第 2 版�
 | `docs/images/default_skin.jpg` | 项目自有 AppKit 外观截图，LCD 区域包含 ROM 运行输出 | 不进入应用或 DMG；进入完整仓库源码归档时会包含 | 不列为第三方组件；公开发布前仍复核固件输出和商标，必要时换用合成显示内容 |
 | `reference/satrun/` | Gilbert Fernandes、Eric Rechlin、Matthew Mastracci 的 Saturn 汇编、处理器和 Saturn+ opcode 资料；文件身份、来源与分发条件见 `reference/README.md` | 不进入应用或 DMG；进入 Git 源码归档 | 保留原始 PDF/TXT 字节、作者署名和文件内分发条件；只作事实参考，不替代迁移文件的逐项来源记录 |
 
+### 离线许可
+
+- `Packaging/FontLicenses.txt` 汇总与绘制脚本相同的 TeX Live 2024 发行包中
+  `doc/fonts/fira/LICENSE`、`doc/fonts/lm-math/GUST-FONT-LICENSE.txt` 和
+  `doc/latex/base/lppl.txt` 的条款。只收录文本。
+- 前端与后端按 pnpm 生产依赖清单分别收集，另含编译进界面的 Tailwind CSS。
+  `@ai-sdk/provider-utils` 的内嵌 ISC 仅针对转换器，主包依据同仓库的 AI SDK 声明和
+  Apache 2.0 全文提供许可。该清单覆盖构建依赖关系中列出的包，部分代码会被打包器裁剪。
+
 ### 48GX 按键核对
 
 - [Real Calcs 3.0](https://www.hpcalc.org/details/3684) 的 ZIP SHA-256 为
