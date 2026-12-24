@@ -24,6 +24,13 @@
 重新下载后应使用 `pdfinfo` 核对页数，并用 `shasum -a 256 reference/*.pdf` 核对文件
 身份。
 
+## 本地 HP 50g 光盘教程
+
+从卷标为 `50GCDUSERGUIDE` 的光盘复制 `LearningModules/` 到本目录。
+原包 `LearningModules/50g.zip` 含 56 份 PDF 教程，SHA-256 为
+`bf16a35129e27c9d862ce95bf5aa2a1850adbfd4ef0ee517faf8e0b65b51b64d`。
+教程与说明书一样仅供本地查阅，Git 忽略整个教程目录。
+
 ## 版本控制中的 Saturn 资料
 
 | 文件 | 文档与来源 | 版本/规模 | SHA-256 | 分发依据 |

@@ -14,8 +14,9 @@ DerivedData/
 # Local downloaded skin packages.
 /skins/
 
-# Local HP calculator manuals downloaded from the hpcalc official literature archive.
+# HP 计算器说明书和随附光盘教程仅供本地查阅。
 /reference/*.pdf
+/reference/LearningModules/
 /tools/ai-assistant/knowledge-base/local/
 /tools/ai-assistant/knowledge-base/__pycache__/
 
