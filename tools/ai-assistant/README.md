@@ -101,7 +101,41 @@ python3 -m unittest discover -s tools/evals -p test_manual_blocks.py
 预留最多 2 元，后续重跑须先复核费率。已预留但服务端用量未知的请求不自动重发。
 涉及断句、孤图或两种模式混合等风险的小节保留原文。通过结构检查也不能证明操作步骤语义完整。
 
-### 从命令行检索手册
+### 在本机查看双语手册的图文命中
+
+使用 `knowledge-base/local/handbooks-fresh/HP50g-fresh.sqlite`，与应用的摘要库和逐页库分开。
+数据库、原版 PDF、模型及 Python 环境均只留在本机。用支持原生 TypeScript 和内置 SQLite
+的 Node.js 启动，已用 Node.js 26.13.1 验证。
+
+```sh
+node tools/ai-assistant/knowledge-base/serve.mjs
+```
+
+打开 [本机检索页](http://127.0.0.1:5077/)，输入查询内容、命令名或知识块编号。可用
+`--port` 改端口。服务只监听本机回环地址，按 Ctrl+C 停止。点击配图可放大，左右方向键翻图，
+Esc 关闭。原页链接读取 `reference/` 下的两册英文手册。
+
+- 关键词使用命令、编号、双语标题、正文和图注。图片标签列出命中知识块的实际配图。
+- 向量检索使用本机 Qwen3-VL-Embedding-2B-8bit。每种语言取段落相似度与
+  「40% 段落 + 60% 标题」中的较高值，按知识块保留得分较高的语言。菜单路径只有段落向量。
+- 混合检索保留精确命令和编号，其他条目累加两路的 `1 / (10 + 排名)`。模型不可用时提示并退回关键词。
+  混合和向量模式下，图片标签按图片自身的向量独立排序。命令原文裁图只有知识块关联，
+  仍可在正文下查看。向量结果是最相近的候选，排名本身不能证明命令适合当前任务。
+
+仅使用关键词时无需 Python。向量检索需要支持 Metal 的本机环境及已下载到
+`~/Models/Qwen3-VL-Embedding-2B-8bit` 的模型。可用 `MAC50G_EMBED_MODEL` 指定同一模型的其他目录，
+用 `MAC50G_EMBED_PYTHON` 指定解释器。以下命令在仓库根目录执行。
+
+```sh
+kb=tools/ai-assistant/knowledge-base
+uv venv --python 3.12 "$kb/local/.query-venv"
+uv pip install --python "$kb/local/.query-venv/bin/python" mlx-embeddings==0.1.0 mlx-lm==0.32.2 mlx==0.33.0 numpy==2.5.5 mlx-vlm==0.8.6 transformers==5.27.1
+node "$kb/query.mjs" "随机矩阵" --top 5 --json
+node "$kb/query.mjs" "PR1" --mode text --full
+node --test "$kb/query.test.mjs"
+```
+
+### 从命令行检索应用手册库
 
 安装工具依赖后，在仓库根目录构建 Agent，再用 `search.mjs` 输出 JSON。默认与助手使用同一组库，
 `--db` 限定只查指定文件，`--operation` 提高操作步骤的排序权重。

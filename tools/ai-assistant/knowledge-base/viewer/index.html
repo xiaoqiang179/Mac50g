@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>HP 50g · 手册检索</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header><div class="shell">
+    <div class="brand"><svg width="31" height="35" viewBox="0 0 31 35" fill="none" aria-hidden="true">
+      <rect x="1" y="1" width="29" height="33" rx="6" fill="#304bc6"/>
+      <rect x="6" y="6" width="19" height="8" rx="1.5" fill="#d7f0ff"/>
+      <path d="M7 19h2m5 0h2m5 0h2M7 24h2m5 0h2M7 29h2m5 0h2" stroke="white" stroke-width="2.6" stroke-linecap="round"/>
+      <rect x="20" y="23" width="5" height="7" rx="1.5" fill="#ffbd58"/>
+    </svg>HP 50g <span>手册检索</span></div>
+    <div class="status">本地知识库</div>
+    <div id="language" class="segment" aria-label="正文语言">
+      <button data-lang="both" aria-pressed="true">双语</button>
+      <button data-lang="zh" aria-pressed="false">中文</button>
+      <button data-lang="en" aria-pressed="false">EN</button>
+    </div>
+  </div></header>
+  <main class="shell">
+    <form>
+      <label class="input">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        <input type="search" name="q" aria-label="查询内容" placeholder="输入中文、English、命令名或知识块编号" required autocomplete="off" maxlength="512">
+      </label>
+      <select name="mode" aria-label="检索方式">
+        <option value="hybrid">混合检索</option><option value="text">关键词</option><option value="vector">向量检索</option>
+      </select>
+      <select name="top" aria-label="结果数">
+        <option value="5">前 5 条</option><option selected value="10">前 10 条</option>
+        <option value="20">前 20 条</option><option value="50">前 50 条</option>
+      </select>
+      <button class="primary">检索 <span>↵</span></button>
+    </form>
+    <div id="message" role="status"></div>
+    <div class="layout">
+      <aside>
+        <nav aria-label="检索结果类型">
+          <button id="blocks" aria-pressed="true">知识块 <span></span></button>
+          <button id="pictures" aria-pressed="false">图片 <span></span></button>
+          <small id="elapsed"></small>
+        </nav>
+        <div id="hits"></div>
+      </aside>
+      <article tabindex="-1" aria-label="命中详情"></article>
+    </div>
+  </main>
+  <dialog aria-label="查看原图">
+    <div><strong id="caption"></strong><button id="prev" aria-label="上一张">←</button><button id="next" aria-label="下一张">→</button><button id="close" aria-label="关闭">×</button></div>
+    <button id="canvas" aria-label="切换放大和适应窗口"><img alt=""></button>
+  </dialog>
+</body>
+</html>
