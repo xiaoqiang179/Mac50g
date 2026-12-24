@@ -26,6 +26,35 @@ pnpm --dir tools test:eval
 [48 道固定题](manual-retrieval.jsonl)单独评估 HP 50g 手册的目标页排名。复测只输入 `query`，与 ROM 题集分开计分。
 [检索基线](BASELINES.md#手册页面检索对照)提供离线复算命令、混合检索对照及分块复核样本。
 
+### 双语图文库的知识块检索
+
+使用[本地检索页](../ai-assistant/README.md#在本机查看双语手册的图文命中)同一检索器。
+在仓库根目录运行。各轮单独启动 Node 进程，固定先跑中文原题，再跑[同题英文对照](handbook-en.jsonl)。
+模型或索引不可用时中止，避免把关键词回退计作向量效果。报告保留每题前十名及耗时。
+
+```sh
+out=tools/ai-assistant/knowledge-base/local/benchmarks
+mkdir -p "$out"
+node tools/evals/handbook-run.mjs > "$out/zh.jsonl"
+node tools/evals/handbook-run.mjs tools/evals/handbook-en.jsonl > "$out/en.jsonl"
+node tools/evals/handbook-score.mjs "$out/zh.jsonl" "$out/en.jsonl" --html "$out/index.html" > "$out/summary.json"
+node --test tools/evals/handbook-score.test.mjs
+```
+
+仅复算中文时可省去第二个输入。计分校验题号、题目、完整性和实际库文件摘要。
+打开生成的 `index.html` 切换语言、名次范围和错题类型。逐题复查链接需要运行本地检索页。
+
+- 目标页命中要求至少一个返回块的来源范围含同一手册的指定 PDF 页。跨页块仍只占一个位置。
+- [证据标注](handbook-evidence.jsonl)按指定页对应块的双语正文、图注和实际附图核对，不给检索器看。
+  `blocks` 外层为可替代的方案，内层的块须全部出现，最早集齐的名次为该题排名。
+  空数组表示该页现有块缺证据，仍按未命中计入全部 48 题。其他页存在等价答案时本口径可能低估覆盖。
+- U01–U12 的 `images` 按相同规则标记原图。分别计算独立图片前 K 张和前 K 个知识块的全部配图，
+  两种方式所看图片数量不同。图注可以提供答案，但不计为取回原图。
+- MRR@10 将前十内排名取倒数后对全部题求平均，未命中按零计。
+  首次混合耗时包括模型加载与编码，随后向量、重复混合复用同一查询向量。
+  不计 HTTP 传输、PNG 下载或浏览器渲染。检索计分不能替代 Agent 作答与设备执行验收。
+  题目和标注只用于回归。切换数据版本前应按新块和原图编号重新核对证据。
+
 ## 如何比较重构前后
 
 1. 用[条件清单](environment.md)固定版本以外的输入、模型、ROM 和预算。按[判题规程](GUIDE.md)每题独立建场，只依次提供用户消息。

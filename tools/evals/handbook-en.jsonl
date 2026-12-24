@@ -1,0 +1,48 @@
+{"id":"U01","query":"In the HOME screen illustration just after startup, which operating mode is shown at the top right, and what do the F3 and F4 soft keys do?"}
+{"id":"U02","query":"In the close-up of the SYMB key, what labels are printed above it on the left and right? Which letter is in the little gray square on the right?"}
+{"id":"U03","query":"When EQW first opens with a blank equation, which two soft keys flank EVAL at the bottom?"}
+{"id":"U04","query":"For a loan of 2 million at 6.5% per year over 60 months, what field and value are highlighted in the solved financial form? Does the bottom right indicate payments at the beginning or end of a period?"}
+{"id":"U05","query":"After entering the example 3 by 3 matrix with −2.5 at top left and 0.5 at bottom right, where is the black cursor in the matrix editor and what coordinates appear at bottom left?"}
+{"id":"U06","query":"After selecting Solve lin sys in the numeric solver, which input fields appear from top to bottom on the initial linear system form and which one is highlighted?"}
+{"id":"U07","query":"In the normal density curve example, which of Simult, Connect and Pixels are checked in PLOT SETUP when the plot type is Function?"}
+{"id":"U08","query":"What shape does the wire mesh have when Pr-Surface plots {X·sin(Y), X·cos(Y), X}, and how do the upper and lower halves meet?"}
+{"id":"U09","query":"On the TAN(X) plot with horizontal range −2 to 2 and vertical range −5 to 5, how many vertical lines besides the y-axis appear, and on which side of the axis?"}
+{"id":"U10","query":"In the FIT DATA screenshot for automatic selection of the best regression model, what are X-Col and Y-Col and what is highlighted in Model?"}
+{"id":"U11","query":"In the programming diagram of Mohr's circle of stress, what points label the top and bottom of the dashed vertical line through the center, and the rightmost point of the circle on the horizontal axis?"}
+{"id":"U12","query":"In the WAKE UP example in SET ALARM, what time including AM or PM is shown? Which option is highlighted at the top when the list of repeat counts opens?"}
+{"id":"U13","query":"Which system flag changes pop-up CHOOSE lists to soft menus along the bottom of the screen? How do I confirm the setting and return to the main display?"}
+{"id":"U14","query":"In CASDIR a soft key shows only PERIO. How do I see the full variable name without evaluating the stored value?"}
+{"id":"U15","query":"QUAD gives me just one root of t²+5t+6=0. How do I change the system flag to get both roots?"}
+{"id":"U16","query":"Why does adding two lists with the plus sign produce a longer list? How do I add two equal-length lists element by element?"}
+{"id":"U17","query":"I want 3, 5 and 2 entered across Matrix Writer to form a one-row three-column matrix instead of a three-element vector. How should I set VEC and the direction of automatic movement?"}
+{"id":"U18","query":"Which functions give the square root of the sum of squares of the matrix entries and the largest singular value, respectively?"}
+{"id":"U19","query":"When drawing a circle with CIRCL on the interactive plot screen, how do I specify the center and radius and then exit circle drawing?"}
+{"id":"U20","query":"How can I seed RAND with 0.25 so each experiment reproduces the same sequence, and how can I reproduce the first three values?"}
+{"id":"U21","query":"Which commands read and change the binary integer word size? What happens to an integer with more bits than the current word size?"}
+{"id":"U22","query":"How do I recall the current custom key assignments, and what should the returned list look like if I haven't assigned any keys?"}
+{"id":"U23","query":"When saving an alarm with STOALARM in a program, what is the order of the four items in the list and how do I enter 6:25 PM?"}
+{"id":"U24","query":"I want to store PROG1 from the top of the stack in the PROGS subdirectory on my SD card. Which port and what quotation marks do I use for the directory and file names?"}
+{"id":"A01","query":"Which financial variables must be stored before using AMORT for loan amortization, and which stack levels receive principal, interest and balance?"}
+{"id":"A02","query":"In what order do I put the starting point, bin width and number of bins on the stack for BINS? Where are out-of-range samples counted?"}
+{"id":"A03","query":"In a CHOOSE box I want a different return object from the displayed name. How do I write the choices, and what happens when I set the initial position to 0?"}
+{"id":"A04","query":"Can DATE+ count backwards from a given date? What are the earliest and latest dates the command accepts?"}
+{"id":"A05","query":"Does FFT perform a one-dimensional or two-dimensional transform on a single row, a single column and a general matrix? What restrictions apply to row and column counts?"}
+{"id":"A06","query":"Does PROOT take polynomial coefficients in ascending or descending order? How does flag −22 affect a real coefficient array with leading zeros?"}
+{"id":"A07","query":"For QR decomposition of an m by n matrix, what are the dimensions of the three output matrices and on which side of the equation is the permutation matrix?"}
+{"id":"A08","query":"How does RND round when its second argument is 2, −2 or 12?"}
+{"id":"A09","query":"When SRECV times out on the serial port after receiving some characters, can I still get those characters? What is returned at stack levels 1 and 2?"}
+{"id":"A10","query":"How much time does a difference of one count between two binary integer TICKS readings represent, and how do I convert the difference into real seconds?"}
+{"id":"A11","query":"I want a program to pause for a keypress and display the menu it has just selected. Should I give WAIT 0 or −1?"}
+{"id":"A12","query":"For a YSLICE plot, which of xstep and ystep controls the number of slices and which controls the spacing of samples within each slice?"}
+{"id":"A13","query":"In an RPL program I stored another program in a local variable. Why does writing its name just put the program on the stack, and how does a global variable behave differently?"}
+{"id":"A14","query":"I want a loop to run at least once and test at the end of the body. In the flowchart in the advanced reference, does a test result of 0 continue the loop or exit it?"}
+{"id":"A15","query":"When paused in the program debugger, which menu key previews the next one or two objects without executing them? How long does the preview remain visible?"}
+{"id":"A16","query":"Why does the recursive Fibonacci program in the advanced reference run more slowly than the iterative one, with a larger difference for larger indices?"}
+{"id":"A17","query":"In the CAS settings form, what numeric types can the modulus field accept? When using a calculated value to control a check box, what do zero and nonzero mean?"}
+{"id":"A18","query":"In the equation library current divider example, the parallel branches have resistances of 10 and 6 ohms and the total current is 15 A. How is the first branch current calculated and what value in amperes does the example give?"}
+{"id":"A19","query":"In the advanced reference error table sorted by number, which storage faults do hexadecimal codes 02A and 02E indicate?"}
+{"id":"A20","query":"Why are mi and miUS separate entries in the unit conversion table? How many meters correspond to each mile?"}
+{"id":"A21","query":"I want to disable key clicks and error beeps but keep the alarm audible. Which two flags in the system flag table control these and how should I set them?"}
+{"id":"A22","query":"What are the default lower left and upper right coordinates of the HP 50g plot window? Please use the 50g entries in the advanced reference table of reserved variables."}
+{"id":"A23","query":"For a memory estimate, what fixed overhead and bytes per element does the object size table give for real and complex matrices?"}
+{"id":"A24","query":"Are chains of exponentiation evaluated in the same order for ordinary numbers and attached units in an algebraic expression?"}
