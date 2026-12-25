@@ -5,14 +5,15 @@ import { CalculatorSession } from '../calculator-session.js';
 import { DEFAULT_TIMEOUT_MS, lockTtlMs, MAX_LOCK_TTL_MS } from '../limits.js';
 import type { MCPToolHandle } from '../mcp-client.js';
 import { startEvidence } from './evidence.js';
-import type { SequenceAuthority } from './permissions.js';
+import { MAX_SEQUENCE_STEPS } from './input.js';
+import type { SequenceAuthority, ValueRef } from './permissions.js';
 import { preflightSequence, type PreparedSequence, type SequenceScene } from './preflight.js';
 import { readSequenceSnapshot, type SequenceObservation } from './readback.js';
 import type { SequenceReply } from './result.js';
 import { runSteps, stopped } from './steps.js';
 import { parseSequence, rejected } from './validation.js';
 
-interface AuthorizationState {
+export interface AuthorizationState {
   revision: string;
   permit: SequenceAuthority;
   ready: boolean;
@@ -31,6 +32,12 @@ export interface SequenceAuthorization {
   execute(input: unknown, runtime: Runtime): Promise<SequenceReply>;
 }
 
+interface Continuation {
+  initial: SequenceObservation;
+  steps: PreparedSequence['steps'];
+  settle(steps: PreparedSequence['steps'], snapshot: SequenceObservation, blocked: boolean): void;
+}
+
 // 同一进程抢占同一设备时直接拒绝，不能排队后在已变化的现场执行旧提案。跨进程由宿主锁仲裁。
 const running = new Set<string>();
 
@@ -46,7 +53,8 @@ function sceneFrom(before: SequenceObservation, state: AuthorizationState): Sequ
 }
 
 async function locked(plan: PreparedSequence, before: SequenceObservation, current: () => boolean,
-    session: CalculatorSession, runtime: Runtime, timeout: number): Promise<SequenceReply> {
+    session: CalculatorSession, runtime: Runtime, timeout: number,
+    confirmed: (snapshot: SequenceObservation) => void): Promise<SequenceReply> {
   const { signal, keys, readTimeoutMs = 10_000 } = runtime;
   const total = plan.steps.length;
   try {
@@ -68,14 +76,29 @@ async function locked(plan: PreparedSequence, before: SequenceObservation, curre
       !isDeepStrictEqual(before.paper, fresh.paper)) {
     return rejected(total, null, fresh?.issue ?? 'stale_snapshot', '设备、纸带或输入状态已改变，无法复核起始现场');
   }
-  const evidence = startEvidence(plan, fresh);
+  const evidence = startEvidence(plan, fresh, confirmed);
   if ('result' in evidence) return evidence;
   return runSteps(plan, evidence, { tools, sessionID, signal, keys, current, readTimeoutMs });
+}
+
+function suffix(full: PreparedSequence, offset: number, scene: SequenceScene): PreparedSequence {
+  if (!offset) return full;
+  // 此处只能用同一次预检生成的引用映射身份。即使两个独立计算的值一样，也不能认成同一个对象。
+  const prior = new Map<ValueRef, ValueRef>();
+  full.steps[offset - 1].expected.forEach((ref, i) => prior.set(ref, { level: i + 1 }));
+  const steps = full.steps.slice(offset).map(s => ({
+    ...s, step: s.step - offset, expected: s.expected.map(ref => prior.get(ref) ?? ref),
+    actions: s.actions.map(action => ({ ...action, firstStep: action.firstStep - offset })),
+  }));
+  const { header, stack, identities, screenIdentity } = scene;
+  return { steps, keyCount: steps.reduce((n, s) => n + s.keys.length, 0),
+    baseline: { header, stack, identities, screenIdentity } };
 }
 
 /** 一次本机授权对应一份已有的可信现场。控制器可随时撤销，不从模型参数获取版本或额度。 */
 export function authorizeSequence(
   observation: SequenceObservation, readState: () => AuthorizationState | undefined,
+  continuation?: Continuation,
 ): SequenceAuthorization {
   const before = structuredClone(observation);
   const state = structuredClone(readState());
@@ -95,9 +118,22 @@ export function authorizeSequence(
         return rejected(total, null, 'stale_authority', '本次授权已使用或失效，需要重新核实任务和现场');
       }
       const scene = sceneFrom(before, state);
-      if (!scene) return rejected(total, null, 'invalid_baseline', '缺少可验证的初始设备快照');
-      const plan = preflightSequence(parsed, state.permit, scene);
-      if ('result' in plan) return plan;
+      const origin = continuation ? sceneFrom(continuation.initial, state) : scene;
+      if (!scene || !origin) return rejected(total, null, 'invalid_baseline', '缺少可验证的初始设备快照');
+      // 对原始现场重放静态检查，使每次补救仍受同一份输入、按键、随机和打印许可约束。
+      // 只有新后缀可进入实际执行器，错误位置与本次提交相对。
+      const prefix = continuation?.steps ?? [];
+      const offset = prefix.length;
+      if (offset + total > MAX_SEQUENCE_STEPS) {
+        return rejected(total, null, 'step_budget', '累计步骤超过本次任务的核验预算');
+      }
+      const full = preflightSequence({ steps: [...prefix.map(s => s.op), ...parsed.steps] }, state.permit, origin);
+      if ('result' in full) {
+        if (full.result.status !== 'rejected') return full;
+        const { step, code, message } = full.result.error;
+        return rejected(total, step && step > offset ? step - offset : null, code, message);
+      }
+      const plan = suffix(full, offset, scene);
       // 一步只有一次现场。两个动作连在一起会把错输的对象先消耗掉，事后无法核对来源；
       // 不擅自拆分或修改模型的步骤，在首键前返回需要调整的位置。
       const packed = plan.steps.find(s => s.actions.length > 1 || (s.actions.length && s.pending));
@@ -119,8 +155,10 @@ export function authorizeSequence(
       const bound = bindTimeoutSignal(runtime.signal, timeout);
       let reply: SequenceReply;
       let released;
+      let latest = before, previous = before;
       try {
-        reply = await locked(plan, before, current, session, { ...runtime, signal: bound.signal }, timeout);
+        reply = await locked(plan, before, current, session, { ...runtime, signal: bound.signal }, timeout,
+          snapshot => { previous = latest; latest = snapshot; });
       } finally {
         bound.dispose();
         try { released = await session.release(); }
@@ -128,12 +166,14 @@ export function authorizeSequence(
       }
       if (released && !released.unlocked && reply.result.status === 'completed') {
         // 现场已保存，但交还输入权的回执丢失，不能让下一轮立即重新写入。
-        return { lcd: reply.lcd, result: {
+        latest = previous;
+        reply = { lcd: reply.lcd, result: {
           ...reply.result, status: 'unknown', executed: total - 1,
           error: { step: total, inputSent: true, code: 'release_unknown',
             message: '已读回末步，但未确认解锁，请勿重复执行' },
         } };
       }
+      continuation?.settle(full.steps.slice(0, offset + reply.result.executed), latest, reply.result.status !== 'completed');
       return reply;
     },
   };

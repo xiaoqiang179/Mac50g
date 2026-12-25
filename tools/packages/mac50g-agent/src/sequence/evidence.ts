@@ -40,7 +40,8 @@ interface SequenceEvidence {
     uncertain?: boolean): SequenceReply;
 }
 
-export function startEvidence(plan: PreparedSequence, initial: SequenceObservation): SequenceEvidence | SequenceReply {
+export function startEvidence(plan: PreparedSequence, initial: SequenceObservation,
+    confirmed?: (snapshot: SequenceObservation) => void): SequenceEvidence | SequenceReply {
   const total = plan.steps.length;
   const { stack, identities, screenIdentity, header } = plan.baseline;
   if (initial.issue || !initial.stack || !initial.frame?.main || !initial.paper ||
@@ -119,6 +120,8 @@ export function startEvidence(plan: PreparedSequence, initial: SequenceObservati
     }
     steps.push(entry);
     previous = after;
+    // 只有经完整读回核实的步骤才可成为补救起点。失败现场仅随工具结果交付。
+    confirmed?.(after);
     if (step === total) return finish({ result, lcd: after.frame.lcd });
     if (!remainingFits(plan, step, bytes(steps), after)) {
       return stop('evidence_budget', '按实测大小无法完整读回后续步骤，已在下一步发键前停止', false);
