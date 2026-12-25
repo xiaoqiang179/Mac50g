@@ -1,4 +1,4 @@
-import type { ActivityEntry, StreamEvent } from './types.js'
+import type { ActivityEntry, ChatMessage, RunPayload, StreamEvent } from './types.js'
 import { buildToolRecord } from './tool-summary.js'
 
 // 仅连续的思考增量合并；工具调用和模型轮次边界封存旧条目。
@@ -42,4 +42,19 @@ export function applyActivityEvent(entries: ActivityEntry[], event: StreamEvent)
     entry.tool.error = event.error
     entry.tool.result = event.result
   }
+}
+
+// 只把已完成的答复带入后续对话。工具循环内的原始思考和签名由服务端按协议回放。
+export function modelHistory(messages: ChatMessage[], source?: string): RunPayload['history'] {
+  return messages.filter(m => !m.error && !m.stopped && m.text.trim()).map(message => {
+    // 切换模型或自定义端点时，不能把旧模型的推理发给新服务。
+    const reasoningContent = message.role === 'assistant' && source && source === message.reasoningSource
+      ? message.activity.flatMap(entry => entry.type === 'reasoning' ? [entry.text] : []).join('\n').trim()
+      : ''
+    return {
+      role: message.role,
+      content: message.text.trim(),
+      ...(reasoningContent ? { reasoningContent } : {}),
+    }
+  })
 }

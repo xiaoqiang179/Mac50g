@@ -25,6 +25,28 @@ test('词条双语齐全，参数编号一致，插入的文字保持原样', ()
   assert.equal(t('display', 'X: {1} $&'), 'Display: X: {1} $&')
 })
 
+test('思考过程可展开，模型准入和截断错误可随语言切换', () => {
+  assert.equal('toggleReasoning' in translations, false)
+  const failures = ['unsupported_reasoning_model', 'unsupported_vision_model', 'model_truncated', 'model_request_failed']
+    .map(code => requestFailure(Object.assign(new Error('provider detail'), { code }), 'runFailed'))
+  language.value = 'zh-Hans'
+  assert.equal(t('showReasoning'), '展开或收起思考过程')
+  assert.deepEqual(failures.map(feedbackText), [
+    '无法确认所选模型支持思考，请改选支持思考的模型。',
+    '所选模型无法接收图片，请改选支持图像输入的模型。',
+    '模型已达到输出上限，未执行不完整的步骤。',
+    '模型请求失败，请检查所选模型和连接设置。',
+  ])
+  language.value = 'en'
+  assert.equal(t('showReasoning'), 'Show or hide reasoning')
+  assert.deepEqual(failures.map(feedbackText), [
+    'Couldn’t confirm reasoning support. Select a model that supports reasoning.',
+    'The selected model can’t accept images. Select a model that supports image input.',
+    'The model reached its output limit. Incomplete steps were not executed.',
+    'The model request failed. Check the model and connection settings.',
+  ])
+})
+
 test('中英文首页只推荐计算任务，保留计算过程中的手册检索展示', () => {
   const suggestions = computed(calculationSuggestions)
   language.value = 'zh-Hans'

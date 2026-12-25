@@ -1,6 +1,6 @@
 import { beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyActivityEvent, finishActivity } from '../src/activity.js'
+import { applyActivityEvent, finishActivity, modelHistory } from '../src/activity.js'
 import { toolDetail, toolTitle } from '../src/tool-summary.js'
 import type { ActivityEntry } from '../src/types.js'
 import { language } from '../src/i18n.js'
@@ -100,4 +100,19 @@ test('撤回应答时不保留错误步骤，也不删除实际工具记录', ()
   applyActivityEvent(entries, { type: 'answer_delta', text: 'variable sine' })
   assert.deepEqual(entries.map(e => e.type), ['tool', 'answer'])
   assert.doesNotMatch(JSON.stringify(entries), /quote/)
+})
+
+test('仅相同思考来源可以回放推理，截断和取消的答复不写入历史', () => {
+  const answer = {
+    id: 'test', role: 'assistant' as const, text: '42', reasoningSource: 'source-a',
+    activity: [{ id: '1', type: 'reasoning' as const, text: '上一轮', streaming: false }],
+  }
+  const visible = { role: 'assistant', content: '42' }
+  assert.deepEqual(modelHistory([answer], 'source-a'), [{ ...visible, reasoningContent: '上一轮' }])
+  assert.deepEqual(modelHistory([answer], 'source-b'), [visible])
+  assert.deepEqual(modelHistory([answer]), [visible])
+  assert.deepEqual(modelHistory([
+    { ...answer, error: { code: 'model_truncated', message: '' } },
+    { ...answer, stopped: { code: 'cancelled', message: '' } },
+  ], 'source-a'), [])
 })

@@ -56,10 +56,10 @@ export const translations = {
   keyMissing: ['Enter an API key first', '请先填写 API 密钥'],
   loadingModels: ['Loading models…', '加载模型…'],
   defaultModel: ['Default model', '默认模型'],
+  unlistedModel: ['{0} (not listed)', '{0}（未列出）'],
   selectModel: ['Select a model', '选择模型'],
   refresh: ['Refresh model list', '刷新模型列表'],
   reasoning: ['Reasoning', '思考'],
-  toggleReasoning: ['Turn reasoning on or off', '开启或关闭思考模式'],
   showReasoning: ['Show or hide reasoning', '展开或收起思考过程'],
   screenshot: ['Screenshot', '截图'],
   vision: ['Send a screenshot of the calculator to the model. Requires image input support.', '将计算器屏幕截图发送给模型，需要模型支持图像输入。'],
@@ -96,6 +96,10 @@ export const translations = {
   invalidJSON: ['Invalid request format.', '请求格式无效。'],
   missingFields: ['Required settings are missing.', '缺少必要设置。'],
   unknownProvider: ['Unsupported provider.', '不支持该供应商。'],
+  unsupported_reasoning_model: ['Couldn’t confirm reasoning support. Select a model that supports reasoning.', '无法确认所选模型支持思考，请改选支持思考的模型。'],
+  unsupported_vision_model: ['The selected model can’t accept images. Select a model that supports image input.', '所选模型无法接收图片，请改选支持图像输入的模型。'],
+  model_truncated: ['The model reached its output limit. Incomplete steps were not executed.', '模型已达到输出上限，未执行不完整的步骤。'],
+  model_request_failed: ['The model request failed. Check the model and connection settings.', '模型请求失败，请检查所选模型和连接设置。'],
   busy: ['Another task is running.', '另一个任务正在执行。'],
   runFailed: ['Couldn’t complete the task.', '任务执行失败。'],
   modelsFailed: ['Couldn’t load models.', '模型加载失败。'],
@@ -176,6 +180,7 @@ export interface Feedback {
 const feedbackKeys = new Set<string>([
   'connecting', 'reading', 'thinking', 'verifying', 'manual', 'cancelled', 'timeout', 'iterations',
   'invalidJSON', 'missingFields', 'unknownProvider', 'busy', 'runFailed', 'modelsFailed', 'noStream',
+  'unsupported_reasoning_model', 'unsupported_vision_model', 'model_truncated', 'model_request_failed',
 ] satisfies TextKey[])
 
 export function feedbackText(event?: Feedback): string {

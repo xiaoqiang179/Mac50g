@@ -5,34 +5,25 @@ import { Message, MessageContent } from '@/components/ai-elements/message'
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from '@/components/ai-elements/prompt-input'
 import { Suggestion } from '@/components/ai-elements/suggestion'
 import type { PromptInputMessage } from '@/components/ai-elements/prompt-input'
-import { BrainIcon, CalculatorIcon, CheckIcon, ImageIcon, RefreshCwIcon, SettingsIcon, XIcon } from '@lucide/vue'
+import { CalculatorIcon, CheckIcon, ImageIcon, RefreshCwIcon, SettingsIcon, XIcon } from '@lucide/vue'
 import { useEventListener, usePreferredDark } from '@vueuse/core'
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, toRefs, watch } from 'vue'
 import ThinkingPanel from './components/ThinkingPanel.vue'
 import ToolCallCard from './components/ToolCallCard.vue'
 import MarkdownContent from './components/MarkdownContent.vue'
 import { calculationSuggestions, feedbackText, language, requestFailure, t, type Feedback } from './i18n'
 import { fetchModels, streamRun } from './stream'
-import { applyActivityEvent, finishActivity } from './activity'
+import { applyActivityEvent, finishActivity, modelHistory } from './activity'
 import { createCredentialStore, useProviderCredential } from './credential-store'
-import { nativeSettingsBridge, type AssistantSettings } from './settings-store'
-import type { ChatMessage, ProviderName, RunPayload, StreamEvent } from './types'
-
-const PROVIDERS: { value: ProviderName; label: string; placeholder: string }[] = [
-  { value: 'deepseek', label: 'DeepSeek', placeholder: 'https://api.deepseek.com' },
-  { value: 'openai', label: 'OpenAI', placeholder: '' },
-  { value: 'claude', label: 'Claude', placeholder: '' },
-]
+import { nativeSettingsBridge, PROVIDERS, restoreSettings } from './settings-store'
+import type { ChatMessage, RunPayload, StreamEvent } from './types'
 
 const suggestions = computed(calculationSuggestions)
 
 const STORAGE_KEY = 'mac50g-web-settings'
 
-const provider = ref<ProviderName>('deepseek')
-const model = ref('')
-const baseURL = ref('')
-const thinking = ref(false)
-const vision = ref(false)
+const settings = reactive(restoreSettings())
+const { provider, model, baseURL, vision } = toRefs(settings)
 const models = ref<string[]>([])
 const modelsLoading = ref(false)
 const modelFailure = ref<Feedback>()
@@ -93,22 +84,10 @@ function uid(): string {
 
 async function loadSettings(): Promise<string | undefined> {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    const local = raw ? JSON.parse(raw) as AssistantSettings : undefined
-    const s = await settingsBridge?.read() ?? local
-    if (!s) return
-    if (s.provider && PROVIDERS.some(p => p.value === s.provider))
-      provider.value = s.provider
-    if (typeof s.model === 'string')
-      model.value = s.model
-    if (typeof s.baseURL === 'string')
-      baseURL.value = s.baseURL
-    if (typeof s.thinking === 'boolean')
-      thinking.value = s.thinking
-    if (typeof s.vision === 'boolean')
-      vision.value = s.vision
-    if (!credentialStore.native && typeof s.apiKey === 'string')
-      return s.apiKey
+    const saved = await settingsBridge?.read() ?? JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')
+    Object.assign(settings, restoreSettings(saved))
+    if (!credentialStore.native && typeof saved?.apiKey === 'string')
+      return saved.apiKey
   }
   catch {
     // 忽略损坏的本地配置
@@ -116,14 +95,7 @@ async function loadSettings(): Promise<string | undefined> {
 }
 
 function saveSettings(): void {
-  const settings: AssistantSettings = {
-    provider: provider.value,
-    model: model.value,
-    baseURL: baseURL.value,
-    thinking: thinking.value,
-    vision: vision.value,
-  }
-  if (settingsBridge) void settingsBridge.write(settings)
+  if (settingsBridge) void settingsBridge.write({ ...settings })
   else localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
   if (settingsBridge) localStorage.removeItem(STORAGE_KEY)
 }
@@ -146,6 +118,7 @@ const modelPlaceholder = computed(() => {
   if (modelsLoading.value) return t('loadingModels')
   if (modelsError.value) return modelsError.value
   if (apiKey.value === '') return t('keyMissing')
+  if (models.value.length && !models.value.includes(model.value)) return t('unlistedModel', model.value)
   return model.value || t('defaultModel')
 })
 
@@ -167,7 +140,8 @@ async function refreshModels(): Promise<void> {
     })
     if (generation !== modelsGeneration) return
     models.value = list
-    if (list.length > 0 && !list.includes(model.value))
+    // 兼容别名可能不在模型列表里。即使列表变化，也应由用户明确改选。
+    if (list.length > 0 && !model.value.trim())
       model.value = list[0]
   }
   catch (err) {
@@ -192,7 +166,7 @@ watch([provider, apiKey, baseURL], () => {
   modelFailure.value = undefined
   if (apiKey.value?.trim()) modelsTimer = setTimeout(refreshModels, 400)
 })
-watch([provider, model, baseURL, thinking, vision], () => {
+watch(settings, () => {
   if (settingsReady.value) saveSettings()
 })
 watch(provider, () => {
@@ -278,7 +252,8 @@ async function onSubmit(message: PromptInputMessage): Promise<boolean> {
 
   messages.value.push({ id: uid(), role: 'user', text: intent, activity: [] })
   const assistantId = uid()
-  messages.value.push({ id: assistantId, role: 'assistant', text: '', activity: [] })
+  const reasoningSource = provider.value === 'deepseek' ? JSON.stringify([baseURL.value.trim(), model.value.trim()]) : undefined
+  messages.value.push({ id: assistantId, role: 'assistant', text: '', activity: [], reasoningSource })
   running.value = true
   activeAssistantId.value = assistantId
   status.value = { code: 'connecting', message: '' }
@@ -288,27 +263,11 @@ async function onSubmit(message: PromptInputMessage): Promise<boolean> {
     conversationId,
     language: language.value,
     intent,
-    history: messages.value
-      .slice(0, -2)
-      .filter(message => message.text.trim())
-      .map((message) => {
-        const reasoningContent = message.role === 'assistant'
-          ? message.activity
-              .flatMap(entry => entry.type === 'reasoning' ? [entry.text] : [])
-              .join('\n')
-              .trim()
-          : ''
-        return {
-          role: message.role,
-          content: message.text.trim(),
-          ...(reasoningContent ? { reasoningContent } : {}),
-        }
-      }),
+    history: modelHistory(messages.value.slice(0, -2), reasoningSource),
     provider: provider.value,
     apiKey: key,
     model: model.value.trim() || undefined,
     baseURL: baseURL.value.trim() || undefined,
-    thinking: thinking.value,
     vision: vision.value,
   }
 
@@ -540,9 +499,9 @@ void initializeSettings()
               :aria-label="t('selectModel')"
               class="h-7 min-w-0 max-w-44 truncate rounded-md border bg-background px-1.5 text-xs outline-none"
               :disabled="!models.length"
-              :title="modelsError || model || t('selectModel')"
+              :title="modelPlaceholder"
             >
-              <option v-if="!models.length" :value="model">{{ modelPlaceholder }}</option>
+              <option v-if="!models.includes(model)" :value="model" disabled>{{ modelPlaceholder }}</option>
               <option v-for="m in models" :key="m" :value="m">{{ m }}</option>
             </select>
             <button
@@ -553,17 +512,6 @@ void initializeSettings()
               @click="requestModels"
             >
               <RefreshCwIcon :class="{ 'animate-spin': modelsLoading }" class="size-3.5" />
-            </button>
-            <button
-              type="button"
-              class="inline-flex size-7 shrink-0 items-center justify-center gap-1 rounded-md border text-xs font-medium transition-colors sm:w-auto sm:px-2"
-              :class="thinking ? 'border-primary bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-secondary'"
-              :aria-pressed="thinking"
-              :title="t('toggleReasoning')"
-              @click="thinking = !thinking"
-            >
-              <BrainIcon class="size-3.5" />
-              <span class="sr-only sm:not-sr-only">{{ t('reasoning') }}</span>
             </button>
             <button
               type="button"

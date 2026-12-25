@@ -12,7 +12,6 @@ export interface RunPayload {
   apiKey: string
   model?: string
   baseURL?: string
-  thinking?: boolean
   vision?: boolean
   history?: Array<{ role: 'user' | 'assistant'; content: string; reasoningContent?: string }>
 }
@@ -51,6 +50,7 @@ export interface ChatMessage {
   role: 'user' | 'assistant'
   text: string
   activity: ActivityEntry[]
+  reasoningSource?: string
   evidence?: Evidence
   error?: Feedback
   stopped?: Feedback
