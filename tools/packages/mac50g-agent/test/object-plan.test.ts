@@ -90,6 +90,23 @@ function matrixHost(): MCPToolHandle {
   };
 }
 
+test('新会话中的孤立名词和代词可交给模型理解，但不能授权操作历史对象', async () => {
+  for (const text of [
+    'Which labels are printed above it?', 'Where is the cursor in the matrix editor?',
+    'When does the list of repeat counts open?', 'Which norm uses the matrix entries?',
+    'Which menu has it just selected?', 'Which setting controls the number of slices?',
+    'Does a zero continue the loop or exit it?', 'Where is the object size table?',
+  ]) {
+    const manual = await turn(createCheckpoint(), text, [interpretation(text, 'manual')]);
+    assert.match(manual.answer, /已暂停/, text);
+    const mistaken = await turn(createCheckpoint(), text, [interpretation(text)]);
+    assert.match(mistaken.answer, /没有发键/, text);
+  }
+  for (const text of ['把 #1 处理一下', 'print the matrix twice']) {
+    assert.match((await turn(createCheckpoint(), text, [])).answer, /没有发键/, text);
+  }
+});
+
 test('复合请求只追问缺失的尺寸，补参只能在原会话使用一次', async () => {
   const checkpoint = createCheckpoint();
   const result = await turn(checkpoint, original, [clarify]);

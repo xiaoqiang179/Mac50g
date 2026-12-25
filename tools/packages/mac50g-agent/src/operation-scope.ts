@@ -14,7 +14,7 @@ export function needsSeparateAuthorization(text: string) {
     [clearRequest, destructiveRequest, storeTarget].some(rule => rule.test(part)));
 }
 
-const printing = /打印(?!机)|\b(?:print|PR1|PRST|PRLCD)\b/i;
+export const printing = /打印(?!机)|\b(?:print|PR1|PRST|PRLCD)\b/i;
 const exclude = /不打|不印|勿印|不要|禁止|(?<!分)别|不许|勿|don't|do not|without|never/i;
 
 export type PrintScope = 'top' | 'result' | 'object' | 'stack' | 'screen';

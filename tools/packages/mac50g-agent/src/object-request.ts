@@ -1,6 +1,6 @@
 import { describeObject, type SavedObject, type VerifiedOperation } from './object-memory.js';
 import { mentionsRepetition, operationNoun, referencedIds, repeatedAction } from './operation-reference.js';
-import { negative, printScope, priorReference, readOnly, withoutPaperDestination } from './operation-scope.js';
+import { negative, printing, printScope, priorReference, readOnly, withoutPaperDestination } from './operation-scope.js';
 import { matrixRows, type Command } from './planning/request.js';
 
 type Action = Command['action'] | 'recall' | 'show' | 'add' | 'subtract' | 'multiply' | 'divide' | 'square';
@@ -145,9 +145,10 @@ export function resolveObjectRequest(
     .replace(/[,，](?:就地替换|原地替换|替换@|(?:原)?(?:矩阵|数组|对象|结果)?也?留着|保留原(?:矩阵|对象|结果)|inplace)$/i, '');
   const op = operation(text, intent);
   if (!op || inPlace && preserve || main.includes('@') || (parts.length > 1 && !/[,，]替换这个数$/.test(main))) {
-    // 引用尚未绑定时仍可解释用法。模型不能据此获得本机对象或写权限。
+    // 无历史对象时，孤立的代词或名词不足以认定用户在引用对象。允许模型澄清，仍不放行任何设备操作。
+    const unbound = !priorReference.test(main) && !printing.test(main) && !entries?.().length;
     return { answer: '请只指定一个对象和一个明确动作。可用 /objects 查看编号。本次没有发键。',
-      canExplain: !op && readOnly.test(intent) };
+      canExplain: !op && (readOnly.test(intent) || unbound) };
   }
   const possible = candidates(entries?.() ?? [], source, op.action, operations?.() ?? []);
   if (possible.length !== 1) {
