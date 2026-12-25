@@ -156,6 +156,7 @@ export async function runResolvedAgent(params: AgentParams, reference?: ObjectPl
 interface Progress {
   keys: string[];
   denial?: AuthorizationDenied;
+  recovery?: boolean;
 }
 
 async function runAgentLoop(params: AgentParams, progress: Progress): Promise<AgentResult> {
@@ -192,11 +193,13 @@ async function runAgentLoop(params: AgentParams, progress: Progress): Promise<Ag
     const observers = execution.useLocalAnswer() ? { ...params, onEvent: undefined } : params;
     const { response, streamedText } = iteration === 0 && params.preparedPlan
       ? { response: params.preparedPlan.response, streamedText: '' }
-      : await requestModel(observers, step, {
+      : await requestModel(observers, { ...step, recovery: progress.recovery }, {
         system, tools, thinking, signal,
         messages: compactMessages(messages, initial, params.checkpoint!, params.options?.variant),
       });
 
+    // 同一轮的多次工具失败只引出一次补救请求。标记不决定是否真的重试。
+    progress.recovery = false;
     if (response.kind === 'tool_calls') {
       messages.push({ role: 'assistant', content: streamedText, toolCalls: response.calls, replay: response.replay });
       // 同一台计算器上的后一个工具可能依赖前一个工具改变的状态。
@@ -225,6 +228,7 @@ async function runAgentLoop(params: AgentParams, progress: Progress): Promise<Ag
     }
     if (verdict.mismatch && retries < verificationRetries && iteration + 1 < maxIterations) {
       retries++;
+      progress.recovery = true;
       onEvent?.({ type: 'answer_reset' });
       messages.push({ role: 'assistant', content: response.text, toolCalls: [], replay: response.replay });
       messages.push({ role: 'user', content: [
@@ -302,6 +306,7 @@ async function runTool(
   } catch (error) {
     if (params.signal?.aborted || isAbortError(error)) throw error;
     if (error instanceof AuthorizationDenied) progress.denial ??= error;
+    progress.recovery = true;
     return { ...reply, content: `工具调用失败：${error instanceof Error ? error.message : String(error)}` };
   }
 }

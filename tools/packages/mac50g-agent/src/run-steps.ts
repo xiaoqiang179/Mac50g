@@ -1,7 +1,7 @@
 import { readInterpretation } from './planning/intent.js';
 import type { AgentEvent } from './events.js';
 import { errorRecord, type ConversationLog } from './conversation-log.js';
-import type { LLMProvider, LLMResponse } from './providers/provider.js';
+import type { LLMProvider, ModelUsage } from './providers/provider.js';
 
 interface Observers {
   log?: ConversationLog;
@@ -9,7 +9,16 @@ interface Observers {
 }
 
 type ModelRequest = Omit<Parameters<LLMProvider['complete']>[0], 'callbacks'>;
-type Phase = { phase: 'route'; original: string } | { phase: 'manual' | 'plan' | 'resolve' } | { phase: 'agent'; iteration: number };
+type Phase = { phase: 'route'; original: string } | { phase: 'manual' | 'plan' | 'resolve' }
+  | { phase: 'agent'; iteration: number; recovery?: boolean };
+
+export interface ModelMetrics {
+  responded: boolean;
+  truncated: boolean;
+  recovery: boolean;
+  transportRetries: number;
+  usage?: ModelUsage;
+}
 
 // 任务理解和写入前的参数提案不向用户流式展示。
 export async function requestModel(
@@ -23,12 +32,22 @@ export async function requestModel(
   const startedAt = Date.now();
   const internal = step.phase !== 'agent' && step.phase !== 'manual';
   const emit = internal ? undefined : onEvent;
+  // 每次模型请求仅在 response 或 error 结算一次。流中断、终帧截断和工具解析失败需分开计数。
+  const modelMetrics: ModelMetrics = {
+    responded: false, truncated: false, recovery: step.phase === 'agent' && !!step.recovery, transportRetries: 0,
+  };
   let reasoning = '';
   let streamedText = '';
   try {
     const response = await provider.complete({
       ...request,
       callbacks: {
+        onModelFinish(truncated, usage) {
+          modelMetrics.responded = true;
+          modelMetrics.truncated = truncated;
+          if (usage) modelMetrics.usage = usage;
+        },
+        onTransportRetry() { modelMetrics.transportRetries++; },
         onReasoningDelta(text) {
           reasoning += text;
           emit?.({ type: 'reasoning_delta', text });
@@ -39,16 +58,21 @@ export async function requestModel(
         },
       },
     });
+    // 脚本和不支持流式回调的供应商只有 complete 的返回值。
+    if (!modelMetrics.responded) {
+      modelMetrics.responded = true;
+      if (response.usage) modelMetrics.usage = response.usage;
+    }
     const understanding = step.phase === 'route' ? readInterpretation(response, step.original) : undefined;
     const decision = understanding?.route;
     log?.write('model_response', {
-      ...step, response, decision, durationMs: Date.now() - startedAt,
+      ...step, response, decision, modelMetrics, durationMs: Date.now() - startedAt,
       ...(reasoning ? { reasoning } : {}),
       ...(streamedText && !internal ? { streamedText } : {}),
     });
     return { response, streamedText, understanding };
   } catch (cause) {
-    log?.write('model_error', { ...step, error: errorRecord(cause), durationMs: Date.now() - startedAt });
+    log?.write('model_error', { ...step, error: errorRecord(cause), modelMetrics, durationMs: Date.now() - startedAt });
     throw cause;
   }
 }

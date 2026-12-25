@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createProvider, type ProviderName } from "../src/providers/factory.js";
 import type { LLMProvider } from "../src/providers/provider.js";
+import { requestModel, type ModelMetrics } from "../src/run-steps.js";
 
 const baseURL = "https://mock.invalid/proxy/";
 const screen = { name: "read_display", description: "截图", inputSchema: { type: "object", properties: {} } };
@@ -160,6 +161,53 @@ test("输出被截断时拒绝返回残缺结果", async () => {
   await assert.rejects(fixture("openai", chat("length", { content: "4" })).provider.complete(prompt), /截断/);
   const partial = claude("max_tokens", [{ type: "text", text: "" }, { type: "text_delta", text: "4" }]);
   await assert.rejects(fixture("claude", partial).provider.complete(prompt), /截断/);
+});
+
+test("未报告的用量保持未知，显式报告的零仍保留", async () => {
+  const { provider } = fixture("openai", sse([
+    { choices: [{ index: 0, delta: { content: "42" }, finish_reason: "stop" }] },
+    { choices: [], usage: { prompt_tokens: 9, completion_tokens: 1, prompt_tokens_details: { cached_tokens: 0 } } },
+  ]));
+  let finished = false;
+  await provider.complete({ ...prompt, callbacks: {
+    onModelFinish(truncated, usage) {
+      finished = true;
+      assert.equal(truncated, false);
+      assert.equal(usage?.reasoningTokens, undefined);
+      assert.equal(usage?.cachedInputTokens, 0);
+    },
+  } });
+  assert.equal(finished, true);
+});
+
+test("截断、工具解析失败与传输中断按终帧计数，空正文也保留推理用量", async () => {
+  const records: ModelMetrics[] = [];
+  const log = {
+    runId: "test", file: "", async flush() {},
+    write(type: string, data?: Record<string, unknown>) {
+      if (type === "model_error") records.push(data?.modelMetrics as ModelMetrics);
+    },
+  };
+  const { provider, requests } = fixture("deepseek", sse([
+    { choices: [{ index: 0, delta: { reasoning_content: "思考" }, finish_reason: "length" }] },
+    { choices: [], usage: { prompt_tokens: 80, prompt_cache_hit_tokens: 64, completion_tokens: 6144,
+      completion_tokens_details: { reasoning_tokens: 6144 } } },
+  ]), chat("tool_calls", { tool_calls: [{ index: 0, id: "bad", type: "function",
+    function: { name: screen.name, arguments: "{" } }] }), sse([
+    { choices: [{ index: 0, delta: { content: "半条" } }] }, { error: { message: "中断" } },
+  ]));
+  const run = () => requestModel({ log, provider }, { phase: "plan" }, prompt);
+  await assert.rejects(run(), /截断/);
+  await assert.rejects(run(), /无效的工具调用/);
+  await assert.rejects(run(), /中断/);
+  assert.equal(requests.length, 3);
+  const common = { responded: true, recovery: false, transportRetries: 0, truncated: false };
+  assert.deepEqual(records, [
+    { ...common, truncated: true, usage: { inputTokens: 80, cachedInputTokens: 64,
+      outputTokens: 6144, reasoningTokens: 6144 } },
+    common,
+    { ...common, responded: false },
+  ]);
 });
 
 test("流中断时只返回供应商的错误消息，不打印或携带原始请求", async t => {

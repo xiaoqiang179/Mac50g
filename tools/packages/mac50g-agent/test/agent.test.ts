@@ -12,6 +12,7 @@ import type {
 import { buildSystemPrompt } from "../src/system-prompt.js";
 import { extractKeys } from "../src/verify.js";
 import { enterRPN } from "../src/rpn-entry.js";
+import type { ModelMetrics } from "../src/run-steps.js";
 
 class FakeMCP implements MCPToolHandle {
   toolCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
@@ -371,6 +372,35 @@ class MessageRecordingLLM implements LLMProvider {
     return [];
   }
 }
+
+test("工具失败和核验不符只标记下一次补救，传输层重试不增加模型响应", async () => {
+  const records: ModelMetrics[] = [];
+  const replies: LLMResponse[] = [
+    { kind: "tool_calls", calls: ["a", "b"].map(id => ({ id, name: "read_display_text", arguments: { level: 1 } })) },
+    { kind: "tool_calls", calls: [{ id: "c", name: "read_display_text", arguments: {} }] },
+    { kind: "final", text: "结果是 407" },
+    { kind: "final", text: "结果是 408", usage: { inputTokens: 100, outputTokens: 5 } },
+  ];
+  await runAgent({
+    mcp: new StrictMCP(), intent: "只读当前栈顶", options: { settleMs: 0, maxIterations: 4 },
+    provider: {
+      name: "script", async listModels() { return []; },
+      async complete({ callbacks }) {
+        if (replies.length === 3) callbacks?.onTransportRetry?.();
+        return replies.shift()!;
+      },
+    },
+    log: {
+      runId: "test", file: "", async flush() {},
+      write(type, data) { if (type === "model_response") records.push(data?.modelMetrics as ModelMetrics); },
+    },
+  });
+  assert.deepEqual(records.map(r => [r.recovery, r.transportRetries]), [
+    [false, 0], [true, 1], [false, 0], [true, 0],
+  ]);
+  assert.ok(records.every(r => r.responded && !r.truncated));
+  assert.deepEqual(records.at(-1)?.usage, { inputTokens: 100, outputTokens: 5 });
+});
 
 test("runAgent 工具调用失败时回喂错误并继续，不中断整轮", async () => {
   const mcp = new StrictMCP();

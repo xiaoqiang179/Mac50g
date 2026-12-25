@@ -12,7 +12,14 @@ export interface AssistantReplay {
   reasoningContent?: string;
 }
 
-export type LLMResponse = { usage?: { inputTokens?: number; outputTokens?: number } } & (
+export interface ModelUsage {
+  inputTokens?: number;
+  outputTokens?: number;
+  reasoningTokens?: number;
+  cachedInputTokens?: number;
+}
+
+export type LLMResponse = { usage?: ModelUsage } & (
   | { kind: "tool_calls"; calls: ToolCall[]; replay?: AssistantReplay }
   | { kind: "final"; text: string; replay?: AssistantReplay });
 
@@ -44,6 +51,10 @@ export interface MCPToolInfo {
 export interface LLMStreamCallbacks {
   onReasoningDelta?: (text: string) => void;
   onTextDelta?: (text: string) => void;
+  /** 收到终帧就记录，后续截断检查或工具解析仍可能失败。 */
+  onModelFinish?: (truncated: boolean, usage?: ModelUsage) => void;
+  /** 同一次 complete 内供应商真正重发一次时调用，独立于模型修正答复。 */
+  onTransportRetry?: () => void;
 }
 
 export interface LLMProvider {

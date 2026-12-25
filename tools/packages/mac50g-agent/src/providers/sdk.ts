@@ -1,8 +1,8 @@
-import { jsonSchema, streamText, type LanguageModel, type ToolSet } from 'ai';
+import { jsonSchema, streamText, type LanguageModel, type LanguageModelUsage, type ToolSet } from 'ai';
 import { z } from 'zod';
 import { throwIfAborted } from '../abort.js';
 import type { ProviderName } from './factory.js';
-import type { LLMProvider, LLMResponse, MCPToolInfo } from './provider.js';
+import type { LLMProvider, LLMResponse, MCPToolInfo, ModelUsage } from './provider.js';
 import { modelMessages } from './messages.js';
 
 type Request = Parameters<LLMProvider['complete']>[0];
@@ -36,6 +36,28 @@ function declarations(tools: MCPToolInfo[]): ToolSet {
 const argumentsObject = z.record(z.string(), z.unknown());
 const providerFailure = z.object({ message: z.string().trim().min(1) });
 
+// 兼容适配器会把缺报的分项填成 0。保留实际报告值，不能凭空认定没有推理或缓存命中。
+const tokens = z.number().int().nonnegative().nullish();
+const chatUsage = z.object({
+  prompt_tokens: tokens, completion_tokens: tokens, prompt_cache_hit_tokens: tokens,
+  prompt_tokens_details: z.object({ cached_tokens: tokens }).nullish(),
+  completion_tokens_details: z.object({ reasoning_tokens: tokens }).nullish(),
+});
+
+function reportedUsage(name: ProviderName, usage: LanguageModelUsage): ModelUsage | undefined {
+  const raw = name === 'claude' ? undefined : chatUsage.safeParse(usage.raw).data;
+  const result = raw ? {
+    inputTokens: raw.prompt_tokens ?? undefined,
+    outputTokens: raw.completion_tokens ?? undefined,
+    reasoningTokens: raw.completion_tokens_details?.reasoning_tokens ?? undefined,
+    cachedInputTokens: raw.prompt_cache_hit_tokens ?? raw.prompt_tokens_details?.cached_tokens ?? undefined,
+  } : {
+    inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
+    reasoningTokens: usage.outputTokenDetails.reasoningTokens, cachedInputTokens: usage.inputTokenDetails.cacheReadTokens,
+  };
+  return Object.values(result).some(value => value !== undefined) ? result : undefined;
+}
+
 function streamError(error: unknown): Error {
   if (error instanceof Error) return error;
   // 流中错误可能是普通对象。仅提取消息，不将请求参数或完整对象带入日志。
@@ -61,6 +83,9 @@ export async function streamCompletion(
   for await (const part of result.fullStream) {
     if (part.type === 'error') throw streamError(part.error);
     if (part.type === 'abort') throwIfAborted(request.signal);
+    if (part.type === 'finish-step') {
+      request.callbacks?.onModelFinish?.(part.finishReason === 'length', reportedUsage(name, part.usage));
+    }
     if (part.type === 'reasoning-delta') request.callbacks?.onReasoningDelta?.(part.text);
     if (part.type === 'text-delta') request.callbacks?.onTextDelta?.(part.text);
   }
