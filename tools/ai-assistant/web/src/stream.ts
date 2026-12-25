@@ -89,6 +89,7 @@ export async function streamRun(
   const decoder = new TextDecoder()
   let buffer = ''
   const confirmations = new Set<string>()
+  let linked = false
 
   while (true) {
     const { done, value } = await reader.read()
@@ -108,6 +109,12 @@ export async function streamRun(
       try { event = JSON.parse(json) as StreamEvent }
       catch { continue }
       if (!event || typeof event !== 'object') continue
+      if (event.type === 'run_started') {
+        // 编号仅用于原生定位。迟到的重复编号不能覆盖原关联，异常记录也不能中断审批或执行。
+        if (payload.debugLink !== true || linked || Object.keys(event).length !== 2 || typeof event.runId !== 'string'
+          || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(event.runId)) continue
+        linked = true
+      }
       if (event.type === 'confirmation') {
         if (!validConfirmation(event) || confirmations.has(event.id)) {
           // 主动断开本轮，让服务器撤销尚未获得确认的提案。

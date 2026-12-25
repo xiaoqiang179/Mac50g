@@ -5,7 +5,7 @@ import { Message, MessageContent } from '@/components/ai-elements/message'
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from '@/components/ai-elements/prompt-input'
 import { Suggestion } from '@/components/ai-elements/suggestion'
 import type { PromptInputMessage } from '@/components/ai-elements/prompt-input'
-import { CalculatorIcon, CheckIcon, ImageIcon, RefreshCwIcon, SettingsIcon, XIcon } from '@lucide/vue'
+import { BugIcon, CalculatorIcon, CheckIcon, ImageIcon, RefreshCwIcon, SettingsIcon, XIcon } from '@lucide/vue'
 import { useEventListener, usePreferredDark } from '@vueuse/core'
 import { computed, reactive, ref, toRefs, watch } from 'vue'
 import ConfirmationPanel from './components/ConfirmationPanel.vue'
@@ -14,7 +14,7 @@ import ToolCallCard from './components/ToolCallCard.vue'
 import MarkdownContent from './components/MarkdownContent.vue'
 import { calculationSuggestions, feedbackText, language, requestFailure, t, type Feedback } from './i18n'
 import { fetchModels, sendConfirmation, streamRun } from './stream'
-import { applyActivityEvent, completeMessage, evidenceLabel, finishActivity, finishRun, modelHistory } from './activity'
+import { applyActivityEvent, completeMessage, evidenceLabel, finishActivity, finishRun, requestHistory } from './activity'
 import { createCredentialStore, useProviderCredential } from './credential-store'
 import { nativeSettingsBridge, PROVIDERS, restoreSettings } from './settings-store'
 import type { ChatMessage, Confirmation, RunPayload, StreamEvent } from './types'
@@ -55,6 +55,7 @@ const runFailure = ref<Feedback>()
 const errorText = computed(() => feedbackText(runFailure.value))
 const credentialStore = createCredentialStore()
 const settingsBridge = nativeSettingsBridge()
+const showRun = typeof window !== 'undefined' && typeof window.mac50gShowRun === 'function' ? window.mac50gShowRun : undefined
 const isDark = usePreferredDark()
 // 原生宿主已提供标题和窗口按钮，设置从输入区展开。
 const showSettings = ref(!settingsBridge)
@@ -180,6 +181,9 @@ function handleEvent(assistantId: string, event: StreamEvent): void {
     return
 
   switch (event.type) {
+    case 'run_started':
+      msg.runId = event.runId
+      break
     case 'confirmation':
       confirmation.value = event
       break
@@ -251,7 +255,7 @@ async function onSubmit(message: PromptInputMessage): Promise<boolean> {
     conversationId,
     language: language.value,
     intent,
-    history: modelHistory(messages.value.slice(0, -2), reasoningSource),
+    ...requestHistory(messages.value.slice(0, -2), reasoningSource, !!showRun),
     provider: provider.value,
     apiKey: key,
     model: model.value.trim() || undefined,
@@ -432,6 +436,15 @@ void initializeSettings()
                   {{ msg.error.message }}
                 </details>
               </div>
+              <button
+                v-if="showRun && msg.role === 'assistant' && msg.runId"
+                type="button"
+                class="inline-flex h-6 items-center gap-1.5 self-end rounded px-1.5 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:outline-primary"
+                @click="showRun(msg.runId)"
+              >
+                <BugIcon class="size-3.5" aria-hidden="true" />
+                {{ t('inspectRun') }}
+              </button>
             </MessageContent>
           </Message>
         </template>

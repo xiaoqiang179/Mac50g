@@ -2,6 +2,32 @@ import Mac50gL10n
 import AppKit
 import WebKit
 
+public extension Notification.Name {
+    static let agentDebuggerRequested = Notification.Name("Mac50g.agentDebuggerRequested")
+}
+
+// 页面只可指定运行编号，不接受文件路径，也不向页面返回日志内容或授权信息。
+@MainActor
+final class AIDebuggerScriptHandler: NSObject, WKScriptMessageHandler {
+    static let messageName = "mac50gShowRun"
+    var allowedPort: Int?
+
+    func runID(_ body: Any, mainFrame: Bool, scheme: String, host: String, port: Int) -> UUID? {
+        guard mainFrame, scheme == "http", host == "127.0.0.1", let allowedPort, port == allowedPort,
+              let text = body as? String, text.utf8.count == 36,
+              let id = UUID(uuidString: text), id.uuidString.lowercased() == text.lowercased() else { return nil }
+        return id
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        let frame = message.frameInfo
+        let origin = frame.securityOrigin
+        guard let id = runID(message.body, mainFrame: frame.isMainFrame,
+                             scheme: origin.protocol, host: origin.host, port: origin.port) else { return }
+        NotificationCenter.default.post(name: .agentDebuggerRequested, object: id)
+    }
+}
+
 struct AIAgentLaunchConfiguration: Equatable {
     let nodeURL: URL
     let agentEntryURL: URL
@@ -248,6 +274,7 @@ package final class AIAssistantViewController: NSViewController, WKNavigationDel
     private let webView: WKWebView
     private let credentialHandler: AICredentialScriptHandler
     private let settingsHandler: AIAssistantSettingsScriptHandler
+    private let debuggerHandler = AIDebuggerScriptHandler()
     private let statusLabel = NSTextField(labelWithString: L10n.app("assistant.starting"))
     private let progress = NSProgressIndicator()
     private let retryButton = NSButton(title: L10n.app("assistant.retry"), target: nil, action: nil)
@@ -270,6 +297,9 @@ package final class AIAssistantViewController: NSViewController, WKNavigationDel
             settingsHandler,
             contentWorld: .page,
             name: AIAssistantSettingsScriptHandler.messageName
+        )
+        webConfiguration.userContentController.add(
+            debuggerHandler, contentWorld: .page, name: AIDebuggerScriptHandler.messageName
         )
         webView = WKWebView(frame: .zero, configuration: webConfiguration)
         super.init(nibName: nil, bundle: nil)
@@ -297,6 +327,7 @@ package final class AIAssistantViewController: NSViewController, WKNavigationDel
             source: """
             document.documentElement.classList.add('dark', 'graphite');
             window.mac50gLanguage = '\(L10n.language)';
+            window.mac50gShowRun = runId => window.webkit.messageHandlers.mac50gShowRun.postMessage(runId);
             window.mac50gCredentials = {
               read(provider) {
                 return window.webkit.messageHandlers.mac50gCredentials.postMessage({ operation: 'read', provider });
@@ -352,6 +383,7 @@ package final class AIAssistantViewController: NSViewController, WKNavigationDel
     }
 
     package func stop() {
+        debuggerHandler.allowedPort = nil
         webView.stopLoading()
         webView.configuration.userContentController.removeScriptMessageHandler(
             forName: AICredentialScriptHandler.messageName,
@@ -360,6 +392,9 @@ package final class AIAssistantViewController: NSViewController, WKNavigationDel
         webView.configuration.userContentController.removeScriptMessageHandler(
             forName: AIAssistantSettingsScriptHandler.messageName,
             contentWorld: .page
+        )
+        webView.configuration.userContentController.removeScriptMessageHandler(
+            forName: AIDebuggerScriptHandler.messageName, contentWorld: .page
         )
         sidecar.stop()
     }
@@ -412,6 +447,7 @@ package final class AIAssistantViewController: NSViewController, WKNavigationDel
         allowedOrigin = Self.origin(of: url)
         credentialHandler.allowedOrigin = allowedOrigin
         settingsHandler.allowedOrigin = allowedOrigin
+        debuggerHandler.allowedPort = url.port
         webView.load(URLRequest(url: url))
         webView.isHidden = false
         statusContainer.isHidden = true
@@ -419,6 +455,7 @@ package final class AIAssistantViewController: NSViewController, WKNavigationDel
     }
 
     private func show(error: Error) {
+        debuggerHandler.allowedPort = nil
         webView.isHidden = true
         statusContainer.isHidden = false
         progress.stopAnimation(nil)

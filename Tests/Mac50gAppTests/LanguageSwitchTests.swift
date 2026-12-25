@@ -52,11 +52,15 @@ struct LanguageSwitchTests {
             #expect(!fileItems.contains { $0.title.contains("KML") || $0.action == NSSelectorFromString("openKML:") })
             let viewItems = try #require(menus.first { $0.title == view }?.items)
             #expect(viewItems.last?.title == stop)
-            for (action, key) in [("showPrinter:", "p"), ("showAIAssistant:", "a")] {
+            for (action, key) in [("showPrinter:", "p"), ("showAIAssistant:", "a"), ("showAgentDebugger:", "d")] {
                 let item = try #require(viewItems.first { $0.action == NSSelectorFromString(action) })
                 #expect(item.target === delegate)
                 #expect(item.keyEquivalent == key)
                 #expect(item.keyEquivalentModifierMask == [.command, .shift])
+                if key == "d" {
+                    #expect(item.title == (language == .english ? "Agent Debugger" : "Agent 调试器"))
+                    #expect(delegate.validateMenuItem(item))
+                }
             }
         }
     }

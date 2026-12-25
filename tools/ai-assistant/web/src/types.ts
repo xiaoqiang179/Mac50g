@@ -4,8 +4,23 @@ import type { Feedback, Language } from './i18n.js'
 
 export type ProviderName = 'claude' | 'openai' | 'deepseek'
 
+declare global {
+  interface Window {
+    mac50gShowRun?: (runId: string) => void
+  }
+}
+
+export interface HistorySelection {
+  index: number
+  role: 'user' | 'assistant'
+  status: 'kept' | 'stopped' | 'empty' | 'error'
+  chars: number
+}
+
 export interface RunPayload {
   conversationId?: string
+  debugLink?: boolean
+  historySelection?: HistorySelection[]
   language: Language
   intent: string
   provider: ProviderName
@@ -49,6 +64,7 @@ export type ActivityEntry =
 
 export interface ChatMessage {
   id: string
+  runId?: string
   role: 'user' | 'assistant'
   text: string
   activity: ActivityEntry[]
@@ -64,6 +80,7 @@ export type Confirmation =
 
 export type StreamEvent =
   | Confirmation
+  | { type: 'run_started'; runId: string }
   | ({ type: 'status' } & Feedback)
   | { type: 'tool_start'; id: string; name: string; args: Record<string, unknown> }
   | { type: 'tool_result'; id: string; name: string; args: Record<string, unknown>; result?: unknown; error?: string }

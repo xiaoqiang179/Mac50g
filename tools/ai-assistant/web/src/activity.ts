@@ -1,4 +1,4 @@
-import type { ActivityEntry, ChatMessage, Evidence, RunPayload, StreamEvent } from './types.js'
+import type { ActivityEntry, ChatMessage, Evidence, HistorySelection, RunPayload, StreamEvent } from './types.js'
 import { buildToolRecord, completeView, sequenceStatus } from './tool-summary.js'
 
 // 仅连续的思考增量合并；工具调用和模型轮次边界封存旧条目。
@@ -89,9 +89,15 @@ export function applyActivityEvent(entries: ActivityEntry[], event: StreamEvent)
   }
 }
 
+function historyStatus(message: ChatMessage): HistorySelection['status'] {
+  if (message.error) return 'error'
+  if (message.stopped) return 'stopped'
+  return message.text.trim() ? 'kept' : 'empty'
+}
+
 // 只把已完成的答复带入后续对话。工具循环内的原始思考和签名由服务端按协议回放。
 export function modelHistory(messages: ChatMessage[], source?: string): RunPayload['history'] {
-  return messages.filter(m => !m.error && !m.stopped && m.text.trim()).map(message => {
+  return messages.filter(m => historyStatus(m) === 'kept').map(message => {
     // 切换模型或自定义端点时，不能把旧模型的推理发给新服务。
     const reasoningContent = message.role === 'assistant' && source && source === message.reasoningSource
       ? message.activity.flatMap(entry => entry.type === 'reasoning' ? [entry.text] : []).join('\n').trim()
@@ -102,4 +108,17 @@ export function modelHistory(messages: ChatMessage[], source?: string): RunPaylo
       ...(reasoningContent ? { reasoningContent } : {}),
     }
   })
+}
+
+export function requestHistory(messages: ChatMessage[], source: string | undefined, debugLink: boolean):
+  Pick<RunPayload, 'history' | 'debugLink' | 'historySelection'> {
+  const history = modelHistory(messages, source)
+  if (!debugLink) return { history }
+
+  // 只报告最近 64 条的原位置、长度和筛选原因，不补传被排除的正文、思考或工具数据。
+  const start = Math.max(0, messages.length - 64)
+  const historySelection = messages.slice(start).map((message, offset) => ({
+    index: start + offset, role: message.role, status: historyStatus(message), chars: message.text.length,
+  }))
+  return { history, debugLink, historySelection }
 }

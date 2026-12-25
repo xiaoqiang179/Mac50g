@@ -464,6 +464,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         agentDebugger.present()
     }
 
+    @objc private func inspectAgentRun(_ notification: Notification) {
+        guard let id = notification.object as? UUID else { return }
+        agentDebugger.present(runID: id)
+    }
+
     @objc private func stopAssistant(_ sender: Any?) {
         aiAssistantViewController?.cancelTask()
     }
@@ -502,6 +507,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         installMainMenu()
         NotificationCenter.default.addObserver(self, selector: #selector(installMainMenu),
                                                name: L10n.didChange, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(inspectAgentRun(_:)),
+                                               name: .agentDebuggerRequested, object: nil)
     }
 
     @objc private func installMainMenu() {

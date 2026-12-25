@@ -77,6 +77,7 @@ export const translations = {
   prompt: ['Enter a calculation, e.g. 12 × 34', '输入计算任务，例如 12 × 34'],
   loading: ['Loading', '加载中'],
   conversation: ['Conversation', '对话'],
+  inspectRun: ['Inspect run', '查看本次运行'],
   scroll: ['Scroll to bottom', '滚动到底部'],
   welcome: ['What would you like to calculate? The assistant uses the HP\u00a050g and checks the display and stack.', '说说你想算什么，助手会操作 HP\u00a050g，再读取屏幕和栈来核对结果。'],
   calculate: ['Calculate {0}', '计算 {0}'],
