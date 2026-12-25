@@ -116,3 +116,15 @@ test('错误消息完整遮盖认证头、Cookie 和带空格的凭据，保留�
   const publicText = 'reasoningTokens: 41, tokenCount: 2, [ [1 2] [3 4] ]';
   assert.equal(JSON.parse(log.encode('model_error', { message: publicText })).message, publicText);
 });
+
+test('重叠的同号提案按轮次归属，无从确认的回执不得消费映射', () => {
+  const log = new TraceEncoder('example');
+  const row = (type: string, data = {}) => JSON.parse(log.encode(type, data));
+  row('run_start');
+  const first = row('tool_start', { id: 'same', iteration: 1 });
+  const next = row('tool_start', { id: 'same', iteration: 2 });
+  assert.equal(row('tool_result', { id: 'same' }).parentId, 1);
+  assert.equal(row('tool_result', { id: 'same', iteration: 1 }).parentId, first.eventId);
+  assert.equal(row('mcp_call', { toolCallId: 'same', iteration: 2 }).parentId, next.eventId);
+  assert.equal(row('tool_result', { id: 'same', iteration: 2 }).parentId, next.eventId);
+});

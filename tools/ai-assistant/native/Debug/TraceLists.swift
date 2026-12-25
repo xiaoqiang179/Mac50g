@@ -224,13 +224,25 @@ final class TraceTimeline: NSViewController, NSOutlineViewDelegate, NSOutlineVie
         empty.isHidden = !top.isEmpty
         empty.stringValue = L10n.app(filter.stringValue.isEmpty ? "debug.noEvents" : "debug.noMatches")
         let desired = old ?? value?.firstFailure ?? value?.events.first?.id
-        for item in top where expanded.contains(item.event.id) || !filter.stringValue.isEmpty {
-            outline.expandItem(item, expandChildren: !filter.stringValue.isEmpty)
-            for child in item.children where expanded.contains(child.event.id) { outline.expandItem(child) }
+        // 首错可能在某步下的一次 MCP 采样。逐级展开整条路径，刷新后仍选中该采样。
+        func markPath(_ item: TraceBranch) -> Bool {
+            if item.event.id == desired {
+                if firstIssue { expanded.insert(item.event.id) }
+                return true
+            }
+            if item.children.contains(where: markPath) {
+                expanded.insert(item.event.id)
+                return true
+            }
+            return false
         }
-        if let desired, let node = top.first(where: { $0.event.id == desired || $0.children.contains { $0.event.id == desired } }) {
-            if node.event.id != desired || (firstIssue && !node.children.isEmpty) { outline.expandItem(node) }
+        _ = top.contains(where: markPath)
+        func restore(_ item: TraceBranch) {
+            guard !item.children.isEmpty, expanded.contains(item.event.id) || !filter.stringValue.isEmpty else { return }
+            outline.expandItem(item)
+            for child in item.children { restore(child) }
         }
+        for item in top { restore(item) }
         let index = (0..<outline.numberOfRows).first { (outline.item(atRow: $0) as? TraceBranch)?.event.id == desired }
         if let row = index ?? (outline.numberOfRows == 0 ? nil : 0) {
             outline.selectRowIndexes([row], byExtendingSelection: false)

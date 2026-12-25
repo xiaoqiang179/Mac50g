@@ -45,13 +45,28 @@ struct TraceReport {
         report.add(.muted, [time, event.duration.map { TraceText.duration($0) }, TraceText.label(event.status)]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "   ·   "))
         if event.error.exists { report.problem(event.error) }
+        if event.isFailure, let index = event.parent, run.events.indices.contains(index) {
+            let tool = run.events[index]
+            if tool.tool && tool.arguments.exists {
+                report.add(.heading, L10n.app(tool.proposal.exists ? "debug.proposal" : "debug.args") + "   ·   " + tool.label)
+                report.proposal(tool.arguments, failure: event.error["step"].int ?? row["step"].int)
+                if tool.proposal.exists && tool.record["args"].fields.isEmpty && tool.proposal != tool.record["args"] {
+                    report.add(.muted, L10n.app("debug.sanitized"))
+                }
+            }
+        }
+        if event.isFailure || event.type == "run_start" || event.type == "run_end" {
+            let decisions = run.events.filter { $0.label == "sequence_rejected" }
+            if let retry = decisions.first(where: { $0.id > event.id }), retry.status == "retry", event.isFailure {
+                report.section("retry", retry.record["reason"].text)
+            }
+            let stop = decisions.last { $0.status != "retry" }?.record["reason"].text ?? run.end["reason"].text
+            report.section("stop", stop, style: TraceRun.failed(run.status) ? .failure : .body)
+        }
         switch event.type {
         case "run_start", "run_end":
             report.section("question", run.start["intent"].text)
             report.section("answer", run.end["result"]["answer"].text)
-            if let decision = run.events.last(where: { $0.label == "sequence_rejected" && $0.status != "retry" }) {
-                report.section("stop", decision.record["reason"].text, style: .failure)
-            }
             report.section("run", run.stats, style: .code)
             report.fields(run.start, excluding: ["intent"])
             report.add(.muted, run.start["runId"].text)

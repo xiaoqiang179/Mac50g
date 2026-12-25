@@ -9,7 +9,7 @@ enum TraceText {
              "evidence", "task_context", "sequence_rejected", "finish", "approval", "schema", "compile", "draft",
              "baseline_read", "read_calculator", "ok", "verified", "completed", "rejected", "error", "unknown",
              "pending", "started", "cancelled", "interrupted", "awaiting_confirmation", "mismatch", "retry",
-             "readback", "approved", "declined", "blocked", "timeout", "paused", "incomplete", "failed":
+             "readback", "approved", "declined", "blocked", "timeout", "paused", "incomplete", "failed", "insufficient":
             return L10n.app("debug.\(value)")
         case "partial": return L10n.app("debug.partialResult")
         default: return value

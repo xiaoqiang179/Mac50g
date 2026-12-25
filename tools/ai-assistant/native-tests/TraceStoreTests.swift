@@ -3,6 +3,22 @@ import Testing
 @testable import Mac50gAIAssistant
 
 struct TraceStoreTests {
+    @Test func lateReceiptsCannotStealAnotherIterationsRequest() {
+        var reader = TraceReader()
+        reader.consume(Data("""
+        {"type":"tool_start","id":"x","name":"same","iteration":1}
+        {"type":"tool_start","id":"x","name":"same","iteration":2}
+        {"type":"tool_result","id":"x","name":"same","iteration":1,"result":{"status":"completed"}}
+        {"type":"tool_result","id":"x","name":"same","iteration":2,"result":{"status":"unknown"}}
+        {"type":"run_end","status":"ok","result":{"mismatch":true}}
+        """.utf8))
+        let run = reader.snapshot()
+        #expect(run.events.map(\.status) == ["completed", "unknown", "mismatch"])
+        #expect(run.firstFailure == 1)
+        #expect(run.status == "mismatch")
+        #expect(TraceRun.failed("insufficient"))
+    }
+
     @Test func sensitiveJSONInsideLegacyStringsAndTextAttachmentsIsFiltered() throws {
         var decoder = TraceDecoder()
         let embedded = #"[{"headers":{"x":"hidden"},"replay":{"value":"hidden"},"reasoning_content":"hidden","keep":"ok","args":"{\"approvalToken\":\"hidden\",\"step\":3}"}]"#

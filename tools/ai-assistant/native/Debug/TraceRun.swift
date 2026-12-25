@@ -40,7 +40,7 @@ struct TraceRun: Sendable {
     let images: [String: Data]
     let damaged: Int
     let partial: Bool
-    var firstFailure: Int? { events.firstIndex(where: \.isFailure) }
+    let firstFailure: Int?
     var modelCalls: [TraceEvent] { events.filter(\.modelCall) }
     var status: String { Self.status(end) }
     var keyCount: Int? { if case .array(let keys) = end["result"]["keys"] { return keys.count }; return nil }
@@ -48,13 +48,14 @@ struct TraceRun: Sendable {
     // 运行正常返回只说明宿主收到了答复。模型拒绝和未知副作用必须独立显示。
     static func status(_ end: TraceValue) -> String {
         if let state = end["result"]["status"].text { return state }
+        if end["result"]["mismatch"].flag == true { return "mismatch" }
         if end["result"]["verified"].flag == true { return "verified" }
         return end["status"].text ?? "incomplete"
     }
 
     static func failed(_ state: String) -> Bool {
         ["rejected", "interrupted", "unknown", "error", "partial", "failed", "mismatch", "cancelled", "timeout",
-         "declined", "blocked", "unverified", "aborted"].contains(state)
+         "declined", "blocked", "unverified", "aborted", "insufficient"].contains(state)
     }
 
     func usage(_ key: String) -> Int? {
@@ -77,9 +78,23 @@ struct TraceRun: Sendable {
         end = rows.last { $0.type == "run_end" } ?? .null
         var items: [TraceEvent] = []
         var byID: [Int: Int] = [:]
-        var tools: [String: Int] = [:]
+        var tools: [String: [Int]] = [:]
         var proposals: [String: TraceValue] = [:]
         var model: Int?
+        var failure: Int?
+        // 在收到异常的时刻定位，避免把稍后合并的工具回执误排到先失败的子步骤前面。
+        func noteFailure(_ index: Int) {
+            let event = items[index]
+            guard event.isFailure else { return }
+            if let old = failure {
+                guard items[old].parent == index, items[old].type == "sequence_stage",
+                      !items[old].error.exists, event.error.exists else { return }
+            }
+            failure = index
+        }
+        func compatible(_ a: TraceValue, _ b: TraceValue) -> Bool {
+            ["phase", "iteration"].allSatisfy { !a[$0].exists || !b[$0].exists || a[$0] == b[$0] }
+        }
         for row in rows {
             let id = items.count
             let callID = row["toolCallId"].text ?? row["id"].text
@@ -93,11 +108,14 @@ struct TraceRun: Sendable {
                 model = id
                 proposals.removeAll()
             case "model_response", "model_error":
-                if let index = model, !items[index].reply.exists,
+                if let index = item.parent ?? model, items[index].modelCall, !items[index].reply.exists,
                    row["iteration"] == items[index].record["iteration"], row["phase"] == items[index].record["phase"] {
                     items[index].reply = row
-                    for call in row["response"]["calls"].items {
-                        if let key = call["id"].text { proposals[key] = call }
+                    noteFailure(index)
+                    if model == index {
+                        for call in row["response"]["calls"].items {
+                            if let key = call["id"].text { proposals[key] = call }
+                        }
                     }
                     continue
                 }
@@ -105,24 +123,44 @@ struct TraceRun: Sendable {
                 item.parent = item.parent ?? model
             case "tool_start":
                 if let callID {
-                    tools[callID] = id
-                    if let call = proposals.removeValue(forKey: callID), call["name"] == row["name"] {
+                    tools[callID, default: []].append(id)
+                    if let model, compatible(items[model].record, row),
+                       let call = proposals[callID], call["name"] == row["name"] {
                         item.proposal = call["arguments"]
+                        proposals[callID] = nil
                     }
                 }
             case "tool_result":
-                if let callID, let index = tools.removeValue(forKey: callID),
-                   items[index].record["name"] == row["name"], items[index].record["iteration"] == row["iteration"] {
+                // 旧日志重用编号时先核对轮次和名称。迟到的旧回执不得抢走当前提案的映射。
+                if let callID, let candidates = tools[callID] {
+                    let matching = candidates.filter {
+                        let start = items[$0].record
+                        return start["name"] == row["name"] && compatible(start, row)
+                    }
+                    let parent = item.parent.flatMap { matching.contains($0) ? $0 : nil }
+                    guard let index = parent ?? (matching.count == 1 ? matching.first : nil) else {
+                        item.parent = nil
+                        break
+                    }
+                    tools[callID]?.removeAll { $0 == index }
                     items[index].reply = row
+                    noteFailure(index)
                     continue
                 }
             case "manual_context", "sequence_stage", "device_step", "mcp_call":
-                if let callID { item.parent = item.parent ?? tools[callID] }
+                if let callID, let candidates = tools[callID] {
+                    let matching = candidates.filter { compatible(items[$0].record, row) }
+                    if !matching.contains(item.parent ?? -1) {
+                        item.parent = matching.count == 1 ? matching.first : nil
+                    }
+                }
             default: break
             }
             if let eventID = row["eventId"].int { byID[eventID] = id }
             items.append(item)
+            noteFailure(id)
         }
         events = items
+        firstFailure = failure
     }
 }

@@ -201,3 +201,5 @@
 "debug.agentBuild" = "Agent 构建";
 "debug.toolsChanged" = "工具定义";
 "debug.role" = "角色";
+
+"debug.insufficient" = "证据不足";

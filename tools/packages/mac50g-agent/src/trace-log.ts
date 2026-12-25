@@ -20,7 +20,7 @@ function clean(value: string): string {
 export class TraceEncoder {
   private sequence = 0;
   private request?: number;
-  private calls = new Map<string, number>();
+  private calls = new Map<string, Array<{ eventId: number; phase: unknown; iteration: unknown; name: unknown }>>();
   private stored = new Set<string>();
   private since = performance.now();
 
@@ -89,12 +89,24 @@ export class TraceEncoder {
   private parent(type: string, row: Fields, eventId: number): number | undefined {
     if (type === 'run_start') return;
     if (type === 'model_request') this.request = eventId;
-    if (type === 'tool_start' && typeof row.id === 'string') this.calls.set(row.id, eventId);
+    if (type === 'tool_start' && typeof row.id === 'string') {
+      const { phase, iteration, name } = row;
+      this.calls.set(row.id, [...this.calls.get(row.id) ?? [], { eventId, phase, iteration, name }]);
+    }
     const id = row.toolCallId ?? row.id;
     if (type !== 'tool_start' && typeof id === 'string' && this.calls.has(id)) {
-      const parent = this.calls.get(id);
-      if (type === 'tool_result') this.calls.delete(id);
-      return parent;
+      // 工具编号由模型分配。同号请求重叠且没有足够信息时保留独立事件，不能交叉认领。
+      const calls = this.calls.get(id)!;
+      const matches = calls.filter(call =>
+        (row.phase == null || call.phase == null || call.phase === row.phase) &&
+        (row.iteration == null || call.iteration == null || call.iteration === row.iteration) &&
+        (type !== 'tool_result' || call.name === row.name));
+      if (matches.length !== 1) return 1;
+      if (type === 'tool_result') {
+        calls.splice(calls.indexOf(matches[0]!), 1);
+        if (!calls.length) this.calls.delete(id);
+      }
+      return matches[0]!.eventId;
     }
     if (type.startsWith('model_') && type !== 'model_request') return this.request;
     return 1;

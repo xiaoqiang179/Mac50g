@@ -201,3 +201,5 @@
 "debug.agentBuild" = "Agent build";
 "debug.toolsChanged" = "Tool definitions";
 "debug.role" = "Role";
+
+"debug.insufficient" = "Insufficient evidence";

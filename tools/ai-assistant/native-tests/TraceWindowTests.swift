@@ -5,6 +5,32 @@ import Testing
 
 @MainActor
 struct TraceWindowTests {
+    @Test func firstFailureExpandsTheEnclosingStepAndRestoresSelection() throws {
+        _ = NSApplication.shared
+        var reader = TraceReader()
+        reader.consume(Data("""
+        {"type":"tool_start","id":"x","name":"execute_sequence","args":{"steps":[{"cmd":"PR1"}]}}
+        {"type":"device_step","toolCallId":"x","stage":"send","step":1,"status":"started"}
+        {"type":"mcp_call","toolCallId":"x","stage":"press_key","step":1,"status":"error","error":{"code":"mcp_call_failed"}}
+        {"type":"tool_result","id":"x","name":"execute_sequence","result":{"status":"unknown","error":{"code":"missing_receipt"}}}
+        {"type":"agent_decision","stage":"sequence_rejected","status":"rejected","reason":"stalled"}
+        {"type":"run_end","status":"ok","result":{"status":"unknown"}}
+        """.utf8))
+        let run = reader.snapshot()
+        #expect(run.firstFailure == 2)
+        let timeline = TraceTimeline()
+        _ = timeline.view
+        timeline.display(run, firstIssue: true)
+        let item = try #require(timeline.selected)
+        #expect(item.label == "press_key")
+        let summary = TraceReport.summary(item, run: run).lines.map(\.text).joined(separator: "\n")
+        #expect(summary.contains("PR1"))
+        #expect(summary.contains("stalled"))
+        #expect(summary.contains("mcp_call_failed"))
+        timeline.display(run, preserve: true)
+        #expect(timeline.selected?.id == 2)
+    }
+
     // 用合成记录验证原生事件路由，不依赖个人对话、在线模型或运行中的计算器。
     @Test func debuggerFollowsLocalRecordsAndClosesIndependently() async throws {
         _ = NSApplication.shared
