@@ -423,3 +423,35 @@ for (const [scenario, keys] of [['弹窗', ['mode']], ['关机', ['rightShift', 
     })
   })
 }
+
+test('隔离 ROM 真实锁过期打断同一步内的连按，第二键和 ENTER 均未入队', async () => {
+  await withHost(setup, async (client, edges) => {
+    const before = await observe(client)
+    // 宿主在键间隔内到期。故意丢弃回执的可选时长，让宿主自己的时钟先于客户端超时。
+    const shortLease = {
+      listTools: signal => client.listTools(signal),
+      async callTool(name, args, signal) {
+        if (name === 'lock_input') {
+          const { ttlMs, ...lock } = await client.callTool(name, { ttlMs: 3000 }, signal)
+          assert.equal(ttlMs, 3000)
+          return lock
+        }
+        return client.callTool(name, name === 'press_keys' ? { ...args, intervalMs: 5000 } : args, signal)
+      },
+    }
+    const { reply, requests, receipts, actual } = await invoke(shortLease, edges, before, fixture(0), 'expires')
+    assert.deepEqual(requests, [['eight', 'three', 'enter']])
+    assert.deepEqual(receipts, [['eight']])
+    assert.deepEqual(actual, taps(['eight']))
+    assert.equal(reply.result.status, 'interrupted')
+    assert.equal(reply.result.error.code, 'press_cancelled')
+    assert.equal(reply.result.error.inputSent, true)
+    assert.equal(reply.result.executed, 0)
+    assert.equal(reply.result.stack, null)
+    const raw = await client.callTool('read_stack_snapshot', {})
+    assert.equal(raw.depth, 1)
+    assert.match(raw.display.text, /\n8◄?\nF1:/)
+    assert.deepEqual(raw.printer, before.paper)
+    assert.deepEqual(edgeList(edges), actual)
+  })
+})
