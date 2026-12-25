@@ -7,6 +7,38 @@ import { CalculatorSession } from '../packages/mac50g-agent/dist/src/calculator-
 import { clearStack } from '../packages/mac50g-agent/dist/src/clear-stack.js'
 import { requireReady } from '../packages/mac50g-agent/dist/src/key-readback.js'
 import { withHost } from './host.mjs'
+import { conversation, squareTrial, values } from './sequence/cross-turn.mjs'
+import { edgeList, inspect, taps } from './sequence/trial-device.mjs'
+
+test('序列跨轮单独批准清栈后，旧任务不可恢复', async () => {
+  await withHost(['seven', 'three', 'enter'], async (client, edges) => {
+    const { checkpoint, turn } = conversation(client, edges)
+    const trial = squareTrial('before-clear')
+    const before = await turn(trial, { steps: [{ push: '73' }] })
+    assert.deepEqual(values(before), ['73', '73'])
+    const offset = edgeList(edges).length
+    let confirmations = 0
+    // 单独确认必须重新核对当前两层，不能从中断前的计划或任何模型声明取得授权。
+    const result = await runAssistant({
+      checkpoint, intent: '清空栈', sequenceTrial: { revision: 'clear', ready: true },
+      openCalculator: async () => client,
+      provider: { name: 'script', async complete() { assert.fail('显式清栈不调用模型') } },
+      async confirmClear({ depth, preview }) {
+        confirmations++
+        assert.equal(depth, 2)
+        assert.deepEqual(preview, ['73', '73'])
+        assert.equal((await client.callTool('get_status', {})).inputLocked, true)
+        return true
+      },
+    })
+    assert.equal(confirmations, 1)
+    assert.equal(result.verified, true, result.answer)
+    assert.deepEqual(result.keys, ['soft6'])
+    assert.deepEqual(values(await inspect(client)), [])
+    await turn(trial, { resume: true })
+    assert.deepEqual(edgeList(edges).slice(offset), taps(['soft6']))
+  })
+})
 
 test('隔离 ROM 清栈须独立批准。拒绝、过期或栈变化后均不发送清栈按键', async t => {
   await withHost(['seven', 'three', 'enter', 'four', 'two', 'enter'], async (client, edges) => {

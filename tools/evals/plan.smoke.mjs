@@ -11,6 +11,7 @@ import { entryKeys } from '../packages/mac50g-agent/dist/src/rpn-entry.js'
 import { interpretation } from '../packages/mac50g-agent/dist/test/interpret-fixture.js'
 import { decodeStackNibbles } from '../packages/shared/dist/src/index.js'
 import { withHost } from './host.mjs'
+import { recoverReceipt, sameValueReplacement, stopAndPrint } from './sequence/cross-plan.mjs'
 
 function row(file, id) {
   const records = readFileSync(new URL(file, import.meta.url), 'utf8').trim().split(/\r?\n/)
@@ -131,6 +132,11 @@ function rank(rows) {
   }
   return r
 }
+
+// 与旧计划分走不同的隔离会话，只共用独立判分方法，不能将两条路径的键序混在一起。
+test('序列跨轮停止后续算 10×10 矩阵，按序打印原矩阵和秩，末份丢包只复核', t => stopAndPrint(t, rank))
+test('序列跨轮复核已生效的 RANM 和中途 PR1，只提交未完成的后缀', t => recoverReceipt(t, rank))
+test('序列跨轮人工删除并重录同一个数后拒绝恢复旧任务', sameValueReplacement)
 
 test('同一个 10×10 随机矩阵只生成一次，按实测元素独立核对秩', async t => {
   await demonstrate(t, 'matrix-02', [
