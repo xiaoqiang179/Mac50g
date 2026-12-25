@@ -40,7 +40,11 @@ enum TraceValue: Sendable, Equatable {
 struct TraceDecoder {
     private var texts: [String: String] = [:]
     private(set) var images: [String: Data] = [:]
+    private var inlineIndex = 0
     private var imageBytes = 0
+    private let imageLimit: Int
+
+    init(imageLimit: Int = 24_000_000) { self.imageLimit = imageLimit }
     private static let privateFields: Set<String> = [
         "apikey", "accesskey", "authorization", "proxyauthorization", "headers", "cookie", "setcookie", "signature", "replay",
         "reasoning", "reasoningcontent", "reasoningtext", "thoughtsignature", "thinkingcontent", "token",
@@ -85,14 +89,15 @@ struct TraceDecoder {
             for (id, text) in values where texts[id] == nil { texts[id] = filteredText(text, depth: 0) }
         }
         if let values = row.removeValue(forKey: "traceImages") as? [String: String] {
-            for (id, encoded) in values where images[id] == nil { saveImage(id, encoded) }
+            for (id, encoded) in values where !id.hasPrefix("inline-") && images[id] == nil { saveImage(id, encoded) }
         }
         return project(row, depth: 0)
     }
 
     private mutating func saveImage(_ id: String, _ encoded: String) {
-        guard encoded.utf8.count < 4_000_000, imageBytes < 24_000_000,
-              let bytes = Data(base64Encoded: encoded), bytes.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]) else { return }
+        guard encoded.utf8.count < 4_000_000, imageBytes < imageLimit,
+              let bytes = Data(base64Encoded: encoded), bytes.count <= imageLimit - imageBytes,
+              bytes.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]) else { return }
         images[id] = bytes
         imageBytes += bytes.count
     }
@@ -112,7 +117,9 @@ struct TraceDecoder {
                 let isPNG = object["type"] as? String == "base64" && object["media_type"] as? String == "image/png"
                 if attachments, let string = item as? String,
                    (key == "data" && (object["type"] as? String == "image" || isPNG)) || string.hasPrefix("data:image/png;base64,") {
-                    let id = "inline-\(images.count)"
+                    // 损坏或超限的旧图也必须占一个独立编号，不能让后续成功的图补到它的位置。
+                    let id = "inline-\(inlineIndex)"
+                    inlineIndex += 1
                     saveImage(id, String(string.dropFirst(string.hasPrefix("data:") ? 22 : 0)))
                     fields[key] = .object(["$image": .string(id)])
                 } else {

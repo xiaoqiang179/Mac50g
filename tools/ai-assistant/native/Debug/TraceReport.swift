@@ -4,7 +4,7 @@ import Mac50gL10n
 // 展示内容与控件分离，复制、测试和窗口读取同一投影。缺失的现场不会回查当前计算器。
 struct TraceReport {
     enum Style { case title, heading, body, code, muted, failure, added, image }
-    struct Line {
+    struct Line: Equatable {
         let style: Style
         let text: String
         var pages: [TraceManualPage] = []

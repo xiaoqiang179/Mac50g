@@ -14,6 +14,9 @@ final class TraceInspector: NSViewController, NSTextViewDelegate {
     private var selected: TraceEvent?
     private var current: TraceRun?
     private var previews: [URL: TracePreview] = [:]
+    private var renderedLines: [TraceReport.Line] = []
+    private var renderedImages: [String: Data] = [:]
+    private var renderedWidth: CGFloat = 0
 
     override func loadView() {
         view = NSView()
@@ -121,6 +124,11 @@ final class TraceInspector: NSViewController, NSTextViewDelegate {
 
     @objc private func tabChanged() { render(preserve: false) }
 
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        if !renderedImages.isEmpty, renderedWidth != thumbnailWidth { render(preserve: true) }
+    }
+
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
         // 链接值只索引当前报告生成的预览。无论日志内容如何，绝不把链接交给系统或浏览器。
         if let id = link as? URL, let preview = previews[id] {
@@ -142,8 +150,10 @@ final class TraceInspector: NSViewController, NSTextViewDelegate {
         pin.isEnabled = baseline != nil || current?.modelCalls.isEmpty == false
         tabs.isEnabled = selected != nil
         copyButton.isEnabled = selected != nil
-        previews.removeAll()
         guard let run = current, let selected else {
+            previews.removeAll()
+            renderedLines.removeAll()
+            renderedImages.removeAll()
             text.string = ""
             return
         }
@@ -153,6 +163,15 @@ final class TraceInspector: NSViewController, NSTextViewDelegate {
         case 3: .json(selected)
         default: .summary(selected, run: run)
         }
+        // 图片在文本里都是同一个占位符。仅比较字符串会保留旧图，也会在每次追加事件时重复解码。
+        var images: [String: Data] = [:]
+        for line in report.lines where line.style == .image { images[line.text] = run.images[line.text] }
+        if preserve, renderedLines == report.lines, renderedImages == images,
+           images.isEmpty || renderedWidth == thumbnailWidth { return }
+        renderedLines = report.lines
+        renderedImages = images
+        renderedWidth = thumbnailWidth
+        previews.removeAll()
         let value = NSMutableAttributedString()
         func link(_ title: String, _ preview: TracePreview) {
             guard let id = URL(string: "mac50g-preview:preview-\(previews.count)") else { return }
@@ -181,11 +200,12 @@ final class TraceInspector: NSViewController, NSTextViewDelegate {
                 }
             }
         }
-        if preserve, text.string == value.string { return }
         let offset = scroll.contentView.bounds.origin
         text.textStorage?.setAttributedString(value)
         text.scroll(preserve ? offset : .zero)
     }
+
+    private var thumbnailWidth: CGFloat { min(480, max(160, floor(scroll.contentSize.width - 54))) }
 
     private func thumbnail(_ data: Data) -> NSImage? {
         // 只解码小尺寸 PNG 缩略图，避免打开异常历史记录时按图片声明的尺寸分配内存。
@@ -194,9 +214,9 @@ final class TraceInspector: NSViewController, NSTextViewDelegate {
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceThumbnailMaxPixelSize: 960
               ] as CFDictionary) else { return nil }
-        let width = min(max(160, scroll.contentSize.width - 54), CGFloat(bitmap.width) * 2.0, 480)
-        let height = width * CGFloat(bitmap.height) / CGFloat(bitmap.width)
-        return NSImage(cgImage: bitmap, size: NSSize(width: width, height: height))
+        let scale = min(2, thumbnailWidth / CGFloat(bitmap.width), 720 / CGFloat(bitmap.height))
+        let size = NSSize(width: CGFloat(bitmap.width) * scale, height: CGFloat(bitmap.height) * scale)
+        return NSImage(cgImage: bitmap, size: size)
     }
 
     private static func attributes(_ style: TraceReport.Style) -> [NSAttributedString.Key: Any] {

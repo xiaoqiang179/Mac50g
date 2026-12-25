@@ -4,6 +4,56 @@ import Testing
 @testable import Mac50gAIAssistant
 
 struct TracePreviewTests {
+    @Test func skippedLegacyImagesCannotAcquireAnotherImagesBytes() throws {
+        let header = Data([137, 80, 78, 71, 13, 10, 26, 10])
+        var decoder = TraceDecoder(imageLimit: header.count + 1)
+        func decode(_ encoded: String) throws -> String {
+            let row = try JSONSerialization.data(withJSONObject: ["type": "image", "data": encoded])
+            let ref = decoder.decode(row)?["data"]["$image"].text
+            return try #require(ref)
+        }
+        let broken = try decode("invalid-data")
+        let kept = try decode(header.base64EncodedString())
+        let overLimit = try decode(header.base64EncodedString())
+        #expect(Set([broken, kept, overLimit]).count == 3)
+        #expect(decoder.images == [kept: header])
+    }
+
+    @MainActor
+    @Test func refreshKeepsUnchangedImagesAndReplacesChangedSnapshots() throws {
+        _ = NSApplication.shared
+        let inspector = TraceInspector()
+        _ = inspector.view
+        func show(_ width: Int) throws -> TraceRun {
+            let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: 4,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                bytesPerRow: 0, bitsPerPixel: 0))
+            let data = try #require(bitmap.representation(using: .png, properties: [:]))
+            let record = Data(#"{"type":"model_outbound","messages":[{"role":"user","content":[{"type":"image","data":{"$image":"fig"}}]}]}"#.utf8)
+            var decoder = TraceDecoder()
+            let row = decoder.decode(record)
+            let run = TraceRun(rows: [try #require(row)], images: ["fig": data])
+            inspector.show(run.events.first, in: run)
+            return run
+        }
+        func attachment() throws -> NSTextAttachment {
+            let storage = try #require(inspector.text.textStorage)
+            let range = (storage.string as NSString).range(of: "\u{fffc}")
+            try #require(range.location != NSNotFound)
+            return try #require(storage.attribute(.attachment, at: range.location, effectiveRange: nil) as? NSTextAttachment)
+        }
+        let initial = try show(8)
+        let first = try attachment()
+        inspector.show(initial.events.first, in: initial)
+        let unchanged = try attachment()
+        #expect(first === unchanged)
+        _ = try show(16)
+        let replacement = try attachment()
+        #expect(replacement.bounds.width == first.bounds.width * 2)
+        inspector.show(nil, in: nil)
+        #expect(inspector.text.string.isEmpty)
+    }
+
     @Test func reportsSearchHitsSeparatelyFromAttachedMaterial() throws {
         var reader = TraceReader()
         reader.consume(Data("""
