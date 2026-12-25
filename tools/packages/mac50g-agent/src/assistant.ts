@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { checkProvider } from './providers/models.js';
 import { preparePlan } from './planning/prepare.js';
 import { ask, candidateRoles, questionsFor, resolvePrompt, resolveReply, resolveTool, type PendingRequest } from './planning/dialogue.js';
@@ -26,6 +27,8 @@ export { searchManual, type ManualSearchResult };
 export type AssistantParams = Omit<AgentParams, 'mcp' | 'understanding' | 'preparedPlan' | 'handbook'> & {
   // 隔离评测由本机注入，不能从请求 JSON、对话或工具参数恢复。
   sequenceTrial?: import('./sequence/dialogue.js').SequenceTrial;
+  // 供应商可自主提案，但签发权只接受进程内的确认函数。客户端 JSON 不能提交审批。
+  sequenceReview?: import('./sequence/review.js').SequenceReview;
   lookupHandbook?: (query: string, signal?: AbortSignal) => Promise<HandbookContext>;
   confirmClear?: ConfirmClear;
   openCalculator: (signal?: AbortSignal) => Promise<MCPToolHandle>;
@@ -68,6 +71,9 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
   let calculator: AgentParams["mcp"] | undefined;
   try {
     throwIfAborted(signal);
+    if (params.sequenceReview && (typeof params.sequenceReview.confirm !== 'function' || params.sequenceTrial)) {
+      throw Error('不能混用序列试验和本机提案审批');
+    }
     if (params.sequenceTrial && !isTrialProvider(params.provider.name)) throw Error('序列试验只允许模拟模型');
     checkProvider(params.provider, params.options?.vision);
     const { checkpoint } = params;
@@ -92,9 +98,13 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       finish('ok', { route: 'recap', result: review });
       return review;
     }
-    const trial = params.sequenceTrial;
+    const reviewer = params.sequenceReview;
+    const restoring = /^(?:恢复任务|继续上次任务|\/resume)$/i.test(params.intent.trim());
+    const previous = restoring && reviewer ? checkpoint?.sequence.latest()?.trial : undefined;
+    const trial = params.sequenceTrial ?? (reviewer ? previous?.reviewedSteps ? previous :
+      { revision: randomUUID(), ready: true, cas: structuredClone(reviewer.cas) } : undefined);
     if (trial && !requestsClear(params.intent)) {
-      const resume = /^(?:恢复任务|继续上次任务|\/resume)$/i.test(params.intent.trim());
+      const resume = restoring;
       if (/^(?:取消|停止|\/cancel|\/stop)$/i.test(params.intent.trim())) {
         checkpoint?.sequence.cancel();
         checkpoint?.setSequenceQuestion();
@@ -112,7 +122,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       // 续做只采用本机保存的原题。客户端提交的会话历史不参与恢复与授权。
       const intent = turn.resume?.trial.task?.permit.intent ?? params.intent;
       const handbook = await retrieveHandbook({ ...params, intent }, signal);
-      if (!turn.current() || !isDeepStrictEqual(before, params.sequenceTrial)) {
+      if (!turn.current() || !isDeepStrictEqual(before, trial)) {
         return localAnswer(params.language === 'en' ? 'The task has changed. No keys sent.' : '任务已变更，未发送按键。');
       }
       if (handbook?.parts.some(part => part.type === 'image')) checkProvider(params.provider, true);

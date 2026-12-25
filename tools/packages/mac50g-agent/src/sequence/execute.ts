@@ -48,7 +48,7 @@ interface Continuation {
 // 同一进程抢占同一设备时直接拒绝，不能排队后在已变化的现场执行旧提案。跨进程由宿主锁仲裁。
 const running = new Set<string>();
 
-function sceneFrom(before: SequenceObservation, state: AuthorizationState): SequenceScene | undefined {
+export function sceneFrom(before: SequenceObservation, state: Pick<AuthorizationState, 'ready' | 'cas'>): SequenceScene | undefined {
   const { device, frame, stack } = before;
   if (before.issue || !device?.ownerVerified || !device.sessionID || device.modifiers !== 0 ||
       !frame?.main || !frame.display || !stack || !before.paper) return;

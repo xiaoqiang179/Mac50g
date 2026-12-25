@@ -12,6 +12,8 @@ import { restoreSequence, type SequenceTurn } from '../resume.js';
 import { sameSequenceScene } from './reconcile.js';
 import { readOnly } from '../operation-scope.js';
 import { sequenceStart } from '../events.js';
+import { sceneFrom } from './execute.js';
+import { draftSequence } from './review.js';
 import { sequenceDelivery } from './delivery.js';
 import type { SequenceTrial } from './dialogue.js';
 import { createSequenceLedger, type SequenceLedger } from './ledger.js';
@@ -28,11 +30,16 @@ export interface TrialParams extends AssistantParams {
 export function createTrialController(params: TrialParams, keys: string[]) {
   const { checkpoint, signal, options, intent, turn } = params;
   const trial = structuredClone(params.sequenceTrial);
-  const { revision, task, ready, cas } = trial;
+  const { revision, ready, cas } = trial;
+  const review = params.sequenceReview;
+  const open = !!review && !turn.resume;
+  let task = trial.task;
+  let activeIntent = intent;
+  let approved = trial.reviewedSteps;
   const prior = checkpoint?.sequenceQuestion();
   const original = task?.permit.intent;
   const bound = original === intent || (prior && original === prior.original + '\n' + intent);
-  const access: 'read' | 'write' | 'none' = trial.readOnly ? 'read' : task && bound && !readOnly.test(task.permit.intent) ? 'write' : 'none';
+  let access: 'read' | 'write' | 'none' = open ? readOnly.test(intent) ? 'read' : 'write' : trial.readOnly ? 'read' : task && bound && !readOnly.test(task.permit.intent) ? 'write' : 'none';
   let initial: SequenceObservation | undefined;
   let ledger: SequenceLedger | undefined;
   let observed: SequenceObservation | undefined;
@@ -72,7 +79,7 @@ export function createTrialController(params: TrialParams, keys: string[]) {
         const restored = turn.resume && restoreSequence(turn.resume, scene);
         if (turn.resume && !restored) return;
         initial = turn.resume?.initial ?? scene;
-        if (access === 'write') ledger = createSequenceLedger(initial, authority, restored);
+        if (access === 'write' && task) ledger = createSequenceLedger(initial, authority, restored);
         observed = scene;
         // 未知步骤补证成功时先封存已消费额度，模型截断后再次恢复也只复核该现场。
         if (restored) {
@@ -87,6 +94,13 @@ export function createTrialController(params: TrialParams, keys: string[]) {
     }
     // 锁、解锁或稳定读回失败后，不能缓存半份现场，也不允许重新索取执行提案。
     unavailable = true;
+  }
+
+  async function readDisplay() {
+    if (!open || access !== 'write') return observe();
+    // 被动检查不抢锁。这一帧只供答复，后续提案必须另外取得受保护的现场。
+    const scene = await readSequenceSnapshot(await connect(), { signal, passive: true });
+    if (scene.stack && !scene.issue && current()) return scene;
   }
 
   async function getBaseline() {
@@ -150,6 +164,31 @@ export function createTrialController(params: TrialParams, keys: string[]) {
       if ('result' in input) return input;
       const total = input.steps.length;
       if (!ledger) await observe();
+      if (open && review && !task && initial && !unavailable) {
+        const scene = sceneFrom(initial, { ready, cas });
+        if (!scene) return rejected(total, null, 'invalid_baseline', '无法确认设备的完整现场。');
+        let proposal = draftSequence(activeIntent, input, scene);
+        const previous = checkpoint?.sequence.latest();
+        // 仅允许复制或读取仍在原位且来自同一已核实任务的新增层。每轮重新审阅，不能继承旧打印权限。
+        if ('result' in proposal && previous?.verified && sameSequenceScene(previous.progress.snapshot, initial)) {
+          const n = previous.trial.task?.goals.length ?? 0;
+          const refs = initial.identities.slice(0, n).map((identity, i) => ({ level: i + 1, identity, access: 'read' as const }));
+          if (refs.length) proposal = draftSequence(activeIntent, input, scene, refs);
+        }
+        if ('result' in proposal) return proposal;
+        // 等待用户时不持锁。评审器只收到副本，回调不能改写步骤或增加授权。
+        const reply = await abortable(review.confirm(structuredClone(proposal), signal ?? new AbortController().signal), signal);
+        if (reply !== true || !current()) {
+          unavailable = true;
+          return rejected(total, null, 'review_declined', '本次操作未获确认，未发送按键。');
+        }
+        approved = proposal.steps;
+        task = proposal.task;
+        ledger = createSequenceLedger(initial, authority);
+      }
+      if (approved && !isDeepStrictEqual(input.steps, approved.slice(ledger?.progress().steps.length ?? 0))) {
+        return rejected(total, null, 'different_steps', '只能提交已核准且尚未完成的原始步骤。');
+      }
       if (unavailable) return rejected(total, null, 'baseline_unavailable', '无法核实设备现场或输入锁，已停止。');
       const sequence = ledger?.authorization();
       if (!sequence || !device || !task || evidence()) {
@@ -175,12 +214,19 @@ export function createTrialController(params: TrialParams, keys: string[]) {
       if (delivery.event.result.status !== 'rejected') {
         if (delivery.event.result.status === 'interrupted' && delivery.event.result.error.inputSent === false &&
             ['timeout', 'cancelled'].includes(delivery.event.result.error.code)) progress.blocked = false;
-        checkpoint?.saveSequence({ trial, initial, progress, verified: false });
+        const record = approved ? { ...trial, task, reviewedSteps: approved } : trial;
+        checkpoint?.saveSequence({ trial: record, initial, progress, verified: false });
       }
     }
     return delivery;
   }
 
-  return { current, access, execute, evidence, observe, initial: () => observed, progress: () => ledger?.progress(),
+  function joinPending() {
+    if (!open || !prior || observed || task) return;
+    activeIntent = prior.original + '\n' + intent;
+    if (readOnly.test(activeIntent)) access = 'read';
+  }
+
+  return { current, get access() { return access; }, readDisplay, joinPending, execute, evidence, observe, initial: () => observed, progress: () => ledger?.progress(),
     stagnant: () => stagnant, blocked: () => unavailable || ledger?.progress().blocked };
 }

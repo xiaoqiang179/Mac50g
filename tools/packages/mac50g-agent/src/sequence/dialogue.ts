@@ -13,6 +13,8 @@ export interface SequenceTrial {
   continuation?: boolean;
   // 引用上一版已核实的栈层。只核实对象归属，所有动作仍由本轮许可重新批准。
   reference?: string;
+  // 人工核准的完整提案只能恢复原后缀。隔离脚本没有这条从用户界面获得的许可。
+  reviewedSteps?: import('./input.js').SequenceStep[];
   readOnly?: boolean;
   cas?: SequenceScene['cas'];
 }
@@ -29,6 +31,7 @@ export const finishClaim = z.strictObject({
 export const question = z.strictObject({ question: z.string().trim().min(1).max(500) });
 export const pause = z.strictObject({ reason: z.enum(['manual', 'tutor', 'mixed', 'unsupported', 'cancel']) });
 export const read = z.strictObject({});
+export const relation = z.strictObject({ action: z.enum(['continue', 'new']) });
 
 function tool(name: string, description: string, schema: z.ZodType): MCPToolInfo {
   const { $schema, ...inputSchema } = z.toJSONSchema(schema, { io: 'input' });
@@ -36,11 +39,15 @@ function tool(name: string, description: string, schema: z.ZodType): MCPToolInfo
 }
 
 // 末轮声明和追问都是本地消息，绝不交给设备或当作任意 MCP 调用。
-export function dialogueTools(access: 'write' | 'read' | 'none', observed: boolean, complete: boolean) {
+export function dialogueTools(access: 'write' | 'read' | 'none', observed: boolean, complete: boolean, resolving = false) {
   const tools = [
     tool('ask_user', '缺少必要信息时只提出一个具体问题，不执行任何操作。', question),
     tool('pause_request', '暂停手册问答、跟练、混合或无法支持的请求。用户取消待办时用 cancel。', pause),
   ];
+  if (resolving) {
+    tools.push(tool('resolve_turn', '先判断用户回复是补充待办（continue）还是独立新题（new）。不能用新题继承上轮的许可。', relation));
+    return tools;
+  }
   if (access !== 'none' && !observed) tools.push(tool('read_calculator', '只读取当前栈和 LCD，不改动计算器。', read));
   if (access === 'write' && !complete) tools.push(sequenceTool);
   if (observed) tools.push(tool('finish_task',

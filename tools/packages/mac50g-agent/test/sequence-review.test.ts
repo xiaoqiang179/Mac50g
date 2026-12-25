@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { runAssistant, type AssistantParams } from '../src/assistant.js';
+import { createCheckpoint } from '../src/checkpoint.js';
+import type { LLMResponse } from '../src/providers/provider.js';
+import type { SequenceProposal } from '../src/sequence/review.js';
+import { fixture, operations } from './sequence-host.js';
+
+const call = (name: string, args: Record<string, unknown>): LLMResponse => ({
+  kind: 'tool_calls', calls: [{ id: name, name, arguments: args }],
+});
+const submit = call('execute_sequence', { steps: operations });
+const finish = call('finish_task', { values: ['4'], prints: 0 });
+const clarify = call('ask_user', { question: '如何处理输入？' });
+const yes = async () => true;
+
+async function setup() {
+  const f = await fixture();
+  const checkpoint = createCheckpoint();
+  const reviews: SequenceProposal[] = [];
+  const requests: string[] = [];
+  const run = (intent: string, answers: LLMResponse[], extra: Partial<AssistantParams> = {}) => runAssistant({
+    intent, checkpoint, sequenceReview: { async confirm(proposal) {
+      assert.equal(f.log.at(-1)?.name, 'unlock_input');
+      assert.equal(f.count(), 0);
+      reviews.push(structuredClone(proposal));
+      proposal.steps.length = 0;
+      proposal.task.permit.maxKeys = 0;
+      return true;
+    } },
+    provider: { name: 'deepseek', model: 'deepseek-v4-flash', async listModels() { return []; },
+      async complete(request) {
+        assert.ok(!request.tools.some(t => t.name === 'execute_plan'));
+        assert.ok(!JSON.stringify(request).includes('local-only'));
+        requests.push(JSON.stringify(request.messages));
+        const next = answers.shift();
+        assert.ok(next);
+        return next;
+      } },
+    openCalculator: async () => f.context.mcp, ...extra,
+  });
+  return { f, checkpoint, run, reviews, requests };
+}
+
+test('开放模型未经脚本注入独立提案，确认副本不可更改正式授权，双读后核实结果', async () => {
+  const s = await setup();
+  const result = await s.run('把 2 加到自身', [submit, finish]);
+  assert.equal(result.status, 'verified');
+  assert.equal(result.answer, '4');
+  assert.deepEqual(s.reviews.map(r => r.goals), [['+(2, 2)']]);
+  assert.equal(s.f.count(), 3);
+  assert.equal(s.requests.length, 2);
+  assert.deepEqual(s.checkpoint.sequence.latest()?.trial.reviewedSteps, operations);
+  assert.equal((await s.run('/resume', [])).status, 'rejected');
+});
+
+test('开放题先判断关系，只有补充能使用同一对话原文，拒绝客户端伪造来源', async () => {
+  for (const action of ['continue', 'new']) {
+    const s = await setup();
+    assert.equal((await s.run('输入 2', [clarify])).status, 'awaiting_confirmation');
+    assert.equal(s.f.log.length, 0);
+    const answer = await s.run('与原值相加', [call('resolve_turn', { action }), submit,
+      action === 'continue' ? finish : clarify], { history: [{ role: 'user', content: '请录入 2' }] });
+    assert.ok(s.requests[1].includes('如何处理输入'));
+    assert.equal(s.f.count(), action === 'continue' ? 3 : 0);
+    assert.equal(answer.verified, action === 'continue');
+    if (action === 'continue') assert.equal(s.reviews[0].intent, '输入 2\n与原值相加');
+    else assert.equal(s.reviews.length, 0);
+  }
+});
+
+test('拒绝、迟到审批、确认时设备变化或禁用时均零发键', async () => {
+  for (const mode of ['deny', 'stale', 'device', 'blocked']) {
+    const s = await setup();
+    const answer = await s.run('输入 2 再加自身', [submit], {
+      options: { maxIterations: 1, deviceAccess: mode === 'blocked' ? 'disabled' : 'enabled' },
+      sequenceReview: { async confirm() {
+        if (mode === 'stale') s.checkpoint.sequence.enter();
+        if (mode === 'device') s.f.frames[0] = s.f.raw(8);
+        return mode !== 'deny';
+      } },
+    });
+    assert.equal(s.f.count(), 0);
+    assert.equal(answer.verified, false);
+    if (mode === 'blocked') {
+      assert.equal(s.f.log.length, 0);
+      assert.equal(answer.deviceBlocked, true);
+    }
+  }
+});
+
+test('人审入口不得复用脚本预置许可，暂停混合请求不撤销澄清', async () => {
+  const s = await setup();
+  await assert.rejects(s.run('2', [], { sequenceReview: { confirm: yes },
+    sequenceTrial: { ready: true, revision: 'x' } }), /不能混用/);
+  await s.run('输入 2', [clarify]);
+  await s.run('跟练', [call('pause_request', { reason: 'mixed' })]);
+  assert.equal(s.checkpoint.sequenceQuestion()?.original, '输入 2');
+  await s.run('/cancel', []);
+  assert.equal(s.checkpoint.sequenceQuestion(), undefined);
+  assert.equal(s.f.log.length, 0);
+});

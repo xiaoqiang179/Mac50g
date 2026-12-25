@@ -10,7 +10,7 @@ import { requestModel, observeTool } from '../run-steps.js';
 import { sequenceSystemPrompt } from '../system-prompt.js';
 import { verifySequenceTask, type TaskStatus } from '../task-verification.js';
 import { createTrialController, type TrialParams } from './controller.js';
-import { dialogueTools, finishClaim, pause, question, read } from './dialogue.js';
+import { dialogueTools, finishClaim, pause, question, read, relation } from './dialogue.js';
 import type { SequenceResult } from './result.js';
 
 export async function runSequenceLoop(params: TrialParams): Promise<AgentResult> {
@@ -19,19 +19,25 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
   const controller = createTrialController(params, keys);
   const pending = checkpoint?.sequenceQuestion();
   const history = routeUserContent(intent, boundTranscript(params.history));
+  const reviewing = !!params.sequenceReview;
+  let resolving = reviewing && !!pending && !params.turn.resume;
+  let joinedReply = false;
   const content = pending ? JSON.stringify({ pending, current: history }) : history;
   const messages: ConversationMessage[] = [{ role: 'user', content }];
-  const system = sequenceSystemPrompt(language);
+  const system = sequenceSystemPrompt(language) + (reviewing ?
+    '\n提交供用户一次审阅的完整序列，包含所有目标和副作用。不可省略打印目标或猜测缺失参数。只用原话中的完整输入。只读核对用 read_calculator。' +
+    '收到补充时先用 resolve_turn 判断与待办的关系。只有 continue 能沿用待办的原始输入。' : '');
   const used = new Set<string>();
   const max = Math.min(options?.maxIterations ?? DEFAULT_MAX_ITERATIONS, DEFAULT_MAX_ITERATIONS);
   let last: SequenceResult | undefined;
   let explicitRead = false;
+  let passive: Awaited<ReturnType<typeof controller.readDisplay>>;
   let calls = 0, stalled = 0, corrections = 0;
   const english = language === 'en';
   const interrupted = english ? 'The task is incomplete. No more keys will be sent.' : '任务尚未完成，已停止后续按键。';
 
   function finish(state: TaskStatus, answer: string, reason = answer): AgentResult {
-    const snapshot = explicitRead ? controller.initial() : undefined;
+    const snapshot = explicitRead ? passive ?? controller.initial() : undefined;
     const top = (last ? last.stack : snapshot?.stack)?.levels[0];
     const displayText = (last ? last.display : snapshot?.frame?.display)?.text;
     const evidence = {
@@ -70,7 +76,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       throwIfAborted(signal);
       if (!controller.current()) return stop(interrupted);
       const observed = !!last || explicitRead;
-      const tools = dialogueTools(controller.access, observed, !!controller.evidence());
+      const tools = dialogueTools(controller.access, observed, !!controller.evidence(), resolving);
       if (iteration === 1) params.log?.write('agent_setup', { system, tools, mode: 'sequence' });
       onEvent?.(status('thinking', language));
       // 推理与未核准的答复都不能直接流到最终答案，保留供应商回放字段供下一轮使用。
@@ -88,6 +94,16 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       messages.push({ role: 'assistant', content: streamedText, toolCalls: response.calls, replay: response.replay });
       const args = call.arguments;
 
+      if (call.name === 'resolve_turn') {
+        const parsed = relation.safeParse(args);
+        if (!resolving || !parsed.success) return invalid();
+        resolving = false;
+        joinedReply = parsed.data.action === 'continue';
+        if (joinedReply) controller.joinPending();
+        messages.push({ role: 'tool_result', toolCallId: call.id, name: call.name,
+          content: JSON.stringify({ original: joinedReply ? pending!.original + '\n' + intent : intent }) });
+        continue;
+      }
       if (call.name === 'pause_request') {
         const parsed = pause.safeParse(args);
         if (!parsed.success) return invalid();
@@ -101,15 +117,20 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       }
       if (call.name === 'ask_user') {
         const parsed = question.safeParse(args);
-        if (!parsed.success || keys.length) return invalid();
+        if (!parsed.success || keys.length || params.turn.resume) return invalid();
         const joined = pending && pending.original + '\n' + intent;
-        const continued = joined && (params.sequenceTrial.continuation || params.sequenceTrial.task?.permit.intent === joined);
+        const continued = joined && (joinedReply || resolving || params.sequenceTrial.continuation || params.sequenceTrial.task?.permit.intent === joined);
         checkpoint?.setSequenceQuestion({ original: continued ? joined : intent, question: parsed.data.question });
         return finish('awaiting_confirmation', parsed.data.question);
       }
       if (call.name === 'finish_task') {
         const parsed = finishClaim.safeParse(args);
         if (!parsed.success) return invalid();
+        if (reviewing && passive?.stack && !keys.length && !params.turn.resume) {
+          // 仅取过屏幕的回合只能报告真实读数，不能把原栈值称作本轮计算的结果。
+          const verdict = verifySequenceTask(parsed.data, { levels: passive.stack.levels, prints: 0 }, language);
+          return finish(verdict.verified ? 'readback' : verdict.status, verdict.answer);
+        }
         const evidence = controller.evidence();
         const verdict = evidence && verifySequenceTask(parsed.data, evidence, language);
         if (verdict?.verified) {
@@ -131,7 +152,8 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       }
       if (call.name === 'read_calculator') {
         if (!read.safeParse(args).success) return invalid();
-        const scene = await controller.observe();
+        const scene = await controller.readDisplay();
+        if (reviewing) passive = scene;
         if (!scene?.stack || scene.issue || !scene.frame?.display) return stop(interrupted);
         explicitRead = true;
         const view = await observeTool(params, { phase: 'agent', iteration }, { id: call.id, name: call.name, args: {} },
@@ -150,6 +172,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         if (controller.blocked() || ++stalled >= 2 || iteration === max) return stop(result.error.message);
         continue;
       }
+      passive = undefined;
       last = result;
       if (last.status === 'unknown') return finish('unknown', last.error.message);
       if (last.status === 'interrupted') return finish('partial', last.error.message);
