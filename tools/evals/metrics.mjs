@@ -6,7 +6,8 @@ export function auditedClient(client, events) {
       const started = performance.now()
       const event = { mcp: name }
       if (name === 'press_keys' || name === 'hold_key' || name === 'read_stack') {
-        const { token, ...request } = args
+        // 只保留评审需要的动作参数，宿主令牌与 ROM 会话标识不随评测结果落盘。
+        const { token, sessionID, ...request } = args
         event.request = request
       }
       events.push(event)

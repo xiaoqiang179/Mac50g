@@ -59,7 +59,7 @@ test('跨阶段计算响应和补救，截断即使抛错也保留用量，传�
   log.write('tool_start', { name: 'search_hp50g_manual' })
   log.write('tool_result', { name: 'search_hp50g_manual', durationMs: 12, result: 'private' })
   const mcp = auditedClient({ callTool: async () => ({ accepted: ['one', 'enter'] }) }, events)
-  await mcp.callTool('press_keys', { keys: ['one', 'enter'], token: 'private' })
+  await mcp.callTool('press_keys', { keys: ['one', 'enter'], token: 'private', sessionID: 'private-session' })
   const m = summarizeEvents(events, { keys: 1, elapsedMs: 100 })
   assert.equal(m.responses, 4)
   assert.equal(m.requests, 4)
