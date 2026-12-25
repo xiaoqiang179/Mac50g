@@ -76,7 +76,11 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       throwIfAborted(signal);
       if (!controller.current()) return stop(interrupted);
       const observed = !!last || explicitRead;
-      const tools = dialogueTools(controller.access, observed, !!controller.evidence(), resolving);
+      const complete = !!controller.evidence();
+      // 完整执行后只能核对结果。即使模型改口、漏掉工具调用，也不再提供发键或重印的入口。
+      const claimOnly = reviewing && complete && (keys.length > 0 || !!params.turn.resume);
+      const tools = dialogueTools(controller.access, observed, complete, resolving)
+        .filter(tool => !claimOnly || tool.name === 'finish_task');
       if (iteration === 1) params.log?.write('agent_setup', { system, tools, mode: 'sequence' });
       onEvent?.(status('thinking', language));
       // 推理与未核准的答复都不能直接流到最终答案，保留供应商回放字段供下一轮使用。
@@ -86,6 +90,14 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         }), signal);
       throwIfAborted(signal);
       if (!controller.current()) return stop(interrupted);
+      if (claimOnly && response.kind === 'final' && response.text.trim() &&
+          corrections < Math.min(1, options?.verificationRetries ?? 1) && iteration < max) {
+        // 没有结构化声明时，仅用同一份可信回执重试一次。忽略未核实的散文，也不把它传给下一轮。
+        corrections++;
+        stalled++;
+        messages.push({ role: 'user', content: '按已有工具回执核对目标。仅调用 finish_task 报告真实值和打印次数。' });
+        continue;
+      }
       if (response.kind !== 'tool_calls' || response.calls.length !== 1) return invalid();
       const [call] = response.calls;
       if (!call.id?.trim() || used.has(call.id) || !tools.some(tool => tool.name === call.name)) return invalid();
@@ -185,7 +197,14 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       const code = error instanceof RunStopped ? error.reason : isTimeoutReason(signal?.reason) ? 'timeout' : 'cancelled';
       throw new RunStopped(code === 'timeout' ? '任务超时，已停止输入。' : '任务已中止。', code, keys);
     }
-    if (error instanceof ModelError) return stop(error.localized(language));
+    if (error instanceof ModelError) {
+      if (reviewing && keys.length) {
+        const note = english ? 'Calculator input was sent. Check the stack and paper before retrying.'
+          : '已经向计算器发送按键。请先核对栈和纸带，勿直接重复执行。';
+        return stop(error.localized(language) + ' ' + note);
+      }
+      return stop(error.localized(language));
+    }
     if (error instanceof Error && 'reason' in error && error.reason === 'budget') {
       return stop(english ? 'Model budget exhausted.' : '模型预算耗尽，已停止。');
     }

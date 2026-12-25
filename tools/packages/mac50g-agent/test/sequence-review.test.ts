@@ -100,3 +100,22 @@ test('人审入口不得复用脚本预置许可，暂停混合请求不撤销�
   assert.equal(s.checkpoint.sequenceQuestion(), undefined);
   assert.equal(s.f.log.length, 0);
 });
+
+test('执行后漏调收尾工具只重试声明，核对前不泄露模型散文，不重发按键', async () => {
+  for (const kind of ['valid', 'write', 'text', 'limited', 'wrong']) {
+    const s = await setup();
+    const text: LLMResponse = { kind: 'final', text: '未经核实的值为 123456' };
+    const response = kind === 'valid' ? finish : kind === 'write' ? submit :
+      kind === 'wrong' ? call('finish_task', { values: ['123456'], prints: 0 }) : text;
+    const result = await s.run('输入 2 加上自身', [submit, text, response], {
+      options: { maxIterations: kind === 'limited' ? 2 : 5 },
+    });
+    assert.equal(s.f.count(), 3);
+    assert.equal(s.reviews.length, 1);
+    assert.equal(s.requests.length, kind === 'limited' ? 2 : 3);
+    assert.equal(result.verified, kind === 'valid');
+    assert.ok(!result.answer.includes('123456'));
+    assert.ok(!s.requests.at(-1)!.includes('123456'));
+    assert.equal(result.stack?.text, '4');
+  }
+});
