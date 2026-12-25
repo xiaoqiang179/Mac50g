@@ -1,0 +1,114 @@
+// 先执行 swift build 和 pnpm --dir tools --filter @mac50g/agent... run build。
+// 单独运行 node --test tools/evals/sequence/encoding.smoke.mjs。只读取本机 ROM，不连接用户设备。
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import test from 'node:test'
+import { decodeStackNibbles } from '../../packages/shared/dist/src/index.js'
+import { numberKeys } from '../../packages/mac50g-agent/dist/src/number-entry.js'
+import { commandPaths, encodeCommand } from '../../packages/mac50g-agent/dist/src/sequence/command.js'
+import { encodeObject } from '../../packages/mac50g-agent/dist/src/sequence/object.js'
+import { listValues } from './score.mjs'
+
+const vector = '[1 2 3]', other = '[2 1 0]', matrix = '[[2 3][5 7]]'
+const poly = "'X^3+2*X'", complex = '(3,4)'
+
+// 逐条命令各选一组合法输入。左侧参数按录入顺序，右侧结果从栈顶向下。旧栈底 73 不列入。
+const samples = {
+  '+': [[8, 2], [10]], '-': [[8, 2], [6]], '*': [[8, 2], [16]], '/': [[8, 2], [4]], '^': [[3, 2], [9]],
+  MOD: [[5, 3], [2]], MIN: [[3, 7], [3]], MAX: [[3, 7], [7]], COMB: [[5, 2], [10]], PERM: [[5, 2], [20]],
+  RND: [['3.6', 0], ['4.']], TRNC: [['3.6', 0], ['3.']], '√': [[9], [3]], SQ: [[3], [9]], INV: [[2], ['1/2']],
+  NEG: [[3], [-3]], ABS: [[-2], [2]], RE: [[complex], ['3.']], IM: [[complex], ['4.']], CONJ: [[complex], ['(3,-4)']],
+  SIN: [[0], [0]], COS: [[0], [1]], TAN: [[0], [0]], ASIN: [[0], [0]], ACOS: [[1], [0]], ATAN: [[0], [0]],
+  EXP: [[0], [1]], LN: [[1], [0]], ALOG: [[0], [1]], LOG: [[1], [0]], SIGN: [[-5], [-1]],
+  IP: [['3.4'], ['3.']], FP: [['3.4'], ['0.4']], CEIL: [['3.4'], ['4.']], FLOOR: [['3.4'], ['3.']], FACT: [[4], [24]],
+  ADD: [['{2 5 8 11}', '{3 7 13 17}'], [[5, 12, 21, 28]]],
+  DOT: [[vector, other], [4]], CROSS: [[vector, other], ['[-3 6 -3]']],
+  DET: [[matrix], [-1]], TRACE: [[matrix], [9]], RANK: [[matrix], [2]],
+  TRAN: [[matrix], ['[[2 5] [3 7]]']], TRN: [[matrix], ['[[2 5] [3 7]]']],
+  GCD: [[84, 132], [12]], LCM: [[84, 132], [924]], DERIV: [[poly, "'X'"], ['3*X^2+2']], DERVX: [[poly], ['3*X^2+2']],
+  IDIV2: [[1297, 37], [2, 35]], RAND: [[], ['实数']], RANM: [['{3 3}'], ['三阶矩阵']],
+  DUP: [[3], [3, 3]], DUP2: [[3, 7], [7, 3, 7, 3]], SWAP: [[3, 7], [3, 7]], OVER: [[3, 7], [3, 7, 3]],
+  ROT: [[2, 3, 7], [2, 7, 3]], DROP: [[3, 7], [3]], DROP2: [[2, 3, 7], [2]],
+  PR1: [[3], [3]], PRST: [[3, 7], [7, 3]], PRLCD: [[3, 7], [7, 3]],
+}
+
+const push = value => encodeObject(String(value)).keys
+const probe = rows => JSON.parse(execFileSync('python3', ['-B', '-m', 'tools.evals.sequence.encoding_probe'], {
+  cwd: new URL('../../../', import.meta.url), input: JSON.stringify(rows), timeout: 240_000,
+}))
+
+// 现有共享包不解码独立实数、复数和名称。小数和整数另走已有单值录入通道取得对照对象。
+const raw = new Map([
+  ['(3,4)', '7792000000000000000300000000000000040'],
+  ['(2,-5)', '7792000000000000000200000000000000059'],
+  ['(26,-7)', '7792010000000000006200000000000000079'],
+  ['(3,-4)', '7792000000000000000300000000000000049'],
+  ["'X'", '84e20108541a83'],
+  ['900719925474099312345', '41620b10005432139904745299170090'],
+  ['1.23E−10', '339200990000000003210'],
+  // 保留先乘后除的实际对象，不依赖格式化后的括号。
+  ["'X/(2*3)'", '8ba2084e2010852c372ec3728ed9394f93b2130'],
+])
+
+function check(actual, expected, label) {
+  if (raw.has(expected)) return assert.equal(actual, raw.get(expected), label)
+  if (expected === '实数') return assert.match(actual, /^33920[0-9]{16}$/, label)
+  const nibblesBase64 = Buffer.from(Array.from(actual, digit => parseInt(digit, 16))).toString('base64')
+  if (Array.isArray(expected)) return assert.deepEqual(listValues({ nibblesBase64 }), expected, label)
+  const { formula } = decodeStackNibbles(nibblesBase64)
+  if (expected === '三阶矩阵') return assert.match(formula, /^\[(?:\[-?\d -?\d -?\d\] ?){3}\]$/, label)
+  assert.equal(formula, expected, label)
+}
+
+test('隔离 ROM 逐项验证对象输入、每条命令路径及其旧栈保护', t => {
+  const paths = commandPaths()
+  const expectedValues = Object.values(samples).flatMap(([, outputs]) => outputs)
+  const values = new Set([73, ...expectedValues.filter(x => typeof x === 'number' || /^\d+\.\d*$/.test(x))])
+  const controls = Array.from(values, value => ({ label: String(value), segments: [numberKeys(String(value))] }))
+  const objects = ['900719925474099312345', '1.23E−10', vector, matrix, poly, "'X'", "'X/(2*3)'"]
+  const checks = [
+    ['Q07', [push(complex), push('(2,-5)'), encodeCommand('×').keys], ['(3,4)', '(2,-5)', '(26,-7)'], [2, 3, 2]],
+    ['对象', objects.map(push),
+      ['900719925474099312345', '1.23E−10', vector, '[[2 3] [5 7]]', 'X^3+2*X', "'X'", "'X/(2*3)'"]],
+  ]
+  const rows = paths.map(({ name, keys }) => {
+    assert.ok(samples[name], name + ' 缺少实测样本')
+    return { label: name, segments: [samples[name][0].flatMap(push), keys] }
+  })
+  const frames = probe([...controls, ...checks.map(([label, segments]) => ({ label, segments })), ...rows])
+  for (const value of values) {
+    const [, end] = frames.shift()
+    assert.equal(end.rpl.length, 2)
+    raw.set(value, end.rpl[0])
+  }
+  for (const [label, , expected, depths] of checks) {
+    const [initial, ...steps] = frames.shift()
+    assert.deepEqual(initial.rpl, [raw.get(73)])
+    for (const [i, { rpl, paper }] of steps.entries()) {
+      assert.equal(rpl.length, depths?.[i] ?? i + 2)
+      if (rpl.length === i + 2) assert.deepEqual(rpl.slice(1), (steps[i - 1] ?? initial).rpl)
+      assert.equal(rpl.at(-1), raw.get(73))
+      assert.equal(paper, '')
+      check(rpl[0], expected[i], label)
+    }
+  }
+  const results = new Map()
+  for (const { name, inputs, outputs, keys } of paths) {
+    const label = name + ' ' + keys.join(' ')
+    const [initial, before, after] = frames.shift()
+    const [args, expected] = samples[name]
+    assert.deepEqual(initial.rpl, [raw.get(73)], label)
+    assert.equal(before.rpl.length, args.length + 1, label)
+    assert.equal(before.paper, '', label)
+    assert.equal(after.rpl.length, expected.length + 1, label)
+    assert.deepEqual(after.rpl.slice(outputs), before.rpl.slice(inputs), label)
+    assert.equal(after.rpl.at(-1), raw.get(73), label)
+    expected.forEach((value, i) => check(after.rpl[i], value, label))
+    assert.equal(after.paper.length > 0, ['PR1', 'PRST', 'PRLCD'].includes(name), label)
+    // 同名快捷键与 ALPHA 输入必须得到一致的原始对象。动态命令目前只有单一路径。
+    if (results.has(name)) assert.deepEqual(after, results.get(name), label)
+    results.set(name, after)
+  }
+  assert.deepEqual([...results.keys()].sort(), Object.keys(samples).sort())
+  t.diagnostic(`共 ${results.size} 条命令，${paths.length} 条实际按键路径`)
+})
