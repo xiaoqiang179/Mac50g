@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -87,6 +87,9 @@ async function exercise(directory?: string) {
     const texts = rows.flatMap(r => Object.values(r.traceTexts ?? {}));
     assert.equal(texts.filter(t => String(t).includes(original)).length, 1);
     assert.equal(raw.split(image).length, 2);
+    // 联调命令创建空目录供 AppKit 读取同一份合成资料。普通单测仍在结束时移除记录。
+    const destination = process.env.MAC50G_DEBUGGER_TEST_FIXTURE;
+    if (destination) await writeFile(join(destination, 'fixture.jsonl'), raw, { flag: 'wx', mode: 0o600 });
   }
   return { sent, result };
 }

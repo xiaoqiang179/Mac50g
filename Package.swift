@@ -90,7 +90,7 @@ let package = Package(
         ),
         .testTarget(
             name: "Mac50gAppTests",
-            dependencies: ["Mac50g", "Mac50gHost", "Mac50gL10n"]
+            dependencies: ["Mac50g", "Mac50gHost", "Mac50gL10n", "Mac50gAIAssistant"]
         ),
         .testTarget(
             name: "Mac50gAIAssistantTests",

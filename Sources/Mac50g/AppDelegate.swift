@@ -703,8 +703,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         )
         aiItem.keyEquivalentModifierMask = [.command, .shift]
         aiItem.target = self
+        // 与“另存为”一致。AppKit 匹配含 Shift 的大写字符，只有修饰键掩码不足以触发该项。
         let debugItem = viewMenu.addItem(withTitle: L10n.app("debug.title"),
-                                         action: #selector(showAgentDebugger(_:)), keyEquivalent: "d")
+                                         action: #selector(showAgentDebugger(_:)), keyEquivalent: "D")
         debugItem.keyEquivalentModifierMask = [.command, .shift]
         debugItem.target = self
         viewMenu.addItem(.separator())
