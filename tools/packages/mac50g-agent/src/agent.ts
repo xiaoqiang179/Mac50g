@@ -27,6 +27,8 @@ import { boundTranscript, transcriptMessages } from './history.js'
 import type { TaskStatus } from './task-verification.js'
 
 export interface AgentOptions {
+  /** 本地评测可禁用设备，仍允许模型理解、检索和生成计划。 */
+  deviceAccess?: 'enabled' | 'disabled';
   /** 仅由本地实验驱动设置，网页参数和模型均不能改变授权。 */
   variant?: import('./context.js').Variant;
   /** 最大 LLM 迭代轮数。网页服务传入默认上限，直接调用 runAgent 时可省略或传 Infinity 以取消限制。 */
@@ -47,6 +49,8 @@ export interface AgentOptions {
 }
 
 export interface AgentResult {
+  /** 已到达设备边界，但本轮没有连接或执行。 */
+  deviceBlocked?: true;
   answer: string;
   keys: string[];
   displayText?: string;
@@ -58,6 +62,17 @@ export interface AgentResult {
   /** 读回中有可比较的数值且与答复冲突。非数值动作任务不会触发回喂重试。 */
   mismatch: boolean;
   toolCallCount: number;
+}
+
+// 评测与应用共用同一判断，JS 调用方传入未知值时不能悄悄放行。
+export function deviceDisabled(options?: AgentOptions): boolean {
+  return options?.deviceAccess !== undefined && options.deviceAccess !== 'enabled';
+}
+
+export function blockedResult(language?: Language): AgentResult {
+  return { ...localAnswer(language === 'en'
+    ? 'Device access is disabled. No calculator actions were taken.'
+    : '设备已禁用，本次未操作计算器。'), deviceBlocked: true };
 }
 
 export interface AgentParams {
@@ -107,6 +122,8 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
 
 // 只有本地入口调用。持锁后直接执行本轮已解析的计划，不能再消费一次待补的参数。
 export async function runResolvedAgent(params: AgentParams, reference?: ObjectPlan): Promise<AgentResult> {
+  // 底层回放可绕过 runAssistant，不能因已有 MCP 句柄就读写设备。
+  if (deviceDisabled(params.options)) return blockedResult(params.language);
   const progress = { keys: [] as string[] };
   try {
     const checkpoint = params.checkpoint ?? createCheckpoint();

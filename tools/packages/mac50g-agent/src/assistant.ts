@@ -8,7 +8,7 @@ import { clearStack, requestsClear, type ConfirmClear } from './clear-stack.js';
 import type { Language } from './language.js';
 import { searchManual, type ManualSearchResult } from './manual-search.js';
 import { abortable, bindTimeoutSignal, isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from './abort.js';
-import { runResolvedAgent, type AgentParams, type AgentResult } from './agent.js';
+import { blockedResult, deviceDisabled, runResolvedAgent, type AgentParams, type AgentResult } from './agent.js';
 import { CalculatorSession } from './calculator-session.js';
 import { boundTranscript, routeUserContent } from './history.js';
 import { DEFAULT_MAX_ITERATIONS, DEFAULT_TIMEOUT_MS, lockTtlMs } from './limits.js';
@@ -40,6 +40,12 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
   try {
     throwIfAborted(signal);
     const { checkpoint } = params;
+    // 保留无设备的理解、检索与追问；恢复和普通执行都必须在打开客户端前结束。
+    const blocked = () => {
+      const result = blockedResult(params.language);
+      finish('ok', { route: 'no-device', result });
+      return result;
+    };
     const unavailable = () => {
       const result = localAnswer(params.language === 'en'
         ? 'Manual Q&A and guided practice are temporarily unavailable. Only calculator tasks are supported.'
@@ -58,6 +64,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     if (/^(?:恢复任务|继续上次任务|\/resume)$/i.test(params.intent.trim())) {
       checkpoint?.setPending();
       if (!checkpoint?.snapshot().intent) return localAnswer('没有可恢复的任务。');
+      if (deviceDisabled(params.options)) return blocked();
       const mcp = await abortable(params.openCalculator(signal), signal);
       calculator = mcp;
       if (checkpoint.hasContinuation()) {
@@ -140,6 +147,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       approved = planned.approved;
       preparedPlan = planned.preparedPlan;
     }
+    if (deviceDisabled(params.options)) return blocked();
     const mcp = await abortable(params.openCalculator(signal), signal);
     calculator = mcp;
     session = new CalculatorSession(mcp);

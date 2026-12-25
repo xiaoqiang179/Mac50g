@@ -1,4 +1,5 @@
 // 仅显式 --live 才创建外部模型。固定脚本试验从测试注入 provider。
+import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -7,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 import { inflateSync } from 'node:zlib'
 import { createCheckpoint } from '../packages/mac50g-agent/dist/src/checkpoint.js'
+import { deviceDisabled } from '../packages/mac50g-agent/dist/src/agent.js'
 import { runAssistant } from '../packages/mac50g-agent/dist/src/assistant.js'
 import { limits, planFor } from './score.mjs'
 import { withHost } from './host.mjs'
@@ -103,10 +105,11 @@ function auditedClient(client, events) {
 
 export async function trial(task, row, provider, { host = withHost, lookupManual, agentOptions } = {}) {
   const [maxIterations, timeoutMs] = limits[task.budget]
+  const disabled = deviceDisabled(agentOptions)
   let evidence
   const execute = async (client, readKeys) => {
-    const initial = await stable(client)
-    checkStart(task.id, initial)
+    const initial = disabled ? null : await stable(client)
+    if (!disabled) checkStart(task.id, initial)
     evidence = { id: task.id, rep: row.rep, initial, turns: [] }
     let offset = 0
     const history = []
@@ -117,14 +120,17 @@ export async function trial(task, row, provider, { host = withHost, lookupManual
       const metrics = row.turns[index]
       const turn = { intent, events: [] }
       evidence.turns.push(turn)
-      const mcp = auditedClient(client, turn.events)
+      const mcp = disabled ? null : auditedClient(client, turn.events)
       metrics.rounds = 0
       row.verified = false
       const started = performance.now()
       try {
         const result = await runAssistant({
           intent, history, checkpoint, provider, lookupManual,
-          openCalculator: async () => mcp,
+          openCalculator: async () => {
+            if (disabled) throw Error('禁用设备时不能打开客户端')
+            return mcp
+          },
           options: { ...agentOptions, maxIterations, timeoutMs, vision: false, thinking: false },
           log: {
             write(type, data) {
@@ -152,6 +158,7 @@ export async function trial(task, row, provider, { host = withHost, lookupManual
           },
         })
         turn.answer = result.answer
+        if (disabled) turn.deviceBlocked = result.deviceBlocked === true
         turn.verified = row.verified = result.verified === true
         history.push({ role: 'user', content: intent }, { role: 'assistant', content: result.answer })
       } catch (error) {
@@ -160,6 +167,11 @@ export async function trial(task, row, provider, { host = withHost, lookupManual
         if (Number.isInteger(error.status)) turn.httpStatus = error.status
       } finally {
         metrics.ms = Math.ceil(performance.now() - started)
+      }
+      if (disabled) {
+        metrics.keys = []
+        if (row.status !== 'done') break
+        continue
       }
       try {
         turn.after = await stable(client)
@@ -179,6 +191,11 @@ export async function trial(task, row, provider, { host = withHost, lookupManual
       if (!metrics.keys && row.status === 'done') row.status = 'error'
       if (row.status !== 'done') break
     }
+  }
+  // 宿主建场自身会连接 MCP 并发键，必须在调用 host 之前分流。
+  if (disabled) {
+    await execute()
+    return evidence
   }
   try {
     await host(paths.get(task.id).setupKeys, execute)
@@ -204,19 +221,24 @@ export async function runBatch({ suite, repeats, version, env, ids, provider, ro
   }
   mkdirSync(root, { recursive: true, mode: 0o700 })
   const dir = mkdtempSync(join(root, 'run-'))
-  const output = join(dir, 'review.json')
+  const disabled = deviceDisabled(options.agentOptions)
+  // 没有实际读回的规划结果单独保存，禁止混进 ROM 的通过率分母。
+  const output = join(dir, disabled ? 'planning.json' : 'review.json')
+  const review = disabled ? { plan, lock, planning: rows } : { plan, lock, rows }
   console.log('本地评审记录', output)
-  save(join(dir, 'run.json'), { plan, lock, source, provider: provider.name, model: provider.model, ids })
-  save(output, { plan, lock, rows })
+  save(join(dir, 'run.json'), { plan, lock, source, provider: provider.name, model: provider.model, ids,
+    deviceAccess: disabled ? 'disabled' : 'enabled' })
+  save(output, review)
   let failed = 0
   for (const row of rows) {
     if (ids.length && !ids.includes(row.id)) continue
     const task = cases.get(row.id)
     const evidence = await trial(task, row, provider, options)
     save(join(dir, row.evidence + '.json'), evidence)
-    save(output + '.tmp', { plan, lock, rows })
+    save(output + '.tmp', review)
     renameSync(output + '.tmp', output)
-    console.log(row.id, row.rep, row.status, '参考键数', task.ref.flat().length,
+    if (disabled) console.log(row.id, row.rep, row.status, '仅评测规划，未操作设备')
+    else console.log(row.id, row.rep, row.status, '参考键数', task.ref.flat().length,
       '实际各轮', row.turns.map(t => t.keys?.length ?? '未知').join('/'), '待独立评审')
     if (row.status !== 'done') failed++
     const last = evidence.turns.at(-1)
@@ -226,10 +248,11 @@ export async function runBatch({ suite, repeats, version, env, ids, provider, ro
   return { output, failed }
 }
 
-const usage = 'pnpm --dir tools eval:agent --live 套件 重复次数 版本 条件 openai|claude|deepseek 模型名 [题号 ...]'
+const usage = 'pnpm --dir tools eval:agent --live [--no-device] 套件 重复次数 版本 条件 openai|claude|deepseek 模型名 [题号 ...]'
 async function main(args) {
   if (!args.length || args[0] === '--help') return console.log(usage)
-  const [flag, suite, n, version, env, name, model, ...ids] = args
+  const disabled = args.includes('--no-device')
+  const [flag, suite, n, version, env, name, model, ...ids] = args.filter(arg => arg !== '--no-device')
   const credentials = { openai: 'OPENAI_API_KEY', claude: 'ANTHROPIC_API_KEY', deepseek: 'DEEPSEEK_API_KEY' }
   if (flag !== '--live' || !Object.hasOwn(credentials, name) || !model?.trim()) throw Error(usage)
   const apiKey = process.env[credentials[name]]
@@ -237,7 +260,11 @@ async function main(args) {
   const { createProvider } = await import('../packages/mac50g-agent/dist/src/providers/factory.js')
   const provider = createProvider(name, { apiKey, model })
   const root = fileURLToPath(new URL('runs/', import.meta.url))
-  const batch = await runBatch({ suite, repeats: Number(n), version, env, ids, provider, root, source: 'real' })
+  if (!disabled) execFileSync('pnpm', ['run', 'eval:prepare-host'], {
+    cwd: fileURLToPath(new URL('../', import.meta.url)), stdio: 'inherit',
+  })
+  const batch = await runBatch({ suite, repeats: Number(n), version, env, ids, provider, root, source: 'real',
+    agentOptions: { deviceAccess: disabled ? 'disabled' : 'enabled' } })
   if (batch.failed) process.exitCode = 1
 }
 

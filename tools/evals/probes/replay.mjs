@@ -54,7 +54,7 @@ export function host(before, onKeys, hooks = {}) {
 }
 
 // 脚本每步只能使用模型实际收到的上一条工具响应，不能访问判题标签或模拟机内部状态。
-export async function replay(h, intent, steps, { history, signal, maxIterations = steps.length } = {}) {
+export async function replay(h, intent, steps, { history, signal, maxIterations = steps.length, deviceAccess } = {}) {
   let round = 0
   const provider = {
     name: 'offline',
@@ -76,7 +76,7 @@ export async function replay(h, intent, steps, { history, signal, maxIterations 
   }
   const params = {
     intent, history, provider, signal, onEvent: event => h.events.push(event),
-    options: { autoPrepare: true, settleMs: 0, maxIterations, verificationRetries: 0 },
+    options: { autoPrepare: true, settleMs: 0, maxIterations, verificationRetries: 0, deviceAccess },
   }
   try {
     const result = signal

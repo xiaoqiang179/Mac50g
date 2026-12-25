@@ -150,6 +150,11 @@ node tools/evals/report.mjs tools/evals/runs/run-示例/judged.json tools/evals/
 pnpm --dir tools eval:agent --live mixed 1 "$(git rev-parse --short HEAD)" env01 openai "$MODEL" basic-02
 ```
 
+只测模型理解和规划时，在 `--live` 后加 `--no-device`。这仍会调用付费模型，但跳过测试宿主准备、
+客户端连接、建场和设备操作。代码中用 `agentOptions.deviceAccess = 'disabled'` 选择同一路径。
+结果写入 `planning.json`，`deviceBlocked` 表示到达了设备边界。追问也可能在到达边界前结束。
+此模式没有设备读回，不能用来评定 ROM 任务通过率。纯离线脚本验证见[禁用设备测试](no-device.test.mjs)。
+
 参数依次为套件、每题次数、版本、固定条件、供应商、模型名、可选题号列表。省略题号会执行所选主集套件全部题次。明确给出题号时，保留未测项。自动使用本地手册检索和产品的准备、锁定、工具与验证流程，关闭视觉和思考选项。记录模型快照、服务端点、手册库版本、起始条件和评审规则，确保配对实验可比。每次只发送当前用户消息和同题可见历史，参考路径、判据和独立读回不送给模型。
 
 - 评测在 `tools/evals/runs/run-*/` 中新建 `run.json`、`review.json` 和逐题证据。每题建场前验证 ROM 摘要，建场后核对实测按键、LCD、栈及空纸带。建场失败不发题。每题结束即保存。超时或轮数耗尽后继续下一题，宿主、模型调用或独立取证异常会中止批次，余项保持未测。
