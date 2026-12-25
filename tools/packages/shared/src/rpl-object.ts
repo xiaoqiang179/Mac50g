@@ -381,38 +381,48 @@ const BINARY_PRECEDENCE: Record<string, number> = {
   '^': 4,
 };
 
-function precedenceOf(node: RPLNode): number {
-  if (node.kind === 'command') {
-    return BINARY_PRECEDENCE[node.info.name] ?? 5;
-  }
-  return 5;
+// 线性公式还要展开 INV、SQ、NEG。仅比较优先级会把 X/(2*3) 错写成 X/2*3。
+const PRECEDENCE: Record<string, number> = { ...BINARY_PRECEDENCE, INV: 2, NEG: 3, SQ: 4 };
+
+function needsGrouping(parent: string, child: RPLNode, index: number, latex: boolean): boolean {
+  const outer = PRECEDENCE[parent];
+  if (outer === undefined) return false;
+  const op = child.kind === 'command' ? child.info.name
+    : child.kind === 'number' && child.text.startsWith('-') ? 'NEG' : undefined;
+  if (!op || PRECEDENCE[op] === undefined) return false;
+  // LaTeX 的分子、分母、指数已有独立分组，分式本身也不需要括号。
+  if (latex && (parent === '/' || parent === 'INV' || op === '/' || op === 'INV'
+    || (parent === '^' && index === 1))) return false;
+  if (op === 'NEG' && (parent === '+' || parent === '-') && index === 1) return true;
+  const inner = PRECEDENCE[op];
+  if (inner !== outer) return inner < outer;
+  // 同级右子树保留原分组；幂、取负和比较运算两侧都显式分组。
+  return index === 1 || outer === 0 || outer >= 3 || parent === 'INV';
 }
 
-function isBinary(node: RPLNode): boolean {
-  return node.kind === 'command' && BINARY_PRECEDENCE[node.info.name] !== undefined;
-}
-
-function renderFormula(node: RPLNode, parentPrecedence: number): string {
+function renderFormula(node: RPLNode): string {
   if (node.kind === 'name') return node.name;
   if (node.kind === 'number') return node.text;
   if (node.kind === 'vector') {
-    return `[${node.items.map((item) => renderFormula(item, -1)).join(' ')}]`;
+    return `[${node.items.map(renderFormula).join(' ')}]`;
   }
   if (node.kind === 'matrix') {
-    const rows = node.rows.map((row) => `[${row.map((item) => renderFormula(item, -1)).join(' ')}]`);
+    const rows = node.rows.map((row) => `[${row.map(renderFormula).join(' ')}]`);
     return `[${rows.join(' ')}]`;
   }
   const { info, args } = node;
-  const rendered = args.map((arg) => renderFormula(arg, precedenceOf(node)));
+  const rendered = args.map((arg, i) => {
+    const text = renderFormula(arg);
+    return needsGrouping(info.name, arg, i, false) ? `(${text})` : text;
+  });
   let text: string;
   if (info.name === 'NEG' && args.length === 1) text = `-${rendered[0]}`;
   else if (info.name === 'INV' && args.length === 1) text = `1/${rendered[0]}`;
   else if (info.name === 'SQ' && args.length === 1) text = `${rendered[0]}^2`;
-  else if (isBinary(node)) {
+  else if (BINARY_PRECEDENCE[info.name] !== undefined) {
     const spaced = ['AND', 'OR', 'XOR'].includes(info.name);
     text = rendered.join(spaced ? ` ${info.name} ` : info.name);
   } else text = `${info.name}(${rendered.join(',')})`;
-  if (isBinary(node) && precedenceOf(node) < parentPrecedence) return `(${text})`;
   return text;
 }
 
@@ -428,7 +438,10 @@ function renderLatex(node: RPLNode): string {
     return `${backslash}begin{bmatrix}${rows.join(` ${backslash}${backslash} `)}${backslash}end{bmatrix}`;
   }
   const { info, args } = node;
-  const rendered = args.map(renderLatex);
+  const rendered = args.map((arg, i) => {
+    const text = renderLatex(arg);
+    return needsGrouping(info.name, arg, i, true) ? `\\left(${text}\\right)` : text;
+  });
   if (info.latex && args.length === 1) {
     return info.latex.replace('#', rendered[0]);
   }
@@ -469,7 +482,7 @@ export function decodeRPLObject(nibbles: Uint8Array): RPLDecodeResult {
     if (typeof parsed === 'string') return { objectType: 'algebraic', error: parsed };
     return {
       objectType: 'algebraic',
-      formula: renderFormula(parsed.node, -1),
+      formula: renderFormula(parsed.node),
       latex: renderLatex(parsed.node),
     };
   }
@@ -479,7 +492,7 @@ export function decodeRPLObject(nibbles: Uint8Array): RPLDecodeResult {
     if (parsed.node.kind === 'vector' || parsed.node.kind === 'matrix') {
       return {
         objectType: parsed.node.kind,
-        formula: renderFormula(parsed.node, -1),
+        formula: renderFormula(parsed.node),
         latex: renderLatex(parsed.node),
       };
     }

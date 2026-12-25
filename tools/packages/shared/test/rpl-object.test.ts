@@ -185,3 +185,21 @@ test("命令表与常量表无重复键且元数合法", () => {
   assert.equal(RPL_ROM_CONSTANTS[0x2739f], "-1");
   assert.equal(RPL_ROM_CONSTANTS[0x27387], "-3");
 });
+
+test("隔离 ROM 2.15 的实际后缀序在公式和 LaTeX 中保留原分组", () => {
+  for (const [raw, formula, latex] of [
+    ["8ba2084e2010852c372ec3728ed9394f93b2130", "X/(2*3)", "\\frac{X}{2 \\cdot 3}"],
+    ["8ba2084e2010852c372ec37294f9394f93b2130", "X/(2/3)", "\\frac{X}{\\frac{2}{3}}"],
+    ["8ba2084e2010852c372ec37285b938ed93b2130", "X*(2+3)", "X \\cdot \\left(2 + 3\\right)"],
+    ["8ba2084e2010852c372ec372cfc93cfc93b2130", "X-(2-3)", "X - \\left(2 - 3\\right)"],
+    ["8ba2084e2010852c372790a3ec372790a3b2130", "(X^2)^3", "\\left(X^{2}\\right)^{3}"],
+    ["8ba2084e2010852c372ec372790a3790a3b2130", "X^(2^3)", "X^{2^{3}}"],
+    ["8ba2084e2010852c372790a367993b2130", "-X^2", "-X^{2}"],
+    ["8ba2084e201085679932c372790a3b2130", "(-X)^2", "\\left(-X\\right)^{2}"],
+    ["8ba2084e2010852c37267993790a3b2130", "X^(-2)", "X^{-2}"],
+    ["8ba2084e2010852c37267993cfc93b2130", "X-(-2)", "X - \\left(-2\\right)"],
+    ["8ba2084e2010852c37285b93c75a3b2130", "SIN(X+2)", "\\sin\\left(X + 2\\right)"],
+  ]) {
+    assert.deepEqual(decodeRPLObject(hex(raw)), { objectType: "algebraic", formula, latex }, formula);
+  }
+});
