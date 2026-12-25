@@ -1,10 +1,38 @@
-import type { ActivityEntry, ChatMessage, RunPayload, StreamEvent } from './types.js'
-import { buildToolRecord } from './tool-summary.js'
+import type { ActivityEntry, ChatMessage, Evidence, RunPayload, StreamEvent } from './types.js'
+import { buildToolRecord, sequenceStatus } from './tool-summary.js'
 
 // 仅连续的思考增量合并；工具调用和模型轮次边界封存旧条目。
 export function finishActivity(entries: ActivityEntry[]): void {
   const last = entries.at(-1)
   if (last?.type === 'reasoning') last.streaming = false
+}
+
+export function finishRun(entries: ActivityEntry[]): void {
+  finishActivity(entries)
+  // 状态变化只封存思考。只有整条 SSE 流结束后才判断工具是否丢失回执。
+  for (const entry of entries) {
+    if (entry.type === 'tool' && entry.tool.status === 'running' && entry.tool.name === 'execute_sequence') {
+      entry.tool.status = 'unknown'
+    }
+  }
+}
+
+export function evidenceLabel(evidence: Evidence) {
+  // 不确定、部分完成与等待确认优先于旧版布尔值。仅核实任务后显示绿色对勾。
+  switch (evidence.status) {
+    case 'awaiting_confirmation': return 'awaitingConfirmation'
+    case 'rejected': return 'taskRejected'
+    case 'partial': return 'partial'
+    case 'unknown': return 'sequenceUnknown'
+    case 'pending': return 'waitingForDevice'
+    case 'failed': return 'executionFailed'
+    case 'insufficient': return 'insufficientEvidence'
+    case 'mismatch': return 'mismatch'
+    case 'readback': return 'unchecked'
+  }
+  if (evidence.mismatch) return 'mismatch'
+  if (evidence.verified) return 'verified'
+  return evidence.readBack ? 'unchecked' : 'unavailable'
 }
 
 export function applyActivityEvent(entries: ActivityEntry[], event: StreamEvent): void {
@@ -36,9 +64,12 @@ export function applyActivityEvent(entries: ActivityEntry[], event: StreamEvent)
     entries.push({ id: `tool-${entries.length}`, type: 'tool', tool: buildToolRecord(event.id, event.name, event.args, 'running') })
   }
   else if (event.type === 'tool_result') {
-    const entry = entries.find(e => e.type === 'tool' && e.tool.id === event.id)
+    // 部分供应商会在下一轮重新使用调用编号。已封存的结果不能被后续同号调用覆盖。
+    const entry = entries.find(e => e.type === 'tool' && e.tool.id === event.id
+      && e.tool.name === event.name && e.tool.status === 'running')
     if (entry?.type !== 'tool') return
-    entry.tool.status = event.error ? 'error' : 'done'
+    entry.tool.status = event.name === 'execute_sequence'
+      ? sequenceStatus(event.result, event.error) : event.error ? 'error' : 'done'
     entry.tool.error = event.error
     entry.tool.result = event.result
   }

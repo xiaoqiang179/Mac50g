@@ -2,26 +2,20 @@
 import { t } from '@/i18n'
 import { Tool, ToolContent } from '@/components/ai-elements/tool'
 import { CollapsibleTrigger } from '@/components/ui/collapsible'
-import { CheckCircle2Icon, ChevronDownIcon, Loader2Icon, WrenchIcon, XCircleIcon } from '@lucide/vue'
+import { CheckCircle2Icon, ChevronDownIcon, CircleAlertIcon, ListChecksIcon, Loader2Icon, WrenchIcon, XCircleIcon } from '@lucide/vue'
 import { computed } from 'vue'
 import type { ToolCallRecord } from '../types'
+import { toolStatusLabel } from '../tool-summary'
 
 const props = defineProps<{ tool: ToolCallRecord }>()
 
 const statusIcon = computed(() => {
   if (props.tool.status === 'running')
     return Loader2Icon
-  if (props.tool.status === 'error')
+  if (props.tool.status === 'error' || props.tool.status === 'rejected')
     return XCircleIcon
-  return CheckCircle2Icon
-})
-
-const statusLabel = computed(() => {
-  if (props.tool.status === 'running')
-    return t('running')
-  if (props.tool.status === 'error')
-    return t('failed')
-  return t('done')
+  if (props.tool.status === 'executed') return ListChecksIcon
+  return props.tool.status === 'done' ? CheckCircle2Icon : CircleAlertIcon
 })
 </script>
 
@@ -38,7 +32,7 @@ const statusLabel = computed(() => {
           :class="{ 'animate-pulse': tool.status === 'running' }"
         >
           <component :is="statusIcon" class="size-3.5" />
-          {{ statusLabel }}
+          {{ toolStatusLabel(tool.status) }}
         </span>
         <ChevronDownIcon class="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
       </div>

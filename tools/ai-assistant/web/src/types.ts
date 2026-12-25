@@ -17,6 +17,7 @@ export interface RunPayload {
 }
 
 export type ToolStatus = 'running' | 'done' | 'error'
+  | 'executed' | 'partial' | 'interrupted' | 'unknown' | 'rejected'
 
 export interface ToolCallRecord {
   id: string
@@ -30,6 +31,7 @@ export interface ToolCallRecord {
 }
 
 export type TaskStatus = 'verified' | 'readback' | 'insufficient' | 'mismatch' | 'pending' | 'failed'
+  | 'partial' | 'unknown' | 'rejected' | 'awaiting_confirmation'
 
 export interface Evidence {
   status?: TaskStatus

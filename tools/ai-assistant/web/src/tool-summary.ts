@@ -1,5 +1,5 @@
 import { t, translations, type TextKey } from './i18n.js'
-import type { ToolCallRecord } from './types.js'
+import type { ToolCallRecord, ToolStatus } from './types.js'
 
 // 把 MCP 工具调用映射为界面可读的标题与详情。按键与读回是 POC 的核心证据，
 // 直接展示真实键名、屏幕文字与栈层解码结果。
@@ -11,6 +11,77 @@ function asRecord(value: unknown): Record<string, unknown> {
 export function toolTitle(name: string): string {
   const key = `tool.${name}`
   return Object.hasOwn(translations, key) ? t(key as TextKey) : name
+}
+
+const toolLabels = {
+  running: 'running', done: 'done', error: 'failed', executed: 'executed',
+  interrupted: 'interrupted', partial: 'partial', unknown: 'unknown', rejected: 'sequenceDeclined',
+} satisfies Record<ToolStatus, TextKey>
+
+export function toolStatusLabel(status: ToolStatus): string {
+  return t(toolLabels[status])
+}
+
+// SSE 中断或丢失返回值时，不能仅凭没有 error 就标成完成。执行进度也不代表任务核验结论。
+export function sequenceStatus(result: unknown, error?: string): ToolStatus {
+  const { status, executed, total, steps, stack, display, printer, error: issue } = asRecord(result)
+  if (status === 'rejected') return 'rejected'
+  if (status === 'interrupted') return typeof executed === 'number' && executed > 0 ? 'partial' : 'interrupted'
+  if (!error && !issue && status === 'completed' && typeof total === 'number' && total > 0 && executed === total
+    && Array.isArray(steps) && steps.length === total && steps.every((s, i) => s?.step === i + 1 && s.stack)
+    && stack && display && asRecord(printer).available === true) return 'executed'
+  return 'unknown'
+}
+
+function stackLines(value: unknown): string[] {
+  const { levels, depth } = asRecord(value)
+  if (!Array.isArray(levels) || depth !== levels.length) return [t('stackUnavailable')]
+  if (depth === 0) return [t('emptyStack')]
+  return levels.map((raw, i) => {
+    const { value } = asRecord(raw)
+    return `  ${i + 1} · ${typeof value === 'string' ? value : t('unknownObject')}`
+  })
+}
+
+function stepLabel(value: unknown): string {
+  const { push, cmd, keys } = asRecord(value)
+  if (typeof push === 'string') return t('push', push)
+  if (typeof cmd === 'string') return cmd
+  return Array.isArray(keys) && keys.every(key => typeof key === 'string') ? keys.join(' ') : '—'
+}
+
+function sequenceDetail(result: Record<string, unknown>, error?: string): string {
+  const status = sequenceStatus(result, error)
+  const lines = [status === 'executed' ? t('checkingGoal') : status === 'unknown' ? t('sequenceUnknown') : toolStatusLabel(status)]
+  if (Number.isSafeInteger(result.executed) && Number.isSafeInteger(result.total)) {
+    lines.push(t('sequenceProgress', result.executed, result.total))
+  }
+  if (result.error) {
+    const { message, inputSent, step } = asRecord(result.error)
+    const sent = t(inputSent === false ? 'notSent' : inputSent === true ? 'sent' : 'sentUnknown')
+    lines.push(Number.isSafeInteger(step) ? `${t('sequenceIssue', step)} · ${sent}` : sent)
+    if (typeof message === 'string') lines.push(message)
+  }
+  // 只展开实际尝试的操作和对应现场。失败时不把提案中的后缀或上一帧补成执行证据。
+  if (Array.isArray(result.steps)) {
+    for (const raw of result.steps) {
+      const { step, op, stack } = asRecord(raw)
+      if (Number.isSafeInteger(step)) lines.push('', t('sequenceStep', step, stepLabel(op)), ...stackLines(stack))
+    }
+    if (!result.steps.length && result.stack) lines.push('', ...stackLines(result.stack))
+  }
+  const { text, softkeys } = asRecord(result.display)
+  if (typeof text === 'string') lines.push('', t('display', text))
+  if (Array.isArray(softkeys) && softkeys.length === 6) {
+    lines.push(softkeys.map((key, i) => `F${i + 1} · ${typeof key === 'string' && key || '—'}`).join('  '))
+  }
+  const paper = asRecord(result.printer)
+  if (paper.available === false) lines.push('', t('printerUnavailable'))
+  if (paper.available === true && Number.isSafeInteger(paper.bytes)) {
+    lines.push('', t('paperDelta', paper.bytes))
+    if (typeof paper.text === 'string' && paper.text) lines.push(paper.text)
+  }
+  return lines.join('\n')
 }
 
 function handbookTitle(result: Record<string, unknown>): string {
@@ -70,9 +141,11 @@ function readbackLines(result: Record<string, unknown>): string[] {
   return lines
 }
 
-export function toolDetail(name: string, args: Record<string, unknown>, result: unknown): string {
+export function toolDetail(name: string, args: Record<string, unknown>, result: unknown, error?: string): string {
   const r = asRecord(result)
   switch (name) {
+    case 'execute_sequence':
+      return sequenceDetail(r, error)
     case 'search_hp50g_manual': {
       if (r.format === 'original-v1') return handbookDetail(r)
       const passages = Array.isArray(r['results']) ? r['results'].map(asRecord) : []
@@ -151,6 +224,9 @@ export function buildToolRecord(
       return name === 'search_hp50g_manual' && summary.format === 'original-v1' ? handbookTitle(summary) : toolTitle(name)
     },
     get detail() {
+      if (name === 'execute_sequence') {
+        return this.status === 'running' ? '' : toolDetail(name, args, this.result, this.error)
+      }
       const original = name === 'search_hp50g_manual' && asRecord(this.result).format === 'original-v1'
       if (this.error && !original) return this.error
       return this.result === undefined ? '' : toolDetail(name, args, this.result)

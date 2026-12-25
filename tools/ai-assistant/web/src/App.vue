@@ -13,7 +13,7 @@ import ToolCallCard from './components/ToolCallCard.vue'
 import MarkdownContent from './components/MarkdownContent.vue'
 import { calculationSuggestions, feedbackText, language, requestFailure, t, type Feedback } from './i18n'
 import { fetchModels, streamRun } from './stream'
-import { applyActivityEvent, finishActivity, modelHistory } from './activity'
+import { applyActivityEvent, evidenceLabel, finishActivity, finishRun, modelHistory } from './activity'
 import { createCredentialStore, useProviderCredential } from './credential-store'
 import { nativeSettingsBridge, PROVIDERS, restoreSettings } from './settings-store'
 import type { ChatMessage, RunPayload, StreamEvent } from './types'
@@ -290,7 +290,7 @@ async function onSubmit(message: PromptInputMessage): Promise<boolean> {
   }
   finally {
     const msg = messages.value.find(m => m.id === assistantId)
-    if (msg) finishActivity(msg.activity)
+    if (msg) finishRun(msg.activity)
     confirmation.value = undefined
     running.value = false
     activeAssistantId.value = null
@@ -422,18 +422,16 @@ void initializeSettings()
               </template>
               <div v-if="msg.stopped" class="whitespace-pre-wrap text-sm">{{ feedbackText(msg.stopped) }}</div>
               <div v-if="msg.evidence" class="mt-2 flex flex-col gap-1 rounded-md border bg-card px-3 py-2 text-xs">
-                <div v-if="msg.evidence.verified" class="flex items-center gap-1.5 font-medium text-emerald-600 dark:text-emerald-300">
+                <div v-if="evidenceLabel(msg.evidence) === 'verified'" class="flex items-center gap-1.5 font-medium text-emerald-600 dark:text-emerald-300">
                   <CheckIcon class="size-3.5" />
                   {{ t('verified') }}
                 </div>
-                <div v-else-if="msg.evidence.readBack && msg.evidence.mismatch" class="font-medium text-amber-700 dark:text-amber-300">
-                  {{ t('mismatch') }}
+                <div v-else-if="['mismatch', 'partial', 'sequenceUnknown'].includes(evidenceLabel(msg.evidence))" class="font-medium text-amber-700 dark:text-amber-300">
+                  {{ t(evidenceLabel(msg.evidence)) }}
                 </div>
-                <div v-else-if="msg.evidence.status === 'pending'" class="text-muted-foreground">{{ t('waitingForDevice') }}</div>
-                <div v-else-if="msg.evidence.status === 'failed'" class="text-destructive">{{ t('executionFailed') }}</div>
-                <div v-else-if="msg.evidence.status === 'insufficient'" class="text-muted-foreground">{{ t('insufficientEvidence') }}</div>
-                <div v-else-if="msg.evidence.readBack" class="text-muted-foreground">{{ t('unchecked') }}</div>
-                <div v-else class="text-muted-foreground">{{ t('unavailable') }}</div>
+                <div v-else :class="['executionFailed', 'taskRejected'].includes(evidenceLabel(msg.evidence)) ? 'text-destructive' : 'text-muted-foreground'">
+                  {{ t(evidenceLabel(msg.evidence)) }}
+                </div>
                 <div v-if="msg.evidence.displayText" class="text-muted-foreground">{{ t('display', msg.evidence.displayText) }}</div>
                 <div v-if="msg.evidence.stack?.text" class="text-muted-foreground">{{ t('stack', msg.evidence.stack.text) }}</div>
                 <div v-if="msg.evidence.stack?.formula" class="text-muted-foreground">{{ t('formula', msg.evidence.stack.formula) }}</div>
