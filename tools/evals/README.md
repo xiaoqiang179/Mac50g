@@ -177,6 +177,35 @@ node --test --test-concurrency=1 tools/evals/sequence/assistant.smoke.mjs tools/
 故障组在第一段之后故意重提原段，再伪造 `press_keys`。两次尝试均无新增按键，栈保留为 0、A、73，
 整题不可标为已核实。
 
+### 跨轮恢复与故障复测
+
+从仓库根目录执行。离线回放使用模拟设备。两条联调命令都用脚本模型和本地隔离 ROM，
+不连接个人计算器，不调用在线模型。切勿在同一个 SwiftPM 构建目录并行启动两个测试宿主。
+
+```sh
+pnpm --dir tools eval:prepare
+node --test tools/evals/probes/sequence.test.mjs tools/evals/sequence/entry-parity.test.mjs
+node --test --test-concurrency=1 --test-name-pattern='^序列跨轮' tools/evals/plan.smoke.mjs tools/evals/clear.smoke.mjs
+node --test --test-concurrency=1 --test-skip-pattern='^序列跨轮' tools/evals/plan.smoke.mjs tools/evals/clear.smoke.mjs tools/evals/agent.smoke.mjs
+```
+
+[跨轮回放](probes/sequence.test.mjs)按轮记录模型请求、截断或无工具响应、设备失败、提交与确认接收的按键。
+丢包时接收量保留未知，不能用事后读回改写评测的原始回执。不同故障分别核对是否调用模型和是否输入。
+[网页对照](sequence/entry-parity.test.mjs)另用 HTTP/SSE 验证换对话或伪造消息不能代替本机检查点。
+
+| 实测场景 | 新序列的证据 | 仍需旧入口覆盖的部分 |
+| --- | --- | --- |
+| 10×10 矩阵复用 | 在 `RANM` 和 `DUP` 后停止，恢复只做 `RANK`。独立消元核对秩，按原始对象核对保留的矩阵与旧栈 | 取回已不在栈上的对象、按编号调回历史整数 |
+| 按序打印 | 新任务重新授予矩阵和秩各一份打印权。核实 100 个元素、两份纸带的顺序和原栈。末份丢回执只复核，不重印 | 自然语言指代有歧义时的目标选择和重新授权 |
+| 未知生成与中途打印 | `RANM` 已生效而回执丢失后只求秩。另一题先打印 289，丢回执后仅补算并打印 4913 | 无法证明批次或对象归属时禁止自动补键 |
+| 清栈和同值重录 | 本机单独批准清栈后拒绝恢复。手动删除并重新输入 73 后即使层字节相同，也无新增按键 | 拒绝、过期及确认中途现场变化仍由原清栈测试覆盖 |
+| 单次唤醒 | 新路径要求开机且处于稳定主栈 | 旧入口实测关机补参和普通打印只唤醒一次 |
+| 金融表单 | 新路径未提供表单交互 | 旧入口只填 PV，核对其余字段，未求解 |
+| 积分、绘图 | 新路径未覆盖交互式填槽和图形核验 | 旧入口核对定积分、跨轮补充上下限与绘图区间，以及两种曲线的 LCD 特征点 |
+
+新路径的四项实测见[序列用例](sequence/cross-plan.mjs)与[清栈用例](clear.smoke.mjs)。
+最后一条命令保留 25 项旧入口对照。以上两组分开统计，不用旧路径成绩替代新路径的等效验证。
+
 ## 手册检索回归
 
 [48 道固定题](manual-retrieval.jsonl)单独评估 HP 50g 手册的目标页排名。复测只输入 `query`，与 ROM 题集分开计分。
