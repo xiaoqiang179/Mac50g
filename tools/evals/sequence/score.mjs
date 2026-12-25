@@ -6,7 +6,7 @@ import { matrixRows } from '../../packages/mac50g-agent/dist/src/planning/matrix
 import { cases, expectedStack, initial } from './cases.mjs'
 
 // 旧读回对列表只提供原始对象。只解码本组题所需的整数与 ROM 小整数常量。
-function listValues(object) {
+export function listValues(object) {
   const data = Buffer.from(object.nibblesBase64, 'base64')
   const word = i => data.subarray(i, i + 5).reduceRight((v, digit) => v * 16 + digit, 0)
   const end = data.length - 5

@@ -20,7 +20,7 @@ const groups = [
     counts: '2222222322233223', mcp: 882, keys: 438, tokens: [136927, 1487, 0, 76288] },
 ]
 
-function archive(file) {
+export function archive(file) {
   // 只读固定成员，不解压到工作区。拒绝缺件、重复条目和超出上限的文件。
   const unzip = (...args) => execFileSync('unzip', args, { encoding: 'utf8', maxBuffer: 2 ** 21 })
   const path = resolve(file)
@@ -29,6 +29,12 @@ function archive(file) {
   if (files.size !== names.length) throw Error('重复的证据文件')
   return {
     files,
+    lcd(name) {
+      if (!files.has(name)) return null
+      if (!/^enabled\/Q\d{2}\.[12]\.png$/.test(name)) throw Error('无效的 LCD 文件名')
+      const data = execFileSync('unzip', ['-p', path, name], { maxBuffer: 2 ** 21 }).toString('base64')
+      return { type: 'image', mediaType: 'image/png', data }
+    },
     read(name) {
       if (!files.has(name)) throw Error('缺少证据 ' + name)
       try {

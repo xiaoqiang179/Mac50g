@@ -46,6 +46,30 @@ pnpm --dir tools eval:sequence evals/runs/sequence-v1/sequence-a.zip evals/runs/
 输入、输出、推理、缓存用量，后两项是分项。Codex 的计数另含取资料和登记结论。
 两个本机证据包不进 Git。没有证据包时仍可用 `pnpm --dir tools test:eval` 跑合成反例。
 
+### 序列协议只读回放
+
+从仓库根目录运行下列命令。可用原始方案三证据包的绝对路径替换最后一个参数。
+这个入口只读 ZIP 中的指定记录，不运行包内脚本，不连接计算器或外部模型。
+
+```sh
+pnpm --dir tools eval:sequence-replay evals/runs/sequence-v1/sequence-3.zip
+```
+
+[回放适配器](sequence/replay.mjs)按每步真实读回整理栈顶到栈底的各层、六个软键和本次纸带增量。
+它用[序列协议](../../docs/AI_AGENT_ARCHITECTURE.md#输出协议)校验模型消息和网页事件。
+`originalPassed` 是旧版完整记录的独立判分，`omitted` 统计旧执行器在新协议停止点之后多执行的步数。
+脱敏包没有图片。含图包仅在回放到原始终帧且文字、栈和纸带吻合时附带该轮 PNG。
+
+| 记录 | 核对内容 |
+| --- | --- |
+| Q14 | 确认 4 步，读回行列式 6421，新增 6 字节纸带 |
+| Q12 | 首轮第 4 步发生参数类型错误，保留 3 步确认前缀，第二轮只执行 `SWAP` 和 `RANK` |
+| Q15 | 第 6 步 `PRINT` 作为名称入栈，确认前 5 步，纸带为空。旧版后续 2 步和末帧不作为失败现场 |
+| Q03 | 两次响应均截断，没有可执行序列，实际发键 0 次 |
+
+无需本机 ZIP 的日常检查由 `pnpm --dir tools test` 覆盖，包括文档样本、模拟异常和传输层截断。
+真实设备行为留待隔离 ROM 阶段验证。
+
 ## 手册检索回归
 
 [48 道固定题](manual-retrieval.jsonl)单独评估 HP 50g 手册的目标页排名。复测只输入 `query`，与 ROM 题集分开计分。
