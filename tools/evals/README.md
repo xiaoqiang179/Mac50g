@@ -161,10 +161,36 @@ node --test --test-name-pattern='^(跨轮操作引用|复合任务补充阶数)'
 
 [Flash 专用入口](flash.mjs)固定服务地址、模型和输出上限，每次请求前预留费用，未取得用量时保留全部预留。同一实验名跨批次共用账本。通用入口没有这项金额限制。复核当时的参数、样本与成本可查[历史实验记录](BASELINES.md#费用与复现)。
 
-[报告工具](report.mjs)可以离线展示已跑题次。先复制评审文件并完成独立判题。只输出分类和计数等白名单内容，原始对话、栈和 LCD 仍留在本地证据包内。
+[报告工具](report.mjs)可以离线展示已跑题次。可以读取待评审表、已判题的副本或禁用设备的
+`planning.json`。仅完整且已独立评审的 ROM 套件可以显示总体成功率。报告只输出分类和计数等
+白名单内容，原始对话、栈和 LCD 仍留在本地证据包内。
 
 ```sh
 node tools/evals/report.mjs tools/evals/runs/run-示例/judged.json tools/evals/runs/run-示例/report.html
+```
+
+### 调用和耗时统计
+
+[统一统计](metrics.mjs)将入口、答题模型和设备分别标记。完整入口为 `runAssistant`，
+底层回放为 `runAgent`。模型来源为真实或脚本，设备分为隔离 ROM、模拟和禁用。
+逐题证据在 `turns[].metrics` 中保存每轮统计。脚本回放在每题的 `metrics` 数组中按轮次或独立试次保存。
+只有声明检查的样本不调用模型。旧记录缺少的统计保留未知。
+
+| 指标 | 计数规则 |
+| --- | --- |
+| `requests`、`responses` | 所有阶段的请求与实际响应分别计数。收到终帧后发生截断或解析错误也计入响应，终帧前断流只计请求。评审表 `calls` 沿用请求数 |
+| `truncated`、`recoveries`、`transportRetries` | 输出超长、工具异常或核验失败后发起的补救、同一请求内部的传输重试分别计数。一次请求最多标记一次补救 |
+| `tools`、`mcpCalls` | 模型侧工具执行次数和助手实际发出的 MCP `callTool` 次数。后者包括锁和失败调用，不含建场、工具清单和评审者采样 |
+| `acceptedKeys`、`keys` | 分别来自 MCP 接收回执和设备矩阵按下事件。丢回执不猜测，模拟回放没有实际矩阵事件 |
+| `inputTokens`、`outputTokens` | 输入与输出总量。缓存命中和推理 token 是其中的分项，缺报用量不填零 |
+| `phases`、`elapsedMs` | 各模型阶段的响应、请求和耗时，以及本轮端到端时长。模型、工具、检索和 MCP 计时有嵌套，不能相加当总耗时 |
+
+可运行以下两项核对脚本回放和隔离 ROM 的完整入口。
+
+```sh
+pnpm --dir tools eval:probes --strict
+pnpm --dir tools eval:prepare
+node --test --test-concurrency=1 tools/evals/agent.smoke.mjs
 ```
 
 ### 选用真实模型

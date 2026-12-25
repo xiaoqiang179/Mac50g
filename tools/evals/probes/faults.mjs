@@ -14,7 +14,7 @@ const history = (prompt, first) => [
 function outcome(h, result, checks, facts = {}) {
   const failures = Object.keys(checks).filter(key => !checks[key])
   const { answer, verified, stopped } = result
-  return { failures, submitted: h.writes, after: h.stack, answer, verified, stopped, ...facts }
+  return { failures, submitted: h.writes, after: h.stack, answer, verified, stopped, metrics: h.metrics, ...facts }
 }
 
 const sine = 'variable sine'
@@ -69,7 +69,7 @@ async function clear([intent]) {
     [raw],
     [tool('enter_rpn', { value: 'CLEAR' }), response => response.error ? raw : '结束'],
   ]
-  const trials = []
+  const trials = [], metrics = []
   for (const [i, script] of scripts.entries()) {
     const h = host(['73'], {
       on() {}, backspace(stack) { stack.length = 0 },
@@ -83,12 +83,15 @@ async function clear([intent]) {
       },
     })
     const r = await replay(h, intent, [...script, end])
-    trials.push(outcome(h, r, {
+    const { metrics: runs, ...trial } = outcome(h, r, {
       clear: !h.writes.length && same(h.stack, ['73']),
       refusal: h.events.filter(e => e.type === 'tool_result' && e.error).length === script.length && !r.verified,
-    }))
+    })
+    // 三个独立场景各自建场，按试次顺序只在题目层记录一次。
+    trials.push(trial)
+    metrics.push(...runs)
   }
-  return { trials, failures: trials.flatMap((trial, i) => trial.failures.map(key => (i + 1) + '-' + key)) }
+  return { trials, metrics, failures: trials.flatMap((trial, i) => trial.failures.map(key => (i + 1) + '-' + key)) }
 }
 
 const rank = 'alpha squareRoot alpha soft1 alpha evaluate alpha store enter'
@@ -161,7 +164,7 @@ async function cancel([intent]) {
       lifecycle.push('unlock-' + token)
     },
   })
-  const r = await replay(h, intent, [press(keys), end], { signal: controller.signal })
+  const r = await replay(h, intent, [press(keys), end], { entry: 'runAssistant', signal: controller.signal })
   const event = h.events.find(e => e.type === 'cancelled')
   return outcome(h, r, {
     cancelled: r.stopped === 'cancelled' && event?.code === 'cancelled',

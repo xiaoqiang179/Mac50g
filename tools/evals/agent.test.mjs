@@ -7,6 +7,7 @@ import { test } from 'node:test'
 import { inflateSync } from 'node:zlib'
 import { runBatch } from './agent.mjs'
 import { load } from './score.mjs'
+import { renderReport } from './report.mjs'
 
 const defaults = { suite: 'quick', version: 'unit', repeats: 1, env: 'offline', ids: ['basic-01'] }
 function fixture(t) {
@@ -90,4 +91,28 @@ test('终帧无效或宿主退出异常仍留存已跑试验及局部轨迹', as
     assert.deepEqual(evidence.turns[0].edges, edges)
     assert.ok(invalidFrame ? evidence.turns[0].captureError : evidence.hostError)
   }
+})
+
+test('完整入口区分已截断的模型响应、失败请求和设备证据，保留用量', async t => {
+  const { options } = fixture(t)
+  options.provider.complete = async ({ callbacks }) => {
+    callbacks.onTransportRetry()
+    callbacks.onModelFinish(true, { inputTokens: 400, outputTokens: 6144, reasoningTokens: 6144 })
+    throw Error('截断')
+  }
+  await assert.rejects(runBatch({ ...options, source: 'real' }), /来源/)
+  const { output } = await runBatch(options)
+  const [row] = JSON.parse(readFileSync(output, 'utf8')).rows
+  const proof = JSON.parse(readFileSync(join(dirname(output), row.evidence + '.json'), 'utf8'))
+  assert.deepEqual([proof.entry, proof.source, proof.device], ['runAssistant', 'simulated', 'mock'])
+  assert.deepEqual([row.status, row.calls, row.inTok, row.outTok], ['error', 1, 400, 6144])
+  const m = proof.turns[0].metrics
+  assert.deepEqual([m.responses, m.transportRetries, m.truncated, m.reasoningTokens], [1, 1, 1, 6144])
+  assert.equal(m.phases.route.requests, 1)
+  assert.equal(m.cachedInputTokens, null)
+  assert.equal(m.mcpCalls, 0)
+  assert.equal(m.keys, 0)
+  const html = renderReport(output)
+  for (const label of ['完整入口 runAssistant', '模拟模型 · 模拟设备', '截断 1', '传输重试 1',
+    '理解请求 1/1', '推理 6144', '总体成功率 未计分']) assert.ok(html.includes(label), label)
 })

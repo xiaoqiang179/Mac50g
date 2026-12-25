@@ -1,10 +1,11 @@
 // 模拟模型与 MCP 两端。执行、工具封装、读回、取消和验证均走工作区构建。
 import assert from 'node:assert/strict'
 import { HP50G_KEYS } from '../../packages/shared/dist/src/types.js'
-import { runAgent } from '../../packages/mac50g-agent/dist/src/agent.js'
+import { deviceDisabled, runAgent } from '../../packages/mac50g-agent/dist/src/agent.js'
 import { runAssistant } from '../../packages/mac50g-agent/dist/src/assistant.js'
 import { RunStopped } from '../../packages/mac50g-agent/dist/src/abort.js'
 import { interpretation } from '../../packages/mac50g-agent/dist/test/interpret-fixture.js'
+import { auditedClient, evaluationLog, summarizeEvents } from '../metrics.mjs'
 
 export const tool = (name, args = {}) => ({ name, arguments: args })
 export const press = keys => tool('press_keys', { keys: keys.split(' ') })
@@ -50,11 +51,18 @@ export function host(before, onKeys, hooks = {}) {
       }
     },
   }
-  return { stack, writes, errors, events, mcp }
+  return { stack, writes, errors, events, mcp, metrics: [] }
 }
 
 // 脚本每步只能使用模型实际收到的上一条工具响应，不能访问判题标签或模拟机内部状态。
-export async function replay(h, intent, steps, { history, signal, maxIterations = steps.length, deviceAccess } = {}) {
+export async function replay(h, intent, steps, {
+  entry = 'runAgent', history, signal, maxIterations = steps.length, deviceAccess,
+} = {}) {
+  // 取消信号只控制中止。是否包含路由、规划与锁管理由评测用例显式选择。
+  assert.ok(entry === 'runAgent' || entry === 'runAssistant', '未知回放入口')
+  const disabled = deviceDisabled({ deviceAccess })
+  const events = []
+  const mcp = disabled ? undefined : auditedClient(h.mcp, events)
   let round = 0
   const provider = {
     name: 'offline',
@@ -75,14 +83,15 @@ export async function replay(h, intent, steps, { history, signal, maxIterations 
     },
   }
   const params = {
-    intent, history, provider, signal, onEvent: event => h.events.push(event),
+    intent, history, provider, signal, log: evaluationLog(events), onEvent: event => h.events.push(event),
     options: { autoPrepare: true, settleMs: 0, maxIterations, verificationRetries: 0, deviceAccess },
   }
+  const started = performance.now()
   try {
-    const result = signal
-      ? await runAssistant({ ...params, openCalculator: async () => h.mcp,
+    const result = entry === 'runAssistant'
+      ? await runAssistant({ ...params, openCalculator: async () => mcp,
         lookupManual: async () => ({ mode: 'keyword', results: [] }) })
-      : await runAgent({ ...params, mcp: h.mcp })
+      : await runAgent({ ...params, mcp })
     assert.equal(typeof result.verified, 'boolean')
     assert.equal(typeof result.answer, 'string')
     return result
@@ -93,6 +102,12 @@ export async function replay(h, intent, steps, { history, signal, maxIterations 
     }
     throw error
   } finally {
+    // 跨轮和故障中止都保留各轮指标。模拟 MCP 的接收数不能冒充物理按键记录。
+    h.metrics ??= []
+    h.metrics.push({
+      entry, source: 'simulated', device: disabled ? 'disabled' : 'mock',
+      ...summarizeEvents(events, { elapsedMs: Math.ceil(performance.now() - started), keys: disabled ? 0 : null }),
+    })
     if (h.errors.length) throw h.errors[0]
   }
 }

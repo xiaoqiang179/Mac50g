@@ -7,6 +7,7 @@ import { test } from 'node:test'
 import { interpretation } from '../packages/mac50g-agent/dist/test/interpret-fixture.js'
 import { runBatch } from './agent.mjs'
 import { load, summary } from './score.mjs'
+import { renderReport } from './report.mjs'
 
 const press = keys => ({ name: 'press_keys', arguments: { keys: keys.split(' '), intervalMs: 300, holdMs: 60 } })
 const top = { name: 'read_stack', arguments: { level: 1 } }
@@ -57,6 +58,9 @@ async function checkTrial(t, id, steps) {
   provider.check()
   assert.throws(() => load(output), /等待独立评审/)
   assert.equal(row.calls, 1 + steps.length)
+  assert.deepEqual([evidence.entry, evidence.source, evidence.device], ['runAssistant', 'simulated', 'rom'])
+  assert.equal(evidence.turns.reduce((n, t) => n + t.metrics.responses, 0), row.calls)
+  assert.match(renderReport(output), /模拟模型 · 隔离 ROM/)
   assert.ok(row.turns.every(turn => Array.isArray(turn.keys)))
   assert.ok(evidence.turns[0].events.some(e => e.mcp === 'unlock_input' && e.ok))
   function review(judge) {
@@ -73,6 +77,9 @@ test('乘法确实执行 6 键并保留栈底，独立审核后计分', async t 
   ])
   const end = evidence.turns[0]
   assert.equal(end.edges.length, 12)
+  assert.deepEqual([end.metrics.keys, end.metrics.acceptedKeys], [6, 6])
+  assert.equal(end.metrics.mcpCalls, end.events.filter(e => e.mcp).length)
+  assert.deepEqual([end.metrics.phases.route.responses, end.metrics.phases.agent.responses], [1, 3])
   assert.deepEqual(row.turns[0].keys, ['one', 'two', 'enter', 'three', 'four', 'multiply'])
   assert.deepEqual(end.after.stack.map(x => x.text), ['408', '73'])
   assert.match(end.answer, /408/)

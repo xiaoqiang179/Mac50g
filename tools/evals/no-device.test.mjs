@@ -9,6 +9,7 @@ import { interpretation } from '../packages/mac50g-agent/dist/test/interpret-fix
 import { runBatch } from './agent.mjs'
 import { press, replay } from './probes/replay.mjs'
 import { load } from './score.mjs'
+import { renderReport } from './report.mjs'
 
 const disabled = { deviceAccess: 'disabled' }
 const read = path => JSON.parse(readFileSync(path, 'utf8'))
@@ -91,4 +92,7 @@ test('禁用设备时零次建场，规划结果不能被 ROM 计分器接收', 
   assert.equal(row.verified, false)
   assert.deepEqual(row.turns[0].keys, [])
   assert.throws(() => load(output), /记录数不符/)
+  const html = renderReport(output)
+  for (const text of ['模拟模型 · 禁用设备', '总体成功率 未计分', '停在设备边界', 'MCP 调用 0',
+    '响应 1', '实际按下 0 次']) assert.ok(html.includes(text), text)
 })

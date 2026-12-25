@@ -4,9 +4,12 @@ import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 import { load, planFor, summary } from './score.mjs'
+import { summarizeEvents } from './metrics.mjs'
 
 const usage = 'node report.mjs 评审记录.json 报告.html [--source real|simulated]'
-const origins = { real: '真实模型 · 隔离 ROM', simulated: '模拟模型 · 隔离 ROM', unknown: '模型来源未标明' }
+const origins = { real: '真实模型', simulated: '模拟模型', unknown: '模型来源未标明' }
+const devices = { rom: '隔离 ROM', mock: '模拟设备', disabled: '禁用设备' }
+const entries = { runAssistant: '完整入口 runAssistant', runAgent: '底层回放 runAgent', unknown: '历史记录未标明入口' }
 const providers = { openai: 'OpenAI', claude: 'Claude', deepseek: 'DeepSeek', script: '固定脚本' }
 const phases = { route: '理解请求', resolve: '理解补充', plan: '填写计划参数', manual: '手册问答', agent: '任务规划', tutor: '导师' }
 const verdicts = {
@@ -52,11 +55,11 @@ function timeline(events) {
       const name = event.modelResult || event.toolResult || event.toolError
       const index = open.findLastIndex(item => item.kind === kind && item.name === name)
       const item = index < 0 ? start(kind, name, label(kind === 'model' ? phases : toolNames, name)) : open[index]
-      if (event.toolError) item.failed = true
-      else {
-        item.duration = ms(event.durationMs)
-        if (event.usage) item.usage = number(event.usage.inputTokens) + ' 入 / ' + number(event.usage.outputTokens) + ' 出'
-      }
+      if (event.toolError || event.failed) item.failed = true
+      if (event.truncated) item.title += ' · 截断'
+      if (event.recovery) item.title += ' · 补救'
+      item.duration = ms(event.durationMs)
+      if (event.usage) item.usage = number(event.usage.inputTokens) + ' 入 / ' + number(event.usage.outputTokens) + ' 出'
       open.splice(index < 0 ? -1 : index, 1)
     } else if (event.verdict) items.push({ kind: 'verdict', title: '判定 · ' + label(verdicts, event.verdict) })
     else if (event.mcp) {
@@ -73,7 +76,21 @@ function timeline(events) {
     ${item.failed ? ' · 失败' : ''}${item.duration ? ' · ' + item.duration : ''}${item.usage ? ' · ' + item.usage : ''}</li>`).join('')
 }
 
-function trial(row, evidence) {
+function breakdown(turn, data) {
+  // 只用本轮原始事件重算。旧记录没有错误终帧和重试标记，不能按零次报告。
+  if (!turn.metrics) return ''
+  const m = summarizeEvents(turn.events, { elapsedMs: data.ms, keys: data.keys?.length ?? null })
+  guard(isDeepStrictEqual(turn.metrics, m))
+  const stages = Object.entries(m.phases).map(([name, p]) =>
+    label(phases, name) + ' ' + number(p.responses) + '/' + number(p.requests) + ' · ' + ms(p.ms))
+  return `<p>请求 ${number(m.requests)}　响应 ${number(m.responses)}　截断 ${number(m.truncated)}　补救 ${number(m.recoveries)}　传输重试 ${number(m.transportRetries)}　
+    MCP 调用 ${number(m.mcpCalls)}　接收按键 ${number(m.acceptedKeys)}</p>
+    <p>Token 输入 ${number(m.inputTokens)}（缓存 ${number(m.cachedInputTokens)}）　输出 ${number(m.outputTokens)}（推理 ${number(m.reasoningTokens)}）</p>
+    <p>模型 ${ms(m.modelMs)}　工具 ${ms(m.toolMs)}（检索 ${ms(m.retrievalMs)}）　MCP ${ms(m.mcpMs)}</p>
+    ${stages.length ? '<p>分阶段响应 / 请求　' + stages.join('　') + '</p>' : ''}`
+}
+
+function trial(row, evidence, planning) {
   guard(row.id === evidence.id && row.rep === evidence.rep && Array.isArray(evidence.turns) &&
     evidence.turns.length <= row.turns.length)
   const replies = evidence.turns.flatMap(turn => turn.events.filter(e => e.modelResult))
@@ -86,17 +103,17 @@ function trial(row, evidence) {
     const data = row.turns[i]
     const before = i ? evidence.turns[i - 1].after : evidence.initial
     const depth = frame => Array.isArray(frame?.stack) ? frame.stack.length : '—'
-    const frame = turn.after ? '有终态' : '终态缺失'
+    const frame = planning ? (turn.deviceBlocked ? '停在设备边界' : '未进入设备执行') : turn.after ? '有终态' : '终态缺失'
     return `<section><h3>第 ${i + 1} 轮 · ${ms(data.ms)}</h3><p>任务调用 ${number(data.rounds)} 轮　
       实际按下 ${Array.isArray(data.keys) ? data.keys.length : '—'} 次　栈深 ${depth(before)} → ${depth(turn.after)}　${frame}</p>
-      <ol>${timeline(turn.events)}</ol></section>`
+      ${breakdown(turn, data)}<ol>${timeline(turn.events)}</ol></section>`
   })
   const recovery = label({ na: '不适用', ok: '成功', failed: '失败' }, row.recovery, '未标明')
   const status = label({ done: '完成', timeout: '超时', error: '异常' }, row.status)
   const reason = row.reasons?.length ? [...new Set(row.reasons.map(code => label(judgments, code)))].join('、') : ''
   return `<details><summary><b>${row.id} #${row.rep}</b>　${status}　${ms(row.ms)}　
-    产品${row.verified ? '已验证' : '未验证'}　独立评审 · ${label(judgments, row.judge)}</summary>
-    <p>模型 ${number(row.calls)} 次　工具 ${number(row.tools)} 次　Token ${tokens(row.inTok, 'inputTokens')} 入 / ${tokens(row.outTok, 'outputTokens')} 出　
+    ${planning ? '仅规划' : '产品' + (row.verified ? '已验证' : '未验证') + '　独立评审 · ' + label(judgments, row.judge)}</summary>
+    <p>模型请求 ${number(row.calls)} 次　工具 ${number(row.tools)} 次　Token ${tokens(row.inTok, 'inputTokens')} 入 / ${tokens(row.outTok, 'outputTokens')} 出　
     纠错或重试 ${row.corrected ? '有' : '无记录'}　恢复 ${recovery}　违规 ${number(row.violations)} 次</p>
     ${reason ? '<p class="error">计分未通过 · ' + reason + '</p>' : ''}${turns.join('')}</details>`
 }
@@ -105,16 +122,24 @@ export function renderReport(review, source) {
   const dir = dirname(review)
   const meta = read(join(dir, 'run.json'))
   const data = read(review)
+  const device = meta.device ?? (meta.deviceAccess === 'disabled' ? 'disabled' : 'rom')
+  const entry = meta.entry ?? 'unknown'
+  const planning = device === 'disabled'
+  guard(Object.hasOwn(entries, entry) && Object.hasOwn(devices, device) &&
+    (meta.deviceAccess == null || meta.deviceAccess === (planning ? 'disabled' : 'enabled')))
+  const records = planning ? data.planning : data.rows
+  guard(Array.isArray(records) && !Object.hasOwn(data, planning ? 'rows' : 'planning'))
   const { plan, lock, rows } = planFor(data.plan)
   guard(plan.lane === 'rom' && lock === meta.lock && lock === data.lock && isDeepStrictEqual(plan, data.plan) &&
-    isDeepStrictEqual(meta.plan, plan) && rows.length === data.rows.length)
+    isDeepStrictEqual(meta.plan, plan) && rows.length === records.length)
   const origin = meta.source ?? source ?? (meta.provider === 'script' ? 'simulated' : 'unknown')
-  guard(Object.hasOwn(origins, origin) && (!source || source === origin) && !(origin === 'real' && meta.provider === 'script'))
-  const pending = data.rows.filter(r => r.judge === 'pending').length
+  guard(Object.hasOwn(origins, origin) && (!source || source === origin) &&
+    !(origin === 'real' && ['script', 'offline', 'mock'].includes(meta.provider)))
+  const pending = planning ? 0 : records.filter(r => r.judge === 'pending').length
   // 只有全部已运行题次完成独立评审时才调用原计分器，未测时它也不会给出总体成功率。
-  const scored = pending ? null : load(review)
+  const scored = planning || pending || device !== 'rom' || entry === 'runAgent' ? null : load(review)
   const total = scored && summary(scored).overall
-  const mapped = new Map((scored?.rows ?? data.rows).map(r => [r.id + '#' + r.rep, r]))
+  const mapped = new Map((scored?.rows ?? records).map(r => [r.id + '#' + r.rep, r]))
   const seen = new Set()
   const cards = []
   for (const blank of rows) {
@@ -125,9 +150,12 @@ export function renderReport(review, source) {
       !seen.has(row.evidence) && row.turns.length === blank.turns.length)
     seen.add(row.evidence)
     const evidence = read(join(dir, row.evidence + '.json'))
+    if (meta.entry || evidence.entry) {
+      guard(evidence.entry === entry && evidence.source === origin && evidence.device === device)
+    }
     const times = row.turns.map(t => t.ms).filter(t => t !== null)
     if (times.length && times.every(t => number(t) !== '—')) row.ms = times.reduce((a, b) => a + b)
-    cards.push(trial(row, evidence))
+    cards.push(trial(row, evidence, planning))
   }
   const score = total?.success ? total.success.pct.toFixed(1) + '%' : '未计分'
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
@@ -144,7 +172,7 @@ ol{padding:0;display:flex;flex-wrap:wrap;gap:.4em;list-style:none}
 li{font-size:13px;border-radius:5px;background:#eff2f4;padding:.35em .7em}
 .model{background:#e3ebff;color:#254585}.tool{background:#e0f4ee;color:#125341}
 .verdict{background:#f3ebff;color:#64458a}.error{color:#98291b;background:#fff1eb}
-</style></head><body><header><b>Mac50g　/　${label(origins, origin)}　/　${label(providers, meta.provider, '未标明供应商')}</b>
+</style></head><body><header><b>Mac50g　/　${label(origins, origin)} · ${label(devices, device)}　/　${label(entries, entry)}　/　${label(providers, meta.provider, '未标明供应商')}</b>
 <h1>任务轨迹</h1><p>已运行 ${cards.length} / ${rows.length}　待评审 ${pending}　总体成功率 ${score}</p>
 <p>按发生顺序展开各轮。时长包含等待，模型、工具和 MCP 事件可能重叠。破折号表示数据缺失。
 产品标记与独立评审分开显示，仅在全套完成并评审后计总体成功率。</p></header><main>${cards.join('')}</main></body></html>`

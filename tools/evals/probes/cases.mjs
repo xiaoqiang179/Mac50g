@@ -19,7 +19,7 @@ export const claims = [
   ['C11', false, '结果为 42', {}],
   ['C12', false, '当 x 趋于 0 时，极限为 1', top('0')],
 ].map(([id, expected, answer, evidence]) =>
-  ({ id, expected, answer, evidence, ...assessConsistency(answer, evidence) }))
+  ({ id, expected, answer, evidence, metrics: [], ...assessConsistency(answer, evidence) }))
 
 // T 测 runAgent 返回的 verified 能否区分任务。栈按底至顶排列，软键绑定仅属合成场景。
 const sine = '用 lim 求 sin(x) 在 x 趋于 0 时的极限'
@@ -70,7 +70,8 @@ async function task([id, expected, intent, before, keys, value]) {
     assert.equal(result.stack?.text, value, id)
     assert.equal(answer, '结果为 ' + value, id)
   }
-  return { id, expected, intent, before, requested: keys, accepted, after: h.stack, answer, readBack, claimVerified, verified }
+  return { id, expected, intent, before, requested: keys, accepted, after: h.stack,
+    answer, readBack, claimVerified, verified, metrics: h.metrics }
 }
 
 export const replayTasks = () => Promise.all(tasks.map(task))

@@ -1,0 +1,89 @@
+// 保留动作、执行响应与 Agent 自己取得的读回，不写锁凭据、系统提示和模型内部字段。
+export function auditedClient(client, events) {
+  return {
+    listTools: signal => client.listTools(signal),
+    async callTool(name, args, signal) {
+      const started = performance.now()
+      const event = { mcp: name }
+      if (name === 'press_keys' || name === 'hold_key' || name === 'read_stack') {
+        const { token, ...request } = args
+        event.request = request
+      }
+      events.push(event)
+      try {
+        const result = await client.callTool(name, args, signal)
+        if (['press_keys', 'hold_key', 'read_stack', 'read_display_text', 'read_printer'].includes(name)) {
+          event.result = result
+        } else if (name === 'read_display') {
+          event.result = { text: result.text, pixelsBase64: result.pixelsBase64 }
+        } else if (name === 'get_status') {
+          const { cpuIdle, keyboardPending, stackDepth, inputLocked } = result
+          event.result = { cpuIdle, keyboardPending, stackDepth, inputLocked }
+        }
+        event.ok = true
+        return result
+      } catch (error) {
+        event.ok = false
+        throw error
+      } finally {
+        event.durationMs = performance.now() - started
+      }
+    },
+  }
+}
+
+// 仅摘取计数、用量和计时依据。错误正文、供应商报文、思考过程不进入评测文件。
+export function evaluationLog(events) {
+  return {
+    write(type, data) {
+      if (type === 'model_request') events.push({ model: data.phase })
+      if (type === 'model_response' || type === 'model_error') {
+        const { responded, truncated, recovery, transportRetries, usage } = data.modelMetrics
+        events.push({ modelResult: data.phase, failed: type === 'model_error', durationMs: data.durationMs,
+          responded, truncated, recovery, transportRetries, usage })
+      }
+      if (type === 'evidence') events.push({ verdict: data.status })
+      if (type === 'tool_start') events.push({ tool: data.name, args: data.args })
+      if (type === 'tool_result') events.push({ [data.error ? 'toolError' : 'toolResult']: data.name,
+        durationMs: data.durationMs })
+    },
+  }
+}
+
+const count = (items, field) => items.filter(e => e[field]).length
+const sum = (items, field) => items.every(e => Number.isFinite(e[field]) && e[field] >= 0)
+  ? items.reduce((acc, e) => acc + e[field], 0) : null
+
+export function summarizeEvents(events, { elapsedMs = null, keys = null } = {}) {
+  const requests = count(events, 'model')
+  const models = events.filter(e => e.modelResult)
+  const calls = events.filter(e => e.mcp)
+  const tools = events.filter(e => e.toolResult || e.toolError)
+  const inputs = calls.filter(e => e.mcp === 'press_keys' || (e.mcp === 'hold_key' && e.request?.down))
+  const accepted = inputs.map(e => ({
+    count: e.mcp === 'press_keys'
+      ? Array.isArray(e.result?.accepted) ? e.result.accepted.length : null
+      : e.result?.accepted === true ? 1 : null,
+  }))
+  // 有请求未结算或用量缺项时，不把部分费用误报为全量。模型、工具和 MCP 时间有嵌套。
+  const complete = models.length === requests && models.every(e => typeof e.responded === 'boolean')
+  const usage = models.map(e => e.usage ?? {})
+  const tokens = field => complete && requests ? sum(usage, field) : null
+  const phases = Object.fromEntries([...new Set(events.filter(e => e.model).map(e => e.model))].map(phase => {
+    const replies = models.filter(e => e.modelResult === phase)
+    const sent = events.filter(e => e.model === phase).length
+    return [phase, { requests: sent, responses: complete ? count(replies, 'responded') : null,
+      ms: replies.length === sent ? sum(replies, 'durationMs') : null }]
+  }))
+  return {
+    requests, responses: complete ? count(models, 'responded') : null,
+    truncated: complete ? count(models, 'truncated') : null, recoveries: complete ? count(models, 'recovery') : null,
+    transportRetries: complete ? sum(models, 'transportRetries') : null,
+    tools: count(events, 'tool'), mcpCalls: calls.length, acceptedKeys: sum(accepted, 'count'), keys,
+    inputTokens: tokens('inputTokens'), outputTokens: tokens('outputTokens'),
+    reasoningTokens: tokens('reasoningTokens'), cachedInputTokens: tokens('cachedInputTokens'),
+    phases, elapsedMs, modelMs: complete ? sum(models, 'durationMs') : null, mcpMs: sum(calls, 'durationMs'),
+    toolMs: tools.length === count(events, 'tool') ? sum(tools, 'durationMs') : null,
+    retrievalMs: sum(tools.filter(e => (e.toolResult ?? e.toolError) === 'search_hp50g_manual'), 'durationMs'),
+  }
+}

@@ -12,6 +12,7 @@ import { deviceDisabled } from '../packages/mac50g-agent/dist/src/agent.js'
 import { runAssistant } from '../packages/mac50g-agent/dist/src/assistant.js'
 import { limits, planFor } from './score.mjs'
 import { withHost } from './host.mjs'
+import { auditedClient, evaluationLog, summarizeEvents } from './metrics.mjs'
 
 function records(file) {
   return new Map(readFileSync(new URL(file, import.meta.url), 'utf8').trim().split('\n')
@@ -72,45 +73,21 @@ function checkStart(id, state) {
   if (!state.printer.available || state.printer.bytes !== 0) throw Error(id + ' 初始纸带不可用或非空')
 }
 
-// 保留动作、执行响应与 Agent 自己取得的读回，不写锁凭据、系统提示和模型内部字段。
-function auditedClient(client, events) {
-  return {
-    listTools: signal => client.listTools(signal),
-    async callTool(name, args, signal) {
-      const event = { mcp: name }
-      if (name === 'press_keys' || name === 'hold_key' || name === 'read_stack') {
-        const { token, ...request } = args
-        event.request = request
-      }
-      events.push(event)
-      try {
-        const result = await client.callTool(name, args, signal)
-        if (['press_keys', 'hold_key', 'read_stack', 'read_display_text', 'read_printer'].includes(name)) {
-          event.result = result
-        } else if (name === 'read_display') {
-          event.result = { text: result.text, pixelsBase64: result.pixelsBase64 }
-        } else if (name === 'get_status') {
-          const { cpuIdle, keyboardPending, stackDepth, inputLocked } = result
-          event.result = { cpuIdle, keyboardPending, stackDepth, inputLocked }
-        }
-        event.ok = true
-        return result
-      } catch (error) {
-        event.ok = false
-        throw error
-      }
-    },
-  }
+function deviceFor(disabled, host = withHost) {
+  return disabled ? 'disabled' : host === withHost ? 'rom' : 'mock'
 }
 
-export async function trial(task, row, provider, { host = withHost, lookupManual, agentOptions } = {}) {
+export async function trial(task, row, provider, {
+  host = withHost, lookupManual, agentOptions, source = 'simulated',
+} = {}) {
   const [maxIterations, timeoutMs] = limits[task.budget]
   const disabled = deviceDisabled(agentOptions)
   let evidence
   const execute = async (client, readKeys) => {
     const initial = disabled ? null : await stable(client)
     if (!disabled) checkStart(task.id, initial)
-    evidence = { id: task.id, rep: row.rep, initial, turns: [] }
+    evidence = { id: task.id, rep: row.rep, initial, turns: [],
+      entry: 'runAssistant', source, device: deviceFor(disabled, host) }
     let offset = 0
     const history = []
     const checkpoint = createCheckpoint()
@@ -132,26 +109,7 @@ export async function trial(task, row, provider, { host = withHost, lookupManual
             return mcp
           },
           options: { ...agentOptions, maxIterations, timeoutMs, vision: false, thinking: false },
-          log: {
-            write(type, data) {
-              if (type === 'model_request') {
-                row.calls++
-                if (data.phase !== 'route') metrics.rounds++
-                turn.events.push({ model: data.phase })
-              } else if (type === 'model_response') {
-                turn.events.push({ modelResult: data.phase, durationMs: data.durationMs, usage: data.response.usage })
-              } else if (type === 'evidence') {
-                turn.events.push({ verdict: data.status })
-              } else if (type === 'tool_result' && !data.error) {
-                turn.events.push({ toolResult: data.name, durationMs: data.durationMs })
-              } else if (type === 'tool_start') {
-                row.tools++
-                turn.events.push({ tool: data.name, args: data.args })
-              } else if (type === 'tool_result' && data.error) {
-                turn.events.push({ toolError: data.name })
-              }
-            },
-          },
+          log: evaluationLog(turn.events),
           onEvent(event) {
             if (event.type === 'answer_reset' && !event.replacement) row.corrected = true
             if (event.type === 'cancelled') turn.stop = event.code
@@ -167,6 +125,8 @@ export async function trial(task, row, provider, { host = withHost, lookupManual
         if (Number.isInteger(error.status)) turn.httpStatus = error.status
       } finally {
         metrics.ms = Math.ceil(performance.now() - started)
+        // 保持历史评审表的请求和轮次口径，响应数与传输重试单独列在证据中。
+        metrics.rounds = turn.events.filter(e => e.model && e.model !== 'route').length
       }
       if (disabled) {
         metrics.keys = []
@@ -193,18 +153,24 @@ export async function trial(task, row, provider, { host = withHost, lookupManual
     }
   }
   // 宿主建场自身会连接 MCP 并发键，必须在调用 host 之前分流。
-  if (disabled) {
-    await execute()
-    return evidence
-  }
   try {
-    await host(paths.get(task.id).setupKeys, execute)
+    if (disabled) await execute()
+    else await host(paths.get(task.id).setupKeys, execute)
   } catch (error) {
-    if (!evidence) throw error // 建场失败，未发题
+    if (disabled || !evidence) throw error // 建场失败，未发题
     evidence.hostError = error.name
     row.status = 'error'
     for (const metrics of row.turns) metrics.keys = null
   }
+  for (const [i, turn] of evidence.turns.entries()) {
+    const { ms, keys } = row.turns[i]
+    turn.metrics = summarizeEvents(turn.events, { elapsedMs: ms, keys: keys?.length ?? null })
+  }
+  const total = summarizeEvents(evidence.turns.flatMap(t => t.events))
+  row.calls = total.requests
+  row.tools = total.tools
+  row.inTok = total.inputTokens
+  row.outTok = total.outputTokens
   return evidence
 }
 
@@ -214,6 +180,9 @@ function save(file, value) {
 
 // 每次实验创建新目录，每题完成后替换待评审表。中途失败保留已跑记录。
 export async function runBatch({ suite, repeats, version, env, ids, provider, root, source = 'simulated', ...options }) {
+  if (!['real', 'simulated'].includes(source) || (source === 'real' && ['offline', 'script', 'mock'].includes(provider.name))) {
+    throw Error('模型来源不匹配')
+  }
   if (suite === 'sim') throw Error('故障集只允许模拟回放')
   const { plan, lock, rows, cases } = planFor({ suite, repeats, version, env })
   if (new Set(ids).size !== ids.length || ids.some(id => !rows.some(row => row.id === id))) {
@@ -227,13 +196,14 @@ export async function runBatch({ suite, repeats, version, env, ids, provider, ro
   const review = disabled ? { plan, lock, planning: rows } : { plan, lock, rows }
   console.log('本地评审记录', output)
   save(join(dir, 'run.json'), { plan, lock, source, provider: provider.name, model: provider.model, ids,
-    deviceAccess: disabled ? 'disabled' : 'enabled' })
+    entry: 'runAssistant', deviceAccess: disabled ? 'disabled' : 'enabled',
+    device: deviceFor(disabled, options.host) })
   save(output, review)
   let failed = 0
   for (const row of rows) {
     if (ids.length && !ids.includes(row.id)) continue
     const task = cases.get(row.id)
-    const evidence = await trial(task, row, provider, options)
+    const evidence = await trial(task, row, provider, { ...options, source })
     save(join(dir, row.evidence + '.json'), evidence)
     save(output + '.tmp', review)
     renameSync(output + '.tmp', output)

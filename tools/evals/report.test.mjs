@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { renderReport, writeReport } from './report.mjs'
 import { planFor } from './score.mjs'
+import { summarizeEvents } from './metrics.mjs'
 
 const secret = 'SENSITIVE-TEST-ONLY</summary><script>fetch("leak")</script>'
 
@@ -76,5 +77,26 @@ test('证据只能来自同目录的常规文件，题次和计划必须一致',
   assert.throws(() => renderReport(review))
   row.id = 'not-in-the-plan'
   save()
+  assert.throws(() => renderReport(review))
+})
+
+test('报告拒绝混淆底层回放和完整入口，校验统计并隐藏事件自由文本', t => {
+  const { review, file, evidence } = fixture(t)
+  const run = join(review, '..', 'run.json')
+  const meta = JSON.parse(readFileSync(run, 'utf8'))
+  Object.assign(meta, { entry: 'runAgent', device: 'mock' })
+  writeFileSync(run, JSON.stringify(meta))
+  Object.assign(evidence, { entry: 'runAssistant', source: 'simulated', device: 'mock' })
+  const turn = evidence.turns[0]
+  turn.metrics = summarizeEvents(turn.events, { elapsedMs: 125, keys: 4 })
+  writeFileSync(file, JSON.stringify(evidence))
+  assert.throws(() => renderReport(review))
+  evidence.entry = meta.entry
+  writeFileSync(file, JSON.stringify(evidence))
+  const html = renderReport(review)
+  assert.match(html, /底层回放 runAgent/)
+  assert.doesNotMatch(html, /SENSITIVE|<script|fetch\(/)
+  turn.metrics.responses = 12
+  writeFileSync(file, JSON.stringify(evidence))
   assert.throws(() => renderReport(review))
 })
