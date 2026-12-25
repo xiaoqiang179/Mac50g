@@ -7,6 +7,7 @@ interface LockResult {
   locked?: unknown;
   ok?: unknown;
   ttlMs?: unknown;
+  inputStopped?: unknown;
 }
 
 interface Lease {
@@ -35,7 +36,7 @@ export class CalculatorSession {
   private lease?: Lease;
   private releasing?: Promise<SessionRelease>;
 
-  constructor(private readonly mcp: MCPToolHandle) {}
+  constructor(private readonly mcp: MCPToolHandle, private readonly options: { stopInputOnRelease?: boolean } = {}) {}
 
   get acquired(): boolean {
     return !!this.lease && !this.lease.closing.signal.aborted && performance.now() < this.lease.until;
@@ -125,8 +126,11 @@ export class CalculatorSession {
     // 清理使用独立期限。cancel 卡住或被拒绝也必须尝试解锁，解锁失败最后由宿主 TTL 兜底。
     const bound = bindTimeoutSignal(undefined, timeoutMs);
     try {
-      const result = await abortable(this.mcp.callTool(name, { token }, bound.signal), bound.signal) as LockResult;
-      return result?.ok === true && (name === "cancel" || result.locked === false);
+      // 序列退出时同时禁止该令牌再写，避免在 cancel 和 unlock 之间收到更早发出的按键。
+      const stopInput = name === "cancel" && this.options.stopInputOnRelease;
+      const args = stopInput ? { token, stopInput } : { token };
+      const result = await abortable(this.mcp.callTool(name, args, bound.signal), bound.signal) as LockResult;
+      return result?.ok === true && (name === "cancel" ? !stopInput || result.inputStopped === true : result.locked === false);
     } catch {
       return false;
     } finally {

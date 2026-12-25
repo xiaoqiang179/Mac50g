@@ -36,7 +36,8 @@ function remainingFits(plan: PreparedSequence, confirmed: number, used: number, 
 
 interface SequenceEvidence {
   record(after: SequenceObservation): SequenceReply | undefined;
-  stop(code: string, message: string, inputSent: boolean | null, after?: SequenceObservation): SequenceReply;
+  stop(code: string, message: string, inputSent: boolean | null, after?: SequenceObservation,
+    uncertain?: boolean): SequenceReply;
 }
 
 export function startEvidence(plan: PreparedSequence, initial: SequenceObservation): SequenceEvidence | SequenceReply {

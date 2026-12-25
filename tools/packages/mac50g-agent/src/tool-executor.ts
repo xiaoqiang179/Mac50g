@@ -10,8 +10,14 @@ import { enterNumber, numberInput } from './number-entry.js';
 import type { MCPToolInfo, ToolCall } from './providers/provider.js';
 import { enterRPN } from './rpn-entry.js';
 import { enrichStackResult } from './stack-formula.js';
+import { sequenceTool } from './sequence/input.js';
+import type { SequenceAuthorization } from './sequence/execute.js';
 
 interface ToolContext {
+  // 仅由持有现场和本轮许可的控制器开启。不能把旧的写工具一同交给模型。
+  sequence?: SequenceAuthorization;
+  timeoutMs?: number;
+  readTimeoutMs?: number;
   binding?: ObjectBinding;
   mcp: MCPToolHandle;
   intent?: string;
@@ -35,11 +41,24 @@ const holdInput = z.strictObject({ key, down: z.boolean() });
 // 每次任务独享一张表。注册时同时生成模型参数说明与执行前校验，不按模型传来的名字兜底转发。
 export function createToolExecutor(hostTools: MCPToolInfo[], context: ToolContext) {
   const { signal, settleMs, keys, lookupManual } = context;
+  const available = new Set(hostTools.map(tool => tool.name));
+  if ('sequence' in context) {
+    const sequence = context.sequence;
+    const supported = !!sequence && ['get_status', 'lock_input', 'unlock_input', 'cancel', 'read_stack_snapshot', 'press_keys']
+      .every(name => available.has(name));
+    // 宿主缺少基础能力时也不能回落到裸按键。无效输入返回序列协议的 rejected，保留具体位置。
+    return {
+      tools: supported ? [sequenceTool] : [],
+      async execute(call: ToolCall) {
+        if (!supported || call.name !== sequenceTool.name) throw Error('本轮未开放该工具');
+        return sequence.execute(call.arguments, context);
+      },
+    };
+  }
   const tools: MCPToolInfo[] = [];
   const handlers = new Map<string, (args: unknown) => Promise<unknown>>();
   const held = new Set<string>();
   const mcp = guardInput(context.mcp, keys, held, context.intent, context.binding);
-  const available = new Set(hostTools.map(tool => tool.name));
   const autoRead = ['press_keys', 'get_status', 'read_display_text'].every(name => available.has(name));
 
   function register<T extends z.ZodObject>(
