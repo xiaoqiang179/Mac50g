@@ -27,6 +27,7 @@ async function setup() {
       reviews.push(structuredClone(proposal));
       proposal.steps.length = 0;
       proposal.task.permit.maxKeys = 0;
+      if (proposal.task.permit.inputs[0]) proposal.task.permit.inputs[0].value = '99';
       return true;
     } },
     provider: { name: 'deepseek', model: 'deepseek-v4-flash', async listModels() { return []; },
@@ -56,18 +57,38 @@ test('开放模型未经脚本注入独立提案，确认副本不可更改正�
   assert.equal((await s.run('/resume', [])).status, 'rejected');
 });
 
-test('开放题先判断关系，只有补充能使用同一对话原文，拒绝客户端伪造来源', async () => {
+test('模型提议与题面不同的值也必须展示真实操作，拒绝后不能执行或复用', async () => {
+  const s = await setup();
+  const wrong = call('execute_sequence', { steps: [{ push: '1' }] });
+  const answer = await s.run('录入 1.75', [wrong], {
+    sequenceReview: { async confirm(proposal) {
+      s.reviews.push(proposal);
+      assert.equal(s.f.count(), 0);
+      return false;
+    } },
+  });
+  assert.equal(answer.status, 'rejected');
+  assert.deepEqual(s.reviews.map(p => [p.intent, p.operations, p.goals]), [['录入 1.75', ['PUSH 1'], ['1']]]);
+  assert.equal((await s.run('/resume', [])).status, 'rejected');
+  assert.equal(s.f.count(), 0);
+});
+
+test('开放题只合并明确补充，新题的审批原话不含旧任务或客户端伪造的历史', async () => {
   for (const action of ['continue', 'new']) {
     const s = await setup();
     assert.equal((await s.run('输入 2', [clarify])).status, 'awaiting_confirmation');
     assert.equal(s.f.log.length, 0);
-    const answer = await s.run('与原值相加', [call('resolve_turn', { action }), submit,
-      action === 'continue' ? finish : clarify], { history: [{ role: 'user', content: '请录入 2' }] });
+    const answer = await s.run('与原值相加', [call('resolve_turn', { action }), submit, finish], {
+      history: [{ role: 'user', content: '请录入 99' }],
+      sequenceReview: { async confirm(proposal) {
+        s.reviews.push(proposal);
+        return action === 'continue';
+      } },
+    });
     assert.ok(s.requests[1].includes('如何处理输入'));
     assert.equal(s.f.count(), action === 'continue' ? 3 : 0);
     assert.equal(answer.verified, action === 'continue');
-    if (action === 'continue') assert.equal(s.reviews[0].intent, '输入 2\n与原值相加');
-    else assert.equal(s.reviews.length, 0);
+    assert.deepEqual(s.reviews.map(p => p.intent), [action === 'continue' ? '输入 2\n与原值相加' : '与原值相加']);
   }
 });
 
@@ -153,16 +174,18 @@ test('审阅模型只收到当前宿主可预检的命令和栈效果，不靠�
   }
 });
 
-test('未判断补充关系就反问时不把新数字写入待办，第三轮不能借它授权', async () => {
+test('未判断补充关系的数字不写入待办，第三轮提案仍需独立确认', async () => {
   const s = await setup();
   await s.run('先输入一个数', [clarify]);
   const again = await s.run('另外，2 呢？', [call('ask_user', { question: '这个数用于先前的输入吗？' })]);
   assert.equal(again.status, 'awaiting_confirmation');
   assert.equal(s.f.log.length, 0);
-  const third = await s.run('加到自身', [call('resolve_turn', { action: 'continue' }), submit, clarify]);
-  assert.equal(third.status, 'awaiting_confirmation');
-  assert.equal(s.checkpoint.sequenceQuestion()?.original, '先输入一个数\n加到自身');
-  assert.deepEqual(s.reviews, []);
+  const third = await s.run('加到自身', [call('resolve_turn', { action: 'continue' }), submit], {
+    sequenceReview: { async confirm(proposal) { s.reviews.push(proposal); return false; } },
+  });
+  assert.equal(third.status, 'rejected');
+  assert.deepEqual(s.reviews.map(p => p.intent), ['先输入一个数\n加到自身']);
+  assert.deepEqual(s.reviews[0].task.permit.inputs, [{ value: '2' }]);
   assert.deepEqual(s.f.press(), []);
 });
 

@@ -12,7 +12,7 @@ import { integer, observe, sample } from './sequence-sample.js';
 function prepare(before: SequenceObservation, steps: unknown[], extra: Partial<SequenceAuthority> = {}) {
   const header = "RAD XYZ DEC R= 'X'";
   const prepared = preflightSequence({ steps }, {
-    intent: '输入 2 计算', inputs: [{ value: '2', source: { kind: 'user', start: 3, text: '2' } }],
+    intent: '输入 2 计算', inputs: [{ value: '2' }],
     maxKeys: 256, maxDepth: 300, maxElements: 1024, ...extra,
   }, { model: 'HP50g', rom: '2.15', header, ready: true, stack: before.stack!, identities: before.identities });
   assert.ok('steps' in prepared, JSON.stringify(prepared));
@@ -204,7 +204,7 @@ test('超过浮点安全精度的整数逐位核对，实数等价写法保留�
     ["'X/(2*3)'", "'X/2*3'", 'algebraic', false],
   ] as const) {
     const e = await setup([{ push: value }], {
-      intent: '输入 ' + value, inputs: [{ value, source: { kind: 'user', text: value, start: 3 } }],
+      intent: '输入 ' + value, inputs: [{ value }],
     });
     const data = await stack(2, 7);
     data.stack!.levels[0] = { level: 1, type: kind, value: actual };

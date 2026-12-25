@@ -12,7 +12,6 @@ const cmd = (cmd: string) => ({ cmd });
 const ledgerFor = (f: Fixture) => createSequenceLedger(f.initial, () => f.state);
 const run = (f: Fixture, ledger: SequenceLedger, ...steps: unknown[]) =>
   f.run(steps, { sequence: ledger.authorization() });
-const user = (value: string) => ({ value, source: { kind: 'user' as const, start: 0, text: value } });
 
 // 模拟快照也必须通过生产解码器，避免测试靠替换读回文本绕开对象身份。
 const nibbles = (n: number) => Buffer.from(Array.from({ length: 5 }, (_, i) => (n >> (4 * i)) & 15));
@@ -25,7 +24,7 @@ const read = (f: Fixture, ...items: string[]) => ({ ...f.raw(), ...sample([...it
 test('Q12 三步后只提交剩余 SWAP、RANK，错误位置按本段报告，依赖保留原矩阵身份', async () => {
   const f = await fixture();
   const value = '[[1 2 3][2 4 6][1 1 1]]';
-  f.state.permit = { ...f.state.permit, intent: value + ' 的行列式与秩', maxKeys: 256, inputs: [user(value)] };
+  f.state.permit = { ...f.state.permit, intent: value + ' 的行列式与秩', maxKeys: 256, inputs: [{ value }] };
   const m = matrix([1, 2, 3], [2, 4, 6], [1, 1, 1]);
   const zero = nibbles(0x273ab).toString('base64');
   f.frames.splice(1, 3, read(f, m), read(f, m, m), read(f, zero, m), read(f, m, zero), read(f, integer(2), zero));
@@ -62,7 +61,7 @@ test('跨段只消费一次原始输入、随机和打印许可，后续只报�
   const value = '{2 2}';
   f.state.permit = {
     ...f.state.permit, intent: value + ' 生成随机矩阵并计算行列式，打印结果', maxKeys: 256,
-    inputs: [user(value)], generations: ['RANM'],
+    inputs: [{ value }], generations: ['RANM'],
     prints: [{ kind: 'object', target: { cmd: 'DET', args: [{ cmd: 'RANM', generation: 1, args: [{ input: 1 }] }] } }],
   };
   const size = container(RPL_PROLOG.DOLIST, integer(2), integer(2));

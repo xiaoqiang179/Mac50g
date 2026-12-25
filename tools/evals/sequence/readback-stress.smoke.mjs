@@ -109,7 +109,7 @@ test('隔离 ROM 在 24 步上限逐层保留矩阵，预见轨迹超额时停�
           ...Array.from({ length: MAX_SEQUENCE_STEPS - 2 }, () => ({ cmd: 'DUP' }))]
         const plan = preflightSequence({ steps }, {
           intent: '生成一个 ' + text + ' 随机矩阵，然后复制 22 次。',
-          inputs: [{ value, source: { kind: 'user', start: 5, text } }],
+          inputs: [{ value }],
           generations: ['RANM'], maxDepth: 32, maxKeys: 256, maxElements: 256,
         }, { ...scene, identities: anchor.identities })
         assert.ok('steps' in plan)

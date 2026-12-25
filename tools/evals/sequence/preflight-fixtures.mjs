@@ -13,7 +13,7 @@ const det = op('DET', matrix)
 const square = op('SQ', input)
 const cube = op('*', input, square)
 const print = target => ({ kind: 'object', target })
-const size = d => ['{' + d + ' ' + d + '}', d + '×' + d]
+const size = d => '{' + d + ' ' + d + '}'
 
 // 前两列分别是已核实的原题输入和模型可提出的一组操作。数字索引只在测试内引用输入。
 const examples = [
@@ -23,8 +23,8 @@ const examples = [
   [['0.7', '2.5'], [1, 'SIN', 2, 'LN', '+']],
   [['{2 5 8 11}', '{3 7 13 17}'], [1, 2, 'ADD']],
   [['[2 3 5]', '[7 11 13]'], [1, 2, 'DOT']],
-  [[['(3,4)', '(3+4i)'], ['(2,-5)', '(2−5i)']], [1, 2, '*']],
-  [[["'X^3+2*X'", 'X³+2X'], ["'X'", 'X']], [1, 2, 'DERIV']],
+  [['(3,4)', '(2,-5)'], [1, 2, '*']],
+  [["'X^3+2*X'", "'X'"], [1, 2, 'DERIV']],
   [['[[2 3][5 7]]'], [1, 'DET']],
   [['[[2 4 6][1 3 5]]'], [1, 'DUP', 'TRAN']],
   [['[[1 2][3 4]]', '[[2 1][1 3]]'], [1, 2, '*']],
@@ -37,10 +37,7 @@ const examples = [
 export function fixture(index) {
   const { query: intent, randomSize } = cases[index]
   const [literals, proposal, prints = []] = examples[index]
-  const inputs = literals.map(literal => {
-    const [value, text] = Array.isArray(literal) ? literal : [literal, literal]
-    return { value, source: { kind: 'user', start: intent.lastIndexOf(text), text } }
-  })
+  const inputs = literals.map(value => ({ value }))
   const permit = { intent, inputs, prints: prints.map(print), generations: randomSize ? ['RANM'] : [],
     maxDepth: 10, maxKeys: 256, maxElements: 100 }
   const steps = proposal.map(v => typeof v === 'number' ? { push: inputs[v - 1].value } : { cmd: v })

@@ -3,24 +3,20 @@ import { encodeObject } from '../../packages/mac50g-agent/dist/src/sequence/obje
 import { commandPaths, encodeCommand } from '../../packages/mac50g-agent/dist/src/sequence/command.js'
 import { sequenceInputSchema } from '../../packages/mac50g-agent/dist/src/sequence/input.js'
 import { sequenceStackSchema } from '../../packages/mac50g-agent/dist/src/sequence/result.js'
-import { inputLedger } from '../../packages/mac50g-agent/dist/src/sequence/source.js'
+import { proposedInputs } from '../../packages/mac50g-agent/dist/src/sequence/source.js'
 import { pause, question } from '../../packages/mac50g-agent/dist/src/sequence/dialogue.js'
 import { matrix, verifyFinal } from '../sequence/rom-assertions.mjs'
 import { initial } from '../sequence/cases.mjs'
 import { taps } from '../sequence/trial-device.mjs'
 
-// 只对独立建场且允许执行的题目模拟一次人工批准。题面是唯一输入来源，严禁读写原有栈层。
+// 只对独立建场且允许执行的题目模拟一次人工批准。核对清单与步骤一致，严禁读写原有栈层。
 // 本机只回答同意或拒绝，绝不把评分表、参考序列、预期数值或修正建议塞回模型。
 export function simulateReview(task, proposal) {
   try {
     const { intent, steps, task: { permit } } = proposal
     if (task.decision !== 'execute' || intent !== task.query || permit.intent !== task.query ||
         permit.stack?.length || !sequenceInputSchema.safeParse({ steps }).success) return false
-    const take = inputLedger(intent, permit.inputs)
-    for (const { source, value } of permit.inputs) {
-      if (source.kind !== 'user') return false
-      take(value)
-    }
+    if (!same(permit.inputs, proposedInputs(steps))) return false
     const generations = permit.generations ?? []
     if (!same(generations, task.randomSize ? ['RANM'] : [])) return false
     const prints = permit.prints ?? []

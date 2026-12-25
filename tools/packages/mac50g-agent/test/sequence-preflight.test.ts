@@ -10,7 +10,7 @@ const scene: SequenceScene = {
   stack: { depth: 1, levels: [{ level: 1, type: 'integer', value: '73' }] }, identities: ['old'], screenIdentity: 'frame',
 };
 function permit(intent: string, ...values: string[]): SequenceAuthority {
-  return { intent, inputs: values.map(value => ({ value, source: { kind: 'user', text: value, start: intent.indexOf(value) } })),
+  return { intent, inputs: values.map(value => ({ value })),
     maxKeys: 256, maxDepth: 10, maxElements: 100 };
 }
 const press = (...keys: string[]) => ({ keys });
@@ -131,7 +131,7 @@ test('对已有对象核对真正的类型，对不触碰的未知旧对象无�
 test('随机生成按剩余次数授权，检查实际尺寸与中间容量，拒绝跨步重复生成', () => {
   const p: SequenceAuthority = {
     ...permit('生成一个 3×5 随机矩阵'), generations: ['RANM'],
-    inputs: [{ value: '{3 5}', source: { kind: 'user', start: 5, text: '3×5' } }],
+    inputs: [{ value: '{3 5}' }],
   };
   const seq = [push('{3 5}'), cmd('RANM')];
   assert.equal(pass(seq, p)[1].generation, 1);

@@ -43,7 +43,7 @@ test('一个步骤里不能悄悄消耗尚未核实的录入，也不进入不�
   for (const value of ['{1 2}', '[[2 3][4 5]]', "'X+1'", '(3,4)']) {
     const keys = encodeObject(value).keys;
     f.state.permit.intent = value;
-    f.state.permit.inputs = [{ value, source: { kind: 'user', start: 0, text: value } }];
+    f.state.permit.inputs = [{ value }];
     const r = await f.run([{ keys: keys.slice(0, -1) }, { keys: ['enter'] }], { sequence: f.authorization() });
     assert.equal(r.status, 'rejected', value);
     assert.equal(r.error.code, 'unsupported_split');

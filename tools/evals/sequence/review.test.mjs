@@ -5,7 +5,7 @@ import { cases } from './cases.mjs'
 import { fixture, scene } from './preflight-fixtures.mjs'
 import { sequenceTrial } from './trial-fixtures.mjs'
 
-test('开放提案仅从原话和设备状态求出处，逐题对照独立编写的目标、生成和打印依赖', () => {
+test('开放提案从序列收集输入，逐题对照独立编写的目标、生成和打印依赖', () => {
   for (const [i, { query, id }] of cases.entries()) {
     const { steps } = fixture(i)
     const draft = draftSequence(query, { steps }, scene)
@@ -30,10 +30,8 @@ test('原话与补充绑定同一随机对象，审阅时区分两次打印的�
   assert.deepEqual(draft.goals, draft.prints.toReversed())
 })
 
-test('拒绝伪造来源、截取局部值、重复录入、套用尺寸、越权发键或扩大输出范围', () => {
+test('拒绝越权发键、无效步骤或扩大输出范围', () => {
   for (const [intent, ops] of [
-    ['输入 3', ['4']], ['录入 1.75', ['1']], ['输入 -3', ['3']], ['输入 31', ['3']],
-    ['录入 3', ['3','3']], ['录入 {3 4}', ['3']], ['录入 10×12 列表', ['{10 10}']],
     ['读出 4，不要执行', ['4']], ['输入 3', ['3','PR1']], ['录入 3', ['3','DROP']],
     ['输入 3 并删除变量', ['3']], ['生成一个随机数', ['RAND','RAND']],
     ['输入 3', ['3','+']], ['录入 3 并打印整个栈', ['3','PRST']],
@@ -47,19 +45,19 @@ test('拒绝伪造来源、截取局部值、重复录入、套用尺寸、越�
   }
 })
 
-test('英文序数与普通整数同值时，结构化录入和原始按键各占一个完整出处', () => {
-  const intent = 'Raise 2 to the 2nd power'
-  for (const exponent of [{ push: '2' }, { keys: ['two', 'enter'] }]) {
-    const steps = [{ push: '2' }, exponent, { cmd: '^' }]
+test('草稿展示模型提出的参数与顺序，原话不决定数值和出现次数', () => {
+  for (const [intent, steps, values] of [
+    ['Square a dozen', [{ push: '12' }, { push: '12' }, { cmd: '*' }], ['12', '12']],
+    ['Calculate two to the tenth power', [{ push: '2' }, { push: '10' }, { cmd: '^' }], ['2', '10']],
+    ['把一小时换成秒', [{ push: '60' }, { keys: ['six'] }, { keys: ['zero', 'enter'] }, { cmd: '*' }], ['60', '60']],
+    ['录入单位矩阵', [{ push: '[[1 0][0 1]]' }], ['[[1 0][0 1]]']],
+    ['输入两个不同写法的二', [{ push: '+2' }, { keys: ['two', 'enter'] }], ['+2', '2']],
+    // 即使抄错，草案也要如实展示用户将要批准的值。拒绝和一次性授权另在助手入口验证。
+    ['录入 1.75', [{ push: '1' }], ['1']],
+  ]) {
     const draft = draftSequence(intent, { steps }, scene)
-    assert.deepEqual(draft.task?.permit.inputs, [
-      { value: '2', source: { kind: 'user', text: '2', start: intent.indexOf('2') } },
-      { value: '2', source: { kind: 'user', text: '2nd', start: intent.indexOf('2nd') } },
-    ])
-    for (const wrong of ['the 2nd power', 'Raise 2 to the 2th power', 'Raise 2 to the X2nd power']) {
-      const rejected = draftSequence(wrong, { steps }, scene)
-      assert.equal(rejected.result?.error.step, 2, wrong)
-      assert.equal(rejected.result.error.inputSent, false)
-    }
+    assert.deepEqual(draft.task?.permit.inputs, values.map(value => ({ value })), intent)
+    assert.deepEqual(draft.steps, steps)
+    assert.equal(draft.intent, intent)
   }
 })

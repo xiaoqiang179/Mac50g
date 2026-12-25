@@ -15,7 +15,7 @@ function rankTrial(n, keep) {
   const text = n + '×' + n
   const intent = '生成 ' + text + ' 随机整数矩阵，求秩' + (keep ? '，同时保留原矩阵。' : '。')
   const value = '{' + n + ' ' + n + '}'
-  const inputs = [{ value, source: { kind: 'user', start: intent.indexOf(text), text } }]
+  const inputs = [{ value }]
   const generated = { cmd: 'RANM', args: [{ input: 1 }], generation: 1 }
   const goals = [{ cmd: 'RANK', args: [generated] }]
   if (keep) goals.push(generated)

@@ -7,10 +7,10 @@ import { encodeObject } from '../src/sequence/object.js';
 import { sequenceReplySchema } from '../src/sequence/result.js';
 import type { InputGrant } from '../src/sequence/source.js';
 
-const grant: InputGrant = { value: '17', source: { kind: 'user', text: '17', start: 0 } };
-const compile = (steps: unknown[], budget = 512) => compileSequence({ steps }, '17', [grant], budget);
+const grant: InputGrant = { value: '17' };
+const compile = (steps: unknown[], budget = 512) => compileSequence({ steps }, [grant], budget);
 
-test('按原步保存输入、出处和对应键，预检不向原步骤追加复制、交换或提交键', () => {
+test('按原步保存输入、录入编号和对应键，预检不向原步骤追加复制、交换或提交键', () => {
   const input = [{ push: '17' }, { cmd: 'SQ' }, { keys: ['enter', 'multiply'] }];
   const result = compile(input);
   assert.ok('steps' in result);
@@ -22,7 +22,8 @@ test('按原步保存输入、出处和对应键，预检不向原步骤追加�
   assert.equal(result.keyCount, 7);
   const [action] = result.steps[0].actions;
   assert.ok(action.type === 'push');
-  assert.deepEqual(action.source, grant.source);
+  assert.equal(action.index, 0);
+  assert.equal(action.object.text, grant.value);
   input[0].push = '0';
   input[2].keys!.push('on');
   assert.deepEqual(result.steps[0].op, { push: '17' });
@@ -44,7 +45,7 @@ test('每条完整按键路径在任意位置拆分仍对应同一条命令或�
   for (const text of ['17', '[[2 -3][5 7]]', '(3,4)', "'X^3+2*X'", '{1 2}']) {
     const keys = encodeObject(text).keys;
     const result = compileSequence({ steps: [{ keys: keys.slice(0, -1) }, { keys: ['enter'] }] },
-      text, [{ value: text, source: { kind: 'user', start: 0, text } }], 256);
+      [{ value: text }], 256);
     assert.ok('steps' in result);
     assert.deepEqual(result.steps[0].actions, []);
     const [action] = result.steps[1].actions;

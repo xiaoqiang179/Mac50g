@@ -9,20 +9,36 @@ import { fixture } from './sequence/preflight-fixtures.mjs'
 import { matrix, verifyFinal } from './sequence/rom-assertions.mjs'
 import { bytes, edgeList, inspect, taps, unlocked } from './sequence/trial-device.mjs'
 
-test('英文序数原题的指数只录入一次，隔离 ROM 回读 1024', async () => {
+// 整段确认约束每次录入。换算后的值可以在同一提案中重复出现，审批前不能发键。
+for (const { title, intent, steps, stacks, keys } of [
+  {
+    title: '英文序数原题的指数只录入一次，隔离 ROM 回读 1024',
+    intent: 'Calculate 2 to the 10th power',
+    steps: [{ push: '2' }, { push: '10' }, { cmd: '^' }],
+    stacks: [['2'], ['10', '2'], ['1024']],
+    keys: ['two', 'enter', 'one', 'zero', 'enter', 'power'],
+  },
+  {
+    title: '原题没有数字，确认后可两次录入换算值，隔离 ROM 回读 144',
+    intent: 'Square the number of items in a dozen.',
+    steps: [{ push: '12' }, { push: '12' }, { cmd: '*' }],
+    stacks: [['12'], ['12', '12'], ['144']],
+    keys: ['one', 'two', 'enter', 'one', 'two', 'enter', 'multiply'],
+  },
+]) test(title, async () => {
   await withHost([], async (client, edges) => {
     const before = await inspect(client)
     assert.equal(before.stack.depth, 0)
-    // 回放原提案，不预置数字出处。第二轮只能用设备回执申报结果。
-    const steps = [{ push: '2' }, { push: '10' }, { cmd: '^' }]
     let approvals = 0, requests = 0
     const result = await runAssistant({
-      intent: 'Calculate 2 to the 10th power', language: 'en', checkpoint: createCheckpoint(),
+      intent, language: 'en', checkpoint: createCheckpoint(),
       openCalculator: async () => client, options: { maxIterations: 2 },
       sequenceReview: { async confirm(proposal) {
         await unlocked(client)
         assert.deepEqual(edges(), [])
+        assert.equal(proposal.intent, intent)
         assert.deepEqual(proposal.steps, steps)
+        assert.deepEqual(proposal.operations, steps.map(step => step.cmd ?? 'PUSH ' + step.push))
         assert.deepEqual(proposal.prints, [])
         approvals++
         return true
@@ -34,7 +50,7 @@ test('英文序数原题的指数只录入一次，隔离 ROM 回读 1024', asyn
         assert.deepEqual(tools.map(tool => tool.name), ['finish_task'])
         const receipt = JSON.parse(messages.at(-1).content[0].text)
         assert.equal(receipt.status, 'completed')
-        assert.deepEqual(receipt.steps.map(s => s.stack.levels.map(l => l.value)), [['2'], ['10', '2'], ['1024']])
+        assert.deepEqual(receipt.steps.map(s => s.stack.levels.map(l => l.value)), stacks)
         const values = receipt.stack.levels.map(l => l.value)
         return { kind: 'tool_calls', calls: [{ id: 'finish', name: 'finish_task', arguments: { values, prints: 0 } }] }
       } },
@@ -42,9 +58,9 @@ test('英文序数原题的指数只录入一次，隔离 ROM 回读 1024', asyn
     assert.equal(result.verified, true, result.answer)
     assert.deepEqual([approvals, requests], [1, 2])
     const after = await inspect(client)
-    assert.deepEqual(after.stack.levels.map(l => l.value), ['1024'])
+    assert.deepEqual(after.stack.levels.map(l => l.value), stacks.at(-1))
     assert.deepEqual(after.paper, before.paper)
-    assert.deepEqual(edgeList(edges), taps(['two', 'enter', 'one', 'zero', 'enter', 'power']))
+    assert.deepEqual(edgeList(edges), taps(keys))
   })
 })
 

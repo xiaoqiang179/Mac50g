@@ -175,7 +175,7 @@ export function previewEffects(input: unknown, permit: SequenceAuthority, scene:
 function projectSequence(
   input: unknown, permit: SequenceAuthority, scene: SequenceScene, draft?: PrintGrant[],
 ): PreparedSequence | SequenceReply {
-  const compiled = compileSequence(input, permit.intent, permit.inputs, permit.maxKeys);
+  const compiled = compileSequence(input, permit.inputs, permit.maxKeys);
   if ('result' in compiled) return compiled;
   const total = compiled.steps.length;
   const header = parseDisplayHeader(scene.header);

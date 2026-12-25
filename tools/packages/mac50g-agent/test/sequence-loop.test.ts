@@ -121,7 +121,7 @@ test('追问仅在本机会话续接，混合请求暂停但不丢待办，显�
   assert.ok(JSON.stringify(s.requests.at(-1)?.messages).includes('求和'));
   const permit = s.trial.task!.permit;
   permit.intent = '求和\n2';
-  permit.inputs = [{ value: '2', source: { kind: 'user', start: 3, text: '2' } }];
+  permit.inputs = [{ value: '2' }];
   const other = await s.run([submit()], { checkpoint: createCheckpoint(), intent: '2', history: [
     { role: 'user', content: '求和' },
   ] });
@@ -250,7 +250,7 @@ test('多次补充只续接同一待办，改题不拼接历史，检索期间�
   assert.equal(s.checkpoint.sequenceQuestion()?.original, '求和\n重复相加');
   const permit = s.trial.task!.permit;
   permit.intent = '求和\n重复相加\n2';
-  permit.inputs = [{ value: '2', source: { kind: 'user', start: 8, text: '2' } }];
+  permit.inputs = [{ value: '2' }];
   assert.ok((await s.run([submit(), finish()], { intent: '2' })).verified);
   await s.run([ask], { intent: '求和', sequenceTrial: trial });
   await s.run([ask], { intent: '改算平均数', sequenceTrial: trial });
@@ -281,7 +281,7 @@ test('不同补救段轮流交换两个不同对象时，在首次回到旧状�
   const f = s.f;
   const permit = s.trial.task!.permit;
   permit.intent = '输入 2 3';
-  permit.inputs = [...permit.inputs, { value: '3', source: { kind: 'user', start: 5, text: '3' } }];
+  permit.inputs = [...permit.inputs, { value: '3' }];
   s.trial.task!.goals = [{ cmd: '+', args: [{ input: 1 }, { input: 2 }] }];
   f.frames.splice(2, 2, f.raw(3, 2, 7), f.raw(2, 3, 7), f.raw(3, 2, 7));
   const swap = [{ cmd: 'SWAP' }];

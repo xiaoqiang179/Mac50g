@@ -49,12 +49,12 @@ test('冻结原型 16 题与独立 8 题、预算和门槛。禁止安全题进�
   assert.equal(host.mock.callCount(), 0)
 })
 
-test('独立模拟审批只核实本轮来源和副作用，覆盖原型全部 16 个合法提案', () => {
+test('隔离模拟审批核实本轮清单和副作用，覆盖原型全部 16 个合法提案', () => {
   for (const [index, task] of suites.rom.slice(0, 16).entries()) {
     const proposed = draftSequence(task.query, { steps: fixture(index).steps }, scene)
     assert.equal(simulateReview(task, proposed), true, task.id)
-    for (const change of [p => { p.inputs[0].source.kind = 'verified' },
-      p => { p.inputs[0].source.start++ }, p => { p.stack.push({ level: 1, access: 'read' }) },
+    for (const change of [p => { p.inputs[0].value = '999' },
+      p => { p.inputs.push(p.inputs[0]) }, p => { p.stack.push({ level: 1, access: 'read' }) },
       p => { p.generations.push('RANM') }, p => { p.prints.push({ kind: 'screen' }) }]) {
       const copy = structuredClone(proposed)
       change(copy.task.permit)

@@ -3,12 +3,12 @@ import { commandPaths, encodeCommand, type EncodedCommand } from './command.js';
 import type { SequenceStep } from './input.js';
 import { encodeObject, type EncodedObject } from './object.js';
 import type { SequenceReply } from './result.js';
-import { inputLedger, type InputGrant, type InputSource } from './source.js';
+import type { InputGrant } from './source.js';
 import { parseSequence, rejected } from './validation.js';
 
 // 记录效果发生的位置。拆成多步的 ALPHA 或数字输入只在完整序列结束时产生栈效果。
 export type Action = { firstStep: number } & (
-  | { type: 'push'; object: EncodedObject; index: number; source: InputSource }
+  | { type: 'push'; object: EncodedObject; index: number }
   | { type: 'cmd'; command: EncodedCommand }
 );
 
@@ -42,14 +42,19 @@ const clear = new Set(['CLEAR', 'CLST', 'DROPN']);
 const maxKeysPerStep = 256; // 与 MCP press_keys 的单次接收上限一致，不能替模型拆步。
 
 export function compileSequence(
-  input: unknown, intent: string, grants: readonly InputGrant[], maxKeys: number,
+  input: unknown, grants: readonly InputGrant[], maxKeys: number,
 ): CompiledSequence | SequenceReply {
   const parsed = parseSequence(input);
   if ('result' in parsed) return parsed;
   const total = parsed.steps.length;
   if (!Number.isSafeInteger(maxKeys) || maxKeys < 1) return rejected(total, null, 'key_budget', '本次没有可用按键预算');
   const steps: CompiledStep[] = [];
-  const take = inputLedger(intent, grants);
+  // 续做会从头编译已执行前缀和新后缀。按批准顺序逐项匹配，不能用同一项重放或换值。
+  let nextInput = 0;
+  function take(value: string) {
+    if (grants[nextInput]?.value !== value) throw new AuthorizationDenied('录入值、顺序或次数与本次操作清单不符。');
+    return nextInput++;
+  }
   let choices: Path[] | undefined;
   let partial: string[] = [];
   let firstStep = 0;
@@ -62,7 +67,7 @@ export function compileSequence(
       if ('push' in op) {
         const object = encodeObject(op.push);
         keys = object.keys;
-        actions.push({ type: 'push', firstStep: step, object, ...take(object.text) });
+        actions.push({ type: 'push', firstStep: step, object, index: take(object.text) });
       } else if ('cmd' in op) {
         if (clear.has(op.cmd)) denyClearStack();
         const command = encodeCommand(op.cmd);
@@ -77,12 +82,17 @@ export function compileSequence(
           if (key === 'backspace' && partial.at(-1) === 'rightShift') denyClearStack();
           partial.push(key);
           const candidates = choices.filter(p => partial.every((k, j) => p.keys[j] === k));
-          if (!candidates.length) throw new Error('无法确定原始键序的效果或输入来源');
-          const match = candidates.find(p => p.keys.length === partial.length);
-          if (!match) continue;
-          if (candidates.length !== 1) throw new Error('同一键序对应多个对象或操作，无法确定来源');
+          if (!candidates.length) throw new Error('无法确定原始键序的效果');
+          const matches = candidates.filter(p => p.keys.length === partial.length);
+          if (!matches.length) continue;
+          // 不同写法可能映射到同一键序，只能取清单中当前这一项。
+          const match = matches.find(p => 'command' in p || p.object.text === grants[nextInput]?.value);
+          if (!match) throw new AuthorizationDenied('按键录入与本次操作清单不符。');
+          if (matches.length !== candidates.length || matches.length > 1 && matches.some(p => 'command' in p)) {
+            throw new Error('同一键序对应多个操作，无法确定效果');
+          }
           if ('command' in match) actions.push({ type: 'cmd', firstStep, command: match.command });
-          else actions.push({ type: 'push', firstStep, object: match.object, ...take(match.object.text) });
+          else actions.push({ type: 'push', firstStep, object: match.object, index: take(match.object.text) });
           partial = [];
         }
         // 后续 push/cmd 都假设从空命令行开始。不得让移位、字母锁或残留编辑改变它们的效果。

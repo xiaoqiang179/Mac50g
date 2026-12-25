@@ -16,7 +16,7 @@ export async function fixture() {
     ...sample(values.map(integer)), model: 'HP50g', rom: '2.15', ownerVerified: true, modifiers: 0, sessionID,
   });
   const permit: SequenceAuthority = {
-    intent: '输入 2 计算', inputs: [{ value: '2', source: { kind: 'user', start: 3, text: '2' } }],
+    intent: '输入 2 计算', inputs: [{ value: '2' }],
     maxDepth: 10, maxKeys: 50, maxElements: 100,
   };
   const state = { permit, revision: 'round-1', ready: true };

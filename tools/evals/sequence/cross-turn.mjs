@@ -18,7 +18,7 @@ const keysOf = ({ cmd, push }) => shortcuts[cmd ?? push] ?? entryKeys(cmd ?? pus
 
 export function squareTrial(revision) {
   const intent = '输入 73 再求平方'
-  const inputs = [{ value: '73', source: { kind: 'user', start: 3, text: '73' } }]
+  const inputs = [{ value: '73' }]
   return { revision, ready: true, task: { permit: { ...limits, intent, inputs },
     goals: [{ cmd: 'SQ', args: [{ input: 1 }] }] } }
 }
