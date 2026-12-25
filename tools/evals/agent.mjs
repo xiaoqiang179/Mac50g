@@ -9,6 +9,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { inflateSync } from 'node:zlib'
 import { createCheckpoint } from '../packages/mac50g-agent/dist/src/checkpoint.js'
 import { deviceDisabled } from '../packages/mac50g-agent/dist/src/agent.js'
+import { loadHandbook } from '../packages/mac50g-agent/dist/src/handbook.js'
 import { runAssistant } from '../packages/mac50g-agent/dist/src/assistant.js'
 import { limits, planFor } from './score.mjs'
 import { withHost } from './host.mjs'
@@ -104,6 +105,8 @@ export async function trial(task, row, provider, {
       try {
         const result = await runAssistant({
           intent, history, checkpoint, provider, lookupManual,
+          // 实测与应用共用原文库。脚本回放不访问操作者的外置资料和本机模型。
+          lookupHandbook: source === 'real' ? loadHandbook : undefined,
           openCalculator: async () => {
             if (disabled) throw Error('禁用设备时不能打开客户端')
             return mcp

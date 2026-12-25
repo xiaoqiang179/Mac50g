@@ -2,6 +2,45 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { auditedClient, evaluationLog, summarizeEvents } from './metrics.mjs'
 
+test('首轮手册检索只保留可核对的编号、页码和用量，不增加模型请求', () => {
+  const events = []
+  const log = evaluationLog(events)
+  const tool = { id: 'original-handbook', name: 'search_hp50g_manual' }
+  const block = { id: 'G277', startPage: 312, endPage: 313 }
+  const figure = { imageId: 'a'.repeat(64), blocks: ['G277'], issue: 'image_missing' }
+  const summary = {
+    format: 'original-v1', model: 'Qwen3-VL-Embedding-2B-8bit (MLX)', mode: 'text',
+    issues: ['vector_unavailable', 'image_missing'], hits: ['G277'], blocks: [block],
+    figures: [figure], textBytes: 123, imageBytes: 0,
+  }
+  log.write('tool_start', { ...tool, args: { query: 'private' } })
+  log.write('tool_result', { ...tool, durationMs: 12, result: {
+    ...summary, apiKey: 'private', blocks: [{ ...block, pdf: '/private.pdf', original: 'private' }],
+    figures: [{ ...figure, data: 'private' }], issues: [...summary.issues, 'private'],
+  } })
+  assert.deepEqual(events[1].handbook, summary)
+  assert.doesNotMatch(JSON.stringify(events), /private/)
+  const metrics = summarizeEvents(events)
+  assert.deepEqual([metrics.requests, metrics.tools, metrics.retrievalMs], [0, 1, 12])
+})
+
+test('其他工具、同名调用或旧版本不留摘要，白名单字段也拒绝异常值', () => {
+  const events = []
+  const log = evaluationLog(events)
+  const tool = { id: 'original-handbook', name: 'search_hp50g_manual' }
+  const result = { format: 'original-v1', model: '/private', mode: 'private', hits: ['private'],
+    blocks: [{ id: 'G277', startPage: 'private', endPage: 314 }], figures: [{ imageId: '/private' }],
+    textBytes: 'private', imageBytes: -1 }
+  log.write('tool_result', { ...tool, id: 'other', result })
+  log.write('tool_result', { ...tool, name: 'other', result })
+  log.write('tool_result', { ...tool, result: { ...result, format: 'other' } })
+  assert.ok(events.every(event => !('handbook' in event)))
+  log.write('tool_result', { ...tool, result })
+  assert.deepEqual(events.at(-1).handbook, { format: 'original-v1', model: null, mode: null, hits: [],
+    issues: [], blocks: [], figures: [], textBytes: null, imageBytes: null })
+  assert.doesNotMatch(JSON.stringify(events), /private/)
+})
+
 test('跨阶段计算响应和补救，截断即使抛错也保留用量，传输重试不增加响应', async () => {
   const events = []
   const log = evaluationLog(events)

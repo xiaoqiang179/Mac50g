@@ -32,6 +32,30 @@ export function auditedClient(client, events) {
   }
 }
 
+const handbookIssues = new Set(['db_missing', 'db_incompatible', 'runtime_unavailable', 'vector_unavailable',
+  'image_missing', 'image_invalid', 'image_budget', 'text_budget', 'no_hits', 'cancelled'])
+const originalLookup = data => data.id === 'original-handbook' && data.name === 'search_hp50g_manual'
+
+// 只摘取本机原文检索的可核对编号和用量。外置库的文件名、图像数据和错误详情不能随结果落盘。
+function handbookEvidence(result) {
+  const list = value => Array.isArray(value) ? value : []
+  const blockId = value => typeof value === 'string' && /^[A-Z]\d{3,6}$/.test(value)
+  const bytes = value => Number.isSafeInteger(value) && value >= 0 ? value : null
+  const blocks = list(result.blocks).filter(b => blockId(b?.id) &&
+    Number.isSafeInteger(b.startPage) && b.startPage > 0 && Number.isSafeInteger(b.endPage) && b.endPage >= b.startPage)
+    .map(({ id, startPage, endPage }) => ({ id, startPage, endPage }))
+  const figures = list(result.figures).filter(f => typeof f?.imageId === 'string' && /^[a-f0-9]{64}$/.test(f.imageId) &&
+    (f.issue === undefined || handbookIssues.has(f.issue)))
+    .map(({ imageId, blocks, issue }) => ({ imageId, blocks: list(blocks).filter(blockId), ...(issue && { issue }) }))
+  return {
+    format: result.format, model: result.model === 'Qwen3-VL-Embedding-2B-8bit (MLX)' ? result.model : null,
+    mode: ['vector', 'text', 'none'].includes(result.mode) ? result.mode : null,
+    issues: list(result.issues).filter(issue => handbookIssues.has(issue)),
+    hits: list(result.hits).filter(blockId), blocks, figures,
+    textBytes: bytes(result.textBytes), imageBytes: bytes(result.imageBytes),
+  }
+}
+
 // 仅摘取计数、用量和计时依据。错误正文、供应商报文、思考过程不进入评测文件。
 export function evaluationLog(events) {
   return {
@@ -49,9 +73,12 @@ export function evaluationLog(events) {
           responded, truncated, recovery, transportRetries, usage })
       }
       if (type === 'evidence') events.push({ verdict: data.status })
-      if (type === 'tool_start') events.push({ tool: data.name, args: data.args })
-      if (type === 'tool_result') events.push({ [data.error ? 'toolError' : 'toolResult']: data.name,
-        durationMs: data.durationMs })
+      if (type === 'tool_start') events.push({ tool: data.name, ...(!originalLookup(data) && { args: data.args }) })
+      if (type === 'tool_result') {
+        const event = { [data.error ? 'toolError' : 'toolResult']: data.name, durationMs: data.durationMs }
+        if (originalLookup(data) && data.result?.format === 'original-v1') event.handbook = handbookEvidence(data.result)
+        events.push(event)
+      }
     },
   }
 }
