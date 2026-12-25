@@ -85,10 +85,14 @@ struct TraceWindowTests {
         #expect(browser.inspector.text.string.contains("连续提案被拒，已达上限  2/2"))
         #expect(browser.inspector.text.string.contains("retry_before_input"))
         #expect(browser.history.rows.count == 3)
-        browser.related.performClick(nil)
+        // 直接派发已接线的控件动作，避免按钮点击动画和预览面板争用测试宿主的主事件循环。
+        let related = browser.related
+        related.state = .on
+        #expect(related.sendAction(related.action, to: related.target))
         #expect(browser.history.rows.count == 2)
         #expect(browser.history.rows.allSatisfy { $0.conversationID == "conversation1" })
-        browser.related.performClick(nil)
+        related.state = .off
+        #expect(related.sendAction(related.action, to: related.target))
         #expect(browser.history.rows.count == 3)
         #expect(browser.export.isEnabled)
         #expect(browser.export.toolTip == L10n.app("debug.export"))

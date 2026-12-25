@@ -37,7 +37,7 @@ struct TracePreviewTests {
     }
 
     @MainActor
-    @Test func reportLinksOpenOnlyInternalPreviews() async throws {
+    @Test func reportLinksOpenOnlyInternalPreviews() throws {
         _ = NSApplication.shared
         let inspector = TraceInspector()
         let window = NSWindow(contentViewController: inspector)
@@ -62,6 +62,10 @@ struct TracePreviewTests {
         inspector.text.clicked(onLink: target.0, at: target.1)
         let preview = try #require(inspector.presentedViewControllers?.first as? TracePreviewController)
         #expect(preview.image.frame.width > 200)
+        let sheet = try #require(window.attachedSheet)
+        #expect(sheet.contentViewController === preview)
         inspector.dismiss(preview)
+        #expect(window.attachedSheet == nil)
+        #expect(!sheet.isVisible)
     }
 }
