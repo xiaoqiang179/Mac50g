@@ -16,12 +16,58 @@ function clean(value: string): string {
     .replace(/https?:\/\/[^\s/]+@[^\s]+/gi, '[…]');
 }
 
+// 列表只需读取头尾。仅从已脱敏的结构化事件中收集有限个检索词，绝不扫描题目猜命令。
+class TraceIndex {
+  private modelCalls = 0;
+  private recoveries = 0;
+  private transportRetries = 0;
+  private corrections = 0;
+  private terms = new Set<string>();
+
+  observe(type: string, data: Fields) {
+    const add = (word: unknown) => {
+      if (this.terms.size < 64 && typeof word === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,47}$/.test(word)) {
+        this.terms.add(word);
+      }
+    };
+    if (type === 'model_request') {
+      this.modelCalls++;
+      if (data.recovery === true) this.recoveries++;
+    }
+    if (type === 'model_error' && data.blocked === 'budget') {
+      // 与评测口径一致。预算锁内未获准发送，保留事件但不计入实际请求。
+      this.modelCalls = Math.max(0, this.modelCalls - 1);
+      if (data.recovery === true) this.recoveries = Math.max(0, this.recoveries - 1);
+      add('budget');
+    } else if (type === 'model_response' || type === 'model_error') {
+      const retries = (data.modelMetrics as Fields | undefined)?.transportRetries;
+      if (typeof retries === 'number' && Number.isSafeInteger(retries) && retries > 0) this.transportRetries += retries;
+      const calls = (data.response as Fields | undefined)?.calls;
+      if (Array.isArray(calls)) for (const call of calls) {
+        add(call?.name);
+        const steps = call?.arguments?.steps;
+        if (Array.isArray(steps)) for (const step of steps) add(step?.cmd);
+      }
+    }
+    if (type === 'agent_decision' && data.status === 'retry') this.corrections++;
+    if (type === 'tool_start') add(data.name);
+    add((data.error as Fields | undefined)?.code);
+    add(((data.result as Fields | undefined)?.error as Fields | undefined)?.code);
+  }
+
+  summary() {
+    const { modelCalls, recoveries, transportRetries, corrections, terms } = this;
+    return { modelCalls, recoveries, transportRetries, corrections, terms: [...terms] };
+  }
+}
+
 // 仅在单次运行中复用附件，原文与图片跟随首次引用的行落盘。缺行时读端可定位缺失的编号。
 export class TraceEncoder {
   private sequence = 0;
   private request?: number;
   private calls = new Map<string, Array<{ eventId: number; phase: unknown; iteration: unknown; name: unknown }>>();
   private stored = new Set<string>();
+  private index = new TraceIndex();
   private since = performance.now();
 
   constructor(private readonly runId: string) {}
@@ -76,6 +122,8 @@ export class TraceEncoder {
       const texts = Object.keys(traceTexts);
       const images = Object.keys(traceImages);
       for (const key of Object.keys(header)) delete data[key];
+      this.index.observe(type, data);
+      if (type === 'run_end') data.traceIndex = this.index.summary();
       const row = JSON.stringify({ ...header, ...data,
         traceTexts: texts.length ? traceTexts : undefined, traceImages: images.length ? traceImages : undefined });
       for (const id of [...texts, ...images]) this.stored.add(id);

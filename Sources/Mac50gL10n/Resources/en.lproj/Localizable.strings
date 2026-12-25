@@ -63,7 +63,7 @@
 "debug.history" = "Runs";
 "debug.timeline" = "Timeline";
 "debug.inspector" = "Inspector";
-"debug.search" = "Search requests, models, IDs";
+"debug.search" = "Request, ID, model or error";
 "debug.filter" = "Filter events, commands, errors";
 "debug.all" = "All runs";
 "debug.failed" = "Failures";
@@ -215,3 +215,8 @@
 "debug.pageMissing" = "The matching edition of this manual is unavailable on this Mac. A full page was not stored with the run.";
 "debug.close" = "Close";
 "debug.zoom" = "Zoom";
+
+"debug.related" = "This conversation";
+"debug.relatedHint" = "Show only runs with this conversation ID. Older runs may lack it.";
+"debug.sequencePath" = "Sequence executor";
+"debug.legacyPath" = "Legacy executor";

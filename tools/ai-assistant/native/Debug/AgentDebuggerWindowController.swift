@@ -50,6 +50,8 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
     let inspector = TraceInspector()
     let search = NSSearchField()
     let follow = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    let related = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    private var conversation: String?
     private let refresh = NSButton()
     private let first = NSButton()
     let export = NSButton()
@@ -98,6 +100,9 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
         follow.state = .on
         follow.target = self
         follow.action = #selector(followChanged)
+        related.isEnabled = false
+        related.target = self
+        related.action = #selector(conversationChanged)
         first.bezelStyle = .rounded
         first.target = self
         first.action = #selector(goToFirst)
@@ -118,7 +123,7 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
         actions.orientation = .horizontal
         actions.distribution = .fill
         actions.spacing = 10
-        for child in [search, refresh, headline, NSView(), first, follow, export] { actions.addArrangedSubview(child) }
+        for child in [search, refresh, headline, NSView(), first, related, follow, export] { actions.addArrangedSubview(child) }
         let top = NSBox(), bottom = NSBox()
         top.boxType = .separator
         bottom.boxType = .separator
@@ -170,6 +175,8 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
     func localize() {
         search.placeholderString = L10n.app("debug.search")
         follow.title = L10n.app("debug.follow")
+        related.title = L10n.app("debug.related")
+        related.toolTip = L10n.app("debug.relatedHint")
         first.title = L10n.app("debug.first")
         refresh.toolTip = L10n.app("debug.refresh")
         refresh.setAccessibilityLabel(L10n.app("debug.refresh"))
@@ -187,6 +194,8 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
         _ = view
         targetID = runID
         if runID != nil {
+            conversation = nil
+            related.state = .off
             search.stringValue = ""
             history.filter.selectItem(at: 0)
             follow.state = .off
@@ -229,7 +238,7 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
     }
 
     private func displayCatalog() {
-        history.display(catalog, query: search.stringValue, selected: selection?.runID)
+        history.display(catalog, query: search.stringValue, selected: selection?.runID, conversation: conversation)
     }
 
     private func accept(_ entries: [TraceSummary], force: Bool = false, reloadDetails: Bool = false) {
@@ -253,6 +262,7 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
     private func clearSelection() {
         reading?.cancel()
         selection = nil
+        related.isEnabled = conversation != nil
         headline.stringValue = ""
         headline.toolTip = nil
         footer.stringValue = ""
@@ -267,6 +277,7 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
         let preserve = timeline.run != nil && entry.runID == selection?.runID && entry.file.identity == selection?.file.identity
         reading?.cancel()
         selection = entry
+        related.isEnabled = conversation != nil || entry.conversationID?.isEmpty == false
         if !preserve { displayCatalog() }
         headline.stringValue = entry.intent
         headline.toolTip = entry.intent
@@ -307,6 +318,13 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
 
     @objc private func followChanged() {
         if follow.state == .on { refilter() }
+    }
+
+    @objc private func conversationChanged() {
+        // 仅按持久化的会话号串联。筛选后即使没有匹配项也保留该范围，直到用户解除。
+        conversation = related.state == .on ? selection?.conversationID : nil
+        if conversation != nil { follow.state = .off }
+        refilter()
     }
 
     @objc private func goToFirst() {

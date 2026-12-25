@@ -63,7 +63,7 @@
 "debug.history" = "运行记录";
 "debug.timeline" = "时间线";
 "debug.inspector" = "详情";
-"debug.search" = "搜索题目、模型或编号";
+"debug.search" = "搜索题目、编号、模型或错误";
 "debug.filter" = "筛选事件、命令或错误";
 "debug.all" = "全部运行";
 "debug.failed" = "失败";
@@ -215,3 +215,8 @@
 "debug.pageMissing" = "本机缺少对应版本的手册。该次运行没有保存 PDF 整页。";
 "debug.close" = "关闭";
 "debug.zoom" = "缩放";
+
+"debug.related" = "同一对话";
+"debug.relatedHint" = "只看对话编号相同的运行。早期记录可能没有编号。";
+"debug.sequencePath" = "序列入口";
+"debug.legacyPath" = "旧入口";

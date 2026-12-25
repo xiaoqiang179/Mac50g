@@ -43,7 +43,7 @@ struct TraceWindowTests {
         let id = UUID()
         let url = dir.appendingPathComponent("run.jsonl")
         let data = """
-        {"type":"run_start","model":"deepseek-flash","runId":"\(id.uuidString.lowercased())","turnId":2,"intent":"生成随机矩阵，求秩并打印原矩阵和秩。"}
+        {"type":"run_start","startedAt":"2026-12-25T10:00:18.000Z","model":"deepseek-flash","runId":"\(id.uuidString.lowercased())","turnId":2,"conversationId":"conversation1","executor":"sequence","intent":"生成随机矩阵，求秩并打印原矩阵和秩。"}
         {"type":"session_context","kept":[]}
         {"type":"tool_start","id":"a","name":"search_hp50g_manual"}
         {"type":"tool_result","id":"a","name":"search_hp50g_manual","result":{"mode":"vector"},"durationMs":427}
@@ -54,10 +54,23 @@ struct TraceWindowTests {
         {"type":"tool_start","name":"execute_sequence","id":"b","args":{}}
         {"type":"sequence_stage","toolCallId":"b","stage":"schema","status":"rejected","step":1}
         {"type":"tool_result","name":"execute_sequence","id":"b","durationMs":1,"result":{"executed":0,"total":6,"status":"rejected","error":{"code":"invalid_input","message":"push 需要一个完整的 HP 对象，矩阵各行须等宽","step":1,"inputSent":false}}}
-        {"type":"agent_decision","stage":"sequence_rejected","status":"rejected","reason":"budget"}
+        {"type":"agent_decision","stage":"sequence_rejected","status":"retry","reason":"retry_before_input","stalled":1,"limit":2}
+        {"type":"model_request","iteration":2,"recovery":true,"messages":[{"role":"user","content":"second"}]}
+        {"type":"model_response","iteration":2,"durationMs":1465,"modelMetrics":{"usage":{"inputTokens":8066,"outputTokens":360}},"response":{"calls":[{"id":"c","name":"execute_sequence","arguments":{"steps":[{"push":"{10,10}"},{"push":"'RANM'"},{"cmd":"DUP"},{"cmd":"PR1"},{"cmd":"RANK"},{"cmd":"PR1"}]}}]}}
+        {"type":"tool_start","name":"execute_sequence","id":"c","args":{}}
+        {"type":"tool_result","name":"execute_sequence","id":"c","durationMs":162,"result":{"executed":0,"total":6,"status":"rejected","error":{"code":"unsupported_object","step":2,"inputSent":false}}}
+        {"type":"agent_decision","stage":"sequence_rejected","status":"rejected","reason":"stalled","stalled":2,"limit":2}
 
         """
         try Data(data.utf8).write(to: url)
+        try Data("""
+        {"type":"run_start","startedAt":"2026-12-25T10:00:00.000Z","model":"deepseek-flash","runId":"previous","turnId":1,"conversationId":"conversation1","executor":"sequence","intent":"生成随机矩阵并打印"}
+        {"type":"run_end","status":"ok","route":"sequence","durationMs":850,"result":{"status":"awaiting_confirmation"}}
+        """.utf8).write(to: dir.appendingPathComponent("previous.jsonl"))
+        try Data("""
+        {"type":"run_start","startedAt":"2026-12-25T09:01:02.000Z","model":"deepseek-flash","runId":"other","turnId":1,"conversationId":"conversation2","executor":"legacy","intent":"计算 2 的 10 次方"}
+        {"type":"run_end","status":"ok","route":"calculator","durationMs":1328,"result":{"verified":true}}
+        """.utf8).write(to: dir.appendingPathComponent("unrelated.jsonl"))
         let controller = AgentDebuggerWindowController(store: TraceStore(directory: dir))
         let browser = controller.browser
         let window = try #require(controller.window)
@@ -69,19 +82,38 @@ struct TraceWindowTests {
         #expect(browser.timeline.selected?.error["code"].text == "invalid_input")
         #expect(browser.inspector.text.string.contains("RANM({10,10})"))
         #expect(browser.inspector.text.string.contains("未发键"))
-        #expect(browser.history.rows.count == 1)
+        #expect(browser.history.rows.count == 3)
+        browser.related.performClick(nil)
+        #expect(browser.history.rows.count == 2)
+        #expect(browser.history.rows.allSatisfy { $0.conversationID == "conversation1" })
+        browser.related.performClick(nil)
+        #expect(browser.history.rows.count == 3)
         #expect(browser.export.isEnabled)
         #expect(browser.export.toolTip == L10n.app("debug.export"))
         #expect(browser.timeline.run?.status == "incomplete")
         let handle = try FileHandle(forWritingTo: url)
         _ = try handle.seekToEnd()
         try handle.write(contentsOf: Data("""
-        {"type":"run_end","status":"ok","result":{"status":"rejected","keys":[]},"durationMs":1949}
+        {"type":"run_end","status":"ok","result":{"status":"rejected","keys":[]},"durationMs":3577,"traceIndex":{"terms":["invalid_input","unsupported_object","execute_sequence","RANK"],"corrections":1}}
         """.utf8))
         try handle.close()
         for _ in 0..<150 where browser.timeline.run?.status != "rejected" { try await Task.sleep(for: .milliseconds(20)) }
         #expect(browser.timeline.run?.status == "rejected")
         #expect(browser.timeline.selected?.error["code"].text == "invalid_input")
+        let filter = browser.history.filter
+        filter.selectItem(at: 5)
+        _ = filter.sendAction(filter.action, to: filter.target)
+        #expect(browser.history.rows.count == 1)
+        #expect(browser.history.rows.first?.hasRetry == true)
+        filter.selectItem(at: 0)
+        _ = filter.sendAction(filter.action, to: filter.target)
+        browser.search.stringValue = "unsupported_object"
+        browser.controlTextDidChange(.init(name: NSControl.textDidChangeNotification))
+        #expect(browser.history.rows.count == 1)
+        browser.search.stringValue = ""
+        browser.controlTextDidChange(.init(name: NSControl.textDidChangeNotification))
+        #expect(browser.history.rows.count == 3)
+        #expect(browser.history.table.selectedRow == 0)
         window.layoutIfNeeded()
         #expect(browser.history.view.bounds.width >= 200)
         #expect(browser.timeline.view.bounds.width >= 225)
@@ -109,7 +141,7 @@ struct TraceWindowTests {
         #expect(pin.title == L10n.app("debug.unpin"))
         browser.timeline.filter.stringValue = "RANM"
         browser.timeline.controlTextDidChange(.init(name: NSControl.textDidChangeNotification))
-        #expect(browser.timeline.outline.numberOfRows == 1)
+        #expect(browser.timeline.outline.numberOfRows == 2)
         L10n.preference = .english
         #expect(window.title == "Agent Debugger")
         #expect(tabs.label(forSegment: 1) == "Context")

@@ -20,10 +20,12 @@ struct TraceSummary: Equatable, Sendable {
     let status: String
     let duration: Int?
     let error: String
+    let indexTerms: String
+    let hasRetry: Bool
 
     var failed: Bool { TraceRun.failed(status) }
     var searchable: String {
-        [runID, conversationID ?? "", intent, model, executor, route, status, error].joined(separator: " ")
+        [runID, conversationID ?? "", intent, model, executor, route, status, indexTerms, error].joined(separator: " ")
     }
 
     init(file: TraceFile, start: TraceValue, end: TraceValue) {
@@ -40,6 +42,9 @@ struct TraceSummary: Equatable, Sendable {
         status = TraceRun.status(end)
         duration = end["durationMs"].int
         error = String((end["result"]["answer"].text ?? end["error"]["message"].text ?? "").prefix(4096))
+        let index = end["traceIndex"]
+        indexTerms = index["terms"].items.prefix(64).compactMap(\.text).joined(separator: " ")
+        hasRetry = ["corrections", "recoveries", "transportRetries"].contains { (index[$0].int ?? 0) > 0 }
     }
 }
 

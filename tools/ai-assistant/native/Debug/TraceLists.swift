@@ -13,7 +13,8 @@ private final class TraceCell: NSTableCellView {
         name.maximumNumberOfLines = history ? 2 : 1
         name.cell?.wraps = history
         name.cell?.usesSingleLineMode = !history
-        name.lineBreakMode = .byTruncatingTail
+        name.lineBreakMode = history ? .byWordWrapping : .byTruncatingTail
+        name.cell?.truncatesLastVisibleLine = true
         detail.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         detail.lineBreakMode = .byTruncatingTail
         detail.maximumNumberOfLines = history ? 2 : 1
@@ -122,24 +123,26 @@ final class TraceHistoryList: NSViewController, NSTableViewDataSource, NSTableVi
     func localize() {
         let current = max(0, filter.indexOfSelectedItem)
         filter.removeAllItems()
-        filter.addItems(withTitles: ["all", "failed", "incomplete", "sequence", "legacy"].map {
-            ["sequence", "legacy"].contains($0) ? $0 : L10n.app("debug.\($0)")
+        filter.addItems(withTitles: ["all", "failed", "incomplete", "sequencePath", "legacyPath", "retries"].map {
+            L10n.app("debug.\($0)")
         })
         filter.selectItem(at: current)
         table.setAccessibilityLabel(L10n.app("debug.history"))
         table.reloadData()
     }
 
-    func display(_ catalog: [TraceSummary], query: String, selected: String?) {
+    func display(_ catalog: [TraceSummary], query: String, selected: String?, conversation: String? = nil) {
         updating = true
         defer { updating = false }
         rows = catalog.filter { item in
+            if let conversation, item.conversationID != conversation { return false }
             guard query.isEmpty || item.searchable.localizedCaseInsensitiveContains(query) else { return false }
             switch filter.indexOfSelectedItem {
             case 1: return item.failed
             case 2: return item.status == "incomplete"
             case 3: return item.executor == "sequence"
             case 4: return item.executor == "legacy"
+            case 5: return item.hasRetry
             default: return true
             }
         }
@@ -164,10 +167,11 @@ final class TraceHistoryList: NSViewController, NSTableViewDataSource, NSTableVi
         let cell = traceCell(tableView, history: true)
         let time = item.date.formatted(.dateTime.month(.twoDigits).day(.twoDigits).hour().minute().second())
         let turn = item.turn.map { "  #\($0)" } ?? ""
+        let retry = item.hasRetry ? "   ↻" : ""
         let symbol = item.failed ? "exclamationmark.circle.fill" :
             item.status == "verified" ? "checkmark.circle.fill" : "circle.dashed"
         let title = item.intent.isEmpty ? item.runID : item.intent.replacingOccurrences(of: "\n", with: " ")
-        cell.configure(title, subtitle: time + turn + "\n" + item.model + "  ·  " + TraceText.duration(item.duration), symbol: symbol,
+        cell.configure(title, subtitle: time + turn + retry + "\n" + item.model + "  ·  " + TraceText.duration(item.duration), symbol: symbol,
                        color: item.failed ? .systemRed : item.status == "verified" ? .systemGreen : .secondaryLabelColor)
         cell.toolTip = [item.intent, item.model, item.executor, item.route, TraceText.label(item.status), item.runID]
             .filter { !$0.isEmpty }.joined(separator: "\n")

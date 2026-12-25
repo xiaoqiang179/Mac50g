@@ -128,3 +128,19 @@ test('重叠的同号提案按轮次归属，无从确认的回执不得消费�
   assert.equal(row('mcp_call', { toolCallId: 'same', iteration: 2 }).parentId, next.eventId);
   assert.equal(row('tool_result', { id: 'same', iteration: 2 }).parentId, next.eventId);
 });
+
+test('末行索引记录实际调用、不同重试和错误码，不从问题或录入值推测命令', () => {
+  const log = new TraceEncoder('example');
+  log.encode('run_start', { intent: 'PR1 RANK' });
+  log.encode('model_request', { recovery: true });
+  log.encode('model_response', { modelMetrics: { transportRetries: 2 },
+    response: { calls: [{ name: 'execute_sequence', arguments: { steps: [{ push: 'RANM' }, { cmd: 'DET' }] } }] } });
+  log.encode('tool_start', { name: 'execute_sequence' });
+  log.encode('tool_result', { result: { error: { code: 'unsupported_object' } } });
+  log.encode('agent_decision', { status: 'retry' });
+  log.encode('model_request', { recovery: true });
+  log.encode('model_error', { recovery: true, blocked: 'budget' });
+  const end = JSON.parse(log.encode('run_end', { result: { keys: [] }, traceIndex: { terms: ['untrusted'] } }));
+  assert.deepEqual(end.traceIndex, { modelCalls: 1, recoveries: 1, transportRetries: 2, corrections: 1,
+    terms: ['execute_sequence', 'DET', 'unsupported_object', 'budget'] });
+});
