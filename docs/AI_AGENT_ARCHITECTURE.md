@@ -9,8 +9,9 @@
 2026-12-25 完成核心架构及输入、输出协议评审。**正式助手尚未切换。**
 本文件是阶段 5 的唯一现行设计。下面区分目标行为、原型证据和待实施工作。
 
-**下一步**　[第 01 批](#01-冻结对照和计分)和[第 02 批](#02-固定序列协议)已验收。
-从[第 03 批](#03-强制思考并打通图文消息)开始，统一模型准入、思考策略和图文消息。
+**下一步**　[第 01 批](#01-冻结对照和计分)、[第 02 批](#02-固定序列协议)和
+[第 03 批](#03-强制思考并打通图文消息)已验收。
+按[第 04 批](#04-接入原文库)接入双语原文检索，把命中块和去重后的独立插图送入首轮。
 第 05、06 批可按[依赖关系](#依赖与顺序)并行推进。
 产品切换前，先按[验收清单](#验收清单)完成离线、隔离 ROM 和真实模型验证。
 
@@ -80,8 +81,22 @@ execute_sequence → MCP → Swift 宿主 → ROM
 明确提示并保留待办，不切到非思考路径。按供应商协议处理必要的多轮回放，不把推理正文作为执行证据。
 
 手册插图和实际 LCD 各自作为独立图片内容，分别进入首轮和工具结果。视觉能力单独核验。
-模型无法读取必要图片时明确说明限制，不能声称看过图片。输出预算耗尽且没有可解析序列时，
-记录截断，禁止执行残缺输入；补救也计入同一任务预算。
+模型无法读取必要图片时明确说明限制，不能声称看过图片。输出被截断或缺少正常终帧时，
+即使已经拼出完整 JSON，也不执行该轮的工具调用。补救计入同一任务预算。
+
+现行[型号表](../tools/packages/mac50g-agent/src/providers/models.ts)逐项列出允许使用的型号和视觉能力。
+服务端在建立设备客户端前检查所选型号，SDK 在发送图片前复核能力，收到响应时复核供应商报告的型号。
+沿用兼容地址时也执行这些检查。客户端只能核对协议和服务返回的信息，不能证明服务内部的推理过程。
+
+| 接口 | 未指定型号时的默认值 | [出站思考设置](../tools/packages/mac50g-agent/src/providers/sdk.ts) |
+| --- | --- | --- |
+| [DeepSeek Chat Completions](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode) | `deepseek-flash` | `thinking.type=enabled`，工具回合保留 `reasoning_content` |
+| [OpenAI Chat Completions](https://developers.openai.com/api/docs/models/gpt-5-mini) | `gpt-5-mini` | `reasoning_effort=medium`，按 `max_completion_tokens` 限制输出 |
+| [Claude Messages](https://platform.claude.com/docs/en/build-with-claude/extended-thinking) | `claude-haiku-4-5-20251001` | `thinking.type=enabled`，思考预算 4,096，工具回合保留签名 |
+
+单次输出上限为 16,384 token，包含推理和工具参数。缺报推理用量时，推理和正文分项保持未知。
+[Flash 评测](../tools/evals/README.md#flash-预算与离线报告)继续使用 `deepseek-v4-flash` 兼容名称，
+请求前按上限预留。额度不足时停止，未发出的请求不计模型调用。
 
 ## 输入协议
 
@@ -331,18 +346,25 @@ Q15 把 `PRINT` 当命令，实际栈中留下同名对象，纸带为空。非�
 
 ### 03 强制思考并打通图文消息
 
-- [ ] 在 `providers/factory.ts`、`providers/sdk.ts` 和服务端建立模型能力准入。
+- [x] 在 `providers/factory.ts`、`providers/sdk.ts` 和服务端建立模型能力准入。
   清除 `assistant.ts`、`agent.ts`、`web.ts`、真实评测和 `tools/evals/flash.mjs`
   中关闭思考的默认值或覆盖。调整评测用量预留，分别记录推理 token、正文 token 和截断。
   用 Q03 的空响应验证截断后不会发键，预算不足时应停止并说明原因，不能靠关闭思考完成。
-- [ ] 从 `tools/ai-assistant/web/src/` 的 `App.vue`、`settings-store.ts`、`types.ts`、`i18n.ts`
+- [x] 从 `tools/ai-assistant/web/src/` 的 `App.vue`、`settings-store.ts`、`types.ts`、`i18n.ts`
   移除开关、设置和请求参数。同步迁移 `native/AICredentialStore.swift` 及凭据桥。
   兼容旧设置缺字段或保存了 `false`，保留模型、地址和钥匙串凭据。
-- [ ] 扩展 `providers/provider.ts` 和 `providers/messages.ts` 的首轮用户消息，
+- [x] 扩展 `providers/provider.ts` 和 `providers/messages.ts` 的首轮用户消息，
   验证供应商对手册图文、工具结果、LCD 附件和多轮思考回放的映射。
 - **验收**　用 `sdk.test.ts`、`web.test.ts` 和 `AICredentialScriptHandlerTests.swift`
   检查实际出站请求、设置升级和双语界面。旧客户端传入关闭值不能生效。模型不兼容时发键数为零。
   首轮能收到原文与配图，第二轮能收到完整轨迹和真实 LCD。
+- **结果**　[SDK](../tools/packages/mac50g-agent/test/sdk.test.ts)、
+  [服务端](../tools/packages/mac50g-agent/test/web.test.ts)、
+  [原生偏好](../tools/ai-assistant/native-tests/AICredentialScriptHandlerTests.swift)和
+  [双语反馈](../tools/ai-assistant/web/test/i18n.test.ts)回归通过。Q03 两次截断均为零发键。
+  [图文测试](../tools/packages/mac50g-agent/test/sequence-messages.test.ts)覆盖三家接口。
+  另用本地 HTTP 替身核对 G277 原文、独立插图和历史 Q14 的完整栈与真实 LCD，图片字节一致。
+  本批未调用付费模型。正式助手仍走原有工具和检索流程。详见[开发记录 0467–0472](DEVELOPMENT_LOG.md)。
 
 ### 04 接入原文库
 

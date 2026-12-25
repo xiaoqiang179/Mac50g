@@ -164,6 +164,11 @@ node tools/ai-assistant/knowledge-base/search.mjs --search='RPN' --db tools/ai-a
 
 当前仅开放计算器操作（Calculator）。独立手册问答（Manual）和导师跟练（Tutor）已暂停。
 
+模型列表只显示[已确认支持思考和工具调用的型号](../packages/mac50g-agent/src/providers/models.ts)。
+每次请求都启用思考。升级后保留原有型号、服务地址、截图偏好和钥匙串凭据。若旧型号不兼容，
+请刷新列表并选择受支持的型号。发送屏幕截图仍可单独设置，需要模型支持图片输入。
+型号默认值和图文消息的验证范围见[思考和图像](../../docs/AI_AGENT_ARCHITECTURE.md#思考和图像)。
+
 - 对话式输入计算意图，AI 通过按键驱动真实 HP 50g ROM 计算；
 - 操作前查询 SQLite 的菜单、按键和读回步骤，也能按当前界面补查；
 - 以可展开的「工具卡片」逐步展示 `press_keys` / `read_display_text` /
