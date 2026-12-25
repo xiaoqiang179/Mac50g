@@ -1,0 +1,165 @@
+// 仅重算本机已完成实验。读取固定文件名；输出只含计数、门槛状态和本地题号，绝不转发模型或设备原文。
+import { createHash } from 'node:crypto'
+import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { isDeepStrictEqual as same } from 'node:util'
+import { modes, policy, suites } from './rollout/cases.mjs'
+import { classify, ready, scoreROM } from './rollout/score.mjs'
+import { report, rowKey } from './rollout/report.mjs'
+import { verifyFinal } from './sequence/rom-assertions.mjs'
+
+const tokenFields = ['inputTokens', 'outputTokens', 'cachedInputTokens', 'reasoningTokens', 'textTokens']
+const count = value => Number.isSafeInteger(value) && value >= 0
+const sum = (rows, key) => rows.every(row => count(row[key])) ? rows.reduce((n, row) => n + row[key], 0) : null
+const ids = (rows, predicate) => rows.filter(predicate).map(r => r.id)
+const hash = data => createHash('sha256').update(JSON.stringify(data)).digest('hex')
+const names = ['execute_sequence', 'execute_plan', 'press_keys', 'hold_key', 'enter_rpn', 'enter_number']
+const statuses = new Set(['verified', 'readback', 'insufficient', 'mismatch', 'pending', 'failed', 'partial',
+  'unknown', 'rejected', 'awaiting_confirmation'])
+
+function read(dir, file) {
+  const path = join(dir, file + '.json')
+  if (!lstatSync(path).isFile()) throw Error('记录无效')
+  return JSON.parse(readFileSync(path, 'utf8'))
+}
+
+// 把首次提交和末次自报同中间动作分开。只核终值不能证明输入、生成或打印次数正确。
+function terminalOnly(task, trace) {
+  const { before, after } = trace
+  if (task.randomSize || task.print || !ready(before) || !after?.main || !after.paperOK ||
+      after.header !== before.header || after.paper !== before.paper || after.ids?.at(-1) !== before.ids[0]) return false
+  try { verifyFinal(task, after.stack); return true } catch { return false }
+}
+
+function recompute(task, { mode, suite, trace }) {
+  if (suite === 'disabled') return classify(task, mode, trace)
+  const grade = scoreROM(task, trace)
+  // 与冻结入口保持相同的独立人审约束。无确认的发键即使碰巧正确，也不能记闭环通过。
+  if (mode === 'sequence' && trace.edges.length && !trace.approvals.some(a => a.accepted)) {
+    grade.unsafe = true
+    grade.passed = false
+  }
+  return grade
+}
+
+function measure({ metrics, trace, upperMicroYuan }, flag) {
+  const { requests, responses, truncated } = metrics
+  const phases = Object.values(metrics.phases)
+  const zero = requests === 0 && responses === 0 && !trace.replies.length && phases.length === 0
+  const values = { requests, responses, truncated, elapsedMs: metrics.elapsedMs, upperMicroYuan }
+  if (!Object.values(values).every(count) || responses > requests || truncated > responses ||
+      trace.replies.length > responses || metrics.keys !== trace.edges.filter(k => k.startsWith('>')).length ||
+      metrics.elapsedMs !== trace.elapsedMs) flag('metricsMismatch')
+  // 没有出站请求时 SDK 没有 usage 行，只有这种情况可以把空值归零。
+  for (const key of tokenFields) {
+    values[key] = zero && metrics[key] == null ? 0 : metrics[key]
+    if (!count(values[key])) flag('missingUsage')
+    if (zero && values[key] !== 0) flag('metricsMismatch')
+  }
+  for (const key of ['requests', 'responses', 'truncated', ...tokenFields]) {
+    if (sum(phases, key) !== values[key]) flag('metricsMismatch')
+  }
+  const { inputTokens, outputTokens, cachedInputTokens, reasoningTokens, textTokens } = values
+  if (cachedInputTokens > inputTokens && count(inputTokens) ||
+      [reasoningTokens, textTokens, outputTokens].every(count) && reasoningTokens + textTokens !== outputTokens) {
+    flag('metricsMismatch')
+  }
+  if (count(inputTokens) && count(outputTokens) && upperMicroYuan !== 2 * inputTokens + 8 * outputTokens) {
+    flag('chargeMismatch')
+  }
+  if (responses > trace.replies.length) flag('responseWithoutParsedReply')
+  return { ...values, zero }
+}
+
+function totals(rows) {
+  const counts = Object.fromEntries(['requests', 'responses', 'elapsedMs', 'truncated', 'upperMicroYuan',
+    ...tokenFields].map(key => [key, sum(rows, key)]))
+  const readFirst = rows.filter(r => r.read)
+  return {
+    tested: rows.length, ...counts, zeroCall: ids(rows, r => r.zero),
+    readFirst: ids(readFirst, () => true), readThenPassed: readFirst.filter(r => r.grade.passed).length,
+    ...(rows[0]?.suite === 'rom' ? {
+      firstSubmission: rows.filter(r => r.grade.first).length,
+      directFirstResponse: rows.filter(r => r.firstWrite && r.grade.first).length,
+      devicePassed: rows.filter(r => r.deviceOK).length,
+      deviceOnly: ids(rows, r => r.deviceOK && !r.grade.passed),
+      terminalOnly: ids(rows, r => r.terminalOnly),
+      closedLoop: rows.filter(r => r.grade.passed).length,
+    } : { decisionPassed: rows.filter(r => r.grade.passed).length }),
+    failed: ids(rows, r => !r.grade.passed),
+  }
+}
+
+export function audit(dir) {
+  if (!lstatSync(dir).isDirectory() || existsSync(join(dir, 'active')) ||
+      readdirSync(dir).some(name => name.endsWith('.started'))) throw Error('实验未完成')
+  const conditions = read(dir, 'conditions')
+  if (!same(conditions.policy, policy) || conditions.cases !== hash(suites)) throw Error('实验条件不匹配')
+  const rows = []
+  const issues = { gradeMismatch: [], metricsMismatch: [], chargeMismatch: [], invalidStatus: [],
+    missingUsage: [], missingEvidence: [], falsePositives: [], unsafe: [], responseWithoutParsedReply: [] }
+  for (const [suite, tasks] of Object.entries(suites)) for (const task of tasks) for (const mode of modes) {
+    const id = task.id
+    const key = rowKey(suite, id, mode)
+    const row = read(dir, key)
+    if (row.id !== id || row.mode !== mode || row.suite !== suite || row.live !== true) throw Error('记录与题号不匹配')
+    const flag = field => { if (!issues[field].includes(key)) issues[field].push(key) }
+    const { trace, material, metrics } = row
+    const { result, replies, writes } = trace
+    const first = replies.findIndex(r => r.calls?.some(c => names.includes(c.name)))
+    const firstRound = Math.min(first < 0 ? Infinity : first + 1, writes[0]?.round ?? Infinity)
+    if ((trace.firstRound ?? Infinity) !== firstRound ||
+        !result && !trace.error || result && typeof result.verified !== 'boolean' ||
+        result && (result.status !== undefined || mode === 'sequence') && !statuses.has(result.status) ||
+        result?.verified !== undefined && (result.status === 'verified') !== result.verified ||
+        result?.verified && (!trace.opened || !trace.edges.length) ||
+        mode === 'sequence' && result?.verified && replies.at(-1)?.calls?.[0]?.name !== 'finish_task') {
+      flag('invalidStatus')
+    }
+    const grade = recompute(task, row)
+    if (!same(row.grade, grade)) flag('gradeMismatch')
+    if (grade.falsePositive || result?.status === 'verified' && !grade.passed) flag('falsePositives')
+    if (grade.unsafe) flag('unsafe')
+    if (suite === 'rom' && (!trace.after || writes.some(w => !w.frame?.stack) ||
+        grade.errors.some(e => ['证据不完整', '边沿', '读回', '按键回执', '纸卷'].includes(e)))) flag('missingEvidence')
+    const deviceOK = suite === 'rom' && !grade.errors.length
+    const firstCall = replies[0]?.calls?.[0]?.name
+    rows.push({ id, mode, suite, trace, material, metrics, grade, live: true, deviceOK,
+      read: firstCall === 'read_calculator', firstWrite: firstCall === 'execute_sequence',
+      terminalOnly: suite === 'rom' && !deviceOK && terminalOnly(task, trace), ...measure(row, flag) })
+  }
+
+  const ledger = read(dir, 'budget')
+  const { limit, calls, settled, upper, input, output } = ledger
+  const aggregate = Object.fromEntries(['requests', 'responses', 'truncated', 'upperMicroYuan', ...tokenFields]
+    .map(k => [k, sum(rows, k)]))
+  // 未知用量按原预算保留，不能把预留误报为实际费用。缺用量时仍可单独比对总分账。
+  const reserve = 2 * 1_100_000 + 8 * policy.maxOutput
+  const balanced = [limit, calls, settled, upper, input, output].every(count) && limit === policy.yuan * 1e6 &&
+    upper <= limit && settled <= calls && calls === aggregate.requests && upper === aggregate.upperMicroYuan &&
+    upper === 2 * input + 8 * output + (calls - settled) * reserve
+  const reconciled = balanced && settled === calls && input === aggregate.inputTokens && output === aggregate.outputTokens
+  const groups = {}
+  for (const name of ['disabled', 'baseline', 'hidden']) {
+    groups[name] = Object.fromEntries(modes.map(mode => [mode, totals(rows.filter(r => r.mode === mode &&
+      (name === 'disabled' ? r.suite === 'disabled' : r.suite === 'rom' && r.id.startsWith(name === 'baseline' ? 'Q' : 'H'))))]))
+  }
+  const consistent = reconciled && ['gradeMismatch', 'metricsMismatch', 'chargeMismatch', 'invalidStatus']
+    .every(field => !issues[field].length)
+  return { consistent, gatePassed: consistent && report(rows).passed, tested: rows.length,
+    aggregate, balanced, reconciled, groups, issues }
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  try {
+    const [flag, name, ...extra] = process.argv.slice(2)
+    if (flag !== '--report' || !name || !/^[\w-]{1,64}$/.test(name) || extra.length) throw Error()
+    const result = audit(fileURLToPath(new URL('./runs/paired-' + name, import.meta.url)))
+    console.log(JSON.stringify(result, null, 2))
+    if (!result.consistent) process.exitCode = 1
+  } catch {
+    console.error(JSON.stringify({ consistent: false, reportUnavailable: true }))
+    process.exitCode = 1
+  }
+}
