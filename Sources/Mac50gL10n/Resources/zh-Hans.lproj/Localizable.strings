@@ -267,3 +267,5 @@
 "debug.failureList" = "被拒或未完成的调用";
 "debug.onlyAttempts" = "预算拦截保留在时间线中，未计入模型请求或用量。";
 "debug.tracedKeys" = "记录到的按键";
+
+"debug.attempt" = "第 %@ 次发送";

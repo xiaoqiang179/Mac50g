@@ -2,6 +2,7 @@ import Foundation
 import Mac50gL10n
 
 struct TraceSnapshot {
+    let eventID: Int
     let label: String
     let source: String
     let fields: TraceValue
@@ -9,7 +10,14 @@ struct TraceSnapshot {
 
 extension TraceRun {
     func request(near event: TraceEvent) -> TraceEvent? {
-        modelCalls.last { $0.id <= event.id } ?? modelCalls.first
+        if event.modelCall { return event }
+        if let parent = event.parent, events.indices.contains(parent), events[parent].modelCall { return events[parent] }
+        return modelCalls.last { $0.id <= event.id } ?? modelCalls.first
+    }
+
+    func transport(for call: TraceEvent, selection: TraceEvent) -> TraceEvent? {
+        if selection.type == "model_outbound" { return selection }
+        return events.last { $0.parent == call.id && $0.type == "model_outbound" }
     }
 
     func snapshots(for call: TraceEvent) -> [TraceSnapshot] {
@@ -31,12 +39,17 @@ extension TraceRun {
                 if call.id == modelCalls.first?.id { fields["tools"] = fields["tools"] ?? setup?["tools"] }
             }
             let source = item.modelCall ? "preAssembly" : item.type
-            return TraceSnapshot(label: label, source: source, fields: .object(fields))
+            let attempt = row["attempt"].int.map { "   ·   " + L10n.app("debug.attempt", String($0)) } ?? ""
+            return TraceSnapshot(eventID: item.id, label: label + attempt, source: source, fields: .object(fields))
         }
     }
 
     func baseline(near item: TraceEvent) -> TraceSnapshot? {
-        guard let call = request(near: item), let context = snapshots(for: call).last else { return nil }
+        guard let call = request(near: item) else { return nil }
+        let options = snapshots(for: call)
+        // 选中某次重发时只比较那一次。缺少请求体时不得拿相邻尝试填充。
+        let selected = item.type == "model_context" ? item : transport(for: call, selection: item)
+        guard let context = options.last(where: { selected == nil || selected?.id == $0.eventID }) else { return nil }
         var fields = context.fields.fields
         // 按同一模型轮次比较提案。无效工具参数也来自模型回复，不能用过滤后的空参数代替。
         fields["calls"] = .array(call.reply["response"]["calls"].items.map {
@@ -50,7 +63,7 @@ extension TraceRun {
         fields["route"] = end["route"]
         fields["status"] = .string(status)
         fields["durationMs"] = call.reply["durationMs"]
-        return TraceSnapshot(label: context.label, source: context.source, fields: .object(fields))
+        return TraceSnapshot(eventID: context.eventID, label: context.label, source: context.source, fields: .object(fields))
     }
 }
 
@@ -62,14 +75,15 @@ extension TraceReport {
         let before: TraceSnapshot?, after: TraceSnapshot?
         switch mode {
         case 1:
-            before = local.first
+            before = local.first { $0.source == "preAssembly" }
             after = local.first { $0.source == "model_context" }
         case 2:
             before = local.first { $0.source == "model_context" }
-            after = local.last { $0.source == "model_outbound" }
+            let attempt = run.transport(for: call, selection: event)
+            after = local.first { $0.eventID == attempt?.id }
         default:
             before = pinned ?? run.modelCalls.last(where: { $0.id < call.id }).flatMap { run.baseline(near: $0) }
-            after = run.baseline(near: call)
+            after = run.baseline(near: event)
         }
         guard let before, let after else {
             report.add(.muted, L10n.app("debug.noPair"))

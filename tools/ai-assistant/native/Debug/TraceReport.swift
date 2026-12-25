@@ -319,10 +319,13 @@ struct TraceReport {
         }
         if let model {
             report.add(.title, run.title(model))
-            let outbound = calls.last { $0.type == "model_outbound" && $0.record["messages"].exists }
-            if outbound == nil { report.add(.muted, L10n.app("debug.outboundMissing")) }
+            let direct = event.type == "model_context" || event.type == "model_outbound"
+            let outbound = run.transport(for: model, selection: event)
+            if outbound?.record["messages"].exists != true {
+                report.add(.muted, L10n.app("debug.outboundMissing"))
+            }
             let assembled = calls.last { $0.type == "model_context" }
-            if let snapshot = outbound ?? assembled {
+            if let snapshot = direct ? event : (outbound ?? assembled) {
                 report.add(.heading, run.title(snapshot))
                 report.request(snapshot.record)
             } else {

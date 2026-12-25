@@ -267,3 +267,5 @@
 "debug.failureList" = "Rejected or incomplete calls";
 "debug.onlyAttempts" = "Blocked requests are shown on the timeline and excluded from usage totals.";
 "debug.tracedKeys" = "Recorded keys";
+
+"debug.attempt" = "Send attempt %@";

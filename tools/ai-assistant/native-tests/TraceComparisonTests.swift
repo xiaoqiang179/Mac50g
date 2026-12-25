@@ -4,6 +4,31 @@ import Mac50gL10n
 @testable import Mac50gAIAssistant
 
 struct TraceComparisonTests {
+    @Test func explicitTransportSelectionDoesNotSubstituteTheLastRetry() throws {
+        var reader = TraceReader()
+        reader.consume(Data("""
+        {"type":"model_request","eventId":1,"messages":[{"content":"initial"}]}
+        {"type":"model_context","parentId":1,"messages":[{"content":"local"}]}
+        {"type":"model_outbound","parentId":1,"attempt":1,"messages":[{"content":"first attempt"}]}
+        {"type":"model_outbound","parentId":1,"attempt":2,"messages":[{"content":"last attempt"}]}
+        {"type":"model_outbound","parentId":1,"attempt":3,"issue":"body_unavailable"}
+        """.utf8))
+        let run = reader.snapshot()
+        let first = run.events[2]
+        let report = TraceReport.context(first, run: run).lines.map(\.text)
+        #expect(report.contains("first attempt"))
+        #expect(!report.contains("last attempt"))
+        let comparison = TraceReport.comparison(first, run: run, pinned: nil, mode: 2)
+        #expect(comparison.lines.contains { $0.text.contains("first attempt") })
+        #expect(!comparison.lines.contains { $0.text.contains("last attempt") })
+        #expect(run.baseline(near: first)?.eventID == first.id)
+        #expect(run.baseline(near: run.events[4]) == nil)
+        #expect(run.baseline(near: run.events[0]) == nil)
+        let missing = TraceReport.context(run.events[4], run: run).lines.map(\.text)
+        #expect(!missing.contains("last attempt"))
+        #expect(missing.contains { $0.contains("body_unavailable") })
+    }
+
     private func fixture() -> TraceRun {
         var reader = TraceReader()
         reader.consume(Data("""

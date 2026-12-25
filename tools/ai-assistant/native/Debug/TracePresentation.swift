@@ -56,6 +56,9 @@ extension TraceRun {
     }
 
     func title(_ event: TraceEvent) -> String {
+        if event.type == "model_outbound", let attempt = event.record["attempt"].int {
+            return TraceText.label(event.type) + "  #\(attempt)"
+        }
         if event.modelCall {
             let ordinal = (modelCalls.firstIndex { $0.id == event.id } ?? 0) + 1
             return TraceText.label(event.type) + "  #\(ordinal)"
