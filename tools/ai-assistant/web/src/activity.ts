@@ -1,5 +1,5 @@
 import type { ActivityEntry, ChatMessage, Evidence, RunPayload, StreamEvent } from './types.js'
-import { buildToolRecord, sequenceStatus } from './tool-summary.js'
+import { buildToolRecord, completeView, sequenceStatus } from './tool-summary.js'
 
 // 仅连续的思考增量合并；工具调用和模型轮次边界封存旧条目。
 export function finishActivity(entries: ActivityEntry[]): void {
@@ -11,9 +11,9 @@ export function finishRun(entries: ActivityEntry[]): void {
   finishActivity(entries)
   // 状态变化只封存思考。只有整条 SSE 流结束后才判断工具是否丢失回执。
   for (const entry of entries) {
-    if (entry.type === 'tool' && entry.tool.status === 'running' && entry.tool.name === 'execute_sequence') {
-      entry.tool.status = 'unknown'
-    }
+    if (entry.type !== 'tool' || entry.tool.status !== 'running') continue
+    if (entry.tool.name === 'execute_sequence') entry.tool.status = 'unknown'
+    if (entry.tool.name === 'read_calculator') entry.tool.status = 'error'
   }
 }
 
@@ -81,8 +81,9 @@ export function applyActivityEvent(entries: ActivityEntry[], event: StreamEvent)
     const entry = entries.find(e => e.type === 'tool' && e.tool.id === event.id
       && e.tool.name === event.name && e.tool.status === 'running')
     if (entry?.type !== 'tool') return
-    entry.tool.status = event.name === 'execute_sequence'
-      ? sequenceStatus(event.result, event.error) : event.error ? 'error' : 'done'
+    if (event.name === 'execute_sequence') entry.tool.status = sequenceStatus(event.result, event.error)
+    else if (event.name === 'read_calculator' && !completeView(event.result)) entry.tool.status = 'error'
+    else entry.tool.status = event.error ? 'error' : 'done'
     entry.tool.error = event.error
     entry.tool.result = event.result
   }

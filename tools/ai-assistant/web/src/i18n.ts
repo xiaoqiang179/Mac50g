@@ -123,6 +123,7 @@ export const translations = {
   failed: ['Failed', '失败'],
   noDetails: ['(No details)', '(无详情)'],
   'tool.execute_sequence': ['Calculator sequence', '计算器操作序列'],
+  'tool.read_calculator': ['Read stack and display', '读取栈和屏幕'],
   executed: ['Sequence executed', '序列已执行'],
   checkingGoal: ['Sequence executed. The task still needs verification.', '序列已执行，任务目标待核验。'],
   sequenceDeclined: ['Declined before input', '发键前已拒绝'],

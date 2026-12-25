@@ -54,6 +54,47 @@ test('步骤与逐层读回、六个软键和当前纸带独立展示，工具�
   assert.match(summary.value, /New printer output · 5 bytes\n289$/)
 })
 
+test('只读工具逐层列出现场和完整六槽，切换语言后仍不显示原始数据或声明执行成功', () => {
+  const entries: ActivityEntry[] = []
+  const read = { name: 'read_calculator', id: 'read', args: {} }
+  applyActivityEvent(entries, { type: 'tool_start', ...read })
+  applyActivityEvent(entries, { type: 'tool_result', ...read, result: {
+    stack: completed.stack, display, raw: 'secret', lcd: { data: 'secret' }, printer,
+  } })
+  const [entry] = entries
+  assert.ok(entry.type === 'tool')
+  assert.equal(entry.tool.status, 'done')
+  assert.equal(entry.tool.title, '读取栈和屏幕')
+  assert.match(entry.tool.detail, /1 · 289\n  2 · 73\n\n屏幕：RAD/)
+  assert.match(entry.tool.detail, /F1 · EDIT  F2 · —  F3 · RCL  F4 · —  F5 · —  F6 · CLEAR/)
+  assert.doesNotMatch(entry.tool.detail, /secret|已验证|已执行|纸带/)
+  language.value = 'en'
+  assert.equal(entry.tool.title, 'Read stack and display')
+  assert.match(entry.tool.detail, /Display: RAD/)
+  assert.match(toolDetail(read.name, {}, { display, stack: { depth: 0, levels: [] } }), /^Empty stack/)
+})
+
+test('缺层和缺软键不能冒充完整读回，流结束但缺回执时只读工具标为失败', () => {
+  const incomplete = { stack: { depth: 1, levels: [completed.stack.levels[1]] },
+    display: { ...display, softkeys: display.softkeys.slice(1) } }
+  const read = { name: 'read_calculator', id: 'read', args: {} }
+  const entries: ActivityEntry[] = []
+  applyActivityEvent(entries, { type: 'tool_start', ...read })
+  applyActivityEvent(entries, { type: 'tool_result', ...read, result: incomplete })
+  applyActivityEvent(entries, { type: 'tool_start', ...read })
+  finishRun(entries)
+  assert.deepEqual(entries.map(e => e.type === 'tool' && e.tool.status), ['error', 'error'])
+  const first = entries[0]
+  assert.ok(first.type === 'tool')
+  assert.equal(first.tool.detail, '未读到完整栈\n\n屏幕不可用')
+  for (const result of [
+    { ...completed, stack: incomplete.stack }, { ...completed, display: incomplete.display },
+    { ...completed, stack: steps[0].stack },
+    { ...completed, steps: [{ ...steps[0], stack: incomplete.stack }, ...steps.slice(1)] },
+    { ...completed, printer: { ...printer, bytes: 0 } },
+  ]) assert.equal(sequenceStatus(result), 'unknown')
+})
+
 test('中断时只列实际尝试的步骤，错误文字不能遮住按键状态和栈证据', () => {
   const card = record(partial, partial.error.message)
   assert.equal(card.status, 'partial')

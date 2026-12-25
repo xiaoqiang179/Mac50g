@@ -22,21 +22,59 @@ export function toolStatusLabel(status: ToolStatus): string {
   return t(toolLabels[status])
 }
 
+// 不能用数组下标补造栈层，也不能把缺失的软键当作空槽。只显示可核对的公开字段。
+function stackLevels(stack: unknown) {
+  const { levels, depth } = asRecord(stack)
+  if (!Array.isArray(levels) || levels.length !== depth || !levels.every((row, index) => {
+    const { level, type, value } = asRecord(row)
+    return level === index + 1 && typeof type === 'string'
+      && (type === 'unknown' ? value === null : typeof value === 'string' && value.length > 0)
+  })) return
+  return levels
+}
+
+function validDisplay(display: unknown): display is { text: string; softkeys: string[] } {
+  const { text, softkeys } = asRecord(display)
+  return typeof text === 'string' && Array.isArray(softkeys) && softkeys.length === 6
+    && softkeys.every(key => typeof key === 'string')
+}
+
+function displayLines(display: unknown): string[] {
+  if (!validDisplay(display)) return [t('displayUnavailable')]
+  const { text, softkeys } = display
+  return [t('display', text), softkeys.map((key, i) => `F${i + 1} · ${key || '—'}`).join('  ')]
+}
+
+export function completeView(result: unknown): boolean {
+  const { stack, display } = asRecord(result)
+  return !!stackLevels(stack) && validDisplay(display)
+}
+
 // SSE 中断或丢失返回值时，不能仅凭没有 error 就标成完成。执行进度也不代表任务核验结论。
 export function sequenceStatus(result: unknown, error?: string): ToolStatus {
   const { status, executed, total, steps, stack, display, printer, error: issue } = asRecord(result)
   if (status === 'rejected') return 'rejected'
   if (status === 'interrupted') return typeof executed === 'number' && executed > 0 ? 'partial' : 'interrupted'
-  if (!error && !issue && status === 'completed' && typeof total === 'number' && total > 0 && executed === total
-    && Array.isArray(steps) && steps.length === total && steps.every((s, i) => s?.step === i + 1 && s.stack)
-    && stack && display && asRecord(printer).available === true) return 'executed'
-  return 'unknown'
+  if (error || issue || status !== 'completed' || typeof total !== 'number' || total < 1 || executed !== total
+    || !Array.isArray(steps) || steps.length !== total || !validDisplay(display)) return 'unknown'
+  const { available, bytes, text } = asRecord(printer)
+  if (available !== true || typeof bytes !== 'number' || !Number.isSafeInteger(bytes)
+    || bytes < 0 || typeof text !== 'string' || (bytes === 0 && text)) return 'unknown'
+  const final = stackLevels(stack)
+  if (!final) return 'unknown'
+  for (const [index, step] of steps.entries()) {
+    const levels = stackLevels(step?.stack)
+    if (!levels || step.step !== index + 1) return 'unknown'
+    if (index === total - 1 && (levels.length !== final.length ||
+      levels.some((row, i) => row.type !== final[i].type || row.value !== final[i].value))) return 'unknown'
+  }
+  return 'executed'
 }
 
 function stackLines(value: unknown): string[] {
-  const { levels, depth } = asRecord(value)
-  if (!Array.isArray(levels) || depth !== levels.length) return [t('stackUnavailable')]
-  if (depth === 0) return [t('emptyStack')]
+  const levels = stackLevels(value)
+  if (!levels) return [t('stackUnavailable')]
+  if (!levels.length) return [t('emptyStack')]
   return levels.map((raw, i) => {
     const { value } = asRecord(raw)
     return `  ${i + 1} · ${typeof value === 'string' ? value : t('unknownObject')}`
@@ -70,11 +108,7 @@ function sequenceDetail(result: Record<string, unknown>, error?: string): string
     }
     if (!result.steps.length && result.stack) lines.push('', ...stackLines(result.stack))
   }
-  const { text, softkeys } = asRecord(result.display)
-  if (typeof text === 'string') lines.push('', t('display', text))
-  if (Array.isArray(softkeys) && softkeys.length === 6) {
-    lines.push(softkeys.map((key, i) => `F${i + 1} · ${typeof key === 'string' && key || '—'}`).join('  '))
-  }
+  if (result.display) lines.push('', ...displayLines(result.display))
   const paper = asRecord(result.printer)
   if (paper.available === false) lines.push('', t('printerUnavailable'))
   if (paper.available === true && Number.isSafeInteger(paper.bytes)) {
@@ -146,6 +180,8 @@ export function toolDetail(name: string, args: Record<string, unknown>, result: 
   switch (name) {
     case 'execute_sequence':
       return sequenceDetail(r, error)
+    case 'read_calculator':
+      return [...stackLines(r.stack), '', ...displayLines(r.display)].join('\n')
     case 'search_hp50g_manual': {
       if (r.format === 'original-v1') return handbookDetail(r)
       const passages = Array.isArray(r['results']) ? r['results'].map(asRecord) : []
