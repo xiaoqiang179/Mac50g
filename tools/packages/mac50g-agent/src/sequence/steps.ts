@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { bindTimeoutSignal, isTimeoutReason, sleep } from '../abort.js';
 import type { MCPToolHandle } from '../mcp-client.js';
 import { startEvidence } from './evidence.js';
@@ -16,6 +17,8 @@ export interface LockedRun {
   signal?: AbortSignal;
   current: () => boolean;
   readTimeoutMs: number;
+  inputRevision?: number;
+  onWrite?: (id: string) => void;
 }
 
 export function stopped(signal?: AbortSignal) {
@@ -54,8 +57,11 @@ export async function runSteps(plan: PreparedSequence, evidence: Evidence, run: 
     let inputSent: boolean | null = null;
     try {
       // 先校验整步回执，再等设备排空。每轮只发一个请求，后缀始终留在本机。
+      // 标识由本机在发键前生成，不接受模型提供的旧编号。旧宿主没有输入计数，不能补证。
+      const writeID = run.inputRevision === undefined ? undefined : randomUUID();
+      if (writeID) run.onWrite?.(writeID);
       const raw = await tools.callTool('press_keys', {
-        keys: [...step.keys], holdMs: 60, intervalMs: 180, sessionID,
+        keys: [...step.keys], holdMs: 60, intervalMs: 180, sessionID, ...(writeID && { writeID }),
       }, signal);
       const receipt = checkReceipt(raw, step.keys);
       run.keys.push(...receipt.accepted);
@@ -71,6 +77,12 @@ export async function runSteps(plan: PreparedSequence, evidence: Evidence, run: 
         sessionID, signal, timeoutMs: run.readTimeoutMs, expectedInput: step.entry?.text,
       });
       if (!run.current()) return evidence.stop('stale_authority', '任务或授权已改变，停止后续操作', true, after, true);
+      if (!after.issue && run.inputRevision !== undefined) {
+        run.inputRevision += step.keys.length;
+        if (after.device?.inputRevision !== run.inputRevision || after.device.lastWriteID !== writeID) {
+          return evidence.stop('input_changed', '按键批次或实际输入次数不符，已停止。', true, after, true);
+        }
+      }
       if (!after.issue && after.device?.modifiers !== (step.entry?.modifiers ?? 0)) {
         return evidence.stop('modifier_pending', '修饰键状态与预期不符，已停止后续操作', true, after);
       }

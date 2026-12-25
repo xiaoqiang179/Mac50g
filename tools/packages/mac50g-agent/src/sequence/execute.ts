@@ -32,10 +32,17 @@ export interface SequenceAuthorization {
   execute(input: unknown, runtime: Runtime): Promise<SequenceReply>;
 }
 
+export interface UncertainWrite {
+  writeID: string;
+  attempted: PreparedSequence;
+  step: PreparedSequence['steps'][number];
+}
+
 interface Continuation {
   initial: SequenceObservation;
   steps: PreparedSequence['steps'];
-  settle(steps: PreparedSequence['steps'], snapshot: SequenceObservation, blocked: boolean): void;
+  settle(steps: PreparedSequence['steps'], snapshot: SequenceObservation, blocked: boolean,
+    uncertain?: UncertainWrite): void;
 }
 
 // 同一进程抢占同一设备时直接拒绝，不能排队后在已变化的现场执行旧提案。跨进程由宿主锁仲裁。
@@ -54,7 +61,7 @@ function sceneFrom(before: SequenceObservation, state: AuthorizationState): Sequ
 
 async function locked(plan: PreparedSequence, before: SequenceObservation, current: () => boolean,
     session: CalculatorSession, runtime: Runtime, timeout: number,
-    confirmed: (snapshot: SequenceObservation) => void): Promise<SequenceReply> {
+    confirmed: (snapshot: SequenceObservation) => void, onWrite: (id: string) => void): Promise<SequenceReply> {
   const { signal, keys, readTimeoutMs = 10_000 } = runtime;
   const total = plan.steps.length;
   try {
@@ -78,7 +85,8 @@ async function locked(plan: PreparedSequence, before: SequenceObservation, curre
   }
   const evidence = startEvidence(plan, fresh, confirmed);
   if ('result' in evidence) return evidence;
-  return runSteps(plan, evidence, { tools, sessionID, signal, keys, current, readTimeoutMs });
+  return runSteps(plan, evidence, { tools, sessionID, signal, keys, current, readTimeoutMs,
+    inputRevision: before.device!.inputRevision, onWrite });
 }
 
 function suffix(full: PreparedSequence, offset: number, scene: SequenceScene): PreparedSequence {
@@ -155,10 +163,10 @@ export function authorizeSequence(
       const bound = bindTimeoutSignal(runtime.signal, timeout);
       let reply: SequenceReply;
       let released;
-      let latest = before, previous = before;
+      let latest = before, previous = before, writeID: string | undefined;
       try {
         reply = await locked(plan, before, current, session, { ...runtime, signal: bound.signal }, timeout,
-          snapshot => { previous = latest; latest = snapshot; });
+          snapshot => { previous = latest; latest = snapshot; }, id => { writeID = id; });
       } finally {
         bound.dispose();
         try { released = await session.release(); }
@@ -173,7 +181,23 @@ export function authorizeSequence(
             message: '已读回末步，但未确认解锁，请勿重复执行' },
         } };
       }
-      continuation?.settle(full.steps.slice(0, offset + reply.result.executed), latest, reply.result.status !== 'completed');
+      if (continuation) {
+        const { result } = reply;
+        const end = offset + result.executed;
+        let uncertain: UncertainWrite | undefined;
+        // 仅保存发出后无法确认的一步。按最后可信栈重建层引用，不带入从未发送的后缀。
+        if (result.status === 'unknown' && writeID && result.error.step === result.executed + 1 &&
+            ['receipt_lost', 'read_failed', 'release_unknown', 'cancelled', 'timeout'].includes(result.error.code)) {
+          const base = sceneFrom(latest, state);
+          if (base && full.steps[end]) {
+            const local = suffix(full, end, base);
+            const [step] = local.steps;
+            uncertain = { writeID, step: full.steps[end],
+              attempted: { ...local, steps: [step], keyCount: step.keys.length } };
+          }
+        }
+        continuation.settle(full.steps.slice(0, end), latest, result.status !== 'completed', uncertain);
+      }
       return reply;
     },
   };

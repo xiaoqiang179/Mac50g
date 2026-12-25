@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { authorizeSequence, type AuthorizationState, type SequenceAuthorization } from './execute.js';
+import { authorizeSequence, type AuthorizationState, type SequenceAuthorization, type UncertainWrite } from './execute.js';
 import type { PreparedSequence } from './preflight.js';
 import type { SequenceObservation } from './readback.js';
 
@@ -7,6 +7,7 @@ export interface SequenceProgress {
   steps: PreparedSequence['steps'];
   snapshot: SequenceObservation;
   blocked: boolean;
+  uncertain?: UncertainWrite;
 }
 
 export interface SequenceLedger {
@@ -20,15 +21,17 @@ function copySnapshot(snapshot: SequenceObservation): SequenceObservation {
   return copy;
 }
 
-/** 只供同一任务的模型补救使用。没有跨轮恢复入口，也不能从工具 JSON 重建可信进度。 */
+/** 恢复起点必须来自本会话复核后的检查点，不接受客户端历史或工具 JSON。 */
 export function createSequenceLedger(
   initial: SequenceObservation, readState: () => AuthorizationState | undefined,
+  restored?: SequenceProgress,
 ): SequenceLedger {
   const origin = copySnapshot(initial);
   const state = structuredClone(readState());
-  let snapshot = origin;
-  let steps: SequenceProgress['steps'] = [];
-  let blocked = !state?.ready || !state.revision.trim();
+  let snapshot = restored ? copySnapshot(restored.snapshot) : origin;
+  let steps: SequenceProgress['steps'] = structuredClone(restored?.steps ?? []);
+  let uncertain: UncertainWrite | undefined;
+  let blocked = !state?.ready || !state.revision.trim() || !!restored?.blocked || !!restored?.uncertain;
   let ticket: SequenceAuthorization | undefined;
 
   function current() {
@@ -48,7 +51,8 @@ export function createSequenceLedger(
       if (ticket) return ticket;
       const next = authorizeSequence(snapshot, current, {
         initial: origin, steps,
-        settle(confirmed, latest, stop) {
+        settle(confirmed, latest, stop, attempted) {
+          uncertain = attempted;
           steps = confirmed;
           snapshot = latest;
           blocked ||= stop;
@@ -69,7 +73,8 @@ export function createSequenceLedger(
       return ticket;
     },
     progress() {
-      return { steps: structuredClone(steps), snapshot: copySnapshot(snapshot), blocked };
+      return { steps: structuredClone(steps), snapshot: copySnapshot(snapshot), blocked,
+        ...(uncertain && { uncertain: structuredClone(uncertain) }) };
     },
   };
 }

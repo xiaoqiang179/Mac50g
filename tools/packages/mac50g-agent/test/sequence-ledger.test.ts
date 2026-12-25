@@ -211,3 +211,45 @@ test('跨段身份校验沿用授权旧层和步骤实测身份，不能用同�
   assert.equal(ledger.progress().blocked, true);
   assert.deepEqual(ledger.progress().steps.at(-1)!.expected, [{ level: 1 }, { level: 1 }, { level: 1 }]);
 });
+
+test('批次标识与实际按下计数都须连续，丢回执只保存尝试的一步', async () => {
+  for (const mode of ['normal', 'extra', 'other', 'lost']) {
+    const f = await fixture();
+    let inputRevision = 8;
+    let lastWriteID: string | undefined;
+    f.initial.device!.inputRevision = inputRevision;
+    const ids = new Set<string>();
+    f.transport.handle = async (name, args, signal) => {
+      const result = await f.serve(name, args, signal);
+      if (name === 'read_stack_snapshot') return { ...result as object, inputRevision,
+        ...(lastWriteID && { lastWriteID }) };
+      if (name === 'press_keys') {
+        assert.ok(typeof args.writeID === 'string' && !ids.has(args.writeID));
+        ids.add(args.writeID);
+        inputRevision += (args.keys as string[]).length;
+        lastWriteID = args.writeID;
+        if (ids.size === 2) {
+          if (mode === 'other') lastWriteID = 'other';
+          if (mode === 'extra') inputRevision++;
+          if (mode === 'lost') throw Error('断线');
+        }
+      }
+      return result;
+    };
+    const ledger = ledgerFor(f);
+    const result = await run(f, ledger, ...operations);
+    assert.equal(result.status, mode === 'normal' ? 'completed' : 'unknown');
+    assert.equal(ids.size, mode === 'normal' ? 3 : 2);
+    const progress = ledger.progress();
+    assert.equal(progress.steps.length, mode === 'normal' ? 3 : 1);
+    assert.equal(!!progress.uncertain, mode === 'lost');
+    if (mode === 'lost') {
+      assert.equal(progress.uncertain!.writeID, lastWriteID);
+      assert.equal(progress.uncertain!.step.step, 2);
+      assert.equal(progress.uncertain!.attempted.steps.length, 1);
+      assert.equal(progress.uncertain!.attempted.steps[0].step, 1);
+      assert.equal(createSequenceLedger(f.initial, () => f.state, progress).authorization(), undefined);
+    }
+    assert.doesNotMatch(JSON.stringify(result), /writeID|lastWriteID|inputRevision/);
+  }
+});
