@@ -13,6 +13,31 @@ export function toolTitle(name: string): string {
   return Object.hasOwn(translations, key) ? t(key as TextKey) : name
 }
 
+function handbookTitle(result: Record<string, unknown>): string {
+  return t(result.mode === 'vector' ? 'handbookVector' : result.mode === 'text' ? 'handbookText' : 'handbookNone')
+}
+
+function handbookDetail(result: Record<string, unknown>): string {
+  // 命中项可能因预算被剔除，图片也可能缺失。只列实际纳入的原文和去重后可用的图片。
+  const blocks = Array.isArray(result.blocks) ? result.blocks.map(asRecord) : []
+  const figures = Array.isArray(result.figures) ? result.figures.map(asRecord) : []
+  const lines = [t('handbookCounts', blocks.length, figures.filter(f => !f.issue).length)]
+  for (const { id, startPage, endPage } of blocks) {
+    // 卡片不回显文件路径、图片散列、检索正文或未经识别的错误详情。
+    if (typeof id !== 'string' || !/^[A-Z]\d{3,6}$/.test(id)
+        || !Number.isSafeInteger(startPage) || !Number.isSafeInteger(endPage)) continue
+    const pages = startPage === endPage ? t('page', startPage) : t('handbookPages', startPage, endPage)
+    lines.push(`${id} · ${pages}`)
+  }
+  for (const issue of new Set(Array.isArray(result.issues) ? result.issues : [])) {
+    if (typeof issue !== 'string') continue
+    const key = `handbook.${issue}`
+    if (issue === 'vector_unavailable' && result.mode === 'text') lines.push(t('handbookFallback'))
+    else if (Object.hasOwn(translations, key)) lines.push(t(key as TextKey))
+  }
+  return lines.join('\n')
+}
+
 function readbackLines(result: Record<string, unknown>): string[] {
   if (result.cancelled === true) return [t('keysCancelled')]
 
@@ -49,6 +74,7 @@ export function toolDetail(name: string, args: Record<string, unknown>, result: 
   const r = asRecord(result)
   switch (name) {
     case 'search_hp50g_manual': {
+      if (r.format === 'original-v1') return handbookDetail(r)
       const passages = Array.isArray(r['results']) ? r['results'].map(asRecord) : []
       return passages.map((passage) => {
         const page = typeof passage['page'] === 'number' ? t('page', passage['page']) : ''
@@ -120,9 +146,13 @@ export function buildToolRecord(
     args,
     status,
     result,
-    get title() { return toolTitle(name) },
+    get title() {
+      const summary = asRecord(this.result)
+      return name === 'search_hp50g_manual' && summary.format === 'original-v1' ? handbookTitle(summary) : toolTitle(name)
+    },
     get detail() {
-      if (this.error) return this.error
+      const original = name === 'search_hp50g_manual' && asRecord(this.result).format === 'original-v1'
+      if (this.error && !original) return this.error
       return this.result === undefined ? '' : toolDetail(name, args, this.result)
     },
   }
