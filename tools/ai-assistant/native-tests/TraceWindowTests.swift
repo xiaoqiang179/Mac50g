@@ -70,6 +70,8 @@ struct TraceWindowTests {
         #expect(browser.inspector.text.string.contains("RANM({10,10})"))
         #expect(browser.inspector.text.string.contains("未发键"))
         #expect(browser.history.rows.count == 1)
+        #expect(browser.export.isEnabled)
+        #expect(browser.export.toolTip == L10n.app("debug.export"))
         #expect(browser.timeline.run?.status == "incomplete")
         let handle = try FileHandle(forWritingTo: url)
         _ = try handle.seekToEnd()
@@ -113,6 +115,7 @@ struct TraceWindowTests {
         #expect(tabs.label(forSegment: 1) == "Context")
         controller.close()
         #expect(!browser.watching)
+        #expect(!browser.export.isEnabled)
         #expect(browser.timeline.run == nil)
         #expect(pin.title == L10n.app("debug.pin"))
         // 上次定位的回复已不存在时，不能默默切换另一条运行。从菜单进入时也不应一直等失效编号。

@@ -1,5 +1,6 @@
 import AppKit
 import Mac50gL10n
+import UniformTypeIdentifiers
 
 @MainActor
 public final class AgentDebuggerWindowController: NSWindowController, NSWindowDelegate {
@@ -51,6 +52,7 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
     let follow = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let refresh = NSButton()
     private let first = NSButton()
+    let export = NSButton()
     private let headline = NSTextField(labelWithString: "")
     private let footer = NSTextField(labelWithString: "")
     private let mode = NSTextField(labelWithString: "")
@@ -104,6 +106,11 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
         refresh.bezelStyle = .texturedRounded
         refresh.target = self
         refresh.action = #selector(reload)
+        export.image = NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: nil)
+        export.bezelStyle = .texturedRounded
+        export.target = self
+        export.action = #selector(saveDiagnostics)
+        export.isEnabled = false
         headline.font = .systemFont(ofSize: 13, weight: .medium)
         headline.lineBreakMode = .byTruncatingTail
         headline.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -111,7 +118,7 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
         actions.orientation = .horizontal
         actions.distribution = .fill
         actions.spacing = 10
-        for child in [search, refresh, headline, NSView(), first, follow] { actions.addArrangedSubview(child) }
+        for child in [search, refresh, headline, NSView(), first, follow, export] { actions.addArrangedSubview(child) }
         let top = NSBox(), bottom = NSBox()
         top.boxType = .separator
         bottom.boxType = .separator
@@ -166,6 +173,8 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
         first.title = L10n.app("debug.first")
         refresh.toolTip = L10n.app("debug.refresh")
         refresh.setAccessibilityLabel(L10n.app("debug.refresh"))
+        export.toolTip = L10n.app("debug.export")
+        export.setAccessibilityLabel(L10n.app("debug.export"))
         mode.stringValue = L10n.app("debug.readOnly")
         history.localize()
         timeline.localize()
@@ -192,6 +201,7 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
         watch = nil
         reading = nil
         watching = false
+        export.isEnabled = false
         // 窗口会复用。关窗后释放大日志和比较快照，下一次打开必须重新加载选中的运行。
         timeline.display(nil)
         inspector.clearBaseline()
@@ -248,6 +258,7 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
         footer.stringValue = ""
         footer.toolTip = nil
         first.isEnabled = false
+        export.isEnabled = false
         timeline.display(nil)
     }
 
@@ -262,6 +273,7 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
         if !preserve {
             timeline.display(nil)
             first.isEnabled = false
+            export.isEnabled = false
             footer.stringValue = L10n.app("debug.loading")
         }
         reading = Task { [weak self, store] in
@@ -278,6 +290,7 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
 
     private func updateStats(_ run: TraceRun) {
         first.isEnabled = run.firstFailure != nil
+        export.isEnabled = !run.events.isEmpty
         var notes = [run.stats]
         if run.damaged > 0 { notes.append(L10n.app("debug.damaged", String(run.damaged))) }
         if run.partial { notes.append(L10n.app("debug.partial")) }
@@ -299,5 +312,25 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
     @objc private func goToFirst() {
         inspector.tabs.selectedSegment = 0
         timeline.display(timeline.run, firstIssue: true)
+    }
+
+    @objc private func saveDiagnostics() {
+        // 保存面板打开后仍可能有新运行追加。锁定点击时的只读快照，不导出后来选中的内容。
+        guard let run = timeline.run, let window = view.window else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "Mac50g-diagnostics.json"
+        panel.title = L10n.app("debug.export")
+        panel.message = L10n.app("debug.exportHint")
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor in
+                do {
+                    try await Task.detached(priority: .userInitiated) {
+                        try TraceExport.data(for: run).write(to: url, options: .atomic)
+                    }.value
+                } catch { self?.presentError(error) }
+            }
+        }
     }
 }

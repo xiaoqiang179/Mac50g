@@ -203,3 +203,6 @@
 "debug.role" = "Role";
 
 "debug.insufficient" = "Insufficient evidence";
+
+"debug.export" = "Export redacted diagnostics…";
+"debug.exportHint" = "Includes stages, timings, counts and known error codes. Excludes conversation text, prompts, attachments, IDs, key names and calculator values.";

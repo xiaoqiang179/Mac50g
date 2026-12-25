@@ -203,3 +203,6 @@
 "debug.role" = "角色";
 
 "debug.insufficient" = "证据不足";
+
+"debug.export" = "导出脱敏诊断…";
+"debug.exportHint" = "只保存阶段、耗时、计数和已知错误码。排除对话、提示词、附件、编号、按键名称与计算器内容。";
