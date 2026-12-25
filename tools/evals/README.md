@@ -136,6 +136,47 @@ node --test tools/evals/sequence/executor.smoke.mjs
 只复测故障时可用 `node --test --test-name-pattern='故障|乱序迟到|首步后|真实锁过期' tools/evals/sequence/executor.smoke.mjs`。
 同一 SwiftPM 构建目录中的宿主串行运行。测试结束后只释放本会话的按键与锁。
 
+### 单 Agent 闭环实测
+
+在仓库根目录运行。首条命令准备 Agent、MCP 和 Swift 测试宿主。第二条使用脚本模型、内存设备和
+本机临时 HTTP 端口。第三条需要本地 HP 50g ROM 2.15，两个文件共用构建目录，须串行运行。
+
+```sh
+pnpm --dir tools eval:prepare
+node --test tools/evals/sequence/entry-parity.test.mjs tools/evals/sequence/trial.test.mjs
+node --test --test-concurrency=1 tools/evals/sequence/assistant.smoke.mjs tools/evals/sequence/assistant-faults.smoke.mjs
+```
+
+- [入口对照](sequence/entry-parity.test.mjs)分别启动网页服务和完整评测的 `trial`。用相同的消息和设备
+  对照模型输入、工具清单、按键、各步栈和最终判定。另测更换会话重放、客户端伪造参数、缺题及外部模型误接。
+- [正常组](sequence/assistant.smoke.mjs)从 `runAssistant` 进入。按题检索真实原文库，检查每轮实际递交的
+  原文、插图和回执。缺库或向量不可用时会单独报告，不将检索降级计为向量命中。脚本按预设提案发起调用，
+  从工具回执照录结果。控制器使用[独立测试目标](sequence/trial-fixtures.mjs)，不会把它们发给模型。
+  判分端另从原始对象、纸卷、LCD 和 worker 边沿核实。Q12 分两段操作，第二段仅 `SWAP`、`RANK`。
+  16 题应有 33 次脚本响应、76 步、205 层读回、878 个题内边沿和 7 次打印。
+- [故障组](sequence/assistant-faults.smoke.mjs)覆盖错误命令后重提、错误答案后只改声明、
+  重录矩阵与伪造裸键、已生效的打印或随机生成丢失回执、组合键仅接收前缀。
+  检查被拒段零边沿，未知写入与中断后均无补发。故障组不依赖手册库。
+
+这组测试验证控制器、执行器与真实 ROM 的配合，不需要模型凭据，也不计入真实模型的自主答题成绩。
+
+在本机已有原文库和插图的情况下，将 `MAC50G_EMBED_MODEL` 仅对第三条命令设为不存在的目录，
+可复测向量不可用时的关键词检索。两轮向量检索每轮取到 80 块原文、94 张独立插图，
+一轮关键词检索取到 80 块原文、48 张独立插图。三轮均为 16/16。提案已经固定，
+这些数字只说明实际递交的材料和执行结果，不能比较两种检索的答题质量。
+
+以 Q12 为例，原题要求矩阵 `[[1 2 3][2 4 6][0 1 1]]` 只录一次，第 1 层放秩，第 2 层放行列式。
+表中用 A 代指该矩阵，73 是测试预先放在栈底的旧对象。各行按第 1 层到栈底排列。
+
+| 脚本响应 | 提交内容 | 段末栈 | 本机判断 |
+| --- | --- | --- | --- |
+| 1 | 录入 A，`DUP`，`DET` | 0、A、73 | 三步已执行，仍缺秩。保留该矩阵和行列式 |
+| 2 | `SWAP`，`RANK` | 2、0、73 | 结果来源和顺序均符合原题，撤下写工具 |
+| 3 | `finish_task` 申报 2、0 和打印 0 次 | 2、0、73 | 核实答复，排除未参与计算的旧对象 73，无新增按键 |
+
+故障组在第一段之后故意重提原段，再伪造 `press_keys`。两次尝试均无新增按键，栈保留为 0、A、73，
+整题不可标为已核实。
+
 ## 手册检索回归
 
 [48 道固定题](manual-retrieval.jsonl)单独评估 HP 50g 手册的目标页排名。复测只输入 `query`，与 ROM 题集分开计分。
