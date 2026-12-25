@@ -62,6 +62,8 @@ export type Understanding = Omit<z.infer<typeof proposal>, 'entities'> & {
   original: string;
   // 首次请求和后续补充独立保存。只有本机可以生成这些出处。
   turns?: string[];
+  /** 哪一轮补全了原先未定的输出对象。只用于按那一轮全文复核，不是打印权限。 */
+  outputTurn?: number;
   entities: Array<z.infer<typeof proposal>['entities'][number] & { start: number }>;
 };
 

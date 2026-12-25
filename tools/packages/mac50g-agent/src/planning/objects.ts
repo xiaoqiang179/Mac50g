@@ -32,9 +32,13 @@ export function objectProposal(facts: Understanding) {
     const proposal = schema.safeParse(response.calls[0].arguments);
     if (!proposal.success) return;
     const { steps } = proposal.data;
+    const clarification = facts.outputTurn === undefined ? undefined : facts.turns?.[facts.outputTurn];
+    if (facts.outputTurn !== undefined && !clarification) return;
     if (facts.goals.length !== steps.length || !facts.goals.every((goal, i) => {
       const step = steps[i];
       if (!step || !retrieve(goal).some(c => c.id === step.action)) return false;
+      // 尚未选定输出时，首轮提出的依赖仅是假设。只允许末步按用户补充的整句重新绑定对象。
+      if ('targets' in step && clarification) return i === steps.length - 1;
       const sources = 'targets' in step ? step.targets.map(role => role === 'input' ? 1 : 2)
         : 'source' in step ? [1] : [];
       return isDeepStrictEqual([...goal.dependsOn].sort(), sources.sort());
@@ -53,7 +57,7 @@ export function objectProposal(facts: Understanding) {
     } else if (command?.action === 'DET' && input.rows !== input.cols) return;
 
     const calculation = command?.action;
-    const grant = outputAuthority(facts.turns?.[0] ?? facts.original, calculation);
+    const grant = outputAuthority(facts.turns?.[0] ?? facts.original, calculation, clarification);
     if (!grant || !isDeepStrictEqual(output.targets, grant.print)) return;
     // 纸带宾语中的命令名称不是额外的计算要求。对已提议的计算按原目标核对，
     // 未提议计算时检查完整任务，防止漏掉明示步骤。

@@ -143,26 +143,20 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     const clarify = (answer: string, pending?: PendingRequest) => {
       if (pending) checkpoint?.setPending(pending);
       const result = localAnswer(answer);
+      if (pending) result.status = 'awaiting_confirmation';
       finish('ok', { route: 'clarify', result });
       return result;
     };
-    // 单独的清栈只能触发本机确认。隔离试验不能顺带解析或消费旧对象引用。
-    const turn: ReturnType<typeof resolveTurn> = trial && clear
+    // 待答问题中的指代属于原任务。只有模型认定是新任务后，才可按旧对象编号重新核对。
+    const pending = clear ? undefined : checkpoint?.pendingRequest();
+    let turn: ReturnType<typeof resolveTurn> = clear || pending
       ? { intent: params.intent } : resolveTurn(params.intent, checkpoint);
-    if ('answer' in turn) {
-      checkpoint?.setPending();
-      return clarify(turn.answer);
-    }
-    let approved: ObjectPlan | undefined = turn.plan;
     let understanding: Understanding | undefined;
-    const local = clear || !!approved;
-    if (local) checkpoint?.setPending();
     // 显式控制命令和本地对象引用无需检索。普通请求在澄清或理解之前只检索一次。
-    const handbook = local ? undefined : await retrieveHandbook(params, signal);
+    const handbook = clear || 'answer' in turn || turn.plan ? undefined : await retrieveHandbook(params, signal);
     // 手册插图与 LCD 偏好无关。需要视觉时，在登记模型请求和预留费用前检查。
     if (handbook?.parts.some(part => part.type === 'image')) checkProvider(params.provider, true);
     const turnParams = { ...params, handbook, signal };
-    const pending = checkpoint?.pendingRequest();
     const english = params.language === 'en' && !/\p{Script=Han}/u.test(pending?.facts.original ?? params.intent);
     if (pending) {
       const { response } = await requestModel(turnParams, { phase: 'resolve' }, {
@@ -170,15 +164,21 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
         messages: [{ role: 'user', content: JSON.stringify({ pending, candidates: candidateRoles(pending.facts), reply: params.intent }) }],
       });
       const reply = resolveReply(pending, params.intent, response);
-      if (!reply) return clarify(ask(pending.questions));
+      if (!reply) return clarify(ask(pending.questions), pending);
       if (reply.action === 'continue') {
         if (reply.pending.questions.length) return clarify(ask(reply.pending.questions), reply.pending);
         understanding = reply.pending.facts;
       } else if (reply.action === 'cancel') {
         checkpoint?.setPending();
         return clarify(english ? 'Cancelled.' : '已取消待澄清的任务。');
+      } else {
+        turn = resolveTurn(params.intent, checkpoint);
       }
     }
+    if ('answer' in turn) return clarify(turn.answer);
+    let approved: ObjectPlan | undefined = turn.plan;
+    const local = clear || !!approved;
+    if (local) checkpoint?.setPending();
     const replacingPending = !local && !understanding && !!pending;
     if (!local && !understanding) {
       const messages = [{ role: 'user' as const, content: routeUserContent(params.intent, history) }];

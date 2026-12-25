@@ -133,7 +133,7 @@ test('复合请求只追问缺失的尺寸，补参只能在原会话使用一�
 test('打断澄清、取消或混入额外操作不能继承前一请求', async () => {
   for (const [text, replies] of [
     ['取消', [call('resolve_request', { action: 'cancel' })]],
-    ['/objects', []], ['查看对象 #1', []], ['不要打印这个矩阵', []],
+    ['/objects', []], ['查看对象 #1', []], ['不要打印这个矩阵', [call('resolve_request', { action: 'cancel' })]],
   ] satisfies [string, LLMResponse[]][]) {
     const checkpoint = createCheckpoint();
     await turn(checkpoint, original, [clarify]);

@@ -39,13 +39,14 @@ function targetRole(name: string, calculation: Calculation | undefined, matrix: 
 }
 
 // 整个宾语列表必须能逐个匹配到本次计划的对象。别名落在同一角色时不能据此多印一份。
-function printTargets(effect: string, calculation: Calculation | undefined, matrix: boolean) {
+function printTargets(effect: string, calculation: Calculation | undefined, matrix: boolean, followup = false) {
   const text = withoutPaperDestination(effect.trim().replace(/[。！!.]+$/, ''))
     .replace(/^(?:(?:计算|操作|求解|算)(?:完成|结束|完毕|完)?之?后\s*)?(?:再)?(?:请)?(?:只)?(?:分别)?(?:将|把)?\s*/, '')
     .replace(/(?:各)?(?:一份|一次|1份|1次)$/, '').trim();
   const verb = /^(?:打印|print)\s*(?:一份)?(.+?)$|^(.+?)(?:分别|都)?打印(?:出来|一下)?$/i.exec(text);
   if (!verb) return;
-  const names = (verb[1] ?? verb[2]).split(/以及|和|与|及|、|\band\b/i);
+  // 只在整轮回复都用于补充打印目标时允许逗号分隔。普通指令的逗号仍然划分动作。
+  const names = (verb[1] ?? verb[2]).split(followup ? /以及|和|与|及|[、,，]|\band\b/i : /以及|和|与|及|、|\band\b/i);
   const selected: PrintTarget[] = [];
   for (const name of names) {
     const role = targetRole(name, calculation, matrix);
@@ -90,11 +91,20 @@ const sizeClause = new RegExp(
   '(?:^|[，,。；;\\n])\\s*(?:(?:矩阵|数组|方阵)(?:的)?(?:大小|尺寸|阶数)?|大小|尺寸|阶数)' +
   '\\s*(?:为|是|取|=|：|:)?\\s*(' + sizePattern.source + ')\\s*(?=[，,。；;！!.\\n]|$)', 'gi');
 
-export function outputAuthority(original: string, calculation?: Calculation) {
+// 只有原来未指定任何宾语的一次打印才允许补授权。不得重写已有对象、范围、份数或限制。
+export function openPrintTarget(original: string) {
+  const pair = splitPrint(original);
+  return !!pair && !negative.test(original) && !readOnly.test(original) &&
+    /^(?:打印(?:出来|一下)?|print)$/i.test(withoutPaperDestination(pair.effect.replace(/[。！!.]+$/, '')).trim());
+}
+
+export function outputAuthority(original: string, calculation?: Calculation, clarification?: string) {
   if (negative.test(original) || readOnly.test(original) || /不打|不印/.test(original)) return;
   const pair = splitPrint(original.replace(sizeClause, ''));
   if (!pair) return;
-  const print = printTargets(pair.effect, calculation, true);
+  if (clarification !== undefined && (!openPrintTarget(original) ||
+      negative.test(clarification) || readOnly.test(clarification))) return;
+  const print = printTargets(clarification ?? pair.effect, calculation, true, clarification !== undefined);
   if (print) return { task: pair.task, print, preserve: /(?:保留|留着)(?:原)?(?:矩阵|数组|对象)/.test(pair.task) };
 }
 

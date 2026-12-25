@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { binding, bindEntities, bindQuestions, questionBinding } from './bindings.js';
 import type { LLMResponse, MCPToolInfo } from '../providers/provider.js';
-import { needsSeparateAuthorization, negative, readOnly, splitPrint, printScope } from '../operation-scope.js';
+import { needsSeparateAuthorization, negative, printing, readOnly } from '../operation-scope.js';
+import { openPrintTarget } from '../object-plan.js';
 import { locate, slotLabels, slotRoles, verifiedDefaults } from './grounding.js';
 import { delegation, retrieve, type Question, type Understanding } from './intent.js';
 import type { Action, Capability } from './catalog.js';
@@ -35,6 +36,7 @@ export const resolvePrompt = [
   '取消选 cancel。新任务、替换已知值、改变动作或新增副作用选 new，交给新任务独立核对。',
   '询问用法或希望自己跟练时选 new，不把其中的数值当成补参。确认操作意图也需按新请求核对。',
   '补充先前缺项选 continue，只填原目标编号和待补角色。可用 groups 中的组合角色摘录一个完整值。',
+  '补齐已追问的输出对象、次序或去向仍属原目标。逐项摘录用户明确给出的信息，勿沿用提问中的假设。',
   '已知实体是开放角色时用 bindings 按编号绑定候选字段。问题中的开放角色用 questionBindings 指明其对应字段，再按字段名作答。只引用编号，禁止重写旧值。',
   '回答中有改变先前要求的内容时不要只截取数值。不能确定时返回 continue 和空 answers。',
   '若用户明确交由助手选择，用 delegations 引用授权原话及明确委托的待补角色。不可猜测值，不代替用户同意副作用。',
@@ -95,11 +97,24 @@ export function resolveReply(
   const turns = facts.turns ?? [facts.original];
   if (turns.length >= 8 || facts.original.length + original.length > 16384 ||
       constraints.some(s => !original.includes(s)) || (!answers.length && !delegations.length)) return;
-  // 补参不能放宽首轮的副作用授权。出现禁止、改变输出或额外操作时必须独立重判。
-  if (negative.test(original) || needsSeparateAuthorization(original) || readOnly.test(original) || splitPrint(original) || printScope(original)) return;
-  const quotes = [...answers, ...delegations].map(a => a.source);
-  if (original.split(/[，,。；;！!\n]/).some(part => part.trim() &&
-      !quotes.some(q => part.includes(q) || q.includes(part.trim())))) return;
+  if (negative.test(original) || needsSeparateAuthorization(original) || readOnly.test(original)) return;
+  // 仅可补充正在询问且原文没有宾语的打印动作。模型选择目标后仍须用本轮全文核对次序和份数。
+  if (printing.test(original)) {
+    const goal = facts.goals.length;
+    if (facts.outputTurn !== undefined || !openPrintTarget(turns[0]) ||
+        !printing.test(facts.goals[goal - 1].source) ||
+        !answers.length || answers.some(a => a.goal !== goal) || delegations.length) return;
+    facts.outputTurn = turns.length;
+  }
+  // 一个完整值可能跨越标点。按原文位置核对每个分句，不能凭另一处同名片段通过。
+  const quotes = [...answers, ...delegations].map(a => {
+    const start = locate(original, a.source, 'occurrence' in a ? a.occurrence : undefined);
+    return { start, end: start + a.source.length };
+  });
+  for (const part of original.matchAll(/[^，,。；;！!\n]+/g)) {
+    if (part[0].trim() && !quotes.some(({ start, end }) => start >= 0 &&
+        original.slice(Math.max(start, part.index), Math.min(end, part.index + part[0].length)).trim())) return;
+  }
   const offset = facts.original.length + 1;
   const filled = new Map<number, Set<string>>();
   const fill = (goal: number, role: string) => {
@@ -146,6 +161,8 @@ export function resolveReply(
       : 'Please provide ' + roles.join(', ') + '.';
     return [{ ...q, roles, question }];
   });
+  // 只接受同轮明确指定的完整输出，不把半份打印要求先存成授权，再用别轮的答复凑齐。
+  if (facts.outputTurn !== undefined && questions.some(q => q.goal === facts.goals.length)) return;
   facts.route = questions.length ? 'clarify' : 'calculator';
   facts.questions = questions;
   return { action, pending: { facts, questions } };
