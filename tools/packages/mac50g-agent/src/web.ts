@@ -7,6 +7,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { isAbortError, RunStopped } from './abort.js';
 import { boundTranscript } from './history.js';
 import { runAssistant, type AssistantParams } from './assistant.js';
+import { isTrialProvider, type SequenceTrial } from './sequence/dialogue.js';
 import { DEFAULT_TIMEOUT_MS } from './limits.js';
 import type { MCPToolHandle } from './mcp-client.js';
 import {
@@ -36,6 +37,7 @@ export interface WebServerOptions {
   /** 测试注入，避免真实模型和计算器。 */
   createProvider?: typeof createProvider;
   createMCPClient?: () => MCPToolHandle & { connect?: (signal?: AbortSignal) => Promise<void> };
+  sequenceTrial?: (intent: string) => SequenceTrial;
 }
 
 class RunGate {
@@ -128,7 +130,22 @@ function serveStatic(res: ServerResponse, webDist: string, pathname: string): vo
 }
 
 export async function startWebServer(options: WebServerOptions): Promise<WebServerHandle> {
+  // 试验入口仅由进程内的测试装配，禁止把缺失的替身回退到真实服务或个人计算器。
+  const { sequenceTrial, createMCPClient, createProvider: injectedProvider } = options;
+  if (sequenceTrial !== undefined && (typeof sequenceTrial !== 'function' || typeof createMCPClient !== 'function'
+    || typeof injectedProvider !== 'function' || injectedProvider === createProvider)) {
+    throw Error('序列试验需要同时注入模拟模型和隔离计算器');
+  }
+  const providerFor: typeof createProvider = (name, config) => {
+    const provider = (injectedProvider ?? createProvider)(name, config);
+    if (sequenceTrial && !isTrialProvider(provider.name)) {
+      throw Error('序列试验只允许模拟模型');
+    }
+    return provider;
+  };
   const gate = new RunGate();
+  // 换 conversationId 或重载页面不能让已执行的试验版本再次打印或生成。
+  const consumed = sequenceTrial ? new Set<string>() : undefined;
   // 本地网页一次只执行一个任务。切换窗口或重新载入后丢弃此前会话。
   let conversation: { id: string; checkpoint: ReturnType<typeof createCheckpoint> } | undefined;
   let pending: { id: string; finish: (approved: boolean) => void } | undefined;
@@ -172,7 +189,10 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         return;
       }
 
-      if (!body.intent || !body.apiKey || !body.provider) {
+      if (!body || Object.hasOwn(body, 'sequenceTrial')) {
+        return writeJSON(res, 400, { code: 'invalidJSON', error: '请求体不能选择序列试验' });
+      }
+      if (typeof body.intent !== 'string' || !body.intent || !body.apiKey || !body.provider) {
         writeJSON(res, 400, { code: 'missingFields', error: body.language === 'en' ? 'Missing intent, API key or provider.' : '缺少 intent / apiKey / provider' });
         return;
       }
@@ -205,19 +225,24 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         if (!res.writableEnded) run.abort();
       };
       res.on('close', onClientGone);
-      const mcp = options.createMCPClient?.() ?? new Mac50gMCPClient({
-        command: process.execPath,
-        args: [options.serverEntry],
-        env: { MAC50G_CONTROL_SOCKET: options.socketPath },
-      });
       const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
       let log: ConversationLog | undefined;
+      let connection: MCPToolHandle | undefined;
       try {
-        const provider = (options.createProvider ?? createProvider)(body.provider as ProviderName, {
+        const proposal = sequenceTrial?.(body.intent);
+        if (sequenceTrial && !proposal) throw Error('未配置本轮序列试验');
+        const provider = providerFor(body.provider as ProviderName, {
           apiKey: body.apiKey,
           model,
           baseURL: body.baseURL || undefined,
         });
+        const mcp = createMCPClient ? createMCPClient() : new Mac50gMCPClient({
+          command: process.execPath,
+          args: [options.serverEntry],
+          env: { MAC50G_CONTROL_SOCKET: options.socketPath },
+        });
+        if (!mcp) throw Error('未配置计算器客户端');
+        connection = mcp;
         log = await openConversationLogOrWarn({
           provider: provider.name,
           ...(provider.model ? { model: provider.model } : {}),
@@ -232,9 +257,10 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
           },
         });
         const id = body.conversationId;
-        if (!id || conversation?.id !== id) conversation = { id: id || randomUUID(), checkpoint: createCheckpoint() };
+        if (!id || conversation?.id !== id) conversation = { id: id || randomUUID(), checkpoint: createCheckpoint(consumed) };
         const result = await runAssistant({
           checkpoint: conversation.checkpoint,
+          sequenceTrial: proposal,
           lookupHandbook: options.lookupHandbook,
           confirmClear: (request, signal) => new Promise(resolve => {
             const id = randomUUID();
@@ -283,7 +309,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       } finally {
         res.off('close', onClientGone);
         await flushConversationLog(log);
-        await mcp.close();
+        await connection?.close();
         if (!res.writableEnded) res.end();
         gate.leave(run);
       }
@@ -307,7 +333,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         return;
       }
       try {
-        const provider = createProvider(body.provider as ProviderName, {
+        const provider = (sequenceTrial ? providerFor : createProvider)(body.provider as ProviderName, {
           apiKey: body.apiKey,
           baseURL: body.baseURL || undefined,
         });

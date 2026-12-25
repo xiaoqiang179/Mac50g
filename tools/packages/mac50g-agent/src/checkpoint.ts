@@ -91,13 +91,12 @@ function canUseMatrix(task: Task, requested: string[]) {
 }
 
 // 每个计算器会话各持有一个实例，不持久化或还原机器。这里仅复核现场，续算由执行器处理。
-export function createCheckpoint() {
+// 隔离网页可共享已消耗版本号，其他待办、现场和操作记录始终按会话创建。
+export function createCheckpoint(usedRevisions = new Set<string>()) {
   let task = newTask('')
   const memory = createObjectMemory()
   // 待澄清任务不导出到客户端，也不覆盖上次执行证据。
   let pending: PendingRequest | undefined
-  // 仅记录本会话真正动过设备的评测版本。取消和丢回执都不能让旧版本重新生效。
-  const usedRevisions = new Set<string>()
   // 追问保留原话，不保存设备权限。回答问题后必须由本机会话重新核准。
   let question: { original: string; question: string } | undefined
   const handles = new WeakMap<MCPToolHandle, MCPToolHandle>()

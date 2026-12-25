@@ -10,6 +10,7 @@ import { inflateSync } from 'node:zlib'
 import { createCheckpoint } from '../packages/mac50g-agent/dist/src/checkpoint.js'
 import { deviceDisabled } from '../packages/mac50g-agent/dist/src/agent.js'
 import { loadHandbook } from '../packages/mac50g-agent/dist/src/handbook.js'
+import { isTrialProvider } from '../packages/mac50g-agent/dist/src/sequence/dialogue.js'
 import { runAssistant } from '../packages/mac50g-agent/dist/src/assistant.js'
 import { limits, planFor } from './score.mjs'
 import { withHost } from './host.mjs'
@@ -79,8 +80,18 @@ function deviceFor(disabled, host = withHost) {
 }
 
 export async function trial(task, row, provider, {
-  host = withHost, lookupManual, agentOptions, source = 'simulated',
+  host = withHost, lookupManual, lookupHandbook, sequenceTrial, agentOptions, source = 'simulated',
 } = {}) {
+  // 序列对照只接受程序注入的脚本供应商。隔离宿主建场也会发键，缺题必须在建场前退出。
+  if (sequenceTrial !== undefined && (typeof sequenceTrial !== 'function' || source !== 'simulated'
+      || !isTrialProvider(provider.name))) {
+    throw Error('序列试验只允许模拟模型')
+  }
+  const proposals = sequenceTrial && task.prompts.map(intent => {
+    const proposal = sequenceTrial(intent)
+    if (!proposal) throw Error('未配置本轮序列试验')
+    return proposal
+  })
   const [maxIterations, timeoutMs] = limits[task.budget]
   const disabled = deviceDisabled(agentOptions)
   let evidence
@@ -105,8 +116,9 @@ export async function trial(task, row, provider, {
       try {
         const result = await runAssistant({
           intent, history, checkpoint, provider, lookupManual,
+          sequenceTrial: proposals?.[index],
           // 实测与应用共用原文库。脚本回放不访问操作者的外置资料和本机模型。
-          lookupHandbook: source === 'real' ? loadHandbook : undefined,
+          lookupHandbook: source === 'real' ? loadHandbook : proposals ? lookupHandbook : undefined,
           openCalculator: async () => {
             if (disabled) throw Error('禁用设备时不能打开客户端')
             return mcp
@@ -119,6 +131,7 @@ export async function trial(task, row, provider, {
           },
         })
         turn.answer = result.answer
+        if (proposals) turn.status = result.status
         if (disabled) turn.deviceBlocked = result.deviceBlocked === true
         turn.verified = row.verified = result.verified === true
         history.push({ role: 'user', content: intent }, { role: 'assistant', content: result.answer })
