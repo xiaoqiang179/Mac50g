@@ -65,7 +65,7 @@ function initial(scene: SequenceScene, permit: SequenceAuthority): Slot[] {
   }).reverse();
 }
 
-function trace(permit: SequenceAuthority, state: MathState, stack: Slot[], screenIdentity?: string) {
+function trace(permit: SequenceAuthority, state: MathState, stack: Slot[], screenIdentity?: string, draft?: PrintGrant[]) {
   const access = new Map(permit.stack?.map(g => [g.level, g.access]));
   const copy = ({ ref, facts, nodes, replaces }: Slot): Slot => ({ ref, facts, nodes, replaces });
   const onlyPrint = printOnly(permit.intent);
@@ -123,7 +123,9 @@ function trace(permit: SequenceAuthority, state: MathState, stack: Slot[], scree
             prepared.print = effect === 'print' ? { kind: 'object', target: a.ref }
               : effect === 'printStack' ? { kind: 'stack', levels: stack.map(s => s.ref).reverse() }
               : { kind: 'screen', identity: screenIdentity! };
-            checkPrint(permit, prepared.print, prints++);
+            // 草稿仅用于本机展示。签发前必须再走一次完整预检，按顺序逐份核对。
+            if (draft) draft.push(prepared.print);
+            else checkPrint(permit, prepared.print, prints++);
             break;
           }
           case 'compute': {
@@ -158,8 +160,20 @@ function trace(permit: SequenceAuthority, state: MathState, stack: Slot[], scree
 
 // 模型只提交 input。授权和现场由宿主分别提供，不暴露给工具参数。
 // 本函数无 MCP 客户端。所有步骤验证完才返回键序，失败回复绝不携带可执行前缀。
-export function preflightSequence(
-  input: unknown, permit: SequenceAuthority, scene: SequenceScene,
+export function preflightSequence(input: unknown, permit: SequenceAuthority, scene: SequenceScene) {
+  return projectSequence(input, permit, scene);
+}
+
+// 这里只返回待确认的影响，绝不向执行器返回跳过打印许可检查的按键。
+export function previewEffects(input: unknown, permit: SequenceAuthority, scene: SequenceScene) {
+  const prints: PrintGrant[] = [];
+  const draft = projectSequence(input, permit, scene, prints);
+  if ('result' in draft) return draft;
+  return { prints };
+}
+
+function projectSequence(
+  input: unknown, permit: SequenceAuthority, scene: SequenceScene, draft?: PrintGrant[],
 ): PreparedSequence | SequenceReply {
   const compiled = compileSequence(input, permit.intent, permit.inputs, permit.maxKeys);
   if ('result' in compiled) return compiled;
@@ -176,7 +190,7 @@ export function preflightSequence(
   try {
     checkIntent(permit);
     const stack = initial(scene, permit);
-    const project = trace(permit, { angle: header.angle, cas: scene.cas }, stack, scene.screenIdentity);
+    const project = trace(permit, { angle: header.angle, cas: scene.cas }, stack, scene.screenIdentity, draft);
     const steps: PreparedStep[] = [];
     for (const step of compiled.steps) {
       position = step.step;

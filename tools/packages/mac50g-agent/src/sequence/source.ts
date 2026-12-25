@@ -59,7 +59,7 @@ function literal(source: string, value: string) {
   return normalize(source) === normalize(value);
 }
 
-function valid(intent: string, grant: InputGrant): boolean {
+export function validSource(intent: string, grant: InputGrant): boolean {
   const { source, value } = grant;
   if (source.kind !== 'user') {
     return (source.kind === 'default' || source.kind === 'verified') && !!source.id.trim() && source.text === value;
@@ -106,7 +106,7 @@ export function inputLedger(intent: string, grants: readonly InputGrant[]) {
   const used: InputSource[] = [];
   // 副本只在本次整段预检中使用。后缀被拒绝不得消费真正的输入次数。
   return (value: string) => {
-    const index = grants.findIndex(grant => grant.value === value && valid(intent, grant) &&
+    const index = grants.findIndex(grant => grant.value === value && validSource(intent, grant) &&
       !used.some(previous => overlap(previous, grant.source)));
     if (index < 0) throw new AuthorizationDenied('输入缺少完整出处、与原值不符或已用过这次录入许可。');
     const source = grants[index].source;
