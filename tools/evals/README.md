@@ -91,6 +91,25 @@ node --test tools/evals/sequence/encoding.smoke.mjs
 逐层核对仍应存在的对象、栈底旧值及打印是否只在指定步骤发生。未对整套题重新判定答案或纸带内容，
 不能用该结果衡量模型规划成功率或正式执行器的完成率。
 
+### 完整栈与打印证据实测
+
+在仓库根目录运行。首条命令构建 Agent、MCP 和 Swift 测试宿主。每个测试使用临时套接字及隔离的
+HP 50g ROM 2.15，不连接个人计算器，不调用外部模型。同一 SwiftPM 构建目录应串行运行。
+
+```sh
+pnpm --dir tools eval:prepare
+node --test --test-concurrency=1 tools/evals/sequence/readback.smoke.mjs tools/evals/sequence/readback-stress.smoke.mjs
+```
+
+- [16 题读回](sequence/readback.smoke.mjs)在一个隔离会话里执行手写提案。每题结束后逐层退格并核实旧值 73，
+  随机状态和纸带跨题延续，以此检验相邻调用的纸带隔离。每步对照原始层、图像、六槽、身份和按键边沿，
+  最终按题库独立核对答案。随机题以当次实际生成的矩阵为准，不比较固定随机值。
+- [压力测试](sequence/readback-stress.smoke.mjs)覆盖同深交换、连续同值打印、整栈打印、图形逐像素核对、
+  未提交输入、弹窗、15 层栈和 16×16 矩阵。另以 24 步连续复制检验结果预算与停止点。
+  为查明图形来源，测试在 ENTER 前另采一帧，仅用于隔离实验，不改变原屏幕打印的授权范围。
+- `pnpm --dir tools test` 覆盖不依赖 ROM 的异常注入，包括缺层、旧对象被换掉、失联、锁失效、
+  纸带重置、非法原始字节、容量超限和上下文压缩。实际发键失败后的取消和恢复仍归第 07 批验收。
+
 ## 手册检索回归
 
 [48 道固定题](manual-retrieval.jsonl)单独评估 HP 50g 手册的目标页排名。复测只输入 `query`，与 ROM 题集分开计分。
