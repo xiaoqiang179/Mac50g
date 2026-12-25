@@ -1,6 +1,6 @@
 import { AuthorizationDenied } from '../authorization.js';
 import { dimensions, sizePattern } from '../planning/matrix-literal.js';
-import { sequenceStepSchema } from './input.js';
+import { parseLiteral } from './input.js';
 
 // 由本机控制器传入剩余授权，不能从模型的 steps、手册或可见历史中恢复默认值和已核实对象。
 export type InputSource =
@@ -15,28 +15,31 @@ export interface InputGrant {
 const signs = (s: string) => s.replaceAll('−', '-');
 const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?$/;
 
-function completeNumber(before: string, number: string, after: string) {
+function completeNumber(prefix: string, number: string, suffix: string) {
   // 区分中缀减号与负号。不能把 1.20、-17、3E-5 或带数量级的数截成局部操作数。
-  const prefix = signs(before);
-  if (/[\d.A-Za-z_]$/.test(prefix) || /^\d|^\.\d|^[Ee][+−-]?\d|^\s*[万亿%％²³]/.test(after)) return false;
-  if (/^[+-]/.test(number) && /[\d.)\]]\s*$/.test(prefix)) return false;
-  if (/[+-]\s*$/.test(prefix) && !/[\d)\]]\s*[+-]\s*$/.test(prefix)) return false;
-  return !/\d[Ee][+-]?\s*$/.test(prefix);
+  if (/[\w.]$/.test(prefix) || /^[\w.]|^\s*[万亿%]/.test(suffix)) return false;
+  if ((/\d,$/.test(prefix) && /^\d{3}(?!\d)/.test(number)) || /^,\d{3}(?!\d)/.test(suffix)) return false;
+  if (/[\d.]\s*[Ee]\s*[+-]?\s*$/.test(prefix) || /^\s*[Ee]\s*[+-]?\s*\d/.test(suffix)) return false;
+  if (/^[+-]/.test(number) && /(?:[\d.)\]]|\b[A-Za-z])\s*$/.test(prefix)) return false;
+  return !/[+-]\s*$/.test(prefix) || /[\d.)\]]\s*[+-]\s*$/.test(prefix);
 }
 
 function expression(source: string) {
-  // 只展开书写差异，括号、结合顺序、变量大小写和数字原文都参与比较。
-  return signs(source).replaceAll('×', '*').replaceAll('÷', '/')
+  // 先分词再逐项比对，不直接删空格。否则 x 1、1 .5 会被合成原题没有的名称或数值。
+  const expanded = source.replaceAll('×', '*').replaceAll('÷', '/')
     .replaceAll('²', '^2').replaceAll('³', '^3')
-    .replace(/(\d)(?=[A-DF-Z])/g, '$1*').replace(/ +/g, '');
+    .replace(/(^|[+(=<>-]) *(\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?(?=[A-DF-Za-df-z])/g, '$&*');
+  const literal = parseLiteral("'" + expanded + "'");
+  return literal && 'tokens' in literal ? literal.tokens : undefined;
 }
 
 function literal(source: string, value: string) {
   if (source === value) return true;
   if (value.startsWith("'")) {
     const body = source.startsWith("'") && source.endsWith("'") ? source.slice(1, -1) : source;
-    if (/\d +\d|[A-Z] +[A-Z0-9]/.test(body)) return false;
-    return expression(body) === expression(value.slice(1, -1));
+    const actual = expression(body);
+    const proposed = expression(value.slice(1, -1));
+    return !!actual && actual.length === proposed?.length && actual.every((token, i) => token === proposed[i]);
   }
   if (value.startsWith('(')) {
     const pair = /^\( *([+-]?(?:\d+(?:\.\d*)?|\.\d+)) *([+-]) *((?:\d+(?:\.\d*)?|\.\d+))i *\)$/.exec(source);
@@ -51,7 +54,7 @@ function literal(source: string, value: string) {
     }
   }
   // 两端都必须先是同类的完整对象，才能把数组分隔逗号与空格视作等价。
-  if (!/^[{[(]/.test(value) || !sequenceStepSchema.safeParse({ push: source }).success) return false;
+  if (!/^[{[(]/.test(value) || !parseLiteral(source) || !parseLiteral(value)) return false;
   const normalize = (s: string) => s.replace(/[ ,]+/g, ' ').replace(/([({\[]) | (?=[)}\]])/g, '$1').replace(/\] \[/g, '][');
   return normalize(source) === normalize(value);
 }
@@ -64,12 +67,31 @@ function valid(intent: string, grant: InputGrant): boolean {
   const { start, text } = source;
   const end = start + text.length;
   if (!text || !Number.isSafeInteger(start) || start < 0 || intent.slice(start, end) !== text) return false;
-  const before = intent.slice(0, start);
-  const after = intent.slice(end);
+  // 仅在判断边界时折叠全角标点。授权值本身仍逐字符核对，不能把上标、全角数字改写为操作数。
+  const before = signs(intent.slice(0, start).normalize('NFKC'));
+  const after = signs(intent.slice(end).normalize('NFKC'));
   const original = signs(text);
-  if (decimal.test(original) || sizePattern.exec(original)?.[0] === original) {
-    if (!completeNumber(before, original, after)) return false;
-  } else if (value.startsWith("'") && (/[A-Za-z0-9_.]$/.test(before) || /^[A-Za-z0-9_]/.test(after))) return false;
+  // 数组的一行、列表的一项没有单独的录入许可。普通算式的括号仍允许逐个取数。
+  let depth = 0;
+  for (const char of before) {
+    if (char === '[' || char === '{') depth++;
+    if (char === ']' || char === '}') depth = Math.max(0, depth - 1);
+  }
+  if (depth && /[\]}]/.test(after)) return false;
+  if (/[‐‑‒–—]\s*$/.test(before) || /^\s*[²³]/.test(intent.slice(end))) return false;
+  if (decimal.test(original)) {
+    if (!completeNumber(before, original, after) || value.startsWith("'")) return false;
+    // 明确写在代数对象内的常数不能脱离引号再作为独立数字录入。
+    const open = before.lastIndexOf("'");
+    const close = after.indexOf("'");
+    if (open >= 0 && close >= 0 && parseLiteral(before.slice(open) + original + after.slice(0, close + 1))) return false;
+  } else if (sizePattern.exec(original)?.[0] === original) {
+    if (!completeNumber(before, original, after) ||
+        /[一二三四五六七八九十百千乘×*]\s*$/.test(before) || /^\s*[一二三四五六七八九十百千乘×*]/.test(after)) return false;
+  }
+  // 允许完整的代数式和独立指定的变量，不得用长式内的单项、分子或函数参数代替原式。
+  if (value.startsWith("'") && (/[\w.]$|[+*/^=<>×÷()-]\s*$/.test(before) ||
+      /^\w|^\.\d|^\s*[+*/^=<>×÷()-]/.test(after))) return false;
   return literal(original, signs(value));
 }
 
