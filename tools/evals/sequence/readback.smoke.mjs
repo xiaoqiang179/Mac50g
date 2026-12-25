@@ -5,48 +5,17 @@ import test from 'node:test'
 import { createHash } from 'node:crypto'
 import { decodeStackObject } from '../../packages/shared/dist/src/index.js'
 import { CalculatorSession } from '../../packages/mac50g-agent/dist/src/calculator-session.js'
-import { matrixRows } from '../../packages/mac50g-agent/dist/src/planning/matrix-literal.js'
+import { matrix, verifyFinal } from './rom-assertions.mjs'
 import { startEvidence } from '../../packages/mac50g-agent/dist/src/sequence/evidence.js'
 import { preflightSequence } from '../../packages/mac50g-agent/dist/src/sequence/preflight.js'
 import { readSequenceSnapshot } from '../../packages/mac50g-agent/dist/src/sequence/readback.js'
 import { sequenceRecordSchema } from '../../packages/mac50g-agent/dist/src/sequence/result.js'
 import { withHost } from '../host.mjs'
-import { cases, expectedStack, initial } from './cases.mjs'
+import { cases, initial } from './cases.mjs'
 import { fixture, scene } from './preflight-fixtures.mjs'
 
 const bytes = obj => Buffer.byteLength(JSON.stringify(obj))
-const matrix = text => matrixRows(text).map(row => row.map(Number))
 const softkeys = ['EDIT', 'VIEW', 'RCL', 'STO►', 'PURGE', 'CLEAR']
-
-function verifyFinal(task, stack, generated) {
-  // 随机题用该步刚生成的实际矩阵独立算行列式和秩。同一宿主内随机状态会跨题推进。
-  const expected = expectedStack(task, generated)
-  assert.ok(expected, task.id + ' 随机矩阵尺寸或元素错误')
-  assert.equal(stack.depth, expected.length + 1, task.id)
-  expected.forEach((wanted, i) => {
-    const { type, value } = stack.levels[expected.length - 1 - i]
-    const label = task.id + ' 第 ' + (expected.length - i) + ' 层'
-    if (Array.isArray(wanted)) {
-      assert.equal(type, 'matrix', label)
-      assert.deepEqual(matrix(value), wanted, label)
-    } else if (wanted.list) {
-      assert.equal(type, 'list', label)
-      assert.equal(value, '{' + wanted.list.join(' ') + '}', label)
-    } else if (wanted.complex) {
-      assert.equal(type, 'complex', label)
-      assert.equal(value, '(' + wanted.complex.join(',') + ')', label)
-    } else if (wanted.algebraic) {
-      assert.equal(type, 'algebraic', label)
-      assert.equal(value, "'" + wanted.algebraic + "'", label)
-    } else if (Number.isInteger(wanted)) {
-      assert.equal(type, 'integer', label)
-      assert.equal(value, String(wanted), label)
-    } else {
-      assert.equal(type, 'real', label)
-      assert.ok(Math.abs(Number(value) - wanted) <= 1e-10, label)
-    }
-  })
-}
 
 test('隔离 ROM 16 题逐步核对原始对象、LCD、纸带、按键矩阵和结果协议', async t => {
   await withHost([], async (client, edges) => {
