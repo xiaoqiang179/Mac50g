@@ -102,3 +102,29 @@ test("可见历史携带供应商需要回放的 reasoning_content", () => {
     role: "assistant", content: "13", toolCalls: [], replay: { reasoningContent: "先按 1" },
   });
 });
+
+test("调试记录分清客户端筛选、服务端裁剪和保留内容，摘要不能污染历史", async () => {
+  const { sessionHistory } = await import('../src/session-trace.js');
+  const rows: any[] = [];
+  const log = { runId: 'run', file: '', trace: true, write(type: string, row?: object) { rows.push({ type, ...row }); },
+    async flush() {} };
+  const messages = Array.from({ length: 11 }, (_, index) => ({
+    role: index % 2 ? "assistant" : "user", content: index === 10 ? "末".repeat(2500) : "题".repeat(1400),
+  }));
+  const history = sessionHistory(log, messages, [
+    { role: "user", index: 0, status: "kept", chars: 45, untrusted: "private" },
+    { role: "invalid", index: 1, status: "untrusted" },
+  ]);
+  assert.deepEqual(history, boundTranscript(messages));
+  assert.equal(rows.length, 1);
+  assert.deepEqual(rows[0].client, [{ role: "user", index: 0, status: "kept", chars: 45 }]);
+  assert.equal(rows[0].received, 11);
+  assert.equal(rows[0].decisions[0].reason, 'turn_limit');
+  assert.equal(rows[0].decisions[3].reason, 'total_limit');
+  assert.equal(rows[0].decisions.at(-1).reason, 'message_limit');
+  assert.equal(rows[0].decisions.at(-1).keptChars, 2000);
+  assert.deepEqual(rows[0].kept, history);
+  const adjacent = sessionHistory(log, messages.slice(1, 3), null);
+  assert.equal(rows[1].decisions[0].reason, 'leading_assistant');
+  assert.equal(adjacent.length, 1);
+});

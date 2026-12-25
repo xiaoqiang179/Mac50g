@@ -5,7 +5,7 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { isAbortError, RunStopped } from './abort.js';
-import { boundTranscript } from './history.js';
+import { agentBuildID, sessionHistory } from './session-trace.js';
 import { runAssistant, type AssistantParams } from './assistant.js';
 import { isTrialProvider, type SequenceTrial } from './sequence/dialogue.js';
 import { DEFAULT_TIMEOUT_MS } from './limits.js';
@@ -151,7 +151,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
   // 换 conversationId 或重载页面不能让已执行的试验版本再次打印或生成。
   const consumed = sequenceTrial ? new Set<string>() : undefined;
   // 本地网页一次只执行一个任务。切换窗口或重新载入后丢弃此前会话。
-  let conversation: { id: string; reviewed: boolean; checkpoint: ReturnType<typeof createCheckpoint> } | undefined;
+  let conversation: { id: string; traceId: string; turn: number; reviewed: boolean; checkpoint: ReturnType<typeof createCheckpoint> } | undefined;
   let pending: { id: string; finish: (approved: boolean) => void } | undefined;
   const server = createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/api/health') {
@@ -186,6 +186,8 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         vision?: boolean;
         history?: unknown;
         conversationId?: string;
+        debugLink?: boolean;
+        historySelection?: unknown;
       };
       try {
         body = JSON.parse(await readBody(req)) as typeof body;
@@ -248,10 +250,19 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         });
         if (!mcp) throw Error('未配置计算器客户端');
         connection = mcp;
+        const id = body.conversationId;
+        if (!id || conversation?.id !== id) {
+          // 隔离试验自带目标，不能再走审阅。普通会话只选一次入口，失败后不跨版本重试。
+          const reviewed = sequenceTrial === undefined && (options.sequenceRollout ? options.sequenceRollout() : true);
+          if (typeof reviewed !== 'boolean') throw Error('无效的会话发布策略');
+          conversation = { id: id || randomUUID(), traceId: randomUUID(), turn: 0, reviewed, checkpoint: createCheckpoint(consumed) };
+        }
         log = await openConversationLogOrWarn({
+          // 会话使用本机生成的只读标识，客户端提交的任意串不作为日志身份。
+          conversationId: conversation.traceId, turnId: ++conversation.turn,
+          agentBuild: agentBuildID, executor: conversation.reviewed || proposal ? 'sequence' : 'legacy',
           provider: provider.name,
           ...(provider.model ? { model: provider.model } : {}),
-          ...(body.baseURL ? { baseURL: body.baseURL } : {}),
           intent: body.intent,
           options: {
             settleMs: options.settleMs,
@@ -261,21 +272,22 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
             vision: body.vision === true,
           },
         });
-        const id = body.conversationId;
-        if (!id || conversation?.id !== id) {
-          // 隔离试验自带目标，不能再走审阅。普通会话只选一次入口，失败后不跨版本重试。
-          const reviewed = sequenceTrial === undefined && (options.sequenceRollout ? options.sequenceRollout() : true);
-          if (typeof reviewed !== 'boolean') throw Error('无效的会话发布策略');
-          conversation = { id: id || randomUUID(), reviewed, checkpoint: createCheckpoint(consumed) };
-        }
+        if (log && body.debugLink === true) writeSSE(res, { type: 'run_started', runId: log.runId });
+        const history = sessionHistory(log, body.history, body.historySelection);
         const confirm = (request: object, signal: AbortSignal) => new Promise<boolean>(resolve => {
           const id = randomUUID();
-          function finish(approved: boolean) {
+          const started = performance.now();
+          function finish(approved: boolean, reason = 'user') {
+            // 只保留来源与结果，审批凭据和回调都不能从日志恢复。
+            if (log?.trace) log.write('confirmation_result', {
+              status: approved ? 'approved' : reason === 'user' ? 'declined' : 'cancelled',
+              reason, durationMs: Math.round(performance.now() - started),
+            });
             signal.removeEventListener('abort', cancel);
             if (pending?.id === id) pending = undefined;
             resolve(approved);
           }
-          const cancel = () => finish(false);
+          const cancel = () => finish(false, signal.aborted ? 'aborted' : 'disconnected');
           pending = { id, finish };
           signal.addEventListener('abort', cancel, { once: true });
           if (signal.aborted || !writeSSE(res, { type: 'confirmation', id, ...request })) cancel();
@@ -297,7 +309,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
             return mcp;
           },
           intent: body.intent,
-          history: boundTranscript(body.history),
+          history,
           signal: run.signal,
           options: {
             settleMs: options.settleMs,

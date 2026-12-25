@@ -17,6 +17,14 @@ const DEFAULT_LIMITS = {
   maxChars: 8_000,
 };
 
+export interface HistoryDecision {
+  index: number;
+  role: TranscriptTurn['role'];
+  chars: number;
+  keptChars: number;
+  reason: 'kept' | 'message_limit' | 'turn_limit' | 'total_limit' | 'leading_assistant';
+}
+
 export function boundTranscript(
   input: unknown,
   limits: {
@@ -25,6 +33,7 @@ export function boundTranscript(
     maxReasoningChars?: number;
     maxChars?: number;
   } = {},
+  decisions?: HistoryDecision[],
 ): TranscriptTurn[] {
   const maxTurns = limits.maxTurns ?? DEFAULT_LIMITS.maxTurns;
   const maxTurnChars = limits.maxTurnChars ?? DEFAULT_LIMITS.maxTurnChars;
@@ -32,7 +41,7 @@ export function boundTranscript(
   const maxChars = limits.maxChars ?? DEFAULT_LIMITS.maxChars;
   if (!Array.isArray(input)) return [];
   const turns: TranscriptTurn[] = [];
-  for (const item of input) {
+  for (const [index, item] of input.entries()) {
     if (!item || typeof item !== "object") continue;
     const record = item as { role?: unknown; content?: unknown; reasoningContent?: unknown };
     if (record.role !== "user" && record.role !== "assistant") continue;
@@ -42,6 +51,9 @@ export function boundTranscript(
     const reasoningContent = record.role === "assistant" && typeof record.reasoningContent === "string"
       ? record.reasoningContent.trim().slice(0, maxReasoningChars)
       : "";
+    // 只记录已接受消息的序号、原长及裁剪原因，被丢弃的正文不另存一份。
+    decisions?.push({ index, role: record.role, chars: record.content.length, keptChars: content.length,
+      reason: record.content.trim().length > maxTurnChars ? 'message_limit' : 'kept' });
     turns.push({
       role: record.role,
       content,
@@ -49,15 +61,23 @@ export function boundTranscript(
     });
   }
   const kept = turns.slice(-maxTurns);
+  let first = turns.length - kept.length;
+  function dropped(index: number, reason: HistoryDecision['reason']) {
+    if (decisions?.[index]) Object.assign(decisions[index], { keptChars: 0, reason });
+  }
+  if (decisions) for (let index = 0; index < first; index++) dropped(index, 'turn_limit');
   while (kept.reduce((sum, turn) => sum + turn.content.length, 0) > maxChars && kept.length > 1) {
+    dropped(first++, 'total_limit');
     kept.shift();
   }
   // 裁剪可能从半轮开始；Claude 等 Messages 接口要求历史以用户消息开头。
   while (kept[0]?.role === "assistant") {
+    dropped(first++, 'leading_assistant');
     kept.shift();
   }
   if (kept[0] && kept[0].content.length > maxChars) {
     kept[0] = { ...kept[0], content: kept[0].content.slice(-maxChars) };
+    if (decisions?.[first]) Object.assign(decisions[first], { keptChars: kept[0].content.length, reason: 'total_limit' });
   }
   return kept;
 }

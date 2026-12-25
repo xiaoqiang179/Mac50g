@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startWebServer } from '../src/web.js';
@@ -42,8 +42,10 @@ test('会话锁定入口，拒绝后不降级，取消撤销确认，客户端�
     assert.equal((await start('one', { [option]: true })).status, 400);
   }
   assert.equal(decisions, 0);
+  const linked: string[] = [];
+  const approvals: string[] = [];
   for (const cancel of [false, true]) {
-    const res = await start('one');
+    const res = await start('one', { debugLink: true });
     release = false;
     assert.equal(res.status, 200);
     let seen = 0, buffer = '';
@@ -55,8 +57,13 @@ test('会话锁定入口，拒绝后不降级，取消撤销确认，客户端�
       buffer = frames.pop()!;
       for (const frame of frames) {
         const event = JSON.parse(frame.slice(6));
+        if (event.type === 'run_started') {
+          assert.deepEqual(Object.keys(event).sort(), ['runId', 'type']);
+          linked.push(event.runId);
+        }
         if (event.type === 'done') assert.equal(event.result.verified, false);
         if (event.type !== 'confirmation') continue;
+        approvals.push(event.id);
         seen++;
         assert.deepEqual(Object.keys(event).sort(), ['goals','id','intent','kind','operations','prints','type']);
         assert.equal(event.kind, 'sequence');
@@ -74,4 +81,19 @@ test('会话锁定入口，拒绝后不降级，取消撤销确认，客户端�
   assert.equal(decisions, 2);
   assert.deepEqual(versions, ['new','new','old']);
   assert.equal(f.count(), 0);
+  assert.equal(new Set(linked).size, 2);
+  const traces = await Promise.all((await readdir(dir)).filter(file => file.endsWith('.jsonl')).map(async file => {
+    const text = await readFile(join(dir, file), 'utf8');
+    for (const id of approvals) assert.equal(text.includes(id), false);
+    return text.trim().split('\n').map(line => JSON.parse(line));
+  }));
+  const runs = linked.map(id => traces.find(rows => rows[0].runId === id)!);
+  assert.deepEqual(runs.map(rows => rows[0].turnId), [1, 2]);
+  assert.equal(runs[0][0].conversationId, runs[1][0].conversationId);
+  assert.notEqual(runs[0][0].conversationId, 'one');
+  assert.deepEqual(runs.map(rows => rows.find(e => e.type === 'confirmation_result')?.status), ['declined', 'cancelled']);
+  const legacy = traces.find(rows => rows[0].executor === 'legacy')!;
+  assert.notEqual(legacy[0].conversationId, runs[1][0].conversationId);
+  assert.equal(legacy[0].turnId, 1);
+  assert.match(legacy[0].agentBuild, /^[a-f0-9]{12}$/);
 });
