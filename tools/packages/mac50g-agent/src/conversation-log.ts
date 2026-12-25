@@ -1,13 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { appendFile, mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
+import { TraceEncoder } from './trace-log.js';
 import { join, resolve } from 'node:path';
 
 // 单次对话的持久化 JSONL 记录。每次助手运行创建一个文件，逐条追加带时间戳的结构化
-// 事件（路由、模型请求/响应、思考增量、工具调用与结果、读回证据、最终结果），供排查
+// 事件（路由、模型请求/响应、用量、工具调用与结果、读回证据、最终结果），供排查
 // 模型为何失败。API Key 等凭据不得写入记录。
 
 export interface ConversationLog {
+  /** 仅本地记录器接收调试详情，评测和外部摘要观察者默认不接收。 */
+  readonly trace?: boolean;
   readonly runId: string;
   readonly file: string;
   write(type: string, data?: Record<string, unknown>): void;
@@ -42,28 +45,20 @@ export async function openConversationLog(
   const runId = randomUUID();
   const startedAt = new Date().toISOString();
   const file = join(directory, `${startedAt.replace(/[:.]/g, '-')}-${runId.slice(0, 8)}.jsonl`);
+  const encoder = new TraceEncoder(runId);
   let pending = Promise.resolve();
   let writeError: unknown;
   const write = (type: string, data: Record<string, unknown> = {}): void => {
-    let line: string;
-    try {
-      line = `${JSON.stringify({ at: new Date().toISOString(), type, ...data })}\n`;
-    } catch (error) {
-      line = `${JSON.stringify({
-        at: new Date().toISOString(),
-        type: 'log_serialize_error',
-        originalType: type,
-        error: errorRecord(error),
-      })}\n`;
-    }
+    const line = encoder.encode(type, data);
     pending = pending
       .then(() => appendFile(file, line, { encoding: 'utf8', mode: 0o600 }))
       .catch((error: unknown) => {
         writeError ??= error;
       });
   };
-  write('run_start', { version: 1, runId, startedAt, ...start });
+  write('run_start', { ...start, version: 2, startedAt });
   return {
+    trace: true,
     runId,
     file,
     write,

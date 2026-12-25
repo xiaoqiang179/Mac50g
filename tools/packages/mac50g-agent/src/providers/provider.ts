@@ -50,6 +50,8 @@ export interface MCPToolInfo {
 // 增量，让宿主能实时展示模型的思考过程与最终答复。字段可选，provider 不产出对应
 // 内容时（例如非推理模型没有 reasoning）不回调。
 export interface LLMStreamCallbacks {
+  /** 仅当前调用的本地观察者可见模型请求体，不传接口地址和 HTTP 头。 */
+  onOutbound?: (body: unknown) => void;
   onReasoningDelta?: (text: string) => void;
   onTextDelta?: (text: string) => void;
   /** 收到终帧就记录，后续截断检查或工具解析仍可能失败。 */

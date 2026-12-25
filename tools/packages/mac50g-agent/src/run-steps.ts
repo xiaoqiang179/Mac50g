@@ -1,4 +1,5 @@
 import { ModelError } from './providers/models.js';
+import { traceModel } from './context-trace.js';
 import { readInterpretation } from './planning/intent.js';
 import type { HandbookContext } from './handbook-content.js';
 import type { AgentEvent } from './events.js';
@@ -41,7 +42,7 @@ export async function requestModel(
   step: Phase, { userIndex = 0, ...request }: ModelRequest & { userIndex?: number },
 ) {
   const { messages } = request;
-  // 执行阶段的提示和工具已经在 agent_setup 中记录，避免按轮重复写入。
+  // 保留旧的组装前事件供评测统计。本地调试另记本轮工具和附加材料后的上下文。
   const setup = step.phase === 'agent' ? {} : { system: request.system, tools: request.tools };
   log?.write('model_request', { ...step, ...setup, messages, thinking: true });
   const startedAt = Date.now();
@@ -51,13 +52,13 @@ export async function requestModel(
   const modelMetrics: ModelMetrics = {
     responded: false, truncated: false, recovery: step.phase === 'agent' && !!step.recovery, transportRetries: 0,
   };
-  let reasoning = '';
   let streamedText = '';
   try {
+    const prepared = attachHandbook(request, handbook, userIndex);
     const response = await provider.complete({
-      // 日志已按块和图片编号保留来源，避免每次请求再复制手册正文和图片。
-      ...attachHandbook(request, handbook, userIndex),
+      ...prepared,
       callbacks: {
+        onOutbound: traceModel(log, step, prepared, userIndex),
         onModelFinish(truncated, usage) {
           modelMetrics.responded = true;
           modelMetrics.truncated = truncated;
@@ -65,7 +66,6 @@ export async function requestModel(
         },
         onTransportRetry() { modelMetrics.transportRetries++; },
         onReasoningDelta(text) {
-          reasoning += text;
           emit?.({ type: 'reasoning_delta', text });
         },
         onTextDelta(text) {
@@ -85,7 +85,6 @@ export async function requestModel(
     const decision = understanding?.route;
     log?.write('model_response', {
       ...step, response, decision, modelMetrics, durationMs: Date.now() - startedAt,
-      ...(reasoning ? { reasoning } : {}),
       ...(streamedText && !internal ? { streamedText } : {}),
     });
     return { response, streamedText, understanding };

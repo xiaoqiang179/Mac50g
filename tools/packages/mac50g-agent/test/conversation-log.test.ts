@@ -89,7 +89,7 @@ test("对话记录目录可用 MAC50G_AGENT_LOG_DIR 覆盖", () => {
   }
 });
 
-test("计算器对话持久化路由、模型轮次、思考、工具结果与读回证据", async () => {
+test("计算器对话持久化路由、模型轮次、思考用量、工具结果与读回证据", async () => {
   const directory = await mkdtemp(join(tmpdir(), "mac50g-conversation-calc-"));
   try {
     const intent = "用 HP 50g 输入 2";
@@ -97,6 +97,7 @@ test("计算器对话持久化路由、模型轮次、思考、工具结果与�
       interpretation(intent),
       (request) => {
         request.callbacks?.onReasoningDelta?.("先按数字键");
+        request.callbacks?.onModelFinish?.(false, { reasoningTokens: 11 });
         request.callbacks?.onTextDelta?.("准备按 2");
         return {
           kind: "tool_calls",
@@ -129,7 +130,11 @@ test("计算器对话持久化路由、模型轮次、思考、工具结果与�
     });
     await log.flush();
     assert.equal(result.answer, "结果是 2");
-    const records = await readLogRecords(directory);
+    const trace = await readLogRecords(directory);
+    const contexts = trace.filter(r => r.type === "model_context");
+    assert.deepEqual(contexts.map(r => [r.phase, r.iteration]), [["route", undefined], ["agent", 0], ["agent", 1]]);
+    assert.doesNotMatch(JSON.stringify(trace), /先按数字键/);
+    const records = trace.filter(r => r.type !== "model_context");
     assert.deepEqual(records.map((record) => record.type), [
       "run_start",
       "model_request", "model_response",
@@ -159,7 +164,7 @@ test("计算器对话持久化路由、模型轮次、思考、工具结果与�
     assert.match(JSON.stringify(records[7].messages), /任务开始前的计算器状态/);
     assert.equal(records[7].options.maxIterations, 64);
     assert.equal(records[7].options.autoPrepare, true);
-    assert.equal(records[9].reasoning, "先按数字键");
+    assert.equal(records[9].modelMetrics.usage.reasoningTokens, 11);
     assert.equal(records[9].streamedText, "准备按 2");
     assert.deepEqual(records[9].response.calls[0], {
       id: "c1", name: "press_keys", arguments: { keys: ["two"] },
@@ -196,13 +201,13 @@ test("助手记录分类和暂停结果，理解阶段不展示流式内容也�
   });
   await log.flush();
   const records = await readLogRecords(directory);
-  assert.deepEqual(records.map(r => r.type), ["run_start", "model_request", "model_response", "run_end"]);
+  assert.deepEqual(records.map(r => r.type), ["run_start", "model_request", "model_context", "model_response", "run_end"]);
   assert.equal(records[2].phase, "route");
-  assert.deepEqual(records[2].response, interpretation(intent, "manual"));
-  assert.equal(records[2].decision, "manual");
-  assert.equal(records[3].route, "unavailable");
-  assert.equal(records[3].status, "ok");
-  assert.deepEqual(records[3].result, result);
+  assert.deepEqual(records[3].response, interpretation(intent, "manual"));
+  assert.equal(records[3].decision, "manual");
+  assert.equal(records[4].route, "unavailable");
+  assert.equal(records[4].status, "ok");
+  assert.deepEqual(records[4].result, result);
   assert.equal(result.verified, false);
 });
 
@@ -252,13 +257,13 @@ test("独立手册模块持久化检索结果与模型答复", async () => {
     assert.equal(result.answer, "见手册 1-2。");
     const records = await readLogRecords(directory);
     assert.deepEqual(records.map((record) => record.type), [
-      "run_start", "tool_start", "tool_result", "model_request", "model_response",
+      "run_start", "tool_start", "tool_result", "model_request", "model_context", "model_response",
     ]);
     assert.equal(records[2].name, "search_hp50g_manual");
     assert.match(JSON.stringify(records[3].messages), /backup battery CR2032/);
     assert.equal(records[3].phase, "manual");
-    assert.equal(records[4].reasoning, "引用第 1-2 页");
-    assert.equal(records[4].streamedText, "见手册 1-2。");
+    assert.doesNotMatch(JSON.stringify(records), /引用第 1-2 页/);
+    assert.equal(records[5].streamedText, "见手册 1-2。");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

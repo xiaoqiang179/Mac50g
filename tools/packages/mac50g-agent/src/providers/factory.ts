@@ -31,14 +31,25 @@ export function createProvider(name: ProviderName, options: ProviderOptions): LL
   const model = requireModel(name, options.model);
   const baseURL = apiBase(name, options.baseURL);
   const { apiKey, fetch = globalThis.fetch } = options;
-  const languageModel = name === 'claude'
+  const makeModel = (fetch: typeof globalThis.fetch) => name === 'claude'
     ? createAnthropic({ apiKey, baseURL, fetch })(model)
     : createOpenAICompatible({ apiKey, baseURL, fetch, name, includeUsage: true }).chatModel(model);
+  const languageModel = makeModel(fetch);
 
   return {
     name,
     model,
-    complete: request => streamCompletion(languageModel, name, request),
+    complete(request) {
+      const observe = request.callbacks?.onOutbound;
+      if (!observe) return streamCompletion(languageModel, name, request);
+      // 每次推理单独绑定观察者，避免并发运行串线。工具列表查询和无模型的拒绝不产生出站事件。
+      const traced = makeModel((input, init) => {
+        const response = fetch(input, init);
+        try { observe(init?.body); } catch { /* 调试异常不能中断传输或触发重发。 */ }
+        return response;
+      });
+      return streamCompletion(traced, name, request);
+    },
     async listModels() {
       const headers: Record<string, string> = name === 'claude'
         ? { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' }
