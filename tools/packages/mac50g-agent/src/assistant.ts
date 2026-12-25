@@ -183,6 +183,15 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
         return clarify(english ? 'Cancelled.' : '已取消待澄清的任务。');
       } else {
         turn = resolveTurn(params.intent, checkpoint);
+        // 待办与旧对象都可能被同一代词指代。模型判断为新题，也不能替用户选中历史对象。
+        if ('plan' in turn && turn.plan && 'id' in turn.plan.input) {
+          const ids = [...params.intent.matchAll(/#(\d+)/g)];
+          if (ids.length !== 1 || Number(ids[0][1]) !== turn.plan.input.id) {
+            const hint = english ? 'Specify the object number to use a previous value.'
+              : '如要使用以前的对象，请明确给出对象编号。';
+            return clarify(hint + '\n\n' + ask(pending.questions), pending);
+          }
+        }
       }
     }
     if ('answer' in turn) return clarify(turn.answer);

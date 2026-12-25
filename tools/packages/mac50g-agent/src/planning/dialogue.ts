@@ -101,6 +101,9 @@ export function resolveReply(
   // 仅可补充正在询问且原文没有宾语的打印动作。模型选择目标后仍须用本轮全文核对次序和份数。
   if (printing.test(original)) {
     const goal = facts.goals.length;
+    // 只有尚未受限的输出可以一次补全。旧限制或早先已填的输出字段不能被最新一句覆盖。
+    const priorOutput = facts.entities.some(e => e.goal === goal && e.start >= turns[0].length);
+    if (facts.constraints.length || priorOutput) return;
     if (facts.outputTurn !== undefined || !openPrintTarget(turns[0]) ||
         !printing.test(facts.goals[goal - 1].source) ||
         !answers.length || answers.some(a => a.goal !== goal) || delegations.length) return;

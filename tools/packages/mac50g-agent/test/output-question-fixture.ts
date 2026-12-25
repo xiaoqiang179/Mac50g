@@ -8,16 +8,16 @@ export const question = '只打印行列式还是也打印原矩阵？屏幕显�
 export function tool(name: string, args: Record<string, unknown>): LLMResponse {
   return { kind: 'tool_calls', calls: [{ id: name, name, arguments: args }] };
 }
-export function askOutput(effect = '然后打印出来') {
+export function askOutput(effect = '然后打印出来', constraint?: string) {
   return tool('interpret_request', {
     route: 'clarify', goals: [
       { source: '生成一个随机 10*10矩阵', goal: '新建随机矩阵', terms: ['RANM'], dependsOn: [] },
-      { source: '并计算器行列式', goal: '计算行列式', terms: ['DET'], dependsOn: [1] },
+      { source: '并计算器行列式' + (constraint ? '，' + constraint : ''), goal: '计算行列式', terms: ['DET'], dependsOn: [1] },
       { source: effect, goal: '打印输出，待用户指定对象', terms: ['print'], dependsOn: [2] },
     ], entities: [
       { goal: 1, role: '矩阵维度', source: '10*10' }, { goal: 1, role: '矩阵元素性质', source: '随机' },
       { goal: 2, role: '所需计算量', source: '行列式' }, { goal: 3, role: '输出动作', source: '打印' },
-    ], questions: [{ goal: 3, roles: ['打印对象', '输出方式'], question }], constraints: [],
+    ], questions: [{ goal: 3, roles: ['打印对象', '输出方式'], question }], constraints: constraint ? [constraint] : [],
   });
 }
 export function selectOutput(source = '原矩阵，结果') {

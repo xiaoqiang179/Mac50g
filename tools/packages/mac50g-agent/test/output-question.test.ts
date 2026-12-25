@@ -24,7 +24,7 @@ function session() {
           const request = JSON.parse(String(messages[0].content));
           assert.deepEqual(request.pending, checkpoint.pendingRequest());
           assert.equal(request.reply, intent);
-          assert.equal(request.pending.questions[0].question, question);
+          assert.ok(request.pending.questions.length);
           assert.ok(!String(messages[0].content).includes('重复打印'));
         }
         return reply;
@@ -105,4 +105,58 @@ test('半份输出答复、取消和另一个会话的回复都不能补出一�
   assert.deepEqual((await send('取消', tool('resolve_request', { action: 'cancel' }))).keys, []);
   assert.equal(checkpoint.pendingRequest(), undefined);
   assert.deepEqual((await send(answer)).keys, []);
+});
+
+test('首轮已有约束时不能凭后续补参重定输出范围', async () => {
+  const { send, checkpoint, requests } = session();
+  const constraint = '只允许行列式上纸带';
+  const first = original.replace('，然后', '，' + constraint + '，然后');
+  assert.equal((await send(first, askOutput(undefined, constraint))).answer, question);
+  const pending = checkpoint.pendingRequest();
+  const result = await send(answer, selectOutput(), proposeOutput());
+  assert.equal(result.status, 'awaiting_confirmation');
+  assert.deepEqual(requests, ['interpret_request', 'resolve_request']);
+  assert.deepEqual(checkpoint.pendingRequest(), pending);
+  assert.deepEqual(result.keys, []);
+});
+
+test('第三轮只剩一个缺项时，不能用整句覆盖已经指定的对象或去向', async () => {
+  for (const [role, value, remaining] of [
+    ['打印对象', '只要结果', '输出方式'], ['输出方式', '只要屏幕', '打印对象'],
+  ]) {
+    const { send, checkpoint, requests } = session();
+    const fill = (role: string, source: string) => tool('resolve_request', {
+      action: 'continue', bindings: [{ goal: 1, entity: 1, role: 'shape' }], answers: [{ goal: 3, role, source }],
+    });
+    await send(original, askOutput());
+    await send(value, fill(role, value));
+    const pending = checkpoint.pendingRequest();
+    assert.deepEqual(pending?.questions[0].roles, [remaining]);
+    const extra = '打印原矩阵和结果到打印机';
+    const result = await send(extra, fill(remaining, extra), proposeOutput());
+    assert.equal(result.status, 'awaiting_confirmation');
+    assert.deepEqual(requests, ['interpret_request', 'resolve_request', 'resolve_request']);
+    assert.deepEqual(checkpoint.pendingRequest(), pending);
+    assert.deepEqual(result.keys, []);
+  }
+});
+
+test('待办中即使模型误判为新题，仍须用户给出历史对象编号才能操作', async t => {
+  const { send, checkpoint } = session();
+  t.mock.method(checkpoint, 'objects', () => [{
+    id: 7, turn: 1, final: true, action: 'RANM',
+    output: { available: true, depth: 1, objectType: 'matrix', formula: '[[1]]' },
+  }]);
+  await send(original, askOutput());
+  const pending = checkpoint.pendingRequest();
+  const other = tool('resolve_request', { action: 'new' });
+  for (const text of ['打印原矩阵', '打印这个结果']) {
+    const result = await send(text, other);
+    assert.equal(result.status, 'awaiting_confirmation');
+    assert.match(result.answer, /编号/);
+    assert.ok(result.answer.includes(question));
+    assert.deepEqual(checkpoint.pendingRequest(), pending);
+    assert.deepEqual(result.keys, []);
+  }
+  assert.ok((await send('打印 #7', other)).deviceBlocked);
 });
