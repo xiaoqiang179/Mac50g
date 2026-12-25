@@ -77,3 +77,26 @@ test('原题中的数值、名称、维度和公式不能被截短、拼接或�
     ['[[1 2][3 4]]', '[3 4]'], ['[[1 2][3 4]]', '2'], ['{1 2 3}', '2'],
   ]) assert.throws(() => inputLedger(intent, [user(intent, text, value)])(value), /出处/, intent);
 });
+
+test('完整英文序数按原位置授权，整数保留逐位拼写且同一片段只能消费一次', () => {
+  for (const word of ['0th', '1st', '2nd', '3rd', '4th', '10th', '11th', '12th', '13th',
+    '21ST', '32nd', '43rd', '111th', '112th', '113th', '121st', '9007199254740993rd']) {
+    const digits = word.slice(0, -2);
+    const intent = 'Use the ' + word + '.';
+    const grant = user(intent, word, digits);
+    const take = inputLedger(intent, [grant, grant]);
+    assert.deepEqual(take(digits).source, grant.source, word);
+    assert.throws(() => take(digits), /出处/);
+  }
+});
+
+test('序数不能截短、改写、误配后缀或从其他数值及对象中拆出', () => {
+  for (const [intent, part, value] of [
+    ['10th', '10', '10'], ['10th', '10th', '1'], ['010th', '010th', '10'],
+    ['11st', '11st', '11'], ['112nd', '112nd', '112'], ['13rd', '13rd', '13'], ['21th', '21th', '21'],
+    ['110th', '10th', '10'], ['X10th', '10th', '10'], ['10th_1', '10th', '10'], ['10ths', '10th', '10'],
+    ['-10th', '10th', '10'], ['3.10th', '10th', '10'], ['10th.5', '10th', '10'],
+    ['1E−10th', '10th', '10'], ['1,110th', '110th', '110'], ['10th%', '10th', '10'],
+    ['[10th]', '10th', '10'], ["'10th'", '10th', '10'], ['10th²', '10th', '10'],
+  ]) assert.throws(() => inputLedger(intent, [user(intent, part, value)])(value), /出处/, intent);
+});

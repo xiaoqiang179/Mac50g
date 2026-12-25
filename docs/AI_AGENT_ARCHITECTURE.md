@@ -130,7 +130,8 @@ execute_sequence → MCP → Swift 宿主 → ROM
 ### 当前预检的边界
 
 1. 模型只提供 `steps`。控制器另外传入可信现场和[本轮剩余许可](../tools/packages/mac50g-agent/src/sequence/permissions.ts)。
-   [输入核对](../tools/packages/mac50g-agent/src/sequence/source.ts)按原文位置确认参数，
+   [输入核对](../tools/packages/mac50g-agent/src/sequence/source.ts)按原文位置确认参数。
+   英文数字序数须同时匹配整数拼写和正确后缀，完整序数只提供一次录入许可。
    对已核实对象和授权默认值核对编号与原值。相同片段不能重复录入。授权由控制器持有，
    用户改意或切换会话时必须作废。预检不自行理解题目，也不持久扣减额度。
 2. 当前只接受 HP 50g ROM 2.15 精确十进制 RPN 主栈。须确认空命令行、标准键盘映射、没有按住键、

@@ -46,3 +46,20 @@ test('拒绝伪造来源、截取局部值、重复录入、套用尺寸、越�
     assert.equal(draft.task, undefined)
   }
 })
+
+test('英文序数与普通整数同值时，结构化录入和原始按键各占一个完整出处', () => {
+  const intent = 'Raise 2 to the 2nd power'
+  for (const exponent of [{ push: '2' }, { keys: ['two', 'enter'] }]) {
+    const steps = [{ push: '2' }, exponent, { cmd: '^' }]
+    const draft = draftSequence(intent, { steps }, scene)
+    assert.deepEqual(draft.task?.permit.inputs, [
+      { value: '2', source: { kind: 'user', text: '2', start: intent.indexOf('2') } },
+      { value: '2', source: { kind: 'user', text: '2nd', start: intent.indexOf('2nd') } },
+    ])
+    for (const wrong of ['the 2nd power', 'Raise 2 to the 2th power', 'Raise 2 to the X2nd power']) {
+      const rejected = draftSequence(wrong, { steps }, scene)
+      assert.equal(rejected.result?.error.step, 2, wrong)
+      assert.equal(rejected.result.error.inputSent, false)
+    }
+  }
+})

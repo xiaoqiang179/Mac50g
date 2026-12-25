@@ -15,6 +15,14 @@ export interface InputGrant {
 const signs = (s: string) => s.replaceAll('−', '-');
 const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?$/;
 
+// 定位和复核都使用完整序数。只看末两位选择后缀，避免长整数转成 JS 数值时丢失精度。
+export function ordinalAt(intent: string, start: number, digits: string): string | undefined {
+  if (!/^\d+$/.test(digits)) return;
+  const suffix = /1[123]$/.test(digits) ? 'th' : ['th', 'st', 'nd', 'rd'][Number(digits.at(-1))] ?? 'th';
+  const text = intent.slice(start, start + digits.length + suffix.length);
+  if (text.toLowerCase() === digits + suffix) return text;
+}
+
 function completeNumber(prefix: string, number: string, suffix: string) {
   // 区分中缀减号与负号。不能把 1.20、-17、3E-5 或带数量级的数截成局部操作数。
   if (/[\w.]$/.test(prefix) || /^[\w.]|^\s*[万亿%]/.test(suffix)) return false;
@@ -70,7 +78,8 @@ export function validSource(intent: string, grant: InputGrant): boolean {
   // 仅在判断边界时折叠全角标点。授权值本身仍逐字符核对，不能把上标、全角数字改写为操作数。
   const before = signs(intent.slice(0, start).normalize('NFKC'));
   const after = signs(intent.slice(end).normalize('NFKC'));
-  const original = signs(text);
+  const ordinal = text !== value && ordinalAt(intent, start, value) === text;
+  const original = ordinal ? value : signs(text);
   // 数组的一行、列表的一项没有单独的录入许可。普通算式的括号仍允许逐个取数。
   let depth = 0;
   for (const char of before) {
@@ -80,7 +89,9 @@ export function validSource(intent: string, grant: InputGrant): boolean {
   if (depth && /[\]}]/.test(after)) return false;
   if (/[‐‑‒–—]\s*$/.test(before) || /^\s*[²³]/.test(intent.slice(end))) return false;
   if (decimal.test(original)) {
-    if (!completeNumber(before, original, after) || value.startsWith("'")) return false;
+    // 序数后的句号不是小数点。其余数字边界、符号和容器限制与普通整数一致。
+    const suffix = ordinal ? after.replace(/^\.(?=\s|$)/, '') : after;
+    if (!completeNumber(before, original, suffix) || value.startsWith("'")) return false;
     // 明确写在代数对象内的常数不能脱离引号再作为独立数字录入。
     const open = before.lastIndexOf("'");
     const close = after.indexOf("'");

@@ -7,7 +7,7 @@ import { parseLiteral, type SequenceInput, type SequenceStep } from './input.js'
 import type { SequenceAuthority, ValueRef } from './permissions.js';
 import { preflightSequence, previewEffects, type SequenceScene } from './preflight.js';
 import type { SequenceReply } from './result.js';
-import { validSource, type InputGrant } from './source.js';
+import { ordinalAt, validSource, type InputGrant } from './source.js';
 import { rejected } from './validation.js';
 
 export interface SequenceProposal {
@@ -72,7 +72,8 @@ function locate(intent: string, input: SequenceInput): InputGrant[] {
     const source = intent.replaceAll('−', '-');
     const spelling = value.replaceAll('−', '-');
     for (let i = source.indexOf(spelling); i >= 0; i = source.indexOf(spelling, i + spelling.length)) {
-      offer(value, intent.slice(i, i + value.length), i);
+      // 序数的数字和后缀只占一份原文许可，不能截出数字再授权一次。
+      offer(value, ordinalAt(intent, i, value) ?? intent.slice(i, i + value.length), i);
     }
     const alternatives = value.startsWith("'") ? [algebraic] : value.startsWith('{') ? [sizes, nested]
       : /^[[(]/.test(value) ? [nested] : [];
