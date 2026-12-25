@@ -10,7 +10,7 @@ test('跨阶段计算响应和补救，截断即使抛错也保留用量，传�
     log.write(error ? 'model_error' : 'model_response', {
       phase, durationMs: 20, reasoning: 'private', error: 'private',
       modelMetrics: { responded: true, truncated: false, recovery: false, transportRetries: 0,
-        usage: { inputTokens: 20, outputTokens: 3, cachedInputTokens: 0, reasoningTokens: 1 }, ...extra },
+        usage: { inputTokens: 20, outputTokens: 3, cachedInputTokens: 0, reasoningTokens: 1, textTokens: 2 }, ...extra },
     })
   }
   request('route', {})
@@ -31,8 +31,9 @@ test('跨阶段计算响应和补救，截断即使抛错也保留用量，传�
   assert.equal(m.elapsedMs, 100)
   assert.equal(m.toolMs, 12)
   assert.equal(m.retrievalMs, 12)
-  assert.deepEqual(m.phases.agent, { requests: 2, responses: 2, ms: 40 })
-  assert.deepEqual([m.inputTokens, m.outputTokens, m.reasoningTokens, m.cachedInputTokens], [80, 12, 4, 0])
+  assert.deepEqual(m.phases.agent, { requests: 2, responses: 2, ms: 40, truncated: 1,
+    inputTokens: 40, cachedInputTokens: 0, outputTokens: 6, reasoningTokens: 2, textTokens: 4 })
+  assert.deepEqual([m.inputTokens, m.outputTokens, m.reasoningTokens, m.textTokens, m.cachedInputTokens], [80, 12, 4, 8, 0])
   assert.deepEqual([m.mcpCalls, m.acceptedKeys, m.keys], [1, 2, 1])
   assert.doesNotMatch(JSON.stringify(events), /private/)
   request('resolve', { responded: false, usage: undefined }, true)
@@ -41,10 +42,39 @@ test('跨阶段计算响应和补救，截断即使抛错也保留用量，传�
   assert.equal(failed.responses, 4)
   assert.equal(failed.inputTokens, null)
   assert.equal(failed.phases.resolve.responses, 0)
+  assert.equal(failed.textTokens, null)
+  assert.equal(failed.phases.resolve.textTokens, null)
+  assert.deepEqual(failed.phases.agent, m.phases.agent)
+})
+
+test('正文缺报时不做差额推断，已上报的零值不丢失', () => {
+  const m = summarizeEvents([
+    { model: 'route' }, { modelResult: 'route', responded: true, truncated: false,
+      usage: { outputTokens: 20, reasoningTokens: 12 } },
+    { model: 'agent' }, { modelResult: 'agent', responded: true, truncated: true,
+      usage: { outputTokens: 12, reasoningTokens: 12, textTokens: 0 } },
+  ])
+  assert.deepEqual([m.outputTokens, m.reasoningTokens, m.textTokens], [32, 24, null])
+  assert.equal(m.phases.route.textTokens, null)
+  assert.equal(m.phases.agent.textTokens, 0)
 })
 
 test('旧事件没有终帧信息时，响应、计费与重试保持未知', () => {
   const m = summarizeEvents([{ model: 'agent' }, { modelResult: 'agent' }])
   assert.equal(m.requests, 1)
   assert.deepEqual([m.responses, m.truncated, m.transportRetries, m.recoveries, m.inputTokens], Array(5).fill(null))
+})
+
+test('预算拒发不增加调用次数，也不影响已完成请求的用量合计', () => {
+  const events = []
+  const log = evaluationLog(events)
+  log.write('model_request', { phase: 'route' })
+  log.write('model_response', { phase: 'route', durationMs: 10, modelMetrics: {
+    responded: true, truncated: false, usage: { inputTokens: 5, outputTokens: 4, textTokens: 1, reasoningTokens: 3 },
+  } })
+  log.write('model_request', { phase: 'plan' })
+  log.write('model_error', { phase: 'plan', blocked: 'budget' })
+  const m = summarizeEvents(events)
+  assert.deepEqual([m.requests, m.responses, m.inputTokens, m.outputTokens, m.textTokens], [1, 1, 5, 4, 1])
+  assert.deepEqual(events.at(-1), { blocked: 'budget', phase: 'plan' })
 })

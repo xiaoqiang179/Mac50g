@@ -32,6 +32,7 @@ const label = (table, key, fallback = '其他') =>
   typeof key === 'string' && Object.hasOwn(table, key) ? table[key] : fallback
 const number = value => Number.isSafeInteger(value) && value >= 0 ? value : '—'
 const ms = value => Number.isFinite(value) && value >= 0 ? Math.round(value) + ' ms' : '—'
+const outputDetail = usage => '推理 ' + number(usage.reasoningTokens) + '，正文 ' + number(usage.textTokens)
 const guard = ok => { if (!ok) throw Error('评审记录、模型来源或证据不匹配') }
 function read(file) {
   guard(lstatSync(file).isFile())
@@ -59,7 +60,8 @@ function timeline(events) {
       if (event.truncated) item.title += ' · 截断'
       if (event.recovery) item.title += ' · 补救'
       item.duration = ms(event.durationMs)
-      if (event.usage) item.usage = number(event.usage.inputTokens) + ' 入 / ' + number(event.usage.outputTokens) + ' 出'
+      if (event.usage) item.usage = number(event.usage.inputTokens) + ' 入 / ' + number(event.usage.outputTokens) +
+        ' 出（' + outputDetail(event.usage) + '）'
       open.splice(index < 0 ? -1 : index, 1)
     } else if (event.verdict) items.push({ kind: 'verdict', title: '判定 · ' + label(verdicts, event.verdict) })
     else if (event.mcp) {
@@ -80,14 +82,22 @@ function breakdown(turn, data) {
   // 只用本轮原始事件重算。旧记录没有错误终帧和重试标记，不能按零次报告。
   if (!turn.metrics) return ''
   const m = summarizeEvents(turn.events, { elapsedMs: data.ms, keys: data.keys?.length ?? null })
-  guard(isDeepStrictEqual(turn.metrics, m))
+  // 旧记录仅保存各阶段的计数和时长。按原字段严格核对，只展示由原始事件重算出的分项。
+  if (!Object.hasOwn(turn.metrics, 'textTokens') && !turn.events.some(e => e.usage?.textTokens != null)) {
+    const { textTokens, phases, ...previous } = m
+    previous.phases = Object.fromEntries(Object.entries(phases).map(([name, p]) =>
+      [name, { requests: p.requests, responses: m.responses == null ? null : p.responses, ms: p.ms }]))
+    guard(isDeepStrictEqual(turn.metrics, previous))
+  } else guard(isDeepStrictEqual(turn.metrics, m))
   const stages = Object.entries(m.phases).map(([name, p]) =>
-    label(phases, name) + ' ' + number(p.responses) + '/' + number(p.requests) + ' · ' + ms(p.ms))
+    label(phases, name) + ' ' + number(p.responses) + '/' + number(p.requests) + ' · ' + ms(p.ms) +
+    ' · 截断 ' + number(p.truncated) + ' · 输入 ' + number(p.inputTokens) + ' · 输出 ' + number(p.outputTokens) +
+    '（' + outputDetail(p) + '）')
   return `<p>请求 ${number(m.requests)}　响应 ${number(m.responses)}　截断 ${number(m.truncated)}　补救 ${number(m.recoveries)}　传输重试 ${number(m.transportRetries)}　
     MCP 调用 ${number(m.mcpCalls)}　接收按键 ${number(m.acceptedKeys)}</p>
-    <p>Token 输入 ${number(m.inputTokens)}（缓存 ${number(m.cachedInputTokens)}）　输出 ${number(m.outputTokens)}（推理 ${number(m.reasoningTokens)}）</p>
+    <p>Token 输入 ${number(m.inputTokens)}（缓存 ${number(m.cachedInputTokens)}）　输出 ${number(m.outputTokens)}（${outputDetail(m)}）</p>
     <p>模型 ${ms(m.modelMs)}　工具 ${ms(m.toolMs)}（检索 ${ms(m.retrievalMs)}）　MCP ${ms(m.mcpMs)}</p>
-    ${stages.length ? '<p>分阶段响应 / 请求　' + stages.join('　') + '</p>' : ''}`
+    ${stages.length ? '<p>分阶段响应 / 请求<br>' + stages.join('<br>') + '</p>' : ''}`
 }
 
 function trial(row, evidence, planning) {
@@ -106,6 +116,7 @@ function trial(row, evidence, planning) {
     const frame = planning ? (turn.deviceBlocked ? '停在设备边界' : '未进入设备执行') : turn.after ? '有终态' : '终态缺失'
     return `<section><h3>第 ${i + 1} 轮 · ${ms(data.ms)}</h3><p>任务调用 ${number(data.rounds)} 轮　
       实际按下 ${Array.isArray(data.keys) ? data.keys.length : '—'} 次　栈深 ${depth(before)} → ${depth(turn.after)}　${frame}</p>
+      ${turn.error === 'budget' ? '<p class="error">剩余预算不足，未发送下一次模型请求</p>' : ''}
       ${breakdown(turn, data)}<ol>${timeline(turn.events)}</ol></section>`
   })
   const recovery = label({ na: '不适用', ok: '成功', failed: '失败' }, row.recovery, '未标明')

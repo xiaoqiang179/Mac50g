@@ -100,3 +100,22 @@ test('报告拒绝混淆底层回放和完整入口，校验统计并隐藏事�
   writeFileSync(file, JSON.stringify(evidence))
   assert.throws(() => renderReport(review))
 })
+
+test('旧证据缺少正文统计仍可核验，历史计数篡改或新记录漏项仍拒绝', t => {
+  const { review, file, evidence } = fixture(t)
+  const turn = evidence.turns[0]
+  turn.events = [{ model: 'agent' }, { modelResult: 'agent', responded: true, durationMs: 104,
+    truncated: false, transportRetries: 0, recovery: false, usage: { outputTokens: 8, reasoningTokens: 5 } }]
+  turn.metrics = summarizeEvents(turn.events, { elapsedMs: 125, keys: 4 })
+  delete turn.metrics.textTokens
+  turn.metrics.phases = { agent: { requests: 1, responses: 1, ms: 104 } }
+  writeFileSync(file, JSON.stringify(evidence))
+  assert.match(renderReport(review), /任务规划 1\/1 · 104 ms · 截断 0 · 输入 — · 输出 8（推理 5，正文 —）/)
+  turn.metrics.phases.agent.ms++
+  writeFileSync(file, JSON.stringify(evidence))
+  assert.throws(() => renderReport(review))
+  turn.metrics.phases.agent.ms--
+  turn.events[1].usage.textTokens = 3
+  writeFileSync(file, JSON.stringify(evidence))
+  assert.throws(() => renderReport(review))
+})

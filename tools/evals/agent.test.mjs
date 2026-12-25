@@ -71,6 +71,17 @@ test('轮次上限和超时保留失败记录，随后题次仍执行', async t 
   assert.deepEqual(rows.slice(0, 2).map(row => row.status), ['error', 'timeout'])
 })
 
+test('题内预算不足保留当前证据，停止后续题次并标明原因', async t => {
+  const { options } = fixture(t)
+  options.provider.complete = async () => { throw Object.assign(Error(), { reason: 'budget' }) }
+  const { output, failed, stopped } = await runBatch({ ...options, repeats: 2 })
+  const [first, ...rest] = JSON.parse(readFileSync(output, 'utf8')).rows
+  assert.deepEqual([failed, stopped, first.status], [1, 'budget', 'error'])
+  assert.equal(first.calls, 0)
+  assert.ok(rest.every(row => row.status === 'unrun'))
+  assert.match(renderReport(output), /剩余预算不足/)
+})
+
 test('终帧无效或宿主退出异常仍留存已跑试验及局部轨迹', async t => {
   for (const invalidFrame of [true, false]) {
     const { options, calls } = fixture(t)
@@ -97,7 +108,7 @@ test('完整入口区分已截断的模型响应、失败请求和设备证据�
   const { options } = fixture(t)
   options.provider.complete = async ({ callbacks }) => {
     callbacks.onTransportRetry()
-    callbacks.onModelFinish(true, { inputTokens: 400, outputTokens: 6144, reasoningTokens: 6144 })
+    callbacks.onModelFinish(true, { inputTokens: 400, outputTokens: 6144, reasoningTokens: 6144, textTokens: 0 })
     throw Error('截断')
   }
   await assert.rejects(runBatch({ ...options, source: 'real' }), /来源/)
@@ -109,10 +120,11 @@ test('完整入口区分已截断的模型响应、失败请求和设备证据�
   const m = proof.turns[0].metrics
   assert.deepEqual([m.responses, m.transportRetries, m.truncated, m.reasoningTokens], [1, 1, 1, 6144])
   assert.equal(m.phases.route.requests, 1)
+  assert.deepEqual([m.phases.route.truncated, m.phases.route.reasoningTokens, m.phases.route.textTokens], [1, 6144, 0])
   assert.equal(m.cachedInputTokens, null)
   assert.equal(m.mcpCalls, 0)
   assert.equal(m.keys, 0)
   const html = renderReport(output)
   for (const label of ['完整入口 runAssistant', '模拟模型 · 模拟设备', '截断 1', '传输重试 1',
-    '理解请求 1/1', '推理 6144', '总体成功率 未计分']) assert.ok(html.includes(label), label)
+    '理解请求 1/1', '推理 6144，正文 0', '总体成功率 未计分']) assert.ok(html.includes(label), label)
 })
