@@ -20,6 +20,9 @@ final class ROMReplacementTests: XCTestCase {
             let first = try old.replacingROM(rom, model: q)
             XCTAssertTrue(first.session === old)
             XCTAssertEqual(first.result.memory, .fresh)
+            let identity = try XCTUnwrap(old.copyCalculatorReadback().identity)
+            XCTAssertEqual(identity.model, "HP50g")
+            XCTAssertNil(identity.rom) // 合法长度的测试镜像也不能冒充可信 ROM。
             old.start { _ in }
             old.holdKey(.enter, down: true)
             try await Task.sleep(for: .milliseconds(40))
@@ -28,11 +31,14 @@ final class ROMReplacementTests: XCTestCase {
             let same = try old.replacingROM(rom, model: q)
             XCTAssertTrue(same.session === old)
             XCTAssertEqual(same.result.memory, .restored)
+            XCTAssertEqual(old.copyCalculatorReadback().identity?.id, identity.id)
             XCTAssertGreaterThanOrEqual(old.copyControlState().state.cycles, before)
             old.holdKey(.enter, down: true)
             current = try old.replacingROM(gxROM, model: gx).session
             XCTAssertFalse(old.hasLoadedROM)
             XCTAssertFalse(old.isROMLoaded())
+            XCTAssertNil(old.copyCalculatorReadback().identity)
+            XCTAssertFalse(old.enqueueControlTap(.enter, holdMilliseconds: 60, sessionID: identity.id))
             XCTAssertNil(old.peekMemory(at: 0))
             XCTAssertNil(old.copyLCDPixels())
             XCTAssertNil(old.copyPrinterRawDataForControl())
@@ -47,6 +53,9 @@ final class ROMReplacementTests: XCTestCase {
         XCTAssertNil(previous)
         XCTAssertTrue(current.isCurrentROM(gxROM, model: gx))
         XCTAssertTrue(current.isROMLoaded())
+        let identity = try XCTUnwrap(current.copyCalculatorReadback().identity)
+        XCTAssertEqual(identity.model, "HP48GX")
+        XCTAssertNil(identity.rom)
         XCTAssertEqual(current.peekMemory(at: 0), 2)
         XCTAssertEqual(current.copyLCDPixels()?.count, 131 * 64)
         var state = HPEmu48LegacyPeripheralState()
@@ -54,6 +63,126 @@ final class ROMReplacementTests: XCTestCase {
         XCTAssertEqual(state.onKeyMask, 0)
         XCTAssertTrue(withUnsafeBytes(of: state.keyboardRows) { $0.allSatisfy { $0 == 0 } })
         current.stop()
+    }
+
+    @MainActor
+    func testResetInvalidatesQueuedSessionEvenWhenROMBytesMatch() throws {
+        let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
+        defer { session.stop() }
+        var rom = Data(repeating: 0xff, count: 2_097_152)
+        rom[0] = 0xf6 // 自循环镜像，只用于检验真实 worker 的会话边界。
+        _ = try session.replacingROM(rom, model: q)
+        let before = try XCTUnwrap(session.copyCalculatorReadback().identity)
+        XCTAssertFalse(session.enqueueControlTap(.one, holdMilliseconds: 60, sessionID: before.id))
+        session.start { _ in }
+        XCTAssertTrue(session.enqueueControlTap(.one, holdMilliseconds: 60, sessionID: before.id))
+        _ = try session.resetMachineMemory()
+        let after = try XCTUnwrap(session.copyCalculatorReadback().identity)
+        XCTAssertNotEqual(before.id, after.id)
+        session.start { _ in }
+        XCTAssertFalse(session.enqueueControlTap(.two, holdMilliseconds: 60, sessionID: before.id))
+        XCTAssertTrue(session.enqueueControlTap(.two, holdMilliseconds: 60, sessionID: after.id))
+    }
+
+    #if DEBUG
+    @MainActor
+    func testWorkerDropsQueuedSuffixAcrossLockHandoffAndPreservesNewRepeatedKey() throws {
+        let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
+        var rom = Data(repeating: 0xff, count: 2_097_152)
+        rom[0] = 0xf6
+        _ = try session.replacingROM(rom, model: q)
+        let identity = try XCTUnwrap(session.copyCalculatorReadback().identity)
+        let handler = CalculatorControlHandler(host: session,
+            visualKeyFeedback: { _, _ in }, clearVisualFeedback: {}, userInputLockFeedback: { _ in })
+        func lock() throws -> ControlJSONValue {
+            let response = handler.handle(ControlRequest(jsonrpc: "2.0", id: 1, method: "lock_input", params: nil))
+            var token: ControlJSONValue?
+            if case let .object(result) = response.result { token = result["token"] }
+            return try XCTUnwrap(token)
+        }
+        func press(_ token: ControlJSONValue, _ keys: [String]) {
+            let response = handler.handle(ControlRequest(jsonrpc: "2.0", id: 1, method: "press_keys",
+                params: ["token": token, "sessionID": .string(identity.id.uuidString),
+                         "keys": .array(keys.map(ControlJSONValue.string)), "holdMs": .number(60)]))
+            XCTAssertEqual(response.result, .object(["accepted": .array(keys.map(ControlJSONValue.string)),
+                                                    "cancelled": .bool(false), "rejected": .array([])]))
+        }
+        // 只有 worker 写矩阵记录，主线程在 stop 屏障后再读取。首键落下后暂停，确定地交接两把锁。
+        final class Trace: @unchecked Sendable { var edges: [KeyboardMatrixChange] = [] }
+        let trace = Trace()
+        let entered = DispatchSemaphore(value: 0)
+        let resume = DispatchSemaphore(value: 0)
+        let finished = DispatchSemaphore(value: 0)
+        defer { resume.signal(); session.stop(); session.setMatrixObserver(nil) }
+        session.setMatrixObserver { edge in
+            trace.edges.append(edge)
+            if trace.edges.count == 1 {
+                entered.signal()
+                _ = resume.wait(timeout: .now() + 3)
+            }
+            if trace.edges.count == 6 { finished.signal() }
+        }
+        session.start { _ in }
+        let old = try lock()
+        press(old, ["one", "two"])
+        XCTAssertEqual(entered.wait(timeout: .now() + 1), .success)
+        handler.stopInput()
+        let new = try lock()
+        press(new, ["three", "three"])
+        let late = handler.handle(ControlRequest(jsonrpc: "2.0", id: 1, method: "cancel",
+                                                params: ["token": old]))
+        XCTAssertEqual(late.result, .object(["ok": .bool(false), "cancelled": .bool(false)]))
+        resume.signal()
+        XCTAssertEqual(finished.wait(timeout: .now() + 2), .success)
+        session.stop()
+        let keys: [HP50gKey] = [.one, .three, .three]
+        let expected: [KeyboardMatrixChange] = try keys.flatMap { key in
+            let target = try XCTUnwrap(KeyboardMatrixKey.targets(for: key).first)
+            return [KeyboardMatrixChange(key: target, pressed: true), KeyboardMatrixChange(key: target, pressed: false)]
+        }
+        XCTAssertEqual(trace.edges, expected)
+    }
+    #endif
+
+    @MainActor
+    func testLocal50gReadbackTracksROMAndLatchedModifiersAfterRelease() throws {
+        guard let path = ProcessInfo.processInfo.environment["HP50G_ROM"] else {
+            throw XCTSkip("设置 HP50G_ROM 后验证 2.15 的修饰键锁存状态")
+        }
+        let rom = try EmulatorSession.prepareROM(at: URL(fileURLWithPath: path), model: q)
+        let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
+        defer { session.stop() }
+        _ = try session.replacingROM(rom, model: q)
+        let identity = try XCTUnwrap(session.copyCalculatorReadback().identity)
+        XCTAssertEqual(identity.model, "HP50g")
+        guard MachineStateStore.hexDigest(of: rom) ==
+            "b01c13e24a692f35e6087106d58ec205b4696d5b5e35d57f8f94015f8bb1f1ca" else {
+            XCTAssertNil(identity.rom)
+            return
+        }
+        XCTAssertEqual(identity.rom, "2.15")
+        let profile = try XCTUnwrap(hpemu48_legacy_current_model_info()).pointee
+        var machine = ModelDebugMachine(sampleCycles: UInt64(profile.cyclesPerSample),
+                                        deadline: .now + .seconds(20))
+        func tap(_ key: HP50gKey) throws {
+            try machine.tap(XCTUnwrap(KeyboardMatrixKey.targets(for: key).first),
+                            releaseMilliseconds: key == .soft6 ? 3_800 : 300)
+        }
+        try machine.advance(milliseconds: 3_500)
+        try tap(.soft6)
+        try tap(.soft6)
+        // 键盘队列已经排空，ROM 仍可能等待下一键；只看 pending 或 LCD 正文都不足以判断。
+        let steps: [(HP50gKey, UInt8)] = [
+            (.leftShift, 1), (.leftShift, 0), (.rightShift, 2), (.rightShift, 0),
+            (.alpha, 4), (.alpha, 4), (.alpha, 0)
+        ]
+        for (key, expected) in steps {
+            try tap(key)
+            let sample = session.copyCalculatorReadback()
+            XCTAssertEqual(sample.identity?.id, identity.id)
+            XCTAssertFalse(session.copyControlState().keyboardPending)
+            XCTAssertEqual(sample.modifiers, expected, key.rawValue)
+        }
     }
 
     @MainActor

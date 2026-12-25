@@ -20,9 +20,9 @@ export const getCapabilitiesSchema = emptySchema;
 export const getStatusSchema = emptySchema;
 export const readDisplaySchema = emptySchema;
 export const readDisplayTextSchema = emptySchema;
-export const readStackSnapshotSchema = emptySchema;
 const inputToken = z.string().min(1).optional()
   .describe("持锁客户端必须传入本次 lock_input 返回的 token，未锁定时省略。");
+export const readStackSnapshotSchema = z.object({ token: inputToken }).strict();
 export const cancelSchema = z.object({ token: inputToken }).strict();
 export const readPrinterSchema = emptySchema;
 export const lockInputSchema = z.object({
@@ -35,6 +35,8 @@ export const unlockInputSchema = z.object({
 
 export const pressKeysSchema = z.object({
   token: inputToken,
+  sessionID: z.string().uuid().optional()
+    .describe("与 token 一同传入快照的 sessionID，宿主在每次入队前核对当前 ROM 会话。"),
   keys: z
     .array(z.string())
     .min(1)
@@ -109,7 +111,7 @@ const TOOLS: ToolSpec[] = [
       "向 HP 50g 注入按键序列。HP 50g 是 RPN 计算器；keys 为 HP50g 键名数组" +
       "（区分大小写，先调用 get_capabilities 获取）。intervalMs 为键间隔墙钟毫秒" +
       "（默认 80），holdMs 为单键保持计算器毫秒（默认 60，倍速无关；" +
-      "高倍速下按住方向键等长按的量与 1× 一致）。",
+      "高倍速下按住方向键等长按的量与 1× 一致）。会话改变时 cancelled=true，accepted 仅含已入队前缀。",
     schema: pressKeysSchema,
   },
   {
@@ -146,7 +148,8 @@ const TOOLS: ToolSpec[] = [
   {
     name: "read_stack_snapshot",
     description:
-      "一次只读查询返回同一时点的原始栈、LCD 和纸带。available 仅表示本次完整读到栈对象，" +
+      "一次只读查询返回同一时点的原始栈、LCD 和纸带，以及 sessionID、model、rom 和 modifiers（左移 1、右移 2、ALPHA 4）。" +
+      "可带 token 验证当前输入锁，成功时 ownerVerified=true，过期或不匹配时报错。available 仅表示本次完整读到栈对象，" +
       "仍须核对主屏与稳定性。levels 从栈顶 1 起，含 nibbleCount 和 nibblesBase64。" +
       "忙碌、缺层或超过 256 层或合计 262144 个半字节时 available=false。" +
       "display 与 printer 分别标记可用性，纸带不超过 1 MiB 时含 paperID 和 rawBase64。",
@@ -191,10 +194,12 @@ export async function handleTool(
     case "get_status":
       return client.request("get_status");
     case "press_keys":
+      if (args.sessionID !== undefined && !owner) throw new Error("sessionID requires token");
       return client.request(
         "press_keys",
         {
           ...owner,
+          ...(args.sessionID === undefined ? {} : { sessionID: args.sessionID }),
           keys: args.keys,
           intervalMs: args.intervalMs ?? 80,
           holdMs: args.holdMs ?? 60,
@@ -210,7 +215,7 @@ export async function handleTool(
     case "read_stack":
       return client.request("read_stack", { level: args.level });
     case "read_stack_snapshot":
-      return client.request("read_stack_snapshot");
+      return client.request("read_stack_snapshot", owner);
     case "read_printer":
       return client.request("read_printer");
     case "cancel":

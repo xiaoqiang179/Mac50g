@@ -18,6 +18,8 @@ private final class FakeControlHost: CalculatorControlHost {
     var stackLevels: [UInt32: [UInt8]] = [:]
     var printerRawData: Data?
     var sample = CalculatorReadback.unavailable
+    var onSnapshot: (() -> Void)?
+    var replaceAfterTap: CalculatorSessionIdentity?
     private(set) var snapshotCalls = 0
     private let tapLock = NSLock()
     private var storedTaps: [(HP50gKey, UInt64)] = []
@@ -35,6 +37,7 @@ private final class FakeControlHost: CalculatorControlHost {
     func copyLCDPixels() -> [UInt8]? { pixels }
     func copyCalculatorReadback() -> CalculatorReadback {
         snapshotCalls += 1
+        onSnapshot?()
         return sample
     }
     func readStackDepth() -> (HPEmu48LegacyStatus, UInt32) {
@@ -47,12 +50,13 @@ private final class FakeControlHost: CalculatorControlHost {
         (stackStatus, stackLevels[level] ?? [])
     }
     func copyPrinterRawDataForControl() -> Data? { printerRawData }
-    func enqueueKeyTap(_ key: HP50gKey, holdMilliseconds: UInt64) -> UInt64 {
-        tapLock.lock()
-        storedTaps.append((key, holdMilliseconds))
-        let count = storedTaps.count
-        tapLock.unlock()
-        return UInt64(count)
+    func enqueueControlTap(_ key: HP50gKey, holdMilliseconds: UInt64, sessionID: UUID?) -> Bool {
+        tapLock.withLock {
+            if let sessionID, sessionID != sample.identity?.id { return false }
+            storedTaps.append((key, holdMilliseconds))
+            if let replaceAfterTap { sample.identity = replaceAfterTap }
+            return true
+        }
     }
     private(set) var heldKeys: [(HP50gKey, Bool)] = []
     func holdKey(_ key: HP50gKey, down: Bool) { heldKeys.append((key, down)) }
@@ -775,6 +779,11 @@ struct CalculatorControlServiceTests {
         let unavailable = read()
         #expect(unavailable["available"] == .bool(false))
         #expect(unavailable["depth"] == .null)
+        #expect(unavailable["sessionID"] == .null)
+        #expect(unavailable["model"] == .null)
+        #expect(unavailable["rom"] == .null)
+        #expect(unavailable["modifiers"] == .null)
+        #expect(unavailable["ownerVerified"] == .bool(false))
         host.sample = CalculatorReadback(stack: .captured([]), pixels: [1], paper: .oversized)
         let empty = read()
         #expect(empty["available"] == .bool(true))
@@ -789,6 +798,77 @@ struct CalculatorControlServiceTests {
         #expect(held["depth"] == .null)
         _ = handler.handle(request(method: "cancel"))
         #expect(read() == empty)
+    }
+
+    @Test func snapshotValidatesOwnershipBeforeAndAfterReadback() throws {
+        let host = FakeControlHost()
+        let identity = CalculatorSessionIdentity(model: HPEmu48LegacyModel50g, packedROM: Data())
+        host.sample = CalculatorReadback(
+            stack: .captured([]), pixels: nil, paper: .unavailable, identity: identity, modifiers: 4)
+        final class Clock: @unchecked Sendable {
+            var date = Date(timeIntervalSince1970: 1_000)
+        }
+        let clock = Clock()
+        let handler = CalculatorControlHandler(
+            host: host, now: { clock.date }, makeLockToken: { "private-token" })
+        let owned = request(method: "read_stack_snapshot", params: ["token": .string("private-token")])
+        #expect(handler.handle(owned).error?.code == -32602)
+        _ = handler.handle(request(method: "lock_input", params: ["ttlMs": .number(1_000)]))
+        for invalid: ControlJSONValue in [.string("wrong"), .string(""), .number(2), .null] {
+            let result = handler.handle(request(method: "read_stack_snapshot", params: ["token": invalid]))
+            #expect(result.error?.code == -32602)
+        }
+        #expect(host.snapshotCalls == 0)
+        let plain = objectValue(handler.handle(request(method: "read_stack_snapshot")).result ?? .null)
+        #expect(plain["ownerVerified"] == .bool(false))
+        let response = handler.handle(owned)
+        let fields = objectValue(response.result ?? .null)
+        #expect(fields["ownerVerified"] == .bool(true))
+        #expect(fields["sessionID"] == .string(identity.id.uuidString))
+        #expect(fields["model"] == .string("HP50g"))
+        #expect(fields["rom"] == .null)
+        #expect(fields["modifiers"] == .number(4))
+        let encoded = try JSONEncoder().encode(response)
+        #expect(!String(decoding: encoded, as: UTF8.self).contains("private-token"))
+
+        // 读回途中过期，不能等 gate 释放后的定时回调再撤销当前授权。
+        host.onSnapshot = { clock.date.addTimeInterval(1) }
+        let expired = handler.handle(owned)
+        #expect(expired.error?.code == -32602)
+        #expect(expired.result == nil)
+        #expect(handler.handle(owned).error?.code == -32602)
+        #expect(host.snapshotCalls == 3)
+        #expect(objectValue(handler.handle(request(method: "get_status")).result ?? .null)["inputLocked"] == .bool(false))
+    }
+
+    @Test func pressChecksSessionOnEveryTapAndRejectsLateWrites() {
+        let host = FakeControlHost()
+        let first = CalculatorSessionIdentity(model: HPEmu48LegacyModel50g, packedROM: Data())
+        let second = CalculatorSessionIdentity(model: HPEmu48LegacyModel50g, packedROM: Data())
+        host.sample.identity = first
+        host.replaceAfterTap = second
+        let handler = CalculatorControlHandler(host: host, makeLockToken: { "a" })
+        var params: [String: ControlJSONValue] = [
+            "sessionID": .string(first.id.uuidString), "keys": .array([.string("one"), .string("two")])
+        ]
+        func press() -> ControlResponse { handler.handle(request(method: "press_keys", params: params)) }
+        #expect(press().error?.code == -32602)
+        _ = handler.handle(request(method: "lock_input"))
+        params["token"] = .string("a")
+        params["sessionID"] = .string("not-a-uuid")
+        #expect(press().error?.code == -32602)
+        #expect(host.tappedKeys.isEmpty)
+        params["sessionID"] = .string(first.id.uuidString)
+        let partial = objectValue(press().result ?? .null)
+        #expect(partial["accepted"] == .array([.string("one")]))
+        #expect(partial["cancelled"] == .bool(true))
+        let late = objectValue(press().result ?? .null)
+        #expect(late["accepted"] == .array([]))
+        #expect(late["cancelled"] == .bool(true))
+        #expect(host.tappedKeys.map(\.0) == [.one])
+        params["sessionID"] = .string(second.id.uuidString)
+        #expect(objectValue(press().result ?? .null)["cancelled"] == .bool(false))
+        #expect(host.tappedKeys.map(\.0) == [.one, .one, .two])
     }
 
     @Test func snapshotSocketCarriesEntireReplyAboveOneMiB() throws {
@@ -1195,6 +1275,10 @@ struct CalculatorControlServiceTests {
 
         let locked = try call(owner, "lock_input")
         #expect(objectValue(locked.result ?? .null)["token"] == .string("a"))
+        let invalidSnapshot = try call(other, "read_stack_snapshot", #"{"token":"b"}"#)
+        #expect(invalidSnapshot.error?.code == -32602)
+        let validSnapshot = try call(owner, "read_stack_snapshot", #"{"token":"a"}"#)
+        #expect(objectValue(validSnapshot.result ?? .null)["ownerVerified"] == .bool(true))
         let held = try call(owner, "hold_key", #"{"token":"a","key":"alpha","down":true}"#)
         #expect(objectValue(held.result ?? .null)["changed"] == .bool(true))
         let before = host.cancelCount
@@ -1302,6 +1386,13 @@ struct CalculatorControlServiceTests {
         #expect(objectValue(second.result ?? .null)["token"] == .string("token-b"))
 
         let before = host.cancelCount
+        let oldOwner = ["token": ControlJSONValue.string("token-a")]
+        for method in ["read_stack_snapshot", "unlock_input"] {
+            #expect(handler.handle(request(method: method, params: oldOwner)).error?.code == -32602)
+        }
+        #expect(host.snapshotCalls == 0)
+        let snapshot = handler.handle(request(method: "read_stack_snapshot", params: ["token": .string("token-b")]))
+        #expect(objectValue(snapshot.result ?? .null)["ownerVerified"] == .bool(true))
         let stale = handler.handle(request(
             method: "cancel",
             params: ["token": .string("token-a")]

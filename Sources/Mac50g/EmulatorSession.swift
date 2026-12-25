@@ -594,6 +594,13 @@ final class EmulatorSession {
         )
     }
 
+    nonisolated func enqueueControlTap(
+        _ key: HP50gKey, holdMilliseconds: UInt64, sessionID: UUID?
+    ) -> Bool {
+        worker.enqueueControlTap(
+            key, holdDuration: Double(holdMilliseconds) / 1_000, sessionID: sessionID)
+    }
+
     /// 按住/释放一个按键（组合键基础）。每个键使用独立来源 `control/<key>`，
     /// 因此可同时按住多个键组成和弦。`cancelControlKeyboardInput` 只释放这些
     /// AI 来源；`cancelKeyboardInput` 才释放全部。幂等：重复按下/释放不产生额外边沿。
@@ -756,6 +763,7 @@ private final class Emu48Worker: @unchecked Sendable {
     private var runToken: UInt64 = 0
     private var runLoopActive = false
     private var retired = false
+    private var controlIdentity: CalculatorSessionIdentity?
     private var keyboardInput = KeyboardInputPipeline()
     #if DEBUG
     private var matrixObserver: (@Sendable (KeyboardMatrixChange) -> Void)?
@@ -799,15 +807,22 @@ private final class Emu48Worker: @unchecked Sendable {
 
     func loadROM(_ data: Data) -> HPEmu48LegacyStatus {
         guard let modelInfo else { return HPEmu48LegacyStatusInvalidArgument }
+        // 先使旧会话失效，再排空队列。两步之间到达的旧指令也不能进入新 ROM。
+        stateLock.withLock { controlIdentity = nil }
         stop()
         let status = queue.sync {
-            data.withUnsafeBytes { rawBuffer in
+            let result = data.withUnsafeBytes { rawBuffer in
                 hpemu48_legacy_load_packed_rom_for_model(
                     modelInfo.model,
                     rawBuffer.bindMemory(to: UInt8.self).baseAddress,
                     rawBuffer.count
                 )
             }
+            if result == HPEmu48LegacyStatusOK {
+                let identity = CalculatorSessionIdentity(model: modelInfo.model, packedROM: data)
+                stateLock.withLock { controlIdentity = identity }
+            }
+            return result
         }
         emulatorLogger.info(
             "ROM load bytes=\(data.count, privacy: .public) status=\(status.rawValue, privacy: .public)"
@@ -816,6 +831,7 @@ private final class Emu48Worker: @unchecked Sendable {
     }
 
     func unloadROM() {
+        stateLock.withLock { controlIdentity = nil }
         stop()
         performSynchronously {
             hpemu48_legacy_unload_rom()
@@ -989,6 +1005,19 @@ private final class Emu48Worker: @unchecked Sendable {
 
     func takeTapResult(_ identifier: UInt64) -> Bool? {
         stateLock.withLock { tapResults.removeValue(forKey: identifier) }
+    }
+
+    func enqueueControlTap(_ key: HP50gKey, holdDuration: TimeInterval, sessionID: UUID?) -> Bool {
+        stateLock.withLock {
+            // 核对会话与写入邮箱共用失效锁，防止中间切换 ROM。MCP 只收队列回执，
+            // 串行 tap 使用保留编号 0，不为无人领取的执行结果长期占用字典。
+            guard !retired, modelInfo?.model == HPEmu48LegacyModel50g,
+                  sessionID == nil || (runLoopActive && controlIdentity?.id == sessionID)
+            else { return false }
+            inputMailbox.append(.tap(.init(identifier: 0,
+                targets: KeyboardMatrixKey.targets(for: key), holdDuration: holdDuration)))
+            return true
+        }
     }
 
     func peekMemory(at address: UInt32) -> UInt8? {
@@ -1492,7 +1521,9 @@ private final class Emu48Worker: @unchecked Sendable {
     private func applyKeyboardOutput(_ output: KeyboardInputOutput) {
         applyMatrixChanges(output.changes)
         stateLock.withLock {
-            for (identifier, result) in output.tapResults { tapResults[identifier] = result }
+            for (identifier, result) in output.tapResults where identifier != 0 {
+                tapResults[identifier] = result
+            }
         }
     }
 
@@ -1562,17 +1593,22 @@ private final class Emu48Worker: @unchecked Sendable {
         performControlQuery(or: .unavailable) {
             var state = HPEmu48LegacyProbeState()
             hpemu48_legacy_probe_copy_state(&state)
+            let loaded = hpemu48_legacy_is_rom_loaded() != 0
             let stack = ControlStackReadback.capture(
-                romLoaded: hpemu48_legacy_is_rom_loaded() != 0,
+                romLoaded: loaded,
                 state: state,
                 keyboardPending: self.keyboardInput.hasActiveInput || self.inputMailbox.hasPendingEvents
             )
+            // Emu48 的 ANNCTRL 低三位依次为左移、右移、ALPHA。抓帧失败不能复用上一帧。
+            let pixels = self.captureLCDFrame()
             return CalculatorReadback(
                 stack: stack,
-                pixels: self.captureLCDFrame(),
+                pixels: pixels,
                 paper: self.printerPipeline?.readPaperForControl(
                     maximumBytes: CalculatorReadback.maximumPaperBytes
-                ) ?? .unavailable
+                ) ?? .unavailable,
+                identity: loaded ? self.stateLock.withLock { self.controlIdentity } : nil,
+                modifiers: loaded && pixels != nil ? self.lastAnnunciators & 0x07 : nil
             )
         }
     }

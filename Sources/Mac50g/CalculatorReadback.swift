@@ -2,11 +2,34 @@ import Emu48LegacyCore
 import Foundation
 import Mac50gHost
 
+/// 同一份 ROM 重载或复位也会重建内存，旧快照不能授权新会话的按键。
+struct CalculatorSessionIdentity: Sendable {
+    let id = UUID()
+    let model: String?
+    let rom: String?
+
+    init(model: HPEmu48LegacyModel, packedROM: Data) {
+        switch model {
+        case HPEmu48LegacyModel50g: self.model = "HP50g"
+        case HPEmu48LegacyModel49G: self.model = "HP49G"
+        case HPEmu48LegacyModel48GX: self.model = "HP48GX"
+        case HPEmu48LegacyModel48SX: self.model = "HP48SX"
+        default: self.model = nil
+        }
+        // 与隔离评测的 2.15 基线一致。只信任实际加载的字节（含补丁），不按文件名或机型猜测。
+        let baseline = "b01c13e24a692f35e6087106d58ec205b4696d5b5e35d57f8f94015f8bb1f1ca"
+        rom = model == HPEmu48LegacyModel50g && MachineStateStore.hexDigest(of: packedROM) == baseline
+            ? "2.15" : nil
+    }
+}
+
 /// 三份数据必须由同一次 worker 查询产生。识字、压图和 Base64 留给控制队列。
 struct CalculatorReadback: Sendable {
     let stack: ControlStackReadback
     let pixels: [UInt8]?
     let paper: HP82240PaperReadback
+    var identity: CalculatorSessionIdentity?
+    var modifiers: UInt8?
 
     static let maximumPaperBytes = 1 << 20
     static let unavailable = Self(stack: .unavailable("unavailable"), pixels: nil, paper: .unavailable)

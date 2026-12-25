@@ -225,6 +225,40 @@ test("MCP 完整读回只走一次无参 RPC，原样保留深栈、LCD 和纸�
   }
 });
 
+test("MCP 校验快照令牌并绑定按键会话，换机时只返回已接收的前缀", async () => {
+  const host = new FakeClient();
+  const client = await connect(host);
+  const sessionID = "036cc108-5b43-43e4-8a55-62613b35ea69";
+  const token = "do-not-echo";
+  const name = "read_stack_snapshot";
+  const keys = ["one", "two"];
+  const sample = { sessionID, model: "HP50g", rom: "2.15", modifiers: 0, ownerVerified: true };
+  const partial = { accepted: ["one"], cancelled: true, rejected: [] };
+  host.responses = { [name]: sample, press_keys: partial };
+  const call = (name: string, args: Record<string, unknown>) =>
+    client.callTool({ name, arguments: args });
+  try {
+    for (const args of [{ token: "" }, { token: 1 }, { token, level: 1 }]) {
+      assert.equal((await call(name, args)).isError, true);
+    }
+    for (const args of [{ keys, sessionID }, { keys, token, sessionID: "invalid" }]) {
+      assert.equal((await call("press_keys", args)).isError, true);
+    }
+    assert.equal(host.calls.length, 0);
+    const snapshot = await call(name, { token });
+    assert.deepEqual(snapshot.content, [{ type: "text", text: JSON.stringify(sample, null, 2) }]);
+    assert.ok(!JSON.stringify(snapshot).includes(token));
+    const press = await call("press_keys", { keys, token, sessionID });
+    assert.deepEqual(press.content, [{ type: "text", text: JSON.stringify(partial, null, 2) }]);
+    assert.deepEqual(host.calls, [
+      { method: name, params: { token } },
+      { method: "press_keys", params: { keys, token, sessionID, intervalMs: 80, holdMs: 60 } },
+    ]);
+  } finally {
+    await client.close();
+  }
+});
+
 test("MCP 透传归属与部分接收，断连只归还本连接仍持有的锁", async () => {
   const host = new FakeClient();
   const owner = { token: "owner" };

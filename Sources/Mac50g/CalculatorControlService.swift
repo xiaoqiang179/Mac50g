@@ -92,7 +92,7 @@ protocol CalculatorControlHost: AnyObject {
     /// 注入一次按键 tap。`holdMilliseconds` 为计算器时间毫秒（倍速无关：
     /// 1× 下等于墙钟毫秒；N× 下墙钟按住时长按 1/N 折算，避免高倍速把短按
     /// 放大成过长按住触发过量重复键）。
-    func enqueueKeyTap(_ key: HP50gKey, holdMilliseconds: UInt64) -> UInt64
+    func enqueueControlTap(_ key: HP50gKey, holdMilliseconds: UInt64, sessionID: UUID?) -> Bool
     /// 按下或释放一个按键并保持（不自动释放）。`down=true` 按下，`down=false` 释放；
     /// 每个键使用独立来源，可同时按住多个键组成和弦（如按住 leftShift 再按 F1）。
     /// 语义幂等：重复按下/释放不产生额外边沿。
@@ -276,11 +276,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
         case "read_display": return readDisplay()
         case "read_display_text": return readDisplayText()
         case "read_stack": return try readStack(params)
-        case "read_stack_snapshot":
-            guard params.isEmpty else {
-                throw ControlRequestError.invalidParams("read_stack_snapshot takes no parameters")
-            }
-            return readStackSnapshot()
+        case "read_stack_snapshot": return try readStackSnapshot(params)
         case "read_printer": return readPrinter()
         case "lock_input": return try lockInput(params)
         case "unlock_input": return try unlockInput(params)
@@ -430,6 +426,15 @@ final class CalculatorControlHandler: @unchecked Sendable {
         }
 
         let token = try optionalString(params["token"], name: "token")
+        let sessionID: UUID?
+        if let text = try optionalString(params["sessionID"], name: "sessionID") {
+            guard token != nil, let id = UUID(uuidString: text) else {
+                throw ControlRequestError.invalidParams("sessionID requires token and a valid UUID")
+            }
+            sessionID = id
+        } else {
+            sessionID = nil
+        }
         guard let epoch = try beginPress(token: token) else {
             return pressResult([], cancelled: true)
         }
@@ -440,8 +445,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
             let sent = withGate {
                 expireInputLockIfNeeded()
                 guard epoch == pressEpoch, token == lockToken else { return false }
-                enqueueVisualKeyTap(item.key, holdMilliseconds: holdMs)
-                return true
+                return enqueueVisualKeyTap(item.key, holdMilliseconds: holdMs, sessionID: sessionID)
             }
             if !sent {
                 return pressResult(accepted, cancelled: true)
@@ -548,13 +552,18 @@ final class CalculatorControlHandler: @unchecked Sendable {
     }
 
     /// 注入一次按键 tap，并同步发布按下/释放视觉反馈，使屏幕按键与鼠标点击一样高亮。
-    private func enqueueVisualKeyTap(_ key: HP50gKey, holdMilliseconds: UInt64) {
+    private func enqueueVisualKeyTap(
+        _ key: HP50gKey, holdMilliseconds: UInt64, sessionID: UUID?
+    ) -> Bool {
+        guard host.enqueueControlTap(
+            key, holdMilliseconds: holdMilliseconds, sessionID: sessionID
+        ) else { return false }
         visualKeyFeedback(key, true)
-        _ = host.enqueueKeyTap(key, holdMilliseconds: holdMilliseconds)
         let hold = max(Double(holdMilliseconds) / 1_000, Self.minimumVisualHold)
         scheduleVisualRelease(hold) { [visualKeyFeedback] in
             visualKeyFeedback(key, false)
         }
+        return true
     }
 
     /// 按住/释放一个按键（组合键基础）。`down=true` 按下并保持（直到显式释放或
@@ -656,11 +665,22 @@ final class CalculatorControlHandler: @unchecked Sendable {
         return .object(result)
     }
 
-    private func readStackSnapshot() -> ControlJSONValue {
+    private func readStackSnapshot(
+        _ params: [String: ControlJSONValue]
+    ) throws -> ControlJSONValue {
+        guard params.keys.allSatisfy({ $0 == "token" }) else {
+            throw ControlRequestError.invalidParams("read_stack_snapshot only accepts token")
+        }
+        let token = try optionalString(params["token"], name: "token")
+        if let token { try requireOwner(token) }
         let sample = host.copyCalculatorReadback()
         // LCD 独立取证。旧接口的栈文字回退不能当作屏幕识别结果。
         let pixels = sample.pixels.flatMap { $0.count == Self.lcdWidth * Self.lcdHeight ? $0 : nil }
         var result = ["display": displayResult(pixels, includeBitmap: false)]
+        result["sessionID"] = sample.identity.map { .string($0.id.uuidString) } ?? .null
+        result["model"] = sample.identity?.model.map { .string($0) } ?? .null
+        result["rom"] = sample.identity?.rom.map { .string($0) } ?? .null
+        result["modifiers"] = sample.modifiers.map { .number(Double($0)) } ?? .null
         switch sample.paper {
         case let .captured(id, data):
             result["printer"] = printerResult(data, paperID: id)
@@ -688,6 +708,12 @@ final class CalculatorControlHandler: @unchecked Sendable {
             result["depth"] = depth.map { .number(Double($0)) } ?? .null
             result["levels"] = .array([])
         }
+        // 栈读取与识字期间 gate 会阻塞过期回调，离开前再次按实际时间核验，且绝不返回令牌。
+        if let token {
+            expireInputLockIfNeeded()
+            try requireOwner(token)
+        }
+        result["ownerVerified"] = .bool(token != nil)
         return .object(result)
     }
 
