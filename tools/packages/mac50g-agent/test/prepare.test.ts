@@ -193,3 +193,27 @@ test('新任务在规划或首次执行请求被拒时保留原澄清待办，�
     assert.deepEqual(checkpoint.pendingRequest(), writes ? undefined : pending);
   }
 });
+
+test('同一实体的多个字段只允许完整的候选字段组，字段顺序不改变原文参数', async () => {
+  const shape = ['rows', 'cols'];
+  async function check(source: string, fields: string[], rows = 2, cols = 3, known = '尺寸') {
+    const intent = '生成随机矩阵 ' + source;
+    const facts = readInterpretation(interpret(intent, 'RANM', [[known, source]]), intent)!;
+    const bindings = fields.map(role => ({ entity: 1, goal: 1, role }));
+    const result = await preparePlan({ intent, provider: provider(async () => call({
+      steps: [{ action: 'RANM', rows, cols }], bindings,
+    })) }, facts);
+    assert.equal(facts.entities[0].role, known);
+    return 'preparedPlan' in result && !!result.preparedPlan;
+  }
+  assert.equal(await check('2*3', shape), true);
+  assert.equal(await check('2×3', ['cols', 'rows']), true);
+  assert.equal(await check('2×3', shape, 2, 3, 'dimensions'), true);
+  assert.equal(await check('10*10', shape, 10, 10), true);
+  assert.equal(await check('2×3', shape, 3, 2), false);
+  assert.equal(await check('2×3', shape, 2, 3, 'rows'), false);
+  assert.equal(await check('2', shape, 2, 2), false);
+  for (const invalid of [['rows'], ['rows', 'rows'], ['rows', 'shape'], ['shape', 'dimensions'], [...shape, 'rows']]) {
+    assert.equal(await check('2*3', invalid), false);
+  }
+});
