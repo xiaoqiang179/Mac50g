@@ -150,8 +150,7 @@ mv "$SQLJS_DIST" "$PACKAGE_TMP/sqljs-dist"
 mkdir "$SQLJS_DIST"
 cp "$PACKAGE_TMP/sqljs-dist"/sql-wasm.{js,wasm} "$SQLJS_DIST/"
 ditto "$BUILD_TOOLS/ai-assistant/web/dist" "$AI_RUNTIME/ai-assistant/web/dist"
-mkdir -p "$AI_RUNTIME/ai-assistant/knowledge-base"
-cp "$BUILD_TOOLS/ai-assistant/knowledge-base/hp50g.sqlite" "$AI_RUNTIME/ai-assistant/knowledge-base/"
+bash "$ROOT_DIR/script/install_handbook_runtime.sh" "$BUILD_TOOLS" "$AI_RUNTIME"
 ln -s packages/mac50g-agent "$AI_RUNTIME/mac50g-agent"
 ln -s packages/mac50g-mcp "$AI_RUNTIME/mac50g-mcp"
 ln -s ai-assistant/web "$AI_RUNTIME/mac50g-web"
@@ -279,8 +278,7 @@ codesign --verify --deep --strict --verbose=2 "$MOUNT_POINT/$APP_NAME.app"
 MOUNTED_AI="$MOUNT_POINT/$APP_NAME.app/Contents/Resources/AIAgent"
 [[ -f "$MOUNTED_AI/mac50g-web/dist/index.html" ]] || fail "应用缺少 AI 助手网页"
 [[ -f "$MOUNTED_AI/mac50g-mcp/dist/src/index.js" ]] || fail "应用缺少 MCP 服务"
-cmp -s "$BUILD_TOOLS/ai-assistant/knowledge-base/hp50g.sqlite" \
-    "$MOUNTED_AI/ai-assistant/knowledge-base/hp50g.sqlite" || fail "应用缺少同版本的 HP 50g 手册知识库"
+bash "$ROOT_DIR/script/install_handbook_runtime.sh" "$BUILD_TOOLS" "$MOUNTED_AI" --verify
 node "$MOUNTED_AI/mac50g-agent/dist/src/index.js" --help > /dev/null
 (
     cd "$MOUNTED_AI"

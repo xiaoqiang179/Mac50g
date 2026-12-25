@@ -68,9 +68,14 @@ REQUIRED_PATHS=(
     "reference/satrun/newopcodes.txt"
     "reference/satrun/saturn.pdf"
     "script/install_app_icon.sh"
+    "script/install_handbook_runtime.sh"
     "script/package_dmg.sh"
     "script/package_source.sh"
     "script/verify_package.py"
+    "tools/ai-assistant/knowledge-base/hp50g.sqlite"
+    "tools/ai-assistant/knowledge-base/original-query.mjs"
+    "tools/ai-assistant/knowledge-base/handbook-search.ts"
+    "tools/ai-assistant/knowledge-base/query-embedding.py"
     "Sources/Emu48LegacyCore/include/Emu48LegacyCore.h"
 )
 for required_path in "${REQUIRED_PATHS[@]}"; do
@@ -80,7 +85,7 @@ for required_path in "${REQUIRED_PATHS[@]}"; do
 done
 
 if /usr/bin/grep -Eq \
-    '(^|/)(\.git/|dist/|\.build/|emu48/|skins/|reference/[^/]+\.pdf$)' \
+    '(^|/)(\.git/|dist/|\.build/|emu48/|skins/|reference/[^/]+\.pdf$|tools/ai-assistant/knowledge-base/local/)' \
     "$PACKAGE_TMP/contents.txt"; then
     fail "源码归档包含禁止的本地或构建内容"
 fi
