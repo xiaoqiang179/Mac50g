@@ -42,6 +42,12 @@ package struct HP82240PrinterSnapshot: Sendable, Equatable {
     }
 }
 
+package enum HP82240PaperReadback: Sendable, Equatable {
+    case captured(paperID: UUID, rawData: Data)
+    case oversized
+    case unavailable
+}
+
 package final class HP82240PrinterPipeline: @unchecked Sendable {
     private enum Command: Sendable {
         case setPower(Bool)
@@ -73,6 +79,9 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
     private var performedOperation = false
     private var lastSnapshotRawByteCount: UInt64 = 0
     private var snapshotRawData = Data()
+    // 内核 generation 在追加时也会变。只在 worker 确实清空或替换纸带时换 ID，
+    // 即使新纸带的前缀与旧纸带相同，也不能据此认作一次追加。
+    private var paperID = UUID()
 
     package init?() {
         guard let printer = hp82240_printer_create() else {
@@ -221,6 +230,16 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
         return data
     }
 
+    package func readPaperForControl(maximumBytes: Int) -> HP82240PaperReadback {
+        // run loop 在处理查询前已经发布了这一轮纸带。只共享不可变副本，
+        // 不能在读回时消费传输队列、清除脏区或把复制失败误报成空纸带。
+        let size = hp82240_printer_raw_data_size(printer)
+        guard size <= maximumBytes else { return .oversized }
+        guard !fullRefreshPending, failureCode == nil, !hasTransportWarning,
+              snapshotRawData.count == size else { return .unavailable }
+        return .captured(paperID: paperID, rawData: snapshotRawData)
+    }
+
     private func append(_ command: Command) {
         commandLock.withLock {
             commands.append(command)
@@ -340,6 +359,7 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
             case .clear:
                 fullRefreshPending = true
                 status = hp82240_printer_clear(printer)
+                if status == HP82240StatusOK { paperID = UUID() }
             case .replaceRawData(let data):
                 fullRefreshPending = true
                 status = data.withUnsafeBytes {
@@ -349,6 +369,7 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
                         $0.count
                     )
                 }
+                if status == HP82240StatusOK { paperID = UUID() }
             }
             recordOperation(status)
         }

@@ -165,6 +165,7 @@ final class HP82240PrinterPipelineTests: XCTestCase {
         XCTAssertEqual(raw.last, 0)
         XCTAssertEqual(snapshot.transportDroppedByteCount, 1)
         XCTAssertTrue(snapshot.hasTransportWarning)
+        XCTAssertEqual(pipeline.readPaperForControl(maximumBytes: 256), .unavailable)
         XCTAssertEqual(snapshot.transportQueuedByteCount, 0)
         XCTAssertNil(snapshot.failureCode)
         pipeline.enqueueClear()
@@ -226,5 +227,63 @@ final class HP82240PrinterPipelineTests: XCTestCase {
         XCTAssertEqual(snapshot.serialQueuedByteCount, 0)
         XCTAssertEqual(snapshot.serialDroppedByteCount, 0)
         XCTAssertNil(snapshot.failureCode)
+    }
+
+    func testReadbackDistinguishesAppendFromIdenticalReplacementAndClear() throws {
+        let pipeline = try XCTUnwrap(HP82240PrinterPipeline())
+        func capture(_ bytes: [UInt8]) throws -> UUID {
+            pipeline.processPendingInput()
+            _ = pipeline.takeSnapshot()
+            let paper = pipeline.readPaperForControl(maximumBytes: bytes.count)
+            guard case .captured(let id, let data) = paper else {
+                XCTFail("预期可用纸带")
+                throw CocoaError(.fileReadUnknown)
+            }
+            XCTAssertEqual(data, Data(bytes))
+            XCTAssertEqual(pipeline.readPaperForControl(maximumBytes: bytes.count), paper)
+            return id
+        }
+
+        let original = try capture([])
+        emit(0x41)
+        XCTAssertEqual(try capture([0x41]), original)
+        pipeline.enqueueAdvance()
+        XCTAssertEqual(try capture([0x41, 0x04]), original)
+        pipeline.enqueuePower(false)
+        XCTAssertEqual(try capture([0x41, 0x04]), original)
+        pipeline.enqueueRawDataReplacement(Data([0x41, 0x04]))
+        let replacement = try capture([0x41, 0x04])
+        XCTAssertNotEqual(replacement, original)
+        pipeline.enqueueClear()
+        let cleared = try capture([])
+        XCTAssertNotEqual(cleared, replacement)
+        pipeline.enqueueClear()
+        XCTAssertNotEqual(try capture([]), cleared)
+        let fresh = try XCTUnwrap(HP82240PrinterPipeline())
+        _ = fresh.takeSnapshot()
+        XCTAssertNotEqual(fresh.readPaperForControl(maximumBytes: 0),
+                          pipeline.readPaperForControl(maximumBytes: 0))
+    }
+
+    func testReadbackNeverConsumesInputOrReturnsStaleAndTruncatedBytes() throws {
+        let pipeline = try XCTUnwrap(HP82240PrinterPipeline())
+        _ = pipeline.takeSnapshot()
+        let original = pipeline.readPaperForControl(maximumBytes: 0)
+        emit(0x41)
+        XCTAssertEqual(pipeline.readPaperForControl(maximumBytes: 0), original)
+        pipeline.processPendingInput()
+        XCTAssertEqual(pipeline.readPaperForControl(maximumBytes: 1), .unavailable)
+        let snapshot = pipeline.takeSnapshot()
+        XCTAssertEqual(snapshot.rawData, Data([0x41]))
+        XCTAssertEqual(snapshot.changedLineCount, 1)
+        XCTAssertEqual(pipeline.readPaperForControl(maximumBytes: 0), .oversized)
+        pipeline.enqueueRawDataReplacement(Data([0x42]))
+        pipeline.processPendingInput()
+        XCTAssertEqual(pipeline.readPaperForControl(maximumBytes: 1), .unavailable)
+        XCTAssertEqual(pipeline.takeSnapshot().rawData, Data([0x42]))
+        guard case .captured(_, let raw) = pipeline.readPaperForControl(maximumBytes: 1) else {
+            return XCTFail("替换完成后应能读取")
+        }
+        XCTAssertEqual(raw, Data([0x42]))
     }
 }
