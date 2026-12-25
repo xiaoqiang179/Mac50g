@@ -41,6 +41,7 @@ export const pressKeysSchema = z.object({
   token: inputToken,
   sessionID: z.string().uuid().optional()
     .describe("与 token 一同传入快照的 sessionID，宿主在每次入队前核对当前 ROM 会话。"),
+  writeID: z.string().uuid().optional().describe("持锁批次编号，仅供回执丢失后的本机复核。"),
   keys: z
     .array(z.string())
     .min(1)
@@ -199,11 +200,13 @@ export async function handleTool(
       return client.request("get_status");
     case "press_keys":
       if (args.sessionID !== undefined && !owner) throw new Error("sessionID requires token");
+      if (args.writeID !== undefined && !args.sessionID) throw new Error("writeID requires sessionID");
       return client.request(
         "press_keys",
         {
           ...owner,
           ...(args.sessionID === undefined ? {} : { sessionID: args.sessionID }),
+          ...(args.writeID === undefined ? {} : { writeID: args.writeID }),
           keys: args.keys,
           intervalMs: args.intervalMs ?? 80,
           holdMs: args.holdMs ?? 60,

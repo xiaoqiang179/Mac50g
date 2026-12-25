@@ -24,6 +24,8 @@ const capture = z.object({
 const device = z.object({
   sessionID: z.string().trim().min(1), model: z.literal('HP50g'), rom: z.literal('2.15'),
   ownerVerified: z.literal(true), modifiers: z.int().min(0).max(7),
+  // 无计数的旧宿主仍可执行单轮操作，不能据此确认跨轮现场。
+  inputRevision: z.int().nonnegative().optional(), lastWriteID: z.string().min(1).optional(),
 });
 type Device = z.infer<typeof device>;
 

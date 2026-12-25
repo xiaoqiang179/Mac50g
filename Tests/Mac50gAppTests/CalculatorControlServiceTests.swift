@@ -871,6 +871,44 @@ struct CalculatorControlServiceTests {
         #expect(host.tappedKeys.map(\.0) == [.one, .one, .two])
     }
 
+    @Test func snapshotBindsCompletedBatchToOwningSessionOnly() {
+        let host = FakeControlHost()
+        let first = CalculatorSessionIdentity(model: HPEmu48LegacyModel50g, packedROM: Data())
+        let other = CalculatorSessionIdentity(model: HPEmu48LegacyModel50g, packedROM: Data())
+        host.sample.identity = first
+        host.sample.inputRevision = 17
+        let handler = CalculatorControlHandler(host: host, makeLockToken: { "a" })
+        let token = ControlJSONValue.string("a")
+        let id = ControlJSONValue.string(UUID().uuidString)
+        var params: [String: ControlJSONValue] = [
+            "keys": .array([.string("one"), .string("two")]), "token": token, "writeID": id
+        ]
+        func snapshot() -> [String: ControlJSONValue] {
+            objectValue(handler.handle(request(method: "read_stack_snapshot", params: ["token": token])).result ?? .null)
+        }
+        func press() -> ControlResponse { handler.handle(request(method: "press_keys", params: params)) }
+        _ = handler.handle(request(method: "lock_input"))
+        #expect(press().error?.code == -32602)
+        params["sessionID"] = .string(first.id.uuidString)
+        params["writeID"] = .string("broken")
+        #expect(press().error?.code == -32602)
+        #expect(host.tappedKeys.isEmpty)
+        params["writeID"] = id
+        #expect(press().error == nil)
+        #expect(snapshot()["inputRevision"] == .number(17))
+        #expect(snapshot()["lastWriteID"] == id)
+        let plain = handler.handle(request(method: "read_stack_snapshot"))
+        #expect(objectValue(plain.result ?? .null)["lastWriteID"] == nil)
+        host.sample.identity = other
+        #expect(snapshot()["lastWriteID"] == nil)
+        // 部分接收不能保留上一次批次的确认标识。
+        host.sample.identity = first
+        host.replaceAfterTap = other
+        #expect(objectValue(press().result ?? .null)["cancelled"] == .bool(true))
+        host.sample.identity = first
+        #expect(snapshot()["lastWriteID"] == nil)
+    }
+
     @Test func snapshotSocketCarriesEntireReplyAboveOneMiB() throws {
         let host = FakeControlHost()
         let stack = Data(repeating: 15, count: ControlStackReadback.maximumNibbles)

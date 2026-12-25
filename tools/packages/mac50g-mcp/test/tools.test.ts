@@ -241,18 +241,20 @@ test("MCP 校验快照令牌并绑定按键会话，换机时只返回已接收�
     for (const args of [{ token: "" }, { token: 1 }, { token, level: 1 }]) {
       assert.equal((await call(name, args)).isError, true);
     }
-    for (const args of [{ keys, sessionID }, { keys, token, sessionID: "invalid" }]) {
+    const writeID = "246cc108-5b43-43e4-8a55-62613b35ea69";
+    for (const args of [{ keys, sessionID }, { keys, token, sessionID: "invalid" },
+      { keys, token, writeID }, { keys, token, sessionID, writeID: "invalid" }]) {
       assert.equal((await call("press_keys", args)).isError, true);
     }
     assert.equal(host.calls.length, 0);
     const snapshot = await call(name, { token });
     assert.deepEqual(snapshot.content, [{ type: "text", text: JSON.stringify(sample, null, 2) }]);
     assert.ok(!JSON.stringify(snapshot).includes(token));
-    const press = await call("press_keys", { keys, token, sessionID });
+    const press = await call("press_keys", { keys, token, sessionID, writeID });
     assert.deepEqual(press.content, [{ type: "text", text: JSON.stringify(partial, null, 2) }]);
     assert.deepEqual(host.calls, [
       { method: name, params: { token } },
-      { method: "press_keys", params: { keys, token, sessionID, intervalMs: 80, holdMs: 60 } },
+      { method: "press_keys", params: { keys, token, sessionID, writeID, intervalMs: 80, holdMs: 60 } },
     ]);
   } finally {
     await client.close();

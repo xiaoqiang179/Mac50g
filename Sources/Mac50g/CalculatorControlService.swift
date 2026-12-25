@@ -160,6 +160,8 @@ final class CalculatorControlHandler: @unchecked Sendable {
     private var retired = false
     private var pressEpoch = 0
     private var pressActive = false
+    // 仅表示整批已入队。是否实际完成还须核对 worker 的按键计数、栈、屏幕和纸带。
+    private var lastWrite: (session: UUID, id: String)?
     /// 当前由外部控制按住、尚未释放的按键（供幂等与视觉反馈、`heldKeys` 回报）。
     private var heldKeys: Set<HP50gKey> = []
     /// 输入锁只属于拿到 token 的那一次 lock。到期或持有者 unlock 才会放开。
@@ -437,6 +439,10 @@ final class CalculatorControlHandler: @unchecked Sendable {
         } else {
             sessionID = nil
         }
+        let writeID = try optionalString(params["writeID"], name: "writeID")
+        if let writeID, sessionID == nil || UUID(uuidString: writeID) == nil {
+            throw ControlRequestError.invalidParams("writeID requires sessionID and a valid UUID")
+        }
         guard let epoch = try beginPress(token: token) else {
             return pressResult([], cancelled: true)
         }
@@ -447,7 +453,12 @@ final class CalculatorControlHandler: @unchecked Sendable {
             let sent = withGate {
                 expireInputLockIfNeeded()
                 guard epoch == pressEpoch, token == lockToken else { return false }
-                return enqueueVisualKeyTap(item.key, holdMilliseconds: holdMs, sessionID: sessionID)
+                guard enqueueVisualKeyTap(item.key, holdMilliseconds: holdMs, sessionID: sessionID) else { return false }
+                lastWrite = nil
+                if index == resolved.count - 1, let sessionID, let writeID {
+                    lastWrite = (sessionID, writeID)
+                }
+                return true
             }
             if !sent {
                 return pressResult(accepted, cancelled: true)
@@ -698,6 +709,10 @@ final class CalculatorControlHandler: @unchecked Sendable {
         result["model"] = sample.identity?.model.map { .string($0) } ?? .null
         result["rom"] = sample.identity?.rom.map { .string($0) } ?? .null
         result["modifiers"] = sample.modifiers.map { .number(Double($0)) } ?? .null
+        if let revision = sample.inputRevision { result["inputRevision"] = .number(Double(revision)) }
+        if token != nil, let lastWrite, lastWrite.session == sample.identity?.id {
+            result["lastWriteID"] = .string(lastWrite.id)
+        }
         switch sample.paper {
         case let .captured(id, data):
             result["printer"] = printerResult(data, paperID: id)

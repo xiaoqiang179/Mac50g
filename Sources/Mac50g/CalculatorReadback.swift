@@ -30,6 +30,7 @@ struct CalculatorReadback: Sendable {
     let paper: HP82240PaperReadback
     var identity: CalculatorSessionIdentity?
     var modifiers: UInt8?
+    var inputRevision: UInt64?
 
     static let maximumPaperBytes = 1 << 20
     static let unavailable = Self(stack: .unavailable("unavailable"), pixels: nil, paper: .unavailable)

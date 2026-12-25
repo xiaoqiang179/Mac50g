@@ -764,6 +764,8 @@ private final class Emu48Worker: @unchecked Sendable {
     private var runLoopActive = false
     private var retired = false
     private var controlIdentity: CalculatorSessionIdentity?
+    // 只在 worker 上随实际矩阵按下递增。删去对象再输入同一数值也会使旧现场失效。
+    private var inputRevision: UInt64 = 0
     private var keyboardInput = KeyboardInputPipeline()
     #if DEBUG
     private var matrixObserver: (@Sendable (KeyboardMatrixChange) -> Void)?
@@ -820,6 +822,7 @@ private final class Emu48Worker: @unchecked Sendable {
             }
             if result == HPEmu48LegacyStatusOK {
                 let identity = CalculatorSessionIdentity(model: modelInfo.model, packedROM: data)
+                inputRevision = 0
                 stateLock.withLock { controlIdentity = identity }
             }
             return result
@@ -1540,6 +1543,7 @@ private final class Emu48Worker: @unchecked Sendable {
                 _ = status
                 #endif
             }
+            if change.pressed { inputRevision += 1 }
             #if DEBUG
             let observer = stateLock.withLock { matrixObserver }
             observer?(change)
@@ -1608,7 +1612,8 @@ private final class Emu48Worker: @unchecked Sendable {
                     maximumBytes: CalculatorReadback.maximumPaperBytes
                 ) ?? .unavailable,
                 identity: loaded ? self.stateLock.withLock { self.controlIdentity } : nil,
-                modifiers: loaded && pixels != nil ? self.lastAnnunciators & 0x07 : nil
+                modifiers: loaded && pixels != nil ? self.lastAnnunciators & 0x07 : nil,
+                inputRevision: loaded ? self.inputRevision : nil
             )
         }
     }
