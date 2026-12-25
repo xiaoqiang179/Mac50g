@@ -54,27 +54,55 @@ export function host(before, onKeys, hooks = {}) {
   return { stack, writes, errors, events, mcp, metrics: [] }
 }
 
+// 只摘录本轮调用。回包丢失时模拟机可能已经走到了下一帧，不能用该帧伪造已收到的按键数。
+function sequenceReport(events, result, missingCall) {
+  const batches = events.filter(e => e.mcp === 'press_keys')
+  return {
+    verified: result?.verified === true,
+    status: result?.status ?? result?.stopped ?? null,
+    submitted: batches.map(e => e.request.keys),
+    accepted: batches.map(e => e.result?.accepted ?? null),
+    modelFaults: [
+      ...events.filter(e => e.modelResult && e.failed).map(e => e.truncated ? 'truncated' : 'request_failed'),
+      ...(missingCall ? ['missing_call'] : []),
+    ],
+    deviceFaults: events.filter(e => e.mcp && !e.ok).map(e => e.mcp),
+  }
+}
+
 // 脚本每步只能使用模型实际收到的上一条工具响应，不能访问判题标签或模拟机内部状态。
 export async function replay(h, intent, steps, {
-  entry = 'runAgent', history, signal, maxIterations = steps.length, deviceAccess,
+  entry = 'runAgent', history, signal, maxIterations = steps.length, deviceAccess, sequenceTrial, checkpoint,
 } = {}) {
   // 取消信号只控制中止。是否包含路由、规划与锁管理由评测用例显式选择。
   assert.ok(entry === 'runAgent' || entry === 'runAssistant', '未知回放入口')
+  // 隔离试验必须显式配对两者，漏传配置不能回到旧路径。
+  if (sequenceTrial !== undefined || checkpoint !== undefined) {
+    assert.ok(entry === 'runAssistant' && sequenceTrial && checkpoint, '序列回放要求统一入口、任务版本及本机会话')
+  }
   const disabled = deviceDisabled({ deviceAccess })
   const events = []
   const mcp = disabled ? undefined : auditedClient(h.mcp, events)
-  let round = 0
+  let round = 0, result, missingCall = false
   const provider = {
     name: 'offline',
-    async complete({ messages, tools }) {
-      if (tools.length === 1 && tools[0].name === 'interpret_request') return interpretation(intent)
+    async complete({ messages, tools, callbacks }) {
+      if (!sequenceTrial && tools.length === 1 && tools[0].name === 'interpret_request') return interpretation(intent)
+      if (sequenceTrial) {
+        const allowed = ['ask_user', 'pause_request', 'read_calculator', 'execute_sequence', 'finish_task']
+        assert.ok(tools.every(t => allowed.includes(t.name)), '序列回放不允许调用旧工具')
+      }
       const step = steps[round++]
       assert.ok(step, '超出回放脚本')
       const last = messages.at(-1)
-      const text = last.role === 'tool_result' ? last.content : ''
+      const content = last.role === 'tool_result' ? last.content : ''
+      const text = Array.isArray(content) ? content.find(c => c.type === 'text')?.text ?? '' : content
       const input = text.startsWith('{') ? JSON.parse(text) : { error: text }
-      const output = typeof step === 'function' ? step(input) : step
-      if (typeof output === 'string') return { kind: 'final', text: output }
+      const output = typeof step === 'function' ? await step(input, callbacks) : step
+      if (typeof output === 'string') {
+        missingCall = !!sequenceTrial
+        return { kind: 'final', text: output }
+      }
       const calls = [output].flat().map((call, i) => {
         assert.ok(tools.some(t => t.name === call.name), '未提供工具 ' + call.name)
         return { ...call, id: round + '-' + i }
@@ -88,8 +116,8 @@ export async function replay(h, intent, steps, {
   }
   const started = performance.now()
   try {
-    const result = entry === 'runAssistant'
-      ? await runAssistant({ ...params, openCalculator: async () => mcp,
+    result = entry === 'runAssistant'
+      ? await runAssistant({ ...params, sequenceTrial, checkpoint, openCalculator: async () => mcp,
         lookupManual: async () => ({ mode: 'keyword', results: [] }) })
       : await runAgent({ ...params, mcp })
     assert.equal(typeof result.verified, 'boolean')
@@ -98,7 +126,8 @@ export async function replay(h, intent, steps, {
   } catch (error) {
     if (error instanceof RunStopped && (error.reason === 'cancelled' && signal?.aborted ||
         error.reason === 'iterations' && maxIterations < steps.length)) {
-      return { stopped: error.reason, keys: error.keys }
+      result = { stopped: error.reason, keys: error.keys }
+      return result
     }
     throw error
   } finally {
@@ -107,6 +136,7 @@ export async function replay(h, intent, steps, {
     h.metrics.push({
       entry, source: 'simulated', device: disabled ? 'disabled' : 'mock',
       ...summarizeEvents(events, { elapsedMs: Math.ceil(performance.now() - started), keys: disabled ? 0 : null }),
+      ...(sequenceTrial && { sequence: sequenceReport(events, result, missingCall) }),
     })
     if (h.errors.length) throw h.errors[0]
   }
