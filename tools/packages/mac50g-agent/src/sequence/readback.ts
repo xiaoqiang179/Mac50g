@@ -10,10 +10,10 @@ import { readPaper, type PaperSnapshot } from './paper.js';
 import type { SequenceStack } from './result.js';
 
 export const MAX_STACK_DEPTH = 256;
-const maxNibbles = 262_144;
+export const MAX_STACK_NIBBLES = 262_144;
 const rawLevels = z.array(z.object({
-  level: z.int().positive(), nibbleCount: z.int().min(5).max(maxNibbles),
-  nibblesBase64: z.string().max(Math.ceil(maxNibbles / 3) * 4),
+  level: z.int().positive(), nibbleCount: z.int().min(5).max(MAX_STACK_NIBBLES),
+  nibblesBase64: z.string().max(Math.ceil(MAX_STACK_NIBBLES / 3) * 4),
 })).max(MAX_STACK_DEPTH);
 const capture = z.object({
   available: z.boolean(), reason: z.string().optional(), depth: z.int().nullable(),
@@ -32,11 +32,12 @@ export interface SequenceObservation {
   paper: PaperSnapshot | null;
   stack: SequenceStack | null;
   identities: string[];
+  nibbleCounts: number[];
   issue?: string;
 }
 
 function failure(issue: string): SequenceObservation {
-  return { stack: null, identities: [], frame: null, paper: null, issue };
+  return { stack: null, identities: [], nibbleCounts: [], frame: null, paper: null, issue };
 }
 
 function validateLayers(value: unknown, depth: number): string[] | null {
@@ -44,7 +45,7 @@ function validateLayers(value: unknown, depth: number): string[] | null {
   const levels = rawLevels.safeParse(value);
   if (!levels.success) return null;
   const objects: string[] = [];
-  let remaining = maxNibbles;
+  let remaining = MAX_STACK_NIBBLES;
   for (const { level, nibbleCount, nibblesBase64 } of levels.data) {
     if (level !== objects.length + 1 || nibbleCount > remaining ||
         nibblesBase64.length !== Math.ceil(nibbleCount / 3) * 4) return null;
@@ -68,13 +69,14 @@ function sample(data: z.infer<typeof capture>, depth: number): Sample {
 }
 
 function decode({ frame, paper, objects, issue }: Sample): SequenceObservation {
-  if (!objects || !frame?.main) return { frame, paper, stack: null, identities: [], issue };
+  if (!objects || !frame?.main) return { ...failure(issue!), frame, paper };
   // 先逐字节比较两次快照，再解码。对象标识只用于本机跨步核验，不向模型传原始字节。
   const identities = objects.map(value => createHash('sha256').update(value, 'base64').digest('hex'));
+  const nibbleCounts = objects.map(value => Buffer.byteLength(value, 'base64'));
   const levels = objects.map((value, i) => ({
     level: i + 1, ...(decodeStackObject(value) ?? { type: 'unknown' as const, value: null }),
   }));
-  return { frame, paper, identities, stack: { depth: levels.length, levels }, issue };
+  return { frame, paper, identities, nibbleCounts, stack: { depth: levels.length, levels }, issue };
 }
 
 function state(s: Status | null) {

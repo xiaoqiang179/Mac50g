@@ -1,0 +1,71 @@
+import { isDeepStrictEqual } from 'node:util';
+import { parseLiteral } from './input.js';
+import type { ValueRef } from './permissions.js';
+import type { PreparedSequence } from './preflight.js';
+import type { SequenceObservation } from './readback.js';
+import type { SequenceStack } from './result.js';
+
+type Step = PreparedSequence['steps'][number];
+type Level = SequenceStack['levels'][number];
+
+// 只消除十进制写法差异，完整保留尾数和整数/实数区别。不能用浮点容差认可错误的录入。
+function decimal(value: string, component = false) {
+  const [mantissa, exponent] = value.replaceAll('−', '-').split(/[Ee]/);
+  const [whole, fraction = ''] = mantissa.replace(/^[+-]/, '').split('.');
+  const digits = (whole + fraction).replace(/^0+/, '');
+  const significant = digits.replace(/0+$/, '');
+  const kind = component || /[.Ee]/.test(value) ? 'real' : 'integer';
+  const power = Number(exponent ?? 0) - fraction.length + digits.length - significant.length;
+  return [kind, digits && mantissa.startsWith('-'), significant, digits ? power : 0];
+}
+
+function scalar(value: string) {
+  return value.startsWith('(') ? value.slice(1, -1).split(',').map(v => decimal(v.trim(), true)) : decimal(value);
+}
+
+function normalize(value: string) {
+  const parsed = parseLiteral(value);
+  if (!parsed) return;
+  if ('rows' in parsed) return parsed.rows.map(row => row.map(scalar));
+  if ('tokens' in parsed) return parsed.tokens.map(t => t.replaceAll('−', '-').replaceAll('×', '*').replaceAll('÷', '/'));
+  return scalar(value);
+}
+
+function matches({ kind, shape }: Step['checks'][number], { type, value }: Level) {
+  if (kind === 'unknown') return true;
+  // 精确除法或开方可能返回代数对象，不能把计算器保留的分式改成小数。
+  if (kind === 'scalar') return ['integer', 'real', 'complex', 'algebraic'].includes(type);
+  if (kind !== type || value === null) return false;
+  if (!shape) return true;
+  const literal = parseLiteral(value);
+  return literal && 'rows' in literal && literal.kind === type && (type === 'matrix'
+    ? literal.rows.length === shape[0] && literal.rows[0].length === shape[1]
+    : literal.rows[0].length === shape[0]);
+}
+
+export function stackVerifier(plan: PreparedSequence, initial: SequenceObservation) {
+  const inputs = new Map<number, string>();
+  for (const step of plan.steps) for (const action of step.actions) {
+    if (action.type === 'push') inputs.set(action.index + 1, action.object.text);
+  }
+  // 预检给 DUP、交换及保留槽传递同一个引用。只在首次出现时绑定实测身份，之后必须逐项吻合。
+  const identities = new Map<ValueRef, string>();
+  return (step: Step, after: SequenceObservation): string | undefined => {
+    if (!after.stack || step.expected.length !== after.stack.depth ||
+        after.identities.length !== after.stack.depth) return '读回栈深与预检的栈效果不符';
+    for (const [i, ref] of step.expected.entries()) {
+      const level = after.stack.levels[i];
+      const id = after.identities[i];
+      const old = 'level' in ref ? initial.identities[ref.level - 1] : identities.get(ref);
+      if (!id || (old !== undefined && id !== old)) return '旧对象、复制对象或栈顺序发生意外变化';
+      if (!matches(step.checks[i], level)) return '实际对象类别或尺寸与预检不符';
+      if ('input' in ref && !old) {
+        const source = inputs.get(ref.input);
+        if (!source || !level.value || !isDeepStrictEqual(normalize(source), normalize(level.value))) {
+          return '实际入栈对象与获准的原值不符';
+        }
+      }
+      identities.set(ref, id);
+    }
+  };
+}

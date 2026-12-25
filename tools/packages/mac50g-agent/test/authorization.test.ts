@@ -128,7 +128,7 @@ test('表单 OK、RPN 字母 F、普通数值输入和右 Shift 等号可用', a
 test('会话工具、伪造 token、未列明的工具及宿主额外声明的未知工具均不转发', async () => {
   const tools = [...TOOL_NAMES.filter(name => name !== 'read_printer'), 'unknown_tool']
   const calls = [tool('lock_input'), tool('unlock_input', { token: 'fake' }), tool('cancel', { token: 'fake' }),
-    tool('read_printer'), tool('unknown_tool')]
+    tool('read_printer'), tool('read_stack_snapshot'), tool('unknown_tool')]
   assert.deepEqual(await run(calls, { tools }), { sent: [], errors: calls.map(() => true) })
 })
 

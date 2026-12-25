@@ -31,11 +31,16 @@ interface Slot {
 interface PreparedStep extends CompiledStep {
   // 这是待核验的对象依赖与栈顺序，不包含预测数值，也不能作为设备的读回返回。
   expected: ValueRef[];
+  checks: Pick<ValueFacts, 'kind' | 'shape'>[];
   print?: PrintGrant;
   generation?: number;
 }
 
-export interface PreparedSequence { steps: PreparedStep[]; keyCount: number }
+export interface PreparedSequence {
+  steps: PreparedStep[];
+  keyCount: number;
+  baseline: Pick<SequenceScene, 'header' | 'stack' | 'identities' | 'screenIdentity'>;
+}
 
 function initial(scene: SequenceScene, permit: SequenceAuthority): Slot[] {
   const parsed = sequenceStackSchema.safeParse(scene.stack);
@@ -64,7 +69,7 @@ function trace(permit: SequenceAuthority, state: MathState, stack: Slot[], scree
   const onlyPrint = printOnly(permit.intent);
   let prints = 0, generations = 0;
   return (step: CompiledStep): PreparedStep => {
-    const prepared: PreparedStep = { ...step, expected: [] };
+    const prepared: PreparedStep = { ...step, expected: [], checks: [] };
     for (const action of step.actions) {
       if (action.type === 'push') {
         if (onlyPrint) throw new AuthorizationDenied('单独打印不能录入新对象。');
@@ -144,6 +149,7 @@ function trace(permit: SequenceAuthority, state: MathState, stack: Slot[], scree
       if (stack.length > permit.maxDepth) throw Error('中间栈深度超过完整读回预算');
     }
     prepared.expected = stack.map(s => s.ref).reverse();
+    prepared.checks = stack.map(({ facts: { kind, shape } }) => ({ kind, shape })).reverse();
     return prepared;
   };
 }
@@ -179,7 +185,10 @@ export function preflightSequence(
       if (old && old >= previous) throw new AuthorizationDenied('旧栈顺序未恢复。');
       previous = old ?? 0;
     }
-    return { steps, keyCount: compiled.keyCount };
+    const { identities, screenIdentity } = scene;
+    return { steps, keyCount: compiled.keyCount, baseline: {
+      header: scene.header, stack: scene.stack, identities, screenIdentity,
+    } };
   } catch (error) {
     const code = error instanceof AuthorizationDenied ? 'unauthorized' : 'invalid_stack';
     return rejected(total, position, code, error instanceof Error ? error.message : '无法核实序列影响');
