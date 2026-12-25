@@ -393,3 +393,49 @@ test("旧页面关不掉思考，接口拒绝、模型不可用及空正文截�
   }
   assert.equal(connections, 0);
 });
+
+test("网页首轮只用服务端的手册检索器，工具卡不回传原文和图片", async t => {
+  const intent = "读取栈顶";
+  let calls = 0;
+  const server = await startWebServer({
+    port: 0, socketPath: "/tmp/unused.sock", serverEntry: "/tmp/unused-mcp.js",
+    webDist: join(logDirectory, "unused-web"), settleMs: 0, maxIterations: 1,
+    lookupHandbook: async (query, signal) => {
+      assert.equal(query, intent);
+      assert.ok(signal);
+      return {
+        parts: [{ type: "text", text: "server-only" }, { type: "image", mediaType: "image/png", data: "cG5n" }],
+        summary: { format: "original-v1", model: "test", mode: "vector", issues: [], hits: ["G123"],
+          blocks: [{ id: "G123", pdf: "guide.pdf", startPage: 1, endPage: 1 }],
+          figures: [{ imageId: "figure", blocks: ["G123"] }], textBytes: 11, imageBytes: 3 },
+      };
+    },
+    createProvider: () => ({
+      name: "fake", listModels: async () => [],
+      async complete({ messages }) {
+        calls++;
+        const user = messages[0];
+        assert.ok(user.role === "user" && Array.isArray(user.content));
+        assert.deepEqual(user.content.slice(1), [
+          { type: "text", text: "server-only" }, { type: "image", mediaType: "image/png", data: "cG5n" },
+        ]);
+        return { kind: "final", text: "需要澄清" };
+      },
+    }),
+    createMCPClient: () => ({
+      connect: async () => assert.fail("不得连接设备"), listTools: async () => [],
+      callTool: async () => assert.fail("不得调用设备"), close: async () => {},
+    }),
+  });
+  t.after(() => server.close());
+  const response = await fetch(server.url + "/api/run", {
+    method: "POST", body: JSON.stringify({
+      provider: "openai", apiKey: "test", intent, vision: false, handbook: "client-only", lookupHandbook: false,
+    }),
+  });
+  const events = await response.text();
+  assert.equal(calls, 1);
+  assert.match(events, /G123/);
+  assert.match(events, /"type":"done"/);
+  assert.doesNotMatch(events, /server-only|client-only|cG5n/);
+});

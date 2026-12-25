@@ -8,12 +8,14 @@ import {
   parseMaxIterations,
   parseTimeoutMs,
 } from "./limits.js";
+import { loadHandbook } from "./handbook.js";
 import { startWebServer, type WebServerOptions } from "./web.js";
 
 function parseArgs(argv: string[]): WebServerOptions {
   const here = dirname(fileURLToPath(import.meta.url));
   const options: WebServerOptions = {
     port: 8080,
+    lookupHandbook: loadHandbook,
     socketPath: process.env.MAC50G_CONTROL_SOCKET ?? DEFAULT_SOCKET_PATH,
     serverEntry: process.env.MAC50G_MCP_ENTRY ?? join(here, "../../../mac50g-mcp/dist/src/index.js"),
     webDist: process.env.MAC50G_WEB_DIST ?? join(here, "../../../../ai-assistant/web/dist"),

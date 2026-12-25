@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { isAbortError, RunStopped } from './abort.js';
 import { boundTranscript } from './history.js';
-import { runAssistant } from './assistant.js';
+import { runAssistant, type AssistantParams } from './assistant.js';
 import { DEFAULT_TIMEOUT_MS } from './limits.js';
 import type { MCPToolHandle } from './mcp-client.js';
 import {
@@ -31,6 +31,8 @@ export interface WebServerOptions {
   settleMs: number;
   maxIterations: number;
   timeoutMs?: number;
+  /** 由本机启动入口配置，不能从请求体选择数据库或检索程序。 */
+  lookupHandbook?: AssistantParams['lookupHandbook'];
   /** 测试注入，避免真实模型和计算器。 */
   createProvider?: typeof createProvider;
   createMCPClient?: () => MCPToolHandle & { connect?: (signal?: AbortSignal) => Promise<void> };
@@ -233,6 +235,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         if (!id || conversation?.id !== id) conversation = { id: id || randomUUID(), checkpoint: createCheckpoint() };
         const result = await runAssistant({
           checkpoint: conversation.checkpoint,
+          lookupHandbook: options.lookupHandbook,
           confirmClear: (request, signal) => new Promise(resolve => {
             const id = randomUUID();
             function finish(approved: boolean) {

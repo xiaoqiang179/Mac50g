@@ -6,7 +6,7 @@ import { resumeMatrix } from './resume.js';
 import { resolveTurn, type ObjectPlan } from './object-plan.js';
 import { localAnswer, recap } from './recap.js';
 import { clearStack, requestsClear, type ConfirmClear } from './clear-stack.js';
-import type { Language } from './language.js';
+import { status, type Language } from './language.js';
 import { searchManual, type ManualSearchResult } from './manual-search.js';
 import { abortable, bindTimeoutSignal, isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from './abort.js';
 import { blockedResult, deviceDisabled, runResolvedAgent, type AgentParams, type AgentResult } from './agent.js';
@@ -16,14 +16,38 @@ import { DEFAULT_MAX_ITERATIONS, DEFAULT_TIMEOUT_MS, lockTtlMs } from './limits.
 import { readBack } from './verify.js';
 import { errorRecord } from './conversation-log.js';
 import type { MCPToolHandle } from './mcp-client.js';
-import { requestModel } from './run-steps.js';
+import { emptyHandbook, type HandbookContext } from './handbook-content.js';
+import { observeTool, requestModel } from './run-steps.js';
 
 export { searchManual, type ManualSearchResult };
 
-export type AssistantParams = Omit<AgentParams, 'mcp' | 'understanding' | 'preparedPlan'> & {
+export type AssistantParams = Omit<AgentParams, 'mcp' | 'understanding' | 'preparedPlan' | 'handbook'> & {
+  lookupHandbook?: (query: string, signal?: AbortSignal) => Promise<HandbookContext>;
   confirmClear?: ConfirmClear;
   openCalculator: (signal?: AbortSignal) => Promise<MCPToolHandle>;
 };
+
+async function retrieveHandbook(params: AssistantParams, signal?: AbortSignal) {
+  const lookup = params.lookupHandbook;
+  if (!lookup || ['react', 'no-rag'].includes(params.options?.variant ?? '')) return;
+  params.onEvent?.(status('manual', params.language));
+  const tool = { id: 'original-handbook', name: 'search_hp50g_manual', args: { query: params.intent } };
+  let context: HandbookContext | undefined;
+  await observeTool(params, { phase: 'manual' }, tool, async () => {
+    try {
+      throwIfAborted(signal);
+      context = await abortable(lookup(params.intent, signal), signal);
+      throwIfAborted(signal);
+    } catch (error) {
+      if (!signal?.aborted) throw error;
+      context = emptyHandbook(['cancelled']);
+    }
+    // 工具卡和评测只记录来源、降级原因和用量，不传播原始图像或本机路径。
+    return context.summary;
+  });
+  throwIfAborted(signal);
+  return context;
+}
 
 export async function runAssistant(params: AssistantParams): Promise<AgentResult> {
   const log = params.log;
@@ -98,10 +122,15 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     let understanding: Understanding | undefined;
     const local = clear || !!approved;
     if (local) checkpoint?.setPending();
+    // 显式控制命令和本地对象引用无需检索。普通请求在澄清或理解之前只检索一次。
+    const handbook = local ? undefined : await retrieveHandbook(params, signal);
+    // 手册插图与 LCD 偏好无关。需要视觉时，在登记模型请求和预留费用前检查。
+    if (handbook?.parts.some(part => part.type === 'image')) checkProvider(params.provider, true);
+    const turnParams = { ...params, handbook, signal };
     const pending = checkpoint?.pendingRequest();
     const english = params.language === 'en' && !/\p{Script=Han}/u.test(pending?.facts.original ?? params.intent);
     if (pending) {
-      const { response } = await requestModel(params, { phase: 'resolve' }, {
+      const { response } = await requestModel(turnParams, { phase: 'resolve' }, {
         system: resolvePrompt, tools: [resolveTool], signal,
         messages: [{ role: 'user', content: JSON.stringify({ pending, candidates: candidateRoles(pending.facts), reply: params.intent }) }],
       });
@@ -118,7 +147,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     const replacingPending = !local && !understanding && !!pending;
     if (!local && !understanding) {
       const messages = [{ role: 'user' as const, content: routeUserContent(params.intent, history) }];
-      understanding = (await requestModel(params, { phase: 'route', original: params.intent }, {
+      understanding = (await requestModel(turnParams, { phase: 'route', original: params.intent }, {
         system: interpretationPrompt, messages, tools: [interpretationTool], signal,
       })).understanding;
       if (!understanding) return clarify(english
@@ -134,11 +163,13 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     if (turn.manualOnly) return clarify(turn.manualOnly);
     if (!local && understanding?.route !== 'calculator') return unavailable();
     const intent = understanding?.original ?? params.intent;
-    const lookupManual = params.lookupManual ?? ((query, lookupSignal) =>
-      searchManual(query, params.options?.skillsDir, true, lookupSignal ?? signal));
+    // 已从原文库检索时不再用旧库覆盖或补齐。未安装原文库的发布包保留既有手册能力。
+    const lookupManual = handbook && handbook.summary.mode !== 'none' ? undefined
+      : params.lookupManual ?? ((query, lookupSignal) =>
+        searchManual(query, params.options?.skillsDir, true, lookupSignal ?? signal));
     let preparedPlan: AgentParams['preparedPlan'];
     if (understanding) {
-      const planned = await preparePlan({ ...params, signal, lookupManual }, understanding);
+      const planned = await preparePlan({ ...turnParams, lookupManual }, understanding);
       if ('questions' in planned) return clarify(ask(planned.questions), planned);
       if ('reason' in planned) {
         if (replacingPending || planned.terminal) checkpoint?.setPending();
@@ -163,10 +194,9 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       return result;
     }
     const result = await runResolvedAgent({
-      ...params,
+      ...turnParams,
       intent, understanding, preparedPlan,
       mcp: session.tools,
-      signal,
       history,
       options: {
         ...params.options,

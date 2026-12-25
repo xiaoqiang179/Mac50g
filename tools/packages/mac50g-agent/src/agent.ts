@@ -7,6 +7,7 @@ import { runObjectRequest } from './object-execution.js'
 import { createCheckpoint, type Checkpoint } from './checkpoint.js'
 import { status, type Language } from './language.js'
 import { abortable, isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from './abort.js'
+import type { HandbookContext } from './handbook-content.js'
 import type { ManualSearchResult } from './assistant.js'
 import { displayLayout, prepareCalculator, type PreparedCalculatorState } from './calculator-state.js'
 import type { ConversationLog } from './conversation-log.js'
@@ -75,6 +76,8 @@ export function blockedResult(language?: Language): AgentResult {
 }
 
 export interface AgentParams {
+  /** 由本轮的本机检索器产生，不能从客户端历史恢复。 */
+  handbook?: HandbookContext;
   understanding?: Understanding;
   preparedPlan?: {
     response: Extract<LLMResponse, { kind: 'tool_calls' }>;
@@ -187,7 +190,7 @@ async function runAgentLoop(params: AgentParams, progress: Progress): Promise<Ag
   });
 
   // 沿用原统计口径：初始手册查询计一次，自动准备与最终读回不计入模型工具调用。
-  let toolCallCount = params.lookupManual ? 1 : 0;
+  let toolCallCount = Number(!!params.handbook) + Number(!!params.lookupManual);
   let retries = 0;
   for (let iteration = 0; iteration < maxIterations; iteration++) {
     throwIfAborted(signal);
@@ -197,7 +200,8 @@ async function runAgentLoop(params: AgentParams, progress: Progress): Promise<Ag
     const { response, streamedText } = iteration === 0 && params.preparedPlan
       ? { response: params.preparedPlan.response, streamedText: '' }
       : await requestModel(observers, { ...step, recovery: progress.recovery }, {
-        system, tools, signal,
+        // 只将手册附到原始请求，补救消息和历史用户轮不能改变其归属。
+        system, tools, signal, userIndex: initial - 1,
         messages: compactMessages(messages, initial, params.checkpoint!, params.options?.variant),
       });
 
