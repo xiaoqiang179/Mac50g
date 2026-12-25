@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { arrayPrintLines, matchesPrintedLines, printLines } from '../planning/paper.js';
+import { arrayPrintLines, matchesPrintedLines, printLines } from '../print-lines.js';
 import { parseLiteral } from './input.js';
 import { sequenceStackSchema, type SequenceResult, type SequenceStack } from './result.js';
 

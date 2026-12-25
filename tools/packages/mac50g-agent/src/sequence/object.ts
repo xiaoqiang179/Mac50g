@@ -1,5 +1,5 @@
 import { numberKeys } from '../number-entry.js';
-import { matrixEntryRows } from '../planning/matrix.js';
+import { matrixEntryRows } from '../matrix.js';
 import { entryKeys } from '../rpn-entry.js';
 import { parseLiteral } from './input.js';
 

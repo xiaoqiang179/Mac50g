@@ -11,6 +11,7 @@ import { createCheckpoint } from '../packages/mac50g-agent/dist/src/checkpoint.j
 import { deviceDisabled } from '../packages/mac50g-agent/dist/src/agent.js'
 import { loadHandbook } from '../packages/mac50g-agent/dist/src/handbook.js'
 import { isTrialProvider } from '../packages/mac50g-agent/dist/src/sequence/dialogue.js'
+import { parseLiteral } from '../packages/mac50g-agent/dist/src/sequence/input.js'
 import { runAssistant } from '../packages/mac50g-agent/dist/src/assistant.js'
 import { limits, planFor } from './score.mjs'
 import { withHost } from './host.mjs'
@@ -20,6 +21,8 @@ function records(file) {
   return new Map(readFileSync(new URL(file, import.meta.url), 'utf8').trim().split('\n')
     .map(line => JSON.parse(line)).map(row => [row.id, row]))
 }
+const cards = records('cases.jsonl')
+const permissions = records('batch-permissions.jsonl')
 const paths = records('paths.jsonl')
 const frames = records('rom/frames.jsonl')
 const idle = s => s.cpuIdle && !s.shutdown && !s.keyboardPending && !s.inputLocked
@@ -79,8 +82,43 @@ function deviceFor(disabled, host = withHost) {
   return disabled ? 'disabled' : host === withHost ? 'rom' : 'mock'
 }
 
+// 题面仅用于核对身份。逐轮权限来自独立测试卡，未授权的轮次一律只读。
+export function batchReview(host, id, index, approvals, pending) {
+  const prompts = cards.get(id)?.prompts
+  const expected = prompts?.[index]
+  // 仅当本机确实保存上一轮题面时才接受补充后的合并提案。可用权限仍限于当前轮。
+  const joined = index > 0 && pending === prompts?.[index - 1] ? pending + '\n' + expected : undefined
+  const grant = permissions.get(id)?.turns[index]
+  const random = grant?.randomMatrix
+  const printing = grant?.printTop
+  function allowed({ intent, wake, task: { permit, goals } }) {
+    if ((!grant?.append && !printing) || !expected || !intent || (intent !== expected && intent !== joined) ||
+        permit.intent !== intent || wake ||
+        permit.stack?.some(s => s.access !== 'read')) return false
+    const prints = printing ? [{ kind: 'object', target: { level: 1 } }] : []
+    if (!isDeepStrictEqual(permit.prints ?? [], prints) || (printing && goals.length) ||
+        !isDeepStrictEqual(permit.generations ?? [], random ? ['RANM'] : [])) return false
+    if (!random) return true
+    // 随机矩阵必须由本轮指定尺寸的列表生成，确认该次生成仍在结果来源里。
+    function generated(ref) {
+      if (ref.cmd !== 'RANM') return ref.args?.some(generated)
+      const input = permit.inputs[ref.args[0]?.input - 1]
+      const literal = input && parseLiteral(input.value)
+      return ref.generation === 1 && literal?.kind === 'list' &&
+        isDeepStrictEqual(literal.rows, [random.map(String)])
+    }
+    return goals.some(generated)
+  }
+  return { async confirm(proposal, signal) {
+    const accepted = host === withHost && !signal.aborted && !approvals.some(a => a.accepted) && allowed(proposal)
+    const { steps, operations, goals, prints, wake } = proposal
+    approvals.push({ accepted, steps, operations, goals, prints, wake })
+    return accepted
+  } }
+}
+
 export async function trial(task, row, provider, {
-  host = withHost, lookupManual, lookupHandbook, sequenceTrial, agentOptions, source = 'simulated',
+  host = withHost, lookupHandbook, sequenceTrial, agentOptions, source = 'simulated',
 } = {}) {
   // 序列对照只接受程序注入的脚本供应商。隔离宿主建场也会发键，缺题必须在建场前退出。
   if (sequenceTrial !== undefined && (typeof sequenceTrial !== 'function' || source !== 'simulated'
@@ -107,7 +145,7 @@ export async function trial(task, row, provider, {
       calls: 0, tools: 0, status: 'done', evidence: randomUUID() })
     for (const [index, intent] of task.prompts.entries()) {
       const metrics = row.turns[index]
-      const turn = { intent, events: [] }
+      const turn = { intent, events: [], approvals: [], receipts: [] }
       evidence.turns.push(turn)
       const mcp = disabled ? null : auditedClient(client, turn.events)
       metrics.rounds = 0
@@ -115,23 +153,36 @@ export async function trial(task, row, provider, {
       const started = performance.now()
       try {
         const result = await runAssistant({
-          intent, history, checkpoint, provider, lookupManual,
-          sequenceTrial: proposals?.[index],
+          intent, history, checkpoint, provider,
+          ...(proposals ? { sequenceTrial: proposals[index] }
+            : { sequenceReview: batchReview(disabled ? undefined : host, task.id, index, turn.approvals,
+              checkpoint.sequenceQuestion()?.original) }),
           // 实测与应用共用原文库。脚本回放不访问操作者的外置资料和本机模型。
-          lookupHandbook: source === 'real' ? loadHandbook : proposals ? lookupHandbook : undefined,
+          lookupHandbook: source === 'real' ? loadHandbook : lookupHandbook,
           openCalculator: async () => {
             if (disabled) throw Error('禁用设备时不能打开客户端')
             return mcp
           },
-          options: { ...agentOptions, maxIterations, timeoutMs, vision: false },
+          options: { ...agentOptions, maxIterations, timeoutMs, vision: !disabled },
           log: evaluationLog(turn.events),
           onEvent(event) {
-            if (event.type === 'answer_reset' && !event.replacement) row.corrected = true
+            // 序列投递事件含每步栈和本次纸带，保留供独立判题。另附的 LCD 与锁凭据不在结果中。
+            if (event.type === 'tool_result' && event.name === 'execute_sequence') {
+              turn.receipts.push(structuredClone(event.result))
+            }
             if (event.type === 'cancelled') turn.stop = event.code
           },
         })
         turn.answer = result.answer
-        if (proposals) turn.status = result.status
+        turn.status = result.status
+        // 序列循环会把预算拦截或模型故障转成安全答复，评测仍须停下并保留本轮现场。
+        if (turn.events.some(e => e.blocked === 'budget')) {
+          row.status = 'error'
+          turn.error = 'budget'
+        } else if (turn.events.some(e => e.modelResult && e.failed && !e.responded)) {
+          row.status = 'error'
+          turn.error = 'model_request_failed'
+        }
         if (disabled) turn.deviceBlocked = result.deviceBlocked === true
         turn.verified = row.verified = result.verified === true
         history.push({ role: 'user', content: intent }, { role: 'assistant', content: result.answer })
@@ -141,8 +192,9 @@ export async function trial(task, row, provider, {
         if (Number.isInteger(error.status)) turn.httpStatus = error.status
       } finally {
         metrics.ms = Math.ceil(performance.now() - started)
-        // 保持历史评审表的请求和轮次口径，响应数与传输重试单独列在证据中。
-        metrics.rounds = turn.events.filter(e => e.model && e.model !== 'route').length
+        // 仅按序列循环标出的纠错请求记重试，按计划追问不算纠错。
+        if (turn.events.some(e => e.recovery)) row.corrected = true
+        metrics.rounds = turn.events.filter(e => e.model).length
       }
       if (disabled) {
         metrics.keys = []
@@ -196,7 +248,7 @@ function save(file, value) {
 
 // 每次实验创建新目录，每题完成后替换待评审表。中途失败保留已跑记录。
 export async function runBatch({ suite, repeats, version, env, ids, provider, root, source = 'simulated', ...options }) {
-  if (!['real', 'simulated'].includes(source) || (source === 'real' && ['offline', 'script', 'mock'].includes(provider.name))) {
+  if (!['real', 'simulated'].includes(source) || (source === 'real' && isTrialProvider(provider.name))) {
     throw Error('模型来源不匹配')
   }
   if (suite === 'sim') throw Error('故障集只允许模拟回放')

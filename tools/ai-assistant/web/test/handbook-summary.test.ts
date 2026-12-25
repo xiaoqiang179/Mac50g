@@ -39,7 +39,7 @@ test('原文工具卡按实际纳入的块和插图计数，切换语言后重�
 })
 
 test('关键词回退、预算和未取用的原因单独显示，未知错误不暴露本地路径', () => {
-  const card = buildToolRecord(event.id, name, event.args, 'done', {
+  const card = buildToolRecord(event.id, name, 'done', {
     format, mode: 'text', issues: ['vector_unavailable', 'image_budget', 'image_invalid', 'no_hits', '/tmp/source'],
   })
   assert.equal(card.title, '手册原文 · 关键词检索')
@@ -61,6 +61,6 @@ test('关键词回退、预算和未取用的原因单独显示，未知错误�
 
 test('旧手册检索卡片仍按原来的格式显示出处和内容', () => {
   const results = [{ source: 'User Guide', page: 3, text: 'Key reference' }]
-  assert.equal(toolDetail(name, {}, { mode: 'keyword', results }), 'User Guide PDF 第 3 页\nKey reference')
-  assert.equal(toolDetail(name, {}, { results: [] }), '未找到手册片段')
+  assert.equal(toolDetail(name, { mode: 'keyword', results }), 'User Guide PDF 第 3 页\nKey reference')
+  assert.equal(toolDetail(name, { results: [] }), '未找到手册片段')
 })

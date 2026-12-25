@@ -19,7 +19,6 @@ function parseArgs(argv: string[]): WebServerOptions {
     socketPath: process.env.MAC50G_CONTROL_SOCKET ?? DEFAULT_SOCKET_PATH,
     serverEntry: process.env.MAC50G_MCP_ENTRY ?? join(here, "../../../mac50g-mcp/dist/src/index.js"),
     webDist: process.env.MAC50G_WEB_DIST ?? join(here, "../../../../ai-assistant/web/dist"),
-    settleMs: 400,
     maxIterations: DEFAULT_MAX_ITERATIONS,
     timeoutMs: DEFAULT_TIMEOUT_MS,
   };
@@ -46,9 +45,6 @@ function parseArgs(argv: string[]): WebServerOptions {
       case "--server":
         options.serverEntry = next();
         break;
-      case "--settle-ms":
-        options.settleMs = Number(next());
-        break;
       case "--max-iterations":
         options.maxIterations = parseMaxIterations(next());
         break;
@@ -65,10 +61,10 @@ function parseArgs(argv: string[]): WebServerOptions {
   }
 
   if (!web) throw new Error("请用 --web 启动助手网页服务，或用 --help 查看用法");
-  // 回退只由启动进程指定，不能从网页请求或旧会话中恢复。
-  const executor = process.env.MAC50G_AGENT_EXECUTOR ?? "sequence";
-  if (executor === "legacy") options.sequenceRollout = () => false;
-  else if (executor !== "sequence") throw new Error("MAC50G_AGENT_EXECUTOR 仅支持 sequence 或 legacy");
+  // 旧启动配置必须明确报错，不能在用户指定其他执行器时悄悄改走序列。
+  if ((process.env.MAC50G_AGENT_EXECUTOR ?? "sequence") !== "sequence") {
+    throw new Error("MAC50G_AGENT_EXECUTOR 仅支持 sequence，请移除旧的执行器设置");
+  }
   return options;
 }
 
@@ -80,14 +76,13 @@ function printHelp(): void {
       "  --port N             本地网页端口（默认 8080，0 表示自动选择）",
       "  --socket PATH        宿主控制套接字路径",
       "  --server PATH        mac50g-mcp 入口脚本路径",
-      "  --settle-ms N        按键后稳定等待的毫秒数（默认 400）",
       `  --max-iterations N   最大模型迭代轮数（默认 ${DEFAULT_MAX_ITERATIONS}）`,
       `  --timeout-ms N       整次任务超时毫秒数（默认 ${DEFAULT_TIMEOUT_MS}）`,
       "  --help               显示帮助并退出",
       "",
-      "轮数与超时设为 0 或 unlimited 时不设上限。",
+      "超时设为 0 或 unlimited 时不设上限。序列轮数始终受本机上限约束。",
       "在助手对话框中配置模型并输入请求。",
-      "默认使用序列审阅。启动前设置 MAC50G_AGENT_EXECUTOR=legacy 可回退到旧执行器。",
+      "计算器操作使用序列审阅，执行前须在本机确认。",
       "可用 MAC50G_WEB_DIST 指定网页目录，MAC50G_AGENT_LOG_DIR 指定对话记录目录。",
       "",
     ].join("\n"),

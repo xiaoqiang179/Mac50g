@@ -16,8 +16,8 @@ test('诊断记录与消息筛选一致，不补发被排除的正文、错误�
   ]
   const history = [{ role: 'user', content: '2+2' }, { role: 'assistant', content: '4' }]
   assert.deepEqual(modelHistory(messages), history)
-  assert.deepEqual(requestHistory(messages, undefined, false), { history })
-  assert.deepEqual(requestHistory(messages, undefined, true), {
+  assert.deepEqual(requestHistory(messages, false), { history })
+  assert.deepEqual(requestHistory(messages, true), {
     history, debugLink: true,
     historySelection: [
       { index: 0, role: 'user', status: 'kept', chars: 5 },
@@ -31,7 +31,7 @@ test('诊断记录与消息筛选一致，不补发被排除的正文、错误�
 
 test('只限制诊断条目数量，保留原索引并且不裁剪正常历史', () => {
   const messages = Array.from({ length: 100 }, () => question)
-  const result = requestHistory(messages, undefined, true)
+  const result = requestHistory(messages, true)
   assert.equal(result.history?.length, 100)
   assert.equal(result.historySelection?.length, 64)
   assert.equal(result.historySelection?.[0].index, 36)

@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { audit } from './rollout-audit.mjs'
-import { modes, policy, suites } from './rollout/cases.mjs'
+import { pairedModes, pairedPolicy, policy, suites } from './rollout/cases.mjs'
 import { scoreROM, classify } from './rollout/score.mjs'
 import { taps } from './sequence/trial-device.mjs'
 import { encodeCommand } from '../packages/mac50g-agent/dist/src/sequence/command.js'
@@ -18,7 +18,8 @@ function state(value, paper = '') {
   return { ids: values, stack: { depth: levels.length, levels }, header: policy.initial.header,
     main: true, paperOK: true, paper: Buffer.from(paper).toString('base64') }
 }
-function mock(t) {
+function mock(t, paired = true) {
+  const modes = paired ? pairedModes : ['sequence']
   const path = mkdtempSync(join(tmpdir(), 'mac50g-audit-'))
   t.after(() => rmSync(path, { recursive: true, force: true }))
   const write = (file, data) => writeFileSync(join(path, file + '.json'), JSON.stringify(data))
@@ -27,7 +28,7 @@ function mock(t) {
     change(data)
     write(file, data)
   }
-  write('conditions', { policy, cases: createHash('sha256').update(JSON.stringify(suites)).digest('hex') })
+  write('conditions', { policy: paired ? pairedPolicy : policy, cases: createHash('sha256').update(JSON.stringify(suites)).digest('hex') })
   write('budget', { limit: 20_000_000, input: 30, output: 30, calls: 3, settled: 3, upper: 300 })
   // 仅用离线合成数据。除一条完整计算以外，其余题次全部模拟在本机停止且真实调用数为零。
   for (const [suite, tasks] of Object.entries(suites)) for (const task of tasks) for (const mode of modes) {
@@ -55,6 +56,16 @@ function mock(t) {
   }
   return { path, edit }
 }
+
+test('现行序列的 28 题次单独复核，缺少配对历史也能核实预算和评分', t => {
+  const { path } = mock(t, false)
+  const result = audit(path)
+  assert.equal(result.consistent, true)
+  assert.equal(result.tested, 28)
+  assert.deepEqual(Object.keys(result.groups.hidden), ['sequence'])
+  assert.equal(result.groups.hidden.sequence.closedLoop, 1)
+  assert.equal(result.aggregate.upperMicroYuan, 300)
+})
 
 test('只读重算 56 题次，区分首次模型响应和首次提交，只归零确认零调用的 token', t => {
   const { path } = mock(t)

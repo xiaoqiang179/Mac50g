@@ -28,12 +28,15 @@ test("打包检查可直接查看网页服务帮助", () => {
   const { status, stdout, stderr } = launch("--help");
   assert.equal(status, 0, stderr);
   assert.match(stdout, /mac50g-agent --web/);
-  assert.doesNotMatch(stdout, /--provider|--model|--base-url|--vision|--thinking|API_KEY|MAC50G_AGENT_URL=/);
+  assert.doesNotMatch(stdout, /--provider|--model|--base-url|--vision|--thinking|--settle-ms|API_KEY|MAC50G_AGENT_URL=/);
 });
 
-test("入口拒绝单次请求和旧模型参数，不启动服务或回显请求", () => {
+test("入口拒绝单次请求和已移除的参数，不启动服务或回显请求", () => {
   const prompt = "测试请求正文";
-  for (const args of [[], [prompt], ["--web", "--port", "0", prompt], ["--web", "--port", "0", "--provider", "deepseek"]]) {
+  for (const args of [
+    [], [prompt], ["--web", "--port", "0", prompt],
+    ["--web", "--port", "0", "--provider", "deepseek"], ["--web", "--settle-ms", "1"],
+  ]) {
     const { status, stdout, stderr } = launch(...args);
     assert.equal(status, 1, args.join(" "));
     assert.equal(stdout, "");
@@ -50,7 +53,7 @@ test("AppKit 启动参数返回回环地址，父管道关闭后正常退出", (
   assert.match(stdout, /^MAC50G_AGENT_URL=http:\/\/127\.0\.0\.1:[1-9]\d*\n$/);
 });
 
-test("按 AppKit 参数启动服务，默认交给序列执行器，只有进程显式选用旧入口，模型失败不降级", async t => {
+test("按 AppKit 参数启动服务，仅允许序列执行器，模型失败不降级", async t => {
   const dir = await mkdtemp(join(tmpdir(), "mac50g-launch-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   // 只观察本地替身收到的首轮工具。拒绝模型请求以验证不会重试另一套协议。
@@ -80,33 +83,25 @@ test("按 AppKit 参数启动服务，默认交给序列执行器，只有进程
     try {
       const lines = createInterface({ input: child.stdout });
       const { value } = await lines[Symbol.asyncIterator]().next();
-      if (executor === "invalid") {
+      if (executor === "invalid" || executor === "legacy") {
         assert.equal(value, undefined);
         assert.equal((await closed)[0], 1);
+        assert.equal(requests.length, 0);
         continue;
       }
       assert.match(value, /^MAC50G_AGENT_URL=http:\/\/127\.0\.0\.1:[1-9]\d*$/);
       const response = await fetch(value.split("=")[1] + "/api/run", {
         method: "POST", body: JSON.stringify({
           provider: "deepseek", model: "deepseek-flash", apiKey: "test", baseURL, intent: "输入 2 再加自身",
-          executor: executor === "legacy" ? "sequence" : "legacy",
         }),
       });
       const end = JSON.parse((await response.text()).trim().split("\n\n").at(-1)!.slice(6));
-      if (executor === "legacy") assert.equal(end.code, "model_request_failed");
-      else {
-        assert.equal(end.type, "done");
-        assert.equal(end.result.status, "rejected");
-        assert.deepEqual(end.result.keys, []);
-        assert.match(end.result.answer, /模型请求失败/);
-      }
+      assert.equal(end.type, "done");
+      assert.equal(end.result.status, "rejected");
+      assert.deepEqual(end.result.keys, []);
+      assert.match(end.result.answer, /模型请求失败/);
       assert.equal(requests.length, 1);
-      const tools = requests.shift()!;
-      if (executor === "legacy") assert.deepEqual(tools, ["interpret_request"]);
-      else {
-        assert.ok(tools.includes("execute_sequence"));
-        assert.ok(!tools.includes("interpret_request") && !tools.includes("execute_plan"));
-      }
+      assert.deepEqual(requests.shift()!.sort(), ["ask_user", "execute_sequence", "pause_request", "read_calculator"]);
     } finally {
       child.stdin.end();
       await closed;

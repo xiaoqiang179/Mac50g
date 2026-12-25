@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { HP50G_KEYS } from '@mac50g/shared';
 import { numberKeys } from '../src/number-entry.js';
-import { matrixEntryRows } from '../src/planning/matrix.js';
+import { matrixEntryRows } from '../src/matrix.js';
 import { entryKeys } from '../src/rpn-entry.js';
 import { encodeObject } from '../src/sequence/object.js';
 

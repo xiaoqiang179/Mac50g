@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { clearStack, requestsClear } from '../src/clear-stack.js';
 import type { MCPToolHandle } from '../src/mcp-client.js';
+import { runAssistant } from '../src/assistant.js';
+import { createCheckpoint } from '../src/checkpoint.js';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { startWebServer } from '../src/web.js';
 
 function device() {
@@ -47,10 +52,38 @@ test('清栈只接受独立指令，拒绝、超期和下层对象改变均零�
   }
 });
 
-test('网页确认只允许本次随机编号一次，复读栈深后才成功且不调用模型', async () => {
+test('独立清栈只依赖本机确认，无序列审批和模型也必须按次核对授权', async () => {
+  const { mcp, writes } = device();
+  const unused = async (): Promise<never> => assert.fail('清栈不能转给模型');
+  const request = {
+    intent: '清空栈', checkpoint: createCheckpoint(), openCalculator: async () => mcp,
+    lookupHandbook: unused, provider: { name: 'fake', complete: unused, listModels: unused },
+  };
+  const denied = await runAssistant(request);
+  assert.equal(denied.verified, false);
+  assert.deepEqual(writes, []);
+  const approved = await runAssistant({ ...request, async confirmClear(prompt) {
+    assert.equal(prompt.depth, 2);
+    return true;
+  } });
+  assert.equal(approved.verified, true);
+  assert.deepEqual(writes, [['soft6']]);
+  assert.deepEqual(request.checkpoint.snapshot().keys, ['soft6']);
+});
+
+test('网页确认只允许本次随机编号一次，复读栈深后才成功且不调用模型', async t => {
+  // 网页测试不得向个人会话目录写入模拟的清栈记录。
+  const old = process.env.MAC50G_AGENT_LOG_DIR;
+  const directory = await mkdtemp(join(tmpdir(), 'mac50g-clear-'));
+  process.env.MAC50G_AGENT_LOG_DIR = directory;
+  t.after(async () => {
+    if (old === undefined) delete process.env.MAC50G_AGENT_LOG_DIR;
+    else process.env.MAC50G_AGENT_LOG_DIR = old;
+    await rm(directory, { recursive: true, force: true });
+  });
   const { mcp, writes } = device();
   const server = await startWebServer({ port: 0, socketPath: '', serverEntry: '', webDist: '',
-    settleMs: 0, maxIterations: 1, createMCPClient: () => mcp,
+    maxIterations: 1, createMCPClient: () => mcp,
     createProvider: () => ({ name: 'test', listModels: async () => [], complete: async () => assert.fail() }),
   });
   const post = (path: string, data: unknown) => fetch(server.url + path, { method: 'POST', body: JSON.stringify(data) });

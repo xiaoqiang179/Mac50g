@@ -62,7 +62,7 @@ async function setup({ printing = false } = {}) {
   }
 
   const turn = (intent, script, options = {}) => replay(host, intent, script, {
-    entry: 'runAssistant', checkpoint, sequenceTrial: structuredClone(trial),
+    checkpoint, sequenceTrial: structuredClone(trial),
     // 空脚本仍给一次预算。若走错入口而请求模型，要显式失败，不能靠零预算蒙混过关。
     maxIterations: Math.max(1, script.length), ...options,
   })
@@ -80,9 +80,9 @@ async function setup({ printing = false } = {}) {
   return { f, host, state, fault, accepted, trial, turn, start, resume, noResume, latest }
 }
 
-test('序列回放要求隔离入口与同一检查点，漏配时不得降级到旧执行器', async () => {
+test('序列回放要求隔离入口与同一检查点，漏配时直接拒绝', async () => {
   const s = await setup()
-  for (const options of [{ entry: 'runAgent' }, { checkpoint: undefined }, { sequenceTrial: undefined }]) {
+  for (const options of [{ checkpoint: undefined }, { sequenceTrial: undefined }]) {
     await assert.rejects(s.start([submit()], options), /统一入口/)
   }
   assert.deepEqual(s.f.log, [])
@@ -125,11 +125,10 @@ test('中止模型保留已读回前缀，显式取消撤销后续写入许可',
   assert.deepEqual(cancelled.accepted, keys.slice(0, 2))
 })
 
-test('旧检查点仅有题目和步骤编号时不能继续输入', async () => {
+test('检查点仅有待补充的题目时不能恢复写入', async () => {
   const s = await setup()
   const checkpoint = createCheckpoint()
-  checkpoint.begin(s.trial.task.permit.intent)
-  checkpoint.setPlan(['push', 'DUP', '+'], 2)
+  checkpoint.setSequenceQuestion({ original: s.trial.task.permit.intent, question: '还要继续吗？' })
   await s.noResume({ checkpoint })
   assert.deepEqual(s.accepted, [])
 })
@@ -344,4 +343,25 @@ test('改小原始按键上限再恢复不能扩大累计额度', async () => {
   const upgraded = structuredClone(s.trial)
   upgraded.task.permit.maxKeys = 4
   await s.noResume({ sequenceTrial: upgraded })
+})
+
+
+test('禁设备回放只保留模型提案，零连接与零按键', async () => {
+  const s = await setup()
+  const result = await s.start([submit()], { deviceAccess: 'disabled' })
+  assert.equal(result.deviceBlocked, true)
+  assert.equal(result.verified, false)
+  assert.equal(s.latest().requests, 1)
+  assert.equal(s.latest().mcpCalls, 0)
+  assert.equal(s.latest().keys, 0)
+  assert.deepEqual(s.accepted, [])
+})
+
+test('错报结果、层序或打印份数不能冒充核验成功，也不能借纠正声明重复计算', async () => {
+  for (const claim of [{ values: ['7'], prints: 0 }, { values: ['7', '4'], prints: 0 }, { values: ['4'], prints: 1 }]) {
+    const s = await setup()
+    const outcome = await s.start([submit(), tool('finish_task', claim)])
+    assert.equal(outcome.verified, false)
+    assert.deepEqual(s.accepted, keys)
+  }
 })

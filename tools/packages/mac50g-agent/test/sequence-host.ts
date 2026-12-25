@@ -49,7 +49,7 @@ export async function fixture() {
     },
     async close() { throw Error('执行器不应关闭共用连接'); },
   };
-  const context = { sequence, mcp, keys, vision: true, settleMs: 0, signal: controller.signal as AbortSignal, readTimeoutMs: 800 };
+  const context = { sequence, mcp, keys, signal: controller.signal as AbortSignal, readTimeoutMs: 800 };
   const registered = createToolExecutor(capabilities, context);
   const press = () => log.filter(c => c.name === 'press_keys').map(c => c.args.keys);
   const run = async (steps: unknown[] = operations, options = {}) => {

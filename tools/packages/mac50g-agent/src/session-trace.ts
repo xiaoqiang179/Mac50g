@@ -7,7 +7,7 @@ import { boundTranscript, type HistoryDecision } from './history.js';
 function agentBuild() {
   try {
     const hash = createHash('sha256');
-    for (const dir of ['./', 'sequence/', 'providers/', 'planning/', 'tutor/']) {
+    for (const dir of ['./', 'sequence/', 'providers/']) {
       const folder = new URL(dir, import.meta.url);
       const files = readdirSync(folder, { withFileTypes: true })
         .filter(f => f.isFile() && f.name.endsWith('.js')).map(f => f.name).sort();

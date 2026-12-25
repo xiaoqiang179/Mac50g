@@ -71,7 +71,7 @@ test('只读工具逐层列出现场和完整六槽，切换语言后仍不显�
   language.value = 'en'
   assert.equal(entry.tool.title, 'Read stack and display')
   assert.match(entry.tool.detail, /Display: RAD/)
-  assert.match(toolDetail(read.name, {}, { display, stack: { depth: 0, levels: [] } }), /^Empty stack/)
+  assert.match(toolDetail(read.name, { display, stack: { depth: 0, levels: [] } }), /^Empty stack/)
 })
 
 test('关机的只读回执不冒充空栈，也不误报工具异常', () => {
@@ -145,7 +145,7 @@ test('未知打印即使有纸带与完整读回也不可标记完成，预检�
 })
 
 test('展示只取约定字段，零深、未知层、未取到层各自分开', () => {
-  const detail = toolDetail(name, { token: 'secret' }, {
+  const detail = toolDetail(name, {
     ...completed, raw: 'secret', lcd: { data: 'secret' }, printer: { ...printer, rawBase64: 'secret' },
     steps: [
       { step: 1, op: { keys: ['enter'] }, stack: { depth: 1, levels: [{ type: 'unknown', level: 1, value: null }] } },
@@ -169,7 +169,7 @@ test('同编号的两轮调用分别保留，忽略重放和名称错配；流�
   applyActivityEvent(entries, { ...call, type: 'tool_result', result: partial })
   applyActivityEvent(entries, { ...call, type: 'tool_result', result: completed })
   applyActivityEvent(entries, start)
-  applyActivityEvent(entries, { ...call, name: 'read_stack', type: 'tool_result', result: completed })
+  applyActivityEvent(entries, { ...call, name: 'read_calculator', type: 'tool_result', result: completed })
   finishActivity(entries)
   assert.deepEqual(entries.map(e => e.type === 'tool' && e.tool.status), ['partial', 'running'])
   finishRun(entries)
@@ -212,7 +212,7 @@ test('网页 SSE 收到执行结果后仍能显示任务等待确认，用户答
 const localAnswer = { answer: '请确认打印对象和输出方式。', keys: [], verified: false, readBack: false,
   mismatch: false, toolCallCount: 0 }
 
-test('只查手册后追问，保留原题和问句供下一轮补充，旧版无状态答复不生成读回失败卡', async context => {
+test('只查手册后追问，保留原题和问句供下一轮补充，无状态答复不生成读回失败卡', async context => {
   const original = '生成一个随机 10*10矩阵并计算器行列式，然后打印出来'
   const reply = '打印原矩阵，结果到打印机'
   const lookup = { id: 'manual', name: 'search_hp50g_manual', args: { query: original } }

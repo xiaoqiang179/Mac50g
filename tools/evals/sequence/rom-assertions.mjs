@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { matrixRows } from '../../packages/mac50g-agent/dist/src/planning/matrix-literal.js'
+import { matrixRows } from '../../packages/mac50g-agent/dist/src/matrix.js'
 import { expectedStack } from './cases.mjs'
 
 export const matrix = text => matrixRows(text).map(row => row.map(Number))

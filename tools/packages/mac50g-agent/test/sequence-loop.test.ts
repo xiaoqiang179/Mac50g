@@ -83,7 +83,7 @@ test('两次模型响应走完检索、提案、执行和复核，不发布流�
   assert.ok(reply.role === 'tool_result' && Array.isArray(reply.content));
   assert.deepEqual(reply.content.map(x => x.type), ['text', 'image']);
   assert.ok(!s.requests[1].tools.some(t => t.name === 'execute_sequence'));
-  assert.equal(s.events.some(e => e.type === 'answer_delta'), false);
+  assert.ok(s.events.every(e => !('text' in e)), '未核实的文本不能提前流到界面');
   assert.doesNotMatch(JSON.stringify(s.events), /已经打印了 999|pngBase64|rawBase64|local-only/);
   assert.deepEqual(s.checkpoint.snapshot().keys, result.keys);
   assert.equal(s.checkpoint.snapshot().completed, 3);

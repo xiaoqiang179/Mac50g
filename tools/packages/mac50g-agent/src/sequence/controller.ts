@@ -2,7 +2,6 @@ import { isDeepStrictEqual } from 'node:util';
 import { abortable, throwIfAborted } from '../abort.js';
 import type { AssistantParams } from '../assistant.js';
 import { CalculatorSession } from '../calculator-session.js';
-import { sequenceExecutor } from '../execution.js';
 import { lockTtlMs } from '../limits.js';
 import { checkProvider, ModelError } from '../providers/models.js';
 import type { MCPToolHandle } from '../mcp-client.js';
@@ -11,7 +10,7 @@ import { sequenceGoals } from '../task-verification.js';
 import { restoreSequence, type SequenceTurn } from '../resume.js';
 import { sameSequenceScene } from './reconcile.js';
 import { noWake, readOnly } from '../operation-scope.js';
-import { supportsSequence } from '../tool-executor.js';
+import { createToolExecutor, supportsSequence } from '../tool-executor.js';
 import { sequenceStart } from '../events.js';
 import { sceneFrom } from './execute.js';
 import { draftSequence } from './review.js';
@@ -261,8 +260,10 @@ export function createTrialController(params: TrialParams, keys: string[]) {
       if (!sequence || !device || !task || evidence()) {
         return rejected(total, null, 'no_authority', '没有有效的本轮写入许可或目标已完成。');
       }
-      const executor = sequenceExecutor({ ...params, mcp: track(device, task.permit.intent) }, host, keys,
-        observeExecution(sequence, trace));
+      const executor = createToolExecutor(host, {
+        sequence: observeExecution(sequence, trace), mcp: track(device, task.permit.intent),
+        keys, signal, timeoutMs: options?.timeoutMs,
+      });
       if (!executor.tools.length) return rejected(total, null, 'missing_tools', '宿主缺少序列执行能力。');
       return executor.execute({ ...call, arguments: input });
     };

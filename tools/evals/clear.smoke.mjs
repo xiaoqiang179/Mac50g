@@ -53,6 +53,7 @@ test('隔离 ROM 清栈须独立批准。拒绝、过期或栈变化后均不发
     }
     const run = confirmClear => runAssistant({
       intent: '清空栈', confirmClear, openCalculator: async () => client,
+      sequenceReview: { async confirm() { assert.fail('清栈独立确认') } },
       provider: { name: 'unused', async complete() { assert.fail('清栈不调用模型') } },
     })
     assert.deepEqual(await read(), ['42', '73'])

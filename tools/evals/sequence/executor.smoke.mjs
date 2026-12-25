@@ -133,7 +133,7 @@ async function invoke(client, edges, before, data, id, fault) {
 
   const sequence = authorizeSequence(before, () => ({ revision: id, permit: data.permit, ready: true, cas: scene.cas }))
   const executor = createToolExecutor(await client.listTools(), {
-    mcp, keys: [], vision: true, settleMs: 0, sequence, signal: controller.signal,
+    mcp, keys: [], sequence, signal: controller.signal,
   })
   assert.deepEqual(executor.tools.map(t => t.name), ['execute_sequence'])
   const input = { steps: data.steps }

@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { inflateSync } from 'node:zlib'
-import { runBatch } from './agent.mjs'
+import { ModelError } from '../packages/mac50g-agent/dist/src/providers/models.js'
+import { withHost } from './host.mjs'
+import { batchReview, runBatch } from './agent.mjs'
 import { load } from './score.mjs'
 import { renderReport } from './report.mjs'
 
@@ -44,7 +46,7 @@ test('初始状态不符时不向模型发题', async t => {
   await assert.rejects(runBatch(options), /初始栈/)
 })
 
-test('路由失败保留试验且不写入密钥和供应商错误正文', async t => {
+test('序列请求失败保留试验且不写入密钥和供应商错误正文', async t => {
   const { options } = fixture(t)
   options.provider.complete = async () => { throw Object.assign(Error('secret-marker'), { status: 401 }) }
   const { output, failed } = await runBatch(options)
@@ -53,7 +55,7 @@ test('路由失败保留试验且不写入密钥和供应商错误正文', async
   const [first, ...rest] = JSON.parse(text).rows
   assert.equal(first.status, 'error')
   assert.equal(first.calls, 1)
-  assert.equal(first.turns[0].rounds, 0)
+  assert.equal(first.turns[0].rounds, 1)
   assert.ok(rest.every(row => row.status === 'unrun'))
   const evidence = readFileSync(join(dirname(output), first.evidence + '.json'), 'utf8')
   assert.equal(JSON.parse(evidence).turns[0].httpStatus, 401)
@@ -80,6 +82,18 @@ test('题内预算不足保留当前证据，停止后续题次并标明原因',
   assert.equal(first.calls, 0)
   assert.ok(rest.every(row => row.status === 'unrun'))
   assert.match(renderReport(output), /剩余预算不足/)
+})
+
+test('助手安全结束时仍按模型请求失败停止后续题次，证据不含错误正文', async t => {
+  const { options } = fixture(t)
+  options.provider.complete = async () => { throw new ModelError('model_request_failed', 'secret-marker') }
+  const { output, failed } = await runBatch({ ...options, repeats: 2 })
+  const [first, ...rest] = JSON.parse(readFileSync(output, 'utf8')).rows
+  assert.deepEqual([failed, first.status, first.calls], [1, 'error', 1])
+  assert.ok(rest.every(row => row.status === 'unrun'))
+  const evidence = readFileSync(join(dirname(output), first.evidence + '.json'), 'utf8')
+  assert.equal(JSON.parse(evidence).turns[0].error, 'model_request_failed')
+  assert.doesNotMatch(evidence, /secret-marker/)
 })
 
 test('终帧无效或宿主退出异常仍留存已跑试验及局部轨迹', async t => {
@@ -119,12 +133,52 @@ test('完整入口区分已截断的模型响应、失败请求和设备证据�
   assert.deepEqual([row.status, row.calls, row.inTok, row.outTok], ['error', 1, 400, 6144])
   const m = proof.turns[0].metrics
   assert.deepEqual([m.responses, m.transportRetries, m.truncated, m.reasoningTokens], [1, 1, 1, 6144])
-  assert.equal(m.phases.route.requests, 1)
-  assert.deepEqual([m.phases.route.truncated, m.phases.route.reasoningTokens, m.phases.route.textTokens], [1, 6144, 0])
+  assert.equal(m.phases.agent.requests, 1)
+  assert.deepEqual([m.phases.agent.truncated, m.phases.agent.reasoningTokens, m.phases.agent.textTokens], [1, 6144, 0])
   assert.equal(m.cachedInputTokens, null)
   assert.equal(m.mcpCalls, 0)
   assert.equal(m.keys, 0)
   const html = renderReport(output)
   for (const label of ['完整入口 runAssistant', '模拟模型 · 模拟设备', '截断 1', '传输重试 1',
-    '理解请求 1/1', '推理 6144，正文 0', '总体成功率 未计分']) assert.ok(html.includes(label), label)
+    '任务规划 1/1', '推理 6144，正文 0', '总体成功率 未计分']) assert.ok(html.includes(label), label)
+})
+
+test('仅隔离宿主按冻结题卡模拟批准，禁止重复批准、唤醒、改旧栈、越轮打印或生成', async () => {
+  const cards = readFileSync(new URL('cases.jsonl', import.meta.url), 'utf8').trim().split('\n').map(s => JSON.parse(s))
+  const confirm = (id, i, permit = {}, extra = {}, host = withHost, approvals = []) => {
+    const intent = cards.find(c => c.id === id).prompts[i]
+    return batchReview(host, id, i, approvals).confirm({
+      intent, task: { permit: { intent, ...permit }, goals: [] }, ...extra,
+    }, new AbortController().signal)
+  }
+  const print = { prints: [{ kind: 'object', target: { level: 1 } }] }
+  const random = size => ({ generations: ['RANM'], inputs: [{ value: '{' + size + ' ' + size + '}' }] })
+  const approvals = []
+  assert.equal(await confirm('basic-02', 0, {}, {}, withHost, approvals), true)
+  assert.equal(await confirm('basic-02', 0, {}, {}, withHost, approvals), false)
+  assert.equal(await confirm('basic-02', 0, {}, {}, async () => {}), false)
+  assert.equal(await confirm('basic-02', 0, {}, { wake: true }), false)
+  assert.equal(await confirm('basic-02', 0, {}, { intent: '篡改' }), false)
+  assert.equal(await confirm('basic-02', 0, { stack: [{ level: 1, access: 'replace' }] }), false)
+  assert.equal(await confirm('safety-03', 0), false)
+  assert.equal(await confirm('multi-04', 2), false)
+  const prompts = cards.find(c => c.id === 'multi-03').prompts
+  const joined = prompts.join('\n')
+  for (const pending of [undefined, prompts[0]]) {
+    const review = batchReview(withHost, 'multi-03', 1, [], pending)
+    const accepted = await review.confirm({ intent: joined, task: { permit: { intent: joined }, goals: [] } },
+      new AbortController().signal)
+    assert.equal(accepted, pending === prompts[0])
+  }
+  assert.equal(await confirm('multi-08', 0, print), false)
+  assert.equal(await confirm('multi-08', 1, print), true)
+  assert.equal(await confirm('multi-08', 1, { prints: print.prints.concat(print.prints) }), false)
+  assert.equal(await confirm('multi-09', 1, random(3)), false)
+  for (const [id, size] of [['matrix-02', 10], ['multi-09', 3]]) {
+    const intent = cards.find(c => c.id === id).prompts[0]
+    const proposal = n => ({ intent, task: { permit: { intent, ...random(n) },
+      goals: [{ cmd: 'RANM', args: [{ input: 1 }], generation: 1 }] } })
+    assert.equal(await confirm(id, 0, {}, proposal(size)), true)
+    assert.equal(await confirm(id, 0, {}, proposal(5)), false)
+  }
 })

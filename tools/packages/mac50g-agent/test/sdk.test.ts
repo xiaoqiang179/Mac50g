@@ -227,7 +227,7 @@ test("截断、工具解析失败与传输中断按终帧计数，空正文也�
     function: { name: screen.name, arguments: "{" } }] }), sse([
     { choices: [{ index: 0, delta: { content: "半条" } }] }, { error: { message: "中断" } },
   ]));
-  const run = () => requestModel({ log, provider }, { phase: "plan" }, prompt);
+  const run = () => requestModel({ log, provider }, { phase: "agent", iteration: 1 }, prompt);
   await assert.rejects(run(), /截断/);
   await assert.rejects(run(), /无效的工具调用/);
   await assert.rejects(run(), /中断/);
@@ -298,10 +298,9 @@ test("模型只按对应接口的已知能力准入，拒绝未经核实的名�
   }
 });
 
-test("全部调用阶段都开启思考，旧参数不能改变出站协议或补救预算", async () => {
+test("首次请求和补救都开启思考，旧参数不能改变出站协议或补救预算", async () => {
   const steps = [
-    { phase: "route", original: "读屏" }, { phase: "resolve" }, { phase: "plan" }, { phase: "manual" },
-    { phase: "agent", iteration: 0 }, { phase: "agent", iteration: 1, recovery: true },
+    { phase: "agent", iteration: 1 }, { phase: "agent", iteration: 2, recovery: true },
   ] as const;
   const { provider, body } = fixture("deepseek", ...steps.map(() => chat("stop", { content: "42" })));
   const legacy = { ...prompt, thinking: false };

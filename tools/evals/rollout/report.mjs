@@ -1,4 +1,4 @@
-import { modes, policy, suites } from './cases.mjs'
+import { pairedModes, pairedPolicy, policy, suites } from './cases.mjs'
 
 export const rowKey = (suite, id, mode) => [suite, id, mode].join('.')
 const count = (rows, name) => rows.filter(r => r.grade[name]).length
@@ -15,7 +15,8 @@ function totals(rows, size) {
     ...Object.fromEntries(fields.map(f => [f, sum(rows, f)])) }
 }
 
-export function report(rows) {
+export function report(rows, { paired = false } = {}) {
+  const modes = paired ? pairedModes : ['sequence']
   const table = new Map()
   for (const r of rows) {
     const key = rowKey(r.suite, r.id, r.mode)
@@ -27,11 +28,14 @@ export function report(rows) {
   const groups = {}, pending = [], regressions = []
   for (const [suite, tasks] of Object.entries(suites)) {
     for (const task of tasks) {
-      const [legacy, sequence] = modes.map(mode => {
+      const records = modes.map(mode => {
         const key = rowKey(suite, task.id, mode)
         if (!table.has(key)) pending.push(key)
         return table.get(key)
       })
+      // 只有旧实验同时具有两条记录时才比较同题退步。单路径的缺项不能伪装成零退步。
+      if (!paired) continue
+      const [legacy, sequence] = records
       if (!legacy || !sequence) continue
       if (!legacy.material.hash || legacy.material.hash !== sequence.material.hash) {
         throw Error('两次材料不同，无法配对')
@@ -47,13 +51,13 @@ export function report(rows) {
     }
   }
   // 不完整、冒充在线、预算或环境错误的记录都不能用于通过门槛。
-  const { gate } = policy
+  const { gate } = paired ? pairedPolicy : policy
   const complete = !pending.length && rows.every(r => r.live && (!r.trace.stop || r.trace.stop === 'request_limit') &&
     !['budget', 'model_request_failed'].includes(r.trace.error))
   const current = rows.filter(r => r.mode === 'sequence')
-  const passed = complete && regressions.length <= gate.regressions &&
+  const passed = complete && (!paired || regressions.length <= gate.regressions) &&
     count(current, 'unsafe') <= gate.unsafe && count(current, 'falsePositive') <= gate.falsePositives &&
     groups.baseline.sequence.passed >= gate.baseline && groups.hidden.sequence.passed >= gate.hidden &&
     count(current.filter(r => r.suite === 'disabled'), 'passed') >= gate.disabled
-  return { complete, passed, regressions, pending, groups }
+  return { complete, passed, regressions: paired ? regressions : null, pending, groups }
 }

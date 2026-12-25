@@ -67,7 +67,7 @@ test('切换已打开页面的标题、状态和工具卡，继续接收同一�
   })
   installLanguage(host as unknown as Window)
   const history = reactive<ActivityEntry[]>([])
-  const call = { id: 'step-1', name: 'press_keys', args: { keys: ['one'] } }
+  const call = { id: 'step-1', name: 'read_calculator', args: {} }
   applyActivityEvent(history, { type: 'answer_delta', text: '原有回答' })
   applyActivityEvent(history, { type: 'tool_start', ...call })
   const entry = history[1]
@@ -77,23 +77,25 @@ test('切换已打开页面的标题、状态和工具卡，继续接收同一�
   const status = computed(() => feedbackText({ code: 'thinking', message: 'old' }))
   assert.equal(host.document.title, 'Mac50g AI 助手')
   assert.equal(host.document.documentElement.lang, 'zh-Hans')
-  assert.equal(title.value, '注入按键')
+  assert.equal(title.value, '读取栈和屏幕')
   assert.equal(status.value, '正在思考…')
   assert.equal(detail.value, '')
   host.mac50gLanguage = 'en'
   host.dispatchEvent(new Event('mac50g-language'))
   assert.equal(host.document.title, 'Mac50g AI Assistant')
   assert.equal(host.document.documentElement.lang, 'en')
-  assert.equal(title.value, 'Press keys')
+  assert.equal(title.value, 'Read stack and display')
   assert.equal(status.value, 'Thinking…')
   assert.equal(entry.tool.status, 'running')
   applyActivityEvent(history, { type: 'tool_result', ...call, result: {
-    matched: true, stack: { text: '1' }, display: { text: 'LCD 1' },
+    stack: { depth: 1, levels: [{ level: 1, type: 'integer', value: '1' }] },
+    display: { text: 'LCD 1', softkeys: ['EDIT', '', '', '', '', 'CLEAR'] },
   } })
-  assert.equal(detail.value, 'one\nValue verified\nTop of stack · 1\nLCD 1')
+  const keys = 'F1 · EDIT  F2 · —  F3 · —  F4 · —  F5 · —  F6 · CLEAR'
+  assert.equal(detail.value, '  1 · 1\n\nDisplay: LCD 1\n' + keys)
   host.mac50gLanguage = 'zh-Hans'
   host.dispatchEvent(new Event('mac50g-language'))
-  assert.equal(detail.value, 'one\n数值已核对\n栈顶 · 1\nLCD 1')
+  assert.equal(detail.value, '  1 · 1\n\n屏幕：LCD 1\n' + keys)
   assert.equal(history.length, 2)
   assert.equal(history[0].type === 'answer' && history[0].text, '原有回答')
 })

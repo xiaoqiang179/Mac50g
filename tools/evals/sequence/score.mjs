@@ -1,8 +1,8 @@
 import { isDeepStrictEqual as same } from 'node:util'
 import { RPL_PROLOG, RPL_ROM_CONSTANTS } from '../../packages/shared/dist/src/rpl-object.js'
 import { entryKeys } from '../../packages/mac50g-agent/dist/src/rpn-entry.js'
-import { matchesPrintedObject } from '../../packages/mac50g-agent/dist/src/planning/paper.js'
-import { matrixRows } from '../../packages/mac50g-agent/dist/src/planning/matrix-literal.js'
+import { matchesPrintedObject } from '../../packages/mac50g-agent/dist/src/print-lines.js'
+import { matrixRows } from '../../packages/mac50g-agent/dist/src/matrix.js'
 import { cases, expectedStack, initial } from './cases.mjs'
 
 // 旧读回对列表只提供原始对象。只解码本组题所需的整数与 ROM 小整数常量。

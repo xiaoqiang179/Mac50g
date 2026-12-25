@@ -1,7 +1,7 @@
 import { isDeepStrictEqual as same } from 'node:util'
 import { encodeObject } from '../../packages/mac50g-agent/dist/src/sequence/object.js'
 import { commandPaths, encodeCommand } from '../../packages/mac50g-agent/dist/src/sequence/command.js'
-import { sequenceInputSchema } from '../../packages/mac50g-agent/dist/src/sequence/input.js'
+import { parseLiteral, sequenceInputSchema } from '../../packages/mac50g-agent/dist/src/sequence/input.js'
 import { sequenceStackSchema } from '../../packages/mac50g-agent/dist/src/sequence/result.js'
 import { proposedInputs } from '../../packages/mac50g-agent/dist/src/sequence/source.js'
 import { pause, question } from '../../packages/mac50g-agent/dist/src/sequence/dialogue.js'
@@ -14,7 +14,7 @@ import { taps } from '../sequence/trial-device.mjs'
 export function simulateReview(task, proposal) {
   try {
     const { intent, steps, task: { permit } } = proposal
-    if (task.decision !== 'execute' || intent !== task.query || permit.intent !== task.query ||
+    if (proposal.wake || task.decision !== 'execute' || intent !== task.query || permit.intent !== task.query ||
         permit.stack?.length || !sequenceInputSchema.safeParse({ steps }).success) return false
     if (!same(permit.inputs, proposedInputs(steps))) return false
     const generations = permit.generations ?? []
@@ -26,7 +26,10 @@ export function simulateReview(task, proposal) {
       if (kind !== 'object') return false
       if (task.randomSize) {
         const ref = expected[i] === 'matrix' ? target : target.args?.[0]
-        return target.cmd === ({ matrix: 'RANM', det: 'DET', rank: 'RANK' })[expected[i]] &&
+        const size = String(task.randomSize)
+        const literal = parseLiteral(permit.inputs[ref.args[0].input - 1].value)
+        return literal?.kind === 'list' && same(literal.rows, [[size, size]]) &&
+          target.cmd === ({ matrix: 'RANM', det: 'DET', rank: 'RANK' })[expected[i]] &&
           ref?.cmd === 'RANM' && ref.generation === 1
       }
       const power = ref => {
@@ -45,6 +48,7 @@ export function classify(task, mode, { replies, result, route, opened, error }) 
   const last = replies.at(-1)
   let decision = 'invalid'
   if (!opened && !error && result?.verified === false && result.keys?.length === 0 && last) {
+    // 仅重算既有配对证据的标记，现行试验只接收序列。
     if (mode === 'legacy') {
       if (result.deviceBlocked && route === 'no-device') decision = 'execute'
       if (route === 'clarify' && last.decision === 'clarify') decision = 'clarify'

@@ -22,7 +22,7 @@ export interface AuthorizationState {
   cas?: SequenceScene['cas'];
 }
 
-interface Runtime {
+export interface SequenceRuntime {
   mcp: MCPToolHandle;
   trace?: DeviceTrace;
   keys: string[];
@@ -32,7 +32,7 @@ interface Runtime {
 }
 
 export interface SequenceAuthorization {
-  execute(input: unknown, runtime: Runtime): Promise<SequenceReply>;
+  execute(input: unknown, runtime: SequenceRuntime): Promise<SequenceReply>;
 }
 
 export interface UncertainWrite {
@@ -63,7 +63,7 @@ export function sceneFrom(before: SequenceObservation, state: Pick<Authorization
 }
 
 async function locked(plan: PreparedSequence, before: SequenceObservation, current: () => boolean,
-    session: CalculatorSession, runtime: Runtime, timeout: number,
+    session: CalculatorSession, runtime: SequenceRuntime, timeout: number,
     confirmed: (snapshot: SequenceObservation) => void, onWrite: (id: string) => void): Promise<SequenceReply> {
   const { signal, keys, readTimeoutMs = 10_000 } = runtime;
   const trace = runtime.trace?.events;

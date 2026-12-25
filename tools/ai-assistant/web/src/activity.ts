@@ -41,7 +41,7 @@ export function completeMessage(message: ChatMessage, result: Extract<StreamEven
     applyActivityEvent(message.activity, { type: 'answer_delta', text: result.answer })
   message.text = message.text || result.answer
 
-  // 旧版追问、复盘等本地答复没有设备核验环节。保留问题供下一轮使用，不能凭空补一张读回失败卡。
+  // 追问、复盘等本地答复没有设备核验环节。保留问题供下一轮使用，不能凭空补一张读回失败卡。
   const { status, displayText, stack, verified, readBack, mismatch } = result
   if (!status && !verified && !mismatch && !readBack && displayText === undefined && !stack
     && result.keys.length === 0 && result.toolCallCount === 0) return
@@ -49,13 +49,7 @@ export function completeMessage(message: ChatMessage, result: Extract<StreamEven
 }
 
 export function applyActivityEvent(entries: ActivityEntry[], event: StreamEvent): void {
-  if (event.type === 'answer_reset') {
-    // 撤回旧声明及其流式文本，保留可展开的工具证据。
-    for (let i = entries.length - 1; i >= 0; i--) {
-      if (entries[i].type === 'answer') entries.splice(i, 1)
-    }
-  }
-  else if (event.type === 'reasoning_delta') {
+  if (event.type === 'reasoning_delta') {
     if (!event.text) return
     const last = entries.at(-1)
     if (last?.type === 'reasoning' && last.streaming) {
@@ -74,7 +68,7 @@ export function applyActivityEvent(entries: ActivityEntry[], event: StreamEvent)
   }
   else if (event.type === 'tool_start') {
     finishActivity(entries)
-    entries.push({ id: `tool-${entries.length}`, type: 'tool', tool: buildToolRecord(event.id, event.name, event.args, 'running') })
+    entries.push({ id: `tool-${entries.length}`, type: 'tool', tool: buildToolRecord(event.id, event.name, 'running') })
   }
   else if (event.type === 'tool_result') {
     // 部分供应商会在下一轮重新使用调用编号。已封存的结果不能被后续同号调用覆盖。
@@ -96,23 +90,16 @@ function historyStatus(message: ChatMessage): HistorySelection['status'] {
 }
 
 // 只把已完成的答复带入后续对话。工具循环内的原始思考和签名由服务端按协议回放。
-export function modelHistory(messages: ChatMessage[], source?: string): RunPayload['history'] {
-  return messages.filter(m => historyStatus(m) === 'kept').map(message => {
-    // 切换模型或自定义端点时，不能把旧模型的推理发给新服务。
-    const reasoningContent = message.role === 'assistant' && source && source === message.reasoningSource
-      ? message.activity.flatMap(entry => entry.type === 'reasoning' ? [entry.text] : []).join('\n').trim()
-      : ''
-    return {
-      role: message.role,
-      content: message.text.trim(),
-      ...(reasoningContent ? { reasoningContent } : {}),
-    }
-  })
+export function modelHistory(messages: ChatMessage[]): RunPayload['history'] {
+  return messages.filter(m => historyStatus(m) === 'kept').map(message => ({
+    role: message.role,
+    content: message.text.trim(),
+  }))
 }
 
-export function requestHistory(messages: ChatMessage[], source: string | undefined, debugLink: boolean):
+export function requestHistory(messages: ChatMessage[], debugLink: boolean):
   Pick<RunPayload, 'history' | 'debugLink' | 'historySelection'> {
-  const history = modelHistory(messages, source)
+  const history = modelHistory(messages)
   if (!debugLink) return { history }
 
   // 只报告最近 64 条的原位置、长度和筛选原因，不补传被排除的正文、思考或工具数据。

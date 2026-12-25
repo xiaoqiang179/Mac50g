@@ -49,7 +49,7 @@ async function exercise(directory?: string) {
   const log = directory ? await openConversationLog({ intent, provider: provider.name, model: provider.model }, directory)
     : undefined;
   const result = await runAssistant({
-    intent, provider, log, checkpoint: createCheckpoint(), options: { settleMs: 0 },
+    intent, provider, log, checkpoint: createCheckpoint(),
     sequenceReview: { confirm: async () => assert.fail('未通过预检不能弹出确认') },
     openCalculator: async () => host.context.mcp,
     lookupHandbook: async () => assembleHandbook({

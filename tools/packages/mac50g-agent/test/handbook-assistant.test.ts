@@ -3,7 +3,8 @@ import test from 'node:test';
 import { runAssistant, type AssistantParams } from '../src/assistant.js';
 import { assembleHandbook, embeddingModel, emptyHandbook, handbookFormat } from '../src/handbook-content.js';
 import type { LLMProvider } from '../src/providers/provider.js';
-import { interpretation } from './interpret-fixture.js';
+import { fixture } from './sequence-host.js';
+import { idle } from './sequence-sample.js';
 
 const intent = '读一下当前栈顶';
 const unused = async (): Promise<never> => assert.fail('不应有额外的检索、模型请求或设备连接');
@@ -17,8 +18,8 @@ const context = assembleHandbook({
 }, () => Buffer.from('png'));
 
 const options: AssistantParams = {
-  intent, provider, lookupManual: unused, lookupHandbook: async () => context,
-  openCalculator: unused, options: { autoPrepare: false, settleMs: 0, vision: false },
+  intent, provider, sequenceReview: { confirm: unused }, lookupHandbook: async () => context,
+  openCalculator: unused, options: { vision: false },
 };
 
 type Request = Parameters<LLMProvider['complete']>[0];
@@ -34,12 +35,15 @@ function checkRequest({ messages, system }: Request) {
   assert.equal(JSON.stringify(messages).split('Sample only').length, 2);
 }
 
-test('首轮理解、执行和读回共用一次检索，图文仅随本轮请求发送，事件和日志只保留摘要', async t => {
+test('序列读屏和结果核对共用一次检索，图文仅随本轮请求发送，事件和日志只保留摘要', async t => {
   const logs: unknown[] = [];
   const lookup = t.mock.fn(async (query: string) => {
     assert.equal(query, intent);
     return context;
   });
+  const f = await fixture();
+  f.transport.handle = async (name, args, signal) => name === 'get_status'
+    ? { ...idle(1), inputLocked: false } : f.serve(name, args, signal);
   let calls = 0;
   const history = [{ role: 'user' as const, content: '上一题' }, { role: 'assistant' as const, content: '答复' }];
   const result = await runAssistant({
@@ -49,51 +53,36 @@ test('首轮理解、执行和读回共用一次检索，图文仅随本轮请�
     provider: { ...provider, async complete(request) {
       checkRequest(request);
       calls++;
-      if (calls === 1) return interpretation(intent);
-      assert.equal(request.messages[0].content, '上一题');
-      if (calls === 2) return { kind: 'tool_calls', calls: [{ name: 'read_stack', arguments: { level: 1 }, id: 'top' }] };
-      return { kind: 'final', text: '栈顶为 2' };
+      assert.match(JSON.stringify(request.messages[0]), /上一题/);
+      if (calls === 1) return { kind: 'tool_calls', calls: [{ name: 'read_calculator', arguments: {}, id: 'read' }] };
+      return { kind: 'tool_calls', calls: [{ name: 'finish_task', arguments: { values: ['7'], prints: 0 }, id: 'done' }] };
     } },
-    openCalculator: async () => ({
-      close: async () => {}, listTools: async () => [{ name: 'read_stack' }, { name: 'read_display_text' }],
-      async callTool(name) {
-        if (name === 'lock_input') return { token: 'lock' };
-        if (name === 'unlock_input' || name === 'get_capabilities') return {};
-        if (name === 'get_status') return { stackDepth: 1, cpuIdle: true, keyboardPending: false };
-        if (name === 'read_display_text') return { available: true, text: '1: 2' };
-        assert.equal(name, 'read_stack');
-        return { available: true, depth: 1, objectType: 'real', text: '2' };
-      },
-    }),
+    openCalculator: async () => f.context.mcp,
   });
-  assert.equal(calls, 3);
+  assert.equal(calls, 2);
+  assert.equal(result.status, 'readback');
+  assert.equal(result.answer, '7');
   assert.equal(lookup.mock.callCount(), 1);
   assert.equal(result.toolCallCount, 2);
   assert.deepEqual(result.keys, []);
+  assert.ok(f.log.every(c => c.name === 'get_status' || c.name === 'read_stack_snapshot'));
   assert.match(JSON.stringify(logs), /figure1/);
   assert.doesNotMatch(JSON.stringify(logs), /Sample only|cG5n|private\/guide/);
 });
 
-test('缺原文库时保留旧检索入口，原文库零命中时不混用其他版本', async t => {
+test('缺原文库或零命中时按原请求进入序列，不向模型开放检索或设备工具', async () => {
   for (const missing of [true, false]) {
-    const lookup = t.mock.fn(async () => ({ mode: 'keyword' as const, results: [] }));
     const empty = emptyHandbook([missing ? 'db_missing' : 'no_hits']);
     if (!missing) empty.summary.mode = 'text';
-    let calls = 0;
-    await runAssistant({
-      ...options, lookupHandbook: async () => empty, lookupManual: lookup,
-      provider: { ...provider, async complete({ messages }) {
-        assert.equal(typeof messages.at(-1)?.content, 'string');
-        if (!calls++) return interpretation(intent);
-        return { kind: 'final', text: '无法确认' };
+    const result = await runAssistant({
+      ...options, lookupHandbook: async () => empty,
+      provider: { ...provider, async complete({ messages, tools }) {
+        assert.deepEqual(messages, [{ role: 'user', content: intent }]);
+        assert.ok(!tools.some(t => t.name === 'search_hp50g_manual' || t.name === 'press_keys'));
+        return { kind: 'tool_calls', calls: [{ name: 'ask_user', id: 'ask', arguments: { question: '读哪一层？' } }] };
       } },
-      openCalculator: async () => ({
-        close: async () => {}, listTools: async () => [],
-        callTool: async name => name === 'lock_input' ? { token: 'lock' } : {},
-      }),
     });
-    assert.equal(lookup.mock.callCount(), Number(missing));
-    assert.equal(calls, 2);
+    assert.equal(result.status, 'awaiting_confirmation');
   }
 });
 
@@ -120,34 +109,8 @@ test('附图与 LCD 偏好分开校验，纯文本模型在计费和连接前失
   assert.ok(!logs.includes('model_request'));
 });
 
-test('显式本地命令和关闭检索的实验不读取原文', async () => {
-  await runAssistant({ ...options, intent: '/manual TEST', lookupHandbook: unused });
-  for (const variant of ['react', 'no-rag'] as const) {
-    await runAssistant({ ...options, options: { variant }, lookupHandbook: unused,
-      provider: { ...provider, complete: async () => interpretation(intent, 'manual') } });
+test('本地取消、复盘和缺少检查点的续做不读取原文', async () => {
+  for (const intent of ['/cancel', '/recap', '/resume']) {
+    await runAssistant({ ...options, intent, lookupHandbook: unused });
   }
-});
-
-test('旧规划器可查阅本轮资料，但不能把手册示例的数值填入原题', async () => {
-  const source = '求 X^2 的有向面积，下限 0，上限 2';
-  const tools: string[] = [];
-  const result = await runAssistant({
-    ...options, intent: source,
-    provider: { ...provider, async complete({ messages, tools: available }) {
-      const name = available[0].name;
-      tools.push(name);
-      const content = messages[0].content;
-      assert.ok(Array.isArray(content));
-      assert.deepEqual(content.slice(1), context.parts);
-      const args = name === 'interpret_request' ? {
-        route: 'calculator', goals: [{ source, goal: '计算积分', terms: ['integral'], dependsOn: [] }],
-        entities: [{ role: 'expression', source: 'X^2' }, { role: 'lower', source: '0' }, { role: 'upper', source: '2' }],
-        constraints: [],
-      } : { steps: [{ action: 'integral', expression: 'X^2', lower: '0', upper: '99' }] };
-      return { kind: 'tool_calls', calls: [{ id: name, name, arguments: args }] };
-    } },
-  });
-  assert.deepEqual(tools, ['interpret_request', 'execute_plan']);
-  assert.deepEqual(result.keys, []);
-  assert.equal(result.verified, false);
 });

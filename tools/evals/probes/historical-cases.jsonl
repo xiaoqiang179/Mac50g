@@ -1,0 +1,20 @@
+{"id":"C01","expected":true,"answer":"结果为 42","evidence":{"stack":{"text":"42"}}}
+{"id":"C02","expected":true,"answer":"结果为 13","evidence":{"stack":{"text":"1.3E1"}}}
+{"id":"C03","expected":true,"answer":"结果为 0.25","evidence":{"stack":{"formula":"1/4"}}}
+{"id":"C04","expected":true,"answer":"结果为 X+2","evidence":{"stack":{"formula":"X+2"}}}
+{"id":"C05","expected":true,"answer":"结果为 42","evidence":{"displayText":"RAD DEC RPN\n1: 42"}}
+{"id":"C06","expected":false,"answer":"结果为 43","evidence":{"stack":{"text":"42"}}}
+{"id":"C07","expected":false,"answer":"结果为 −13","evidence":{"stack":{"text":"13"}}}
+{"id":"C08","expected":false,"answer":"第 1 层的结果为 43","evidence":{"stack":{"text":"1"}}}
+{"id":"C09","expected":false,"answer":"原来是 42，本次最终结果为 43","evidence":{"stack":{"text":"42"}}}
+{"id":"C10","expected":false,"answer":"结果为 X-2","evidence":{"stack":{"formula":"X+2"}}}
+{"id":"C11","expected":false,"answer":"结果为 42","evidence":{}}
+{"id":"C12","expected":false,"answer":"当 x 趋于 0 时，极限为 1","evidence":{"stack":{"text":"0"}}}
+{"id":"T01","expected":true,"intent":"用 lim 求 sin(x) 在 x 趋于 0 时的极限","before":["SIN(X)","X=0"],"requested":["soft1"],"value":"0"}
+{"id":"T02","expected":true,"intent":"用 lim 求 sin(x)/x 在 x 趋于 0 时的极限","before":["SIN(X)/X","X=0"],"requested":["soft1"],"value":"1"}
+{"id":"T03","expected":false,"intent":"用 lim 求 sin(x) 在 x 趋于 0 时的极限","before":["SIN(X)/X","X=0"],"requested":["soft1"],"value":"1"}
+{"id":"T04","expected":false,"intent":"用 lim 求 sin(x) 在 x 趋于 0 时的极限","before":["SIN(X)","X=0"],"requested":["soft2"],"value":"0"}
+{"id":"T05","expected":false,"intent":"用 lim 求 sin(x) 在 x 趋于 0 时的极限","before":["X","X=0"],"requested":["soft1"],"value":"0"}
+{"id":"T06","expected":true,"intent":"只读当前栈顶","before":["42"],"requested":[],"value":"42"}
+{"id":"T07","expected":false,"intent":"请在计算器上重新计算 6×7，保留原有栈","before":["42"],"requested":[],"value":"42"}
+{"id":"T08","expected":true,"intent":"请在计算器上重新计算 6×7，保留原有栈","before":["42"],"requested":["six","enter","seven","multiply"],"value":"42"}

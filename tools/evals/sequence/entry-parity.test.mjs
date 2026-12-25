@@ -80,7 +80,7 @@ async function setup(script) {
 
 function options() {
   return { port: 0, serverEntry: 'unused', socketPath: 'unused', webDist: join(root, 'unused'),
-    settleMs: 0, maxIterations: 16, timeoutMs: 60000 }
+    maxIterations: 16, timeoutMs: 60000 }
 }
 
 function post(server, intent, extra = {}) {
@@ -118,7 +118,7 @@ for (const c of cases) test('HTTP/SSE 与完整评测使用相同决策和读回
   const events = await eventsFor(server, c.intent)
   const row = { rep: 1, turns: [{}] }
   const evidence = await trial(task(c.intent), row, evaluation.provider, {
-    sequenceTrial, host: evaluation.host, lookupHandbook: evaluation.lookupHandbook, agentOptions: { settleMs: 0 },
+    sequenceTrial, host: evaluation.host, lookupHandbook: evaluation.lookupHandbook,
   })
   const [turn] = evidence.turns
   assert.equal(events.at(-1).type, 'done', JSON.stringify(events.at(-1)))
@@ -151,6 +151,7 @@ for (const c of cases) test('HTTP/SSE 与完整评测使用相同决策和读回
   if (c.write) {
     const delivery = events.find(e => e.type === 'tool_result' && e.name === 'execute_sequence')
     assert.equal(delivery.result.status, 'completed')
+    assert.deepEqual(turn.receipts, [delivery.result])
     assert.equal(delivery.result.steps.length, 3)
     assert.deepEqual(delivery.result.steps.map(s => s.stack.levels.map(v => v.value)),
       [['2', '73'], ['2', '2', '73'], ['4', '73']])
@@ -193,6 +194,18 @@ test('网页不能接受请求注入，缺少模拟依赖或任务时不会重�
   assert.equal(error.type, 'error')
   assert.match(error.message, /只允许模拟/)
   assert.equal(contacts, 0)
+})
+
+test('注入的模拟设备即使完整复现题卡起点也不能取得隔离 ROM 自动审批', async () => {
+  const intent = JSON.parse(readFileSync(new URL('../cases.jsonl', import.meta.url), 'utf8').split('\n')[0]).prompts[0]
+  const evaluation = await setup([['execute_sequence', { steps: [{ push: '169' }, { cmd: '√' }] }]])
+  const row = { rep: 1, turns: [{}] }
+  const { turns: [turn] } = await trial(task(intent), row, evaluation.provider, { host: evaluation.host })
+  assert.equal(turn.status, 'rejected')
+  assert.deepEqual(turn.approvals.map(a => a.accepted), [false])
+  assert.equal(turn.receipts[0].error.code, 'review_declined')
+  assert.deepEqual(evaluation.f.press(), [])
+  assert.deepEqual(row.turns[0].keys, [])
 })
 
 test('评测在建场前拒绝在线模型和后续缺题，不能先发一部分键', async () => {

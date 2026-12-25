@@ -100,9 +100,9 @@ export function meteredFlash({ apiKey, path, yuan, send = fetch, onCharge }) {
   }
 }
 
-async function main([flag, name, yuan, variants, ...ids]) {
+async function main([flag, name, yuan, ...ids]) {
   if (flag !== '--live' || !/^[\w-]+$/.test(name) || !ids.length) {
-    throw Error('参数为 --live 实验名 预算元 配置列表 题号 …')
+    throw Error('参数为 --live 实验名 预算元 题号 …')
   }
   const path = join(root, name)
   mkdirSync(path, { recursive: true, mode: 0o700 })
@@ -110,16 +110,11 @@ async function main([flag, name, yuan, variants, ...ids]) {
     readFileSync(new URL('../../deepseek-apikey.txt', import.meta.url), 'utf8').trim()
   if (!apiKey || /\s/.test(apiKey)) throw Error('请检查密钥文件格式')
   const provider = meteredFlash({ apiKey, path, yuan: Number(yuan) })
-  for (const variant of variants.split(',')) {
-    if (!['react', 'no-rag', 'no-layout', 'no-semantic', 'no-compression', 'no-plan', 'full'].includes(variant)) {
-      throw Error('未知评测配置')
-    }
-    const run = await runBatch({ suite: 'mixed', repeats: 1, version: variant, env: model,
-      source: 'real', ids, provider, root: path, agentOptions: { variant } })
-    console.log('保守计费上界（百万分之一元）', readFileSync(join(path, 'budget.json'), 'utf8').trim())
-    if (run.stopped === 'budget') throw new BudgetError()
-    if (run.failed) process.exitCode = 1
-  }
+  const run = await runBatch({ suite: 'mixed', repeats: 1, version: 'sequence', env: model,
+    source: 'real', ids, provider, root: path })
+  console.log('保守计费上界（百万分之一元）', readFileSync(join(path, 'budget.json'), 'utf8').trim())
+  if (run.stopped === 'budget') throw new BudgetError()
+  if (run.failed) process.exitCode = 1
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {

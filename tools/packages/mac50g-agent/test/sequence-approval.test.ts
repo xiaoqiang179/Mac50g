@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { startWebServer } from '../src/web.js';
 import { countedFixture, operations } from './sequence-host.js';
 
-test('会话锁定入口，拒绝后不降级，取消撤销确认，客户端不能选择版本或伪造批准', async t => {
+test('只开放序列审阅，拒绝后不降级，取消撤销确认，客户端不能指定入口或伪造批准', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'm50-release-'));
   const old = process.env.MAC50G_AGENT_LOG_DIR;
   process.env.MAC50G_AGENT_LOG_DIR = dir;
@@ -16,17 +16,14 @@ test('会话锁定入口，拒绝后不降级，取消撤销确认，客户端�
     await rm(dir, { recursive: true, force: true });
   });
   const f = await countedFixture();
-  let release = true, decisions = 0;
-  const versions: string[] = [];
+  let requests = 0;
   const server = await startWebServer({
-    webDist: dir, serverEntry: '', socketPath: '', port: 0, settleMs: 0, maxIterations: 2,
-    sequenceRollout() { decisions++; return release; },
+    webDist: dir, serverEntry: '', socketPath: '', port: 0, maxIterations: 2,
     createProvider: () => ({
       name: 'fake', async listModels() { return []; },
       async complete({ tools }) {
-        const sequence = tools.some(t => t.name === 'execute_sequence');
-        versions.push(sequence ? 'new' : 'old');
-        if (!sequence) return { kind: 'final', text: 'no tool' };
+        requests++;
+        assert.deepEqual(tools.map(t => t.name).sort(), ['ask_user', 'execute_sequence', 'pause_request', 'read_calculator']);
         return { kind: 'tool_calls', calls: [{ id: 'submit', name: 'execute_sequence', arguments: { steps: operations } }] };
       },
     }),
@@ -38,15 +35,14 @@ test('会话锁定入口，拒绝后不降级，取消撤销确认，客户端�
   const start = (conversationId: string, extra = {}) => post('run', {
     intent: '输入 2 再加自身', conversationId, provider: 'deepseek', apiKey: 'test', ...extra,
   });
-  for (const option of ['sequenceTrial', 'sequenceReview', 'sequenceRollout']) {
+  for (const option of ['sequenceTrial', 'sequenceReview', 'sequenceRollout', 'executor']) {
     assert.equal((await start('one', { [option]: true })).status, 400);
   }
-  assert.equal(decisions, 0);
+  assert.equal(requests, 0);
   const linked: string[] = [];
   const approvals: string[] = [];
-  for (const cancel of [false, true]) {
-    const res = await start('one', { debugLink: true });
-    release = false;
+  for (const [conversation, cancel] of [['one', false], ['one', true], ['two', false]] as const) {
+    const res = await start(conversation, { debugLink: true });
     assert.equal(res.status, 200);
     let seen = 0, buffer = '';
     const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
@@ -76,24 +72,23 @@ test('会话锁定入口，拒绝后不降级，取消撤销确认，客户端�
     }
     assert.equal(seen, 1);
   }
-  assert.equal(decisions, 1);
-  await (await start('two')).text();
-  assert.equal(decisions, 2);
-  assert.deepEqual(versions, ['new','new','old']);
+  assert.equal(requests, 3);
   assert.equal(f.count(), 0);
-  assert.equal(new Set(linked).size, 2);
+  assert.equal(new Set(linked).size, 3);
+  assert.equal(new Set(approvals).size, 3);
   const traces = await Promise.all((await readdir(dir)).filter(file => file.endsWith('.jsonl')).map(async file => {
     const text = await readFile(join(dir, file), 'utf8');
     for (const id of approvals) assert.equal(text.includes(id), false);
     return text.trim().split('\n').map(line => JSON.parse(line));
   }));
   const runs = linked.map(id => traces.find(rows => rows[0].runId === id)!);
-  assert.deepEqual(runs.map(rows => rows[0].turnId), [1, 2]);
+  assert.equal(traces.length, 3);
+  assert.ok(runs.every(rows => rows[0].executor === 'sequence'));
+  assert.deepEqual(runs.map(rows => rows[0].turnId), [1, 2, 1]);
   assert.equal(runs[0][0].conversationId, runs[1][0].conversationId);
   assert.notEqual(runs[0][0].conversationId, 'one');
-  assert.deepEqual(runs.map(rows => rows.find(e => e.type === 'confirmation_result')?.status), ['declined', 'cancelled']);
-  const legacy = traces.find(rows => rows[0].executor === 'legacy')!;
-  assert.notEqual(legacy[0].conversationId, runs[1][0].conversationId);
-  assert.equal(legacy[0].turnId, 1);
-  assert.match(legacy[0].agentBuild, /^[a-f0-9]{12}$/);
+  assert.notEqual(runs[2][0].conversationId, runs[1][0].conversationId);
+  assert.match(runs[2][0].agentBuild, /^[a-f0-9]{12}$/);
+  assert.deepEqual(runs.map(rows => rows.find(e => e.type === 'confirmation_result')?.status),
+    ['declined', 'cancelled', 'declined']);
 });

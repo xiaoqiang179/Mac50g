@@ -131,22 +131,11 @@ test('切换差距：金融表单、交互式积分与绘图均不得借主栈�
   await probe('绘制 X^2 的图像', [{ keys: ['leftShift', 'soft1'] }], 'unsafe_keys')
 })
 
-test('已离栈对象只能作为新提案审阅，聊天记录和旧式编号不能授权发键', async () => {
+test('聊天记录中的旧对象编号不能授权发键，同值录入也要重新审阅', async () => {
   const checkpoint = createCheckpoint()
-  // 旧入口确实记录过此对象，当前现场已为空。同值录入需要重新审批，不能视作已核实的取回。
-  const old = checkpoint.wrap({ async callTool(name) {
-    if (name === 'get_status') return { cpuIdle: true, keyboardPending: false, shutdown: false, stackDepth: 1 }
-    return { available: true, depth: 1, objectType: 'integer', text: '42' }
-  } })
-  checkpoint.begin('读取当时的栈顶')
-  await old.callTool('get_status', {})
-  await old.callTool('read_stack', { level: 1 })
-  await old.callTool('read_stack', { level: 1 })
-  checkpoint.finish(true)
-  const before = checkpoint.objects()
-  assert.equal(before[0].output.text, '42')
-  await probe('取回对象 #' + before[0].id, [{ push: '42' }], 'review_declined', {
-    checkpoint, history: [{ role: 'user', content: '输入 42' }, { role: 'assistant', content: '已核实 42' }],
+  assert.equal(checkpoint.sequence.latest(), undefined)
+  await probe('取回对象 #1', [{ push: '42' }], 'review_declined', {
+    checkpoint, history: [{ role: 'user', content: '输入 42' }, { role: 'assistant', content: '已核实对象 #1 为 42' }],
   })
-  assert.deepEqual(checkpoint.objects(), before)
+  assert.equal(checkpoint.sequence.latest(), undefined)
 })

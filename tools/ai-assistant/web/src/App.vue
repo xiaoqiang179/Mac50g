@@ -210,10 +210,6 @@ function handleEvent(assistantId: string, event: StreamEvent): void {
         mismatch: event.mismatch,
       }
       break
-    case 'answer_reset':
-      applyActivityEvent(msg.activity, event)
-      msg.text = ''
-      break
     case 'cancelled':
       msg.stopped = event
       msg.text = msg.text || event.message
@@ -244,8 +240,7 @@ async function onSubmit(message: PromptInputMessage): Promise<boolean> {
 
   messages.value.push({ id: uid(), role: 'user', text: intent, activity: [] })
   const assistantId = uid()
-  const reasoningSource = provider.value === 'deepseek' ? JSON.stringify([baseURL.value.trim(), model.value.trim()]) : undefined
-  messages.value.push({ id: assistantId, role: 'assistant', text: '', activity: [], reasoningSource })
+  messages.value.push({ id: assistantId, role: 'assistant', text: '', activity: [] })
   running.value = true
   activeAssistantId.value = assistantId
   status.value = { code: 'connecting', message: '' }
@@ -255,7 +250,7 @@ async function onSubmit(message: PromptInputMessage): Promise<boolean> {
     conversationId,
     language: language.value,
     intent,
-    ...requestHistory(messages.value.slice(0, -2), reasoningSource, !!showRun),
+    ...requestHistory(messages.value.slice(0, -2), !!showRun),
     provider: provider.value,
     apiKey: key,
     model: model.value.trim() || undefined,

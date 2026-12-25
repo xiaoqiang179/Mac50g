@@ -5,11 +5,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { loadHandbook } from '../../packages/mac50g-agent/dist/src/handbook.js'
 import { outputLimit } from '../../packages/mac50g-agent/dist/src/providers/sdk.js'
 import { meteredFlash } from '../flash.mjs'
-import { withHost } from '../host.mjs'
-import { modes, policy, selected, suites } from './cases.mjs'
+import { pairedModes, policy, selected, suites } from './cases.mjs'
 import { checkMaterial, digest, trial } from './trial.mjs'
 import { report, rowKey } from './report.mjs'
 
+const mode = 'sequence'
 const tools = fileURLToPath(new URL('../../', import.meta.url))
 const runs = join(tools, 'evals/runs')
 const read = file => JSON.parse(readFileSync(file, 'utf8'))
@@ -43,16 +43,16 @@ function version() {
     code: digest(files.sort().map(file => [file, digest(readFileSync(join(tools, file), 'utf8'))])) }
 }
 
-function records(path) {
+function records(path, modes = [mode]) {
   const rows = []
-  for (const [suite, tasks] of Object.entries(suites)) for (const { id } of tasks) for (const mode of modes) {
-    const file = join(path, rowKey(suite, id, mode) + '.json')
+  for (const [suite, tasks] of Object.entries(suites)) for (const { id } of tasks) for (const key of modes) {
+    const file = join(path, rowKey(suite, id, key) + '.json')
     if (existsSync(file)) rows.push(read(file))
   }
   return rows
 }
 
-export async function runPairs({ path, suite, ids, limit = Infinity, build, createMeter,
+export async function runSequence({ path, suite, ids, limit = Infinity, build, createMeter,
     load = loadHandbook, run = trial, workers = [undefined], progress = () => {} }) {
   const snapshot = { build, policy, cases: digest(suites) }
   const manifest = join(path, 'conditions.json')
@@ -62,11 +62,10 @@ export async function runPairs({ path, suite, ids, limit = Infinity, build, crea
       digest(saved.policy) !== digest(snapshot.policy)) throw Error('条件发生变化，请分开报告')
   const rows = records(path)
   const pending = new Set(report(rows).pending)
-  const queue = selected(suite, ids).filter(t => modes.some(m => pending.has(rowKey(suite, t.id, m)))).slice(0, limit)
+  const queue = selected(suite, ids).filter(t => pending.has(rowKey(suite, t.id, mode))).slice(0, limit)
   let stopped
   let loading = Promise.resolve()
-  async function pair(task, scratch) {
-    const todo = modes.filter(mode => pending.has(rowKey(suite, task.id, mode)))
+  async function executeTask(task, scratch) {
     // 本机向量模型串行加载，避免五个 Python 进程同时占用统一内存。
     const query = loading.then(() => stopped ? null : load(task.query))
     loading = query.then(() => {}, () => {})
@@ -74,53 +73,42 @@ export async function runPairs({ path, suite, ids, limit = Infinity, build, crea
     if (stopped) return
     const { hash } = checkMaterial(context)
     if (rows.some(r => r.id === task.id && r.material.hash !== hash)) throw Error('检索材料已更改')
-    for (const mode of todo) {
-      if (stopped) return
-      let upperMicroYuan = 0
-      const provider = createMeter(delta => { upperMicroYuan += delta })
-      provider.checkBudget()
-      const key = rowKey(suite, task.id, mode)
-      // 中途退出的现场不可自动重跑；已有完成记录只读，断点从下一条未启动记录继续。
-      const pending = join(path, key + '.started')
-      create(pending, { head: build.head })
-      let started = false
-      const isolated = async (keys, answer) => {
-        const enter = (...args) => { started = true; return answer(...args) }
-        try { return await withHost(keys, enter, scratch) }
-        catch (error) {
-          // 只有未交给助手、未发题的建场故障可以另开隔离宿主。绝不重放任何答题动作。
-          if (started) throw error
-          return withHost(keys, enter, scratch)
-        }
-      }
-      let row
-      try {
-        row = await run({ task, mode, suite, provider, context: structuredClone(context), host: isolated })
-      } catch (error) {
-        if (suite === 'rom' && !started && !upperMicroYuan && run === trial) unlinkSync(pending)
-        throw error
-      }
-      if (row.material.hash !== hash || row.id !== task.id || row.mode !== mode || row.suite !== suite) {
-        throw Error('证据与题号、材料或路径不符')
-      }
-      row.live = run === trial && load === loadHandbook && provider.name === policy.provider &&
-        provider.model === policy.model
-      row.upperMicroYuan = upperMicroYuan
-      row.head = build.head
-      const file = join(path, key + '.json')
-      create(file + '.tmp', row)
-      renameSync(file + '.tmp', file)
-      unlinkSync(pending)
-      rows.push(row)
-      progress(row)
-      if (row.trace.error === 'budget' || row.trace.stop && row.trace.stop !== 'request_limit' ||
-          row.trace.error === 'model_request_failed') throw Error('预算、模型或出站核对异常')
+    let upperMicroYuan = 0
+    const provider = createMeter(delta => { upperMicroYuan += delta })
+    provider.checkBudget()
+    const key = rowKey(suite, task.id, mode)
+    // 中途退出的现场不可自动重跑；已有完成记录只读，断点从下一条未启动记录继续。
+    const pending = join(path, key + '.started')
+    create(pending, { head: build.head })
+    let started = false
+    let row
+    try {
+      row = await run({ task, mode, suite, provider, context: structuredClone(context), scratch,
+        onHostReady: () => { started = true } })
+    } catch (error) {
+      if (suite === 'rom' && !started && !upperMicroYuan && run === trial) unlinkSync(pending)
+      throw error
     }
+    if (row.material.hash !== hash || row.id !== task.id || row.mode !== mode || row.suite !== suite) {
+      throw Error('证据与题号、材料或路径不符')
+    }
+    row.live = run === trial && load === loadHandbook && provider.name === policy.provider &&
+      provider.model === policy.model
+    row.upperMicroYuan = upperMicroYuan
+    row.head = build.head
+    const file = join(path, key + '.json')
+    create(file + '.tmp', row)
+    renameSync(file + '.tmp', file)
+    unlinkSync(pending)
+    rows.push(row)
+    progress(row)
+    if (row.trace.error === 'budget' || row.trace.stop && row.trace.stop !== 'request_limit' ||
+        row.trace.error === 'model_request_failed') throw Error('预算、模型或出站核对异常')
   }
   // 同一实验只开一个进程，内存中按题分配独立 SwiftPM 目录。出错等在途宿主清理后再解锁。
   await Promise.all(workers.map(async scratch => {
     try {
-      while (!stopped && queue.length) await pair(queue.shift(), scratch)
+      while (!stopped && queue.length) await executeTask(queue.shift(), scratch)
     } catch (error) { stopped ??= error }
   }))
   if (stopped) throw stopped
@@ -129,11 +117,17 @@ export async function runPairs({ path, suite, ids, limit = Infinity, build, crea
 
 async function main(args) {
   const options = parse(args)
-  const path = join(runs, 'paired-' + options.name)
+  const path = join(runs, 'sequence-' + options.name)
   if (!options.suite) {
-    console.log(JSON.stringify(report(records(path)), null, 2))
+    // 旧批次只允许读取。禁止在相同名称的新实验中补写旧记录，或把两个版本合并评分。
+    const previous = join(runs, 'paired-' + options.name)
+    if (existsSync(path) && existsSync(previous)) throw Error('批次重名，请分别复核')
+    const paired = existsSync(previous)
+    const selectedRows = paired ? records(previous, pairedModes) : records(path)
+    console.log(JSON.stringify(report(selectedRows, { paired }), null, 2))
     return
   }
+  if (existsSync(join(runs, 'paired-' + options.name))) throw Error('请使用新的批次名')
   if (outputLimit !== policy.maxOutput) throw Error('输出预算已变化')
   const build = version()
   mkdirSync(path, { recursive: true, mode: 0o700 })
@@ -149,7 +143,7 @@ async function main(args) {
     if (new Set(workers).size !== workers.length || workers.length > 5) throw Error('请提供至多五个独立构建目录')
     const file = join(path, 'budget.json')
     const balance = () => existsSync(file) ? read(file).upper : 0
-    const summary = await runPairs({ ...options, path, build, createMeter, workers,
+    const summary = await runSequence({ ...options, path, build, createMeter, workers,
       progress: ({ id, mode, grade, metrics }) => console.log(id, mode, grade, metrics.requests, balance()) })
     console.log(JSON.stringify(summary, null, 2))
     if (!summary.pending.length && !summary.passed) process.exitCode = 1
@@ -161,7 +155,7 @@ async function main(args) {
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   main(process.argv.slice(2)).catch(error => {
     // 供应商失败可能含请求片段，终端只返回白名单错误类别。
-    console.error('配对评测中止', error.reason ?? error.code ?? error.name)
+    console.error('序列评测中止', error.reason ?? error.code ?? error.name)
     process.exitCode = 1
   })
 }

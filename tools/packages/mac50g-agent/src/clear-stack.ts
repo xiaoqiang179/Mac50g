@@ -73,7 +73,7 @@ export async function clearStack(
     throwIfAborted(approval);
     const reply = await mcp.callTool('press_keys', { keys: ['soft6'] }, signal) as { accepted?: string[] };
     keys.push(...(reply.accepted ?? []));
-    const after = await readBack(mcp, 200, undefined, signal, { timeoutMs: 5000 });
+    const after = await readBack(mcp, 200, signal, { timeoutMs: 5000 });
     if (keys.length !== 1 || keys[0] !== 'soft6' || after.environment?.host.stackDepth !== 0) {
       return result('无法确认清栈完成，请核对现场，勿重发。');
     }

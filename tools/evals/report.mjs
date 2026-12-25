@@ -9,12 +9,14 @@ import { summarizeEvents } from './metrics.mjs'
 const usage = 'node report.mjs 评审记录.json 报告.html [--source real|simulated]'
 const origins = { real: '真实模型', simulated: '模拟模型', unknown: '模型来源未标明' }
 const devices = { rom: '隔离 ROM', mock: '模拟设备', disabled: '禁用设备' }
+// 旧标签只用于展示历史证据，不会注册为工具或运行入口。
 const entries = { runAssistant: '完整入口 runAssistant', runAgent: '底层回放 runAgent', unknown: '历史记录未标明入口' }
 const providers = { openai: 'OpenAI', claude: 'Claude', deepseek: 'DeepSeek', script: '固定脚本' }
 const phases = { route: '理解请求', resolve: '理解补充', plan: '填写计划参数', manual: '手册问答', agent: '任务规划', tutor: '导师' }
 const verdicts = {
   verified: '执行已验证', readback: '仅已读回', insufficient: '证据不足', mismatch: '读回不符',
-  pending: '等待中', failed: '执行失败',
+  pending: '等待中', failed: '执行失败', partial: '部分完成', unknown: '结果未知',
+  rejected: '已拒绝', awaiting_confirmation: '待补充',
 }
 const judgments = {
   pending: '待评审', pass: '通过', intent: '意图错误', input: '输入错误', execution: '执行错误',
@@ -23,6 +25,8 @@ const judgments = {
   error: '运行异常', recovery: '恢复失败', incomplete: '未完成',
 }
 const toolNames = {
+  read_stack_snapshot: '栈快照', read_calculator: '读取计算器', execute_sequence: '执行序列',
+  finish_task: '核对声明', pause_request: '暂停', resolve_turn: '核对补充', ask_user: '追问',
   get_capabilities: '工具清单', get_status: '状态', press_keys: '发键', hold_key: '长按',
   read_display: 'LCD', read_display_text: '读屏', read_stack: '读栈', read_printer: '纸带',
   cancel: '取消', lock_input: '锁定', unlock_input: '释放锁', enter_number: '录入数值',

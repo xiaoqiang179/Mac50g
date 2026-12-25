@@ -47,17 +47,12 @@ test('手册检索期间任务已变更，保留检索记录并仅结束原运�
   assert.deepEqual([row.status, row.route, row.reason, row.result], ['ok', 'sequence', 'task_changed', result]);
 });
 
-test('两种入口恢复空任务各自保持原有状态，只记一次结束', async () => {
-  for (const legacy of [true, false]) {
-    const { params, end } = setup('/resume');
-    if (legacy) delete params.sequenceReview;
-    const result = await runAssistant(params);
-    if (legacy) assert.deepEqual(result, localAnswer('没有可恢复的任务。'));
-    else assert.equal(result.status, 'rejected');
-    const row = end();
-    if (legacy) assert.equal(row.reason, 'no_pending_task');
-    assert.deepEqual([row.status, row.route, row.result], ['ok', legacy ? 'resume' : 'sequence', result]);
-  }
+test('恢复空任务只记一次拒绝结果', async () => {
+  const { params, end } = setup('/resume');
+  const result = await runAssistant(params);
+  assert.equal(result.status, 'rejected');
+  const row = end();
+  assert.deepEqual([row.status, row.route, row.result], ['ok', 'sequence', result]);
 });
 
 test('取消通知抛错也保留最初的中止证据，仅尝试写入一次结束事件', async () => {

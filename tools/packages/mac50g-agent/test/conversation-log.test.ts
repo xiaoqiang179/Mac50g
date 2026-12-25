@@ -9,10 +9,9 @@ import {
   defaultConversationLogDirectory,
   openConversationLog,
 } from "../src/conversation-log.js";
-import type { MCPToolHandle } from "../src/mcp-client.js";
 import type { LLMProvider, LLMResponse } from "../src/providers/provider.js";
-import { answerManual } from "../src/manual-answer.js";
-import { interpretation, manualFacts } from "./interpret-fixture.js";
+import { countedFixture, operations } from "./sequence-host.js";
+import { emptyHandbook } from "../src/handbook-content.js";
 
 type CompleteParams = Parameters<LLMProvider["complete"]>[0];
 type ScriptedResponse = LLMResponse | ((request: CompleteParams) => LLMResponse);
@@ -27,24 +26,6 @@ function scriptedProvider(responses: ScriptedResponse[]): LLMProvider {
       assert.ok(response, "缺少脚本化模型响应");
       return typeof response === "function" ? response(request) : response;
     },
-  };
-}
-
-function fakeMCP(): MCPToolHandle {
-  return {
-    listTools: async () => [
-      { name: "press_keys", description: "按键", inputSchema: { type: "object", properties: {} } },
-      { name: "read_display_text", description: "读屏", inputSchema: { type: "object", properties: {} } },
-      { name: "read_stack", description: "读栈", inputSchema: { type: "object", properties: {} } },
-    ],
-    callTool: async (name, args) => {
-      if (name === "press_keys") return { accepted: args.keys };
-      if (name === "lock_input") return { token: "test", locked: true };
-      if (name === "read_display_text") return { available: true, text: "2" };
-      if (name === "read_stack") return { available: true, objectType: "real", text: "2" };
-      return { ok: true };
-    },
-    close: async () => {},
   };
 }
 
@@ -89,206 +70,80 @@ test("对话记录目录可用 MAC50G_AGENT_LOG_DIR 覆盖", () => {
   }
 });
 
-test("计算器对话持久化路由、模型轮次、思考用量、工具结果与读回证据", async () => {
+test("对话日志记录序列提案、审批、按键、模型用量和已验证的设备读回", async t => {
   const directory = await mkdtemp(join(tmpdir(), "mac50g-conversation-calc-"));
-  try {
-    const intent = "用 HP 50g 输入 2";
-    const provider = scriptedProvider([
-      interpretation(intent),
-      (request) => {
-        request.callbacks?.onReasoningDelta?.("先按数字键");
-        request.callbacks?.onModelFinish?.(false, { reasoningTokens: 11 });
-        request.callbacks?.onTextDelta?.("准备按 2");
-        return {
-          kind: "tool_calls",
-          calls: [{ id: "c1", name: "press_keys", arguments: { keys: ["two"] } }],
-        };
-      },
-      (request) => {
-        request.callbacks?.onTextDelta?.("结果是 2");
-        return { kind: "final", text: "结果是 2" };
-      },
-    ]);
-    const log = await openConversationLog({
-      provider: provider.name,
-      model: provider.model,
-      intent,
-    }, directory);
-    const result = await runAssistant({
-      provider,
-      intent,
-      openCalculator: async () => fakeMCP(),
-      lookupManual: async () => ({
-        mode: "keyword",
-        results: [{
-          source: "hp50g-users-guide-en.pdf", page: 42, printed_page: "1-13", start_line: null,
-          kind: "text", text: "按数字键输入，按 ENTER 提交。",
-        }],
-      }),
-      options: { settleMs: 0 },
-      log,
-    });
-    await log.flush();
-    assert.equal(result.answer, "结果是 2");
-    const trace = await readLogRecords(directory);
-    const contexts = trace.filter(r => r.type === "model_context");
-    assert.deepEqual(contexts.map(r => [r.phase, r.iteration]), [["route", undefined], ["agent", 0], ["agent", 1]]);
-    assert.doesNotMatch(JSON.stringify(trace), /先按数字键/);
-    const records = trace.filter(r => r.type !== "model_context");
-    assert.deepEqual(records.map((record) => record.type), [
-      "run_start",
-      "model_request", "model_response",
-      "tool_start", "tool_result",
-      "tool_start", "tool_result",
-      "agent_setup",
-      "model_request", "model_response",
-      "tool_start", "tool_result",
-      "model_request", "model_response",
-      "evidence",
-      "run_end",
-    ]);
-    assert.equal(records[1].phase, "route");
-    assert.deepEqual(records[1].tools.map((tool: { name: string }) => tool.name), ["interpret_request"]);
-    assert.equal(records[2].phase, "route");
-    assert.deepEqual(records[2].response, interpretation(intent));
-    assert.equal(records[2].decision, "calculator");
-    assert.equal(records[3].phase, "agent");
-    assert.equal(records[4].name, "prepare_calculator");
-    assert.equal(records[5].phase, "agent");
-    assert.equal(records[6].name, "search_hp50g_manual");
-    assert.match(JSON.stringify(records[6].result), /按数字键输入/);
-    assert.match(records[7].system, /HP 50g/);
-    assert.ok(records[7].tools.some((tool: any) => tool.name === "press_keys"));
-    assert.ok(records[7].tools.some((tool: any) => tool.name === "search_hp50g_manual"));
-    assert.match(JSON.stringify(records[7].messages), /SQLite 操作手册片段/);
-    assert.match(JSON.stringify(records[7].messages), /任务开始前的计算器状态/);
-    assert.equal(records[7].options.maxIterations, 64);
-    assert.equal(records[7].options.autoPrepare, true);
-    assert.equal(records[9].modelMetrics.usage.reasoningTokens, 11);
-    assert.equal(records[9].streamedText, "准备按 2");
-    assert.deepEqual(records[9].response.calls[0], {
-      id: "c1", name: "press_keys", arguments: { keys: ["two"] },
-    });
-    assert.equal(records[10].name, "press_keys");
-    assert.equal(records[11].name, "press_keys");
-    assert.deepEqual(records[11].result, { accepted: ["two"] });
-    assert.equal(records[13].streamedText, "结果是 2");
-    assert.equal(records[13].response.text, "结果是 2");
-    assert.equal(records[14].verified, false);
-    assert.equal(records[14].status, "readback");
-    assert.equal(records[15].status, "ok");
-    assert.equal(records[15].route, "calculator");
-    assert.equal(records[15].result.answer, "结果是 2");
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
-});
-
-test("助手记录分类和暂停结果，理解阶段不展示流式内容也不调用问答工具", async t => {
-  const directory = await mkdtemp(join(tmpdir(), "mac50g-conversation-disabled-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const intent = "如何更换记忆电池？";
-  const log = await openConversationLog({ provider: "fake", intent }, directory);
+  const intent = "输入 2 再加自身";
+  const host = await countedFixture();
+  const provider = scriptedProvider([
+    request => {
+      request.callbacks?.onReasoningDelta?.("私有推理内容");
+      request.callbacks?.onTransportRetry?.();
+      request.callbacks?.onModelFinish?.(false, { reasoningTokens: 11 });
+      return { kind: "tool_calls", calls: [{ id: "submit", name: "execute_sequence", arguments: { steps: operations } }] };
+    },
+    request => {
+      assert.deepEqual(request.tools.map(t => t.name), ["finish_task"]);
+      return { kind: "tool_calls", calls: [{ id: "done", name: "finish_task", arguments: { values: ["4"], prints: 0 } }] };
+    },
+  ]);
+  const log = await openConversationLog({ provider: provider.name, model: provider.model, intent }, directory);
   const result = await runAssistant({
-    provider: scriptedProvider([request => {
-      request.callbacks?.onReasoningDelta?.("理解请求");
-      request.callbacks?.onTextDelta?.("说明");
-      return interpretation(intent, "manual");
-    }]),
-    intent, log,
-    openCalculator: async () => assert.fail("不应连接计算器"),
-    onEvent: () => assert.fail("不应展示中间内容"),
+    provider, intent, log, openCalculator: async () => host.context.mcp,
+    lookupHandbook: async () => emptyHandbook(["no_hits"]),
+    sequenceReview: { async confirm() { return true; } },
   });
   await log.flush();
-  const records = await readLogRecords(directory);
-  assert.deepEqual(records.map(r => r.type), ["run_start", "model_request", "model_context", "model_response", "run_end"]);
-  assert.equal(records[2].phase, "route");
-  assert.deepEqual(records[3].response, interpretation(intent, "manual"));
-  assert.equal(records[3].decision, "manual");
-  assert.equal(records[4].route, "unavailable");
-  assert.equal(records[4].status, "ok");
-  assert.deepEqual(records[4].result, result);
-  assert.equal(result.verified, false);
+  assert.equal(result.answer, "4");
+  assert.equal(result.verified, true);
+  const trace = await readLogRecords(directory);
+  assert.doesNotMatch(JSON.stringify(trace), /私有推理内容|local-only|nibblesBase64/);
+  const events = (type: string) => trace.filter(row => row.type === type);
+  assert.deepEqual(events("model_context").map(row => [row.phase, row.iteration]), [["agent", 1], ["agent", 2]]);
+  assert.deepEqual(events("tool_start").map(row => row.name), ["search_hp50g_manual", "execute_sequence"]);
+  assert.deepEqual(events("tool_result").map(row => row.name), ["search_hp50g_manual", "execute_sequence"]);
+  const [first, last] = events("model_response");
+  assert.equal(first.modelMetrics.usage.reasoningTokens, 11);
+  assert.equal(first.modelMetrics.transportRetries, 1);
+  assert.deepEqual(first.response.calls[0].arguments.steps, operations);
+  assert.equal(last.response.calls[0].name, "finish_task");
+  const approvals = events("sequence_stage").filter(row => row.stage === "approval");
+  assert.deepEqual(approvals.map(row => row.status), ["started", "ok"]);
+  const sends = events("device_step").filter(row => row.stage === "send");
+  assert.ok(approvals[1].eventId < sends[0].eventId);
+  assert.deepEqual(sends.map(row => row.keys), host.press());
+  assert.equal(events("tool_result")[1].result.executed, 3);
+  assert.equal(events("run_end").length, 1);
+  const end = trace.at(-1)!;
+  assert.deepEqual([end.type, end.route, end.status], ["run_end", "sequence", "ok"]);
+  assert.equal(end.traceIndex.modelCalls, 2);
+  assert.equal(end.traceIndex.transportRetries, 1);
+  assert.equal(end.result.stack.text, "4");
+  assert.deepEqual(end.result.keys, result.keys);
 });
 
-test("助手在理解请求失败时记录错误和 run_end", async t => {
-  const directory = await mkdtemp(join(tmpdir(), "mac50g-conversation-failed-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const intent = "输入 2";
-  const log = await openConversationLog({ provider: "fake", intent }, directory);
-  await assert.rejects(runAssistant({
-    provider: scriptedProvider([() => { throw new Error("理解失败"); }]),
-    intent, log,
-    openCalculator: async () => assert.fail("不应连接计算器"),
-  }), /理解失败/);
-  await log.flush();
-  const records = await readLogRecords(directory);
-  assert.equal(records.at(-1)?.type, "run_end");
-  assert.equal(records.at(-1)?.status, "error");
-  assert.equal(records.at(-1)?.error.message, "理解失败");
-});
-
-test("独立手册模块持久化检索结果与模型答复", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "mac50g-conversation-manual-"));
-  try {
-    const intent = "如何更换记忆电池？";
-    const provider = scriptedProvider([
-      (request) => {
-        request.callbacks?.onReasoningDelta?.("引用第 1-2 页");
-        request.callbacks?.onTextDelta?.("见手册 1-2。");
-        return { kind: "final", text: "见手册 1-2。" };
+test("模型或原文检索失败各自保留首错和唯一结束事件，不回退到其他入口", async t => {
+  for (const failing of ["handbook", "model"]) {
+    const directory = await mkdtemp(join(tmpdir(), "mac50g-conversation-error-"));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const intent = "计算 1+1";
+    const log = await openConversationLog({ provider: "fake", intent }, directory);
+    await assert.rejects(runAssistant({
+      intent, log, sequenceReview: { async confirm() { return assert.fail(); } },
+      provider: scriptedProvider([() => { throw Error("model"); }]),
+      lookupHandbook: async () => {
+        if (failing === "handbook") throw Error("handbook");
+        return emptyHandbook([]);
       },
-    ]);
-    const log = await openConversationLog({
-      provider: provider.name, model: provider.model, intent,
-    }, directory);
-    const result = await answerManual({
-      provider,
-      lookupManual: async () => ({
-        mode: "keyword",
-        results: [{
-          source: "hp50g-users-guide-en.pdf", page: 31, printed_page: "1-2", start_line: null,
-          kind: "text", text: "backup battery CR2032",
-        }],
-      }),
-      log,
-    }, manualFacts(intent));
+      openCalculator: async () => assert.fail("不得打开计算器"),
+    }), { message: failing });
     await log.flush();
-    assert.equal(result.answer, "见手册 1-2。");
-    const records = await readLogRecords(directory);
-    assert.deepEqual(records.map((record) => record.type), [
-      "run_start", "tool_start", "tool_result", "model_request", "model_context", "model_response",
-    ]);
-    assert.equal(records[2].name, "search_hp50g_manual");
-    assert.match(JSON.stringify(records[3].messages), /backup battery CR2032/);
-    assert.equal(records[3].phase, "manual");
-    assert.doesNotMatch(JSON.stringify(records), /引用第 1-2 页/);
-    assert.equal(records[5].streamedText, "见手册 1-2。");
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
-});
-
-test("独立手册检索失败时记录工具错误", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "mac50g-conversation-error-"));
-  try {
-    const intent = "如何更换记忆电池？";
-    const log = await openConversationLog({
-      provider: "fake", intent,
-    }, directory);
-    await assert.rejects(
-      answerManual({
-        provider: scriptedProvider([]),
-        lookupManual: async () => { throw new Error("手册查询失败"); },
-        log,
-      }, manualFacts(intent)),
-      /手册查询失败/,
-    );
-    await log.flush();
-    const records = await readLogRecords(directory);
-    const toolResult = records.find((record) => record.type === "tool_result");
-    assert.equal(toolResult?.error, "手册查询失败");
-  } finally {
-    await rm(directory, { recursive: true, force: true });
+    const trace = await readLogRecords(directory);
+    assert.equal(trace.filter(row => row.type === "run_end").length, 1);
+    assert.equal(trace.at(-1)?.status, "error");
+    assert.equal(trace.at(-1)?.error.message, failing);
+    assert.equal(trace.filter(row => row.type === "model_request").length, Number(failing === "model"));
+    assert.equal(trace.filter(row => row.type === "model_error").length, Number(failing === "model"));
+    if (failing === "handbook") assert.equal(trace.find(row => row.type === "tool_result")?.error, "handbook");
   }
 });

@@ -1,19 +1,16 @@
 import { paperDelta } from './sequence/paper.js';
 
-// 客户端多轮上下文只保留用户和助手的可见文本与可回放的 reasoning_content。
+// 客户端多轮上下文只保留用户和助手的可见文本。
 // 按键轨迹留在当轮工具循环里，不带进下一轮。
 
 export interface TranscriptTurn {
   role: "user" | "assistant";
   content: string;
-  /** DeepSeek 等要求思考模式的工具请求把历史助手轮的 reasoning_content 原样带回。 */
-  reasoningContent?: string;
 }
 
 const DEFAULT_LIMITS = {
   maxTurns: 8,
   maxTurnChars: 2_000,
-  maxReasoningChars: 8_000,
   maxChars: 8_000,
 };
 
@@ -30,35 +27,26 @@ export function boundTranscript(
   limits: {
     maxTurns?: number;
     maxTurnChars?: number;
-    maxReasoningChars?: number;
     maxChars?: number;
   } = {},
   decisions?: HistoryDecision[],
 ): TranscriptTurn[] {
   const maxTurns = limits.maxTurns ?? DEFAULT_LIMITS.maxTurns;
   const maxTurnChars = limits.maxTurnChars ?? DEFAULT_LIMITS.maxTurnChars;
-  const maxReasoningChars = limits.maxReasoningChars ?? DEFAULT_LIMITS.maxReasoningChars;
   const maxChars = limits.maxChars ?? DEFAULT_LIMITS.maxChars;
   if (!Array.isArray(input)) return [];
   const turns: TranscriptTurn[] = [];
   for (const [index, item] of input.entries()) {
     if (!item || typeof item !== "object") continue;
-    const record = item as { role?: unknown; content?: unknown; reasoningContent?: unknown };
+    const record = item as { role?: unknown; content?: unknown };
     if (record.role !== "user" && record.role !== "assistant") continue;
     if (typeof record.content !== "string") continue;
     const content = record.content.trim().slice(0, maxTurnChars);
     if (!content) continue;
-    const reasoningContent = record.role === "assistant" && typeof record.reasoningContent === "string"
-      ? record.reasoningContent.trim().slice(0, maxReasoningChars)
-      : "";
     // 只记录已接受消息的序号、原长及裁剪原因，被丢弃的正文不另存一份。
     decisions?.push({ index, role: record.role, chars: record.content.length, keptChars: content.length,
       reason: record.content.trim().length > maxTurnChars ? 'message_limit' : 'kept' });
-    turns.push({
-      role: record.role,
-      content,
-      ...(reasoningContent ? { reasoningContent } : {}),
-    });
+    turns.push({ role: record.role, content });
   }
   const kept = turns.slice(-maxTurns);
   let first = turns.length - kept.length;
@@ -80,27 +68,6 @@ export function boundTranscript(
     if (decisions?.[first]) Object.assign(decisions[first], { keptChars: kept[0].content.length, reason: 'total_limit' });
   }
   return kept;
-}
-
-export function transcriptMessages(turns: readonly TranscriptTurn[]): Array<
-  | { role: "user"; content: string }
-  | {
-      role: "assistant";
-      content: string;
-      toolCalls: [];
-      replay?: { reasoningContent: string };
-    }
-> {
-  return turns.map((turn) => turn.role === "user"
-    ? { role: "user", content: turn.content }
-    : {
-        role: "assistant",
-        content: turn.content,
-        toolCalls: [],
-        ...(turn.reasoningContent
-          ? { replay: { reasoningContent: turn.reasoningContent } }
-          : {}),
-      });
 }
 
 export function routeUserContent(intent: string, turns: readonly TranscriptTurn[]): string {

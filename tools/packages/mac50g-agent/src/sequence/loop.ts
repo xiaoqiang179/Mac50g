@@ -1,5 +1,5 @@
 import { abortable, isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from '../abort.js';
-import type { AgentResult } from '../agent.js';
+import { deviceDisabled, type AgentResult } from '../agent.js';
 import { compactMessages } from '../context.js';
 import { boundTranscript, routeUserContent, sequenceHistory } from '../history.js';
 import { status } from '../language.js';
@@ -68,7 +68,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
   try {
     if (params.turn.resume || params.turn.reference) {
       // 先短暂持锁双读，解锁后才向模型交付现场。拒绝时不让模型猜测或自行重建旧计划。
-      if (options?.deviceAccess !== undefined && options.deviceAccess !== 'enabled') {
+      if (deviceDisabled(options)) {
         return { ...finish('rejected', english ? 'Device access is disabled.' : '设备已禁用。'), deviceBlocked: true };
       }
       const scene = await controller.observe();
@@ -97,7 +97,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       // 推理与未核准的答复都不能直接流到最终答案，保留供应商回放字段供下一轮使用。
       const context = checkpoint ? compactMessages(messages, 1, checkpoint) : messages.slice();
       if (checkpoint) trace?.context(messages, context);
-      const { response, streamedText } = await abortable(requestModel({ ...params, onEvent: undefined },
+      const { response, streamedText } = await abortable(requestModel(params,
         { phase: 'agent', iteration, recovery: stalled > 0 }, {
           system, tools, signal, messages: context,
         }), signal);
@@ -184,7 +184,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         trace?.decision('retry_claim', 'retry', { reason: 'unverified_claim', corrections, stalled });
         continue;
       }
-      if (options?.deviceAccess !== undefined && options.deviceAccess !== 'enabled') {
+      if (deviceDisabled(options)) {
         return { ...finish('rejected', english ? 'Device access is disabled.' : '设备已禁用，本次未操作计算器。'),
           deviceBlocked: true };
       }

@@ -5,9 +5,8 @@ import { basename, dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { runAssistant } from '../packages/mac50g-agent/dist/src/assistant.js'
 import { createCheckpoint } from '../packages/mac50g-agent/dist/src/checkpoint.js'
-import { interpretation } from '../packages/mac50g-agent/dist/test/interpret-fixture.js'
+import { emptyHandbook } from '../packages/mac50g-agent/dist/src/handbook-content.js'
 import { runBatch } from './agent.mjs'
-import { press, replay } from './probes/replay.mjs'
 import { load } from './score.mjs'
 import { renderReport } from './report.mjs'
 
@@ -22,60 +21,52 @@ function checkBlocked(result) {
   assert.deepEqual(result.keys, [])
 }
 
+const tool = (name, args) => ({ kind: 'tool_calls', calls: [{ id: name, name, arguments: args }] })
+const calculate = () => tool('execute_sequence', { steps: [{ push: '169' }, { cmd: '√' }] })
+
 test('完整入口仍可检索、规划和追问，但执行、清栈、恢复都不打开客户端', async t => {
-  const intent = '求 X^2 的有向面积，下限 0，上限 2'
-  const facts = interpretation(intent)
-  const args = facts.calls[0].arguments
-  args.goals[0].terms = ['integral']
-  const step = { expression: 'X^2', lower: '0', upper: '2' }
-  args.entities = Object.entries(step).map(([role, source]) => ({ role, source }))
+  const intent = '用计算器求 169 的正平方根。'
   const phases = []
   const openCalculator = t.mock.fn(unused)
-  const checkpoint = createCheckpoint()
   const params = {
-    options: disabled, checkpoint, openCalculator, confirmClear: unused,
-    lookupManual: async () => { phases.push('manual'); return { mode: 'keyword', results: [] } },
+    options: disabled, checkpoint: createCheckpoint(), openCalculator, confirmClear: unused,
+    sequenceReview: { confirm: unused },
+    lookupHandbook: async () => { phases.push('handbook'); return emptyHandbook(['db_missing']) },
     provider: { name: 'script', async complete({ tools }) {
-      const name = tools[0].name
-      phases.push(name)
-      if (name === 'interpret_request') return facts
-      return { kind: 'tool_calls', calls: [{ id: 'plan', name, arguments: {
-        steps: [{ action: 'integral', ...step }],
-      } }] }
+      assert.ok(tools.some(t => t.name === 'execute_sequence'))
+      phases.push('execute_sequence')
+      return calculate()
     } },
   }
   checkBlocked(await runAssistant({ ...params, intent }))
-  assert.deepEqual(phases, ['interpret_request', 'manual', 'execute_plan'])
+  assert.deepEqual(phases, ['handbook', 'execute_sequence'])
   checkBlocked(await runAssistant({ ...params, intent: '清空栈' }))
-  checkpoint.begin('旧任务')
-  checkBlocked(await runAssistant({ ...params, intent: '/resume' }))
-  const query = '求有向面积'
-  const question = interpretation(query)
-  Object.assign(question.calls[0].arguments, {
-    route: 'clarify', questions: [{ goal: 1, roles: ['expression'], question: '被积函数是什么？' }],
-  })
-  const answer = await runAssistant({ ...params, intent: query, provider: {
-    name: 'script', complete: async () => question,
+  const resumed = await runAssistant({ ...params, intent: '/resume' })
+  assert.equal(resumed.status, 'rejected')
+  assert.deepEqual(resumed.keys, [])
+  const answer = await runAssistant({ ...params, intent: '求有向面积', provider: {
+    name: 'script', complete: async () => tool('ask_user', { question: '被积函数是什么？' }),
   } })
   assert.equal(answer.answer, '被积函数是什么？')
+  assert.equal(answer.status, 'awaiting_confirmation')
   assert.equal(answer.deviceBlocked, undefined)
   assert.equal(openCalculator.mock.callCount(), 0)
 })
 
-test('禁用设备的回放不列工具、不调用 MCP、不发键', async t => {
-  const listTools = t.mock.fn(unused)
-  const callTool = t.mock.fn(unused)
-  const h = { mcp: { listTools, callTool }, events: [], errors: [] }
-  checkBlocked(await replay(h, '输入 2', [press('two enter')], disabled))
-  assert.equal(listTools.mock.callCount(), 0)
-  assert.equal(callTool.mock.callCount(), 0)
+test('禁用设备的只读请求不连接客户端、不列工具、不发键', async t => {
+  const openCalculator = t.mock.fn(unused)
+  checkBlocked(await runAssistant({
+    intent: '请读栈顶', options: disabled, openCalculator, sequenceReview: { confirm: unused },
+    provider: { name: 'script', complete: async () => tool('read_calculator', {}) },
+  }))
+  assert.equal(openCalculator.mock.callCount(), 0)
 })
 
 test('禁用设备时零次建场，规划结果不能被 ROM 计分器接收', async t => {
   const root = mkdtempSync(join(tmpdir(), 'mac50g-planning-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const host = t.mock.fn(unused)
-  const complete = t.mock.fn(async () => interpretation('用计算器求 169 的正平方根。'))
+  const complete = t.mock.fn(async () => calculate())
   const { output, failed } = await runBatch({
     suite: 'quick', version: 'unit', repeats: 1, env: 'offline', ids: ['basic-01'],
     root, host, provider: { name: 'script', complete }, agentOptions: disabled,

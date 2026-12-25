@@ -126,7 +126,7 @@ test('本机准入拒绝没有出站事件，摘要观察者不接收上下文',
   const provider = createProvider('deepseek', {
     model: 'deepseek-v4-pro', apiKey: 'test', fetch: async () => assert.fail('不应发送请求'),
   });
-  assert.equal(traceModel({ ...log, trace: false }, { phase: 'manual' }, prompt, 0), undefined);
+  assert.equal(traceModel({ ...log, trace: false }, { phase: 'agent', iteration: 1 }, prompt, 0), undefined);
   const handbook = emptyHandbook();
   handbook.parts.push({ type: 'image', mediaType: 'image/png', data: 'AQID' });
   await assert.rejects(requestModel({ log, provider, handbook }, { phase: 'agent', iteration: 1 }, prompt),

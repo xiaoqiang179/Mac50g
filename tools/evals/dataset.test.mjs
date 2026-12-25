@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { isDeepStrictEqual } from 'node:util'
 import { keys, mixed, planFor, summary } from './score.mjs'
 
 const make = suite => planFor({ suite, env: 'local', version: 'test', repeats: 1 })
@@ -74,4 +75,25 @@ test('最小对照区分原式与分式、重新计算与只读旧值', () => {
   assert.deepEqual(write.setupKeys, read.setupKeys)
   assert.deepEqual(write.turns[0].segments.flat(), ['six', 'enter', 'seven', 'multiply'])
   assert.equal(read.count, 0)
+})
+
+test('批量模拟审批覆盖每题每轮，只读轮次禁止自动发键，打印和随机生成范围单列', () => {
+  const permissions = readFileSync(new URL('batch-permissions.jsonl', import.meta.url), 'utf8')
+    .trim().split('\n').map(line => JSON.parse(line))
+  const cases = make('full').cases
+  assert.deepEqual(permissions.map(c => c.id), ids('full'))
+  const effects = []
+  for (const { id, turns } of permissions) {
+    const { prompts, ref } = cases.get(id)
+    assert.equal(turns.length, prompts.length)
+    turns.forEach((grant, i) => {
+      if (!ref[i].length) assert.equal(grant, null, id)
+      if (grant && !isDeepStrictEqual(grant, { append: true })) effects.push([id, i, grant])
+    })
+  }
+  assert.deepEqual(effects, [
+    ['matrix-02', 0, { append: true, randomMatrix: [10, 10] }],
+    ['multi-08', 1, { printTop: true }],
+    ['multi-09', 0, { append: true, randomMatrix: [3, 3] }],
+  ])
 })

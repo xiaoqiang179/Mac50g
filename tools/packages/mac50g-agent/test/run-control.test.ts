@@ -12,7 +12,7 @@ import {
 } from "../src/limits.js";
 import type { MCPToolHandle } from "../src/mcp-client.js";
 import type { LLMProvider, LLMResponse } from "../src/providers/provider.js";
-import { interpretation } from "./interpret-fixture.js";
+import { countedFixture, operations } from "./sequence-host.js";
 
 test("轮数和超时参数接受 unlimited", () => {
   assert.equal(DEFAULT_MAX_ITERATIONS, 64);
@@ -22,113 +22,55 @@ test("轮数和超时参数接受 unlimited", () => {
   assert.throws(() => parseTimeoutMs("abc"), /正整数/);
 });
 
-test("锁定失败不会 cancel 或 unlock", async () => {
-  const intent = "计算 1+1";
-  const calls: string[] = [];
-  const provider: LLMProvider = {
-    name: "fake",
-    listModels: async () => [],
-    complete: async () => interpretation(intent),
-  };
-  await assert.rejects(
-    runAssistant({
-      provider,
-      intent,
-      openCalculator: async () => ({
-        listTools: async () => [],
-        callTool: async (name) => {
-          calls.push(name);
-          if (name === "lock_input") throw new Error("user input already locked");
-          return {};
-        },
-        close: async () => {},
-      }),
-      lookupManual: async () => ({ mode: "keyword", results: [] }),
-      options: { timeoutMs: 5_000, settleMs: 0 },
-    }),
-    /already locked/,
-  );
-  assert.deepEqual(calls, ["lock_input"]);
+const submit: LLMResponse = {
+  kind: "tool_calls", calls: [{ id: "submit", name: "execute_sequence", arguments: { steps: operations } }],
+};
+
+const proposer: LLMProvider = {
+  name: "fake", listModels: async () => [], complete: async () => submit,
+};
+
+test("基线锁定失败不申请审批，也不能释放其他持有者的输入锁", async () => {
+  const f = await countedFixture();
+  f.transport.handle = async name => { throw Error(name); };
+  const result = await runAssistant({
+    intent: "计算 2+2", provider: proposer, openCalculator: async () => f.context.mcp,
+    sequenceReview: { async confirm() { return assert.fail("锁定失败"); } },
+  });
+  assert.equal(result.status, "rejected");
+  assert.deepEqual(f.log.map(c => c.name), ["lock_input"]);
 });
 
-test("墙钟超时会中止卡住的手册路由", async () => {
-  const provider: LLMProvider = {
-    name: "hanging",
-    listModels: async () => [],
-    complete: (params) => new Promise<LLMResponse>((_resolve, reject) => {
-      const fail = () => reject(Object.assign(new Error("已取消"), { name: "AbortError" }));
-      if (params.signal?.aborted) {
-        fail();
-        return;
-      }
-      params.signal?.addEventListener("abort", fail, { once: true });
-    }),
-  };
-  await assert.rejects(
-    runAssistant({
-      provider,
-      intent: "如何更换电池",
-      openCalculator: async () => {
-        throw new Error("手册路径不应打开计算器");
+for (const stage of ["model", "connect", "list", "lock", "snapshot"] as const) {
+  test("墙钟超时中止序列等待并仅释放已取得的锁 " + stage, { timeout: 3_000 }, async () => {
+    const f = await countedFixture();
+    const pending = new Promise<never>(() => {});
+    const stops: string[] = [];
+    const waiting: string[] = [];
+    const hang = (part: string) => { waiting.push(part); return pending; };
+    f.transport.handle = async (name, args, signal) => {
+      if (stage === "lock" && name === "lock_input") return hang("lock");
+      if (stage === "snapshot" && name === "read_stack_snapshot") return hang("snapshot");
+      return f.serve(name, args, signal);
+    };
+    await assert.rejects(runAssistant({
+      intent: "计算 2+2", options: { timeoutMs: 80 },
+      sequenceReview: { async confirm() { return assert.fail("没有稳定的读回"); } },
+      provider: { ...proposer, async complete() { return stage === "model" ? hang("model") : submit; } },
+      openCalculator: async () => stage === "connect" ? hang("connect") : {
+        ...f.context.mcp, listTools: stage === "list" ? () => hang("list") : f.context.mcp.listTools,
       },
-      lookupManual: async () => ({ mode: "keyword", results: [] }),
-      options: { timeoutMs: 30, settleMs: 0 },
-    }),
-    /超过墙钟超时/,
-  );
-});
-
-test("openCalculator 卡住时也会被墙钟超时中止", { timeout: 2_000 }, async () => {
-  const intent = "计算 1+1";
-  const provider: LLMProvider = {
-    name: "hanging-connect",
-    listModels: async () => [],
-    complete: async () => interpretation(intent),
-  };
-  await assert.rejects(
-    runAssistant({
-      provider,
-      intent,
-      openCalculator: () => new Promise<MCPToolHandle>(() => {}),
-      lookupManual: async () => ({ mode: "keyword", results: [] }),
-      options: { timeoutMs: 30, settleMs: 0 },
-    }),
-    /超过墙钟超时/,
-  );
-});
-
-test("listTools 卡住时超时仍解锁并结束任务", { timeout: 2_000 }, async () => {
-  const intent = "计算 1+1";
-  let unlocked = false;
-  const mcp: MCPToolHandle = {
-    listTools: () => new Promise(() => {}),
-    callTool: async (name) => {
-      if (name === "lock_input") return { token: "tok", locked: true };
-      if (name === "unlock_input") {
-        unlocked = true;
-        return { locked: false };
-      }
-      return {};
-    },
-    close: async () => {},
-  };
-  const provider: LLMProvider = {
-    name: "hanging-tools",
-    listModels: async () => [],
-    complete: async () => interpretation(intent),
-  };
-  await assert.rejects(
-    runAssistant({
-      provider,
-      intent,
-      openCalculator: async () => mcp,
-      lookupManual: async () => ({ mode: "keyword", results: [] }),
-      options: { timeoutMs: 30, settleMs: 0 },
-    }),
-    /超过墙钟超时/,
-  );
-  assert.equal(unlocked, true);
-});
+      onEvent(event) { if (event.type === "cancelled") stops.push(event.code); },
+    }), { reason: "timeout", keys: [] });
+    assert.deepEqual(waiting, [stage]);
+    assert.deepEqual(stops, ["timeout"]);
+    const cleanup = f.log.filter(c => ["cancel", "unlock_input"].includes(c.name));
+    // 列出工具先于取锁，只有读现场时卡住才应持有令牌。
+    assert.deepEqual(cleanup.map(c => c.name), stage === "snapshot" ? ["cancel", "unlock_input"] : []);
+    assert.ok(cleanup.every(c => c.args.token === "local-only"));
+    assert.deepEqual(f.press(), []);
+  });
+}
 
 test("lock_input 超时后才返回 token 时会立刻补解锁", async () => {
   const calls: string[] = [];
@@ -175,81 +117,50 @@ test("会话结束时 cancel 带上当前锁 token", async () => {
   assert.deepEqual(calls[2]?.args, { token: "tok" });
 });
 
-test("未指定轮数时计算器循环在默认上限停止并带上已执行按键", async () => {
-  const intent = "一直按 1";
-  const mcp: MCPToolHandle = {
-    listTools: async () => [{ name: "press_keys" }],
-    callTool: async (name, args) => {
-      if (name === "press_keys") return { accepted: args.keys };
-      if (name === "lock_input") return { token: "tok", locked: true };
-      if (name === "get_capabilities") return { keys: ["one"] };
-      if (name === "read_display_text") return { available: true, text: "1" };
-      if (name === "get_status") return { stackDepth: 0 };
-      if (name === "read_stack") return { available: true, text: "1" };
-      return { ok: true };
-    },
-    close: async () => {},
-  };
-  const provider: LLMProvider = {
-    name: "loop",
-    listModels: async () => [],
-    complete: async (request) => {
-      if (request.tools[0]?.name === "interpret_request") return interpretation(intent);
-      return {
-        kind: "tool_calls",
-        calls: [{ id: "c", name: "press_keys", arguments: { keys: ["one"] } }],
-      };
-    },
-  };
-  await assert.rejects(
-    runAssistant({
-      provider,
-      intent,
-      openCalculator: async () => mcp,
-      lookupManual: async () => ({ mode: "keyword", results: [] }),
-      options: { settleMs: 0, timeoutMs: Number.POSITIVE_INFINITY },
-    }),
-    /超过最大迭代次数（64）。已执行按键：(?:one ?){64}/,
-  );
+test("默认轮数和超量配置受同一上限约束，耗尽时保留已执行前缀", async () => {
+  for (const maxIterations of [undefined, Infinity, 1]) {
+    const f = await countedFixture();
+    const limits: unknown[] = [];
+    let calls = 0;
+    const result = await runAssistant({
+      intent: "计算 2+2", options: { maxIterations },
+      log: { trace: true, file: "", runId: "test", async flush() {}, write(type, row) {
+        if (type === "agent_decision" && row?.stage === "task_context") limits.push(row.maxIterations);
+      } },
+      provider: { ...proposer, async complete() {
+        calls++;
+        if (maxIterations === 1) return submit;
+        return { kind: "tool_calls", calls: [{ id: "ask", name: "ask_user", arguments: { question: "保留哪些值？" } }] };
+      } },
+      openCalculator: async () => f.context.mcp, sequenceReview: { async confirm() { return true; } },
+    });
+    assert.deepEqual(limits, [maxIterations === 1 ? 1 : DEFAULT_MAX_ITERATIONS]);
+    assert.equal(calls, 1);
+    assert.equal(result.status, maxIterations === 1 ? "partial" : "awaiting_confirmation");
+    assert.deepEqual(result.keys, maxIterations === 1 ? ["two", "enter", "enter", "add"] : []);
+  }
 });
 
 test("按键后的模型请求超时，异常和停止事件都保留宿主确认的按键", async () => {
+  const f = await countedFixture();
   const controller = new AbortController();
   const stops: string[][] = [];
-  const intent = "输入 12";
-  let pressed = false;
-  const mcp: MCPToolHandle = {
-    listTools: async () => [{ name: "press_keys" }],
-    async callTool(name) {
-      if (name === "lock_input") return { token: "t" };
-      if (name === "press_keys") {
-        pressed = true;
-        return { accepted: ["one"], cancelled: true };
-      }
-      return {};
-    },
-    close: async () => {},
-  };
+  const expected = ["two", "enter", "enter", "add"];
   await assert.rejects(runAssistant({
-    intent, signal: controller.signal, options: { timeoutMs: Infinity, settleMs: 0 },
-    openCalculator: async () => mcp, lookupManual: async () => ({ mode: "keyword", results: [] }),
+    intent: "输入 2 再加自身", signal: controller.signal, options: { timeoutMs: Infinity },
+    sequenceReview: { async confirm() { return true; } },
+    openCalculator: async () => f.context.mcp,
     onEvent(event) { if (event.type === "cancelled") stops.push(event.keys); },
     provider: {
-      name: "timeout", listModels: async () => [],
+      ...proposer,
       async complete({ tools, signal }) {
-        if (tools[0]?.name === "interpret_request") return interpretation(intent);
-        if (!pressed) return { kind: "tool_calls", calls: [
-          { id: "p", name: "press_keys", arguments: { keys: ["one", "two"] } },
-        ] };
+        if (!f.count()) return submit;
+        assert.deepEqual(tools.map(tool => tool.name), ["finish_task"]);
         controller.abort(new RunStopped("模拟超时", "timeout"));
         throw signal?.reason;
       },
     },
-  }), (error: unknown) => {
-    assert.ok(error instanceof RunStopped);
-    assert.equal(error.reason, "timeout");
-    assert.deepEqual(error.keys, ["one"]);
-    return true;
-  });
-  assert.deepEqual(stops, [["one"]]);
+  }), { reason: "timeout", keys: expected });
+  assert.deepEqual(stops, [expected]);
+  assert.equal(f.count(), operations.length);
 });

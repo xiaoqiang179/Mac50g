@@ -9,14 +9,17 @@ import { decodeStackNibbles } from '../packages/shared/dist/src/index.js'
 import { runAssistant } from '../packages/mac50g-agent/dist/src/assistant.js'
 import { createCheckpoint } from '../packages/mac50g-agent/dist/src/checkpoint.js'
 import { startWebServer } from '../packages/mac50g-agent/dist/src/web.js'
-import { entryKeys } from '../packages/mac50g-agent/dist/src/rpn-entry.js'
-import { answer, askOutput, original, proposeOutput, question, selectOutput,
-  singleIntent, singleInterpretation, singlePlan, tool } from '../packages/mac50g-agent/dist/test/output-question-fixture.js'
 import { encodeCommand } from '../packages/mac50g-agent/dist/src/sequence/command.js'
 import { encodeObject } from '../packages/mac50g-agent/dist/src/sequence/object.js'
 import { withHost } from './host.mjs'
 import { matrix } from './sequence/rom-assertions.mjs'
 import { bytes, edgeList, inspect, taps } from './sequence/trial-device.mjs'
+
+const original = '生成一个随机 10*10矩阵并计算器行列式，然后打印出来'
+const answer = '打印原矩阵，结果到打印机'
+const question = '只打印行列式还是也打印原矩阵？屏幕显示还是发送到打印机？'
+const singleIntent = '生成随机 10*10方阵并计算器行列式，最后打印到打印机，需要打印矩阵本身和行列式的结果'
+const tool = (name, args) => ({ kind: 'tool_calls', calls: [{ id: name, name, arguments: args }] })
 
 // 对实测矩阵做 Bareiss 整数消元，独立于设备和模型的行列式读数。
 function determinant(matrix) {
@@ -58,7 +61,7 @@ async function turnOff(client, depth = 1) {
   assert.fail('隔离计算器未进入关机状态')
 }
 
-async function printMatrix(t, { reviewed = false, single = false, off = single && !reviewed }) {
+async function printMatrix(t, { single = false, off = false } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'm50-output-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const old = process.env.MAC50G_AGENT_LOG_DIR
@@ -78,19 +81,15 @@ async function printMatrix(t, { reviewed = false, single = false, off = single &
     const edges = () => trace().slice(start)
     const calls = []
     let connections = 0
-    let launch = reviewed
     let approvals = 0
-    const replies = reviewed ? [
+    const replies = [
       ...(single ? [] : [tool('ask_user', { question }), tool('resolve_turn', { action: 'continue' })]),
       tool('execute_sequence', { steps: submission }),
-    ] : single ? [singleInterpretation(), singlePlan()] : [askOutput(), selectOutput(), proposeOutput()]
-    // 单轮审阅用例必须走真实默认配置，双轮用例仍在追问后翻转策略以检验会话绑定。
-    const policy = single ? (reviewed ? {} : { sequenceRollout: () => false }) : { sequenceRollout: () => launch }
+    ]
     const server = await startWebServer({
-      port: 0, webDist: directory, settleMs: 0, maxIterations: 5,
-      ...policy,
+      port: 0, webDist: directory, maxIterations: 5,
       createProvider: () => ({ name: 'script', async complete({ tools, messages }) {
-        if (reviewed && !replies.length) {
+        if (!replies.length) {
           assert.deepEqual(tools.map(t => t.name), ['finish_task'])
           calls.push('finish_task')
           const [receipt, lcd] = messages.at(-1).content
@@ -105,23 +104,12 @@ async function printMatrix(t, { reviewed = false, single = false, off = single &
         assert.ok(response)
         const action = response.calls[0].name
         calls.push(action)
-        if (reviewed) {
-          assert.ok(tools.some(t => t.name === action))
-          assert.ok(!tools.some(t => t.name === 'interpret_request' || t.name === 'execute_plan'))
-          if (action === 'resolve_turn') {
-            const query = JSON.parse(messages[0].content)
-            assert.deepEqual(query.pending, { original, question })
-            assert.ok(query.current.endsWith(answer))
-          }
-        } else assert.deepEqual(tools.map(t => t.name), [action])
-        if (action === 'resolve_request') {
+        assert.ok(tools.some(t => t.name === action))
+        assert.ok(!tools.some(t => t.name === 'interpret_request' || t.name === 'execute_plan'))
+        if (action === 'resolve_turn') {
           const query = JSON.parse(messages[0].content)
-          assert.equal(query.pending.facts.original, original)
-          assert.equal(query.pending.questions[0].question, question)
-          assert.equal(query.reply, answer)
-        }
-        if (action === 'execute_plan') {
-          assert.deepEqual(JSON.parse(messages[0].content).request.turns, single ? [singleIntent] : [original, answer])
+          assert.deepEqual(query.pending, { original, question })
+          assert.ok(query.current.endsWith(answer))
         }
         return response
       } }),
@@ -150,7 +138,6 @@ async function printMatrix(t, { reviewed = false, single = false, off = single &
           const event = JSON.parse(frame.slice(6))
           if (event.type === 'done' || event.type === 'error') done = event
           if (event.type !== 'confirmation') continue
-          assert.equal(reviewed, true)
           assert.equal(event.kind, 'sequence')
           assert.equal(event.wake, off ? true : undefined)
           assert.equal(event.intent, single ? singleIntent : original + '\n' + answer)
@@ -180,21 +167,16 @@ async function printMatrix(t, { reviewed = false, single = false, off = single &
       assert.equal(first.answer, question)
       assert.equal(connections, 0)
       assert.deepEqual(edges(), [])
-      // 新发布策略只作用于后续会话，不能在追问和补充之间换版本。
-      launch = !reviewed
       return run(answer, [{ role: 'user', content: original }, { role: 'assistant', content: first.answer }])
     }
     try {
       const last = single ? await run(singleIntent) : await clarify()
-      assert.equal(approvals, Number(reviewed))
-      assert.deepEqual(calls, reviewed ? [...(single ? [] : ['ask_user', 'resolve_turn']), 'execute_sequence', 'finish_task']
-        : single ? ['interpret_request', 'execute_plan'] : ['interpret_request', 'resolve_request', 'execute_plan'])
+      assert.equal(approvals, 1)
+      assert.deepEqual(calls, [...(single ? [] : ['ask_user', 'resolve_turn']), 'execute_sequence', 'finish_task'])
       assert.equal(connections, 1)
       assert.equal(last.verified, true, last.answer)
-      const keys = reviewed
-        ? [...(off ? ['on'] : []), ...encodeObject('{10 10}').keys, ...actions.flatMap(cmd => encodeCommand(cmd).keys)]
-        : [...(off ? ['on'] : []), ...entryKeys('{10 10}'), ...entryKeys('RANM'), 'enter', ...entryKeys('DET'),
-        ...entryKeys('SWAP'), ...entryKeys('PR1'), ...entryKeys('SWAP'), ...entryKeys('PR1')]
+      const keys = [...(off ? ['on'] : []), ...encodeObject('{10 10}').keys,
+        ...actions.flatMap(cmd => encodeCommand(cmd).keys)]
       assert.deepEqual(last.keys, keys)
       assert.deepEqual(edges().map(e => (e.down ? '>' : '<') + e.key), keys.flatMap(k => ['>' + k, '<' + k]))
       const source = decodeStackNibbles((await stack(2)).nibblesBase64)
@@ -223,17 +205,13 @@ async function printMatrix(t, { reviewed = false, single = false, off = single &
   })
 }
 
-for (const reviewed of [false, true]) test((reviewed ? '审阅入口' : '旧入口') +
-  '网页同会话补全打印对象，原矩阵与行列式各一份，保留旧栈', t => printMatrix(t, { reviewed }))
-
-test('旧入口网页单轮指定两个打印对象，关机时只唤醒一次，按序打印原矩阵和行列式',
-  t => printMatrix(t, { single: true }))
+test('网页同会话补全打印对象，原矩阵与行列式各一份，保留旧栈', t => printMatrix(t))
 
 test('默认入口网页单轮提交 10×10 随机方阵请求，审批后按序打印原矩阵和行列式，保留旧栈',
-  t => printMatrix(t, { single: true, reviewed: true }))
+  t => printMatrix(t, { single: true }))
 
 test('默认入口网页关机时只确认一次，唤醒后生成并打印 10×10 原矩阵和行列式，保留旧栈',
-  t => printMatrix(t, { single: true, reviewed: true, off: true }))
+  t => printMatrix(t, { single: true, off: true }))
 
 test('关机时补充 2×3，读屏不唤醒，确认后打印随机矩阵并保留原有三层', async t => {
   await withHost(['seven', 'three', 'enter', 'one', 'three', 'enter', 'five', 'enter'], async (client, trace) => {

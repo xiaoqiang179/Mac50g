@@ -8,9 +8,9 @@
   },
   "main": "dist/src/index.js",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "node prune-dist.mjs && tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsc -p tsconfig.json && node --test \"dist/test/*.test.js\""
+    "test": "pnpm run build && node --test \"dist/test/*.test.js\""
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^3.0.148",

@@ -17,7 +17,7 @@ Mac50g 的 AI 助手通过 AppKit 窗口或浏览器打开。网页界面基于 
 不自动附上行内符号和原版区域。工具卡列出实际纳入的材料和降级原因。
 详见[原文库和双语检索](../../docs/AI_AGENT_ARCHITECTURE.md#原文库和双语检索)。
 
-- 应用只随包安装查询代码和旧版摘要库。原文 SQLite、媒体、向量模型和 Python 环境由本机提供。
+- 应用随包安装查询代码和章节摘要库。原文 SQLite、媒体、向量模型和 Python 环境由本机提供。
   默认用户根目录为 `~/Library/Application Support/com.sunyongqiang.Mac50g/ai-assistant/`。
   [加载器](../packages/mac50g-agent/src/handbook.ts)优先读取 `MAC50G_ORIGINAL_DB`，
   其次是用户根目录下的 `handbooks-original/HP50g-original.sqlite`，
@@ -25,7 +25,7 @@ Mac50g 的 AI 助手通过 AppKit 窗口或浏览器打开。网页界面基于 
   媒体默认使用库文件旁的 `media/`，可通过 `MAC50G_ORIGINAL_MEDIA` 覆盖。
 - 原文入口需要内置 SQLite 和逐行读取能力。开发时还需要支持直接加载 TypeScript 的 Node.js，
   已验证 22.18、24.21、26.13。打包时预编译查询依赖。找不到库、库格式不兼容或运行时不支持时，
-  计算流程仍可查询摘要库与可选逐页库。原文检索成功但没有命中时不混入其他版本。
+  助手记录原因并继续处理请求。没有命中时不混入其他版本。摘要库和逐页库可在[命令行单独检索](#从命令行检索应用手册库)。
 - 向量检索使用 `~/Models/Qwen3-VL-Embedding-2B-8bit`。Python 默认查找用户根目录或
   `knowledge-base/local/` 下的 `.query-venv/bin/python`。可用 `MAC50G_EMBED_MODEL` 和
   `MAC50G_EMBED_PYTHON` 分别指定本机模型目录与解释器。离线加载，缺少 Python、MLX 或权重时
@@ -38,10 +38,10 @@ Markdown 章节是原文来源。数据库保存小节、原文行号、章节 S
 1024 维 Float32 小端序向量。源码归档和 DMG 使用同一份数据库。
 
 手册更新后，启动本机 Ollama 并用 Node.js 22.13 或更新版本重建数据库，再把数据库与原文
-改动一同提交。重建成功后会原子替换旧文件。原文库不可用时，助手查询随应用发布的章节摘要库。
+改动一同提交。重建成功后会原子替换旧文件。`search.mjs` 默认检索摘要库。
 项目内的逐页 PDF 库也可用时，两库各取前三条。可用 `MAC50G_PDF_KNOWLEDGE_DB` 指定逐页库路径。
 
-这两份库的检索在 Agent 的 Node.js 进程中完成，无需 Python。优先使用内置 SQLite，旧版 Node 用随包的
+这两份库的检索在 Node.js 进程中完成，无需 Python。优先使用内置 SQLite，旧版 Node 用随包的
 `sql.js` 读取数据库的内存副本。只读索引按文件版本缓存，替换数据库后会重新载入。Ollama 可用且模型
 摘要匹配时融合向量和关键词，两份库共享同一次查询向量。离线或模型不兼容时仍可按关键词查询。
 
@@ -101,7 +101,7 @@ python3 tools/ai-assistant/knowledge-base/build-pdf.py reference/hp50g-users-gui
 `text_embeddings` 保存 2,141 个正文片段及其向量，`image_embeddings` 保存 1,574 个整页图像向量，
 不含原图。两类向量均为 2048 维小端序 Float32，可通过 `documents` 和 `pages` 追溯手册及页码。
 `metadata` 记录模型和编码参数。该库仅供本机检索评估，由 Git 忽略，不随应用发布。
-当前助手仍读取 `knowledge-base/hp50g.sqlite` 和可选的 `knowledge-base/local/manuals.sqlite`。
+助手对话使用[原文库](#助手的原文检索)，与此评估库分开。
 
 ### 复现 HP 50g 手册分块试验
 
@@ -173,8 +173,8 @@ node --test "$kb/query.test.mjs"
 
 ### 从命令行检索应用手册库
 
-安装工具依赖后，在仓库根目录构建 Agent，再用 `search.mjs` 输出 JSON。默认与助手使用同一组库，
-`--db` 限定只查指定文件，`--operation` 提高操作步骤的排序权重。
+安装工具依赖后，在仓库根目录构建 Agent，再用 `search.mjs` 单独查询章节摘要和可选逐页库。
+结果以 JSON 输出。`--db` 限定只查指定文件，`--operation` 提高操作步骤的排序权重。
 
 ```bash
 pnpm --dir tools --filter @mac50g/agent... build
@@ -184,17 +184,17 @@ node tools/ai-assistant/knowledge-base/search.mjs --search='RPN' --db tools/ai-a
 
 ## 功能
 
-当前仅开放计算器操作（Calculator）。独立手册问答（Manual）和导师跟练（Tutor）已暂停。
-开发版 App 和本地网页默认走[整段审阅](../../docs/AI_AGENT_ARCHITECTURE.md#10-切换与清理)。
+当前仅支持 HP 50g 计算器操作。App 和本地网页都使用[操作序列审阅](../../docs/AI_AGENT_ARCHITECTURE.md)。
 同一会话有待答问题时，模型先判断新消息是否补充原题。普通计算由模型提交 `execute_sequence`。
-请先开启 HP 50g，回到精确模式、十进制的 RPN 主栈，保持命令行空闲。
-核对界面列出的操作、结果和打印顺序，点「仅执行本次」后才会发键。独立清栈仍需单独确认。
+核对界面列出的操作、结果层和打印顺序，点「仅执行本次」后才会发键。独立清栈另行确认。
+
+执行时需要精确模式、十进制的 RPN 主栈，命令行应为空。计算器关机时，符合条件的新提案
+会在确认框列出一次 `ON`。确认后助手才会开机，并核对主栈和纸带。只读请求不会唤醒计算器。
 
 更新后先完成或停止在途任务，再用 ⌘Q 退出并重开开发版 App。收起面板会复用原服务。
 浏览器用户需要重启网页服务。重启不会恢复内存中的追问，也不会重放按键。
-需对照旧流程时，在仓库根目录用 `MAC50G_AGENT_EXECUTOR=legacy dist/Mac50g.app/Contents/MacOS/Mac50g`
-启动已退出的开发版，单独启动网页服务时也可指定相同变量。正常重新启动即恢复新入口。
-网页参数无法选择执行器，失败时不会切换执行器重试。正式发布前仍需完成架构文档中的验收。
+若以前设置了 `MAC50G_AGENT_EXECUTOR=legacy`，请先取消该环境变量。旧执行器已移除，
+保留此设置会导致服务拒绝启动。原有 JSONL 仍可在 App 的「显示 → Agent 调试器」中查看。
 
 模型列表只显示[已确认支持思考和工具调用的型号](../packages/mac50g-agent/src/providers/models.ts)。
 每次请求都启用思考。升级后保留原有型号、服务地址、截图偏好和钥匙串凭据。若旧型号不兼容，
@@ -205,11 +205,11 @@ node tools/ai-assistant/knowledge-base/search.mjs --search='RPN' --db tools/ai-a
 - 操作前检索手册原文与独立插图，按需读取当前计算器现场；
 - 展开「计算器操作序列」查看逐步栈读回、最终屏幕和打印证据；
 - 助手答复按 Markdown 渲染（标题、列表、代码块、表格等），禁用模型输出的原始 HTML；
-- 最终答案附带屏幕文字与栈层解码，并显示 `已由计算器验证` 标记；
+- 任务核验通过后显示「执行已验证」。序列执行进度、只读结果和未确认的回执分别显示。
 - 供应商/模型/API Key/Base URL 可在界面内覆盖。
-- 每次对话的路由、模型输入输出、思考、工具调用与结果持久化为 JSONL（默认在
+- 每轮对话的模型请求、工具调用、审阅决定和设备回执保存在本机 JSONL（默认在
   `~/Library/Application Support/com.sunyongqiang.Mac50g/ai-assistant/conversations/`，
-  可用 `MAC50G_AGENT_LOG_DIR` 覆盖），便于复盘 agent 未完成的任务；API Key 不写入记录。
+  可用 `MAC50G_AGENT_LOG_DIR` 覆盖）。记录过滤凭据和私有推理正文，仍可能包含原话、图片和计算器数据。
 
 ## 构建
 

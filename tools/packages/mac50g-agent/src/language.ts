@@ -8,10 +8,7 @@ export function answerLanguage(language?: Language): string {
 }
 
 const statusText = {
-  connecting: ['正在连接计算器控制接口…', 'Connecting to the calculator…'],
-  reading: ['正在读取计算器状态…', 'Reading calculator status…'],
   thinking: ['正在思考…', 'Thinking…'],
-  verifying: ['正在读回屏幕与栈…', 'Reading the display and stack…'],
   manual: ['正在查阅 HP 50g 手册…', 'Searching the HP 50g manual…'],
 } as const;
 

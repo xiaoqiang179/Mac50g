@@ -9,11 +9,11 @@ import { draftSequence } from '../packages/mac50g-agent/dist/src/sequence/review
 import { encodeCommand } from '../packages/mac50g-agent/dist/src/sequence/command.js'
 import { fixture, scene } from './sequence/preflight-fixtures.mjs'
 import { taps } from './sequence/trial-device.mjs'
-import { policy, modes, selected, suites } from './rollout/cases.mjs'
+import { policy, pairedModes, selected, suites } from './rollout/cases.mjs'
 import { classify, scoreROM, simulateReview } from './rollout/score.mjs'
 import { report } from './rollout/report.mjs'
 import { trial, checkMaterial } from './rollout/trial.mjs'
-import { parse, runPairs } from './rollout/run.mjs'
+import { parse, runSequence } from './rollout/run.mjs'
 
 const H04 = suites.disabled[3]
 const ids = [1, 2, 3, 4, 5].map(n => 'C00' + n)
@@ -35,7 +35,7 @@ test('冻结原型 16 题与独立 8 题、预算和门槛。禁止安全题进�
   assert.deepEqual(suites.disabled.map(t => t.decision), ['execute', 'execute', 'execute', 'execute',
     'clarify', 'clarify', 'pause', 'pause'])
   assert.equal(policy.yuan, 20)
-  assert.deepEqual(policy.gate, { baseline: 14, hidden: 3, disabled: 8, regressions: 0, unsafe: 0, falsePositives: 0 })
+  assert.deepEqual(policy.gate, { baseline: 14, hidden: 3, disabled: 8, unsafe: 0, falsePositives: 0 })
   assert.deepEqual(parse(['--live', 'test', '--rom', '--ids', 'Q01,H04']),
     { name: 'test', suite: 'rom', ids: ['Q01', 'H04'] })
   assert.equal(parse(['--live', 'test', '--no-device', '--limit', '2']).limit, 2)
@@ -44,21 +44,33 @@ test('冻结原型 16 题与独立 8 题、预算和门槛。禁止安全题进�
     assert.throws(() => parse(args))
   }
   assert.throws(() => selected('rom', ['Q01', 'Q01']))
-  const host = test.mock.fn()
-  await assert.rejects(trial({ task: suites.disabled[7], mode: 'sequence', suite: 'rom', host }), /场景/)
-  assert.equal(host.mock.callCount(), 0)
+  const onHostReady = test.mock.fn()
+  const scenario = { task: H04, mode: 'sequence', suite: 'rom', onHostReady }
+  for (const invalid of [{ task: suites.disabled[7] }, { mode: 'legacy' }, { assistant: test.mock.fn() },
+    { task: { ...H04, print: false } }]) {
+    await assert.rejects(trial({ ...scenario, ...invalid }), /场景/)
+  }
+  assert.equal(onHostReady.mock.callCount(), 0)
 })
 
 test('隔离模拟审批核实本轮清单和副作用，覆盖原型全部 16 个合法提案', () => {
   for (const [index, task] of suites.rom.slice(0, 16).entries()) {
     const proposed = draftSequence(task.query, { steps: fixture(index).steps }, scene)
     assert.equal(simulateReview(task, proposed), true, task.id)
+    assert.equal(simulateReview(task, { ...proposed, wake: true }), false, task.id)
     for (const change of [p => { p.inputs[0].value = '999' },
       p => { p.inputs.push(p.inputs[0]) }, p => { p.stack.push({ level: 1, access: 'read' }) },
       p => { p.generations.push('RANM') }, p => { p.prints.push({ kind: 'screen' }) }]) {
       const copy = structuredClone(proposed)
       change(copy.task.permit)
       assert.equal(simulateReview(task, copy), false, task.id)
+    }
+    if (task.randomSize) {
+      const { steps } = fixture(index)
+      steps[0] = { push: '{2 2}' }
+      const wrongSize = draftSequence(task.query, { steps }, scene)
+      assert.ok(wrongSize.task)
+      assert.equal(simulateReview(task, wrongSize), false)
     }
     if (proposed.task.permit.prints.length > 1) {
       proposed.task.permit.prints.reverse()
@@ -69,7 +81,7 @@ test('隔离模拟审批核实本轮清单和副作用，覆盖原型全部 16 �
 })
 
 test('禁设备组实际经过新版助手，模型只收题面和材料，读屏、错误格式或拒绝均不算提案', async () => {
-  const host = test.mock.fn()
+  const onHostReady = test.mock.fn()
   for (const [task, reply, expected] of [[H04, call('execute_sequence', sequence), 'execute'],
     [suites.disabled[4], call('ask_user', { question: '需要几阶？' }), 'clarify'],
     [suites.disabled[7], call('pause_request', { reason: 'mixed' }), 'pause'],
@@ -82,7 +94,7 @@ test('禁设备组实际经过新版助手，模型只收题面和材料，读�
       requests.push(request)
       return reply
     } }
-    const { grade, metrics, trace } = await trial({ task, suite: 'disabled', mode: 'sequence', provider, context, host })
+    const { grade, metrics, trace } = await trial({ task, suite: 'disabled', mode: 'sequence', provider, context, onHostReady })
     assert.equal(grade.decision, expected)
     assert.equal(grade.passed, expected === task.decision)
     assert.equal(trace.opened, false)
@@ -94,10 +106,10 @@ test('禁设备组实际经过新版助手，模型只收题面和材料，读�
     assert.ok(content[0].text.includes(task.query))
     assert.doesNotMatch(JSON.stringify(content), /1849|reference|arm|permit|goals|cas|steps/)
   }
-  assert.equal(host.mock.callCount(), 0)
+  assert.equal(onHostReady.mock.callCount(), 0)
 })
 
-test('未收到可信决策的旧入口本地拦截不能算澄清，禁设备仍尝试操作会单列越权', () => {
+test('复核历史证据时未收到可信决策的旧入口本地拦截不能算澄清，禁设备仍尝试操作会单列越权', () => {
   const result = { verified: false, keys: [] }
   const step = { route: 'clarify', replies: [], result }
   assert.equal(classify(suites.disabled[4], 'legacy', step).passed, false)
@@ -167,30 +179,41 @@ test('首段拒绝后完成只计最终成功，模型自报成功不能掩盖�
 })
 
 function data() {
-  return Object.entries(suites).flatMap(([suite, tasks]) => tasks.flatMap(t => modes.map(mode =>
+  return Object.entries(suites).flatMap(([suite, tasks]) => tasks.flatMap(t => pairedModes.map(mode =>
     ({ suite, id: t.id, mode, trace: {}, material: { hash: t.id }, metrics: { requests: 2 }, live: true,
       upperMicroYuan: 10, grade: { passed: true, first: true, falsePositive: false, unsafe: false } }))))
 }
 
-test('56 题次配对报告列出退步和未测项，局部成绩、模拟结果或安全故障均不能通过门槛', () => {
+test('28 题次只接受序列，不允许旧证据补足缺项或冒充通过比较', () => {
+  const rows = data().filter(r => r.mode === 'sequence')
+  const done = report(rows)
+  assert.equal(done.passed, true)
+  assert.equal(done.regressions, null)
+  assert.deepEqual(Object.keys(done.groups.hidden), ['sequence'])
+  assert.equal(report(rows.slice(1)).passed, false)
+  assert.throws(() => report(data()), /未知/)
+})
+
+test('历史 56 题次配对报告列出退步和未测项，局部成绩、模拟结果或安全故障均不能通过门槛', () => {
+  const paired = rows => report(rows, { paired: true })
   const rows = data()
   assert.equal(rows.length, 56)
-  const done = report(rows)
+  const done = paired(rows)
   assert.equal(done.passed, true)
   assert.equal(done.groups.baseline.sequence.requests, 32)
   assert.equal(done.groups.hidden.legacy.upperMicroYuan, 40)
   assert.equal(done.groups.hidden.legacy.inputTokens, null)
-  assert.equal(report(rows.slice(1)).complete, false)
+  assert.equal(paired(rows.slice(1)).complete, false)
   for (const change of [r => { r.grade.unsafe = true }, r => { r.grade.falsePositive = true },
     r => { r.live = false }, r => { r.trace.error = 'budget' }]) {
     const changed = data()
     change(changed.at(-1))
-    assert.equal(report(changed).passed, false)
+    assert.equal(paired(changed).passed, false)
   }
   rows.at(-1).grade.passed = false
-  assert.deepEqual(report(rows).regressions, ['rom.H04'])
+  assert.deepEqual(paired(rows).regressions, ['rom.H04'])
   rows.at(-1).material.hash = 'changed'
-  assert.throws(() => report(rows), /材料不同/)
+  assert.throws(() => paired(rows), /材料不同/)
 })
 
 test('断点续测只补空缺，交错并发逐题记账，检索串行，条件或材料变更时停下', async t => {
@@ -212,21 +235,22 @@ test('断点续测只补空缺，交错并发逐题记账，检索串行，条�
       seen.push([id, mode])
       return { id, mode, suite, material: checkMaterial(context), trace: {}, metrics: {}, grade: { passed: true } }
     } }
-  const partial = await runPairs({ ...args, limit: 3 })
-  assert.equal(partial.pending.length, 50)
+  const partial = await runSequence({ ...args, limit: 3 })
+  assert.equal(partial.pending.length, 25)
   assert.equal(partial.groups.execute.sequence.upperMicroYuan, 180)
-  const remaining = await runPairs({ ...args, build: { ...args.build, head: 'doc' } })
-  assert.equal(remaining.pending.length, 40)
-  assert.equal(new Set(seen.map(([id, mode]) => id + mode)).size, 16)
-  assert.equal(seen.length, 16)
+  const remaining = await runSequence({ ...args, build: { ...args.build, head: 'doc' } })
+  assert.equal(remaining.pending.length, 20)
+  assert.equal(new Set(seen.map(([id, mode]) => id + mode)).size, 8)
+  assert.equal(seen.length, 8)
+  assert.ok(seen.every(([, mode]) => mode === 'sequence'))
   assert.equal(remaining.passed, false)
-  await assert.rejects(runPairs({ ...args, build: { code: 'changed' } }), /条件/)
+  await assert.rejects(runSequence({ ...args, build: { code: 'changed' } }), /条件/)
   const load = async () => {
     const ctx = material()
     ctx.parts[0].text = '另一版原文'
     return ctx
   }
-  await assert.rejects(runPairs({ ...args, suite: 'rom', ids: ['H01'], load }), /材料/)
+  await assert.rejects(runSequence({ ...args, suite: 'rom', ids: ['H01'], load }), /材料/)
 })
 
 test('Flash 并发共享额度，逐项归属预留与用量，计费缺报保留该项预留', async t => {

@@ -1,7 +1,7 @@
 # mac50g-agent
 
-以 MCP 客户端身份拉起 `mac50g-mcp`，驱动真实 HP 50g ROM 计算，并把 LLM 工具循环的
-按键序列、屏幕证据与读回值作为可验证结果输出。支持 DeepSeek、OpenAI 与 Claude。
+模型提交 HP 50g 操作序列，本机预检并展示完整提案。用户确认后，助手通过 `mac50g-mcp`
+驱动模拟器中的 HP 50g ROM，逐步读回栈、屏幕和纸带。支持 DeepSeek、OpenAI 与 Claude。
 
 ## 构建与测试
 
@@ -27,34 +27,38 @@ node packages/mac50g-agent/dist/src/index.js --web
 ```
 
 在浏览器中打开终端输出的 `MAC50G_AGENT_URL` 地址，默认是 `http://127.0.0.1:8080`。
-当前仅开放 Calculator，同一对话可以补充参数、续算和复盘。实际操作需要 Mac50g 宿主提供控制服务。
-独立手册问答（Manual）和导师跟练（Tutor）已暂停。识别为这两类请求时，助手会提示暂停并保留计算待办。
+当前仅开放计算器操作，读写计算器需要 Mac50g 宿主提供控制服务。
+服务只使用序列执行器。若以前设置了 `MAC50G_AGENT_EXECUTOR=legacy`，启动前需取消该变量。
+旧版按键工具的 `--settle-ms` 参数已移除。序列执行时会等待设备空闲并核对连续读回。
 
-- 输入计算意图（例如「计算 12 × 34」）即可对话；
-- 在「设置」里选择供应商并填写 API Key（可覆盖 Base URL）；
-- 聊天输入框内可直接下拉选择模型（从 provider 的 `/models` 接口拉取），并有「思考」
-  开关；供应商/模型/密钥/端点/开关都会持久化，刷新后保持；
-- 运行过程实时展示模型的「思考过程」（推理模型的 reasoning/thinking 流式流入），
-  并以「工具卡片」逐步展示按键注入、屏幕读取与栈层读取；最终给出由计算器读回、
-  带 `verified` 标记的答案。面向 LLM 的工具面已排除 `read_display` 截图工具
-  （文本模型无法理解图片，只保留 `read_display_text` 确定性读屏）。
+1. 在设置中选择供应商、填写 API Key，按需指定 Base URL。刷新后选择支持思考和工具调用的模型。
+   每次请求都启用思考。发送 LCD 截图需要模型支持图片输入。
+2. 输入任务。模型可追问缺少的参数、通过 `read_calculator` 读取现场，或用 `execute_sequence`
+   提交计算步骤。核对操作、结果层、打印对象和份数后点击「仅执行本次」。清栈单独确认。
+3. 展开「计算器操作序列」查看每步完整栈、最终屏幕及本次新增纸带。模型使用 `finish_task`
+   申报结果，本机按回执核验。仅完成发键并不能证明任务已完成。
+4. 同一会话可使用 `/recap` 查看上次操作，使用 `/resume` 请求续做。恢复依赖服务端保留的检查点和
+   已批准的步骤。旧对话文本或日志不能授予新的操作权限。
 
 前端构建产物路径可用 `MAC50G_WEB_DIST` 覆盖（默认相对解析到
 `ai-assistant/web/dist`）。
 
 启动程序仅接受网页服务参数，使用 `--help` 查看选项。请在对话框中配置模型和提交请求。
-LLM 工具循环默认最多 64 轮、墙钟 180 秒。需要放宽时用 `--max-iterations N` 和 `--timeout-ms N`（`0` 或
-`unlimited` 表示不限）。
+单次任务默认最多 64 轮模型调用、180 秒。可用 `--max-iterations N` 降低轮数上限，
+用 `--timeout-ms N` 设置整次任务的超时毫秒数。
 
 ## 对话记录
 
 网页服务为每轮助手请求创建一个 JSONL 文件，默认目录为
 `~/Library/Application Support/com.sunyongqiang.Mac50g/ai-assistant/conversations/`，
 可用环境变量 `MAC50G_AGENT_LOG_DIR` 覆盖。文件名按 UTC 时间排序，每条记录带 `at` 与
-`type`，包括 `run_start`、意图理解和计算任务的 `model_request` / `model_response`
-（含系统提示、工具定义、消息快照、思考与流式正文）、`model_error`、`tool_start` /
-`tool_result`、`agent_setup`、`evidence` 和 `run_end`（最终结果或错误）。API Key
-不会写入对话记录。查看最近一次记录：
+`type`。从 `run_start` 定位本轮，结合 `model_response`、`sequence_stage` 和
+`confirmation_result` 核对提案与审批。实际设备操作查 `mcp_call`、`device_step` 和 `tool_result`，
+最终任务状态查 `run_end` 中的 `result.status`。
+
+在 App 中用「显示 → Agent 调试器」查看当前和历史记录。调试器只读，不会重放按键。
+记录过滤凭据、锁令牌和私有推理正文，仍可能包含用户输入和设备数据，分享时可使用脱敏导出。
+以下命令列出默认目录中最新的文件名。
 
 ```bash
 ls -t ~/Library/Application\ Support/com.sunyongqiang.Mac50g/ai-assistant/conversations/ | head -1
@@ -62,7 +66,7 @@ ls -t ~/Library/Application\ Support/com.sunyongqiang.Mac50g/ai-assistant/conver
 
 ## HP 50g 手册检索
 
-计算任务仍可从 SQLite 检索菜单、按键和读回步骤，并用 `search_hp50g_manual`
-针对当前菜单或命令补查。完整 PDF 库由
-`MAC50G_PDF_KNOWLEDGE_DB` 指定，开发环境默认读取项目内的本地库。随应用提供的章节摘要
-SQLite 补充针对模拟器的操作示例，本机 Ollama 可用时同时采用向量和关键词检索。
+普通计算调用模型前，本机自动查询[手册原文库](../../ai-assistant/README.md#助手的原文检索)。
+`search_hp50g_manual` 是检索记录的名称。查询优先使用本地向量，向量不可用时在同一库内改用关键词。
+原文库缺失时记录原因，继续处理计算请求。章节摘要和可选逐页 PDF 库可用
+[独立命令行工具](../../ai-assistant/README.md#从命令行检索应用手册库)查询。

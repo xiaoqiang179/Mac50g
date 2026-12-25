@@ -1,5 +1,12 @@
-import type { ObjectRead } from './observe.js';
-import { matrixRows } from './matrix-literal.js';
+import { matrixRows } from './matrix.js';
+
+interface ObjectRead {
+  available: boolean;
+  depth: number;
+  objectType?: string;
+  text?: string;
+  formula?: string;
+}
 
 export interface Paper {
   available: boolean;

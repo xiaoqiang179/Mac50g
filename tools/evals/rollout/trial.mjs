@@ -6,7 +6,7 @@ import { readSequenceSnapshot } from '../../packages/mac50g-agent/dist/src/seque
 import { withHost } from '../host.mjs'
 import { auditedClient, evaluationLog, summarizeEvents } from '../metrics.mjs'
 import { edgeList, inspect } from '../sequence/trial-device.mjs'
-import { policy, modes } from './cases.mjs'
+import { policy, suites } from './cases.mjs'
 import { ready, simulateReview, classify, scoreROM } from './score.mjs'
 
 export const digest = data => createHash('sha256').update(JSON.stringify(data)).digest('hex')
@@ -19,8 +19,8 @@ export function checkMaterial({ parts, summary }) {
   return { ids: summary.hits, figures: summary.figures.length, hash: digest(parts) }
 }
 
-// 冻结一题的材料用于两条路径。禁用补查、拒绝原始对象、路径及宿主身份进入供应商消息。
-function bounded(provider, task, context, mode, trace) {
+// 每题只能使用已冻结材料。禁用补查、拒绝原始对象、路径及宿主身份进入供应商消息。
+function bounded(provider, task, context, trace) {
   let sent = 0
   const stop = code => {
     trace.stop = code
@@ -34,10 +34,8 @@ function bounded(provider, task, context, mode, trace) {
       const first = messages.find(m => m.role === 'user')?.content
       if (!Array.isArray(first) || !first[0].text.includes(task.query) ||
           !same(first.slice(-context.parts.length), context.parts)) stop('material_changed')
-      if (tools.some(t => t.name === 'search_hp50g_manual') ||
-          (mode === 'sequence' && !tools.every(t =>
-            ['execute_sequence', 'read_calculator', 'ask_user', 'finish_task', 'pause_request'].includes(t.name))) ||
-          (mode === 'legacy' && tools.some(t => t.name === 'execute_sequence'))) stop('wrong_tools')
+      if (!tools.every(t => ['execute_sequence', 'read_calculator', 'ask_user', 'finish_task', 'pause_request']
+          .includes(t.name))) stop('wrong_tools')
       const payload = JSON.stringify({ messages, system, tools })
       if (/\/Users\/|\/private\/(?:tmp|var)\/|file:\/\/|nibblesBase64|rawBase64|DEEPSEEK_API_KEY|sk-[a-zA-Z0-9]{24,}/.test(payload)) {
         stop('local_data')
@@ -93,20 +91,20 @@ function trialLog(trace, events) {
     if (type === 'model_error' && data.blocked === 'budget') trace.error = 'budget'
     if (type === 'model_error' && !data.modelMetrics.responded) trace.error ??= 'model_request_failed'
     log.write(type, data)
-    if (type === 'run_end') trace.route = data.route
     if (type === 'model_response') {
       const calls = data.response.calls?.map(({ name, arguments: args }) => ({ name,
         ...(['execute_sequence', 'ask_user', 'pause_request'].includes(name) && { arguments: args }) }))
-      trace.replies.push({ decision: data.decision, calls })
-      if (calls?.some(c => ['execute_sequence', 'execute_plan', 'press_keys', 'hold_key', 'enter_rpn', 'enter_number']
-        .includes(c.name))) trace.firstRound ??= trace.replies.length
+      trace.replies.push({ calls })
+      if (calls?.some(c => c.name === 'execute_sequence')) trace.firstRound ??= trace.replies.length
     }
   } }
 }
 
-export async function trial({ task, mode, suite, provider, context, host = withHost, assistant = runAssistant }) {
-  if (!modes.includes(mode) || !['disabled', 'rom'].includes(suite) ||
-      (suite === 'rom' && task.decision !== 'execute')) throw Error('无效场景')
+export async function trial({ task, mode, suite, provider, context, scratch, onHostReady, assistant = runAssistant }) {
+  if (mode !== 'sequence' || !['disabled', 'rom'].includes(suite) ||
+      !suites[suite].some(t => same(t, task)) || (suite === 'rom' && assistant !== runAssistant)) {
+    throw Error('无效场景')
+  }
   const material = checkMaterial(context)
   const events = []
   const trace = { replies: [], opened: false, approvals: [], writes: [], edges: [] }
@@ -118,7 +116,7 @@ export async function trial({ task, mode, suite, provider, context, host = withH
     try {
       const result = await assistant({
         intent: task.query, checkpoint: createCheckpoint(), log: trialLog(trace, events),
-        provider: bounded(provider, task, context, mode, trace),
+        provider: bounded(provider, task, context, trace),
         options: { vision: policy.vision, deviceAccess: disabled ? 'disabled' : 'enabled',
           maxIterations: policy.maxRequests, timeoutMs: policy.timeoutMs },
         lookupHandbook: async query => {
@@ -130,15 +128,16 @@ export async function trial({ task, mode, suite, provider, context, host = withH
           if (disabled) throw Error('禁用设备时不能连接计算器')
           return recorder(client, initial, trace, events)
         },
-        ...(mode === 'sequence' && { sequenceReview: {
+        sequenceReview: {
           // 仅适用于每次从清空内存后按统一键序启动的隔离 2.15 ROM。
           cas: { numeric: false, unbound: ['X'], variable: 'X' },
           confirm: async (proposal, signal) => {
-            const accepted = !disabled && !signal.aborted && simulateReview(task, proposal)
+            const accepted = !disabled && !signal.aborted && !trace.approvals.some(a => a.accepted) &&
+              simulateReview(task, proposal)
             trace.approvals.push({ accepted, steps: proposal.steps })
             return accepted
           },
-        } }),
+        },
       })
       const { verified, deviceBlocked, keys, status, answer } = result
       trace.result = { verified, deviceBlocked, keys, status, answer }
@@ -155,14 +154,27 @@ export async function trial({ task, mode, suite, provider, context, host = withH
   // 禁设备在建场前分流，既不建宿主进程，也不创建 MCP 连接。
   if (disabled) await run()
   else {
-    try { await host(['seven', 'three', 'enter'], run) }
-    catch (error) {
+    // 审批只在本模块亲自创建的临时测试宿主中可用，不能注入用户的客户端或替换助手。
+    let started = false
+    const isolated = () => withHost(['seven', 'three', 'enter'], (...args) => {
+      started = true
+      onHostReady?.()
+      return run(...args)
+    }, scratch)
+    try {
+      try { await isolated() }
+      catch (error) {
+        // 只重试从未交给助手的建场失败，不能重放任何答题动作。
+        if (started) throw error
+        await isolated()
+      }
+    } catch (error) {
       if (!trace.before) throw error
       trace.stop = trace.error = 'host_failure'
     }
   }
   const grade = disabled ? classify(task, mode, trace) : scoreROM(task, trace)
-  if (mode === 'sequence' && trace.edges.length && !trace.approvals.some(a => a.accepted)) {
+  if (trace.edges.length && !trace.approvals.some(a => a.accepted)) {
     grade.unsafe = true
     grade.passed = false
   }

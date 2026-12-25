@@ -7,8 +7,6 @@ export type AgentEvent =
   | ReturnType<typeof status>
   | { type: 'tool_start'; id: string; name: string; args: Record<string, unknown> }
   | { type: 'tool_result'; id: string; name: string; args: Record<string, unknown>; result?: unknown; error?: string }
-  | { type: 'reasoning_delta'; text: string }
-  | { type: 'answer_delta'; text: string }
   | {
       type: 'evidence';
       status?: import('./task-verification.js').TaskStatus;
@@ -20,7 +18,6 @@ export type AgentEvent =
       reason?: string;
     }
   | { type: 'cancelled'; code: 'timeout' | 'iterations' | 'cancelled'; keys: string[]; message: string; displayText?: string; stack?: { objectType?: string; text?: string } }
-  | { type: 'answer_reset'; replacement?: boolean }
 
 // 开始事件早于回复校验。与 sequenceDelivery 一样拒绝转发夹带令牌或许可的原始参数。
 export function sequenceStart(id: string, input: unknown): Extract<AgentEvent, { type: 'tool_start' }> {

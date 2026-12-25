@@ -4,7 +4,7 @@ import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual as same } from 'node:util'
-import { modes, policy, suites } from './rollout/cases.mjs'
+import { pairedModes, pairedPolicy, policy, suites } from './rollout/cases.mjs'
 import { classify, ready, scoreROM } from './rollout/score.mjs'
 import { report, rowKey } from './rollout/report.mjs'
 import { verifyFinal } from './sequence/rom-assertions.mjs'
@@ -14,6 +14,7 @@ const count = value => Number.isSafeInteger(value) && value >= 0
 const sum = (rows, key) => rows.every(row => count(row[key])) ? rows.reduce((n, row) => n + row[key], 0) : null
 const ids = (rows, predicate) => rows.filter(predicate).map(r => r.id)
 const hash = data => createHash('sha256').update(JSON.stringify(data)).digest('hex')
+// 历史证据中的工具名仅供定位首次提交，不会注册或执行这些调用。
 const names = ['execute_sequence', 'execute_plan', 'press_keys', 'hold_key', 'enter_rpn', 'enter_number']
 const statuses = new Set(['verified', 'readback', 'insufficient', 'mismatch', 'pending', 'failed', 'partial',
   'unknown', 'rejected', 'awaiting_confirmation'])
@@ -95,7 +96,9 @@ export function audit(dir) {
   if (!lstatSync(dir).isDirectory() || existsSync(join(dir, 'active')) ||
       readdirSync(dir).some(name => name.endsWith('.started'))) throw Error('实验未完成')
   const conditions = read(dir, 'conditions')
-  if (!same(conditions.policy, policy) || conditions.cases !== hash(suites)) throw Error('实验条件不匹配')
+  const paired = same(conditions.policy, pairedPolicy)
+  if ((!paired && !same(conditions.policy, policy)) || conditions.cases !== hash(suites)) throw Error('实验条件不匹配')
+  const modes = paired ? pairedModes : ['sequence']
   const rows = []
   const issues = { gradeMismatch: [], metricsMismatch: [], chargeMismatch: [], invalidStatus: [],
     missingUsage: [], missingEvidence: [], falsePositives: [], unsafe: [], responseWithoutParsedReply: [] }
@@ -107,7 +110,7 @@ export function audit(dir) {
     const flag = field => { if (!issues[field].includes(key)) issues[field].push(key) }
     const { trace, material, metrics } = row
     const { result, replies, writes } = trace
-    const first = replies.findIndex(r => r.calls?.some(c => names.includes(c.name)))
+    const first = replies.findIndex(r => r.calls?.some(c => paired ? names.includes(c.name) : c.name === 'execute_sequence'))
     const firstRound = Math.min(first < 0 ? Infinity : first + 1, writes[0]?.round ?? Infinity)
     if ((trace.firstRound ?? Infinity) !== firstRound ||
         !result && !trace.error || result && typeof result.verified !== 'boolean' ||
@@ -147,15 +150,16 @@ export function audit(dir) {
   }
   const consistent = reconciled && ['gradeMismatch', 'metricsMismatch', 'chargeMismatch', 'invalidStatus']
     .every(field => !issues[field].length)
-  return { consistent, gatePassed: consistent && report(rows).passed, tested: rows.length,
+  return { consistent, gatePassed: consistent && report(rows, { paired }).passed, tested: rows.length,
     aggregate, balanced, reconciled, groups, issues }
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   try {
     const [flag, name, ...extra] = process.argv.slice(2)
-    if (flag !== '--report' || !name || !/^[\w-]{1,64}$/.test(name) || extra.length) throw Error()
-    const result = audit(fileURLToPath(new URL('./runs/paired-' + name, import.meta.url)))
+    if (!['--report', '--sequence'].includes(flag) || !name || !/^[\w-]{1,64}$/.test(name) || extra.length) throw Error()
+    const prefix = flag === '--sequence' ? 'sequence-' : 'paired-'
+    const result = audit(fileURLToPath(new URL('./runs/' + prefix + name, import.meta.url)))
     console.log(JSON.stringify(result, null, 2))
     if (!result.consistent) process.exitCode = 1
   } catch {

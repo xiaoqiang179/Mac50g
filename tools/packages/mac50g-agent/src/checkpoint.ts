@@ -1,14 +1,8 @@
-import type { PendingRequest } from './planning/dialogue.js'
 import { isAbortError, throwIfAborted } from './abort.js'
 import { idleOff } from './key-readback.js'
 import type { MCPToolHandle } from './mcp-client.js'
-import type { MatrixContinuation } from './planning/index.js'
-import { sameObject, type ObjectRead } from './planning/observe.js'
-import { createObjectMemory, createSequenceMemory, type SequenceRecord, type ObjectOutput, type ObjectUse, type VerifiedOperation } from './object-memory.js'
-import { matrixRows } from './planning/request.js'
-import { entryKeys } from './rpn-entry.js'
+import { createSequenceMemory, type SequenceRecord } from './sequence/memory.js'
 import { enrichStackResult } from './stack-formula.js'
-import { readBack } from './verify.js'
 
 interface Observation {
   displayText?: string
@@ -27,18 +21,11 @@ interface Write extends Observation {
 
 const uncertain = '上次按键结果未知，请先读回栈或纸带核对，勿重发。'
 const dialog = '未识别当前弹窗，暂停输入。请先重新读屏核对现场。'
-const reductions = ['RANK', 'DET', 'TRN'].map(command => entryKeys(command).join(' '))
-const generation = entryKeys('RANM').filter(key => key !== 'alpha').join(' ')
-
 function newTask(intent: string) {
   return {
     intent, steps: [] as string[], completed: 0, writes: [] as Write[], observation: {} as Observation,
-    // 单次续算凭据仅在本地内存中持有，不放入复盘、模型上下文或日志。
-    continuation: undefined as MatrixContinuation | undefined,
-    top: undefined as ObjectRead | undefined, outputs: [] as ObjectOutput[], saved: false,
-    uses: [] as ObjectUse[], operations: [] as VerifiedOperation[],
     idle: false, poweredOff: false, obscured: false, busy: false, lost: undefined as Write | undefined,
-    before: {} as Observation, samples: 0,
+    before: {} as Observation,
   }
 }
 type Task = ReturnType<typeof newTask>
@@ -57,12 +44,8 @@ function observe(task: Task, name: string, args: Record<string, unknown>, result
     task.obscured = Number(data.mainRegionUnrecognizedRatio) >= 0.5 ||
       /^\[未识别\]$/.test(current.displayText?.trim() ?? '')
   } else if (name === 'read_stack' && args.level === 1) {
-    const object = enrichStackResult(result) as ObjectRead
-    const value = data.available ? object.formula ?? object.text : undefined
-    task.samples = value && task.top && task.top.depth === object.depth && sameObject(task.top, object)
-      ? task.samples + 1 : 1
-    task.top = object
-    current.stack = value
+    const object = enrichStackResult(result) as { formula?: string; text?: string }
+    current.stack = data.available ? object.formula ?? object.text : undefined
   } else if (name === 'read_printer') {
     current.printer = data.available && typeof data.text === 'string' ? data.text.slice(-2048) : undefined
   } else return
@@ -75,35 +58,16 @@ function observe(task: Task, name: string, args: Record<string, unknown>, result
   if (write.state === 'accepted' && task.idle && !task.obscured && changed) write.state = 'executed'
 }
 
-function canUseMatrix(task: Task, requested: string[]) {
-  const { stack, depth } = task.observation
-  // 逐字 ALPHA 和锁定 ALPHA 均可输入命令；只接受确实以生成命令结束的未决操作。
-  const previous = task.lost?.requested.filter(key => key !== 'alpha').join(' ')
-  if (!task.idle || task.samples < 2 || task.before.depth === undefined || !stack ||
-      !previous?.endsWith(generation) || !reductions.includes(requested.join(' '))) return false
-  let rows: string[][]
-  try { rows = matrixRows(stack) } catch { return false }
-  if (rows.length > 10 || rows[0].length > 10 || rows.some(row => row.some(cell => !/^-?\d$/.test(cell)))) return false
-  const list = entryKeys('{' + rows.length + ' ' + rows[0].length + '}').join(' ')
-  // 同批生成时新增一层。分两批时，本轮已接收的尺寸列表被同尺寸矩阵替换。
-  return (depth === task.before.depth + 1 && previous === list + ' ' + generation) ||
-    (depth === task.before.depth && previous === generation && task.writes.at(-2)?.accepted.join(' ') === list)
-}
-
 // 每个计算器会话各持有一个实例，不持久化或还原机器。这里仅复核现场，续算由执行器处理。
 // 隔离网页可共享已消耗版本号，其他待办、现场和操作记录始终按会话创建。
 export function createCheckpoint(usedRevisions = new Set<string>()) {
   let task = newTask('')
-  const memory = createObjectMemory()
   const sequence = createSequenceMemory()
-  // 待澄清任务不导出到客户端，也不覆盖上次执行证据。
-  let pending: PendingRequest | undefined
   // 追问保留原话，不保存设备权限。回答问题后必须由本机会话重新核准。
   let question: { original: string; question: string } | undefined
-  const handles = new WeakMap<MCPToolHandle, MCPToolHandle>()
 
   function wrap(mcp: MCPToolHandle): MCPToolHandle {
-    const wrapped: MCPToolHandle = {
+    return {
       listTools: signal => mcp.listTools(signal),
       close: () => mcp.close(),
       async callTool(name, args, signal) {
@@ -120,14 +84,12 @@ export function createCheckpoint(usedRevisions = new Set<string>()) {
         const powerOn = active.poweredOff && active.writes.length === 0 && name === 'press_keys' &&
           requested.length === 1 && requested[0] === 'on'
         if (!release && active.obscured && !powerOn) throw new Error(dialog)
-        if (!release && active.lost && !canUseMatrix(active, requested)) throw new Error(uncertain)
+        // 未知写入只能由序列回执核实，任何命令都不能绕过此处继续输入。
+        if (!release && active.lost) throw new Error(uncertain)
         const write: Write = { tool: name, requested, accepted: [], state: 'requested' }
-        active.continuation = undefined
         active.writes.push(write)
         active.before = active.observation
         active.observation = {}
-        active.samples = 0
-        active.top = undefined
         active.idle = false
         active.poweredOff = false
         active.busy = true
@@ -161,43 +123,12 @@ export function createCheckpoint(usedRevisions = new Set<string>()) {
         }
       },
     }
-    handles.set(wrapped, mcp)
-    return wrapped
-  }
-
-  async function resume(mcp: MCPToolHandle, signal?: AbortSignal) {
-    const previous = task
-    const host = handles.get(mcp) ?? mcp
-    const stop = (reason: string) => ({ canContinue: false, reason })
-    if (!previous.intent || previous.busy) return stop('没有可恢复的空闲任务。')
-    // 冻结旧证据，不能让复查期间的读回改写对照值。
-    const expected = { ...previous.observation }
-    const tools = await host.listTools(signal)
-    if (!tools.some(tool => tool.name === 'get_status')) return stop('宿主未提供状态，无法核对。')
-    const current = await readBack(host, 0, undefined, signal, { timeoutMs: 2000 })
-    if (current.pending || current.readbackError || !current.environment) return stop('当前现场不稳定，请稍后重试。')
-    const { stackDepth, heldKeys } = current.environment.host
-    if (previous !== task || previous.busy || previous.lost || previous.writes.at(-1)?.state === 'unknown') return stop(uncertain)
-    if (previous.obscured || heldKeys?.length || !expected.displayText || current.displayText !== expected.displayText ||
-        expected.depth === undefined || stackDepth !== expected.depth ||
-        (stackDepth && (!expected.stack || (current.stack?.formula ?? current.stack?.text) !== expected.stack))) {
-      return stop('现场与检查点不一致或证据不足，不能直接继续。')
-    }
-    if (expected.printer !== undefined) {
-      const paper = await host.callTool('read_printer', {}, signal) as { available: boolean; text?: string }
-      if (!paper.available || paper.text?.slice(-2048) !== expected.printer) return stop('纸带已变化，请重新核对。')
-    }
-    if (previous.writes.at(-1)?.state === 'accepted') return stop('仅确认按键已接收，请先核对执行结果。')
-    if (previous.steps.length && previous.completed >= previous.steps.length) return stop('计划已全部完成，无需重发。')
-    if (!previous.steps.length && previous.writes.at(-1)?.state === 'verified') return stop('上次操作已验证，无需重发。')
-    return { canContinue: true, reason: '现场与检查点一致，没有可安全续算的完整步骤，未发键。' }
   }
 
   return {
-    wrap, resume, sequence,
+    wrap, sequence,
     // 首个受控写入才替换复盘内容。等待结果期间移除旧的可恢复凭据，异常退出也不能冒用。
     beginSequence(intent: string) {
-      pending = undefined
       question = undefined
       sequence.discard()
       task = newTask(intent)
@@ -233,42 +164,11 @@ export function createCheckpoint(usedRevisions = new Set<string>()) {
     // 尚未核准的澄清只留在本会话，不覆盖已执行任务，不能从客户端历史重建。
     sequenceQuestion: () => question && { ...question },
     setSequenceQuestion(value?: typeof question) { question = value && { ...value } },
-    pendingRequest: () => pending && structuredClone(pending),
-    setPending(value?: PendingRequest) { pending = value && structuredClone(value) },
-    objects: memory.entries,
-    matchesTop(expected: ObjectRead) {
-      return task.idle && !task.obscured && !task.lost && task.samples >= 2 &&
-        !!task.top && task.top.depth === expected.depth && task.observation.depth === expected.depth &&
-        sameObject(task.top, expected)
-    },
-    // 只在当前设备任务验证后开放操作引用。begin 会清除旧关系，失败任务不回退到更早的操作。
-    operations: () => structuredClone(task.operations),
-    stageOutputs(outputs: ObjectOutput[], uses: ObjectUse[] = []) {
-      task.outputs = structuredClone(outputs)
-      task.uses = structuredClone(uses)
-    },
-    begin(intent: string) { sequence.cancel(); pending = undefined; question = undefined; task = newTask(intent) },
-    hasContinuation() { return !!task.continuation },
-    takeContinuation() {
-      const saved = task.continuation
-      task.continuation = undefined
-      return saved
-    },
-    setPlan(steps: readonly string[], completed: number, continuation?: MatrixContinuation) {
-      if (!Number.isInteger(completed) || completed < 0 || completed > steps.length) throw new RangeError('计划进度超出步骤范围')
-      task.steps = [...steps]
-      task.completed = completed
-      task.continuation = structuredClone(continuation)
-    },
+    begin(intent: string) { sequence.cancel(); question = undefined; task = newTask(intent) },
     finish(verified: boolean) {
       if (!verified || task.lost) return
       const last = task.writes.at(-1)
       if (last?.state === 'executed') last.state = 'verified'
-      if (!task.saved && task.idle && !task.obscured && task.samples >= 2 && task.top &&
-          task.top.depth === task.observation.depth && task.completed === task.steps.length) {
-        task.operations = memory.remember(task.outputs, task.top, task.uses)
-        task.saved = true
-      }
     },
     snapshot() {
       const { intent, steps, completed, writes, observation } = task

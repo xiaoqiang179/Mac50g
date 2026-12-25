@@ -14,7 +14,7 @@ test('运算或绘图未结束时只报告等待中，不取临时栈', async ()
       calls.push(name);
       return { keyboardPending, cpuIdle: keyboardPending };
     });
-    assert.deepEqual(await readBack(mcp, 0, undefined, undefined, { timeoutMs: 0 }), { pending: true });
+    assert.deepEqual(await readBack(mcp, 0, undefined, { timeoutMs: 0 }), { pending: true });
     assert.deepEqual(calls, ['get_status']);
   }
 });
@@ -53,7 +53,7 @@ test('宿主返回同一对象时 JSON 字段顺序不影响稳定判定', async
     if (name === 'read_display_text') return { available: true, text: '1: 7' };
     return ++reads % 2 ? { available: true, text: '7' } : { text: '7', available: true };
   });
-  const evidence = await readBack(mcp, 0, undefined, undefined, { timeoutMs: 500 });
+  const evidence = await readBack(mcp, 0, undefined, { timeoutMs: 500 });
   assert.equal(evidence.stack?.text, '7');
   assert.equal(reads, 2);
 });

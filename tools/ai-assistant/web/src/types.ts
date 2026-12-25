@@ -28,7 +28,7 @@ export interface RunPayload {
   model?: string
   baseURL?: string
   vision?: boolean
-  history?: Array<{ role: 'user' | 'assistant'; content: string; reasoningContent?: string }>
+  history?: Array<{ role: 'user' | 'assistant'; content: string }>
 }
 
 export type ToolStatus = 'running' | 'done' | 'error'
@@ -41,7 +41,6 @@ export interface ToolCallRecord {
   readonly detail: string
   error?: string
   result?: unknown
-  args: Record<string, unknown>
   status: ToolStatus
 }
 
@@ -68,7 +67,6 @@ export interface ChatMessage {
   role: 'user' | 'assistant'
   text: string
   activity: ActivityEntry[]
-  reasoningSource?: string
   evidence?: Evidence
   error?: Feedback
   stopped?: Feedback
@@ -90,4 +88,3 @@ export type StreamEvent =
   | { type: 'done'; result: { status?: TaskStatus; answer: string; keys: string[]; displayText?: string; stack?: { objectType?: string; text?: string; formula?: string }; verified: boolean; readBack?: boolean; mismatch?: boolean; toolCallCount: number } }
   | ({ type: 'error' } & Feedback)
   | ({ type: 'cancelled'; displayText?: string; stack?: { objectType?: string; text?: string; formula?: string } } & Feedback)
-  | { type: 'answer_reset' }

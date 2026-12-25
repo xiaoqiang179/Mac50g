@@ -1,12 +1,12 @@
-import { operationNoun, repeatedAction } from './operation-reference.js';
+import { operationNoun, repeatsPrint } from './operation-reference.js';
 
 // 授权只从本轮用户原话派生。模型、手册、对话历史都不能自行扩大目标或份数。
 export const readOnly = /如何|怎样|怎么|什么用|是什么|会发生|为什么|只读|只(?:想)?(?:问|看|了解|解释|说明)|(?:不要|禁止|不许|别|勿)\s*(?:操作|按键|执行|动手)|^(?:请)?(?:解释|说明|介绍|教我)|\b(?:how (?:can|do|to)|what (?:does|if)|explain|read.only|do not (?:execute|press))\b/i;
 export const negative = /不(?:要|用|许|允许|准|得|必|可|能|切|改|设|存|写|覆盖)|禁止|(?<!分)别|勿|无需|保持|等我|先确认|如果|若|未经|[?？]|\b(?:without|never|don['’]t|do not|unless|if)\b/i;
 export const noWake = /(?:勿|不[要用许准得]?|别|禁止|无需)\s*(?:自动)?(?:开机|唤醒|按\s*on)|保持关机|\b(?:do not|don['’]t|never|without)\s+(?:wake|waking|(?:turn|power|press)(?:ing)? on)\b/i;
 export const clearRequest = /(?:(?:请)?(?:帮我)?清(?:空|除)?(?:计算器|当前)?(?:堆)?栈|(?:please )?clear (?:the )?stack)/i;
-export const destructiveRequest = /删除变量|重置内存|清空内存|恢复出厂|\b(?:purge|factory reset)\b/i;
-export const storeTarget = /(?:存入|存到|保存为|写入|赋值给|覆盖|store .{1,24} (?:in|as))\s*(?:变量\s*)?['‘“]?([a-z][a-z0-9]*)\b/i;
+const destructiveRequest = /删除变量|重置内存|清空内存|恢复出厂|\b(?:purge|factory reset)\b/i;
+const storeTarget = /(?:存入|存到|保存为|写入|赋值给|覆盖|store .{1,24} (?:in|as))\s*(?:变量\s*)?['‘“]?([a-z][a-z0-9]*)\b/i;
 
 // 这些操作有独立的授权流程，当前结构化步骤不能代表它们。防止只完成原题的一部分。
 export function needsSeparateAuthorization(text: string) {
@@ -33,10 +33,6 @@ export function splitPrint(intent: string) {
   if (task) return { task, effect };
 }
 
-export function withoutPaperDestination(text: string) {
-  return text.replace(/(?:到|在|至)(?:打印机的?)?纸带上?$|(?:到|至)打印机(?:上)?$|\s+on (?:the )?(?:paper|tape)$/i, '');
-}
-
 function targets(part: string): PrintScope[] {
   const scopes: PrintScope[] = [];
   if (/栈顶|第\s*[1一]\s*层|\b(?:top|PR1)\b/i.test(part)) scopes.push('top');
@@ -53,7 +49,7 @@ function targets(part: string): PrintScope[] {
 // 保留“只打印结果，别印整个栈”这种明确的排除条件。含糊、否定和多个正向目标都不授权。
 export function printScope(intent: string): PrintScope | undefined {
   // 省略宾语只能交给本机已绑定的对象操作，不能凭这句话直接打印栈顶。
-  if (repeatedAction(intent) === 'PR1') return 'object';
+  if (repeatsPrint(intent)) return 'object';
   intent = intent.replace(operationNoun, '对象');
   if (!printing.test(intent) || readOnly.test(intent) || /如果|若|等我|先确认|未经|[?？]|\b(?:if|unless)\b/i.test(intent)) return;
   const requested: PrintScope[] = [];
@@ -76,16 +72,9 @@ export function printScope(intent: string): PrintScope | undefined {
   return requested[0];
 }
 
-export function printCommand(scope?: PrintScope) {
-  if (scope === 'stack') return 'PRST';
-  if (scope === 'screen') return 'PRLCD';
-  if (scope === 'top' || scope === 'result') return 'PR1';
-  // 具名或回指的对象必须另有本地解析的绑定，不能凭 PR1 的按键获得许可。
-}
-
 // 独立打印请求不能隐含“先改栈再打印”。含计算步骤的请求仍须逐步通过原题与权限检查。
 export function printOnly(intent: string) {
-  if (repeatedAction(intent) === 'PR1') return true;
+  if (repeatsPrint(intent)) return true;
   intent = intent.replace(operationNoun, '对象');
   const clauses = intent.split(/[，,。；;！!\n]/).map(s => s.trim()).filter(s => s && !exclude.test(s));
   return clauses.length === 1 && printing.test(clauses[0]) &&
@@ -93,7 +82,7 @@ export function printOnly(intent: string) {
 }
 
 // 同一句里有创建动词和参数，也可能只是在描述先前的对象。
-export const priorReference = /#\d+|刚才|刚刚|上一?[次轮个]|之前|已有|原来|原始|(?:生成|创建|算出|求出)(?:出来)?的|\b(?:last|existing|previous|original|generated|created)\b/i;
+const priorReference = /#\d+|刚才|刚刚|上一?[次轮个]|之前|已有|原来|原始|(?:生成|创建|算出|求出)(?:出来)?的|\b(?:last|existing|previous|original|generated|created)\b/i;
 
 // 有“随机”字样的历史对象并不授权消耗新的随机数。
 export function mayGenerate(intent: string, command: string) {

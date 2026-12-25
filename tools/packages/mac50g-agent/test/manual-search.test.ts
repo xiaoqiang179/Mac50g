@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import init, { type Database } from 'sql.js';
-import { searchManual } from '../src/assistant.js';
+import { searchManual } from '../src/manual-search.js';
 
 const digest = 'a'.repeat(64);
 const vector = new Uint8Array(4096);

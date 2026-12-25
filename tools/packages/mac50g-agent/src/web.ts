@@ -29,7 +29,6 @@ export interface WebServerOptions {
   socketPath: string;
   serverEntry: string;
   webDist: string;
-  settleMs: number;
   maxIterations: number;
   timeoutMs?: number;
   /** 由本机启动入口配置，不能从请求体选择数据库或检索程序。 */
@@ -38,8 +37,6 @@ export interface WebServerOptions {
   createProvider?: typeof createProvider;
   createMCPClient?: () => MCPToolHandle & { connect?: (signal?: AbortSignal) => Promise<void> };
   sequenceTrial?: (intent: string) => SequenceTrial;
-  /** 普通会话默认审阅序列，只有宿主可以为新会话指定旧入口。 */
-  sequenceRollout?: () => boolean;
 }
 
 class RunGate {
@@ -134,8 +131,6 @@ function serveStatic(res: ServerResponse, webDist: string, pathname: string): vo
 export async function startWebServer(options: WebServerOptions): Promise<WebServerHandle> {
   // 试验入口仅由进程内的测试装配，禁止把缺失的替身回退到真实服务或个人计算器。
   const { sequenceTrial, createMCPClient, createProvider: injectedProvider } = options;
-  if (options.sequenceRollout !== undefined && (sequenceTrial !== undefined ||
-      typeof options.sequenceRollout !== 'function')) throw Error('不能混用发布策略与隔离脚本');
   if (sequenceTrial !== undefined && (typeof sequenceTrial !== 'function' || typeof createMCPClient !== 'function'
     || typeof injectedProvider !== 'function' || injectedProvider === createProvider)) {
     throw Error('序列试验需要同时注入模拟模型和隔离计算器');
@@ -151,7 +146,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
   // 换 conversationId 或重载页面不能让已执行的试验版本再次打印或生成。
   const consumed = sequenceTrial ? new Set<string>() : undefined;
   // 本地网页一次只执行一个任务。切换窗口或重新载入后丢弃此前会话。
-  let conversation: { id: string; traceId: string; turn: number; reviewed: boolean; checkpoint: ReturnType<typeof createCheckpoint> } | undefined;
+  let conversation: { id: string; traceId: string; turn: number; checkpoint: ReturnType<typeof createCheckpoint> } | undefined;
   let pending: { id: string; finish: (approved: boolean) => void } | undefined;
   const server = createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/api/health') {
@@ -196,8 +191,8 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         return;
       }
 
-      if (!body || ['sequenceTrial', 'sequenceReview', 'sequenceRollout'].some(key => Object.hasOwn(body, key))) {
-        return writeJSON(res, 400, { code: 'invalidJSON', error: '请求体不能选择序列试验' });
+      if (!body || ['sequenceTrial', 'sequenceReview', 'sequenceRollout', 'executor'].some(key => Object.hasOwn(body, key))) {
+        return writeJSON(res, 400, { code: 'invalidJSON', error: '请求体不能指定执行入口或审批方式' });
       }
       if (typeof body.intent !== 'string' || !body.intent || !body.apiKey || !body.provider) {
         writeJSON(res, 400, { code: 'missingFields', error: body.language === 'en' ? 'Missing intent, API key or provider.' : '缺少 intent / apiKey / provider' });
@@ -252,20 +247,16 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         connection = mcp;
         const id = body.conversationId;
         if (!id || conversation?.id !== id) {
-          // 隔离试验自带目标，不能再走审阅。普通会话只选一次入口，失败后不跨版本重试。
-          const reviewed = sequenceTrial === undefined && (options.sequenceRollout ? options.sequenceRollout() : true);
-          if (typeof reviewed !== 'boolean') throw Error('无效的会话发布策略');
-          conversation = { id: id || randomUUID(), traceId: randomUUID(), turn: 0, reviewed, checkpoint: createCheckpoint(consumed) };
+          conversation = { id: id || randomUUID(), traceId: randomUUID(), turn: 0, checkpoint: createCheckpoint(consumed) };
         }
         log = await openConversationLogOrWarn({
           // 会话使用本机生成的只读标识，客户端提交的任意串不作为日志身份。
           conversationId: conversation.traceId, turnId: ++conversation.turn,
-          agentBuild: agentBuildID, executor: conversation.reviewed || proposal ? 'sequence' : 'legacy',
+          agentBuild: agentBuildID, executor: 'sequence',
           provider: provider.name,
           ...(provider.model ? { model: provider.model } : {}),
           intent: body.intent,
           options: {
-            settleMs: options.settleMs,
             maxIterations: Number.isFinite(options.maxIterations) ? options.maxIterations : 'unlimited',
             timeoutMs: Number.isFinite(timeoutMs) ? timeoutMs : 'unlimited',
             thinking: true,
@@ -295,11 +286,11 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         const result = await runAssistant({
           checkpoint: conversation.checkpoint,
           sequenceTrial: proposal,
-          sequenceReview: conversation.reviewed ? {
+          sequenceReview: proposal ? undefined : {
             // 白名单只展示本机投影结果，不向页面交付设备身份、许可或可反序列化的执行句柄。
             confirm: ({ intent, operations, goals, prints, wake }, signal) =>
               confirm({ kind: 'sequence', intent, operations, goals, prints, ...(wake && { wake }) }, signal),
-          } : undefined,
+          },
           lookupHandbook: options.lookupHandbook,
           confirmClear: confirm,
           language: body.language === 'en' ? 'en' : 'zh-Hans',
@@ -312,7 +303,6 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
           history,
           signal: run.signal,
           options: {
-            settleMs: options.settleMs,
             maxIterations: options.maxIterations,
             timeoutMs,
             vision: body.vision === true,

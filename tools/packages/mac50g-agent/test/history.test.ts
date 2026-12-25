@@ -2,10 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { runAssistant } from "../src/assistant.js";
-import { boundTranscript, routeUserContent, transcriptMessages } from "../src/history.js";
-import type { MCPToolHandle } from "../src/mcp-client.js";
+import { boundTranscript, routeUserContent } from "../src/history.js";
 import type { LLMProvider } from "../src/providers/provider.js";
-import { interpretation } from "./interpret-fixture.js";
 
 test("历史只保留可见文本并丢掉过旧轮次", () => {
   const turns = boundTranscript([
@@ -43,64 +41,29 @@ test("历史按轮数或字数裁剪后仍以用户消息开头", () => {
   assert.deepEqual(boundTranscript([{ role: "assistant", content: "a" }]), []);
 });
 
-test("追问会进入路由和计算器消息，工具轨迹不会", async () => {
+test("追问与可见历史合并给序列模型，工具轨迹、审批与客户端私有字段不随历史进入", async () => {
   const intent = "再加 1";
-  const requests: Array<{ tools: unknown[]; messages: Array<{ role: string; content: unknown }> }> = [];
-  const provider: LLMProvider = {
-    name: "fake",
-    listModels: async () => [],
-    complete: async (request) => {
-      requests.push({ tools: request.tools, messages: request.messages });
-      if (requests.length === 1) {
-        assert.deepEqual(request.tools.map(tool => tool.name), ["interpret_request"]);
-        return interpretation(intent);
-      }
-      return { kind: "final", text: "结果是 3" };
-    },
-  };
-  const mcp: MCPToolHandle = {
-    listTools: async () => [{ name: "press_keys" }],
-    callTool: async (name) => {
-      if (name === "lock_input") return { token: "tok", locked: true };
-      if (name === "get_capabilities") return { keys: ["one"] };
-      if (name === "read_display_text") return { available: true, text: "1: 3" };
-      if (name === "get_status") return { stackDepth: 1 };
-      if (name === "read_stack") return { available: true, text: "3" };
-      return { ok: true };
-    },
-    close: async () => {},
-  };
+  const requests: Parameters<LLMProvider["complete"]>[0][] = [];
+  const unused = async (): Promise<never> => assert.fail("追问不得审批或访问设备");
   const result = await runAssistant({
-    provider,
-    intent,
+    intent, sequenceReview: { confirm: unused }, openCalculator: unused,
     history: [
       { role: "user", content: "计算 2" },
-      { role: "assistant", content: "结果是 2" },
+      { role: "assistant", content: "结果是 2", reasoningContent: "私有签名", approved: true },
+      { role: "tool", content: "press_keys" },
     ],
-    openCalculator: async () => mcp,
-    lookupManual: async () => ({ mode: "keyword", results: [] }),
-    options: { settleMs: 0, autoPrepare: false, timeoutMs: 5_000 },
+    provider: {
+      name: "fake", listModels: async () => [],
+      async complete(request) {
+        requests.push(request);
+        return { kind: "tool_calls", calls: [{ id: "ask", name: "ask_user", arguments: { question: "加到哪个值？" } }] };
+      },
+    },
   });
-  assert.equal(result.verified, false);
-  assert.equal(result.status, "insufficient");
-  assert.match(String(requests[0]?.messages[0]?.content), /计算 2/);
-  assert.match(String(requests[0]?.messages[0]?.content), /本轮请求：再加 1/);
-  const agentMessages = requests[1]?.messages ?? [];
-  assert.deepEqual(agentMessages.slice(0, 2).map((message) => message.role), ["user", "assistant"]);
-  assert.equal(agentMessages[0]?.content, "计算 2");
-  assert.equal(String(agentMessages.at(-1)?.content).startsWith("再加 1"), true);
-  assert.equal(JSON.stringify(agentMessages).includes("press_keys"), false);
-});
-
-test("可见历史携带供应商需要回放的 reasoning_content", () => {
-  const history = boundTranscript([
-    { role: "user", content: "算 13" },
-    { role: "assistant", content: "13", reasoningContent: "先按 1" },
-  ]);
-  assert.equal(history[1]?.reasoningContent, "先按 1");
-  assert.deepEqual(transcriptMessages(history)[1], {
-    role: "assistant", content: "13", toolCalls: [], replay: { reasoningContent: "先按 1" },
-  });
+  assert.equal(result.status, "awaiting_confirmation");
+  assert.equal(requests.length, 1);
+  assert.deepEqual(requests[0].messages, [{ role: "user", content: "最近对话：\n用户：计算 2\n助手：结果是 2\n\n本轮请求：再加 1" }]);
+  assert.ok(requests[0].tools.some(t => t.name === "execute_sequence"));
 });
 
 test("调试记录分清客户端筛选、服务端裁剪和保留内容，摘要不能污染历史", async () => {

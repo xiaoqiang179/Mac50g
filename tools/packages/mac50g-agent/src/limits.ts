@@ -1,7 +1,4 @@
-// 网页服务的默认边界。runAgent 在调用方没传上限时仍不限制，
-// 方便回放和库测试显式选择轮数。
-
-// 真实回放 limit-sin 需要 57 轮迭代；默认上限留出余量，避免截断已验证过的任务。
+// 序列循环始终保留本机上限，网页或评测只可进一步收紧。
 export const DEFAULT_MAX_ITERATIONS = 64;
 export const DEFAULT_TIMEOUT_MS = 180_000;
 export const DEFAULT_LOCK_TTL_MS = 180_000;

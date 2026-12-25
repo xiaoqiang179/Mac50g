@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { matchesPrintedObject, type Paper } from '../src/planning/paper.js';
+import { matchesPrintedObject, type Paper } from '../src/print-lines.js';
 
 const empty: Paper = { available: true, bytes: 0, text: '', lineCount: 0, graphicsLineCount: 0 };
 const stack = { available: true, depth: 1 };
