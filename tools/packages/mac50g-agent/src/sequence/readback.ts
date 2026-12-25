@@ -66,19 +66,20 @@ function validateLayers(value: unknown, depth: number): string[] | null {
   return objects;
 }
 
-function sample(data: z.infer<typeof capture>, depth: number): Sample {
-  const frame = readSequenceDisplay(data.display);
+function sample(data: z.infer<typeof capture>, depth: number, expectedInput?: string): Sample {
+  const frame = readSequenceDisplay(data.display, expectedInput);
   const paper = readPaper(data.printer);
   const objects = data.available && data.depth === depth ? validateLayers(data.levels, depth) : null;
   // 未读到的层不能降级成 unknown。弹窗期间即使宿主读到了对象，也不能当作用户栈。
-  const issue = !frame?.display ? 'missing_display' : !frame.main ? 'not_main_stack'
+  const issue = !frame?.display ? 'missing_display' : expectedInput && !frame.verifiedEntry ? 'entry_mismatch'
+    : !frame.main && !frame.verifiedEntry ? 'not_main_stack'
     : !objects ? (data.reason === 'depth_limit' || data.reason === 'nibble_limit' ? data.reason : 'incomplete_stack')
     : !paper ? 'unavailable_paper' : undefined;
   return { frame, paper, objects, issue };
 }
 
 function decode({ frame, paper, objects, issue, device }: Sample): SequenceObservation {
-  if (!objects || !frame?.main) return { ...failure(issue!), frame, paper };
+  if (!objects || (!frame?.main && !frame?.verifiedEntry) || issue === 'entry_mismatch') return { ...failure(issue!), frame, paper };
   // 先逐字节比较两次快照，再解码。对象标识只用于本机跨步核验，不向模型传原始字节。
   const identities = objects.map(value => createHash('sha256').update(value, 'base64').digest('hex'));
   const nibbleCounts = objects.map(value => Buffer.byteLength(value, 'base64'));
@@ -100,10 +101,12 @@ interface ReadOptions {
   intervalMs?: number;
   signal?: AbortSignal;
   sessionID?: string;
+  expectedInput?: string;
 }
 
 export async function readSequenceSnapshot(
-  mcp: Pick<MCPToolHandle, 'callTool'>, { timeoutMs = 5000, intervalMs = 100, signal, sessionID }: ReadOptions = {},
+  mcp: Pick<MCPToolHandle, 'callTool'>,
+  { timeoutMs = 5000, intervalMs = 100, signal, sessionID, expectedInput }: ReadOptions = {},
 ): Promise<SequenceObservation> {
   throwIfAborted(signal);
   const timeout = AbortSignal.timeout(timeoutMs);
@@ -132,7 +135,7 @@ export async function readSequenceSnapshot(
           return failure('device_changed');
         }
         if (!end && before.stackDepth === after.stackDepth && raw.data.reason !== 'busy') {
-          const next = sample(raw.data, after.stackDepth!);
+          const next = sample(raw.data, after.stackDepth!, expectedInput);
           if (identity.success) next.device = identity.data;
           if (previous && isDeepStrictEqual(previous, next)) return decode(next);
           previous = next;

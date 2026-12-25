@@ -19,9 +19,10 @@ export interface SequenceDisplay {
   lcd: NonNullable<SequenceReply['lcd']>;
   display: SequenceReply['result']['display'];
   main: boolean;
+  verifiedEntry?: boolean;
 }
 
-export function readSequenceDisplay(value: unknown): SequenceDisplay | null {
+export function readSequenceDisplay(value: unknown, expectedInput?: string): SequenceDisplay | null {
   const parsed = frame.safeParse(value);
   if (!parsed.success) return null;
   // 同一次宿主采样的像素用于稳定性和图形打印核对，PNG 单独交付，不从 OCR 重新绘制。
@@ -53,9 +54,20 @@ export function readSequenceDisplay(value: unknown): SequenceDisplay | null {
   const header = parseDisplayHeader(body);
   const draft = elements.some(e => !e.key && e.x === 0 && e.y === 64 && e.height === 8 && !/^1:/.test(e.text));
   const dialog = softkeys.some(s => /^(?:CANCL|CANCEL|OK|YES|NO)$/.test(s));
-  result.main = header.mode === 'RPN' && !!header.angle && !!header.base &&
-    /^\{[^}\n]+\}/m.test(body) && /^1:/m.test(body) && !/◄|\bPRG\b|\bError\s*:/i.test(body) &&
-    !draft && !dialog && menu.length === 6 &&
+  const stackLayout = header.mode === 'RPN' && !!header.angle && !!header.base &&
+    /^\{[^}\n]+\}/m.test(body) && /^1:/m.test(body) && !/\bPRG\b|\bError\s*:/i.test(body) &&
+    !dialog && menu.length === 6 &&
     !elements.some(e => e.selected === true) && mainRegionUnrecognizedRatio < 0.5;
+  result.main = stackLayout && !draft && !body.includes('◄');
+  if (expectedInput && stackLayout) {
+    // 只有本段键序在当前步留下的单行草稿才可读栈，不能拿它给新序列作起点。
+    const line = elements.filter(e => !e.key && e.y === 64 && e.height === 8);
+    // ROM 的光标会闪烁，隐藏时仍须看见紧跟 1: 的完整回显，不能省略任意字符。
+    const rows = body.split('\n');
+    const echo = rows.at(-1);
+    result.verifiedEntry = line.length === 1 && line[0].x === 0 && line[0].text === echo &&
+      /^1:/.test(rows.at(-2) ?? '') && !rows.slice(0, -1).some(row => row.includes('◄')) &&
+      (echo === expectedInput || echo === expectedInput + '◄');
+  }
   return result;
 }

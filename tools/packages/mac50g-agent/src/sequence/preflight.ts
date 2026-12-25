@@ -7,6 +7,7 @@ import { encodeObject } from './object.js';
 import { checkGeneration, checkIntent, checkPrint, type PrintGrant, type SequenceAuthority, type ValueRef } from './permissions.js';
 import { sequenceStackSchema, type SequenceReply, type SequenceStack } from './result.js';
 import { rejected } from './validation.js';
+import { pendingEntry } from './entry.js';
 
 export interface SequenceScene {
   model: string;
@@ -29,6 +30,7 @@ interface Slot {
 }
 
 interface PreparedStep extends CompiledStep {
+  entry?: NonNullable<ReturnType<typeof pendingEntry>>;
   // 这是待核验的对象依赖与栈顺序，不包含预测数值，也不能作为设备的读回返回。
   expected: ValueRef[];
   checks: Pick<ValueFacts, 'kind' | 'shape'>[];
@@ -175,10 +177,18 @@ export function preflightSequence(
     checkIntent(permit);
     const stack = initial(scene, permit);
     const project = trace(permit, { angle: header.angle, cas: scene.cas }, stack, scene.screenIdentity);
-    const steps = compiled.steps.map(step => {
+    const steps: PreparedStep[] = [];
+    for (const step of compiled.steps) {
       position = step.step;
-      return project(step);
-    });
+      const result = project(step);
+      if (step.pending) {
+        result.entry = pendingEntry(step.pending);
+        if (!result.entry) {
+          return rejected(total, position, 'unsupported_split', '无法在该位置核对命令行，请在同一步内完成录入');
+        }
+      }
+      steps.push(result);
+    }
     // 允许获准对象临时交换位置，但不能把旧值埋在新值中间，或改变保留对象之间的次序。
     let previous = Infinity;
     for (const { old } of stack) {

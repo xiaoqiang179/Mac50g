@@ -98,6 +98,10 @@ export function authorizeSequence(
       if (!scene) return rejected(total, null, 'invalid_baseline', '缺少可验证的初始设备快照');
       const plan = preflightSequence(parsed, state.permit, scene);
       if ('result' in plan) return plan;
+      // 一步只有一次现场。两个动作连在一起会把错输的对象先消耗掉，事后无法核对来源；
+      // 不擅自拆分或修改模型的步骤，在首键前返回需要调整的位置。
+      const packed = plan.steps.find(s => s.actions.length > 1 || (s.actions.length && s.pending));
+      if (packed) return rejected(total, packed.step, 'packed_actions', '请将不同录入或命令分步提交，以便逐项核验');
       const checked = startEvidence(plan, before);
       if ('result' in checked) return checked;
       const sessionID = before.device!.sessionID;

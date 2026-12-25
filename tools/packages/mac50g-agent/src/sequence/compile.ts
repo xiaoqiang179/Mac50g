@@ -17,6 +17,8 @@ export interface CompiledStep {
   op: SequenceStep;
   keys: string[];
   actions: Action[];
+  // 跨步原始输入尚未提交的部分，不能仅凭用户栈未变就继续。
+  pending?: string[];
 }
 export interface CompiledSequence { steps: CompiledStep[]; keyCount: number }
 
@@ -94,7 +96,7 @@ export function compileSequence(
     }
     keyCount += keys.length;
     if (keys.length > maxKeysPerStep || keyCount > maxKeys) return rejected(total, step, 'key_budget', '按键超过单步或整段预算');
-    steps.push({ step, op, keys, actions });
+    steps.push({ step, op, keys, actions, ...(partial.length ? { pending: [...partial] } : {}) });
   }
   return { steps, keyCount };
 }

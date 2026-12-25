@@ -67,10 +67,12 @@ export async function runSteps(plan: PreparedSequence, evidence: Evidence, run: 
       inputSent = true;
       // 最后一个 tap 的回执只表示已入队，不能在按下之前误用上一帧。
       await sleep(80, signal);
-      const after = await readSequenceSnapshot(tools, { sessionID, signal, timeoutMs: run.readTimeoutMs });
+      const after = await readSequenceSnapshot(tools, {
+        sessionID, signal, timeoutMs: run.readTimeoutMs, expectedInput: step.entry?.text,
+      });
       if (!run.current()) return evidence.stop('stale_authority', '任务或授权已改变，停止后续操作', true, after, true);
-      if (after.device?.modifiers) {
-        return evidence.stop('modifier_pending', '修饰键未释放，已停止后续操作', true, after);
+      if (!after.issue && after.device?.modifiers !== (step.entry?.modifiers ?? 0)) {
+        return evidence.stop('modifier_pending', '修饰键状态与预期不符，已停止后续操作', true, after);
       }
       const reply = evidence.record(after);
       if (reply) return reply;
