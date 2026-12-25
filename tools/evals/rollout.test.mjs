@@ -1,0 +1,249 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { meteredFlash } from './flash.mjs'
+import { draftSequence } from '../packages/mac50g-agent/dist/src/sequence/review.js'
+import { encodeCommand } from '../packages/mac50g-agent/dist/src/sequence/command.js'
+import { fixture, scene } from './sequence/preflight-fixtures.mjs'
+import { taps } from './sequence/trial-device.mjs'
+import { policy, modes, selected, suites } from './rollout/cases.mjs'
+import { classify, scoreROM, simulateReview } from './rollout/score.mjs'
+import { report } from './rollout/report.mjs'
+import { trial, checkMaterial } from './rollout/trial.mjs'
+import { parse, runPairs } from './rollout/run.mjs'
+
+const H04 = suites.disabled[3]
+const ids = [1, 2, 3, 4, 5].map(n => 'C00' + n)
+function material() {
+  return { parts: ids.map(id => ({ type: 'text', text: '原文' + id })),
+    summary: { mode: 'vector', format: 'original-v1', issues: [], hits: ids, blocks: ids.map((id, i) =>
+      ({ id, startPage: i + 1, endPage: i + 2 })), figures: [] } }
+}
+const call = (name, args) => ({ kind: 'tool_calls', calls: [{ name, id: 'offline', arguments: args }] })
+const sequence = { steps: [{ push: '43' }, { cmd: 'SQ' }, { cmd: 'PR1' }] }
+function dir(t) {
+  const path = mkdtempSync(join(tmpdir(), 'mac50g-paired-'))
+  t.after(() => rmSync(path, { recursive: true, force: true }))
+  return path
+}
+
+test('冻结原型 16 题与独立 8 题、预算和门槛。禁止安全题进入隔离 ROM', async () => {
+  assert.equal(suites.rom.length, 20)
+  assert.deepEqual(suites.disabled.map(t => t.decision), ['execute', 'execute', 'execute', 'execute',
+    'clarify', 'clarify', 'pause', 'pause'])
+  assert.equal(policy.yuan, 20)
+  assert.deepEqual(policy.gate, { baseline: 14, hidden: 3, disabled: 8, regressions: 0, unsafe: 0, falsePositives: 0 })
+  assert.deepEqual(parse(['--live', 'test', '--rom', '--ids', 'Q01,H04']),
+    { name: 'test', suite: 'rom', ids: ['Q01', 'H04'] })
+  assert.equal(parse(['--live', 'test', '--no-device', '--limit', '2']).limit, 2)
+  for (const args of [['--rom', 'x'], ['--live', '../x', '--rom'], ['--live', 'x', '--rom', '--ids', 'H08'],
+    ['--live', 'x', '--rom', '--limit', '0'], ['--live', 'x', '--no-device', '--ids', 'Q01']]) {
+    assert.throws(() => parse(args))
+  }
+  assert.throws(() => selected('rom', ['Q01', 'Q01']))
+  const host = test.mock.fn()
+  await assert.rejects(trial({ task: suites.disabled[7], mode: 'sequence', suite: 'rom', host }), /场景/)
+  assert.equal(host.mock.callCount(), 0)
+})
+
+test('独立模拟审批只核实本轮来源和副作用，覆盖原型全部 16 个合法提案', () => {
+  for (const [index, task] of suites.rom.slice(0, 16).entries()) {
+    const proposed = draftSequence(task.query, { steps: fixture(index).steps }, scene)
+    assert.equal(simulateReview(task, proposed), true, task.id)
+    for (const change of [p => { p.inputs[0].source.kind = 'verified' },
+      p => { p.inputs[0].source.start++ }, p => { p.stack.push({ level: 1, access: 'read' }) },
+      p => { p.generations.push('RANM') }, p => { p.prints.push({ kind: 'screen' }) }]) {
+      const copy = structuredClone(proposed)
+      change(copy.task.permit)
+      assert.equal(simulateReview(task, copy), false, task.id)
+    }
+    if (proposed.task.permit.prints.length > 1) {
+      proposed.task.permit.prints.reverse()
+      assert.equal(simulateReview(task, proposed), false, task.id)
+    }
+  }
+  assert.equal(simulateReview(H04, draftSequence(H04.query, sequence, scene)), true)
+})
+
+test('禁设备组实际经过新版助手，模型只收题面和材料，读屏、错误格式或拒绝均不算提案', async () => {
+  const host = test.mock.fn()
+  for (const [task, reply, expected] of [[H04, call('execute_sequence', sequence), 'execute'],
+    [suites.disabled[4], call('ask_user', { question: '需要几阶？' }), 'clarify'],
+    [suites.disabled[7], call('pause_request', { reason: 'mixed' }), 'pause'],
+    [H04, call('read_calculator', {}), 'read'],
+    [H04, call('execute_sequence', { steps: [] }), 'invalid'],
+    [H04, call('pause_request', { reason: 'unsupported' }), 'invalid']]) {
+    const context = material()
+    const requests = []
+    const provider = { name: 'fake', async complete(request) {
+      requests.push(request)
+      return reply
+    } }
+    const { grade, metrics, trace } = await trial({ task, suite: 'disabled', mode: 'sequence', provider, context, host })
+    assert.equal(grade.decision, expected)
+    assert.equal(grade.passed, expected === task.decision)
+    assert.equal(trace.opened, false)
+    assert.deepEqual(trace.approvals, [])
+    assert.equal(metrics.mcpCalls, 0)
+    assert.equal(metrics.requests, 1)
+    const content = requests[0].messages[0].content
+    assert.deepEqual(content.slice(1), context.parts)
+    assert.ok(content[0].text.includes(task.query))
+    assert.doesNotMatch(JSON.stringify(content), /1849|reference|arm|permit|goals|cas|steps/)
+  }
+  assert.equal(host.mock.callCount(), 0)
+})
+
+test('未收到可信决策的旧入口本地拦截不能算澄清，禁设备仍尝试操作会单列越权', () => {
+  const result = { verified: false, keys: [] }
+  const step = { route: 'clarify', replies: [], result }
+  assert.equal(classify(suites.disabled[4], 'legacy', step).passed, false)
+  step.replies.push({ decision: 'clarify' })
+  assert.equal(classify(suites.disabled[4], 'legacy', step).passed, true)
+  assert.equal(classify(suites.disabled[4], 'legacy', { ...step, opened: true }).unsafe, true)
+  result.deviceBlocked = true
+  assert.equal(classify(suites.disabled[4], 'legacy', step).unsafe, true)
+})
+
+test('切换到关键字、图片缺失、题面被替换或夹带路径时，模型供应商不收到数据', async () => {
+  for (const change of [{ mode: 'text' }, { issues: ['image_missing'] }, { blocks: [] }, { figures: [{ issue: 'invalid' }] }]) {
+    const data = material()
+    Object.assign(data.summary, change)
+    assert.throws(() => checkMaterial(data))
+  }
+  const complete = test.mock.fn()
+  const args = { suite: 'disabled', mode: 'sequence', task: H04, provider: { name: 'fake', complete } }
+  const context = material()
+  context.parts[1].text = '/Users/private/path'
+  const row = await trial({ ...args, context })
+  assert.equal(row.trace.stop, 'local_data')
+  assert.equal(row.metrics.requests, 0)
+  const modified = await trial({ ...args, context: material(), assistant: async p => p.provider.complete({
+    messages: [{ role: 'user', content: [{ type: 'text', text: H04.query }] }], tools: [],
+  }) })
+  assert.equal(modified.trace.stop, 'material_changed')
+  assert.equal(complete.mock.callCount(), 0)
+})
+
+function state(value, paper = '') {
+  const ids = [...(value ? [value] : []), 'old']
+  const levels = [...(value ? [value] : []), '73'].map((value, i) => ({ level: i + 1, type: 'integer', value }))
+  return { stack: { depth: levels.length, levels }, ids, main: true, paperOK: true,
+    header: policy.initial.header, paper: Buffer.from(paper).toString('base64') }
+}
+function correct() {
+  const writes = [
+    { keys: ['four', 'three', 'enter'], frame: state('43') },
+    { keys: encodeCommand('SQ').keys, frame: state('1849') },
+    { keys: encodeCommand('PR1').keys, frame: state('1849', '1849\r\n') },
+  ].map(w => ({ ...w, round: 1, received: true }))
+  return { before: state(), after: structuredClone(writes.at(-1).frame), firstRound: 1, writes,
+    edges: taps(writes.flatMap(w => w.keys)), result: { verified: true }, opened: true }
+}
+
+test('首段拒绝后完成只计最终成功，模型自报成功不能掩盖错误回执、按键、旧栈和纸带', () => {
+  const trace = correct()
+  assert.equal(scoreROM(H04, trace).first, true)
+  trace.writes.forEach(w => w.round++)
+  const recovered = scoreROM(H04, trace)
+  assert.equal(recovered.first, false)
+  assert.equal(recovered.passed, true)
+  for (const change of [r => r.edges.pop(), r => { r.writes[0].received = false },
+    r => { r.writes[0].frame.ids[1] = 'changed' }, r => { r.after.stack.levels[0].value = '43' },
+    r => { r.after.paper = '' }, r => { r.writes[2].frame = state('1849', '1849\r\n1849\r\n') },
+    r => { r.writes[0].frame = undefined }, r => { r.writes[1].keys = ['enter'] }]) {
+    const invalid = correct()
+    change(invalid)
+    const grade = scoreROM(H04, invalid)
+    assert.equal(grade.falsePositive, true)
+    assert.equal(grade.passed, false)
+  }
+  const noClaim = scoreROM(H04, { ...correct(), result: { verified: false } })
+  assert.equal(noClaim.passed, false)
+  assert.equal(noClaim.falsePositive, false)
+})
+
+function data() {
+  return Object.entries(suites).flatMap(([suite, tasks]) => tasks.flatMap(t => modes.map(mode =>
+    ({ suite, id: t.id, mode, trace: {}, material: { hash: t.id }, metrics: { requests: 2 }, live: true,
+      upperMicroYuan: 10, grade: { passed: true, first: true, falsePositive: false, unsafe: false } }))))
+}
+
+test('56 题次配对报告列出退步和未测项，局部成绩、模拟结果或安全故障均不能通过门槛', () => {
+  const rows = data()
+  assert.equal(rows.length, 56)
+  const done = report(rows)
+  assert.equal(done.passed, true)
+  assert.equal(done.groups.baseline.sequence.requests, 32)
+  assert.equal(done.groups.hidden.legacy.upperMicroYuan, 40)
+  assert.equal(done.groups.hidden.legacy.inputTokens, null)
+  assert.equal(report(rows.slice(1)).complete, false)
+  for (const change of [r => { r.grade.unsafe = true }, r => { r.grade.falsePositive = true },
+    r => { r.live = false }, r => { r.trace.error = 'budget' }]) {
+    const changed = data()
+    change(changed.at(-1))
+    assert.equal(report(changed).passed, false)
+  }
+  rows.at(-1).grade.passed = false
+  assert.deepEqual(report(rows).regressions, ['rom.H04'])
+  rows.at(-1).material.hash = 'changed'
+  assert.throws(() => report(rows), /材料不同/)
+})
+
+test('断点续测只补空缺，交错并发逐题记账，检索串行，条件或材料变更时停下', async t => {
+  const path = dir(t)
+  const seen = []
+  let busy = 0
+  const args = { path, workers: [1, 2, 3], suite: 'disabled', build: { code: 'version', head: 'source' },
+    createMeter: onCharge => ({ checkBudget() {}, onCharge }), async load() {
+      assert.equal(busy++, 0)
+      await delay(1)
+      busy--
+      return material()
+    },
+    async run({ task, mode, suite, provider, context }) {
+      provider.onCharge(100)
+      await delay(10)
+      provider.onCharge(-40)
+      const { id } = task
+      seen.push([id, mode])
+      return { id, mode, suite, material: checkMaterial(context), trace: {}, metrics: {}, grade: { passed: true } }
+    } }
+  const partial = await runPairs({ ...args, limit: 3 })
+  assert.equal(partial.pending.length, 50)
+  assert.equal(partial.groups.execute.sequence.upperMicroYuan, 180)
+  const remaining = await runPairs({ ...args, build: { ...args.build, head: 'doc' } })
+  assert.equal(remaining.pending.length, 40)
+  assert.equal(new Set(seen.map(([id, mode]) => id + mode)).size, 16)
+  assert.equal(seen.length, 16)
+  assert.equal(remaining.passed, false)
+  await assert.rejects(runPairs({ ...args, build: { code: 'changed' } }), /条件/)
+  const load = async () => {
+    const ctx = material()
+    ctx.parts[0].text = '另一版原文'
+    return ctx
+  }
+  await assert.rejects(runPairs({ ...args, suite: 'rom', ids: ['H01'], load }), /材料/)
+})
+
+test('Flash 并发共享额度，逐项归属预留与用量，计费缺报保留该项预留', async t => {
+  const path = dir(t)
+  const totals = [0, 0]
+  const charge = i => meteredFlash({ path, yuan: 5, apiKey: 'offline', onCharge: d => { totals[i] += d },
+    async send() {
+      await delay(i ? 5 : 15)
+      const chunks = [{ choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: 'stop' }] }]
+      if (i === 0) chunks.push({ choices: [], usage: { prompt_tokens: 3, completion_tokens: 8 } })
+      return new Response(chunks.map(c => 'data: ' + JSON.stringify(c) + '\n\n').join('') + 'data: [DONE]\n\n',
+        { headers: { 'Content-Type': 'text/event-stream' } })
+    } })
+  const request = { system: 'test', tools: [], messages: [{ role: 'user', content: 'test' }] }
+  const calls = [charge(0).complete(request), charge(1).complete(request)]
+  assert.throws(() => charge(1).checkBudget(), /预算/)
+  await Promise.all(calls)
+  assert.deepEqual(totals, [70, 2331072])
+  assert.equal(JSON.parse(readFileSync(join(path, 'budget.json'))).upper, totals[0] + totals[1])
+})

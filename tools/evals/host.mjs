@@ -66,7 +66,7 @@ async function waitForScreen(client, expected = () => true) {
 }
 
 /** 每题用独立的 Swift 测试进程，准备动作在交给 Agent 前完成。 */
-export async function withHost(setupKeys, run) {
+export async function withHost(setupKeys, run, scratch = process.env.MAC50G_EVAL_SCRATCH_PATH) {
   if (!Array.isArray(setupKeys)) throw new Error("真实 ROM 评测缺少 setupKeys");
   const rom = resolve(process.env.HP50G_ROM ?? join(root, "emu48/hp4950emurom/rom.49g"));
   if (createHash("sha256").update(await readFile(rom)).digest("hex") !== romDigest) {
@@ -80,7 +80,7 @@ export async function withHost(setupKeys, run) {
     env: { MAC50G_CONTROL_SOCKET: socket },
   });
   // 同一 SwiftPM 构建目录在整个测试进程期间持锁。并行实验可指定另一个已预编译的测试目录。
-  const scratch = process.env.MAC50G_EVAL_SCRATCH_PATH;
+  // 并行配对逐实例传目录，不能在 await 之间通过全局环境变量切换另一个实例的目录。
   const build = scratch ? ["--scratch-path", resolve(scratch)] : [];
   const host = spawn("/usr/bin/swift", ["test", ...build, "--skip-build", "--filter", "AgentEvaluationHostTests"], {
     cwd: root,

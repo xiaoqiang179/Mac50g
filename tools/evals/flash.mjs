@@ -19,7 +19,7 @@ class BudgetError extends Error {
   constructor() { super(`剩余预算不足以预留一次请求（${reserve / 1_000_000} 元），已停止评测`) }
 }
 
-export function meteredFlash({ apiKey, path, yuan, send = fetch }) {
+export function meteredFlash({ apiKey, path, yuan, send = fetch, onCharge }) {
   const limit = Math.floor(yuan * 1_000_000)
   if (!valid(limit) || limit < reserve) throw new BudgetError()
   const file = join(path, 'budget.json')
@@ -58,6 +58,7 @@ export function meteredFlash({ apiKey, path, yuan, send = fetch }) {
       state.output += output
       state.settled++
     })
+    onCharge?.(cost(input, output) - reserve)
   }
   const provider = createProvider('deepseek', {
     apiKey, model, baseURL: 'https://api.deepseek.com',
@@ -78,6 +79,8 @@ export function meteredFlash({ apiKey, path, yuan, send = fetch }) {
         state.upper += reserve
         state.calls++
       })
+      // 并行题次共用一本账，按本次已落盘的金额单独归属，不能用全局余额差混算。
+      onCharge?.(reserve)
       // 终帧之后仍可能因截断或参数无效抛错。用量已确认时仍应结算并保留原错误。
       let usage
       try {
