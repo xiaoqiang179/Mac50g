@@ -3,8 +3,12 @@ import Mac50gL10n
 
 @MainActor
 final class TraceInspector: NSViewController {
-    let tabs = NSSegmentedControl(labels: ["", "", ""], trackingMode: .selectOne, target: nil, action: nil)
+    let tabs = NSSegmentedControl(labels: ["", "", "", ""], trackingMode: .selectOne, target: nil, action: nil)
     let text = NSTextView()
+    let comparison = NSPopUpButton()
+    let pin = NSButton()
+    private var baseline: TraceSnapshot?
+    private var contentTop: NSLayoutConstraint!
     private let copyButton = NSButton()
     private let scroll = NSScrollView()
     private var selected: TraceEvent?
@@ -33,12 +37,18 @@ final class TraceInspector: NSViewController {
         scroll.documentView = text
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
+        comparison.target = self
+        comparison.action = #selector(tabChanged)
+        pin.bezelStyle = .rounded
+        pin.target = self
+        pin.action = #selector(pinCurrent)
         let rule = NSBox()
         rule.boxType = .separator
-        for child in [tabs, copyButton, rule, scroll] {
+        for child in [tabs, copyButton, rule, comparison, pin, scroll] {
             child.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(child)
         }
+        contentTop = scroll.topAnchor.constraint(equalTo: rule.bottomAnchor)
         NSLayoutConstraint.activate([
             tabs.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 15),
             tabs.centerYAnchor.constraint(equalTo: view.topAnchor, constant: 24),
@@ -50,19 +60,45 @@ final class TraceInspector: NSViewController {
             rule.topAnchor.constraint(equalTo: view.topAnchor, constant: 47),
             scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: rule.bottomAnchor),
+            comparison.leadingAnchor.constraint(equalTo: tabs.leadingAnchor),
+            comparison.centerYAnchor.constraint(equalTo: rule.bottomAnchor, constant: 18),
+            comparison.trailingAnchor.constraint(lessThanOrEqualTo: pin.leadingAnchor, constant: -5),
+            pin.trailingAnchor.constraint(equalTo: copyButton.trailingAnchor),
+            pin.centerYAnchor.constraint(equalTo: comparison.centerYAnchor),
+            contentTop,
             scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
         localize()
     }
 
     func localize() {
-        for (index, key) in ["summary", "context", "json"].enumerated() {
+        for (index, key) in ["summary", "context", "changes", "json"].enumerated() {
             tabs.setLabel(L10n.app("debug.\(key)"), forSegment: index)
         }
         copyButton.toolTip = L10n.app("debug.copy")
         copyButton.setAccessibilityLabel(L10n.app("debug.copy"))
         text.setAccessibilityLabel(L10n.app("debug.inspector"))
+        localizeComparison()
+        tabChanged()
+    }
+
+    private func localizeComparison() {
+        let index = max(0, comparison.indexOfSelectedItem)
+        comparison.removeAllItems()
+        comparison.addItems(withTitles: [
+            L10n.app(baseline == nil ? "debug.previousModel" : "debug.pinnedModel"),
+            L10n.app("debug.assembly"), L10n.app("debug.transport")
+        ])
+        comparison.selectItem(at: index)
+        pin.title = L10n.app(baseline == nil ? "debug.pin" : "debug.unpin")
+        pin.toolTip = baseline?.label ?? L10n.app("debug.setBaselineHint")
+    }
+
+    @objc private func pinCurrent() {
+        if baseline != nil { baseline = nil }
+        else if let selected { baseline = current?.baseline(near: selected) }
+        comparison.selectItem(at: 0)
+        localizeComparison()
         tabChanged()
     }
 
@@ -81,6 +117,11 @@ final class TraceInspector: NSViewController {
     }
 
     private func render(preserve: Bool) {
+        let comparing = tabs.selectedSegment == 2
+        comparison.isHidden = !comparing
+        pin.isHidden = !comparing
+        contentTop.constant = comparing ? 37 : 0
+        pin.isEnabled = baseline != nil || current?.modelCalls.isEmpty == false
         tabs.isEnabled = selected != nil
         copyButton.isEnabled = selected != nil
         guard let run = current, let selected else {
@@ -89,7 +130,8 @@ final class TraceInspector: NSViewController {
         }
         let report: TraceReport = switch tabs.selectedSegment {
         case 1: .context(selected, run: run)
-        case 2: .json(selected)
+        case 2: .comparison(selected, run: run, pinned: baseline, mode: comparison.indexOfSelectedItem)
+        case 3: .json(selected)
         default: .summary(selected, run: run)
         }
         let value = NSMutableAttributedString()

@@ -56,6 +56,8 @@ struct TraceReport {
             report.fields(run.start, excluding: ["intent"])
             report.add(.muted, run.start["runId"].text)
             if event.type == "run_end" { report.fields(run.end["result"], excluding: ["answer"]) }
+        case "session_context":
+            report.history(row)
         case "model_request":
             let response = event.reply["response"]
             report.section("model", run.start["model"].text)
@@ -191,6 +193,33 @@ struct TraceReport {
         for part in value["parts"].items { add(.body, part["text"].text); images(part) }
     }
 
+    private mutating func history(_ row: TraceValue) {
+        add(.muted, L10n.app("debug.historyHint"))
+        for key in ["client", "decisions", "kept"] where row[key].exists {
+            add(.heading, L10n.app("debug.\(key)"))
+            if row[key].items.isEmpty { add(.muted, "—") }
+            for item in row[key].items {
+                let role = item["role"].text ?? "—"
+                if let text = item["content"].text {
+                    add(.muted, role)
+                    add(.body, text)
+                    continue
+                }
+                let state = item["status"].text ?? item["reason"].text ?? "missing"
+                let reason = switch state {
+                case "kept": L10n.app("debug.keptMessage")
+                case "empty": L10n.app("debug.emptyMessage")
+                case "error", "stopped", "turn_limit", "message_limit", "total_limit", "leading_assistant":
+                    L10n.app("debug.\(state)")
+                default: state
+                }
+                let change = item["keptChars"].int.map { " → \($0)" } ?? ""
+                let value = "#\(item["index"].display)   \(role)   \(item["chars"].display)\(change)   \(reason)"
+                add(state == "kept" ? .code : .failure, value)
+            }
+        }
+    }
+
     mutating func request(_ row: TraceValue) {
         if row["system"].exists { section("system", row["system"].text ?? row["system"].formatted()) }
         for (index, message) in row["messages"].items.enumerated() {
@@ -210,12 +239,12 @@ struct TraceReport {
 
     static func context(_ event: TraceEvent, run: TraceRun) -> Self {
         var report = Self()
-        let model = run.modelCalls.last { $0.id <= event.id } ?? run.modelCalls.first
+        let model = run.request(near: event)
         let calls = model.map { id in run.events.filter { $0.parent == id.id } } ?? []
         for item in run.events where item.type == "session_context" || item.label == "task_context" ||
             (item.label == "context_compression" && item.record["iteration"] == model?.record["iteration"]) {
             report.add(.heading, run.title(item))
-            report.fields(item.record)
+            if item.type == "session_context" { report.history(item.record) } else { report.fields(item.record) }
         }
         if let model {
             report.add(.title, run.title(model))
