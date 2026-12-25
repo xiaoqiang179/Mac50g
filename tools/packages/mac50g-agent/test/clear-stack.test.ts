@@ -35,8 +35,10 @@ function device() {
 }
 
 test('清栈只接受独立指令，拒绝、超期和下层对象改变均零发键', async () => {
-  assert.ok(requestsClear('请清空栈'));
-  for (const text of ['不要清栈', '请清栈？', '清空栈会怎样', '我确认清空刚才那两层', '先清栈再计算']) {
+  for (const text of ['请清空栈', '清空堆栈', '清栈', '清空栈', 'clear stack', 'clear the stack']) {
+    assert.equal(requestsClear(text), true, text);
+  }
+  for (const text of ['不要清栈', '请清栈？', '清空栈会怎样', '我确认清空刚才那两层', '先清栈再计算', 'clear stack?', '/clear']) {
     assert.equal(requestsClear(text), false);
   }
   for (const mode of ['reject', 'expire', 'change']) {

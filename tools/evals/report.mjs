@@ -26,7 +26,7 @@ const judgments = {
 }
 const toolNames = {
   read_stack_snapshot: '栈快照', read_calculator: '读取计算器', execute_sequence: '执行序列',
-  finish_task: '核对声明', pause_request: '暂停', resolve_turn: '核对补充', ask_user: '追问',
+  read_recap: '读取操作记录', finish_task: '核对声明', pause_request: '暂停', resolve_turn: '核对补充', ask_user: '追问',
   get_capabilities: '工具清单', get_status: '状态', press_keys: '发键', hold_key: '长按',
   read_display: 'LCD', read_display_text: '读屏', read_stack: '读栈', read_printer: '纸带',
   cancel: '取消', lock_input: '锁定', unlock_input: '释放锁', enter_number: '录入数值',

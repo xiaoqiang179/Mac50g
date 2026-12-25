@@ -79,6 +79,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     }
     if (params.sequenceTrial && !isTrialProvider(params.provider.name)) throw Error('序列试验只允许模拟模型');
     checkProvider(params.provider, params.options?.vision);
+    if (!params.intent.trim()) throw Error('请求不能为空。');
     const { checkpoint } = params;
     const unavailable = () => {
       const result = localAnswer(params.language === 'en'
@@ -89,10 +90,13 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     };
     // 旧版显式命令不进入模型或设备。自然语言由模型区分，避免把跟练当作代操作。
     if (/^\/(?:tutor|manual)\b/i.test(params.intent.trim())) return unavailable();
-    const review = recap(params.intent, params.checkpoint);
-    if (review) {
-      finish('ok', { route: 'recap', result: review });
-      return review;
+    if (/^(?:\/objects|查看对象|对象列表)(?:\s*#\d+)?$/i.test(params.intent.trim())) {
+      return finishLocal('objects_unavailable', '旧版对象列表已停用。可用 /recap 查看本会话上次实际按键记录。');
+    }
+    if (params.intent.trim().toLowerCase() === '/recap') {
+      const result = localAnswer(recap(checkpoint).answer);
+      finish('ok', { route: 'recap', result });
+      return result;
     }
     // 清栈是单独的本机确认操作，不能由模型工具、历史消息或试验许可触发。
     if (requestsClear(params.intent)) {

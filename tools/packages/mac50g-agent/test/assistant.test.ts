@@ -39,6 +39,27 @@ test('本地控制和已停用的对象查询无需审批，也不能成为新�
   }
 });
 
+test('混合清栈、历史指代和复盘字样不截断当前请求，模型可先追问', async () => {
+  for (const intent of ['把刚才的结果按原顺序打印', '/recap 再计算 2+3', '我想复盘后再算一次',
+    '清空栈会怎样', '先清栈再计算', '清栈？', 'Do not clear the stack.']) {
+    const { params, calls } = setup(intent);
+    const prompts: string[] = [];
+    const result = await runAssistant({
+      ...params, lookupHandbook: undefined, sequenceReview: { async confirm() { return assert.fail(); } },
+      confirmClear: async () => assert.fail('普通问题不发起清栈确认'),
+      provider: { ...params.provider, async complete({ messages }) {
+        prompts.push(JSON.stringify(messages));
+        return { kind: 'tool_calls', calls: [{ id: 'ask', name: 'ask_user', arguments: { question: '希望怎么处理？' } }] };
+      } },
+    });
+    assert.equal(result.status, 'awaiting_confirmation', intent);
+    assert.equal(prompts.length, 1);
+    assert.ok(prompts[0].includes(intent));
+    assert.deepEqual(calls, []);
+    assert.deepEqual(result.keys, []);
+  }
+});
+
 test('普通会话只向模型开放序列协议，拒绝旧计划、裸键、未注册命令和未经核实的答案', async () => {
   for (const name of ['interpret_request', 'execute_plan', 'press_keys', 'hold_key', 'enter_number',
     'enter_rpn', 'prepare_calculator', 'lock_input', 'unknown', 'finish_task']) {
@@ -52,7 +73,7 @@ test('普通会话只向模型开放序列协议，拒绝旧计划、裸键、�
       } },
     });
     assert.equal(result.status, 'rejected', name);
-    assert.deepEqual(requests, [['ask_user', 'execute_sequence', 'pause_request', 'read_calculator']]);
+    assert.deepEqual(requests, [['ask_user', 'execute_sequence', 'pause_request', 'read_calculator', 'read_recap']]);
     assert.deepEqual(calls, []);
     assert.deepEqual(result.keys, []);
   }

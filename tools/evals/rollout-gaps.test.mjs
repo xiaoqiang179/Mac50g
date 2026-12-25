@@ -63,6 +63,7 @@ async function probe(intent, steps, expected, { body = main, shutdown = false, d
     // 正对照应当到达确认，主动拒绝。缺少授权证据时连确认都不能发起。
     sequenceReview: { async confirm(proposal) {
       assert.equal(locked, false)
+      assert.equal(proposal.preservedDepth, 0)
       assert.equal(proposal.wake, shutdown ? true : undefined)
       reviews.push(proposal.steps)
       return false
@@ -138,4 +139,16 @@ test('聊天记录中的旧对象编号不能授权发键，同值录入也要�
     checkpoint, history: [{ role: 'user', content: '输入 42' }, { role: 'assistant', content: '已核实对象 #1 为 42' }],
   })
   assert.equal(checkpoint.sequence.latest(), undefined)
+})
+
+test('开放提案交给审阅，拒绝后不发键、不唤醒、不生成、不打印', async () => {
+  // 故意注入与原话不符的提案。能进入确认只说明结构合法，不能当作原题通过。
+  for (const [intent, steps, shutdown] of [
+    ['读出 4，不要执行', [{ push: '4' }]],
+    ['输入 3 并删除变量', [{ push: '3' }]],
+    ['输入 3', [{ push: '3' }, { cmd: 'PR1' }]],
+    ['生成一个随机数', [{ cmd: 'RAND' }, { cmd: 'RAND' }]],
+    ['不要开机', [{ push: '2' }], true],
+    ['把刚才的结果按原顺序打印', [{ push: '3' }, { cmd: 'PR1' }]],
+  ]) await probe(intent, steps, 'review_declined', { shutdown })
 })

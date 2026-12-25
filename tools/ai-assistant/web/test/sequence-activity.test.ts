@@ -212,6 +212,57 @@ test('网页 SSE 收到执行结果后仍能显示任务等待确认，用户答
 const localAnswer = { answer: '请确认打印对象和输出方式。', keys: [], verified: false, readBack: false,
   mismatch: false, toolCallCount: 0 }
 
+const recap = { id: 'history', name: 'read_recap', args: {} }
+
+test('复盘工具只展示是否有记录，终局保留答复且不误报设备读回失败', () => {
+  for (const [available, toolCallCount] of [[true, 1], [false, 1], [true, 2]] as const) {
+    language.value = 'zh-Hans'
+    const msg: ChatMessage = { id: 'a', role: 'assistant', text: '', activity: [] }
+    const lookup = { id: 'manual', name: 'search_hp50g_manual', args: {} }
+    applyActivityEvent(msg.activity, { ...lookup, type: 'tool_start' })
+    applyActivityEvent(msg.activity, { ...lookup, type: 'tool_result', result: {} })
+    applyActivityEvent(msg.activity, { ...recap, type: 'tool_start' })
+    applyActivityEvent(msg.activity, { ...recap, type: 'tool_result', result: { available, token: 'private' } })
+    const entry = msg.activity[1]
+    assert.ok(entry.type === 'tool')
+    assert.equal(entry.tool.status, 'done')
+    assert.equal(entry.tool.title, '读取上次操作记录')
+    assert.match(entry.tool.detail, available ? /已读取.*未发键/ : /暂无操作记录.*未发键/)
+    assert.doesNotMatch(JSON.stringify(entry), /private/)
+    language.value = 'en'
+    assert.equal(entry.tool.title, 'Read previous operations')
+    assert.match(entry.tool.detail, available ? /Retrieved.*No keys/ : /No previous.*No keys/)
+    const answer = available ? '上一次按键为 one。' : '没有记录。'
+    completeMessage(msg, { ...localAnswer, answer, toolCallCount })
+    assert.equal(msg.text, answer)
+    assert.equal(msg.evidence, undefined)
+  }
+})
+
+test('复盘回执异常时不显示原始错误，其他设备调用和失败状态仍保留', () => {
+  const entries: ActivityEntry[] = []
+  for (const result of [{ available: 'yes' }, { available: true }, undefined]) {
+    applyActivityEvent(entries, { ...recap, type: 'tool_start' })
+    if (result) applyActivityEvent(entries, { ...recap, type: 'tool_result', result,
+      error: result.available === true ? 'private' : undefined })
+  }
+  finishRun(entries)
+  for (const entry of entries) {
+    assert.ok(entry.type === 'tool')
+    assert.equal(entry.tool.status, 'error')
+    assert.equal(entry.tool.detail, '未能读取上次操作记录。')
+    assert.doesNotMatch(JSON.stringify(entry), /private/)
+  }
+  const msg: ChatMessage = { id: 'a', role: 'assistant', text: '', activity: [] }
+  applyActivityEvent(msg.activity, { ...recap, type: 'tool_start' })
+  applyActivityEvent(msg.activity, { ...recap, type: 'tool_result', result: { available: true } })
+  completeMessage(msg, { ...localAnswer, toolCallCount: 1, status: 'failed' })
+  assert.equal(msg.evidence?.status, 'failed')
+  applyActivityEvent(msg.activity, { ...call, type: 'tool_start' })
+  completeMessage(msg, { ...localAnswer, toolCallCount: 1 })
+  assert.equal(evidenceLabel(msg.evidence!), 'unavailable')
+})
+
 test('只查手册后追问，保留原题和问句供下一轮补充，无状态答复不生成读回失败卡', async context => {
   const original = '生成一个随机 10*10矩阵并计算器行列式，然后打印出来'
   const reply = '打印原矩阵，结果到打印机'

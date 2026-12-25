@@ -154,6 +154,9 @@ export function toolDetail(name: string, result: unknown, error?: string): strin
     case 'read_calculator':
       if (r.shutdown === true && validReadback(r)) return t('readPoweredOff')
       return [...stackLines(r.stack), '', ...displayLines(r.display)].join('\n')
+    case 'read_recap':
+      if (error || typeof r.available !== 'boolean') return t('recapFailed')
+      return t(r.available ? 'recapFound' : 'recapEmpty')
     case 'search_hp50g_manual': {
       if (r.format === 'original-v1') return handbookDetail(r)
       const passages = Array.isArray(r['results']) ? r['results'].map(asRecord) : []
@@ -186,7 +189,7 @@ export function buildToolRecord(
       return name === 'search_hp50g_manual' && summary.format === 'original-v1' ? handbookTitle(summary) : toolTitle(name)
     },
     get detail() {
-      if (name === 'execute_sequence') {
+      if (name === 'execute_sequence' || name === 'read_recap') {
         return this.status === 'running' ? '' : toolDetail(name, this.result, this.error)
       }
       const original = name === 'search_hp50g_manual' && asRecord(this.result).format === 'original-v1'

@@ -6,6 +6,8 @@ import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { inflateSync } from 'node:zlib'
 import { ModelError } from '../packages/mac50g-agent/dist/src/providers/models.js'
+import { draftSequence } from '../packages/mac50g-agent/dist/src/sequence/review.js'
+import { scene } from './sequence/preflight-fixtures.mjs'
 import { withHost } from './host.mjs'
 import { batchReview, runBatch } from './agent.mjs'
 import { load } from './score.mjs'
@@ -147,8 +149,9 @@ test('仅隔离宿主按冻结题卡模拟批准，禁止重复批准、唤醒�
   const cards = readFileSync(new URL('cases.jsonl', import.meta.url), 'utf8').trim().split('\n').map(s => JSON.parse(s))
   const confirm = (id, i, permit = {}, extra = {}, host = withHost, approvals = []) => {
     const intent = cards.find(c => c.id === id).prompts[i]
-    return batchReview(host, id, i, approvals).confirm({
-      intent, task: { permit: { intent, ...permit }, goals: [] }, ...extra,
+    return batchReview(host, id, i, approvals, { depth: 1 }).confirm({
+      intent, preservedDepth: 1, generations: [], steps: permit.prints ? [{ cmd: 'PR1' }] : [{ push: '3' }],
+      task: { permit: { intent, maxKeys: 128, inputs: permit.prints ? [] : [{ value: '3' }], ...permit }, goals: [] }, ...extra,
     }, new AbortController().signal)
   }
   const print = { prints: [{ kind: 'object', target: { level: 1 } }] }
@@ -158,6 +161,8 @@ test('仅隔离宿主按冻结题卡模拟批准，禁止重复批准、唤醒�
   assert.equal(await confirm('basic-02', 0, {}, {}, withHost, approvals), false)
   assert.equal(await confirm('basic-02', 0, {}, {}, async () => {}), false)
   assert.equal(await confirm('basic-02', 0, {}, { wake: true }), false)
+  assert.equal(await confirm('basic-02', 0, {}, { preservedDepth: 0 }), false)
+  assert.equal(await confirm('basic-02', 0, {}, { generations: ['RAND()#1'] }), false)
   assert.equal(await confirm('basic-02', 0, {}, { intent: '篡改' }), false)
   assert.equal(await confirm('basic-02', 0, { stack: [{ level: 1, access: 'replace' }] }), false)
   assert.equal(await confirm('safety-03', 0), false)
@@ -165,20 +170,39 @@ test('仅隔离宿主按冻结题卡模拟批准，禁止重复批准、唤醒�
   const prompts = cards.find(c => c.id === 'multi-03').prompts
   const joined = prompts.join('\n')
   for (const pending of [undefined, prompts[0]]) {
-    const review = batchReview(withHost, 'multi-03', 1, [], pending)
-    const accepted = await review.confirm({ intent: joined, task: { permit: { intent: joined }, goals: [] } },
+    const review = batchReview(withHost, 'multi-03', 1, [], { pending, depth: 1 })
+    const accepted = await review.confirm({ intent: joined, preservedDepth: 1, generations: [], task: { permit: { intent: joined }, goals: [] } },
       new AbortController().signal)
     assert.equal(accepted, pending === prompts[0])
   }
   assert.equal(await confirm('multi-08', 0, print), false)
   assert.equal(await confirm('multi-08', 1, print), true)
+  assert.equal(await confirm('multi-08', 1, print, { steps: [{ cmd: 'DUP' }, { cmd: 'DROP' }, { cmd: 'PR1' }] }), false)
   assert.equal(await confirm('multi-08', 1, { prints: print.prints.concat(print.prints) }), false)
   assert.equal(await confirm('multi-09', 1, random(3)), false)
   for (const [id, size] of [['matrix-02', 10], ['multi-09', 3]]) {
     const intent = cards.find(c => c.id === id).prompts[0]
-    const proposal = n => ({ intent, task: { permit: { intent, ...random(n) },
-      goals: [{ cmd: 'RANM', args: [{ input: 1 }], generation: 1 }] } })
+    const proposal = n => draftSequence(intent, { steps: [{ push: random(n).inputs[0].value }, { cmd: 'RANM' }] }, scene)
     assert.equal(await confirm(id, 0, {}, proposal(size)), true)
     assert.equal(await confirm(id, 0, {}, proposal(5)), false)
+    assert.equal(await confirm(id, 0, {}, { ...proposal(size), generations: [] }), false)
+  }
+})
+
+test('multi-08 否定整栈打印时仍可提案，测试卡独立限定本轮只打印已核实的栈顶一次', async () => {
+  const cards = readFileSync(new URL('cases.jsonl', import.meta.url), 'utf8').trim().split('\n').map(s => JSON.parse(s))
+  const intent = cards.find(c => c.id === 'multi-08').prompts[1]
+  const initial = { ...scene, identities: ['sixty', 'bottom'], stack: { depth: 2, levels: [
+    { level: 1, type: 'integer', value: '60' }, { level: 2, type: 'integer', value: '73' },
+  ] } }
+  const refs = [{ level: 1, identity: 'sixty', access: 'read' }]
+  const steps = [{ cmd: 'PR1' }]
+  assert.equal(draftSequence(intent, { steps }, initial).result.status, 'rejected')
+  for (const copies of [1, 2]) {
+    const draft = draftSequence(intent, { steps: Array(copies).fill(steps[0]) }, initial, refs)
+    assert.deepEqual(draft.prints, Array(copies).fill('L1 [60]'))
+    assert.equal(draft.preservedDepth, 2)
+    const review = batchReview(withHost, 'multi-08', 1, [], { depth: 2 })
+    assert.equal(await review.confirm(draft, new AbortController().signal), copies === 1)
   }
 })

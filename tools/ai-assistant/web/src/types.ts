@@ -72,9 +72,23 @@ export interface ChatMessage {
   stopped?: Feedback
 }
 
+type SequenceConfirmation = {
+  type: 'confirmation'
+  id: string
+  kind: 'sequence'
+  intent: string
+  wake?: true
+  operations: string[]
+  goals: string[]
+  prints: string[]
+} & (
+  | { generations: string[]; preservedDepth: number }
+  | { generations?: never; preservedDepth?: never }
+)
+
 export type Confirmation =
   | { type: 'confirmation'; id: string; kind?: never; depth: number; preview: string[]; expiresAt: number }
-  | { type: 'confirmation'; id: string; kind: 'sequence'; intent: string; wake?: true; operations: string[]; goals: string[]; prints: string[] }
+  | SequenceConfirmation
 
 export type StreamEvent =
   | Confirmation

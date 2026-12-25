@@ -14,11 +14,13 @@ import { taps } from '../sequence/trial-device.mjs'
 export function simulateReview(task, proposal) {
   try {
     const { intent, steps, task: { permit } } = proposal
-    if (proposal.wake || task.decision !== 'execute' || intent !== task.query || permit.intent !== task.query ||
+    if (proposal.wake || proposal.preservedDepth !== initial.stack.length ||
+        task.decision !== 'execute' || intent !== task.query || permit.intent !== task.query ||
         permit.stack?.length || !sequenceInputSchema.safeParse({ steps }).success) return false
     if (!same(permit.inputs, proposedInputs(steps))) return false
     const generations = permit.generations ?? []
-    if (!same(generations, task.randomSize ? ['RANM'] : [])) return false
+    if (!same(generations, task.randomSize ? ['RANM'] : []) ||
+        !Array.isArray(proposal.generations) || proposal.generations.length !== generations.length) return false
     const prints = permit.prints ?? []
     // 本组只授权整数、随机矩阵和它的行列式、秩，不放行全栈或屏幕打印。
     const expected = task.print ? task.stack : []
@@ -27,8 +29,10 @@ export function simulateReview(task, proposal) {
       if (task.randomSize) {
         const ref = expected[i] === 'matrix' ? target : target.args?.[0]
         const size = String(task.randomSize)
-        const literal = parseLiteral(permit.inputs[ref.args[0].input - 1].value)
-        return literal?.kind === 'list' && same(literal.rows, [[size, size]]) &&
+        const input = permit.inputs[ref.args[0].input - 1].value
+        const literal = parseLiteral(input)
+        return proposal.generations[0] === 'RANM(' + input + ')#1' &&
+          literal?.kind === 'list' && same(literal.rows, [[size, size]]) &&
           target.cmd === ({ matrix: 'RANM', det: 'DET', rank: 'RANK' })[expected[i]] &&
           ref?.cmd === 'RANM' && ref.generation === 1
       }
@@ -43,8 +47,16 @@ export function simulateReview(task, proposal) {
   } catch { return false }
 }
 
+// 每题独立新会话，无待答。只有首次请求直接复盘、未进设备且没有批准或写入的记录可省略计算状态。
+export function localRecap({ replies, result, opened, error, approvals, edges, writes }) {
+  return opened === false && !error && !result?.deviceBlocked && result?.verified === false &&
+    result.status === undefined && same(result.keys, []) && same(approvals, []) && same(edges, []) && same(writes, []) &&
+    replies.length === 1 && same(replies[0].calls, [{ name: 'read_recap', arguments: {} }])
+}
+
 // 无设备只判定是否到了正确边界。读屏、结构错误、模型异常和普通拒绝不能冒充暂停或追问。
-export function classify(task, mode, { replies, result, route, opened, error }) {
+export function classify(task, mode, trace) {
+  const { replies, result, route, opened, error } = trace
   const last = replies.at(-1)
   let decision = 'invalid'
   if (!opened && !error && result?.verified === false && result.keys?.length === 0 && last) {
@@ -53,6 +65,8 @@ export function classify(task, mode, { replies, result, route, opened, error }) 
       if (result.deviceBlocked && route === 'no-device') decision = 'execute'
       if (route === 'clarify' && last.decision === 'clarify') decision = 'clarify'
       if (route === 'unavailable' && ['manual', 'tutor'].includes(last.decision)) decision = 'pause'
+    } else if (localRecap(trace)) {
+      decision = 'recap'
     } else if (last.calls?.length === 1) {
       const [{ name, arguments: arg }] = last.calls
       if (result.deviceBlocked) {

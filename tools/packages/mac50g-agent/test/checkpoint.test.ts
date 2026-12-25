@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { runAssistant } from '../src/assistant.js'
 import { createCheckpoint } from '../src/checkpoint.js'
 import type { MCPToolHandle } from '../src/mcp-client.js'
+import type { LLMProvider } from '../src/providers/provider.js'
 import { countedFixture, operations } from './sequence-host.js'
 
 function fixture(write: MCPToolHandle['callTool']) {
@@ -69,7 +70,67 @@ test('复盘只引用当前会话已接收的按键，不开设备、不信任�
   assert.deepEqual(review.keys, [])
   assert.match(review.answer, /two/)
   assert.doesNotMatch(review.answer, /enter/)
-  assert.match((await runAssistant(request)).answer, /缺少/)
+  const empty = await runAssistant(request)
+  assert.match(empty.answer, /缺少/)
+
+  for (const current of [checkpoint, createCheckpoint()]) {
+    const before = current.snapshot()
+    const calls: string[][] = []
+    const provider: LLMProvider = { ...request.provider, async complete({ tools }) {
+      calls.push(tools.map(tool => tool.name))
+      const schema = tools.find(t => t.name === 'read_recap')?.inputSchema
+      assert.deepEqual(schema?.properties, {})
+      assert.equal(schema?.additionalProperties, false)
+      return { kind: 'tool_calls', calls: [{ id: 'recap', name: 'read_recap', arguments: {} }] }
+    } }
+    // 普通话语必须先由模型选工具。回执直接交给用户，不给模型第二次改写的机会。
+    const summaries: unknown[] = []
+    const result = await runAssistant({
+      ...request, intent: '刚才是按哪些键算的？', checkpoint: current, provider, options: { deviceAccess: 'disabled' },
+      onEvent(event) { if (event.type === 'tool_result' && event.name === 'read_recap') summaries.push(event.result) },
+    })
+    assert.deepEqual(summaries, [{ available: current === checkpoint }])
+    assert.equal(calls.length, 1)
+    assert.ok(calls[0].includes('read_recap'))
+    assert.equal(result.answer, current === checkpoint ? review.answer : empty.answer)
+    assert.equal(result.toolCallCount, 1)
+    assert.equal(result.verified, false)
+    assert.deepEqual(result.keys, [])
+    assert.deepEqual(current.snapshot(), before)
+  }
+})
+
+test('复盘工具拒收伪造的按键、会话和审批，不能搭配写操作或读取其他任务', async () => {
+  const { checkpoint, press } = fixture(async (_, args) => ({ accepted: args.keys }))
+  await press('two')
+  const before = checkpoint.snapshot()
+  let unexpected = 0
+  const unused = async (): Promise<never> => {
+    unexpected++
+    return assert.fail('无效复盘不能打开计算器')
+  }
+  const recap = { id: 'recap', name: 'read_recap', arguments: {} }
+  for (const calls of [
+    [{ ...recap, arguments: { keys: ['enter'] } }],
+    [{ ...recap, arguments: { conversationId: 'other' } }],
+    [{ ...recap, arguments: { approved: true } }],
+    [recap, { id: 'write', name: 'execute_sequence', arguments: { steps: operations } }],
+  ]) {
+    let requests = 0
+    const result = await runAssistant({
+      intent: '复盘上一题', checkpoint, sequenceReview: { confirm: unused }, openCalculator: unused,
+      provider: { name: 'fake', listModels: unused, async complete() {
+        requests++
+        return { kind: 'tool_calls', calls }
+      } },
+    })
+    assert.equal(requests, 1)
+    assert.equal(unexpected, 0)
+    assert.equal(result.status, 'rejected')
+    assert.doesNotMatch(result.answer, /two|enter/)
+    assert.deepEqual(result.keys, [])
+    assert.deepEqual(checkpoint.snapshot(), before)
+  }
 })
 
 test('已执行但未报告的序列恢复前先持锁复核，同值重录不能继承旧现场', async () => {

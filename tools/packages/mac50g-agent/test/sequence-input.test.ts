@@ -24,6 +24,8 @@ test('整段只接受 1 到 24 步，顶层禁止附带授权、执行控制或�
   assert.deepEqual(sequenceInputSchema.parse({ steps }), { steps });
   for (const value of [
     null, {}, steps, { steps: [] }, { steps: [...steps, { cmd: 'SWAP' }] },
+    { steps, intent: '打印' }, { steps, wake: true }, { steps, preservedDepth: 0 },
+    { steps, generations: ['RAND'] }, { steps, prints: [] }, { steps, readOnly: false },
     { steps, token: 'secret' }, { steps, timeoutMs: 1 }, { steps, retry: true }, { steps, approved: true },
   ]) assert.equal(sequenceInputSchema.safeParse(value).success, false);
 });
@@ -56,6 +58,7 @@ test('模型工具描述由同一 Zod 输入生成，三种对象均严格互斥
   assert.deepEqual(sequenceTool.inputSchema, schema);
   assert.equal(schema.additionalProperties, false);
   assert.deepEqual(schema.required, ['steps']);
+  assert.deepEqual(Object.keys(schema.properties!), ['steps']);
   const { steps } = JSON.parse(JSON.stringify(schema)).properties;
   assert.deepEqual([steps.minItems, steps.maxItems], [1, 24]);
   const branches = steps.items.anyOf;

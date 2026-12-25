@@ -95,6 +95,8 @@ test('开始前关机或读屏后关机，确认一次才按 ON，原栈不变�
     assert.equal(result.status, 'verified', result.answer);
     assert.equal(reviews.length, 1);
     assert.equal(reviews[0].wake, phase === 'on' ? undefined : true);
+    assert.equal(reviews[0].preservedDepth, 1);
+    assert.deepEqual(reviews[0].generations, []);
     assert.deepEqual(reviews[0].operations, ['PUSH 2', 'DUP', '+']);
     const batches = [...(phase === 'on' ? [] : [['on']]), ['two', 'enter'], ['enter'], ['add']];
     assert.deepEqual(host.press(), batches);
@@ -114,13 +116,37 @@ test('开始前关机或读屏后关机，确认一次才按 ON，原栈不变�
   }
 });
 
-test('只读、显式禁止开机、非法序列、使用未授权旧值和关机证据不全时无审批无按键', async () => {
-  for (const mode of ['read', 'no-wake', 'raw', 'old', 'lost']) {
+test('含禁止开机的不同措辞也必须展示同一开机提案，拒绝时绝不唤醒', async () => {
+  for (const text of [intent, intent + '，不要开机', intent + '，不要把计算器打开', '只看结果']) {
+    const { run, state, host, reviews } = await setup();
+    // 固定替身故意始终提交写入，验证用户文字本身既不签发许可，也不改变待审动作。
+    state.approve = false;
+    const result = await run([submit], text);
+    assert.equal(result.status, 'rejected', text);
+    assert.deepEqual(reviews.map(p => [p.intent, p.wake, p.preservedDepth, p.steps]), [[text, true, 1, operations]]);
+    assert.deepEqual(host.press(), []);
+    assert.equal(state.locked, false);
+  }
+});
+
+test('模型选择关机时只读收尾，只报告关机事实，不把空申报当成空栈', async () => {
+  const { run, host, reviews } = await setup();
+  const result = await run([read, call('finish_task', { values: [], prints: 0 })], '看一下栈，关机就算了');
+  assert.match(result.answer, /已关机/);
+  assert.equal(result.verified, false);
+  assert.equal(result.readBack, false);
+  assert.equal(result.stack, undefined);
+  assert.deepEqual(host.log.map(c => c.name), ['get_status']);
+  assert.deepEqual(reviews, []);
+});
+
+test('被动读屏、非法序列、引用未授权旧值或关机证据不全时无审批无按键', async () => {
+  for (const mode of ['read', 'raw', 'old', 'lost']) {
     const { run, state, host, reviews } = await setup();
     if (mode === 'lost') state.identities = [];
     const answer = mode === 'read' ? read : mode === 'raw' ? call('execute_sequence', { steps: [{ keys: ['on'] }] })
       : mode === 'old' ? call('execute_sequence', { steps: [{ cmd: 'DUP' }] }) : submit;
-    const result = await run([answer], mode === 'read' ? '只读当前栈' : mode === 'no-wake' ? intent + '，不要开机' : intent);
+    const result = await run([answer], mode === 'read' ? '读一下当前栈，不要开机' : intent);
     assert.equal(result.status, 'rejected');
     if (mode === 'read') assert.deepEqual(host.log.map(c => c.name), ['get_status']);
     assert.deepEqual(reviews, []);

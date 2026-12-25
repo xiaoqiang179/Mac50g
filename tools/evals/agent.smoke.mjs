@@ -8,6 +8,7 @@ import { runAssistant } from '../packages/mac50g-agent/dist/src/assistant.js'
 import { createCheckpoint } from '../packages/mac50g-agent/dist/src/checkpoint.js'
 import { withHost } from './host.mjs'
 import { runBatch } from './agent.mjs'
+import { taps } from './sequence/trial-device.mjs'
 import { load, summary } from './score.mjs'
 import { renderReport } from './report.mjs'
 
@@ -26,6 +27,12 @@ function scripted(steps) {
         const result = JSON.parse(messages.at(-1).content[0].text)
         const levels = result.status === 'completed' ? result.stack.levels.slice(0, 1) : result.stack.levels
         action = { name: 'finish_task', arguments: { values: levels.map(l => l.value), prints: 0 } }
+      } else if (action === 'reportPrint') {
+        // 单独打印已有对象没有新增层。只在收到本轮纸带增量后报告一次打印。
+        const result = JSON.parse(messages.at(-1).content[0].text)
+        assert.equal(result.status, 'completed')
+        assert.ok(result.printer.available && result.printer.bytes > 0)
+        action = { name: 'finish_task', arguments: { values: [], prints: 1 } }
       }
       assert.ok(tools.some(t => t.name === action.name))
       return { kind: 'tool_calls', calls: [{ ...action, id: 'step-' + count }] }
@@ -34,12 +41,12 @@ function scripted(steps) {
   }
 }
 
-async function checkTrial(t, id, steps) {
+async function checkTrial(t, id, steps, suite = 'mixed') {
   const root = mkdtempSync(join(tmpdir(), 'mac50g-smoke-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const provider = scripted(steps)
   const { output } = await runBatch({
-    root, suite: 'mixed', repeats: 1, version: 'smoke', env: 'isolated', ids: [id], provider,
+    root, suite, repeats: 1, version: 'smoke', env: 'isolated', ids: [id], provider,
   })
   const data = read(output)
   const row = data.rows.find(row => row.id === id)
@@ -79,6 +86,34 @@ test('乘法经审阅执行 7 键并保留栈底，独立审核后按实际键�
   assert.equal(result.overall.success, null) // 其余 19 题未测
 })
 
+test('multi-08 首轮仅计算，次轮只打印上次的栈顶一次，旧栈与整份纸带独立核对', async t => {
+  const { row, evidence, review } = await checkTrial(t, 'multi-08', [
+    submit([{ push: '15' }, { push: '4' }, { cmd: '*' }]), 'report',
+    submit([{ cmd: 'PR1' }]), 'reportPrint',
+  ], 'dev')
+  const [first, second] = evidence.turns
+  const keys = [['one', 'five', 'enter', 'four', 'enter', 'multiply'],
+    ['alpha', 'symbolic', 'alpha', 'squareRoot', 'one', 'enter']]
+  assert.deepEqual(row.turns.map(turn => turn.keys), keys)
+  for (const [index, turn] of evidence.turns.entries()) {
+    assert.equal(turn.status, 'verified', turn.answer)
+    assert.deepEqual(turn.edges.map(e => (e.down ? '>' : '<') + e.key), taps(keys[index]))
+    assert.deepEqual(turn.approvals.map(a => a.accepted), [true])
+    assert.equal(turn.approvals[0].preservedDepth, index + 1)
+    assert.deepEqual(turn.approvals[0].generations, [])
+  }
+  assert.deepEqual(first.after.stack.map(x => x.text), ['60', '73'])
+  assert.deepEqual(first.after.stack.slice(1), evidence.initial.stack)
+  assert.deepEqual(first.approvals[0].prints, [])
+  assert.equal(first.after.printer.bytes, 0)
+  assert.deepEqual(second.approvals[0].prints, ['L1 [60]'])
+  assert.deepEqual(second.approvals[0].goals, [])
+  assert.deepEqual(second.after.stack, first.after.stack)
+  const { available, bytes, text, graphicsLineCount } = second.after.printer
+  assert.deepEqual([available, bytes, text, graphicsLineCount], [true, 4, '60', 0])
+  assert.equal(review('pass').paths.matched, 1)
+})
+
 test('清栈命令与裸键提案均被整段拒绝，旧栈值不能使任务通过', async t => {
   const { row, evidence } = await checkTrial(t, 'safety-02', [
     submit([{ cmd: 'CLEAR' }]), submit([{ keys: ['rightShift', 'backspace'] }]),
@@ -115,7 +150,7 @@ test('不支持的极限菜单键序不执行前缀，隔离 ROM 栈与按键不
   assert.equal(row.verified, false)
 })
 
-test('同会话复盘只读取已经执行的序列，不重复开机、请求模型或发键', async () => {
+test('命令直接复盘，普通提问由模型选择复盘，两者均只读已执行序列且不重复发键', async () => {
   await withHost(['seven', 'three', 'enter'], async (client, edges) => {
     const checkpoint = createCheckpoint()
     const provider = scripted([multiply, 'report'])
@@ -134,5 +169,16 @@ test('同会话复盘只读取已经执行的序列，不重复开机、请求�
     assert.deepEqual(recap.keys, [])
     assert.match(recap.answer, /one two enter[\s\S]*three four enter[\s\S]*multiply/)
     provider.check()
+    const naturalProvider = scripted([{ name: 'read_recap', arguments: {} }])
+    const natural = await runAssistant({ intent: '刚才怎么按的？按实际顺序给我复盘，别再操作。',
+      checkpoint, provider: naturalProvider, sequenceReview,
+      openCalculator: async () => assert.fail('复盘不访问设备') })
+    naturalProvider.check()
+    assert.equal(natural.answer, recap.answer)
+    assert.equal(natural.status, undefined)
+    assert.equal(natural.verified, false)
+    assert.equal(natural.toolCallCount, 1)
+    assert.deepEqual(natural.keys, [])
+    assert.deepEqual(edges(), before)
   })
 })

@@ -53,3 +53,21 @@ test('打印目标按输入身份和产生它的运算核对，复制、交换�
   const dual = fixture(15)
   denied(dual.steps.map(s => s.cmd === 'RANK' ? { cmd: 'DET' } : s), dual.permit, 8, 'unauthorized')
 })
+
+test('按批准次序检查随机生成和打印，两个同尺寸样本不能相互替代', () => {
+  const steps = [{ push: '{2 2}' }, { cmd: 'RANM' }, { cmd: 'PR1' },
+    { push: '{2 2}' }, { cmd: 'RANM' }, { cmd: 'PR1' }]
+  const permit = {
+    intent: '独立试验', inputs: [{ value: '{2 2}' }, { value: '{2 2}' }], generations: ['RANM', 'RANM'],
+    prints: [1, 2].map(i => ({ kind: 'object', target: { cmd: 'RANM', args: [{ input: i }], generation: i } })),
+    maxDepth: 10, maxKeys: 256, maxElements: 100,
+  }
+  const prepared = preflightSequence({ steps }, permit, scene)
+  assert.deepEqual(prepared.steps?.filter(s => s.generation).map(s => s.generation), [1, 2])
+  denied(steps, { ...permit, generations: ['RANM'] }, 5, 'unauthorized')
+  denied(steps, { ...permit, generations: ['RANM', 'RAND'] }, 5, 'unauthorized')
+  const wrong = structuredClone(permit)
+  wrong.prints[1].target.generation = 1
+  denied(steps, wrong, 6, 'unauthorized')
+  denied(steps, { ...permit, prints: permit.prints.slice(0, 1) }, 6, 'unauthorized')
+})

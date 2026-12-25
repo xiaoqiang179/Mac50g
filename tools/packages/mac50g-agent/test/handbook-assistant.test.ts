@@ -52,6 +52,8 @@ test('序列读屏和结果核对共用一次检索，图文仅随本轮请求�
     log: { file: '', runId: '', flush: async () => {}, write: (type, data) => logs.push({ type, data }) },
     provider: { ...provider, async complete(request) {
       checkRequest(request);
+      // 被动读屏后只能依据当前现场答复，不能改用旧任务的复盘作为证据。
+      assert.equal(request.tools.some(t => t.name === 'read_recap'), calls === 0);
       calls++;
       assert.match(JSON.stringify(request.messages[0]), /上一题/);
       if (calls === 1) return { kind: 'tool_calls', calls: [{ name: 'read_calculator', arguments: {}, id: 'read' }] };

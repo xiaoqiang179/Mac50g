@@ -7,6 +7,7 @@ import { DEFAULT_MAX_ITERATIONS } from '../limits.js';
 import type { ConversationMessage } from '../providers/provider.js';
 import { ModelError } from '../providers/models.js';
 import { requestModel, observeTool } from '../run-steps.js';
+import { localAnswer, recap } from '../recap.js';
 import { sequenceSystemPrompt } from '../system-prompt.js';
 import { verifySequenceTask, type TaskStatus } from '../task-verification.js';
 import { createTrialController, type TrialParams } from './controller.js';
@@ -23,6 +24,8 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
   const history = routeUserContent(intent, boundTranscript(params.history));
   const reviewing = !!params.sequenceReview;
   let resolving = reviewing && !!pending && !params.turn.resume;
+  // 复盘只能作为本轮的首个动作。即使设备拒绝了提案也不能改用上次记录收尾。
+  let canRecap = reviewing && !params.turn.resume;
   let joinedReply = false;
   const content = pending ? JSON.stringify({ pending, current: history }) : history;
   const messages: ConversationMessage[] = [{ role: 'user', content }];
@@ -90,7 +93,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       const complete = !!controller.evidence();
       // 完整执行后只能核对结果。即使模型改口、漏掉工具调用，也不再提供发键或重印的入口。
       const claimOnly = reviewing && complete && (keys.length > 0 || !!params.turn.resume);
-      const tools = dialogueTools(controller.access, observed, complete, resolving)
+      const tools = dialogueTools({ access: controller.access, observed, complete, resolving, canRecap })
         .filter(tool => !claimOnly || tool.name === 'finish_task');
       if (iteration === 1) params.log?.write('agent_setup', { system, tools, mode: 'sequence' });
       onEvent?.(status('thinking', language));
@@ -133,6 +136,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
           content: JSON.stringify({ original: joinedReply ? pending!.original + '\n' + intent : intent }) });
         continue;
       }
+      canRecap = false;
       if (call.name === 'pause_request') {
         const parsed = pause.safeParse(args);
         if (!parsed.success) return invalid();
@@ -159,6 +163,11 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       if (call.name === 'finish_task') {
         const parsed = finishClaim.safeParse(args);
         if (!parsed.success) return invalid();
+        if (passive?.issue === 'shutdown' && !keys.length) {
+          // 只读关机状态没有栈和纸带，不能把空申报核验为计算成功。
+          if (parsed.data.values.length || parsed.data.prints) return invalid();
+          return stop(english ? 'The calculator is off. No keys sent.' : '计算器已关机，本次未发键。');
+        }
         if (reviewing && passive?.stack && !keys.length && !params.turn.resume) {
           // 仅取过屏幕的回合只能报告真实读数，不能把原栈值称作本轮计算的结果。
           const verdict = verifySequenceTask(parsed.data, { levels: passive.stack.levels, prints: 0 }, language);
@@ -184,6 +193,15 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         trace?.decision('retry_claim', 'retry', { reason: 'unverified_claim', corrections, stalled });
         continue;
       }
+      if (call.name === 'read_recap') {
+        if (!read.safeParse(args).success) return invalid();
+        // 仅由模型选择复盘。记录直接交付用户，不开设备、不把记录当作下一轮输入或授权。
+        const { available, answer } = recap(checkpoint);
+        await observeTool(params, { phase: 'agent', iteration }, { id: call.id, name: call.name, args: {} },
+          async () => ({ available }));
+        trace?.decision('finish', 'recap', { available, calls });
+        return { ...localAnswer(answer), toolCallCount: calls };
+      }
       if (deviceDisabled(options)) {
         return { ...finish('rejected', english ? 'Device access is disabled.' : '设备已禁用，本次未操作计算器。'),
           deviceBlocked: true };
@@ -196,7 +214,6 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
           // 被动读屏绝不代按 ON，也不能把未读到的栈表示成空栈。提案仍须另行审阅。
           const view = await observeTool(params, { phase: 'agent', iteration }, { id: call.id, name: call.name, args: {} },
             async () => ({ shutdown: true, stack: null, display: null }));
-          if (!controller.canWake()) return stop(english ? 'The calculator is off. No keys sent.' : '计算器已关机，本次未发键。');
           explicitRead = true;
           messages.push({ role: 'tool_result', toolCallId: call.id, name: call.name, content: JSON.stringify(view) });
           continue;

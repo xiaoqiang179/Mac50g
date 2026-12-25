@@ -40,6 +40,8 @@ for (const { title, intent, steps, stacks, keys } of [
         assert.deepEqual(proposal.steps, steps)
         assert.deepEqual(proposal.operations, steps.map(step => step.cmd ?? 'PUSH ' + step.push))
         assert.deepEqual(proposal.prints, [])
+        assert.deepEqual(proposal.generations, [])
+        assert.equal(proposal.preservedDepth, 0)
         approvals++
         return true
       } },
@@ -79,6 +81,8 @@ test('Q16 完成后漏报 finish_task，只补声明，随机矩阵不重建，�
         assert.deepEqual(edges(), [])
         assert.deepEqual(proposal.steps, steps)
         assert.equal(proposal.prints.length, 2)
+        assert.deepEqual(proposal.generations, ['RANM({5 5})#1'])
+        assert.equal(proposal.preservedDepth, 1)
         approvals++
         return true
       } },

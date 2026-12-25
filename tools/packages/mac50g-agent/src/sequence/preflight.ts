@@ -1,10 +1,9 @@
 import { AuthorizationDenied } from '../authorization.js';
 import { parseDisplayHeader } from '../calculator-state.js';
-import { printOnly } from '../operation-scope.js';
 import { compileSequence, type CompiledStep } from './compile.js';
 import { checkSize, computeFacts, type MathState, type ValueFacts } from './effects.js';
 import { encodeObject } from './object.js';
-import { checkGeneration, checkIntent, checkPrint, type PrintGrant, type SequenceAuthority, type ValueRef } from './permissions.js';
+import { checkGeneration, checkPrint, type PrintGrant, type SequenceAuthority, type ValueRef } from './permissions.js';
 import { sequenceStackSchema, type SequenceReply, type SequenceStack } from './result.js';
 import { rejected } from './validation.js';
 import { pendingEntry } from './entry.js';
@@ -23,6 +22,9 @@ export interface SequenceScene {
 
 // 关机只知道需要保护的层数，不能用历史屏幕或假定的设置签发可执行键序。
 export type ReviewScene = SequenceScene | { shutdown: true; depth: number };
+
+// 预检只依赖设备和已批准的动作，不用原话重新推断打印、随机或旧栈权限。
+type EffectLimits = Omit<SequenceAuthority, 'intent'>;
 
 interface Slot {
   ref: ValueRef;
@@ -47,7 +49,7 @@ export interface PreparedSequence {
   baseline: Pick<SequenceScene, 'header' | 'stack' | 'identities' | 'screenIdentity'>;
 }
 
-function initial(scene: ReviewScene, permit: SequenceAuthority): Slot[] {
+function initial(scene: ReviewScene, permit: EffectLimits): Slot[] {
   if ('shutdown' in scene) {
     if (permit.stack?.length || !Number.isSafeInteger(scene.depth) || scene.depth < 0 || scene.depth > permit.maxDepth) {
       throw new AuthorizationDenied('关机时无法核实旧栈的访问权限。');
@@ -76,16 +78,14 @@ function initial(scene: ReviewScene, permit: SequenceAuthority): Slot[] {
   }).reverse();
 }
 
-function trace(permit: SequenceAuthority, state: MathState, stack: Slot[], screenIdentity?: string, draft?: PrintGrant[]) {
+function trace(permit: EffectLimits, state: MathState, stack: Slot[], screenIdentity?: string, draft?: PrintGrant[]) {
   const access = new Map(permit.stack?.map(g => [g.level, g.access]));
   const copy = ({ ref, facts, nodes, replaces }: Slot): Slot => ({ ref, facts, nodes, replaces });
-  const onlyPrint = printOnly(permit.intent);
   let prints = 0, generations = 0;
   return (step: CompiledStep): PreparedStep => {
     const prepared: PreparedStep = { ...step, expected: [], checks: [] };
     for (const action of step.actions) {
       if (action.type === 'push') {
-        if (onlyPrint) throw new AuthorizationDenied('单独打印不能录入新对象。');
         checkSize(action.object, permit.maxElements);
         stack.push({ ref: { input: action.index + 1 }, facts: action.object });
       } else {
@@ -93,7 +93,6 @@ function trace(permit: SequenceAuthority, state: MathState, stack: Slot[], scree
         const { effect, inputs, outputs, name } = command;
         const printing = effect === 'print' || effect === 'printStack' || effect === 'printScreen';
         const random = name === 'RANM' || name === 'RAND';
-        if (onlyPrint && !printing) throw new AuthorizationDenied('单独打印不能先改栈。');
         // 一步内只读回一次。若同一步夹带其他动作，无法在副作用发生时核实目标或判断重试范围。
         if ((printing || random) && (step.actions.length !== 1 || step.keys.at(-1) !== command.keys.at(-1))) {
           throw new AuthorizationDenied('打印或随机生成必须单独成步。');
@@ -136,12 +135,12 @@ function trace(permit: SequenceAuthority, state: MathState, stack: Slot[], scree
               : { kind: 'screen', identity: screenIdentity! };
             // 草稿仅用于本机展示。签发前必须再走一次完整预检，按顺序逐份核对。
             if (draft) draft.push(prepared.print);
-            else checkPrint(permit, prepared.print, prints++);
+            else checkPrint(permit.prints, prepared.print, prints++);
             break;
           }
           case 'compute': {
             if (random) {
-              checkGeneration(permit, name, generations);
+              checkGeneration(permit.generations, name, generations);
               prepared.generation = ++generations;
             }
             const result = computeFacts(name, args.map(s => s.facts), state);
@@ -179,19 +178,22 @@ export function preflightSequence(input: unknown, permit: SequenceAuthority, sce
 }
 
 // 审阅只返回依赖关系与打印目标。亮屏后仍须按真实模式完整预检。
-export function previewEffects(input: unknown, permit: SequenceAuthority, scene: ReviewScene) {
+export function previewEffects(input: unknown, permit: EffectLimits, scene: ReviewScene) {
   const prints: PrintGrant[] = [];
   const draft = projectSequence(input, permit, scene, { collect: prints });
   return 'result' in draft ? draft : { prints };
 }
 
-export function verifyEffects(input: unknown, permit: SequenceAuthority, scene: ReviewScene) {
+export function verifyEffects(input: unknown, permit: EffectLimits, scene: ReviewScene) {
   const checked = projectSequence(input, permit, scene, {});
-  return 'result' in checked ? checked : { final: checked.steps.at(-1)!.expected };
+  if ('result' in checked) return checked;
+  // 生成命令独占一步，产物当时一定在栈顶。即使随后被消耗，也要在审批中显示。
+  const generated = checked.steps.flatMap(s => s.generation ? [s.expected[0]] : []);
+  return { final: checked.steps.at(-1)!.expected, generated };
 }
 
 function projectSequence(
-  input: unknown, permit: SequenceAuthority, scene: ReviewScene, review?: { collect?: PrintGrant[] },
+  input: unknown, permit: EffectLimits, scene: ReviewScene, review?: { collect?: PrintGrant[] },
 ): Pick<PreparedSequence, 'steps' | 'keyCount'> | SequenceReply {
   const compiled = compileSequence(input, permit.inputs, permit.maxKeys);
   if ('result' in compiled) return compiled;
@@ -212,7 +214,6 @@ function projectSequence(
   }
   let position: number | null = null;
   try {
-    checkIntent(permit);
     const stack = initial(scene, permit);
     const project = trace(permit, state, stack, 'shutdown' in scene ? undefined : scene.screenIdentity, review?.collect);
     const steps: PreparedStep[] = [];

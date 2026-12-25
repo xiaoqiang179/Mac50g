@@ -67,6 +67,8 @@ test('审批等待和拒绝分开记录，无可重用的授权对象，跟踪�
       assert.deepEqual(stages('approval').map(e => e.status), ['started', 'rejected']);
       assert.equal(typeof stages('approval')[1].durationMs, 'number');
       assert.deepEqual(stages('approval')[0].operations, ['PUSH 2', 'DUP', '+']);
+      assert.deepEqual(stages('approval')[0].generations, []);
+      assert.equal(stages('approval')[0].preservedDepth, 1);
       assert.doesNotMatch(JSON.stringify(events), /local-only|permit|identity|revision|token/);
     }
   }

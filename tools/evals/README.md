@@ -225,7 +225,7 @@ node --test --test-concurrency=1 tools/evals/plan.smoke.mjs tools/evals/clear.sm
 ```sh
 pnpm --dir tools eval:prepare
 node --test tools/evals/rollout*.test.mjs
-node --test --test-concurrency=1 tools/evals/clarify.smoke.mjs tools/evals/review.smoke.mjs
+node --test --test-concurrency=1 tools/evals/clarify.smoke.mjs tools/evals/review.smoke.mjs tools/evals/matrix.smoke.mjs
 ```
 
 - [网页对话](clarify.smoke.mjs)同时覆盖单轮和追问。单轮分别从亮屏和关机开始，
@@ -239,8 +239,12 @@ node --test --test-concurrency=1 tools/evals/clarify.smoke.mjs tools/evals/revie
 - [审阅与结果申报](review.smoke.mjs)回放英文幂运算快捷示例及题面没有数字的换算题，
   分别核对一次确认、三步栈、最终值 1024 与 144，并确认两个同值录入各自执行一次。
   另测设备操作完成后先返回普通文本，只重试结果申报，不发送任何新按键。
-  两个文件均已列入 `eval:smoke`。常规 `pnpm --dir tools test` 另测三轮补充、新题、撤销、跨会话、
-  同值重录及[能力边界](rollout-gaps.test.mjs)。拒绝测试不计入能力通过率。
+- [矩阵提案回放](matrix.smoke.mjs)在固定的六层旧栈上关机，回放 5×5 原题与首份 24 步提案。
+  确认前无发键，确认后只生成一次 A，逐项核对 AᵀA、两个行列式、秩、差值、五项纸带和保留的原始对象。
+  测试从实际矩阵独立计算期望值，不依赖个人对话文件，也不验证在线模型能否自行提出正确步骤。
+
+以上文件均已列入 `eval:smoke`。常规 `pnpm --dir tools test` 另测三轮补充、新题、撤销、跨会话、
+同值重录及[能力边界](rollout-gaps.test.mjs)。拒绝测试不计入能力通过率。
 
 #### 只读复核已完成的批次
 
@@ -390,7 +394,7 @@ pnpm --dir tools eval:all
 在 macOS 上，`eval:smoke` 先编译 Swift 测试、MCP 和 Agent。
 脚本模拟模型请求，助手经 MCP 调用隔离宿主。场景包括[基础操作与复盘](agent.smoke.mjs)、
 [独立授权](clear.smoke.mjs)、[矩阵续算与丢包恢复](plan.smoke.mjs)、
-[网页追问与关机唤醒](clarify.smoke.mjs)和[序列审阅](review.smoke.mjs)。
+[网页追问与关机唤醒](clarify.smoke.mjs)、[序列审阅](review.smoke.mjs)和[多项打印](matrix.smoke.mjs)。
 
 每题新建独立进程和临时套接字，结束即释放，不需启动日常应用。用于编译的首次 `swift test` 跳过服务测试属正常，随后每题才会显式启用。串行运行，避免与其他 SwiftPM 命令争用构建目录。端到端测试在临时目录生成并清理证据。若另有已预编译的 Swift 测试目录，直接运行联调脚本时可用 `MAC50G_EVAL_SCRATCH_PATH` 指定以隔离构建锁。
 

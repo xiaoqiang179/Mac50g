@@ -101,7 +101,7 @@ test("按 AppKit 参数启动服务，仅允许序列执行器，模型失败不
       assert.deepEqual(end.result.keys, []);
       assert.match(end.result.answer, /模型请求失败/);
       assert.equal(requests.length, 1);
-      assert.deepEqual(requests.shift()!.sort(), ["ask_user", "execute_sequence", "pause_request", "read_calculator"]);
+      assert.deepEqual(requests.shift()!.sort(), ["ask_user", "execute_sequence", "pause_request", "read_calculator", "read_recap"]);
     } finally {
       child.stdin.end();
       await closed;

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual as same } from 'node:util'
 import { pairedModes, pairedPolicy, policy, suites } from './rollout/cases.mjs'
-import { classify, ready, scoreROM } from './rollout/score.mjs'
+import { classify, localRecap, ready, scoreROM } from './rollout/score.mjs'
 import { report, rowKey } from './rollout/report.mjs'
 import { verifyFinal } from './sequence/rom-assertions.mjs'
 
@@ -114,7 +114,8 @@ export function audit(dir) {
     const firstRound = Math.min(first < 0 ? Infinity : first + 1, writes[0]?.round ?? Infinity)
     if ((trace.firstRound ?? Infinity) !== firstRound ||
         !result && !trace.error || result && typeof result.verified !== 'boolean' ||
-        result && (result.status !== undefined || mode === 'sequence') && !statuses.has(result.status) ||
+        result && (result.status !== undefined || mode === 'sequence') && !statuses.has(result.status) &&
+          (paired || !localRecap(trace)) ||
         result?.verified !== undefined && (result.status === 'verified') !== result.verified ||
         result?.verified && (!trace.opened || !trace.edges.length) ||
         mode === 'sequence' && result?.verified && replies.at(-1)?.calls?.[0]?.name !== 'finish_task') {

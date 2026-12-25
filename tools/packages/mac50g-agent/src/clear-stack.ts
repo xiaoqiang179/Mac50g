@@ -4,7 +4,6 @@ import type { AgentResult } from './agent.js';
 import { parseDisplayHeader } from './calculator-state.js';
 import { requireReady } from './key-readback.js';
 import type { MCPToolHandle } from './mcp-client.js';
-import { clearRequest } from './operation-scope.js';
 import { readBack } from './verify.js';
 
 export interface ClearRequest {
@@ -14,9 +13,11 @@ export interface ClearRequest {
 }
 export type ConfirmClear = (request: ClearRequest, signal: AbortSignal) => Promise<boolean>;
 
-// 单独的用户指令只能发起询问。历史消息和工具参数均不能批准本次操作。
+// 只保留完整的本机控制指令。匹配后也只能发起独立确认，不能批准清栈。
+const clearCommands = new Set(['清空栈', '清栈', '清空堆栈', '请清空栈', 'clear stack', 'clear the stack']);
+
 export function requestsClear(intent: string) {
-  return new RegExp('^' + clearRequest.source + '[。.!！]?$', 'i').test(intent.trim());
+  return clearCommands.has(intent.trim().toLowerCase());
 }
 
 async function snapshot(mcp: MCPToolHandle, signal?: AbortSignal) {

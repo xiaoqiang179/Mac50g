@@ -38,8 +38,16 @@ function tool(name: string, description: string, schema: z.ZodType): MCPToolInfo
   return { name, description, inputSchema };
 }
 
+interface DialogueState {
+  access: 'write' | 'read' | 'none';
+  observed: boolean;
+  complete: boolean;
+  resolving: boolean;
+  canRecap: boolean;
+}
+
 // 末轮声明和追问都是本地消息，绝不交给设备或当作任意 MCP 调用。
-export function dialogueTools(access: 'write' | 'read' | 'none', observed: boolean, complete: boolean, resolving = false) {
+export function dialogueTools({ access, observed, complete, resolving, canRecap }: DialogueState) {
   const tools = [
     tool('ask_user', '缺少必要信息时只提出一个具体问题，不执行任何操作。', question),
     tool('pause_request', '暂停手册问答、跟练、混合或无法支持的请求。用户取消待办时用 cancel。', pause),
@@ -47,6 +55,9 @@ export function dialogueTools(access: 'write' | 'read' | 'none', observed: boole
   if (resolving) {
     tools.push(tool('resolve_turn', '先判断用户回复是补充待办（continue）还是独立新题（new）。不能用新题继承上轮的许可。', relation));
     return tools;
+  }
+  if (canRecap && !observed && !complete) {
+    tools.push(tool('read_recap', '只回顾本会话上次任务的实际按键和读回，直接向用户展示记录并结束。不能查询当前设备。', read));
   }
   if (access !== 'none' && !observed) tools.push(tool('read_calculator', '只读取当前栈和 LCD，不改动计算器。', read));
   if (access === 'write' && !complete) tools.push(sequenceTool);

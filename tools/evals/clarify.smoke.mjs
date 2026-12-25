@@ -4,7 +4,6 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { setTimeout as delay } from 'node:timers/promises'
 import { decodeStackNibbles } from '../packages/shared/dist/src/index.js'
 import { runAssistant } from '../packages/mac50g-agent/dist/src/assistant.js'
 import { createCheckpoint } from '../packages/mac50g-agent/dist/src/checkpoint.js'
@@ -12,8 +11,8 @@ import { startWebServer } from '../packages/mac50g-agent/dist/src/web.js'
 import { encodeCommand } from '../packages/mac50g-agent/dist/src/sequence/command.js'
 import { encodeObject } from '../packages/mac50g-agent/dist/src/sequence/object.js'
 import { withHost } from './host.mjs'
-import { matrix } from './sequence/rom-assertions.mjs'
-import { bytes, edgeList, inspect, taps } from './sequence/trial-device.mjs'
+import { determinant, matrix } from './sequence/rom-assertions.mjs'
+import { bytes, edgeList, inspect, taps, turnOff } from './sequence/trial-device.mjs'
 
 const original = '生成一个随机 10*10矩阵并计算器行列式，然后打印出来'
 const answer = '打印原矩阵，结果到打印机'
@@ -21,45 +20,8 @@ const question = '只打印行列式还是也打印原矩阵？屏幕显示还�
 const singleIntent = '生成随机 10*10方阵并计算器行列式，最后打印到打印机，需要打印矩阵本身和行列式的结果'
 const tool = (name, args) => ({ kind: 'tool_calls', calls: [{ id: name, name, arguments: args }] })
 
-// 对实测矩阵做 Bareiss 整数消元，独立于设备和模型的行列式读数。
-function determinant(matrix) {
-  const rows = matrix.map(row => [...row])
-  let previous = 1n
-  let sign = 1n
-  for (let k = 0; k < rows.length - 1; ++k) {
-    const pivot = rows.findIndex((row, i) => i >= k && row[k] !== 0n)
-    if (pivot < 0) return 0n
-    if (pivot !== k) {
-      const first = rows[k]
-      rows[k] = rows[pivot]
-      rows[pivot] = first
-      sign *= -1n
-    }
-    for (let i = k + 1; i < rows.length; ++i) {
-      for (let j = k + 1; j < rows.length; ++j) {
-        rows[i][j] = (rows[k][k] * rows[i][j] - rows[i][k] * rows[k][j]) / previous
-      }
-    }
-    previous = rows[k][k]
-  }
-  return sign * rows.at(-1).at(-1)
-}
-
 const actions = ['RANM', 'DUP', 'DET', 'SWAP', 'PR1', 'SWAP', 'PR1']
 const submission = [{ push: '{10 10}' }, ...actions.map(cmd => ({ cmd }))]
-
-async function turnOff(client, depth = 1) {
-  await client.callTool('press_keys', { keys: ['rightShift', 'on'], intervalMs: 300, holdMs: 60 })
-  for (let i = 0; i < 40; i++) {
-    await delay(100)
-    const state = await client.callTool('get_status', {})
-    if (state.shutdown && state.cpuIdle && !state.keyboardPending && !state.heldKeys.length) {
-      assert.equal(state.stackDepth, depth)
-      return
-    }
-  }
-  assert.fail('隔离计算器未进入关机状态')
-}
 
 async function printMatrix(t, { single = false, off = false } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'm50-output-'))
@@ -142,6 +104,8 @@ async function printMatrix(t, { single = false, off = false } = {}) {
           assert.equal(event.wake, off ? true : undefined)
           assert.equal(event.intent, single ? singleIntent : original + '\n' + answer)
           assert.deepEqual(event.operations, ['PUSH {10 10}', ...actions])
+          assert.equal(event.preservedDepth, 1)
+          assert.deepEqual(event.generations, ['RANM({10 10})#1'])
           assert.deepEqual(event.prints, ['RANM({10 10})#1', 'DET(RANM({10 10})#1)'])
           assert.deepEqual(event.goals, event.prints.toReversed())
           const status = await client.callTool('get_status', {})
@@ -235,6 +199,8 @@ test('关机时补充 2×3，读屏不唤醒，确认后打印随机矩阵并保
         approvals++
         assert.equal(draft.wake, true)
         assert.deepEqual(draft.operations, ['PUSH {2 3}', 'RANM', 'PR1'])
+        assert.equal(draft.preservedDepth, 3)
+        assert.deepEqual(draft.generations, ['RANM({2 3})#1'])
         const status = await client.callTool('get_status', {})
         assert.equal(status.shutdown, true)
         assert.equal(status.inputLocked, false)

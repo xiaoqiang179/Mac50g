@@ -11,6 +11,7 @@ import { createCheckpoint } from '../packages/mac50g-agent/dist/src/checkpoint.j
 import { deviceDisabled } from '../packages/mac50g-agent/dist/src/agent.js'
 import { loadHandbook } from '../packages/mac50g-agent/dist/src/handbook.js'
 import { isTrialProvider } from '../packages/mac50g-agent/dist/src/sequence/dialogue.js'
+import { compileSequence } from '../packages/mac50g-agent/dist/src/sequence/compile.js'
 import { parseLiteral } from '../packages/mac50g-agent/dist/src/sequence/input.js'
 import { runAssistant } from '../packages/mac50g-agent/dist/src/assistant.js'
 import { limits, planFor } from './score.mjs'
@@ -83,7 +84,7 @@ function deviceFor(disabled, host = withHost) {
 }
 
 // 题面仅用于核对身份。逐轮权限来自独立测试卡，未授权的轮次一律只读。
-export function batchReview(host, id, index, approvals, pending) {
+export function batchReview(host, id, index, approvals, { pending, depth }) {
   const prompts = cards.get(id)?.prompts
   const expected = prompts?.[index]
   // 仅当本机确实保存上一轮题面时才接受补充后的合并提案。可用权限仍限于当前轮。
@@ -91,28 +92,35 @@ export function batchReview(host, id, index, approvals, pending) {
   const grant = permissions.get(id)?.turns[index]
   const random = grant?.randomMatrix
   const printing = grant?.printTop
-  function allowed({ intent, wake, task: { permit, goals } }) {
+  function allowed({ intent, wake, steps, generations, preservedDepth, task: { permit, goals } }) {
     if ((!grant?.append && !printing) || !expected || !intent || (intent !== expected && intent !== joined) ||
-        permit.intent !== intent || wake ||
+        permit.intent !== intent || wake || !Number.isInteger(depth) || preservedDepth !== depth ||
         permit.stack?.some(s => s.access !== 'read')) return false
     const prints = printing ? [{ kind: 'object', target: { level: 1 } }] : []
     if (!isDeepStrictEqual(permit.prints ?? [], prints) || (printing && goals.length) ||
         !isDeepStrictEqual(permit.generations ?? [], random ? ['RANM'] : [])) return false
-    if (!random) return true
+    // 只准打印现有栈顶的轮次，不能先计算、删除再假装没有改变终栈。允许等效的分步键序。
+    if (printing) {
+      const compiled = compileSequence({ steps }, [], permit.maxKeys)
+      const actions = compiled.steps?.flatMap(s => s.actions)
+      if (actions?.length !== 1 || actions[0].command?.name !== 'PR1') return false
+    }
+    if (!random) return isDeepStrictEqual(generations, [])
     // 随机矩阵必须由本轮指定尺寸的列表生成，确认该次生成仍在结果来源里。
     function generated(ref) {
       if (ref.cmd !== 'RANM') return ref.args?.some(generated)
       const input = permit.inputs[ref.args[0]?.input - 1]
       const literal = input && parseLiteral(input.value)
       return ref.generation === 1 && literal?.kind === 'list' &&
-        isDeepStrictEqual(literal.rows, [random.map(String)])
+        isDeepStrictEqual(literal.rows, [random.map(String)]) &&
+        isDeepStrictEqual(generations, ['RANM(' + input.value + ')#1'])
     }
     return goals.some(generated)
   }
   return { async confirm(proposal, signal) {
     const accepted = host === withHost && !signal.aborted && !approvals.some(a => a.accepted) && allowed(proposal)
-    const { steps, operations, goals, prints, wake } = proposal
-    approvals.push({ accepted, steps, operations, goals, prints, wake })
+    const { steps, operations, goals, prints, generations, preservedDepth, wake } = proposal
+    approvals.push({ accepted, steps, operations, goals, prints, generations, preservedDepth, wake })
     return accepted
   } }
 }
@@ -155,8 +163,10 @@ export async function trial(task, row, provider, {
         const result = await runAssistant({
           intent, history, checkpoint, provider,
           ...(proposals ? { sequenceTrial: proposals[index] }
-            : { sequenceReview: batchReview(disabled ? undefined : host, task.id, index, turn.approvals,
-              checkpoint.sequenceQuestion()?.original) }),
+            : { sequenceReview: batchReview(disabled ? undefined : host, task.id, index, turn.approvals, {
+              pending: checkpoint.sequenceQuestion()?.original,
+              depth: (index ? evidence.turns[index - 1].after : initial)?.stack.length,
+            }) }),
           // 实测与应用共用原文库。脚本回放不访问操作者的外置资料和本机模型。
           lookupHandbook: source === 'real' ? loadHandbook : lookupHandbook,
           openCalculator: async () => {

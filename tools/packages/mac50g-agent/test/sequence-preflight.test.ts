@@ -46,14 +46,20 @@ test('现场和预算必须由控制器独立核实，模型无权传入许可�
   reject(args, { ...p, maxDepth: 1 }, 1, scene, 'invalid_stack');
   reject(args, { ...p, maxElements: NaN }, null, scene, 'invalid_budget');
   reject(args, p, null, { ...scene, stack: { depth: 2, levels: [] } }, 'invalid_stack');
-  for (const intent of ['只读 17', '输入 17 然后清空栈', '删除变量并输入 17', '输入 17 并存入 A']) {
-    reject(args, permit(intent, '17'), null);
-  }
   reject([cmd('CLEAR')], permit('清空栈'), 1);
   reject([press('rightShift'), press('backspace')], permit('清空栈'), 2);
-  reject([cmd('DROP')], permit('清空栈'), null);
+  reject([cmd('DROP')], permit('清空栈'), 1);
   reject([press('mode')], p, 1, scene, 'unsafe_keys');
   reject([{ push: '17', permissions: p }], p, 1, scene, 'invalid_input');
+});
+
+test('只读、混合操作和问句的措辞既不批准也不阻拦同一份结构化输入许可', () => {
+  const steps = [push('17')];
+  const expected = pass(steps, permit('输入 17', '17'));
+  for (const intent of ['只读 17', '请打印 17', '输入 17 然后清空栈', '删除变量并输入 17', '输入 17 并存入 A', '输入 17 并存入 A？']) {
+    assert.deepEqual(pass(steps, permit(intent, '17')), expected, intent);
+    reject(steps, permit(intent), 1);
+  }
 });
 
 test('按对象身份保护旧栈，允许已绑定的复制或就地计算，不能变相丢弃、埋入或换掉原值', () => {
@@ -96,9 +102,17 @@ test('普通命令与原始键共享有序打印授权，不能替换对象、�
     assert.deepEqual(plan.at(-1)?.print, printing(square));
     assert.deepEqual(plan.at(-1)?.expected, [square, { level: 1 }]);
   }
+  // 已签发的逐份许可不依赖提示词。改动目标、顺序或数量则必须重新取得授权。
+  const printed = [...before, cmd('PR1')];
   for (const intent of ['求 17 的平方', '求 17 的平方，不要打印结果', '求 17 的平方，如果可以就打印结果']) {
-    reject([...before, cmd('PR1')], { ...permit(intent, '17'), prints: grant.prints }, 3);
+    assert.deepEqual(pass(printed, { ...grant, intent }), pass(printed, grant));
+    reject(printed, { ...p, intent }, 3);
   }
+  const first = printing({ input: 1 });
+  const both = [push('17'), cmd('PR1'), cmd('SQ'), cmd('PR1')];
+  pass(both, { ...p, prints: [first, printing(square)] });
+  reject(both, { ...p, prints: [printing(square), first] }, 2);
+  reject(both, { ...p, prints: [first] }, 4);
 });
 
 test('已核实的打印范围互不替代，旧栈只按初始身份或整栈顺序批准', () => {
@@ -112,7 +126,9 @@ test('已核实的打印范围互不替代，旧栈只按初始身份或整栈�
   pass([cmd('PRLCD')], screen);
   reject([cmd('PRST')], top, 1);
   reject([cmd('PRLCD')], stack, 1);
-  reject([cmd('DUP'), cmd('PR1')], top, 1);
+  pass([cmd('DUP'), cmd('PR1')], top);
+  reject([cmd('DUP'), cmd('SQ'), cmd('PR1')], top, 3);
+  reject([cmd('DUP'), cmd('PR1')], { ...top, stack: [] }, 1);
   reject([cmd('PRST')], { ...stack, prints: [{ kind: 'stack', levels: [] }] }, 1);
   reject([cmd('PRST')], { ...stack, stack: [] }, 1);
   reject([cmd('PRST')], stack, null, { ...scene, identities: ['changed'] });
@@ -140,6 +156,13 @@ test('随机生成按剩余次数授权，检查实际尺寸与中间容量，�
   reject([push('{5 3}'), cmd('RANM')], p, 1);
   reject([...seq, cmd('DET')], p, 3, scene, 'invalid_stack');
   reject([...seq, press(...entryKeys('RANM'))], p, 3);
-  reject([cmd('RAND')], { ...permit('读取上一次随机数'), generations: ['RAND'] }, 1);
+  pass([cmd('RAND')], { ...permit('读取上一次随机数'), generations: ['RAND'] });
+  reject([cmd('RAND')], permit('生成随机数'), 1);
+  const pair = [...seq, cmd('RAND')];
+  const both = { ...p, generations: ['RANM', 'RAND'] as const };
+  assert.deepEqual(pass(pair, both).map(s => s.generation), [undefined, 1, 2]);
+  reject(pair, { ...p, generations: ['RAND', 'RANM'] }, 2);
+  reject(pair, p, 3);
+  reject([...pair, cmd('RAND')], both, 4);
   reject([press(...entryKeys('RAND'), 'enter')], { ...permit('生成随机数'), generations: ['RAND'] }, 1);
 });

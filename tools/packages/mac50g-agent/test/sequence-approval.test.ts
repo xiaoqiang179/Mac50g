@@ -4,7 +4,7 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startWebServer } from '../src/web.js';
-import { countedFixture, operations } from './sequence-host.js';
+import { countedFixture } from './sequence-host.js';
 
 test('只开放序列审阅，拒绝后不降级，取消撤销确认，客户端不能指定入口或伪造批准', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'm50-release-'));
@@ -16,6 +16,7 @@ test('只开放序列审阅，拒绝后不降级，取消撤销确认，客户�
     await rm(dir, { recursive: true, force: true });
   });
   const f = await countedFixture();
+  const steps = [{ cmd: 'RAND' }, { cmd: 'RAND' }, { cmd: 'PR1' }];
   let requests = 0;
   const server = await startWebServer({
     webDist: dir, serverEntry: '', socketPath: '', port: 0, maxIterations: 2,
@@ -23,8 +24,8 @@ test('只开放序列审阅，拒绝后不降级，取消撤销确认，客户�
       name: 'fake', async listModels() { return []; },
       async complete({ tools }) {
         requests++;
-        assert.deepEqual(tools.map(t => t.name).sort(), ['ask_user', 'execute_sequence', 'pause_request', 'read_calculator']);
-        return { kind: 'tool_calls', calls: [{ id: 'submit', name: 'execute_sequence', arguments: { steps: operations } }] };
+        assert.deepEqual(tools.map(t => t.name).sort(), ['ask_user', 'execute_sequence', 'pause_request', 'read_calculator', 'read_recap']);
+        return { kind: 'tool_calls', calls: [{ id: 'submit', name: 'execute_sequence', arguments: { steps } }] };
       },
     }),
     createMCPClient: () => ({ ...f.context.mcp, async close() {} }),
@@ -33,7 +34,7 @@ test('只开放序列审阅，拒绝后不降级，取消撤销确认，客户�
   const post = (endpoint: string, data: object) => fetch(server.url + '/api/' + endpoint,
     { method: 'POST', body: JSON.stringify(data) });
   const start = (conversationId: string, extra = {}) => post('run', {
-    intent: '输入 2 再加自身', conversationId, provider: 'deepseek', apiKey: 'test', ...extra,
+    intent: '来两个随机数，打印第二个', conversationId, provider: 'deepseek', apiKey: 'test', ...extra,
   });
   for (const option of ['sequenceTrial', 'sequenceReview', 'sequenceRollout', 'executor']) {
     assert.equal((await start('one', { [option]: true })).status, 400);
@@ -42,7 +43,8 @@ test('只开放序列审阅，拒绝后不降级，取消撤销确认，客户�
   const linked: string[] = [];
   const approvals: string[] = [];
   for (const [conversation, cancel] of [['one', false], ['one', true], ['two', false]] as const) {
-    const res = await start(conversation, { debugLink: true });
+    // 客户端伪造的空列表和旧栈深度不得覆盖本机投影，也不能跳过审批。
+    const res = await start(conversation, { debugLink: true, preservedDepth: 0, generations: [], prints: [] });
     assert.equal(res.status, 200);
     let seen = 0, buffer = '';
     const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
@@ -61,7 +63,13 @@ test('只开放序列审阅，拒绝后不降级，取消撤销确认，客户�
         if (event.type !== 'confirmation') continue;
         approvals.push(event.id);
         seen++;
-        assert.deepEqual(Object.keys(event).sort(), ['goals','id','intent','kind','operations','prints','type']);
+        assert.deepEqual(Object.keys(event).sort(),
+          ['generations', 'goals', 'id', 'intent', 'kind', 'operations', 'preservedDepth', 'prints', 'type']);
+        assert.deepEqual(event.operations, ['RAND', 'RAND', 'PR1']);
+        assert.deepEqual(event.generations, ['RAND()#1', 'RAND()#2']);
+        assert.deepEqual(event.goals, ['RAND()#2', 'RAND()#1']);
+        assert.deepEqual(event.prints, ['RAND()#2']);
+        assert.equal(event.preservedDepth, 1);
         assert.equal(event.kind, 'sequence');
         assert.equal(f.log.at(-1)?.name, 'unlock_input');
         assert.equal((await start('two')).status, 409);

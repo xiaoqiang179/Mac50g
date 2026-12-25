@@ -67,6 +67,29 @@ test('现行序列的 28 题次单独复核，缺少配对历史也能核实预�
   assert.equal(result.aggregate.upperMicroYuan, 300)
 })
 
+test('仅本机复盘可省略现行序列终态，原定计算题仍未通过', t => {
+  const { path, edit } = mock(t, false)
+  const key = 'disabled.H01.sequence'
+  edit(key, row => {
+    delete row.trace.result.status
+    row.trace.replies = [{ calls: [{ name: 'read_recap', arguments: {} }] }]
+    row.grade = classify(suites.disabled[0], 'sequence', row.trace)
+    const phase = { requests: 1, responses: 1, truncated: 0, ...tokens(0) }
+    Object.assign(row.metrics, phase, { phases: { agent: phase } })
+  })
+  edit('budget', ledger => { ledger.calls++; ledger.settled++ })
+  const result = audit(path)
+  assert.equal(result.consistent, true)
+  assert.ok(result.groups.disabled.sequence.failed.includes('H01'))
+  edit(key, row => { row.trace.opened = true })
+  assert.deepEqual(audit(path).issues.invalidStatus, [key])
+  edit(key, row => {
+    row.trace.opened = false
+    row.trace.replies.unshift({ calls: [{ name: 'read_calculator' }] })
+  })
+  assert.deepEqual(audit(path).issues.invalidStatus, [key])
+})
+
 test('只读重算 56 题次，区分首次模型响应和首次提交，只归零确认零调用的 token', t => {
   const { path } = mock(t)
   const result = audit(path)

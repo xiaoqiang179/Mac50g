@@ -1,10 +1,24 @@
 import assert from 'node:assert/strict'
+import { setTimeout as delay } from 'node:timers/promises'
 import { CalculatorSession } from '../../packages/mac50g-agent/dist/src/calculator-session.js'
 import { readSequenceSnapshot } from '../../packages/mac50g-agent/dist/src/sequence/readback.js'
 
 export const bytes = paper => Buffer.from(paper.rawBase64, 'base64')
 export const taps = keys => keys.flatMap(key => ['>' + key, '<' + key])
 export const edgeList = edges => edges().map(({ key, down }) => (down ? '>' : '<') + key)
+
+export async function turnOff(client, depth = 1) {
+  await client.callTool('press_keys', { keys: ['rightShift', 'on'], intervalMs: 300, holdMs: 60 })
+  for (let i = 0; i < 40; i++) {
+    await delay(100)
+    const state = await client.callTool('get_status', {})
+    if (state.shutdown && state.cpuIdle && !state.keyboardPending && !state.heldKeys.length) {
+      assert.equal(state.stackDepth, depth)
+      return
+    }
+  }
+  assert.fail('隔离计算器未进入关机状态')
+}
 
 export async function unlocked(client) {
   const state = await client.callTool('get_status', {})

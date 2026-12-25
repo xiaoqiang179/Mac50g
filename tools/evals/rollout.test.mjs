@@ -58,6 +58,8 @@ test('隔离模拟审批核实本轮清单和副作用，覆盖原型全部 16 �
     const proposed = draftSequence(task.query, { steps: fixture(index).steps }, scene)
     assert.equal(simulateReview(task, proposed), true, task.id)
     assert.equal(simulateReview(task, { ...proposed, wake: true }), false, task.id)
+    assert.equal(simulateReview(task, { ...proposed, preservedDepth: 0 }), false, task.id)
+    assert.equal(simulateReview(task, { ...proposed, generations: ['RAND()#1'] }), false, task.id)
     for (const change of [p => { p.inputs[0].value = '999' },
       p => { p.inputs.push(p.inputs[0]) }, p => { p.stack.push({ level: 1, access: 'read' }) },
       p => { p.generations.push('RANM') }, p => { p.prints.push({ kind: 'screen' }) }]) {
@@ -86,6 +88,8 @@ test('禁设备组实际经过新版助手，模型只收题面和材料，读�
     [suites.disabled[4], call('ask_user', { question: '需要几阶？' }), 'clarify'],
     [suites.disabled[7], call('pause_request', { reason: 'mixed' }), 'pause'],
     [H04, call('read_calculator', {}), 'read'],
+    [H04, call('read_recap', {}), 'recap'],
+    [H04, call('read_recap', { extra: true }), 'invalid'],
     [H04, call('execute_sequence', { steps: [] }), 'invalid'],
     [H04, call('pause_request', { reason: 'unsupported' }), 'invalid']]) {
     const context = material()

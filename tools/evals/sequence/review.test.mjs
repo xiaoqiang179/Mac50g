@@ -16,6 +16,8 @@ test('开放提案从序列收集输入，逐题对照独立编写的目标、�
       assert.deepEqual(draft.task.permit[key], task.permit[key], id + ' ' + key)
     }
     assert.equal(draft.operations.length, steps.length)
+    assert.equal(draft.preservedDepth, scene.stack.depth, id)
+    assert.deepEqual(draft.generations, cases[i].randomSize ? ['RANM(' + steps[0].push + ')#1'] : [], id)
     assert.equal(draft.prints.length, task.permit.prints.length)
     assert.equal(draft.goals.length, task.goals.length)
     assert.deepEqual(draft.steps, steps)
@@ -30,19 +32,31 @@ test('原话与补充绑定同一随机对象，审阅时区分两次打印的�
   assert.deepEqual(draft.goals, draft.prints.toReversed())
 })
 
-test('拒绝越权发键、无效步骤或扩大输出范围', () => {
-  for (const [intent, ops] of [
-    ['读出 4，不要执行', ['4']], ['输入 3', ['3','PR1']], ['录入 3', ['3','DROP']],
-    ['输入 3 并删除变量', ['3']], ['生成一个随机数', ['RAND','RAND']],
-    ['输入 3', ['3','+']], ['录入 3 并打印整个栈', ['3','PRST']],
-    ['录入 3', ['3','CLEAR']], ['录入 3', [{ keys: ['three','enter','enter'] }]],
+test('只把结构合法的操作送审，禁止删除旧层、整栈或屏幕打印、清栈和打包动作', () => {
+  for (const [intent, steps] of [
+    ['录入 3', [{ push: '3' }, { cmd: 'DROP' }]],
+    ['输入 3', [{ push: '3' }, { cmd: '+' }]],
+    ['录入 3 并打印整个栈', [{ push: '3' }, { cmd: 'PRST' }]],
+    ['打印屏幕', [{ cmd: 'PRLCD' }]],
+    ['录入 3', [{ push: '3' }, { cmd: 'CLEAR' }]],
+    ['录入 3', [{ keys: ['three', 'enter', 'enter'] }]],
   ]) {
-    const steps = ops.map(v => typeof v === 'object' ? v : /^[0-9{]/.test(v) ? { push: v } : { cmd: v })
     const draft = draftSequence(intent, { steps }, scene)
-    assert.equal(draft.result?.status, 'rejected', intent + ' ' + JSON.stringify(ops))
+    assert.equal(draft.result?.status, 'rejected', intent + ' ' + JSON.stringify(steps))
     assert.equal(draft.result.error.inputSent, false)
     assert.equal(draft.task, undefined)
   }
+})
+
+test('操作摘要列出每次生成，即使生成的对象后来被丢弃或重复打印', () => {
+  const steps = [{ push: '{2 3}' }, { cmd: 'RANM' }, { cmd: 'PR1' }, { cmd: 'DROP' },
+    { cmd: 'RAND' }, { cmd: 'PR1' }, { cmd: 'PR1' }]
+  const draft = draftSequence('试一下两个样本，保留原栈。', { steps }, scene)
+  assert.deepEqual(draft.generations, ['RANM({2 3})#1', 'RAND()#2'])
+  assert.deepEqual(draft.task.permit.generations, ['RANM', 'RAND'])
+  assert.deepEqual(draft.prints, ['RANM({2 3})#1', 'RAND()#2', 'RAND()#2'])
+  assert.deepEqual(draft.goals, ['RAND()#2'])
+  assert.equal(draft.preservedDepth, 1)
 })
 
 test('草稿展示模型提出的参数与顺序，原话不决定数值和出现次数', () => {

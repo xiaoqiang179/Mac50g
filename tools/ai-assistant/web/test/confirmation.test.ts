@@ -16,6 +16,12 @@ const review = {
   operations: ['PUSH 7', 'PR1', 'SQ', 'PR1'], goals: ['SQ(7)'], prints: ['7', 'SQ(7)'],
 } satisfies Confirmation
 const wakeReview = { ...review, wake: true as const } satisfies Confirmation
+const randomReview = {
+  ...wakeReview, id: 's-2', preservedDepth: 6,
+  operations: ['PUSH {2 3}', 'RANM', 'PR1', 'PR1', 'RAND'],
+  goals: ['RAND()#2', 'RANM({2 3})#1'], prints: ['RANM({2 3})#1', 'RANM({2 3})#1'],
+  generations: ['RANM({2 3})#1', 'RAND()#2'],
+} satisfies Confirmation
 const payload: RunPayload = { language: 'zh-Hans', intent: review.intent, provider: 'deepseek', apiKey: 'test' }
 
 test('只显示完整的清栈或序列确认，未知字段、混合类型和过长提案不产生可操作按钮', () => {
@@ -34,6 +40,24 @@ test('只显示完整的清栈或序列确认，未知字段、混合类型和�
 function sse(...events: unknown[]) {
   return new Response(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join(''))
 }
+
+test('生成清单和原栈深度必须一起送审，缺字段、超限、内部凭据均不可进入确认框', async context => {
+  assert.ok(validConfirmation({ ...review, generations: [], preservedDepth: 0 }))
+  assert.ok(validConfirmation({ ...review, generations: [], preservedDepth: 255 }))
+  for (const event of [
+    { ...clear, generations: [], preservedDepth: 0 },
+    { ...review, generations: [] }, { ...review, preservedDepth: 0 },
+    { ...randomReview, token: 'private' }, { ...randomReview, generations: [' '] },
+    { ...randomReview, generations: [null] }, { ...randomReview, generations: [{ cmd: 'RAND' }] },
+    { ...randomReview, generations: Array(4).fill('RAND') }, { ...randomReview, generations: ['A'.repeat(8192)] },
+    ...[null, '1', -1, 1.5, 255, 257, undefined].map(preservedDepth => ({ ...randomReview, preservedDepth })),
+  ]) assert.equal(validConfirmation(event), false)
+  const received: StreamEvent[] = []
+  context.mock.method(globalThis, 'fetch', async () =>
+    sse(review, randomReview, { ...randomReview, id: 's-3', generations: undefined }))
+  await assert.rejects(streamRun(payload, e => received.push(e)), { code: 'invalidConfirmation' })
+  assert.deepEqual(received, [review, randomReview])
+})
 
 test('开机提示仅接受序列提案的 wake=true，保留全部 24 步，异常事件中止审批', async context => {
   assert.equal(validConfirmation({ ...clear, wake: true }), false)
@@ -81,18 +105,27 @@ test('确认组件按序展示全部操作、层序和每份打印，原文只�
     assert.match(html, /原题 &lt;button&gt;确认&lt;\/button&gt;\n补充条件/)
     assert.equal(html.match(/<button/g)?.length, 2)
     assert.match(html, /拒绝执行.*仅执行本次/s)
-    assert.doesNotMatch(html, /清栈|按一次 ON/)
+    assert.doesNotMatch(html, /清栈|按一次 ON|随机生成|保留原栈/)
     const wake = await render(wakeReview)
     assert.match(wake, /共 4 步，打印 2 份.*确认后，助手会先按一次 ON 开机，核实主栈和纸带后才执行以下步骤。.*请求原文/s)
     for (const panel of [html, wake]) {
       assert.deepEqual([...panel.matchAll(/<li[^>]*>([^<]*)<\/li>/g)].map(m => m[1]),
         [...review.operations, ...review.goals, ...review.prints])
     }
+    const random = await render(randomReview)
+    assert.match(random, /共 5 步，打印 2 份.*随机生成 2 次.*保留原栈全部 6 层，值和顺序不变。.*按一次 ON/s)
+    assert.match(random, /操作顺序.*新增栈层，从栈顶起.*打印顺序，每项一份.*随机生成顺序/s)
+    assert.deepEqual([...random.matchAll(/<li[^>]*>([^<]*)<\/li>/g)].map(m => m[1]),
+      [...randomReview.operations, ...randomReview.goals, ...randomReview.prints, ...randomReview.generations])
+    const empty = { ...review, generations: [], preservedDepth: 0 }
+    assert.match(await render(empty), /随机生成 0 次.*原栈为空（0 层）。.*随机生成顺序.*无/s)
     assert.match(await render(clear), /从栈顶起为 3 · 8.*保留原栈.*确认清栈/s)
     language.value = 'en'
     const text = await render({ ...review, prints: [] })
     assert.match(text, /Steps 4 · Prints 0.*Your request.*Steps in order.*New stack levels.*Print order.*None.*Decline.*Run once/s)
-    assert.doesNotMatch(text, /press ON/)
+    assert.doesNotMatch(text, /press ON|Random draws|original stack/)
+    assert.match(await render(randomReview), /Prints 2.*Random draws 2.*original stack unchanged \(depth 6\).*press ON once.*Random draws in order/s)
+    assert.match(await render(empty), /Random draws 0.*original stack is empty \(0 levels\).*Random draws in order.*None/s)
     assert.match(await render(wakeReview), /If you approve, .*press ON once and verify the main stack and printer tape before running these steps\./)
     assert.match(await render(clear), /Top first 3 · 8.*Keep stack.*Clear stack/s)
   }

@@ -13,7 +13,7 @@ export function finishRun(entries: ActivityEntry[]): void {
   for (const entry of entries) {
     if (entry.type !== 'tool' || entry.tool.status !== 'running') continue
     if (entry.tool.name === 'execute_sequence') entry.tool.status = 'unknown'
-    if (entry.tool.name === 'read_calculator') entry.tool.status = 'error'
+    if (entry.tool.name === 'read_calculator' || entry.tool.name === 'read_recap') entry.tool.status = 'error'
   }
 }
 
@@ -43,8 +43,12 @@ export function completeMessage(message: ChatMessage, result: Extract<StreamEven
 
   // 追问、复盘等本地答复没有设备核验环节。保留问题供下一轮使用，不能凭空补一张读回失败卡。
   const { status, displayText, stack, verified, readBack, mismatch } = result
-  if (!status && !verified && !mismatch && !readBack && displayText === undefined && !stack
-    && result.keys.length === 0 && result.toolCallCount === 0) return
+  if (!status && !verified && !mismatch && !readBack && displayText === undefined && !stack && !result.keys.length) {
+    if (result.toolCallCount === 0) return
+    // resolve_turn 会计入总调用数，手册检索又单独记账。应核对实际卡片，只有复盘时才省略设备结果。
+    const calls = message.activity.flatMap(e => e.type === 'tool' && e.tool.name !== 'search_hp50g_manual' ? [e.tool] : [])
+    if (calls.length === 1 && calls[0].name === 'read_recap' && calls[0].status === 'done') return
+  }
   message.evidence = { status, displayText, stack, verified, readBack, mismatch }
 }
 
@@ -75,6 +79,16 @@ export function applyActivityEvent(entries: ActivityEntry[], event: StreamEvent)
     const entry = entries.find(e => e.type === 'tool' && e.tool.id === event.id
       && e.tool.name === event.name && e.tool.status === 'running')
     if (entry?.type !== 'tool') return
+    if (event.name === 'read_recap') {
+      // 复盘正文归最终答复。卡片只接受是否有记录，不缓存内部状态、凭据或原始错误。
+      const r = event.result
+      if (!event.error && r && typeof r === 'object' && 'available' in r && typeof r.available === 'boolean') {
+        entry.tool.result = { available: r.available }
+        entry.tool.status = 'done'
+      }
+      else entry.tool.status = 'error'
+      return
+    }
     if (event.name === 'execute_sequence') entry.tool.status = sequenceStatus(event.result, event.error)
     else if (event.name === 'read_calculator' && !validReadback(event.result)) entry.tool.status = 'error'
     else entry.tool.status = event.error ? 'error' : 'done'

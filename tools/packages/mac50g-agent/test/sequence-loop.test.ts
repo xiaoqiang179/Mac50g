@@ -83,6 +83,7 @@ test('两次模型响应走完检索、提案、执行和复核，不发布流�
   assert.ok(reply.role === 'tool_result' && Array.isArray(reply.content));
   assert.deepEqual(reply.content.map(x => x.type), ['text', 'image']);
   assert.ok(!s.requests[1].tools.some(t => t.name === 'execute_sequence'));
+  assert.ok(s.requests.every(r => !r.tools.some(t => t.name === 'read_recap')));
   assert.ok(s.events.every(e => !('text' in e)), '未核实的文本不能提前流到界面');
   assert.doesNotMatch(JSON.stringify(s.events), /已经打印了 999|pngBase64|rawBase64|local-only/);
   assert.deepEqual(s.checkpoint.snapshot().keys, result.keys);
@@ -94,13 +95,13 @@ test('两次模型响应走完检索、提案、执行和复核，不发布流�
   assert.equal(s.queries.length, 1);
 });
 
-test('只读请求不加锁，不附带历史纸卷，也不能伪造写工具', async () => {
+test('隔离许可明确只读，即使要求计算也不加锁、不附带历史纸卷或开放写工具', async () => {
   const s = await setup();
   s.trial.readOnly = true;
-  const result = await s.run([read, finish(['7'])], { intent: '只读看栈' });
+  const result = await s.run([read, finish(['7'])]);
   assert.equal(result.answer, '7');
   assert.ok(result.verified);
-  assert.ok(s.requests.every(r => !r.tools.some(t => t.name === 'execute_sequence')));
+  assert.ok(s.requests.every(r => !r.tools.some(t => ['execute_sequence', 'read_recap'].includes(t.name))));
   assert.ok(s.f.log.every(c => ['get_status', 'read_stack_snapshot'].includes(c.name)));
   assert.doesNotMatch(JSON.stringify(s.requests), /rawBase64|paperID|local-only/);
   const count = s.openings.length;
@@ -138,7 +139,7 @@ test('追问仅在本机会话续接，混合请求暂停但不丢待办，显�
 test('截断、无 JSON、声明早于执行、任意设备工具和多工具混入都不能发键', async () => {
   for (const action of [
     { kind: 'final', text: '答案是4，已打印。' } as const,
-    finish(), tool('press_keys', { keys: ['one'] }), tool('execute_plan', {}),
+    finish(), tool('press_keys', { keys: ['one'] }), tool('execute_plan', {}), tool('read_recap', {}),
     { kind: 'tool_calls' as const, calls: [
       { id: '1', name: 'execute_sequence', arguments: { steps: operations } },
       { id: '2', name: 'pause_request', arguments: { reason: 'mixed' } },

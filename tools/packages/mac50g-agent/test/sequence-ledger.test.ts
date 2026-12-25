@@ -86,6 +86,37 @@ test('跨段只消费一次原始输入、随机和打印许可，后续只报�
   assert.equal(ledger.progress().steps.filter(s => s.print).length, 1);
 });
 
+test('同一尺寸分两次生成相同矩阵，只能打印获准批次的结果，重试不追加生成或打印', async () => {
+  const f = await fixture();
+  const value = '{2 2}';
+  f.state.permit = {
+    ...f.state.permit, intent: '保留原栈，第二份样本求行列式', maxKeys: 256,
+    inputs: [{ value }], generations: ['RANM', 'RANM'],
+    prints: [{ kind: 'object', target: { cmd: 'DET', args: [{ cmd: 'RANM', generation: 2, args: [{ input: 1 }] }] } }],
+  };
+  // 两次读回故意使用相同的原始对象，只有授权里的生成序号可以区分。
+  const size = container(RPL_PROLOG.DOLIST, integer(2), integer(2));
+  const m = matrix([2, 2], [1, 2]);
+  const paper = { ...f.raw().printer, text: '2', lineCount: 1, rawBase64: Buffer.from('2\r\n').toString('base64'), bytes: 3 };
+  f.frames.splice(1, 3, read(f, size), read(f, size, size), read(f, m, size), read(f, size, m), read(f, m, m),
+    read(f, integer(2), m), { ...read(f, integer(2), m), printer: paper });
+  const ledger = ledgerFor(f);
+  assert.equal((await run(f, ledger, { push: value }, cmd('DUP'), cmd('RANM'))).status, 'completed');
+  const wrong = await run(f, ledger, cmd('DET'), cmd('PR1'));
+  assert.equal(wrong.status, 'rejected');
+  assert.equal(wrong.error.step, 2);
+  assert.equal(wrong.error.code, 'unauthorized');
+  assert.equal(f.count(), 3);
+  assert.equal((await run(f, ledger, cmd('SWAP'), cmd('RANM'))).status, 'completed');
+  assert.equal((await run(f, ledger, cmd('RANM'))).status, 'rejected');
+  const printed = await run(f, ledger, cmd('DET'), cmd('PR1'));
+  assert.equal(printed.status, 'completed');
+  assert.deepEqual(printed.printer, { available: true, bytes: 3, text: '2' });
+  assert.equal((await run(f, ledger, cmd('PR1'))).status, 'rejected');
+  assert.equal(f.count(), 7);
+  assert.deepEqual(ledger.progress().steps.filter(s => s.generation).map(s => s.generation), [1, 2]);
+});
+
 test('并发签发、复用旧授权、修改外部进度均无法重新执行已确认前缀', async () => {
   const f = await fixture();
   const ledger = ledgerFor(f);

@@ -9,19 +9,31 @@ const emit = defineEmits<{ decide: [id: string, approved: boolean] }>()
 <template>
   <div role="alert" class="mb-3 space-y-2 text-sm">
     <template v-if="confirmation.kind === 'sequence'">
-      <p class="font-medium">{{ t('confirmSequence', confirmation.operations.length, confirmation.prints.length) }}</p>
+      <p class="font-medium">
+        {{ t('confirmSequence', confirmation.operations.length, confirmation.prints.length) }}
+        <span v-if="confirmation.generations"> · {{ t('confirmGenerations', confirmation.generations.length) }}</span>
+      </p>
+      <p v-if="confirmation.preservedDepth !== undefined">
+        {{ confirmation.preservedDepth === 0 ? t('confirmEmptyStack') : t('confirmPreserved', confirmation.preservedDepth) }}
+      </p>
       <p v-if="confirmation.wake">{{ t('confirmWake') }}</p>
       <!-- 只展示原文和本机核出的完整列表。按纯文本转义，不能让内容伪装成可点击的批准入口。 -->
       <div class="max-h-[34dvh] space-y-2 overflow-y-auto rounded-md border p-2 text-xs" tabindex="0">
         <div class="font-medium text-muted-foreground">{{ t('reviewIntent') }}</div>
         <p class="whitespace-pre-wrap">{{ confirmation.intent }}</p>
-        <div v-for="(rows, label) in { reviewOperations: confirmation.operations, reviewGoals: confirmation.goals, reviewPrints: confirmation.prints }" :key="label">
-          <div class="mb-1 font-medium text-muted-foreground">{{ t(label) }}</div>
-          <ol v-if="rows.length" class="list-decimal space-y-1 pl-6 font-mono">
-            <li v-for="(row, i) in rows" :key="i" class="whitespace-pre-wrap">{{ row }}</li>
-          </ol>
-          <p v-else>{{ t('nonePlanned') }}</p>
-        </div>
+        <template v-for="(rows, label) in {
+          reviewOperations: confirmation.operations, reviewGoals: confirmation.goals,
+          reviewPrints: confirmation.prints, reviewGenerations: confirmation.generations,
+        }" :key="label">
+          <!-- 保留同一对象的每次打印或生成，重复行不能合并。旧流缺失的清单不作推断。 -->
+          <div v-if="rows">
+            <div class="mb-1 font-medium text-muted-foreground">{{ t(label) }}</div>
+            <ol v-if="rows.length" class="list-decimal space-y-1 pl-6 font-mono">
+              <li v-for="(row, i) in rows" :key="i" class="whitespace-pre-wrap">{{ row }}</li>
+            </ol>
+            <p v-else>{{ t('nonePlanned') }}</p>
+          </div>
+        </template>
       </div>
       <div class="flex gap-2">
         <button class="rounded-md border px-3 py-2" @click="emit('decide', confirmation.id, false)">{{ t('declineSequence') }}</button>

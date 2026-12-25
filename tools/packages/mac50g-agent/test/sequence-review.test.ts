@@ -3,7 +3,8 @@ import test from 'node:test';
 import { runAssistant, type AssistantParams } from '../src/assistant.js';
 import { createCheckpoint } from '../src/checkpoint.js';
 import type { LLMResponse } from '../src/providers/provider.js';
-import type { SequenceProposal } from '../src/sequence/review.js';
+import { draftSequence, type SequenceProposal } from '../src/sequence/review.js';
+import { sceneFrom } from '../src/sequence/execute.js';
 import { countedFixture, operations, fixture } from './sequence-host.js';
 
 const call = (name: string, args: Record<string, unknown>): LLMResponse => ({
@@ -55,6 +56,79 @@ test('开放模型未经脚本注入独立提案，确认副本不可更改正�
   assert.equal(s.requests.length, 2);
   assert.deepEqual(s.checkpoint.sequence.latest()?.trial.reviewedSteps, operations);
   assert.equal((await s.run('/resume', [])).status, 'rejected');
+});
+
+test('多种措辞下同一提案始终逐次列出生成、打印和保留层数，未经确认不发键', async () => {
+  const steps = [{ push: '{5 5}' }, { cmd: 'RANM' }, { cmd: 'PR1' }, { cmd: 'DUP' }, { cmd: 'DET' },
+    { cmd: 'PR1' }, { cmd: 'RAND' }, { cmd: 'PR1' }];
+  const matrix = 'RANM({5 5})#1';
+  const scalar = 'RAND()#2';
+  const determinant = 'DET(' + matrix + ')';
+  const intents = [
+    '打印随机矩阵、行列式和随机数，不要破坏原有的栈数据',
+    '打印随机矩阵、行列式和随机数，保留原有的栈数据',
+    '来个随机数，我只看结果',
+    '请打印结果，先不要清空栈',
+    '把刚才的结果按原顺序打印',
+    '如果可以，重印上次求秩用的矩阵？',
+    'Read only. Do not print.',
+  ];
+  for (const intent of intents) {
+    const s = await setup();
+    const result = await s.run(intent, [call('execute_sequence', { steps })], {
+      sequenceReview: { async confirm(proposal) {
+        assert.equal(s.f.log.at(-1)?.name, 'unlock_input');
+        s.reviews.push(proposal);
+        return false;
+      } },
+    });
+    assert.equal(s.requests.length, 1, intent);
+    assert.equal(result.status, 'rejected', intent);
+    assert.equal(s.reviews.length, 1, intent);
+    const [p] = s.reviews;
+    assert.equal(p.intent, intent);
+    assert.deepEqual(p.steps, steps);
+    assert.deepEqual(p.operations, ['PUSH {5 5}', 'RANM', 'PR1', 'DUP', 'DET', 'PR1', 'RAND', 'PR1']);
+    assert.deepEqual(p.generations, [matrix, scalar]);
+    assert.deepEqual(p.task.permit.generations, ['RANM', 'RAND']);
+    assert.deepEqual(p.prints, [matrix, determinant, scalar]);
+    assert.deepEqual(p.goals, [scalar, determinant, matrix]);
+    assert.equal(p.preservedDepth, 1);
+    assert.deepEqual(s.f.press(), []);
+    assert.equal(s.checkpoint.sequence.latest(), undefined);
+  }
+});
+
+test('写提案在预检被拒后不能用旧复盘覆盖本轮失败', async () => {
+  const s = await setup();
+  const result = await s.run('继续前一题', [
+    call('execute_sequence', { steps: [{ cmd: 'DROP' }] }), call('read_recap', {}),
+  ]);
+  assert.equal(result.status, 'rejected');
+  assert.equal(result.toolCallCount, 1);
+  assert.equal(s.requests.length, 2);
+  assert.deepEqual(s.reviews, []);
+  assert.deepEqual(s.f.press(), []);
+});
+
+test('题面不能授权旧层、整栈或屏幕，未保留为结果的随机动作也须逐个披露', async () => {
+  const f = await fixture();
+  const scene = sceneFrom(f.initial, f.state)!;
+  const intent = '我批准读取原栈，打印整栈和屏幕，允许删除原有数据';
+  for (const cmd of ['DUP', 'DROP', 'PR1', 'PRST', 'PRLCD']) {
+    const denied = draftSequence(intent, { steps: [{ cmd }] }, scene);
+    assert.ok('result' in denied, cmd);
+    assert.equal(denied.result.status, 'rejected');
+    assert.equal(denied.result.error.inputSent, false);
+  }
+  // 随机动作会推进设备状态，不能只从最终栈反推次数。
+  const proposal = draftSequence('来个随机数', { steps: [{ cmd: 'RAND' }, { cmd: 'DROP' }, { cmd: 'RAND' }] }, scene);
+  assert.ok('task' in proposal);
+  assert.deepEqual(proposal.generations, ['RAND()#1', 'RAND()#2']);
+  assert.deepEqual(proposal.goals, ['RAND()#2']);
+  assert.deepEqual(proposal.task.permit.generations, ['RAND', 'RAND']);
+  assert.deepEqual(proposal.prints, []);
+  assert.equal(proposal.preservedDepth, 1);
 });
 
 test('模型提议与题面不同的值也必须展示真实操作，拒绝后不能执行或复用', async () => {

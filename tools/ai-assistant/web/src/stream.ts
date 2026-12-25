@@ -12,14 +12,22 @@ export function validConfirmation(value: unknown): value is Confirmation {
   if (event.type !== 'confirmation' || typeof event.id !== 'string' || !event.id.trim()) return false
   const only = (...fields: string[]) => Object.keys(event).every(k => k === 'type' || k === 'id' || fields.includes(k))
   if (event.kind === 'sequence') {
-    const { intent, operations, goals, prints } = event
+    const { intent, operations, goals, prints, generations, preservedDepth } = event
     // 开机须在同一次审批中明示，不占用操作步数。旧提案省略该字段。
-    return only('kind', 'intent', 'wake', 'operations', 'goals', 'prints')
-      && (!('wake' in event) || event.wake === true)
-      && typeof intent === 'string' && !!intent.trim() && intent.length <= 8000
-      && textRows(operations, 24) && operations.length > 0
-      && textRows(goals, 256) && textRows(prints, operations.length) && goals.length + prints.length > 0
-      && [...operations, ...goals, ...prints].join('\n').length <= 8192
+    if (!only('kind', 'intent', 'wake', 'operations', 'goals', 'prints', 'generations', 'preservedDepth')
+        || ('wake' in event && event.wake !== true)
+        || typeof intent !== 'string' || !intent.trim() || intent.length > 8000
+        || !textRows(operations, 24) || operations.length === 0
+        || !textRows(goals, 256) || !textRows(prints, operations.length) || goals.length + prints.length === 0) return false
+    const rows = [...operations, ...goals, ...prints]
+    // 只有旧流允许同时省略两项。新提案不能把缺失的生成清单或原栈深度当成零。
+    if ('generations' in event || 'preservedDepth' in event) {
+      if (!textRows(generations, operations.length - prints.length)
+          || typeof preservedDepth !== 'number' || !Number.isSafeInteger(preservedDepth)
+          || preservedDepth < 0 || preservedDepth + goals.length > 256) return false
+      rows.push(...generations)
+    }
+    return rows.join('\n').length <= 8192
   }
   const { depth, preview, expiresAt } = event
   return only('depth', 'preview', 'expiresAt') && typeof depth === 'number' && Number.isSafeInteger(depth)

@@ -154,9 +154,10 @@ test("追问只属于当前会话，客户端提交的历史、检查点和审�
         const resolving = tools.some(t => t.name === "resolve_turn");
         calls.push(resolving);
         if (resolving) {
-          assert.ok(!tools.some(t => t.name === "execute_sequence"));
+          assert.ok(!tools.some(t => t.name === "execute_sequence" || t.name === "read_recap"));
           return tool("resolve_turn", { action: "continue" });
         }
+        assert.ok(tools.some(t => t.name === "read_recap"));
         return tool("ask_user", { question: "还需要哪个输入值？" });
       },
     }),

@@ -34,7 +34,7 @@ function bounded(provider, task, context, trace) {
       const first = messages.find(m => m.role === 'user')?.content
       if (!Array.isArray(first) || !first[0].text.includes(task.query) ||
           !same(first.slice(-context.parts.length), context.parts)) stop('material_changed')
-      if (!tools.every(t => ['execute_sequence', 'read_calculator', 'ask_user', 'finish_task', 'pause_request']
+      if (!tools.every(t => ['execute_sequence', 'read_calculator', 'read_recap', 'ask_user', 'finish_task', 'pause_request']
           .includes(t.name))) stop('wrong_tools')
       const payload = JSON.stringify({ messages, system, tools })
       if (/\/Users\/|\/private\/(?:tmp|var)\/|file:\/\/|nibblesBase64|rawBase64|DEEPSEEK_API_KEY|sk-[a-zA-Z0-9]{24,}/.test(payload)) {
@@ -93,7 +93,7 @@ function trialLog(trace, events) {
     log.write(type, data)
     if (type === 'model_response') {
       const calls = data.response.calls?.map(({ name, arguments: args }) => ({ name,
-        ...(['execute_sequence', 'ask_user', 'pause_request'].includes(name) && { arguments: args }) }))
+        ...(['execute_sequence', 'read_recap', 'ask_user', 'pause_request'].includes(name) && { arguments: args }) }))
       trace.replies.push({ calls })
       if (calls?.some(c => c.name === 'execute_sequence')) trace.firstRound ??= trace.replies.length
     }
@@ -134,7 +134,8 @@ export async function trial({ task, mode, suite, provider, context, scratch, onH
           confirm: async (proposal, signal) => {
             const accepted = !disabled && !signal.aborted && !trace.approvals.some(a => a.accepted) &&
               simulateReview(task, proposal)
-            trace.approvals.push({ accepted, steps: proposal.steps })
+            const { steps, generations, preservedDepth, prints, goals } = proposal
+            trace.approvals.push({ accepted, steps, generations, preservedDepth, prints, goals })
             return accepted
           },
         },

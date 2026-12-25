@@ -18,6 +18,8 @@ export interface SequenceProposal {
   operations: string[];
   goals: string[];
   prints: string[];
+  generations: string[];
+  preservedDepth: number;
 }
 
 export interface SequenceReview {
@@ -39,8 +41,9 @@ export function reviewGuidance(cas: SequenceScene['cas']) {
   }
   return [
     '收到待办和回复时先用 resolve_turn 判断关系。只有 continue 能沿用待办原话。按题意选择参数，常量、单位换算和必要的重复录入都应在提案中明确列出。',
-    '主栈就绪由本机核对。只有用户要求读现场或题目需要已有对象时才用 read_calculator。输入齐全则直接提交完整序列供一次审阅。',
-    '关机时只读不会唤醒。无需旧栈的操作仍可提交序列，开机由本机另行核对并纳入审阅，不能自行提交 ON。',
+    '只回顾上次操作用 read_recap。查询当前状态或需要现场对象时用 read_calculator。用户要求执行且输入齐全才提交完整序列供一次审阅。',
+    '遵守用户对唤醒、打印和随机生成的限制。若禁止唤醒，先被动读屏。只读或禁止唤醒且已关机时，用 finish_task 申报空列表和零打印，不能提交操作。',
+    '其余关机情形仅可提交无需旧栈的操作。开机由本机另行核对并纳入审阅，不能自行提交 ON。',
     '现有层必须保持原值与顺序。按栈效果逐步核对本题新增层数、结果层序、打印对象、顺序和份数，勿留下多余副本。',
     'cmd 限以下命令，按受影响的输入层数→输出层数分组。打印保留栈顶。具体对象和模式仍需预检。',
     ...Array.from(groups, ([effect, names]) => effect + '  ' + names.join(' ')),
@@ -74,10 +77,10 @@ export function draftSequence(intent: string, input: SequenceInput, scene: Revie
   const actions = compiled.steps.flatMap(step => step.actions);
   const generations = actions.flatMap(a => a.type === 'cmd' &&
     (a.command.name === 'RANM' || a.command.name === 'RAND') ? [a.command.name] : []) as ('RANM' | 'RAND')[];
-  // 录入值交给用户审阅，旧栈、随机生成和打印范围仍须独立检查。
-  if (generations.length > 1 || actions.some(a => a.type === 'cmd' &&
+  // 所有生成动作逐个送审。整栈和屏幕打印、替换旧对象均不在普通审阅范围内。
+  if (actions.some(a => a.type === 'cmd' &&
       outsideReview(a.command)) || stack.some(g => g.access !== 'read')) {
-    return rejected(total, null, 'unreviewable', '无法确认本次生成次数、旧栈或打印范围。');
+    return rejected(total, null, 'unreviewable', '本次操作超出旧栈或打印审阅范围。');
   }
   const permit: SequenceAuthority = { intent, inputs, generations, maxKeys, maxDepth: 256, maxElements: 256, stack };
   const effects = previewEffects(input, permit, scene);
@@ -87,16 +90,17 @@ export function draftSequence(intent: string, input: SequenceInput, scene: Revie
   const prepared = verifyEffects(input, permit, scene);
   trace?.check('review', prepared, { printCount: effects.prints.length });
   if ('result' in prepared) return prepared;
-  const { final } = prepared;
-  const goals = final.slice(0, final.length - (wake ? scene.depth : scene.stack.depth));
+  const preservedDepth = wake ? scene.depth : scene.stack.depth;
+  const goals = prepared.final.slice(0, prepared.final.length - preservedDepth);
   if (!goals.length && !effects.prints.length) return rejected(total, null, 'empty_goal', '没有可核验的输出目标。');
   const operations = input.steps.map(s => 'push' in s ? 'PUSH ' + s.push : 'cmd' in s ? s.cmd : s.keys.join(' '));
   const render = (ref: ValueRef) => describe(ref, inputs, scene);
   const results = goals.map(render);
   const prints = effects.prints.map(p => p.kind === 'object' ? render(p.target) : p.kind);
-  if ([...operations, ...results, ...prints].join('\n').length > 8192) {
+  const generated = prepared.generated.map(render);
+  if ([...operations, ...results, ...prints, ...generated].join('\n').length > 8192) {
     return rejected(total, null, 'review_limit', '完整操作和目标超过展示上限。');
   }
   return { intent, ...(wake && { wake: true as const }), steps: structuredClone(input.steps),
-    task: { permit, goals }, operations, goals: results, prints };
+    task: { permit, goals }, operations, goals: results, prints, generations: generated, preservedDepth };
 }

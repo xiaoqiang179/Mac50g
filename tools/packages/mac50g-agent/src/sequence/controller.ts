@@ -9,7 +9,6 @@ import type { MCPToolInfo, ToolCall } from '../providers/provider.js';
 import { sequenceGoals } from '../task-verification.js';
 import { restoreSequence, type SequenceTurn } from '../resume.js';
 import { sameSequenceScene } from './reconcile.js';
-import { noWake, readOnly } from '../operation-scope.js';
 import { createToolExecutor, supportsSequence } from '../tool-executor.js';
 import { sequenceStart } from '../events.js';
 import { sceneFrom } from './execute.js';
@@ -42,7 +41,8 @@ export function createTrialController(params: TrialParams, keys: string[]) {
   const prior = checkpoint?.sequenceQuestion();
   const original = task?.permit.intent;
   const bound = original === intent || (prior && original === prior.original + '\n' + intent);
-  let access: 'read' | 'write' | 'none' = open ? readOnly.test(intent) ? 'read' : 'write' : trial.readOnly ? 'read' : task && bound && !readOnly.test(task.permit.intent) ? 'write' : 'none';
+  // 普通会话只开放提案入口。写入权由用户确认后的 task 和固定步骤共同限定。
+  const access = open ? 'write' : trial.readOnly ? 'read' : task && bound ? 'write' : 'none';
   let initial: SequenceObservation | undefined;
   let ledger: SequenceLedger | undefined;
   let observed: SequenceObservation | undefined;
@@ -61,7 +61,6 @@ export function createTrialController(params: TrialParams, keys: string[]) {
     !signal?.aborted && (began || access !== 'write' || !checkpoint?.sequenceUsed(revision));
   const authority = () => task && current() && access === 'write'
     ? { revision, ready, cas, permit: task.permit } : undefined;
-  const canWake = () => open && access === 'write' && !began && !noWake.test(activeIntent);
 
   async function connect(trace?: SequenceTrace) {
     if (device) return observeMCP(device, trace);
@@ -86,7 +85,6 @@ export function createTrialController(params: TrialParams, keys: string[]) {
     try {
       const scene = await getBaseline(trace);
       if (open && scene?.issue === 'shutdown' && current()) {
-        if (access === 'read') return scene;
         // 只给新提案审阅。不得把关机摘要当成读屏结果或恢复旧任务的依据。
         initial = scene;
         return;
@@ -121,7 +119,7 @@ export function createTrialController(params: TrialParams, keys: string[]) {
   }
 
   async function readDisplay(trace?: SequenceTrace) {
-    if (!open || access !== 'write') return observe(trace);
+    if (!open) return observe(trace);
     // 被动检查不抢锁。这一帧只供答复，后续提案必须另外取得受保护的现场。
     const client = await connect(trace);
     const scene = await observeStage(trace, 'passive_read',
@@ -201,11 +199,6 @@ export function createTrialController(params: TrialParams, keys: string[]) {
       if (open && review && !task && initial && !unavailable) {
         const scene = initial.issue === 'shutdown' ? { shutdown: true as const, depth: initial.identities.length }
           : sceneFrom(initial, { ready, cas });
-        if (initial.issue === 'shutdown' && !canWake()) {
-          unavailable = true;
-          return rejected(total, null, 'wake_forbidden', params.language === 'en'
-            ? 'The calculator is off. Waking it was not authorized.' : '计算器已关机，本次未获准开机。');
-        }
         // 审阅可能持续很久。缺少单调输入计数时，屏幕相同也无法排除移除后按原值重录。
         if (!scene || initial.device?.inputRevision === undefined) return rejected(total, null, 'invalid_baseline', '无法确认设备的完整现场。');
         let proposal = draftSequence(activeIntent, input, scene, [], trace);
@@ -226,7 +219,8 @@ export function createTrialController(params: TrialParams, keys: string[]) {
         const reply = await observeStage(trace, 'approval',
           () => abortable(review.confirm(structuredClone(draft), signal ?? new AbortController().signal), signal),
           approved => ({ status: approved === true ? 'ok' : 'rejected', approved: approved === true }),
-          { operations: draft.operations, goals: draft.goals, prints: draft.prints, wake: draft.wake });
+          { operations: draft.operations, goals: draft.goals, prints: draft.prints,
+            generations: draft.generations, preservedDepth: draft.preservedDepth, wake: draft.wake });
         if (reply !== true || !current()) {
           if (reply === true) trace?.decision('approval', 'rejected', { error: { code: 'stale_authority' } });
           unavailable = true;
@@ -235,7 +229,7 @@ export function createTrialController(params: TrialParams, keys: string[]) {
         if (draft.wake) {
           // 仅此处能消耗单次开机许可。无回执或复核失败均封锁本轮，不进入模型补救。
           unavailable = true;
-          if (!canWake() || !device || !supportsSequence(host)) {
+          if (began || initial.issue !== 'shutdown' || !device || !supportsSequence(host)) {
             return rejected(total, null, 'wake_unavailable', '无法确认本次开机许可或宿主能力。');
           }
           const awake = await wakeForReview({
@@ -295,9 +289,8 @@ export function createTrialController(params: TrialParams, keys: string[]) {
   function joinPending() {
     if (!open || !prior || observed || task) return;
     activeIntent = prior.original + '\n' + intent;
-    if (readOnly.test(activeIntent)) access = 'read';
   }
 
   return { current, get access() { return access; }, readDisplay, joinPending, execute, evidence, observe, initial: () => observed, progress: () => ledger?.progress(),
-    canWake, stagnant: () => stagnant, blocked: () => unavailable || ledger?.progress().blocked };
+    stagnant: () => stagnant, blocked: () => unavailable || ledger?.progress().blocked };
 }
