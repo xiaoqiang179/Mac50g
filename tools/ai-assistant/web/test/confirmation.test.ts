@@ -15,6 +15,7 @@ const review = {
   type: 'confirmation', id: 's-1', kind: 'sequence', intent: '原题 <button>确认</button>\n补充条件',
   operations: ['PUSH 7', 'PR1', 'SQ', 'PR1'], goals: ['SQ(7)'], prints: ['7', 'SQ(7)'],
 } satisfies Confirmation
+const wakeReview = { ...review, wake: true as const } satisfies Confirmation
 const payload: RunPayload = { language: 'zh-Hans', intent: review.intent, provider: 'deepseek', apiKey: 'test' }
 
 test('只显示完整的清栈或序列确认，未知字段、混合类型和过长提案不产生可操作按钮', () => {
@@ -33,6 +34,16 @@ test('只显示完整的清栈或序列确认，未知字段、混合类型和�
 function sse(...events: unknown[]) {
   return new Response(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join(''))
 }
+
+test('开机提示仅接受序列提案的 wake=true，保留全部 24 步，异常事件中止审批', async context => {
+  assert.equal(validConfirmation({ ...clear, wake: true }), false)
+  for (const wake of [false, null, undefined, 1, 'true']) assert.equal(validConfirmation({ ...review, wake }), false)
+  const full = { ...wakeReview, operations: Array(24).fill('DUP') }
+  const received: StreamEvent[] = []
+  context.mock.method(globalThis, 'fetch', async () => sse(full, { ...review, id: 's-2', wake: false }))
+  await assert.rejects(streamRun(payload, e => received.push(e)), { code: 'invalidConfirmation' })
+  assert.deepEqual(received, [full])
+})
 
 test('确认事件与执行参数分离，同一轮拒绝重放确认，失效编号不重试', async context => {
   const sent: unknown[] = []
@@ -69,14 +80,20 @@ test('确认组件按序展示全部操作、层序和每份打印，原文只�
     assert.match(html, /共 4 步，打印 2 份/)
     assert.match(html, /原题 &lt;button&gt;确认&lt;\/button&gt;\n补充条件/)
     assert.equal(html.match(/<button/g)?.length, 2)
-    assert.deepEqual([...html.matchAll(/<li[^>]*>([^<]*)<\/li>/g)].map(m => m[1]),
-      [...review.operations, ...review.goals, ...review.prints])
     assert.match(html, /拒绝执行.*仅执行本次/s)
-    assert.doesNotMatch(html, /清栈/)
+    assert.doesNotMatch(html, /清栈|按一次 ON/)
+    const wake = await render(wakeReview)
+    assert.match(wake, /共 4 步，打印 2 份.*确认后，助手会先按一次 ON 开机，核实主栈和纸带后才执行以下步骤。.*请求原文/s)
+    for (const panel of [html, wake]) {
+      assert.deepEqual([...panel.matchAll(/<li[^>]*>([^<]*)<\/li>/g)].map(m => m[1]),
+        [...review.operations, ...review.goals, ...review.prints])
+    }
     assert.match(await render(clear), /从栈顶起为 3 · 8.*保留原栈.*确认清栈/s)
     language.value = 'en'
     const text = await render({ ...review, prints: [] })
     assert.match(text, /Steps 4 · Prints 0.*Your request.*Steps in order.*New stack levels.*Print order.*None.*Decline.*Run once/s)
+    assert.doesNotMatch(text, /press ON/)
+    assert.match(await render(wakeReview), /If you approve, .*press ON once and verify the main stack and printer tape before running these steps\./)
     assert.match(await render(clear), /Top first 3 · 8.*Keep stack.*Clear stack/s)
   }
   finally { await server.close() }

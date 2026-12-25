@@ -74,6 +74,28 @@ test('只读工具逐层列出现场和完整六槽，切换语言后仍不显�
   assert.match(toolDetail(read.name, {}, { display, stack: { depth: 0, levels: [] } }), /^Empty stack/)
 })
 
+test('关机的只读回执不冒充空栈，也不误报工具异常', () => {
+  const entries: ActivityEntry[] = []
+  const read = { name: 'read_calculator', id: 'read', args: {} }
+  applyActivityEvent(entries, { type: 'tool_start', ...read })
+  applyActivityEvent(entries, { type: 'tool_result', ...read, result: { shutdown: true, stack: null, display: null } })
+  const [entry] = entries
+  assert.ok(entry.type === 'tool')
+  assert.equal(entry.tool.status, 'done')
+  assert.match(entry.tool.detail, /已关机.*未发键/)
+  language.value = 'en'
+  assert.match(entry.tool.detail, /calculator is off/)
+})
+
+test('开机后停止要区分 ON 回执和题目按键', () => {
+  for (const wake of ['sent', 'unknown']) {
+    const card = record({ status: 'rejected', executed: 0, total: 3, steps: [], error: { wake, inputSent: false, step: null } })
+    assert.equal(card.status, wake === 'sent' ? 'interrupted' : 'unknown')
+    assert.match(card.detail, wake === 'sent' ? /ON · 已发键/ : /ON · 是否发键未知/)
+    assert.doesNotMatch(card.detail, /发键前已拒绝|未发键/)
+  }
+})
+
 test('缺层和缺软键不能冒充完整读回，流结束但缺回执时只读工具标为失败', () => {
   const incomplete = { stack: { depth: 1, levels: [completed.stack.levels[1]] },
     display: { ...display, softkeys: display.softkeys.slice(1) } }

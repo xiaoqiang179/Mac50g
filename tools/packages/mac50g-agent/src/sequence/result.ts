@@ -47,7 +47,9 @@ export const sequenceResultSchema = z.discriminatedUnion('status', [
   // 拒绝也要能报告空数组和超长数组的原始长度，不能截短成一个看似合理的请求。
   z.strictObject({
     status: z.literal('rejected'), executed: z.literal(0), total: count, steps: z.tuple([]),
-    stack: z.null(), display: z.null(), printer: z.null(), error: error.extend({ inputSent: z.literal(false) }),
+    stack: z.null(), display: z.null(), printer: z.null(),
+    // inputSent 描述题目步骤。单独标记预检前的 ON，不能把它算成模型的第一步。
+    error: error.extend({ inputSent: z.literal(false), wake: z.enum(['sent', 'unknown']).optional() }),
   }),
   z.strictObject({ ...fields, status: z.literal('interrupted'), error: error.extend({ inputSent: z.boolean() }) }),
   z.strictObject({ ...fields, status: z.literal('unknown'), error: error.extend({ inputSent: z.literal(true).nullable() }) }),

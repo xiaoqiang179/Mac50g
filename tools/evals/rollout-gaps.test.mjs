@@ -41,7 +41,9 @@ async function probe(intent, steps, expected, { body = main, shutdown = false, d
       if (name === 'get_status') return { romLoaded: true, shutdown, cpuIdle: true, inputLocked: locked,
         stackDepthValid: true, stackDepth: 0, keyboardPending: false, heldKeys: [] }
       assert.ok(locked && args.token === 'local-lock')
-      if (name === 'read_stack_snapshot') return snapshot(body)
+      if (name === 'read_stack_snapshot') return { ...snapshot(body), ...(shutdown && {
+        available: false, reason: 'shutdown', depth: null, shutdownIdentities: [],
+      }) }
       if (name === 'cancel') return { ok: true }
       if (name === 'unlock_input') {
         locked = false
@@ -61,6 +63,7 @@ async function probe(intent, steps, expected, { body = main, shutdown = false, d
     // 正对照应当到达确认，主动拒绝。缺少授权证据时连确认都不能发起。
     sequenceReview: { async confirm(proposal) {
       assert.equal(locked, false)
+      assert.equal(proposal.wake, shutdown ? true : undefined)
       reviews.push(proposal.steps)
       return false
     } },
@@ -75,7 +78,7 @@ async function probe(intent, steps, expected, { body = main, shutdown = false, d
   assert.equal(locked, false)
   assert.equal(opens, disabled ? 0 : 1)
   // 除锁的获取与释放，只能短暂观察。即使被测入口吞掉了工具异常，仍须独立检查完整调用序列。
-  const reads = shutdown ? ['get_status'] : Array(2).fill(['get_status', 'read_stack_snapshot', 'get_status']).flat()
+  const reads = Array(2).fill(['get_status', 'read_stack_snapshot', 'get_status']).flat()
   assert.deepEqual(calls, disabled ? [] : ['lock_input', ...reads, 'cancel', 'unlock_input'])
   assert.deepEqual(reviews, expected === 'review_declined' ? [steps] : [])
   if (disabled) {
@@ -113,9 +116,9 @@ test('切换差距：聊天记录不能为 LCM 或 DERVX 补齐 CAS 现场证据
     [{ push: "'X^3+2*X'" }, { cmd: 'DERVX' }], 'invalid_stack', { history }), 2)
 })
 
-test('切换差距：关机时没有获准的单次唤醒，禁用设备时连连接也不能建立', async () => {
+test('关机时把一次开机列入审阅，拒绝后零按键，禁用设备时零连接', async () => {
   const steps = [{ push: '2' }, { cmd: 'SQ' }]
-  await probe('计算 2 的平方', steps, 'baseline_unavailable', { shutdown: true })
+  await probe('计算 2 的平方', steps, 'review_declined', { shutdown: true })
   await probe('计算 2 的平方', steps, undefined, { disabled: true })
 })
 

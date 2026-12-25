@@ -21,6 +21,9 @@ export interface SequenceScene {
   cas?: MathState['cas'];
 }
 
+// 关机只知道需要保护的层数，不能用历史屏幕或假定的设置签发可执行键序。
+export type ReviewScene = SequenceScene | { shutdown: true; depth: number };
+
 interface Slot {
   ref: ValueRef;
   facts: ValueFacts;
@@ -44,7 +47,15 @@ export interface PreparedSequence {
   baseline: Pick<SequenceScene, 'header' | 'stack' | 'identities' | 'screenIdentity'>;
 }
 
-function initial(scene: SequenceScene, permit: SequenceAuthority): Slot[] {
+function initial(scene: ReviewScene, permit: SequenceAuthority): Slot[] {
+  if ('shutdown' in scene) {
+    if (permit.stack?.length || !Number.isSafeInteger(scene.depth) || scene.depth < 0 || scene.depth > permit.maxDepth) {
+      throw new AuthorizationDenied('关机时无法核实旧栈的访问权限。');
+    }
+    return Array.from({ length: scene.depth }, (_, i) => ({
+      old: scene.depth - i, ref: { level: scene.depth - i }, facts: { kind: 'unknown' },
+    }));
+  }
   const parsed = sequenceStackSchema.safeParse(scene.stack);
   if (!parsed.success || parsed.data.depth > permit.maxDepth) throw Error('起始栈不完整或超过读回预算');
   const grants = permit.stack ?? [];
@@ -160,28 +171,41 @@ function trace(permit: SequenceAuthority, state: MathState, stack: Slot[], scree
 
 // 模型只提交 input。授权和现场由宿主分别提供，不暴露给工具参数。
 // 本函数无 MCP 客户端。所有步骤验证完才返回键序，失败回复绝不携带可执行前缀。
-export function preflightSequence(input: unknown, permit: SequenceAuthority, scene: SequenceScene) {
-  return projectSequence(input, permit, scene);
+export function preflightSequence(input: unknown, permit: SequenceAuthority, scene: SequenceScene): PreparedSequence | SequenceReply {
+  const result = projectSequence(input, permit, scene);
+  if ('result' in result) return result;
+  const { header, stack, identities, screenIdentity } = scene;
+  return { ...result, baseline: { header, stack, identities, screenIdentity } };
 }
 
-// 这里只返回待确认的影响，绝不向执行器返回跳过打印许可检查的按键。
-export function previewEffects(input: unknown, permit: SequenceAuthority, scene: SequenceScene) {
+// 审阅只返回依赖关系与打印目标。亮屏后仍须按真实模式完整预检。
+export function previewEffects(input: unknown, permit: SequenceAuthority, scene: ReviewScene) {
   const prints: PrintGrant[] = [];
-  const draft = projectSequence(input, permit, scene, prints);
-  if ('result' in draft) return draft;
-  return { prints };
+  const draft = projectSequence(input, permit, scene, { collect: prints });
+  return 'result' in draft ? draft : { prints };
+}
+
+export function verifyEffects(input: unknown, permit: SequenceAuthority, scene: ReviewScene) {
+  const checked = projectSequence(input, permit, scene, {});
+  return 'result' in checked ? checked : { final: checked.steps.at(-1)!.expected };
 }
 
 function projectSequence(
-  input: unknown, permit: SequenceAuthority, scene: SequenceScene, draft?: PrintGrant[],
-): PreparedSequence | SequenceReply {
+  input: unknown, permit: SequenceAuthority, scene: ReviewScene, review?: { collect?: PrintGrant[] },
+): Pick<PreparedSequence, 'steps' | 'keyCount'> | SequenceReply {
   const compiled = compileSequence(input, permit.inputs, permit.maxKeys);
   if ('result' in compiled) return compiled;
   const total = compiled.steps.length;
-  const header = parseDisplayHeader(scene.header);
-  if (scene.model !== 'HP50g' || scene.rom !== '2.15' || !scene.ready ||
-      header.mode !== 'RPN' || !header.exact || header.base !== 'DEC' || !header.angle) {
-    return rejected(total, null, 'unsupported_state', '需要核实 HP 50g ROM 2.15 的精确十进制 RPN 主栈与键盘状态');
+  let state: MathState = { angle: '' };
+  if ('shutdown' in scene) {
+    if (!review) return rejected(total, null, 'unsupported_state', '关机时只可审阅，不能执行。');
+  } else {
+    const header = parseDisplayHeader(scene.header);
+    if (scene.model !== 'HP50g' || scene.rom !== '2.15' || !scene.ready ||
+        header.mode !== 'RPN' || !header.exact || header.base !== 'DEC' || !header.angle) {
+      return rejected(total, null, 'unsupported_state', '需要核实 HP 50g ROM 2.15 的精确十进制 RPN 主栈与键盘状态');
+    }
+    state = { angle: header.angle, cas: scene.cas };
   }
   if (![permit.maxDepth, permit.maxElements].every(limit => Number.isSafeInteger(limit) && limit > 0)) {
     return rejected(total, null, 'invalid_budget', '无法核实设备读回预算');
@@ -190,7 +214,7 @@ function projectSequence(
   try {
     checkIntent(permit);
     const stack = initial(scene, permit);
-    const project = trace(permit, { angle: header.angle, cas: scene.cas }, stack, scene.screenIdentity, draft);
+    const project = trace(permit, state, stack, 'shutdown' in scene ? undefined : scene.screenIdentity, review?.collect);
     const steps: PreparedStep[] = [];
     for (const step of compiled.steps) {
       position = step.step;
@@ -209,10 +233,7 @@ function projectSequence(
       if (old && old >= previous) throw new AuthorizationDenied('旧栈顺序未恢复。');
       previous = old ?? 0;
     }
-    const { identities, screenIdentity } = scene;
-    return { steps, keyCount: compiled.keyCount, baseline: {
-      header: scene.header, stack: scene.stack, identities, screenIdentity,
-    } };
+    return { steps, keyCount: compiled.keyCount };
   } catch (error) {
     const code = error instanceof AuthorizationDenied ? 'unauthorized' : 'invalid_stack';
     return rejected(total, position, code, error instanceof Error ? error.message : '无法核实序列影响');

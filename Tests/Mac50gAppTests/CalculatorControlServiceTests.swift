@@ -889,6 +889,61 @@ struct CalculatorControlServiceTests {
         #expect(host.tappedKeys.map(\.0) == [.one, .one, .two])
     }
 
+    @Test func poweredOffSnapshotSharesOnlyIdentitiesWithLockOwner() {
+        let host = FakeControlHost()
+        let handler = CalculatorControlHandler(host: host, makeLockToken: { "a" })
+        _ = handler.handle(request(method: "lock_input"))
+        let owned = request(method: "read_stack_snapshot", params: ["token": .string("a")])
+        let levels = [Data([1, 2, 3, 4, 5]), Data([15, 14, 13, 12, 11])]
+        host.sample = CalculatorReadback(stack: .poweredOff(levels), pixels: nil, paper: .unavailable)
+        let plain = objectValue(handler.handle(request(method: "read_stack_snapshot")).result ?? .null)
+        let locked = objectValue(handler.handle(owned).result ?? .null)
+        for sample in [plain, locked] {
+            #expect(sample["available"] == .bool(false))
+            #expect(sample["reason"] == .string("shutdown"))
+            #expect(sample["depth"] == .null)
+            #expect(sample["levels"] == .array([]))
+        }
+        #expect(plain["shutdownIdentities"] == nil)
+        // 用 Node 对两层原始字节分别求 SHA-256，防止误用 Base64 字符串或颠倒栈序。
+        #expect(locked["shutdownIdentities"] == .array([
+            .string("74f81fe167d99b4cb41d6d0ccda82278caee9f3e2f25d5e5a3936ff3dcec60d0"),
+            .string("5d510a57fb2eb53062473ff6a04d47cef59354eee701c4b8c63c4068ecbe3f56")
+        ]))
+        host.sample = CalculatorReadback(stack: .unavailable("busy"), pixels: nil, paper: .unavailable)
+        #expect(objectValue(handler.handle(owned).result ?? .null)["shutdownIdentities"] == nil)
+    }
+
+    @Test func poweredOffSnapshotBindsWakeBatchThroughRelease() {
+        let host = FakeControlHost()
+        let identity = CalculatorSessionIdentity(model: HPEmu48LegacyModel50g, packedROM: Data())
+        var probe = BatchProgressProbe()
+        host.sample = CalculatorReadback(stack: .poweredOff([]), pixels: nil, paper: .unavailable,
+                                         identity: identity, inputProgress: probe.progress)
+        let handler = CalculatorControlHandler(host: host, makeLockToken: { "a" })
+        let token = ControlJSONValue.string("a")
+        let id = ControlJSONValue.string(UUID().uuidString)
+        func snapshot() -> [String: ControlJSONValue] {
+            objectValue(handler.handle(request(method: "read_stack_snapshot", params: ["token": token])).result ?? .null)
+        }
+        _ = handler.handle(request(method: "lock_input"))
+        #expect(snapshot()["shutdownIdentities"] == .array([]))
+        let press = handler.handle(request(method: "press_keys", params: [
+            "keys": .array([.string("on")]), "token": token, "sessionID": .string(identity.id.uuidString), "writeID": id
+        ]))
+        #expect(objectValue(press.result ?? .null)["accepted"] == .array([.string("on")]))
+        probe.process([BatchProgressProbe.tap(.on)])
+        host.sample = CalculatorReadback(stack: .captured([]), pixels: nil, paper: .unavailable,
+                                         identity: identity, inputProgress: probe.progress)
+        #expect(snapshot()["lastWriteID"] == nil)
+        probe.process([])
+        host.sample.inputProgress = probe.progress
+        let awake = snapshot()
+        #expect(awake["lastWriteID"] == id)
+        #expect(awake["inputRevision"] == .number(1))
+        #expect(awake["shutdownIdentities"] == nil)
+    }
+
     @Test func snapshotBindsCompletedBatchToOwningSessionOnly() {
         let host = FakeControlHost()
         let first = CalculatorSessionIdentity(model: HPEmu48LegacyModel50g, packedROM: Data())

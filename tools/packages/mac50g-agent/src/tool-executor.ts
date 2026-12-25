@@ -38,14 +38,18 @@ const pressInput = z.strictObject({
 });
 const holdInput = z.strictObject({ key, down: z.boolean() });
 
+export function supportsSequence(hostTools: MCPToolInfo[]) {
+  const available = new Set(hostTools.map(tool => tool.name));
+  return ['get_status', 'lock_input', 'unlock_input', 'cancel', 'read_stack_snapshot', 'press_keys']
+    .every(name => available.has(name));
+}
+
 // 每次任务独享一张表。注册时同时生成模型参数说明与执行前校验，不按模型传来的名字兜底转发。
 export function createToolExecutor(hostTools: MCPToolInfo[], context: ToolContext) {
   const { signal, settleMs, keys, lookupManual } = context;
-  const available = new Set(hostTools.map(tool => tool.name));
   if ('sequence' in context) {
     const sequence = context.sequence;
-    const supported = !!sequence && ['get_status', 'lock_input', 'unlock_input', 'cancel', 'read_stack_snapshot', 'press_keys']
-      .every(name => available.has(name));
+    const supported = !!sequence && supportsSequence(hostTools);
     // 宿主缺少基础能力时也不能回落到裸按键。无效输入返回序列协议的 rejected，保留具体位置。
     return {
       tools: supported ? [sequenceTool] : [],
@@ -55,6 +59,7 @@ export function createToolExecutor(hostTools: MCPToolInfo[], context: ToolContex
       },
     };
   }
+  const available = new Set(hostTools.map(tool => tool.name));
   const tools: MCPToolInfo[] = [];
   const handlers = new Map<string, (args: unknown) => Promise<unknown>>();
   const held = new Set<string>();

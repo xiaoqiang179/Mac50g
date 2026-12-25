@@ -223,6 +223,11 @@
 
 "debug.baseline_lock" = "Lock for initial read";
 "debug.baseline_unlock" = "Release after initial read";
+"debug.wake_lock" = "Lock before wake";
+"debug.wake_recheck" = "Confirm the calculator is still off";
+"debug.wake_send" = "Press ON to wake";
+"debug.wake_read" = "Check stack and paper after wake";
+"debug.wake_unlock" = "Release after wake check";
 "debug.baseline" = "Initial state";
 "debug.passive_read" = "Read without input";
 "debug.permissions" = "Check allowed operations";

@@ -727,8 +727,10 @@ final class CalculatorControlHandler: @unchecked Sendable {
         }
         // 两次 tap 间 worker 可能短暂空闲，序列尚未发完时仍不能确认栈。
         let stack = pressActive || !heldKeys.isEmpty ? .unavailable("busy") : sample.stack
+        let complete: Bool
         switch stack {
         case let .captured(levels):
+            complete = true
             result["available"] = .bool(true)
             result["depth"] = .number(Double(levels.count))
             result["levels"] = .array(levels.enumerated().map { index, data in
@@ -738,7 +740,20 @@ final class CalculatorControlHandler: @unchecked Sendable {
                     "nibblesBase64": .string(data.base64EncodedString())
                 ])
             })
+        case let .poweredOff(levels):
+            complete = true
+            result["available"] = .bool(false)
+            result["reason"] = .string("shutdown")
+            result["depth"] = .null
+            result["levels"] = .array([])
+            // 仅持锁者能核对开机前的原始对象，摘要顺序和字节表示与序列执行器一致。
+            if token != nil {
+                result["shutdownIdentities"] = .array(levels.map {
+                    .string(MachineStateStore.hexDigest(of: $0))
+                })
+            }
         case let .unavailable(reason, depth):
+            complete = false
             result["available"] = .bool(false)
             result["reason"] = .string(reason)
             result["depth"] = depth.map { .number(Double($0)) } ?? .null
@@ -748,7 +763,8 @@ final class CalculatorControlHandler: @unchecked Sendable {
         if let token {
             expireInputLockIfNeeded()
             try requireOwner(token)
-            if case .captured = stack, let session = sample.identity?.id, let input = sample.inputProgress {
+            // ON 也必须从同一会话的完整快照起算，入队本身不能证明按键已释放。
+            if complete, let session = sample.identity?.id, let input = sample.inputProgress {
                 inputBaseline = (session, input)
                 if let lastWrite, lastWrite.session == session, input.confirms(lastWrite.count, since: lastWrite.start) {
                     result["lastWriteID"] = .string(lastWrite.id)

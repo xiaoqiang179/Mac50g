@@ -76,7 +76,7 @@ export interface ChatMessage {
 
 export type Confirmation =
   | { type: 'confirmation'; id: string; kind?: never; depth: number; preview: string[]; expiresAt: number }
-  | { type: 'confirmation'; id: string; kind: 'sequence'; intent: string; operations: string[]; goals: string[]; prints: string[] }
+  | { type: 'confirmation'; id: string; kind: 'sequence'; intent: string; wake?: true; operations: string[]; goals: string[]; prints: string[] }
 
 export type StreamEvent =
   | Confirmation

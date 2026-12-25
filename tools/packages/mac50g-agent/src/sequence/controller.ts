@@ -10,7 +10,8 @@ import type { MCPToolInfo, ToolCall } from '../providers/provider.js';
 import { sequenceGoals } from '../task-verification.js';
 import { restoreSequence, type SequenceTurn } from '../resume.js';
 import { sameSequenceScene } from './reconcile.js';
-import { readOnly } from '../operation-scope.js';
+import { noWake, readOnly } from '../operation-scope.js';
+import { supportsSequence } from '../tool-executor.js';
 import { sequenceStart } from '../events.js';
 import { sceneFrom } from './execute.js';
 import { draftSequence } from './review.js';
@@ -21,6 +22,7 @@ import { createSequenceLedger, type SequenceLedger } from './ledger.js';
 import { readSequenceSnapshot, type SequenceObservation } from './readback.js';
 import { describeScene, observeStage, sequenceTrace, type SequenceTrace } from './trace.js';
 import { parseSequence, rejected } from './validation.js';
+import { wakeForReview } from './wake.js';
 
 export interface TrialParams extends AssistantParams {
   sequenceTrial: SequenceTrial;
@@ -60,6 +62,7 @@ export function createTrialController(params: TrialParams, keys: string[]) {
     !signal?.aborted && (began || access !== 'write' || !checkpoint?.sequenceUsed(revision));
   const authority = () => task && current() && access === 'write'
     ? { revision, ready, cas, permit: task.permit } : undefined;
+  const canWake = () => open && access === 'write' && !began && !noWake.test(activeIntent);
 
   async function connect(trace?: SequenceTrace) {
     if (device) return observeMCP(device, trace);
@@ -83,6 +86,12 @@ export function createTrialController(params: TrialParams, keys: string[]) {
     }
     try {
       const scene = await getBaseline(trace);
+      if (open && scene?.issue === 'shutdown' && current()) {
+        if (access === 'read') return scene;
+        // 只给新提案审阅。不得把关机摘要当成读屏结果或恢复旧任务的依据。
+        initial = scene;
+        return;
+      }
       if (scene?.stack && scene.frame?.display && !scene.issue && current()) {
         if (turn.reference && !sameSequenceScene(turn.reference, scene)) {
           trace?.decision('reference_check', 'rejected', { error: { code: 'reference_changed' } });
@@ -118,7 +127,7 @@ export function createTrialController(params: TrialParams, keys: string[]) {
     const client = await connect(trace);
     const scene = await observeStage(trace, 'passive_read',
       () => readSequenceSnapshot(client, { signal, passive: true }), describeScene);
-    if (scene.stack && !scene.issue && current()) return scene;
+    if (current() && (scene.issue === 'shutdown' || scene.stack && !scene.issue)) return scene;
   }
 
   async function getBaseline(trace?: SequenceTrace) {
@@ -132,14 +141,16 @@ export function createTrialController(params: TrialParams, keys: string[]) {
       let released, scene;
       try {
         const sessionID = (turn.resume?.progress.snapshot ?? turn.reference)?.device?.sessionID;
-        scene = await observeStage(trace, 'baseline_read', () => readSequenceSnapshot(session.tools, { signal, sessionID }),
+        scene = await observeStage(trace, 'baseline_read', () => readSequenceSnapshot(session.tools, {
+          signal, sessionID, power: open ? 'review' : undefined,
+        }),
           snapshot => snapshot.issue || snapshot.device?.ownerVerified ? describeScene(snapshot)
             : { status: 'error', error: { code: 'owner_unverified' } });
       } finally {
         released = await observeStage(trace, 'baseline_unlock', () => session.release(),
           result => result?.unlocked ? { status: 'ok', ...result } : { status: 'unknown', error: { code: 'unlock_unknown' } });
       }
-      if (released?.unlocked && scene.device?.ownerVerified && scene.frame?.main) return scene;
+      if (released?.unlocked && scene.device?.ownerVerified && (scene.frame?.main || scene.issue === 'shutdown')) return scene;
     }
   }
 
@@ -178,6 +189,7 @@ export function createTrialController(params: TrialParams, keys: string[]) {
     const trace = sequenceTrace(params.log, iteration, call.id);
     const event = sequenceStart(call.id, call.arguments);
     const input = parseSequence(call.arguments);
+    let wake: 'sent' | 'unknown' | undefined;
     const meta = { phase: 'agent', iteration };
     const started = Date.now();
     params.onEvent?.(event);
@@ -188,7 +200,13 @@ export function createTrialController(params: TrialParams, keys: string[]) {
       const total = input.steps.length;
       if (!ledger) await observe(trace);
       if (open && review && !task && initial && !unavailable) {
-        const scene = sceneFrom(initial, { ready, cas });
+        const scene = initial.issue === 'shutdown' ? { shutdown: true as const, depth: initial.identities.length }
+          : sceneFrom(initial, { ready, cas });
+        if (initial.issue === 'shutdown' && !canWake()) {
+          unavailable = true;
+          return rejected(total, null, 'wake_forbidden', params.language === 'en'
+            ? 'The calculator is off. Waking it was not authorized.' : '计算器已关机，本次未获准开机。');
+        }
         // 审阅可能持续很久。缺少单调输入计数时，屏幕相同也无法排除移除后按原值重录。
         if (!scene || initial.device?.inputRevision === undefined) return rejected(total, null, 'invalid_baseline', '无法确认设备的完整现场。');
         let proposal = draftSequence(activeIntent, input, scene, [], trace);
@@ -209,11 +227,27 @@ export function createTrialController(params: TrialParams, keys: string[]) {
         const reply = await observeStage(trace, 'approval',
           () => abortable(review.confirm(structuredClone(draft), signal ?? new AbortController().signal), signal),
           approved => ({ status: approved === true ? 'ok' : 'rejected', approved: approved === true }),
-          { operations: draft.operations, goals: draft.goals, prints: draft.prints });
+          { operations: draft.operations, goals: draft.goals, prints: draft.prints, wake: draft.wake });
         if (reply !== true || !current()) {
           if (reply === true) trace?.decision('approval', 'rejected', { error: { code: 'stale_authority' } });
           unavailable = true;
           return rejected(total, null, 'review_declined', '本次操作未获确认，未发送按键。');
+        }
+        if (draft.wake) {
+          // 仅此处能消耗单次开机许可。无回执或复核失败均封锁本轮，不进入模型补救。
+          unavailable = true;
+          if (!canWake() || !device || !supportsSequence(host)) {
+            return rejected(total, null, 'wake_unavailable', '无法确认本次开机许可或宿主能力。');
+          }
+          const awake = await wakeForReview({
+            before: initial, client: track(device, activeIntent), keys, signal, trace, current,
+          });
+          if ('code' in awake && awake.code === 'wake_unknown') wake = 'unknown';
+          else if (keys.length) wake = 'sent';
+          if ('code' in awake) return rejected(total, null, awake.code, awake.message);
+          if (!current()) return rejected(total, null, 'stale_authority', '任务已失效，未执行计算。');
+          initial = observed = awake;
+          unavailable = false;
         }
         approved = proposal.steps;
         task = proposal.task;
@@ -232,7 +266,9 @@ export function createTrialController(params: TrialParams, keys: string[]) {
       if (!executor.tools.length) return rejected(total, null, 'missing_tools', '宿主缺少序列执行能力。');
       return executor.execute({ ...call, arguments: input });
     };
-    const delivery = sequenceDelivery(call.id, call.arguments, await run());
+    const delivery = sequenceDelivery(call.id, call.arguments, await run(), wake);
+    // 开机后真实模式不符也必须停止，不能再按“尚未写入”让模型重提。
+    if (wake && delivery.event.result.status === 'rejected') unavailable = true;
     params.log?.write('tool_result', { ...meta, ...delivery.event, durationMs: Date.now() - started });
     params.onEvent?.(delivery.event);
     // 交给检查点的只含已确认操作的名称，不把失败或尚未执行的后缀记为完成。
@@ -262,5 +298,5 @@ export function createTrialController(params: TrialParams, keys: string[]) {
   }
 
   return { current, get access() { return access; }, readDisplay, joinPending, execute, evidence, observe, initial: () => observed, progress: () => ledger?.progress(),
-    stagnant: () => stagnant, blocked: () => unavailable || ledger?.progress().blocked };
+    canWake, stagnant: () => stagnant, blocked: () => unavailable || ledger?.progress().blocked };
 }

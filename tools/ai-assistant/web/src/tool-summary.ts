@@ -45,15 +45,19 @@ function displayLines(display: unknown): string[] {
   return [t('display', text), softkeys.map((key, i) => `F${i + 1} · ${key || '—'}`).join('  ')]
 }
 
-export function completeView(result: unknown): boolean {
-  const { stack, display } = asRecord(result)
-  return !!stackLevels(stack) && validDisplay(display)
+export function validReadback(result: unknown): boolean {
+  const { stack, display, shutdown } = asRecord(result)
+  // 关机是一项明确的状态回执。没有栈和屏幕时，不能标成读取了空栈。
+  return shutdown === true ? stack === null && display === null : !!stackLevels(stack) && validDisplay(display)
 }
 
 // SSE 中断或丢失返回值时，不能仅凭没有 error 就标成完成。执行进度也不代表任务核验结论。
 export function sequenceStatus(result: unknown, error?: string): ToolStatus {
   const { status, executed, total, steps, stack, display, printer, error: issue } = asRecord(result)
-  if (status === 'rejected') return 'rejected'
+  if (status === 'rejected') {
+    const { wake } = asRecord(issue)
+    return wake === 'unknown' ? 'unknown' : wake === 'sent' ? 'interrupted' : 'rejected'
+  }
   if (status === 'interrupted') return typeof executed === 'number' && executed > 0 ? 'partial' : 'interrupted'
   if (error || issue || status !== 'completed' || typeof total !== 'number' || total < 1 || executed !== total
     || !Array.isArray(steps) || steps.length !== total || !validDisplay(display)) return 'unknown'
@@ -95,9 +99,11 @@ function sequenceDetail(result: Record<string, unknown>, error?: string): string
     lines.push(t('sequenceProgress', result.executed, result.total))
   }
   if (result.error) {
-    const { message, inputSent, step } = asRecord(result.error)
+    const { message, inputSent, step, wake } = asRecord(result.error)
     const sent = t(inputSent === false ? 'notSent' : inputSent === true ? 'sent' : 'sentUnknown')
-    lines.push(Number.isSafeInteger(step) ? `${t('sequenceIssue', step)} · ${sent}` : sent)
+    if (wake === 'sent' || wake === 'unknown') lines.push('ON · ' + t(wake === 'sent' ? 'sent' : 'sentUnknown'))
+    if (Number.isSafeInteger(step)) lines.push(`${t('sequenceIssue', step)} · ${sent}`)
+    else if (!wake) lines.push(sent)
     if (typeof message === 'string') lines.push(message)
   }
   // 只展开实际尝试的操作和对应现场。失败时不把提案中的后缀或上一帧补成执行证据。
@@ -181,6 +187,7 @@ export function toolDetail(name: string, args: Record<string, unknown>, result: 
     case 'execute_sequence':
       return sequenceDetail(r, error)
     case 'read_calculator':
+      if (r.shutdown === true && validReadback(r)) return t('readPoweredOff')
       return [...stackLines(r.stack), '', ...displayLines(r.display)].join('\n')
     case 'search_hp50g_manual': {
       if (r.format === 'original-v1') return handbookDetail(r)

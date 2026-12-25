@@ -9,6 +9,8 @@ enum TraceExport {
     search_hp50g_manual execute_sequence read_calculator finish_task pause_request ask_user
     schema compile draft approval review permissions evidence_budget preflight recheck recheck_read task_context
     connect list_tools baseline baseline_lock baseline_read baseline_unlock passive_read write_lock write_unlock
+    wake_lock wake_recheck wake_send wake_read wake_unlock shutdown unverified_shutdown
+    wake_changed wake_unknown wake_mismatch wake_unlock_failed wake_forbidden wake_unavailable
     send receipt verify progress reference_check sequence_rejected context_compression retry_draft retry_claim finish
     get_status press_keys lock_input unlock_input cancel read_stack_snapshot read_display_text get_lcd read_printer
     verified completed ok cached pending paused declined cancelled timeout failed started retry rejected interrupted

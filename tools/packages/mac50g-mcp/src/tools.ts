@@ -157,6 +157,7 @@ const TOOLS: ToolSpec[] = [
       "可带 token 验证当前输入锁，成功时 ownerVerified=true，过期或不匹配时报错。available 仅表示本次完整读到栈对象，" +
       "仍须核对主屏与稳定性。levels 从栈顶 1 起，含 nibbleCount 和 nibblesBase64。" +
       "忙碌、缺层或超过 256 层或合计 262144 个半字节时 available=false。" +
+      "关机时 available=false，持锁且完整采样时另有逐层 shutdownIdentities，仅供核对开机前后是否一致。" +
       "display 与 printer 分别标记可用性，纸带不超过 1 MiB 时含 paperID 和 rawBase64。",
     schema: readStackSnapshotSchema,
   },

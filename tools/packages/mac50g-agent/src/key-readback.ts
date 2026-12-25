@@ -13,8 +13,8 @@ export interface Status {
   stackDepthValid?: boolean
 }
 
-export function idleOff(status: Status) {
-  return status.romLoaded === true && status.inputLocked === true && status.shutdown === true &&
+export function idleOff(status: Status, locked = true) {
+  return status.romLoaded === true && status.inputLocked === locked && status.shutdown === true &&
     status.cpuIdle === true && status.keyboardPending === false && Array.isArray(status.heldKeys) &&
     status.heldKeys.length === 0 && status.stackDepthValid === true && typeof status.stackDepth === 'number' &&
     Number.isSafeInteger(status.stackDepth) && status.stackDepth >= 0

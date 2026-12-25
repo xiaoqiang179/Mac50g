@@ -69,6 +69,8 @@ struct CalculatorReadback: Sendable {
 
 enum ControlStackReadback: Sendable, Equatable {
     case captured([Data])
+    // 关机时只能核对唤醒前后的对象身份，不能把内存中的栈当作可操作的主屏。
+    case poweredOff([Data])
     case unavailable(String, depth: Int? = nil)
 
     static let maximumDepth = 256
@@ -85,13 +87,15 @@ enum ControlStackReadback: Sendable, Equatable {
             = hpemu48_legacy_rpl_pick
     ) -> Self {
         guard romLoaded else { return .unavailable("unavailable") }
-        guard state.displayOn != 0 else { return .unavailable("shutdown") }
         guard state.shutdown != 0, !keyboardPending else { return .unavailable("busy") }
+        func complete(_ levels: [Data]) -> Self {
+            state.displayOn == 0 ? .poweredOff(levels) : .captured(levels)
+        }
         var count: UInt32 = 0
         guard readDepth(&count) == HPEmu48LegacyStatusOK else { return .unavailable("invalid_depth") }
         let depth = Int(count)
         guard depth <= maximumDepth else { return .unavailable("depth_limit", depth: depth) }
-        guard depth > 0 else { return .captured([]) }
+        guard depth > 0 else { return complete([]) }
 
         // 预算按全栈累计。复用同一个临时缓冲区，任意一层失败都不能把前缀当作完整栈。
         var buffer = [UInt8](repeating: 0, count: maximumNibbles)
@@ -113,6 +117,6 @@ enum ControlStackReadback: Sendable, Equatable {
             levels.append(Data(buffer.prefix(written)))
             remaining -= written
         }
-        return .captured(levels)
+        return complete(levels)
     }
 }

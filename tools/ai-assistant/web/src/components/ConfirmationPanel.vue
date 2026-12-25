@@ -10,6 +10,7 @@ const emit = defineEmits<{ decide: [id: string, approved: boolean] }>()
   <div role="alert" class="mb-3 space-y-2 text-sm">
     <template v-if="confirmation.kind === 'sequence'">
       <p class="font-medium">{{ t('confirmSequence', confirmation.operations.length, confirmation.prints.length) }}</p>
+      <p v-if="confirmation.wake">{{ t('confirmWake') }}</p>
       <!-- 只展示原文和本机核出的完整列表。按纯文本转义，不能让内容伪装成可点击的批准入口。 -->
       <div class="max-h-[34dvh] space-y-2 overflow-y-auto rounded-md border p-2 text-xs" tabindex="0">
         <div class="font-medium text-muted-foreground">{{ t('reviewIntent') }}</div>

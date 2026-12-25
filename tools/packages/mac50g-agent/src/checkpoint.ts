@@ -205,7 +205,10 @@ export function createCheckpoint(usedRevisions = new Set<string>()) {
     saveSequence(record: SequenceRecord) {
       const { steps, snapshot, blocked } = record.progress
       const last = task.writes.at(-1)
-      if (steps.length === task.writes.length && last && !blocked) {
+      // 开机是单独核实的控制按键，保留在复盘中，不占模型步骤或可恢复的后缀。
+      const first = task.writes[0]
+      const wake = first?.requested.length === 1 && first.requested[0] === 'on' && first.accepted[0] === 'on'
+      if (steps.length === task.writes.length - (wake ? 1 : 0) && last && !blocked) {
         // 仅限正常双读或未知步骤经过批次及副作用核对后。不能从外部输入推测已接收的键。
         if (last.state === 'unknown') {
           last.accepted = [...last.requested]

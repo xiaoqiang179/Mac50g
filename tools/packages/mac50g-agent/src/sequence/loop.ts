@@ -192,6 +192,15 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         if (!read.safeParse(args).success) return invalid();
         const scene = await controller.readDisplay(trace);
         if (reviewing) passive = scene;
+        if (reviewing && scene?.issue === 'shutdown') {
+          // 被动读屏绝不代按 ON，也不能把未读到的栈表示成空栈。提案仍须另行审阅。
+          const view = await observeTool(params, { phase: 'agent', iteration }, { id: call.id, name: call.name, args: {} },
+            async () => ({ shutdown: true, stack: null, display: null }));
+          if (!controller.canWake()) return stop(english ? 'The calculator is off. No keys sent.' : '计算器已关机，本次未发键。');
+          explicitRead = true;
+          messages.push({ role: 'tool_result', toolCallId: call.id, name: call.name, content: JSON.stringify(view) });
+          continue;
+        }
         if (!scene?.stack || scene.issue || !scene.frame?.display) return stop(interrupted);
         explicitRead = true;
         const view = await observeTool(params, { phase: 'agent', iteration }, { id: call.id, name: call.name, args: {} },
@@ -206,7 +215,8 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       throwIfAborted(signal);
       const result = event.result;
       if (result.status === 'rejected') {
-        // 静态拒绝没有写入。不能让空回执抹掉上一段的真实栈，也不能把基线当成执行结果。
+        if (result.error.wake === 'unknown') return finish('unknown', result.error.message);
+        // 拒绝时没有发题目按键。不能让空回执抹掉上一段的真实栈，也不能把基线当成执行结果。
         // 保留短路顺序。已封锁的任务不再消耗纠错次数。
         const reason = controller.blocked() ? 'blocked' : ++stalled >= 2 ? 'stalled' : iteration === max ? 'budget' : undefined;
         trace?.decision('sequence_rejected', reason ? 'rejected' : 'retry', {

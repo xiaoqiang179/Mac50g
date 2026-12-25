@@ -80,6 +80,7 @@ export function observeStage<T>(trace: SequenceTrace | undefined, stage: string,
 }
 
 export function describeScene(scene?: SequenceObservation): Outcome {
+  if (scene?.issue === 'shutdown') return { status: 'ok', shutdown: true, scene: observedScene(scene) };
   const code = scene?.issue ?? (!scene?.stack || !scene.frame?.display ? 'incomplete_observation' : undefined);
   return { status: code ? 'error' : 'ok', scene: observedScene(scene), ...(code && { error: { code } }) };
 }

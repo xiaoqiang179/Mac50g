@@ -13,7 +13,9 @@ export function validConfirmation(value: unknown): value is Confirmation {
   const only = (...fields: string[]) => Object.keys(event).every(k => k === 'type' || k === 'id' || fields.includes(k))
   if (event.kind === 'sequence') {
     const { intent, operations, goals, prints } = event
-    return only('kind', 'intent', 'operations', 'goals', 'prints')
+    // 开机须在同一次审批中明示，不占用操作步数。旧提案省略该字段。
+    return only('kind', 'intent', 'wake', 'operations', 'goals', 'prints')
+      && (!('wake' in event) || event.wake === true)
       && typeof intent === 'string' && !!intent.trim() && intent.length <= 8000
       && textRows(operations, 24) && operations.length > 0
       && textRows(goals, 256) && textRows(prints, operations.length) && goals.length + prints.length > 0

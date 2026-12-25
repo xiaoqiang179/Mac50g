@@ -223,6 +223,11 @@
 
 "debug.baseline_lock" = "初次读回前加锁";
 "debug.baseline_unlock" = "初次读回后解锁";
+"debug.wake_lock" = "开机前加锁";
+"debug.wake_recheck" = "复核关机状态";
+"debug.wake_send" = "按 ON 开机";
+"debug.wake_read" = "核对开机后的栈和纸带";
+"debug.wake_unlock" = "开机核对后解锁";
 "debug.baseline" = "初始现场";
 "debug.passive_read" = "只读检查";
 "debug.permissions" = "检查操作权限";

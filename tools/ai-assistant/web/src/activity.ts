@@ -1,5 +1,5 @@
 import type { ActivityEntry, ChatMessage, Evidence, HistorySelection, RunPayload, StreamEvent } from './types.js'
-import { buildToolRecord, completeView, sequenceStatus } from './tool-summary.js'
+import { buildToolRecord, sequenceStatus, validReadback } from './tool-summary.js'
 
 // 仅连续的思考增量合并；工具调用和模型轮次边界封存旧条目。
 export function finishActivity(entries: ActivityEntry[]): void {
@@ -82,7 +82,7 @@ export function applyActivityEvent(entries: ActivityEntry[], event: StreamEvent)
       && e.tool.name === event.name && e.tool.status === 'running')
     if (entry?.type !== 'tool') return
     if (event.name === 'execute_sequence') entry.tool.status = sequenceStatus(event.result, event.error)
-    else if (event.name === 'read_calculator' && !completeView(event.result)) entry.tool.status = 'error'
+    else if (event.name === 'read_calculator' && !validReadback(event.result)) entry.tool.status = 'error'
     else entry.tool.status = event.error ? 'error' : 'done'
     entry.tool.error = event.error
     entry.tool.result = event.result

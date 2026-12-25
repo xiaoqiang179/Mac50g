@@ -38,13 +38,28 @@ struct CalculatorReadbackTests {
             return (HPEmu48LegacyStatusInvalidArgument, Data())
         }
         #expect(capture(depth: 0, pick: unexpected) == .captured([]))
+        #expect(capture(depth: 0, displayOn: false, pick: unexpected) == .poweredOff([]))
         #expect(capture(romLoaded: false, pick: unexpected) == .unavailable("unavailable"))
-        #expect(capture(displayOn: false, pick: unexpected) == .unavailable("shutdown"))
+        #expect(capture(displayOn: false, idle: false, pick: unexpected) == .unavailable("busy"))
+        #expect(capture(displayOn: false, pending: true, pick: unexpected) == .unavailable("busy"))
         #expect(capture(idle: false, pick: unexpected) == .unavailable("busy"))
         #expect(capture(pending: true, pick: unexpected) == .unavailable("busy"))
         #expect(capture(depth: 0, depthStatus: HPEmu48LegacyStatusMalformedObject,
                         pick: unexpected) == .unavailable("invalid_depth"))
         #expect(capture(depth: 257, pick: unexpected) == .unavailable("depth_limit", depth: 257))
+    }
+
+    @Test func poweredOffStackRequiresEveryLevelWithinTheSameBudget() {
+        let first = Data([1, 2, 3, 4, 5])
+        let second = Data([15, 14, 13, 12, 11])
+        let stack = capture(depth: 2, displayOn: false) { level, _ in
+            (HPEmu48LegacyStatusOK, level == 1 ? first : second)
+        }
+        #expect(stack == .poweredOff([first, second]))
+        let oversized = capture(depth: 2, displayOn: false) { level, remaining in
+            (HPEmu48LegacyStatusOK, level == 1 ? first : Data(repeating: 0, count: remaining + 1))
+        }
+        #expect(oversized == .unavailable("nibble_limit", depth: 2))
     }
 
     @Test func deepStackPreservesRawUnknownObjectsAndOneBasedOrder() {

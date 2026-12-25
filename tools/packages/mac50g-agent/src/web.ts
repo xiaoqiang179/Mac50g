@@ -297,8 +297,8 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
           sequenceTrial: proposal,
           sequenceReview: conversation.reviewed ? {
             // 白名单只展示本机投影结果，不向页面交付设备身份、许可或可反序列化的执行句柄。
-            confirm: ({ intent, operations, goals, prints }, signal) =>
-              confirm({ kind: 'sequence', intent, operations, goals, prints }, signal),
+            confirm: ({ intent, operations, goals, prints, wake }, signal) =>
+              confirm({ kind: 'sequence', intent, operations, goals, prints, ...(wake && { wake }) }, signal),
           } : undefined,
           lookupHandbook: options.lookupHandbook,
           confirmClear: confirm,

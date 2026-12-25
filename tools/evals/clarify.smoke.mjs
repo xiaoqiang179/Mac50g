@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { decodeStackNibbles } from '../packages/shared/dist/src/index.js'
+import { runAssistant } from '../packages/mac50g-agent/dist/src/assistant.js'
+import { createCheckpoint } from '../packages/mac50g-agent/dist/src/checkpoint.js'
 import { startWebServer } from '../packages/mac50g-agent/dist/src/web.js'
 import { entryKeys } from '../packages/mac50g-agent/dist/src/rpn-entry.js'
 import { answer, askOutput, original, proposeOutput, question, selectOutput,
@@ -13,6 +15,8 @@ import { answer, askOutput, original, proposeOutput, question, selectOutput,
 import { encodeCommand } from '../packages/mac50g-agent/dist/src/sequence/command.js'
 import { encodeObject } from '../packages/mac50g-agent/dist/src/sequence/object.js'
 import { withHost } from './host.mjs'
+import { matrix } from './sequence/rom-assertions.mjs'
+import { bytes, edgeList, inspect, taps } from './sequence/trial-device.mjs'
 
 // 对实测矩阵做 Bareiss 整数消元，独立于设备和模型的行列式读数。
 function determinant(matrix) {
@@ -41,20 +45,20 @@ function determinant(matrix) {
 const actions = ['RANM', 'DUP', 'DET', 'SWAP', 'PR1', 'SWAP', 'PR1']
 const submission = [{ push: '{10 10}' }, ...actions.map(cmd => ({ cmd }))]
 
-async function turnOff(client) {
+async function turnOff(client, depth = 1) {
   await client.callTool('press_keys', { keys: ['rightShift', 'on'], intervalMs: 300, holdMs: 60 })
   for (let i = 0; i < 40; i++) {
     await delay(100)
     const state = await client.callTool('get_status', {})
     if (state.shutdown && state.cpuIdle && !state.keyboardPending && !state.heldKeys.length) {
-      assert.equal(state.stackDepth, 1)
+      assert.equal(state.stackDepth, depth)
       return
     }
   }
   assert.fail('隔离计算器未进入关机状态')
 }
 
-async function printMatrix(t, { reviewed = false, single = false }) {
+async function printMatrix(t, { reviewed = false, single = false, off = single && !reviewed }) {
   const directory = await mkdtemp(join(tmpdir(), 'm50-output-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const old = process.env.MAC50G_AGENT_LOG_DIR
@@ -69,8 +73,7 @@ async function printMatrix(t, { reviewed = false, single = false }) {
     assert.equal(bottom.text, '73')
     assert.ok(bottom.nibblesBase64)
     assert.equal((await client.callTool('read_printer', {})).bytes, 0)
-    // 旧入口保留关机唤醒回归，默认审阅入口从已开机主栈开始。
-    if (single && !reviewed) await turnOff(client)
+    if (off) await turnOff(client)
     const start = trace().length
     const edges = () => trace().slice(start)
     const calls = []
@@ -149,11 +152,14 @@ async function printMatrix(t, { reviewed = false, single = false }) {
           if (event.type !== 'confirmation') continue
           assert.equal(reviewed, true)
           assert.equal(event.kind, 'sequence')
+          assert.equal(event.wake, off ? true : undefined)
           assert.equal(event.intent, single ? singleIntent : original + '\n' + answer)
           assert.deepEqual(event.operations, ['PUSH {10 10}', ...actions])
           assert.deepEqual(event.prints, ['RANM({10 10})#1', 'DET(RANM({10 10})#1)'])
           assert.deepEqual(event.goals, event.prints.toReversed())
-          assert.equal((await client.callTool('get_status', {})).inputLocked, false)
+          const status = await client.callTool('get_status', {})
+          assert.equal(status.inputLocked, false)
+          assert.equal(status.shutdown, off)
           assert.deepEqual(edges(), [])
           const confirm = async extra => (await fetch(server.url + '/api/confirm', {
             method: 'POST', body: JSON.stringify({ id: event.id, approved: true, ...extra }),
@@ -186,8 +192,8 @@ async function printMatrix(t, { reviewed = false, single = false }) {
       assert.equal(connections, 1)
       assert.equal(last.verified, true, last.answer)
       const keys = reviewed
-        ? [...encodeObject('{10 10}').keys, ...actions.flatMap(cmd => encodeCommand(cmd).keys)]
-        : [...(single ? ['on'] : []), ...entryKeys('{10 10}'), ...entryKeys('RANM'), 'enter', ...entryKeys('DET'),
+        ? [...(off ? ['on'] : []), ...encodeObject('{10 10}').keys, ...actions.flatMap(cmd => encodeCommand(cmd).keys)]
+        : [...(off ? ['on'] : []), ...entryKeys('{10 10}'), ...entryKeys('RANM'), 'enter', ...entryKeys('DET'),
         ...entryKeys('SWAP'), ...entryKeys('PR1'), ...entryKeys('SWAP'), ...entryKeys('PR1')]
       assert.deepEqual(last.keys, keys)
       assert.deepEqual(edges().map(e => (e.down ? '>' : '<') + e.key), keys.flatMap(k => ['>' + k, '<' + k]))
@@ -225,3 +231,49 @@ test('旧入口网页单轮指定两个打印对象，关机时只唤醒一次�
 
 test('默认入口网页单轮提交 10×10 随机方阵请求，审批后按序打印原矩阵和行列式，保留旧栈',
   t => printMatrix(t, { single: true, reviewed: true }))
+
+test('默认入口网页关机时只确认一次，唤醒后生成并打印 10×10 原矩阵和行列式，保留旧栈',
+  t => printMatrix(t, { single: true, reviewed: true, off: true }))
+
+test('关机时补充 2×3，读屏不唤醒，确认后打印随机矩阵并保留原有三层', async t => {
+  await withHost(['seven', 'three', 'enter', 'one', 'three', 'enter', 'five', 'enter'], async (client, trace) => {
+    const before = await inspect(client)
+    await turnOff(client, 3)
+    const start = trace().length
+    const checkpoint = createCheckpoint()
+    checkpoint.setSequenceQuestion({ original: '生成随机矩阵并打印', question: '矩阵几行几列？' })
+    // 复用补参轮的原提案。额外插入被动读屏，验证模型知道关机后仍能提交。
+    const replies = [tool('resolve_turn', { action: 'continue' }), tool('read_calculator', {}),
+      tool('execute_sequence', { steps: [{ push: '{2 3}' }, { cmd: 'RANM' }, { cmd: 'PR1' }] })]
+    let approvals = 0
+    const result = await runAssistant({
+      intent: '2*3', checkpoint, openCalculator: async () => client, options: { maxIterations: 4 },
+      provider: { name: 'script', async complete({ messages }) {
+        if (replies.length) return replies.shift()
+        const receipt = JSON.parse(messages.at(-1).content[0].text)
+        return tool('finish_task', { values: [receipt.stack.levels[0].value], prints: 1 })
+      } },
+      sequenceReview: { async confirm(draft) {
+        approvals++
+        assert.equal(draft.wake, true)
+        assert.deepEqual(draft.operations, ['PUSH {2 3}', 'RANM', 'PR1'])
+        const status = await client.callTool('get_status', {})
+        assert.equal(status.shutdown, true)
+        assert.equal(status.inputLocked, false)
+        assert.equal(trace().length, start)
+        return true
+      } },
+    })
+    assert.equal(result.verified, true, result.answer)
+    assert.equal(approvals, 1)
+    assert.deepEqual(result.keys, ['on', ...encodeObject('{2 3}').keys, ...encodeCommand('RANM').keys, ...encodeCommand('PR1').keys])
+    assert.deepEqual(edgeList(trace).slice(start), taps(result.keys))
+    const after = await inspect(client)
+    assert.deepEqual(after.identities.slice(1), before.identities)
+    const rows = matrix(after.stack.levels[0].value)
+    assert.deepEqual(rows.map(row => row.length), [3, 3])
+    const printed = '[' + rows.map(row => '[ ' + row.join(' ') + ' ]').join('\r\n ') + ']\r\n'
+    assert.deepEqual(bytes(after.paper), Buffer.from(printed))
+    t.diagnostic('实际纸带 ' + JSON.stringify(printed) + '，保留三层原栈。')
+  })
+})
