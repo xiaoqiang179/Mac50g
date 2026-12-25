@@ -118,6 +118,25 @@ node tools/evals/handbook-score.mjs "$out/zh.jsonl" "$out/en.jsonl" --db "$db" \
   不计 HTTP 传输、PNG 下载或浏览器渲染。检索计分不能替代 Agent 作答与设备执行验收。
   题目和标注只用于回归。切换数据版本前应按新块和原图编号重新核对证据。
 
+#### 通过助手的原文入口复核前五名
+
+已有同版本的 `benchmarks/zh.jsonl`、`en.jsonl` 和 `evidence.jsonl` 时保留这三份对照文件，
+直接运行[原文入口回归](handbook-original.mjs)。它先用原计分器核对版本、题目、顺序和标注，
+再加载一次本机 MLX 权重，按中文、英文各 48 条独立编码。用相同的模型版本逐题调用
+[原文查询](../ai-assistant/knowledge-base/original-query.mjs)，禁止用关键词补齐缺失向量。
+Python 与模型目录沿用检索页的 `MAC50G_EMBED_PYTHON` 和 `MAC50G_EMBED_MODEL`。
+
+```sh
+dir=tools/ai-assistant/knowledge-base/local/handbooks-original
+node tools/evals/handbook-original.mjs "$dir" > "$dir/benchmarks/agent-top5.json"
+node --test tools/evals/handbook-score.test.mjs tools/evals/handbook-original.test.mjs
+```
+
+分别查看两种语言的 `hit5` 和 `missed`（证据齐备的题数和缺项），以及 `attached5` 和
+`missingFigures`（12 道图示题的证据图是否齐备）。逐块核对原文、出处、附图类别、顺序和本地 PNG
+与库内字节。按题去重的 `figures` 只包含嵌入插图与矢量插图。前五顺序或证据名次有变化时，
+报告在 `changed` 中列出题号并以非零状态结束。这里核对检索输出，模型实际收到的图片还取决于首轮预算。
+
 ## 如何比较重构前后
 
 1. 用[条件清单](environment.md)固定版本以外的输入、模型、ROM 和预算。按[判题规程](GUIDE.md)每题独立建场，只依次提供用户消息。
@@ -240,8 +259,11 @@ pnpm --dir tools eval:agent --live mixed 1 "$(git rev-parse --short HEAD)" env01
 此模式没有设备读回，不能用来评定 ROM 任务通过率。纯离线脚本验证见[禁用设备测试](no-device.test.mjs)。
 
 参数依次为套件、每题次数、版本、固定条件、供应商、模型名、可选题号列表。省略题号会执行所选主集套件全部题次。明确给出题号时，保留未测项。
-只接受[已确认支持思考和工具调用的模型](../packages/mac50g-agent/src/providers/models.ts)，全程启用思考。当前评测保持视觉关闭，沿用本地手册检索与产品的准备、锁定、工具和验证流程。
-记录模型快照、服务端点、手册库版本、起始条件和评审规则，确保配对实验可比。每次只发送当前用户消息和同题可见历史，参考路径、判据和独立读回不送给模型。
+只接受[已确认支持思考和工具调用的模型](../packages/mac50g-agent/src/providers/models.ts)，全程启用思考。
+真实评测关闭 LCD 图片，沿用应用的[原文库检索](../ai-assistant/README.md#助手的原文检索)。
+有原文库时，命中原文和独立插图也会发送给所选模型，附图必须使用支持视觉的型号。
+模拟评测不加载本机原文库。检索事件保留库格式、模型、来源编号、用量和降级原因，排除正文和图片数据。
+记录模型快照、服务端点、手册库版本、起始条件和评审规则，确保配对实验可比。历史仅限同题可见内容，参考路径、判据和独立读回不送给模型。
 
 - 评测在 `tools/evals/runs/run-*/` 中新建 `run.json`、`review.json` 和逐题证据。每题建场前验证 ROM 摘要，建场后核对实测按键、LCD、栈及空纸带。建场失败不发题。每题结束即保存。超时或轮数耗尽后继续下一题，宿主、模型调用或独立取证异常会中止批次，余项保持未测。
 - 调试构建在 worker 实际写入矩阵后记录按下和松开。按下计数剔除建场，另存模型工具请求、MCP 接收情况、各轮前后稳定读回及答复。LCD 位图为 131×80、高位在先、逐行打包的 Base64。栈对象按第 1 层到栈底存十六进制半字节串。独立采样在计时外进行。

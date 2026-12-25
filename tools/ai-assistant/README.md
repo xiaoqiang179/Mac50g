@@ -9,18 +9,39 @@ Mac50g 的 AI 助手通过 AppKit 窗口或浏览器打开。网页界面基于 
 
 ## 手册知识库
 
-以下说明区分随应用发布的摘要库和本机实验库。正式助手仍用摘要库与可选逐页库，
-无需安装 MLX。下一版接入原文库的目标见[原文库和双语检索](../../docs/AI_AGENT_ARCHITECTURE.md#原文库和双语检索)。
+### 助手的原文检索
+
+助手在第一次请求模型前用本轮原话查询两册手册。双语索引用于排名，发送给所选模型的材料包括
+前五块的英文原文、块号、PDF 文件名、页码及去重后的独立插图。关闭 LCD 图片不影响手册插图。
+预算为 48 KiB 文字（含出处与图注）、2 MiB 原始 PNG、最多 24 张图。超限跳过整块或整图。
+不自动附上行内符号和原版区域。工具卡列出实际纳入的材料和降级原因。
+详见[原文库和双语检索](../../docs/AI_AGENT_ARCHITECTURE.md#原文库和双语检索)。
+
+- 应用只随包安装查询代码和旧版摘要库。原文 SQLite、媒体、向量模型和 Python 环境由本机提供。
+  默认用户根目录为 `~/Library/Application Support/com.sunyongqiang.Mac50g/ai-assistant/`。
+  [加载器](../packages/mac50g-agent/src/handbook.ts)优先读取 `MAC50G_ORIGINAL_DB`，
+  其次是用户根目录下的 `handbooks-original/HP50g-original.sqlite`，
+  再尝试开发目录 `knowledge-base/local/handbooks-original/HP50g-original.sqlite`。
+  媒体默认使用库文件旁的 `media/`，可通过 `MAC50G_ORIGINAL_MEDIA` 覆盖。
+- 原文入口需要内置 SQLite 和逐行读取能力。开发时还需要支持直接加载 TypeScript 的 Node.js，
+  已验证 22.18、24.21、26.13。打包时预编译查询依赖。找不到库、库格式不兼容或运行时不支持时，
+  计算流程仍可查询摘要库与可选逐页库。原文检索成功但没有命中时不混入其他版本。
+- 向量检索使用 `~/Models/Qwen3-VL-Embedding-2B-8bit`。Python 默认查找用户根目录或
+  `knowledge-base/local/` 下的 `.query-venv/bin/python`。可用 `MAC50G_EMBED_MODEL` 和
+  `MAC50G_EMBED_PYTHON` 分别指定本机模型目录与解释器。离线加载，缺少 Python、MLX 或权重时
+  在同一原文库内退回关键词。环境准备和查看方法见[本机检索页](#在本机查看双语手册的图文命中)。
+
+### 随包摘要库与可选逐页库
 
 `knowledge-base/hp50g.sqlite` 随源码和应用发布，通过 Git 管理。`skills/` 中编号的 27 个
 Markdown 章节是原文来源。数据库保存小节、原文行号、章节 SHA-256、Ollama 模型摘要及
 1024 维 Float32 小端序向量。源码归档和 DMG 使用同一份数据库。
 
 手册更新后，启动本机 Ollama 并用 Node.js 22.13 或更新版本重建数据库，再把数据库与原文
-改动一同提交。重建成功后会原子替换旧文件。助手默认查询随应用发布的章节摘要库。
+改动一同提交。重建成功后会原子替换旧文件。原文库不可用时，助手查询随应用发布的章节摘要库。
 项目内的逐页 PDF 库也可用时，两库各取前三条。可用 `MAC50G_PDF_KNOWLEDGE_DB` 指定逐页库路径。
 
-手册检索在 Agent 的 Node.js 进程中完成，无需 Python。优先使用内置 SQLite，旧版 Node 用随包的
+这两份库的检索在 Agent 的 Node.js 进程中完成，无需 Python。优先使用内置 SQLite，旧版 Node 用随包的
 `sql.js` 读取数据库的内存副本。只读索引按文件版本缓存，替换数据库后会重新载入。Ollama 可用且模型
 摘要匹配时融合向量和关键词，两份库共享同一次查询向量。离线或模型不兼容时仍可按关键词查询。
 
@@ -103,7 +124,8 @@ python3 -m unittest discover -s tools/evals -p test_manual_blocks.py
 
 ### 在本机查看双语手册的图文命中
 
-使用 `knowledge-base/local/handbooks-fresh/HP50g-fresh.sqlite`，与应用的摘要库和逐页库分开。
+检索页与查询 CLI 省略 `--db` 时使用 `knowledge-base/local/handbooks-fresh/HP50g-fresh.sqlite`。
+助手的原文入口独立选择库，不使用这个默认值。
 数据库、原版 PDF、模型及 Python 环境均只留在本机。用支持原生 TypeScript 和内置 SQLite
 的 Node.js 启动，已用 Node.js 26.13.1 验证。
 

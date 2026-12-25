@@ -99,13 +99,7 @@ function evaluate(file, questions, targets, labels, index) {
   };
 }
 
-function main() {
-  const { values, positionals: [zh, en] } = parseArgs({
-    allowPositionals: true, options: {
-      html: { type: 'string' }, db: { type: 'string' }, labels: { type: 'string' },
-    },
-  });
-  if (!zh) throw new Error('用法  node tools/evals/handbook-score.mjs 中文实测.jsonl [英文实测.jsonl]');
+export function scoreHandbooks(zh, en, values) {
   // 不同分块可能沿用同一编号，重建库必须绑定本版的证据表，禁止误用旧标注。
   requireValid(!!values.db === !!values.labels, '--db 和 --labels 须同时提供');
   const targets = fixture('manual-retrieval');
@@ -127,6 +121,17 @@ function main() {
   const index = { digest, blocks, refs, attached };
   const report = { digest, zh: evaluate(zh, targets, targets, labels, index) };
   if (en) report.en = evaluate(en, fixture('handbook-en'), targets, labels, index);
+  return report;
+}
+
+function main() {
+  const { values, positionals: [zh, en] } = parseArgs({
+    allowPositionals: true, options: {
+      html: { type: 'string' }, db: { type: 'string' }, labels: { type: 'string' },
+    },
+  });
+  if (!zh) throw new Error('用法  node tools/evals/handbook-score.mjs 中文实测.jsonl [英文实测.jsonl]');
+  const report = scoreHandbooks(zh, en, values);
   if (values.html) {
     const template = readFileSync(new URL('./handbook-report.html', import.meta.url), 'utf8');
     // 题目可能包含任意公式，不能让尖括号或替换标记改变 HTML 结构。
@@ -136,4 +141,4 @@ function main() {
   console.log(JSON.stringify(report, null, 2));
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
