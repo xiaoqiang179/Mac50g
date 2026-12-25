@@ -4,9 +4,12 @@ import { withHost } from '../host.mjs'
 import { CalculatorSession } from '../../packages/mac50g-agent/dist/src/calculator-session.js'
 import { encodeObject } from '../../packages/mac50g-agent/dist/src/sequence/object.js'
 import { encodeCommand } from '../../packages/mac50g-agent/dist/src/sequence/command.js'
-import { parseLiteral } from '../../packages/mac50g-agent/dist/src/sequence/input.js'
+import { MAX_SEQUENCE_STEPS, parseLiteral } from '../../packages/mac50g-agent/dist/src/sequence/input.js'
 import { readSequenceSnapshot } from '../../packages/mac50g-agent/dist/src/sequence/readback.js'
 import { paperDelta, verifyPaperStep } from '../../packages/mac50g-agent/dist/src/sequence/paper.js'
+import { MAX_RESULT_BYTES, startEvidence } from '../../packages/mac50g-agent/dist/src/sequence/evidence.js'
+import { preflightSequence } from '../../packages/mac50g-agent/dist/src/sequence/preflight.js'
+import { scene } from './preflight-fixtures.mjs'
 
 const size = obj => Buffer.byteLength(JSON.stringify(obj))
 const cmd = name => encodeCommand(name).keys
@@ -84,6 +87,75 @@ test('隔离 ROM 区分同深换值、重复打印、实际打印帧、深栈大
       const popup = await read(['mode'], 'not_main_stack')
       assert.equal(popup.stack, null)
       assert.match(popup.frame.display.text, /CALCULATOR MODES/)
+    } finally {
+      await session.close()
+    }
+  })
+})
+
+test('隔离 ROM 在 24 步上限逐层保留矩阵，预见轨迹超额时停在第一次复制前', async t => {
+  await withHost(push('73'), async (client, edges) => {
+    const session = new CalculatorSession(client)
+    await session.lock(180000)
+    try {
+      const host = session.tools
+      const snapshot = () => readSequenceSnapshot(host, { timeoutMs: 12000, intervalMs: 80 })
+      const anchor = await snapshot()
+      assert.deepEqual(anchor.stack, scene.stack)
+      for (const n of [5, 16]) {
+        const value = '{' + n + ' ' + n + '}'
+        const text = n + '×' + n
+        const steps = [{ push: value }, { cmd: 'RANM' },
+          ...Array.from({ length: MAX_SEQUENCE_STEPS - 2 }, () => ({ cmd: 'DUP' }))]
+        const plan = preflightSequence({ steps }, {
+          intent: '生成一个 ' + text + ' 随机矩阵，然后复制 22 次。',
+          inputs: [{ value, source: { kind: 'user', start: 5, text } }],
+          generations: ['RANM'], maxDepth: 32, maxKeys: 256, maxElements: 256,
+        }, { ...scene, identities: anchor.identities })
+        assert.ok('steps' in plan)
+        const evidence = startEvidence(plan, anchor)
+        assert.ok('record' in evidence)
+        const expected = []
+        const offset = edges().length
+        let reply, matrixID
+        for (const step of plan.steps) {
+          const receipt = await host.callTool('press_keys', { keys: step.keys, holdMs: 60, intervalMs: 180 })
+          assert.deepEqual(receipt.accepted, step.keys)
+          expected.push(...step.keys.flatMap(key => ['>' + key, '<' + key]))
+          const current = await snapshot()
+          assert.equal(current.issue, undefined, JSON.stringify(current.frame?.display))
+          assert.equal(current.identities.at(-1), anchor.identities[0])
+          assert.deepEqual(current.paper, anchor.paper)
+          if (step.step === 2) matrixID = current.identities[0]
+          if (matrixID) assert.ok(current.identities.slice(0, -1).every(id => id === matrixID))
+          reply = evidence.record(current)
+          if (reply) break
+        }
+        assert.deepEqual(edges().slice(offset).map(e => (e.down ? '>' : '<') + e.key), expected)
+        const { result } = reply
+        if (n === 16) {
+          assert.equal(result.status, 'interrupted')
+          assert.equal(result.error.code, 'evidence_budget')
+          assert.equal(result.executed, 2)
+          assert.equal(result.error.step, 3)
+          assert.equal(result.error.inputSent, false)
+          assert.equal(result.steps.length, 2)
+          break
+        }
+        assert.equal(result.status, 'completed', result.error?.message)
+        assert.equal(result.executed, 24)
+        assert.equal(result.stack.depth, 24)
+        assert.equal(result.steps.reduce((sum, s) => sum + s.stack.depth, 0), 301)
+        assert.ok(size(result) <= MAX_RESULT_BYTES)
+        t.diagnostic('5×5 矩阵 24 步共 301 层，结果 JSON ' + size(result) + ' 字节，含图回包 ' + size(reply) + ' 字节')
+        // 只清理本次实验新增的对象，逐次核实深度，下一组必须从完全相同的旧值开始。
+        for (let depth = result.stack.depth - 1; depth > 0; depth--) {
+          await host.callTool('press_keys', { keys: ['backspace'], holdMs: 60, intervalMs: 180 })
+          const current = await snapshot()
+          assert.equal(current.stack.depth, depth)
+          assert.equal(current.identities.at(-1), anchor.identities[0])
+        }
+      }
     } finally {
       await session.close()
     }
