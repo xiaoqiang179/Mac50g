@@ -1,4 +1,6 @@
-// 多轮上下文只保留用户和助手的可见文本与可回放的 reasoning_content。
+import { paperDelta } from './sequence/paper.js';
+
+// 客户端多轮上下文只保留用户和助手的可见文本与可回放的 reasoning_content。
 // 按键轨迹留在当轮工具循环里，不带进下一轮。
 
 export interface TranscriptTurn {
@@ -85,4 +87,20 @@ export function routeUserContent(intent: string, turns: readonly TranscriptTurn[
   if (!turns.length) return intent;
   const lines = turns.map((turn) => `${turn.role === "user" ? "用户" : "助手"}：${turn.content}`).join("\n");
   return `最近对话：\n${lines}\n\n本轮请求：${intent}`;
+}
+
+/** 续做只给原题、已核实前缀与最新读回。不能泄露批次标识、许可、目标依赖或未发出的步骤。 */
+export function sequenceHistory(intent: string, progress: import('./sequence/ledger.js').SequenceProgress,
+    initial: import('./sequence/readback.js').SequenceObservation) {
+  const { snapshot, steps } = progress;
+  const confirmed = steps.map(step => step.op);
+  const prints = steps.filter(step => step.print).length;
+  const context = {
+    intent, confirmed, prints, originalDepth: initial.stack?.depth,
+    stack: snapshot.stack, display: snapshot.frame!.display,
+    printer: paperDelta(initial.paper, snapshot.paper),
+  };
+  const instruction = steps.length ? '继续原任务，仅补还缺的操作，按整题核对结果和打印总数。'
+    : '这是新任务。仅按本轮原话引用已核实的对象，不沿用上轮操作。';
+  return [{ type: 'text' as const, text: instruction + '\n' + JSON.stringify(context) }, snapshot.frame!.lcd];
 }

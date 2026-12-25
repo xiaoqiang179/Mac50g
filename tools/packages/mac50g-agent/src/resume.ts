@@ -1,3 +1,9 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { SequenceRecord } from './object-memory.js';
+import type { SequenceTrial } from './sequence/dialogue.js';
+import type { SequenceObservation } from './sequence/readback.js';
+import type { SequenceProgress } from './sequence/ledger.js';
+import { reconcileUnknownStep, sameSequenceScene } from './sequence/reconcile.js';
 import { isAbortError, isTimeoutReason, RunStopped } from './abort.js';
 import type { AgentParams, AgentResult } from './agent.js';
 import type { Checkpoint } from './checkpoint.js';
@@ -31,4 +37,51 @@ export async function resumeMatrix(params: AgentParams & { checkpoint: Checkpoin
     }
     return { ...localAnswer('续算中断，请先核对现场，勿重发。'), keys, status: 'failed', toolCallCount: 1 };
   }
+}
+
+export interface SequenceTurn {
+  current(): boolean;
+  resume?: SequenceRecord;
+  reference?: SequenceObservation;
+}
+
+export function openSequenceTurn(checkpoint: Checkpoint | undefined, trial: SequenceTrial,
+    resume: boolean, intent: string): SequenceTurn | undefined {
+  const current = checkpoint?.sequence.enter() ?? (() => true);
+  const { task, revision, reference } = trial;
+  if (resume) {
+    const record = checkpoint?.sequence.latest();
+    // 版本号相同仍须比对原话、输入、目标、次数和限额。旧矩阵检查点没有这些事实。
+    if (!task || !record || !trial.ready || trial.readOnly || record.verified ||
+        !record.progress.snapshot.device?.ownerVerified ||
+        record.progress.snapshot.device.inputRevision === undefined ||
+        (!record.progress.steps.length && !record.progress.uncertain) ||
+        (record.progress.blocked && !record.progress.uncertain) ||
+        !isDeepStrictEqual(record.trial, trial)) return;
+    return { current, resume: record };
+  }
+  if (reference !== undefined) {
+    const record = checkpoint?.sequence.latest();
+    const grants = task?.permit.stack;
+    if (!record?.verified || reference !== record.trial.revision || reference === revision ||
+        !task || task.permit.intent !== intent || !grants?.length || trial.readOnly ||
+        grants.some(g => record.progress.snapshot.identities[g.level - 1] !== g.identity)) return;
+    // 只交付上轮现场。新任务不继承旧输入、生成、打印或改写权限。
+    return { current, reference: record.progress.snapshot };
+  }
+  if (task && !trial.readOnly && task.permit.intent === intent && !checkpoint?.sequenceUsed(revision)) {
+    // 本机已核准的新题生效时撤回旧写入许可，尚未发键不替换复盘记录。
+    checkpoint?.sequence.discard();
+  }
+  return { current };
+}
+
+export function restoreSequence(record: SequenceRecord, fresh: SequenceObservation): SequenceProgress | undefined {
+  const { snapshot, steps, blocked, uncertain } = record.progress;
+  if (uncertain) {
+    if (!reconcileUnknownStep(snapshot, fresh, uncertain.attempted, uncertain.writeID)) return;
+    return { steps: [...steps, uncertain.step], snapshot: fresh, blocked: false };
+  }
+  if (blocked || !sameSequenceScene(snapshot, fresh)) return;
+  return { steps, snapshot: fresh, blocked: false };
 }

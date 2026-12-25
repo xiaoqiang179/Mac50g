@@ -2,7 +2,7 @@ import { checkProvider } from './providers/models.js';
 import { preparePlan } from './planning/prepare.js';
 import { ask, candidateRoles, questionsFor, resolvePrompt, resolveReply, resolveTool, type PendingRequest } from './planning/dialogue.js';
 import { interpretationPrompt, interpretationTool, type Understanding } from './planning/intent.js';
-import { resumeMatrix } from './resume.js';
+import { openSequenceTurn, resumeMatrix } from './resume.js';
 import { resolveTurn, type ObjectPlan } from './object-plan.js';
 import { localAnswer, recap } from './recap.js';
 import { clearStack, requestsClear, type ConfirmClear } from './clear-stack.js';
@@ -94,22 +94,29 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     }
     const trial = params.sequenceTrial;
     if (trial && !requestsClear(params.intent)) {
-      // 跨轮恢复尚未开放，禁止已选择新流程的请求转入旧矩阵续做和直接按键路径。
-      if (/^(?:恢复任务|继续上次任务|\/resume)$/i.test(params.intent.trim())) {
-        return localAnswer('隔离序列暂不支持跨轮恢复，未发送按键。');
-      }
+      const resume = /^(?:恢复任务|继续上次任务|\/resume)$/i.test(params.intent.trim());
       if (/^(?:取消|停止|\/cancel|\/stop)$/i.test(params.intent.trim())) {
+        checkpoint?.sequence.cancel();
         checkpoint?.setSequenceQuestion();
         checkpoint?.setPending();
         return localAnswer(params.language === 'en' ? 'Cancelled.' : '已取消待办。');
       }
       const before = structuredClone(trial);
-      const handbook = await retrieveHandbook(params, signal);
-      if (!isDeepStrictEqual(before, params.sequenceTrial)) {
+      const turn = openSequenceTurn(checkpoint, before, resume, params.intent);
+      if (!turn) {
+        const answer = params.language === 'en' ? 'No matching task. No keys sent.' : '没有匹配的可续做任务或已核实对象，未发送按键。';
+        const result = { ...localAnswer(answer), status: 'rejected' as const };
+        finish('ok', { route: 'sequence', result });
+        return result;
+      }
+      // 续做只采用本机保存的原题。客户端提交的会话历史不参与恢复与授权。
+      const intent = turn.resume?.trial.task?.permit.intent ?? params.intent;
+      const handbook = await retrieveHandbook({ ...params, intent }, signal);
+      if (!turn.current() || !isDeepStrictEqual(before, params.sequenceTrial)) {
         return localAnswer(params.language === 'en' ? 'The task has changed. No keys sent.' : '任务已变更，未发送按键。');
       }
       if (handbook?.parts.some(part => part.type === 'image')) checkProvider(params.provider, true);
-      const result = await runIsolatedAgent({ ...params, sequenceTrial: trial, handbook, signal });
+      const result = await runIsolatedAgent({ ...params, intent, turn, sequenceTrial: trial, handbook, signal });
       finish('ok', { route: 'sequence', result });
       return result;
     }

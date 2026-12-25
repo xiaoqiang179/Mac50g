@@ -8,6 +8,8 @@ import { checkProvider, ModelError } from '../providers/models.js';
 import type { MCPToolHandle } from '../mcp-client.js';
 import type { MCPToolInfo, ToolCall } from '../providers/provider.js';
 import { sequenceGoals } from '../task-verification.js';
+import { restoreSequence, type SequenceTurn } from '../resume.js';
+import { sameSequenceScene } from './reconcile.js';
 import { readOnly } from '../operation-scope.js';
 import { sequenceStart } from '../events.js';
 import { sequenceDelivery } from './delivery.js';
@@ -18,12 +20,13 @@ import { parseSequence, rejected } from './validation.js';
 
 export interface TrialParams extends AssistantParams {
   sequenceTrial: SequenceTrial;
+  turn: SequenceTurn;
   handbook?: import('../handbook-content.js').HandbookContext;
 }
 
 // 各轮都从同一份本机许可派生。即使提供者修改函数入参，也不能替换已签发的目标或设备。
 export function createTrialController(params: TrialParams, keys: string[]) {
-  const { checkpoint, signal, options, intent } = params;
+  const { checkpoint, signal, options, intent, turn } = params;
   const trial = structuredClone(params.sequenceTrial);
   const { revision, task, ready, cas } = trial;
   const prior = checkpoint?.sequenceQuestion();
@@ -32,13 +35,19 @@ export function createTrialController(params: TrialParams, keys: string[]) {
   const access: 'read' | 'write' | 'none' = trial.readOnly ? 'read' : task && bound && !readOnly.test(task.permit.intent) ? 'write' : 'none';
   let initial: SequenceObservation | undefined;
   let ledger: SequenceLedger | undefined;
+  let observed: SequenceObservation | undefined;
   let device: MCPToolHandle | undefined;
   let host: MCPToolInfo[] = [];
-  let began = false;
+  let began = !!turn.resume;
   let unavailable = false;
   let stagnant = false;
   const seen = new Set<string>();
-  const current = () => !!revision?.trim() && isDeepStrictEqual(trial, params.sequenceTrial) &&
+  function stateOf(steps: import('./ledger.js').SequenceProgress['steps']) {
+    const latest = steps.at(-1);
+    const effects = steps.filter(step => step.print || step.generation !== undefined).length;
+    return JSON.stringify([latest?.expected, latest?.entry, effects]);
+  }
+  const current = () => turn.current() && !!revision?.trim() && isDeepStrictEqual(trial, params.sequenceTrial) &&
     !signal?.aborted && (began || access !== 'write' || !checkpoint?.sequenceUsed(revision));
   const authority = () => task && current() && access === 'write'
     ? { revision, ready, cas, permit: task.permit } : undefined;
@@ -54,14 +63,23 @@ export function createTrialController(params: TrialParams, keys: string[]) {
   }
 
   async function observe() {
-    if (initial) return initial;
+    if (observed) return observed;
     if (unavailable || access === 'none' || !current() || !ready) return;
     try {
       const scene = await getBaseline();
       if (scene?.stack && scene.frame?.display && !scene.issue && current()) {
-        initial = scene;
-        if (access === 'write') ledger = createSequenceLedger(scene, authority);
-        return initial;
+        if (turn.reference && !sameSequenceScene(turn.reference, scene)) return;
+        const restored = turn.resume && restoreSequence(turn.resume, scene);
+        if (turn.resume && !restored) return;
+        initial = turn.resume?.initial ?? scene;
+        if (access === 'write') ledger = createSequenceLedger(initial, authority, restored);
+        observed = scene;
+        // 未知步骤补证成功时先封存已消费额度，模型截断后再次恢复也只复核该现场。
+        if (restored) {
+          seen.add(stateOf(restored.steps));
+          checkpoint?.saveSequence({ trial, initial, progress: restored, verified: false });
+        }
+        return observed;
       }
     } catch (error) {
       throwIfAborted(signal);
@@ -81,7 +99,8 @@ export function createTrialController(params: TrialParams, keys: string[]) {
       await session.lock(lockTtlMs(options?.timeoutMs), signal);
       let released, scene;
       try {
-        scene = await readSequenceSnapshot(session.tools, { signal });
+        const sessionID = (turn.resume?.progress.snapshot ?? turn.reference)?.device?.sessionID;
+        scene = await readSequenceSnapshot(session.tools, { signal, sessionID });
       } finally {
         released = await session.release();
       }
@@ -97,11 +116,17 @@ export function createTrialController(params: TrialParams, keys: string[]) {
       close: () => client.close(),
       callTool(name, args, signal) {
         // 预检与重新落锁也会读取现场。第一笔写入前，旧任务和待澄清问题都必须原样保留。
-        if (!began && name === 'press_keys') {
+        if (name === 'press_keys') {
           throwIfAborted(signal);
-          checkpoint.useSequence(revision);
-          checkpoint.begin(original);
-          began = true;
+          if (!current()) throw Error('任务已失效');
+          if (!began) {
+            checkpoint.useSequence(revision);
+            checkpoint.beginSequence(original);
+            began = true;
+          } else {
+            // 任何新写入前撤回旧进度，直至本次执行返回可信回执。
+            checkpoint.sequence.discard();
+          }
         }
         return (began ? tracked : client).callTool(name, args, signal);
       },
@@ -138,22 +163,24 @@ export function createTrialController(params: TrialParams, keys: string[]) {
     params.log?.write('tool_result', { ...meta, ...delivery.event, durationMs: Date.now() - started });
     params.onEvent?.(delivery.event);
     // 交给检查点的只含已确认操作的名称，不把失败或尚未执行的后缀记为完成。
-    if (ledger && (began || !checkpoint)) {
+    if (ledger && initial && turn.current() && (began || !checkpoint)) {
       const progress = ledger.progress();
       const latest = progress.steps.at(-1);
       if (latest && delivery.event.result.status === 'completed') {
         // 比较所有已完成段的终点，防止跨段来回换栈。按依赖而非数值判等，打印和生成另计。
-        const effects = progress.steps.filter(step => step.print || step.generation !== undefined).length;
-        const state = JSON.stringify([latest.expected, latest.entry, effects]);
+        const state = stateOf(progress.steps);
         stagnant = seen.has(state);
         seen.add(state);
       }
-      checkpoint?.setPlan(progress.steps.map(({ op }) => 'cmd' in op ? op.cmd : 'push' in op ? 'push' : 'keys'),
-        progress.steps.length);
+      if (delivery.event.result.status !== 'rejected') {
+        if (delivery.event.result.status === 'interrupted' && delivery.event.result.error.inputSent === false &&
+            ['timeout', 'cancelled'].includes(delivery.event.result.error.code)) progress.blocked = false;
+        checkpoint?.saveSequence({ trial, initial, progress, verified: false });
+      }
     }
     return delivery;
   }
 
-  return { current, access, execute, evidence, observe, initial: () => initial,
+  return { current, access, execute, evidence, observe, initial: () => observed, progress: () => ledger?.progress(),
     stagnant: () => stagnant, blocked: () => unavailable || ledger?.progress().blocked };
 }

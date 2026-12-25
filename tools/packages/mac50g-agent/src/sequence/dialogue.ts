@@ -11,6 +11,8 @@ export interface SequenceTrial {
   task?: SequenceTask;
   // 仅本机可把这轮补充接到同一待办。与旧任务无关的新问题不能自动拼接。
   continuation?: boolean;
+  // 引用上一版已核实的栈层。只核实对象归属，所有动作仍由本轮许可重新批准。
+  reference?: string;
   readOnly?: boolean;
   cas?: SequenceScene['cas'];
 }

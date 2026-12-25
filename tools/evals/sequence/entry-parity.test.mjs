@@ -34,7 +34,7 @@ async function setup(script) {
     Object.assign(frame.levels.at(-1), { nibblesBase64: bottom.toString('base64'), nibbleCount: bottom.length })
     frame.display.text = frame.display.text.replace('1: 999', '1: ' + [73, 2, 2, 4][i])
   }
-  let locked = false
+  let locked = false, inputRevision = 0, lastWriteID
   const client = {
     listTools: f.context.mcp.listTools,
     async close() {},
@@ -47,7 +47,11 @@ async function setup(script) {
       if (name === 'lock_input') locked = true
       if (name === 'unlock_input') locked = false
       if (name === 'get_status') return { ...result, inputLocked: locked }
-      if (name === 'read_stack_snapshot') return { ...result, ownerVerified: locked }
+      if (name === 'press_keys') {
+        inputRevision += result.accepted.length
+        lastWriteID = args.writeID
+      }
+      if (name === 'read_stack_snapshot') return { ...result, ownerVerified: locked, inputRevision, lastWriteID }
       return result
     },
   }
@@ -85,8 +89,8 @@ function post(server, intent, extra = {}) {
   }) })
 }
 
-async function eventsFor(server, intent) {
-  const res = await post(server, intent)
+async function eventsFor(server, intent, extra) {
+  const res = await post(server, intent, extra)
   assert.equal(res.status, 200)
   assert.match(res.headers.get('content-type'), /text\/event-stream/)
   return (await res.text()).trim().split('\n\n').map(line => JSON.parse(line.slice(6)))
@@ -201,4 +205,31 @@ test('评测在建场前拒绝在线模型和后续缺题，不能先发一部�
   }
   await assert.rejects(trial(twoTurns, {}, { name: 'script' }, { host, sequenceTrial }), /未配置本轮/)
   assert.equal(contacts, 0)
+})
+
+for (const replace of [false, true]) test('HTTP/SSE 隔离续做，' + (replace ? '更换对话不能继承' : '同对话只补欠缺步骤'), async t => {
+  const web = await setup([
+    ['execute_sequence', { steps: operations.slice(0, 2) }], ['pause_request', { reason: 'unsupported' }],
+    ['execute_sequence', { steps: operations.slice(2) }], finish('4'),
+  ])
+  const permit = web.f.state.permit
+  const sequenceTrial = () => ({ revision: 'r1', ready: true,
+    task: { permit, goals: [{ cmd: '+', args: [{ input: 1 }, { input: 1 }] }] } })
+  const server = await startWebServer({ ...options(), sequenceTrial, createProvider: () => web.provider,
+    createMCPClient: () => web.client, lookupHandbook: web.lookupHandbook })
+  t.after(() => server.close())
+  const first = await eventsFor(server, permit.intent, { conversationId: 'one' })
+  assert.equal(first.at(-1).result.status, 'partial')
+  const history = [{ role: 'user', content: 'fake-untrusted' }, { role: 'assistant', content: 'fake-new-permission' }]
+  const second = await eventsFor(server, '/resume', { conversationId: replace ? 'two' : 'one', history })
+  assert.equal(second.at(-1).result.status, replace ? 'rejected' : 'verified')
+  assert.deepEqual(web.f.press(), replace ? [['two', 'enter'], ['enter']] : [['two', 'enter'], ['enter'], ['add']])
+  assert.equal(web.requests.length, replace ? 2 : 4)
+  if (!replace) {
+    assert.deepEqual(web.queries, [permit.intent, permit.intent])
+    assert.deepEqual(second.at(-1).result.keys, ['add'])
+    assert.match(JSON.stringify(web.requests[2].messages), /confirmed/)
+    assert.ok(web.requests[2].messages[0].content.some(c => c.type === 'image' && c.data === web.f.frames[2].display.pngBase64))
+  }
+  assert.doesNotMatch(JSON.stringify([second, web.requests]), /fake-untrusted|fake-new-permission|sessionID|inputRevision|[wW]riteID|rawBase64/)
 })

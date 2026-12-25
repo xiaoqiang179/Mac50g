@@ -4,7 +4,7 @@ import { idleOff } from './key-readback.js'
 import type { MCPToolHandle } from './mcp-client.js'
 import type { MatrixContinuation } from './planning/index.js'
 import { sameObject, type ObjectRead } from './planning/observe.js'
-import { createObjectMemory, type ObjectOutput, type ObjectUse, type VerifiedOperation } from './object-memory.js'
+import { createObjectMemory, createSequenceMemory, type SequenceRecord, type ObjectOutput, type ObjectUse, type VerifiedOperation } from './object-memory.js'
 import { matrixRows } from './planning/request.js'
 import { entryKeys } from './rpn-entry.js'
 import { enrichStackResult } from './stack-formula.js'
@@ -95,6 +95,7 @@ function canUseMatrix(task: Task, requested: string[]) {
 export function createCheckpoint(usedRevisions = new Set<string>()) {
   let task = newTask('')
   const memory = createObjectMemory()
+  const sequence = createSequenceMemory()
   // 待澄清任务不导出到客户端，也不覆盖上次执行证据。
   let pending: PendingRequest | undefined
   // 追问保留原话，不保存设备权限。回答问题后必须由本机会话重新核准。
@@ -193,7 +194,34 @@ export function createCheckpoint(usedRevisions = new Set<string>()) {
   }
 
   return {
-    wrap, resume,
+    wrap, resume, sequence,
+    // 首个受控写入才替换复盘内容。等待结果期间移除旧的可恢复凭据，异常退出也不能冒用。
+    beginSequence(intent: string) {
+      pending = undefined
+      question = undefined
+      sequence.discard()
+      task = newTask(intent)
+    },
+    saveSequence(record: SequenceRecord) {
+      const { steps, snapshot, blocked } = record.progress
+      const last = task.writes.at(-1)
+      if (steps.length === task.writes.length && last && !blocked) {
+        // 仅限正常双读或未知步骤经过批次及副作用核对后。不能从外部输入推测已接收的键。
+        if (last.state === 'unknown') {
+          last.accepted = [...last.requested]
+          last.error = undefined
+          task.lost = undefined
+        }
+        last.state = 'executed'
+        const observation = { depth: snapshot.stack?.depth, stack: snapshot.stack?.levels[0]?.value ?? undefined,
+          displayText: snapshot.frame?.display?.text }
+        task.observation = observation
+        Object.assign(last, observation)
+      }
+      task.steps = steps.map(({ op }) => 'cmd' in op ? op.cmd : 'push' in op ? 'push' : 'keys')
+      task.completed = steps.length
+      sequence.save(record)
+    },
     sequenceUsed: (revision: string) => usedRevisions.has(revision),
     useSequence(revision: string) {
       if (usedRevisions.has(revision)) throw Error('该任务版本已执行。')
@@ -216,7 +244,7 @@ export function createCheckpoint(usedRevisions = new Set<string>()) {
       task.outputs = structuredClone(outputs)
       task.uses = structuredClone(uses)
     },
-    begin(intent: string) { pending = undefined; question = undefined; task = newTask(intent) },
+    begin(intent: string) { sequence.cancel(); pending = undefined; question = undefined; task = newTask(intent) },
     hasContinuation() { return !!task.continuation },
     takeContinuation() {
       const saved = task.continuation

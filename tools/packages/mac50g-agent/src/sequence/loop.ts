@@ -1,7 +1,7 @@
 import { abortable, isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from '../abort.js';
 import type { AgentResult } from '../agent.js';
 import { compactMessages } from '../context.js';
-import { boundTranscript, routeUserContent } from '../history.js';
+import { boundTranscript, routeUserContent, sequenceHistory } from '../history.js';
 import { status } from '../language.js';
 import { DEFAULT_MAX_ITERATIONS } from '../limits.js';
 import type { ConversationMessage } from '../providers/provider.js';
@@ -39,14 +39,33 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       readBack: !!(last ? last.stack || last.display : snapshot?.stack), displayText,
       stack: top ? { objectType: top.type, text: top.value ?? undefined } : undefined,
     };
-    if (keys.length) checkpoint?.finish(evidence.verified);
+    if (params.turn.current() && (keys.length || params.turn.resume)) {
+      checkpoint?.finish(evidence.verified);
+      if (evidence.verified) checkpoint?.sequence.verify(params.sequenceTrial.revision);
+    }
     onEvent?.({ type: 'evidence', ...evidence, reason });
     return { ...evidence, answer, keys, toolCallCount: calls };
   }
 
-  const stop = (reason: string) => finish(keys.length ? 'partial' : 'rejected', reason);
+  const stop = (reason: string) => finish(keys.length || (params.turn.resume && explicitRead) ? 'partial' : 'rejected', reason);
   const invalid = () => stop(english ? 'Invalid or incomplete action. Execution stopped.' : '模型未给出完整、有效的单一操作，已停止。');
   try {
+    if (params.turn.resume || params.turn.reference) {
+      // 先短暂持锁双读，解锁后才向模型交付现场。拒绝时不让模型猜测或自行重建旧计划。
+      if (options?.deviceAccess !== undefined && options.deviceAccess !== 'enabled') {
+        return { ...finish('rejected', english ? 'Device access is disabled.' : '设备已禁用。'), deviceBlocked: true };
+      }
+      const scene = await controller.observe();
+      const progress = controller.progress();
+      if (!scene || !progress || !controller.current()) {
+        const uncertain = !!params.turn.resume?.progress.uncertain;
+        return finish(uncertain ? 'unknown' : 'rejected', english
+          ? 'The previous device state could not be verified. No keys sent.'
+          : '无法确认上次的设备现场、原对象或纸带，未发送按键。');
+      }
+      explicitRead = true;
+      messages[0] = { role: 'user', content: sequenceHistory(intent, progress, params.turn.resume?.initial ?? scene) };
+    }
     for (let iteration = 1; iteration <= max; iteration++) {
       throwIfAborted(signal);
       if (!controller.current()) return stop(interrupted);
@@ -73,6 +92,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         const parsed = pause.safeParse(args);
         if (!parsed.success) return invalid();
         if (parsed.data.reason === 'cancel') {
+          checkpoint?.sequence.cancel();
           checkpoint?.setSequenceQuestion();
           return stop(english ? 'Pending task cancelled.' : '已取消待办。');
         }
@@ -93,7 +113,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         const evidence = controller.evidence();
         const verdict = evidence && verifySequenceTask(parsed.data, evidence, language);
         if (verdict?.verified) {
-          if (keys.length) checkpoint?.setSequenceQuestion();
+          if (keys.length || params.turn.resume) checkpoint?.setSequenceQuestion();
           return finish(verdict.status, verdict.answer, verdict.reason);
         }
         if (++corrections > (options?.verificationRetries ?? 1) || iteration >= max) {
