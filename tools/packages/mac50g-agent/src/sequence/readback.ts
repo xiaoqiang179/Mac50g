@@ -20,7 +20,15 @@ const capture = z.object({
   levels: z.unknown(), display: z.unknown(), printer: z.unknown(),
 });
 
+// 旧宿主仍可做只读检查。只有宿主实际核验了本次令牌和 ROM 的快照才可供序列执行。
+const device = z.object({
+  sessionID: z.string().trim().min(1), model: z.literal('HP50g'), rom: z.literal('2.15'),
+  ownerVerified: z.literal(true), modifiers: z.int().min(0).max(7),
+});
+type Device = z.infer<typeof device>;
+
 interface Sample {
+  device?: Device;
   frame: SequenceDisplay | null;
   paper: PaperSnapshot | null;
   objects: string[] | null;
@@ -28,6 +36,7 @@ interface Sample {
 }
 
 export interface SequenceObservation {
+  device?: Device;
   frame: SequenceDisplay | null;
   paper: PaperSnapshot | null;
   stack: SequenceStack | null;
@@ -68,7 +77,7 @@ function sample(data: z.infer<typeof capture>, depth: number): Sample {
   return { frame, paper, objects, issue };
 }
 
-function decode({ frame, paper, objects, issue }: Sample): SequenceObservation {
+function decode({ frame, paper, objects, issue, device }: Sample): SequenceObservation {
   if (!objects || !frame?.main) return { ...failure(issue!), frame, paper };
   // 先逐字节比较两次快照，再解码。对象标识只用于本机跨步核验，不向模型传原始字节。
   const identities = objects.map(value => createHash('sha256').update(value, 'base64').digest('hex'));
@@ -76,7 +85,7 @@ function decode({ frame, paper, objects, issue }: Sample): SequenceObservation {
   const levels = objects.map((value, i) => ({
     level: i + 1, ...(decodeStackObject(value) ?? { type: 'unknown' as const, value: null }),
   }));
-  return { frame, paper, identities, nibbleCounts, stack: { depth: levels.length, levels }, issue };
+  return { frame, paper, identities, nibbleCounts, stack: { depth: levels.length, levels }, issue, device };
 }
 
 function state(s: Status | null) {
@@ -86,10 +95,15 @@ function state(s: Status | null) {
   if (s.stackDepthValid !== true || !Number.isSafeInteger(s.stackDepth) || s.stackDepth! < 0) return 'invalid_depth';
 }
 
-interface ReadOptions { timeoutMs?: number; intervalMs?: number; signal?: AbortSignal }
+interface ReadOptions {
+  timeoutMs?: number;
+  intervalMs?: number;
+  signal?: AbortSignal;
+  sessionID?: string;
+}
 
 export async function readSequenceSnapshot(
-  mcp: Pick<MCPToolHandle, 'callTool'>, { timeoutMs = 5000, intervalMs = 100, signal }: ReadOptions = {},
+  mcp: Pick<MCPToolHandle, 'callTool'>, { timeoutMs = 5000, intervalMs = 100, signal, sessionID }: ReadOptions = {},
 ): Promise<SequenceObservation> {
   throwIfAborted(signal);
   const timeout = AbortSignal.timeout(timeoutMs);
@@ -106,13 +120,20 @@ export async function readSequenceSnapshot(
       const problem = state(before);
       if (problem && problem !== 'busy') return failure(problem);
       if (!problem) {
-        const raw = capture.safeParse(await read('read_stack_snapshot'));
+        const value = await read('read_stack_snapshot');
+        const raw = capture.safeParse(value);
         const after = await read('get_status') as Status;
         const end = state(after);
         if (end && end !== 'busy') return failure(end);
         if (!raw.success) return failure('invalid_snapshot');
+        const identity = device.safeParse(value);
+        // 不得把其他持锁者或新 ROM 的画面、对象、纸带附到旧任务的失败回执中。
+        if (sessionID !== undefined && (!identity.success || identity.data.sessionID !== sessionID)) {
+          return failure('device_changed');
+        }
         if (!end && before.stackDepth === after.stackDepth && raw.data.reason !== 'busy') {
           const next = sample(raw.data, after.stackDepth!);
+          if (identity.success) next.device = identity.data;
           if (previous && isDeepStrictEqual(previous, next)) return decode(next);
           previous = next;
           issue = 'unstable_snapshot';

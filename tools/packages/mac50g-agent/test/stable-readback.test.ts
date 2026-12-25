@@ -188,3 +188,30 @@ test('确认框仍露出第 1 层，编辑行光标熄灭，也不能当作主�
   const result = await read(async name => name === 'get_status' ? idle(1) : withDraft);
   assert.equal(result.stack, null);
 });
+
+test('执行用快照核实每次读回的锁归属和设备身份，不能混入重载后的内容', async () => {
+  const meta = { sessionID: 'A', model: 'HP50g', rom: '2.15', ownerVerified: true, modifiers: 0 };
+  const data = sample([integer(2)]);
+  for (const change of [{}, { sessionID: 'B' }, { rom: null }, { model: 'HP48GX' }, { ownerVerified: false },
+    { modifiers: null }, { sessionID: undefined }]) {
+    let i = 0;
+    const observation = await readSequenceSnapshot(host(async name => name === 'get_status' ? idle(1) :
+      { ...data, ...meta, ...(++i === 2 ? change : {}) }), { sessionID: 'A', intervalMs: 1 });
+    if (!Object.keys(change).length) assert.deepEqual(observation.device, meta);
+    else {
+      assert.equal(observation.issue, 'device_changed');
+      assert.deepEqual([observation.stack, observation.frame, observation.paper], [null, null, null]);
+    }
+  }
+});
+
+test('即使屏幕文字没有改变，修饰键变化也要重新取得稳定快照，旧宿主不得提供写入证明', async () => {
+  const data = sample();
+  let i = 0;
+  const observation = await readSequenceSnapshot(host(async name => name === 'get_status' ? idle(0) :
+    { ...data, sessionID: 'A', model: 'HP50g', rom: '2.15', ownerVerified: true, modifiers: ++i === 1 ? 0 : 4 }),
+  { sessionID: 'A', intervalMs: 1 });
+  assert.equal(i, 3);
+  assert.equal(observation.device?.modifiers, 4);
+  assert.equal((await observe(data)).device, undefined);
+});
