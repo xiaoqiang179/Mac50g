@@ -62,8 +62,17 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
   const log = params.log;
   const onEvent = params.onEvent;
   const startedAt = Date.now();
+  let ended = false;
   const finish = (status: 'ok' | 'error', data: Record<string, unknown>): void => {
+    // 本机提前返回也要关闭运行。记录回调自身抛错时不能再覆盖已交付的终态。
+    if (ended) return;
+    ended = true;
     log?.write('run_end', { status, durationMs: Date.now() - startedAt, ...data });
+  };
+  const finishLocal = (route: 'sequence' | 'resume', reason: string, answer: string) => {
+    const result = localAnswer(answer);
+    finish('ok', { route, reason, result });
+    return result;
   };
   const timeoutMs = params.options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxIterations = params.options?.maxIterations ?? DEFAULT_MAX_ITERATIONS;
@@ -111,7 +120,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
         checkpoint?.sequence.cancel();
         checkpoint?.setSequenceQuestion();
         checkpoint?.setPending();
-        return localAnswer(params.language === 'en' ? 'Cancelled.' : '已取消待办。');
+        return finishLocal('sequence', 'cancelled', params.language === 'en' ? 'Cancelled.' : '已取消待办。');
       }
       const before = structuredClone(trial);
       const turn = openSequenceTurn(checkpoint, before, resume, params.intent);
@@ -125,7 +134,8 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       const intent = turn.resume?.trial.task?.permit.intent ?? params.intent;
       const handbook = await retrieveHandbook({ ...params, intent }, signal);
       if (!turn.current() || !isDeepStrictEqual(before, trial)) {
-        return localAnswer(params.language === 'en' ? 'The task has changed. No keys sent.' : '任务已变更，未发送按键。');
+        return finishLocal('sequence', 'task_changed',
+          params.language === 'en' ? 'The task has changed. No keys sent.' : '任务已变更，未发送按键。');
       }
       if (handbook?.parts.some(part => part.type === 'image')) checkProvider(params.provider, true);
       const result = await runIsolatedAgent({ ...params, intent, turn, sequenceTrial: trial, handbook, signal });
@@ -134,7 +144,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     }
     if (/^(?:恢复任务|继续上次任务|\/resume)$/i.test(params.intent.trim())) {
       checkpoint?.setPending();
-      if (!checkpoint?.snapshot().intent) return localAnswer('没有可恢复的任务。');
+      if (!checkpoint?.snapshot().intent) return finishLocal('resume', 'no_pending_task', '没有可恢复的任务。');
       if (deviceDisabled(params.options)) return blocked();
       const mcp = await abortable(params.openCalculator(signal), signal);
       calculator = mcp;
@@ -268,14 +278,18 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     const timedOut = isTimeoutReason(signal?.reason);
     const reported = timedOut && !(error instanceof RunStopped) ? signal?.reason : error;
     const stopped = reported instanceof RunStopped || isAbortError(reported) || signal?.aborted;
-    if (stopped && session?.acquired && calculator) {
-      await session.close();
-      session = undefined;
-      await reportStop(calculator, reported, onEvent, params.language);
-    } else if (stopped) {
-      onEvent?.(stopEvent(reported, params.language));
+    try {
+      if (stopped && session?.acquired && calculator) {
+        await session.close();
+        session = undefined;
+        await reportStop(calculator, reported, onEvent, params.language);
+      } else if (stopped) {
+        onEvent?.(stopEvent(reported, params.language));
+      }
+    } finally {
+      // 页面已经断开时停止通知可能失败，仍保留原始中止原因。
+      finish('error', { error: errorRecord(reported) });
     }
-    finish('error', { error: errorRecord(reported) });
     throw reported;
   } finally {
     await session?.close();
