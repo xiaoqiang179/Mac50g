@@ -65,6 +65,10 @@ function parseArgs(argv: string[]): WebServerOptions {
   }
 
   if (!web) throw new Error("请用 --web 启动助手网页服务，或用 --help 查看用法");
+  // 回退只由启动进程指定，不能从网页请求或旧会话中恢复。
+  const executor = process.env.MAC50G_AGENT_EXECUTOR ?? "sequence";
+  if (executor === "legacy") options.sequenceRollout = () => false;
+  else if (executor !== "sequence") throw new Error("MAC50G_AGENT_EXECUTOR 仅支持 sequence 或 legacy");
   return options;
 }
 
@@ -83,6 +87,7 @@ function printHelp(): void {
       "",
       "轮数与超时设为 0 或 unlimited 时不设上限。",
       "在助手对话框中配置模型并输入请求。",
+      "默认使用序列审阅。启动前设置 MAC50G_AGENT_EXECUTOR=legacy 可回退到旧执行器。",
       "可用 MAC50G_WEB_DIST 指定网页目录，MAC50G_AGENT_LOG_DIR 指定对话记录目录。",
       "",
     ].join("\n"),

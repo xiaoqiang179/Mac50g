@@ -69,25 +69,26 @@ async function printMatrix(t, { reviewed = false, single = false }) {
     assert.equal(bottom.text, '73')
     assert.ok(bottom.nibblesBase64)
     assert.equal((await client.callTool('read_printer', {})).bytes, 0)
-    // 单轮原例提交时处于关机状态。划开建场与本题的边沿，只有助手发出的 ON 计入唤醒。
-    if (single) await turnOff(client)
+    // 旧入口保留关机唤醒回归，默认审阅入口从已开机主栈开始。
+    if (single && !reviewed) await turnOff(client)
     const start = trace().length
     const edges = () => trace().slice(start)
     const calls = []
     let connections = 0
     let launch = reviewed
     let approvals = 0
-    const replies = single ? [singleInterpretation(), singlePlan()] : reviewed ? [
-      tool('ask_user', { question }), tool('resolve_turn', { action: 'continue' }),
+    const replies = reviewed ? [
+      ...(single ? [] : [tool('ask_user', { question }), tool('resolve_turn', { action: 'continue' })]),
       tool('execute_sequence', { steps: submission }),
-    ] : [askOutput(), selectOutput(), proposeOutput()]
+    ] : single ? [singleInterpretation(), singlePlan()] : [askOutput(), selectOutput(), proposeOutput()]
+    // 单轮审阅用例必须走真实默认配置，双轮用例仍在追问后翻转策略以检验会话绑定。
+    const policy = single ? (reviewed ? {} : { sequenceRollout: () => false }) : { sequenceRollout: () => launch }
     const server = await startWebServer({
       port: 0, webDist: directory, settleMs: 0, maxIterations: 5,
-      ...(!single && { sequenceRollout: () => launch }),
+      ...policy,
       createProvider: () => ({ name: 'script', async complete({ tools, messages }) {
         if (reviewed && !replies.length) {
-          assert.ok(tools.some(t => t.name === 'finish_task'))
-          assert.ok(!tools.some(t => t.name === 'execute_sequence'))
+          assert.deepEqual(tools.map(t => t.name), ['finish_task'])
           calls.push('finish_task')
           const [receipt, lcd] = messages.at(-1).content
           assert.equal(lcd.type, 'image')
@@ -103,6 +104,7 @@ async function printMatrix(t, { reviewed = false, single = false }) {
         calls.push(action)
         if (reviewed) {
           assert.ok(tools.some(t => t.name === action))
+          assert.ok(!tools.some(t => t.name === 'interpret_request' || t.name === 'execute_plan'))
           if (action === 'resolve_turn') {
             const query = JSON.parse(messages[0].content)
             assert.deepEqual(query.pending, { original, question })
@@ -147,7 +149,7 @@ async function printMatrix(t, { reviewed = false, single = false }) {
           if (event.type !== 'confirmation') continue
           assert.equal(reviewed, true)
           assert.equal(event.kind, 'sequence')
-          assert.equal(event.intent, original + '\n' + answer)
+          assert.equal(event.intent, single ? singleIntent : original + '\n' + answer)
           assert.deepEqual(event.operations, ['PUSH {10 10}', ...actions])
           assert.deepEqual(event.prints, ['RANM({10 10})#1', 'DET(RANM({10 10})#1)'])
           assert.deepEqual(event.goals, event.prints.toReversed())
@@ -179,7 +181,7 @@ async function printMatrix(t, { reviewed = false, single = false }) {
     try {
       const last = single ? await run(singleIntent) : await clarify()
       assert.equal(approvals, Number(reviewed))
-      assert.deepEqual(calls, reviewed ? ['ask_user', 'resolve_turn', 'execute_sequence', 'finish_task']
+      assert.deepEqual(calls, reviewed ? [...(single ? [] : ['ask_user', 'resolve_turn']), 'execute_sequence', 'finish_task']
         : single ? ['interpret_request', 'execute_plan'] : ['interpret_request', 'resolve_request', 'execute_plan'])
       assert.equal(connections, 1)
       assert.equal(last.verified, true, last.answer)
@@ -218,5 +220,8 @@ async function printMatrix(t, { reviewed = false, single = false }) {
 for (const reviewed of [false, true]) test((reviewed ? '审阅入口' : '旧入口') +
   '网页同会话补全打印对象，原矩阵与行列式各一份，保留旧栈', t => printMatrix(t, { reviewed }))
 
-test('默认入口网页单轮指定两个打印对象，关机时只唤醒一次，按序打印原矩阵和行列式',
+test('旧入口网页单轮指定两个打印对象，关机时只唤醒一次，按序打印原矩阵和行列式',
   t => printMatrix(t, { single: true }))
+
+test('默认入口网页单轮提交 10×10 随机方阵请求，审批后按序打印原矩阵和行列式，保留旧栈',
+  t => printMatrix(t, { single: true, reviewed: true }))

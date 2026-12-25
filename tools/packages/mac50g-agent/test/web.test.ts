@@ -5,9 +5,11 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { startWebServer } from "../src/web.js";
 import { createProvider } from "../src/providers/factory.js";
+import { ModelError } from "../src/providers/models.js";
 import type { MCPToolHandle } from "../src/mcp-client.js";
 import type { LLMProvider, LLMResponse } from "../src/providers/provider.js";
 import { interpretation } from "./interpret-fixture.js";
+import { tool } from "./output-question-fixture.js";
 
 const previousLogDirectory = process.env.MAC50G_AGENT_LOG_DIR;
 let logDirectory: string;
@@ -49,10 +51,11 @@ test("web server selects an available port and exposes readiness", async () => {
   }
 });
 
-test("网页只接受计算任务，客户端参数和历史不能恢复导师或手册问答", async t => {
+test("旧入口只接受计算任务，客户端参数和历史不能恢复导师或手册问答", async t => {
   let connections = 0;
   const calls: string[] = [];
   const server = await startWebServer({
+    sequenceRollout: () => false,
     port: 0, socketPath: "/tmp/unused.sock", serverEntry: "/tmp/unused-mcp.js",
     webDist: join(logDirectory, "unused-web"), settleMs: 0, maxIterations: 1,
     createProvider: () => ({
@@ -106,7 +109,7 @@ test("第二个 /api/run 在任务进行中返回 409", async () => {
       listModels: async () => [],
       complete: () => new Promise<LLMResponse>((resolve) => {
         assert.equal(release, undefined);
-        release = () => resolve(interpretation(intent, "manual"));
+        release = () => resolve(tool("pause_request", { reason: "manual" }));
       }),
     }),
     createMCPClient: () => ({
@@ -143,7 +146,7 @@ test("第二个 /api/run 在任务进行中返回 409", async () => {
   }
 });
 
-test("网页跨轮按对话隔离对象，不从请求正文或旧历史恢复权限", async t => {
+test("旧入口跨轮按对话隔离对象，不从请求正文或旧历史恢复权限", async t => {
   const readTop = "只读当前栈顶";
   const original = "计算一个随机行列式的 rank 并将此矩阵打印到纸带上";
   const call = (name: string, args: Record<string, unknown>): LLMResponse =>
@@ -174,6 +177,7 @@ test("网页跨轮按对话隔离对象，不从请求正文或旧历史恢复�
   let locks = 0;
   let prints = 0;
   const server = await startWebServer({
+    sequenceRollout: () => false,
     port: 0, socketPath: "/tmp/unused.sock", serverEntry: "/tmp/unused-mcp.js",
     webDist, settleMs: 0, maxIterations: 2,
     createProvider: () => ({
@@ -243,7 +247,7 @@ test("网页跨轮按对话隔离对象，不从请求正文或旧历史恢复�
   }
 });
 
-test("POST /api/cancel 会在模型等待期间调用宿主 cancel 并按 token 解锁", async () => {
+test("旧入口 POST /api/cancel 会在模型等待期间调用宿主 cancel 并按 token 解锁", async () => {
   const intent = "计算 1+1";
   const webDist = await mkdtemp(join(tmpdir(), "mac50g-web-"));
   await writeFile(join(webDist, "index.html"), "<!doctype html><title>Mac50g</title>");
@@ -294,6 +298,7 @@ test("POST /api/cancel 会在模型等待期间调用宿主 cancel 并按 token 
     webDist,
     settleMs: 0,
     maxIterations: 4,
+    sequenceRollout: () => false,
     timeoutMs: Number.POSITIVE_INFINITY,
     createProvider: () => provider,
     createMCPClient: () => mcp,
@@ -352,10 +357,12 @@ test("不兼容的型号和视觉选项在打开客户端前拒绝，恢复和�
   assert.equal(clients, 0);
 });
 
-test("旧页面关不掉思考，接口拒绝、模型不可用及空正文截断均不重试或发键", async t => {
+for (const legacy of [false, true]) test((legacy ? "旧入口" : "默认入口") +
+  "不允许关掉思考，接口拒绝、模型不可用及空正文截断均不重试或发键", async t => {
   let connections = 0;
   const requests: Request[] = [];
   const server = await startWebServer({
+    ...(legacy && { sequenceRollout: () => false }),
     port: 0, socketPath: "", serverEntry: "", webDist: logDirectory, settleMs: 0, maxIterations: 1,
     createMCPClient: () => ({
       connect: async () => { connections++; },
@@ -377,15 +384,22 @@ test("旧页面关不掉思考，接口拒绝、模型不可用及空正文截�
     }),
   });
   t.after(() => server.close());
-  for (const [i, code] of ["model_request_failed", "model_request_failed", "model_truncated"].entries()) {
+  for (const [i, code] of (["model_request_failed", "model_request_failed", "model_truncated"] as const).entries()) {
     const response = await fetch(server.url + "/api/run", {
       method: "POST", body: JSON.stringify({
         apiKey: "test", provider: "deepseek", intent: "算 1+1", thinking: false, model: "deepseek-v4-flash",
       }),
     });
-    const event = JSON.parse((await response.text()).trim().slice(6));
-    assert.equal(event.type, "error");
-    assert.equal(event.code, code);
+    const event = JSON.parse((await response.text()).trim().split("\n\n").at(-1)!.slice(6));
+    if (legacy) {
+      assert.equal(event.type, "error");
+      assert.equal(event.code, code);
+    } else {
+      assert.equal(event.type, "done");
+      assert.equal(event.result.status, "rejected");
+      assert.equal(event.result.answer, new ModelError(code).localized());
+      assert.deepEqual(event.result.keys, []);
+    }
     assert.equal(requests.length, i + 1);
     const body = JSON.parse(await requests[i].text());
     assert.deepEqual(body.thinking, { type: "enabled" });

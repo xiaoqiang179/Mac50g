@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -42,4 +48,68 @@ test("AppKit 启动参数返回回环地址，父管道关闭后正常退出", (
   );
   assert.equal(status, 0, stderr);
   assert.match(stdout, /^MAC50G_AGENT_URL=http:\/\/127\.0\.0\.1:[1-9]\d*\n$/);
+});
+
+test("按 AppKit 参数启动服务，默认交给序列执行器，只有进程显式选用旧入口，模型失败不降级", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "mac50g-launch-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  // 只观察本地替身收到的首轮工具。拒绝模型请求以验证不会重试另一套协议。
+  const requests: string[][] = [];
+  const mock = createServer(async (req, res) => {
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    const body = JSON.parse(raw);
+    requests.push(body.tools.map((tool: { function: { name: string } }) => tool.function.name));
+    res.writeHead(400, { "content-type": "application/json" }).end('{"error":{"message":"stop"}}');
+  });
+  mock.listen(0, "127.0.0.1");
+  await once(mock, "listening");
+  t.after(() => { mock.close(); });
+  const address = mock.address();
+  assert.ok(address && typeof address === "object");
+  const baseURL = "http://127.0.0.1:" + address.port;
+  for (const executor of [undefined, "sequence", "legacy", "invalid"]) {
+    const child = spawn(process.execPath, [entry, "--web", "--port", "0", "--socket", join(dir, "unused.sock")], {
+      env: {
+        MAC50G_PARENT_PIPE: "1", MAC50G_AGENT_LOG_DIR: dir, MAC50G_ORIGINAL_DB: join(dir, "missing.sqlite"),
+        MAC50G_AGENT_EXECUTOR: executor,
+      },
+      timeout: 10_000, killSignal: "SIGKILL",
+    });
+    const closed = once(child, "close");
+    try {
+      const lines = createInterface({ input: child.stdout });
+      const { value } = await lines[Symbol.asyncIterator]().next();
+      if (executor === "invalid") {
+        assert.equal(value, undefined);
+        assert.equal((await closed)[0], 1);
+        continue;
+      }
+      assert.match(value, /^MAC50G_AGENT_URL=http:\/\/127\.0\.0\.1:[1-9]\d*$/);
+      const response = await fetch(value.split("=")[1] + "/api/run", {
+        method: "POST", body: JSON.stringify({
+          provider: "deepseek", model: "deepseek-flash", apiKey: "test", baseURL, intent: "输入 2 再加自身",
+          executor: executor === "legacy" ? "sequence" : "legacy",
+        }),
+      });
+      const end = JSON.parse((await response.text()).trim().split("\n\n").at(-1)!.slice(6));
+      if (executor === "legacy") assert.equal(end.code, "model_request_failed");
+      else {
+        assert.equal(end.type, "done");
+        assert.equal(end.result.status, "rejected");
+        assert.deepEqual(end.result.keys, []);
+        assert.match(end.result.answer, /模型请求失败/);
+      }
+      assert.equal(requests.length, 1);
+      const tools = requests.shift()!;
+      if (executor === "legacy") assert.deepEqual(tools, ["interpret_request"]);
+      else {
+        assert.ok(tools.includes("execute_sequence"));
+        assert.ok(!tools.includes("interpret_request") && !tools.includes("execute_plan"));
+      }
+    } finally {
+      child.stdin.end();
+      await closed;
+    }
+  }
 });

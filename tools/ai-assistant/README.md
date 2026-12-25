@@ -185,9 +185,16 @@ node tools/ai-assistant/knowledge-base/search.mjs --search='RPN' --db tools/ai-a
 ## 功能
 
 当前仅开放计算器操作（Calculator）。独立手册问答（Manual）和导师跟练（Tutor）已暂停。
-AppKit 和浏览器默认沿用现有执行流程。同一会话内的待答问题先交给模型判断是否续接。
-[整段审阅入口](../../docs/AI_AGENT_ARCHITECTURE.md#10-切换与清理)处于受控验收，网页参数和用户设置均不能开启。
-本机更新构建后需重新启动助手服务才能加载新代码。在途任务先完成或停止，重启不会恢复内存中的追问。
+开发版 App 和本地网页默认走[整段审阅](../../docs/AI_AGENT_ARCHITECTURE.md#10-切换与清理)。
+同一会话有待答问题时，模型先判断新消息是否补充原题。普通计算由模型提交 `execute_sequence`。
+请先开启 HP 50g，回到精确模式、十进制的 RPN 主栈，保持命令行空闲。
+核对界面列出的操作、结果和打印顺序，点「仅执行本次」后才会发键。独立清栈仍需单独确认。
+
+更新后先完成或停止在途任务，再用 ⌘Q 退出并重开开发版 App。收起面板会复用原服务。
+浏览器用户需要重启网页服务。重启不会恢复内存中的追问，也不会重放按键。
+需对照旧流程时，在仓库根目录用 `MAC50G_AGENT_EXECUTOR=legacy dist/Mac50g.app/Contents/MacOS/Mac50g`
+启动已退出的开发版，单独启动网页服务时也可指定相同变量。正常重新启动即恢复新入口。
+网页参数无法选择执行器，失败时不会切换执行器重试。正式发布前仍需完成架构文档中的验收。
 
 模型列表只显示[已确认支持思考和工具调用的型号](../packages/mac50g-agent/src/providers/models.ts)。
 每次请求都启用思考。升级后保留原有型号、服务地址、截图偏好和钥匙串凭据。若旧型号不兼容，
@@ -195,9 +202,8 @@ AppKit 和浏览器默认沿用现有执行流程。同一会话内的待答问�
 型号默认值和图文消息的验证范围见[思考和图像](../../docs/AI_AGENT_ARCHITECTURE.md#思考和图像)。
 
 - 对话式输入计算意图，AI 通过按键驱动真实 HP 50g ROM 计算；
-- 操作前查询 SQLite 的菜单、按键和读回步骤，也能按当前界面补查；
-- 以可展开的「工具卡片」逐步展示 `press_keys` / `read_display_text` /
-  `read_stack` 等工具调用与结果；
+- 操作前检索手册原文与独立插图，按需读取当前计算器现场；
+- 展开「计算器操作序列」查看逐步栈读回、最终屏幕和打印证据；
 - 助手答复按 Markdown 渲染（标题、列表、代码块、表格等），禁用模型输出的原始 HTML；
 - 最终答案附带屏幕文字与栈层解码，并显示 `已由计算器验证` 标记；
 - 供应商/模型/API Key/Base URL 可在界面内覆盖。
@@ -210,7 +216,7 @@ AppKit 和浏览器默认沿用现有执行流程。同一会话内的待答问�
 ```bash
 cd tools
 pnpm install
-pnpm --filter @mac50g/web build   # 输出到 ai-assistant/web/dist/
+pnpm build   # 一起更新网页、Agent、MCP 和共享模块
 ```
 
 构建产物由 `mac50g-agent` 的网页服务（`node packages/mac50g-agent/dist/src/index.js

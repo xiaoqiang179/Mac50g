@@ -38,7 +38,7 @@ export interface WebServerOptions {
   createProvider?: typeof createProvider;
   createMCPClient?: () => MCPToolHandle & { connect?: (signal?: AbortSignal) => Promise<void> };
   sequenceTrial?: (intent: string) => SequenceTrial;
-  /** 仅在新会话首次请求时读取发布决策。未完成独立验收时保持旧入口。 */
+  /** 普通会话默认审阅序列，只有宿主可以为新会话指定旧入口。 */
   sequenceRollout?: () => boolean;
 }
 
@@ -263,8 +263,8 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         });
         const id = body.conversationId;
         if (!id || conversation?.id !== id) {
-          // 在途任务由 gate 排他。调整发布策略或回退仅对后续会话生效，失败后不跨版本重试。
-          const reviewed = options.sequenceRollout?.() ?? false;
+          // 隔离试验自带目标，不能再走审阅。普通会话只选一次入口，失败后不跨版本重试。
+          const reviewed = sequenceTrial === undefined && (options.sequenceRollout ? options.sequenceRollout() : true);
           if (typeof reviewed !== 'boolean') throw Error('无效的会话发布策略');
           conversation = { id: id || randomUUID(), reviewed, checkpoint: createCheckpoint(consumed) };
         }
