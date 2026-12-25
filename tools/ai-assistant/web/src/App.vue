@@ -13,7 +13,7 @@ import ToolCallCard from './components/ToolCallCard.vue'
 import MarkdownContent from './components/MarkdownContent.vue'
 import { calculationSuggestions, feedbackText, language, requestFailure, t, type Feedback } from './i18n'
 import { fetchModels, streamRun } from './stream'
-import { applyActivityEvent, evidenceLabel, finishActivity, finishRun, modelHistory } from './activity'
+import { applyActivityEvent, completeMessage, evidenceLabel, finishActivity, finishRun, modelHistory } from './activity'
 import { createCredentialStore, useProviderCredential } from './credential-store'
 import { nativeSettingsBridge, PROVIDERS, restoreSettings } from './settings-store'
 import type { ChatMessage, RunPayload, StreamEvent } from './types'
@@ -224,18 +224,7 @@ function handleEvent(assistantId: string, event: StreamEvent): void {
       }
       break
     case 'done':
-      finishActivity(msg.activity)
-      if (!msg.text && event.result.answer)
-        applyActivityEvent(msg.activity, { type: 'answer_delta', text: event.result.answer })
-      msg.text = msg.text || event.result.answer
-      msg.evidence = {
-        status: event.result.status,
-        displayText: event.result.displayText,
-        stack: event.result.stack,
-        verified: event.result.verified,
-        readBack: event.result.readBack,
-        mismatch: event.result.mismatch,
-      }
+      completeMessage(msg, event.result)
       break
     case 'error':
       msg.error = event

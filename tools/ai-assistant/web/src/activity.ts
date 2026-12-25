@@ -35,6 +35,19 @@ export function evidenceLabel(evidence: Evidence) {
   return evidence.readBack ? 'unchecked' : 'unavailable'
 }
 
+export function completeMessage(message: ChatMessage, result: Extract<StreamEvent, { type: 'done' }>['result']): void {
+  finishActivity(message.activity)
+  if (!message.text && result.answer)
+    applyActivityEvent(message.activity, { type: 'answer_delta', text: result.answer })
+  message.text = message.text || result.answer
+
+  // 旧版追问、复盘等本地答复没有设备核验环节。保留问题供下一轮使用，不能凭空补一张读回失败卡。
+  const { status, displayText, stack, verified, readBack, mismatch } = result
+  if (!status && !verified && !mismatch && !readBack && displayText === undefined && !stack
+    && result.keys.length === 0 && result.toolCallCount === 0) return
+  message.evidence = { status, displayText, stack, verified, readBack, mismatch }
+}
+
 export function applyActivityEvent(entries: ActivityEntry[], event: StreamEvent): void {
   if (event.type === 'answer_reset') {
     // 撤回旧声明及其流式文本，保留可展开的工具证据。

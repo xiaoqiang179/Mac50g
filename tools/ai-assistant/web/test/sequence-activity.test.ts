@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
 import { computed, reactive } from 'vue'
-import { applyActivityEvent, evidenceLabel, finishActivity, finishRun } from '../src/activity.js'
+import { applyActivityEvent, completeMessage, evidenceLabel, finishActivity, finishRun, modelHistory } from '../src/activity.js'
 import { language, t } from '../src/i18n.js'
 import { streamRun } from '../src/stream.js'
 import { sequenceStatus, toolDetail, toolStatusLabel } from '../src/tool-summary.js'
-import type { ActivityEntry, StreamEvent } from '../src/types.js'
+import type { ActivityEntry, ChatMessage, StreamEvent } from '../src/types.js'
 
 beforeEach(() => { language.value = 'zh-Hans' })
 
@@ -144,4 +144,59 @@ test('网页 SSE 收到执行结果后仍能显示任务等待确认，用户答
   finishRun(entries)
   assert.deepEqual(labels, ['等待确认', '等待确认'])
   assert.ok(entries[0].type === 'tool' && entries[0].tool.status === 'executed')
+})
+
+const localAnswer = { answer: '请确认打印对象和输出方式。', keys: [], verified: false, readBack: false,
+  mismatch: false, toolCallCount: 0 }
+
+test('只查手册后追问，保留原题和问句供下一轮补充，旧版无状态答复不生成读回失败卡', async context => {
+  const original = '生成一个随机 10*10矩阵并计算器行列式，然后打印出来'
+  const reply = '打印原矩阵，结果到打印机'
+  const lookup = { id: 'manual', name: 'search_hp50g_manual', args: { query: original } }
+  const sent: string[] = []
+  context.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    sent.push(String(init.body))
+    const events: StreamEvent[] = [
+      { ...lookup, type: 'tool_start' }, { ...lookup, type: 'tool_result', result: {} },
+      { type: 'done', result: localAnswer },
+    ]
+    return new Response(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join(''))
+  })
+  const first: ChatMessage = { id: 'a', role: 'assistant', text: '', activity: [] }
+  const payload = { conversationId: 'same', provider: 'deepseek' as const, apiKey: 'test', language: language.value }
+  await streamRun({ ...payload, intent: original }, event => {
+    if (event.type === 'done') completeMessage(first, event.result)
+    else applyActivityEvent(first.activity, event)
+  })
+  assert.equal(first.evidence, undefined)
+  assert.deepEqual(first.activity.map(entry => entry.type), ['tool', 'answer'])
+  const history = modelHistory([{ id: 'u', role: 'user', text: original, activity: [] }, first])
+  await streamRun({ ...payload, intent: reply, history }, () => {})
+  assert.deepEqual(JSON.parse(sent[1]), { ...payload, intent: reply, history: [
+    { role: 'user', content: original }, { role: 'assistant', content: localAnswer.answer },
+  ] })
+})
+
+test('零按键时保留明确状态和既有证据，设备调用缺读回仍展示真实失败', () => {
+  type Result = Extract<StreamEvent, { type: 'done' }>['result']
+  const cases: [Partial<Result>, string, string][] = [
+    [{ status: 'awaiting_confirmation' }, '等待确认', 'Waiting for confirmation'],
+    [{ status: 'failed' }, '执行失败或被拒绝', 'Execution failed or declined'],
+    [{ status: 'unknown' }, '结果未知，请勿重复执行。', 'Outcome unknown. Do not repeat the operation.'],
+    [{ toolCallCount: 1 }, '未能从计算器读回', 'Couldn’t read calculator output'],
+    [{ keys: ['enter'] }, '未能从计算器读回', 'Couldn’t read calculator output'],
+  ]
+  for (const [result, zh, en] of cases) {
+    const message: ChatMessage = { id: '1', role: 'assistant', text: '', activity: [] }
+    completeMessage(message, { ...localAnswer, ...result })
+    assert.ok(message.evidence)
+    language.value = 'zh-Hans'
+    assert.equal(t(evidenceLabel(message.evidence)), zh)
+    language.value = 'en'
+    assert.equal(t(evidenceLabel(message.evidence)), en)
+  }
+  const prior = { status: 'unknown' as const, verified: false }
+  const message: ChatMessage = { id: '2', role: 'assistant', text: '', activity: [], evidence: prior }
+  completeMessage(message, localAnswer)
+  assert.equal(message.evidence, prior)
 })
