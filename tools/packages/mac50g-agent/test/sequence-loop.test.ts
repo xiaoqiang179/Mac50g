@@ -276,6 +276,22 @@ test('一段操作回到相同依赖且没有新副作用时停止，不循环�
 });
 
 
+test('不同补救段轮流交换两个不同对象时，在首次回到旧状态后停止', async () => {
+  const s = await setup();
+  const f = s.f;
+  const permit = s.trial.task!.permit;
+  permit.intent = '输入 2 3';
+  permit.inputs = [...permit.inputs, { value: '3', source: { kind: 'user', start: 5, text: '3' } }];
+  s.trial.task!.goals = [{ cmd: '+', args: [{ input: 1 }, { input: 2 }] }];
+  f.frames.splice(2, 2, f.raw(3, 2, 7), f.raw(2, 3, 7), f.raw(3, 2, 7));
+  const swap = [{ cmd: 'SWAP' }];
+  const result = await s.run([submit([{ push: '2' }, { push: '3' }]), submit(swap, 'a'), submit(swap, 'b')]);
+  assert.equal(result.status, 'partial');
+  assert.equal(result.stack?.text, '3');
+  assert.equal(f.press().length, 4);
+  assert.equal(s.requests.length, 3);
+});
+
 test('直接调用不允许误接外部模型，清栈只走本机控制入口', async () => {
   const s = await setup();
   await assert.rejects(s.run([], { provider: {

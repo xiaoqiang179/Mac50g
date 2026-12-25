@@ -37,6 +37,7 @@ export function createTrialController(params: TrialParams, keys: string[]) {
   let began = false;
   let unavailable = false;
   let stagnant = false;
+  const seen = new Set<string>();
   const current = () => !!revision?.trim() && isDeepStrictEqual(trial, params.sequenceTrial) &&
     !signal?.aborted && (began || access !== 'write' || !checkpoint?.sequenceUsed(revision));
   const authority = () => task && current() && access === 'write'
@@ -133,19 +134,20 @@ export function createTrialController(params: TrialParams, keys: string[]) {
       if (!executor.tools.length) return rejected(total, null, 'missing_tools', '宿主缺少序列执行能力。');
       return executor.execute({ ...call, arguments: input });
     };
-    const before = ledger?.progress().steps ?? [];
     const delivery = sequenceDelivery(call.id, call.arguments, await run());
     params.log?.write('tool_result', { ...meta, ...delivery.event, durationMs: Date.now() - started });
     params.onEvent?.(delivery.event);
     // 交给检查点的只含已确认操作的名称，不把失败或尚未执行的后缀记为完成。
     if (ledger && (began || !checkpoint)) {
       const progress = ledger.progress();
-      // 两段间比较依赖与待录状态，数值相同也可能是真正的新结果。打印和生成另计。
-      const prior = before.at(-1);
       const latest = progress.steps.at(-1);
-      stagnant = !!prior && !!latest && delivery.event.result.status === 'completed'
-        && isDeepStrictEqual(latest.expected, prior.expected) && isDeepStrictEqual(latest.entry, prior.entry)
-        && !progress.steps.slice(before.length).some(step => step.print || step.generation !== undefined);
+      if (latest && delivery.event.result.status === 'completed') {
+        // 比较所有已完成段的终点，防止跨段来回换栈。按依赖而非数值判等，打印和生成另计。
+        const effects = progress.steps.filter(step => step.print || step.generation !== undefined).length;
+        const state = JSON.stringify([latest.expected, latest.entry, effects]);
+        stagnant = seen.has(state);
+        seen.add(state);
+      }
       checkpoint?.setPlan(progress.steps.map(({ op }) => 'cmd' in op ? op.cmd : 'push' in op ? 'push' : 'keys'),
         progress.steps.length);
     }
