@@ -259,6 +259,31 @@ test("MCP 校验快照令牌并绑定按键会话，换机时只返回已接收�
   }
 });
 
+test("MCP 只允许带令牌的终止请求，并保留普通 cancel 的调用形式", async () => {
+  const host = new FakeClient();
+  const client = await connect(host);
+  const call = (args: Record<string, unknown>) => client.callTool({ name: "cancel", arguments: args });
+  const stop = { token: "owner", stopInput: true };
+  const response = { ok: true, inputStopped: true };
+  host.responses.cancel = response;
+  try {
+    for (const args of [{ stopInput: true }, { token: "", stopInput: true }, { ...stop, stopInput: 1 }]) {
+      assert.equal((await call(args)).isError, true);
+    }
+    assert.equal(host.calls.length, 0);
+    assert.deepEqual((await call(stop)).content, [{ type: "text", text: JSON.stringify(response, null, 2) }]);
+    await call({ ...stop, stopInput: false });
+    await call({});
+    assert.deepEqual(host.calls, [
+      { method: "cancel", params: stop },
+      { method: "cancel", params: { token: "owner" } },
+      { method: "cancel", params: undefined },
+    ]);
+  } finally {
+    await client.close();
+  }
+});
+
 test("MCP 透传归属与部分接收，断连只归还本连接仍持有的锁", async () => {
   const host = new FakeClient();
   const owner = { token: "owner" };

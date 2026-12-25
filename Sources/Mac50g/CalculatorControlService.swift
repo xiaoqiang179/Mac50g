@@ -165,6 +165,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
     /// 输入锁只属于拿到 token 的那一次 lock。到期或持有者 unlock 才会放开。
     private var userInputLocked: Bool { lockToken != nil }
     private var lockToken: String?
+    private var inputStopped = false
     private var lockExpiresAt: Date?
     private var lockExpiration: DispatchWorkItem?
     private let now: @Sendable () -> Date
@@ -365,6 +366,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
     private func clearInputLock() {
         revokeControlInput()
         lockToken = nil
+        inputStopped = false
         lockExpiresAt = nil
         lockExpiration?.cancel()
         lockExpiration = nil
@@ -475,13 +477,20 @@ final class CalculatorControlHandler: @unchecked Sendable {
         }
     }
 
+    private func requireWriteAccess(_ token: String?) throws {
+        try requireOwner(token)
+        guard !inputStopped else {
+            throw ControlRequestError.invalidParams("input stopped for this lock")
+        }
+    }
+
     /// 排队前就记录取消代次，避免排队请求被唤醒后归到另一个会话。
     private func beginPress(token: String?) throws -> Int? {
         gate.lock()
         defer { gate.unlock() }
         guard !retired else { throw ControlRequestError.internalError("calculator closed") }
         expireInputLockIfNeeded()
-        try requireOwner(token)
+        try requireWriteAccess(token)
         let epoch = pressEpoch
         while pressActive && epoch == pressEpoch {
             gate.wait()
@@ -521,10 +530,18 @@ final class CalculatorControlHandler: @unchecked Sendable {
         _ params: [String: ControlJSONValue]
     ) throws -> ControlJSONValue {
         let token = try optionalString(params["token"], name: "token")
+        let stop = try params["stopInput"].map { try bool($0, name: "stopInput") } ?? false
+        guard !stop || token != nil else {
+            throw ControlRequestError.invalidParams("stopInput requires token")
+        }
         guard token == lockToken else {
             return .object(["ok": .bool(false), "cancelled": .bool(false)])
         }
+        // 取消可能先于传输中的发键请求到达。持锁封写与清队列共用 gate，保留只读核验，
+        // 普通 cancel 不能恢复写入，只有解锁或到期才能结束这次限制。
+        if stop { inputStopped = true }
         revokeControlInput()
+        if stop { return .object(["ok": .bool(true), "inputStopped": .bool(true)]) }
         return .object(["ok": .bool(true)])
     }
 
@@ -572,7 +589,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
     private func holdKey(
         _ params: [String: ControlJSONValue]
     ) throws -> ControlJSONValue {
-        try requireOwner(optionalString(params["token"], name: "token"))
+        try requireWriteAccess(optionalString(params["token"], name: "token"))
         let name = try string(params["key"], name: "key")
         guard let key = keyByName[name] else {
             return .object([

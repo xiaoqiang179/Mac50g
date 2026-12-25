@@ -126,6 +126,14 @@ final class ROMReplacementTests: XCTestCase {
         let old = try lock()
         press(old, ["one", "two"])
         XCTAssertEqual(entered.wait(timeout: .now() + 1), .success)
+        // 即使旧令牌尚未归还，终止消息之后才抵达的请求也不能重新发键。
+        let stop = handler.handle(ControlRequest(jsonrpc: "2.0", id: 1, method: "cancel",
+                                                params: ["token": old, "stopInput": .bool(true)]))
+        XCTAssertEqual(stop.result, .object(["ok": .bool(true), "inputStopped": .bool(true)]))
+        let delayed = handler.handle(ControlRequest(jsonrpc: "2.0", id: 1, method: "press_keys",
+            params: ["token": old, "sessionID": .string(identity.id.uuidString),
+                     "keys": .array([.string("four")])]))
+        XCTAssertEqual(delayed.error?.code, -32602)
         handler.stopInput()
         let new = try lock()
         press(new, ["three", "three"])

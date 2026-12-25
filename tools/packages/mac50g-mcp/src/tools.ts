@@ -23,7 +23,11 @@ export const readDisplayTextSchema = emptySchema;
 const inputToken = z.string().min(1).optional()
   .describe("持锁客户端必须传入本次 lock_input 返回的 token，未锁定时省略。");
 export const readStackSnapshotSchema = z.object({ token: inputToken }).strict();
-export const cancelSchema = z.object({ token: inputToken }).strict();
+export const cancelSchema = z.object({
+  token: inputToken,
+  stopInput: z.boolean().optional()
+    .describe("仅持锁者可设为 true，撤销余键并禁止该令牌继续写入。仍可只读核验并解锁。"),
+}).strict();
 export const readPrinterSchema = emptySchema;
 export const lockInputSchema = z.object({
   ttlMs: z.number().int().min(0).max(3_600_000).optional()
@@ -219,6 +223,11 @@ export async function handleTool(
     case "read_printer":
       return client.request("read_printer");
     case "cancel":
+      // 仅在明确请求后才封写，保留原来的临时取消语义。
+      if (args.stopInput === true) {
+        if (!owner) throw new Error("stopInput requires token");
+        return client.request("cancel", { ...owner, stopInput: true });
+      }
       return client.request("cancel", owner);
     case "lock_input":
       return client.request("lock_input", {

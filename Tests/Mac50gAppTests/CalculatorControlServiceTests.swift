@@ -1298,6 +1298,46 @@ struct CalculatorControlServiceTests {
         #expect(host.cancelCount == before + 1)
     }
 
+    @Test func stopInputRequiresOwnerAndKeepsLockReadOnlyUntilUnlock() {
+        let host = FakeControlHost()
+        let handler = CalculatorControlHandler(host: host)
+        func call(_ method: String, _ params: [String: ControlJSONValue] = [:]) -> ControlResponse {
+            handler.handle(request(method: method, params: params))
+        }
+        #expect(call("cancel", ["stopInput": .bool(true)]).error?.code == -32602)
+        let token = objectValue(call("lock_input").result ?? .null)["token"] ?? .null
+        let stop: [String: ControlJSONValue] = ["token": token, "stopInput": .bool(true)]
+        let press: [String: ControlJSONValue] = ["token": token, "keys": .array([.string("one")])]
+        let hold: [String: ControlJSONValue] = ["token": token, "key": .string("alpha"), "down": .bool(true)]
+        #expect(call("cancel", ["token": token, "stopInput": .string("yes")]).error?.code == -32602)
+        let foreign = call("cancel", ["token": .string("wrong"), "stopInput": .bool(true)])
+        #expect(objectValue(foreign.result ?? .null)["ok"] == .bool(false))
+        #expect(call("cancel", ["token": token]).error == nil)
+        #expect(call("press_keys", press).error == nil)
+        #expect(call("hold_key", hold).error == nil)
+        let cancellations = host.cancelCount
+        #expect(call("cancel", stop).result == .object(["ok": .bool(true), "inputStopped": .bool(true)]))
+        #expect(host.cancelCount == cancellations + 1)
+        let status = objectValue(call("get_status").result ?? .null)
+        #expect(status["inputLocked"] == .bool(true))
+        #expect(status["heldKeys"] == .array([]))
+        #expect(call("lock_input").error?.code == -32602)
+        let read = call("read_stack_snapshot", ["token": token])
+        #expect(objectValue(read.result ?? .null)["ownerVerified"] == .bool(true))
+        // 乱序到达的普通取消不能恢复写权限；再次请求终止仍给出同一份确认。
+        #expect(call("cancel", ["token": token, "stopInput": .bool(false)]).error == nil)
+        #expect(call("press_keys", press).error?.code == -32602)
+        #expect(call("hold_key", hold).error?.code == -32602)
+        #expect(call("cancel", stop).result == .object(["ok": .bool(true), "inputStopped": .bool(true)]))
+        #expect(host.tappedKeys.map(\.0) == [.one])
+        #expect(host.heldKeys.map(\.0) == [.alpha])
+        #expect(call("unlock_input", ["token": token]).error == nil)
+        let next = objectValue(call("lock_input").result ?? .null)["token"] ?? .null
+        #expect(objectValue(call("cancel", stop).result ?? .null)["ok"] == .bool(false))
+        #expect(call("press_keys", ["token": next, "keys": .array([.string("two")])]).error == nil)
+        #expect(host.tappedKeys.map(\.0) == [.one, .two])
+    }
+
     @Test func expirationCancelsHeldKeysAndReturnsOnlyAcceptedPrefix() {
         final class Clock: @unchecked Sendable {
             var date = Date(timeIntervalSince1970: 100)
