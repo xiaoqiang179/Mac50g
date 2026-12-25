@@ -1,13 +1,15 @@
-// 通过网页接口重放两轮反馈。模型为脚本，计算、按键和打印由隔离 ROM 实际完成。
+// 通过网页接口重放单轮请求与跨轮补充。模型为脚本，计算、按键和打印由隔离 ROM 实际完成。
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { decodeStackNibbles } from '../packages/shared/dist/src/index.js'
 import { startWebServer } from '../packages/mac50g-agent/dist/src/web.js'
 import { entryKeys } from '../packages/mac50g-agent/dist/src/rpn-entry.js'
-import { answer, askOutput, original, proposeOutput, question, selectOutput, tool } from '../packages/mac50g-agent/dist/test/output-question-fixture.js'
+import { answer, askOutput, original, proposeOutput, question, selectOutput,
+  singleIntent, singleInterpretation, singlePlan, tool } from '../packages/mac50g-agent/dist/test/output-question-fixture.js'
 import { encodeCommand } from '../packages/mac50g-agent/dist/src/sequence/command.js'
 import { encodeObject } from '../packages/mac50g-agent/dist/src/sequence/object.js'
 import { withHost } from './host.mjs'
@@ -39,8 +41,20 @@ function determinant(matrix) {
 const actions = ['RANM', 'DUP', 'DET', 'SWAP', 'PR1', 'SWAP', 'PR1']
 const submission = [{ push: '{10 10}' }, ...actions.map(cmd => ({ cmd }))]
 
-for (const reviewed of [false, true]) test((reviewed ? '审阅入口' : '旧入口') +
-  '网页同会话补全打印对象，原矩阵与行列式各一份，保留旧栈', async t => {
+async function turnOff(client) {
+  await client.callTool('press_keys', { keys: ['rightShift', 'on'], intervalMs: 300, holdMs: 60 })
+  for (let i = 0; i < 40; i++) {
+    await delay(100)
+    const state = await client.callTool('get_status', {})
+    if (state.shutdown && state.cpuIdle && !state.keyboardPending && !state.heldKeys.length) {
+      assert.equal(state.stackDepth, 1)
+      return
+    }
+  }
+  assert.fail('隔离计算器未进入关机状态')
+}
+
+async function printMatrix(t, { reviewed = false, single = false }) {
   const directory = await mkdtemp(join(tmpdir(), 'm50-output-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const old = process.env.MAC50G_AGENT_LOG_DIR
@@ -49,23 +63,27 @@ for (const reviewed of [false, true]) test((reviewed ? '审阅入口' : '旧入�
     if (old === undefined) delete process.env.MAC50G_AGENT_LOG_DIR
     else process.env.MAC50G_AGENT_LOG_DIR = old
   })
-  await withHost(['seven', 'three', 'enter'], async (client, edges) => {
+  await withHost(['seven', 'three', 'enter'], async (client, trace) => {
     const stack = level => client.callTool('read_stack', { level })
     const bottom = await stack(1)
     assert.equal(bottom.text, '73')
     assert.ok(bottom.nibblesBase64)
     assert.equal((await client.callTool('read_printer', {})).bytes, 0)
+    // 单轮原例提交时处于关机状态。划开建场与本题的边沿，只有助手发出的 ON 计入唤醒。
+    if (single) await turnOff(client)
+    const start = trace().length
+    const edges = () => trace().slice(start)
     const calls = []
     let connections = 0
     let launch = reviewed
     let approvals = 0
-    const replies = reviewed ? [
+    const replies = single ? [singleInterpretation(), singlePlan()] : reviewed ? [
       tool('ask_user', { question }), tool('resolve_turn', { action: 'continue' }),
       tool('execute_sequence', { steps: submission }),
     ] : [askOutput(), selectOutput(), proposeOutput()]
     const server = await startWebServer({
       port: 0, webDist: directory, settleMs: 0, maxIterations: 5,
-      sequenceRollout: () => launch,
+      ...(!single && { sequenceRollout: () => launch }),
       createProvider: () => ({ name: 'script', async complete({ tools, messages }) {
         if (reviewed && !replies.length) {
           assert.ok(tools.some(t => t.name === 'finish_task'))
@@ -98,7 +116,7 @@ for (const reviewed of [false, true]) test((reviewed ? '审阅入口' : '旧入�
           assert.equal(query.reply, answer)
         }
         if (action === 'execute_plan') {
-          assert.deepEqual(JSON.parse(messages[0].content).request.turns, [original, answer])
+          assert.deepEqual(JSON.parse(messages[0].content).request.turns, single ? [singleIntent] : [original, answer])
         }
         return response
       } }),
@@ -148,7 +166,7 @@ for (const reviewed of [false, true]) test((reviewed ? '审阅入口' : '旧入�
       assert.equal(done.type, 'done', done.message)
       return done.result
     }
-    try {
+    async function clarify() {
       const first = await run(original)
       assert.equal(first.status, 'awaiting_confirmation')
       assert.equal(first.answer, question)
@@ -156,14 +174,18 @@ for (const reviewed of [false, true]) test((reviewed ? '审阅入口' : '旧入�
       assert.deepEqual(edges(), [])
       // 新发布策略只作用于后续会话，不能在追问和补充之间换版本。
       launch = !reviewed
-      const last = await run(answer, [{ role: 'user', content: original }, { role: 'assistant', content: first.answer }])
+      return run(answer, [{ role: 'user', content: original }, { role: 'assistant', content: first.answer }])
+    }
+    try {
+      const last = single ? await run(singleIntent) : await clarify()
       assert.equal(approvals, Number(reviewed))
-      assert.deepEqual(calls, reviewed ? ['ask_user', 'resolve_turn', 'execute_sequence', 'finish_task'] : ['interpret_request', 'resolve_request', 'execute_plan'])
+      assert.deepEqual(calls, reviewed ? ['ask_user', 'resolve_turn', 'execute_sequence', 'finish_task']
+        : single ? ['interpret_request', 'execute_plan'] : ['interpret_request', 'resolve_request', 'execute_plan'])
       assert.equal(connections, 1)
       assert.equal(last.verified, true, last.answer)
       const keys = reviewed
         ? [...encodeObject('{10 10}').keys, ...actions.flatMap(cmd => encodeCommand(cmd).keys)]
-        : [...entryKeys('{10 10}'), ...entryKeys('RANM'), 'enter', ...entryKeys('DET'),
+        : [...(single ? ['on'] : []), ...entryKeys('{10 10}'), ...entryKeys('RANM'), 'enter', ...entryKeys('DET'),
         ...entryKeys('SWAP'), ...entryKeys('PR1'), ...entryKeys('SWAP'), ...entryKeys('PR1')]
       assert.deepEqual(last.keys, keys)
       assert.deepEqual(edges().map(e => (e.down ? '>' : '<') + e.key), keys.flatMap(k => ['>' + k, '<' + k]))
@@ -183,10 +205,18 @@ for (const reviewed of [false, true]) test((reviewed ? '审阅入口' : '旧入�
       const printed = '[' + rows.map(row => '[ ' + row.join(' ') + ' ]').join(' ') + ']'
       assert.equal(lines.join(''), printed)
       assert.equal(paper.bytes, printed.length + expected.length + 2 * (rows.length + 1))
-      assert.equal((await client.callTool('get_status', {})).inputLocked, false)
+      const final = await client.callTool('get_status', {})
+      assert.equal(final.inputLocked, false)
+      assert.equal(final.shutdown, false)
       t.diagnostic('核对 100 个原始元素，行列式 ' + expected + '，纸带 ' + paper.bytes + ' 字节、' + edges().length + ' 个键盘边沿。')
     } finally {
       await server.close()
     }
   })
-})
+}
+
+for (const reviewed of [false, true]) test((reviewed ? '审阅入口' : '旧入口') +
+  '网页同会话补全打印对象，原矩阵与行列式各一份，保留旧栈', t => printMatrix(t, { reviewed }))
+
+test('默认入口网页单轮指定两个打印对象，关机时只唤醒一次，按序打印原矩阵和行列式',
+  t => printMatrix(t, { single: true }))

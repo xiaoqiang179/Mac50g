@@ -28,14 +28,29 @@ const uncertain = { answer: '请明确输入、计算步骤和要打印的对象
 function targetRole(name: string, calculation: Calculation | undefined, matrix: boolean): PrintTarget | undefined {
   const noun = name.replace(/\s+/g, '').replace(/^(?:这个|这张|此|该|其|the|this)/i, '');
   if (/^(?:计算)?(?:结果|得数|答案|result|answer)$/i.test(noun)) return calculation ? 'result' : 'input';
-  if (calculation === 'RANK' && /^(?:秩|rank)$/i.test(noun) ||
-      calculation === 'DET' && /^(?:行列式|det|determinant)$/i.test(noun) ||
-      calculation === 'TRN' && /^(?:转置结果|转置矩阵)$/i.test(noun)) return 'result';
-  if (/^(?:原始?|original)(?:对象|值|object)$/i.test(noun)) return 'input';
-  if (matrix && /^(?:原始?|original)(?:矩阵|方阵|数组|matrix|array)$/i.test(noun)) return 'input';
-  if (!matrix && /^(?:原数|原数值|originalnumber)$/i.test(noun)) return 'input';
-  if (matrix && calculation !== 'TRN' && /^(?:随机)?(?:整数)?(?:矩阵|方阵|数组|matrix|array)$/i.test(noun)) return 'input';
+  // 修饰语仅对所属角色生效。具名的结果仍须对应实际命令，原对象不能因此变成结果。
+  const operation = noun.replace(/的结果$/, '');
+  if (calculation === 'RANK' && /^(?:秩|rank)$/i.test(operation) ||
+      calculation === 'DET' && /^(?:行列式|det|determinant)$/i.test(operation) ||
+      calculation === 'TRN' && /^(?:转置的?结果|转置矩阵)$/i.test(noun)) return 'result';
+  const input = noun.replace(/本身$/, '');
+  if (/^(?:原始?|original)(?:对象|值|object)$/i.test(input)) return 'input';
+  if (matrix && /^(?:原始?|original)(?:矩阵|方阵|数组|matrix|array)$/i.test(input)) return 'input';
+  if (!matrix && /^(?:原数|原数值|originalnumber)$/i.test(input)) return 'input';
+  if (matrix && calculation !== 'TRN' && /^(?:随机)?(?:整数)?(?:矩阵|方阵|数组|matrix|array)$/i.test(input)) return 'input';
   if (!calculation && /^(?:对象|它|it|object)$/i.test(noun)) return 'input';
+}
+
+// 仅接受单独声明纸带去向的前缀。含宾语、份数或其他动作的分句必须保留，不能跳到最后一次打印。
+function outputClause(effect: string) {
+  const comma = effect.search(/[，,]/);
+  if (comma < 0) return effect;
+  const prefix = effect.slice(0, comma).trim();
+  const verb = withoutPaperDestination(prefix).trim();
+  if (verb === prefix || !/^(?:打印|print)$/i.test(verb)) return effect;
+  const detail = effect.slice(comma + 1).trimStart();
+  // 仅合并直接列宾语的说明，不把“再打印”等追加动作算作同一份。
+  return /^(?:请|需要)?\s*(?:打印|print\b)/i.test(detail) ? detail : effect;
 }
 
 // 整个宾语列表必须能逐个匹配到本次计划的对象。别名落在同一角色时不能据此多印一份。
@@ -104,7 +119,8 @@ export function outputAuthority(original: string, calculation?: Calculation, cla
   if (!pair) return;
   if (clarification !== undefined && (!openPrintTarget(original) ||
       negative.test(clarification) || readOnly.test(clarification))) return;
-  const print = printTargets(clarification ?? pair.effect, calculation, true, clarification !== undefined);
+  const effect = outputClause(clarification ?? pair.effect).replace(/^需要\s*(?=打印)/, '');
+  const print = printTargets(effect, calculation, true, clarification !== undefined);
   if (print) return { task: pair.task, print, preserve: /(?:保留|留着)(?:原)?(?:矩阵|数组|对象)/.test(pair.task) };
 }
 

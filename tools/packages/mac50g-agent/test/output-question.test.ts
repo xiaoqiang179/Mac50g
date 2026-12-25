@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runAssistant } from '../src/assistant.js';
 import { createCheckpoint } from '../src/checkpoint.js';
+import { outputAuthority } from '../src/object-plan.js';
 import type { LLMResponse } from '../src/providers/provider.js';
-import { answer, askOutput, original, proposeOutput, question, selectOutput, tool } from './output-question-fixture.js';
+import { answer, askOutput, original, proposeOutput, question, selectOutput,
+  singleIntent, singleInterpretation, singlePlan, tool } from './output-question-fixture.js';
 
 function session() {
   const checkpoint = createCheckpoint();
@@ -159,4 +161,41 @@ test('待办中即使模型误判为新题，仍须用户给出历史对象编�
     assert.deepEqual(result.keys, []);
   }
   assert.ok((await send('打印 #7', other)).deviceBlocked);
+});
+
+test('默认入口一轮给齐操作、打印去向和两个目标，两次模型提案应能到达设备边界', async () => {
+  const { requests, send } = session();
+  const result = await send(singleIntent, singleInterpretation(), singlePlan());
+  assert.deepEqual(requests, ['interpret_request', 'execute_plan']);
+  assert.equal(result.deviceBlocked, true, result.answer);
+  assert.deepEqual(result.keys, []);
+});
+
+test('地点说明不额外授权一份，输出名称须和选中的计算相符，顺序由用户给出', () => {
+  for (const [calculation, effect, expected] of [
+    ['RANK', '打印到纸带上，请打印秩的结果和原对象本身', ['result', 'input']],
+    ['DET', '打印矩阵本身及行列式的结果', ['input', 'result']],
+    ['TRN', '打印到打印机，需要打印转置的结果与原矩阵本身', ['result', 'input']],
+    ['DET', '将行列式的结果打印到打印机', ['result']],
+  ] as const) {
+    assert.deepEqual(outputAuthority('执行计算，' + effect, calculation)?.print, expected);
+  }
+  for (const effect of [
+    '打印到打印机，打印秩的结果', '打印到打印机，打印原矩阵两份', '打印到打印机，再打印行列式',
+    '打印原矩阵到打印机，需要打印行列式', '打印两次到打印机，打印行列式',
+    '打印到打印机，不要打印原矩阵', '打印到打印机，打印矩阵本身和原矩阵', '打印到打印机，打印行列式和结果',
+    '打印到屏幕，打印行列式', '打印到打印机，打印行列式的结果，清空栈', '打印原矩阵的结果',
+    '打印到打印机，打印到打印机，打印原矩阵', '打印到打印机，打印行列式的结果和整个栈',
+  ]) assert.equal(outputAuthority('执行计算，' + effect, 'DET'), undefined, effect);
+  assert.equal(outputAuthority('执行计算，打印矩阵本身', 'TRN'), undefined);
+});
+
+test('单轮已明示两个输出时，提案不可省略、交换或重复任一项', async () => {
+  for (const targets of [['input'], ['result'], ['result', 'input'], ['input', 'input']]) {
+    const { send } = session();
+    const result = await send(singleIntent, singleInterpretation(), singlePlan(targets));
+    assert.equal(result.deviceBlocked, undefined);
+    assert.equal(result.verified, false);
+    assert.deepEqual(result.keys, []);
+  }
 });

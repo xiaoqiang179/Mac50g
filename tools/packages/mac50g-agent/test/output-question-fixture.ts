@@ -34,3 +34,33 @@ export function proposeOutput(targets = ['input', 'result']) {
     { action: 'PR1', targets },
   ] });
 }
+
+// 单轮回归只保留原话和模型给出的结构化提案，不依赖手册、对话文件或远端服务。
+export const singleIntent = '生成随机 10*10方阵并计算器行列式，最后打印到打印机，需要打印矩阵本身和行列式的结果';
+export function singleInterpretation() {
+  return tool('interpret_request', {
+    route: 'calculator', goals: [
+      { source: '生成随机 10*10方阵', goal: '在计算器上生成一个 10×10 的随机方阵',
+        terms: ['RANM', 'random matrix', 'matrix', 'MAKE', 'CREATE'], dependsOn: [] },
+      { source: '并计算器行列式', goal: '计算所生成方阵的行列式', terms: ['DET', 'determinant', 'matrix'], dependsOn: [1] },
+      { source: '最后打印到打印机，需要打印矩阵本身和行列式的结果', goal: '将矩阵本身与行列式结果一并打印到打印机',
+        terms: ['print', 'printer', 'matrix', 'determinant', 'PR1'], dependsOn: [1, 2] },
+    ], entities: [
+      { role: '待生成的矩阵', source: '随机 10*10方阵', goal: 1 },
+      { role: '方阵尺寸', source: '10*10', goal: 1 },
+      { role: '行列式运算对象', source: '计算器行列式', goal: 2 },
+      { role: '打印内容', source: '矩阵本身和行列式的结果', goal: 3 },
+      { role: '输出设备', source: '打印机', goal: 3 },
+    ], constraints: ['需要打印矩阵本身和行列式的结果'],
+  });
+}
+
+export function singlePlan(targets = ['input', 'result']) {
+  return tool('execute_plan', {
+    steps: [
+      { action: 'RANM', rows: 10, cols: 10 }, { action: 'DET', source: 'previous' },
+      { action: 'PR1', targets },
+    ],
+    bindings: [{ entity: 2, goal: 1, role: 'rows' }, { entity: 2, goal: 1, role: 'cols' }],
+  });
+}
