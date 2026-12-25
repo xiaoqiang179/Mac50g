@@ -152,3 +152,27 @@ test('审阅模型只收到当前宿主可预检的命令和栈效果，不靠�
     assert.equal(s.f.log.length, 0);
   }
 });
+
+test('未判断补充关系就反问时不把新数字写入待办，第三轮不能借它授权', async () => {
+  const s = await setup();
+  await s.run('先输入一个数', [clarify]);
+  const again = await s.run('另外，2 呢？', [call('ask_user', { question: '这个数用于先前的输入吗？' })]);
+  assert.equal(again.status, 'awaiting_confirmation');
+  assert.equal(s.f.log.length, 0);
+  const third = await s.run('加到自身', [call('resolve_turn', { action: 'continue' }), submit, clarify]);
+  assert.equal(third.status, 'awaiting_confirmation');
+  assert.equal(s.checkpoint.sequenceQuestion()?.original, '先输入一个数\n加到自身');
+  assert.deepEqual(s.reviews, []);
+  assert.deepEqual(s.f.press(), []);
+});
+
+test('两次明确补充后，第三轮提案保留前两轮输入与操作限制', async () => {
+  const s = await setup();
+  const more = call('resolve_turn', { action: 'continue' });
+  await s.run('输入一个数，不要打印', [clarify]);
+  await s.run('用 2', [more, clarify]);
+  assert.equal(s.f.log.length, 0);
+  assert.equal((await s.run('加到自身', [more, submit, finish])).verified, true);
+  assert.deepEqual(s.reviews.map(p => [p.intent, p.prints]), [['输入一个数，不要打印\n用 2\n加到自身', []]]);
+  assert.equal(s.checkpoint.sequenceQuestion(), undefined);
+});

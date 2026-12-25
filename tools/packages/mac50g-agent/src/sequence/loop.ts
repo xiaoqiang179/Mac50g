@@ -129,9 +129,11 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       if (call.name === 'ask_user') {
         const parsed = question.safeParse(args);
         if (!parsed.success || keys.length || params.turn.resume) return invalid();
+        // 尚未判定关系时，反问只能更新问题，不能把这轮的数字变成下一轮允许录入的原文。
         const joined = pending && pending.original + '\n' + intent;
-        const continued = joined && (joinedReply || resolving || params.sequenceTrial.continuation || params.sequenceTrial.task?.permit.intent === joined);
-        checkpoint?.setSequenceQuestion({ original: continued ? joined : intent, question: parsed.data.question });
+        const continued = joined && (joinedReply || params.sequenceTrial.continuation || params.sequenceTrial.task?.permit.intent === joined);
+        const original = resolving && pending ? pending.original : continued ? joined : intent;
+        checkpoint?.setSequenceQuestion({ original, question: parsed.data.question });
         return finish('awaiting_confirmation', parsed.data.question);
       }
       if (call.name === 'finish_task') {
