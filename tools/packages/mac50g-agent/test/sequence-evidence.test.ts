@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createHash } from 'node:crypto';
+import { encodeCommand } from '../src/sequence/command.js';
 import { sequenceDelivery } from '../src/sequence/delivery.js';
 import { MAX_RESULT_BYTES, startEvidence } from '../src/sequence/evidence.js';
 import type { SequenceAuthority } from '../src/sequence/permissions.js';
@@ -27,6 +29,26 @@ async function setup(steps: unknown[] = ops, extra?: Partial<SequenceAuthority>)
 }
 
 function stack(...values: number[]) { return observe(sample(values.map(integer))); }
+
+test('屏幕授权只覆盖原始画面，已知改变目标的 ALPHA 路径在首键前停止', async () => {
+  const initial = await stack(7);
+  const identity = createHash('sha256').update(initial.frame!.pixels).digest('hex');
+  for (const op of [{ cmd: 'PRLCD' }, { keys: encodeCommand('PRLCD').keys }]) {
+    const plan = preflightSequence({ steps: [op] }, {
+      intent: '打印屏幕', inputs: [], prints: [{ kind: 'screen', identity }],
+      maxDepth: 10, maxElements: 100, maxKeys: 256,
+    }, {
+      model: 'HP50g', rom: '2.15', ready: true, header: "RAD XYZ DEC R= 'X'",
+      stack: initial.stack!, identities: initial.identities, screenIdentity: identity,
+    });
+    assert.ok('steps' in plan);
+    const reply = startEvidence(plan, initial);
+    assert.ok('result' in reply && reply.result.status === 'rejected');
+    assert.equal(reply.result.error.code, 'screen_target_changed');
+    assert.equal(reply.result.error.inputSent, false);
+    assert.equal(reply.result.steps.length, 0);
+  }
+});
 
 test('逐步回执及最终附件均来自各自现场，不外泄原始层、历史纸带或授权表', async () => {
   const evidence = await setup();

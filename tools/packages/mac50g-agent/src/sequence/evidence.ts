@@ -49,6 +49,11 @@ export function startEvidence(plan: PreparedSequence, initial: SequenceObservati
       screenIdentity && createHash('sha256').update(initial.frame.pixels).digest('hex') !== screenIdentity) {
     return rejected(total, null, 'invalid_baseline', '起始栈、屏幕或纸带无法核实，或预检后现场已变化');
   }
+  // ROM 2.15 的 ALPHA 路径会把命令行印在纸上。屏幕授权只覆盖起始画面，不能印完才报错。
+  const changedScreen = plan.steps.find(s => s.print?.kind === 'screen' && s.keys.includes('alpha'));
+  if (changedScreen) {
+    return rejected(total, changedScreen.step, 'screen_target_changed', '输入打印命令会改变获准的屏幕，未发送按键');
+  }
   if (!remainingFits(plan, 0, 0, initial)) {
     return rejected(total, null, 'evidence_budget', '已知栈深或完整轨迹超过读回预算');
   }
