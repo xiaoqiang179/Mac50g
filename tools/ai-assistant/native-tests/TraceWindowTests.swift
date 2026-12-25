@@ -148,6 +148,15 @@ struct TraceWindowTests {
         browser.timeline.filter.stringValue = "RANM"
         browser.timeline.controlTextDidChange(.init(name: NSControl.textDidChangeNotification))
         #expect(browser.timeline.outline.numberOfRows == 2)
+        // 在同一条回复上再次点运行链接，不能被之前留在时间线中的筛选条件和对比页遮住首错。
+        controller.present(runID: id)
+        for _ in 0..<100 where browser.timeline.selected?.error["code"].text != "invalid_input" {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(browser.timeline.filter.stringValue.isEmpty)
+        #expect(browser.timeline.selected?.error["code"].text == "invalid_input")
+        #expect(tabs.selectedSegment == 0)
+        #expect(browser.inspector.text.string.contains("RANM({10,10})"))
         L10n.preference = .english
         #expect(window.title == "Agent Debugger")
         #expect(tabs.label(forSegment: 1) == "Context")

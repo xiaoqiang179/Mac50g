@@ -195,6 +195,10 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
         targetID = runID
         if runID != nil {
             conversation = nil
+            // 聊天链接明确指定了一条运行。即使当前就在该记录，也要解除旧筛选并回到首错概览。
+            // 普通刷新保留选择、滚动位置和固定的对比基准。
+            inspector.tabs.selectedSegment = 0
+            clearSelection()
             related.state = .off
             search.stringValue = ""
             history.filter.selectItem(at: 0)

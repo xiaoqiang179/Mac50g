@@ -86,6 +86,9 @@ struct AgentDebuggerRoutingTests {
         #expect(controller.window?.isVisible == true)
         #expect(browser.timeline.run?.start["runId"].text?.lowercased() == id.uuidString.lowercased())
         #expect(browser.follow.state == .off)
+        #expect(browser.timeline.selected?.label == "schema")
+        #expect(browser.inspector.tabs.selectedSegment == 0)
+        #expect(browser.inspector.text.string.contains("invalid_input"))
         try Data("ok".utf8).write(to: URL(fileURLWithPath: directory).appendingPathComponent("routing.checked"))
     }
 }
