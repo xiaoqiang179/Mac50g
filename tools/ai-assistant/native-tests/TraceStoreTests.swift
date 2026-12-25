@@ -3,6 +3,15 @@ import Testing
 @testable import Mac50gAIAssistant
 
 struct TraceStoreTests {
+    @Test func redactionPreservesLargeNumericTextAndFiltersUnlabeledSecrets() {
+        let prefix = String(repeating: "矩阵 1 2 3 -4 ", count: 10_000)
+        let value = prefix + "BeArEr sensitive1 SK-sensitive2"
+        #expect(TraceDecoder.clean(value) == prefix + "[…] […]")
+        #expect(TraceDecoder.clean("password=hidden\nresult 42") == "[…]\nresult 42")
+        #expect(TraceDecoder.clean("Authorization: Basic hidden\n42") == "[…]\n42")
+        #expect(TraceDecoder.clean("https://name:hidden@internal.invalid/record") == "[…]")
+    }
+
     @Test func budgetBlockedRequestsRemainVisibleWithoutIncreasingUsage() throws {
         var reader = TraceReader()
         reader.consume(Data("""

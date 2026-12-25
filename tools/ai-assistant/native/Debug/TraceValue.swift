@@ -52,25 +52,25 @@ struct TraceDecoder {
         "credential", "credentials", "password", "permit", "authority", "approvaltoken", "baseurl", "nibblesbase64"
     ]
 
-    private static let patterns = [
-        #"\b(?:bearer\s+|sk-)[a-zA-Z0-9._~+/=-]+"#,
+    private static let standalone = try! NSRegularExpression(
+        pattern: #"\b(?:bearer\s+|sk-)[a-zA-Z0-9._~+/=-]+"#, options: .caseInsensitive)
+    private static let assignments = [
         #"(?<![a-z0-9])(?:(?:proxy[ _-]?)?authorization|(?:set[ _-]?)?cookie|reasoning[ _-]?(?:content|text)|thinking[ _-]?content)[\\"']*[ \t]*[:=][^\r\n]+"#,
         #"(?<![a-z0-9])(?:api[ _-]?key|access[ _-]?key|password|(?:(?:(?:input[ _-]?)?lock|access|approval|refresh)[ _-]?)?token|signature|secret|credentials?)[\\"']*[ \t]*[:=][ \t]*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;&}\]]+)"#,
         #"https?://[^\s/]+@[^\s]+"#
     ].map { try! NSRegularExpression(pattern: $0, options: .caseInsensitive) }
 
     static func clean(_ value: String) -> String {
-        guard value.utf8.count > 3,
-              value.contains(":") || value.contains("=") || value.localizedCaseInsensitiveContains("sk-")
-              || value.localizedCaseInsensitiveContains("bearer") else { return value }
-        var result = value
-        for pattern in patterns {
-            let range = NSRange(result.startIndex..., in: result)
-            if pattern.firstMatch(in: result, range: range) != nil {
-                result = pattern.stringByReplacingMatches(in: result, range: range, withTemplate: "[…]")
-            }
+        guard value.utf8.count > 3 else { return value }
+        func redact(_ text: String, _ pattern: NSRegularExpression) -> String {
+            let range = NSRange(text.startIndex..., in: text)
+            guard pattern.firstMatch(in: text, range: range) != nil else { return text }
+            return pattern.stringByReplacingMatches(in: text, range: range, withTemplate: "[…]")
         }
-        return result
+        // 长栈和原文只做一次独立凭据匹配，避免两次本地化全文检索。余下规则都要求冒号或等号。
+        let cleaned = redact(value, standalone)
+        guard cleaned.utf8.contains(0x3A) || cleaned.utf8.contains(0x3D) else { return cleaned }
+        return assignments.reduce(cleaned, redact)
     }
 
     private mutating func filteredText(_ value: String, depth: Int) -> String {
