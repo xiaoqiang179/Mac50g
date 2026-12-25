@@ -11,6 +11,7 @@ import { assessConsistency, primaryValue, type Consistency } from './verificatio
 import type { ReadBack } from './verify.js'
 
 export type TaskStatus = 'verified' | 'readback' | 'insufficient' | 'mismatch' | 'pending' | 'failed'
+  | 'partial' | 'unknown' | 'rejected' | 'awaiting_confirmation'
 export interface TaskVerdict extends Consistency {
   answer: string
   status: TaskStatus
