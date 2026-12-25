@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { createProvider, type ProviderName } from "../src/providers/factory.js";
 import type { LLMProvider } from "../src/providers/provider.js";
 import { requestModel, type ModelMetrics } from "../src/run-steps.js";
+import { sequenceTool } from "../src/sequence/input.js";
+import { SequenceReplay } from "../src/sequence/replay.js";
 
 const baseURL = "https://mock.invalid/proxy/";
 const screen = { name: "read_display", description: "截图", inputSchema: { type: "object", properties: {} } };
@@ -161,6 +163,32 @@ test("输出被截断时拒绝返回残缺结果", async () => {
   await assert.rejects(fixture("openai", chat("length", { content: "4" })).provider.complete(prompt), /截断/);
   const partial = claude("max_tokens", [{ type: "text", text: "" }, { type: "text_delta", text: "4" }]);
   await assert.rejects(fixture("claude", partial).provider.complete(prompt), /截断/);
+});
+
+test("序列响应截断时即使收到完整 JSON 也不执行，正常终帧才交给回放", async t => {
+  const input = { steps: [{ cmd: "PR1" }] };
+  const delta = { tool_calls: [{ index: 0, id: "seq", type: "function",
+    function: { name: sequenceTool.name, arguments: JSON.stringify(input) } }] };
+  const { provider, body } = fixture("deepseek", chat("length", { reasoning_content: "..." }),
+    chat("length", delta), chat("tool_calls", delta));
+  const replay = new SequenceReplay([]);
+  const execute = t.mock.method(replay, "execute");
+  async function turn() {
+    const { response } = await requestModel({ provider }, { phase: "agent", iteration: 1 },
+      { ...prompt, tools: [sequenceTool] });
+    if (response.kind === "tool_calls") {
+      for (const call of response.calls) await replay.execute(call.arguments);
+    }
+  }
+  await assert.rejects(turn(), /截断/);
+  await assert.rejects(turn(), /截断/);
+  assert.equal(execute.mock.callCount(), 0);
+  await turn();
+  assert.equal(execute.mock.callCount(), 1);
+  assert.deepEqual(execute.mock.calls[0].arguments[0], input);
+  const tool = (await body(0)).tools[0].function;
+  assert.equal(tool.name, "execute_sequence");
+  assert.deepEqual(tool.parameters, sequenceTool.inputSchema);
 });
 
 test("未报告的用量保持未知，显式报告的零仍保留", async () => {
