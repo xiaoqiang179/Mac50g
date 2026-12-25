@@ -2,9 +2,16 @@ import type { AssistantModelMessage, ModelMessage, UserModelMessage } from 'ai';
 import type { ProviderName } from './factory.js';
 import type { ConversationMessage } from './provider.js';
 
-function assistantMessage(message: Extract<ConversationMessage, { role: 'assistant' }>): AssistantModelMessage {
-  if (message.replay?.assistant) return message.replay.assistant;
-  const reasoning = message.replay?.reasoningContent;
+function userMessage({ content }: Extract<ConversationMessage, { role: 'user' }>): UserModelMessage {
+  if (typeof content === 'string') return { role: 'user', content };
+  return { role: 'user', content: content.map(part => part.type === 'text' ? part
+    : { type: 'image', image: part.data, mediaType: part.mediaType }) };
+}
+
+function assistantMessage(name: ProviderName, message: Extract<ConversationMessage, { role: 'assistant' }>): AssistantModelMessage {
+  // 供应商的推理字段不可互换，历史里的推理也不能当成普通答复发给另一家。
+  if (name === 'claude' && message.replay?.assistant) return message.replay.assistant;
+  const reasoning = name === 'deepseek' && message.replay?.reasoningContent;
   return {
     role: 'assistant',
     content: [
@@ -23,7 +30,7 @@ export function modelMessages(history: ConversationMessage[], name: ProviderName
   const screenshots: UserModelMessage[] = [];
   for (const item of history) {
     if (item.role !== 'tool_result') {
-      messages.push(...screenshots.splice(0), item.role === 'user' ? item : assistantMessage(item));
+      messages.push(...screenshots.splice(0), item.role === 'user' ? userMessage(item) : assistantMessage(name, item));
       continue;
     }
     const { content, name: toolName, toolCallId } = item;

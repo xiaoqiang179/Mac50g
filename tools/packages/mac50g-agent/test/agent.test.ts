@@ -307,7 +307,7 @@ test("文字模型在初始状态和读屏工具中都收到完整布局", async
   await runAgent({ provider, mcp: new ScreenshotMCP(), intent: "读出高亮项",
     options: { settleMs: 0, maxIterations: 4, autoPrepare: true, vision: false } });
   const initial = provider.messagesSeen[0].find((m) => m.role === "user");
-  assert.ok(initial && initial.role === "user");
+  assert.ok(initial && typeof initial.content === "string");
   assert.ok(initial.content.includes(JSON.stringify(layout)));
   const result = provider.messagesSeen[1].find((m) => m.role === "tool_result");
   assert.ok(result && typeof result.content === "string");

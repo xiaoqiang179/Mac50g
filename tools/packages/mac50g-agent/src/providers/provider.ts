@@ -23,14 +23,13 @@ export type LLMResponse = { usage?: ModelUsage } & (
   | { kind: "tool_calls"; calls: ToolCall[]; replay?: AssistantReplay }
   | { kind: "final"; text: string; replay?: AssistantReplay });
 
-// 工具返回内容的组成块：普通文本或一张图片（base64 数据，不含 data: 前缀）。
-// 视觉（多模态）模型调用 read_display 时，截图以 image 块注入消息，让模型直接看屏。
+// 首轮手册原文和配图、工具回执和 LCD 都保留顺序。图片为独立的 base64 数据，不含 data: 前缀。
 export type ContentPart =
   | { type: "text"; text: string }
   | { type: "image"; mediaType: string; data: string };
 
 export type ConversationMessage =
-  | { role: "user"; content: string }
+  | { role: "user"; content: string | ContentPart[] }
   | { role: "assistant"; content: string; toolCalls: ToolCall[]; replay?: AssistantReplay }
   | {
       role: "tool_result";
