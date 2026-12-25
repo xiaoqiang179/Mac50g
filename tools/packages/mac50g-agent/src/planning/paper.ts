@@ -1,5 +1,5 @@
 import type { ObjectRead } from './observe.js';
-import { matrixRows } from './request.js';
+import { matrixRows } from './matrix-literal.js';
 
 export interface Paper {
   available: boolean;
@@ -9,8 +9,14 @@ export interface Paper {
   lineCount?: number;
 }
 
+export function arrayPrintLines(rows: string[][], vector: boolean) {
+  const lines = rows.map(row => '[ ' + row.join(' ') + ' ]');
+  if (vector) return lines.length === 1 ? lines : undefined;
+  return lines.map((line, i) => (i === 0 ? '[' : ' ') + line + (i === lines.length - 1 ? ']' : ''));
+}
+
 // 只使用已解码的栈对象推导 PR1 的逻辑行。数字全程按字符串处理，保留符号、位数及元素边界。
-function printLines(input: ObjectRead): string[] | undefined {
+export function printLines(input: ObjectRead): string[] | undefined {
   const value = input.formula ?? input.text;
   if (!input.available || !value || /[\x00-\x1f\x7f]/.test(value)) return;
   const real = (s: string) => /^-?\d+$/.test(s) ? s + '.' : s;
@@ -24,9 +30,7 @@ function printLines(input: ObjectRead): string[] | undefined {
       } catch {
         return;
       }
-      const lines = rows.map(row => '[ ' + row.join(' ') + ' ]');
-      if (vector) return lines.length === 1 ? lines : undefined;
-      return lines.map((line, i) => (i === 0 ? '[' : ' ') + line + (i === lines.length - 1 ? ']' : ''));
+      return arrayPrintLines(rows, vector);
     }
     case 'integer': return /^-?\d+$/.test(value) ? [value] : undefined;
     case 'real': return [real(value)];
@@ -54,10 +58,13 @@ function paperLines(line: string) {
 }
 
 export function matchesPrintedObject(before: Paper, after: Paper, input: ObjectRead): boolean {
+  const lines = printLines(input);
+  return !!lines && matchesPrintedLines(before, after, lines);
+}
+
+export function matchesPrintedLines(before: Paper, after: Paper, lines: string[]): boolean {
   if (!before.available || !after.available || before.graphicsLineCount !== after.graphicsLineCount ||
       !Number.isSafeInteger(before.bytes) || before.bytes < 0 || !Number.isSafeInteger(after.bytes)) return false;
-  const lines = printLines(input);
-  if (!lines) return false;
   // ROM 2.15 每个逻辑行另发两个换行字节，纸带自动折行不增加传输字节。
   const bytes = lines.reduce((sum, line) => sum + line.length + 2, 0);
   if (after.bytes - before.bytes !== bytes) return false;
