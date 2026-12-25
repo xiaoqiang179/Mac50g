@@ -7,7 +7,9 @@ import test from 'node:test'
 import { decodeStackNibbles } from '../packages/shared/dist/src/index.js'
 import { startWebServer } from '../packages/mac50g-agent/dist/src/web.js'
 import { entryKeys } from '../packages/mac50g-agent/dist/src/rpn-entry.js'
-import { answer, askOutput, original, proposeOutput, question, selectOutput } from '../packages/mac50g-agent/dist/test/output-question-fixture.js'
+import { answer, askOutput, original, proposeOutput, question, selectOutput, tool } from '../packages/mac50g-agent/dist/test/output-question-fixture.js'
+import { encodeCommand } from '../packages/mac50g-agent/dist/src/sequence/command.js'
+import { encodeObject } from '../packages/mac50g-agent/dist/src/sequence/object.js'
 import { withHost } from './host.mjs'
 
 // 对实测矩阵做 Bareiss 整数消元，独立于设备和模型的行列式读数。
@@ -34,7 +36,11 @@ function determinant(matrix) {
   return sign * rows.at(-1).at(-1)
 }
 
-test('网页同会话补全打印对象，原矩阵与行列式各一份，保留旧栈', async t => {
+const actions = ['RANM', 'DUP', 'DET', 'SWAP', 'PR1', 'SWAP', 'PR1']
+const submission = [{ push: '{10 10}' }, ...actions.map(cmd => ({ cmd }))]
+
+for (const reviewed of [false, true]) test((reviewed ? '审阅入口' : '旧入口') +
+  '网页同会话补全打印对象，原矩阵与行列式各一份，保留旧栈', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'm50-output-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const old = process.env.MAC50G_AGENT_LOG_DIR
@@ -51,15 +57,40 @@ test('网页同会话补全打印对象，原矩阵与行列式各一份，保�
     assert.equal((await client.callTool('read_printer', {})).bytes, 0)
     const calls = []
     let connections = 0
-    const replies = [askOutput(), selectOutput(), proposeOutput()]
+    let launch = reviewed
+    let approvals = 0
+    const replies = reviewed ? [
+      tool('ask_user', { question }), tool('resolve_turn', { action: 'continue' }),
+      tool('execute_sequence', { steps: submission }),
+    ] : [askOutput(), selectOutput(), proposeOutput()]
     const server = await startWebServer({
       port: 0, webDist: directory, settleMs: 0, maxIterations: 5,
+      sequenceRollout: () => launch,
       createProvider: () => ({ name: 'script', async complete({ tools, messages }) {
+        if (reviewed && !replies.length) {
+          assert.ok(tools.some(t => t.name === 'finish_task'))
+          assert.ok(!tools.some(t => t.name === 'execute_sequence'))
+          calls.push('finish_task')
+          const [receipt, lcd] = messages.at(-1).content
+          assert.equal(lcd.type, 'image')
+          const result = JSON.parse(receipt.text)
+          assert.equal(result.status, 'completed')
+          assert.equal(result.steps.length, 8)
+          assert.ok(result.steps.every(step => step.stack.levels.length === step.stack.depth))
+          return tool('finish_task', { values: result.stack.levels.slice(0, -1).map(l => l.value), prints: 2 })
+        }
         const response = replies.shift()
         assert.ok(response)
         const action = response.calls[0].name
         calls.push(action)
-        assert.deepEqual(tools.map(t => t.name), [action])
+        if (reviewed) {
+          assert.ok(tools.some(t => t.name === action))
+          if (action === 'resolve_turn') {
+            const query = JSON.parse(messages[0].content)
+            assert.deepEqual(query.pending, { original, question })
+            assert.ok(query.current.endsWith(answer))
+          }
+        } else assert.deepEqual(tools.map(t => t.name), [action])
         if (action === 'resolve_request') {
           const query = JSON.parse(messages[0].content)
           assert.equal(query.pending.facts.original, original)
@@ -87,7 +118,33 @@ test('网页同会话补全打印对象，原矩阵与行列式各一份，保�
           conversationId: 'print-goals', intent, history }),
       })
       assert.equal(response.status, 200)
-      const done = JSON.parse((await response.text()).trim().split('\n\n').at(-1).slice(6))
+      let buffer = '', done
+      // 审批和工具事件共用 SSE。同一网络块可能跨越两个事件，按空行分帧。
+      for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+        const frames = (buffer + chunk).split('\n\n')
+        buffer = frames.pop()
+        for (const frame of frames) {
+          const event = JSON.parse(frame.slice(6))
+          if (event.type === 'done' || event.type === 'error') done = event
+          if (event.type !== 'confirmation') continue
+          assert.equal(reviewed, true)
+          assert.equal(event.kind, 'sequence')
+          assert.equal(event.intent, original + '\n' + answer)
+          assert.deepEqual(event.operations, ['PUSH {10 10}', ...actions])
+          assert.deepEqual(event.prints, ['RANM({10 10})#1', 'DET(RANM({10 10})#1)'])
+          assert.deepEqual(event.goals, event.prints.toReversed())
+          assert.equal((await client.callTool('get_status', {})).inputLocked, false)
+          assert.deepEqual(edges(), [])
+          const confirm = async extra => (await fetch(server.url + '/api/confirm', {
+            method: 'POST', body: JSON.stringify({ id: event.id, approved: true, ...extra }),
+          })).status
+          assert.equal(await confirm({ steps: [] }), 409)
+          assert.equal(await confirm({ id: 'stale' }), 409)
+          assert.equal(await confirm({}), 200)
+          assert.equal(await confirm({}), 409)
+          approvals++
+        }
+      }
       assert.equal(done.type, 'done', done.message)
       return done.result
     }
@@ -97,11 +154,16 @@ test('网页同会话补全打印对象，原矩阵与行列式各一份，保�
       assert.equal(first.answer, question)
       assert.equal(connections, 0)
       assert.deepEqual(edges(), [])
+      // 新发布策略只作用于后续会话，不能在追问和补充之间换版本。
+      launch = !reviewed
       const last = await run(answer, [{ role: 'user', content: original }, { role: 'assistant', content: first.answer }])
-      assert.deepEqual(calls, ['interpret_request', 'resolve_request', 'execute_plan'])
+      assert.equal(approvals, Number(reviewed))
+      assert.deepEqual(calls, reviewed ? ['ask_user', 'resolve_turn', 'execute_sequence', 'finish_task'] : ['interpret_request', 'resolve_request', 'execute_plan'])
       assert.equal(connections, 1)
       assert.equal(last.verified, true, last.answer)
-      const keys = [...entryKeys('{10 10}'), ...entryKeys('RANM'), 'enter', ...entryKeys('DET'),
+      const keys = reviewed
+        ? [...encodeObject('{10 10}').keys, ...actions.flatMap(cmd => encodeCommand(cmd).keys)]
+        : [...entryKeys('{10 10}'), ...entryKeys('RANM'), 'enter', ...entryKeys('DET'),
         ...entryKeys('SWAP'), ...entryKeys('PR1'), ...entryKeys('SWAP'), ...entryKeys('PR1')]
       assert.deepEqual(last.keys, keys)
       assert.deepEqual(edges().map(e => (e.down ? '>' : '<') + e.key), keys.flatMap(k => ['>' + k, '<' + k]))

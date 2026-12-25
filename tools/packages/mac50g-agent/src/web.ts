@@ -38,6 +38,8 @@ export interface WebServerOptions {
   createProvider?: typeof createProvider;
   createMCPClient?: () => MCPToolHandle & { connect?: (signal?: AbortSignal) => Promise<void> };
   sequenceTrial?: (intent: string) => SequenceTrial;
+  /** 仅在新会话首次请求时读取发布决策。未完成独立验收时保持旧入口。 */
+  sequenceRollout?: () => boolean;
 }
 
 class RunGate {
@@ -132,6 +134,8 @@ function serveStatic(res: ServerResponse, webDist: string, pathname: string): vo
 export async function startWebServer(options: WebServerOptions): Promise<WebServerHandle> {
   // 试验入口仅由进程内的测试装配，禁止把缺失的替身回退到真实服务或个人计算器。
   const { sequenceTrial, createMCPClient, createProvider: injectedProvider } = options;
+  if (options.sequenceRollout !== undefined && (sequenceTrial !== undefined ||
+      typeof options.sequenceRollout !== 'function')) throw Error('不能混用发布策略与隔离脚本');
   if (sequenceTrial !== undefined && (typeof sequenceTrial !== 'function' || typeof createMCPClient !== 'function'
     || typeof injectedProvider !== 'function' || injectedProvider === createProvider)) {
     throw Error('序列试验需要同时注入模拟模型和隔离计算器');
@@ -147,7 +151,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
   // 换 conversationId 或重载页面不能让已执行的试验版本再次打印或生成。
   const consumed = sequenceTrial ? new Set<string>() : undefined;
   // 本地网页一次只执行一个任务。切换窗口或重新载入后丢弃此前会话。
-  let conversation: { id: string; checkpoint: ReturnType<typeof createCheckpoint> } | undefined;
+  let conversation: { id: string; reviewed: boolean; checkpoint: ReturnType<typeof createCheckpoint> } | undefined;
   let pending: { id: string; finish: (approved: boolean) => void } | undefined;
   const server = createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/api/health') {
@@ -156,8 +160,9 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
     }
     if (req.method === 'POST' && req.url === '/api/confirm') {
       try {
-        const { id, approved } = JSON.parse(await readBody(req));
-        if (!pending || id !== pending.id || typeof approved !== 'boolean') {
+        const confirmation = JSON.parse(await readBody(req));
+        const { id, approved } = confirmation;
+        if (Object.keys(confirmation).length !== 2 || !pending || id !== pending.id || typeof approved !== 'boolean') {
           return writeJSON(res, 409, { ok: false });
         }
         pending.finish(approved);
@@ -189,7 +194,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         return;
       }
 
-      if (!body || Object.hasOwn(body, 'sequenceTrial')) {
+      if (!body || ['sequenceTrial', 'sequenceReview', 'sequenceRollout'].some(key => Object.hasOwn(body, key))) {
         return writeJSON(res, 400, { code: 'invalidJSON', error: '请求体不能选择序列试验' });
       }
       if (typeof body.intent !== 'string' || !body.intent || !body.apiKey || !body.provider) {
@@ -257,23 +262,34 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
           },
         });
         const id = body.conversationId;
-        if (!id || conversation?.id !== id) conversation = { id: id || randomUUID(), checkpoint: createCheckpoint(consumed) };
+        if (!id || conversation?.id !== id) {
+          // 在途任务由 gate 排他。调整发布策略或回退仅对后续会话生效，失败后不跨版本重试。
+          const reviewed = options.sequenceRollout?.() ?? false;
+          if (typeof reviewed !== 'boolean') throw Error('无效的会话发布策略');
+          conversation = { id: id || randomUUID(), reviewed, checkpoint: createCheckpoint(consumed) };
+        }
+        const confirm = (request: object, signal: AbortSignal) => new Promise<boolean>(resolve => {
+          const id = randomUUID();
+          function finish(approved: boolean) {
+            signal.removeEventListener('abort', cancel);
+            if (pending?.id === id) pending = undefined;
+            resolve(approved);
+          }
+          const cancel = () => finish(false);
+          pending = { id, finish };
+          signal.addEventListener('abort', cancel, { once: true });
+          if (signal.aborted || !writeSSE(res, { type: 'confirmation', id, ...request })) cancel();
+        });
         const result = await runAssistant({
           checkpoint: conversation.checkpoint,
           sequenceTrial: proposal,
+          sequenceReview: conversation.reviewed ? {
+            // 白名单只展示本机投影结果，不向页面交付设备身份、许可或可反序列化的执行句柄。
+            confirm: ({ intent, operations, goals, prints }, signal) =>
+              confirm({ kind: 'sequence', intent, operations, goals, prints }, signal),
+          } : undefined,
           lookupHandbook: options.lookupHandbook,
-          confirmClear: (request, signal) => new Promise(resolve => {
-            const id = randomUUID();
-            function finish(approved: boolean) {
-              signal.removeEventListener('abort', cancel);
-              if (pending?.id === id) pending = undefined;
-              resolve(approved);
-            }
-            const cancel = () => finish(false);
-            pending = { id, finish };
-            signal.addEventListener('abort', cancel, { once: true });
-            if (signal.aborted || !writeSSE(res, { type: 'confirmation', id, ...request })) cancel();
-          }),
+          confirmClear: confirm,
           language: body.language === 'en' ? 'en' : 'zh-Hans',
           provider,
           openCalculator: async (signal) => {
