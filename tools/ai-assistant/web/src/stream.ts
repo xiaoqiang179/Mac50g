@@ -1,5 +1,39 @@
-import type { ProviderName, RunPayload, StreamEvent } from './types.js'
+import type { Confirmation, ProviderName, RunPayload, StreamEvent } from './types.js'
 import type { Language } from './i18n.js'
+
+function textRows(value: unknown, limit: number): value is string[] {
+  return Array.isArray(value) && value.length <= limit && value.every(row => typeof row === 'string' && row.trim())
+}
+
+// 仅接受两种宿主确认。任何未知、混合或不完整的提案都不能落入旧版清栈按钮。
+export function validConfirmation(value: unknown): value is Confirmation {
+  if (!value || typeof value !== 'object') return false
+  const event = value as Record<string, unknown>
+  if (event.type !== 'confirmation' || typeof event.id !== 'string' || !event.id.trim()) return false
+  const only = (...fields: string[]) => Object.keys(event).every(k => k === 'type' || k === 'id' || fields.includes(k))
+  if (event.kind === 'sequence') {
+    const { intent, operations, goals, prints } = event
+    return only('kind', 'intent', 'operations', 'goals', 'prints')
+      && typeof intent === 'string' && !!intent.trim() && intent.length <= 8000
+      && textRows(operations, 24) && operations.length > 0
+      && textRows(goals, 256) && textRows(prints, operations.length) && goals.length + prints.length > 0
+      && [...operations, ...goals, ...prints].join('\n').length <= 8192
+  }
+  const { depth, preview, expiresAt } = event
+  return only('depth', 'preview', 'expiresAt') && typeof depth === 'number' && Number.isSafeInteger(depth)
+    && depth > 0 && depth <= 64 && textRows(preview, 3) && preview.length === Math.min(depth, 3)
+    && typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt) && expiresAt > 0
+}
+
+// 宿主按一次性编号取回已封存的提案，不能把页面里的内容当成新的执行参数。
+export async function sendConfirmation(id: string, approved: boolean): Promise<void> {
+  const response = await fetch('/api/confirm', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id, approved }),
+  })
+  if (!response.ok) throw Object.assign(new Error(), { code: 'invalidConfirmation' })
+}
 
 // 从后端拉取指定 provider 的可用模型 id 列表。
 export async function fetchModels(params: {
@@ -54,6 +88,7 @@ export async function streamRun(
   const reader = resp.body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
+  const confirmations = new Set<string>()
 
   while (true) {
     const { done, value } = await reader.read()
@@ -69,12 +104,19 @@ export async function streamRun(
       const json = line.slice(5).trim()
       if (!json)
         continue
-      try {
-        onEvent(JSON.parse(json) as StreamEvent)
+      let event: StreamEvent
+      try { event = JSON.parse(json) as StreamEvent }
+      catch { continue }
+      if (!event || typeof event !== 'object') continue
+      if (event.type === 'confirmation') {
+        if (!validConfirmation(event) || confirmations.has(event.id)) {
+          // 主动断开本轮，让服务器撤销尚未获得确认的提案。
+          await reader.cancel()
+          throw Object.assign(new Error(), { code: 'invalidConfirmation' })
+        }
+        confirmations.add(event.id)
       }
-      catch {
-        // 忽略无法解析的事件
-      }
+      onEvent(event)
     }
   }
 }

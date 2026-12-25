@@ -42,6 +42,15 @@ export const translations = {
   confirmClear: ['Clear all {0} levels? Top first {1}', '确认清空全部 {0} 层吗？从栈顶起为 {1}'],
   approveClear: ['Clear stack', '确认清栈'],
   declineClear: ['Keep stack', '保留原栈'],
+  confirmSequence: ['Approve this sequence once? Steps {0} · Prints {1}', '仅授权执行这一次吗？共 {0} 步，打印 {1} 份'],
+  reviewIntent: ['Your request', '请求原文'],
+  reviewOperations: ['Steps in order', '操作顺序'],
+  reviewGoals: ['New stack levels, top first', '新增栈层，从栈顶起'],
+  reviewPrints: ['Print order, one copy per entry', '打印顺序，每项一份'],
+  nonePlanned: ['None', '无'],
+  approveSequence: ['Run once', '仅执行本次'],
+  declineSequence: ['Decline', '拒绝执行'],
+  invalidConfirmation: ['Invalid approval request. Stopped without approval.', '确认请求无效，已停止，未授权。'],
   title: ['Mac50g AI Assistant', 'Mac50g AI 助手'],
   subtitle: ['Check results against the HP 50g ROM', '由真实 HP 50g ROM 执行，结果可验证'],
   settings: ['Settings', '设置'],
@@ -215,7 +224,7 @@ export interface Feedback {
 
 const feedbackKeys = new Set<string>([
   'connecting', 'reading', 'thinking', 'verifying', 'manual', 'cancelled', 'timeout', 'iterations',
-  'invalidJSON', 'missingFields', 'unknownProvider', 'busy', 'runFailed', 'modelsFailed', 'noStream',
+  'invalidJSON', 'invalidConfirmation', 'missingFields', 'unknownProvider', 'busy', 'runFailed', 'modelsFailed', 'noStream',
   'unsupported_reasoning_model', 'unsupported_vision_model', 'model_truncated', 'model_request_failed',
 ] satisfies TextKey[])
 

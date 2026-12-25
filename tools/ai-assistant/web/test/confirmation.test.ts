@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { h } from 'vue'
+import { renderToString } from 'vue/server-renderer'
+import { createServer } from 'vite'
+import vue from '@vitejs/plugin-vue'
+import { sendConfirmation, streamRun, validConfirmation } from '../src/stream.js'
+import type { Confirmation, RunPayload, StreamEvent } from '../src/types.js'
+
+const clear = {
+  type: 'confirmation', id: 'c-1', depth: 2, preview: ['3', '8'], expiresAt: Date.now() + 30000,
+} satisfies Confirmation
+const review = {
+  type: 'confirmation', id: 's-1', kind: 'sequence', intent: '原题 <button>确认</button>\n补充条件',
+  operations: ['PUSH 7', 'PR1', 'SQ', 'PR1'], goals: ['SQ(7)'], prints: ['7', 'SQ(7)'],
+} satisfies Confirmation
+const payload: RunPayload = { language: 'zh-Hans', intent: review.intent, provider: 'deepseek', apiKey: 'test' }
+
+test('只显示完整的清栈或序列确认，未知字段、混合类型和过长提案不产生可操作按钮', () => {
+  for (const event of [clear, review, { ...review, prints: [] }, { ...review, goals: [] }]) {
+    assert.ok(validConfirmation(event))
+  }
+  for (const event of [
+    null, {}, { ...clear, kind: 'sequence' }, { ...review, kind: 'other' }, { ...review, approved: true },
+    { ...clear, ...review }, { ...clear, depth: 0 }, { ...clear, preview: ['3'] }, { ...review, id: '' },
+    { ...review, intent: ' ' }, { ...review, operations: [] }, { ...review, operations: Array(25).fill('DUP') },
+    { ...review, operations: ['A'.repeat(8192)] }, { ...review, goals: [''] }, { ...review, goals: [], prints: [] },
+    { ...review, prints: [{ target: '1' }] }, { ...review, prints: undefined },
+  ]) assert.equal(validConfirmation(event), false)
+})
+
+function sse(...events: unknown[]) {
+  return new Response(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join(''))
+}
+
+test('确认事件与执行参数分离，同一轮拒绝重放确认，失效编号不重试', async context => {
+  const sent: unknown[] = []
+  const received: StreamEvent[] = []
+  context.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url === '/api/run') return sse(review, review)
+    assert.equal(url, '/api/confirm')
+    assert.equal(init.method, 'POST')
+    sent.push(JSON.parse(String(init.body)))
+    return new Response(null, { status: sent.length === 3 ? 409 : 200 })
+  })
+  await assert.rejects(streamRun(payload, e => received.push(e)), { code: 'invalidConfirmation' })
+  assert.deepEqual(received, [review])
+  assert.deepEqual(sent, [])
+  await sendConfirmation(review.id, false)
+  await sendConfirmation(clear.id, true)
+  await assert.rejects(sendConfirmation(review.id, true), { code: 'invalidConfirmation' })
+  assert.deepEqual(sent, [{ id: review.id, approved: false }, { id: clear.id, approved: true },
+    { id: review.id, approved: true }])
+})
+
+test('确认组件按序展示全部操作、层序和每份打印，原文只按文本展示，保留清栈按钮', async () => {
+  // 通过真实 Vue 模板检查展示和转义，测试不启动 HTTP 服务，也不连接计算器。
+  const server = await createServer({
+    root: fileURLToPath(new URL('../../../', import.meta.url)), configFile: false, plugins: [vue()],
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true },
+  })
+  try {
+    const { default: Panel } = await server.ssrLoadModule('/src/components/ConfirmationPanel.vue')
+    const { language } = await server.ssrLoadModule('/src/i18n.ts')
+    const render = (confirmation: Confirmation) => renderToString(h(Panel, { confirmation }))
+    language.value = 'zh-Hans'
+    const html = await render(review)
+    assert.match(html, /共 4 步，打印 2 份/)
+    assert.match(html, /原题 &lt;button&gt;确认&lt;\/button&gt;\n补充条件/)
+    assert.equal(html.match(/<button/g)?.length, 2)
+    assert.deepEqual([...html.matchAll(/<li[^>]*>([^<]*)<\/li>/g)].map(m => m[1]),
+      [...review.operations, ...review.goals, ...review.prints])
+    assert.match(html, /拒绝执行.*仅执行本次/s)
+    assert.doesNotMatch(html, /清栈/)
+    assert.match(await render(clear), /从栈顶起为 3 · 8.*保留原栈.*确认清栈/s)
+    language.value = 'en'
+    const text = await render({ ...review, prints: [] })
+    assert.match(text, /Steps 4 · Prints 0.*Your request.*Steps in order.*New stack levels.*Print order.*None.*Decline.*Run once/s)
+    assert.match(await render(clear), /Top first 3 · 8.*Keep stack.*Clear stack/s)
+  }
+  finally { await server.close() }
+})

@@ -8,15 +8,16 @@ import type { PromptInputMessage } from '@/components/ai-elements/prompt-input'
 import { CalculatorIcon, CheckIcon, ImageIcon, RefreshCwIcon, SettingsIcon, XIcon } from '@lucide/vue'
 import { useEventListener, usePreferredDark } from '@vueuse/core'
 import { computed, reactive, ref, toRefs, watch } from 'vue'
+import ConfirmationPanel from './components/ConfirmationPanel.vue'
 import ThinkingPanel from './components/ThinkingPanel.vue'
 import ToolCallCard from './components/ToolCallCard.vue'
 import MarkdownContent from './components/MarkdownContent.vue'
 import { calculationSuggestions, feedbackText, language, requestFailure, t, type Feedback } from './i18n'
-import { fetchModels, streamRun } from './stream'
+import { fetchModels, sendConfirmation, streamRun } from './stream'
 import { applyActivityEvent, completeMessage, evidenceLabel, finishActivity, finishRun, modelHistory } from './activity'
 import { createCredentialStore, useProviderCredential } from './credential-store'
 import { nativeSettingsBridge, PROVIDERS, restoreSettings } from './settings-store'
-import type { ChatMessage, RunPayload, StreamEvent } from './types'
+import type { ChatMessage, Confirmation, RunPayload, StreamEvent } from './types'
 
 const suggestions = computed(calculationSuggestions)
 
@@ -31,22 +32,20 @@ const modelsError = computed(() => feedbackText(modelFailure.value))
 const messages = ref<ChatMessage[]>([])
 const conversationId = uid()
 const running = ref(false)
-const confirmation = ref<Extract<StreamEvent, { type: 'confirmation' }>>()
+const confirmation = ref<Confirmation>()
 
-async function confirmClear(approved: boolean) {
-  if (!confirmation.value) return
-  const { id } = confirmation.value
+async function confirmAction(id: string, approved: boolean) {
+  if (confirmation.value?.id !== id) return
+  const current = controller
+  // 同一张卡只能答复一次。先撤去按钮，避免网络等待期间双击。
   confirmation.value = undefined
   try {
-    const response = await fetch('/api/confirm', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id, approved }),
-    })
-    if (!response.ok) throw new Error(t('cancelled'))
+    await sendConfirmation(id, approved)
   }
   catch (error) {
+    if (current !== controller) return
     runFailure.value = requestFailure(error, 'runFailed')
+    current?.abort()
   }
 }
 const activeAssistantId = ref<string | null>(null)
@@ -291,6 +290,7 @@ async function onSubmit(message: PromptInputMessage): Promise<boolean> {
 
 async function cancel(): Promise<void> {
   const current = controller
+  confirmation.value = undefined
   try {
     await fetch('/api/cancel', { method: 'POST' })
   }
@@ -457,13 +457,7 @@ void initializeSettings()
         <summary>{{ modelsError }}</summary>
         {{ modelFailure.message }}
       </details>
-      <div v-if="confirmation" role="alert" class="mb-3 space-y-2 text-sm">
-        <p class="break-words">{{ t('confirmClear', confirmation.depth, confirmation.preview.join(' · ')) }}</p>
-        <div class="flex gap-2">
-          <button class="rounded-md border px-3 py-2" @click="confirmClear(false)">{{ t('declineClear') }}</button>
-          <button class="rounded-md bg-destructive px-3 py-2 text-destructive-foreground" @click="confirmClear(true)">{{ t('approveClear') }}</button>
-        </div>
-      </div>
+      <ConfirmationPanel v-if="confirmation" :key="confirmation.id" :confirmation="confirmation" @decide="confirmAction" />
       <PromptInput @submit="onSubmit">
         <PromptInputBody>
           <PromptInputTextarea class="max-h-[min(12rem,24dvh)]" :aria-label="t('prompt')" />
