@@ -1,0 +1,129 @@
+import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { decodeStackObject } from '@mac50g/shared';
+import { z } from 'zod';
+import { abortable, sleep, throwIfAborted } from '../abort.js';
+import type { Status } from '../key-readback.js';
+import type { MCPToolHandle } from '../mcp-client.js';
+import { readSequenceDisplay, type SequenceDisplay } from './display.js';
+import { readPaper, type PaperSnapshot } from './paper.js';
+import type { SequenceStack } from './result.js';
+
+export const MAX_STACK_DEPTH = 256;
+const maxNibbles = 262_144;
+const rawLevels = z.array(z.object({
+  level: z.int().positive(), nibbleCount: z.int().min(5).max(maxNibbles),
+  nibblesBase64: z.string().max(Math.ceil(maxNibbles / 3) * 4),
+})).max(MAX_STACK_DEPTH);
+const capture = z.object({
+  available: z.boolean(), reason: z.string().optional(), depth: z.int().nullable(),
+  levels: z.unknown(), display: z.unknown(), printer: z.unknown(),
+});
+
+interface Sample {
+  frame: SequenceDisplay | null;
+  paper: PaperSnapshot | null;
+  objects: string[] | null;
+  issue?: string;
+}
+
+export interface SequenceObservation {
+  frame: SequenceDisplay | null;
+  paper: PaperSnapshot | null;
+  stack: SequenceStack | null;
+  identities: string[];
+  issue?: string;
+}
+
+function failure(issue: string): SequenceObservation {
+  return { stack: null, identities: [], frame: null, paper: null, issue };
+}
+
+function validateLayers(value: unknown, depth: number): string[] | null {
+  if (!Array.isArray(value) || value.length !== depth || depth > MAX_STACK_DEPTH) return null;
+  const levels = rawLevels.safeParse(value);
+  if (!levels.success) return null;
+  const objects: string[] = [];
+  let remaining = maxNibbles;
+  for (const { level, nibbleCount, nibblesBase64 } of levels.data) {
+    if (level !== objects.length + 1 || nibbleCount > remaining ||
+        nibblesBase64.length !== Math.ceil(nibbleCount / 3) * 4) return null;
+    const raw = Buffer.from(nibblesBase64, 'base64');
+    if (raw.length !== nibbleCount || raw.toString('base64') !== nibblesBase64 || raw.some(b => b > 15)) return null;
+    objects.push(nibblesBase64);
+    remaining -= nibbleCount;
+  }
+  return objects;
+}
+
+function sample(data: z.infer<typeof capture>, depth: number): Sample {
+  const frame = readSequenceDisplay(data.display);
+  const paper = readPaper(data.printer);
+  const objects = data.available && data.depth === depth ? validateLayers(data.levels, depth) : null;
+  // 未读到的层不能降级成 unknown。弹窗期间即使宿主读到了对象，也不能当作用户栈。
+  const issue = !frame?.display ? 'missing_display' : !frame.main ? 'not_main_stack'
+    : !objects ? (data.reason === 'depth_limit' || data.reason === 'nibble_limit' ? data.reason : 'incomplete_stack')
+    : !paper ? 'unavailable_paper' : undefined;
+  return { frame, paper, objects, issue };
+}
+
+function decode({ frame, paper, objects, issue }: Sample): SequenceObservation {
+  if (!objects || !frame?.main) return { frame, paper, stack: null, identities: [], issue };
+  // 先逐字节比较两次快照，再解码。对象标识只用于本机跨步核验，不向模型传原始字节。
+  const identities = objects.map(value => createHash('sha256').update(value, 'base64').digest('hex'));
+  const levels = objects.map((value, i) => ({
+    level: i + 1, ...(decodeStackObject(value) ?? { type: 'unknown' as const, value: null }),
+  }));
+  return { frame, paper, identities, stack: { depth: levels.length, levels }, issue };
+}
+
+function state(s: Status | null) {
+  if (!s || s.romLoaded !== true || s.shutdown !== false) return 'device_unavailable';
+  if (s.inputLocked !== true) return 'lock_lost';
+  if (s.cpuIdle !== true || s.keyboardPending !== false || !Array.isArray(s.heldKeys) || s.heldKeys.length) return 'busy';
+  if (s.stackDepthValid !== true || !Number.isSafeInteger(s.stackDepth) || s.stackDepth! < 0) return 'invalid_depth';
+}
+
+interface ReadOptions { timeoutMs?: number; intervalMs?: number; signal?: AbortSignal }
+
+export async function readSequenceSnapshot(
+  mcp: Pick<MCPToolHandle, 'callTool'>, { timeoutMs = 5000, intervalMs = 100, signal }: ReadOptions = {},
+): Promise<SequenceObservation> {
+  throwIfAborted(signal);
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const stop = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const read = (name: string) => {
+    throwIfAborted(stop);
+    return abortable(mcp.callTool(name, {}, stop), stop);
+  };
+  let previous: Sample | undefined;
+  let issue = 'unstable_snapshot';
+  try {
+    for (;;) {
+      const before = await read('get_status') as Status;
+      const problem = state(before);
+      if (problem && problem !== 'busy') return failure(problem);
+      if (!problem) {
+        const raw = capture.safeParse(await read('read_stack_snapshot'));
+        const after = await read('get_status') as Status;
+        const end = state(after);
+        if (end && end !== 'busy') return failure(end);
+        if (!raw.success) return failure('invalid_snapshot');
+        if (!end && before.stackDepth === after.stackDepth && raw.data.reason !== 'busy') {
+          const next = sample(raw.data, after.stackDepth!);
+          if (previous && isDeepStrictEqual(previous, next)) return decode(next);
+          previous = next;
+          issue = 'unstable_snapshot';
+        } else previous = undefined;
+      } else {
+        previous = undefined;
+        issue = problem;
+      }
+      await sleep(intervalMs, stop);
+    }
+  } catch {
+    // 调用方取消原样传播。断线或超时不使用单次读到的旧现场，更不能回退到逐层拼接。
+    throwIfAborted(signal);
+    return failure(timeout.aborted ? issue : 'read_failed');
+  }
+}
