@@ -3,6 +3,30 @@ import Testing
 @testable import Mac50gAIAssistant
 
 struct TraceStoreTests {
+    @Test func sensitiveJSONInsideLegacyStringsAndTextAttachmentsIsFiltered() throws {
+        var decoder = TraceDecoder()
+        let embedded = #"[{"headers":{"x":"hidden"},"replay":{"value":"hidden"},"reasoning_content":"hidden","keep":"ok","args":"{\"approvalToken\":\"hidden\",\"step\":3}"}]"#
+        let data = try JSONSerialization.data(withJSONObject: [
+            "type": "model_request", "messages": [["content": embedded]], "traceTexts": ["t": embedded],
+            "text": ["$text": "t"], "arguments": #"   { "value": 3.00e5 }"#,
+            "proxy-authorization": "Basic hidden", "error": """
+            Authorization: Basic hidden
+            Cookie: foo=1; key=hidden
+            API key: "hidden with spaces"
+            Reasoning_content: something hidden
+            keep this
+            """
+        ])
+        let decoded = decoder.decode(data)
+        let value = try #require(decoded)
+        #expect(!value.formatted().contains("hidden"))
+        #expect(value["text"].text == value["messages"].items.first?["content"].text)
+        #expect(value["text"].display.contains("step"))
+        #expect(value["text"].display.contains("ok"))
+        #expect(value["arguments"].text == #"   { "value": 3.00e5 }"#)
+        #expect(value["error"].display.hasSuffix("keep this"))
+    }
+
     @Test func legacyRejectionsPreserveBothProposalsAndSeparateTheHostStatus() throws {
         // 旧序列协议在参数解析失败时只广播空对象，原始提案仍在模型事件中。
         let input = """

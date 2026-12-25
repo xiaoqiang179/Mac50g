@@ -13,7 +13,7 @@ enum TraceValue: Sendable, Equatable {
     var exists: Bool { self != .null }
     var type: String { self["type"].text ?? "" }
 
-    private var json: Any {
+    fileprivate var json: Any {
         switch self {
         case .object(let fields): fields.mapValues(\.json)
         case .array(let items): items.map(\.json)
@@ -42,30 +42,47 @@ struct TraceDecoder {
     private(set) var images: [String: Data] = [:]
     private var imageBytes = 0
     private static let privateFields: Set<String> = [
-        "apikey", "accesskey", "authorization", "headers", "cookie", "setcookie", "signature", "replay",
+        "apikey", "accesskey", "authorization", "proxyauthorization", "headers", "cookie", "setcookie", "signature", "replay",
         "reasoning", "reasoningcontent", "reasoningtext", "thoughtsignature", "thinkingcontent", "token",
         "locktoken", "inputlocktoken", "controlsocket", "socketpath", "accesstoken", "refreshtoken", "secret",
         "credential", "credentials", "password", "permit", "authority", "approvaltoken", "baseurl", "nibblesbase64"
     ]
 
+    private static let patterns = [
+        #"\b(?:bearer\s+|sk-)[a-zA-Z0-9._~+/=-]+"#,
+        #"(?<![a-z0-9])(?:(?:proxy[ _-]?)?authorization|(?:set[ _-]?)?cookie|reasoning[ _-]?(?:content|text)|thinking[ _-]?content)[\\"']*[ \t]*[:=][^\r\n]+"#,
+        #"(?<![a-z0-9])(?:api[ _-]?key|access[ _-]?key|password|(?:(?:(?:input[ _-]?)?lock|access|approval|refresh)[ _-]?)?token|signature|secret|credentials?)[\\"']*[ \t]*[:=][ \t]*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;&}\]]+)"#,
+        #"https?://[^\s/]+@[^\s]+"#
+    ].map { try! NSRegularExpression(pattern: $0, options: .caseInsensitive) }
+
     static func clean(_ value: String) -> String {
+        guard value.utf8.count > 3,
+              value.contains(":") || value.contains("=") || value.localizedCaseInsensitiveContains("sk-")
+              || value.localizedCaseInsensitiveContains("bearer") else { return value }
         var result = value
-        // 老日志也可能把 JSON、HTTP 错误或请求地址嵌入普通字符串。
-        for pattern in [
-            #"(?i)\b(?:bearer\s+|sk-)[a-zA-Z0-9._~+/=-]+"#,
-            #"(?i)(?:api[_-]?key|password|(?:lock|access|approval)?[_-]?token|authorization|signature|secret)[\\"]*\s*[:=]\s*[\\"]*[^\\",\s&}]+"#,
-            #"(?i)https?://[^\s/]+@[^\s]+"#
-        ] {
-            result = result.replacingOccurrences(of: pattern, with: "[…]", options: .regularExpression)
+        for pattern in patterns {
+            let range = NSRange(result.startIndex..., in: result)
+            if pattern.firstMatch(in: result, range: range) != nil {
+                result = pattern.stringByReplacingMatches(in: result, range: range, withTemplate: "[…]")
+            }
         }
         return result
+    }
+
+    private mutating func filteredText(_ value: String, depth: Int) -> String {
+        // 早期日志在消息和回执中嵌套 JSON。只重写必须遮盖的字符串，保留原始矩阵和数字格式。
+        guard let first = value.first(where: { !$0.isWhitespace }), first == "{" || first == "[",
+              value.contains("\""), let parsed = try? JSONSerialization.jsonObject(with: Data(value.utf8)) as? NSObject
+        else { return Self.clean(value) }
+        let safe = project(parsed, depth: depth + 1, attachments: false)
+        return parsed.isEqual(safe.json) ? value : safe.formatted(pretty: false)
     }
 
     mutating func decode(_ line: Data) -> TraceValue? {
         guard var row = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
               let type = row["type"] as? String, !type.isEmpty else { return nil }
         if let values = row.removeValue(forKey: "traceTexts") as? [String: String] {
-            for (id, text) in values where texts[id] == nil { texts[id] = Self.clean(text) }
+            for (id, text) in values where texts[id] == nil { texts[id] = filteredText(text, depth: 0) }
         }
         if let values = row.removeValue(forKey: "traceImages") as? [String: String] {
             for (id, encoded) in values where images[id] == nil { saveImage(id, encoded) }
@@ -80,11 +97,11 @@ struct TraceDecoder {
         imageBytes += bytes.count
     }
 
-    private mutating func project(_ raw: Any, depth: Int) -> TraceValue {
+    private mutating func project(_ raw: Any, depth: Int, attachments: Bool = true) -> TraceValue {
         guard depth < 64 else { return .string("[…]") }
         switch raw {
         case let object as [String: Any]:
-            if let ref = object["$text"] as? String, let value = texts[ref] { return .string(value) }
+            if attachments, object.count == 1, let ref = object["$text"] as? String, let value = texts[ref] { return .string(value) }
             if let type = object["type"] as? String, ["reasoning", "thinking", "redacted_thinking"].contains(type) {
                 return .object(["type": .string(type)])
             }
@@ -92,19 +109,20 @@ struct TraceDecoder {
             for (key, item) in object {
                 let name = key.lowercased().filter(\.isLetter)
                 if Self.privateFields.contains(name) || (name == "thinking" && item is String) { continue }
-                if let string = item as? String,
-                   (key == "data" && object["type"] as? String == "image") || string.hasPrefix("data:image/png;base64,") {
+                let isPNG = object["type"] as? String == "base64" && object["media_type"] as? String == "image/png"
+                if attachments, let string = item as? String,
+                   (key == "data" && (object["type"] as? String == "image" || isPNG)) || string.hasPrefix("data:image/png;base64,") {
                     let id = "inline-\(images.count)"
                     saveImage(id, String(string.dropFirst(string.hasPrefix("data:") ? 22 : 0)))
                     fields[key] = .object(["$image": .string(id)])
                 } else {
-                    fields[key] = project(item, depth: depth + 1)
+                    fields[key] = project(item, depth: depth + 1, attachments: attachments)
                 }
             }
             return .object(fields)
         case let array as [Any]:
-            return .array(array.map { project($0, depth: depth + 1) })
-        case let string as String: return .string(Self.clean(string))
+            return .array(array.map { project($0, depth: depth + 1, attachments: attachments) })
+        case let string as String: return .string(filteredText(string, depth: depth))
         case let number as NSNumber:
             if CFGetTypeID(number) == CFBooleanGetTypeID() { return .bool(number.boolValue) }
             return .number(number.doubleValue)
