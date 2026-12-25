@@ -112,3 +112,95 @@ test('跨轮追问与续接保留原请求，消息压缩记录原序号以及�
   assert.deepEqual(event.summaries, [2]);
   assert.doesNotMatch(JSON.stringify(event), /不重复记录正文/);
 });
+
+test('MCP 记录对应实际调用，入队和稳定读回分开，按键、前后栈和六个软键可核查', async () => {
+  const { run, stages, host, events } = await setup();
+  const result = await run([submit, call('finish_task', { values: ['4'], prints: 0 })]);
+  assert.equal(result.status, 'verified');
+  assert.deepEqual(events.filter(e => e.type === 'mcp_call').map(e => e.stage), host.log.map(s => s.name));
+  assert.deepEqual(stages('press_keys').map(e => e.step), [1, 2, 3]);
+  assert.deepEqual(stages('send').map(e => e.keys), host.press());
+  assert.deepEqual(stages('receipt').map(e => e.accepted), host.press());
+  assert.deepEqual(stages('verify').map(e => [e.status, e.inputSent, e.inputCountDelta]),
+    [['ok', true, 2], ['ok', true, 1], ['ok', true, 1]]);
+  assert.deepEqual(stages('verify')[1].after, stages('verify')[2].before);
+  const after = stages('verify')[2].after as { display: { softkeys: string[] }; stack: { depth: number }; lcd: { type: string } };
+  assert.equal(after.stack.depth, 2);
+  assert.equal(after.lcd.type, 'image');
+  assert.deepEqual(after.display.softkeys, ['EDIT', '', 'RCL', '', '', 'CLEAR']);
+  assert.doesNotMatch(JSON.stringify(events), /local-only|sessionID|writeID|nibblesBase64|rawBase64|paperID|pixelsBase64|token/);
+});
+
+test('打印回执丢失仍保留未知状态及真实纸带增量，恢复只核实未重印', async () => {
+  const { run, stages, host, events } = await setup();
+  host.frames[2] = host.raw(2, 7);
+  host.frames.forEach(({ printer }, index) => {
+    const lines = index < 2 ? ['private-paper'] : ['private-paper', '2'];
+    const raw = Buffer.from(lines.join('\r\n') + '\r\n');
+    Object.assign(printer, { bytes: raw.length, rawBase64: raw.toString('base64'), lineCount: lines.length, text: lines.join('\n') });
+  });
+  const serve = host.transport.handle;
+  host.transport.handle = async (...args) => {
+    const reply = await serve(...args);
+    if (args[0] === 'press_keys' && host.count() === 2) throw Error('private-receipt');
+    return reply;
+  };
+  const print = call('execute_sequence', { steps: [{ push: '2' }, { cmd: 'PR1' }] });
+  const first = await run([print], { intent: '输入 2 到计算器并打印' });
+  assert.equal(first.status, 'unknown');
+  const verified = stages('verify')[1];
+  assert.equal(verified.status, 'unknown');
+  assert.equal(verified.inputSent, null);
+  assert.equal(verified.accepted, null);
+  assert.deepEqual(verified.printer, { available: true, text: '2', bytes: 3 });
+  assert.equal(stages('press_keys')[1].status, 'error');
+  assert.doesNotMatch(JSON.stringify(events), /private-receipt|private-paper/);
+  const second = await run([call('finish_task', { values: ['2'], prints: 1 })], { intent: '/resume' });
+  assert.equal(second.status, 'verified');
+  assert.equal(stages('restore')[0].confirmedSteps, 2);
+  assert.equal(stages('restore')[0].uncertain, true);
+  assert.equal(host.count(), 2);
+});
+
+test('确认后同值重录会在复核停止，详细记录故障不能放行或阻止真实执行', async () => {
+  const { run, stages, host } = await setup();
+  const rejected = await run([submit], {
+    options: { maxIterations: 1 }, sequenceReview: { async confirm() { host.reenter(); return true; } },
+  });
+  assert.equal(rejected.status, 'rejected');
+  assert.equal(stages('recheck')[0].deviceChanged, true);
+  assert.equal(stages('recheck')[0].paperChanged, false);
+  assert.equal(host.count(), 0);
+  const ok = await setup();
+  const result = await ok.run([submit, call('finish_task', { values: ['4'], prints: 0 })], {
+    log: { ...ok.log, write(type, data) {
+      if (type === 'sequence_stage' && data?.stage === 'approval' && data.operations) (data.operations as string[]).length = 0;
+      if (type === 'device_step' || type === 'mcp_call') throw Error('调试记录失败');
+    } },
+    sequenceReview: { async confirm(proposal) {
+      assert.deepEqual(proposal.operations, ['PUSH 2', 'DUP', '+']);
+      return true;
+    } },
+  });
+  assert.equal(result.status, 'verified');
+  assert.deepEqual(ok.host.press(), [['two', 'enter'], ['enter'], ['add']]);
+});
+
+test('无回执又无法取消时不补写上一步现场，也不将未知接收数当作零', async () => {
+  const { run, stages, host } = await setup();
+  const serve = host.transport.handle;
+  host.transport.handle = async (...args) => {
+    if (args[0] === 'press_keys' && host.count() === 1) throw Error('断线');
+    if (args[0] === 'cancel' && host.count()) return { ok: false };
+    return serve(...args);
+  };
+  const answer = await run([submit]);
+  assert.equal(answer.status, 'unknown');
+  const [first, second] = stages('verify');
+  assert.deepEqual(first.after, second.before);
+  assert.equal(second.after, null);
+  assert.equal(second.inputSent, null);
+  assert.equal(second.inputCountDelta, null);
+  assert.deepEqual(second.printer, { available: false, text: null, bytes: null });
+  assert.equal(host.count(), 1);
+});

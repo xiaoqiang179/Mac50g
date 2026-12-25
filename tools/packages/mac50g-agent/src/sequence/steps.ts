@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { bindTimeoutSignal, isTimeoutReason, sleep } from '../abort.js';
 import type { MCPToolHandle } from '../mcp-client.js';
+import type { DeviceTrace } from './device-trace.js';
 import { startEvidence } from './evidence.js';
 import type { PreparedSequence } from './preflight.js';
 import { readSequenceSnapshot, type SequenceObservation } from './readback.js';
@@ -12,6 +13,7 @@ type Evidence = Exclude<ReturnType<typeof startEvidence>, SequenceReply>;
 
 export interface LockedRun {
   tools: MCPToolHandle;
+  trace?: DeviceTrace;
   sessionID: string;
   keys: string[];
   signal?: AbortSignal;
@@ -55,6 +57,12 @@ export async function runSteps(plan: PreparedSequence, evidence: Evidence, run: 
         : evidence.stop(reason.code, reason.message, false);
     }
     let inputSent: boolean | null = null;
+    const trace = run.trace?.begin(step);
+    // 首次尝试只记录计划发出的键。是否入队及最终效果分别由原回执与稳定双读决定。
+    function recorded<T extends SequenceReply | undefined>(reply: T, after?: SequenceObservation): T {
+      trace?.verify(reply, after);
+      return reply;
+    }
     try {
       // 先校验整步回执，再等设备排空。每轮只发一个请求，后缀始终留在本机。
       // 标识由本机在发键前生成，不接受模型提供的旧编号。旧宿主没有输入计数，不能补证。
@@ -65,10 +73,11 @@ export async function runSteps(plan: PreparedSequence, evidence: Evidence, run: 
       }, signal);
       const receipt = checkReceipt(raw, step.keys);
       run.keys.push(...receipt.accepted);
+      trace?.receipt(receipt);
       if (receipt.failure) {
         const { code, message, inputSent } = receipt.failure;
         const after = inputSent === false ? undefined : await inspectFailure(run);
-        return evidence.stop(code, message, inputSent, after);
+        return recorded(evidence.stop(code, message, inputSent, after), after);
       }
       inputSent = true;
       // 最后一个 tap 的回执只表示已入队，不能在按下之前误用上一帧。
@@ -76,24 +85,24 @@ export async function runSteps(plan: PreparedSequence, evidence: Evidence, run: 
       const after = await readSequenceSnapshot(tools, {
         sessionID, signal, timeoutMs: run.readTimeoutMs, expectedInput: step.entry?.text,
       });
-      if (!run.current()) return evidence.stop('stale_authority', '任务或授权已改变，停止后续操作', true, after, true);
+      if (!run.current()) return recorded(evidence.stop('stale_authority', '任务或授权已改变，停止后续操作', true, after, true), after);
       if (!after.issue && run.inputRevision !== undefined) {
         run.inputRevision += step.keys.length;
         if (after.device?.inputRevision !== run.inputRevision || after.device.lastWriteID !== writeID) {
-          return evidence.stop('input_changed', '按键批次或实际输入次数不符，已停止。', true, after, true);
+          return recorded(evidence.stop('input_changed', '按键批次或实际输入次数不符，已停止。', true, after, true), after);
         }
       }
       if (!after.issue && after.device?.modifiers !== (step.entry?.modifiers ?? 0)) {
-        return evidence.stop('modifier_pending', '修饰键状态与预期不符，已停止后续操作', true, after);
+        return recorded(evidence.stop('modifier_pending', '修饰键状态与预期不符，已停止后续操作', true, after), after);
       }
-      const reply = evidence.record(after);
+      const reply = recorded(evidence.record(after), after);
       if (reply) return reply;
     } catch {
       const reason = signal?.aborted ? stopped(signal) : inputSent
         ? { code: 'read_failed', message: '已接收按键，无法确认执行结果，勿重发' }
         : { code: 'receipt_lost', message: '按键回执丢失，无法确认写入，勿重发' };
       const after = await inspectFailure(run);
-      return evidence.stop(reason.code, reason.message, inputSent, after, true);
+      return recorded(evidence.stop(reason.code, reason.message, inputSent, after, true), after);
     }
   }
   throw Error('序列结束时缺少最终证据');

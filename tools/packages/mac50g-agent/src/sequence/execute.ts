@@ -4,6 +4,7 @@ import { bindTimeoutSignal } from '../abort.js';
 import { CalculatorSession } from '../calculator-session.js';
 import { DEFAULT_TIMEOUT_MS, lockTtlMs, MAX_LOCK_TTL_MS } from '../limits.js';
 import type { MCPToolHandle } from '../mcp-client.js';
+import type { DeviceTrace } from './device-trace.js';
 import { startEvidence } from './evidence.js';
 import { MAX_SEQUENCE_STEPS } from './input.js';
 import type { SequenceAuthority, ValueRef } from './permissions.js';
@@ -11,6 +12,7 @@ import { preflightSequence, type PreparedSequence, type SequenceScene } from './
 import { readSequenceSnapshot, type SequenceObservation } from './readback.js';
 import type { SequenceReply } from './result.js';
 import { runSteps, stopped } from './steps.js';
+import { describeScene, observeStage } from './trace.js';
 import { parseSequence, rejected } from './validation.js';
 
 export interface AuthorizationState {
@@ -22,6 +24,7 @@ export interface AuthorizationState {
 
 interface Runtime {
   mcp: MCPToolHandle;
+  trace?: DeviceTrace;
   keys: string[];
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -63,16 +66,18 @@ async function locked(plan: PreparedSequence, before: SequenceObservation, curre
     session: CalculatorSession, runtime: Runtime, timeout: number,
     confirmed: (snapshot: SequenceObservation) => void, onWrite: (id: string) => void): Promise<SequenceReply> {
   const { signal, keys, readTimeoutMs = 10_000 } = runtime;
+  const trace = runtime.trace?.events;
   const total = plan.steps.length;
   try {
-    await session.lock(lockTtlMs(timeout), signal);
+    await observeStage(trace, 'write_lock', () => session.lock(lockTtlMs(timeout), signal));
   } catch {
     const cause = signal?.aborted ? stopped(signal) : { code: 'lock_failed', message: '未取得本次输入锁' };
     return rejected(total, null, cause.code, cause.message);
   }
   const tools = session.tools;
   const sessionID = before.device!.sessionID;
-  const fresh = await readSequenceSnapshot(tools, { sessionID, signal, timeoutMs: readTimeoutMs })
+  const fresh = await observeStage(trace, 'recheck_read', () =>
+    readSequenceSnapshot(tools, { sessionID, signal, timeoutMs: readTimeoutMs }), describeScene)
     .catch(() => undefined);
   if (signal?.aborted) {
     const cause = stopped(signal);
@@ -81,11 +86,18 @@ async function locked(plan: PreparedSequence, before: SequenceObservation, curre
   // 模型思考时不持锁。即使栈和屏幕没变，换纸或重载同一版 ROM 也会使旧授权失效。
   if (!fresh || fresh.issue || !isDeepStrictEqual(before.device, fresh.device) ||
       !isDeepStrictEqual(before.paper, fresh.paper)) {
+    trace?.write('sequence_stage', 'recheck', 'rejected', {
+      error: { code: fresh?.issue ?? 'stale_snapshot' }, inputSent: false,
+      deviceChanged: fresh?.device ? !isDeepStrictEqual(before.device, fresh.device) : null,
+      paperChanged: fresh?.paper ? !isDeepStrictEqual(before.paper, fresh.paper) : null,
+    });
     return rejected(total, null, fresh?.issue ?? 'stale_snapshot', '设备、纸带或输入状态已改变，无法复核起始现场');
   }
   const evidence = startEvidence(plan, fresh, confirmed);
+  trace?.check('recheck', evidence);
   if ('result' in evidence) return evidence;
-  return runSteps(plan, evidence, { tools, sessionID, signal, keys, current, readTimeoutMs,
+  if (runtime.trace) runtime.trace.previous = fresh;
+  return runSteps(plan, evidence, { tools, sessionID, signal, keys, current, readTimeoutMs, trace: runtime.trace,
     inputRevision: before.device!.inputRevision, onWrite });
 }
 
@@ -136,17 +148,26 @@ export function authorizeSequence(
         return rejected(total, null, 'step_budget', '累计步骤超过本次任务的核验预算');
       }
       const full = preflightSequence({ steps: [...prefix.map(s => s.op), ...parsed.steps] }, state.permit, origin);
+      const trace = runtime.trace?.events;
       if ('result' in full) {
         if (full.result.status !== 'rejected') return full;
         const { step, code, message } = full.result.error;
-        return rejected(total, step && step > offset ? step - offset : null, code, message);
+        const failure = rejected(total, step && step > offset ? step - offset : null, code, message);
+        trace?.check('preflight', failure, { confirmedPrefix: offset });
+        return failure;
       }
       const plan = suffix(full, offset, scene);
+      trace?.write('sequence_stage', 'preflight', 'ok', {
+        confirmedPrefix: offset, keyCount: plan.keyCount,
+        projected: plan.steps.map(s => ({ step: s.step, keys: s.keys, levels: s.checks,
+          print: s.print?.kind, generation: s.generation })),
+      });
       // 一步只有一次现场。两个动作连在一起会把错输的对象先消耗掉，事后无法核对来源；
       // 不擅自拆分或修改模型的步骤，在首键前返回需要调整的位置。
       const packed = plan.steps.find(s => s.actions.length > 1 || (s.actions.length && s.pending));
       if (packed) return rejected(total, packed.step, 'packed_actions', '请将不同录入或命令分步提交，以便逐项核验');
       const checked = startEvidence(plan, before);
+      trace?.check('evidence_budget', checked);
       if ('result' in checked) return checked;
       const sessionID = before.device!.sessionID;
       if (running.has(sessionID)) return rejected(total, null, 'device_busy', '此设备已有正在执行的序列');
@@ -169,7 +190,11 @@ export function authorizeSequence(
           snapshot => { previous = latest; latest = snapshot; }, id => { writeID = id; });
       } finally {
         bound.dispose();
-        try { released = await session.release(); }
+        try {
+          released = await observeStage(trace, 'write_unlock', () => session.release(), result =>
+            result?.unlocked ? { status: 'ok', ...result } :
+              { status: result ? 'unknown' : 'skipped', ...(result && { error: { code: 'unlock_unknown' } }) });
+        }
         finally { running.delete(sessionID); }
       }
       if (released && !released.unlocked && reply.result.status === 'completed') {

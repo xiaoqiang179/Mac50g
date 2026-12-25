@@ -15,6 +15,7 @@ import { sequenceStart } from '../events.js';
 import { sceneFrom } from './execute.js';
 import { draftSequence } from './review.js';
 import { sequenceDelivery } from './delivery.js';
+import { observeExecution, observeMCP } from './device-trace.js';
 import type { SequenceTrial } from './dialogue.js';
 import { createSequenceLedger, type SequenceLedger } from './ledger.js';
 import { readSequenceSnapshot, type SequenceObservation } from './readback.js';
@@ -61,14 +62,14 @@ export function createTrialController(params: TrialParams, keys: string[]) {
     ? { revision, ready, cas, permit: task.permit } : undefined;
 
   async function connect(trace?: SequenceTrace) {
-    if (device) return device;
+    if (device) return observeMCP(device, trace);
     throwIfAborted(signal);
     checkProvider(params.provider, true);
     const client = await observeStage(trace, 'connect', () => abortable(params.openCalculator(signal), signal));
     host = await observeStage(trace, 'list_tools', () => abortable(client.listTools(signal), signal),
       tools => ({ status: 'ok', tools: tools.map(t => t.name) }));
     device = client;
-    return client;
+    return observeMCP(client, trace);
   }
 
   async function observe(trace = sequenceTrace(params.log)) {
@@ -226,7 +227,8 @@ export function createTrialController(params: TrialParams, keys: string[]) {
       if (!sequence || !device || !task || evidence()) {
         return rejected(total, null, 'no_authority', '没有有效的本轮写入许可或目标已完成。');
       }
-      const executor = sequenceExecutor({ ...params, mcp: track(device, task.permit.intent) }, host, keys, sequence);
+      const executor = sequenceExecutor({ ...params, mcp: track(device, task.permit.intent) }, host, keys,
+        observeExecution(sequence, trace));
       if (!executor.tools.length) return rejected(total, null, 'missing_tools', '宿主缺少序列执行能力。');
       return executor.execute({ ...call, arguments: input });
     };
