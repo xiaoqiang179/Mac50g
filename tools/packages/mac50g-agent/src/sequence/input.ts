@@ -12,7 +12,7 @@ const scalar = new RegExp(`^(?:${decimal.source}|${complex})$`);
 const operation = /^(?:[A-Za-z_Α-Ωα-ω][A-Za-z_0-9Α-Ωα-ω]*(?:→[A-Za-z0-9_]*)?|→[A-Za-z][A-Za-z0-9_]*|[+−×÷*/^=%!<>∂∫√∑≤≥≠-]|<=|>=|==)$/;
 
 // 引号内只接受单个中缀表达式或名称。相邻操作数不能把多条 RPN 指令藏在同一项中。
-function algebraic(body: string): boolean {
+function algebraic(body: string): string[] | undefined {
   const tokens = body.match(/(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+−-]?\d+)?|[\p{L}_][\p{L}_0-9]*|[^ ]/gu) ?? [];
   let operand = true;
   let depth = 0;
@@ -29,40 +29,59 @@ function algebraic(body: string): boolean {
       operand = false;
     } else if (!operand && (/^[+−×÷*/^=<>-]$/.test(token) || (token === ',' && depth > 0))) {
       operand = true;
-    } else return false;
+    } else return;
     name = /^[\p{L}_]/u.test(token);
   }
-  return !operand && depth === 0;
+  return !operand && depth === 0 ? tokens : undefined;
 }
 
 // 只在完整元素之间切分，复数的内部逗号不是列分隔符。
-function width(body: string): number {
-  const item = new RegExp(`(?:${decimal.source}|${complex})(?: *, *| +|$)`, 'y');
-  let count = 0;
+function elements(body: string): string[] | undefined {
+  const item = new RegExp(`(${decimal.source}|${complex})(?: *, *| +|$)`, 'y');
+  const values: string[] = [];
   while (item.lastIndex < body.length) {
-    if (!item.test(body)) return 0;
-    count++;
+    const match = item.exec(body);
+    if (!match) return;
+    values.push(match[1]);
   }
-  return body.endsWith(',') ? 0 : count;
+  return body.endsWith(',') ? undefined : values;
 }
 
-function singleObject(text: string): boolean {
-  if (/[^\S ]/u.test(text)) return false;
-  if (scalar.test(text)) return true;
+type Literal =
+  | { kind: 'integer' | 'real' | 'complex' }
+  | { kind: 'algebraic' | 'name'; tokens: string[] }
+  | { kind: 'list' | 'vector' | 'matrix'; rows: string[][] };
+
+// 协议和键盘编码共用分词，避免已校验的复数在录入时被当作两列。
+export function parseLiteral(text: string): Literal | undefined {
+  if (/[^\S ]/u.test(text)) return;
+  if (scalar.test(text)) return { kind: text.startsWith('(') ? 'complex' : /[.Ee]/.test(text) ? 'real' : 'integer' };
   const body = text.slice(1, -1).trim();
-  if (text.startsWith("'") && text.endsWith("'")) return algebraic(body);
-  if (text.startsWith('{') && text.endsWith('}')) return !body || width(body) > 0;
-  if (!text.startsWith('[') || !text.endsWith(']')) return false;
-  if (!body.startsWith('[')) return width(body) > 0;
-  if (!body.endsWith(']')) return false;
-  const rows = body.slice(1, -1).split(/\] *(?:, *)?\[/);
-  const columns = width(rows[0].trim());
-  return columns > 0 && rows.every(row => width(row.trim()) === columns);
+  if (text.startsWith("'") && text.endsWith("'")) {
+    const tokens = algebraic(body);
+    if (tokens) return { kind: tokens.length === 1 && /^[\p{L}_]/u.test(tokens[0]) ? 'name' : 'algebraic', tokens };
+    return;
+  }
+  const list = text.startsWith('{') && text.endsWith('}');
+  if (!list && !(text.startsWith('[') && text.endsWith(']'))) return;
+  if (list || !body.startsWith('[')) {
+    const values = elements(body);
+    if (values && (list || values.length)) return { kind: list ? 'list' : 'vector', rows: [values] };
+    return;
+  }
+  if (!body.endsWith(']')) return;
+  const rows: string[][] = [];
+  for (const row of body.slice(1, -1).split(/\] *(?:, *)?\[/)) {
+    const values = elements(row.trim());
+    if (!values?.length || (rows.length && rows[0].length !== values.length)) return;
+    rows.push(values);
+  }
+  return { kind: 'matrix', rows };
 }
 
 // 严格对象使三个分支互斥。模型和回放共用同一份定义，额外字段不能被静默丢弃。
 export const sequenceStepSchema = z.union([
-  z.strictObject({ push: z.string().min(1).refine(singleObject, '需要单个完整的 HP 对象')
+  z.strictObject({ push: z.string().min(1).refine(text => !!parseLiteral(text), '需要单个完整的 HP 对象')
     .describe('一个数、数值列表、向量、矩阵、复数或带单引号的代数式或变量名。保留原文精度') }),
   z.strictObject({ cmd: z.string().regex(operation, '需要一个命令名或运算符')
     .describe('单条 HP 命令或运算符，操作数已在栈上') }),

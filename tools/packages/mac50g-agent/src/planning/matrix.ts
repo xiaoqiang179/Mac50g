@@ -52,13 +52,16 @@ export async function createMatrix(
   return result;
 }
 
-export function matrixEntryRows(rows: string[][]): string[][] {
+export function matrixEntryRows(
+  rows: string[][], cellKeys = (value: string) => numberKeys(value).slice(0, -1),
+): string[][] {
   return rows.map((row, i) => {
     const keys = i ? ['right'] : ['leftShift', 'multiply'];
     keys.push('leftShift', 'multiply');
     for (const [j, value] of row.entries()) {
       if (j) keys.push('space');
-      keys.push(...numberKeys(value).slice(0, -1));
+      // 单元格仅移动编辑光标。整张矩阵最后才能确认，不能逐项入栈。
+      keys.push(...cellKeys(value));
     }
     if (i === rows.length - 1) keys.push('enter');
     return keys;
