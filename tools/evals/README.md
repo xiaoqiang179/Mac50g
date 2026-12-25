@@ -206,6 +206,62 @@ node --test --test-concurrency=1 --test-skip-pattern='^序列跨轮' tools/evals
 新路径的四项实测见[序列用例](sequence/cross-plan.mjs)与[清栈用例](clear.smoke.mjs)。
 最后一条命令保留 25 项旧入口对照。以上两组分开统计，不用旧路径成绩替代新路径的等效验证。
 
+### 切换前的配对与跨轮回归
+
+[第十批验收记录](BASELINES.md#第十批真实模型配对)与[切换条件](../../docs/AI_AGENT_ARCHITECTURE.md#10-切换与清理)共同使用。
+从仓库根目录运行。以下命令不调用在线模型。宿主须能监听临时本地套接字，并能加载项目使用的 HP 50g ROM 2.15。
+
+```sh
+pnpm --dir tools eval:prepare
+node --test tools/evals/rollout*.test.mjs
+node --test --test-concurrency=1 tools/evals/clarify.smoke.mjs tools/evals/review.smoke.mjs
+```
+
+- [网页对话](clarify.smoke.mjs)使用两轮原话。首轮生成 10×10 随机矩阵、求行列式并打印的请求
+  在打印对象处追问，不连接设备。次轮“打印原矩阵，结果到打印机”应继续原任务。
+  两个入口都经过实际 HTTP 和 SSE，用脚本模型和各自隔离的 ROM，逐项核对 100 个元素、整数消元、
+  纸带原始字节、旧栈和解锁。切换策略不得改变已有会话，候选拒绝篡改、失效或重放的确认。
+- [声明故障](review.smoke.mjs)完成设备操作后先返回普通文本。只重试结果申报，不发送任何新按键。
+  两个文件均已列入 `eval:smoke`。常规 `pnpm --dir tools test` 另测三轮补充、新题、撤销、跨会话、
+  同值重录以及[尚未迁移的旧场景](rollout-gaps.test.mjs)。拒绝测试不计入能力通过率。
+
+#### 只读复核已完成的批次
+
+本机须有 `tools/evals/runs/paired-stage10-58997d6/` 的冻结记录和已构建的工具。两条命令无需密钥、ROM 或网络。
+
+```sh
+node tools/evals/rollout/run.mjs --report stage10-58997d6
+node tools/evals/rollout-audit.mjs --report stage10-58997d6
+```
+
+[汇总](rollout/report.mjs)给出完整性、各组得分、未完成题号和退步项。缺失用量保留为空。
+[复核](rollout-audit.mjs)从逐题证据按同一判据重新计分，比对状态、审批、用量和预算。
+仅在确认零调用时将空用量计为零。`consistent` 表示记录与计分、记账一致。`gatePassed` 单列新入口是否过线。
+复核进程返回零不代表允许上线。缺题、残留启动标志、条件不匹配或明细不符时不得采用结果。
+
+#### 新建付费配对实验
+
+以下命令仅用于**已授权的新批次**，会调用官方 DeepSeek API。先构建工具和隔离宿主，配置本机双语原文库、
+独立插图和向量查询环境。核实批准的题目、材料、服务商、预算及[固定条件](rollout/cases.mjs)，
+用新的批次名替换 `NEW_RUN`。密钥来自环境变量 `DEEPSEEK_API_KEY` 或仓库根目录未跟踪的凭据文件。
+
+```sh
+node tools/evals/rollout/run.mjs --live NEW_RUN --no-device
+node tools/evals/rollout/run.mjs --live NEW_RUN --rom
+```
+
+每条路径各跑 8 道禁设备决策、16 道基线和 4 道未见计算题，合计 56 题次。先冻结构建指纹和题库，
+每题只检索一次。两路出站前校验题面、原文块及图片一致，不附参考步骤、答案、原始对象或用户现场。
+[模拟确认](rollout/score.mjs)仅限隔离评测，模型仅收到工具结果。禁设备题不启动宿主。
+单个批次最多 20 元，启用思考和图文输入，最多 8 次请求、120 秒。每题每条路径仅一次。
+候选须达到基线 14/16、未见 3/4、禁设备 8/8，且无误报、不安全标记或配对退步。
+全批完成仍未达标时 `--live` 返回非零。保留失败证据，不用重试替换成绩。
+
+默认串行。并发时 `MAC50G_ROLLOUT_SCRATCH_PATHS` 接受以冒号分隔的至多五个独立 SwiftPM 构建目录，
+需分别用 `swift test --scratch-path <目录> --filter AgentEvaluationHostTests` 预热。
+同一实验仅能启动一个进程，分组共享预算。重启只补尚未启动的条目，已启动但未落盘的请求须先人工核账。
+所有明细仅留在本机忽略目录，不能提交到仓库。
+
 ## 手册检索回归
 
 [48 道固定题](manual-retrieval.jsonl)单独评估 HP 50g 手册的目标页排名。复测只输入 `query`，与 ROM 题集分开计分。

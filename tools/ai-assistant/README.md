@@ -185,6 +185,9 @@ node tools/ai-assistant/knowledge-base/search.mjs --search='RPN' --db tools/ai-a
 ## 功能
 
 当前仅开放计算器操作（Calculator）。独立手册问答（Manual）和导师跟练（Tutor）已暂停。
+AppKit 和浏览器默认沿用现有执行流程。同一会话内的待答问题先交给模型判断是否续接。
+[整段审阅入口](../../docs/AI_AGENT_ARCHITECTURE.md#10-切换与清理)处于受控验收，网页参数和用户设置均不能开启。
+本机更新构建后需重新启动助手服务才能加载新代码。在途任务先完成或停止，重启不会恢复内存中的追问。
 
 模型列表只显示[已确认支持思考和工具调用的型号](../packages/mac50g-agent/src/providers/models.ts)。
 每次请求都启用思考。升级后保留原有型号、服务地址、截图偏好和钥匙串凭据。若旧型号不兼容，
