@@ -1,84 +1,156 @@
-import { abortable, throwIfAborted } from "./abort.js";
+import { abortable, bindTimeoutSignal, throwIfAborted } from "./abort.js";
+import { DEFAULT_LOCK_TTL_MS, MAX_LOCK_TTL_MS } from "./limits.js";
 import type { MCPToolHandle } from "./mcp-client.js";
 
 interface LockResult {
   token?: unknown;
+  locked?: unknown;
+  ok?: unknown;
+  ttlMs?: unknown;
 }
 
-const inputTools = new Set(["press_keys", "hold_key", "cancel"]);
+interface Lease {
+  token: string;
+  until: number;
+  closing: AbortController;
+  signal?: AbortSignal;
+}
 
-/**
- * 一次计算器任务对宿主输入锁的所有权。
- * 只有拿到 token 的会话会在结束时 cancel 并 unlock；锁定失败不会解开别人的锁。
- */
+export interface SessionRelease {
+  cancelled: boolean;
+  unlocked: boolean;
+}
+
+// 快照带令牌才能排除旧锁失效后另一客户端已重新加锁的情况。
+const ownedTools = new Set(["press_keys", "hold_key", "cancel", "read_stack_snapshot"]);
+
+function granted(result: LockResult | undefined): result is LockResult & { token: string } {
+  return typeof result?.token === "string" && !!result.token.trim() &&
+    (result.ok === undefined || result.ok === true) && (result.locked === undefined || result.locked === true);
+}
+
+/** 持锁句柄只在一次租期内有效，不跨越关闭和重新落锁。 */
 export class CalculatorSession {
-  private token?: string;
+  private waiting?: AbortController;
+  private lease?: Lease;
+  private releasing?: Promise<SessionRelease>;
 
   constructor(private readonly mcp: MCPToolHandle) {}
 
   get acquired(): boolean {
-    return this.token !== undefined;
+    return !!this.lease && !this.lease.closing.signal.aborted && performance.now() < this.lease.until;
   }
 
-  /** 仅在模型参数校验后附加本次锁令牌，不修改事件和日志引用的原始参数。 */
   get tools(): MCPToolHandle {
-    const token = this.token;
-    if (!token) throw new Error("计算器会话尚未锁定");
+    const lease = this.lease;
+    if (!lease) throw new Error("计算器会话尚未锁定");
+    const invoke = async <T>(call: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal, cancel = false) => {
+      if (this.lease !== lease) throw new Error("计算器会话已结束");
+      const remaining = lease.until - performance.now();
+      if (remaining <= 0 || lease.closing.signal.aborted) throw new Error("计算器会话已过期");
+      // 终止正在等待的调用，迟到的回执不能交给新会话。任务取消后仍需允许主动释放按键。
+      const signals = [lease.closing.signal];
+      if (signal) signals.push(signal);
+      if (!cancel && lease.signal) signals.push(lease.signal);
+      const bound = bindTimeoutSignal(AbortSignal.any(signals), Math.ceil(remaining));
+      try {
+        throwIfAborted(bound.signal);
+        const result = await abortable(call(bound.signal!), bound.signal);
+        throwIfAborted(bound.signal);
+        if (performance.now() >= lease.until) throw new Error("计算器会话已过期");
+        return result;
+      } finally {
+        bound.dispose();
+      }
+    };
     return {
-      listTools: signal => this.mcp.listTools(signal),
+      listTools: signal => invoke(stop => this.mcp.listTools(stop), signal),
       callTool: async (name, args, signal) => {
-        throwIfAborted(signal);
-        if (this.token !== token) throw new Error("计算器会话已结束");
         if (name === "lock_input" || name === "unlock_input") throw new Error("不能通过工具管理输入锁");
-        const result = await this.mcp.callTool(name, inputTools.has(name) ? { ...args, token } : args, signal);
-        if (name === "cancel" && (result as { ok?: boolean } | undefined)?.ok === false) {
+        const params = ownedTools.has(name) ? { ...args, token: lease.token } : args;
+        const result = await invoke(stop => this.mcp.callTool(name, params, stop), signal, name === "cancel");
+        if (name === "cancel" && (result as LockResult | undefined)?.ok === false) {
+          lease.closing.abort();
           throw new Error("计算器会话已过期");
+        }
+        if (name === "get_status" && (result as { inputLocked?: boolean } | undefined)?.inputLocked === false) {
+          lease.closing.abort();
         }
         return result;
       },
       close: async () => {
-        if (this.token === token) await this.close();
+        if (this.lease === lease) await this.close();
       },
     };
   }
 
   async lock(ttlMs: number, signal?: AbortSignal): Promise<void> {
     throwIfAborted(signal);
-    // 不带 signal 发出 lock_input，避免宿主已落锁但 SDK 因 abort 丢掉响应里的 token。
-    const pending = this.mcp.callTool("lock_input", { ttlMs }) as Promise<LockResult>;
-    let result: LockResult;
+    if (this.waiting || this.lease || this.releasing) throw new Error("当前会话正在使用输入锁");
+    if (!Number.isSafeInteger(ttlMs) || ttlMs < 0 || ttlMs > MAX_LOCK_TTL_MS) throw new Error("输入锁时限无效");
+    const started = performance.now();
+    const ttl = ttlMs || DEFAULT_LOCK_TTL_MS;
+    const request = this.waiting = new AbortController();
+    const bound = bindTimeoutSignal(signal ? AbortSignal.any([request.signal, signal]) : request.signal, ttl);
     try {
-      result = await abortable(pending, signal);
-    } catch (error) {
-      // 已经发出到宿主的锁定请求若迟到返回 token，必须立刻释放，不能等 TTL。
-      void pending.then((late) => {
-        if (typeof late?.token === "string" && late.token) {
-          void this.mcp.callTool("unlock_input", { token: late.token }).catch(() => {});
-        }
-      }, () => {});
-      throw error;
+      // 不给底层 lock_input 传停止信号，避免宿主已落锁但 SDK 丢弃带令牌的响应。
+      const pending = this.mcp.callTool("lock_input", { ttlMs }) as Promise<LockResult>;
+      let result: LockResult;
+      try {
+        result = await abortable(pending, bound.signal);
+        throwIfAborted(bound.signal);
+      } catch (error) {
+        void pending.then(late => {
+          if (granted(late) && this.lease?.token !== late.token) void this.cleanup("unlock_input", late.token, 1000);
+        }, () => {});
+        throw error;
+      }
+      if (!granted(result)) throw new Error("lock_input 没有返回有效 token");
+      // 从请求发出时保守计时，不能把传输延迟加到租期里。
+      const duration = result.ttlMs ?? ttl;
+      const valid = typeof duration === "number" && Number.isSafeInteger(duration) && duration > 0;
+      const until = valid ? started + Math.min(duration, ttl) : 0;
+      if (performance.now() >= until) {
+        await this.cleanup("unlock_input", result.token, 1000);
+        throw new Error("计算器会话已过期");
+      }
+      this.lease = { token: result.token, until, closing: new AbortController(), signal };
+    } finally {
+      bound.dispose();
+      if (this.waiting === request) this.waiting = undefined;
     }
-    if (typeof result?.token !== "string" || !result.token) {
-      throw new Error("lock_input 没有返回 token");
+  }
+
+  private async cleanup(name: "cancel" | "unlock_input", token: string, timeoutMs: number): Promise<boolean> {
+    // 清理使用独立期限。cancel 卡住或被拒绝也必须尝试解锁，解锁失败最后由宿主 TTL 兜底。
+    const bound = bindTimeoutSignal(undefined, timeoutMs);
+    try {
+      const result = await abortable(this.mcp.callTool(name, { token }, bound.signal), bound.signal) as LockResult;
+      return result?.ok === true && (name === "cancel" || result.locked === false);
+    } catch {
+      return false;
+    } finally {
+      bound.dispose();
     }
-    this.token = result.token;
-    throwIfAborted(signal);
+  }
+
+  release(timeoutMs = 1000): Promise<SessionRelease | undefined> {
+    if (this.releasing) return this.releasing;
+    this.waiting?.abort();
+    const lease = this.lease;
+    if (!lease) return Promise.resolve(undefined);
+    this.lease = undefined;
+    const timeout = Number.isSafeInteger(timeoutMs) && timeoutMs > 0 ? timeoutMs : 1000;
+    this.releasing = Promise.resolve().then(async () => {
+      const cancelled = await this.cleanup("cancel", lease.token, timeout);
+      const unlocked = await this.cleanup("unlock_input", lease.token, timeout);
+      return { cancelled, unlocked };
+    }).finally(() => { this.releasing = undefined; });
+    lease.closing.abort();
+    return this.releasing;
   }
 
   async close(): Promise<void> {
-    const token = this.token;
-    if (!token) return;
-    this.token = undefined;
-    try {
-      // 带 token 校验归属：TTL 过期后旧任务不得取消新持有者的按键。
-      await this.mcp.callTool("cancel", { token });
-    } catch {
-      // 结束时释放 AI 按键失败不能挡住解锁。
-    }
-    try {
-      await this.mcp.callTool("unlock_input", { token });
-    } catch {
-      // 解锁失败留给宿主 TTL。
-    }
+    await this.release();
   }
 }
