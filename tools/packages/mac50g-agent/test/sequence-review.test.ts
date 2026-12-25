@@ -19,6 +19,7 @@ async function setup() {
   const checkpoint = createCheckpoint();
   const reviews: SequenceProposal[] = [];
   const requests: string[] = [];
+  const prompts: string[] = [];
   const run = (intent: string, answers: LLMResponse[], extra: Partial<AssistantParams> = {}) => runAssistant({
     intent, checkpoint, sequenceReview: { async confirm(proposal) {
       assert.equal(f.log.at(-1)?.name, 'unlock_input');
@@ -32,6 +33,7 @@ async function setup() {
       async complete(request) {
         assert.ok(!request.tools.some(t => t.name === 'execute_plan'));
         assert.ok(!JSON.stringify(request).includes('local-only'));
+        prompts.push(request.system);
         requests.push(JSON.stringify(request.messages));
         const next = answers.shift();
         assert.ok(next);
@@ -39,7 +41,7 @@ async function setup() {
       } },
     openCalculator: async () => f.context.mcp, ...extra,
   });
-  return { f, checkpoint, run, reviews, requests };
+  return { f, checkpoint, run, reviews, requests, prompts };
 }
 
 test('开放模型未经脚本注入独立提案，确认副本不可更改正式授权，双读后核实结果', async () => {
@@ -130,4 +132,23 @@ test('缺少输入计数的旧宿主不发起审批，也不会收到模型提�
   assert.equal(result.verified, false);
   assert.deepEqual(s.reviews, []);
   assert.deepEqual(legacy.press(), []);
+});
+
+test('审阅模型只收到当前宿主可预检的命令和栈效果，不靠聊天内容扩大范围', async () => {
+  for (const numeric of [undefined, true, false]) {
+    const s = await setup();
+    await s.run('CAS 已经设置好，能直接用吗？', [clarify], {
+      sequenceReview: { confirm: yes, cas: numeric === undefined ? undefined :
+        { numeric, variable: 'PRIVATE_VAR', unbound: ['PRIVATE_VAR'] } },
+    });
+    const prompt = s.prompts[0];
+    assert.match(prompt, /^1→1 .*\bPR1\b/m);
+    assert.match(prompt, /^1→2 .*\bDUP\b/m);
+    assert.match(prompt, /^2→2 .*\bSWAP\b/m);
+    assert.doesNotMatch(prompt, /\b(PRST|PRLCD|PRINT|PRIVATE_VAR)\b/);
+    for (const name of ['DERIV', 'DERVX', 'GCD', 'LCM', 'IDIV2']) {
+      assert.equal(prompt.split(/\s+/).includes(name), numeric === false);
+    }
+    assert.equal(s.f.log.length, 0);
+  }
 });

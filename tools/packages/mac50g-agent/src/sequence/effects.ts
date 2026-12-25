@@ -25,6 +25,10 @@ const sameShape = (a: ValueFacts, b: ValueFacts) =>
   a.kind === b.kind && a.shape && b.shape && a.shape.every((n, i) => n === b.shape![i]);
 const invalid = () => { throw Error('操作数类型、维度或已核实的模式不符合命令要求'); };
 
+export function requiresCAS(command: string) {
+  return ['GCD', 'LCM', 'IDIV2', 'DERIV', 'DERVX'].includes(command);
+}
+
 // 只推导后续操作所需的类别和形状。不能用这里的推断代替 ROM 计算或任何一层读回。
 export function computeFacts(command: string, operands: ValueFacts[], state: MathState): ValueFacts[] {
   const [a, b] = operands;
@@ -38,7 +42,7 @@ export function computeFacts(command: string, operands: ValueFacts[], state: Mat
       !a.elements.every(n => /^\+?\d+$/.test(n) && Number.isSafeInteger(Number(n)) && Number(n) > 0)) return invalid();
     return [{ kind: 'matrix', shape: a.elements.map(Number) }];
   }
-  if (['GCD', 'LCM', 'IDIV2', 'DERIV', 'DERVX'].includes(command)) {
+  if (requiresCAS(command)) {
     const cas = state.cas;
     if (cas?.numeric !== false) return invalid();
     if (command === 'DERIV' || command === 'DERVX') {

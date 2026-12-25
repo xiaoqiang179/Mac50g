@@ -11,6 +11,7 @@ import { sequenceSystemPrompt } from '../system-prompt.js';
 import { verifySequenceTask, type TaskStatus } from '../task-verification.js';
 import { createTrialController, type TrialParams } from './controller.js';
 import { dialogueTools, finishClaim, pause, question, read, relation } from './dialogue.js';
+import { reviewGuidance } from './review.js';
 import type { SequenceResult } from './result.js';
 
 export async function runSequenceLoop(params: TrialParams): Promise<AgentResult> {
@@ -24,9 +25,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
   let joinedReply = false;
   const content = pending ? JSON.stringify({ pending, current: history }) : history;
   const messages: ConversationMessage[] = [{ role: 'user', content }];
-  const system = sequenceSystemPrompt(language) + (reviewing ?
-    '\n提交供用户一次审阅的完整序列，包含所有目标和副作用。不可省略打印目标或猜测缺失参数。只用原话中的完整输入。只读核对用 read_calculator。' +
-    '收到补充时先用 resolve_turn 判断与待办的关系。只有 continue 能沿用待办的原始输入。' : '');
+  const system = sequenceSystemPrompt(language) + (reviewing ? '\n' + reviewGuidance(params.sequenceTrial.cas) : '');
   const used = new Set<string>();
   const max = Math.min(options?.maxIterations ?? DEFAULT_MAX_ITERATIONS, DEFAULT_MAX_ITERATIONS);
   let last: SequenceResult | undefined;
