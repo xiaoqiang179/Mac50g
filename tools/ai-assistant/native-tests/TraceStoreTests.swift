@@ -1,0 +1,90 @@
+import Foundation
+import Testing
+@testable import Mac50gAIAssistant
+
+struct TraceStoreTests {
+    @Test func legacyRejectionsPreserveBothProposalsAndSeparateTheHostStatus() throws {
+        // 旧序列协议在参数解析失败时只广播空对象，原始提案仍在模型事件中。
+        let input = """
+        {"type":"run_start","runId":"legacy"}
+        {"type":"model_request","phase":"agent","iteration":1}
+        {"type":"model_response","phase":"agent","iteration":1,"modelMetrics":{"usage":{"inputTokens":4531,"outputTokens":3460}},"response":{"calls":[{"name":"execute_sequence","id":"x","arguments":{"steps":[{"push":"'RANM({10,10})'"}]}}]}}
+        {"type":"tool_start","iteration":1,"id":"x","name":"execute_sequence","args":{}}
+        {"type":"tool_result","iteration":1,"id":"x","name":"execute_sequence","result":{"status":"rejected","executed":0,"error":{"step":1,"code":"invalid_input","inputSent":false}}}
+        {"type":"model_request","phase":"agent","iteration":2}
+        {"type":"model_response","phase":"agent","iteration":2,"modelMetrics":{"usage":{"inputTokens":8066,"outputTokens":360}},"response":{"calls":[{"name":"execute_sequence","id":"x","arguments":{"steps":[{"push":"{10,10}"},{"push":"'RANM'"}]}}]}}
+        {"type":"tool_start","iteration":2,"id":"x","name":"execute_sequence","args":{}}
+        {"type":"tool_result","iteration":2,"id":"x","name":"execute_sequence","result":{"status":"rejected","executed":0,"error":{"step":2,"code":"unsupported_object","inputSent":false}}}
+        {"type":"run_end","status":"ok","result":{"status":"rejected","keys":[]}}
+        """
+        var reader = TraceReader()
+        reader.consume(Data(input.utf8))
+        let run = reader.snapshot()
+        #expect(run.status == "rejected")
+        #expect(run.keyCount == 0)
+        #expect(run.firstFailure == 2)
+        #expect(run.events[2].arguments["steps"].items.first?["push"].text == "'RANM({10,10})'")
+        #expect(run.events[4].arguments["steps"].items.last?["push"].text == "'RANM'")
+        #expect(run.events[2].error["inputSent"].flag == false)
+        #expect(run.events[4].error["step"].int == 2)
+        #expect(run.modelCalls.count == 2)
+        #expect(run.usage("inputTokens") == 12_597)
+        #expect(run.usage("outputTokens") == 3_820)
+        #expect(run.usage("reasoningTokens") == nil)
+    }
+
+    @Test func damagedRowsPartialWritesReferencesAndRedaction() throws {
+        var reader = TraceReader()
+        reader.consume(Data("""
+        {"type":"run_start","eventId":1,"reasoning":"hidden","apiKey":"hidden","replay":{"signature":"hidden"}}
+        corrupt
+        {"type":"model_request","eventId":2,"traceTexts":{"t1":"原始资料"}}
+        {"type":"model_context","parentId":2,"system":{"$text":"t1"},"error":"Bearer hidden"}
+        {"type":"new_event","unknown":true}
+        {"type":"run_
+        """.utf8))
+        let run = reader.snapshot()
+        #expect(run.partial)
+        #expect(run.damaged == 1)
+        #expect(run.keyCount == nil)
+        #expect(run.status == "incomplete")
+        #expect(run.events[2].parent == 1)
+        #expect(run.events[2].record["system"].text == "原始资料")
+        #expect(run.events[3].record["unknown"].flag == true)
+        #expect(!run.events.map { $0.record.formatted() }.joined().contains("hidden"))
+        reader.consume(Data("end\",\"status\":\"ok\",\"result\":{\"status\":\"unknown\"}}\n".utf8))
+        let finished = reader.snapshot()
+        #expect(!finished.partial)
+        #expect(finished.status == "unknown")
+        #expect(finished.events.count == 5)
+    }
+
+    @Test func appendsTruncationAndSymlinksAreIsolated() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = TraceStore(directory: dir)
+        #expect(try await store.catalog().isEmpty)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("history.jsonl")
+        try Data("{\"type\":\"run_start\",\"runId\":\"first\",\"intent\":\"题目\"}\n".utf8).write(to: url)
+        try FileManager.default.createSymbolicLink(at: dir.appendingPathComponent("link.jsonl"), withDestinationURL: url)
+        let index = try await store.catalog()
+        #expect(index.count == 1)
+        let entry = try #require(index.first)
+        #expect(entry.intent == "题目")
+        #expect(try await store.read(entry).events.count == 1)
+        let handle = try FileHandle(forWritingTo: url)
+        _ = try handle.seekToEnd()
+        try handle.write(contentsOf: Data("{\"type\":\"run_end\",\"status\":\"ok\",\"result\":{\"status\":\"verified\"}}\n".utf8))
+        try handle.close()
+        let newList = try await store.catalog()
+        let updated = try #require(newList.first)
+        #expect(updated.status == "verified")
+        #expect(try await store.read(updated).events.count == 2)
+        try Data("{\"type\":\"run_start\",\"runId\":\"second\"}\n".utf8).write(to: url, options: .atomic)
+        let replacedList = try await store.catalog()
+        let replaced = try #require(replacedList.first)
+        #expect(try await store.read(replaced).start["runId"].text == "second")
+        #expect(try await store.read(replaced).events.count == 1)
+    }
+}
