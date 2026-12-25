@@ -1,10 +1,12 @@
 /**
- * HP 50g RPL 代数对象解码：nibbles → 表达式树 → 线性公式 / LaTeX。
+ * HP 50g RPL 解码：原始 nibbles → 栈对象文字，公式和数组另可生成 LaTeX。
  *
  * 结构与地址表来源见 docs/reference/HP50G_RPL_COMMAND_TABLE.md（真实 ROM 2.15，
  * SHA-256 b01c13e2…f1ca，经真实计算器实验验证）。只做确定性解码：
  * 遇到未收录的地址或结构时返回明确的 error，不猜测、不产出可能错误的公式。
  */
+
+import { decimalText, integerText, realConstant } from './rpl-number.js';
 
 /** nibble 位序：nibbles[0] 是最低位（与内核 hpemu48_rpl_pack_nibbles 一致）。 */
 function pack(nibbles: ArrayLike<number>, offset: number, count: number): number {
@@ -22,6 +24,7 @@ export const RPL_PROLOG = {
   DOBINT: 0x02911,
   DOREAL: 0x02933,
   DOCMP: 0x02977,
+  DOARRY: 0x029e8,
   DOCSTR: 0x02a2c,
   DOLIST: 0x02a74,
   DOSYMB: 0x02ab8,
@@ -176,33 +179,19 @@ export function nibblesFromBase64(base64: string): Uint8Array {
   return new Uint8Array(Buffer.from(base64, 'base64'));
 }
 
-/** 单个子对象在 `offset` 处的 nibble 长度；无法确定时返回 undefined。 */
-function subObjectLength(nibbles: Uint8Array, offset: number): number | undefined {
-  if (offset + 5 > nibbles.length) return undefined;
-  const prolog = pack(nibbles, offset, 5);
-  switch (prolog) {
-    case RPL_PROLOG.DOBINT:
-      return 10;
-    case RPL_PROLOG.DOREAL:
-      return 21;
-    case RPL_PROLOG.DOCMP:
-      return 37;
-    case RPL_PROLOG.DOROMP:
-      return 11;
-    case RPL_PROLOG.DOIDNT:
-    case RPL_PROLOG.DOLAM:
-      return 7 + pack(nibbles, offset + 5, 2) * 2;
-    case RPL_PROLOG.SEMI:
-      return 5;
-    case RPL_PROLOG.DOINT:
-      return 5 + pack(nibbles, offset + 5, 5);
-    default:
-      // 未知 prolog 一律 5 nibble（内建命令地址或 ROM 常量地址）。
-      return 5;
-  }
+export interface DecodedRPLObject {
+  type: 'integer' | 'real' | 'complex' | 'name' | 'algebraic' | 'list' | 'vector' | 'matrix' | 'string';
+  value: string;
 }
 
-function readName(nibbles: Uint8Array, offset: number, length: number): string {
+// Buffer.from(base64) 会忽略非法字符，甚至把截断的末尾当成合法数据。设备固定发标准填充形式。
+function readNibbles(base64: string): Uint8Array | undefined {
+  if (typeof base64 !== 'string' || base64.length % 4 !== 0) return undefined;
+  const bytes = Buffer.from(base64, 'base64');
+  return bytes.toString('base64') === base64 ? bytes : undefined;
+}
+
+function readText(nibbles: Uint8Array, offset: number, length: number): string {
   let text = '';
   for (let i = 0; i < length; i += 1) {
     text += String.fromCharCode(pack(nibbles, offset + 2 * i, 2));
@@ -210,26 +199,7 @@ function readName(nibbles: Uint8Array, offset: number, length: number): string {
   return text;
 }
 
-/** 数值对象 → 十进制文本；未支持的数值类型返回 undefined。 */
-function readNumber(nibbles: Uint8Array, offset: number, prolog: number): string | undefined {
-  if (prolog === RPL_PROLOG.DOINT) {
-    // 精度整数：5 nibble 长度字段（含自身）后接 BCD 载荷，
-    // 载荷为「低位在前」的数字，末位是符号 nibble（0 = 正）。
-    // 实测：12 → [2,1,0]、345 → [5,4,3,0]、1000 → [0,0,0,1,0]。
-    const bodyLength = pack(nibbles, offset + 5, 5);
-    const payloadLength = bodyLength - 5;
-    if (payloadLength <= 0) return '0';
-    const digits: number[] = [];
-    for (let i = 0; i < payloadLength - 1; i += 1) {
-      digits.push(nibbles[offset + 10 + i]);
-    }
-    const sign = nibbles[offset + 10 + payloadLength - 1];
-    const text = digits.reverse().join('');
-    return sign === 0 ? text : `-${text}`;
-  }
-  // 系统二进制/实数/复数尚无实测位序证据，明确返回未支持而不是猜测。
-  return undefined;
-}
+const MAX_DEPTH = 128;
 
 interface Parsed {
   node: RPLNode;
@@ -240,36 +210,44 @@ interface Parsed {
  * 解析 `start` 处开始的**一个**对象，返回节点与下一个对象的位置。
  * `start` 指向 prolog 起点。
  */
-function parseObject(nibbles: Uint8Array, start: number): Parsed | string {
+function parseObject(nibbles: Uint8Array, start: number, depth: number): Parsed | string {
+  if (depth > MAX_DEPTH) return '对象嵌套过深';
   if (start + 5 > nibbles.length) return '对象被截断';
   const prolog = pack(nibbles, start, 5);
 
   if (prolog === RPL_PROLOG.DOSYMB) {
-    return parseAlgebraic(nibbles, start);
+    return parseAlgebraic(nibbles, start, depth);
   }
   if (prolog === RPL_PROLOG.DOMATRIX) {
-    return parseMatrixContainer(nibbles, start);
+    return parseMatrixContainer(nibbles, start, depth);
   }
+  if (prolog === RPL_PROLOG.DOARRY) return parseArray(nibbles, start);
   if (prolog === RPL_PROLOG.DOIDNT || prolog === RPL_PROLOG.DOLAM) {
+    if (start + 7 > nibbles.length) return '名称长度缺失';
     const length = pack(nibbles, start + 5, 2);
-    const name = readName(nibbles, start + 7, length);
-    return { node: { kind: 'name', name }, next: start + 7 + length * 2 };
+    const next = start + 7 + length * 2;
+    if (next > nibbles.length) return '名称被截断';
+    const name = readText(nibbles, start + 7, length);
+    if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(name)) return '名称字符未收录';
+    return { node: { kind: 'name', name }, next };
   }
-  if (
-    prolog === RPL_PROLOG.DOINT ||
-    prolog === RPL_PROLOG.DOBINT ||
-    prolog === RPL_PROLOG.DOREAL ||
-    prolog === RPL_PROLOG.DOCMP
-  ) {
-    const length = subObjectLength(nibbles, start);
-    if (length === undefined) return '数值对象长度无法确定';
-    const text = readNumber(nibbles, start, prolog);
-    if (text === undefined) {
-      return `暂不支持该数值对象（prolog 0x${prolog.toString(16).toUpperCase()}）`;
-    }
-    return { node: { kind: 'number', text }, next: start + length };
+  if (prolog === RPL_PROLOG.DOINT) {
+    if (start + 10 > nibbles.length) return '整数长度缺失';
+    const next = start + 5 + pack(nibbles, start + 5, 5);
+    if (next <= start + 10 || next > nibbles.length) return '整数长度无效';
+    const text = integerText(nibbles.subarray(start + 10, next));
+    if (text === undefined) return '整数符号或 BCD 无效';
+    return { node: { kind: 'number', text }, next };
+  }
+  if (prolog === RPL_PROLOG.DOREAL || prolog === RPL_PROLOG.DOCMP) {
+    const next = start + (prolog === RPL_PROLOG.DOREAL ? 21 : 37);
+    if (next > nibbles.length) return '实数或复数被截断';
+    const text = decimalText(nibbles.subarray(start + 5, next));
+    if (text === undefined) return '实数或复数 BCD 无效';
+    return { node: { kind: 'number', text }, next };
   }
   if (prolog === RPL_PROLOG.DOROMP) {
+    if (start + 11 > nibbles.length) return '库命令被截断';
     const library = pack(nibbles, start + 5, 3);
     const command = pack(nibbles, start + 8, 3);
     const key = `${library.toString(16)}:${command.toString(16)}`;
@@ -294,7 +272,7 @@ function parseObject(nibbles: Uint8Array, start: number): Parsed | string {
     return `暂不支持 ${names[prolog]} 参与公式还原`;
   }
 
-  const constant = RPL_ROM_CONSTANTS[prolog];
+  const constant = RPL_ROM_CONSTANTS[prolog] ?? realConstant(prolog);
   if (constant !== undefined) {
     return { node: { kind: 'number', text: constant }, next: start + 5 };
   }
@@ -309,11 +287,40 @@ function parseObject(nibbles: Uint8Array, start: number): Parsed | string {
   return { node: { kind: 'command', info, args: [] }, next: start + 5 };
 }
 
+// Emu48 Plus DISRPL.C 的 DoArry。DOARRY 把元素类型放在头部，每格只有定长载荷。
+// 先核对维数、总长度和实际剩余字节，再按行分配，避免损坏的维度触发巨大分配。
+function parseArray(nibbles: Uint8Array, start: number): Parsed | string {
+  if (start + 25 > nibbles.length) return '数组头被截断';
+  const next = start + 5 + pack(nibbles, start + 5, 5);
+  const type = pack(nibbles, start + 10, 5);
+  const width = type === RPL_PROLOG.DOREAL ? 16 : type === RPL_PROLOG.DOCMP ? 32 : 0;
+  const rank = pack(nibbles, start + 15, 5);
+  if (!width || (rank !== 1 && rank !== 2)) return '未收录的数组类型或维数';
+  let cursor = start + 20 + 5 * rank;
+  if (cursor > next || next > nibbles.length) return '数组被截断';
+  const height = rank === 1 ? 1 : pack(nibbles, start + 20, 5);
+  const columns = pack(nibbles, cursor - 5, 5);
+  if (!height || !columns || next - cursor !== height * columns * width) return '数组尺寸与长度不符';
+  const rows: RPLNode[][] = [];
+  for (let i = 0; i < height; i++) {
+    const row: RPLNode[] = [];
+    for (let j = 0; j < columns; j++) {
+      const text = decimalText(nibbles.subarray(cursor, cursor + width));
+      if (text === undefined) return '数组元素 BCD 无效';
+      row.push({ kind: 'number', text });
+      cursor += width;
+    }
+    rows.push(row);
+  }
+  return rank === 1 ? { node: { kind: 'vector', items: rows[0] }, next }
+    : { node: { kind: 'matrix', rows }, next };
+}
+
 /**
  * 解析 DOMATRIX 容器：元素为标量时是向量，元素全为行容器时是矩阵。
  * 每个 DOMATRIX 以 SEMI 结束，矩阵为外层 DOMATRIX 包多行 DOMATRIX。
  */
-function parseMatrixContainer(nibbles: Uint8Array, start: number): Parsed | string {
+function parseMatrixContainer(nibbles: Uint8Array, start: number, depth: number): Parsed | string {
   let cursor = start + 5;
   const children: RPLNode[] = [];
   for (;;) {
@@ -322,22 +329,25 @@ function parseMatrixContainer(nibbles: Uint8Array, start: number): Parsed | stri
       cursor += 5;
       break;
     }
-    const parsed = parseObject(nibbles, cursor);
+    const parsed = parseObject(nibbles, cursor, depth + 1);
     if (typeof parsed === 'string') return parsed;
     cursor = parsed.next;
+    if (parsed.node.kind === 'command' && !parsed.node.args.length) return '不完整的矩阵元素';
     children.push(parsed.node);
   }
   if (children.length > 0 && children.every((child) => child.kind === 'vector')) {
     const rows = children.map((child) => child.kind === 'vector' ? child.items : []);
+    if (rows.some(row => row.length !== rows[0].length)) return '矩阵各行长度不同';
     return { node: { kind: 'matrix', rows }, next: cursor };
   }
+  if (children.some(child => child.kind === 'vector' || child.kind === 'matrix')) return '数组维度不一致';
   return { node: { kind: 'vector', items: children }, next: cursor };
 }
 
 /**
  * 解析代数对象：RPN 后缀序，逐个子对象压栈，命令按其元数弹出操作数。
  */
-function parseAlgebraic(nibbles: Uint8Array, start: number): Parsed | string {
+function parseAlgebraic(nibbles: Uint8Array, start: number, depth: number): Parsed | string {
   const stack: RPLNode[] = [];
   let cursor = start + 5;
   for (;;) {
@@ -348,20 +358,16 @@ function parseAlgebraic(nibbles: Uint8Array, start: number): Parsed | string {
       }
       return { node: stack[0], next: cursor + 5 };
     }
-    const parsed = parseObject(nibbles, cursor);
+    const parsed = parseObject(nibbles, cursor, depth + 1);
     if (typeof parsed === 'string') return parsed;
     cursor = parsed.next;
     const node = parsed.node;
-    if (node.kind !== 'command') {
+    // 嵌套 DOSYMB 已有自己的操作数，不能在外层栈再消费一次。
+    if (node.kind !== 'command' || node.args.length > 0) {
       stack.push(node);
       continue;
     }
     const info = node.info;
-    if (info.arity === 0) {
-      // 库命令只在此处补操作数；内建命令的元数来自入口表。
-      stack.push(node);
-      continue;
-    }
     // 代数对象内的运算命令按固定元数消费栈顶操作数；不能吞掉下方无关节点，
     // 否则像 `A/(1+X^2)` 中 `/` 左侧的 A 会被 `+` 错误并入而报缺少操作数。
     const wanted = info.arity;
@@ -473,34 +479,98 @@ function renderLatex(node: RPLNode): string {
   }
 }
 
-/** 解码一个代数对象的 nibbles；不是代数对象时返回 `unsupported`。 */
+// 扁平的后缀流也能形成很深的命令树。渲染前独立限制树深度，避免损坏对象耗尽调用栈。
+function renderable(node: RPLNode, depth = 0): boolean {
+  if (depth > MAX_DEPTH) return false;
+  const check = (child: RPLNode) => renderable(child, depth + 1);
+  if (node.kind === 'command') return node.args.length === node.info.arity && node.args.every(check);
+  if (node.kind === 'vector') return node.items.every(check);
+  if (node.kind === 'matrix') return node.rows.every(row => row.every(check));
+  return true;
+}
+
+type ParsedValue = { object: DecodedRPLObject; next: number };
+
+function parseValue(nibbles: Uint8Array, start: number, depth: number): ParsedValue | undefined {
+  if (depth > MAX_DEPTH || start + 5 > nibbles.length) return undefined;
+  const prolog = pack(nibbles, start, 5);
+  if (prolog === RPL_PROLOG.DOLIST) {
+    const items: string[] = [];
+    let cursor = start + 5;
+    while (cursor + 5 <= nibbles.length) {
+      if (pack(nibbles, cursor, 5) === RPL_PROLOG.SEMI) {
+        return { object: { type: 'list', value: '{' + items.join(' ') + '}' }, next: cursor + 5 };
+      }
+      const item = parseValue(nibbles, cursor, depth + 1);
+      if (!item) return undefined;
+      items.push(item.object.value);
+      cursor = item.next;
+    }
+    return undefined;
+  }
+  if (prolog === RPL_PROLOG.DOCSTR) {
+    if (start + 10 > nibbles.length) return undefined;
+    const length = pack(nibbles, start + 5, 5) - 5;
+    const next = start + 10 + length;
+    if (length < 0 || length % 2 || next > nibbles.length) return undefined;
+    const text = readText(nibbles, start + 10, length / 2);
+    // HP 的高位字符不能按 Latin-1 猜测。只转换已核实的可打印 ASCII 和常见控制字符。
+    if (/[^\x20-\x7e\t\r\n]/.test(text)) return undefined;
+    return { object: { type: 'string', value: JSON.stringify(text) }, next };
+  }
+
+  const parsed = parseObject(nibbles, start, depth);
+  if (typeof parsed === 'string' || !renderable(parsed.node)) return undefined;
+  const { node, next } = parsed;
+  let type: DecodedRPLObject['type'];
+  if (prolog === RPL_PROLOG.DOSYMB) type = 'algebraic';
+  else if (node.kind === 'vector' || node.kind === 'matrix' || node.kind === 'name') type = node.kind;
+  else if (prolog === RPL_PROLOG.DOINT || RPL_ROM_CONSTANTS[prolog] !== undefined) type = 'integer';
+  else if (prolog === RPL_PROLOG.DOREAL || realConstant(prolog) !== undefined) type = 'real';
+  else if (prolog === RPL_PROLOG.DOCMP) type = 'complex';
+  else return undefined;
+
+  const formula = renderFormula(node);
+  const value = type === 'name' || type === 'algebraic' ? "'" + formula + "'" : formula;
+  return { object: { type, value }, next };
+}
+
+/** 只从完整的原始栈对象取值，不借用 LCD 文字、请求参数或宿主的旧投影。 */
+export function decodeStackObject(nibblesBase64: string): DecodedRPLObject | undefined {
+  const nibbles = readNibbles(nibblesBase64);
+  if (!nibbles || nibbles.some(byte => byte > 15)) return undefined;
+  const parsed = parseValue(nibbles, 0, 0);
+  if (!parsed) return undefined;
+  if (parsed.next === nibbles.length) return parsed.object;
+  // Emu48 RPL_SkipOb 在独立 DOIDNT 后还会读下一对象。HP 50g 2.15 实测名称
+  // 带 0x38A14，其他尾随数据一概拒绝，尤其不能吞掉相邻栈对象。
+  if (pack(nibbles, 0, 5) === RPL_PROLOG.DOIDNT && parsed.next + 5 === nibbles.length &&
+      pack(nibbles, parsed.next, 5) === 0x38a14) return parsed.object;
+  return undefined;
+}
+
+/** 保留原有公式接口，仅对代数对象和数组生成公式、LaTeX 或明确的解码错误。 */
 export function decodeRPLObject(nibbles: Uint8Array): RPLDecodeResult {
   if (nibbles.length < 5) return { objectType: 'unsupported' };
   const prolog = pack(nibbles, 0, 5);
-  if (prolog === RPL_PROLOG.DOSYMB) {
-    const parsed = parseAlgebraic(nibbles, 0);
-    if (typeof parsed === 'string') return { objectType: 'algebraic', error: parsed };
-    return {
-      objectType: 'algebraic',
-      formula: renderFormula(parsed.node),
-      latex: renderLatex(parsed.node),
-    };
+  if (prolog !== RPL_PROLOG.DOSYMB && prolog !== RPL_PROLOG.DOMATRIX && prolog !== RPL_PROLOG.DOARRY) {
+    return { objectType: 'unsupported' };
   }
-  if (prolog === RPL_PROLOG.DOMATRIX) {
-    const parsed = parseMatrixContainer(nibbles, 0);
-    if (typeof parsed === 'string') return { objectType: 'matrix', error: parsed };
-    if (parsed.node.kind === 'vector' || parsed.node.kind === 'matrix') {
-      return {
-        objectType: parsed.node.kind,
-        formula: renderFormula(parsed.node),
-        latex: renderLatex(parsed.node),
-      };
-    }
-  }
-  return { objectType: 'unsupported' };
+  const objectType = prolog === RPL_PROLOG.DOSYMB ? 'algebraic' : 'matrix';
+  if (nibbles.some(byte => byte > 15)) return { objectType, error: '无效 nibble' };
+  const parsed = parseObject(nibbles, 0, 0);
+  if (typeof parsed === 'string') return { objectType, error: parsed };
+  if (parsed.next !== nibbles.length) return { objectType, error: '对象含多余数据' };
+  if (!renderable(parsed.node)) return { objectType, error: '对象过深或缺少操作数' };
+  return {
+    objectType: objectType === 'matrix' && parsed.node.kind === 'vector' ? 'vector' : objectType,
+    formula: renderFormula(parsed.node),
+    latex: renderLatex(parsed.node),
+  };
 }
 
 /** 便捷入口：直接解 `read_stack` 返回的 `nibblesBase64`。 */
 export function decodeStackNibbles(base64: string): RPLDecodeResult {
-  return decodeRPLObject(nibblesFromBase64(base64));
+  const nibbles = readNibbles(base64);
+  return nibbles ? decodeRPLObject(nibbles) : { objectType: 'unsupported' };
 }
