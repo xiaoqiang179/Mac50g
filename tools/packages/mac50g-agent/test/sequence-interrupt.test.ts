@@ -142,3 +142,20 @@ test('末步已读回但交还锁无回执，保留完整现场并阻止同一�
   assert.deepEqual(f.press(), [['two', 'enter'], ['enter'], ['add']]);
   assert.deepEqual(f.log.slice(-2), [cancel, unlock]);
 });
+
+test('用户停止与部分接收回执同时到达，报告真实前缀后即释放，不能追加读写', async () => {
+  const f = await fixture();
+  f.transport.handle = async (...args) => {
+    if (args[0] !== 'press_keys') return f.serve(...args);
+    f.controller.abort();
+    return { accepted: ['two'], rejected: [], cancelled: true };
+  };
+  const result = await f.run();
+  assert.equal(result.status, 'interrupted');
+  assert.equal(result.executed, 0);
+  assert.equal(result.error.code, 'press_cancelled');
+  assert.equal(result.error.inputSent, true);
+  assert.equal(result.stack, null);
+  assert.deepEqual(f.keys, ['two']);
+  assert.deepEqual(f.log.slice(-3).map(c => c.name), ['press_keys', 'cancel', 'unlock_input']);
+});

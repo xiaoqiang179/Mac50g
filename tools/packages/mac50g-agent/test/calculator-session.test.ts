@@ -252,3 +252,30 @@ test("拒绝非法租期和失真的加锁回执，不对未获准令牌发送�
   }
   assert.deepEqual(calls.map(([name]) => name), Array(4).fill("lock_input"));
 });
+
+test("取消和部分回执同时到达时只保留宿主确认中止的按键，不放行后续输入", async () => {
+  for (const cancelled of [true, false]) {
+    const control = new AbortController();
+    const reply = { accepted: ["one"], cancelled };
+    let sent = 0;
+    const session = sessionWith(async name => {
+      if (name === "lock_input") return { token: "owner" };
+      if (name === "press_keys") {
+        sent++;
+        control.abort();
+        // 模拟工具链在交还同一次回执前异步登记观测数据。
+        await Promise.resolve();
+        await Promise.resolve();
+        return reply;
+      }
+      return { ok: true, locked: false };
+    });
+    await session.lock(30000, control.signal);
+    const request = session.tools.callTool("press_keys", { keys: ["one", "two"] });
+    if (cancelled) assert.equal(await request, reply);
+    else await assert.rejects(request, { name: "AbortError" });
+    await assert.rejects(session.tools.callTool("press_keys", { keys: ["three"] }), { name: "AbortError" });
+    assert.equal(sent, 1);
+    await session.close();
+  }
+});

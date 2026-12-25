@@ -1,3 +1,4 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { abortable, bindTimeoutSignal, throwIfAborted } from "./abort.js";
 import { DEFAULT_LOCK_TTL_MS, MAX_LOCK_TTL_MS } from "./limits.js";
 import type { MCPToolHandle } from "./mcp-client.js";
@@ -45,19 +46,30 @@ export class CalculatorSession {
   get tools(): MCPToolHandle {
     const lease = this.lease;
     if (!lease) throw new Error("计算器会话尚未锁定");
-    const invoke = async <T>(call: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal, cancel = false) => {
+    const invoke = async <T>(call: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal, method?: string) => {
       if (this.lease !== lease) throw new Error("计算器会话已结束");
       const remaining = lease.until - performance.now();
       if (remaining <= 0 || lease.closing.signal.aborted) throw new Error("计算器会话已过期");
       // 终止正在等待的调用，迟到的回执不能交给新会话。任务取消后仍需允许主动释放按键。
       const signals = [lease.closing.signal];
       if (signal) signals.push(signal);
-      if (!cancel && lease.signal) signals.push(lease.signal);
+      if (method !== "cancel" && lease.signal) signals.push(lease.signal);
       const bound = bindTimeoutSignal(AbortSignal.any(signals), Math.ceil(remaining));
       try {
         throwIfAborted(bound.signal);
-        const result = await abortable(call(bound.signal!), bound.signal);
-        throwIfAborted(bound.signal);
+        const pending = call(bound.signal!);
+        let result: T;
+        try {
+          result = await abortable(pending, bound.signal);
+          throwIfAborted(bound.signal);
+        } catch (error) {
+          if (method !== "press_keys" || !bound.signal?.aborted) throw error;
+          // 取消可能与部分接收回执同时到达。只给本轮异步包装留出处理回执的机会，不等断线请求。
+          const settled = await Promise.race([pending, nextTurn(undefined)]);
+          if (this.lease !== lease || lease.closing.signal.aborted || settled === undefined ||
+              (settled as { cancelled?: boolean } | null)?.cancelled !== true) throw error;
+          result = settled;
+        }
         if (performance.now() >= lease.until) throw new Error("计算器会话已过期");
         return result;
       } finally {
@@ -69,7 +81,7 @@ export class CalculatorSession {
       callTool: async (name, args, signal) => {
         if (name === "lock_input" || name === "unlock_input") throw new Error("不能通过工具管理输入锁");
         const params = ownedTools.has(name) ? { ...args, token: lease.token } : args;
-        const result = await invoke(stop => this.mcp.callTool(name, params, stop), signal, name === "cancel");
+        const result = await invoke(stop => this.mcp.callTool(name, params, stop), signal, name);
         if (name === "cancel" && (result as LockResult | undefined)?.ok === false) {
           lease.closing.abort();
           throw new Error("计算器会话已过期");
