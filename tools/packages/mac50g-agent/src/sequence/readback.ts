@@ -89,9 +89,9 @@ function decode({ frame, paper, objects, issue, device }: Sample): SequenceObser
   return { frame, paper, identities, nibbleCounts, stack: { depth: levels.length, levels }, issue, device };
 }
 
-function state(s: Status | null) {
+function state(s: Status | null, passive: boolean) {
   if (!s || s.romLoaded !== true || s.shutdown !== false) return 'device_unavailable';
-  if (s.inputLocked !== true) return 'lock_lost';
+  if (s.inputLocked !== !passive) return passive ? 'device_busy' : 'lock_lost';
   if (s.cpuIdle !== true || s.keyboardPending !== false || !Array.isArray(s.heldKeys) || s.heldKeys.length) return 'busy';
   if (s.stackDepthValid !== true || !Number.isSafeInteger(s.stackDepth) || s.stackDepth! < 0) return 'invalid_depth';
 }
@@ -102,13 +102,16 @@ interface ReadOptions {
   signal?: AbortSignal;
   sessionID?: string;
   expectedInput?: string;
+  passive?: boolean;
 }
 
 export async function readSequenceSnapshot(
   mcp: Pick<MCPToolHandle, 'callTool'>,
-  { timeoutMs = 5000, intervalMs = 100, signal, sessionID, expectedInput }: ReadOptions = {},
+  { timeoutMs = 5000, intervalMs = 100, signal, sessionID, expectedInput, passive = false }: ReadOptions = {},
 ): Promise<SequenceObservation> {
   throwIfAborted(signal);
+  // 只读请求不占用输入锁，也不可用来给执行器提供起始授权。
+  if (passive && (sessionID || expectedInput)) return failure('invalid_snapshot');
   const timeout = AbortSignal.timeout(timeoutMs);
   const stop = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const read = (name: string) => {
@@ -120,13 +123,13 @@ export async function readSequenceSnapshot(
   try {
     for (;;) {
       const before = await read('get_status') as Status;
-      const problem = state(before);
+      const problem = state(before, passive);
       if (problem && problem !== 'busy') return failure(problem);
       if (!problem) {
         const value = await read('read_stack_snapshot');
         const raw = capture.safeParse(value);
         const after = await read('get_status') as Status;
-        const end = state(after);
+        const end = state(after, passive);
         if (end && end !== 'busy') return failure(end);
         if (!raw.success) return failure('invalid_snapshot');
         const identity = device.safeParse(value);
@@ -136,7 +139,7 @@ export async function readSequenceSnapshot(
         }
         if (!end && before.stackDepth === after.stackDepth && raw.data.reason !== 'busy') {
           const next = sample(raw.data, after.stackDepth!, expectedInput);
-          if (identity.success) next.device = identity.data;
+          if (!passive && identity.success) next.device = identity.data;
           if (previous && isDeepStrictEqual(previous, next)) return decode(next);
           previous = next;
           issue = 'unstable_snapshot';
