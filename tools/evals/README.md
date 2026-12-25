@@ -68,7 +68,28 @@ pnpm --dir tools eval:sequence-replay evals/runs/sequence-v1/sequence-3.zip
 | Q03 | 两次响应均截断，没有可执行序列，实际发键 0 次 |
 
 无需本机 ZIP 的日常检查由 `pnpm --dir tools test` 覆盖，包括文档样本、模拟异常和传输层截断。
-真实设备行为留待隔离 ROM 阶段验证。
+
+### 序列预检和按键实测
+
+[离线预检](sequence/preflight.test.mjs)复用 16 道原题。[测试输入](sequence/preflight-fixtures.mjs)
+单独提供手写提案和本机核实后的剩余许可，检查三种步骤、跨步原始按键、旧对象、打印目标与次序。
+旧回放保留当时的执行事实。用新预检重交 Q12 的错误栈序、Q13 的连续退格和 Q15 的 `PRINT` 时，
+全部在首键前拒绝，不把历史上完成的前缀算成本次执行。
+
+下列最后一条命令需要本机合法 HP 50g 2.15 ROM。默认位置为 `emu48/hp4950emurom/rom.49g`，
+也可设置 `HP50G_ROM`。使用隔离的 C ABI 进程，不连接个人计算器或外部模型。
+
+```sh
+pnpm --dir tools --filter @mac50g/agent... run build
+node --test tools/evals/sequence/preflight.test.mjs
+swift build
+node --test tools/evals/sequence/encoding.smoke.mjs
+```
+
+[按键实测](sequence/encoding.smoke.mjs)为每条命令路径选取一组合法参数，比较栈深、原始 RPL 和纸带变化。
+另将通过预检的 16 组键序逐步送入[隔离探针](sequence/encoding_probe.py)，每步等待稳定并双读。
+逐层核对仍应存在的对象、栈底旧值及打印是否只在指定步骤发生。未对整套题重新判定答案或纸带内容，
+不能用该结果衡量模型规划成功率或正式执行器的完成率。
 
 ## 手册检索回归
 

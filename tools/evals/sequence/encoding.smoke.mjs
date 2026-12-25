@@ -112,3 +112,40 @@ test('隔离 ROM 逐项验证对象输入、每条命令路径及其旧栈保护
   assert.deepEqual([...results.keys()].sort(), Object.keys(samples).sort())
   t.diagnostic(`共 ${results.size} 条命令，${paths.length} 条实际按键路径`)
 })
+
+test('16 组合法提案的预检轨迹与隔离 ROM 逐步读回一致', async t => {
+  const { fixture, scene } = await import('./preflight-fixtures.mjs')
+  const { cases } = await import('./cases.mjs')
+  const { preflightSequence } = await import('../../packages/mac50g-agent/dist/src/sequence/preflight.js')
+  const plans = cases.map(({ id }, i) => {
+    const { steps, permit } = fixture(i)
+    const plan = preflightSequence({ steps }, permit, scene)
+    assert.ok(plan.steps, id + ' 预检未通过')
+    return plan.steps
+  })
+  const runs = probe(plans.map((steps, i) => ({ label: cases[i].id, segments: steps.map(s => s.keys) })))
+  let count = 0, prints = 0
+  for (const [i, steps] of plans.entries()) {
+    const frames = runs[i]
+    const old = frames[0].rpl
+    assert.equal(old.length, 1)
+    const objects = new Map()
+    for (const [j, step] of steps.entries()) {
+      const label = cases[i].id + ' 第 ' + step.step + ' 步'
+      const before = frames[j], after = frames[j + 1]
+      assert.equal(after.rpl.length, step.expected.length, label)
+      assert.equal(after.rpl.at(-1), old[0], label)
+      // 首次出现只取 ROM 的真实内容。复制、交换、后续运算和打印不能改变仍在栈上的同一对象。
+      step.expected.forEach((ref, level) => {
+        if (!objects.has(ref)) objects.set(ref, after.rpl[level])
+        assert.equal(after.rpl[level], objects.get(ref), label)
+      })
+      if (step.print) {
+        assert.ok(after.paper.startsWith(before.paper) && after.paper.length > before.paper.length, label)
+        prints++
+      } else assert.equal(after.paper, before.paper, label)
+      count++
+    }
+  }
+  t.diagnostic('共 ' + plans.length + ' 道题，' + count + ' 步，' + prints + ' 次打印')
+})
