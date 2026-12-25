@@ -141,3 +141,12 @@ export function createExecution(
     useLocalAnswer: () => task.wantsSound || !!plottedCurve() || !!planner?.state.completed.at(-1)?.output };
 
 }
+
+/** 仅在控制器已经选定隔离模式后调用。旧规划器、裸键和设备句柄都不进入模型工具表。 */
+export function sequenceExecutor(params: Pick<AgentParams, 'signal' | 'options' | 'mcp'>,
+    host: MCPToolInfo[], keys: string[], sequence: import('./sequence/execute.js').SequenceAuthorization) {
+  return createToolExecutor(host, {
+    sequence, mcp: params.mcp, keys, signal: params.signal, timeoutMs: params.options?.timeoutMs,
+    vision: true, settleMs: 0,
+  });
+}

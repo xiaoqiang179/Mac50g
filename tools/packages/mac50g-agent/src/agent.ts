@@ -1,3 +1,5 @@
+import { runSequenceLoop } from './sequence/loop.js'
+import type { TrialParams } from './sequence/controller.js'
 import { checkProvider, ModelError } from './providers/models.js'
 import { manualQuery, type Understanding } from './planning/intent.js'
 import { compactMessages, forModel, progressGuard } from './context.js'
@@ -320,4 +322,9 @@ async function runTool(
 
 function stringify(value: unknown): string {
   return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+// 与旧 runAgent 分开进入。这里不得自动准备设备、落锁或回退到旧规划器。
+export function runIsolatedAgent(params: TrialParams): Promise<AgentResult> {
+  return runSequenceLoop(params)
 }

@@ -96,6 +96,10 @@ export function createCheckpoint() {
   const memory = createObjectMemory()
   // 待澄清任务不导出到客户端，也不覆盖上次执行证据。
   let pending: PendingRequest | undefined
+  // 仅记录本会话真正动过设备的评测版本。取消和丢回执都不能让旧版本重新生效。
+  const usedRevisions = new Set<string>()
+  // 追问保留原话，不保存设备权限。回答问题后必须由本机会话重新核准。
+  let question: { original: string; question: string } | undefined
   const handles = new WeakMap<MCPToolHandle, MCPToolHandle>()
 
   function wrap(mcp: MCPToolHandle): MCPToolHandle {
@@ -191,7 +195,14 @@ export function createCheckpoint() {
 
   return {
     wrap, resume,
+    sequenceUsed: (revision: string) => usedRevisions.has(revision),
+    useSequence(revision: string) {
+      if (usedRevisions.has(revision)) throw Error('该任务版本已执行。')
+      usedRevisions.add(revision)
+    },
     // 尚未核准的澄清只留在本会话，不覆盖已执行任务，不能从客户端历史重建。
+    sequenceQuestion: () => question && { ...question },
+    setSequenceQuestion(value?: typeof question) { question = value && { ...value } },
     pendingRequest: () => pending && structuredClone(pending),
     setPending(value?: PendingRequest) { pending = value && structuredClone(value) },
     objects: memory.entries,
@@ -206,7 +217,7 @@ export function createCheckpoint() {
       task.outputs = structuredClone(outputs)
       task.uses = structuredClone(uses)
     },
-    begin(intent: string) { pending = undefined; task = newTask(intent) },
+    begin(intent: string) { pending = undefined; question = undefined; task = newTask(intent) },
     hasContinuation() { return !!task.continuation },
     takeContinuation() {
       const saved = task.continuation

@@ -9,7 +9,9 @@ import { clearStack, requestsClear, type ConfirmClear } from './clear-stack.js';
 import { status, type Language } from './language.js';
 import { searchManual, type ManualSearchResult } from './manual-search.js';
 import { abortable, bindTimeoutSignal, isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from './abort.js';
-import { blockedResult, deviceDisabled, runResolvedAgent, type AgentParams, type AgentResult } from './agent.js';
+import { isDeepStrictEqual } from 'node:util';
+import { isTrialProvider } from './sequence/dialogue.js';
+import { blockedResult, deviceDisabled, runIsolatedAgent, runResolvedAgent, type AgentParams, type AgentResult } from './agent.js';
 import { CalculatorSession } from './calculator-session.js';
 import { boundTranscript, routeUserContent } from './history.js';
 import { DEFAULT_MAX_ITERATIONS, DEFAULT_TIMEOUT_MS, lockTtlMs } from './limits.js';
@@ -22,6 +24,8 @@ import { observeTool, requestModel } from './run-steps.js';
 export { searchManual, type ManualSearchResult };
 
 export type AssistantParams = Omit<AgentParams, 'mcp' | 'understanding' | 'preparedPlan' | 'handbook'> & {
+  // 隔离评测由本机注入，不能从请求 JSON、对话或工具参数恢复。
+  sequenceTrial?: import('./sequence/dialogue.js').SequenceTrial;
   lookupHandbook?: (query: string, signal?: AbortSignal) => Promise<HandbookContext>;
   confirmClear?: ConfirmClear;
   openCalculator: (signal?: AbortSignal) => Promise<MCPToolHandle>;
@@ -64,6 +68,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
   let calculator: AgentParams["mcp"] | undefined;
   try {
     throwIfAborted(signal);
+    if (params.sequenceTrial && !isTrialProvider(params.provider.name)) throw Error('序列试验只允许模拟模型');
     checkProvider(params.provider, params.options?.vision);
     const { checkpoint } = params;
     // 保留无设备的理解、检索与追问；恢复和普通执行都必须在打开客户端前结束。
@@ -86,6 +91,27 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       checkpoint?.setPending();
       finish('ok', { route: 'recap', result: review });
       return review;
+    }
+    const trial = params.sequenceTrial;
+    if (trial && !requestsClear(params.intent)) {
+      // 跨轮恢复尚未开放，禁止已选择新流程的请求转入旧矩阵续做和直接按键路径。
+      if (/^(?:恢复任务|继续上次任务|\/resume)$/i.test(params.intent.trim())) {
+        return localAnswer('隔离序列暂不支持跨轮恢复，未发送按键。');
+      }
+      if (/^(?:取消|停止|\/cancel|\/stop)$/i.test(params.intent.trim())) {
+        checkpoint?.setSequenceQuestion();
+        checkpoint?.setPending();
+        return localAnswer(params.language === 'en' ? 'Cancelled.' : '已取消待办。');
+      }
+      const before = structuredClone(trial);
+      const handbook = await retrieveHandbook(params, signal);
+      if (!isDeepStrictEqual(before, params.sequenceTrial)) {
+        return localAnswer(params.language === 'en' ? 'The task has changed. No keys sent.' : '任务已变更，未发送按键。');
+      }
+      if (handbook?.parts.some(part => part.type === 'image')) checkProvider(params.provider, true);
+      const result = await runIsolatedAgent({ ...params, sequenceTrial: trial, handbook, signal });
+      finish('ok', { route: 'sequence', result });
+      return result;
     }
     if (/^(?:恢复任务|继续上次任务|\/resume)$/i.test(params.intent.trim())) {
       checkpoint?.setPending();
@@ -113,7 +139,9 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       finish('ok', { route: 'clarify', result });
       return result;
     };
-    const turn = resolveTurn(params.intent, checkpoint);
+    // 单独的清栈只能触发本机确认。隔离试验不能顺带解析或消费旧对象引用。
+    const turn: ReturnType<typeof resolveTurn> = trial && clear
+      ? { intent: params.intent } : resolveTurn(params.intent, checkpoint);
     if ('answer' in turn) {
       checkpoint?.setPending();
       return clarify(turn.answer);

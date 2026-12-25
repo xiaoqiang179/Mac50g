@@ -1,0 +1,289 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { runAssistant, type AssistantParams } from '../src/assistant.js';
+import { createCheckpoint } from '../src/checkpoint.js';
+import type { AgentEvent } from '../src/events.js';
+import { emptyHandbook } from '../src/handbook-content.js';
+import { ModelError } from '../src/providers/models.js';
+import type { LLMResponse, LLMProvider, ToolCall } from '../src/providers/provider.js';
+import type { SequenceTrial } from '../src/sequence/dialogue.js';
+import { fixture, operations } from './sequence-host.js';
+import { idle } from './sequence-sample.js';
+
+type Request = Parameters<LLMProvider['complete']>[0];
+type Response = LLMResponse | ((request: Request) => LLMResponse);
+const tool = (name: string, args: ToolCall['arguments'], id = name): LLMResponse => ({
+  kind: 'tool_calls', calls: [{ name, arguments: args, id }], replay: { reasoningContent: 'opaque-signature' },
+});
+const submit = (steps: unknown[] = operations, id = 'submit') => tool('execute_sequence', { steps }, id);
+const finish = (values = ['4'], prints = 0, id = 'claim') => tool('finish_task', { values, prints }, id);
+const ask = tool('ask_user', { question: '还缺一个输入值，请补充。' });
+const pause = tool('pause_request', { reason: 'mixed' });
+const read = tool('read_calculator', {});
+
+async function setup() {
+  const f = await fixture();
+  const trial: SequenceTrial = { revision: 'test', ready: true,
+    task: { permit: f.state.permit, goals: [{ cmd: '+', args: [{ input: 1 }, { input: 1 }] }] } };
+  const checkpoint = createCheckpoint();
+  const events: AgentEvent[] = [];
+  const requests: Request[] = [];
+  const queries: string[] = [];
+  const openings: number[] = [];
+  let locked = false;
+  const serve = f.transport.handle;
+  f.transport.handle = async (...args) => {
+    const result = await serve(...args);
+    if (args[0] === 'lock_input') locked = true;
+    if (args[0] === 'unlock_input') locked = false;
+    if (args[0] === 'get_status' && !locked) return { ...idle(1), inputLocked: false };
+    return result;
+  };
+  const run = (answers: Response[], extra: Partial<AssistantParams> = {}) => runAssistant({
+    intent: f.state.permit.intent, checkpoint, sequenceTrial: trial,
+    options: { maxIterations: 5 }, onEvent: e => events.push(e),
+    openCalculator: async () => { openings.push(requests.length); return f.context.mcp; },
+    lookupHandbook: async query => {
+      queries.push(query);
+      return { ...emptyHandbook([]), parts: [{ type: 'text', text: '原文。不要照抄 99' },
+        { type: 'image', mediaType: 'image/png', data: 'handbook-figure' }] };
+    },
+    provider: { name: 'script', async listModels() { return []; }, async complete(request) {
+      assert.equal(locked, false, '模型请求期间不得持有输入锁');
+      requests.push(request);
+      const response = answers.shift();
+      assert.ok(response, '多余的模型请求');
+      return typeof response === 'function' ? response(request) : response;
+    } },
+    ...extra,
+  });
+  return { f, trial, checkpoint, events, requests, queries, openings, run };
+}
+
+test('两次模型响应走完检索、提案、执行和复核，不发布流式猜测或许可', async () => {
+  const s = await setup();
+  const result = await s.run([request => {
+    request.callbacks?.onTextDelta?.('已经打印了 999');
+    return submit();
+  }, finish()]);
+  assert.equal(result.status, 'verified');
+  assert.equal(result.answer, '4');
+  assert.equal(result.verified, true);
+  assert.deepEqual(s.queries, [s.trial.task!.permit.intent]);
+  assert.deepEqual(s.openings, [1]);
+  assert.equal(s.requests.length, 2);
+  assert.equal(s.requests[0].messages.length, 1);
+  for (const request of s.requests) {
+    assert.doesNotMatch(JSON.stringify(request), /"permit"|sessionID|rawBase64|nibblesBase64|local-only|interpret_request|execute_plan|press_keys/);
+    assert.match(JSON.stringify(request.messages[0]), /handbook-figure/);
+  }
+  const [user, assistant, reply] = s.requests[1].messages;
+  assert.deepEqual(user, s.requests[0].messages[0]);
+  assert.ok(assistant.role === 'assistant' && assistant.replay?.reasoningContent === 'opaque-signature');
+  assert.ok(reply.role === 'tool_result' && Array.isArray(reply.content));
+  assert.deepEqual(reply.content.map(x => x.type), ['text', 'image']);
+  assert.ok(!s.requests[1].tools.some(t => t.name === 'execute_sequence'));
+  assert.equal(s.events.some(e => e.type === 'answer_delta'), false);
+  assert.doesNotMatch(JSON.stringify(s.events), /已经打印了 999|pngBase64|rawBase64|local-only/);
+  assert.deepEqual(s.checkpoint.snapshot().keys, result.keys);
+  assert.equal(s.checkpoint.snapshot().completed, 3);
+  const count = s.f.log.length;
+  const recap = await s.run([], { intent: '/recap' });
+  assert.match(recap.answer, /two enter/);
+  assert.equal(s.f.log.length, count);
+  assert.equal(s.queries.length, 1);
+});
+
+test('只读请求不加锁，不附带历史纸卷，也不能伪造写工具', async () => {
+  const s = await setup();
+  s.trial.readOnly = true;
+  const result = await s.run([read, finish(['7'])], { intent: '只读看栈' });
+  assert.equal(result.answer, '7');
+  assert.ok(result.verified);
+  assert.ok(s.requests.every(r => !r.tools.some(t => t.name === 'execute_sequence')));
+  assert.ok(s.f.log.every(c => ['get_status', 'read_stack_snapshot'].includes(c.name)));
+  assert.doesNotMatch(JSON.stringify(s.requests), /rawBase64|paperID|local-only/);
+  const count = s.openings.length;
+  assert.equal((await s.run([submit()])).verified, false);
+  assert.equal(s.openings.length, count);
+});
+
+test('追问仅在本机会话续接，混合请求暂停但不丢待办，显式控制不拉起旧执行器', async () => {
+  const s = await setup();
+  const trial = { ready: true, revision: 'question' };
+  const r = await s.run([ask], { sequenceTrial: trial, intent: '求和' });
+  assert.equal(r.status, 'awaiting_confirmation');
+  const saved = s.checkpoint.sequenceQuestion();
+  assert.equal(saved?.original, '求和');
+  const paused = await s.run([pause], { intent: '另做计算再教我操作', sequenceTrial: trial });
+  assert.equal(paused.verified, false);
+  assert.deepEqual(s.checkpoint.sequenceQuestion(), saved);
+  assert.ok(JSON.stringify(s.requests.at(-1)?.messages).includes('求和'));
+  const permit = s.trial.task!.permit;
+  permit.intent = '求和\n2';
+  permit.inputs = [{ value: '2', source: { kind: 'user', start: 3, text: '2' } }];
+  const other = await s.run([submit()], { checkpoint: createCheckpoint(), intent: '2', history: [
+    { role: 'user', content: '求和' },
+  ] });
+  assert.equal(other.verified, false);
+  assert.equal(s.openings.length, 0);
+  assert.equal((await s.run([submit(), finish()], { intent: '2' })).verified, true);
+  assert.equal(s.checkpoint.sequenceQuestion(), undefined);
+  const calls = s.queries.length;
+  for (const intent of ['/resume', '/manual', '/tutor', '停止', '/cancel']) await s.run([], { intent });
+  assert.equal(s.openings.length, 1);
+  assert.equal(s.queries.length, calls);
+});
+
+test('截断、无 JSON、声明早于执行、任意设备工具和多工具混入都不能发键', async () => {
+  for (const action of [
+    { kind: 'final', text: '答案是4，已打印。' } as const,
+    finish(), tool('press_keys', { keys: ['one'] }), tool('execute_plan', {}),
+    { kind: 'tool_calls' as const, calls: [
+      { id: '1', name: 'execute_sequence', arguments: { steps: operations } },
+      { id: '2', name: 'pause_request', arguments: { reason: 'mixed' } },
+    ] },
+    (r: Request) => { r.callbacks!.onModelFinish!(true); return submit(); },
+    () => { throw new ModelError('model_truncated'); },
+    () => { throw Object.assign(Error('额度不足'), { reason: 'budget' }); },
+  ]) {
+    const s = await setup();
+    const result = await s.run([action]);
+    assert.equal(result.verified, false);
+    assert.doesNotMatch(result.answer, /已打印/);
+    assert.equal(s.openings.length, 0);
+    assert.deepEqual(s.f.log, []);
+  }
+});
+
+test('错误命令零输入修订，重复错误适时停止且不会退回旧执行器', async () => {
+  const bad = (id: string) => submit([{ push: '2' }, { cmd: 'MISSING' }], id);
+  const s = await setup();
+  const result = await s.run([bad('a'), submit(), finish()]);
+  assert.ok(result.verified);
+  assert.deepEqual(s.f.press(), [['two', 'enter'], ['enter'], ['add']]);
+  const stuck = await setup();
+  assert.equal((await stuck.run([bad('a'), bad('b')])).status, 'rejected');
+  assert.deepEqual(stuck.f.press(), []);
+  assert.equal(stuck.requests.length, 2);
+});
+
+test('目标未达时可以只补后缀，目标已达后只能改声明且禁止重放', async () => {
+  const s = await setup();
+  const result = await s.run([submit(operations.slice(0, 2)), finish(['2']),
+    submit(operations.slice(2), 'fix'), finish(['4'], 0, 'correct')]);
+  assert.equal(result.status, 'verified');
+  assert.deepEqual(s.f.press(), [['two', 'enter'], ['enter'], ['add']]);
+  const wrong = await setup();
+  assert.equal((await wrong.run([submit(), finish(['9']), finish(['9'], 0, 'still-wrong')])).status, 'mismatch');
+  assert.equal(wrong.f.press().length, 3);
+  const replay = await setup();
+  assert.equal((await replay.run([submit(), submit(operations, 'copy')])).verified, false);
+  assert.equal(replay.f.press().length, 3);
+});
+
+test('预算、设备禁用和用户取消均保留实测前缀，不自动调用模型补救', async () => {
+  const disabled = await setup();
+  assert.ok((await disabled.run([submit()], { options: { deviceAccess: 'disabled' } })).deviceBlocked);
+  assert.deepEqual(disabled.f.log, []);
+  const partial = await setup();
+  assert.equal((await partial.run([submit()], { options: { maxIterations: 1 } })).status, 'partial');
+  assert.equal(partial.requests.length, 1);
+  const stopped = await setup();
+  const controller = new AbortController();
+  await assert.rejects(stopped.run([submit(), () => { controller.abort(); return finish(); }],
+    { signal: controller.signal }), { reason: 'cancelled', keys: ['two', 'enter', 'enter', 'add'] });
+  assert.equal(stopped.f.press().length, 3);
+  const revoked = await setup();
+  assert.equal((await revoked.run([() => { revoked.trial.revision = 'new'; return submit(); }])).verified, false);
+  assert.equal(revoked.openings.length, 0);
+});
+
+test('补救两次被拒时保留已核实的栈与按键，零输入拒绝不替换待办', async () => {
+  const bad = (id: string) => submit([{ cmd: 'BOGUS' }], id);
+  const s = await setup();
+  s.checkpoint.begin('上次任务');
+  const question = { original: '输入', question: '输入什么？' };
+  s.checkpoint.setSequenceQuestion(question);
+  const rejected = await s.run([bad('a'), bad('b')]);
+  assert.equal(rejected.status, 'rejected');
+  assert.equal(rejected.readBack, false);
+  assert.deepEqual(s.checkpoint.sequenceQuestion(), question);
+  assert.equal(s.checkpoint.snapshot().intent, '上次任务');
+  assert.equal(s.checkpoint.sequenceUsed('test'), false);
+  assert.ok(!s.requests[1].tools.some(t => t.name === 'finish_task'));
+  const result = await s.run([submit(operations.slice(0, 2)), bad('a'), bad('b')]);
+  assert.equal(result.status, 'partial');
+  assert.equal(result.readBack, true);
+  assert.equal(result.stack?.text, '2');
+  assert.equal(result.keys.length, 3);
+  assert.equal(s.checkpoint.snapshot().completed, 2);
+  assert.ok(s.checkpoint.sequenceUsed('test'));
+  assert.equal((await s.run([])).status, 'rejected');
+  assert.equal(s.f.press().length, 2);
+});
+
+test('取锁或解锁失败时只有一次拒绝回执，不能重用未确认的现场', async () => {
+  for (const name of ['lock_input', 'unlock_input', 'read_stack_snapshot']) {
+    const s = await setup();
+    const serve = s.f.transport.handle;
+    s.f.transport.handle = async (...args) => {
+      if (args[0] === name) throw new Error('local-only');
+      return serve(...args);
+    };
+    const result = await s.run([submit()]);
+    assert.equal(result.status, 'rejected');
+    assert.equal(result.readBack, false);
+    assert.equal(s.requests.length, 1);
+    assert.deepEqual(s.f.press(), []);
+    assert.doesNotMatch(JSON.stringify(s.events), /local-only/);
+    assert.equal(s.events.filter(e => e.type === 'tool_result' && e.name === 'execute_sequence').length, 1);
+    assert.match(JSON.stringify(s.events), /baseline_unavailable/);
+  }
+});
+
+test('多次补充只续接同一待办，改题不拼接历史，检索期间换版本不会建立设备连接', async () => {
+  const s = await setup();
+  const trial: SequenceTrial = { ready: true, revision: 'a' };
+  await s.run([ask], { intent: '求和', sequenceTrial: trial });
+  await s.run([ask], { intent: '重复相加', sequenceTrial: { ...trial, continuation: true } });
+  assert.equal(s.checkpoint.sequenceQuestion()?.original, '求和\n重复相加');
+  const permit = s.trial.task!.permit;
+  permit.intent = '求和\n重复相加\n2';
+  permit.inputs = [{ value: '2', source: { kind: 'user', start: 8, text: '2' } }];
+  assert.ok((await s.run([submit(), finish()], { intent: '2' })).verified);
+  await s.run([ask], { intent: '求和', sequenceTrial: trial });
+  await s.run([ask], { intent: '改算平均数', sequenceTrial: trial });
+  assert.equal(s.checkpoint.sequenceQuestion()?.original, '改算平均数');
+  const changed = await setup();
+  const result = await changed.run([], { lookupHandbook: async () => {
+    changed.trial.revision = 'changed';
+    return emptyHandbook([]);
+  } });
+  assert.ok(!result.verified);
+  assert.equal(changed.requests.length, 0);
+  assert.equal(changed.openings.length, 0);
+});
+
+test('一段操作回到相同依赖且没有新副作用时停止，不循环发键', async () => {
+  const s = await setup();
+  const f = s.f;
+  f.frames.splice(3, 1, f.raw(2, 2, 7), f.raw(2, 2, 7));
+  const result = await s.run([submit(operations.slice(0, 2)), submit([{ cmd: 'SWAP' }, { cmd: 'SWAP' }], 'cycle')]);
+  assert.equal(result.status, 'partial');
+  assert.equal(f.press().length, 4);
+  assert.equal(s.requests.length, 2);
+});
+
+
+test('直接调用不允许误接外部模型，清栈只走本机控制入口', async () => {
+  const s = await setup();
+  await assert.rejects(s.run([], { provider: {
+    name: 'openai', listModels: async () => [], complete: async () => { throw Error('不应请求模型'); },
+  } }), /只允许模拟模型/);
+  const result = await s.run([], { intent: '清空堆栈', options: { deviceAccess: 'disabled' } });
+  assert.ok(result.deviceBlocked);
+  assert.deepEqual(s.queries, []);
+  assert.deepEqual(s.requests, []);
+  assert.deepEqual(s.openings, []);
+});

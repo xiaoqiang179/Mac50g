@@ -1,0 +1,47 @@
+import { z } from 'zod';
+import type { MCPToolInfo } from '../providers/provider.js';
+import type { SequenceTask } from '../task-verification.js';
+import type { SequenceScene } from './preflight.js';
+import { sequenceTool } from './input.js';
+
+// 只有隔离控制器能注入。未提供可信目标时仍能问清需求，模型不能自行构造权限或开关。
+export interface SequenceTrial {
+  revision: string;
+  ready: boolean;
+  task?: SequenceTask;
+  // 仅本机可把这轮补充接到同一待办。与旧任务无关的新问题不能自动拼接。
+  continuation?: boolean;
+  readOnly?: boolean;
+  cas?: SequenceScene['cas'];
+}
+
+// 评测、网页及直接调用 runAssistant 都须在接触外部服务前拒绝非脚本提供者。
+export function isTrialProvider(name: string) {
+  return ['script', 'mock', 'offline', 'fake'].includes(name);
+}
+
+export const finishClaim = z.strictObject({
+  values: z.array(z.string().min(1)).max(256),
+  prints: z.int().min(0).max(24),
+});
+export const question = z.strictObject({ question: z.string().trim().min(1).max(500) });
+export const pause = z.strictObject({ reason: z.enum(['manual', 'tutor', 'mixed', 'unsupported', 'cancel']) });
+export const read = z.strictObject({});
+
+function tool(name: string, description: string, schema: z.ZodType): MCPToolInfo {
+  const { $schema, ...inputSchema } = z.toJSONSchema(schema, { io: 'input' });
+  return { name, description, inputSchema };
+}
+
+// 末轮声明和追问都是本地消息，绝不交给设备或当作任意 MCP 调用。
+export function dialogueTools(access: 'write' | 'read' | 'none', observed: boolean, complete: boolean) {
+  const tools = [
+    tool('ask_user', '缺少必要信息时只提出一个具体问题，不执行任何操作。', question),
+    tool('pause_request', '暂停手册问答、跟练、混合或无法支持的请求。用户取消待办时用 cancel。', pause),
+  ];
+  if (access !== 'none' && !observed) tools.push(tool('read_calculator', '只读取当前栈和 LCD，不改动计算器。', read));
+  if (access === 'write' && !complete) tools.push(sequenceTool);
+  if (observed) tools.push(tool('finish_task',
+    '仅在全部目标完成后报告。values 从栈顶起逐层照录全部新增结果对象的 value 字符串，不含原有层。只读任务填所有层。prints 为本轮各段合计打印次数。', finishClaim));
+  return tools;
+}

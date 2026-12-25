@@ -1,3 +1,4 @@
+import { ModelError } from './providers/models.js';
 import { readInterpretation } from './planning/intent.js';
 import type { HandbookContext } from './handbook-content.js';
 import type { AgentEvent } from './events.js';
@@ -73,6 +74,8 @@ export async function requestModel(
         },
       },
     });
+    // 即使适配器交回了可解析的工具参数，已报告的截断也不得到达执行器。
+    if (modelMetrics.truncated) throw new ModelError('model_truncated');
     // 脚本和不支持流式回调的供应商只有 complete 的返回值。
     if (!modelMetrics.responded) {
       modelMetrics.responded = true;

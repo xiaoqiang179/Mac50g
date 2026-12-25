@@ -1,0 +1,151 @@
+import { abortable, isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from '../abort.js';
+import type { AgentResult } from '../agent.js';
+import { compactMessages } from '../context.js';
+import { boundTranscript, routeUserContent } from '../history.js';
+import { status } from '../language.js';
+import { DEFAULT_MAX_ITERATIONS } from '../limits.js';
+import type { ConversationMessage } from '../providers/provider.js';
+import { ModelError } from '../providers/models.js';
+import { requestModel, observeTool } from '../run-steps.js';
+import { sequenceSystemPrompt } from '../system-prompt.js';
+import { verifySequenceTask, type TaskStatus } from '../task-verification.js';
+import { createTrialController, type TrialParams } from './controller.js';
+import { dialogueTools, finishClaim, pause, question, read } from './dialogue.js';
+import type { SequenceResult } from './result.js';
+
+export async function runSequenceLoop(params: TrialParams): Promise<AgentResult> {
+  const { signal, language, onEvent, options, checkpoint, intent } = params;
+  const keys: string[] = [];
+  const controller = createTrialController(params, keys);
+  const pending = checkpoint?.sequenceQuestion();
+  const history = routeUserContent(intent, boundTranscript(params.history));
+  const content = pending ? JSON.stringify({ pending, current: history }) : history;
+  const messages: ConversationMessage[] = [{ role: 'user', content }];
+  const system = sequenceSystemPrompt(language);
+  const used = new Set<string>();
+  const max = Math.min(options?.maxIterations ?? DEFAULT_MAX_ITERATIONS, DEFAULT_MAX_ITERATIONS);
+  let last: SequenceResult | undefined;
+  let explicitRead = false;
+  let calls = 0, stalled = 0, corrections = 0;
+  const english = language === 'en';
+  const interrupted = english ? 'The task is incomplete. No more keys will be sent.' : '任务尚未完成，已停止后续按键。';
+
+  function finish(state: TaskStatus, answer: string, reason = answer): AgentResult {
+    const snapshot = explicitRead ? controller.initial() : undefined;
+    const top = (last ? last.stack : snapshot?.stack)?.levels[0];
+    const displayText = (last ? last.display : snapshot?.frame?.display)?.text;
+    const evidence = {
+      status: state, verified: state === 'verified', mismatch: state === 'mismatch',
+      readBack: !!(last ? last.stack || last.display : snapshot?.stack), displayText,
+      stack: top ? { objectType: top.type, text: top.value ?? undefined } : undefined,
+    };
+    if (keys.length) checkpoint?.finish(evidence.verified);
+    onEvent?.({ type: 'evidence', ...evidence, reason });
+    return { ...evidence, answer, keys, toolCallCount: calls };
+  }
+
+  const stop = (reason: string) => finish(keys.length ? 'partial' : 'rejected', reason);
+  const invalid = () => stop(english ? 'Invalid or incomplete action. Execution stopped.' : '模型未给出完整、有效的单一操作，已停止。');
+  try {
+    for (let iteration = 1; iteration <= max; iteration++) {
+      throwIfAborted(signal);
+      if (!controller.current()) return stop(interrupted);
+      const observed = !!last || explicitRead;
+      const tools = dialogueTools(controller.access, observed, !!controller.evidence());
+      if (iteration === 1) params.log?.write('agent_setup', { system, tools, mode: 'sequence' });
+      onEvent?.(status('thinking', language));
+      // 推理与未核准的答复都不能直接流到最终答案，保留供应商回放字段供下一轮使用。
+      const { response, streamedText } = await abortable(requestModel({ ...params, onEvent: undefined },
+        { phase: 'agent', iteration, recovery: stalled > 0 }, {
+          system, tools, signal, messages: checkpoint ? compactMessages(messages, 1, checkpoint) : messages.slice(),
+        }), signal);
+      throwIfAborted(signal);
+      if (!controller.current()) return stop(interrupted);
+      if (response.kind !== 'tool_calls' || response.calls.length !== 1) return invalid();
+      const [call] = response.calls;
+      if (!call.id?.trim() || used.has(call.id) || !tools.some(tool => tool.name === call.name)) return invalid();
+      used.add(call.id);
+      calls++;
+      messages.push({ role: 'assistant', content: streamedText, toolCalls: response.calls, replay: response.replay });
+      const args = call.arguments;
+
+      if (call.name === 'pause_request') {
+        const parsed = pause.safeParse(args);
+        if (!parsed.success) return invalid();
+        if (parsed.data.reason === 'cancel') {
+          checkpoint?.setSequenceQuestion();
+          return stop(english ? 'Pending task cancelled.' : '已取消待办。');
+        }
+        return stop(keys.length ? interrupted : english ? 'This request is paused. Only calculator operations are available.'
+          : '本次请求已暂停。当前仅支持计算器操作，不能只执行混合请求的一部分。');
+      }
+      if (call.name === 'ask_user') {
+        const parsed = question.safeParse(args);
+        if (!parsed.success || keys.length) return invalid();
+        const joined = pending && pending.original + '\n' + intent;
+        const continued = joined && (params.sequenceTrial.continuation || params.sequenceTrial.task?.permit.intent === joined);
+        checkpoint?.setSequenceQuestion({ original: continued ? joined : intent, question: parsed.data.question });
+        return finish('awaiting_confirmation', parsed.data.question);
+      }
+      if (call.name === 'finish_task') {
+        const parsed = finishClaim.safeParse(args);
+        if (!parsed.success) return invalid();
+        const evidence = controller.evidence();
+        const verdict = evidence && verifySequenceTask(parsed.data, evidence, language);
+        if (verdict?.verified) {
+          if (keys.length) checkpoint?.setSequenceQuestion();
+          return finish(verdict.status, verdict.answer, verdict.reason);
+        }
+        if (++corrections > (options?.verificationRetries ?? 1) || iteration >= max) {
+          return verdict ? finish(verdict.status, verdict.answer, verdict.reason) : stop(interrupted);
+        }
+        // 缺目标时只提示继续核对原题。禁止把本机参考目标反向提示给模型。
+        messages.push({ role: 'tool_result', toolCallId: call.id, name: call.name,
+          content: verdict?.reason ?? '目标还未全部核实，请按原题与现有回执检查缺项。' });
+        stalled++;
+        continue;
+      }
+      if (options?.deviceAccess !== undefined && options.deviceAccess !== 'enabled') {
+        return { ...finish('rejected', english ? 'Device access is disabled.' : '设备已禁用，本次未操作计算器。'),
+          deviceBlocked: true };
+      }
+      if (call.name === 'read_calculator') {
+        if (!read.safeParse(args).success) return invalid();
+        const scene = await controller.observe();
+        if (!scene?.stack || scene.issue || !scene.frame?.display) return stop(interrupted);
+        explicitRead = true;
+        const view = await observeTool(params, { phase: 'agent', iteration }, { id: call.id, name: call.name, args: {} },
+          async () => ({ stack: scene.stack, display: scene.frame!.display }));
+        messages.push({ role: 'tool_result', toolCallId: call.id, name: call.name,
+          content: [{ type: 'text', text: JSON.stringify(view) }, scene.frame.lcd] });
+        continue;
+      }
+      if (call.name !== 'execute_sequence') return invalid();
+      const { event, message } = await controller.execute(call, iteration);
+      messages.push(message);
+      throwIfAborted(signal);
+      const result = event.result;
+      if (result.status === 'rejected') {
+        // 静态拒绝没有写入。不能让空回执抹掉上一段的真实栈，也不能把基线当成执行结果。
+        if (controller.blocked() || ++stalled >= 2 || iteration === max) return stop(result.error.message);
+        continue;
+      }
+      last = result;
+      if (last.status === 'unknown') return finish('unknown', last.error.message);
+      if (last.status === 'interrupted') return finish('partial', last.error.message);
+      if (controller.stagnant() && !controller.evidence()) return stop(interrupted);
+      stalled = 0;
+    }
+    return stop(english ? 'Response budget exhausted.' : '模型响应预算已用完，未确认任务完成。');
+  } catch (error) {
+    if (signal?.aborted || isAbortError(error) || error instanceof RunStopped) {
+      const code = error instanceof RunStopped ? error.reason : isTimeoutReason(signal?.reason) ? 'timeout' : 'cancelled';
+      throw new RunStopped(code === 'timeout' ? '任务超时，已停止输入。' : '任务已中止。', code, keys);
+    }
+    if (error instanceof ModelError) return stop(error.localized(language));
+    if (error instanceof Error && 'reason' in error && error.reason === 'budget') {
+      return stop(english ? 'Model budget exhausted.' : '模型预算耗尽，已停止。');
+    }
+    throw error;
+  }
+}
