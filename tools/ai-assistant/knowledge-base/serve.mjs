@@ -8,14 +8,17 @@ import { pipeline } from 'node:stream/promises';
 import { parseArgs } from 'node:util';
 import { defaultDb, search } from './query.mjs';
 
-const { values } = parseArgs({ options: { port: { type: 'string', default: '5077' } } });
+// 库文件仅由启动命令选择，网页请求不能切换到本机其他文件。
+const { values } = parseArgs({ options: {
+  port: { type: 'string', default: '5077' }, db: { type: 'string', default: defaultDb },
+} });
 if (!/^[1-9]\d{0,4}$/.test(values.port) || Number(values.port) > 65535) {
   throw new Error('--port 必须是 1 到 65535 之间的整数');
 }
 const port = Number(values.port);
 const hosts = new Set(['127.0.0.1:' + port, 'localhost:' + port]);
 if (port === 80) hosts.add('127.0.0.1').add('localhost');
-const db = new DatabaseSync(defaultDb, { readOnly: true });
+const db = new DatabaseSync(values.db, { readOnly: true });
 const image = db.prepare("SELECT data FROM images WHERE id=? AND mime='image/png'");
 
 // 只允许固定资源，URL 中的路径和查询参数均不能参与文件路径拼接。

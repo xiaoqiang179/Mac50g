@@ -32,7 +32,7 @@ export function textHits(db: DatabaseSync, query: string): TextHit[] {
   query = query.trim();
   if (!query) return [];
   const q = fold(query);
-  if (/^[A-Z]\d{3}$/.test(q) && db.prepare('SELECT 1 FROM blocks WHERE id=?').get(q)) {
+  if (/^[A-Z]\d{3,}$/.test(q) && db.prepare('SELECT 1 FROM blocks WHERE id=?').get(q)) {
     return [{ id: q, field: 'id', priority: 10, bm25: null, titleTerms: [] }];
   }
   // 保留命令两端的箭头和运算符。混合查询只把独立命令片段提升到精确层，

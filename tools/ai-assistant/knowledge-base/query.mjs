@@ -65,8 +65,11 @@ export async function search(db, query, mode, top, signal) {
     }
   }
 
+  // 原文库保留独立的检索描述。旧版 source_excerpt 只有部分命令有值，不能当作完整原文。
+  const original = columns.includes('original_text') ? 'b.original_text AS original, ' : '';
   const block = db.prepare(
-    'SELECT b.kind, b.command_name AS command, b.title_zh AS titleZh, b.title_en AS titleEn, ' +
+    'SELECT ' + original +
+    'b.kind, b.command_name AS command, b.title_zh AS titleZh, b.title_en AS titleEn, ' +
     'b.body_zh AS bodyZh, b.body_en AS bodyEn, b.chapter, b.book AS bookId, d.name AS book, d.pdf, ' +
     'b.start_page AS startPage, b.end_page AS endPage ' +
     'FROM blocks b JOIN documents d ON d.book=b.book WHERE b.id=?'
@@ -103,6 +106,7 @@ function printHits(report, full) {
     console.log('   %s · %s PDF %s · %s', hit.kind, hit.book, pages, reason.join(' · '));
     if (full) {
       console.log('   %s\n   %s', hit.bodyEn, hit.bodyZh);
+      if (hit.original) console.log('   手册原文\n%s', hit.original);
       for (const note of hit.figureNotes) console.log('   PDF %d 图注  %s\n   %s', note.page, note.en, note.zh);
       for (const image of hit.images) console.log('   PDF %d  %s', image.page, image.path);
       console.log('   ' + hit.reader);

@@ -107,6 +107,20 @@ python3 -m unittest discover -s tools/evals -p test_manual_blocks.py
 数据库、原版 PDF、模型及 Python 环境均只留在本机。用支持原生 TypeScript 和内置 SQLite
 的 Node.js 启动，已用 Node.js 26.13.1 验证。
 
+已建好原文库时，在仓库根目录用以下命令查看。原文版分开保存中英文检索索引与英文原文。
+原版图保留表格、按键和数学公式。PDF 文字层可复制，特殊字形和二维排版以原图为准。
+命令行加 `--full` 可见完整文字和图片路径，JSON 中的 `original` 是原文，
+`bodyZh`、`bodyEn` 是检索描述。每版编号仅在本库内有效。
+
+```sh
+kb=tools/ai-assistant/knowledge-base
+db="$kb/local/handbooks-original/HP50g-original.sqlite"
+node "$kb/query.mjs" "单位换算" --db "$db" --mode text --full
+node "$kb/serve.mjs" --db "$db"
+```
+
+省略 `--db` 时沿用旧版双语摘要库。
+
 ```sh
 node tools/ai-assistant/knowledge-base/serve.mjs
 ```

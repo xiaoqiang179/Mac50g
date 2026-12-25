@@ -51,6 +51,29 @@ test('同一原图多页复用只计一次，行内字形和无向量裁图不�
 
 const local = { skip: !existsSync(defaultDb) && '未安装本机双语库' };
 
+test('原文库按编号返回完整原文，双语索引独立保留', async t => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  // 用不含原文词的索引，防止把短描述误当成原文，或把同页其他段落拼入正文。
+  db.exec(`
+    CREATE TABLE documents(book,name,pdf);
+    CREATE TABLE blocks(id,kind,command_name,title_zh,title_en,body_zh,body_en,chapter,book,
+      start_page,end_page,original_text);
+    CREATE TABLE pages(book,page,visual_note,visual_note_en);
+    CREATE TABLE search(id,visual_note);
+    CREATE TABLE block_images(block_id,page,page_ordinal,image_id,link_basis,ordinal);
+    INSERT INTO documents VALUES('a','参考手册','reference.pdf');
+    INSERT INTO blocks VALUES('A1001','专题',NULL,'主题','Topic','关键词','Index','Chapter','a',
+      10,11,'First paragraph.' || char(10) || 'Second paragraph.');
+    INSERT INTO block_images VALUES('A1001',11,0,'b','原文版面',2),('A1001',10,0,'a','原文版面',1);
+  `);
+  const { results: [hit] } = await search(db, 'a1001', 'text', 1);
+  assert.equal(hit.original, 'First paragraph.\nSecond paragraph.');
+  assert.equal(hit.bodyZh, '关键词');
+  assert.equal(hit.bodyEn, 'Index');
+  assert.deepEqual(hit.images.map(i => i.page), [10, 11]);
+});
+
 test('双语词、符号方向、同名命令和页级图注', local, t => {
   const db = new DatabaseSync(defaultDb, { readOnly: true });
   t.after(() => db.close());
@@ -73,6 +96,7 @@ test('按块取配图，保留跨页、图号及双语说明', local, async t =>
     const { results } = await search(db, query, 'text', 5);
     assert.equal(results.length, 1);
     const hit = results[0];
+    assert.equal(hit.original, undefined);
     assert.ok(hit.bodyZh && hit.bodyEn && hit.figureNotes.length);
     assert.ok(hit.figureNotes.every(n => n.zh && n.en && n.page >= hit.startPage && n.page <= hit.endPage));
     assert.deepEqual(hit.images.map(i => i.page), pages);

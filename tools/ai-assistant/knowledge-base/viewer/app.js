@@ -100,7 +100,7 @@ function gallery(images) {
   article.append(title, grid);
 }
 function label(image) {
-  return 'PDF ' + image.page + ' · ' + (image.ordinal ? '图 ' + image.ordinal : '命令原文');
+  return 'PDF ' + image.page + ' · ' + (image.ordinal ? '图 ' + image.ordinal : '原文版面');
 }
 function showBlock(hit) {
   source(hit.id, hit.bookId, hit.startPage, pages(hit), hit.kind);
@@ -113,8 +113,18 @@ function showBlock(hit) {
     badges.append(el('span', '向量 #' + vector.rank + ' · ' + lang + ' ' + vector.score.toFixed(4), 'vector'));
   }
   article.append(badges);
+  // 中文和英文是检索辅助信息。切换显示语言时保留原文和按键、公式的原版图。
+  if (hit.original != null) article.append(el('h2', '检索索引'));
   if (language !== 'en') article.append(el('p', hit.bodyZh, 'bodyText'));
   if (language !== 'zh') article.append(el('p', hit.bodyEn, 'bodyText'));
+  if (hit.original) {
+    const transcript = el('details');
+    transcript.append(el('summary', '查看原文文字层 · 公式与按键以原版图为准'),
+      el('div', hit.original, 'original'));
+    // PDF 数学字体和按键有时只有私用区字形，优先展示完整排版。
+    transcript.open = !hit.images.some(image => image.ordinal === 0);
+    article.append(transcript);
+  }
   gallery(hit.images);
   if (hit.figureNotes.length) {
     const notes = el('details');
