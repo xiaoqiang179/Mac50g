@@ -14,11 +14,13 @@ struct TraceEvent: Sendable {
     var type: String { record.type }
     var duration: Int? { reply["durationMs"].int ?? record["durationMs"].int }
     var modelCall: Bool { type == "model_request" }
+    var budgetBlocked: Bool { modelCall && reply["blocked"].text == "budget" }
     var tool: Bool { type == "tool_start" }
     var arguments: TraceValue { proposal.exists ? proposal : record["args"] }
     var isFailure: Bool { error.exists || TraceRun.failed(status) }
     var status: String {
         if type == "run_end" { return TraceRun.status(record) }
+        if budgetBlocked { return "blocked" }
         if type == "model_error" || reply.type == "model_error" || type == "log_serialize_error" { return "error" }
         if let state = result["status"].text ?? reply["status"].text ?? record["status"].text { return state }
         if error.exists { return "error" }
@@ -28,7 +30,7 @@ struct TraceEvent: Sendable {
     var label: String { record["stage"].text ?? record["name"].text ?? type }
     var searchText: String {
         let commands = arguments["steps"].items.map { $0.display }.joined(separator: " ")
-        return [label, status, record["phase"].text, error["code"].text, error["message"].text, commands]
+        return [label, status, record["phase"].text, record["reason"].text, error["code"].text, error["message"].text, commands]
             .compactMap { $0 }.joined(separator: " ")
     }
 }
@@ -42,6 +44,8 @@ struct TraceRun: Sendable {
     let partial: Bool
     let firstFailure: Int?
     var modelCalls: [TraceEvent] { events.filter(\.modelCall) }
+    // 预算拦截保留在时间线上，但没有向模型发请求，不能增加调用次数或冲掉已知用量。
+    var countedCalls: [TraceEvent] { modelCalls.filter { !$0.budgetBlocked } }
     var status: String { Self.status(end) }
     var keyCount: Int? { if case .array(let keys) = end["result"]["keys"] { return keys.count }; return nil }
 
@@ -59,7 +63,7 @@ struct TraceRun: Sendable {
     }
 
     func usage(_ key: String) -> Int? {
-        let calls = modelCalls
+        let calls = countedCalls
         let counts = calls.compactMap { $0.reply["modelMetrics"]["usage"][key].int ?? $0.reply["response"]["usage"][key].int }
         guard !counts.isEmpty, counts.count == calls.count else { return nil }
         var total = 0

@@ -59,9 +59,11 @@ struct TraceReport {
         if event.isFailure || event.type == "run_start" || event.type == "run_end" {
             let decisions = run.events.filter { $0.label == "sequence_rejected" }
             if let retry = decisions.first(where: { $0.id > event.id }), retry.status == "retry", event.isFailure {
-                report.section("retry", retry.record["reason"].text)
+                report.section("retry", TraceText.reason(retry.record))
             }
-            let stop = decisions.last { $0.status != "retry" }?.record["reason"].text ?? run.end["reason"].text
+            let stop = decisions.last { $0.status != "retry" }.flatMap { TraceText.reason($0.record) }
+                ?? TraceText.reason(run.end)
+                ?? (TraceRun.failed(run.status) ? run.events.last { $0.label == "finish" }.flatMap { TraceText.reason($0.record) } : nil)
             report.section("stop", stop, style: TraceRun.failed(run.status) ? .failure : .body)
         }
         switch event.type {
@@ -69,7 +71,10 @@ struct TraceReport {
             report.section("question", run.start["intent"].text)
             report.section("answer", run.end["result"]["answer"].text)
             report.section("run", run.stats, style: .code)
-            report.fields(run.start, excluding: ["intent"])
+            report.section("route", [run.start["executor"].text, run.end["route"].text].compactMap { $0 }.joined(separator: "   →   "))
+            report.section("agentBuild", run.start["agentBuild"].text, style: .code)
+            report.statistics(run)
+            report.fields(run.start, excluding: ["intent", "executor", "agentBuild"])
             report.add(.muted, run.start["runId"].text)
             if event.type == "run_end" { report.fields(run.end["result"], excluding: ["answer"]) }
         case "session_context":
@@ -77,11 +82,10 @@ struct TraceReport {
         case "model_request":
             let response = event.reply["response"]
             report.section("model", run.start["model"].text)
-            let metrics = event.reply["modelMetrics"]
-            if metrics.exists {
-                report.add(.heading, L10n.app("debug.usage"))
-                report.fields(metrics)
-            }
+            let outbound = run.events.filter { $0.parent == event.id && $0.type == "model_outbound" }
+            report.section("requestStage", event.budgetBlocked ? L10n.app("debug.reason_budget") :
+                outbound.isEmpty ? L10n.app("debug.outboundMissing") : L10n.app("debug.requestCount", String(outbound.count)))
+            report.metrics(event)
             report.section("response", response["text"].text)
             for call in response["calls"].items {
                 report.add(.heading, call["name"].text)
@@ -131,6 +135,56 @@ struct TraceReport {
             report.fields(row, excluding: ["scene", "error"])
         }
         return report
+    }
+
+    private mutating func statistics(_ run: TraceRun) {
+        let tools = run.events.filter(\.tool)
+        let errors = run.events.filter { ($0.tool || $0.modelCall) && $0.isFailure }
+        if !errors.isEmpty {
+            add(.heading, L10n.app("debug.failureList"))
+            for event in errors {
+                let index = event.record["iteration"].int.map { "#\($0)" }
+                let step = event.error["step"].int.map { L10n.app("debug.step", String($0)) }
+                add(.failure, [index, run.title(event), step, event.error["code"].text ?? TraceText.label(event.status)]
+                    .compactMap { $0 }.joined(separator: "   ·   "))
+            }
+        }
+        let calls = run.modelCalls
+        if !calls.isEmpty {
+            add(.heading, L10n.app("debug.usageBreakdown"))
+            for event in calls { add(.code, run.title(event) + "    " + run.subtitle(event)) }
+            if calls.contains(where: \.budgetBlocked) { add(.muted, L10n.app("debug.onlyAttempts")) }
+            let totals = [("cached", "cachedInputTokens"), ("reasoning", "reasoningTokens")].map {
+                L10n.app("debug.\($0.0)") + "   " + TraceText.count(run.usage($0.1))
+            }
+            // 回执里的用量不是账单。没有单价和计费明细时，不能按缓存命中量推算费用。
+            add(.muted, (totals + [L10n.app("debug.billed") + "   " + L10n.app("debug.missing")]).joined(separator: "    ·    "))
+        }
+        let mcp = run.events.filter { $0.type == "mcp_call" }
+        let sent = run.events.filter { $0.type == "device_step" && $0.label == "send" }
+        var lines = [L10n.app("debug.toolCount", String(tools.count))]
+        if !mcp.isEmpty { lines.append(L10n.app("debug.mcpCount", String(mcp.count))) }
+        if !sent.isEmpty { lines.append(L10n.app("debug.deviceCount", String(sent.count))) }
+        section("toolTotals", lines.joined(separator: "    ·    "))
+        if case .array(let keys) = run.end["result"]["keys"], !keys.isEmpty {
+            section("tracedKeys", keys.map(\.display).joined(separator: "  "), style: .code)
+        }
+    }
+
+    private mutating func metrics(_ event: TraceEvent) {
+        let metrics = event.reply["modelMetrics"]
+        let usage = metrics["usage"].exists ? metrics["usage"] : event.reply["response"]["usage"]
+        if usage.exists {
+            add(.heading, L10n.app("debug.usage"))
+            let names = [("input", "inputTokens"), ("output", "outputTokens"), ("cached", "cachedInputTokens"),
+                         ("reasoning", "reasoningTokens")]
+            for (label, key) in names {
+                add(.code, L10n.app("debug.\(label)") + "    " + TraceText.count(usage[key].int))
+            }
+        }
+        if let count = metrics["transportRetries"].int { add(.muted, L10n.app("debug.transportRetries") + "   \(count)") }
+        if metrics["recovery"].flag == true { add(.muted, L10n.app("debug.corrected")) }
+        if metrics["truncated"].flag == true { add(.failure, L10n.app("debug.truncated")) }
     }
 
     private mutating func problem(_ error: TraceValue) {

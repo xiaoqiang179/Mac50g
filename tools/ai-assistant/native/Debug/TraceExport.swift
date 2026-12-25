@@ -64,7 +64,7 @@ enum TraceExport {
 
     static func data(for run: TraceRun) throws -> Data {
         var result: [String: Any] = [
-            "format": "mac50g.diagnostics.v1", "calls": run.modelCalls.count, "damagedRows": run.damaged,
+            "format": "mac50g.diagnostics.v1", "calls": run.countedCalls.count, "damagedRows": run.damaged,
             "partialLine": run.partial, "events": run.events.map(event)
         ]
         result["executor"] = tag(run.start["executor"].text)

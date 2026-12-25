@@ -9,10 +9,26 @@ enum TraceText {
              "evidence", "task_context", "sequence_rejected", "finish", "approval", "schema", "compile", "draft",
              "baseline_read", "read_calculator", "ok", "verified", "completed", "rejected", "error", "unknown",
              "pending", "started", "cancelled", "interrupted", "awaiting_confirmation", "mismatch", "retry",
-             "readback", "approved", "declined", "blocked", "timeout", "paused", "incomplete", "failed", "insufficient":
+             "readback", "approved", "declined", "blocked", "timeout", "paused", "incomplete", "failed", "insufficient",
+             "baseline_lock", "baseline_unlock", "baseline", "passive_read", "permissions", "preflight", "review",
+             "connect", "list_tools", "recheck", "recheck_read", "write_lock", "write_unlock", "send", "receipt",
+             "verify", "finish_task", "context_compression", "ask_user", "reference_check", "evidence_budget":
             return L10n.app("debug.\(value)")
         case "partial": return L10n.app("debug.partialResult")
         default: return value
+        }
+    }
+
+    static func reason(_ event: TraceValue, brief: Bool = false) -> String? {
+        guard let code = event["reason"].text else { return nil }
+        switch code {
+        case "stalled", "retry_before_input", "budget", "blocked", "repeated_scene", "unverified_claim", "missing_finish_task",
+             "cancelled", "task_changed", "no_pending_task", "verified_stack_reference":
+            var reason = L10n.app("debug.reason_\(code)")
+            if brief { return reason }
+            if let count = event["stalled"].int, let limit = event["limit"].int { reason += "  \(count)/\(limit)" }
+            return reason + "  ·  " + code
+        default: return code
         }
     }
 
@@ -34,7 +50,7 @@ enum TraceText {
 extension TraceRun {
     var stats: String {
         [TraceText.label(status), TraceText.duration(end["durationMs"].int),
-         L10n.app("debug.calls", String(modelCalls.count)),
+         L10n.app("debug.calls", String(countedCalls.count)),
          "↑ " + TraceText.count(usage("inputTokens")) + "  ↓ " + TraceText.count(usage("outputTokens")) + " tokens",
          L10n.app("debug.keys", TraceText.count(keyCount))].joined(separator: "     ·     ")
     }
@@ -51,10 +67,12 @@ extension TraceRun {
     func subtitle(_ event: TraceEvent) -> String {
         let elapsed = event.duration.map { TraceText.duration($0) }
         let status = TraceText.label(event.status)
-        let short = event.error["code"].text ?? event.record["reason"].text
+        let short = event.error["code"].text ?? TraceText.reason(event.record, brief: true)
         let suffix: String?
         switch event.type {
-        case "run_start": suffix = start["model"].text
+        case "run_start": suffix = [start["model"].text, start["executor"].text].compactMap { $0 }.joined(separator: "  ·  ")
+        case "agent_decision" where event.label == "sequence_rejected": suffix = TraceText.reason(event.record, brief: true)
+        case "model_request" where event.budgetBlocked: suffix = L10n.app("debug.reason_budget")
         case "model_request":
             let usage = event.reply["modelMetrics"]["usage"]
             suffix = usage.exists ? "↑ \(TraceText.count(usage["inputTokens"].int))   ↓ \(TraceText.count(usage["outputTokens"].int))" : status

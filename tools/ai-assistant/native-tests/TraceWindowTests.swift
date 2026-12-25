@@ -82,6 +82,8 @@ struct TraceWindowTests {
         #expect(browser.timeline.selected?.error["code"].text == "invalid_input")
         #expect(browser.inspector.text.string.contains("RANM({10,10})"))
         #expect(browser.inspector.text.string.contains("未发键"))
+        #expect(browser.inspector.text.string.contains("连续提案被拒，已达上限  2/2"))
+        #expect(browser.inspector.text.string.contains("retry_before_input"))
         #expect(browser.history.rows.count == 3)
         browser.related.performClick(nil)
         #expect(browser.history.rows.count == 2)

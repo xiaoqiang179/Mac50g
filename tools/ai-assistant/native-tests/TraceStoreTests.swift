@@ -3,6 +3,30 @@ import Testing
 @testable import Mac50gAIAssistant
 
 struct TraceStoreTests {
+    @Test func budgetBlockedRequestsRemainVisibleWithoutIncreasingUsage() throws {
+        var reader = TraceReader()
+        reader.consume(Data("""
+        {"type":"run_start","intent":"request","agentBuild":"version-test"}
+        {"type":"model_request","iteration":1}
+        {"type":"model_response","iteration":1,"modelMetrics":{"usage":{"inputTokens":32,"outputTokens":7,"cachedInputTokens":20}}}
+        {"type":"model_request","iteration":2}
+        {"type":"model_error","iteration":2,"blocked":"budget","error":{"message":"insufficient budget"}}
+        {"type":"run_end","status":"error","error":{"message":"stopped"}}
+        """.utf8))
+        let run = reader.snapshot()
+        #expect(run.modelCalls.count == 2)
+        #expect(run.countedCalls.count == 1)
+        #expect(run.modelCalls.last?.status == "blocked")
+        #expect(run.usage("cachedInputTokens") == 20)
+        #expect(run.usage("reasoningTokens") == nil)
+        let summary = TraceReport.summary(run.events[0], run: run).lines.map(\.text).joined(separator: "\n")
+        #expect(summary.contains("version-test"))
+        let export = try TraceExport.data(for: run)
+        let diagnostic = try #require(try JSONSerialization.jsonObject(with: export) as? [String: Any])
+        #expect(diagnostic["calls"] as? Int == 1)
+        #expect(diagnostic["inputTokens"] as? Int == 32)
+    }
+
     @Test func indexPreservesLongFinalResultsAndDistinguishesLocalRoutes() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
