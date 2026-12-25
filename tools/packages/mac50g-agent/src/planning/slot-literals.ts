@@ -39,8 +39,16 @@ export function uniqueLiteral(text: string, role: string, type: SlotType): Entit
   if (matches.length === 1) return { role, source: matches[0][0], start: matches[0].index! };
 }
 
+const squareNoun = /方阵|随机行列式|square matrix/i;
+
 export function squareContext(text: string) {
-  return /方阵|随机行列式|square matrix/i.test(text);
+  return squareNoun.test(text);
+}
+
+// 方阵的输入名称可能含有命令名。只对输入片段末尾的定语消歧，后面的独立计算必须原样保留。
+const squareQualifier = new RegExp('(?:' + squareNoun.source + ')(?=\\s*的$)', 'i');
+export function withoutSquareQualifier(text: string, input: string) {
+  return text.replace(input, () => input.replace(squareQualifier, ' '));
 }
 
 export function readShape({ original, turns }: Understanding, { source, start }: Entity, context: string) {

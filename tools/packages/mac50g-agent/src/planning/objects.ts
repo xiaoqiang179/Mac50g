@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { outputAuthority, type ObjectPlan } from '../object-plan.js';
 import type { LLMResponse, MCPToolInfo } from '../providers/provider.js';
 import { retrieve, type Understanding } from './intent.js';
+import { withoutSquareQualifier } from './slot-literals.js';
 import { checkSource, definitions, matrixRows, missingActions } from './request.js';
 
 // 对象执行器可保留原输入，并能按指定顺序输出多份不同的对象。只向模型公开可用参数，
@@ -59,10 +60,10 @@ export function objectProposal(facts: Understanding) {
     const calculation = command?.action;
     const grant = outputAuthority(facts.turns?.[0] ?? facts.original, calculation, clarification);
     if (!grant || !isDeepStrictEqual(output.targets, grant.print)) return;
-    // 纸带宾语中的命令名称不是额外的计算要求。对已提议的计算按原目标核对，
-    // 未提议计算时检查完整任务，防止漏掉明示步骤。
-    if (command ? missingActions(facts.goals[1].source, [command]).length :
-        missingActions(grant.task, [input]).length) return;
+    // 模型可能把附加计算划进输入或输出目标。用打印宾语之前的整段原文复核，不能只信目标切分。
+    const task = command && input.action === 'RANM' ? withoutSquareQualifier(grant.task, facts.goals[0].source) : grant.task;
+    if (missingActions(task, command ? [input, command] : [input]).length ||
+        command && missingActions(facts.goals[1].source, [command]).length) return;
     return { input, calculation, print: output.targets, preserve: grant.preserve };
   }
   return { tool, schema, validate };

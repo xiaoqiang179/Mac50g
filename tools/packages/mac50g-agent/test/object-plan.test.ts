@@ -337,3 +337,17 @@ test('清单有未知目标、重复别名、额外操作或尺寸冲突时整�
     assert.match(reply.answer, /没有发键/, intent);
   }
 });
+
+test('输入或输出目标中夹带的计算也须覆盖，不得先打印不完整的结果', () => {
+  const input = { action: 'RANM', rows: 3, cols: 3 };
+  for (const [first, second, last] of [
+    ['生成随机3×3矩阵并求秩', '，再求行列式', '，打印原矩阵和行列式'],
+    ['生成随机3×3矩阵并转置', '，再求行列式', '，打印到纸带上，需要打印矩阵本身和行列式的结果'],
+    ['生成随机3×3矩阵', '，求行列式', '，再求秩，打印原矩阵和结果'],
+    ['生成随机3×3矩阵', '，求行列式', '，执行 TRN，打印原矩阵和结果'],
+  ]) {
+    assert.equal(proposalFor([first, second, last], '3×3', input, 'DET', ['input', 'result']), undefined);
+  }
+  assert.equal(proposalFor(['生成随机3×3矩阵，计算行列式', '，再求秩', '，打印原矩阵和秩'],
+    '3×3', input, 'RANK', ['input', 'result']), undefined);
+});
