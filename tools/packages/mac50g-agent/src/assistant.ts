@@ -20,6 +20,7 @@ import { readBack } from './verify.js';
 import { errorRecord } from './conversation-log.js';
 import type { MCPToolHandle } from './mcp-client.js';
 import { emptyHandbook, type HandbookContext } from './handbook-content.js';
+import { traceHandbook } from './handbook-trace.js';
 import { observeTool, requestModel } from './run-steps.js';
 
 export { searchManual, type ManualSearchResult };
@@ -49,6 +50,7 @@ async function retrieveHandbook(params: AssistantParams, signal?: AbortSignal) {
       if (!signal?.aborted) throw error;
       context = emptyHandbook(['cancelled']);
     }
+    traceHandbook(params.log, context, params.intent);
     // 工具卡和评测只记录来源、降级原因和用量，不传播原始图像或本机路径。
     return context.summary;
   });

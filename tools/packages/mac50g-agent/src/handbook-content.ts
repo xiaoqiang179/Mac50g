@@ -4,7 +4,7 @@ import type { ContentPart } from './providers/provider.js';
 export const handbookFormat = 'original-v1';
 export const embeddingModel = 'Qwen3-VL-Embedding-2B-8bit (MLX)';
 
-// 只接收原文投影。检索描述、向量分数和排名均不能作为用户参数或模型的操作依据。
+// 原文与调试索引分别投影。双语描述、得分和排名不能进入模型提示或成为操作依据。
 export interface OriginalHit {
   id: string;
   bookId: string;
@@ -13,6 +13,13 @@ export interface OriginalHit {
   startPage: number;
   endPage: number;
   original: string;
+  rank?: number;
+  titleZh?: string;
+  titleEn?: string;
+  bodyZh?: string;
+  bodyEn?: string;
+  vector?: { language: string; score: number } | null;
+  text?: { field: string; bm25: number | null } | null;
   images: { imageId: string; kind: 'figure' | 'inline' | 'region'; page: number; ordinal: number; bytes: number }[];
 }
 
@@ -42,6 +49,32 @@ export interface HandbookSummary {
 export interface HandbookContext {
   parts: ContentPart[];
   summary: HandbookSummary;
+  // 仅供本地调试器。网页与评测只接收 summary，模型只接收 parts。
+  selection?: {
+    blocks: HandbookCandidate[];
+    figures: HandbookFigure[];
+    budget: typeof limits;
+    fallback: OriginalResult['fallback'];
+  };
+}
+
+type HandbookFigure = HandbookSummary['figures'][number] & {
+  pages: string[];
+  bytes: number;
+  attached: boolean;
+  image?: ContentPart;
+};
+
+interface HandbookCandidate extends Pick<OriginalHit,
+  'id' | 'book' | 'pdf' | 'startPage' | 'endPage' | 'titleZh' | 'titleEn' | 'bodyZh' | 'bodyEn'> {
+  rank: number;
+  score?: number;
+  language?: string;
+  field?: string;
+  bm25?: number | null;
+  attached: boolean;
+  issue?: HandbookIssue;
+  original?: string;
 }
 
 export function emptyHandbook(issues: HandbookIssue[] = []): HandbookContext {
@@ -61,8 +94,10 @@ export function assembleHandbook(
   const { summary, parts } = emptyHandbook();
   summary.mode = report.mode;
   const issues = new Set<HandbookIssue>();
+  const candidates: HandbookCandidate[] = [];
+  const figures: HandbookFigure[] = [];
   if (report.fallback) issues.add(report.fallback);
-  const figures = new Map<string, { bytes: number; blocks: string[]; pages: string[] }>();
+  const unique = new Map<string, { bytes: number; blocks: string[]; pages: string[] }>();
   function append(text: string) {
     const bytes = Buffer.byteLength(text);
     if (bytes + summary.textBytes > budget.textBytes) {
@@ -81,26 +116,44 @@ export function assembleHandbook(
     const { id, startPage, endPage, original } = hit;
     // 外置库可能保留建库机器上的路径，出处只允许携带文档名。
     const pdf = hit.pdf.split(/[\\/]/).at(-1) ?? '';
-    if (!pdf || !original?.trim()) { issues.add('db_incompatible'); continue; }
+    const { book, titleZh, titleEn, bodyZh, bodyEn, vector, text } = hit;
+    const candidate: HandbookCandidate = {
+      id, book, pdf, startPage, endPage, titleZh, titleEn, bodyZh, bodyEn,
+      rank: hit.rank ?? summary.hits.length, score: vector?.score, language: vector?.language,
+      field: text?.field, bm25: text?.bm25, attached: false,
+    };
+    candidates.push(candidate);
+    if (!pdf || !original?.trim()) {
+      candidate.issue = 'db_incompatible';
+      issues.add(candidate.issue);
+      continue;
+    }
     const pages = startPage === endPage ? String(startPage) : startPage + '–' + endPage;
-    if (!append(`[${handbookFormat} ${id} · ${hit.book} · ${pdf} PDF ${pages}]\n${original}`)) continue;
+    const source = `[${handbookFormat} ${id} · ${hit.book} · ${pdf} PDF ${pages}]\n${original}`;
+    if (!append(source)) {
+      candidate.issue = 'text_budget';
+      continue;
+    }
+    candidate.attached = true;
+    candidate.original = source;
     summary.blocks.push({ id, pdf, startPage, endPage });
     for (const { kind, imageId, bytes, page } of hit.images) {
       if (kind !== 'figure') continue;
-      const ref = figures.get(imageId) ?? { bytes, blocks: [], pages: [] };
+      const ref = unique.get(imageId) ?? { bytes, blocks: [], pages: [] };
       // 相同内容在不同块只发一次，图注仍可追溯到每个来源。
       if (!ref.blocks.includes(id)) ref.blocks.push(id);
       const label = id + ' PDF ' + page;
       if (!ref.pages.includes(label)) ref.pages.push(label);
-      figures.set(imageId, ref);
+      unique.set(imageId, ref);
     }
   }
   if (!summary.hits.length) issues.add('no_hits');
   let sent = 0;
-  for (const [imageId, { bytes, blocks, pages }] of figures) {
+  for (const [imageId, { bytes, blocks, pages }] of unique) {
     throwIfAborted(signal);
     const remaining = budget.imageBytes - summary.imageBytes;
     let issue: HandbookIssue | undefined;
+    let image: ContentPart | undefined;
     if (sent >= budget.figures || bytes > remaining) issue = 'image_budget';
     else {
       try {
@@ -109,7 +162,8 @@ export function assembleHandbook(
         else if (!data.byteLength || data.byteLength !== bytes) issue = 'image_invalid';
         else if (!append('[手册插图 · ' + pages.join(' / ') + ']')) issue = 'text_budget';
         else {
-          parts.push({ type: 'image', mediaType: 'image/png', data: Buffer.from(data).toString('base64') });
+          image = { type: 'image', mediaType: 'image/png', data: Buffer.from(data).toString('base64') };
+          parts.push(image);
           summary.imageBytes += data.byteLength;
           sent++;
         }
@@ -120,9 +174,11 @@ export function assembleHandbook(
       }
     }
     if (issue) issues.add(issue);
-    summary.figures.push({ imageId, blocks, ...(issue && { issue }) });
+    const figure = { imageId, blocks, ...(issue && { issue }) };
+    summary.figures.push(figure);
+    figures.push({ ...figure, pages, bytes, image, attached: !!image });
   }
   throwIfAborted(signal);
   summary.issues = [...issues];
-  return { summary, parts };
+  return { summary, parts, selection: { blocks: candidates, figures, budget, fallback: report.fallback } };
 }
