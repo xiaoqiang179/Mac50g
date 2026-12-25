@@ -2,15 +2,17 @@ import { createHash } from 'node:crypto';
 
 type Fields = Record<string, unknown>;
 const privateFields = new Set([
-  'apikey', 'accesskey', 'authorization', 'headers', 'cookie', 'setcookie', 'signature', 'replay', 'reasoning',
+  'apikey', 'accesskey', 'authorization', 'proxyauthorization', 'headers', 'cookie', 'setcookie', 'signature', 'replay', 'reasoning',
   'reasoningcontent', 'reasoningtext', 'thoughtsignature', 'thinkingcontent', 'token', 'locktoken', 'inputlocktoken',
   'controlsocket', 'socketpath', 'accesstoken', 'refreshtoken', 'secret', 'credential', 'credentials', 'password',
   'permit', 'authority', 'approvaltoken', 'baseurl', 'nibblesbase64',
 ]);
 
 function clean(value: string): string {
+  // 认证头可能有方案名和多段凭据，Cookie 还可包含多组键值，不能仅遮盖第一个词。
   return value.replace(/\b(?:bearer\s+|sk-)[a-zA-Z0-9._~+/=-]+/gi, '[…]')
-    .replace(/(?:api[_-]?key|password|(?:lock|access|approval)?[_-]?token|authorization|signature|secret)[\\"]*\s*[:=]\s*[\\"]*[^\\",\s&}]+/gi, '[…]')
+    .replace(/(?<![a-z0-9])(?:(?:proxy[ _-]?)?authorization|(?:set[ _-]?)?cookie|reasoning[ _-]?(?:content|text)|thinking[ _-]?content)[\\"']*[ \t]*[:=][^\r\n]+/gi, '[…]')
+    .replace(/(?<![a-z0-9])(?:api[ _-]?key|access[ _-]?key|password|(?:(?:(?:input[ _-]?)?lock|access|approval|refresh)[ _-]?)?token|signature|secret|credentials?)[\\"']*[ \t]*[:=][ \t]*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;&}\]]+)/gi, '[…]')
     .replace(/https?:\/\/[^\s/]+@[^\s]+/gi, '[…]');
 }
 
@@ -37,35 +39,35 @@ export class TraceEncoder {
       if (!this.stored.has(key)) (image ? traceImages : traceTexts)[key] = value;
       return image ? { $image: key } : { $text: key };
     };
-    const visit = (value: unknown, depth = 0): unknown => {
+    const visit = (value: unknown, depth = 0, allowAttachments = true): unknown => {
       if (depth > 64) return '[…]';
       if (typeof value === 'string') {
-        if (value.startsWith('data:image/png;base64,')) return attach(value.slice(22), true);
-        const text = clean(value);
-        return compact && text.length >= 512 ? attach(text, false) : text;
+        if (allowAttachments && value.startsWith('data:image/png;base64,')) return attach(value.slice(22), true);
+        // 工具参数、回执和错误内容都可能是 JSON 字符串。只引用整串，否则读端无法还原内层的值和类型。
+        let text: string;
+        if (/^\s*[\[{]/.test(value) && value.includes('"')) {
+          try {
+            const parsed: unknown = JSON.parse(value);
+            const redacted = JSON.stringify(visit(parsed, depth + 1, false));
+            text = JSON.stringify(parsed) === redacted ? value : redacted;
+          } catch { text = clean(value); }
+        } else text = clean(value);
+        return allowAttachments && compact && text.length >= 512 ? attach(text, false) : text;
       }
-      if (Array.isArray(value)) return value.map(item => visit(item, depth + 1));
+      if (Array.isArray(value)) return value.map(item => visit(item, depth + 1, allowAttachments));
       if (value === null || typeof value !== 'object') return value;
       const object = value as Fields;
-      if (['thinking', 'redacted_thinking', 'reasoning'].includes(String(object.type))) {
+      if (typeof object.type === 'string' && ['thinking', 'redacted_thinking', 'reasoning'].includes(object.type)) {
         return { type: object.type, omitted: true };
       }
       const copy: Fields = Object.create(null);
       for (const [key, item] of Object.entries(object)) {
         const name = key.toLowerCase().replace(/[^a-z]/g, '');
         if (privateFields.has(name) || (key === 'thinking' && typeof item === 'string')) continue;
-        if (key === 'data' && typeof item === 'string' &&
+        if (allowAttachments && key === 'data' && typeof item === 'string' &&
             (object.type === 'image' || (object.type === 'base64' && object.media_type === 'image/png'))) {
           copy[key] = attach(item, true);
-        } else if (typeof item === 'string' && (key === 'arguments' || key === 'text') && item.startsWith('{')) {
-          // 模型适配器会把 arguments 和工具回执嵌为 JSON 文本，其中也可能有未获准的字段。
-          try {
-            const parsed: unknown = JSON.parse(item);
-            const redacted = JSON.stringify(visit(parsed, depth + 1));
-            copy[key] = JSON.stringify(parsed) === redacted ? item : redacted;
-          }
-          catch { copy[key] = visit(item, depth + 1); }
-        } else copy[key] = visit(item, depth + 1);
+        } else copy[key] = visit(item, depth + 1, allowAttachments);
       }
       return copy;
     };

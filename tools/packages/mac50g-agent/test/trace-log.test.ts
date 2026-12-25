@@ -55,3 +55,64 @@ test('脱敏覆盖嵌套对象、私有回放、异常文本和参数字符串�
   assert.equal(JSON.parse(log.encode('custom', { bad: 1n })).type, 'log_serialize_error');
   assert.equal(JSON.parse(log.encode('run_end', {})).type, 'run_end');
 });
+
+test('工具回执和参数只引用整串 JSON，长矩阵、数字格式与图片字符串保持原样', () => {
+  const log = new TraceEncoder('example');
+  const matrix = '[[ ' + '1 2 3 '.repeat(100) + ']]';
+  const argumentsText = '  { "steps": [ { "push": "' + matrix + '" } ], "count": 1.000e+02 }\n';
+  const receipt = JSON.stringify({
+    stack: { depth: 1, levels: [{ level: 1, type: 'matrix', value: matrix }] },
+    image: { type: 'image', data: 'iVBORw0KGgo=' }, url: 'data:image/png;base64,iVBORw0KGgo=',
+  });
+  const model = JSON.parse(log.encode('model_context', { messages: [
+    { role: 'tool_result', content: [{ type: 'text', text: receipt }] },
+  ] }));
+  const outbound = JSON.parse(log.encode('model_outbound', { messages: [
+    { role: 'assistant', tool_calls: [{ function: { arguments: argumentsText } }] },
+    { role: 'tool', content: receipt },
+  ] }));
+  const ref = model.messages[0].content[0].text;
+  assert.equal(model.traceTexts[ref.$text], receipt);
+  assert.equal(model.traceImages, undefined);
+  assert.deepEqual(outbound.messages[1].content, ref);
+  assert.equal(outbound.traceTexts[outbound.messages[0].tool_calls[0].function.arguments.$text], argumentsText);
+  assert.deepEqual(Object.values(outbound.traceTexts), [argumentsText]);
+  assert.equal(JSON.parse(log.encode('tool_result', { text: receipt })).text, receipt);
+});
+
+test('消息和异常中的嵌套 JSON 数组递归脱敏，保留工具值的类型和推理用量', () => {
+  const log = new TraceEncoder('example');
+  const matrix = '[[ ' + '4 5 6 '.repeat(100) + ']]';
+  const fields = { push: matrix, number: 42, accepted: true, optional: null };
+  const content = ' \n' + JSON.stringify([
+    { type: 'text', text: JSON.stringify({ steps: [{ ...fields, lockToken: 'private-1' }] }) },
+    { type: 'thinking', thinking: 'private-2' }, { reasoning_content: 'private-3', reasoningTokens: 18 },
+  ]);
+  const line = log.encode('model_outbound', {
+    messages: [{ content }], error: { message: '{"reasoning_content":"private-4","code":400}' },
+    'proxy-authorization': 'private-5',
+  });
+  assert.doesNotMatch(line, /private-/);
+  const data = JSON.parse(line);
+  const items = JSON.parse(data.traceTexts[data.messages[0].content.$text]);
+  assert.deepEqual(JSON.parse(items[0].text), { steps: [fields] });
+  assert.deepEqual(items.slice(1), [{ type: 'thinking', omitted: true }, { reasoningTokens: 18 }]);
+  assert.deepEqual(JSON.parse(data.error.message), { code: 400 });
+});
+
+test('错误消息完整遮盖认证头、Cookie 和带空格的凭据，保留下一行诊断', () => {
+  const log = new TraceEncoder('example');
+  for (const label of [
+    'API key: private-1', 'Authorization: Basic private-2', 'Cookie: user=private-3; sid=private-4',
+    'Set-Cookie: session=private-5; Path=/', 'Proxy-Authorization: Digest user=private-6',
+    'api_key="quoted private-7"', "access key = 'quoted private-8'", 'refresh_token=private-9',
+    'error: {"reasoning_content":"private-10"}', 'reasoningText: private-11 private-12',
+    'input_lock_token: private-13', 'X-API-Key: private-14',
+  ]) {
+    const line = log.encode('model_error', { error: { message: label + '\r\nHTTP 400' } });
+    assert.doesNotMatch(line, /private-/);
+    assert.match(JSON.parse(line).error.message, /\r\nHTTP 400$/);
+  }
+  const publicText = 'reasoningTokens: 41, tokenCount: 2, [ [1 2] [3 4] ]';
+  assert.equal(JSON.parse(log.encode('model_error', { message: publicText })).message, publicText);
+});
