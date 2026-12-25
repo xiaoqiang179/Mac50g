@@ -7,6 +7,7 @@ import type { SequenceAuthority, ValueRef } from './permissions.js';
 import { preflightSequence, previewEffects, type SequenceScene } from './preflight.js';
 import type { SequenceReply } from './result.js';
 import { proposedInputs, type InputGrant } from './source.js';
+import type { SequenceTrace } from './trace.js';
 import { rejected } from './validation.js';
 
 export interface SequenceProposal {
@@ -52,7 +53,7 @@ function describe(ref: ValueRef, inputs: readonly InputGrant[], scene: SequenceS
 }
 
 export function draftSequence(intent: string, input: SequenceInput, scene: SequenceScene,
-    stack: SequenceAuthority['stack'] = []): SequenceProposal | SequenceReply {
+    stack: SequenceAuthority['stack'] = [], trace?: SequenceTrace): SequenceProposal | SequenceReply {
   const total = input.steps.length;
   if (intent.length > 8000 || input.steps.some(step => 'push' in step && step.push.length > 1024)) {
     return rejected(total, null, 'review_limit', '无法完整展示本次输入。');
@@ -60,6 +61,7 @@ export function draftSequence(intent: string, input: SequenceInput, scene: Seque
   const maxKeys = 1024;
   const inputs = proposedInputs(input.steps);
   const compiled = compileSequence(input, inputs, maxKeys);
+  trace?.check('compile', compiled, 'result' in compiled ? undefined : { keyCount: compiled.keyCount });
   if ('result' in compiled) return compiled;
   const packed = compiled.steps.find(s => s.actions.length > 1 || (s.actions.length && s.pending));
   if (packed) return rejected(total, packed.step, 'packed_actions', '请将不同录入或命令分步提交。');
@@ -73,9 +75,11 @@ export function draftSequence(intent: string, input: SequenceInput, scene: Seque
   }
   const permit: SequenceAuthority = { intent, inputs, generations, maxKeys, maxDepth: 256, maxElements: 256, stack };
   const effects = previewEffects(input, permit, scene);
+  trace?.check('permissions', effects, { generations, existingLevels: stack.map(s => s.level) });
   if ('result' in effects) return effects;
   permit.prints = effects.prints;
   const prepared = preflightSequence(input, permit, scene);
+  trace?.check('review', prepared, { printCount: effects.prints.length });
   if ('result' in prepared) return prepared;
   const final = prepared.steps.at(-1)!.expected;
   const goals = final.slice(0, final.length - scene.stack.depth);

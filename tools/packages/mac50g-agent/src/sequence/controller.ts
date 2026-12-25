@@ -18,6 +18,7 @@ import { sequenceDelivery } from './delivery.js';
 import type { SequenceTrial } from './dialogue.js';
 import { createSequenceLedger, type SequenceLedger } from './ledger.js';
 import { readSequenceSnapshot, type SequenceObservation } from './readback.js';
+import { describeScene, observeStage, sequenceTrace, type SequenceTrace } from './trace.js';
 import { parseSequence, rejected } from './validation.js';
 
 export interface TrialParams extends AssistantParams {
@@ -59,24 +60,38 @@ export function createTrialController(params: TrialParams, keys: string[]) {
   const authority = () => task && current() && access === 'write'
     ? { revision, ready, cas, permit: task.permit } : undefined;
 
-  async function connect() {
+  async function connect(trace?: SequenceTrace) {
     if (device) return device;
     throwIfAborted(signal);
     checkProvider(params.provider, true);
-    const client = await abortable(params.openCalculator(signal), signal);
-    host = await abortable(client.listTools(signal), signal);
+    const client = await observeStage(trace, 'connect', () => abortable(params.openCalculator(signal), signal));
+    host = await observeStage(trace, 'list_tools', () => abortable(client.listTools(signal), signal),
+      tools => ({ status: 'ok', tools: tools.map(t => t.name) }));
     device = client;
     return client;
   }
 
-  async function observe() {
-    if (observed) return observed;
-    if (unavailable || access === 'none' || !current() || !ready) return;
+  async function observe(trace = sequenceTrace(params.log)) {
+    if (observed) {
+      trace?.write('sequence_stage', 'baseline', 'cached');
+      return observed;
+    }
+    if (unavailable || access === 'none' || !current() || !ready) {
+      trace?.write('sequence_stage', 'baseline', 'rejected', { access, ready, unavailable });
+      return;
+    }
     try {
-      const scene = await getBaseline();
+      const scene = await getBaseline(trace);
       if (scene?.stack && scene.frame?.display && !scene.issue && current()) {
-        if (turn.reference && !sameSequenceScene(turn.reference, scene)) return;
+        if (turn.reference && !sameSequenceScene(turn.reference, scene)) {
+          trace?.decision('reference_check', 'rejected', { error: { code: 'reference_changed' } });
+          return;
+        }
         const restored = turn.resume && restoreSequence(turn.resume, scene);
+        if (turn.resume) trace?.decision('restore', restored ? 'ok' : 'rejected', {
+          confirmedSteps: restored?.steps.length, uncertain: !!turn.resume.progress.uncertain,
+          ...(!restored && { error: { code: 'restore_failed' } }),
+        });
         if (turn.resume && !restored) return;
         initial = turn.resume?.initial ?? scene;
         if (access === 'write' && task) ledger = createSequenceLedger(initial, authority, restored);
@@ -96,27 +111,32 @@ export function createTrialController(params: TrialParams, keys: string[]) {
     unavailable = true;
   }
 
-  async function readDisplay() {
-    if (!open || access !== 'write') return observe();
+  async function readDisplay(trace?: SequenceTrace) {
+    if (!open || access !== 'write') return observe(trace);
     // 被动检查不抢锁。这一帧只供答复，后续提案必须另外取得受保护的现场。
-    const scene = await readSequenceSnapshot(await connect(), { signal, passive: true });
+    const client = await connect(trace);
+    const scene = await observeStage(trace, 'passive_read',
+      () => readSequenceSnapshot(client, { signal, passive: true }), describeScene);
     if (scene.stack && !scene.issue && current()) return scene;
   }
 
-  async function getBaseline() {
-    const client = await connect();
+  async function getBaseline(trace?: SequenceTrace) {
+    const client = await connect(trace);
     if (access === 'read') {
-      return readSequenceSnapshot(client, { signal, passive: true });
+      return observeStage(trace, 'passive_read', () => readSequenceSnapshot(client, { signal, passive: true }), describeScene);
     } else {
       // 只为取基线短暂加锁，发给模型前必须确认解锁。真正写入时执行器将再加锁比对。
       const session = new CalculatorSession(client);
-      await session.lock(lockTtlMs(options?.timeoutMs), signal);
+      await observeStage(trace, 'baseline_lock', () => session.lock(lockTtlMs(options?.timeoutMs), signal));
       let released, scene;
       try {
         const sessionID = (turn.resume?.progress.snapshot ?? turn.reference)?.device?.sessionID;
-        scene = await readSequenceSnapshot(session.tools, { signal, sessionID });
+        scene = await observeStage(trace, 'baseline_read', () => readSequenceSnapshot(session.tools, { signal, sessionID }),
+          snapshot => snapshot.issue || snapshot.device?.ownerVerified ? describeScene(snapshot)
+            : { status: 'error', error: { code: 'owner_unverified' } });
       } finally {
-        released = await session.release();
+        released = await observeStage(trace, 'baseline_unlock', () => session.release(),
+          result => result?.unlocked ? { status: 'ok', ...result } : { status: 'unknown', error: { code: 'unlock_unknown' } });
       }
       if (released?.unlocked && scene.device?.ownerVerified && scene.frame?.main) return scene;
     }
@@ -154,32 +174,43 @@ export function createTrialController(params: TrialParams, keys: string[]) {
   }
 
   async function execute(call: ToolCall, iteration: number) {
+    const trace = sequenceTrace(params.log, iteration, call.id);
     const event = sequenceStart(call.id, call.arguments);
     const input = parseSequence(call.arguments);
     const meta = { phase: 'agent', iteration };
     const started = Date.now();
     params.onEvent?.(event);
     params.log?.write('tool_start', { ...meta, ...event });
+    trace?.check('schema', input);
     const run = async () => {
       if ('result' in input) return input;
       const total = input.steps.length;
-      if (!ledger) await observe();
+      if (!ledger) await observe(trace);
       if (open && review && !task && initial && !unavailable) {
         const scene = sceneFrom(initial, { ready, cas });
         // 审阅可能持续很久。缺少单调输入计数时，屏幕相同也无法排除移除后按原值重录。
         if (!scene || initial.device?.inputRevision === undefined) return rejected(total, null, 'invalid_baseline', '无法确认设备的完整现场。');
-        let proposal = draftSequence(activeIntent, input, scene);
+        let proposal = draftSequence(activeIntent, input, scene, [], trace);
         const previous = checkpoint?.sequence.latest();
         // 仅允许复制或读取仍在原位且来自同一已核实任务的新增层。每轮重新审阅，不能继承旧打印权限。
         if ('result' in proposal && previous?.verified && sameSequenceScene(previous.progress.snapshot, initial)) {
           const n = previous.trial.task?.goals.length ?? 0;
           const refs = initial.identities.slice(0, n).map((identity, i) => ({ level: i + 1, identity, access: 'read' as const }));
-          if (refs.length) proposal = draftSequence(activeIntent, input, scene, refs);
+          if (refs.length) {
+            trace?.decision('retry_draft', 'retry', { reason: 'verified_stack_reference', levels: refs.map(r => r.level) });
+            proposal = draftSequence(activeIntent, input, scene, refs, trace);
+          }
         }
+        trace?.check('draft', proposal);
         if ('result' in proposal) return proposal;
         // 等待用户时不持锁。评审器只收到副本，回调不能改写步骤或增加授权。
-        const reply = await abortable(review.confirm(structuredClone(proposal), signal ?? new AbortController().signal), signal);
+        const draft = proposal;
+        const reply = await observeStage(trace, 'approval',
+          () => abortable(review.confirm(structuredClone(draft), signal ?? new AbortController().signal), signal),
+          approved => ({ status: approved === true ? 'ok' : 'rejected', approved: approved === true }),
+          { operations: draft.operations, goals: draft.goals, prints: draft.prints });
         if (reply !== true || !current()) {
+          if (reply === true) trace?.decision('approval', 'rejected', { error: { code: 'stale_authority' } });
           unavailable = true;
           return rejected(total, null, 'review_declined', '本次操作未获确认，未发送按键。');
         }

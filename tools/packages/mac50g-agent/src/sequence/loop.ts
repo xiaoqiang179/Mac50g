@@ -13,6 +13,7 @@ import { createTrialController, type TrialParams } from './controller.js';
 import { dialogueTools, finishClaim, pause, question, read, relation } from './dialogue.js';
 import { reviewGuidance } from './review.js';
 import type { SequenceResult } from './result.js';
+import { sequenceTrace } from './trace.js';
 
 export async function runSequenceLoop(params: TrialParams): Promise<AgentResult> {
   const { signal, language, onEvent, options, checkpoint, intent } = params;
@@ -32,6 +33,12 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
   let explicitRead = false;
   let passive: Awaited<ReturnType<typeof controller.readDisplay>>;
   let calls = 0, stalled = 0, corrections = 0;
+  let trace = sequenceTrace(params.log);
+  trace?.decision('task_context', 'ok', {
+    access: controller.access, reviewing, pending: pending ?? null, resolving, maxIterations: max,
+    resume: !!params.turn.resume, reference: !!params.turn.reference,
+    confirmedSteps: params.turn.resume?.progress.steps.length, uncertain: !!params.turn.resume?.progress.uncertain,
+  });
   const english = language === 'en';
   const interrupted = english ? 'The task is incomplete. No more keys will be sent.' : '任务尚未完成，已停止后续按键。';
 
@@ -48,12 +55,16 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       checkpoint?.finish(evidence.verified);
       if (evidence.verified) checkpoint?.sequence.verify(params.sequenceTrial.revision);
     }
+    trace?.decision('finish', state, { reason, calls, stalled, corrections, readBack: evidence.readBack });
     onEvent?.({ type: 'evidence', ...evidence, reason });
     return { ...evidence, answer, keys, toolCallCount: calls };
   }
 
   const stop = (reason: string) => finish(keys.length || (params.turn.resume && explicitRead) ? 'partial' : 'rejected', reason);
-  const invalid = () => stop(english ? 'Invalid or incomplete action. Execution stopped.' : '模型未给出完整、有效的单一操作，已停止。');
+  function invalid(code = 'invalid_arguments') {
+    trace?.decision('proposal', 'rejected', { error: { code } });
+    return stop(english ? 'Invalid or incomplete action. Execution stopped.' : '模型未给出完整、有效的单一操作，已停止。');
+  }
   try {
     if (params.turn.resume || params.turn.reference) {
       // 先短暂持锁双读，解锁后才向模型交付现场。拒绝时不让模型猜测或自行重建旧计划。
@@ -72,6 +83,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       messages[0] = { role: 'user', content: sequenceHistory(intent, progress, params.turn.resume?.initial ?? scene) };
     }
     for (let iteration = 1; iteration <= max; iteration++) {
+      trace = sequenceTrace(params.log, iteration);
       throwIfAborted(signal);
       if (!controller.current()) return stop(interrupted);
       const observed = !!last || explicitRead;
@@ -83,9 +95,11 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       if (iteration === 1) params.log?.write('agent_setup', { system, tools, mode: 'sequence' });
       onEvent?.(status('thinking', language));
       // 推理与未核准的答复都不能直接流到最终答案，保留供应商回放字段供下一轮使用。
+      const context = checkpoint ? compactMessages(messages, 1, checkpoint) : messages.slice();
+      if (checkpoint) trace?.context(messages, context);
       const { response, streamedText } = await abortable(requestModel({ ...params, onEvent: undefined },
         { phase: 'agent', iteration, recovery: stalled > 0 }, {
-          system, tools, signal, messages: checkpoint ? compactMessages(messages, 1, checkpoint) : messages.slice(),
+          system, tools, signal, messages: context,
         }), signal);
       throwIfAborted(signal);
       if (!controller.current()) return stop(interrupted);
@@ -94,12 +108,15 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         // 没有结构化声明时，仅用同一份可信回执重试一次。忽略未核实的散文，也不把它传给下一轮。
         corrections++;
         stalled++;
+        trace?.decision('retry_claim', 'retry', { reason: 'missing_finish_task', corrections, stalled });
         messages.push({ role: 'user', content: '按已有工具回执核对目标。仅调用 finish_task 报告真实值和打印次数。' });
         continue;
       }
-      if (response.kind !== 'tool_calls' || response.calls.length !== 1) return invalid();
+      if (response.kind !== 'tool_calls' || response.calls.length !== 1) return invalid('expected_one_call');
       const [call] = response.calls;
-      if (!call.id?.trim() || used.has(call.id) || !tools.some(tool => tool.name === call.name)) return invalid();
+      if (!call.id?.trim() || used.has(call.id)) return invalid('invalid_call_id');
+      trace = sequenceTrace(params.log, iteration, call.id);
+      if (!tools.some(tool => tool.name === call.name)) return invalid('tool_not_available');
       used.add(call.id);
       calls++;
       messages.push({ role: 'assistant', content: streamedText, toolCalls: response.calls, replay: response.replay });
@@ -111,6 +128,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         resolving = false;
         joinedReply = parsed.data.action === 'continue';
         if (joinedReply) controller.joinPending();
+        trace?.decision('resolve_turn', 'ok', { action: parsed.data.action, access: controller.access });
         messages.push({ role: 'tool_result', toolCallId: call.id, name: call.name,
           content: JSON.stringify({ original: joinedReply ? pending!.original + '\n' + intent : intent }) });
         continue;
@@ -118,6 +136,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       if (call.name === 'pause_request') {
         const parsed = pause.safeParse(args);
         if (!parsed.success) return invalid();
+        trace?.decision('pause_request', 'paused', { reason: parsed.data.reason });
         if (parsed.data.reason === 'cancel') {
           checkpoint?.sequence.cancel();
           checkpoint?.setSequenceQuestion();
@@ -134,6 +153,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         const continued = joined && (joinedReply || params.sequenceTrial.continuation || params.sequenceTrial.task?.permit.intent === joined);
         const original = resolving && pending ? pending.original : continued ? joined : intent;
         checkpoint?.setSequenceQuestion({ original, question: parsed.data.question });
+        trace?.decision('ask_user', 'awaiting_confirmation', { saved: !!checkpoint, original, question: parsed.data.question });
         return finish('awaiting_confirmation', parsed.data.question);
       }
       if (call.name === 'finish_task') {
@@ -142,10 +162,14 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         if (reviewing && passive?.stack && !keys.length && !params.turn.resume) {
           // 仅取过屏幕的回合只能报告真实读数，不能把原栈值称作本轮计算的结果。
           const verdict = verifySequenceTask(parsed.data, { levels: passive.stack.levels, prints: 0 }, language);
+          trace?.decision('finish_task', verdict.status, { source: 'passive', claim: parsed.data, reason: verdict.reason });
           return finish(verdict.verified ? 'readback' : verdict.status, verdict.answer);
         }
         const evidence = controller.evidence();
         const verdict = evidence && verifySequenceTask(parsed.data, evidence, language);
+        trace?.decision('finish_task', verdict?.status ?? 'insufficient', {
+          claim: parsed.data, evidence, reason: verdict?.reason ?? (!evidence ? 'missing_evidence' : undefined),
+        });
         if (verdict?.verified) {
           if (keys.length || params.turn.resume) checkpoint?.setSequenceQuestion();
           return finish(verdict.status, verdict.answer, verdict.reason);
@@ -157,6 +181,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         messages.push({ role: 'tool_result', toolCallId: call.id, name: call.name,
           content: verdict?.reason ?? '目标还未全部核实，请按原题与现有回执检查缺项。' });
         stalled++;
+        trace?.decision('retry_claim', 'retry', { reason: 'unverified_claim', corrections, stalled });
         continue;
       }
       if (options?.deviceAccess !== undefined && options.deviceAccess !== 'enabled') {
@@ -165,7 +190,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       }
       if (call.name === 'read_calculator') {
         if (!read.safeParse(args).success) return invalid();
-        const scene = await controller.readDisplay();
+        const scene = await controller.readDisplay(trace);
         if (reviewing) passive = scene;
         if (!scene?.stack || scene.issue || !scene.frame?.display) return stop(interrupted);
         explicitRead = true;
@@ -182,23 +207,33 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       const result = event.result;
       if (result.status === 'rejected') {
         // 静态拒绝没有写入。不能让空回执抹掉上一段的真实栈，也不能把基线当成执行结果。
-        if (controller.blocked() || ++stalled >= 2 || iteration === max) return stop(result.error.message);
+        // 保留短路顺序。已封锁的任务不再消耗纠错次数。
+        const reason = controller.blocked() ? 'blocked' : ++stalled >= 2 ? 'stalled' : iteration === max ? 'budget' : undefined;
+        trace?.decision('sequence_rejected', reason ? 'rejected' : 'retry', {
+          reason: reason ?? 'retry_before_input', stalled, limit: 2, error: result.error,
+        });
+        if (reason) return stop(result.error.message);
         continue;
       }
       passive = undefined;
       last = result;
       if (last.status === 'unknown') return finish('unknown', last.error.message);
       if (last.status === 'interrupted') return finish('partial', last.error.message);
-      if (controller.stagnant() && !controller.evidence()) return stop(interrupted);
+      if (controller.stagnant() && !controller.evidence()) {
+        trace?.decision('progress', 'rejected', { reason: 'repeated_scene' });
+        return stop(interrupted);
+      }
       stalled = 0;
     }
     return stop(english ? 'Response budget exhausted.' : '模型响应预算已用完，未确认任务完成。');
   } catch (error) {
     if (signal?.aborted || isAbortError(error) || error instanceof RunStopped) {
       const code = error instanceof RunStopped ? error.reason : isTimeoutReason(signal?.reason) ? 'timeout' : 'cancelled';
+      trace?.decision('finish', code, { error: { code }, calls, stalled, corrections });
       throw new RunStopped(code === 'timeout' ? '任务超时，已停止输入。' : '任务已中止。', code, keys);
     }
     if (error instanceof ModelError) {
+      trace?.decision('model', 'error', { error: { code: error.code } });
       if (reviewing && keys.length) {
         const note = english ? 'Calculator input was sent. Check the stack and paper before retrying.'
           : '已经向计算器发送按键。请先核对栈和纸带，勿直接重复执行。';
@@ -207,6 +242,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       return stop(error.localized(language));
     }
     if (error instanceof Error && 'reason' in error && error.reason === 'budget') {
+      trace?.decision('model', 'error', { error: { code: 'budget' } });
       return stop(english ? 'Model budget exhausted.' : '模型预算耗尽，已停止。');
     }
     throw error;
