@@ -16,6 +16,8 @@ export interface ModelUsage {
   inputTokens?: number;
   outputTokens?: number;
   reasoningTokens?: number;
+  /** 非推理输出，含工具参数。供应商未报分项时保持未知。 */
+  textTokens?: number;
   cachedInputTokens?: number;
 }
 
@@ -65,8 +67,6 @@ export interface LLMProvider {
     messages: ConversationMessage[];
     tools: MCPToolInfo[];
     callbacks?: LLMStreamCallbacks;
-    /** 是否开启思考/推理模式（provider 各自映射到原生机制）。 */
-    thinking?: boolean;
     /** 停止、断开或超时时中止这一次模型调用。 */
     signal?: AbortSignal;
   }): Promise<LLMResponse>;

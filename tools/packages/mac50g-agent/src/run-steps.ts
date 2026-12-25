@@ -25,10 +25,10 @@ export async function requestModel(
   { provider, log, onEvent }: Observers & { provider: LLMProvider },
   step: Phase, request: ModelRequest,
 ) {
-  const { messages, thinking = false } = request;
+  const { messages } = request;
   // 执行阶段的提示和工具已经在 agent_setup 中记录，避免按轮重复写入。
   const setup = step.phase === 'agent' ? {} : { system: request.system, tools: request.tools };
-  log?.write('model_request', { ...step, ...setup, messages, thinking });
+  log?.write('model_request', { ...step, ...setup, messages, thinking: true });
   const startedAt = Date.now();
   const internal = step.phase !== 'agent' && step.phase !== 'manual';
   const emit = internal ? undefined : onEvent;
@@ -72,7 +72,10 @@ export async function requestModel(
     });
     return { response, streamedText, understanding };
   } catch (cause) {
-    log?.write('model_error', { ...step, error: errorRecord(cause), modelMetrics, durationMs: Date.now() - startedAt });
+    // 预算检查在供应商的账本锁内进行。拒发也要记原因，但不能算成已发送的模型调用。
+    const blocked = cause instanceof Error && 'reason' in cause && cause.reason === 'budget';
+    log?.write('model_error', { ...step, error: errorRecord(cause), modelMetrics, durationMs: Date.now() - startedAt,
+      ...(blocked ? { blocked: 'budget' } : {}) });
     throw cause;
   }
 }

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { startWebServer } from "../src/web.js";
+import { createProvider } from "../src/providers/factory.js";
 import type { MCPToolHandle } from "../src/mcp-client.js";
 import type { LLMProvider, LLMResponse } from "../src/providers/provider.js";
 import { interpretation } from "./interpret-fixture.js";
@@ -325,4 +326,70 @@ test("POST /api/cancel 会在模型等待期间调用宿主 cancel 并按 token 
     await server.close();
     await rm(webDist, { recursive: true, force: true });
   }
+});
+
+test("不兼容的型号和视觉选项在打开客户端前拒绝，恢复和本地写操作不能绕过", async t => {
+  let clients = 0;
+  const server = await startWebServer({
+    port: 0, socketPath: "", serverEntry: "", webDist: logDirectory, settleMs: 0, maxIterations: 1,
+    createProvider: () => { clients++; throw Error("不应创建模型"); },
+    createMCPClient: () => { clients++; throw Error("不应创建设备客户端"); },
+  });
+  t.after(() => server.close());
+  for (const [model, vision, intent, code, language] of [
+    ["deepseek-chat", false, "计算 1+1", "unsupported_reasoning_model", "zh-Hans"],
+    ["deepseek-v4-pro", true, "/resume", "unsupported_vision_model", "en"],
+    [false, false, "/clear", "unsupported_reasoning_model", "en"],
+  ]) {
+    const response = await fetch(server.url + "/api/run", {
+      method: "POST", body: JSON.stringify({ model, vision, intent, language, provider: "deepseek", apiKey: "test" }),
+    });
+    assert.equal(response.status, 400);
+    const reply = await response.json() as { code: string; error: string };
+    assert.equal(reply.code, code);
+    assert.match(reply.error, language === "en" ? /model/ : /模型/);
+  }
+  assert.equal(clients, 0);
+});
+
+test("旧页面关不掉思考，接口拒绝、模型不可用及空正文截断均不重试或发键", async t => {
+  let connections = 0;
+  const requests: Request[] = [];
+  const server = await startWebServer({
+    port: 0, socketPath: "", serverEntry: "", webDist: logDirectory, settleMs: 0, maxIterations: 1,
+    createMCPClient: () => ({
+      connect: async () => { connections++; },
+      listTools: async () => [], callTool: async () => assert.fail("不应调用设备"), close: async () => {},
+    }),
+    createProvider: (name, options) => createProvider(name, {
+      ...options,
+      fetch: async (url, init) => {
+        requests.push(new Request(url, init));
+        if (requests.length <= 2) return Response.json({ error: { message: "unsupported thinking" } },
+          { status: requests.length === 1 ? 400 : 404 });
+        // Q03 原型只有思考用量，未产生任何可解析的序列。
+        const stream = [{ choices: [{ index: 0, delta: { reasoning_content: "..." }, finish_reason: "length" }] },
+          { choices: [], usage: { prompt_tokens: 80, completion_tokens: 6144,
+            completion_tokens_details: { reasoning_tokens: 6144 } } }];
+        return new Response(stream.map(part => "data: " + JSON.stringify(part) + "\n\n").join("") + "data: [DONE]\n\n",
+          { headers: { "content-type": "text/event-stream" } });
+      },
+    }),
+  });
+  t.after(() => server.close());
+  for (const [i, code] of ["model_request_failed", "model_request_failed", "model_truncated"].entries()) {
+    const response = await fetch(server.url + "/api/run", {
+      method: "POST", body: JSON.stringify({
+        apiKey: "test", provider: "deepseek", intent: "算 1+1", thinking: false, model: "deepseek-v4-flash",
+      }),
+    });
+    const event = JSON.parse((await response.text()).trim().slice(6));
+    assert.equal(event.type, "error");
+    assert.equal(event.code, code);
+    assert.equal(requests.length, i + 1);
+    const body = JSON.parse(await requests[i].text());
+    assert.deepEqual(body.thinking, { type: "enabled" });
+    assert.equal(body.model, "deepseek-v4-flash");
+  }
+  assert.equal(connections, 0);
 });

@@ -1,3 +1,4 @@
+import { checkProvider, ModelError } from './providers/models.js'
 import { manualQuery, type Understanding } from './planning/intent.js'
 import { compactMessages, forModel, progressGuard } from './context.js'
 import { localAnswer, recap } from './recap.js'
@@ -36,8 +37,6 @@ export interface AgentOptions {
   /** 整次任务墙钟超时毫秒。由 runAssistant 合成到 signal，这里只用于记录。 */
   timeoutMs?: number;
   settleMs?: number;
-  /** 是否开启思考/推理模式。 */
-  thinking?: boolean;
   /** 是否把截图喂给模型（视觉/多模态模型）。开启后 read_display 结果以图片注入。 */
   vision?: boolean;
   /** 兼容旧配置，从相邻的 knowledge-base 目录定位 SQLite。 */
@@ -124,9 +123,11 @@ export async function runAgent(params: AgentParams): Promise<AgentResult> {
 export async function runResolvedAgent(params: AgentParams, reference?: ObjectPlan): Promise<AgentResult> {
   // 底层回放可绕过 runAssistant，不能因已有 MCP 句柄就读写设备。
   if (deviceDisabled(params.options)) return blockedResult(params.language);
+  checkProvider(params.provider, params.options?.vision);
   const progress = { keys: [] as string[] };
+  const checkpoint = params.checkpoint ?? createCheckpoint();
+  const pending = checkpoint.pendingRequest();
   try {
-    const checkpoint = params.checkpoint ?? createCheckpoint();
     checkpoint.begin(params.intent);
     const rag = !['react', 'no-rag'].includes(params.options?.variant ?? '');
     const task = { ...params, checkpoint, mcp: checkpoint.wrap(params.mcp),
@@ -136,6 +137,8 @@ export async function runResolvedAgent(params: AgentParams, reference?: ObjectPl
     checkpoint.finish(result.verified);
     return result;
   } catch (error) {
+    // 跳过规划的任务也可能在首次推理时失败。仅恢复未决问题，已尝试写入时不能恢复旧意图。
+    if (pending && error instanceof ModelError && !checkpoint.snapshot().writes.length) checkpoint.setPending(pending);
     // 定时器创建的原始停止原因没有按键记录。到任务边界再附上实际进度。
     if (error instanceof RunStopped && error !== params.signal?.reason) throw error;
     if (params.signal?.aborted || isAbortError(error)) {
@@ -163,7 +166,7 @@ async function runAgentLoop(params: AgentParams, progress: Progress): Promise<Ag
   const { signal, log, onEvent, language } = params;
   const {
     maxIterations = Infinity, settleMs = 400, verificationRetries = 2,
-    thinking = false, vision = false, autoPrepare = false,
+    vision = false, autoPrepare = false,
   } = params.options ?? {};
 
   onEvent?.(status('connecting', language));
@@ -180,7 +183,7 @@ async function runAgentLoop(params: AgentParams, progress: Progress): Promise<Ag
   log?.write('agent_setup', {
     system, tools, messages, capabilities,
     options: { maxIterations: Number.isFinite(maxIterations) ? maxIterations : 'unlimited',
-      settleMs, thinking, vision, autoPrepare },
+      settleMs, thinking: true, vision, autoPrepare },
   });
 
   // 沿用原统计口径：初始手册查询计一次，自动准备与最终读回不计入模型工具调用。
@@ -194,7 +197,7 @@ async function runAgentLoop(params: AgentParams, progress: Progress): Promise<Ag
     const { response, streamedText } = iteration === 0 && params.preparedPlan
       ? { response: params.preparedPlan.response, streamedText: '' }
       : await requestModel(observers, { ...step, recovery: progress.recovery }, {
-        system, tools, thinking, signal,
+        system, tools, signal,
         messages: compactMessages(messages, initial, params.checkpoint!, params.options?.variant),
       });
 

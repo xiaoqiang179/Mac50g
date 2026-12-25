@@ -3,8 +3,9 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { z } from 'zod';
 import type { LLMProvider } from './provider.js';
 import { streamCompletion } from './sdk.js';
+import { requireModel, supportedModels, type ProviderName } from './models.js';
 
-export type ProviderName = 'claude' | 'openai' | 'deepseek';
+export type { ProviderName };
 
 export interface ProviderOptions {
   apiKey: string;
@@ -12,12 +13,6 @@ export interface ProviderOptions {
   baseURL?: string;
   fetch?: typeof fetch;
 }
-
-const defaultModels = {
-  claude: 'claude-3-5-sonnet-latest',
-  openai: 'gpt-4o',
-  deepseek: 'deepseek-chat',
-};
 
 function apiBase(name: ProviderName, customURL?: string): string {
   const defaults = {
@@ -33,12 +28,12 @@ function apiBase(name: ProviderName, customURL?: string): string {
 const modelList = z.object({ data: z.array(z.object({ id: z.string() })) });
 
 export function createProvider(name: ProviderName, options: ProviderOptions): LLMProvider {
-  const model = options.model ?? defaultModels[name];
+  const model = requireModel(name, options.model);
   const baseURL = apiBase(name, options.baseURL);
   const { apiKey, fetch = globalThis.fetch } = options;
   const languageModel = name === 'claude'
     ? createAnthropic({ apiKey, baseURL, fetch })(model)
-    : createOpenAICompatible({ apiKey, baseURL, fetch, name, includeUsage: name === 'deepseek' }).chatModel(model);
+    : createOpenAICompatible({ apiKey, baseURL, fetch, name, includeUsage: true }).chatModel(model);
 
   return {
     name,
@@ -50,7 +45,7 @@ export function createProvider(name: ProviderName, options: ProviderOptions): LL
         : { Authorization: 'Bearer ' + apiKey };
       const response = await fetch(baseURL + '/models', { headers, redirect: 'error' });
       if (!response.ok) throw new Error(`获取模型列表失败（HTTP ${response.status}）`);
-      return modelList.parse(await response.json()).data.map(item => item.id);
+      return supportedModels(name, modelList.parse(await response.json()).data.map(item => item.id));
     },
   };
 }

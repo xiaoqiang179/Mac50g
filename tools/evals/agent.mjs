@@ -108,7 +108,7 @@ export async function trial(task, row, provider, {
             if (disabled) throw Error('禁用设备时不能打开客户端')
             return mcp
           },
-          options: { ...agentOptions, maxIterations, timeoutMs, vision: false, thinking: false },
+          options: { ...agentOptions, maxIterations, timeoutMs, vision: false },
           log: evaluationLog(turn.events),
           onEvent(event) {
             if (event.type === 'answer_reset' && !event.replacement) row.corrected = true
@@ -202,6 +202,8 @@ export async function runBatch({ suite, repeats, version, env, ids, provider, ro
   let failed = 0
   for (const row of rows) {
     if (ids.length && !ids.includes(row.id)) continue
+    // 建场会发键。仅剩的预算连一次调用都容不下时，下一题保持未测。
+    provider.checkBudget?.()
     const task = cases.get(row.id)
     const evidence = await trial(task, row, provider, { ...options, source })
     save(join(dir, row.evidence + '.json'), evidence)
@@ -212,6 +214,7 @@ export async function runBatch({ suite, repeats, version, env, ids, provider, ro
       '实际各轮', row.turns.map(t => t.keys?.length ?? '未知').join('/'), '待独立评审')
     if (row.status !== 'done') failed++
     const last = evidence.turns.at(-1)
+    if (last.error === 'budget') return { output, failed, stopped: 'budget' }
     if (evidence.hostError || last.captureError || last.traceError ||
         (row.status === 'error' && last.error !== 'iterations')) break
   }

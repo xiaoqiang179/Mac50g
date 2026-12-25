@@ -5,6 +5,8 @@ import { createCheckpoint } from '../src/checkpoint.js';
 import { preparePlan } from '../src/planning/prepare.js';
 import { readInterpretation } from '../src/planning/intent.js';
 import type { LLMProvider, LLMResponse } from '../src/providers/provider.js';
+import { ModelError } from '../src/providers/models.js';
+import { interpretation } from './interpret-fixture.js';
 
 const unused = async (): Promise<never> => assert.fail('计划通过前不能打开计算器或追加模型调用');
 const tool = (name: string, args: Record<string, unknown>): LLMResponse =>
@@ -155,4 +157,39 @@ test('可代选的缺项已经解决后，独立技能遇到组合目标明确�
     delegations: [{ goal: 1, roles: axes, source: 'sin(x)' }],
   });
   assert.equal(readInterpretation(invalid, source), undefined);
+});
+
+test('新任务在规划或首次执行请求被拒时保留原澄清待办，已发键时不恢复', async () => {
+  const checkpoint = createCheckpoint();
+  const source = '求 X^2 的有向面积';
+  const facts = readInterpretation(interpret(source, 'integral', [['expression', 'X^2']]), source)!;
+  const pending = { facts, questions: [{ goal: 1, roles: ['lower', 'upper'], question: '上下限各是多少？' }] };
+  checkpoint.setPending(pending);
+  for (const phase of ['plan', 'agent', 'after-write']) {
+    const intent = phase === 'plan' ? original : '计算 123+456';
+    const replies = [tool('resolve_request', { action: 'new' }), phase === 'plan'
+      ? interpret(original, 'integral', [['expression', 'X^2'], ['lower', '0'], ['upper', '2']])
+      : interpretation(intent)];
+    if (phase === 'after-write') replies.push(tool('press_keys', { keys: ['one'] }));
+    let writes = 0;
+    await assert.rejects(runAssistant({
+      intent, checkpoint, lookupManual: manual, options: { autoPrepare: false, settleMs: 0 },
+      provider: provider(async ({ tools }) => {
+        const reply = replies.shift();
+        if (reply) return reply;
+        assert.equal(tools[0]?.name === 'execute_plan', phase === 'plan');
+        throw new ModelError('model_request_failed');
+      }),
+      openCalculator: phase === 'plan' ? unused : async () => ({
+        close: async () => {}, listTools: async () => [{ name: 'press_keys' }],
+        async callTool(name, args) {
+          if (name === 'lock_input') return { token: 'owner' };
+          if (name === 'press_keys') { writes++; return { accepted: args.keys }; }
+          return {};
+        },
+      }),
+    }), { code: 'model_request_failed' });
+    assert.equal(writes, phase === 'after-write' ? 1 : 0);
+    assert.deepEqual(checkpoint.pendingRequest(), writes ? undefined : pending);
+  }
 });

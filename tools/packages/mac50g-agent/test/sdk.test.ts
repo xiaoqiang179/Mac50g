@@ -9,14 +9,14 @@ import { SequenceReplay } from "../src/sequence/replay.js";
 const baseURL = "https://mock.invalid/proxy/";
 const screen = { name: "read_display", description: "截图", inputSchema: { type: "object", properties: {} } };
 const prompt = {
-  system: "助手", messages: [{ role: "user", content: "读屏" }], tools: [screen], thinking: true,
+  system: "助手", messages: [{ role: "user", content: "读屏" }], tools: [screen],
 } satisfies Parameters<LLMProvider["complete"]>[0];
 
 // 仅替换 HTTP 传输，让 SDK 实际编码请求、解码事件流。
 function fixture(name: ProviderName, ...replies: Response[]) {
   const requests: Request[] = [];
   const provider = createProvider(name, {
-    apiKey: "test-key", model: "test-model", baseURL,
+    apiKey: "test-key", baseURL,
     fetch: async (input, init) => {
       requests.push(new Request(input, init));
       const response = replies.shift();
@@ -81,6 +81,9 @@ test("OpenAI 传递工具定义，未产生推理时不补写推理，截图跟�
   assert.equal(requests[0]!.url, baseURL + "chat/completions");
   const request = await body(0);
   assert.equal(request.reasoning_effort, "medium");
+  assert.equal(request.max_completion_tokens, 16384);
+  assert.equal("max_tokens" in request, false);
+  assert.equal(request.stream_options.include_usage, true);
   assert.deepEqual(request.tools[0].function.parameters, screen.inputSchema);
   const [assistant, result, image] = (await body(1)).messages.slice(-3);
   assert.equal(assistant.role, "assistant");
@@ -102,8 +105,8 @@ test("Claude 回传原思考签名，图文留在对应的 tool_result", async (
   await readScreen(provider);
   assert.equal(requests[0]!.url, baseURL + "v1/messages");
   const request = await body(0);
-  assert.equal(request.max_tokens, 8192);
-  assert.deepEqual(request.thinking, { type: "enabled", budget_tokens: 2048 });
+  assert.equal(request.max_tokens, 16384);
+  assert.deepEqual(request.thinking, { type: "enabled", budget_tokens: 4096 });
   assert.deepEqual(request.tools[0].input_schema, screen.inputSchema);
   const [assistant, user] = (await body(1)).messages.slice(-2);
   assert.deepEqual(assistant.content[0], { type: "thinking", thinking: "查屏", signature: "signed" });
@@ -232,7 +235,7 @@ test("截断、工具解析失败与传输中断按终帧计数，空正文也�
   const common = { responded: true, recovery: false, transportRetries: 0, truncated: false };
   assert.deepEqual(records, [
     { ...common, truncated: true, usage: { inputTokens: 80, cachedInputTokens: 64,
-      outputTokens: 6144, reasoningTokens: 6144 } },
+      outputTokens: 6144, reasoningTokens: 6144, textTokens: 0 } },
     common,
     { ...common, responded: false },
   ]);
@@ -261,7 +264,7 @@ test("流中断时只返回供应商的错误消息，不打印或携带原始�
 test("取消信号传至正在进行的模型请求", async () => {
   const controller = new AbortController();
   const provider = createProvider("openai", {
-    apiKey: "test-key", model: "test-model", baseURL,
+    apiKey: "test-key", baseURL,
     fetch: async (input, init) => {
       const { signal } = new Request(input, init);
       controller.abort();
@@ -274,11 +277,83 @@ test("取消信号传至正在进行的模型请求", async () => {
 
 test("模型列表沿用自定义端点和对应的认证头", async () => {
   for (const name of ["openai", "deepseek", "claude"] as const) {
-    const { provider, requests } = fixture(name, Response.json({ data: [{ id: "a" }, { id: "b" }] }));
-    assert.deepEqual(await provider.listModels(), ["a", "b"]);
+    const ids = { openai: ["gpt-5-mini", "gpt-5"], claude: ["claude-haiku-4-5-20251001", "claude-sonnet-4-6"],
+      deepseek: ["deepseek-flash", "deepseek-v4-pro"] }[name];
+    const { provider, requests } = fixture(name, Response.json({
+      data: [ids[1], "gpt-4o", "unknown", ids[0], ids[0]].map(id => ({ id })),
+    }));
+    assert.deepEqual(await provider.listModels(), ids);
     const request = requests[0]!;
     assert.equal(request.url, baseURL + (name === "claude" ? "v1/models" : "models"));
     if (name === "claude") assert.equal(request.headers.get("x-api-key"), "test-key");
     else assert.equal(request.headers.get("authorization"), "Bearer test-key");
   }
+});
+
+test("模型只按对应接口的已知能力准入，拒绝未经核实的名称和跨供应商型号", () => {
+  for (const [name, model] of [["deepseek", "deepseek-chat"], ["openai", "gpt-4o"],
+    ["openai", "gpt-5-chat-latest"], ["claude", "claude-3-5-sonnet-latest"],
+    ["claude", "deepseek-flash"], ["deepseek", "deepseek-v4-flash-custom"]] as const) {
+    assert.throws(() => createProvider(name, { model, apiKey: "test" }), { code: "unsupported_reasoning_model" });
+  }
+});
+
+test("全部调用阶段都开启思考，旧参数不能改变出站协议或补救预算", async () => {
+  const steps = [
+    { phase: "route", original: "读屏" }, { phase: "resolve" }, { phase: "plan" }, { phase: "manual" },
+    { phase: "agent", iteration: 0 }, { phase: "agent", iteration: 1, recovery: true },
+  ] as const;
+  const { provider, body } = fixture("deepseek", ...steps.map(() => chat("stop", { content: "42" })));
+  const legacy = { ...prompt, thinking: false };
+  for (const [i, step] of steps.entries()) {
+    await requestModel({ provider }, step, legacy);
+    const wire = await body(i);
+    assert.equal(wire.model, "deepseek-flash");
+    assert.deepEqual(wire.thinking, { type: "enabled" });
+    assert.equal(wire.max_tokens, 16384);
+  }
+});
+
+test("流式终帧与完整答复按相同口径报告推理和正文用量", async () => {
+  const { provider } = fixture("deepseek", sse([
+    { choices: [{ index: 0, delta: { content: "42" }, finish_reason: "stop" }] },
+    { choices: [], usage: { prompt_tokens: 80, prompt_cache_hit_tokens: 0, completion_tokens: 42,
+      completion_tokens_details: { reasoning_tokens: 40 } } },
+  ]));
+  const expected = { inputTokens: 80, cachedInputTokens: 0, outputTokens: 42, reasoningTokens: 40, textTokens: 2 };
+  let finish;
+  const result = await provider.complete({ ...prompt, callbacks: { onModelFinish(_, usage) { finish = usage; } } });
+  assert.deepEqual(finish, expected);
+  assert.deepEqual(result.usage, expected);
+});
+
+test("没有终止原因时不能执行已拼出的工具参数", async () => {
+  const { provider } = fixture("deepseek", sse([{ choices: [{ index: 0, delta: {
+    tool_calls: [{ index: 0, id: "s1", type: "function", function: { name: "read_stack", arguments: "{}" } }],
+  } }] }]));
+  await assert.rejects(provider.complete(prompt), { code: "model_request_failed" });
+});
+
+test("DeepSeek 回放字段不会作为上下文转发给其他供应商", async () => {
+  for (const { provider, body } of [
+    fixture("openai", chat("stop", { content: "42" })),
+    fixture("claude", claude("end_turn", [{ type: "text", text: "" }, { type: "text_delta", text: "42" }])),
+  ]) {
+    await provider.complete({ ...prompt, messages: [
+      ...prompt.messages,
+      { role: "assistant", content: "42", toolCalls: [], replay: { reasoningContent: "旧模型推理" } },
+      { role: "user", content: "继续" },
+    ] });
+    assert.doesNotMatch(JSON.stringify((await body(0)).messages), /旧模型推理|reasoning_content/);
+  }
+});
+
+test("兼容服务若回报未准入型号，即使有可解析的工具调用也不能交给执行层", async () => {
+  const { provider, requests } = fixture("openai", sse([
+    { model: "gpt-4o", choices: [{ index: 0, delta: { tool_calls: [
+      { index: 0, id: "key", type: "function", function: { name: screen.name, arguments: "{}" } },
+    ] }, finish_reason: "tool_calls" }] },
+  ]));
+  await assert.rejects(provider.complete(prompt), { code: "unsupported_reasoning_model" });
+  assert.equal(requests.length, 1);
 });

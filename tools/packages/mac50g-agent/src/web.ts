@@ -16,6 +16,7 @@ import {
 } from './conversation-log.js';
 import type { AgentEvent } from './events.js';
 import { Mac50gMCPClient } from './mcp-client.js';
+import { ModelError, requireModel } from './providers/models.js';
 import { createProvider, type ProviderName } from './providers/factory.js';
 
 // 本地网页前端：浏览器打开后进入由 ai-elements-vue 构建的对话界面，输入意图
@@ -158,7 +159,6 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         apiKey?: string;
         model?: string;
         baseURL?: string;
-        thinking?: boolean;
         vision?: boolean;
         history?: unknown;
         conversationId?: string;
@@ -177,6 +177,14 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       if (body.provider !== 'deepseek' && body.provider !== 'openai' && body.provider !== 'claude') {
         writeJSON(res, 400, { code: 'unknownProvider', error: body.language === 'en' ? 'Unknown provider.' : `未知 provider：${body.provider}` });
         return;
+      }
+      // 必须先准入再接触会话、设备和恢复路径，旧客户端的思考字段一律忽略。
+      let model: string;
+      try {
+        model = requireModel(body.provider, body.model, body.vision === true);
+      } catch (error) {
+        if (!(error instanceof ModelError)) throw error;
+        return writeJSON(res, 400, { code: error.code, error: error.localized(body.language) });
       }
       const run = gate.enter();
       if (!run) {
@@ -205,7 +213,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       try {
         const provider = (options.createProvider ?? createProvider)(body.provider as ProviderName, {
           apiKey: body.apiKey,
-          model: body.model || undefined,
+          model,
           baseURL: body.baseURL || undefined,
         });
         log = await openConversationLogOrWarn({
@@ -217,7 +225,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
             settleMs: options.settleMs,
             maxIterations: Number.isFinite(options.maxIterations) ? options.maxIterations : 'unlimited',
             timeoutMs: Number.isFinite(timeoutMs) ? timeoutMs : 'unlimited',
-            thinking: body.thinking === true,
+            thinking: true,
             vision: body.vision === true,
           },
         });
@@ -250,8 +258,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
             settleMs: options.settleMs,
             maxIterations: options.maxIterations,
             timeoutMs,
-            thinking: body.thinking,
-            vision: body.vision,
+            vision: body.vision === true,
           },
           log,
           onEvent: (event: AgentEvent) => {
@@ -265,8 +272,9 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       } catch (error) {
         if (!(error instanceof RunStopped) && !isAbortError(error) && !run.signal.aborted) {
           writeSSE(res, {
-            type: 'error', code: 'runFailed',
-            message: error instanceof Error ? error.message : String(error),
+            type: 'error', code: error instanceof ModelError ? error.code : 'runFailed',
+            message: error instanceof ModelError ? error.localized(body.language)
+              : error instanceof Error ? error.message : String(error),
           });
         }
       } finally {
@@ -301,6 +309,10 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
           baseURL: body.baseURL || undefined,
         });
         const models = await provider.listModels();
+        if (!models.length) {
+          const error = new ModelError('unsupported_reasoning_model');
+          return writeJSON(res, 400, { code: error.code, error: error.localized(body.language) });
+        }
         writeJSON(res, 200, { models });
       } catch (error) {
         writeJSON(res, 500, {

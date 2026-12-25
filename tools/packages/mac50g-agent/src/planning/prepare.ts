@@ -72,7 +72,7 @@ export async function preparePlan(params: Context, facts: Understanding): Promis
   const { $schema, ...inputSchema } = z.toJSONSchema(form, { io: 'input' });
   const tool = { name: 'execute_plan', description: '按候选填写所有参数，或列出待澄清项。不操作设备。', inputSchema };
   const { response } = await requestModel(params, { phase: 'plan' }, {
-    system: prompt, tools: [tool], thinking: options?.thinking, signal,
+    system: prompt, tools: [tool], signal,
     messages: [{ role: 'user', content: JSON.stringify({ request: facts, choices, manual: manual?.results }) }],
   });
   const failed = () => questions.length ? { facts, questions } : { reason: english

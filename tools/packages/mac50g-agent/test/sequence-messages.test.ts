@@ -107,3 +107,19 @@ for (const name of ['claude', 'openai', 'deepseek'] as const) {
     }
   });
 }
+
+test('纯文字思考模型遇到手册图或 LCD 都在发出请求前停止', async t => {
+  const fetch = t.mock.fn(async () => response('deepseek', false));
+  const provider = createProvider('deepseek', { apiKey: 'test', model: 'deepseek-v4-pro', fetch });
+  const content: ContentPart[] = [{ type: 'text', text: original }, { type: 'image', mediaType: 'image/png', data: figure }];
+  for (const message of [
+    { role: 'user', content },
+    { role: 'tool_result', name: sequenceTool.name, toolCallId: id, content },
+  ] satisfies ConversationMessage[]) {
+    await assert.rejects(provider.complete({ system: '助手', messages: [message], tools: [sequenceTool] }),
+      { code: 'unsupported_vision_model' });
+  }
+  assert.equal(fetch.mock.callCount(), 0);
+  await provider.complete({ system: '助手', messages: [{ role: 'user', content: original }], tools: [sequenceTool] });
+  assert.equal(fetch.mock.callCount(), 1);
+});

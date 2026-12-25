@@ -39,7 +39,7 @@ export async function answerManual(params: ManualParams, facts: Understanding): 
     },
   ];
   const { response: answer } = await requestModel(params, { phase: 'manual' }, {
-    system: manualPrompt, messages: manualMessages, tools: [], thinking: params.options?.thinking, signal,
+    system: manualPrompt, messages: manualMessages, tools: [], signal,
   });
   if (answer.kind !== 'final') throw new Error('模型未生成手册答复');
   return {

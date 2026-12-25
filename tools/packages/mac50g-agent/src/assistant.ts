@@ -1,3 +1,4 @@
+import { checkProvider } from './providers/models.js';
 import { preparePlan } from './planning/prepare.js';
 import { ask, candidateRoles, questionsFor, resolvePrompt, resolveReply, resolveTool, type PendingRequest } from './planning/dialogue.js';
 import { interpretationPrompt, interpretationTool, type Understanding } from './planning/intent.js';
@@ -39,6 +40,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
   let calculator: AgentParams["mcp"] | undefined;
   try {
     throwIfAborted(signal);
+    checkProvider(params.provider, params.options?.vision);
     const { checkpoint } = params;
     // 保留无设备的理解、检索与追问；恢复和普通执行都必须在打开客户端前结束。
     const blocked = () => {
@@ -100,7 +102,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     const english = params.language === 'en' && !/\p{Script=Han}/u.test(pending?.facts.original ?? params.intent);
     if (pending) {
       const { response } = await requestModel(params, { phase: 'resolve' }, {
-        system: resolvePrompt, tools: [resolveTool], thinking: false, signal,
+        system: resolvePrompt, tools: [resolveTool], signal,
         messages: [{ role: 'user', content: JSON.stringify({ pending, candidates: candidateRoles(pending.facts), reply: params.intent }) }],
       });
       const reply = resolveReply(pending, params.intent, response);
@@ -113,17 +115,17 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
         return clarify(english ? 'Cancelled.' : '已取消待澄清的任务。');
       }
     }
+    const replacingPending = !local && !understanding && !!pending;
     if (!local && !understanding) {
       const messages = [{ role: 'user' as const, content: routeUserContent(params.intent, history) }];
       understanding = (await requestModel(params, { phase: 'route', original: params.intent }, {
-        system: interpretationPrompt, messages, tools: [interpretationTool], thinking: false, signal,
+        system: interpretationPrompt, messages, tools: [interpretationTool], signal,
       })).understanding;
       if (!understanding) return clarify(english
         ? 'I could not validate the request. No calculator actions were taken.'
         : '无法核对模型提取的完整请求，本次未操作计算器。');
       // 确认可受理后才替换原待办。暂停的请求即使带追问，也不能在补参后变成计算任务。
       if (understanding.route === 'manual' || understanding.route === 'tutor') return unavailable();
-      if (pending) checkpoint?.setPending();
       if (understanding.route === 'clarify' || understanding.questions?.length) {
         const questions = questionsFor(understanding);
         return clarify(ask(questions), { facts: understanding, questions });
@@ -139,7 +141,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       const planned = await preparePlan({ ...params, signal, lookupManual }, understanding);
       if ('questions' in planned) return clarify(ask(planned.questions), planned);
       if ('reason' in planned) {
-        if (planned.terminal) checkpoint?.setPending();
+        if (replacingPending || planned.terminal) checkpoint?.setPending();
         const retry = !planned.terminal && pending && understanding.turns?.length !== 1;
         return clarify(retry ? planned.reason + '\n\n' + ask(pending.questions) : planned.reason);
       }
