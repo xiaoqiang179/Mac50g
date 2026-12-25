@@ -764,8 +764,7 @@ private final class Emu48Worker: @unchecked Sendable {
     private var runLoopActive = false
     private var retired = false
     private var controlIdentity: CalculatorSessionIdentity?
-    // 只在 worker 上随实际矩阵按下递增。删去对象再输入同一数值也会使旧现场失效。
-    private var inputRevision: UInt64 = 0
+    private var inputProgress = ControlInputProgress()
     private var keyboardInput = KeyboardInputPipeline()
     #if DEBUG
     private var matrixObserver: (@Sendable (KeyboardMatrixChange) -> Void)?
@@ -822,7 +821,7 @@ private final class Emu48Worker: @unchecked Sendable {
             }
             if result == HPEmu48LegacyStatusOK {
                 let identity = CalculatorSessionIdentity(model: modelInfo.model, packedROM: data)
-                inputRevision = 0
+                inputProgress = ControlInputProgress()
                 stateLock.withLock { controlIdentity = identity }
             }
             return result
@@ -1491,9 +1490,7 @@ private final class Emu48Worker: @unchecked Sendable {
 
     private func drainKeyboardInput(at now: TimeInterval) {
         let multiplier = stateLock.withLock { speedMultiplier }
-        applyKeyboardOutput(
-            keyboardInput.process(inputMailbox.takeAll(), at: now, speedMultiplier: multiplier)
-        )
+        processKeyboardInput(inputMailbox.takeAll(), at: now, speedMultiplier: multiplier)
     }
 
     private func cancelQueuedKeyboardInput() {
@@ -1515,13 +1512,14 @@ private final class Emu48Worker: @unchecked Sendable {
         let commands = inputMailbox.takeAll() + [command]
         guard !isRetired else { return }
         let multiplier = stateLock.withLock { speedMultiplier }
-        applyKeyboardOutput(
-            keyboardInput.process(commands, at: ProcessInfo.processInfo.systemUptime,
-                                  speedMultiplier: multiplier)
-        )
+        processKeyboardInput(commands, at: ProcessInfo.processInfo.systemUptime, speedMultiplier: multiplier)
     }
 
-    private func applyKeyboardOutput(_ output: KeyboardInputOutput) {
+    private func processKeyboardInput(
+        _ commands: [KeyboardInputCommand], at now: TimeInterval, speedMultiplier: Double
+    ) {
+        let output = keyboardInput.process(commands, at: now, speedMultiplier: speedMultiplier)
+        inputProgress.record(commands, output: output)
         applyMatrixChanges(output.changes)
         stateLock.withLock {
             for (identifier, result) in output.tapResults where identifier != 0 {
@@ -1537,13 +1535,13 @@ private final class Emu48Worker: @unchecked Sendable {
             } else {
                 let status = hpemu48_legacy_keyboard_set_key(change.key.row, change.key.mask,
                                                               change.pressed ? 1 : 0)
-                #if DEBUG
-                guard status == HPEmu48LegacyStatusOK else { continue }
-                #else
-                _ = status
-                #endif
+                // Release 也必须排除驱动未接受的矩阵变化，否则计数会冒充已执行的输入。
+                guard status == HPEmu48LegacyStatusOK else {
+                    inputProgress.recordMatrix(change, accepted: false)
+                    continue
+                }
             }
-            if change.pressed { inputRevision += 1 }
+            inputProgress.recordMatrix(change, accepted: true)
             #if DEBUG
             let observer = stateLock.withLock { matrixObserver }
             observer?(change)
@@ -1613,7 +1611,7 @@ private final class Emu48Worker: @unchecked Sendable {
                 ) ?? .unavailable,
                 identity: loaded ? self.stateLock.withLock { self.controlIdentity } : nil,
                 modifiers: loaded && pixels != nil ? self.lastAnnunciators & 0x07 : nil,
-                inputRevision: loaded ? self.inputRevision : nil
+                inputProgress: loaded ? self.inputProgress : nil
             )
         }
     }

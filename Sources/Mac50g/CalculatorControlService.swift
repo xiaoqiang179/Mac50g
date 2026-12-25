@@ -160,8 +160,9 @@ final class CalculatorControlHandler: @unchecked Sendable {
     private var retired = false
     private var pressEpoch = 0
     private var pressActive = false
-    // 仅表示整批已入队。是否实际完成还须核对 worker 的按键计数、栈、屏幕和纸带。
-    private var lastWrite: (session: UUID, id: String)?
+    // 只有同一把锁下取得的稳定起点才可绑定新批次。已经提交的批次允许在重连后只读复核。
+    private var inputBaseline: (session: UUID, input: ControlInputProgress)?
+    private var lastWrite: (session: UUID, id: String, start: ControlInputProgress, count: Int)?
     /// 当前由外部控制按住、尚未释放的按键（供幂等与视觉反馈、`heldKeys` 回报）。
     private var heldKeys: Set<HP50gKey> = []
     /// 输入锁只属于拿到 token 的那一次 lock。到期或持有者 unlock 才会放开。
@@ -367,6 +368,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
 
     private func clearInputLock() {
         revokeControlInput()
+        inputBaseline = nil
         lockToken = nil
         inputStopped = false
         lockExpiresAt = nil
@@ -448,15 +450,20 @@ final class CalculatorControlHandler: @unchecked Sendable {
         }
         defer { endPress() }
 
+        var start: ControlInputProgress?
         var accepted: [String] = []
         for (index, item) in resolved.enumerated() {
             let sent = withGate {
                 expireInputLockIfNeeded()
                 guard epoch == pressEpoch, token == lockToken else { return false }
                 guard enqueueVisualKeyTap(item.key, holdMilliseconds: holdMs, sessionID: sessionID) else { return false }
+                if index == 0 {
+                    if inputBaseline?.session == sessionID { start = inputBaseline?.input }
+                    inputBaseline = nil
+                }
                 lastWrite = nil
-                if index == resolved.count - 1, let sessionID, let writeID {
-                    lastWrite = (sessionID, writeID)
+                if index == resolved.count - 1, let sessionID, let writeID, let start {
+                    lastWrite = (sessionID, writeID, start, resolved.count)
                 }
                 return true
             }
@@ -709,10 +716,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
         result["model"] = sample.identity?.model.map { .string($0) } ?? .null
         result["rom"] = sample.identity?.rom.map { .string($0) } ?? .null
         result["modifiers"] = sample.modifiers.map { .number(Double($0)) } ?? .null
-        if let revision = sample.inputRevision { result["inputRevision"] = .number(Double(revision)) }
-        if token != nil, let lastWrite, lastWrite.session == sample.identity?.id {
-            result["lastWriteID"] = .string(lastWrite.id)
-        }
+        if let input = sample.inputProgress { result["inputRevision"] = .number(Double(input.presses)) }
         switch sample.paper {
         case let .captured(id, data):
             result["printer"] = printerResult(data, paperID: id)
@@ -744,6 +748,12 @@ final class CalculatorControlHandler: @unchecked Sendable {
         if let token {
             expireInputLockIfNeeded()
             try requireOwner(token)
+            if case .captured = stack, let session = sample.identity?.id, let input = sample.inputProgress {
+                inputBaseline = (session, input)
+                if let lastWrite, lastWrite.session == session, input.confirms(lastWrite.count, since: lastWrite.start) {
+                    result["lastWriteID"] = .string(lastWrite.id)
+                }
+            }
         }
         result["ownerVerified"] = .bool(token != nil)
         return .object(result)

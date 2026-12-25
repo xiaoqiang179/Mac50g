@@ -23,6 +23,37 @@ struct CalculatorSessionIdentity: Sendable {
     }
 }
 
+/// 只观察已有键盘管线。矩阵边沿、正常完成的控制 tap 及其它输入都在 worker 上记账。
+struct ControlInputProgress: Sendable {
+    private(set) var presses: UInt64 = 0
+    private var completed: UInt64 = 0
+    private var interference: UInt64 = 0
+
+    mutating func record(_ commands: [KeyboardInputCommand], output: KeyboardInputOutput) {
+        // 仅控制 tap 保留编号 0。同键被外部来源按住时，管线可能合并边沿，故还要检查输入来源。
+        if commands.contains(where: { command in
+            switch command {
+            case let .change(_, _, pressed): return pressed
+            case let .tap(tap): return tap.identifier != 0
+            case .cancel, .cancelControl, .cancelUser: return false
+            }
+        }) { interference += 1 }
+        if output.tapResults[0] == true { completed += 1 }
+    }
+
+    mutating func recordMatrix(_ change: KeyboardMatrixChange, accepted: Bool) {
+        if !accepted { interference += 1 }
+        else if change.pressed { presses += 1 }
+    }
+
+    func confirms(_ count: Int, since start: Self) -> Bool {
+        // 末键已入队却被撤销时，稍后的手动输入即使补足按下数，也不能补出控制 tap 的完成记录。
+        count > 0 && interference == start.interference &&
+            presses >= start.presses && presses - start.presses == UInt64(count) &&
+            completed >= start.completed && completed - start.completed == UInt64(count)
+    }
+}
+
 /// 三份数据必须由同一次 worker 查询产生。识字、压图和 Base64 留给控制队列。
 struct CalculatorReadback: Sendable {
     let stack: ControlStackReadback
@@ -30,7 +61,7 @@ struct CalculatorReadback: Sendable {
     let paper: HP82240PaperReadback
     var identity: CalculatorSessionIdentity?
     var modifiers: UInt8?
-    var inputRevision: UInt64?
+    var inputProgress: ControlInputProgress?
 
     static let maximumPaperBytes = 1 << 20
     static let unavailable = Self(stack: .unavailable("unavailable"), pixels: nil, paper: .unavailable)

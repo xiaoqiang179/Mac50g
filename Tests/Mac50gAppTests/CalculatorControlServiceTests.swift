@@ -66,6 +66,24 @@ private final class FakeControlHost: CalculatorControlHost {
     private(set) var userCancelCount = 0
 }
 
+// 确定性推进与生产相同的管线。取消屏障及按下、释放均由真实管线产生。
+private struct BatchProgressProbe {
+    var progress = ControlInputProgress()
+    private var pipeline = KeyboardInputPipeline()
+    private var now: TimeInterval = 0
+
+    mutating func process(_ commands: [KeyboardInputCommand], accepted: Bool = true) {
+        let output = pipeline.process(commands, at: now)
+        progress.record(commands, output: output)
+        for change in output.changes { progress.recordMatrix(change, accepted: accepted) }
+        now += 0.2
+    }
+
+    static func tap(_ key: HP50gKey, id: UInt64 = 0) -> KeyboardInputCommand {
+        .tap(.init(identifier: id, targets: KeyboardMatrixKey.targets(for: key), holdDuration: 0.06))
+    }
+}
+
 private func request(
     id: Int = 1,
     method: String,
@@ -875,8 +893,9 @@ struct CalculatorControlServiceTests {
         let host = FakeControlHost()
         let first = CalculatorSessionIdentity(model: HPEmu48LegacyModel50g, packedROM: Data())
         let other = CalculatorSessionIdentity(model: HPEmu48LegacyModel50g, packedROM: Data())
-        host.sample.identity = first
-        host.sample.inputRevision = 17
+        var probe = BatchProgressProbe()
+        host.sample = CalculatorReadback(stack: .captured([]), pixels: nil, paper: .unavailable,
+                                         identity: first, inputProgress: probe.progress)
         let handler = CalculatorControlHandler(host: host, makeLockToken: { "a" })
         let token = ControlJSONValue.string("a")
         let id = ControlJSONValue.string(UUID().uuidString)
@@ -894,8 +913,17 @@ struct CalculatorControlServiceTests {
         #expect(press().error?.code == -32602)
         #expect(host.tappedKeys.isEmpty)
         params["writeID"] = id
+        #expect(snapshot()["inputRevision"] == .number(0))
         #expect(press().error == nil)
-        #expect(snapshot()["inputRevision"] == .number(17))
+        #expect(snapshot()["lastWriteID"] == nil)
+        probe.process([BatchProgressProbe.tap(.one), BatchProgressProbe.tap(.two)])
+        probe.process([])
+        host.sample.inputProgress = probe.progress
+        #expect(snapshot()["inputRevision"] == .number(2))
+        #expect(snapshot()["lastWriteID"] == nil)
+        probe.process([])
+        probe.process([.cancelControl])
+        host.sample.inputProgress = probe.progress
         #expect(snapshot()["lastWriteID"] == id)
         let plain = handler.handle(request(method: "read_stack_snapshot"))
         #expect(objectValue(plain.result ?? .null)["lastWriteID"] == nil)
@@ -907,6 +935,35 @@ struct CalculatorControlServiceTests {
         #expect(objectValue(press().result ?? .null)["cancelled"] == .bool(true))
         host.sample.identity = first
         #expect(snapshot()["lastWriteID"] == nil)
+    }
+
+    @Test func replacementPressCannotCompleteCancelledBatch() {
+        let keys = KeyboardMatrixKey.targets(for: .two)
+        let manual = KeyboardInputCommand.change(source: "keyboard", targets: keys, pressed: true)
+        for substitute in [manual, BatchProgressProbe.tap(.two, id: 42)] {
+            var probe = BatchProgressProbe()
+            let start = probe.progress
+            probe.process([BatchProgressProbe.tap(.one)])
+            probe.process([])
+            probe.process([BatchProgressProbe.tap(.two), .cancelControl, substitute])
+            probe.process([.change(source: "keyboard", targets: keys, pressed: false)])
+            #expect(probe.progress.presses == 2)
+            #expect(!probe.progress.confirms(2, since: start))
+        }
+
+        // 手动键和控制 tap 使用同一矩阵位时，即使 tap 正常结束，边沿来源仍不可信。
+        var merged = BatchProgressProbe()
+        let start = merged.progress
+        merged.process([manual, BatchProgressProbe.tap(.two)])
+        merged.process([.change(source: "keyboard", targets: keys, pressed: false)])
+        #expect(merged.progress.presses == 1)
+        #expect(!merged.progress.confirms(1, since: start))
+
+        var failed = BatchProgressProbe()
+        failed.process([BatchProgressProbe.tap(.one)])
+        failed.process([], accepted: false)
+        #expect(failed.progress.presses == 1)
+        #expect(!failed.progress.confirms(1, since: start))
     }
 
     @Test func snapshotSocketCarriesEntireReplyAboveOneMiB() throws {
