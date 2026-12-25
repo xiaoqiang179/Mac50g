@@ -16,13 +16,14 @@ struct TraceSummary: Equatable, Sendable {
     let intent: String
     let model: String
     let route: String
+    let executor: String
     let status: String
     let duration: Int?
     let error: String
 
     var failed: Bool { TraceRun.failed(status) }
     var searchable: String {
-        [runID, conversationID ?? "", intent, model, route, status, error].joined(separator: " ")
+        [runID, conversationID ?? "", intent, model, executor, route, status, error].joined(separator: " ")
     }
 
     init(file: TraceFile, start: TraceValue, end: TraceValue) {
@@ -34,9 +35,11 @@ struct TraceSummary: Equatable, Sendable {
         intent = start["intent"].text ?? ""
         model = start["model"].text ?? start["provider"].text ?? "—"
         route = end["route"].text ?? start["route"].text ?? ""
+        // clear、recap 等本机动作在两种入口都可能发生，不能凭最终分支推断执行架构。
+        executor = start["executor"].text ?? (route == "sequence" ? "sequence" : route == "calculator" ? "legacy" : "")
         status = TraceRun.status(end)
         duration = end["durationMs"].int
-        error = end["result"]["answer"].text ?? end["error"]["message"].text ?? ""
+        error = String((end["result"]["answer"].text ?? end["error"]["message"].text ?? "").prefix(4096))
     }
 }
 
@@ -81,25 +84,52 @@ actor TraceStore {
             defer { try? input.close() }
             let file = TraceFile(url: url, size: size, modified: date,
                                  identity: (try? input.identity()) ?? 0)
-            // 尾行可能仍在追加。只有完整的 run_end 才能认定任务已结束。
-            let limit = 65_536
-            let head = try input.read(upToCount: limit) ?? Data()
-            var tail = head
-            if size > limit {
-                try input.seek(toOffset: UInt64(size - limit))
-                tail = try input.read(upToCount: limit) ?? Data()
-            }
-            var decoder = TraceDecoder()
-            let start = head.split(separator: 10, maxSplits: 1).first.flatMap { decoder.decode($0) } ?? .null
-            let last = tail.split(separator: 10).last
-            let end = last.flatMap { data -> TraceValue? in
-                guard data.prefix(512).range(of: Data(#""run_end""#.utf8)) != nil else { return nil }
-                return decoder.decode(data)
-            } ?? .null
-            fresh[url] = TraceSummary(file: file, start: start, end: end.type == "run_end" ? end : .null)
+            fresh[url] = try? Self.summary(input, file: file)
         }
         cache = fresh
         return fresh.values.sorted { $0.date == $1.date ? $0.runID > $1.runID : $0.date > $1.date }
+    }
+
+    private static func summary(_ input: FileHandle, file: TraceFile) throws -> TraceSummary {
+        // 普通记录只取首尾各一块。遇到长问题、长回执时逐倍扩展，最多读取一条允许的事件。
+        let cap = min(file.size, TraceReader.lineLimit + 1)
+        guard cap > 0 else { return TraceSummary(file: file, start: .null, end: .null) }
+        var count = min(cap, 65_536)
+        var head = try input.read(upToCount: count) ?? Data()
+        var tail = head
+        while count < cap, !head.contains(10) {
+            count = min(cap, count * 2)
+            guard let data = try input.read(upToCount: count - head.count), !data.isEmpty else { break }
+            head.append(data)
+        }
+        var decoder = TraceDecoder()
+        let start = head.split(separator: 10, maxSplits: 1).first.flatMap { decoder.decode($0) } ?? .null
+        count = min(cap, 65_536)
+        var end = TraceValue.null
+        while count > 0 {
+            try Task.checkCancellation()
+            if file.size > tail.count {
+                try input.seek(toOffset: UInt64(file.size - count))
+                tail = try input.read(upToCount: count) ?? Data()
+            }
+            let lines = tail.split(separator: 10, omittingEmptySubsequences: false)
+            let complete = file.size > tail.count ? lines.dropFirst() : lines[...]
+            // 关闭时可能留有残缺尾行，已写入的结束记录仍然有效。
+            for line in complete.suffix(8).reversed() where line.prefix(512).range(of: Data(#""run_end""#.utf8)) != nil {
+                if let result = decoder.decode(line), result.type == "run_end" {
+                    end = result
+                    break
+                }
+            }
+            if end.exists || count >= cap || complete.contains(where: { $0.prefix(512).range(of: Data(#""type""#.utf8)) != nil }) { break }
+            count = min(cap, count * 2)
+        }
+        return TraceSummary(file: file, start: start.type == "run_start" ? start : .null, end: end)
+    }
+
+    func releaseDetails() {
+        selected = nil
+        reader = TraceReader()
     }
 
     func read(_ entry: TraceSummary) throws -> TraceRun {
@@ -141,6 +171,7 @@ private extension FileHandle {
 }
 
 struct TraceReader {
+    static let lineLimit = 16 * 1024 * 1024
     private var decoder = TraceDecoder()
     private var buffer = Data()
     private var skipping = false
@@ -155,7 +186,7 @@ struct TraceReader {
             let end = bytes[start...].firstIndex(of: 10) ?? bytes.endIndex
             // 单行超限只丢该事件。写到一半的尾行跨刷新拼接，不能把下一行一起丢掉。
             if !skipping {
-                if buffer.count + end - start > 16 * 1024 * 1024 {
+                if buffer.count + end - start > Self.lineLimit {
                     buffer = Data()
                     skipping = true
                     invalid += 1

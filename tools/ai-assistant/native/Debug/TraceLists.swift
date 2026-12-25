@@ -138,8 +138,8 @@ final class TraceHistoryList: NSViewController, NSTableViewDataSource, NSTableVi
             switch filter.indexOfSelectedItem {
             case 1: return item.failed
             case 2: return item.status == "incomplete"
-            case 3: return item.route == "sequence"
-            case 4: return item.route != "sequence" && !item.route.isEmpty
+            case 3: return item.executor == "sequence"
+            case 4: return item.executor == "legacy"
             default: return true
             }
         }
@@ -169,7 +169,8 @@ final class TraceHistoryList: NSViewController, NSTableViewDataSource, NSTableVi
         let title = item.intent.isEmpty ? item.runID : item.intent.replacingOccurrences(of: "\n", with: " ")
         cell.configure(title, subtitle: time + turn + "\n" + item.model + "  ·  " + TraceText.duration(item.duration), symbol: symbol,
                        color: item.failed ? .systemRed : item.status == "verified" ? .systemGreen : .secondaryLabelColor)
-        cell.toolTip = [item.intent, item.model, item.route, TraceText.label(item.status), item.runID].joined(separator: "\n")
+        cell.toolTip = [item.intent, item.model, item.executor, item.route, TraceText.label(item.status), item.runID]
+            .filter { !$0.isEmpty }.joined(separator: "\n")
         return cell
     }
 }

@@ -102,6 +102,13 @@ final class TraceInspector: NSViewController {
         tabChanged()
     }
 
+    func clearBaseline() {
+        guard baseline != nil else { return }
+        baseline = nil
+        localizeComparison()
+        tabChanged()
+    }
+
     func show(_ item: TraceEvent?, in run: TraceRun?) {
         let same = current?.start["runId"] == run?.start["runId"] && selected?.id == item?.id
         current = run

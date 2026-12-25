@@ -176,8 +176,8 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
 
     func start(runID: UUID?) {
         _ = view
-        if let runID {
-            targetID = runID
+        targetID = runID
+        if runID != nil {
             search.stringValue = ""
             history.filter.selectItem(at: 0)
             follow.state = .off
@@ -192,17 +192,23 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
         watch = nil
         reading = nil
         watching = false
+        // 窗口会复用。关窗后释放大日志和比较快照，下一次打开必须重新加载选中的运行。
+        timeline.display(nil)
+        inspector.clearBaseline()
+        Task { [store] in await store.releaseDetails() }
     }
 
     @objc private func reload() {
         watch?.cancel()
         watching = true
         watch = Task { [weak self, store] in
+            var initial = true
             while !Task.isCancelled {
                 do {
                     let entries = try await store.catalog()
                     try Task.checkCancellation()
-                    self?.accept(entries)
+                    self?.accept(entries, force: initial, reloadDetails: initial)
+                    initial = false
                 } catch {
                     if !Task.isCancelled { self?.footer.stringValue = L10n.app("debug.loadFailed") }
                 }
@@ -216,8 +222,8 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
         history.display(catalog, query: search.stringValue, selected: selection?.runID)
     }
 
-    private func accept(_ entries: [TraceSummary], force: Bool = false) {
-        guard entries != catalog || targetID != nil || force || selection == nil else { return }
+    private func accept(_ entries: [TraceSummary], force: Bool = false, reloadDetails: Bool = false) {
+        guard entries != catalog || force else { return }
         catalog = entries
         displayCatalog()
         if let targetID {
@@ -227,10 +233,10 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
                 return
             }
             self.targetID = nil
-            select(match)
+            select(match, force: reloadDetails)
         } else if let top = history.rows.first {
             let previous = history.rows.first { $0.runID == selection?.runID }
-            select(follow.state == .on ? top : previous ?? top)
+            select(follow.state == .on ? top : previous ?? top, force: reloadDetails)
         } else { clearSelection() }
     }
 
@@ -238,17 +244,19 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
         reading?.cancel()
         selection = nil
         headline.stringValue = ""
+        headline.toolTip = nil
         footer.stringValue = ""
+        footer.toolTip = nil
         first.isEnabled = false
         timeline.display(nil)
     }
 
-    private func select(_ entry: TraceSummary) {
-        guard entry != selection || timeline.run == nil else { return }
-        let preserve = entry.runID == selection?.runID
+    private func select(_ entry: TraceSummary, force: Bool = false) {
+        guard force || entry != selection || timeline.run == nil else { return }
+        let preserve = timeline.run != nil && entry.runID == selection?.runID && entry.file.identity == selection?.file.identity
         reading?.cancel()
         selection = entry
-        displayCatalog()
+        if !preserve { displayCatalog() }
         headline.stringValue = entry.intent
         headline.toolTip = entry.intent
         if !preserve {

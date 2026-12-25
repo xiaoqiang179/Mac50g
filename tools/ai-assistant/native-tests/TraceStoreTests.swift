@@ -3,6 +3,34 @@ import Testing
 @testable import Mac50gAIAssistant
 
 struct TraceStoreTests {
+    @Test func indexPreservesLongFinalResultsAndDistinguishesLocalRoutes() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = TraceStore(directory: dir)
+        let large = String(repeating: "阵", count: 27_000)
+        let input = """
+        {"type":"run_start","runId":"test","executor":"sequence","intent":"\(large)"}
+        {"type":"run_end","status":"ok","route":"recap","result":{"status":"rejected","answer":"\(large)"}}
+        incomplete
+        """
+        try Data(input.utf8).write(to: dir.appendingPathComponent("long.jsonl"))
+        try Data("""
+        {"type":"run_start","runId":"old"}
+        {"type":"run_end","status":"ok","route":"recap"}
+        """.utf8).write(to: dir.appendingPathComponent("old.jsonl"))
+        try Data().write(to: dir.appendingPathComponent("new.jsonl"))
+        let entries = try await store.catalog()
+        #expect(entries.count == 3)
+        let summary = try #require(entries.first { $0.runID == "test" })
+        #expect(summary.intent == large)
+        #expect(summary.status == "rejected")
+        #expect(summary.executor == "sequence")
+        #expect(summary.route == "recap")
+        #expect(entries.first { $0.runID == "old" }?.executor == "")
+        #expect(try await store.read(summary).status == summary.status)
+    }
+
     @Test func lateReceiptsCannotStealAnotherIterationsRequest() {
         var reader = TraceReader()
         reader.consume(Data("""

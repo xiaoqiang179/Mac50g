@@ -95,6 +95,16 @@ struct TraceWindowTests {
         _ = tabs.sendAction(tabs.action, to: tabs.target)
         #expect(browser.inspector.text.string.contains("wire"))
         #expect(!browser.inspector.text.string.contains("before"))
+        tabs.selectedSegment = 2
+        _ = tabs.sendAction(tabs.action, to: tabs.target)
+        let comparison = browser.inspector.comparison
+        comparison.selectItem(at: 2)
+        _ = comparison.sendAction(comparison.action, to: comparison.target)
+        #expect(browser.inspector.text.string.contains("assembled"))
+        #expect(browser.inspector.text.string.contains("wire"))
+        let pin = browser.inspector.pin
+        _ = pin.sendAction(pin.action, to: pin.target)
+        #expect(pin.title == L10n.app("debug.unpin"))
         browser.timeline.filter.stringValue = "RANM"
         browser.timeline.controlTextDidChange(.init(name: NSControl.textDidChangeNotification))
         #expect(browser.timeline.outline.numberOfRows == 1)
@@ -103,6 +113,20 @@ struct TraceWindowTests {
         #expect(tabs.label(forSegment: 1) == "Context")
         controller.close()
         #expect(!browser.watching)
+        #expect(browser.timeline.run == nil)
+        #expect(pin.title == L10n.app("debug.pin"))
+        // 上次定位的回复已不存在时，不能默默切换另一条运行。从菜单进入时也不应一直等失效编号。
+        controller.present(runID: UUID())
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(browser.timeline.run == nil)
+        controller.close()
+        controller.present()
+        for _ in 0..<100 where browser.timeline.run == nil { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(browser.timeline.run?.status == "rejected")
+        controller.close()
+        controller.present()
+        for _ in 0..<100 where browser.timeline.run == nil { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(browser.timeline.selected?.error["code"].text == "invalid_input")
         #expect(try String(contentsOf: url, encoding: .utf8).hasPrefix(data))
     }
 
