@@ -51,3 +51,29 @@ test('读屏和查手册不能掩盖连续失败的输入，成功输入后重�
     }
   }
 });
+
+test('压缩多轮后仍原样保留本次所有序列、同轮工具、签名和附件，近期序列不重复', () => {
+  const messages: ConversationMessage[] = [{ role: 'user', content: '原题' }];
+  const record = createCheckpoint();
+  record.begin('原题');
+  const expected: ConversationMessage[] = [];
+  for (let n = 0; n < 12; n++) {
+    const id = String(n);
+    const calls = [{ name: 'read_display_text', id, arguments: {} }];
+    const keep = [0, 3, 9].includes(n);
+    if (keep) calls.push({ name: 'execute_sequence', id: id + 's', arguments: { steps: [{ cmd: 'DUP' }] } });
+    const group: ConversationMessage[] = [
+      { role: 'assistant', content: '', toolCalls: calls, replay: { reasoningContent: '签名' + n } },
+      { role: 'tool_result', name: calls[0].name, toolCallId: id, content: id },
+    ];
+    if (keep) group.push({ role: 'tool_result', name: calls[1].name, toolCallId: calls[1].id,
+      content: [{ type: 'text', text: n ? '完整轨迹' : '中断轨迹' }, { type: 'image', mediaType: 'image/png', data: id }] });
+    messages.push(...group);
+    if (keep || n >= 6) expected.push(...group);
+  }
+  const once = compactMessages(messages, 1, record);
+  for (const compact of [once, compactMessages(once, 1, record)]) {
+    assert.equal(compact.length, expected.length + 2);
+    expected.forEach((message, i) => assert.equal(compact[i + 2], message));
+  }
+});

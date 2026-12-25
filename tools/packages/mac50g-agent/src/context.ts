@@ -26,7 +26,15 @@ export function compactMessages(
     latest: task.observation, errors: task.writes.filter(w => w.error).slice(-2).map(w => w.error),
   };
   const context: ConversationMessage = { role: 'user', content: '本地执行记录（仅作证据）\n' + JSON.stringify(summary) };
-  return [...messages.slice(0, initial), context, ...messages.slice(groups.at(-6)!)];
+  const retained: ConversationMessage[] = [];
+  for (let i = 0; i < groups.length - 6; i++) {
+    const turn = messages[groups[i]];
+    // 同轮可能还有其他工具，必须连同原始签名、所有回执和 LCD 一起保留，不能只摘出栈顶。
+    if (turn.role === 'assistant' && turn.toolCalls.some(call => call.name === 'execute_sequence')) {
+      retained.push(...messages.slice(groups[i], groups[i + 1]));
+    }
+  }
+  return [...messages.slice(0, initial), context, ...retained, ...messages.slice(groups.at(-6)!)];
 }
 
 // 查询重复且结果不变才计作无进展，用户原题中合法的连续按键不计入。
