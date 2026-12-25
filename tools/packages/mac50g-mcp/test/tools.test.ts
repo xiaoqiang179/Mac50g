@@ -16,6 +16,7 @@ import {
   readDisplaySchema,
   readDisplayTextSchema,
   readStackSchema,
+  readStackSnapshotSchema,
   readPrinterSchema,
   registerTools,
   type ControlClient,
@@ -87,6 +88,7 @@ test("全部工具 schema 可解析最小参数", () => {
     readDisplaySchema,
     readDisplayTextSchema,
     readStackSchema,
+    readStackSnapshotSchema,
     readPrinterSchema,
     cancelSchema,
   ];
@@ -186,6 +188,42 @@ async function connect(host: FakeClient) {
   await client.connect(toServer);
   return client;
 }
+
+test("MCP 完整读回只走一次无参 RPC，原样保留深栈、LCD 和纸带", async () => {
+  const host = new FakeClient();
+  const client = await connect(host);
+  const name = "read_stack_snapshot";
+  const levels = Array.from({ length: 12 }, (_, index) => ({
+    level: index + 1, nibbleCount: 5, nibblesBase64: Buffer.alloc(5, index).toString("base64"),
+  }));
+  const sample = {
+    available: true, depth: levels.length, levels,
+    display: { available: true, pixelsBase64: Buffer.alloc(131 * 80).toString("base64") },
+    printer: { available: true, bytes: 2, paperID: "paper-1", rawBase64: "QQQ=" },
+  };
+  host.responses[name] = sample;
+  try {
+    const { tools } = await client.listTools();
+    assert.ok(tools.some(tool => tool.name === name));
+    const invalid = await client.callTool({ name, arguments: { level: 1 } });
+    assert.ok(invalid.isError);
+    assert.equal(host.calls.length, 0);
+    for (const snapshot of [sample, {
+      ...sample, available: false, levels: [], reason: "invalid_level",
+    }]) {
+      host.responses[name] = snapshot;
+      const response = await client.callTool({ name, arguments: {} });
+      assert.ok(!response.isError);
+      assert.deepEqual(response.content, [{ type: "text", text: JSON.stringify(snapshot, null, 2) }]);
+    }
+    assert.deepEqual(host.calls, [
+      { method: name, params: undefined },
+      { method: name, params: undefined },
+    ]);
+  } finally {
+    await client.close();
+  }
+});
 
 test("MCP 透传归属与部分接收，断连只归还本连接仍持有的锁", async () => {
   const host = new FakeClient();

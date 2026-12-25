@@ -595,3 +595,9 @@
 
 - 阶段 5 第 06 批。打印管线给每卷纸带分配身份，清空或替换成功时更新，包括清空空卷、同内容替换。复用已发布的不可变原始字节，读取不消费输入或脏区。
 - `swift test --filter HP82240PrinterPipelineTests` 7 项通过，含换纸、未发布、超限和连续只读。
+
+## 2026-12-25 — 记录 0495 — 同一 worker 时点获取完整栈、LCD 和纸带
+
+- 阶段 5 第 06 批。新增只读 MCP `read_stack_snapshot`。旧 `read_stack` 每次重读 DSKTOP，同深换值也会混读。新接口在单次查询内复制全部原始层、屏幕及已发布纸带，离开 worker 再识别和编码。没有修改 ROM 行为或旧单层接口。
+- 全栈上限 256 层、262,144 个半字节，纸带 1 MiB。忙碌、按住键、关机、缺层、非法半字节和超限不返回成功前缀。宿主仅确认完整性，主屏和稳定性由调用方另验。
+- Swift 的 CalculatorReadback、CalculatorControlService、KeyboardInputPipeline、HP82240PrinterPipeline 四组共 74 项通过，含同深交换、恰满和超限、超过 1 MiB 的套接字回包。MCP 15 项通过。隔离 ROM 的空栈、整数和矩阵快照已走通。

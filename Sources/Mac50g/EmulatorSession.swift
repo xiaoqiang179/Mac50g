@@ -635,6 +635,10 @@ final class EmulatorSession {
         worker.readStackDepth()
     }
 
+    nonisolated func copyCalculatorReadback() -> CalculatorReadback {
+        worker.copyCalculatorReadback()
+    }
+
     nonisolated func readStackLevel(
         _ level: UInt32,
         capacity: Int
@@ -1551,6 +1555,26 @@ private final class Emu48Worker: @unchecked Sendable {
 
     func copyLCDPixels() -> [UInt8]? {
         performControlQuery(or: nil) { self.captureLCDFrame() }
+    }
+
+    func copyCalculatorReadback() -> CalculatorReadback {
+        // 这段闭包内无法执行下一条 ROM 指令，也不推进按键或纸带队列。
+        performControlQuery(or: .unavailable) {
+            var state = HPEmu48LegacyProbeState()
+            hpemu48_legacy_probe_copy_state(&state)
+            let stack = ControlStackReadback.capture(
+                romLoaded: hpemu48_legacy_is_rom_loaded() != 0,
+                state: state,
+                keyboardPending: self.keyboardInput.hasActiveInput || self.inputMailbox.hasPendingEvents
+            )
+            return CalculatorReadback(
+                stack: stack,
+                pixels: self.captureLCDFrame(),
+                paper: self.printerPipeline?.readPaperForControl(
+                    maximumBytes: CalculatorReadback.maximumPaperBytes
+                ) ?? .unavailable
+            )
+        }
     }
 
     func readStackDepth() -> (HPEmu48LegacyStatus, UInt32) {

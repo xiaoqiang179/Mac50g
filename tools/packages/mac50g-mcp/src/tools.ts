@@ -20,6 +20,7 @@ export const getCapabilitiesSchema = emptySchema;
 export const getStatusSchema = emptySchema;
 export const readDisplaySchema = emptySchema;
 export const readDisplayTextSchema = emptySchema;
+export const readStackSnapshotSchema = emptySchema;
 const inputToken = z.string().min(1).optional()
   .describe("持锁客户端必须传入本次 lock_input 返回的 token，未锁定时省略。");
 export const cancelSchema = z.object({ token: inputToken }).strict();
@@ -143,6 +144,15 @@ const TOOLS: ToolSpec[] = [
     schema: readStackSchema,
   },
   {
+    name: "read_stack_snapshot",
+    description:
+      "一次只读查询返回同一时点的原始栈、LCD 和纸带。available 仅表示本次完整读到栈对象，" +
+      "仍须核对主屏与稳定性。levels 从栈顶 1 起，含 nibbleCount 和 nibblesBase64。" +
+      "忙碌、缺层或超过 256 层或合计 262144 个半字节时 available=false。" +
+      "display 与 printer 分别标记可用性，纸带不超过 1 MiB 时含 paperID 和 rawBase64。",
+    schema: readStackSnapshotSchema,
+  },
+  {
     name: "cancel",
     description: "释放 AI 按下但尚未释放的按键，取消进行中的按键序列。",
     schema: cancelSchema,
@@ -199,6 +209,8 @@ export async function handleTool(
       return client.request("read_display_text");
     case "read_stack":
       return client.request("read_stack", { level: args.level });
+    case "read_stack_snapshot":
+      return client.request("read_stack_snapshot");
     case "read_printer":
       return client.request("read_printer");
     case "cancel":

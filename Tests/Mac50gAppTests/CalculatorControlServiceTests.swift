@@ -17,6 +17,8 @@ private final class FakeControlHost: CalculatorControlHost {
     var stackStatus = HPEmu48LegacyStatusOK
     var stackLevels: [UInt32: [UInt8]] = [:]
     var printerRawData: Data?
+    var sample = CalculatorReadback.unavailable
+    private(set) var snapshotCalls = 0
     private let tapLock = NSLock()
     private var storedTaps: [(HP50gKey, UInt64)] = []
     var tappedKeys: [(HP50gKey, UInt64)] {
@@ -31,6 +33,10 @@ private final class FakeControlHost: CalculatorControlHost {
         (state, keyboardPending)
     }
     func copyLCDPixels() -> [UInt8]? { pixels }
+    func copyCalculatorReadback() -> CalculatorReadback {
+        snapshotCalls += 1
+        return sample
+    }
     func readStackDepth() -> (HPEmu48LegacyStatus, UInt32) {
         (depthStatus, depth)
     }
@@ -147,7 +153,8 @@ struct CalculatorControlServiceTests {
             Issue.record("keys must be an array")
         }
         if case .array(let tools)? = object["tools"] {
-            #expect(tools.count == 11)
+            #expect(tools.count == 12)
+            #expect(tools.contains(.string("read_stack_snapshot")))
         } else {
             Issue.record("tools must be an array")
         }
@@ -686,6 +693,132 @@ struct CalculatorControlServiceTests {
         #expect(decoded["text"] == .string("12.5"))
     }
 
+    @Test func sameDepthSwapCanMixLegacyReadsButSnapshotUsesOneHostCall() {
+        let host = FakeControlHost()
+        let handler = CalculatorControlHandler(host: host)
+        let first = Data([15, 15, 15, 15, 1])
+        let second = Data([15, 15, 15, 15, 2])
+        host.depth = 2
+        func read(_ level: Int) -> [String: ControlJSONValue] {
+            objectValue(handler.handle(request(method: "read_stack", params: [
+                "level": .number(Double(level))
+            ])).result ?? .null)
+        }
+        host.stackLevels = [1: Array(first), 2: Array(second)]
+        let top = read(1)
+        // 两次 RPC 间发生 SWAP，旧方案会拼成从未存在过的 [first, first]。
+        host.stackLevels = [1: Array(second), 2: Array(first)]
+        let bottom = read(2)
+        #expect(top["depth"] == .number(2))
+        #expect(bottom["depth"] == top["depth"])
+        #expect(top["nibblesBase64"] == .string(first.base64EncodedString()))
+        #expect(bottom["nibblesBase64"] == top["nibblesBase64"])
+
+        host.sample = CalculatorReadback(stack: .captured([second, first]), pixels: nil, paper: .unavailable)
+        let sample = objectValue(handler.handle(request(method: "read_stack_snapshot")).result ?? .null)
+        #expect(host.snapshotCalls == 1)
+        #expect(sample["available"] == .bool(true))
+        #expect(sample["depth"] == .number(2))
+        #expect(sample["levels"] == .array([
+            .object(["level": .number(1), "nibbleCount": .number(5),
+                     "nibblesBase64": .string(second.base64EncodedString())]),
+            .object(["level": .number(2), "nibbleCount": .number(5),
+                     "nibblesBase64": .string(first.base64EncodedString())])
+        ]))
+        #expect(sample["display"] == .object(["available": .bool(false)]))
+        #expect(sample["printer"] == .object(["available": .bool(false)]))
+    }
+
+    @Test func snapshotKeepsLCDAndPaperEvidenceEvenWhenAStackLevelIsMissing() {
+        let host = FakeControlHost()
+        let paperID = UUID()
+        let raw = Data([0x41, 0x04, 0x1B, 2, 0x0A, 0xFF])
+        let pixels = unrecognizedInkPixels()
+        host.sample = CalculatorReadback(
+            stack: .unavailable("invalid_level", depth: 3), pixels: pixels,
+            paper: .captured(paperID: paperID, rawData: raw)
+        )
+        let handler = CalculatorControlHandler(host: host)
+        let sample = objectValue(handler.handle(request(method: "read_stack_snapshot")).result ?? .null)
+        #expect(sample["available"] == .bool(false))
+        #expect(sample["reason"] == .string("invalid_level"))
+        #expect(sample["depth"] == .number(3))
+        #expect(sample["levels"] == .array([]))
+        let display = objectValue(sample["display"] ?? .null)
+        #expect(display["pixelsBase64"] == .string(Data(pixels).base64EncodedString()))
+        #expect(display["pngBase64"] != nil)
+        #expect(display["textBitmap"] == nil)
+        #expect(display["elements"] != nil)
+        #expect(display["text"] == .string(HP50gLCDRecognition.recognize(pixels: pixels).text))
+        let paper = objectValue(sample["printer"] ?? .null)
+        #expect(paper["available"] == .bool(true))
+        #expect(paper["rawBase64"] == .string(raw.base64EncodedString()))
+        #expect(paper["bytes"] == .number(Double(raw.count)))
+        #expect(paper["paperID"] == .string(paperID.uuidString))
+        #expect(paper["graphicsLineCount"] == .number(1))
+        host.printerRawData = raw
+        let legacy = objectValue(handler.handle(request(method: "read_printer")).result ?? .null)
+        #expect(legacy["rawBase64"] == nil)
+        #expect(legacy["paperID"] == nil)
+        #expect(legacy["text"] == paper["text"])
+    }
+
+    @Test func snapshotRejectsParamsAndDistinguishesEmptyUnavailableAndHeldKeys() {
+        let host = FakeControlHost()
+        let handler = CalculatorControlHandler(host: host)
+        let invalid = handler.handle(request(method: "read_stack_snapshot", params: ["level": .number(1)]))
+        #expect(invalid.error?.code == -32602)
+        #expect(host.snapshotCalls == 0)
+        func read() -> [String: ControlJSONValue] {
+            objectValue(handler.handle(request(method: "read_stack_snapshot")).result ?? .null)
+        }
+        let unavailable = read()
+        #expect(unavailable["available"] == .bool(false))
+        #expect(unavailable["depth"] == .null)
+        host.sample = CalculatorReadback(stack: .captured([]), pixels: [1], paper: .oversized)
+        let empty = read()
+        #expect(empty["available"] == .bool(true))
+        #expect(empty["depth"] == .number(0))
+        #expect(empty["levels"] == .array([]))
+        #expect(empty["display"] == .object(["available": .bool(false)]))
+        #expect(empty["printer"] == .object(["available": .bool(false), "reason": .string("byte_limit")]))
+        _ = handler.handle(request(method: "hold_key", params: ["key": .string("one"), "down": .bool(true)]))
+        let held = read()
+        #expect(held["available"] == .bool(false))
+        #expect(held["reason"] == .string("busy"))
+        #expect(held["depth"] == .null)
+        _ = handler.handle(request(method: "cancel"))
+        #expect(read() == empty)
+    }
+
+    @Test func snapshotSocketCarriesEntireReplyAboveOneMiB() throws {
+        let host = FakeControlHost()
+        let stack = Data(repeating: 15, count: ControlStackReadback.maximumNibbles)
+        let paper = Data(repeating: 0, count: CalculatorReadback.maximumPaperBytes)
+        host.sample = CalculatorReadback(
+            stack: .captured([stack]), pixels: nil,
+            paper: .captured(paperID: UUID(), rawData: paper)
+        )
+        let service = CalculatorControlService(handler: CalculatorControlHandler(host: host))
+        let path = "/tmp/m50g-\(UUID().uuidString).sock"
+        try service.start(at: path)
+        defer { service.stop() }
+        let client = try #require(openControlSocket(path))
+        defer { close(client) }
+        sendLine(client, #"{"jsonrpc":"2.0","id":12,"method":"read_stack_snapshot"}"#)
+        let line = try #require(readControlLine(client, timeout: 5))
+        #expect(line.count > 1 << 20)
+        let response = try JSONDecoder().decode(ControlResponse.self, from: line)
+        #expect(response.id == 12)
+        let fields = objectValue(response.result ?? .null)
+        #expect(fields["levels"] == .array([.object([
+            "level": .number(1), "nibbleCount": .number(Double(stack.count)),
+            "nibblesBase64": .string(stack.base64EncodedString())
+        ])]))
+        let printer = objectValue(fields["printer"] ?? .null)
+        #expect(printer["rawBase64"] == .string(paper.base64EncodedString()))
+    }
+
     @Test func cancelCallsHost() {
         let host = FakeControlHost()
         let handler = CalculatorControlHandler(host: host)
@@ -815,6 +948,7 @@ struct CalculatorControlServiceTests {
 
     @Test func cancelDuringInjectedWaitDropsKeysNotYetPressed() {
         let host = FakeControlHost()
+        host.sample = CalculatorReadback(stack: .captured([]), pixels: nil, paper: .unavailable)
         let entered = DispatchSemaphore(value: 0)
         let release = DispatchSemaphore(value: 0)
         let handler = CalculatorControlHandler(
@@ -837,6 +971,9 @@ struct CalculatorControlServiceTests {
             finished.signal()
         }
         #expect(entered.wait(timeout: .now() + 1) == .success)
+        let sample = objectValue(handler.handle(request(method: "read_stack_snapshot")).result ?? .null)
+        #expect(sample["available"] == .bool(false))
+        #expect(sample["reason"] == .string("busy"))
         let cancel = handler.handle(request(method: "cancel"))
         #expect(cancel.error == nil)
         release.signal()
@@ -1260,12 +1397,13 @@ private func readControlLine(_ fd: Int32, timeout: TimeInterval) -> Data? {
     var response = Data()
     let deadline = Date().addingTimeInterval(timeout)
     var buffer = [UInt8](repeating: 0, count: 4096)
-    while !response.contains(0x0A) && Date() < deadline {
+    while Date() < deadline {
         let count = buffer.withUnsafeMutableBytes {
             read(fd, $0.baseAddress, $0.count)
         }
         if count > 0 {
             response.append(contentsOf: buffer[..<count])
+            if buffer[..<count].contains(0x0A) { break }
         }
     }
     guard let newline = response.firstIndex(of: 0x0A) else { return nil }

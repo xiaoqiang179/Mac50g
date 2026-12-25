@@ -2,6 +2,21 @@ import XCTest
 @testable import Mac50gHost
 
 final class KeyboardInputPipelineTests: XCTestCase {
+    func testSnapshotChecksPhysicalKeysIncludingDeferredRelease() {
+        var pipeline = KeyboardInputPipeline()
+        XCTAssertFalse(pipeline.hasActiveInput)
+        _ = pipeline.process([.change(source: "physical", targets: targets(.one), pressed: true)], at: 0)
+        XCTAssertTrue(pipeline.hasActiveInput)
+        XCTAssertFalse(pipeline.hasPendingTaps)
+        _ = pipeline.process([.change(source: "physical", targets: targets(.one), pressed: false)], at: 0.01)
+        XCTAssertTrue(pipeline.hasActiveInput)
+        _ = pipeline.process([], at: 0.06)
+        XCTAssertFalse(pipeline.hasActiveInput)
+        _ = pipeline.process([.tap(tap(1, .one)), .tap(tap(2, .two))], at: 0.07)
+        XCTAssertTrue(pipeline.hasActiveInput)
+        _ = pipeline.process([.cancelControl], at: 0.08)
+        XCTAssertFalse(pipeline.hasActiveInput)
+    }
     func testUnappliedONBeforeCancelNeverProducesPress() {
         var pipeline = KeyboardInputPipeline()
         let output = pipeline.process([

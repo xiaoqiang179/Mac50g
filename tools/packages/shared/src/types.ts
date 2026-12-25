@@ -20,6 +20,7 @@ export const TOOL_NAMES = [
   "read_display",
   "read_display_text",
   "read_stack",
+  "read_stack_snapshot",
   "read_printer",
   "cancel",
   "lock_input",

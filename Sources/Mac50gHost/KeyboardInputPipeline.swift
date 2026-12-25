@@ -49,6 +49,11 @@ public struct KeyboardInputPipeline: Sendable {
         activeTap != nil || !pendingTaps.isEmpty
     }
 
+    // 按住的组合键以及最短按压时间内延迟释放的矩阵位也会影响下一帧。
+    package var hasActiveInput: Bool {
+        hasPendingTaps || !inputState.heldKeys.isEmpty
+    }
+
     public mutating func process(
         _ commands: [KeyboardInputCommand], at now: TimeInterval,
         speedMultiplier: Double = 1.0

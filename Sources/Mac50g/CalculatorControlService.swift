@@ -81,6 +81,7 @@ protocol CalculatorControlHost: AnyObject {
     func isROMLoaded() -> Bool
     func copyControlState() -> (state: HPEmu48LegacyProbeState, keyboardPending: Bool)
     func copyLCDPixels() -> [UInt8]?
+    func copyCalculatorReadback() -> CalculatorReadback
     func readStackDepth() -> (HPEmu48LegacyStatus, UInt32)
     func readStackLevel(
         _ level: UInt32,
@@ -275,6 +276,11 @@ final class CalculatorControlHandler: @unchecked Sendable {
         case "read_display": return readDisplay()
         case "read_display_text": return readDisplayText()
         case "read_stack": return try readStack(params)
+        case "read_stack_snapshot":
+            guard params.isEmpty else {
+                throw ControlRequestError.invalidParams("read_stack_snapshot takes no parameters")
+            }
+            return readStackSnapshot()
         case "read_printer": return readPrinter()
         case "lock_input": return try lockInput(params)
         case "unlock_input": return try unlockInput(params)
@@ -291,7 +297,8 @@ final class CalculatorControlHandler: @unchecked Sendable {
             "keys": .array(keyNameList.map { .string($0) }),
             "tools": .array([
                 "get_capabilities", "get_status", "press_keys", "hold_key",
-                "read_display", "read_display_text", "read_stack", "read_printer", "cancel",
+                "read_display", "read_display_text", "read_stack", "read_stack_snapshot",
+                "read_printer", "cancel",
                 "lock_input", "unlock_input"
             ].map { .string($0) })
         ])
@@ -591,7 +598,11 @@ final class CalculatorControlHandler: @unchecked Sendable {
     }
 
     private func readDisplay() -> ControlJSONValue {
-        guard let pixels = host.copyLCDPixels() else {
+        displayResult(host.copyLCDPixels(), includeBitmap: true)
+    }
+
+    private func displayResult(_ pixels: [UInt8]?, includeBitmap: Bool) -> ControlJSONValue {
+        guard let pixels else {
             return .object(["available": .bool(false)])
         }
         var result: [String: ControlJSONValue] = [
@@ -604,7 +615,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
             let screen = HP50gLCDRecognition.recognize(pixels: pixels)
             result.merge(displayFields(screen)) { _, value in value }
         }
-        if let bitmap = try? LCDFrameDump.textBitmap(
+        if includeBitmap, let bitmap = try? LCDFrameDump.textBitmap(
             pixels: pixels,
             width: Self.lcdWidth,
             height: Self.lcdHeight
@@ -626,14 +637,58 @@ final class CalculatorControlHandler: @unchecked Sendable {
         guard let rawData = host.copyPrinterRawDataForControl() else {
             return .object(["available": .bool(false)])
         }
+        return printerResult(rawData)
+    }
+
+    private func printerResult(_ rawData: Data, paperID: UUID? = nil) -> ControlJSONValue {
         let lines = HP82240PaperTextDecoder.decode(rawData)
-        return .object([
+        var result: [String: ControlJSONValue] = [
             "available": .bool(true),
             "bytes": .number(Double(rawData.count)),
             "lineCount": .number(Double(lines.count)),
             "graphicsLineCount": .number(Double(lines.filter(\.containsGraphics).count)),
             "text": .string(lines.map(\.text).joined(separator: "\n")),
-        ])
+        ]
+        if let paperID {
+            result["paperID"] = .string(paperID.uuidString)
+            result["rawBase64"] = .string(rawData.base64EncodedString())
+        }
+        return .object(result)
+    }
+
+    private func readStackSnapshot() -> ControlJSONValue {
+        let sample = host.copyCalculatorReadback()
+        // LCD 独立取证。旧接口的栈文字回退不能当作屏幕识别结果。
+        let pixels = sample.pixels.flatMap { $0.count == Self.lcdWidth * Self.lcdHeight ? $0 : nil }
+        var result = ["display": displayResult(pixels, includeBitmap: false)]
+        switch sample.paper {
+        case let .captured(id, data):
+            result["printer"] = printerResult(data, paperID: id)
+        case .oversized:
+            result["printer"] = .object(["available": .bool(false), "reason": .string("byte_limit")])
+        case .unavailable:
+            result["printer"] = .object(["available": .bool(false)])
+        }
+        // 两次 tap 间 worker 可能短暂空闲，序列尚未发完时仍不能确认栈。
+        let stack = pressActive || !heldKeys.isEmpty ? .unavailable("busy") : sample.stack
+        switch stack {
+        case let .captured(levels):
+            result["available"] = .bool(true)
+            result["depth"] = .number(Double(levels.count))
+            result["levels"] = .array(levels.enumerated().map { index, data in
+                .object([
+                    "level": .number(Double(index + 1)),
+                    "nibbleCount": .number(Double(data.count)),
+                    "nibblesBase64": .string(data.base64EncodedString())
+                ])
+            })
+        case let .unavailable(reason, depth):
+            result["available"] = .bool(false)
+            result["reason"] = .string(reason)
+            result["depth"] = depth.map { .number(Double($0)) } ?? .null
+            result["levels"] = .array([])
+        }
+        return .object(result)
     }
 
     private func displayFields(_ screen: HP50gLCDRecognitionResult) -> [String: ControlJSONValue] {
