@@ -25,6 +25,8 @@ enum TraceValue: Sendable, Equatable {
     }
 
     func formatted(pretty: Bool = true) -> String {
+        if case .object(let fields) = self, fields.isEmpty { return "{}" }
+        if case .array(let values) = self, values.isEmpty { return "[]" }
         let options: JSONSerialization.WritingOptions = [.sortedKeys, .fragmentsAllowed, .withoutEscapingSlashes]
         guard let data = try? JSONSerialization.data(withJSONObject: json, options: pretty ? options.union(.prettyPrinted) : options)
         else { return "—" }

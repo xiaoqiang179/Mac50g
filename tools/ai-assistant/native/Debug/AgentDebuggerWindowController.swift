@@ -1,0 +1,295 @@
+import AppKit
+import Mac50gL10n
+
+@MainActor
+public final class AgentDebuggerWindowController: NSWindowController, NSWindowDelegate {
+    let browser: TraceBrowser
+
+    public convenience init() { self.init(store: TraceStore()) }
+
+    init(store: TraceStore) {
+        browser = TraceBrowser(store: store)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 735),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                              backing: .buffered, defer: false)
+        window.contentViewController = browser
+        window.contentMinSize = NSSize(width: 900, height: 480)
+        window.isReleasedWhenClosed = false
+        window.center()
+        window.setFrameAutosaveName("Mac50gAgentDebugger")
+        super.init(window: window)
+        window.delegate = self
+        NotificationCenter.default.addObserver(self, selector: #selector(localize), name: L10n.didChange, object: nil)
+        localize()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    public func present(runID: UUID? = nil) {
+        showWindow(nil)
+        window?.makeKeyAndOrderFront(nil)
+        browser.start(runID: runID)
+    }
+
+    @objc private func localize() {
+        window?.title = L10n.app("debug.title")
+        if browser.isViewLoaded { browser.localize() }
+    }
+
+    public func windowWillClose(_ notification: Notification) { browser.stop() }
+}
+
+@MainActor
+final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
+    private let store: TraceStore
+    private let split = NSSplitViewController()
+    let history = TraceHistoryList()
+    let timeline = TraceTimeline()
+    let inspector = TraceInspector()
+    let search = NSSearchField()
+    let follow = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    private let refresh = NSButton()
+    private let first = NSButton()
+    private let headline = NSTextField(labelWithString: "")
+    private let footer = NSTextField(labelWithString: "")
+    private let mode = NSTextField(labelWithString: "")
+    private let actions = NSStackView()
+    private var catalog: [TraceSummary] = []
+    private var selection: TraceSummary?
+    private var targetID: UUID?
+    private var watch: Task<Void, Never>?
+    private var reading: Task<Void, Never>?
+    private(set) var watching = false
+
+    init(store: TraceStore) {
+        self.store = store
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func loadView() {
+        view = NSView(frame: NSRect(x: 0, y: 0, width: 1180, height: 735))
+        split.splitView.isVertical = true
+        split.splitView.dividerStyle = .thin
+        split.splitView.autosaveName = "Mac50gAgentTracePanes"
+        let left = NSSplitViewItem(sidebarWithViewController: history)
+        left.minimumThickness = 226
+        left.maximumThickness = 390
+        left.preferredThicknessFraction = 0.24
+        left.canCollapse = false
+        let middle = NSSplitViewItem(viewController: timeline)
+        middle.minimumThickness = 248
+        middle.preferredThicknessFraction = 0.26
+        middle.maximumThickness = 500
+        let right = NSSplitViewItem(viewController: inspector)
+        right.minimumThickness = 385
+        split.addSplitViewItem(left)
+        split.addSplitViewItem(middle)
+        split.addSplitViewItem(right)
+        addChild(split)
+        search.delegate = self
+        search.widthAnchor.constraint(equalToConstant: 226).isActive = true
+        search.sendsSearchStringImmediately = true
+        follow.state = .on
+        follow.target = self
+        follow.action = #selector(followChanged)
+        first.bezelStyle = .rounded
+        first.target = self
+        first.action = #selector(goToFirst)
+        first.isEnabled = false
+        refresh.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
+        refresh.bezelStyle = .texturedRounded
+        refresh.target = self
+        refresh.action = #selector(reload)
+        headline.font = .systemFont(ofSize: 13, weight: .medium)
+        headline.lineBreakMode = .byTruncatingTail
+        headline.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        headline.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        actions.orientation = .horizontal
+        actions.distribution = .fill
+        actions.spacing = 10
+        for child in [search, refresh, headline, NSView(), first, follow] { actions.addArrangedSubview(child) }
+        let top = NSBox(), bottom = NSBox()
+        top.boxType = .separator
+        bottom.boxType = .separator
+        footer.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        footer.lineBreakMode = .byTruncatingTail
+        footer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        mode.font = .systemFont(ofSize: 11, weight: .medium)
+        mode.textColor = .secondaryLabelColor
+        let content = split.view
+        for child in [actions, top, content, bottom, footer, mode] {
+            child.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(child)
+        }
+        NSLayoutConstraint.activate([
+            actions.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
+            actions.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14),
+            actions.centerYAnchor.constraint(equalTo: view.topAnchor, constant: 24),
+            top.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            top.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            top.topAnchor.constraint(equalTo: view.topAnchor, constant: 48),
+            content.topAnchor.constraint(equalTo: top.bottomAnchor),
+            content.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            bottom.topAnchor.constraint(equalTo: content.bottomAnchor),
+            bottom.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            bottom.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            bottom.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -32),
+            footer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
+            footer.centerYAnchor.constraint(equalTo: bottom.bottomAnchor, constant: 16),
+            footer.trailingAnchor.constraint(lessThanOrEqualTo: mode.leadingAnchor, constant: -10),
+            mode.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
+            mode.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14)
+        ])
+        history.filter.target = self
+        history.filter.action = #selector(refilter)
+        history.picked = { [weak self] entry in
+            guard let self else { return }
+            targetID = nil
+            follow.state = .off
+            select(entry)
+        }
+        timeline.picked = { [weak self] item in
+            guard let self else { return }
+            inspector.show(item, in: timeline.run)
+        }
+        localize()
+    }
+
+    func localize() {
+        search.placeholderString = L10n.app("debug.search")
+        follow.title = L10n.app("debug.follow")
+        first.title = L10n.app("debug.first")
+        refresh.toolTip = L10n.app("debug.refresh")
+        refresh.setAccessibilityLabel(L10n.app("debug.refresh"))
+        mode.stringValue = L10n.app("debug.readOnly")
+        history.localize()
+        timeline.localize()
+        inspector.localize()
+        displayCatalog()
+        if let run = timeline.run { updateStats(run) }
+    }
+
+    func start(runID: UUID?) {
+        _ = view
+        if let runID {
+            targetID = runID
+            search.stringValue = ""
+            history.filter.selectItem(at: 0)
+            follow.state = .off
+        }
+        reload()
+    }
+
+    func stop() {
+        // 此任务只跟随文件，不持有聊天连接或计算器，也没有取消真实计算的能力。
+        watch?.cancel()
+        reading?.cancel()
+        watch = nil
+        reading = nil
+        watching = false
+    }
+
+    @objc private func reload() {
+        watch?.cancel()
+        watching = true
+        watch = Task { [weak self, store] in
+            while !Task.isCancelled {
+                do {
+                    let entries = try await store.catalog()
+                    try Task.checkCancellation()
+                    self?.accept(entries)
+                } catch {
+                    if !Task.isCancelled { self?.footer.stringValue = L10n.app("debug.loadFailed") }
+                }
+                if self == nil { return }
+                try? await Task.sleep(for: .milliseconds(1000))
+            }
+        }
+    }
+
+    private func displayCatalog() {
+        history.display(catalog, query: search.stringValue, selected: selection?.runID)
+    }
+
+    private func accept(_ entries: [TraceSummary], force: Bool = false) {
+        guard entries != catalog || targetID != nil || force || selection == nil else { return }
+        catalog = entries
+        displayCatalog()
+        if let targetID {
+            guard let match = entries.first(where: { UUID(uuidString: $0.runID) == targetID }) else {
+                clearSelection()
+                footer.stringValue = L10n.app("debug.noLink")
+                return
+            }
+            self.targetID = nil
+            select(match)
+        } else if let top = history.rows.first {
+            let previous = history.rows.first { $0.runID == selection?.runID }
+            select(follow.state == .on ? top : previous ?? top)
+        } else { clearSelection() }
+    }
+
+    private func clearSelection() {
+        reading?.cancel()
+        selection = nil
+        headline.stringValue = ""
+        footer.stringValue = ""
+        first.isEnabled = false
+        timeline.display(nil)
+    }
+
+    private func select(_ entry: TraceSummary) {
+        guard entry != selection || timeline.run == nil else { return }
+        let preserve = entry.runID == selection?.runID
+        reading?.cancel()
+        selection = entry
+        displayCatalog()
+        headline.stringValue = entry.intent
+        headline.toolTip = entry.intent
+        if !preserve {
+            timeline.display(nil)
+            first.isEnabled = false
+            footer.stringValue = L10n.app("debug.loading")
+        }
+        reading = Task { [weak self, store] in
+            do {
+                let run = try await store.read(entry)
+                guard let self, !Task.isCancelled, selection == entry else { return }
+                timeline.display(run, preserve: preserve)
+                updateStats(run)
+            } catch {
+                if !Task.isCancelled { self?.footer.stringValue = L10n.app("debug.loadFailed") }
+            }
+        }
+    }
+
+    private func updateStats(_ run: TraceRun) {
+        first.isEnabled = run.firstFailure != nil
+        var notes = [run.stats]
+        if run.damaged > 0 { notes.append(L10n.app("debug.damaged", String(run.damaged))) }
+        if run.partial { notes.append(L10n.app("debug.partial")) }
+        footer.stringValue = notes.joined(separator: "    ·    ")
+        footer.toolTip = footer.stringValue
+    }
+
+    func controlTextDidChange(_ obj: Notification) { refilter() }
+
+    @objc private func refilter() {
+        targetID = nil
+        accept(catalog, force: true)
+    }
+
+    @objc private func followChanged() {
+        if follow.state == .on { refilter() }
+    }
+
+    @objc private func goToFirst() {
+        inspector.tabs.selectedSegment = 0
+        timeline.display(timeline.run, firstIssue: true)
+    }
+}

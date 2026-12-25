@@ -1,0 +1,99 @@
+import AppKit
+import Mac50gL10n
+import Testing
+@testable import Mac50gAIAssistant
+
+@MainActor
+struct TraceWindowTests {
+    // 用合成记录验证原生事件路由，不依赖个人对话、在线模型或运行中的计算器。
+    @Test func debuggerFollowsLocalRecordsAndClosesIndependently() async throws {
+        _ = NSApplication.shared
+        let previous = L10n.preference
+        defer { L10n.preference = previous }
+        L10n.preference = .simplifiedChinese
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let id = UUID()
+        let url = dir.appendingPathComponent("run.jsonl")
+        let data = """
+        {"type":"run_start","model":"deepseek-flash","runId":"\(id.uuidString.lowercased())","turnId":2,"intent":"生成随机矩阵，求秩并打印原矩阵和秩。"}
+        {"type":"session_context","kept":[]}
+        {"type":"tool_start","id":"a","name":"search_hp50g_manual"}
+        {"type":"tool_result","id":"a","name":"search_hp50g_manual","result":{"mode":"vector"},"durationMs":427}
+        {"type":"model_request","iteration":1,"messages":[{"role":"user","content":"before"}]}
+        {"type":"model_context","messages":[{"role":"user","content":"assembled"}]}
+        {"type":"model_outbound","messages":[{"role":"user","content":"wire"}],"tools":[{"name":"execute_sequence"}]}
+        {"type":"model_response","iteration":1,"durationMs":1521,"modelMetrics":{"usage":{"inputTokens":4531,"outputTokens":3460}},"response":{"calls":[{"id":"b","name":"execute_sequence","arguments":{"steps":[{"push":"'RANM({10,10})'"},{"keys":["evaluate"]},{"cmd":"DUP"},{"cmd":"PR1"},{"cmd":"RANK"},{"cmd":"PR1"}]}}]}}
+        {"type":"tool_start","name":"execute_sequence","id":"b","args":{}}
+        {"type":"sequence_stage","toolCallId":"b","stage":"schema","status":"rejected","step":1}
+        {"type":"tool_result","name":"execute_sequence","id":"b","durationMs":1,"result":{"executed":0,"total":6,"status":"rejected","error":{"code":"invalid_input","message":"push 需要一个完整的 HP 对象，矩阵各行须等宽","step":1,"inputSent":false}}}
+        {"type":"agent_decision","stage":"sequence_rejected","status":"rejected","reason":"budget"}
+
+        """
+        try Data(data.utf8).write(to: url)
+        let controller = AgentDebuggerWindowController(store: TraceStore(directory: dir))
+        let browser = controller.browser
+        let window = try #require(controller.window)
+        defer { controller.close() }
+        controller.present(runID: id)
+        for _ in 0..<100 where browser.timeline.run == nil { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(browser.watching)
+        #expect(window.title == "Agent 调试器")
+        #expect(browser.timeline.selected?.error["code"].text == "invalid_input")
+        #expect(browser.inspector.text.string.contains("RANM({10,10})"))
+        #expect(browser.inspector.text.string.contains("未发键"))
+        #expect(browser.history.rows.count == 1)
+        #expect(browser.timeline.run?.status == "incomplete")
+        let handle = try FileHandle(forWritingTo: url)
+        _ = try handle.seekToEnd()
+        try handle.write(contentsOf: Data("""
+        {"type":"run_end","status":"ok","result":{"status":"rejected","keys":[]},"durationMs":1949}
+        """.utf8))
+        try handle.close()
+        for _ in 0..<150 where browser.timeline.run?.status != "rejected" { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(browser.timeline.run?.status == "rejected")
+        #expect(browser.timeline.selected?.error["code"].text == "invalid_input")
+        window.layoutIfNeeded()
+        #expect(browser.history.view.bounds.width >= 200)
+        #expect(browser.timeline.view.bounds.width >= 225)
+        #expect(browser.inspector.view.bounds.width >= 375)
+        if let capture = ProcessInfo.processInfo.environment["MAC50G_DEBUGGER_CAPTURE"] {
+            let view = browser.view
+            let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: capture))
+        }
+        let tabs = browser.inspector.tabs
+        tabs.selectedSegment = 1
+        _ = tabs.sendAction(tabs.action, to: tabs.target)
+        #expect(browser.inspector.text.string.contains("wire"))
+        #expect(!browser.inspector.text.string.contains("before"))
+        browser.timeline.filter.stringValue = "RANM"
+        browser.timeline.controlTextDidChange(.init(name: NSControl.textDidChangeNotification))
+        #expect(browser.timeline.outline.numberOfRows == 1)
+        L10n.preference = .english
+        #expect(window.title == "Agent Debugger")
+        #expect(tabs.label(forSegment: 1) == "Context")
+        controller.close()
+        #expect(!browser.watching)
+        #expect(try String(contentsOf: url, encoding: .utf8).hasPrefix(data))
+    }
+
+    @Test func deviceReportPreservesUnknownInputAndSoftkeySlots() throws {
+        var reader = TraceReader()
+        reader.consume(Data("""
+        {"type":"device_step","stage":"verify","step":3,"status":"unknown","op":{"cmd":"PR1"},"error":{"code":"missing_receipt","inputSent":null},"before":{"stack":{"depth":0,"levels":[]}},"after":{"stack":null,"display":{"text":"LCD readback","softkeys":["EQ","","","","","CLEAR"]}},"printer":{"available":true,"bytes":2,"text":"42"}}
+        """.utf8))
+        let run = reader.snapshot()
+        let event = try #require(run.events.first)
+        let text = TraceReport.summary(event, run: run).lines.map(\.text).joined(separator: "\n")
+        #expect(text.contains(L10n.app("debug.unconfirmed")))
+        #expect(text.contains("F6 CLEAR"))
+        #expect(text.contains("F2 "))
+        #expect(text.contains("LCD readback"))
+        #expect(text.contains("42"))
+        #expect(text.contains(L10n.app("debug.emptyStack")))
+        #expect(text.contains(L10n.app("debug.missing")))
+    }
+}

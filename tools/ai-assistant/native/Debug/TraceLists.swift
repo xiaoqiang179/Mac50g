@@ -1,0 +1,278 @@
+import AppKit
+import Mac50gL10n
+
+@MainActor
+private final class TraceCell: NSTableCellView {
+    private let icon = NSImageView()
+    private let name = NSTextField(labelWithString: "")
+    private let detail = NSTextField(labelWithString: "")
+
+    init(history: Bool) {
+        super.init(frame: .zero)
+        name.font = .systemFont(ofSize: 13, weight: .medium)
+        name.maximumNumberOfLines = history ? 2 : 1
+        name.cell?.wraps = history
+        name.cell?.usesSingleLineMode = !history
+        name.lineBreakMode = .byTruncatingTail
+        detail.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        detail.lineBreakMode = .byTruncatingTail
+        detail.maximumNumberOfLines = history ? 2 : 1
+        detail.cell?.usesSingleLineMode = !history
+        for label in [name, detail] { label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal) }
+        for child in [icon, name, detail] { child.translatesAutoresizingMaskIntoConstraints = false; addSubview(child) }
+        NSLayoutConstraint.activate([
+            icon.widthAnchor.constraint(equalToConstant: 16),
+            icon.heightAnchor.constraint(equalToConstant: 16),
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 3),
+            icon.topAnchor.constraint(equalTo: name.topAnchor),
+            name.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+            name.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 7),
+            name.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            detail.topAnchor.constraint(equalTo: name.bottomAnchor, constant: 3),
+            detail.leadingAnchor.constraint(equalTo: name.leadingAnchor),
+            detail.trailingAnchor.constraint(equalTo: name.trailingAnchor),
+        ])
+        textField = name
+        imageView = icon
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var backgroundStyle: NSView.BackgroundStyle {
+        didSet { detail.textColor = backgroundStyle == .emphasized ? .alternateSelectedControlTextColor : .secondaryLabelColor }
+    }
+
+    func configure(_ title: String, subtitle: String, symbol: String, color: NSColor) {
+        icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        icon.contentTintColor = color
+        name.stringValue = title
+        detail.stringValue = subtitle
+        detail.textColor = backgroundStyle == .emphasized ? .alternateSelectedControlTextColor : .secondaryLabelColor
+        toolTip = title + "\n" + subtitle
+        setAccessibilityLabel(toolTip)
+    }
+}
+
+@MainActor
+private func traceCell(_ table: NSTableView, history: Bool = false) -> TraceCell {
+    let identifier = NSUserInterfaceItemIdentifier(history ? "run" : "event")
+    let view = table.makeView(withIdentifier: identifier, owner: nil) as? TraceCell ?? TraceCell(history: history)
+    view.identifier = identifier
+    return view
+}
+
+@MainActor
+private func prepareList(_ root: NSView, heading: NSView, table: NSTableView, empty: NSTextField) {
+    let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("item"))
+    column.resizingMask = .autoresizingMask
+    table.addTableColumn(column)
+    if let outline = table as? NSOutlineView { outline.outlineTableColumn = column }
+    table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+    table.headerView = nil
+    table.allowsMultipleSelection = false
+    table.allowsEmptySelection = true
+    table.usesAutomaticRowHeights = false
+    table.intercellSpacing = .init(width: 0, height: 1)
+    let scroll = NSScrollView()
+    scroll.documentView = table
+    scroll.hasVerticalScroller = true
+    scroll.autohidesScrollers = true
+    scroll.drawsBackground = false
+    empty.textColor = .secondaryLabelColor
+    empty.alignment = .center
+    for child in [heading, scroll, empty] {
+        child.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(child)
+    }
+    NSLayoutConstraint.activate([
+        heading.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
+        heading.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
+        heading.topAnchor.constraint(equalTo: root.topAnchor, constant: 12),
+        heading.heightAnchor.constraint(equalToConstant: 25),
+        scroll.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 8),
+        scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+        scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+        scroll.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+        empty.centerYAnchor.constraint(equalTo: root.centerYAnchor),
+        empty.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 10),
+        empty.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10)
+    ])
+}
+
+@MainActor
+final class TraceHistoryList: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
+    let table = NSTableView()
+    let filter = NSPopUpButton()
+    private let empty = NSTextField(wrappingLabelWithString: "")
+    private(set) var rows: [TraceSummary] = []
+    private var updating = false
+    var picked: ((TraceSummary) -> Void)?
+
+    override func loadView() {
+        view = NSView()
+        table.style = .inset
+        table.rowHeight = 80
+        table.dataSource = self
+        table.delegate = self
+        prepareList(view, heading: filter, table: table, empty: empty)
+        localize()
+    }
+
+    func localize() {
+        let current = max(0, filter.indexOfSelectedItem)
+        filter.removeAllItems()
+        filter.addItems(withTitles: ["all", "failed", "incomplete", "sequence", "legacy"].map {
+            ["sequence", "legacy"].contains($0) ? $0 : L10n.app("debug.\($0)")
+        })
+        filter.selectItem(at: current)
+        table.setAccessibilityLabel(L10n.app("debug.history"))
+        table.reloadData()
+    }
+
+    func display(_ catalog: [TraceSummary], query: String, selected: String?) {
+        updating = true
+        defer { updating = false }
+        rows = catalog.filter { item in
+            guard query.isEmpty || item.searchable.localizedCaseInsensitiveContains(query) else { return false }
+            switch filter.indexOfSelectedItem {
+            case 1: return item.failed
+            case 2: return item.status == "incomplete"
+            case 3: return item.route == "sequence"
+            case 4: return item.route != "sequence" && !item.route.isEmpty
+            default: return true
+            }
+        }
+        empty.stringValue = L10n.app(catalog.isEmpty ? "debug.empty" : "debug.noMatches")
+        empty.isHidden = !rows.isEmpty
+        table.reloadData()
+        if let index = rows.firstIndex(where: { $0.runID == selected }) {
+            table.selectRowIndexes([index], byExtendingSelection: false)
+            table.scrollRowToVisible(index)
+        } else { table.deselectAll(nil) }
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        let index = table.selectedRow
+        if !updating && rows.indices.contains(index) { picked?(rows[index]) }
+    }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let item = rows[row]
+        let cell = traceCell(tableView, history: true)
+        let time = item.date.formatted(.dateTime.month(.twoDigits).day(.twoDigits).hour().minute().second())
+        let turn = item.turn.map { "  #\($0)" } ?? ""
+        let symbol = item.failed ? "exclamationmark.circle.fill" :
+            item.status == "verified" ? "checkmark.circle.fill" : "circle.dashed"
+        let title = item.intent.isEmpty ? item.runID : item.intent.replacingOccurrences(of: "\n", with: " ")
+        cell.configure(title, subtitle: time + turn + "\n" + item.model + "  ·  " + TraceText.duration(item.duration), symbol: symbol,
+                       color: item.failed ? .systemRed : item.status == "verified" ? .systemGreen : .secondaryLabelColor)
+        cell.toolTip = [item.intent, item.model, item.route, TraceText.label(item.status), item.runID].joined(separator: "\n")
+        return cell
+    }
+}
+
+@MainActor
+final class TraceTimeline: NSViewController, NSOutlineViewDelegate, NSOutlineViewDataSource, NSSearchFieldDelegate {
+    private(set) var run: TraceRun?
+    let outline = NSOutlineView()
+    let filter = NSSearchField()
+    private let empty = NSTextField(wrappingLabelWithString: "")
+    private var top: [TraceBranch] = []
+    private var updating = false
+    var picked: ((TraceEvent?) -> Void)?
+    var selected: TraceEvent? {
+        guard outline.selectedRow >= 0 else { return nil }
+        return (outline.item(atRow: outline.selectedRow) as? TraceBranch)?.event
+    }
+
+    override func loadView() {
+        view = NSView()
+        outline.style = .inset
+        outline.rowHeight = 44
+        outline.indentationPerLevel = 13
+        outline.dataSource = self
+        outline.delegate = self
+        filter.delegate = self
+        filter.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        prepareList(view, heading: filter, table: outline, empty: empty)
+        localize()
+    }
+
+    func localize() {
+        outline.setAccessibilityLabel(L10n.app("debug.timeline"))
+        filter.placeholderString = L10n.app("debug.filter")
+        outline.reloadData()
+    }
+
+    func display(_ value: TraceRun?, preserve: Bool = false, firstIssue: Bool = false) {
+        updating = true
+        defer { updating = false }
+        let old = preserve ? selected?.id : nil
+        var expanded = Set<Int>()
+        if preserve {
+            for i in 0..<outline.numberOfRows {
+                if let item = outline.item(atRow: i) as? TraceBranch, outline.isItemExpanded(item) { expanded.insert(item.event.id) }
+            }
+        }
+        run = value
+        if !preserve { filter.stringValue = "" }
+        top = value.map { TraceBranch.build($0, filter: filter.stringValue) } ?? []
+        outline.reloadData()
+        empty.isHidden = !top.isEmpty
+        empty.stringValue = L10n.app(filter.stringValue.isEmpty ? "debug.noEvents" : "debug.noMatches")
+        let desired = old ?? value?.firstFailure ?? value?.events.first?.id
+        for item in top where expanded.contains(item.event.id) || !filter.stringValue.isEmpty {
+            outline.expandItem(item, expandChildren: !filter.stringValue.isEmpty)
+            for child in item.children where expanded.contains(child.event.id) { outline.expandItem(child) }
+        }
+        if let desired, let node = top.first(where: { $0.event.id == desired || $0.children.contains { $0.event.id == desired } }) {
+            if node.event.id != desired || (firstIssue && !node.children.isEmpty) { outline.expandItem(node) }
+        }
+        let index = (0..<outline.numberOfRows).first { (outline.item(atRow: $0) as? TraceBranch)?.event.id == desired }
+        if let row = index ?? (outline.numberOfRows == 0 ? nil : 0) {
+            outline.selectRowIndexes([row], byExtendingSelection: false)
+            outline.scrollRowToVisible(row)
+        } else { outline.deselectAll(nil) }
+        picked?(selected)
+    }
+
+    func controlTextDidChange(_ obj: Notification) { display(run, preserve: true) }
+
+    func outlineViewSelectionDidChange(_ notification: Notification) {
+        if !updating { picked?(selected) }
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
+        (item as? TraceBranch)?.children.count ?? top.count
+    }
+
+    func outlineView(_ view: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
+        ((item as? TraceBranch)?.children ?? top)[index]
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
+        (item as? TraceBranch)?.children.isEmpty == false
+    }
+
+    func outlineView(_ view: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
+        guard let run, let node = item as? TraceBranch else { return nil }
+        let event = node.event
+        let symbol: String
+        if event.isFailure { symbol = "exclamationmark.triangle.fill" }
+        else if event.modelCall { symbol = "sparkles" }
+        else if event.tool { symbol = "wrench.and.screwdriver" }
+        else if event.type == "manual_context" { symbol = "book" }
+        else if event.type == "device_step" { symbol = "keyboard" }
+        else if event.type == "mcp_call" { symbol = "arrow.left.arrow.right" }
+        else if event.type == "run_end" && event.status == "verified" { symbol = "checkmark.circle.fill" }
+        else { symbol = "circle.fill" }
+        let color: NSColor = event.isFailure ? .systemRed : event.modelCall ? .systemPurple :
+            event.tool ? .systemTeal : event.status == "verified" ? .systemGreen : .secondaryLabelColor
+        let cell = traceCell(view)
+        cell.configure(run.title(event), subtitle: run.subtitle(event), symbol: symbol, color: color)
+        return cell
+    }
+}
