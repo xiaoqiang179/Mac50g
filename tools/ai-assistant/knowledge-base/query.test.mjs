@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { decode, rankHits, textHits, vectorHits } from './handbook-search.ts';
 import { imageHits } from './image-search.ts';
 import { defaultDb, search } from './query.mjs';
+import { embeddingModel, queryOriginal, readOriginalImage } from './original-query.mjs';
 
 // 不依赖本地手册或模型，分别验证双语排序、候选合并和图片归属。
 function unit(index) {
@@ -105,4 +109,151 @@ test('按块取配图，保留跨页、图号及双语说明', local, async t =>
       assert.equal(Buffer.from(png).toString('hex', 0, 4), '89504e47');
     }
   }
+});
+
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==', 'base64');
+const imageId = createHash('sha256').update(png).digest('hex');
+
+function originalFixture(t, extra = '') {
+  const mediaDir = mkdtempSync(join(tmpdir(), 'mac50g-original-'));
+  t.after(() => rmSync(mediaDir, { recursive: true, force: true }));
+  const dbPath = join(mediaDir, 'manual.sqlite');
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec(`
+      CREATE TABLE metadata(key,value);
+      INSERT INTO metadata VALUES ('format','original-v1'),('embedding_model','${embeddingModel}');
+      CREATE TABLE documents(book,name,pdf);
+      CREATE TABLE blocks(id,kind,command_name,title_zh,title_en,body_zh,body_en,chapter,book,
+        start_page,end_page,original_text);
+      CREATE VIRTUAL TABLE search USING fts5(id UNINDEXED,title,content,visual_note,cjk);
+      CREATE TABLE block_languages(id,lang,embedding);
+      CREATE TABLE topics(block_id,lang,embedding);
+      CREATE TABLE block_images(block_id,page,ordinal,image_id,link_basis);
+      CREATE TABLE images(id,mime,width,height,data);
+      INSERT INTO documents VALUES('a','参考手册','reference.pdf');
+      INSERT INTO blocks VALUES('A001','专题',NULL,'标题','Title','关键词','Index','Chapter','a',
+        10,11,'First paragraph.' || char(10) || 'Second paragraph.'),
+        ('A002','命令','DEPTH','深度','Depth','栈','Stack','Chapter','a',12,12,'Another paragraph.');
+      INSERT INTO search VALUES ('A001','Title','Index','',''), ('A002','Depth','Stack','','');
+      INSERT INTO block_images VALUES('A001',11,4,'${imageId}','矢量插图'),('A001',10,1,'${imageId}','原文版面'),
+        ('A001',10,3,'${imageId}','嵌入插图'),('A001',10,2,'${imageId}','行内符号');
+    `);
+    db.prepare('INSERT INTO images VALUES(?,?,?,?,?)').run(imageId, 'image/png', 1, 1, png);
+    const add = db.prepare('INSERT INTO block_languages VALUES(?,?,?)');
+    add.run('A001', 'zh', unit(0));
+    add.run('A002', 'en', unit(1));
+    if (extra) db.exec(extra);
+  } finally {
+    db.close();
+  }
+  return { dbPath, mediaDir, model: embeddingModel, query: 'DEPTH' };
+}
+
+test('原文入口优先向量，不混入精确命令。出处、跨页配图和双语检索描述各自独立', async t => {
+  const options = originalFixture(t);
+  const before = readFileSync(options.dbPath);
+  const result = await queryOriginal({ ...options, vector: unit(0), top: 1 });
+  assert.equal(result.format, 'original-v1');
+  assert.equal(result.model, embeddingModel);
+  assert.equal(result.mode, 'vector');
+  assert.equal(result.fallback, null);
+  assert.equal(result.results.length, 1);
+  const [hit] = result.results;
+  assert.equal(hit.id, 'A001');
+  assert.equal(hit.original, 'First paragraph.\nSecond paragraph.');
+  assert.deepEqual([hit.bodyZh, hit.bodyEn, hit.book, hit.pdf, hit.startPage, hit.endPage],
+    ['关键词', 'Index', '参考手册', 'reference.pdf', 10, 11]);
+  assert.deepEqual(hit.images.map(i => [i.ordinal, i.kind, i.page, i.bytes]), [
+    [1, 'region', 10, png.length], [2, 'inline', 10, png.length],
+    [3, 'figure', 10, png.length], [4, 'figure', 11, png.length],
+  ]);
+  assert.ok(hit.images.every(image => image.imageId === imageId && !('data' in image)));
+  assert.deepEqual(readFileSync(options.dbPath), before);
+});
+
+test('原文入口拒绝缺库、旧版、错版模型和无原文的伪兼容库', async t => {
+  const options = originalFixture(t);
+  const dbPath = join(options.mediaDir, 'missing.sqlite');
+  await assert.rejects(queryOriginal({ ...options, dbPath }), { code: 'db_missing' });
+  assert.equal(existsSync(dbPath), false);
+  await assert.rejects(queryOriginal({ ...options, model: 'other' }), { code: 'db_incompatible' });
+  for (const sql of [
+    "UPDATE metadata SET value='fresh' WHERE key='format'",
+    "UPDATE metadata SET value='other' WHERE key='embedding_model'",
+    'ALTER TABLE blocks DROP COLUMN original_text',
+    "UPDATE blocks SET original_text=''",
+  ]) {
+    await assert.rejects(queryOriginal({ ...originalFixture(t, sql), vector: unit(0) }), { code: 'db_incompatible' });
+  }
+});
+
+test('向量专查缺失或异常时停止，助手才可明确退回关键词，主动文本检索不报回退', async t => {
+  const options = originalFixture(t);
+  for (const vector of [undefined, unit(0).slice(1), new Float32Array(2048), unit(0).fill(NaN)]) {
+    const report = await queryOriginal({ ...options, vector });
+    assert.equal(report.mode, 'text');
+    assert.equal(report.fallback, 'vector_unavailable');
+    assert.equal(report.results[0].id, 'A002');
+    await assert.rejects(queryOriginal({ ...options, mode: 'vector', vector }), { code: 'vector_unavailable' });
+  }
+  const text = await queryOriginal({ ...options, mode: 'text' });
+  assert.equal(text.mode, 'text');
+  assert.equal(text.fallback, null);
+});
+
+test('取消时保留取消原因，已有向量或编码中均不启动后备检索', async t => {
+  const options = originalFixture(t);
+  const reason = new Error('已中止');
+  await assert.rejects(queryOriginal({ ...options, vector: unit(0), signal: AbortSignal.abort(reason) }),
+    error => error === reason);
+  const script = join(options.mediaDir, 'wait.mjs');
+  writeFileSync(script, 'setTimeout(() => {}, 30000)');
+  const signal = AbortSignal.timeout(100);
+  await assert.rejects(queryOriginal({ ...options, script, modelDir: options.mediaDir, python: process.execPath, signal }),
+    error => error === signal.reason);
+});
+
+test('读取外置图片校验预算、文件归属和内容，拒绝越界名称和符号链接', t => {
+  const { mediaDir } = originalFixture(t);
+  const file = join(mediaDir, imageId + '.png');
+  const read = () => readOriginalImage(mediaDir, imageId, png.length);
+  assert.throws(read, { code: 'image_missing' });
+  assert.throws(() => readOriginalImage(mediaDir, '../' + imageId, png.length), { code: 'image_invalid' });
+  writeFileSync(file, png);
+  assert.deepEqual(read(), png);
+  assert.throws(() => readOriginalImage(mediaDir, imageId, png.length - 1), { code: 'image_budget' });
+  writeFileSync(file, Buffer.from(png).fill(1, 10, 11));
+  assert.throws(read, { code: 'image_invalid' });
+  const other = originalFixture(t);
+  const link = join(other.mediaDir, imageId + '.png');
+  writeFileSync(join(mediaDir, 'outside.png'), png);
+  symlinkSync(join(mediaDir, 'outside.png'), link);
+  assert.throws(() => readOriginalImage(other.mediaDir, imageId, png.length), { code: 'image_invalid' });
+});
+
+test('本机编码只从 stdin 取查询，读取指定模型且不继承控制套接字等宿主环境', async t => {
+  const options = originalFixture(t);
+  const script = join(options.mediaDir, 'encode.mjs');
+  const marker = 'MAC50G_QUERY_TEST_PRIVATE';
+  const previous = process.env[marker];
+  process.env[marker] = 'local-only';
+  t.after(() => {
+    if (previous === undefined) delete process.env[marker];
+    else process.env[marker] = previous;
+  });
+  // 仅用本机 Node 模拟二进制协议，模型权重不进入单测。
+  writeFileSync(script, `
+    import { readFileSync } from 'node:fs';
+    import { dirname } from 'node:path';
+    if (process.argv.length !== 2 || readFileSync(0, 'utf8') !== 'DEPTH' ||
+        process.env.MAC50G_EMBED_MODEL !== dirname(process.argv[1]) ||
+        process.env.MAC50G_QUERY_TEST_PRIVATE || process.env.MAC50G_CONTROL_SOCKET) process.exit(1);
+    const bytes = Buffer.alloc(8192);
+    bytes.writeFloatLE(1, 0);
+    process.stdout.write(bytes);
+  `);
+  const data = await queryOriginal({ ...options, script, modelDir: options.mediaDir, python: process.execPath });
+  assert.equal(data.mode, 'vector');
+  assert.equal(data.results[0].id, 'A001');
 });

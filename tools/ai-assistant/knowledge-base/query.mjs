@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { decode, rankHits, textHits, vectorHits } from './handbook-search.ts';
+import { blockStatement, encodeQuery, embeddingModel } from './original-query.mjs';
+import { rankHits, textHits, vectorHits } from './handbook-search.ts';
 import { imageHits } from './image-search.ts';
 
 const local = join(import.meta.dirname, 'local');
@@ -25,20 +25,14 @@ const usage = [
 const recent = new Map();
 async function encode(query, db, signal) {
   const model = db.prepare("SELECT value FROM metadata WHERE key='embedding_model'").get()?.value;
-  if (model !== 'Qwen3-VL-Embedding-2B-8bit (MLX)') throw new Error('索引向量模型不兼容');
+  if (model !== embeddingModel) throw new Error('索引向量模型不兼容');
   if (recent.has(query)) return recent.get(query);
   const python = join(local, '.query-venv/bin/python');
   const executable = process.env.MAC50G_EMBED_PYTHON || (existsSync(python) ? python : 'python3');
-  const bytes = await new Promise((accept, reject) => {
-    const child = execFile(executable, [join(import.meta.dirname, 'query-embedding.py')],
-      { encoding: 'buffer', timeout: 30000, killSignal: 'SIGKILL', signal }, (error, stdout, stderr) => {
-        if (error) reject(new Error(stderr.toString().trim().split('\n').at(-1) || error.message));
-        else accept(stdout);
-      });
-    child.stdin.on('error', reject);
-    child.stdin.end(query);
+  const vector = await encodeQuery(query, {
+    python: executable, script: join(import.meta.dirname, 'query-embedding.py'),
+    modelDir: process.env.MAC50G_EMBED_MODEL, signal,
   });
-  const vector = decode(bytes);
   if (recent.size >= 16) recent.delete(recent.keys().next().value);
   recent.set(query, vector);
   return vector;
@@ -66,14 +60,7 @@ export async function search(db, query, mode, top, signal) {
   }
 
   // 原文库保留独立的检索描述。旧版 source_excerpt 只有部分命令有值，不能当作完整原文。
-  const original = columns.includes('original_text') ? 'b.original_text AS original, ' : '';
-  const block = db.prepare(
-    'SELECT ' + original +
-    'b.kind, b.command_name AS command, b.title_zh AS titleZh, b.title_en AS titleEn, ' +
-    'b.body_zh AS bodyZh, b.body_en AS bodyEn, b.chapter, b.book AS bookId, d.name AS book, d.pdf, ' +
-    'b.start_page AS startPage, b.end_page AS endPage ' +
-    'FROM blocks b JOIN documents d ON d.book=b.book WHERE b.id=?'
-  );
+  const block = blockStatement(db, columns.includes('original_text'));
   // 同页可能有多个命令，仅沿用建库时已归属当前块的图注，补回页码与语种。
   const notes = db.prepare(
     'SELECT p.page, p.visual_note AS zh, p.visual_note_en AS en FROM pages p JOIN search s ON s.id=? ' +
