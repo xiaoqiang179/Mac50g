@@ -61,3 +61,20 @@ export async function fixture() {
   return { initial, sequence, authorization, state, context, raw, frames, registered, controller, keys,
     log, serve, transport, run, press, count: () => n };
 }
+
+// 审阅流程必须能区分同值重录。测试宿主按已接收的实际键数推进计数，每批保存独立的本机编号。
+export async function countedFixture() {
+  const f = await fixture();
+  let revision = 0, lastWriteID: string | undefined;
+  const serve = f.transport.handle;
+  f.transport.handle = async (name, args, signal) => {
+    const result = await serve(name, args, signal);
+    if (name === 'read_stack_snapshot') return { ...result as object, inputRevision: revision, lastWriteID };
+    if (name === 'press_keys') {
+      revision += (result as { accepted: string[] }).accepted.length;
+      lastWriteID = args.writeID as string;
+    }
+    return result;
+  };
+  return { ...f, reenter() { revision += 3; } };
+}

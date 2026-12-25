@@ -4,7 +4,7 @@ import { runAssistant, type AssistantParams } from '../src/assistant.js';
 import { createCheckpoint } from '../src/checkpoint.js';
 import type { LLMResponse } from '../src/providers/provider.js';
 import type { SequenceProposal } from '../src/sequence/review.js';
-import { fixture, operations } from './sequence-host.js';
+import { countedFixture, operations, fixture } from './sequence-host.js';
 
 const call = (name: string, args: Record<string, unknown>): LLMResponse => ({
   kind: 'tool_calls', calls: [{ id: name, name, arguments: args }],
@@ -15,7 +15,7 @@ const clarify = call('ask_user', { question: '如何处理输入？' });
 const yes = async () => true;
 
 async function setup() {
-  const f = await fixture();
+  const f = await countedFixture();
   const checkpoint = createCheckpoint();
   const reviews: SequenceProposal[] = [];
   const requests: string[] = [];
@@ -70,13 +70,14 @@ test('开放题先判断关系，只有补充能使用同一对话原文，拒�
 });
 
 test('拒绝、迟到审批、确认时设备变化或禁用时均零发键', async () => {
-  for (const mode of ['deny', 'stale', 'device', 'blocked']) {
+  for (const mode of ['deny', 'stale', 'device', 'same-value', 'blocked']) {
     const s = await setup();
     const answer = await s.run('输入 2 再加自身', [submit], {
       options: { maxIterations: 1, deviceAccess: mode === 'blocked' ? 'disabled' : 'enabled' },
       sequenceReview: { async confirm() {
         if (mode === 'stale') s.checkpoint.sequence.enter();
         if (mode === 'device') s.f.frames[0] = s.f.raw(8);
+        if (mode === 'same-value') s.f.reenter();
         return mode !== 'deny';
       } },
     });
@@ -118,4 +119,15 @@ test('执行后漏调收尾工具只重试声明，核对前不泄露模型散�
     assert.ok(!s.requests.at(-1)!.includes('123456'));
     assert.equal(result.stack?.text, '4');
   }
+});
+
+test('缺少输入计数的旧宿主不发起审批，也不会收到模型提案中的键', async () => {
+  const s = await setup();
+  const legacy = await fixture();
+  const result = await s.run('输入 2 再加自身', [submit], {
+    options: { maxIterations: 1 }, openCalculator: async () => legacy.context.mcp,
+  });
+  assert.equal(result.verified, false);
+  assert.deepEqual(s.reviews, []);
+  assert.deepEqual(legacy.press(), []);
 });

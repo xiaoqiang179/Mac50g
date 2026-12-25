@@ -166,7 +166,8 @@ export function createTrialController(params: TrialParams, keys: string[]) {
       if (!ledger) await observe();
       if (open && review && !task && initial && !unavailable) {
         const scene = sceneFrom(initial, { ready, cas });
-        if (!scene) return rejected(total, null, 'invalid_baseline', '无法确认设备的完整现场。');
+        // 审阅可能持续很久。缺少单调输入计数时，屏幕相同也无法排除移除后按原值重录。
+        if (!scene || initial.device?.inputRevision === undefined) return rejected(total, null, 'invalid_baseline', '无法确认设备的完整现场。');
         let proposal = draftSequence(activeIntent, input, scene);
         const previous = checkpoint?.sequence.latest();
         // 仅允许复制或读取仍在原位且来自同一已核实任务的新增层。每轮重新审阅，不能继承旧打印权限。

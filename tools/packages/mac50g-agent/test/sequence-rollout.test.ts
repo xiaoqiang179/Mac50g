@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startWebServer } from '../src/web.js';
-import { fixture, operations } from './sequence-host.js';
+import { countedFixture, operations } from './sequence-host.js';
 
 test('会话锁定入口，拒绝后不降级，取消撤销确认，客户端不能选择版本或伪造批准', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'm50-release-'));
@@ -15,7 +15,7 @@ test('会话锁定入口，拒绝后不降级，取消撤销确认，客户端�
     else process.env.MAC50G_AGENT_LOG_DIR = old;
     await rm(dir, { recursive: true, force: true });
   });
-  const f = await fixture();
+  const f = await countedFixture();
   let release = true, decisions = 0;
   const versions: string[] = [];
   const server = await startWebServer({
