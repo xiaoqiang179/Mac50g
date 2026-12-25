@@ -94,9 +94,8 @@ struct TraceReport {
             if response.exists && response["calls"].items.isEmpty && !response["text"].exists { report.fields(response) }
             if !event.reply.exists { report.add(.muted, L10n.app("debug.pending")) }
         case "tool_start" where event.label == "search_hp50g_manual":
-            report.section("question", event.arguments["query"].text)
             let context = run.events.first { $0.parent == event.id && $0.type == "manual_context" }
-            report.manual(context?.record ?? event.result)
+            report.manual(context?.record ?? event.result, query: event.arguments["query"].text)
         case "manual_context":
             report.manual(row)
         case "tool_start":
@@ -241,27 +240,12 @@ struct TraceReport {
         for key in value.fields.keys.sorted() { images(value[key]) }
     }
 
-    private mutating func manual(_ value: TraceValue) {
-        guard value.exists else { add(.muted, L10n.app("debug.missing")); return }
-        fields(value, excluding: ["blocks", "figures", "parts", "query"])
-        if value.type != "manual_context" { add(.muted, L10n.app("debug.legacy")) }
-        for block in value["blocks"].items {
-            let id = block["id"].text ?? ""
-            let name = [id, block["titleZh"].text, block["titleEn"].text].compactMap { $0 }.joined(separator: "  ·  ")
-            add(.heading, name)
-            let source = "\(block["pdf"].display)  ·  \(block["startPage"].display)–\(block["endPage"].display)"
-            lines.append(Line(style: .muted, text: source, pages: TraceManualPage.pages(block)))
-            fields(block, excluding: ["id", "titleZh", "titleEn", "bodyZh", "bodyEn", "pdf", "startPage", "endPage", "original"])
-            add(.body, block["bodyZh"].text)
-            add(.body, block["bodyEn"].text)
-            add(.code, block["original"].text)
-            for figure in value["figures"].items where figure["blocks"].items.contains(.string(id)) {
-                add(.muted, figure["pages"].items.compactMap(\.text).joined(separator: " · "))
-                add(.failure, figure["issue"].text)
-                images(figure)
-            }
-        }
-        for part in value["parts"].items { add(.body, part["text"].text); images(part) }
+    mutating func content(_ value: TraceValue, style: Style = .body) {
+        if let ref = value["$text"].text {
+            // 首次写入快照的行可能已经损坏。保留引用编号以便和 JSON 对照，不展示空白正文。
+            add(.failure, L10n.app("debug.textMissing") + "  ·  " + ref)
+        } else if let text = value.text { add(style, text) }
+        else if value.exists { add(.code, value.formatted()); images(value) }
     }
 
     private mutating func history(_ row: TraceValue) {
@@ -271,9 +255,9 @@ struct TraceReport {
             if row[key].items.isEmpty { add(.muted, "—") }
             for item in row[key].items {
                 let role = item["role"].text ?? "—"
-                if let text = item["content"].text {
+                if item["content"].exists {
                     add(.muted, role)
-                    add(.body, text)
+                    content(item["content"])
                     continue
                 }
                 let state = item["status"].text ?? item["reason"].text ?? "missing"
@@ -292,16 +276,19 @@ struct TraceReport {
     }
 
     mutating func request(_ row: TraceValue) {
-        if row["system"].exists { section("system", row["system"].text ?? row["system"].formatted()) }
+        if row["system"].exists {
+            add(.heading, L10n.app("debug.system"))
+            content(row["system"])
+        }
         for (index, message) in row["messages"].items.enumerated() {
             add(.heading, "\(index + 1)   " + (message["role"].text ?? "—").uppercased())
-            let content = message["content"]
-            add(.body, content.text)
-            for part in content.items {
-                if let text = part["text"].text { add(.body, text) }
-                else if ["image", "image_url"].contains(part.type) { images(part) }
-                else { add(.code, part.formatted()); images(part) }
-            }
+            if case .array(let parts) = message["content"] {
+                for part in parts {
+                    if part["text"].exists { content(part["text"]) }
+                    else if ["image", "image_url"].contains(part.type) { images(part) }
+                    else { content(part, style: .code) }
+                }
+            } else { content(message["content"]) }
             fields(message, excluding: ["role", "content"])
         }
         if row["tools"].exists { section("tools", row["tools"].formatted(), style: .code) }

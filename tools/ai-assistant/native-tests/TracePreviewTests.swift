@@ -1,8 +1,43 @@
 import AppKit
+import Mac50gL10n
 import Testing
 @testable import Mac50gAIAssistant
 
 struct TracePreviewTests {
+    @Test func reportsSearchHitsSeparatelyFromAttachedMaterial() throws {
+        var reader = TraceReader()
+        reader.consume(Data("""
+        {"type":"manual_context","query":"matrix","hits":["a","b"],"mode":"text","fallback":"vector_unavailable","budget":{"textBytes":200,"imageBytes":50},"textBytes":120,"imageBytes":24,"blocks":[{"id":"a","rank":1,"attached":true,"bodyZh":"索引","bodyEn":"index","original":"excerpt"},{"id":"b","rank":2,"attached":false,"issue":"text_budget"}],"figures":[{"blocks":["a","b"],"attached":true,"image":{"data":{"$image":"snapshot"}}},{"blocks":["b"],"attached":false,"issue":"image_budget"}]}
+        """.utf8))
+        let run = reader.snapshot()
+        let report = TraceReport.summary(try #require(run.events.first), run: run)
+        let lines = report.lines.map(\.text)
+        #expect(lines.contains("matrix"))
+        #expect(lines.contains(L10n.app("debug.handbookHits", "2", "1", "1")))
+        #expect(lines.contains(L10n.app("debug.handbookIndex")))
+        #expect(lines.contains(L10n.app("debug.handbookOriginal")))
+        #expect(lines.contains("excerpt"))
+        for value in ["120 / 200", "24 / 50", "vector_unavailable", "text_budget", "image_budget", "#2"] {
+            #expect(lines.contains { $0.contains(value) })
+        }
+        #expect(report.lines.filter { $0.style == .image }.map(\.text) == ["snapshot"])
+    }
+
+    @Test func brokenReferencesStayVisibleInThePromptAndManual() throws {
+        var reader = TraceReader()
+        reader.consume(Data("""
+        {"type":"manual_context","blocks":[{"id":"a","attached":true,"original":{"$text":"t-0"}}]}
+        {"type":"model_request"}
+        {"type":"model_outbound","messages":[{"role":"user","content":{"$text":"t-1"}},{"role":"user","content":[{"type":"text","text":{"$text":"t-2"}}]}]}
+        """.utf8))
+        let run = reader.snapshot()
+        let manual = TraceReport.summary(run.events[0], run: run)
+        let request = TraceReport.context(run.events[2], run: run)
+        for (report, id) in [(manual, "t-0"), (request, "t-1"), (request, "t-2")] {
+            #expect(report.lines.contains { $0.text.contains(id) && $0.text.contains(L10n.app("debug.textMissing")) })
+        }
+    }
+
     private func block(_ pdf: String, _ first: Int, _ last: Int) -> TraceValue {
         .object(["pdf": .string(pdf), "startPage": .number(Double(first)), "endPage": .number(Double(last))])
     }

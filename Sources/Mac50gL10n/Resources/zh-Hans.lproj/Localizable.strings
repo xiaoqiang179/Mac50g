@@ -187,7 +187,7 @@
 "debug.baselineHint" = "已固定当前调用。选择另一条记录进行对比。";
 "debug.perCall" = "调用";
 "debug.toolsMissing" = "未记录本次调用的工具定义。";
-"debug.historyHint" = "页面序号按聊天顺序计算。服务端序号只计算筛选后收到的消息。";
+"debug.historyHint" = "序号从 0 开始。页面按聊天顺序编号，服务端只计算筛选后收到的消息。";
 "debug.client" = "聊天页筛选";
 "debug.decisions" = "服务端裁剪";
 "debug.kept" = "保留的历史消息";
@@ -269,3 +269,31 @@
 "debug.tracedKeys" = "记录到的按键";
 
 "debug.attempt" = "第 %@ 次发送";
+
+"debug.handbookQuery" = "检索词";
+"debug.handbookMode" = "检索方式";
+"debug.vectorMode" = "向量检索";
+"debug.textMode" = "全文检索";
+"debug.noSearch" = "检索不可用";
+"debug.handbookHits" = "命中 %@ 块   ·   附加原文 %@ 块   ·   附图 %@ 张";
+"debug.handbookText" = "文字";
+"debug.handbookFigures" = "插图";
+"debug.handbookIndex" = "仅用于检索的索引";
+"debug.handbookOriginal" = "附加的手册原文";
+"debug.handbookFigure" = "手册插图";
+"debug.handbookAttached" = "已附加";
+"debug.handbookSkipped" = "未附加";
+"debug.handbookContents" = "实际发送的内容可在本轮出站请求中核对。";
+"debug.handbook_text_budget" = "文字超过字节上限";
+"debug.handbook_image_budget" = "插图数量或字节数超过上限";
+"debug.handbook_image_missing" = "缺少插图";
+"debug.handbook_image_invalid" = "插图无效";
+"debug.handbook_no_hits" = "未命中";
+"debug.handbook_db_missing" = "缺少手册库";
+"debug.handbook_db_incompatible" = "资料不兼容";
+"debug.handbook_vector_unavailable" = "向量检索不可用";
+"debug.handbook_runtime_unavailable" = "检索服务不可用";
+"debug.handbook_cancelled" = "检索已取消";
+"debug.textMissing" = "文字快照缺失";
+
+"debug.unlistedHits" = "缺少详细记录的命中块";

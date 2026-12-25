@@ -187,7 +187,7 @@
 "debug.baselineHint" = "This run is pinned. Select another request to compare.";
 "debug.perCall" = "Call";
 "debug.toolsMissing" = "Tool definitions for this call were not recorded.";
-"debug.historyHint" = "The client reports the original message positions. Server indexes refer to messages received after filtering.";
+"debug.historyHint" = "Indexes start at 0. The client uses original chat positions. The server counts messages received after filtering.";
 "debug.client" = "Chat selection";
 "debug.decisions" = "Server trimming";
 "debug.kept" = "Retained messages";
@@ -269,3 +269,31 @@
 "debug.tracedKeys" = "Recorded keys";
 
 "debug.attempt" = "Send attempt %@";
+
+"debug.handbookQuery" = "Search query";
+"debug.handbookMode" = "Retrieval";
+"debug.vectorMode" = "Vector search";
+"debug.textMode" = "Full-text search";
+"debug.noSearch" = "Unavailable";
+"debug.handbookHits" = "%@ hits   ·   %@ excerpts attached   ·   %@ figures attached";
+"debug.handbookText" = "Text";
+"debug.handbookFigures" = "Figures";
+"debug.handbookIndex" = "Search index only";
+"debug.handbookOriginal" = "Attached source text";
+"debug.handbookFigure" = "Source figure";
+"debug.handbookAttached" = "Attached";
+"debug.handbookSkipped" = "Omitted";
+"debug.handbookContents" = "Check the outbound request for what was sent to the model.";
+"debug.handbook_text_budget" = "Text exceeds the byte limit";
+"debug.handbook_image_budget" = "Figure count or bytes exceed the limit";
+"debug.handbook_image_missing" = "Figure missing";
+"debug.handbook_image_invalid" = "Invalid image";
+"debug.handbook_no_hits" = "No matches";
+"debug.handbook_db_missing" = "Database missing";
+"debug.handbook_db_incompatible" = "Incompatible source data";
+"debug.handbook_vector_unavailable" = "Vector search unavailable";
+"debug.handbook_runtime_unavailable" = "Search runtime unavailable";
+"debug.handbook_cancelled" = "Retrieval cancelled";
+"debug.textMissing" = "Text snapshot unavailable";
+
+"debug.unlistedHits" = "No matching block details";
