@@ -206,3 +206,12 @@
 
 "debug.export" = "Export redacted diagnostics…";
 "debug.exportHint" = "Includes stages, timings, counts and known error codes. Excludes conversation text, prompts, attachments, IDs, key names and calculator values.";
+
+"debug.localPages" = "Local PDF pages";
+"debug.localPage" = "Local copy · Page %@";
+"debug.imageSnapshot" = "Image recorded during the run";
+"debug.openImage" = "Enlarge recorded image";
+"debug.previewLoading" = "Loading preview…";
+"debug.pageMissing" = "The matching edition of this manual is unavailable on this Mac. A full page was not stored with the run.";
+"debug.close" = "Close";
+"debug.zoom" = "Zoom";

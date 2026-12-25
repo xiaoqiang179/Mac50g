@@ -206,3 +206,12 @@
 
 "debug.export" = "导出脱敏诊断…";
 "debug.exportHint" = "只保存阶段、耗时、计数和已知错误码。排除对话、提示词、附件、编号、按键名称与计算器内容。";
+
+"debug.localPages" = "本机 PDF 原页";
+"debug.localPage" = "本机原页 · 第 %@ 页";
+"debug.imageSnapshot" = "运行时记录的图片";
+"debug.openImage" = "放大记录的图片";
+"debug.previewLoading" = "正在载入预览…";
+"debug.pageMissing" = "本机缺少对应版本的手册。该次运行没有保存 PDF 整页。";
+"debug.close" = "关闭";
+"debug.zoom" = "缩放";

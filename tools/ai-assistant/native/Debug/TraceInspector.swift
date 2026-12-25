@@ -2,7 +2,7 @@ import AppKit
 import Mac50gL10n
 
 @MainActor
-final class TraceInspector: NSViewController {
+final class TraceInspector: NSViewController, NSTextViewDelegate {
     let tabs = NSSegmentedControl(labels: ["", "", "", ""], trackingMode: .selectOne, target: nil, action: nil)
     let text = NSTextView()
     let comparison = NSPopUpButton()
@@ -13,6 +13,7 @@ final class TraceInspector: NSViewController {
     private let scroll = NSScrollView()
     private var selected: TraceEvent?
     private var current: TraceRun?
+    private var previews: [URL: TracePreview] = [:]
 
     override func loadView() {
         view = NSView()
@@ -25,6 +26,8 @@ final class TraceInspector: NSViewController {
         copyButton.target = self
         copyButton.action = #selector(copyReport)
         text.isEditable = false
+        text.delegate = self
+        text.isAutomaticLinkDetectionEnabled = false
         text.isSelectable = true
         text.usesFindBar = true
         text.isIncrementalSearchingEnabled = true
@@ -118,6 +121,14 @@ final class TraceInspector: NSViewController {
 
     @objc private func tabChanged() { render(preserve: false) }
 
+    func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+        // 链接值只索引当前报告生成的预览。无论日志内容如何，绝不把链接交给系统或浏览器。
+        if let id = link as? URL, let preview = previews[id] {
+            presentAsSheet(TracePreviewController(preview))
+        }
+        return true
+    }
+
     @objc private func copyReport() {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text.string, forType: .string)
@@ -131,6 +142,7 @@ final class TraceInspector: NSViewController {
         pin.isEnabled = baseline != nil || current?.modelCalls.isEmpty == false
         tabs.isEnabled = selected != nil
         copyButton.isEnabled = selected != nil
+        previews.removeAll()
         guard let run = current, let selected else {
             text.string = ""
             return
@@ -142,6 +154,14 @@ final class TraceInspector: NSViewController {
         default: .summary(selected, run: run)
         }
         let value = NSMutableAttributedString()
+        func link(_ title: String, _ preview: TracePreview) {
+            guard let id = URL(string: "mac50g-preview:preview-\(previews.count)") else { return }
+            var attributes = Self.attributes(.muted)
+            attributes[.link] = id
+            previews[id] = preview
+            value.append(NSAttributedString(string: title, attributes: attributes))
+            value.append(NSAttributedString(string: "   "))
+        }
         for line in report.lines {
             if line.style == .image, let data = run.images[line.text], let image = thumbnail(data) {
                 let attachment = NSTextAttachment()
@@ -149,9 +169,16 @@ final class TraceInspector: NSViewController {
                 attachment.bounds = .init(origin: .zero, size: image.size)
                 value.append(NSAttributedString(attachment: attachment))
                 value.append(NSAttributedString(string: "\n"))
+                link(L10n.app("debug.openImage"), .image(data))
+                value.append(NSAttributedString(string: "\n"))
             } else {
                 let body = line.style == .image ? L10n.app("debug.imageMissing") : line.text
                 value.append(NSAttributedString(string: body + "\n", attributes: Self.attributes(line.style)))
+                if !line.pages.isEmpty {
+                    value.append(NSAttributedString(string: L10n.app("debug.localPages") + "   ", attributes: Self.attributes(.muted)))
+                    for page in line.pages { link(String(page.number), .page(page)) }
+                    value.append(NSAttributedString(string: "\n"))
+                }
             }
         }
         if preserve, text.string == value.string { return }

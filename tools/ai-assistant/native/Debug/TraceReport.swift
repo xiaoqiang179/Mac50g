@@ -7,6 +7,7 @@ struct TraceReport {
     struct Line {
         let style: Style
         let text: String
+        var pages: [TraceManualPage] = []
     }
     var lines: [Line] = []
 
@@ -194,7 +195,8 @@ struct TraceReport {
             let id = block["id"].text ?? ""
             let name = [id, block["titleZh"].text, block["titleEn"].text].compactMap { $0 }.joined(separator: "  ·  ")
             add(.heading, name)
-            add(.muted, "\(block["pdf"].display)  ·  \(block["startPage"].display)–\(block["endPage"].display)")
+            let source = "\(block["pdf"].display)  ·  \(block["startPage"].display)–\(block["endPage"].display)"
+            lines.append(Line(style: .muted, text: source, pages: TraceManualPage.pages(block)))
             fields(block, excluding: ["id", "titleZh", "titleEn", "bodyZh", "bodyEn", "pdf", "startPage", "endPage", "original"])
             add(.body, block["bodyZh"].text)
             add(.body, block["bodyEn"].text)
