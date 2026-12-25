@@ -332,3 +332,12 @@
   80 个历史题次复算一致。核对 77 个文档链接与锚点、两个 JSON 示例，执行 CodeGraph 同步。
 - 本批只读历史证据，未连接外部模型或计算器，没有切换正式助手。
   下一步按[第 03 批](AI_AGENT_ARCHITECTURE.md#03-强制思考并打通图文消息)处理思考及图文消息。
+
+## 2026-12-25 — 记录 0467 — 迁移原生助手偏好中的思考选项
+
+- 阶段 5 第 03 批。修改 `tools/ai-assistant/native/AICredentialStore.swift` 与
+  `native-tests/AICredentialScriptHandlerTests.swift`。设置模型和桥接读写移除思考开关。
+  旧偏好无论缺失该字段、存真或存假，读取都保留供应商、型号、地址和视觉选项，下一次保存清理旧字段。
+- `swift test --filter AICredentialScriptHandlerTests` 6 项通过，覆盖旧数据和旧页面写入。
+  使用独立偏好域和内存凭据，未访问真实钥匙串。已同步 CodeGraph。
+- 本次只处理原生配置，下一步在模型请求层统一强制思考，并移除网页开关。

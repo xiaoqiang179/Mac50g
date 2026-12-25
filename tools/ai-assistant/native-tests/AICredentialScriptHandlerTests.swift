@@ -38,15 +38,15 @@ final class AICredentialScriptHandlerTests: XCTestCase {
             "operation": "write",
             "value": [
                 "provider": "claude", "model": "sonnet", "baseURL": "",
-                "thinking": true, "vision": true,
+                "vision": true,
             ] as [String: Any],
         ])
         XCTAssertEqual(store.value, AIAssistantSettings(
-            provider: "claude", model: "sonnet", baseURL: "", thinking: true, vision: true
+            provider: "claude", model: "sonnet", baseURL: "", vision: true
         ))
         let result = try XCTUnwrap(handler.handle(["operation": "read"]) as? [String: Any])
         XCTAssertEqual(result["provider"] as? String, "claude")
-        XCTAssertEqual(result["thinking"] as? Bool, true)
+        XCTAssertNil(result["thinking"])
         XCTAssertEqual(result["vision"] as? Bool, true)
         XCTAssertNil(result["apiKey"])
     }
@@ -62,6 +62,50 @@ final class AICredentialScriptHandlerTests: XCTestCase {
             ] as [String: Any],
         ])
         XCTAssertEqual(store.value?.vision, false)
+    }
+
+    func testLegacySettingsIgnoreThinkingAndPreservePreferencesOnSave() throws {
+        // 只写独立测试域，避免访问用户配置或真实钥匙串。
+        let suite = "AICredentialScriptHandlerTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let key = UserDefaultsAIAssistantSettingsStore.key
+        let store = UserDefaultsAIAssistantSettingsStore(defaults: defaults)
+        let handler = AIAssistantSettingsScriptHandler(store: store)
+        let expected = AIAssistantSettings(
+            provider: "deepseek", model: "deepseek-v4-flash",
+            baseURL: "https://example.invalid/v1", vision: true
+        )
+        for thinking in [false, true, nil] {
+            var legacy: [String: Any] = [
+                "provider": expected.provider, "model": expected.model,
+                "baseURL": expected.baseURL, "vision": expected.vision,
+            ]
+            if let thinking { legacy["thinking"] = thinking }
+            let original = try JSONSerialization.data(withJSONObject: legacy)
+            defaults.set(original, forKey: key)
+            let result = try XCTUnwrap(handler.handle(["operation": "read"]) as? [String: Any])
+            XCTAssertEqual(result["provider"] as? String, expected.provider)
+            XCTAssertEqual(result["model"] as? String, expected.model)
+            XCTAssertEqual(result["baseURL"] as? String, expected.baseURL)
+            XCTAssertEqual(result["vision"] as? Bool, expected.vision)
+            XCTAssertNil(result["thinking"])
+            XCTAssertEqual(defaults.data(forKey: key), original)
+
+            // 旧页面仍可提交旧字段，但只有当前非敏感偏好允许落盘。
+            legacy["apiKey"] = "test-only"
+            _ = try handler.handle(["operation": "write", "value": legacy])
+            let saved = try XCTUnwrap(defaults.data(forKey: key))
+            let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: saved) as? [String: Any])
+            XCTAssertEqual(Set(payload.keys), ["provider", "model", "baseURL", "vision"])
+            XCTAssertEqual(store.load(), expected)
+        }
+    }
+
+    func testLegacySettingsWithoutVisionOrThinkingDecode() throws {
+        let bytes = Data(#"{"provider":"openai","model":"test","baseURL":""}"#.utf8)
+        let settings = try JSONDecoder().decode(AIAssistantSettings.self, from: bytes)
+        XCTAssertFalse(settings.vision)
     }
 }
 

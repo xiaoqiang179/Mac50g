@@ -154,19 +154,18 @@ struct AIAssistantSettings: Codable, Equatable {
     let provider: String
     let model: String
     let baseURL: String
-    let thinking: Bool
     /// 是否把计算器屏幕截图喂给模型（多模态/视觉模型）。
     let vision: Bool
 
+    // 思考策略由服务端统一决定。忽略旧版开关，下次保存时自然移除，读取不回写。
     enum CodingKeys: String, CodingKey {
-        case provider, model, baseURL, thinking, vision
+        case provider, model, baseURL, vision
     }
 
-    init(provider: String, model: String, baseURL: String, thinking: Bool, vision: Bool) {
+    init(provider: String, model: String, baseURL: String, vision: Bool) {
         self.provider = provider
         self.model = model
         self.baseURL = baseURL
-        self.thinking = thinking
         self.vision = vision
     }
 
@@ -175,7 +174,6 @@ struct AIAssistantSettings: Codable, Equatable {
         provider = try container.decode(String.self, forKey: .provider)
         model = try container.decode(String.self, forKey: .model)
         baseURL = try container.decode(String.self, forKey: .baseURL)
-        thinking = try container.decode(Bool.self, forKey: .thinking)
         // 旧版本未持久化 vision，按关闭处理，避免旧配置解码失败。
         vision = try container.decodeIfPresent(Bool.self, forKey: .vision) ?? false
     }
@@ -222,7 +220,6 @@ final class AIAssistantSettingsScriptHandler: NSObject, WKScriptMessageHandlerWi
                 "provider": settings.provider,
                 "model": settings.model,
                 "baseURL": settings.baseURL,
-                "thinking": settings.thinking,
                 "vision": settings.vision,
             ] as [String: Any]
         }
@@ -230,14 +227,12 @@ final class AIAssistantSettingsScriptHandler: NSObject, WKScriptMessageHandlerWi
               let provider = value["provider"] as? String,
               AICredentialScriptHandler.providers.contains(provider),
               let model = value["model"] as? String,
-              let baseURL = value["baseURL"] as? String,
-              let thinking = value["thinking"] as? Bool else {
+              let baseURL = value["baseURL"] as? String else {
             throw AICredentialBridgeError.invalidRequest
         }
         let vision = value["vision"] as? Bool ?? false
         try store.save(AIAssistantSettings(
-            provider: provider, model: model, baseURL: baseURL, thinking: thinking,
-            vision: vision
+            provider: provider, model: model, baseURL: baseURL, vision: vision
         ))
         return NSNull()
     }
