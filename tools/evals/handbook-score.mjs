@@ -101,12 +101,20 @@ function evaluate(file, questions, targets, labels, index) {
 
 function main() {
   const { values, positionals: [zh, en] } = parseArgs({
-    allowPositionals: true, options: { html: { type: 'string' } },
+    allowPositionals: true, options: {
+      html: { type: 'string' }, db: { type: 'string' }, labels: { type: 'string' },
+    },
   });
   if (!zh) throw new Error('用法  node tools/evals/handbook-score.mjs 中文实测.jsonl [英文实测.jsonl]');
-  const targets = fixture('manual-retrieval'), labels = fixture('handbook-evidence');
-  const db = new DatabaseSync(defaultDb, { readOnly: true });
-  const digest = createHash('sha256').update(readFileSync(defaultDb)).digest('hex');
+  // 不同分块可能沿用同一编号，重建库必须绑定本版的证据表，禁止误用旧标注。
+  requireValid(!!values.db === !!values.labels, '--db 和 --labels 须同时提供');
+  const targets = fixture('manual-retrieval');
+  const labels = values.labels ? lines(values.labels) : fixture('handbook-evidence');
+  const file = values.db ?? defaultDb;
+  const digest = createHash('sha256').update(readFileSync(file)).digest('hex');
+  requireValid(labels.length === targets.length && (!values.labels || labels.every(r => r.digest === digest)),
+    '证据表缺题或与索引版本不一致');
+  const db = new DatabaseSync(file, { readOnly: true });
   const blocks = new Map(db.prepare('SELECT id,book,start_page,end_page FROM blocks').all().map(b => [b.id, b]));
   const refs = new Map(), attached = new Map();
   for (const r of db.prepare("SELECT block_id,image_id,page FROM block_images WHERE link_basis <> '行内符号'").iterate()) {

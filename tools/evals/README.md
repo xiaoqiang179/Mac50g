@@ -44,6 +44,20 @@ node --test tools/evals/handbook-score.test.mjs
 仅复算中文时可省去第二个输入。计分校验题号、题目、完整性和实际库文件摘要。
 打开生成的 `index.html` 切换语言、名次范围和错题类型。逐题复查链接需要运行本地检索页。
 
+评测原文版时显式选择数据库，结果写入该版目录。先逐题核对原文和图片的实际归属，
+将独立标注表的每行 `digest` 绑定到这份 SQLite 的 SHA-256。计分器要求库与标注同时提供，
+避免新旧库同名编号指向不同的内容。原文库、完整实测及版本专属标注只保存在本机。
+
+```sh
+dir=tools/ai-assistant/knowledge-base/local/handbooks-original
+db="$dir/HP50g-original.sqlite"
+out="$dir/benchmarks"
+node tools/evals/handbook-run.mjs --db "$db" > "$out/zh.jsonl"
+node tools/evals/handbook-run.mjs tools/evals/handbook-en.jsonl --db "$db" > "$out/en.jsonl"
+node tools/evals/handbook-score.mjs "$out/zh.jsonl" "$out/en.jsonl" --db "$db" \
+  --labels "$out/evidence.jsonl" --html "$out/index.html" > "$out/summary.json"
+```
+
 - 目标页命中要求至少一个返回块的来源范围含同一手册的指定 PDF 页。跨页块仍只占一个位置。
 - [证据标注](handbook-evidence.jsonl)按指定页对应块的双语正文、图注和实际附图核对，不给检索器看。
   `blocks` 外层为可替代的方案，内层的块须全部出现，最早集齐的名次为该题排名。

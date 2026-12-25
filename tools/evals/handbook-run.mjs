@@ -1,12 +1,16 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import { parseArgs } from 'node:util';
 import { defaultDb, search } from '../ai-assistant/knowledge-base/query.mjs';
 
-const file = process.argv[2] ?? new URL('./manual-retrieval.jsonl', import.meta.url);
+const { positionals, values } = parseArgs({
+  allowPositionals: true, options: { db: { type: 'string', default: defaultDb } },
+});
+const file = positionals[0] ?? new URL('./manual-retrieval.jsonl', import.meta.url);
 const cases = readFileSync(file, 'utf8').trim().split(/\r?\n/).map(line => JSON.parse(line));
-const digest = createHash('sha256').update(readFileSync(defaultDb)).digest('hex');
-const db = new DatabaseSync(defaultDb, { readOnly: true });
+const digest = createHash('sha256').update(readFileSync(values.db)).digest('hex');
+const db = new DatabaseSync(values.db, { readOnly: true });
 const seen = new Set();
 
 try {

@@ -1,7 +1,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { completeRank, metrics } from './handbook-score.mjs';
+
+test('显式指定手册库时拒绝漏传标注或沿用其他库的标注', () => {
+  const file = name => fileURLToPath(new URL(name, import.meta.url));
+  // 使用测试文件占位，摘要校验必须先于打开数据库和计分。
+  const run = args => spawnSync(process.execPath,
+    [file('handbook-score.mjs'), 'unused.jsonl', '--db', file('handbook-en.jsonl'), ...args],
+    { encoding: 'utf8' });
+  const missing = run([]);
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /--db 和 --labels 须同时提供/);
+  const mismatch = run(['--labels', file('handbook-evidence.jsonl')]);
+  assert.notEqual(mismatch.status, 0);
+  assert.match(mismatch.stderr, /与索引版本不一致/);
+});
 
 test('组合要齐全，多个替代方案以最先答全的位置计分', () => {
   const gold = [['a', 'b'], ['c']];
