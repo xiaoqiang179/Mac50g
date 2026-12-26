@@ -59,3 +59,12 @@ Append corrections with a clear reference to the original claim. See the
   document format and CLI links and retained legacy fragment targets for existing readers.
 - Checked phase numbering, model and ROM identifiers, numeric details, table structure,
   examples, links, and whitespace. No new model support or acceptance result is claimed.
+
+## 2026-12-26 — 0608 — Make the current agent design accessible in English
+
+- Translated `AI_AGENT_ARCHITECTURE.md` and redirected references to records in the
+  previous log volume. Clarified the empty retrieval result when the original database
+  is absent. Standalone summary and page queries remain separate.
+- Compared headings, checklist items, inline identifiers, tables, and JSON examples.
+  Checked old targets, local links against the committed guides, and the diff. Existing
+  evaluation results retain their original scope. No model calls or device operations.

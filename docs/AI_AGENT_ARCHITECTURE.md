@@ -1,239 +1,382 @@
-# 计算器 Agent 架构
+# Calculator agent architecture
 
-**一个 Agent 负责理解、编排和纠错。** 本机先检索双语手册库，模型结合原文、插图和用户要求，
-自行安排 RPN 栈，通过 `execute_sequence` 提交一组操作。计算器 ROM 实际计算。
-本机返回每一步的完整栈、最终屏幕和本次打印证据，模型据此答复或补救。
+**A single agent interprets the request, plans the operations, and corrects mistakes.**
+The host searches a bilingual index of the manuals. The model uses the original text,
+illustrations, and user request to arrange the RPN stack and submit a sequence through
+`execute_sequence`. The calculator ROM performs the calculation. The host returns the
+complete stack after each step, the final display, and evidence of any printing during
+the call. The model uses these records to answer the user or propose a correction.
 
-## 从这里继续
+<a id="从这里继续"></a>
 
-2026-12-26 移除旧执行器。**开发版 App 和本地网页的计算操作统一使用 `execute_sequence`。**
-普通请求先查手册，由模型理解用户原话和上下文，选择读现场、复盘、追问、暂停或提交操作。
-本机按序列核对结果层、旧栈保护、随机生成、打印顺序和开机要求。默认逐次确认，
-用户可在输入框旁为[当前对话开启自动执行](#对话执行模式)。清栈仍需单独确认。
-本文件是阶段 5 的唯一现行设计。下面区分目标行为、原型证据和待实施工作。
+## Current status
 
-**下一步**　[第 01 批](#01-冻结对照和计分)、[第 02 批](#02-固定序列协议)、
-[第 03 批](#03-强制思考并打通图文消息)、[第 04 批](#04-接入原文库)、
-[第 05 批](#05-实现对象编码和整段预检)、[第 06 批](#06-实现每步完整栈和打印证据)、
-[第 07 批](#07-在隔离-rom-上串行执行)、[第 08 批](#08-接通单-agent-闭环)和
-[第 09 批](#09-迁移跨轮续做并验收故障)已完成各批范围内的验证。
-[第 10 批](#10-切换与清理)已完成首轮配对和旧入口清理。**正式发布仍待验收**。
-[运行调试器](#运行调试器)已接入开发版，保留当前决策和重试边界。下一步用运行记录核对多结果的层序、
-打印次序和无设备决策，补齐旧场景后按[验收清单](#验收清单)重新验证。
+The old executor was removed on 2026-12-26. **Both the development app and the local
+web UI now use `execute_sequence` for calculator operations.** For an ordinary request,
+the host searches the manuals first. The model reads the user's words in context and
+decides whether to inspect the calculator, review the previous run, ask a question,
+pause the request, or propose operations. The host checks the proposed result levels,
+protection of the existing stack, random generation, print order, and any need to turn
+on the calculator. Each proposal requires confirmation by default. Users can enable
+[Auto-run for the current conversation](#execution-mode-for-the-current-conversation)
+next to the input field. Clearing the stack always requires separate confirmation.
 
-- 只开放 Calculator，先验收 HP 50g ROM 2.15。其他机型分别验证手册、键位、对象和读回。
-  独立手册问答与导师跟练继续暂停，含暂停目标的混合请求整轮暂停，保留原计算待办。
-- 采用[输入方案三](#输入协议)和[输出方案 A](#输出协议)。模型管理 RPN 栈，
-  不引入任务专用 Skill、独立 Planner 或按能力分层的执行路径。
-- 仅接受支持思考的模型，**每次推理都开启思考**，移除用户开关。非思考模式只保留历史实验数据。
-- [原型结果](#原型结果)用于定位风险。隔离评测已能通过 `execute_sequence` 驱动真实 ROM，
-  分别用固定提案检验执行质量、用真实模型检验自主提案与补救。两组成绩分开记录。
+This is the sole current design document for phase 5. It distinguishes intended
+behavior, prototype evidence, and outstanding work.
 
-## 运行调试器
+**Release acceptance is still pending.** Batches
+[01](#01-freeze-the-baseline-and-scoring-rules),
+[02](#02-define-the-sequence-protocol),
+[03](#03-require-reasoning-and-support-text-and-images),
+[04](#04-integrate-the-original-manuals),
+[05](#05-encode-objects-and-preflight-entire-sequences),
+[06](#06-capture-complete-stacks-and-print-evidence-at-each-step),
+[07](#07-execute-serially-on-an-isolated-rom),
+[08](#08-connect-the-single-agent-loop), and
+[09](#09-resume-across-turns-and-test-failure-handling)
+have passed the checks defined for each batch.
+[Batch 10](#10-switch-over-and-remove-the-old-path) completed the first paired evaluation and
+removed the old entry points.
 
-从 **显示 → Agent 调试器**（⌘⇧D）打开历史。在 App 内的助手回复上点 **查看本次运行**，
-直接定位到该次运行的首个异常。链接会清除旧筛选，回到概览。缺少匹配记录时显示提示。
-独立浏览器没有本机消息桥，页面不显示这个入口。
+The development build includes the [Agent Debugger](#agent-debugger) and retains the existing
+decision and retry limits. Use the traces to check stack order for multiple results,
+print order, and decisions with device access disabled. Restore coverage of earlier
+scenarios, then repeat the [release checks](#release-checklist).
 
-计算器与调试器分别使用独立的 AppKit 窗口。助手继续使用原有的 Vue 页面。回复链接经
-WebKit 主文档传递运行编号，调试器直接读取本机文件。这样即便助手服务已经退出，也可以从菜单
-查看已写入的记录。没有新增读取历史的 HTTP 接口。调试器不能批准操作、重发请求、发键或重放打印。
+- Only Calculator is available. Verify HP 50g ROM 2.15 first. Other models need
+  separate checks of manuals, key mappings, objects, and readback. Standalone manual
+  Q&A and guided practice remain on hold. Pause a mixed request in full if it includes
+  either goal, and keep any pending calculation.
+- Use [input option 3](#input-protocol) and [output option A](#output-protocol). The model manages the RPN stack.
+  Keep a single execution path without task-specific skills, a separate planner, or
+  execution tiers based on capabilities.
+- Accept only models that support reasoning. **Enable reasoning on every inference**
+  and remove the user toggle. Runs without reasoning remain only as historical data.
+- Use [prototype results](#prototype-results) to identify risks. Isolated evaluations can now drive
+  a real ROM through `execute_sequence`. Report execution quality with fixed proposals
+  separately from a live model's ability to propose and recover on its own.
 
-### 从异常查到原因
+<a id="运行调试器"></a>
 
-1. **选运行。** 左栏可搜题目、模型、编号和已索引的命令或错误码，可筛选失败、未结束、执行入口和重试。
-   选择“同一对话”核对前后轮。勾选“跟随最新”会切到最新的匹配项，手动选历史会取消跟随。
-   窗口每秒检查变化，当前记录继续增量更新。关窗停止跟踪并释放详情，不会中止计算。
-2. **看时间线。** 中栏按发生顺序列出调用、手册、控制器和设备事件。“首个异常”会展开出错步骤，
-   右侧概览显示异常码、步骤、是否发键、补救和停止原因。再核对末尾任务状态和设备证据。
-   宿主返回成功时，任务仍可能被拒绝。中途发生错误后也可能补救成功。
-3. **核对上下文。** 选择模型调用查看历史筛选、压缩、待答与恢复信息。展开调用后，可分别查看组装后的消息
-   和每次出站请求。手册详情分列检索词、双语索引、命中排名、附加原文及插图、限额和排除原因。
-   点击图片查看本次记录的快照。页码链接只在本机找到版次校验通过的原版 PDF 时打开对应物理页。
-4. **比较调用。** 右栏“对比”可比较前后两次调用、附加资料前后、本机组装与实际出站。
-   用“设为基准”固定一次快照后可切到另一条运行，核对模型、构建、消息、工具、回复、耗时和用量。
-   差异最多显示 200 处，每个值最多显示 4000 个字符。切到 JSON 可查看所选事件的脱敏字段。
+## Agent Debugger
 
-一次随机矩阵求秩并打印的实际旧记录中，第一轮第 1 步返回 `invalid_input`，`tool_start.args` 为空对象。
-调试器按调用编号关联 `model_response`，可见原提案有 7 步。第二轮保留了 8 步参数，但第 2 步把命令当作
-对象压栈，返回 `unsupported_object`。两轮共发键 0 次。由此能定位到执行前的提案错误，无需再次操作计算器。
-调试器不根据这道题修改模型提示、步骤编译或补救次数。
+Open **View → Agent Debugger** (⌘⇧D) to browse run history. In the app, choose
+**Inspect run** on an assistant reply to jump to the first issue in that run. The
+link clears previous filters and returns to Overview. If the debugger cannot find
+the run, it displays a notice. A standalone browser has no native message bridge,
+so it omits this link.
 
-### 记录与证据边界
+The calculator and debugger each have their own AppKit window. The assistant continues
+to use the existing Vue page. The reply link passes a run ID through the main WebKit
+document. The debugger reads the local files directly, so the menu can open saved traces
+even after the assistant service exits. This requires no new HTTP endpoint for reading
+history. The debugger cannot approve operations, resend requests, issue keystrokes, or
+repeat a print job.
 
-每次运行使用一个 JSONL 文件，默认目录为
-`~/Library/Application Support/com.sunyongqiang.Mac50g/ai-assistant/conversations/`。
-可用 `MAC50G_AGENT_LOG_DIR` 为读写两端指定同一个绝对路径。新建目录和文件分别使用 `0700` 和 `0600`。
-左栏只读文件首尾，选中后才在后台解码详情。记录器为长文本和 PNG 在同一次运行内去重。
-早期记录缺失的阶段、附件、重试索引或会话关系不做推测。缺尾的记录保持未完成，损坏或超出 16 MiB
-的单行会计入异常行数。图片单项 Base64 长度须小于 400 万字节，每次运行最多缓存 2400 万字节 PNG。
+### Investigating a run
 
-| 要核对的内容 | 记录依据 |
+1. **Select a run.** Search the left pane by request, model, ID, indexed command, or
+   error code. Filter by failure, incomplete run, execution path, or retry. Select
+   **This conversation** to compare turns. **Follow latest** selects the newest
+   matching run. Selecting an older run manually turns it off. The window checks for
+   changes once a second and loads new events incrementally. Closing the window stops
+   tracking and releases the details without interrupting the calculation.
+2. **Read the timeline.** The center pane lists model calls, manual lookups, controller
+   decisions, and device events in order. **First issue** expands the failing step.
+   The Overview pane on the right shows the error code, step, whether any keys were
+   sent, recovery attempts, and the reason for stopping. Check the final task status
+   and device evidence as well. A successful host call can still end in a rejected
+   task. A run can also recover from an earlier error.
+3. **Check the context.** Select a model call to inspect history filtering, compression,
+   pending questions, and resume state. Expand the call to see the assembled messages
+   and each outbound request separately. The manual details show the query, bilingual
+   index, hit ranks, attached text and illustrations, limits, and reasons for exclusions.
+   Click an image to view the snapshot saved for that run. Page links open the physical
+   page only if a local copy of the original PDF passes the edition check.
+4. **Compare calls.** Use **Changes** in the right pane to compare adjacent calls, the
+   input before and after attaching material, or the host's assembled request and the
+   outbound payload. Choose **Set baseline** to pin a snapshot, then switch runs to
+   compare models, builds, messages, tools, responses, timings, and usage. The inspector
+   shows at most 200 differences and 4,000 characters per value. Switch to JSON to see
+   the redacted fields of the selected event.
+
+In a historical run that asked for the rank of a random matrix and a printout, step 1
+of the first turn returned `invalid_input`. The `tool_start.args` object was empty.
+The debugger matched the call ID to `model_response` and recovered the original 7-step
+proposal. The second turn retained the arguments for 8 steps, but step 2 tried to push a
+command as an object and returned `unsupported_object`. The two turns sent 0 keystrokes.
+The trace identified both proposal errors before execution without touching the
+calculator again. The debugger makes no changes to the prompt, step compiler, or retry
+limit based on this case.
+
+### Trace records and their limits
+
+Each run has one JSONL file. The default directory is
+`~/Library/Application Support/com.sunyongqiang.Mac50g/ai-assistant/conversations/`.
+Set `MAC50G_AGENT_LOG_DIR` to the same absolute path for both the writer and the reader
+to override it. New directories use mode `0700` and files use `0600`. The left pane
+reads only the start and end of each file. Selecting a run triggers background decoding
+of the details. The logger deduplicates long text and PNGs within each run.
+
+Leave missing stages, attachments, retry indexes, and conversation relationships
+unknown in older traces. A run without a closing record stays incomplete. Count corrupt
+lines and individual lines over 16 MiB as invalid. Each Base64-encoded image must be
+under 4,000,000 bytes. The PNG cache is limited to 24,000,000 bytes per run.
+
+| Question | Evidence |
 | --- | --- |
-| 哪一轮带上了哪些消息 | `run_start` 记录构建、执行入口与会话、轮次、运行编号。`session_context` 记录页面筛选、服务端裁剪和保留正文。页面和服务端分别从 0 编号。`context_compression` 的位置从 1 开始 |
-| 检索了什么，发出了什么 | `manual_context` 记录命中与选用情况。`model_request` 保留附加资料前的输入，`model_context` 记录组装结果，`model_outbound` 按传输次数记录传给 `fetch` 的请求体白名单字段。出站记录无法证明服务端已接收 |
-| 谁批准或拒绝了请求，为什么停止 | `confirmation_result.reason` 区分手动选择 `user` 和自动批准 `automatic`。`model_response` 或 `model_error` 记录模型响应或错误。`agent_decision`、`sequence_stage` 记录校验、锁、现场变化、重试和终止 |
-| 哪些动作已生效 | `tool_start` 与 `tool_result` 关联参数和结果。序列入口的 `mcp_call` 和 `device_step` 区分送出、接收和读回，保留已采集的前后栈、LCD、六个软键和纸带增量。未知回执保持未知 |
-| 最终状态与开销 | `run_end` 区分宿主与任务状态，并用 `traceIndex` 保存有限的检索词和重试计数。模型用量按回执统计，本机预算拒发不计作模型请求。缺少回执时显示未记录，不推算费用 |
+| Which messages did each turn include? | `run_start` records the build, execution path, and conversation, turn, and run IDs. `session_context` records page filtering, server trimming, and retained text. The page and server each count from 0. Positions in `context_compression` start at 1. |
+| What did retrieval find and what left the host? | `manual_context` records hits and selection. `model_request` preserves the input before attachments. `model_context` records the assembled input. For each transport attempt, `model_outbound` records allowlisted fields of the request body passed to `fetch`. This does not establish that the service received it. |
+| Who approved or declined the request, and why did it stop? | `confirmation_result.reason` distinguishes a manual decision (`user`) from automatic approval (`automatic`). `model_response` or `model_error` records the response or error. `agent_decision` and `sequence_stage` record validation, locks, changes in device state, retries, and termination. |
+| Which actions took effect? | `tool_start` and `tool_result` pair arguments with outcomes. For sequence execution, `mcp_call` and `device_step` distinguish sending, acceptance, and readback. They preserve captured stacks before and after each step, the LCD, all six soft keys, and changes to the paper tape. Missing acknowledgments remain unconfirmed. |
+| How did the run end and what did it cost? | `run_end` separates host status from task status. Its `traceIndex` stores a limited set of search terms and retry counts. Usage comes from provider receipts. Requests blocked by the local budget do not count as model calls. Missing usage is shown as unrecorded, with no estimated cost. |
 
-运行与事件编号只用于定位。记录器和历史阅读器过滤凭据、锁令牌、回放签名和私有推理正文。
-**本地记录仍可能包含用户原话、图片、提示词和设备数据，复制详情也会保留敏感正文。** 需要分享时使用“导出脱敏诊断”，
-仅从点击时的快照导出已知阶段、状态、审批来源、错误码、时长与计数，排除对话正文、附件、运行编号、按键名称和计算器内容。
-时间线和导出只从审批结果识别手动选择或自动批准。旧记录缺少来源时保留原状态，不推断为手动批准。
+Run and event IDs serve only to locate records. The logger and history reader filter
+credentials, lock tokens, replay signatures, and private reasoning text.
+**Local traces may still contain user messages, images, prompts, and calculator data.
+Copying details preserves sensitive text.** For sharing, choose **Export redacted
+diagnostics…**. The export uses the snapshot at the time of the click and includes
+only known stages, states, approval sources, error codes, durations, and counts. It
+excludes conversation text, attachments, run IDs, key names, and calculator contents.
+Both the timeline and the export determine manual or automatic approval solely from
+confirmation results. Older records retain their original status when the source is
+missing, with no assumption of manual approval.
 
-### 已实施的七批工作
+### Debugger implementation milestones
 
-| 批次 | 实施范围 | 验收重点 |
+| Batch | Scope | Acceptance checks |
 | --- | --- | --- |
-| 01 | 历史索引、三栏窗口、原始提案与回执关联 | 旧日志中仍能定位两次拒绝、首错、零发键和用量。容忍缺尾、坏行和未知事件 |
-| 02 | 会话、消息、运行和事件标识，实时跟随和回复定位 | 并发追加时保持选中项，不因工具编号复用串轮，不重建聊天服务 |
-| 03 | 模型出站、历史裁剪、待答和恢复状态、相邻轮对比 | 逐轮核对系统提示、消息、工具和附件。明确区分组装前、发送前和实际出站 |
-| 04 | 检索命中、原文、插图、排名和材料预算 | 辨别命中与附加，展示排除原因。缺失材料和历史版本不可用时明确标注 |
-| 05 | 控制器的草稿、审批、锁、重试和终止决策 | 区分本机拒绝、用户拒绝、现场失效、模型异常和预算耗尽 |
-| 06 | MCP 与设备执行证据 | 区分入队、接收和确认，查看每步按键、栈、屏幕与纸带增量，未知回执不得填成未发送 |
-| 07 | 运行对比、统计、脱敏导出及联合回归 | 同题跨版本比较，导出不含凭据。确认关窗、损坏日志、部分执行与打印回执丢失不会引发额外执行 |
+| 01 | History index, three-pane window, links between original proposals and receipts | Find both rejections, the first issue, zero keystrokes, and usage in old logs. Tolerate missing endings, invalid lines, and unknown events. |
+| 02 | Conversation, message, run, and event IDs, live updates, and reply links | Preserve selection during concurrent appends. Keep turns separate when tool IDs repeat. Avoid rebuilding the chat service. |
+| 03 | Outbound model requests, history trimming, pending questions, resume state, and adjacent-turn comparisons | Check the system prompt, messages, tools, and attachments for each turn. Distinguish the initial input, the assembled request, and the outbound payload. |
+| 04 | Retrieval hits, original text, illustrations, ranking, and attachment budgets | Distinguish hits from attached content and explain exclusions. Mark unavailable material and historical versions. |
+| 05 | Controller decisions on drafts, approval, locking, retries, and termination | Distinguish local rejection, user refusal, stale device state, model errors, and budget exhaustion. |
+| 06 | MCP and device execution evidence | Distinguish queuing, acceptance, and confirmation. Inspect each step's keys, stack, display, and new tape. A missing acknowledgment must never be recorded as unsent input. |
+| 07 | Run comparisons, statistics, redacted export, and integration regression tests | Compare the same request across versions and exclude credentials from exports. Closing the window, corrupt logs, partial execution, and lost print receipts must never trigger more operations. |
 
-实现入口见[记录器](../tools/packages/mac50g-agent/src/trace-log.ts)、
-[出站观察](../tools/packages/mac50g-agent/src/context-trace.ts)、
-[设备回执](../tools/packages/mac50g-agent/src/sequence/device-trace.ts)、
-[历史读取](../tools/ai-assistant/native/Debug/TraceStore.swift)和
-[调试窗口](../tools/ai-assistant/native/Debug/AgentDebuggerWindowController.swift)。
-运行 `pnpm --dir tools eval:debugger` 可[离线联调](../tools/evals/README.md#调试器离线联调)。
-该测试用实际 SDK 编码和合成响应验证两个窗口入口。隔离 ROM 的固定提案回归另行执行。
-两者都不能给出在线模型自主规划的成功率。
+Implementation entry points include the [logger](../tools/packages/mac50g-agent/src/trace-log.ts),
+[outbound request observer](../tools/packages/mac50g-agent/src/context-trace.ts),
+[device traces](../tools/packages/mac50g-agent/src/sequence/device-trace.ts),
+[history reader](../tools/ai-assistant/native/Debug/TraceStore.swift), and
+[debugger window](../tools/ai-assistant/native/Debug/AgentDebuggerWindowController.swift).
+Run `pnpm --dir tools eval:debugger` for the
+[offline integration test](../tools/evals/README.md#调试器离线联调). It exercises both
+ways to open the window using the real SDK encoder and synthetic responses. Run the
+fixed-proposal regression against an isolated ROM separately. Neither test measures a
+live model's success rate at planning on its own.
 
-## 一次请求怎样完成
+## Request lifecycle
 
 ```text
-用户原话、当前对话和已核实的现场
+User's original request, current conversation, and verified calculator state
     ↓
-本机处理显式控制命令，按机型检索原文和插图
+Host handles explicit controls and retrieves manual text and images for this model
     ↓
-模型理解目标、输入和限制 ── 缺少必要信息 → 追问并保留待办
-    ↓ 提交 steps
-本机按步骤预检类型、栈和副作用
-    ↓ 逐次确认或本对话自动批准
-本机重新加锁，核对现场和获准步骤
+Model identifies goals, inputs, and constraints ── missing information → ask and save the pending task
+    ↓ submit steps
+Host checks types, stack effects, and side effects for each step
+    ↓ Ask each time or Auto-run for this conversation
+Host reacquires the lock and checks device state and approved steps
     ↓
-execute_sequence → MCP → Swift 宿主 → ROM
-    ↓ 每步发键、等待、读回
-逐步完整栈、最终 LCD 与本次纸带增量
+execute_sequence → MCP → Swift host → ROM
+    ↓ send keys, wait, and read back after each step
+Full stack at every step, final LCD, and new paper tape from this call
     ↓
-模型重读原题及补充，核对每个要求和用户要听到的结论
-    ├─ 仍需操作 → 只提交未完成部分，回到本机校验
-    └─ 可以答复 → 本机核对结果和证据引用，交付模型写的答案
+Model rereads the request and clarifications, checking each requirement and question
+    ├─ More operations needed → submit only the remaining work for local checks
+    └─ Ready to answer → host verifies results and evidence references, then delivers the model's answer
 ```
 
-常规计算争取两次模型响应。第一次直接收到题目和资料，返回操作序列。第二次收到工具结果，
-解释结果或提出补救。执行器在步骤之间自行等待和读回。追问、交互、补救按实际次数计入预算，
-两次是常见路径的目标，不能据此跳过核验。
+For a typical calculation, aim for two model responses. The first call receives the
+request and reference material and returns an operation sequence. The second receives
+the tool result and explains it or proposes a correction. The executor waits and reads
+back between steps on its own. Count every clarification, interaction, and recovery
+attempt against the budget. The two-response target never permits skipping verification.
 
-| 责任方 | 负责的判断与操作 |
+| Component | Responsibilities |
 | --- | --- |
-| 模型 | 理解自然语言、修订和指代，选择命令、提取参数、组织栈序，核对原题，给出结论并说明限制 |
-| 本机控制器 | 保存原话、任务版本和可信对象，校验类型、机型、操作权限和预算，处理取消、确认和结果核验 |
-| 序列执行器 | 将单个对象或命令编码为按键，控制输入锁和等待，确认实际按键、栈、屏幕和纸带。不得替模型补写 `DUP`、`SWAP` 或业务步骤 |
-| 模拟器 | 通过既有控制服务和 worker 执行输入、运行 ROM、提供真实设备读回。计算结果不能由模型或宿主代算填入 |
+| Model | Interpret natural language, revisions, and references. Select commands, extract arguments, organize the stack, check the original request, answer it, and explain limitations. |
+| Local controller | Keep the original request, task revision, and trusted objects. Check types, calculator model, permissions, and budget. Handle cancellation, confirmation, and result verification. |
+| Sequence executor | Encode a single object or command as keystrokes, manage the input lock and waits, and verify actual keystrokes, stack, display, and tape. Never insert `DUP`, `SWAP`, or task-specific steps on the model's behalf. |
+| Emulator | Use the existing control service and worker to execute input, run the ROM, and provide actual device readback. Neither the model nor the host may supply a result it computed itself. |
 
-显式停止、取消和 `/recap` 直接在本机处理。普通话语中的复盘由模型选择 `read_recap`。
-两条复盘入口只读本会话的可信记录。自然语言不能按关键词、题型或固定组合分派，
-提示词也不能逐题指定答案和步骤。遇到不确定的操作，应保留现场，报告缺什么证据。
+The host handles explicit stop, cancel, and `/recap` commands. For a recap requested in
+ordinary language, the model chooses `read_recap`. Both paths read only trusted records
+from the current conversation. Never dispatch natural-language requests by keyword,
+problem type, or fixed combination. Prompts must not prescribe answers or steps for
+individual problems. When an operation is uncertain, preserve the state and report the
+missing evidence.
 
-## 手册与模型
+## Manuals and models
 
-### 原文库和双语检索
+<a id="原文库和双语检索"></a>
 
-两册英文手册以原文和版面为依据。用中英文标题、描述和命令名检索，命中后随块返回来源、
-页码、原文及关联独立插图。表格、公式、按键字形不清时可补取原版区域。
-保留库版本和块编号，避免同号跨库误引。双语描述用于找资料，不能替换原文或成为用户授权。
+### Original manuals and bilingual retrieval
 
-- 正式助手与真实评测共用[只读入口](../tools/ai-assistant/knowledge-base/original-query.mjs)，
-  读取外置 `handbooks-original/HP50g-original.sqlite` 和同目录 `media/`。
-  [资源配置](../tools/ai-assistant/README.md#助手的原文检索)不依赖检索页默认选择的库。
-  缺库、错库或运行时不支持时明确记录原因，计算流程保留随包摘要与可选逐页检索。
-  原文库零命中或缺图时不跨版本补齐。
-- 普通请求只按本轮原话检索一次。模型首次理解或处理补充信息前，把原文和独立插图附在用户请求之后。
-  同一轮后续推理沿用这份材料。显式本地控制与已确定的本地对象操作跳过检索。
-  [组装器](../tools/packages/mac50g-agent/src/handbook-content.ts)限制文字 48 KiB（含出处与图注）、
-  PNG 原始字节 2 MiB、独立图 24 张。超限跳过整块或整图，首轮不附行内符号或原版区域。
-- 原型按原题使用本机 Qwen3-VL-Embedding-2B-8bit 向量检索，取前五块及其独立插图。
-  首轮沿用该基线。记录实际块、图片、检索方式和用量。向量不可用时显式标明关键词回退，
-  专项向量评测则中止。没有可靠资料时不凭排名假定命令可用、参数齐全或操作已获准。
-- 本机只读原文库。只在授权范围内发送命中的必要内容和设备证据，不上传整库、ROM、
-  模拟器状态文件或存储卡内容。密钥与手册派生资源不入库。取消后丢弃迟到结果，不再发起后备查询。
+The original text and layout of the two English manuals are authoritative. Search by
+English and Chinese titles, descriptions, and command names. Each matching block
+includes its source, pages, original text, and associated standalone illustrations.
+If a table, formula, or key glyph is unclear, a region of the original page can be
+retrieved separately. Keep the library version and block ID together to avoid citing
+the same ID in a different library. Bilingual descriptions aid retrieval. They cannot
+replace the original text or authorize an operation.
 
-### 思考和图像
+- The assistant and live evaluations share a
+  [read-only query interface](../tools/ai-assistant/knowledge-base/original-query.mjs)
+  for the external `handbooks-original/HP50g-original.sqlite` database and the adjacent
+  `media/` directory. The [resource configuration](../tools/ai-assistant/README.md#助手的原文检索)
+  is independent of the search page's default library. If the database is missing or
+  incompatible, or the runtime lacks support, the
+  [loader](../tools/packages/mac50g-agent/src/handbook.ts) records the reason and returns
+  no manual attachments. The bundled summaries and optional page search are available
+  through a separate CLI. The assistant never fills gaps in hits or images from a
+  different version of the library.
+- For an ordinary request, search once using the current turn's exact words. Append
+  the original text and standalone figures after the request before the model first
+  interprets it or processes a clarification. Reuse the same material for later calls
+  in that turn. Explicit local controls and operations on already identified local
+  objects skip retrieval. The [assembler](../tools/packages/mac50g-agent/src/handbook-content.ts)
+  limits text to 48 KiB including citations and captions, raw PNG data to 2 MiB, and
+  standalone images to 24. Skip whole blocks or images that exceed a limit. The first
+  call excludes inline symbols and crops of original pages.
+- The prototype queried a local Qwen3-VL-Embedding-2B-8bit vector index with the
+  original request and selected the top five blocks and their standalone figures.
+  The first call keeps this baseline. Record the blocks and images actually used,
+  retrieval method, and usage. Flag keyword fallback explicitly when vectors are
+  unavailable. A dedicated vector evaluation must stop in that case. Without reliable
+  material, ranking alone cannot establish command availability, complete arguments,
+  or authorization.
+- The host has read-only access to the original manuals. Send only the necessary
+  excerpts and device evidence within the authorized scope. Never upload the full
+  database, ROM, emulator state files, or memory card contents. Keep API keys and
+  resources derived from the manuals out of the repository. On cancellation, discard
+  late results and skip any further fallback query.
 
-按供应商、模型和接口实际能力准入。规划、澄清、核验、补救和最终答复共用同一思考策略。
-设置、旧会话或评测参数不能关闭思考。无法确认支持、供应商拒绝该设置或模型不可用时，
-明确提示并保留待办，不切到非思考路径。按供应商协议处理必要的多轮回放，不把推理正文作为执行证据。
+<a id="思考和图像"></a>
 
-手册插图和实际 LCD 各自作为独立图片内容，分别进入首轮和工具结果。视觉能力单独核验。
-模型无法读取必要图片时明确说明限制，不能声称看过图片。输出被截断或缺少正常终帧时，
-即使已经拼出完整 JSON，也不执行该轮的工具调用。补救计入同一任务预算。
+### Reasoning and image support
 
-现行[型号表](../tools/packages/mac50g-agent/src/providers/models.ts)逐项列出允许使用的型号和视觉能力。
-服务端在建立设备客户端前检查所选型号，SDK 在发送图片前复核能力，收到响应时复核供应商报告的型号。
-沿用兼容地址时也执行这些检查。客户端只能核对协议和服务返回的信息，不能证明服务内部的推理过程。
+Check the actual capabilities of the provider, model, and API before use. Apply the
+same reasoning policy to planning, clarification, verification, recovery, and the final
+answer. Settings, old conversations, and evaluation parameters cannot disable reasoning.
+If support is unclear, the provider rejects the setting, or the model is unavailable,
+explain the problem and keep the task pending. Never switch to a mode without reasoning.
+Follow the provider's protocol for any required multi-turn replay. Reasoning text is
+never evidence of execution.
 
-| 接口 | 未指定型号时的默认值 | [出站思考设置](../tools/packages/mac50g-agent/src/providers/sdk.ts) |
+Attach manual illustrations as separate images on the first call and real LCD images
+as separate parts of the tool result. Check vision support independently. If the model
+cannot read a required image, report the limitation and make no claim to have seen it.
+Truncated output or a missing normal end frame disqualifies every tool call in that
+response, even if the accumulated JSON parses successfully. Recovery uses the same
+task budget.
+
+The [model list](../tools/packages/mac50g-agent/src/providers/models.ts) specifies
+admitted models and vision capabilities. The server checks the model selection before
+creating a device client. The SDK checks image support again before sending images
+and validates the model reported in the response. Apply these checks to compatible
+endpoints as well. The client can verify the protocol and the service's reported
+information, but cannot establish how the service reasons internally.
+
+| API | Default when no model is specified | [Outbound reasoning settings](../tools/packages/mac50g-agent/src/providers/sdk.ts) |
 | --- | --- | --- |
-| [DeepSeek Chat Completions](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode) | `deepseek-flash` | `thinking.type=enabled`，工具回合保留 `reasoning_content` |
-| [OpenAI Chat Completions](https://developers.openai.com/api/docs/models/gpt-5-mini) | `gpt-5-mini` | `reasoning_effort=medium`，按 `max_completion_tokens` 限制输出 |
-| [Claude Messages](https://platform.claude.com/docs/en/build-with-claude/extended-thinking) | `claude-haiku-4-5-20251001` | `thinking.type=enabled`，思考预算 4,096，工具回合保留签名 |
+| [DeepSeek Chat Completions](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode) | `deepseek-flash` | `thinking.type=enabled`. Preserve `reasoning_content` across tool turns. |
+| [OpenAI Chat Completions](https://developers.openai.com/api/docs/models/gpt-5-mini) | `gpt-5-mini` | `reasoning_effort=medium`. Limit output with `max_completion_tokens`. |
+| [Claude Messages](https://platform.claude.com/docs/en/build-with-claude/extended-thinking) | `claude-haiku-4-5-20251001` | `thinking.type=enabled` with a 4,096-token reasoning budget. Preserve signatures across tool turns. |
 
-单次输出上限为 16,384 token，包含推理和工具参数。缺报推理用量时，推理和正文分项保持未知。
-[Flash 评测](../tools/evals/README.md#flash-预算与离线报告)继续使用 `deepseek-v4-flash` 兼容名称，
-请求前按上限预留。额度不足时停止，未发出的请求不计模型调用。
+The per-response limit is 16,384 output tokens, including reasoning and tool
+arguments. If the provider omits reasoning usage, leave the separate reasoning and
+answer counts unknown. The [Flash evaluation](../tools/evals/README.md#flash-预算与离线报告)
+continues to request the compatibility name `deepseek-v4-flash`. Reserve the maximum
+cost before each request and stop when funds are insufficient. Unsent requests do
+not count as model calls.
 
-## 输入协议
+<a id="输入协议"></a>
 
-`execute_sequence` 只接收一个非空的有序 `steps` 数组。方案三要求每项是**恰好一个字段**的对象。
-整段在首个按键发出前完成格式、编码及权限预检。锁令牌、重试、延迟、权限和验收条件归本机管理。
+## Input protocol
 
-[输入定义](../tools/packages/mac50g-agent/src/sequence/input.ts)是类型和模型工具描述的共同来源。
-回放和预检沿用 1–24 步的原型限制。JSON Schema 表达字段、类型、键名和步数边界。
-初次提案即说明整题步数上限。续做和补充时，工具说明与 `steps.maxItems` 同步扣除已核实的步骤。
-未发送按键的提案不占步数。额度用尽不再提供操作工具，仍可根据实际读回如实答复。
-单个对象的语法与矩阵各行等宽还要通过本机 Zod 校验。命令通过单记号检查后，
-还要经[整段预检](../tools/packages/mac50g-agent/src/sequence/preflight.ts)核实机型支持、可编码性和授权。
+`execute_sequence` accepts a single nonempty, ordered `steps` array. Under option 3,
+each element is an object with **exactly one field**. Check the format, encoding,
+and permissions for the whole sequence before sending the first key. The host owns
+lock tokens, retries, delays, permissions, and acceptance criteria.
 
-| 字段 | 值 | 语义 |
+The [input definition](../tools/packages/mac50g-agent/src/sequence/input.ts) supplies
+both types and model-facing tool descriptions. Replay and preflight retain the
+prototype's limit of 1–24 steps. JSON Schema defines the fields, types, key names,
+and step limits. The initial proposal shows the whole-task step limit. On resume or
+a supplemental proposal, both the tool description and `steps.maxItems` subtract
+the steps already verified. Proposals that sent no keys consume no steps. When the
+budget runs out, withdraw the operation tool. The model can still answer from actual
+readback.
+
+Local Zod validation also checks the syntax of each object and enforces equal row
+widths in matrices. A command must first pass a single-token check. The
+[sequence preflight](../tools/packages/mac50g-agent/src/sequence/preflight.ts) then
+checks calculator support, encoding, and authorization.
+
+| Field | Value | Meaning |
 | --- | --- | --- |
-| `push` | 字符串 | 输入并提交一个 HP 对象。保留原生文本、正负号和小数点，不经宿主浮点数转换 |
-| `cmd` | 字符串 | 执行一条命令或一个运算符，操作数由模型事先放好。命令名要在当前机型、模式和输入路径下可识别 |
-| `keys` | 非空键名数组 | 依次按下并释放真实按键，适用于菜单、编辑器和对话框。按原样发送，不补 `ENTER` |
+| `push` | String | Enter and submit a single HP object. Preserve its native text, sign, and decimal point without a host floating-point conversion. |
+| `cmd` | String | Execute one command or operator with operands already placed by the model. The current calculator, mode, and input path must recognize the command. |
+| `keys` | Nonempty array of key names | Press and release real keys in order, including for menus, editors, and dialogs. Send exactly the supplied keys without appending `ENTER`. |
 
-`push` 覆盖整数、小数、数值列表 `{1 2}`、向量 `[1 2]`、矩阵 `[[1 2][3 4]]`、
-复数 `(3,4)`、带单引号的代数式和变量名（如 `'X'`）。拒绝裸数字、混合数组、多字段、未知键名和打包程序。
-不能可靠编码的对象须在发键前指出位置和原因。`keys` 与等价的 `cmd` 受同一授权和副作用限制。
+`push` supports integers, decimals, numeric lists such as `{1 2}`, vectors such as
+`[1 2]`, matrices such as `[[1 2][3 4]]`, complex numbers such as `(3,4)`, and
+single-quoted algebraic expressions and variable names such as `'X'`. Reject bare
+numbers, mixed arrays, multiple fields, unknown key names, and bundled programs.
+If an object cannot be encoded reliably, report the location and reason before
+sending a key. Apply the same authorization and side-effect limits to `keys` and
+the equivalent `cmd`.
 
-### 当前预检的边界
+### Preflight checks and limits
 
-1. 模型只提供 `steps`。控制器另外传入可信现场和[本轮剩余许可](../tools/packages/mac50g-agent/src/sequence/permissions.ts)。
-   [录入清单](../tools/packages/mac50g-agent/src/sequence/source.ts)从提案依次收集每个对象，允许常量、换算值和重复录入。
-   模型负责判断参数是否符合题意。本机不在原话中查找数字或按词语出现次数授予许可。
-   提案获批前不得发键。获批后逐项核对值、顺序和次数，恢复时只执行尚未完成的后缀。
-   用户改意或切换会话时旧授权作废。预检不持久扣减额度。
-2. 当前只接受 HP 50g ROM 2.15 精确十进制 RPN 主栈。须确认空命令行、标准键盘映射、没有按住键、
-   修饰键或弹窗。支持的[对象语法](../tools/packages/mac50g-agent/src/sequence/object.ts)保留原文精度。
-   实数与复数分量最多 12 位有效数字，规范化指数范围为 −499 至 499。精确整数逐位录入。
-   变量名限一个英文字母加可选数字后缀，排除常量 `e` 和 `i`。不认识的函数或键位直接拒绝。
-3. [命令表](../tools/packages/mac50g-agent/src/sequence/command.ts)描述输入路径和栈效果。
-   [编译器](../tools/packages/mac50g-agent/src/sequence/compile.ts)对连续的原始键跨步识别，
-   仅接受已核实命令或获准对象的完整键序。草稿中的[原始数值键](../tools/packages/mac50g-agent/src/sequence/raw-object.ts)
-   必须能还原为单个对象，重新编码后逐键相同。代数式和名字请用 `push`。
-   单步最多 256 键。暂不推断菜单、编辑器和未知软键的行为。
-   [类别和形状检查](../tools/packages/mac50g-agent/src/sequence/effects.ts)拒绝已知类型错误、维度冲突、
-   不确定的变量写入和无法核对的 CAS 状态。
-4. 预检逐步传递对象身份，复制、交换不生成新的输入许可。核对旧值的读写权、随机生成次数、
-   打印目标与顺序、按键和中间容量。单对象的来源展开限制为 1,024 个节点，避免反复复制导致膨胀。
-   通过后只得到待执行的按键和待核实的栈顺序。执行器持锁复核现场，按实际读回确认对象和副作用。
-5. 执行入口要求每步能独立核验。一个 `keys` 步骤不能先录入再消耗对象，也不能合并多条操作。
-   跨步原始键可在单次移位、ALPHA 或可逐字核对的单行数字和命令输入处停顿。
-   列表、矩阵等对象可用一个 `push` 或一个完整键序提交。跨步进入编辑器、PRG 或无法完整显示的长输入会在首键前拒绝。
+1. The model supplies only `steps`. The controller provides the trusted state and
+   [remaining permissions for this turn](../tools/packages/mac50g-agent/src/sequence/permissions.ts).
+   The [input list](../tools/packages/mac50g-agent/src/sequence/source.ts) collects each
+   object in proposal order, including constants, converted values, and repeated
+   entries. The model decides whether arguments fit the request. The host neither
+   searches the request for numbers nor grants permission based on word counts.
+   Send no keys before approval. After approval, check each value, its order, and
+   its count. On resume, execute only the unfinished suffix. A change of intent or
+   conversation invalidates previous authorization. Preflight itself consumes no
+   lasting allowance.
+2. Currently, the only supported environment is the main RPN stack on HP 50g ROM
+   2.15 in exact decimal mode. Verify an empty command line, the standard key map,
+   and the absence of held keys, active modifiers, and dialogs. The
+   [object syntax](../tools/packages/mac50g-agent/src/sequence/object.ts) preserves
+   input precision. Real values and each component of a complex number allow up to
+   12 significant digits and normalized exponents from −499 to 499. Enter exact
+   integers digit by digit. Variable names allow one English letter with an optional
+   numeric suffix, excluding the constants `e` and `i`. Reject unrecognized functions
+   and keys.
+3. The [command table](../tools/packages/mac50g-agent/src/sequence/command.ts) defines
+   input paths and stack effects. The [compiler](../tools/packages/mac50g-agent/src/sequence/compile.ts)
+   recognizes consecutive raw keys across step boundaries. It accepts complete key
+   sequences only for verified commands or permitted objects. A draft's
+   [raw numeric keys](../tools/packages/mac50g-agent/src/sequence/raw-object.ts) must
+   decode to a single object and re-encode to the same keys in order. Use `push` for
+   algebraic expressions and names. Each step allows at most 256 keys. The compiler
+   makes no assumptions about menus, editors, or unknown soft keys.
+   [Type and shape checks](../tools/packages/mac50g-agent/src/sequence/effects.ts)
+   reject known type errors, dimension conflicts, uncertain variable writes, and
+   CAS settings that cannot be verified.
+4. Preflight tracks object identity through each step. Copying and swapping never
+   grant new input permissions. Check read and write access to existing values,
+   random generation counts, print targets and order, key counts, and capacity at
+   intermediate steps. Limit the expanded provenance of a single object to 1,024
+   nodes to bound growth from repeated copying. Successful preflight yields only
+   keys to send and a stack order to verify. The executor rechecks state under
+   lock and confirms objects and side effects from actual readback.
+5. Each step must be independently verifiable. A single `keys` step cannot
+   enter an object and then consume it or combine several operations. Raw input may
+   pause between steps after a single shift, after ALPHA, or within a single line
+   of numeric or command input that can be verified character by character. Submit
+   lists, matrices, and similar objects with a single `push` or a complete key
+   sequence. Before sending the first key, reject any sequence that crosses a step
+   boundary inside an editor, PRG, or an entry too long to display in full.
 
-例如，生成一个 5×5 随机整数矩阵，计算行列式，只打印一次行列式且不保留原矩阵。
+This example generates a 5×5 random integer matrix, computes its determinant,
+prints the determinant exactly once, and discards the original matrix.
 
 ```json
 {
@@ -246,19 +389,27 @@ execute_sequence → MCP → Swift 宿主 → ROM
 }
 ```
 
-## 输出协议
+<a id="输出协议"></a>
 
-**方案 A 在同一份工具结果中返回每一步的完整栈。** 模型可直接看到已经被后续操作消耗的对象，
-无需追加一次轨迹查询。最终屏幕文字、六个软键、LCD 图片与本次纸带增量一并交付。
+## Output protocol
 
-[结果定义](../tools/packages/mac50g-agent/src/sequence/result.ts)同时校验步骤对应关系、确认前缀、
-每层读回和最终栈。[交付适配器](../tools/packages/mac50g-agent/src/sequence/delivery.ts)
-接收 `{result, lcd}`。模型消息的第一个内容块为下例的结果 JSON。LCD 有对应帧时，
-第二个内容块为 `image/png` 图片，缺帧时本机 `lcd` 为 `null`，不附图。
-网页的工具事件复用同一个 `result`，不带图片。未完成时还传递 `error` 文字，
-让现有界面保留失败现场。开发版默认入口已注册此工具。
+**Option A returns the complete stack after every step in a single tool result.**
+The model can see objects that later operations consumed without querying a trace.
+The result also includes the final display text, all six soft keys, the LCD image,
+and the paper tape added during the call.
 
-下例来自 Q14 的真实记录。第一步的列表从栈对象原始数据解码，不能用输入文字填充。
+The [result schema](../tools/packages/mac50g-agent/src/sequence/result.ts) checks
+step correspondence, the confirmed prefix, readback at every level, and the final
+stack together. The [delivery adapter](../tools/packages/mac50g-agent/src/sequence/delivery.ts)
+receives `{result, lcd}`. The first part of the model message is the JSON result
+shown below. When a matching LCD frame exists, the second part is an `image/png`
+image. Otherwise the local `lcd` is `null` and the message omits the image. Web
+tool events use the same `result` without images. Incomplete operations also pass
+an `error` string so the existing interface can preserve the failure state. The
+development build registers the tool on its default path.
+
+This example comes from a real Q14 trace. The list in the first step was decoded
+from the raw stack object. Never substitute the text sent as input.
 
 ```json
 {
@@ -307,477 +458,817 @@ execute_sequence → MCP → Swift 宿主 → ROM
 }
 ```
 
-### 进度和失败现场
+### Progress and failures
 
-| `status` | 含义 | 下一步 |
+| `status` | Meaning | Next action |
 | --- | --- | --- |
-| `completed` | 整段操作已确认执行完毕 | 仍须按用户要求核对结果、对象保留、顺序与副作用 |
-| `rejected` | 整段预检被拒，未发题目按键 | 返回位置和原因，允许修订或澄清，不执行前缀 |
-| `interrupted` | 已开始，遇到明确的计算器错误、交互提示、取消或其他已知中断 | 保留现场，按停止原因决定是否继续 |
-| `unknown` | 可能已发键，接收情况、结果或副作用无法确认 | 停止写入，只读复核，不自动重放 |
+| `completed` | All operations in this sequence are confirmed. | Check results, object retention, order, and side effects against the user's request. |
+| `rejected` | Preflight rejected the entire sequence. No task keys were sent. | Report the location and reason. Allow revision or clarification. Never run a prefix. |
+| `interrupted` | Execution started and hit a known calculator error, prompt, cancellation, or other identified interruption. | Preserve state and decide whether to continue based on the reason. |
+| `unknown` | Keys may have been sent. Acceptance, results, or side effects remain uncertain. | Stop writing and verify through read-only checks. Never replay automatically. |
 
-`total` 为提交步数。`executed` 只计连续确认完成的前缀。`steps` 依次保留实际尝试的操作，
-包括已发键但失败的那一步，不给未执行的后缀伪造现场。`step` 和 `error.step` 从 1 起算。
-失败时返回 `error`，包括 `code`、`message`、可定位的步骤和该步的 `inputSent`。
-发送情况无法确认时用 `null`，不能写成 `false`。预检阶段尚未读取的设备字段也用 `null`。
-整段拒绝且无法归因到单步时 `error.step` 为 `null`。取消发生在两步之间时，
-错误指向尚未开始的下一步，`inputSent` 为 `false`，不追加虚构的尝试。
-失去回执时记录被尝试的操作，缺失的栈用 `null`，不把上一帧复制到失败步骤。
+`total` counts submitted steps. `executed` counts only the consecutive prefix confirmed
+complete. `steps` lists actual attempts in order, including a failed step if its keys
+were sent. Never invent state for an unexecuted suffix. Both `step` and `error.step`
+start at 1.
 
-审阅中获准的开机键单独记入按键记录，不计入模型提交的步骤。若已尝试开机却在题目第一步前被拒，
-`error.wake` 单独标明 `sent` 或 `unknown`。此时 `inputSent: false` 仅指题目步骤，
-本轮停止，不再让模型修订后重发。
+On failure, return `error` with `code`, `message`, the step when known, and `inputSent`
+for that step. Use `null` for an unknown send state. Reserve `false` for confirmed
+absence of input. Device fields that preflight has yet to read also use `null`.
+Set `error.step` to `null` for a rejection that cannot be tied to a single step.
+Cancellation between steps points to the next unstarted step with `inputSent` set to
+`false` and no fabricated attempt. If a receipt is lost, record the attempted operation
+and use `null` for the missing stack. Never copy an earlier frame into the failed step.
 
-以历史 Q12 回放为例，前三步后第 1 层是行列式 `0`，第 2 层仍是矩阵。第 4 步直接执行 `RANK`，
-ROM 提示参数类型错误。此时 `status` 为 `interrupted`，`executed` 为 3，`total` 为 4，
-`error.step` 为 4，`inputSent` 为 `true`。模型读回后只需另交 `SWAP` 和 `RANK`。
-这次补救重新预检，不重新录入矩阵。第五批已能事先判定这组输入的类型冲突，
-若首次提交同一错误序列，返回 `rejected`、`executed: 0`，错误仍定位到第 4 步。
+Record an approved power-on key separately in the key history. It does not count as
+a model step. If the host attempts to turn on the calculator and rejects the sequence
+before the first task step, `error.wake` reports `sent` or `unknown` separately.
+In that case `inputSent: false` applies only to the task step. Stop the turn without
+asking the model to revise and resubmit.
 
-### 读回必须满足的条件
+In the historical Q12 replay, after the first three steps level 1 held the determinant
+`0` and level 2 still held the matrix. Step 4 ran `RANK` directly, and the ROM reported
+an argument type error. The result had `status` set to `interrupted`, `executed` of 3,
+`total` of 4, `error.step` of 4, and `inputSent` set to `true`. After readback the
+model needed to submit only `SWAP` and `RANK`. The recovery went through preflight
+again without reentering the matrix. Batch 05 now catches this type conflict in
+advance. Submitting the same faulty sequence initially returns `rejected` and
+`executed: 0`, still pointing to step 4.
 
-- 栈顶编号为 1。每步 `levels` 从 1 覆盖到 `depth`，顶层 `stack` 表示最终现场。空栈是深度 0，
-  未读到栈用 `null`。已取得完整对象但不识别类型时保留层号，使用 `type: "unknown"`、`value: null`。
-  不得用输入字面量补写读回，不能把对象不可解码、某层不可见与空栈混为一谈。
-- 从同一稳定现场取得全部层。不能把弹窗临时栈当作用户栈，不能静默截断为前几层或压缩掉中间步骤。
-  预知容量或授权不足时先拒绝。运行中无法完整读回时保留已有证据，标明缺失，停止后续步骤。
-  结果仍不确定时返回 `unknown`。
-- `display.text` 保留真实文字。`softkeys` 固定六槽，空键保留空字符串。LCD 帧单独返回，
-  不把图片编码塞入 JSON。无法读取要明确说明，不根据按键日志、像素数或哈希推断屏幕内容。
-- `printer` 只含本次调用新增的纸带。可读且无新增时 `text` 为空、`bytes` 为 0；
-  不可读或基线失效时 `available` 为 `false`，`text` 与 `bytes` 均为 `null`，
-  此时不能报告整段完成。按实际字节核对，每次打印另核实对象、
-  份数、先后和栈变化，不能把历史纸带算作本次成功。图形输出不能只靠文字核验。
+### Readback requirements
 
-### 核对原题和答复
+- The top of the stack is level 1. Each step's `levels` must cover 1 through
+  `depth`, and the top-level `stack` describes the final state. An empty stack
+  has depth 0. Use `null` if the stack could not be read. If a complete object
+  was captured but its type is unknown, preserve the level and return
+  `type: "unknown"` and `value: null`. Never fill in a readback from an input
+  literal. Distinguish an undecodable object, an unreadable level, and an empty
+  stack.
+- Read every level from the same stable state. Never substitute a dialog's temporary
+  stack for the user's stack, silently limit the depth, or omit intermediate steps.
+  Reject in advance when capacity or permission is known to be insufficient. If
+  complete readback fails during execution, retain the evidence collected, identify
+  the gap, and stop the remaining steps. Return `unknown` if the outcome remains
+  uncertain.
+- Preserve actual text in `display.text`. Keep exactly six `softkeys` slots, using
+  an empty string for each blank key. Deliver the LCD frame separately and keep
+  image encoding out of JSON. Report unreadable displays explicitly. Never infer
+  screen contents from key logs, pixel counts, or hashes.
+- `printer` includes only the tape added by this call. When the tape is readable
+  and unchanged, `text` is empty and `bytes` is 0. If the tape is unreadable or
+  the baseline is stale, `available` is `false` and both `text` and `bytes` are
+  `null`. The sequence cannot be reported complete in that case. Check the actual
+  bytes and verify the object, number of copies, order, and stack changes for each
+  print. Earlier tape is never evidence of a new print. Graphics require evidence
+  beyond text.
 
-调用 [`finish_task`](../tools/packages/mac50g-agent/src/sequence/dialogue.ts) 时，模型先按本轮原题和明确续接的补充逐项核对。
-通常和原来的结果声明共用一次响应。只提交终栈和打印次数、只返回正文均不构成有效答复。
+<a id="核对原题和答复"></a>
 
-| 字段 | 内容 |
+### Checking the original request and the answer
+
+When calling [`finish_task`](../tools/packages/mac50g-agent/src/sequence/dialogue.ts),
+the model checks each requirement in the original request and any clarification
+explicitly linked to it. These checks normally accompany the result declaration in
+one response. A final stack and print count alone are insufficient, as is prose alone.
+
+| Field | Contents |
 | --- | --- |
-| `values`、`prints` | 逐层原始结果值和整题打印总数。被动读取只报当时的栈，没有新增打印 |
-| `checks` | 每项列出原题要求 `requirement`、判断 `status`、回执引用 `evidence` 和结论或缺口 `finding` |
-| `answer` | 模型直接给用户的答案，逐项说明所问结果和验证结论，区分设备读数与由此作出的判断 |
-| `requestSupplement` | 可选。仅当原提案已执行完、但原题仍有明确漏做的设备操作时，模型可以请求再提一次新增步骤 |
+| `values`, `prints` | Raw result values by level and the total number of prints for the whole task. A passive read reports only the stack at the time of the read, with no new prints. |
+| `checks` | For each item, the original `requirement`, assessed `status`, references to receipts in `evidence`, and a conclusion or gap in `finding`. |
+| `answer` | The model's answer to the user. Address each requested result and verification, distinguishing calculator readings from conclusions drawn from them. |
+| `requestSupplement` | Optional. Once the approved sequence is complete, the model may request one additional proposal if a specific device operation requested by the user remains undone. |
 
-引用只认本题已确认的事实。`sN` 指整题第 N 步，`sN.M` 指该步完成后的第 M 层，`fM` 指申报结果的第 M 层，
-`pN` 指第 N 份已核实打印。`final`、`lcd`、`preserved` 分别指终栈、终屏和旧栈完整保留。
-序号从 1 起算。模型可用 `{{sN.M}}` 和 `{{fM}}` 插入实测值。本机只展开一次，不解释值内部的文本。
-正文可直接使用已逐层核准的 `values`，中间值须在核对项列出层号。每项 `finding` 只能展开该项的引用。
-只有末步同层读回与终栈一致时才允许两种编号互用。不同步骤、旧栈和同值的其他层不能这样互换。
-缺失、未知或越界的引用不能展开。无效声明可在预算内更正一次，已确认的操作不得重放。
+Evidence must come from confirmed facts for this task. `sN` denotes step N across
+the whole task, `sN.M` denotes level M after that step, `fM` denotes level M of
+the declared result, and `pN` denotes verified print N. The references `final`,
+`lcd`, and `preserved` denote the final stack, final display, and preservation of
+the entire previous stack. Numbering starts at 1.
 
-执行后的工具说明附带本题的 `actions`，按累计步号标出已经生效的动作。原始按键跨步时，
-尚未提交的步骤留空。列表不含批准但未执行的动作、参数或其他任务的计划。
-模型依据原题分开核对动作发生的时机和输出项目的顺序。已经违反的先后条件应如实报告，
-不能靠再次执行来补救。模型把依据编号放在核对项里，正文用展开后的数值直接说明结论。
+The model can insert observed values with `{{sN.M}}` and `{{fM}}`. The host expands
+placeholders once and never interprets text inside a value. The answer may use
+`values` directly once each level is verified. For intermediate values, a check must
+cite the exact level. Each `finding` may expand only its own references. A step
+reference and a final reference are interchangeable only when the last step's
+readback matches the same level of the final stack. References to other steps,
+existing objects, or equal values at different levels cannot be substituted.
+Missing, unknown, or out-of-range references cannot be expanded. Allow one correction
+to an invalid declaration within budget. Never replay a confirmed operation.
 
-模型标为 `met` 的项必须有引用。存在 `missing` 时整题自评为 `partial`，其余有 `uncertain` 时为 `uncertain`，
-全部满足才为 `complete`。判断出关系不成立也能完成一次验证。设备核验 `verified` 与自评 `completion` 分开记录。
-本机能核对操作效果、原始值和引用是否存在，不能保证模型提取了全部要求、引用切题或所有自由文本推论都正确。
+After execution the tool description includes `actions` for this task. It lists
+actions that took effect by cumulative step number. When raw keys span steps, a step
+with no completed action has an empty entry. The list omits approved but unexecuted
+actions, arguments, and plans for other tasks. The model checks action timing and
+output order separately against the request. It must report any ordering condition
+that was already violated. Repeating the operation cannot repair it. Put reference
+IDs in the checks and use the expanded values to explain the conclusion in the answer.
 
-只缺解释或结论时，模型直接用已确认的回执作答。确实缺少操作时，模型应将对应要求标为 `missing`，
-说明当前已完成的部分，并设置 `requestSupplement`。只有原声明通过核验、剩余步数和模型轮数足够，
-普通审阅入口才会单独开放一次 `execute_sequence` 提案。只读、恢复、纠错或预设任务不得这样增加步骤。
+Every item marked `met` needs a reference. Any `missing` item makes the overall
+self-assessment `partial`. Otherwise any `uncertain` item makes it `uncertain`.
+Only a fully satisfied set is `complete`. Establishing that a relation is false
+can still complete a verification. Record device verification (`verified`) separately
+from model self-assessment (`completion`). The host checks effects, raw values, and
+the existence of references. It cannot guarantee that the model identified every
+requirement, cited relevant facts, or drew correct conclusions in free text.
 
-[补充预检](../tools/packages/mac50g-agent/src/sequence/review.ts)从本题原始现场推导累计效果，
-保留原栈授权、已用按键额度和整题 24 步上限，拒绝重复提交原序列、相同来源的已打印对象或相同参数的随机生成。
-补充提案标明已完成步数，只列出新增操作和副作用，并给出完成后的整题结果层。独立获批并核实现场后才发新增按键，
-最后按两段累计回执重新核对。拒绝且未发键时交付已有的部分答复，发送情况不明时停止并按恢复流程补证。
+If only an explanation or conclusion is missing, the model answers directly from
+confirmed receipts. If an operation is missing, it marks the corresponding requirement
+`missing`, explains the completed work, and sets `requestSupplement`. The normal
+review path opens one additional `execute_sequence` proposal only after the original
+declaration passes verification and sufficient steps and model turns remain. Read-only
+requests, resumed tasks, corrections, and tasks with preset goals cannot add steps
+this way.
 
-## 授权与恢复
+[Supplemental preflight](../tools/packages/mac50g-agent/src/sequence/review.ts)
+derives cumulative effects from the original device state. It retains permissions
+for the existing stack, accounts for keys already used, and enforces the 24-step
+limit for the whole task. Reject resubmission of the original sequence, printing an
+already printed object from the same source, and repeated random generation with
+the same arguments. The proposal states how many steps have finished, lists only
+new operations and side effects, and shows the resulting levels for the entire
+task. Send additional keys only after separate approval and a fresh state check.
+Recheck the task against both sets of receipts together. If the proposal is rejected
+without sending keys, deliver the existing partial answer. If transmission is
+uncertain, stop and follow the recovery procedure to obtain the missing evidence.
 
-### 对话执行模式
+## Authorization and recovery
 
-在 App 和独立网页的[输入框](../tools/ai-assistant/web/src/App.vue)旁切换模式。选择只保存在当前对话页面内，
-不写入偏好设置、聊天记录或检查点。发送时固定本轮选择，运行中可以停止。刷新或新开页面回到「逐次确认」。
+<a id="对话执行模式"></a>
 
-| 模式 | 通过预检的操作序列 | 独立清栈 |
+### Execution mode for the current conversation
+
+Select the mode next to the [input field](../tools/ai-assistant/web/src/App.vue)
+in the app or standalone web UI. The selection lives only on the current conversation
+page. It stays out of preferences, chat history, and checkpoints. Sending a request
+fixes the mode for that turn. Users can stop a running task. Reloading or opening a
+new page restores **Ask each time**.
+
+| Mode | Sequences that pass preflight | Separate clear-stack request |
 | --- | --- | --- |
-| 逐次确认（默认） | 展示完整提案，用户可拒绝或仅批准本次。补充操作再次展示 | 核对现场后单独确认 |
-| 自动执行 | 页面逐份自动批准普通和补充提案，含必要的一次开机、随机生成和打印 | 仍须手动确认 |
+| Ask each time (default) | Show the full proposal for rejection or one-time approval. Show supplemental operations again for a separate decision. | Check state and request separate confirmation. |
+| Auto-run | The page approves each ordinary or supplemental proposal automatically, including one power-on if needed, random generation, and printing. | Manual confirmation is still required. |
 
-[网页服务](../tools/packages/mac50g-agent/src/web.ts)为每份提案生成一次性编号。
-[页面](../tools/ai-assistant/web/src/stream.ts)先校验事件结构和编号是否重复，自动执行只对
-`kind: sequence` 回传编号、同意和来源 `automatic`，不等待用户点击。服务端以待审提案判断类型，
-拒绝自动清栈、过期编号和附带执行参数的回复。断开或确认失败不自动重试。
-点击停止后，页面立即停止答复新提案，继续接收宿主的取消回执。已执行的按键和打印不会回滚。
-`/api/run`、模型参数和历史消息均不能开启自动执行。模式切换只影响后续新提案，
-显式 `/resume` 仍须按原任务许可复核已完成部分，只续做已批准的剩余步骤。
+The [web service](../tools/packages/mac50g-agent/src/web.ts) issues a single-use ID
+for each proposal. The [page](../tools/ai-assistant/web/src/stream.ts) first checks
+event structure and rejects duplicate IDs. In Auto-run it replies immediately only
+to `kind: sequence`, sending the ID, approval, and source `automatic`. The server
+determines the type from the pending proposal. It rejects automatic stack clearing,
+expired IDs, and replies carrying execution arguments. A disconnect or failed
+confirmation triggers no automatic retry.
 
-自动执行省去人工核对题意的机会。模型误解了「不要开机」或打印份数时，符合设备约束的提案仍可能执行。
-需要逐项核对时可在发送前切回「逐次确认」。缺少必要参数时仍由模型追问。
+After the user clicks Stop, the page immediately stops answering new proposals but
+continues receiving the host's cancellation acknowledgment. Keystrokes and prints
+that already took effect cannot be rolled back. The `/api/run` endpoint, model arguments,
+and previous messages cannot enable Auto-run. A mode change applies only to subsequent
+proposals. Explicit `/resume` still checks completed work under the original task's
+permissions and continues only with the approved remaining steps.
 
-### 设备操作约束
+Auto-run removes the chance to review the model's interpretation before execution.
+A proposal can meet device constraints even if the model misunderstands “不要开机”
+(“do not turn it on”) or the number of copies requested. Switch to **Ask each time**
+before sending to inspect individual steps. The model still asks for missing
+required arguments.
 
-1. **先定边界。** 本机按对话、任务版本和设备会话保存原话、限制、可信对象与证据。
-   新录入值由模型提议，旧栈对象须另核对可信身份与访问权。资料、历史和模型不能授予写入权限。
-   追问、暂停和整段预检失败均不得发键。模型应遵守只读要求。被动读取不授予写权限，任何新操作仍须单独审阅。
-2. **执行前复核。** 按范围、次数和顺序核对所有写入，保护未授权改动的旧栈和设置。
-   清栈仍须本机独立确认，删除变量和重置内存继续禁用。无法判断按键影响时先停。
-   写入前锁定设备并重核现场，同一设备串行。锁令牌只在本机持有。
-3. **逐步取证。** 每次发键核对接收、取消和稳定读回，保存操作前后对象身份及纸带差异。
-   命令被当成名字入栈、原栈受损、对话框待确认等情况不得继续盲发。发现异常立即停止后缀。
-   本机关联可信事实与目标，模型不能仅凭自己的文字宣布成功。
-4. **只补欠缺部分。** 取消、超时或退出时停止发键，释放本次按键和输入锁。模型推理期间不占锁。
-   再次执行需复核会话、现场、剩余授权和已消费次数。引用旧对象不继承旧许可。
-   用户改题、手动操作或更换 ROM 后，失效的提案不得继续。未知的随机生成和打印不得自动重发。
-   原型允许一次补救，产品限额在实施时与耗时、上下文及费用预算一起验证。
+### Device operation constraints
 
-## 原型结果
+1. **Establish scope.** The host keeps the user's words, constraints, trusted objects,
+   and evidence by conversation, task revision, and device session. The model proposes
+   new input values. Existing stack objects require separate checks of identity and
+   access rights. Reference material, history, and the model cannot grant permission
+   to write. Clarifying, pausing, or failing whole-sequence preflight must send no keys.
+   The model must respect read-only requests. A passive read confers no write access.
+   Review each new operation separately.
+2. **Recheck before execution.** Check the scope, count, and order of every write.
+   Protect existing stack objects and settings from unauthorized changes. Clearing the
+   stack requires a separate local confirmation. Variable deletion and memory reset
+   remain disabled. Stop if the effect of a key is unclear. Acquire the device lock
+   and recheck state before writing. Serialize operations on the same device. Keep
+   lock tokens on the host.
+3. **Collect evidence at every step.** For each key submission check acceptance,
+   cancellation, and stable readback. Save object identities before and after the
+   operation and record tape changes. If a command ends up on the stack as a name,
+   the previous stack is damaged, a dialog awaits confirmation, or any other anomaly
+   occurs, stop the remaining steps immediately. The host ties trusted facts to the
+   task's goals. The model's own assertion cannot establish success.
+4. **Complete only the missing work.** On cancellation, timeout, or exit, stop sending
+   keys, release keys held by this run, and release the input lock. Keep the lock free
+   during model inference. Before continuing, recheck the session, device state,
+   remaining authorization, and counts already consumed. Referencing an old object
+   grants none of its earlier permissions. A change of task, manual input, or a ROM
+   switch may invalidate a proposal. Never continue a stale proposal or automatically
+   repeat random generation or printing when the outcome is unknown. The prototype
+   allowed one recovery attempt. Verify product limits alongside time, context, and
+   cost budgets during implementation.
 
-2026-12-25 的两组评测分别回答“找到了资料吗”和“计算器完成了操作吗”。
+<a id="原型结果"></a>
 
-- [原文库的 48 题检索回归](../tools/evals/BASELINES.md#原文库复测)中，
-  中、英文查询各有 41/48 在向量前五块集齐证据。这是检索覆盖率。
-- 16 道计算任务涵盖数值与栈、列表与代数、矩阵复用、多结果与打印。每题从独立的 RPN、
-  RAD、DEC 精确模式及旧值 73 开始，按实际栈、输入次数、按键轨迹和纸带判分。
-  测试时采用临时执行器，未使用正式助手的完整调用链。
+## Prototype results
 
-| 答题模型与输入协议 | 首轮通过 | 最终通过 | 模型响应 |
+The two evaluations on 2026-12-25 addressed separate questions. Did retrieval find
+the material? Did the calculator complete the operations?
+
+- In the [48-case retrieval regression](../tools/evals/BASELINES.md#原文库复测),
+  the top five vector matches contained all required evidence in 41/48 cases for
+  each language, Chinese and English. This measures retrieval coverage.
+- The 16 calculation tasks covered numbers and the stack, lists and algebra, matrix
+  reuse, multiple results, and printing. Each started independently in RPN, RAD,
+  DEC, exact mode with an existing value of 73. Scoring used the actual stack,
+  input counts, key trace, and paper tape. The tests used a temporary executor
+  outside the full assistant call path.
+
+| Model and input protocol | First pass | Final pass | Model responses |
 | --- | ---: | ---: | ---: |
-| Codex，混合数组 | 16/16 | 16/16 | 64 |
-| DeepSeek，混合数组，思考 | 15/16 | 15/16 | 33 |
-| DeepSeek，方案三，思考 | 13/16 | 14/16 | 33 |
-| DeepSeek，混合数组，非思考 | 3/16 | 5/16 | 43 |
-| DeepSeek，方案三，非思考 | 9/16 | 10/16 | 36 |
+| Codex, mixed array | 16/16 | 16/16 | 64 |
+| DeepSeek, mixed array, reasoning on | 15/16 | 15/16 | 33 |
+| DeepSeek, option 3, reasoning on | 13/16 | 14/16 | 33 |
+| DeepSeek, mixed array, reasoning off | 3/16 | 5/16 | 43 |
+| DeepSeek, option 3, reasoning off | 9/16 | 10/16 | 36 |
 
-DeepSeek 请求名为 `deepseek-v4-flash`，回传 `deepseek-flash`。两版使用相同材料，
-每组每题各测一次。Codex 另含取资料和登记结论，调用次数不可直接横比。
-方案三使输入类型明确，复数题无需改变设置。思考组 Q03 两次用尽 6,144 个输出 token，
-Q15 把 `PRINT` 当命令，实际栈中留下同名对象，纸带为空。非思考组 Q13 补救时误删旧栈。
-这些都是回归用例。原型最多读十层，尚未证明深栈、任意初始模式或故障恢复符合方案 A。
+DeepSeek requests specified `deepseek-v4-flash` and responses reported `deepseek-flash`.
+Both protocols used the same material. Each group ran each case once. The Codex runs
+also included retrieval and recording the conclusions, so their call counts cannot
+be compared directly.
 
-## 重构实施计划
+Option 3 made input types explicit and handled the complex-number case without
+changing settings. With reasoning enabled, Q03 exhausted the 6,144-token output
+budget twice. In Q15 the model treated `PRINT` as a command. An object of that name
+remained on the stack and the tape stayed blank. With reasoning disabled, Q13
+incorrectly deleted the existing stack during recovery. Keep all three as regression
+cases. The prototype read at most ten levels. It did not establish that deep stacks,
+arbitrary starting modes, or fault recovery satisfy option A.
 
-**先做离线复核，再接隔离 ROM，最后切换正式入口。**
-一批可以拆成多个独立提交。每个提交保持可构建、可测试、可回退，
-同步更新开发日志。批次完成后在本节勾选，并链接对应记录、测试和限制。
+<a id="重构实施计划"></a>
 
-### 迁移边界
+## Refactoring plan
 
-| 模块 | 当前状态 |
+**Verify offline first, then connect an isolated ROM, then switch the production
+entry point.** Each batch may span several independent commits. Keep every commit
+buildable, testable, and reversible, and update the development log in the same
+commit. As each batch finishes, check it off here and link to the records, tests,
+and limitations.
+
+### Migration scope
+
+| Component | Current state |
 | --- | --- |
-| AppKit 窗口、凭据桥、现有网页、`web.ts` 和 `assistant.ts` | 保留交互、事件和 `runAssistant` 入口。产品和完整评测使用同一序列循环 |
-| [矩阵编解码](../tools/packages/mac50g-agent/src/matrix.ts)和[纸带行核对](../tools/packages/mac50g-agent/src/print-lines.ts) | 仅从已解析的对象生成按键或比对纸带。已移除旧规划器、任务分派和专用恢复 |
-| `tool-executor.ts`、`calculator-session.ts`、`authorization.ts`、`checkpoint.ts` | 模型写工具只注册操作序列。锁、许可与检查点绑定本次序列的步骤、对象和已确认的影响 |
-| `handbook.ts`、`manual-search.ts` 与 `tools/ai-assistant/knowledge-base/` | 助手自动检索原文和插图。摘要查询保留为独立工具，建库材料不参与任务分派 |
-| `tools/packages/mac50g-mcp/`、Swift 控制服务、模拟内核和打印机 | 保留底层设备边界。先用现有原语验证，只有一致读回等能力确有缺口时再扩展宿主与 MCP |
+| AppKit windows, credential bridge, existing web UI, `web.ts`, and `assistant.ts` | Retain interactions, events, and the `runAssistant` entry point. The product and full evaluations use the same sequence loop. |
+| [Matrix codec](../tools/packages/mac50g-agent/src/matrix.ts) and [print line checks](../tools/packages/mac50g-agent/src/print-lines.ts) | Generate keystrokes or compare tape only from parsed objects. The old planner, task dispatcher, and task-specific recovery have been removed. |
+| `tool-executor.ts`, `calculator-session.ts`, `authorization.ts`, `checkpoint.ts` | The only write tool registered for the model is the operation sequence. Bind locks, permissions, and checkpoints to the sequence's steps, objects, and confirmed effects. |
+| `handbook.ts`, `manual-search.ts`, and `tools/ai-assistant/knowledge-base/` | The assistant retrieves original text and illustrations automatically. Summary search remains a separate tool. Materials used to build the index play no role in task dispatch. |
+| `tools/packages/mac50g-mcp/`, Swift control service, emulator core, and printer | Preserve the existing device boundaries. Verify with existing primitives first. Extend the host and MCP only for demonstrated gaps such as consistent readback. |
 
-下文的 Agent 文件相对 [Agent 源码目录](../tools/packages/mac50g-agent/src/)，
-测试相对 [Agent 测试目录](../tools/packages/mac50g-agent/test/)。
-评测脚本位于 [tools/evals](../tools/evals/)，原生桥接、网页与手册工具位于
-[tools/ai-assistant](../tools/ai-assistant/)。
-序列执行器在 Agent 的工具层组合 MCP 原语，向模型提供 `execute_sequence`。
-现有 [MCP 工具注册表](../tools/packages/mac50g-mcp/src/tools.ts)提供底层只读的 `read_stack_snapshot`，
-内置助手不把它直接列入模型工具。序列编排、授权和结果投影由 Agent 负责。
-外部 MCP 客户端能调用的工具和权限单独管理，不能继承内置助手的许可。
+Agent source paths below are relative to the [source directory](../tools/packages/mac50g-agent/src/)
+and test paths to the [test directory](../tools/packages/mac50g-agent/test/).
+Evaluation scripts live under [tools/evals](../tools/evals/). The native bridge,
+web UI, and manual tools live under [tools/ai-assistant](../tools/ai-assistant/).
 
-### 依赖与顺序
+The sequence executor composes MCP primitives in the agent's tool layer and presents
+`execute_sequence` to the model. The existing
+[MCP tool registry](../tools/packages/mac50g-mcp/src/tools.ts) provides a low-level
+read-only `read_stack_snapshot` tool. The built-in assistant keeps it off the model's
+tool list. The agent sequences operations, checks authorization, and selects the result
+fields to expose. External MCP clients have independently managed tools and permissions
+and cannot inherit the built-in assistant's permissions.
+
+### Dependencies and order
 
 ```text
-01 冻结对照和计分 → 02 固定序列协议
-    ├─ 03 模型与消息 → 04 原文检索
-    ├─ 05 输入编码和授权
-    └─ 06 完整栈和副作用读回
+01 Freeze baseline and scoring → 02 Define sequence protocol
+    ├─ 03 Models and messages → 04 Retrieve original manual content
+    ├─ 05 Encode and authorize input
+    └─ 06 Read back the full stack and side effects
 
-05 + 06 → 07 隔离执行器
-04 + 07 → 08 单 Agent 闭环 → 09 跨轮恢复和故障验证 → 10 切换与清理
+05 + 06 → 07 Isolated executor
+04 + 07 → 08 Single-agent loop → 09 Cross-turn recovery and fault tests → 10 Switch over and clean up
 ```
 
-02 之后可并行推进模型、输入和读回。04 的本机检索适配可提前做，首轮图文联调依赖 03。
-下文首轮配对中的旧入口数据仅作为历史证据保留。当前评测只创建序列会话，隔离宿主独占测试设备。
+After 02, work on models, input, and readback can proceed in parallel. The local
+retrieval adapter in 04 can start early, but the first multimodal integration test
+depends on 03. The old path's first paired results below remain only as historical
+evidence. Current evaluations create only sequence sessions. The isolated host has
+exclusive use of the test device.
 
-### 01 冻结对照和计分
+<a id="01-冻结对照和计分"></a>
 
-- [x] 整理 16 题的题面、输入次数、预置状态、预期对象、层序、纸带和独立计算方法。
-  先固定 Q01–Q16 的编号和版本，再收录新问题。只提交可分发的题目与规则，本地原始记录脱敏保存。
-  [五组复算方法](../tools/evals/README.md#序列原型的-16-题对照)与[反例测试](../tools/evals/sequence/score.test.mjs)
-  已落地，80 个题次的首轮、最终判定和响应数分别与旧记录一致。
-- [x] 在 `tools/evals/agent.mjs`、`probes/replay.mjs`、`report.mjs` 区分完整入口、历史回放、
-  脚本模型与真实模型。完整链路从 `runAssistant` 开始，统一统计所有阶段的响应、截断、补救、
-  传输重试、MCP 调用、按键、用量和分段耗时。禁用设备的测试在打开客户端和创建测试宿主之前拦截。
-- **验收**　离线重算[五组原型结果](#原型结果)，逐项核对。主动构造“模型称成功但纸带为空”与
-  “数值正确但多录一次”两类反例，均不得通过。禁用设备的入口对照产生零次连接和零次发键。
-- **结果**　[两类误报](../tools/evals/sequence/score.test.mjs)均被拒绝。
-  [禁用设备测试](../tools/evals/no-device.test.mjs)验证无建场、无连接和无发键。
-  [统计及复测命令](../tools/evals/README.md#调用和耗时统计)在该批次覆盖 34 个严格回放样例和
-  [5 项脚本模型与隔离 ROM 联调](../tools/evals/agent.smoke.mjs)。本批没有重跑付费模型，
-  也没有切换正式助手。详见[开发记录 0459–0462](DEVELOPMENT_LOG.md)。
+### 01 Freeze the baseline and scoring rules
 
-### 02 固定序列协议
+- [x] Collect the 16 tasks, input counts, initial conditions, expected objects, stack
+  order, tape, and independent calculation methods. Freeze Q01–Q16 IDs and versions
+  before adding cases. Commit only redistributable questions and rules. Keep redacted
+  raw records locally. The [five-group rescoring procedure](../tools/evals/README.md#序列原型的-16-题对照)
+  and [negative tests](../tools/evals/sequence/score.test.mjs) are in place. First-pass
+  and final verdicts and response counts matched the historical records for all 80
+  trials.
+- [x] Distinguish full runs, historical replay, scripted models, and live models in
+  `tools/evals/agent.mjs`, `probes/replay.mjs`, and `report.mjs`. Start full runs at
+  `runAssistant`. Count responses, truncations, recovery attempts, transport retries,
+  MCP calls, keystrokes, and usage across all stages, and record stage timings.
+  When device access is disabled, enforce the block before opening a client or
+  creating a test host.
+- **Acceptance.** Recalculate [all five prototype groups](#prototype-results) offline and verify
+  each result. Reject both a model claiming success with blank tape and a correct
+  value entered once too often. The device-disabled comparison must produce zero
+  connections and zero keystrokes.
+- **Results.** Both [false positives](../tools/evals/sequence/score.test.mjs) were
+  rejected. The [device-disabled tests](../tools/evals/no-device.test.mjs) confirmed
+  no fixture setup, connection, or key input. The [metrics and rerun commands](../tools/evals/README.md#调用和耗时统计)
+  covered 34 strict replay cases and [5 scripted-model integration tests](../tools/evals/agent.smoke.mjs)
+  on an isolated ROM in this batch. The batch neither
+  reran paid models nor switched the production assistant. See
+  [log entries 0459–0462](archive/DEVELOPMENT_LOG_0432-0601.md).
 
-- [x] 用 Zod 定义唯一的输入与结果结构，生成模型工具描述，供工具层、事件、界面和评测共用。
-  定义步骤编号、确认前缀、不可读与空值、六个软键槽、图片附件和错误位置。
-  原型每段最多 24 步，先用它做边界测试，再结合第 06 批的完整栈开销确定产品限额。
-- [x] 给新执行接口提供只读回放实现。以 Q14 完整返回、Q12 中断和补救、Q15 未打印为契约样本。
-  预检失败、部分发键、无回执、取消、模型响应截断各有独立断言。
-- **验收**　单字段互斥，拒绝空数组、数值型 `push`、多操作字符串、未知字段和畸形矩阵。
-  末步非法也不执行前缀。完整步骤的层数、层号和最终栈一致，未知状态不可标成完成。
-  截断而无有效序列时不调用设备工具。
-- **结果**　[只读执行器](../tools/packages/mac50g-agent/src/sequence/replay.ts)
-  校验输入和已录制的现场，未知状态阻止后续消费。
-  [原型记录回放](../tools/evals/README.md#序列协议只读回放)已对照含图包和脱敏包。
-  [输入](../tools/packages/mac50g-agent/test/sequence-input.test.ts)、
-  [结果](../tools/packages/mac50g-agent/test/sequence-result.test.ts)、
-  [异常](../tools/packages/mac50g-agent/test/sequence-replay.test.ts)和
-  [模型截断](../tools/packages/mac50g-agent/test/sdk.test.ts)测试通过。
-  本批验证了协议行为，尚未验证真实设备上的逐步停机与恢复。详见[开发记录 0463–0466](DEVELOPMENT_LOG.md)。
+<a id="02-固定序列协议"></a>
 
-### 03 强制思考并打通图文消息
+### 02 Define the sequence protocol
 
-- [x] 在 `providers/factory.ts`、`providers/sdk.ts` 和服务端建立模型能力准入。
-  清除 `assistant.ts`、`agent.ts`、`web.ts`、真实评测和 `tools/evals/flash.mjs`
-  中关闭思考的默认值或覆盖。调整评测用量预留，分别记录推理 token、正文 token 和截断。
-  用 Q03 的空响应验证截断后不会发键，预算不足时应停止并说明原因，不能靠关闭思考完成。
-- [x] 从 `tools/ai-assistant/web/src/` 的 `App.vue`、`settings-store.ts`、`types.ts`、`i18n.ts`
-  移除开关、设置和请求参数。同步迁移 `native/AICredentialStore.swift` 及凭据桥。
-  兼容旧设置缺字段或保存了 `false`，保留模型、地址和钥匙串凭据。
-- [x] 扩展 `providers/provider.ts` 和 `providers/messages.ts` 的首轮用户消息，
-  验证供应商对手册图文、工具结果、LCD 附件和多轮思考回放的映射。
-- **验收**　用 `sdk.test.ts`、`web.test.ts` 和 `AICredentialScriptHandlerTests.swift`
-  检查实际出站请求、设置升级和双语界面。旧客户端传入关闭值不能生效。模型不兼容时发键数为零。
-  首轮能收到原文与配图，第二轮能收到完整轨迹和真实 LCD。
-- **结果**　[SDK](../tools/packages/mac50g-agent/test/sdk.test.ts)、
-  [服务端](../tools/packages/mac50g-agent/test/web.test.ts)、
-  [原生偏好](../tools/ai-assistant/native-tests/AICredentialScriptHandlerTests.swift)和
-  [双语反馈](../tools/ai-assistant/web/test/i18n.test.ts)回归通过。Q03 两次截断均为零发键。
-  [图文测试](../tools/packages/mac50g-agent/test/sequence-messages.test.ts)覆盖三家接口。
-  另用本地 HTTP 替身核对 G277 原文、独立插图和历史 Q14 的完整栈与真实 LCD，图片字节一致。
-  第 03 批未调用付费模型。当时正式助手仍走原有工具和检索流程。详见[开发记录 0467–0472](DEVELOPMENT_LOG.md)。
+- [x] Define a single input and result schema in Zod and generate the tool description
+  for the model. Share it across the tool layer, events, interface, and evaluations.
+  Specify step numbering, confirmed prefixes, unreadable and empty values, all six
+  soft key slots, image attachments, and error locations. Start boundary tests with
+  the prototype limit of 24 steps per sequence, then use the full-stack overhead
+  measured in batch 06 to set product limits.
+- [x] Supply read-only replay for the new execution interface. Use the complete Q14
+  result, Q12 interruption and recovery, and missing Q15 printout as contract cases.
+  Assert separately on preflight failure, partial key transmission, lost receipts,
+  cancellation, and truncated model responses.
+- **Acceptance.** Require exactly one field per step. Reject empty arrays, numeric
+  `push` values, strings containing multiple operations, unknown fields, and malformed
+  matrices. An invalid last step must prevent execution of the prefix. Verify that
+  level counts and numbers for completed steps agree with the final stack. An unknown
+  state cannot count as complete. Never call a device tool after truncation leaves
+  no valid sequence.
+- **Results.** The [read-only executor](../tools/packages/mac50g-agent/src/sequence/replay.ts)
+  checks input against recorded state and stops consuming the trace when the outcome
+  is unknown. [Prototype replay](../tools/evals/README.md#序列协议只读回放) was checked
+  with both image-bearing and redacted archives. Tests passed for
+  [input](../tools/packages/mac50g-agent/test/sequence-input.test.ts),
+  [results](../tools/packages/mac50g-agent/test/sequence-result.test.ts),
+  [failures](../tools/packages/mac50g-agent/test/sequence-replay.test.ts), and
+  [model truncation](../tools/packages/mac50g-agent/test/sdk.test.ts). This batch
+  verified protocol behavior. Stopping and resuming at individual steps on a real
+  device remained untested. See [log entries 0463–0466](archive/DEVELOPMENT_LOG_0432-0601.md).
 
-### 04 接入原文库
+<a id="03-强制思考并打通图文消息"></a>
 
-- [x] 从 `knowledge-base/query.mjs` 提取可复用的只读查询入口，显式指定原文库、媒体目录和模型版本。
-  保留原文与中英文检索描述的字段区别，避免沿用该脚本默认的 `handbooks-fresh` 库。
-  核对 Node.js 运行时、SQLite 表结构、Python/MLX 和图片路径。原文版与旧库结构不同，不能只换文件名。
-- [x] 在模型首次请求前注入命中块的原文、出处和去重后的独立插图。分开处理插图、行内符号与原版区域。
-  记录缺库、缺图、向量不可用、取消和超预算的处理结果。在应用打包环境验证资源发现方式，
-  不依赖开发机绝对路径，不把本机手册资产直接打进安装包。
-- **验收**　运行 `query.test.mjs` 和[双语检索回归](../tools/evals/README.md#双语图文库的知识块检索)。
-  同库同模型下复现中英文向量前五各 41/48 的基线，逐题核对缺项和配图。检索排名变化不得直接触发
-  追问、授权或设备操作。生产接入前另验未见查询。
-- **结果**　[只读查询测试](../tools/ai-assistant/knowledge-base/query.test.mjs)、
-  [助手入口测试](../tools/packages/mac50g-agent/test/handbook-assistant.test.ts)和
-  [双语前五名复测](../tools/evals/README.md#通过助手的原文入口复核前五名)通过。
-  96 条查询的前五顺序与证据名次均未变化。中英文各 41/48，图示各 9/12。
-  另设 8 对双语计算题，预先指定的单个命令原文在两种语言下各命中 8/8，单列计分。
-  本地 HTTP 替身核对 96 条首轮请求中的 480 个原文块次、462 张按题去重的插图，无缺文件或超限。
-  本批只验证检索与传输，没有复测真实模型作答。应用资源布局已验证，未制作 DMG。
-  详见[开发记录 0473–0481](DEVELOPMENT_LOG.md)。
+### 03 Require reasoning and support text and images
 
-### 05 实现对象编码和整段预检
+- [x] Check model capabilities in `providers/factory.ts`, `providers/sdk.ts`, and
+  the server. Remove defaults and overrides that disable reasoning in `assistant.ts`,
+  `agent.ts`, `web.ts`, live evaluations, and `tools/evals/flash.mjs`. Adjust usage
+  reservations for evaluations and record reasoning tokens, answer tokens, and
+  truncation separately. Use Q03's empty response to verify that truncation sends
+  no keys. When the budget runs out, stop and explain why. Never disable reasoning
+  to complete a run.
+- [x] Remove the switch, stored setting, and request parameter from `App.vue`,
+  `settings-store.ts`, `types.ts`, and `i18n.ts` under `tools/ai-assistant/web/src/`.
+  Migrate `native/AICredentialStore.swift` and the credential bridge at the same
+  time. Accept legacy settings with a missing field or a saved value of `false`,
+  preserving the model, endpoint, and Keychain credentials.
+- [x] Extend the initial user message in `providers/provider.ts` and
+  `providers/messages.ts`. Verify how each provider maps manual text and images,
+  tool results, LCD attachments, and reasoning replay across turns.
+- **Acceptance.** Use `sdk.test.ts`, `web.test.ts`, and
+  `AICredentialScriptHandlerTests.swift` to check actual outbound requests, settings
+  migration, and the bilingual interface. Ignore old clients' attempts to disable
+  reasoning. An incompatible model must send zero keys. The first call must receive
+  original text and figures. The second must receive the full trace and real LCD.
+- **Results.** Regressions passed for the [SDK](../tools/packages/mac50g-agent/test/sdk.test.ts),
+  [server](../tools/packages/mac50g-agent/test/web.test.ts),
+  [native preferences](../tools/ai-assistant/native-tests/AICredentialScriptHandlerTests.swift),
+  and [bilingual feedback](../tools/ai-assistant/web/test/i18n.test.ts). Neither of
+  Q03's two truncations sent any keys. [Multimodal tests](../tools/packages/mac50g-agent/test/sequence-messages.test.ts)
+  covered all three APIs. A local HTTP stub also checked the G277 source text and
+  standalone illustration, plus the full stack and real LCD from the historical
+  Q14 run. Image bytes matched. Batch 03 made no paid model calls. The production
+  assistant still used the old tools and retrieval path at the time. See
+  [log entries 0467–0472](archive/DEVELOPMENT_LOG_0432-0601.md).
 
-- [x] 复用 `number-entry.ts`、`rpn-entry.ts`、`matrix.ts` 的按键编码，
-  补齐向量、矩阵、复数、代数式与变量名解析。保留对象文本、步骤索引、对应按键和录入编号。
-  对 `cmd` 校验可执行名称与输入路径，不能把任意大写单词当成已知命令。
-  将命令拼写、机型支持和副作用校验与任务编排分开，避免为每个命令手写一套规划逻辑。
-- [x] 用 `sequence/compile.ts`、`sequence/preflight.ts` 和 `sequence/permissions.ts` 核对对象来源、
-  栈消耗、旧值保护及打印对象、次序和份数。按整段和跨步键序检查原始按键的实际影响，
-  防止拆分操作绕过权限。不可靠时停止，不能自动插入“修复”步骤。
-- **验收**　用 `number-entry.test.ts`、`rpn-input.test.ts`、`authorization.test.ts` 及新增协议测试
-  做正反例。Q07 复数保持模式，Q15 错误命令在发键前被拒，Q13 连续退格不得触及旧栈。
-  校验数字精度、矩阵维度、重复输入、未授权打印及原始键等价操作。
-- **结果**　[整段授权测试](../tools/packages/mac50g-agent/test/sequence-preflight.test.ts)和
-  [预检与隔离 ROM 实测](../tools/evals/README.md#序列预检和按键实测)通过。61 个命令的 78 条输入路径
-  各以一组合法参数验证。16 题手写提案及等价原始键通过预检，隔离 ROM 共 76 步，栈深、仍存对象、
-  旧栈底与 7 次纸带变化均与预检相符。Q07 为 `(26,-7)`，未改变模式。Q12、Q13、Q15 的已知错误
-  均在首键前拒绝。未重测模型答题或正式执行器。详见[开发记录 0482–0491](DEVELOPMENT_LOG.md)。
+<a id="04-接入原文库"></a>
 
-### 06 实现每步完整栈和打印证据
+### 04 Integrate the original manuals
 
-- [x] 旧 `read_stack(level)` 每次重取栈顶位置，前后同深也可能混读。
-  [宿主快照](../Sources/Mac50g/CalculatorReadback.swift)在同一次 worker 查询中复制所有层、LCD 和纸带。
-  [稳定读回](../tools/packages/mac50g-agent/src/sequence/readback.ts)核实锁、设备状态和前后深度，
-  连续两次比对全部原始对象、屏幕和纸带。另核实主屏，拒绝临时栈。缺层返回 `null`。
-- [x] [共享解码](../tools/packages/shared/src/rpl-object.ts)独立读出名称、复数、嵌套小数和数组，
-  保留 `X/(2*3)` 的分组。未识别的完整对象如带标签的 DOTAG 保留 `unknown`，不猜测标签内的值。
-  [LCD](../tools/packages/mac50g-agent/src/sequence/display.ts)单独返回文字、六槽和同帧 PNG。
-  [纸带](../tools/packages/mac50g-agent/src/sequence/paper.ts)核对纸卷身份、原始前缀、每次新增的字节与对象。
-  [轨迹](../tools/packages/mac50g-agent/src/sequence/evidence.ts)逐步验证身份、类型、尺寸和副作用。
-  [上下文压缩](../tools/packages/mac50g-agent/src/context.ts)保留本轮所有序列及配对回执。
-- **容量**　沿用每段最多 24 步。宿主最多 256 层、全栈 262,144 个半字节、整卷纸带 1 MiB。
-  结果 JSON 暂定 64 KiB，另限一张 Base64 编码后不超过 128 KiB 的 PNG。按已知对象及副本
-  计算剩余步骤的下限，在开始前或下一步前停止。实际读回意外超额时保留当步现场，不裁剪。
-  这些是设备和消息的字节预算，供应商的上下文与图片 token 另计。
-- **验收**　空栈、超过十层、同深换值、未知类型、临时弹窗、部分读回、大对象、空软键、
-  无新增纸带、重复相同内容与图形输出都有测试。`stable-readback.test.ts`、`stack-formula.test.ts`、
-  `paper.test.ts` 以及涉及改动的 Swift 与 MCP 契约测试均通过。缺层不能伪报完整。
-- **结果**　[隔离 ROM 实测](../tools/evals/README.md#完整栈与打印证据实测)用固定提案通过 16 题，
-  逐一核对 76 步、205 层、7 次打印和含建栈及还原的 930 个按键边沿。结果 JSON 共 20,717 字节，
-  PNG 共 77,884 字节，含图单题最大 8,860 字节。含 16×16 矩阵的 15 层栈为 1,311 字节。
-  另将 5×5 矩阵复制 22 次，24 步共 301 层，结果 JSON 为 36,247 字节。换成 16×16 后，
-  在第 2 步测得实际大小，提前停在第 3 步复制之前。这些数据只衡量读回及核验，模型规划另测。
-- **屏幕打印限制**　ROM 2.15 通过 ALPHA 输入 `PRLCD` 会打印 ENTER 时仍有命令行的画面。
-  实测 1,350 字节与该帧 10,480 个像素逐一吻合，但与获准的起始画面不同。
-  当前 `startEvidence` 在首键前拒绝该路径。第 07 批已保留该检查。
+- [x] Extract a reusable read-only query interface from `knowledge-base/query.mjs`
+  and specify the original database, media directory, and model version explicitly.
+  Keep original text separate from Chinese and English search descriptions. Avoid
+  the script's default `handbooks-fresh` library. Check the Node.js runtime, SQLite
+  schema, Python/MLX, and image paths. The original-text database uses a different
+  schema from the older library, so changing the filename alone is insufficient.
+- [x] Before the first model request, attach matching original passages, citations,
+  and deduplicated standalone illustrations. Handle illustrations, inline symbols,
+  and crops of original pages separately. Record how the host handles a missing
+  database, missing images, unavailable vectors, cancellation, and budget overruns.
+  Verify resource discovery in the packaged app layout without relying on absolute
+  development paths or bundling local manual assets with the installer.
+- **Acceptance.** Run `query.test.mjs` and the
+  [bilingual retrieval regression](../tools/evals/README.md#双语图文库的知识块检索).
+  With the same library and model, reproduce complete evidence in the top five
+  vector matches for 41/48 queries in each language. Inspect gaps and illustrations
+  for each question. Changes in ranking must never directly trigger clarification,
+  authorization, or device operations. Test unseen queries separately before
+  production integration.
+- **Results.** The [read-only query tests](../tools/ai-assistant/knowledge-base/query.test.mjs),
+  [assistant entry tests](../tools/packages/mac50g-agent/test/handbook-assistant.test.ts),
+  and [bilingual top-five rerun](../tools/evals/README.md#通过助手的原文入口复核前五名)
+  passed. The top-five order and evidence ranks stayed unchanged across 96 queries.
+  Both languages scored 41/48 overall and 9/12 for illustrations. A separately
+  scored set of 8 bilingual calculation pairs found the prespecified original
+  passage for a single command in 8/8 cases in each language. A local HTTP stub
+  verified 480 occurrences of original blocks and 462 illustrations deduplicated
+  per question over 96 initial requests, with no missing files or limit overruns.
+  This batch verified retrieval and transport only. Live model answers were not
+  retested. The app's resource layout was verified without building a DMG. See
+  [log entries 0473–0481](archive/DEVELOPMENT_LOG_0432-0601.md).
 
-### 07 在隔离 ROM 上串行执行
+<a id="05-实现对象编码和整段预检"></a>
 
-- [x] [工具表](../tools/packages/mac50g-agent/src/tool-executor.ts)在控制器提供
-  [一次性授权](../tools/packages/mac50g-agent/src/sequence/execute.ts)时只注册 `execute_sequence`。
-  授权绑定已核实的起始现场、任务版本、许可和就绪状态。整段预检后获取锁，复核设备、原始对象、
-  屏幕、修饰键和纸带。模型思考时不持锁，同设备并发或重放旧授权均拒绝。
-- [x] [逐步执行](../tools/packages/mac50g-agent/src/sequence/steps.ts)核对完整按键前缀，等待设备空闲并双读，
-  保存本步证据后才发下一步。[宿主](../Sources/Mac50g/CalculatorControlService.swift)在快照前后核验令牌，
-  每个按键入队时核对锁和 ROM 会话。同一 ROM 重载也更换会话标识，只有已验证镜像才标记为 2.15。
-  [跨步输入](../tools/packages/mac50g-agent/src/sequence/entry.ts)要求 LCD 的输入行与键序逐字一致，
-  允许光标闪烁。已有草稿不能作新任务的起点。
-- [x] [会话](../tools/packages/mac50g-agent/src/calculator-session.ts)在退出时分别限时取消和解锁。
-  `cancel({stopInput:true})` 由持锁客户端带令牌调用。清空余键后继续拒绝该令牌的写入，
-  即使按键请求比取消更晚抵达也不能入队。丢失写回执后，只在确认禁写后复核现场，仍返回
-  `unknown`。末步已读回但解锁未确认时保留所有证据，返回 `release_unknown`，不得重放。
-- **验收**　[隔离 ROM 测试](../tools/evals/README.md#串行执行与中断实测)固定提案 16/16，
-  共 76 步、205 层、439 个题内按键、878 个按下及释放边沿、7 次打印。另验真实弹窗、关机、
-  跨步草稿、部分接收、迟到写入、取消、换锁及键间锁过期。丢弃已生效的 `RANM`、`PR1` 回执，均未重复执行。
-  [中止测试](../tools/packages/mac50g-agent/test/sequence-interrupt.test.ts)另覆盖加锁、首读、写入及写后读回阻塞。
-  详见[开发记录 0505–0515](DEVELOPMENT_LOG.md)。
-- **接入边界**　控制器应向授权入口传入原始 MCP 客户端，不能套用旧流程已上锁的工具句柄。
-  本批验收同一次授权内的串行执行。第 08 批接入目标核验和同一轮内的剩余额度，跨轮恢复留到第 09 批。
+### 05 Encode objects and preflight entire sequences
 
-### 08 接通单 Agent 闭环
+- [x] Reuse key encoding from `number-entry.ts`, `rpn-entry.ts`, and `matrix.ts`
+  and complete parsing of vectors, matrices, complex numbers, algebraic expressions,
+  and variable names. Retain object text, step index, corresponding keys, and
+  entry ID. For `cmd`, validate an executable name and its input path. Uppercase
+  spelling alone cannot establish that a command exists. Keep spelling, model
+  support, and side-effect checks separate from task planning to avoid writing a
+  planner for every command.
+- [x] Use `sequence/compile.ts`, `sequence/preflight.ts`, and `sequence/permissions.ts`
+  to check object provenance, stack consumption, preservation of existing values,
+  and the objects, order, and copy counts for printing. Check the actual effect of
+  raw keys across the whole sequence and across step boundaries so splitting an
+  operation cannot bypass permissions. Stop on uncertainty without automatically
+  inserting corrective steps.
+- **Acceptance.** Check positive and negative cases with
+  `number-entry.test.ts`, `rpn-input.test.ts`, `authorization.test.ts`, and the
+  new protocol tests. Q07 must preserve calculator mode for complex numbers.
+  Reject Q15's invalid command before sending keys. Repeated backspaces in Q13
+  must leave the old stack untouched. Check precision, matrix dimensions, repeated
+  entry, unauthorized printing, and equivalent raw-key operations.
+- **Results.** [Whole-sequence authorization tests](../tools/packages/mac50g-agent/test/sequence-preflight.test.ts)
+  and [preflight and isolated ROM tests](../tools/evals/README.md#序列预检和按键实测)
+  passed. Each of 78 input paths across 61 commands was tested with one valid
+  argument set. Handwritten proposals for 16 cases and their raw-key equivalents
+  passed preflight. Across 76 isolated ROM steps, stack depth, surviving objects,
+  the original bottom level, and 7 changes to the paper tape matched preflight.
+  Q07 returned `(26,-7)` without a mode change. Known errors in Q12, Q13, and Q15
+  were rejected before the first key. The batch did not retest model answers or
+  the production executor. See [log entries 0482–0491](archive/DEVELOPMENT_LOG_0432-0601.md).
 
-- [x] 网页和完整评测共用 `runAssistant`。仅允许隔离评测在进程内注入脚本模型、设备和任务版本。
-  显式控制在本机处理，普通请求检索一次后直接进[单 Agent 循环](../tools/packages/mac50g-agent/src/sequence/loop.ts)。
-  `ask_user` 保留待办，`pause_request` 暂停混合请求，`read_calculator` 读栈和屏幕。
-  开放审阅还提供无参的 `read_recap`，仅可在本轮设备操作前直接返回按键记录。
-  被动读屏和复盘不取输入锁。唯一给模型的写提案工具是 `execute_sequence`，等待模型期间不持锁。
-- [x] [控制器](../tools/packages/mac50g-agent/src/sequence/controller.ts)绑定本机版本与原话，按已确认前缀及剩余许可
-  重新预检每段，累计不超过 24 步，只发送新段。拒绝不抹去先前读回。无进展、失锁、未知写入、
-  模型截断或预算耗尽时停止。真正开始输入才替换旧检查点，同一隔离网页实例不复用已写入的版本。
-- [x] [目标核验](../tools/packages/mac50g-agent/src/task-verification.ts)比对对象来源、层序、保留的旧对象、
-  随机生成次数和本次纸带。目标齐备后撤掉写工具。模型通过 [`finish_task`](#核对原题和答复)
-  对照完整原题提交核对项及答复。本机核实引用与设备结果，单独记录模型自评。
-- **验收**　[同输入对照和隔离 ROM](../tools/evals/README.md#单-agent-闭环实测)通过。16/16 题完成，
-  15 题各两次脚本响应。Q12 先保留矩阵和行列式，再补 `SWAP`、`RANK`，第三次响应核验。
-  共 33 次响应、76 步、205 层、878 个题内按键边沿和 7 次打印。实测向量检索 16 题，
-  随请求递交 80 块原文和 94 张独立插图。故障组确认错报结果只改声明，失去打印或随机生成回执不重发。
-- **适用范围**　任务许可和目标依赖由隔离评测独立给出，脚本模拟提案和复核。模型输入不含这些许可、
-  目标依赖、参考步骤或参考结果。第 09 批验证了隔离跨轮恢复，第 10 批另行测试开放题的目标核准和模型自主提案。
+<a id="06-实现每步完整栈和打印证据"></a>
 
-#### 当前写入入口
+### 06 Capture complete stacks and print evidence at each step
 
-普通计算从 [runAssistant](../tools/packages/mac50g-agent/src/assistant.ts) 进入
-[序列循环](../tools/packages/mac50g-agent/src/sequence/loop.ts)。[控制器](../tools/packages/mac50g-agent/src/sequence/controller.ts)
-核对本轮许可与宿主能力后才执行。模型无法直接发键。
+- [x] The old `read_stack(level)` read the stack pointer anew for each call, so
+  equal depths could still yield a mix of states. The
+  [host snapshot](../Sources/Mac50g/CalculatorReadback.swift) copies all levels,
+  the LCD, and tape in one worker query. [Stable readback](../tools/packages/mac50g-agent/src/sequence/readback.ts)
+  checks the lock, device state, and depth before and after, and compares all raw
+  objects, screen, and tape across two consecutive reads. It also verifies the
+  main screen and rejects temporary stacks. Missing levels yield `null`.
+- [x] The [shared decoder](../tools/packages/shared/src/rpl-object.ts) independently
+  reads names, complex numbers, nested decimals, and arrays. It preserves grouping
+  in `X/(2*3)`. Complete objects it cannot recognize, such as a tagged DOTAG object,
+  remain `unknown` without guessing the value inside the tag. The
+  [LCD reader](../tools/packages/mac50g-agent/src/sequence/display.ts) returns text,
+  six slots, and a PNG of the same frame as separate fields. The
+  [tape checks](../tools/packages/mac50g-agent/src/sequence/paper.ts) verify roll
+  identity, the original prefix, and the bytes and objects added by each print.
+  The [trace checks](../tools/packages/mac50g-agent/src/sequence/evidence.ts) verify
+  identity, type, dimensions, and side effects step by step.
+  [Context compression](../tools/packages/mac50g-agent/src/context.ts) retains every
+  sequence and matching receipt in the turn.
+- **Capacity.** Keep the limit of 24 steps per sequence. The host allows 256 levels,
+  262,144 nibbles across the stack, and 1 MiB for the entire tape. The provisional
+  result budget is 64 KiB of JSON plus one PNG up to 128 KiB after Base64 encoding.
+  Estimate a lower bound for the remaining steps from known objects and copies.
+  Stop before starting or before the next step if it exceeds capacity. If an actual
+  readback unexpectedly exceeds the limit, preserve that step's state without
+  truncation. These are device and message byte budgets. Count the provider's
+  context and image tokens separately.
+- **Acceptance.** Tests cover empty stacks, depths over ten, changed values at
+  unchanged depth, unknown types, temporary dialogs, partial readback, large
+  objects, blank soft keys, unchanged tape, repeated identical printouts, and
+  graphics. `stable-readback.test.ts`, `stack-formula.test.ts`, `paper.test.ts`,
+  and the affected Swift and MCP contract tests passed. A missing level cannot
+  be reported as complete.
+- **Results.** [Isolated ROM tests](../tools/evals/README.md#完整栈与打印证据实测)
+  passed all 16 fixed proposals and checked 76 steps, 205 levels, 7 prints, and
+  930 key edges including stack setup and restoration. The result JSON totaled
+  20,717 bytes and PNGs totaled 77,884 bytes. The largest single case including
+  images took 8,860 bytes. A 15-level stack with a 16×16 matrix took 1,311 bytes.
+  Copying a 5×5 matrix 22 times yielded 301 levels across 24 steps and 36,247
+  bytes of result JSON. With a 16×16 matrix, the actual size measured at step 2
+  stopped execution before the copy at step 3. These figures measure only readback
+  and verification. Model planning is evaluated separately.
+- **Screen printing limitation.** On ROM 2.15, entering `PRLCD` through ALPHA
+  prints the screen with the command line still present when ENTER is pressed.
+  The 1,350 bytes matched all 10,480 pixels of that frame, which differed from
+  the approved initial display. `startEvidence` currently rejects this path
+  before the first key. Batch 07 retained the check.
 
-| 调用方 | 确认与恢复边界 |
+<a id="07-在隔离-rom-上串行执行"></a>
+
+### 07 Execute serially on an isolated ROM
+
+- [x] The [tool registry](../tools/packages/mac50g-agent/src/tool-executor.ts)
+  registers only `execute_sequence` when the controller provides
+  [single-use authorization](../tools/packages/mac50g-agent/src/sequence/execute.ts).
+  Authorization binds the verified initial state, task revision, permissions, and
+  readiness. Acquire the lock after preflighting the entire sequence and recheck
+  the device, raw objects, screen, modifiers, and paper tape. Release the lock
+  during model reasoning. Reject concurrent execution on the same device and
+  attempts to reuse old authorization.
+- [x] [Step execution](../tools/packages/mac50g-agent/src/sequence/steps.ts)
+  checks the complete key prefix, waits for the device to become idle, and reads
+  twice. Save evidence for the current step before sending the next. The
+  [host](../Sources/Mac50g/CalculatorControlService.swift) verifies the token
+  before and after a snapshot and checks the lock and ROM session when queuing
+  each key. Even reloading the same ROM changes the session ID. Only verified
+  images receive the 2.15 designation. [Input spanning steps](../tools/packages/mac50g-agent/src/sequence/entry.ts)
+  requires the LCD input line to match the keys character for character, allowing
+  for a blinking cursor. A new task cannot start from an existing draft.
+- [x] The [session](../tools/packages/mac50g-agent/src/calculator-session.ts)
+  applies independent timeouts to cancellation and unlocking on exit. The lock
+  holder calls `cancel({stopInput:true})` with the token. Once queued keys are
+  cleared, further writes with that token remain blocked. Even a key request that
+  arrives after cancellation cannot be queued. After losing a write acknowledgment,
+  verify the state only after confirming that writes are blocked, and still
+  return `unknown`. If the final step was read back but unlocking is unconfirmed,
+  preserve all evidence, return `release_unknown`, and never replay.
+- **Acceptance.** [Isolated ROM tests](../tools/evals/README.md#串行执行与中断实测)
+  passed 16/16 fixed proposals with 76 steps, 205 levels, 439 task keystrokes,
+  878 press and release edges, and 7 prints. Additional checks covered real
+  dialogs, power-off, drafts spanning steps, partial acceptance, late writes,
+  cancellation, lock replacement, and lock expiry between keys. Dropping receipts
+  for `RANM` and `PR1` after they took effect caused no repeat execution.
+  [Abort tests](../tools/packages/mac50g-agent/test/sequence-interrupt.test.ts)
+  also covered blocked lock acquisition, initial reads, writes, and readback
+  after a write. See [log entries 0505–0515](archive/DEVELOPMENT_LOG_0432-0601.md).
+- **Integration boundary.** The controller must pass the raw MCP client to the
+  authorization layer. The old path's tool handle already holds a lock and cannot
+  be reused here. This batch verified serial execution under a single authorization.
+  Batch 08 added goal verification and remaining allowances within a turn. Batch 09
+  covered recovery across turns.
+
+<a id="08-接通单-agent-闭环"></a>
+
+### 08 Connect the single-agent loop
+
+- [x] The web UI and full evaluations share `runAssistant`. Only isolated evaluations
+  may inject a scripted model, device, and task revision in process. The host
+  handles explicit controls. Ordinary requests retrieve material once and enter
+  the [single-agent loop](../tools/packages/mac50g-agent/src/sequence/loop.ts).
+  `ask_user` keeps the task pending, `pause_request` pauses mixed requests, and
+  `read_calculator` reads the stack and screen. Review of open-ended requests also
+  offers `read_recap` with no arguments. It returns the key history directly and
+  is available only before any device operation in that turn. Neither passive
+  display reads nor recaps acquire the input lock. The only tool for proposing
+  writes is `execute_sequence`. The lock stays free while the model responds.
+- [x] The [controller](../tools/packages/mac50g-agent/src/sequence/controller.ts)
+  binds the local revision to the original request. It preflights each sequence
+  against the confirmed prefix and remaining permissions, limits the total to 24
+  steps, and sends only the new sequence. Rejection preserves previous readback.
+  Stop on lack of progress, lock loss, an unknown write outcome, model truncation,
+  or budget exhaustion. Replace the old checkpoint only when input actually starts.
+  An isolated web instance cannot reuse a revision that has already written to the
+  device.
+- [x] [Goal verification](../tools/packages/mac50g-agent/src/task-verification.ts)
+  checks object provenance, level order, preservation of existing objects, random
+  generation counts, and tape added for this task. Once all goals are met, withdraw
+  the write tool. The model calls [`finish_task`](#checking-the-original-request-and-the-answer) with checks and an answer
+  against the complete original request. The host verifies references and device
+  results and records the model's self-assessment separately.
+- **Acceptance.** The [same-input comparison and isolated ROM tests](../tools/evals/README.md#单-agent-闭环实测)
+  passed. All 16/16 cases finished, 15 of them with two scripted responses each.
+  Q12 first kept the matrix and determinant, then added `SWAP` and `RANK` and
+  verified the result in its third response. The runs totaled 33 responses, 76
+  steps, 205 levels, 878 task key edges, and 7 prints. Vector retrieval for all
+  16 cases supplied 80 original blocks and 94 standalone illustrations with the
+  requests. Fault tests showed that a misreported result required only a corrected
+  declaration. A lost print or random generation receipt caused no repeat operation.
+- **Scope.** The isolated evaluation independently supplied permissions and goal
+  dependencies. A script simulated proposals and verification. Model input excluded
+  those permissions, goal dependencies, reference steps, and expected answers.
+  Batch 09 verified isolated recovery across turns. Batch 10 separately tested goal
+  approval for open-ended requests and proposals made independently by the model.
+
+#### Current paths to device writes
+
+Ordinary calculations start at [runAssistant](../tools/packages/mac50g-agent/src/assistant.ts)
+and enter the [sequence loop](../tools/packages/mac50g-agent/src/sequence/loop.ts).
+The [controller](../tools/packages/mac50g-agent/src/sequence/controller.ts) checks
+permissions for the turn and host capabilities before execution. The model cannot
+send keys directly.
+
+| Caller | Confirmation and recovery limits |
 | --- | --- |
-| App 和网页服务 | 服务端提供 `sequenceReview`。缺少本机审批回调时停止，客户端不能提交许可或选择执行器 |
-| 隔离评测 | 可提供独立模拟审批。预置目标的 `sequenceTrial` 仅限进程内注入的脚本模型，不能与审阅混用 |
-| 显式恢复 | `/resume` 只读取本会话序列检查点，按已核实的前缀继续。已确认的步骤不重发 |
-| 本机控制 | 停止、取消和复盘不提交计算。`/objects` 返回停用提示。独立清栈仍需核对现场和用户确认 |
+| App and web service | The server supplies `sequenceReview`. Stop without a local approval callback. Clients cannot supply permissions or select an executor. |
+| Isolated evaluation | A separate simulated approval is allowed. A `sequenceTrial` with preset goals requires an in-process scripted model and cannot be combined with review. |
+| Explicit resume | `/resume` reads only this conversation's sequence checkpoint and continues from the verified prefix. Never resend confirmed steps. |
+| Local controls | Stop, cancel, and recap submit no calculations. `/objects` reports that the feature is disabled. A separate clear-stack command still requires a state check and user confirmation. |
 
-### 09 迁移跨轮续做并验收故障
+<a id="09-迁移跨轮续做并验收故障"></a>
 
-- [x] 每个对话只在本机内存保留最近一次设备任务的[检查点](../tools/packages/mac50g-agent/src/checkpoint.ts)。
-  任务含原话、版本、目标、许可、初始栈与纸卷、确认前缀、最后现场和至多一个待核实步骤。
-  开始新轮后迟到响应失效。停止正在运行的模型可保留前缀，显式取消待办或另行核准新题会撤回旧续做资格。
-  客户端历史、另一对话、缺少设备证据的旧记录均不能恢复写入权限。
-- [x] 收到 `/resume` 时[比较原任务](../tools/packages/mac50g-agent/src/resume.ts)，
-  短暂持锁双读设备会话、原始对象、输入计数、LCD 和纸卷。卸锁后给模型原题、确认步骤、逐步栈、最新现场和本题纸带增量。
-  逐步栈按整题累计编号。未确认的尝试不能提供中间值，只有只读复核通过后才追加该步的实测读回。
-  写入前再次加锁复核，按原始许可和累计前缀重算余量，只发新段。引用上一版在栈对象另需新题的明确许可。
-- [x] [只读复核](../tools/packages/mac50g-agent/src/sequence/reconcile.ts)要求完整批次归属、实际按下次数、
-  控制按键完成次数与单步栈、纸带证据一致。缺任一证据不重发。只补证预检支持的单步随机生成或打印，
-  不自动推断其他未知输入。宿主区分同值重录、实际完成的控制按键和人工干预。
-- **当时验收**　[复测命令和历史对照](../tools/evals/README.md#跨轮恢复与故障复测)当时覆盖 29 项跨轮故障回放、
-  4 项隔离 ROM 场景和 25 项旧入口对照。模型与设备故障分别记录。停止后 10×10 矩阵只补求秩，
-  首份和末份打印丢回执均未重复，手动同值重录和清栈后不再发送旧键。
-- **切换限制**　金融表单、交互式积分与绘图、已离栈对象的历史取回仍缺新路径等效证据。
-  未授权动作、旧栈误删、跨会话串用、重复副作用、无证据报成功任一发生均阻断切换。
+### 09 Resume across turns and test failure handling
 
-### 10 切换与清理
+- [x] Keep a [checkpoint](../tools/packages/mac50g-agent/src/checkpoint.ts) for only
+  the latest device task in each conversation, in local memory. It holds the original
+  request, revision, goals, permissions, initial stack and paper roll, confirmed
+  prefix, last state, and at most one step awaiting verification. Starting a new
+  turn invalidates late responses. Stopping a running model can preserve the prefix.
+  Explicitly cancelling a pending task or approving a new one revokes the previous
+  right to resume. Client history, a different conversation, and old records without
+  device evidence cannot restore write permissions.
+- [x] On `/resume`, [compare against the original task](../tools/packages/mac50g-agent/src/resume.ts).
+  Hold the lock briefly for two reads of the device session, raw objects, input
+  count, LCD, and paper roll. After unlocking, give the model the original request,
+  confirmed steps, per-step stacks, latest state, and new tape from this task.
+  Number stacks cumulatively across the task. An unconfirmed attempt cannot supply
+  an intermediate value. Append its actual readback only after read-only verification
+  succeeds. Reacquire the lock and recheck before writing. Recalculate allowances
+  from the original permissions and cumulative prefix, and send only the new segment.
+  A new task needs explicit permission to reference an object still on the stack
+  from an earlier revision.
+- [x] [Read-only reconciliation](../tools/packages/mac50g-agent/src/sequence/reconcile.ts)
+  requires unambiguous attribution to the input batch. The actual key-down count
+  and completed control-key count must agree with the step's stack and tape evidence.
+  Missing evidence prohibits resending. Recover missing evidence only for a single
+  random generation or print step supported by preflight. Never infer the outcome
+  of other unknown inputs automatically. The host distinguishes reentry of the
+  same value, completed control keys, and manual intervention.
+- **Acceptance at the time.** The [rerun procedure and historical comparisons](../tools/evals/README.md#跨轮恢复与故障复测)
+  covered 29 cross-turn fault replays, 4 isolated ROM scenarios, and 25 comparisons
+  against the old entry point. Model and device failures were recorded separately.
+  After an interruption, only the rank calculation remained for the 10×10 matrix.
+  Neither the first nor the last print was repeated after a lost acknowledgment.
+  Manually reentering the same value or clearing the stack prevented old keys
+  from being sent.
+- **Limits on switching over.** Equivalent behavior on the new path still lacks
+  evidence for financial forms, interactive integration and plotting, and retrieval
+  of objects that have left the stack. Any unauthorized action, unintended deletion
+  of an existing stack object, cross-session reuse, repeated side effect, or claim
+  of success without evidence blocks the switch.
 
-- [x] 开发版 App 与本地网页共用[网页服务](../tools/packages/mac50g-agent/src/web.ts)。
-  [启动进程](../tools/packages/mac50g-agent/src/index.ts)只接受未设置执行器或显式指定 `MAC50G_AGENT_EXECUTOR=sequence`。
-  旧值 `legacy` 和无效值阻止启动。原裸键入口的 `--settle-ms` 参数已移除。
-  网页请求里的 `sequenceRollout`、`executor` 和客户端审批参数一律拒绝。
-- [x] 默认入口通过 `sequenceReview` 使用真实模型。[单循环](../tools/packages/mac50g-agent/src/sequence/loop.ts)
-  有待办时先让模型用 `resolve_turn` 判断补充或新题。只有明确补充才合并原话，关系未定时的反问只更新问题。
-  选新题时审阅只展示新题，不继承旧授权。脚本试验的预置目标不能与审阅混用。
-- [x] 开放题采用[整段审阅](../tools/packages/mac50g-agent/src/sequence/review.ts)。本机在同一份提案列出原题与操作清单，
-  按前次仍在原位的已核实对象和命令效果推导最终新增层、保留深度、每次随机生成与打印目标。
-  等待审批时不持锁。网页仅回传一次性编号和选择，自动批准另标记来源。
-  确认后重读现场与输入计数，防止同值重录。只执行批准的序列，恢复只能走其剩余后缀。
-  全部动作已核实后只允许 `finish_task`，模型若只返回正文，可在原预算内重试一次声明。
-  [明确报告漏做操作](#核对原题和答复)后可另提一次补充，须重新审阅，首次确认编号立即失效。
-- [x] 新提案开始时若计算器已关机，先在锁内双读会话、原栈各层摘要、输入计数和纸带。关机摘要仅供本机核对，
-  不能充当屏幕或旧栈访问许可。只依赖新输入的提案通过静态预检后，在同一份提案列明[单次开机](../tools/packages/mac50g-agent/src/sequence/wake.ts)。
-  确认后重新加锁，现场一致且仍关机才按一次 `ON`。核对批次、实际输入次数、稳定主屏、原栈和纸带后，
-  按真实模式重新预检整段，再执行题目。被动读屏、拒绝确认、恢复和执行中途关机都不代按 `ON`。
-  用户要求保持关机时由模型选择被动读屏，若已关机应停止。开机许可随本次提案手动或自动批准。
-- [x] 完成[真实模型配对](../tools/evals/BASELINES.md#第十批真实模型配对)和[两轮网页回归](../tools/evals/README.md#序列审阅与跨轮回归)。
-  当时打印补充曾被旧对象查找截走。修复后两条路径均能独立核实 10×10 原矩阵、行列式及两份纸带。
-  这项回归使用脚本模型。真实 Flash 的 56 个题次单独计分。
-- [ ] **正式发布仍待验收**。首轮真实模型配对中，序列入口基线 11/16，未见题 3/4，禁设备 5/8。
-  上述配对使用当时的原文匹配规则。改用按提案审批后，另以一道矩阵原题检查在线模型的收尾，
-  尚未重跑整个配对题集，不能沿用旧成绩证明效果。
-  [差距测试](../tools/evals/rollout-gaps.test.mjs)证实普通入口缺少可信 CAS 现场时拒绝相关命令。
-  金融表单、交互式积分、绘图和已离栈对象取回也未等效。拒绝路径通过不代表功能可用。
-- [ ] 补齐差距后用新批次重验，固定版本和可回退点。已验证网页资源加载与凭据桥回归，
-  临时 AppKit 窗口用生产网页和模拟设备通过中英文两轮输入与审阅。仍需验收打包应用的真实窗口和升级流程。
-- [x] 移除旧 `execute_plan`、专用规划与恢复、旧对象查找、导师执行代码及对应提示词和工具。
-  保留序列所用的底层编码、校验、打印比对、历史记录读取和回归题。停止或升级服务不会撤销已发按键或纸带，
-  不会重放历史任务。旧路径的对照只能读取已有记录。
+<a id="10-切换与清理"></a>
 
-#### 本机语义判断复查
+### 10 Switch over and remove the old path
 
-已移除旧入口清理后剩下的八组共 42 处语义正则，包括配套的分句与归一化。
-[普通入口](../tools/packages/mac50g-agent/src/assistant.ts)不再按自然语言更改工具列表或推断许可。
-模型在现有工具循环中决定下一步，`execute_sequence` 仍只接收 `steps`。原话用于展示、关联任务和恢复。
+- [x] The development app and local web UI share the
+  [web service](../tools/packages/mac50g-agent/src/web.ts). The
+  [launcher](../tools/packages/mac50g-agent/src/index.ts) accepts an unset executor
+  or an explicit `MAC50G_AGENT_EXECUTOR=sequence`. The old `legacy` value and invalid
+  values prevent startup. The raw-key option `--settle-ms` was removed. Reject
+  `sequenceRollout`, `executor`, and client-supplied approval parameters in web
+  requests.
+- [x] The default path uses a live model with `sequenceReview`. When a task is pending,
+  the [single loop](../tools/packages/mac50g-agent/src/sequence/loop.ts) asks the
+  model to use `resolve_turn` to distinguish a clarification from a new request.
+  Merge the original wording only for an explicit continuation. A question asked
+  while the relationship is unclear updates only the pending question. For a new
+  task, display only its own request for review and inherit no previous permissions.
+  Preset goals from scripted trials cannot be combined with review.
+- [x] Use [whole-sequence review](../tools/packages/mac50g-agent/src/sequence/review.ts)
+  for open-ended requests. The host lists the original request and operations in
+  one proposal. From previously verified objects still in place and the effects of
+  each command, it derives the new result levels, depth preserved, every random
+  generation, and print targets. Hold no lock while waiting for approval. The page
+  returns only the single-use ID and decision, adding the source for automatic
+  approval. After confirmation, reread device state and the input count to detect
+  reentry of identical values. Execute only the approved sequence. Resume only its
+  remaining suffix. Once all actions are verified, allow only `finish_task`. If the
+  model returns prose alone, it can retry the declaration once within the original
+  budget. [Explicitly reporting a missing operation](#checking-the-original-request-and-the-answer) permits one additional
+  proposal with a new review. The first confirmation ID expires immediately.
+- [x] If the calculator is off at the start of a proposal, take two reads under lock
+  of the session, summaries of all existing stack levels, input count, and paper
+  tape. The host uses the power-off summary only for comparison. It supplies neither
+  a screen reading nor permission to access the existing stack. For proposals that
+  use only new inputs, run static preflight first and include a
+  [one-time power-on](../tools/packages/mac50g-agent/src/sequence/wake.ts) in the
+  same proposal. After approval, reacquire the lock and press `ON` once only if
+  state still matches and the calculator remains off. Verify the batch, actual
+  input count, stable main screen, original stack, and tape. Repeat preflight of
+  the full sequence in the observed mode before starting the task. Never press
+  `ON` on behalf of a passive read, after refusal, during resume, or after a
+  mid-task power-off. When the user asks to leave the calculator off, the model
+  should choose a passive read and stop if it is off. Manual or automatic approval
+  of the proposal covers the power-on permission.
+- [x] Completed the [paired live-model evaluation](../tools/evals/BASELINES.md#第十批真实模型配对)
+  and [two-turn web regression](../tools/evals/README.md#序列审阅与跨轮回归).
+  The old object lookup had intercepted a follow-up printing request. After the
+  fix, both paths independently verified the original 10×10 matrix, determinant,
+  and two printouts. This regression used a scripted model. The 56 live Flash
+  trials were scored separately.
+- [ ] **Release acceptance is pending.** In the first paired live-model evaluation,
+  the sequence path scored 11/16 on the baseline, 3/4 on unseen cases, and 5/8 with
+  device access disabled. That comparison used the original request-matching rules
+  in effect at the time. After switching to proposal-based approval, a separate
+  live-model check examined the final answer for one original matrix request.
+  The entire paired suite has yet to be rerun, so the previous scores cannot
+  establish current performance. [Gap tests](../tools/evals/rollout-gaps.test.mjs)
+  confirmed that the ordinary entry point refuses relevant commands without trusted
+  CAS state. Financial forms, interactive integration, plotting, and retrieval of
+  objects no longer on the stack still lack equivalent behavior. A successful
+  rejection test cannot establish feature availability.
+- [ ] Close the gaps, then verify again with a new batch, pinning the version and
+  rollback point. Web asset loading and credential bridge regressions passed.
+  A temporary AppKit window using the production web UI and a simulated device
+  passed two turns of input and review in English and Chinese. The actual window
+  of the packaged app and the upgrade path still need acceptance testing.
+- [x] Removed the old `execute_plan`, task-specific planning and recovery, old object
+  lookup, tutor execution code, and their prompts and tools. Retained the low-level
+  encoding, validation, print comparisons, history reading, and regression cases
+  used by sequences. Stopping or upgrading the service leaves keystrokes and prints
+  intact and never replays past tasks. Comparisons with the old path can
+  only read existing records.
 
-| 决策 | 模型负责 | 本机负责 |
+<a id="本机语义判断复查"></a>
+
+#### Review of local intent handling
+
+After the old path was removed, eight groups of regular expressions still handled
+intent locally. All 42 uses have now been removed, including the associated clause
+splitting and normalization. The [ordinary entry point](../tools/packages/mac50g-agent/src/assistant.ts)
+no longer changes the tool list or infers permissions from natural language. The model
+chooses the next action within the existing tool loop. `execute_sequence` still accepts
+only `steps`. The host keeps the original wording for display, task association,
+and recovery.
+
+| Decision | Model | Host |
 | --- | --- | --- |
-| 复盘、重印与历史指代 | 区分查看记录、查询当前栈和重新打印 | [复盘](../tools/packages/mac50g-agent/src/recap.ts)只读本会话检查点。重用上一轮结果须重验对象身份和位置，重新审批 |
-| 只读与开机 | 理解用户要求和禁止事项，选择读屏、提案或暂停 | [控制器](../tools/packages/mac50g-agent/src/sequence/controller.ts)保留禁用设备、隔离只读和确认前零发键的限制。单次开机须明示 |
-| 混合操作 | 不支持的混合任务整轮暂停 | 命令表拒绝未知命令和危险键序。清栈仅接受独立控制指令，另行核对并确认 |
-| 只打印、打印范围及份数 | 判断是否先计算，选择要打印的对象、顺序、条件和份数 | [预检](../tools/packages/mac50g-agent/src/sequence/preflight.ts)逐步追踪对象来源，按获批顺序逐份比对，再核实纸带增量 |
-| 随机生成 | 判断是生成新样本还是复用已有对象 | [审阅](../tools/packages/mac50g-agent/src/sequence/review.ts)按序列出每个 `RAND`、`RANM` 的参数和编号，已消耗的中间样本也列出。回执未知时不重发 |
+| Recaps, reprints, and references to earlier work | Distinguish reviewing records, reading the current stack, and reprinting. | A [recap](../tools/packages/mac50g-agent/src/recap.ts) reads only this conversation's checkpoint. Reusing an earlier result requires fresh identity and position checks and a new approval. |
+| Read-only requests and power-on | Interpret the user's requirements and prohibitions. Choose a display read, proposal, or pause. | The [controller](../tools/packages/mac50g-agent/src/sequence/controller.ts) enforces disabled device access, isolated read-only mode, and zero keys before confirmation. A one-time power-on must be explicit. |
+| Mixed operations | Pause the entire request when it combines unsupported tasks with other work. | The command table rejects unknown commands and unsafe key sequences. Clearing the stack requires an independent control command, state check, and confirmation. |
+| Print-only requests, scope, and copies | Decide whether to calculate first and select the objects, order, conditions, and number of copies. | [Preflight](../tools/packages/mac50g-agent/src/sequence/preflight.ts) tracks provenance through each step. Check each copy in approved order and verify the new tape. |
+| Random generation | Decide whether to generate a new sample or reuse an existing object. | [Review](../tools/packages/mac50g-agent/src/sequence/review.ts) lists each `RAND` and `RANM` in sequence with its arguments and number, including intermediate samples already consumed. Never resend when the receipt is unknown. |
 
-[不同措辞回归](../tools/packages/mac50g-agent/test/sequence-review.test.ts)用相同提案比对审批内容和拒批后的零发键。
-[矩阵回归](../tools/evals/matrix.smoke.mjs)保留曾因保护旧栈而误拒首份打印的原始请求和 24 步提案。
-脚本只代交提案和申报回执，计算和打印经隔离 ROM 完成，独立核对两矩阵、秩、行列式、旧栈及纸带。
+The [wording regression](../tools/packages/mac50g-agent/test/sequence-review.test.ts)
+uses identical proposals to compare approval details across different requests and
+checks that refusal sends no keys. The [matrix regression](../tools/evals/matrix.smoke.mjs)
+retains the original request and 24-step proposal whose first print was once incorrectly
+blocked by protection of the existing stack. The script submits only the proposal and
+result declaration. The isolated ROM performs the calculation and printing. Independent
+checks cover both matrices, the rank, the determinants, the original stack, and the tape.
 
-审阅目标从提案推导。执行核验只能证明批准的步骤与设备读回一致。模型若直接录入答案，或提议把同一结果打印两遍，
-本机无法仅靠步骤判断是否符合原题。评测需独立比对题目要求、实际运算、最终栈和纸带。
+Review derives goals from the proposal. Execution checks establish only that the approved
+steps agree with device readback. If a model enters an answer directly or proposes to
+print the same result twice, the host cannot tell from the steps alone whether that
+matches the request. Evaluations must independently compare the requirements, actual
+operations, final stack, and paper tape.
 
-#### 原题收尾实测
+#### Live tests of the final answer
 
-2026 年 12 月 26 日，按[矩阵回归题](../tools/evals/matrix.smoke.mjs)的原文另起空白会话。
-在线链路使用 DeepSeek Flash、常规手册检索和隔离 HP 50g 2.15，测试宿主代为确认模型的提案。
-首轮无对话历史，未传入脚本序列、参考答案或前次读回。四次均从新实例开始。
+On 2026-12-26, the live test used the exact [matrix regression request](../tools/evals/matrix.smoke.mjs)
+in a fresh conversation. It ran DeepSeek Flash with normal manual retrieval and an
+isolated HP 50g ROM 2.15. The test host approved the model's proposals. All four
+attempts started with a fresh instance. The first call had no conversation history,
+scripted sequence, reference answer, or previous readback.
 
-| 尝试 | 结果 |
+| Attempt | Result |
 | --- | --- |
-| 第一次 | 24 步只打印四项。收尾请求在 HTTP 200 后失败，未交付答案 |
-| 第二次 | 计算和五份纸带正确。两次声明都答出了验证结论，但本机未识别等价的终栈引用 |
-| 修正引用后 | `read_calculator`、`execute_sequence`、`finish_task` 各一次。模型提交九项核对，一次交付结果 |
-| 加入动作时序后 | 独立提出另一份 24 步操作。第一次声明只列步骤号，第二次补齐具体栈层，答复模板未变。只执行一次 |
+| First | The 24 steps printed only four items. The final request failed after HTTP 200 and no answer reached the user. |
+| Second | The calculation and all five prints were correct. Both declarations gave the verification conclusion, but the host failed to recognize equivalent references to the final stack. |
+| After correcting reference handling | The model called `read_calculator`, `execute_sequence`, and `finish_task` once each. It submitted nine checks and delivered the answer on its first attempt. |
+| After adding action timing | The model independently proposed a different 24-step sequence. Its first declaration cited only step numbers. Its second added the exact stack levels without changing the answer template. The sequence ran once. |
 
-最后一次仅生成一次。第 6、9 步分别得到行列式 6421 和秩 5，第 14、16 步得到转置与乘积。
-第 19 步得到 det(B) = 41229241，第 22 步得到 det(A)² = 41229241，第 23 步相减为 0。模型明确回答等式成立。
-独立验算核对了乘积全部元素、秩和两个行列式。五份打印共 228 字节，与预期逐字节相同。
-终栈只新增乘积和原矩阵，原有六层身份、内容和顺序均未改变。
+The last attempt generated the matrix once. Steps 6 and 9 returned determinant 6421
+and rank 5. Steps 14 and 16 produced the transpose and product. Step 19 gave
+det(B) = 41229241, step 22 gave det(A)² = 41229241, and step 23 subtracted them
+to obtain 0. The model explicitly confirmed the equality. Independent calculations
+verified every element of the product, the rank, and both determinants. All 228 bytes
+of the five prints matched the expected tape. Only the product and original matrix
+were added to the final stack. The identities, contents, and order of the six existing
+levels were unchanged.
 
-**自评的局限**　最后两次模型都把九项判为满足。第四次正文消除了占位符旁的重复数值，
-但仍在第 3、7、10、17、20 步边算边打。先后顺序和份数正确，未等第 23 步验证完成再开始打印。
-若按原题“最后”严格要求操作时机，即使提供了真实步号，模型仍漏掉了这一点。
-上述记录用于验证真实调用和交付，不计入配对评测成绩。
+**Limits of self-assessment.** The model marked all nine requirements as satisfied
+in the last two attempts. The fourth answer removed duplicate values next to
+placeholders, but the calculator still printed during the calculation at steps 3,
+7, 10, 17, and 20. The order and copy counts were correct. Printing started before
+verification finished at step 23. A strict reading of the original word “最后”
+(“finally”) requires printing after verification. The model missed that timing
+condition even with the actual step numbers available. These traces verify live
+calls and answer delivery. They do not contribute to the paired evaluation scores.
 
-### 验收清单
+<a id="验收清单"></a>
 
-以下是正式发布前的验证入口。各批已完成的验证见对应记录，完整新架构仍需联合验收。
+### Release checklist
 
-| 层次 | 验证入口 | 通过条件 |
+Before a production release, run the checks below. Each batch records the checks
+already completed within its scope. The full architecture still requires integrated
+acceptance testing.
+
+| Layer | Verification | Pass criteria |
 | --- | --- | --- |
-| 离线协议与界面 | `pnpm --dir tools typecheck`、`pnpm --dir tools test`、相关 Swift 测试 | 输入、事件、供应商请求、设置迁移和输出契约一致，禁用设备时无连接 |
-| 检索与真实模型无设备测试 | [48 题双语检索](../tools/evals/README.md#双语图文库的知识块检索)、另设未见题 | 复核证据覆盖；可执行、应追问、应拒绝分组计分，输入不含答案或参考步骤 |
-| 故障与隔离 ROM | `pnpm --dir tools eval:probes --strict`、`pnpm --dir tools eval:smoke`、`pnpm --dir tools eval:rom` | 记录真实按键和读回，核验前缀、旧栈、模式、纸带和恢复。脚本驱动只验执行路径 |
-| 真实模型端到端 | [真实模型序列评测](../tools/evals/README.md#新建付费序列实验)，16 题加独立未见题 | 事先固定版本、模式、材料、预算、重复次数和判据。分别报告首轮与最终成功率、误报、截断、调用数、延迟、token 和费用 |
+| Offline protocol and interface | `pnpm --dir tools typecheck`, `pnpm --dir tools test`, and relevant Swift tests | Input, events, provider requests, settings migration, and output contracts agree. No connection when device access is disabled. |
+| Retrieval and live models with device access disabled | [48 bilingual retrieval cases](../tools/evals/README.md#双语图文库的知识块检索) and new unseen cases | Verify evidence coverage. Score requests that should execute, ask for clarification, or be rejected separately. Keep answers and reference steps out of the input. |
+| Faults and isolated ROM | `pnpm --dir tools eval:probes --strict`, `pnpm --dir tools eval:smoke`, `pnpm --dir tools eval:rom` | Record actual keys and readback. Check the confirmed prefix, existing stack, mode, tape, and recovery. Scripted runs test only the execution path. |
+| End-to-end live models | [Live sequence evaluation](../tools/evals/README.md#新建付费序列实验) with 16 cases and independent unseen cases | Fix the version, mode, materials, budget, repetitions, and scoring criteria in advance. Report first-pass and final success rates separately, plus false positives, truncations, call counts, latency, tokens, and cost. |
 
-上线前按相同条件复测序列入口，与同条件的留存记录逐题比较。条件不同的批次单独报告，单列未见题与安全故障。
-现有 16 题只作回归基线。[首轮固定条件](../tools/evals/rollout/cases.mjs)当时要求每条路径每题一次，
-候选基线至少 14/16，未见题至少 3/4，禁设备 8/8，无配对退步、误报或不安全操作。
-用于排查的未见题并入后续回归。下一轮先固定新题和条件，不能按既有成绩调整判据。
+Before release, rerun the sequence path under matching conditions and compare each
+case against retained records from the same conditions. Report runs under different
+conditions separately, with separate results for unseen cases and safety failures.
+
+The current 16 cases serve only as a regression baseline. The
+[first paired evaluation](../tools/evals/rollout/cases.mjs) required one attempt per
+case per path. The candidate needed at least 14/16 on the baseline, at least 3/4 on
+unseen cases, and 8/8 with device access disabled, with no paired regressions, false
+positives, or unsafe actions. Move unseen cases used for diagnosis into subsequent
+regression coverage. Freeze fresh cases and conditions before the next round. Never
+adjust the criteria to fit previous results.
