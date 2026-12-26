@@ -146,3 +146,12 @@ Append corrections with a clear reference to the original claim. See the
 - Ran the Swift generator with the local TeX Live fonts and indicator sources in
   a temporary tree. Its SVG matched the tracked sheet byte for byte. Checked the
   XML structure and whitespace and ran CodeGraph sync.
+
+## 2026-12-26 — 0618 — Use English headings and errors in offline license collection
+
+- Translated the collection notes, headings, package-level notice label and
+  diagnostics. Added an assertion for the generated heading and updated the two
+  negative cases. Original upstream notices and package selection are preserved.
+- Both Python tests passed. Compared fresh output with the previous collector on
+  this workspace. All 58 frontend and 104 backend package entries retained the
+  same license text. Checked whitespace and ran CodeGraph sync.

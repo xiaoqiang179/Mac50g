@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""从已安装的 pnpm 工作区汇总调试包和发布包的离线许可。"""
+"""Collect offline license notices from the installed pnpm workspace for debug and release bundles."""
 
 import json
 import os
@@ -25,12 +25,12 @@ def read_notice(file):
         except UnicodeDecodeError:
             text = data.decode("cp1252")
     if not text.strip() or "\0" in text:
-        raise ValueError(f"许可文件为空或并非文本：{file}")
+        raise ValueError(f"License file is empty or not text: {file}")
     return text
 
 
 def notices(package):
-    # 保留包内嵌第三方源码的独立声明，不跟随 pnpm 链接重复收集其他包。
+    # Keep notices for vendored sources. Following pnpm links here would collect other packages twice.
     result = {}
     for directory, children, files in os.walk(package):
         children[:] = [name for name in children if name != "node_modules"]
@@ -42,7 +42,7 @@ def notices(package):
 
 
 def packages(tools, roots):
-    # pnpm 的本地安装记录可能滞后。沿实际链接逐层取生产依赖，跳过残留包和开发工具。
+    # pnpm metadata can be stale. Follow installed production links to exclude unused packages and development tools.
     pending = [tools / root for root in roots]
     seen = set()
     dependencies = {}
@@ -57,12 +57,12 @@ def packages(tools, roots):
             dependencies[package] = info
         required = set(info.get("dependencies", {}))
         if info["name"] == "@mac50g/web":
-            # Tailwind 作为开发依赖编译，样式会进入前端产物。
+            # Tailwind is a development dependency, but its styles ship in the web bundle.
             required.add("tailwindcss")
         optional = set(info.get("optionalDependencies", {}))
         peers = set(info.get("peerDependencies", {}))
         for name in required | optional | peers:
-            # pnpm 的间接依赖通常链接在真实包目录的上层。查找到工作区根为止。
+            # pnpm often links transitive dependencies above the real package directory. Stop at the workspace root.
             for parent in (package, *package.parents):
                 candidate = parent / "node_modules" / name
                 if (candidate / "package.json").is_file():
@@ -70,10 +70,10 @@ def packages(tools, roots):
                     break
                 if parent == tools:
                     if name in required and name not in optional:
-                        raise ValueError(f"{info['name']} 缺少依赖 {name}")
+                        raise ValueError(f"{info['name']} is missing dependency {name}")
                     break
     if not dependencies:
-        raise ValueError(f"没有找到已安装的生产依赖：{roots}")
+        raise ValueError(f"No installed production dependencies found for {roots}")
     return dependencies
 
 
@@ -85,30 +85,30 @@ def collect(tools, title, *roots):
         files = notices(package)
         if not any("/" not in name and name.lower().startswith(("license", "licence", "copying"))
                    for name in files):
-            # provider-utils 的内嵌 ISC 只适用于转换器。主包按清单附上同仓库 AI SDK 声明。
+            # The embedded ISC license covers only the converter. Use the AI SDK notice for the package after checking its metadata.
             if (info["name"] != "@ai-sdk/provider-utils" or info.get("license") != "Apache-2.0"
                     or info.get("repository", {}).get("url") != "https://github.com/vercel/ai"):
-                raise ValueError(f"{key} 缺少包级 LICENSE 或 COPYING，请核对依赖")
+                raise ValueError(f"{key} is missing a package-level LICENSE or COPYING file. Check the installed dependency.")
             sdk = tools / "packages/mac50g-agent/node_modules/ai"
-            files["AI SDK 项目声明（ai/LICENSE）"] = read_notice(sdk / "LICENSE")
+            files["AI SDK project notice (ai/LICENSE)"] = read_notice(sdk / "LICENSE")
         if info["license"] == "Apache-2.0":
             apache.append(key)
         parts = [f"## {key}  [{info['license']}]"]
         parts.extend(f"— {name} —\n{text}" for name, text in sorted(files.items()))
         entries[key] = "\n\n".join(parts)
-    heading = f"AI 助手{title}依赖许可（{len(entries)} 项）"
-    # 有些 Apache 包只提供简短声明，全文可共用本组其他包随附的副本。
+    heading = f"AI assistant {title} dependency licenses ({len(entries)} packages)"
+    # For abbreviated Apache notices, point to a full copy in the same group.
     if apache:
         full = next((key for key in sorted(apache) if "END OF TERMS AND CONDITIONS" in entries[key]), None)
         if not full:
-            raise ValueError(f"{title}依赖缺少 Apache-2.0 许可全文")
-        heading += f"\nApache-2.0 完整条款见 {full}。"
+            raise ValueError(f"No complete Apache-2.0 license text found in the {title} dependencies")
+        heading += f"\nSee {full} for the full Apache-2.0 terms."
     return "\n\n".join([heading, *(entries[key] for key in sorted(entries))]) + "\n"
 
 
 def install(tools, resources):
-    frontend = collect(tools, "前端", "ai-assistant/web")
-    backend = collect(tools, "后端", "packages/mac50g-agent", "packages/mac50g-mcp")
+    frontend = collect(tools, "frontend", "ai-assistant/web")
+    backend = collect(tools, "backend", "packages/mac50g-agent", "packages/mac50g-mcp")
     directory = resources / "Licenses"
     directory.mkdir(parents=True, exist_ok=True)
     for name in ("COPYING", "NOTICE.md"):
@@ -120,8 +120,8 @@ def install(tools, resources):
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:
-        sys.exit("用法：install_licenses.py <tools 路径> <应用 Contents/Resources 路径>")
+        sys.exit("Usage: install_licenses.py <tools-path> <app-contents-resources-path>")
     try:
         install(Path(sys.argv[1]).resolve(strict=True), Path(sys.argv[2]))
     except (OSError, ValueError, KeyError) as error:
-        sys.exit(f"安装许可失败：{error}")
+        sys.exit(f"Failed to install license notices: {error}")

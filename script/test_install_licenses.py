@@ -1,4 +1,4 @@
-"""在独立目录验证 pnpm 依赖的许可收集。"""
+"""Test pnpm license collection in an isolated directory."""
 
 import json
 import tempfile
@@ -30,20 +30,21 @@ class LicenseTests(unittest.TestCase):
         self.package("web/node_modules/tool", "tool")
         self.package("web/node_modules/tailwindcss", "tailwindcss")
         (web / "node_modules/a").symlink_to(a)
-        text = collect(self.tools, "前端", "web")
+        text = collect(self.tools, "frontend", "web")
+        self.assertEqual(text.splitlines()[0], "AI assistant frontend dependency licenses (3 packages)")
         for name in ("a", "b", "tailwindcss"):
             self.assertEqual(text.count(f"## {name}@1 "), 1)
         self.assertNotIn("tool notice", text)
 
     def test_missing_dependency_or_package_license_fails(self):
         self.package("agent", "agent", dependencies={"lib": "1"})
-        with self.assertRaisesRegex(ValueError, "缺少依赖 lib"):
-            collect(self.tools, "后端", "agent")
+        with self.assertRaisesRegex(ValueError, "is missing dependency lib"):
+            collect(self.tools, "backend", "agent")
         lib = self.package("agent/node_modules/lib", "lib")
         (lib / "nested").mkdir()
         (lib / "LICENSE").rename(lib / "nested/LICENSE")
-        with self.assertRaisesRegex(ValueError, "缺少包级"):
-            collect(self.tools, "后端", "agent")
+        with self.assertRaisesRegex(ValueError, "is missing a package-level"):
+            collect(self.tools, "backend", "agent")
 
 
 if __name__ == "__main__":
