@@ -21,16 +21,21 @@ struct SandboxRoute: Codable, Equatable, Sendable {
     let role: String
     let launch: SandboxLaunch
     let sessionID: UUID
+    var stateRevision: UInt64 = 0
 }
 
 struct SandboxBoot: Codable, Sendable {
     let launch: SandboxLaunch
     let rom: Data
+    var machine: Data?
 }
 
 enum SandboxAction: Codable, Sendable {
     case observe
     case tap(HP50gKey)
+    case saveCheckpoint
+    case restore(SandboxCheckpoint)
+    case continueTask(SandboxOwner, SandboxAccess, requiring: SandboxCheckpoint?)
 }
 
 struct SandboxRequest: Codable, Sendable {
@@ -40,7 +45,45 @@ struct SandboxRequest: Codable, Sendable {
     func validate(for expected: SandboxRoute) throws {
         guard route == expected, route.role == "sandbox" else { throw SandboxError.wrongSession }
         guard route.launch.access != .disabled else { throw SandboxError.accessDenied }
-        if case .tap = action, route.launch.access != .readWrite { throw SandboxError.accessDenied }
+        switch action {
+        case .observe: break
+        case .tap, .saveCheckpoint, .restore:
+            guard route.launch.access == .readWrite else { throw SandboxError.accessDenied }
+            if case let .restore(handle) = action { try handle.validate(for: route.launch) }
+        case let .continueTask(owner, access, checkpoint):
+            guard owner.conversationID == route.launch.owner.conversationID,
+                  owner.taskRevision > route.launch.owner.taskRevision else { throw SandboxError.wrongSession }
+            guard access == .readOnly || access == route.launch.access else { throw SandboxError.accessDenied }
+            try checkpoint?.validate(for: route.launch)
+        }
+    }
+
+    // A successful restore is the only operation that changes the machine identity in a live process.
+    func expectedRoute(for reply: SandboxObservation) throws -> SandboxRoute {
+        if let failure = reply.failure {
+            switch (action, failure) {
+            case (.saveCheckpoint, .busy), (.restore, .staleCheckpoint), (.continueTask, .staleCheckpoint):
+                return route
+            default: throw SandboxError.invalidFrame
+            }
+        }
+        switch action {
+        case .saveCheckpoint:
+            guard let checkpoint = reply.checkpoint else { throw SandboxError.invalidSnapshot }
+            try checkpoint.validate(for: route.launch)
+            return route
+        case .restore:
+            guard reply.paused, reply.cpuIdle, !reply.keyboardPending, reply.route.sessionID != route.sessionID else {
+                throw SandboxError.invalidSnapshot
+            }
+            return SandboxRoute(role: route.role, launch: route.launch, sessionID: reply.route.sessionID,
+                                stateRevision: route.stateRevision + 1)
+        case let .continueTask(owner, access, _):
+            let launch = SandboxLaunch(owner: owner, access: access, instanceID: route.launch.instanceID)
+            return SandboxRoute(role: route.role, launch: launch, sessionID: route.sessionID,
+                                stateRevision: route.stateRevision)
+        default: return route
+        }
     }
 }
 
@@ -62,6 +105,8 @@ struct SandboxObservation: Codable, Sendable {
     let readback: CalculatorReadback
     let paused: Bool
     let edges: [SandboxMatrixEdge]
+    var checkpoint: SandboxCheckpoint?
+    var failure: SandboxError?
 
     var cpuIdle: Bool { readback.status?.cpuIdle == true }
     var keyboardPending: Bool { readback.status?.keyboardPending != false }
@@ -75,8 +120,9 @@ struct SandboxObservation: Codable, Sendable {
     }
 }
 
-enum SandboxError: LocalizedError {
+enum SandboxError: String, Codable, LocalizedError {
     case accessDenied, unsupportedROM, wrongSession, invalidFrame, disconnected, inputFailed, busy
+    case externalCard, invalidSnapshot, staleCheckpoint
 
     var errorDescription: String? {
         switch self {
@@ -86,7 +132,10 @@ enum SandboxError: LocalizedError {
         case .invalidFrame: "Invalid sandbox message length."
         case .disconnected: "The sandbox connection is unavailable."
         case .inputFailed: "The sandbox could not confirm key release."
-        case .busy: "Wait for the previous sandbox operation to finish."
+        case .busy: "Wait for the calculator and its input queue to become idle."
+        case .externalCard: "A mounted storage card cannot be copied to a private calculator."
+        case .invalidSnapshot: "The calculator snapshot failed validation."
+        case .staleCheckpoint: "The checkpoint does not belong to the active sandbox history."
         }
     }
 }
@@ -98,34 +147,67 @@ final class CalculatorSandbox {
     private var child: Child?
     private var route: SandboxRoute?
     private var inFlight: Child?
+    private var lastSequence: UInt64 = 0
+    private weak var pendingCopy: SandboxCopyApproval?
+    private(set) var restorations: [SandboxRestoration] = []
     var processIdentifier: Int32? { child?.process.processIdentifier }
 
     init(executableURL: URL? = Bundle.main.executableURL) {
         self.executableURL = executableURL
     }
 
-    func start(for owner: SandboxOwner, from foreground: EmulatorSession, access: SandboxAccess) async throws -> SandboxRoute {
+    /// Call only for an explicit local copy request. An earlier approval cannot follow a change of owner.
+    func approveCopy(
+        for owner: SandboxOwner, sessionID: UUID, through control: CalculatorControlHandler
+    ) -> SandboxCopyApproval {
+        let approval = SandboxCopyApproval(owner: owner, sessionID: sessionID, through: control)
+        pendingCopy = approval
+        return approval
+    }
+
+    func start(
+        for owner: SandboxOwner, from foreground: EmulatorSession, access: SandboxAccess,
+        copy: SandboxCopyApproval? = nil
+    ) async throws -> SandboxRoute {
+        try Task.checkCancellation()
+        if let copy, copy !== pendingCopy || copy.owner != owner { throw SandboxError.accessDenied }
+        let previous = route?.launch ?? child?.launch
+        if let previous, previous.owner.conversationID == owner.conversationID,
+           previous.owner.taskRevision > owner.taskRevision { throw SandboxError.wrongSession }
         guard access != .disabled else {
             stop()
             throw SandboxError.accessDenied
         }
-        try Task.checkCancellation()
+        // Revoke the previous owner's endpoint even if its boot or last response is still pending.
+        if let previous, previous.owner != owner || previous.access != access { stop() }
         guard inFlight == nil else { throw SandboxError.busy }
-        if let route, route.launch.owner == owner, route.launch.access == access {
+        if copy == nil, child?.copied == false, let route {
             _ = try await perform(.observe, on: route)
             return route
         }
-        stop()
         guard let rom = foreground.sandboxROM else { throw SandboxError.unsupportedROM }
         guard let executableURL else { throw SandboxError.disconnected }
+        pendingCopy = nil
+        let image = try copy.map { try $0.control.captureForSandbox(foreground, sessionID: $0.sessionID) }
+        try Task.checkCancellation()
+        stop()
         let launch = SandboxLaunch(owner: owner, access: access, instanceID: UUID())
-        let next = try Child(executableURL: executableURL) { [weak self] process in
+        let next = try Child(executableURL: executableURL, launch: launch, copied: image != nil) { [weak self] process in
             // A late exit notification must not invalidate the next owner.
             if self?.child?.process === process { self?.stop() }
         }
         child = next
-        let ready = try await exchange(SandboxBoot(launch: launch, rom: rom), with: next, launch: launch)
-        route = ready.route
+        let boot = SandboxBoot(launch: launch, rom: rom, machine: image?.envelope)
+        let ready = try await exchange(boot, with: next) { ready in
+            guard ready.route.stateRevision == 0, ready.failure == nil else { throw SandboxError.wrongSession }
+            try ready.validate(for: launch)
+            if let image {
+                guard ready.paused, image.matches(ready.readback),
+                      case let .captured(_, bytes) = ready.readback.paper, bytes.isEmpty else {
+                    throw SandboxError.invalidSnapshot
+                }
+            }
+        }
         return ready.route
     }
 
@@ -133,11 +215,53 @@ final class CalculatorSandbox {
         guard let route, let child else { throw SandboxError.disconnected }
         let request = SandboxRequest(route: requested, action: action)
         try request.validate(for: route)
-        return try await exchange(request, with: child, launch: route.launch)
+        let reply = try await exchange(request, with: child) { reply in
+            let expected = try request.expectedRoute(for: reply)
+            guard expected == reply.route else { throw SandboxError.wrongSession }
+            try reply.validate(for: expected.launch)
+            if reply.failure == nil, case let .restore(checkpoint) = action {
+                restorations.append(.init(previous: requested, checkpoint: checkpoint, current: reply.route))
+            }
+            if reply.route != requested { pendingCopy = nil }
+        }
+        if let failure = reply.failure { throw failure }
+        return reply
+    }
+
+    func saveCheckpoint(on route: SandboxRoute) async throws -> SandboxCheckpoint {
+        let reply = try await perform(.saveCheckpoint, on: route)
+        guard let checkpoint = reply.checkpoint else { throw SandboxError.invalidSnapshot }
+        return checkpoint
+    }
+
+    func restore(_ checkpoint: SandboxCheckpoint, on route: SandboxRoute) async throws -> SandboxObservation {
+        try await perform(.restore(checkpoint), on: route)
+    }
+
+    func continueSession(
+        on route: SandboxRoute, for owner: SandboxOwner, access: SandboxAccess,
+        requiring checkpoint: SandboxCheckpoint? = nil
+    ) async throws -> SandboxObservation {
+        guard route == self.route, owner.conversationID == route.launch.owner.conversationID,
+              owner.taskRevision > route.launch.owner.taskRevision else { throw SandboxError.wrongSession }
+        guard access != .disabled else {
+            stop()
+            throw SandboxError.accessDenied
+        }
+        return try await perform(.continueTask(owner, access, requiring: checkpoint), on: route)
+    }
+
+    func restart(on current: SandboxRoute, from foreground: EmulatorSession) async throws -> SandboxRoute {
+        guard current == route else { throw SandboxError.wrongSession }
+        guard current.launch.access == .readWrite else { throw SandboxError.accessDenied }
+        try Task.checkCancellation()
+        guard inFlight == nil else { throw SandboxError.busy }
+        stop()
+        return try await start(for: current.launch.owner, from: foreground, access: current.launch.access)
     }
 
     private func exchange<T: Encodable & Sendable>(
-        _ message: T, with current: Child, launch: SandboxLaunch
+        _ message: T, with current: Child, validate: (SandboxObservation) throws -> Void
     ) async throws -> SandboxObservation {
         // Serial socket I/O alone would allow another write before this reply's identity has been checked.
         guard inFlight == nil else { throw SandboxError.busy }
@@ -152,17 +276,23 @@ final class CalculatorSandbox {
             }
             try Task.checkCancellation()
             // A stop, replacement or conversation switch can happen while the socket is blocked.
-            guard child === current, route == nil || route == reply.route else { throw SandboxError.wrongSession }
-            try reply.validate(for: launch)
+            guard child === current, reply.sequence == lastSequence + 1 else { throw SandboxError.wrongSession }
+            try validate(reply)
+            route = reply.route
+            lastSequence = reply.sequence
             return reply
         } catch {
             if child === current { stop() }
+            try Task.checkCancellation()
             throw error
         }
     }
 
     func stop() {
+        pendingCopy = nil
+        restorations.removeAll()
         inFlight = nil
+        lastSequence = 0
         route = nil
         let previous = child
         child = nil
@@ -172,9 +302,14 @@ final class CalculatorSandbox {
     private final class Child: Sendable {
         let process = Process()
         let channel: SandboxChannel
+        let launch: SandboxLaunch
+        let copied: Bool
         private let exited = DispatchSemaphore(value: 0)
 
-        init(executableURL: URL, onExit: @escaping @MainActor @Sendable (Process) -> Void) throws {
+        init(executableURL: URL, launch: SandboxLaunch, copied: Bool,
+             onExit: @escaping @MainActor @Sendable (Process) -> Void) throws {
+            self.launch = launch
+            self.copied = copied
             let pair = try SandboxChannel.pair()
             defer { try? pair.child.close() }
             channel = pair.parent

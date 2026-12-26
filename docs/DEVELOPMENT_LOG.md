@@ -930,3 +930,35 @@ Append corrections with a clear reference to the original claim. See the
   restores, equal-length rolls with different bytes, cross-instance restore,
   power and decoder state, transport errors and counters after a machine reset.
   The sandbox still needs to capture the printer and machine together.
+
+## 2026-12-26 — 0695 — Copy the foreground and restore private sandbox checkpoints
+
+- Implement the native state operations in [sandbox S2](AI_AGENT_ARCHITECTURE.md#sandbox-implementation-plan).
+  Emu48+ saves the chipset and internal ports together. Use Mac50g's v3
+  machine snapshot and ROM-bound envelope. Hold the main actor and existing
+  control gate for one worker query. Reject busy, locked, held-key and mounted
+  card states without cancelling user input. Consume a local, single-use
+  approval for the foreground session and task before launching a paused copy.
+- Extend `CalculatorSandbox`, `SandboxChannel` and `SandboxHelper`. Bound the
+  boot frame at 8 MiB for the Base64 ROM and snapshot. Verify the re-exported
+  machine byte for byte and compare the source LCD, stack, modifiers and status.
+  Start with blank private paper. Keep up to eight machine and printer
+  checkpoints in the helper. Restore to a new ROM session, revision and paper
+  ID. Check the printer bytes directly. Retire later checkpoints, keep rollback
+  metadata and reject obsolete routes. Continuation requires the same owner
+  conversation and a newer task revision with no increase in access.
+- In [two real ROMs](../Tests/Mac50gAppTests/SandboxConcurrencyTests.swift),
+  copy RAD, stack `73` and HOME variable `A = 19`. Print `73` privately, save,
+  store `42`, switch to DEG, recall and print. Restore RAD, the original stack
+  and exactly `73\r\n` in place of `73\r\n42\r\n`. Recall `19` again.
+  Verify the original foreground session, matrix events, LCD, raw objects
+  and paper. Add on the foreground to get `92`. A second restore leaves
+  that result intact. Neither a clean boot and tap nor a read-only copy
+  wakes the powered-off foreground. Manual ON recovers `92`.
+- Pass both dual-ROM cases and all 13 [lifecycle tests](../Tests/Mac50gAppTests/SandboxLifecycleTests.swift)
+  in an isolated Debug build of the staged package. Pass the lifecycle tests
+  in Release. Reject wrong-ROM, damaged and truncated snapshots, interrupted
+  copies, stale checkpoints and replies across conversations. Restore twice
+  in a Release helper and match the two AppKit dumps around F6 on all 10,480
+  pixels with no dependency on Debug matrix tracing. The AppKit copy command
+  and stage acceptance record follow separately. No agent tool changed.

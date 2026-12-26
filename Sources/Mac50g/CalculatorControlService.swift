@@ -586,6 +586,16 @@ final class CalculatorControlHandler: @unchecked Sendable {
         return try body()
     }
 
+    /// Block native dispatch and control writes only for one worker query. lock_input would cancel a user's held key.
+    @MainActor
+    func captureForSandbox(_ foreground: EmulatorSession, sessionID: UUID) throws -> SandboxMachineImage {
+        try withGate {
+            guard host === foreground, !retired else { throw SandboxError.wrongSession }
+            guard !userInputLocked, !pressActive, heldKeys.isEmpty else { throw SandboxError.busy }
+            return try foreground.captureSandboxMachine(sessionID: sessionID)
+        }
+    }
+
     /// Inject a tap and synchronously publish press and release feedback so it highlights like a mouse click.
     private func enqueueVisualKeyTap(
         _ key: HP50gKey, holdMilliseconds: UInt64, sessionID: UUID?

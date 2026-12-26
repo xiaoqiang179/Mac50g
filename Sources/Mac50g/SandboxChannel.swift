@@ -5,7 +5,8 @@ import Foundation
 final class SandboxChannel: Sendable {
     private let file: FileHandle
     private let queue = DispatchQueue(label: "Mac50g.SandboxChannel")
-    private static let maximumFrame = 4 << 20
+    // The boot frame can carry a 2 MiB ROM and a 2.51 MiB v3 snapshot, both encoded as Base64.
+    private static let maximumFrame = 8 << 20
 
     static func pair() throws -> (parent: SandboxChannel, child: FileHandle) {
         var pair = [Int32](repeating: -1, count: 2)
@@ -57,7 +58,9 @@ final class SandboxChannel: Sendable {
     }
 
     func send<T: Encodable>(_ message: T) throws {
-        let data = try JSONEncoder().encode(message)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        let data = try encoder.encode(message)
         guard data.count <= Self.maximumFrame else { throw SandboxError.invalidFrame }
         var length = UInt32(data.count).bigEndian
         try file.write(contentsOf: withUnsafeBytes(of: &length) { Data($0) })

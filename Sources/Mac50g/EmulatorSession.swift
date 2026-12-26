@@ -135,6 +135,7 @@ final class EmulatorSession {
     let documentMode: Bool
     private let persistenceEnabled: Bool
     private let audioEnabled: Bool
+    private let headless: Bool
     private let applicationSupport: URL?
     private let worker: Emu48Worker
     private let stateStore: MachineStateStore?
@@ -158,10 +159,38 @@ final class EmulatorSession {
         return data
     }
 
-    static func headless(rom: Data) throws -> EmulatorSession {
+    static func headless(rom: Data, snapshot: Data? = nil) throws -> EmulatorSession {
         let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false,
-                                      applicationSupport: nil, observeHostWake: false)
-        return try session.replacingDocument(rom, model: HPEmu48LegacyModel50g, snapshot: nil).session
+                                      applicationSupport: nil, headless: true)
+        return try session.replacingDocument(rom, model: HPEmu48LegacyModel50g, snapshot: snapshot).session
+    }
+
+    func captureSandboxMachine(sessionID: UUID) throws -> SandboxMachineImage {
+        guard let rom = loadedROMData else { throw SandboxError.wrongSession }
+        return try worker.captureSandboxMachine(sessionID: sessionID, rom: rom).get().image
+    }
+
+    func saveSandboxState(sessionID: UUID) throws -> SandboxSavedState {
+        guard headless, let rom = loadedROMData else { throw SandboxError.wrongSession }
+        return try worker.saveSandboxState(sessionID: sessionID, rom: rom).get()
+    }
+
+    func restoringSandboxState(_ state: SandboxSavedState) throws -> EmulatorSession {
+        guard headless, let rom = loadedROMData else { throw SandboxError.wrongSession }
+        let bytes = try MachineStateStore.decodeEnvelope(state.machine.envelope, expectedROM: rom)
+        // Replacement retires the old input queue and creates a fresh ROM session. Restore printer transport last.
+        let restored = try replacingDocument(rom, model: model, snapshot: bytes).session
+        guard try restored.captureDocumentSnapshot() == bytes,
+              case let .captured(oldRoll, expected) = state.readback.paper,
+              restored.worker.restoreSandboxPrinter(state.printer, expected: expected) else {
+            throw SandboxError.invalidSnapshot
+        }
+        let sample = restored.copyCalculatorReadback()
+        guard state.machine.matches(sample), case let .captured(roll, data) = sample.paper,
+              oldRoll != roll, data == expected else {
+            throw SandboxError.invalidSnapshot
+        }
+        return restored
     }
 
     /// Earlier versions emulated only the 50g, so a legacy save identifies the original configuration for a shared image.
@@ -261,14 +290,15 @@ final class EmulatorSession {
             for: .applicationSupportDirectory, in: .userDomainMask
         ).first,
         documentMode: Bool = false,
-        observeHostWake: Bool = true
+        headless: Bool = false
     ) {
         self.model = model
         self.documentMode = documentMode
         self.persistenceEnabled = persistenceEnabled
         self.audioEnabled = audioEnabled
+        self.headless = headless
         self.applicationSupport = applicationSupport
-        worker = Emu48Worker(model: model, audioEnabled: audioEnabled)
+        worker = Emu48Worker(model: model, audioEnabled: audioEnabled, logPrinterPayloads: !headless)
         var configuredStateStore: MachineStateStore?
         var configuredPrinterStateStore: PrinterStateStore?
         if persistenceEnabled {
@@ -307,7 +337,7 @@ final class EmulatorSession {
             }
         }
 
-        guard observeHostWake else { return }
+        guard !headless else { return }
         let wakeWorker = worker
         _ = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification,
@@ -457,7 +487,7 @@ final class EmulatorSession {
         if !reuseSession { worker.setRetired(true) }
         let target = reuseSession ? self : EmulatorSession(
             persistenceEnabled: persistenceEnabled, audioEnabled: audioEnabled,
-            model: model, applicationSupport: applicationSupport, documentMode: documentMode
+            model: model, applicationSupport: applicationSupport, documentMode: documentMode, headless: headless
         )
         do {
             let result = try target.activateROM(data, snapshot: targetSnapshot)
@@ -800,12 +830,12 @@ private final class Emu48Worker: @unchecked Sendable {
         (@Sendable (HP82240PrinterSnapshot) -> Void)?
     private var lastPrinterPublicationKey: PrinterPublicationKey?
 
-    init(model: HPEmu48LegacyModel, audioEnabled: Bool) {
+    init(model: HPEmu48LegacyModel, audioEnabled: Bool, logPrinterPayloads: Bool) {
         modelInfo = hpemu48_legacy_model_info(model)?.pointee
         cyclesPerSecond = Double(modelInfo?.cyclesPerSample ?? 0) * 16_384
         beeperAudio = audioEnabled && cyclesPerSecond > 0
             ? BeeperAudioOutput(cyclesPerSecond: cyclesPerSecond) : nil
-        printerPipeline = HP82240PrinterPipeline()
+        printerPipeline = HP82240PrinterPipeline(logPayloads: logPrinterPayloads)
         if printerPipeline == nil {
             emulatorLogger.error("HP82240 printer core allocation failed")
         }
@@ -874,6 +904,54 @@ private final class Emu48Worker: @unchecked Sendable {
                 return nil
             }
             return snapshot
+        }
+    }
+
+    func captureSandboxMachine(
+        sessionID: UUID, rom: Data
+    ) -> Result<(image: SandboxMachineImage, sample: CalculatorReadback), SandboxError> {
+        performControlQuery(or: .failure(.wrongSession)) {
+            guard let identity = self.stateLock.withLock({ self.controlIdentity }),
+                  identity.id == sessionID, identity.rom == "2.15" else { return .failure(.wrongSession) }
+            // The snapshot contains internal ports only. A live card cannot follow a private copy.
+            guard hpemu48_legacy_sd_is_mounted() == 0 else { return .failure(.externalCard) }
+            var peripheral = HPEmu48LegacyPeripheralState()
+            hpemu48_legacy_copy_peripheral_state(&peripheral)
+            guard self.copyProbeState().state.shutdown != 0, !self.keyboardInput.hasActiveInput,
+                  !self.inputMailbox.hasPendingEvents, peripheral.onKeyMask == 0,
+                  withUnsafeBytes(of: peripheral.keyboardRows, { $0.allSatisfy { $0 == 0 } }) else {
+                return .failure(.busy)
+            }
+            // Export settles the timer phase. Sample again in the same mailbox turn before another instruction.
+            guard let bytes = self.copyMachineSnapshot() else { return .failure(.invalidSnapshot) }
+            let readback = self.copyCalculatorReadback()
+            guard readback.identity?.id == sessionID else { return .failure(.wrongSession) }
+            guard let image = SandboxMachineImage(bytes, rom: rom, readback: readback) else { return .failure(.busy) }
+            return .success((image, readback))
+        }
+    }
+
+    func saveSandboxState(sessionID: UUID, rom: Data) -> Result<SandboxSavedState, SandboxError> {
+        performControlQuery(or: .failure(.wrongSession)) {
+            // Both snapshots belong to this instruction boundary, including bytes the ROM just emitted.
+            self.processPrinterPipeline()
+            let machine = self.captureSandboxMachine(sessionID: sessionID, rom: rom)
+            return machine.flatMap { image, sample in
+                guard case .captured = sample.paper, let printer = self.printerPipeline?.makeCheckpoint() else {
+                    return .failure(.busy)
+                }
+                return .success(SandboxSavedState(machine: image, printer: printer, readback: sample))
+            }
+        }
+    }
+
+    func restoreSandboxPrinter(_ checkpoint: HP82240PrinterPipeline.Checkpoint, expected: Data) -> Bool {
+        performSynchronously {
+            // Read the restored C++ printer directly. The published Swift cache also belongs to the checkpoint.
+            guard let printerPipeline, printerPipeline.restoreCheckpoint(checkpoint),
+                  printerPipeline.copyRawData() == expected else { return false }
+            processPrinterPipeline(forcePublication: true)
+            return true
         }
     }
 

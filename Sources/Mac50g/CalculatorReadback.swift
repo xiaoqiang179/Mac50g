@@ -69,7 +69,7 @@ struct CalculatorReadback: Codable, Sendable {
     var status: Status?
 
     /// Keep the frame and its timing and display metadata at the same worker boundary.
-    struct Status: Codable, Sendable {
+    struct Status: Codable, Equatable, Sendable {
         let cpuIdle: Bool
         let keyboardPending: Bool
         let cycles: UInt64
