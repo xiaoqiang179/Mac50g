@@ -8,7 +8,7 @@ const id = 'a83a18f8-f2f2-4d1a-8e6d-444da5df9b36'
 const question: ChatMessage = { id: 'q', role: 'user', text: ' 2+2 ', activity: [] }
 const answer: ChatMessage = { id: 'a', role: 'assistant', text: '4', activity: [], runId: id }
 
-test('诊断记录与消息筛选一致，不补发被排除的正文、错误详情和调用编号', () => {
+test('match diagnostics to message filtering without resending excluded text, error details or call IDs', () => {
   const messages: ChatMessage[] = [
     question, answer, { ...answer, text: '   ' },
     { ...answer, text: '未发出', error: { message: '详细错误' } },
@@ -29,7 +29,7 @@ test('诊断记录与消息筛选一致，不补发被排除的正文、错误�
   })
 })
 
-test('只限制诊断条目数量，保留原索引并且不裁剪正常历史', () => {
+test('limit diagnostic entries while preserving their indices and the full chat history', () => {
   const messages = Array.from({ length: 100 }, () => question)
   const result = requestHistory(messages, true)
   assert.equal(result.history?.length, 100)
@@ -38,7 +38,7 @@ test('只限制诊断条目数量，保留原索引并且不裁剪正常历史',
   assert.equal(result.historySelection?.at(-1)?.index, 99)
 })
 
-test('仅原生流接收首个有效编号，异常编号和重复关联不阻断后续审批与失败反馈', async context => {
+test('bind only the first valid native ID and keep approval and failure feedback working after bad or duplicate IDs', async context => {
   const payload: RunPayload = { language: 'zh-Hans', intent: question.text, provider: 'deepseek', apiKey: 'test' }
   const link = { type: 'run_started', runId: id }
   const confirm = { type: 'confirmation', id: 'confirm', preview: ['3'], depth: 1, expiresAt: Date.now() + 10000 }

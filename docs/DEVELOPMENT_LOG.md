@@ -180,3 +180,9 @@ Append corrections with a clear reference to the original claim. See the
   all 59 changed source lines are comments. No translation values changed.
 - Ran the web type check, all 58 web tests and the production Vite build.
   All passed. Ran CodeGraph sync and whitespace checks.
+
+## 2026-12-26 — 0622 — Make web test names readable in English
+
+- Updated 56 test names, two test comments and one failure message. Kept
+  localization expectations, user inputs, rendered content and mock events intact.
+- All 58 web tests passed after the changes. Checked whitespace and ran CodeGraph sync.

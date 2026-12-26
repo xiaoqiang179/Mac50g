@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 
 import { renderMarkdown } from '../src/markdown.js'
 
-test('Markdown 渲染标题、强调、列表、代码与表格', () => {
+test('render Markdown headings, emphasis, lists, code and tables', () => {
   const html = renderMarkdown([
     '## 结果',
     '',
@@ -29,19 +29,19 @@ test('Markdown 渲染标题、强调、列表、代码与表格', () => {
   assert.match(html, /<th>项<\/th>/)
 })
 
-test('Markdown 渲染不执行原始 HTML', () => {
+test('prevent raw HTML execution in Markdown', () => {
   const html = renderMarkdown('<script>alert(1)</script>\n\n**安全**')
   assert.ok(!html.includes('<script>'))
   assert.match(html, /&lt;script&gt;/)
   assert.match(html, /<strong>安全<\/strong>/)
 })
 
-test('Markdown 渲染支持单换行与流式未闭合代码块', () => {
+test('preserve single line breaks and stream incomplete fenced code blocks', () => {
   assert.match(renderMarkdown('第一行\n第二行'), /第一行<br>\s*第二行/)
   assert.match(renderMarkdown('```js\nconst a = 1'), /<pre><code class="language-js">const a = 1/)
 })
 
-test('Markdown 渲染拦截 javascript 链接', () => {
+test('block javascript links in Markdown', () => {
   const html = renderMarkdown('[点我](javascript:alert(1))')
   assert.ok(!html.includes('href="javascript:'))
 })

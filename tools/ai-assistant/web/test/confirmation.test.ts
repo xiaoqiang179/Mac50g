@@ -28,7 +28,7 @@ const additional = {
 } satisfies Confirmation
 const payload: RunPayload = { language: 'zh-Hans', intent: review.intent, provider: 'deepseek', apiKey: 'test' }
 
-test('只显示完整的清栈或序列确认，未知字段、混合类型和过长提案不产生可操作按钮', () => {
+test('show controls only for complete clear or sequence proposals and reject unknown fields, mixed types and oversized plans', () => {
   for (const event of [clear, review, { ...review, prints: [] }, { ...review, goals: [] }]) {
     assert.ok(validConfirmation(event))
   }
@@ -45,7 +45,7 @@ function sse(...events: unknown[]) {
   return new Response(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join(''))
 }
 
-test('自动执行只答复本轮的序列和补充，清栈与下一次默认请求仍需人工确认', async context => {
+test('auto-approve only this turn’s sequences and follow-ups and require manual approval for clearing and the next default request', async context => {
   const received: StreamEvent[] = []
   const sent: unknown[] = []
   const approval = { mode: 'automatic' as const, signal: new AbortController().signal }
@@ -70,7 +70,7 @@ test('自动执行只答复本轮的序列和补充，清栈与下一次默认�
   assert.deepEqual(sent, [randomReview, additional].map(({ id }) => ({ id, approved: true, source: 'automatic' })))
 })
 
-test('自动执行遇到非法提案、重复编号、停止或确认失败就断开，不重试或回退手动批准', async context => {
+test('stop automatic approval on invalid proposals, duplicate IDs, cancellation or confirmation failure without retry or manual fallback', async context => {
   let events: unknown[]
   let failure = false
   const ids: string[] = []
@@ -80,7 +80,7 @@ test('自动执行遇到非法提案、重复编号、停止或确认失败就�
     ids.push(JSON.parse(String(init.body)).id)
     return new Response(null, { status: failure ? 409 : 200 })
   })
-  const run = (signal?: AbortSignal) => streamRun(payload, () => assert.fail('不应显示确认卡'), signal,
+  const run = (signal?: AbortSignal) => streamRun(payload, () => assert.fail('Unexpected confirmation card'), signal,
     { mode: 'automatic', signal: new AbortController().signal })
   events = [{ ...randomReview, preservedDepth: -1 }]
   await assert.rejects(run(), { code: 'invalidConfirmation' })
@@ -96,7 +96,7 @@ test('自动执行遇到非法提案、重复编号、停止或确认失败就�
   assert.deepEqual(ids, [randomReview.id, additional.id])
 })
 
-test('停止时立即撤销自动批准，忽略迟到的提案并保留宿主取消回执', async context => {
+test('revoke automatic approval on stop, ignore late proposals and retain the host cancellation receipt', async context => {
   const stopped = { type: 'cancelled', code: 'cancelled', message: '已停止' }
   const received: StreamEvent[] = []
   const approvals = new AbortController()
@@ -104,7 +104,7 @@ test('停止时立即撤销自动批准，忽略迟到的提案并保留宿主�
   context.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     if (url === '/api/run') return sse(randomReview, additional, clear, stopped)
     sent.push(JSON.parse(String(init.body)).id)
-    // 首份确认在途时按下停止，即使收到补充提案也不能继续同意。
+    // Stop during the first confirmation. A follow-up must not receive approval.
     approvals.abort()
     init.signal?.throwIfAborted()
     return new Response(null, { status: 200 })
@@ -114,7 +114,7 @@ test('停止时立即撤销自动批准，忽略迟到的提案并保留宿主�
   assert.deepEqual(received, [stopped])
 })
 
-test('生成清单和原栈深度必须一起送审，缺字段、超限、内部凭据均不可进入确认框', async context => {
+test('require both the output list and original stack depth and reject partial, oversized or private confirmation payloads', async context => {
   assert.ok(validConfirmation({ ...review, generations: [], preservedDepth: 0 }))
   assert.ok(validConfirmation({ ...review, generations: [], preservedDepth: 255 }))
   for (const event of [
@@ -132,7 +132,7 @@ test('生成清单和原栈深度必须一起送审，缺字段、超限、内�
   assert.deepEqual(received, [review, randomReview])
 })
 
-test('补充操作按整题限制 24 步，拒绝混入开机、旧提案或无效的已完成步数', async context => {
+test('enforce the 24-step task limit for follow-ups and reject power-on, legacy proposals and invalid completed counts', async context => {
   assert.ok(validConfirmation({ ...additional, completedSteps: 1 }))
   assert.ok(validConfirmation({ ...additional, completedSteps: 22 }))
   assert.ok(validConfirmation({ ...additional, completedSteps: 23, operations: ['PR1'], generations: [] }))
@@ -147,7 +147,7 @@ test('补充操作按整题限制 24 步，拒绝混入开机、旧提案或无�
   assert.deepEqual(received, [review, additional])
 })
 
-test('开机提示仅接受序列提案的 wake=true，保留全部 24 步，异常事件中止审批', async context => {
+test('accept wake=true only for sequences, preserve all 24 steps and abort approval on malformed events', async context => {
   assert.equal(validConfirmation({ ...clear, wake: true }), false)
   for (const wake of [false, null, undefined, 1, 'true']) assert.equal(validConfirmation({ ...review, wake }), false)
   const full = { ...wakeReview, operations: Array(24).fill('DUP') }
@@ -157,7 +157,7 @@ test('开机提示仅接受序列提案的 wake=true，保留全部 24 步，异
   assert.deepEqual(received, [full])
 })
 
-test('确认事件与执行参数分离，同一轮拒绝重放确认，失效编号不重试', async context => {
+test('separate confirmation from execution parameters, reject duplicate requests and never retry expired IDs', async context => {
   const sent: unknown[] = []
   const received: StreamEvent[] = []
   context.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
@@ -177,8 +177,8 @@ test('确认事件与执行参数分离，同一轮拒绝重放确认，失效�
     { id: review.id, approved: true }])
 })
 
-test('确认组件按序展示全部操作、层序和每份打印，原文只按文本展示，保留清栈按钮', async () => {
-  // 通过真实 Vue 模板检查展示和转义，测试不启动 HTTP 服务，也不连接计算器。
+test('render operations, stack levels and print copies in order, escape the request and keep the clear-stack control', async () => {
+  // Render the Vue template to check layout and escaping without starting HTTP or connecting to a calculator.
   const server = await createServer({
     root: fileURLToPath(new URL('../../../', import.meta.url)), configFile: false, plugins: [vue()],
     server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true },

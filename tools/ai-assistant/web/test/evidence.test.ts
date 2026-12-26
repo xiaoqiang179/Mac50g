@@ -17,7 +17,7 @@ const assessed = {
   ],
 } satisfies Evidence
 
-test('流式证据和最终结果保留同一份模型判断，不覆盖设备核验，也不将检查明细带入下一轮', () => {
+test('keep the model verdict consistent from stream to result without replacing device verification or carrying checks into the next turn', () => {
   const message: ChatMessage = { id: 'm', role: 'assistant', text: '', activity: [] }
   const event: StreamEvent = { type: 'evidence', ...assessed }
   const result = { ...assessed, answer: '已计算，尚未打印。', keys: ['SQ'], toolCallCount: 1 }
@@ -32,7 +32,7 @@ test('流式证据和最终结果保留同一份模型判断，不覆盖设备�
   assert.equal(evidenceLabel({ ...assessed, completion: 'complete', status: 'partial' }), 'partial')
 })
 
-test('未知判断、缺失结论和非公开字段不进入模型核对明细', () => {
+test('exclude unknown verdicts, missing conclusions and private fields from the model assessment', () => {
   assert.equal(projectEvidence({ ...device, checks: assessed.checks }).checks, undefined)
   assert.equal(projectEvidence({ ...assessed, completion: 'verified' } as unknown as Evidence).completion, undefined)
   const malformed = { ...assessed, checks: [
@@ -42,7 +42,7 @@ test('未知判断、缺失结论和非公开字段不进入模型核对明细',
   assert.deepEqual(projectEvidence(malformed).checks, [assessed.checks[0]])
 })
 
-test('模型核对与设备结果分开展示，逐项判断按原顺序转义，兼容缺字段的旧记录', async () => {
+test('separate model and device results, escape checks in order and tolerate missing legacy fields', async () => {
   const server = await createServer({
     root: fileURLToPath(new URL('../../../', import.meta.url)), configFile: false, plugins: [vue()],
     server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true },

@@ -7,7 +7,7 @@ import { language } from '../src/i18n.js'
 
 beforeEach(() => { language.value = 'zh-Hans' })
 
-test('思考、工具、正文按到达顺序保留，迟到结果只更新原工具', () => {
+test('keep reasoning, tools and answers in arrival order and attach late results to the original tool', () => {
   const entries: ActivityEntry[] = []
   applyActivityEvent(entries, { type: 'reasoning_delta', text: '第一' })
   applyActivityEvent(entries, { type: 'reasoning_delta', text: '轮' })
@@ -24,7 +24,7 @@ test('思考、工具、正文按到达顺序保留，迟到结果只更新原�
   assert.equal(entries[1]?.type === 'tool' && entries[1].tool.status, 'error')
 })
 
-test('模型轮次与结束封存思考，空增量不生成条目', () => {
+test('close reasoning on a new model turn or at stream end and ignore empty deltas', () => {
   const entries: ActivityEntry[] = []
   applyActivityEvent(entries, { type: 'reasoning_delta', text: '' })
   assert.equal(entries.length, 0)
@@ -36,13 +36,13 @@ test('模型轮次与结束封存思考，空增量不生成条目', () => {
   assert.ok(entries.every(e => e.type === 'reasoning' && !e.streaming))
 })
 
-test('未识别的工具只显示工具名，不直接展开原始回执', () => {
+test('show only the name of an unknown tool and hide its raw result', () => {
   assert.equal(toolTitle('future_tool'), 'future_tool')
   assert.equal(toolDetail('future_tool', { private: 'private-value' }), '')
   assert.equal(toolDetail('future_tool', 'private-value'), '')
 })
 
-test('跨轮历史只提交可见正文，思考、截断和取消的答复不写入历史', () => {
+test('carry visible answers into history without reasoning, truncated replies or cancelled replies', () => {
   const answer = {
     id: 'test', role: 'assistant' as const, text: '42',
     activity: [{ id: '1', type: 'reasoning' as const, text: '上一轮', streaming: false }],

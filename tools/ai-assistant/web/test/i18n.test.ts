@@ -7,7 +7,7 @@ import { fetchModels, streamRun } from '../src/stream.js'
 import { toolTitle } from '../src/tool-summary.js'
 import type { ActivityEntry, StreamEvent } from '../src/types.js'
 
-test('优先使用宿主语言，独立浏览器按语言偏好选择，无匹配回退英语', () => {
+test('prefer the host language, follow browser preferences in standalone mode and fall back to English', () => {
   assert.equal(resolveLanguage('en', ['zh-CN']), 'en')
   assert.equal(resolveLanguage('zh-Hans', ['en']), 'zh-Hans')
   assert.equal(resolveLanguage(undefined, ['fr', 'zh-SG', 'en']), 'zh-Hans')
@@ -16,7 +16,7 @@ test('优先使用宿主语言，独立浏览器按语言偏好选择，无匹�
   assert.equal(resolveLanguage(undefined, ['de']), 'en')
 })
 
-test('词条双语齐全，参数编号一致，插入的文字保持原样', () => {
+test('provide both languages with matching numbered placeholders and preserve inserted text', () => {
   for (const [key, [en, zh]] of Object.entries(translations)) {
     assert.ok(en.trim() && zh.trim(), key)
     assert.deepEqual(en.match(/\{\d+\}/g)?.sort(), zh.match(/\{\d+\}/g)?.sort(), key)
@@ -25,7 +25,7 @@ test('词条双语齐全，参数编号一致，插入的文字保持原样', ()
   assert.equal(t('display', 'X: {1} $&'), 'Display: X: {1} $&')
 })
 
-test('中英文执行模式均说明本对话的自动执行范围和清栈确认', () => {
+test('explain conversation-scoped automatic execution and clear-stack confirmation in both languages', () => {
   const modes = computed(() => [t('approvalManual'), t('approvalAutomatic')])
   language.value = 'zh-Hans'
   assert.deepEqual(modes.value, ['逐次确认', '自动执行'])
@@ -35,7 +35,7 @@ test('中英文执行模式均说明本对话的自动执行范围和清栈确�
   assert.match(t('automaticScope'), /only to this chat.*turning on the calculator.*printing.*Clearing the stack still requires confirmation/)
 })
 
-test('思考过程可展开，模型准入和截断错误可随语言切换', () => {
+test('expand reasoning and update model admission and truncation errors on a language change', () => {
   assert.equal('toggleReasoning' in translations, false)
   const failures = ['unsupported_reasoning_model', 'unsupported_vision_model', 'model_truncated', 'model_request_failed']
     .map(code => requestFailure(Object.assign(new Error('provider detail'), { code }), 'runFailed'))
@@ -57,7 +57,7 @@ test('思考过程可展开，模型准入和截断错误可随语言切换', ()
   ])
 })
 
-test('中英文首页只推荐计算任务，保留计算过程中的手册检索展示', () => {
+test('suggest calculations in both languages and keep manual searches visible during execution', () => {
   const suggestions = computed(calculationSuggestions)
   language.value = 'zh-Hans'
   assert.equal(t('prompt'), '输入计算任务，例如 12 × 34')
@@ -69,7 +69,7 @@ test('中英文首页只推荐计算任务，保留计算过程中的手册检�
   assert.equal(toolTitle('search_hp50g_manual'), 'Search the HP 50g manual')
 })
 
-test('切换已打开页面的标题、状态和工具卡，继续接收同一条执行记录', () => {
+test('update the open page title, status and tool cards without interrupting the current activity stream', () => {
   const host = Object.assign(new EventTarget(), {
     document: { title: '', documentElement: { lang: '' } },
     mac50gLanguage: 'zh-Hans',
@@ -110,7 +110,7 @@ test('切换已打开页面的标题、状态和工具卡，继续接收同一�
   assert.equal(history[0].type === 'answer' && history[0].text, '原有回答')
 })
 
-test('模型和运行请求均携带语言，超时、取消、错误可按新语言显示', async (context) => {
+test('include the language in model and run requests and relocalize timeouts, cancellations and errors', async (context) => {
   const seen: unknown[] = []
   context.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body))

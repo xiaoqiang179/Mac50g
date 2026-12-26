@@ -37,7 +37,7 @@ function record(result: unknown, error?: string) {
   return entry.tool
 }
 
-test('步骤与逐层读回、六个软键和当前纸带独立展示，工具完成不能冒充任务核验', () => {
+test('show steps separately from stack levels, six soft keys and paper without equating tool completion with task verification', () => {
   const card = reactive(record(completed))
   const summary = computed(() => [card.title, toolStatusLabel(card.status), card.detail].join('\n'))
   assert.match(summary.value, /计算器操作序列\n序列已执行\n.*原题完成情况见最终答复/)
@@ -54,7 +54,7 @@ test('步骤与逐层读回、六个软键和当前纸带独立展示，工具�
   assert.match(summary.value, /New printer output · 5 bytes\n289$/)
 })
 
-test('只读工具逐层列出现场和完整六槽，切换语言后仍不显示原始数据或声明执行成功', () => {
+test('list read-only levels and all six slots without exposing raw data or claiming execution after a language change', () => {
   const entries: ActivityEntry[] = []
   const read = { name: 'read_calculator', id: 'read', args: {} }
   applyActivityEvent(entries, { type: 'tool_start', ...read })
@@ -74,7 +74,7 @@ test('只读工具逐层列出现场和完整六槽，切换语言后仍不显�
   assert.match(toolDetail(read.name, { display, stack: { depth: 0, levels: [] } }), /^Empty stack/)
 })
 
-test('关机的只读回执不冒充空栈，也不误报工具异常', () => {
+test('keep power-off distinct from an empty stack or a read-only tool failure', () => {
   const entries: ActivityEntry[] = []
   const read = { name: 'read_calculator', id: 'read', args: {} }
   applyActivityEvent(entries, { type: 'tool_start', ...read })
@@ -87,7 +87,7 @@ test('关机的只读回执不冒充空栈，也不误报工具异常', () => {
   assert.match(entry.tool.detail, /calculator is off/)
 })
 
-test('开机后停止要区分 ON 回执和题目按键', () => {
+test('distinguish the ON receipt from task keys when stopped after wake', () => {
   for (const wake of ['sent', 'unknown']) {
     const card = record({ status: 'rejected', executed: 0, total: 3, steps: [], error: { wake, inputSent: false, step: null } })
     assert.equal(card.status, wake === 'sent' ? 'interrupted' : 'unknown')
@@ -96,7 +96,7 @@ test('开机后停止要区分 ON 回执和题目按键', () => {
   }
 })
 
-test('缺层和缺软键不能冒充完整读回，流结束但缺回执时只读工具标为失败', () => {
+test('flag incomplete levels or soft keys and fail a read-only call that ends without a receipt', () => {
   const incomplete = { stack: { depth: 1, levels: [completed.stack.levels[1]] },
     display: { ...display, softkeys: display.softkeys.slice(1) } }
   const read = { name: 'read_calculator', id: 'read', args: {} }
@@ -117,7 +117,7 @@ test('缺层和缺软键不能冒充完整读回，流结束但缺回执时只�
   ]) assert.equal(sequenceStatus(result), 'unknown')
 })
 
-test('中断时只列实际尝试的步骤，错误文字不能遮住按键状态和栈证据', () => {
+test('show only attempted steps after interruption and retain key state and stack evidence alongside errors', () => {
   const card = record(partial, partial.error.message)
   assert.equal(card.status, 'partial')
   assert.match(card.detail, /仅执行了部分操作\n已确认 2\/3 步\n停止在第 3 步 · 未发键\n授权失效/)
@@ -131,7 +131,7 @@ test('中断时只列实际尝试的步骤，错误文字不能遮住按键状�
   assert.doesNotMatch(stopped.detail, /空栈|289|PR1|73/)
 })
 
-test('未知打印即使有纸带与完整读回也不可标记完成，预检拒绝不显示提案输入', () => {
+test('leave uncertain prints unresolved despite paper and readback and hide proposed input after preflight rejection', () => {
   const card = record(unknown, unknown.error.message)
   assert.equal(card.status, 'unknown')
   assert.match(card.detail, /结果未知，请勿重复执行。/)
@@ -144,7 +144,7 @@ test('未知打印即使有纸带与完整读回也不可标记完成，预检�
   assert.doesNotMatch(declined.detail, /17|289|PR1|纸带/)
 })
 
-test('展示只取约定字段，零深、未知层、未取到层各自分开', () => {
+test('display public fields only and distinguish zero depth, unknown levels and unread levels', () => {
   const detail = toolDetail(name, {
     ...completed, raw: 'secret', lcd: { data: 'secret' }, printer: { ...printer, rawBase64: 'secret' },
     steps: [
@@ -162,7 +162,7 @@ test('展示只取约定字段，零深、未知层、未取到层各自分开',
   assert.equal(sequenceStatus(completed, '无效'), 'unknown')
 })
 
-test('同编号的两轮调用分别保留，忽略重放和名称错配；流中断的工具不得永久执行中', () => {
+test('preserve reused call IDs across turns, ignore mismatched or replayed results and close interrupted calls', () => {
   const entries: ActivityEntry[] = []
   const start = { type: 'tool_start' as const, ...call }
   applyActivityEvent(entries, start)
@@ -177,7 +177,7 @@ test('同编号的两轮调用分别保留，忽略重放和名称错配；流�
   assert.ok(entries[1].type === 'tool' && entries[1].tool.detail.includes('请勿重复执行'))
 })
 
-test('任务核验显示状态独立于单次序列，旧版布尔值不能覆盖部分完成、拒绝或等待确认', () => {
+test('separate task verification from sequence status and preserve partial, rejected or pending states despite legacy flags', () => {
   for (const [status, expected] of [
     ['partial', '仅执行了部分操作'], ['unknown', '结果未知，请勿重复执行。'], ['awaiting_confirmation', '等待确认'],
     ['rejected', '请求被拒绝'], ['pending', '等待设备稳定'], ['failed', '执行失败或被拒绝'],
@@ -189,7 +189,7 @@ test('任务核验显示状态独立于单次序列，旧版布尔值不能覆�
   assert.equal(evidenceLabel({ status: 'verified', verified: false }), 'unavailable')
 })
 
-test('网页 SSE 收到执行结果后仍能显示任务等待确认，用户答复不把序列结果改成成功', async context => {
+test('keep pending approval visible after an SSE execution result and avoid reporting success on a user reply alone', async context => {
   const events: StreamEvent[] = [
     { ...call, type: 'tool_start' }, { ...call, type: 'tool_result', result: completed },
     { type: 'evidence', status: 'awaiting_confirmation', verified: false },
@@ -214,7 +214,7 @@ const localAnswer = { answer: '请确认打印对象和输出方式。', keys: [
 
 const recap = { id: 'history', name: 'read_recap', args: {} }
 
-test('复盘工具只展示是否有记录，终局保留答复且不误报设备读回失败', () => {
+test('show recap availability only, keep the final answer and avoid a false readback error', () => {
   for (const [available, toolCallCount] of [[true, 1], [false, 1], [true, 2]] as const) {
     language.value = 'zh-Hans'
     const msg: ChatMessage = { id: 'a', role: 'assistant', text: '', activity: [] }
@@ -239,7 +239,7 @@ test('复盘工具只展示是否有记录，终局保留答复且不误报设�
   }
 })
 
-test('复盘回执异常时不显示原始错误，其他设备调用和失败状态仍保留', () => {
+test('hide raw recap errors while preserving other device calls and failures', () => {
   const entries: ActivityEntry[] = []
   for (const result of [{ available: 'yes' }, { available: true }, undefined]) {
     applyActivityEvent(entries, { ...recap, type: 'tool_start' })
@@ -263,7 +263,7 @@ test('复盘回执异常时不显示原始错误，其他设备调用和失败�
   assert.equal(evidenceLabel(msg.evidence!), 'unavailable')
 })
 
-test('只查手册后追问，保留原题和问句供下一轮补充，无状态答复不生成读回失败卡', async context => {
+test('retain the original request and clarification after a manual search without inventing a failed readback', async context => {
   const original = '生成一个随机 10*10矩阵并计算器行列式，然后打印出来'
   const reply = '打印原矩阵，结果到打印机'
   const lookup = { id: 'manual', name: 'search_hp50g_manual', args: { query: original } }
@@ -291,7 +291,7 @@ test('只查手册后追问，保留原题和问句供下一轮补充，无状�
   ] })
 })
 
-test('零按键时保留明确状态和既有证据，设备调用缺读回仍展示真实失败', () => {
+test('preserve explicit states and evidence with no key presses and report absent device readback', () => {
   type Result = Extract<StreamEvent, { type: 'done' }>['result']
   const cases: [Partial<Result>, string, string][] = [
     [{ status: 'awaiting_confirmation' }, '等待确认', 'Waiting for confirmation'],

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createCredentialStore, useProviderCredential, type NativeCredentialBridge } from '../src/credential-store.js'
 
-test('打开助手和切换供应商不访问钥匙串，首次使用才读取，读取不触发写回', async () => {
+test('defer Keychain reads until first use and avoid writes when opening the assistant, changing providers or reading a key', async () => {
   const calls: string[] = []
   const session = useProviderCredential({
     native: true,
@@ -28,7 +28,7 @@ test('打开助手和切换供应商不访问钥匙串，首次使用才读取�
   assert.deepEqual(calls, ['openai', 'claude=manual', 'claude='])
 })
 
-test('取消钥匙串授权后可以重试，切换供应商后丢弃迟到的读取结果', async () => {
+test('retry after cancelled Keychain access and discard stale reads after a provider change', async () => {
   let calls = 0
   const session = useProviderCredential({
     native: true,
@@ -53,7 +53,7 @@ test('取消钥匙串授权后可以重试，切换供应商后丢弃迟到的�
   assert.equal(session.apiKey.value, undefined)
 })
 
-test('浏览器保留旧配置迁移，按供应商恢复已有密钥', async () => {
+test('migrate legacy browser settings and restore saved keys by provider', async () => {
   const session = useProviderCredential({
     native: false,
     async read(provider) { return provider === 'deepseek' ? 'stored' : '' },

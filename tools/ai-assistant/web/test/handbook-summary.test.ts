@@ -10,7 +10,7 @@ const event = { name, id: 'original-handbook', args: { query: 'RANM' } }
 const format = 'original-v1'
 beforeEach(() => { language.value = 'zh-Hans' })
 
-test('原文工具卡按实际纳入的块和插图计数，切换语言后重新生成摘要', () => {
+test('count only included excerpts and images and refresh the summary after a language change', () => {
   const entries: ActivityEntry[] = []
   applyActivityEvent(entries, { type: 'tool_start', ...event })
   const [entry] = entries
@@ -38,7 +38,7 @@ test('原文工具卡按实际纳入的块和插图计数，切换语言后重�
   assert.doesNotMatch(entry.tool.detail, /private|hidden|sensitive|local\.pdf|A041/)
 })
 
-test('关键词回退、预算和未取用的原因单独显示，未知错误不暴露本地路径', () => {
+test('distinguish keyword fallback, budgets and omission reasons and hide local paths in unknown errors', () => {
   const card = buildToolRecord(event.id, name, 'done', {
     format, mode: 'text', issues: ['vector_unavailable', 'image_budget', 'image_invalid', 'no_hits', '/tmp/source'],
   })
@@ -59,7 +59,7 @@ test('关键词回退、预算和未取用的原因单独显示，未知错误�
   assert.doesNotMatch(card.detail, /diagnostic/)
 })
 
-test('旧手册检索卡片仍按原来的格式显示出处和内容', () => {
+test('preserve citation and content formatting for legacy manual results', () => {
   const results = [{ source: 'User Guide', page: 3, text: 'Key reference' }]
   assert.equal(toolDetail(name, { mode: 'keyword', results }), 'User Guide PDF 第 3 页\nKey reference')
   assert.equal(toolDetail(name, { results: [] }), '未找到手册片段')

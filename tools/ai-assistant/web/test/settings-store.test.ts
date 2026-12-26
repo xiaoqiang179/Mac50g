@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { restoreSettings } from '../src/settings-store.js'
 import { useProviderCredential } from '../src/credential-store.js'
 
-test('恢复旧设置时保留原模型、地址和截图偏好，不写回旧开关或密钥', async () => {
+test('preserve the model, URL and screenshot preference when migrating without restoring obsolete flags or keys', async () => {
   const expected = { provider: 'openai' as const, model: 'saved-model', baseURL: 'https://example.invalid', vision: true }
   for (const legacy of [{}, { thinking: false }, { thinking: true }]) {
     const saved = { ...expected, ...legacy, apiKey: 'browser-key' }
@@ -19,7 +19,7 @@ test('恢复旧设置时保留原模型、地址和截图偏好，不写回旧�
   }
 })
 
-test('缺项使用服务端默认模型，截图偏好不受旧开关影响', () => {
+test('fall back to the server model for missing settings and ignore legacy flags for screenshots', () => {
   assert.deepEqual(restoreSettings(null), { provider: 'deepseek', model: '', baseURL: '', vision: false })
   const saved = { provider: 'claude' as const, thinking: true, vision: false }
   assert.deepEqual(restoreSettings(saved), { provider: 'claude', model: '', baseURL: '', vision: false })
