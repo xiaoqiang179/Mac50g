@@ -920,7 +920,7 @@ private final class Emu48Worker: @unchecked Sendable {
     }
 
     func installSandboxBudget(_ initial: SandboxBudget) {
-        // The helper installs this only on a newly created, stopped worker.
+        // The helper stops the worker before installing limits at boot, restore or a task boundary.
         performSynchronously {
             budget = initial
             printerPipeline?.remainingInputBytes = initial.paperRemaining

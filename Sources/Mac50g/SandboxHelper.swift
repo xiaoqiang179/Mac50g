@@ -146,6 +146,16 @@ final class SandboxHelper {
             if let checkpoint, !checkpoints.contains(where: { $0.handle == checkpoint }) {
                 return try rejection(.staleCheckpoint)
             }
+            // Only a validated higher task revision can renew the budget. Drain the old worker first
+            // so a running program cannot consume the next task's allowance or resume without recovery.
+            idle?.cancel()
+            if !paused {
+                session.stop()
+                paused = true
+            }
+            guard session.sandboxKeyboardReleased else { throw SandboxError.inputFailed }
+            interrupted = try stopped() || session.copyControlState().state.shutdown == 0
+            try session.installSandboxBudget(SandboxBudget(limits: limits, usage: .init()))
             let launch = SandboxLaunch(owner: owner, access: access, instanceID: route.launch.instanceID)
             route = SandboxRoute(role: route.role, launch: launch, sessionID: route.sessionID,
                                  stateRevision: route.stateRevision)

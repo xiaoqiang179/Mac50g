@@ -1264,3 +1264,9 @@ Append corrections with a clear reference to the original claim. See the
 - Added a read-only AppKit sandbox tab. Follow the latest recorded LCD or select a past event. Show physical keys, confirmed matrix transitions, focus, six soft keys, stack, virtual tape, UserRPL source, manual references and budgets. Keep historical attempts visible after restore and count foreground input separately.
 - Mark abandoned attempts, failed actions and missing readback. Preserve pinned child selections during localization. Export only closed event categories for sandbox steps, excluding private content and identities.
 - Ran 42 debugger and four localization cases, including replay with a synthetic trace in an isolated directory. Repeated the normal suite with the opt-in recording case skipped. No device access is required for the preview. Real ROM and provider trace replay follows integration.
+
+## 2026-12-27 — 0715 — Renew emulator limits only at a validated task boundary
+
+- A continuing sandbox could inherit an exhausted budget and reject every subsequent request. Stop the old worker, check key release and renew limits only after the host advances the task revision and verifies any required checkpoint. An interrupted, exhausted or still-running machine stays blocked until explicit recovery.
+- Same-task starts, restores and clean restarts retain their accumulated usage. A failed task transition preserves the previous budget.
+- Ran the adapter, lifecycle and budget suites on the isolated HP 50g ROM. All 20 tests passed. Reran both affected cases after adding cancellation coverage. The exhaustion fixture starts with 1,024 charged key contacts and confirms zero new matrix edges until recovery.

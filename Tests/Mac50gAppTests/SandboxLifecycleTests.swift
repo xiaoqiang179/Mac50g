@@ -402,6 +402,64 @@ extension SandboxLifecycleTests {
         XCTAssertEqual(foreground.copyCalculatorReadback().status, before.status)
     }
 
+    func testNewTaskRenewsExhaustedBudgetButStillRequiresRecovery() async throws {
+        let foreground = try await idleForeground()
+        defer { foreground.stop() }
+        let rom = try XCTUnwrap(foreground.sandboxROM)
+        let image = MachineStateStore.encodeEnvelope(rom: rom, payload: try foreground.captureDocumentSnapshot())
+        let (channel, task) = try helperPeer()
+        defer { channel.disconnect() }
+        let launch = SandboxLaunch(owner: owner, access: .readWrite, instanceID: UUID())
+        // Seed a previously charged worker instead of sending 1,024 physical contacts.
+        let cost = SandboxUsage(keys: SandboxUsage.maximum.keys, instructions: 42, paperBytes: 6)
+        let boot = SandboxBoot(launch: launch, rom: rom, machine: image, usage: cost)
+        let ready: SandboxObservation = try await channel.exchange(boot)
+        func perform(_ action: SandboxAction, on route: SandboxRoute) async throws -> SandboxObservation {
+            try await channel.exchange(SandboxRequest(route: route, action: action))
+        }
+        let saved = try await perform(.saveCheckpoint, on: ready.route)
+        let handle = try XCTUnwrap(saved.checkpoint)
+        let exhausted = try await perform(.tap(.soft6), on: ready.route)
+        XCTAssertEqual(exhausted.stop, .input)
+        XCTAssertEqual(exhausted.usage, cost)
+        XCTAssertTrue(exhausted.edges.isEmpty)
+
+        let next = SandboxOwner(conversationID: owner.conversationID, taskRevision: owner.taskRevision + 1)
+        let stale = SandboxCheckpoint(id: UUID(), instanceID: launch.instanceID, conversationID: owner.conversationID)
+        let denied = try await perform(.continueTask(next, .readWrite, requiring: stale), on: ready.route)
+        XCTAssertEqual(denied.failure, .staleCheckpoint)
+        XCTAssertEqual(denied.usage, cost)
+        let continued = try await perform(.continueTask(next, .readWrite, requiring: handle), on: ready.route)
+        XCTAssertEqual(continued.route.launch.owner, next)
+        XCTAssertEqual(continued.usage, SandboxUsage())
+        XCTAssertEqual(continued.stop, .interrupted)
+        XCTAssertTrue(continued.paused)
+        XCTAssertEqual(continued.readback.pixels, saved.readback.pixels)
+        for action in [SandboxAction.tap(.soft6), .saveCheckpoint] {
+            let blocked = try await perform(action, on: continued.route)
+            XCTAssertEqual(blocked.failure, .requiresRestore)
+            XCTAssertEqual(blocked.usage, SandboxUsage())
+            XCTAssertTrue(blocked.edges.isEmpty)
+        }
+        let restored = try await perform(.restore(handle), on: continued.route)
+        XCTAssertNil(restored.stop)
+        XCTAssertEqual(restored.usage, SandboxUsage())
+        let tap = try await perform(.tap(.soft6), on: restored.route)
+        XCTAssertEqual(tap.edges, SandboxGesture.tap(.soft6).edges)
+        XCTAssertEqual(tap.usage.keys, 1)
+        let cancelled = try await perform(.interruptExecution, on: restored.route)
+        XCTAssertEqual(cancelled.stop, .interrupted)
+        let third = SandboxOwner(conversationID: owner.conversationID, taskRevision: next.taskRevision + 1)
+        let paused = try await perform(.continueTask(third, .readWrite, requiring: handle), on: restored.route)
+        XCTAssertEqual(paused.stop, .interrupted)
+        XCTAssertEqual(paused.usage, SandboxUsage())
+        let blocked = try await perform(.tap(.soft6), on: paused.route)
+        XCTAssertEqual(blocked.failure, .requiresRestore)
+        XCTAssertTrue(blocked.edges.isEmpty)
+        channel.disconnect()
+        try await Self.expectExit(task, status: EXIT_SUCCESS)
+    }
+
     func testCheckpointEvictionAndCleanRestartInvalidateOldHandles() async throws {
         let foreground = try await idleForeground()
         defer { foreground.stop() }
