@@ -69,9 +69,10 @@ pnpm --dir tools test
   side-effect-free LCD dump. A hash alone cannot confirm displayed text. Use an isolated
   session for destructive tests. Check the [document format](docs/emulator/CALCULATOR_DOCUMENT_FORMAT.md)
   before changing persistence.
-- For documentation, follow the local links, including heading fragments, and check the
-  commands against the current scripts. Keep historical evidence distinguishable from
-  current instructions.
+- For documentation, run `python3 -B script/check_doc_links.py` to validate local
+  links, images and heading fragments, including legacy anchors. It works in a
+  checkout or source archive without fetching external URLs. Check commands against
+  the current scripts and distinguish historical evidence from current instructions.
 
 ## Report a problem or submit a patch
 

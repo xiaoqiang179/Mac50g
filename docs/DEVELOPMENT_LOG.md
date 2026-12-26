@@ -785,3 +785,12 @@ Append corrections with a clear reference to the original claim. See the
   literal steps, malformed pairs and attempts to replace device data. Replay
   1,120 keys on a separate ROM and compare the LCD, raw stack and printer at all
   281 stored checkpoints. Leave the scoring files and historical records intact.
+
+## 2026-12-26 — 0685 — Offline checks for documentation links
+
+- Validate local links, images and heading fragments in active Markdown, using
+  tracked file names in a checkout and a filtered tree in a source archive.
+  Recognize historical anchors, duplicate and Unicode headings, and skip example
+  code, third-party originals, archived source notes and external URLs.
+- Pass six regression checks and inspect 594 local targets including 132 fragments
+  across 99 documents. The checker needs only Python's standard library.
