@@ -16,10 +16,10 @@ interface Write extends Observation {
   requested: string[]
   accepted: string[]
   state: 'requested' | 'accepted' | 'executed' | 'verified' | 'unknown'
-  error?: string
+  error?: 'incompleteReceipt' | 'unknownWrite'
 }
 
-const uncertain = '上次按键结果未知，请先读回栈或纸带核对，勿重发。'
+const uncertain = 'Previous input is unconfirmed. Check the stack or paper before sending any more keys.'
 const dialog = '未识别当前弹窗，暂停输入。请先重新读屏核对现场。'
 function newTask(intent: string) {
   return {
@@ -110,7 +110,7 @@ export function createCheckpoint(usedRevisions = new Set<string>()) {
           write.accepted = [...received]
           if (result?.cancelled || write.accepted.length !== requested.length) {
             write.state = 'unknown'
-            write.error = '未确认完整接收本次输入。'
+            write.error = 'incompleteReceipt'
             active.lost = write
           } else {
             write.state = 'accepted'
@@ -119,7 +119,7 @@ export function createCheckpoint(usedRevisions = new Set<string>()) {
         } catch (error) {
           active.lost = write
           write.state = 'unknown'
-          write.error = uncertain
+          write.error = 'unknownWrite'
           if (signal?.aborted || isAbortError(error)) throw error
           throw new Error(uncertain)
         } finally {

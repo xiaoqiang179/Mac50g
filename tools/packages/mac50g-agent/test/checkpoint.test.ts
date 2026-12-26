@@ -165,3 +165,34 @@ test('Resume rechecks executed but unreported sequences under lock and rejects i
   assert.equal(f.log.at(-1)?.name, 'unlock_input')
   assert.equal(f.count(), 3)
 })
+
+test('Both recap routes translate local receipts without rewriting the original request or granting input', async () => {
+  const { checkpoint, press } = fixture(async () => ({ accepted: ['two'], cancelled: true }))
+  await press('two', 'enter')
+  const before = checkpoint.snapshot()
+  const unused = async (): Promise<never> => assert.fail('No device or approval on recap')
+  const provider: LLMProvider = { name: 'fake', listModels: unused, async complete() {
+    return { kind: 'tool_calls', calls: [{ id: 'r', name: 'read_recap', arguments: {} }] }
+  } }
+  const params = { checkpoint, provider, sequenceReview: { confirm: unused }, openCalculator: unused }
+  for (const language of ['en', 'zh-Hans'] as const) {
+    const direct = await runAssistant({ ...params, intent: '/recap', language })
+    const selected = await runAssistant({ ...params, intent: 'What did you press?', language })
+    assert.equal(direct.answer, selected.answer)
+    assert.ok(direct.answer.includes(before.intent))
+    assert.match(direct.answer, language === 'en' ? /Outcome unknown two Receipt/ : /结果未知 two 未确认/)
+    assert.doesNotMatch(direct.answer, /enter/)
+    if (language === 'en') assert.doesNotMatch(direct.answer.replace(before.intent, ''), /\p{Script=Han}/u)
+    assert.deepEqual(checkpoint.snapshot(), before)
+  }
+})
+
+test('An English recap never claims that an uncertain key was accepted', async () => {
+  const { checkpoint, press } = fixture(async () => { throw Error('private-token') })
+  await assert.rejects(press('two'))
+  const unused = async (): Promise<never> => assert.fail('A local control must not open the calculator or use a model')
+  const result = await runAssistant({ intent: '/recap', language: 'en', checkpoint, openCalculator: unused,
+    provider: { name: 'fake', listModels: unused, complete: unused } })
+  assert.match(result.answer, /No accepted keys recorded.*unconfirmed/)
+  assert.doesNotMatch(result.answer, /private-token|two/)
+})

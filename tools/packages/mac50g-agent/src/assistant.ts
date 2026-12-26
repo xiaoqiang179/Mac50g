@@ -4,7 +4,7 @@ import { openSequenceTurn } from './resume.js';
 import { runSequenceLoop } from './sequence/loop.js';
 import { localAnswer, recap } from './recap.js';
 import { clearStack, requestsClear, type ConfirmClear } from './clear-stack.js';
-import { status, type Language } from './language.js';
+import { localText, status, type Language } from './language.js';
 import { abortable, bindTimeoutSignal, isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from './abort.js';
 import { isDeepStrictEqual } from 'node:util';
 import { isTrialProvider } from './sequence/dialogue.js';
@@ -81,12 +81,11 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     }
     if (params.sequenceTrial && !isTrialProvider(params.provider.name)) throw Error('Sequence trials require a simulated model.');
     checkProvider(params.provider, params.options?.vision);
-    if (!params.intent.trim()) throw Error('请求不能为空。');
+    const text = localText(params.language);
+    if (!params.intent.trim()) throw Error(text.emptyRequest);
     const { checkpoint } = params;
     const unavailable = () => {
-      const result = localAnswer(params.language === 'en'
-        ? 'Manual Q&A and guided practice are temporarily unavailable. Only calculator tasks are supported.'
-        : '手册问答和导师跟练已暂停。当前仅支持计算器操作。');
+      const result = localAnswer(text.unavailable);
       finish('ok', { route: 'unavailable', result });
       return result;
     };
@@ -94,10 +93,10 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     // from requests to operate the calculator.
     if (/^\/(?:tutor|manual)\b/i.test(params.intent.trim())) return unavailable();
     if (/^(?:\/objects|查看对象|对象列表)(?:\s*#\d+)?$/i.test(params.intent.trim())) {
-      return finishLocal('objects_unavailable', '旧版对象列表已停用。可用 /recap 查看本会话上次实际按键记录。');
+      return finishLocal('objects_unavailable', text.objects);
     }
     if (params.intent.trim().toLowerCase() === '/recap') {
-      const result = localAnswer(recap(checkpoint).answer);
+      const result = localAnswer(recap(checkpoint, params.language).answer);
       finish('ok', { route: 'recap', result });
       return result;
     }
@@ -105,9 +104,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     // history, and trial grants cannot trigger it.
     if (requestsClear(params.intent)) {
       if (deviceDisabled(params.options)) {
-        const result = { ...localAnswer(params.language === 'en'
-          ? 'Device access is disabled. No calculator actions were taken.'
-          : '设备已禁用，本次未操作计算器。'), deviceBlocked: true as const };
+        const result = { ...localAnswer(text.disabled), deviceBlocked: true as const };
         finish('ok', { route: 'no-device', result });
         return result;
       }
@@ -125,7 +122,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     if (/^(?:取消|停止|\/cancel|\/stop)$/i.test(params.intent.trim())) {
       checkpoint?.sequence.cancel();
       checkpoint?.setSequenceQuestion();
-      return finishLocal('cancelled', params.language === 'en' ? 'Cancelled.' : '已取消待办。');
+      return finishLocal('cancelled', text.cancelled);
     }
     const reviewer = params.sequenceReview;
     const resume = /^(?:恢复任务|继续上次任务|\/resume)$/i.test(params.intent.trim());
@@ -137,8 +134,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     const before = structuredClone(trial);
     const turn = openSequenceTurn(checkpoint, before, resume, params.intent);
     if (!turn) {
-      const answer = params.language === 'en' ? 'No matching task. No keys sent.' : '没有匹配的可续做任务或已核实对象，未发送按键。';
-      const result = { ...localAnswer(answer), status: 'rejected' as const };
+      const result = { ...localAnswer(text.noTask), status: 'rejected' as const };
       finish('ok', { route: 'sequence', result });
       return result;
     }
@@ -146,8 +142,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     const intent = turn.resume?.trial.task?.permit.intent ?? params.intent;
     const handbook = await retrieveHandbook({ ...params, intent }, signal);
     if (!turn.current() || !isDeepStrictEqual(before, trial)) {
-      return finishLocal('task_changed',
-        params.language === 'en' ? 'The task has changed. No keys sent.' : '任务已变更，未发送按键。');
+      return finishLocal('task_changed', text.taskChanged);
     }
     if (handbook?.parts.some(part => part.type === 'image')) checkProvider(params.provider, true);
     const result = await runSequenceLoop({ ...params, intent, turn, sequenceTrial: trial, handbook, signal });

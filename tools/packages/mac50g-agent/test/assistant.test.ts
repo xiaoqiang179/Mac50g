@@ -99,3 +99,17 @@ test('Prompts, waiting status, and pause messages share the response language an
     assert.deepEqual(calls, []);
   }
 });
+
+test('The interface language controls local replies independently of the command spelling', async () => {
+  for (const intent of ['/objects #2', '查看对象', '对象列表', '/recap', '/manual', '/tutor', '/stop', '/cancel']) {
+    const { params, calls } = setup(intent);
+    const en = await runAssistant({ ...params, language: 'en' });
+    const zh = await runAssistant({ ...params, language: 'zh-Hans' });
+    assert.doesNotMatch(en.answer, /\p{Script=Han}/u);
+    assert.match(zh.answer, /\p{Script=Han}/u);
+    assert.deepEqual(await runAssistant(params), zh);
+    if (intent === '/recap') assert.match(en.answer, /no recorded keystrokes/);
+    if (/objects|对象/.test(intent)) assert.match(en.answer, /\/recap/);
+    assert.deepEqual(calls, []);
+  }
+});

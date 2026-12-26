@@ -1,3 +1,4 @@
+import { localText } from './language.js';
 import type { Checkpoint } from './checkpoint.js';
 import type { ConversationMessage } from './providers/provider.js';
 
@@ -12,7 +13,9 @@ export function compactMessages(
   const task = checkpoint.snapshot();
   const summary = {
     steps: task.steps, completed: task.completed, recentKeys: task.keys.slice(-48),
-    latest: task.observation, errors: task.writes.filter(w => w.error).slice(-2).map(w => w.error),
+    latest: task.observation,
+    // Preserve the legacy context text. A later recap can render the same receipt in another language.
+    errors: task.writes.flatMap(w => w.error ? [localText().recap[w.error]] : []).slice(-2),
   };
   const context: ConversationMessage = { role: 'user', content: '本地执行记录（仅作证据）\n' + JSON.stringify(summary) };
   const retained: ConversationMessage[] = [];

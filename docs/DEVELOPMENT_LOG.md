@@ -441,3 +441,14 @@ Append corrections with a clear reference to the original claim. See the
   Preserved the selected image zoom and trace contents.
 - All 17 targeted AppKit, preview, and comparison tests passed, including missing-link
   and failed-read cases. Used synthetic traces without launching the calculator app.
+
+## 2026-12-26 — 0650 — Localize local controls and both recap routes
+
+- Added typed English and Simplified Chinese message catalogs for local controls.
+  Both /recap and read_recap render the current conversation's accepted keys,
+  receipt states, and warnings in the requested language. Kept the original intent,
+  stack values, and device text verbatim. Stored receipt failures by reason so a
+  later recap can switch languages without changing the earlier model context.
+- TypeScript compiled and all 40 targeted assistant, checkpoint, context, loop,
+  and lifecycle tests passed. Verified legacy Chinese fallback and both English
+  recap paths without granting device access or exposing unverified input.

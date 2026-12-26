@@ -237,7 +237,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         if (!read.safeParse(args).success) return invalid();
         // Only the model chooses this recap. Return it directly without device
         // access, future input, or authorization.
-        const { available, answer } = recap(checkpoint);
+        const { available, answer } = recap(checkpoint, language);
         await observeTool(params, { phase: 'agent', iteration }, { id: call.id, name: call.name, args: {} },
           async () => ({ available }));
         trace?.decision('finish', 'recap', { available, calls });
