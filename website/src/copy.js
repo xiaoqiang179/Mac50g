@@ -1,6 +1,6 @@
 export const repository = "https://github.com/xiaoqiang179/Mac50g";
 
-// 下载入口、机型范围与新建计算器的快捷键必须对应同一发布版。
+// Keep download links, supported models and the New Calculator shortcut in sync with the same release.
 const version = "0.3.0";
 export const release = {
   tag: "v" + version,

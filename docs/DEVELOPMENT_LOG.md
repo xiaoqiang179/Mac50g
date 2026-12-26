@@ -347,3 +347,10 @@ Append corrections with a clear reference to the original claim. See the
   scorer rejects an old plan, scores its own and changes no other plan fields.
   Restoring the old scorer reproduced the previous JSON exactly. Checked the
   smoke assertion, ran CodeGraph sync and checked whitespace.
+
+## 2026-12-26 — 0640 — Keep the release note next to the website data in English
+
+- Translated the remaining maintenance comment alongside the website release
+  fields. Both languages, download URLs, release tag and routes are unchanged.
+- Rebuilt the production website and ran all four tests successfully. Checked
+  whitespace and ran CodeGraph sync. No deployment was performed.
