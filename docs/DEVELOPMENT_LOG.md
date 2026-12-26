@@ -45,3 +45,10 @@ Append corrections with a clear reference to the original claim. See the
 - Corrected the old count of 27 chapters to 29 after comparing tracked chapters and
   SQLite documents. Checked local links and old anchors, parsed example JSON, syntax-checked
   shell examples, and reviewed the diff. No service, database, or prompt changes.
+
+## 2026-12-26 — 0606 — Make release instructions and credits readable in English
+
+- Translated the project-authored `NOTICE.md`, release guide, and third-party source matrix.
+  Kept upstream license texts, source attribution, and release verification limits intact.
+- Compared URLs, commit IDs, digests, and inventory rows with the previous files and checked
+  links and whitespace. Both license collection tests passed. No signing or distribution.
