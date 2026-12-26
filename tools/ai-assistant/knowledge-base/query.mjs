@@ -7,6 +7,7 @@ import { parseArgs } from 'node:util';
 import { blockStatement, encodeQuery, embeddingModel } from './original-query.mjs';
 import { rankHits, textHits, vectorHits } from './handbook-search.ts';
 import { imageHits } from './image-search.ts';
+import { labels } from './viewer/locale.js';
 
 const local = join(import.meta.dirname, 'local');
 export const defaultDb = join(local, 'handbooks-fresh/HP50g-fresh.sqlite');
@@ -53,9 +54,13 @@ export async function search(db, query, mode, top, signal) {
     } catch (error) {
       // Cancellation and vector-only requests must never fall back to keyword search.
       signal?.throwIfAborted();
-      if (mode === 'vector') throw error;
+      // The server localizes public error codes. Keep encoder diagnostics on the CLI.
+      if (mode === 'vector') {
+        if (!signal) throw error;
+        throw Object.assign(new Error('Local vector search failed', { cause: error }), { code: 'vector_failed' });
+      }
       vectors = [];
-      fallback = signal ? '本地向量检索不可用，已使用关键词。请检查 MLX 环境和模型。' : error.message;
+      fallback = signal ? 'vector_fallback' : error.message;
     }
   }
 
@@ -82,15 +87,17 @@ export async function search(db, query, mode, top, signal) {
 
 function printHits(report, full) {
   console.log('Query  %s  ·  %s  ·  Results shown: %d', report.query, report.mode, report.results.length);
-  const fields = { id: 'ID', command: 'command', title: 'title', body: 'body', figure: 'caption', fts: 'tokens' };
+  const { books, kinds, fields } = labels.en;
+  const chinese = /\p{Script=Han}/u.test(report.query);
   for (const hit of report.results) {
     const { rank, id, text, vector, startPage, endPage } = hit;
     const pages = startPage === endPage ? startPage : startPage + '–' + endPage;
     const reason = [];
     if (text) reason.push('keyword #' + text.rank + ' ' + fields[text.field]);
     if (vector) reason.push('vector #' + vector.rank + ' ' + vector.language + ' ' + vector.score.toFixed(4));
-    console.log('\n%d. %s  %s / %s', rank, id, hit.titleEn, hit.titleZh);
-    console.log('   %s · %s PDF %s · %s', hit.kind, hit.book, pages, reason.join(' · '));
+    const title = full ? hit.titleEn + ' / ' + hit.titleZh : chinese ? hit.titleZh : hit.titleEn;
+    console.log('\n%d. %s  %s', rank, id, title);
+    console.log('   %s · %s PDF %s · %s', kinds[hit.kind] ?? hit.kind, books[hit.bookId] ?? hit.book, pages, reason.join(' · '));
     if (full) {
       console.log('   %s\n   %s', hit.bodyEn, hit.bodyZh);
       if (hit.original) console.log('   Original text\n%s', hit.original);
@@ -98,7 +105,7 @@ function printHits(report, full) {
       for (const image of hit.images) console.log('   PDF %d  %s', image.page, image.path);
       console.log('   ' + hit.reader);
     } else {
-      const body = /\p{Script=Han}/u.test(report.query) ? hit.bodyZh : hit.bodyEn;
+      const body = chinese ? hit.bodyZh : hit.bodyEn;
       console.log('   ' + (body.length > 160 ? body.slice(0, 160) + '…' : body));
     }
   }

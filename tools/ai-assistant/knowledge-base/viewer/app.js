@@ -1,13 +1,37 @@
+import { contentLanguages, labels, viewerSettings } from './locale.js';
+
 const $ = selector => document.querySelector(selector);
 const form = $('form');
 const { q, mode, top: count } = form.elements;
 const article = $('article');
 const dialog = $('dialog');
-const field = { id: '编号', command: '命令', title: '标题', body: '正文', figure: '图注', fts: '分词' };
-const bookName = code => code === 'u' ? '用户指南' : '高级参考手册';
+const language = $('#language');
+const body = $('#bodyLanguage');
+const settings = viewerSettings(new URLSearchParams(location.search));
 const pages = hit => hit.startPage === hit.endPage ? hit.startPage : hit.startPage + '–' + hit.endPage;
 const url = image => '/image/' + image.imageId;
-let report, request, language = 'both', tab = 'blocks', selected = 0, slides = [], slide = 0;
+let copy, languages, notice = '';
+let report, request, tab = 'blocks', selected = 0, slides = [], slide = 0;
+
+function status(key) {
+  notice = key;
+  const busy = key === 'finding' || key === 'searching';
+  $('#message').className = busy ? 'busy' : '';
+  $('#message').textContent = busy ? copy[key] : copy.errors[key] ?? '';
+}
+
+function localize() {
+  copy = labels[settings.lang];
+  languages = contentLanguages(settings.lang, settings.body);
+  document.documentElement.lang = settings.lang === 'zh' ? 'zh-CN' : 'en';
+  document.title = 'HP 50g · ' + copy.searchTitle;
+  q.placeholder = copy.placeholder;
+  for (const node of document.querySelectorAll('[data-label]')) node.textContent = copy[node.dataset.label];
+  for (const node of document.querySelectorAll('[data-aria]')) node.setAttribute('aria-label', copy[node.dataset.aria]);
+  for (const option of count.options) option.textContent = copy.top(option.value);
+  status(notice);
+  render();
+}
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -16,17 +40,21 @@ function el(tag, text, className) {
   return node;
 }
 function titles(node, hit, heading = false) {
-  const primary = language === 'en' ? hit.titleEn : hit.titleZh;
-  node.append(el(heading ? 'h1' : 'strong', primary));
-  if (language === 'both') node.append(el(heading ? 'p' : 'span', hit.titleEn, heading ? 'subtitle' : 'english'));
+  languages.forEach((lang, i) => {
+    const title = lang === 'en' ? hit.titleEn : hit.titleZh;
+    const item = i === 0 ? el(heading ? 'h1' : 'strong', title)
+      : el(heading ? 'p' : 'span', title, heading ? 'subtitle' : 'secondary');
+    item.lang = lang;
+    node.append(item);
+  });
 }
 function source(id, book, page, range, kind) {
   const meta = el('div', undefined, 'meta');
-  const pdf = el('a', '原页 ↗');
-  pdf.href = '/pdf/' + book + '#page=' + page;
+  const pdf = el('a', copy.source);
+  pdf.href = '/pdf/' + book + '?lang=' + settings.lang + '#page=' + page;
   pdf.target = '_blank';
   pdf.rel = 'noopener';
-  meta.append(el('span', id, 'code'), el('span', [kind, bookName(book), 'PDF ' + range].join(' · ')), pdf);
+  meta.append(el('span', id, 'code'), el('span', [kind, copy.books[book] ?? book, 'PDF ' + range].join(' · ')), pdf);
   article.append(meta);
 }
 function choose(index) {
@@ -43,14 +71,14 @@ function render() {
   const pictureMode = tab === 'pictures';
   $('#blocks').setAttribute('aria-pressed', String(!pictureMode));
   $('#pictures').setAttribute('aria-pressed', String(pictureMode));
-  $('#blocks span').textContent = report.results.length;
-  $('#pictures span').textContent = report.imageResults.length;
+  $('#blocks .count').textContent = report.results.length;
+  $('#pictures .count').textContent = report.imageResults.length;
   const hits = pictureMode ? report.imageResults : report.results;
   const list = $('#hits');
   list.replaceChildren();
   article.replaceChildren();
   if (!hits.length) {
-    article.append(el('p', '没有匹配项，试试更短的关键词或命令名。', 'empty'));
+    article.append(el('p', copy.empty, 'empty'));
     return;
   }
   hits.forEach((hit, i) => {
@@ -59,8 +87,8 @@ function render() {
     const ref = pictureMode ? hit.refs[0] : hit;
     titles(info, ref);
     const detail = pictureMode
-      ? 'PDF ' + ref.page + (hit.score == null ? ' · 配图' : ' · 相似度 ' + hit.score.toFixed(4))
-      : hit.kind + ' · PDF ' + pages(hit) + (hit.images.length ? ' · ' + hit.images.length + ' 张图' : '');
+      ? 'PDF ' + ref.page + ' · ' + (hit.score == null ? copy.linked : copy.similarity + ' ' + hit.score.toFixed(4))
+      : (copy.kinds[hit.kind] ?? hit.kind) + ' · PDF ' + pages(hit) + (hit.images.length ? ' · ' + copy.images(hit.images.length) : '');
     info.append(el('small', ref.id + ' · ' + detail));
     button.append(el('span', String(i + 1).padStart(2, '0'), 'rank'), info);
     if (pictureMode) {
@@ -82,7 +110,7 @@ function gallery(images) {
   slides = images;
   if (!images.length) return;
   const title = el('div', undefined, 'galleryTitle');
-  title.append(el('h2', '手册原图 · ' + images.length), el('small', '点击放大'));
+  title.append(el('h2', copy.gallery + ' · ' + images.length), el('small', copy.enlarge));
   const grid = el('div', undefined, 'gallery');
   images.forEach((image, i) => {
     const figure = el('figure', undefined, images.length === 1 || !image.ordinal ? 'wide' : '');
@@ -100,27 +128,31 @@ function gallery(images) {
   article.append(title, grid);
 }
 function label(image) {
-  return 'PDF ' + image.page + ' · ' + (image.ordinal ? '图 ' + image.ordinal : '原文版面');
+  return 'PDF ' + image.page + ' · ' + (image.ordinal ? copy.figure + ' ' + image.ordinal : copy.layout);
 }
 function showBlock(hit) {
-  source(hit.id, hit.bookId, hit.startPage, pages(hit), hit.kind);
+  source(hit.id, hit.bookId, hit.startPage, pages(hit), copy.kinds[hit.kind] ?? hit.kind);
   titles(article, hit, true);
   const badges = el('div', undefined, 'ranks');
   const { text, vector } = hit;
-  if (text) badges.append(el('span', '关键词 #' + text.rank + ' · ' + field[text.field]));
+  if (text) badges.append(el('span', copy.text + ' #' + text.rank + ' · ' + copy.fields[text.field]));
   if (vector) {
-    const lang = vector.language === 'zh' ? '中文' : '英文';
-    badges.append(el('span', '向量 #' + vector.rank + ' · ' + lang + ' ' + vector.score.toFixed(4), 'vector'));
+    const lang = vector.language === 'zh' ? copy.chinese : copy.english;
+    badges.append(el('span', copy.vector + ' #' + vector.rank + ' · ' + lang + ' ' + vector.score.toFixed(4), 'vector'));
   }
   article.append(badges);
   // Chinese and English descriptions aid search. Keep original text, key images and formulas visible when switching languages.
-  if (hit.original != null) article.append(el('h2', '检索索引'));
-  if (language !== 'en') article.append(el('p', hit.bodyZh, 'bodyText'));
-  if (language !== 'zh') article.append(el('p', hit.bodyEn, 'bodyText'));
+  if (hit.original != null) article.append(el('h2', copy.index));
+  for (const lang of languages) {
+    const paragraph = el('p', lang === 'en' ? hit.bodyEn : hit.bodyZh, 'bodyText');
+    paragraph.lang = lang;
+    article.append(paragraph);
+  }
   if (hit.original) {
     const transcript = el('details');
-    transcript.append(el('summary', '查看原文文字层 · 公式与按键以原版图为准'),
-      el('div', hit.original, 'original'));
+    const original = el('div', hit.original, 'original');
+    original.lang = 'en';
+    transcript.append(el('summary', copy.transcript), original);
     // Prefer the original layout when PDF math and key fonts use private-use glyphs.
     transcript.open = !hit.images.some(image => image.ordinal === 0);
     article.append(transcript);
@@ -128,37 +160,43 @@ function showBlock(hit) {
   gallery(hit.images);
   if (hit.figureNotes.length) {
     const notes = el('details');
-    notes.append(el('summary', '查看页级图注'));
+    notes.append(el('summary', copy.notes));
     for (const note of hit.figureNotes) {
-      const text = language === 'both' ? note.zh + '\n' + note.en : note[language];
-      notes.append(el('p', 'PDF ' + note.page + '　' + text));
+      const paragraph = el('p', 'PDF ' + note.page + '  ');
+      for (const lang of languages) {
+        const caption = el('span', note[lang]);
+        caption.lang = lang;
+        if (lang !== languages[0]) paragraph.append(el('br'));
+        paragraph.append(caption);
+      }
+      notes.append(paragraph);
     }
     article.append(notes);
   }
   const details = el('details');
   const lines = [hit.chapter];
-  if (text?.titleTerms.length) lines.push('标题命中词  ' + text.titleTerms.join('、'));
-  if (text?.bm25 != null) lines.push('全文 BM25  ' + text.bm25.toFixed(4) + '（越低越靠前）');
+  if (text?.titleTerms.length) lines.push(copy.terms + '  ' + text.titleTerms.join(copy.separator));
+  if (text?.bm25 != null) lines.push(copy.bm25 + '  ' + text.bm25.toFixed(4) + ' ' + copy.lower);
   if (vector) {
-    lines.push('段落余弦  ' + vector.bodyScore.toFixed(4));
-    if (vector.titleScore != null) lines.push('独立标题余弦  ' + vector.titleScore.toFixed(4));
+    lines.push(copy.passage + '  ' + vector.bodyScore.toFixed(4));
+    if (vector.titleScore != null) lines.push(copy.title + '  ' + vector.titleScore.toFixed(4));
   }
-  if (report.mode === 'hybrid') lines.push('精确编号与命令优先，其他条目按关键词和向量的倒数名次融合。');
-  details.append(el('summary', '检索详情'), el('p', lines.join('\n')));
+  if (report.mode === 'hybrid') lines.push(copy.fusion);
+  details.append(el('summary', copy.ranking), el('p', lines.join('\n')));
   article.append(details);
 }
 function showPicture(hit) {
   const ref = hit.refs[0];
-  source(ref.id, ref.book, ref.page, ref.page, '图片');
+  source(ref.id, ref.book, ref.page, ref.page, copy.image);
   titles(article, ref, true);
   const badges = el('div', undefined, 'ranks');
-  badges.append(el('span', hit.score == null ? '关键词命中块的配图' : '图像向量 #' + (selected + 1) + ' · ' + hit.score.toFixed(4), 'vector'));
+  badges.append(el('span', hit.score == null ? copy.attached : copy.imageRank + ' #' + (selected + 1) + ' · ' + hit.score.toFixed(4), 'vector'));
   article.append(badges);
   gallery([{ imageId: hit.imageId, page: ref.page, ordinal: ref.ordinal }]);
   article.querySelector('figure').classList.add('preview');
   for (const item of hit.refs) {
-    const link = el('a', '查看知识块 ' + item.id + ' · PDF ' + item.page + ' ↗', 'ref');
-    link.href = '/?q=' + encodeURIComponent(item.id) + '&mode=text';
+    const link = el('a', copy.view + ' ' + item.id + ' · PDF ' + item.page + ' ↗', 'ref');
+    link.href = '/?' + new URLSearchParams({ ...settings, q: item.id, mode: 'text' });
     article.append(link);
   }
 }
@@ -193,57 +231,64 @@ function linkedPictures(hits) {
   return Array.from(byId.values());
 }
 
+function updateURL() {
+  history.replaceState(null, '', '?' + new URLSearchParams(settings));
+}
+
 async function run() {
   const query = q.value.trim();
   if (!query) { q.focus(); return; }
   request?.abort();
   const current = request = new AbortController();
-  const params = new URLSearchParams({ q: query, mode: mode.value, top: count.value });
-  history.replaceState(null, '', '?' + params);
-  const message = $('#message');
+  Object.assign(settings, { q: query, mode: mode.value, top: count.value });
+  updateURL();
+  const params = new URLSearchParams({ q: query, mode: mode.value, top: count.value, lang: settings.lang });
   const start = performance.now();
-  message.textContent = mode.value === 'text' ? '正在查找关键词…' : '正在本机检索双语段落和图片…';
-  message.className = 'busy';
+  status(mode.value === 'text' ? 'finding' : 'searching');
   $('#elapsed').textContent = '';
   // Only the latest response can supply evidence for the current query.
   report = null;
   $('#hits').replaceChildren();
   article.replaceChildren();
-  $('#blocks span').textContent = $('#pictures span').textContent = '';
+  $('#blocks .count').textContent = $('#pictures .count').textContent = '';
+  let response, data;
   try {
-    const response = await fetch('/api/search?' + params, { signal: current.signal });
-    const data = await response.json();
-    if (request !== current) return;
-    if (!response.ok) throw new Error(data.error);
-    report = data;
-    if (report.mode === 'text') report.imageResults = linkedPictures(report.results);
-    message.textContent = report.fallback || '';
-    $('#elapsed').textContent = ((performance.now() - start) / 1000).toFixed(2) + ' s';
-    if (tab === 'pictures' && !report.imageResults.length) tab = 'blocks';
-    selected = 0;
-    render();
-  } catch (error) {
-    if (!current.signal.aborted) message.textContent = error.message;
-  } finally {
-    if (request === current) message.className = '';
+    response = await fetch('/api/search?' + params, { signal: current.signal });
+    data = await response.json();
+  } catch {
+    if (!current.signal.aborted) status('connection_failed');
+    return;
   }
+  if (request !== current) return;
+  if (!response.ok) {
+    status(Object.hasOwn(copy.errors, data.code) ? data.code : 'search_failed');
+    return;
+  }
+  report = data;
+  if (report.mode === 'text') report.imageResults = linkedPictures(report.results);
+  status(report.fallback ? 'vector_fallback' : '');
+  $('#elapsed').textContent = ((performance.now() - start) / 1000).toFixed(2) + ' s';
+  if (tab === 'pictures' && !report.imageResults.length) tab = 'blocks';
+  selected = 0;
+  render();
 }
 for (const button of document.querySelectorAll('nav button')) {
   button.onclick = () => { tab = button.id; selected = 0; render(); };
 }
-for (const button of document.querySelectorAll('[data-lang]')) {
-  button.onclick = () => {
-    language = button.dataset.lang;
-    for (const b of document.querySelectorAll('[data-lang]')) b.setAttribute('aria-pressed', String(b === button));
-    render();
-  };
-}
+language.onchange = body.onchange = () => {
+  // Change only the display. Keep the last submitted search, even while the user edits a new query.
+  settings.lang = language.value;
+  settings.body = body.value;
+  updateURL();
+  localize();
+};
 form.onsubmit = event => { event.preventDefault(); run(); };
 mode.onchange = count.onchange = run;
-const params = new URLSearchParams(location.search);
-q.value = params.get('q') || '随机矩阵';
-for (const select of [mode, count]) {
-  const value = params.get(select.name);
-  if (Array.from(select.options).some(o => o.value === value)) select.value = value;
-}
+language.value = settings.lang;
+body.value = settings.body;
+q.value = settings.q;
+mode.value = settings.mode;
+if (!Array.from(count.options).some(o => o.value === settings.top)) count.add(new Option('', settings.top));
+count.value = settings.top;
+localize();
 run();

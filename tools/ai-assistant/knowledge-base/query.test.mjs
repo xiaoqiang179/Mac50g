@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -54,6 +55,20 @@ test('count a reused image once and exclude inline glyphs and crops without embe
 });
 
 const local = { skip: !existsSync(defaultDb) && 'Local bilingual database is not installed' };
+
+test('Use English CLI labels and keep bilingual source fields available through --full and --json', local, () => {
+  const run = (...args) => execFileSync(process.execPath,
+    [join(import.meta.dirname, 'query.mjs'), '--mode', 'text', '--top', '1', ...args], { encoding: 'utf8' });
+  const brief = run('random matrix');
+  assert.match(brief, /C491[\s\S]*Command · Advanced User's Reference PDF 311/);
+  assert.doesNotMatch(brief, /\p{Script=Han}/u);
+  const { results: [hit] } = JSON.parse(run('C491', '--json'));
+  assert.equal(hit.kind, '命令');
+  assert.equal(hit.book, '高级参考手册');
+  assert.ok(run('随机矩阵').includes(hit.titleZh));
+  const full = run('C491', '--full');
+  for (const field of ['titleZh', 'titleEn', 'bodyZh', 'bodyEn']) assert.ok(full.includes(hit[field]), field);
+});
 
 test('return complete original text by ID and keep the bilingual index separate', async t => {
   const db = new DatabaseSync(':memory:');

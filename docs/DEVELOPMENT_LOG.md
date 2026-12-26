@@ -520,3 +520,14 @@ Append corrections with a clear reference to the original claim. See the
 - The shared package type check and 30 tests passed with permission for temporary
   Unix sockets. A TypeScript syntax comparison verified that the two production
   files differed only in string literals and template text.
+
+## 2026-12-26 — 0658 — Offer English and Chinese controls in the local manual viewer
+
+- Defaulted the viewer to English. Separated interface language from content
+  selection, preserved query links and original passages, and localized status,
+  errors, and CLI labels. Kept databases read-only and selected at launch.
+- All 16 query and viewer tests passed. Browser checks on both database editions
+  at 320–1440 px covered keyword results, images, draft and selection retention,
+  labels, invalid input, and simulated vector failures. The local server returned
+  PNGs, both PDF byte ranges, and localized 416 errors. No live model or index
+  rebuild was involved.

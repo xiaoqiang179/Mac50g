@@ -14,17 +14,16 @@ a:hover { text-decoration:underline }
 :focus-visible { outline:2px solid #3c69ed; outline-offset:2px }
 .shell { width:min(1440px,100% - 72px); margin:0 auto }
 header { background:white; border-bottom:1px solid var(--line) }
-header .shell, .brand, .status, .segment, form, .input, nav, .meta, .ranks, .galleryTitle, dialog div {
+header .shell, .brand, .status, .setting, form, .input, nav, .meta, .ranks, .galleryTitle, dialog div {
   display:flex; align-items:center; gap:12px;
 }
-header .shell { height:70px; gap:24px }
+header .shell { min-height:70px; gap:18px; flex-wrap:wrap }
 .brand { font-weight:730; font-size:21px; letter-spacing:-.4px }
 .brand span { font-size:17px; font-weight:560; border-left:1px solid #ccd5e3; padding-left:13px }
 .status { margin-left:auto; font-size:13px; color:#52637a; gap:7px }
 .status:before { content:""; width:7px; height:7px; border-radius:50%; background:#16a37a; box-shadow:0 0 0 3px #e5f7f0 }
-.segment { background:#eff2f7; padding:3px; border-radius:8px; gap:0 }
-.segment button { font-size:13px; padding:4px 13px; color:#58677f; border-radius:6px }
-.segment button[aria-pressed=true] { background:white; box-shadow:0 1px 3px #17244024; color:var(--blue); font-weight:600 }
+.setting { gap:7px; font-size:13px; color:#52637a }
+.setting select { border:0; background:#eff2f7; color:var(--ink); font-size:13px; font-weight:550; padding:6px 8px; border-radius:7px }
 main { min-height:0; display:flex; flex:1; flex-direction:column; padding:24px 0 }
 form { background:white; border:1px solid #d6deeb; border-radius:13px; padding:8px; box-shadow:0 2px 5px #14244505; gap:8px }
 form:focus-within { border-color:#7791e7; box-shadow:0 0 0 3px #e1e8ff }
@@ -35,7 +34,7 @@ input::placeholder { color:#8490a6 }
 select { padding:2px 13px; font-size:14px; border-left:1px solid var(--line); color:#475771 }
 .primary { background:var(--blue); color:white; font-weight:580; padding:10px 24px; border-radius:8px; margin-left:8px }
 .primary:hover { background:#233eac }
-.primary span { margin-left:10px; color:#d4e1ff }
+.primary [aria-hidden] { margin-left:10px; color:#d4e1ff }
 #message:not(:empty) { padding:12px 3px 0; color:#805320; font-size:14px }
 #message.busy { color:var(--blue) }
 .busy:before { content:""; display:inline-block; margin-right:8px; width:11px; height:11px; border-radius:50%; border:2px solid #bfd0ff; border-top-color:var(--blue); animation:spin .7s linear infinite }
@@ -45,10 +44,10 @@ aside, article { background:white; border:1px solid var(--line); border-radius:1
 aside { display:flex; flex-direction:column; overflow:hidden }
 nav { border-bottom:1px solid var(--line); padding:0 19px; gap:22px; font-weight:580; color:var(--muted); white-space:nowrap }
 nav button { padding:16px 0 14px; border-bottom:2px solid transparent }
-nav span { font:500 12px ui-monospace,monospace; background:#eff2f8; border-radius:5px; padding:2px 5px }
-nav span:empty { display:none }
+nav .count { font:500 12px ui-monospace,monospace; background:#eff2f8; border-radius:5px; padding:2px 5px }
+nav .count:empty { display:none }
 nav [aria-pressed=true] { color:var(--blue); border-color:var(--blue) }
-nav [aria-pressed=true] span { background:#e7ecff }
+nav [aria-pressed=true] .count { background:#e7ecff }
 nav small { margin-left:auto; font-weight:400; font-variant-numeric:tabular-nums }
 #hits { overflow:auto; overscroll-behavior:contain; padding:7px }
 .hit { position:relative; width:100%; display:flex; text-align:left; padding:16px 12px; gap:12px; border-radius:8px; align-items:flex-start }
@@ -57,9 +56,9 @@ nav small { margin-left:auto; font-weight:400; font-variant-numeric:tabular-nums
 .rank { font:550 12px/22px ui-monospace,monospace; color:var(--muted); width:23px; text-align:center; flex:none; border-radius:5px; background:#f0f3f8 }
 .hit[aria-current=true] .rank { background:var(--blue); color:white }
 .hit .info { flex:1; min-width:0 }
-.info strong, .info .english { text-overflow:ellipsis; overflow:hidden; white-space:nowrap; display:block }
+.info strong, .info .secondary { text-overflow:ellipsis; overflow:hidden; white-space:nowrap; display:block }
 .info strong { font-size:15px; font-weight:620 }
-.info .english { color:#52637a; font-size:13px; margin-top:2px }
+.info .secondary { color:#52637a; font-size:13px; margin-top:2px }
 .info small { display:block; margin-top:7px; color:var(--muted); font-size:12px }
 .hit img { width:72px; height:48px; object-fit:contain; border:1px solid #e0e6ee; border-radius:5px; background:white; align-self:center }
 article { padding:26px clamp(22px,2.45vw,42px) 40px; overflow-wrap:anywhere; outline:none!important }
@@ -109,12 +108,13 @@ dialog div button:hover { background:var(--light) }
 @media (max-width:760px) {
   body { display:block; height:auto }
   .shell { width:calc(100% - 24px) }
-  header .shell { height:58px; justify-content:space-between; gap:6px }
+  header .shell { padding:10px 0; justify-content:space-between; gap:8px }
   .brand { font-size:17px; gap:7px }
   .brand svg { width:23px }
   .brand span { padding-left:7px; font-size:14px }
-  .segment button { padding:4px 9px }
-  .status,.primary span { display:none }
+  .setting { gap:4px }
+  .setting select { padding:5px }
+  .status,.primary [aria-hidden] { display:none }
   main { padding:12px 0 }
   form { flex-wrap:wrap; justify-content:space-between; gap:6px }
   .input { flex:1 0 100%; border-bottom:1px solid var(--line); padding:0 5px }
@@ -132,4 +132,7 @@ dialog div button:hover { background:var(--light) }
   .bodyText { font-size:15px }
   .galleryTitle { margin-top:15px }
   figure button { padding:10px }
+}
+@media (max-width:550px) {
+  .brand { flex-basis:100% }
 }

@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>HP 50g · 手册检索</title>
+  <title>HP 50g · Manual search</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
@@ -15,45 +15,58 @@
       <rect x="6" y="6" width="19" height="8" rx="1.5" fill="#d7f0ff"/>
       <path d="M7 19h2m5 0h2m5 0h2M7 24h2m5 0h2M7 29h2m5 0h2" stroke="white" stroke-width="2.6" stroke-linecap="round"/>
       <rect x="20" y="23" width="5" height="7" rx="1.5" fill="#ffbd58"/>
-    </svg>HP 50g <span>手册检索</span></div>
-    <div class="status">本地知识库</div>
-    <div id="language" class="segment" aria-label="正文语言">
-      <button data-lang="both" aria-pressed="true">双语</button>
-      <button data-lang="zh" aria-pressed="false">中文</button>
-      <button data-lang="en" aria-pressed="false">EN</button>
-    </div>
+    </svg>HP 50g <span data-label="searchTitle">Manual search</span></div>
+    <div class="status" data-label="local">Local index</div>
+    <label class="setting"><span data-label="ui">Interface</span>
+      <select id="language">
+        <option value="en" lang="en">English</option><option value="zh" lang="zh-CN">中文</option>
+      </select>
+    </label>
+    <label class="setting"><span data-label="body">Content</span>
+      <select id="bodyLanguage">
+        <option value="en" data-label="english">English</option>
+        <option value="zh" data-label="chinese">Chinese</option>
+        <option value="both" data-label="both">Both</option>
+      </select>
+    </label>
   </div></header>
   <main class="shell">
     <form>
       <label class="input">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
-        <input type="search" name="q" aria-label="查询内容" placeholder="输入中文、English、命令名或知识块编号" required autocomplete="off" maxlength="512">
+        <input type="search" name="q" data-aria="query" aria-label="Search query" placeholder="English, Chinese, command or block ID" required autocomplete="off" maxlength="512">
       </label>
-      <select name="mode" aria-label="检索方式">
-        <option value="hybrid">混合检索</option><option value="text">关键词</option><option value="vector">向量检索</option>
+      <select name="mode" data-aria="mode" aria-label="Search mode">
+        <option value="hybrid" data-label="hybrid">Hybrid</option>
+        <option value="text" data-label="text">Keyword</option>
+        <option value="vector" data-label="vector">Vector</option>
       </select>
-      <select name="top" aria-label="结果数">
-        <option value="5">前 5 条</option><option selected value="10">前 10 条</option>
-        <option value="20">前 20 条</option><option value="50">前 50 条</option>
+      <select name="top" data-aria="count" aria-label="Number of results">
+        <option value="5">Top 5</option><option selected value="10">Top 10</option>
+        <option value="20">Top 20</option><option value="50">Top 50</option>
       </select>
-      <button class="primary">检索 <span>↵</span></button>
+      <button class="primary"><span data-label="search">Search</span> <span aria-hidden="true">↵</span></button>
     </form>
     <div id="message" role="status"></div>
     <div class="layout">
       <aside>
-        <nav aria-label="检索结果类型">
-          <button id="blocks" aria-pressed="true">知识块 <span></span></button>
-          <button id="pictures" aria-pressed="false">图片 <span></span></button>
+        <nav data-aria="resultType" aria-label="Result type">
+          <button id="blocks" aria-pressed="true"><span data-label="blocks">Blocks</span> <span class="count"></span></button>
+          <button id="pictures" aria-pressed="false"><span data-label="pictures">Images</span> <span class="count"></span></button>
           <small id="elapsed"></small>
         </nav>
         <div id="hits"></div>
       </aside>
-      <article tabindex="-1" aria-label="命中详情"></article>
+      <article tabindex="-1" data-aria="details" aria-label="Result details"></article>
     </div>
   </main>
-  <dialog aria-label="查看原图">
-    <div><strong id="caption"></strong><button id="prev" aria-label="上一张">←</button><button id="next" aria-label="下一张">→</button><button id="close" aria-label="关闭">×</button></div>
-    <button id="canvas" aria-label="切换放大和适应窗口"><img alt=""></button>
+  <dialog data-aria="preview" aria-label="View original image">
+    <div><strong id="caption"></strong>
+      <button id="prev" data-aria="previous" aria-label="Previous image">←</button>
+      <button id="next" data-aria="next" aria-label="Next image">→</button>
+      <button id="close" data-aria="close" aria-label="Close">×</button>
+    </div>
+    <button id="canvas" data-aria="zoom" aria-label="Toggle between zoom and fit to window"><img alt=""></button>
   </dialog>
 </body>
 </html>

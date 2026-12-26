@@ -300,14 +300,16 @@ If you already have the original database, run the following commands from the r
 root. That edition stores Chinese and English search indexes separately from the source
 English text. Original page images preserve tables, key legends, and mathematical
 formulas. The PDF text layer can be copied. Consult the page image for special glyphs
-and two-dimensional layout. The CLI's `--full` flag prints full text and image paths.
-In JSON, `original` holds the source passage, while `bodyZh` and `bodyEn` hold search
-descriptions. IDs are local to each database edition. The first query below searches
-for “unit conversion” in Chinese.
+and two-dimensional layout. The CLI prints English titles and previews by default and
+Chinese ones for queries containing Han characters. Use `--full` for both languages,
+complete text and image paths. With `--json`, `original` holds the source passage, while
+`bodyZh` and `bodyEn` hold search descriptions. IDs are local to each database edition.
+The second query below searches for “unit conversion” in Chinese.
 
 ```sh
 kb=tools/ai-assistant/knowledge-base
 db="$kb/local/handbooks-original/HP50g-original.sqlite"
+node "$kb/query.mjs" "random matrix" --db "$db" --mode text
 node "$kb/query.mjs" "单位换算" --db "$db" --mode text --full
 node "$kb/serve.mjs" --db "$db"
 ```
@@ -318,10 +320,23 @@ Omit `--db` to use the older bilingual summary database.
 node tools/ai-assistant/knowledge-base/serve.mjs
 ```
 
-Open the [local search page](http://127.0.0.1:5077/) and enter a query, command name, or
-block ID. Change the port with `--port`. The service listens on loopback only. Stop it
-with Ctrl+C. Click a figure to enlarge it, use the left and right arrows to browse, and
-press Esc to close. Source-page links open the two English manuals under `reference/`.
+Open the [local search page](http://127.0.0.1:5077/?mode=text) for keyword search without
+a model. The service listens on loopback only. Change the port with `--port` and select the
+database at launch with `--db`. Stop it with Ctrl+C.
+
+The page opens in English. **Interface** changes the controls, status, and error messages.
+**Content** selects English, Chinese, or both for titles, descriptions, and page captions.
+Both settings update the current results without resubmitting the query or changing the
+original text and images. Click an image to enlarge it, use the left and right arrows to
+browse, and press Esc to close. Source-page links open the English PDFs under `reference/`.
+
+Copy the page URL to share a search on the same database. For example,
+[an English interface with bilingual results](http://127.0.0.1:5077/?lang=en&body=both&q=random+matrix&mode=text&top=5)
+shows five matches. Set `lang=en` or `lang=zh` for the interface and `body=en`, `body=zh`,
+or `body=both` for the content. Omit `body` to follow the initial interface language.
+Enter a query, command, or block ID in `q`. If omitted, the page starts with “random matrix”
+or “随机矩阵” in the chosen interface language. The default `mode` is `hybrid`, with
+`text` and `vector` also available. Set `top` from 1 to 50 (default 10).
 
 - **Keyword search** matches commands, IDs, bilingual titles, body text, and captions.
   The Images tab lists figures attached to matching blocks.
@@ -347,7 +362,7 @@ uv venv --python 3.12 "$kb/local/.query-venv"
 uv pip install --python "$kb/local/.query-venv/bin/python" mlx-embeddings==0.1.0 mlx-lm==0.32.2 mlx==0.33.0 numpy==2.5.5 mlx-vlm==0.8.6 transformers==5.27.1
 node "$kb/query.mjs" "随机矩阵" --top 5 --json
 node "$kb/query.mjs" "PR1" --mode text --full
-node --test "$kb/query.test.mjs"
+node --test "$kb/query.test.mjs" "$kb/viewer.test.mjs"
 ```
 
 <a id="从命令行检索应用手册库"></a>
