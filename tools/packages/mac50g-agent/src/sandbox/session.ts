@@ -261,12 +261,12 @@ export class SandboxAttempt {
     if (evidence.receipt) {
       if (!paper || this.paper && evidence.printer?.addedBytes === undefined ||
           evidence.display?.kind === 'mainStack' && !evidence.stack) throw new SandboxFailure('missingReadback');
+      this.candidate.record(input, raw, evidence, this.paper, paper);
       this.paper = paper;
       this.evidenceIDs.add(evidence.receipt);
       this.addedBytes += evidence.printer?.addedBytes ?? 0;
       this.inputs += raw.confirmed.length;
       this.canOpenDocument = !!raw.canOpenDocument;
-      this.candidate.record(input, raw, evidence);
       // Saving a new recovery point is useful even though the screen stays the same. Limit
       // repeated saves and cycles separately from failed gestures and repeated reads.
       const state = JSON.stringify([evidence.display, evidence.stack, paper.bytes]);

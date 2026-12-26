@@ -1347,3 +1347,9 @@ Append corrections with a clear reference to the original claim. See the
 - Retire the old control service immediately. During successful sandbox activation, seal the private link to new work and allow only the outstanding document response to complete. Release the detached panel on EOF after the log flush, or after five seconds if its peer stops responding.
 - Retire the old web run gate on success and on ambiguous document delivery. Ordinary switches retain their previous cancellation behavior. A failed activation keeps the current panel and native error path available.
 - Passed 19 native document and private-link tests and 15 Node transport tests, including an outstanding reply, queued stale work, disconnection, a missing document acknowledgment and refusal of new chats on a retired sidecar.
+
+## 2026-12-27 — 0729 — Verify private print copies and omit abandoned calculations
+
+- Reproduced a proposal with two PR1 commands and only one virtual print. Match every trailing copy against raw bytes and wrapped text for the observed object. Keep exchanges with unverifiable intermediate print targets private.
+- Drop an unprinted prefix that returns to the original stack. Do not propose remaining destructive stack edits. A PUSH, DROP and fresh PUSH now offers only the surviving input.
+- Passed 40 application, session, ledger and paper tests, including missing, excess and wrong copies, discarded experiments and uncertain foreground print delivery.

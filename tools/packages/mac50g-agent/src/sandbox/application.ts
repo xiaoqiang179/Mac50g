@@ -3,6 +3,7 @@ import { parseDisplayHeader } from '../calculator-state.js';
 import { commandPaths, encodeCommand } from '../sequence/command.js';
 import { requiresCAS } from '../sequence/effects.js';
 import { MAX_SEQUENCE_STEPS, parseLiteral } from '../sequence/input.js';
+import { matchesTopCopies, type PaperSnapshot } from '../sequence/paper.js';
 import { decodeRawObject } from '../sequence/raw-object.js';
 import type { SequenceStack } from '../sequence/result.js';
 import type { NativeFrame, SandboxEvidence } from './receipt.js';
@@ -89,9 +90,15 @@ export class ApplicationCandidate {
   private prints = 0;
   private blocked = false;
 
-  record(input: DeviceAction, raw: NativeFrame, evidence: SandboxEvidence) {
+  record(input: DeviceAction, raw: NativeFrame, evidence: SandboxEvidence,
+      previous: PaperSnapshot | undefined, paper: PaperSnapshot) {
     if (this.blocked) return;
+    const before = this.prints;
     if (!this.accept(input, raw, evidence.printer?.addedBytes ?? 0)) this.blocked = true;
+    const count = this.prints - before;
+    if (count && (!previous || !evidence.stack || !matchesTopCopies(previous, paper, evidence.stack, count))) {
+      this.blocked = true;
+    }
   }
 
   private accept(input: DeviceAction, raw: NativeFrame, added: number) {
@@ -133,6 +140,8 @@ export class ApplicationCandidate {
     if (!next || !raw.stack || angle !== this.angle || this.steps.length + next.length > MAX_SEQUENCE_STEPS) return false;
     const before = this.prints;
     for (const step of next) {
+      // Only the final top object can be checked against this frame's tape.
+      if (this.prints > before && !('cmd' in step && step.cmd === 'PR1')) return false;
       if ('push' in step) this.depth++;
       else {
         const cmd = encodeCommand(step.cmd);
@@ -141,10 +150,12 @@ export class ApplicationCandidate {
         this.depth += cmd.outputs - cmd.inputs;
         if (cmd.effect === 'print') this.prints++;
       }
+      this.steps.push(step);
+      // A discarded trial that returned to the untouched baseline contributes no result.
+      if (this.depth === 0 && !this.prints) this.steps = [];
     }
     if ((added > 0) !== (this.prints > before) || raw.stack.length !== this.base.length + this.depth ||
         !isDeepStrictEqual(raw.stack.slice(this.depth), this.base)) return false;
-    this.steps.push(...next);
     this.last = raw.stack;
     return true;
   }
@@ -152,6 +163,7 @@ export class ApplicationCandidate {
   proposal(evidence: SandboxEvidence, values: string[]): SandboxApplication | undefined {
     if (this.blocked || this.pending.length || this.body || !this.angle || !this.depth ||
         !evidence.stack || values.length !== this.depth) return;
+    if (this.steps.some(step => 'cmd' in step && ['DROP', 'DROP2'].includes(step.cmd))) return;
     const expected = evidence.stack.levels.slice(0, this.depth);
     if (!isDeepStrictEqual(expected.map(level => level.value), values)) return;
     return structuredClone({ steps: this.steps, expected, prints: this.prints, angle: this.angle });

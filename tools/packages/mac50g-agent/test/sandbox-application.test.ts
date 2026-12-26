@@ -27,8 +27,8 @@ async function fixture() {
       }
       if (paper) {
         frame.paperText = paper;
-        frame.paperLines = 1;
-        frame.paper = Buffer.from(paper + '\n').toString('base64');
+        frame.paperLines = paper.split('\n').length;
+        frame.paper = Buffer.from(paper.replaceAll('\n', '\r\n') + '\r\n').toString('base64');
       }
       if (action.segments) {
         frame.confirmed = action.segments.flatMap(s => s.gestures.map(g => 'key' in g ? [g.key] : g.chord));
@@ -74,6 +74,22 @@ test('translate only the compiled, evaluated subset into ordinary operations and
   assert.deepEqual(plan.steps, [{ push: '2' }, { push: '3' }, { cmd: '+' }, { cmd: 'PR1' }]);
   assert.equal(plan.prints, 1);
   assert.doesNotMatch(JSON.stringify(plan), /keys|evaluate|program|paper|session/);
+});
+
+test('require every virtual copy to match the target and omit discarded experiments', async () => {
+  for (const tape of ['5', '4\n5', '5\n5', '5\n5\n5']) {
+    const { send, turn } = await fixture();
+    await send(enter('5 PR1 PR1'), [0, 7], '1: « 5 PR1 PR1 »');
+    await send(evaluate, [5, 7], '1: 5', tape);
+    assert.equal(turn.delivery(['5'])!.application?.prints, tape === '5\n5' ? 2 : undefined);
+  }
+  const { send, turn } = await fixture();
+  await send(keys('nine', 'enter'), [9, 7]);
+  await send(keys('backspace'), [7]);
+  await send(keys('five', 'enter'), [5, 7]);
+  assert.deepEqual(turn.delivery(['5'])!.application?.steps, [{ push: '5' }]);
+  await send(keys('nine', 'enter', 'backspace'), [5, 7]);
+  assert.equal(turn.delivery(['5'])!.application, undefined);
 });
 
 test('unproven inputs, old stack dependencies, changed suffixes and accidental printing stay private', async () => {

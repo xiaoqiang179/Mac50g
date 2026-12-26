@@ -116,6 +116,19 @@ function matchesScreen(raw: Buffer, pixels?: Uint8Array) {
   return true;
 }
 
+function matchesObjects(before: PaperSnapshot, after: PaperSnapshot, appended: Buffer, lines?: string[]) {
+  // Match bytes, physical wrapping and objects. Never assume UTF-8 for an unverified printer encoding.
+  return !!lines && !lines.some(line => /[^ -~]/.test(line)) &&
+    appended.equals(Buffer.from(lines.join('\r\n') + '\r\n', 'ascii')) && matchesPrintedLines(before, after, lines);
+}
+
+export function matchesTopCopies(before: PaperSnapshot, after: PaperSnapshot, stack: SequenceStack, count: number) {
+  const { appended } = change(before, after);
+  const lines = expectedLines(stack, false);
+  return !!appended && !!lines && count > 0 &&
+    matchesObjects(before, after, appended, Array.from({ length: count }, () => lines).flat());
+}
+
 export function verifyPaperStep(
   before: Reading, after: Reading, command: string | undefined, stack: SequenceStack | null, pixels?: Uint8Array,
 ): { delta: PaperDelta; verified: boolean; issue?: SequenceDiagnostic } {
@@ -129,10 +142,7 @@ export function verifyPaperStep(
     }
   } else if (command === 'PR1' || command === 'PRST') {
     const lines = expectedLines(stack, command === 'PRST');
-    // Match bytes, physical wrapping, and objects. Never assume UTF-8 for an unverified printer encoding.
-    if (!lines || lines.some(line => /[^ -~]/.test(line)) ||
-        !appended.equals(Buffer.from(lines.join('\r\n') + '\r\n', 'ascii')) ||
-        !matchesPrintedLines(before, after, lines)) {
+    if (!matchesObjects(before, after, appended, lines)) {
       return fail('paperObjects');
     }
   } else if (appended.length) return fail('unexpectedPrint');
