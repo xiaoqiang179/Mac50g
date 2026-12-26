@@ -1,6 +1,18 @@
+import { sequenceEn } from '../locales/sequence-en.js';
+import { errorTextFor, type SequenceDiagnostic } from './diagnostic.js';
+
 export interface PressReceipt {
   accepted: string[];
-  failure?: { code: string; message: string; inputSent: boolean | null };
+  failure?: { code: string; diagnostic: SequenceDiagnostic; inputSent: boolean | null };
+}
+
+// Share the same receipt fields for an approved ON and a task keystroke.
+// An absent or malformed receipt must not be rendered as zero input.
+export function describeReceipt({ failure, accepted }: PressReceipt) {
+  if (!failure) return { status: 'ok', accepted, inputSent: true };
+  const { code, diagnostic, inputSent } = failure;
+  return { status: 'error', accepted: inputSent === null ? null : accepted, inputSent,
+    error: { code, message: sequenceEn[diagnostic], inputSent }, errorText: errorTextFor(diagnostic) };
 }
 
 export function checkReceipt(value: unknown, keys: readonly string[]): PressReceipt {
@@ -12,13 +24,13 @@ export function checkReceipt(value: unknown, keys: readonly string[]): PressRece
       !keys.slice(0, accepted.length).every((key, i) => accepted[i] === key) ||
       typeof raw?.cancelled !== 'boolean' || !Array.isArray(raw.rejected) || raw.rejected.length) {
     return { accepted: [], failure: {
-      code: 'invalid_receipt', message: '未收到可信的按键回执，已停止，勿重新发送', inputSent: null,
+      code: 'invalid_receipt', diagnostic: 'invalidReceipt', inputSent: null,
     } };
   }
   if (raw.cancelled || accepted.length !== keys.length) {
     return { accepted, failure: {
       code: raw.cancelled ? 'press_cancelled' : 'partial_press',
-      message: raw.cancelled ? '宿主已取消按键序列' : '宿主只接收了部分按键',
+      diagnostic: raw.cancelled ? 'pressCancelled' : 'partialPress',
       inputSent: accepted.length > 0,
     } };
   }

@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { sequenceEn } from '../locales/sequence-en.js';
+import type { SequenceDiagnostic } from './diagnostic.js';
 import { stackVerifier } from './checks.js';
 import { paperDelta, verifyPaperStep } from './paper.js';
 import type { ValueRef } from './permissions.js';
@@ -38,7 +40,7 @@ function remainingFits(plan: PreparedSequence, confirmed: number, used: number, 
 
 interface SequenceEvidence {
   record(after: SequenceObservation): SequenceReply | undefined;
-  stop(code: string, message: string, inputSent: boolean | null, after?: SequenceObservation,
+  stop(code: string, diagnostic: SequenceDiagnostic, inputSent: boolean | null, after?: SequenceObservation,
     uncertain?: boolean): SequenceReply;
 }
 
@@ -82,11 +84,11 @@ export function startEvidence(plan: PreparedSequence, initial: SequenceObservati
   }
 
   function current() {
-    if (finished) throw Error('序列已停止，禁止继续追加步骤');
+    if (finished) throw Error('Cannot append steps to a stopped sequence');
     return plan.steps[steps.length];
   }
 
-  function stop(code: string, message: string, inputSent: boolean | null, after?: SequenceObservation,
+  function stop(code: string, diagnostic: SequenceDiagnostic, inputSent: boolean | null, after?: SequenceObservation,
       uncertain = false): SequenceReply {
     const { step, op } = current();
     const executed = steps.length;
@@ -95,11 +97,11 @@ export function startEvidence(plan: PreparedSequence, initial: SequenceObservati
     if (inputSent === false) after = previous;
     else steps.push({ step, op, stack: after?.stack ?? null });
     const result = { ...fields(after), executed };
-    const error = { code, message, step };
+    const error = { code, message: sequenceEn[diagnostic], step };
     const lcd = after?.frame?.lcd ?? null;
     return finish(inputSent === null || inputSent && uncertain
-      ? { lcd, result: { ...result, status: 'unknown', error: { ...error, inputSent } } }
-      : { lcd, result: { ...result, status: 'interrupted', error: { ...error, inputSent } } });
+      ? { diagnostic, lcd, result: { ...result, status: 'unknown', error: { ...error, inputSent } } }
+      : { diagnostic, lcd, result: { ...result, status: 'interrupted', error: { ...error, inputSent } } });
   }
 
   function record(after: SequenceObservation): SequenceReply | undefined {
@@ -109,19 +111,19 @@ export function startEvidence(plan: PreparedSequence, initial: SequenceObservati
     // justify a different frame.
     const paper = verifyPaperStep(previous.paper, after.paper, command, previous.stack, previous.frame?.pixels);
     const mismatch = !after.issue && (after.frame?.display?.text.split('\n')[0] !== header
-      ? '计算器状态栏与预检时不符' : verifyStack(current(), after));
+      ? 'headerChanged' : verifyStack(current(), after));
     if (after.issue || !after.stack || !after.frame?.display || !paper.verified || mismatch) {
       const code = after.issue ?? (mismatch ? 'stack_mismatch' : 'paper_mismatch');
       const popup = code === 'not_main_stack';
-      const message = popup ? '计算器未回到主栈，请核对屏幕' :
-        mismatch || paper.issue || '缺少连续稳定的完整现场，不能确认本步，请勿重复输入';
-      return stop(code, message, true, after, !popup && !mismatch);
+      const diagnostic = popup ? 'popup' :
+        mismatch || paper.issue || 'incompleteReadback';
+      return stop(code, diagnostic, true, after, !popup && !mismatch);
     }
     const entry = { step, op, stack: after.stack };
     const result = { ...fields(after), status: 'completed' as const, executed: step,
       steps: [...steps, entry], stack: after.stack, display: after.frame.display };
     if (bytes(result) > MAX_RESULT_BYTES) {
-      return stop('evidence_budget', '实际完整轨迹已超出预算，保留当步证据并停止', true, after);
+      return stop('evidence_budget', 'recordLimit', true, after);
     }
     steps.push(entry);
     previous = after;
@@ -129,7 +131,7 @@ export function startEvidence(plan: PreparedSequence, initial: SequenceObservati
     confirmed?.(after);
     if (step === total) return finish({ result, lcd: after.frame.lcd });
     if (!remainingFits(plan, step, bytes(steps), after)) {
-      return stop('evidence_budget', '按实测大小无法完整读回后续步骤，已在下一步发键前停止', false);
+      return stop('evidence_budget', 'nextLimit', false);
     }
     return undefined;
   }

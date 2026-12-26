@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { bindTimeoutSignal } from '../abort.js';
+import { sequenceEn } from '../locales/sequence-en.js';
 import { CalculatorSession } from '../calculator-session.js';
 import { DEFAULT_TIMEOUT_MS, lockTtlMs, MAX_LOCK_TTL_MS } from '../limits.js';
 import type { MCPToolHandle } from '../mcp-client.js';
@@ -208,10 +209,10 @@ export function authorizeSequence(
       if (released && !released.unlocked && reply.result.status === 'completed') {
         // The state was saved but release is unconfirmed. Block immediate writes on the next turn.
         latest = previous;
-        reply = { lcd: reply.lcd, result: {
+        reply = { diagnostic: 'unlockUnknown', lcd: reply.lcd, result: {
           ...reply.result, status: 'unknown', executed: total - 1,
           error: { step: total, inputSent: true, code: 'release_unknown',
-            message: '已读回末步，但未确认解锁，请勿重复执行' },
+            message: sequenceEn.unlockUnknown },
         } };
       }
       if (continuation) {

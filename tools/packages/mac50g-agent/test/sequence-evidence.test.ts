@@ -91,7 +91,7 @@ test('Distinguish confirmed, attempted, and unsent steps on disconnect, missing 
   for (const inputSent of [null, false] as const) {
     const evidence = await setup();
     evidence.record(first);
-    const { result, lcd } = evidence.stop('stopped', '测试停止', inputSent);
+    const { result, lcd } = evidence.stop('stopped', 'cancelled', inputSent);
     assert.ok(result.status === 'interrupted' || result.status === 'unknown');
     assert.equal(result.status, inputSent === null ? 'unknown' : 'interrupted');
     assert.equal(result.error.step, 2);

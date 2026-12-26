@@ -541,3 +541,12 @@ Append corrections with a clear reference to the original claim. See the
 - TypeScript compiled. Two focused runs passed 65 and 29 checks respectively.
   They covered five distinct invalid-input causes, unchanged delivery to the
   model and page, no keys after denial in either language, and recovery checks.
+
+## 2026-12-26 — 0660 — Report incomplete input and readback in the selected language
+
+- Carried typed causes through partial and missing receipts, stack checks, tape
+  verification, readback limits, and unlock failures. Shared the receipt summary
+  for ON and task steps. Preserved unknown input as null and refused replay.
+- TypeScript compiled. Focused runs passed 57 and 49 checks. Lost and partial
+  receipts each sent one batch in scripted English and Chinese sessions. A
+  mismatched stack returned the observed 3, never the requested 2.

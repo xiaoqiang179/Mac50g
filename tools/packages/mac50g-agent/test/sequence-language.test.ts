@@ -99,3 +99,40 @@ test('Declining review sends no keys and delivers one consistent answer, event, 
     assert.deepEqual(rows.find(r => r.type === 'tool_result')?.errorText, tool.errorText);
   }
 });
+
+test('Lost and partial receipts retain their transmission state and never trigger a second input', async () => {
+  for (const language of ['en', 'zh-Hans'] as const) {
+    for (const lost of [true, false]) {
+      const { host, answer, tool, rows } = await submit(language, true, f => {
+        const call = f.transport.handle;
+        f.transport.handle = async (...args) => {
+          const receipt = await call(...args);
+          if (args[0] !== 'press_keys') return receipt;
+          if (lost) throw Error('private transport detail');
+          return { accepted: ['two'], cancelled: false, rejected: [] };
+        };
+      });
+      const key = lost ? 'receiptLost' : 'partialPress';
+      assert.deepEqual(host.press(), [['two', 'enter']]);
+      assert.equal(answer.status, lost ? 'unknown' : 'partial');
+      assert.equal(answer.answer, (language === 'en' ? sequenceEn : sequenceZhHans)[key]);
+      assert.equal(tool.error, answer.answer);
+      assert.deepEqual(tool.errorText, { en: sequenceEn[key], 'zh-Hans': sequenceZhHans[key] });
+      const verify = rows.find(r => r.stage === 'verify');
+      assert.equal(verify?.inputSent, lost ? null : true);
+      assert.deepEqual(verify?.accepted, lost ? null : ['two']);
+      assert.deepEqual(verify?.errorText, tool.errorText);
+      if (!lost) assert.deepEqual(rows.find(r => r.stage === 'receipt')?.errorText, tool.errorText);
+      assert.doesNotMatch(JSON.stringify([rows, answer]), /private transport detail/);
+    }
+  }
+});
+
+test('An incorrect object keeps its actual value even when the host explains the mismatch in English', async () => {
+  const { host, answer, tool } = await submit('en', true, f => { f.frames[1] = f.raw(3, 7); });
+  assert.equal(answer.status, 'partial');
+  assert.equal(answer.answer, sequenceEn.stackValue);
+  assert.equal(answer.stack?.text, '3');
+  assert.equal(tool.errorText?.['zh-Hans'], sequenceZhHans.stackValue);
+  assert.deepEqual(host.press(), [['two', 'enter']]);
+});

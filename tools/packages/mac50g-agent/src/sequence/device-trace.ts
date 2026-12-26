@@ -1,9 +1,10 @@
 import type { MCPToolHandle } from '../mcp-client.js';
+import { errorTextFor } from './diagnostic.js';
 import type { SequenceAuthorization } from './execute.js';
 import { paperDelta } from './paper.js';
 import type { PreparedSequence } from './preflight.js';
 import type { SequenceObservation } from './readback.js';
-import type { PressReceipt } from './receipt.js';
+import { describeReceipt, type PressReceipt } from './receipt.js';
 import type { SequenceReply } from './result.js';
 import { observedScene, type SequenceTrace } from './trace.js';
 
@@ -76,10 +77,10 @@ export class DeviceTrace {
     return {
       receipt: (receipt: PressReceipt) => {
         queuedAt = performance.now();
-        const { failure } = receipt;
-        accepted = failure?.inputSent === null ? null : receipt.accepted;
-        this.events.write('device_step', 'receipt', failure ? 'error' : 'ok', {
-          step, accepted, inputSent: failure ? failure.inputSent : true, error: failure,
+        const { status, ...fields } = describeReceipt(receipt);
+        accepted = fields.accepted;
+        this.events.write('device_step', 'receipt', status, {
+          step, ...fields,
           durationMs: Math.round(queuedAt - start),
         });
       },
@@ -94,6 +95,7 @@ export class DeviceTrace {
         const to = after?.device?.inputRevision;
         this.events.write('device_step', 'verify', failed?.status ?? 'ok', {
           step, op, keys, accepted, inputSent: failed ? failed.error.inputSent : true, error: failed?.error,
+          errorText: failed && errorTextFor(reply?.diagnostic),
           before: observedScene(before), after: observedScene(after),
           printer: paperDelta(before?.paper ?? null, after?.paper ?? null),
           inputCountDelta: from !== undefined && to !== undefined ? to - from : null,

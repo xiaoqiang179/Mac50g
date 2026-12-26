@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { sequenceEn } from '../locales/sequence-en.js';
 import { parseSequence, rejected } from './validation.js';
 export { parseSequence as preflightSequence } from './validation.js';
 import { sameStep, sequenceRecordSchema, type SequenceReply } from './result.js';
@@ -23,9 +24,9 @@ export class SequenceReplay implements SequenceExecutor {
     if ('result' in request) return request;
     const total = request.steps.length;
     if (signal?.aborted) {
-      return { lcd: null, result: {
+      return { diagnostic: 'replayCancelled', lcd: null, result: {
         status: 'interrupted', total, executed: 0, steps: [], stack: null, display: null, printer: null,
-        error: { code: 'cancelled', message: '操作已取消', step: 1, inputSent: false },
+        error: { code: 'cancelled', message: sequenceEn.replayCancelled, step: 1, inputSent: false },
       } };
     }
     if (this.uncertain) return rejected(total, null, 'unknown_state', 'priorUnknown');

@@ -1,3 +1,4 @@
+import type { SequenceDiagnostic } from './diagnostic.js';
 import { z } from 'zod';
 import { arrayPrintLines, matchesPrintedLines, printLines } from '../print-lines.js';
 import { parseLiteral } from './input.js';
@@ -117,14 +118,14 @@ function matchesScreen(raw: Buffer, pixels?: Uint8Array) {
 
 export function verifyPaperStep(
   before: Reading, after: Reading, command: string | undefined, stack: SequenceStack | null, pixels?: Uint8Array,
-): { delta: PaperDelta; verified: boolean; issue?: string } {
+): { delta: PaperDelta; verified: boolean; issue?: SequenceDiagnostic } {
   const { delta, appended } = change(before, after);
-  const fail = (issue: string) => ({ delta, verified: false, issue });
-  if (!before || !after || !appended) return fail('纸带不可读、已重置或旧内容发生变化，无法核实增量');
+  const fail = (issue: SequenceDiagnostic) => ({ delta, verified: false, issue });
+  if (!before || !after || !appended) return fail('paperUnavailable');
   if (command === 'PRLCD') {
     if (after.graphicsLineCount !== before.graphicsLineCount + 10 || after.lineCount !== before.lineCount + 10 ||
         delta.text !== '\n'.repeat(9) || !matchesScreen(appended, pixels)) {
-      return fail('无法将新增纸带图形与打印时的完整 LCD 逐像素核对');
+      return fail('paperScreen');
     }
   } else if (command === 'PR1' || command === 'PRST') {
     const lines = expectedLines(stack, command === 'PRST');
@@ -132,8 +133,8 @@ export function verifyPaperStep(
     if (!lines || lines.some(line => /[^ -~]/.test(line)) ||
         !appended.equals(Buffer.from(lines.join('\r\n') + '\r\n', 'ascii')) ||
         !matchesPrintedLines(before, after, lines)) {
-      return fail('新增纸带与打印前的对象、顺序或份数不符，无法确认打印');
+      return fail('paperObjects');
     }
-  } else if (appended.length) return fail('未请求打印的步骤出现纸带新增字节');
+  } else if (appended.length) return fail('unexpectedPrint');
   return { delta, verified: true };
 }

@@ -6,7 +6,7 @@ import type { MCPToolHandle } from '../mcp-client.js';
 import type { SequenceDiagnostic } from './diagnostic.js';
 import { observeMCP } from './device-trace.js';
 import { readSequenceSnapshot, type SequenceObservation } from './readback.js';
-import { checkReceipt } from './receipt.js';
+import { checkReceipt, describeReceipt } from './receipt.js';
 import { describeScene, observeStage, type SequenceTrace } from './trace.js';
 
 interface WakeRequest {
@@ -44,10 +44,7 @@ export async function wakeForReview({ before, client, current, keys, signal, tra
     const receipt = await observeStage(trace, 'wake_send', async () => {
       const raw = await tools.callTool('press_keys', { keys: on, holdMs: 60, intervalMs: 300, sessionID, writeID }, signal);
       return checkReceipt(raw, on);
-    }, ({ failure, accepted }) => ({
-      status: failure ? 'error' : 'ok', inputSent: failure ? failure.inputSent : true,
-      accepted: failure?.inputSent === null ? null : accepted, error: failure,
-    }), { keys: on });
+    }, describeReceipt, { keys: on });
     keys.push(...receipt.accepted);
     if (receipt.failure) return receipt.failure.inputSent === false ? stale : unknown;
     after = await observeStage(trace, 'wake_read', () =>

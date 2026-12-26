@@ -1,3 +1,4 @@
+import type { SequenceDiagnostic } from './diagnostic.js';
 import { isDeepStrictEqual } from 'node:util';
 import { parseLiteral } from './input.js';
 import type { ValueRef } from './permissions.js';
@@ -52,19 +53,19 @@ export function stackVerifier(plan: PreparedSequence, initial: SequenceObservati
   // DUP, swaps, and preserved slots share references. Bind identity at the first
   // readback and require exact matches thereafter.
   const identities = new Map<ValueRef, string>();
-  return (step: Step, after: SequenceObservation): string | undefined => {
+  return (step: Step, after: SequenceObservation): SequenceDiagnostic | undefined => {
     if (!after.stack || step.expected.length !== after.stack.depth ||
-        after.identities.length !== after.stack.depth) return '读回栈深与预检的栈效果不符';
+        after.identities.length !== after.stack.depth) return 'stackDepth';
     for (const [i, ref] of step.expected.entries()) {
       const level = after.stack.levels[i];
       const id = after.identities[i];
       const old = 'level' in ref ? initial.identities[ref.level - 1] : identities.get(ref);
-      if (!id || (old !== undefined && id !== old)) return '旧对象、复制对象或栈顺序发生意外变化';
-      if (!matches(step.checks[i], level)) return '实际对象类别或尺寸与预检不符';
+      if (!id || (old !== undefined && id !== old)) return 'stackIdentity';
+      if (!matches(step.checks[i], level)) return 'stackType';
       if ('input' in ref && !old) {
         const source = inputs.get(ref.input);
         if (!source || !level.value || !isDeepStrictEqual(normalize(source), normalize(level.value))) {
-          return '实际入栈对象与获准的原值不符';
+          return 'stackValue';
         }
       }
       identities.set(ref, id);
