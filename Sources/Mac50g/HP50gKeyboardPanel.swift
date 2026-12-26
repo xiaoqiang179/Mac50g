@@ -2,12 +2,107 @@ import Mac50gHost
 import AppKit
 import Mac50gL10n
 
+/// Keep printed legends available without constructing a view or opening a calculator session.
+enum HP50gKeyboardLayout {
+    struct KeyDescriptor: Sendable {
+        let key: HP50gKey
+        let title: String
+        let leftShift: String?
+        let rightShift: String?
+        let alpha: String?
+    }
+
+    static let softRow = [
+        key(.soft1, "F1", leftShift: "Y=", alpha: "A"),
+        key(.soft2, "F2", leftShift: "WIN", alpha: "B"),
+        key(.soft3, "F3", leftShift: "GRAPH", alpha: "C"),
+        key(.soft4, "F4", leftShift: "2D/3D", alpha: "D"),
+        key(.soft5, "F5", leftShift: "TBLSET", alpha: "E"),
+        key(.soft6, "F6", leftShift: "TABLE", alpha: "F")
+    ]
+
+    static let rows: [[KeyDescriptor]] = [
+        softRow,
+        [
+            key(.apps, "APPS", leftShift: "FILES", rightShift: "BEGIN", alpha: "G"),
+            key(.mode, "MODE", leftShift: "CUSTOM", rightShift: "END", alpha: "H"),
+            key(.toolbox, "TOOL", leftShift: "i", rightShift: "|", alpha: "I")
+        ],
+        [
+            key(.variables, "VAR", leftShift: "UPDIR", rightShift: "COPY", alpha: "J"),
+            key(.store, "STO▶", leftShift: "RCL", rightShift: "CUT", alpha: "K"),
+            key(.next, "NXT", leftShift: "PREV", rightShift: "PASTE", alpha: "L")
+        ],
+        [
+            key(.history, "HIST", leftShift: "CMD", rightShift: "UNDO", alpha: "M"),
+            key(.evaluate, "EVAL", leftShift: "PRG", rightShift: "CHARS", alpha: "N"),
+            key(.quote, "'", leftShift: "MTRW", rightShift: "EQW", alpha: "O"),
+            key(.symbolic, "SYMB", leftShift: "MTH", rightShift: "CAT", alpha: "P"),
+            key(.backspace, "⌫", leftShift: "DEL", rightShift: "CLEAR")
+        ],
+        [
+            key(.power, "Yˣ", leftShift: "eˣ", rightShift: "LN", alpha: "Q"),
+            key(.squareRoot, "√X", leftShift: "X²", rightShift: "ˣ√Y", alpha: "R"),
+            key(.sine, "SIN", leftShift: "ASIN", rightShift: "Σ", alpha: "S"),
+            key(.cosine, "COS", leftShift: "ACOS", rightShift: "∂", alpha: "T"),
+            key(.tangent, "TAN", leftShift: "ATAN", rightShift: "∫", alpha: "U")
+        ],
+        [
+            key(.exponent, "EEX", leftShift: "10ˣ", rightShift: "LOG", alpha: "V"),
+            key(.negate, "+/−", leftShift: "≠", rightShift: "=", alpha: "W"),
+            key(.variable, "X", leftShift: "≤", rightShift: "<", alpha: "X"),
+            key(.reciprocal, "1/X", leftShift: "≥", rightShift: ">", alpha: "Y"),
+            key(.divide, "÷", leftShift: "ABS", rightShift: "ARG", alpha: "Z")
+        ],
+        [
+            key(.alpha, "ALPHA", leftShift: "USER", rightShift: "ENTRY"),
+            key(.seven, "7", leftShift: "S.SLV", rightShift: "NUM.SLV"),
+            key(.eight, "8", leftShift: "EXP&LN", rightShift: "TRIG"),
+            key(.nine, "9", leftShift: "FINANCE", rightShift: "TIME"),
+            key(.multiply, "×", leftShift: "[ ]", rightShift: "\" \"")
+        ],
+        [
+            key(.leftShift, "⇦"),
+            key(.four, "4", leftShift: "CALC", rightShift: "ALG"),
+            key(.five, "5", leftShift: "MATRICES", rightShift: "STAT"),
+            key(.six, "6", leftShift: "CONVERT", rightShift: "UNITS"),
+            key(.subtract, "−", leftShift: "( )", rightShift: "_")
+        ],
+        [
+            key(.rightShift, "⇨"),
+            key(.one, "1", leftShift: "ARITH", rightShift: "CMPLX"),
+            key(.two, "2", leftShift: "DEF", rightShift: "LIB"),
+            key(.three, "3", leftShift: "#", rightShift: "BASE"),
+            key(.add, "+", leftShift: "{ }", rightShift: "<< >>")
+        ],
+        [
+            key(.on, "ON", leftShift: "CONT", rightShift: "OFF"),
+            key(.zero, "0", leftShift: "∞", rightShift: "→"),
+            key(.decimal, ".", leftShift: "::", rightShift: "↵"),
+            key(.space, "SPC", leftShift: "π", rightShift: ","),
+            key(.enter, "ENTER", leftShift: "ANS", rightShift: "→NUM")
+        ]
+    ]
+
+    static let directions = [
+        key(.up, "▲"), key(.left, "◀"),
+        key(.right, "▶"), key(.down, "▼")
+    ]
+
+    private static func key(
+        _ key: HP50gKey, _ title: String,
+        leftShift: String? = nil, rightShift: String? = nil, alpha: String? = nil
+    ) -> KeyDescriptor {
+        KeyDescriptor(key: key, title: title, leftShift: leftShift, rightShift: rightShift, alpha: alpha)
+    }
+}
+
 @MainActor
 final class HP50gKeyboardPanel: NSView {
     var onKeyChange: ((HP50gKey, Bool) -> Void)?
     var isInputAllowed: (() -> Bool)?
     private var controls: [HP50gKey: CalculatorKeyControl] = [:]
-
+    private var renderedKeys: Set<HP50gKey> = []
     private var rows: [[CalculatorKeyControl]] = []
     private var directions: [CalculatorKeyControl] = []
 
@@ -22,85 +117,11 @@ final class HP50gKeyboardPanel: NSView {
         for control in controls.values { control.cancelInput() }
     }
 
-    private struct KeyDescriptor {
-        let key: HP50gKey
-        let title: String
-        let leftShift: String?
-        let rightShift: String?
-        let alpha: String?
-    }
-
-    private var renderedKeys: Set<HP50gKey> = []
-
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
 
-        let softRow = makeRow([
-            key(.soft1, "F1", leftShift: "Y=", alpha: "A"),
-            key(.soft2, "F2", leftShift: "WIN", alpha: "B"),
-            key(.soft3, "F3", leftShift: "GRAPH", alpha: "C"),
-            key(.soft4, "F4", leftShift: "2D/3D", alpha: "D"),
-            key(.soft5, "F5", leftShift: "TBLSET", alpha: "E"),
-            key(.soft6, "F6", leftShift: "TABLE", alpha: "F")
-        ])
-        let navigationBlock = makeNavigationBlock()
-        let lowerRows = [
-            makeRow([
-                key(.history, "HIST", leftShift: "CMD", rightShift: "UNDO", alpha: "M"),
-                key(.evaluate, "EVAL", leftShift: "PRG", rightShift: "CHARS", alpha: "N"),
-                key(.quote, "'", leftShift: "MTRW", rightShift: "EQW", alpha: "O"),
-                key(.symbolic, "SYMB", leftShift: "MTH", rightShift: "CAT", alpha: "P"),
-                key(.backspace, "⌫", leftShift: "DEL", rightShift: "CLEAR")
-            ]),
-            makeRow([
-                key(.power, "Yˣ", leftShift: "eˣ", rightShift: "LN", alpha: "Q"),
-                key(.squareRoot, "√X", leftShift: "X²", rightShift: "ˣ√Y", alpha: "R"),
-                key(.sine, "SIN", leftShift: "ASIN", rightShift: "Σ", alpha: "S"),
-                key(.cosine, "COS", leftShift: "ACOS", rightShift: "∂", alpha: "T"),
-                key(.tangent, "TAN", leftShift: "ATAN", rightShift: "∫", alpha: "U")
-            ]),
-            makeRow([
-                key(.exponent, "EEX", leftShift: "10ˣ", rightShift: "LOG", alpha: "V"),
-                key(.negate, "+/−", leftShift: "≠", rightShift: "=", alpha: "W"),
-                key(.variable, "X", leftShift: "≤", rightShift: "<", alpha: "X"),
-                key(.reciprocal, "1/X", leftShift: "≥", rightShift: ">", alpha: "Y"),
-                key(.divide, "÷", leftShift: "ABS", rightShift: "ARG", alpha: "Z")
-            ]),
-            makeRow([
-                key(.alpha, "ALPHA", leftShift: "USER", rightShift: "ENTRY"),
-                key(.seven, "7", leftShift: "S.SLV", rightShift: "NUM.SLV"),
-                key(.eight, "8", leftShift: "EXP&LN", rightShift: "TRIG"),
-                key(.nine, "9", leftShift: "FINANCE", rightShift: "TIME"),
-                key(.multiply, "×", leftShift: "[ ]", rightShift: "\" \"")
-            ]),
-            makeRow([
-                key(.leftShift, "⇦"),
-                key(.four, "4", leftShift: "CALC", rightShift: "ALG"),
-                key(.five, "5", leftShift: "MATRICES", rightShift: "STAT"),
-                key(.six, "6", leftShift: "CONVERT", rightShift: "UNITS"),
-                key(.subtract, "−", leftShift: "( )", rightShift: "_")
-            ]),
-            makeRow([
-                key(.rightShift, "⇨"),
-                key(.one, "1", leftShift: "ARITH", rightShift: "CMPLX"),
-                key(.two, "2", leftShift: "DEF", rightShift: "LIB"),
-                key(.three, "3", leftShift: "#", rightShift: "BASE"),
-                key(.add, "+", leftShift: "{ }", rightShift: "<< >>")
-            ]),
-            makeRow([
-                key(.on, "ON", leftShift: "CONT", rightShift: "OFF"),
-                key(.zero, "0", leftShift: "∞", rightShift: "→"),
-                key(.decimal, ".", leftShift: "::", rightShift: "↵"),
-                key(.space, "SPC", leftShift: "π", rightShift: ","),
-                key(.enter, "ENTER", leftShift: "ANS", rightShift: "→NUM")
-            ])
-        ]
-
-        rows = [softRow] + navigationBlock + lowerRows
-        directions = makeRow([
-            key(.up, "▲"), key(.left, "◀"),
-            key(.right, "▶"), key(.down, "▼")
-        ])
+        rows = HP50gKeyboardLayout.rows.map { $0.map(makeButton) }
+        directions = HP50gKeyboardLayout.directions.map(makeButton)
 
         precondition(
             renderedKeys == Set(HP50gKey.allCases),
@@ -118,21 +139,6 @@ final class HP50gKeyboardPanel: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
-    }
-
-    private func makeNavigationBlock() -> [[CalculatorKeyControl]] {
-        [
-            makeRow([
-                key(.apps, "APPS", leftShift: "FILES", rightShift: "BEGIN", alpha: "G"),
-                key(.mode, "MODE", leftShift: "CUSTOM", rightShift: "END", alpha: "H"),
-                key(.toolbox, "TOOL", leftShift: "i", rightShift: "|", alpha: "I")
-            ]),
-            makeRow([
-                key(.variables, "VAR", leftShift: "UPDIR", rightShift: "COPY", alpha: "J"),
-                key(.store, "STO▶", leftShift: "RCL", rightShift: "CUT", alpha: "K"),
-                key(.next, "NXT", leftShift: "PREV", rightShift: "PASTE", alpha: "L")
-            ])
-        ]
     }
 
     override var isFlipped: Bool { true }
@@ -175,11 +181,7 @@ final class HP50gKeyboardPanel: NSView {
         NSBezierPath(ovalIn: pad.insetBy(dx: 1, dy: 1)).fill()
     }
 
-    private func makeRow(_ descriptors: [KeyDescriptor]) -> [CalculatorKeyControl] {
-        descriptors.map(makeButton)
-    }
-
-    private func makeButton(_ descriptor: KeyDescriptor) -> CalculatorKeyControl {
+    private func makeButton(_ descriptor: HP50gKeyboardLayout.KeyDescriptor) -> CalculatorKeyControl {
         precondition(renderedKeys.insert(descriptor.key).inserted)
         let button = CalculatorKeyControl(
             key: descriptor.key,
@@ -195,21 +197,5 @@ final class HP50gKeyboardPanel: NSView {
         addSubview(button)
         controls[descriptor.key] = button
         return button
-    }
-
-    private func key(
-        _ key: HP50gKey,
-        _ title: String,
-        leftShift: String? = nil,
-        rightShift: String? = nil,
-        alpha: String? = nil
-    ) -> KeyDescriptor {
-        KeyDescriptor(
-            key: key,
-            title: title,
-            leftShift: leftShift,
-            rightShift: rightShift,
-            alpha: alpha
-        )
     }
 }

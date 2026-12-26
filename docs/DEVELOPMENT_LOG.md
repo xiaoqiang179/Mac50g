@@ -998,3 +998,14 @@ Append corrections with a clear reference to the original claim. See the
   the decoded slots. GRAPH shows ZOOM, (X,Y), TRACE, FCN, EDIT and CANCL.
   PICTURE retains blank F1, F3 and F4. The plot body still needs handling
   as graphics in the sandbox observation layer.
+
+## 2026-12-26 — 0698 — Share physical key legends with the sandbox
+
+- Extract the existing AppKit keyboard layout from `HP50gKeyboardPanel`
+  without changing any of its 51 key definitions. `SandboxKeyLegends`
+  exposes normal, left Shift, right Shift and Alpha markings in canonical
+  key order without opening a window or contacting a calculator. F1–F6
+  point to live LCD slots. Missing printed legends encode as empty strings.
+- Compare the original definitions and pass three catalog tests covering
+  JSON, the six LCD mappings, Alpha A–Z and every rendered AppKit keycap.
+  Reading a printed legend grants no input access.
