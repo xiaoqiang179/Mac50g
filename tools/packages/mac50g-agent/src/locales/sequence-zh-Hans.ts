@@ -2,6 +2,7 @@ import { MAX_SEQUENCE_STEPS } from '../sequence/input.js';
 import type { sequenceEn } from './sequence-en.js';
 
 export const sequenceZhHans: typeof sequenceEn = {
+  handoffAngle: '前台与沙箱的角度单位不一致。请先核对计算器设置。',
   stepCount: `只能提交 steps，长度为 1 到 ${MAX_SEQUENCE_STEPS} 步`,
   invalidPush: 'push 需要一个完整的 HP 对象，矩阵各行须等宽',
   invalidCommand: 'cmd 只能包含一个命令或运算符',

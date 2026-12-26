@@ -62,6 +62,6 @@ export function requireModel(name: ProviderName, id?: string, vision = false): s
 
 // Scripts and evaluations can bypass the web layer. Check built-in
 // providers before clearing pending work or locking.
-export function checkProvider({ name, model }: LLMProvider, vision = false): void {
+export function checkProvider({ name, model }: Pick<LLMProvider, 'name' | 'model'>, vision = false): void {
   if (name === 'claude' || name === 'openai' || name === 'deepseek') requireModel(name, model, vision);
 }

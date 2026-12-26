@@ -29,6 +29,7 @@ export interface SequenceReview {
   // Host configuration only. Approval is required before writing and
   // never replaces a fresh state and step check.
   confirm(proposal: SequenceProposal, signal: AbortSignal): Promise<boolean>;
+  sourceAngle?: string;
   cas?: SequenceScene['cas'];
 }
 

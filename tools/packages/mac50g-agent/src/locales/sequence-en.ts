@@ -1,6 +1,7 @@
 import { MAX_SEQUENCE_STEPS } from '../sequence/input.js';
 
 export const sequenceEn = {
+  handoffAngle: 'The foreground angle mode differs from the sandbox. Check the calculator settings before applying.',
   stepCount: `Submit only the steps array, with 1 to ${MAX_SEQUENCE_STEPS} steps.`,
   invalidPush: 'push requires one complete HP object. Matrix rows must have equal length.',
   invalidCommand: 'cmd requires a single command or operator.',

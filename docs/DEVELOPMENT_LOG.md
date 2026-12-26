@@ -1324,3 +1324,9 @@ Append corrections with a clear reference to the original claim. See the
 - Allow only the trusted local session to recheck or detach its exact owner, instance, session, state revision and sequence. Keep the destination, document and native authorization off the agent channel. No model tools expose either action.
 - Connect document-capable windows to the native chooser. Keep the reservation across panel reentrancy, retire the source after detaching and fence an ambiguous response before any further experiment.
 - Passed 17 isolated Swift tests on HP 50g ROM 2.15 and 14 Node tests. Coverage includes repeated passive verification, forged destinations, disabled access, same-session staleness, cancellation before and after freezing, malformed replies and loss of the transfer acknowledgment.
+
+## 2026-12-27 — 0725 — Apply a sandbox proposal through fresh foreground review
+
+- Run the typed proposal once through the existing foreground controller, with only model metadata and a new revision. Recheck the private source before connecting and again after approval. Exclude old stack rights, unrelated prior results and different angle settings, including on wake.
+- Verify the foreground result types, values, protected suffix and actual object prints from the execution ledger. A changed result reports the foreground measurement. No unverified handoff saves a resumable suffix.
+- Passed 35 simulated host tests for application, review, wake and localized diagnostics. Scenarios include refusal, same-value reentry, stale source, angle mismatch, a changed answer and a lost print receipt after acceptance.

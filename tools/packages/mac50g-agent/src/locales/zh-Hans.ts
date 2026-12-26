@@ -10,6 +10,15 @@ export const zhHans: typeof en = {
   cancelled: '已取消待办。',
   noTask: '没有匹配的可续做任务或已核实对象，未发送按键。',
   taskChanged: '任务已变更，未发送按键。',
+  handoff: {
+    expired: '这次沙箱结果已失效，请先在沙箱中重新核对。',
+    opened: '已将沙箱打开为独立计算器文档。',
+    unchanged: '没有打开沙箱文档，原计算器仍处于活动状态。',
+    uncertain: '无法确认交付结果，请先检查当前文档、栈和纸带，避免重复操作。',
+    mismatch: '前台实际读回与沙箱结果不一致，请先核对栈和纸带。',
+    applied: (values: string, prints: number) =>
+      '已在前台计算器核实。新增栈层从栈顶起依次为 ' + values + '，前台确认打印 ' + prints + ' 次。',
+  },
   sandbox: {
     label: '仅在沙箱中操作，未向前台计算器发送按键。',
     fresh: '上次沙箱状态切换未能确认，本次已从干净的计算器开始。',

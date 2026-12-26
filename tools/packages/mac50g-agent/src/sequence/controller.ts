@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { abortable, throwIfAborted } from '../abort.js';
 import type { AssistantParams } from '../assistant.js';
 import { CalculatorSession } from '../calculator-session.js';
+import { parseDisplayHeader } from '../calculator-state.js';
 import { lockTtlMs } from '../limits.js';
 import { checkProvider, ModelError } from '../providers/models.js';
 import type { MCPToolHandle } from '../mcp-client.js';
@@ -31,7 +32,9 @@ export interface TrialParams extends AssistantParams {
 
 // Derive every turn from one local grant. Mutating provider arguments
 // cannot replace the approved target or device.
-export function createTrialController(params: TrialParams, keys: string[]) {
+type ExecutionParams = Omit<TrialParams, 'provider'> & { provider: Pick<TrialParams['provider'], 'name' | 'model'> };
+
+export function createTrialController(params: ExecutionParams, keys: string[]) {
   const { checkpoint, signal, options, intent, turn } = params;
   const trial = structuredClone(params.sequenceTrial);
   const { revision, ready, cas } = trial;
@@ -231,7 +234,11 @@ export function createTrialController(params: TrialParams, keys: string[]) {
         } else {
           proposal = draftSequence(activeIntent, input, scene, [], trace);
         }
-        const previous = !supplement ? checkpoint?.sequence.latest() : undefined;
+        // A detached calculation cannot borrow a prior foreground result or silently change angle units.
+        if (review.sourceAngle && !('shutdown' in scene) && parseDisplayHeader(scene.header).angle !== review.sourceAngle) {
+          return rejected(total, null, 'unsupported_state', 'handoffAngle');
+        }
+        const previous = !supplement && !review.sourceAngle ? checkpoint?.sequence.latest() : undefined;
         // Only copy or read new levels still in place from the same verified task. Review each turn without
         // inheriting print rights.
         if ('result' in proposal && previous?.verified && sameSequenceScene(previous.progress.snapshot, initial)) {
@@ -271,6 +278,9 @@ export function createTrialController(params: TrialParams, keys: string[]) {
           if ('code' in awake && awake.code === 'wake_unknown') wake = 'unknown';
           else if (keys.length) wake = 'sent';
           if ('code' in awake) return rejected(total, null, awake.code, awake.diagnostic);
+          if (review.sourceAngle && parseDisplayHeader(awake.frame?.display?.text ?? '').angle !== review.sourceAngle) {
+            return rejected(total, null, 'unsupported_state', 'handoffAngle');
+          }
           if (!current()) return rejected(total, null, 'stale_authority', 'expired');
           initial = observed = awake;
           unavailable = false;

@@ -8,6 +8,15 @@ export const en = {
   cancelled: 'Cancelled.',
   noTask: 'No matching task. No keys sent.',
   taskChanged: 'The task has changed. No keys sent.',
+  handoff: {
+    expired: 'This sandbox result is no longer available. Check it again in the sandbox.',
+    opened: 'Opened the sandbox as a separate calculator document.',
+    unchanged: 'The sandbox document did not open. The original calculator is still active.',
+    uncertain: 'The handoff could not be confirmed. Check the active document, stack and paper before trying again.',
+    mismatch: 'The foreground readback differs from the sandbox. Check the stack and paper before continuing.',
+    applied: (values: string, prints: number) =>
+      'Verified on the foreground calculator. New levels from the top down are ' + values + '. The foreground printer confirmed ' + prints + ' print operations.',
+  },
   sandbox: {
     label: 'Sandbox only. No input reached the foreground calculator.',
     fresh: 'The last sandbox transition could not be confirmed. This run started with a clean calculator.',
