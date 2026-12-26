@@ -85,3 +85,10 @@ Append corrections with a clear reference to the original claim. See the
 - Compared all 51 key legends, hex values, addresses, digests, table lengths, and external
   URLs with the original documents. Reviewed current `rpl-object.ts` branches, checked
   local links, and ran the whitespace check. No new ROM observations are claimed.
+
+## 2026-12-26 — 0611 — Explain which reference inputs are local
+
+- Translated `reference/README.md`, keeping the original file identities, distribution
+  notes, and distinction between local HP manuals and tracked Saturn references.
+- Compared hashes and source URLs with the prior version. All three tracked reference
+  files match the documented SHA-256 values. Checked links and whitespace.
