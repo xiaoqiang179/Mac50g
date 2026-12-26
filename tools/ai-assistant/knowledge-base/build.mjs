@@ -3,6 +3,7 @@ import { mkdtemp, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { chapterFile, readSections } from './sections.mjs';
 
 const outputDirectory = fileURLToPath(new URL('.', import.meta.url));
 const skillsDirectory = join(outputDirectory, '../skills');
@@ -41,42 +42,6 @@ async function modelDigest() {
   return digest;
 }
 
-function readSections(text) {
-  const lines = text.split(/\r?\n/);
-  const frontmatterEnd = lines[0] === '---' ? lines.indexOf('---', 1) : -1;
-  const headings = [];
-  let fence;
-  for (let index = frontmatterEnd + 1; index < lines.length; index++) {
-    const line = lines[index];
-    const fenceLine = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-    if (fenceLine) {
-      const [, marker, suffix] = fenceLine;
-      if (!fence) {
-        fence = marker;
-      } else if (marker[0] === fence[0] && marker.length >= fence.length && !suffix.trim()) {
-        fence = undefined;
-      }
-      continue;
-    }
-    if (fence) continue;
-    const heading = /^(#{1,3})\s+(.+?)\s*$/.exec(line);
-    if (heading) headings.push({ index, level: heading[1].length, title: heading[2] });
-  }
-  if (headings[0]?.level !== 1) {
-    throw new Error('Manual chapter has no top-level heading');
-  }
-
-  let parentTitle = '';
-  return headings.flatMap(({ index, level, title }, position) => {
-    if (level <= 2) parentTitle = level === 2 ? title : '';
-    let end = headings[position + 1]?.index ?? lines.length;
-    while (end > index + 1 && !lines[end - 1].trim()) end--;
-    if (end === index + 1) return [];
-    const section = level === 3 && parentTitle ? `${parentTitle} / ${title}` : title;
-    return [{ section, startLine: index + 1, endLine: end, text: lines.slice(index, end).join('\n') }];
-  });
-}
-
 function packVector(vector) {
   if (vector.length !== dimensions || !vector.every(Number.isFinite) || !vector.some((value) => value !== 0)) {
     throw new Error(`Ollama did not return a valid ${dimensions}-dimensional embedding`);
@@ -87,7 +52,7 @@ function packVector(vector) {
 }
 
 async function buildDatabase() {
-  const files = (await readdir(skillsDirectory)).filter((file) => /^hp50g-ch\d{2}-.+\.md$/.test(file)).sort();
+  const files = (await readdir(skillsDirectory)).filter((file) => chapterFile.test(file)).sort();
   if (!files.length) throw new Error('No HP 50g manual chapters found');
 
   const digest = await modelDigest();

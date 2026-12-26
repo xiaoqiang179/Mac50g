@@ -11,12 +11,20 @@ so editing the index alone does not require rebuilding the database.
 
 Use the [chapter list](#chapter-sources) to locate an operation. For example, chapter 10
 covers matrix entry, chapter 11 covers matrix operations and chapter 28 covers printing.
-The source notes are in Chinese. Keep the key names, formulas and literal readback
-examples intact when maintaining them.
+Each English chapter in `en/` shares a name and line ranges with its indexed Chinese
+source. Preserve key names, formulas and literal readbacks. Flag discrepancies next
+to a verified correction. These chapters describe calculator operations for people
+using the bridge. They do not grant the assistant permission to operate a device.
 
 ## Update a chapter
 
-1. Edit the numbered Markdown file. Check its procedure on the stated ROM revision
+For an English-only edit, change the file in `en/` and run the [chapter checks](../README.md#read-the-english-chapters-offline).
+The SQLite builder reads only the top-level Chinese files. No rebuild is needed for
+the index or an English companion.
+
+For a change to the indexed source, update both editions.
+
+1. Edit the numbered Markdown files. Check the procedure on the stated ROM revision
    and record the initial mode and observed result. If you add or remove a file,
    update this list and the [assistant guide](../README.md#bundled-summaries-and-optional-page-database).
 2. Follow the [local build instructions](../README.md#bundled-summaries-and-optional-page-database).
@@ -73,34 +81,34 @@ change state and requires the approval described in the
 
 The first 27 entries cover the guide chapters. The last two are project-specific notes.
 
-| No. | Topic | Source |
+| No. | English chapter | Indexed Chinese source |
 | --- | --- | --- |
-| 1 | Getting started | [`hp50g-ch01-getting-started.md`](hp50g-ch01-getting-started.md) |
-| 2 | Introducing the calculator | [`hp50g-ch02-introducing-calculator.md`](hp50g-ch02-introducing-calculator.md) |
-| 3 | Real number calculations | [`hp50g-ch03-real-numbers.md`](hp50g-ch03-real-numbers.md) |
-| 4 | Complex number calculations | [`hp50g-ch04-complex-numbers.md`](hp50g-ch04-complex-numbers.md) |
-| 5 | Algebra and arithmetic | [`hp50g-ch05-algebraic-arithmetic.md`](hp50g-ch05-algebraic-arithmetic.md) |
-| 6 | Solving a single equation | [`hp50g-ch06-single-equations.md`](hp50g-ch06-single-equations.md) |
-| 7 | Solving systems of equations | [`hp50g-ch07-multiple-equations.md`](hp50g-ch07-multiple-equations.md) |
-| 8 | Lists | [`hp50g-ch08-lists.md`](hp50g-ch08-lists.md) |
-| 9 | Vectors | [`hp50g-ch09-vectors.md`](hp50g-ch09-vectors.md) |
-| 10 | Creating and manipulating matrices | [`hp50g-ch10-matrices.md`](hp50g-ch10-matrices.md) |
-| 11 | Matrix operations and linear algebra | [`hp50g-ch11-matrix-linear-algebra.md`](hp50g-ch11-matrix-linear-algebra.md) |
-| 12 | Graphics | [`hp50g-ch12-graphics.md`](hp50g-ch12-graphics.md) |
-| 13 | Calculus | [`hp50g-ch13-calculus.md`](hp50g-ch13-calculus.md) |
-| 14 | Multivariate calculus | [`hp50g-ch14-multivariate-calculus.md`](hp50g-ch14-multivariate-calculus.md) |
-| 15 | Vector analysis | [`hp50g-ch15-vector-analysis.md`](hp50g-ch15-vector-analysis.md) |
-| 16 | Differential equations | [`hp50g-ch16-differential-equations.md`](hp50g-ch16-differential-equations.md) |
-| 17 | Probability | [`hp50g-ch17-probability.md`](hp50g-ch17-probability.md) |
-| 18 | Statistics | [`hp50g-ch18-statistics.md`](hp50g-ch18-statistics.md) |
-| 19 | Numbers in different bases | [`hp50g-ch19-number-bases.md`](hp50g-ch19-number-bases.md) |
-| 20 | Custom menus and keyboard settings | [`hp50g-ch20-customize-menus-keyboard.md`](hp50g-ch20-customize-menus-keyboard.md) |
-| 21 | User RPL programming | [`hp50g-ch21-user-rpl-programming.md`](hp50g-ch21-user-rpl-programming.md) |
-| 22 | Graphics programs | [`hp50g-ch22-graphics-programs.md`](hp50g-ch22-graphics-programs.md) |
-| 23 | Character strings | [`hp50g-ch23-character-strings.md`](hp50g-ch23-character-strings.md) |
-| 24 | Calculator objects and flags | [`hp50g-ch24-objects-flags.md`](hp50g-ch24-objects-flags.md) |
-| 25 | Date and time | [`hp50g-ch25-date-time.md`](hp50g-ch25-date-time.md) |
-| 26 | Memory management | [`hp50g-ch26-memory-management.md`](hp50g-ch26-memory-management.md) |
-| 27 | Equation Library | [`hp50g-ch27-equation-library.md`](hp50g-ch27-equation-library.md) |
-| 28 | Printing with the HP 82240B | [`hp50g-ch28-printing.md`](hp50g-ch28-printing.md) |
-| 29 | The BEEP command and the calculator beeper | [`hp50g-ch29-beep-melody.md`](hp50g-ch29-beep-melody.md) |
+| 1 | [Getting started](en/hp50g-ch01-getting-started.md) | [`hp50g-ch01-getting-started.md`](hp50g-ch01-getting-started.md) |
+| 2 | [Introducing the calculator](en/hp50g-ch02-introducing-calculator.md) | [`hp50g-ch02-introducing-calculator.md`](hp50g-ch02-introducing-calculator.md) |
+| 3 | [Real number calculations](en/hp50g-ch03-real-numbers.md) | [`hp50g-ch03-real-numbers.md`](hp50g-ch03-real-numbers.md) |
+| 4 | [Complex number calculations](en/hp50g-ch04-complex-numbers.md) | [`hp50g-ch04-complex-numbers.md`](hp50g-ch04-complex-numbers.md) |
+| 5 | [Algebra and arithmetic](en/hp50g-ch05-algebraic-arithmetic.md) | [`hp50g-ch05-algebraic-arithmetic.md`](hp50g-ch05-algebraic-arithmetic.md) |
+| 6 | [Solving a single equation](en/hp50g-ch06-single-equations.md) | [`hp50g-ch06-single-equations.md`](hp50g-ch06-single-equations.md) |
+| 7 | [Solving systems of equations](en/hp50g-ch07-multiple-equations.md) | [`hp50g-ch07-multiple-equations.md`](hp50g-ch07-multiple-equations.md) |
+| 8 | [Lists](en/hp50g-ch08-lists.md) | [`hp50g-ch08-lists.md`](hp50g-ch08-lists.md) |
+| 9 | [Vectors](en/hp50g-ch09-vectors.md) | [`hp50g-ch09-vectors.md`](hp50g-ch09-vectors.md) |
+| 10 | [Creating and manipulating matrices](en/hp50g-ch10-matrices.md) | [`hp50g-ch10-matrices.md`](hp50g-ch10-matrices.md) |
+| 11 | [Matrix operations and linear algebra](en/hp50g-ch11-matrix-linear-algebra.md) | [`hp50g-ch11-matrix-linear-algebra.md`](hp50g-ch11-matrix-linear-algebra.md) |
+| 12 | [Graphics](en/hp50g-ch12-graphics.md) | [`hp50g-ch12-graphics.md`](hp50g-ch12-graphics.md) |
+| 13 | [Calculus](en/hp50g-ch13-calculus.md) | [`hp50g-ch13-calculus.md`](hp50g-ch13-calculus.md) |
+| 14 | [Multivariate calculus](en/hp50g-ch14-multivariate-calculus.md) | [`hp50g-ch14-multivariate-calculus.md`](hp50g-ch14-multivariate-calculus.md) |
+| 15 | [Vector analysis](en/hp50g-ch15-vector-analysis.md) | [`hp50g-ch15-vector-analysis.md`](hp50g-ch15-vector-analysis.md) |
+| 16 | [Differential equations](en/hp50g-ch16-differential-equations.md) | [`hp50g-ch16-differential-equations.md`](hp50g-ch16-differential-equations.md) |
+| 17 | [Probability](en/hp50g-ch17-probability.md) | [`hp50g-ch17-probability.md`](hp50g-ch17-probability.md) |
+| 18 | [Statistics](en/hp50g-ch18-statistics.md) | [`hp50g-ch18-statistics.md`](hp50g-ch18-statistics.md) |
+| 19 | [Numbers in different bases](en/hp50g-ch19-number-bases.md) | [`hp50g-ch19-number-bases.md`](hp50g-ch19-number-bases.md) |
+| 20 | [Custom menus and keyboard settings](en/hp50g-ch20-customize-menus-keyboard.md) | [`hp50g-ch20-customize-menus-keyboard.md`](hp50g-ch20-customize-menus-keyboard.md) |
+| 21 | [User RPL programming](en/hp50g-ch21-user-rpl-programming.md) | [`hp50g-ch21-user-rpl-programming.md`](hp50g-ch21-user-rpl-programming.md) |
+| 22 | [Graphics programs](en/hp50g-ch22-graphics-programs.md) | [`hp50g-ch22-graphics-programs.md`](hp50g-ch22-graphics-programs.md) |
+| 23 | [Character strings](en/hp50g-ch23-character-strings.md) | [`hp50g-ch23-character-strings.md`](hp50g-ch23-character-strings.md) |
+| 24 | [Calculator objects and flags](en/hp50g-ch24-objects-flags.md) | [`hp50g-ch24-objects-flags.md`](hp50g-ch24-objects-flags.md) |
+| 25 | [Date and time](en/hp50g-ch25-date-time.md) | [`hp50g-ch25-date-time.md`](hp50g-ch25-date-time.md) |
+| 26 | [Memory management](en/hp50g-ch26-memory-management.md) | [`hp50g-ch26-memory-management.md`](hp50g-ch26-memory-management.md) |
+| 27 | [Equation Library](en/hp50g-ch27-equation-library.md) | [`hp50g-ch27-equation-library.md`](hp50g-ch27-equation-library.md) |
+| 28 | [Printing with the HP 82240B](en/hp50g-ch28-printing.md) | [`hp50g-ch28-printing.md`](hp50g-ch28-printing.md) |
+| 29 | [The BEEP command and the calculator beeper](en/hp50g-ch29-beep-melody.md) | [`hp50g-ch29-beep-melody.md`](hp50g-ch29-beep-melody.md) |

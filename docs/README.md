@@ -20,6 +20,7 @@ Use the [evaluation guide](../tools/evals/README.md) to reproduce a result.
 | Identify a key, command, or glyph | [Key legends](reference/HP50G_KEY_FUNCTIONS.md) · [RPL objects and commands](reference/HP50G_RPL_COMMAND_TABLE.md) · [Bitmap fonts](reference/HP50G_SYSTEM_FONT_EXTRACTION.md) |
 | Trace a device operation | [ROM](emulator/HP50G_ROM_REVERSE_ENGINEERING.md) · [SD card](emulator/HP50G_SD_BUSCC_REVERSE_ENGINEERING.md) · [Printer](emulator/EMU48_MIGRATION_AUDIT.md#built-in-hp-82240b) · [Saturn references](../reference/README.md) |
 | Follow an assistant request | [Request lifecycle](AI_AGENT_ARCHITECTURE.md#request-lifecycle) · [Inspect a run](AI_AGENT_ARCHITECTURE.md#investigating-a-run) · [Manual retrieval regression](../tools/evals/README.md#manual-retrieval-regression) |
+| Look up an HP 50g operation | [English and Chinese chapters](../tools/ai-assistant/skills/hp50g-user-guide.md#chapter-sources) · [Offline chapter search](../tools/ai-assistant/README.md#read-the-english-chapters-offline) |
 | Connect a client | [Agent service](../tools/packages/mac50g-agent/README.md) · [MCP bridge](../tools/packages/mac50g-mcp/README.md) |
 | Prepare a release | [Packaging](release/RELEASING.md) · [Notices](../NOTICE.md) · [Source matrix](release/THIRD_PARTY_SOURCE_MATRIX.md) · [Website](../website/README.md) |
 

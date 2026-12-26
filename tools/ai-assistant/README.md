@@ -8,8 +8,9 @@ See the [agent README](../packages/mac50g-agent/README.md) for server setup and 
 - `native/` contains the native window and the bridges for credentials and settings.
   The corresponding Swift tests live in `native-tests/`.
 - `web/` contains the Vue sources, styles, build configuration, and frontend tests.
-- `skills/` contains the HP 50g chapters and a [maintenance index](skills/hp50g-user-guide.md). The chapters
-  are inputs to the SQLite summary database build. The app does not load them at runtime.
+- [Browse the HP 50g chapters](skills/hp50g-user-guide.md#chapter-sources) in English or Chinese.
+  Only the top-level Chinese files feed the SQLite summary database. The app does not
+  load these Markdown files at runtime.
 
 <a id="功能"></a>
 
@@ -162,15 +163,39 @@ See [original texts and bilingual search](../../docs/AI_AGENT_ARCHITECTURE.md#or
   falls back to keywords in the same original database. See the
   [local search page](#inspect-bilingual-text-and-image-matches-locally) for setup and inspection.
 
+### Read the English chapters offline
+
+The [chapter index](skills/hp50g-user-guide.md#chapter-sources) pairs the 27 guide
+chapters and two project notes with their Chinese sources. For a quick lookup, run
+the chapter reader from the repository root with Node.js. It needs no package install,
+model, PDF or database. Use a phrase in either language or a calculator command.
+
+```bash
+node tools/ai-assistant/knowledge-base/chapters.mjs --search="random matrix"
+node tools/ai-assistant/knowledge-base/chapters.mjs --chapter=11 --search="随机矩阵"
+node tools/ai-assistant/knowledge-base/chapters.mjs --search=RANM
+```
+
+The reader matches phrases literally, ignoring case and repeated whitespace. It
+returns English sections in chapter order with line ranges and paths to both editions.
+For example, the first two queries find the section on generating and storing matrices.
+Use [summary search](#search-the-summary-and-page-databases-from-the-command-line)
+for ranked matches or [original passages](#how-the-assistant-retrieves-original-passages)
+for the material the assistant actually retrieves.
+
+After editing either edition, run `node --test tools/ai-assistant/knowledge-base/chapters.test.mjs`
+with Node.js 22.13 or later. The test opens the bundled index read-only and compares
+the source digests and all indexed sections with their Markdown counterparts.
+
 ### Bundled summaries and optional page database
 
 Git tracks `knowledge-base/hp50g.sqlite`. The source archive and DMG ship the same copy.
-The [29 numbered Markdown files](skills/hp50g-user-guide.md#chapter-sources) supply the text.
+The [29 Chinese chapters](skills/hp50g-user-guide.md#chapter-sources) supply the text.
 The database stores
 sections, source line numbers, chapter SHA-256 values, the Ollama model digest, and
 1,024-dimensional little-endian Float32 vectors.
 
-After updating a chapter, start Ollama locally and rebuild the database with Node.js
+After updating an indexed Chinese chapter, start Ollama locally and rebuild the database with Node.js
 22.13 or later. A successful build replaces the old file atomically. Commit the updated
 database and chapter sources together.
 

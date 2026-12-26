@@ -742,3 +742,14 @@ Append corrections with a clear reference to the original claim. See the
   for equal and descending bounds on an isolated 2.15 ROM. Confirm the displayed
   length of `"GOODJOB"` is 7 and the stack holds a real 7. Identify the source
   discrepancies without modifying indexed text or the original-search pipeline.
+
+## 2026-12-26 — 0681 — Bilingual chapter navigation and offline lookups
+
+- Link each English chapter to its indexed source from the maintenance table.
+  Add a dependency-free phrase lookup in either language with English output,
+  both paths and the matching line range. Keep the model's tools unchanged.
+- Share the existing section parser with the summary builder and reject mismatched
+  chapter names or section boundaries. Verify the complete 309-section mapping
+  and every source digest against the unchanged read-only SQLite database.
+- Run all 20 chapter, query and viewer checks. Both language queries for random
+  matrix resolve to the same passage in chapter 11 from outside the repository.
