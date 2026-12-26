@@ -77,6 +77,21 @@ An original request was “打印一次”. A label can be `[空]`.
         self.assertFalse(self.issues(tool, 'const text = "Keep [空] and [未识别]";'))
         self.assertTrue(self.issues(tool, 'const text = "保留 [空]";'))
 
+    def test_new_model_modules_are_checked_without_rejecting_inputs_or_display_markers(self):
+        agent = "tools/packages/mac50g-agent/src/"
+        mcp = "tools/packages/mac50g-mcp/src/"
+        for name in (agent + "sequence/new-step.ts", agent + "prompts/answer.ts",
+                     agent + "locales/review-en.ts", mcp + "new-tool.ts"):
+            with self.subTest(path=name):
+                self.assertTrue(self.issues(name, 'const instruction = "请确认输出"'))
+        for name in ("assistant.ts", "clear-stack.ts", "manual-search.ts",
+                     "locales/sequence-zh-Hans.ts", "sequence/new-step.test.ts"):
+            self.assertFalse(self.issues(agent + name, 'const input = "继续上次任务"'))
+        self.assertTrue(self.issues(agent + "assistant.ts", 'throw Error("无法启动")'))
+        self.assertFalse(self.issues(agent + "checkpoint.ts", r"const marker = /^\[未识别\]$/"))
+        self.assertFalse(self.issues(agent + "sequence/display.ts", 'const empty = "[空]"'))
+        self.assertTrue(self.issues(agent + "sequence/display.ts", 'const empty = "标记为[空]"'))
+
     def test_source_archive_excludes_historical_and_generated_content(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

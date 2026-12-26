@@ -835,3 +835,12 @@ Append corrections with a clear reference to the original claim. See the
 - Pass 23 offline scorer, dataset, comparison and request tests on Node 24.
   Cover reordered records, incompatible runs, shared evidence, planning-only
   sheets and pending judgments. Check the updated links and language rules.
+
+## 2026-12-26 — 0690 — Check new assistant and MCP modules by default
+
+- Cover new TypeScript and JavaScript modules even when a tool or prompt moves
+  to a new path. Preserve translated resources, explicit control aliases, search
+  terms, display markers and test inputs. Continue checking comments and
+  diagnostics in the input modules.
+- Pass 12 language and link tests on Python 3.9 and 3.14. Scan 672 files
+  and 599 local links with no findings.

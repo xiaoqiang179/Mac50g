@@ -14,10 +14,11 @@ HAN = re.compile(r"[\u3400-\u9fff\uf900-\ufaff\U00020000-\U000323af]")
 CODE_FILES = {".c", ".cpp", ".h", ".hpp", ".m", ".mm", ".swift", ".java", ".js", ".jsx",
               ".mjs", ".ts", ".tsx", ".vue", ".css", ".html", ".py", ".sh", ".yaml", ".yml", ".strings"}
 AGENT = Path("tools/packages/mac50g-agent/src")
-# The MCP description quotes the two exact soft-key markers returned by the bridge.
+MCP = Path("tools/packages/mac50g-mcp/src")
+# These modules accept localized control commands or multilingual search terms.
+# Continue checking their comments and diagnostics without rewriting input data.
+INPUT_MODULES = {AGENT / name for name in ("assistant.ts", "clear-stack.ts", "manual-search.ts")}
 SOFT_KEYS = re.compile(r"\[(?:空|未识别)\]")
-MODELS = {"context.ts", "history.ts", "system-prompt.ts", "run-steps.ts", "handbook-content.ts",
-          "sequence/dialogue.ts", "sequence/input.ts", "sequence/loop.ts", "sequence/review.ts"}
 DIAGNOSTIC = re.compile(
     r"\b(?:(?:console|logger|log)\.(?:log|warn|warning|info|error|debug|critical)|"
     r"print|printf|fprintf|puts|perror|NSLog|os_log|fatalError|assertionFailure|preconditionFailure|"
@@ -58,11 +59,12 @@ def documentation(path, source):
 
 
 def english_only(path):
-    if path.is_relative_to(AGENT):
-        name = path.relative_to(AGENT).as_posix()
-        return name in MODELS or name in {"locales/en.ts", "locales/sequence-en.ts"}
-    return (path == Path("tools/packages/mac50g-mcp/src/tools.ts") or
-            path == Path("tools/ai-assistant/web/src/locales/en.ts") or
+    # New tools and prompt fragments should be checked even when moved to new files.
+    if path.is_relative_to(AGENT) or path.is_relative_to(MCP):
+        if "locales" in path.parts:
+            return path.stem == "en" or path.stem.endswith("-en")
+        return path.suffix in {".ts", ".js", ".mjs"} and path not in INPUT_MODULES
+    return (path == Path("tools/ai-assistant/web/src/locales/en.ts") or
             ("en.lproj" in path.parts and path.suffix == ".strings"))
 
 
@@ -86,17 +88,19 @@ def source_issues(path, source):
     for n, comment in comments(path, source):
         if HAN.search(comment):
             yield n, "source comment"
-    strict = english_only(path)
     tests = (any(part.lower() in {"test", "tests", "native-tests"} for part in path.parts) or
              path.name.startswith("test_") or
              any(token in path.name for token in (".test.", ".smoke.")))
+    strict = not tests and english_only(path)
     lines = source.splitlines()
     for n, line in enumerate(lines, 1):
         if not HAN.search(line):
             continue
         if strict:
-            if path.name == "tools.ts":
+            # These are the bridge's literal display markers, including a regex in checkpoint.ts.
+            if path.is_relative_to(MCP) or path.is_relative_to(AGENT):
                 line = SOFT_KEYS.sub("", line)
+                line = line.replace(r"\[未识别\]", "")
             # The language menu lists each language by its own name.
             if path.name == "Settings.strings" and line.strip() == '"language.simplifiedChinese" = "简体中文";':
                 continue
