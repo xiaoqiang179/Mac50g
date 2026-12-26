@@ -382,3 +382,15 @@ Append corrections with a clear reference to the original claim. See the
 - Compared the complete viewer file with the pre-migration revision. The only
   remaining differences are four comment lines. All 11 handbook retrieval
   tests passed. Checked Node syntax, whitespace and CodeGraph.
+
+## 2026-12-26 — 0644 — Verify the contributor steps without existing build products
+
+- Clarified that the full development build or pnpm --dir tools build must run
+  before the first workspace type check. Installation alone leaves the shared
+  package declarations unavailable to the MCP and agent packages.
+- Generated two byte-identical source archives, checked their hashes and resolved
+  the local guide links after extraction. Installed 207 locked dependencies from
+  cache with no downloads. Reproduced the missing declarations, then followed the
+  documented build sequence. The app built and all four type checks and 564 tools
+  tests passed. The Swift build still warns about an existing non-Sendable capture
+  in CalculatorControlService. Checked whitespace. No DMG or release was published.
