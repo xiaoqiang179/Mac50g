@@ -45,7 +45,7 @@ while [[ $# -gt 0 ]]; do
     --include-reference) INCLUDE_REFERENCE=1; shift ;;
     --no-cloc)           USE_CLOC=0; shift ;;
     -h|--help)           usage; exit 0 ;;
-    -*)                  echo "未知Options: $1" >&2; usage >&2; exit 2 ;;
+    -*)                  echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
     *)                   TARGET="$1"; shift ;;
   esac
 done

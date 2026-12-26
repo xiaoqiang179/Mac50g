@@ -155,3 +155,10 @@ Append corrections with a clear reference to the original claim. See the
 - Both Python tests passed. Compared fresh output with the previous collector on
   this workspace. All 58 frontend and 104 backend package entries retained the
   same license text. Checked whitespace and ran CodeGraph sync.
+
+## 2026-12-26 — 0619 — Correct the unknown option diagnostic
+
+- Fixed a mixed-language string on the line counter's invalid option path.
+- Confirmed the help path succeeds and an unknown option prints the expected
+  English diagnostic and exits with status 2. Checked Bash syntax and whitespace
+  and ran CodeGraph sync.
