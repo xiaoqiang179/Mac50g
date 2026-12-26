@@ -722,3 +722,12 @@ Append corrections with a clear reference to the original claim. See the
   3.7 and ARG −0.330297354829 in RAD. Verify the two different signs in the vector
   example with stable LCD reads, yielding final components 0 and −6. Document
   the differences with the source at the point of use.
+
+## 2026-12-26 — 0679 — English summaries for mathematical operations
+
+- Pair the linear algebra, graphics, calculus, differential equations, probability
+  and statistics chapters with their English companions. Preserve formula syntax,
+  examples, key names and the source line positions used for navigation.
+- Compare all 107 headings and nine fenced blocks against the eight source files.
+  Check the embedded command literals and confirm the original SHA-256 digests
+  still match the bundled summary database.
