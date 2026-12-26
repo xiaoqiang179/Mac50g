@@ -4,7 +4,7 @@ import { compactMessages } from '../src/context.js';
 import { createCheckpoint } from '../src/checkpoint.js';
 import type { ConversationMessage } from '../src/providers/provider.js';
 
-test('压缩保留原题、完整工具配对和已有序列记录', () => {
+test('Compression keeps the request, complete tool pairs, and existing sequence records', () => {
   const messages: ConversationMessage[] = [{ role: 'user', content: '原题' }];
   const record = createCheckpoint();
   record.begin('原题');
@@ -21,7 +21,7 @@ test('压缩保留原题、完整工具配对和已有序列记录', () => {
   assert.equal(compactMessages(messages.slice(0, 13), 1, record).length, 13);
 });
 
-test('压缩多轮后仍原样保留本次所有序列、同轮工具、签名和附件，近期序列不重复', () => {
+test('Multi-turn compression preserves every current sequence, paired tool, signature, and attachment once', () => {
   const messages: ConversationMessage[] = [{ role: 'user', content: '原题' }];
   const record = createCheckpoint();
   record.begin('原题');

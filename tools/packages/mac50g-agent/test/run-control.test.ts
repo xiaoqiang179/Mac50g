@@ -14,7 +14,7 @@ import type { MCPToolHandle } from "../src/mcp-client.js";
 import type { LLMProvider, LLMResponse } from "../src/providers/provider.js";
 import { countedFixture, operations } from "./sequence-host.js";
 
-test("轮数和超时参数接受 unlimited", () => {
+test("Iteration and timeout options accept unlimited", () => {
   assert.equal(DEFAULT_MAX_ITERATIONS, 64);
   assert.equal(DEFAULT_TIMEOUT_MS, 180_000);
   assert.equal(parseMaxIterations("unlimited"), Number.POSITIVE_INFINITY);
@@ -30,19 +30,19 @@ const proposer: LLMProvider = {
   name: "fake", listModels: async () => [], complete: async () => submit,
 };
 
-test("基线锁定失败不申请审批，也不能释放其他持有者的输入锁", async () => {
+test("Baseline lock failure skips approval and never unlocks another owner", async () => {
   const f = await countedFixture();
   f.transport.handle = async name => { throw Error(name); };
   const result = await runAssistant({
     intent: "计算 2+2", provider: proposer, openCalculator: async () => f.context.mcp,
-    sequenceReview: { async confirm() { return assert.fail("锁定失败"); } },
+    sequenceReview: { async confirm() { return assert.fail("Approval requested despite lock failure"); } },
   });
   assert.equal(result.status, "rejected");
   assert.deepEqual(f.log.map(c => c.name), ["lock_input"]);
 });
 
 for (const stage of ["model", "connect", "list", "lock", "snapshot"] as const) {
-  test("墙钟超时中止序列等待并仅释放已取得的锁 " + stage, { timeout: 3_000 }, async () => {
+  test("Wall-clock timeout interrupts the wait and releases only acquired locks during " + stage, { timeout: 3_000 }, async () => {
     const f = await countedFixture();
     const pending = new Promise<never>(() => {});
     const stops: string[] = [];
@@ -55,7 +55,7 @@ for (const stage of ["model", "connect", "list", "lock", "snapshot"] as const) {
     };
     await assert.rejects(runAssistant({
       intent: "计算 2+2", options: { timeoutMs: 80 },
-      sequenceReview: { async confirm() { return assert.fail("没有稳定的读回"); } },
+      sequenceReview: { async confirm() { return assert.fail("Approval requested without stable readback"); } },
       provider: { ...proposer, async complete() { return stage === "model" ? hang("model") : submit; } },
       openCalculator: async () => stage === "connect" ? hang("connect") : {
         ...f.context.mcp, listTools: stage === "list" ? () => hang("list") : f.context.mcp.listTools,
@@ -65,14 +65,14 @@ for (const stage of ["model", "connect", "list", "lock", "snapshot"] as const) {
     assert.deepEqual(waiting, [stage]);
     assert.deepEqual(stops, ["timeout"]);
     const cleanup = f.log.filter(c => ["cancel", "unlock_input"].includes(c.name));
-    // 列出工具先于取锁，只有读现场时卡住才应持有令牌。
+    // Tool listing precedes locking. Only a stalled snapshot read should hold a token.
     assert.deepEqual(cleanup.map(c => c.name), stage === "snapshot" ? ["cancel", "unlock_input"] : []);
     assert.ok(cleanup.every(c => c.args.token === "local-only"));
     assert.deepEqual(f.press(), []);
   });
 }
 
-test("lock_input 超时后才返回 token 时会立刻补解锁", async () => {
+test("Release late lock_input tokens immediately after timeout", async () => {
   const calls: string[] = [];
   let releaseLock: ((value: { token: string }) => void) | undefined;
   const pendingLock = new Promise<{ token: string }>((resolve) => {
@@ -98,7 +98,7 @@ test("lock_input 超时后才返回 token 时会立刻补解锁", async () => {
   assert.deepEqual(calls, ["lock_input", "unlock_input"]);
 });
 
-test("会话结束时 cancel 带上当前锁 token", async () => {
+test("Session cleanup passes the current lock token to cancel", async () => {
   const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
   const mcp: MCPToolHandle = {
     listTools: async () => [],
@@ -117,7 +117,7 @@ test("会话结束时 cancel 带上当前锁 token", async () => {
   assert.deepEqual(calls[2]?.args, { token: "tok" });
 });
 
-test("默认轮数和超量配置受同一上限约束，耗尽时保留已执行前缀", async () => {
+test("Default and excessive iterations share a cap and exhaustion preserves the executed prefix", async () => {
   for (const maxIterations of [undefined, Infinity, 1]) {
     const f = await countedFixture();
     const limits: unknown[] = [];
@@ -141,7 +141,7 @@ test("默认轮数和超量配置受同一上限约束，耗尽时保留已执�
   }
 });
 
-test("按键后的模型请求超时，异常和停止事件都保留宿主确认的按键", async () => {
+test("A model timeout after input keeps acknowledged keys in both the error and stop event", async () => {
   const f = await countedFixture();
   const controller = new AbortController();
   const stops: string[][] = [];

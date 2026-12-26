@@ -15,9 +15,9 @@ const block = {
 };
 const report = (...results: OriginalHit[]): OriginalResult =>
   ({ format: handbookFormat, model: embeddingModel, mode: 'vector', fallback: null, results });
-const unused = () => assert.fail('不得读取图片');
+const unused = () => assert.fail('No image read expected');
 
-test('原文和出处按排名保留，图片跨块去重，检索描述、行内符号和页面不发送', t => {
+test('Rank original text and sources, deduplicate figures, and omit search descriptions, inline symbols, and whole pages', t => {
   const read = t.mock.fn(() => Buffer.from('png'));
   const second = { ...block, id: 'U2', original: '2nd original', images: [{ ...figure, page: 6 }] };
   const { parts, summary } = assembleHandbook(report(block, second), read);
@@ -33,7 +33,7 @@ test('原文和出处按排名保留，图片跨块去重，检索描述、行�
   assert.doesNotMatch(JSON.stringify(summary), /cG5n|original source/);
 });
 
-test('超预算跳过整块和孤图，最多使用前五条，图片按实际字节和数量限额', () => {
+test('Limit retrieval to five hits, skip oversized blocks and orphan figures, and cap actual image bytes and count', () => {
   const large = { ...block, original: '大'.repeat(200) };
   const hits = Array.from({ length: 6 }, (_, i) => ({ ...block, id: 'G' + i, images: [] }));
   const out = assembleHandbook(report(large, ...hits), unused, undefined, { textBytes: 500, imageBytes: 3, figures: 1 });
@@ -52,7 +52,7 @@ test('超预算跳过整块和孤图，最多使用前五条，图片按实际�
   assert.equal(assembleHandbook(report(block), () => Buffer.alloc(4), undefined, budget).summary.imageBytes, 0);
 });
 
-test('向量不可用、缺图、图不匹配有独立记录，原文仍然完整', () => {
+test('Report missing vectors, missing images, and mismatched images separately while preserving original text', () => {
   const result = report({ ...block, images: [figure, { ...figure, imageId: 'bad' }] });
   const { parts, summary } = assembleHandbook({ ...result, mode: 'text', fallback: 'vector_unavailable' }, id => {
     if (id === 'bad') return Buffer.alloc(2);
@@ -68,7 +68,7 @@ test('向量不可用、缺图、图不匹配有独立记录，原文仍然完�
   }
 });
 
-test('取消后不再读图或交付迟到结果', async () => {
+test('Cancellation stops image reads and discards late results', async () => {
   const controller = new AbortController();
   let count = 0;
   assert.throws(() => assembleHandbook(report({ ...block, images: [figure, { ...figure, imageId: 'next' }] }),
@@ -77,7 +77,7 @@ test('取消后不再读图或交付迟到结果', async () => {
   await assert.rejects(loadHandbook('query', controller.signal), { name: 'AbortError' });
 });
 
-test('独立安装使用用户目录，显式配置优先，缺库不能回到开发库或创建文件', async t => {
+test('Standalone installs prefer explicit paths over user data and never create or fall back to a development database', async t => {
   const home = mkdtempSync(join(tmpdir(), 'mac50g-handbook-'));
   const support = join(home, 'Library/Application Support/com.sunyongqiang.Mac50g/ai-assistant/handbooks-original');
   mkdirSync(support, { recursive: true });

@@ -23,7 +23,7 @@ const prompt = {
 };
 
 for (const name of ['claude', 'deepseek', 'openai'] as const) {
-  test(`${name} 区分组装前、附加资料后和 SDK 实际出站，传输失败时仍保留本轮证据`, async () => {
+  test(`${name} separates initial, assembled, and outbound SDK inputs and preserves evidence on transport failure`, async () => {
     const { events, log } = capture();
     const sent: Record<string, any>[] = [];
     const provider = createProvider(name, {
@@ -69,7 +69,7 @@ for (const name of ['claude', 'deepseek', 'openai'] as const) {
   });
 }
 
-test('推理签名与隐藏块不进入调试视图，无法取样的请求体不补写内容', () => {
+test('Debug views omit reasoning signatures and hidden blocks and leave unreadable request bodies missing', () => {
   const { log, events } = capture();
   const observe = traceModel(log, { phase: 'agent', iteration: 1 }, prompt, 0)!;
   observe(JSON.stringify({
@@ -90,7 +90,7 @@ test('推理签名与隐藏块不进入调试视图，无法取样的请求体�
   ]);
 });
 
-test('同一模型并发调用各自绑定观察者，观察者改写副本或抛错不改变模型请求与响应', async () => {
+test('Concurrent calls isolate observers and preserve model traffic despite observer edits or exceptions', async () => {
   const sent: string[] = [];
   const provider = createProvider('deepseek', { apiKey: 'test', fetch: async (_, init) => {
     sent.push(JSON.parse(String(init?.body)).messages.at(-1).content);
@@ -121,10 +121,10 @@ test('同一模型并发调用各自绑定观察者，观察者改写副本或�
   assert.deepEqual(sent.sort(), ['甲', '乙'].sort());
 });
 
-test('本机准入拒绝没有出站事件，摘要观察者不接收上下文', async () => {
+test('Local rejection emits no outbound event and summary observers receive no context', async () => {
   const { events, log } = capture();
   const provider = createProvider('deepseek', {
-    model: 'deepseek-v4-pro', apiKey: 'test', fetch: async () => assert.fail('不应发送请求'),
+    model: 'deepseek-v4-pro', apiKey: 'test', fetch: async () => assert.fail('No request should be sent'),
   });
   assert.equal(traceModel({ ...log, trace: false }, { phase: 'agent', iteration: 1 }, prompt, 0), undefined);
   const handbook = emptyHandbook();

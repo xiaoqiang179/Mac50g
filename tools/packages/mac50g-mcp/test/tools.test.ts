@@ -35,7 +35,7 @@ class FakeClient implements ControlClient {
   }
 }
 
-test("pressKeysSchema 校验键序列与默认值", () => {
+test("pressKeysSchema validates key sequences and defaults", () => {
   const parsed = pressKeysSchema.parse({ keys: ["one", "multiply"] });
   assert.deepEqual(parsed, {
     keys: ["one", "multiply"],
@@ -54,12 +54,12 @@ test("pressKeysSchema 校验键序列与默认值", () => {
   );
 });
 
-test("readStackSchema 校验层级", () => {
+test("readStackSchema validates the stack level", () => {
   assert.deepEqual(readStackSchema.parse({ level: 1 }), { level: 1 });
   assert.equal(readStackSchema.safeParse({ level: 0 }).success, false);
 });
 
-test("holdKeySchema 校验 key 与 down", () => {
+test("holdKeySchema validates key and down", () => {
   assert.deepEqual(
     holdKeySchema.parse({ key: "leftShift", down: true }),
     { key: "leftShift", down: true },
@@ -74,12 +74,12 @@ test("holdKeySchema 校验 key 与 down", () => {
   );
 });
 
-test("空参数 schema 拒绝未知字段", () => {
+test("Empty argument schemas reject unknown fields", () => {
   assert.deepEqual(getStatusSchema.parse({}), {});
   assert.equal(getStatusSchema.safeParse({ bogus: 1 }).success, false);
 });
 
-test("全部工具 schema 可解析最小参数", () => {
+test("Every tool schema accepts its minimal arguments", () => {
   const schemas = [
     getCapabilitiesSchema,
     getStatusSchema,
@@ -93,11 +93,11 @@ test("全部工具 schema 可解析最小参数", () => {
     cancelSchema,
   ];
   for (const schema of schemas) {
-    assert.ok(schema, "schema 必须存在");
+    assert.ok(schema, "Expected a schema");
   }
 });
 
-test("handleTool 映射 press_keys 参数与默认值", async () => {
+test("handleTool maps press_keys arguments and defaults", async () => {
   const client = new FakeClient();
   client.responses["press_keys"] = { accepted: ["one"], rejected: [] };
 
@@ -116,7 +116,7 @@ test("handleTool 映射 press_keys 参数与默认值", async () => {
   assert.deepEqual(result, { accepted: ["one"], rejected: [] });
 });
 
-test("handleTool 映射 hold_key 参数", async () => {
+test("handleTool maps hold_key arguments", async () => {
   const client = new FakeClient();
   client.responses["hold_key"] = {
     accepted: true,
@@ -137,7 +137,7 @@ test("handleTool 映射 hold_key 参数", async () => {
   assert.equal((result as { held: boolean }).held, true);
 });
 
-test("handleTool 映射 read_stack 与 cancel", async () => {
+test("handleTool maps read_stack and cancel", async () => {
   const client = new FakeClient();
   client.responses["read_stack"] = { available: true, level: 1 };
   client.responses["cancel"] = { ok: true };
@@ -154,7 +154,7 @@ test("handleTool 映射 read_stack 与 cancel", async () => {
   assert.deepEqual(client.calls[2], { method: "cancel", params: { token: "tok" } });
 });
 
-test("handleTool 映射 read_printer", async () => {
+test("handleTool maps read_printer", async () => {
   const client = new FakeClient();
   client.responses["read_printer"] = { available: true, text: "12", bytes: 2 };
   const result = await handleTool(client, "read_printer", {});
@@ -162,18 +162,18 @@ test("handleTool 映射 read_printer", async () => {
   assert.deepEqual(result, { available: true, text: "12", bytes: 2 });
 });
 
-test("handleTool 对未知工具抛错", async () => {
+test("handleTool throws on unknown tools", async () => {
   const client = new FakeClient();
   await assert.rejects(handleTool(client, "nope", {}), /unknown tool nope/);
 });
 
-test("unlock_input 把 token 原样交给宿主", async () => {
+test("unlock_input passes the token unchanged to the host", async () => {
   const client = new FakeClient();
   await handleTool(client, "unlock_input", { token: "abc" });
   assert.deepEqual(client.calls, [{ method: "unlock_input", params: { token: "abc" } }]);
 });
 
-test("registerTools 注册工具不抛错", () => {
+test("registerTools registers tools without throwing", () => {
   const server = new McpServer({ name: "test", version: "0.0.0" });
   const client = new FakeClient();
   assert.doesNotThrow(() => registerTools(server, client));
@@ -189,7 +189,7 @@ async function connect(host: FakeClient) {
   return client;
 }
 
-test("MCP 完整读回只走一次无参 RPC，原样保留深栈、LCD 和纸带", async () => {
+test("One parameterless MCP call preserves the complete deep stack, LCD, and tape", async () => {
   const host = new FakeClient();
   const client = await connect(host);
   const name = "read_stack_snapshot";
@@ -225,7 +225,7 @@ test("MCP 完整读回只走一次无参 RPC，原样保留深栈、LCD 和纸�
   }
 });
 
-test("MCP 校验快照令牌并绑定按键会话，换机时只返回已接收的前缀", async () => {
+test("MCP checks snapshot tokens, binds the key session, and returns only the accepted prefix on device changes", async () => {
   const host = new FakeClient();
   const client = await connect(host);
   const sessionID = "036cc108-5b43-43e4-8a55-62613b35ea69";
@@ -261,7 +261,7 @@ test("MCP 校验快照令牌并绑定按键会话，换机时只返回已接收�
   }
 });
 
-test("MCP 只允许带令牌的终止请求，并保留普通 cancel 的调用形式", async () => {
+test("MCP requires a token to stop input and preserves ordinary cancel calls", async () => {
   const host = new FakeClient();
   const client = await connect(host);
   const call = (args: Record<string, unknown>) => client.callTool({ name: "cancel", arguments: args });
@@ -286,7 +286,7 @@ test("MCP 只允许带令牌的终止请求，并保留普通 cancel 的调用�
   }
 });
 
-test("MCP 透传归属与部分接收，断连只归还本连接仍持有的锁", async () => {
+test("MCP passes through ownership and partial acceptance and releases only locks still held by this connection", async () => {
   const host = new FakeClient();
   const owner = { token: "owner" };
   const partial = { accepted: ["one"], cancelled: true };
@@ -311,7 +311,7 @@ test("MCP 透传归属与部分接收，断连只归还本连接仍持有的锁"
   ]);
 });
 
-test("断连时不重复归还已解锁令牌，迟到的授权立即归还", async () => {
+test("Disconnect skips released tokens and immediately returns late grants", async () => {
   const host = new FakeClient();
   host.responses = { lock_input: { token: "first" }, unlock_input: { ok: true } };
   const client = await connect(host);

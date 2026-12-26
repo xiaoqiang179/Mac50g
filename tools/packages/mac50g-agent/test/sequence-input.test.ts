@@ -6,7 +6,7 @@ import {
   MAX_SEQUENCE_STEPS, sequenceInputSchema, sequenceStepSchema, sequenceTool, sequenceToolAfter,
 } from '../src/sequence/input.js';
 
-test('保留 HP 对象的原始字符串及按键顺序，不补 ENTER', () => {
+test('Preserve HP object strings and key order without adding ENTER', () => {
   const values = [
     '+00001234567890123456789012345678901234567890', '−.25', '7.', '-0.000', '1.23E-10',
     '{5 5}', '{2 5 8 11}', '[−3 2. 5]', '[[1 2][3 4]]', '[ [1, -2], [.3, +4.00] ]',
@@ -18,7 +18,7 @@ test('保留 HP 对象的原始字符串及按键顺序，不补 ENTER', () => {
   for (const cmd of ops) assert.deepEqual(sequenceStepSchema.parse({ cmd }), { cmd });
 });
 
-test('整段只接受 1 到 24 步，顶层禁止附带授权、执行控制或额外字段', () => {
+test('Accept only 1 to 24 steps and reject top-level authorization, execution controls, and extra fields', () => {
   assert.equal(MAX_SEQUENCE_STEPS, 24);
   const steps = Array.from({ length: 24 }, () => ({ cmd: 'DUP' }));
   assert.deepEqual(sequenceInputSchema.parse({ steps }), { steps });
@@ -30,7 +30,7 @@ test('整段只接受 1 到 24 步，顶层禁止附带授权、执行控制或�
   ]) assert.equal(sequenceInputSchema.safeParse(value).success, false);
 });
 
-test('混合格式、多字段、未知按键与多操作字符串在末步准确定位', () => {
+test('Locate mixed formats, extra fields, unknown keys, and combined commands in the final step', () => {
   for (const step of [
     42, 'DET', ['DUP', 'DET'], {}, null, { push: 1 }, { push: '' }, { push: 'X' }, { push: 'DUP' },
     { cmd: 'DET', push: '3' }, { cmd: 'DET', keys: ['one'] }, { cmd: 'DET', retry: 1 }, { keys: [] },
@@ -44,7 +44,7 @@ test('混合格式、多字段、未知按键与多操作字符串在末步准�
   }
 });
 
-test('拒绝列数不同、空元素、缺括号、尾随分隔符及伪造的复数', () => {
+test('Reject unequal row widths, empty entries, missing brackets, trailing separators, and malformed complex numbers', () => {
   for (const push of [
     '[]', '[[]]', '[[1 2][3]]', '[[1 2] [3 4]', '[[1 2][3 4]]]', '[1,2,]', '[1,,2]',
     '[[1 2][]]', '[[1 2]3[4 5]]', '[[1 2][3 4]] [[1]]', '[1 [2]]', '[1 DROP]', '[1.2.3]',
@@ -52,7 +52,7 @@ test('拒绝列数不同、空元素、缺括号、尾随分隔符及伪造的�
   ]) assert.equal(sequenceStepSchema.safeParse({ push }).success, false, push);
 });
 
-test('模型工具描述由同一 Zod 输入生成，三种对象均严格互斥，键名取自共享机型定义', () => {
+test('Generate three exclusive tool variants from one Zod schema and shared device key names', () => {
   const { $schema, ...schema } = z.toJSONSchema(sequenceInputSchema, { io: 'input' });
   assert.equal(sequenceTool.name, 'execute_sequence');
   assert.deepEqual(sequenceTool.inputSchema, schema);
@@ -67,7 +67,7 @@ test('模型工具描述由同一 Zod 输入生成，三种对象均严格互斥
   assert.deepEqual(branches[2].properties.keys.items.enum, HP50G_KEYS);
 });
 
-test('剩余步数在工具说明和参数中一致，不修改全局额度，也不开放空提案', () => {
+test('Keep remaining steps consistent in tool text and parameters without changing global limits or allowing empty proposals', () => {
   for (const used of [0, 2, 23]) {
     const tool = sequenceToolAfter(used);
     const max = MAX_SEQUENCE_STEPS - used;

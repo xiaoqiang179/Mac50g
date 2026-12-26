@@ -30,7 +30,7 @@ async function setup(steps: unknown[] = ops, extra?: Partial<SequenceAuthority>)
 
 function stack(...values: number[]) { return observe(sample(values.map(integer))); }
 
-test('屏幕授权只覆盖原始画面，已知改变目标的 ALPHA 路径在首键前停止', async () => {
+test('Screen approval covers only the original frame and blocks a changing ALPHA path before input', async () => {
   const initial = await stack(7);
   const identity = createHash('sha256').update(initial.frame!.pixels).digest('hex');
   for (const op of [{ cmd: 'PRLCD' }, { keys: encodeCommand('PRLCD').keys }]) {
@@ -50,7 +50,7 @@ test('屏幕授权只覆盖原始画面，已知改变目标的 ALPHA 路径在�
   }
 });
 
-test('逐步回执及最终附件均来自各自现场，不外泄原始层、历史纸带或授权表', async () => {
+test('Step receipts and final attachments use matching snapshots and hide raw levels, old tape, and grants', async () => {
   const evidence = await setup();
   const a = await stack(2, 7), b = await stack(2, 2, 7), c = await stack(4, 7);
   assert.equal(evidence.record(a), undefined);
@@ -65,7 +65,7 @@ test('逐步回执及最终附件均来自各自现场，不外泄原始层、�
   assert.throws(() => evidence.record(c));
 });
 
-test('错值、未复制、同深换底和重复退格只生效一次，保留实际失败步骤并停止', async () => {
+test('Stop at the failed step on wrong values, missing copies, a replaced bottom level, or a missed backspace', async () => {
   for (const bad of [await stack(3, 7), await stack(2, 8), await stack(2)]) {
     const evidence = await setup();
     const { result } = evidence.record(bad)!;
@@ -86,7 +86,7 @@ test('错值、未复制、同深换底和重复退格只生效一次，保留�
   assert.equal(evidence.record(await stack(2, 7))!.result.executed, 2);
 });
 
-test('失联、缺层、取消和错误弹窗分清已确认前缀、实际尝试和未发键后缀', async () => {
+test('Distinguish confirmed, attempted, and unsent steps on disconnect, missing levels, cancellation, and dialogs', async () => {
   const first = await stack(2, 7);
   for (const inputSent of [null, false] as const) {
     const evidence = await setup();
@@ -123,7 +123,7 @@ async function printed(count: number, value = 2, paperID = 'test') {
   return observe(raw);
 }
 
-test('两次同值 PR1 分别核验，不能借旧纸带、换纸、额外份数或打印后换栈报成功', async () => {
+test('Verify identical PR1 calls separately and reject old or replaced tape, extra copies, and stack changes', async () => {
   const steps = [{ push: '2' }, { cmd: 'PR1' }, { cmd: 'PR1' }];
   const grant = { kind: 'object' as const, target: { input: 1 } };
   for (const last of [await printed(2), await printed(1), await printed(3), await printed(2, 3), await printed(2, 2, 'new')]) {
@@ -144,7 +144,7 @@ test('两次同值 PR1 分别核验，不能借旧纸带、换纸、额外份数
   assert.equal(extra.record(await printed(1))!.result.status, 'unknown');
 });
 
-test('起始身份、纸带或预算不符必须事先拒绝，实际超额保留已取得的证据', async () => {
+test('Reject initial identity, tape, or budget mismatches early and preserve evidence on unexpected overflow', async () => {
   const initial = await stack(7);
   const plan = prepare(initial, ops);
   for (const changed of [{ identities: ['changed'] }, { paper: null }, { frame: null }]) {
@@ -167,7 +167,7 @@ test('起始身份、纸带或预算不符必须事先拒绝，实际超额保�
   assert.deepEqual(stopped.stack, large.stack);
 });
 
-test('模式在同深同值下切换也中止，不能用屏幕投影补写正确值', async () => {
+test('A mode change stops execution even with equal depth and values and screen text cannot substitute for readback', async () => {
   const raw = sample([integer(2), integer(7)]);
   raw.display.text = raw.display.text.replace('RAD', 'DEG');
   const initial = await stack(7);
@@ -181,7 +181,7 @@ test('模式在同深同值下切换也中止，不能用屏幕投影补写正�
   assert.ok('result' in stale && stale.result.status === 'rejected');
 });
 
-test('复制后的已知原始大小超限，先于下一步停下，保留已确认步骤', async () => {
+test('Stop before a copy exceeds the known raw size limit and preserve confirmed steps', async () => {
   const evidence = await setup();
   const first = await stack(2, 7);
   first.nibbleCounts[0] = 140000;
@@ -194,7 +194,7 @@ test('复制后的已知原始大小超限，先于下一步停下，保留已�
   assert.deepEqual(result.stack, first.stack);
 });
 
-test('超过浮点安全精度的整数逐位核对，实数等价写法保留精度，名称不能顶替运算结果', async () => {
+test('Verify large integers digit by digit, preserve equivalent real precision, and reject names as results', async () => {
   for (const [value, actual, kind, ok] of [
     ['900719925474099312345', '900719925474099312346', 'integer', false],
     ['1.230E-10', '0.000000000123', 'real', true],

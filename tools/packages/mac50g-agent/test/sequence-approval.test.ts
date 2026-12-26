@@ -14,7 +14,7 @@ async function readTraces(dir: string, approvals: string[]) {
   }));
 }
 
-test('只开放序列审阅，拒绝后不降级，取消撤销确认，客户端不能指定入口或伪造批准', async t => {
+test('Require sequence review, revoke on cancellation, and reject fallback, client routing, and forged approvals', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'm50-release-'));
   const old = process.env.MAC50G_AGENT_LOG_DIR;
   process.env.MAC50G_AGENT_LOG_DIR = dir;
@@ -53,7 +53,7 @@ test('只开放序列审阅，拒绝后不降级，取消撤销确认，客户�
   const linked: string[] = [];
   const approvals: string[] = [];
   for (const [conversation, cancel] of [['one', false], ['one', true], ['two', false]] as const) {
-    // 客户端伪造的空列表和旧栈深度不得覆盖本机投影，也不能跳过审批。
+    // A forged empty list or stack depth cannot override the host's projection or skip approval.
     const res = await start(conversation, { debugLink: true, preservedDepth: 0, generations: [], prints: [] });
     assert.equal(res.status, 200);
     let seen = 0, buffer = '';
@@ -83,7 +83,7 @@ test('只开放序列审阅，拒绝后不降级，取消撤销确认，客户�
         assert.equal(event.kind, 'sequence');
         assert.equal(f.log.at(-1)?.name, 'unlock_input');
         assert.equal((await start('two')).status, 409);
-        // 非法回复不能消耗本次编号，也不能让下一次正常拒绝或取消失效。
+        // Invalid replies cannot consume this ID or prevent a subsequent refusal or cancellation.
         for (const invalid of [
           { source: 'user' }, { source: 'unknown' }, { source: null }, { source: 'automatic', approved: false },
           { source: 'automatic', extra: true }, { extra: true },
@@ -115,7 +115,7 @@ test('只开放序列审阅，拒绝后不降级，取消撤销确认，客户�
     ['declined', 'cancelled', 'declined']);
 });
 
-test('同一对话先自动再手动，每次初始和补充提案独立授权并记录来源，原凭据不可复用', async t => {
+test('Switching from Auto-run to manual review keeps each initial and supplemental approval distinct and single-use', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'm50-supplement-'));
   const old = process.env.MAC50G_AGENT_LOG_DIR;
   process.env.MAC50G_AGENT_LOG_DIR = dir;
@@ -125,7 +125,8 @@ test('同一对话先自动再手动，每次初始和补充提案独立授权�
     await rm(dir, { recursive: true, force: true });
   });
   const f = await countedFixture();
-  // 第二轮从上一轮的终栈继续，切回手动时不能继承第一轮的自动批准。
+  // Continue from the previous final stack. Switching to manual review must
+  // discard the first turn's automatic approval.
   f.frames.push(f.raw(2, 4, 7), f.raw(2, 2, 4, 7), f.raw(4, 4, 7));
   const gap = claimFor(['2']);
   gap.checks.push({ requirement: '自加', status: 'missing', evidence: [], finding: '尚未自加。' });

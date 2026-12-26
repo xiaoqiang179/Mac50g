@@ -6,7 +6,7 @@ import { encodeObject } from '../src/sequence/object.js';
 const state = { angle: 'RAD', cas: { numeric: false, unbound: ['X'], variable: 'X' } };
 const facts = (name: string, ...args: string[]) => computeFacts(name, args.map(encodeObject), state);
 
-test('只推导类别、形状和多返回值，矩阵维度、来源及容量须事前可核实', () => {
+test('Infer only types, shapes, and result counts and verify matrix dimensions, provenance, and capacity in advance', () => {
   const matrix = '[[2 3 4][1 2 3]]';
   assert.deepEqual(facts('TRAN', matrix), [{ kind: 'matrix', shape: [3, 2] }]);
   assert.deepEqual(facts('*', matrix, '[[1 2][3 4][5 6]]'), [{ kind: 'matrix', shape: [2, 2] }]);
@@ -23,7 +23,7 @@ test('只推导类别、形状和多返回值，矩阵维度、来源及容量�
   ]) assert.throws(() => facts(cmd, ...inputs), Error, cmd);
 });
 
-test('CAS 和自变量状态不能从模型提出的输入推断', () => {
+test('Model input cannot establish CAS settings or variable state', () => {
   const x = "'X^3+2*X'";
   assert.deepEqual(facts('DERIV', x, "'X'"), [{ kind: 'algebraic', names: ['X'] }]);
   assert.throws(() => facts('DERIV', x, "'Y'"));

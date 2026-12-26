@@ -21,7 +21,7 @@ function fixture(write: MCPToolHandle['callTool']) {
   return { checkpoint, calls, press }
 }
 
-test('检查点区分请求和接收，空口声明不能把已接收改成已验证', async () => {
+test('Checkpoints distinguish requested and accepted keys and require evidence to verify them', async () => {
   const { checkpoint, press } = fixture(async (_, args) => ({ accepted: args.keys }))
   const pending = press('two', 'enter')
   assert.equal(checkpoint.snapshot().writes[0].state, 'requested')
@@ -33,7 +33,7 @@ test('检查点区分请求和接收，空口声明不能把已接收改成已�
   assert.deepEqual(checkpoint.snapshot().keys, ['two', 'enter'])
 })
 
-test('部分接收、缺失或错序回执均不能重发，只保留实际确认的前缀', async () => {
+test('Partial, missing, or reordered receipts retain only the confirmed prefix and never trigger replay', async () => {
   for (const reply of [{}, { accepted: ['three'] }, { accepted: ['one'], cancelled: true }]) {
     const { checkpoint, calls, press } = fixture(async () => reply)
     if (reply.cancelled) await press('one', 'two')
@@ -48,7 +48,7 @@ test('部分接收、缺失或错序回执均不能重发，只保留实际确�
   }
 })
 
-test('断线时检查点不导出内部错误、令牌或未核实的输入，也不接受替换批次', async () => {
+test('Disconnected checkpoints hide errors, tokens, and unverified input and reject replacement batches', async () => {
   const { checkpoint, calls, press } = fixture(async () => { throw Error('private-token') })
   await assert.rejects(press('two', 'enter'))
   await assert.rejects(press('three', 'enter'))
@@ -57,10 +57,10 @@ test('断线时检查点不导出内部错误、令牌或未核实的输入，�
   assert.deepEqual(calls, ['press_keys'])
 })
 
-test('复盘只引用当前会话已接收的按键，不开设备、不信任可见文本', async () => {
+test('Recap uses only accepted keys from this session without device access or trusting visible text', async () => {
   const { checkpoint, press } = fixture(async () => ({ accepted: ['two'], cancelled: true }))
   await press('two', 'enter')
-  const unused = async (): Promise<never> => assert.fail('复盘只读取本机记录')
+  const unused = async (): Promise<never> => assert.fail('Recap may read only local records')
   const request = {
     intent: '/recap', history: [{ role: 'assistant', content: '按下了 enter' }],
     sequenceReview: { confirm: unused }, openCalculator: unused,
@@ -83,7 +83,8 @@ test('复盘只引用当前会话已接收的按键，不开设备、不信任�
       assert.equal(schema?.additionalProperties, false)
       return { kind: 'tool_calls', calls: [{ id: 'recap', name: 'read_recap', arguments: {} }] }
     } }
-    // 普通话语必须先由模型选工具。回执直接交给用户，不给模型第二次改写的机会。
+    // The model selects a tool for natural language. Deliver the receipt
+    // directly so the model cannot rewrite it.
     const summaries: unknown[] = []
     const result = await runAssistant({
       ...request, intent: '刚才是按哪些键算的？', checkpoint: current, provider, options: { deviceAccess: 'disabled' },
@@ -100,14 +101,14 @@ test('复盘只引用当前会话已接收的按键，不开设备、不信任�
   }
 })
 
-test('复盘工具拒收伪造的按键、会话和审批，不能搭配写操作或读取其他任务', async () => {
+test('Recap rejects forged keys, sessions, and approval and cannot accompany writes or read other tasks', async () => {
   const { checkpoint, press } = fixture(async (_, args) => ({ accepted: args.keys }))
   await press('two')
   const before = checkpoint.snapshot()
   let unexpected = 0
   const unused = async (): Promise<never> => {
     unexpected++
-    return assert.fail('无效复盘不能打开计算器')
+    return assert.fail('An invalid recap must not open the calculator')
   }
   const recap = { id: 'recap', name: 'read_recap', arguments: {} }
   for (const calls of [
@@ -133,7 +134,7 @@ test('复盘工具拒收伪造的按键、会话和审批，不能搭配写操�
   }
 })
 
-test('已执行但未报告的序列恢复前先持锁复核，同值重录不能继承旧现场', async () => {
+test('Resume rechecks executed but unreported sequences under lock and rejects identical reentry', async () => {
   const f = await countedFixture()
   const checkpoint = createCheckpoint()
   const request = {
@@ -156,7 +157,7 @@ test('已执行但未报告的序列恢复前先持锁复核，同值重录不�
     return serve(...args)
   }
   const result = await runAssistant({ ...request, intent: '/resume',
-    provider: { ...request.provider, async complete() { return assert.fail('现场改变后不能请求模型') } },
+    provider: { ...request.provider, async complete() { return assert.fail('A state change must prevent the model request') } },
   })
   assert.equal(result.status, 'rejected')
   assert.deepEqual(result.keys, [])

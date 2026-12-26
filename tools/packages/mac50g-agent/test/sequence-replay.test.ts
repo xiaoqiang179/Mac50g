@@ -23,7 +23,7 @@ const lost = {
   error: { code: 'no_receipt', step: 2, inputSent: null, message: '未收到回执' },
 };
 
-test('预检失败定位末步，不消费正确前缀，不转发未受信字段', async () => {
+test('Final-step preflight failure preserves the valid prefix and hides untrusted fields', async () => {
   const executor: SequenceExecutor = new SequenceReplay([completed]);
   const invalid = { steps: [first, { push: '[[1 2][3]]' }] };
   const rejected = await executor.execute(invalid);
@@ -44,7 +44,7 @@ test('预检失败定位末步，不消费正确前缀，不转发未受信字�
   assert.deepEqual((await executor.execute(input)).result, result);
 });
 
-test('样本必须对应全部提交，不能调换键序、改写精度或重复消费', async () => {
+test('Replay samples must match all submitted steps with unchanged key order, exact precision, and single use', async () => {
   const changed = { steps: [{ push: '12.' }, second] };
   assert.throws(() => new SequenceReplay([{ ...completed, input: changed }]));
   const copy = structuredClone(completed);
@@ -59,7 +59,7 @@ test('样本必须对应全部提交，不能调换键序、改写精度或重�
   assert.equal((await replay.execute(input)).result.status, 'rejected');
 });
 
-test('部分发键保留失败步，不能把这一整步纳入确认前缀', async () => {
+test('Keep a partially sent step outside the confirmed prefix', async () => {
   const partial = { ...lost, status: 'interrupted',
     error: { ...lost.error, code: 'partial_input', inputSent: true, message: '只接受了第一个按键' } };
   const replay = new SequenceReplay([{ input, reply: { result: partial, lcd: null } }]);
@@ -71,7 +71,7 @@ test('部分发键保留失败步，不能把这一整步纳入确认前缀', as
   assert.equal(r.stack, null);
 });
 
-test('没有回执时发送情况为 null，未知状态不自动重试或消费下一份写入记录', async () => {
+test('A missing receipt leaves transmission null and blocks automatic retry or consumption of the next write', async () => {
   const replay = new SequenceReplay([{ input, reply: { result: lost, lcd: null } }, completed]);
   const { result: r } = await replay.execute(input);
   assert.equal(r.status, 'unknown');
@@ -84,7 +84,7 @@ test('没有回执时发送情况为 null，未知状态不自动重试或消费
   assert.deepEqual(next.result.steps, []);
 });
 
-test('开始前取消和步骤间取消均不为未发键步骤伪造现场', async () => {
+test('Cancellation before starting or between steps creates no snapshot for unsent input', async () => {
   const stop = { ...result, status: 'interrupted', executed: 1, steps: [confirmed], stack: confirmed.stack,
     display: null, error: { code: 'cancelled', message: '取消', step: 2, inputSent: false } };
   const replay = new SequenceReplay([{ input, reply: { result: stop, lcd: null } }]);

@@ -11,7 +11,8 @@ import { createProvider } from '../src/providers/factory.js';
 import { countedFixture } from './sequence-host.js';
 import { sample } from './sequence-sample.js';
 
-// 只替换 HTTP、检索材料和设备。两轮模型请求仍由 SDK 编码，第一轮非法提案只能从模型响应找回。
+// Stub only HTTP, manual material, and the device. The SDK encodes both turns. Only the model response
+// contains the invalid first proposal.
 const intent = '【离线合成样例】生成一个 8×8 随机矩阵，求秩，按顺序打印原矩阵和秩。';
 const tail = [{ keys: ['evaluate'] }, { cmd: 'DUP' }, { cmd: 'PR1' },
   { push: "'RANK'" }, { keys: ['evaluate'] }, { cmd: 'PR1' }];
@@ -21,7 +22,7 @@ const original = Array.from({ length: 8 }, (_, i) =>
 const image = sample().display.pngBase64;
 
 function reply(index: number) {
-  assert.ok(plans[index], '连续两次拒绝后不能再发起请求');
+  assert.ok(plans[index], 'No further request after two consecutive rejections');
   const call = { id: 'call_' + index, index: 0, type: 'function',
     function: { name: 'execute_sequence', arguments: JSON.stringify({ steps: plans[index] }) } };
   const events = [
@@ -50,7 +51,7 @@ async function exercise(directory?: string) {
     : undefined;
   const result = await runAssistant({
     intent, provider, log, checkpoint: createCheckpoint(),
-    sequenceReview: { confirm: async () => assert.fail('未通过预检不能弹出确认') },
+    sequenceReview: { confirm: async () => assert.fail('Failed preflight must skip confirmation') },
     openCalculator: async () => host.context.mcp,
     lookupHandbook: async () => assembleHandbook({
       format: handbookFormat, model: embeddingModel, mode: 'vector', fallback: null,
@@ -83,18 +84,19 @@ async function exercise(directory?: string) {
     for (const type of ['model_context', 'model_outbound']) {
       assert.deepEqual(by(type).map(r => r.parentId), by('model_request').map(r => r.eventId));
     }
-    // 采集层保留材料正文与图像的首次副本，后续引用仅对应本次运行。
+    // Capture source text and images once and scope later references to the same run.
     const texts = rows.flatMap(r => Object.values(r.traceTexts ?? {}));
     assert.equal(texts.filter(t => String(t).includes(original)).length, 1);
     assert.equal(raw.split(image).length, 2);
-    // 联调命令创建空目录供 AppKit 读取同一份合成资料。普通单测仍在结束时移除记录。
+    // Integration creates an empty directory for AppKit to read the same
+    // fixtures. Ordinary unit tests clean up the logs.
     const destination = process.env.MAC50G_DEBUGGER_TEST_FIXTURE;
     if (destination) await writeFile(join(destination, 'fixture.jsonl'), raw, { flag: 'wx', mode: 0o600 });
   }
   return { sent, result };
 }
 
-test('双拒绝离线联调保留模型提案、附件和首错，记录器开关不改变出站和实际结果', async t => {
+test('Tracing two offline rejections keeps proposals, attachments, and the first error without changing requests or results', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'mac50g-debugger-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   assert.deepEqual(await exercise(directory), await exercise());

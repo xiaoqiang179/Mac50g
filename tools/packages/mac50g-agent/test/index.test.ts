@@ -12,7 +12,8 @@ import { fileURLToPath } from "node:url";
 const entry = fileURLToPath(new URL("../src/index.js", import.meta.url));
 
 function launch(...args: string[]) {
-  // 不继承开发机密钥。空输入模拟 AppKit 关闭父管道，启动成功后服务也必须自行结束。
+  // Isolate developer credentials. Empty input simulates AppKit closing the
+  // parent pipe so the server exits after startup.
   const result = spawnSync(process.execPath, [entry, ...args], {
     env: { MAC50G_PARENT_PIPE: "1" },
     encoding: "utf8",
@@ -24,14 +25,14 @@ function launch(...args: string[]) {
   return result;
 }
 
-test("打包检查可直接查看网页服务帮助", () => {
+test("Packaging checks can inspect web server help directly", () => {
   const { status, stdout, stderr } = launch("--help");
   assert.equal(status, 0, stderr);
   assert.match(stdout, /mac50g-agent --web/);
   assert.doesNotMatch(stdout, /--provider|--model|--base-url|--vision|--thinking|--settle-ms|API_KEY|MAC50G_AGENT_URL=/);
 });
 
-test("入口拒绝单次请求和已移除的参数，不启动服务或回显请求", () => {
+test("The launcher rejects one-shot requests and removed flags without starting a server or echoing the request", () => {
   const prompt = "测试请求正文";
   for (const args of [
     [], [prompt], ["--web", "--port", "0", prompt],
@@ -45,7 +46,7 @@ test("入口拒绝单次请求和已移除的参数，不启动服务或回显�
   }
 });
 
-test("AppKit 启动参数返回回环地址，父管道关闭后正常退出", () => {
+test("AppKit arguments return a loopback URL and closing the parent pipe exits cleanly", () => {
   const { status, stdout, stderr } = launch(
     "--web", "--port", "0", "--socket", "/tmp/unused.sock", "--server", "/tmp/unused-mcp.js",
   );
@@ -53,10 +54,11 @@ test("AppKit 启动参数返回回环地址，父管道关闭后正常退出", (
   assert.match(stdout, /^MAC50G_AGENT_URL=http:\/\/127\.0\.0\.1:[1-9]\d*\n$/);
 });
 
-test("按 AppKit 参数启动服务，仅允许序列执行器，模型失败不降级", async t => {
+test("AppKit startup accepts only the sequence executor and never falls back on model failure", async t => {
   const dir = await mkdtemp(join(tmpdir(), "mac50g-launch-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  // 只观察本地替身收到的首轮工具。拒绝模型请求以验证不会重试另一套协议。
+  // Observe only first-turn tools at the local stub. Reject the request
+  // to detect retries with another protocol.
   const requests: string[][] = [];
   const mock = createServer(async (req, res) => {
     let raw = "";

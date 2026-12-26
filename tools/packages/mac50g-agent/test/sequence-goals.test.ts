@@ -21,7 +21,7 @@ async function goal() {
   return { initial, task, progress };
 }
 
-test('完成依据为原始对象依赖与实测层序。同值不同运算、少目标或覆盖了旧栈均不能通过', async () => {
+test('Verify provenance and actual order and reject equivalent values from other operations, missing goals, or stack damage', async () => {
   const { initial, task, progress } = await goal();
   const verified = sequenceGoals(task, initial, progress);
   assert.ok(verified);
@@ -34,7 +34,7 @@ test('完成依据为原始对象依赖与实测层序。同值不同运算、�
   assert.equal(sequenceGoals(task, initial, progress), undefined);
 });
 
-test('过往纸带、丢失打印目标及错误的完成声明不能当作当前证据', async () => {
+test('Earlier tape, missing print targets, and false declarations cannot establish current success', async () => {
   const { initial, task, progress } = await goal();
   const evidence = sequenceGoals(task, initial, progress)!;
   for (const claim of [claimFor(['4'], 1), claimFor(['04']), claimFor([])]) {
@@ -51,7 +51,7 @@ test('过往纸带、丢失打印目标及错误的完成声明不能当作当�
   assert.equal(sequenceGoals(task, initial, progress), undefined);
 });
 
-test('只报终栈与打印数、核对项不完整、空答复或模型自行宣称整题成功均不符合收尾协议', () => {
+test('Reject bare stack and print counts, incomplete checks, empty answers, and unsubstantiated completion claims', () => {
   const claim = claimFor(['4']);
   const [item] = claim.checks;
   assert.ok(finishClaim.safeParse(claim).success);
@@ -63,7 +63,7 @@ test('只报终栈与打印数、核对项不完整、空答复或模型自行�
   ]) assert.equal(finishClaim.safeParse({ ...claim, ...patch }).success, false);
 });
 
-test('正文可引用已核对的终栈，只有末步同一层能共用编号，同值的旧层和中间层仍需单独引用', async () => {
+test('Share references only for the same final level and require distinct citations for earlier equal values', async () => {
   const { initial, task, progress } = await goal();
   const stack = progress.snapshot.stack!;
   const evidence = sequenceGoals(task, initial, { ...progress, receipts: [{ step: 2, stack }, { step: 3, stack }] })!;
@@ -84,7 +84,7 @@ test('正文可引用已核对的终栈，只有末步同一层能共用编号�
   assert.equal(verifySequenceTask(claimFor(['9']), evidence).status, 'mismatch');
 });
 
-test('引用只认已确认的步骤、已知层和本次打印，只能展开已列出的栈值', async () => {
+test('Cite only confirmed steps, known levels, and current prints and expand only referenced values', async () => {
   const { initial, task, progress } = await goal();
   const evidence = sequenceGoals(task, initial, progress)!;
   const claim = claimFor(['4']);
@@ -106,7 +106,7 @@ test('引用只认已确认的步骤、已知层和本次打印，只能展开�
   assert.equal(valid.review?.completion, 'complete');
 });
 
-test('设备值即使包含引用字符也不递归解释，引用展开有总大小限制', () => {
+test('Treat reference syntax in device values literally and bound the total expansion size', () => {
   const value = '{{other}}';
   const proof = { levels: [{ level: 1, type: 'string' as const, value }], prints: 0 };
   assert.equal(verifySequenceTask(claimFor([value]), proof).answer, value);
@@ -116,7 +116,7 @@ test('设备值即使包含引用字符也不递归解释，引用展开有总�
   assert.equal(oversized.verified, false);
 });
 
-test('声明逐对象核验，层序、未知值和不精确的大整数均不得模糊匹配', () => {
+test('Check each declared object exactly and reject wrong order, unknowns, and rounded large integers', () => {
   const first = { level: 1, type: 'integer' as const, value: '9007199254740993' };
   const second = { level: 2, type: 'integer' as const, value: '2' };
   const proof = { levels: [first, second], prints: 0 };

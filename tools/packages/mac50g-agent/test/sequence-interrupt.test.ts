@@ -6,7 +6,7 @@ import { fixture, operations } from './sequence-host.js';
 const cancel = { name: 'cancel', args: { token: 'local-only', stopInput: true } };
 const unlock = { name: 'unlock_input', args: { token: 'local-only' } };
 
-test('任务已经取消时不请求输入锁', async () => {
+test('Skip input locking for an already cancelled task', async () => {
   const f = await fixture();
   f.controller.abort();
   const result = await f.run();
@@ -15,7 +15,7 @@ test('任务已经取消时不请求输入锁', async () => {
   assert.deepEqual(f.log, []);
 });
 
-test('落锁后连接中断，未收到令牌时不能盲目解锁或重放', async () => {
+test('A disconnect after locking without a token permits neither blind unlock nor replay', async () => {
   const f = await fixture();
   f.transport.handle = async (...args) => {
     const reply = await f.serve(...args);
@@ -32,16 +32,17 @@ test('落锁后连接中断，未收到令牌时不能盲目解锁或重放', as
   assert.deepEqual(f.log.map(c => c.name), ['lock_input']);
 });
 
-// 宿主已经处理请求，却不响应 signal。迟到回执只能用于归还锁，不能恢复执行或补记按键。
+// The host processed the request but ignored the signal. A late receipt can only release the lock, never
+// resume or add key records.
 const phases = [
-  { label: '落锁', tool: 'lock_input', writes: 0 },
-  { label: '起始快照', tool: 'read_stack_snapshot', writes: 0 },
-  { label: '第二步按键', tool: 'press_keys', writes: 2 },
-  { label: '第二步写后快照', tool: 'read_stack_snapshot', writes: 2 },
+  { label: 'Acquiring the lock', tool: 'lock_input', writes: 0 },
+  { label: 'Initial snapshot', tool: 'read_stack_snapshot', writes: 0 },
+  { label: 'Sending keys for step 2', tool: 'press_keys', writes: 2 },
+  { label: 'Snapshot after the write at step 2', tool: 'read_stack_snapshot', writes: 2 },
 ];
 
 for (const reason of ['cancelled', 'timeout']) {
-  test(`宿主阻塞时${reason === 'cancelled' ? '用户取消' : '任务超时'}只执行清理`, { concurrency: true }, async t => {
+  test(`${reason === 'cancelled' ? 'Cancellation' : 'Timeout'} permits only cleanup on a blocked host`, { concurrency: true }, async t => {
     await Promise.all(phases.map(({ label, tool, writes }) => t.test(label, { timeout: 5000 }, async () => {
       const f = await fixture();
       let resume!: () => void;
@@ -59,9 +60,9 @@ for (const reason of ['cancelled', 'timeout']) {
         return reply;
       };
 
-      // 读回单次预算长于整轮，避免误测成局部读回失败。
+      // Give each read longer than the whole turn so the test exercises the task deadline.
       const result = await f.run(operations, { timeoutMs: 1500, readTimeoutMs: 3000 });
-      assert.ok(cut, '必须到达指定阻塞点');
+      assert.ok(cut, 'Expected to reach the specified blocking point');
       assert.equal(f.controller.signal.aborted, reason === 'cancelled');
       if (tool !== 'lock_input') assert.equal(signal?.aborted, true);
       assert.deepEqual(f.log.slice(cut), tool === 'lock_input' ? [] : [cancel, unlock]);
@@ -95,11 +96,12 @@ for (const reason of ['cancelled', 'timeout']) {
   });
 }
 
-test('按键入队后取消，清理失败仍要尝试解锁并保留最初的中止原因', async () => {
+test('Cancellation after queuing keys still attempts unlock and preserves the abort reason despite cleanup failure', async () => {
   const f = await fixture();
   f.transport.handle = async (...args) => {
     const reply = await f.serve(...args);
-    // 等回执先通过 Promise 链交给执行器，在键盘排空等待期间中止。
+    // Let the receipt reach the executor through the promise chain, then abort while waiting for the
+    // keyboard queue to drain.
     if (args[0] === 'press_keys') setImmediate(() => f.controller.abort());
     if (args[0] === 'cancel') throw Error('取消回执丢失');
     if (args[0] === 'unlock_input') return { ok: false, locked: true };
@@ -115,13 +117,13 @@ test('按键入队后取消，清理失败仍要尝试解锁并保留最初的�
   assert.deepEqual(f.log.slice(-2), [cancel, unlock]);
 });
 
-test('末步已读回但交还锁无回执，保留完整现场并阻止同一授权重放', { timeout: 5000 }, async () => {
+test('Missing final unlock receipt retains complete readback and prevents replay of the same grant', { timeout: 5000 }, async () => {
   const f = await fixture();
   let competing = '';
   f.transport.handle = async (...args) => {
     const reply = await f.serve(...args);
     if (args[0] !== 'unlock_input') return reply;
-    // 解锁等待期仍应独占设备，另一份授权不能抢在收尾之前重新下发。
+    // Keep exclusive access while unlocking. A second grant must wait until cleanup finishes.
     f.transport.handle = f.serve;
     const other = await f.run(operations, { sequence: f.authorization() });
     competing = other.status === 'rejected' ? other.error.code : other.status;
@@ -143,7 +145,7 @@ test('末步已读回但交还锁无回执，保留完整现场并阻止同一�
   assert.deepEqual(f.log.slice(-2), [cancel, unlock]);
 });
 
-test('用户停止与部分接收回执同时到达，报告真实前缀后即释放，不能追加读写', async () => {
+test('A concurrent stop and partial receipt preserve the accepted prefix and release the lock without further reads or writes', async () => {
   const f = await fixture();
   f.transport.handle = async (...args) => {
     if (args[0] !== 'press_keys') return f.serve(...args);

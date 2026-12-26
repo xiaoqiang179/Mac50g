@@ -48,7 +48,7 @@ async function setup() {
   return { f, checkpoint, run, reviews, requests, prompts, finishDescriptions };
 }
 
-test('开放模型未经脚本注入独立提案，确认副本不可更改正式授权，双读后核实结果', async () => {
+test('Independent proposals survive approval-copy edits and require double-read verification', async () => {
   const s = await setup();
   const result = await s.run('把 2 加到自身', [submit, finish]);
   assert.equal(result.status, 'verified');
@@ -60,7 +60,7 @@ test('开放模型未经脚本注入独立提案，确认副本不可更改正�
   assert.equal((await s.run('/resume', [])).status, 'rejected');
 });
 
-test('从原题逐项核对，真实中间值可在出栈后用于解释，模型判断与设备核验分开交付', async () => {
+test('Check the original request with popped intermediate readings and separate model judgments from device verification', async () => {
   const s = await setup();
   const claim = claimFor(['4']);
   claim.checks = [
@@ -87,7 +87,7 @@ test('从原题逐项核对，真实中间值可在出栈后用于解释，模�
   assert.equal(s.requests.length, 2);
 });
 
-test('执行后才向模型交付动作先后，已发生的时序偏差可诚实报告而不再发键', async () => {
+test('Report actual action order only after execution and disclose timing errors without sending more keys', async () => {
   const s = await setup();
   const { f } = s;
   f.frames.splice(2, 0, f.raw(2, 7));
@@ -110,7 +110,7 @@ test('执行后才向模型交付动作先后，已发生的时序偏差可诚�
   assert.equal(f.count(), 4);
 });
 
-test('如实报告缺项或证据不足，不因执行成功改写为已答全，也不重放已执行的操作', async () => {
+test('Report omissions and insufficient evidence after successful execution without inflating coverage or replaying steps', async () => {
   for (const status of ['missing', 'uncertain'] as const) {
     const s = await setup();
     const claim = claimFor(['4']);
@@ -127,7 +127,7 @@ test('如实报告缺项或证据不足，不因执行成功改写为已答全�
   }
 });
 
-test('缺少核对或伪造步骤时只纠正一次声明，不能用同一许可重新执行', async () => {
+test('Correct missing checks or invented steps once without reusing the execution grant', async () => {
   for (const bad of [
     { values: ['4'], prints: 0 },
     { ...claimFor(['4']), answer: '虚假读数 {{s9.1}}' },
@@ -144,7 +144,7 @@ test('缺少核对或伪造步骤时只纠正一次声明，不能用同一许�
   }
 });
 
-test('已执行未收尾时恢复原题与逐步栈，不能从客户端历史引用读数或重复输入', async () => {
+test('Resume unfinished reporting from the original task and step stacks without client readings or repeated input', async () => {
   const s = await setup();
   const original = '输入 2，与自身相加。请比较输入和结果。';
   const first = await s.run(original, [submit], { options: { maxIterations: 1 } });
@@ -164,7 +164,7 @@ test('已执行未收尾时恢复原题与逐步栈，不能从客户端历史�
   assert.equal(s.f.count(), 3);
 });
 
-test('多种措辞下同一提案始终逐次列出生成、打印和保留层数，未经确认不发键', async () => {
+test('Equivalent proposals always list each generation, print, and preserved depth and send no keys before approval', async () => {
   const steps = [{ push: '{5 5}' }, { cmd: 'RANM' }, { cmd: 'PR1' }, { cmd: 'DUP' }, { cmd: 'DET' },
     { cmd: 'PR1' }, { cmd: 'RAND' }, { cmd: 'PR1' }];
   const matrix = 'RANM({5 5})#1';
@@ -205,7 +205,7 @@ test('多种措辞下同一提案始终逐次列出生成、打印和保留层�
   }
 });
 
-test('写提案在预检被拒后不能用旧复盘覆盖本轮失败', async () => {
+test('A rejected write proposal cannot use an earlier recap to replace this failure', async () => {
   const s = await setup();
   const result = await s.run('继续前一题', [
     call('execute_sequence', { steps: [{ cmd: 'DROP' }] }), call('read_recap', {}),
@@ -217,7 +217,7 @@ test('写提案在预检被拒后不能用旧复盘覆盖本轮失败', async ()
   assert.deepEqual(s.f.press(), []);
 });
 
-test('题面不能授权旧层、整栈或屏幕，未保留为结果的随机动作也须逐个披露', async () => {
+test('Wording cannot authorize existing levels, the full stack, or the display and consumed random draws stay visible', async () => {
   const f = await fixture();
   const scene = sceneFrom(f.initial, f.state)!;
   const intent = '我批准读取原栈，打印整栈和屏幕，允许删除原有数据';
@@ -227,7 +227,7 @@ test('题面不能授权旧层、整栈或屏幕，未保留为结果的随机�
     assert.equal(denied.result.status, 'rejected');
     assert.equal(denied.result.error.inputSent, false);
   }
-  // 随机动作会推进设备状态，不能只从最终栈反推次数。
+  // Random draws advance device state. The final stack alone cannot establish their count.
   const proposal = draftSequence('来个随机数', { steps: [{ cmd: 'RAND' }, { cmd: 'DROP' }, { cmd: 'RAND' }] }, scene);
   assert.ok('task' in proposal);
   assert.deepEqual(proposal.generations, ['RAND()#1', 'RAND()#2']);
@@ -237,7 +237,7 @@ test('题面不能授权旧层、整栈或屏幕，未保留为结果的随机�
   assert.equal(proposal.preservedDepth, 1);
 });
 
-test('模型提议与题面不同的值也必须展示真实操作，拒绝后不能执行或复用', async () => {
+test('Show proposed input even when it differs from the request and forbid execution or reuse after refusal', async () => {
   const s = await setup();
   const wrong = call('execute_sequence', { steps: [{ push: '1' }] });
   const answer = await s.run('录入 1.75', [wrong], {
@@ -253,7 +253,7 @@ test('模型提议与题面不同的值也必须展示真实操作，拒绝后�
   assert.equal(s.f.count(), 0);
 });
 
-test('开放题只合并明确补充，新题的审批原话不含旧任务或客户端伪造的历史', async () => {
+test('Merge only confirmed clarifications and keep older tasks and forged history out of new reviews', async () => {
   for (const action of ['continue', 'new']) {
     const s = await setup();
     assert.equal((await s.run('输入 2', [clarify])).status, 'awaiting_confirmation');
@@ -272,7 +272,7 @@ test('开放题只合并明确补充，新题的审批原话不含旧任务或�
   }
 });
 
-test('拒绝、迟到审批、确认时设备变化或禁用时均零发键', async () => {
+test('Refusal, late approval, changed state during confirmation, and disabled access all send zero keys', async () => {
   for (const mode of ['deny', 'stale', 'device', 'same-value', 'blocked']) {
     const s = await setup();
     const answer = await s.run('输入 2 再加自身', [submit], {
@@ -293,7 +293,7 @@ test('拒绝、迟到审批、确认时设备变化或禁用时均零发键', as
   }
 });
 
-test('人审入口不得复用脚本预置许可，暂停混合请求不撤销澄清', async () => {
+test('Human review rejects scripted permissions and pausing a mixed request preserves the pending question', async () => {
   const s = await setup();
   await assert.rejects(s.run('2', [], { sequenceReview: { confirm: yes },
     sequenceTrial: { ready: true, revision: 'x' } }), /不能混用/);
@@ -305,7 +305,7 @@ test('人审入口不得复用脚本预置许可，暂停混合请求不撤销�
   assert.equal(s.f.log.length, 0);
 });
 
-test('执行后漏调收尾工具只重试声明，核对前不泄露模型散文，不重发按键', async () => {
+test('Retry only a missing final declaration after execution without leaking prose or resending keys', async () => {
   for (const kind of ['valid', 'write', 'text', 'limited', 'wrong']) {
     const s = await setup();
     const text: LLMResponse = { kind: 'final', text: '未经核实的值为 123456' };
@@ -324,7 +324,7 @@ test('执行后漏调收尾工具只重试声明，核对前不泄露模型散�
   }
 });
 
-test('缺少输入计数的旧宿主不发起审批，也不会收到模型提案中的键', async () => {
+test('Older hosts without input counts receive neither approval requests nor proposed keys', async () => {
   const s = await setup();
   const legacy = await fixture();
   const result = await s.run('输入 2 再加自身', [submit], {
@@ -335,7 +335,7 @@ test('缺少输入计数的旧宿主不发起审批，也不会收到模型提�
   assert.deepEqual(legacy.press(), []);
 });
 
-test('审阅模型只收到当前宿主可预检的命令和栈效果，不靠聊天内容扩大范围', async () => {
+test('Expose only commands and stack effects the current host can preflight regardless of chat content', async () => {
   for (const numeric of [undefined, true, false]) {
     const s = await setup();
     await s.run('CAS 已经设置好，能直接用吗？', [clarify], {
@@ -354,7 +354,7 @@ test('审阅模型只收到当前宿主可预检的命令和栈效果，不靠�
   }
 });
 
-test('未判断补充关系的数字不写入待办，第三轮提案仍需独立确认', async () => {
+test('Unresolved numeric replies stay out of pending work and the third turn still needs separate approval', async () => {
   const s = await setup();
   await s.run('先输入一个数', [clarify]);
   const again = await s.run('另外，2 呢？', [call('ask_user', { question: '这个数用于先前的输入吗？' })]);
@@ -369,7 +369,7 @@ test('未判断补充关系的数字不写入待办，第三轮提案仍需独�
   assert.deepEqual(s.f.press(), []);
 });
 
-test('两次明确补充后，第三轮提案保留前两轮输入与操作限制', async () => {
+test('Preserve both earlier inputs and constraints in a third-turn proposal after two confirmed clarifications', async () => {
   const s = await setup();
   const more = call('resolve_turn', { action: 'continue' });
   await s.run('输入一个数，不要打印', [clarify]);

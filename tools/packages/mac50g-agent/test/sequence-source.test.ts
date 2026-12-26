@@ -5,7 +5,7 @@ import type { SequenceStep } from '../src/sequence/input.js';
 import { encodeObject } from '../src/sequence/object.js';
 import { proposedInputs } from '../src/sequence/source.js';
 
-test('同值重复录入逐项编号，复制和命令不消耗额外录入', () => {
+test('Number repeated equal entries separately and consume no extra entry for copies or commands', () => {
   const steps: SequenceStep[] = [{ push: '2' }, { cmd: 'DUP' }, { keys: ['enter'] },
     { keys: ['two'] }, { keys: ['enter'] }, { push: '2' }];
   const inputs = proposedInputs(steps);
@@ -15,7 +15,7 @@ test('同值重复录入逐项编号，复制和命令不消耗额外录入', ()
   assert.deepEqual(plan.steps.flatMap(s => s.actions.flatMap(a => a.type === 'push' ? [a.index] : [])), [0, 1, 2]);
 });
 
-test('同一份草稿许可不能换值、调序、改精度或多录一次，原始按键也不例外', () => {
+test('Draft grants bind values, order, precision, and counts even for raw keys', () => {
   const a = { push: '1.20' }, b = { push: '-2' };
   const inputs = proposedInputs([a, b]);
   for (const steps of [[{ push: '1.2' }, b], [a, { push: '2' }], [b, a], [a, a],
@@ -27,7 +27,7 @@ test('同一份草稿许可不能换值、调序、改精度或多录一次，�
   }
 });
 
-test('跨步原始键按实际键序还原，前一条命令或等价写法不干扰下一次录入', () => {
+test('Decode raw keys across steps without letting previous commands or equivalent spellings affect the next entry', () => {
   for (const value of ['1.20', '-5E-2', '(2,-3)', '{1 2}', '[2 3]', '[[2 3][4 5]]']) {
     const keys = encodeObject(value).keys;
     const steps: SequenceStep[] = [{ push: '+2' }, { keys: ['two', 'enter'] },
@@ -39,7 +39,7 @@ test('跨步原始键按实际键序还原，前一条命令或等价写法不�
   }
 });
 
-test('未知、拼接或未完成的键序不能产生录入许可', () => {
+test('Unknown, combined, or incomplete key sequences cannot grant input permission', () => {
   for (const keys of [['two'], ['one', 'two', 'enter', 'enter'], ['rightShift', 'backspace'],
     ['soft1', 'enter'], ['alpha', 'one', 'enter']]) {
     const steps = [{ keys }] as SequenceStep[];

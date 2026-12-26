@@ -281,3 +281,13 @@ Append corrections with a clear reference to the original claim. See the
   anchors for links from earlier revisions. Resolved all 515 local links and
   123 fragments in 42 checked documents. All four documented replay tests passed
   after the architecture link edits. Ran the whitespace checks.
+
+## 2026-12-26 — 0633 — Translate test reports across the agent, MCP and shared libraries
+
+- Updated 351 test titles, four dynamic labels and developer comments and
+  diagnostics. Checked the syntax tree and 129 regular expressions against the
+  previous revision. No input fixture, protocol field or response expectation
+  was translated. Checked for external selectors using the former titles.
+- All 369 package tests passed with local loopback (324 agent, 17 MCP and 28
+  shared). The workspace type check passed. Ran CodeGraph sync and checked
+  whitespace.

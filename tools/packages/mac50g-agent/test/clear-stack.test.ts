@@ -34,7 +34,7 @@ function device() {
   return { stack, writes, mcp };
 }
 
-test('清栈只接受独立指令，拒绝、超期和下层对象改变均零发键', async () => {
+test('Clearing requires a standalone command and sends no keys after refusal, expiry, or a lower-level change', async () => {
   for (const text of ['请清空栈', '清空堆栈', '清栈', '清空栈', 'clear stack', 'clear the stack']) {
     assert.equal(requestsClear(text), true, text);
   }
@@ -54,9 +54,9 @@ test('清栈只接受独立指令，拒绝、超期和下层对象改变均零�
   }
 });
 
-test('独立清栈只依赖本机确认，无序列审批和模型也必须按次核对授权', async () => {
+test('Standalone clearing verifies local approval each time without sequence review or a model', async () => {
   const { mcp, writes } = device();
-  const unused = async (): Promise<never> => assert.fail('清栈不能转给模型');
+  const unused = async (): Promise<never> => assert.fail('Stack clearing must stay local');
   const request = {
     intent: '清空栈', checkpoint: createCheckpoint(), openCalculator: async () => mcp,
     lookupHandbook: unused, provider: { name: 'fake', complete: unused, listModels: unused },
@@ -73,8 +73,8 @@ test('独立清栈只依赖本机确认，无序列审批和模型也必须按�
   assert.deepEqual(request.checkpoint.snapshot().keys, ['soft6']);
 });
 
-test('清栈拒绝自动批准，同一编号仅能手动确认一次，复读栈深后才成功且不调用模型', async t => {
-  // 网页测试不得向个人会话目录写入模拟的清栈记录。
+test('Clearing requires one manual confirmation per ID and a depth recheck without model calls', async t => {
+  // Keep simulated clear-stack logs out of the user's conversation directory.
   const old = process.env.MAC50G_AGENT_LOG_DIR;
   const directory = await mkdtemp(join(tmpdir(), 'mac50g-clear-'));
   process.env.MAC50G_AGENT_LOG_DIR = directory;
@@ -97,7 +97,8 @@ test('清栈拒绝自动批准，同一编号仅能手动确认一次，复读�
     assert.equal(prompt.type, 'confirmation');
     assert.equal((await post('/api/confirm', { id: 'wrong', approved: true })).status, 409);
     const request = { id: prompt.id, approved: true };
-    // 有效编号也不能把独立清栈当成普通序列。拒绝后应保留原来的手动确认。
+    // A valid ID cannot turn clearing into an ordinary sequence. Reject
+    // Auto-run and preserve manual confirmation.
     assert.equal((await post('/api/confirm', { ...request, source: 'automatic' })).status, 409);
     assert.deepEqual(writes, []);
     assert.equal((await post('/api/confirm', request)).status, 200);

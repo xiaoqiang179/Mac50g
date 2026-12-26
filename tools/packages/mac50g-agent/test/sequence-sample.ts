@@ -2,7 +2,7 @@ import type { MCPToolHandle } from '../src/mcp-client.js';
 import { readSequenceSnapshot } from '../src/sequence/readback.js';
 
 export function integer(value: number) {
-  if (value < 1 || value > 9) throw Error('测试夹具只编码 1 到 9');
+  if (value < 1 || value > 9) throw Error('The fixture encodes only digits 1 through 9');
   return Buffer.from([4, 1, 6, 2, 0, 7, 0, 0, 0, 0, value, 0]).toString('base64');
 }
 
@@ -16,7 +16,8 @@ export function sample(objects: string[] = []) {
     })),
     display: {
       available: true, width: 131, height: 80, pixelsBase64: Buffer.alloc(131 * 80).toString('base64'),
-      // 合成 PNG 用于附件传输，真实帧与图形打印另在隔离宿主上验证。
+      // Synthetic PNGs test attachment transport. Real frames and graphic
+      // prints are verified on an isolated host.
       pngBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6FsAAAAASUVORK5CYII=',
       text: "RAD XYZ DEC R= 'X'\n{HOME}\n2:\n1: 999\n" + menu,
       mainRegionUnrecognizedRatio: 0,

@@ -6,7 +6,7 @@ import { commandPaths } from '../src/sequence/command.js';
 import { encodeObject } from '../src/sequence/object.js';
 import { decodeRawObject } from '../src/sequence/raw-object.js';
 
-test('原始键序按实际按下的数字还原对象，保留位数、符号、复数和矩阵行界', () => {
+test('Recover numeric objects from raw keys with digits, signs, complex values, and matrix rows intact', () => {
   for (const [value, expected = value] of [
     ['+000123456789012345678901234567890', '000123456789012345678901234567890'],
     ['−.2500', '-0.2500'], ['7.'], ['-0.000'], ['-1.23e−10', '-1.23E-10'], ['1E+002', '1E002'],
@@ -21,7 +21,7 @@ test('原始键序按实际按下的数字还原对象，保留位数、符号�
   }
 });
 
-test('原始命令、拼接操作、未提交对象和编码器不接受的键序均不能伪装成录入值', () => {
+test('Reject commands, combined actions, uncommitted objects, and invalid encodings disguised as values', () => {
   for (const { keys, name } of commandPaths()) assert.equal(decodeRawObject(keys), undefined, name);
   for (const keys of [
     [], ['one'], ['one', 'enter', 'enter'], ['one', 'enter', 'two', 'enter'], ['one', 'add', 'enter'],

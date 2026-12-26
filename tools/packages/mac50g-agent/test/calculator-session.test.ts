@@ -14,12 +14,12 @@ function fixture() {
       calls.push([name, args]);
       return results[name];
     },
-    async close() { assert.fail("会话不负责关闭底层连接"); },
+    async close() { assert.fail("The session must leave the underlying connection open"); },
   });
   return { session, calls, results };
 }
 
-test("会话只给写入、取消和原子快照附加自己的令牌，保留部分接收结果", async () => {
+test("Only writes, cancellation, and atomic snapshots use the session token, and partial acceptance is preserved", async () => {
   const { session, calls, results } = fixture();
   assert.throws(() => session.tools, /尚未锁定/);
   await session.lock(3000);
@@ -42,7 +42,7 @@ test("会话只给写入、取消和原子快照附加自己的令牌，保留�
   ]);
 });
 
-test("旧句柄无法重新落锁、写入或关闭下一次会话", async () => {
+test("Stale handles cannot lock again, write, or close the next session", async () => {
   const { session, calls, results } = fixture();
   await session.lock(3000);
   const old = session.tools;
@@ -71,7 +71,7 @@ function sessionWith(callTool: MCPToolHandle["callTool"]) {
   return new CalculatorSession({ callTool, listTools: async () => [], close: async () => assert.fail() });
 }
 
-test("64 个竞争者只有一个能开始落锁，重复收尾共用一次取消和解锁", async () => {
+test("Only one of 64 contenders can acquire the lock, and repeated cleanup shares one cancel and one unlock", async () => {
   const lock = pending<{ token: string }>();
   const cleanup = pending<{ ok: boolean }>();
   const calls: string[] = [];
@@ -99,7 +99,7 @@ test("64 个竞争者只有一个能开始落锁，重复收尾共用一次取�
   assert.deepEqual(calls, ["lock_input", "cancel", "unlock_input"]);
 });
 
-test("连续取消 32 次加锁，乱序迟到响应只撤销各自的旧令牌", async () => {
+test("Out-of-order replies to 32 cancelled lock requests release only their own old tokens", async () => {
   const requests = Array.from({ length: 32 }, () => pending<{ token: string }>());
   let i = 0;
   const released: unknown[] = [];
@@ -127,7 +127,7 @@ test("连续取消 32 次加锁，乱序迟到响应只撤销各自的旧令牌"
   await session.tools.callTool("read_stack_snapshot", {});
 });
 
-test("同一轮取消与加锁回包竞争时不留下迟到租约，也不释放复用令牌的新持有者", async () => {
+test("Cancellation racing a lock reply leaves no late lease and preserves a new owner with a reused token", async () => {
   const delayed = pending<{ token: string }>();
   const cancel = new AbortController();
   let attempt = 0;
@@ -154,7 +154,7 @@ test("同一轮取消与加锁回包竞争时不留下迟到租约，也不释�
   await session.close();
 });
 
-test("取消时不等待失联的写入，允许先释放按键，最终清理使用独立信号", { timeout: 2000 }, async () => {
+test("Cancellation can release keys without waiting for a lost write and cleanup uses its own signal", { timeout: 2000 }, async () => {
   const control = new AbortController();
   const blocked = pending<unknown>();
   const calls: string[] = [];
@@ -179,7 +179,7 @@ test("取消时不等待失联的写入，允许先释放按键，最终清理�
   assert.deepEqual(calls, ["lock_input", "press_keys", "cancel", "cancel", "unlock_input"]);
 });
 
-test("主动关闭使在途快照失效，不把迟到读回交给下一任持有者", { timeout: 2000 }, async () => {
+test("Closing invalidates in-flight snapshots and keeps late readbacks away from the next owner", { timeout: 2000 }, async () => {
   const delayed = pending<unknown>();
   let locks = 0;
   const session = sessionWith(async (name, args) => {
@@ -197,7 +197,7 @@ test("主动关闭使在途快照失效，不把迟到读回交给下一任持�
   await session.close();
 });
 
-test("清理动作分别限时，取消失败也必须尝试解锁，异常和错误回执均不算成功", { timeout: 2000 }, async () => {
+test("Separate cleanup deadlines allow unlock after cancellation fails and reject errors and negative receipts", { timeout: 2000 }, async () => {
   for (const hanging of ["cancel", "unlock_input", "both", "error", "refused"]) {
     const calls: string[] = [];
     const session = sessionWith(async (name, args) => {
@@ -218,7 +218,7 @@ test("清理动作分别限时，取消失败也必须尝试解锁，异常和�
   }
 });
 
-test("本机期限、宿主提前失锁和令牌被拒绝后，旧句柄均不再向设备发键", async () => {
+test("A local deadline, early host lock loss, or token rejection blocks further keys from the old handle", async () => {
   for (const event of ["expired", "get_status", "cancel"]) {
     const { session, calls, results } = fixture();
     results.lock_input = { token: "owner", ttlMs: event === "expired" ? 20 : 30000 };
@@ -240,7 +240,7 @@ test("本机期限、宿主提前失锁和令牌被拒绝后，旧句柄均不�
   }
 });
 
-test("拒绝非法租期和失真的加锁回执，不对未获准令牌发送清理请求", async () => {
+test("Reject invalid leases and malformed lock receipts without cleaning up ungranted tokens", async () => {
   const { session, calls, results } = fixture();
   for (const ttl of [-1, Infinity, NaN, 0.5, 3_600_001]) await assert.rejects(session.lock(ttl));
   assert.equal(calls.length, 0);
@@ -253,7 +253,7 @@ test("拒绝非法租期和失真的加锁回执，不对未获准令牌发送�
   assert.deepEqual(calls.map(([name]) => name), Array(4).fill("lock_input"));
 });
 
-test("取消和部分回执同时到达时只保留宿主确认中止的按键，不放行后续输入", async () => {
+test("Cancellation racing a partial receipt retains only acknowledged cancelled keys and blocks further input", async () => {
   for (const cancelled of [true, false]) {
     const control = new AbortController();
     const reply = { accepted: ["one"], cancelled };
@@ -263,7 +263,7 @@ test("取消和部分回执同时到达时只保留宿主确认中止的按键�
       if (name === "press_keys") {
         sent++;
         control.abort();
-        // 模拟工具链在交还同一次回执前异步登记观测数据。
+        // Simulate the tool layer recording observations asynchronously before returning the same receipt.
         await Promise.resolve();
         await Promise.resolve();
         return reply;

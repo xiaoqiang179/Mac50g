@@ -18,7 +18,7 @@ const dimensions = container(RPL_PROLOG.DOLIST, integer(2), integer(2));
 const matrix = (...rows: number[][]) =>
   container(RPL_PROLOG.DOMATRIX, ...rows.map(row => container(RPL_PROLOG.DOMATRIX, ...row.map(integer))));
 
-// 两个原始 RPL 对象都表示整数 2，旧值的身份不能只检查显示文字。
+// Both raw RPL objects represent integer 2. Display text alone cannot identify the original.
 const two = integer(2), otherTwo = nibbles(0x273c2).toString('base64');
 const raw = (top: string, keys = 0, lines: string[] = [], bottom = integer(7)) => {
   const scene = sample([top, bottom]);
@@ -47,7 +47,7 @@ function plan(before: SequenceObservation, cmd: 'PR1' | 'RANM'): PreparedSequenc
   return prep;
 }
 
-test('跨轮要求相同设备、主栈、输入版本、对象身份、六槽和纸卷', async () => {
+test('Require the same device, main stack, input revision, object identities, six soft keys, and paper roll across turns', async () => {
   const saved = await observe(raw(two));
   assert.ok(sameSequenceScene(saved, await observe(raw(two))));
   const equivalent = await observe(raw(otherTwo));
@@ -77,7 +77,7 @@ test('跨轮要求相同设备、主栈、输入版本、对象身份、六槽�
   assert.ok(!sameSequenceScene(old, old));
 });
 
-test('PR1 只接纳准确的写入标识、键数、对象和唯一一份纸带增量', async () => {
+test('PR1 requires an exact write ID, key count, object, and one new printout', async () => {
   const before = await observe(raw(two, 0, ['2']));
   const attempted = plan(before, 'PR1');
   const keys = attempted.keyCount;
@@ -103,7 +103,7 @@ test('PR1 只接纳准确的写入标识、键数、对象和唯一一份纸带�
   assert.ok(!reconcileUnknownStep(before, after, { ...attempted, keyCount: keys - 1 }, writeID));
 });
 
-test('RANM 未知写入只接纳受信批次返回的指定尺寸，拒绝旧层损坏和意外打印', async () => {
+test('Reconcile uncertain RANM only for a trusted batch with the requested shape, intact old levels, and no extra print', async () => {
   const before = await observe(raw(dimensions));
   const attempted = plan(before, 'RANM');
   const keys = attempted.keyCount;
@@ -114,7 +114,7 @@ test('RANM 未知写入只接纳受信批次返回的指定尺寸，拒绝旧层
     raw(dimensions, keys), raw(matrix([1, 2]), keys), raw(two, keys), raw(result, keys, ['2']),
     raw(result, keys, [], integer(4)), { ...raw(result, keys), lastWriteID: randomUUID() },
   ]) assert.ok(!reconcileUnknownStep(before, await observe(changed), attempted, writeID));
-  // 只读复核不会把内容未变的同尺寸矩阵当作已经生成。
+  // A read-only check cannot establish generation from an unchanged matrix of the same dimensions.
   const prior = await observe(raw(result));
   assert.ok(!reconcileUnknownStep(prior, after, plan(prior, 'RANM'), writeID));
 });

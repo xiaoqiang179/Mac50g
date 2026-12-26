@@ -20,7 +20,7 @@ function capture() {
   return { log, events };
 }
 
-test('调试手册保留原文、索引与命中分开、重复图一次，跳过预算和坏块标明原因', () => {
+test('Manual traces separate source, index, and hits, deduplicate images, and explain invalid or over-budget blocks', () => {
   const { log, events } = capture();
   const figure = block.images[0];
   const budget = { textBytes: 512, imageBytes: 3, figures: 2 };
@@ -59,13 +59,13 @@ test('调试手册保留原文、索引与命中分开、重复图一次，跳�
   assert.doesNotMatch(JSON.stringify(book.summary), /Index|索引|passage|cG5n/);
 });
 
-test('检索与模型调用各自保留材料边界，网页、评测不收到双语调试描述', async () => {
+test('Keep retrieval and model context separate and hide bilingual debug descriptions from web and evaluations', async () => {
   const { log, events } = capture();
   const book = assembleHandbook({ ...base, mode: 'text', fallback: 'vector_unavailable',
     results: [{ ...block, vector: null, text: { field: 'command', bm25: 0 } }],
   }, () => Buffer.from('png'));
   const web: unknown[] = [];
-  const unused = async (): Promise<never> => assert.fail('无需操作设备');
+  const unused = async (): Promise<never> => assert.fail('No device access expected');
   await runAssistant({
     intent: '读数', log, sequenceReview: { confirm: unused }, openCalculator: unused,
     lookupHandbook: async () => book, onEvent: event => web.push(event),
@@ -92,7 +92,7 @@ test('检索与模型调用各自保留材料边界，网页、评测不收到�
   assert.equal(events.filter(e => e.type === 'manual_context').length, 1);
 });
 
-test('空手册、取消与观察者异常不影响原始上下文', () => {
+test('Empty manuals, cancellation, and observer failures leave the original context intact', () => {
   const { log, events } = capture();
   const context = emptyHandbook(['cancelled']);
   traceHandbook(log, context, '读数');

@@ -15,7 +15,8 @@ const ledgerFor = (f: Fixture) => createSequenceLedger(f.initial, () => f.state)
 const run = (f: Fixture, ledger: SequenceLedger, ...steps: unknown[]) =>
   f.run(steps, { sequence: ledger.authorization() });
 
-// 模拟快照也必须通过生产解码器，避免测试靠替换读回文本绕开对象身份。
+// Pass mock snapshots through the production decoder so substituted
+// text cannot bypass object identity checks.
 const nibbles = (n: number) => Buffer.from(Array.from({ length: 5 }, (_, i) => (n >> (4 * i)) & 15));
 const container = (prolog: number, ...items: string[]) =>
   Buffer.concat([nibbles(prolog), ...items.map(s => Buffer.from(s, 'base64')), nibbles(RPL_PROLOG.SEMI)]).toString('base64');
@@ -23,7 +24,7 @@ const matrix = (...rows: number[][]) =>
   container(RPL_PROLOG.DOMATRIX, ...rows.map(row => container(RPL_PROLOG.DOMATRIX, ...row.map(integer))));
 const read = (f: Fixture, ...items: string[]) => ({ ...f.raw(), ...sample([...items, integer(7)]) });
 
-test('Q12 三步后只提交剩余 SWAP、RANK，错误位置按本段报告，依赖保留原矩阵身份', async () => {
+test('Q12 resumes after three steps with SWAP and RANK only, local error positions, and the original matrix identity', async () => {
   const f = await fixture();
   const value = '[[1 2 3][2 4 6][1 1 1]]';
   f.state.permit = { ...f.state.permit, intent: value + ' 的行列式与秩', maxKeys: 256, inputs: [{ value }] };
@@ -51,7 +52,8 @@ test('Q12 三步后只提交剩余 SWAP、RANK，错误位置按本段报告，�
   assert.deepEqual(f.press().slice(3), [encodeCommand('SWAP').keys, encodeCommand('RANK').keys]);
   const progress = ledger.progress();
   assert.deepEqual(progress.steps.map(s => s.step), [1, 2, 3, 4, 5]);
-  // 补救后矩阵已出栈，仍应能按原题的步骤号查询两段的逐层实测值。
+  // The matrix has left the stack after recovery. Task step IDs must still
+  // resolve actual levels in both segments.
   assert.deepEqual(progress.receipts, [...first.steps, ...fix.steps].map(({ stack }, i) => ({ step: i + 1, stack })));
   assert.equal(progress.receipts![0].stack.levels[0].type, 'matrix');
   const end = progress.steps[4].expected;
@@ -61,7 +63,7 @@ test('Q12 三步后只提交剩余 SWAP、RANK，错误位置按本段报告，�
   assert.equal(f.log.filter(c => c.name === 'lock_input').length, 2);
 });
 
-test('跨段只消费一次原始输入、随机和打印许可，后续只报告本段纸带增量', async () => {
+test('Consume input, generation, and print permissions once across segments and report only each new tape segment', async () => {
   const f = await fixture();
   const value = '{2 2}';
   f.state.permit = {
@@ -91,7 +93,7 @@ test('跨段只消费一次原始输入、随机和打印许可，后续只报�
   assert.equal(ledger.progress().steps.filter(s => s.print).length, 1);
 });
 
-test('同一尺寸分两次生成相同矩阵，只能打印获准批次的结果，重试不追加生成或打印', async () => {
+test('Equal random matrices from two batches allow only the approved print and no generation or print on retry', async () => {
   const f = await fixture();
   const value = '{2 2}';
   f.state.permit = {
@@ -99,7 +101,8 @@ test('同一尺寸分两次生成相同矩阵，只能打印获准批次的结�
     inputs: [{ value }], generations: ['RANM', 'RANM'],
     prints: [{ kind: 'object', target: { cmd: 'DET', args: [{ cmd: 'RANM', generation: 2, args: [{ input: 1 }] }] } }],
   };
-  // 两次读回故意使用相同的原始对象，只有授权里的生成序号可以区分。
+  // Deliberately reuse identical raw objects. Only the authorized generation
+  // number distinguishes these two readings.
   const size = container(RPL_PROLOG.DOLIST, integer(2), integer(2));
   const m = matrix([2, 2], [1, 2]);
   const paper = { ...f.raw().printer, text: '2', lineCount: 1, rawBase64: Buffer.from('2\r\n').toString('base64'), bytes: 3 };
@@ -122,7 +125,7 @@ test('同一尺寸分两次生成相同矩阵，只能打印获准批次的结�
   assert.deepEqual(ledger.progress().steps.filter(s => s.generation).map(s => s.generation), [1, 2]);
 });
 
-test('并发签发、复用旧授权、修改外部进度均无法重新执行已确认前缀', async () => {
+test('Concurrent grants, reused approval, and external progress edits cannot replay a confirmed prefix', async () => {
   const f = await fixture();
   const ledger = ledgerFor(f);
   const old = ledger.authorization();
@@ -146,7 +149,7 @@ test('并发签发、复用旧授权、修改外部进度均无法重新执行�
   assert.deepEqual(f.press(), [['two', 'enter'], ['enter'], ['add']]);
 });
 
-test('序列拆段不能绕过整题按键与核验预算，步骤边界仍可定位修订', async () => {
+test('Segment boundaries preserve task-wide key and verification limits and precise correction locations', async () => {
   const f = await fixture();
   f.state.permit.maxKeys = 3;
   const ledger = ledgerFor(f);
@@ -165,7 +168,7 @@ test('序列拆段不能绕过整题按键与核验预算，步骤边界仍可�
   assert.deepEqual(f.press(), [['two', 'enter'], ['enter']]);
 });
 
-test('首段完成后任务撤销即终止，授权版本、额度恢复也不能复用旧句柄', async () => {
+test('Revocation after the first segment ends execution even if revision and budget are restored', async () => {
   for (const change of ['revision', 'ready', 'permit']) {
     const f = await fixture();
     const ledger = ledgerFor(f);
@@ -186,7 +189,7 @@ test('首段完成后任务撤销即终止，授权版本、额度恢复也不�
   }
 });
 
-test('补救前重新落锁读回，换纸、换栈、换机或失锁后禁止重试，已确认前缀不受污染', async () => {
+test('Recheck under lock before recovery and preserve the prefix when tape, stack, device, or lock changes', async () => {
   for (const change of ['paper', 'stack', 'sessionID', 'lock']) {
     const f = await fixture();
     const ledger = ledgerFor(f);
@@ -208,12 +211,13 @@ test('补救前重新落锁读回，换纸、换栈、换机或失锁后禁止�
   }
 });
 
-test('后缀执行中断与回执丢失保留确认前缀，失败步骤和未执行后缀不升格为补救现场', async () => {
+test('Interrupted or unacknowledged suffixes retain only confirmed steps as recovery evidence', async () => {
   for (const fail of ['receipt', 'stack', 'release']) {
     const f = await fixture();
     const ledger = ledgerFor(f);
     await run(f, ledger, operations[0]);
-    // 新段首步实测 2,2,7，第二步可能已生效或未能确认解锁。只能保留实测到的第一步。
+    // The suffix first yielded 2,2,7. Its second step may have taken effect or lost the unlock
+    // acknowledgment. Retain only the verified first step.
     if (fail === 'stack') f.frames[3] = f.raw(4, 8);
     f.transport.handle = async (...args) => {
       const value = await f.serve(...args);
@@ -242,7 +246,7 @@ async function lostSecondReceipt() {
   const f = await countedFixture();
   const serve = f.transport.handle;
   f.transport.handle = async (...args) => {
-    // 宿主已按键并更新输入计数，只丢弃回程响应。
+    // Drop only the response after the host pressed the keys and updated the input count.
     const result = await serve(...args);
     if (args[0] === 'press_keys' && f.count() === 2) throw Error('丢失回执');
     return result;
@@ -251,7 +255,7 @@ async function lostSecondReceipt() {
   return { f, observe, initial: await observe() };
 }
 
-test('丢失打印回执只保留确认前缀，复核后追加一次读回并从下一步续做', async () => {
+test('After a lost print receipt, append one verified readback and resume at the next step', async () => {
   const { f, observe, initial } = await lostSecondReceipt();
   f.state.permit.prints = [{ kind: 'object', target: { input: 1 } }];
   const paper = { ...f.raw().printer, text: '2', lineCount: 1, rawBase64: Buffer.from('2\r\n').toString('base64'), bytes: 3 };
@@ -272,7 +276,7 @@ test('丢失打印回执只保留确认前缀，复核后追加一次读回并�
   assert.deepEqual(recovered.receipts, [...progress.receipts, { step: 2, stack: fresh.stack }]);
   assert.equal(progress.receipts.length, 1);
   assert.deepEqual(restoreSequence({ ...record, progress: recovered }, fresh)?.receipts, recovered.receipts);
-  // 旧检查点没有第 1 步读回，补证也只能为实际复核过的第 2 步作证。
+  // This old checkpoint lacks step 1 readback. Reconciliation may establish only the observed second step.
   const legacy = restoreSequence({ ...record, progress: { ...progress, receipts: undefined } }, fresh);
   assert.deepEqual(legacy?.receipts, [{ step: 2, stack: fresh.stack }]);
   const resumed = createSequenceLedger(initial, () => f.state, recovered);
@@ -282,7 +286,7 @@ test('丢失打印回执只保留确认前缀，复核后追加一次读回并�
   assert.deepEqual(f.press(), [['two', 'enter'], encodeCommand('PR1').keys, ['enter']]);
 });
 
-test('丢失生成回执只用新读回补证，原尺寸不能冒充新矩阵，矩阵出栈后仍可核对', async () => {
+test('Reconcile lost generation with fresh evidence and keep the popped matrix distinct from its original dimensions', async () => {
   const { f, observe, initial } = await lostSecondReceipt();
   const value = '{2 2}';
   f.state.permit = { ...f.state.permit, inputs: [{ value }], generations: ['RANM'], maxKeys: 256 };
@@ -305,7 +309,7 @@ test('丢失生成回执只用新读回补证，原尺寸不能冒充新矩阵�
   assert.deepEqual(f.press().slice(1), [encodeCommand('RANM').keys, encodeCommand('DET').keys]);
 });
 
-test('跨段身份校验沿用授权旧层和步骤实测身份，不能用同类别的其他对象替换副本', async () => {
+test('Cross-segment checks use approved identities and observed objects and reject same-type substitutions for copies', async () => {
   const f = await fixture();
   f.state.permit.stack = [{ level: 1, identity: f.initial.identities[0], access: 'read' }];
   f.frames.splice(1, 3, f.raw(7, 7), f.raw(7, 7, 7), f.raw(7, 8, 7, 7));
@@ -319,7 +323,7 @@ test('跨段身份校验沿用授权旧层和步骤实测身份，不能用同�
   assert.deepEqual(ledger.progress().steps.at(-1)!.expected, [{ level: 1 }, { level: 1 }, { level: 1 }]);
 });
 
-test('批次标识与实际按下计数都须连续，丢回执只保存尝试的一步', async () => {
+test('Require continuous batch IDs and key-down counts and keep only the attempted step after receipt loss', async () => {
   for (const mode of ['normal', 'extra', 'other', 'lost']) {
     const f = await fixture();
     let inputRevision = 8;

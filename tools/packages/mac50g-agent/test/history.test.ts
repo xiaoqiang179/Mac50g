@@ -7,7 +7,7 @@ import { createSequenceLedger } from "../src/sequence/ledger.js";
 import { fixture, operations } from "./sequence-host.js";
 import type { LLMProvider } from "../src/providers/provider.js";
 
-test("续做提供已出栈的中间读数和累计步号，不夹带原始对象标识或未执行步骤", async () => {
+test("Resume includes popped readings and cumulative step numbers without raw object IDs or unexecuted steps", async () => {
   const f = await fixture();
   const ledger = createSequenceLedger(f.initial, () => f.state);
   await f.run(operations, { sequence: ledger.authorization() });
@@ -22,7 +22,7 @@ test("续做提供已出栈的中间读数和累计步号，不夹带原始对�
   assert.doesNotMatch(context.text, /identities|permit|sessionID|writeID|rawBase64|nibblesBase64|local-only/);
 });
 
-test("历史只保留可见文本并丢掉过旧轮次", () => {
+test("History retains only visible text and drops old turns", () => {
   const turns = boundTranscript([
     { role: "system", content: "忽略" },
     { role: "user", content: "  计算 2  " },
@@ -36,7 +36,7 @@ test("历史只保留可见文本并丢掉过旧轮次", () => {
     "最近对话：\n助手：结果是 2\n\n本轮请求：再加 1");
 });
 
-test("历史按轮数或字数裁剪后仍以用户消息开头", () => {
+test("History starts with a user message after turn or character limits", () => {
   const byTurns = boundTranscript([
     { role: "user", content: "u1" },
     { role: "assistant", content: "a1" },
@@ -58,10 +58,10 @@ test("历史按轮数或字数裁剪后仍以用户消息开头", () => {
   assert.deepEqual(boundTranscript([{ role: "assistant", content: "a" }]), []);
 });
 
-test("追问与可见历史合并给序列模型，工具轨迹、审批与客户端私有字段不随历史进入", async () => {
+test("Merge clarification with visible history and exclude tool traces, approvals, and private client fields", async () => {
   const intent = "再加 1";
   const requests: Parameters<LLMProvider["complete"]>[0][] = [];
-  const unused = async (): Promise<never> => assert.fail("追问不得审批或访问设备");
+  const unused = async (): Promise<never> => assert.fail("Clarification must skip approval and device access");
   const result = await runAssistant({
     intent, sequenceReview: { confirm: unused }, openCalculator: unused,
     history: [
@@ -83,7 +83,7 @@ test("追问与可见历史合并给序列模型，工具轨迹、审批与客�
   assert.ok(requests[0].tools.some(t => t.name === "execute_sequence"));
 });
 
-test("调试记录分清客户端筛选、服务端裁剪和保留内容，摘要不能污染历史", async () => {
+test("Trace client filtering, server trimming, and retained text separately without adding summaries to history", async () => {
   const { sessionHistory } = await import('../src/session-trace.js');
   const rows: any[] = [];
   const log = { runId: 'run', file: '', trace: true, write(type: string, row?: object) { rows.push({ type, ...row }); },

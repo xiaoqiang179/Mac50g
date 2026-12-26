@@ -10,8 +10,9 @@ function read(raw: string) {
   return decodeStackObject(nibbles(raw).toString('base64'));
 }
 
-// 本机 HP 50g ROM 2.15 经 encoding_probe 冷启动、按键录入、双读取得。只存实际栈对象，
-// 不依赖显示格式、输入字面量或 ROM 文件。数值还包括 Q04、Q07、Q08 的运算结果。
+// encoding_probe cold-started HP 50g ROM 2.15, entered keys, and read the stack twice.
+// These raw stack objects include Q04, Q07, and Q08 results and need no
+// display format, input literals, or ROM.
 const samples: [DecodedRPLObject['type'], string, string][] = [
   ['integer', '0', '41620600000'],
   ['integer', '-912304', '41620c00004032199'],
@@ -51,11 +52,11 @@ const samples: [DecodedRPLObject['type'], string, string][] = [
     '0000000000000050000000000000006000000000000000700000000000000080'],
 ];
 
-test('独立栈对象的 9 种类别及精度、维数、复数符号均由原始对象确定', () => {
+test('Raw stack data determines all 9 object types, precision, dimensions, and complex signs', () => {
   for (const [type, value, raw] of samples) assert.deepEqual(read(raw), { type, value }, value);
 });
 
-test('小实数常量来自 ROM 的实际列表，保留正负号和小数点', () => {
+test('Small real constants from actual ROM lists retain signs and decimal points', () => {
   const raw = '47a203392010000000000000191baf2c9af278af227af2d5af284af233af2e1af290af2739f2c49f2169f267' +
     '9f2b89f20a9f25b9f2ac9f2fd9f24f9f23392010000000000000103392010000000000001103392010000000' +
     '00000210339201000000000000510339202000000000000010b2130';
@@ -63,7 +64,7 @@ test('小实数常量来自 ROM 的实际列表，保留正负号和小数点', 
   assert.deepEqual(read(raw), { type: 'list', value });
 });
 
-test('旧公式接口与对象接口使用同一数组解码，解码不改写传入的 Buffer', () => {
+test('Legacy formula and object APIs share array decoding without mutating the input Buffer', () => {
   for (const [type, value, raw] of samples) {
     if (!['algebraic', 'vector', 'matrix'].includes(type)) continue;
     const bytes = nibbles(raw);
@@ -77,7 +78,7 @@ test('旧公式接口与对象接口使用同一数组解码，解码不改写�
   }
 });
 
-test('逐位置截断、非法 nibble、尾随对象与非规范的 base64 都不能产生新读回', () => {
+test('Reject truncation at every position, invalid nibbles, trailing objects, and noncanonical Base64', () => {
   for (const [type, , raw] of samples) {
     const encoded = nibbles(raw).toString('base64');
     for (const malformed of ['?' + encoded, encoded + '\n', encoded + '====', '!!!!' + encoded]) {
@@ -85,7 +86,7 @@ test('逐位置截断、非法 nibble、尾随对象与非规范的 base64 都�
     }
     assert.equal(read(raw + '6b372'), undefined);
     for (let i = 0; i < raw.length; i++) {
-      // 独立名称后面可以没有 RPL_SkipOb 多读取的 5 nibble 尾字。
+      // A standalone name can omit the extra five nibbles that RPL_SkipOb reads.
       if (type !== 'name' || i !== raw.length - 5) assert.equal(read(raw.slice(0, i)), undefined, raw);
       const bytes = nibbles(raw);
       bytes[i] |= 0x10;
@@ -94,7 +95,7 @@ test('逐位置截断、非法 nibble、尾随对象与非规范的 base64 都�
   }
 });
 
-test('损坏的长度、尾字、符号、数位、数组尺寸、命令元数与未知类型不能部分解码', () => {
+test('Corrupt lengths, trailers, signs, digits, dimensions, arities, and unknown types yield no partial decode', () => {
   for (const raw of [
     'fffff', '85b93', 'b2130', '1192010000', '84e20108541a84', '84e2000', '84e2010ff',
     '4162050000', '41620600009', '4162070000a0', '416207000013', '41620fffff10',
@@ -111,7 +112,7 @@ test('损坏的长度、尾字、符号、数位、数组尺寸、命令元数�
   ]) assert.equal(read(raw), undefined, raw);
 });
 
-test('拒绝过深容器和后缀命令树，同时读完宽矩阵的最后一个元素', () => {
+test('Reject deep containers and postfix trees while reading the last element of a wide matrix', () => {
   for (const start of ['47a20', '68620', '8ba20']) {
     assert.equal(read(start.repeat(4096) + '6b372' + 'b2130'.repeat(4096)), undefined);
   }

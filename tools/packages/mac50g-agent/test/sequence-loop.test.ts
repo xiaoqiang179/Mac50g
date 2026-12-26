@@ -49,10 +49,10 @@ async function setup() {
         { type: 'image', mediaType: 'image/png', data: 'handbook-figure' }] };
     },
     provider: { name: 'script', async listModels() { return []; }, async complete(request) {
-      assert.equal(locked, false, '模型请求期间不得持有输入锁');
+      assert.equal(locked, false, 'The input lock must be free during a model request');
       requests.push(request);
       const response = answers.shift();
-      assert.ok(response, '多余的模型请求');
+      assert.ok(response, 'Unexpected model request');
       return typeof response === 'function' ? response(request) : response;
     } },
     ...extra,
@@ -60,7 +60,7 @@ async function setup() {
   return { f, trial, checkpoint, events, requests, queries, openings, run };
 }
 
-test('两次模型响应走完检索、提案、执行和复核，不发布流式猜测或许可', async () => {
+test('Two model replies complete retrieval, proposal, execution, and verification without exposing draft text or grants', async () => {
   const s = await setup();
   const result = await s.run([request => {
     request.callbacks?.onTextDelta?.('已经打印了 999');
@@ -84,7 +84,7 @@ test('两次模型响应走完检索、提案、执行和复核，不发布流�
   assert.deepEqual(reply.content.map(x => x.type), ['text', 'image']);
   assert.ok(!s.requests[1].tools.some(t => t.name === 'execute_sequence'));
   assert.ok(s.requests.every(r => !r.tools.some(t => t.name === 'read_recap')));
-  assert.ok(s.events.every(e => !('text' in e)), '未核实的文本不能提前流到界面');
+  assert.ok(s.events.every(e => !('text' in e)), 'Unverified text must stay out of the UI stream');
   assert.doesNotMatch(JSON.stringify(s.events), /已经打印了 999|pngBase64|rawBase64|local-only/);
   assert.deepEqual(s.checkpoint.snapshot().keys, result.keys);
   assert.equal(s.checkpoint.snapshot().completed, 3);
@@ -95,7 +95,7 @@ test('两次模型响应走完检索、提案、执行和复核，不发布流�
   assert.equal(s.queries.length, 1);
 });
 
-test('隔离许可明确只读，即使要求计算也不加锁、不附带历史纸卷或开放写工具', async () => {
+test('Isolated read-only tasks expose no lock, old tape, or write tools even when asked to calculate', async () => {
   const s = await setup();
   s.trial.readOnly = true;
   const result = await s.run([read, finish(['7'])]);
@@ -109,7 +109,7 @@ test('隔离许可明确只读，即使要求计算也不加锁、不附带历�
   assert.equal(s.openings.length, count);
 });
 
-test('追问仅在本机会话续接，混合请求暂停但不丢待办，显式控制不拉起旧执行器', async () => {
+test('Clarifications stay session-local, mixed requests preserve pending work, and controls bypass the old executor', async () => {
   const s = await setup();
   const trial = { ready: true, revision: 'question' };
   const r = await s.run([ask], { sequenceTrial: trial, intent: '求和' });
@@ -136,7 +136,7 @@ test('追问仅在本机会话续接，混合请求暂停但不丢待办，显�
   assert.equal(s.queries.length, calls);
 });
 
-test('截断、无 JSON、声明早于执行、任意设备工具和多工具混入都不能发键', async () => {
+test('Truncation, missing JSON, premature claims, arbitrary device tools, and mixed tool calls send no keys', async () => {
   for (const action of [
     { kind: 'final', text: '答案是4，已打印。' } as const,
     finish(), tool('press_keys', { keys: ['one'] }), tool('execute_plan', {}), tool('read_recap', {}),
@@ -157,7 +157,7 @@ test('截断、无 JSON、声明早于执行、任意设备工具和多工具混
   }
 });
 
-test('错误命令零输入修订，重复错误适时停止且不会退回旧执行器', async () => {
+test('Revise invalid commands without input and stop repeated errors without falling back to the old executor', async () => {
   const bad = (id: string) => submit([{ push: '2' }, { cmd: 'MISSING' }], id);
   const s = await setup();
   const result = await s.run([bad('a'), submit(), finish()]);
@@ -169,7 +169,7 @@ test('错误命令零输入修订，重复错误适时停止且不会退回旧�
   assert.equal(stuck.requests.length, 2);
 });
 
-test('目标未达时可以只补后缀，目标已达后只能改声明且禁止重放', async () => {
+test('Submit only the missing suffix before meeting goals and correct only the declaration afterward', async () => {
   const s = await setup();
   const result = await s.run([submit(operations.slice(0, 2)), finish(['2']),
     submit(operations.slice(2), 'fix'), finish(['4'], 0, 'correct')]);
@@ -183,7 +183,7 @@ test('目标未达时可以只补后缀，目标已达后只能改声明且禁�
   assert.equal(replay.f.press().length, 3);
 });
 
-test('预算、设备禁用和用户取消均保留实测前缀，不自动调用模型补救', async () => {
+test('Budget limits, disabled device access, and cancellation retain the measured prefix without automatic model retries', async () => {
   const disabled = await setup();
   assert.ok((await disabled.run([submit()], { options: { deviceAccess: 'disabled' } })).deviceBlocked);
   assert.deepEqual(disabled.f.log, []);
@@ -200,7 +200,7 @@ test('预算、设备禁用和用户取消均保留实测前缀，不自动调�
   assert.equal(revoked.openings.length, 0);
 });
 
-test('补救两次被拒时保留已核实的栈与按键，零输入拒绝不替换待办', async () => {
+test('Two rejected recoveries preserve verified stack and keys, and rejection before input keeps pending work', async () => {
   const bad = (id: string) => submit([{ cmd: 'BOGUS' }], id);
   const s = await setup();
   s.checkpoint.begin('上次任务');
@@ -224,7 +224,7 @@ test('补救两次被拒时保留已核实的栈与按键，零输入拒绝不�
   assert.equal(s.f.press().length, 2);
 });
 
-test('取锁或解锁失败时只有一次拒绝回执，不能重用未确认的现场', async () => {
+test('A lock or unlock failure yields one rejection and prevents reuse of unconfirmed state', async () => {
   for (const name of ['lock_input', 'unlock_input', 'read_stack_snapshot']) {
     const s = await setup();
     const serve = s.f.transport.handle;
@@ -243,7 +243,7 @@ test('取锁或解锁失败时只有一次拒绝回执，不能重用未确认�
   }
 });
 
-test('多次补充只续接同一待办，改题不拼接历史，检索期间换版本不会建立设备连接', async () => {
+test('Clarifications extend only one pending request and a revision change during lookup prevents device access', async () => {
   const s = await setup();
   const trial: SequenceTrial = { ready: true, revision: 'a' };
   await s.run([ask], { intent: '求和', sequenceTrial: trial });
@@ -266,7 +266,7 @@ test('多次补充只续接同一待办，改题不拼接历史，检索期间�
   assert.equal(changed.openings.length, 0);
 });
 
-test('一段操作回到相同依赖且没有新副作用时停止，不循环发键', async () => {
+test('Stop when a sequence restores the same dependencies without new side effects', async () => {
   const s = await setup();
   const f = s.f;
   f.frames.splice(3, 1, f.raw(2, 2, 7), f.raw(2, 2, 7));
@@ -277,7 +277,7 @@ test('一段操作回到相同依赖且没有新副作用时停止，不循环�
 });
 
 
-test('不同补救段轮流交换两个不同对象时，在首次回到旧状态后停止', async () => {
+test('Stop alternating swaps at the first return to a previous state across recovery segments', async () => {
   const s = await setup();
   const f = s.f;
   const permit = s.trial.task!.permit;
@@ -293,10 +293,10 @@ test('不同补救段轮流交换两个不同对象时，在首次回到旧状�
   assert.equal(s.requests.length, 3);
 });
 
-test('直接调用不允许误接外部模型，清栈只走本机控制入口', async () => {
+test('Direct trials reject external providers and clear the stack only through local controls', async () => {
   const s = await setup();
   await assert.rejects(s.run([], { provider: {
-    name: 'openai', listModels: async () => [], complete: async () => { throw Error('不应请求模型'); },
+    name: 'openai', listModels: async () => [], complete: async () => { throw Error('No model request expected'); },
   } }), /只允许模拟模型/);
   const result = await s.run([], { intent: '清空堆栈', options: { deviceAccess: 'disabled' } });
   assert.ok(result.deviceBlocked);

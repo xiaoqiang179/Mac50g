@@ -5,7 +5,7 @@ import { entryKeys } from '../src/rpn-entry.js';
 import { commandPaths, encodeCommand, knownCommands } from '../src/sequence/command.js';
 import { sequenceStepSchema } from '../src/sequence/input.js';
 
-test('命令拼写、可编码性和机型准入分开检查，Q15 的 PRINT 只是可拼出的名字', () => {
+test('Check spelling, encoding, and model support separately because Q15 can spell PRINT only as a name', () => {
   for (const cmd of ['PRINT', 'NOOP', 'UNKNOWN', 'PRNT', 'DROPN', 'CLEAR', 'CLST', 'PURGE', 'STO',
     'EVAL', 'RCL', 'SINV', 'SF', 'CF', 'RAD', 'DEG', 'MODE', 'RDZ', 'ROLL', 'PICK']) {
     assert.ok(sequenceStepSchema.safeParse({ cmd }).success, cmd);
@@ -18,7 +18,7 @@ test('命令拼写、可编码性和机型准入分开检查，Q15 的 PRINT 只
   }
 });
 
-test('符号保留原生按键语义，列表逐项 ADD 与拼接 + 不可混用', () => {
+test('Preserve native symbol semantics and distinguish elementwise ADD from list concatenation with +', () => {
   for (const [cmd, key] of [['+', 'add'], ['-', 'subtract'], ['*', 'multiply'], ['/', 'divide'], ['^', 'power'],
     ['√', 'squareRoot'], ['SIN', 'sine'], ['COS', 'cosine'], ['TAN', 'tangent'], ['INV', 'reciprocal']]) {
     assert.deepEqual(encodeCommand(cmd).keys, [key]);
@@ -32,7 +32,7 @@ test('符号保留原生按键语义，列表逐项 ADD 与拼接 + 不可混用
   assert.deepEqual(encodeCommand('LN').keys, ['rightShift', 'power']);
 });
 
-test('固定栈效果区分双结果、转置、派生对象、复制、重排、消耗及三种打印范围', () => {
+test('Classify two-result commands, transpose, derivation, copies, reordering, consumption, and three print scopes', () => {
   for (const [names, inputs, outputs, effect] of [
     ['RAND', 0, 1, 'compute'], ['RANM DET RANK TRN TRAN SQ SIN LN DERVX', 1, 1, 'compute'],
     ['+ - * / ^ ADD DOT CROSS GCD LCM DERIV', 2, 1, 'compute'], ['IDIV2', 2, 2, 'compute'],
@@ -48,7 +48,7 @@ test('固定栈效果区分双结果、转置、派生对象、复制、重排�
   }
 });
 
-test('所有完整字母键序与快捷键的逆查唯一，且栈效果和权限类型一致', () => {
+test('Reverse lookup is unique for full ALPHA sequences and shortcuts with matching effects and permissions', () => {
   const paths = commandPaths();
   const byKey = new Map(paths.map(p => [p.keys.join(' '), p.name]));
   assert.equal(byKey.size, paths.length);
@@ -61,7 +61,7 @@ test('所有完整字母键序与快捷键的逆查唯一，且栈效果和权�
     assert.ok(sequenceStepSchema.safeParse({ cmd: path.name }).success, path.name);
     const primary = encodeCommand(path.name);
     assert.deepEqual({ ...path, keys: primary.keys }, primary);
-    // 逆查时不能把长命令的一部分先解释成另一条已提交的短命令。
+    // Reverse lookup must never commit part of a longer command as a shorter command.
     for (let i = 1; i < path.keys.length; i++) assert.ok(!byKey.has(path.keys.slice(0, i).join(' ')), path.name);
   }
   assert.equal(byKey.get('enter'), 'DUP');
@@ -71,7 +71,7 @@ test('所有完整字母键序与快捷键的逆查唯一，且栈效果和权�
   assert.equal(byKey.get(entryKeys('PRINT').join(' ')), undefined);
 });
 
-test('外部修改返回的键序或效果不会改变命令表', () => {
+test('Changes to returned keys and effects leave the command table intact', () => {
   const first = encodeCommand('DUP');
   first.keys.push('backspace');
   first.effect = 'drop';

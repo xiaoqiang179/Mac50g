@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { parseDisplayHeader } from "../src/calculator-state.js";
 
-test("解析头栏中的模式、角度、进制与精确状态", () => {
+test("Parse mode, angle units, radix, and exactness from the display header", () => {
   assert.equal(parseDisplayHeader("CALCULATOR MODES\nOperating Mode").mode, undefined);
   assert.equal(parseDisplayHeader("RAD MATRIX MENU").mode, undefined);
   assert.equal(parseDisplayHeader("RAD XYZ DEC C= 'X'").exact, true);

@@ -12,9 +12,9 @@ import {
 } from "../src/index.js";
 
 /**
- * 测试数据全部取自真实计算器实验（HP 50g ROM 2.15，
- * 见 docs/reference/HP50G_RPL_COMMAND_TABLE.md）：在计算器上构造代数对象后
- * 经 read_stack 取回 nibbles。
+ * The samples come from HP 50g ROM 2.15 experiments documented in
+ * docs/reference/HP50G_RPL_COMMAND_TABLE.md. We constructed algebraic objects on the calculator
+ * and retrieved their nibbles with read_stack.
  */
 function hex(text: string): Uint8Array {
   const clean = text.replace(/\s+/g, "");
@@ -25,10 +25,10 @@ function hex(text: string): Uint8Array {
   return out;
 }
 
-// 实测：'X^2' → DOSYMB │ DOIDNT "X" │ 常量2 │ ^ │ SEMI
+// Observed 'X^2' → DOSYMB │ DOIDNT "X" │ constant 2 │ ^ │ SEMI
 const X_POW_2 = "8BA2084E2010852C372790A3B2130";
 
-test("解码 'X^2' 得到线性公式与 LaTeX", () => {
+test("Decode X^2 as a linear formula and LaTeX", () => {
   const result = decodeRPLObject(hex(X_POW_2));
   assert.equal(result.objectType, "algebraic");
   assert.equal(result.formula, "X^2");
@@ -36,7 +36,7 @@ test("解码 'X^2' 得到线性公式与 LaTeX", () => {
   assert.equal(result.error, undefined);
 });
 
-test("解码 'X^2' 的 base64 形式与十六进制形式一致", () => {
+test("Base64 and hexadecimal X^2 decode identically", () => {
   const base64 = "CAsKAgAIBA4CAAEACAUCDAMHAgcJAAoDCwIBAwA=";
   assert.deepEqual(
     Array.from(nibblesFromBase64(base64)),
@@ -45,7 +45,7 @@ test("解码 'X^2' 的 base64 形式与十六进制形式一致", () => {
   assert.equal(decodeStackNibbles(base64).formula, "X^2");
 });
 
-test("解码二元运算符 'X+2' 与 'X-2'", () => {
+test("Decode binary operations X+2 and X-2", () => {
   assert.equal(
     decodeStackNibbles("CAsKAgAIBA4CAAEACAUCDAMHAggFCwkDCwIBAwA=").formula,
     "X+2",
@@ -56,19 +56,19 @@ test("解码二元运算符 'X+2' 与 'X-2'", () => {
   );
 });
 
-test("解码 ROM 小整数常量（0 与 9）", () => {
-  // 实测 'X^0' 与 'X^9'
+test("Decode the ROM integer constants 0 and 9", () => {
+  // Observed 'X^0' and 'X^9'.
   assert.equal(decodeRPLObject(hex("8BA2084E201085BA372790A3B2130")).formula, "X^0");
   assert.equal(decodeRPLObject(hex("8BA2084E20108561472790A3B2130")).formula, "X^9");
 });
 
-test("解码一元函数 'SINH(X)'", () => {
+test("Decode the unary function SINH(X)", () => {
   const result = decodeRPLObject(hex("8BA2084E201085876A3B2130"));
   assert.equal(result.formula, "SINH(X)");
   assert.equal(result.latex, "\\sinh\\left(X\\right)");
 });
 
-test("解码嵌套参数的 '∂'(导数)", () => {
+test("Decode a derivative ∂ with a nested argument", () => {
   const result = decodeRPLObject(
     hex("8BA208BA2084E201085B21308BA2084E201085B2130852D3B2130"),
   );
@@ -76,7 +76,7 @@ test("解码嵌套参数的 '∂'(导数)", () => {
   assert.equal(result.latex, "\\frac{\\partial X}{\\partial X}");
 });
 
-test("解码四参数 '∫'(积分)，参数为嵌套代数对象", () => {
+test("Decode a four-argument integral ∫ with nested algebraic objects", () => {
   const result = decodeRPLObject(
     hex("8BA206B3722C3728BA2084E201085B21308BA2084E201085B2130E74D3B2130"),
   );
@@ -84,7 +84,7 @@ test("解码四参数 '∫'(积分)，参数为嵌套代数对象", () => {
   assert.equal(result.latex, "\\int_{1}^{2} X \\, dX");
 });
 
-test("解码四参数 'Σ'(求和)", () => {
+test("Decode a four-argument sum Σ", () => {
   const result = decodeRPLObject(
     hex(
       "8BA208BA2084E201085B213084E2010856B3728BA202C372B2130305D3B2130",
@@ -94,7 +94,7 @@ test("解码四参数 'Σ'(求和)", () => {
   assert.equal(result.latex, "\\sum_{X=1}^{2} X");
 });
 
-test("解码真实 ROM 的定积分被积函数（二元 + 后接 / 不吞左侧节点）", () => {
+test("Decode a ROM integrand with + followed by / without consuming the left operand", () => {
   const result = decodeStackNibbles(
     "CAsKAgAIBA4CAAEACAUKDQMHAgcJAAoDBgsDBwIIBA4CAAEACAUMDwwJAwoNAwcCBwkACgMIDg0JAwYLAwcCCAQOAgABAAgFAgwDBwIHCQAKAwgFCwkDCQQPCQMLAgEDAA==",
   );
@@ -102,7 +102,7 @@ test("解码真实 ROM 的定积分被积函数（二元 + 后接 / 不吞左侧
   assert.equal(result.formula, "X^4*(1-X)^4/(1+X^2)");
 });
 
-test("解码真实 ROM 的定积分结果（π 为 ROM 符号常量）", () => {
+test("Decode a ROM definite integral result with symbolic constant π", () => {
   const result = decodeStackNibbles(
     "CAsKAgAODwMHAgcMCgkDCA4NCQMEAQYCAAgAAAAAAgIADA8MCQMODwMHAgkEDwkDBgcJCQMLAgEDAA==",
   );
@@ -111,14 +111,14 @@ test("解码真实 ROM 的定积分结果（π 为 ROM 符号常量）", () => {
   assert.equal(result.latex, "-\\frac{7 \\cdot \\pi - 22}{7}");
 });
 
-test("解码 -1/6（负整数常量）", () => {
+test("Decode -1/6 using a negative integer constant", () => {
   const result = decodeStackNibbles("CAsKAgAPCQMHAgIPAwcCCQQPCQMLAgEDAA==");
   assert.equal(result.error, undefined);
   assert.equal(result.formula, "-1/6");
   assert.equal(result.latex, "\\frac{-1}{6}");
 });
 
-test("解码真实整数向量与 4×5 矩阵", () => {
+test("Decode an actual integer vector and 4×5 matrix", () => {
   const vector = decodeStackNibbles("BggGAgACDAMHAg4MAwcCDwkDBwILAgEDAA==");
   assert.equal(vector.objectType, "vector");
   assert.equal(vector.formula, "[2 3 -1]");
@@ -130,7 +130,7 @@ test("解码真实整数向量与 4×5 矩阵", () => {
   assert.equal(matrix.formula, "[[1 2 0 3 -1] [2 4 1 5 0] [0 0 1 -1 2] [0 1 2 3 4]]");
 });
 
-test("解码真实 10×10 整数矩阵", () => {
+test("Decode an actual 10×10 integer matrix", () => {
   const matrix = decodeStackNibbles(
     "BggGAgAGCAYCAAYLAwcCAgwDBwILCgMHAgYLAwcCDwkDBwILCgMHAg4MAwcCAgwDBwIGCwMHAgsKAwcCCwIBAwAGCAYCAAsKAwcCBgsDBwIGCwMHAgIMAwcCCwoDBwIPCQMHAgYLAwcCCwoDBwICDAMHAgYLAwcCCwIBAwAGCAYCAAIMAwcCCwoDBwIGCwMHAg8JAwcCBgsDBwICDAMHAgsKAwcCBgsDBwILCgMHAg4MAwcCCwIBAwAGCAYCAAYLAwcCDwkDBwICDAMHAgsKAwcCBgsDBwILCgMHAgIMAwcCDwkDBwIGCwMHAgIMAwcCCwIBAwAGCAYCAAsKAwcCAgwDBwIPCQMHAgYLAwcCCwoDBwIODAMHAgYLAwcCAgwDBwIPCQMHAgsKAwcCCwIBAwAGCAYCAA4MAwcCBgsDBwILCgMHAgIMAwcCDwkDBwIGCwMHAgsKAwcCAgwDBwIGCwMHAgMJAwcCCwIBAwAGCAYCAAYLAwcCCwoDBwICDAMHAgYLAwcCAgwDBwIPCQMHAgYLAwcCCwoDBwIODAMHAgYLAwcCCwIBAwAGCAYCAAYLAwcCDgwDBwIGCwMHAg4MAwcCDwkDBwIPCQMHAgoNAwcCAgwDBwIODAMHAgYLAwcCCwIBAwAGCAYCAAYLAwcCBgsDBwIPCQMHAg8JAwcCCwoDBwICDAMHAgMJAwcCAgwDBwIPCQMHAgYLAwcCCwIBAwAGCAYCAAIMAwcCDgwDBwIHCAMHAgIMAwcCBwgDBwIGDgMHAgsKAwcCCg0DBwIHCAMHAgcIAwcCCwIBAwALAgEDAA==",
   );
@@ -140,18 +140,18 @@ test("解码真实 10×10 整数矩阵", () => {
   assert.ok(matrix.formula?.endsWith("[2 3 -3 2 -3 5 0 4 -3 -3]]"));
 });
 
-test("非代数对象返回 unsupported（整数 5 的实测 nibbles）", () => {
+test("Return unsupported for the measured nibbles of non-algebraic integer 5", () => {
   const result = decodeRPLObject(hex("416207000050"));
   assert.equal(result.objectType, "unsupported");
   assert.equal(result.formula, undefined);
 });
 
-test("空输入返回 unsupported 而不是抛错", () => {
+test("Return unsupported without throwing on empty input", () => {
   assert.equal(decodeRPLObject(new Uint8Array()).objectType, "unsupported");
 });
 
-test("截断的代数对象返回明确错误，不产出公式", () => {
-  // 'X^2' 去掉尾部 SEMI
+test("Report a truncated algebraic object without producing a formula", () => {
+  // Remove the trailing SEMI from 'X^2'.
   const truncated = hex(X_POW_2).slice(0, 24);
   const result = decodeRPLObject(truncated);
   assert.equal(result.objectType, "algebraic");
@@ -159,12 +159,12 @@ test("截断的代数对象返回明确错误，不产出公式", () => {
   assert.ok(result.error);
 });
 
-test("未收录的命令地址返回明确错误，不猜测命令名", () => {
-  // 手工构造：DOSYMB │ 'X' │ 未收录地址 0x3FFFF │ SEMI
+test("Report an unknown command address without guessing a command name", () => {
+  // Constructed DOSYMB │ 'X' │ unrecognized address 0x3FFFF │ SEMI
   const nibbles = Uint8Array.from([
     8, 11, 10, 2, 0, // DOSYMB
     8, 4, 14, 2, 0, 1, 0, 8, 5, // DOIDNT "X"
-    0xf, 0xf, 0xf, 3, 0, // 未收录地址
+    0xf, 0xf, 0xf, 3, 0, // Unrecognized address
     11, 2, 1, 3, 0, // SEMI
   ]);
   const result = decodeRPLObject(nibbles);
@@ -172,13 +172,13 @@ test("未收录的命令地址返回明确错误，不猜测命令名", () => {
   assert.match(result.error ?? "", /未收录/);
 });
 
-test("命令表与常量表无重复键且元数合法", () => {
+test("Command and constant tables have unique keys and valid arities", () => {
   for (const [address, info] of Object.entries(RPL_BUILTIN_COMMANDS)) {
-    assert.ok(Number(address) > 0, `地址 ${address} 非法`);
-    assert.ok(info.arity >= 1, `${info.name} 元数非法`);
+    assert.ok(Number(address) > 0, `Invalid address ${address}`);
+    assert.ok(info.arity >= 1, `Invalid arity for ${info.name}`);
   }
   for (const info of Object.values(RPL_LIBRARY_COMMANDS)) {
-    assert.ok(info.arity >= 1, `${info.name} 元数非法`);
+    assert.ok(info.arity >= 1, `Invalid arity for ${info.name}`);
   }
   assert.equal(RPL_ROM_CONSTANTS[0x273c2], "2");
   assert.equal(RPL_ROM_SYMBOL_CONSTANTS[0x39ac7], "π");
@@ -186,7 +186,7 @@ test("命令表与常量表无重复键且元数合法", () => {
   assert.equal(RPL_ROM_CONSTANTS[0x27387], "-3");
 });
 
-test("隔离 ROM 2.15 的实际后缀序在公式和 LaTeX 中保留原分组", () => {
+test("Preserve grouping from actual isolated ROM 2.15 postfix input in formulas and LaTeX", () => {
   for (const [raw, formula, latex] of [
     ["8ba2084e2010852c372ec3728ed9394f93b2130", "X/(2*3)", "\\frac{X}{2 \\cdot 3}"],
     ["8ba2084e2010852c372ec37294f9394f93b2130", "X/(2/3)", "\\frac{X}{\\frac{2}{3}}"],

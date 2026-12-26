@@ -23,7 +23,7 @@ function scriptedProvider(responses: ScriptedResponse[]): LLMProvider {
     listModels: async () => [],
     complete: async (request) => {
       const response = responses.shift();
-      assert.ok(response, "缺少脚本化模型响应");
+      assert.ok(response, "Missing scripted model response");
       return typeof response === "function" ? response(request) : response;
     },
   };
@@ -36,7 +36,7 @@ async function readLogRecords(directory: string): Promise<Array<Record<string, a
   return text.trim().split("\n").map((line) => JSON.parse(line) as Record<string, any>);
 }
 
-test("对话记录写入 JSONL 文件并可按目录指定", async () => {
+test("Write JSONL conversation logs to a configurable directory", async () => {
   const directory = await mkdtemp(join(tmpdir(), "mac50g-conversation-log-"));
   try {
     const log = await openConversationLog({
@@ -59,7 +59,7 @@ test("对话记录写入 JSONL 文件并可按目录指定", async () => {
   }
 });
 
-test("对话记录目录可用 MAC50G_AGENT_LOG_DIR 覆盖", () => {
+test("MAC50G_AGENT_LOG_DIR overrides the conversation log directory", () => {
   const previous = process.env.MAC50G_AGENT_LOG_DIR;
   try {
     process.env.MAC50G_AGENT_LOG_DIR = "/tmp/mac50g-log-override";
@@ -70,7 +70,7 @@ test("对话记录目录可用 MAC50G_AGENT_LOG_DIR 覆盖", () => {
   }
 });
 
-test("对话日志记录序列提案、审批、按键、模型用量和已验证的设备读回", async t => {
+test("Log sequence proposals, approvals, keys, model usage, and verified device readback", async t => {
   const directory = await mkdtemp(join(tmpdir(), "mac50g-conversation-calc-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const intent = "输入 2 再加自身";
@@ -124,7 +124,7 @@ test("对话日志记录序列提案、审批、按键、模型用量和已验�
   assert.deepEqual(end.result.keys, result.keys);
 });
 
-test("模型或原文检索失败各自保留首错和唯一结束事件，不回退到其他入口", async t => {
+test("Model and retrieval failures preserve the first error and a single end event without fallback", async t => {
   for (const failing of ["handbook", "model"]) {
     const directory = await mkdtemp(join(tmpdir(), "mac50g-conversation-error-"));
     t.after(() => rm(directory, { recursive: true, force: true }));
@@ -137,7 +137,7 @@ test("模型或原文检索失败各自保留首错和唯一结束事件，不�
         if (failing === "handbook") throw Error("handbook");
         return emptyHandbook([]);
       },
-      openCalculator: async () => assert.fail("不得打开计算器"),
+      openCalculator: async () => assert.fail("The calculator must remain closed"),
     }), { message: failing });
     await log.flush();
     const trace = await readLogRecords(directory);

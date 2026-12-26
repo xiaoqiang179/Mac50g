@@ -12,7 +12,7 @@ const prompt = {
   system: "助手", messages: [{ role: "user", content: "读屏" }], tools: [screen],
 } satisfies Parameters<LLMProvider["complete"]>[0];
 
-// 仅替换 HTTP 传输，让 SDK 实际编码请求、解码事件流。
+// Stub only the HTTP transport so the SDK encodes requests and decodes the event stream.
 function fixture(name: ProviderName, ...replies: Response[]) {
   const requests: Request[] = [];
   const provider = createProvider(name, {
@@ -20,7 +20,7 @@ function fixture(name: ProviderName, ...replies: Response[]) {
     fetch: async (input, init) => {
       requests.push(new Request(input, init));
       const response = replies.shift();
-      assert.ok(response, "模型调用次数超出预期");
+      assert.ok(response, "Unexpected model call");
       return response;
     },
   });
@@ -72,7 +72,7 @@ async function readScreen(provider: LLMProvider) {
   assert.equal(result.text, "42");
 }
 
-test("OpenAI 传递工具定义，未产生推理时不补写推理，截图跟在工具结果之后", async () => {
+test("OpenAI sends tool definitions, omits absent reasoning, and places screenshots after results", async () => {
   const { provider, body, requests } = fixture("openai", chat("tool_calls",
     { tool_calls: [{ index: 0, id: "t1", type: "function", function: { name: screen.name, arguments: "{" } }] },
     { tool_calls: [{ index: 0, function: { arguments: "}" } }] },
@@ -95,7 +95,7 @@ test("OpenAI 传递工具定义，未产生推理时不补写推理，截图跟�
     "data:image/png;base64,AAAA");
 });
 
-test("Claude 回传原思考签名，图文留在对应的 tool_result", async () => {
+test("Claude replays the original thinking signature and keeps text and images in the matching tool_result", async () => {
   const { provider, body, requests } = fixture("claude", claude("tool_use",
     [{ type: "thinking", thinking: "" }, { type: "thinking_delta", thinking: "查屏" },
       { type: "signature_delta", signature: "signed" }],
@@ -118,7 +118,7 @@ test("Claude 回传原思考签名，图文留在对应的 tool_result", async (
   assert.equal(result.content[1].text, "1: 42");
 });
 
-test("DeepSeek 拼接多个工具参数片段，下一次请求保留推理和工具编号", async () => {
+test("DeepSeek assembles fragmented tool arguments and preserves reasoning and call IDs on the next request", async () => {
   const tools = [{ name: "read_stack", inputSchema: {
     type: "object", properties: { level: { type: "integer" } }, required: ["level"],
   } }];
@@ -140,7 +140,7 @@ test("DeepSeek 拼接多个工具参数片段，下一次请求保留推理和�
   assert.equal(assistant.tool_calls[0].id, result.tool_call_id);
 });
 
-test("DeepSeek 分开推送思考和正文，追问时回放 reasoning_content", async () => {
+test("DeepSeek streams reasoning and text separately and replays reasoning_content on follow-up", async () => {
   const { provider, body } = fixture("deepseek",
     chat("stop", { reasoning_content: "查屏" }, { content: "4" }, { content: "2" }),
     chat("stop", { content: "是" }));
@@ -162,13 +162,13 @@ test("DeepSeek 分开推送思考和正文，追问时回放 reasoning_content",
   assert.equal((await body(1)).messages.at(-2).reasoning_content, "查屏");
 });
 
-test("输出被截断时拒绝返回残缺结果", async () => {
+test("Reject partial output on truncation", async () => {
   await assert.rejects(fixture("openai", chat("length", { content: "4" })).provider.complete(prompt), /截断/);
   const partial = claude("max_tokens", [{ type: "text", text: "" }, { type: "text_delta", text: "4" }]);
   await assert.rejects(fixture("claude", partial).provider.complete(prompt), /截断/);
 });
 
-test("序列响应截断时即使收到完整 JSON 也不执行，正常终帧才交给回放", async t => {
+test("Block truncated sequences even with complete JSON and replay only after a normal final frame", async t => {
   const input = { steps: [{ cmd: "PR1" }] };
   const delta = { tool_calls: [{ index: 0, id: "seq", type: "function",
     function: { name: sequenceTool.name, arguments: JSON.stringify(input) } }] };
@@ -194,7 +194,7 @@ test("序列响应截断时即使收到完整 JSON 也不执行，正常终帧�
   assert.deepEqual(tool.parameters, sequenceTool.inputSchema);
 });
 
-test("未报告的用量保持未知，显式报告的零仍保留", async () => {
+test("Keep missing usage unknown and retain reported zeros", async () => {
   const { provider } = fixture("openai", sse([
     { choices: [{ index: 0, delta: { content: "42" }, finish_reason: "stop" }] },
     { choices: [], usage: { prompt_tokens: 9, completion_tokens: 1, prompt_tokens_details: { cached_tokens: 0 } } },
@@ -211,7 +211,7 @@ test("未报告的用量保持未知，显式报告的零仍保留", async () =>
   assert.equal(finished, true);
 });
 
-test("截断、工具解析失败与传输中断按终帧计数，空正文也保留推理用量", async () => {
+test("Count truncation, tool parse failures, and disconnects by final frame and keep reasoning usage for empty replies", async () => {
   const records: ModelMetrics[] = [];
   const log = {
     runId: "test", file: "", async flush() {},
@@ -241,7 +241,7 @@ test("截断、工具解析失败与传输中断按终帧计数，空正文也�
   ]);
 });
 
-test("流中断时只返回供应商的错误消息，不打印或携带原始请求", async t => {
+test("Stream failures expose only the provider message without logging or returning the original request", async t => {
   const printed = t.mock.method(console, "error", () => {});
   const error = { type: "overloaded_error", message: "服务繁忙", param: { apiKey: "test-key" } };
   const openai = sse([{ choices: [{ delta: { content: "正在读取" } }] }, { error }]);
@@ -261,7 +261,7 @@ test("流中断时只返回供应商的错误消息，不打印或携带原始�
   assert.equal(printed.mock.callCount(), 0);
 });
 
-test("取消信号传至正在进行的模型请求", async () => {
+test("Propagate cancellation to an in-flight model request", async () => {
   const controller = new AbortController();
   const provider = createProvider("openai", {
     apiKey: "test-key", baseURL,
@@ -275,7 +275,7 @@ test("取消信号传至正在进行的模型请求", async () => {
   await assert.rejects(provider.complete({ ...prompt, signal: controller.signal }), { name: "AbortError" });
 });
 
-test("模型列表沿用自定义端点和对应的认证头", async () => {
+test("Model listing uses the custom endpoint and its authentication headers", async () => {
   for (const name of ["openai", "deepseek", "claude"] as const) {
     const ids = { openai: ["gpt-5-mini", "gpt-5"], claude: ["claude-haiku-4-5-20251001", "claude-sonnet-4-6"],
       deepseek: ["deepseek-flash", "deepseek-v4-pro"] }[name];
@@ -290,7 +290,7 @@ test("模型列表沿用自定义端点和对应的认证头", async () => {
   }
 });
 
-test("模型只按对应接口的已知能力准入，拒绝未经核实的名称和跨供应商型号", () => {
+test("Admit only known API capabilities and reject unverified or cross-provider models", () => {
   for (const [name, model] of [["deepseek", "deepseek-chat"], ["openai", "gpt-4o"],
     ["openai", "gpt-5-chat-latest"], ["claude", "claude-3-5-sonnet-latest"],
     ["claude", "deepseek-flash"], ["deepseek", "deepseek-v4-flash-custom"]] as const) {
@@ -298,7 +298,7 @@ test("模型只按对应接口的已知能力准入，拒绝未经核实的名�
   }
 });
 
-test("首次请求和补救都开启思考，旧参数不能改变出站协议或补救预算", async () => {
+test("Initial calls and recovery enable reasoning despite legacy settings and preserve the recovery budget", async () => {
   const steps = [
     { phase: "agent", iteration: 1 }, { phase: "agent", iteration: 2, recovery: true },
   ] as const;
@@ -313,7 +313,7 @@ test("首次请求和补救都开启思考，旧参数不能改变出站协议�
   }
 });
 
-test("流式终帧与完整答复按相同口径报告推理和正文用量", async () => {
+test("Streaming final frames and full responses report reasoning and text usage consistently", async () => {
   const { provider } = fixture("deepseek", sse([
     { choices: [{ index: 0, delta: { content: "42" }, finish_reason: "stop" }] },
     { choices: [], usage: { prompt_tokens: 80, prompt_cache_hit_tokens: 0, completion_tokens: 42,
@@ -326,14 +326,14 @@ test("流式终帧与完整答复按相同口径报告推理和正文用量", as
   assert.deepEqual(result.usage, expected);
 });
 
-test("没有终止原因时不能执行已拼出的工具参数", async () => {
+test("Never execute assembled tool arguments without a finish reason", async () => {
   const { provider } = fixture("deepseek", sse([{ choices: [{ index: 0, delta: {
     tool_calls: [{ index: 0, id: "s1", type: "function", function: { name: "read_stack", arguments: "{}" } }],
   } }] }]));
   await assert.rejects(provider.complete(prompt), { code: "model_request_failed" });
 });
 
-test("DeepSeek 回放字段不会作为上下文转发给其他供应商", async () => {
+test("Keep DeepSeek replay fields out of requests to other providers", async () => {
   for (const { provider, body } of [
     fixture("openai", chat("stop", { content: "42" })),
     fixture("claude", claude("end_turn", [{ type: "text", text: "" }, { type: "text_delta", text: "42" }])),
@@ -347,7 +347,7 @@ test("DeepSeek 回放字段不会作为上下文转发给其他供应商", async
   }
 });
 
-test("兼容服务若回报未准入型号，即使有可解析的工具调用也不能交给执行层", async () => {
+test("Block parseable tool calls when a compatible endpoint reports an unapproved model", async () => {
   const { provider, requests } = fixture("openai", sse([
     { model: "gpt-4o", choices: [{ index: 0, delta: { tool_calls: [
       { index: 0, id: "key", type: "function", function: { name: screen.name, arguments: "{}" } },

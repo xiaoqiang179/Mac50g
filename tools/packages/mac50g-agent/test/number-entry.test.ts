@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { numberKeys } from '../src/number-entry.js'
 
-test('按十进制原文生成按键，符号在数字后，恰好确认一次', () => {
+test('Encode literal decimals with the sign after the digits and exactly one confirmation', () => {
   assert.deepEqual(numberKeys('140000'), ['one', 'four', 'zero', 'zero', 'zero', 'zero', 'enter'])
   assert.deepEqual(numberKeys(' −.5 '), ['zero', 'decimal', 'five', 'negate', 'enter'])
   assert.deepEqual(numberKeys('+12.'), ['one', 'two', 'decimal', 'enter'])

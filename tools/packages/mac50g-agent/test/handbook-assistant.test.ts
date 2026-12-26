@@ -7,7 +7,7 @@ import { claimFor, fixture } from './sequence-host.js';
 import { idle } from './sequence-sample.js';
 
 const intent = '读一下当前栈顶';
-const unused = async (): Promise<never> => assert.fail('不应有额外的检索、模型请求或设备连接');
+const unused = async (): Promise<never> => assert.fail('Unexpected lookup, model request, or device connection');
 const provider = { name: 'test', complete: unused, listModels: unused };
 const context = assembleHandbook({
   format: handbookFormat, model: embeddingModel, mode: 'vector', fallback: null,
@@ -35,7 +35,7 @@ function checkRequest({ messages, system }: Request) {
   assert.equal(JSON.stringify(messages).split('Sample only').length, 2);
 }
 
-test('序列读屏和结果核对共用一次检索，图文仅随本轮请求发送，事件和日志只保留摘要', async t => {
+test('Screen reads and verification share one lookup, send attachments only this turn, and log only summaries', async t => {
   const logs: unknown[] = [];
   const lookup = t.mock.fn(async (query: string) => {
     assert.equal(query, intent);
@@ -52,7 +52,8 @@ test('序列读屏和结果核对共用一次检索，图文仅随本轮请求�
     log: { file: '', runId: '', flush: async () => {}, write: (type, data) => logs.push({ type, data }) },
     provider: { ...provider, async complete(request) {
       checkRequest(request);
-      // 被动读屏后只能依据当前现场答复，不能改用旧任务的复盘作为证据。
+      // After a passive read, the model must use the current state. An
+      // old task's recap cannot supply evidence.
       assert.equal(request.tools.some(t => t.name === 'read_recap'), calls === 0);
       calls++;
       assert.match(JSON.stringify(request.messages[0]), /上一题/);
@@ -72,7 +73,7 @@ test('序列读屏和结果核对共用一次检索，图文仅随本轮请求�
   assert.doesNotMatch(JSON.stringify(logs), /Sample only|cG5n|private\/guide/);
 });
 
-test('缺原文库或零命中时按原请求进入序列，不向模型开放检索或设备工具', async () => {
+test('Missing manuals or zero hits preserve the request without exposing lookup or device tools', async () => {
   for (const missing of [true, false]) {
     const empty = emptyHandbook([missing ? 'db_missing' : 'no_hits']);
     if (!missing) empty.summary.mode = 'text';
@@ -88,7 +89,7 @@ test('缺原文库或零命中时按原请求进入序列，不向模型开放�
   }
 });
 
-test('用户取消检索时记录终止原因，不等待编码器返回或开始推理', async () => {
+test('Cancelling retrieval records the reason without waiting for the encoder or starting inference', async () => {
   const controller = new AbortController();
   const events: unknown[] = [];
   await assert.rejects(runAssistant({
@@ -102,7 +103,7 @@ test('用户取消检索时记录终止原因，不等待编码器返回或开�
   assert.match(JSON.stringify(events), /"issues":\["cancelled"\]/);
 });
 
-test('附图与 LCD 偏好分开校验，纯文本模型在计费和连接前失败', async () => {
+test('Check figures separately from LCD preferences and reject text-only models before billing or connecting', async () => {
   const logs: string[] = [];
   await assert.rejects(runAssistant({
     ...options, provider: { ...provider, name: 'deepseek', model: 'deepseek-v4-pro' },
@@ -111,7 +112,7 @@ test('附图与 LCD 偏好分开校验，纯文本模型在计费和连接前失
   assert.ok(!logs.includes('model_request'));
 });
 
-test('本地取消、复盘和缺少检查点的续做不读取原文', async () => {
+test('Local cancellation, recap, and resume without a checkpoint skip manual retrieval', async () => {
   for (const intent of ['/cancel', '/recap', '/resume']) {
     await runAssistant({ ...options, intent, lookupHandbook: unused });
   }

@@ -32,7 +32,7 @@ async function setup() {
   return { host, run, events, log, stages: (name: string) => events.filter(e => e.stage === name) };
 }
 
-test('连续两次预检拒绝按模型轮次区分语法和编码，终止原因独立于最终错误', async () => {
+test('Trace syntax and encoding rejections by model turn and distinguish the stop reason from the final error', async () => {
   const { host, run, stages, events } = await setup();
   const answer = await run([
     call('execute_sequence', { steps: [{ push: "'RANM({10,10})'" }] }, 'one'),
@@ -50,7 +50,7 @@ test('连续两次预检拒绝按模型轮次区分语法和编码，终止原�
   assert.doesNotMatch(JSON.stringify(events), /local-only|sessionID|nibblesBase64|rawBase64|paperID|pixelsBase64/);
 });
 
-test('审批等待和拒绝分开记录，无可重用的授权对象，跟踪关闭仍保持旧日志兼容', async () => {
+test('Trace pending and rejected approval separately without reusable grants and retain compatibility when tracing is off', async () => {
   for (const trace of [false, true]) {
     const { host, run, stages, log, events } = await setup();
     const result = await run([submit], { log: { ...log, trace }, sequenceReview: { async confirm() {
@@ -74,7 +74,7 @@ test('审批等待和拒绝分开记录，无可重用的授权对象，跟踪�
   }
 });
 
-test('锁异常和不可用的 ROM 在基线阶段即可区分，底层错误正文不进入事件', async () => {
+test('Distinguish lock errors from unavailable ROMs at baseline without exposing underlying error text', async () => {
   for (const failLock of [true, false]) {
     const { host, run, stages, events } = await setup();
     const call = host.transport.handle;
@@ -92,7 +92,7 @@ test('锁异常和不可用的 ROM 在基线阶段即可区分，底层错误正
   }
 });
 
-test('跨轮追问与续接保留原请求，消息压缩记录原序号以及新增摘要位置', async () => {
+test('Preserve requests across clarification and resume and trace original message indexes and summary positions', async () => {
   const { run, stages, log } = await setup();
   await run([call('ask_user', { question: '是否保留操作数？' })]);
   await run([call('resolve_turn', { action: 'continue' }), call('ask_user', { question: '需要打印吗？' })],
@@ -115,7 +115,7 @@ test('跨轮追问与续接保留原请求，消息压缩记录原序号以及�
   assert.doesNotMatch(JSON.stringify(event), /不重复记录正文/);
 });
 
-test('MCP 记录对应实际调用，入队和稳定读回分开，按键、前后栈和六个软键可核查', async () => {
+test('Trace actual MCP calls, separate queuing from stable reads, and expose keys, before and after stacks, and six slots', async () => {
   const { run, stages, host, events } = await setup();
   const result = await run([submit, call('finish_task', claimFor(['4']))]);
   assert.equal(result.status, 'verified');
@@ -133,7 +133,7 @@ test('MCP 记录对应实际调用，入队和稳定读回分开，按键、前�
   assert.doesNotMatch(JSON.stringify(events), /local-only|sessionID|writeID|nibblesBase64|rawBase64|paperID|pixelsBase64|token/);
 });
 
-test('打印回执丢失仍保留未知状态及真实纸带增量，恢复只核实未重印', async () => {
+test('A lost print receipt leaves acceptance unknown and preserves new tape for verification without reprinting', async () => {
   const { run, stages, host, events } = await setup();
   host.frames[2] = host.raw(2, 7);
   host.frames.forEach(({ printer }, index) => {
@@ -164,7 +164,7 @@ test('打印回执丢失仍保留未知状态及真实纸带增量，恢复只�
   assert.equal(host.count(), 2);
 });
 
-test('确认后同值重录会在复核停止，详细记录故障不能放行或阻止真实执行', async () => {
+test('Detect identical reentry after approval and keep trace failures from changing execution', async () => {
   const { run, stages, host } = await setup();
   const rejected = await run([submit], {
     options: { maxIterations: 1 }, sequenceReview: { async confirm() { host.reenter(); return true; } },
@@ -188,7 +188,7 @@ test('确认后同值重录会在复核停止，详细记录故障不能放行�
   assert.deepEqual(ok.host.press(), [['two', 'enter'], ['enter'], ['add']]);
 });
 
-test('无回执又无法取消时不补写上一步现场，也不将未知接收数当作零', async () => {
+test('Lost receipts and failed cancellation keep acceptance unknown without copying the previous snapshot', async () => {
   const { run, stages, host } = await setup();
   const serve = host.transport.handle;
   host.transport.handle = async (...args) => {

@@ -36,7 +36,7 @@ function pass(steps: unknown[], authority: SequenceAuthority, context = scene) {
   return plan.steps;
 }
 
-test('现场和预算必须由控制器独立核实，模型无权传入许可或改模式', () => {
+test('The controller independently verifies state and budget and rejects model grants or mode changes', () => {
   const args = [push('17')];
   const p = permit('输入 17', '17');
   for (const change of [{ ready: false }, { model: 'HP48GX' }, { rom: '2.09' }, { header: 'ALG RAD DEC R=' },
@@ -53,7 +53,7 @@ test('现场和预算必须由控制器独立核实，模型无权传入许可�
   reject([{ push: '17', permissions: p }], p, 1, scene, 'invalid_input');
 });
 
-test('只读、混合操作和问句的措辞既不批准也不阻拦同一份结构化输入许可', () => {
+test('Read-only, mixed, and question wording can neither grant nor block the same structured input permission', () => {
   const steps = [push('17')];
   const expected = pass(steps, permit('输入 17', '17'));
   for (const intent of ['只读 17', '请打印 17', '输入 17 然后清空栈', '删除变量并输入 17', '输入 17 并存入 A', '输入 17 并存入 A？']) {
@@ -62,7 +62,7 @@ test('只读、混合操作和问句的措辞既不批准也不阻拦同一份�
   }
 });
 
-test('按对象身份保护旧栈，允许已绑定的复制或就地计算，不能变相丢弃、埋入或换掉原值', () => {
+test('Protect old objects by identity and allow bound copies or in-place updates without discards, burial, or substitution', () => {
   const p = permit('使用已有栈顶和 17', '17');
   const read: SequenceAuthority = { ...p, stack: [{ level: 1, identity: 'old', access: 'read' }] };
   const edit: SequenceAuthority = { ...p, stack: [{ level: 1, identity: 'old', access: 'replace' }] };
@@ -86,7 +86,7 @@ test('按对象身份保护旧栈，允许已绑定的复制或就地计算，�
   reject([cmd('DROP')], p, 1, { ...scene, stack: { depth: 0, levels: [] } }, 'invalid_stack');
 });
 
-test('普通命令与原始键共享有序打印授权，不能替换对象、顺序、份数或输出范围', () => {
+test('Commands and raw keys share ordered print permissions for specific objects, order, copies, and scope', () => {
   const p = permit('求 17 的平方并打印结果', '17');
   const grant = { ...p, prints: [printing(square)] };
   const keys = entryKeys('PR1');
@@ -102,7 +102,8 @@ test('普通命令与原始键共享有序打印授权，不能替换对象、�
     assert.deepEqual(plan.at(-1)?.print, printing(square));
     assert.deepEqual(plan.at(-1)?.expected, [square, { level: 1 }]);
   }
-  // 已签发的逐份许可不依赖提示词。改动目标、顺序或数量则必须重新取得授权。
+  // Per-copy grants are independent of the prompt. A change of target,
+  // order, or count requires fresh approval.
   const printed = [...before, cmd('PR1')];
   for (const intent of ['求 17 的平方', '求 17 的平方，不要打印结果', '求 17 的平方，如果可以就打印结果']) {
     assert.deepEqual(pass(printed, { ...grant, intent }), pass(printed, grant));
@@ -115,7 +116,7 @@ test('普通命令与原始键共享有序打印授权，不能替换对象、�
   reject(both, { ...p, prints: [first] }, 4);
 });
 
-test('已核实的打印范围互不替代，旧栈只按初始身份或整栈顺序批准', () => {
+test('Keep print scopes distinct and check existing stack grants against original identity or exact stack order', () => {
   const stack: SequenceAuthority = { ...permit('打印全栈'), prints: [{ kind: 'stack', levels: [{ level: 1 }] }],
     stack: [{ level: 1, identity: 'old', access: 'read' }] };
   const top: SequenceAuthority = { ...permit('打印栈顶'), prints: [printing({ level: 1 })],
@@ -135,7 +136,7 @@ test('已核实的打印范围互不替代，旧栈只按初始身份或整栈�
   reject([cmd('PRLCD')], screen, 1, { ...scene, screenIdentity: 'new' });
 });
 
-test('对已有对象核对真正的类型，对不触碰的未知旧对象无需伪造内容', () => {
+test('Check actual types for accessed objects while leaving untouched unknown objects opaque', () => {
   const p = permit('求 17 的平方', '17');
   const unknown: SequenceStack = { depth: 1, levels: [{ level: 1, type: 'unknown', value: null }] };
   pass([push('17'), cmd('SQ')], p, { ...scene, stack: unknown });
@@ -144,7 +145,7 @@ test('对已有对象核对真正的类型，对不触碰的未知旧对象无�
   reject([cmd('TRAN')], ref, 1, { ...scene, stack: { depth: 1, levels: [{ level: 1, type: 'name', value: "'A'" }] } }, 'invalid_stack');
 });
 
-test('随机生成按剩余次数授权，检查实际尺寸与中间容量，拒绝跨步重复生成', () => {
+test('Enforce remaining random counts, actual dimensions, and intermediate capacity across steps', () => {
   const p: SequenceAuthority = {
     ...permit('生成一个 3×5 随机矩阵'), generations: ['RANM'],
     inputs: [{ value: '{3 5}' }],

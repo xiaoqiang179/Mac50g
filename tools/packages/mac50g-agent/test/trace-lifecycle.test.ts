@@ -11,10 +11,10 @@ function setup(intent: string) {
   const params: AssistantParams = {
     intent, checkpoint,
     log: { trace: true, runId: 'test', file: '', async flush() {}, write(type, data) { events.push({ type, ...data }); } },
-    sequenceReview: { async confirm() { return assert.fail('本机提前结束时不应审批'); } },
+    sequenceReview: { async confirm() { return assert.fail('Early local completion must skip approval'); } },
     provider: { name: 'mock', async listModels() { return []; },
-      async complete() { return assert.fail('本机提前结束时不应调用模型'); } },
-    async openCalculator() { return assert.fail('本机提前结束时不应连接计算器'); },
+      async complete() { return assert.fail('Early local completion must skip the model'); } },
+    async openCalculator() { return assert.fail('Early local completion must skip the calculator'); },
   };
   const end = () => {
     assert.equal(events.filter(e => e.type === 'run_end').length, 1);
@@ -25,7 +25,7 @@ function setup(intent: string) {
   return { params, checkpoint, events, end };
 }
 
-test('显式取消清除待答，保留原答复并结束这次运行', async () => {
+test('Explicit cancellation clears pending questions, preserves the original answer, and ends the run', async () => {
   const { params, checkpoint, end } = setup('/cancel');
   checkpoint.setSequenceQuestion({ original: '计算', question: '数值？' });
   const result = await runAssistant(params);
@@ -35,7 +35,7 @@ test('显式取消清除待答，保留原答复并结束这次运行', async ()
   assert.deepEqual([row.status, row.route, row.reason, row.result], ['ok', 'sequence', 'cancelled', result]);
 });
 
-test('手册检索期间任务已变更，保留检索记录并仅结束原运行', async () => {
+test('A task change during retrieval preserves the lookup and ends only the original run', async () => {
   const { params, checkpoint, events, end } = setup('计算 2+2');
   const result = await runAssistant({ ...params, async lookupHandbook() {
     checkpoint.sequence.enter();
@@ -47,7 +47,7 @@ test('手册检索期间任务已变更，保留检索记录并仅结束原运�
   assert.deepEqual([row.status, row.route, row.reason, row.result], ['ok', 'sequence', 'task_changed', result]);
 });
 
-test('恢复空任务只记一次拒绝结果', async () => {
+test('Resuming an empty task records one rejection', async () => {
   const { params, end } = setup('/resume');
   const result = await runAssistant(params);
   assert.equal(result.status, 'rejected');
@@ -55,7 +55,7 @@ test('恢复空任务只记一次拒绝结果', async () => {
   assert.deepEqual([row.status, row.route, row.result], ['ok', 'sequence', result]);
 });
 
-test('取消通知抛错也保留最初的中止证据，仅尝试写入一次结束事件', async () => {
+test('A failing cancellation callback preserves the original abort evidence and attempts one end event', async () => {
   const { params, end } = setup('中止');
   await assert.rejects(runAssistant({ ...params, signal: AbortSignal.abort(),
     onEvent() { throw Error('界面已关闭'); } }), /界面已关闭/);
@@ -64,7 +64,7 @@ test('取消通知抛错也保留最初的中止证据，仅尝试写入一次�
   assert.equal((row.error as { message: string }).message, '已取消');
 });
 
-test('结束记录自身抛错时不重写第二条终态', async () => {
+test('A failed end event never writes a second final state', async () => {
   const { params, end } = setup('/manual');
   const write = params.log!.write;
   params.log!.write = (type, data) => {

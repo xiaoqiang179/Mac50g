@@ -29,7 +29,7 @@ async function setup() {
   host.transport.handle = async (name, args, signal) => {
     if (name === 'lock_input') {
       state.locked = true;
-      // 模拟锁定刚成功时，worker 尚在处理取消旧输入的事件。
+      // Simulate the worker still processing cancellation of earlier input immediately after locking.
       state.pending = state.off;
     }
     if (name === 'unlock_input') state.locked = false;
@@ -80,7 +80,7 @@ async function setup() {
   return { run, host, reviews, state, events, checkpoint };
 }
 
-test('开始前关机或读屏后关机，确认一次才按 ON，原栈不变，复盘和恢复不重复计步', async () => {
+test('A calculator off at startup or after reading needs one approval for ON with the old stack and step count preserved', async () => {
   for (const phase of ['off', 'read-off', 'after-read', 'on']) {
     const { run, host, reviews, state, events, checkpoint } = await setup();
     state.off = phase === 'off' || phase === 'read-off';
@@ -116,10 +116,11 @@ test('开始前关机或读屏后关机，确认一次才按 ON，原栈不变�
   }
 });
 
-test('含禁止开机的不同措辞也必须展示同一开机提案，拒绝时绝不唤醒', async () => {
+test('Different wording about keeping power off shows the same wake proposal and refusal never wakes the calculator', async () => {
   for (const text of [intent, intent + '，不要开机', intent + '，不要把计算器打开', '只看结果']) {
     const { run, state, host, reviews } = await setup();
-    // 固定替身故意始终提交写入，验证用户文字本身既不签发许可，也不改变待审动作。
+    // The stub always proposes a write. Wording alone must neither grant
+    // permission nor alter the proposed action.
     state.approve = false;
     const result = await run([submit], text);
     assert.equal(result.status, 'rejected', text);
@@ -129,7 +130,7 @@ test('含禁止开机的不同措辞也必须展示同一开机提案，拒绝�
   }
 });
 
-test('模型选择关机时只读收尾，只报告关机事实，不把空申报当成空栈', async () => {
+test('Passive completion reports power-off without treating an empty claim as an empty stack', async () => {
   const { run, host, reviews } = await setup();
   const result = await run([read, call('finish_task', claimFor([]))], '看一下栈，关机就算了');
   assert.match(result.answer, /已关机/);
@@ -140,7 +141,7 @@ test('模型选择关机时只读收尾，只报告关机事实，不把空申�
   assert.deepEqual(reviews, []);
 });
 
-test('被动读屏、非法序列、引用未授权旧值或关机证据不全时无审批无按键', async () => {
+test('Passive reads, invalid sequences, unauthorized old values, and incomplete power-off evidence skip approval and keys', async () => {
   for (const mode of ['read', 'raw', 'old', 'lost']) {
     const { run, state, host, reviews } = await setup();
     if (mode === 'lost') state.identities = [];
@@ -155,7 +156,7 @@ test('被动读屏、非法序列、引用未授权旧值或关机证据不全�
   }
 });
 
-test('拒绝、确认时已亮屏、同值重录或更换纸卷均不会补按 ON', async () => {
+test('Refusal, early wake, identical reentry, or paper replacement prevents an extra ON', async () => {
   for (const mode of ['decline', 'awake', 'reenter', 'paper']) {
     const { run, state, host, reviews } = await setup();
     state.onReview = () => {
@@ -172,7 +173,7 @@ test('拒绝、确认时已亮屏、同值重录或更换纸卷均不会补按 O
   }
 });
 
-test('ON 回执丢失、输入归属不符、换值、换纸或开机后模式不符，停止且不重发', async () => {
+test('Stop without replay on lost ON receipts, wrong attribution, changed objects or paper, or an unexpected mode', async () => {
   for (const mode of ['lost', 'batch', 'value', 'paper', 'mode']) {
     const { run, state, host, checkpoint, events } = await setup();
     state.onWake = () => {
@@ -194,7 +195,7 @@ test('ON 回执丢失、输入归属不符、换值、换纸或开机后模式�
   }
 });
 
-test('未见亮屏时限时只读等待，普通执行中关机仍立即中止', async () => {
+test('Wait read-only with a deadline while waking and abort immediately on power-off during normal execution', async () => {
   const calls: string[] = [];
   const mcp = { async callTool(name: string) { calls.push(name); return { ...idle(0), shutdown: true }; } };
   assert.equal((await readSequenceSnapshot(mcp)).issue, 'device_unavailable');

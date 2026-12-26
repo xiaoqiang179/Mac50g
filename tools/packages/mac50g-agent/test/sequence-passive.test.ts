@@ -4,7 +4,7 @@ import { readSequenceSnapshot } from '../src/sequence/readback.js';
 import { idle } from './sequence-sample.js';
 import { fixture } from './sequence-host.js';
 
-test('只读双采样不加锁且不能用作写入授权，采样过程中他人加锁即停止', async () => {
+test('Passive double reads take no lock, grant no writes, and stop if another client locks the device', async () => {
   const f = await fixture();
   for (const takeover of [false, true]) {
     const calls: string[] = [];

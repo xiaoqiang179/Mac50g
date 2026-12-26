@@ -8,27 +8,27 @@ function setup(intent: string) {
   const calls: string[] = [];
   const forbid = (part: string) => async (): Promise<never> => {
     calls.push(part);
-    throw Error('不得调用 ' + part);
+    throw Error('Unexpected call to ' + part);
   };
   const params: AssistantParams = {
-    intent, lookupHandbook: forbid('手册检索'), openCalculator: forbid('计算器'),
-    provider: { name: 'fake', listModels: forbid('模型列表'), complete: forbid('模型') },
+    intent, lookupHandbook: forbid('manual lookup'), openCalculator: forbid('calculator'),
+    provider: { name: 'fake', listModels: forbid('model listing'), complete: forbid('model') },
   };
   return { calls, params };
 }
 
-test('缺少本机审批回调的普通调用必须在检索、模型和设备之前结束', async () => {
+test('Ordinary requests without a local reviewer stop before retrieval, inference, or device access', async () => {
   for (const intent of ['计算 2+3', '读取当前栈顶']) {
     const { params, calls } = setup(intent);
     await assert.rejects(runAssistant(params), /审阅|审批|确认/);
-    // 外部 JSON 即使带着批准标志，也不能代替进程内的确认函数。
+    // Even a JSON approval flag cannot replace the in-process confirmation callback.
     const forged = JSON.parse('{"confirm":true}');
     await assert.rejects(runAssistant({ ...params, sequenceReview: forged }), /审阅|审批|确认/);
     assert.deepEqual(calls, []);
   }
 });
 
-test('本地控制和已停用的对象查询无需审批，也不能成为新任务', async () => {
+test('Local controls and retired object queries need no approval and start no task', async () => {
   for (const intent of ['/manual', '/tutor', '/objects', '/objects #2', '对象列表', '查看对象 #1', '/cancel', '/stop', '/recap']) {
     const { params, calls } = setup(intent);
     const result = await runAssistant(params);
@@ -39,14 +39,14 @@ test('本地控制和已停用的对象查询无需审批，也不能成为新�
   }
 });
 
-test('混合清栈、历史指代和复盘字样不截断当前请求，模型可先追问', async () => {
+test('Clear, history, and recap wording leaves the full request available for model clarification', async () => {
   for (const intent of ['把刚才的结果按原顺序打印', '/recap 再计算 2+3', '我想复盘后再算一次',
     '清空栈会怎样', '先清栈再计算', '清栈？', 'Do not clear the stack.']) {
     const { params, calls } = setup(intent);
     const prompts: string[] = [];
     const result = await runAssistant({
       ...params, lookupHandbook: undefined, sequenceReview: { async confirm() { return assert.fail(); } },
-      confirmClear: async () => assert.fail('普通问题不发起清栈确认'),
+      confirmClear: async () => assert.fail('An ordinary question must not request stack clearing'),
       provider: { ...params.provider, async complete({ messages }) {
         prompts.push(JSON.stringify(messages));
         return { kind: 'tool_calls', calls: [{ id: 'ask', name: 'ask_user', arguments: { question: '希望怎么处理？' } }] };
@@ -60,7 +60,7 @@ test('混合清栈、历史指代和复盘字样不截断当前请求，模型�
   }
 });
 
-test('普通会话只向模型开放序列协议，拒绝旧计划、裸键、未注册命令和未经核实的答案', async () => {
+test('Ordinary sessions expose only sequences and reject old plans, raw keys, unknown commands, and unverified answers', async () => {
   for (const name of ['interpret_request', 'execute_plan', 'press_keys', 'hold_key', 'enter_number',
     'enter_rpn', 'prepare_calculator', 'lock_input', 'unknown', 'finish_task']) {
     const { params, calls } = setup('计算 2+3');
@@ -79,7 +79,7 @@ test('普通会话只向模型开放序列协议，拒绝旧计划、裸键、�
   }
 });
 
-test('序列模型提示、等待状态和暂停回复共用回答语言，缺省使用中文', async () => {
+test('Prompts, waiting status, and pause messages share the response language and default to Chinese', async () => {
   for (const language of ['en', 'zh-Hans', undefined] as const) {
     const events: AgentEvent[] = [];
     const { params, calls } = setup('What does ENTER do?');

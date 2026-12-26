@@ -23,7 +23,7 @@ const twice = snapshot('42\r\n42\r\n', '42\n42', 2);
 const unavailable = { available: false, bytes: null, text: null };
 const none = { available: true, bytes: 0, text: '' };
 
-test('只有同一张纸带、完整原始字节和行数据才可作基线', () => {
+test('Require the same paper roll and complete raw bytes and lines for a baseline', () => {
   for (const patch of [
     { available: false }, { paperID: undefined }, { paperID: ' ' }, { bytes: undefined }, { bytes: -1 },
     { bytes: 3 }, { bytes: 4.1 }, { lineCount: -1 }, { lineCount: 0 }, { lineCount: 2 }, { text: '42\n' },
@@ -35,7 +35,7 @@ test('只有同一张纸带、完整原始字节和行数据才可作基线', ()
   }
 });
 
-test('可读且无新增不同于不可读，也不能拿历史结果确认本步 PR1', () => {
+test('Distinguish unchanged and unreadable tape and reject an earlier print as evidence of this PR1', () => {
   assert.deepEqual(paperDelta(empty, empty), none);
   assert.deepEqual(verifyPaperStep(first, first, 'DUP', integers(42)), { verified: true, delta: none });
   const result = verifyPaperStep(first, first, 'PR1', integers(42));
@@ -48,7 +48,7 @@ test('可读且无新增不同于不可读，也不能拿历史结果确认本�
   }
 });
 
-test('纸带容量按原始字节限制，恰好 1 MiB 可读，超限不采信截断前缀', () => {
+test('Allow exactly 1 MiB of raw tape and reject truncated prefixes over the limit', () => {
   const limit = 1 << 20;
   const full = snapshot(Buffer.alloc(limit, 13), '', 0);
   assert.deepEqual(paperDelta(empty, full), { available: true, bytes: limit, text: '' });
@@ -56,7 +56,7 @@ test('纸带容量按原始字节限制，恰好 1 MiB 可读，超限不采信�
   assert.equal(readPaper({ available: false, reason: 'byte_limit' }), null);
 });
 
-test('清空重打相同内容、截短、旧字节被改写及元数据倒退均使基线失效', () => {
+test('Clearing and reprinting, truncation, changed earlier bytes, and regressing metadata invalidate the baseline', () => {
   for (const after of [
     empty, snapshot('42\r\n', '42', 1, 0, 'b'), snapshot('42\r\n42\r\n', '42\n42', 2, 0, 'b'),
     snapshot('42\r\x0442\r\n', '42\n42', 2), snapshot('42\r\n42\r\n', '43\n42', 2),
@@ -72,7 +72,7 @@ test('清空重打相同内容、截短、旧字节被改写及元数据倒退�
     snapshot(Buffer.from([27, 1, 31, 10]), '', 1)), unavailable);
 });
 
-test('分步核实重复文字和各步对象，整段增量只包含本次输出', () => {
+test('Verify repeated text and objects per step and include only new output in the sequence delta', () => {
   const third = snapshot('42\r\n42\r\n-73\r\n', '42\n42\n-73', 3);
   assert.deepEqual(verifyPaperStep(first, twice, 'PR1', integers(42, -73)), {
     verified: true, delta: { available: true, bytes: 4, text: '42' },
@@ -87,7 +87,7 @@ test('分步核实重复文字和各步对象，整段增量只包含本次输�
   assert.equal(verifyPaperStep(first, third, 'PR1', integers(-73)).verified, false);
 });
 
-test('非打印步骤即使只多一个无文字的控制码也不能忽略', () => {
+test('Detect even one nonprinting control byte during a step with no print', () => {
   const control = snapshot('42\r\n\r', '42', 1);
   for (const cmd of [undefined, 'DET', 'DROP']) {
     const result = verifyPaperStep(first, control, cmd, null);
@@ -97,8 +97,8 @@ test('非打印步骤即使只多一个无文字的控制码也不能忽略', ()
   assert.equal(verifyPaperStep(empty, first, 'DUP', integers(42)).verified, false);
 });
 
-test('原始字节数不取决于 UTF-8 长度，历史空白行不泄露到增量', () => {
-  const raw = Buffer.from([27, 249, 129, 13, 10]); // ECMA-94 的 x̄ 仅占一个字符字节
+test('Count raw bytes independently of UTF-8 and exclude earlier blank lines from the delta', () => {
+  const raw = Buffer.from([27, 249, 129, 13, 10]); // ECMA-94 stores x̄ in one byte.
   const old = snapshot(raw, 'x\u0304', 1);
   const after = snapshot(Buffer.concat([raw, Buffer.from('42\r\n')]), 'x\u0304\n42', 2);
   assert.deepEqual(paperDelta(empty, old), { available: true, bytes: 5, text: 'x\u0304' });
@@ -110,7 +110,7 @@ test('原始字节数不取决于 UTF-8 长度，历史空白行不泄露到增�
     { available: true, bytes: 6, text: '\n42' });
 });
 
-test('核实原始控制码、内容、份数和折行，不凭相同显示文字或字节数确认', () => {
+test('Check raw controls, content, copies, and wrapping beyond matching display text or byte count', () => {
   for (const after of [
     snapshot('42', '42', 1), snapshot('42\r', '42', 1), snapshot('42\r\x04', '42', 1),
     snapshot('42\0\n', '42', 1), snapshot('43\r\n', '42', 1), snapshot('42\r\n', '43', 1),
@@ -126,7 +126,7 @@ test('核实原始控制码、内容、份数和折行，不凭相同显示文�
   assert.equal(verifyPaperStep(empty, snapshot(long + '\r\n', long, 1), 'PR1', stack).verified, false);
 });
 
-test('PR1 对照 ROM 2.15 逻辑行，保留数字、复数分量、引号和数组维度', () => {
+test('PR1 matches ROM 2.15 logical lines with digits, complex components, quotes, and array dimensions intact', () => {
   const cases: [Exclude<SequenceStack['levels'][number]['type'], 'unknown'>, string, string][] = [
     ['integer', '-73', '-73'], ['real', '20.', '20.'], ['complex', '(3,4)', '(3.,4.)'],
     ['name', "'X'", "'X'"], ['algebraic', "'X^2'", "'X^2'"], ['list', '{}', '{ }'],
@@ -147,7 +147,7 @@ test('PR1 对照 ROM 2.15 逻辑行，保留数字、复数分量、引号和数
   }
 });
 
-test('完整堆栈以外不猜测打印对象，不认识的文字编码拒绝确认', () => {
+test('Require a complete stack and known encoding to verify a printed object', () => {
   for (const stack of [
     null, integers(), { depth: 1, levels: [] }, { depth: 1, levels: [{ level: 1, type: 'unknown', value: null }] },
     { depth: 1, levels: [{ level: 1, type: 'string', value: '"42\\n"' }] },
@@ -157,7 +157,7 @@ test('完整堆栈以外不猜测打印对象，不认识的文字编码拒绝�
   }
 });
 
-test('PR1 输出字符串内容，PRST 保留双引号，空串和无新增不能混淆', () => {
+test('PR1 prints string contents, PRST retains quotes, and an empty string differs from no output', () => {
   const stack: SequenceStack = { depth: 2, levels: [
     { level: 1, type: 'string', value: '""' }, { level: 2, type: 'string', value: '"123"' },
   ] };
@@ -174,7 +174,7 @@ test('PR1 输出字符串内容，PRST 保留双引号，空串和无新增不�
   assert.equal(verifyPaperStep(empty, snapshot('"123"\r\n', '"123"', 1), 'PR1', one).verified, false);
 });
 
-test('PRST 按栈底至栈顶、含层号、多行对象和最后一空行逐字节核实', () => {
+test('Verify PRST bytes from bottom to top including level numbers, multiline objects, and the final blank line', () => {
   const stack: SequenceStack = {
     depth: 3, levels: [
       { level: 1, type: 'matrix', value: '[[1 2] [3 4]]' },
@@ -197,7 +197,8 @@ test('PRST 按栈底至栈顶、含层号、多行对象和最后一空行逐字
   assert.equal(verifyPaperStep(empty, actual(deep), 'PRST', integers(11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1)).verified, true);
 });
 
-// 固定竖列和对应的点坐标，独立测试四角、跨行、位序和图形数据中的转义及换行字节。
+// Fixed columns and dot positions independently test corners, wraps, bit
+// order, and escape and newline bytes in graphics.
 function lcdPrint() {
   const band = Buffer.concat([Buffer.from([27, 131]), Buffer.alloc(131), Buffer.from([13, 10])]);
   const raw = Buffer.concat(Array(10).fill(band));
@@ -217,7 +218,7 @@ function graphic(raw: Buffer): PaperSnapshot {
   return snapshot(Buffer.concat([Buffer.from('42\r\n'), raw]), '42' + '\n'.repeat(10), 11, 10);
 }
 
-test('PRLCD 以真实帧逐像素比较 131×80，空白文字保留新增图形的实际字节数', () => {
+test('Compare every PRLCD pixel against a 131×80 frame and keep graphics byte counts even with blank text', () => {
   const { raw, pixels } = lcdPrint();
   const after = graphic(raw);
   const result = verifyPaperStep(first, after, 'PRLCD', integers(42), pixels);
@@ -228,7 +229,7 @@ test('PRLCD 以真实帧逐像素比较 131×80，空白文字保留新增图形
   assert.deepEqual(paperDelta(first, last), { available: true, bytes: 1354, text: '\n'.repeat(10) + '42' });
 });
 
-test('PRLCD 缺帧、错一像素、错控制码、尾部丢失或多打一份都拒绝确认', () => {
+test('Reject PRLCD on missing frames, a single wrong pixel, bad controls, missing tails, or extra copies', () => {
   const { raw, pixels } = lcdPrint();
   const after = graphic(raw);
   for (const frame of [undefined, pixels.subarray(1), Uint8Array.from(pixels, (n, i) => i ? n : 0),

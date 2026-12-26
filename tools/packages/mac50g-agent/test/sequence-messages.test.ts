@@ -6,7 +6,7 @@ import { sequenceDelivery } from '../src/sequence/delivery.js';
 import { sequenceTool } from '../src/sequence/input.js';
 import { SequenceReplay } from '../src/sequence/replay.js';
 
-// 两张不同的 1×1 PNG 只检验消息绑定，避免把手册图片误当作设备读回。
+// Two distinct 1×1 PNGs test message binding so a manual figure cannot be confused with a device frame.
 const figure = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==';
 const frame = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGP4DwABAQEAsTj2FAAAAABJRU5ErkJggg==';
 const original = 'DUP returns a copy of the argument (or the object on level 1).';
@@ -24,7 +24,7 @@ const trace = {
   printer: { available: true, text: '', bytes: 0 },
 };
 
-// 仅替换 HTTP 传输，工具调用和下一轮的消息均经实际 SDK 编解码。
+// Stub HTTP only. The actual SDK processes tool calls and messages for the next turn.
 function response(name: ProviderName, first: boolean) {
   const args = JSON.stringify(input);
   const events: { type?: string; [key: string]: unknown }[] = name === 'claude' ? [
@@ -48,7 +48,7 @@ function response(name: ProviderName, first: boolean) {
 }
 
 for (const name of ['claude', 'openai', 'deepseek'] as const) {
-  test(`${name} 首轮保留手册原文与独立插图，次轮按调用编号绑定逐步完整栈与 LCD`, async () => {
+  test(`${name} keeps first-turn source text and figures and pairs full step stacks and LCD by call ID on the next turn`, async () => {
     const requests: Request[] = [];
     const provider = createProvider(name, {
       apiKey: 'test-key',
@@ -108,7 +108,7 @@ for (const name of ['claude', 'openai', 'deepseek'] as const) {
   });
 }
 
-test('纯文字思考模型遇到手册图或 LCD 都在发出请求前停止', async t => {
+test('Text-only reasoning models stop before sending requests containing manual images or LCD frames', async t => {
   const fetch = t.mock.fn(async () => response('deepseek', false));
   const provider = createProvider('deepseek', { apiKey: 'test', model: 'deepseek-v4-pro', fetch });
   const content: ContentPart[] = [{ type: 'text', text: original }, { type: 'image', mediaType: 'image/png', data: figure }];

@@ -7,7 +7,7 @@ import { createToolExecutor } from '../src/tool-executor.js';
 import { idle, integer, observe, sample } from './sequence-sample.js';
 import type { FinishClaim } from '../src/sequence/dialogue.js';
 
-// 脚本声明仍原样提交待检值，不能用读回改正故意错报的测试。
+// Submit scripted claims unchanged. Readback must never correct an intentionally false test claim.
 export function claimFor(values: string[], prints = 0): FinishClaim {
   const evidence = values.length ? ['f1'] : prints ? ['p1'] : ['final'];
   const answer = values.length ? '{{f1}}' : prints ? '已打印。' : '没有可见读数。';
@@ -46,7 +46,7 @@ export async function fixture() {
     }
     if (name === 'cancel') return { ok: true, inputStopped: args.stopInput === true };
     if (name === 'unlock_input') return { ok: true, locked: false };
-    throw Error('未注册工具');
+    throw Error('Unregistered tool');
   };
   const transport = { handle: serve };
   const mcp: MCPToolHandle = {
@@ -55,7 +55,7 @@ export async function fixture() {
       log.push({ name, args });
       return transport.handle(name, args, signal);
     },
-    async close() { throw Error('执行器不应关闭共用连接'); },
+    async close() { throw Error('The executor must leave the shared connection open'); },
   };
   const context = { sequence, mcp, keys, signal: controller.signal as AbortSignal, readTimeoutMs: 800 };
   const registered = createToolExecutor(capabilities, context);
@@ -70,7 +70,7 @@ export async function fixture() {
     log, serve, transport, run, press, count: () => n };
 }
 
-// 审阅流程必须能区分同值重录。测试宿主按已接收的实际键数推进计数，每批保存独立的本机编号。
+// Count accepted keys and keep a local ID per batch so review can detect identical reentry.
 export async function countedFixture() {
   const f = await fixture();
   let revision = 0, lastWriteID: string | undefined;

@@ -65,7 +65,7 @@ function pdfDB(db: Database) {
   db.run("INSERT INTO pdf_chunks VALUES(1, 1, 'visual', ?, ?)", ['Choose ALG', vector]);
 }
 
-test('只读合并章节和逐页资料，无需构建脚本，外部指定的库保持独立', async t => {
+test('Merge chapter and page sources read-only without build scripts and keep external databases separate', async t => {
   const { summary, pdf, save, query, knowledge } = await fixture(t);
   await assert.rejects(query('ALG'), /找不到.*知识库/);
   await save(summary, summaryDB);
@@ -92,7 +92,7 @@ test('只读合并章节和逐页资料，无需构建脚本，外部指定的�
   await assert.rejects(query('ALG', false, AbortSignal.abort()), { name: 'AbortError' });
 });
 
-test('内置 SQLite 缺少逐行读取接口时用内存副本检索', async t => {
+test('Search an in-memory copy when built-in SQLite lacks row iteration', async t => {
   const { summary, save, query } = await fixture(t);
   await save(summary, summaryDB);
   const builtin = process.getBuiltinModule;
@@ -103,7 +103,7 @@ test('内置 SQLite 缺少逐行读取接口时用内存副本检索', async t =
   assert.equal((await query('ALG')).results[0].source, 'summary.md');
 });
 
-test('命令行默认复用助手查询，指定文件时只查该库，缺库时不创建文件', async t => {
+test('CLI search shares the default assistant query and honors explicit databases without creating missing files', async t => {
   const { summary, pdf, save, query, knowledge } = await fixture(t);
   await save(summary, summaryDB);
   await save(pdf, pdfDB);
@@ -123,7 +123,7 @@ test('命令行默认复用助手查询，指定文件时只查该库，缺库�
   assert.deepEqual((await readdir(knowledge)).sort(), ['hp50g.sqlite', 'local']);
 });
 
-test('同一查询只取一次向量，匹配库可按相似度召回，摘要不匹配时只走关键词', async t => {
+test('Embed once per query, rank compatible libraries by similarity, and use keywords for a mismatched digest', async t => {
   const { summary, pdf, save, query } = await fixture(t);
   await save(summary, summaryDB);
   await save(pdf, pdfDB);
@@ -144,7 +144,7 @@ test('同一查询只取一次向量，匹配库可按相似度召回，摘要�
   assert.equal((await query('ALG')).results.length, 2);
 });
 
-test('实库离线检索保留三组操作步骤，支持数学上标和全角字符', async t => {
+test('Offline database search keeps three procedures and accepts superscripts and full-width characters', async t => {
   const { summary, query } = await fixture(t);
   await copyFile(new URL('../../../../ai-assistant/knowledge-base/hp50g.sqlite', import.meta.url), summary);
   for (const [question, chapter, step] of [
@@ -159,7 +159,7 @@ test('实库离线检索保留三组操作步骤，支持数学上标和全角�
   assert.deepEqual(await query('解方程 Ｘ²−4=0', true), await query('解方程 X^2-4=0', true));
 });
 
-test('幂次后直接跟等号时，仍按幂表达式匹配手册标题', async t => {
+test('An equals sign immediately after a power still matches the manual heading for that expression', async t => {
   const { summary, save, query } = await fixture(t);
   await save(summary, db => {
     summaryDB(db);
@@ -171,7 +171,7 @@ test('幂次后直接跟等号时，仍按幂表达式匹配手册标题', async
   assert.deepEqual(result.results.map(row => row.start_line), [30, 20]);
 });
 
-test('命令优先显示跨页说明及菜单路径，区分同名命令、长名称和普通英文', async t => {
+test('Prefer cross-page command details and menu paths while disambiguating longer names and ordinary English', async t => {
   const { pdf, save, query } = await fixture(t);
   await save(pdf, db => {
     pdfDB(db);
@@ -205,7 +205,7 @@ test('命令优先显示跨页说明及菜单路径，区分同名命令、长�
   assert.equal((await query('MENUONLY')).results[0].kind, 'menu');
 });
 
-test('未索引页按段检索，中文检索英文资料，按 Unicode 码点加权和截断', async t => {
+test('Search unindexed pages by paragraph, find English material in Chinese, and weight and trim by Unicode code point', async t => {
   const { pdf, save, query } = await fixture(t);
   await save(pdf, db => {
     pdfDB(db);

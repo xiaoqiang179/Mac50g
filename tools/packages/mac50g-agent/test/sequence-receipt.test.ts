@@ -5,7 +5,7 @@ import { checkReceipt } from '../src/sequence/receipt.js';
 const keys = ['one', 'one', 'enter'];
 const all = { accepted: keys, rejected: [], cancelled: false };
 
-test('重复键逐位置核实，只有明确未取消且顺序与长度一致才算全部接收', () => {
+test('Match repeated keys by position and require correct length, order, and an explicit uncancelled receipt', () => {
   assert.deepEqual(checkReceipt(all, keys), { accepted: keys });
   for (let i = 0; i <= keys.length; i++) {
     for (const cancelled of [true, false]) {
@@ -19,7 +19,7 @@ test('重复键逐位置核实，只有明确未取消且顺序与长度一致�
   }
 });
 
-test('脏回执不记录按键，不把不确定写入当成可重试的零输入', () => {
+test('Invalid receipts record no keys and cannot justify retrying an uncertain write as zero input', () => {
   for (const invalid of [null, 3, {}, { accepted: [] }, { ...all, rejected: ['enter'] },
     { ...all, cancelled: 0 }, { ...all, accepted: 'one' }, { ...all, accepted: ['one', 'enter'] },
     { ...all, accepted: [...keys, 'enter'] }, { ...all, accepted: new Array(3) }]) {

@@ -10,7 +10,7 @@ import type { InputGrant } from '../src/sequence/source.js';
 const grant: InputGrant = { value: '17' };
 const compile = (steps: unknown[], budget = 512) => compileSequence({ steps }, [grant], budget);
 
-test('按原步保存输入、录入编号和对应键，预检不向原步骤追加复制、交换或提交键', () => {
+test('Keep input, entry IDs, and keys per step without adding copies, swaps, or confirmations', () => {
   const input = [{ push: '17' }, { cmd: 'SQ' }, { keys: ['enter', 'multiply'] }];
   const result = compile(input);
   assert.ok('steps' in result);
@@ -30,7 +30,7 @@ test('按原步保存输入、录入编号和对应键，预检不向原步骤�
   assert.deepEqual(result.steps[2].keys, ['enter', 'multiply']);
 });
 
-test('每条完整按键路径在任意位置拆分仍对应同一条命令或同一个授权对象', () => {
+test('Splitting a key path anywhere preserves the same command or authorized object', () => {
   for (const command of commandPaths()) {
     const { name, keys } = command;
     for (let i = 1; i <= keys.length; i++) {
@@ -55,7 +55,7 @@ test('每条完整按键路径在任意位置拆分仍对应同一条命令或�
   }
 });
 
-test('末步无效、未授权输入、移位跨步、未知软键、错误命令和按键超限均无可执行前缀', () => {
+test('Invalid final steps, unauthorized input, split shifts, unknown soft keys, bad commands, and key overruns yield no prefix', () => {
   const first = { push: '17' };
   for (const [steps, step, code, budget] of [
     [[first, { cmd: 'PRINT' }], 2, 'unsupported_command'],

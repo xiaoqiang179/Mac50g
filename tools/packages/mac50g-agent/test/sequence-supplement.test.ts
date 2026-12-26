@@ -47,7 +47,7 @@ async function execute(mode: 'approve' | 'decline' | 'reenter' | 'replay' | 'los
       if (approvals.length === 1) return true;
       assert.equal(f.count(), 3);
       if (mode === 'reenter') f.reenter();
-      // 审批回调不能把一份补充打印扩成两份。
+      // The approval callback cannot turn one supplemental print into two.
       proposal.steps.push({ cmd: 'PR1' });
       return mode !== 'decline';
     } },
@@ -68,7 +68,7 @@ async function execute(mode: 'approve' | 'decline' | 'reenter' | 'replay' | 'los
   return { f, result, calls, approvals, record: checkpoint.sequence.latest() };
 }
 
-test('补提案只执行新审批的打印，旧步骤仅参加累计核验，末轮可引用补充前后两段', async () => {
+test('Execute only a newly approved supplemental print while validating and citing both segments', async () => {
   const { f, result, calls, approvals, record } = await execute('approve');
   assert.equal(result.verified, true, result.answer);
   assert.equal(result.completion, 'complete');
@@ -84,7 +84,7 @@ test('补提案只执行新审批的打印，旧步骤仅参加累计核验，�
   assert.deepEqual(record?.progress.receipts?.map(r => r.step), [1, 2, 3, 4]);
 });
 
-test('拒绝补充、同值重录或重交旧步骤均不新增按键，交付已确认的部分结果', async () => {
+test('Refusal, identical reentry, or resubmission adds no keys and preserves the verified partial result', async () => {
   for (const mode of ['decline', 'reenter', 'replay'] as const) {
     const { f, result, calls, approvals, record } = await execute(mode);
     assert.equal(result.completion, 'partial', mode);
@@ -96,7 +96,7 @@ test('拒绝补充、同值重录或重交旧步骤均不新增按键，交付�
   }
 });
 
-test('补充打印失联后不沿用补充前的结论或重发，仅保存已确认前缀', async () => {
+test('Losing a supplemental print receipt preserves only the confirmed prefix without replay or stale conclusions', async () => {
   const { f, result, calls, record } = await execute('lost');
   assert.equal(result.status, 'unknown');
   assert.equal(result.completion, undefined);
@@ -107,7 +107,7 @@ test('补充打印失联后不沿用补充前的结论或重发，仅保存已�
   assert.ok(record?.progress.uncertain);
 });
 
-test('补充请求只接受明确缺项，重复副作用、超出累计预算或使用原栈均不能送审', async () => {
+test('Supplements require a stated omission and reject repeated effects, cumulative overruns, or existing stack use', async () => {
   assert.equal(finishWithSupplement.safeParse({ ...claimFor(['4']), requestSupplement: true }).success, false);
   const f = await countedFixture();
   const scene = sceneFrom(f.initial, f.state)!;
@@ -122,7 +122,7 @@ test('补充请求只接受明确缺项，重复副作用、超出累计预算�
   }
 });
 
-test('补充预检按来源区分不同参数的生成，不能重发同一对象的打印或同参数的生成', async () => {
+test('Track generation arguments by provenance and block repeated printing or identical random generation', async () => {
   const f = await countedFixture();
   const scene = sceneFrom(f.initial, f.state)!;
   const approved = draftSequence(intent, { steps: [{ push: '{2 3}' }, { cmd: 'RANM' }, { cmd: 'PR1' }] }, scene);

@@ -51,7 +51,7 @@ test("web server selects an available port and exposes readiness", async () => {
   }
 });
 
-test("客户端参数和历史不能开启已暂停模块，混合请求不得连接设备", async t => {
+test("Client arguments and history cannot enable paused modules and mixed requests cannot connect to the device", async t => {
   let calls = 0;
   let connections = 0;
   const server = await startWebServer({
@@ -66,7 +66,7 @@ test("客户端参数和历史不能开启已暂停模块，混合请求不得�
     }),
     createMCPClient: () => ({
       connect: async () => { connections++; },
-      listTools: async () => [], callTool: async () => assert.fail("不得调用设备"), close: async () => {},
+      listTools: async () => [], callTool: async () => assert.fail("Unexpected device call"), close: async () => {},
     }),
   });
   t.after(() => server.close());
@@ -90,7 +90,7 @@ test("客户端参数和历史不能开启已暂停模块，混合请求不得�
   assert.equal(connections, 0);
 });
 
-test("第二个 /api/run 在任务进行中返回 409", async () => {
+test("A second /api/run returns 409 during an active task", async () => {
   const intent = "如何更换电池";
   const webDist = await mkdtemp(join(tmpdir(), "mac50g-web-"));
   await writeFile(join(webDist, "index.html"), "<!doctype html><title>Mac50g</title>");
@@ -143,7 +143,7 @@ test("第二个 /api/run 在任务进行中返回 409", async () => {
   }
 });
 
-test("追问只属于当前会话，客户端提交的历史、检查点和审批记录不能恢复授权", async t => {
+test("Only the current session owns clarifications, and client history, checkpoints, or approvals cannot restore grants", async t => {
   const calls: boolean[] = [];
   let connections = 0;
   const server = await startWebServer({
@@ -163,7 +163,7 @@ test("追问只属于当前会话，客户端提交的历史、检查点和审�
     }),
     createMCPClient: () => ({
       connect: async () => { connections++; },
-      listTools: async () => [], callTool: async () => assert.fail("不得调用设备"), close: async () => {},
+      listTools: async () => [], callTool: async () => assert.fail("Unexpected device call"), close: async () => {},
     }),
   });
   t.after(() => server.close());
@@ -185,13 +185,13 @@ test("追问只属于当前会话，客户端提交的历史、检查点和审�
   assert.deepEqual(calls, [false, true, false]);
   assert.equal((await run("b", "/resume")).status, "rejected");
   assert.equal((await run("b", "3")).status, "awaiting_confirmation");
-  // 切回旧编号也只能新建会话，客户端历史不属于本机的待确认记录。
+  // Returning to an older ID creates a new session. Client history cannot supply pending local approvals.
   assert.equal((await run("a", "4")).status, "awaiting_confirmation");
   assert.deepEqual(calls, [false, true, false, false, false]);
   assert.equal(connections, 0);
 });
 
-test("POST /api/cancel 中止等待中的模型请求，未提交提案不占用设备", async t => {
+test("POST /api/cancel stops a pending model request and unsubmitted proposals never occupy the device", async t => {
   let connections = 0;
   let started!: (signal: AbortSignal) => void;
   const entered = new Promise<AbortSignal>(resolve => { started = resolve; });
@@ -216,7 +216,7 @@ test("POST /api/cancel 中止等待中的模型请求，未提交提案不占用
   const run = fetch(server.url + "/api/run", {
     method: "POST", body: JSON.stringify({ intent: "计算 1+1", provider: "openai", apiKey: "k", language: "en" }),
   }).then(response => response.text());
-  const signal = await Promise.race([entered, run.then(() => assert.fail("请求没有进入模型等待阶段"))]);
+  const signal = await Promise.race([entered, run.then(() => assert.fail("The request never started waiting for the model"))]);
   const cancel = await fetch(server.url + "/api/cancel", { method: "POST" });
   assert.equal(cancel.status, 200);
   assert.deepEqual(await cancel.json(), { ok: true });
@@ -227,12 +227,12 @@ test("POST /api/cancel 中止等待中的模型请求，未提交提案不占用
   assert.equal(connections, 0);
 });
 
-test("不兼容的型号和视觉选项在打开客户端前拒绝，恢复和本地写操作不能绕过", async t => {
+test("Reject incompatible models and vision settings before opening clients even for resume and local writes", async t => {
   let clients = 0;
   const server = await startWebServer({
     port: 0, socketPath: "", serverEntry: "", webDist: logDirectory, maxIterations: 1,
-    createProvider: () => { clients++; throw Error("不应创建模型"); },
-    createMCPClient: () => { clients++; throw Error("不应创建设备客户端"); },
+    createProvider: () => { clients++; throw Error("Unexpected model creation"); },
+    createMCPClient: () => { clients++; throw Error("Unexpected device client creation"); },
   });
   t.after(() => server.close());
   for (const [model, vision, intent, code, language] of [
@@ -251,14 +251,14 @@ test("不兼容的型号和视觉选项在打开客户端前拒绝，恢复和�
   assert.equal(clients, 0);
 });
 
-test("不允许关掉思考，接口拒绝、模型不可用及空正文截断均不重试或发键", async t => {
+test("Reasoning stays enabled and API rejection, unavailable models, and empty truncated outputs trigger no retry or keys", async t => {
   let connections = 0;
   const requests: Request[] = [];
   const server = await startWebServer({
     port: 0, socketPath: "", serverEntry: "", webDist: logDirectory, maxIterations: 1,
     createMCPClient: () => ({
       connect: async () => { connections++; },
-      listTools: async () => [], callTool: async () => assert.fail("不应调用设备"), close: async () => {},
+      listTools: async () => [], callTool: async () => assert.fail("Unexpected device call"), close: async () => {},
     }),
     createProvider: (name, options) => createProvider(name, {
       ...options,
@@ -266,7 +266,7 @@ test("不允许关掉思考，接口拒绝、模型不可用及空正文截断�
         requests.push(new Request(url, init));
         if (requests.length <= 2) return Response.json({ error: { message: "unsupported thinking" } },
           { status: requests.length === 1 ? 400 : 404 });
-        // Q03 原型只有思考用量，未产生任何可解析的序列。
+        // The Q03 prototype reported only reasoning usage and produced no parseable sequence.
         const stream = [{ choices: [{ index: 0, delta: { reasoning_content: "..." }, finish_reason: "length" }] },
           { choices: [], usage: { prompt_tokens: 80, completion_tokens: 6144,
             completion_tokens_details: { reasoning_tokens: 6144 } } }];
@@ -295,7 +295,7 @@ test("不允许关掉思考，接口拒绝、模型不可用及空正文截断�
   assert.equal(connections, 0);
 });
 
-test("网页首轮只用服务端的手册检索器，工具卡不回传原文和图片", async t => {
+test("The first web turn uses only server retrieval and tool cards omit original text and images", async t => {
   const intent = "读取栈顶";
   let calls = 0;
   const server = await startWebServer({
@@ -324,8 +324,8 @@ test("网页首轮只用服务端的手册检索器，工具卡不回传原文�
       },
     }),
     createMCPClient: () => ({
-      connect: async () => assert.fail("不得连接设备"), listTools: async () => [],
-      callTool: async () => assert.fail("不得调用设备"), close: async () => {},
+      connect: async () => assert.fail("Unexpected device connection"), listTools: async () => [],
+      callTool: async () => assert.fail("Unexpected device call"), close: async () => {},
     }),
   });
   t.after(() => server.close());

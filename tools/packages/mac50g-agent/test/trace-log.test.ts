@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { TraceEncoder } from '../src/trace-log.js';
 
-test('同一运行的序号和父事件由记录器生成，重复调用编号不串轮', () => {
+test('The logger assigns event order and parents within each run and keeps reused call IDs separate by turn', () => {
   const log = new TraceEncoder('example');
   const row = (type: string, data = {}) => JSON.parse(log.encode(type, data));
   assert.equal(row('run_start', { runId: 'wrong', type: 'wrong' }).type, 'run_start');
@@ -19,7 +19,7 @@ test('同一运行的序号和父事件由记录器生成，重复调用编号�
   assert.deepEqual([final.eventId, final.sequence, final.runId, final.parentId], [14, 14, 'example', 1]);
 });
 
-test('出站、手册和设备图在同次运行内共用附件，保留可关联的标识', () => {
+test('Outbound, manual, and device images share traceable attachments within a run', () => {
   const log = new TraceEncoder('example');
   const data = 'iVBORw0KGgo=';
   const text = '原文'.repeat(400);
@@ -36,7 +36,7 @@ test('出站、手册和设备图在同次运行内共用附件，保留可关�
   assert.equal(next.traceTexts, undefined);
 });
 
-test('脱敏覆盖嵌套对象、私有回放、异常文本和参数字符串，不修改调用者原值', () => {
+test('Redact nested objects, private replay, errors, and argument strings without changing caller values', () => {
   const log = new TraceEncoder('example');
   const source = {
     apiKey: 'private-1', headers: { Authorization: 'private-2' }, lockToken: 'private-3',
@@ -56,7 +56,7 @@ test('脱敏覆盖嵌套对象、私有回放、异常文本和参数字符串�
   assert.equal(JSON.parse(log.encode('run_end', {})).type, 'run_end');
 });
 
-test('工具回执和参数只引用整串 JSON，长矩阵、数字格式与图片字符串保持原样', () => {
+test('Reference complete JSON argument and receipt strings to preserve long matrices, number formats, and images', () => {
   const log = new TraceEncoder('example');
   const matrix = '[[ ' + '1 2 3 '.repeat(100) + ']]';
   const argumentsText = '  { "steps": [ { "push": "' + matrix + '" } ], "count": 1.000e+02 }\n';
@@ -80,7 +80,7 @@ test('工具回执和参数只引用整串 JSON，长矩阵、数字格式与图
   assert.equal(JSON.parse(log.encode('tool_result', { text: receipt })).text, receipt);
 });
 
-test('消息和异常中的嵌套 JSON 数组递归脱敏，保留工具值的类型和推理用量', () => {
+test('Recursively redact nested JSON arrays in messages and errors while retaining tool value types and reasoning usage', () => {
   const log = new TraceEncoder('example');
   const matrix = '[[ ' + '4 5 6 '.repeat(100) + ']]';
   const fields = { push: matrix, number: 42, accepted: true, optional: null };
@@ -100,7 +100,7 @@ test('消息和异常中的嵌套 JSON 数组递归脱敏，保留工具值的�
   assert.deepEqual(JSON.parse(data.error.message), { code: 400 });
 });
 
-test('错误消息完整遮盖认证头、Cookie 和带空格的凭据，保留下一行诊断', () => {
+test('Mask full authorization headers, cookies, and credentials with spaces while preserving the next diagnostic line', () => {
   const log = new TraceEncoder('example');
   for (const label of [
     'API key: private-1', 'Authorization: Basic private-2', 'Cookie: user=private-3; sid=private-4',
@@ -117,7 +117,7 @@ test('错误消息完整遮盖认证头、Cookie 和带空格的凭据，保留�
   assert.equal(JSON.parse(log.encode('model_error', { message: publicText })).message, publicText);
 });
 
-test('重叠的同号提案按轮次归属，无从确认的回执不得消费映射', () => {
+test('Associate overlapping proposals with the same ID by turn and keep ambiguous receipts from consuming mappings', () => {
   const log = new TraceEncoder('example');
   const row = (type: string, data = {}) => JSON.parse(log.encode(type, data));
   row('run_start');
@@ -129,7 +129,7 @@ test('重叠的同号提案按轮次归属，无从确认的回执不得消费�
   assert.equal(row('tool_result', { id: 'same', iteration: 2 }).parentId, next.eventId);
 });
 
-test('末行索引记录实际调用、不同重试和错误码，不从问题或录入值推测命令', () => {
+test('Index actual calls, retry types, and error codes in the final line without inferring commands from requests or values', () => {
   const log = new TraceEncoder('example');
   log.encode('run_start', { intent: 'PR1 RANK' });
   log.encode('model_request', { recovery: true });

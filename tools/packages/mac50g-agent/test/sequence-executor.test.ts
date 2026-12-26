@@ -5,7 +5,7 @@ import { sequenceTool } from '../src/sequence/input.js';
 import { createToolExecutor } from '../src/tool-executor.js';
 import { capabilities, fixture } from './sequence-host.js';
 
-test('已授权序列只开放统一入口，宿主缺项也不可退回任意按键或锁工具', async () => {
+test('Expose only the authorized sequence tool without raw key or lock fallbacks when host support is missing', async () => {
   const f = await fixture();
   assert.deepEqual(f.registered.tools, [sequenceTool]);
   for (const { name } of capabilities.filter(t => t.name !== 'execute_sequence')) {
@@ -24,7 +24,7 @@ test('已授权序列只开放统一入口，宿主缺项也不可退回任意�
   assert.deepEqual(f.log, []);
 });
 
-test('整段静态预检在持锁前完成，末步非法、旧值越权或版本过期均不接触设备', async () => {
+test('Reject invalid final steps, unauthorized values, and expired revisions before locking or contacting the device', async () => {
   const f = await fixture();
   for (const last of [{ cmd: 'DROP2' }, { cmd: 'PR1' }, { cmd: 'RANM' }, { keys: ['mode'] }]) {
     const result = await f.run([{ push: '2' }, last]);
@@ -36,7 +36,7 @@ test('整段静态预检在持锁前完成，末步非法、旧值越权或版�
   assert.deepEqual(f.log, []);
 });
 
-test('顺序执行每步都先核实两个完整现场，工具重放和同设备并发都不产生第二份输入', async () => {
+test('Check two full snapshots per step and prevent duplicate input on replay or concurrent device use', async () => {
   const f = await fixture();
   const [result, duplicate, busy] = await Promise.all([f.run(), f.run(), f.run(undefined, { sequence: f.authorization() })]);
   assert.equal(result.status, 'completed');
@@ -64,7 +64,7 @@ test('顺序执行每步都先核实两个完整现场，工具重放和同设�
   assert.doesNotMatch(JSON.stringify(result), /local-only|sessionID|rawBase64|nibblesBase64/);
 });
 
-test('持锁后再验会话、授权、屏幕、纸带、旧栈、版本和修饰键，差异一律零输入', async () => {
+test('Recheck the session, grant, display, tape, old stack, revision, and modifiers under lock before any key', async () => {
   for (const change of ['model', 'rom', 'sessionID', 'owner', 'revision', 'permit', 'screen', 'paper', 'stack', 'shift']) {
     const f = await fixture();
     const first = f.frames[0];
@@ -93,7 +93,7 @@ test('持锁后再验会话、授权、屏幕、纸带、旧栈、版本和修�
 });
 
 
-test('部分接收或回执损坏只保留可信前缀，读到已生效的现场也不重发', async () => {
+test('Partial or corrupt receipts retain only the trusted prefix and never trigger replay even after visible effects', async () => {
   for (const [receipt, sent, code, keys] of [
     [{ accepted: [], rejected: [], cancelled: true }, false, 'press_cancelled', []],
     [{ accepted: ['two'], rejected: [], cancelled: false }, true, 'partial_press', ['two']],
@@ -122,7 +122,7 @@ test('部分接收或回执损坏只保留可信前缀，读到已生效的现�
   }
 });
 
-test('首步完成后遇到弹窗、换机、失锁、残留移位、栈错位或纸带变化，后缀一键不发', async () => {
+test('Stop the suffix on a dialog, device change, lock loss, leftover shift, displaced stack, or tape change', async () => {
   for (const [change, code] of [
     ['dialog', 'not_main_stack'], ['sessionID', 'device_changed'], ['shift', 'modifier_pending'],
     ['owner', 'device_changed'], ['stack', 'stack_mismatch'], ['paper', 'paper_mismatch'],
@@ -166,11 +166,11 @@ test('首步完成后遇到弹窗、换机、失锁、残留移位、栈错位�
 });
 
 
-test('上一步已核实后授权撤销，只报告下一步未发，不追加不存在的读回', async () => {
+test('Revocation after a verified step reports the next step unsent without fabricating readback', async () => {
   const f = await fixture();
   let checked = false;
   const sequence = authorizeSequence(f.initial, () => {
-    // 第一次检查在首步读回之后，第二次在下一次写入之前。
+    // Check once after the first readback and again before the next write.
     if (f.count()) {
       if (checked) return;
       checked = true;
@@ -187,7 +187,7 @@ test('上一步已核实后授权撤销，只报告下一步未发，不追加�
   assert.deepEqual(f.press(), [['two', 'enter']]);
 });
 
-test('回执丢失且无法确认封写，不采集可能继续变化的失效现场', async () => {
+test('Skip potentially stale snapshots after losing a receipt without confirmation that input has stopped', async () => {
   const f = await fixture();
   f.transport.handle = async (...args) => {
     if (args[0] === 'press_keys') throw Error('网络延迟');

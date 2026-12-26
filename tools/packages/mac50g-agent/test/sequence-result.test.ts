@@ -18,7 +18,7 @@ const interrupted = {
   error: { code: 'cancelled', message: '已取消', step: 2, inputSent: false },
 };
 
-test('栈从第 1 层覆盖到底，空栈、未识别对象和缺失层互不替代', () => {
+test('Cover every level from 1 through the bottom and distinguish empty, unknown, and missing', () => {
   const levels = Array.from({ length: 13 }, (_, i) => ({ level: i + 1, type: 'real', value: i + '.' }));
   const full = { depth: levels.length, levels };
   const unknown = { level: 1, type: 'unknown', value: null };
@@ -33,7 +33,7 @@ test('栈从第 1 层覆盖到底，空栈、未识别对象和缺失层互不�
   ]) assert.equal(sequenceStackSchema.safeParse(frame).success, false);
 });
 
-test('完成必须有连续编号、逐步完整栈及同一终栈，六槽和纸带字节不能缺省', () => {
+test('Completion requires consecutive steps, full stacks, matching final state, six slots, and tape bytes', () => {
   assert.deepEqual(sequenceResultSchema.parse(result), result);
   for (const patch of [
     { executed: 1 }, { total: 1 }, { total: 0 }, { error: interrupted.error }, { stack: null },
@@ -49,7 +49,7 @@ test('完成必须有连续编号、逐步完整栈及同一终栈，六槽和�
   assert.equal(sequenceResultSchema.safeParse(changed).success, false);
 });
 
-test('错误紧跟确认前缀，不能漏报已尝试步骤或伪造未执行步骤', () => {
+test('Errors follow the confirmed prefix and include every attempted step without inventing later ones', () => {
   const failed = { ...interrupted, steps: [...interrupted.steps, { ...steps[1], stack }],
     error: { ...interrupted.error, inputSent: true } };
   assert.deepEqual(sequenceResultSchema.parse(interrupted), interrupted);
@@ -63,11 +63,11 @@ test('错误紧跟确认前缀，不能漏报已尝试步骤或伪造未执行�
   ]) assert.equal(sequenceResultSchema.safeParse(bad).success, false);
 });
 
-// 1×1 合成 PNG 只用于校验附件传输，不作真实屏幕内容证据。
+// This synthetic 1×1 PNG tests attachment transport only. It provides no evidence of screen contents.
 const image = { type: 'image', mediaType: 'image/png',
   data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6FsAAAAASUVORK5CYII=' };
 
-test('工具结果和网页事件共用同一个结构，LCD 只在模型附件中出现一次', () => {
+test('Tools and web events share one result schema and only the model receives a single LCD attachment', () => {
   const { message, event } = sequenceDelivery('T1', input, { result, lcd: image });
   const value: SequenceResult = event.result;
   assert.deepEqual(value, result);

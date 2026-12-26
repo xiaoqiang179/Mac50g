@@ -47,7 +47,7 @@ async function startMockServer(
   };
 }
 
-test("request 解析 result", async () => {
+test("request parses the result", async () => {
   const mock = await startMockServer((request) => {
     assert.equal(request.method, "get_status");
     return { jsonrpc: "2.0", id: request.id, result: { romLoaded: true } };
@@ -61,7 +61,7 @@ test("request 解析 result", async () => {
   }
 });
 
-test("request 在 JSON-RPC error 时拒绝", async () => {
+test("request rejects JSON-RPC errors", async () => {
   const mock = await startMockServer((request) => ({
     jsonrpc: "2.0",
     id: request.id,
@@ -79,7 +79,7 @@ test("request 在 JSON-RPC error 时拒绝", async () => {
   }
 });
 
-test("request 在 socket 不存在时拒绝", async () => {
+test("request rejects a missing socket", async () => {
   const client = new ControlSocketClient({
     socketPath: "/nonexistent/mac50g-control.sock",
     timeoutMs: 1_000,

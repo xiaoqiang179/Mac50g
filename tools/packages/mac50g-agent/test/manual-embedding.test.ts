@@ -18,7 +18,7 @@ function offline(t: TestContext, respond: typeof fetch) {
   return t.mock.method(globalThis, 'fetch', respond);
 }
 
-test('同权重的两个摘要兼容，多个库只发送一次已规范化的查询，保留 Float32 精度', async t => {
+test('Equivalent weight digests share a normalized query across libraries and preserve Float32 precision', async t => {
   assert.ok(compatibleDigest(oldDigest, digest));
   assert.ok(compatibleDigest(digest, oldDigest));
   assert.ok(compatibleDigest(other, other));
@@ -40,7 +40,7 @@ test('同权重的两个摘要兼容，多个库只发送一次已规范化的�
   });
 });
 
-test('拒绝非本机、带凭据或附加路径的地址，无索引或模型不兼容时不发送查询', async t => {
+test('Reject nonlocal endpoints, credentials, and extra paths, and skip queries for missing indexes or incompatible models', async t => {
   const http = offline(t, async () => Response.json(tags));
   assert.equal(await manualEmbedding('query', []), undefined);
   for (const host of ['https://example.com', 'http://a@localhost', 'http://127.0.0.1/a',
@@ -58,7 +58,7 @@ test('拒绝非本机、带凭据或附加路径的地址，无索引或模型�
   ]);
 });
 
-test('连接失败、HTTP 异常、损坏的响应或无效向量均退回关键词检索', async t => {
+test('Connection failures, HTTP errors, malformed replies, and invalid vectors fall back to keywords', async t => {
   const zero = Array(DIMENSIONS).fill(0);
   const invalid = [[], [[1]], [zero], [zero, zero], [[...zero.slice(1), '1']], [[...zero.slice(1), 1e100]]];
   const http = offline(t, async () => { throw new Error('离线'); });
@@ -74,7 +74,7 @@ test('连接失败、HTTP 异常、损坏的响应或无效向量均退回关键
   }
 });
 
-test('外部取消优先于检索降级，在启动前和向量请求中均生效', async t => {
+test('External cancellation overrides fallback before startup and during vector lookup', async t => {
   const controller = new AbortController();
   const http = offline(t, async (url, init) => {
     if (String(url).endsWith('/tags')) return Response.json(tags);

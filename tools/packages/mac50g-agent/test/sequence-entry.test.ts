@@ -7,7 +7,7 @@ import { encodeObject } from '../src/sequence/object.js';
 import { fixture } from './sequence-host.js';
 import { observe } from './sequence-sample.js';
 
-test('逐段校验授权路径的 ALPHA 文字、单次移位和数字，无法核实的输入不猜测', () => {
+test('Verify ALPHA text, single shifts, and numeric input along approved paths without guessing', () => {
   for (const path of commandPaths()) {
     const { keys, name } = path;
     for (let i = 1; i < keys.length; i++) {
@@ -30,7 +30,7 @@ test('逐段校验授权路径的 ALPHA 文字、单次移位和数字，无法�
   }
 });
 
-test('一个步骤里不能悄悄消耗尚未核实的录入，也不进入不可核实的编辑模式', async () => {
+test('A step cannot consume an unverified entry or enter an unverifiable editor', async () => {
   const f = await fixture();
   for (const steps of [
     [{ keys: ['two', 'enter', 'enter', 'add'] }],
@@ -51,7 +51,7 @@ test('一个步骤里不能悄悄消耗尚未核实的录入，也不进入不�
   assert.deepEqual(f.log, []);
 });
 
-test('跨步继续前逐字核对草稿和位置，无匹配、弹窗或多余修饰键时不能按 ENTER', async () => {
+test('Match the draft and cursor position across steps and block ENTER on mismatch, dialogs, or extra modifiers', async () => {
   for (const variant of ['ok', 'blink', 'wrong', 'hidden', 'position', 'shift', 'dialog', 'missingLine', 'editor']) {
     const f = await fixture();
     const draft = f.raw(7);
@@ -62,7 +62,8 @@ test('跨步继续前逐字核对草稿和位置，无匹配、弹窗或多余�
     if (variant === 'shift') draft.modifiers = 1;
     const row = { text: line, x: variant === 'position' ? 1 : 0, y: 64, height: 8, selected: variant === 'dialog' };
     if (variant !== 'missingLine') Object.assign(display, { elements: [row, ...display.elements] });
-    // 任意新会话不可将旧草稿当成主屏。只有刚录入这组键的同一序列才有核对依据。
+    // A new session cannot use an old draft as its main screen. Only the sequence
+    // that typed those keys can verify the draft.
     if (variant === 'ok' || variant === 'blink') assert.equal((await observe(draft)).issue, 'not_main_stack');
     f.frames.splice(1, 0, draft);
     const result = await f.run([{ keys: ['two'] }, { keys: ['enter'] }]);

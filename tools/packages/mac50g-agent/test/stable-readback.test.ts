@@ -7,7 +7,7 @@ function host(callTool: MCPToolHandle['callTool']): MCPToolHandle {
   return { callTool, listTools: async () => [], close: async () => {} };
 }
 
-test('运算或绘图未结束时只报告等待中，不取临时栈', async () => {
+test('Report only waiting during calculation or plotting and skip temporary stacks', async () => {
   for (const keyboardPending of [true, false]) {
     const calls: string[] = [];
     const mcp = host(async name => {
@@ -19,7 +19,7 @@ test('运算或绘图未结束时只报告等待中，不取临时栈', async ()
   }
 });
 
-test('排空后丢弃旧帧和移动中的焦点，保留环境观测来源', async () => {
+test('Discard stale frames and moving focus after queue drain and preserve the observation source', async () => {
   let reads = 0;
   const mcp = host(async name => {
     if (name === 'get_status') return { cpuIdle: true, keyboardPending: false, heldKeys: [] };
@@ -34,7 +34,7 @@ test('排空后丢弃旧帧和移动中的焦点，保留环境观测来源', as
   assert.equal(evidence.environment?.lcd?.focus?.y, 2);
 });
 
-test('无法确认状态或严重遮挡时不对外输出栈顶', async () => {
+test('Withhold the top level when state is uncertain or the display is heavily obscured', async () => {
   for (const broken of [true, false]) {
     const mcp = host(async name => {
       if (name === 'get_status') return broken ? {} : { cpuIdle: true, keyboardPending: false };
@@ -46,7 +46,7 @@ test('无法确认状态或严重遮挡时不对外输出栈顶', async () => {
   }
 });
 
-test('宿主返回同一对象时 JSON 字段顺序不影响稳定判定', async () => {
+test('JSON field order does not affect stability for an unchanged host object', async () => {
   let reads = 0;
   const mcp = host(async name => {
     if (name === 'get_status') return { cpuIdle: true, keyboardPending: false };
@@ -61,7 +61,7 @@ test('宿主返回同一对象时 JSON 字段顺序不影响稳定判定', async
 import { readSequenceSnapshot } from '../src/sequence/readback.js';
 import { idle, integer, observe, read, sample } from './sequence-sample.js';
 
-test('完整栈从原始对象解码，空栈、深栈和未知对象各自保留，LCD 与空软键独立返回', async () => {
+test('Decode complete raw stacks, preserving empty, deep, and unknown cases with separate LCD and blank soft keys', async () => {
   const empty = await observe(sample());
   assert.deepEqual(empty.stack, { depth: 0, levels: [] });
   assert.deepEqual(empty.frame?.display?.softkeys, ['EDIT', '', 'RCL', '', '', 'CLEAR']);
@@ -76,7 +76,7 @@ test('完整栈从原始对象解码，空栈、深栈和未知对象各自保�
   assert.equal(result.identities.length, 256);
 });
 
-test('同深换底层、未知对象换值、同字换帧和同内容换纸都必须重新稳定两次', async () => {
+test('Require two fresh stable reads after a changed bottom level, unknown value, frame, or paper roll', async () => {
   const first = sample([integer(2), 'Dw8PDw8=']);
   const changes = [sample([integer(2), 'Dw8PDw4=']), sample([integer(2), integer(7)]),
     structuredClone(first), structuredClone(first)];
@@ -94,7 +94,7 @@ test('同深换底层、未知对象换值、同字换帧和同内容换纸都�
   }
 });
 
-test('缺层、错号、非法半字节、截断和超限不能降级成部分成功或空栈', async () => {
+test('Missing or misnumbered levels, invalid nibbles, truncation, and overflow cannot yield partial success or an empty stack', async () => {
   const original = sample([integer(1), integer(2), integer(3)]);
   const mutate: ((s: typeof original) => void)[] = [
     s => s.levels.splice(1, 1), s => s.levels.reverse(), s => s.levels[1].level = 1,
@@ -115,8 +115,8 @@ test('缺层、错号、非法半字节、截断和超限不能降级成部分�
   }
 });
 
-test('弹窗和未提交命令保留本帧诊断，不采用临时栈，缺槽或无效像素不补写', async () => {
-  // Q12 的错误框没有盖住状态栏、目录或第 1 层。
+test('Keep dialog and draft diagnostics without using temporary stacks or fabricating slots or pixels', async () => {
+  // The Q12 error dialog left the header, directory, and level 1 visible.
   for (const text of ['CALCULATOR MODES', "RAD XYZ DEC R= 'X'\n{HOME}\n1: 2\n42◄",
     "RAD XYZ DEC R= 'X'\n{HOME}\n)\n4: ! RANK Error:\n3: Bad Argument 73\n2: Type 3\n4 6\n0 1 1\n1: 0"]) {
     const s = sample([integer(3)]);
@@ -138,7 +138,7 @@ test('弹窗和未提交命令保留本帧诊断，不采用临时栈，缺槽�
   assert.deepEqual(result.stack, { depth: 0, levels: [] });
 });
 
-test('只接受紧邻的两次完整读回，忙、锁丢失、关机和前后深度不同都打断采样', async () => {
+test('Require consecutive full reads and restart sampling on activity, lock loss, power-off, or depth changes', async () => {
   const s = sample([integer(7)]);
   for (const change of [{ keyboardPending: true }, { heldKeys: ['enter'] }, { cpuIdle: false }, { stackDepth: 3 }]) {
     let statuses = 0, reads = 0;
@@ -158,7 +158,7 @@ test('只接受紧邻的两次完整读回，忙、锁丢失、关机和前后�
   }
 });
 
-test('持续抖动、读回断线、超时和取消都不能套用上次栈或永久等待', async () => {
+test('Unstable reads, disconnects, timeout, and cancellation neither reuse a previous stack nor wait forever', async () => {
   let i = 0;
   const changing = await read(async name => name === 'get_status' ? idle(1) : sample([integer(1 + i++ % 2)]), 60);
   assert.equal(changing.stack, null);
@@ -176,7 +176,7 @@ test('持续抖动、读回断线、超时和取消都不能套用上次栈或�
   } finally { clearTimeout(timer); }
 });
 
-test('确认框仍露出第 1 层，编辑行光标熄灭，也不能当作主栈', async () => {
+test('A visible first level under a dialog or a hidden edit cursor cannot establish the main stack', async () => {
   const dialog = sample([integer(2)]);
   dialog.display.elements[4].text = 'CANCL';
   dialog.display.elements[5].text = 'OK';
@@ -189,7 +189,7 @@ test('确认框仍露出第 1 层，编辑行光标熄灭，也不能当作主�
   assert.equal(result.stack, null);
 });
 
-test('执行用快照核实每次读回的锁归属和设备身份，不能混入重载后的内容', async () => {
+test('Execution snapshots verify lock and device identity on each read and reject data from a reloaded ROM', async () => {
   const meta = { sessionID: 'A', model: 'HP50g', rom: '2.15', ownerVerified: true, modifiers: 0 };
   const data = sample([integer(2)]);
   for (const change of [{}, { sessionID: 'B' }, { rom: null }, { model: 'HP48GX' }, { ownerVerified: false },
@@ -205,7 +205,7 @@ test('执行用快照核实每次读回的锁归属和设备身份，不能混�
   }
 });
 
-test('即使屏幕文字没有改变，修饰键变化也要重新取得稳定快照，旧宿主不得提供写入证明', async () => {
+test('Modifier changes require stable snapshots even with unchanged text, and old hosts cannot prove write authority', async () => {
   const data = sample();
   let i = 0;
   const observation = await readSequenceSnapshot(host(async name => name === 'get_status' ? idle(0) :

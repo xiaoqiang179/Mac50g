@@ -6,7 +6,7 @@ import { matrixEntryRows } from '../src/matrix.js';
 import { entryKeys } from '../src/rpn-entry.js';
 import { encodeObject } from '../src/sequence/object.js';
 
-test('精确整数按原文逐位编码，实数保留点、尾零与指数符号', () => {
+test('Encode exact integers digit by digit and keep real decimal points, trailing zeros, and exponent signs', () => {
   const long = '+00001234567890123456789012345678901234567890';
   assert.deepEqual(encodeObject(long), { kind: 'integer', text: long, keys: numberKeys(long) });
   for (const text of ['−.25', '7.', '-0.000', '+012.00']) {
@@ -17,7 +17,7 @@ test('精确整数按原文逐位编码，实数保留点、尾零与指数符�
   assert.equal(encodeObject('1E2').kind, 'real');
 });
 
-test('对实数检查 12 位有效数字与规范化指数，复数每个分量单独检查', () => {
+test('Check 12 significant digits and normalized exponents for each real and each complex component', () => {
   for (const text of [
     '000.00123456789012000', '−9.99999999999E+499', '1.00000000000E−499', '0.000000000000000',
     '0.1E500', '10.E−500',
@@ -33,7 +33,7 @@ test('对实数检查 12 位有效数字与规范化指数，复数每个分量�
   }
 });
 
-test('Q07 直接输入成对实虚部，不更改模式、不单独提交分量', () => {
+test('Q07 enters the real and imaginary pair together without a mode change or separate submissions', () => {
   assert.deepEqual(encodeObject('(3,4)'), {
     kind: 'complex', text: '(3,4)', keys: ['leftShift', 'subtract', 'three', 'rightShift', 'space', 'four', 'enter'],
   });
@@ -41,7 +41,7 @@ test('Q07 直接输入成对实虚部，不更改模式、不单独提交分量'
     ['leftShift', 'subtract', 'two', 'rightShift', 'space', 'five', 'negate', 'enter']);
 });
 
-test('列表、向量与矩阵保留维度和元素原文，复数内的逗号不分列', () => {
+test('Keep list, vector, and matrix dimensions and literal elements intact across commas in complex numbers', () => {
   assert.deepEqual(encodeObject('{5 5}'), {
     kind: 'list', text: '{5 5}', shape: [2], elements: ['5', '5'], keys: entryKeys('{5 5}'),
   });
@@ -62,7 +62,7 @@ test('列表、向量与矩阵保留维度和元素原文，复数内的逗号�
   assert.deepEqual(mixed.keys.slice(-8), ['right', 'right', 'leftShift', 'multiply', 'four', 'space', 'five', 'enter']);
 });
 
-test('区分名称与表达式，保留幂次、分组和大小写，变量按显式字母输入', () => {
+test('Distinguish names from expressions and preserve powers, grouping, and case with explicit variable keys', () => {
   const x = ['alpha', 'variable'];
   assert.deepEqual(encodeObject("'X'"), { kind: 'name', text: "'X'", keys: ['quote', ...x, 'enter'], names: ['X'] });
   assert.deepEqual(encodeObject("'a1'").keys, ['quote', 'alpha', 'leftShift', 'soft1', 'one', 'enter']);
@@ -78,7 +78,7 @@ test('区分名称与表达式，保留幂次、分组和大小写，变量按�
   assert.deepEqual(encodeObject("'A1+(B^2)−A1'").names, ['A1', 'B']);
 });
 
-test('每次仅提交一个对象，拒绝无法核实的名称、函数、矩阵和执行语句', () => {
+test('Submit one object at a time and reject unverifiable names, functions, matrices, and executable statements', () => {
   for (const text of ['4', '1e-3', '{}', '{2. −4}', '[1 (3,4)]', '[[1.2E-3][−2]]', "'X'", "'COS(Y1)'"]) {
     const { keys } = encodeObject(text);
     assert.deepEqual(keys.filter(key => key === 'enter'), ['enter']);
