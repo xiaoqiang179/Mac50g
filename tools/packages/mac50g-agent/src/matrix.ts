@@ -1,14 +1,15 @@
+import { SequenceProblem } from './sequence/diagnostic.js';
 import { numberKeys } from './number-entry.js';
 
 export function matrixRows(value: string): string[][] {
   const normalized = value.replaceAll('−', '-');
-  if (!normalized.startsWith('[[') || !normalized.endsWith(']]')) throw new Error('需要完整的整数矩阵');
+  if (!normalized.startsWith('[[') || !normalized.endsWith(']]')) throw new SequenceProblem('matrix');
   const rows = normalized.slice(2, -2).split(/\]\s*,?\s*\[/).map(row => {
     const values = row.trim().split(/\s*,\s*|\s+/);
-    if (!values.every(v => /^-?\d+$/.test(v))) throw new Error('需要完整的整数矩阵');
+    if (!values.every(v => /^-?\d+$/.test(v))) throw new SequenceProblem('matrix');
     return values;
   });
-  if (rows.some(row => row.length !== rows[0].length)) throw new Error('矩阵各行长度不一致');
+  if (rows.some(row => row.length !== rows[0].length)) throw new SequenceProblem('matrixRows');
   return rows;
 }
 

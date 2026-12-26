@@ -1,3 +1,4 @@
+import { SequenceProblem } from './diagnostic.js';
 import { AuthorizationDenied } from '../authorization.js';
 import { parseDisplayHeader } from '../calculator-state.js';
 import { compileSequence, type CompiledStep } from './compile.js';
@@ -56,28 +57,28 @@ export interface PreparedSequence {
 function initial(scene: ReviewScene, permit: EffectLimits): Slot[] {
   if ('shutdown' in scene) {
     if (permit.stack?.length || !Number.isSafeInteger(scene.depth) || scene.depth < 0 || scene.depth > permit.maxDepth) {
-      throw new AuthorizationDenied('关机时无法核实旧栈的访问权限。');
+      throw new AuthorizationDenied('offStack');
     }
     return Array.from({ length: scene.depth }, (_, i) => ({
       old: scene.depth - i, ref: { level: scene.depth - i }, facts: { kind: 'unknown' },
     }));
   }
   const parsed = sequenceStackSchema.safeParse(scene.stack);
-  if (!parsed.success || parsed.data.depth > permit.maxDepth) throw Error('起始栈不完整或超过读回预算');
+  if (!parsed.success || parsed.data.depth > permit.maxDepth) throw new SequenceProblem('baselineLimit');
   const grants = permit.stack ?? [];
   if (new Set(grants.map(g => g.level)).size !== grants.length ||
       grants.some(g => !Number.isSafeInteger(g.level) || g.level < 1 || g.level > parsed.data.depth ||
         !g.identity || scene.identities?.[g.level - 1] !== g.identity)) {
-    throw new AuthorizationDenied('已授权的旧栈对象缺失或发生变化。');
+    throw new AuthorizationDenied('missingObject');
   }
   return parsed.data.levels.map(({ level, type, value }): Slot => {
     const ref = { level };
     // Unauthorized bottom levels can stay unchanged. They must never
     // fill in missing operands for the model.
     if (!grants.some(g => g.level === level)) return { ref, old: level, facts: { kind: 'unknown' } };
-    if (value === null) throw Error('无法核对指定旧对象的类型');
+    if (value === null) throw new SequenceProblem('unknownObject');
     const facts = encodeObject(value);
-    if (facts.kind !== type) throw Error('被引用对象的类别与内容不一致');
+    if (facts.kind !== type) throw new SequenceProblem('objectType');
     checkSize(facts, permit.maxElements);
     return { ref, old: level, facts };
   }).reverse();
@@ -101,10 +102,10 @@ function trace(permit: EffectLimits, state: MathState, stack: Slot[], screenIden
         // One readback per step means combined actions obscure the side-effect
         // target and the safe scope for retries.
         if ((printing || random) && (step.actions.length !== 1 || step.keys.at(-1) !== command.keys.at(-1))) {
-          throw new AuthorizationDenied('打印或随机生成必须单独成步。');
+          throw new AuthorizationDenied('separateEffect');
         }
         const start = stack.length - inputs;
-        if (start < 0) throw Error('栈中没有足够的操作数');
+        if (start < 0) throw new SequenceProblem('operands');
         const args = stack.slice(start);
         // PRST consumes no operands but exposes every level. Check each
         // existing object's identity and read permission.
@@ -112,7 +113,7 @@ function trace(permit: EffectLimits, state: MathState, stack: Slot[], screenIden
           if (!item.old) continue;
           const grant = access.get(item.old);
           if (!grant || effect === 'drop' || effect === 'drop2' || effect === 'compute' && grant !== 'replace') {
-            throw new AuthorizationDenied('操作会使用、丢弃或替换未获许可的旧栈对象。');
+            throw new AuthorizationDenied('protectedObject');
           }
         }
         const [a, b, c] = args;
@@ -129,14 +130,14 @@ function trace(permit: EffectLimits, state: MathState, stack: Slot[], screenIden
             // last copy of the result.
             for (const slot of removed) {
               if (slot.replaces?.some(level => !stack.some(s => s.replaces?.includes(level)))) {
-                throw new AuthorizationDenied('不得丢弃替换旧栈对象后仅存的结果。');
+                throw new AuthorizationDenied('lastReplacement');
               }
             }
             break;
           }
           case 'print': case 'printStack': case 'printScreen': {
             if (effect === 'printScreen' && (step.step !== 1 || !screenIdentity)) {
-              throw new AuthorizationDenied('只能打印已核实的起始屏幕。');
+              throw new AuthorizationDenied('originalScreen');
             }
             prepared.print = effect === 'print' ? { kind: 'object', target: a.ref }
               : effect === 'printStack' ? { kind: 'stack', levels: stack.map(s => s.ref).reverse() }
@@ -156,7 +157,7 @@ function trace(permit: EffectLimits, state: MathState, stack: Slot[], screenIden
             // Repeated copies and operations can nest the same reference. Bound expansion to avoid
             // exponential comparison or serialization costs.
             const nodes = args.reduce((n, arg) => n + (arg.nodes ?? 1), 1);
-            if (nodes > 1024) throw Error('对象来源展开后超过核验预算');
+            if (nodes > 1024) throw new SequenceProblem('objectLimit');
             const replaces = [...new Set(args.flatMap(s => s.old ? [s.old] : s.replaces ?? []))];
             stack.splice(start);
             for (const [i, facts] of result.entries()) {
@@ -168,9 +169,9 @@ function trace(permit: EffectLimits, state: MathState, stack: Slot[], screenIden
             break;
           }
         }
-        if (stack.length !== before - inputs + outputs) throw Error('无法确认命令栈效果');
+        if (stack.length !== before - inputs + outputs) throw new SequenceProblem('stackEffect');
       }
-      if (stack.length > permit.maxDepth) throw Error('中间栈深度超过完整读回预算');
+      if (stack.length > permit.maxDepth) throw new SequenceProblem('depthLimit');
     }
     prepared.expected = stack.map(s => s.ref).reverse();
     prepared.checks = stack.map(({ facts: { kind, shape } }) => ({ kind, shape })).reverse();
@@ -214,17 +215,17 @@ function projectSequence(
   const total = compiled.steps.length;
   let state: MathState = { angle: '' };
   if ('shutdown' in scene) {
-    if (!review) return rejected(total, null, 'unsupported_state', '关机时只可审阅，不能执行。');
+    if (!review) return rejected(total, null, 'unsupported_state', 'reviewOnly');
   } else {
     const header = parseDisplayHeader(scene.header);
     if (scene.model !== 'HP50g' || scene.rom !== '2.15' || !scene.ready ||
         header.mode !== 'RPN' || !header.exact || header.base !== 'DEC' || !header.angle) {
-      return rejected(total, null, 'unsupported_state', '需要核实 HP 50g ROM 2.15 的精确十进制 RPN 主栈与键盘状态');
+      return rejected(total, null, 'unsupported_state', 'requiredState');
     }
     state = { angle: header.angle, cas: scene.cas };
   }
   if (![permit.maxDepth, permit.maxElements].every(limit => Number.isSafeInteger(limit) && limit > 0)) {
-    return rejected(total, null, 'invalid_budget', '无法核实设备读回预算');
+    return rejected(total, null, 'invalid_budget', 'invalidLimit');
   }
   let position: number | null = null;
   try {
@@ -237,7 +238,7 @@ function projectSequence(
       if (step.pending) {
         result.entry = pendingEntry(step.pending);
         if (!result.entry) {
-          return rejected(total, position, 'unsupported_split', '无法在该位置核对命令行，请在同一步内完成录入');
+          return rejected(total, position, 'unsupported_split', 'splitEntry');
         }
       }
       steps.push(result);
@@ -246,12 +247,12 @@ function projectSequence(
     // results and preserve their relative order.
     let previous = Infinity;
     for (const { old } of stack) {
-      if (old && old >= previous) throw new AuthorizationDenied('旧栈顺序未恢复。');
+      if (old && old >= previous) throw new AuthorizationDenied('originalOrder');
       previous = old ?? 0;
     }
     return { steps, keyCount: compiled.keyCount };
   } catch (error) {
     const code = error instanceof AuthorizationDenied ? 'unauthorized' : 'invalid_stack';
-    return rejected(total, position, code, error instanceof Error ? error.message : '无法核实序列影响');
+    return rejected(total, position, code, error instanceof SequenceProblem ? error.diagnostic : 'effectsFailed');
   }
 }

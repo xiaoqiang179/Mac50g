@@ -13,7 +13,7 @@ import { readSequenceSnapshot, type SequenceObservation } from './readback.js';
 import type { SequenceReply, SequenceStack } from './result.js';
 import { runSteps, stopped } from './steps.js';
 import { describeScene, observeStage } from './trace.js';
-import { parseSequence, rejected } from './validation.js';
+import { parseSequence, rebaseRejection, rejected } from './validation.js';
 
 export interface AuthorizationState {
   revision: string;
@@ -72,8 +72,8 @@ async function locked(plan: PreparedSequence, before: SequenceObservation, curre
   try {
     await observeStage(trace, 'write_lock', () => session.lock(lockTtlMs(timeout), signal));
   } catch {
-    const cause = signal?.aborted ? stopped(signal) : { code: 'lock_failed', message: '未取得本次输入锁' };
-    return rejected(total, null, cause.code, cause.message);
+    const cause = signal?.aborted ? stopped(signal) : { code: 'lock_failed', diagnostic: 'lockFailed' as const };
+    return rejected(total, null, cause.code, cause.diagnostic);
   }
   const tools = session.tools;
   const sessionID = before.device!.sessionID;
@@ -82,7 +82,7 @@ async function locked(plan: PreparedSequence, before: SequenceObservation, curre
     .catch(() => undefined);
   if (signal?.aborted) {
     const cause = stopped(signal);
-    return rejected(total, null, cause.code, cause.message);
+    return rejected(total, null, cause.code, cause.diagnostic);
   }
   // Keep the lock free during inference. Replacing paper or reloading the same ROM invalidates approval
   // even with an unchanged stack and LCD.
@@ -93,7 +93,7 @@ async function locked(plan: PreparedSequence, before: SequenceObservation, curre
       deviceChanged: fresh?.device ? !isDeepStrictEqual(before.device, fresh.device) : null,
       paperChanged: fresh?.paper ? !isDeepStrictEqual(before.paper, fresh.paper) : null,
     });
-    return rejected(total, null, fresh?.issue ?? 'stale_snapshot', '设备、纸带或输入状态已改变，无法复核起始现场');
+    return rejected(total, null, fresh?.issue ?? 'stale_snapshot', 'staleSnapshot');
   }
   const evidence = startEvidence(plan, fresh, confirmed);
   trace?.check('recheck', evidence);
@@ -141,25 +141,24 @@ export function authorizeSequence(
       if ('result' in parsed) return parsed;
       const total = parsed.steps.length;
       if (used || !state || !current()) {
-        return rejected(total, null, 'stale_authority', '本次授权已使用或失效，需要重新核实任务和现场');
+        return rejected(total, null, 'stale_authority', 'staleApproval');
       }
       const scene = sceneFrom(before, state);
       const origin = continuation ? sceneFrom(continuation.initial, state) : scene;
-      if (!scene || !origin) return rejected(total, null, 'invalid_baseline', '缺少可验证的初始设备快照');
+      if (!scene || !origin) return rejected(total, null, 'invalid_baseline', 'noSnapshot');
       // Repeat static checks from the original state so recovery obeys the same entry, key, random
       // generation, and printing limits.
       // Execute only the new suffix and report errors relative to this submission.
       const prefix = continuation?.steps ?? [];
       const offset = prefix.length;
       if (offset + total > MAX_SEQUENCE_STEPS) {
-        return rejected(total, null, 'step_budget', '累计步骤超过本次任务的核验预算');
+        return rejected(total, null, 'step_budget', 'stepLimit');
       }
       const full = preflightSequence({ steps: [...prefix.map(s => s.op), ...parsed.steps] }, state.permit, origin);
       const trace = runtime.trace?.events;
       if ('result' in full) {
         if (full.result.status !== 'rejected') return full;
-        const { step, code, message } = full.result.error;
-        const failure = rejected(total, step && step > offset ? step - offset : null, code, message);
+        const failure = rebaseRejection(full, total, offset);
         trace?.check('preflight', failure, { confirmedPrefix: offset });
         return failure;
       }
@@ -173,15 +172,15 @@ export function authorizeSequence(
       // object before its origin can be checked.
       // Report the step to fix before any input. Leave the model's steps intact.
       const packed = plan.steps.find(s => s.actions.length > 1 || (s.actions.length && s.pending));
-      if (packed) return rejected(total, packed.step, 'packed_actions', '请将不同录入或命令分步提交，以便逐项核验');
+      if (packed) return rejected(total, packed.step, 'packed_actions', 'packedSteps');
       const checked = startEvidence(plan, before);
       trace?.check('evidence_budget', checked);
       if ('result' in checked) return checked;
       const sessionID = before.device!.sessionID;
-      if (running.has(sessionID)) return rejected(total, null, 'device_busy', '此设备已有正在执行的序列');
+      if (running.has(sessionID)) return rejected(total, null, 'device_busy', 'deviceBusy');
       if (runtime.signal?.aborted) {
         const cause = stopped(runtime.signal);
-        return rejected(total, null, cause.code, cause.message);
+        return rejected(total, null, cause.code, cause.diagnostic);
       }
 
       // Claim the grant before the first await. Any uncertainty, including a lost lock acknowledgment,
@@ -234,7 +233,7 @@ export function authorizeSequence(
         // Even failed steps can yield a stack, especially after a lost unlock receipt. Only readbacks
         // within executed support an answer.
         const stacks = result.steps.slice(0, result.executed).map(({ stack }) => {
-          if (!stack) throw Error('已确认步骤缺少完整栈');
+          if (!stack) throw Error('A confirmed step is missing its full stack');
           return stack;
         });
         continuation.settle(full.steps.slice(0, end), latest, result.status !== 'completed', uncertain, stacks);

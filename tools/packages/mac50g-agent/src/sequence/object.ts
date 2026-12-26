@@ -1,3 +1,4 @@
+import { SequenceProblem } from './diagnostic.js';
 import { numberKeys } from '../number-entry.js';
 import { matrixEntryRows } from '../matrix.js';
 import { entryKeys } from '../rpn-entry.js';
@@ -24,11 +25,11 @@ function digits(text: string, real = false): string[] {
   const value = whole + fraction;
   const first = value.search(/[1-9]/);
   if (first >= 0 && value.slice(first).replace(/0+$/, '').length > 12) {
-    throw new Error('实数超过 12 位有效数字，录入会损失精度');
+    throw new SequenceProblem('precision');
   }
   if (exponent !== undefined) keys.push('exponent', ...numberKeys(exponent).slice(0, -1));
   const power = BigInt((exponent ?? '0').replace('−', '-')) + BigInt(first < 0 ? 0 : whole.length - first - 1);
-  if (power < -499n || power > 499n) throw new Error('实数的规范化指数超出 −499 至 499');
+  if (power < -499n || power > 499n) throw new SequenceProblem('exponent');
   return keys;
 }
 
@@ -60,7 +61,7 @@ function nameKeys(name: string): string[] {
   // Exclude ROM commands and avoid guessing variable case. Use the letter
   // key for X to avoid depending on CAS VX.
   if (!/^[A-Za-z]\d*$/.test(name) || name === 'e' || name === 'i') {
-    throw new Error('变量名只支持单个英文字母和可选数字后缀，不能使用常量或命令名');
+    throw new SequenceProblem('variable');
   }
   const keys = entryKeys(name.toUpperCase()).slice(0, -1);
   if (/^[a-z]/.test(name)) keys.splice(1, 0, 'leftShift');
@@ -76,7 +77,7 @@ function quoted(tokens: string[], isName: boolean) {
     if (/^[.\d]/.test(token)) keys.push(...digits(token));
     else if (/^[A-Za-z]/.test(token) && tokens[i + 1] === '(') {
       const fn = functions.get(token);
-      if (!fn) throw new Error('此函数没有可核实的代数输入路径');
+      if (!fn) throw new SequenceProblem('functionPath');
       keys.push(...fn);
       expression = true;
       i++;
@@ -84,7 +85,7 @@ function quoted(tokens: string[], isName: boolean) {
       // The ROM reduces '+X' to the name X, so later steps cannot assume an algebraic object.
       const previous = tokens[i - 1];
       if (token === '+' && (!previous || (operations.has(previous) && previous !== ')'))) {
-        throw new Error('代数式不支持一元正号');
+        throw new SequenceProblem('unaryPlus');
       }
       keys.push(...operations.get(token)!);
       if (token !== '(' && token !== ')') expression = true;
@@ -94,13 +95,13 @@ function quoted(tokens: string[], isName: boolean) {
     }
   }
   // Quoting a number alone cannot guarantee an algebraic type for later steps.
-  if (!isName && !expression) throw new Error('请直接提交数值或变量名，不能用冗余引号或括号当作代数式');
+  if (!isName && !expression) throw new SequenceProblem('redundantExpression');
   return { keys: [...keys, 'enter'], names: [...names] };
 }
 
 export function encodeObject(text: string): EncodedObject {
   const literal = parseLiteral(text);
-  if (!literal) throw new Error('需要单个完整的 HP 对象，矩阵必须各行等宽');
+  if (!literal) throw new SequenceProblem('literal');
   const { kind } = literal;
   if ('tokens' in literal) return { kind, text, ...quoted(literal.tokens, kind === 'name') };
   if ('rows' in literal) {

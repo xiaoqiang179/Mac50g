@@ -1,3 +1,4 @@
+import { SequenceProblem } from './diagnostic.js';
 import type { HP50gKeyName } from '@mac50g/shared';
 import { entryKeys } from '../rpn-entry.js';
 
@@ -78,7 +79,7 @@ register(['PRLCD'], 0, 0, 'printScreen');
 
 export function encodeCommand(cmd: string): EncodedCommand {
   const command = commands.get(aliases.get(cmd) ?? cmd);
-  if (!command) throw new Error('HP 50g RPN 未核实此命令的输入路径或栈效果，不能执行');
+  if (!command) throw new SequenceProblem('unsupportedCommand');
   // Return a private copy so preflight changes to keys cannot affect later requests or reverse lookup.
   return { ...command, keys: [...command.keys] };
 }

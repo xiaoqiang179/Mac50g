@@ -1,3 +1,4 @@
+import { SequenceProblem } from './diagnostic.js';
 import { AuthorizationDenied, denyClearStack } from '../authorization.js';
 import { commandPaths, encodeCommand, type EncodedCommand } from './command.js';
 import type { SequenceStep } from './input.js';
@@ -49,13 +50,13 @@ export function compileSequence(
   const parsed = parseSequence(input);
   if ('result' in parsed) return parsed;
   const total = parsed.steps.length;
-  if (!Number.isSafeInteger(maxKeys) || maxKeys < 1) return rejected(total, null, 'key_budget', '本次没有可用按键预算');
+  if (!Number.isSafeInteger(maxKeys) || maxKeys < 1) return rejected(total, null, 'key_budget', 'noKeys');
   const steps: CompiledStep[] = [];
   // Resume recompiles the prefix and suffix together. Match approved items in
   // order to prevent replays and substitutions.
   let nextInput = 0;
   function take(value: string) {
-    if (grants[nextInput]?.value !== value) throw new AuthorizationDenied('录入值、顺序或次数与本次操作清单不符。');
+    if (grants[nextInput]?.value !== value) throw new AuthorizationDenied('unexpectedInput');
     return nextInput++;
   }
   let choices: Path[] | undefined;
@@ -78,21 +79,21 @@ export function compileSequence(
         actions.push({ type: 'cmd', firstStep: step, command });
       } else {
         keys = op.keys;
-        if (keys.length > maxKeysPerStep) return rejected(total, step, 'key_budget', '单步按键超过设备上限');
+        if (keys.length > maxKeysPerStep) return rejected(total, step, 'key_budget', 'stepKeyLimit');
         choices ??= paths(grants);
         for (const key of keys) {
           if (!partial.length) firstStep = step;
           if (key === 'backspace' && partial.at(-1) === 'rightShift') denyClearStack();
           partial.push(key);
           const candidates = choices.filter(p => partial.every((k, j) => p.keys[j] === k));
-          if (!candidates.length) throw new Error('无法确定原始键序的效果');
+          if (!candidates.length) throw new SequenceProblem('unknownKeys');
           const matches = candidates.filter(p => p.keys.length === partial.length);
           if (!matches.length) continue;
           // Different spellings can yield identical keys. Use only the current entry on the list.
           const match = matches.find(p => 'command' in p || p.object.text === grants[nextInput]?.value);
-          if (!match) throw new AuthorizationDenied('按键录入与本次操作清单不符。');
+          if (!match) throw new AuthorizationDenied('unexpectedKeys');
           if (matches.length !== candidates.length || matches.length > 1 && matches.some(p => 'command' in p)) {
-            throw new Error('同一键序对应多个操作，无法确定效果');
+            throw new SequenceProblem('ambiguousKeys');
           }
           if ('command' in match) actions.push({ type: 'cmd', firstStep, command: match.command });
           else actions.push({ type: 'push', firstStep, object: match.object, index: take(match.object.text) });
@@ -101,15 +102,15 @@ export function compileSequence(
         // Later push/cmd steps assume a clean command line. Block residual edits, shift, or ALPHA lock that
         // could change their effects.
         const next = parsed.steps[i + 1];
-        if (partial.length && (!next || !('keys' in next))) throw new Error('原始键序尚未完整提交，不能继续');
+        if (partial.length && (!next || !('keys' in next))) throw new SequenceProblem('incompleteKeys');
       }
     } catch (error) {
       const code = error instanceof AuthorizationDenied ? 'unauthorized' :
         'cmd' in op ? 'unsupported_command' : 'push' in op ? 'unsupported_object' : 'unsafe_keys';
-      return rejected(total, step, code, error instanceof Error ? error.message : '无法确认录入效果');
+      return rejected(total, step, code, error instanceof SequenceProblem ? error.diagnostic : 'encodingFailed');
     }
     keyCount += keys.length;
-    if (keys.length > maxKeysPerStep || keyCount > maxKeys) return rejected(total, step, 'key_budget', '按键超过单步或整段预算');
+    if (keys.length > maxKeysPerStep || keyCount > maxKeys) return rejected(total, step, 'key_budget', 'keyLimit');
     steps.push({ step, op, keys, actions, ...(partial.length ? { pending: [...partial] } : {}) });
   }
   return { steps, keyCount };

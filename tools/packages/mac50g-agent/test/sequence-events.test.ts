@@ -20,7 +20,7 @@ test('Invalid proposals expose no internal arguments in start or rejection event
     'secret',
   ]) {
     const start = sequenceStart('untrusted', input);
-    const { event } = sequenceDelivery('untrusted', input, rejected(0, null, 'invalid', '无效序列'));
+    const { event } = sequenceDelivery('untrusted', input, rejected(0, null, 'invalid', 'invalidStep'));
     assert.deepEqual(start.args, {});
     assert.deepEqual(event.args, start.args);
     assert.equal(event.id, start.id);

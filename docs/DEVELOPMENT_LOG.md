@@ -531,3 +531,13 @@ Append corrections with a clear reference to the original claim. See the
   labels, invalid input, and simulated vector failures. The local server returned
   PNGs, both PDF byte ranges, and localized 416 errors. No live model or index
   rebuild was involved.
+
+## 2026-12-26 — 0659 — Localize preflight and review failures from their specific causes
+
+- Added typed English and Simplified Chinese diagnostics for malformed input,
+  object encoding, permissions, review, power-on, and preflight. Kept localized
+  display pairs out of the tool result. Retained original codes, relative step
+  positions, input receipts, caller language defaults, and untagged recordings.
+- TypeScript compiled. Two focused runs passed 65 and 29 checks respectively.
+  They covered five distinct invalid-input causes, unchanged delivery to the
+  model and page, no keys after denial in either language, and recovery checks.

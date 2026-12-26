@@ -1,5 +1,6 @@
 import type { ConversationLog } from '../conversation-log.js';
 import type { ConversationMessage } from '../providers/provider.js';
+import { errorTextFor } from './diagnostic.js';
 import type { SequenceObservation } from './readback.js';
 import type { SequenceReply } from './result.js';
 
@@ -40,10 +41,12 @@ export class SequenceTrace {
   }
 
   check(stage: string, outcome: object, fields?: Fields) {
-    const result = 'result' in outcome ? (outcome as SequenceReply).result : undefined;
+    const reply = 'result' in outcome ? outcome as SequenceReply : undefined;
+    const result = reply?.result;
     const error = result && result.status !== 'completed' ? result.error : undefined;
     this.write('sequence_stage', stage, error ? result!.status : 'ok',
-      error ? { ...fields, error, step: error.step, inputSent: error.inputSent } : fields);
+      error ? { ...fields, error, errorText: errorTextFor(reply?.diagnostic),
+        step: error.step, inputSent: error.inputSent } : fields);
   }
 
   context(before: ConversationMessage[], after: ConversationMessage[]) {

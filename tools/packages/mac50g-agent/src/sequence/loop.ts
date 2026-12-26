@@ -274,7 +274,9 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       throwIfAborted(signal);
       const result = event.result;
       if (supplement) {
-        trace?.decision('supplement', result.status, { error: result.status === 'completed' ? undefined : result.error });
+        trace?.decision('supplement', result.status, {
+          error: result.status === 'completed' ? undefined : result.error, errorText: event.errorText,
+        });
         if (result.status === 'rejected' && controller.current()) {
           // The supplement sent no keys. Return the verified partial
           // answer without erasing the earlier input.
@@ -290,7 +292,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         // Preserve short-circuit order so blocked tasks consume no more corrections.
         const reason = controller.blocked() ? 'blocked' : ++stalled >= 2 ? 'stalled' : iteration === max ? 'budget' : undefined;
         trace?.decision('sequence_rejected', reason ? 'rejected' : 'retry', {
-          reason: reason ?? 'retry_before_input', stalled, limit: 2, error: result.error,
+          reason: reason ?? 'retry_before_input', stalled, limit: 2, error: result.error, errorText: event.errorText,
         });
         if (reason) return stop(result.error.message);
         continue;

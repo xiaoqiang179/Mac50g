@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { bindTimeoutSignal, isTimeoutReason, sleep } from '../abort.js';
+import { sequenceZhHans } from '../locales/sequence-zh-Hans.js';
 import type { MCPToolHandle } from '../mcp-client.js';
 import type { DeviceTrace } from './device-trace.js';
 import { startEvidence } from './evidence.js';
@@ -24,8 +25,8 @@ export interface LockedRun {
 }
 
 export function stopped(signal?: AbortSignal) {
-  return isTimeoutReason(signal?.reason) ? { code: 'timeout', message: '任务已超时' }
-    : { code: 'cancelled', message: '任务已取消' };
+  return isTimeoutReason(signal?.reason) ? { code: 'timeout', diagnostic: 'timedOut' as const }
+    : { code: 'cancelled', diagnostic: 'cancelled' as const };
 }
 
 // On receipt loss, cancel this token's queued keys first. A read-only check
@@ -53,9 +54,9 @@ export async function runSteps(plan: PreparedSequence, evidence: Evidence, run: 
   const total = plan.steps.length;
   for (const step of plan.steps) {
     if (signal?.aborted || !run.current()) {
-      const reason = signal?.aborted ? stopped(signal) : { code: 'stale_authority', message: '任务或授权已改变' };
-      return step.step === 1 ? rejected(total, 1, reason.code, reason.message)
-        : evidence.stop(reason.code, reason.message, false);
+      const reason = signal?.aborted ? stopped(signal) : { code: 'stale_authority', diagnostic: 'changed' as const };
+      return step.step === 1 ? rejected(total, 1, reason.code, reason.diagnostic)
+        : evidence.stop(reason.code, sequenceZhHans[reason.diagnostic], false);
     }
     let inputSent: boolean | null = null;
     const trace = run.trace?.begin(step);
@@ -107,7 +108,7 @@ export async function runSteps(plan: PreparedSequence, evidence: Evidence, run: 
         ? { code: 'read_failed', message: '已接收按键，无法确认执行结果，勿重发' }
         : { code: 'receipt_lost', message: '按键回执丢失，无法确认写入，勿重发' };
       const after = await inspectFailure(run);
-      return recorded(evidence.stop(reason.code, reason.message, inputSent, after, true), after);
+      return recorded(evidence.stop(reason.code, 'diagnostic' in reason ? sequenceZhHans[reason.diagnostic] : reason.message, inputSent, after, true), after);
     }
   }
   throw Error('序列结束时缺少最终证据');

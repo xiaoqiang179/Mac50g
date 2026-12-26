@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { sequenceEn } from '../locales/sequence-en.js';
+import type { SequenceDiagnostic } from './diagnostic.js';
 import { MAX_SEQUENCE_STEPS, sequenceInputSchema, sequenceStepSchema, type SequenceStep } from './input.js';
 
 const position = z.int().positive();
@@ -92,8 +94,14 @@ const lcd = z.strictObject({
 });
 export const sequenceReplySchema = z.strictObject({
   result: sequenceResultSchema, lcd: lcd.nullable(),
+  // Internal metadata only. Neither this key nor the alternate translation
+  // belongs in the model's result. Older recordings need no key.
+  diagnostic: z.enum(Object.keys(sequenceEn) as SequenceDiagnostic[]).optional(),
 }).refine(r => r.result.status !== 'rejected' || r.lcd === null, {
-  path: ['lcd'], message: '预检拒绝时尚未读取屏幕',
+  path: ['lcd'], message: 'A rejected sequence cannot include an LCD frame',
+}).refine(r => !r.diagnostic || r.result.status !== 'completed' &&
+  r.result.error.message === sequenceEn[r.diagnostic], {
+  path: ['diagnostic'], message: 'The diagnostic must match the host error',
 });
 export type SequenceReply = z.infer<typeof sequenceReplySchema>;
 

@@ -28,13 +28,13 @@ export class SequenceReplay implements SequenceExecutor {
         error: { code: 'cancelled', message: '操作已取消', step: 1, inputSent: false },
       } };
     }
-    if (this.uncertain) return rejected(total, null, 'unknown_state', '前一次操作结果未知，须先复核现场');
+    if (this.uncertain) return rejected(total, null, 'unknown_state', 'priorUnknown');
     const sample = this.samples[this.cursor];
     if (!sample || sample.input.steps.length !== total) {
-      return rejected(total, null, 'replay_mismatch', '没有与本次请求相符的回放记录');
+      return rejected(total, null, 'replay_mismatch', 'noRecording');
     }
     const mismatch = request.steps.findIndex((s, i) => !sameStep(s, sample.input.steps[i]));
-    if (mismatch !== -1) return rejected(total, mismatch + 1, 'replay_mismatch', '操作与回放记录不符');
+    if (mismatch !== -1) return rejected(total, mismatch + 1, 'replay_mismatch', 'replayMismatch');
     this.cursor++;
     // A lost receipt blocks the next recorded write. Never replay random generation or printing.
     this.uncertain = sample.reply.result.status === 'unknown';

@@ -27,9 +27,9 @@ test('Check 12 significant digits and normalized exponents for each real and eac
   for (const text of [
     '1.234567890123', '1234567890123E-2', '[[1.234567890123]]', '{1234567890123.}',
     '(1234567890123,0)', '[3 (0,1234567890123)]', "'X+1.000000000001'",
-  ]) assert.throws(() => encodeObject(text), /12 位/, text);
+  ]) assert.throws(() => encodeObject(text), /12 significant digits/, text);
   for (const text of ['1E500', '1E−500', '.1E-499', '10E499', '{(0,1E500)}', "'X/1E-500'"]) {
-    assert.throws(() => encodeObject(text), /指数/, text);
+    assert.throws(() => encodeObject(text), /exponent/, text);
   }
 });
 

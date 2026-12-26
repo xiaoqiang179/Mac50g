@@ -9,7 +9,7 @@ import { previewEffects, verifyEffects, type ReviewScene, type SequenceScene } f
 import type { SequenceReply } from './result.js';
 import { proposedInputs, type InputGrant } from './source.js';
 import type { SequenceTrace } from './trace.js';
-import { rejected } from './validation.js';
+import { rebaseRejection, rejected } from './validation.js';
 
 export interface SequenceProposal {
   intent: string;
@@ -59,7 +59,7 @@ export function reviewGuidance(cas: SequenceScene['cas']) {
 function describe(ref: ValueRef, inputs: readonly InputGrant[], scene: ReviewScene): string {
   if ('input' in ref) return inputs[ref.input - 1].value;
   if ('level' in ref) {
-    if ('shutdown' in scene) throw Error('关机提案不能引用旧栈');
+    if ('shutdown' in scene) throw Error('A power-on proposal cannot reference the existing stack');
     return 'L' + ref.level + ' [' + scene.stack.levels[ref.level - 1].value + ']';
   }
   return ref.cmd + '(' + ref.args.map(x => describe(x, inputs, scene)).join(', ') + ')' +
@@ -70,7 +70,7 @@ export function draftSequence(intent: string, input: SequenceInput, scene: Revie
     stack: SequenceAuthority['stack'] = [], trace?: SequenceTrace, prior?: SequenceAuthority): SequenceProposal | SequenceReply {
   const total = input.steps.length;
   if (intent.length > 8000 || input.steps.some(step => 'push' in step && step.push.length > 1024)) {
-    return rejected(total, null, 'review_limit', '无法完整展示本次输入。');
+    return rejected(total, null, 'review_limit', 'inputLimit');
   }
   const wake = 'shutdown' in scene;
   const maxKeys = Math.min(wake ? 1023 : 1024, prior?.maxKeys ?? 1024);
@@ -79,7 +79,7 @@ export function draftSequence(intent: string, input: SequenceInput, scene: Revie
   trace?.check('compile', compiled, 'result' in compiled ? undefined : { keyCount: compiled.keyCount });
   if ('result' in compiled) return compiled;
   const packed = compiled.steps.find(s => s.actions.length > 1 || (s.actions.length && s.pending));
-  if (packed) return rejected(total, packed.step, 'packed_actions', '请将不同录入或命令分步提交。');
+  if (packed) return rejected(total, packed.step, 'packed_actions', 'packedActions');
   const actions = compiled.steps.flatMap(step => step.actions);
   const generations = actions.flatMap(a => a.type === 'cmd' &&
     (a.command.name === 'RANM' || a.command.name === 'RAND') ? [a.command.name] : []) as ('RANM' | 'RAND')[];
@@ -87,7 +87,7 @@ export function draftSequence(intent: string, input: SequenceInput, scene: Revie
   // overwriting existing objects need separate authority.
   if (actions.some(a => a.type === 'cmd' &&
       outsideReview(a.command)) || stack.some(g => g.access !== 'read')) {
-    return rejected(total, null, 'unreviewable', '本次操作超出旧栈或打印审阅范围。');
+    return rejected(total, null, 'unreviewable', 'reviewScope');
   }
   const permit: SequenceAuthority = { intent, inputs, generations, maxKeys, maxDepth: 256, maxElements: 256, stack };
   const effects = previewEffects(input, permit, scene);
@@ -99,7 +99,7 @@ export function draftSequence(intent: string, input: SequenceInput, scene: Revie
   if ('result' in prepared) return prepared;
   const preservedDepth = wake ? scene.depth : scene.stack.depth;
   const goals = prepared.final.slice(0, prepared.final.length - preservedDepth);
-  if (!goals.length && !effects.prints.length) return rejected(total, null, 'empty_goal', '没有可核验的输出目标。');
+  if (!goals.length && !effects.prints.length) return rejected(total, null, 'empty_goal', 'emptyGoal');
   const operations = input.steps.map(s => 'push' in s ? 'PUSH ' + s.push : 'cmd' in s ? s.cmd : s.keys.join(' '));
   const render = (ref: ValueRef) => describe(ref, inputs, scene);
   const results = goals.map(render);
@@ -111,11 +111,11 @@ export function draftSequence(intent: string, input: SequenceInput, scene: Revie
     const sources = prepared.generated.map(ref => 'cmd' in ref ? render({ ...ref, generation: undefined }) : render(ref));
     const repeated = (items: string[], count = 0) => items.slice(count).some(item => items.slice(0, count).includes(item));
     if (repeated(prints, prior.prints?.length) || repeated(sources, prior.generations?.length)) {
-      return rejected(total, null, 'replayed_effect', '补充操作会重复已核实的打印或随机生成。');
+      return rejected(total, null, 'replayed_effect', 'repeatedEffect');
     }
   }
   if ([...operations, ...results, ...prints, ...generated].join('\n').length > 8192) {
-    return rejected(total, null, 'review_limit', '完整操作和目标超过展示上限。');
+    return rejected(total, null, 'review_limit', 'reviewLimit');
   }
   return { intent, ...(wake && { wake: true as const }), steps: structuredClone(input.steps),
     task: { permit, goals }, operations, goals: results, prints, generations: generated, preservedDepth };
@@ -128,19 +128,14 @@ export function draftSupplement(task: SequenceTask, done: SequenceStep[], input:
   const { permit } = task;
   const total = input.steps.length;
   if (!done.length || done.length + total > MAX_SEQUENCE_STEPS) {
-    return rejected(total, null, 'step_budget', '补充操作超出整题步数上限。');
+    return rejected(total, null, 'step_budget', 'extraSteps');
   }
   if (isDeepStrictEqual(input.steps, done)) {
-    return rejected(total, null, 'replayed_sequence', '补充提案不能重新提交已完成的序列。');
+    return rejected(total, null, 'replayed_sequence', 'repeatedSequence');
   }
   const combined = draftSequence(permit.intent, { steps: [...done, ...input.steps] }, scene,
     permit.stack, trace, permit);
-  if ('result' in combined) {
-    const result = combined.result;
-    if (result.status !== 'rejected') throw Error('补充预检不能执行设备操作');
-    const { step, code, message } = result.error;
-    return rejected(total, step && step > done.length ? step - done.length : null, code, message);
-  }
+  if ('result' in combined) return rebaseRejection(combined, total, done.length);
   const printed = permit.prints ?? [];
   const generated = permit.generations ?? [];
   return { ...combined, completedSteps: done.length, steps: structuredClone(input.steps),

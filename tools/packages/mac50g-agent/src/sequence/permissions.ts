@@ -26,7 +26,7 @@ export interface SequenceAuthority {
 
 export function checkGeneration(grants: SequenceAuthority['generations'], name: string, index: number) {
   if (grants?.[index] !== name) {
-    throw new AuthorizationDenied('随机对象未获授权或已用完生成次数。');
+    throw new AuthorizationDenied('generationLimit');
   }
 }
 
@@ -34,9 +34,9 @@ export function checkPrint(grants: SequenceAuthority['prints'], actual: PrintGra
   // Check each copy against its approved dependency tree. Never substitute repeated prints or same-shaped
   // random objects for one another.
   if (!grants || !isDeepStrictEqual(grants[index], actual)) {
-    throw new AuthorizationDenied('没有对应目标的打印许可，或打印次序、份数不符。');
+    throw new AuthorizationDenied('printLimit');
   }
   if (grants.length > 1 && grants.some(p => p.kind !== 'object')) {
-    throw new AuthorizationDenied('整栈和屏幕须分别获得明确许可。');
+    throw new AuthorizationDenied('printScope');
   }
 }

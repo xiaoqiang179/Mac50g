@@ -170,7 +170,7 @@ export function createTrialController(params: TrialParams, keys: string[]) {
         // pending question until the first write.
         if (name === 'press_keys') {
           throwIfAborted(signal);
-          if (!current()) throw Error('任务已失效');
+          if (!current()) throw Error('The task expired');
           if (!began) {
             checkpoint.useSequence(revision);
             checkpoint.beginSequence(original);
@@ -212,20 +212,20 @@ export function createTrialController(params: TrialParams, keys: string[]) {
       if (!ledger) await observe(trace);
       if (supplement && (!open || !review || !approved || !task || !ledger || !evidence() ||
           supplementAttempted || unavailable)) {
-        return rejected(total, null, 'no_authority', '没有可供补充审阅的已确认任务。');
+        return rejected(total, null, 'no_authority', 'noSupplement');
       }
       if (open && review && (!task || supplement) && initial && !unavailable) {
         const scene = initial.issue === 'shutdown' ? { shutdown: true as const, depth: initial.identities.length }
           : sceneFrom(initial, { ready, cas });
         // Review may take time. Without a monotonic input count, a matching screen cannot rule out removal
         // and reentry of the same value.
-        if (!scene || initial.device?.inputRevision === undefined) return rejected(total, null, 'invalid_baseline', '无法确认设备的完整现场。');
+        if (!scene || initial.device?.inputRevision === undefined) return rejected(total, null, 'invalid_baseline', 'unverifiedBaseline');
         const prefix = supplement ? ledger?.progress() : undefined;
         let proposal: SequenceProposal | SequenceReply;
         if (supplement) {
           supplementAttempted = true;
           if (!task || !approved || !prefix || 'shutdown' in scene) {
-            return rejected(total, null, 'invalid_baseline', '补充操作缺少已确认的前缀。');
+            return rejected(total, null, 'invalid_baseline', 'supplementPrefix');
           }
           proposal = draftSupplement(task, approved, input, scene, trace);
         } else {
@@ -256,22 +256,22 @@ export function createTrialController(params: TrialParams, keys: string[]) {
           if (reply === true) trace?.decision('approval', 'rejected', { error: { code: 'stale_authority' } });
           unavailable = true;
           return rejected(total, null, 'review_declined', supplement
-            ? '补充操作未获确认，未发送补充按键。' : '本次操作未获确认，未发送按键。');
+            ? 'supplementDeclined' : 'reviewDeclined');
         }
         if (draft.wake) {
           // Spend the one-time power-on permission only here. A lost receipt or failed recheck blocks this
           // turn without a model retry.
           unavailable = true;
           if (began || initial.issue !== 'shutdown' || !device || !supportsSequence(host)) {
-            return rejected(total, null, 'wake_unavailable', '无法确认本次开机许可或宿主能力。');
+            return rejected(total, null, 'wake_unavailable', 'wakeUnavailable');
           }
           const awake = await wakeForReview({
             before: initial, client: track(device, activeIntent), keys, signal, trace, current,
           });
           if ('code' in awake && awake.code === 'wake_unknown') wake = 'unknown';
           else if (keys.length) wake = 'sent';
-          if ('code' in awake) return rejected(total, null, awake.code, awake.message);
-          if (!current()) return rejected(total, null, 'stale_authority', '任务已失效，未执行计算。');
+          if ('code' in awake) return rejected(total, null, awake.code, awake.diagnostic);
+          if (!current()) return rejected(total, null, 'stale_authority', 'expired');
           initial = observed = awake;
           unavailable = false;
         }
@@ -282,21 +282,21 @@ export function createTrialController(params: TrialParams, keys: string[]) {
         ledger = createSequenceLedger(initial, authority, prefix);
       }
       if (approved && !isDeepStrictEqual(input.steps, approved.slice(ledger?.progress().steps.length ?? 0))) {
-        return rejected(total, null, 'different_steps', '只能提交已核准且尚未完成的原始步骤。');
+        return rejected(total, null, 'different_steps', 'differentSteps');
       }
-      if (unavailable) return rejected(total, null, 'baseline_unavailable', '无法核实设备现场或输入锁，已停止。');
+      if (unavailable) return rejected(total, null, 'baseline_unavailable', 'unavailable');
       const sequence = ledger?.authorization();
       if (!sequence || !device || !task || evidence()) {
-        return rejected(total, null, 'no_authority', '没有有效的本轮写入许可或目标已完成。');
+        return rejected(total, null, 'no_authority', 'noAuthority');
       }
       const executor = createToolExecutor(host, {
         sequence: observeExecution(sequence, trace), mcp: track(device, task.permit.intent),
         keys, signal, timeoutMs: options?.timeoutMs,
       });
-      if (!executor.tools.length) return rejected(total, null, 'missing_tools', '宿主缺少序列执行能力。');
+      if (!executor.tools.length) return rejected(total, null, 'missing_tools', 'missingTools');
       return executor.execute({ ...call, arguments: input });
     };
-    const delivery = sequenceDelivery(call.id, call.arguments, await run(), wake);
+    const delivery = sequenceDelivery(call.id, call.arguments, await run(), wake, params.language);
     // A mode mismatch after power-on must stop execution. The model cannot resubmit as if nothing was sent.
     if (wake && delivery.event.result.status === 'rejected') unavailable = true;
     params.log?.write('tool_result', { ...meta, ...delivery.event, durationMs: Date.now() - started });

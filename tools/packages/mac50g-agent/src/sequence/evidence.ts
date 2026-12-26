@@ -51,16 +51,16 @@ export function startEvidence(plan: PreparedSequence, initial: SequenceObservati
       initial.identities.length !== stack.depth || !isDeepStrictEqual(initial.stack, stack) ||
       identities && !isDeepStrictEqual(initial.identities, identities) ||
       screenIdentity && createHash('sha256').update(initial.frame.pixels).digest('hex') !== screenIdentity) {
-    return rejected(total, null, 'invalid_baseline', '起始栈、屏幕或纸带无法核实，或预检后现场已变化');
+    return rejected(total, null, 'invalid_baseline', 'baselineChanged');
   }
   // ROM 2.15 prints the ALPHA command line. Reject before printing because
   // permission covers only the initial display.
   const changedScreen = plan.steps.find(s => s.print?.kind === 'screen' && s.keys.includes('alpha'));
   if (changedScreen) {
-    return rejected(total, changedScreen.step, 'screen_target_changed', '输入打印命令会改变获准的屏幕，未发送按键');
+    return rejected(total, changedScreen.step, 'screen_target_changed', 'screenChanged');
   }
   if (!remainingFits(plan, 0, 0, initial)) {
-    return rejected(total, null, 'evidence_budget', '已知栈深或完整轨迹超过读回预算');
+    return rejected(total, null, 'evidence_budget', 'evidenceLimit');
   }
 
   const verifyStack = stackVerifier(plan, initial);

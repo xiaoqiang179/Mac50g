@@ -1,3 +1,4 @@
+import { SequenceProblem } from './diagnostic.js';
 import type { EncodedObject } from './object.js';
 
 export interface ValueFacts {
@@ -16,14 +17,14 @@ export interface MathState {
 export function checkSize(value: ValueFacts, maxElements: number) {
   if (!value.shape) return;
   const count = value.shape.reduce((n, width) => n * width, 1);
-  if (!Number.isSafeInteger(count) || count > maxElements) throw Error('对象元素数量超过读回预算');
+  if (!Number.isSafeInteger(count) || count > maxElements) throw new SequenceProblem('elements');
 }
 
 const scalar = (x: ValueFacts) => ['scalar', 'integer', 'real', 'complex'].includes(x.kind);
 const array = (x: ValueFacts) => x.kind === 'matrix' || x.kind === 'vector';
 const sameShape = (a: ValueFacts, b: ValueFacts) =>
   a.kind === b.kind && a.shape && b.shape && a.shape.every((n, i) => n === b.shape![i]);
-const invalid = () => { throw Error('操作数类型、维度或已核实的模式不符合命令要求'); };
+const invalid = () => { throw new SequenceProblem('incompatible'); };
 
 export function requiresCAS(command: string) {
   return ['GCD', 'LCM', 'IDIV2', 'DERIV', 'DERVX'].includes(command);

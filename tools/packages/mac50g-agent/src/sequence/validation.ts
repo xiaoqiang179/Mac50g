@@ -1,11 +1,23 @@
-import { MAX_SEQUENCE_STEPS, sequenceInputSchema, type SequenceInput } from './input.js';
+import { sequenceEn } from '../locales/sequence-en.js';
+import type { SequenceDiagnostic } from './diagnostic.js';
+import { sequenceInputSchema, type SequenceInput } from './input.js';
 import type { SequenceReply } from './result.js';
 
-export function rejected(total: number, step: number | null, code: string, message: string): SequenceReply {
-  return { lcd: null, result: {
+export function rejected(total: number, step: number | null, code: string, diagnostic: SequenceDiagnostic): SequenceReply {
+  return { diagnostic, lcd: null, result: {
     status: 'rejected', executed: 0, total, steps: [], stack: null, display: null, printer: null,
-    error: { step, code, message, inputSent: false },
+    error: { step, code, message: sequenceEn[diagnostic], inputSent: false },
   } };
+}
+
+// Preflight checks the full task. Report positions in the submitted suffix
+// without losing the original cause or implying a second execution.
+export function rebaseRejection(reply: SequenceReply, total: number, offset: number): SequenceReply {
+  const { result } = reply;
+  if (result.status !== 'rejected') throw Error('Preflight cannot execute device steps');
+  const { step } = result.error;
+  return { ...reply, result: { ...result, total,
+    error: { ...result.error, step: step && step > offset ? step - offset : null } } };
 }
 
 // Format checks establish neither support nor authorization. On failure,
@@ -20,12 +32,12 @@ export function parseSequence(input: unknown): SequenceInput | SequenceReply {
   const step = typeof index === 'number' && index < total ? index + 1 : null;
   // Never echo unexpected model field names, sensitive values, or Zod's internal error tree.
   if (step === null) {
-    return rejected(total, null, 'invalid_input', `只能提交 steps，长度为 1 到 ${MAX_SEQUENCE_STEPS} 步`);
+    return rejected(total, null, 'invalid_input', 'stepCount');
   }
   const key = issue.path[2];
-  const message = key === 'push' ? 'push 需要一个完整的 HP 对象，矩阵各行须等宽'
-    : key === 'cmd' ? 'cmd 只能包含一个命令或运算符'
-    : key === 'keys' ? 'keys 需要非空的 HP 按键名数组'
-    : '每步只能包含 push 字符串、cmd 字符串或 keys 数组之一';
-  return rejected(total, step, 'invalid_input', message);
+  const diagnostic = key === 'push' ? 'invalidPush'
+    : key === 'cmd' ? 'invalidCommand'
+    : key === 'keys' ? 'invalidKeys'
+    : 'invalidStep';
+  return rejected(total, step, 'invalid_input', diagnostic);
 }

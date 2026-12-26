@@ -401,12 +401,20 @@ and the paper tape added during the call.
 The [result schema](../tools/packages/mac50g-agent/src/sequence/result.ts) checks
 step correspondence, the confirmed prefix, readback at every level, and the final
 stack together. The [delivery adapter](../tools/packages/mac50g-agent/src/sequence/delivery.ts)
-receives `{result, lcd}`. The first part of the model message is the JSON result
+receives the result, LCD attachment, and an optional local diagnostic key.
+The first part of the model message is the JSON result
 shown below. When a matching LCD frame exists, the second part is an `image/png`
 image. Otherwise the local `lcd` is `null` and the message omits the image. Web
 tool events use the same `result` without images. Incomplete operations also pass
 an `error` string so the existing interface can preserve the failure state. The
 development build registers the tool on its default path.
+
+For a host-generated failure, the adapter selects the message in the request
+language. Omitting the language preserves the Chinese fallback. Web events and
+debugger traces also carry an optional `errorText` pair for switching languages
+while the view is open. The pair and diagnostic key stay outside the model JSON.
+The original code, step, input receipt, and any recorded device data remain
+unchanged. Recordings without a diagnostic key retain their original message.
 
 This example comes from a real Q14 trace. The list in the first step was decoded
 from the raw stack object. Never substitute the text sent as input.

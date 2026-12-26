@@ -1,3 +1,5 @@
+import { SequenceProblem } from './sequence/diagnostic.js';
+
 // Use ALPHA once per letter, following the HP 50g key legends.
 const letters = [
   'soft1', 'soft2', 'soft3', 'soft4', 'soft5', 'soft6',
@@ -9,7 +11,7 @@ const digits = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', '
 
 export function entryKeys(value: unknown): string[] {
   if (typeof value !== 'string' || value.length > 100) {
-    throw new Error('单项 RPN 输入不能超过 100 个字符')
+    throw new SequenceProblem('entryLimit')
   }
   const text = value.trim()
   if (/^[A-Z][A-Z0-9]{0,23}$/.test(text)) {
@@ -20,7 +22,7 @@ export function entryKeys(value: unknown): string[] {
   }
   const list = /^\{\s*(\d+(?:\s+\d+)*)\s*\}$/.exec(text)
   if (!list) {
-    throw new Error('需要非负整数列表或大写字母数字命令')
+    throw new SequenceProblem('rpnEntry')
   }
   const numberText = list[1]!.replace(/\s+/g, ' ')
   const keys = [...numberText].map(char => char === ' ' ? 'space' : digits[Number(char)]!)
