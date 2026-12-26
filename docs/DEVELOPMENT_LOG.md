@@ -424,3 +424,12 @@ Append corrections with a clear reference to the original claim. See the
 - Compared the translations with the original cards. All six dataset tests passed,
   including ID, budget, and turn alignment. No model or ROM was used. The runner
   will select this dataset in a separate change.
+
+## 2026-12-26 — 0648 — Use English labels for original manual excerpts
+
+- Generated citations from stable book IDs and labeled standalone figures in English.
+  Preserved original passages, page references, bilingual debug fields, and the
+  read-only database. Documented the change to frozen rollout material hashes.
+- Six handbook tests passed in an isolated build. Three local keyword searches
+  verified 15 passages and their labels, including the G277 figure for “random
+  matrix”. No vector rebuild or live model call was needed.

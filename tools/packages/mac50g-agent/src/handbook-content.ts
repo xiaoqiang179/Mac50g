@@ -131,7 +131,9 @@ export function assembleHandbook(
       continue;
     }
     const pages = startPage === endPage ? String(startPage) : startPage + '–' + endPage;
-    const source = `[${handbookFormat} ${id} · ${hit.book} · ${pdf} PDF ${pages}]\n${original}`;
+    // Cite by stable book ID. The index's localized name stays in the debug record.
+    const title = hit.bookId === 'u' ? "User's Guide" : hit.bookId === 'a' ? "Advanced User's Reference" : 'Manual';
+    const source = `[${handbookFormat} ${id} · ${title} · ${pdf} PDF ${pages}]\n${original}`;
     if (!append(source)) {
       candidate.issue = 'text_budget';
       continue;
@@ -162,7 +164,7 @@ export function assembleHandbook(
         const data = read(imageId, remaining);
         if (data.byteLength > remaining) issue = 'image_budget';
         else if (!data.byteLength || data.byteLength !== bytes) issue = 'image_invalid';
-        else if (!append('[手册插图 · ' + pages.join(' / ') + ']')) issue = 'text_budget';
+        else if (!append('[Manual figure · ' + pages.join(' / ') + ']')) issue = 'text_budget';
         else {
           image = { type: 'image', mediaType: 'image/png', data: Buffer.from(data).toString('base64') };
           parts.push(image);

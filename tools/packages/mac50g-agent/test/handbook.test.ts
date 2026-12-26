@@ -23,14 +23,29 @@ test('Rank original text and sources, deduplicate figures, and omit search descr
   const { parts, summary } = assembleHandbook(report(block, second), read);
   assert.equal(read.mock.callCount(), 1);
   assert.deepEqual(parts.map(p => p.type), ['text', 'text', 'text', 'image']);
-  assert.deepEqual(parts[0], { type: 'text', text: '[original-v1 U1 · 用户指南 · guide.pdf PDF 5–7]\n' + block.original });
-  assert.deepEqual(parts[2], { type: 'text', text: '[手册插图 · U1 PDF 5 / U2 PDF 6]' });
+  assert.deepEqual(parts[0], { type: 'text', text: "[original-v1 U1 · User's Guide · guide.pdf PDF 5–7]\n" + block.original });
+  assert.deepEqual(parts[2], { type: 'text', text: '[Manual figure · U1 PDF 5 / U2 PDF 6]' });
   assert.deepEqual(parts[3], { type: 'image', mediaType: 'image/png', data: 'cG5n' });
   assert.deepEqual(summary.figures, [{ imageId: figure.imageId, blocks: ['U1', 'U2'] }]);
   assert.equal(summary.imageBytes, 3);
   assert.doesNotMatch(JSON.stringify(summary), /private/);
   assert.doesNotMatch(JSON.stringify(parts), /仅用于检索|index only|symbol|page/);
   assert.doesNotMatch(JSON.stringify(summary), /cG5n|original source/);
+});
+
+test('Citations follow book IDs while the original passage and bilingual debug fields stay intact', () => {
+  const hit = { ...block, id: 'C491', bookId: 'a', book: '高级参考手册', endPage: 5,
+    titleZh: '随机矩阵', titleEn: 'Random matrix', original: '  例\n[ 1  2 ]\n', images: [] };
+  const { parts, summary, selection } = assembleHandbook(report(hit), unused);
+  const citation = "[original-v1 C491 · Advanced User's Reference · guide.pdf PDF 5]\n" + hit.original;
+  assert.deepEqual(parts, [{ type: 'text', text: citation }]);
+  assert.equal(summary.textBytes, Buffer.byteLength(citation));
+  assert.deepEqual(assembleHandbook(report({ ...hit, book: 'Another label' }), unused).parts, parts);
+  for (const field of ['book', 'titleZh', 'titleEn', 'bodyZh', 'bodyEn'] as const) {
+    assert.equal(selection?.blocks[0][field], hit[field]);
+  }
+  assert.deepEqual(assembleHandbook(report({ ...hit, bookId: '?' }), unused).parts,
+    [{ type: 'text', text: '[original-v1 C491 · Manual · guide.pdf PDF 5]\n' + hit.original }]);
 });
 
 test('Limit retrieval to five hits, skip oversized blocks and orphan figures, and cap actual image bytes and count', () => {

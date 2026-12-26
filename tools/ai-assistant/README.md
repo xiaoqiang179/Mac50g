@@ -129,6 +129,13 @@ model receives the original English text from the top five blocks, their IDs, PD
 page numbers, and deduplicated standalone figures, subject to the limits below. Disabling
 LCD screenshots does not disable manual figures.
 
+The assistant uses the book ID to label citations in English and adds a `Manual figure`
+caption to each attached figure. It preserves the original passages and keeps localized
+book names and bilingual search descriptions in the local debugger. Updating the labels
+requires no database rebuild. The [rollout evaluator](../evals/rollout/trial.mjs) hashes
+the exact text and images sent to the model, including those labels. Start a new evaluation
+batch after a label change and keep the previous revision to reproduce frozen material.
+
 The limits are 48 KiB of text including citations and captions, 2 MiB of raw PNG data,
 and 24 images. Blocks or images that exceed the remaining budget are skipped in full.
 The assistant does not attach inline symbols or original page crops automatically.
