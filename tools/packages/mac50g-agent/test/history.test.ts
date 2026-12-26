@@ -2,8 +2,25 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { runAssistant } from "../src/assistant.js";
-import { boundTranscript, routeUserContent } from "../src/history.js";
+import { boundTranscript, routeUserContent, sequenceHistory } from "../src/history.js";
+import { createSequenceLedger } from "../src/sequence/ledger.js";
+import { fixture, operations } from "./sequence-host.js";
 import type { LLMProvider } from "../src/providers/provider.js";
+
+test("续做提供已出栈的中间读数和累计步号，不夹带原始对象标识或未执行步骤", async () => {
+  const f = await fixture();
+  const ledger = createSequenceLedger(f.initial, () => f.state);
+  await f.run(operations, { sequence: ledger.authorization() });
+  const [context] = sequenceHistory("原题", ledger.progress(), f.initial);
+  assert.equal(context.type, "text");
+  const data = JSON.parse(context.text.slice(context.text.indexOf("\n") + 1));
+  assert.equal(data.intent, "原题");
+  assert.deepEqual(data.confirmed, operations);
+  assert.deepEqual(data.receipts.map((r: { step: number; stack: typeof data.stack }) =>
+    [r.step, r.stack.levels[0].value]), [[1, "2"], [2, "2"], [3, "4"]]);
+  assert.equal(data.stack.levels[0].value, "4");
+  assert.doesNotMatch(context.text, /identities|permit|sessionID|writeID|rawBase64|nibblesBase64|local-only/);
+});
 
 test("历史只保留可见文本并丢掉过旧轮次", () => {
   const turns = boundTranscript([

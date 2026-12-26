@@ -2,9 +2,17 @@ import { isDeepStrictEqual } from 'node:util';
 import { authorizeSequence, type AuthorizationState, type SequenceAuthorization, type UncertainWrite } from './execute.js';
 import type { PreparedSequence } from './preflight.js';
 import type { SequenceObservation } from './readback.js';
+import type { SequenceStack } from './result.js';
+
+export interface SequenceReceipt {
+  step: number;
+  stack: SequenceStack;
+}
 
 export interface SequenceProgress {
   steps: PreparedSequence['steps'];
+  // 旧记录可能没有中间读回，不能用终栈倒推已出栈的值。
+  receipts?: SequenceReceipt[];
   snapshot: SequenceObservation;
   blocked: boolean;
   uncertain?: UncertainWrite;
@@ -30,6 +38,7 @@ export function createSequenceLedger(
   const state = structuredClone(readState());
   let snapshot = restored ? copySnapshot(restored.snapshot) : origin;
   let steps: SequenceProgress['steps'] = structuredClone(restored?.steps ?? []);
+  const receipts = structuredClone(restored?.receipts ?? []);
   let uncertain: UncertainWrite | undefined;
   let blocked = !state?.ready || !state.revision.trim() || !!restored?.blocked || !!restored?.uncertain;
   let ticket: SequenceAuthorization | undefined;
@@ -51,7 +60,11 @@ export function createSequenceLedger(
       if (ticket) return ticket;
       const next = authorizeSequence(snapshot, current, {
         initial: origin, steps,
-        settle(confirmed, latest, stop, attempted) {
+        settle(confirmed, latest, stop, attempted, stacks) {
+          // 工具每段从 1 编号。按已确认前缀换算整题序号，并与外部可变回执隔离。
+          for (const [i, stack] of stacks.entries()) {
+            receipts.push({ step: steps.length + i + 1, stack: structuredClone(stack) });
+          }
           uncertain = attempted;
           steps = confirmed;
           snapshot = latest;
@@ -73,7 +86,7 @@ export function createSequenceLedger(
       return ticket;
     },
     progress() {
-      return { steps: structuredClone(steps), snapshot: copySnapshot(snapshot), blocked,
+      return { steps: structuredClone(steps), receipts: structuredClone(receipts), snapshot: copySnapshot(snapshot), blocked,
         ...(uncertain && { uncertain: structuredClone(uncertain) }) };
     },
   };

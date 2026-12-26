@@ -10,7 +10,7 @@ import { MAX_SEQUENCE_STEPS } from './input.js';
 import type { SequenceAuthority, ValueRef } from './permissions.js';
 import { preflightSequence, type PreparedSequence, type SequenceScene } from './preflight.js';
 import { readSequenceSnapshot, type SequenceObservation } from './readback.js';
-import type { SequenceReply } from './result.js';
+import type { SequenceReply, SequenceStack } from './result.js';
 import { runSteps, stopped } from './steps.js';
 import { describeScene, observeStage } from './trace.js';
 import { parseSequence, rejected } from './validation.js';
@@ -45,7 +45,7 @@ interface Continuation {
   initial: SequenceObservation;
   steps: PreparedSequence['steps'];
   settle(steps: PreparedSequence['steps'], snapshot: SequenceObservation, blocked: boolean,
-    uncertain?: UncertainWrite): void;
+    uncertain: UncertainWrite | undefined, stacks: SequenceStack[]): void;
 }
 
 // 同一进程抢占同一设备时直接拒绝，不能排队后在已变化的现场执行旧提案。跨进程由宿主锁仲裁。
@@ -221,7 +221,12 @@ export function authorizeSequence(
               attempted: { ...local, steps: [step], keyCount: step.keys.length } };
           }
         }
-        continuation.settle(full.steps.slice(0, end), latest, result.status !== 'completed', uncertain);
+        // 失败步也可能读到栈，尤其是末步解锁回执丢失时。只有 executed 以内的读回可作答复依据。
+        const stacks = result.steps.slice(0, result.executed).map(({ stack }) => {
+          if (!stack) throw Error('已确认步骤缺少完整栈');
+          return stack;
+        });
+        continuation.settle(full.steps.slice(0, end), latest, result.status !== 'completed', uncertain, stacks);
       }
       return reply;
     },

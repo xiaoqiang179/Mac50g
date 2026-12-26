@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { RPL_PROLOG } from '@mac50g/shared';
+import { restoreSequence } from '../src/resume.js';
 import { encodeCommand } from '../src/sequence/command.js';
 import { createSequenceLedger, type SequenceLedger } from '../src/sequence/ledger.js';
 import { MAX_SEQUENCE_STEPS } from '../src/sequence/input.js';
-import { fixture, operations } from './sequence-host.js';
+import { readSequenceSnapshot } from '../src/sequence/readback.js';
+import { countedFixture, fixture, operations } from './sequence-host.js';
 import { integer, sample } from './sequence-sample.js';
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
@@ -49,6 +51,9 @@ test('Q12 三步后只提交剩余 SWAP、RANK，错误位置按本段报告，�
   assert.deepEqual(f.press().slice(3), [encodeCommand('SWAP').keys, encodeCommand('RANK').keys]);
   const progress = ledger.progress();
   assert.deepEqual(progress.steps.map(s => s.step), [1, 2, 3, 4, 5]);
+  // 补救后矩阵已出栈，仍应能按原题的步骤号查询两段的逐层实测值。
+  assert.deepEqual(progress.receipts, [...first.steps, ...fix.steps].map(({ stack }, i) => ({ step: i + 1, stack })));
+  assert.equal(progress.receipts![0].stack.levels[0].type, 'matrix');
   const end = progress.steps[4].expected;
   assert.deepEqual(end, [{ cmd: 'RANK', args: [{ input: 1 }] }, { cmd: 'DET', args: [{ input: 1 }] }, { level: 1 }]);
   assert.deepEqual(progress.snapshot.stack, fix.stack);
@@ -127,14 +132,17 @@ test('并发签发、复用旧授权、修改外部进度均无法重新执行�
   assert.equal(denied.status, 'rejected');
   const copy = ledger.progress();
   copy.steps.splice(0);
+  copy.receipts![0].stack.levels[0].value = '9';
   copy.snapshot.identities.fill('forged');
   copy.snapshot.frame!.pixels.fill(1);
   ok.stack.levels[0].value = '6';
+  ok.steps[0].stack!.levels[0].value = '8';
   assert.equal((await f.run([cmd('DUP')], { sequence: old })).status, 'rejected');
   assert.equal((await run(f, ledger, operations[0])).status, 'rejected');
   assert.equal((await run(f, ledger, cmd('DUP'))).status, 'completed');
   assert.equal((await run(f, ledger, cmd('+'))).status, 'completed');
   assert.deepEqual(ledger.progress().steps.map(s => s.op), operations);
+  assert.deepEqual(ledger.progress().receipts?.map(r => r.stack.levels[0].value), ['2', '2', '4']);
   assert.deepEqual(f.press(), [['two', 'enter'], ['enter'], ['add']]);
 });
 
@@ -221,11 +229,80 @@ test('后缀执行中断与回执丢失保留确认前缀，失败步骤和未�
     const progress = ledger.progress();
     assert.equal(progress.blocked, true);
     assert.deepEqual(progress.steps.map(s => s.op), operations.slice(0, 2));
+    assert.deepEqual(progress.receipts?.map(r => [r.step, r.stack.levels.map(l => l.value)]),
+      [[1, ['2', '7']], [2, ['2', '2', '7']]]);
     assert.deepEqual(progress.snapshot.stack?.levels.map(l => l.value), ['2', '2', '7']);
     assert.equal(ledger.authorization(), undefined);
     assert.equal((await f.run([cmd('+')], { sequence: old })).status, 'rejected');
     assert.deepEqual(f.press(), [['two', 'enter'], ['enter'], ['add']]);
   }
+});
+
+async function lostSecondReceipt() {
+  const f = await countedFixture();
+  const serve = f.transport.handle;
+  f.transport.handle = async (...args) => {
+    // 宿主已按键并更新输入计数，只丢弃回程响应。
+    const result = await serve(...args);
+    if (args[0] === 'press_keys' && f.count() === 2) throw Error('丢失回执');
+    return result;
+  };
+  const observe = () => readSequenceSnapshot(f.context.mcp, { intervalMs: 1, timeoutMs: 600 });
+  return { f, observe, initial: await observe() };
+}
+
+test('丢失打印回执只保留确认前缀，复核后追加一次读回并从下一步续做', async () => {
+  const { f, observe, initial } = await lostSecondReceipt();
+  f.state.permit.prints = [{ kind: 'object', target: { input: 1 } }];
+  const paper = { ...f.raw().printer, text: '2', lineCount: 1, rawBase64: Buffer.from('2\r\n').toString('base64'), bytes: 3 };
+  f.frames[2] = { ...f.raw(2, 7), printer: paper };
+  f.frames[3] = { ...f.raw(2, 2, 7), printer: paper };
+  const ledger = createSequenceLedger(initial, () => f.state);
+  const result = await run(f, ledger, operations[0], cmd('PR1'), cmd('DUP'));
+  assert.equal(result.status, 'unknown');
+  const progress = ledger.progress();
+  assert.ok(progress.uncertain);
+  assert.deepEqual(progress.receipts, [{ step: 1, stack: result.steps[0].stack }]);
+  const record = { initial, progress, trial: f.state, verified: false };
+  const fresh = await observe();
+  const stale = { ...fresh, device: { ...fresh.device!, lastWriteID: 'other' } };
+  assert.equal(restoreSequence(record, stale), undefined);
+  const recovered = restoreSequence(record, fresh);
+  assert.ok(recovered);
+  assert.deepEqual(recovered.receipts, [...progress.receipts, { step: 2, stack: fresh.stack }]);
+  assert.equal(progress.receipts.length, 1);
+  assert.deepEqual(restoreSequence({ ...record, progress: recovered }, fresh)?.receipts, recovered.receipts);
+  // 旧检查点没有第 1 步读回，补证也只能为实际复核过的第 2 步作证。
+  const legacy = restoreSequence({ ...record, progress: { ...progress, receipts: undefined } }, fresh);
+  assert.deepEqual(legacy?.receipts, [{ step: 2, stack: fresh.stack }]);
+  const resumed = createSequenceLedger(initial, () => f.state, recovered);
+  const last = await run(f, resumed, cmd('DUP'));
+  assert.equal(last.status, 'completed');
+  assert.deepEqual(resumed.progress().receipts, [...recovered.receipts, { step: 3, stack: last.stack }]);
+  assert.deepEqual(f.press(), [['two', 'enter'], encodeCommand('PR1').keys, ['enter']]);
+});
+
+test('丢失生成回执只用新读回补证，原尺寸不能冒充新矩阵，矩阵出栈后仍可核对', async () => {
+  const { f, observe, initial } = await lostSecondReceipt();
+  const value = '{2 2}';
+  f.state.permit = { ...f.state.permit, inputs: [{ value }], generations: ['RANM'], maxKeys: 256 };
+  f.frames[1] = read(f, container(RPL_PROLOG.DOLIST, integer(2), integer(2)));
+  f.frames[2] = read(f, matrix([2, 2], [1, 2]));
+  f.frames[3] = f.raw(2, 7);
+  const ledger = createSequenceLedger(initial, () => f.state);
+  const first = await run(f, ledger, { push: value }, cmd('RANM'), cmd('DET'));
+  assert.equal(first.status, 'unknown');
+  const progress = ledger.progress();
+  assert.equal(progress.receipts?.length, 1);
+  const fresh = await observe();
+  const recovered = restoreSequence({ initial, progress, trial: f.state, verified: false }, fresh);
+  assert.ok(recovered);
+  const resumed = createSequenceLedger(initial, () => f.state, recovered);
+  assert.equal((await run(f, resumed, cmd('DET'))).status, 'completed');
+  const receipts = resumed.progress().receipts!;
+  assert.deepEqual(receipts.map(r => [r.step, r.stack.levels[0].type]), [[1, 'list'], [2, 'matrix'], [3, 'integer']]);
+  assert.deepEqual(receipts[1].stack, fresh.stack);
+  assert.deepEqual(f.press().slice(1), [encodeCommand('RANM').keys, encodeCommand('DET').keys]);
 });
 
 test('跨段身份校验沿用授权旧层和步骤实测身份，不能用同类别的其他对象替换副本', async () => {

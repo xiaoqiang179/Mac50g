@@ -76,7 +76,7 @@ export function routeUserContent(intent: string, turns: readonly TranscriptTurn[
   return `最近对话：\n${lines}\n\n本轮请求：${intent}`;
 }
 
-/** 续做只给原题、已核实前缀与最新读回。不能泄露批次标识、许可、目标依赖或未发出的步骤。 */
+/** 续做只给原题和已核实的读回。不能泄露批次标识、许可、目标依赖或未发出的步骤。 */
 export function sequenceHistory(intent: string, progress: import('./sequence/ledger.js').SequenceProgress,
     initial: import('./sequence/readback.js').SequenceObservation) {
   const { snapshot, steps } = progress;
@@ -84,6 +84,8 @@ export function sequenceHistory(intent: string, progress: import('./sequence/led
   const prints = steps.filter(step => step.print).length;
   const context = {
     intent, confirmed, prints, originalDepth: initial.stack?.depth,
+    // 已出栈的中间值只能取自逐步读回，不能靠最新栈或聊天记录重建。
+    receipts: progress.receipts ?? [],
     stack: snapshot.stack, display: snapshot.frame!.display,
     printer: paperDelta(initial.paper, snapshot.paper),
   };

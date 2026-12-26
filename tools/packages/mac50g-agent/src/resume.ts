@@ -44,11 +44,13 @@ export function openSequenceTurn(checkpoint: Checkpoint | undefined, trial: Sequ
 }
 
 export function restoreSequence(record: SequenceRecord, fresh: SequenceObservation): SequenceProgress | undefined {
-  const { snapshot, steps, blocked, uncertain } = record.progress;
+  const { snapshot, steps, blocked, uncertain, receipts = [] } = record.progress;
   if (uncertain) {
-    if (!reconcileUnknownStep(snapshot, fresh, uncertain.attempted, uncertain.writeID)) return;
-    return { steps: [...steps, uncertain.step], snapshot: fresh, blocked: false };
+    if (!fresh.stack || !reconcileUnknownStep(snapshot, fresh, uncertain.attempted, uncertain.writeID)) return;
+    // 只有批次及副作用均已补证，才能把这次新读回并入原任务，不能采用失联时的尝试记录。
+    const receipt = { step: steps.length + 1, stack: fresh.stack };
+    return { steps: [...steps, uncertain.step], receipts: structuredClone([...receipts, receipt]), snapshot: fresh, blocked: false };
   }
   if (blocked || !sameSequenceScene(snapshot, fresh)) return;
-  return { steps, snapshot: fresh, blocked: false };
+  return { steps, receipts: structuredClone(receipts), snapshot: fresh, blocked: false };
 }
