@@ -711,3 +711,14 @@ Append corrections with a clear reference to the original claim. See the
   with scripted pauses and no device. Initialized and rescored blank plans for
   all 12 selectors. Previously frozen reviews still need their original scorer.
   No live model results are implied.
+
+## 2026-12-26 — 0678 — English summaries for calculator basics through matrices
+
+- Add chapter 1–10 companions in `tools/ai-assistant/skills/en/`. Keep the original
+  file names, line positions, 113 headings, seven fenced examples and inline
+  command tokens aligned with the indexed sources. Leave all source digests intact.
+- Check RND and TRNC against C527 and C674 and replay the examples on an isolated
+  HP 50g 2.15 ROM. Read 1.46 and 1.45 respectively. For (3.5,−1.2) read magnitude
+  3.7 and ARG −0.330297354829 in RAD. Verify the two different signs in the vector
+  example with stable LCD reads, yielding final components 0 and −6. Document
+  the differences with the source at the point of use.
