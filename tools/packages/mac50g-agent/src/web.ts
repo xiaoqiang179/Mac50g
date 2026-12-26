@@ -1,10 +1,11 @@
+import { z } from 'zod';
 import { createCheckpoint } from './checkpoint.js';
 import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { extname, join, normalize, resolve, sep } from 'node:path';
-import { isAbortError, RunStopped } from './abort.js';
+import { bindTimeoutSignal, isAbortError, RunStopped } from './abort.js';
 import { agentBuildID, sessionHistory } from './session-trace.js';
 import { runAssistant, type AssistantParams } from './assistant.js';
 import { isTrialProvider, type SequenceTrial } from './sequence/dialogue.js';
@@ -21,7 +22,22 @@ import { Mac50gMCPClient } from './mcp-client.js';
 import { ModelError, ModelListError, requireModel } from './providers/models.js';
 import { createProvider, type ProviderName } from './providers/factory.js';
 import type { SandboxConnection } from './sandbox/client.js';
-import { SandboxSession } from './sandbox/session.js';
+import { SandboxSession, type VerifiedSandbox } from './sandbox/session.js';
+import { applySandbox } from './sandbox/apply.js';
+import type { SequenceReview } from './sequence/review.js';
+
+const handoffRequest = z.strictObject({
+  conversationId: z.string().min(1).max(256), ticket: z.uuid(), action: z.enum(['apply', 'document']),
+  language: z.enum(['en', 'zh-Hans']), debugLink: z.boolean().optional(),
+});
+
+interface Offer {
+  ticket: string;
+  expires: number;
+  intent: string;
+  provider: Pick<AssistantParams['provider'], 'name' | 'model'>;
+  result: VerifiedSandbox;
+}
 
 // The ai-elements-vue chat page supplies the request and provider.
 // The server exposes calculator operations only and streams progress over SSE.
@@ -167,12 +183,64 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
   const consumed = sequenceTrial ? new Set<string>() : undefined;
   // Run one local task at a time. Discard the previous session on a window switch or reload.
   let conversation: { id: string; traceId: string; turn: number; checkpoint: ReturnType<typeof createCheckpoint>;
-    sandbox?: SandboxSession } | undefined;
+    sandbox?: SandboxSession; offer?: Offer } | undefined;
   let pending: {
     id: string;
     sequence: boolean;
     finish: (approved: boolean, reason: 'user' | 'automatic') => void;
   } | undefined;
+  const calculator = () => createMCPClient ? createMCPClient() : new Mac50gMCPClient({
+    command: process.execPath,
+    args: [options.serverEntry],
+    env: { MAC50G_CONTROL_SOCKET: options.socketPath },
+  });
+
+  function stream(res: ServerResponse, run: AbortController, logger: () => ConversationLog | undefined,
+      handoff = false) {
+    res.writeHead(200, {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-cache',
+      connection: 'keep-alive',
+      'x-accel-buffering': 'no',
+    });
+
+    const onClientGone = () => {
+      if (!res.writableEnded) run.abort();
+    };
+    res.on('close', onClientGone);
+    const confirm = (request: object, signal: AbortSignal) => new Promise<boolean>(resolve => {
+      const id = randomUUID();
+      const started = performance.now();
+      function finish(approved: boolean, reason: 'user' | 'automatic' | 'aborted' | 'disconnected') {
+        // Keep the approval source and outcome only. Traces cannot restore credentials or callbacks.
+        const log = logger();
+        if (log?.trace) log.write('confirmation_result', {
+          status: approved ? 'approved' : reason === 'user' ? 'declined' : 'cancelled',
+          reason, durationMs: Math.round(performance.now() - started),
+        });
+        signal.removeEventListener('abort', cancel);
+        if (pending?.id === id) pending = undefined;
+        resolve(approved);
+      }
+      const cancel = () => finish(false, signal.aborted ? 'aborted' : 'disconnected');
+      pending = { id, sequence: !handoff && 'kind' in request && request.kind === 'sequence', finish };
+      signal.addEventListener('abort', cancel, { once: true });
+      if (signal.aborted || !writeSSE(res, { type: 'confirmation', id, ...request })) cancel();
+    });
+    // The browser receives no device identity, permission or restorable plan.
+    const review: SequenceReview['confirm'] =
+      ({ intent, operations, goals, prints, generations, preservedDepth, wake, completedSteps }, signal) =>
+        confirm({ kind: 'sequence', ...(handoff && { handoff }), intent, operations, goals, prints, generations,
+          preservedDepth, ...(wake && { wake }), ...(completedSteps && { completedSteps }) }, signal);
+    const onEvent = (event: AgentEvent) => {
+      if (!writeSSE(res, event)) {
+        run.abort();
+        throw new Error('The client disconnected');
+      }
+    };
+    return { onClientGone, confirm, review, onEvent };
+  }
+
   const server = createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/api/health') {
       writeJSON(res, 200, { ok: true, ...(options.sandbox && { sandbox: true }) });
@@ -200,6 +268,71 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       writeJSON(res, 200, { ok: gate.cancel() });
       return;
     }
+    if (req.method === 'POST' && req.url === '/api/handoff') {
+      const request = await readRequest<{ language?: string }>(req, res);
+      if (!request) return;
+      const { language, text } = request;
+      const input = handoffRequest.safeParse(request.body).data;
+      if (!input) return writeJSON(res, 400, { code: 'invalidJSON', error: text.approval });
+      const offer = conversation?.offer;
+      const sandbox = conversation?.sandbox;
+      const message = localText(language).handoff;
+      if (!conversation || input.conversationId !== conversation.id || !sandbox || !offer ||
+          offer.ticket !== input.ticket || performance.now() >= offer.expires || !sandbox.owns(offer.result.source) ||
+          !(input.action === 'apply' ? offer.result.application : offer.result.document)) {
+        return writeJSON(res, 409, { code: 'handoffExpired', error: message.expired });
+      }
+      const run = gate.enter();
+      if (!run) return writeJSON(res, 409, { code: 'busy', error: text.busy });
+      // Claim once before any await. A disconnect, refusal or lost receipt cannot replay a print or a save.
+      conversation.offer = undefined;
+      let log: ConversationLog | undefined;
+      let connection: MCPToolHandle | undefined;
+      const { onClientGone, review, onEvent } = stream(res, run, () => log, true);
+      const startedAt = Date.now();
+      const timeoutMs = input.action === 'document' ? 600_000 : assistantTimeout(options.timeoutMs, true, false);
+      const bound = bindTimeoutSignal(run.signal, timeoutMs);
+      const route = input.action === 'apply' ? 'sequence' : 'sandbox';
+      try {
+        log = await openConversationLogOrWarn({
+          conversationId: conversation.traceId, turnId: ++conversation.turn, agentBuild: agentBuildID,
+          executor: 'sequence', provider: 'local', intent: offer.intent, options: { handoff: input.action, timeoutMs },
+        });
+        if (log && input.debugLink) writeSSE(res, { type: 'run_started', runId: log.runId });
+        log?.write('agent_decision', { stage: 'handoff', status: 'requested', action: input.action });
+        let result;
+        if (input.action === 'document') {
+          const opened = await sandbox.handoff(offer.result.source, 'document', bound.signal);
+          result = { answer: opened ? message.opened : message.unchanged, keys: [], toolCallCount: 0,
+            verified: false, readBack: false, mismatch: false };
+          log?.write('agent_decision', { stage: 'handoff', action: 'document', status: opened ? 'opened' : 'unchanged' });
+        } else {
+          result = await applySandbox(offer.result, {
+            intent: offer.intent, provider: offer.provider, language, sandbox, checkpoint: conversation.checkpoint,
+            confirm: review, log, onEvent, options: { timeoutMs }, signal: bound.signal,
+            openCalculator: async signal => {
+              const client = calculator();
+              connection = client;
+              await client.connect?.(signal);
+              return client;
+            },
+          });
+        }
+        log?.write('run_end', { status: 'ok', durationMs: Date.now() - startedAt, route, result });
+        writeSSE(res, { type: 'done', result });
+      } catch {
+        log?.write('run_end', { status: 'error', durationMs: Date.now() - startedAt, route, reason: 'handoffUnknown' });
+        writeSSE(res, { type: 'error', code: 'handoffUnknown', message: message.uncertain });
+      } finally {
+        bound.dispose();
+        res.off('close', onClientGone);
+        await flushConversationLog(log);
+        await connection?.close().catch(() => {});
+        if (!res.writableEnded) res.end();
+        gate.leave(run);
+      }
+      return;
+    }
     if (req.method === 'POST' && req.url === '/api/run') {
       const request = await readRequest<{
         language?: string;
@@ -221,7 +354,8 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       if (body.sandboxOnly !== undefined && typeof body.sandboxOnly !== 'boolean' ||
           body.conversationId !== undefined && typeof body.conversationId !== 'string' ||
           ['sequenceTrial', 'sequenceReview', 'sequenceRollout', 'executor', 'approvalMode', 'autoApprove',
-            'sandbox', 'sandboxLookup', 'sandboxSession', 'connection', 'socketPath', 'deviceAccess', 'target', 'copy']
+            'sandbox', 'sandboxLookup', 'sandboxSession', 'connection', 'socketPath', 'deviceAccess', 'target', 'copy',
+            'handoff', 'application', 'onSandboxSuccess', 'ticket', 'action', 'source', 'offer']
         .some(key => Object.hasOwn(body, key))) {
         return writeJSON(res, 400, { code: 'invalidJSON', error: text.approval });
       }
@@ -250,19 +384,10 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         return;
       }
 
-      res.writeHead(200, {
-        'content-type': 'text/event-stream; charset=utf-8',
-        'cache-control': 'no-cache',
-        connection: 'keep-alive',
-        'x-accel-buffering': 'no',
-      });
-
-      const onClientGone = () => {
-        if (!res.writableEnded) run.abort();
-      };
-      res.on('close', onClientGone);
-      const timeoutMs = assistantTimeout(options.timeoutMs, !!options.sandbox, body.sandboxOnly);
+      if (conversation) conversation.offer = undefined;
       let log: ConversationLog | undefined;
+      const { onClientGone, confirm, review, onEvent } = stream(res, run, () => log);
+      const timeoutMs = assistantTimeout(options.timeoutMs, !!options.sandbox, body.sandboxOnly);
       let connection: MCPToolHandle | undefined;
       try {
         const proposal = sequenceTrial?.(body.intent);
@@ -272,11 +397,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
           model,
           baseURL: body.baseURL || undefined,
         });
-        const mcp = body.sandboxOnly ? undefined : createMCPClient ? createMCPClient() : new Mac50gMCPClient({
-          command: process.execPath,
-          args: [options.serverEntry],
-          env: { MAC50G_CONTROL_SOCKET: options.socketPath },
-        });
+        const mcp = body.sandboxOnly ? undefined : calculator();
         if (!mcp && !body.sandboxOnly) throw Error('The injected factory did not return a calculator client.');
         connection = mcp;
         const id = body.conversationId;
@@ -304,36 +425,14 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         });
         if (log && body.debugLink === true) writeSSE(res, { type: 'run_started', runId: log.runId });
         const history = sessionHistory(log, body.history, body.historySelection);
-        const confirm = (request: object, signal: AbortSignal) => new Promise<boolean>(resolve => {
-          const id = randomUUID();
-          const started = performance.now();
-          function finish(approved: boolean, reason: 'user' | 'automatic' | 'aborted' | 'disconnected') {
-            // Keep the approval source and outcome only. Traces cannot restore credentials or callbacks.
-            if (log?.trace) log.write('confirmation_result', {
-              status: approved ? 'approved' : reason === 'user' ? 'declined' : 'cancelled',
-              reason, durationMs: Math.round(performance.now() - started),
-            });
-            signal.removeEventListener('abort', cancel);
-            if (pending?.id === id) pending = undefined;
-            resolve(approved);
-          }
-          const cancel = () => finish(false, signal.aborted ? 'aborted' : 'disconnected');
-          pending = { id, sequence: 'kind' in request && request.kind === 'sequence', finish };
-          signal.addEventListener('abort', cancel, { once: true });
-          if (signal.aborted || !writeSSE(res, { type: 'confirmation', id, ...request })) cancel();
-        });
+        let candidate: VerifiedSandbox | undefined;
         const result = await runAssistant({
+          onSandboxSuccess(value) { candidate = value; },
           checkpoint: conversation.checkpoint,
           sandbox: conversation.sandbox, sandboxOnly: body.sandboxOnly,
           sandboxLookup: options.sandboxLookup?.(run.signal),
           sequenceTrial: proposal,
-          sequenceReview: proposal ? undefined : {
-            // Expose allowlisted local fields only. Keep device identities, grants, and restorable
-            // execution handles off the page.
-            confirm: ({ intent, operations, goals, prints, generations, preservedDepth, wake, completedSteps }, signal) =>
-              confirm({ kind: 'sequence', intent, operations, goals, prints, generations, preservedDepth,
-                ...(wake && { wake }), ...(completedSteps && { completedSteps }) }, signal),
-          },
+          sequenceReview: proposal ? undefined : { confirm: review },
           lookupHandbook: options.lookupHandbook,
           confirmClear: confirm,
           language,
@@ -352,14 +451,17 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
             vision: body.vision === true,
           },
           log,
-          onEvent: (event: AgentEvent) => {
-            if (!writeSSE(res, event)) {
-              run.abort();
-              throw new Error('The client disconnected');
-            }
-          },
+          onEvent,
         });
-        writeSSE(res, { type: 'done', result });
+        // The opaque handle is added only to this live response, after the agent log has closed.
+        if (id && !run.signal.aborted && result.sandbox && result.verified && candidate &&
+            conversation.sandbox?.owns(candidate.source)) {
+          const ticket = randomUUID();
+          conversation.offer = { ticket, result: candidate, intent: body.intent, expires: performance.now() + 600_000,
+            provider: { name: provider.name, model: provider.model } };
+          const handoff = { ticket, apply: !!candidate.application, document: candidate.document };
+          if (!writeSSE(res, { type: 'done', result: { ...result, handoff } })) conversation.offer = undefined;
+        } else writeSSE(res, { type: 'done', result });
       } catch (error) {
         if (!(error instanceof RunStopped) && !isAbortError(error) && !run.signal.aborted) {
           writeSSE(res, {

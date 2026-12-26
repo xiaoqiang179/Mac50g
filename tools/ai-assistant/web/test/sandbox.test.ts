@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import vue from '@vitejs/plugin-vue'
 import { createServer } from 'vite'
@@ -38,7 +38,7 @@ test('offer sandbox mode only when the local health response explicitly supports
     assert.deepEqual(call.arguments, ['/api/health', { cache: 'no-store', redirect: 'error' }])
 })
 
-test('show the chat option only on a capable host and reset it on a new conversation without opening the debugger', async context => {
+async function chatPage(context: TestContext) {
   const root = fileURLToPath(new URL('../../../', import.meta.url))
   const server = await createServer({
     root, configFile: false, plugins: [vue()], resolve: { alias: { '@': root + 'src' } },
@@ -62,6 +62,11 @@ test('show the chat option only on a capable host and reset it on a new conversa
     })
   }
 
+  return { App, language, writes }
+}
+
+test('show the chat option only on a capable host and reset it on a new conversation without opening the debugger', async context => {
+  const { App, language, writes } = await chatPage(context)
   let supported = true
   const sent: RunPayload[] = []
   context.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
@@ -101,6 +106,98 @@ test('show the chat option only on a capable host and reset it on a new conversa
   assert.equal(Object.hasOwn(sent[1], 'sandboxOnly'), false)
   assert.notEqual(sent[0].conversationId, sent[1].conversationId)
   assert.doesNotMatch(writes.join(''), /sandbox|approval/i)
+})
+
+test('offer only the latest result, consume both choices on click and keep manual delivery turns out of model history', async context => {
+  const { App, language, writes } = await chatPage(context)
+  const ticket = 'de3aabe9-caf2-4b12-b4bc-81fcfa358c01'
+  const handoff = { ticket, apply: true, document: true }
+  const review = {
+    type: 'confirmation', kind: 'sequence', handoff: true, id: 'manual', intent: 'Print',
+    operations: ['PUSH 42', 'PR1'], goals: ['42'], generations: [], prints: ['42'], preservedDepth: 0,
+  }
+  const sent: { url: string; body: Record<string, unknown> }[] = []
+  let pending: ReadableStreamDefaultController<Uint8Array>
+  const packet = (event: unknown) => new TextEncoder().encode('data: ' + JSON.stringify(event) + '\n\n')
+  const done = (answer: string, result = {}) => packet({ type: 'done', result: {
+    answer, keys: [], toolCallCount: 0, verified: false, readBack: false, mismatch: false, ...result,
+  } })
+  context.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url === '/api/health') return Response.json({ ok: true, sandbox: true })
+    if (url === '/api/models') return Response.json({ models: ['test'] })
+    const body = JSON.parse(String(init.body))
+    sent.push({ url, body })
+    if (url === '/api/run') return new Response(body.intent === 'next' ? done('Next') : done('Plot', { ...evidence, handoff }))
+    if (url === '/api/handoff' && body.action === 'document') return new Response(done('Document saved'))
+    if (url === '/api/handoff') return new Response(new ReadableStream({
+      start(controller) { pending = controller; controller.enqueue(packet(review)) },
+    }))
+    assert.equal(url, '/api/confirm')
+    pending.enqueue(body.approved ? done('Applied locally', { verified: true, readBack: true, keys: ['PR1'] }) : done('Declined'))
+    pending.close()
+    return new Response(null, { status: 200 })
+  })
+
+  async function render(action?: 'apply' | 'document' | 'supersede', approved = true) {
+    sent.length = 0
+    const html = await renderToString(h({
+      ...App,
+      async setup(props: unknown, ctx: unknown) {
+        const state = App.setup(props, ctx)
+        await new Promise(resolve => setImmediate(resolve))
+        state.approvalMode.value = action === 'document' ? 'sandbox' : 'automatic'
+        await state.onSubmit({ text: 'Plot', files: [] })
+        const id = state.messages.value.at(-1).id
+        assert.equal(sent.length, 1)
+        assert.equal(state.offer.value.ticket, ticket)
+        if (action === 'supersede') {
+          const next = state.onSubmit({ text: 'next', files: [] })
+          assert.equal(state.offer.value, undefined)
+          await next
+          await state.deliver(id, 'document')
+          assert.deepEqual(sent.map(call => call.url), ['/api/run', '/api/run'])
+        }
+        else if (action) {
+          if (!handoff.apply) await state.deliver(id, 'apply')
+          const delivery = state.deliver(id, action)
+          await state.deliver(id, action)
+          await new Promise(resolve => setImmediate(resolve))
+          assert.equal(state.offer.value, undefined)
+          assert.deepEqual(sent.slice(1), [{ url: '/api/handoff', body: {
+            conversationId: state.conversationId, ticket, action, language: language.value, debugLink: true,
+          } }])
+          if (action === 'apply') {
+            assert.deepEqual(state.confirmation.value, review)
+            assert.match(state.scope.value, /手动确认/)
+            await state.confirmAction(review.id, approved)
+            assert.deepEqual(sent.at(-1), { url: '/api/confirm', body: { id: review.id, approved } })
+          }
+          await delivery
+          await state.deliver(id, action)
+          assert.equal(state.approvalMode.value, action === 'document' ? 'sandbox' : 'automatic')
+          assert.equal(state.messages.value.length, 4)
+          const history = requestHistory(state.messages.value, true)
+          assert.equal(history.historySelection?.length, 2)
+          assert.doesNotMatch(JSON.stringify(history), /Applied locally|Document saved|Declined/)
+        }
+        assert.equal(JSON.stringify(state.messages.value).includes(ticket), false)
+        return state
+      },
+    }))
+    assert.equal((html + writes.join('')).includes(ticket), false)
+    return html
+  }
+  language.value = 'zh-Hans'
+  assert.match(await render(), /审核并应用到前台.*另存并打开独立文档/s)
+  assert.doesNotMatch(await render('supersede'), /审核并应用到前台|另存并打开独立文档/)
+  assert.match(await render('apply'), /审核并应用到前台.*Applied locally/s)
+  assert.match(await render('apply', false), /审核并应用到前台.*Declined/s)
+  language.value = 'en'
+  handoff.apply = false
+  const limited = await render()
+  assert.match(limited, /could not be verified.*Save and open a separate document/s)
+  assert.doesNotMatch(limited, /Review and apply/)
+  assert.match(await render('document'), /Save and open a separate document.*Document saved/s)
 })
 
 test('send only the chat restriction and block both forms of foreground approval, even with a stale auto-run choice', async context => {

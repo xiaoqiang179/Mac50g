@@ -1330,3 +1330,9 @@ Append corrections with a clear reference to the original claim. See the
 - Run the typed proposal once through the existing foreground controller, with only model metadata and a new revision. Recheck the private source before connecting and again after approval. Exclude old stack rights, unrelated prior results and different angle settings, including on wake.
 - Verify the foreground result types, values, protected suffix and actual object prints from the execution ledger. A changed result reports the foreground measurement. No unverified handoff saves a resumable suffix.
 - Passed 35 simulated host tests for application, review, wake and localized diagnostics. Scenarios include refusal, same-value reentry, stale source, angle mismatch, a changed answer and a lost print receipt after acceptance.
+
+## 2026-12-27 — 0726 — Offer one-time handoff actions in the current chat
+
+- Show a separate foreground review or native document action on the latest eligible private result. Keep the opaque ticket out of messages, history, storage and traces. Expire prior offers on a new turn or conversation and claim each before any asynchronous work.
+- Accept only the chat, ticket, action, language and debugger opt-in. Reject automatic approval, arbitrary operation fields and duplicate confirmations on this route. Run handoff locally, with no model request or provider credentials. Keep handoff messages out of subsequent model history.
+- All 44 targeted Node tests and 72 Vue tests passed. Exercised real loopback streams with simulated devices and planner, strict manual review, replay, forged inputs, document-only results and disconnection. Web type checking and production build passed.

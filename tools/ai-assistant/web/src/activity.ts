@@ -84,7 +84,7 @@ export function completeMessage(message: ChatMessage, result: Extract<StreamEven
   // Clarifications and recaps have no device checks. Keep the question for the next turn without fabricating a failed readback.
   const { status, displayText, stack, verified, readBack, mismatch } = result
   if (!result.sandbox && !status && !verified && !mismatch && !readBack && displayText === undefined && !stack && !result.keys.length) {
-    if (result.toolCallCount === 0) return
+    if (message.localOnly || result.toolCallCount === 0) return
     // resolve_turn counts as a call and manual searches are counted separately. Inspect the cards to detect a recap-only turn.
     const calls = message.activity.flatMap(e => e.type === 'tool' && e.tool.name !== 'search_hp50g_manual' ? [e.tool] : [])
     if (calls.length === 1 && calls[0].name === 'read_recap' && calls[0].status === 'done') return
@@ -153,7 +153,7 @@ function historyStatus(message: ChatMessage): HistorySelection['status'] {
 
 // Carry only completed replies into the next turn. The server handles protocol replay of reasoning and signatures within a tool loop.
 export function modelHistory(messages: ChatMessage[]): RunPayload['history'] {
-  return messages.filter(m => historyStatus(m) === 'kept').map(message => ({
+  return messages.filter(m => !m.localOnly && historyStatus(m) === 'kept').map(message => ({
     role: message.role,
     content: message.text.trim(),
   }))
@@ -161,6 +161,8 @@ export function modelHistory(messages: ChatMessage[]): RunPayload['history'] {
 
 export function requestHistory(messages: ChatMessage[], debugLink: boolean):
   Pick<RunPayload, 'history' | 'debugLink' | 'historySelection'> {
+  // A local delivery and its reply never become model instructions or diagnostic history entries.
+  messages = messages.filter(message => !message.localOnly)
   const history = modelHistory(messages)
   if (!debugLink) return { history }
 

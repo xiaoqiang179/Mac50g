@@ -1,7 +1,17 @@
-import type { Confirmation, ProviderName, RunPayload, StreamEvent } from './types.js'
+import type { Confirmation, HandoffAction, HandoffOffer, HandoffPayload, ProviderName, RunPayload, StreamEvent } from './types.js'
 import type { Language } from './i18n.js'
 
 export type ApprovalMode = 'manual' | 'automatic' | 'sandbox'
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export function handoffOffer(value: unknown): HandoffOffer | undefined {
+  if (!value || typeof value !== 'object' || Object.keys(value).length !== 3) return
+  const { ticket, apply, document } = value as Record<string, unknown>
+  if (typeof ticket !== 'string' || !uuid.test(ticket) || typeof apply !== 'boolean'
+    || typeof document !== 'boolean' || !(apply || document)) return
+  return { ticket, apply, document }
+}
 
 // A missing or older sidecar must leave the existing foreground choices usable.
 export async function sandboxAvailable(): Promise<boolean> {
@@ -21,15 +31,22 @@ function textRows(value: unknown, limit: number): value is string[] {
 }
 
 // Accept only the two known host proposals. Never route an unknown, mixed or partial request to the legacy clear-stack control.
-export function validConfirmation(value: unknown): value is Confirmation {
+export function validConfirmation(value: unknown, handoff?: HandoffAction): value is Confirmation {
   if (!value || typeof value !== 'object') return false
   const event = value as Record<string, unknown>
   if (event.type !== 'confirmation' || typeof event.id !== 'string' || !event.id.trim()) return false
+  // A handoff is a new foreground proposal. It cannot reuse a legacy approval or a supplemental step.
+  if (handoff === 'document') return false
+  if (handoff === 'apply') {
+    if (event.kind !== 'sequence' || event.handoff !== true || !('generations' in event)
+      || !('preservedDepth' in event) || 'completedSteps' in event) return false
+  }
+  else if ('handoff' in event) return false
   const only = (...fields: string[]) => Object.keys(event).every(k => k === 'type' || k === 'id' || fields.includes(k))
   if (event.kind === 'sequence') {
     const { intent, operations, goals, prints, generations, preservedDepth, completedSteps } = event
     // Include power-on explicitly in the same approval. It costs no step and older proposals omit the field.
-    if (!only('kind', 'intent', 'wake', 'operations', 'goals', 'prints', 'generations', 'preservedDepth', 'completedSteps')
+    if (!only('kind', 'intent', 'wake', 'operations', 'goals', 'prints', 'generations', 'preservedDepth', 'completedSteps', 'handoff')
         || ('wake' in event && event.wake !== true)
         || typeof intent !== 'string' || !intent.trim() || intent.length > 8000
         || !textRows(operations, 24) || operations.length === 0
@@ -86,19 +103,51 @@ export async function fetchModels(params: {
   return data.models ?? []
 }
 
-// Stream /api/run events to onEvent and throw on failure.
-export async function streamRun(
+type EventHandler = (event: StreamEvent) => void
+
+export function streamRun(
   payload: RunPayload,
-  onEvent: (event: StreamEvent) => void,
+  onEvent: EventHandler,
   signal?: AbortSignal,
   approval?: { mode: ApprovalMode; signal: AbortSignal },
 ): Promise<void> {
   // Capture the restriction before the first await. It never authorizes a device, copy or transfer.
   const sandboxOnly = approval?.mode === 'sandbox' || payload.sandboxOnly === true
-  const resp = await fetch('/api/run', {
+  return streamEvents({ path: '/api/run', body: { ...payload, sandboxOnly: sandboxOnly || undefined },
+    automatic: approval?.mode === 'automatic' }, onEvent, signal, approval?.signal)
+}
+
+export async function streamHandoff(
+  { conversationId, ticket, action, language, debugLink }: HandoffPayload,
+  onEvent: EventHandler,
+  signal: AbortSignal,
+  approvals: AbortSignal,
+): Promise<void> {
+  // Build a closed payload. Never forward the source request, provider credentials or chat history.
+  if (typeof ticket !== 'string' || !uuid.test(ticket) || (action !== 'apply' && action !== 'document'))
+    throw Object.assign(new Error(), { code: 'handoffExpired' })
+  const body = { conversationId, ticket, action, language, ...(debugLink === true && { debugLink }) }
+  try {
+    await streamEvents({ path: '/api/handoff', body }, onEvent, signal, approvals)
+  }
+  catch (error) {
+    // A print or native save may already have taken effect. Never retry or echo a rejected request body.
+    if (signal.aborted) throw error
+    const code = error instanceof Error && 'code' in error ? error.code : undefined
+    throw Object.assign(new Error(), { code: typeof code === 'string' ? code : 'handoffUnknown' })
+  }
+}
+
+async function streamEvents(
+  request: { path: '/api/run'; body: RunPayload; automatic: boolean } | { path: '/api/handoff'; body: HandoffPayload },
+  onEvent: EventHandler, signal?: AbortSignal, approvals?: AbortSignal,
+): Promise<void> {
+  const handoff = request.path === '/api/handoff' ? request.body.action : undefined
+  const resp = await fetch(request.path, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ ...payload, sandboxOnly: sandboxOnly || undefined }),
+    body: JSON.stringify(request.body),
+    ...(handoff && { redirect: 'error', credentials: 'omit' }),
     signal,
   })
 
@@ -117,7 +166,7 @@ export async function streamRun(
   }
 
   if (!resp.body) {
-    throw Object.assign(new Error(), { code: 'noStream' })
+    throw Object.assign(new Error(), { code: handoff ? 'handoffUnknown' : 'noStream' })
   }
 
   const reader = resp.body.getReader()
@@ -125,6 +174,7 @@ export async function streamRun(
   let buffer = ''
   const confirmations = new Set<string>()
   let linked = false
+  let finished = false
 
   while (true) {
     const { done, value } = await reader.read()
@@ -144,30 +194,35 @@ export async function streamRun(
       try { event = JSON.parse(json) as StreamEvent }
       catch { continue }
       if (!event || typeof event !== 'object') continue
+      if (handoff && finished) continue
+      if (handoff && event.type === 'error' && event.code === 'handoffExpired')
+        event = { type: 'error', code: 'handoffExpired', message: '' }
+      if (event.type === 'done' || event.type === 'error' || event.type === 'cancelled') finished = true
       if (event.type === 'run_started') {
         // IDs only locate native records. Ignore late duplicates and keep malformed records from blocking approval or execution.
-        if (payload.debugLink !== true || linked || Object.keys(event).length !== 2 || typeof event.runId !== 'string'
-          || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(event.runId)) continue
+        if (request.body.debugLink !== true || linked || Object.keys(event).length !== 2
+          || typeof event.runId !== 'string' || !uuid.test(event.runId)) continue
         linked = true
       }
       if (event.type === 'confirmation') {
         // Stop may still be in flight. Suppress new cards and replies while waiting for the host to report completed work.
-        if (approval?.signal.aborted) continue
+        if (approvals?.aborted) continue
         try {
-          if (sandboxOnly) throw Object.assign(new Error(), { code: 'sandboxBlocked' })
-          if (!validConfirmation(event) || confirmations.has(event.id)) {
+          if (request.path === '/api/run' && request.body.sandboxOnly)
+            throw Object.assign(new Error(), { code: 'sandboxBlocked' })
+          if (!validConfirmation(event, handoff) || confirmations.has(event.id) || (handoff && confirmations.size)) {
             throw Object.assign(new Error(), { code: 'invalidConfirmation' })
           }
           confirmations.add(event.id)
           // Use the mode captured at send time. Validate each proposal and answer its ID once. The user must always approve a clear.
-          if (approval?.mode === 'automatic' && event.kind === 'sequence') {
+          if (request.path === '/api/run' && request.automatic && event.kind === 'sequence') {
             signal?.throwIfAborted()
-            await sendConfirmation(event.id, 'automatic', approval.signal)
+            await sendConfirmation(event.id, 'automatic', approvals)
             continue
           }
         }
         catch (error) {
-          if (approval?.signal.aborted) continue
+          if (approvals?.aborted) continue
           // Keys may already be in flight if the receipt is lost. End the turn without retrying or requesting manual approval again.
           await reader.cancel().catch(() => {})
           throw error
@@ -176,4 +231,5 @@ export async function streamRun(
       onEvent(event)
     }
   }
+  if (handoff && !finished) throw Object.assign(new Error(), { code: 'handoffUnknown' })
 }

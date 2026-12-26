@@ -13,7 +13,7 @@ const emit = defineEmits<{ decide: [id: string, approved: boolean] }>()
         {{ t('confirmAdditional', confirmation.completedSteps) }}
       </p>
       <p class="font-medium">
-        {{ t(confirmation.completedSteps ? 'confirmExtraSteps' : 'confirmSequence', confirmation.operations.length, confirmation.prints.length) }}
+        {{ t(confirmation.handoff ? 'handoffConfirm' : confirmation.completedSteps ? 'confirmExtraSteps' : 'confirmSequence', confirmation.operations.length, confirmation.prints.length) }}
         <span v-if="confirmation.generations"> · {{ t('confirmGenerations', confirmation.generations.length) }}</span>
       </p>
       <p v-if="confirmation.preservedDepth !== undefined">
@@ -42,7 +42,7 @@ const emit = defineEmits<{ decide: [id: string, approved: boolean] }>()
       </div>
       <div class="flex gap-2">
         <button class="rounded-md border px-3 py-2" @click="emit('decide', confirmation.id, false)">{{ t('declineSequence') }}</button>
-        <button class="rounded-md bg-primary px-3 py-2 text-primary-foreground" @click="emit('decide', confirmation.id, true)">{{ t('approveSequence') }}</button>
+        <button class="rounded-md bg-primary px-3 py-2 text-primary-foreground" @click="emit('decide', confirmation.id, true)">{{ t(confirmation.handoff ? 'handoffApprove' : 'approveSequence') }}</button>
       </div>
     </template>
     <template v-else>

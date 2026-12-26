@@ -32,6 +32,22 @@ export interface RunPayload {
   history?: Array<{ role: 'user' | 'assistant'; content: string }>
 }
 
+export type HandoffAction = 'apply' | 'document'
+
+export interface HandoffOffer {
+  ticket: string
+  apply: boolean
+  document: boolean
+}
+
+export interface HandoffPayload {
+  conversationId: string
+  ticket: string
+  action: HandoffAction
+  language: Language
+  debugLink?: boolean
+}
+
 export type ToolStatus = 'running' | 'done' | 'error'
   | 'executed' | 'partial' | 'interrupted' | 'unknown' | 'rejected'
 
@@ -84,6 +100,7 @@ export type ActivityEntry =
 export interface ChatMessage {
   id: string
   runId?: string
+  localOnly?: boolean
   role: 'user' | 'assistant'
   text: string
   activity: ActivityEntry[]
@@ -96,6 +113,7 @@ type SequenceConfirmation = {
   type: 'confirmation'
   id: string
   kind: 'sequence'
+  handoff?: true
   intent: string
   wake?: true
   operations: string[]
@@ -120,6 +138,6 @@ export type StreamEvent =
   | { type: 'reasoning_delta'; text: string }
   | { type: 'answer_delta'; text: string }
   | ({ type: 'evidence' } & Evidence)
-  | { type: 'done'; result: Evidence & { answer: string; keys: string[]; toolCallCount: number } }
+  | { type: 'done'; result: Evidence & { answer: string; keys: string[]; toolCallCount: number; handoff?: HandoffOffer } }
   | ({ type: 'error' } & Feedback)
   | ({ type: 'cancelled'; displayText?: string; stack?: { objectType?: string; text?: string; formula?: string } } & Feedback)
