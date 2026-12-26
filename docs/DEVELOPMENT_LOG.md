@@ -595,3 +595,11 @@ Append corrections with a clear reference to the original claim. See the
   descriptions, manual instructions, and the literal OCR markers.
 - TypeScript compiled and all 84 targeted session, command, sequence, manual,
   trace, and localization tests passed. No live model was used.
+
+## 2026-12-26 — 0666 — Keep offline usage checks independent of Chinese diagnostics
+
+- The full suite exposed two remaining assertions on Chinese SDK errors.
+  Checked the stable error codes and English diagnostics for truncation and
+  malformed tool calls. No changes to accounting, callbacks, or provider calls.
+- All four offline metering tests passed with scripted responses. The separate
+  SDK-to-AppKit check also passed via the menu and WebKit message routes.

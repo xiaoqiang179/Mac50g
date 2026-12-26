@@ -52,7 +52,7 @@ test('retain the usage callback and truncation error for an empty answer and cha
     completion_tokens_details: { reasoning_tokens: 6144 } }, 'length')
   const onModelFinish = t.mock.fn()
   const provider = meteredFlash({ apiKey: 'local-only', path, yuan: 3, send })
-  await assert.rejects(provider.complete({ ...request, callbacks: { onModelFinish } }), /截断/)
+  await assert.rejects(provider.complete({ ...request, callbacks: { onModelFinish } }), { code: 'model_truncated', message: /output limit/ })
   assert.equal(onModelFinish.mock.callCount(), 1)
   const [truncated, usage] = onModelFinish.mock.calls[0].arguments
   assert.deepEqual([truncated, usage.reasoningTokens, usage.textTokens], [true, 6144, 0])
@@ -81,7 +81,7 @@ test('settle an invalid tool call from final usage and leave the remaining budge
     tool_calls: [{ index: 0, id: 'bad', type: 'function', function: { name: 'read_stack', arguments: '{' } }],
   })
   const provider = meteredFlash({ apiKey: 'local-only', path, yuan: 3, send })
-  await assert.rejects(provider.complete(request), /无效的工具调用/)
+  await assert.rejects(provider.complete(request), { code: 'model_request_failed', message: /invalid tool call/ })
   assert.equal(budget(path).upper, 64)
   provider.checkBudget()
 })
