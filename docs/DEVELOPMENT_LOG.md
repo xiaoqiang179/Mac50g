@@ -1252,3 +1252,9 @@ Append corrections with a clear reference to the original claim. See the
 - Validate the private role, owner, session lineage, matrix transitions, six soft keys, main-stack objects, LCD and paper prefix. Restore and restart retire old references. An uncertain write invalidates the last observation. Require the latest receipt, exact declared values, actual new tape and evidence for every met requirement.
 - Built the agent and ran all six sandbox transport and session tests. Synthetic frames covered invalid owners, malformed and missing readback, stale checkpoints and claims, repeated displays, inspection-only access, restart and continuation. These are boundary tests with no provider or ROM.
 - Next, pair the native receipts with the existing model loop and expose the validated observations to the debugger.
+
+## 2026-12-27 — 0713 — Serve clean HP 50g observations over the private link
+
+- Added the main-actor sandbox adapter and strict native request decoder. Only the original ROM crosses from the foreground. A new owner starts clean. Hold one reservation through execution, recognition and encoding. Return the stable LCD, full RPN stack when available, tape, costs, matrix transitions and key legends. Save the checkpoint and its evidence together.
+- Ran four adapter and three screen tests with ROM 2.15. The foreground kept A = 7391, stack, tape and input history. The helper saw a cold-boot prompt and an absent A. After restore, it evaluated a program and read 5 from both the stack and private printer. Tests also covered a held-key cancellation, busy rejection, expired checkpoints, continuation, restart and malformed requests.
+- The adapter has no import or foreground execution operation. The next integration check will drive it from the agent over the private descriptor.

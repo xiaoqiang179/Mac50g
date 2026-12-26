@@ -10,10 +10,17 @@ struct SandboxScreen: Sendable {
     let status: CalculatorReadback.Status
     let stack: [Data]?
     let presses: UInt64
+    let usage: SandboxUsage
     private let paper: HP82240PaperReadback
 
-    func png() throws -> Data {
-        try LCDImageRenderer.pngData(pixels: pixels, width: 131, height: 80)
+    // Keep the roll and cost tied to this sample. A later observation may already belong to another attempt.
+    var capturedPaper: (id: UUID, data: Data)? {
+        guard case let .captured(id, data) = paper else { return nil }
+        return (id, data)
+    }
+
+    func png(scale: Int = 6) throws -> Data {
+        try LCDImageRenderer.pngData(pixels: pixels, width: 131, height: 80, scale: scale)
     }
 
     func diagnosticJSON() throws -> Data {
@@ -68,7 +75,7 @@ struct SandboxScreen: Sendable {
         if display.kind == .mainStack, case let .captured(levels) = b.stack { stack = levels }
         else { stack = nil }
         return Self(route: last.route, sequence: last.sequence, display: display, pixels: pixels,
-                    status: status, stack: stack, presses: presses, paper: b.paper)
+                    status: status, stack: stack, presses: presses, usage: last.usage, paper: b.paper)
     }
 }
 
