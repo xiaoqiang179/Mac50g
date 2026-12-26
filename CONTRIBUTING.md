@@ -28,7 +28,7 @@ Supply your own ROM to run a calculator. Set `HP50G_ROM` or `HP48GX_ROM` to an a
 local path and use `./script/build_and_run.sh 50g` or `./script/build_and_run.sh 48gx`.
 With a 50g ROM available, `./script/build_and_run.sh --verify` starts a separate debug
 session, checks for a nonempty LCD dump, and exits. Without that ROM it reports a skipped
-launch check. See [ROM identification](docs/emulator/MODEL_EXPANSION_PLAN.md) for supported
+launch check. See [ROM identification](docs/emulator/MODEL_EXPANSION_PLAN.md#opening-a-rom) for supported
 revisions and [debug CLI](docs/emulator/DEBUG_CLI.md) for state and reset behavior.
 
 ## Trace a change through the repository
@@ -55,7 +55,8 @@ pnpm --dir tools test
 
 - For a small native change, start with a filter such as
   `swift test --filter LanguageSwitchTests`. Some tests use local `HP50G_ROM`,
-  `HP48GX_ROM`, or `HP50G_KML` inputs. Report skips separately from passes.
+  `HP48GX_ROM`, `HP50G_KML` (Calypso), or `HP48GX_KML` (Real 48GX) inputs. Report
+  skips separately from passes.
 - The tools suite includes offline evaluation checks. The [evaluation guide](tools/evals/README.md)
   separates offline tests, isolated ROM sessions, and paid model runs. State which you used.
 - For device changes, capture input edges, actual stack or printer output, and a

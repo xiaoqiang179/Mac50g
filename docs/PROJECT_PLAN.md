@@ -6,16 +6,16 @@ experiment with its own acceptance criteria.
 
 ## Current work
 
-**Calculator assistant.** The [agent architecture](AI_AGENT_ARCHITECTURE.md) is the sole
+**Calculator assistant.** The [agent architecture](AI_AGENT_ARCHITECTURE.md#current-status) is the sole
 current design and tracks review progress and migration criteria. Only Calculator mode
 is available. The HP 50g is the validation baseline. Other models need separate validation
 of knowledge, capabilities, execution, and readback.
 
-**Emulator.** Follow the [emulator plan](emulator/EMULATOR_PLAN.md). Phases 0 and 1 are
+**Emulator.** Follow the [emulator plan](emulator/EMULATOR_PLAN.md#9-current-work). Phases 0 and 1 are
 complete. One window can switch between 50g documents and 48GX documents without external
 cards. The 48SX and 49G currently support configuration queries only. `Emu48LegacyCore`
 runs the emulator. `HPEmuCore` remains a frozen test reference.
 
-The phase 0–8 deliverables and acceptance criteria in the emulator plan are part of
-this plan. Consult the relevant phase when working on it. Use the
+The [phase 0–8 deliverables and acceptance criteria](emulator/EMULATOR_PLAN.md#5-phases-and-acceptance-criteria)
+are part of this plan. Consult the relevant phase when working on it. Use the
 [development log](DEVELOPMENT_LOG.md) to distinguish verified results from planned work.

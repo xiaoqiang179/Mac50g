@@ -271,3 +271,13 @@ Append corrections with a clear reference to the original claim. See the
 - Checked agent help, 37 dataset, usage, runner, device-disabled and entry tests,
   and 11 rollout tests. All passed offline. Checked whitespace and ran CodeGraph
   sync. No live provider or billable requests were used.
+
+## 2026-12-26 — 0632 — Connect current guidance without breaking historical anchors
+
+- Linked the Chinese overview to the same contributor guide and serial test
+  command. Added direct links to current work, acceptance criteria, the printer,
+  the request lifecycle and debugger. Documented both optional KML inputs.
+- Updated active cross-references to use English fragments. Retained 70 explicit
+  anchors for links from earlier revisions. Resolved all 515 local links and
+  123 fragments in 42 checked documents. All four documented replay tests passed
+  after the architecture link edits. Ran the whitespace checks.

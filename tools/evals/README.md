@@ -72,7 +72,7 @@ the score. The prototype reads only ten levels. For these cases the bottom of th
 must be visible. During migration, retain the original integer list decoding, key
 sequences, matrix parsing, and paper verification rules.
 
-Use `unzip` locally to recheck the [five historical groups](../../docs/AI_AGENT_ARCHITECTURE.md#原型结果)
+Use `unzip` locally to recheck the [five historical groups](../../docs/AI_AGENT_ARCHITECTURE.md#prototype-results)
 read-only. The second archive contains four sets of DeepSeek records for two protocols.
 The command resolves relative paths from `tools`.
 
@@ -107,7 +107,7 @@ pnpm --dir tools eval:sequence-replay evals/runs/sequence-v1/sequence-3.zip
 The [replay adapter](sequence/replay.mjs) reconstructs each step from actual readings,
 including every stack level from top to bottom, all six soft-key slots, and the newly
 printed paper. It validates model messages and web events against the
-[sequence protocol](../../docs/AI_AGENT_ARCHITECTURE.md#输出协议).
+[sequence protocol](../../docs/AI_AGENT_ARCHITECTURE.md#output-protocol).
 `originalPassed` is the independent verdict for the complete historical record.
 `omitted` counts steps the old executor took beyond the new protocol's stop point.
 Redacted archives contain no images. If an archive includes images, the replay attaches

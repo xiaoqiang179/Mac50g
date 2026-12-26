@@ -57,7 +57,7 @@ The model list shows only [models confirmed to support reasoning and tool calls]
 Every request enables reasoning. Upgrades preserve the selected model, service URL,
 screenshot preference, and Keychain credentials. If the previous model is incompatible,
 refresh the list and select a supported model. Sending LCD screenshots is a separate
-setting and requires image input support. See [reasoning and images](../../docs/AI_AGENT_ARCHITECTURE.md#思考和图像)
+setting and requires image input support. See [reasoning and images](../../docs/AI_AGENT_ARCHITECTURE.md#reasoning-and-image-support)
 for default models and the scope of multimodal message validation.
 
 ### Reviewing a run
@@ -73,7 +73,7 @@ for default models and the scope of multimodal message validation.
 - **Calculator execution verified** means Mac50g verified the operations and readbacks
   locally. The model separately reports whether the request was completed, partially
   completed, or remains uncertain. Expand **Review by requirement** for each requirement,
-  conclusion, and [evidence ID](../../docs/AI_AGENT_ARCHITECTURE.md#核对原题和答复).
+  conclusion, and [evidence ID](../../docs/AI_AGENT_ARCHITECTURE.md#checking-the-original-request-and-the-answer).
   The debugger shows both assessments in the run overview and final result. Older records
   leave an absent model assessment blank.
 - You can override the provider, model, API key, and base URL in the interface.
@@ -133,7 +133,7 @@ The limits are 48 KiB of text including citations and captions, 2 MiB of raw PNG
 and 24 images. Blocks or images that exceed the remaining budget are skipped in full.
 The assistant does not attach inline symbols or original page crops automatically.
 The tool card lists the material included and any reasons for degraded retrieval.
-See [original texts and bilingual search](../../docs/AI_AGENT_ARCHITECTURE.md#原文库和双语检索).
+See [original texts and bilingual search](../../docs/AI_AGENT_ARCHITECTURE.md#original-manuals-and-bilingual-retrieval).
 
 - The app ships the query code and the chapter summary database. Supply the original
   SQLite database, media, embedding model, and Python environment locally. The default

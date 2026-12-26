@@ -7,7 +7,8 @@
   <a href="#机型兼容性">机型兼容性</a> ·
   <a href="#路线图">路线图</a> ·
   <a href="#从源码构建">从源码构建</a> ·
-  <a href="docs/README.md">文档</a> ·
+  <a href="docs/README.md">工程文档（英文）</a> ·
+  <a href="CONTRIBUTING.md">参与贡献</a> ·
   <a href="README.md">English</a>
 </p>
 
@@ -30,7 +31,7 @@ Mac50g 是一款基于 AppKit 的图形计算器模拟器，可在 **macOS 13 �
 | HP 48GX | 修订版 R（`gxrom-r`） | 131×64 | 49 键，固定映射 | 暂不支持外部 RAM 卡 |
 
 用 **文件 → 新建计算器…**（⌘N）载入 ROM，用 **打开…**（⌘O）恢复存档。镜像识别与共用版 2.10 的机型选择见
-[ROM 说明](docs/emulator/MODEL_EXPANSION_PLAN.md#按-rom-打开)。
+[ROM 说明](docs/emulator/MODEL_EXPANSION_PLAN.md#opening-a-rom)。
 
 **从 v0.2.0 升级时**，按 ⌘N 选择原来的 ROM，看到提示后选择 **导入旧存档**，
 再按 ⌘S 保存为 `.mac50g` 文件。旧版自动存档会保留。
@@ -72,7 +73,8 @@ pnpm --dir tools install
 
 ## 开发与测试
 
-`swift test` 运行原生模块测试，`pnpm --dir tools test` 运行配套工具测试。
+首次参与开发，可以先看[英文贡献指南](CONTRIBUTING.md)，了解代码结构、构建流程和验证方法。
+`swift test --no-parallel` 运行原生模块测试，`pnpm --dir tools test` 运行配套工具测试。
 [调试命令行](docs/emulator/DEBUG_CLI.md)与 AppKit 共用按键输入队列，可回放按键、采集 LCD 帧和打印字节流，用于回归测试。
 
 [报告问题](https://github.com/xiaoqiang179/Mac50g/issues)时请提供构建版本、机型、ROM 修订号和复现按键序列。

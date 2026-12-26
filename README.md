@@ -31,7 +31,7 @@ Bring your own ROM to create a calculator. Mac50g supports both packed and unpac
 | HP 48GX | Revision R (`gxrom-r`) | 131×64 | 49 fixed mappings | No external RAM cards |
 
 Use **File → New Calculator…** (⌘N) to load a ROM and **Open…** (⌘O) to restore a document.
-The [ROM notes](docs/emulator/MODEL_EXPANSION_PLAN.md#按-rom-打开) cover identification and the shared 2.10 image.
+The [ROM notes](docs/emulator/MODEL_EXPANSION_PLAN.md#opening-a-rom) cover identification and the shared 2.10 image.
 
 **Upgrading from v0.2.0?** Press ⌘N, select your original ROM, and choose **Import Session** when prompted.
 Press ⌘S to save a `.mac50g` file. Mac50g keeps your previous automatic save.

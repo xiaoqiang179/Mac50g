@@ -160,7 +160,7 @@ Implementation entry points include the [logger](../tools/packages/mac50g-agent/
 [history reader](../tools/ai-assistant/native/Debug/TraceStore.swift), and
 [debugger window](../tools/ai-assistant/native/Debug/AgentDebuggerWindowController.swift).
 Run `pnpm --dir tools eval:debugger` for the
-[offline integration test](../tools/evals/README.md#调试器离线联调). It exercises both
+[offline integration test](../tools/evals/README.md#offline-debugger-integration). It exercises both
 ways to open the window using the real SDK encoder and synthetic responses. Run the
 fixed-proposal regression against an isolated ROM separately. Neither test measures a
 live model's success rate at planning on its own.
@@ -224,7 +224,7 @@ replace the original text or authorize an operation.
 - The assistant and live evaluations share a
   [read-only query interface](../tools/ai-assistant/knowledge-base/original-query.mjs)
   for the external `handbooks-original/HP50g-original.sqlite` database and the adjacent
-  `media/` directory. The [resource configuration](../tools/ai-assistant/README.md#助手的原文检索)
+  `media/` directory. The [resource configuration](../tools/ai-assistant/README.md#how-the-assistant-retrieves-original-passages)
   is independent of the search page's default library. If the database is missing or
   incompatible, or the runtime lacks support, the
   [loader](../tools/packages/mac50g-agent/src/handbook.ts) records the reason and returns
@@ -286,7 +286,7 @@ information, but cannot establish how the service reasons internally.
 
 The per-response limit is 16,384 output tokens, including reasoning and tool
 arguments. If the provider omits reasoning usage, leave the separate reasoning and
-answer counts unknown. The [Flash evaluation](../tools/evals/README.md#flash-预算与离线报告)
+answer counts unknown. The [Flash evaluation](../tools/evals/README.md#flash-budget-and-offline-reports)
 continues to request the compatibility name `deepseek-v4-flash`. Reserve the maximum
 cost before each request and stop when funds are insufficient. Unsent requests do
 not count as model calls.
@@ -666,7 +666,7 @@ required arguments.
 The two evaluations on 2026-12-25 addressed separate questions. Did retrieval find
 the material? Did the calculator complete the operations?
 
-- In the [48-case retrieval regression](../tools/evals/BASELINES.md#原文库复测),
+- In the [48-case retrieval regression](../tools/evals/BASELINES.md#original-text-database-retest),
   the top five vector matches contained all required evidence in 41/48 cases for
   each language, Chinese and English. This measures retrieval coverage.
 - The 16 calculation tasks covered numbers and the stack, lists and algebra, matrix
@@ -754,7 +754,7 @@ exclusive use of the test device.
 - [x] Collect the 16 tasks, input counts, initial conditions, expected objects, stack
   order, tape, and independent calculation methods. Freeze Q01–Q16 IDs and versions
   before adding cases. Commit only redistributable questions and rules. Keep redacted
-  raw records locally. The [five-group rescoring procedure](../tools/evals/README.md#序列原型的-16-题对照)
+  raw records locally. The [five-group rescoring procedure](../tools/evals/README.md#comparing-the-16-sequence-prototype-cases)
   and [negative tests](../tools/evals/sequence/score.test.mjs) are in place. First-pass
   and final verdicts and response counts matched the historical records for all 80
   trials.
@@ -770,7 +770,7 @@ exclusive use of the test device.
   connections and zero keystrokes.
 - **Results.** Both [false positives](../tools/evals/sequence/score.test.mjs) were
   rejected. The [device-disabled tests](../tools/evals/no-device.test.mjs) confirmed
-  no fixture setup, connection, or key input. The [metrics and rerun commands](../tools/evals/README.md#调用和耗时统计)
+  no fixture setup, connection, or key input. The [metrics and rerun commands](../tools/evals/README.md#call-counts-and-timing)
   covered 34 strict replay cases and [5 scripted-model integration tests](../tools/evals/agent.smoke.mjs)
   on an isolated ROM in this batch. The batch neither
   reran paid models nor switched the production assistant. See
@@ -798,7 +798,7 @@ exclusive use of the test device.
   no valid sequence.
 - **Results.** The [read-only executor](../tools/packages/mac50g-agent/src/sequence/replay.ts)
   checks input against recorded state and stops consuming the trace when the outcome
-  is unknown. [Prototype replay](../tools/evals/README.md#序列协议只读回放) was checked
+  is unknown. [Prototype replay](../tools/evals/README.md#read-only-replay-of-the-sequence-protocol) was checked
   with both image-bearing and redacted archives. Tests passed for
   [input](../tools/packages/mac50g-agent/test/sequence-input.test.ts),
   [results](../tools/packages/mac50g-agent/test/sequence-result.test.ts),
@@ -859,7 +859,7 @@ exclusive use of the test device.
   Verify resource discovery in the packaged app layout without relying on absolute
   development paths or bundling local manual assets with the installer.
 - **Acceptance.** Run `query.test.mjs` and the
-  [bilingual retrieval regression](../tools/evals/README.md#双语图文库的知识块检索).
+  [bilingual retrieval regression](../tools/evals/README.md#retrieve-blocks-from-the-bilingual-text-and-image-database).
   With the same library and model, reproduce complete evidence in the top five
   vector matches for 41/48 queries in each language. Inspect gaps and illustrations
   for each question. Changes in ranking must never directly trigger clarification,
@@ -867,7 +867,7 @@ exclusive use of the test device.
   production integration.
 - **Results.** The [read-only query tests](../tools/ai-assistant/knowledge-base/query.test.mjs),
   [assistant entry tests](../tools/packages/mac50g-agent/test/handbook-assistant.test.ts),
-  and [bilingual top-five rerun](../tools/evals/README.md#通过助手的原文入口复核前五名)
+  and [bilingual top-five rerun](../tools/evals/README.md#recheck-the-top-five-through-the-assistants-original-text-search)
   passed. The top-five order and evidence ranks stayed unchanged across 96 queries.
   Both languages scored 41/48 overall and 9/12 for illustrations. A separately
   scored set of 8 bilingual calculation pairs found the prespecified original
@@ -902,7 +902,7 @@ exclusive use of the test device.
   must leave the old stack untouched. Check precision, matrix dimensions, repeated
   entry, unauthorized printing, and equivalent raw-key operations.
 - **Results.** [Whole-sequence authorization tests](../tools/packages/mac50g-agent/test/sequence-preflight.test.ts)
-  and [preflight and isolated ROM tests](../tools/evals/README.md#序列预检和按键实测)
+  and [preflight and isolated ROM tests](../tools/evals/README.md#sequence-preflight-and-key-execution)
   passed. Each of 78 input paths across 61 commands was tested with one valid
   argument set. Handwritten proposals for 16 cases and their raw-key equivalents
   passed preflight. Across 76 isolated ROM steps, stack depth, surviving objects,
@@ -948,7 +948,7 @@ exclusive use of the test device.
   graphics. `stable-readback.test.ts`, `stack-formula.test.ts`, `paper.test.ts`,
   and the affected Swift and MCP contract tests passed. A missing level cannot
   be reported as complete.
-- **Results.** [Isolated ROM tests](../tools/evals/README.md#完整栈与打印证据实测)
+- **Results.** [Isolated ROM tests](../tools/evals/README.md#full-stack-and-print-evidence)
   passed all 16 fixed proposals and checked 76 steps, 205 levels, 7 prints, and
   930 key edges including stack setup and restoration. The result JSON totaled
   20,717 bytes and PNGs totaled 77,884 bytes. The largest single case including
@@ -992,7 +992,7 @@ exclusive use of the test device.
   verify the state only after confirming that writes are blocked, and still
   return `unknown`. If the final step was read back but unlocking is unconfirmed,
   preserve all evidence, return `release_unknown`, and never replay.
-- **Acceptance.** [Isolated ROM tests](../tools/evals/README.md#串行执行与中断实测)
+- **Acceptance.** [Isolated ROM tests](../tools/evals/README.md#serial-execution-and-interruptions)
   passed 16/16 fixed proposals with 76 steps, 205 levels, 439 task keystrokes,
   878 press and release edges, and 7 prints. Additional checks covered real
   dialogs, power-off, drafts spanning steps, partial acceptance, late writes,
@@ -1035,7 +1035,7 @@ exclusive use of the test device.
   the write tool. The model calls [`finish_task`](#checking-the-original-request-and-the-answer) with checks and an answer
   against the complete original request. The host verifies references and device
   results and records the model's self-assessment separately.
-- **Acceptance.** The [same-input comparison and isolated ROM tests](../tools/evals/README.md#单-agent-闭环实测)
+- **Acceptance.** The [same-input comparison and isolated ROM tests](../tools/evals/README.md#single-agent-end-to-end-checks)
   passed. All 16/16 cases finished, 15 of them with two scripted responses each.
   Q12 first kept the matrix and determinant, then added `SWAP` and `RANK` and
   verified the result in its third response. The runs totaled 33 responses, 76
@@ -1093,7 +1093,7 @@ send keys directly.
   random generation or print step supported by preflight. Never infer the outcome
   of other unknown inputs automatically. The host distinguishes reentry of the
   same value, completed control keys, and manual intervention.
-- **Acceptance at the time.** The [rerun procedure and historical comparisons](../tools/evals/README.md#跨轮恢复与故障复测)
+- **Acceptance at the time.** The [rerun procedure and historical comparisons](../tools/evals/README.md#cross-turn-recovery-and-fault-regressions)
   covered 29 cross-turn fault replays, 4 isolated ROM scenarios, and 25 comparisons
   against the old entry point. Model and device failures were recorded separately.
   After an interruption, only the rank calculation remained for the 10×10 matrix.
@@ -1150,8 +1150,8 @@ send keys directly.
   mid-task power-off. When the user asks to leave the calculator off, the model
   should choose a passive read and stop if it is off. Manual or automatic approval
   of the proposal covers the power-on permission.
-- [x] Completed the [paired live-model evaluation](../tools/evals/BASELINES.md#第十批真实模型配对)
-  and [two-turn web regression](../tools/evals/README.md#序列审阅与跨轮回归).
+- [x] Completed the [paired live-model evaluation](../tools/evals/BASELINES.md#stage-10-paired-live-model-evaluation)
+  and [two-turn web regression](../tools/evals/README.md#sequence-review-and-multi-turn-regression).
   The old object lookup had intercepted a follow-up printing request. After the
   fix, both paths independently verified the original 10×10 matrix, determinant,
   and two printouts. This regression used a scripted model. The 56 live Flash
@@ -1257,9 +1257,9 @@ acceptance testing.
 | Layer | Verification | Pass criteria |
 | --- | --- | --- |
 | Offline protocol and interface | `pnpm --dir tools typecheck`, `pnpm --dir tools test`, and relevant Swift tests | Input, events, provider requests, settings migration, and output contracts agree. No connection when device access is disabled. |
-| Retrieval and live models with device access disabled | [48 bilingual retrieval cases](../tools/evals/README.md#双语图文库的知识块检索) and new unseen cases | Verify evidence coverage. Score requests that should execute, ask for clarification, or be rejected separately. Keep answers and reference steps out of the input. |
+| Retrieval and live models with device access disabled | [48 bilingual retrieval cases](../tools/evals/README.md#retrieve-blocks-from-the-bilingual-text-and-image-database) and new unseen cases | Verify evidence coverage. Score requests that should execute, ask for clarification, or be rejected separately. Keep answers and reference steps out of the input. |
 | Faults and isolated ROM | `pnpm --dir tools eval:probes --strict`, `pnpm --dir tools eval:smoke`, `pnpm --dir tools eval:rom` | Record actual keys and readback. Check the confirmed prefix, existing stack, mode, tape, and recovery. Scripted runs test only the execution path. |
-| End-to-end live models | [Live sequence evaluation](../tools/evals/README.md#新建付费序列实验) with 16 cases and independent unseen cases | Fix the version, mode, materials, budget, repetitions, and scoring criteria in advance. Report first-pass and final success rates separately, plus false positives, truncations, call counts, latency, tokens, and cost. |
+| End-to-end live models | [Live sequence evaluation](../tools/evals/README.md#start-a-paid-sequence-experiment) with 16 cases and independent unseen cases | Fix the version, mode, materials, budget, repetitions, and scoring criteria in advance. Report first-pass and final success rates separately, plus false positives, truncations, call counts, latency, tokens, and cost. |
 
 Before release, rerun the sequence path under matching conditions and compare each
 case against retained records from the same conditions. Report runs under different
