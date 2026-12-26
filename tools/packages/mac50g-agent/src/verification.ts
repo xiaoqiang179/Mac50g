@@ -1,3 +1,5 @@
+import { localText, type Language } from './language.js';
+
 export interface Consistency {
   readBack: boolean;
   verified: boolean;
@@ -10,11 +12,11 @@ export interface Consistency {
  * explanation replaces these checks.
  */
 export function checkSequenceClaim(claim: { values: string[]; prints: number },
-    levels: readonly { value: string | null }[], prints: number): Consistency {
+    levels: readonly { value: string | null }[], prints: number, language?: Language): Consistency {
+  const text = localText(language).verification;
   const readBack = levels.every(level => level.value !== null);
   const verified = readBack && levels.length === claim.values.length && prints === claim.prints &&
     levels.every((level, i) => level.value === claim.values[i]);
   return { readBack, verified, mismatch: readBack && !verified,
-    reason: !readBack ? '目标对象缺少可核对的原值。' :
-      verified ? '已核对目标对象、层序和本次打印份数。' : '声明的对象、层序或打印份数与实际读回不一致。' };
+    reason: !readBack ? text.missing : verified ? text.verified : text.mismatch };
 }

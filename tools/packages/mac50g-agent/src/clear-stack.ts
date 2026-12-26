@@ -80,7 +80,7 @@ export async function clearStack(
     attempted = true;
     const reply = await mcp.callTool('press_keys', { keys: ['soft6'] }, signal) as { accepted?: string[] };
     keys.push(...(reply.accepted ?? []));
-    const after = await readBack(mcp, 200, signal, { timeoutMs: 5000 });
+    const after = await readBack(mcp, 200, signal, { timeoutMs: 5000, language });
     if (keys.length !== 1 || keys[0] !== 'soft6' || after.environment?.host.stackDepth !== 0) {
       return result(text.unconfirmed);
     }

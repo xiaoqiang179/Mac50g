@@ -174,10 +174,9 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
 function stopEvent(error: unknown, language?: Language) {
   const code = error instanceof RunStopped ? error.reason : 'cancelled';
   const keys = error instanceof RunStopped ? [...error.keys] : [];
-  const english = { cancelled: 'Cancelled.', timeout: 'Task timed out.', iterations: 'Iteration limit reached.' };
-  const message = language === 'en'
-    ? english[code] + (keys.length ? ' Keys sent: ' + keys.join(' ') : '')
-    : error instanceof Error ? error.message : '已取消';
+  // The abort cause belongs in the run log. Only confirmed keys belong in the stop notice.
+  const text = localText(language).stop;
+  const message = text[code] + (keys.length ? text.keys(keys) : '');
   return { type: 'cancelled', code, keys, message } as const;
 }
 
@@ -194,7 +193,7 @@ async function reportStop(
     const signal = AbortSignal.timeout(500);
     const tools = await abortable(mcp.listTools(signal), signal);
     const evidence = await abortable(readBack(mcp, 0, signal, {
-      checkIdle: tools.some(t => t.name === 'get_status'), timeoutMs: 500,
+      checkIdle: tools.some(t => t.name === 'get_status'), timeoutMs: 500, language,
     }), signal);
     displayText = evidence.displayText;
     stack = evidence.stack;

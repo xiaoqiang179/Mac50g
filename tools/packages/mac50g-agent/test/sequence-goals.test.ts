@@ -127,3 +127,24 @@ test('Check each declared object exactly and reject wrong order, unknowns, and r
     levels: [{ level: 1, type: 'unknown', value: null }], prints: 0,
   }).status, 'insufficient');
 });
+
+test('Verification reasons follow the request language without translating the claim or changing the evidence', () => {
+  const proof = { levels: [{ level: 1, type: 'integer' as const, value: '42' }], prints: 1 };
+  const claim = { ...claimFor(['42'], 1), answer: '实测 {{f1}}' };
+  for (const language of ['en', 'zh-Hans', undefined] as const) {
+    const ok = verifySequenceTask(claim, proof, language);
+    const wrong = verifySequenceTask({ ...claim, prints: 2 }, proof, language);
+    const missing = verifySequenceTask(claim, {
+      levels: [{ level: 1, type: 'unknown', value: null }], prints: 1,
+    }, language);
+    const invalid = verifySequenceTask({ ...claim, answer: '{{f2}}' }, proof, language);
+    assert.deepEqual([ok.status, wrong.status, missing.status, invalid.status],
+      ['verified', 'mismatch', 'insufficient', 'insufficient']);
+    assert.equal(ok.answer, '实测 42');
+    for (const verdict of [ok, wrong, missing, invalid]) {
+      assert.equal(/\p{Script=Han}/u.test(verdict.reason), language !== 'en');
+      if (!verdict.verified) assert.equal(verdict.answer, verdict.reason);
+    }
+    assert.notEqual(missing.reason, wrong.reason);
+  }
+});

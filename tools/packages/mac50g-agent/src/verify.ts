@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
+import { localText, type Language } from './language.js'
 import { isAbortError, sleep, throwIfAborted } from './abort.js'
 import { waitForIdle, type Status } from './key-readback.js'
 import { parseDisplayHeader } from './calculator-state.js'
@@ -35,6 +36,7 @@ function environment(status: Status, display: Display) {
 }
 
 interface ReadOptions {
+  language?: Language;
   checkIdle?: boolean;
   timeoutMs?: number;
 }
@@ -43,8 +45,9 @@ interface ReadOptions {
 // or an RPL object change between reads.
 export async function readBack(
   mcp: MCPToolHandle, settleMs: number, signal?: AbortSignal,
-  { checkIdle = true, timeoutMs = 60_000 }: ReadOptions = {},
+  { checkIdle = true, timeoutMs = 60_000, language }: ReadOptions = {},
 ): Promise<ReadBack> {
+  const text = localText(language).readback;
   throwIfAborted(signal);
   await sleep(settleMs, signal);
   const deadline = Date.now() + timeoutMs;
@@ -54,7 +57,7 @@ export async function readBack(
       const idle = async () => waitForIdle(mcp, Math.max(0, deadline - Date.now()), signal);
       const status = checkIdle ? await idle() : undefined;
       if (status && (status.keyboardPending || !status.cpuIdle)) return { pending: true };
-      if (status?.shutdown) return { readbackError: '计算器已关机' };
+      if (status?.shutdown) return { readbackError: text.off };
       const display = await mcp.callTool('read_display_text', {}, signal) as Display;
       const raw = await mcp.callTool('read_stack', { level: 1 }, signal);
       if (!status) return evidence(display, raw);
@@ -63,7 +66,7 @@ export async function readBack(
       const current = [display.available, display.text, display.elements, raw, after.stackDepth, after.heldKeys];
       if (isDeepStrictEqual(current, last) && !after.shutdown && status.stackDepth === after.stackDepth) {
         if (!display.available || (display.mainRegionUnrecognizedRatio ?? 0) >= 0.5) {
-          return { readbackError: '屏幕不可用或无法辨认，请先核对现场' };
+          return { readbackError: text.display };
         }
         return { ...evidence(display, raw), environment: environment(after, display) };
       }
@@ -73,7 +76,7 @@ export async function readBack(
     return { pending: true };
   } catch (error) {
     if (signal?.aborted || isAbortError(error)) throw error;
-    return { readbackError: '读回失败，请先重查状态，勿重发按键' };
+    return { readbackError: text.failed };
   }
 }
 

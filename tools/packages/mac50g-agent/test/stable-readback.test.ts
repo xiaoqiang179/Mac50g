@@ -41,7 +41,10 @@ test('Withhold the top level when state is uncertain or the display is heavily o
       return { available: true, mainRegionUnrecognizedRatio: 1, text: '42' };
     });
     const evidence = await readBack(mcp, 0);
-    assert.ok(evidence.readbackError);
+    assert.match(evidence.readbackError!, /\p{Script=Han}/u);
+    const english = await readBack(mcp, 0, undefined, { language: 'en' });
+    assert.match(english.readbackError!, broken ? /Readback failed/ : /display/);
+    assert.equal(english.stack, undefined);
     assert.equal(evidence.stack, undefined);
   }
 });

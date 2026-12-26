@@ -550,3 +550,12 @@ Append corrections with a clear reference to the original claim. See the
 - TypeScript compiled. Focused runs passed 57 and 49 checks. Lost and partial
   receipts each sent one batch in scripted English and Chinese sessions. A
   mismatched stack returned the observed 3, never the requested 2.
+
+## 2026-12-26 — 0661 — Keep verification and stop notices in the request language
+
+- Separated host replies from model instructions. Localized matching, missing,
+  and conflicting evidence, readback failures, and interrupted tasks. Preserved
+  model answers, display values, and acknowledged keys. Kept raw abort causes
+  in logs instead of exposing them in the stop notice.
+- All 81 loop, review, readback, and control checks passed with local loopback
+  enabled. A focused 39-test run included new language and timeout assertions.

@@ -5,6 +5,7 @@ import type { SequenceProgress } from './sequence/ledger.js'
 import type { SequenceStack } from './sequence/result.js'
 import type { SequenceObservation } from "./sequence/readback.js"
 import { paperDelta } from "./sequence/paper.js"
+import { localText, type Language } from './language.js'
 import { checkSequenceClaim, type Consistency } from './verification.js'
 
 export type TaskStatus = 'verified' | 'readback' | 'insufficient' | 'mismatch' | 'pending' | 'failed'
@@ -149,19 +150,17 @@ function renderReview(claim: FinishClaim, source: SequenceEvidence) {
 
 export function verifySequenceTask(
   claim: FinishClaim, evidence: SequenceEvidence,
-  language?: import('./language.js').Language,
+  language?: Language,
 ): TaskVerdict {
   const { levels, prints } = evidence
-  const checked = checkSequenceClaim(claim, levels, prints)
-  const en = language === 'en'
+  const checked = checkSequenceClaim(claim, levels, prints, language)
   if (!checked.verified) return {
     ...checked, status: checked.mismatch ? 'mismatch' : 'insufficient',
-    answer: en ? 'I could not verify the reported values or print count.' : checked.reason,
+    answer: checked.reason,
   }
   const rendered = renderReview(claim, evidence)
   if (!rendered) {
-    const reason = en ? 'Check the evidence references, value placeholders and response length. Cite each intermediate sN.M explicitly.'
-      : '请检查证据编号、栈值引用及答复长度。met 必须有依据。中间读数须在 evidence 列出具体的 sN.M，不能只列 sN。'
+    const reason = localText(language).verification.references
     return { ...checked, verified: false, status: 'insufficient', answer: reason, reason }
   }
   // verified covers only device effects and references. Report individual

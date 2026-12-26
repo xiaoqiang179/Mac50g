@@ -164,3 +164,24 @@ test("A model timeout after input keeps acknowledged keys in both the error and 
   assert.deepEqual(stops, [expected]);
   assert.equal(f.count(), operations.length);
 });
+
+test("A stop event reports the local reason and confirmed keys without exposing the raw timeout", async () => {
+  for (const language of ["en", "zh-Hans"] as const) {
+    const timeout = new RunStopped("private timeout", "timeout", ["one", "enter"]);
+    const notices: string[] = [];
+    await assert.rejects(runAssistant({
+      language, provider: proposer, intent: "1", signal: AbortSignal.abort(timeout),
+      openCalculator: async () => assert.fail("Cancelled requests cannot access the device"),
+      onEvent(event) {
+        if (event.type === "cancelled") {
+          assert.equal(event.code, "timeout");
+          assert.deepEqual(event.keys, ["one", "enter"]);
+          notices.push(event.message);
+        }
+      },
+    }), e => e === timeout);
+    assert.equal(notices.length, 1);
+    assert.match(notices[0], language === "en" ? /timed out.*one enter/ : /超时.*one enter/);
+    assert.doesNotMatch(notices[0], /private/);
+  }
+});

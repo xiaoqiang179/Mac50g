@@ -2,7 +2,7 @@ import { abortable, isAbortError, isTimeoutReason, RunStopped, throwIfAborted } 
 import { deviceDisabled, type AgentResult } from '../agent.js';
 import { compactMessages } from '../context.js';
 import { boundTranscript, routeUserContent, sequenceHistory } from '../history.js';
-import { status } from '../language.js';
+import { localText, status } from '../language.js';
 import { DEFAULT_MAX_ITERATIONS } from '../limits.js';
 import type { ConversationMessage } from '../providers/provider.js';
 import { ModelError } from '../providers/models.js';
@@ -48,8 +48,9 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
     resume: !!params.turn.resume, reference: !!params.turn.reference,
     confirmedSteps: params.turn.resume?.progress.steps.length, uncertain: !!params.turn.resume?.progress.uncertain,
   });
-  const english = language === 'en';
-  const interrupted = english ? 'The task is incomplete. No more keys will be sent.' : '任务尚未完成，已停止后续按键。';
+  const local = localText(language);
+  const text = local.sequence;
+  const { interrupted } = text;
 
   function finish(state: TaskStatus, answer: string, reason = answer, review?: TaskReview): AgentResult {
     const snapshot = explicitRead ? passive ?? controller.initial() : undefined;
@@ -75,22 +76,20 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
   function invalid(code = 'invalid_arguments') {
     trace?.decision('proposal', 'rejected', { error: { code } });
     if (supplement) return finish(supplement.status, supplement.answer, supplement.reason, supplement.review);
-    return stop(english ? 'Invalid or incomplete action. Execution stopped.' : '模型未给出完整、有效的单一操作，已停止。');
+    return stop(text.invalidAction);
   }
   try {
     if (params.turn.resume || params.turn.reference) {
       // Read twice under a short lock, then release before sharing state. On failure, never let the model
       // reconstruct an old plan.
       if (deviceDisabled(options)) {
-        return { ...finish('rejected', english ? 'Device access is disabled.' : '设备已禁用。'), deviceBlocked: true };
+        return { ...finish('rejected', text.deviceDisabled), deviceBlocked: true };
       }
       const scene = await controller.observe();
       const progress = controller.progress();
       if (!scene || !progress || !controller.current()) {
         const uncertain = !!params.turn.resume?.progress.uncertain;
-        return finish(uncertain ? 'unknown' : 'rejected', english
-          ? 'The previous device state could not be verified. No keys sent.'
-          : '无法确认上次的设备现场、原对象或纸带，未发送按键。');
+        return finish(uncertain ? 'unknown' : 'rejected', text.staleResume);
       }
       completedSteps = progress.steps.length;
       explicitRead = true;
@@ -168,10 +167,9 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         if (parsed.data.reason === 'cancel') {
           checkpoint?.sequence.cancel();
           checkpoint?.setSequenceQuestion();
-          return stop(english ? 'Pending task cancelled.' : '已取消待办。');
+          return stop(text.pendingCancelled);
         }
-        return stop(keys.length ? interrupted : english ? 'This request is paused. Only calculator operations are available.'
-          : '本次请求已暂停。当前仅支持计算器操作，不能只执行混合请求的一部分。');
+        return stop(keys.length ? interrupted : text.paused);
       }
       if (call.name === 'ask_user') {
         const parsed = question.safeParse(args);
@@ -191,7 +189,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
           // A passive power-off read has no stack or tape. Empty claims
           // cannot establish a successful calculation.
           if (!parsed.success || parsed.data.values.length || parsed.data.prints) return invalid();
-          return stop(english ? 'The calculator is off. No keys sent.' : '计算器已关机，本次未发键。');
+          return stop(text.off);
         }
         // Passive reads share the claim schema but have no steps or prints. Existing values cannot count as
         // results from this turn.
@@ -244,7 +242,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         return { ...localAnswer(answer), toolCallCount: calls };
       }
       if (deviceDisabled(options)) {
-        return { ...finish('rejected', english ? 'Device access is disabled.' : '设备已禁用，本次未操作计算器。'),
+        return { ...finish('rejected', local.disabled),
           deviceBlocked: true };
       }
       if (call.name === 'read_calculator') {
@@ -310,25 +308,23 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       }
       stalled = 0;
     }
-    return stop(english ? 'Response budget exhausted.' : '模型响应预算已用完，未确认任务完成。');
+    return stop(text.responseLimit);
   } catch (error) {
     if (signal?.aborted || isAbortError(error) || error instanceof RunStopped) {
       const code = error instanceof RunStopped ? error.reason : isTimeoutReason(signal?.reason) ? 'timeout' : 'cancelled';
       trace?.decision('finish', code, { error: { code }, calls, stalled, corrections });
-      throw new RunStopped(code === 'timeout' ? '任务超时，已停止输入。' : '任务已中止。', code, keys);
+      throw new RunStopped(local.stop[code], code, keys);
     }
     if (error instanceof ModelError) {
       trace?.decision('model', 'error', { error: { code: error.code } });
       if (reviewing && keys.length) {
-        const note = english ? 'Calculator input was sent. Check the stack and paper before retrying.'
-          : '已经向计算器发送按键。请先核对栈和纸带，勿直接重复执行。';
-        return stop(error.localized(language) + ' ' + note);
+        return stop(error.localized(language) + ' ' + text.afterInput);
       }
       return stop(error.localized(language));
     }
     if (error instanceof Error && 'reason' in error && error.reason === 'budget') {
       trace?.decision('model', 'error', { error: { code: 'budget' } });
-      return stop(english ? 'Model budget exhausted.' : '模型预算耗尽，已停止。');
+      return stop(text.modelLimit);
     }
     throw error;
   }
