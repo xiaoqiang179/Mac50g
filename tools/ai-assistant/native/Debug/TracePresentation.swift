@@ -102,7 +102,7 @@ extension TraceRun {
     }
 }
 
-// 视图树只安排展示层级，不变更事件的发生顺序或补造缺失的回复。
+// Organize the display hierarchy without changing event order or filling in missing replies.
 final class TraceBranch: NSObject {
     let event: TraceEvent
     var children: [TraceBranch] = []
@@ -118,7 +118,7 @@ final class TraceBranch: NSObject {
             let node = TraceBranch(event)
             nodes[event.id] = node
             var parent = event.parent.flatMap { nodes[$0] }
-            // 设备采样跟随其开始事件折叠，默认不让几十个 MCP 读操作淹没主时间线。
+            // Collapse device samples under their start event so repeated MCP reads stay off the main timeline by default.
             if let index = event.parent {
                 if event.type == "mcp_call" { parent = scopes[index] ?? parent }
                 if event.type == "sequence_stage" || event.type == "device_step" {

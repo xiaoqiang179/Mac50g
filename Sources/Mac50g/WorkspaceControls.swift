@@ -1,7 +1,7 @@
 import AppKit
 import Mac50gL10n
 
-/// 两侧面板可以同时展开，各自的开关反映面板实际可见性。
+/// Both panels can open together. Each toggle reflects its panel’s actual visibility.
 @MainActor
 final class WorkspaceControls: NSView {
     let printer = NSButton()
@@ -44,7 +44,7 @@ final class WorkspaceControls: NSView {
     func update(_ tool: WorkspaceTool, visible: Bool) {
         let button = tool == .printer ? printer : assistant
         button.state = visible ? .on : .off
-        // 机身固定为深色，标题栏随系统明暗变化时仍需保持图标对比度。
+        // Maintain icon contrast against the dark housing as the title bar follows system appearance.
         button.appearance = NSAppearance(named: visible ? .aqua : .darkAqua)
         button.contentTintColor = NSColor(graphiteRGB: visible ? 0x17191c : 0xe0e2e7)
         button.layer?.backgroundColor = visible ? NSColor(graphiteRGB: 0xe0e2e7).cgColor : nil

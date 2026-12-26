@@ -140,7 +140,7 @@ final class HP50gKeyboardPanel: NSView {
     override func layout() {
         super.layout()
         guard bounds.width > 0, bounds.height > 0 else { return }
-        // 按 548 × 598 的键区分配行距。横纵独立伸缩，方向盘始终为正圆。
+        // Space rows in a 548 × 598 key area. Scale the axes independently while keeping the navigation disc circular.
         let sx = bounds.width / 548
         let sy = bounds.height / 598
         func place(_ row: [CalculatorKeyControl], y: CGFloat, height: CGFloat,

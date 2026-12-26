@@ -76,11 +76,11 @@ private enum ExtractorError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .usage:
-            return "用法：HP50gFontExtractor ROM [OUTPUT.json] [OUTPUT.swift]"
+            return "Usage: HP50gFontExtractor ROM [OUTPUT.json] [OUTPUT.swift]"
         case .emptyROM:
-            return "ROM 文件为空"
+            return "The ROM file is empty."
         case .coreStatus(let operation, let status):
-            return "\(operation) 失败，C ABI 状态码 \(status.rawValue)"
+            return "\(operation) failed with C ABI status \(status.rawValue)."
         }
     }
 }
@@ -114,13 +114,13 @@ private func swiftStringLiteral(_ value: String) -> String {
 
 private func swiftSource(for export: Export) -> Data {
     var lines = [
-        "// 自动生成，来自 assets/hp50g-system-fonts-2.15.json（HP 50g ROM 2.15）。",
-        "// 不要手工编辑；重新生成：见 docs/reference/HP50G_SYSTEM_FONT_EXTRACTION.md。",
+        "// Generated from assets/hp50g-system-fonts-2.15.json (HP 50g ROM 2.15).",
+        "// Do not edit by hand. See docs/reference/HP50G_SYSTEM_FONT_EXTRACTION.md to regenerate.",
         "// SPDX-License-Identifier: GPL-2.0-or-later",
         "",
-        "/// HP 50g SYSTEM FONT6/7/8、Type 27 MiniFont 与字符码映射。",
+        "/// HP 50g SYSTEM FONT6/7/8, Type 27 MiniFont, and character code mapping.",
         "public enum HP50gSystemFontData {",
-        "    /// SYSTEM 字库：每字符 8 行，bit 0 是最左像素，有效宽度 6。",
+        "    /// SYSTEM fonts use 8 rows per character, with bit 0 at the left and 6 visible columns.",
         "    public static let glyphs: [Int: [[UInt8]]] = ["
     ]
     for font in export.fonts {
@@ -136,7 +136,7 @@ private func swiftSource(for export: Export) -> Data {
     lines += [
         "    ]",
         "",
-        "    /// Type 27 MiniFont：每字符 6 行，bit 0 是最左像素，有效宽度 4。",
+        "    /// Type 27 MiniFont uses 6 rows per character, with bit 0 at the left and 4 visible columns.",
         "    public static let miniGlyphs: [[UInt8]] = ["
     ]
     for (code, hex) in export.miniFont.glyphRowsHex.enumerated() {
@@ -148,7 +148,7 @@ private func swiftSource(for export: Export) -> Data {
     lines += [
         "    ]",
         "",
-        "    /// HP 50g 字符码到供 API 返回的 Unicode/显示字符串；控制码为空字符串。",
+        "    /// Maps HP 50g character codes to Unicode display strings for the API. Control codes map to empty strings.",
         "    public static let symbols: [String] = ["
     ]
     for entry in export.characters {
@@ -256,7 +256,7 @@ private func extractFont(height: UInt8) throws -> Font {
         )
     }
     guard status == HPEmu48LegacyStatusOK else {
-        throw ExtractorError.coreStatus("FONT\(height) 提取", status)
+        throw ExtractorError.coreStatus("FONT\(height) extraction", status)
     }
     let glyphRowsHex = stride(from: 0, to: rows.count, by: 8).map { offset in
         rows[offset..<(offset + 8)].map { String(format: "%02X", $0) }.joined()
@@ -290,7 +290,7 @@ private func extractMiniFont() throws -> Font {
         )
     }
     guard status == HPEmu48LegacyStatusOK else {
-        throw ExtractorError.coreStatus("Type 27 MiniFont 提取", status)
+        throw ExtractorError.coreStatus("Type 27 MiniFont extraction", status)
     }
     let glyphRowsHex = stride(from: 0, to: rows.count, by: 6).map { offset in
         rows[offset..<(offset + 6)].map { String(format: "%02X", $0) }.joined()
@@ -325,7 +325,7 @@ private func run() throws {
         hpemu48_legacy_load_packed_rom($0.bindMemory(to: UInt8.self).baseAddress, $0.count)
     }
     guard loadStatus == HPEmu48LegacyStatusOK else {
-        throw ExtractorError.coreStatus("ROM 载入", loadStatus)
+        throw ExtractorError.coreStatus("ROM loading", loadStatus)
     }
     defer { hpemu48_legacy_unload_rom() }
 
@@ -359,6 +359,6 @@ private func run() throws {
 do {
     try run()
 } catch {
-    FileHandle.standardError.write(Data("错误：\(error.localizedDescription)\n".utf8))
+    FileHandle.standardError.write(Data("Error: \(error.localizedDescription)\n".utf8))
     exit(EXIT_FAILURE)
 }

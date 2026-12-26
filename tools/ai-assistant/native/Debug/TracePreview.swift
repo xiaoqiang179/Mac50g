@@ -8,7 +8,7 @@ struct TraceManualPage: Sendable, Equatable {
         case reference = "hp50g-advanced-users-reference-en.pdf"
 
         var pages: Int { self == .guide ? 887 : 693 }
-        // 与原文库切分时核对的两个版次相同，页码是从 1 开始的 PDF 物理页。
+        // Match the two editions used to segment the original manuals. Page numbers are one-based physical PDF pages.
         var digest: String {
             switch self {
             case .guide: "890af4bcce8974bab3867c7783c77e9b63f08f3d2e53e13bc7adeddda8b04122"
@@ -48,7 +48,7 @@ struct TraceManualPage: Sendable, Equatable {
     }
 
     func render(sources: [URL] = Self.sources) -> CGImage? {
-        // 仅允许固定文件名和已知版本。把校验过的同一份字节交给渲染器，PDF 中的链接从不执行。
+        // Allow only fixed names and known editions. Render the exact validated bytes and never follow links in the PDF.
         guard (1...book.pages).contains(number) else { return nil }
         for directory in sources where directory.isFileURL {
             let path = directory.appendingPathComponent(book.rawValue).path
@@ -164,7 +164,7 @@ final class TracePreviewController: NSViewController {
         view.layoutSubtreeIfNeeded()
         image.frame = scroll.contentView.bounds
         scroll.documentView = image
-        // PDF 校验和大图解码都离开主线程。关闭预览后不再更新已释放的视图。
+        // Verify PDFs and decode large images off the main thread. Stop updating views once the preview closes.
         Task { [weak self, preview] in
             let bitmap = await Task.detached(priority: .userInitiated) { preview.render() }.value
             guard let self else { return }

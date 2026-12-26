@@ -1,7 +1,7 @@
 import AppKit
 import Mac50gL10n
 
-/// 默认面板的六枚透光嵌片，顺序与 Emu48 ANNCTRL 的 LA1 到 LA6 对应。
+/// The default panel’s six translucent inserts follow Emu48 ANNCTRL order, LA1 through LA6.
 @MainActor
 final class CalculatorAnnunciatorView: NSView {
     @MainActor
@@ -20,7 +20,7 @@ final class CalculatorAnnunciatorView: NSView {
             view.setAccessibilityElement(true)
         }
 
-        // 保留 SVG 轮廓与镂空。按显示器分辨率绘制，状态变化只切换已创建的图像。
+        // Rasterize SVG outlines and cutouts at display resolution once. State changes only swap cached images.
         private static func image(_ mask: NSImage, top: Int, bottom: Int, lit: Bool) -> NSImage {
             let lower = NSColor(graphiteRGB: bottom)
             let gradient = NSGradient(starting: NSColor(graphiteRGB: top), ending: lower)

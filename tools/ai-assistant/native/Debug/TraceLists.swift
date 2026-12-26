@@ -55,7 +55,7 @@ private final class TraceCell: NSTableCellView {
     }
 }
 
-// 原题仍有缺项时，历史和终局不能只显示一个绿色对勾。设备失败仍优先，失败筛选逻辑不变。
+// Show remaining gaps alongside completion in history and summary. Device failures keep priority and the same filter rules.
 @MainActor
 private func resultIcon(_ status: String, completion: TraceCompletion?) -> (String, NSColor) {
     if TraceRun.failed(status) { return ("exclamationmark.circle.fill", .systemRed) }
@@ -238,7 +238,7 @@ final class TraceTimeline: NSViewController, NSOutlineViewDelegate, NSOutlineVie
         empty.isHidden = !top.isEmpty
         empty.stringValue = L10n.app(filter.stringValue.isEmpty ? "debug.noEvents" : "debug.noMatches")
         let desired = old ?? value?.firstFailure ?? value?.events.first?.id
-        // 首错可能在某步下的一次 MCP 采样。逐级展开整条路径，刷新后仍选中该采样。
+        // The first error may be a nested MCP sample. Expand its full path and retain selection on refresh.
         func markPath(_ item: TraceBranch) -> Bool {
             if item.event.id == desired {
                 if firstIssue { expanded.insert(item.event.id) }

@@ -47,11 +47,11 @@ extension TraceRun {
     func baseline(near item: TraceEvent) -> TraceSnapshot? {
         guard let call = request(near: item) else { return nil }
         let options = snapshots(for: call)
-        // 选中某次重发时只比较那一次。缺少请求体时不得拿相邻尝试填充。
+        // Compare only the selected retry. A neighboring attempt cannot supply a missing request body.
         let selected = item.type == "model_context" ? item : transport(for: call, selection: item)
         guard let context = options.last(where: { selected == nil || selected?.id == $0.eventID }) else { return nil }
         var fields = context.fields.fields
-        // 按同一模型轮次比较提案。无效工具参数也来自模型回复，不能用过滤后的空参数代替。
+        // Compare proposals from the same model turn. Preserve invalid model arguments even if filtering would leave none.
         fields["calls"] = .array(call.reply["response"]["calls"].items.map {
             .object(["name": $0["name"], "arguments": $0["arguments"]])
         })
@@ -91,7 +91,7 @@ extension TraceReport {
         }
         report.add(.muted, "−  " + before.label + "   ·   " + L10n.app("debug.\(before.source)"))
         report.add(.muted, "+  " + after.label + "   ·   " + L10n.app("debug.\(after.source)"))
-        // 对缺失的快照只展示来源，不把没有记录的工具表当成空工具表。
+        // Show only the source for a missing snapshot. An unrecorded tool list cannot establish that the list was empty.
         var lhs = before.fields.fields, rhs = after.fields.fields
         if lhs["tools"] == nil || rhs["tools"] == nil {
             lhs.removeValue(forKey: "tools")

@@ -144,7 +144,7 @@ public struct Emu48KMLSkin: Sendable {
     public let annunciators: [Emu48KMLAnnunciator]
     public let scancodes: [Int: [Emu48KMLAction]]
 
-    /// 与 FILES.C/KML.C 一样，省略 Class 时按 0 处理。仅返回已开放的运行配置。
+    /// Follow FILES.C/KML.C by treating an omitted Class as 0. Return only enabled runtime configurations.
     package var calculatorModel: HPEmu48LegacyModel? {
         switch (model, calculatorClass ?? 0) {
         case ("G", 0): HPEmu48LegacyModel48GX
@@ -922,7 +922,7 @@ public final class Emu48KMLParser {
 public final class Emu48KMLRuntime {
     public let skin: Emu48KMLSkin
     public var onButtonStateChange: ((Int, Bool) -> Void)?
-    /// 参数依次为 KML Button ID、Out、In mask、按下状态；设置后替代旧矩阵回调。
+    /// Passes KML Button ID, Out, In mask, and pressed state in order. Replaces the legacy matrix callback when set.
     public var onButtonMatrixChange: ((Int, Int, Int, Bool) -> Void)?
     public var onMatrixChange: ((Int, Int, Bool) -> Void)?
     public var onMenuItem: ((Int) -> Void)?
@@ -1028,8 +1028,8 @@ public final class Emu48KMLRuntime {
         clickedButton = 0
     }
 
-    /// 取消整个输入周期，不执行 Scancode/OnUp，也不清除脚本 flags。
-    /// 原版 NoHold 的按下仅改变高亮；取消时不能把它当成一次完成的点击。
+    /// Cancel the whole input cycle without running Scancode/OnUp or clearing script flags.
+    /// Upstream NoHold only highlights on press, so cancellation must never complete a click.
     public func resetInput() {
         virtualKeyMap = [Bool](repeating: false, count: 256)
         keyPressed = false

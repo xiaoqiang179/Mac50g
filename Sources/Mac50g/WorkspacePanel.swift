@@ -13,7 +13,7 @@ enum PanelPlacement: String {
     case hidden, docked
 }
 
-/// 助手固定在右侧。窗口按钮也在右侧时，标题仍须避让。
+/// Keep the assistant on the right and clear the window buttons when they also occupy that side.
 private final class PanelHousing: NSView {
     var avoidWindowButtons: NSLayoutConstraint?
     override var isFlipped: Bool { true }
@@ -28,7 +28,7 @@ private final class PanelHousing: NSView {
     }
 }
 
-/// 收起时由工作区保留面板，再次展开沿用原来的纸卷或助手页面。
+/// The workspace retains collapsed panels so reopening preserves the paper roll or assistant page.
 @MainActor
 final class WorkspacePanel: NSViewController {
     static let toolbarHeight: CGFloat = 44

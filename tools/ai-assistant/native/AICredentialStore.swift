@@ -154,10 +154,10 @@ struct AIAssistantSettings: Codable, Equatable {
     let provider: String
     let model: String
     let baseURL: String
-    /// 是否把计算器屏幕截图喂给模型（多模态/视觉模型）。
+    /// Whether to send calculator screenshots to a multimodal or vision model.
     let vision: Bool
 
-    // 思考策略由服务端统一决定。忽略旧版开关，下次保存时自然移除，读取不回写。
+    // The server controls reasoning. Ignore the legacy switch and drop it on the next save, keeping reads side-effect-free.
     enum CodingKeys: String, CodingKey {
         case provider, model, baseURL, vision
     }
@@ -174,7 +174,7 @@ struct AIAssistantSettings: Codable, Equatable {
         provider = try container.decode(String.self, forKey: .provider)
         model = try container.decode(String.self, forKey: .model)
         baseURL = try container.decode(String.self, forKey: .baseURL)
-        // 旧版本未持久化 vision，按关闭处理，避免旧配置解码失败。
+        // Older versions omitted vision. Default it to off so their configurations still decode.
         vision = try container.decodeIfPresent(Bool.self, forKey: .vision) ?? false
     }
 }

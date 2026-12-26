@@ -2,7 +2,7 @@ import AppKit
 import Mac50gL10n
 import Mac50gHost
 
-/// 计算器范围只有此处解析自定义实体键；旧视图仅保留跟随界面模式。
+/// Resolve custom physical shortcuts only here. Legacy views handle Follow Current Interface mode alone.
 @MainActor
 final class CalculatorKeyboardCoordinator: NSObject {
     private let session: EmulatorSession
@@ -17,9 +17,9 @@ final class CalculatorKeyboardCoordinator: NSObject {
     private var consumedKeyCodes: Set<UInt16> = []
     private nonisolated(unsafe) var eventMonitor: Any?
     private var cancelling = false
-    /// 外部控制（AI/MCP agent）注入按键时保持按下的逻辑键集合，用于界面高亮。
+    /// Logical keys held by external AI/MCP clients for on-screen highlighting.
     private var aiPressedKeys: Set<HP50gKey> = []
-    /// AI 任务运行期间忽略屏幕键盘、KML 与实体键。
+    /// Ignore on-screen, KML, and physical key input during an AI task.
     private var userInputLocked = false
 
     init(session: EmulatorSession, rootView: CalculatorKeyboardView, panel: HP50gKeyboardPanel,
@@ -114,7 +114,7 @@ final class CalculatorKeyboardCoordinator: NSObject {
         guard !cancelling else { return }
         cancelling = true
         releaseTrackedUserKeys()
-        // 在助手和计算器之间切换焦点时，不中断正在执行的控制序列。
+        // Changing focus between the assistant and calculator must leave active control sequences running.
         if userInputLocked {
             session.cancelUserKeyboardInput()
         } else {
@@ -123,7 +123,7 @@ final class CalculatorKeyboardCoordinator: NSObject {
         cancelling = false
     }
 
-    /// 锁定普通输入时只清用户界面上按住的键。全量 `cancelKeyboardInput` 会把已经开始的 AI tap 一起清掉。
+    /// Locking ordinary input releases only UI-held keys. A full `cancelKeyboardInput` would also clear active AI taps.
     private func releaseUserFacingKeys() {
         guard !cancelling else { return }
         cancelling = true
@@ -161,7 +161,7 @@ final class CalculatorKeyboardCoordinator: NSObject {
     }
 
     private func handle(_ event: NSEvent) -> NSEvent? {
-        // 先消费此前由计算器截获的 keyUp，即使期间换模式或切到设置窗口。
+        // Consume key-up events for previously intercepted keys even after a mode change or a switch to Settings.
         if event.type == .keyUp, consumedKeyCodes.remove(event.keyCode) != nil {
             send(router.keyUp(keyCode: event.keyCode))
             return nil
@@ -174,7 +174,7 @@ final class CalculatorKeyboardCoordinator: NSObject {
 
         switch event.type {
         case .keyDown:
-            // 菜单保留项继续交给 AppKit；其余未绑定键也由此处消费，不能冒泡复活旧映射。
+            // Let AppKit handle reserved menu shortcuts. Consume other unbound keys here so old mappings cannot resurface.
             guard KeyboardEventAdapter.reservedReason(for: event) == nil else { return event }
             consumedKeyCodes.insert(event.keyCode)
             if let resolver {
@@ -200,8 +200,8 @@ final class CalculatorKeyboardCoordinator: NSObject {
         refreshHighlights()
     }
 
-    /// 外部控制（AI/MCP agent）按键的界面视觉反馈入口。按下加入高亮集合，释放移除，
-    /// 让屏幕按键呈现与鼠标点击一致的效果。
+    /// Track external AI/MCP presses in the highlight set and remove them on release,
+    /// matching the visual feedback of a mouse click.
     func setAIKeyVisual(_ key: HP50gKey, pressed: Bool) {
         if pressed {
             aiPressedKeys.insert(key)
@@ -211,7 +211,7 @@ final class CalculatorKeyboardCoordinator: NSObject {
         refreshHighlights()
     }
 
-    /// 取消时清除全部外部控制（AI/MCP agent）按键的界面高亮。
+    /// Clear all external AI/MCP key highlights on cancellation.
     func clearAIVisual() {
         guard !aiPressedKeys.isEmpty else { return }
         aiPressedKeys.removeAll()

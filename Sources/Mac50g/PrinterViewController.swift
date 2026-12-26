@@ -72,7 +72,7 @@ final class PrinterViewController: NSViewController {
         refreshLocalization()
         configureTextView()
         applyDisplayMode()
-        // 注册时可能同步收到已恢复的纸卷和电源状态。
+        // Registration may synchronously deliver the restored roll and power state.
         session.setPrinterStatusHandler { [weak self] snapshot in
             self?.update(with: snapshot)
         }
@@ -84,7 +84,7 @@ final class PrinterViewController: NSViewController {
         panel.refreshLocalization()
         paperView.setAccessibilityLabel(L10n.printer("paper.label"))
         refreshStatus()
-        // 不重建有内容的文本，以保留用户的选区、附件和阅读位置。
+        // Keep existing text in place to preserve selection, attachments, and reading position.
         if showingEmptyText { refreshTextView() }
     }
 
@@ -95,7 +95,7 @@ final class PrinterViewController: NSViewController {
         } else if document.frame.width != scrollView.contentSize.width {
             document.setFrameSize(NSSize(width: scrollView.contentSize.width, height: document.frame.height))
         }
-        // AppKit 调整窗口时会先裁剪旧的滚动范围，按新纸长重新对齐切纸口。
+        // AppKit first clips the old scroll range on resize. Realign the cutter using the new paper length.
         let viewport = scrollView.contentView.bounds
         let previousHeight = previousViewportHeight
         previousViewportHeight = viewport.height
@@ -319,7 +319,7 @@ final class PrinterViewController: NSViewController {
         if scrollView.documentView === paperView {
             scrollPaperToBottom()
         } else {
-            // TextKit 在下一轮布局后才能取得包含点阵附件的全文高度。
+            // TextKit needs another layout pass to measure the full height including bitmap attachments.
             DispatchQueue.main.async { [weak self] in
                 guard let self, panel.follow.state == .on, scrollView.documentView === textView else { return }
                 scrollPaperToBottom()
@@ -334,7 +334,7 @@ final class PrinterViewController: NSViewController {
     private func scrollPaperToBottom() {
         guard let documentView = scrollView.documentView else { return }
         if documentView === textView {
-            // 长文本会分段排版，先让 TextKit 排到末尾，再按包含图形的实际高度滚动。
+            // TextKit lays out long text in sections. Finish layout before scrolling to the full height with graphics.
             let end = textView.textStorage?.length ?? 0
             textView.scrollRangeToVisible(NSRange(location: end, length: 0))
         }
@@ -576,9 +576,9 @@ private enum PrinterPaperOutputError: Error {
     case pasteboardWriteFailed
 }
 
-// 显示行号时会切换到 NSLayoutManager，两种 TextKit 路径都要按实际行宽容纳图形。
+// Line numbers switch to NSLayoutManager. Both TextKit paths must fit graphics to the actual line width.
 private final class PrinterGraphicAttachment: NSTextAttachment {
-    // 只替换 TextKit 绘制的图像，复制富文本时仍保留附件的黑白原图。
+    // Replace only the image drawn by TextKit. Rich-text copies retain the attachment’s original monochrome image.
     private lazy var preview: NSImage? = image.map { original in
         NSImage(size: original.size, flipped: false) { rect in
             original.draw(in: rect)
@@ -667,7 +667,7 @@ private final class PrinterTextView: NSTextView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        // NSTextView 绘制正文时会把裁剪区收紧到文本容器，行号在该区域之外。
+        // NSTextView narrows the clip to the text container while drawing the body. Line numbers sit outside that region.
         NSGraphicsContext.saveGraphicsState()
         super.draw(dirtyRect)
         NSGraphicsContext.restoreGraphicsState()

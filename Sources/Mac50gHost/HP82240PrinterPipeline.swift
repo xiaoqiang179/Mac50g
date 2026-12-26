@@ -79,8 +79,8 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
     private var performedOperation = false
     private var lastSnapshotRawByteCount: UInt64 = 0
     private var snapshotRawData = Data()
-    // 内核 generation 在追加时也会变。只在 worker 确实清空或替换纸带时换 ID，
-    // 即使新纸带的前缀与旧纸带相同，也不能据此认作一次追加。
+    // Core generation also changes on append. Replace the ID only when the worker clears or replaces the roll.
+    // A matching prefix alone cannot establish that the worker appended to the old roll.
     private var paperID = UUID()
 
     package init?() {
@@ -122,7 +122,7 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
         applyCommands()
         hpemu48_legacy_copy_printer_transport_state(&transportState)
         hpemu48_legacy_copy_serial_transport_state(&serialState)
-        // 累计计数保留作诊断，灯仅反映最近一次有效操作。空轮询不改变灯态。
+        // Keep cumulative counts for diagnostics. The lamp tracks the last effective action and ignores empty polls.
         if performedOperation {
             hasTransportWarning = errorByteCount > errors ||
                 transportState.droppedByteCount > dropped ||
@@ -231,8 +231,8 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
     }
 
     package func readPaperForControl(maximumBytes: Int) -> HP82240PaperReadback {
-        // run loop 在处理查询前已经发布了这一轮纸带。只共享不可变副本，
-        // 不能在读回时消费传输队列、清除脏区或把复制失败误报成空纸带。
+        // The run loop publishes this turn’s paper before queries. Share only immutable copies.
+        // Readback must preserve queued bytes and dirty regions, and a failed copy must never look like an empty roll.
         let size = hp82240_printer_raw_data_size(printer)
         guard size <= maximumBytes else { return .oversized }
         guard !fullRefreshPending, failureCode == nil, !hasTransportWarning,
@@ -338,7 +338,7 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
     }
 
     private func writeInput(_ values: [UInt8]) {
-        // 关机时内核主动忽略输入，成功且接收零字节。只有内核能判定分配失败。
+        // A powered-off core deliberately accepts zero bytes and succeeds. Only the core can detect allocation failure.
         let status = values.withUnsafeBufferPointer {
             hp82240_printer_write_bytes(printer, $0.baseAddress, $0.count, nil)
         }
@@ -376,7 +376,7 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
     }
 
     private func recordOperation(_ status: HP82240Status) {
-        // 下一批写入或控制操作可恢复，读快照和同批成功操作不能冲掉真实故障。
+        // Only a later write batch or control action may clear faults. Preserve them on reads and same-batch success.
         if !performedOperation { failureCode = nil }
         performedOperation = true
         recordFailure(status)

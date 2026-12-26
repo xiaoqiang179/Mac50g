@@ -6,7 +6,7 @@ public extension Notification.Name {
     static let agentDebuggerRequested = Notification.Name("Mac50g.agentDebuggerRequested")
 }
 
-// 页面只可指定运行编号，不接受文件路径，也不向页面返回日志内容或授权信息。
+// The page may specify only a run ID. Reject paths and never send log contents or authorization details back.
 @MainActor
 final class AIDebuggerScriptHandler: NSObject, WKScriptMessageHandler {
     static let messageName = "mac50gShowRun"
@@ -361,7 +361,7 @@ package final class AIAssistantViewController: NSViewController, WKNavigationDel
         } else {
             statusLabel.stringValue = L10n.app("assistant.starting")
         }
-        // 重新加载时使用新语言，已打开的页面只接收事件，保留输入和正在运行的请求。
+        // Reloads use the new language. Notify open pages by event so they keep drafts and in-flight requests.
         Self.installBridge(in: webView.configuration.userContentController)
         updatePageLanguage()
     }
@@ -374,7 +374,7 @@ package final class AIAssistantViewController: NSViewController, WKNavigationDel
     }
 
     package func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        // 覆盖从开始导航到 Vue 挂载期间发生的切换。
+        // Catch changes made between navigation start and Vue mounting.
         updatePageLanguage()
     }
 
@@ -403,7 +403,7 @@ package final class AIAssistantViewController: NSViewController, WKNavigationDel
         let contentView = view
         statusLabel.lineBreakMode = .byWordWrapping
         statusLabel.maximumNumberOfLines = 0
-        // 加载和弹性滚动时透出工作区的石墨色底板。
+        // Let the graphite workspace show through during loading and elastic scrolling.
         webView.underPageBackgroundColor = .clear
         webView.navigationDelegate = self
         webView.translatesAutoresizingMaskIntoConstraints = false

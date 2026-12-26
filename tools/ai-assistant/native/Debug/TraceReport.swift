@@ -1,7 +1,7 @@
 import Foundation
 import Mac50gL10n
 
-// 展示内容与控件分离，复制、测试和窗口读取同一投影。缺失的现场不会回查当前计算器。
+// Copying, tests, and the window share one presentation independent of controls. Never query the live calculator for gaps.
 struct TraceReport {
     enum Style { case title, heading, body, code, muted, failure, added, image }
     struct Line: Equatable {
@@ -143,7 +143,7 @@ struct TraceReport {
         for row in rows {
             guard let status = row["status"].text, ["met", "missing", "uncertain"].contains(status),
                   let requirement = row["requirement"].text, let finding = row["finding"].text else { continue }
-            // 模型给出的引文编号仅作文本显示，不再访问设备或打开外部资源。
+            // Treat model citation IDs as text only. Avoid device access and external resources.
             add(.body, L10n.app("debug.check_\(status)") + "  ·  " + requirement)
             add(.body, finding)
             let refs = row["evidence"].items.compactMap(\.text)
@@ -171,7 +171,7 @@ struct TraceReport {
             let totals = [("cached", "cachedInputTokens"), ("reasoning", "reasoningTokens")].map {
                 L10n.app("debug.\($0.0)") + "   " + TraceText.count(run.usage($0.1))
             }
-            // 回执里的用量不是账单。没有单价和计费明细时，不能按缓存命中量推算费用。
+            // Usage receipts lack billing details. Never infer cost from cache hits without rates and an itemized bill.
             add(.muted, (totals + [L10n.app("debug.billed") + "   " + L10n.app("debug.missing")]).joined(separator: "    ·    "))
         }
         let mcp = run.events.filter { $0.type == "mcp_call" }
@@ -235,7 +235,7 @@ struct TraceReport {
         if value["lcd"].exists { images(value["lcd"]) }
         section("lcd", value["display"]["text"].text, style: .code)
         let slots = value["display"]["softkeys"].items
-        // 六个软键按槽位标出，空字符串也不能导致后面的 F 键错位。
+        // Label all six soft keys by slot. An empty string must never shift subsequent F keys.
         if !slots.isEmpty {
             add(.code, slots.enumerated().map { "F\($0 + 1) \($1.text ?? "—")" }.joined(separator: "  │  "))
         }
@@ -257,7 +257,7 @@ struct TraceReport {
 
     mutating func content(_ value: TraceValue, style: Style = .body) {
         if let ref = value["$text"].text {
-            // 首次写入快照的行可能已经损坏。保留引用编号以便和 JSON 对照，不展示空白正文。
+            // Even the first snapshot may contain a corrupt row. Keep its JSON reference and omit the empty body.
             add(.failure, L10n.app("debug.textMissing") + "  ·  " + ref)
         } else if let text = value.text { add(style, text) }
         else if value.exists { add(.code, value.formatted()); images(value) }
@@ -331,7 +331,7 @@ struct TraceReport {
                 report.add(.heading, run.title(snapshot))
                 report.request(snapshot.record)
             } else {
-                // v1 只在首轮保留工具表，不把首轮工具冒充为后续轮次可见的工具。
+                // v1 records the tool list only on the first turn. It provides no evidence of tools visible in later turns.
                 if let setup = run.events.last(where: { $0.type == "agent_setup" && $0.id < model.id }) {
                     report.section("system", setup.record["system"].text)
                     if run.modelCalls.first?.id == model.id { report.section("tools", setup.record["tools"].formatted(), style: .code) }

@@ -2,7 +2,7 @@ import AppKit
 import Darwin
 import Mac50gHost
 
-// 机型调试独占本进程的单实例内核，不能先创建窗口、控制服务或自动存档。
+// Model debugging owns the process-wide core. Run it before creating windows, control services, or autosaves.
 if CommandLine.arguments.dropFirst().contains("--debug-model") {
     do {
         let command = try ModelDebugCommand(arguments: Array(CommandLine.arguments.dropFirst()))

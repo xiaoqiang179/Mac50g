@@ -1,5 +1,5 @@
-// 50 个普通接点按 Carl Reinke 的 Calypso 2K KML（GPL-2.0-or-later）复核，署名见 NOTICE.md。
-// ON 使用独立唤醒线，不能作为普通扫描位。改键时同步核对 KeyboardShortcutsTests 的逐键表。
+// Checked all 50 regular contacts against Carl Reinke’s Calypso 2K KML (GPL-2.0-or-later). See NOTICE.md.
+// ON has a separate wake line outside the scan matrix. Recheck the per-key table in KeyboardShortcutsTests after edits.
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 public enum HP50gKey: String, CaseIterable, Codable, Hashable, Sendable {

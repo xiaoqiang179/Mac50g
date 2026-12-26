@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 import Vision
 
-/// 一次 OCR 识别的结果：按阅读顺序拼接的文本与平均置信度。
+/// OCR text in reading order and mean recognition confidence.
 public struct LCDTextRecognitionResult: Equatable, Sendable {
     public let text: String
     public let averageConfidence: Float
@@ -13,8 +13,8 @@ public struct LCDTextRecognitionResult: Equatable, Sendable {
     }
 }
 
-/// 使用 macOS Vision（`VNRecognizeTextRequest`）识别 LCD 帧缓冲中的文字。
-/// 先把点阵帧缓冲放大为黑字白底的灰度图，再交给 Vision；纯函数、无副作用。
+/// Recognize LCD text with macOS Vision (`VNRecognizeTextRequest`).
+/// Enlarge the dot matrix into black-on-white grayscale before observation, without changing the frame.
 public enum LCDTextRecognizer {
     public static func recognize(
         pixels: [UInt8],
@@ -37,8 +37,8 @@ public enum LCDTextRecognizer {
         let handler = VNImageRequestHandler(cgImage: image, options: [:])
         try handler.perform([request])
 
-        // Vision 的 boundingBox 以左下角为原点：先按行（上→下）、再按列（左→右）
-        // 排成阅读顺序，避免多行文本乱序。
+        // Vision’s boundingBox starts at the bottom left. Sort rows top to bottom and then columns
+        // left to right to preserve reading order across multiple lines.
         let observations = (request.results ?? []).sorted { lhs, rhs in
             if abs(lhs.boundingBox.midY - rhs.boundingBox.midY) > 0.01 {
                 return lhs.boundingBox.midY > rhs.boundingBox.midY

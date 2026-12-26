@@ -1,7 +1,7 @@
 import AppKit
 import Mac50gHost
 
-/// 默认面板的布局与材质。KML 皮肤使用自己的视图和几何信息。
+/// Default panel layout and materials. KML skins supply their own views and geometry.
 @MainActor
 final class CalculatorFaceView: NSView {
     private let lcd: LCDView
@@ -33,7 +33,7 @@ final class CalculatorFaceView: NSView {
         let width = min(bounds.width, bounds.height * 0.6)
         let scale = width / 576
         let left = (bounds.midX - 274 * scale).rounded()
-        // 顶部与系统窗口按钮共用一行，LCD 始终在 AppKit 的无遮挡区域内。
+        // The top row shares space with the system window buttons. Keep the LCD inside AppKit’s unobstructed area.
         let top = max(30, safeAreaInsets.top, (33 * scale).rounded())
         let bezelWidth = bounds.width - left * 2
         let horizontalInset = CGFloat(geometry.bezelInset) + 3
@@ -70,7 +70,7 @@ final class CalculatorFaceView: NSView {
     }
 }
 
-/// 同一块细微的哑光纹理平铺到面板和键面，避免每帧重新生成噪点。
+/// Tile the same subtle matte texture over the face and keys to avoid generating noise on every frame.
 @MainActor
 enum GraphiteFinish {
     static func drawHousing(in bounds: NSRect) {

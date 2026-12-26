@@ -1,6 +1,6 @@
 import Foundation
 
-/// 一次字形匹配结果：命中的字符码、显示符号、以及字形格左上角与格子尺寸。
+/// Matched character code and symbol, with the glyph cell’s top-left origin and dimensions.
 public struct HP50gGlyphMatch: Equatable, Sendable {
     public let code: Int
     public let symbol: String
@@ -21,13 +21,13 @@ public struct HP50gGlyphMatch: Equatable, Sendable {
     }
 }
 
-/// 用 HP 50g 系统小字库对 131×80 单色帧做确定性字形匹配读屏。
-/// 纯函数、无副作用；只做精确匹配，不做尺度不变或启发式 OCR。
+/// Deterministic glyph matching on a 131×80 monochrome frame using the HP 50g small system fonts.
+/// This pure matcher requires exact pixels and performs no scale-invariant or heuristic OCR.
 public enum HP50gGlyphMatcher {
     public static let lcdWidth = 131
     public static let lcdHeight = 80
 
-    /// header 区域默认行数：两行 6 行高的 MiniFont 加一行分隔线。
+    /// The default header accommodates two six-row MiniFont lines and a separator.
     public static let defaultHeaderLines = 16
 
     static func valid(_ pixels: [UInt8], _ width: Int, _ height: Int) -> Bool {
@@ -57,7 +57,7 @@ public enum HP50gGlyphMatcher {
             }
         }
         if glyphWidth == 4 {
-            // ROM 系统提示使用的另一组点阵，同一个字符可有多个精确模板。
+            // ROM prompts use alternate bitmaps, so a character may have several exact templates.
             for (code, rows) in [(0x45, [7,1,7,1,7,0]), (0x4E, [9,11,15,13,9,0]),
                                  (0x4F, [7,5,5,5,7,0]), (0x43, [7,1,1,1,7,0])] {
                 let pattern = pack(rows: rows.map(UInt8.init), height: height, glyphWidth: glyphWidth)
@@ -67,8 +67,8 @@ public enum HP50gGlyphMatcher {
         return codeByPattern
     }
 
-    // 标题两边存在连续的交错网纹，全宽分隔线也容易在行尾命中短横。
-    // 仅消去能由相邻行证实的装饰；不擦除普通反显条或局部文字。
+    // Title hatching and full-width separators can resemble punctuation at line ends.
+    // Remove decorations only when adjacent rows confirm them. Preserve ordinary inverse bars and local text.
     static func removingDecoration(_ pixels: [UInt8], width: Int, height: Int) -> [UInt8] {
         guard width >= 10, height >= 2 else { return pixels }
         var cleaned = pixels
@@ -110,8 +110,8 @@ public enum HP50gGlyphMatcher {
         let count: Int
     }
 
-    // 每列向下滑动，一次取样同时匹配两种极性。最右格可缺一个空白间隔列，
-    // 反相时仅翻转屏幕内的位，绝不补写屏外笔画。
+    // Scan down each column and test both polarities on one sample. The rightmost cell may lack its spacer.
+    // Invert only on-screen bits to avoid inventing strokes beyond the display edge.
     private static func candidates(
         _ pixels: [UInt8], width: Int, rows: Range<Int>, size: Int, mini: Bool,
         inverted: Bool? = nil
@@ -119,7 +119,7 @@ public enum HP50gGlyphMatcher {
         let advance = mini ? 4 : 6
         guard width >= advance - 1, rows.count >= size,
               let patterns = mini ? miniTable : systemTables[size] else { return [] }
-        // 每行占六位，行首位分别为 0、6、12……
+        // Each row occupies six bits, with start positions 0, 6, 12, and so on.
         let rowMask = (0..<size).reduce(UInt64(0)) { $0 | (1 << (6 * $1)) }
         let compactMask = rowMask * 7
         let polarities = inverted.map { [$0] } ?? [false, true]
@@ -139,7 +139,7 @@ public enum HP50gGlyphMatcher {
                     var pattern = inverse ? bits ^ mask : bits
                     var cellWidth = visible
                     var code = visible >= advance - 1 ? patterns[pattern] : nil
-                    // ROM 在栈中还使用窄括号。右侧只有两列时只允许命中完整的两列字形。
+                    // The ROM uses narrow stack parentheses. With two columns left, require a complete two-column glyph.
                     if !mini && size == 8 && code == nil {
                         let compact = pattern & compactMask
                         switch compact {
@@ -159,7 +159,7 @@ public enum HP50gGlyphMatcher {
                             cellWidth = 3
                         }
                     }
-                    // 实心块和棋盘纹是常用的光标、边框及标题装饰，不能当作文字。
+                    // Solid blocks and checkerboards often mark cursors, borders, and titles. Exclude them from text.
                     guard let code, ![0x1D, 0x7F, 0xA8, 0xAF].contains(code) else { continue }
                     let top = y + 1 - size
                     if [0x2D, 0x5F, 0xAD].contains(code), x > 0 {
@@ -169,7 +169,7 @@ public enum HP50gGlyphMatcher {
                     var columns = 0
                     for dy in 0..<size { columns |= Int((pattern >> (6 * dy)) & 63) }
                     let ink = (x + columns.trailingZeroBitCount)..<(x + Int.bitWidth - columns.leadingZeroBitCount)
-                    // 占满四列的宽体小字还带一列字间隔。
+                    // A wide MiniFont glyph fills all four columns and still needs a spacing column.
                     if mini && columns & 8 != 0 && x + 4 < width &&
                         (top...y).allSatisfy({ pixels[$0 * width + x + 4] == (inverse ? 1 : 0) }) {
                         cellWidth = 5
@@ -184,13 +184,13 @@ public enum HP50gGlyphMatcher {
         return result
     }
 
-    // 先在所有字号与极性间比较，再去重。避免孤立标点先占住数字或负号。
+    // Compare all sizes and polarities before deduplication so stray punctuation cannot displace digits or minus signs.
     private static func resolve(_ candidates: [Candidate]) -> [HP50gGlyphMatch] {
         let grouped = Dictionary(grouping: candidates, by: { $0.match.row })
         let scores = candidates.map { candidate in
             let m = candidate.match
             let step = m.height == 6 && m.width <= 5 ? 4 : 6
-            // 两个紧凑小标点可能刚好组成一个大字（如小写 o）。
+            // Two compact punctuation marks can form a single larger glyph such as lowercase o.
             var score = candidate.count + m.height + (m.height == 8 && candidate.count >= 8 ? 12 : 0)
             for other in grouped[m.row] ?? [] {
                 let n = other.match
@@ -219,7 +219,7 @@ public enum HP50gGlyphMatcher {
         }
     }
 
-    /// 主区/编辑行的 SYSTEM FONT 字形（黑字白底，6 像素宽）。
+    /// Black-on-white SYSTEM FONT glyphs in the main area or edit line, 6 pixels wide.
     public static func matches(
         pixels: [UInt8],
         width: Int = lcdWidth,
@@ -234,7 +234,7 @@ public enum HP50gGlyphMatcher {
         })
     }
 
-    /// 顶部 header/状态行的 Type 27 MiniFont 字形（黑字白底，4 像素宽）。
+    /// Black-on-white Type 27 MiniFont glyphs in the header or status rows, 4 pixels wide.
     public static func headerMatches(
         pixels: [UInt8],
         width: Int = lcdWidth,
@@ -246,8 +246,8 @@ public enum HP50gGlyphMatcher {
         return resolve(candidates(pixels, width: width, rows: 0..<height, size: 6, mini: true, inverted: false))
     }
 
-    /// 底部菜单软标签的 MiniFont 字形（白字黑底，反相，4 像素宽）。
-    /// 要求边框与六格槽位对齐，避免把局部黑块误判为菜单。
+    /// Inverted white-on-black MiniFont glyphs in the bottom soft-key menu, 4 pixels wide.
+    /// Require a border aligned with all six slots to avoid mistaking a local dark block for a menu.
     public static func menuMatches(
         pixels: [UInt8],
         width: Int = lcdWidth,
@@ -267,7 +267,7 @@ public enum HP50gGlyphMatcher {
         })
     }
 
-    // 六个槽位各宽 21 像素，间隔一列白线。ROM 确认框可只画部分软键。
+    // Six 21-pixel slots have one white column between them. ROM prompts may draw only some keys.
     static func menuRegionTop(pixels: [UInt8], width: Int, height: Int) -> Int {
         guard width == lcdWidth, height >= 7 else { return height }
         let top = height - 7
@@ -286,7 +286,7 @@ public enum HP50gGlyphMatcher {
         return slots >= 2 ? top : height
     }
 
-    /// 把匹配结果按阅读顺序重建为多行文本；列间出现空隙即补一个空格。
+    /// Rebuild lines in reading order and insert one space for a gap between columns.
     public static func renderText(
         from matches: [HP50gGlyphMatch],
         lineTolerance: Int = 3
@@ -323,7 +323,7 @@ public enum HP50gGlyphMatcher {
         return rendered.joined(separator: "\n")
     }
 
-    /// 主区/编辑行文本（SYSTEM FONT，全帧）。
+    /// Main area and edit line text from SYSTEM FONT matches across the full frame.
     public static func recognize(
         pixels: [UInt8],
         width: Int = lcdWidth,
@@ -332,7 +332,7 @@ public enum HP50gGlyphMatcher {
         renderText(from: matches(pixels: pixels, width: width, height: height))
     }
 
-    /// 表单第一行也可能使用大字，标题区不限制字号。
+    /// The first form line can also use large glyphs, so leave the title region unrestricted.
     public static func displayMatches(
         pixels: [UInt8], width: Int = lcdWidth, height: Int = lcdHeight
     ) -> [HP50gGlyphMatch] {
@@ -347,7 +347,7 @@ public enum HP50gGlyphMatcher {
         return resolve(small + large) + menuMatches(pixels: pixels, width: width, height: height)
     }
 
-    /// 保留旧参数以兼容调用方，字号由整帧匹配决定。
+    /// Keep the old argument for compatibility. Matching across the full frame determines glyph size.
     public static func recognizeDisplay(
         pixels: [UInt8], width: Int = lcdWidth, height: Int = lcdHeight,
         headerLines _: Int = defaultHeaderLines

@@ -3,7 +3,7 @@ import Mac50gL10n
 import Carbon
 import Mac50gHost
 
-/// AppKit 事件与稳定实体键配置之间的适配；不分派、模拟或执行任何菜单 action。
+/// Adapt AppKit events to stable physical key bindings without dispatching, simulating, or invoking menu actions.
 @MainActor
 enum KeyboardEventAdapter {
     static func stroke(for event: NSEvent) -> HostKeyStroke {
@@ -42,7 +42,7 @@ enum KeyboardEventAdapter {
         }
     }
 
-    /// 实际事件优先采用 AppKit 的当前输入源翻译，失败时退回相同的 Carbon 路径。
+    /// Prefer AppKit’s active input source translation for real events and fall back to the same Carbon path.
     static func reservedReason(for event: NSEvent) -> String? {
         let stroke = stroke(for: event)
         return reservedReason(for: stroke) { modifiers in
@@ -77,7 +77,7 @@ enum KeyboardEventAdapter {
         let actual: String
 
         init(stroke: HostKeyStroke, translate: (HostKeyModifiers) -> String?) {
-            // Command 可以改变 Dvorak–QWERTY 等布局；不能在菜单判断时去掉它。
+            // Command can switch layouts such as Dvorak–QWERTY. Retain it during menu matching.
             let command = stroke.modifiers.intersection(.command)
             base = translate(command) ?? specialKeyEquivalents[stroke.keyCode] ?? ""
             shifted = translate(command.union(.shift)) ?? base
@@ -87,7 +87,7 @@ enum KeyboardEventAdapter {
         func matches(_ key: String, required: HostKeyModifiers, actualModifiers: HostKeyModifiers) -> Bool {
             guard !key.isEmpty else { return false }
             var required = required
-            // AppKit 允许用大写 keyEquivalent 声明 Shift，即使 mask 未显式包含它。
+            // AppKit can encode Shift as an uppercase keyEquivalent even when the mask omits Shift.
             if key != key.lowercased() { required.insert(.shift) }
             if required == actualModifiers {
                 let candidate = required.contains(.shift) ? shifted : base
@@ -95,7 +95,7 @@ enum KeyboardEventAdapter {
                     || key.caseInsensitiveCompare(base) == .orderedSame
                     || key == actual
             }
-            // “+”之类符号可能通过当前布局的 Shift 产生，菜单本身没有额外 Shift mask。
+            // Layouts may produce symbols such as “+” with Shift even when the menu has no extra Shift mask.
             if !required.contains(.shift), actualModifiers == required.union(.shift),
                key == shifted, key != base, key == key.lowercased() {
                 return true
@@ -109,7 +109,7 @@ enum KeyboardEventAdapter {
         stroke: HostKeyStroke,
         characters: KeyCharacters
     ) -> String? {
-        // 不调用 update/performKeyEquivalent；禁用、隐藏和动态启用的菜单都保留其组合。
+        // Avoid update/performKeyEquivalent. Disabled, hidden, and dynamically enabled menus all reserve their shortcuts.
         for item in menu.items {
             let required = modifiers(for: item.keyEquivalentModifierMask)
             if characters.matches(item.keyEquivalent, required: required, actualModifiers: stroke.modifiers) {
@@ -141,12 +141,12 @@ enum KeyboardEventAdapter {
         if flags == .command || flags == [.command, .shift] {
             if [51, 117, 123, 124, 125, 126].contains(stroke.keyCode) { return editing }
             if base == "`" { return editing }
-            if stroke.keyCode == 48 { return system } // 切换应用。
+            if stroke.keyCode == 48 { return system } // App switching.
         }
         if stroke.keyCode == 49,
            flags == .command || flags == [.command, .option] || flags == .control
             || flags == [.control, .option] || flags == [.control, .command] {
-            return system // Spotlight、输入源切换与字符检视器。
+            return system // Spotlight, input source switching, and Character Viewer.
         }
         if stroke.keyCode == 53, flags == [.command, .option] { return system }
         if flags == [.command, .control], base == "q" { return system }
@@ -155,7 +155,7 @@ enum KeyboardEventAdapter {
             if ["3", "4", "5", "6"].contains(base)
                 || ["3", "4", "5", "6"].contains(characters.shifted) { return system }
         }
-        // 布局信息缺失时不可可靠确认 Command 菜单冲突，保守拒绝录制该类组合。
+        // Missing layout data prevents a reliable menu check. Reject Command combinations during recording in that case.
         if flags.contains(.command), characters.base.isEmpty {
             return L10n.settings("error.layout")
         }
@@ -185,8 +185,8 @@ enum KeyboardEventAdapter {
         var deadKeyState: UInt32 = 0
         var length: Int = 0
         var output = [UniChar](repeating: 0, count: 255)
-        // SDK UnicodeUtilities.h：modifierKeyState 必须是 Carbon flags >> 8。
-        // 每次独立 deadKeyState + NoDeadKeys，查询标签不改变真实输入法的组合状态。
+        // UnicodeUtilities.h requires modifierKeyState to use Carbon flags >> 8.
+        // Isolate deadKeyState and use NoDeadKeys so reading labels preserves the active input method’s composition state.
         let status = withExtendedLifetime((source, data)) {
             UCKeyTranslate(
                 UnsafeRawPointer(bytes).assumingMemoryBound(to: UCKeyboardLayout.self),
@@ -205,7 +205,7 @@ enum KeyboardEventAdapter {
         88: "6", 89: "7", 91: "8", 92: "9", 95: ","
     ]
 
-    // 保留 Mac 实体按键上的名称。
+    // Preserve the names printed on physical Mac keys.
     private static let specialKeyNames: [UInt16: String] = [
         36: "Return", 48: "Tab", 49: "Space", 51: "Delete", 53: "Escape",
         102: "Eisu", 104: "Kana",

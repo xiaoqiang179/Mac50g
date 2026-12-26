@@ -1,7 +1,7 @@
 import AppKit
 import Mac50gL10n
 
-/// 通用设置，包括界面语言、模拟速度与关闭或切换计算器时的自动保存。
+/// General settings for language, emulation speed, and autosaving when closing or switching calculators.
 @MainActor
 final class GeneralPreferencesViewController: NSViewController {
     private let languageLabel = NSTextField(labelWithString: "")

@@ -1,7 +1,7 @@
 import AppKit
 import Mac50gHost
 
-/// 只对打印头已经走过的行做插值。多次进纸从当前显示位置继续，限制积压的行程。
+/// Interpolate only printed rows. Repeated feeds resume from the displayed position with bounded pending travel.
 struct PrinterPaperMotion {
     private(set) var offset: CGFloat = 0
     private(set) var tear: CGFloat?
@@ -37,11 +37,11 @@ struct PrinterPaperMotion {
     }
 }
 
-/// 以切纸口为基准排版。只画脏区内的原始 166 列点阵，保留整数倍像素。
+/// Anchor layout to the cutter. Draw only dirty sections of the original 166-column matrix at integer scale.
 @MainActor
 final class PrinterPaperView: NSView {
     static let lineHeight: CGFloat = 16
-    // 屏幕上的纸卷和文本图形行共用比 LCD 略浅的灰绿色，导出仍使用原始黑白点阵。
+    // Screen paper and text-mode graphics use a lighter gray-green than the LCD. Exports keep the original monochrome dots.
     nonisolated static let paperColor = NSColor(graphiteRGB: 0xc6ceba)
     private var paper = HP82240PaperModel()
     private var leader: CGFloat = 0
@@ -86,7 +86,7 @@ final class PrinterPaperView: NSView {
         if snapshot.replacesPaper {
             stopMotion()
             if canAnimate && !paper.rawData.isEmpty && next.rawData.isEmpty {
-                // 保留已撕下那一卷的值副本；后续打印始终写入新卷。
+                // Retain a value copy of the torn roll. Subsequent output always goes to the new roll.
                 detached = (paper, inkTop - visibleRect.minY)
                 motion.detach(at: now)
             }
@@ -136,7 +136,7 @@ final class PrinterPaperView: NSView {
         NSGraphicsContext.saveGraphicsState()
         bounds.clip()
         if let t = motion.tear, let detached {
-            // 旧纸离开刀口后，新纸头沿导纸罩上升。
+            // Raise the new paper along the guide after the old sheet clears the cutter.
             let remaining = min(1, (1 - t) / 0.46)
             if remaining < 1 {
                 drawSheet(paper, tape, dirtyRect, ink: inkTop + (bounds.height - inkTop + leader) * remaining * remaining)
@@ -155,7 +155,7 @@ final class PrinterPaperView: NSView {
         let pivot = (tape.minX + tape.width * split).rounded()
         let rise = min(46, bounds.height * 0.18) / tape.width
         let lift = slide * slide * (bounds.height + 24)
-        // 以撕口为支点，右边仍夹在刀口中，左边抬起并逐步露出锯齿。
+        // Pivot at the tear. Keep the right edge in the cutter while the left lifts to expose the teeth.
         if split < 1 {
             context.saveGState()
             context.clip(to: NSRect(x: pivot, y: 0, width: bounds.width - pivot, height: bounds.height))
@@ -176,7 +176,7 @@ final class PrinterPaperView: NSView {
                            ink: CGFloat, torn: Bool = false, release: CGFloat = 0) {
         let top = ink - leader
         guard dirtyRect.maxY > top else { return }
-        // 长纸卷仅在当前绘图区附近产生阴影，避免离屏绘制整卷。
+        // Limit shadows to the area near the drawing region to avoid rendering an entire long roll offscreen.
         let shape = outline(tape, top: max(top, dirtyRect.minY - 24), torn: torn)
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()

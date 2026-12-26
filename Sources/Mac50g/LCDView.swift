@@ -44,16 +44,16 @@ final class LCDView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard bounds.width > 0, bounds.height > 0, !pixels.isEmpty else { return }
 
-        // 屏幕底色（关态像素与像素间隙共用）。
+        // Off pixels and pixel gaps share the screen background.
         color(palette.background).setFill()
         bounds.fill()
 
-        // 像素内容在绿色 LCD 玻璃内部再缩进，避免文字和菜单贴边。
+        // Inset the content within the green LCD glass to keep text and menus away from the edge.
         let contentInset = CGFloat(geometry.screenContentInset)
         let pixelBounds = bounds.insetBy(dx: contentInset, dy: contentInset)
         guard pixelBounds.width > 0, pixelBounds.height > 0 else { return }
 
-        // 开态像素：四周留出细微像素间隙，露出底色。
+        // Leave a thin gap around lit pixels to reveal the background.
         let pixelWidth = geometry.pixelWidth
         let pixelHeight = geometry.pixelHeight
         let cellWidth = pixelBounds.width / CGFloat(pixelWidth)
@@ -88,7 +88,7 @@ final class LCDView: NSView {
         )
     }
 
-    /// 沿左上到右下叠加一层柔和的白色玻璃反光。
+    /// Overlay a soft white glass reflection from top left to bottom right.
     private func drawGlassHighlight() {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let colors = [
@@ -109,7 +109,7 @@ final class LCDView: NSView {
         )
     }
 
-    /// 玻璃边缘一圈向内的暗渐变，营造屏幕略微凹陷的观感。
+    /// A dark inward gradient at the glass edge gives the screen a slight recess.
     private func drawInnerShadow() {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let edge: CGFloat = 5
@@ -128,22 +128,22 @@ final class LCDView: NSView {
             context.drawLinearGradient(gradient, start: start, end: end, options: [])
         }
 
-        // 上边（flipped 坐标下 minY 为顶部）。
+        // Top edge (minY in flipped coordinates).
         edgeGradient(
             from: CGPoint(x: bounds.minX, y: bounds.minY),
             to: CGPoint(x: bounds.minX, y: bounds.minY + edge)
         )
-        // 下边。
+        // Bottom edge.
         edgeGradient(
             from: CGPoint(x: bounds.minX, y: bounds.maxY),
             to: CGPoint(x: bounds.minX, y: bounds.maxY - edge)
         )
-        // 左边。
+        // Left edge.
         edgeGradient(
             from: CGPoint(x: bounds.minX, y: bounds.minY),
             to: CGPoint(x: bounds.minX + edge, y: bounds.minY)
         )
-        // 右边。
+        // Right edge.
         edgeGradient(
             from: CGPoint(x: bounds.maxX, y: bounds.minY),
             to: CGPoint(x: bounds.maxX - edge, y: bounds.minY)

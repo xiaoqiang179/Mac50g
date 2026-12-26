@@ -1,7 +1,7 @@
 import AppKit
 import Mac50gL10n
 
-/// 打印机底座。电源和纸卷状态由宿主的打印机快照驱动。
+/// The host printer snapshot drives the control deck’s power and roll indicators.
 @MainActor
 final class PrinterControlDeck: NSView {
     let powerButton: NSButton = PrinterDeckButton(.power)
@@ -65,7 +65,7 @@ final class PrinterControlDeck: NSView {
     override func layout() {
         super.layout()
         guard bounds.width > 0, bounds.height > 0 else { return }
-        // 进纸保留文字，其他键只显示图标。两组操作各自在可用宽度内居中。
+        // Keep text on Feed and use icons for the other keys. Center each control group in its available width.
         let gap: CGFloat = 2
         let keyWidth = min(56, (dividerX - 24 - 2 * gap) / 3.6).rounded()
         let feedWidth = (keyWidth * 1.6).rounded()
@@ -96,7 +96,7 @@ final class PrinterControlDeck: NSView {
     }
 }
 
-/// 保留 NSButton 的事件跟踪、切换和辅助功能行为，按下只改变键面的行程。
+/// Preserve NSButton tracking, toggling, and accessibility. Animate only the travel of the key face.
 @MainActor
 private final class PrinterDeckButton: NSButton {
     enum Kind { case power, advance, clear }

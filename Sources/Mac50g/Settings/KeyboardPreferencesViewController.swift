@@ -2,7 +2,7 @@ import AppKit
 import Mac50gL10n
 import Mac50gHost
 
-/// 原生快捷键编辑器；读写事务由宿主注入，录制候选不进入持久化配置。
+/// Native shortcut editor with host-supplied read/write transactions. Recorded candidates stay outside saved settings.
 @MainActor
 final class KeyboardPreferencesViewController: NSViewController, NSTableViewDataSource,
     NSTableViewDelegate, NSSearchFieldDelegate {
@@ -79,7 +79,7 @@ final class KeyboardPreferencesViewController: NSViewController, NSTableViewData
         super.viewWillDisappear()
     }
 
-    /// 可在配置或输入源变化通知中调用；只刷新标签，不改键位身份。
+    /// Refresh labels on configuration or input source changes without changing physical key identities.
     func refreshConfiguration() {
         let updated = readConfiguration()
         if updated != configuration, editingTarget != nil { endEditing() }
@@ -270,7 +270,7 @@ final class KeyboardPreferencesViewController: NSViewController, NSTableViewData
         let oldSelection = selectedKey
         let query = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         visibleKeys = HP50gKey.allCases.filter { key in
-            // 切换语言后搜索词可能不再匹配，录制中的目标必须保留到编辑结束。
+            // A language switch can invalidate the search match. Retain the recording target until editing ends.
             if query.isEmpty || key == editingTarget { return true }
             let names = [Self.keyName(key), key.localizedName, key.rawValue]
             let shortcuts = configuration.bindings.filter { $0.target == key }
@@ -376,7 +376,7 @@ final class KeyboardPreferencesViewController: NSViewController, NSTableViewData
         let apply: (Bool) -> Void = { [weak self] replace in
             guard let self else { return }
             do {
-                // 确认只授权当前冲突，配置变化后不能覆盖用户尚未确认的新冲突。
+                // Approval covers the current conflict only. A new conflict after a settings change needs fresh approval.
                 var updated = self.readConfiguration()
                 guard updated == current, updated.mode == .custom else {
                     self.endEditing()

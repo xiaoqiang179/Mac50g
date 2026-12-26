@@ -70,7 +70,7 @@ final class AppSettings {
         }
     }
 
-    /// 关闭或切换时自动保存已命名文档。未命名的计算器始终询问。
+    /// Autosave named documents on close or switch. Always prompt for an untitled calculator.
     var autoSaveState: Bool {
         get { defaults.bool(forKey: Key.autoSaveState.rawValue) }
         set {
@@ -79,7 +79,7 @@ final class AppSettings {
         }
     }
 
-    /// 内部恢复副本的更新间隔（秒）。0 禁用周期保存，用户文档单独写入。
+    /// Internal recovery interval in seconds. Zero disables periodic saving. User documents are written separately.
     var autosaveInterval: TimeInterval {
         get {
             let raw = defaults.double(forKey: Key.autosaveInterval.rawValue)

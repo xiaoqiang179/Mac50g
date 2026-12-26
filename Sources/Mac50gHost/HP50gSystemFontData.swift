@@ -1,10 +1,10 @@
-// 自动生成，来自 assets/hp50g-system-fonts-2.15.json（HP 50g ROM 2.15）。
-// 不要手工编辑；重新生成：见 docs/reference/HP50G_SYSTEM_FONT_EXTRACTION.md。
+// Generated from assets/hp50g-system-fonts-2.15.json (HP 50g ROM 2.15).
+// Do not edit by hand. See docs/reference/HP50G_SYSTEM_FONT_EXTRACTION.md to regenerate.
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-/// HP 50g SYSTEM FONT6/7/8、Type 27 MiniFont 与字符码映射。
+/// HP 50g SYSTEM FONT6/7/8, Type 27 MiniFont, and character code mapping.
 public enum HP50gSystemFontData {
-    /// SYSTEM 字库：每字符 8 行，bit 0 是最左像素，有效宽度 6。
+    /// SYSTEM fonts use 8 rows per character, with bit 0 at the left and 6 visible columns.
     public static let glyphs: [Int: [[UInt8]]] = [
         6: [
             [0x00,0x0E,0x0E,0x0E,0x00,0x00,0x00,0x00],  // 0x00
@@ -782,7 +782,7 @@ public enum HP50gSystemFontData {
         ],
     ]
 
-    /// Type 27 MiniFont：每字符 6 行，bit 0 是最左像素，有效宽度 4。
+    /// Type 27 MiniFont uses 6 rows per character, with bit 0 at the left and 4 visible columns.
     public static let miniGlyphs: [[UInt8]] = [
         [0x00,0x07,0x07,0x07,0x00,0x00],  // 0x00
         [0x00,0x07,0x07,0x07,0x00,0x00],  // 0x01
@@ -1042,7 +1042,7 @@ public enum HP50gSystemFontData {
         [0x05,0x00,0x05,0x06,0x04,0x03],  // 0xFF
     ]
 
-    /// HP 50g 字符码到供 API 返回的 Unicode/显示字符串；控制码为空字符串。
+    /// Maps HP 50g character codes to Unicode display strings for the API. Control codes map to empty strings.
     public static let symbols: [String] = [
         "",  // 0x00
         "",  // 0x01

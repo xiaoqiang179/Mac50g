@@ -2,9 +2,9 @@ import CryptoKit
 import Emu48LegacyCore
 import Foundation
 
-/// .mac50g v1，所有整数均为小端 UInt32。72 字节头依次为魔数、版本、头长、
-/// Model、Class、UUID 和基础 ROM 的 SHA-256。随后每块有四字节标签及长度，
-/// 最后 32 字节是头和全部块的 SHA-256。小写字母开头的扩展块允许跳过。
+/// All .mac50g v1 integers are little-endian UInt32s. The 72-byte header stores magic, version,
+/// header length, Model, Class, UUID, and the base ROM SHA-256. Each chunk has a four-byte tag and a length.
+/// The final 32 bytes hash the header and all chunks with SHA-256. Tags starting with a lowercase letter are skippable.
 package struct CalculatorDocument: Sendable {
     package enum DocumentError: Error, Equatable {
         case malformed
@@ -18,7 +18,7 @@ package struct CalculatorDocument: Sendable {
     private static let version = 1
     private static let headerSize = 72
     private static let pageSize = 4096
-    // 50g 的最坏情况含 2 MiB 基础 ROM、全部 Flash 页、512 KiB RAM 及设备状态。
+    // The largest 50g document includes a 2 MiB base ROM, all Flash pages, 512 KiB RAM, and device state.
     private static let maximumSize = 5 * 1024 * 1024
 
     package let id: UUID
@@ -66,8 +66,8 @@ package struct CalculatorDocument: Sendable {
 
         var state = snapshot
         if info.hasFlash != 0 {
-            // v3 的 STOR 按 Flash、P0、P1、P2 排列。保留原来的所有块头及长度，
-            // 只省去 Flash。差量依页号升序排列，每项为页号加一整页 packed 数据。
+            // v3 STOR orders Flash before P0, P1, and P2. Omit only Flash, retaining all chunk headers and lengths.
+            // Each delta stores the page number and a full packed page, in ascending page order.
             state.removeSubrange(storage..<(storage + rom.count))
         }
         result.appendChunk("SNAP", state)
@@ -151,8 +151,8 @@ package struct CalculatorDocument: Sendable {
         return info
     }
 
-    /// 对照 LegacyMemoryBus.c 的 v3 线格式定位 STOR。这里只检查文档与快照的
-    /// 身份和布局，设备字段仍由 C 核心在恢复前检查，解析文档不操作活动机器。
+    /// Locate STOR using the v3 wire format in LegacyMemoryBus.c. Check identity and layout here.
+    /// The C core validates device fields before restore, keeping document parsing independent of the live machine.
     private static func storageOffset(
         in state: Data, info: HPEmu48LegacyModelInfo, rom: Data, compact: Bool
     ) throws -> Int {
@@ -167,7 +167,7 @@ package struct CalculatorDocument: Sendable {
               ports.indices.allSatisfy({ state.field(28 + 4 * $0) == ports[$0] * 1024 }) else {
             throw DocumentError.incompatibleSnapshot
         }
-        // hpemu48_hash_bytes 计算的是加载时的 packed ROM 身份，不随 Flash 编程改变。
+        // hpemu48_hash_bytes identifies the packed ROM at load time. Programming Flash must preserve this identity.
         let identity = rom.withUnsafeBytes { bytes -> UInt64 in
             var hash: UInt64 = 14_695_981_039_346_656_037
             for byte in bytes { hash = (hash ^ UInt64(byte)) &* 1_099_511_628_211 }

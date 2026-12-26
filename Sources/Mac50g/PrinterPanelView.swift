@@ -1,7 +1,7 @@
 import AppKit
 import Mac50gL10n
 
-/// 重新展开面板时 AppKit 会重新应用系统滚动条样式。纸仓始终使用浮层，文本沿用系统设置。
+/// AppKit reapplies system scroller styles on expansion. Keep the paper bay overlay-only and let text follow the system.
 private final class PrinterScrollView: NSScrollView {
     override var scrollerStyle: NSScroller.Style {
         get { super.scrollerStyle }
@@ -9,7 +9,7 @@ private final class PrinterScrollView: NSScrollView {
     }
 }
 
-/// 纸带从切纸口向上延伸，上下两行工具栏高度固定，缩放时只改变纸仓。
+/// Paper extends upward from the cutter. Keep both toolbar heights fixed and resize only the paper bay.
 @MainActor
 final class PrinterPanelView: NSView {
     let mode = NSSegmentedControl(labels: ["", ""], trackingMode: .selectOne, target: nil, action: nil)
@@ -49,7 +49,7 @@ final class PrinterPanelView: NSView {
         scroll.wantsLayer = true
         scroll.backgroundColor = WorkspacePanel.contentColor
         scroll.drawsBackground = false
-        // 文本模式下系统滚动条的出现或消失会改变净宽。
+        // System scrollers can appear or disappear in text mode, changing the usable width.
         scroll.contentView.postsFrameChangedNotifications = true
         NotificationCenter.default.addObserver(self, selector: #selector(clipResized),
             name: NSView.frameDidChangeNotification, object: scroll.contentView)
@@ -87,7 +87,7 @@ final class PrinterPanelView: NSView {
         scroll.drawsBackground = enabled
         scroll.layer?.cornerRadius = enabled ? WorkspacePanel.cornerRadius : 0
         scroll.layer?.masksToBounds = enabled
-        // 纸仓和机身共用中轴，滚动提示浮在纸仓内，不能占用出纸口的宽度。
+        // Center the paper bay on the housing. Overlay scroll indicators in the bay to preserve the full slot width.
         scroll.scrollerStyle = enabled ? NSScroller.preferredScrollerStyle : .overlay
         scroll.verticalScroller?.controlSize = enabled ? .regular : .small
         needsLayout = true
@@ -109,7 +109,7 @@ final class PrinterPanelView: NSView {
         let followWidth = ceil(follow.intrinsicContentSize.width)
         let numbersWidth = textMode ? ceil(lineNumbers.intrinsicContentSize.width) : 0
         let available = right - followWidth - gap - (textMode ? numbersWidth + gap : 0)
-        // 在最窄停靠宽度下优先保证两种语言的控件标题完整。
+        // Keep control titles legible in both languages at the narrowest dock width.
         icon.isHidden = available - 48 < max(114, mode.intrinsicContentSize.width)
         icon.frame = NSRect(x: 12, y: 9, width: 26, height: 26)
         let left: CGFloat = icon.isHidden ? 10 : 48
@@ -132,7 +132,7 @@ final class PrinterPanelView: NSView {
         let top = WorkspacePanel.toolbarHeight
         let viewport = NSRect(x: 0, y: top, width: w, height: slitY - top)
         well = viewport.insetBy(dx: WorkspacePanel.inset, dy: 0)
-        // 纸带的边缘与切刀共用整幅宽度。文字只在纸仓内滚动。
+        // Paper edges and cutter span the same width. Keep text scrolling inside the bay.
         scroll.frame = cutter.isHidden ? well : viewport
         scroll.tile()
         onViewportChange?()
@@ -159,7 +159,7 @@ final class PrinterPanelView: NSView {
             .draw(in: NSRect(x: well.minX, y: well.minY, width: well.width, height: 56), angle: 90)
         NSGraphicsContext.restoreGraphicsState()
 
-        // 滚轴后沿位于纸带后方；切刀在滚动区的上层。
+        // Place the back of the roller behind the paper and the cutter above the scroll area.
         let body = NSBezierPath(roundedRect: shoulder, xRadius: 14, yRadius: 14)
         body.appendRect(NSRect(x: 0, y: shoulder.midY, width: bounds.width, height: shoulder.height / 2))
         NSGraphicsContext.saveGraphicsState()
@@ -175,7 +175,7 @@ final class PrinterPanelView: NSView {
     }
 }
 
-/// 纸带下缘的细齿切刀。点击切刀仍须确认清除。
+/// Fine-toothed cutter at the lower edge of the paper. Clicking still requires confirmation before clearing.
 @MainActor
 final class PrinterCutter: NSButton {
     var travel: CGFloat = 0 {

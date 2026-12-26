@@ -3,8 +3,8 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// 把 0/1 LCD 帧缓冲（1 = 墨色像素）渲染为可被多模态模型或 OCR 消费的灰度位图。
-/// 输出使用最近邻放大与黑字白底，避免插值把点阵小字糊掉；纯函数、无副作用。
+/// Render a binary LCD frame (1 = ink) as a grayscale bitmap for multimodal models or OCR.
+/// Pure nearest-neighbor enlargement keeps tiny black-on-white dot-matrix glyphs sharp.
 public enum LCDImageRendererError: Error, Equatable {
     case invalidDimensions
     case invalidPixelValue
@@ -14,7 +14,7 @@ public enum LCDImageRendererError: Error, Equatable {
 }
 
 public enum LCDImageRenderer {
-    /// 生成放大后的灰度 `CGImage`（1 → 黑 0，0 → 白 255）。
+    /// Produce an enlarged grayscale `CGImage` (1 → black 0, 0 → white 255).
     public static func makeImage(
         pixels: [UInt8],
         width: Int,
@@ -48,7 +48,7 @@ public enum LCDImageRenderer {
         )
     }
 
-    /// 生成放大后的 PNG 数据。
+    /// Produce enlarged PNG data.
     public static func pngData(
         pixels: [UInt8],
         width: Int,

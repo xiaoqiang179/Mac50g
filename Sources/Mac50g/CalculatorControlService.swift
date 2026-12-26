@@ -2,9 +2,9 @@ import Emu48LegacyCore
 import Foundation
 import Mac50gHost
 
-// 面向外部进程（如 AI/MCP agent）的 JSON-RPC 2.0 本机控制接口。请求与响应均为
-// 换行分隔的 JSON，经 Unix domain socket 传输。只暴露白名单工具，不开放内存、
-// 文件或核心全局状态。
+// Local JSON-RPC 2.0 interface for external clients such as AI/MCP agents. Requests and replies
+// use newline-delimited JSON over a Unix domain socket. Expose only approved tools and keep
+// memory, files, and core globals private.
 
 enum ControlJSONValue: Codable, Equatable, Sendable {
     case string(String)
@@ -75,8 +75,8 @@ struct ControlRequestError: Error {
     }
 }
 
-/// 线程安全的计算器控制宿主。EmulatorSession 直接满足该协议；控制处理器可在
-/// 任意队列调用这些方法。
+/// Thread-safe calculator host implemented directly by EmulatorSession. The control handler
+/// can call these methods from any queue.
 protocol CalculatorControlHost: AnyObject {
     func isROMLoaded() -> Bool
     func copyControlState() -> (state: HPEmu48LegacyProbeState, keyboardPending: Bool)
@@ -87,45 +87,45 @@ protocol CalculatorControlHost: AnyObject {
         _ level: UInt32,
         capacity: Int
     ) -> (HPEmu48LegacyStatus, [UInt8])
-    /// 读取 HP 82240B 当前纸带的原始协议字节；nil 表示打印机管线尚不可用。
+    /// Raw protocol bytes for the current HP 82240B roll. Nil means the printer pipeline is unavailable.
     func copyPrinterRawDataForControl() -> Data?
-    /// 注入一次按键 tap。`holdMilliseconds` 为计算器时间毫秒（倍速无关：
-    /// 1× 下等于墙钟毫秒；N× 下墙钟按住时长按 1/N 折算，避免高倍速把短按
-    /// 放大成过长按住触发过量重复键）。
+    /// Inject a tap with `holdMilliseconds` measured in calculator milliseconds at any speed.
+    /// At 1× this equals wall time. At N× the wall-clock hold is 1/N as long so a short press
+    /// cannot trigger excessive repeats in a faster ROM.
     func enqueueControlTap(_ key: HP50gKey, holdMilliseconds: UInt64, sessionID: UUID?) -> Bool
-    /// 按下或释放一个按键并保持（不自动释放）。`down=true` 按下，`down=false` 释放；
-    /// 每个键使用独立来源，可同时按住多个键组成和弦（如按住 leftShift 再按 F1）。
-    /// 语义幂等：重复按下/释放不产生额外边沿。
+    /// Set a key down (`down=true`) or release it (`down=false`) without automatic release.
+    /// Separate sources allow chords such as holding leftShift while pressing F1.
+    /// Repeated presses or releases are idempotent and produce no extra edges.
     func holdKey(_ key: HP50gKey, down: Bool)
     func cancelKeyboardInput()
-    /// 只释放 AI/control 与 tap 来源。
+    /// Release only AI/control and tap sources.
     func cancelControlKeyboardInput()
-    /// 只释放用户键盘来源。
+    /// Release only user keyboard sources.
     func cancelUserKeyboardInput()
 }
 
 extension EmulatorSession: CalculatorControlHost {}
 
-/// 从 LCD 帧缓冲识别文字的函数；默认走 Vision，测试可注入确定性实现。
+/// LCD framebuffer recognizer. Defaults to Vision and accepts a deterministic implementation in tests.
 typealias DisplayTextRecognizer = (
     _ pixels: [UInt8],
     _ width: Int,
     _ height: Int
 ) throws -> LCDTextRecognitionResult
 
-/// 界面按键按下/释放的视觉反馈；跨控制队列与主线程传递，故要求 `@Sendable`。
+/// Press and release feedback crosses the control queue and main thread, so it must be `@Sendable`.
 typealias KeyVisualFeedback = @Sendable (HP50gKey, Bool) -> Void
 typealias ClearVisualFeedback = @Sendable () -> Void
 typealias VisualReleaseScheduler =
     @Sendable (TimeInterval, @escaping @Sendable () -> Void) -> Void
 
 extension Notification.Name {
-    /// 外部控制（如 AI/MCP agent）经 `press_keys` 注入按键时，界面按键按下/释放
-    /// 的视觉反馈通知。`userInfo` 携带 `key`（HP50gKey）与 `pressed`（Bool）。
+    /// Notify the UI when an external AI/MCP client injects a press or release via `press_keys`.
+    /// `userInfo` carries `key` (HP50gKey) and `pressed` (Bool).
     static let mac50gControlKeyVisualState = Notification.Name(
         "Mac50g.ControlKeyVisualState"
     )
-    /// AI 任务锁定或释放普通键盘输入。`userInfo["locked"]` 为 Bool。
+    /// AI tasks lock or release normal keyboard input. `userInfo["locked"]` is a Bool.
     static let mac50gControlUserInputLock = Notification.Name(
         "Mac50g.ControlUserInputLock"
     )
@@ -133,8 +133,8 @@ extension Notification.Name {
 
 typealias UserInputLockFeedback = @Sendable (Bool) -> Void
 
-/// 把 JSON-RPC 请求转换成宿主调用并组装结果。纯逻辑、可独立测试。
-// gate 保护可变会话状态，宿主通过线程安全的 mailbox 接收按键。
+/// Translate JSON-RPC requests into host calls and replies in independently testable logic.
+// The gate protects mutable session state. The host receives key events through a thread-safe mailbox.
 final class CalculatorControlHandler: @unchecked Sendable {
     private static let lcdWidth = HPEmu48LegacyLCDWidth
     private static let lcdHeight = HPEmu48LegacyLCDHeight
@@ -151,21 +151,21 @@ final class CalculatorControlHandler: @unchecked Sendable {
     private let visualKeyFeedback: KeyVisualFeedback
     private let clearVisualFeedback: ClearVisualFeedback
     private let scheduleVisualRelease: VisualReleaseScheduler
-    /// 测试注入的间隔等待。缺省时用可被 `cancel` 打断的条件等待。
+    /// Tests can inject an interval wait. The default condition wait is interruptible by `cancel`.
     private let waitForKeyInterval: (@Sendable (TimeInterval) -> Void)?
     private let keyByName: [String: HP50gKey]
     private let keyNameList: [String]
-    /// 串行化按键序列与其它控制状态。等待间隔时会放开，让 `cancel` 和读屏能进来。
+    /// Serialize key sequences and control state, releasing the gate during waits for `cancel` and screen reads.
     private let gate = NSCondition()
     private var retired = false
     private var pressEpoch = 0
     private var pressActive = false
-    // 只有同一把锁下取得的稳定起点才可绑定新批次。已经提交的批次允许在重连后只读复核。
+    // Bind a new batch only to a stable start under this lock. Committed batches allow read-only review after reconnect.
     private var inputBaseline: (session: UUID, input: ControlInputProgress)?
     private var lastWrite: (session: UUID, id: String, start: ControlInputProgress, count: Int)?
-    /// 当前由外部控制按住、尚未释放的按键（供幂等与视觉反馈、`heldKeys` 回报）。
+    /// Externally held keys used for idempotence, visual feedback, and `heldKeys` reporting.
     private var heldKeys: Set<HP50gKey> = []
-    /// 输入锁只属于拿到 token 的那一次 lock。到期或持有者 unlock 才会放开。
+    /// The input lock belongs to the acquisition that received its token. Only expiry or the owner’s unlock releases it.
     private var userInputLocked: Bool { lockToken != nil }
     private var lockToken: String?
     private var inputStopped = false
@@ -175,8 +175,8 @@ final class CalculatorControlHandler: @unchecked Sendable {
     private let makeLockToken: @Sendable () -> String
     private let userInputLockFeedback: UserInputLockFeedback
 
-    /// 视觉反馈的最短保持时长，与 worker `KeyboardInputState.minimumHold` 对齐，
-    /// 保证即使 `holdMs` 为 0 时按键仍有一段可见的按下高亮。
+    /// Match the worker’s `KeyboardInputState.minimumHold` for visual feedback
+    /// so a tap with `holdMs` set to 0 still produces a visible highlight.
     private static let minimumVisualHold: TimeInterval = 0.05
 
     init(
@@ -331,7 +331,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
             params["ttlMs"], name: "ttlMs", maximum: Self.maximumLockMilliseconds)
         let ttlMs = requested == 0 ? Self.defaultLockMilliseconds : requested
         let token = makeLockToken()
-        // 锁定前无令牌客户端的长按和待发序列不得进入新会话。
+        // Keep tokenless holds and pending sequences from before the lock out of the new session.
         revokeControlInput()
         lockToken = token
         lockExpiresAt = now().addingTimeInterval(Double(ttlMs) / 1_000)
@@ -360,7 +360,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
         return .object(["ok": .bool(true), "locked": .bool(false)])
     }
 
-    /// 这些状态变更与按键入队共用 gate。先撤销旧输入，再移交用户或下一会话。
+    /// Share the enqueue gate with these transitions. Revoke old input before handing control to the user or next session.
     private func expireInputLockIfNeeded() {
         guard userInputLocked, let lockExpiresAt, now() >= lockExpiresAt else { return }
         clearInputLock()
@@ -471,7 +471,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
                 return pressResult(accepted, cancelled: true)
             }
             accepted.append(item.name)
-            // 连续同键也必须留出间隔：只在最后一个位置跳过等待。
+            // Leave a gap even between identical keys. Skip the wait only after the final key.
             let hasNext = intervalMs != 0 && index < resolved.count - 1
             if hasNext && !pauseBetweenKeys(epoch: epoch, milliseconds: intervalMs) {
                 return pressResult(accepted, cancelled: true)
@@ -489,7 +489,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
     }
 
     private func requireOwner(_ token: String?) throws {
-        // 未锁定时仅允许无令牌客户端，过期任务不可退化为普通客户端。
+        // An unlocked session accepts only tokenless clients. An expired task cannot fall back to ordinary access.
         guard token == lockToken else {
             throw ControlRequestError.invalidParams("input token does not match")
         }
@@ -502,7 +502,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
         }
     }
 
-    /// 排队前就记录取消代次，避免排队请求被唤醒后归到另一个会话。
+    /// Capture the cancellation generation before queueing so a waiting request cannot wake in a different session.
     private func beginPress(token: String?) throws -> Int? {
         gate.lock()
         defer { gate.unlock() }
@@ -526,7 +526,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
         gate.unlock()
     }
 
-    /// 返回 false 表示这段间隔被 `cancel` 打断，调用方应停止注入后续键。
+    /// A false result means `cancel` interrupted the interval and the caller must stop injecting keys.
     private func pauseBetweenKeys(epoch: Int, milliseconds: UInt64) -> Bool {
         let seconds = Double(milliseconds) / 1_000
         if let waitForKeyInterval {
@@ -555,8 +555,8 @@ final class CalculatorControlHandler: @unchecked Sendable {
         guard token == lockToken else {
             return .object(["ok": .bool(false), "cancelled": .bool(false)])
         }
-        // 取消可能先于传输中的发键请求到达。持锁封写与清队列共用 gate，保留只读核验，
-        // 普通 cancel 不能恢复写入，只有解锁或到期才能结束这次限制。
+        // A cancel may arrive before a key request. Block writes and clear pending input under one gate, allowing reads.
+        // An ordinary cancel cannot restore writes. Only unlocking or expiry lifts this restriction.
         if stop { inputStopped = true }
         revokeControlInput()
         if stop { return .object(["ok": .bool(true), "inputStopped": .bool(true)]) }
@@ -571,7 +571,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
         gate.broadcast()
     }
 
-    /// 仅供本机宿主停止服务或用户紧急停止，外部请求仍须校验归属。
+    /// Only local service shutdown or a user emergency stop can bypass the ownership checks required for external requests.
     func stopInput(retiring: Bool = false) {
         withGate {
             if retiring { retired = true }
@@ -586,7 +586,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
         return try body()
     }
 
-    /// 注入一次按键 tap，并同步发布按下/释放视觉反馈，使屏幕按键与鼠标点击一样高亮。
+    /// Inject a tap and synchronously publish press and release feedback so it highlights like a mouse click.
     private func enqueueVisualKeyTap(
         _ key: HP50gKey, holdMilliseconds: UInt64, sessionID: UUID?
     ) -> Bool {
@@ -601,9 +601,9 @@ final class CalculatorControlHandler: @unchecked Sendable {
         return true
     }
 
-    /// 按住/释放一个按键（组合键基础）。`down=true` 按下并保持（直到显式释放或
-    /// `cancel`），`down=false` 释放。重复按下/释放由 heldKeys 幂等去重，视觉反馈
-    /// 只在状态实际改变时发出。
+    /// For chords, `down=true` holds a key until explicit release or `cancel`, and `down=false` releases it.
+    /// heldKeys deduplicates repeated presses and releases. Publish visual feedback only when
+    /// the key’s state actually changes.
     private func holdKey(
         _ params: [String: ControlJSONValue]
     ) throws -> ControlJSONValue {
@@ -709,7 +709,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
         let token = try optionalString(params["token"], name: "token")
         if let token { try requireOwner(token) }
         let sample = host.copyCalculatorReadback()
-        // LCD 独立取证。旧接口的栈文字回退不能当作屏幕识别结果。
+        // Collect LCD evidence independently. A legacy stack-text fallback cannot establish what the screen shows.
         let pixels = sample.pixels.flatMap { $0.count == Self.lcdWidth * Self.lcdHeight ? $0 : nil }
         var result = ["display": displayResult(pixels, includeBitmap: false)]
         result["sessionID"] = sample.identity.map { .string($0.id.uuidString) } ?? .null
@@ -725,7 +725,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
         case .unavailable:
             result["printer"] = .object(["available": .bool(false)])
         }
-        // 两次 tap 间 worker 可能短暂空闲，序列尚未发完时仍不能确认栈。
+        // The worker may idle between taps. Wait for the whole sequence to finish before confirming the stack.
         let stack = pressActive || !heldKeys.isEmpty ? .unavailable("busy") : sample.stack
         let complete: Bool
         switch stack {
@@ -746,7 +746,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
             result["reason"] = .string("shutdown")
             result["depth"] = .null
             result["levels"] = .array([])
-            // 仅持锁者能核对开机前的原始对象，摘要顺序和字节表示与序列执行器一致。
+            // Only the lock owner can verify pre-wake objects. Match the executor’s digest order and byte encoding.
             if token != nil {
                 result["shutdownIdentities"] = .array(levels.map {
                     .string(MachineStateStore.hexDigest(of: $0))
@@ -759,11 +759,11 @@ final class CalculatorControlHandler: @unchecked Sendable {
             result["depth"] = depth.map { .number(Double($0)) } ?? .null
             result["levels"] = .array([])
         }
-        // 栈读取与识字期间 gate 会阻塞过期回调，离开前再次按实际时间核验，且绝不返回令牌。
+        // The gate delays expiry callbacks during stack reads and OCR. Recheck time on exit and withhold the token.
         if let token {
             expireInputLockIfNeeded()
             try requireOwner(token)
-            // ON 也必须从同一会话的完整快照起算，入队本身不能证明按键已释放。
+            // Even ON needs a complete snapshot from this session. Enqueueing a key cannot prove its release.
             if complete, let session = sample.identity?.id, let input = sample.inputProgress {
                 inputBaseline = (session, input)
                 if let lastWrite, lastWrite.session == session, input.confirms(lastWrite.count, since: lastWrite.start) {
@@ -806,13 +806,13 @@ final class CalculatorControlHandler: @unchecked Sendable {
         }
         let screen = HP50gLCDRecognition.recognize(pixels: pixels)
         var result = displayFields(screen)
-        // 空屏跳过 Vision，避免关机时冷启动阻塞。
+        // Skip Vision on a blank screen to avoid a blocking cold start while the calculator is off.
         if !pixels.contains(1) {
             result["method"] = .string("blank")
             result["averageConfidence"] = .number(1)
         } else if !screen.text.isEmpty {
             result["method"] = .string("glyph")
-            // 兼容旧字段。字形路径报告正文墨迹覆盖率，不代表字符正确概率。
+            // Keep the legacy field. Glyph matching reports body ink coverage, which cannot measure character accuracy.
             result["averageConfidence"] = .number(1 - screen.mainRegionUnrecognizedRatio)
             if screen.mainRegionUnrecognizedRatio > 0.5,
                !screen.elements.contains(where: { $0.selected == true }),
@@ -822,7 +822,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
                 result["text"] = .string(screen.text + "\n" + stack)
             }
         } else {
-            // Vision 与补充栈值均无对应字格，不能为其编造坐标。
+            // Vision text and supplemental stack values have no matching glyph cells. Never invent their coordinates.
             do {
                 let recognition = try recognizeDisplayText(pixels, Self.lcdWidth, Self.lcdHeight)
                 result["text"] = .string(recognition.text)
@@ -836,8 +836,8 @@ final class CalculatorControlHandler: @unchecked Sendable {
         return .object(result)
     }
 
-    /// 读取栈顶至栈底各层的确定性解码值，用于“屏幕大字旋转读不出”时回退。
-    /// 只读、无副作用；深度读取失败即停止。返回 `1: <值>` 逐行拼接，无内容时 nil。
+    /// Fall back to deterministic top-to-bottom stack decoding when large rotated text is unreadable.
+    /// Read without side effects and stop on a depth failure. Return lines like `1: <value>` or nil when empty.
     private func readStackSummary() -> String? {
         let (depthStatus, depth) = host.readStackDepth()
         guard depthStatus == HPEmu48LegacyStatusOK, depth > 0 else { return nil }
@@ -890,8 +890,8 @@ final class CalculatorControlHandler: @unchecked Sendable {
         return .object(result)
     }
 
-    /// 把栈层对象的原始 nibbles 解码为人类可读文本。只读、无副作用；解码失败或
-    /// 不支持的对象类型时返回 nil，不抛出协议错误。
+    /// Decode raw stack object nibbles into readable text without side effects. A failed decode
+    /// or unsupported object type returns nil without raising a protocol error.
     private static func decodeStackObject(
         _ nibbles: [UInt8]
     ) -> (objectType: String?, text: String?) {
@@ -983,9 +983,9 @@ final class CalculatorControlHandler: @unchecked Sendable {
     }
 }
 
-/// Unix domain socket 上的 JSON-RPC 服务。accept 循环只接收连接；每个连接在独立队列上
-/// 读请求并写回响应，因此一段 `press_keys` 的间隔等待不会堵住随后的 `cancel` 或读屏。
-/// socket 文件权限固定为 0600。
+/// JSON-RPC over a Unix domain socket. The accept loop only takes connections. Each connection
+/// reads and replies on its own queue so a `press_keys` wait cannot block a later `cancel` or screen read.
+/// Keep socket permissions at 0600.
 final class CalculatorControlService {
     private let handler: CalculatorControlHandler
     private let queue = DispatchQueue(label: "Mac50g.ControlService")
@@ -1052,13 +1052,13 @@ final class CalculatorControlService {
     }
 
     func stop(retiring: Bool = false) {
-        // 监听停止后，已接受的连接仍可能有请求在途中。交还内核时一并失效。
+        // Invalidate accepted connections on core handoff. Requests can outlive the listener.
         if listenSocket >= 0 || retiring { handler.stopInput(retiring: retiring) }
         acceptNonBlocking = false
         source?.cancel()
         source = nil
-        // listen socket 由 source 的 cancel handler 关闭；这里不能再 close 一次，
-        // 否则异步 cancel handler 可能关掉已经被下一连接复用的文件描述符。
+        // The dispatch source’s cancel handler owns the listening socket close. A second close here could let
+        // the asynchronous handler close a descriptor that another connection has already reused.
         listenSocket = -1
         if let socketPath {
             unlink(socketPath)
@@ -1081,13 +1081,13 @@ final class CalculatorControlService {
     }
 
     private func handoff(_ clientFD: Int32) {
-        // 监听 socket 的 O_NONBLOCK 在 macOS 上会被 accept 继承；连接处理需要阻塞读，
-        // 否则客户端稍晚才发请求时 read 立即 EAGAIN，被误当成断连并关闭连接。
+        // On macOS, accepted sockets inherit O_NONBLOCK. Restore blocking reads so a client that sends
+        // its request slightly later cannot trigger EAGAIN and be mistaken for a disconnected peer.
         let flags = fcntl(clientFD, F_GETFL)
         if flags >= 0 {
             _ = fcntl(clientFD, F_SETFL, flags & ~O_NONBLOCK)
         }
-        // 客户端可能在响应写出前断开。忽略 SIGPIPE，让 send 返回 EPIPE 后正常关闭连接。
+        // A client can disconnect before the reply. Ignore SIGPIPE so send returns EPIPE and the socket closes normally.
         var noSigPipe: Int32 = 1
         _ = setsockopt(
             clientFD, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe,

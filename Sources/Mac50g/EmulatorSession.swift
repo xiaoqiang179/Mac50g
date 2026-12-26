@@ -150,14 +150,14 @@ final class EmulatorSession {
         loadedROMData != nil
     }
 
-    /// 旧版本只模拟 50g。共用镜像的旧存档可以确定原来使用的配置。
+    /// Earlier versions emulated only the 50g, so a legacy save identifies the original configuration for a shared image.
     var existing50gStates: MachineStateStore? {
         guard persistenceEnabled else { return nil }
         if model == HPEmu48LegacyModel50g, let stateStore { return stateStore }
         return try? Self.stateStores(for: HPEmu48LegacyModel50g, applicationSupport: applicationSupport).machine
     }
 
-    /// 只在显式迁移旧存档时读取，不让文档的恢复点与按 ROM 保存的状态相互覆盖。
+    /// Read only for explicit migration. Keep document recovery points separate from state saved by ROM.
     func legacySnapshot(for rom: Data, model: HPEmu48LegacyModel) throws -> Data? {
         guard persistenceEnabled else { return nil }
         let stores = try Self.stateStores(for: model, applicationSupport: applicationSupport)
@@ -267,7 +267,7 @@ final class EmulatorSession {
                 )
             }
         }
-        // 文档由窗口协调保存和恢复。不给会话挂接旧机器存档，打印机仍独立持久化。
+        // The window coordinates document saves and restores. Skip legacy machine state and persist the printer separately.
         stateStore = documentMode ? nil : configuredStateStore
         printerStateStore = configuredPrinterStateStore
         worker.setPrinterPublisher { [weak self] snapshot in
@@ -308,7 +308,7 @@ final class EmulatorSession {
         }
     }
 
-    /// 50g 沿用既有目录。其他机型必须显式指定自己的存档和纸卷目录。
+    /// The 50g keeps its existing directory. Other models must supply their own state and paper roll directories.
     static func stateStores(
         for model: HPEmu48LegacyModel,
         applicationSupport: URL?
@@ -347,7 +347,7 @@ final class EmulatorSession {
             throw SessionError.legacyCoreFailure(HPEmu48LegacyStatusInvalidArgument)
         }
         let expected = Int(info.packedROMBytes)
-        // 已知机型的长度能消除 packed 文件恰好只含低半字节时的歧义。
+        // Known model sizes disambiguate packed files that happen to contain only low-nibble values.
         if fileData.count == expected && patches.isEmpty { return fileData }
         var nibbles: [UInt8]
         if fileData.count == expected * 2 {
@@ -375,7 +375,7 @@ final class EmulatorSession {
         return packed
     }
 
-    /// 与 Emu48 OpenDocument 一致，先留出旧机备份，目标成功后才交给窗口。
+    /// Follow Emu48 OpenDocument by backing up the old machine and handing off to the window only after success.
     func replacingROM(
         _ data: Data, model: HPEmu48LegacyModel
     ) throws -> (session: EmulatorSession, result: ROMLoadResult) {
@@ -404,7 +404,7 @@ final class EmulatorSession {
         guard data.count == Int(info.packedROMBytes) else {
             throw ROMSizeError(expectedBytes: Int(info.packedROMBytes))
         }
-        // 文件读取及外层校验在停机前完成。损坏的存档不能当作新机覆盖。
+        // Read files and validate the envelope before stopping. A corrupt save must never be overwritten as a new machine.
         let targetSnapshot: Data?
         switch source {
         case .rom:
@@ -414,7 +414,7 @@ final class EmulatorSession {
             }
             targetSnapshot = documentMode ? nil : try legacySnapshot(for: data, model: model)
         case .document(let snapshot):
-            // 同一 ROM 也可以对应不同文档。nil 明确表示新建一台空内存机器。
+            // The same ROM can back multiple documents. Nil explicitly requests a fresh machine with empty memory.
             targetSnapshot = snapshot
         }
 
@@ -435,7 +435,7 @@ final class EmulatorSession {
             throw error
         }
 
-        // 内核和串口队列是进程全局的。旧 worker 交还后才能创建带打印机的新会话。
+        // The core and serial queues are global. Wait for the old worker to release them before adding a printer.
         if oldROM != nil { worker.unloadROM() }
         loadedROMData = nil
         if !reuseSession { worker.setRetired(true) }
@@ -572,18 +572,18 @@ final class EmulatorSession {
         worker.cancelKeyboardInput()
     }
 
-    /// 只释放 AI/control 与 tap 来源，用户正在按住的键保持不动。
+    /// Release only AI/control and tap sources. Preserve keys the user is currently holding.
     nonisolated func cancelControlKeyboardInput() {
         worker.cancelControlKeyboardInput()
     }
 
-    /// 只释放用户键盘来源。锁定普通输入时用它清掉用户按住的键，不碰 AI 序列。
+    /// Release only user keyboard sources to lock normal input without disturbing the AI sequence.
     nonisolated func cancelUserKeyboardInput() {
         worker.cancelUserKeyboardInput()
     }
 
-    /// 注入一次按键 tap。`holdMilliseconds` 为计算器时间毫秒（倍速无关，1× 下
-    /// 等于墙钟毫秒）；worker 把墙钟按当前运行倍速折算，保持时长跟随运行速度。
+    /// Inject a tap measured in calculator milliseconds (`holdMilliseconds`), equal to wall milliseconds at 1×.
+    /// The worker scales wall time by the current execution speed so the hold tracks calculator time.
     nonisolated func enqueueKeyTap(
         _ key: HP50gKey,
         holdMilliseconds: UInt64
@@ -601,9 +601,9 @@ final class EmulatorSession {
             key, holdDuration: Double(holdMilliseconds) / 1_000, sessionID: sessionID)
     }
 
-    /// 按住/释放一个按键（组合键基础）。每个键使用独立来源 `control/<key>`，
-    /// 因此可同时按住多个键组成和弦。`cancelControlKeyboardInput` 只释放这些
-    /// AI 来源；`cancelKeyboardInput` 才释放全部。幂等：重复按下/释放不产生额外边沿。
+    /// Give each held key a separate `control/<key>` source so several keys can form a chord.
+    /// `cancelControlKeyboardInput` releases only AI sources. `cancelKeyboardInput` releases all sources.
+    /// Repeated presses and releases are idempotent and create no extra edges.
     nonisolated func holdKey(_ key: HP50gKey, down: Bool) {
         worker.enqueueKey(key, pressed: down, source: "control/\(key.rawValue)")
     }
@@ -613,7 +613,7 @@ final class EmulatorSession {
     }
 
     #if DEBUG
-    /// 仅供隔离评测记录已写入核心的矩阵边沿。回调在 worker 队列执行。
+    /// Isolated evaluations only. Record matrix edges actually written to the core on the worker queue.
     func setMatrixObserver(_ observer: (@Sendable (KeyboardMatrixChange) -> Void)?) {
         worker.setMatrixObserver(observer)
     }
@@ -697,7 +697,7 @@ final class EmulatorSession {
         }
     }
 
-    /// 运行期自动保存：走非阻塞导出，避免在核心运行期间用 queue.sync 卡住调用线程。
+    /// Export autosaves asynchronously while the core runs to avoid blocking the caller in queue.sync.
     private func saveMachineStateAsync() async {
         guard let stateStore, let loadedROMData else { return }
         let requestedGeneration = generation
@@ -719,7 +719,7 @@ final class EmulatorSession {
     }
 
     private func persistPrinterState() throws {
-        // 欢迎页尚未打开任何计算器，不能用占位会话覆盖 50g 的纸卷。
+        // The welcome screen has no open calculator. Its placeholder session must never overwrite the 50g paper roll.
         guard !documentMode || hasLoadedROM else { return }
         guard let printerStateStore else { return }
         guard let rawData = worker.copyPrinterRawDataSynchronously() else {
@@ -798,7 +798,7 @@ private final class Emu48Worker: @unchecked Sendable {
 
     var isRetired: Bool { stateLock.withLock { retired } }
 
-    /// 在旧队列上建立屏障。已经排队的读取必须完成，新请求只能得到无 ROM 的结果。
+    /// Install a barrier on the old queue. Finish queued reads and return no-ROM results for new requests.
     func setRetired(_ value: Bool) {
         performSynchronously {
             stateLock.withLock { retired = value }
@@ -808,7 +808,7 @@ private final class Emu48Worker: @unchecked Sendable {
 
     func loadROM(_ data: Data) -> HPEmu48LegacyStatus {
         guard let modelInfo else { return HPEmu48LegacyStatusInvalidArgument }
-        // 先使旧会话失效，再排空队列。两步之间到达的旧指令也不能进入新 ROM。
+        // Invalidate before draining the queue. Old commands arriving between these steps must stay out of the new ROM.
         stateLock.withLock { controlIdentity = nil }
         stop()
         let status = queue.sync {
@@ -840,7 +840,7 @@ private final class Emu48Worker: @unchecked Sendable {
         }
     }
 
-    /// 保存时不打断长按或正在执行的按键序列。在指令边界取快照，也适用于已暂停的核心。
+    /// Snapshot at an instruction boundary, even while paused. Preserve held keys and active sequences.
     func copyMachineSnapshot() -> Data? {
         performControlQuery(or: nil) {
             let size = hpemu48_legacy_storage_snapshot_size()
@@ -861,8 +861,8 @@ private final class Emu48Worker: @unchecked Sendable {
         }
     }
 
-    /// 非阻塞导出机器快照：通过 mailbox 交给 run 循环在空闲点处理，避免 queue.sync
-    /// 在核心运行期间阻塞调用线程（主线程）。
+    /// Send snapshot exports through the mailbox for the run loop to process at an idle point.
+    /// This keeps queue.sync from blocking the caller on the main thread while the core runs.
     func copyMachineSnapshotAsync() async -> Data? {
         await withCheckedContinuation { continuation in
             machineExportMailbox.append { snapshot in
@@ -883,7 +883,7 @@ private final class Emu48Worker: @unchecked Sendable {
         }
     }
 
-    /// 周期恢复点可能记录了按住的键。新文档没有对应的宿主按键来源，须释放这些接点。
+    /// Release keys held at the periodic checkpoint because the reopened document lacks matching host sources.
     func releaseRestoredKeys() {
         performSynchronously {
             var state = HPEmu48LegacyPeripheralState()
@@ -897,7 +897,7 @@ private final class Emu48Worker: @unchecked Sendable {
         }
     }
 
-    /// 用主机本地墙钟种入核心 RTC（Port0 时钟块）。在核心队列内执行。
+    /// Seed the RTC in Port0 from local host time on the core queue.
     func seedRealTimeClock() {
         performSynchronously {
             let components = WallClockComponents(
@@ -922,9 +922,9 @@ private final class Emu48Worker: @unchecked Sendable {
         }
     }
 
-    /// 宿主系统唤醒后调用：保持精确快照/RAM 不变，只让运行循环重设墙钟节流基准。
-    /// RTC 直写只允许发生在 fresh/reset 内存；这里带外改写 Port0 会让休眠中的 ROM
-    /// 在第一次按键唤醒后把恢复点误判为损坏的卡数据。
+    /// On host wake, reset only the run loop’s wall-clock pacing baseline and preserve the exact snapshot and RAM.
+    /// Write the RTC directly only on fresh or reset memory. An out-of-band Port0 write here could make
+    /// a sleeping ROM mistake the restored state for corrupt card data on its first wake by key press.
     func handleHostWake() {
         stateLock.withLock { hostWakeGeneration &+= 1 }
         emulatorLogger.info("host system wake; pacing rebase requested")
@@ -989,8 +989,8 @@ private final class Emu48Worker: @unchecked Sendable {
         }
     }
 
-    /// `holdDuration` 以计算器时间秒计（1× 下等于墙钟秒）；worker 处理 tap 时
-    /// 按当前倍速折算成墙钟保持时长。
+    /// `holdDuration` uses calculator seconds, equal to wall seconds at 1×. For a tap the worker
+    /// converts this to a wall-clock hold using the current speed.
     func enqueueTap(_ key: HP50gKey, holdDuration: TimeInterval) -> UInt64 {
         let identifier = stateLock.withLock {
             nextTapIdentifier &+= 1
@@ -1011,8 +1011,8 @@ private final class Emu48Worker: @unchecked Sendable {
 
     func enqueueControlTap(_ key: HP50gKey, holdDuration: TimeInterval, sessionID: UUID?) -> Bool {
         stateLock.withLock {
-            // 核对会话与写入邮箱共用失效锁，防止中间切换 ROM。MCP 只收队列回执，
-            // 串行 tap 使用保留编号 0，不为无人领取的执行结果长期占用字典。
+            // Share the invalidation lock for session checks and mailbox writes to prevent an intervening ROM swap.
+            // MCP gets only enqueue receipts. Reserve tap ID 0 to avoid retaining unclaimed results in the dictionary.
             guard !retired, modelInfo?.model == HPEmu48LegacyModel50g,
                   sessionID == nil || (runLoopActive && controlIdentity?.id == sessionID)
             else { return false }
@@ -1107,7 +1107,7 @@ private final class Emu48Worker: @unchecked Sendable {
             stateLock.withLock { runLoopActive = false }
             cancelQueuedKeyboardInput()
             processPrinterPipeline()
-            // 停机前已排队的快照和只读请求应在本次 ROM 仍有效时完成。
+            // Complete pending snapshots and read-only requests before the current ROM becomes invalid at shutdown.
             processMachineExport()
             processControlQueries()
         }
@@ -1417,8 +1417,8 @@ private final class Emu48Worker: @unchecked Sendable {
         return queue.sync(execute: operation)
     }
 
-    /// 在核心运行期间安全执行的只读查询：经 mailbox 交给 run 循环在空闲点执行，
-    /// 并用信号量同步等待结果，避免 `queue.sync` 卡在永不出返回的 run 块上。
+    /// Route read-only queries through the mailbox for the run loop to process at idle points.
+    /// Wait on a semaphore for the result. `queue.sync` would block behind a run block that never returns.
     private func performControlQuery<Result>(
         or fallback: Result,
         _ operation: @escaping @Sendable () -> Result
@@ -1506,8 +1506,8 @@ private final class Emu48Worker: @unchecked Sendable {
         applyQueuedCancellation(.cancelUser)
     }
 
-    /// 运行循环未启动时，邮箱里的命令不会被 drain。把已入队的取消再补一条屏障，
-    /// 立刻在 worker 队列上应用。补上的同类命令由管道按顺序处理，不会改掉更早的用户或 AI 按键。
+    /// A stopped run loop cannot drain the mailbox. Follow the queued cancellation with a barrier on the worker queue.
+    /// The pipeline handles duplicate cancellations in order, preserving earlier user and AI key events.
     private func applyQueuedCancellation(_ command: KeyboardInputCommand) {
         let commands = inputMailbox.takeAll() + [command]
         guard !isRetired else { return }
@@ -1535,7 +1535,7 @@ private final class Emu48Worker: @unchecked Sendable {
             } else {
                 let status = hpemu48_legacy_keyboard_set_key(change.key.row, change.key.mask,
                                                               change.pressed ? 1 : 0)
-                // Release 也必须排除驱动未接受的矩阵变化，否则计数会冒充已执行的输入。
+                // Exclude rejected matrix changes even in Release builds so the count reflects only accepted input.
                 guard status == HPEmu48LegacyStatusOK else {
                     inputProgress.recordMatrix(change, accepted: false)
                     continue
@@ -1591,7 +1591,7 @@ private final class Emu48Worker: @unchecked Sendable {
     }
 
     func copyCalculatorReadback() -> CalculatorReadback {
-        // 这段闭包内无法执行下一条 ROM 指令，也不推进按键或纸带队列。
+        // No next ROM instruction, keyboard event, or paper queue update can run inside this closure.
         performControlQuery(or: .unavailable) {
             var state = HPEmu48LegacyProbeState()
             hpemu48_legacy_probe_copy_state(&state)
@@ -1601,7 +1601,7 @@ private final class Emu48Worker: @unchecked Sendable {
                 state: state,
                 keyboardPending: self.keyboardInput.hasActiveInput || self.inputMailbox.hasPendingEvents
             )
-            // Emu48 的 ANNCTRL 低三位依次为左移、右移、ALPHA。抓帧失败不能复用上一帧。
+            // ANNCTRL’s low three bits are left Shift, right Shift, ALPHA. Never reuse a frame after capture fails.
             let pixels = self.captureLCDFrame()
             return CalculatorReadback(
                 stack: stack,
@@ -1800,7 +1800,7 @@ private final class PrinterExportMailbox: @unchecked Sendable {
     }
 }
 
-/// 外部控制接口的只读查询邮箱：由 run 循环在空闲点排空。
+/// The run loop drains this mailbox for read-only external control queries at idle points.
 private final class ControlQueryMailbox: @unchecked Sendable {
     private let lock = NSLock()
     private var requests: [@Sendable () -> Void] = []
@@ -1818,7 +1818,7 @@ private final class ControlQueryMailbox: @unchecked Sendable {
     }
 }
 
-/// 跨线程传递同步查询结果的盒子；只在信号量配对下短暂使用。
+/// Pass synchronous results across threads only within the lifetime of a paired semaphore wait and signal.
 private final class SynchronousResultBox<Value>: @unchecked Sendable {
     var value: Value?
 }

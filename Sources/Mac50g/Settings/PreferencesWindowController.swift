@@ -12,7 +12,7 @@ final class PreferencesWindowController: NSWindowController {
         didSet {
             guard oldValue != keyboardEditingEnabled else { return }
             if !keyboardEditingEnabled, let window, window.contentViewController === keyboardVC {
-                // 正在录制或确认的快捷键属于上一台计算器。
+                // A shortcut being recorded or confirmed belongs to the previous calculator.
                 if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .cancel) }
                 switchTo(tab: .general)
             }
@@ -98,7 +98,7 @@ final class PreferencesWindowController: NSWindowController {
                 if tab == .keyboard { configureKeyboardItem(item) }
             }
         }
-        // 原地更新，避免切换选项卡或丢弃录制中的候选键。
+        // Update in place to preserve the current tab and any shortcut being recorded.
         if generalVC.isViewLoaded { generalVC.refreshLanguage() }
         if audioVC.isViewLoaded { audioVC.refreshLanguage() }
         if keyboardVC.isViewLoaded { keyboardVC.refreshLanguage() }

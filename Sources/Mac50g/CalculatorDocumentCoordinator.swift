@@ -3,7 +3,7 @@ import Emu48LegacyCore
 import Mac50gHost
 import Mac50gL10n
 
-/// 一扇主窗口只拥有一台运行中的计算器。先验证输入，交换成功后才改变文档身份。
+/// Each window owns one calculator. Validate inputs first and update document identity only after a successful swap.
 @MainActor
 final class CalculatorDocumentCoordinator: NSObject {
     enum DocumentIssue: LocalizedError {
@@ -35,7 +35,7 @@ final class CalculatorDocumentCoordinator: NSObject {
         }
     }
 
-    /// 原子保存会替换文件，关闭时不应静默覆盖在 Finder 或另一进程中替换过的版本。
+    /// Atomic saves replace files. Detect replacement by Finder or another process before autosaving on close.
     fileprivate struct Revision: Equatable {
         let fileNumber: UInt64
         let modified: Date
@@ -80,7 +80,7 @@ final class CalculatorDocumentCoordinator: NSObject {
                                                name: L10n.didChange, object: nil)
     }
 
-    /// Finder 明确指定的文件优先。恢复副本和原文件必须能独立打开。
+    /// Honor explicit Finder requests first. The original file and recovery copy must open independently.
     func launch(document: URL?, rom: URL?, expected: HPEmu48LegacyModel? = nil) {
         if let document {
             open(url: document)
@@ -125,7 +125,7 @@ final class CalculatorDocumentCoordinator: NSObject {
         perform { _ = try requestSave(as: copy) }
     }
 
-    /// 避免在面板的嵌套事件循环中重入另一个打开、保存或退出操作。
+    /// Prevent reentrant open, save, or quit operations in a panel’s nested event loop.
     @discardableResult
     private func perform(_ action: () throws -> Void) -> Bool {
         guard !busy else { return false }
@@ -209,7 +209,7 @@ final class CalculatorDocumentCoordinator: NSObject {
         let revision = try Revision(url)
         let document = try CalculatorDocument.read(from: url)
         guard try mayLeave() else { return }
-        // 保存旧机器时可能在“另存为”面板中选中了正在打开的目标。
+        // Saving the old calculator may have selected the incoming target in the Save As panel.
         guard revision == (try? Revision(url)) else { throw DocumentIssue.fileChanged }
         try activate(Active(id: document.id, model: document.model, rom: document.rom, url: url,
                             revision: revision, migrationKey: nil), snapshot: document.snapshot)
@@ -221,7 +221,7 @@ final class CalculatorDocumentCoordinator: NSObject {
         do {
             model = try CalculatorROM.detectModel(in: data)
         } catch CalculatorROM.DetectionError.ambiguous {
-            // 经典 49G 与一些 50g 套件的镜像完全相同。只在新建时询问。
+            // Classic 49G and some 50g packages use identical images. Ask only when creating a calculator.
             guard dialogs.confirmShared50g() else { return }
             model = try CalculatorROM.detectModel(in: data, declaredModel: HPEmu48LegacyModel50g)
         }
@@ -272,7 +272,7 @@ final class CalculatorDocumentCoordinator: NSObject {
         controller.showDocumentName(current.name, url: current.url)
     }
 
-    // 周期性副本永远不写用户文档。每次打开独立分配路径，防止复制的文档共用旧的恢复点。
+    // Give each open its own recovery path, separate from the user file and any duplicate’s checkpoint.
     private func scheduleRecovery() {
         let interval = AppSettings.shared.autosaveInterval
         guard interval > 0 else { return }

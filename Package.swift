@@ -2,8 +2,8 @@
 
 import PackageDescription
 
-// Swift Build 在链接阶段可能丢失 SDKROOT，导致链接器用最低系统版本代替 SDK 版本。
-// 将 SwiftPM 选中的 SDK 传给 Clang，保留独立的 macOS 13 部署目标。
+// Swift Build can drop SDKROOT while linking, causing the linker to use the deployment target as the SDK version.
+// Pass SwiftPM’s selected SDK to Clang while keeping the macOS 13 deployment target independent.
 let appLinkerSettings: [LinkerSetting] = {
     guard let sdk = Context.environment["SDKROOT"], sdk.hasPrefix("/") else { return [] }
     return [.unsafeFlags(["-Xclang-linker", "-isysroot", "-Xclang-linker", sdk])]

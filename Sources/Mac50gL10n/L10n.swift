@@ -32,14 +32,14 @@ public enum L10n {
         }
     }
 
-    // AppKit 的语言偏好和地区设置彼此独立。只在应用内覆盖翻译，不改 AppleLanguages。
+    // AppKit language and region are independent. Override only app translations and leave AppleLanguages alone.
     private static let systemLanguage = LanguagePreference.system.resolve(preferred: Locale.preferredLanguages)
     public static var language: String {
         let value = stored
         return value == .system ? systemLanguage : value.rawValue
     }
 
-    // 两种启动方式分别使用随应用安装的主包资源和 SwiftPM 生成的模块资源。
+    // The installed app reads its main bundle. SwiftPM launches read the generated module bundle.
     static let resources: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
     private static let bundles: [String: Bundle] = {
         var result: [String: Bundle] = [:]

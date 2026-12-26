@@ -1,5 +1,5 @@
-/// AppKit 左右修饰键先分别跟踪，再合成为 KML 使用的 Windows VK 边沿。
-/// 参考 EMU48.C 的 OnKeyDown/OnKeyUp 和 KML.C 的 RunKey：重复按下不重复执行脚本。
+/// Track left and right AppKit modifiers separately before combining them into Windows VK edges for KML.
+/// As in EMU48.C OnKeyDown/OnKeyUp and KML.C RunKey, repeated key-downs must never rerun a script.
 public struct KMLModifierKeyTracker: Sendable {
     public struct Change: Equatable, Sendable {
         public let virtualKey: Int
@@ -17,7 +17,7 @@ public struct KMLModifierKeyTracker: Sendable {
 
     public func isPressed(keyCode: UInt16) -> Bool { physicalKeys[keyCode] != nil }
 
-    /// physicalPressed 来自左右设备位；nil 表示合成事件只有合并 flags。
+    /// physicalPressed comes from side-specific device bits. A synthetic event with combined flags only passes nil.
     public mutating func flagsChanged(
         keyCode: UInt16, virtualKey: Int, groupPressed: Bool, physicalPressed: Bool?
     ) -> [Change] {
@@ -38,13 +38,13 @@ public struct KMLModifierKeyTracker: Sendable {
         return [Change(virtualKey: virtualKey, pressed: isPressed)]
     }
 
-    /// 合并标志确认该类修饰键已全部松开，可同时清掉漏收单侧释放的旧来源。
+    /// Once the combined flags show all sides released, discard any stale source from a missed key-up.
     public mutating func release(virtualKey: Int) -> [Change] {
         let hadPress = physicalKeys.values.contains(virtualKey)
         physicalKeys = physicalKeys.filter { $0.value != virtualKey }
         return hadPress ? [Change(virtualKey: virtualKey, pressed: false)] : []
     }
 
-    /// 取消不执行 KML 的 Scancode/OnUp；调用方随后通过 runtime.resetInput 释放矩阵。
+    /// Cancellation skips KML Scancode/OnUp. The caller then releases the matrix through runtime.resetInput.
     public mutating func reset() { physicalKeys.removeAll() }
 }

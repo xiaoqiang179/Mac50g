@@ -32,7 +32,7 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
     }
 
     public static func parse(arguments: [String]) throws -> Self {
-        // 只有独立调试模式接管整条命令。常规启动仍由 AppDelegate 处理 --rom 等参数。
+        // Only standalone debugging takes over the command. AppDelegate handles --rom and other normal launch options.
         let isolated = arguments.contains("--debug-model")
         var model = HPEmu48LegacyModel50g
         var isolatedROMPath: String?
@@ -97,7 +97,7 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
                 let value = try value(after: index, in: arguments)
                 let milliseconds = try delay(value, option: option)
                 if isolated, let key = keyNames.indices.last {
-                    // 独立模式允许为每个键指定一次释放后的等待，如确认冷启动提示。
+                    // Allow one standalone delay after each key release, such as confirmation of the cold-boot prompt.
                     guard postKeyDelayMilliseconds[key] == nil else {
                         throw Mac50gDebugOptionsError.duplicateOption(option)
                     }

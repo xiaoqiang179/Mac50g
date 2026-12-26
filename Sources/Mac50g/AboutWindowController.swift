@@ -12,7 +12,7 @@ final class AboutWindowController: NSWindowController {
 
     init(licenseDirectory: URL? = Bundle.main.resourceURL?.appending(path: "Licenses")) {
         self.licenseDirectory = licenseDirectory
-        // 用原生面板接收按钮动作，避免注册自定义 URL 或修改系统「关于」面板的内部视图。
+        // Receive actions in a native panel without a custom URL scheme or changes to the system About view hierarchy.
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 280),
                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init(window: panel)
@@ -99,7 +99,7 @@ final class LicenseWindowController: NSWindowController {
         var entries = [("NOTICE.md", "licenses.notices"), ("COPYING", "licenses.gpl"),
                        ("FontLicenses.txt", "licenses.fonts"), ("AI-frontend.txt", "licenses.frontend"),
                        ("AI-backend.txt", "licenses.backend")]
-        // 只有发布包绑定源码归档。始终从应用内部读取，独立安装时不依赖开发目录或网络。
+        // Only releases identify a source archive. Read from the app so installs need no source tree or network.
         if let directory, FileManager.default.fileExists(atPath: directory.appending(path: "SOURCE_MANIFEST.txt").path) {
             entries.append(("SOURCE_MANIFEST.txt", "licenses.manifest"))
         }
@@ -118,7 +118,7 @@ final class LicenseWindowController: NSWindowController {
         findButton.bezelStyle = .rounded
         findButton.action = #selector(NSTextView.performFindPanelAction(_:))
         findButton.tag = NSTextFinder.Action.showFindInterface.rawValue
-        // NSButton 默认没有修饰键，输入普通字母 f 时不能抢占查找框。
+        // NSButton defaults to no modifiers. Let the search field handle an unmodified f.
         findButton.keyEquivalent = "f"
         findButton.keyEquivalentModifierMask = .command
         textView.isEditable = false
@@ -175,7 +175,7 @@ final class LicenseWindowController: NSWindowController {
     }
 
     private static func format(_ text: String, file: String) -> NSAttributedString {
-        // 只解析项目署名的链接，依赖包的条款按原文显示。
+        // Parse links only in project notices and preserve the original dependency license text.
         let result: NSMutableAttributedString
         if file == "NOTICE.md", let notice = try? AttributedString(
             markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)

@@ -15,7 +15,7 @@ extension TraceReport {
         let hits = row["hits"].items
         let blocks = row["blocks"].items
         let figures = row["figures"].items
-        // 有些历史运行只有出处，没有逐项的附加标记。只有完整的候选列表才能核算附加数。
+        // Older runs may omit attachment flags. Counting attachments requires the complete candidate list.
         func attached(_ key: String) -> String {
             let items = row[key].items
             guard row["budget"].exists, case .array = row[key],
@@ -43,7 +43,7 @@ extension TraceReport {
         }
         else if !blocks.isEmpty { add(.muted, L10n.app("debug.handbookContents")) }
         for block in blocks { manualBlock(block) }
-        // 插图可被多个块引用。与实际材料一样只展示一次，保留每个关联块和页码。
+        // Show shared figures once, as in the supplied material, and keep all associated blocks and pages.
         for figure in figures {
             add(.heading, L10n.app("debug.handbookFigure"))
             let pages = figure["pages"].items.isEmpty ? figure["blocks"].items : figure["pages"].items
@@ -69,7 +69,7 @@ extension TraceReport {
             block[key].exists ? key + " " + block[key].display : nil
         }
         add(.muted, scores.joined(separator: "  ·  "))
-        // 双语索引只用于检索。原文和插图也可能在后续组装或传输时缺失，不能把命中当成模型已收到。
+        // Bilingual indexes serve retrieval only. A hit cannot prove that text or images reached the model.
         if block["bodyZh"].exists || block["bodyEn"].exists {
             add(.heading, L10n.app("debug.handbookIndex"))
             content(block["bodyZh"])

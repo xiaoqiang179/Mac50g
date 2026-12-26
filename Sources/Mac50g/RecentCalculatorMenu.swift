@@ -10,7 +10,7 @@ protocol RecentCalculatorFiles: AnyObject {
 
 extension NSDocumentController: RecentCalculatorFiles {}
 
-/// 使用系统的记录、顺序和清除操作。点选后重新走打开文件的校验路径。
+/// Use system recording, ordering, and clearing. Selecting an item reuses the normal file-open validation path.
 @MainActor
 final class RecentCalculatorMenu: NSObject, NSMenuDelegate {
     private let files: RecentCalculatorFiles

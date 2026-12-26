@@ -31,9 +31,9 @@ public struct KeyboardMatrixChange: Equatable, Sendable {
 /// Shared by physical keys, screen buttons, KML buttons and debug taps on the worker.
 /// Time is supplied by the caller so hold deadlines and cancellation are testable.
 ///
-/// 时间语义：所有 `at` 时间与 `minimumHold` 都以“计算器时间”（1× 墙钟秒）计；
-/// `KeyboardInputPipeline` 负责把墙钟按运行倍速折算后传入，因此快速点按的
-/// 最短保持不会随倍速放大成过长按住。
+/// All `at` timestamps and `minimumHold` use calculator seconds, equal to wall seconds at 1×.
+/// `KeyboardInputPipeline` scales wall time before passing it in, keeping the minimum hold for a
+/// quick tap from stretching into a long press at higher speeds.
 public struct KeyboardInputState: Sendable {
     private var sources: [String: Set<KeyboardMatrixKey>] = [:]
     private var pressedAt: [KeyboardMatrixKey: TimeInterval] = [:]
@@ -90,7 +90,7 @@ public struct KeyboardInputState: Sendable {
         return changes
     }
 
-    /// 立即释放匹配来源仍按住的键，不走最短保持。其他来源继续保持。
+    /// Release matching sources immediately, bypassing the minimum hold. Other sources keep their keys down.
     public mutating func cancelSources(
         where matches: (String) -> Bool
     ) -> [KeyboardMatrixChange] {

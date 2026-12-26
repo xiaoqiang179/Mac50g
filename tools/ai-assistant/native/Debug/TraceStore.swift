@@ -38,7 +38,7 @@ struct TraceSummary: Equatable, Sendable {
         intent = start["intent"].text ?? ""
         model = start["model"].text ?? start["provider"].text ?? "—"
         route = end["route"].text ?? start["route"].text ?? ""
-        // clear、recap 等本机动作在两种入口都可能发生，不能凭最终分支推断执行架构。
+        // Either entry point can run clear or recap. The final branch alone cannot identify the architecture.
         executor = start["executor"].text ?? (route == "sequence" ? "sequence" : route == "calculator" ? "legacy" : "")
         status = TraceRun.status(end)
         completion = TraceCompletion(end: end)
@@ -54,7 +54,7 @@ private extension Date.ISO8601FormatStyle {
     var fractional: Self { .init(includingFractionalSeconds: true) }
 }
 
-// 索引只读头尾。旧会话可有上百 MB，选择一条后才在后台解码详情，文件追加时继续读上次的偏移。
+// Index only log ends. Decode details off-thread on selection and resume at the saved offset on append.
 actor TraceStore {
     static var defaultDirectory: URL {
         if let dir = ProcessInfo.processInfo.environment["MAC50G_AGENT_LOG_DIR"]?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -98,7 +98,7 @@ actor TraceStore {
     }
 
     private static func summary(_ input: FileHandle, file: TraceFile) throws -> TraceSummary {
-        // 普通记录只取首尾各一块。遇到长问题、长回执时逐倍扩展，最多读取一条允许的事件。
+        // Start with one block per end. For long questions or receipts, double reads up to the size of one permitted event.
         let cap = min(file.size, TraceReader.lineLimit + 1)
         guard cap > 0 else { return TraceSummary(file: file, start: .null, end: .null) }
         var count = min(cap, 65_536)
@@ -121,7 +121,7 @@ actor TraceStore {
             }
             let lines = tail.split(separator: 10, omittingEmptySubsequences: false)
             let complete = file.size > tail.count ? lines.dropFirst() : lines[...]
-            // 关闭时可能留有残缺尾行，已写入的结束记录仍然有效。
+            // An incomplete trailing line on close leaves earlier completion records valid.
             for line in complete.suffix(8).reversed() where line.prefix(512).range(of: Data(#""run_end""#.utf8)) != nil {
                 if let result = decoder.decode(line), result.type == "run_end" {
                     end = result
@@ -159,7 +159,7 @@ actor TraceStore {
         return reader.snapshot()
     }
 
-    // 只能读取刚索引的普通文件，防止列表更新与选择之间被替换成链接或命名管道。
+    // Read only the regular file just indexed. Reject symlinks or named pipes substituted before selection.
     private static func open(_ url: URL) throws -> FileHandle {
         let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard fd >= 0 else { throw CocoaError(.fileReadNoPermission) }
@@ -191,7 +191,7 @@ struct TraceReader {
         var start = bytes.startIndex
         while start < bytes.endIndex {
             let end = bytes[start...].firstIndex(of: 10) ?? bytes.endIndex
-            // 单行超限只丢该事件。写到一半的尾行跨刷新拼接，不能把下一行一起丢掉。
+            // Drop only the oversized event. Join partial trailing lines across refreshes without discarding the next line.
             if !skipping {
                 if buffer.count + end - start > Self.lineLimit {
                     buffer = Data()

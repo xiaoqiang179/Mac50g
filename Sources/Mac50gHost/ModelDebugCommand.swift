@@ -1,7 +1,7 @@
 import Emu48LegacyCore
 import Foundation
 
-/// 在单独进程中按模拟周期执行，不访问 AppKit、用户偏好、存档或助手。
+/// Run in a separate process using simulated cycles, without AppKit, preferences, documents, or the assistant.
 package struct ModelDebugCommand {
     private let options: Mac50gDebugOptions
     private let rom: URL
@@ -69,7 +69,7 @@ package struct ModelDebugCommand {
         })
         defer { hpemu48_legacy_unload_rom() }
 
-        // 固定冷启动时钟，避免按键和帧内容随宿主时间变化。
+        // A fixed cold-boot clock keeps key timing and frame contents independent of host time.
         var clock = HPEmu48LegacyWallClock(year: 2000, month: 1, day: 1, hour: 0,
                                           minute: 0, second: 0, millisecond: 0)
         try check(hpemu48_legacy_rtc_write_time(&clock))
@@ -108,7 +108,7 @@ struct ModelDebugMachine {
     var cycles: UInt64 = 0
     var asleep = false
 
-    // ENGINE.C 每秒 16384 个采样周期。保留指令越过目标的余量，睡眠时只推进设备。
+    // ENGINE.C samples 16384 times per second. Carry instruction overshoot forward and advance only devices during sleep.
     mutating func advance(milliseconds: UInt64) throws {
         elapsedMilliseconds += milliseconds
         let target = elapsedMilliseconds * sampleCycles * 16_384 / 1_000
@@ -129,7 +129,7 @@ struct ModelDebugMachine {
     }
 
     mutating func tap(_ key: KeyboardMatrixKey, releaseMilliseconds: UInt64) throws {
-        // 与现有 ROM 探针相同，按住 60 ms，超过 KEYBOARD.C 的 50 ms 最短保持时间。
+        // Match the ROM probes’ 60 ms press, above the 50 ms minimum in KEYBOARD.C.
         do {
             try set(key, pressed: true)
             try advance(milliseconds: 60)

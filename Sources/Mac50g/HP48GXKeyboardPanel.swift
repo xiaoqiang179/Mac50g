@@ -6,7 +6,7 @@ import AppKit
 import Mac50gHost
 import Mac50gL10n
 
-/// 只汇总面板输入，矩阵与独立的 ON 线由宿主按 HP48GXKey 分派。
+/// Aggregate panel input only. The host uses HP48GXKey to dispatch matrix keys and the independent ON line.
 @MainActor
 final class HP48GXKeyboardPanel: NSView {
     var onKeyChange: ((HP48GXKey, Bool) -> Void)?
@@ -53,7 +53,7 @@ final class HP48GXKeyboardPanel: NSView {
             let top = (CGFloat(index) * height).rounded()
             var x: CGFloat = 0
             for key in row {
-                // 数字区左列与上方的功能键对齐，其余四列等分剩余宽度。
+                // Align the left column with the function keys above. Divide the rest among four equal columns.
                 let span: CGFloat = key == .enter ? 2 : (index >= 5 && x > 0 ? 1.25 : 1)
                 let end = x + span * unit
                 controls[key]?.frame = NSRect(x: x.rounded(), y: top, width: end.rounded() - x.rounded(),
@@ -113,7 +113,7 @@ final class HP48GXKeyboardPanel: NSView {
         release(source)
     }
 
-    // 字母对应键帽上的 A...Z，是否处于 Alpha 模式由 ROM 决定。
+    // Letters follow the A...Z keycap labels. The ROM determines Alpha mode.
     private static let physicalKeys: [UInt16: HP48GXKey] = [
         122: .soft1, 120: .soft2, 99: .soft3, 118: .soft4, 96: .soft5, 97: .soft6,
         123: .left, 124: .right, 125: .down, 126: .up,
@@ -128,7 +128,7 @@ final class HP48GXKeyboardPanel: NSView {
 
     static func key(for event: NSEvent) -> HP48GXKey? {
         guard !event.modifierFlags.contains(.command) else { return nil }
-        // 先识别当前输入布局实际产生的运算符，再回退到主键区与数字小键盘键码。
+        // Prefer the operator produced by the active layout, then fall back to main keyboard and keypad keycodes.
         if let text = event.characters, text.count == 1, "+-*/^.".contains(text) {
             return HP48GXKey.parse(text)
         }

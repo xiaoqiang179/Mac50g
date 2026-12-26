@@ -1,4 +1,4 @@
-/// 所有坐标都在原始 LCD 上，左上角为 (0,0)，右、下边界不包含在内。
+/// Native LCD coordinates start at (0,0) in the top left and exclude the right and bottom bounds.
 public struct HP50gLCDBounds: Equatable, Hashable, Sendable {
     public let x, y, width, height: Int
 
@@ -10,7 +10,7 @@ public struct HP50gLCDTextElement: Equatable, Sendable {
     public let text: String
     public let bounds: HP50gLCDBounds
     public let inverted: Bool
-    /// 视觉高亮证据。反显但无法区分装饰或多处焦点时为 nil。
+    /// Visual highlight evidence. Return nil when decoration or multiple candidates make focus ambiguous.
     public let selected: Bool?
     public let selectionBounds: HP50gLCDBounds?
     public let key: String?
@@ -24,7 +24,7 @@ public struct HP50gLCDRecognitionResult: Equatable, Sendable {
     public let mainRegionUnrecognizedRatio: Double
 }
 
-/// 从同一次无副作用的 LCD 采样生成兼容文本和空间信息。只依赖像素和字库。
+/// Derive compatible text and geometry from one side-effect-free LCD sample using only pixels and fonts.
 public enum HP50gLCDRecognition {
     private typealias Box = HP50gLCDBounds
     private typealias Glyph = HP50gGlyphMatch
@@ -46,7 +46,7 @@ public enum HP50gLCDRecognition {
         var bands: [Box?] = []
         for run in textRuns(body) {
             let band = run[0].inverted ? highlight(around: bounds(run), pixels: frame, width: width) : nil
-            // 同一高亮条内的多个单词共同构成一个选项。
+            // Words within a single highlight bar belong to one option.
             if let band, bands.last == band {
                 runs[runs.count - 1] += run
             } else {
@@ -55,7 +55,7 @@ public enum HP50gLCDRecognition {
             }
         }
         let highlights = Set(bands.compactMap { $0 })
-        // 弹窗打开时，底层表单可能仍保留高亮。只在有外框证据时优先弹窗内的行。
+        // A form behind a dialog can retain its highlight. Prefer dialog rows only when the frame is visible.
         let foreground = highlights.filter { inPanel($0, pixels: frame, width: width, height: top) }
         let choices = foreground.isEmpty ? highlights : foreground
         var elements: [HP50gLCDTextElement] = []
@@ -71,7 +71,7 @@ public enum HP50gLCDRecognition {
                         abs(glyph.row - box.y) <= box.height * 2
                     return sameLine || sameColumn
                 }
-                // 单个反显字格也可能只是编辑光标。
+                // A single inverted cell may just be an editing cursor.
                 if foreground.contains(band) || (peers && band.y > 0 && band.width > run[0].width) {
                     selected = true
                 }
@@ -102,7 +102,7 @@ public enum HP50gLCDRecognition {
         return Box(x: first.column, y: first.row, width: end - first.column, height: first.height)
     }
 
-    // 同一行的小字标签和大字数值各自保留原始字格坐标。
+    // Keep original cell coordinates for small labels and large values sharing a row.
     private static func textRuns(_ matches: [Glyph]) -> [[Glyph]] {
         var runs: [[Glyph]] = []
         for glyph in matches {
@@ -116,8 +116,8 @@ public enum HP50gLCDRecognition {
         return runs
     }
 
-    // 从字格上一行的实心顶边向两侧延伸，再核验左右边。
-    // 最后一行可含逗号、g 等下伸笔画，不要求整行全黑。
+    // Extend the solid top border above the cells in both directions before checking the sides.
+    // Descenders such as a comma or g can interrupt the last row, so it need not be solid black.
     private static func highlight(around box: Box, pixels: [UInt8], width: Int) -> Box? {
         func black(_ x: Int, _ y: Int) -> Bool { pixels[y * width + x] == 1 }
         let hasTop = box.y > 0 && (box.x..<box.right).allSatisfy { black($0, box.y - 1) }
@@ -159,14 +159,14 @@ public enum HP50gLCDRecognition {
                 for x in glyph.column..<(glyph.column + glyph.width) { covered[y * width + x] = true }
             }
         }
-        // 无文字的全黑底栏不计入正文墨迹。
+        // Exclude a solid black bottom bar with no text from the main ink count.
         var end = menu
         while end > 0 && pixels[((end - 1) * width)..<(end * width)].allSatisfy({ $0 == 1 }) {
             end -= 1
         }
         var total = 0, unknown = 0
         var regions: [Box] = []
-        // 合并相邻的未解释笔画，限制复杂图形送往模型的矩形数量。
+        // Merge adjacent unexplained strokes to bound the rectangle count sent to the model for complex graphics.
         for y in 0..<height {
             var start: Int?
             for x in 0...width {
@@ -183,7 +183,7 @@ public enum HP50gLCDRecognition {
                 }
                 if let left = start {
                     let neighbor = regions.lastIndex {
-                        // 分开长横线和竖边，避免把弹窗内已识别的文字全框成未知。
+                        // Separate long horizontal and vertical edges so known dialog text stays outside unknown regions.
                         $0.bottom >= y && $0.x <= x + 1 && $0.right + 1 >= left &&
                             abs($0.width - (x - left)) <= 6
                     }

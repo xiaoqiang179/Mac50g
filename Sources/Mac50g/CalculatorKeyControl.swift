@@ -138,7 +138,7 @@ final class CalculatorKeyControl: NSControl {
         wasPressed = appearsPressed
         rebound?.cancel()
         travel = appearsPressed ? CalculatorKeycap.travel : 0
-        // 只回弹键面，底座、数字键上方的副标和实际输入时序不参与动画。
+        // Animate only the returning key face. Keep the base, secondary labels above digits, and actual input timing fixed.
         if !appearsPressed, window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             let start = CACurrentMediaTime()
             rebound = Task { [weak self] in

@@ -127,3 +127,14 @@ Append corrections with a clear reference to the original claim. See the
 - Ran the line counter on the localization target, checked shell syntax and both
   help screens, and parsed all nine client examples without connecting to a
   calculator. Ran CodeGraph sync and whitespace checks. Did not run Ghidra.
+
+## 2026-12-26 — 0616 — Document native code invariants and extraction errors
+
+- Translated comments in the package manifest, native app, host, emulator and
+  assistant bridge. Updated font extractor diagnostics and its generated Swift
+  header together. Left localized strings, device markers and glyphs intact.
+- Compared changed lines with the original, then ran Swift tests serially with
+  local 50g and 48GX ROMs and a Calypso skin. No failures. The Real 48GX KML and
+  two opt-in harnesses were skipped. Regenerated the font JSON and Swift source
+  from 2.15 in a temporary directory. Both matched byte for byte. Ran CodeGraph
+  sync and whitespace checks.

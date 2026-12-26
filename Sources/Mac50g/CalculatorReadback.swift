@@ -2,7 +2,7 @@ import Emu48LegacyCore
 import Foundation
 import Mac50gHost
 
-/// 同一份 ROM 重载或复位也会重建内存，旧快照不能授权新会话的按键。
+/// Even reloading or resetting the same ROM rebuilds memory. Old snapshots cannot authorize input in a new session.
 struct CalculatorSessionIdentity: Sendable {
     let id = UUID()
     let model: String?
@@ -16,21 +16,21 @@ struct CalculatorSessionIdentity: Sendable {
         case HPEmu48LegacyModel48SX: self.model = "HP48SX"
         default: self.model = nil
         }
-        // 与隔离评测的 2.15 基线一致。只信任实际加载的字节（含补丁），不按文件名或机型猜测。
+        // Check loaded bytes including patches against the isolated 2.15 baseline. Ignore filename and model guesses.
         let baseline = "b01c13e24a692f35e6087106d58ec205b4696d5b5e35d57f8f94015f8bb1f1ca"
         rom = model == HPEmu48LegacyModel50g && MachineStateStore.hexDigest(of: packedROM) == baseline
             ? "2.15" : nil
     }
 }
 
-/// 只观察已有键盘管线。矩阵边沿、正常完成的控制 tap 及其它输入都在 worker 上记账。
+/// Observe the existing pipeline only. Count matrix edges, completed control taps, and other input on the worker.
 struct ControlInputProgress: Sendable {
     private(set) var presses: UInt64 = 0
     private var completed: UInt64 = 0
     private var interference: UInt64 = 0
 
     mutating func record(_ commands: [KeyboardInputCommand], output: KeyboardInputOutput) {
-        // 仅控制 tap 保留编号 0。同键被外部来源按住时，管线可能合并边沿，故还要检查输入来源。
+        // Only control taps reserve ID 0. Check sources too, since another hold on the same key can merge edges.
         if commands.contains(where: { command in
             switch command {
             case let .change(_, _, pressed): return pressed
@@ -47,14 +47,14 @@ struct ControlInputProgress: Sendable {
     }
 
     func confirms(_ count: Int, since start: Self) -> Bool {
-        // 末键已入队却被撤销时，稍后的手动输入即使补足按下数，也不能补出控制 tap 的完成记录。
+        // Manual input can replace a canceled tap in the press count but cannot supply its completion record.
         count > 0 && interference == start.interference &&
             presses >= start.presses && presses - start.presses == UInt64(count) &&
             completed >= start.completed && completed - start.completed == UInt64(count)
     }
 }
 
-/// 三份数据必须由同一次 worker 查询产生。识字、压图和 Base64 留给控制队列。
+/// Collect all three values in one worker query. Leave recognition, image compression, and Base64 to the control queue.
 struct CalculatorReadback: Sendable {
     let stack: ControlStackReadback
     let pixels: [UInt8]?
@@ -69,15 +69,15 @@ struct CalculatorReadback: Sendable {
 
 enum ControlStackReadback: Sendable, Equatable {
     case captured([Data])
-    // 关机时只能核对唤醒前后的对象身份，不能把内存中的栈当作可操作的主屏。
+    // When off, verify only object identity across wake. A stored stack cannot establish a usable main screen.
     case poweredOff([Data])
     case unavailable(String, depth: Int? = nil)
 
     static let maximumDepth = 256
     static let maximumNibbles = 262_144
 
-    /// 仅在 worker 内调用。Emu48 的 Pick 每次重读 DSKTOP，分次入队即使深度不变
-    /// 也可能混入另一时刻的对象。这里的 available 只证明原始对象齐全，主屏另验。
+    /// Worker only. Emu48 Pick rereads DSKTOP each time, so separate requests could mix objects even at a constant depth.
+    /// Here available means all raw objects were read. Verify the main screen separately.
     static func capture(
         romLoaded: Bool,
         state: HPEmu48LegacyProbeState,
@@ -97,7 +97,7 @@ enum ControlStackReadback: Sendable, Equatable {
         guard depth <= maximumDepth else { return .unavailable("depth_limit", depth: depth) }
         guard depth > 0 else { return complete([]) }
 
-        // 预算按全栈累计。复用同一个临时缓冲区，任意一层失败都不能把前缀当作完整栈。
+        // Share one budget and scratch buffer across the stack. A failed level invalidates the whole read.
         var buffer = [UInt8](repeating: 0, count: maximumNibbles)
         var remaining = maximumNibbles
         var levels: [Data] = []

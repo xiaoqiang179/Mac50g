@@ -130,7 +130,7 @@ final class TraceInspector: NSViewController, NSTextViewDelegate {
     }
 
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
-        // 链接值只索引当前报告生成的预览。无论日志内容如何，绝不把链接交给系统或浏览器。
+        // Links index previews in this report only. Never pass a link from a log to the system or browser.
         if let id = link as? URL, let preview = previews[id] {
             presentAsSheet(TracePreviewController(preview))
         }
@@ -163,7 +163,7 @@ final class TraceInspector: NSViewController, NSTextViewDelegate {
         case 3: .json(selected)
         default: .summary(selected, run: run)
         }
-        // 图片在文本里都是同一个占位符。仅比较字符串会保留旧图，也会在每次追加事件时重复解码。
+        // Images share one text placeholder. Comparing text alone may keep stale images or decode on every append.
         var images: [String: Data] = [:]
         for line in report.lines where line.style == .image { images[line.text] = run.images[line.text] }
         if preserve, renderedLines == report.lines, renderedImages == images,
@@ -208,7 +208,7 @@ final class TraceInspector: NSViewController, NSTextViewDelegate {
     private var thumbnailWidth: CGFloat { min(480, max(160, floor(scroll.contentSize.width - 54))) }
 
     private func thumbnail(_ data: Data) -> NSImage? {
-        // 只解码小尺寸 PNG 缩略图，避免打开异常历史记录时按图片声明的尺寸分配内存。
+        // Decode only small PNG thumbnails to avoid allocating the dimensions claimed by a malformed historical image.
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let bitmap = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,

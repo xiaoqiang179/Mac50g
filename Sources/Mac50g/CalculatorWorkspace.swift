@@ -1,7 +1,7 @@
 import AppKit
 import Mac50gL10n
 
-/// 以计算器的屏幕坐标为基准，只增减面板一侧的宽度。
+/// Anchor the calculator in screen coordinates and change width only on the panel’s side.
 struct WorkspaceGeometry {
     static func panelCapacity(width: CGFloat, calculator: CGFloat, divider: CGFloat) -> Int {
         let available = max(0, width - calculator)
@@ -84,7 +84,7 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
         mainWindow = window
         view.frame = window.contentRect(forFrameRect: window.frame)
         window.contentViewController = self
-        // 由 AppKit 将开关放在标准按钮旁，保留系统的间距与窗口拖动区域。
+        // Let AppKit place toggles beside the standard controls to preserve system spacing and the window drag area.
         let accessory = NSTitlebarAccessoryViewController()
         accessory.view = controls
         accessory.layoutAttribute = window.windowTitlebarLayoutDirection == .rightToLeft ? .right : .left
@@ -107,7 +107,7 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
         return WorkspaceGeometry.panelCapacity(width: width, calculator: minimum.width, divider: split.dividerThickness)
     }
 
-    /// 只替换内容。调用方重绑新会话、按需设置皮肤后，再恢复侧栏和键盘焦点。
+    /// Replace content only. The caller rebinds the session and skin before restoring panels and keyboard focus.
     func replaceCalculator(with next: NSViewController, native: Bool, initial: Bool = false) {
         guard calculator !== next else { return }
         guard isViewLoaded else {
@@ -123,7 +123,7 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
         changing = true
         defer { changing = false }
         if !initial { restoringInitialFrame = false }
-        // 不走 show(.hidden)，以免把会话交接误记成用户收起面板。
+        // Skip show(.hidden) so a session handoff cannot be mistaken for the user collapsing a panel.
         for panel in panels.values {
             panel.onHide = nil
             if panel.parent === self {
@@ -141,7 +141,7 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
         updateMinimum()
         if let window = mainWindow, let frame, !window.styleMask.contains(.fullScreen),
            hadSidebars || (native && nativeSize != nil) {
-            // 临时扣除两侧停靠宽度，恢复时由新会话按可用设备重新展开。
+            // Temporarily subtract both dock widths. The new session restores panels according to available devices.
             let size = native ? nativeSize ?? previous.size : previous.size
             let corner = NSPoint(x: frame.minX + previous.minX, y: frame.maxY)
             resizeWindow(window, to: size, topLeft: corner)
@@ -152,7 +152,7 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
     }
 
     func restorePanels() {
-        // 先恢复原来停靠的面板，再将旧版的独立窗口纳入同一布局。
+        // Restore previously docked panels before integrating legacy standalone windows into the same layout.
         func saved(_ tool: WorkspaceTool) -> String? {
             guard tool != .assistant || assistantAvailable else { return nil }
             return defaults?.string(forKey: "workspace.\(tool.rawValue).placement") ?? placements[tool]?.rawValue
@@ -160,7 +160,7 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
         let docked = WorkspaceTool.allCases.filter { saved($0) == PanelPlacement.docked.rawValue }
         let legacy = WorkspaceTool.allCases.filter { saved($0) == "detached" }
         let visible = (docked + legacy).prefix(panelCapacity)
-        // 启动时窗口存档可能已经包含侧栏。换机后即使计算器很宽，也应在它两侧展开。
+        // A saved launch frame may already include panels. On a model switch, expand around even a wide calculator.
         let fits = restoringInitialFrame && split.bounds.width >= minimum.width + CGFloat(visible.count)
             * (WorkspaceTool.minimumWidth + split.dividerThickness)
         for tool in visible {
@@ -177,7 +177,7 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
             nativeSize = calculator.view.frame.size
         }
         let topLeft = NSPoint(x: window.frame.minX, y: window.frame.maxY)
-        // 皮肤从窗口安全区开始，保留其原有的有效高度和按键坐标。
+        // Start the skin at the window’s safe area to preserve its usable height and key coordinates.
         let inset = split.safeAreaInsets.top
         minimum = NSSize(width: min(size.width, 420), height: min(size.height, 420) + inset)
         updateMinimum()
@@ -216,7 +216,7 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
     }
 
     func show(_ tool: WorkspaceTool, as target: PanelPlacement = .docked, restoring: Bool = false) {
-        // 无法打开面板时也要撤销按钮自行切换的选中状态。
+        // Undo the button’s automatic state change when its panel cannot open.
         defer { updateControls() }
         guard let window = mainWindow, window.attachedSheet == nil else { return }
         let old = placement(of: tool)
@@ -232,7 +232,7 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
         panels[tool] = panel
         panel.onHide = { [weak self] in self?.show(tool, as: .hidden) }
         if target == .docked {
-            // 新面板可用后才收起另一侧，避免创建失败时丢失正在使用的布局。
+            // Collapse the other side only once the new panel exists. Keep the current layout on failure.
             if panelCapacity == 1, let other = WorkspaceTool.allCases.first(where: { placement(of: $0) == .docked }) {
                 show(other, as: .hidden)
             }

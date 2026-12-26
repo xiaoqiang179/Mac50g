@@ -1,6 +1,6 @@
 import Foundation
 
-// 调试器只接收不可变、可跨线程的日志投影。旧版日志中可能保留了供应商签名或回放字段。
+// Expose only immutable, thread-safe log views. Older records can contain provider signatures or replay fields.
 enum TraceValue: Sendable, Equatable {
     case object([String: TraceValue]), array([TraceValue]), string(String), number(Double), bool(Bool), null
 
@@ -36,7 +36,7 @@ enum TraceValue: Sendable, Equatable {
     var display: String { text ?? formatted(pretty: false) }
 }
 
-// 一个文件内的长文本与图片按内容编号引用。绝不把日志中的任何值当成路径或网络 URL 打开。
+// Reference long text and images by content ID within the file. Never open a log value as a path or network URL.
 struct TraceDecoder {
     private var texts: [String: String] = [:]
     private(set) var images: [String: Data] = [:]
@@ -67,14 +67,14 @@ struct TraceDecoder {
             guard pattern.firstMatch(in: text, range: range) != nil else { return text }
             return pattern.stringByReplacingMatches(in: text, range: range, withTemplate: "[…]")
         }
-        // 长栈和原文只做一次独立凭据匹配，避免两次本地化全文检索。余下规则都要求冒号或等号。
+        // Scan long stacks and passages once for standalone credentials. Remaining rules require a colon or equals sign.
         let cleaned = redact(value, standalone)
         guard cleaned.utf8.contains(0x3A) || cleaned.utf8.contains(0x3D) else { return cleaned }
         return assignments.reduce(cleaned, redact)
     }
 
     private mutating func filteredText(_ value: String, depth: Int) -> String {
-        // 早期日志在消息和回执中嵌套 JSON。只重写必须遮盖的字符串，保留原始矩阵和数字格式。
+        // Legacy messages and receipts embed JSON. Rewrite only sensitive strings to preserve matrix and number formatting.
         guard let first = value.first(where: { !$0.isWhitespace }), first == "{" || first == "[",
               value.contains("\""), let parsed = try? JSONSerialization.jsonObject(with: Data(value.utf8)) as? NSObject
         else { return Self.clean(value) }
@@ -117,7 +117,7 @@ struct TraceDecoder {
                 let isPNG = object["type"] as? String == "base64" && object["media_type"] as? String == "image/png"
                 if attachments, let string = item as? String,
                    (key == "data" && (object["type"] as? String == "image" || isPNG)) || string.hasPrefix("data:image/png;base64,") {
-                    // 损坏或超限的旧图也必须占一个独立编号，不能让后续成功的图补到它的位置。
+                    // Reserve an ID for corrupt or oversized images so later images cannot take their place.
                     let id = "inline-\(inlineIndex)"
                     inlineIndex += 1
                     saveImage(id, String(string.dropFirst(string.hasPrefix("data:") ? 22 : 0)))

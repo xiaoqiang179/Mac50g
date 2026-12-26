@@ -1,6 +1,6 @@
 import Foundation
 
-// 只采信终局中独立记录的模型判断。旧日志的 verified 和工具提案都不能补成原题完成度。
+// Trust only the final model assessment. Never infer completion from legacy verified flags or proposals.
 enum TraceCompletion: String, Sendable {
     case complete, partial, uncertain
 
@@ -32,7 +32,7 @@ struct TraceEvent: Sendable {
     var tool: Bool { type == "tool_start" }
     var arguments: TraceValue { proposal.exists ? proposal : record["args"] }
     var isFailure: Bool { error.exists || TraceRun.failed(status) }
-    // 只认宿主实际记录的审批组合。旧记录缺少来源时，不能把批准推断为用户点击。
+    // Accept only host-recorded approval combinations. A missing source gives no evidence of a user click.
     var confirmationSource: TraceConfirmationSource? {
         guard type == "confirmation_result" else { return nil }
         switch (status, record["reason"].text) {
@@ -67,13 +67,13 @@ struct TraceRun: Sendable {
     let partial: Bool
     let firstFailure: Int?
     var modelCalls: [TraceEvent] { events.filter(\.modelCall) }
-    // 预算拦截保留在时间线上，但没有向模型发请求，不能增加调用次数或冲掉已知用量。
+    // Keep budget blocks on the timeline. They sent no model request, so preserve the call count and known usage.
     var countedCalls: [TraceEvent] { modelCalls.filter { !$0.budgetBlocked } }
     var status: String { Self.status(end) }
     var completion: TraceCompletion? { TraceCompletion(end: end) }
     var keyCount: Int? { if case .array(let keys) = end["result"]["keys"] { return keys.count }; return nil }
 
-    // 运行正常返回只说明宿主收到了答复。模型拒绝和未知副作用必须独立显示。
+    // A normal return only means the host received a reply. Show model refusals and unknown side effects separately.
     static func status(_ end: TraceValue) -> String {
         if let state = end["result"]["status"].text { return state }
         if end["result"]["mismatch"].flag == true { return "mismatch" }
@@ -110,7 +110,7 @@ struct TraceRun: Sendable {
         var proposals: [String: TraceValue] = [:]
         var model: Int?
         var failure: Int?
-        // 在收到异常的时刻定位，避免把稍后合并的工具回执误排到先失败的子步骤前面。
+        // Use the exception’s arrival time so a later merged receipt cannot precede the first failed substep.
         func noteFailure(_ index: Int) {
             let event = items[index]
             guard event.isFailure else { return }
@@ -130,7 +130,7 @@ struct TraceRun: Sendable {
             if let parent = row["parentId"].int, let index = byID[parent], items[index].type != "run_start" {
                 item.parent = index
             }
-            // v1 没有父事件标识。只在同一个请求/响应区间内关联提案，避免重用 toolCallId 串轮。
+            // v1 lacks parent IDs. Scope proposals to a request/response pair to isolate reused toolCallId values.
             switch row.type {
             case "model_request":
                 model = id
@@ -159,7 +159,7 @@ struct TraceRun: Sendable {
                     }
                 }
             case "tool_result":
-                // 旧日志重用编号时先核对轮次和名称。迟到的旧回执不得抢走当前提案的映射。
+                // Check turn and name on reused legacy IDs. Late receipts must never displace the current proposal.
                 if let callID, let candidates = tools[callID] {
                     let matching = candidates.filter {
                         let start = items[$0].record

@@ -242,7 +242,7 @@ final class CalculatorViewController: NSViewController {
         keyboardCoordinator?.interfaceDescription ?? L10n.calculator(isGX ? "keyboard.gx" : "keyboard.default")
     }
 
-    /// 外部控制（AI/MCP agent）按键的视觉反馈：把按下/释放转发给协调器，使屏幕按键高亮。
+    /// Forward external AI/MCP presses and releases to the coordinator to highlight on-screen keys.
     @objc private func handleControlKeyVisualState(_ notification: Notification) {
         if let clearAll = notification.userInfo?["clearAll"] as? Bool, clearAll {
             keyboardCoordinator?.clearAIVisual()
@@ -282,7 +282,7 @@ extension EmulatorRuntimeStatus {
     }
 }
 
-/// 在 AppKit 边界翻译可识别的错误，保留源文件路径、行号和协议错误码。
+/// Localize recognized errors at the AppKit boundary while preserving source paths, line numbers, and protocol error codes.
 enum CalculatorErrorMessage {
     @MainActor static func alert(for error: Error) -> NSAlert {
         let alert = NSAlert()

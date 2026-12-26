@@ -78,7 +78,7 @@ final class CalculatorWindowController: NSWindowController {
         catch { presentCalculatorError(error) }
     }
 
-    /// 旧 ROM/KML 调试入口保留原先按镜像复用的行为。
+    /// Legacy ROM/KML debug entry points retain the original per-image reuse behavior.
     func open(_ file: CalculatorFile) throws {
         try activate(rom: file.packedROM, model: file.model, file: file, snapshot: nil)
         if file.skinView == nil { didOpenROM?(file.url) }
@@ -90,7 +90,7 @@ final class CalculatorWindowController: NSWindowController {
 
     private func activate(rom: Data, model: HPEmu48LegacyModel, file: CalculatorFile?, snapshot: Data?) throws {
         let current = session
-        // 两个存档即使来自同一个 ROM，也必须交接内核、键盘、外部介质和控制服务。
+        // Documents sharing a ROM must still hand off the core, keyboard, external media, and control service.
         let initial = !current.hasLoadedROM
         let sameMachine = file != nil && current.isCurrentROM(rom, model: model)
         let rebuild = file == nil || current.model != model || (current.hasLoadedROM && !sameMachine)

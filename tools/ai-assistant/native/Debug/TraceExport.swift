@@ -1,6 +1,6 @@
 import Foundation
 
-// 导出是独立的白名单投影。未知事件、未来字段和供应商返回的自由文本都不能直接出现在文件里。
+// Export uses its own allowlist. Exclude unknown events, future fields, and provider-supplied free text.
 enum TraceExport {
     private static let vocabulary: Set<String> = Set("""
     run_start run_end session_context agent_setup agent_decision model_request model_response model_error
@@ -43,12 +43,12 @@ enum TraceExport {
         result["elapsedMs"] = row["elapsedMs"].int
         result["iteration"] = row["iteration"].int
         result["step"] = event.error["step"].int ?? row["step"].int
-        // 审批来源只允许来自该事件的已知枚举，不扩大其他字段的导出白名单。
+        // Accept only known approval source values on this event. Keep the export allowlist for other fields unchanged.
         result["reason"] = event.confirmationSource?.rawValue ?? tag(row["reason"].text)
         result["error"] = tag(event.error["code"].text)
         result["executed"] = event.result["executed"].int
         result["total"] = event.result["total"].int
-        // 缺失、已确认未发送和可能已发送是三种证据，不能都写成 false。
+        // Keep missing, confirmed unsent, and possibly sent distinct. A Boolean false cannot encode all three.
         if let sent = event.error.fields["inputSent"] ?? row.fields["inputSent"] {
             if let value = sent.flag { result["inputSent"] = value }
             else { result["inputSent"] = NSNull() }
@@ -75,7 +75,7 @@ enum TraceExport {
         result["durationMs"] = run.end["durationMs"].int
         result["firstFailure"] = run.firstFailure.map { $0 + 1 }
         result["status"] = tag(run.status)
-        // 仅导出本机解析过的完成度枚举。原题、核对项、回执内容和答复均留在本地。
+        // Export only locally parsed completion values. Keep the question, checks, receipts, and answer on this machine.
         result["completion"] = run.completion?.rawValue
         result["keys"] = run.keyCount
         result["inputTokens"] = run.usage("inputTokens")

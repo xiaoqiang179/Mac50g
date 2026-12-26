@@ -3,7 +3,7 @@ import Foundation
 public struct KeyboardTapRequest: Sendable {
     public let identifier: UInt64
     public let targets: Set<KeyboardMatrixKey>
-    /// 保持时长，以“计算器时间”秒计（1× 下等于墙钟秒，倍速无关）。
+    /// Hold time in calculator seconds, equal to wall seconds at 1× and independent of the speed setting.
     public let holdDuration: TimeInterval
 
     public init(identifier: UInt64, targets: Set<KeyboardMatrixKey>, holdDuration: TimeInterval) {
@@ -16,11 +16,11 @@ public struct KeyboardTapRequest: Sendable {
 public enum KeyboardInputCommand: Sendable {
     case change(source: String, targets: Set<KeyboardMatrixKey>, pressed: Bool)
     case tap(KeyboardTapRequest)
-    /// 释放全部来源，并丢弃同一批里尚未应用的按键。
+    /// Release all sources and discard unapplied keys in this batch.
     case cancel
-    /// 只释放 AI 的 tap 与 `control/` 来源。同一批里尚未应用的用户按键仍会应用。
+    /// Release AI taps and `control/` sources only. Pending user keys in the same batch still apply.
     case cancelControl
-    /// 只释放用户键盘来源。同一批里尚未应用的 AI tap 与 `control/` 按键仍会应用。
+    /// Release user keyboard sources only. Pending AI taps and `control/` keys in the same batch still apply.
     case cancelUser
 }
 
@@ -29,17 +29,17 @@ public struct KeyboardInputOutput: Sendable {
     public let tapResults: [UInt64: Bool]
 }
 
-/// Worker mailbox 的确定性处理边界；调用方提供单调墙钟时间与当前运行倍速，
-/// 并应用返回的矩阵边沿。
+/// Deterministic worker mailbox boundary. The caller supplies monotonic wall time and the current speed,
+/// then applies the returned matrix edges.
 ///
-/// 时间语义：`minimumHold` 与 tap 的 `holdDuration` 均按“计算器时间”计（1× 墙钟秒）；
-/// 内部把墙钟增量按 `speedMultiplier` 积分成计算器时间，使一次按键在任意运行倍速下
-/// 保持相同长度的计算器时间，避免高倍速时被 ROM 当作过长按住而触发过量重复键。
+/// `minimumHold` and tap `holdDuration` use calculator seconds, equal to wall seconds at 1×.
+/// Integrate wall-time deltas with `speedMultiplier` so each press lasts the same number of
+/// calculator seconds at every speed. Otherwise a fast ROM can generate excessive repeats.
 public struct KeyboardInputPipeline: Sendable {
     private var inputState = KeyboardInputState()
     private var pendingTaps: [KeyboardTapRequest] = []
     private var activeTap: (request: KeyboardTapRequest, releaseAt: TimeInterval)?
-    /// 墙钟→计算器时间换算基准：以上一次 process 的墙钟为锚，按当前倍速积分增量。
+    /// Anchor conversion at the previous process call and scale the elapsed wall time by the current speed.
     private var lastWallTime: TimeInterval?
     private var machineNow: TimeInterval = 0
 
@@ -49,7 +49,7 @@ public struct KeyboardInputPipeline: Sendable {
         activeTap != nil || !pendingTaps.isEmpty
     }
 
-    // 按住的组合键以及最短按压时间内延迟释放的矩阵位也会影响下一帧。
+    // Held chords and matrix bits awaiting their minimum hold time also affect the next frame.
     package var hasActiveInput: Bool {
         hasPendingTaps || !inputState.heldKeys.isEmpty
     }
@@ -64,8 +64,8 @@ public struct KeyboardInputPipeline: Sendable {
         var cursor = commands.startIndex
         var index = commands.startIndex
 
-        // 每个取消命令都是屏障：屏障前尚未应用的按键按取消种类取舍，
-        // 不能先按下再释放，否则 ROM 可能已经锁存中断或唤醒。
+        // Each cancellation is a barrier. Filter pending keys before it according to the cancellation type.
+        // Pressing and then releasing a canceled key could already latch a ROM interrupt or wake the calculator.
         while index < commands.endIndex {
             let command = commands[index]
             let next = commands.index(after: index)
@@ -132,7 +132,7 @@ public struct KeyboardInputPipeline: Sendable {
         case ai
     }
 
-    /// 管道内部把外部来源加上 `host/` 前缀。AI 按住键的原始来源是 `control/<key>`。
+    /// External sources gain the `host/` prefix. An AI hold originally arrives as `control/<key>`.
     private func isControlHold(_ source: String) -> Bool {
         source == "control" || source.hasPrefix("control/")
     }
@@ -140,7 +140,7 @@ public struct KeyboardInputPipeline: Sendable {
     private mutating func applyChange(
         source: String, targets: Set<KeyboardMatrixKey>, pressed: Bool
     ) -> [KeyboardMatrixChange] {
-        // 外部来源不能占用内部 tap 命名空间，即便其原始名称为 "tap/1"。
+        // An external source named "tap/1" must never take over the internal tap namespace.
         inputState.change(
             source: "host/\(source)", targets: targets, pressed: pressed, at: machineNow)
     }
@@ -171,7 +171,7 @@ public struct KeyboardInputPipeline: Sendable {
         activeTap = nil
     }
 
-    /// 应用屏障前要保留的命令。被丢掉的 tap 记为失败，被丢掉的 change 不进入矩阵。
+    /// Apply retained commands before the barrier. Dropped taps fail and dropped changes never reach the matrix.
     private mutating func apply(
         _ commands: ArraySlice<KeyboardInputCommand>,
         preserving: PreservedInput,
@@ -203,8 +203,8 @@ public struct KeyboardInputPipeline: Sendable {
         return changes
     }
 
-    /// 把墙钟增量按倍速积分成计算器时间。首次调用以该墙钟时刻为时间基准；
-    /// 后续每次 process 用两次调用之间的墙钟差 × 当前倍速推进计算器时钟。
+    /// Convert elapsed wall time to calculator time. The first call sets the wall-clock baseline.
+    /// Each subsequent process call advances the calculator clock by elapsed wall time times the current speed.
     private mutating func advanceClock(to wallNow: TimeInterval, speedMultiplier: Double) {
         let multiplier = max(speedMultiplier, 0)
         if let lastWallTime {
@@ -216,7 +216,7 @@ public struct KeyboardInputPipeline: Sendable {
     }
 }
 
-/// AI 注入进矩阵后的来源名：tap 用内部 `tap/<id>`，control 按住键被加上 `host/` 前缀。
+/// Matrix sources use `tap/<id>` for internal taps and prefix held control keys with `host/`.
 private func isAIKeyboardSource(_ source: String) -> Bool {
     source.hasPrefix("tap/") || source == "host/control" || source.hasPrefix("host/control/")
 }

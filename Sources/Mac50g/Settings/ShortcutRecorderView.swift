@@ -2,7 +2,7 @@ import AppKit
 import Mac50gL10n
 import Mac50gHost
 
-/// 只在专用 first responder 内录制；候选值与运行配置完全分离。
+/// Record only in the dedicated first responder and keep candidates isolated from active bindings.
 @MainActor
 final class ShortcutRecorderView: NSView {
     var validate: (HostKeyStroke) -> String? = { _ in nil }
@@ -35,7 +35,7 @@ final class ShortcutRecorderView: NSView {
 
     deinit {
         NotificationCenter.default.removeObserver(self)
-        // 生命周期正常结束会在 viewWillMove(toWindow:) 移除 monitor。
+        // Normal teardown removes the monitor in viewWillMove(toWindow:).
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
@@ -76,7 +76,7 @@ final class ShortcutRecorderView: NSView {
             refreshCandidateLabel()
             return
         }
-        // AppKit 菜单处理早于普通 keyDown；监视器只消费本窗口专用录制 responder。
+        // AppKit handles menus before keyDown. Consume events only for this window’s dedicated recording responder.
         eventMonitor = NSEvent.addLocalMonitorForEvents(
             matching: [.keyDown, .keyUp, .flagsChanged]
         ) { [weak self] event in
@@ -90,7 +90,7 @@ final class ShortcutRecorderView: NSView {
         }
     }
 
-    /// 保存完成或外部配置切换后结束本次候选，不发出取消回调。
+    /// End the candidate after saving or switching configurations without sending a cancellation callback.
     func finishRecording() {
         stopCapturing()
         candidate = nil
@@ -136,7 +136,7 @@ final class ShortcutRecorderView: NSView {
     private func buildUI() {
         captureView.onKeyDown = { [weak self] event in self?.capture(event) }
         captureView.onResign = { [weak self] in
-            // 点击保存/取消按钮可能先改变 responder；等本轮 action 完成再判断。
+            // Clicking Save or Cancel may change the responder first. Wait for this action to finish before checking.
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.isRecording else { return }
                 if let responder = self.window?.firstResponder as? NSView,
@@ -202,7 +202,7 @@ final class ShortcutRecorderView: NSView {
     }
     @objc private func saveCandidate() {
         guard let candidate, validate(candidate) == nil else { return }
-        // 冲突确认可以显示 sheet；其间不再消费该 sheet 的输入。
+        // Conflict confirmation may present a sheet. Leave its input to the sheet.
         stopCapturing()
         onSave?(candidate)
     }

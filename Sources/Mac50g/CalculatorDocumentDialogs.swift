@@ -2,7 +2,7 @@ import AppKit
 import Mac50gL10n
 import UniformTypeIdentifiers
 
-/// 所有可能取消的选择都在写盘或交接之前完成。测试可替换面板，走同一套文档流程。
+/// Finish cancelable choices before writing or handing off. Tests can substitute panels while using the same document flow.
 @MainActor
 class CalculatorDocumentDialogs {
     enum Leave { case save, discard, cancel }
@@ -96,7 +96,7 @@ class CalculatorDocumentDialogs {
     }
 }
 
-/// 尚未打开文档时可以选择已有存档，无需先提供 ROM。
+/// Let users open an existing document without first supplying a ROM.
 @MainActor
 final class CalculatorWelcomeController: NSViewController {
     var onNew: (() -> Void)?

@@ -8,7 +8,7 @@ extension NSColor {
     }
 }
 
-/// 默认键盘的绘制坐标向上为正。按下只改变键面的位置，不移动命中区。
+/// The default keyboard uses upward-positive coordinates. A press moves the key face while keeping the hit area fixed.
 @MainActor
 struct CalculatorKeycap {
     let key: HP50gKey
@@ -54,7 +54,7 @@ struct CalculatorKeycap {
         }
     }
 
-    // 键面颜色独立于副标条布局。实物在倒数键与除号之间从中灰过渡到黑色。
+    // Face color is independent of secondary labels. Keys shift from mid-gray to black between reciprocal and divide.
     private var palette: (tones: [Int], darkInk: Bool) {
         switch key {
         case .soft1, .soft2, .soft3, .soft4, .soft5, .soft6:
@@ -120,8 +120,8 @@ struct CalculatorKeycap {
         drawLegends(in: bounds, travel: travel)
     }
 
-    // 每枚图例独立缩放，副标向左右贴边，字母与主标保留间隔。
-    // 键帽纵向压下时，数字区底座上的双色条保持原位。
+    // Scale legends separately, align secondary labels to the edges, and leave space between letters and primary labels.
+    // Keep the two-color strip on the numeric key base fixed while the key face travels vertically.
     func legends(in bounds: NSRect, travel: CGFloat) -> [Legend] {
         if let direction {
             let tip = direction.iconCenter(in: bounds)
@@ -172,7 +172,7 @@ struct CalculatorKeycap {
                               color: NSColor.black.withAlphaComponent(0.4).cgColor)
         }
         for legend in legends(in: bounds, travel: travel) {
-            // 对齐设备像素，避免小号副标在半像素位置被二次插值。
+            // Align to device pixels to avoid resampling small labels at half-pixel positions.
             var rect = legend.frame
             let point = context.convertToDeviceSpace(rect.origin)
             rect.origin = context.convertToUserSpace(CGPoint(x: point.x.rounded(), y: point.y.rounded()))
@@ -183,7 +183,7 @@ struct CalculatorKeycap {
 
     @MainActor
     struct Legend {
-        // 图版中每个子 SVG 的宽高单位为 0.1 pt。只在首次绘制时拆分，按原始路径缓存。
+        // Each nested SVG uses 0.1 pt units. Split the sheet on first draw and cache the original paths.
         static let images: [String: NSImage] = {
             let data = Data(PackageResources.KeyLegends_svg)
             guard let root = try? XMLDocument(data: data).rootElement() else { return [:] }
@@ -216,7 +216,7 @@ struct CalculatorKeycap {
         let gradient = NSGradient(colors: palette.tones.map(NSColor.init(graphiteRGB:)))
         NSGraphicsContext.saveGraphicsState()
         path.addClip()
-        // 四个扇区共用整个圆盘的金属反光，按压和悬停仍只改变单个扇区。
+        // All four sectors share one metallic reflection across the disc. Press and hover affect one sector at a time.
         if let pad {
             gradient?.draw(in: pad, angle: -65)
         } else {
@@ -230,7 +230,7 @@ struct CalculatorKeycap {
         NSColor.white.withAlphaComponent(pressed ? 0.04 : 0.15).setStroke()
         path.stroke()
         if !pressed {
-            // 键帽顶缘的高光沿圆角延伸，底部保留一条较暗的倒角。
+            // Follow the rounded top edge with a highlight and keep a darker bevel along the bottom.
             let edge = path.bounds
             NSGradient(starting: NSColor.white.withAlphaComponent(0.4),
                        ending: .clear)?.draw(in: NSRect(x: edge.minX, y: edge.maxY - 1.8,

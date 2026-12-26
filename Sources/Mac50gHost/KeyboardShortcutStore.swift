@@ -5,7 +5,7 @@ public struct KeyboardShortcutLoadResult: Equatable, Sendable {
     public let warning: String?
 }
 
-/// 快捷键独立于 ROM、皮肤与机器快照保存；读取失败不修改原始偏好。
+/// Store shortcuts separately from ROMs, skins, and snapshots. Preserve the original preferences on read failure.
 public final class KeyboardShortcutStore {
     public static let maximumDataSize = 1_048_576
     public static let maximumBindingCount = 1_024
@@ -46,7 +46,7 @@ public final class KeyboardShortcutStore {
         encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode(configuration)
         try Self.validateSize(data)
-        // 全部校验和编码成功后才发布一个完整 Data，不部分覆盖旧配置。
+        // Publish one Data value after validation and encoding so an error leaves the old configuration intact.
         defaults.set(data, forKey: key)
     }
 

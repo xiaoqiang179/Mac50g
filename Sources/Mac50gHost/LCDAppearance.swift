@@ -1,9 +1,9 @@
 import Foundation
 
-/// HP 50g LCD 拟真外观参数。纯值、平台无关，供 AppKit 视图使用并可单元测试。
+/// Platform-independent HP 50g LCD appearance values shared by AppKit views and unit tests.
 public struct LCDAppearance: Equatable, Sendable {
 
-    /// 归一化 RGB 分量（0~1）。
+    /// Normalized RGB components (0–1).
     public struct RGB: Equatable, Sendable {
         public var red: Float
         public var green: Float
@@ -16,13 +16,13 @@ public struct LCDAppearance: Equatable, Sendable {
         }
     }
 
-    /// 关态像素与屏幕底色。
+    /// Off pixels and the screen background.
     public var background: RGB
-    /// 开态像素颜色。
+    /// Color of lit pixels.
     public var foreground: RGB
-    /// 开态像素四周留出的间隙比例（占像素块的 0~0.5）。
+    /// Gap around each lit pixel as a fraction of the pixel block (0–0.5).
     public var gapFraction: Float
-    /// 玻璃反光高光的峰值强度（0~1，叠加白色）。
+    /// Peak intensity of the white glass reflection overlay (0–1).
     public var highlightAlpha: Float
 
     public init(
@@ -37,8 +37,8 @@ public struct LCDAppearance: Equatable, Sendable {
         self.highlightAlpha = highlightAlpha
     }
 
-    /// 接近真实 HP 50g 灰绿色 STN 液晶观感：偏暗的低饱和灰绿底、近黑墨绿的
-    /// 开态像素、轻微像素间隙与克制的玻璃反光。
+    /// Approximate the HP 50g’s gray-green STN LCD with a muted dark background,
+    /// near-black green pixels, narrow gaps, and a subtle glass reflection.
     public static let hp50g = LCDAppearance(
         background: RGB(red: 0.62, green: 0.67, blue: 0.54),
         foreground: RGB(red: 0.02, green: 0.05, blue: 0.03),
@@ -47,13 +47,13 @@ public struct LCDAppearance: Equatable, Sendable {
     )
 }
 
-/// LCD 有效显示区与外层屏框的几何参数。
+/// Geometry of the active LCD area and outer bezel.
 public struct LCDBezelGeometry: Equatable, Sendable {
     public var pixelWidth: Int
     public var pixelHeight: Int
-    /// 黑色屏框到绿色 LCD 玻璃的距离。
+    /// Distance from the black bezel to the green LCD glass.
     public var bezelInset: Float
-    /// 绿色 LCD 玻璃内部到 131×80 像素内容的距离。
+    /// Distance from the inner edge of the green glass to the 131×80 pixel content.
     public var screenContentInset: Float
 
     public init(
@@ -72,12 +72,12 @@ public struct LCDBezelGeometry: Equatable, Sendable {
         self.screenContentInset = screenContentInset
     }
 
-    /// 有效显示区的高宽比，也是外框高度约束的 multiplier。
+    /// Active display height-to-width ratio, also used as the outer frame’s height constraint multiplier.
     public var outerHeightMultiplier: Float {
         Float(pixelHeight) / Float(pixelWidth)
     }
 
-    /// 补偿四周等宽 inset，使扣除 inset 后的内层仍保持原始像素宽高比。
+    /// Compensate for equal insets on all sides so the remaining area retains the native pixel aspect ratio.
     public var outerHeightConstant: Float {
         2 * (bezelInset + screenContentInset) * (1 - outerHeightMultiplier)
     }
@@ -90,12 +90,12 @@ public struct LCDBezelGeometry: Equatable, Sendable {
     )
 }
 
-/// 玻璃反光高光强度的纯函数。
+/// Pure function for glass reflection intensity.
 public enum LCDGlassHighlight {
-    /// 归一化坐标 (u, v) ∈ [0,1]×[0,1] 处的高光强度，返回 0~1。
+    /// Returns a highlight intensity of 0–1 at normalized coordinates (u, v) ∈ [0,1]×[0,1].
     ///
-    /// 用沿左上到右下斜向轴的抛物线亮带近似液晶屏玻璃反光：峰值落在斜向
-    /// 约 22% 处（偏左上），两端衰减到 0。纯算术、无三角/指数依赖，可复现。
+    /// A parabolic band along the upper-left to lower-right diagonal peaks about 22% from the top left
+    /// and fades to 0 at both ends. Arithmetic alone keeps it reproducible without trig or exponentials.
     public static func intensity(u: Float, v: Float) -> Float {
         let diagonal = u * 0.55 + v * 0.45
         let center: Float = 0.22

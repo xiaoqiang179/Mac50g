@@ -180,11 +180,11 @@ final class Emu48KMLSkinView: NSView {
         let deviceFlags = event.modifierFlags.rawValue
         let physicalPressed: Bool?
         if mapping.deviceMask == 0 {
-            physicalPressed = groupPressed // Caps Lock 保留锁定状态，不按物理边沿翻转。
+            physicalPressed = groupPressed // Caps Lock retains its latched state across physical edges.
         } else if deviceFlags & mapping.groupDeviceMask != 0 {
             physicalPressed = deviceFlags & mapping.deviceMask != 0
         } else {
-            physicalPressed = nil // 合成事件由 Host 跟踪器按物理键身份推导。
+            physicalPressed = nil // The host tracker infers synthetic changes from physical key identity.
         }
         let changes = modifierKeys.flagsChanged(keyCode: event.keyCode, virtualKey: mapping.virtualKey,
                                                 groupPressed: groupPressed, physicalPressed: physicalPressed)
@@ -563,7 +563,7 @@ final class Emu48KMLSkinView: NSView {
     private static func modifierVirtualKey(
         for keyCode: UInt16
     ) -> (virtualKey: Int, flag: NSEvent.ModifierFlags, deviceMask: UInt, groupDeviceMask: UInt)? {
-        // 左右位取自 macOS SDK IOKit/hidsystem/IOLLEvent.h 的 NX_DEVICE*KEYMASK。
+        // Side-specific bits come from NX_DEVICE*KEYMASK in the macOS SDK’s IOKit/hidsystem/IOLLEvent.h.
         switch keyCode {
         case 56: return (0x10, .shift, 0x2, 0x6)
         case 60: return (0x10, .shift, 0x4, 0x6)

@@ -195,8 +195,8 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
         targetID = runID
         if runID != nil {
             conversation = nil
-            // 聊天链接明确指定了一条运行。即使当前就在该记录，也要解除旧筛选并回到首错概览。
-            // 普通刷新保留选择、滚动位置和固定的对比基准。
+            // Chat links target a run. Clear filters and show the first error even when that run is already selected.
+            // Ordinary refreshes preserve selection, scroll position, and the pinned comparison baseline.
             inspector.tabs.selectedSegment = 0
             clearSelection()
             related.state = .off
@@ -208,14 +208,14 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
     }
 
     func stop() {
-        // 此任务只跟随文件，不持有聊天连接或计算器，也没有取消真实计算的能力。
+        // This task follows a file only. It holds no chat connection or calculator and cannot cancel a live calculation.
         watch?.cancel()
         reading?.cancel()
         watch = nil
         reading = nil
         watching = false
         export.isEnabled = false
-        // 窗口会复用。关窗后释放大日志和比较快照，下一次打开必须重新加载选中的运行。
+        // Release large logs and comparison snapshots on close. The reused window must reload the selected run on reopen.
         timeline.display(nil)
         inspector.clearBaseline()
         Task { [store] in await store.releaseDetails() }
@@ -325,7 +325,7 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
     }
 
     @objc private func conversationChanged() {
-        // 仅按持久化的会话号串联。筛选后即使没有匹配项也保留该范围，直到用户解除。
+        // Group by saved session ID. Keep this scope until the user clears it, even with no filter matches.
         conversation = related.state == .on ? selection?.conversationID : nil
         if conversation != nil { follow.state = .off }
         refilter()
@@ -337,7 +337,7 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
     }
 
     @objc private func saveDiagnostics() {
-        // 保存面板打开后仍可能有新运行追加。锁定点击时的只读快照，不导出后来选中的内容。
+        // New runs can arrive while the save panel is open. Export the immutable snapshot selected at click time.
         guard let run = timeline.run, let window = view.window else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]

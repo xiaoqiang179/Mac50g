@@ -48,7 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         launchURL = nil
         let expected = options.isEnabled || arguments.contains("--model") ? options.model : nil
         let initial = Result<CalculatorFile?, Error> {
-            // 只有旧调试入口读写按 ROM 隔离的内部状态。
+            // Only legacy debug paths read and write internal state keyed by ROM.
             guard !useDocuments, let url = kml ?? rom else { return nil }
             return try CalculatorFile(at: url, asKML: kml != nil, romOverride: rom, expectedModel: expected,
                                       existing50gStates: options.isEnabled ? nil : try? MachineStateStore())
@@ -151,7 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         true
     }
 
-    // 主窗口是唯一的计算器。红色关闭按钮、⌘W、⌘Q 复用同一次可取消的保存判断。
+    // The main window owns the only calculator. The close button, ⌘W, and ⌘Q share one cancelable save decision.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard sender === calculatorWindowController?.window, documents != nil else { return true }
         NSApp.terminate(sender)
@@ -460,7 +460,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc private func showAgentDebugger(_ sender: Any?) {
-        // 调试器与当前文档、助手进程相互独立，未加载 ROM 时也可复查旧记录。
+        // The debugger can inspect old runs without a ROM, an open document, or a running assistant process.
         agentDebugger.present()
     }
 
@@ -703,7 +703,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         )
         aiItem.keyEquivalentModifierMask = [.command, .shift]
         aiItem.target = self
-        // 与“另存为”一致。AppKit 匹配含 Shift 的大写字符，只有修饰键掩码不足以触发该项。
+        // As for Save As, AppKit expects an uppercase equivalent with Shift. A modifier mask alone cannot trigger it.
         let debugItem = viewMenu.addItem(withTitle: L10n.app("debug.title"),
                                          action: #selector(showAgentDebugger(_:)), keyEquivalent: "D")
         debugItem.keyEquivalentModifierMask = [.command, .shift]
@@ -718,7 +718,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        // 欢迎页尚未加载计算器，许可和源码入口也必须可用。
+        // Keep license and source links available on the welcome screen before a calculator loads.
         if menuItem.action == #selector(showAbout(_:)) || menuItem.action == #selector(showAgentDebugger(_:)) { return true }
         if menuItem.action == #selector(newCalculator(_:)) || menuItem.action == #selector(openCalculator(_:)) {
             return documents?.busy == false

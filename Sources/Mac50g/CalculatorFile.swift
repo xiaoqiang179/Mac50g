@@ -2,7 +2,7 @@ import AppKit
 import Emu48LegacyCore
 import Mac50gHost
 
-/// 打开文件前验证全部资源。构造期间不暂停当前计算器，也不改动内核。
+/// Validate all resources before opening. Construction must leave the current calculator running and the core untouched.
 @MainActor
 struct CalculatorFile {
     let url: URL
@@ -47,7 +47,7 @@ struct CalculatorFile {
             packedROM = try EmulatorSession.prepareROM(data, patches: skin?.patchURLs ?? [], model: detected)
             model = detected
         } catch CalculatorROM.DetectionError.ambiguous {
-            // 先按完整镜像摘要匹配旧目录，存档内容稍后仍需通过会话的全部校验。
+            // Match legacy directories by full image digest first. The session still validates all saved content later.
             let packed = try EmulatorSession.prepareROM(data, model: HPEmu48LegacyModel50g)
             guard skin == nil, let existing50gStates,
                   FileManager.default.fileExists(atPath: existing50gStates.stateURL(forROM: packed).path)

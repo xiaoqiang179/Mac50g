@@ -33,7 +33,7 @@ public struct HostKeyStroke: Codable, Hashable, Sendable {
         self.modifiers = modifiers
     }
 
-    /// macOS 普通实体键、F 键及 ANSI/ISO/JIS 键位；排除独立修饰键、媒体键和未定义位置。
+    /// Physical keys, F keys, and ANSI/ISO/JIS positions. Exclude lone modifiers, media keys, and undefined codes.
     public static func isSupportedKeyCode(_ keyCode: UInt16) -> Bool {
         guard keyCode <= 126 else { return false }
         switch keyCode {
@@ -114,7 +114,7 @@ public struct KeyboardShortcutConfiguration: Codable, Equatable, Sendable {
         return Self(mode: mode, bindings: bindings)
     }
 
-    /// 同一目标已有该组合时保持稳定 ID；其他目标占用时必须明确允许替换。
+    /// Reuse the ID for the same target and combination. Replacing another target needs explicit permission.
     public func setting(
         stroke: HostKeyStroke,
         target: HP50gKey,
@@ -173,7 +173,7 @@ public struct KeyboardShortcutConfiguration: Codable, Equatable, Sendable {
                 }
                 result.bindings.remove(at: index)
             }
-            // 用户可能把默认记录改绑到别处；恢复时不能复用被另一条记录占用的 ID。
+            // A user may have reassigned a default binding. Restore must avoid IDs already held by another record.
             var restored = binding
             if result.bindings.contains(where: { $0.id == restored.id }) {
                 restored.id = UUID().uuidString
