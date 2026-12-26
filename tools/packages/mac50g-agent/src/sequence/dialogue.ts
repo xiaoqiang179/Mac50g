@@ -53,7 +53,8 @@ function finishDescription(execution?: SequenceEvidence['execution']) {
     '对照用户完整原题和已确认的补充逐项核对，不能只检查自己的提案。即使有遗漏也要如实报告。',
     '引用编号均从 1 起。final 为最终栈，fM 为 values 对应的第 M 层，lcd 为最终屏幕。',
     'sN 为整题累计第 N 步操作，sN.M 为该步执行后的第 M 层，pN 为第 N 份打印，preserved 为旧栈完整保留。',
-    'evidence 填编号本身。finding 和 answer 中的 {{编号}} 可以插入已引用的栈值，不能引用历史或未执行的操作。',
+    'evidence 填编号本身。finding 只能插入本项列出的栈值。answer 可直接用 {{fM}} 插入已申报的终栈值。',
+    '使用 {{sN.M}} 插入中间值时，须在 evidence 中写明 sN.M，不要只写 sN。不能引用历史或未执行的操作。',
   ];
   // 这里只给本次执行事实，不能从许可向模型泄露预设目标或参考步骤。
   if (execution) lines.push('累计核实的回执摘要（步骤按整题连续编号）' + JSON.stringify(execution.summary));

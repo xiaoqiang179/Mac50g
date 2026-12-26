@@ -63,6 +63,27 @@ test('只报终栈与打印数、核对项不完整、空答复或模型自行�
   ]) assert.equal(finishClaim.safeParse({ ...claim, ...patch }).success, false);
 });
 
+test('正文可引用已核对的终栈，只有末步同一层能共用编号，同值的旧层和中间层仍需单独引用', async () => {
+  const { initial, task, progress } = await goal();
+  const stack = progress.snapshot.stack!;
+  const evidence = sequenceGoals(task, initial, { ...progress, receipts: [{ step: 2, stack }, { step: 3, stack }] })!;
+  const proof = (ref: string, finding: string, answer: string) => {
+    const claim = claimFor(['4']);
+    claim.checks[0].evidence = [ref];
+    claim.checks[0].finding = finding;
+    return verifySequenceTask({ ...claim, answer }, evidence);
+  };
+  assert.equal(proof('s3', '已相加', '结果 {{f1}}').answer, '结果 4');
+  assert.equal(proof('s3.1', '核对 {{f1}}', '{{f1}}').review?.checks[0].finding, '核对 4');
+  assert.equal(proof('f1', '核对 {{s3.1}}', '{{s3.1}}').answer, '4');
+  assert.equal(proof('s2.1', '{{s2.1}}', '{{s2.1}}').answer, '4');
+  for (const ref of ['s2.1', 's3.2', 's4.1', 'f2']) {
+    assert.equal(proof('f1', '核对', '{{' + ref + '}}').verified, false, ref);
+  }
+  assert.equal(proof('s2.1', '{{f1}}', '{{f1}}').verified, false);
+  assert.equal(verifySequenceTask(claimFor(['9']), evidence).status, 'mismatch');
+});
+
 test('引用只认已确认的步骤、已知层和本次打印，只能展开已列出的栈值', async () => {
   const { initial, task, progress } = await goal();
   const evidence = sequenceGoals(task, initial, progress)!;

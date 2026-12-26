@@ -73,6 +73,7 @@ export function sequenceGoals(task: SequenceTask, initial: SequenceObservation, 
 // 只从本机确认的步骤建索引。空值表示可以引用该事实，但不能把它当成可插入的数值。
 function evidenceIndex({ levels, prints, display, execution }: SequenceEvidence) {
   const index = new Map<string, string | null>([['final', null]])
+  const terminal = new Map<string, string>()
   const addLevels = (prefix: string, rows: SequenceStack['levels']) => {
     for (const { level, value } of rows) if (value !== null) index.set(prefix + level, value)
   }
@@ -84,16 +85,25 @@ function evidenceIndex({ levels, prints, display, execution }: SequenceEvidence)
     if (summary.preserved !== undefined) index.set('preserved', null)
     for (let n = 1; n <= summary.steps; n++) index.set('s' + n, null)
     for (const { step, stack } of receipts ?? []) {
-      if (index.has('s' + step)) addLevels('s' + step + '.', stack.levels)
+      if (!index.has('s' + step)) continue
+      addLevels('s' + step + '.', stack.levels)
+      // 只有最后一次确认的同一层能同时用两种编号。不能按值相同合并不同步骤、不同层或原有栈。
+      if (step === summary.steps) {
+        for (const row of levels) {
+          if (row.value !== null && isDeepStrictEqual(row, stack.levels[row.level - 1])) {
+            terminal.set('s' + step + '.' + row.level, 'f' + row.level)
+          }
+        }
+      }
     }
   }
-  return index
+  return { index, canonical: (ref: string) => terminal.get(ref) ?? ref }
 }
 
-// 单次展开，绝不解释原值内部的文本。引用必须由同一核对项列出，答复可使用全部已核实引用。
+// 单次展开，绝不解释原值内部的文本。正文可直接使用已逐层核准的 values，中间值仍须由核对项引用。
 function renderReview(claim: FinishClaim, source: SequenceEvidence) {
-  const index = evidenceIndex(source)
-  const cited = new Set<string>()
+  const { index, canonical } = evidenceIndex(source)
+  const cited = new Set(source.levels.map(row => 'f' + row.level))
   let remaining = 65536
   function render(text: string, allowed: ReadonlySet<string>) {
     const [start, ...parts] = text.split('{{')
@@ -102,7 +112,7 @@ function renderReview(claim: FinishClaim, source: SequenceEvidence) {
       const end = part.indexOf('}}')
       const ref = part.slice(0, end)
       const value = index.get(ref)
-      if (end < 1 || !allowed.has(ref) || value == null) return
+      if (end < 1 || !allowed.has(canonical(ref)) || value == null) return
       result += value + part.slice(end + 2)
       if (result.length > remaining) return
     }
@@ -114,9 +124,9 @@ function renderReview(claim: FinishClaim, source: SequenceEvidence) {
     if (item.status === 'met' && !item.evidence.length) return
     for (const ref of item.evidence) {
       if (!index.has(ref)) return
-      cited.add(ref)
+      cited.add(canonical(ref))
     }
-    const finding = render(item.finding, new Set(item.evidence))
+    const finding = render(item.finding, new Set(item.evidence.map(canonical)))
     if (!finding) return
     checks.push({ ...item, finding })
   }
@@ -140,8 +150,8 @@ export function verifySequenceTask(
   }
   const rendered = renderReview(claim, evidence)
   if (!rendered) {
-    const reason = en ? 'Check the evidence references, value placeholders and response length.'
-      : '请检查本题的证据编号、栈值引用及答复长度。已满足项必须有证据，数值只能引用已列出的已读回层。'
+    const reason = en ? 'Check the evidence references, value placeholders and response length. Cite each intermediate sN.M explicitly.'
+      : '请检查证据编号、栈值引用及答复长度。met 必须有依据。中间读数须在 evidence 列出具体的 sN.M，不能只列 sN。'
     return { ...checked, verified: false, status: 'insufficient', answer: reason, reason }
   }
   // verified 只证明设备效果和引用成立。模型的逐项判断与自然语言回答单独交付。
