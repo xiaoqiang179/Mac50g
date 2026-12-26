@@ -7,17 +7,11 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 import {
-  cancelSchema,
-  getCapabilitiesSchema,
   getStatusSchema,
   handleTool,
   holdKeySchema,
   pressKeysSchema,
-  readDisplaySchema,
-  readDisplayTextSchema,
   readStackSchema,
-  readStackSnapshotSchema,
-  readPrinterSchema,
   registerTools,
   type ControlClient,
 } from "../src/tools.js";
@@ -77,24 +71,6 @@ test("holdKeySchema validates key and down", () => {
 test("Empty argument schemas reject unknown fields", () => {
   assert.deepEqual(getStatusSchema.parse({}), {});
   assert.equal(getStatusSchema.safeParse({ bogus: 1 }).success, false);
-});
-
-test("Every tool schema accepts its minimal arguments", () => {
-  const schemas = [
-    getCapabilitiesSchema,
-    getStatusSchema,
-    pressKeysSchema,
-    holdKeySchema,
-    readDisplaySchema,
-    readDisplayTextSchema,
-    readStackSchema,
-    readStackSnapshotSchema,
-    readPrinterSchema,
-    cancelSchema,
-  ];
-  for (const schema of schemas) {
-    assert.ok(schema, "Expected a schema");
-  }
 });
 
 test("handleTool maps press_keys arguments and defaults", async () => {
@@ -188,6 +164,50 @@ async function connect(host: FakeClient) {
   await client.connect(toServer);
   return client;
 }
+
+test("MCP publishes English help and preserves all twelve tool signatures and defaults", async () => {
+  const host = new FakeClient();
+  const client = await connect(host);
+  try {
+    const { tools } = await client.listTools();
+    assert.equal(tools.length, 12);
+    const signatures: Record<string, Record<string, string>> = {};
+    const required: Record<string, string[]> = {};
+    const defaults: Record<string, Record<string, unknown>> = {};
+    for (const { name, description, inputSchema } of tools) {
+      assert.ok(description, name);
+      // The host emits these exact slot markers. Clients need their literal spellings to interpret the response.
+      const markers = name === "read_display_text" ? ["[空]", "[未识别]"] : [];
+      for (const marker of markers) assert.ok(description.includes(marker));
+      const prose = markers.reduce((text, marker) => text.replaceAll(marker, ""), description);
+      assert.match(prose, /[A-Za-z]/, name);
+      assert.doesNotMatch(prose, /\p{Script=Han}/u, name);
+      assert.equal(inputSchema.type, "object");
+      if (inputSchema.required?.length) required[name] = inputSchema.required;
+      signatures[name] = {};
+      for (const [key, value] of Object.entries(inputSchema.properties ?? {})) {
+        const field = value as { type: string; description?: string; default?: unknown };
+        assert.match(field.description ?? "", /[A-Za-z]/, key);
+        assert.doesNotMatch(field.description ?? "", /\p{Script=Han}/u, key);
+        signatures[name][key] = field.type;
+        if ("default" in field) (defaults[name] ??= {})[key] = field.default;
+      }
+    }
+    assert.deepEqual(signatures, {
+      get_capabilities: {}, get_status: {}, read_display: {}, read_display_text: {}, read_printer: {},
+      press_keys: { token: "string", sessionID: "string", writeID: "string", keys: "array", intervalMs: "integer", holdMs: "integer" },
+      hold_key: { token: "string", key: "string", down: "boolean" },
+      read_stack: { level: "integer" }, read_stack_snapshot: { token: "string" },
+      cancel: { token: "string", stopInput: "boolean" },
+      lock_input: { ttlMs: "integer" }, unlock_input: { token: "string" },
+    });
+    assert.deepEqual(required, { press_keys: ["keys"], hold_key: ["key", "down"], read_stack: ["level"], unlock_input: ["token"] });
+    assert.deepEqual(defaults, { press_keys: { intervalMs: 80, holdMs: 60 } });
+    assert.deepEqual(host.calls, []);
+  } finally {
+    await client.close();
+  }
+});
 
 test("One parameterless MCP call preserves the complete deep stack, LCD, and tape", async () => {
   const host = new FakeClient();

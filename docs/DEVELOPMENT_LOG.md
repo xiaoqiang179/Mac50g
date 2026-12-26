@@ -494,3 +494,12 @@ Append corrections with a clear reference to the original claim. See the
   produced seven key presses and releases after one approval, an unchanged bottom
   level, [408, 73] on the stack, and no print. This does not measure live planning
   accuracy. No paid model or historical batch was used.
+
+## 2026-12-26 — 0655 — Publish English MCP help without changing tool signatures
+
+- Translated descriptions for all 12 tools and their 15 parameter occurrences,
+  and the closed-connection diagnostic. Kept both literal host soft-key markers
+  alongside English explanations so clients can interpret them correctly.
+- Compared listTools over an in-memory transport before and after translation.
+  Removing descriptions produced identical results including constraints and
+  defaults. The MCP type check and all 17 tests passed without a calculator.

@@ -21,32 +21,33 @@ export const getStatusSchema = emptySchema;
 export const readDisplaySchema = emptySchema;
 export const readDisplayTextSchema = emptySchema;
 const inputToken = z.string().min(1).optional()
-  .describe("持锁客户端必须传入本次 lock_input 返回的 token，未锁定时省略。");
+  .describe("If you hold the input lock, pass the token returned by lock_input. Omit it when input is unlocked.");
 export const readStackSnapshotSchema = z.object({ token: inputToken }).strict();
 export const cancelSchema = z.object({
   token: inputToken,
   stopInput: z.boolean().optional()
-    .describe("仅持锁者可设为 true，撤销余键并禁止该令牌继续写入。仍可只读核验并解锁。"),
+    .describe("Only the lock owner may set this to true. Cancel pending keys and block further writes with this token. Readback and unlock remain available."),
 }).strict();
 export const readPrinterSchema = emptySchema;
 export const lockInputSchema = z.object({
   ttlMs: z.number().int().min(0).max(3_600_000).optional()
-    .describe("锁定毫秒数。省略或 0 使用宿主默认 180 秒，到期自动放开。"),
+    .describe("Milliseconds until the lock expires automatically. Omit or pass 0 for the host default of 180 seconds."),
 }).strict();
 export const unlockInputSchema = z.object({
-  token: z.string().min(1).describe("lock_input 返回的 token。不匹配则保持锁定。"),
+  token: z.string().min(1).describe("Token returned by lock_input. A mismatch leaves the lock in place."),
 }).strict();
 
 export const pressKeysSchema = z.object({
   token: inputToken,
   sessionID: z.string().uuid().optional()
-    .describe("与 token 一同传入快照的 sessionID，宿主在每次入队前核对当前 ROM 会话。"),
-  writeID: z.string().uuid().optional().describe("持锁批次编号，仅供回执丢失后的本机复核。"),
+    .describe("Pass the snapshot's sessionID with the token. The host checks the ROM session before queuing each key."),
+  writeID: z.string().uuid().optional()
+    .describe("ID of a locked batch for local verification if its receipt is lost. Requires sessionID."),
   keys: z
     .array(z.string())
     .min(1)
     .max(256)
-    .describe("HP50g 键名序列（区分大小写，见 get_capabilities().keys）"),
+    .describe("Sequence of case-sensitive HP 50g key names from get_capabilities().keys."),
   intervalMs: z
     .number()
     .int()
@@ -54,7 +55,7 @@ export const pressKeysSchema = z.object({
     .max(5000)
     .optional()
     .default(80)
-    .describe("键间隔墙钟毫秒，默认 80；相邻按键（含连续同键）之间都会等待，避免 ROM 漏键"),
+    .describe("Wall-clock milliseconds between taps, including repeated taps of the same key. Defaults to 80 to avoid missed keys."),
   holdMs: z
     .number()
     .int()
@@ -63,8 +64,8 @@ export const pressKeysSchema = z.object({
     .optional()
     .default(60)
     .describe(
-      "单键保持计算器毫秒，默认 60（倍速无关：1× 下等于墙钟毫秒，" +
-        "N× 下墙钟按住时长按 1/N 折算，避免高倍速被当作过长按住而重复输入）",
+      "Hold each key for this many milliseconds of calculator time (default 60). " +
+        "At 1× this equals wall-clock time. At N× the wall-clock duration is divided by N to avoid unintended repeats.",
     ),
 });
 
@@ -73,10 +74,10 @@ export const holdKeySchema = z.object({
   key: z
     .string()
     .min(1)
-    .describe("HP50g 键名（区分大小写，见 get_capabilities().keys）"),
+    .describe("Case-sensitive HP 50g key name from get_capabilities().keys."),
   down: z
     .boolean()
-    .describe("true 按下并保持（直到显式释放或 cancel），false 释放该键"),
+    .describe("Set true to hold until explicitly released or cancelled with cancel. Set false to release the key."),
 });
 
 export const readStackSchema = z.object({
@@ -85,7 +86,7 @@ export const readStackSchema = z.object({
     .int()
     .min(1)
     .max(1_000_000)
-    .describe("栈层级，1 为栈顶"),
+    .describe("Stack level, starting at 1 for the top of the stack."),
 });
 
 interface ToolSpec {
@@ -98,91 +99,94 @@ const TOOLS: ToolSpec[] = [
   {
     name: "get_capabilities",
     description:
-      "查询模拟器机型、LCD 尺寸、51 个按键键名与可用工具表。" +
-      "调用其他工具前先调用本工具获取权威键名（区分大小写）。",
+      "Get the emulator model, LCD dimensions, 51 key names and available tools. " +
+      "Call this first for the authoritative list of case-sensitive key names.",
     schema: getCapabilitiesSchema,
   },
   {
     name: "get_status",
     description:
-      "查询运行状态：ROM 是否载入、是否已关机（shutdown=true 表示计算器已关机、屏幕关闭，" +
-      "按 on 可开机）、CPU 是否休眠等待（cpuIdle）、键盘是否仍有排队或按下的 tap（keyboardPending）、程序计数器、周期数与栈深度。" +
-      "长时间计算时等 cpuIdle=true 且 keyboardPending=false 后再读栈。",
+      "Check ROM loading, power, CPU idle state, queued or active taps, program counter, cycle count and stack depth. " +
+      "When shutdown=true the calculator and screen are off. Press on to wake it. " +
+      "After a long calculation, wait for cpuIdle=true and keyboardPending=false before reading the stack.",
     schema: getStatusSchema,
   },
   {
     name: "press_keys",
     description:
-      "向 HP 50g 注入按键序列。HP 50g 是 RPN 计算器；keys 为 HP50g 键名数组" +
-      "（区分大小写，先调用 get_capabilities 获取）。intervalMs 为键间隔墙钟毫秒" +
-      "（默认 80），holdMs 为单键保持计算器毫秒（默认 60，倍速无关；" +
-      "高倍速下按住方向键等长按的量与 1× 一致）。会话改变时 cancelled=true，accepted 仅含已入队前缀。",
+      "Send a sequence of taps to the HP 50g RPN calculator. Use case-sensitive key names from get_capabilities. " +
+      "intervalMs defaults to 80 wall-clock milliseconds between taps. holdMs defaults to 60 milliseconds of calculator " +
+      "time so long presses such as arrow keys behave consistently across speeds. If the session changes, " +
+      "cancelled=true and accepted contains only the prefix already queued.",
     schema: pressKeysSchema,
   },
   {
     name: "hold_key",
     description:
-      "按住或释放一个按键（不自动释放），用于组合键：例如按住 leftShift 再按 soft1。" +
-      "down=true 按下并保持（重复按下幂等），down=false 释放；同时按住多个键即可组成" +
-      "和弦。所有按住的键可用 cancel 一键释放。组合键示例：hold_key(leftShift,true) → " +
-      "press_keys([soft1]) → hold_key(leftShift,false)。",
+      "Hold a key with down=true or release it with down=false. Holding an already held key has no additional effect. " +
+      "Keys stay down until released. Hold multiple keys for a chord or use cancel to release all held keys. " +
+      "For example, hold_key(leftShift,true) → press_keys([soft1]) → hold_key(leftShift,false).",
     schema: holdKeySchema,
   },
   {
     name: "read_display",
     description:
-      "读取当前 LCD 帧缓冲（131×80 像素 base64、文本位图与 PNG 截图）以及与 read_display_text 相同的字形布局 elements。" +
-      "仅需屏幕文字时优先用 read_display_text。",
+      "Read the 131×80 LCD framebuffer as base64 pixels, a text bitmap and a PNG image, " +
+      "with the same glyph layout elements as read_display_text. Use read_display_text when you need only text.",
     schema: readDisplaySchema,
   },
   {
     name: "read_display_text",
     description:
-      "读取当前 LCD 屏幕文字（确定性字形匹配，含 header、主显示区与菜单）。" +
-      "elements 含文字、原屏左上角起算的 x/y/width/height、反显 inverted、选中 selected（null 为未知）、高亮框 selectionBounds 和软键 key。unrecognizedRegions 为未解释区域。" +
-      "底部软键按 F1–F6 对应 soft1–soft6，保留 [空] 占位；[未识别] 表示有内容但未匹配。" +
-      "本工具不接受任何参数；读取指定栈层用 read_stack(level)。",
+      "Read LCD text from the header, main area and menu using deterministic glyph matching. " +
+      "Each entry in elements includes text, x/y/width/height from the top left, inverted, selected (null if unknown), " +
+      "selectionBounds and a soft-key identifier in key where applicable. unrecognizedRegions lists unexplained areas. " +
+      "F1–F6 map to soft1–soft6 in order. [空] marks an empty slot and [未识别] marks an unmatched label. " +
+      "Takes no arguments. Use read_stack(level) for a specific stack level.",
     schema: readDisplayTextSchema,
   },
   {
     name: "read_stack",
     description:
-      "读取指定栈层的 RPL 对象 nibbles（含可选数值/文本解码）。level 为栈层级（1 为栈顶）。",
+      "Read the RPL object nibbles at a stack level, with decoded numbers or text when available. Level 1 is the top.",
     schema: readStackSchema,
   },
   {
     name: "read_stack_snapshot",
     description:
-      "一次只读查询返回同一时点的原始栈、LCD 和纸带，以及 sessionID、model、rom 和 modifiers（左移 1、右移 2、ALPHA 4）。" +
-      "可带 token 验证当前输入锁，成功时 ownerVerified=true，过期或不匹配时报错。available 仅表示本次完整读到栈对象，" +
-      "仍须核对主屏与稳定性。levels 从栈顶 1 起，含 nibbleCount 和 nibblesBase64。" +
-      "忙碌、缺层或超过 256 层或合计 262144 个半字节时 available=false。" +
-      "关机时 available=false，持锁且完整采样时另有逐层 shutdownIdentities，仅供核对开机前后是否一致。" +
-      "display 与 printer 分别标记可用性，纸带不超过 1 MiB 时含 paperID 和 rawBase64。",
+      "Read the raw stack, LCD and paper roll in one snapshot, along with sessionID, model, rom and modifiers " +
+      "(left shift 1, right shift 2, ALPHA 4). Supply token to verify lock ownership. A valid token sets ownerVerified=true. " +
+      "An expired or mismatched token returns an error. available confirms only that all stack objects were read. " +
+      "Check the main screen and stability separately. Each entry in levels includes nibbleCount and nibblesBase64, " +
+      "starting at level 1 on top. The host sets available=false if busy, if any level is missing or if the stack " +
+      "exceeds 256 levels or 262144 nibbles in total. When powered off, available=false. A complete sample with a verified lock then " +
+      "includes per-level shutdownIdentities only for checking that the stack survived wake-up. " +
+      "display and printer report availability separately. A captured roll up to 1 MiB includes paperID and rawBase64.",
     schema: readStackSnapshotSchema,
   },
   {
     name: "cancel",
-    description: "释放 AI 按下但尚未释放的按键，取消进行中的按键序列。",
+    description: "Release the keys held by the assistant and cancel the current key sequence.",
     schema: cancelSchema,
   },
   {
     name: "read_printer",
     description:
-      "读取 HP 82240B 打印机纸带当前的文本内容。HP 50g 执行打印命令后可用它确认实际打印了哪些行。" +
-      "不接受参数，返回 available、bytes、lineCount、graphicsLineCount 与 text。",
+      "Read text from the HP 82240B paper roll to verify which lines the HP 50g actually printed. " +
+      "Takes no arguments. Returns available, bytes, lineCount, graphicsLineCount and text.",
     schema: readPrinterSchema,
   },
   {
     name: "lock_input",
     description:
-      "锁定计算器的普通键盘。成功时返回 token；已被锁定时失败。" +
-      "任务结束必须用同一个 token 调用 unlock_input。不要把它交给模型自行调用。",
+      "Lock ordinary keyboard input and return a token. Fails if input is already locked. " +
+      "Call unlock_input with the same token when the task ends. Keep lock management under client control and " +
+      "do not delegate it to the model.",
     schema: lockInputSchema,
   },
   {
     name: "unlock_input",
-    description: "用 lock_input 返回的 token 放开普通键盘。未锁定时成功且不改变状态。",
+    description: "Restore ordinary keyboard input with the token from lock_input. If already unlocked, succeed without changing state.",
     schema: unlockInputSchema,
   },
 ];
@@ -266,7 +270,7 @@ export function registerTools(server: McpServer, client: ControlClient): void {
       { description: tool.description, inputSchema: tool.schema },
       async (args) => {
         try {
-          if (closed) throw new Error("MCP 连接已关闭");
+          if (closed) throw new Error("MCP connection is closed");
           const params = args as Record<string, unknown>;
           const result = await handleTool(client, tool.name, params);
           if (tool.name === "lock_input") {
