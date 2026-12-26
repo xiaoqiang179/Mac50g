@@ -21,7 +21,7 @@ after(async () => {
   await rm(logs, { recursive: true, force: true });
 });
 
-async function setup(t: TestContext, unknown = false) {
+async function setup(t: TestContext, unknown = false, loseDocument = false) {
   const front = await countedFixture();
   const native = new PrivateROM();
   const deliveries: string[] = [];
@@ -39,9 +39,11 @@ async function setup(t: TestContext, unknown = false) {
   const { url, close } = await startWebServer({
     port: 0, socketPath: '', serverEntry: '', webDist: '', maxIterations: 5,
     sandbox: {
+      async disconnect() { deliveries.push('disconnect'); },
       async call(args, signal) {
         if (args.action === 'verify' || args.action === 'document') {
           deliveries.push(args.action);
+          if (args.action === 'document' && loseDocument) throw Error('Connection lost during activation');
           assert.deepEqual(Object.keys(args).sort(), ['action', 'conversation', 'instance', 'revision', 'sequence', 'session', 'task']);
           return args.action === 'verify' ? { ready: true } : { opened: true, retired: true };
         }
@@ -150,7 +152,19 @@ test('unsupported effects offer only the native document action and never open t
   assert.match(events[1].result.answer, /separate/);
   assert.equal(f.connections(), 0);
   assert.equal((await f.post('handoff', body)).status, 409);
-  assert.deepEqual(f.deliveries, ['document']);
+  assert.deepEqual(f.deliveries, ['document', 'disconnect']);
+  assert.equal((await f.run({ conversationId: 'new-chat' })).status, 409);
+  assert.equal(f.connections(), 0);
+});
+
+test('losing the document receipt closes the old endpoint to every later chat', async t => {
+  const f = await setup(t, true, true);
+  const body = await f.offer();
+  const response = await f.post('handoff', { ...body, action: 'document' });
+  assert.match(await response.text(), /handoffUnknown/);
+  assert.deepEqual(f.deliveries, ['document', 'disconnect']);
+  assert.equal((await f.run({ conversationId: 'new-chat' })).status, 409);
+  assert.equal(f.connections(), 0);
 });
 
 test('a new turn expires earlier actions even within the same conversation', async t => {

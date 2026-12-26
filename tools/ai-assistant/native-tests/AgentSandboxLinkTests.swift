@@ -6,11 +6,16 @@ import Testing
 @MainActor
 struct AgentSandboxLinkTests {
     private final class Probe: AgentSandboxDevice {
+        var onDocument: (() -> Void)?
         var calls = 0
         var stops = 0
 
         func call(_ arguments: Data) async throws -> Data {
             calls += 1
+            if String(decoding: arguments, as: UTF8.self).contains("document") {
+                onDocument?()
+                return Data(#"{"opened":true,"retired":true}"#.utf8)
+            }
             if String(decoding: arguments, as: UTF8.self).contains("hold") {
                 try await Task.sleep(for: .seconds(5))
             }
@@ -63,6 +68,40 @@ struct AgentSandboxLinkTests {
         try call(5, "sandbox", "start")
         #expect(try await response().isEmpty)
         #expect(device.calls == 2)
+        #expect(device.stops == 1)
+    }
+
+    @Test
+    func retiringDocumentLinkCompletesItsLastReplyAndRejectsNewWork() async throws {
+        let process = Process()
+        let device = Probe()
+        let link = try AgentSandboxLink(device: device, process: process)
+        defer { link.stop() }
+        var finished = false
+        device.onDocument = { [weak link] in link?.retireAfterReply { finished = true } }
+        let client = try #require(process.standardInput as? FileHandle)
+        let request = """
+        {"jsonrpc":"2.0","id":1,"method":"initialize"}
+        {"jsonrpc":"2.0","method":"notifications/initialized"}
+        {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"sandbox","arguments":{"action":"document"}}}
+
+        """
+        try client.write(contentsOf: Data(request.utf8))
+        var response = Data()
+        for _ in 0..<200 where !String(decoding: response, as: UTF8.self).contains("\"opened\":true") {
+            try await Task.sleep(for: .milliseconds(5))
+            var bytes = [UInt8](repeating: 0, count: 4096)
+            let count = recv(client.fileDescriptor, &bytes, bytes.count, MSG_DONTWAIT)
+            if count > 0 { response.append(contentsOf: bytes.prefix(count)) }
+        }
+        #expect(String(decoding: response, as: UTF8.self).contains("\"opened\":true"))
+        #expect(!finished)
+        let stale = #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"sandbox","arguments":{"action":"start"}}}"#
+        try client.write(contentsOf: Data((stale + "\n").utf8))
+        try client.close()
+        for _ in 0..<100 where !finished { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(finished)
+        #expect(device.calls == 1)
         #expect(device.stops == 1)
     }
 

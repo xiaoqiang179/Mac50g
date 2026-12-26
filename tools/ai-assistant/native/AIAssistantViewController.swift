@@ -244,6 +244,11 @@ final class AIAgentSidecar: @unchecked Sendable {
 
     func cancelSandbox() { sandboxLink?.cancel() }
 
+    func retireAfterReply(_ completion: @escaping () -> Void) {
+        guard let sandboxLink else { completion(); return }
+        sandboxLink.retireAfterReply(completion)
+    }
+
     func stop() {
         generation += 1
         sandboxLink?.stop()
@@ -398,6 +403,11 @@ package final class AIAssistantViewController: NSViewController, WKNavigationDel
     package func cancelTask() {
         sidecar.cancelSandbox()
         webView.evaluateJavaScript("window.dispatchEvent(new Event('mac50g-cancel'))")
+    }
+
+    package func finishDocumentHandoff() {
+        // Retain the detached view until its last reply is recorded, or until the bounded drain expires.
+        sidecar.retireAfterReply { self.stop() }
     }
 
     package func stop() {

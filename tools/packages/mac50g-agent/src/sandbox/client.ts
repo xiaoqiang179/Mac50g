@@ -7,6 +7,7 @@ import { throwIfAborted } from '../abort.js';
 
 export interface SandboxConnection {
   call(input: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>;
+  disconnect?(): Promise<void>;
 }
 
 export class SandboxFailure extends Error {
@@ -55,6 +56,7 @@ export function privateSandbox(socket: Socket): SandboxConnection {
     if (client.getServerVersion()?.name !== 'Mac50g-Sandbox') throw new SandboxFailure('wrongSession');
   }
   return {
+    disconnect: () => client.close(),
     async call(input, signal) {
       throwIfAborted(signal);
       await (connected ??= connect());

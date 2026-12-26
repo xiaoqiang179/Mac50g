@@ -123,7 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if tool == .assistant { self?.aiAssistantViewController?.startIfNeeded() }
         }
         controller.willReplaceCalculator = { [weak self] in
-            self?.aiAssistantViewController?.cancelTask()
+            if self?.documents?.activatingSandbox != true { self?.aiAssistantViewController?.cancelTask() }
             self?.controlService?.stop(retiring: true)
             self?.controlService = nil
             self?.sandbox.stop()
@@ -137,7 +137,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let controller = calculatorWindowController else { return }
         if success {
             printerViewController = nil
-            aiAssistantViewController?.stop()
+            if documents?.activatingSandbox == true { aiAssistantViewController?.finishDocumentHandoff() }
+            else { aiAssistantViewController?.stop() }
             aiAssistantViewController = nil
         }
         if controller.session.model == HPEmu48LegacyModel50g && controller.session.hasLoadedROM {

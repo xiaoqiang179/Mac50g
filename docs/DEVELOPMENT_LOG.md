@@ -1341,3 +1341,9 @@ Append corrections with a clear reference to the original claim. See the
 
 - Reproduced an externally replaced original path redirecting an in-place save to another document while leaving for the sandbox. Refuse that transition before writing and keep explicit Save As available at a different location.
 - The regression first demonstrated an unrelated 12-byte test file being overwritten. All 16 sandbox and conventional document coordinator tests passed after the fix, preserving the active session, moved original, unrelated target and newly published sandbox file.
+
+## 2026-12-27 — 0728 — Preserve the terminal document receipt across a window switch
+
+- Retire the old control service immediately. During successful sandbox activation, seal the private link to new work and allow only the outstanding document response to complete. Release the detached panel on EOF after the log flush, or after five seconds if its peer stops responding.
+- Retire the old web run gate on success and on ambiguous document delivery. Ordinary switches retain their previous cancellation behavior. A failed activation keeps the current panel and native error path available.
+- Passed 19 native document and private-link tests and 15 Node transport tests, including an outstanding reply, queued stale work, disconnection, a missing document acknowledgment and refusal of new chats on a retired sidecar.

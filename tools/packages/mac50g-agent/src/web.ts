@@ -21,7 +21,7 @@ import type { AgentEvent } from './events.js';
 import { Mac50gMCPClient } from './mcp-client.js';
 import { ModelError, ModelListError, requireModel } from './providers/models.js';
 import { createProvider, type ProviderName } from './providers/factory.js';
-import type { SandboxConnection } from './sandbox/client.js';
+import { SandboxFailure, type SandboxConnection } from './sandbox/client.js';
 import { SandboxSession, type VerifiedSandbox } from './sandbox/session.js';
 import { applySandbox } from './sandbox/apply.js';
 import type { SequenceReview } from './sequence/review.js';
@@ -62,9 +62,10 @@ export interface WebServerOptions {
 
 class RunGate {
   private current: AbortController | null = null;
+  private retired = false;
 
   enter(): AbortController | undefined {
-    if (this.current) return undefined;
+    if (this.current || this.retired) return undefined;
     const controller = new AbortController();
     this.current = controller;
     return controller;
@@ -79,6 +80,8 @@ class RunGate {
   leave(controller: AbortController): void {
     if (this.current === controller) this.current = null;
   }
+
+  retire() { this.retired = true; }
 }
 
 export interface WebServerHandle {
@@ -293,6 +296,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       const timeoutMs = input.action === 'document' ? 600_000 : assistantTimeout(options.timeoutMs, true, false);
       const bound = bindTimeoutSignal(run.signal, timeoutMs);
       const route = input.action === 'apply' ? 'sequence' : 'sandbox';
+      let retire = false;
       try {
         log = await openConversationLogOrWarn({
           conversationId: conversation.traceId, turnId: ++conversation.turn, agentBuild: agentBuildID,
@@ -303,6 +307,9 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         let result;
         if (input.action === 'document') {
           const opened = await sandbox.handoff(offer.result.source, 'document', bound.signal);
+          // A replacement calculator may use the same foreground socket path.
+          // Permanently close this sidecar to new runs before releasing the active one.
+          retire = opened;
           result = { answer: opened ? message.opened : message.unchanged, keys: [], toolCallCount: 0,
             verified: false, readBack: false, mismatch: false };
           log?.write('agent_decision', { stage: 'handoff', action: 'document', status: opened ? 'opened' : 'unchanged' });
@@ -320,15 +327,24 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         }
         log?.write('run_end', { status: 'ok', durationMs: Date.now() - startedAt, route, result });
         writeSSE(res, { type: 'done', result });
-      } catch {
+      } catch (error) {
+        // Cancellation can race native activation. A missing acknowledgment cannot establish
+        // which document owns the path, even if the browser has already gone away.
+        if (input.action === 'document' && !(error instanceof SandboxFailure &&
+            ['busy', 'wrongSession', 'accessDenied', 'screenChanged', 'requiresRestore'].includes(error.code))) {
+          retire = true;
+        }
         log?.write('run_end', { status: 'error', durationMs: Date.now() - startedAt, route, reason: 'handoffUnknown' });
         writeSSE(res, { type: 'error', code: 'handoffUnknown', message: message.uncertain });
       } finally {
+        if (retire) gate.retire();
         bound.dispose();
         res.off('close', onClientGone);
         await flushConversationLog(log);
         await connection?.close().catch(() => {});
         if (!res.writableEnded) res.end();
+        // EOF lets AppKit release the retired page after the terminal trace has reached disk.
+        if (retire) await options.sandbox?.disconnect?.().catch(() => {});
         gate.leave(run);
       }
       return;

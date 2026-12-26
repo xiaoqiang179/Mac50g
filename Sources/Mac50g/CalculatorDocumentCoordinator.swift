@@ -68,6 +68,7 @@ final class CalculatorDocumentCoordinator: NSObject {
     private static let lastKey = "LastCalculatorDocument"
     private(set) var current: Active?
     private(set) var busy = false
+    private(set) var activatingSandbox = false
 
     init(controller: CalculatorWindowController, recent: RecentCalculatorMenu,
          dialogs: CalculatorDocumentDialogs = CalculatorDocumentDialogs(), defaults: UserDefaults = .standard,
@@ -284,6 +285,9 @@ final class CalculatorDocumentCoordinator: NSObject {
         // Saving the old calculator may have selected the incoming target in the Save As panel.
         guard revision == (try? Revision(url)) else { throw DocumentIssue.fileChanged }
         if expected != nil { try Task.checkCancellation() }
+        // Replacing the panel must not cancel the request that just saved this document.
+        activatingSandbox = expected != nil
+        defer { activatingSandbox = false }
         try activate(Active(id: document.id, model: document.model, rom: document.rom, url: url,
                             revision: revision, migrationKey: nil), snapshot: document.snapshot)
         return true

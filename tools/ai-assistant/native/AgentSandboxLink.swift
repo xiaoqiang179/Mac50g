@@ -24,6 +24,7 @@ package final class AgentSandboxLink {
     private var initialized = false
     private var ready = false
     private var closed = false
+    private var onRetired: (() -> Void)?
     private var pending: (id: Int, task: Task<Void, Never>)?
     private var lastID = -1
 
@@ -72,6 +73,16 @@ package final class AgentSandboxLink {
 
     package func cancel() { pending?.task.cancel() }
 
+    /// Only the outstanding document reply may leave this link. The sidecar closes its end after flushing the log.
+    package func retireAfterReply(_ completion: @escaping () -> Void) {
+        guard !closed, pending != nil, onRetired == nil else { completion(); return }
+        onRetired = completion
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            self?.stop()
+        }
+    }
+
     package func stop() {
         guard !closed else { return }
         closed = true
@@ -80,9 +91,13 @@ package final class AgentSandboxLink {
         // Wake the reader and any blocked writer before releasing their shared descriptor.
         shutdown(file.fileDescriptor, SHUT_RDWR)
         device.stop()
+        let completion = onRetired
+        onRetired = nil
+        completion?()
     }
 
     private func receive(_ data: Data) throws {
+        guard onRetired == nil else { return }
         guard let request = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               request["jsonrpc"] as? String == "2.0", let method = request["method"] as? String else {
             throw AgentSandboxFailure("invalidFrame")
