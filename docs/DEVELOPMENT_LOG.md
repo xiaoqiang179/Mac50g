@@ -813,3 +813,15 @@ Append corrections with a clear reference to the original claim. See the
   the edition checks, segmentation algorithm and model request format.
 - Run all nine offline segmentation and English report tests on Python 3.9 and
   3.14 without PyMuPDF. The tests mock the model and use temporary files only.
+
+## 2026-12-26 — 0688 — Read-only language checks on pushes and pull requests
+
+- Add a workflow for English copy and links, native and web localization,
+  host replies, model and MCP definitions, the manual indexes and bilingual
+  cases. Reuse the site's pinned checkout and Node actions with read-only
+  permissions. Do not publish the website or use a ROM or provider.
+- Validate the workflow structure and shell syntax, then run the commands
+  locally on macOS against an extracted tree with Node 24.21 and pnpm 10.13.1.
+  Pass all 610 tools tests, 28 Python checks, 17 offline handbook checks, five
+  website tests and 15 native tests. Three additional database-dependent
+  handbook checks pass in the equipped checkout. Hosted CI has not run.

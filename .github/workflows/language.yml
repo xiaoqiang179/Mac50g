@@ -1,0 +1,58 @@
+name: English and localized content
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: language-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check engineering copy, local links and legacy anchors
+        run: |
+          python3 -B -m unittest script.test_check_language script.test_check_doc_links
+          python3 -B script/check_language.py
+          python3 -B script/check_doc_links.py
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Build the assistant and check localized types
+        run: |
+          npm install --global pnpm@10.13.1
+          pnpm --dir tools install --frozen-lockfile
+          pnpm --dir tools build
+          pnpm --dir tools typecheck
+      - name: Check UI resources, local replies, prompt and tool schemas, and paired evaluations
+        run: pnpm --dir tools test
+      - name: Check English chapters, the read-only index and the bilingual manual viewer
+        run: |
+          node --test tools/ai-assistant/knowledge-base/*.test.mjs
+          python3 -B -m unittest discover -s tools/ai-assistant/knowledge-base -p test_build_pdf.py
+          python3 -B -m unittest discover -s tools/evals -p test_manual_blocks.py
+      - name: Verify both website languages and existing links
+        working-directory: website
+        run: |
+          npm ci
+          npm run build
+          npm test
+
+  native:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check translation keys, placeholders, AppKit switching and assistant diagnostics
+        run: swift test --no-parallel --filter 'Mac50gL10nTests|LanguageSwitchTests|AssistantLanguageTests|TraceReportLanguageTests'

@@ -80,6 +80,24 @@ pnpm --dir tools test
   Both Python checks use the standard library and the tracked file list in a checkout.
   Run their tests with `python3 -B -m unittest script.test_check_language script.test_check_doc_links`.
 
+### Language checks on pull requests
+
+The [language workflow](.github/workflows/language.yml) runs on pushes and pull
+requests. The Linux job checks English engineering copy and links, then builds and
+tests the tools and website with Node.js 24. The tests cover both UI dictionaries,
+host replies, model instructions, MCP schemas, paired cases and manual references.
+Three additional search tests run when you have the local bilingual database.
+
+The macOS job runs the following subset of the Swift tests. It covers resource
+keys, placeholders, live menu switching and assistant diagnostics.
+
+```sh
+swift test --no-parallel --filter 'Mac50gL10nTests|LanguageSwitchTests|AssistantLanguageTests|TraceReportLanguageTests'
+```
+
+Neither job requires a ROM, a manual download or an API key. Publishing the
+[website](website/README.md) remains a separate manual action.
+
 ## Report a problem or submit a patch
 
 [Report a bug](https://github.com/xiaoqiang179/Mac50g/issues/new/choose) with the build,
