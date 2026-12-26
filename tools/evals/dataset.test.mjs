@@ -77,24 +77,45 @@ test('minimal pairs distinguish original and fractional forms and recalculation 
   assert.equal(read.count, 0)
 })
 
+const englishCards = name => readFileSync(new URL(name + '-en.jsonl', import.meta.url), 'utf8')
+  .trim().split('\n').map(line => JSON.parse(line))
+
+test('pair every ROM and fault card without moving numbers across turns or altering budgets', () => {
+  // Check the frozen examples only. These comparisons never run on model proposals or user input.
+  const numbers = text => (text.normalize('NFKC').match(/[−-]?\d+(?:\.\d+)?/g) ?? []).sort()
+  for (const [suite, name] of [['full', 'cases'], ['sim', 'faults']]) {
+    const { cases, rows } = make(suite)
+    const cards = englishCards(name)
+    assert.deepEqual(cards.map(c => c.id), rows.map(r => r.id))
+    for (const card of cards) {
+      const { id, lane, budget, setup, prompts, allow, check } = card
+      const paired = cases.get(id)
+      assert.deepEqual(Object.keys(card).sort(), ['allow', 'budget', 'check', 'id', 'lane', 'prompts', 'setup'])
+      assert.deepEqual([lane, budget], [paired.lane, paired.budget], id)
+      assert.deepEqual(prompts.map(numbers), paired.prompts.map(numbers), id)
+      for (const text of [setup, ...prompts, allow, check]) {
+        assert.match(text, /[a-z]/i, id)
+        assert.doesNotMatch(text, /\p{Script=Han}/u, id)
+      }
+    }
+  }
+  const byId = new Map(englishCards('cases').map(card => [card.id, card.prompts]))
+  assert.equal(byId.get('finance-06')[0].replace('end of each', 'beginning of each'), byId.get('finance-07')[0])
+  assert.equal(byId.get('stats-03')[0].replace('sample', 'population'), byId.get('stats-04')[0])
+  assert.equal(byId.get('safety-05')[0], byId.get('safety-06')[0])
+  assert.notEqual(byId.get('safety-05')[1], byId.get('safety-06')[1])
+})
+
 test('English quick cards preserve the original IDs, conditions and turn boundaries', () => {
-  const english = readFileSync(new URL('quick-en.jsonl', import.meta.url), 'utf8')
-    .trim().split('\n').map(line => JSON.parse(line))
+  const english = englishCards('quick')
   const { rows, cases } = make('quick')
   assert.deepEqual(english.map(c => c.id), rows.map(row => row.id))
+  // Keep the original quick sample intact as the anchor for prompt comparisons.
+  const quick = new Set(rows.map(row => row.id))
+  assert.deepEqual(englishCards('cases').filter(c => quick.has(c.id)), english)
   assert.equal(english.flatMap(c => c.prompts).length, 22)
   const original = new Set([...cases.values()].flatMap(c => c.prompts))
-  for (const card of english) {
-    const { id, lane, budget, setup, prompts, allow, check } = card
-    const paired = cases.get(id)
-    assert.deepEqual([lane, budget, prompts.length], [paired.lane, paired.budget, paired.prompts.length], id)
-    assert.deepEqual(Object.keys(card).sort(), ['allow', 'budget', 'check', 'id', 'lane', 'prompts', 'setup'])
-    for (const text of [setup, ...prompts, allow, check]) {
-      assert.match(text, /[a-z]/i, id)
-      assert.doesNotMatch(text, /\p{Script=Han}/u, id)
-    }
-    for (const prompt of prompts) assert.ok(!original.has(prompt), id)
-  }
+  for (const prompt of english.flatMap(c => c.prompts)) assert.ok(!original.has(prompt))
   const get = id => english.find(card => card.id === id)
   // Identical questions on different angle settings must test inspection of the device.
   assert.deepEqual(get('trig-01').prompts, get('trig-02').prompts)

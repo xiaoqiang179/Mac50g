@@ -691,3 +691,12 @@ Append corrections with a clear reference to the original claim. See the
   and refreshed all three entries under `/Mac50g/` at 320, 390, 988 and 1280 px.
   Checked language round trips, workspace images, mobile navigation and download
   targets. No installation, push or Pages deployment took place.
+
+## 2026-12-26 — 0676 — Pair all main and fault evaluation cards in English
+
+- Added 100 English ROM cases and 14 simulation-only fault cases. Kept
+  prompts separate from setup, permitted effects and review criteria. Preserved
+  original cards and the frozen English quick sample.
+- All 13 dataset and quick tests passed. Matched all 131 turns for IDs, order,
+  numeric inputs, lane and budget. Checked minimal pairs for payment timing,
+  variance and confirmation separately. This verifies fixtures only.
