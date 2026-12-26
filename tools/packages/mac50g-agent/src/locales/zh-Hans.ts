@@ -39,6 +39,21 @@ export const zhHans: typeof en = {
     iterations: '已达到迭代上限。',
     keys: (keys: string[]) => ' 已发送按键：' + keys.join(' '),
   },
+  web: {
+    invalidJSON: '请求体必须为 JSON 对象。',
+    approval: '请求体不能指定执行入口或审批方式。',
+    missingRun: '缺少 intent / apiKey / provider',
+    missingModels: '缺少 provider / apiKey',
+    unknownProvider: '未知模型提供商。',
+    busy: '已有 AI 任务在运行。',
+    modelList: (status: number) => '获取模型列表失败（HTTP ' + status + '）',
+  },
+  modelErrors: {
+    unsupported_reasoning_model: '无法确认此模型支持思考和工具调用，请更换模型。',
+    unsupported_vision_model: '此模型不能读取图片，请更换支持视觉的思考模型。',
+    model_truncated: '模型输出被长度限制截断，未执行该轮输出。',
+    model_request_failed: '模型请求失败，请检查模型、思考参数支持、地址和密钥。',
+  },
   clear: {
     noStatus: '宿主未提供 CPU 和键盘状态，未发键。',
     poweredOff: '计算器已关机，请按 ON 开机后再清栈。',

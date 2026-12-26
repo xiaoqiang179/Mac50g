@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { startWebServer } from "../src/web.js";
 import { createProvider } from "../src/providers/factory.js";
-import { ModelError } from "../src/providers/models.js";
+import { ModelError, ModelListError } from "../src/providers/models.js";
 import type { LLMResponse } from "../src/providers/provider.js";
 
 function tool(name: string, args: Record<string, unknown>): LLMResponse {
@@ -339,4 +339,43 @@ test("The first web turn uses only server retrieval and tool cards omit original
   assert.match(events, /G123/);
   assert.match(events, /"type":"done"/);
   assert.doesNotMatch(events, /server-only|client-only|cG5n/);
+});
+
+test("Request and model list failures honor the language without allowing client-selected approval", async t => {
+  let devices = 0;
+  let models = 0;
+  const server = await startWebServer({
+    port: 0, socketPath: "", serverEntry: "", webDist: logDirectory, maxIterations: 1,
+    sequenceTrial: () => assert.fail("Invalid requests must never reach the trial"),
+    createProvider: () => ({
+      name: "fake", async listModels() { models++; throw new ModelListError(503); },
+      async complete() { return assert.fail("Invalid requests must not reach a provider"); },
+    }),
+    createMCPClient: () => { devices++; throw Error("Unexpected device access"); },
+  });
+  t.after(() => server.close());
+  async function post(path: string, body: string, status = 400) {
+    const res = await fetch(server.url + "/api/" + path, { method: "POST", body });
+    assert.equal(res.status, status);
+    return await res.json() as { code: string; error: string };
+  }
+  for (const path of ["run", "models"]) {
+    for (const malformed of ["{", "null", "[]"]) {
+      const invalid = await post(path, malformed);
+      assert.equal(invalid.code, "invalidJSON");
+      assert.match(invalid.error, /JSON object/);
+    }
+  }
+  for (const language of ["en", "zh-Hans", undefined]) {
+    const base = { language, provider: "openai", apiKey: "unused" };
+    const denied = await post("run", JSON.stringify({ ...base, intent: "2+2", autoApprove: true }));
+    assert.equal(denied.code, "invalidJSON");
+    assert.match(denied.error, language === "en" ? /approval/ : /审批/);
+    const failure = await post("models", JSON.stringify(base), 500);
+    assert.equal(failure.code, "modelsFailed");
+    assert.match(failure.error, /HTTP 503/);
+    assert.equal(/\p{Script=Han}/u.test(failure.error), language !== "en");
+  }
+  assert.equal(devices, 0);
+  assert.equal(models, 3);
 });

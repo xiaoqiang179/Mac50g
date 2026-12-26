@@ -163,9 +163,9 @@ test("DeepSeek streams reasoning and text separately and replays reasoning_conte
 });
 
 test("Reject partial output on truncation", async () => {
-  await assert.rejects(fixture("openai", chat("length", { content: "4" })).provider.complete(prompt), /截断/);
+  await assert.rejects(fixture("openai", chat("length", { content: "4" })).provider.complete(prompt), { code: 'model_truncated', message: /output limit/ });
   const partial = claude("max_tokens", [{ type: "text", text: "" }, { type: "text_delta", text: "4" }]);
-  await assert.rejects(fixture("claude", partial).provider.complete(prompt), /截断/);
+  await assert.rejects(fixture("claude", partial).provider.complete(prompt), { code: 'model_truncated', message: /output limit/ });
 });
 
 test("Block truncated sequences even with complete JSON and replay only after a normal final frame", async t => {
@@ -183,8 +183,8 @@ test("Block truncated sequences even with complete JSON and replay only after a 
       for (const call of response.calls) await replay.execute(call.arguments);
     }
   }
-  await assert.rejects(turn(), /截断/);
-  await assert.rejects(turn(), /截断/);
+  await assert.rejects(turn(), { code: 'model_truncated', message: /output limit/ });
+  await assert.rejects(turn(), { code: 'model_truncated', message: /output limit/ });
   assert.equal(execute.mock.callCount(), 0);
   await turn();
   assert.equal(execute.mock.callCount(), 1);
@@ -228,8 +228,8 @@ test("Count truncation, tool parse failures, and disconnects by final frame and 
     { choices: [{ index: 0, delta: { content: "半条" } }] }, { error: { message: "中断" } },
   ]));
   const run = () => requestModel({ log, provider }, { phase: "agent", iteration: 1 }, prompt);
-  await assert.rejects(run(), /截断/);
-  await assert.rejects(run(), /无效的工具调用/);
+  await assert.rejects(run(), { code: 'model_truncated', message: /output limit/ });
+  await assert.rejects(run(), { code: 'model_request_failed', message: /invalid tool call/ });
   await assert.rejects(run(), /中断/);
   assert.equal(requests.length, 3);
   const common = { responded: true, recovery: false, transportRetries: 0, truncated: false };

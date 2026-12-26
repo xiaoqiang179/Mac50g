@@ -118,7 +118,7 @@ export async function streamCompletion(
   const calls = (await result.toolCalls).map(call => {
     const args = argumentsObject.safeParse(call.input);
     if (call.invalid || !args.success) {
-      throw new ModelError('model_request_failed', `模型返回了无效的工具调用：${call.toolName}`);
+      throw new ModelError('model_request_failed', `The model returned an invalid tool call for ${call.toolName}`);
     }
     return { id: call.toolCallId, name: call.toolName, arguments: args.data };
   });

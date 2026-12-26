@@ -37,6 +37,21 @@ export const en = {
     iterations: 'Iteration limit reached.',
     keys: (keys: string[]) => ' Keys sent: ' + keys.join(' '),
   },
+  web: {
+    invalidJSON: 'Expected a JSON object in the request body.',
+    approval: 'The request cannot select the executor or approval mode.',
+    missingRun: 'Missing intent, API key or provider.',
+    missingModels: 'Missing provider or API key.',
+    unknownProvider: 'Unknown provider.',
+    busy: 'An AI task is already running.',
+    modelList: (status: number) => 'Could not load the model list (HTTP ' + status + ').',
+  },
+  modelErrors: {
+    unsupported_reasoning_model: 'Choose a model with verified support for reasoning and tool calls.',
+    unsupported_vision_model: 'This model cannot read images. Choose a reasoning model with vision support.',
+    model_truncated: 'The model reached its output limit. This turn was not executed.',
+    model_request_failed: 'Model request failed. Check the model, reasoning support, endpoint and API key.',
+  },
   clear: {
     noStatus: 'The host did not report CPU and keyboard status. No keys were sent.',
     poweredOff: 'The calculator is off. Turn it on before clearing the stack.',

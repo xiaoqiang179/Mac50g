@@ -1,3 +1,4 @@
+import { localText, requestLanguage } from '../language.js';
 import type { LLMProvider } from './provider.js';
 
 // Keep separate API allowlists. A model name from a compatible endpoint
@@ -26,23 +27,21 @@ const models: Record<ProviderName, ReadonlyMap<string, { vision: boolean }>> = {
   ]),
 };
 
-const errors = {
-  unsupported_reasoning_model: ['无法确认此模型支持思考和工具调用，请更换模型。',
-    'Choose a model with verified support for reasoning and tool calls.'],
-  unsupported_vision_model: ['此模型不能读取图片，请更换支持视觉的思考模型。',
-    'This model cannot read images. Choose a reasoning model with vision support.'],
-  model_truncated: ['模型输出被长度限制截断，未执行该轮输出。', 'The model reached its output limit. This turn was not executed.'],
-  model_request_failed: ['模型请求失败，请检查模型、思考参数支持、地址和密钥。',
-    'Model request failed. Check the model, reasoning support, endpoint and API key.'],
-};
+const errors = localText('en').modelErrors;
+
+export class ModelListError extends Error {
+  constructor(readonly status: number) {
+    super(localText('en').web.modelList(status));
+  }
+}
 
 export class ModelError extends Error {
   constructor(readonly code: keyof typeof errors, detail?: string) {
-    super(detail ?? errors[code][0]);
+    super(detail ?? errors[code]);
   }
 
   localized(language?: string): string {
-    return errors[this.code][language === 'en' ? 1 : 0];
+    return localText(requestLanguage(language)).modelErrors[this.code];
   }
 }
 

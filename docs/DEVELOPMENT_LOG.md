@@ -577,3 +577,13 @@ Append corrections with a clear reference to the original claim. See the
   records, and original answers intact. Reported ON separately from task keys.
 - All 40 trace and localization tests passed. Fixtures cover current preflight,
   wake, receipt, tool, and final-decision fields and unconfirmed ON delivery.
+
+## 2026-12-26 — 0664 — Select request and model diagnostics at the HTTP boundary
+
+- Centralized host response strings and preserved the language of valid
+  requests. Used English when the request cannot be decoded. Kept HTTP status
+  and stable error codes, and required the same local execution and approval
+  checks before any provider or calculator access.
+- All 52 HTTP, model, CLI, and loop checks passed with local test doubles.
+  Assertions cover invalid bodies, rejected client approval settings, model
+  list failures, truncation, and malformed tool calls.

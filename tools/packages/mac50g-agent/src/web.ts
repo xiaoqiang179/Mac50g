@@ -8,6 +8,7 @@ import { isAbortError, RunStopped } from './abort.js';
 import { agentBuildID, sessionHistory } from './session-trace.js';
 import { runAssistant, type AssistantParams } from './assistant.js';
 import { isTrialProvider, type SequenceTrial } from './sequence/dialogue.js';
+import { localText, requestLanguage } from './language.js';
 import { DEFAULT_TIMEOUT_MS } from './limits.js';
 import type { MCPToolHandle } from './mcp-client.js';
 import {
@@ -17,7 +18,7 @@ import {
 } from './conversation-log.js';
 import type { AgentEvent } from './events.js';
 import { Mac50gMCPClient } from './mcp-client.js';
-import { ModelError, requireModel } from './providers/models.js';
+import { ModelError, ModelListError, requireModel } from './providers/models.js';
 import { createProvider, type ProviderName } from './providers/factory.js';
 
 // The ai-elements-vue chat page supplies the request and provider.
@@ -93,6 +94,19 @@ function writeJSON(res: ServerResponse, status: number, value: unknown): void {
   res.end(JSON.stringify(value));
 }
 
+// Only a decoded request can carry a language preference. Keep invalid
+// transport messages in English and validate actions in their own handlers.
+async function readRequest<T extends { language?: string }>(req: IncomingMessage, res: ServerResponse) {
+  try {
+    const body = JSON.parse(await readBody(req)) as T | null;
+    if (body && typeof body === 'object' && !Array.isArray(body)) {
+      const language = requestLanguage(body.language);
+      return { body, language, text: localText(language).web };
+    }
+  } catch { /* Use the same response for malformed or non-object JSON. */ }
+  writeJSON(res, 400, { code: 'invalidJSON', error: localText('en').web.invalidJSON });
+}
+
 function writeSSE(res: ServerResponse, event: unknown): boolean {
   if (res.destroyed || res.writableEnded) {
     return false;
@@ -118,7 +132,7 @@ function serveStatic(res: ServerResponse, webDist: string, pathname: string): vo
     filePath = join(root, 'index.html');
   }
   if (!existsSync(filePath)) {
-    writeJSON(res, 404, { error: `未找到前端构建产物，请先运行 pnpm build（缺少 ${filePath}）` });
+    writeJSON(res, 404, { error: `Missing frontend build. Run pnpm build to create ${filePath}.` });
     return;
   }
 
@@ -181,7 +195,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       return;
     }
     if (req.method === 'POST' && req.url === '/api/run') {
-      let body: {
+      const request = await readRequest<{
         language?: string;
         intent?: string;
         provider?: string;
@@ -193,24 +207,20 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         conversationId?: string;
         debugLink?: boolean;
         historySelection?: unknown;
-      };
-      try {
-        body = JSON.parse(await readBody(req)) as typeof body;
-      } catch {
-        writeJSON(res, 400, { code: 'invalidJSON', error: '请求体不是合法 JSON' });
-        return;
-      }
+      }>(req, res);
+      if (!request) return;
+      const { body, language, text } = request;
 
-      if (!body || ['sequenceTrial', 'sequenceReview', 'sequenceRollout', 'executor', 'approvalMode', 'autoApprove']
+      if (['sequenceTrial', 'sequenceReview', 'sequenceRollout', 'executor', 'approvalMode', 'autoApprove']
         .some(key => Object.hasOwn(body, key))) {
-        return writeJSON(res, 400, { code: 'invalidJSON', error: '请求体不能指定执行入口或审批方式' });
+        return writeJSON(res, 400, { code: 'invalidJSON', error: text.approval });
       }
       if (typeof body.intent !== 'string' || !body.intent || !body.apiKey || !body.provider) {
-        writeJSON(res, 400, { code: 'missingFields', error: body.language === 'en' ? 'Missing intent, API key or provider.' : '缺少 intent / apiKey / provider' });
+        writeJSON(res, 400, { code: 'missingFields', error: text.missingRun });
         return;
       }
       if (body.provider !== 'deepseek' && body.provider !== 'openai' && body.provider !== 'claude') {
-        writeJSON(res, 400, { code: 'unknownProvider', error: body.language === 'en' ? 'Unknown provider.' : `未知 provider：${body.provider}` });
+        writeJSON(res, 400, { code: 'unknownProvider', error: text.unknownProvider });
         return;
       }
       // Check model eligibility before session, device, or resume access. Ignore legacy reasoning flags.
@@ -219,11 +229,11 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         model = requireModel(body.provider, body.model, body.vision === true);
       } catch (error) {
         if (!(error instanceof ModelError)) throw error;
-        return writeJSON(res, 400, { code: error.code, error: error.localized(body.language) });
+        return writeJSON(res, 400, { code: error.code, error: error.localized(language) });
       }
       const run = gate.enter();
       if (!run) {
-        writeJSON(res, 409, { code: 'busy', error: body.language === 'en' ? 'An AI task is already running.' : '已有 AI 任务在运行' });
+        writeJSON(res, 409, { code: 'busy', error: text.busy });
         return;
       }
 
@@ -307,7 +317,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
           },
           lookupHandbook: options.lookupHandbook,
           confirmClear: confirm,
-          language: body.language === 'en' ? 'en' : 'zh-Hans',
+          language,
           provider,
           openCalculator: async (signal) => {
             if (typeof mcp.connect === 'function') await mcp.connect(signal);
@@ -325,7 +335,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
           onEvent: (event: AgentEvent) => {
             if (!writeSSE(res, event)) {
               run.abort();
-              throw new Error('客户端已断开');
+              throw new Error('The client disconnected');
             }
           },
         });
@@ -334,7 +344,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         if (!(error instanceof RunStopped) && !isAbortError(error) && !run.signal.aborted) {
           writeSSE(res, {
             type: 'error', code: error instanceof ModelError ? error.code : 'runFailed',
-            message: error instanceof ModelError ? error.localized(body.language)
+            message: error instanceof ModelError ? error.localized(language)
               : error instanceof Error ? error.message : String(error),
           });
         }
@@ -349,19 +359,15 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
     }
 
     if (req.method === 'POST' && req.url === '/api/models') {
-      let body: { language?: string; provider?: string; apiKey?: string; baseURL?: string };
-      try {
-        body = JSON.parse(await readBody(req)) as typeof body;
-      } catch {
-        writeJSON(res, 400, { code: 'invalidJSON', error: '请求体不是合法 JSON' });
-        return;
-      }
+      const request = await readRequest<{ language?: string; provider?: string; apiKey?: string; baseURL?: string }>(req, res);
+      if (!request) return;
+      const { body, language, text } = request;
       if (!body.provider || !body.apiKey) {
-        writeJSON(res, 400, { code: 'missingFields', error: body.language === 'en' ? 'Missing provider or API key.' : '缺少 provider / apiKey' });
+        writeJSON(res, 400, { code: 'missingFields', error: text.missingModels });
         return;
       }
       if (body.provider !== 'deepseek' && body.provider !== 'openai' && body.provider !== 'claude') {
-        writeJSON(res, 400, { code: 'unknownProvider', error: body.language === 'en' ? 'Unknown provider.' : `未知 provider：${body.provider}` });
+        writeJSON(res, 400, { code: 'unknownProvider', error: text.unknownProvider });
         return;
       }
       try {
@@ -372,13 +378,14 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         const models = await provider.listModels();
         if (!models.length) {
           const error = new ModelError('unsupported_reasoning_model');
-          return writeJSON(res, 400, { code: error.code, error: error.localized(body.language) });
+          return writeJSON(res, 400, { code: error.code, error: error.localized(language) });
         }
         writeJSON(res, 200, { models });
       } catch (error) {
         writeJSON(res, 500, {
           code: 'modelsFailed',
-          error: error instanceof Error ? error.message : String(error),
+          error: error instanceof ModelListError ? text.modelList(error.status)
+            : error instanceof Error ? error.message : String(error),
         });
       }
       return;

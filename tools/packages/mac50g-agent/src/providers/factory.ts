@@ -3,7 +3,7 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { z } from 'zod';
 import type { LLMProvider } from './provider.js';
 import { streamCompletion } from './sdk.js';
-import { requireModel, supportedModels, type ProviderName } from './models.js';
+import { ModelListError, requireModel, supportedModels, type ProviderName } from './models.js';
 
 export type { ProviderName };
 
@@ -57,7 +57,7 @@ export function createProvider(name: ProviderName, options: ProviderOptions): LL
         ? { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' }
         : { Authorization: 'Bearer ' + apiKey };
       const response = await fetch(baseURL + '/models', { headers, redirect: 'error' });
-      if (!response.ok) throw new Error(`获取模型列表失败（HTTP ${response.status}）`);
+      if (!response.ok) throw new ModelListError(response.status);
       return supportedModels(name, modelList.parse(await response.json()).data.map(item => item.id));
     },
   };

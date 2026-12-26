@@ -4,6 +4,10 @@ import { zhHans } from './locales/zh-Hans.js';
 // Keep Chinese as the fallback for legacy clients that omit the language.
 export type Language = 'en' | 'zh-Hans';
 
+export function requestLanguage(value: unknown): Language {
+  return value === 'en' ? 'en' : 'zh-Hans';
+}
+
 export function answerLanguage(language?: Language): string {
   return language === 'en'
     ? 'Answer in English unless the user explicitly requests another language.'
@@ -23,7 +27,7 @@ export function bothLanguages(render: (text: typeof en, language: Language) => s
 }
 
 export function selectedText(text: LocalizedText, language?: Language): string {
-  return text[language === 'en' ? 'en' : 'zh-Hans'];
+  return text[requestLanguage(language)];
 }
 
 export function status(code: 'thinking' | 'manual', language?: Language) {
