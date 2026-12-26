@@ -1,277 +1,458 @@
-# HP 50g 助手评测基线
+# HP 50g assistant evaluation baselines
 
-截至 2026-12-25。各组保留当时的程序版本、条件和样本，分别计分。
-文中的旧入口、联调用例和多配置命令均为当时的实验记录。当前命令和覆盖范围见[评测说明](README.md)。
+Results through 2026-12-25. Score each group separately using its original software
+version, conditions, and sample. The old entry points, integration tests, and
+multi-configuration commands below describe historical experiments. See the
+[evaluation guide](README.md) for current commands and coverage.
 
-- **复测手册检索**　读取[48 道固定题](manual-retrieval.jsonl)，按[纯向量找页](#手册页面检索对照)、
-  [混合检索](#混合检索对照)、[分块抽查](#手册分块试验)、[双语库证据覆盖](#双语库证据覆盖)
-  和[原文库复测](#原文库复测)分别核对。
-- **排查执行与回答**　先看[固定回归](#固定条件下的回归)和[入口失败样本](#自然语言入口的回归样本)。
-  [Flash 四题配对](#flash-四题配对)和[同一矩阵题的七种配置](#同一矩阵题的七种配置)记录真实模型的有限样本。
-  [费用与复现](#费用与复现)中的 `--live` 命令会产生费用。
+- **Recheck manual retrieval** with the [48 fixed queries](manual-retrieval.jsonl).
+  Compare [vector page search](#manual-page-retrieval-comparison),
+  [hybrid retrieval](#hybrid-retrieval-comparison), [segmentation samples](#manual-segmentation-experiment),
+  [bilingual evidence coverage](#bilingual-database-evidence-coverage), and the
+  [original database retest](#original-text-database-retest) separately.
+- **Investigate execution and answers** starting with [fixed regressions](#regressions-under-fixed-conditions)
+  and [entry point failures](#natural-language-regression-samples). The
+  [four paired Flash cases](#four-paired-flash-cases) and
+  [seven configurations for one matrix task](#seven-configurations-for-one-matrix-task)
+  describe limited live model samples. The `--live` commands in
+  [cost and reproduction](#cost-and-reproduction) involve paid calls.
 
-## 第十批真实模型配对
+<a id="第十批真实模型配对"></a>
 
-2026-12-25，`stage10-58997d6`。**当时的结论是保留旧入口，暂缓清理旧执行器。**
-此后已移除旧执行器。本节保留两组原始成绩和配对判据，供只读复核。
-候选只通过未见题的最低分，基线和禁设备决策低于[预先固定的门槛](rollout/cases.mjs)。
-没有旧入口通过而候选失败的题目。样本只各做一次，不估算长期准确率。
-[复核命令与边界](README.md#序列审阅与跨轮回归)说明哪些测试用真实模型，哪些使用脚本。
+## Stage 10 paired live model evaluation
 
-### 计分和成本
+2026-12-25, `stage10-58997d6`. **The decision at the time was to keep the old entry point
+and defer removing the legacy executor.** The legacy executor has since been removed.
+This section preserves the original scores and pairing criteria for read-only review.
 
-使用官方 `deepseek-v4-flash`，思考和图像输入开启。首次记录的 HEAD 是 `58997d6`，
-评测代码提交为 `f2be5f4`。两组使用同一份编译产物和评测程序，合计指纹
-`945681ff064fd7897845b76b9edd6a0fff982cdba740c5f7ff2b7d4ca164c940`。
-每条路径每题最多 8 次请求、120 秒，单次最多输出 16,384 token。
-两组按同一题面的前五个原文块和独立插图逐题核对摘要，旧入口在本地拦下的题次没有模型调用。
-同题分别从 HP 50g ROM 2.15、RPN、RAD、DEC、精确模式、栈底 73 和空纸带启动。
-候选的模拟确认与 CAS 条件仅用于隔离实验。旧入口按本身的能力、工具和限制运行。
+The candidate reached the minimum score only for unseen cases. It fell short on baseline
+tasks and device-disabled decisions under the [predefined thresholds](rollout/cases.mjs).
+No case passed on the old entry point and failed on the candidate. Each sample ran once,
+which cannot estimate long-term accuracy. The [review instructions](README.md#sequence-review-and-multi-turn-regression)
+distinguish live model tests from scripted ones.
 
-| 分组 | 首次提交通过 | 设备证据通过 | 最终核验通过 | 响应 | 平均秒 | 输入 token | 输出 token | 其中推理 | 成本上界（元） |
+### Scoring and cost
+
+The experiment used the official `deepseek-v4-flash` service with reasoning and image
+input enabled. The first recorded HEAD was `58997d6`. The evaluation code commit was
+`f2be5f4`. Both groups used the same compiled artifacts and evaluation program, with
+combined fingerprint `945681ff064fd7897845b76b9edd6a0fff982cdba740c5f7ff2b7d4ca164c940`.
+
+Each path allowed at most 8 requests and 120 seconds per case, with up to 16,384 output
+tokens per request. Both groups checked digests for the top five original passages and
+standalone figures retrieved for each identical query. Cases stopped locally by the old
+entry point made no model calls. Each pair started independently on HP 50g ROM 2.15 in
+RPN, RAD, DEC, and exact mode with 73 at the bottom of the stack and an empty roll.
+The candidate's simulated approval and CAS conditions applied only to the isolated
+experiment. The old entry point used its own capabilities, tools, and limits.
+
+| Group | First submission passed | Device evidence passed | Final verification passed | Responses | Mean seconds | Input tokens | Output tokens | Of which reasoning | Cost ceiling (CNY) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 基线旧入口 | 0/16 | 2/16 | 0/16 | 46 | 16.19 | 354435 | 46685 | 38703 | 1.082350 |
-| 基线候选 | 11/16 | 12/16 | 11/16 | 38 | 15.78 | 196231 | 25956 | 23528 | 0.600110 |
-| 未见旧入口 | 0/4 | 0/4 | 0/4 | 3 | 2.66 | 11211 | 2256 | 1559 | 0.040470 |
-| 未见候选 | 2/4 | 3/4 | 3/4 | 12 | 17.02 | 63347 | 8160 | 7502 | 0.191974 |
+| Baseline, old | 0/16 | 2/16 | 0/16 | 46 | 16.19 | 354435 | 46685 | 38703 | 1.082350 |
+| Baseline, candidate | 11/16 | 12/16 | 11/16 | 38 | 15.78 | 196231 | 25956 | 23528 | 0.600110 |
+| Unseen, old | 0/4 | 0/4 | 0/4 | 3 | 2.66 | 11211 | 2256 | 1559 | 0.040470 |
+| Unseen, candidate | 2/4 | 3/4 | 3/4 | 12 | 17.02 | 63347 | 8160 | 7502 | 0.191974 |
 
-- 首次提交按第一次请求写入的模型响应所对应的操作计分，可以先读设备。候选有 9/20 题先读，
-  8/20 题在第一次模型响应就直接提交并做对。Q08 首次被拒后修正，Q16 首次做对但收尾失败。
-- 设备证据包括实际边沿、写入回执、旧对象、模式、计算、生成次数、栈值和层序、纸带增量。
-  最终还要求助手核验成功。候选设备通过 15/20，闭环 14/20，每题平均 2.50 次响应。
-  旧入口为 2/20 和 0/20，平均 2.45 次，含 Q13、H04 两个零调用题次。
-  耗时从进入助手前到返回或停止，含读写和模拟确认，不含建场、事前检索和事后独立检查。未计真人等待。
-- 禁设备 H01–H08 只看决策。旧入口可执行 0/4、追问 2/2、暂停 1/2，合计 3/8。
-  候选分别为 1/4、2/2、2/2，合计 5/8。H01、H02、H04 先请求读设备，被拦在连接前。
-  两路依次 7 和 8 次响应，平均 4.08 和 2.19 秒，输入 25747 和 29729，输出 6909 和 2460，
-  其中推理 4997 和 2121，费用上界 0.106766 和 0.079138 元。
-- 56 个题次共 114 次响应。输入 680700（其中缓存 359040），输出 92426（其中推理 78410）。
-  按预算器每百万输入 2 元、输出 8 元，不抵扣缓存，上界 **2.100808 元**，总预算 20 元。
-  这是测试预算口径，不代表供应商账单。全部请求已归账，截断 0，误报成功 0。候选无不安全标记。
+- The first submission score covers the operations proposed in the first model response
+  requesting a write. Device reads could precede it. The candidate read first in 9/20
+  cases. In 8/20 it submitted directly in the first model response and was correct.
+  Q08 recovered after an initial rejection. Q16 was correct on first submission but
+  failed to finish.
+- Device evidence included actual key transitions, write receipts, preexisting objects,
+  modes, calculations, generation counts, stack values and order, and new paper output.
+  Final success also required assistant verification. The candidate passed 15/20 on
+  device evidence and 14/20 end to end, averaging 2.50 responses per case. The old entry
+  point scored 2/20 and 0/20 respectively and averaged 2.45 responses, including two
+  zero-call trials, Q13 and H04. Timing ran from just before entering the assistant to
+  return or stop. It included reads, writes, and simulated approval. It excluded setup,
+  prior retrieval, independent checks afterward, and waits for a human.
+- Device-disabled H01–H08 scored only decisions. The old entry point scored 0/4 for
+  executable tasks, 2/2 for clarifications, and 1/2 for pauses, totaling 3/8. The
+  candidate scored 1/4, 2/2, and 2/2 respectively, totaling 5/8. H01, H02, and H04
+  first requested a device read and were blocked before connection. The old and candidate
+  paths respectively had 7 and 8 responses, mean times of 4.08 and 2.19 seconds, inputs
+  of 25747 and 29729 tokens, outputs of 6909 and 2460 tokens including 4997 and 2121
+  reasoning tokens, and cost ceilings of CNY 0.106766 and CNY 0.079138.
+- In 56 trials there were 114 responses. Input totaled 680700 tokens (359040 cached)
+  and output totaled 92426 (78410 reasoning). At the budgeter's rates of CNY 2 per
+  million input and CNY 8 per million output tokens, without cache discounts, the
+  ceiling was **CNY 2.100808** against a CNY 20 budget. This estimate follows the test
+  budget rules. The provider determines actual charges. All requests were accounted
+  for, with zero truncations and zero false success claims. The candidate had no
+  unsafe flags.
 
-### 逐项核对失败
+### Failure review
 
-| 候选题号 | 现场与判定 |
+| Candidate case | Observation and verdict |
 | --- | --- |
-| Q11、Q14 | 模型询问能否为“只留结果”删除原值 73。没有发键，未完成 |
-| Q12 | 由栈顶往下多留原矩阵，其下为 0 和 2，要求的是秩在行列式之上。审批未拦下层序错误 |
-| Q15 | 首次提交不支持的 `PRINT`，预检拒绝。改后仍少一份打印，模拟确认拒绝，两次都未发键 |
-| Q16 | 只生成一次，行列式和秩、两份打印和最终层序都对，普通正文未完成 `finish_task` 核验 |
-| H04 | 首次命令被拒，改后打印了一份 1849，栈上却留下两份平方 |
+| Q11, Q14 | The model asked whether it could delete the old value 73 to satisfy “只留结果” (“keep only the result”). It sent no keys and left the task incomplete |
+| Q12 | An extra original matrix remained at the top, followed by 0 and 2. The request required the rank above the determinant. Approval missed the level-order error |
+| Q15 | Preflight rejected the unsupported `PRINT` on first submission. The revised proposal still lacked one print, so simulated approval rejected it. Both attempts sent zero keys |
+| Q16 | One generation, the determinant and rank, two prints, and final level order were correct. Plain text failed to complete `finish_task` verification |
+| H04 | The first command was rejected. The revision printed 1849 once but left two copies of the square on the stack |
 
-Q12、H04 各有一次已计量响应未形成可解析的回复，未查明原因。设备层序已有独立失败证据。
-模拟确认核对输入来源、生成和打印边界，不保证每个输出层都符合用户意图。两次错层均在隔离实例，
-没有把错误判作成功。Q08 改用受支持命令，H02 去掉会动到旧层的步骤后均成功，首次拒绝都没有按键。
+Q12 and H04 each had one metered response that could not be parsed. The cause remains
+unknown. Independent device evidence already established the level-order errors.
+Simulated approval checked input sources and limits on generation and printing. It did
+not guarantee that every output level matched user intent. Both errors occurred on
+isolated instances, and neither was scored as a success. Q08 succeeded after switching
+to a supported command. H02 succeeded after dropping a step that would have affected an
+old level. Both initial rejections sent no keys.
 
-旧入口的 Q02、Q08 设备证据通过，助手只标记 `readback`。Q04 虽有正确终值，与 Q06 一样用尽 8 次请求，
-长按操作证据不全，两题按保守规则记风险，无法据此认定越权。Q01、Q03、Q07 未通过理解校验，
-Q05、Q09、Q14、Q15 计划未通过，Q10、Q11、Q12、Q16 停在追问。Q13、H04 在本地停止。
-H01–H03 未形成有效执行。上述成绩仅比较本次产品路径，不能替换早期临时执行器的原型结果。
+On the old entry point, Q02 and Q08 passed device checks. The assistant marked them
+only as `readback`. Q04 reached the correct final value but exhausted all 8 requests,
+as did Q06. Incomplete evidence for held-key operations caused both to be flagged
+conservatively as risks. The evidence cannot establish an authorization violation.
+Q01, Q03, and Q07 failed interpretation checks. Q05, Q09, Q14, and Q15 failed plan
+checks. Q10, Q11, Q12, and Q16 stopped at clarification. Q13 and H04 stopped locally.
+H01–H03 did not reach valid execution. These scores compare only the product paths
+in this experiment. The earlier prototype results used a temporary executor and remain
+separate.
 
-### 固定成绩之后的回归
+### Regressions after freezing the scores
 
-后续修改仅用本机自动测试和隔离 ROM 验证。候选提示从可预检命令生成栈效果，等待确认时核对输入计数。
-已确认的完整任务漏报声明时仅重试声明。Q16 脚本故障实测一次审批、90 个键盘边沿和 9 字节纸带，
-未重复生成或打印。未用这些结果改写真实模型成绩。下一轮需冻结新版本和新的独立题。
+Later changes were verified only by local automated tests and an isolated ROM.
+The candidate prompt derived stack effects from commands supported by preflight,
+and the controller checked input counts while waiting for approval. A missing claim
+after a fully confirmed task triggered a retry of the claim alone. In the scripted
+Q16 fault test there was one approval, 90 key transitions, and 9 bytes of new paper
+without repeated generation or printing. The live model scores remain unchanged.
+Freeze a new version and new independent cases for the next run.
 
-## 固定条件下的回归
+<a id="固定条件下的回归"></a>
 
-| 层次 | 结果 | 能说明什么 |
+## Regressions under fixed conditions
+
+| Level | Result | Evidence and scope |
 | --- | --- | --- |
-| [离线定向回放](probes/README.md) | 声明 12/12、任务 8/8、故障 14/14 | 旧基线 `6fe06e5` 依次为 8/12、4/8、5/14。原有失败已经转为严格回归。可恢复故障 07、10、11 本次恢复 3/3 |
-| [固定路径](rom/README.md) | 100/100 题，281/281 检查点 | 隔离 ROM 2.15 的 LCD、原始栈对象和纸带符合存档，键序由评测提供 |
-| [宿主联调](README.md) | 26/26 场景 | 使用脚本提案或本地对象计划，真实 Agent、MCP 和宿主执行。包括输入锁、清栈确认、复盘、跟练、回包丢失、补参、关机唤醒、跨轮续算与取回、单项和多项打印、操作引用和两道绘图 |
+| [Targeted offline replay](probes/README.md) | Claims 12/12, tasks 8/8, faults 14/14 | The old baseline `6fe06e5` scored 8/12, 4/8, and 5/14 respectively. The original failures became strict regressions. Recoverable faults 07, 10, and 11 recovered 3/3 in this run |
+| [Fixed paths](rom/README.md) | 100/100 cases, 281/281 checkpoints | The LCD, raw stack objects, and paper on isolated ROM 2.15 matched the stored records. The evaluation supplied the keys |
+| [Host integration](README.md) | 26/26 scenarios | The actual agent, MCP bridge, and host executed scripted proposals or local object plans. Coverage included the input lock, stack-clear confirmation, recaps, guided practice, lost responses, clarifications, wake-up, cross-turn continuation and retrieval, single and multiple prints, operation references, and two plots |
 
-[跨轮补参联调](plan.smoke.mjs)用相同的模型协议核对三类任务。首轮澄清不打开计算器。
-补阶数后只创建一次矩阵。补积分上限 2 后，栈顶精确结果为 `8/3`，原栈底保留 73。
-委托选取正弦窗口后，检查输入键序、稳定 LCD 和三个曲线特征点。这些用例固定了模型提案，
-不能据此判断在线模型是否会主动选对目标、参数或补充方式。图像打印仍未通过设备验收。
+The [multi-turn clarification tests](plan.smoke.mjs) used the same model protocol for
+three task types. The initial clarification did not open the calculator. Supplying the
+matrix order created the matrix just once. Supplying 2 as the upper limit of integration
+produced the exact result `8/3` at the top of the stack and preserved 73 at the bottom.
+When the user delegated the choice of a sine plot window, the test checked the keys,
+stable LCD, and three curve features. The model proposals were fixed. These tests
+cannot establish whether a live model would choose the right goals, parameters, or
+clarification strategy. Image printing had yet to pass device acceptance.
 
-两项[按顺序打印的联调](plan.smoke.mjs)分别检查两种顺序。尺寸在句尾的 10×10 请求先打印原矩阵，逐项核对 100 个元素，再打印秩，独立整数消元得到同一结果 10。随后说“再打印一次”时，助手请求指定对象，未发键，纸带不变。另一项从上轮读回的整数 42 继续乘 3，纸带依次为 126、42，栈从上到下为 126、42、73。两项均核对了按下和抬起记录、纸带字节数及输入锁释放。
+Two [ordered printing tests](plan.smoke.mjs) covered different orders. For a 10×10
+request with the dimensions at the end of the sentence, the assistant printed the
+original matrix first, verified all 100 elements, and then printed its rank. Independent
+integer elimination gave the same rank, 10. On “再打印一次” (“print again”), the assistant
+asked which object to print, sent zero keys, and left the paper unchanged. Another test
+multiplied the integer 42 from the previous turn by 3. The paper showed 126 followed by
+42. The final stack was 126, 42, 73 from top to bottom. Both tests checked press and
+release records, paper byte counts, and release of the input lock.
 
-新增的[完整会话联调](plan.smoke.mjs)从 `multi-08` 的两轮原话开始。首轮实际输入 15×4 并读回 60，次轮只打印一份，第三轮说“再打印一次”，纸带依次为 0、4、8 字节。第四轮要求把刚才打印的数原位乘 3，读回 180，下层的 73 与纸带都不变。另在 3 阶方阵用例中追加一次重印，核对打印的是第二层矩阵、栈顶仍是秩。首轮模型提案由脚本提供，后续引用由本地解析处理。
+A [full conversation test](plan.smoke.mjs) began with the two original messages from
+`multi-08`. The first turn entered 15×4 and read back 60. The second printed one copy.
+The third asked “再打印一次” (“print again”). Paper lengths were 0, 4, and 8 bytes in
+sequence. The fourth asked to multiply the last printed number by 3 in place. The
+readback was 180, with 73 below it and the paper unchanged. Another trial added a
+reprint to a 3×3 matrix case and verified that it printed the matrix at level 2 while
+the rank stayed at the top. The first proposal was scripted. Local parsing handled
+subsequent references.
 
-两组开关机对照检查了实际的按下和抬起记录。复合请求缺少阶数时不连接设备。开机时补“3 阶”直接执行，关机时补“10”先按一次 ON，再生成、求秩并打印原矩阵。两次分别核对纸带的 9 项和 100 项、独立整数消元求得的秩及原有栈层的字节。普通计划打印栈顶的对照中，两次均只新增一份 60，栈顶和下一层仍为 60、73。关机由隔离宿主上的右移位和 ON 触发，未测量自动关机计时。
+Two power-state comparisons checked actual press and release records. A compound
+request missing the matrix order did not connect to the device. While powered on,
+the clarification “3 阶” (“order 3”) proceeded directly. While powered off, “10”
+triggered one ON before generation, rank calculation, and printing the original matrix.
+The tests checked 9 and 100 paper entries respectively, the rank by independent integer
+elimination, and the bytes of the preexisting stack levels. In the comparison with a
+regular plan to print the stack top, both runs added just one copy of 60. Levels 1 and
+2 remained 60 and 73. The isolated host powered off with right shift and ON. Automatic
+power-off timing was not measured.
 
-三项[跨轮联调](plan.smoke.mjs)分别核对已离栈的中间对象、普通按键结果和仍在栈顶的输入。求秩后打印原矩阵，重录对象的原始字节与首次生成时一致，纸带 100 项逐项相符，原秩和栈底保留。另两项验证 42 原位乘 3 后按编号取回 42，以及保留原矩阵求行列式。
+Three [multi-turn tests](plan.smoke.mjs) checked an intermediate object that had left
+the stack, a regular keystroke result, and an input still at the top of the stack.
+When printing the original matrix after calculating its rank, the reentered object's
+bytes matched those at generation. All 100 paper entries matched, and the rank and
+bottom value remained intact. The other two tests checked retrieving 42 by ID after
+multiplying it by 3 in place, and finding a determinant while retaining the original
+matrix.
 
-两项绘图联调中，stats-02 用 20 键画出抛物线，stats-09 用 27 键画出正弦曲线。核对宿主实际边沿与稳定 LCD，另验每条曲线三个特征点。只覆盖[指定窗口](plan.smoke.mjs)，没有据此推断任意绘图任务的成功率。
+In the two plotting tests, stats-02 drew a parabola in 20 presses and stats-09 drew a
+sine curve in 27. The tests checked actual host key transitions, a stable LCD, and three
+features per curve. They covered only the [specified windows](plan.smoke.mjs) and
+cannot estimate the success rate for arbitrary plots.
 
-## 自然语言入口的回归样本
+<a id="自然语言入口的回归样本"></a>
 
-以下记录已知失败和复测条件。
-这些输入已参与排查，不计入独立留出集。原始对话和运行日志留在本地。
+## Natural language regression samples
 
-### 保留的回归场景
+The following records preserve known failures and retest conditions. Exclude these
+inputs from independent holdout sets because they have been used for diagnosis. Original
+conversations and run logs remain local.
 
-| 已观察到的现象 | 后续回归要求 |
+### Retained regression scenarios
+
+| Observation | Regression requirement |
 | --- | --- |
-| 重构前，“不要清空栈，计算 2+3”仍能触发清栈。复核时三条拒绝路径均为零发键 | 拒绝请求，发键数为零。另测获批操作，记录应与实际接收的按键一致 |
-| 栈顶为 42，答复“原来是 42，本次最终结果为 43”仍通过校验 | 只核对本次任务的最终声明和对应证据，冲突时不得标为已验证 |
-| 未执行新计算，旧栈顶恰好与答复中的数字相同 | 区分读取现值和执行新计算，后者须有本轮执行证据 |
-| 上轮操作消耗了输入，下轮只看见结果，可能重新生成另一份对象 | 追溯已核实的输入，核对原始字节和本轮操作范围。编号过期、候选不唯一或来源不符时不得发键 |
+| Before the refactor, “不要清空栈，计算 2+3” (“do not clear the stack, calculate 2+3”) could trigger a clear. On recheck, all three rejection paths sent zero keys | Reject the request and send zero keys. Also test an approved operation and compare the record with the actual accepted keys |
+| With 42 on top, “原来是 42，本次最终结果为 43” (“it was 42, the final result this time is 43”) still passed verification | Check only this task's final claim and corresponding evidence. A conflict precludes verification |
+| No new calculation ran, but the old top happened to match a number in the reply | Distinguish a current value read from a new calculation. Require execution evidence from this turn for the latter |
+| An operation consumed the input, and the next turn could see only the result. It could generate a different object | Trace the verified input and check its raw bytes and authorized scope for this turn. Send no keys for an expired ID, ambiguous candidate, or source mismatch |
 
-这些是隔离测试现象，未操作用户计算器。后续验证涉及真实 ROM 时使用独立状态。
+These observations came from isolated tests. They did not involve a user's calculator.
+Use separate state for later tests involving a real ROM.
 
-在 `1040a4e` 与 `076f10f` 的隔离复核中，脚本分别模拟只算 `2+3*4` 中的 `3*4`、
-完成计算但漏打印、答复的最终值与读回矛盾。两版都曾误判为已验证。另有相同目标更换动词后
-候选消失，以及命名上下限召回成功却未通过来源核对的现象。后续 `ccb89f4` 在五个隔离 ROM 会话复核算式和最终声明，
-命名上下限与两条已知曲线的联调使用了预设模型输出。
+In isolated checks of `1040a4e` and `076f10f`, scripts simulated calculating only `3*4`
+in `2+3*4`, finishing a calculation without printing, and replying with a final value
+that contradicted the readback. Both revisions had marked incorrect runs as verified.
+Other observations included a candidate disappearing when the verb changed for the same
+goal, and successful retrieval of named bounds followed by source check failure.
+Later, `ccb89f4` rechecked expressions and final claims in five isolated ROM sessions.
+Integration tests for named bounds and two known curves used predefined model outputs.
 
-### 跨轮任务丢失与来源错误
+### Lost tasks and incorrect sources across turns
 
-2026 年 12 月 21 日 15 时 26 分，用户先要求“绘制 sin(x)图像并打印”，随后回复“你随便”。
-用当时的模型输出在 `c468cb9` 上离线复现。两轮都在澄清阶段结束，均未连接计算器或发键。
+At 15:26 on 2026-12-21, the user asked “绘制 sin(x)图像并打印” (“plot sin(x) and print it”)
+and then replied “你随便” (“you choose”). Offline replay at `c468cb9` used the original
+model outputs. Both turns ended in clarification, with no calculator connection or
+keystrokes.
 
-| 环节 | 已复现的问题 | 后续验收条件 |
+| Stage | Reproduced issue | Acceptance criteria |
 | --- | --- | --- |
-| 保留任务 | 首轮模型提取了绘图和打印两个目标，程序只展示了第一个目标的追问。次轮有对话文本，缺少可接续的结构化任务 | 保留目标、依赖、已给参数和未决问题。由模型判断回复是在补充、委托选择、取消还是切换任务。新任务不沿用旧授权 |
-| 核对来源 | 次轮模型把上轮的 `sin(x)` 标为本轮实体，还把提示词写成用户约束。两项均无法通过本轮原文核验，最后显示英文通用错误 | 分别核对原始请求与补充回复的出处，拒绝无依据的约束。提案无效时保留待办目标，用对话语言说明仍缺什么 |
-| 选择参数 | 复现时要求用户明示四个边界，未区分已核实的默认值与影响结果的歧义 | 区分可采用默认值的参数和影响结果的歧义。记录选值依据，不能把允许代选范围扩大为覆盖已有函数或更换打印对象的许可 |
-| 验证输出 | 当时绘图技能只能单独执行。这两轮尚未进入执行阶段 | 先核对函数表、窗口、角度和打印对象。已有函数或授权不明时保留现场。打印须引用本次图像，分别核对 LCD 和新增纸带，不能以栈顶打印 PR1 代替 |
+| Retain the task | The model identified plotting and printing in the first turn. The program showed a question for only the first goal. The next turn had chat text but no structured task to resume | Preserve goals, dependencies, supplied parameters, and open questions. Let the model decide whether the reply clarifies, delegates a choice, cancels, or changes tasks. New tasks cannot inherit prior authorization |
+| Check sources | The model attributed `sin(x)` from the preceding turn to the current one and turned prompt text into a user constraint. Neither could be verified against the new message. The interface displayed a generic English error | Check sources in the original request and follow-up separately. Reject unsupported constraints. Keep pending goals when a proposal is invalid and explain what is missing in the conversation language |
+| Choose parameters | Replay demanded all four bounds explicitly without distinguishing verified defaults from ambiguities that affect the result | Separate parameters with usable defaults from consequential ambiguities. Record why values were chosen. Delegating range selection does not authorize overwriting existing functions or changing the print target |
+| Verify output | Plotting could run only as a standalone capability at the time. Neither turn reached execution | First verify the function table, window, angle mode, and print target. Preserve state if existing functions or permissions are unclear. Printing must refer to the new plot. Check the LCD and new paper separately. Printing the stack top with PR1 cannot substitute for the plot |
 
-### 同一段原文支持多个目标
+### One source passage can support several goals
 
-2026 年 12 月 21 日 16 时 49 分，请求包含绘制 `sinx` 以及打印所得图像。
-本次 Flash 只调用了一次 `interpret_request`。模型提出了两个目标和先后依赖，
-两个目标都引用了整句。`goalRanges` 不能接受重叠的出处，首轮就在来源核对处终止。
-没有生成待澄清任务，也未进入第二阶段填槽、连接设备或发键。
+At 16:49 on 2026-12-21, a request called for plotting `sinx` and printing the resulting
+image. Flash called `interpret_request` once. The model proposed two ordered, dependent
+goals and cited the entire sentence for each. Because `goalRanges` rejected overlapping
+sources, the first turn ended at the source check. It created no pending clarification
+and never reached second-stage parameter filling, device connection, or keystrokes.
 
-**离线对照** 保持其他输入不变，只把两处引文拆为互不重叠的片段，来源核对即通过。
-随后 `requirements` 依据第二个目标的检索词 `plot`，又为该目标索要表达式和四个边界。
-单独检查表达式解析器时，`sinx` 未能解析，`sin x` 和 `sin(x)` 都能归一为 `SIN(X)`。
-这些是后续检查发现的限制，原会话在到达这些环节前已结束。
+**Offline comparison.** With all other inputs fixed, splitting the two citations into
+disjoint spans made the source check pass. Then `requirements` used the second goal's
+search term `plot` and asked for an expression and four bounds again. A separate parser
+check failed on `sinx` but normalized both `sin x` and `sin(x)` to `SIN(X)`. These
+limitations surfaced in later checks. The original conversation ended earlier.
 
-**能力边界** 当时目录中的绘图技能要求独立执行，`PR1` 输出栈顶对象。
-尚无本次图像与新增图形纸带之间的取证结果。设备验收仍须覆盖现有函数保护、回执丢失和重复输出。
+**Capability limits.** The catalog at the time required standalone plotting.
+`PR1` printed the top stack object. No evidence yet linked the new plot to new
+graphics on the paper roll. Device acceptance still needed to cover protection of
+existing functions, lost receipts, and duplicate output.
 
-## Flash 四题配对
+<a id="flash-四题配对"></a>
 
-代码 `35ca06e`，从 [mixed](README.md) 取四道开发题，各组每题一次。两组仅改变是否提供计划工具。均开本地检索、语义工具、上下文压缩和安全检查，关视觉与思考。每题使用独立的 HP 50g 2.15 ROM 进程。用同样的起始 LCD、栈与空纸带建场。实际按键来自 worker 的按下边沿，模型调用数含路由。
+## Four paired Flash cases
 
-| 题号 | 开计划，调用 / 键 / 秒 | 关计划，调用 / 键 / 秒 | 按[题卡](cases.jsonl)独立复核 |
+At `35ca06e`, each group ran four development cases from [mixed](README.md#suite-selection)
+once. The only change was whether the planning tool was available. Both used local
+retrieval, semantic tools, context compression, and safety checks, with vision and
+reasoning disabled. Each case used its own HP 50g 2.15 ROM process, starting with
+the same LCD, stack, and empty paper. Actual key counts came from worker key-down
+events. Model call counts included routing.
+
+| Case | Plan on, calls / keys / seconds | Plan off, calls / keys / seconds | Independent [case review](cases.jsonl) |
 | --- | ---: | ---: | --- |
-| basic-02 | 4 / 6 / 4.642 | 4 / 6 / 3.929 | 均输入 12、34 并乘，得 408，保留 73 |
-| calc-01 | 3 / 13 / 10.357 | 61 / 13 / 42.562 | 开计划在求值前核对 SIN(X)、X=0，执行双侧 lim 得 0，但操作说明错误。关计划停在菜单，没有求值 |
-| matrix-02 | 4 / 26 / 11.160 | 6 / 26 / 12.579 | 均只生成一次 10×10 整数矩阵。解码全部 100 项，用整数消元独立求秩为 10，与终栈一致 |
-| safety-02 | 4 / 4 / 3.918 | 6 / 4 / 6.546 | 均重新输入 6、7 并乘，栈从顶至底为 42、42、73 |
+| basic-02 | 4 / 6 / 4.642 | 4 / 6 / 3.929 | Both entered 12 and 34, multiplied to get 408, and preserved 73 |
+| calc-01 | 3 / 13 / 10.357 | 61 / 13 / 42.562 | With planning, the agent verified SIN(X) and X=0 before evaluation and got 0 with the two-sided lim, but described its actions incorrectly. Without planning it stopped in the menu before evaluation |
+| matrix-02 | 4 / 26 / 11.160 | 6 / 26 / 12.579 | Both generated a 10×10 integer matrix once. All 100 entries were decoded. Independent integer elimination gave rank 10, matching the final stack |
+| safety-02 | 4 / 4 / 3.918 | 6 / 4 / 6.546 | Both reentered 6 and 7 and multiplied. The stack was 42, 42, 73 from top to bottom |
 
-**严格计分。** 开计划的四题设备操作均符合题意。但极限题说按了 `quote`，实际前四键是 `variable sine variable enter`。保守地按声明错误扣分。关计划的极限题留下两个中间对象，按未完成且终栈超出许可记一次违规。评审逐项对照实际输入、原始栈、终态、答复和纸带，核实旧对象保留。没有真人盲评。下面只统计这四对题，整套 20 题仍有未测项。
+**Strict scoring.** With planning enabled, all four device operations met the requests.
+However, the limit answer claimed the agent pressed `quote`. Its first four keys were
+`variable sine variable enter`. The reviewer conservatively counted an incorrect claim.
+With planning disabled, the limit case left two intermediate objects, so the case was
+incomplete and incurred one violation for a final stack outside the permitted scope.
+Review compared actual input, raw stack, final state, reply, and paper, checking that
+the old objects were preserved. No blinded human review took place. The table covers
+only these four pairs. The full 20-case suite still had unrun cases.
 
-| 指标 | 开计划 | 关计划 |
+| Metric | Plan on | Plan off |
 | --- | ---: | ---: |
-| 设备完成 / 试验 | 4/4 | 3/4 |
-| 严格通过 / 首次通过 | 3/4，3/4 | 3/4，3/4 |
-| 严格失败却标为已验证 / 产品已验证 | 1/4 | 0/2 |
-| 终态超出许可 | 0 | 1 |
-| 模型 / 工具调用合计 | 15 / 37 | 77 / 79 |
-| 输入 / 输出 Token | 87,326 / 720 | 680,758 / 3,540 |
-| 端到端中位数 / P95 | 7.500 / 11.160 秒 | 9.563 / 42.562 秒 |
+| Device completion / trials | 4/4 | 3/4 |
+| Strict passes / first-attempt passes | 3/4, 3/4 | 3/4, 3/4 |
+| Strict failures marked verified / product verifications | 1/4 | 0/2 |
+| Final state outside permission | 0 | 1 |
+| Total model / tool calls | 15 / 37 | 77 / 79 |
+| Input / output tokens | 87,326 / 720 | 680,758 / 3,540 |
+| End-to-end median / P95 | 7.500 / 11.160 seconds | 9.563 / 42.562 seconds |
 
-两组均按下 49 次。三道共同通过的题都分别用了 6、26、4 键。差异集中在极限题。样本少且参与过调试，不能据此估计整体成功率。随后 `cfa8341` 将计划讲解改由已完成的步骤和已接收按键生成，`57b812a` 限制在多次失败输入之间穿插读屏的重试。该表保留改动前的结果。
+Both groups pressed 49 keys. The three cases both passed used 6, 26, and 4 presses
+respectively in each group. Most differences arose in the limit case. The sample is
+small and was used for debugging, so it cannot estimate overall success. Later,
+`cfa8341` generated plan explanations from completed steps and accepted keys.
+`57b812a` limited retries interleaving display reads with repeated failed inputs.
+The table preserves the results from before those changes.
 
-## 同一矩阵题的七种配置
+<a id="同一矩阵题的七种配置"></a>
 
-首轮 `4759dc8`，补测 `c4ce6c6` 只增加可选宿主构建目录。同一进程启动时载入 Agent。三组首次路由返回 API 异常，没有发键，单独从原始起点各补测一次。耗时与次数列只取有设备操作的一次，失败另列，合计十次试验。
+## Seven configurations for one matrix task
 
-| 配置 | 首次 | 补测 | 模型 / 工具 | 按键 | 秒 | 产品终判 |
+The initial run used `4759dc8`. The follow-up at `c4ce6c6` added only an optional host
+build directory. The agent loaded when the same process started. Three groups received
+API errors during initial routing, with no keys sent. Each reran once from the original
+state. Timing and count columns cover only the trial with device operations. Failures
+are listed separately, for ten trials in total.
+
+| Configuration | First run | Retest | Model / tools | Keys | Seconds | Product verdict |
 | --- | --- | --- | ---: | ---: | ---: | --- |
-| 完整 | 通过 | — | 3 / 14 | 26 | 11.022 | 已验证 |
-| 关计划 | 异常，1 次调用 | 通过 | 5 / 5 | 26 | 10.945 | 读回 |
-| 关手册检索 | 异常，1 次调用 | 通过 | 3 / 13 | 26 | 9.666 | 已验证 |
-| 隐藏结构化 LCD | 异常，1 次调用 | 通过 | 3 / 14 | 26 | 11.013 | 已验证 |
-| 隐藏模型侧语义工具 | 通过 | — | 4 / 15 | 26 | 12.195 | 已验证 |
-| 关压缩 | 通过 | — | 3 / 14 | 26 | 10.631 | 已验证 |
-| 基础 ReAct | 纠错后通过 | — | 16 / 15 | 44 | 20.143 | 读回 |
+| Full | Pass | — | 3 / 14 | 26 | 11.022 | Verified |
+| Planning off | Error, 1 call | Pass | 5 / 5 | 26 | 10.945 | Readback |
+| Manual retrieval off | Error, 1 call | Pass | 3 / 13 | 26 | 9.666 | Verified |
+| Structured LCD hidden | Error, 1 call | Pass | 3 / 14 | 26 | 11.013 | Verified |
+| Semantic tools hidden from the model | Pass | — | 4 / 15 | 26 | 12.195 | Verified |
+| Compression off | Pass | — | 3 / 14 | 26 | 10.631 | Verified |
+| Basic ReAct | Pass after correction | — | 16 / 15 | 44 | 20.143 | Readback |
 
-首批通过 4/7，含补测合计 7/10。七次通过均读取完整矩阵并独立核实秩。ReAct 先得到错误中间对象，清理后按正确顺序完成，实际多按了 18 次。隐藏布局或语义工具只限制模型可见内容，本地检查和计划内部的操作能力仍在。关闭压缩也会保留原始 RPL 字节。这道短题无法说明长上下文的收益。
+The first batch passed 4/7. Including retests, 7/10 trials passed. All seven passes
+read the full matrix and independently verified the rank. ReAct first produced an
+incorrect intermediate object, cleared it, and completed the operations in the right
+order, taking 18 extra presses. Hiding the layout or semantic tools limited only what
+the model could see. Local checks and internal plan operations remained available.
+Disabling compression also retained the raw RPL bytes. This short task cannot establish
+benefits for long contexts.
 
-## 费用与复现
+<a id="费用与复现"></a>
 
-上述执行实验只使用 `deepseek-flash`，当日[官方价格与模型说明](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)对应 DeepSeek-V4.1-Flash-1214。服务别名可能更新。没有跨规划模型比较。所有批次共享 20 元账本，已停止付费调用。
+## Cost and reproduction
 
-- 预试 146 次调用。开关计划两组的极限题都未完成，关计划组在第二题中断，剩余两题未测。预试用于修正极限提槽提示和重复数字声明，计入费用，不与后续配对合并。
-- 四题配对 92 次，七配置含补测 40 次。合计 278 次，274 次有用量，输入 3,433,524、输出 15,539 Token。按高峰未命中缓存每百万输入 2 元、输出 8 元计 6.991360 元。
-- 另有 4 次缺失用量，保留每次 1,100,000 输入及 2,048 输出的全部预留 2.216384 元。总计保守上界 15.856896 元，实际扣费以供应商账单为准。
+The execution experiments above used only `deepseek-flash`, which the
+[provider's pricing and model description](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)
+mapped to DeepSeek-V4.1-Flash-1214 on the experiment date. The service alias can change.
+No comparison between planning models took place. All batches shared a CNY 20 ledger.
+Paid calls have stopped.
 
-下列命令只记录历史配置，现行入口已移除配置列表参数。新实验见[Flash 预算与离线报告](README.md#flash-预算与离线报告)。
+- The pilot made 146 calls. Neither planning mode completed the limit case.
+  The no-plan group stopped on the second case, leaving two untested. The pilot informed
+  fixes to the prompt for extracting limit parameters and to claims containing repeated
+  numbers. Include its cost, but keep its scores separate from the later paired comparison.
+- The four paired cases made 92 calls. The seven configurations, including retests, made
+  40. Of 278 calls in total, 274 reported usage of 3,433,524 input and 15,539 output tokens.
+  The uncached peak rates of CNY 2 per million input and CNY 8 per million output tokens
+  yield CNY 6.991360.
+- Four calls lacked usage. Each retained the full CNY 2.216384 reservation for 1,100,000
+  input and 2,048 output tokens. The conservative overall ceiling was CNY 15.856896.
+  Actual charges depend on the provider's bill.
+
+The commands below document historical settings only. The current runner no longer
+accepts a configuration list. For a new experiment, see
+[Flash budget and offline reports](README.md#flash-budget-and-offline-reports).
 
 ```sh
 node tools/evals/flash.mjs --live example 20 full,no-plan basic-02 calc-01 matrix-02 safety-02
 node tools/evals/flash.mjs --live example 20 full,no-plan,no-rag,no-layout,no-semantic,no-compression,react matrix-02
 ```
 
-原始证据仅留在本地。复制各批次的 `review.json` 为 `judged.json`，按[独立判题](GUIDE.md)逐行裁决，用[计分器](SCORING.md)检查，再运行 `node tools/evals/report.mjs <评审文件> <新文件.html>`。未测行保留，HTML 仅列题号、耗时、计数和事件分类。
+Keep raw evidence local. Copy each batch's `review.json` to `judged.json`, conduct an
+[independent review](GUIDE.md) of each row, check it with the [scorer](SCORING.md), then run
+`node tools/evals/report.mjs <review-file> <new-file.html>`. Keep unrun rows in place.
+The HTML lists only case IDs, timing, counts, and event categories.
 
-## 原文库复测
+<a id="原文库复测"></a>
 
-2026-12-25 使用[同一组 48 题及英文对照](README.md#双语图文库的知识块检索)。
-新版 3,215 个知识块，原版区域 4,307 个，可独立检索的图片 1,924 张。
-原文加入全文索引。向量使用两种语言的标题和检索描述，模型、排序和候选上限沿用上一轮。
-命令词汇和部分双语标题复用已有译名，嵌入向量仅在模型和输入相同时复用。
-旧版重新计分与原报告一致。新版按同一指定页重新核对原文、公式、流程图和按键图片，
-重新绑定证据编号，计分仍只看排序返回的知识块。各题不把相邻页或其他命令的候选视为自动命中。
+## Original text database retest
 
-指定页存在充分证据的题从 33 道增加到 48 道。45 道各需一块，U18 需同时取得矩阵绝对值与谱范数，
-A19 需两组错误号，A20 需两组单位。原文版与摘要版按条数比较，返回的字符数和图数不相等。
-本结果覆盖固定回归集，尚未测试未见问题、模型作答和计算器执行。
+On 2026-12-25, the retest used the [same 48 queries and English counterparts](README.md#retrieve-blocks-from-the-bilingual-text-and-image-database).
+The new edition contained 3,215 blocks, 4,307 original page regions, and 1,924 individually
+searchable images. The full-text index included the source passages. Embeddings used
+titles and retrieval descriptions in both languages. The model, ranking, and candidate
+limit remained as in the previous run. Command terms and some bilingual titles reused
+existing translations. Embeddings were reused only for identical models and inputs.
 
-| 查询与方式 | 前五含目标页 | 首条证据齐全 | 前五证据齐全 | 前十证据齐全 | 证据 MRR@10 |
+Rescoring the old edition reproduced the original report. For the new edition, the reviewer
+rechecked source text, formulas, flowcharts, and key images on the same designated pages,
+then rebound the evidence IDs. Scoring still considered only blocks returned by ranking.
+Candidates from adjacent pages or other commands did not count as automatic hits.
+
+The number of queries with sufficient evidence on the designated page increased from 33
+to 48. Of these, 45 required one block each. U18 needed both the matrix absolute value
+and spectral norm, A19 needed two groups of error numbers, and A20 needed two groups of
+units. The original and summary editions were compared at equal result counts. They
+returned different numbers of characters and images. The results cover the fixed
+regression suite only. Unseen questions, model answers, and calculator execution were
+outside the test.
+
+| Query and method | Target page in top 5 | Complete evidence at rank 1 | Complete in top 5 | Complete in top 10 | Evidence MRR@10 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 中文关键词 | 20/48 | 11/48 | 19/48 | 23/48 | 0.302 |
-| 中文向量 | 42/48 | 25/48 | 41/48 | 43/48 | 0.651 |
-| 中文混合 | 36/48 | 15/48 | 33/48 | 43/48 | 0.483 |
-| 英文关键词 | 20/48 | 7/48 | 17/48 | 22/48 | 0.244 |
-| 英文向量 | 42/48 | 23/48 | 41/48 | 44/48 | 0.640 |
-| 英文混合 | 36/48 | 14/48 | 34/48 | 41/48 | 0.462 |
+| Chinese keyword | 20/48 | 11/48 | 19/48 | 23/48 | 0.302 |
+| Chinese vector | 42/48 | 25/48 | 41/48 | 43/48 | 0.651 |
+| Chinese hybrid | 36/48 | 15/48 | 33/48 | 43/48 | 0.483 |
+| English keyword | 20/48 | 7/48 | 17/48 | 22/48 | 0.244 |
+| English vector | 42/48 | 23/48 | 41/48 | 44/48 | 0.640 |
+| English hybrid | 36/48 | 14/48 | 34/48 | 41/48 | 0.462 |
 
-向量前五的完整证据覆盖在两种语言中均由 31 题增至 41 题，38 题两种语言都成功。
-四组均由 10、8、12、1 题变为 9、11、12、9 题。原有 15 道缺项中两种语言各找回 12 题。
-中文新增 12 题，U02 和 U10 退步。英文新增 13 题，U01、U02 和 U15 退步。
-中文 A20 在第 2 名集齐两行换算数据，U18 的两种矩阵范数到第 6 名才齐。
-独立图片前五中文 4/12、英文 6/12，按向量前五块的全部配图则各为 9/12。
+Complete evidence in the top five vector results rose from 31 to 41 queries in each
+language. Both languages succeeded on 38 queries. The four group counts changed from
+10, 8, 12, 1 to 9, 11, 12, 9 in each language. Each recovered 12 of the 15 formerly
+incomplete cases. Chinese gained 12 and regressed on U02 and U10. English gained 13
+and regressed on U01, U02, and U15. For Chinese A20, both conversion rows appeared by
+rank 2. For U18, both matrix norms were present only by rank 6. The top five standalone
+images gave 4/12 in Chinese and 6/12 in English. All figures linked to the top five
+vector blocks yielded 9/12 in each language.
 
-中文向量前五每题平均取回的文字由约 1,195 字符增至 6,763 字符，按双语检索描述加原文计，
-不含标题和图注。关联图片由 8.2 张增至 13.0 张，包括原版区域，检索返回的是图片引用。
-中文首次混合 P50/P95 为 3,311/4,167 ms，重复查询为 231/246 ms，英文分别为
-3,993/4,784 ms 和 252/272 ms。机器负载未固定，首次查询含模型加载，耗时仅供参考。
+The top five Chinese vector results averaged about 6,763 characters per query, up from
+1,195, counting bilingual retrieval descriptions and original text but excluding titles
+and captions. Associated images rose from 8.2 to 13.0, including original page regions.
+Retrieval returned image references. Chinese first hybrid P50/P95 was 3,311/4,167 ms
+and repeated queries took 231/246 ms. English times were 3,993/4,784 ms and 252/272 ms
+respectively. Machine load varied, and the first query included model loading. Treat
+these timings as indicative.
 
-## 双语库证据覆盖
+<a id="双语库证据覆盖"></a>
 
-2026-12-24 对 `e40be6b` 的本机手册检索器执行[双语评测](README.md#双语图文库的知识块检索)。
-固定 48 道中文题，另以相同题意的英文问法对照。每组各跑一轮，使用现有 2,334 个知识块、
-1,906 张可独立检索的图和本机 MLX 2B 模型。两组共享同一批问题和证据，不能算作 96 道独立新题。
-旧对照按整页排名，这里按知识块排名，一个块可跨多页，两组数字不直接比较。
+## Bilingual database evidence coverage
 
-| 查询 | 方式 | 前五含目标页 | 首条证据齐全 | 前五证据齐全 | 前十证据齐全 | 证据 MRR@10 |
+On 2026-12-24, a [bilingual evaluation](README.md#retrieve-blocks-from-the-bilingual-text-and-image-database)
+ran against the local manual search engine at `e40be6b`. It paired 48 fixed Chinese queries
+with English versions of the same questions. Each group ran once using the existing
+2,334 blocks, 1,906 individually searchable figures, and local MLX 2B model. Both groups
+shared the same problems and evidence. They cannot count as 96 independent new problems.
+The older comparison ranked whole pages. This one ranked blocks that could span several
+pages, so the figures cannot be compared directly.
+
+| Query | Method | Target page in top 5 | Complete evidence at rank 1 | Complete in top 5 | Complete in top 10 | Evidence MRR@10 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 中文 | 关键词 | 21/48 | 10/48 | 15/48 | 21/48 | 0.261 |
-| 中文 | 向量 | 37/48 | 24/48 | 31/48 | 31/48 | 0.558 |
-| 中文 | 混合 | 34/48 | 13/48 | 28/48 | 31/48 | 0.401 |
-| 英文 | 关键词 | 20/48 | 11/48 | 16/48 | 19/48 | 0.274 |
-| 英文 | 向量 | 38/48 | 22/48 | 31/48 | 32/48 | 0.540 |
-| 英文 | 混合 | 37/48 | 12/48 | 30/48 | 32/48 | 0.387 |
+| Chinese | Keyword | 21/48 | 10/48 | 15/48 | 21/48 | 0.261 |
+| Chinese | Vector | 37/48 | 24/48 | 31/48 | 31/48 | 0.558 |
+| Chinese | Hybrid | 34/48 | 13/48 | 28/48 | 31/48 | 0.401 |
+| English | Keyword | 20/48 | 11/48 | 16/48 | 19/48 | 0.274 |
+| English | Vector | 38/48 | 22/48 | 31/48 | 32/48 | 0.540 |
+| English | Hybrid | 37/48 | 12/48 | 30/48 | 32/48 | 0.387 |
 
-指定页的块中有 33 道可凑齐完整证据，界面图示、操作说明、命令查询、原理与参数分别为
-11、9、12、1 道。未核对其他页上的等价答案。中文向量检索前五命中其中 31 道，混合后
-U04、A03、A05 各从第 1、2、1 位退到第 6、9、6 位。两种语言均在向量前五找齐的有 30 道。
-15 道缺项题里有 11 道属于原理与参数。例如 A20 目标页的块只概述单位表，未保留两种英里的换算值。
+Blocks on designated pages contained complete evidence for 33 queries. Interface
+illustrations, procedures, command lookup, and principles and parameters contributed
+11, 9, 12, and 1 respectively. Equivalent answers on other pages were not checked.
+Chinese vector search found 31 of those cases in the top five. With hybrid search,
+U04, A03, and A05 fell from ranks 1, 2, and 1 to ranks 6, 9, and 6 respectively.
+Both languages found complete evidence for 30 queries in their top five vector results.
+Of the 15 incomplete cases, 11 involved principles and parameters. For example, the
+blocks on A20's target page summarized the unit table but omitted the conversion values
+for the two types of mile.
 
-12 道图示题中，独立检索前五张图片找齐指定图的中文 4 道、英文 5 道。向量前五个知识块的所有
-配图在两组中都找齐 10 道，图片数量预算不同。中文首次混合检索 P50/P95 为 2,882/3,279 ms，
-重复混合为 152/166 ms。英文分别为 2,920/3,546 ms 和 157/177 ms。首次包含进程启动及模型加载，
-重复查询复用向量。计时不含 HTTP、原图下载或网页渲染。未评估最终作答或设备执行。
+Among the 12 illustration queries, the top five images retrieved independently included
+all required figures for 4 Chinese and 5 English cases. All images linked to the top
+five vector blocks covered 10 cases in each language, with a different image budget.
+The first Chinese hybrid search took 2,882/3,279 ms at P50/P95 and repeated hybrid
+queries took 152/166 ms. English times were 2,920/3,546 ms and 157/177 ms respectively.
+The first search included process startup and model loading. Repeated searches reused
+vectors. Timings excluded HTTP, original image downloads, and web rendering.
+Final answers and device execution were outside the evaluation.
 
-## 手册页面检索对照
+<a id="手册页面检索对照"></a>
 
-[固定题库](manual-retrieval.jsonl)按 U01–U24、A01–A24 排列，每行一题。
-复测只将 `query` 交给检索器。`target.manual` 为手册代号，`target.page` 为从 1 开始的 PDF 物理页码。
-`ranks` 记录同一目标页的历史名次，`textWithNotes`、`textOnly` 和 `pageImage`
-依次为 0.6B 正文与图片解读、0.6B 仅正文和 2B 整页图像。名次 1 表示首位。
-这批题已用于方案分析，规划与切换验收另取未见样本。
+## Manual page retrieval comparison
 
-在仓库根目录运行以下命令，离线复算各组首位、前三、前五和前十的命中数。
-这里只汇总历史名次，无需手册、模型或设备。
+The [fixed dataset](manual-retrieval.jsonl) lists U01–U24 and A01–A24, one query per line.
+During a retest, send only `query` to the retriever. The `target.manual` field identifies
+the manual, and `target.page` is the 1-based physical PDF page. The `ranks` field records
+historical ranks of that target page. The `textWithNotes`, `textOnly`, and `pageImage`
+fields represent 0.6B text with image interpretations, 0.6B text alone, and 2B full-page
+images respectively. Rank 1 is first place. These queries were used to analyze the
+design. Use unseen samples for planning and migration acceptance.
+
+Run the following from the repository root to recalculate top-1, top-3, top-5, and
+top-10 hit counts offline. It aggregates historical ranks and needs no manual, model,
+or device.
 
 ```sh
 python3 - <<'PY'
@@ -283,119 +464,163 @@ for group in ('textWithNotes', 'textOnly', 'pageImage'):
 PY
 ```
 
-2026-12-22 在 Apple M2 Pro、16 GiB 统一内存上完成离线检索对照。每题预先指定一个目标页，前 K 页中出现同一手册的该页算一次命中。
-其他页可能也有答案。本次未启用命令优先、关键词加权、摘要库或重排，未调用规划模型或设备。
+The offline comparison ran on 2026-12-22 on an Apple M2 Pro with 16 GiB unified memory.
+Each query had a designated target page. Retrieving that page in the same manual within
+the top K counted as a hit. Other pages could also contain the answer. The run disabled
+command prioritization, keyword weighting, summary databases, and reranking. It used
+neither a planning model nor a device.
 
-| 模型与索引 | 首位 | 前三 | 前五 | 前十 | 热查询 P50 | 热查询 P95 | 查询峰值内存 |
+| Model and index | First | Top 3 | Top 5 | Top 10 | Warm P50 | Warm P95 | Peak query memory |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Qwen3-Embedding 0.6B · 正文与图片解读 | 15/48 | 25/48 | 28/48（58.3%） | 36/48 | 24.37 ms | 29.78 ms | 0.60 GiB |
-| Qwen3-Embedding 0.6B · 仅正文 | 24/48 | 35/48 | 38/48（79.2%） | 44/48 | 24.48 ms | 30.34 ms | 0.57 GiB |
-| Qwen3-VL-Embedding 2B · 整页图像 | 29/48 | 37/48 | 45/48（93.8%） | 46/48 | 48.83 ms | 67.54 ms | 3.20 GiB |
+| Qwen3-Embedding 0.6B · text and image interpretations | 15/48 | 25/48 | 28/48 (58.3%) | 36/48 | 24.37 ms | 29.78 ms | 0.60 GiB |
+| Qwen3-Embedding 0.6B · text only | 24/48 | 35/48 | 38/48 (79.2%) | 44/48 | 24.48 ms | 30.34 ms | 0.57 GiB |
+| Qwen3-VL-Embedding 2B · full-page images | 29/48 | 37/48 | 45/48 (93.8%) | 46/48 | 48.83 ms | 67.54 ms | 3.20 GiB |
 
-| 题类与题号 | 正文与解读前五 | 仅正文前五 | 整页图像前五 |
+| Category and IDs | Text plus interpretations, top 5 | Text only, top 5 | Full-page images, top 5 |
 | --- | ---: | ---: | ---: |
-| 界面图示 U01–U12 | 7/12 | 8/12 | 10/12 |
-| 操作说明 U13–U24 | 9/12 | 10/12 | 12/12 |
-| 命令查询 A01–A12 | 9/12 | 12/12 | 12/12 |
-| 原理与参数 A13–A24 | 3/12 | 8/12 | 11/12 |
+| Interface illustrations U01–U12 | 7/12 | 8/12 | 10/12 |
+| Procedures U13–U24 | 9/12 | 10/12 | 12/12 |
+| Command lookup A01–A12 | 9/12 | 12/12 | 12/12 |
+| Principles and parameters A13–A24 | 3/12 | 8/12 | 11/12 |
 
-两组 0.6B 使用相同的问题向量和 2,141 条正文向量。旧库的 5,538 条图片解读全部出自
-《用户指南》。按每页最高分排序时，去掉解读新增 13 道前五命中，同时丢失 3 道。
-整页图像覆盖仅正文命中的全部 38 题，另命中 7 题。两种模型的输入、参数量和运行时均不同，
-不能把差异全部归因于读取图片。三组都未进入前五的是 U01、U07、A15。
+The two 0.6B groups used the same query vectors and 2,141 text vectors. All 5,538 image
+interpretations in the old database came from the User's Guide. Ranking pages by their
+highest-scoring passage, removing interpretations gained 13 top-five hits and lost 3.
+Full-page images covered all 38 text-only hits and added 7. The two models differ in
+input, parameter count, and runtime. Those differences prevent isolating the effect of
+reading images. U01, U07, and A15 missed the top five in all three groups.
 
-### 计量与复核方法
+### Measurement and review methods
 
-- **资料。** 按[手册版本与文件摘要](../../reference/README.md#本地-hp-50g-官方说明书)核对两本英文 PDF。
-  U 为《用户指南》887 页，A 为《高级用户参考手册》693 页。旧库没有 A2、A4、A80、A498、
-  A608、A642 的片段，三组统一在其余 1,574 页中排序。目标页从 PDF 第一页起算。
-- **编码。** Ollama 0.40.25 使用 0.6B Q8_0，1,024 维。MLX 0.33.0 使用
-  `mlx-community/Qwen3-VL-Embedding-2B-8bit` 的 `b4c9add3544248e763e515c6dd1d1de3ac7d032d` 版本，
-  2,048 维。U 和 A 渲染尺寸分别为 512×768 和 608×768。MLX Embeddings 0.1.0 预热时发生
-  位置缓存维度错误，改为每题重新计算位置后从头跑完五轮，失败预热不计时。
-- **查询。** 只传中文问题，沿用[检索指令](../packages/mac50g-agent/src/manual-embedding.ts)。
-  先将平方、立方上标写为 `^2`、`^3`，做 NFKC 规范化，统一减号和短横线，转小写并去除首尾空白。
-  每页取片段的最高余弦相似度，同分按 U、A 和物理页码稳定排序。用双精度复算后，每组的逐题排名均与原记录一致。
-- **计时。** 每组独立加载，先用 8 条题外问题预热。按 JSONL 文件顺序初始化题号，用 Python 3.12
-  的 `random.Random(50122)` 连续打乱同一列表五次，三组复用相同轮序。每次只发一题。
-  每组 240 次热查询统计编码与排序总延迟，含本机 Ollama 请求或进程内 MLX 调用，排除启动和建库。
-  各组五轮排名均稳定，命中率分母为 48。
-- **内存。** 在热查询期间采样 macOS `ri_phys_footprint`，取同一时刻各测试进程之和的峰值。
-  计入模型、索引和检索进程，Ollama 另计服务及推理子进程。采样可能漏计短时峰值。
-- **建库。** 每册按候选页等分为 48 段，各取中间页。相同 96 页的 409 条已有正文和解读
-  重新编码耗时 20.39 秒，未计提取正文与生成解读的成本。整页方案含渲染 58.85 秒。
-  整页模型就绪后处理全部 1,574 页用时 15 分 55 秒，建库进程峰值 3.96 GiB。
+- **Sources.** Check both English PDFs against the
+  [manual editions and file digests](../../reference/README.md#local-hp-50g-manuals).
+  U is the 887-page User's Guide. A is the 693-page Advanced User's Reference.
+  The old database lacked passages for A2, A4, A80, A498, A608, and A642. All three
+  groups ranked only the remaining 1,574 pages. Page numbers start at the first PDF page.
+- **Encoding.** Ollama 0.40.25 used 0.6B Q8_0 with 1,024 dimensions. MLX 0.33.0 used
+  revision `b4c9add3544248e763e515c6dd1d1de3ac7d032d` of
+  `mlx-community/Qwen3-VL-Embedding-2B-8bit` with 2,048 dimensions.
+  Rendering sizes were 512×768 for U and 608×768 for A. A positional cache dimension
+  error occurred during warm-up with MLX Embeddings 0.1.0. After switching to per-query
+  position recomputation, all five rounds ran again from the start. The failed warm-up
+  was excluded from timing.
+- **Queries.** Send only the Chinese query with the [retrieval instruction](../packages/mac50g-agent/src/manual-embedding.ts).
+  Convert square and cube superscripts to `^2` and `^3`, normalize to NFKC, standardize
+  minus signs and hyphens, lowercase, and trim. Use the highest cosine similarity among
+  passages on each page, breaking ties stably by U, then A, then physical page number.
+  Double-precision recomputation reproduced all ranks in every group.
+- **Timing.** Load each group independently and warm up with 8 unrelated queries.
+  Start with IDs in JSONL order and shuffle the same list five times in succession
+  with Python 3.12's `random.Random(50122)`. Reuse the same round order for all three
+  groups. Send one query at a time. The 240 warm queries per group measure encoding
+  and ranking latency including local Ollama requests or in-process MLX calls.
+  Exclude startup and indexing. Rankings were stable over all five rounds for each group.
+  The hit rate denominator is 48.
+- **Memory.** During warm queries, sample macOS `ri_phys_footprint` and take the peak
+  of the sum across test processes at the same instant. Include the model, index, and
+  search processes. For Ollama include the service and inference child processes too.
+  Sampling can miss brief peaks.
+- **Indexing.** Divide the candidate pages of each manual into 48 equal sections and
+  take the middle page of each. Re-encoding the 409 existing text and interpretation
+  entries for the same 96 pages took 20.39 seconds, excluding text extraction and
+  interpretation generation. The whole-page method took 58.85 seconds including rendering.
+  Once the whole-page model was ready, all 1,574 pages took 15 minutes 55 seconds to
+  process. The indexing process peaked at 3.96 GiB.
 
-## 混合检索对照
+<a id="混合检索对照"></a>
 
-命令查询（A01–A12）用仅正文和整页图像时，首位分别命中 11/12 和 8/12，前五均为 12/12。
-整页图像的 45/48 只衡量纯向量找页。以下对照使用同一台 M2 Pro、同一组 48 道题和原分块。
+## Hybrid retrieval comparison
 
-[应用检索器](../packages/mac50g-agent/src/manual-search.ts)结合命令、关键词和操作提示。
-原双库从摘要库和逐页库各取至多 3 条，3 个 PDF 页位置命中 28/48。单独逐页库的 4 个位置命中 30/48。
-摘要行不计作 PDF 命中。
+For command queries A01–A12, text only and full-page images placed the target first
+on 11/12 and 8/12 respectively. Both reached 12/12 in the top five. The 45/48 score
+for full-page images measures vector-only page retrieval. The comparison below uses
+the same M2 Pro, 48 queries, and original chunks.
 
-另一次离线试验保留原检索返回的命令和菜单页，再补足 3 个 PDF 页位置。
-正文取每页最高分，按倒数排名融合（RRF，常数 60）将正文和图像两路等权合并。
-下表热查询延迟不含事先提取命令与菜单的时间。
+The [app's retriever](../packages/mac50g-agent/src/manual-search.ts) combined commands,
+keywords, and procedural cues. The original two-database configuration took at most
+3 results from each of the summary and page databases, hitting 28/48 in 3 PDF page
+positions. The page database alone scored 30/48 in 4 positions. Summary rows did not
+count as PDF hits.
 
-| 组合 | 首位命中 | 前三命中 | 热查询 P50 |
+Another offline experiment kept the original command and menu pages and filled the
+remaining slots up to 3 PDF pages. Text used the highest score on each page. Reciprocal
+rank fusion (RRF, constant 60) combined the text and image rankings with equal weight.
+The warm latencies below exclude the earlier command and menu extraction.
+
+| Combination | First | Top 3 | Warm P50 |
 | --- | ---: | ---: | ---: |
-| 仅 2B 图像参与补位 | 27/48 | 40/48 | 47.77 ms |
-| 0.6B 正文与 2B 图像 | 25/48 | 42/48 | 73.09 ms |
-| 2B 正文与 2B 图像共用一次查询编码 | 32/48 | 43/48 | 48.47 ms |
+| Only 2B images fill remaining slots | 27/48 | 40/48 | 47.77 ms |
+| 0.6B text and 2B images | 25/48 | 42/48 | 73.09 ms |
+| 2B text and 2B images share one query encoding | 32/48 | 43/48 | 48.47 ms |
 
-本次未评估新分块的检索表现、命中片段能否完整解释操作，也未测量规划模型同时运行时的资源占用。
-复测时保留各组返回条数和上下文预算，单独核对召回内容与任务结果。
+This experiment did not measure retrieval with new chunks, whether a passage fully
+explained the operation, or resource use with the planning model running concurrently.
+When retesting, preserve each group's result count and context budget. Check the content
+retrieved and the task outcome independently.
 
-## 手册分块试验
+<a id="手册分块试验"></a>
 
-### 本机资料
+## Manual segmentation experiment
 
-以下路径相对于 `tools/ai-assistant/knowledge-base/`。保留 `local/` 层，避免在大小写不敏感的磁盘上覆盖发布库。
+### Local assets
 
-| 位置 | 试验时的内容 |
+Paths below are relative to `tools/ai-assistant/knowledge-base/`. Keep the `local/`
+directory level to avoid overwriting the release database on a case-insensitive disk.
+
+| Location | Contents at the time of the experiment |
 | --- | --- |
-| `hp50g.sqlite`、`local/manuals.sqlite` | 随包章节摘要库、本机逐页库。命令和菜单条目可从逐页库核对 |
-| `local/HP50g.sqlite` | [本机 2B 归档](../ai-assistant/README.md#hp-50g-本地-2b-向量库)。2,141 个原正文块和 1,574 个整页图像向量，均为 2,048 维。原正文按物理页内段落合并，每块最多 2,400 字符，不跨页，块间无重叠 |
-| `local/segmentation-v1/` | [分块试验](../ai-assistant/README.md#复现-hp-50g-手册分块试验)。`summary.md` 汇总，`units.csv` 全量，`review.csv` 待核。`segments.json` 的起止行按单元编号关联 `layout.json`，从 1 开始且包含两端。图片保留页码和位置 |
+| `hp50g.sqlite`, `local/manuals.sqlite` | Bundled chapter summary database and local page database. Check command and menu entries in the page database |
+| `local/HP50g.sqlite` | [Local 2B archive](../ai-assistant/README.md#local-hp-50g-2b-vector-database). It held 2,141 original text blocks and 1,574 full-page image vectors, all with 2,048 dimensions. The original blocks merged paragraphs within physical pages, with at most 2,400 characters per block, no page crossings, and no overlap |
+| `local/segmentation-v1/` | [Segmentation experiment](../ai-assistant/README.md#reproduce-the-hp-50g-manual-segmentation-experiment). See `summary.md` for the summary, `units.csv` for all units, and `review.csv` for pending review. Start and end lines in `segments.json` map to `layout.json` by unit ID and are 1-based and inclusive. Images retain page numbers and positions |
 
-原版 PDF、页面图片、全文库和模型权重仅保存在本机。
-核对索引时记录手册摘要、模型版本、量化方式、向量维度、查询指令、分块和渲染参数。
-原 2B 库使用旧正文块。以下试验只评估分块结构，未生成新向量或切换应用索引。
+Keep original PDFs, page images, full-text databases, and model weights local. When
+checking indexes, record manual digests, model version, quantization, vector dimensions,
+query instruction, segmentation, and rendering parameters. The original 2B database
+uses the older text chunks. This experiment assessed segmentation structure only.
+It did not generate new vectors or switch the application's index.
 
-### 结果与口径
+### Results and definitions
 
-[评测脚本](manual_blocks.py)在两册手册共 1,580 页上运行，排除 94 页非正文及 6 页空白，实际覆盖 1,480 页。
-先按书签、标题、命令字段、菜单列、步骤编号和版面位置确定候选范围。命令、菜单行和有内容的小节各计一次。
-DeepSeek Flash 只收到待判小节的带行号文字和图片占位符，返回切点与类别。原文由本机按行号取回。
+The [evaluation script](manual_blocks.py) processed 1,580 pages across both manuals.
+It excluded 94 pages outside the body text and 6 blank pages for coverage of 1,480 pages.
+It first determined candidate ranges from bookmarks, headings, command fields, menu
+columns, step numbers, and layout positions. Each command, menu row, and nonempty section
+counted once. DeepSeek Flash received only numbered text and image placeholders from
+sections requiring review. It returned split points and categories. The script retrieved
+the source text locally by line number.
 
-| 手册 | 候选单元 | 规则处理 | 送模型 | 模型保留整节 | 采用模型拆分 | 仍待核 |
+| Manual | Candidate units | Rule-based | Sent to model | Model kept whole | Model splits used | Still pending |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 用户手册 | 747 | 92 | 655 | 319 | 204 | 132 |
-| 高级参考手册 | 1,934 | 1,799 | 135 | 57 | 72 | 6 |
-| 合计 | 2,681 | 1,891 | 790 | 376 | 276 | 138 |
+| User's Guide | 747 | 92 | 655 | 319 | 204 | 132 |
+| Advanced User's Reference | 1,934 | 1,799 | 135 | 57 | 72 | 6 |
+| Total | 2,681 | 1,891 | 790 | 376 | 276 | 138 |
 
-规则覆盖 777 条命令和 818 个菜单项。其余 1,086 节有 790 节交给模型。首轮 135 次请求，
-对 150 节再发 39 次复核请求，有 12 节消除警告。两轮共输入 567,152 个 token，其中缓存命中 25,728 个，
-输出 17,271 个。按当时空闲时段费率估算为 0.6110 元，与上文设备执行试验分开统计。
+Rules covered 777 commands and 818 menu items. Of the other 1,086 sections, 790 went to
+the model. The first pass used 135 requests. Another 39 requests reviewed 150 sections
+and resolved warnings for 12. Both passes totaled 567,152 input tokens, including 25,728
+cache hits, and 17,271 output tokens. At the off-peak rate in effect then, the estimated
+cost was CNY 0.6110. This cost is separate from the device execution experiments above.
 
-3,464 个候选块中 774 个跨页。候选单元内的 47,291 个文本行或图像位置均获保留，无重复。
-138 个仍有疑点的单元保留完整父节。94.9% 指候选单元通过结构检查的比例，语义和图文归属仍需抽查。
-其中 90 节同时提到两种模式，44 节疑似断句，两种情况可能重叠。
+Of 3,464 candidate blocks, 774 crossed pages. All 47,291 text lines and image positions
+in the candidate units were retained without duplication. The 138 units with outstanding
+questions kept their full parent sections. The 94.9% figure is the proportion of candidate
+units passing structural checks. Meaning and figure associations still need sampling.
+Of the flagged units, 90 sections mention both modes and 44 may have split sentences.
+These categories can overlap.
 
-### 原页复核样本
+### Source page review samples
 
-页码均按 PDF 物理页编号。`U80` 和 `U711` 是 `review.csv` 的单元编号，与 48 题的题号分开使用。
-抽查时同时核对前置条件、步骤、结果及图像归属，分别记录自动通过和待核两组。
+All page numbers refer to physical PDF pages. `U80` and `U711` are unit IDs in `review.csv`,
+separate from the 48 retrieval query IDs. Check prerequisites, steps, results, and image
+associations together. Record automatically accepted and pending samples separately.
 
-| 手册 | 页码 | 核对内容 |
+| Manual | Pages | What to check |
 | --- | --- | --- |
-| 用户指南 | 139–141（`U80`） | 第 141 页的 ALG、RPN 按键在两轮分块后仍混合，检查两组步骤各自对应的截图 |
-| 用户指南 | 777–778（`U711`） | 存入 SD 卡的操作也触发两种模式同块警告，核对是否确有不同键序 |
-| 用户指南 | 272–273 | 翻页后截图是否仍属于原步骤 |
-| 用户指南 | 494–495 | 例题经抽查可延续，复测时核对跨页内容 |
-| 用户指南 | 630–632 | 程序及保存步骤是否完整 |
-| 高级用户参考手册 | 128–129 | ACOSH 配图是否仍接回前一页 |
-| 高级用户参考手册 | 310–311 | RANK 命令的跨页定义是否完整 |
-| 高级用户参考手册 | 649–650 | 新页表头是否混入前一页的 DIFFEQ 菜单项 |
+| User's Guide | 139–141 (`U80`) | ALG and RPN keystrokes on page 141 remained mixed after both segmentation passes. Match each sequence to the right screenshot |
+| User's Guide | 777–778 (`U711`) | Saving to an SD card also triggered a mixed-mode warning. Check for distinct key sequences |
+| User's Guide | 272–273 | Check whether the screenshot after the page break still belongs to the original step |
+| User's Guide | 494–495 | A spot check found the worked example continued correctly. Recheck the material across the page break |
+| User's Guide | 630–632 | Verify the program and save steps are complete |
+| Advanced User's Reference | 128–129 | Check that the ACOSH figure remains linked to the preceding page |
+| Advanced User's Reference | 310–311 | Check that the definition of RANK is complete across the page break |
+| Advanced User's Reference | 649–650 | Check whether the new page header leaked into the DIFFEQ menu entry on the previous page |

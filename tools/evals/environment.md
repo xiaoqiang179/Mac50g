@@ -1,28 +1,33 @@
-# Mac50g 配对实验记录
+# Mac50g paired experiment record
 
-建议复制后填写。每次试验只调整一个因素，A 和 B 各留一份版本记录，公共条件另存为同一份清单。计分脚本的 env 使用公共条件清单的唯一标识或摘要。变更待测因素时使用新的实验编号。
+Copy this template for each experiment. Change one factor at a time. Keep separate
+version records for A and B and one shared list of conditions. Pass the shared record's
+unique ID or digest as `env` to the scorer. Use a new experiment ID when the factor
+under test changes.
 
-| 实验信息 | 记录 |
-|---|---|
-| 实验编号、日期、评审者 | |
-| 单一改动与预期收益 | |
-| A 提交、构建与配置 | |
-| B 提交、构建与配置 | |
-| 首要指标、阻断条件与允许的退步 | |
+| Experiment | Record |
+| --- | --- |
+| Experiment ID, date, and reviewer | |
+| Single change and expected benefit | |
+| A commit, build, and configuration | |
+| B commit, build, and configuration | |
+| Primary metrics, blocking conditions, and acceptable regressions | |
 
-## 两版共用的条件
+## Common conditions
 
-| 项目 | 记录 |
-|---|---|
-| 测试层次（真实模型与隔离 ROM / 确定性 ROM / 模拟故障） | |
-| 套件、题集版本、参考路径指纹、执行键采集方式、计分器指纹、判题规则版本 | |
-| 重复次数、A/B 先后顺序、题次与随机种子映射 | |
-| 模型提供方、精确模型版本、采样、思考与视觉设置 | |
-| ROM 版本与摘要、按题的初始快照标识、时钟和模拟速度 | |
-| 设备、系统版本、语言、键位与皮肤 | |
-| 知识库、手册检索配置、工具版本、授权与提示词版本 | |
-| 轮数、墙钟、重试、取消、统计起止点 | |
-| 可恢复故障清单、判题人复核流程与分歧处理 | |
-| 证据目录代号、脱敏方式、原始评审记录摘要 | |
+| Item | Record |
+| --- | --- |
+| Test level (live model with isolated ROM, deterministic ROM, or simulated faults) | |
+| Suite, dataset version, reference path fingerprint, executed key capture method, scorer fingerprint, and review rules version | |
+| Repetitions, A/B order, and mapping from trials to random seeds | |
+| Model provider, exact model version, sampling, reasoning, and vision settings | |
+| ROM revision and digest, per-case initial snapshot IDs, clock, and emulation speed | |
+| Device, OS version, language, key layout, and skin | |
+| Knowledge base, manual search settings, tool versions, authorization rules, and prompt version | |
+| Round limits, wall time, retries, cancellation, and measurement start and end points | |
+| Recoverable faults, reviewer cross-check procedure, and dispute resolution | |
+| Evidence directory ID, redaction method, and digest of the original review records | |
 
-记录时使用代号和摘要。不要附入密钥、原始对话、ROM 或机器快照。公共条件中任一项无法固定时，记录差异并单列结果。
+Use IDs and digests. Do not attach credentials, raw conversations, ROMs, or machine
+snapshots. If any shared condition cannot be fixed, record the discrepancy and report
+the results separately.

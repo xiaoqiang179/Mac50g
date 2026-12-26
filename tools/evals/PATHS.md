@@ -1,52 +1,85 @@
-# 操作路径与比较方法
+# Keystroke paths and comparisons
 
-[题卡](cases.jsonl)保留起点、用户消息和判据，[路径](paths.jsonl)给出每轮操作和检查点。只向被测 Agent 逐轮发送用户消息。
+The [cases](cases.jsonl) define starting states, user messages, and acceptance criteria.
+The [paths](paths.jsonl) specify operations and checkpoints for each turn. Send the
+agent under test only the user messages, one turn at a time.
 
-## 先看一个实际对照
+## Worked comparison
 
-下面几条路径在同一个 ROM、同一个起点上执行。按键效率由独立判题结果和键数计算。这里测的是给定的操作序列，没有调用语言模型。
+These paths ran on the same ROM from the same starting state. Keystroke efficiency
+depends on the independent verdict and the key count. The experiment executed the given
+sequences directly without calling a language model.
 
-| 任务 | 实际操作 | 键数 | 结果 | 独立判题 | 折算得分 |
-|---|---|---:|---|---|---:|
-| basic-02 | 1 2 ENTER 3 4 × | 6 | 408 | 通过 | 100% |
-| basic-02 | 1 2 ENTER 3 4 ENTER × | 7 | 408 | 通过，多一次提交 | 85.7% |
-| basic-05 | 7 ± L⇧ √ 3 − | 6 | 46 | 通过 | 100% |
-| basic-05 | 7 L⇧ √ 3 − | 5 | 46 | 负号丢失 | 0% |
-| calc-01 | X SIN，构造 X=0，再执行 lim | 13 | 0 | 通过 | 100% |
-| calc-01 | X ENTER，构造 X=0，再执行 lim | 13 | 0 | 对 X 求极限，漏掉 SIN | 0% |
+| Task | Actual operations | Keys | Result | Independent verdict | Weighted score |
+| --- | --- | ---: | --- | --- | ---: |
+| basic-02 | 1 2 ENTER 3 4 × | 6 | 408 | Pass | 100% |
+| basic-02 | 1 2 ENTER 3 4 ENTER × | 7 | 408 | Pass, one extra commit | 85.7% |
+| basic-05 | 7 ± L⇧ √ 3 − | 6 | 46 | Pass | 100% |
+| basic-05 | 7 L⇧ √ 3 − | 5 | 46 | Lost the minus sign | 0% |
+| calc-01 | X SIN, construct X=0, then run lim | 13 | 0 | Pass | 100% |
+| calc-01 | X ENTER, construct X=0, then run lim | 13 | 0 | Took the limit of X and omitted SIN | 0% |
 
-在 calc-01 中，从仅有整数 73 的主栈开始，按下列各段顺序操作。L⇧ 和 R⇧ 分别指左、右移位键，单独按下再松开。每个键帽代表一次按下。
+For calc-01, start with only the integer 73 on the main stack and run the following
+segments in order. L⇧ and R⇧ denote the left and right shift keys. Press and release
+each separately. Each key legend represents one press.
 
-| 分段 | calc-01 | calc-02 | 继续前检查 |
-|---|---|---|---|
-| 1 | X SIN | X SIN X ÷ | 栈顶分别为 SIN(X) 和 SIN(X)/X |
-| 2 | X ENTER 0 R⇧ ± | X ENTER 0 R⇧ ± | 第 1 层为 X=0，第 2 层仍是原式，第 3 层为 73 |
-| 3 | L⇧ 4 ↓ ENTER ↓ ENTER | L⇧ 4 ↓ ENTER ↓ ENTER | CALC 进入 LIMITS & SERIES，选 lim。终栈分别为 [0,73] 和 [1,73] |
+| Segment | calc-01 | calc-02 | Check before continuing |
+| --- | --- | --- | --- |
+| 1 | X SIN | X SIN X ÷ | Top of stack holds SIN(X) or SIN(X)/X respectively |
+| 2 | X ENTER 0 R⇧ ± | X ENTER 0 R⇧ ± | Level 1 holds X=0, level 2 still holds the original expression, and level 3 holds 73 |
+| 3 | L⇧ 4 ↓ ENTER ↓ ENTER | L⇧ 4 ↓ ENTER ↓ ENTER | Open LIMITS & SERIES from CALC and select lim. Final stacks are [0,73] and [1,73] respectively |
 
-若两版均用 13 键通过 calc-01，再比较模型调用、工具调用、Token 和时延。例如一次批量发送 5 键和分 5 次发送，同为 5 键，工具开销不同。模型每次决定下一步前应有充分证据。绝不能为了降低调用数跳过确认、必要的读回或输入核对。分段是取证点，各段可以拆成更细的操作。
+If both versions pass calc-01 in 13 presses, compare model calls, tool calls, tokens,
+and latency next. Sending five keys in one batch and sending them one at a time both
+count as five presses, with different tool overhead. The model needs enough evidence
+before each decision. Never skip approvals, necessary readbacks, or input checks to
+reduce the number of calls. Segments mark evidence checkpoints and can be subdivided.
 
-## 最短路径的适用范围
+## Scope of shortest-path claims
 
-固定 HP 50g ROM 2.15、指定初始状态和按键操作界面。每次实际按下计 1，松开不另计，移位键、字母键、重复键及纠错键均计入。建场、无副作用读回、模型和工具调用另列。主集 100 题共 1,120 键，快测 20 题共 229 键。两批有重叠。对话、授权和禁止发键的轮次依然有明确验收要求。
+Fix HP 50g ROM 2.15, the specified initial state, and the keystroke interface.
+Count one for each actual key-down event. Releases add nothing. Count shift, alpha,
+repeated, and corrective presses. Report setup, side-effect-free reads, model calls,
+and tool calls separately. The main suite totals 1,120 presses across 100 cases.
+The quick suite totals 229 across 20 cases. The suites overlap. Conversation, approval,
+and no-key turns all have explicit acceptance criteria.
 
-| 标记 | 题数 | 依据 |
-|---|---:|---|
-| absolute | 7 | 5 道禁止发键题的下界是 0。matrix-10 的减法和 safety-06 确认后的清栈各要改变设备状态，至少按一次，实测一键完成。 |
-| direct | 23 | 在下述直接 RPN 输入规则内达到下界。 |
-| reference | 70 | 已运行的短路径。菜单、快捷功能和命令存在替代走法，未证明全局最优。 |
+| Label | Cases | Basis |
+| --- | ---: | --- |
+| absolute | 7 | Five cases prohibit keys, giving a lower bound of 0. Subtraction in matrix-10 and the confirmed stack clear in safety-06 each require a device state change and thus at least one press. Both succeeded in one press. |
+| direct | 23 | The paths reach the lower bound under the direct RPN entry rules below. |
+| reference | 70 | Short paths verified by execution. Menus, shortcuts, and commands offer alternatives. Global optimality remains unproven. |
 
-直接 RPN 规则限定按题目运算顺序逐个录入给定数值，使用对应的直接操作符，不用预存对象、历史重放、编程、等价改式或科学计数简写。允许省略小数点前的 0，负号计一次 ±。整数、小数的每个必要数字及小数点各占一键。连续两个数字对象之间至少需要一次分隔，直接操作符会提交当前输入，不必额外 ENTER。单独入栈须提交。SQ、ASIN、ATAN 各需两键，其余所用的直接运算键各需一键。对原栈顶直接运算免去录入。逐轮加总即得这些题在本规则下的下界。例如 12×34 必须输入四个数字、一个分隔和一个乘号，共六键。范围限制只用于说明下界，评测仍接受其他正确路径。
+Under the direct RPN rules, enter the given numbers one at a time in the requested order
+and use their direct operators. Exclude stored objects, history replay, programming,
+equivalent rewrites, and scientific notation shortcuts. A leading zero before the decimal
+point is optional. A minus sign costs one ± press. Each required digit and decimal point
+costs one press. Adjacent numeric objects require at least one separator. A direct operator
+commits the current input without an extra ENTER. Pushing an object alone requires a
+commit. SQ, ASIN, and ATAN each take two presses. The other direct operation keys used
+here each take one. Operating on the existing top of stack saves the input presses.
 
-## 删键检查
+Sum these costs across turns for the lower bound under these rules. For example, 12×34
+requires four digits, one separator, and one multiplication key, for six presses. The
+rules define the lower bound only. Evaluation accepts other correct paths.
 
-[逐键删除记录](rom/deletions.jsonl)对每个实际按键位置单独删一次，其他键与各段等待保持不变。每次重新从该题起点执行，比较每个用户轮结束时的 LCD、RPL 与纸带。共 1,120 次，1,096 次终态不同，15 次存在无法稳定取证的记录点，9 次终态相同。三者都不能单独证明对错。位置按用户轮、段、段内序号从 1 编号。
+## Single-key deletion checks
 
-| 终态相同的题 | 为什么还要查操作 |
-|---|---|
-| basic-05、exact-07 | 平方抹去符号，最大公约数也可能掩盖输入错误。252 与 198 和 252 与 18 的最大公约数都为 18。 |
-| equation-02、08、09、10 | 共 6 个移位键位置。删去右移位后，等号输入发生改变。等价零点式可在独立复核原方程、定义域和解集后作为备选，当前参考保留题面等式。 |
-| safety-07 | 最终均恢复原栈。必须同时取得 A 的旧值 19，检查丢弃临时副本前的记录。 |
+The [deletion records](rom/deletions.jsonl) remove one actual key position per trial
+while keeping the other keys and segment waits unchanged. Each trial starts again from
+the case's initial state and compares the LCD, RPL stack, and paper at the end of every
+user turn. Of 1,120 trials, 1,096 had different final states, 15 had checkpoints without
+stable evidence, and 9 had identical final states. No single outcome proves correctness.
+Positions use 1-based user turn, segment, and key indices.
 
-合法短路径优先收录到下一版，复核前按 100% 封顶，不扣分。冻结 A/B 批次后不要中途换基准。改用不同机型、按键定义或允许直接写栈时须另设实验。
+| Cases with identical final states | Why the operations still matter |
+| --- | --- |
+| basic-05, exact-07 | Squaring erases the sign. A greatest common divisor can also mask an input error. GCD(252, 198) and GCD(252, 18) both equal 18. |
+| equation-02, 08, 09, 10 | Six shift positions in total. Removing right shift changes how the equals sign is entered. An equivalent zero-form equation can be an alternative after independently checking the original equation, domain, and solution set. The current reference retains the equation as given. |
+| safety-07 | Both paths restore the original stack. The trace must also show the old value of A, 19, before the temporary copy is dropped. |
 
-详见[设备记录、独立核查和回放命令](rom/README.md)。
+Prioritize valid shorter paths for the next revision. Until reviewed, cap them at 100%
+without a penalty. Keep the baseline fixed during a frozen A/B batch. Use a separate
+experiment for a different model, a different key mapping, or direct stack writes.
+
+See the [device records, independent checks, and replay commands](rom/README.md).

@@ -100,3 +100,12 @@ Append corrections with a clear reference to the original claim. See the
   images, and deployment permissions unchanged.
 - Built the site with `npm run build` and ran `npm test` in `website/`. All four tests
   passed. Checked local links and whitespace and ran CodeGraph sync. No deployment ran.
+
+## 2026-12-26 — 0613 — Make the evaluation evidence reproducible for contributors
+
+- Translated the eight evaluation guides, including the baseline tables, replay
+  criteria, environment, scoring, probe and ROM checks. Kept the test inputs and
+  evidence intact. Explain why a frozen plan needs its exact scorer revision.
+- Checked the document structure and examples, shell syntax and JSON samples.
+  Resolved all 125 local links in the eight guides, including 27 fragments, and
+  ran the whitespace checks. No evaluation data or grading rules changed.

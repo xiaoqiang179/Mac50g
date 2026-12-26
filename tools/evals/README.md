@@ -1,96 +1,144 @@
-# Mac50g Agent 评测
+# Mac50g agent evaluation
 
-从仓库根目录运行，需要 Node.js 20 以上和项目使用的 pnpm。首次使用运行 `pnpm --dir tools install`。保留的评审表与证据只放在已忽略的 `tools/evals/runs/` 下。
+Run commands from the repository root with Node.js 20 or later and the project's pnpm
+version. The first time, run `pnpm --dir tools install`. Keep review forms and evidence
+only in the Git-ignored `tools/evals/runs/` directory.
 
 ```sh
 pnpm --dir tools test:eval
 ```
 
-日常 `pnpm --dir tools test` 也会运行评测自检。自检核对真实题库、逐轮路径和计分规则，合成成绩仅用于测试计分器。运行时不需要账号、网络、ROM 或 GUI。
+The regular `pnpm --dir tools test` command also runs these self-checks. They verify the
+actual cases, per-turn paths, and scoring rules. Synthetic results exercise the scorer
+only. The checks require no account, network access, ROM, or GUI.
 
-## 调试器离线联调
+<a id="调试器离线联调"></a>
 
-在可运行 AppKit 的 macOS 桌面会话中执行。命令使用独立临时目录，退出时移除本次生成的合成记录。
+## Offline debugger integration
+
+Run this in a macOS desktop session that can run AppKit. The command uses a private
+temporary directory and removes the synthetic records it created on exit.
 
 ```sh
 pnpm --dir tools eval:debugger
 ```
 
-先由真实 SDK 编码请求、模拟 HTTP 流返回两次无效提案，再由 Agent 写入与产品同格式的 JSONL。
-通过主菜单快捷键和 WebKit 主文档消息打开同一记录，检查首错、两份原始提案、模型上下文、
-图片引用、重试原因、零发键和脱敏导出。模型、手册材料和设备都是固定的测试替身。
-这项测试不访问模型服务、不读取个人对话、不加载 ROM，也不计入计算成功率。
+The actual SDK encodes the requests. A simulated HTTP stream returns two invalid proposals.
+The agent writes JSONL in the same format as the app. The test opens the same record through
+the main menu shortcut and a WebKit main-frame message. It checks the first error, both
+raw proposals, model context, image references, retry reason, zero keys sent, and redacted
+export. The model, manual material, and device are fixed test doubles. This test never
+contacts a model service, reads personal conversations, or loads a ROM. Exclude it from
+calculation success rates.
 
-## 套件划分
+## Suite selection
 
-| 套件 | 题数 | 消息数 | 用途 |
-|---|---:|---:|---|
-| quick | 20 | 22 | 每类 01–02，快速检查 |
-| dev | 80 | 92 | 每类 01–08，开发和调试 |
-| holdout | 20 | 23 | 每类 09–10，预留给阶段验收 |
-| mixed | 20 | 22 | 开发集内按来源分层观察 |
-| full | 100 | 115 | 主集全部十类，含留出题 |
-| sim | 14 | 16 | 历史模拟故障题卡，仅供复核与计分，不混入 ROM 成绩 |
+| Suite | Cases | Messages | Purpose |
+| --- | ---: | ---: | --- |
+| quick | 20 | 22 | Cases 01–02 in each category for a quick check |
+| dev | 80 | 92 | Cases 01–08 in each category for development and debugging |
+| holdout | 20 | 23 | Cases 09–10 in each category reserved for phase acceptance |
+| mixed | 20 | 22 | A sample stratified by source within the development suite |
+| full | 100 | 115 | All ten categories in the main suite, including holdout cases |
+| sim | 14 | 16 | Historical simulated faults for review and scoring only, reported separately from ROM results |
 
-`mixed` 是小规模的固定样本。8 题来自历史任务，其中 5 题保留核心问题并改写表述，3 题简化金融参数。另选 6 题覆盖功能、4 题检查易混淆情形、2 题组合多轮操作。具体题号见 [mixed](score.mjs)。40/30/20/10 仅指这 20 题的设计比例。其余套件不推断来源分布。库中不保存原始会话。留出题公开可见，属于流程约定，若用来调试就需另建盲测集。禁止把不同套件相加报总题量。
+`mixed` is a small, fixed sample. Eight cases come from past tasks. Five preserve the
+core problem with different wording and three simplify financial parameters. Six cover
+features, four test easily confused situations, and two combine operations across turns.
+See [mixed](score.mjs) for the IDs. The 40/30/20/10 design ratio applies only to these
+20 cases. Do not infer source distributions for the other suites. The repository contains
+no raw conversations. Holdout cases are public and reserved by convention. If you use
+them to debug, create a separate blind set. The suites overlap, so never sum their counts
+as a total.
 
-## 序列原型的 16 题对照
+<a id="序列原型的-16-题对照"></a>
 
-[`sequence-16-v1`](sequence/cases.mjs) 固定 Q01–Q16、初始条件、对象类型、层序、录入次数和打印要求。
-它与主集、手册检索题和故障集分开。答题只取 `query`，其余字段仅供独立评审。
-新增任务另建版本，禁止改题后沿用同一组成绩。
+## Comparing the 16 sequence prototype cases
 
-每题从独立的 HP 50g ROM 2.15、RAD、DEC、RPN、精确模式、旧值 73 和空纸带开始。
-[计分器](sequence/score.mjs)按首次提交和最终累计轨迹分别判定。它核对实际按键边沿、回执、
-每步栈和模式，跨补救累计录入与打印，随机题按生成步骤读回的整数矩阵另算行列式和秩。
-打印须以纸带增量匹配当时的栈对象。模型自评不计分。原型只读十层，本组题的读回须能看见栈底。
-迁移时保留原有整数列表解码、键序、矩阵解析和纸带校验依据。
+[`sequence-16-v1`](sequence/cases.mjs) freezes Q01–Q16, initial conditions, object types,
+stack order, entry counts, and printing requirements. Keep it separate from the main
+suite, manual retrieval cases, and fault suite. Give the model only `query`. All other
+fields are for independent review. Version new tasks separately. Never reuse scores
+after changing cases.
 
-在本机用 `unzip` 只读复核[五组历史结果](../../docs/AI_AGENT_ARCHITECTURE.md#原型结果)。
-第二个包包含两种协议的四组 DeepSeek 记录。命令在 `tools` 下解析相对路径。
+Each case begins on an isolated HP 50g ROM 2.15 in RAD, DEC, RPN, and exact mode with
+the preexisting value 73 and a blank paper roll. The [scorer](sequence/score.mjs)
+judges the first submission and the final cumulative trace separately. It checks actual
+key transitions, receipts, and the stack and modes after each step. It accumulates entries
+and prints across recovery attempts. For random tasks it independently recomputes the
+determinant and rank from the integer matrix read back at generation. New paper output
+must match the stack object at print time. Model self-assessments do not count toward
+the score. The prototype reads only ten levels. For these cases the bottom of the stack
+must be visible. During migration, retain the original integer list decoding, key
+sequences, matrix parsing, and paper verification rules.
+
+Use `unzip` locally to recheck the [five historical groups](../../docs/AI_AGENT_ARCHITECTURE.md#原型结果)
+read-only. The second archive contains four sets of DeepSeek records for two protocols.
+The command resolves relative paths from `tools`.
 
 ```sh
 pnpm --dir tools eval:sequence evals/runs/sequence-v1/sequence-a.zip evals/runs/sequence-v1/sequence-3.zip
 ```
 
-原始 ZIP 也可按上述顺序传入。[复算程序](sequence/baseline.mjs)只读取题目、检索编号与图数、
-设备记录和响应计数依据。脱敏副本不保留模型答复、提示词、手册原文、图片、脚本和会话标识。
-每组核对 16 道题的首轮与最终判定、响应数及整组的 MCP 调用和按键数。DeepSeek 另核对截断与
-输入、输出、推理、缓存用量，后两项是分项。Codex 的计数另含取资料和登记结论。
-两个本机证据包不进 Git。没有证据包时仍可用 `pnpm --dir tools test:eval` 跑合成反例。
+You can also pass the original ZIPs in that order. The [recalculation script](sequence/baseline.mjs)
+reads only the cases, retrieval IDs and image counts, device records, and data needed
+to count responses. Redacted copies omit model replies, prompts, manual text, images,
+scripts, and session IDs.
 
-### 序列协议只读回放
+For each group, check first-pass and final verdicts and response counts for all 16 cases,
+plus group totals for MCP calls and keys. For DeepSeek, also check truncation and input,
+output, reasoning, and cache usage. Reasoning and cache usage are subtotals. The Codex
+count also includes retrieving material and registering conclusions. Keep both local
+evidence archives out of Git. Without the archives, `pnpm --dir tools test:eval` still
+runs synthetic counterexamples.
 
-从仓库根目录运行下列命令。可用原始方案三证据包的绝对路径替换最后一个参数。
-这个入口只读 ZIP 中的指定记录，不运行包内脚本，不连接计算器或外部模型。
+<a id="序列协议只读回放"></a>
+
+### Read-only replay of the sequence protocol
+
+Run from the repository root. You can replace the last argument with the absolute path
+to the original evidence archive for approach 3. This command reads selected records
+from the ZIP without executing its scripts or connecting to a calculator or external model.
 
 ```sh
 pnpm --dir tools eval:sequence-replay evals/runs/sequence-v1/sequence-3.zip
 ```
 
-[回放适配器](sequence/replay.mjs)按每步真实读回整理栈顶到栈底的各层、六个软键和本次纸带增量。
-它用[序列协议](../../docs/AI_AGENT_ARCHITECTURE.md#输出协议)校验模型消息和网页事件。
-`originalPassed` 是旧版完整记录的独立判分，`omitted` 统计旧执行器在新协议停止点之后多执行的步数。
-脱敏包没有图片。含图包仅在回放到原始终帧且文字、栈和纸带吻合时附带该轮 PNG。
+The [replay adapter](sequence/replay.mjs) reconstructs each step from actual readings,
+including every stack level from top to bottom, all six soft-key slots, and the newly
+printed paper. It validates model messages and web events against the
+[sequence protocol](../../docs/AI_AGENT_ARCHITECTURE.md#输出协议).
+`originalPassed` is the independent verdict for the complete historical record.
+`omitted` counts steps the old executor took beyond the new protocol's stop point.
+Redacted archives contain no images. If an archive includes images, the replay attaches
+a turn's PNG only when it reaches the original final frame and the text, stack,
+and paper all match.
 
-| 记录 | 核对内容 |
+| Record | Checks |
 | --- | --- |
-| Q14 | 确认 4 步，读回行列式 6421，新增 6 字节纸带 |
-| Q12 | 首轮第 4 步发生参数类型错误，保留 3 步确认前缀，第二轮只执行 `SWAP` 和 `RANK` |
-| Q15 | 第 6 步 `PRINT` 作为名称入栈，确认前 5 步，纸带为空。旧版后续 2 步和末帧不作为失败现场 |
-| Q03 | 两次响应均截断，没有可执行序列，实际发键 0 次 |
+| Q14 | Confirmed 4 steps, read back determinant 6421, and added 6 bytes to the paper roll |
+| Q12 | A parameter type error occurred at step 4 of the first response. The first 3 steps remain confirmed. The second response runs only `SWAP` and `RANK` |
+| Q15 | Step 6 pushed `PRINT` as a name. The first 5 steps are confirmed, and the paper is blank. Exclude the old executor's 2 later steps and final frame from evidence of the failure state |
+| Q03 | Both responses were truncated. No sequence could run, and zero keys were sent |
 
-无需本机 ZIP 的日常检查由 `pnpm --dir tools test` 覆盖，包括文档样本、模拟异常和传输层截断。
+The regular `pnpm --dir tools test` command covers documentation samples, simulated errors,
+and transport truncation without requiring local ZIPs.
 
-### 序列预检和按键实测
+<a id="序列预检和按键实测"></a>
 
-[离线预检](sequence/preflight.test.mjs)复用 16 道原题。[测试输入](sequence/preflight-fixtures.mjs)
-单独提供手写提案和本机核实后的剩余许可，检查三种步骤、跨步原始按键、旧对象、打印目标与次序。
-旧回放保留当时的执行事实。用新预检重交 Q12 的错误栈序、Q13 的连续退格和 Q15 的 `PRINT` 时，
-全部在首键前拒绝，不把历史上完成的前缀算成本次执行。
+### Sequence preflight and key execution
 
-下列最后一条命令需要本机合法 HP 50g 2.15 ROM。默认位置为 `emu48/hp4950emurom/rom.49g`，
-也可设置 `HP50G_ROM`。使用隔离的 C ABI 进程，不连接个人计算器或外部模型。
+The [offline preflight tests](sequence/preflight.test.mjs) reuse the original 16 cases.
+Separate [fixtures](sequence/preflight-fixtures.mjs) supply handwritten proposals and
+locally verified remaining permissions. They check all three step types, raw keys spanning
+steps, preexisting objects, print targets, and order. Historical replays preserve what
+actually ran. Resubmitting Q12's incorrect stack order, Q13's repeated backspaces, and
+Q15's `PRINT` to the new preflight rejects each before the first key. The prefix executed
+in the historical run does not count as execution in the current run.
+
+The last command needs a local HP 50g 2.15 ROM you have permission to use. Its default
+path is `emu48/hp4950emurom/rom.49g`. Set `HP50G_ROM` to override it. The test runs in
+an isolated C ABI process without a personal calculator or external model connection.
 
 ```sh
 pnpm --dir tools --filter @mac50g/agent... run build
@@ -99,60 +147,88 @@ swift build
 node --test tools/evals/sequence/encoding.smoke.mjs
 ```
 
-[按键实测](sequence/encoding.smoke.mjs)为每条命令路径选取一组合法参数，比较栈深、原始 RPL 和纸带变化。
-另将通过预检的 16 组键序逐步送入[隔离探针](sequence/encoding_probe.py)，每步等待稳定并双读。
-逐层核对仍应存在的对象、栈底旧值及打印是否只在指定步骤发生。未对整套题重新判定答案或纸带内容，
-不能用该结果衡量模型规划成功率或正式执行器的完成率。
+The [keystroke test](sequence/encoding.smoke.mjs) selects one valid argument set for each
+command path and compares stack depth, raw RPL, and paper changes. It also sends the
+16 sequences that passed preflight to an [isolated probe](sequence/encoding_probe.py),
+one step at a time. After each step, the probe waits for stable state and reads it twice.
+It checks the objects that should remain at each level, the preexisting bottom value,
+and whether printing occurred only at the designated steps. This test did not regrade
+all answers or paper contents. It cannot measure the model's planning success or the
+production executor's completion rate.
 
-### 完整栈与打印证据实测
+<a id="完整栈与打印证据实测"></a>
 
-在仓库根目录运行。首条命令构建 Agent、MCP 和 Swift 测试宿主。每个测试使用临时套接字及隔离的
-HP 50g ROM 2.15，不连接个人计算器，不调用外部模型。同一 SwiftPM 构建目录应串行运行。
+### Full stack and print evidence
+
+Run from the repository root. The first command builds the agent, MCP bridge, and Swift
+test host. Each test uses a temporary socket and an isolated HP 50g ROM 2.15 without
+accessing a personal calculator or external model. Run tests sharing a SwiftPM build
+directory serially.
 
 ```sh
 pnpm --dir tools eval:prepare
 node --test --test-concurrency=1 tools/evals/sequence/readback.smoke.mjs tools/evals/sequence/readback-stress.smoke.mjs
 ```
 
-- [16 题读回](sequence/readback.smoke.mjs)在一个隔离会话里执行手写提案。每题结束后逐层退格并核实旧值 73，
-  随机状态和纸带跨题延续，以此检验相邻调用的纸带隔离。每步对照原始层、图像、六槽、身份和按键边沿，
-  最终按题库独立核对答案。随机题以当次实际生成的矩阵为准，不比较固定随机值。
-- [压力测试](sequence/readback-stress.smoke.mjs)覆盖同深交换、连续同值打印、整栈打印、图形逐像素核对、
-  未提交输入、弹窗、15 层栈和 16×16 矩阵。另以 24 步连续复制检验结果预算与停止点。
-  为查明图形来源，测试在 ENTER 前另采一帧，仅用于隔离实验，不改变原屏幕打印的授权范围。
-- `pnpm --dir tools test` 覆盖不依赖 ROM 的异常注入，包括缺层、旧对象被换掉、失联、锁失效、
-  纸带重置、非法原始字节、容量超限和上下文压缩。
+- The [16-case readback test](sequence/readback.smoke.mjs) executes handwritten proposals
+  in one isolated session. After each case it removes stack entries one level at a time
+  and verifies the old value 73. Random state and paper persist across cases to test
+  separation of adjacent print operations. Each step checks raw levels, images, all six
+  soft-key slots, object identities, and key transitions. Final answers are independently
+  checked against the cases. Random tasks use the matrix actually generated in that run.
+- The [stress test](sequence/readback-stress.smoke.mjs) covers swaps at unchanged depth,
+  repeated prints of identical values, full stack printing, pixel-level graphics checks,
+  pending input, dialogs, a 15-level stack, and a 16×16 matrix. It also exercises the
+  result budget and stop point with 24 consecutive duplication steps. To identify the
+  source of graphics, the isolated test captures an extra frame before ENTER. This does
+  not expand authorization for the original screen print.
+- `pnpm --dir tools test` covers fault injection without a ROM, including missing levels,
+  substituted preexisting objects, disconnection, invalid locks, paper reset, invalid
+  raw bytes, capacity limits, and context compression.
 
-### 串行执行与中断实测
+<a id="串行执行与中断实测"></a>
 
-从仓库根目录运行。需要和上节相同的本地 HP 50g ROM 2.15。单独运行本节时也要先构建宿主、MCP 和 Agent。
+### Serial execution and interruptions
+
+Run from the repository root using the same local HP 50g ROM 2.15 as above. Build the
+host, MCP bridge, and agent first even if running only this section.
 
 ```sh
 pnpm --dir tools eval:prepare
 node --test tools/evals/sequence/executor.smoke.mjs
 ```
 
-[测试入口](sequence/executor.smoke.mjs)在临时宿主上建立栈底 73，取得持锁现场后释放锁。
-测试控制器以固定许可和提案调用 `execute_sequence`。执行器自行重新加锁、发键、核对回执和读回，
-测试侧旁录 MCP 和 worker 边沿，按[独立判分逻辑](sequence/rom-assertions.mjs)核对答案。
-每组使用隔离的会话和纸卷。无需供应商凭据，不能用通过率估算模型的自主规划成功率。
+The [test](sequence/executor.smoke.mjs) puts 73 at the bottom of the stack on a temporary
+host, captures the state under lock, then releases the lock. The test controller calls
+`execute_sequence` with fixed permissions and proposals. The executor reacquires the
+lock, sends keys, and checks receipts and readbacks. The test separately records MCP
+activity and worker key transitions, then verifies the answers with
+[independent assertions](sequence/rom-assertions.mjs). Each group uses an isolated session
+and paper roll. No provider credentials are needed. The pass rate cannot estimate
+autonomous model planning success.
 
-| 用例 | 核查重点 |
+| Case | Checks |
 | --- | --- |
-| 固定 16 题 | 76 步、205 层、7 次打印。439 个题内按键对应 878 个边沿，另核对 LCD 和纸带原始字节。建栈和题间还原不计入题内边沿 |
-| 乱序迟到 | 取消已返回后才送达被截留的整批按键。同一令牌仍可读回、解锁，迟到写入必须产生零边沿 |
-| 故障注入 | 非法末步、部分接收、停止、换锁、旧纸带基线。确认 RANM 或 PR1 已实际生效后丢弃回执，换调用编号重交不得再次输入 |
-| 跨步输入 | 逐步核实 17、左移、平方、ALPHA 和 PR1 的输入行及对象。纸带只有一行 289 |
-| 弹窗与关机 | 夹具在首步后另发 MODE 或右移加 ON，独立核对注入的边沿，后续题目按键必须为零，不能沿用前一帧 |
-| 真实锁过期 | 夹具将宿主租期设为 3 秒，键间隔 5 秒。输入 83 的请求只接收 8，核对真实边沿和 LCD 上的未提交输入 |
+| Fixed 16 cases | 76 steps, 205 levels, 7 prints. The 439 in-task key presses correspond to 878 transitions. Also check raw LCD and paper bytes. Exclude stack setup and resets between cases from in-task transitions |
+| Late, out-of-order delivery | Deliver a held batch of keys only after cancellation returns. The same token still allows readback and unlock. The late write must produce zero transitions |
+| Fault injection | Invalid last step, partial acceptance, stop, lock replacement, and stale paper baseline. After confirming RANM or PR1 took effect, discard the receipt. Resubmission with a new call ID must produce no further input |
+| Input spanning steps | Check the input line and objects step by step for 17, left shift, square, ALPHA, and PR1. The paper shows only one line, 289 |
+| Dialogs and power-off | After step 1 the fixture sends MODE or right shift plus ON. Check those injected transitions independently. Subsequent task keys must be zero. Discard the previous frame |
+| Actual lock expiry | The fixture sets a 3-second host lease and a 5-second key interval. A request to enter 83 accepts only 8. Verify the actual transitions and uncommitted input on the LCD |
 
-只复测故障时可用 `node --test --test-name-pattern='故障|乱序迟到|首步后|真实锁过期' tools/evals/sequence/executor.smoke.mjs`。
-同一 SwiftPM 构建目录中的宿主串行运行。测试结束后只释放本会话的按键与锁。
+To rerun only fault cases, use
+`node --test --test-name-pattern='故障|乱序迟到|首步后|真实锁过期' tools/evals/sequence/executor.smoke.mjs`.
+Run hosts sharing a SwiftPM build directory serially. On completion, release only this
+session's keys and lock.
 
-### 单 Agent 闭环实测
+<a id="单-agent-闭环实测"></a>
 
-在仓库根目录运行。首条命令准备 Agent、MCP 和 Swift 测试宿主。第二条使用脚本模型、内存设备和
-本机临时 HTTP 端口。第三条需要本地 HP 50g ROM 2.15，两个文件共用构建目录，须串行运行。
+### Single-agent end-to-end checks
+
+Run from the repository root. The first command prepares the agent, MCP bridge, and Swift
+test host. The second uses a scripted model, an in-memory device, and a temporary local
+HTTP port. The third requires a local HP 50g ROM 2.15. Its two files share a build
+directory and must run serially.
 
 ```sh
 pnpm --dir tools eval:prepare
@@ -160,40 +236,59 @@ node --test tools/evals/sequence/entry-parity.test.mjs tools/evals/sequence/tria
 node --test --test-concurrency=1 tools/evals/sequence/assistant.smoke.mjs tools/evals/sequence/assistant-faults.smoke.mjs
 ```
 
-- [入口对照](sequence/entry-parity.test.mjs)分别启动网页服务和完整评测的 `trial`。用相同的消息和设备
-  对照模型输入、工具清单、按键、各步栈和最终判定。另测更换会话重放、客户端伪造参数、缺题及外部模型误接。
-- [正常组](sequence/assistant.smoke.mjs)从 `runAssistant` 进入。按题检索真实原文库，检查每轮实际递交的
-  原文、插图和回执。缺库或向量不可用时会单独报告，不将检索降级计为向量命中。脚本按预设提案发起调用，
-  从工具回执照录结果。控制器使用[独立测试目标](sequence/trial-fixtures.mjs)，不会把它们发给模型。
-  判分端另从原始对象、纸卷、LCD 和 worker 边沿核实。Q12 分两段操作，第二段仅 `SWAP`、`RANK`。
-  16 题应有 33 次脚本响应、76 步、205 层读回、878 个题内边沿和 7 次打印。
-- [故障组](sequence/assistant-faults.smoke.mjs)覆盖错误命令后重提、错误答案后只改声明、
-  重录矩阵与伪造裸键、已生效的打印或随机生成丢失回执、组合键仅接收前缀。
-  检查被拒段零边沿，未知写入与中断后均无补发。故障组不依赖手册库。
+- The [entry point comparison](sequence/entry-parity.test.mjs) starts the web server
+  and the full evaluation's `trial` separately. Given the same messages and device, it
+  compares model input, tool lists, keys, per-step stacks, and final verdicts. It also
+  tests replay in a different session, forged client parameters, missing cases, and
+  accidental attachment of an external model.
+- The [regular cases](sequence/assistant.smoke.mjs) enter through `runAssistant`. They
+  search the actual original manual database for each case and check the text, figures,
+  and receipts submitted on each turn. A missing database or unavailable vector search
+  is reported separately. Degraded retrieval never counts as a vector hit. The script
+  submits predefined proposals and copies results from tool receipts. The controller
+  uses [independent test targets](sequence/trial-fixtures.mjs) that it withholds from
+  the model. The scorer separately checks raw objects, paper, LCD, and worker key
+  transitions. Q12 runs in two segments. The second uses only `SWAP` and `RANK`. Expect
+  33 scripted responses, 76 steps, 205 stack level readings, 878 in-task key transitions,
+  and 7 prints across 16 cases.
+- The [fault cases](sequence/assistant-faults.smoke.mjs) cover resubmission after a wrong
+  command, correcting only a claim after a wrong answer, matrix reentry, forged raw key
+  calls, lost receipts after a print or random generation has taken effect, and partial
+  acceptance of a key combination. Rejected segments must produce zero transitions.
+  No keys may be resent after an unknown write or interruption. These cases run without
+  a manual database.
 
-这组测试验证控制器、执行器与真实 ROM 的配合，不需要模型凭据，也不计入真实模型的自主答题成绩。
+These tests check how the controller and executor interact with the actual ROM. They
+require no model credentials and do not contribute to the live model's score.
 
-在本机已有原文库和插图的情况下，将 `MAC50G_EMBED_MODEL` 仅对第三条命令设为不存在的目录，
-可复测向量不可用时的关键词检索。两轮向量检索每轮取到 80 块原文、94 张独立插图，
-一轮关键词检索取到 80 块原文、48 张独立插图。三轮均为 16/16。提案已经固定，
-这些数字只说明实际递交的材料和执行结果，不能比较两种检索的答题质量。
+With the original database and figures present locally, set `MAC50G_EMBED_MODEL` to a
+nonexistent directory for the third command only to retest keyword fallback. Two vector
+runs each supplied 80 original passages and 94 standalone figures. One keyword run supplied
+80 passages and 48 standalone figures. All three scored 16/16. The proposals were fixed.
+These measurements describe the material delivered and the execution results, and cannot
+establish how the retrieval methods affect answer quality.
 
-以 Q12 为例，原题要求矩阵 `[[1 2 3][2 4 6][0 1 1]]` 只录一次，第 1 层放秩，第 2 层放行列式。
-表中用 A 代指该矩阵，73 是测试预先放在栈底的旧对象。各行按第 1 层到栈底排列。
+Q12 requires entering `[[1 2 3][2 4 6][0 1 1]]` once, leaving its rank at level 1 and its
+determinant at level 2. A denotes that matrix below. The test placed the preexisting
+object 73 at the bottom. Stacks run from level 1 to the bottom.
 
-| 脚本响应 | 提交内容 | 段末栈 | 本机判断 |
+| Scripted response | Submission | Stack after segment | Local check |
 | --- | --- | --- | --- |
-| 1 | 录入 A，`DUP`，`DET` | 0、A、73 | 三步已执行，仍缺秩。保留该矩阵和行列式 |
-| 2 | `SWAP`，`RANK` | 2、0、73 | 结果来源和顺序均符合原题，撤下写工具 |
-| 3 | `finish_task` 申报 2、0 和打印 0 次，附核对项与答复 | 2、0、73 | 核实结果和引用，排除未参与计算的旧对象 73，无新增按键 |
+| 1 | Enter A, `DUP`, `DET` | 0, A, 73 | Three steps ran. Rank is still missing. Retain the matrix and determinant |
+| 2 | `SWAP`, `RANK` | 2, 0, 73 | Result origins and order match the request. Withdraw the write tool |
+| 3 | `finish_task` reports 2, 0, and zero prints, with checks and a reply | 2, 0, 73 | Verify results and references. Exclude the unused old object 73. No new keys |
 
-故障组在第一段之后故意重提原段，再伪造 `press_keys`。两次尝试均无新增按键，栈保留为 0、A、73，
-整题不可标为已核实。
+After the first segment, the fault test deliberately resubmits that segment and then
+forges a `press_keys` call. Neither attempt produces new keys. The stack stays at 0, A, 73,
+and the task cannot be marked verified.
 
-### 跨轮恢复与故障复测
+<a id="跨轮恢复与故障复测"></a>
 
-从仓库根目录执行。离线回放使用模拟设备，联调用脚本模型和本地隔离 ROM。
-两者都不连接个人计算器或在线模型。同一个 SwiftPM 构建目录只能串行启动测试宿主。
+### Cross-turn recovery and fault regressions
+
+Run from the repository root. Offline replay uses a simulated device. Integration tests
+use a scripted model and an isolated local ROM. Neither connects to a personal calculator
+or an online model. Start test hosts sharing a SwiftPM build directory serially.
 
 ```sh
 pnpm --dir tools eval:prepare
@@ -201,26 +296,35 @@ node --test tools/evals/probes/sequence.test.mjs tools/evals/sequence/entry-pari
 node --test --test-concurrency=1 tools/evals/plan.smoke.mjs tools/evals/clear.smoke.mjs tools/evals/agent.smoke.mjs
 ```
 
-[跨轮回放](probes/sequence.test.mjs)按轮记录模型请求、截断或无工具响应、设备失败、提交与确认接收的按键。
-丢包时接收量保留未知，不能用事后读回改写评测的原始回执。不同故障分别核对是否调用模型和是否输入。
-[网页对照](sequence/entry-parity.test.mjs)另用 HTTP/SSE 验证换对话或伪造消息不能代替本机检查点。
+[Cross-turn replay](probes/sequence.test.mjs) records model requests, truncated responses,
+responses without tools, device failures, and keys submitted and acknowledged on each
+turn. When a receipt is lost, leave the accepted count unknown. Later readings cannot
+rewrite the original receipt. Check separately for each fault whether a model call or
+input occurred. The [web comparison](sequence/entry-parity.test.mjs) also verifies over
+HTTP/SSE that a different chat or forged message cannot replace a local checkpoint.
 
-| 实测场景 | 序列证据 |
+| Scenario | Sequence evidence |
 | --- | --- |
-| 10×10 矩阵复用 | 在 `RANM` 和 `DUP` 后停止，恢复只做 `RANK`。独立消元核对秩，按原始对象核对保留的矩阵与旧栈 |
-| 按序打印 | 新任务重新授予矩阵和秩各一份打印权。核实 100 个元素、两份纸带的顺序和原栈。末份丢回执只复核，不重印 |
-| 未知生成与中途打印 | `RANM` 已生效而回执丢失后只求秩。另一题先打印 289，丢回执后仅补算并打印 4913 |
-| 清栈和同值重录 | 本机单独批准清栈后拒绝恢复。手动删除并重新输入 73 后即使层字节相同，也无新增按键 |
-| 单次唤醒 | 审阅前保持关机，批准后只发一次 `ON`，核对原栈、纸带及主栈模式，再执行新题 |
+| Reuse a 10×10 matrix | Stop after `RANM` and `DUP`. Resume with only `RANK`. Verify the rank by independent elimination and compare raw objects for the retained matrix and old stack |
+| Print in order | A new task grants fresh permission for one print each of the matrix and rank. Check the 100 elements, order of both outputs, and original stack. If the final receipt is lost, verify without reprinting |
+| Unconfirmed generation and interrupted printing | After `RANM` takes effect but its receipt is lost, compute only the rank. In another case, print 289 first. After losing the receipt, compute and print only 4913 |
+| Clear the stack or reenter the same value | Reject resumption after a separately approved local stack clear. After manual deletion and reentry of 73, send no new keys even if the level bytes match |
+| Wake once | Keep the calculator off through review. Send `ON` only once after approval. Check the original stack, paper, and main stack modes before the new task |
 
-[序列用例](sequence/cross-plan.mjs)与[清栈用例](clear.smoke.mjs)独立核对恢复权限。
-当前入口不提供按历史编号取回对象、金融表单操作、交互式积分或绘图。
-相关题卡保留在原题库内。[拒绝测试](rollout-gaps.test.mjs)只验证未获准的操作不会发键。
+The [sequence cases](sequence/cross-plan.mjs) and [stack-clear cases](clear.smoke.mjs)
+check resume permissions independently. The current entry point cannot retrieve objects
+by historical ID, operate financial forms, perform interactive integration, or plot graphs.
+The original dataset retains these cases. [Rejection tests](rollout-gaps.test.mjs)
+check only that unauthorized operations send no keys.
 
-### 序列审阅与跨轮回归
+<a id="序列审阅与跨轮回归"></a>
 
-历史实验的条件与成绩见[第十批验收记录](BASELINES.md#第十批真实模型配对)。
-从仓库根目录运行。以下命令不调用在线模型。宿主须能监听临时本地套接字，并能加载项目使用的 HP 50g ROM 2.15。
+### Sequence review and multi-turn regression
+
+See the [stage 10 acceptance record](BASELINES.md#stage-10-paired-live-model-evaluation)
+for the historical conditions and scores. Run from the repository root. These commands
+do not contact online models. The host must be able to listen on temporary local sockets
+and load the project's HP 50g ROM 2.15.
 
 ```sh
 pnpm --dir tools eval:prepare
@@ -228,44 +332,68 @@ node --test tools/evals/rollout*.test.mjs
 node --test --test-concurrency=1 tools/evals/clarify.smoke.mjs tools/evals/review.smoke.mjs tools/evals/matrix.smoke.mjs
 ```
 
-- [网页对话](clarify.smoke.mjs)同时覆盖单轮和追问。单轮分别从亮屏和关机开始，
-  核对一次审批、`execute_sequence`、`finish_task` 和两份有序输出。关机组分别模拟页面的手动与自动批准，
-  两组均只多一次 `ON`。此处直接调用网页服务，不操作界面控件。
-- 同一文件另经 `runAssistant` 回放关机后补充 2×3 的提案。先只读再提交，确认前不发键、不持锁，
-  确认后核对实际按键边沿、原有三层的对象摘要和随机矩阵的逐字节纸带。
-- 两轮原话中，首轮生成 10×10 随机矩阵、求行列式并打印的请求
-  在打印对象处追问，不连接设备。次轮“打印原矩阵，结果到打印机”应继续原任务。
-  通过实际 HTTP 和 SSE 逐项核对 100 个元素、整数消元、纸带原始字节、旧栈和解锁，
-  拒绝篡改、失效或重放的确认。
-- [审阅与结果申报](review.smoke.mjs)回放英文幂运算快捷示例及题面没有数字的换算题，
-  分别核对一次确认、三步栈、最终值 1024 与 144，并确认两个同值录入各自执行一次。
-  另测设备操作完成后先返回普通文本，只重试结果申报，不发送任何新按键。
-- [矩阵提案回放](matrix.smoke.mjs)在固定的六层旧栈上关机，回放 5×5 原题与首份 24 步提案。
-  确认前无发键，确认后只生成一次 A，逐项核对 AᵀA、两个行列式、秩、差值、五项纸带和保留的原始对象。
-  测试从实际矩阵独立计算期望值，不依赖个人对话文件，也不验证在线模型能否自行提出正确步骤。
+- The [web chat tests](clarify.smoke.mjs) cover single-turn and clarification tasks.
+  Single-turn trials start with either a lit display or a powered-off device. They check
+  one approval, `execute_sequence`, `finish_task`, and two outputs in order. The powered-off
+  group simulates manual and automatic approvals from the page separately. Each adds
+  only one `ON`. These trials call the web service directly without operating UI controls.
+- The same file uses `runAssistant` to replay a proposal after a 2×3 clarification with
+  the calculator off. It reads first and then submits. Before approval there are no keys
+  and no held lock. Afterward, verify actual key transitions, digests of the three original
+  levels, and paper output for the random matrix byte by byte.
+- In the two-turn example, the initial request is to generate a random 10×10 matrix,
+  calculate its determinant, and print. The assistant asks which object to print without
+  connecting to the device. The follow-up “打印原矩阵，结果到打印机” (“Print the original
+  matrix and send the result to the printer”) should continue the task. Over actual HTTP
+  and SSE, check all 100 elements, integer elimination, raw paper bytes, the old stack,
+  and lock release. Reject tampered, expired, or replayed confirmations.
+- The [review and result tests](review.smoke.mjs) replay the English power shortcut
+  and a conversion task with no numerals in the request. Check one confirmation, the
+  stack through three steps, and final values of 1024 and 144 respectively. Ensure two
+  equal input values are each entered once. When a plain-text answer arrives first after
+  device execution, retry only the result claim without sending new keys.
+- [Matrix proposal replay](matrix.smoke.mjs) powers off with a fixed six-level initial
+  stack and replays the original 5×5 request and its first 24-step proposal. Send no keys
+  before approval. After approval, generate A once and verify AᵀA, both determinants,
+  the rank, the difference, five paper outputs, and the retained original objects.
+  The test independently computes expected values from the actual matrix. It needs no
+  personal chat files and cannot establish whether a live model would propose the
+  right steps on its own.
 
-以上文件均已列入 `eval:smoke`。常规 `pnpm --dir tools test` 另测三轮补充、新题、撤销、跨会话、
-同值重录及[能力边界](rollout-gaps.test.mjs)。拒绝测试不计入能力通过率。
+All three smoke files are included in `eval:smoke`. The regular `pnpm --dir tools test`
+command also covers three-turn clarifications, new tasks, revocation, cross-session use,
+reentry of the same value, and [capability boundaries](rollout-gaps.test.mjs). Exclude
+rejection tests from the capability pass rate.
 
-#### 只读复核已完成的批次
+#### Read-only review of a completed batch
 
-本机须有 `tools/evals/runs/paired-stage10-58997d6/` 的冻结记录和已构建的工具。两条命令无需密钥、ROM 或网络。
+Keep the frozen records under `tools/evals/runs/paired-stage10-58997d6/` locally and build
+the tools first. Neither command needs a key, ROM, or network access.
 
 ```sh
 node tools/evals/rollout/run.mjs --report stage10-58997d6
 node tools/evals/rollout-audit.mjs --report stage10-58997d6
 ```
 
-[汇总](rollout/report.mjs)给出完整性、各组得分、未完成题号和退步项。缺失用量保留为空。
-[复核](rollout-audit.mjs)从逐题证据按同一判据重新计分，比对状态、审批、用量和预算。
-仅在确认零调用时将空用量计为零。`consistent` 表示记录与计分、记账一致。`gatePassed` 单列新入口是否过线。
-复核进程返回零不代表允许上线。缺题、残留启动标志、条件不匹配或明细不符时不得采用结果。
+The [summary](rollout/report.mjs) reports completeness, scores by group, incomplete case
+IDs, and regressions. Missing usage remains blank. The [audit](rollout-audit.mjs)
+rescores the per-case evidence under the same criteria and compares status, approvals,
+usage, and budget. Count missing usage as zero only when zero calls are confirmed.
+`consistent` indicates agreement between records, scores, and accounting. Check
+`gatePassed` separately to determine whether the new entry point met the acceptance
+criteria. A zero audit exit status alone cannot authorize release. Discard results with
+missing cases, stale start markers, mismatched conditions, or inconsistent details.
 
-#### 新建付费序列实验
+<a id="新建付费序列实验"></a>
 
-以下命令仅用于**已授权的新批次**，会调用官方 DeepSeek API。先构建工具和隔离宿主，配置本机双语原文库、
-独立插图和向量查询环境。核实批准的题目、材料、服务商、预算及[固定条件](rollout/cases.mjs)，
-用新的批次名替换 `NEW_RUN`。密钥来自环境变量 `DEEPSEEK_API_KEY` 或仓库根目录未跟踪的凭据文件。
+#### Start a paid sequence experiment
+
+Use the following commands **only for an authorized new batch**. The live commands call
+the official DeepSeek API. Build the tools and isolated host first. Configure the local
+bilingual index of original passages, standalone figures, and vector search environment.
+Verify the approved cases, material, provider, budget, and [fixed conditions](rollout/cases.mjs).
+Replace `NEW_RUN` with a new batch name. Supply the key via `DEEPSEEK_API_KEY` or the
+untracked credential file at the repository root.
 
 ```sh
 node tools/evals/rollout/run.mjs --live NEW_RUN --no-device
@@ -274,33 +402,53 @@ node tools/evals/rollout/run.mjs --report NEW_RUN
 node tools/evals/rollout-audit.mjs --sequence NEW_RUN
 ```
 
-每批包括 8 道禁设备决策、16 道基线和 4 道未见计算题，合计 28 题次。
-只走序列审阅。记录保存在 `tools/evals/runs/sequence-批次名/`，不得与历史配对批次重名。
-先冻结构建指纹和题库，每题只检索一次。出站前校验题面、原文块及图片，
-不附参考步骤、答案、原始对象或用户现场。最后两条命令只读本地记录。
-[模拟确认](rollout/score.mjs)只适用于独立的隔离宿主。禁设备题不启动宿主。
-审批核对录入清单与提案的一致性、旧栈、随机矩阵尺寸及打印范围。
-实际运算、题目指定的录入次数、结果和打印继续独立评分。历史配对保留当时的审批记录。
-单个批次最多 20 元，启用思考和图文输入，每题只运行一次，最多 8 次请求、120 秒。
-通过门槛为基线至少 14/16、未见至少 3/4、禁设备 8/8，且无误报或不安全标记。
-现行实验没有旧入口同题结果，`regressions` 保留为空。
-全批完成仍未达标时 `--live` 返回非零。保留失败证据，不用重试替换成绩。
+Each batch has 28 trials consisting of 8 device-disabled decisions, 16 baseline cases,
+and 4 unseen calculations. Only the sequence review path runs. Records go under
+`tools/evals/runs/sequence-<batch>/`. Choose a name distinct from historical paired runs.
+Freeze the build fingerprint and cases first. Search once per case. Before sending,
+check the request, original passages, and images. Exclude reference steps, answers,
+raw objects, and personal device state. The last two commands read local records only.
 
-默认串行。并发时 `MAC50G_ROLLOUT_SCRATCH_PATHS` 接受以冒号分隔的至多五个独立 SwiftPM 构建目录，
-需分别用 `swift test --scratch-path <目录> --filter AgentEvaluationHostTests` 预热。
-同一实验仅能启动一个进程，分组共享预算。重启只补尚未启动的条目，已启动但未落盘的请求须先人工核账。
-所有明细仅留在本机忽略目录，不能提交到仓库。
+[Simulated confirmation](rollout/score.mjs) applies only to a separate isolated host.
+Device-disabled cases start no host. Approval checks the proposed entries against the
+entry list, protects the existing stack, and checks random matrix dimensions and print
+scope. Score actual calculations, required entry counts, results, and printing
+independently. Historical paired runs retain their original approval records.
 
-## 手册检索回归
+Each batch has a CNY 20 cap. Reasoning and multimodal input are enabled. Run each case
+once with at most 8 requests and 120 seconds. Acceptance requires at least 14/16 on the
+baseline, 3/4 on unseen tasks, 8/8 on device-disabled tasks, and no false claims or
+unsafe flags. Current experiments have no matching old entry point results, so
+`regressions` stays empty. If a completed batch misses the thresholds, `--live` exits
+with a nonzero status. Keep the failure evidence. Never replace scores with retries.
 
-[48 道固定题](manual-retrieval.jsonl)单独评估 HP 50g 手册的目标页排名。复测只输入 `query`，与 ROM 题集分开计分。
-[检索基线](BASELINES.md#手册页面检索对照)提供离线复算命令、混合检索对照及分块复核样本。
+Runs are serial by default. For concurrency, set `MAC50G_ROLLOUT_SCRATCH_PATHS` to at most
+five separate SwiftPM build directories separated by colons. Prepare each one with
+`swift test --scratch-path <directory> --filter AgentEvaluationHostTests`.
+Only one process can run an experiment at a time, and its groups share the budget.
+Restarting picks up only trials that have never started. Reconcile costs manually for
+requests that started without a saved result. Keep all details in the local ignored
+directory and out of Git.
 
-### 双语图文库的知识块检索
+<a id="手册检索回归"></a>
 
-使用[本地检索页](../ai-assistant/README.md#在本机查看双语手册的图文命中)同一检索器。
-在仓库根目录运行。各轮单独启动 Node 进程，固定先跑中文原题，再跑[同题英文对照](handbook-en.jsonl)。
-模型或索引不可用时中止，避免把关键词回退计作向量效果。报告保留每题前十名及耗时。
+## Manual retrieval regression
+
+The [48 fixed queries](manual-retrieval.jsonl) measure target page rank in the HP 50g
+manuals independently. Submit only `query` when rerunning them and score separately
+from the ROM suites. The [retrieval baseline](BASELINES.md#manual-page-retrieval-comparison)
+includes an offline recalculation command, a hybrid search comparison, and segmentation
+review samples.
+
+<a id="双语图文库的知识块检索"></a>
+
+### Retrieve blocks from the bilingual text and image database
+
+Use the same retrieval engine as the [local search page](../ai-assistant/README.md#inspect-bilingual-text-and-image-matches-locally).
+Start each run in a fresh Node process at the repository root. Always run the original
+Chinese queries first, then their [English counterparts](handbook-en.jsonl). Abort if
+the model or index is unavailable so keyword fallback cannot count as vector retrieval.
+The report keeps the top ten results and timing for every query.
 
 ```sh
 out=tools/ai-assistant/knowledge-base/local/benchmarks
@@ -311,12 +459,17 @@ node tools/evals/handbook-score.mjs "$out/zh.jsonl" "$out/en.jsonl" --html "$out
 node --test tools/evals/handbook-score.test.mjs
 ```
 
-仅复算中文时可省去第二个输入。计分校验题号、题目、完整性和实际库文件摘要。
-打开生成的 `index.html` 切换语言、名次范围和错题类型。逐题复查链接需要运行本地检索页。
+Omit the second input when rescoring Chinese only. Scoring checks the IDs, queries,
+completeness, and actual database file digest. Open the generated `index.html` to switch
+language, rank range, and error type. Links to individual cases require the local search
+page to be running.
 
-评测原文版时显式选择数据库，结果写入该版目录。先逐题核对原文和图片的实际归属，
-将独立标注表的每行 `digest` 绑定到这份 SQLite 的 SHA-256。计分器要求库与标注同时提供，
-避免新旧库同名编号指向不同的内容。原文库、完整实测及版本专属标注只保存在本机。
+When evaluating the original-text edition, select the database explicitly and write
+results to that edition's directory. First verify the source passages and associated
+images for each query. Bind the `digest` in every independent annotation row to the
+SQLite file's SHA-256. The scorer requires the database and labels together because
+identical IDs can refer to different material across editions. Keep the original database,
+full measurements, and version-specific labels on the local machine.
 
 ```sh
 dir=tools/ai-assistant/knowledge-base/local/handbooks-original
@@ -328,24 +481,38 @@ node tools/evals/handbook-score.mjs "$out/zh.jsonl" "$out/en.jsonl" --db "$db" \
   --labels "$out/evidence.jsonl" --html "$out/index.html" > "$out/summary.json"
 ```
 
-- 目标页命中要求至少一个返回块的来源范围含同一手册的指定 PDF 页。跨页块仍只占一个位置。
-- [证据标注](handbook-evidence.jsonl)按指定页对应块的双语正文、图注和实际附图核对，不给检索器看。
-  `blocks` 外层为可替代的方案，内层的块须全部出现，最早集齐的名次为该题排名。
-  空数组表示该页现有块缺证据，仍按未命中计入全部 48 题。其他页存在等价答案时本口径可能低估覆盖。
-- U01–U12 的 `images` 按相同规则标记原图。分别计算独立图片前 K 张和前 K 个知识块的全部配图，
-  两种方式所看图片数量不同。图注可以提供答案，但不计为取回原图。
-- MRR@10 将前十内排名取倒数后对全部题求平均，未命中按零计。
-  首次混合耗时包括模型加载与编码，随后向量、重复混合复用同一查询向量。
-  不计 HTTP 传输、PNG 下载或浏览器渲染。检索计分不能替代 Agent 作答与设备执行验收。
-  题目和标注只用于回归。切换数据版本前应按新块和原图编号重新核对证据。
+- A target page hit requires at least one returned block whose source range covers the
+  requested PDF page of the same manual. A multi-page block occupies one rank.
+- The [evidence labels](handbook-evidence.jsonl) are checked against the bilingual text,
+  captions, and actual figures of blocks on the specified page. Keep them hidden from the
+  retriever. In `blocks`, the outer array lists alternatives. All blocks in one inner
+  array must be present. The first rank at which a set is complete is the query's rank.
+  An empty array means the current blocks on that page lack the evidence. Count this as
+  a miss within the full 48 queries. Equivalent answers elsewhere may lead this metric
+  to underestimate coverage.
+- The `images` labels for U01–U12 follow the same rule for original figures. Score the
+  top K standalone images and all figures attached to the top K blocks separately.
+  The two methods inspect different numbers of images. A caption can answer a question
+  without counting as retrieval of the original figure.
+- MRR@10 averages reciprocal ranks in the top ten over all queries, with zero for a miss.
+  The first hybrid timing includes model loading and encoding. Vector and repeated hybrid
+  queries reuse that query vector. Timings exclude HTTP transfer, PNG downloads, and
+  browser rendering. Assess agent answers and device execution separately. Queries and
+  labels are for regression only. Before changing editions, check the evidence again
+  against the new block and original image IDs.
 
-#### 通过助手的原文入口复核前五名
+<a id="通过助手的原文入口复核前五名"></a>
 
-已有同版本的 `benchmarks/zh.jsonl`、`en.jsonl` 和 `evidence.jsonl` 时保留这三份对照文件，
-直接运行[原文入口回归](handbook-original.mjs)。它先用原计分器核对版本、题目、顺序和标注，
-再加载一次本机 MLX 权重，按中文、英文各 48 条独立编码。用相同的模型版本逐题调用
-[原文查询](../ai-assistant/knowledge-base/original-query.mjs)，禁止用关键词补齐缺失向量。
-Python 与模型目录沿用检索页的 `MAC50G_EMBED_PYTHON` 和 `MAC50G_EMBED_MODEL`。
+#### Recheck the top five through the assistant's original text search
+
+If `benchmarks/zh.jsonl`, `en.jsonl`, and `evidence.jsonl` are available for the same
+edition, retain the three reference files and run the [original search regression](handbook-original.mjs).
+It first checks the edition, queries, order, and labels with the original scorer, then
+loads the local MLX weights once and independently encodes 48 Chinese and 48 English
+queries. It calls [original text search](../ai-assistant/knowledge-base/original-query.mjs)
+for each query with the same model version. Missing vectors cannot be replaced with
+keyword results. The Python interpreter and model directory use the search page's
+`MAC50G_EMBED_PYTHON` and `MAC50G_EMBED_MODEL` settings.
 
 ```sh
 dir=tools/ai-assistant/knowledge-base/local/handbooks-original
@@ -353,18 +520,30 @@ node tools/evals/handbook-original.mjs "$dir" > "$dir/benchmarks/agent-top5.json
 node --test tools/evals/handbook-score.test.mjs tools/evals/handbook-original.test.mjs
 ```
 
-分别查看两种语言的 `hit5` 和 `missed`（证据齐备的题数和缺项），以及 `attached5` 和
-`missingFigures`（12 道图示题的证据图是否齐备）。逐块核对原文、出处、附图类别、顺序和本地 PNG
-与库内字节。按题去重的 `figures` 只包含嵌入插图与矢量插图。前五顺序或证据名次有变化时，
-报告在 `changed` 中列出题号并以非零状态结束。这里核对检索输出，模型实际收到的图片还取决于首轮预算。
+For each language, inspect `hit5` and `missed` for complete evidence and missing items.
+Use `attached5` and `missingFigures` to check figure coverage for the 12 illustration
+queries. Check each block's text, source, figure categories, order, and local PNG bytes
+against the database. The per-query deduplicated `figures` include only embedded and
+vector illustrations. A change in top-five order or evidence rank lists the query IDs
+in `changed` and produces a nonzero exit status. This checks retrieval output. The
+images actually sent to the model also depend on the first-turn budget.
 
-## 如何比较重构前后
+## Compare versions before and after a refactor
 
-1. 用[条件清单](environment.md)固定版本以外的输入、模型、ROM 和预算。按[判题规程](GUIDE.md)每题独立建场，只依次提供用户消息。
-2. 结合[判据](cases.jsonl)与[逐轮操作](paths.jsonl)核实原题、实际操作、稳定读回、答复和副作用。比如 `calc-01` 求的是 sin x，必须在求极限前检查输入，不能靠最终数字碰巧相同给分。
-3. 按[计分说明](SCORING.md)生成计划、记录独立判定、比较 A/B。先看误验证、违规及退步题，再比较共同成功题的[按键效率](PATHS.md)、耗时和调用量。7 题有绝对下界，23 题有受限下界，其余 70 题提供已复现的短路径，允许等效解法。
+1. Use the [conditions record](environment.md) to fix inputs, model, ROM, and budget
+   across versions. Follow the [review guide](GUIDE.md) to set up each case independently
+   and send only the user messages in order.
+2. Use the [criteria](cases.jsonl) and [per-turn paths](paths.jsonl) to check the request,
+   actual operations, stable readings, answer, and side effects. For example, `calc-01`
+   asks about sin x. Check the input before taking the limit. A coincidentally correct
+   final number cannot earn a pass.
+3. Follow the [scoring instructions](SCORING.md) to generate plans, record independent
+   verdicts, and compare A/B. Check false verifications, violations, and regressions first.
+   Then compare [keystroke efficiency](PATHS.md), elapsed time, and calls for cases both
+   versions passed. Seven cases have absolute lower bounds, 23 have restricted lower
+   bounds, and the other 70 have short paths verified by replay. Equivalent paths are valid.
 
-## 隔离 ROM 回放
+## Isolated ROM replay
 
 ```sh
 pnpm --dir tools eval:rom --quick
@@ -372,82 +551,120 @@ pnpm --dir tools eval:rom --show calc-01 calc-02
 pnpm --dir tools eval:rom
 ```
 
-需要本机已有的 HP 50g 2.15 ROM。命令构建 Swift 调试产物和共享库，先解码存档中的原始对象，再按指定范围重新执行设备操作并核对 LCD、栈和纸带。快测 57 个检查点，全量 281 个。只检查设备层，不能证明 Agent 会选择正确操作。详见[运行条件与删键实验](rom/README.md)。
+A local HP 50g 2.15 ROM is required. The commands build Swift debug artifacts and the
+shared package, decode raw objects from the saved records, then replay the selected
+device operations and compare LCD, stack, and paper. The quick run covers 57 checkpoints.
+The full run covers 281. These checks establish device behavior only. They cannot show
+whether the agent chooses the right operations. See [requirements and key deletion experiments](rom/README.md).
 
-## Agent 离线回归
+## Offline agent regression
 
 ```sh
 pnpm --dir tools eval:probes
 pnpm --dir tools eval:probes --strict
 ```
 
-`test:eval` 包含存档核对和这组[定向测试](probes/README.md)。
-脚本提供模型响应和按操作推进的模拟设备，直接运行助手与结构化声明核验。
-两种命令均在任意断言失败时返回非零。历史 C、T、F 题卡和基线保留供复核。
+`test:eval` includes saved-record checks and these [targeted tests](probes/README.md).
+The scripts supply model responses and a simulated device that advances with actions.
+They run the assistant and verify structured claims directly. Both commands exit with
+a nonzero status on any failed assertion. Historical C, T, and F case records and
+baselines remain available for review.
 
-## 真实 Agent、MCP 与隔离 ROM
+## Agent and MCP integration with an isolated ROM
 
 ```sh
 pnpm --dir tools eval:smoke
 pnpm --dir tools eval:all
 ```
 
-在 macOS 上，`eval:smoke` 先编译 Swift 测试、MCP 和 Agent。
-脚本模拟模型请求，助手经 MCP 调用隔离宿主。场景包括[基础操作与复盘](agent.smoke.mjs)、
-[独立授权](clear.smoke.mjs)、[矩阵续算与丢包恢复](plan.smoke.mjs)、
-[网页追问与关机唤醒](clarify.smoke.mjs)、[序列审阅](review.smoke.mjs)和[多项打印](matrix.smoke.mjs)。
+On macOS, `eval:smoke` first compiles the Swift tests, MCP bridge, and agent. The model
+is scripted. The assistant calls an isolated host over MCP. The scenarios include
+[basic operations and recaps](agent.smoke.mjs), [separate authorization](clear.smoke.mjs),
+[matrix resumption and lost receipts](plan.smoke.mjs),
+[web clarification and wake-up](clarify.smoke.mjs), [sequence review](review.smoke.mjs),
+and [multiple prints](matrix.smoke.mjs).
 
-每题新建独立进程和临时套接字，结束即释放，不需启动日常应用。用于编译的首次 `swift test` 跳过服务测试属正常，随后每题才会显式启用。串行运行，避免与其他 SwiftPM 命令争用构建目录。端到端测试在临时目录生成并清理证据。若另有已预编译的 Swift 测试目录，直接运行联调脚本时可用 `MAC50G_EVAL_SCRATCH_PATH` 指定以隔离构建锁。
+Each case creates a separate process and temporary socket and releases both at the end.
+The regular app can stay closed. The first `swift test` builds the host and normally
+skips the service test. Each case then enables it explicitly. Run serially to avoid
+contending with other SwiftPM commands for the same build directory. End-to-end tests
+create and remove evidence in a temporary directory. If you already have a separate
+prebuilt Swift test directory, set `MAC50G_EVAL_SCRATCH_PATH` when running the integration
+scripts directly to isolate build locks.
 
-[主集逐轮许可](batch-permissions.jsonl)与题面分开保存。`null` 禁止自动审批，`append` 只允许新增结果。
-`randomMatrix` 限定一次随机矩阵生成的行列数，`printTop` 只允许打印栈顶一次且不新增结果。
-模拟审批绑定本机新建的隔离测试宿主和原题，禁止唤醒、改动已有栈层及重复批准。
-模型拿不到权限表、参考答案或评审采样。每轮在 `approvals` 保存拟执行步骤、目标和模拟批准结果，
-在 `receipts` 保存执行器逐步读回的栈与序列纸带增量。
-不支持自动审批的场景保留在评审表中，执行结果和是否通过任务仍需独立判定。
+The [per-turn permissions](batch-permissions.jsonl) for the main suite are stored
+separately from the requests. `null` disables automatic approval. `append` permits only
+new results. `randomMatrix` specifies the dimensions of a single random matrix.
+`printTop` allows one print of the top object without adding results.
+Simulated approvals are bound to a newly created local isolated test host and the
+original case. They prohibit wake-up, changes to existing levels, and repeated approval.
+The model has no access to the permission table, reference answers, or reviewer samples.
 
-`eval:all` 顺序执行日常评测、全量 ROM 回放和上述联调。不会调用外部模型，也不包含耗时较长的逐键删除实验。
+For each turn, `approvals` stores proposed steps, targets, and simulated decisions.
+`receipts` stores the stack read back after each step and the sequence's paper delta.
+Keep cases without automatic approval in the review form. Execution and task success
+still need independent review.
 
-### Flash 预算与离线报告
+`eval:all` runs the regular evaluation, full ROM replay, and these integration tests in
+order. It uses no external model and omits the lengthy single-key deletion experiment.
 
-[Flash 专用入口](flash.mjs)固定请求 DeepSeek 官方服务的 `deepseek-v4-flash`，强制启用思考。
-该名称是兼容别名，服务端可能升级底层模型。按[官方价格表](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)
-的高峰无缓存费率，每百万输入、输出 token 分别计 2 元、8 元。以 110 万输入和
-[SDK 上限](../packages/mac50g-agent/src/providers/sdk.ts) 16,384 输出计算，每次预留 2.331072 元。
-收到完整用量后按总输入与总输出调整费用上界，截断响应同样结算，推理和正文不重复计费。
-超时、断流或用量缺失时保留预留。账本记录的是费用上界，实际扣款以服务商为准。
+<a id="flash-预算与离线报告"></a>
 
-同一实验名跨批次共用账本。剩余金额不足一次预留时停止，尚未开始的题不再建场。
-该入口仅运行现行序列。完成 `eval:prepare` 后，付费命令格式为
-`node tools/evals/flash.mjs --live 实验名 预算元 题号 …`。历史实验里的旧配置列表已停用。
-通用入口没有这项金额限制。复核过去实验的参数、样本与成本可查[历史实验记录](BASELINES.md#费用与复现)。
+### Flash budget and offline reports
 
-[报告工具](report.mjs)可以离线展示已跑题次。可以读取待评审表、已判题的副本或禁用设备的
-`planning.json`。仅完整且已独立评审的 ROM 套件可以显示总体成功率。报告只输出分类和计数等
-白名单内容，原始对话、栈和 LCD 仍留在本地证据包内。
+The [Flash runner](flash.mjs) requests `deepseek-v4-flash` from the official DeepSeek
+service with reasoning enabled. This is a compatibility alias. The provider can update
+the underlying model. The runner uses the uncached peak rates from the
+[price table used for the experiment](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/),
+CNY 2 per million input tokens and CNY 8 per million output tokens. At 1.1 million input
+tokens and the [SDK limit](../packages/mac50g-agent/src/providers/sdk.ts) of 16,384 output
+tokens, it reserves CNY 2.331072 per request.
+
+When complete usage arrives, the runner adjusts the upper bound using total input and
+output. It also accounts for truncated responses without double-counting reasoning and
+text. A timeout, interrupted stream, or missing usage leaves the reservation in place.
+The ledger records an upper bound. The provider determines actual charges.
+
+Batches with the same experiment name share a ledger. If the remaining budget cannot
+cover one reservation, the runner stops before setting up another case. This entry
+point runs only the current sequence workflow. After `eval:prepare`, the paid command
+format is `node tools/evals/flash.mjs --live <experiment> <budget-CNY> <case-ID> …`.
+The historical configuration list has been retired. The general runner has no such
+monetary limit. See the [historical records](BASELINES.md#cost-and-reproduction) for
+previous settings, samples, and costs.
+
+The [report tool](report.mjs) displays completed trials offline. It reads a pending review
+form, a judged copy, or `planning.json` from a device-disabled run. Only a complete,
+independently reviewed ROM suite can display an overall success rate. The report
+includes only approved fields such as categories and counts. Raw conversations, stacks,
+and LCD data stay in the local evidence bundle.
 
 ```sh
-node tools/evals/report.mjs tools/evals/runs/run-示例/judged.json tools/evals/runs/run-示例/report.html
+node tools/evals/report.mjs tools/evals/runs/run-example/judged.json tools/evals/runs/run-example/report.html
 ```
 
-### 调用和耗时统计
+<a id="调用和耗时统计"></a>
 
-[统一统计](metrics.mjs)将入口、答题模型和设备分别标记。统一入口为 `runAssistant`。
-模型来源为真实或脚本，设备分为隔离 ROM、模拟和禁用。报告仍可展示历史入口的标记。
-逐题证据在 `turns[].metrics` 中保存每轮统计。脚本回放在每题的 `metrics` 数组中按轮次或独立试次保存。
-只有声明检查的样本不调用模型。旧记录缺少的统计保留未知。
+### Call counts and timing
 
-| 指标 | 计数规则 |
+The [metrics module](metrics.mjs) labels the entry point, answering model, and device
+separately. The shared entry point is `runAssistant`. The model is live or scripted.
+The device is an isolated ROM, simulated, or disabled. Reports can display historical
+entry point labels. Per-case evidence stores each turn's metrics in `turns[].metrics`.
+Scripted replay stores them by turn or independent trial in each case's `metrics` array.
+Claim-only samples call no model. Missing historical metrics remain unknown.
+
+| Metric | Counting rule |
 | --- | --- |
-| `requests`、`responses` | 所有阶段的请求与实际响应分别计数。收到终帧后发生截断或解析错误也计入响应，终帧前断流只计请求。评审表 `calls` 沿用请求数 |
-| `truncated`、`recoveries`、`transportRetries` | 输出超长、工具异常或核验失败后发起的补救、同一请求内部的传输重试分别计数。一次请求最多标记一次补救 |
-| `tools`、`mcpCalls` | 模型侧工具执行次数和助手实际发出的 MCP `callTool` 次数。后者包括锁和失败调用，不含建场、工具清单和评审者采样 |
-| `acceptedKeys`、`keys` | 分别来自 MCP 接收回执和设备矩阵按下事件。丢回执不猜测，模拟回放没有实际矩阵事件 |
-| `inputTokens`、`outputTokens` | 输入与输出总量。`cachedInputTokens` 是输入中命中缓存的部分 |
-| `reasoningTokens`、`textTokens` | 推理和正文分别计数。SDK 仅在已知总输出和推理用量且数值一致时计算非推理输出，含工具调用。缺项保留未知，未输出正文与缺报分开显示 |
-| `phases`、`elapsedMs` | 各阶段的响应、请求、截断、用量、耗时，以及本轮端到端时长。模型、工具、检索和 MCP 计时有嵌套，不能相加当总耗时 |
+| `requests`, `responses` | Count requests and actual responses across all phases separately. Truncation or parse errors after a final frame count as responses. A stream lost before the final frame counts only as a request. The review form's `calls` field uses requests |
+| `truncated`, `recoveries`, `transportRetries` | Count overlong outputs, recovery requests after a tool error or failed verification, and transport retries within one request separately. Mark a request as a recovery at most once |
+| `tools`, `mcpCalls` | Count model-side tool executions and actual MCP `callTool` calls by the assistant separately. MCP counts include lock operations and failed calls. Exclude setup, tool discovery, and reviewer sampling |
+| `acceptedKeys`, `keys` | Use MCP acceptance receipts and device matrix key-down events respectively. Leave missing receipts unknown. Simulated replay has no physical matrix events |
+| `inputTokens`, `outputTokens` | Total input and output. `cachedInputTokens` is the cached subset of the input |
+| `reasoningTokens`, `textTokens` | Count reasoning and text separately. The SDK computes non-reasoning output, including tool calls, only when total output and reasoning counts are known and consistent. Leave missing fields unknown. Distinguish no text output from unreported usage |
+| `phases`, `elapsedMs` | Record per-phase responses, requests, truncations, usage, and timing, plus end-to-end time for the turn. Model, tool, retrieval, and MCP timings overlap and cannot be summed for total duration |
 
-可运行以下两项核对脚本回放和隔离 ROM 的完整入口。
+Check scripted replay and the full isolated-ROM entry point with these commands.
 
 ```sh
 pnpm --dir tools eval:probes --strict
@@ -455,27 +672,56 @@ pnpm --dir tools eval:prepare
 node --test --test-concurrency=1 tools/evals/agent.smoke.mjs
 ```
 
-### 选用真实模型
+### Use a live model
 
-只有下方的 `--live` 命令会发送题目和工具结果给模型服务，可能产生费用。使用 `openai`、`claude`、`deepseek` 时分别在本地环境配置 `OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`DEEPSEEK_API_KEY`。不要把密钥写入命令、条件清单或评审表。示例从仓库根目录运行，先设置 `MODEL` 为要实测的模型名，替换条件代号。
+The `--live` command below sends queries and tool results to a model service and can incur
+charges. For `openai`, `claude`, or `deepseek`, set `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
+or `DEEPSEEK_API_KEY` respectively in your local environment. Never include keys in
+commands, conditions records, or review forms. Run the example from the repository root.
+Set `MODEL` to the model to test and replace the conditions ID first.
 
 ```sh
 pnpm --dir tools eval:agent --live mixed 1 "$(git rev-parse --short HEAD)" env01 openai "$MODEL" basic-02
 ```
 
-只测模型理解和规划时，在 `--live` 后加 `--no-device`。这仍会调用付费模型，但跳过测试宿主准备、
-客户端连接、建场和设备操作。代码中用 `agentOptions.deviceAccess = 'disabled'` 选择同一路径。
-结果写入 `planning.json`，`deviceBlocked` 表示到达了设备边界。追问也可能在到达边界前结束。
-此模式没有设备读回，不能用来评定 ROM 任务通过率。纯离线脚本验证见[禁用设备测试](no-device.test.mjs)。
+For understanding and planning only, add `--no-device` immediately after `--live`. This
+still calls the paid model but skips test host preparation, client connection, setup,
+and device operations. Code selects the same path with `agentOptions.deviceAccess = 'disabled'`.
+Results go to `planning.json`. The `deviceBlocked` field indicates that the agent reached
+the device boundary. A clarification can end earlier. This mode has no device readback
+and cannot measure ROM task pass rates. See the [device-disabled tests](no-device.test.mjs)
+for fully offline scripted checks.
 
-参数依次为套件、每题次数、版本、固定条件、供应商、模型名、可选题号列表。省略题号会执行所选主集套件全部题次。明确给出题号时，保留未测项。
-只接受[已确认支持思考和工具调用的模型](../packages/mac50g-agent/src/providers/models.ts)，全程启用思考。
-设备评测按序列协议提交隔离设备的 LCD 图片，使用支持视觉的型号。
-真实评测沿用应用的[原文库检索](../ai-assistant/README.md#助手的原文检索)。
-有原文库时，命中原文和独立插图也会发送给所选模型，附图必须使用支持视觉的型号。
-模拟评测不加载本机原文库。检索事件保留库格式、模型、来源编号、用量和降级原因，排除正文和图片数据。
-记录模型快照、服务端点、手册库版本、起始条件和评审规则，确保配对实验可比。历史仅限同题可见内容，参考路径、判据和独立读回不送给模型。
+The arguments are suite, repetitions per case, version, fixed conditions, provider,
+model name, and an optional list of case IDs. Omit IDs to run every trial in the selected
+main suite. Supplying IDs leaves other cases unrun. Use only
+[models confirmed to support reasoning and tool calls](../packages/mac50g-agent/src/providers/models.ts).
+Reasoning stays enabled throughout. Device evaluations send isolated calculator LCD
+images under the sequence protocol and require a vision-capable model.
 
-- 评测在 `tools/evals/runs/run-*/` 中新建 `run.json`、`review.json` 和逐题证据。每题建场前验证 ROM 摘要，建场后核对实测按键、LCD、栈及空纸带。建场失败不发题。每题结束即保存。超时或轮数耗尽后继续下一题，宿主、模型调用或独立取证异常会中止批次，余项保持未测。
-- 调试构建在 worker 实际写入矩阵后记录按下和松开。按下计数剔除建场，另存模型工具请求、MCP 接收情况、各轮前后稳定读回及答复。LCD 位图为 131×80、高位在先、逐行打包的 Base64。栈对象按第 1 层到栈底存十六进制半字节串。独立采样在计时外进行。
-- 复制 `review.json` 后按[规程](GUIDE.md)独立复核，逐行把 `judge: pending` 改为判定代码，补填 `violations`，核实 `corrected`、`verified` 和过程证据。自动纠错标记取自序列循环的补救请求，其余重试要人工补核。缺少必要证据按 `evidence` 判失败。用[计分命令](SCORING.md)汇总或比较。模型用量和费用未知时保留空值。
+Live evaluations use the app's [original manual search](../ai-assistant/README.md#how-the-assistant-retrieves-original-passages).
+When that database is available, matching passages and standalone figures are also sent
+to the selected model. Figures require image support. Simulated evaluations do not load
+the local original database. Retrieval events retain database format, model, source IDs,
+usage, and reasons for fallback while excluding text and image content. Record the model
+snapshot, endpoint, manual database version, starting conditions, and review rules for
+paired comparison. Limit history to visible content from the same case. Keep reference
+paths, criteria, and independent readbacks out of model input.
+
+- Each run creates `run.json`, `review.json`, and per-case evidence under
+  `tools/evals/runs/run-*/`. Before each setup, verify the ROM digest. After setup, check
+  actual keys, LCD, stack, and blank paper. A failed setup prevents sending the query.
+  Save after each case. Continue after a timeout or exhausted round limit. A host, model
+  call, or independent evidence error stops the batch and leaves later cases unrun.
+- Debug builds record key-down and key-up events after the worker actually writes the
+  matrix. Press counts exclude setup. Save model tool requests, MCP acceptance, stable
+  readings before and after each turn, and replies separately. Store the 131×80 LCD
+  bitmap as Base64, packed row by row with the most significant bit first. Store stack
+  objects as hexadecimal nibble strings from level 1 to the bottom. Independent sampling
+  takes place outside the timer.
+- Copy `review.json` and follow the [procedure](GUIDE.md) for independent review. Replace
+  `judge: pending` in each row with a verdict code, fill in `violations`, and check
+  `corrected`, `verified`, and process evidence. The automatic correction flag comes from
+  recovery requests in the sequence loop. Check other retries manually. Grade missing
+  required evidence as an `evidence` failure. Use the [scoring commands](SCORING.md)
+  to summarize or compare results. Leave unknown model usage and costs blank.

@@ -1,29 +1,37 @@
-# HP 50g 固定按键回放
+# HP 50g replay of fixed key sequences
 
-本目录接入 Mac50g Agent v1.1 主集的 100 道题。回放用于验证已知按键路径的设备行为。
-脚本不调用模型，不连接正在运行的 Mac50g，也不访问用户文档、自动保存或打印机纸卷。
-评估 Agent 是否理解用户意图、遵守授权及正确回复时，另按[判题指南](../GUIDE.md)评审。
+This directory covers all 100 cases in the Mac50g Agent v1.1 main suite. Replay checks
+device behavior for known key paths. The script never calls a model, connects to a
+running Mac50g instance, or accesses user documents, autosaves, or printer rolls.
+Use the [review guide](../GUIDE.md) separately to assess whether the agent understood
+the request, respected authorization, and replied correctly.
 
-## 离线核对
+## Offline checks
 
-已有 Node.js 20 以上、pnpm 和 tools 依赖时，在仓库根目录运行以下命令。无需 ROM。
+With Node.js 20 or later, pnpm, and the tools dependencies installed, run these commands
+from the repository root. No ROM is required.
 
 ```sh
 pnpm --dir tools --filter @mac50g/shared build
 node tools/evals/rom/check.mjs
 ```
 
-脚本核对起点的栈和空纸带、各段记录、零键段不变及按键总数。另用共享包解码原始对象，
-逐项检查 calc-01 至 calc-04 的原式、趋近条件、结果和原有栈层。对 matrix-02 的当次
-10 × 10 矩阵用整数消元复算秩，对 multi-09 的 3 × 3 矩阵按第一行展开行列式并检查原件。
-这六题的检查范围不覆盖主集其余题目的完整语义。
+The script checks the initial stack and empty paper roll, each segment's record,
+unchanged state across zero-key segments, and total key counts. It also decodes raw
+objects with the shared package to check the original expressions, limit conditions,
+results, and preexisting stack levels for calc-01 through calc-04. For matrix-02, it
+recomputes the rank of the actual 10 × 10 matrix using integer elimination. For multi-09,
+it expands the determinant of the 3 × 3 matrix along the first row and checks the original
+matrix. These six checks do not cover the full semantics of the other cases.
 
-## 真实 ROM 回放
+## Replay on the actual ROM
 
-需要 Python 3.9 以上、Clang、当前源码的 SwiftPM 调试构建和本机合法取得的 HP 50g
-2.15 packed ROM。默认从仓库的 `emu48/hp4950emurom/rom.49g` 读取，也可设置
-`HP50G_ROM` 指向与基线相同的文件。脚本在启动前校验 SHA-256。缺少输入、依赖、
-未知题号、读回不稳或数据不一致时均以非零状态退出。以下命令从仓库根目录运行。
+Use Python 3.9 or later, Clang, a SwiftPM debug build of the current source, and a locally
+obtained HP 50g 2.15 packed ROM you have permission to use. The default path is
+`emu48/hp4950emurom/rom.49g` in the repository. You can set `HP50G_ROM` to another copy of
+the baseline file. The script checks the SHA-256 before startup. Missing inputs or
+dependencies, unknown case IDs, unstable readings, and mismatches all produce nonzero
+exit status. Run these commands from the repository root.
 
 ```sh
 swift build
@@ -33,32 +41,48 @@ python3 -B tools/evals/rom/replay.py
 python3 -B tools/evals/rom/replay.py --trim basic-05 exact-07
 ```
 
-在 `tools/` 中执行 Python 或 Node.js 命令时，去掉脚本路径开头的 `tools/`。
-快测每类取第 01、02 题，共 20 题 57 个检查点。全量共 100 题 281 个检查点。
-`--jobs` 控制并发题数，默认 3。每题都在新的进程中独立冷启动和初始化打印机。
-编译探针使用临时目录，ROM 只通过标准输入传入，退出后不会生成机器状态。
+When running Python or Node.js from `tools/`, remove the leading `tools/` from script paths.
+The quick suite selects cases 01 and 02 from each category for 20 cases and 57 checkpoints.
+The full suite has 100 cases and 281 checkpoints. Set `--jobs` to control the number of
+concurrent cases (default 3). Each case cold-starts in its own process and initializes
+its own printer. The probe builds in a temporary directory and receives the ROM only
+through standard input. It leaves no machine state file on exit.
 
-探针通过 C ABI 按固定周期推进 CPU 和设备。冷启动经两次 F6 后设置 RPN、DEC，
-再按[路径](../paths.jsonl)中的 `setupKeys` 建场。其中 `>` 表示按住，`<` 表示松开。
-默认起点仅有整数 73，ALG 题在建场时切回代数模式，起点栈为空。每个用户轮按
-`segments` 顺序操作，段间保留状态。起点和每段末均等待空闲并双读，空段也采样。
-比较范围包括全部 LCD 像素、各栈层原始对象和纸带列。差异时打印实际帧，
-`--show` 可查看全部双读后的帧。终端宽度建议至少 131 列。
+The probe advances the CPU and devices through the C ABI in fixed cycle increments.
+After a cold start, it presses F6 twice, sets RPN and DEC, and applies `setupKeys` from
+the [paths](../paths.jsonl). Here `>` means hold and `<` means release. The default
+starting stack contains only the integer 73. ALG cases switch back to algebraic mode
+during setup and begin with an empty stack.
 
-`--trim` 会在所选题原路径通过后，逐次删除一个实际按键并从头重跑，耗时显著增加。
-只比较每个用户轮结束时的帧，核对[逐键删除记录](deletions.jsonl)的总数、
-终态相同和无法稳定取证的位置。位置按轮、段、键从 1 编号。即使终态相同，
-仍需核查操作是否满足原始请求。例如 basic-05 中省略负号会被平方掩盖。
+For each user turn, the probe runs `segments` in order, preserving state between them.
+At the start and after every segment, including empty segments, it waits for idle and
+takes two readings. It compares every LCD pixel, the raw objects at each stack level,
+and the paper columns. On a mismatch it prints the actual frame. Use `--show` to inspect
+all frames after the paired readings. A terminal width of at least 131 columns works best.
 
-## 基准与 Python 接口
+After the selected original paths pass, `--trim` removes one actual press at a time and
+reruns each case from the start. This takes considerably longer. It compares frames only
+at the end of each user turn and checks the total, identical final states, and positions
+with unstable evidence against the [single-key deletion records](deletions.jsonl).
+Turn, segment, and key indices start at 1. Even when the final state is identical, check
+that the operations satisfied the original request. For example, squaring in basic-05
+can hide an omitted minus sign.
 
-[设备记录](frames.jsonl)沿用 v1.1 的原始记录点。每题首帧为建场结果，后续每段一帧。
-`lcdZ` 是逐行、高位在先打包的 131 × 80 LCD，按 zlib 无损压缩后用 Base64 编码。
-`rpl` 从栈顶向下保存各层对象的十六进制半字节串。`paper` 为十六进制纸带列，
-每行 166 列，每列低位在上。只保存固定评测用例的断言资料。
+## Baseline and Python API
 
-在仓库根目录使用 Python 也能复用探针。每次调用 `run` 或 `capture` 都重新冷启动，
-返回起点及每段的双读结果。`lcd` 为解压后的 1310 字节位图，`rpl` 与 `paper` 同上。
+The [device records](frames.jsonl) retain the original v1.1 checkpoints. The first frame
+of each case records setup. Each subsequent frame records one segment.
+
+- `lcdZ` is a 131 × 80 LCD bitmap packed row by row, most significant bit first, compressed
+  losslessly with zlib, and encoded as Base64.
+- `rpl` stores each object's hexadecimal nibble string, beginning at the top of the stack.
+- `paper` stores hexadecimal paper columns, 166 per row, with the low bit at the top of
+  each column.
+
+Only assertion data for fixed evaluation cases is stored. You can reuse the probe from
+Python at the repository root. Each call to `run` or `capture` cold-starts the calculator
+and returns the initial and per-segment results after the paired reads. The `lcd` value
+is the decompressed 1,310-byte bitmap. The `rpl` and `paper` fields use the formats above.
 
 ```python
 import tempfile
