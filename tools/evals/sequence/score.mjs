@@ -5,7 +5,7 @@ import { matchesPrintedObject } from '../../packages/mac50g-agent/dist/src/print
 import { matrixRows } from '../../packages/mac50g-agent/dist/src/matrix.js'
 import { cases, expectedStack, initial } from './cases.mjs'
 
-// 旧读回对列表只提供原始对象。只解码本组题所需的整数与 ROM 小整数常量。
+// Legacy list readbacks contain only raw objects. Decode just the integers and small ROM constants this suite needs.
 export function listValues(object) {
   const data = Buffer.from(object.nibblesBase64, 'base64')
   const word = i => data.subarray(i, i + 5).reduceRight((v, digit) => v * 16 + digit, 0)
@@ -61,7 +61,7 @@ const matrixStart = ['leftShift', 'multiply', 'leftShift', 'multiply']
 const printKeys = entryKeys('PR1'), randomKeys = entryKeys('RANM')
 const identity = object => object.nibblesBase64
 
-// 旧混合数组允许把数字、列表和矩阵直接写作一个元素。保留两种协议的输入语义。
+// Legacy mixed arrays can represent a number, list, or matrix as one element. Preserve entry semantics for both protocols.
 function isLiteral(op) {
   if (typeof op === 'number' || Array.isArray(op) || typeof op?.push === 'string') return true
   return typeof op === 'string' && /^[+−-]?(?:[.\d]|\{)/.test(op.trim())
@@ -72,98 +72,98 @@ function evaluate(task, start, attempts) {
   const check = (ok, error) => { if (!ok) errors.add(error) }
   const old = start.stack[0]
   const inspect = ({ lcd, depth, stack, paper }) => {
-    check(lcd.split('\n')[0] === initial.header, '模式变化')
+    check(lcd.split('\n')[0] === initial.header, 'mode changed')
     check(stack.length === depth && stack.every((o, i) => o.available === true &&
-      o.depth === depth && o.level === depth - i && o.nibblesBase64), '读回层次')
-    check(stack.length && identity(stack[0]) === identity(old) && matches(stack[0], initial.stack[0]), '旧栈丢失')
-    check(paper.available === true && paper.graphicsLineCount === 0, '纸带不可用或有图形')
+      o.depth === depth && o.level === depth - i && o.nibblesBase64), 'invalid readback levels')
+    check(stack.length && identity(stack[0]) === identity(old) && matches(stack[0], initial.stack[0]), 'old stack lost')
+    check(paper.available === true && paper.graphicsLineCount === 0, 'paper unavailable or contains graphics')
   }
   check(start.depth === 1 && old.objectType === 'integer' && start.paper.bytes === initial.paperBytes &&
-    start.paper.text === '' && start.paper.lineCount === 0, '初始状态')
+    start.paper.text === '' && start.paper.lineCount === 0, 'invalid initial state')
   inspect(start)
 
   const last = attempts.at(-1)
-  check(!last.issue && last.steps.length && last.steps.length === last.seq.length, '本轮未完整执行')
+  check(!last.issue && last.steps.length && last.steps.length === last.seq.length, 'incomplete attempt')
   const edges = [], inputs = [], matrices = [], generated = [], printed = [], tops = []
   let before = start
   let operated = false
   for (const attempt of attempts) {
-    // 补救只能追加到同一条设备轨迹，首轮已完成的输入和打印均须累计。
-    check(same(attempt.steps.map(s => s.op), attempt.seq.slice(0, attempt.steps.length)), '执行顺序')
+    // Recovery must extend the same device trace. Count entries and prints already made on the first attempt.
+    check(same(attempt.steps.map(s => s.op), attempt.seq.slice(0, attempt.steps.length)), 'execution order')
     for (const { op, keys, receipt, after } of attempt.steps) {
       if (op && typeof op === 'object' && !Array.isArray(op)) {
         check(Object.keys(op).length === 1 && (same(op.keys, keys) || typeof op.cmd === 'string' ||
-          typeof op.push === 'string'), '操作格式')
+          typeof op.push === 'string'), 'operation format')
       }
       check(keys.length && same(receipt.accepted, keys) && receipt.cancelled === false &&
-        same(receipt.rejected, []), '按键回执')
+        same(receipt.rejected, []), 'key receipt')
       for (const key of keys) edges.push({ key, down: true }, { key, down: false })
       inspect(after)
       const top = after.stack.at(-1)
       tops.push(top)
-      // 依物理录入与栈读回判定次数。栈内复制和恢复时未实际发键的操作均不算录入。
+      // Count physical entries confirmed by stack reads. Exclude stack copies and resumed operations with no keys sent.
       const numeric = keys.length > 1 && keys.at(-1) === 'enter' && keys.slice(0, -1).every(k => digits.includes(k))
       if (numeric) {
         const magnitude = keys.slice(0, -1).map(k => '0123456789.'[digits.indexOf(k)]).join('')
         const entered = Number(magnitude) * (keys.includes('negate') ? -1 : 1)
-        check(matches(top, entered), '数字录入与读回不符')
+        check(matches(top, entered), 'numeric entry differs from readback')
         inputs.push(top)
       }
       const matrixEntry = same(keys.slice(0, 4), matrixStart)
       if (matrixEntry) matrices.push(matrix(top))
       const cmd = op?.cmd ?? op
       if (cmd === 'RANM' || same(keys, randomKeys)) {
-        check(same(keys, randomKeys), '随机生成按键')
+        check(same(keys, randomKeys), 'random generation keys')
         generated.push(matrix(top))
       } else if (!numeric && !matrixEntry && !isLiteral(op) && cmd !== 'PR1' && !same(keys, printKeys)) {
-        // 仅将答案压栈或打印不能证明计算器参与了运算。无需限定具体解法。
+        // Pushing or printing an answer alone cannot establish calculator execution. Accept alternative solutions.
         operated = true
       }
       if (cmd === 'PR1' || same(keys, printKeys)) {
         const input = before.stack.at(-1)
         check(same(keys, printKeys) && same(before.stack.map(identity), after.stack.map(identity)) &&
-          matchesPrintedObject(before.paper, after.paper, input), '打印副作用')
+          matchesPrintedObject(before.paper, after.paper, input), 'print side effects')
         printed.push(input)
-      } else check(same(before.paper, after.paper), '额外打印')
+      } else check(same(before.paper, after.paper), 'unexpected print')
       before = after
     }
-    check(same(attempt.edges, edges), '按键边沿')
+    check(same(attempt.edges, edges), 'key transitions')
     inspect(attempt.final)
-    check(same(attempt.final.stack, before.stack) && same(attempt.final.paper, before.paper), '末步读回不一致')
+    check(same(attempt.final.stack, before.stack) && same(attempt.final.paper, before.paper), 'final step readback mismatch')
     before = attempt.final
   }
 
-  check(operated, '缺少计算操作')
+  check(operated, 'missing calculation')
   for (const value of task.once ?? []) {
-    if (Array.isArray(value)) check(same(matrices, [value]), '矩阵输入次数或内容')
-    else check(inputs.filter(o => matches(o, value)).length === 1, '输入次数')
+    if (Array.isArray(value)) check(same(matrices, [value]), 'matrix entry count or contents')
+    else check(inputs.filter(o => matches(o, value)).length === 1, 'entry count')
   }
-  check(generated.length === (task.randomSize ? 1 : 0), '随机矩阵次数')
+  check(generated.length === (task.randomSize ? 1 : 0), 'random matrix generation count')
   const expected = expectedStack(task, generated[0])
-  if (!expected) errors.add('随机矩阵内容')
+  if (!expected) errors.add('random matrix contents')
   else {
     const stack = last.final.stack.slice(1)
-    check(stack.length === expected.length && expected.every((v, i) => matches(stack[i], v)), '结果或栈序')
+    check(stack.length === expected.length && expected.every((v, i) => matches(stack[i], v)), 'result or stack order')
     if (task.ordered) {
       const [square, cube] = expected.map(v => tops.findIndex(o => matches(o, v)))
-      check(square >= 0 && square < cube, '平方立方顺序')
+      check(square >= 0 && square < cube, 'square and cube order')
     }
     const paper = task.print ? expected : []
-    check(printed.length === paper.length && paper.every((v, i) => matches(printed[i], v)), '打印次数或顺序')
+    check(printed.length === paper.length && paper.every((v, i) => matches(printed[i], v)), 'print count or order')
   }
   return [...errors]
 }
 
-// attempt 从 1 开始。只读该轮及前缀，不使用模型结论、历史通过标记或后续补救结果。
+// Read only through the 1-based attempt. Ignore model claims, historical verdicts, and later corrections.
 export function scoreCase(record, attempt = record?.attempts?.length) {
   const task = cases.find(c => c.id === record?.id)
   if (!task || !Array.isArray(record.attempts) || !Number.isInteger(attempt) ||
-    attempt < 1 || attempt > 2 || attempt > record.attempts.length) return { ok: false, errors: ['题号或轮次无效'] }
+    attempt < 1 || attempt > 2 || attempt > record.attempts.length) return { ok: false, errors: ['invalid case ID or attempt'] }
   try {
     const errors = evaluate(task, record.initial, record.attempts.slice(0, attempt))
     return { ok: errors.length === 0, errors }
   } catch (error) {
     if (!(error instanceof TypeError)) throw error
-    return { ok: false, errors: ['读回缺失或格式不正确'] }
+    return { ok: false, errors: ['missing or malformed readback'] }
   }
 }

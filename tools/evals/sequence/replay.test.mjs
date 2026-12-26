@@ -4,9 +4,10 @@ import test from 'node:test'
 import { SequenceReplay } from '../../packages/mac50g-agent/dist/src/sequence/replay.js'
 import { adaptAttempt } from './replay.mjs'
 
-test('架构文档中的 Q14 输入和完整结果可直接回放，无需本机历史包', async () => {
+test('the architecture guide supplies a complete Q14 request and result without a local archive', async () => {
   const doc = readFileSync(new URL('../../../docs/AI_AGENT_ARCHITECTURE.md', import.meta.url), 'utf8')
-  const examples = doc.slice(doc.indexOf('## 输入协议'), doc.indexOf('### 进度和失败现场'))
+  // Keep both example boundaries in sync with the canonical protocol headings.
+  const examples = doc.slice(doc.indexOf('## Input protocol'), doc.indexOf('### Progress and failures'))
   const [input, result] = [...examples.matchAll(/```json\n([\s\S]*?)\n```/g)].map(m => JSON.parse(m[1]))
   const replay = new SequenceReplay([{ input, reply: { result, lcd: null } }])
   const response = await replay.execute(input)
@@ -16,7 +17,7 @@ test('架构文档中的 Q14 输入和完整结果可直接回放，无需本机
   assert.deepEqual(result.printer, { available: true, text: '6421', bytes: 6 })
 })
 
-// 合成读回，不依赖本机 ZIP、设备或模型。软键故意留空以检查槽位不会移位。
+// Synthetic readings need no local ZIP, device, or model. Blank soft keys must retain their slots.
 function frame(values, text = '', bytes = 0) {
   const depth = values.length
   return {
@@ -35,7 +36,7 @@ function attempt(...pairs) {
   return { steps, seq: steps.map(s => s.op), final: steps.at(-1)?.after }
 }
 
-test('旧记录按层号翻转、保留空槽和独立纸带增量，不能把输入当成列表读回', async () => {
+test('reverse historical stack levels, preserve blank slots and new paper output, and reject input as list readback', async () => {
   const before = frame(['9'], 'old', 5)
   const sample = adaptAttempt(before, attempt(
     [{ push: '{3 4}' }, frame(['9', null], 'old', 5)],
@@ -50,7 +51,7 @@ test('旧记录按层号翻转、保留空槽和独立纸带增量，不能把�
   assert.deepEqual(result.printer, { available: true, text: '{3 4}', bytes: 7 })
 })
 
-test('首次命令变名字时截断，不能归入旧执行器后续打印和终帧', async () => {
+test('stop when a command becomes a name and exclude later prints and the historical final frame', async () => {
   const before = frame(['9'])
   const stop = frame(['9', null])
   stop.lcd = stop.lcd.replace('1: null', "1: 'PRNT'")
@@ -64,7 +65,7 @@ test('首次命令变名字时截断，不能归入旧执行器后续打印和�
   assert.equal(result.display.text, "RAD\n1: 'PRNT'")
 })
 
-test('纸带重置必须标记未知，缺失栈或按键回执不能进入成功样本', async () => {
+test('mark a paper reset as unknown and reject incomplete stacks or key receipts', async () => {
   const before = frame(['9'], 'old', 5)
   const raw = attempt([{ cmd: 'PR1' }, frame(['9'], 'new', 5)])
   const sample = adaptAttempt(before, raw)
@@ -72,7 +73,7 @@ test('纸带重置必须标记未知，缺失栈或按键回执不能进入成�
   assert.equal(result.status, 'unknown')
   assert.deepEqual(result.printer, { available: false, text: null, bytes: null })
   raw.steps[0].after.stack.pop()
-  assert.throws(() => adaptAttempt(before, raw), /没有完整栈/)
+  assert.throws(() => adaptAttempt(before, raw), /lacks a complete stack/)
   raw.steps[0].receipt.accepted = []
-  assert.throws(() => adaptAttempt(before, raw), /按键回执不符/)
+  assert.throws(() => adaptAttempt(before, raw), /Key receipt mismatch/)
 })

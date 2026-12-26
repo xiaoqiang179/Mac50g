@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { checkRecord } from './baseline.mjs'
 
-test('完整评测需有本题的终点、累计边沿、调用数和解锁回执', () => {
+test('a complete trial requires a final state, cumulative transitions, call count, and unlock receipt', () => {
   const edges = [{ key: 'one', down: true }, { key: 'one', down: false }]
   const record = { id: 'Q01', finished: 'done', edges, attempts: [{ steps: [{}], edges }],
     calls: [{ name: 'press_keys' }, { name: 'unlock_input' }] }

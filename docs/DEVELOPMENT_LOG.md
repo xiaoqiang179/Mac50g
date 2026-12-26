@@ -195,3 +195,12 @@ Append corrections with a clear reference to the original claim. See the
 - Ran all 35 strict probes and the associated preflight, review and trial checks.
   The offline evaluation suite passed on local loopback. Checked Python and Node
   syntax, ran CodeGraph sync and checked whitespace.
+
+## 2026-12-26 — 0624 — Keep the documented replay examples executable
+
+- Translated sequence baseline, replay and scoring notes and diagnostics. Updated
+  the replay reader to locate the English input protocol and progress headings.
+  Compared both extracted Q14 examples with the prior guide. Their JSON matches.
+- All four replay checks passed, including the documented examples. All 21 tests
+  in the combined sequence baseline, replay, scoring, preflight, review and trial
+  run passed. Checked whitespace and ran CodeGraph sync.

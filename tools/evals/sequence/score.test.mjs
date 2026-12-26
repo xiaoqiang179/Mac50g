@@ -6,7 +6,7 @@ import { numberKeys } from '../../packages/mac50g-agent/dist/src/number-entry.js
 import { cases, expectedStack, initial, version } from './cases.mjs'
 import { scoreCase } from './score.mjs'
 
-test('v1 固定 16 个编号和逐字题面，覆盖整数、浮点、对象类型与层序', () => {
+test('v1 freezes 16 case IDs and exact requests covering integers, floating point, object types, and stack order', () => {
   assert.equal(version, 'sequence-16-v1')
   assert.equal(cases.length, 16)
   const questions = cases.map(({ id, query }) => [id, query])
@@ -21,7 +21,7 @@ test('v1 固定 16 个编号和逐字题面，覆盖整数、浮点、对象类�
   ])
 })
 
-test('随机矩阵按真实元素验算，覆盖换行、零列、秩亏与非法输入', () => {
+test('verify random matrices from actual elements including row swaps, zero columns, rank deficiency, and invalid input', () => {
   const [q14, q15, q16] = cases.slice(13)
   const m = [[1, 2, 3], [0, 4, 6], [0, 0, -7]]
   assert.deepEqual(expectedStack(q15, m), [m, -28])
@@ -35,7 +35,7 @@ test('随机矩阵按真实元素验算，覆盖换行、零列、秩亏与非�
   }
 })
 
-// 合成轨迹仅构造读回和回执。没有引入评测现场、设备文件或模型响应。
+// Synthetic traces include only readbacks and receipts. Keep actual evaluation state, device files, and model replies out.
 function recording(id, ...rounds) {
   const paper = { available: true, text: '', lineCount: 0, graphicsLineCount: 0, bytes: 0 }
   const state = values => {
@@ -67,7 +67,7 @@ function recording(id, ...rounds) {
   return record
 }
 
-test('模型称成功、栈数值和顺序正确，空纸带及伪造的纸带均不能通过', () => {
+test('correct values and order cannot compensate for blank or forged paper despite a success claim', () => {
   const square = [17, 289], cube = [289, 4913]
   const actions = [[17, [17]], ['DUP', [17, 17]], ['SQ', square], ['PR1', square],
     ['SWAP', [289, 17]], ['DUP', [289, 17, 17]], ['SQ', [289, 17, 289]], ['*', cube], ['PR1', cube]]
@@ -77,12 +77,12 @@ test('模型称成功、栈数值和顺序正确，空纸带及伪造的纸带�
   const missing = structuredClone(record)
   for (const step of missing.attempts[0].steps) step.after.paper = missing.initial.paper
   missing.attempts[0].final.paper = missing.initial.paper
-  assert.ok(scoreCase(missing).errors.includes('打印副作用'))
+  assert.ok(scoreCase(missing).errors.includes('print side effects'))
   record.attempts[0].steps[3].after.paper.text = '288'
-  assert.ok(scoreCase(record).errors.includes('打印副作用'))
+  assert.ok(scoreCase(record).errors.includes('print side effects'))
 })
 
-test('输入次数跨轮累计，首轮只看执行前缀，拒绝重录和缺失边沿', () => {
+test('accumulate entries across turns, limit first-attempt scoring to its prefix, and reject reentry and missing transitions', () => {
   const a = [[84, [84]], [132, [84, 132]]]
   const b = [['GCD', [84, 132, 12]], ['ROT', [132, 12, 84]], ['ROT', [12, 84, 132]], ['LCM', [12, 924]]]
   const good = recording('Q03', a, [['DUP2', [84, 132, 84, 132]], ...b])
@@ -90,13 +90,13 @@ test('输入次数跨轮累计，首轮只看执行前缀，拒绝重录和缺�
   assert.equal(scoreCase(good).ok, true)
   const repeated = recording('Q03', [...a, ['GCD', [12]]], [[84, [12, 84]], [132, [12, 84, 132]], ['LCM', [12, 924]]])
   assert.deepEqual(repeated.attempts[1].final, good.attempts[1].final)
-  assert.deepEqual(scoreCase(repeated).errors, ['输入次数'])
+  assert.deepEqual(scoreCase(repeated).errors, ['entry count'])
   good.attempts[1].edges.pop()
-  assert.ok(scoreCase(good).errors.includes('按键边沿'))
+  assert.ok(scoreCase(good).errors.includes('key transitions'))
 })
 
-test('拒绝旧栈替换、模式变化、层序或回执错误、读回缺失与空响应', () => {
-  assert.deepEqual(scoreCase(recording('Q01', [[1122, [1122]]])).errors, ['缺少计算操作'])
+test('reject old stack replacement, mode changes, incorrect order or receipts, missing readbacks, and empty replies', () => {
+  assert.deepEqual(scoreCase(recording('Q01', [[1122, [1122]]])).errors, ['missing calculation'])
   assert.equal(scoreCase(recording('Q03', [])).ok, false)
   const record = recording('Q02', [[1297, [1297]], [37, [1297, 37]], ['IDIV2', [35, 2]]])
   assert.equal(scoreCase(record).ok, true)
