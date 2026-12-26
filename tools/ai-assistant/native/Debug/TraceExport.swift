@@ -43,7 +43,8 @@ enum TraceExport {
         result["elapsedMs"] = row["elapsedMs"].int
         result["iteration"] = row["iteration"].int
         result["step"] = event.error["step"].int ?? row["step"].int
-        result["reason"] = tag(row["reason"].text)
+        // 审批来源只允许来自该事件的已知枚举，不扩大其他字段的导出白名单。
+        result["reason"] = event.confirmationSource?.rawValue ?? tag(row["reason"].text)
         result["error"] = tag(event.error["code"].text)
         result["executed"] = event.result["executed"].int
         result["total"] = event.result["total"].int

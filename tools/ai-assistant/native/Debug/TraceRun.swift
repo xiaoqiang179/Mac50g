@@ -10,6 +10,10 @@ enum TraceCompletion: String, Sendable {
     }
 }
 
+enum TraceConfirmationSource: String, Sendable {
+    case automatic, user
+}
+
 struct TraceEvent: Sendable {
     let id: Int
     let record: TraceValue
@@ -28,6 +32,15 @@ struct TraceEvent: Sendable {
     var tool: Bool { type == "tool_start" }
     var arguments: TraceValue { proposal.exists ? proposal : record["args"] }
     var isFailure: Bool { error.exists || TraceRun.failed(status) }
+    // 只认宿主实际记录的审批组合。旧记录缺少来源时，不能把批准推断为用户点击。
+    var confirmationSource: TraceConfirmationSource? {
+        guard type == "confirmation_result" else { return nil }
+        switch (status, record["reason"].text) {
+        case ("approved", "automatic"): return .automatic
+        case ("approved", "user"), ("declined", "user"): return .user
+        default: return nil
+        }
+    }
     var status: String {
         if type == "run_end" { return TraceRun.status(record) }
         if budgetBlocked { return "blocked" }

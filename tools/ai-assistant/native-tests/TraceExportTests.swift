@@ -1,8 +1,36 @@
 import Foundation
+import Mac50gL10n
 import Testing
 @testable import Mac50gAIAssistant
 
 struct TraceExportTests {
+    @Test func confirmationSourcesStayBoundToHostDecisions() throws {
+        var reader = TraceReader()
+        reader.consume(Data("""
+        {"type":"confirmation_result","status":"approved","reason":"automatic","id":"private-id","durationMs":7}
+        {"type":"confirmation_result","status":"approved","reason":"user"}
+        {"type":"confirmation_result","status":"declined","reason":"user"}
+        {"type":"confirmation_result","status":"approved"}
+        {"type":"confirmation_result","status":"declined","reason":"automatic"}
+        {"type":"confirmation_result","status":"approved","reason":"private-text"}
+        {"type":"agent_decision","status":"approved","reason":"automatic"}
+        """.utf8))
+        let run = reader.snapshot()
+        let subtitles = run.events.map { run.subtitle($0) }
+        try #require(subtitles.count == 7)
+        #expect(subtitles[0] == L10n.app("debug.approvedAutomatically") + "  ·  7 ms")
+        #expect(subtitles[1] == L10n.app("debug.approvedManually"))
+        #expect(subtitles[2] == TraceText.label("declined"))
+        #expect(subtitles[3] == TraceText.label("approved"))
+        #expect(subtitles[4] == TraceText.label("declined"))
+        let data = try TraceExport.data(for: run)
+        #expect(!String(decoding: data, as: UTF8.self).contains("private-"))
+        let json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let events = try #require(json["events"] as? [[String: Any]])
+        let reasons = events.map { $0["reason"] as? String }
+        #expect(reasons == ["automatic", "user", "user", nil, "other", "other", "other"])
+    }
+
     @Test func reviewExportKeepsOnlyTheKnownCompletionAndStage() throws {
         for state in ["complete", "partial", "uncertain", "private-value"] {
             var reader = TraceReader()

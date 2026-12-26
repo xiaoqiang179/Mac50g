@@ -136,6 +136,8 @@
 "debug.retry" = "重试";
 "debug.readback" = "已读回";
 "debug.approved" = "已批准";
+"debug.approvedAutomatically" = "自动批准";
+"debug.approvedManually" = "手动批准";
 "debug.declined" = "用户拒绝";
 "debug.blocked" = "已拦截";
 "debug.timeout" = "超时";

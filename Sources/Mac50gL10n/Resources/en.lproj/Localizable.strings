@@ -136,6 +136,8 @@
 "debug.retry" = "Retry";
 "debug.readback" = "Read back";
 "debug.approved" = "Approved";
+"debug.approvedAutomatically" = "Approved automatically";
+"debug.approvedManually" = "Approved manually";
 "debug.declined" = "Declined";
 "debug.blocked" = "Blocked";
 "debug.timeout" = "Timed out";

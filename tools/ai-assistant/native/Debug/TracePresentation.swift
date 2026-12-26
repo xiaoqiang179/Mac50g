@@ -80,6 +80,12 @@ extension TraceRun {
         switch event.type {
         case "run_start": suffix = [start["model"].text, start["executor"].text].compactMap { $0 }.joined(separator: "  ·  ")
         case "run_end" where completion != nil: suffix = [status, completion?.label].compactMap { $0 }.joined(separator: "  ·  ")
+        case "confirmation_result" where event.status == "approved" || event.status == "declined":
+            switch event.confirmationSource {
+            case .automatic: suffix = L10n.app("debug.approvedAutomatically")
+            case .user: suffix = event.status == "approved" ? L10n.app("debug.approvedManually") : status
+            case nil: suffix = status
+            }
         case "agent_decision" where event.label == "sequence_rejected": suffix = TraceText.reason(event.record, brief: true)
         case "model_request" where event.budgetBlocked: suffix = L10n.app("debug.reason_budget")
         case "model_request":
