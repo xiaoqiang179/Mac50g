@@ -859,3 +859,18 @@ Append corrections with a clear reference to the original claim. See the
   21 integration tests and the full Swift suite on an exported tree. Swift
   passed 647 tests, with two fixture-dependent tests exercised separately and
   one optional Real 48GX skin test skipped. Validate 614 links and 139 fragments.
+
+## 2026-12-26 — 0692 — Plan a separate calculator for agent exploration
+
+- Record the [dual-instance sandbox](AI_AGENT_ARCHITECTURE.md#dual-instance-sandbox)
+  design for HP 50g ROM 2.15. Separate background key and UserRPL experiments,
+  checkpoints and evidence from authorized operations on the user's calculator.
+  Cover manual lookups, screen observations, debugger preview and document handoff.
+- Correct the foreground `keys` description. The earlier table implied free
+  menu navigation, but preflight requires a recognized object or command.
+- Define [seven pending stages](AI_AGENT_ARCHITECTURE.md#sandbox-implementation-plan)
+  with acceptance checks and rollback. Keep the existing sequence evaluation
+  results separate from future live exploration tests.
+- Pass all 12 language and link checker tests and both repository scans.
+  This change covers documentation only. No ROM or model ran. Begin S1 by
+  verifying concurrent use and private routing in an independent helper process.

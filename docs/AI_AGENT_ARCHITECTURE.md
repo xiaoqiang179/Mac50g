@@ -24,6 +24,12 @@ next to the input field. Clearing the stack always requires separate confirmatio
 This is the sole current design document for phase 5. It distinguishes intended
 behavior, prototype evidence, and outstanding work.
 
+**Next development target — [dual-instance sandbox](#dual-instance-sandbox).**
+The design was selected on 2026-12-26. Implementation starts with
+[S1 in the sandbox plan](#sandbox-implementation-plan). The assistant will have
+its own background HP 50g to try keys and UserRPL while the user keeps working
+on the foreground calculator. No product sandbox is available yet.
+
 **Release acceptance is still pending.** Batches
 [01](#01-freeze-the-baseline-and-scoring-rules),
 [02](#02-define-the-sequence-protocol),
@@ -47,9 +53,11 @@ scenarios, then repeat the [release checks](#release-checklist).
   separate checks of manuals, key mappings, objects, and readback. Standalone manual
   Q&A and guided practice remain on hold. Pause a mixed request in full if it includes
   either goal, and keep any pending calculation.
-- Use [input option 3](#input-protocol) and [output option A](#output-protocol). The model manages the RPN stack.
-  Keep a single execution path without task-specific skills, a separate planner, or
-  execution tiers based on capabilities.
+- Keep [input option 3](#input-protocol) and [output option A](#output-protocol)
+  for foreground sequences. One model manages the stack and decides what to try.
+  The planned sandbox adds a second device to the same agent loop. Keep a single
+  guarded path to foreground writes. Avoid task-specific skills, a separate
+  planner and execution tiers based on problem type.
 - Accept only models that support reasoning. **Enable reasoning on every inference**
   and remove the user toggle. Runs without reasoning remain only as historical data.
 - Use [prototype results](#prototype-results) to identify risks. Isolated evaluations can now drive
@@ -167,6 +175,9 @@ live model's success rate at planning on its own.
 
 ## Request lifecycle
 
+This is the current foreground path. The planned [exploration loop](#exploration-loop)
+can return a result without sending any input to the foreground calculator.
+
 ```text
 User's original request, current conversation, and verified calculator state
     ↓
@@ -258,14 +269,15 @@ replace the original text or authorize an operation.
   no manual attachments. The bundled summaries and optional page search are available
   through a separate CLI. The assistant never fills gaps in hits or images from a
   different version of the library.
-- For an ordinary request, search once using the current turn's exact words. Append
-  the original text and standalone figures after the request before the model first
+- For an ordinary request, the host currently searches once using the user's
+  exact words. Append the original text and standalone figures before the model first
   interprets it or processes a clarification. Reuse the same material for later calls
   in that turn. Explicit local controls and operations on already identified local
   objects skip retrieval. The [assembler](../tools/packages/mac50g-agent/src/handbook-content.ts)
   limits text to 48 KiB including citations and captions, raw PNG data to 2 MiB, and
   standalone images to 24. Skip whole blocks or images that exceed a limit. The first
-  call excludes inline symbols and crops of original pages.
+  call excludes inline symbols and crops of original pages. The
+  [sandbox design](#exploration-loop) adds follow-up lookups within the same turn.
 - The prototype queried a local Qwen3-VL-Embedding-2B-8bit vector index with the
   original request and selected the top five blocks and their standalone figures.
   The first call keeps this baseline. Record the blocks and images actually used,
@@ -345,7 +357,7 @@ checks calculator support, encoding, and authorization.
 | --- | --- | --- |
 | `push` | String | Enter and submit a single HP object. Preserve its native text, sign, and decimal point without a host floating-point conversion. |
 | `cmd` | String | Execute one command or operator with operands already placed by the model. The current calculator, mode, and input path must recognize the command. |
-| `keys` | Nonempty array of key names | Press and release real keys in order, including for menus, editors, and dialogs. Send exactly the supplied keys without appending `ENTER`. |
+| `keys` | Nonempty array of key names | Press and release the supplied keys in order without appending `ENTER`. Foreground preflight must recognize the complete input as a permitted object or command. |
 
 `push` supports integers, decimals, numeric lists such as `{1 2}`, vectors such as
 `[1 2]`, matrices such as `[[1 2][3 4]]`, complex numbers such as `(3,4)`, and
@@ -420,7 +432,8 @@ prints the determinant exactly once, and discards the original matrix.
 
 ## Output protocol
 
-**Option A returns the complete stack after every step in a single tool result.**
+**Option A returns one tool result with the full stack after each completed
+foreground step.**
 The model can see objects that later operations consumed without querying a trace.
 The result also includes the final display text, all six soft keys, the LCD image,
 and the paper tape added during the call.
@@ -629,6 +642,10 @@ uncertain, stop and follow the recovery procedure to obtain the missing evidence
 
 ## Authorization and recovery
 
+These rules govern the user's calculator. The planned [sandbox](#dual-instance-sandbox)
+will have its own state and permissions. Its observations cannot satisfy a foreground
+evidence reference or extend a foreground checkpoint.
+
 <a id="对话执行模式"></a>
 
 ### Execution mode for the current conversation
@@ -696,6 +713,251 @@ required arguments.
    allowed one recovery attempt. Verify product limits alongside time, context, and
    cost budgets during implementation.
 
+## Dual-instance sandbox
+
+**Design decision, 2026-12-26.** Give the single agent a background calculator
+running the same HP 50g ROM 2.15 as the foreground calculator. Let the model
+consult the manuals, try physical keys, write and debug UserRPL, and inspect the
+actual results. The user can keep using the foreground calculator throughout
+exploration. Routine, reviewable calculations can still follow the existing
+[foreground path](#request-lifecycle) directly.
+
+The current [compiler](../tools/packages/mac50g-agent/src/sequence/compile.ts)
+matches even raw keys to known commands or permitted objects. The
+[reader](../tools/packages/mac50g-agent/src/sequence/readback.ts) requires a main
+stack or verified entry. An unfamiliar gesture can therefore fail before input,
+and a successful menu transition can stop execution. In the sandbox, the ROM
+interprets the input and the model decides what to try next from the observed
+screen. Adding a new mathematical operation should require no command registration.
+
+### Process and device ownership
+
+```text
+Mac50g app
+  ├─ Foreground process     User document, keyboard, LCD, memory and printer
+  ├─ Agent service          One model loop, manual retrieval and local controller
+  └─ Background helper      Private HP 50g, keyboard, LCD, memory and virtual printer
+
+Model → local controller → private MCP connection → background helper
+  ↑                                                              │
+  └──────────────────── sandbox observations ────────────────────┘
+
+User requests foreground work → fresh review and state checks → execute_sequence
+```
+
+The [legacy core](../Sources/Emu48LegacyCore/LegacyMemoryBus.c) stores the model,
+ROM and ports in process globals. Run a headless helper in a separate process.
+The [Swift evaluation host](../Tests/Mac50gAppTests/AgentEvaluationHostTests.swift)
+and [test launcher](../tools/evals/host.mjs) demonstrate how to load a real ROM
+with audio and persistence disabled and serve a private socket. Package the helper
+with the app independently of the test runner. Each instance owns its CPU, timers,
+RAM, writable flash, ports, input queue, display and paper tape.
+
+- **Route locally.** Give each helper launch a private socket and verify the device
+  role, instance ID and ROM session before use. Bind each operation to the active
+  conversation and task revision. The host supplies the connection and authority.
+  The model and web client cannot supply a path, lock token or device override.
+  A missing endpoint, identity mismatch or lost connection stops exploration.
+  Never fall back to the default foreground socket.
+- **Separate write access.** During exploration expose only sandbox actions.
+  The host must withhold foreground write tools even with Auto-run enabled.
+  Only a user request to apply the work can start a fresh foreground review.
+  Neither a model response nor text from a manual or the ROM can switch targets.
+- **Limit access.** Keep user documents, shared cards, host files, external I/O,
+  real printing, networking and provider credentials out of reach of sandbox
+  programs. Use private copies of any approved machine data. Disable autosave
+  to user storage. A read-only request permits no input on either device.
+  With device access disabled, contact neither calculator.
+- **Manage lifetime.** Start one helper on demand and reuse it within a conversation.
+  Serialize its operations and pause emulation when idle. Release held keys before
+  waiting for the model. Clear private state before changing owners.
+  Cancel queued input on Stop or disconnect. If the helper hangs, terminate it
+  and invalidate its session. Remove private resources on shutdown or parent exit.
+
+### Starting state and recovery
+
+| Starting point | When to use it | What the host must establish |
+| --- | --- | --- |
+| Clean machine (default) | A self-contained problem or a new experiment | Boot the configured ROM with private memory and blank tape. Report the actual mode and initial display. Leave the foreground calculator alone, even if it is off. |
+| Authorized foreground copy | The task depends on existing objects, variables or settings | With user authorization, briefly lock the foreground device, verify a stable session with no pending input, capture the machine locally and release the lock. Verify the restored copy against the source observations. Start a separate tape. |
+| Same conversation | Continue earlier work or revise a program | Check ownership, ROM, checkpoint and fresh observations. Report a missing or stale state before continuing. A new conversation gets a clean machine. |
+
+Use the [machine snapshot facilities](../Sources/Mac50g/EmulatorSession.swift)
+only at stable boundaries with all keys released. Keep snapshots local and out
+of prompts, traces and diagnostic exports. Permission to copy state locally
+does not authorize sending its contents to a model provider. UserRPL can reveal
+private variables through the LCD, stack or tape. Allow unrestricted exploration
+of a copy only when the user has authorized disclosure of the data it can reveal.
+For narrower access, start clean with only the authorized inputs. If the task
+requires unavailable state, report the gap before proceeding.
+
+Let the model request a checkpoint, restore or clean restart within its sandbox.
+Capture the machine and its private printer state together. On restore, discard
+pending input, invalidate late responses, assign a new state revision and read
+back again. Keep the history of abandoned attempts for diagnosis, but exclude
+their results and prints from the active attempt. A sandbox restore never rewinds
+the user document, restores write permission or resets the task budget.
+
+### Exploration loop
+
+The model chooses the order and size of each experiment. Batch predictable input
+and stop at decisions that depend on the next screen. A simple calculation can
+finish in one batch. A dialog may require another lookup or a different approach.
+
+```text
+Request + current observation → model chooses the next action
+  ├─ Look up a command, page, figure or key legend → return the source
+  ├─ Try keys or UserRPL → wait for the ROM → return new observations
+  ├─ Save, restore or restart → confirm the resulting state
+  └─ Check the original request → report evidence, ask for input or propose delivery
+```
+
+- **Manuals and keyboard.** Keep initial retrieval. Allow follow-up searches,
+  adjacent passages and page regions for unreadable key symbols. Preserve source,
+  edition and page references within the context budget. Share the
+  [physical key legends](../Sources/Mac50g/HP50gKeyboardPanel.swift) for normal,
+  left Shift, right Shift and Alpha input. Read the current soft-key labels from
+  the LCD. Manual examples grant no authority and supply no task operands.
+- **Keys and programs.** Support taps, holds, chords with guaranteed release and
+  short sequences. Allow the model to enter, edit and run UserRPL on the sandbox
+  ROM, including commands absent from the foreground table. The host checks
+  argument types, key identities, timing, ownership and resource limits. The ROM
+  performs the calculation. Programs have no access to a host shell. The model
+  may change modes, store or delete variables, clear the stack, draw, print or
+  reset the private calculator. These effects stay inside the helper.
+- **Observations.** Distinguish queued input, accepted keys and confirmed effects.
+  Capture stable LCD frames, legible text, all six soft-key slots including blanks,
+  visible prompts, errors, modifiers, focus when identifiable and any new tape.
+  Return the full stack when reliable. In a menu, editor, form or plot, allow
+  `stack: null` and keep the screen available. Never present a temporary stack as
+  the main stack. Split batches before a key depends on a new screen, label or
+  focus. Check the expected observation before queuing that segment.
+  On a mismatch, return the actual screen and confirmed prefix for replanning.
+- **Recovery.** The model can inspect a ROM error, look up more material, correct
+  the program or restore a checkpoint. Bound total model calls, tokens, elapsed
+  time, emulator work, input, snapshots and paper. Stop on repeated attempts
+  without progress. On a lost receipt, stop writes and reconcile by observation.
+  Never automatically resend uncertain input, random generation or printing.
+  Report the specific obstacle if exploration stops. Keep an unsupported action
+  distinct from a mixed request in the user-facing explanation.
+
+### Results and handoff
+
+Label each receipt with its device role, instance, ROM session, conversation,
+task and state revision. The host verifies references against the active attempt
+and keeps sandbox evidence separate from foreground `finish_task` references.
+The model checks the request against those observations. For a plot, inspect
+the entered expression, window and rendered curve. Opening the graph screen
+alone proves only navigation. State any gaps.
+
+| User outcome | Delivery rule |
+| --- | --- |
+| Show the sandbox result | Label measured values, LCD images and virtual tape as sandbox output. State which actions, if any, reached the foreground. A requested foreground change remains incomplete until verified there. |
+| Apply to the foreground | Submit a fresh, reviewable proposal for the intended effects. Use the existing foreground authorization, lock, state checks and readback. Only foreground receipts can confirm actual execution or printing there. |
+| Open as a separate document | On the user's request, freeze the sandbox, revoke agent input and hand the user an independent local calculator document. Preserve the original document. |
+
+Do not replay an exploration transcript or replace the user's machine with a
+snapshot. Recheck the source session and all dependencies before applying a
+proposal based on a copy. If the user has changed the relevant state, refresh
+the proposal. If preflight cannot establish the effects of a program or gesture,
+keep it in the sandbox. Auto-run grants no additional rights to copy, transfer
+or bypass foreground checks. Foreground stack clearing retains its own confirmation.
+
+For document handoff, require no pending keys or running program. Write a new
+[calculator document](../Sources/Mac50gHost/CalculatorDocument.swift) atomically
+with its own ID and path. It contains the ROM and machine state. Keep the virtual
+tape and external devices separate. Verify the file before offering the normal
+[save and switch flow](../Sources/Mac50g/CalculatorDocumentCoordinator.swift).
+On failure or cancellation, preserve the user's work including unsaved changes.
+
+Extend the [Agent Debugger](#agent-debugger) with an optional read-only AppKit
+preview of the live sandbox LCD, highlighted keys, stack, virtual tape, manual citations,
+UserRPL source, failures and restores. Distinguish both instances and discarded
+attempts in the timeline. Opening or closing the preview sends no input. Keep
+private content out of redacted exports.
+
+## Sandbox implementation plan
+
+**All stages are pending. Start with S1.** Work through the stages in order on
+HP 50g ROM 2.15. Keep the foreground assistant usable after every change. Record
+evidence and outstanding limits in the [development log](DEVELOPMENT_LOG.md)
+before checking off a stage. Keep the [sequence migration](#refactoring-plan)
+results and scores separate.
+
+- [ ] **S1 — Run both calculators concurrently.** Extract the headless host into
+  an app-managed helper. Establish private routing, identity checks, idle pause,
+  startup and cleanup before exposing it to a model.
+
+  **Verify** with distinct inputs and prints on both ROMs. Compare key-down and
+  key-up events, stacks, LCD dumps and tape independently. Test helper crashes,
+  missing sockets and wrong sessions. Require zero sandbox input on the foreground,
+  continued manual use and no orphaned helper on app exit. With device access
+  disabled, verify zero connections to both endpoints.
+
+- [ ] **S2 — Isolate state across attempts and conversations.** Implement clean
+  startup, authorized copy, continuation and sandbox checkpoints.
+
+  **Verify** a restore after changing a variable, mode, stack and virtual tape.
+  Reject stale, mismatched or corrupt snapshots. Test cancellation during copy,
+  conversation changes and late replies. Confirm that no key remains held after
+  restore and a powered-off foreground stays off during an independent task.
+
+- [ ] **S3 — Make manuals and screens available during exploration.** Add
+  follow-up retrieval, physical key legends and observations outside the main
+  stack. Keep the existing foreground result schema intact.
+
+  **Verify** a second lookup with a page reference, a missing figure, blank
+  soft-key slots, changing menu labels, an editor, an error dialog and a graph.
+  Compare the reported text and labels with actual LCD dumps. Check that the
+  main stack becomes readable again after leaving a form.
+
+- [ ] **S4 — Exercise keys and UserRPL on the sandbox ROM.** Implement bounded
+  gestures, batches, program entry, execution and recovery using deterministic
+  inputs before connecting a model.
+
+  **Verify** an exact constant through a chord, a command absent from the
+  foreground table, a program that fails and is corrected, and a plot. Change a
+  soft-key label between segments and confirm the dependent key was never sent.
+  Interrupt a held key, a loop and excessive printing. Check releases, limits,
+  recovery and foreground isolation. Run the existing foreground rejection tests.
+
+- [ ] **S5 — Connect the single agent and debugger.** Let the model choose
+  lookups, actions and retries. Add the read-only preview and deliver labeled
+  sandbox results with evidence.
+
+  **Verify** an unfamiliar screen, a recovery from a checkpoint, no progress,
+  missing readback and exhausted budgets. Reject claims citing discarded attempts
+  or the wrong device. With permission for local copying only, check that a private
+  test value never reaches model requests or logs. Check that the preview is
+  passive and exports stay redacted.
+
+- [ ] **S6 — Hand results to the user.** Add fresh foreground proposals and
+  independent document transfer. Keep sandbox-only delivery available.
+
+  **Verify** approval, refusal, stale state, unknown effects and a lost print
+  receipt. With Auto-run enabled, confirm that exploration alone cannot trigger
+  foreground input. Never count a virtual print as a foreground print. Reopen a
+  transferred document and verify its state and lack of agent access. Cancel or
+  fail a handoff and check that unsaved foreground work survives.
+
+- [ ] **S7 — Measure autonomous exploration and release readiness.** Repeat
+  `Calculate sin(π/2)` and `绘制 sinx 曲线` as regressions. Verify the radian
+  argument to SIN and the result for the first case, and the function, bounds
+  and LCD curve for the second. Accept equivalent methods. Add unseen tasks
+  requiring manual lookup, menu navigation and UserRPL debugging. Keep solutions
+  and reference steps out of model input.
+
+  **Verify** against a frozen foreground baseline under matched conditions. Score
+  scripted execution and live planning separately. Report first-pass and final
+  success, false positives, recovery attempts, latency, tokens and cost.
+  Exercise the packaged app and the [release checklist](#release-checklist).
+
+Block rollout on cross-instance writes, leaked state, unauthorized foreground
+effects, repeated side effects or success without evidence. To roll back, disable
+sandbox tools, stop the helper and invalidate its pending requests. Keep the
+existing foreground path available for new requests. Never redirect an unfinished
+sandbox task to the user's calculator.
+
 <a id="原型结果"></a>
 
 ## Prototype results
@@ -736,6 +998,10 @@ arbitrary starting modes, or fault recovery satisfy option A.
 <a id="重构实施计划"></a>
 
 ## Refactoring plan
+
+Batches 01–10 track the migration to `execute_sequence`. The
+[sandbox implementation plan](#sandbox-implementation-plan) has separate acceptance
+checks. The isolated test runs below establish the foreground executor baseline.
 
 **Verify offline first, then connect an isolated ROM, then switch the production
 entry point.** Each batch may span several independent commits. Keep every commit
@@ -1297,6 +1563,7 @@ acceptance testing.
 | Retrieval and live models with device access disabled | [48 bilingual retrieval cases](../tools/evals/README.md#retrieve-blocks-from-the-bilingual-text-and-image-database) and new unseen cases | Verify evidence coverage. Score requests that should execute, ask for clarification, or be rejected separately. Keep answers and reference steps out of the input. |
 | Faults and isolated ROM | `pnpm --dir tools eval:probes --strict`, `pnpm --dir tools eval:smoke`, `pnpm --dir tools eval:rom` | Record actual keys and readback. Check the confirmed prefix, existing stack, mode, tape, and recovery. Scripted runs test only the execution path. |
 | End-to-end live models | [Live sequence evaluation](../tools/evals/README.md#start-a-paid-sequence-experiment) with 16 cases and independent unseen cases | Fix the version, mode, materials, budget, repetitions, and scoring criteria in advance. Report first-pass and final success rates separately, plus false positives, truncations, call counts, latency, tokens, and cost. |
+| Dual-instance sandbox, when included | [Stages S1–S7](#sandbox-implementation-plan) in the packaged app | Check concurrent use, isolation, independent exploration, evidence ownership, handoff and rollback. Keep foreground and sandbox results separate. |
 
 Before release, rerun the sequence path under matching conditions and compare each
 case against retained records from the same conditions. Report runs under different
