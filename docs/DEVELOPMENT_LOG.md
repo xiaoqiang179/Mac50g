@@ -1336,3 +1336,8 @@ Append corrections with a clear reference to the original claim. See the
 - Show a separate foreground review or native document action on the latest eligible private result. Keep the opaque ticket out of messages, history, storage and traces. Expire prior offers on a new turn or conversation and claim each before any asynchronous work.
 - Accept only the chat, ticket, action, language and debugger opt-in. Reject automatic approval, arbitrary operation fields and duplicate confirmations on this route. Run handoff locally, with no model request or provider credentials. Keep handoff messages out of subsequent model history.
 - All 44 targeted Node tests and 72 Vue tests passed. Exercised real loopback streams with simulated devices and planner, strict manual review, replay, forged inputs, document-only results and disconnection. Web type checking and production build passed.
+
+## 2026-12-27 — 0727 — Reject redirected original documents during automatic saving
+
+- Reproduced an externally replaced original path redirecting an in-place save to another document while leaving for the sandbox. Refuse that transition before writing and keep explicit Save As available at a different location.
+- The regression first demonstrated an unrelated 12-byte test file being overwritten. All 16 sandbox and conventional document coordinator tests passed after the fix, preserving the active session, moved original, unrelated target and newly published sandbox file.

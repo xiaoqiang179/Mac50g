@@ -249,6 +249,44 @@ final class SandboxDocumentTests: XCTestCase {
         }
     }
 
+    func testAutosaveRejectsRedirectedOriginalAndAllowsExplicitSaveAs() async throws {
+        try await isolated { f in
+            try f.documents.save(to: f.source)
+            let session = f.controller.session
+            let original = try CalculatorDocument.read(from: f.source)
+            let moved = f.root.appendingPathComponent("Moved.mac50g")
+            let other = f.root.appendingPathComponent("Unrelated.mac50g")
+            let untouched = Data("another file".utf8)
+            try untouched.write(to: other)
+            f.dialogs.autoSave = true
+            let opened = await f.documents.openSandbox {
+                // The old document's name can change while the helper is freezing its machine.
+                try FileManager.default.moveItem(at: f.source, to: moved)
+                try FileManager.default.createSymbolicLink(at: f.source, withDestinationURL: other)
+                return f.transfer
+            }
+            XCTAssertFalse(opened)
+            XCTAssertEqual(try Data(contentsOf: other), untouched)
+            XCTAssertEqual(try CalculatorDocument.read(from: moved), original)
+            XCTAssertEqual(try CalculatorDocument.read(from: f.target), f.transfer)
+            XCTAssertTrue(f.controller.session === session)
+            XCTAssertEqual(f.documents.current?.id, original.id)
+            XCTAssertEqual(f.documents.current?.url, f.source)
+            guard case CalculatorDocumentCoordinator.DocumentIssue.fileChanged = try XCTUnwrap(f.dialogs.errors.first)
+            else { return XCTFail("Expected a redirected original to block autosave.") }
+
+            let copy = f.root.appendingPathComponent("Copy.mac50g")
+            f.dialogs.original = copy
+            f.documents.save(as: true)
+            XCTAssertEqual(f.dialogs.errors.count, 1)
+            XCTAssertEqual(f.documents.current?.url, copy)
+            let saved = try CalculatorDocument.read(from: copy)
+            XCTAssertNotEqual(saved.id, original.id)
+            XCTAssertEqual(saved.snapshot, original.snapshot)
+            XCTAssertEqual(try Data(contentsOf: other), untouched)
+        }
+    }
+
     func testSavingOriginalThenSwitchingAndReopeningKeepsDistinctIdentitiesAndRAM() async throws {
         try await isolated { f in
             let original = f.controller.session

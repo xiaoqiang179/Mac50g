@@ -239,6 +239,8 @@ final class CalculatorDocumentCoordinator: NSObject {
     func save(to destination: URL) throws {
         guard let current else { throw EmulatorSession.SessionError.noROMLoaded }
         let url = destination.standardizedFileURL.resolvingSymlinksInPath()
+        // A replaced link must not silently turn an in-place save into Save As on another file.
+        if destination == current.url && url != current.url { throw DocumentIssue.fileChanged }
         guard url.isFileURL, url.pathExtension.lowercased() == "mac50g",
               url.deletingLastPathComponent().path != recoveryDirectory.resolvingSymlinksInPath().path else {
             throw DocumentIssue.invalidDestination
