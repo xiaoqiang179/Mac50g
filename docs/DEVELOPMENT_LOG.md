@@ -452,3 +452,13 @@ Append corrections with a clear reference to the original claim. See the
 - TypeScript compiled and all 40 targeted assistant, checkpoint, context, loop,
   and lifecycle tests passed. Verified legacy Chinese fallback and both English
   recap paths without granting device access or exposing unverified input.
+
+## 2026-12-26 — 0651 — Localize the independent clear-stack workflow
+
+- Added localized responses for preconditions, declining, expiry, changed objects,
+  empty stacks, and verified clearing. Preserved the manual approval and full stack
+  recheck. After a CLEAR attempt, a lost receipt tells the user to check the
+  calculator without resending. Raw transport exceptions stay out of the answer.
+- All 24 clearing, checkpoint, and run-control tests passed using simulated devices.
+  The HTTP test needed loopback permission outside the sandbox. Verified one CLEAR
+  after approval, none on refusal or mismatch, and no replay after a lost receipt.

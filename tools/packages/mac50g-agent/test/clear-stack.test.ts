@@ -111,3 +111,55 @@ test('Clearing requires one manual confirmation per ID and a depth recheck witho
     await server.close();
   }
 });
+
+test('Clear replies use the requested language and verify both singular and plural depths', async () => {
+  const unused = async (): Promise<never> => assert.fail('Clearing must stay local');
+  for (const depth of [1, 2]) {
+    const { stack, writes, mcp } = device();
+    stack.length = depth;
+    const request = { intent: 'clear stack', language: 'en' as const, openCalculator: async () => mcp,
+      provider: { name: 'fake', listModels: unused, complete: unused }, lookupHandbook: unused };
+    const denied = await runAssistant(request);
+    assert.match(denied.answer, /declined.*No keys/);
+    assert.deepEqual(writes, []);
+    const approved = await runAssistant({ ...request, intent: '清空栈', confirmClear: async () => true });
+    assert.equal(approved.answer, 'Cleared ' + (depth === 1 ? '1 level.' : '2 levels.') + ' Verified stack depth 0.');
+    assert.equal(approved.verified, true);
+    assert.equal((await runAssistant(request)).answer, 'The stack is already empty.');
+    assert.match((await runAssistant({ ...request, language: 'zh-Hans' })).answer, /栈为空/);
+    assert.deepEqual(writes, [['soft6']]);
+  }
+});
+
+test('English clearing distinguishes a blocked send from a lost receipt and never exposes raw errors', async () => {
+  for (const mode of ['status', 'off', 'depth', 'display', 'object', 'changed', 'expiry', 'transport', 'lost']) {
+    const { stack, writes, mcp } = device();
+    const forward = mcp.callTool;
+    mcp.callTool = async (name, args, signal) => {
+      if (name === 'get_status' && mode === 'status') return {};
+      if (name === 'get_status' && mode === 'transport') throw Error('private-token');
+      if (name === 'get_status' && (mode === 'off' || mode === 'depth')) {
+        return { cpuIdle: true, keyboardPending: false, shutdown: mode === 'off', stackDepthValid: false };
+      }
+      if (mode === 'display' && name === 'read_display_text' || mode === 'object' && name === 'read_stack') return {};
+      const data = await forward(name, args, signal);
+      if (mode === 'lost' && name === 'press_keys') throw Error('private-token');
+      return data;
+    };
+    const result = await clearStack(mcp, async () => {
+      if (mode === 'changed') stack[1] = '99';
+      if (mode === 'expiry') await new Promise(resolve => setTimeout(resolve, 20));
+      return true;
+    }, undefined, mode === 'expiry' ? 5 : 1000, 'en');
+    assert.equal(result.verified, false);
+    assert.doesNotMatch(result.answer, /private-token|\p{Script=Han}/u);
+    if (mode === 'lost') {
+      assert.match(result.answer, /Do not resend CLEAR/);
+      assert.doesNotMatch(result.answer, /No keys/);
+      assert.deepEqual(writes, [['soft6']]);
+    } else {
+      assert.match(result.answer, /[Nn]o keys|is off/);
+      assert.deepEqual(writes, []);
+    }
+  }
+});

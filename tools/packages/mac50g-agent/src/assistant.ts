@@ -113,7 +113,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       await session.lock(lockTtlMs(timeoutMs), signal);
       checkpoint?.begin(params.intent);
       const tools = checkpoint?.wrap(session.tools) ?? session.tools;
-      const result = await clearStack(tools, params.confirmClear ?? (async () => false), signal);
+      const result = await clearStack(tools, params.confirmClear ?? (async () => false), signal, undefined, params.language);
       checkpoint?.finish(result.verified);
       finish('ok', { route: 'clear', result });
       return result;

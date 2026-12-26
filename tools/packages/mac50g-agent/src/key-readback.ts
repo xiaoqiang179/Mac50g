@@ -1,5 +1,13 @@
+import { localText } from './language.js'
 import { sleep, throwIfAborted } from './abort.js'
 import type { MCPToolHandle } from './mcp-client.js'
+
+// Only these local checks can attest that no input was sent. Never display an arbitrary transport error as a receipt.
+export class InputCheckError extends Error {
+  constructor(readonly issue: 'noStatus' | 'poweredOff' | 'busy' | 'depth' | 'display' | 'object') {
+    super(localText('en').clear[issue])
+  }
+}
 
 export interface Status {
   romLoaded?: boolean
@@ -27,7 +35,7 @@ export async function waitForIdle(mcp: MCPToolHandle, timeoutMs: number, signal?
     throwIfAborted(signal)
     const status = await mcp.callTool('get_status', {}, signal) as Status
     if (typeof status.cpuIdle !== 'boolean' || typeof status.keyboardPending !== 'boolean') {
-      throw new Error('宿主未提供 CPU 和键盘状态，无法确认执行完成')
+      throw new InputCheckError('noStatus')
     }
     if ((!status.keyboardPending && status.cpuIdle) || Date.now() >= deadline) return status
     await sleep(100, signal)
@@ -36,7 +44,7 @@ export async function waitForIdle(mcp: MCPToolHandle, timeoutMs: number, signal?
 
 export async function requireReady(mcp: MCPToolHandle, signal?: AbortSignal): Promise<Status> {
   const status = await waitForIdle(mcp, 5000, signal)
-  if (status.shutdown) throw new Error('计算器已关机，请按 on 开机后再录入')
-  if (!status.cpuIdle || status.keyboardPending) throw new Error('计算器仍在运行或有按键等待，未录入')
+  if (status.shutdown) throw new InputCheckError('poweredOff')
+  if (!status.cpuIdle || status.keyboardPending) throw new InputCheckError('busy')
   return status
 }
