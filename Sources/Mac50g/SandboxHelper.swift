@@ -30,6 +30,8 @@ final class SandboxHelper {
     }
 
     private var session: EmulatorSession
+    private let limits: SandboxLimits
+    private var interrupted = false
     private let copied: Bool
     private var route: SandboxRoute
     private var checkpoints: [(handle: SandboxCheckpoint, state: SandboxSavedState)] = []
@@ -47,6 +49,8 @@ final class SandboxHelper {
         let bytes = try boot.machine.map { try MachineStateStore.decodeEnvelope($0, expectedROM: boot.rom) }
         copied = bytes != nil
         session = try EmulatorSession.headless(rom: boot.rom, snapshot: bytes)
+        limits = boot.limits ?? .init()
+        try session.installSandboxBudget(SandboxBudget(limits: limits, usage: boot.usage ?? .init()))
         let initial = session.copyCalculatorReadback()
         if let bytes {
             guard initial.status?.cpuIdle == true, initial.status?.keyboardPending == false,
@@ -92,6 +96,7 @@ final class SandboxHelper {
         case let .gesture(gesture): return try await play(gesture, channel: channel)
         case .interruptGesture: throw SandboxError.invalidFrame
         case .saveCheckpoint:
+            if try stopped() { return try rejection(.requiresRestore) }
             let state: SandboxSavedState
             do {
                 state = try session.saveSandboxState(sessionID: route.sessionID)
@@ -112,7 +117,11 @@ final class SandboxHelper {
             }
             // A failed replacement ends this helper. Never continue on an unverified mix of machine and printer.
             idle?.cancel()
+            session.stop()
+            let cost = try session.sandboxBudget().usage
             session = try session.restoringSandboxState(checkpoints[index].state)
+            try session.installSandboxBudget(SandboxBudget(limits: limits, usage: cost))
+            interrupted = false
             paused = true
             keyboard.attach(to: session)
             guard let identity = session.copyCalculatorReadback().identity else { throw SandboxError.invalidSnapshot }
@@ -137,11 +146,22 @@ final class SandboxHelper {
     }
 
     private func observation(at sample: CalculatorReadback? = nil) throws -> SandboxObservation {
+        let budget = try session.sandboxBudget()
+        let stop = interrupted ? .interrupted : budget.stop
+        if stop != nil, !paused {
+            session.stop()
+            paused = true
+        }
         let readback = sample ?? session.copyCalculatorReadback()
         guard readback.identity?.id == route.sessionID else { throw SandboxError.wrongSession }
         sequence += 1
         return SandboxObservation(route: route, sequence: sequence, readback: readback,
-                                  paused: paused, edges: keyboard.drain())
+                                  paused: paused, edges: keyboard.drain(), stop: stop, usage: budget.usage)
+    }
+
+    private func stopped() throws -> Bool {
+        if interrupted { return true }
+        return try session.sandboxBudget().stop != nil
     }
 
     private func resume() {
@@ -151,16 +171,20 @@ final class SandboxHelper {
     }
 
     private func play(_ gesture: SandboxGesture, channel: SandboxChannel) async throws -> SandboxObservation {
+        if try stopped() { return try rejection(.requiresRestore) }
         idle?.cancel()
+        if try session.sandboxBudget(starting: gesture.keys.count).stop != nil { return try observation() }
         resume()
         do {
             try await keyboard.play(gesture, on: session, id: route.sessionID) {
+                if try self.stopped() { throw CancellationError() }
                 guard try channel.hasInput() else { return }
                 let signal: SandboxRequest = try await channel.next()
                 try signal.validate(for: self.route)
                 guard case let .interruptGesture(target) = signal.action, target == self.sequence + 1 else {
                     throw SandboxError.invalidFrame
                 }
+                self.interrupted = true
                 throw CancellationError()
             }
             guard session.sandboxKeyboardReleased else { throw SandboxError.inputFailed }
@@ -171,9 +195,7 @@ final class SandboxHelper {
             session.stop()
             paused = true
             guard session.sandboxKeyboardReleased else { throw SandboxError.inputFailed }
-            var reply = try observation()
-            reply.interrupted = true
-            return reply
+            return try observation()
         }
     }
 
@@ -182,6 +204,7 @@ final class SandboxHelper {
             do {
                 try await Task.sleep(for: .seconds(2))
                 while let self {
+                    if try stopped() { return }
                     let status = session.copyControlState()
                     if !status.keyboardPending, status.state.shutdown != 0 {
                         session.stop()

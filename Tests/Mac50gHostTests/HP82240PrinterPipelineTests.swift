@@ -190,6 +190,27 @@ final class HP82240PrinterPipelineTests: XCTestCase {
         )
     }
 
+    func testPrivateByteCeilingCutsOffAnInfraredBurstAndAlsoBlocksSerial() throws {
+        let pipeline = try XCTUnwrap(HP82240PrinterPipeline())
+        XCTAssertNil(pipeline.remainingInputBytes)
+        pipeline.remainingInputBytes = 2
+        emit(0x41)
+        emit(0x42)
+        emit(0x43)
+        sendSerialA()
+        pipeline.processPendingInput()
+        XCTAssertEqual(pipeline.remainingInputBytes, 0)
+        XCTAssertEqual(pipeline.takeSnapshot().rawData, Data("AB".utf8))
+        sendSerialA()
+        pipeline.processPendingInput()
+        XCTAssertEqual(pipeline.takeSnapshot().rawData, Data("AB".utf8))
+        pipeline.remainingInputBytes = 1
+        sendSerialA()
+        pipeline.processPendingInput()
+        XCTAssertEqual(pipeline.remainingInputBytes, 0)
+        XCTAssertEqual(pipeline.takeSnapshot().rawData, Data("ABA".utf8))
+    }
+
     func testSerialInputWhileOffIsIgnoredWithoutLatchingAnError() throws {
         let pipeline = try XCTUnwrap(HP82240PrinterPipeline())
         pipeline.enqueuePower(false)

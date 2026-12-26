@@ -1101,3 +1101,22 @@ Append corrections with a clear reference to the original claim. See the
 - Pass 85 gesture, lifecycle, input pipeline and foreground control tests
   and all 617 tools tests including foreground rejections. Next, bound
   running programs and add guarded input segments for S4.
+
+## 2026-12-26 — 0704 — Bound private ROM execution and printing
+
+- Give only the sandbox worker an instruction and wall-time ceiling.
+  Stop on its own queue, including a busy ROM after key-up. Cap IR and
+  serial bytes before the virtual printer grows the tape. Keep foreground
+  execution and printing unrestricted by these limits.
+- Carry cumulative keys, instructions and paper across checkpoint restores
+  and clean restarts. Return the stop reason and released edges. Block
+  further input and saves until recovery. Keep a stopped frame out of
+  normal stable observations.
+- Test an actual WHILE loop at three million instructions and continuous
+  PR1 at a lower nine-byte test cap. Both stopped without requests from
+  the host. Verify frozen cycles, three complete lines of 7 on the private
+  roll, rejected writes, two restores, a working 7 ENTER and an unchanged
+  foreground 73. A separate probe reached the default four million
+  instructions. Check the time ceiling with a deterministic clock.
+- Pass 27 budget, printer and lifecycle tests and the gesture regression.
+  Next, check screen-dependent sequences and program correction.

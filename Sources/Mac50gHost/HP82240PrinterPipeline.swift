@@ -111,6 +111,8 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
     // Core generation also changes on append. Replace the ID only when the worker clears or replaces the roll.
     // A matching prefix alone cannot establish that the worker appended to the old roll.
     private var paperID = UUID()
+    // Only an isolated worker sets this. A printer checkpoint must never replenish an execution budget.
+    package var remainingInputBytes: Int?
 
     package init?(logPayloads: Bool = true) {
         guard let printer = hp82240_printer_create() else {
@@ -409,9 +411,13 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
     }
 
     private func writeInput(_ values: [UInt8]) {
+        // Charge both IR and serial before the core can grow its raw tape, including a multi-byte burst.
+        let count = min(remainingInputBytes ?? values.count, values.count)
+        guard count > 0 else { return }
+        remainingInputBytes? -= count
         // A powered-off core deliberately accepts zero bytes and succeeds. Only the core can detect allocation failure.
         let status = values.withUnsafeBufferPointer {
-            hp82240_printer_write_bytes(printer, $0.baseAddress, $0.count, nil)
+            hp82240_printer_write_bytes(printer, $0.baseAddress, count, nil)
         }
         recordOperation(status)
     }

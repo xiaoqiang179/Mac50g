@@ -55,7 +55,8 @@ struct SandboxScreen: Sendable {
     static func stable(_ first: SandboxObservation, _ last: SandboxObservation) throws -> Self? {
         guard first.route == last.route else { throw SandboxError.wrongSession }
         let a = first.readback, b = last.readback
-        guard last.sequence > first.sequence, last.sequence - first.sequence == 1, first.cpuIdle, last.cpuIdle,
+        guard first.stop == nil, last.stop == nil,
+              last.sequence > first.sequence, last.sequence - first.sequence == 1, first.cpuIdle, last.cpuIdle,
               !first.keyboardPending, !last.keyboardPending,
               let status = b.status, let pixels = b.pixels, let modifiers = b.modifiers,
               let presses = b.inputProgress?.presses, a.inputProgress?.presses == presses,
@@ -81,6 +82,7 @@ extension CalculatorSandbox {
         while ContinuousClock.now < deadline {
             try Task.checkCancellation()
             let current = try await perform(.observe, on: route)
+            guard current.stop == nil else { throw SandboxError.requiresRestore }
             guard ContinuousClock.now < deadline else { break }
             if let previous, let screen = try SandboxScreen.stable(previous, current),
                !coldBoot || (screen.status.displayOn && screen.pixels.contains(1)) {

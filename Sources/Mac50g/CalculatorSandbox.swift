@@ -28,6 +28,8 @@ struct SandboxBoot: Codable, Sendable {
     let launch: SandboxLaunch
     let rom: Data
     var machine: Data?
+    var limits: SandboxLimits?
+    var usage: SandboxUsage?
 }
 
 enum SandboxAction: Codable, Sendable {
@@ -64,8 +66,17 @@ struct SandboxRequest: Codable, Sendable {
 
     // A successful restore is the only operation that changes the machine identity in a live process.
     func expectedRoute(for reply: SandboxObservation) throws -> SandboxRoute {
+        if reply.failure == .requiresRestore {
+            guard reply.paused, reply.stop != nil, reply.edges.isEmpty, !reply.keyboardPending else {
+                throw SandboxError.invalidFrame
+            }
+            switch action {
+            case .tap, .gesture, .saveCheckpoint: return route
+            default: throw SandboxError.invalidFrame
+            }
+        }
         if case let .gesture(gesture) = action {
-            guard !reply.keyboardPending, gesture.accepts(reply.edges, interrupted: reply.interrupted) else {
+            guard !reply.keyboardPending, gesture.accepts(reply.edges, interrupted: reply.stop != nil) else {
                 throw SandboxError.inputFailed
             }
         }
@@ -120,7 +131,10 @@ struct SandboxObservation: Codable, Sendable {
     let edges: [SandboxMatrixEdge]
     var checkpoint: SandboxCheckpoint?
     var failure: SandboxError?
-    var interrupted = false
+    var stop: SandboxStop?
+    var usage = SandboxUsage()
+
+    var interrupted: Bool { stop == .interrupted }
 
     var cpuIdle: Bool { readback.status?.cpuIdle == true }
     var keyboardPending: Bool { readback.status?.keyboardPending != false }
@@ -128,6 +142,8 @@ struct SandboxObservation: Codable, Sendable {
     var cycles: UInt64 { readback.status?.cycles ?? 0 }
 
     func validate(for launch: SandboxLaunch) throws {
+        try usage.validate()
+        if stop != nil, !paused || keyboardPending { throw SandboxError.inputFailed }
         guard route.role == "sandbox", route.launch == launch, let identity = readback.identity,
               identity.model == "HP50g", identity.rom == "2.15", identity.id == route.sessionID,
               readback.status != nil else { throw SandboxError.wrongSession }
@@ -136,7 +152,7 @@ struct SandboxObservation: Codable, Sendable {
 
 enum SandboxError: String, Codable, LocalizedError {
     case accessDenied, unsupportedROM, wrongSession, invalidFrame, disconnected, inputFailed, busy
-    case externalCard, invalidSnapshot, staleCheckpoint, invalidGesture
+    case externalCard, invalidSnapshot, staleCheckpoint, invalidGesture, requiresRestore
 
     var errorDescription: String? {
         switch self {
@@ -151,6 +167,7 @@ enum SandboxError: String, Codable, LocalizedError {
         case .invalidSnapshot: "The calculator snapshot failed validation."
         case .staleCheckpoint: "The checkpoint does not belong to the active sandbox history."
         case .invalidGesture: "Invalid sandbox keys or hold duration."
+        case .requiresRestore: "The sandbox stopped. Restore a checkpoint or restart before sending input."
         }
     }
 }
@@ -159,6 +176,8 @@ enum SandboxError: String, Codable, LocalizedError {
 @MainActor
 final class CalculatorSandbox {
     private let executableURL: URL?
+    private let limits: SandboxLimits
+    private var lastUsage: (owner: SandboxOwner, cost: SandboxUsage)?
     private var child: Child?
     private var route: SandboxRoute?
     private var inFlight: Child?
@@ -167,8 +186,9 @@ final class CalculatorSandbox {
     private(set) var restorations: [SandboxRestoration] = []
     var processIdentifier: Int32? { child?.process.processIdentifier }
 
-    init(executableURL: URL? = Bundle.main.executableURL) {
+    init(executableURL: URL? = Bundle.main.executableURL, limits: SandboxLimits = .init()) {
         self.executableURL = executableURL
+        self.limits = limits
     }
 
     /// Call only for an explicit local copy request. An earlier approval cannot follow a change of owner.
@@ -200,6 +220,7 @@ final class CalculatorSandbox {
             _ = try await perform(.observe, on: route)
             return route
         }
+        try limits.validate()
         guard let rom = foreground.sandboxROM else { throw SandboxError.unsupportedROM }
         guard let executableURL else { throw SandboxError.disconnected }
         pendingCopy = nil
@@ -212,7 +233,8 @@ final class CalculatorSandbox {
             if self?.child?.process === process { self?.stop() }
         }
         child = next
-        let boot = SandboxBoot(launch: launch, rom: rom, machine: image?.envelope)
+        let usage = lastUsage?.owner == owner ? lastUsage?.cost : nil
+        let boot = SandboxBoot(launch: launch, rom: rom, machine: image?.envelope, limits: limits, usage: usage)
         let ready = try await exchange(boot, with: next) { ready in
             guard ready.route.stateRevision == 0, ready.failure == nil else { throw SandboxError.wrongSession }
             try ready.validate(for: launch)
@@ -282,6 +304,8 @@ final class CalculatorSandbox {
         guard current.launch.access == .readWrite else { throw SandboxError.accessDenied }
         try Task.checkCancellation()
         guard inFlight == nil else { throw SandboxError.busy }
+        // Charge autonomous CPU work and tape since key-up before discarding the previous instance.
+        _ = try await perform(.observe, on: current)
         stop()
         return try await start(for: current.launch.owner, from: foreground, access: current.launch.access)
     }
@@ -311,6 +335,7 @@ final class CalculatorSandbox {
             // A stop, replacement or conversation switch can happen while the socket is blocked.
             guard child === current, reply.sequence == lastSequence + 1 else { throw SandboxError.wrongSession }
             try validate(reply)
+            lastUsage = (reply.route.launch.owner, reply.usage)
             route = reply.route
             lastSequence = reply.sequence
             return reply

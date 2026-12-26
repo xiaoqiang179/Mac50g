@@ -668,6 +668,16 @@ final class EmulatorSession {
 
     var sandboxKeyboardReleased: Bool { headless && worker.keyboardReleased() }
 
+    func installSandboxBudget(_ budget: SandboxBudget) throws {
+        guard headless else { throw SandboxError.accessDenied }
+        worker.installSandboxBudget(budget)
+    }
+
+    func sandboxBudget(starting keys: Int? = nil) throws -> SandboxBudget {
+        guard headless, let budget = worker.sandboxBudget(starting: keys) else { throw SandboxError.wrongSession }
+        return budget
+    }
+
     func peekMemory(at address: UInt32) -> UInt8? {
         worker.peekMemory(at: address)
     }
@@ -815,6 +825,7 @@ private final class Emu48Worker: @unchecked Sendable {
     private var controlIdentity: CalculatorSessionIdentity?
     private var inputProgress = ControlInputProgress()
     private var keyboardInput = KeyboardInputPipeline()
+    private var budget: SandboxBudget?
     private var matrixObserver: (@Sendable (KeyboardMatrixChange) -> Void)?
 
     func setMatrixObserver(_ observer: (@Sendable (KeyboardMatrixChange) -> Void)?) {
@@ -905,6 +916,24 @@ private final class Emu48Worker: @unchecked Sendable {
                 return nil
             }
             return snapshot
+        }
+    }
+
+    func installSandboxBudget(_ initial: SandboxBudget) {
+        // The helper installs this only on a newly created, stopped worker.
+        performSynchronously {
+            budget = initial
+            printerPipeline?.remainingInputBytes = initial.paperRemaining
+        }
+    }
+
+    func sandboxBudget(starting keys: Int?) -> SandboxBudget? {
+        performControlQuery(or: nil) {
+            if let keys {
+                self.budget?.begin(keys: keys)
+                self.printerPipeline?.remainingInputBytes = self.budget?.paperRemaining
+            }
+            return self.budget
         }
     }
 
@@ -1240,6 +1269,11 @@ private final class Emu48Worker: @unchecked Sendable {
                 emulatorLogger.info("host wake; pacing rebased")
             }
             processPrinterPipeline()
+            // Do not depend on a busy UserRPL program executing SHUTDN or on the host polling its screen.
+            if budget != nil {
+                budget?.checkTime()
+                if budget?.stop != nil { break }
+            }
             processMachineExport()
             processControlQueries()
             drainKeyboardInput(at: ProcessInfo.processInfo.systemUptime)
@@ -1336,7 +1370,9 @@ private final class Emu48Worker: @unchecked Sendable {
 
             var lastResult = HPEmu48LegacyStepResult()
             var coreStatus = HPEmu48LegacyStatusOK
-            for instructionIndex in 0..<Self.batchSize {
+            let before = executedInstructions
+            let count = min(Self.batchSize, budget?.instructionsRemaining ?? Self.batchSize)
+            for instructionIndex in 0..<count {
                 guard isActive(token) else { break }
                 coreStatus = hpemu48_legacy_step(&lastResult)
                 if coreStatus == HPEmu48LegacyStatusOK {
@@ -1351,6 +1387,7 @@ private final class Emu48Worker: @unchecked Sendable {
                 }
             }
 
+            budget?.record(instructions: Int(executedInstructions - before))
             drainAudioEdges()
             drainTones()
 
@@ -1470,6 +1507,9 @@ private final class Emu48Worker: @unchecked Sendable {
             return
         }
         printerPipeline.processPendingInput()
+        if let remaining = printerPipeline.remainingInputBytes {
+            budget?.record(paperRemaining: remaining)
+        }
         let snapshot = printerPipeline.takeSnapshot()
         let exportRequests = printerExportMailbox.takeAll()
         if !exportRequests.isEmpty {

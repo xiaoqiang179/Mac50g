@@ -299,12 +299,12 @@ final class SandboxROMPair {
     private(set) var expectedNative: [KeyboardMatrixChange] = []
     var nativeTrace: [KeyboardMatrixChange] { nativeEdges.withLock { $0 } }
 
-    init() throws {
+    init(limits: SandboxLimits = .init()) throws {
         guard let path = ProcessInfo.processInfo.environment["HP50G_ROM"] else {
             throw XCTSkip("Set HP50G_ROM to test concurrent HP 50g ROM 2.15 sessions.")
         }
         let products = Bundle(for: SandboxConcurrencyTests.self).bundleURL.deletingLastPathComponent()
-        sandbox = CalculatorSandbox(executableURL: products.appendingPathComponent("Mac50g"))
+        sandbox = CalculatorSandbox(executableURL: products.appendingPathComponent("Mac50g"), limits: limits)
         _ = try foreground.loadROM(at: URL(fileURLWithPath: path))
         foreground.setMatrixObserver { [nativeEdges] edge in nativeEdges.withLock { $0.append(edge) } }
         foreground.start { _ in }
