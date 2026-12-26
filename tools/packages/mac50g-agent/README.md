@@ -1,24 +1,29 @@
 # mac50g-agent
 
-模型提交 HP 50g 操作序列，本机预检完整提案。手动或自动批准后，助手通过 `mac50g-mcp`
-驱动模拟器中的 HP 50g ROM，逐步读回栈、屏幕和纸带。支持 DeepSeek、OpenAI 与 Claude。
+The model proposes an HP 50g sequence. Mac50g checks the entire proposal locally before
+approval. After manual or automatic approval, the assistant drives the emulated HP 50g ROM
+through `mac50g-mcp` and reads back the stack, display, and paper roll after each step.
+Supported providers include DeepSeek, OpenAI, and Claude.
 
-## 构建与测试
+## Build and test
+
+Run these commands from the repository root.
 
 ```bash
 cd tools
 pnpm install
-pnpm build      # 同时构建 shared / mac50g-mcp / mac50g-agent / mac50g-web 前端
+pnpm build      # Build shared, mac50g-mcp, mac50g-agent and the mac50g-web frontend
 pnpm test
 ```
 
-[AI Assistant](../../ai-assistant/README.md) 是基于 [ai-elements-vue](https://www.ai-elements-vue.com) 的 Vue 3 +
-Vite + Tailwind 对话前端，`pnpm build` 会把它构建到
-`ai-assistant/web/dist/`，供 agent 的网页服务静态托管。
+The [AI Assistant](../../ai-assistant/README.md) chat interface uses
+[ai-elements-vue](https://www.ai-elements-vue.com), Vue 3, Vite, and Tailwind.
+`pnpm build` writes the frontend to `ai-assistant/web/dist/` for the agent's web server.
 
-## 启动助手
+## Start the assistant
 
-Mac50g 内置助手会自动启动本地网页服务。单独使用浏览器调试时，在仓库根目录运行以下命令。
+Mac50g starts the local web server automatically when you open the built-in assistant.
+To debug the frontend in a browser, start in the repository root.
 
 ```bash
 cd tools
@@ -26,52 +31,75 @@ pnpm build
 node packages/mac50g-agent/dist/src/index.js --web
 ```
 
-在浏览器中打开终端输出的 `MAC50G_AGENT_URL` 地址，默认是 `http://127.0.0.1:8080`。
-当前仅开放计算器操作，读写计算器需要 Mac50g 宿主提供控制服务。
-服务只使用序列执行器。若以前设置了 `MAC50G_AGENT_EXECUTOR=legacy`，启动前需取消该变量。
-旧版按键工具的 `--settle-ms` 参数已移除。序列执行时会等待设备空闲并核对连续读回。
+Open the `MAC50G_AGENT_URL` printed in the terminal. It defaults to `http://127.0.0.1:8080`.
+Only calculator tasks are available. Reading or controlling the calculator requires the
+[Mac50g control service](../mac50g-mcp/README.md) and an HP 50g session.
 
-1. 在设置中选择供应商、填写 API Key，按需指定 Base URL。刷新后选择支持思考和工具调用的模型。
-   每次请求都启用思考。发送 LCD 截图需要模型支持图片输入。
-2. 输入任务。模型可追问缺少的参数、通过 `read_calculator` 读取现场，或用 `execute_sequence`
-   提交计算步骤。默认「逐次确认」，核对操作、结果层、打印对象和份数后点击「仅执行本次」。
-   在输入框旁选择「自动执行」可免去本对话的逐次确认，包括必要的开机、随机生成、打印和补充操作。
-   刷新或新开页面后恢复默认。两种模式都可停止，清栈始终单独确认。
-3. 展开「计算器操作序列」查看每步完整栈、最终屏幕及本次新增纸带。模型使用 `finish_task`
-   对照原题及补充逐项核对，引用实际读回并写出答复。本机核对设备效果、结果值和引用，
-   单独报告模型判断的完成度。模型对读数的解释仍需结合证据判断。确实漏做操作时，
-   模型可以提出一次补充，新增操作按发送时的模式独立审批。只缺解释时直接使用已有回执。
-4. 同一会话可使用 `/recap` 查看上次操作，使用 `/resume` 请求续做。恢复依赖服务端保留的检查点和
-   已批准的步骤。旧对话文本或日志不能授予新的操作权限。
+The server uses the sequence executor exclusively. If you previously set
+`MAC50G_AGENT_EXECUTOR=legacy`, run `unset MAC50G_AGENT_EXECUTOR` before startup.
+The old key tool's `--settle-ms` option has been removed. The executor waits for the device to become idle and checks
+consecutive readings for stability.
 
-前端构建产物路径可用 `MAC50G_WEB_DIST` 覆盖（默认相对解析到
-`ai-assistant/web/dist`）。
+1. In Settings, select a provider, enter the API key, and optionally set the base URL.
+   Refresh the model list and choose a model that supports reasoning and tool calls.
+   Every request enables reasoning. Sending LCD screenshots also requires image input.
+2. Enter a task. The model can ask for missing parameters, inspect the calculator with
+   `read_calculator`, or propose steps with `execute_sequence`. In **Ask each time** mode
+   (the default), check the operations, result levels, objects to print, and copy counts,
+   then click **Run once**. Select **Auto-run** beside the message field to approve
+   sequences automatically for this chat, including any necessary power-on, random
+   generation, printing, and follow-up steps. Reloading or opening a new page restores the
+   default. You can stop a run in either mode. Clearing the stack always requires separate
+   confirmation.
+3. Expand **Calculator sequence** to see the full stack after each step, the final display,
+   and the new paper output. The model uses `finish_task` to review the original request
+   and clarifications, cite actual readings, and write the answer. Mac50g checks the device
+   effects, result values, and citations locally. It reports the model's assessment of task
+   completion separately. Check the model's interpretation against the evidence. If an
+   operation is missing, the model can propose one additional sequence, subject to its own
+   approval under the mode selected when you sent the request. If only an explanation is
+   missing, it uses the existing receipts.
+4. In the same chat, use `/recap` to review the last operation or `/resume` to request
+   continuation. Resuming requires a checkpoint on the server and approved steps. Earlier
+   chat messages and logs cannot grant new permissions.
 
-启动程序仅接受网页服务参数，使用 `--help` 查看选项。请在对话框中配置模型和提交请求。
-单次任务默认最多 64 轮模型调用、180 秒。可用 `--max-iterations N` 降低轮数上限，
-用 `--timeout-ms N` 设置整次任务的超时毫秒数。
+Set `MAC50G_WEB_DIST` to override the default frontend directory, `ai-assistant/web/dist`.
 
-## 对话记录
+The launcher accepts only web server options. Run it with `--help` to list them.
+Configure the model and submit requests in the chat interface. A task defaults to a maximum
+of 64 model calls and 180 seconds. Use `--max-iterations N` to lower the call limit or
+`--timeout-ms N` to set the timeout in milliseconds for the whole task.
 
-网页服务为每轮助手请求创建一个 JSONL 文件，默认目录为
-`~/Library/Application Support/com.sunyongqiang.Mac50g/ai-assistant/conversations/`，
-可用环境变量 `MAC50G_AGENT_LOG_DIR` 覆盖。文件名按 UTC 时间排序，每条记录带 `at` 与
-`type`。从 `run_start` 定位本轮，结合 `model_response`、`sequence_stage` 和
-`confirmation_result` 核对提案与审批，其中 `reason` 的 `user` 和 `automatic` 分别表示手动选择和自动批准。
-实际设备操作查 `mcp_call`、`device_step` 和 `tool_result`，
-最终任务状态查 `run_end` 中的 `result.status`。
+## Conversation logs
 
-在 App 中用「显示 → Agent 调试器」查看当前和历史记录。调试器只读，不会重放按键。
-记录过滤凭据、锁令牌和私有推理正文，仍可能包含用户输入和设备数据，分享时可使用脱敏导出。
-以下命令列出默认目录中最新的文件名。
+The web server writes one JSONL file per turn. The default directory is
+`~/Library/Application Support/com.sunyongqiang.Mac50g/ai-assistant/conversations/`.
+Set `MAC50G_AGENT_LOG_DIR` to override it. Filenames sort by UTC timestamp. Each record has
+an `at` field and a `type` field.
+
+- Locate the turn with `run_start`. Compare `model_response`, `sequence_stage`, and
+  `confirmation_result` to review the proposal and decision. The `reason` values `user`
+  and `automatic` indicate manual and automatic approval, respectively.
+- Inspect `mcp_call`, `device_step`, and `tool_result` for actual device operations.
+- Check `result.status` in `run_end` for the final task status.
+
+Choose **View → Agent Debugger** in Mac50g to inspect current and past runs. The debugger
+is read-only and never replays keys. Logs filter out credentials, lock tokens, and private
+reasoning text. They may still contain user input and calculator data. Use the redacted
+export when sharing records.
+
+To find the newest filename in the default directory, run the following command.
 
 ```bash
 ls -t ~/Library/Application\ Support/com.sunyongqiang.Mac50g/ai-assistant/conversations/ | head -1
 ```
 
-## HP 50g 手册检索
+## HP 50g manual retrieval
 
-普通计算调用模型前，本机自动查询[手册原文库](../../ai-assistant/README.md#助手的原文检索)。
-`search_hp50g_manual` 是检索记录的名称。查询优先使用本地向量，向量不可用时在同一库内改用关键词。
-原文库缺失时记录原因，继续处理计算请求。章节摘要和可选逐页 PDF 库可用
-[独立命令行工具](../../ai-assistant/README.md#从命令行检索应用手册库)查询。
+Before calling the model for a regular calculation, the assistant searches the local
+[original manual database](../../ai-assistant/README.md#how-the-assistant-retrieves-original-passages).
+The log records this step as `search_hp50g_manual`. Search prefers local embeddings and
+falls back to keywords within the same database. If the database is missing, the assistant
+records the reason and continues with the calculation. Use the
+[standalone CLI](../../ai-assistant/README.md#search-the-summary-and-page-databases-from-the-command-line)
+to query the chapter summaries and optional page database separately.

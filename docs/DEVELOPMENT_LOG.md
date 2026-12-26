@@ -36,3 +36,12 @@ Append corrections with a clear reference to the original claim. See the
   `docs/emulator/`. Preserved file-format constraints, input order, and reset warnings.
 - Checked the JSON and shell examples against the originals, parsed the JSON, and verified
   table structure, relative links, heading fragments, and whitespace. No runtime changes.
+
+## 2026-12-26 — 0605 — Explain the assistant and its external interface
+
+- Reworked the assistant, agent, and MCP READMEs in English. Documented all twelve bridge
+  tools, HP 50g scope, manual and automatic approvals, and the distinction between
+  original excerpts and separate summary and page queries.
+- Corrected the old count of 27 chapters to 29 after comparing tracked chapters and
+  SQLite documents. Checked local links and old anchors, parsed example JSON, syntax-checked
+  shell examples, and reviewed the diff. No service, database, or prompt changes.

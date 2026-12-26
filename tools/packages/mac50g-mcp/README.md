@@ -1,45 +1,64 @@
 # mac50g-mcp
 
-MCP 客户端经 stdio 连接桥接进程，桥接进程通过权限为 0600 的本机 Unix 套接字访问宿主的
-JSON-RPC 2.0 白名单。先用 `get_capabilities` 查询当前机型、键名和工具，参数见[工具定义](src/tools.ts)。
+An MCP client connects to the bridge over stdio. The bridge calls a fixed set of JSON-RPC 2.0
+methods on the Mac50g host through a local Unix socket with permissions `0600`. Open an HP 50g
+session in Mac50g first. The HP 48GX does not expose this control service.
 
-- 查询与读回包括 `get_capabilities`、`get_status`、`read_display`、`read_display_text`、`read_stack`、`read_printer`。
-- 键盘操作包括 `press_keys`、`hold_key` 和 `cancel`。
-- `lock_input` 与 `unlock_input` 用于管理输入锁。内置助手由会话持有令牌，模型不能自行加锁或解锁。
-  外部客户端直连时只经过桥接层和宿主校验，需自行管理操作授权。
+Call `get_capabilities` first to discover the model, case-sensitive key names, and available tools.
+See the [tool definitions](src/tools.ts) for parameters.
 
-## 构建与测试
+| Purpose | Tools |
+| --- | --- |
+| Discover the session | `get_capabilities`, `get_status` |
+| Read the calculator | `read_display`, `read_display_text`, `read_stack`, `read_stack_snapshot`, `read_printer` |
+| Control input | `press_keys`, `hold_key`, `cancel` |
+| Manage the input lock | `lock_input`, `unlock_input` |
+
+Use `read_stack` for one level or `read_stack_snapshot` for the stack, LCD, and paper roll
+sampled together. Check availability for each part of the snapshot.
+
+The built-in assistant keeps the lock token in the session. The model cannot acquire or
+release the lock itself. External clients that connect directly to the bridge must handle
+authorization themselves. Only the bridge and host checks apply. After acquiring a lock,
+release it with `unlock_input` and the same token when the task ends.
+
+## Build and test
+
+Start in the repository root.
 
 ```bash
 cd tools
 pnpm install
-pnpm build          # 先构建 @mac50g/shared，再构建本包
+pnpm build          # Build @mac50g/shared before this package
 pnpm test
 ```
 
-## 运行
+## Run
+
+From the repository root, start the bridge with Node.js.
 
 ```bash
 node tools/packages/mac50g-mcp/dist/src/index.js
 ```
 
-socket 路径默认取自 `~/Library/Application Support/com.sunyongqiang.Mac50g/control.sock`，
-可用环境变量 `MAC50G_CONTROL_SOCKET` 覆盖。
+The default socket path is `~/Library/Application Support/com.sunyongqiang.Mac50g/control.sock`.
+Set `MAC50G_CONTROL_SOCKET` to connect to a different socket.
 
-## 在 Claude Desktop 注册
+## Register with Claude Desktop
 
-在 `claude_desktop_config.json` 的 `mcpServers` 中加入：
+Add the `mac50g` entry under `mcpServers` in `claude_desktop_config.json`. Replace the
+absolute paths with your own. Omit `env` to use the default socket.
 
 ```json
 {
   "mcpServers": {
     "mac50g": {
       "command": "node",
-      "args": ["/绝对路径/tools/packages/mac50g-mcp/dist/src/index.js"],
-      "env": { "MAC50G_CONTROL_SOCKET": "/绝对路径/control.sock" }
+      "args": ["/absolute/path/to/Mac50g/tools/packages/mac50g-mcp/dist/src/index.js"],
+      "env": { "MAC50G_CONTROL_SOCKET": "/absolute/path/to/control.sock" }
     }
   }
 }
 ```
 
-需先运行 Mac50g app（宿主监听 socket），否则工具调用会返回连接错误。
+Tool calls return a connection error if Mac50g is not listening on that socket.
