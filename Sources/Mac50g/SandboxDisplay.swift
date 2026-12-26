@@ -102,7 +102,15 @@ struct SandboxDisplay: Encodable, Equatable, Sendable {
         let matches = HP50gGlyphMatcher.matches(pixels: line, height: 9).filter { $0.row == 1 }
         var x = 0, text = ""
         while x < 131 {
-            if x <= 127, line[x] == 1 || line[x + 2] == 1 {
+            if let glyph = matches.first(where: { $0.column == x }),
+               !line[x..<(x + glyph.width)].contains(1) {
+                text += glyph.symbol
+                x += glyph.width
+            } else if (0..<9).allSatisfy({ line[$0 * 131 + x] == 0 }) {
+                // A hidden cursor leaves a gap before the next glyph. Skip its blank columns
+                // before testing the opening parenthesis's rightmost pixel.
+                x += 1
+            } else if x <= 127 {
                 let rows = (0..<9).map { y in
                     (0..<4).reduce(0) { $0 | (Int(line[y * 131 + x + $1]) << $1) }
                 }
@@ -112,12 +120,6 @@ struct SandboxDisplay: Encodable, Equatable, Sendable {
                 default: return nil
                 }
                 x += 4
-            } else if let glyph = matches.first(where: { $0.column == x }),
-                      !line[x..<(x + glyph.width)].contains(1) {
-                text += glyph.symbol
-                x += glyph.width
-            } else if (0..<9).allSatisfy({ line[$0 * 131 + x] == 0 }) {
-                x += 1
             } else {
                 return nil
             }

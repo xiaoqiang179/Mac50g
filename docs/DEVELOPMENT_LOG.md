@@ -1042,3 +1042,21 @@ Append corrections with a clear reference to the original claim. See the
   foreground pixels, stack and paper. Reject damaged glyphs, overlays,
   old frames and tape from another revision. Complex two-dimensional
   math still requires inspecting the LCD image.
+
+## 2026-12-26 — 0701 — Check manual lookups during live sandbox navigation
+
+- Pause a deterministic ROM test at CALCULATOR MODES, the EQW key
+  legend and the graph menu. Check the original library while both ROMs
+  stay alive. Compare stack readback, tape, input count, display and
+  labels on return. A long lookup exposed a blinking cursor. Accept only
+  an exact single cursor difference in the blank editor. Fix a separate
+  false parenthesis match across the hidden cursor gap and test both phases.
+- Pass the local vector and keyword runs. The vector run returned G031,
+  G066, a 43,928-byte region on PDF 85 and G067. Verify that NXT reveals
+  CMDS, HELP and four blanks as described on the page. The keyword run
+  returned G031, C179, a 54,734-byte region on PDF 195 and C180. Confirm
+  missing media leaves the citation and text intact. TRACE initially
+  ranked matrix trace first in both runs. Add neighboring labels from
+  the live menu and verify G438, PDF 443–444, discusses all four graphics
+  controls. Check the packaged handbook runtime separately. The fixture
+  supplies the decisions and contacts no provider.

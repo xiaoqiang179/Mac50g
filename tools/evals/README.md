@@ -35,6 +35,31 @@ export. The model, manual material, and device are fixed test doubles. This test
 contacts a model service, reads personal conversations, or loads a ROM. Exclude it from
 calculation success rates.
 
+## Sandbox manual and LCD checks
+
+Set `HP50G_ROM` to an unmodified HP 50g ROM 2.15. Use a Node.js runtime with
+`node:sqlite` row iteration and the [original handbook library](../ai-assistant/README.md#how-the-assistant-retrieves-original-passages).
+Run the [offline test](sandbox-manual.smoke.mjs) from the repository root.
+
+```sh
+pnpm --dir tools --filter @mac50g/agent... build
+node --test tools/evals/sandbox-manual.smoke.mjs
+MAC50G_SANDBOX_VECTOR=1 node --test tools/evals/sandbox-manual.smoke.mjs
+```
+
+The first run uses keywords. The second requires the local embedding model
+and fails on fallback. The [ROM test](../../Tests/Mac50gAppTests/SandboxScreenTests.swift)
+stops for a manual lookup at a form title, a shifted physical key legend
+and the graph menu. A search for `TRACE` can retrieve the matrix operation.
+The fixture adds neighboring LCD labels and checks the cited text for the
+graphic controls together. One reader shares a budget across the searches,
+the cited page region and the next passage. A separate reader checks
+missing media without changing the library. Compare both calculators
+before and after the lookups. Allow a blink only if every changed pixel
+belongs to one exact editor cursor glyph.
+Set `MAC50G_SANDBOX_DUMPS` to an existing temporary directory to keep
+the PNGs and text observations. No provider or user document participates.
+
 ## Suite selection
 
 | Chinese / English suites | Cases each | Messages each | Purpose |

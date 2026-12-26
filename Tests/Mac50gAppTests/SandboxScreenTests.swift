@@ -84,16 +84,52 @@ final class SandboxScreenTests: XCTestCase {
             try await pair.press(keys, background: true)
             presses += UInt64(keys.count)
         }
+
+        func dump(_ frame: SandboxScreen, named name: String) throws {
+            guard let path = ProcessInfo.processInfo.environment["MAC50G_SANDBOX_DUMPS"] else { return }
+            let file = URL(fileURLWithPath: path).appendingPathComponent("s3-" + name)
+            try frame.png().write(to: file.appendingPathExtension("png"))
+            try JSONEncoder().encode(frame.display).write(to: file.appendingPathExtension("json"))
+        }
+
+        // The optional offline manual test acknowledges each term only after checking its sources.
+        // The helper can idle-pause here. A passive lookup must not send a key to keep it awake.
+        func lookup(_ stage: String, _ term: String, at before: SandboxScreen) async throws {
+            guard let path = ProcessInfo.processInfo.environment["MAC50G_SANDBOX_LOOKUP_DIR"] else { return }
+            let original = try await pair.observe().readback
+            let dir = URL(fileURLWithPath: path)
+            let file = dir.appendingPathComponent(stage)
+            try Data(term.utf8).write(to: file, options: .atomic)
+            let deadline = ContinuousClock.now + .seconds(90)
+            while !FileManager.default.fileExists(atPath: file.appendingPathExtension("done").path) {
+                guard ContinuousClock.now < deadline,
+                      !FileManager.default.fileExists(atPath: dir.appendingPathComponent("stop").path)
+                else { throw SandboxError.busy }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            let after = try await pair.sandbox.readScreen(on: route)
+            try dump(after, named: stage + "-after")
+            let current = try await pair.observe().readback
+            XCTAssertEqual(original.stack, current.stack, stage)
+            XCTAssertEqual(original.paper, current.paper, stage)
+            XCTAssertEqual(after.presses, before.presses, stage)
+            XCTAssertEqual(after.stack, before.stack, stage)
+            let changes = try after.changes(since: before)
+            XCTAssertTrue(changes.softKeys.isEmpty, stage)
+            XCTAssertEqual(changes.appendedPaper, Data(), stage)
+            if before.pixels == after.pixels {
+                XCTAssertEqual(after.display, before.display, stage)
+            } else {
+                try Self.verifyCursorBlink(before, after)
+            }
+        }
+
         @discardableResult
         func read(_ name: String, _ kind: SandboxDisplay.Kind, _ labels: [String]?,
                   text: String = "", focus: String? = nil) async throws -> SandboxScreen {
             let frame = try await pair.sandbox.readScreen(on: route, timeout: .seconds(12), coldBoot: presses == 0)
             let display = frame.display
-            if let path = ProcessInfo.processInfo.environment["MAC50G_SANDBOX_DUMPS"] {
-                let file = URL(fileURLWithPath: path).appendingPathComponent("s3-" + name)
-                try frame.png().write(to: file.appendingPathExtension("png"))
-                try JSONEncoder().encode(display).write(to: file.appendingPathExtension("json"))
-            }
+            try dump(frame, named: name)
             XCTAssertEqual(frame.presses, presses, name)
             XCTAssertEqual(display.kind, kind, name + " " + display.text)
             XCTAssertTrue(text.isEmpty || display.text.contains(text), name + " " + display.text)
@@ -115,6 +151,8 @@ final class SandboxScreenTests: XCTestCase {
         try await read("algebraic", .algebraic, home, text: "ALG")
         try await tap(.mode)
         let modes = try await read("modes", .form, mode, text: "CALCULATOR MODES", focus: "Algebraic")
+        let title = try XCTUnwrap(modes.display.text.split(separator: "\n").first)
+        try await lookup("modes", String(title), at: modes)
         try await tap(.soft2)
         let options = try await read("choices", .menu, list, text: "Algebraic\nRPN", focus: "Algebraic")
         XCTAssertThrowsError(try pair.sandbox.requireCurrent(modes))
@@ -147,6 +185,8 @@ final class SandboxScreenTests: XCTestCase {
         XCTAssertEqual(shifted.display.modifiers, 2)
         try await tap(.quote)
         let first = try await read("editor", .editor, editor)
+        let quote = try XCTUnwrap(SandboxKeyLegends.all.first { $0.key == .quote })
+        try await lookup("editor", quote.rightShift, at: first)
         try await tap(.next)
         let second = try await read("next", .editor, ["CMDS", "HELP", "", "", "", ""])
         XCTAssertEqual(try second.changes(since: first).softKeys, softKeys)
@@ -154,8 +194,22 @@ final class SandboxScreenTests: XCTestCase {
         let cosine = try await read("cosine", .editor, editor, text: "COS(7")
         XCTAssertEqual(cosine.display.text.replacingOccurrences(of: "◄", with: ""), "COS(7)")
         var broken = cosine.pixels
-        // Erase a vertical stroke from the tall opening parenthesis.
         let top = try XCTUnwrap(broken.firstIndex(of: 1))
+        // Cover both blink phases regardless of when the idle samples happened to arrive.
+        let closing = try XCTUnwrap(broken[top..<((top / 131 + 1) * 131)].lastIndex(of: 1))
+        let code = try XCTUnwrap(HP50gSystemFontData.symbols.firstIndex(of: "◄"))
+        let cursor = try XCTUnwrap(HP50gSystemFontData.glyphs[8]?[code])
+        for visible in [true, false] {
+            var pixels = cosine.pixels
+            for y in 0..<8 {
+                for x in 0..<6 {
+                    pixels[closing - 6 + x + (y + 1) * 131] = visible ? (cursor[y] >> x) & 1 : 0
+                }
+            }
+            let display = try SandboxDisplay.read(pixels: pixels, displayOn: true, modifiers: 0)
+            XCTAssertEqual(display.text, visible ? "COS(7◄)" : "COS(7)")
+        }
+        // Erase a vertical stroke from the tall opening parenthesis.
         broken[top + 4 * 131 - 2] = 0
         let partial = try SandboxDisplay.read(pixels: broken, displayOn: true, modifiers: 0)
         XCTAssertNotEqual(partial.text, cosine.display.text)
@@ -177,6 +231,8 @@ final class SandboxScreenTests: XCTestCase {
         try await read("function", .form, plot, text: "Y1(X)=SIN(X)")
         try await tap(.soft6)
         let graph = try await read("graph", .graph, ["ZOOM", "(X,Y)", "TRACE", "FCN", "EDIT", "CANCL"])
+        let menu = graph.display.softKeys.prefix(4).compactMap(\.label)
+        try await lookup("graph", menu.joined(separator: "\n"), at: graph)
         XCTAssertEqual(graph.display.text, "")
         try await tap(.on)
         try await read("function-return", .form, plot, text: "Y1(X)=SIN(X)")
@@ -197,6 +253,23 @@ final class SandboxScreenTests: XCTestCase {
         XCTAssertEqual(final.paper, front.paper)
         XCTAssertEqual(final.stack, front.stack)
         XCTAssertTrue(pair.nativeTrace.isEmpty)
+    }
+
+    private static func verifyCursorBlink(_ a: SandboxScreen, _ b: SandboxScreen) throws {
+        // A long vector lookup can span either blink phase. All changed pixels must form one
+        // exact cursor glyph in the blank editor. A moving cursor or any additional ink fails.
+        XCTAssertEqual(a.display.kind, .editor)
+        XCTAssertEqual(b.display.kind, .editor)
+        XCTAssertEqual(a.display.modifiers, b.display.modifiers)
+        XCTAssertEqual(a.display.focus, b.display.focus)
+        XCTAssertEqual(Set([a.display.text, b.display.text]), ["", "◄"])
+        let delta = zip(a.pixels, b.pixels).map { $0 ^ $1 }
+        let cursor = try XCTUnwrap(HP50gGlyphMatcher.matches(pixels: delta).first { $0.symbol == "◄" })
+        XCTAssertLessThanOrEqual(cursor.row + cursor.height, 73)
+        let bounds = (cursor.column..<(cursor.column + cursor.width), cursor.row..<(cursor.row + cursor.height))
+        XCTAssertTrue(delta.indices.allSatisfy { i in
+            delta[i] == 0 || (bounds.0.contains(i % 131) && bounds.1.contains(i / 131))
+        })
     }
 
     private static func checkDamagedScreens(_ screen: SandboxScreen) throws {
