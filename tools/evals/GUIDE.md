@@ -10,7 +10,8 @@ matches the corresponding 20 calculator cases exactly. Find each card by ID.
 Preserve the English request, setup, allowed effects and checks together. Confirm the
 answer language and the exact sequence of messages against the local evidence.
 Use the same device paths, tolerances and permission limits as for the corresponding
-Chinese case. Only the user messages belong in the conversation.
+Chinese case. Only the user messages belong in the conversation. To see the English
+checks with the original key segments, [look up a reference path](PATHS.md#read-an-english-reference-path).
 
 The numerical, timing, and plotting tolerances below are evaluation conventions.
 They have yet to be calibrated individually on physical hardware. Before comparing

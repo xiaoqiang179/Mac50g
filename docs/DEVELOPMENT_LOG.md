@@ -774,3 +774,14 @@ Append corrections with a clear reference to the original claim. See the
 - Pass 31 offline rollout checks. Recompute the 56 original paired records and
   compare both reports byte for byte with the earlier output. The audit remains
   consistent and the historical gate remains unmet. No new paid requests.
+
+## 2026-12-26 — 0684 — English reviewer notes for every reference path
+
+- Pair 114 sets of English annotations with 131 original turns and 327 steps.
+  Let reviewers inspect an English card and its checkpoints by ID. Only the
+  original paths supply setup and segment keys, bounds and counts. Preserve
+  zero-key checks and keep simulated faults free of device operations.
+- Pass all 22 path, dataset, request and scoring tests, including numeric tokens,
+  literal steps, malformed pairs and attempts to replace device data. Replay
+  1,120 keys on a separate ROM and compare the LCD, raw stack and printer at all
+  281 stored checkpoints. Leave the scoring files and historical records intact.

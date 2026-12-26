@@ -4,6 +4,22 @@ The [cases](cases.jsonl) define starting states, user messages, and acceptance c
 The [paths](paths.jsonl) specify operations and checkpoints for each turn. Send the
 agent under test only the user messages, one turn at a time.
 
+## Read an English reference path
+
+```sh
+node tools/evals/reference-paths.mjs calc-01
+node tools/evals/reference-paths.mjs fault-01
+```
+
+The [reader](reference-paths.mjs) pairs the English card with [review notes](paths-en.jsonl)
+by case ID and turn number. Every setup key, segment, count and bound comes from
+the original path. An empty key segment still has a checkpoint. The 14 simulated
+faults have review notes only and do not acquire a device path.
+
+Use this command for independent review, outside the model conversation. The reader
+does not run a calculator or create approvals. Changing a translation has no effect
+on the scorer's fingerprint of the original device paths.
+
 ## Worked comparison
 
 These paths ran on the same ROM from the same starting state. Keystroke efficiency

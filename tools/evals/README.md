@@ -60,6 +60,9 @@ dataset fingerprint and review plan. Score the runs separately. The
 use a scripted provider with device access disabled to verify that the model receives
 only the selected questions and their own history, including three-turn tasks.
 
+For independent review, [look up an English case and its reference path](PATHS.md#read-an-english-reference-path)
+by ID. The same command covers calculator cases and simulated faults.
+
 <a id="序列原型的-16-题对照"></a>
 
 ## Comparing the 16 sequence prototype cases
