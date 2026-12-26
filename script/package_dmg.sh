@@ -17,37 +17,37 @@ NOTARYTOOL_PROFILE="${NOTARYTOOL_PROFILE:-}"
 
 if [[ "$VERSION" == "-h" || "$VERSION" == "--help" ]]; then
     cat <<'EOF'
-用法：./script/package_dmg.sh [版本号]
+Usage: ./script/package_dmg.sh [version]
 
-默认生成同时支持 Apple Silicon 和 Intel 的本地验证 DMG：
+By default, build a DMG for local verification on both Apple silicon and Intel.
   ./script/package_dmg.sh 0.1.0
 
-正式发布时通过环境变量提供 Developer ID 与公证凭据：
+For a release, supply Developer ID and notarization credentials through the environment.
   CODE_SIGN_IDENTITY="Developer ID Application: Example (TEAMID)" \
   NOTARYTOOL_PROFILE="mac50g-notary" \
   BUILD_NUMBER=42 \
   ./script/package_dmg.sh 1.0.0
 
-可选环境变量：MAC50G_VERSION、BUILD_NUMBER、BUNDLE_IDENTIFIER、
-ARCHS、CODE_SIGN_IDENTITY、NOTARYTOOL_PROFILE。
+Optional environment variables include MAC50G_VERSION, BUILD_NUMBER, BUNDLE_IDENTIFIER,
+ARCHS, CODE_SIGN_IDENTITY and NOTARYTOOL_PROFILE.
 EOF
     exit 0
 fi
 
 fail() {
-    echo "错误：$*" >&2
+    echo "Error: $*" >&2
     exit 1
 }
 
 [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || \
-    fail "版本号必须由一到三段数字组成，例如 1.2.3"
+    fail "Use one to three numeric version components, such as 1.2.3."
 [[ "$BUILD_NUMBER" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || \
-    fail "BUILD_NUMBER 必须由一到三段数字组成"
+    fail "BUILD_NUMBER must have one to three numeric components."
 [[ "$BUNDLE_IDENTIFIER" =~ ^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$ ]] || \
-    fail "BUNDLE_IDENTIFIER 不是有效的反向域名标识符"
-[[ -f "$PLIST_TEMPLATE" ]] || fail "缺少 $PLIST_TEMPLATE"
-command -v node > /dev/null || fail "打包 AI 助手需要 Node.js"
-command -v pnpm > /dev/null || fail "打包 AI 助手需要 pnpm"
+    fail "BUNDLE_IDENTIFIER must be a valid reverse-DNS identifier."
+[[ -f "$PLIST_TEMPLATE" ]] || fail "Missing $PLIST_TEMPLATE"
+command -v node > /dev/null || fail "Packaging the assistant requires Node.js."
+command -v pnpm > /dev/null || fail "Packaging the assistant requires pnpm."
 
 SOURCE_COMMIT="$(git -C "$ROOT_DIR" rev-parse --verify 'HEAD^{commit}')"
 SOURCE_ARCHIVE_BASENAME="$APP_NAME-$VERSION-source.tar.gz"
@@ -59,26 +59,26 @@ ensure_source_identity() {
     local worktree_status
     current_commit="$(git -C "$ROOT_DIR" rev-parse --verify 'HEAD^{commit}')"
     [[ "$current_commit" == "$SOURCE_COMMIT" ]] || \
-        fail "构建期间 HEAD 已变化，无法绑定对应源码"
+        fail "HEAD changed during the build. Cannot verify the corresponding source."
     worktree_status="$(git -C "$ROOT_DIR" status --porcelain --untracked-files=all)"
     [[ -z "$worktree_status" ]] || \
-        fail "发布构建要求干净工作区，无法绑定对应源码"
+        fail "Release builds require a clean working tree to verify the corresponding source."
 }
 
 if [[ -n "$NOTARYTOOL_PROFILE" && "$CODE_SIGN_IDENTITY" == "-" ]]; then
-    fail "公证要求通过 CODE_SIGN_IDENTITY 提供 Developer ID Application 证书"
+    fail "Set CODE_SIGN_IDENTITY to a Developer ID Application certificate for notarization."
 fi
 if [[ -n "$NOTARYTOOL_PROFILE" && \
       "$CODE_SIGN_IDENTITY" != Developer\ ID\ Application:* ]]; then
-    fail "公证必须使用 Developer ID Application 证书"
+    fail "Notarization requires a Developer ID Application certificate."
 fi
 
 read -r -a ARCH_LIST <<< "$ARCHS"
-[[ "${#ARCH_LIST[@]}" -gt 0 ]] || fail "ARCHS 不能为空"
+[[ "${#ARCH_LIST[@]}" -gt 0 ]] || fail "ARCHS cannot be empty."
 for arch in "${ARCH_LIST[@]}"; do
     case "$arch" in
         arm64|x86_64) ;;
-        *) fail "不支持的架构：$arch" ;;
+        *) fail "Unsupported architecture: $arch" ;;
     esac
 done
 
@@ -101,11 +101,11 @@ cleanup() {
     local keep_temporary_directory=false
     if [[ "$MOUNT_CLEANUP_REQUIRED" == true ]] && mount_point_is_active; then
         if ! hdiutil detach "$MOUNT_POINT" -quiet; then
-            echo "警告：正常卸载失败，正在强制卸载 $MOUNT_POINT" >&2
+            echo "Warning: normal detach failed. Forcing detach of $MOUNT_POINT" >&2
             hdiutil detach "$MOUNT_POINT" -force -quiet || true
         fi
         if mount_point_is_active; then
-            echo "错误：DMG 仍挂载于 $MOUNT_POINT，临时目录将保留以便手动卸载" >&2
+            echo "Error: the DMG is still mounted at $MOUNT_POINT. Keeping the temporary directory for manual detach." >&2
             keep_temporary_directory=true
         fi
     fi
@@ -124,7 +124,7 @@ SOURCE_ARCHIVE_SHA256="$(shasum -a 256 "$SOURCE_ARCHIVE" | awk '{print $1}')"
 mkdir -p "$APP_CONTENTS/MacOS" "$APP_CONTENTS/Resources/Licenses"
 mkdir -p "$BUILD_ROOT" "$STAGING_DIR" "$MOUNT_POINT"
 
-echo "构建并打包 AI 助手..."
+echo "Building and packaging the assistant..."
 SOURCE_ROOT="$PACKAGE_TMP/$APP_NAME-$VERSION-source"
 tar -xzf "$SOURCE_ARCHIVE" -C "$PACKAGE_TMP" "$APP_NAME-$VERSION-source/tools"
 BUILD_TOOLS="$(cd "$SOURCE_ROOT/tools" && pwd -P)"
@@ -144,7 +144,7 @@ for package in mac50g-agent mac50g-mcp shared; do
 done
 pnpm --dir "$AI_RUNTIME" --filter '@mac50g/agent...' --filter '@mac50g/mcp...' \
     install --prod --frozen-lockfile --store-dir "$PNPM_STORE"
-# 旧版 Node 的 SQLite 兼容包还含浏览器、调试版和压缩包。安装副本只保留 Node 入口及对应的 WASM。
+# The SQLite fallback for older Node versions includes browser builds, debug files and archives. Ship only the Node entry point and matching WASM.
 SQLJS_DIST="$AI_RUNTIME/packages/mac50g-agent/node_modules/sql.js/dist"
 mv "$SQLJS_DIST" "$PACKAGE_TMP/sqljs-dist"
 mkdir "$SQLJS_DIST"
@@ -155,7 +155,7 @@ ln -s packages/mac50g-agent "$AI_RUNTIME/mac50g-agent"
 ln -s packages/mac50g-mcp "$AI_RUNTIME/mac50g-mcp"
 ln -s ai-assistant/web "$AI_RUNTIME/mac50g-web"
 
-# 在签名前按本次源码归档的依赖树汇总许可，避免读取开发机上其他版本的包。
+# Collect notices from the archived dependency tree before signing to avoid picking up other installed versions.
 python3 "$ROOT_DIR/script/install_licenses.py" "$BUILD_TOOLS" "$APP_CONTENTS/Resources"
 
 ARCH_BINARIES=()
@@ -171,11 +171,11 @@ for arch in "${ARCH_LIST[@]}"; do
         --scratch-path "$scratch_path"
     )
 
-    echo "构建 $arch Release..."
+    echo "Building the $arch release..."
     swift build "${build_args[@]}" --product "$APP_NAME"
     bin_path="$(swift build "${build_args[@]}" --show-bin-path)"
     binary="$bin_path/$APP_NAME"
-    [[ -x "$binary" ]] || fail "没有找到 $arch 可执行文件：$binary"
+    [[ -x "$binary" ]] || fail "Missing $arch executable: $binary"
     bash "$ROOT_DIR/script/verify_macos_sdk.sh" "$binary" "$MIN_SYSTEM_VERSION"
     ARCH_BINARIES+=("$binary")
 done
@@ -197,12 +197,12 @@ bash "$ROOT_DIR/script/install_app_icon.sh" "$APP_CONTENTS"
 /usr/libexec/PlistBuddy -c \
     "Set :CFBundleIdentifier $BUNDLE_IDENTIFIER" "$APP_CONTENTS/Info.plist"
 printf '%s\n' \
-    "Mac50g 完整对应源码身份" \
-    "版本：$VERSION" \
-    "构建号：$BUILD_NUMBER" \
-    "Git 提交：$SOURCE_COMMIT" \
-    "源码归档：$SOURCE_ARCHIVE_BASENAME" \
-    "SHA-256：$SOURCE_ARCHIVE_SHA256" \
+    "Mac50g complete corresponding source" \
+    "Version: $VERSION" \
+    "Build number: $BUILD_NUMBER" \
+    "Git commit: $SOURCE_COMMIT" \
+    "Source archive: $SOURCE_ARCHIVE_BASENAME" \
+    "SHA-256: $SOURCE_ARCHIVE_SHA256" \
     > "$APP_CONTENTS/Resources/Licenses/SOURCE_MANIFEST.txt"
 /usr/libexec/PlistBuddy -c \
     "Add :Mac50gSourceCommit string $SOURCE_COMMIT" "$APP_CONTENTS/Info.plist"
@@ -212,10 +212,10 @@ python3 "$ROOT_DIR/script/verify_package.py" "$APP_BUNDLE"
 ensure_source_identity
 
 if [[ "$CODE_SIGN_IDENTITY" == "-" ]]; then
-    echo "使用 ad-hoc 签名（仅供本地验证）..."
+    echo "Applying an ad hoc signature for local verification only..."
     codesign --force --sign - --options runtime "$APP_BUNDLE"
 else
-    echo "使用指定身份签名应用..."
+    echo "Signing the app with the specified identity..."
     codesign --force --timestamp --options runtime \
         --sign "$CODE_SIGN_IDENTITY" "$APP_BUNDLE"
 fi
@@ -223,12 +223,12 @@ fi
 codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
 ENTITLEMENTS="$(codesign --display --entitlements :- "$APP_BUNDLE" 2>&1 || true)"
 [[ "$ENTITLEMENTS" != *"get-task-allow"* ]] || \
-    fail "发布应用不能包含 get-task-allow entitlement"
+    fail "A release app must omit the get-task-allow entitlement."
 
 ACTUAL_ARCHS="$(lipo -archs "$APP_EXECUTABLE")"
 for arch in "${ARCH_LIST[@]}"; do
     [[ " $ACTUAL_ARCHS " == *" $arch "* ]] || \
-        fail "最终应用缺少 $arch，实际架构：$ACTUAL_ARCHS"
+        fail "The final app is missing $arch. Architectures present: $ACTUAL_ARCHS"
 done
 
 ditto "$APP_BUNDLE" "$STAGING_DIR/$APP_NAME.app"
@@ -238,13 +238,13 @@ hdiutil create -volname "$APP_NAME" -srcfolder "$STAGING_DIR" \
     -format UDZO -imagekey zlib-level=9 -ov "$DMG_PATH"
 
 if [[ "$CODE_SIGN_IDENTITY" != "-" ]]; then
-    echo "签名磁盘映像..."
+    echo "Signing the disk image..."
     codesign --force --timestamp --sign "$CODE_SIGN_IDENTITY" "$DMG_PATH"
     codesign --verify --strict --verbose=2 "$DMG_PATH"
 fi
 
 if [[ -n "$NOTARYTOOL_PROFILE" ]]; then
-    echo "提交 Apple 公证服务..."
+    echo "Submitting to Apple for notarization..."
     xcrun notarytool submit "$DMG_PATH" \
         --keychain-profile "$NOTARYTOOL_PROFILE" --wait
     xcrun stapler staple "$DMG_PATH"
@@ -254,30 +254,30 @@ fi
 hdiutil verify "$DMG_PATH"
 MOUNT_CLEANUP_REQUIRED=true
 hdiutil attach "$DMG_PATH" -readonly -nobrowse -mountpoint "$MOUNT_POINT" -quiet
-[[ -d "$MOUNT_POINT/$APP_NAME.app" ]] || fail "DMG 中缺少应用"
-[[ -L "$MOUNT_POINT/Applications" ]] || fail "DMG 中缺少 Applications 链接"
+[[ -d "$MOUNT_POINT/$APP_NAME.app" ]] || fail "Missing app in the DMG."
+[[ -L "$MOUNT_POINT/Applications" ]] || fail "Missing Applications link in the DMG."
 [[ "$(readlink "$MOUNT_POINT/Applications")" == "/Applications" ]] || \
-    fail "Applications 链接目标错误"
+    fail "Incorrect Applications link target."
 bash "$ROOT_DIR/script/install_localizations.sh" "$MOUNT_POINT/$APP_NAME.app/Contents/Resources" --verify
 bash "$ROOT_DIR/script/install_app_icon.sh" "$MOUNT_POINT/$APP_NAME.app/Contents" --verify
 python3 "$ROOT_DIR/script/verify_package.py" "$MOUNT_POINT/$APP_NAME.app"
 LICENSE_DIR="$MOUNT_POINT/$APP_NAME.app/Contents/Resources/Licenses"
-[[ -f "$LICENSE_DIR/SOURCE_MANIFEST.txt" ]] || fail "应用缺少源码身份清单"
-# 随应用分发的许可和署名必须与本次构建一致，逐文件审计资料随源码保存。
+[[ -f "$LICENSE_DIR/SOURCE_MANIFEST.txt" ]] || fail "The app is missing its source manifest."
+# Bundle the exact licenses and credits for this build. Keep file-level audit records with the source.
 for notice in COPYING NOTICE.md Packaging/FontLicenses.txt; do
-    cmp -s "$ROOT_DIR/$notice" "$LICENSE_DIR/${notice##*/}" || fail "应用缺少同版本的 $notice"
+    cmp -s "$ROOT_DIR/$notice" "$LICENSE_DIR/${notice##*/}" || fail "The bundled $notice is missing or differs from this build."
 done
 for notice in AI-frontend.txt AI-backend.txt; do
-    cmp -s "$APP_CONTENTS/Resources/Licenses/$notice" "$LICENSE_DIR/$notice" || fail "应用缺少同版本的 $notice"
+    cmp -s "$APP_CONTENTS/Resources/Licenses/$notice" "$LICENSE_DIR/$notice" || fail "The bundled $notice is missing or differs from this build."
 done
-/usr/bin/grep -Fqx "Git 提交：$SOURCE_COMMIT" \
-    "$LICENSE_DIR/SOURCE_MANIFEST.txt" || fail "应用源码提交身份错误"
-/usr/bin/grep -Fqx "SHA-256：$SOURCE_ARCHIVE_SHA256" \
-    "$LICENSE_DIR/SOURCE_MANIFEST.txt" || fail "应用源码归档校验值错误"
+/usr/bin/grep -Fqx "Git commit: $SOURCE_COMMIT" \
+    "$LICENSE_DIR/SOURCE_MANIFEST.txt" || fail "The bundled source commit does not match."
+/usr/bin/grep -Fqx "SHA-256: $SOURCE_ARCHIVE_SHA256" \
+    "$LICENSE_DIR/SOURCE_MANIFEST.txt" || fail "The bundled source archive checksum does not match."
 codesign --verify --deep --strict --verbose=2 "$MOUNT_POINT/$APP_NAME.app"
 MOUNTED_AI="$MOUNT_POINT/$APP_NAME.app/Contents/Resources/AIAgent"
-[[ -f "$MOUNTED_AI/mac50g-web/dist/index.html" ]] || fail "应用缺少 AI 助手网页"
-[[ -f "$MOUNTED_AI/mac50g-mcp/dist/src/index.js" ]] || fail "应用缺少 MCP 服务"
+[[ -f "$MOUNTED_AI/mac50g-web/dist/index.html" ]] || fail "The bundled assistant web client is missing."
+[[ -f "$MOUNTED_AI/mac50g-mcp/dist/src/index.js" ]] || fail "The bundled MCP server is missing."
 bash "$ROOT_DIR/script/install_handbook_runtime.sh" "$BUILD_TOOLS" "$MOUNTED_AI" --verify
 node "$MOUNTED_AI/mac50g-agent/dist/src/index.js" --help > /dev/null
 (
@@ -288,7 +288,7 @@ node "$MOUNTED_AI/mac50g-agent/dist/src/index.js" --help > /dev/null
 import { searchManual } from './mac50g-agent/dist/src/manual-search.js';
 const result = await searchManual('RPN');
 if (result.mode !== 'keyword' || !result.results.some(row => row.kind === 'summary')) {
-  throw new Error('应用内置手册离线查询失败');
+  throw new Error('Offline search of the bundled handbook failed.');
 }
 NODE
 )
@@ -300,7 +300,7 @@ if [[ -n "$NOTARYTOOL_PROFILE" ]]; then
         spctl --assess --type open --context context:primary-signature \
             --verbose=2 "$DMG_PATH"
     else
-        echo "警告：本机 Gatekeeper assessment 已关闭，跳过 spctl 信任验收。" >&2
+        echo "Warning: Gatekeeper assessments are disabled on this Mac. Skipping the spctl trust check." >&2
     fi
 fi
 
@@ -316,11 +316,11 @@ DMG_PATH="$FINAL_DMG_PATH"
 SOURCE_ARCHIVE="$FINAL_SOURCE_ARCHIVE"
 
 echo
-echo "DMG 已生成：$DMG_PATH"
-echo "架构：$ACTUAL_ARCHS"
+echo "DMG created: $DMG_PATH"
+echo "Architectures: $ACTUAL_ARCHS"
 shasum -a 256 "$DMG_PATH"
-echo "对应源码：$SOURCE_ARCHIVE"
+echo "Corresponding source: $SOURCE_ARCHIVE"
 cat "$SOURCE_ARCHIVE.sha256"
 if [[ -z "$NOTARYTOOL_PROFILE" ]]; then
-    echo "提示：当前制品未经过 Apple 公证，不能作为已公证的公开发行版。"
+    echo "This build has not been notarized by Apple. Do not distribute it as a notarized release."
 fi

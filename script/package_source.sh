@@ -8,29 +8,29 @@ VERSION="${1:-${MAC50G_VERSION:-0.1.0}}"
 
 if [[ "$VERSION" == "-h" || "$VERSION" == "--help" ]]; then
     cat <<'EOF'
-用法：./script/package_source.sh [版本号]
+Usage: ./script/package_source.sh [version]
 
-从干净工作区的当前 HEAD 生成确定性完整源码归档和 SHA-256 校验文件：
+Create a reproducible source archive and SHA-256 checksum from HEAD in a clean working tree.
   ./script/package_source.sh 1.0.0
 
-归档只包含 Git 跟踪内容，不包含用户文档、ROM、皮肤、存档、构建产物或其他本地输入。
+The archive includes only tracked files. It excludes user documents, ROMs, skins, saved states, build products and other local inputs.
 EOF
     exit 0
 fi
 
 fail() {
-    echo "错误：$*" >&2
+    echo "Error: $*" >&2
     exit 1
 }
 
 [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || \
-    fail "版本号必须由一到三段数字组成，例如 1.2.3"
+    fail "Use one to three numeric version components, such as 1.2.3."
 git -C "$ROOT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1 || \
-    fail "项目目录不是 Git 工作区"
+    fail "The project directory is outside a Git working tree."
 
 WORKTREE_STATUS="$(git -C "$ROOT_DIR" status --porcelain --untracked-files=all)"
 [[ -z "$WORKTREE_STATUS" ]] || \
-    fail "源码归档只能从干净工作区生成；请先提交或移走未提交内容"
+    fail "Source packaging requires a clean working tree. Commit or set aside local changes first."
 
 SOURCE_COMMIT="$(git -C "$ROOT_DIR" rev-parse --verify 'HEAD^{commit}')"
 ARCHIVE_BASENAME="$APP_NAME-$VERSION-source.tar.gz"
@@ -81,13 +81,13 @@ REQUIRED_PATHS=(
 for required_path in "${REQUIRED_PATHS[@]}"; do
     /usr/bin/grep -Fxq "$ARCHIVE_PREFIX$required_path" \
         "$PACKAGE_TMP/contents.txt" || \
-        fail "源码归档缺少必需路径：$required_path"
+        fail "Required path missing from source archive: $required_path"
 done
 
 if /usr/bin/grep -Eq \
     '(^|/)(\.git/|dist/|\.build/|emu48/|skins/|reference/[^/]+\.pdf$|tools/ai-assistant/knowledge-base/local/)' \
     "$PACKAGE_TMP/contents.txt"; then
-    fail "源码归档包含禁止的本地或构建内容"
+    fail "Source archive contains prohibited local files or build products."
 fi
 
 mv "$PACKAGE_TMP/$ARCHIVE_BASENAME" "$ARCHIVE_PATH"
@@ -96,7 +96,7 @@ mv "$PACKAGE_TMP/$ARCHIVE_BASENAME" "$ARCHIVE_PATH"
     shasum -a 256 "$ARCHIVE_BASENAME" > "$ARCHIVE_BASENAME.sha256"
 )
 
-echo "源码归档已生成：$ARCHIVE_PATH"
-echo "源码提交：$SOURCE_COMMIT"
-echo "校验文件：$CHECKSUM_PATH"
+echo "Source archive created: $ARCHIVE_PATH"
+echo "Source commit: $SOURCE_COMMIT"
+echo "Checksum file: $CHECKSUM_PATH"
 cat "$CHECKSUM_PATH"

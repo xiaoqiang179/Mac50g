@@ -162,3 +162,13 @@ Append corrections with a clear reference to the original claim. See the
 - Confirmed the help path succeeds and an unknown option prints the expected
   English diagnostic and exits with status 2. Checked Bash syntax and whitespace
   and ran CodeGraph sync.
+
+## 2026-12-26 — 0620 — Keep source manifest generation and verification in sync
+
+- Updated the source and DMG packaging help, validation messages and build output.
+  The source manifest and its two mounted-volume checks now use the same English
+  commit and SHA-256 labels. Signing, notarization and archive selection are unchanged.
+- Ran Bash syntax checks, both help paths and invalid version checks. Exercised the
+  manifest writer and reader in isolation. The matching manifest passed, and changing
+  either the commit or checksum failed. Ran CodeGraph sync and whitespace checks.
+  No publication, notarization or upload was performed.
