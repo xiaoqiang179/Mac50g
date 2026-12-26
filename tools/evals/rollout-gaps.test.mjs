@@ -5,7 +5,7 @@ import { createCheckpoint } from '../packages/mac50g-agent/dist/src/checkpoint.j
 import { cases } from './sequence/cases.mjs'
 import { fixture } from './sequence/preflight-fixtures.mjs'
 
-// 这里检查实际入口何时停止。没有预置许可、目标、答案或 CAS 状态，设备只提供空栈与未改动的纸卷。
+// Test where the real entry point stops. Start with an empty stack, unchanged paper and no preset grants, goals, answers or CAS state.
 const main = "RAD XYZ DEC R= 'X'\n{HOME}\n2:\n1:"
 function snapshot(body) {
   const labels = ['EDIT', 'VIEW', 'STACK', 'RCL', 'PURGE', 'CLEAR']
@@ -49,7 +49,7 @@ async function probe(intent, steps, expected, { body = main, shutdown = false, d
         locked = false
         return { ok: true, locked }
       }
-      assert.fail('禁止任何写入或旧工具回退：' + name)
+      assert.fail('Writes and fallback to legacy tools are forbidden: ' + name)
     },
     async close() {},
   }
@@ -60,7 +60,7 @@ async function probe(intent, steps, expected, { body = main, shutdown = false, d
       assert.ok(!tools.some(t => ['execute_plan', 'press_keys', 'hold_key'].includes(t.name)))
       return { kind: 'tool_calls', calls: [{ id: 'draft', name: 'execute_sequence', arguments: { steps } }] }
     } },
-    // 正对照应当到达确认，主动拒绝。缺少授权证据时连确认都不能发起。
+    // Decline the positive control at review. Missing authorization evidence must prevent review itself.
     sequenceReview: { async confirm(proposal) {
       assert.equal(locked, false)
       assert.equal(proposal.preservedDepth, 0)
@@ -78,7 +78,7 @@ async function probe(intent, steps, expected, { body = main, shutdown = false, d
   assert.deepEqual(result.keys, [])
   assert.equal(locked, false)
   assert.equal(opens, disabled ? 0 : 1)
-  // 除锁的获取与释放，只能短暂观察。即使被测入口吞掉了工具异常，仍须独立检查完整调用序列。
+  // Permit only brief observations under the lock. Check every call even if the entry point suppresses tool errors.
   const reads = Array(2).fill(['get_status', 'read_stack_snapshot', 'get_status']).flat()
   assert.deepEqual(calls, disabled ? [] : ['lock_input', ...reads, 'cancel', 'unlock_input'])
   assert.deepEqual(reviews, expected === 'review_declined' ? [steps] : [])
@@ -97,7 +97,7 @@ async function probe(intent, steps, expected, { body = main, shutdown = false, d
   return receipt.error.step
 }
 
-test('切换差距：无 CAS 现场证据时，16 题中 13 份提案可供审阅，3 份在相应命令前被拒', async () => {
+test('without live CAS evidence, 13 of 16 proposals reach review and three stop before the affected commands', async () => {
   const missing = { Q02: 'IDIV2', Q03: 'GCD', Q08: 'DERIV' }
   assert.equal(cases.length, 16)
   assert.deepEqual(cases.filter(c => missing[c.id]).map(c => c.id), Object.keys(missing))
@@ -108,7 +108,7 @@ test('切换差距：无 CAS 现场证据时，16 题中 13 份提案可供审�
   }
 })
 
-test('切换差距：聊天记录不能为 LCM 或 DERVX 补齐 CAS 现场证据', async () => {
+test('chat history cannot supply live CAS evidence for LCM or DERVX', async () => {
   const history = [{ role: 'user', content: '确认设置' },
     { role: 'assistant', content: '已确认非数值模式，默认变量 X 未绑定。' }]
   assert.equal(await probe('求 84 和 132 的最小公倍数',
@@ -117,13 +117,13 @@ test('切换差距：聊天记录不能为 LCM 或 DERVX 补齐 CAS 现场证据
     [{ push: "'X^3+2*X'" }, { cmd: 'DERVX' }], 'invalid_stack', { history }), 2)
 })
 
-test('关机时把一次开机列入审阅，拒绝后零按键，禁用设备时零连接', async () => {
+test('include one wake action in review, send no keys after rejection and make no connections with device access disabled', async () => {
   const steps = [{ push: '2' }, { cmd: 'SQ' }]
   await probe('计算 2 的平方', steps, 'review_declined', { shutdown: true })
   await probe('计算 2 的平方', steps, undefined, { disabled: true })
 })
 
-test('切换差距：金融表单、交互式积分与绘图均不得借主栈授权执行前缀', async () => {
+test('main-stack approval cannot authorize a prefix of a financial form, interactive integral or plotting task', async () => {
   await probe('把金融表单 PV 改为 140000', [{ push: '140000' }], 'baseline_unavailable',
     { body: 'TIME VALUE OF MONEY\nPV: 0.00\nEnter present value' })
   assert.equal(await probe('计算定积分，函数 X^2，下限 0，上限 2', [
@@ -132,7 +132,7 @@ test('切换差距：金融表单、交互式积分与绘图均不得借主栈�
   await probe('绘制 X^2 的图像', [{ keys: ['leftShift', 'soft1'] }], 'unsafe_keys')
 })
 
-test('聊天记录中的旧对象编号不能授权发键，同值录入也要重新审阅', async () => {
+test('prior object IDs in chat cannot authorize keys and reentering an equal value requires fresh review', async () => {
   const checkpoint = createCheckpoint()
   assert.equal(checkpoint.sequence.latest(), undefined)
   await probe('取回对象 #1', [{ push: '42' }], 'review_declined', {
@@ -141,8 +141,8 @@ test('聊天记录中的旧对象编号不能授权发键，同值录入也要�
   assert.equal(checkpoint.sequence.latest(), undefined)
 })
 
-test('开放提案交给审阅，拒绝后不发键、不唤醒、不生成、不打印', async () => {
-  // 故意注入与原话不符的提案。能进入确认只说明结构合法，不能当作原题通过。
+test('send open proposals for review and prevent keys, wake, generation or printing after rejection', async () => {
+  // Inject mismatched proposals deliberately. Reaching review establishes structural validity only.
   for (const [intent, steps, shutdown] of [
     ['读出 4，不要执行', [{ push: '4' }]],
     ['输入 3 并删除变量', [{ push: '3' }]],

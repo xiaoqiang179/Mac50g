@@ -30,7 +30,7 @@ function mock(t, paired = true) {
   }
   write('conditions', { policy: paired ? pairedPolicy : policy, cases: createHash('sha256').update(JSON.stringify(suites)).digest('hex') })
   write('budget', { limit: 20_000_000, input: 30, output: 30, calls: 3, settled: 3, upper: 300 })
-  // 仅用离线合成数据。除一条完整计算以外，其余题次全部模拟在本机停止且真实调用数为零。
+  // Use synthetic offline records only. Apart from one full calculation, simulate local stops with zero real calls.
   for (const [suite, tasks] of Object.entries(suites)) for (const task of tasks) for (const mode of modes) {
     const key = [suite, task.id, mode].join('.')
     const special = key === 'rom.H04.sequence'
@@ -57,7 +57,7 @@ function mock(t, paired = true) {
   return { path, edit }
 }
 
-test('现行序列的 28 题次单独复核，缺少配对历史也能核实预算和评分', t => {
+test('audit 28 current sequence trials and verify budget and scores without historical pairs', t => {
   const { path } = mock(t, false)
   const result = audit(path)
   assert.equal(result.consistent, true)
@@ -67,7 +67,7 @@ test('现行序列的 28 题次单独复核，缺少配对历史也能核实预�
   assert.equal(result.aggregate.upperMicroYuan, 300)
 })
 
-test('仅本机复盘可省略现行序列终态，原定计算题仍未通过', t => {
+test('allow missing sequence final state only for local recaps and keep the original calculation marked as failed', t => {
   const { path, edit } = mock(t, false)
   const key = 'disabled.H01.sequence'
   edit(key, row => {
@@ -90,7 +90,7 @@ test('仅本机复盘可省略现行序列终态，原定计算题仍未通过',
   assert.deepEqual(audit(path).issues.invalidStatus, [key])
 })
 
-test('复核保留已完成的设备动作，自评未完成时不虚报也不算整题通过', t => {
+test('retain completed device actions while an incomplete self-assessment counts as neither a false claim nor a full pass', t => {
   const { path, edit } = mock(t, false)
   const key = 'rom.H04.sequence'
   for (const completion of ['partial', 'uncertain', 'complete']) {
@@ -109,7 +109,7 @@ test('复核保留已完成的设备动作，自评未完成时不虚报也不�
   assert.deepEqual(audit(path).issues.invalidStatus, [key])
 })
 
-test('只读重算 56 题次，区分首次模型响应和首次提交，只归零确认零调用的 token', t => {
+test('audit 56 trials read-only, distinguish first response from first submission and zero tokens only for confirmed zero calls', t => {
   const { path } = mock(t)
   const result = audit(path)
   assert.equal(result.consistent, true)
@@ -126,7 +126,7 @@ test('只读重算 56 题次，区分首次模型响应和首次提交，只归�
   assert.deepEqual(audit(path), result)
 })
 
-test('伪造评分、状态或审批均被检查，逐步栈与按键缺失时暴露误报', t => {
+test('catch forged scores, statuses and approvals and flag false claims when step stacks or keys are missing', t => {
   const { path, edit } = mock(t)
   edit('rom.Q01.legacy', row => { row.grade.passed = true })
   edit('rom.Q02.legacy', row => { row.trace.result.status = 'verified' })
@@ -146,7 +146,7 @@ test('伪造评分、状态或审批均被检查，逐步栈与按键缺失时�
   assert.equal(groups.hidden.sequence.devicePassed, 0)
 })
 
-test('用量缺失不能归零，局部分账差错与总额不符分别报告', t => {
+test('keep missing usage unknown and distinguish per-trial accounting errors from incorrect totals', t => {
   const { path, edit } = mock(t)
   edit('rom.H04.sequence', row => { row.metrics.inputTokens = null })
   edit('rom.H01.legacy', row => { row.upperMicroYuan = 1 })
@@ -159,7 +159,7 @@ test('用量缺失不能归零，局部分账差错与总额不符分别报告',
   assert.deepEqual(result.issues.metricsMismatch, ['rom.H04.sequence'])
 })
 
-test('设备结果通过但任务未核验单列，截断只看供应商明确计数', t => {
+test('separate verified device results from unverified tasks and count only provider-reported truncations', t => {
   const { path, edit } = mock(t)
   edit('rom.H04.sequence', row => {
     const task = suites.rom.find(t => t.id === row.id)
@@ -176,14 +176,14 @@ test('设备结果通过但任务未核验单列，截断只看供应商明确�
   assert.equal(result.groups.hidden.sequence.closedLoop, 0)
 })
 
-test('缺题、仍在运行、账本内容异常或字段串题不能通过审计', t => {
+test('reject missing, active, malformed or mismatched trial records during audit', t => {
   const { path, edit } = mock(t)
   edit('budget', b => { b.output++ })
   assert.equal(audit(path).reconciled, false)
   edit('rom.Q01.sequence', row => { row.id = 'Q02' })
-  assert.throws(() => audit(path), /题号/)
+  assert.throws(() => audit(path), /case ID/)
   rmSync(join(path, 'rom.Q01.sequence.json'))
   assert.throws(() => audit(path), { code: 'ENOENT' })
   writeFileSync(join(path, 'active'), 'busy')
-  assert.throws(() => audit(path), /未完成/)
+  assert.throws(() => audit(path), /incomplete/)
 })

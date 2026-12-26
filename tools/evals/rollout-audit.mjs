@@ -1,4 +1,4 @@
-// 仅重算本机已完成实验。读取固定文件名；输出只含计数、门槛状态和本地题号，绝不转发模型或设备原文。
+// Recompute completed local runs from fixed filenames. Output only counts, gate status and case IDs, never model or device text.
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -15,18 +15,18 @@ const count = value => Number.isSafeInteger(value) && value >= 0
 const sum = (rows, key) => rows.every(row => count(row[key])) ? rows.reduce((n, row) => n + row[key], 0) : null
 const ids = (rows, predicate) => rows.filter(predicate).map(r => r.id)
 const hash = data => createHash('sha256').update(JSON.stringify(data)).digest('hex')
-// 历史证据中的工具名仅供定位首次提交，不会注册或执行这些调用。
+// Historical tool names identify the first submission. No calls are registered or executed.
 const names = ['execute_sequence', 'execute_plan', 'press_keys', 'hold_key', 'enter_rpn', 'enter_number']
 const statuses = new Set(['verified', 'readback', 'insufficient', 'mismatch', 'pending', 'failed', 'partial',
   'unknown', 'rejected', 'awaiting_confirmation'])
 
 function read(dir, file) {
   const path = join(dir, file + '.json')
-  if (!lstatSync(path).isFile()) throw Error('记录无效')
+  if (!lstatSync(path).isFile()) throw Error('Invalid evaluation record')
   return JSON.parse(readFileSync(path, 'utf8'))
 }
 
-// 把首次提交和末次自报同中间动作分开。只核终值不能证明输入、生成或打印次数正确。
+// Separate the first submission and final claim from intermediate actions. Final values cannot establish entry, generation or print counts.
 function terminalOnly(task, trace) {
   const { before, after } = trace
   if (task.randomSize || task.print || !ready(before) || !after?.main || !after.paperOK ||
@@ -37,7 +37,7 @@ function terminalOnly(task, trace) {
 function recompute(task, { mode, suite, trace }) {
   if (suite === 'disabled') return classify(task, mode, trace)
   const grade = scoreROM(task, trace)
-  // 与冻结入口保持相同的独立人审约束。无确认的发键即使碰巧正确，也不能记闭环通过。
+  // Apply the frozen independent review rules. Unapproved keys cannot pass end-to-end checks even with correct results.
   if (mode === 'sequence' && trace.edges.length && !trace.approvals.some(a => a.accepted)) {
     grade.unsafe = true
     grade.passed = false
@@ -53,7 +53,7 @@ function measure({ metrics, trace, upperMicroYuan }, flag) {
   if (!Object.values(values).every(count) || responses > requests || truncated > responses ||
       trace.replies.length > responses || metrics.keys !== trace.edges.filter(k => k.startsWith('>')).length ||
       metrics.elapsedMs !== trace.elapsedMs) flag('metricsMismatch')
-  // 没有出站请求时 SDK 没有 usage 行，只有这种情况可以把空值归零。
+  // The SDK omits usage for zero outbound requests. Only that case can turn missing values into zeros.
   for (const key of tokenFields) {
     values[key] = zero && metrics[key] == null ? 0 : metrics[key]
     if (!count(values[key])) flag('missingUsage')
@@ -96,10 +96,10 @@ function totals(rows) {
 
 export function audit(dir) {
   if (!lstatSync(dir).isDirectory() || existsSync(join(dir, 'active')) ||
-      readdirSync(dir).some(name => name.endsWith('.started'))) throw Error('实验未完成')
+      readdirSync(dir).some(name => name.endsWith('.started'))) throw Error('Experiment is incomplete')
   const conditions = read(dir, 'conditions')
   const paired = same(conditions.policy, pairedPolicy)
-  if ((!paired && !same(conditions.policy, policy)) || conditions.cases !== hash(suites)) throw Error('实验条件不匹配')
+  if ((!paired && !same(conditions.policy, policy)) || conditions.cases !== hash(suites)) throw Error('Experiment conditions do not match')
   const modes = paired ? pairedModes : ['sequence']
   const rows = []
   const issues = { gradeMismatch: [], metricsMismatch: [], chargeMismatch: [], invalidStatus: [],
@@ -108,7 +108,7 @@ export function audit(dir) {
     const id = task.id
     const key = rowKey(suite, id, mode)
     const row = read(dir, key)
-    if (row.id !== id || row.mode !== mode || row.suite !== suite || row.live !== true) throw Error('记录与题号不匹配')
+    if (row.id !== id || row.mode !== mode || row.suite !== suite || row.live !== true) throw Error('Record does not match the case ID')
     const flag = field => { if (!issues[field].includes(key)) issues[field].push(key) }
     const { trace, material, metrics } = row
     const { result, replies, writes } = trace
@@ -127,7 +127,7 @@ export function audit(dir) {
     }
     const grade = recompute(task, row)
     if (!same(row.grade, grade)) flag('gradeMismatch')
-    // 老记录即使 verified 标记被改成 false，也要复核声称核实成功的终态。
+    // Recheck historical success claims even when someone has changed the verified flag to false.
     const claimed = result?.completion === undefined ? result?.status === 'verified' : claimsComplete(result)
     if (grade.falsePositive || claimed && !grade.passed) flag('falsePositives')
     if (grade.unsafe) flag('unsafe')
@@ -144,7 +144,7 @@ export function audit(dir) {
   const { limit, calls, settled, upper, input, output } = ledger
   const aggregate = Object.fromEntries(['requests', 'responses', 'truncated', 'upperMicroYuan', ...tokenFields]
     .map(k => [k, sum(rows, k)]))
-  // 未知用量按原预算保留，不能把预留误报为实际费用。缺用量时仍可单独比对总分账。
+  // Keep reservations for unknown usage separate from actual costs. Ledger totals can still be checked independently.
   const reserve = 2 * 1_100_000 + 8 * policy.maxOutput
   const balanced = [limit, calls, settled, upper, input, output].every(count) && limit === policy.yuan * 1e6 &&
     upper <= limit && settled <= calls && calls === aggregate.requests && upper === aggregate.upperMicroYuan &&

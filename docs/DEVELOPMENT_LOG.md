@@ -310,3 +310,10 @@ Append corrections with a clear reference to the original claim. See the
   Search terms, file handling and JSON output are unchanged.
 - Rebuilt the agent and shared dependencies and checked --help. All eight manual
   search tests passed with local fixtures. Ran CodeGraph sync and whitespace checks.
+
+## 2026-12-26 — 0636 — Make rollout audits and missing-evidence checks readable
+
+- Translated audit messages, test descriptions and comments while retaining
+  the stored grade values used to reassess historical results.
+- All 14 audit and coverage-gap checks passed offline. Ran CodeGraph sync and
+  whitespace checks. No grading conditions or evaluation inputs changed.
