@@ -32,7 +32,7 @@ const modelFailure = ref<Feedback>()
 const modelsError = computed(() => feedbackText(modelFailure.value))
 const messages = ref<ChatMessage[]>([])
 const conversationId = uid()
-// 只在当前对话内生效。重新打开页面不能从偏好设置或聊天记录恢复自动执行。
+// Automatic execution lasts only for this conversation. Never restore it from history or preferences on reload.
 const approvalMode = ref<ApprovalMode>('manual')
 const running = ref(false)
 const confirmation = ref<Confirmation>()
@@ -41,7 +41,7 @@ async function confirmAction(id: string, approved: boolean) {
   if (confirmation.value?.id !== id) return
   const current = controller
   const signal = approvals?.signal
-  // 同一张卡只能答复一次。先撤去按钮，避免网络等待期间双击。
+  // Remove the controls before waiting for the network so a double click cannot answer the same card twice.
   confirmation.value = undefined
   try {
     await sendConfirmation(id, approved, signal)
@@ -61,7 +61,7 @@ const credentialStore = createCredentialStore()
 const settingsBridge = nativeSettingsBridge()
 const showRun = typeof window !== 'undefined' && typeof window.mac50gShowRun === 'function' ? window.mac50gShowRun : undefined
 const isDark = usePreferredDark()
-// 原生宿主已提供标题和窗口按钮，设置从输入区展开。
+// The native window supplies the title and controls. Open settings from the composer.
 const showSettings = ref(!settingsBridge)
 const settingsReady = ref(false)
 const { apiKey, loadingCredential, credentialError, selectProvider, readCredential, saveCredential }
@@ -85,7 +85,7 @@ function uid(): string {
     : `${Date.now()}-${Math.random().toString(16).slice(2)}`
 }
 
-// ---- 持久化：原生窗口使用 Keychain/UserDefaults，普通浏览器使用 localStorage ----
+// Use Keychain and UserDefaults in the native window and localStorage in a standalone browser.
 
 async function loadSettings(): Promise<string | undefined> {
   try {
@@ -95,7 +95,7 @@ async function loadSettings(): Promise<string | undefined> {
       return saved.apiKey
   }
   catch {
-    // 忽略损坏的本地配置
+    // Ignore malformed local settings.
   }
 }
 
@@ -117,7 +117,7 @@ async function prepareCredential(): Promise<string | undefined> {
   return key
 }
 
-// ---- 模型列表：从 provider 的 /models 接口拉取 ----
+// Fetch the available models from the provider’s /models endpoint.
 
 const modelPlaceholder = computed(() => {
   if (modelsLoading.value) return t('loadingModels')
@@ -145,7 +145,7 @@ async function refreshModels(): Promise<void> {
     })
     if (generation !== modelsGeneration) return
     models.value = list
-    // 兼容别名可能不在模型列表里。即使列表变化，也应由用户明确改选。
+    // A compatible alias may be missing from the list. Only the user can change the selection.
     if (list.length > 0 && !model.value.trim())
       model.value = list[0]
   }
@@ -233,7 +233,7 @@ function handleEvent(assistantId: string, event: StreamEvent): void {
 async function onSubmit(message: PromptInputMessage): Promise<boolean> {
   const intent = message.text.trim()
   if (!intent || running.value) return false
-  // 读取钥匙串前固定本轮选择，后续补充操作也沿用同一模式。
+  // Capture the mode before reading Keychain so every follow-up in this turn uses the same choice.
   const mode = approvalMode.value
   const key = await prepareCredential()
   if (!key) return false
@@ -291,7 +291,7 @@ async function onSubmit(message: PromptInputMessage): Promise<boolean> {
 
 async function cancel(): Promise<void> {
   const current = controller
-  // 停止后立即撤销页面答复权，主连接仍可接收宿主的取消回执。
+  // Revoke the page’s authority to respond immediately. Keep the stream open for the host’s cancellation receipt.
   approvals?.abort()
   confirmation.value = undefined
   try {
@@ -327,7 +327,7 @@ void initializeSettings()
 </script>
 
 <template>
-  <!-- 原生面板在文档创建时已设置根主题，独立网页仍跟随系统外观。 -->
+  <!-- The host sets the root theme at document creation. A standalone browser follows the system. -->
   <div class="flex h-dvh flex-col bg-background text-foreground [overflow-wrap:anywhere]" :class="{ dark: !settingsBridge && isDark }">
     <header v-if="!settingsBridge" class="flex items-center justify-between border-b px-4 py-3">
       <div class="flex items-center gap-2">

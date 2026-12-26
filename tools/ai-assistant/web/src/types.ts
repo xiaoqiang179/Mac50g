@@ -1,6 +1,6 @@
 import type { Feedback, Language } from './i18n.js'
 
-// 前端与后端 SSE 流之间共享的事件/状态类型。
+// Event and state types shared by the client and the backend SSE stream.
 
 export type ProviderName = 'claude' | 'openai' | 'deepseek'
 

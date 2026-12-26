@@ -8,7 +8,7 @@ declare global {
   }
 }
 
-// 原生宿主在页面脚本执行前设置语言。独立浏览器按偏好顺序选择可用语言。
+// The host selects a language before scripts run. Standalone browsers use the first supported preference.
 export function resolveLanguage(native: unknown, preferred: readonly string[]): Language {
   if (native === 'en' || native === 'zh-Hans') return native
   for (const tag of preferred) {
@@ -18,7 +18,7 @@ export function resolveLanguage(native: unknown, preferred: readonly string[]): 
       if (locale.language === 'zh' && locale.maximize().script === 'Hans') return 'zh-Hans'
     }
     catch {
-      // 忽略无法识别的语言标记。
+      // Ignore unrecognized language tags.
     }
   }
   return 'en'
@@ -37,7 +37,7 @@ export function installLanguage(host: Window): void {
   host.addEventListener('languagechange', update)
 }
 
-// 同一行保存英文与简体中文。按编号替换参数，保留原始键名、读屏文字和引文。
+// Keep English and Simplified Chinese together. Numbered placeholders preserve key names, screen text and quotations.
 export const translations = {
   confirmClear: ['Clear all {0} levels? Top first {1}', '确认清空全部 {0} 层吗？从栈顶起为 {1}'],
   approveClear: ['Clear stack', '确认清栈'],
@@ -197,7 +197,7 @@ export function t(key: TextKey, ...args: unknown[]): string {
   return text.replace(/\{(\d+)\}/g, (_, index) => String(args[index]))
 }
 
-// 点击建议会直接发送请求。当前只提供计算任务，执行中仍可显示手册检索记录。
+// Selecting a suggestion sends it immediately. Suggestions cover calculations. Manual lookups can still appear during execution.
 export function calculationSuggestions(): string[] {
   return [t('calculate', '12 × 34'), t('calculate', 'sin(π/2)'), t('calculate', '√169'), t('powerExample')]
 }

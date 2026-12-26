@@ -12,8 +12,8 @@ export function createPromptEnterHandler() {
     },
     keyUp() { endedAt = -Infinity },
     keyDown(event: PromptKey) {
-      // WebKit 可能先发 compositionend，再发同一次选词的 Enter。
-      // 松键或其他按键立即解除保护，鼠标选词没有 keyup 时只保留极短窗口。
+      // WebKit may send compositionend before the Enter event that accepted the same candidate.
+      // Release the guard on keyup or another key. Use a short timeout for mouse selections with no keyup.
       const justEnded = Math.abs(event.timeStamp - endedAt) < 50
       endedAt = -Infinity
       if (event.key !== 'Enter' || composing || event.isComposing || event.keyCode === 229 || event.shiftKey)

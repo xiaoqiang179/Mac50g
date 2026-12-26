@@ -1,7 +1,7 @@
 import type { ActivityEntry, ChatMessage, Evidence, HistorySelection, RunPayload, StreamEvent } from './types.js'
 import { buildToolRecord, sequenceStatus, validReadback } from './tool-summary.js'
 
-// 仅连续的思考增量合并；工具调用和模型轮次边界封存旧条目。
+// Merge only consecutive reasoning deltas. A tool call or a new model turn closes the current entry.
 export function finishActivity(entries: ActivityEntry[]): void {
   const last = entries.at(-1)
   if (last?.type === 'reasoning') last.streaming = false
@@ -9,7 +9,7 @@ export function finishActivity(entries: ActivityEntry[]): void {
 
 export function finishRun(entries: ActivityEntry[]): void {
   finishActivity(entries)
-  // 状态变化只封存思考。只有整条 SSE 流结束后才判断工具是否丢失回执。
+  // Status changes close reasoning only. Wait for the end of the SSE stream before flagging missing tool results.
   for (const entry of entries) {
     if (entry.type !== 'tool' || entry.tool.status !== 'running') continue
     if (entry.tool.name === 'execute_sequence') entry.tool.status = 'unknown'
@@ -18,7 +18,7 @@ export function finishRun(entries: ActivityEntry[]): void {
 }
 
 export function evidenceLabel(evidence: Evidence) {
-  // 绿色对勾只表示设备执行已核验。原题是否完成由模型另行判断。
+  // A green check confirms execution on the device. The model evaluates the original task separately.
   switch (evidence.status) {
     case 'awaiting_confirmation': return 'awaitingConfirmation'
     case 'rejected': return 'taskRejected'
@@ -38,7 +38,7 @@ export function evidenceLabel(evidence: Evidence) {
 export function projectEvidence(result: Evidence): Evidence {
   const { status, displayText, stack, verified, readBack, mismatch, completion, checks } = result
   const device = { status, displayText, stack, verified, readBack, mismatch }
-  // 两次事件使用同一组公开字段。旧流没有模型结论，不能从设备状态补造。
+  // Use the same public fields for both events. Older streams have no model verdict to display.
   if (completion !== 'complete' && completion !== 'partial' && completion !== 'uncertain') return device
   const projected: Evidence = { ...device, completion }
   if (Array.isArray(checks)) {
@@ -59,11 +59,11 @@ export function completeMessage(message: ChatMessage, result: Extract<StreamEven
     applyActivityEvent(message.activity, { type: 'answer_delta', text: result.answer })
   message.text = message.text || result.answer
 
-  // 追问、复盘等本地答复没有设备核验环节。保留问题供下一轮使用，不能凭空补一张读回失败卡。
+  // Clarifications and recaps have no device checks. Keep the question for the next turn without fabricating a failed readback.
   const { status, displayText, stack, verified, readBack, mismatch } = result
   if (!status && !verified && !mismatch && !readBack && displayText === undefined && !stack && !result.keys.length) {
     if (result.toolCallCount === 0) return
-    // resolve_turn 会计入总调用数，手册检索又单独记账。应核对实际卡片，只有复盘时才省略设备结果。
+    // resolve_turn counts as a call and manual searches are counted separately. Inspect the cards to detect a recap-only turn.
     const calls = message.activity.flatMap(e => e.type === 'tool' && e.tool.name !== 'search_hp50g_manual' ? [e.tool] : [])
     if (calls.length === 1 && calls[0].name === 'read_recap' && calls[0].status === 'done') return
   }
@@ -93,12 +93,12 @@ export function applyActivityEvent(entries: ActivityEntry[], event: StreamEvent)
     entries.push({ id: `tool-${entries.length}`, type: 'tool', tool: buildToolRecord(event.id, event.name, 'running') })
   }
   else if (event.type === 'tool_result') {
-    // 部分供应商会在下一轮重新使用调用编号。已封存的结果不能被后续同号调用覆盖。
+    // Providers may reuse call IDs in later turns. Never overwrite a completed result with the same ID.
     const entry = entries.find(e => e.type === 'tool' && e.tool.id === event.id
       && e.tool.name === event.name && e.tool.status === 'running')
     if (entry?.type !== 'tool') return
     if (event.name === 'read_recap') {
-      // 复盘正文归最终答复。卡片只接受是否有记录，不缓存内部状态、凭据或原始错误。
+      // The answer owns the recap. The card records availability only, excluding private state, credentials and raw errors.
       const r = event.result
       if (!event.error && r && typeof r === 'object' && 'available' in r && typeof r.available === 'boolean') {
         entry.tool.result = { available: r.available }
@@ -121,7 +121,7 @@ function historyStatus(message: ChatMessage): HistorySelection['status'] {
   return message.text.trim() ? 'kept' : 'empty'
 }
 
-// 只把已完成的答复带入后续对话。工具循环内的原始思考和签名由服务端按协议回放。
+// Carry only completed replies into the next turn. The server handles protocol replay of reasoning and signatures within a tool loop.
 export function modelHistory(messages: ChatMessage[]): RunPayload['history'] {
   return messages.filter(m => historyStatus(m) === 'kept').map(message => ({
     role: message.role,
@@ -134,7 +134,7 @@ export function requestHistory(messages: ChatMessage[], debugLink: boolean):
   const history = modelHistory(messages)
   if (!debugLink) return { history }
 
-  // 只报告最近 64 条的原位置、长度和筛选原因，不补传被排除的正文、思考或工具数据。
+  // Report positions, lengths and exclusion reasons for the last 64 entries. Omit excluded text, reasoning and tool data.
   const start = Math.max(0, messages.length - 64)
   const historySelection = messages.slice(start).map((message, offset) => ({
     index: start + offset, role: message.role, status: historyStatus(message), chars: message.text.length,

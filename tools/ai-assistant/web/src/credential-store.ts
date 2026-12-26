@@ -6,7 +6,7 @@ export interface NativeCredentialBridge {
 }
 
 export function useProviderCredential(store: CredentialStore) {
-  // undefined 表示尚未访问钥匙串，空串表示确实没有密钥或用户已清空。
+  // undefined means Keychain has not been queried. An empty string means the key is absent or was cleared.
   const apiKey = ref<string>()
   const loadingCredential = ref(false)
   const credentialError = ref<'' | 'keyMissing' | 'keyRead' | 'keyWrite'>('')

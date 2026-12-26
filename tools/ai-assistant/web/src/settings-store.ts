@@ -13,7 +13,7 @@ export interface AssistantSettings {
   vision: boolean
 }
 
-// 只恢复当前的设置项，旧开关和浏览器旧版内嵌密钥都不能随设置写回。
+// Restore only current settings. Never write obsolete flags or legacy inline browser keys back to storage.
 export function restoreSettings(saved?: Partial<AssistantSettings> | null): AssistantSettings {
   return {
     provider: PROVIDERS.find(p => p.value === saved?.provider)?.value ?? 'deepseek',

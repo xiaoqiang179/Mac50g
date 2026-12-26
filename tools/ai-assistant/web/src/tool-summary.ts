@@ -19,7 +19,7 @@ export function toolStatusLabel(status: ToolStatus): string {
   return t(toolLabels[status])
 }
 
-// 不能用数组下标补造栈层，也不能把缺失的软键当作空槽。只显示可核对的公开字段。
+// Show verifiable public fields only. Array positions do not establish stack levels and missing soft keys are not empty slots.
 function stackLevels(stack: unknown) {
   const { levels, depth } = asRecord(stack)
   if (!Array.isArray(levels) || levels.length !== depth || !levels.every((row, index) => {
@@ -44,11 +44,11 @@ function displayLines(display: unknown): string[] {
 
 export function validReadback(result: unknown): boolean {
   const { stack, display, shutdown } = asRecord(result)
-  // 关机是一项明确的状态回执。没有栈和屏幕时，不能标成读取了空栈。
+  // Power-off is an explicit state. Missing screen and stack data cannot establish an empty stack.
   return shutdown === true ? stack === null && display === null : !!stackLevels(stack) && validDisplay(display)
 }
 
-// SSE 中断或丢失返回值时，不能仅凭没有 error 就标成完成。执行进度也不代表任务核验结论。
+// A broken stream or missing result can lack an error. Progress alone proves neither completion nor task verification.
 export function sequenceStatus(result: unknown, error?: string): ToolStatus {
   const { status, executed, total, steps, stack, display, printer, error: issue } = asRecord(result)
   if (status === 'rejected') {
@@ -103,7 +103,7 @@ function sequenceDetail(result: Record<string, unknown>, error?: string): string
     else if (!wake) lines.push(sent)
     if (typeof message === 'string') lines.push(message)
   }
-  // 只展开实际尝试的操作和对应现场。失败时不把提案中的后缀或上一帧补成执行证据。
+  // Expand only attempted operations with their own snapshots. Exclude unexecuted steps and stale frames after failure.
   if (Array.isArray(result.steps)) {
     for (const raw of result.steps) {
       const { step, op, stack } = asRecord(raw)
@@ -126,12 +126,12 @@ function handbookTitle(result: Record<string, unknown>): string {
 }
 
 function handbookDetail(result: Record<string, unknown>): string {
-  // 命中项可能因预算被剔除，图片也可能缺失。只列实际纳入的原文和去重后可用的图片。
+  // The budget can drop hits and some images may be missing. List only included excerpts and unique available images.
   const blocks = Array.isArray(result.blocks) ? result.blocks.map(asRecord) : []
   const figures = Array.isArray(result.figures) ? result.figures.map(asRecord) : []
   const lines = [t('handbookCounts', blocks.length, figures.filter(f => !f.issue).length)]
   for (const { id, startPage, endPage } of blocks) {
-    // 卡片不回显文件路径、图片散列、检索正文或未经识别的错误详情。
+    // Keep file paths, image hashes, passage text and unrecognized error details off the card.
     if (typeof id !== 'string' || !/^[A-Z]\d{3,6}$/.test(id)
         || !Number.isSafeInteger(startPage) || !Number.isSafeInteger(endPage)) continue
     const pages = startPage === endPage ? t('page', startPage) : t('handbookPages', startPage, endPage)
@@ -168,7 +168,7 @@ export function toolDetail(name: string, result: unknown, error?: string): strin
       }).join('\n\n') || t('noPassages')
     }
     default:
-      // 卡片只展示约定的公开字段，未知工具的原始回执可能包含设备数据。
+      // Expose only agreed public fields. Raw results from unknown tools may include device data.
       return ''
   }
 }

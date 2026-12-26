@@ -25,7 +25,7 @@ const device = computed(() => evidenceLabel(props.evidence))
     <div v-if="evidence.stack?.text" class="text-muted-foreground">{{ t('stack', evidence.stack.text) }}</div>
     <div v-if="evidence.stack?.formula" class="text-muted-foreground">{{ t('formula', evidence.stack.formula) }}</div>
 
-    <!-- 模型按原题逐项判断，不能沿用设备核验的对勾。模型文字只按纯文本展示。 -->
+    <!-- Render the model’s item-by-item assessment as plain text. Reserve the check mark for device verification. -->
     <div v-if="evidence.completion" class="mt-1 space-y-1 border-t pt-2">
       <div class="font-medium" :class="{ 'text-amber-700 dark:text-amber-300': evidence.completion !== 'complete' }">
         {{ t(`completion.${evidence.completion}`) }}

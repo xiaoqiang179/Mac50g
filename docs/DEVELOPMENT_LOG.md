@@ -172,3 +172,11 @@ Append corrections with a clear reference to the original claim. See the
   manifest writer and reader in isolation. The matching manifest passed, and changing
   either the commit or checksum failed. Ran CodeGraph sync and whitespace checks.
   No publication, notarization or upload was performed.
+
+## 2026-12-26 — 0621 — Explain approval, streaming and localization boundaries in the assistant UI
+
+- Translated the web client notes on per-turn approval, stop requests, receipts,
+  reasoning, local credentials, rendering and language selection. Confirmed that
+  all 59 changed source lines are comments. No translation values changed.
+- Ran the web type check, all 58 web tests and the production Vite build.
+  All passed. Ran CodeGraph sync and whitespace checks.

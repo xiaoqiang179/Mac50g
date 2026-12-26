@@ -3,8 +3,8 @@ import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite'
 
-// Mac50g 计算器 AI 对话前端：构建产物由 mac50g-agent 的 web 服务器静态托管，
-// 使用相对 base 以便在任意路径下由宿主服务提供。
+// The mac50g-agent server serves the compiled assistant as static files.
+// A relative base lets the host mount the client under any path.
 export default defineConfig({
   plugins: [vue(), tailwindcss()],
   resolve: {

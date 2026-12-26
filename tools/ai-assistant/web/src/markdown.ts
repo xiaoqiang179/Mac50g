@@ -1,7 +1,7 @@
 import MarkdownIt from 'markdown-it'
 
-// 模型答复是 Markdown。关闭原始 HTML 并依赖 markdown-it 的链接校验，避免把模型输出
-// 当成可执行标签注入页面；单换行按换行显示，符合对话文本的排版习惯。
+// Keep raw HTML disabled and let markdown-it validate links so a model reply cannot inject executable markup.
+// Render single line breaks to preserve the formatting of chat messages.
 const markdown = new MarkdownIt({
   html: false,
   linkify: true,

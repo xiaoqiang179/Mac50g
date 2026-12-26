@@ -20,7 +20,7 @@ const emit = defineEmits<{ decide: [id: string, approved: boolean] }>()
         {{ confirmation.preservedDepth === 0 ? t('confirmEmptyStack') : t('confirmPreserved', confirmation.preservedDepth) }}
       </p>
       <p v-if="confirmation.wake">{{ t('confirmWake') }}</p>
-      <!-- 只展示原文和本机核出的完整列表。按纯文本转义，不能让内容伪装成可点击的批准入口。 -->
+      <!-- Render the original request and host-verified list as escaped plain text so content cannot impersonate an approval control. -->
       <div class="max-h-[34dvh] space-y-2 overflow-y-auto rounded-md border p-2 text-xs" tabindex="0">
         <div class="font-medium text-muted-foreground">{{ t('reviewIntent') }}</div>
         <p class="whitespace-pre-wrap">{{ confirmation.intent }}</p>
@@ -28,7 +28,7 @@ const emit = defineEmits<{ decide: [id: string, approved: boolean] }>()
           reviewOperations: confirmation.operations, reviewGoals: confirmation.goals,
           reviewPrints: confirmation.prints, reviewGenerations: confirmation.generations,
         }" :key="label">
-          <!-- 保留同一对象的每次打印或生成，重复行不能合并。旧流缺失的清单不作推断。 -->
+          <!-- Keep repeated print and creation events separate. Never infer a missing list from an older stream. -->
           <div v-if="rows">
             <div class="mb-1 font-medium text-muted-foreground">
               {{ t(confirmation.completedSteps && label === 'reviewGoals' ? 'reviewFinalGoals' : label) }}

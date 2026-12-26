@@ -59,7 +59,7 @@
   --chart-5: hsl(340 75% 55%);
 }
 
-/* 与原生纸仓、机身和键帽共用色调，仅用于计算器内的助手。 */
+/* Match the paper tray, case and keycap colors only in the embedded assistant. */
 :root.graphite {
   --background: #212327;
   --foreground: #edf0f4;
