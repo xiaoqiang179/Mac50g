@@ -603,3 +603,12 @@ Append corrections with a clear reference to the original claim. See the
   malformed tool calls. No changes to accounting, callbacks, or provider calls.
 - All four offline metering tests passed with scripted responses. The separate
   SDK-to-AppKit check also passed via the menu and WebKit message routes.
+
+## 2026-12-26 — 0667 — Describe manual references in English at the model boundary
+
+- Translated the instruction attached only when manual text or figures are
+  present. Kept the user request and manual excerpts separate. Examples still
+  grant no authority and cannot supply inputs or device observations.
+- The agent built and all 29 focused tests passed. These covered the three
+  SDK adapters with intercepted requests, repeated attachments, empty results
+  and bilingual retrieval. No index rebuild or live model was involved.
