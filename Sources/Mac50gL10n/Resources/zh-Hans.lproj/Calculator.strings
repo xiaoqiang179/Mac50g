@@ -157,6 +157,11 @@
 "document.title" = "%@ — %@";
 "document.open" = "打开存档…";
 "document.includesROM" = "存档包含你的 ROM 和计算器数据。分享文件时也会分享这些内容。";
+"document.sandboxName" = "HP 50g 沙箱";
+"document.sandboxSave" = "保存并打开";
+"document.sandboxDetail" = "请选择新文件保存沙箱的 ROM 和计算器数据。保存时将结束助手对沙箱的控制，存档不含虚拟纸带。即使取消切换，已保存的文件仍可打开。";
+"document.sandboxNew" = "请选择新的 .mac50g 文件。原计算器与沙箱必须使用不同的存档。";
+"document.sandboxUnavailable" = "当前沙箱已无法转为存档。请检查最新结果后重试。";
 "document.welcome" = "选择 ROM 新建计算器，或打开存档继续上次的计算。";
 "document.untitled" = "未命名";
 "document.copy" = "%@ 副本";

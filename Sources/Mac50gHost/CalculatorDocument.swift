@@ -1,11 +1,12 @@
 import CryptoKit
+import Darwin
 import Emu48LegacyCore
 import Foundation
 
 /// All .mac50g v1 integers are little-endian UInt32s. The 72-byte header stores magic, version,
 /// header length, Model, Class, UUID, and the base ROM SHA-256. Each chunk has a four-byte tag and a length.
 /// The final 32 bytes hash the header and all chunks with SHA-256. Tags starting with a lowercase letter are skippable.
-package struct CalculatorDocument: Sendable {
+package struct CalculatorDocument: Sendable, Equatable {
     package enum DocumentError: Error, Equatable {
         case malformed
         case unsupportedVersion
@@ -50,6 +51,32 @@ package struct CalculatorDocument: Sendable {
 
     package func write(to url: URL) throws {
         try encode().write(to: url, options: .atomic)
+    }
+
+    /// Publish a complete private document without replacing an existing name, even after a panel or task suspension.
+    package func writeNew(to url: URL) throws {
+        guard url.isFileURL, !url.hasDirectoryPath else { throw CocoaError(.fileWriteInvalidFileName) }
+        let bytes = try encode()
+        let directory = open(url.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
+        guard directory >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { close(directory) }
+        let name = ".mac50g-\(UUID().uuidString).tmp"
+        let fd = openat(directory, name, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        var published = false
+        defer { if !published { unlinkat(directory, name, 0) } }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        try file.write(contentsOf: bytes)
+        try file.synchronize()
+        try file.close()
+        try Task.checkCancellation()
+
+        // The directory descriptor fixes both names on one volume. RENAME_EXCL closes the race after destination checks.
+        guard renameatx_np(directory, name, directory, url.lastPathComponent, UInt32(RENAME_EXCL)) == 0 else {
+            if errno == EEXIST { throw CocoaError(.fileWriteFileExists) }
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        published = true
     }
 
     package func encode() throws -> Data {

@@ -42,6 +42,17 @@ class CalculatorDocumentDialogs {
         return panel.runModal() == .OK ? panel.url : nil
     }
 
+    func sandboxDestination() -> URL? {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [documentType]
+        panel.canCreateDirectories = true
+        panel.title = L10n.calculator("document.sandboxSave")
+        panel.prompt = L10n.calculator("document.sandboxSave")
+        panel.message = L10n.calculator("document.sandboxDetail")
+        panel.nameFieldStringValue = L10n.calculator("document.sandboxName") + ".mac50g"
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
     func beforeLeaving(name: String) -> Leave {
         switch ask(L10n.calculator("document.saveQuestion", name), detail: "document.saveDetail",
                    buttons: ["document.save", "document.discard", "action.cancel"]) {

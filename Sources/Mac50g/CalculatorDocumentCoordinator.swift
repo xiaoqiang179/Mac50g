@@ -9,11 +9,15 @@ final class CalculatorDocumentCoordinator: NSObject {
     enum DocumentIssue: LocalizedError {
         case fileChanged
         case invalidDestination
+        case sandboxNew
+        case sandboxUnavailable
 
         var errorDescription: String? {
             switch self {
             case .fileChanged: L10n.calculator("document.changed")
             case .invalidDestination: L10n.calculator("document.invalidDestination")
+            case .sandboxNew: L10n.calculator("document.sandboxNew")
+            case .sandboxUnavailable: L10n.calculator("document.sandboxUnavailable")
             }
         }
     }
@@ -125,6 +129,52 @@ final class CalculatorDocumentCoordinator: NSObject {
         perform { _ = try requestSave(as: copy) }
     }
 
+    /// Ask before consuming the private machine. A second cancellation at the normal save prompt keeps both documents.
+    @discardableResult
+    func openSandbox(_ takeDocument: @MainActor () async throws -> CalculatorDocument) async -> Bool {
+        let session = controller.session
+        guard !busy, session.documentMode, let original = current, original.model == HPEmu48LegacyModel50g else {
+            return false
+        }
+        busy = true
+        defer { busy = false }
+        do {
+            guard !Task.isCancelled, let destination = dialogs.sandboxDestination() else { return false }
+            let url = try newSandboxURL(destination)
+            try Task.checkCancellation()
+            let document: CalculatorDocument
+            do { document = try await takeDocument() }
+            catch is CancellationError { return false }
+            catch { throw DocumentIssue.sandboxUnavailable }
+            try Task.checkCancellation()
+            guard current?.id == original.id, controller.session === session, document.id != original.id,
+                  document.model == original.model, document.rom == original.rom else { throw DocumentIssue.sandboxUnavailable }
+            do { try document.writeNew(to: url) }
+            catch CocoaError.fileWriteFileExists { throw DocumentIssue.sandboxNew }
+            return try switchDocument(at: url, verifying: document)
+        } catch is CancellationError {
+            return false
+        } catch {
+            if !Task.isCancelled { dialogs.report(error) }
+            return false
+        }
+    }
+
+    private func newSandboxURL(_ destination: URL) throws -> URL {
+        guard destination.isFileURL, !destination.hasDirectoryPath, destination.pathExtension.lowercased() == "mac50g"
+        else { throw DocumentIssue.invalidDestination }
+        // Resolve the directory only. Following the leaf would let a dangling link choose the output name.
+        let directory = destination.standardizedFileURL.deletingLastPathComponent().resolvingSymlinksInPath()
+        let attributes = try directory.resourceValues(forKeys: [.isDirectoryKey, .isWritableKey])
+        guard attributes.isDirectory == true, attributes.isWritable == true else { throw DocumentIssue.invalidDestination }
+        let url = directory.appendingPathComponent(destination.lastPathComponent, isDirectory: false)
+        var info = stat()
+        guard directory.path != recoveryDirectory.resolvingSymlinksInPath().path,
+              current?.url?.path.caseInsensitiveCompare(url.path) != .orderedSame,
+              lstat(url.path, &info) != 0, errno == ENOENT else { throw DocumentIssue.sandboxNew }
+        return url
+    }
+
     /// Prevent reentrant open, save, or quit operations in a panel’s nested event loop.
     @discardableResult
     private func perform(_ action: () throws -> Void) -> Bool {
@@ -150,21 +200,22 @@ final class CalculatorDocumentCoordinator: NSObject {
         return finished && approved
     }
 
-    private func mayLeave() throws -> Bool {
+    private func mayLeave(protecting incoming: URL? = nil) throws -> Bool {
         guard let current else { return true }
         controller.cancelKeyboardInput()
         if current.url != nil && dialogs.automaticallySave {
-            return try requestSave(as: false)
+            return try requestSave(as: false, protecting: incoming)
         }
         switch dialogs.beforeLeaving(name: current.name) {
-        case .save: return try requestSave(as: false)
+        case .save: return try requestSave(as: false, protecting: incoming)
         case .discard: return true
         case .cancel: return false
         }
     }
 
-    private func requestSave(as copy: Bool) throws -> Bool {
+    private func requestSave(as copy: Bool, protecting incoming: URL? = nil) throws -> Bool {
         guard let current else { return false }
+        if incoming != nil { try Task.checkCancellation() }
         let destination: URL?
         if copy || current.url == nil {
             destination = dialogs.saveDestination(name: current.name, previous: current.url)
@@ -172,6 +223,15 @@ final class CalculatorDocumentCoordinator: NSObject {
             destination = current.url
         }
         guard let destination else { return false }
+        if let incoming {
+            try Task.checkCancellation()
+            // The old, untitled calculator's Save As panel can select the newly published file or a link to it.
+            let url = destination.standardizedFileURL.resolvingSymlinksInPath()
+            var target = stat(), saved = stat()
+            guard stat(incoming.path, &saved) == 0 else { throw DocumentIssue.fileChanged }
+            guard url != incoming, stat(url.path, &target) != 0 ||
+                target.st_dev != saved.st_dev || target.st_ino != saved.st_ino else { throw DocumentIssue.sandboxNew }
+        }
         try save(to: destination)
         return true
     }
@@ -198,21 +258,33 @@ final class CalculatorDocumentCoordinator: NSObject {
     }
 
     func openDocument(at source: URL) throws {
+        _ = try switchDocument(at: source, verifying: nil)
+    }
+
+    private func switchDocument(at source: URL, verifying expected: CalculatorDocument?) throws -> Bool {
         guard source.isFileURL, source.pathExtension.lowercased() == "mac50g" else {
             throw CalculatorDocument.DocumentError.malformed
         }
         let url = source.standardizedFileURL.resolvingSymlinksInPath()
+        if expected != nil && source.path != url.path { throw DocumentIssue.fileChanged }
         if current?.url == url {
+            guard expected == nil else { throw DocumentIssue.sandboxNew }
             controller.showWindow(nil)
-            return
+            return true
         }
         let revision = try Revision(url)
         let document = try CalculatorDocument.read(from: url)
-        guard try mayLeave() else { return }
+        if let expected {
+            try Task.checkCancellation()
+            guard document == expected else { throw DocumentIssue.fileChanged }
+        }
+        guard try mayLeave(protecting: expected == nil ? nil : url) else { return false }
         // Saving the old calculator may have selected the incoming target in the Save As panel.
         guard revision == (try? Revision(url)) else { throw DocumentIssue.fileChanged }
+        if expected != nil { try Task.checkCancellation() }
         try activate(Active(id: document.id, model: document.model, rom: document.rom, url: url,
                             revision: revision, migrationKey: nil), snapshot: document.snapshot)
+        return true
     }
 
     func create(from url: URL, expected: HPEmu48LegacyModel? = nil) throws {

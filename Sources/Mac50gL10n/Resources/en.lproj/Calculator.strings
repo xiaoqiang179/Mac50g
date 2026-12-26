@@ -157,6 +157,11 @@
 "document.title" = "%@ — %@";
 "document.open" = "Open Document…";
 "document.includesROM" = "This document includes your ROM and calculator data. Sharing the file shares both.";
+"document.sandboxName" = "HP 50g Sandbox";
+"document.sandboxSave" = "Save and Open";
+"document.sandboxDetail" = "Save the sandbox ROM and calculator data in a new file. Saving ends agent access to the sandbox and excludes the virtual tape. You can open the saved file later if you cancel the switch.";
+"document.sandboxNew" = "Choose a new .mac50g file. The original calculator and sandbox must use separate files.";
+"document.sandboxUnavailable" = "The sandbox is no longer available for transfer. Check the current result and try again.";
 "document.welcome" = "Choose a ROM to start a new calculator or open a document to continue your work.";
 "document.untitled" = "Untitled";
 "document.copy" = "%@ copy";

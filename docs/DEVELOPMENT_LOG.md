@@ -1312,3 +1312,9 @@ Append corrections with a clear reference to the original claim. See the
 - Recheck the exact writable route and sequence against two stable observations and a fresh read. Reject pending input, active programs, changed readback, stopped machines and stale handles. Source checks leave the receipt usable.
 - Freeze and reopen the snapshot on the disposable core. Return a new document only after verifying the ROM, machine and empty tape. Revoke the helper under the same reservation, including cancellation or loss of the response.
 - Passed 27 HP 50g ROM tests for handoff, agent, lifetime, budgets and screens. The four new tests include held input, WAIT, cancellation during export, repeated source checks and a separate peer reopening level 1 as 5 without the private paper. The foreground retained 73.
+
+## 2026-12-27 — 0723 — Save a separate sandbox document and protect the current calculator
+
+- Use an AppKit save panel before detaching the worker. Publish a private file under a new name with exclusive atomic rename, verify its contents and enter the standard save and switch flow. Guard against destination aliases, concurrent changes and a second Save As targeting the incoming document.
+- Panel cancellation leaves the sandbox available. A later cancelled switch keeps the verified file and original work. Exercise failed saves, activation rollback, recovery copies, untitled work and reopening both calculators.
+- Passed 29 document, session and localization tests, including eight new cases. With scripted dialog choices and the actual window controller, HP 50g ROM 2.15 reopened at 73 with an empty roll, returned to the original recovery prompt and reopened again at 73.
