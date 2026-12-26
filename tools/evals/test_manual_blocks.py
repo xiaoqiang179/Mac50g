@@ -1,7 +1,11 @@
-"""手册评测离线回归。合成片段不用于计算正式成绩。"""
+"""Offline segmentation tests. Synthetic excerpts never count toward the official score."""
 
+import csv
+import io
+import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -49,6 +53,19 @@ class BlockTests(unittest.TestCase):
         u = make_unit([(2, 'Select the'), (3, 'option below.'), (3, '[image]')])
         self.assertIn('疑似断句', manual.warnings_for(u, [[1, 'P'], [2, 'D']]))
         self.assertIn('图在子块开头', manual.warnings_for(u, [[1, 'D'], [3, 'T']]))
+
+    def test_english_reports_preserve_stored_segment_values(self):
+        u = make_unit([(2, 'Select the'), (3, 'option below.')])
+        u['prior'] = [[1, 'P'], [2, 'D']]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(manual, 'OUT', Path(tmp)), redirect_stdout(io.StringIO()):
+            manual.report(dict(units=[u], pages=[]), [], [])
+            self.assertEqual(json.loads((manual.OUT / 'segments.json').read_text()), [manual.resolve(u)])
+            self.assertIn('Possible split sentence (1 section)', (manual.OUT / 'summary.md').read_text())
+            for name in ('units.csv', 'review.csv'):
+                with (manual.OUT / name).open(encoding='utf-8-sig', newline='') as file:
+                    row = next(csv.DictReader(file))
+                    self.assertEqual(row['Action'], 'Pending review')
+                    self.assertEqual(row['Warnings'], 'Possible split sentence')
 
     def test_payload_boundary_and_cache(self):
         u = make_unit([(2, 'Text'), (2, '[image]')])

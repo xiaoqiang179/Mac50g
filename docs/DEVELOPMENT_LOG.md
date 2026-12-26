@@ -214,3 +214,13 @@ Append corrections with a clear reference to the original claim. See the
   invalid embedding arguments, empty batch and nonlocal server rejection. Ran
   CodeGraph sync and whitespace checks. No weights, online models or index rebuild
   were required.
+
+## 2026-12-26 — 0626 — Separate manual segmentation reports from stored values
+
+- Translated the CLI, CSV and Markdown review labels, preserving the original
+  JSON vocabulary, cache identities, prompts and request bodies. Added checks for
+  the human-readable labels and unchanged machine-readable data.
+- Nine tests passed. A read-only run with the two local PDFs and cached answers
+  reproduced 2,681 candidates, 3,464 segments and 138 review items in a temporary
+  directory. The segments JSON matched byte for byte. Ran CodeGraph sync and
+  whitespace checks. No model requests or local corpus edits.
