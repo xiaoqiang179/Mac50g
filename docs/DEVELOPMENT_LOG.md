@@ -731,3 +731,14 @@ Append corrections with a clear reference to the original claim. See the
 - Compare all 107 headings and nine fenced blocks against the eight source files.
   Check the embedded command literals and confirm the original SHA-256 digests
   still match the bundled summary database.
+
+## 2026-12-26 — 0680 — English summaries for programming and device operations
+
+- Add English companions for chapters 19–29. Compare 107 headings and ten
+  fenced examples. Across all 29 files the line layouts and nonlocalized inline
+  literals agree with the sources and all original database digests still match.
+- Verify the programming notes against advanced reference entries C148, C222,
+  C605 and C715. Read back a DO loop returning 2 and START loops executing once
+  for equal and descending bounds on an isolated 2.15 ROM. Confirm the displayed
+  length of `"GOODJOB"` is 7 and the stack holds a real 7. Identify the source
+  discrepancies without modifying indexed text or the original-search pipeline.
