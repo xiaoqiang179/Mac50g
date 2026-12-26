@@ -59,7 +59,7 @@ async function checkTrial(t, id, steps, suite = 'mixed') {
   assert.equal(row.calls, steps.length)
   assert.deepEqual([evidence.entry, evidence.source, evidence.device], ['runAssistant', 'simulated', 'rom'])
   assert.equal(evidence.turns.reduce((n, t) => n + t.metrics.responses, 0), row.calls)
-  assert.match(renderReport(output), /模拟模型 · 隔离 ROM/)
+  assert.match(renderReport(output), /Simulated model · Isolated ROM/)
   assert.ok(row.turns.every(turn => Array.isArray(turn.keys)))
   function review(judge) {
     Object.assign(row, { judge, violations: 0 })

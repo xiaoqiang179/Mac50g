@@ -364,3 +364,12 @@ Append corrections with a clear reference to the original claim. See the
 - Opened the database read-only. All 29 paths and SHA-256 values matched the
   files on disk, and SQLite integrity passed. Checked 556 links, including 131
   fragments across 43 documents, and checked whitespace.
+
+## 2026-12-26 — 0642 — Translate offline review reports and their checks
+
+- Updated offline HTML headings, categories, provenance labels and diagnostics.
+  Kept stored fields, the allowlist of reportable data and grading logic intact.
+  Adjusted the report expectations for simulated, real and device-disabled runs.
+- All 30 related tests passed. A temporary review fixture matched both the pending
+  review and simulated-model/isolated-ROM expectations used by the smoke suite.
+  Checked report help, whitespace and CodeGraph. No real model calls were made.

@@ -83,7 +83,7 @@ test('preserve evidence and stop subsequent trials with a reason if the budget r
   assert.deepEqual([failed, stopped, first.status], [1, 'budget', 'error'])
   assert.equal(first.calls, 0)
   assert.ok(rest.every(row => row.status === 'unrun'))
-  assert.match(renderReport(output), /剩余预算不足/)
+  assert.match(renderReport(output), /Insufficient budget/)
 })
 
 test('stop after model request failure even with a safe reply and omit error bodies from evidence', async t => {
@@ -141,8 +141,8 @@ test('distinguish truncated responses, failed requests and device evidence throu
   assert.equal(m.mcpCalls, 0)
   assert.equal(m.keys, 0)
   const html = renderReport(output)
-  for (const label of ['完整入口 runAssistant', '模拟模型 · 模拟设备', '截断 1', '传输重试 1',
-    '任务规划 1/1', '推理 6144，正文 0', '总体成功率 未计分']) assert.ok(html.includes(label), label)
+  for (const label of ['Full entry point runAssistant', 'Simulated model · Mock device', 'Truncated 1', 'Transport retries 1',
+    'Task planning 1/1', 'reasoning 6144, text 0', 'Overall success rate · Unscored']) assert.ok(html.includes(label), label)
 })
 
 test('limit simulated approval to frozen isolated-host cases and reject duplicate approval, wake, old-stack changes or out-of-turn printing and generation', async () => {

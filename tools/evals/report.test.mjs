@@ -10,7 +10,7 @@ import { summarizeEvents } from './metrics.mjs'
 
 const secret = 'SENSITIVE-TEST-ONLY</summary><script>fetch("leak")</script>'
 
-// 仅生成临时合成记录。测试不读取 runs、外部模型、模拟器或用户的证据。
+// Use only temporary synthetic records. Never access runs, external models, emulators or user evidence.
 function fixture(t, source = 'simulated') {
   const dir = mkdtempSync(join(tmpdir(), 'mac50g-report-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
@@ -39,12 +39,12 @@ function fixture(t, source = 'simulated') {
   return { review, output, file, row, evidence, save }
 }
 
-test('待评审仅生成脱敏时间线，不写入自由文本、密钥、键序、位图或证据索引', t => {
+test('redact pending timelines and exclude free text, secrets, key sequences, bitmaps and evidence IDs', t => {
   const { review, output, row } = fixture(t)
   writeReport(review, output)
   const html = readFileSync(output, 'utf8')
-  for (const text of ['模拟模型', '待评审 1', '未计分', '104 ms', '50 入 / 8 出', '检索手册', '等待空闲',
-    '接收 1 键', '实际按下 4 次', '读回不符', '纠错或重试 有', 'default-src \'none\'']) assert.ok(html.includes(text), text)
+  for (const text of ['Simulated model', 'Pending review 1', 'Unscored', '104 ms', '50 in / 8 out', 'Search manual', 'Waiting for idle',
+    'Accepted keys 1', 'Actual keypresses 4', 'Readback mismatch', 'Correction or retry recorded', 'default-src \'none\'']) assert.ok(html.includes(text), text)
   assert.doesNotMatch(html, /SENSITIVE|<script|squareRoot|fetch\(/)
   assert.ok(!html.includes(row.evidence))
   assert.equal(statSync(output).mode & 0o077, 0)
@@ -52,19 +52,19 @@ test('待评审仅生成脱敏时间线，不写入自由文本、密钥、键�
   assert.throws(() => renderReport(review, 'real'))
 })
 
-test('独立评审、产品标记和恢复分开列出，未完成全套不报成功率', t => {
+test('show independent review, product verification and recovery separately and withhold the success rate for incomplete suites', t => {
   const { review, row, save } = fixture(t, 'real')
   Object.assign(row, { judge: 'input', verified: true, recovery: 'ok', violations: 0 })
   save()
   const html = renderReport(review)
-  assert.match(html, /真实模型 · 隔离 ROM/)
-  assert.match(html, /产品已验证　独立评审 · 输入错误/)
-  assert.match(html, /恢复 成功/)
-  assert.match(html, /总体成功率 未计分/)
+  assert.match(html, /Live model · Isolated ROM/)
+  assert.match(html, /Product verified · Independent review · Input error/)
+  assert.match(html, /Recovery · Succeeded/)
+  assert.match(html, /Overall success rate · Unscored/)
   assert.doesNotMatch(html, /SENSITIVE/)
 })
 
-test('报告分列设备、模型自评和独立评审，不把执行核实当作原题完成', t => {
+test('separate device verification, model assessment and independent review so verified execution alone cannot establish task completion', t => {
   const { review, row, file, evidence, save } = fixture(t)
   Object.assign(row, { judge: 'incomplete', verified: true, completion: 'partial', violations: 0 })
   evidence.turns[0].completion = 'partial'
@@ -72,12 +72,12 @@ test('报告分列设备、模型自评和独立评审，不把执行核实当�
   writeFileSync(file, JSON.stringify(evidence))
   save()
   const html = renderReport(review)
-  assert.match(html, /设备已验证　模型自评 · 部分完成　独立评审 · 未完成/)
-  assert.match(html, /计分未通过 · 模型自评部分完成/)
+  assert.match(html, /Device verified · Model assessment · Partial · Independent review · Incomplete/)
+  assert.match(html, /Failed scoring checks · Model reported partial completion/)
   assert.doesNotMatch(html, /SENSITIVE/)
 })
 
-test('证据只能来自同目录的常规文件，题次和计划必须一致', t => {
+test('require regular evidence files in the same directory and matching trial and plan identifiers', t => {
   const { review, row, file, evidence, save } = fixture(t)
   writeFileSync(file, JSON.stringify({ ...evidence, rep: 999 }))
   assert.throws(() => renderReport(review))
@@ -93,7 +93,7 @@ test('证据只能来自同目录的常规文件，题次和计划必须一致',
   assert.throws(() => renderReport(review))
 })
 
-test('报告拒绝混淆底层回放和完整入口，校验统计并隐藏事件自由文本', t => {
+test('distinguish low-level replay from the full entry point, verify metrics and hide free-form event text', t => {
   const { review, file, evidence } = fixture(t)
   const run = join(review, '..', 'run.json')
   const meta = JSON.parse(readFileSync(run, 'utf8'))
@@ -107,14 +107,14 @@ test('报告拒绝混淆底层回放和完整入口，校验统计并隐藏事�
   evidence.entry = meta.entry
   writeFileSync(file, JSON.stringify(evidence))
   const html = renderReport(review)
-  assert.match(html, /底层回放 runAgent/)
+  assert.match(html, /Low-level replay runAgent/)
   assert.doesNotMatch(html, /SENSITIVE|<script|fetch\(/)
   turn.metrics.responses = 12
   writeFileSync(file, JSON.stringify(evidence))
   assert.throws(() => renderReport(review))
 })
 
-test('旧证据缺少正文统计仍可核验，历史计数篡改或新记录漏项仍拒绝', t => {
+test('validate older evidence without text token counts and reject altered historical counts or missing new fields', t => {
   const { review, file, evidence } = fixture(t)
   const turn = evidence.turns[0]
   turn.events = [{ model: 'agent' }, { modelResult: 'agent', responded: true, durationMs: 104,
@@ -123,7 +123,7 @@ test('旧证据缺少正文统计仍可核验，历史计数篡改或新记录�
   delete turn.metrics.textTokens
   turn.metrics.phases = { agent: { requests: 1, responses: 1, ms: 104 } }
   writeFileSync(file, JSON.stringify(evidence))
-  assert.match(renderReport(review), /任务规划 1\/1 · 104 ms · 截断 0 · 输入 — · 输出 8（推理 5，正文 —）/)
+  assert.match(renderReport(review), /Task planning 1\/1 · 104 ms · Truncated 0 · Input — · Output 8 \(reasoning 5, text —\)/)
   turn.metrics.phases.agent.ms++
   writeFileSync(file, JSON.stringify(evidence))
   assert.throws(() => renderReport(review))
