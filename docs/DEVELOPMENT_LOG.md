@@ -651,3 +651,14 @@ Append corrections with a clear reference to the original claim. See the
 - All 60 targeted tests passed. Covered both answer languages, missing claims,
   bad references, mismatches, supplemental review and no duplicate input.
   Retry counts, permissions and tool selection are unchanged.
+
+## 2026-12-26 — 0672 — Check the model instructions after SDK serialization
+
+- Added offline coverage for OpenAI, DeepSeek and Claude. Intercept the
+  encoded request at fetch, compare both answer languages, and preserve
+  the original history, question and synthetic manual excerpt verbatim.
+- All 14 SDK, message and trace tests passed. A separate before-and-after
+  comparison captured 74 scripted requests per revision across the three
+  adapters, including both quick suites and reference corrections. Apart
+  from instruction and description text, the payloads matched 5a12feb.
+  The checks cover request construction only.

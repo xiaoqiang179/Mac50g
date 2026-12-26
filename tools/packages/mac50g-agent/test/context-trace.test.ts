@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { runAssistant } from '../src/assistant.js';
 import type { ConversationLog } from '../src/conversation-log.js';
 import { traceModel } from '../src/context-trace.js';
 import { emptyHandbook } from '../src/handbook-content.js';
@@ -23,6 +24,45 @@ const prompt = {
 };
 
 for (const name of ['claude', 'deepseek', 'openai'] as const) {
+  test(`${name} sends English instructions while preserving original history and manual text`, async () => {
+    const sent: Request[] = [];
+    const provider = createProvider(name, {
+      apiKey: 'test-credential', baseURL: 'https://offline.invalid',
+      fetch: async (url, init) => {
+        sent.push(new Request(url, init));
+        return new Response('{}', { status: 400 });
+      },
+    });
+    const unused = async (): Promise<never> => assert.fail('Unexpected device access');
+    const handbook = emptyHandbook();
+    handbook.parts.push({ type: 'text', text: '手册示例 99 PR1' });
+    for (const language of ['en', 'zh-Hans'] as const) {
+      const result = await runAssistant({
+        intent: '再读一次。', history: [{ role: 'user', content: '读栈顶。' }, { role: 'assistant', content: '结果是 2。' }],
+        language, provider, lookupHandbook: async () => handbook, openCalculator: unused, sequenceReview: { confirm: unused },
+      });
+      assert.equal(result.status, 'rejected');
+      assert.deepEqual(result.keys, []);
+    }
+    assert.equal(sent.length, 2);
+    const [en, zh] = await Promise.all(sent.map(async request => {
+      const body = JSON.parse(await request.text());
+      const system = name === 'claude' ? body.system[0].text : body.messages[0].content;
+      assert.doesNotMatch(JSON.stringify([body.system, body.tools, ...body.messages.slice(0, -1)]), /\p{Script=Han}/u);
+      assert.match(system, /manual passages and figures/);
+      assert.match(JSON.stringify(body.tools), /execute_sequence/);
+      assert.deepEqual(body.messages.at(-1), { role: 'user', content: [
+        { type: 'text', text: 'Recent conversation:\nUser: 读栈顶。\nAssistant: 结果是 2。\n\nCurrent request: 再读一次。' },
+        ...handbook.parts,
+      ] });
+      return { system, tools: body.tools };
+    }));
+    assert.match(en.system, /Answer in English/);
+    assert.match(zh.system, /Answer in Simplified Chinese/);
+    assert.equal(zh.system, en.system.replace('Answer in English', 'Answer in Simplified Chinese'));
+    assert.deepEqual(zh.tools, en.tools);
+  });
+
   test(`${name} separates initial, assembled, and outbound SDK inputs and preserves evidence on transport failure`, async () => {
     const { events, log } = capture();
     const sent: Record<string, any>[] = [];
