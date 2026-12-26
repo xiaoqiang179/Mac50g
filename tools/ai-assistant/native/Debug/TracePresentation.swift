@@ -44,6 +44,10 @@ enum TraceText {
 
     static func count(_ n: Int?) -> String { n?.formatted() ?? "—" }
 
+    static func modelCall(_ ordinal: Int) -> String {
+        label("model_request") + "  #\(ordinal)"
+    }
+
     static func op(_ value: TraceValue) -> String {
         if let literal = value["push"].text { return "PUSH   " + literal }
         if let cmd = value["cmd"].text { return "CMD    " + cmd }
@@ -53,6 +57,10 @@ enum TraceText {
 }
 
 extension TraceRun {
+    func callNumber(_ event: TraceEvent) -> Int {
+        (modelCalls.firstIndex { $0.id == event.id } ?? 0) + 1
+    }
+
     var stats: String {
         [TraceText.label(status), completion?.label, TraceText.duration(end["durationMs"].int),
          L10n.app("debug.calls", String(countedCalls.count)),
@@ -64,10 +72,7 @@ extension TraceRun {
         if event.type == "model_outbound", let attempt = event.record["attempt"].int {
             return TraceText.label(event.type) + "  #\(attempt)"
         }
-        if event.modelCall {
-            let ordinal = (modelCalls.firstIndex { $0.id == event.id } ?? 0) + 1
-            return TraceText.label(event.type) + "  #\(ordinal)"
-        }
+        if event.modelCall { return TraceText.modelCall(callNumber(event)) }
         let step = event.record["step"].int.map { L10n.app("debug.step", String($0)) + "  " } ?? ""
         return step + TraceText.label(event.label)
     }

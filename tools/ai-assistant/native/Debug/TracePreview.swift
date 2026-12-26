@@ -105,9 +105,13 @@ enum TracePreview: Sendable {
 @MainActor
 final class TracePreviewController: NSViewController {
     let image = NSImageView()
+    let heading = NSTextField(labelWithString: "")
+    let close = NSButton()
+    let zoom = NSSegmentedControl(labels: ["1×", "2×", "3×"], trackingMode: .selectOne, target: nil, action: nil)
+    let status = NSTextField(wrappingLabelWithString: "")
     private let preview: TracePreview
     private let scroll = NSScrollView()
-    private let status = NSTextField(wrappingLabelWithString: "")
+    private var statusKey: String? = "debug.previewLoading"
 
     init(_ preview: TracePreview) {
         self.preview = preview
@@ -121,18 +125,18 @@ final class TracePreviewController: NSViewController {
         let screen = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1024, height: 768)
         preferredContentSize = NSSize(width: min(screen.width * 0.82, 800), height: min(screen.height * 0.8, 850))
         view = NSView(frame: NSRect(origin: .zero, size: preferredContentSize))
-        let heading = NSTextField(labelWithString: preview.caption)
         heading.lineBreakMode = .byTruncatingMiddle
         heading.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let close = NSButton(title: L10n.app("debug.close"), target: self, action: #selector(closePreview))
+        close.target = self
+        close.action = #selector(closePreview)
         close.keyEquivalent = "\u{1b}"
-        let zoom = NSSegmentedControl(labels: ["1×", "2×", "3×"], trackingMode: .selectOne,
-                                      target: self, action: #selector(zoomChanged(_:)))
+        zoom.target = self
+        zoom.action = #selector(zoomChanged(_:))
         zoom.selectedSegment = 0
-        zoom.setAccessibilityLabel(L10n.app("debug.zoom"))
         status.alignment = .center
         status.textColor = .secondaryLabelColor
-        status.stringValue = L10n.app("debug.previewLoading")
+        NotificationCenter.default.addObserver(self, selector: #selector(localize), name: L10n.didChange, object: nil)
+        localize()
         image.imageScaling = .scaleProportionallyUpOrDown
         scroll.allowsMagnification = true
         scroll.minMagnification = 1
@@ -170,14 +174,24 @@ final class TracePreviewController: NSViewController {
             guard let self else { return }
             if let bitmap {
                 image.image = NSImage(cgImage: bitmap, size: NSSize(width: bitmap.width, height: bitmap.height))
-                status.isHidden = true
+                statusKey = nil
             } else {
                 switch preview {
-                case .page: status.stringValue = L10n.app("debug.pageMissing")
-                case .image: status.stringValue = L10n.app("debug.imageMissing")
+                case .page: statusKey = "debug.pageMissing"
+                case .image: statusKey = "debug.imageMissing"
                 }
             }
+            localize()
         }
+    }
+
+    // A live sheet owns its own labels. Keep the rendered image and zoom level across language changes.
+    @objc private func localize() {
+        heading.stringValue = preview.caption
+        close.title = L10n.app("debug.close")
+        zoom.setAccessibilityLabel(L10n.app("debug.zoom"))
+        status.isHidden = statusKey == nil
+        status.stringValue = statusKey.map { L10n.app($0) } ?? ""
     }
 
     @objc private func zoomChanged(_ sender: NSSegmentedControl) {

@@ -56,7 +56,9 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
     private let first = NSButton()
     let export = NSButton()
     private let headline = NSTextField(labelWithString: "")
-    private let footer = NSTextField(labelWithString: "")
+    let footer = NSTextField(labelWithString: "")
+    private enum FooterNotice: String { case noLink, loading, loadFailed }
+    private var footerNotice: FooterNotice? { didSet { localizeFooter() } }
     private let mode = NSTextField(labelWithString: "")
     private let actions = NSStackView()
     private var catalog: [TraceSummary] = []
@@ -187,7 +189,7 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
         timeline.localize()
         inspector.localize()
         displayCatalog()
-        if let run = timeline.run { updateStats(run) }
+        localizeFooter()
     }
 
     func start(runID: UUID?) {
@@ -217,6 +219,7 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
         export.isEnabled = false
         // Release large logs and comparison snapshots on close. The reused window must reload the selected run on reopen.
         timeline.display(nil)
+        footerNotice = nil
         inspector.clearBaseline()
         Task { [store] in await store.releaseDetails() }
     }
@@ -233,7 +236,7 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
                     self?.accept(entries, force: initial, reloadDetails: initial)
                     initial = false
                 } catch {
-                    if !Task.isCancelled { self?.footer.stringValue = L10n.app("debug.loadFailed") }
+                    if !Task.isCancelled { self?.footerNotice = .loadFailed }
                 }
                 if self == nil { return }
                 try? await Task.sleep(for: .milliseconds(1000))
@@ -252,7 +255,7 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
         if let targetID {
             guard let match = entries.first(where: { UUID(uuidString: $0.runID) == targetID }) else {
                 clearSelection()
-                footer.stringValue = L10n.app("debug.noLink")
+                footerNotice = .noLink
                 return
             }
             self.targetID = nil
@@ -269,11 +272,10 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
         related.isEnabled = conversation != nil
         headline.stringValue = ""
         headline.toolTip = nil
-        footer.stringValue = ""
-        footer.toolTip = nil
         first.isEnabled = false
         export.isEnabled = false
         timeline.display(nil)
+        footerNotice = nil
     }
 
     private func select(_ entry: TraceSummary, force: Bool = false) {
@@ -289,23 +291,29 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
             timeline.display(nil)
             first.isEnabled = false
             export.isEnabled = false
-            footer.stringValue = L10n.app("debug.loading")
+            footerNotice = .loading
         }
         reading = Task { [weak self, store] in
             do {
                 let run = try await store.read(entry)
                 guard let self, !Task.isCancelled, selection == entry else { return }
                 timeline.display(run, preserve: preserve)
-                updateStats(run)
+                first.isEnabled = run.firstFailure != nil
+                export.isEnabled = !run.events.isEmpty
+                footerNotice = nil
             } catch {
-                if !Task.isCancelled { self?.footer.stringValue = L10n.app("debug.loadFailed") }
+                if !Task.isCancelled { self?.footerNotice = .loadFailed }
             }
         }
     }
 
-    private func updateStats(_ run: TraceRun) {
-        first.isEnabled = run.firstFailure != nil
-        export.isEnabled = !run.events.isEmpty
+    private func localizeFooter() {
+        // A failed refresh can leave an older run visible. Keep the notice until a successful read.
+        guard footerNotice == nil, let run = timeline.run else {
+            footer.stringValue = footerNotice.map { L10n.app("debug.\($0.rawValue)") } ?? ""
+            footer.toolTip = nil
+            return
+        }
         var notes = [run.stats]
         if run.damaged > 0 { notes.append(L10n.app("debug.damaged", String(run.damaged))) }
         if run.partial { notes.append(L10n.app("debug.partial")) }

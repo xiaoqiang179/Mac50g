@@ -433,3 +433,11 @@ Append corrections with a clear reference to the original claim. See the
 - Six handbook tests passed in an isolated build. Three local keyword searches
   verified 15 passages and their labels, including the G277 figure for “random
   matrix”. No vector rebuild or live model call was needed.
+
+## 2026-12-26 — 0649 — Refresh open debugger views after a language change
+
+- Retained call and retry numbers for pinned comparisons. Refreshed the baseline
+  tooltip, preview controls, empty timeline, and footer notices on a language change.
+  Preserved the selected image zoom and trace contents.
+- All 17 targeted AppKit, preview, and comparison tests passed, including missing-link
+  and failed-read cases. Used synthetic traces without launching the calculator app.

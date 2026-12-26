@@ -4,7 +4,61 @@ import Testing
 @testable import Mac50gAIAssistant
 
 @MainActor
+@Suite(.serialized)
 struct TraceWindowTests {
+    @Test func loadingAndReadFailureFollowTheCurrentLanguageWithoutASelectedRun() async throws {
+        _ = NSApplication.shared
+        let previous = L10n.preference
+        defer { L10n.preference = previous }
+        L10n.preference = .simplifiedChinese
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let controller = AgentDebuggerWindowController(store: TraceStore(directory: url))
+        defer { controller.close() }
+        let browser = controller.browser
+        _ = browser.view
+        // Select a stale row absent from the store. The read fails without touching any personal logs.
+        let file = TraceFile(url: url.appendingPathComponent("missing.jsonl"), size: 0, modified: Date(), identity: 0)
+        browser.history.picked?(TraceSummary(file: file, start: .null, end: .null))
+        #expect(browser.footer.stringValue == L10n.app("debug.loading"))
+        L10n.preference = .english
+        #expect(browser.footer.stringValue == L10n.app("debug.loading"))
+        for _ in 0..<100 where browser.footer.stringValue != L10n.app("debug.loadFailed") {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(browser.footer.stringValue == L10n.app("debug.loadFailed"))
+        L10n.preference = .simplifiedChinese
+        #expect(browser.footer.stringValue == L10n.app("debug.loadFailed"))
+        #expect(browser.footer.toolTip == nil)
+        #expect(browser.timeline.run == nil)
+        #expect(!browser.export.isEnabled)
+    }
+
+    @Test func previewRefreshesOpenControlsAndMissingImageWithoutResettingZoom() async throws {
+        _ = NSApplication.shared
+        let previous = L10n.preference
+        defer { L10n.preference = previous }
+        L10n.preference = .simplifiedChinese
+        let preview = TracePreviewController(.image(Data()))
+        _ = preview.view
+        preview.zoom.selectedSegment = 1
+        #expect(preview.zoom.sendAction(preview.zoom.action, to: preview.zoom.target))
+        #expect(preview.status.stringValue == L10n.app("debug.previewLoading"))
+        L10n.preference = .english
+        #expect(preview.status.stringValue == L10n.app("debug.previewLoading"))
+        #expect(preview.heading.stringValue == L10n.app("debug.imageSnapshot"))
+        #expect(preview.close.title == "Close")
+        #expect(preview.zoom.accessibilityLabel() == "Zoom")
+        for _ in 0..<100 where preview.status.stringValue != L10n.app("debug.imageMissing") {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(preview.status.stringValue == L10n.app("debug.imageMissing"))
+        L10n.preference = .simplifiedChinese
+        #expect(preview.status.stringValue == L10n.app("debug.imageMissing"))
+        #expect(preview.heading.stringValue == L10n.app("debug.imageSnapshot"))
+        #expect(preview.zoom.selectedSegment == 1)
+        #expect(preview.image.enclosingScrollView?.magnification == 2)
+    }
+
     @Test func firstFailureExpandsTheEnclosingStepAndRestoresSelection() throws {
         _ = NSApplication.shared
         var reader = TraceReader()
@@ -49,7 +103,7 @@ struct TraceWindowTests {
         {"type":"tool_result","id":"a","name":"search_hp50g_manual","result":{"mode":"vector"},"durationMs":427}
         {"type":"model_request","iteration":1,"messages":[{"role":"user","content":"before"}]}
         {"type":"model_context","messages":[{"role":"user","content":"assembled"}]}
-        {"type":"model_outbound","messages":[{"role":"user","content":"wire"}],"tools":[{"name":"execute_sequence"}]}
+        {"type":"model_outbound","attempt":2,"messages":[{"role":"user","content":"wire"}],"tools":[{"name":"execute_sequence"}]}
         {"type":"model_response","iteration":1,"durationMs":1521,"modelMetrics":{"usage":{"inputTokens":4531,"outputTokens":3460}},"response":{"calls":[{"id":"b","name":"execute_sequence","arguments":{"steps":[{"push":"'RANM({10,10})'"},{"keys":["evaluate"]},{"cmd":"DUP"},{"cmd":"PR1"},{"cmd":"RANK"},{"cmd":"PR1"}]}}]}}
         {"type":"tool_start","name":"execute_sequence","id":"b","args":{}}
         {"type":"sequence_stage","toolCallId":"b","stage":"schema","status":"rejected","step":1}
@@ -145,6 +199,17 @@ struct TraceWindowTests {
         let pin = browser.inspector.pin
         _ = pin.sendAction(pin.action, to: pin.target)
         #expect(pin.title == L10n.app("debug.unpin"))
+        let pinned = try #require(pin.toolTip)
+        #expect(pinned.contains("模型调用  #1"))
+        #expect(pinned.contains("第 2 次发送"))
+        L10n.preference = .english
+        let translated = try #require(pin.toolTip)
+        #expect(translated.contains("deepseek-flash   Model call  #1"))
+        #expect(translated.contains("Send attempt 2"))
+        #expect(browser.inspector.text.string.contains("−  " + translated))
+        #expect(!browser.inspector.text.string.contains(pinned))
+        L10n.preference = .simplifiedChinese
+        #expect(pin.toolTip == pinned)
         browser.timeline.filter.stringValue = "RANM"
         browser.timeline.controlTextDidChange(.init(name: NSControl.textDidChangeNotification))
         #expect(browser.timeline.outline.numberOfRows == 2)
@@ -167,7 +232,14 @@ struct TraceWindowTests {
         #expect(pin.title == L10n.app("debug.pin"))
         // A stale reply link cannot silently select another run. Opening from the menu must also clear the stale ID.
         controller.present(runID: UUID())
-        try await Task.sleep(for: .milliseconds(150))
+        for _ in 0..<100 where browser.footer.stringValue != L10n.app("debug.noLink") {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(browser.footer.stringValue == L10n.app("debug.noLink"))
+        L10n.preference = .simplifiedChinese
+        #expect(browser.footer.stringValue == L10n.app("debug.noLink"))
+        #expect(browser.timeline.empty.stringValue == L10n.app("debug.noEvents"))
+        #expect(browser.footer.toolTip == nil)
         #expect(browser.timeline.run == nil)
         controller.close()
         controller.present()

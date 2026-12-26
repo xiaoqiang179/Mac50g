@@ -193,7 +193,7 @@ final class TraceTimeline: NSViewController, NSOutlineViewDelegate, NSOutlineVie
     private(set) var run: TraceRun?
     let outline = NSOutlineView()
     let filter = NSSearchField()
-    private let empty = NSTextField(wrappingLabelWithString: "")
+    let empty = NSTextField(wrappingLabelWithString: "")
     private var top: [TraceBranch] = []
     private var updating = false
     var picked: ((TraceEvent?) -> Void)?
@@ -218,7 +218,12 @@ final class TraceTimeline: NSViewController, NSOutlineViewDelegate, NSOutlineVie
     func localize() {
         outline.setAccessibilityLabel(L10n.app("debug.timeline"))
         filter.placeholderString = L10n.app("debug.filter")
+        localizeEmptyState()
         outline.reloadData()
+    }
+
+    private func localizeEmptyState() {
+        empty.stringValue = L10n.app(filter.stringValue.isEmpty ? "debug.noEvents" : "debug.noMatches")
     }
 
     func display(_ value: TraceRun?, preserve: Bool = false, firstIssue: Bool = false) {
@@ -236,7 +241,7 @@ final class TraceTimeline: NSViewController, NSOutlineViewDelegate, NSOutlineVie
         top = value.map { TraceBranch.build($0, filter: filter.stringValue) } ?? []
         outline.reloadData()
         empty.isHidden = !top.isEmpty
-        empty.stringValue = L10n.app(filter.stringValue.isEmpty ? "debug.noEvents" : "debug.noMatches")
+        localizeEmptyState()
         let desired = old ?? value?.firstFailure ?? value?.events.first?.id
         // The first error may be a nested MCP sample. Expand its full path and retain selection on refresh.
         func markPath(_ item: TraceBranch) -> Bool {

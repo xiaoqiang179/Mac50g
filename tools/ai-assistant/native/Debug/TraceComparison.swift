@@ -3,9 +3,17 @@ import Mac50gL10n
 
 struct TraceSnapshot {
     let eventID: Int
-    let label: String
+    let runLabel: String
+    let callNumber: Int
+    let attempt: Int?
     let source: String
-    let fields: TraceValue
+    var fields: TraceValue
+
+    // A pin can outlive its run and the selected language. Keep only the facts needed to redraw its title.
+    var label: String {
+        let suffix = attempt.map { "   ·   " + L10n.app("debug.attempt", String($0)) } ?? ""
+        return runLabel + "   " + TraceText.modelCall(callNumber) + suffix
+    }
 }
 
 extension TraceRun {
@@ -25,8 +33,9 @@ extension TraceRun {
         let snapshots = [call] + events.filter {
             $0.parent == call.id && ($0.type == "model_context" || $0.type == "model_outbound")
         }
-        let label = [String((start["runId"].text ?? "—").prefix(8)), start["model"].text, title(call)]
+        let runLabel = [String((start["runId"].text ?? "—").prefix(8)), start["model"].text]
             .compactMap { $0 }.joined(separator: "   ")
+        let number = callNumber(call)
         return snapshots.compactMap { item in
             let row = item.record
             guard row["messages"].exists else { return nil }
@@ -39,8 +48,8 @@ extension TraceRun {
                 if call.id == modelCalls.first?.id { fields["tools"] = fields["tools"] ?? setup?["tools"] }
             }
             let source = item.modelCall ? "preAssembly" : item.type
-            let attempt = row["attempt"].int.map { "   ·   " + L10n.app("debug.attempt", String($0)) } ?? ""
-            return TraceSnapshot(eventID: item.id, label: label + attempt, source: source, fields: .object(fields))
+            return TraceSnapshot(eventID: item.id, runLabel: runLabel, callNumber: number,
+                                 attempt: row["attempt"].int, source: source, fields: .object(fields))
         }
     }
 
@@ -49,7 +58,7 @@ extension TraceRun {
         let options = snapshots(for: call)
         // Compare only the selected retry. A neighboring attempt cannot supply a missing request body.
         let selected = item.type == "model_context" ? item : transport(for: call, selection: item)
-        guard let context = options.last(where: { selected == nil || selected?.id == $0.eventID }) else { return nil }
+        guard var context = options.last(where: { selected == nil || selected?.id == $0.eventID }) else { return nil }
         var fields = context.fields.fields
         // Compare proposals from the same model turn. Preserve invalid model arguments even if filtering would leave none.
         fields["calls"] = .array(call.reply["response"]["calls"].items.map {
@@ -63,7 +72,8 @@ extension TraceRun {
         fields["route"] = end["route"]
         fields["status"] = .string(status)
         fields["durationMs"] = call.reply["durationMs"]
-        return TraceSnapshot(eventID: context.eventID, label: context.label, source: context.source, fields: .object(fields))
+        context.fields = .object(fields)
+        return context
     }
 }
 
