@@ -12,6 +12,10 @@ The regular `pnpm --dir tools test` command also runs these self-checks. They ve
 actual cases, per-turn paths, and scoring rules. Synthetic results exercise the scorer
 only. The checks require no account, network access, ROM, or GUI.
 
+See the [Chinese and English comparison](LANGUAGE_COMPARISON.md) for the
+observed tool choices, verified ROM results, answer language and retrieval
+coverage before and after translating the model instructions.
+
 <a id="调试器离线联调"></a>
 
 ## Offline debugger integration

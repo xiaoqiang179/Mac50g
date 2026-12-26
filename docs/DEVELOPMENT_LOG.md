@@ -844,3 +844,18 @@ Append corrections with a clear reference to the original claim. See the
   diagnostics in the input modules.
 - Pass 12 language and link tests on Python 3.9 and 3.14. Scan 672 files
   and 599 local links with no findings.
+
+## 2026-12-26 — 0691 — Record the bilingual prompt and device comparison
+
+- Compare the assistant at 5a12feb and 4176aa6 using separate text-only
+  Codex contexts and the same public questions. Record all four configurations,
+  limitations, source links and independent ways to repeat the checks. No paid
+  provider ran and no prompts or approval rules changed during this study.
+- The updated Quick runs agreed on all 20 initial tools. Each configuration
+  verified 19/20 tasks on the isolated HP 50g ROM, including two English
+  read-first follow-ups across the four configurations. Q13 sent zero keys.
+  Each passed eight disconnected decisions and five independent answer checks.
+- Check the 48 original queries per language and 38 additional pairs. Recheck
+  21 integration tests and the full Swift suite on an exported tree. Swift
+  passed 647 tests, with two fixture-dependent tests exercised separately and
+  one optional Real 48GX skin test skipped. Validate 614 links and 139 fragments.

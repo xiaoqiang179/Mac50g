@@ -1,9 +1,13 @@
 # HP 50g assistant evaluation baselines
 
-Results through 2026-12-25. Score each group separately using its original software
+Results through 2026-12-26. Score each group separately using its original software
 version, conditions, and sample. The old entry points, integration tests, and
 multi-configuration commands below describe historical experiments. See the
 [evaluation guide](README.md) for current commands and coverage.
+
+- **Compare languages** with the [2026-12-26 local study](LANGUAGE_COMPARISON.md).
+  It separates text-only proposals, ROM execution, final answers and retrieval
+  from the historical live-provider results below.
 
 - **Recheck manual retrieval** with the [48 fixed queries](manual-retrieval.jsonl).
   Compare [vector page search](#manual-page-retrieval-comparison),
