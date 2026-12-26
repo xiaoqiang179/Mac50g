@@ -794,3 +794,14 @@ Append corrections with a clear reference to the original claim. See the
   code, third-party originals, archived source notes and external URLs.
 - Pass six regression checks and inspect 594 local targets including 132 fragments
   across 99 documents. The checker needs only Python's standard library.
+
+## 2026-12-26 — 0686 — Targeted English copy checks
+
+- Check active engineering prose, code comments, test labels, common diagnostic
+  calls and the English model and resource files for accidental Chinese text.
+  Preserve localized copies, quoted requests, explicit anchor IDs, source fixtures,
+  protocol markers and the language menu's native name.
+- Run the checker and five regression tests with Python 3.9 and 3.14. Exercise
+  negative fixtures including multiline diagnostics and untranslated tool help.
+  All 11 language and link tests pass. The static check targets Chinese text,
+  leaving actual placeholder matching and reply behavior to the runtime suites.

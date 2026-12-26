@@ -73,6 +73,12 @@ pnpm --dir tools test
   links, images and heading fragments, including legacy anchors. It works in a
   checkout or source archive without fetching external URLs. Check commands against
   the current scripts and distinguish historical evidence from current instructions.
+- Run `python3 -B script/check_language.py` to catch Chinese text in English
+  engineering prose, comments, test names, diagnostics, model instructions and
+  English resources. The check preserves quoted requests, device labels, translation
+  files and historical evidence. See the [language conventions](docs/PROJECT_CONVENTIONS.md#4-engineering-language-and-records).
+  Both Python checks use the standard library and the tracked file list in a checkout.
+  Run their tests with `python3 -B -m unittest script.test_check_language script.test_check_doc_links`.
 
 ## Report a problem or submit a patch
 
