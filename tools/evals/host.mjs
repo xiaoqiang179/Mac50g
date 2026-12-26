@@ -12,14 +12,14 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const romDigest = "b01c13e24a692f35e6087106d58ec205b4696d5b5e35d57f8f94015f8bb1f1ca";
 const rpnDec = "mode soft2 down soft6 soft6 alpha alpha soft4 soft5 soft3 enter".split(" ");
 
-// 每行均由 worker 在写入 C ABI 后追加。截断或缺失的记录不能视为零按键。
+// The worker appends a line after each C ABI write. Missing or truncated records cannot establish zero keypresses.
 function readEdges(path) {
   const data = readFileSync(path, "utf8");
-  if (!data.endsWith("\n")) throw new Error("按键矩阵记录不完整");
+  if (!data.endsWith("\n")) throw new Error("Incomplete keyboard matrix trace");
   return data.slice(0, -1).split("\n").map(line => JSON.parse(line));
 }
 
-// 与 rom/replay.py 的起点一致。长按的首尾必须配对，保持到中间键已经释放。
+// Match rom/replay.py setup. Pair each long press with its release and hold it until the intervening keys are up.
 async function sendKeys(client, keys) {
   const held = new Set();
   for (let i = 0; i < keys.length;) {
@@ -27,25 +27,25 @@ async function sendKeys(client, keys) {
     if (/^[<>]/.test(token)) {
       const key = token.slice(1);
       const down = token.startsWith(">");
-      if (held.has(key) === down) throw new Error(`建场按键未配对 ${token}`);
+      if (held.has(key) === down) throw new Error(`Unpaired setup key ${token}`);
       const result = await client.callTool("hold_key", { key, down });
-      if (!result.accepted || result.held !== down) throw new Error(`建场按键被拒绝 ${token}`);
+      if (!result.accepted || result.held !== down) throw new Error(`Rejected setup key ${token}`);
       if (down) held.add(key);
       else held.delete(key);
       await delay(down ? 60 : 300);
     } else {
       const taps = [token];
       while (i < keys.length && !/^[<>]/.test(keys[i])) taps.push(keys[i++]);
-      if (taps.some(key => held.has(key))) throw new Error("建场不能重复按下已按住的键");
+      if (taps.some(key => held.has(key))) throw new Error("Setup cannot press an already held key");
       const result = await client.callTool("press_keys", { keys: taps, intervalMs: 300, holdMs: 60 });
       if (result.cancelled || result.accepted?.length !== taps.length ||
           taps.some((key, index) => result.accepted[index] !== key)) {
-        throw new Error("建场按键未完整接收");
+        throw new Error("The device did not accept all setup keys");
       }
       await delay(held.size ? 120 : 300);
     }
   }
-  if (held.size) throw new Error("建场有未释放的按键");
+  if (held.size) throw new Error("Setup left keys held down");
 }
 
 async function waitForScreen(client, expected = () => true) {
@@ -62,15 +62,15 @@ async function waitForScreen(client, expected = () => true) {
     } else previous = undefined;
     await delay(120);
   }
-  throw new Error("建场超时，未读到预期的稳定 LCD");
+  throw new Error("Setup timed out waiting for the expected stable LCD");
 }
 
-/** 每题用独立的 Swift 测试进程，准备动作在交给 Agent 前完成。 */
+/** Isolate each case in a Swift test process and complete setup before handing control to the agent. */
 export async function withHost(setupKeys, run, scratch = process.env.MAC50G_EVAL_SCRATCH_PATH) {
-  if (!Array.isArray(setupKeys)) throw new Error("真实 ROM 评测缺少 setupKeys");
+  if (!Array.isArray(setupKeys)) throw new Error("ROM evaluation requires setupKeys");
   const rom = resolve(process.env.HP50G_ROM ?? join(root, "emu48/hp4950emurom/rom.49g"));
   if (createHash("sha256").update(await readFile(rom)).digest("hex") !== romDigest) {
-    throw new Error("HP50G_ROM 与 HP 50g 2.15 评测基线不符");
+    throw new Error("HP50G_ROM does not match the HP 50g 2.15 evaluation baseline");
   }
   const directory = await mkdtemp("/tmp/m50e-");
   const socket = join(directory, "control.sock");
@@ -79,8 +79,8 @@ export async function withHost(setupKeys, run, scratch = process.env.MAC50G_EVAL
     args: [join(root, "tools/packages/mac50g-mcp/dist/src/index.js")],
     env: { MAC50G_CONTROL_SOCKET: socket },
   });
-  // 同一 SwiftPM 构建目录在整个测试进程期间持锁。并行实验可指定另一个已预编译的测试目录。
-  // 并行配对逐实例传目录，不能在 await 之间通过全局环境变量切换另一个实例的目录。
+  // SwiftPM locks the build directory for the full test process. Parallel trials can use separate prebuilt directories.
+  // Pass each directory per instance. Changing global environment variables across awaits can redirect another trial.
   const build = scratch ? ["--scratch-path", resolve(scratch)] : [];
   const host = spawn("/usr/bin/swift", ["test", ...build, "--skip-build", "--filter", "AgentEvaluationHostTests"], {
     cwd: root,
@@ -96,7 +96,7 @@ export async function withHost(setupKeys, run, scratch = process.env.MAC50G_EVAL
     while (true) {
       if (spawnError) throw spawnError;
       if (host.exitCode !== null || host.signalCode || performance.now() >= deadline) {
-        throw new Error("隔离宿主未启动，请先执行 swift test --filter AgentEvaluationHostTests 编译测试");
+        throw new Error("Isolated host did not start. Build the tests first with swift test --filter AgentEvaluationHostTests");
       }
       const entry = await lstat(socket).catch(error => {
         if (error.code !== "ENOENT") throw error;
@@ -119,7 +119,7 @@ export async function withHost(setupKeys, run, scratch = process.env.MAC50G_EVAL
     const expected = ["soft6", "soft6", ...rpnDec, ...setupKeys].flatMap(key =>
       /^[<>]/.test(key) ? [key] : [">" + key, "<" + key]);
     const actual = initial.map(({ key, down }) => (down ? ">" : "<") + key);
-    if (expected.join(" ") !== actual.join(" ")) throw new Error("建场实测矩阵与预定按键不符");
+    if (expected.join(" ") !== actual.join(" ")) throw new Error("Recorded setup matrix differs from planned keys");
     const result = await run(client, () => readEdges(trace).slice(initial.length));
     completed = true;
     return result;
@@ -129,6 +129,6 @@ export async function withHost(setupKeys, run, scratch = process.env.MAC50G_EVAL
     const code = await Promise.race([stopped, delay(3000, undefined, { ref: false })]);
     if (host.exitCode === null && !host.signalCode) host.kill();
     await rm(directory, { recursive: true, force: true });
-    if (completed && code !== 0) throw new Error("隔离宿主异常退出，无法确认按键记录完整");
+    if (completed && code !== 0) throw new Error("Isolated host exited abnormally. Key trace completeness is unknown");
   }
 }

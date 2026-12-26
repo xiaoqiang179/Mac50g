@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { auditedClient, evaluationLog, summarizeEvents } from './metrics.mjs'
 
-test('首轮手册检索只保留可核对的编号、页码和用量，不增加模型请求', () => {
+test('first-turn manual retrieval keeps only verifiable IDs, pages and usage without an extra model request', () => {
   const events = []
   const log = evaluationLog(events)
   const tool = { id: 'original-handbook', name: 'search_hp50g_manual' }
@@ -24,7 +24,7 @@ test('首轮手册检索只保留可核对的编号、页码和用量，不增�
   assert.deepEqual([metrics.requests, metrics.tools, metrics.retrievalMs], [0, 1, 12])
 })
 
-test('其他工具、同名调用或旧版本不留摘要，白名单字段也拒绝异常值', () => {
+test('omit summaries for other tools, name collisions and prior versions and reject invalid values even in allowed fields', () => {
   const events = []
   const log = evaluationLog(events)
   const tool = { id: 'original-handbook', name: 'search_hp50g_manual' }
@@ -41,7 +41,7 @@ test('其他工具、同名调用或旧版本不留摘要，白名单字段也�
   assert.doesNotMatch(JSON.stringify(events), /private/)
 })
 
-test('跨阶段计算响应和补救，截断即使抛错也保留用量，传输重试不增加响应', async () => {
+test('count responses and recoveries across phases, retain usage after truncation errors and exclude transport retries from responses', async () => {
   const events = []
   const log = evaluationLog(events)
   function request(phase, extra, error = false) {
@@ -86,7 +86,7 @@ test('跨阶段计算响应和补救，截断即使抛错也保留用量，传�
   assert.deepEqual(failed.phases.agent, m.phases.agent)
 })
 
-test('正文缺报时不做差额推断，已上报的零值不丢失', () => {
+test('keep reported zeros and leave missing answer token counts unknown', () => {
   const m = summarizeEvents([
     { model: 'route' }, { modelResult: 'route', responded: true, truncated: false,
       usage: { outputTokens: 20, reasoningTokens: 12 } },
@@ -98,13 +98,13 @@ test('正文缺报时不做差额推断，已上报的零值不丢失', () => {
   assert.equal(m.phases.agent.textTokens, 0)
 })
 
-test('旧事件没有终帧信息时，响应、计费与重试保持未知', () => {
+test('leave responses, charges and retries unknown for old events without a final record', () => {
   const m = summarizeEvents([{ model: 'agent' }, { modelResult: 'agent' }])
   assert.equal(m.requests, 1)
   assert.deepEqual([m.responses, m.truncated, m.transportRetries, m.recoveries, m.inputTokens], Array(5).fill(null))
 })
 
-test('预算拒发不增加调用次数，也不影响已完成请求的用量合计', () => {
+test('exclude budget rejections from request counts and retain usage totals for completed requests', () => {
   const events = []
   const log = evaluationLog(events)
   log.write('model_request', { phase: 'route' })

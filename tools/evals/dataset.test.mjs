@@ -10,7 +10,7 @@ const paths = readFileSync(new URL('paths.jsonl', import.meta.url), 'utf8')
   .trim().split('\n').map(line => JSON.parse(line))
 const byID = new Map(paths.map(path => [path.id, path]))
 
-test('真实题库、分轮检查点与建场按键一一对应', () => {
+test('align the real cases, per-turn checkpoints and setup keys', () => {
   const cases = new Map([...make('full').cases, ...make('sim').cases])
   assert.equal(paths.length, cases.size)
   assert.equal(byID.size, cases.size)
@@ -44,7 +44,7 @@ test('真实题库、分轮检查点与建场按键一一对应', () => {
   assert.deepEqual(bounds, { direct: 23, absolute: 7, reference: 70 })
 })
 
-test('开发题与留出题互斥，快测与分层样本均取自开发集', () => {
+test('keep development cases separate from holdouts and draw quick and stratified samples from development', () => {
   const dev = ids('dev'), holdout = ids('holdout')
   assert.deepEqual([...dev, ...holdout].sort(), ids('full').sort())
   for (const suite of ['quick', 'mixed']) assert.ok(ids(suite).every(id => dev.includes(id)))
@@ -54,7 +54,7 @@ test('开发题与留出题互斥，快测与分层样本均取自开发集', ()
   assert.deepEqual(Object.values(mixed).flat().sort(), ids('mixed').sort())
 })
 
-test('冻结各套件题量、消息数与参考按下次数', () => {
+test('freeze case counts, message counts and reference keypress totals for each suite', () => {
   for (const [suite, count, turns, presses] of [
     ['full', 100, 115, 1120], ['quick', 20, 22, 229], ['mixed', 20, 22, 242],
     ['dev', 80, 92, 867], ['holdout', 20, 23, 253], ['sim', 14, 16, 0]
@@ -66,7 +66,7 @@ test('冻结各套件题量、消息数与参考按下次数', () => {
   }
 })
 
-test('最小对照区分原式与分式、重新计算与只读旧值', () => {
+test('minimal pairs distinguish original and fractional forms and recalculation from reading a prior value', () => {
   const original = byID.get('calc-01'), divided = byID.get('calc-02')
   const [expr, ...rest] = original.turns[0].segments
   assert.deepEqual(expr, ['variable', 'sine'])
@@ -77,7 +77,7 @@ test('最小对照区分原式与分式、重新计算与只读旧值', () => {
   assert.equal(read.count, 0)
 })
 
-test('批量模拟审批覆盖每题每轮，只读轮次禁止自动发键，打印和随机生成范围单列', () => {
+test('cover every turn with mock approvals, exclude automatic keys on read-only turns and scope printing and random generation separately', () => {
   const permissions = readFileSync(new URL('batch-permissions.jsonl', import.meta.url), 'utf8')
     .trim().split('\n').map(line => JSON.parse(line))
   const cases = make('full').cases

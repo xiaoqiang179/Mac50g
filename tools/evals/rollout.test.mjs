@@ -286,7 +286,7 @@ test('Flash 并发共享额度，逐项归属预留与用量，计费缺报保�
     } })
   const request = { system: 'test', tools: [], messages: [{ role: 'user', content: 'test' }] }
   const calls = [charge(0).complete(request), charge(1).complete(request)]
-  assert.throws(() => charge(1).checkBudget(), /预算/)
+  assert.throws(() => charge(1).checkBudget(), /Insufficient budget/)
   await Promise.all(calls)
   assert.deepEqual(totals, [70, 2331072])
   assert.equal(JSON.parse(readFileSync(join(path, 'budget.json'))).upper, totals[0] + totals[1])

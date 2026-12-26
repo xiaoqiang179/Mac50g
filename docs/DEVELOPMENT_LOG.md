@@ -262,3 +262,12 @@ Append corrections with a clear reference to the original claim. See the
   suite passed using an isolated host, local ROM and scripted models. This run
   excludes the separate extended sequence scripts and paid models. Checked the
   links and whitespace and ran CodeGraph sync.
+
+## 2026-12-26 — 0631 — Translate offline runner messages and budget checks
+
+- Updated the host and agent runner guidance, debugger diagnostics, metrics,
+  usage checks and test titles. Adjusted the rollout assertion for the translated
+  insufficient-budget error. Preserved provider and web error fixtures.
+- Checked agent help, 37 dataset, usage, runner, device-disabled and entry tests,
+  and 11 rollout tests. All passed offline. Checked whitespace and ran CodeGraph
+  sync. No live provider or billable requests were used.

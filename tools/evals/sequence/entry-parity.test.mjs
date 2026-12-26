@@ -23,7 +23,7 @@ after(() => {
   if (root) rmSync(root, { recursive: true, force: true })
 })
 
-// 两个入口各建一台脚本设备。只借用 basic-01 的起始场景通过独立采样，不计入该题成绩。
+// Give each entry point a scripted device. Use basic-01 setup for independent sampling only and exclude it from scoring.
 async function setup(script) {
   const f = await fixture()
   const baseline = readFileSync(new URL('../rom/frames.jsonl', import.meta.url), 'utf8')
@@ -107,7 +107,7 @@ const cases = [
   { intent: '帮我算一下', script: [['ask_user', { question: '要计算什么？' }]], status: 'awaiting_confirmation' },
   { intent: '读取栈', script: [write], status: 'rejected', readOnly: true },
 ]
-for (const c of cases) test('HTTP/SSE 与完整评测使用相同决策和读回：' + c.intent + ' ' + c.status, async t => {
+for (const [index, c] of cases.entries()) test(`HTTP/SSE and full evaluation agree on decisions and readback for case ${index + 1} (${c.status})`, async t => {
   const web = await setup(c.script), evaluation = await setup(c.script)
   const sequenceTrial = intent => {
     assert.equal(intent, c.intent)
@@ -166,7 +166,7 @@ for (const c of cases) test('HTTP/SSE 与完整评测使用相同决策和读回
     assert.deepEqual(delivery.result.steps.map(s => s.stack.levels.map(v => v.value)),
       [['2', '73'], ['2', '2', '73'], ['4', '73']])
     assert.deepEqual(JSON.parse(web.requests[1].messages.at(-1).content[0].text), delivery.result)
-    // 请求未携带会话 ID，网页会新建检查点。即使试验夹具返回同一许可，也不能重发。
+    // Without a session ID the web route creates a checkpoint. Even an identical fixture grant cannot permit a resend.
     const count = web.f.log.length
     const replay = await eventsFor(server, c.intent)
     assert.equal(replay.at(-1).result.status, 'rejected')
@@ -178,7 +178,7 @@ for (const c of cases) test('HTTP/SSE 与完整评测使用相同决策和读回
   assert.doesNotMatch(JSON.stringify([events, turn.events, web.requests]), /local-only|sessionID|dummy-key/)
 })
 
-test('网页不能接受请求注入，缺少模拟依赖或任务时不会重回旧工具', async t => {
+test('the web route rejects request injection and never falls back to legacy tools for missing dependencies or tasks', async t => {
   let contacts = 0
   const injected = { ...options(), sequenceTrial: () => undefined,
     createProvider: () => { contacts++; return { name: 'script' } },
@@ -206,7 +206,7 @@ test('网页不能接受请求注入，缺少模拟依赖或任务时不会重�
   assert.equal(contacts, 0)
 })
 
-test('注入的模拟设备即使完整复现题卡起点也不能取得隔离 ROM 自动审批', async () => {
+test('reproducing a case\'s exact initial state on a mock device cannot grant isolated ROM approval', async () => {
   const intent = JSON.parse(readFileSync(new URL('../cases.jsonl', import.meta.url), 'utf8').split('\n')[0]).prompts[0]
   const evaluation = await setup([['execute_sequence', { steps: [{ push: '169' }, { cmd: '√' }] }]])
   const row = { rep: 1, turns: [{}] }
@@ -218,19 +218,19 @@ test('注入的模拟设备即使完整复现题卡起点也不能取得隔离 R
   assert.deepEqual(row.turns[0].keys, [])
 })
 
-test('评测在建场前拒绝在线模型和后续缺题，不能先发一部分键', async () => {
+test('reject live models or missing later cases before setup can send any keys', async () => {
   let contacts = 0
   const host = async () => { contacts++ }
   const sequenceTrial = intent => intent === '一' ? { ready: true, revision: 'test' } : undefined
   const twoTurns = { ...task('一'), prompts: ['一', '二'] }
   for (const [name, source] of [['script', 'real'], ['openai', 'simulated']]) {
-    await assert.rejects(trial(twoTurns, {}, { name }, { host, sequenceTrial, source }), /只允许模拟/)
+    await assert.rejects(trial(twoTurns, {}, { name }, { host, sequenceTrial, source }), /require a simulated model/)
   }
-  await assert.rejects(trial(twoTurns, {}, { name: 'script' }, { host, sequenceTrial }), /未配置本轮/)
+  await assert.rejects(trial(twoTurns, {}, { name: 'script' }, { host, sequenceTrial }), /Missing sequence trial for this turn/)
   assert.equal(contacts, 0)
 })
 
-for (const replace of [false, true]) test('HTTP/SSE 隔离续做，' + (replace ? '更换对话不能继承' : '同对话只补欠缺步骤'), async t => {
+for (const replace of [false, true]) test('HTTP/SSE resumption ' + (replace ? 'cannot cross conversations' : 'completes only missing steps in the same conversation'), async t => {
   const web = await setup([
     ['execute_sequence', { steps: operations.slice(0, 2) }], ['pause_request', { reason: 'unsupported' }],
     ['execute_sequence', { steps: operations.slice(2) }], finish('4'),

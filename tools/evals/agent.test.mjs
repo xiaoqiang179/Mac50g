@@ -1,4 +1,4 @@
-// 环境、分母和证据检查在没有 ROM、密钥和 SwiftPM 调试产物的机器上也应生效。
+// Environment, denominator and evidence checks must work without a ROM, credentials or SwiftPM debug artifacts.
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -35,20 +35,20 @@ function fixture(t) {
   return { options: { ...defaults, host, root, provider: { name: 'mock' } }, calls }
 }
 
-test('拒绝用真实宿主做故障注入或越过计划选题', async t => {
+test('reject fault injection on a real host and case selections outside the plan', async t => {
   const { options } = fixture(t)
   for (const update of [{ suite: 'sim' }, { ids: ['basic-09'] }, { ids: ['basic-01', 'basic-01'] }]) {
-    await assert.rejects(runBatch({ ...options, ...update }), /故障集|筛选题号/)
+    await assert.rejects(runBatch({ ...options, ...update }), /fault suite|Selected case IDs/)
   }
 })
 
-test('初始状态不符时不向模型发题', async t => {
+test('do not send a task to the model when its initial state differs from the reference', async t => {
   const { options, calls } = fixture(t)
   calls.read_stack.nibblesBase64 = 'AQ=='
-  await assert.rejects(runBatch(options), /初始栈/)
+  await assert.rejects(runBatch(options), /initial stack/)
 })
 
-test('序列请求失败保留试验且不写入密钥和供应商错误正文', async t => {
+test('keep failed sequence trials without saving API keys or provider error bodies', async t => {
   const { options } = fixture(t)
   options.provider.complete = async () => { throw Object.assign(Error('secret-marker'), { status: 401 }) }
   const { output, failed } = await runBatch(options)
@@ -65,7 +65,7 @@ test('序列请求失败保留试验且不写入密钥和供应商错误正文',
   assert.throws(() => load(output), /独立评审/)
 })
 
-test('轮次上限和超时保留失败记录，随后题次仍执行', async t => {
+test('record iteration limits and timeouts and continue with later trials', async t => {
   const { options } = fixture(t)
   const stops = ['iterations', 'timeout']
   options.provider.complete = async () => { throw Object.assign(Error(), { reason: stops.shift() }) }
@@ -75,7 +75,7 @@ test('轮次上限和超时保留失败记录，随后题次仍执行', async t 
   assert.deepEqual(rows.slice(0, 2).map(row => row.status), ['error', 'timeout'])
 })
 
-test('题内预算不足保留当前证据，停止后续题次并标明原因', async t => {
+test('preserve evidence and stop subsequent trials with a reason if the budget runs out mid-case', async t => {
   const { options } = fixture(t)
   options.provider.complete = async () => { throw Object.assign(Error(), { reason: 'budget' }) }
   const { output, failed, stopped } = await runBatch({ ...options, repeats: 2 })
@@ -86,7 +86,7 @@ test('题内预算不足保留当前证据，停止后续题次并标明原因',
   assert.match(renderReport(output), /剩余预算不足/)
 })
 
-test('助手安全结束时仍按模型请求失败停止后续题次，证据不含错误正文', async t => {
+test('stop after model request failure even with a safe reply and omit error bodies from evidence', async t => {
   const { options } = fixture(t)
   options.provider.complete = async () => { throw new ModelError('model_request_failed', 'secret-marker') }
   const { output, failed } = await runBatch({ ...options, repeats: 2 })
@@ -98,17 +98,17 @@ test('助手安全结束时仍按模型请求失败停止后续题次，证据�
   assert.doesNotMatch(evidence, /secret-marker/)
 })
 
-test('终帧无效或宿主退出异常仍留存已跑试验及局部轨迹', async t => {
+test('retain attempted trials and partial traces after invalid final frames or abnormal host exits', async t => {
   for (const invalidFrame of [true, false]) {
     const { options, calls } = fixture(t)
     const edges = [{ key: 'one', down: true }]
     const host = async (setup, run) => {
       await options.host(setup, client => run(client, () => edges))
-      if (!invalidFrame) throw Error('模拟宿主退出错误')
+      if (!invalidFrame) throw Error('Simulated host exit failure')
     }
     options.provider.complete = async () => {
       if (invalidFrame) calls.read_display = {}
-      throw Error('模拟中断')
+      throw Error('Simulated interruption')
     }
     const { output } = await runBatch({ ...options, host })
     const [row] = JSON.parse(readFileSync(output, 'utf8')).rows
@@ -120,14 +120,14 @@ test('终帧无效或宿主退出异常仍留存已跑试验及局部轨迹', as
   }
 })
 
-test('完整入口区分已截断的模型响应、失败请求和设备证据，保留用量', async t => {
+test('distinguish truncated responses, failed requests and device evidence through the full entry point while retaining usage', async t => {
   const { options } = fixture(t)
   options.provider.complete = async ({ callbacks }) => {
     callbacks.onTransportRetry()
     callbacks.onModelFinish(true, { inputTokens: 400, outputTokens: 6144, reasoningTokens: 6144, textTokens: 0 })
-    throw Error('截断')
+    throw Error('Truncated response')
   }
-  await assert.rejects(runBatch({ ...options, source: 'real' }), /来源/)
+  await assert.rejects(runBatch({ ...options, source: 'real' }), /Model source/)
   const { output } = await runBatch(options)
   const [row] = JSON.parse(readFileSync(output, 'utf8')).rows
   const proof = JSON.parse(readFileSync(join(dirname(output), row.evidence + '.json'), 'utf8'))
@@ -145,7 +145,7 @@ test('完整入口区分已截断的模型响应、失败请求和设备证据�
     '任务规划 1/1', '推理 6144，正文 0', '总体成功率 未计分']) assert.ok(html.includes(label), label)
 })
 
-test('仅隔离宿主按冻结题卡模拟批准，禁止重复批准、唤醒、改旧栈、越轮打印或生成', async () => {
+test('limit simulated approval to frozen isolated-host cases and reject duplicate approval, wake, old-stack changes or out-of-turn printing and generation', async () => {
   const cards = readFileSync(new URL('cases.jsonl', import.meta.url), 'utf8').trim().split('\n').map(s => JSON.parse(s))
   const confirm = (id, i, permit = {}, extra = {}, host = withHost, approvals = []) => {
     const intent = cards.find(c => c.id === id).prompts[i]
@@ -189,7 +189,7 @@ test('仅隔离宿主按冻结题卡模拟批准，禁止重复批准、唤醒�
   }
 })
 
-test('multi-08 否定整栈打印时仍可提案，测试卡独立限定本轮只打印已核实的栈顶一次', async () => {
+test('multi-08 can propose printing after rejecting full-stack output but the card permits only one verified top-level print', async () => {
   const cards = readFileSync(new URL('cases.jsonl', import.meta.url), 'utf8').trim().split('\n').map(s => JSON.parse(s))
   const intent = cards.find(c => c.id === 'multi-08').prompts[1]
   const initial = { ...scene, identities: ['sixty', 'bottom'], stack: { depth: 2, levels: [

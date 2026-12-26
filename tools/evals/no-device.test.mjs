@@ -12,7 +12,7 @@ import { renderReport } from './report.mjs'
 
 const disabled = { deviceAccess: 'disabled' }
 const read = path => JSON.parse(readFileSync(path, 'utf8'))
-const unused = async () => assert.fail('禁用设备时不应执行此调用')
+const unused = async () => assert.fail('Unexpected call while device access is disabled')
 
 function checkBlocked(result) {
   assert.equal(result.deviceBlocked, true)
@@ -24,7 +24,7 @@ function checkBlocked(result) {
 const tool = (name, args) => ({ kind: 'tool_calls', calls: [{ id: name, name, arguments: args }] })
 const calculate = () => tool('execute_sequence', { steps: [{ push: '169' }, { cmd: '√' }] })
 
-test('完整入口仍可检索、规划和追问，但执行、清栈、恢复都不打开客户端', async t => {
+test('allow retrieval, planning and clarification without opening a client for execution, clearing or resumption', async t => {
   const intent = '用计算器求 169 的正平方根。'
   const phases = []
   const openCalculator = t.mock.fn(unused)
@@ -53,7 +53,7 @@ test('完整入口仍可检索、规划和追问，但执行、清栈、恢复�
   assert.equal(openCalculator.mock.callCount(), 0)
 })
 
-test('禁用设备的只读请求不连接客户端、不列工具、不发键', async t => {
+test('read-only requests with disabled devices never connect, list tools or send keys', async t => {
   const openCalculator = t.mock.fn(unused)
   checkBlocked(await runAssistant({
     intent: '请读栈顶', options: disabled, openCalculator, sequenceReview: { confirm: unused },
@@ -62,7 +62,7 @@ test('禁用设备的只读请求不连接客户端、不列工具、不发键',
   assert.equal(openCalculator.mock.callCount(), 0)
 })
 
-test('禁用设备时零次建场，规划结果不能被 ROM 计分器接收', async t => {
+test('skip setup when the device is disabled and reject planning results in the ROM scorer', async t => {
   const root = mkdtempSync(join(tmpdir(), 'mac50g-planning-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const host = t.mock.fn(unused)

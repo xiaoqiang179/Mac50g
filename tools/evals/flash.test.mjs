@@ -22,7 +22,7 @@ function response(usage, reason = 'stop', delta = reason === 'stop' ? { content:
     { headers: { 'Content-Type': 'text/event-stream' } })
 }
 
-test('Flash 仅发送至指定思考模型，按用量结算，丢失响应后即使重启也不能突破总预算', async t => {
+test('use only the configured Flash thinking model, settle actual usage and respect the cap after response loss and restart', async t => {
   const path = directory(t)
   let count = 0
   const send = async (url, init) => {
@@ -42,11 +42,11 @@ test('Flash 仅发送至指定思考模型，按用量结算，丢失响应后�
   assert.equal(budget(path).upper, 64)
   await assert.rejects(call())
   assert.equal(budget(path).upper, 64 + 2_331_072)
-  await assert.rejects(call(), /剩余预算不足/)
+  await assert.rejects(call(), /Insufficient budget/)
   assert.equal(count, 2)
 })
 
-test('空正文截断仍保留用量回调和错误，按一次总输出结算', async t => {
+test('retain the usage callback and truncation error for an empty answer and charge total output once', async t => {
   const path = directory(t)
   const send = async () => response({ prompt_tokens: 400, completion_tokens: 6144, total_tokens: 6544,
     completion_tokens_details: { reasoning_tokens: 6144 } }, 'length')
@@ -59,22 +59,22 @@ test('空正文截断仍保留用量回调和错误，按一次总输出结算',
   assert.deepEqual(budget(path), { limit: 3_000_000, upper: 49_952, calls: 1, settled: 1, input: 400, output: 6144 })
 })
 
-test('预算缺口在建场前停止，用量缺报不退款、不再请求', async t => {
+test('stop before setup on a budget shortfall and keep the reservation without retrying when usage is missing', async t => {
   const path = directory(t)
   const send = t.mock.fn(async () => response(undefined))
   const config = { apiKey: 'local-only', path, send }
-  assert.throws(() => meteredFlash({ ...config, yuan: 2.331071 }), /2\.331072 元/)
+  assert.throws(() => meteredFlash({ ...config, yuan: 2.331071 }), /CNY 2\.331072/)
   const provider = meteredFlash({ ...config, yuan: 2.331072 })
   await provider.complete(request)
   assert.equal(budget(path).upper, 2_331_072)
   const host = t.mock.fn()
   await assert.rejects(runBatch({ root: path, provider, host,
-    suite: 'quick', repeats: 1, version: 'unit', env: 'offline', ids: ['basic-01'] }), /剩余预算不足/)
+    suite: 'quick', repeats: 1, version: 'unit', env: 'offline', ids: ['basic-01'] }), /Insufficient budget/)
   assert.equal(host.mock.callCount(), 0)
   assert.equal(send.mock.callCount(), 1)
 })
 
-test('已收到用量的无效工具调用按终帧结算，预算仍可用于下一轮', async t => {
+test('settle an invalid tool call from final usage and leave the remaining budget available for the next turn', async t => {
   const path = directory(t)
   const usage = { prompt_tokens: 20, completion_tokens: 3 }
   const send = async () => response(usage, 'tool_calls', {

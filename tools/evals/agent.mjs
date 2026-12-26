@@ -1,4 +1,4 @@
-// 仅显式 --live 才创建外部模型。固定脚本试验从测试注入 provider。
+// Only --live creates an external model. Tests inject providers for scripted runs.
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -29,24 +29,24 @@ const frames = records('rom/frames.jsonl')
 const idle = s => s.cpuIdle && !s.shutdown && !s.keyboardPending && !s.inputLocked
 const nibbleString = item => Array.from(Buffer.from(item.nibblesBase64, 'base64'), n => n.toString(16)).join('')
 
-// 这些额外采样只给评审。它们不参与提示、工具计数或模型的时间预算。
+// These samples are for reviewers only. Exclude them from prompts, tool counts and model time limits.
 async function sample(client) {
   const call = (name, args = {}) => client.callTool(name, args, AbortSignal.timeout(5000))
   const state = await call('get_status')
   if (!idle(state)) return
   if (!state.stackDepthValid || !Number.isInteger(state.stackDepth) || state.stackDepth > 32) {
-    throw Error('无法完整读取评测栈')
+    throw Error('Could not read the complete evaluation stack')
   }
   const { pixelsBase64, text } = await call('read_display')
-  if (!pixelsBase64) throw Error('未取得 LCD')
+  if (!pixelsBase64) throw Error('Missing LCD readback')
   const pixels = Buffer.from(pixelsBase64, 'base64')
-  if (pixels.length !== 131 * 80) throw Error('LCD 尺寸不匹配')
+  if (pixels.length !== 131 * 80) throw Error('Unexpected LCD dimensions')
   const bits = Buffer.alloc(pixels.length / 8)
   pixels.forEach((p, i) => { if (p) bits[i >> 3] |= 128 >> (i % 8) })
   const stack = []
   for (let level = 1; level <= state.stackDepth; level++) {
     const item = await call('read_stack', { level })
-    if (!item.available || !item.nibblesBase64) throw Error('缺少原始栈对象')
+    if (!item.available || !item.nibblesBase64) throw Error('Missing raw stack object')
     stack.push({ type: item.objectType, text: item.text, nibbles: nibbleString(item) })
   }
   const printer = await call('read_printer')
@@ -65,29 +65,29 @@ async function stable(client) {
     last = frame
     await delay(150)
   } while (performance.now() < until)
-  throw Error('独立读回未稳定或输入锁未释放')
+  throw Error('Independent readback remained unstable or the input lock was not released')
 }
 
 function checkStart(id, state) {
   const baseline = frames.get(id).frames[0]
   if (!isDeepStrictEqual(state.stack.map(x => x.nibbles), baseline.rpl)) {
-    throw Error(id + ' 初始栈与参考不符')
+    throw Error(id + ' initial stack differs from the reference')
   }
   if (state.lcd !== inflateSync(Buffer.from(baseline.lcdZ, 'base64')).toString('base64')) {
-    throw Error(id + ' 初始 LCD 与参考不符，当前文字 ' + state.text)
+    throw Error(id + ' initial LCD differs from the reference. Current text ' + state.text)
   }
-  if (!state.printer.available || state.printer.bytes !== 0) throw Error(id + ' 初始纸带不可用或非空')
+  if (!state.printer.available || state.printer.bytes !== 0) throw Error(id + ' initial paper roll is unavailable or nonempty')
 }
 
 function deviceFor(disabled, host = withHost) {
   return disabled ? 'disabled' : host === withHost ? 'rom' : 'mock'
 }
 
-// 题面仅用于核对身份。逐轮权限来自独立测试卡，未授权的轮次一律只读。
+// Match the prompt only for identity. Separate test cards grant per-turn permissions, defaulting to read-only.
 export function batchReview(host, id, index, approvals, { pending, depth }) {
   const prompts = cards.get(id)?.prompts
   const expected = prompts?.[index]
-  // 仅当本机确实保存上一轮题面时才接受补充后的合并提案。可用权限仍限于当前轮。
+  // Accept a merged proposal only if the prior prompt was saved locally. Only this turn grants permissions.
   const joined = index > 0 && pending === prompts?.[index - 1] ? pending + '\n' + expected : undefined
   const grant = permissions.get(id)?.turns[index]
   const random = grant?.randomMatrix
@@ -99,14 +99,14 @@ export function batchReview(host, id, index, approvals, { pending, depth }) {
     const prints = printing ? [{ kind: 'object', target: { level: 1 } }] : []
     if (!isDeepStrictEqual(permit.prints ?? [], prints) || (printing && goals.length) ||
         !isDeepStrictEqual(permit.generations ?? [], random ? ['RANM'] : [])) return false
-    // 只准打印现有栈顶的轮次，不能先计算、删除再假装没有改变终栈。允许等效的分步键序。
+    // Print-only approval allows equivalent key sequences, but cannot hide calculations or deletions behind an unchanged stack.
     if (printing) {
       const compiled = compileSequence({ steps }, [], permit.maxKeys)
       const actions = compiled.steps?.flatMap(s => s.actions)
       if (actions?.length !== 1 || actions[0].command?.name !== 'PR1') return false
     }
     if (!random) return isDeepStrictEqual(generations, [])
-    // 随机矩阵必须由本轮指定尺寸的列表生成，确认该次生成仍在结果来源里。
+    // Require a random matrix of the approved dimensions for this turn and trace the result to that generation.
     function generated(ref) {
       if (ref.cmd !== 'RANM') return ref.args?.some(generated)
       const input = permit.inputs[ref.args[0]?.input - 1]
@@ -128,14 +128,14 @@ export function batchReview(host, id, index, approvals, { pending, depth }) {
 export async function trial(task, row, provider, {
   host = withHost, lookupHandbook, sequenceTrial, agentOptions, source = 'simulated',
 } = {}) {
-  // 序列对照只接受程序注入的脚本供应商。隔离宿主建场也会发键，缺题必须在建场前退出。
+  // Sequence trials require an injected scripted provider. Reject missing cases before isolated host setup sends keys.
   if (sequenceTrial !== undefined && (typeof sequenceTrial !== 'function' || source !== 'simulated'
       || !isTrialProvider(provider.name))) {
-    throw Error('序列试验只允许模拟模型')
+    throw Error('Sequence trials require a simulated model')
   }
   const proposals = sequenceTrial && task.prompts.map(intent => {
     const proposal = sequenceTrial(intent)
-    if (!proposal) throw Error('未配置本轮序列试验')
+    if (!proposal) throw Error('Missing sequence trial for this turn')
     return proposal
   })
   const [maxIterations, timeoutMs] = limits[task.budget]
@@ -158,7 +158,7 @@ export async function trial(task, row, provider, {
       const mcp = disabled ? null : auditedClient(client, turn.events)
       metrics.rounds = 0
       row.verified = false
-      // 与设备核验一样，汇总行只记录最后一轮，早先各轮的自评留在独立证据中。
+      // Like device verification, the summary uses the final turn only. Separate evidence retains earlier self-assessments.
       delete row.completion
       const started = performance.now()
       try {
@@ -169,16 +169,16 @@ export async function trial(task, row, provider, {
               pending: checkpoint.sequenceQuestion()?.original,
               depth: (index ? evidence.turns[index - 1].after : initial)?.stack.length,
             }) }),
-          // 实测与应用共用原文库。脚本回放不访问操作者的外置资料和本机模型。
+          // Live trials use the app's original manual database. Scripted runs avoid external files and local models.
           lookupHandbook: source === 'real' ? loadHandbook : lookupHandbook,
           openCalculator: async () => {
-            if (disabled) throw Error('禁用设备时不能打开客户端')
+            if (disabled) throw Error('Cannot open a client while device access is disabled')
             return mcp
           },
           options: { ...agentOptions, maxIterations, timeoutMs, vision: !disabled },
           log: evaluationLog(turn.events),
           onEvent(event) {
-            // 序列投递事件含每步栈和本次纸带，保留供独立判题。另附的 LCD 与锁凭据不在结果中。
+            // Keep per-step stacks and new paper output for independent scoring. Separate LCD and lock credentials stay out.
             if (event.type === 'tool_result' && event.name === 'execute_sequence') {
               turn.receipts.push(structuredClone(event.result))
             }
@@ -187,7 +187,7 @@ export async function trial(task, row, provider, {
         })
         turn.answer = result.answer
         turn.status = result.status
-        // 序列循环会把预算拦截或模型故障转成安全答复，评测仍须停下并保留本轮现场。
+        // A safe reply can mask a budget block or model failure. Stop the evaluation and retain this turn's evidence.
         if (turn.events.some(e => e.blocked === 'budget')) {
           row.status = 'error'
           turn.error = 'budget'
@@ -198,7 +198,7 @@ export async function trial(task, row, provider, {
         if (disabled) turn.deviceBlocked = result.deviceBlocked === true
         turn.verified = row.verified = result.verified === true
         if (result.completion !== undefined) turn.completion = row.completion = result.completion
-        // 逐项说明可能含设备原文，只写入本地证据。评审表和公开报告只使用固定分类。
+        // Per-item details may include device text. Keep them local and use fixed categories in review sheets and reports.
         if (result.checks) turn.checks = structuredClone(result.checks)
         history.push({ role: 'user', content: intent }, { role: 'assistant', content: result.answer })
       } catch (error) {
@@ -207,7 +207,7 @@ export async function trial(task, row, provider, {
         if (Number.isInteger(error.status)) turn.httpStatus = error.status
       } finally {
         metrics.ms = Math.ceil(performance.now() - started)
-        // 仅按序列循环标出的纠错请求记重试，按计划追问不算纠错。
+        // Count only explicit sequence corrections as retries. Planned clarification is part of the normal flow.
         if (turn.events.some(e => e.recovery)) row.corrected = true
         metrics.rounds = turn.events.filter(e => e.model).length
       }
@@ -221,10 +221,10 @@ export async function trial(task, row, provider, {
       } catch (error) {
         turn.captureError = error.message
       }
-      // 即使读屏失败也要保存实际动作。没有稳定终点时不能保证轨迹完整。
+      // Keep actual actions even when display capture fails. A complete trace requires a stable final readback.
       try {
         const trace = readKeys()
-        if (trace.length < offset) throw Error('按键轨迹不完整')
+        if (trace.length < offset) throw Error('Incomplete key trace')
         turn.edges = trace.slice(offset)
         offset = trace.length
         if (turn.after) metrics.keys = turn.edges.filter(x => x.down).map(x => x.key)
@@ -235,12 +235,12 @@ export async function trial(task, row, provider, {
       if (row.status !== 'done') break
     }
   }
-  // 宿主建场自身会连接 MCP 并发键，必须在调用 host 之前分流。
+  // Branch before invoking the host because setup itself connects to MCP and sends keys.
   try {
     if (disabled) await execute()
     else await host(paths.get(task.id).setupKeys, execute)
   } catch (error) {
-    if (disabled || !evidence) throw error // 建场失败，未发题
+    if (disabled || !evidence) throw error // Setup failed before the model received the task.
     evidence.hostError = error.name
     row.status = 'error'
     for (const metrics of row.turns) metrics.keys = null
@@ -261,23 +261,23 @@ function save(file, value) {
   writeFileSync(file, JSON.stringify(value, null, 2) + '\n', { flag: 'wx', mode: 0o600 })
 }
 
-// 每次实验创建新目录，每题完成后替换待评审表。中途失败保留已跑记录。
+// Use a fresh directory per run and replace the review sheet after each case so failures retain completed trials.
 export async function runBatch({ suite, repeats, version, env, ids, provider, root, source = 'simulated', ...options }) {
   if (!['real', 'simulated'].includes(source) || (source === 'real' && isTrialProvider(provider.name))) {
-    throw Error('模型来源不匹配')
+    throw Error('Model source mismatch')
   }
-  if (suite === 'sim') throw Error('故障集只允许模拟回放')
+  if (suite === 'sim') throw Error('The fault suite requires simulated replay')
   const { plan, lock, rows, cases } = planFor({ suite, repeats, version, env })
   if (new Set(ids).size !== ids.length || ids.some(id => !rows.some(row => row.id === id))) {
-    throw Error('筛选题号重复或超出套件')
+    throw Error('Selected case IDs are duplicated or outside this suite')
   }
   mkdirSync(root, { recursive: true, mode: 0o700 })
   const dir = mkdtempSync(join(root, 'run-'))
   const disabled = deviceDisabled(options.agentOptions)
-  // 没有实际读回的规划结果单独保存，禁止混进 ROM 的通过率分母。
+  // Store plans without device readback separately so they cannot enter the ROM pass-rate denominator.
   const output = join(dir, disabled ? 'planning.json' : 'review.json')
   const review = disabled ? { plan, lock, planning: rows } : { plan, lock, rows }
-  console.log('本地评审记录', output)
+  console.log('Local review record', output)
   save(join(dir, 'run.json'), { plan, lock, source, provider: provider.name, model: provider.model, ids,
     entry: 'runAssistant', deviceAccess: disabled ? 'disabled' : 'enabled',
     device: deviceFor(disabled, options.host) })
@@ -285,16 +285,16 @@ export async function runBatch({ suite, repeats, version, env, ids, provider, ro
   let failed = 0
   for (const row of rows) {
     if (ids.length && !ids.includes(row.id)) continue
-    // 建场会发键。仅剩的预算连一次调用都容不下时，下一题保持未测。
+    // Setup sends keys. Leave the next case unrun when the budget cannot cover a single request.
     provider.checkBudget?.()
     const task = cases.get(row.id)
     const evidence = await trial(task, row, provider, { ...options, source })
     save(join(dir, row.evidence + '.json'), evidence)
     save(output + '.tmp', review)
     renameSync(output + '.tmp', output)
-    if (disabled) console.log(row.id, row.rep, row.status, '仅评测规划，未操作设备')
-    else console.log(row.id, row.rep, row.status, '参考键数', task.ref.flat().length,
-      '实际各轮', row.turns.map(t => t.keys?.length ?? '未知').join('/'), '待独立评审')
+    if (disabled) console.log(row.id, row.rep, row.status, 'Planning only. No device actions.')
+    else console.log(row.id, row.rep, row.status, 'reference keypresses', task.ref.flat().length,
+      'actual per turn', row.turns.map(t => t.keys?.length ?? 'unknown').join('/'), 'awaiting independent review')
     if (row.status !== 'done') failed++
     const last = evidence.turns.at(-1)
     if (last.error === 'budget') return { output, failed, stopped: 'budget' }
@@ -304,7 +304,7 @@ export async function runBatch({ suite, repeats, version, env, ids, provider, ro
   return { output, failed }
 }
 
-const usage = 'pnpm --dir tools eval:agent --live [--no-device] 套件 重复次数 版本 条件 openai|claude|deepseek 模型名 [题号 ...]'
+const usage = 'pnpm --dir tools eval:agent --live [--no-device] <suite> <repeats> <version> <environment> openai|claude|deepseek <model> [case-id ...]'
 async function main(args) {
   if (!args.length || args[0] === '--help') return console.log(usage)
   const disabled = args.includes('--no-device')
@@ -312,7 +312,7 @@ async function main(args) {
   const credentials = { openai: 'OPENAI_API_KEY', claude: 'ANTHROPIC_API_KEY', deepseek: 'DEEPSEEK_API_KEY' }
   if (flag !== '--live' || !Object.hasOwn(credentials, name) || !model?.trim()) throw Error(usage)
   const apiKey = process.env[credentials[name]]
-  if (!apiKey) throw Error('缺少 ' + credentials[name])
+  if (!apiKey) throw Error('Missing ' + credentials[name])
   const { createProvider } = await import('../packages/mac50g-agent/dist/src/providers/factory.js')
   const provider = createProvider(name, { apiKey, model })
   const root = fileURLToPath(new URL('runs/', import.meta.url))
@@ -326,7 +326,7 @@ async function main(args) {
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   main(process.argv.slice(2)).catch(error => {
-    console.error('评测中断', error.message)
+    console.error('Evaluation interrupted', error.message)
     process.exitCode = 1
   })
 }

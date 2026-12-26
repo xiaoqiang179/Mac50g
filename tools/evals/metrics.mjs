@@ -1,4 +1,4 @@
-// 保留动作、执行响应与 Agent 自己取得的读回，不写锁凭据、系统提示和模型内部字段。
+// Keep actions, execution responses and agent readbacks. Exclude lock credentials, system prompts and model internals.
 export function auditedClient(client, events) {
   return {
     listTools: signal => client.listTools(signal),
@@ -6,7 +6,7 @@ export function auditedClient(client, events) {
       const started = performance.now()
       const event = { mcp: name }
       if (name === 'press_keys' || name === 'hold_key' || name === 'read_stack') {
-        // 只保留评审需要的动作参数，宿主令牌与 ROM 会话标识不随评测结果落盘。
+        // Save only action arguments needed for review. Omit host tokens and ROM session IDs.
         const { token, sessionID, writeID, ...request } = args
         event.request = request
       }
@@ -37,7 +37,7 @@ const handbookIssues = new Set(['db_missing', 'db_incompatible', 'runtime_unavai
   'image_missing', 'image_invalid', 'image_budget', 'text_budget', 'no_hits', 'cancelled'])
 const originalLookup = data => data.id === 'original-handbook' && data.name === 'search_hp50g_manual'
 
-// 只摘取本机原文检索的可核对编号和用量。外置库的文件名、图像数据和错误详情不能随结果落盘。
+// Save verifiable IDs and usage from local manual retrieval. Omit external filenames, images and error details.
 function handbookEvidence(result) {
   const list = value => Array.isArray(value) ? value : []
   const blockId = value => typeof value === 'string' && /^[A-Z]\d{3,6}$/.test(value)
@@ -57,13 +57,13 @@ function handbookEvidence(result) {
   }
 }
 
-// 仅摘取计数、用量和计时依据。错误正文、供应商报文、思考过程不进入评测文件。
+// Extract only counts, usage and timing evidence. Exclude error text, provider messages and model reasoning.
 export function evaluationLog(events) {
   return {
     write(type, data) {
       if (type === 'model_request') events.push({ model: data.phase })
       if (type === 'model_error' && data.blocked === 'budget') {
-        // 模型串行请求，锁内拒发时将刚登记的请求改记为预算拦截，保留此前已结算的用量。
+        // Requests run serially. A budget rejection under lock replaces the latest request and preserves settled usage.
         const pending = events.at(-1)
         if (pending?.model === data.phase) events[events.length - 1] = { blocked: 'budget', phase: data.phase }
         return
@@ -89,7 +89,7 @@ const sum = (items, field) => items.every(e => Number.isFinite(e[field]) && e[fi
   ? items.reduce((acc, e) => acc + e[field], 0) : null
 
 function modelUsage(models, complete) {
-  // 只汇总 SDK 已确认的正文与推理分项，旧证据缺项时保留未知。
+  // Sum only SDK-confirmed answer and reasoning counts. Missing fields in earlier evidence remain unknown.
   const usage = models.map(e => e.usage ?? {})
   const tokens = field => complete && usage.length ? sum(usage, field) : null
   return {
@@ -110,7 +110,7 @@ export function summarizeEvents(events, { elapsedMs = null, keys = null } = {}) 
       ? Array.isArray(e.result?.accepted) ? e.result.accepted.length : null
       : e.result?.accepted === true ? 1 : null,
   }))
-  // 有请求未结算或用量缺项时，不把部分费用误报为全量。模型、工具和 MCP 时间有嵌套。
+  // Incomplete usage or unsettled requests preclude a total cost. Model, tool and MCP timings overlap.
   const complete = models.length === requests && models.every(e => typeof e.responded === 'boolean')
   const phases = Object.fromEntries([...new Set(events.filter(e => e.model).map(e => e.model))].map(phase => {
     const replies = models.filter(e => e.modelResult === phase)
