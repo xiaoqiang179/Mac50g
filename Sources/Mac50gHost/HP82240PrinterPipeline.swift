@@ -49,6 +49,31 @@ package enum HP82240PaperReadback: Codable, Sendable, Equatable {
 }
 
 package final class HP82240PrinterPipeline: @unchecked Sendable {
+    // The saved core is never mutated or exposed. Each restore owns a new deep copy.
+    package final class Checkpoint: @unchecked Sendable {
+        fileprivate let printer: OpaquePointer
+        fileprivate let rawData: Data
+        fileprivate let correctedByteCount: UInt64
+        fileprivate let errorByteCount: UInt64
+        fileprivate let lastInputCycle: UInt64
+        fileprivate let infraredDrops: UInt64
+        fileprivate let serialDrops: UInt64
+
+        fileprivate init?(_ source: HP82240PrinterPipeline) {
+            guard let data = source.currentRawData(),
+                  let copy = hp82240_printer_clone(source.printer) else { return nil }
+            printer = copy
+            rawData = data
+            correctedByteCount = source.correctedByteCount
+            errorByteCount = source.errorByteCount
+            lastInputCycle = source.lastInputCycle
+            infraredDrops = source.infraredDrops
+            serialDrops = source.serialDrops
+        }
+
+        deinit { hp82240_printer_destroy(printer) }
+    }
+
     private enum Command: Sendable {
         case setPower(Bool)
         case advance
@@ -56,7 +81,8 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
         case replaceRawData(Data)
     }
 
-    private let printer: OpaquePointer
+    private var printer: OpaquePointer
+    private let logPayloads: Bool
     private let commandLock = NSLock()
     private var commands: [Command] = []
     private var transportBytes = [
@@ -77,23 +103,72 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
     private var failureCode: Int32?
     private var hasTransportWarning = false
     private var performedOperation = false
-    private var lastSnapshotRawByteCount: UInt64 = 0
-    private var snapshotRawData = Data()
+    private var snapshotRawData: Data?
+    private var infraredDropOffset: UInt64 = 0
+    private var serialDropOffset: UInt64 = 0
+    private var infraredDrops: UInt64 { transportState.droppedByteCount &+ infraredDropOffset }
+    private var serialDrops: UInt64 { serialState.droppedByteCount &+ serialDropOffset }
     // Core generation also changes on append. Replace the ID only when the worker clears or replaces the roll.
     // A matching prefix alone cannot establish that the worker appended to the old roll.
     private var paperID = UUID()
 
-    package init?() {
+    package init?(logPayloads: Bool = true) {
         guard let printer = hp82240_printer_create() else {
             return nil
         }
         self.printer = printer
+        self.logPayloads = logPayloads
         hpemu48_legacy_copy_printer_transport_state(&transportState)
         hpemu48_legacy_copy_serial_transport_state(&serialState)
     }
 
     deinit {
         hp82240_printer_destroy(printer)
+    }
+
+    // The worker owns both the machine and printer here. Machine snapshots omit
+    // queued transport bytes and any unfinished IR frame, so require a quiet boundary.
+    private func transportIsIdle() -> Bool {
+        var infrared = HPEmu48LegacyPrinterTransportState()
+        var serial = HPEmu48LegacySerialTransportState()
+        hpemu48_legacy_copy_printer_transport_state(&infrared)
+        hpemu48_legacy_copy_serial_transport_state(&serial)
+        return infrared.queuedByteCount == 0 && serial.queuedByteCount == 0 &&
+            infrared.frameStarted == 0 && infrared.frameHalfBitCount == 0
+    }
+
+    package func makeCheckpoint() -> Checkpoint? {
+        commandLock.withLock {
+            guard commands.isEmpty, transportIsIdle(), failureCode == nil,
+                  !hasTransportWarning else { return nil }
+            return Checkpoint(self)
+        }
+    }
+
+    package func restoreCheckpoint(_ checkpoint: Checkpoint) -> Bool {
+        commandLock.withLock {
+            guard transportIsIdle(),
+                  let copy = hp82240_printer_clone(checkpoint.printer) else { return false }
+            commands.removeAll()
+            hp82240_printer_destroy(printer)
+            printer = copy
+            correctedByteCount = checkpoint.correctedByteCount
+            errorByteCount = checkpoint.errorByteCount
+            lastInputCycle = checkpoint.lastInputCycle
+            // Machine restore resets hardware counters. Rebase them to the saved branch.
+            hpemu48_legacy_copy_printer_transport_state(&transportState)
+            hpemu48_legacy_copy_serial_transport_state(&serialState)
+            infraredDropOffset = checkpoint.infraredDrops &- transportState.droppedByteCount
+            serialDropOffset = checkpoint.serialDrops &- serialState.droppedByteCount
+            failureCode = nil
+            hasTransportWarning = false
+            pendingDirtyStart = nil
+            pendingDirtyEnd = 0
+            fullRefreshPending = true
+            snapshotRawData = checkpoint.rawData
+            paperID = UUID()
+            return true
+        }
     }
 
     package func enqueuePower(_ poweredOn: Bool) {
@@ -136,10 +211,7 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
         recordFailure(stateStatus)
 
         let replacesPaper = fullRefreshPending
-        if replacesPaper || state.rawByteCount != lastSnapshotRawByteCount {
-            lastSnapshotRawByteCount = state.rawByteCount
-            snapshotRawData = copyRawData() ?? Data()
-        }
+        snapshotRawData = currentRawData()
         let requestedStart: UInt32
         let requestedCount: UInt32
         if replacesPaper {
@@ -197,18 +269,25 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
                     ? 0
                     : requestedCount,
             changedColumns: changedColumns,
-            rawData: snapshotRawData,
+            rawData: snapshotRawData ?? Data(),
             replacesPaper: replacesPaper,
             transportQueuedByteCount: transportState.queuedByteCount,
-            transportDroppedByteCount: transportState.droppedByteCount,
+            transportDroppedByteCount: infraredDrops,
             serialQueuedByteCount: serialState.queuedByteCount,
-            serialDroppedByteCount: serialState.droppedByteCount,
+            serialDroppedByteCount: serialDrops,
             correctedByteCount: correctedByteCount,
             errorByteCount: errorByteCount,
             lastInputCycle: lastInputCycle,
             failureCode: failureCode,
             hasTransportWarning: hasTransportWarning
         )
+    }
+
+    private func currentRawData() -> Data? {
+        if let snapshotRawData, snapshotRawData.count == hp82240_printer_raw_data_size(printer) {
+            return snapshotRawData
+        }
+        return copyRawData()
     }
 
     package func copyRawData() -> Data? {
@@ -235,7 +314,7 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
         // Readback must preserve queued bytes and dirty regions, and a failed copy must never look like an empty roll.
         let size = hp82240_printer_raw_data_size(printer)
         guard size <= maximumBytes else { return .oversized }
-        guard !fullRefreshPending, failureCode == nil, !hasTransportWarning,
+        guard let snapshotRawData, failureCode == nil, !hasTransportWarning,
               snapshotRawData.count == size else { return .unavailable }
         return .captured(paperID: paperID, rawData: snapshotRawData)
     }
@@ -282,20 +361,7 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
 
         guard !values.isEmpty else { return }
 
-        transportBurstIndex &+= 1
-        let burst = transportBurstIndex
-        let cycle = lastInputCycle
-        let count = values.count
-        let hex = values.map { String(format: "%02X", Int($0)) }.joined(separator: " ")
-        let ascii = String(values.map { byte -> Character in
-            byte >= 0x20 && byte <= 0x7E
-                ? Character(UnicodeScalar(byte))
-                : Character(".")
-        })
-        printerTransportLogger.info(
-            "[PRINTER-RX] burst=\(burst, privacy: .public) cycle=\(cycle, privacy: .public) bytes=\(count, privacy: .public) hex=\(hex, privacy: .public) ascii=\(ascii, privacy: .public)"
-        )
-
+        logInput(values, source: "RX")
         writeInput(values)
     }
 
@@ -320,6 +386,13 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
 
         guard !values.isEmpty else { return }
 
+        logInput(values, source: "SERIAL")
+        writeInput(values)
+    }
+
+    private func logInput(_ values: [UInt8], source: String) {
+        // A private machine can print copied user data. Keep it out of the system log.
+        guard logPayloads else { return }
         transportBurstIndex &+= 1
         let burst = transportBurstIndex
         let cycle = lastInputCycle
@@ -331,10 +404,8 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
                 : Character(".")
         })
         printerTransportLogger.info(
-            "[PRINTER-SERIAL] burst=\(burst, privacy: .public) cycle=\(cycle, privacy: .public) bytes=\(count, privacy: .public) hex=\(hex, privacy: .public) ascii=\(ascii, privacy: .public)"
+            "[PRINTER-\(source, privacy: .public)] burst=\(burst, privacy: .public) cycle=\(cycle, privacy: .public) bytes=\(count, privacy: .public) hex=\(hex, privacy: .public) ascii=\(ascii, privacy: .public)"
         )
-
-        writeInput(values)
     }
 
     private func writeInput(_ values: [UInt8]) {
@@ -358,10 +429,12 @@ package final class HP82240PrinterPipeline: @unchecked Sendable {
                 status = hp82240_printer_advance(printer)
             case .clear:
                 fullRefreshPending = true
+                snapshotRawData = nil
                 status = hp82240_printer_clear(printer)
                 if status == HP82240StatusOK { paperID = UUID() }
             case .replaceRawData(let data):
                 fullRefreshPending = true
+                snapshotRawData = nil
                 status = data.withUnsafeBytes {
                     hp82240_printer_replace_raw_data(
                         printer,

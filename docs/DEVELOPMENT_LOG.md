@@ -914,3 +914,19 @@ Append corrections with a clear reference to the original claim. See the
   Pass all 614 tools tests, 12 checker tests and the repository language and
   documentation scans. No model ran. S2 still owns continuation, authorized
   copies and checkpoints. Agent access to the helper remains disabled.
+
+## 2026-12-26 — 0694 — Preserve the virtual printer across sandbox restores
+
+- Prepare S2 by cloning the existing HP 82240B core through the C ABI. The
+  reference printer separates clearing the roll from resetting the decoder.
+  Replaying paper bytes alone loses power, print modes and partially received
+  graphics or escape sequences. Each restore clones the saved printer again.
+- Add in-memory checkpoints to `HP82240PrinterPipeline`. Reject incomplete
+  infrared frames, pending commands and transport data. Restore diagnostics,
+  invalidate abandoned commands and publish the restored roll under a new ID.
+  Allow private sessions to suppress hex and text payloads in system logs.
+- Pass 73 focused printer, serial and infrared tests on an isolated export
+  of the staged Swift package, including four new cases that cover repeated
+  restores, equal-length rolls with different bytes, cross-instance restore,
+  power and decoder state, transport errors and counters after a machine reset.
+  The sandbox still needs to capture the printer and machine together.

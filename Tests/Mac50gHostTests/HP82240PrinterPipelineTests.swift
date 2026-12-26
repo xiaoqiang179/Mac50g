@@ -286,4 +286,126 @@ final class HP82240PrinterPipelineTests: XCTestCase {
         }
         XCTAssertEqual(raw, Data([0x42]))
     }
+
+    func testCheckpointRestoresTheRasterAndUnfinishedGraphicsOnIndependentBranches() throws {
+        let original = try XCTUnwrap(HP82240PrinterPipeline(logPayloads: false))
+        for byte in [UInt8(0x1B), 253, 0x1B, 251, 0x1B, 249] { emit(byte) }
+        // The mode commands are no longer on the roll. A byte replay would lose them.
+        original.enqueueClear()
+        original.processPendingInput()
+        hpemu48_legacy_probe_advance_cycles(123)
+        emit(0x1B)
+        emit(3)
+        emit(0xAA, missedBits: [3])
+        original.processPendingInput()
+        let saved = original.takeSnapshot()
+        XCTAssertTrue(saved.expanded && saved.underlined && saved.ecma94)
+        XCTAssertEqual(saved.graphicsRemaining, 2)
+        XCTAssertEqual(saved.correctedByteCount, 1)
+        let checkpoint = try XCTUnwrap(original.makeCheckpoint())
+        guard case .captured(let initialID, _) = original.readPaperForControl(maximumBytes: 3) else {
+            return XCTFail("Expected the original roll.")
+        }
+        var ids = Set([initialID])
+        let fresh = try XCTUnwrap(HP82240PrinterPipeline(logPayloads: false))
+        for pipeline in [original, fresh, fresh] {
+            pipeline.enqueueRawDataReplacement(Data([1, 2, 3]))
+            pipeline.processPendingInput()
+            _ = pipeline.takeSnapshot()
+            pipeline.enqueueAdvance()
+            XCTAssertTrue(pipeline.restoreCheckpoint(checkpoint))
+            guard case .captured(let id, let bytes) = pipeline.readPaperForControl(maximumBytes: 3) else {
+                return XCTFail("Expected an immediately readable restored roll.")
+            }
+            XCTAssertTrue(ids.insert(id).inserted)
+            XCTAssertEqual(bytes, Data([0x1B, 3, 0xAA]))
+            XCTAssertEqual(pipeline.takeSnapshot(), saved)
+            emit(0xBB)
+            emit(0xCC)
+            pipeline.processPendingInput()
+            let continued = pipeline.takeSnapshot()
+            XCTAssertEqual(continued.graphicsRemaining, 0)
+            XCTAssertEqual(continued.rawData, bytes + Data([0xBB, 0xCC]))
+            XCTAssertEqual(Array(continued.changedColumns.prefix(6)), [0xAA, 0xAA, 0xBB, 0xBB, 0xCC, 0xCC])
+        }
+    }
+
+    func testCheckpointKeepsPowerAndAnUnfinishedEscapeSeparateFromTheRoll() throws {
+        let pipeline = try XCTUnwrap(HP82240PrinterPipeline(logPayloads: false))
+        emit(0x1B)
+        pipeline.processPendingInput()
+        let pending = try XCTUnwrap(pipeline.makeCheckpoint())
+        emit(253)
+        pipeline.enqueuePower(false)
+        pipeline.processPendingInput()
+        let off = try XCTUnwrap(pipeline.makeCheckpoint())
+        pipeline.enqueuePower(true)
+        pipeline.processPendingInput()
+        XCTAssertTrue(pipeline.restoreCheckpoint(off))
+        sendSerialA()
+        pipeline.processPendingInput()
+        let ignored = pipeline.takeSnapshot()
+        XCTAssertFalse(ignored.poweredOn)
+        XCTAssertTrue(ignored.expanded)
+        XCTAssertEqual(ignored.rawData, Data([0x1B, 253]))
+        XCTAssertTrue(pipeline.restoreCheckpoint(pending))
+        let resumed = pipeline.takeSnapshot()
+        XCTAssertTrue(resumed.poweredOn && resumed.escapePending)
+        emit(251)
+        pipeline.processPendingInput()
+        let result = pipeline.takeSnapshot()
+        XCTAssertTrue(result.underlined)
+        XCTAssertFalse(result.expanded || result.escapePending)
+        XCTAssertEqual(result.rawData, Data([0x1B, 251]))
+    }
+
+    func testCheckpointRequiresDrainedTransportAndCompleteInfraredFrames() throws {
+        let pipeline = try XCTUnwrap(HP82240PrinterPipeline(logPayloads: false))
+        let empty = try XCTUnwrap(pipeline.makeCheckpoint())
+        pipeline.enqueueAdvance()
+        XCTAssertNil(pipeline.makeCheckpoint())
+        pipeline.processPendingInput()
+        emit(0x41)
+        XCTAssertNil(pipeline.makeCheckpoint())
+        XCTAssertFalse(pipeline.restoreCheckpoint(empty))
+        pipeline.processPendingInput()
+        sendSerialA()
+        XCTAssertNil(pipeline.makeCheckpoint())
+        pipeline.processPendingInput()
+        XCTAssertEqual(pipeline.copyRawData(), Data([4, 0x41, 0x41]))
+        emit(0x35, toggledBits: [8])
+        pipeline.processPendingInput()
+        XCTAssertNil(pipeline.makeCheckpoint())
+        emit(0x42)
+        pipeline.processPendingInput()
+        XCTAssertNotNil(pipeline.makeCheckpoint())
+        for var bit in frameHalfBits(for: 0x43).prefix(18) {
+            XCTAssertEqual(hpemu48_legacy_probe_write_io(0x1D, &bit, 1), HPEmu48LegacyStatusOK)
+        }
+        pipeline.processPendingInput()
+        XCTAssertNil(pipeline.makeCheckpoint())
+        XCTAssertFalse(pipeline.restoreCheckpoint(empty))
+    }
+
+    func testCheckpointPreservesRecoveredDiagnosticsAcrossMachineReset() throws {
+        let pipeline = try XCTUnwrap(HP82240PrinterPipeline(logPayloads: false))
+        for _ in 0...256 {
+            emit(0x41)
+            sendSerialA()
+        }
+        pipeline.processPendingInput()
+        XCTAssertNil(pipeline.makeCheckpoint())
+        pipeline.enqueueClear()
+        pipeline.processPendingInput()
+        let recovered = try XCTUnwrap(pipeline.makeCheckpoint())
+        hpemu48_legacy_probe_reset()
+        XCTAssertTrue(pipeline.restoreCheckpoint(recovered))
+        emit(0x42)
+        pipeline.processPendingInput()
+        let snapshot = pipeline.takeSnapshot()
+        XCTAssertEqual(snapshot.transportDroppedByteCount, 1)
+        XCTAssertEqual(snapshot.serialDroppedByteCount, 1)
+        XCTAssertFalse(snapshot.hasTransportWarning)
+        XCTAssertEqual(snapshot.rawData, Data([0x42]))
+    }
 }

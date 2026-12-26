@@ -435,6 +435,15 @@ HP82240Printer *hp82240_printer_create(void) {
     }
 }
 
+HP82240Printer *hp82240_printer_clone(const HP82240Printer *printer) {
+    // Replaying the roll loses modes retained across a clear or reset by power-on.
+    try {
+        return printer ? new HP82240Printer(*printer) : nullptr;
+    } catch (const std::bad_alloc &) {
+        return nullptr;
+    }
+}
+
 void hp82240_printer_destroy(HP82240Printer *printer) {
     delete printer;
 }

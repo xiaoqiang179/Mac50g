@@ -48,6 +48,8 @@ typedef struct HP82240PrinterState {
 } HP82240PrinterState;
 
 HP82240Printer *hp82240_printer_create(void);
+/* The caller owns the independent copy, including the unfinished protocol state. */
+HP82240Printer *hp82240_printer_clone(const HP82240Printer *printer);
 void hp82240_printer_destroy(HP82240Printer *printer);
 
 HP82240Status hp82240_printer_set_power(
