@@ -134,7 +134,7 @@ class PdfKnowledgeBaseTests(unittest.TestCase):
                 build_pdf.index_text(db, document, [1], 'localhost')
             item = {'kind': 'screen', 'location': 'center', 'description': '真实屏幕样例'}
             with patch.object(build_pdf, 'analyze_page', return_value=([item], 'deepseek-flash', {})) as vision:
-                with patch.object(build_pdf, 'embed', side_effect=RuntimeError('分离缓存验证')):
+                with patch.object(build_pdf, 'embed', side_effect=RuntimeError('simulated embedding failure after caching the vision response')):
                     with self.assertRaises(RuntimeError):
                         build_pdf.index_vision(db, document, [1], 'localhost', pdf, 'test', 1)
                 with patch.object(build_pdf, 'embed', return_value=[VECTOR]):

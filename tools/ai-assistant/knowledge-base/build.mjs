@@ -15,7 +15,7 @@ const endpoint = new URL(host.includes('://') ? host : `http://${host}`);
 if (!['http:', 'https:'].includes(endpoint.protocol) ||
     !['127.0.0.1', 'localhost', '[::1]'].includes(endpoint.hostname) ||
     endpoint.username || endpoint.password) {
-  throw new Error('OLLAMA_HOST 必须是本机 Ollama 地址');
+  throw new Error('OLLAMA_HOST must specify a local Ollama endpoint');
 }
 
 async function ollama(path, body) {
@@ -27,7 +27,7 @@ async function ollama(path, body) {
     signal: AbortSignal.timeout(120_000),
   });
   if (!response.ok) {
-    throw new Error(`Ollama ${path} 返回 ${response.status} ${await response.text()}`);
+    throw new Error(`Ollama ${path} returned ${response.status} ${await response.text()}`);
   }
   return response.json();
 }
@@ -36,7 +36,7 @@ async function modelDigest() {
   const { models } = await ollama('/api/tags');
   const digest = models.find((item) => item.name === model)?.digest;
   if (!/^[0-9a-f]{64}$/i.test(digest ?? '')) {
-    throw new Error(`找不到 ${model} 的模型摘要，请先在本机运行 ollama pull ${model}`);
+    throw new Error(`No digest found for ${model}. Run ollama pull ${model} locally first.`);
   }
   return digest;
 }
@@ -63,7 +63,7 @@ function readSections(text) {
     if (heading) headings.push({ index, level: heading[1].length, title: heading[2] });
   }
   if (headings[0]?.level !== 1) {
-    throw new Error('手册章节缺少一级标题');
+    throw new Error('Manual chapter has no top-level heading');
   }
 
   let parentTitle = '';
@@ -79,7 +79,7 @@ function readSections(text) {
 
 function packVector(vector) {
   if (vector.length !== dimensions || !vector.every(Number.isFinite) || !vector.some((value) => value !== 0)) {
-    throw new Error(`Ollama 未返回有效的 ${dimensions} 维向量`);
+    throw new Error(`Ollama did not return a valid ${dimensions}-dimensional embedding`);
   }
   const buffer = Buffer.alloc(dimensions * 4);
   vector.forEach((value, index) => buffer.writeFloatLE(value, index * 4));
@@ -88,7 +88,7 @@ function packVector(vector) {
 
 async function buildDatabase() {
   const files = (await readdir(skillsDirectory)).filter((file) => /^hp50g-ch\d{2}-.+\.md$/.test(file)).sort();
-  if (!files.length) throw new Error('没有找到 HP 50g 手册章节');
+  if (!files.length) throw new Error('No HP 50g manual chapters found');
 
   const digest = await modelDigest();
   const tempDirectory = await mkdtemp(join(outputDirectory, '.build-'));
@@ -132,7 +132,7 @@ async function buildDatabase() {
       for (const file of files) {
         const bytes = await readFile(join(skillsDirectory, file));
         const chunks = readSections(bytes.toString('utf8'));
-        if (!chunks.length) throw new Error(`${file} 没有可索引的小节`);
+        if (!chunks.length) throw new Error(`${file} contains no sections to index`);
         const { lastInsertRowid } = addDocument.run(
           `tools/ai-assistant/skills/${file}`, createHash('sha256').update(bytes).digest('hex'),
         );
@@ -142,16 +142,16 @@ async function buildDatabase() {
           truncate: false,
           input: chunks.map(({ section, text }) => `${file}\n${section}\n\n${text}`),
         });
-        if (embeddings.length !== chunks.length) throw new Error(`${file} 的向量数量不匹配`);
+        if (embeddings.length !== chunks.length) throw new Error(`Embedding count mismatch in ${file}`);
         chunks.forEach(({ section, startLine, endLine, text }, index) => {
           addChunk.run(lastInsertRowid, section, startLine, endLine, text, packVector(embeddings[index]));
         });
-        console.log(`${file} ${chunks.length} 个片段`);
+        console.log(`${file}: ${chunks.length} chunks`);
       }
-      if (await modelDigest() !== digest) throw new Error('构建期间 Ollama 模型发生变化');
+      if (await modelDigest() !== digest) throw new Error('The Ollama model changed during the build');
       db.exec('COMMIT');
       if (db.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok') {
-        throw new Error('SQLite 完整性检查失败');
+        throw new Error('SQLite integrity check failed');
       }
     } finally {
       db.close();

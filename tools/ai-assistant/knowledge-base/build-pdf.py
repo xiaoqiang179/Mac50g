@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""逐页提取、理解和索引 HP 50g 原版 PDF。"""
+"""Extract, analyze and index original HP 50g PDF manuals one page at a time."""
 
 import argparse
 import base64
@@ -25,8 +25,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 DEFAULT_DB = Path(__file__).resolve().parent / 'local' / 'manuals.sqlite'
 EMBEDDING_MODEL = 'qwen3-embedding:0.6b'
 DIMENSIONS = 1024
-# 同一官方 Q8_0 GGUF 权重（SHA-256 06507c7b…）在两次 Ollama 导入时的
-# manifest 摘要不同；旧库正文、视觉及摘要向量复算逐字节一致。
+# Two Ollama imports of the same official Q8_0 GGUF weights (SHA-256 06507c7b…)
+# yielded different manifest digests. Text, visual and summary vectors matched the old database byte for byte.
 EQUIVALENT_EMBEDDING_DIGESTS = {
     '8b752ab34efb5f17a84567801ec213e5d2c2da504b5501775cec3588258cc13d',
     '189b49bd611bfe97dc070d280a20698f3937e220d41beacfaa56198a015a2716',
@@ -65,7 +65,7 @@ class NoRedirect(HTTPRedirectHandler):
 class ServiceError(RuntimeError):
     def __init__(self, service, status):
         self.status = status
-        super().__init__(f'{service} 返回 HTTP {status}')
+        super().__init__(f'{service} returned HTTP {status}')
 
 
 def request_json(url, service, body=None, token=None, attempts=4, timeout=120):
@@ -89,7 +89,7 @@ def request_json(url, service, body=None, token=None, attempts=4, timeout=120):
                        else 2 ** attempt)
         except (URLError, TimeoutError) as error:
             if attempt == attempts - 1:
-                raise RuntimeError(f'{service} 连接失败：{error}') from None
+                raise RuntimeError(f'Connection to {service} failed: {error}') from None
             time.sleep(2 ** attempt)
 
 
@@ -100,7 +100,7 @@ def ollama_endpoint():
             endpoint.hostname not in ('localhost', '127.0.0.1', '::1') or
             endpoint.username or endpoint.password or endpoint.path not in ('', '/') or
             endpoint.query or endpoint.fragment):
-        raise ValueError('OLLAMA_HOST 必须是本机 Ollama 的 HTTP 地址')
+        raise ValueError('OLLAMA_HOST must specify a local Ollama HTTP endpoint')
     return f'{endpoint.scheme}://{endpoint.netloc}'
 
 
@@ -109,7 +109,7 @@ def embedding_digest(endpoint):
     for model in payload['models']:
         if model['name'] == EMBEDDING_MODEL and re.fullmatch('[0-9a-f]{64}', model['digest']):
             return model['digest']
-    raise RuntimeError(f'找不到本机 Ollama 模型 {EMBEDDING_MODEL}')
+    raise RuntimeError(f'Local Ollama model not found: {EMBEDDING_MODEL}')
 
 
 def compatible_embedding_digest(first, second):
@@ -123,11 +123,11 @@ def embed(endpoint, texts):
         'model': EMBEDDING_MODEL, 'dimensions': DIMENSIONS, 'truncate': False, 'input': texts,
     })['embeddings']
     if len(result) != len(texts):
-        raise ValueError('Ollama 向量数量与输入不一致')
+        raise ValueError('Ollama returned a different number of embeddings than inputs')
     vectors = []
     for vector in result:
         if len(vector) != DIMENSIONS or not all(math.isfinite(x) for x in vector) or not any(vector):
-            raise ValueError('Ollama 返回了无效的 1024 维向量')
+            raise ValueError('Ollama returned an invalid 1024-dimensional embedding')
         vectors.append(struct.pack(f'<{DIMENSIONS}f', *vector))
     return vectors
 
@@ -144,7 +144,7 @@ def extract_pages(pdf):
     if pages and not pages[-1].strip():
         pages.pop()
     if len(pages) != expected:
-        raise ValueError(f'PDF 标记 {expected} 页，文本提取返回 {len(pages)} 页')
+        raise ValueError(f'The PDF declares {expected} pages but text extraction returned {len(pages)}')
     return pages
 
 
@@ -155,10 +155,10 @@ def select_pages(spec, count):
     for part in spec.split(','):
         bounds = re.fullmatch(r'(\d+)(?:-(\d+))?', part.strip())
         if not bounds:
-            raise ValueError(f'无效页码范围：{part}')
+            raise ValueError(f'Invalid page range: {part}')
         first, last = int(bounds[1]), int(bounds[2] or bounds[1])
         if not 1 <= first <= last <= count:
-            raise ValueError(f'页码范围必须在 1-{count}：{part}')
+            raise ValueError(f'Page range outside 1-{count}: {part}')
         selected.update(range(first, last + 1))
     return sorted(selected)
 
@@ -175,7 +175,7 @@ def open_database(path):
         return db
     if version or existing:
         db.close()
-        raise ValueError(f'目标文件已有其他表结构：{path}')
+        raise ValueError(f'The output file has a different schema: {path}')
     db.executescript('''
         BEGIN IMMEDIATE;
         CREATE TABLE pdf_documents (
@@ -249,12 +249,12 @@ def advanced_printed_page(text):
 
 def command_name(title):
     name = title.split()[0]
-    # Store 键在 PDF 文本层被编码成控制字符；原图为实心向右三角。
+    # The PDF text layer encodes Store as a control character. The original glyph is a solid right-pointing triangle.
     return '▸' if name == '\x01' else name
 
 
 def advanced_entries(pages):
-    """按参考手册命令标题及菜单表行切分，跨页延续上一条。"""
+    """Split on command headings and menu table rows, continuing entries across page breaks."""
     reference_lines = []
     menu_lines = []
     for page, text in pages:
@@ -331,7 +331,7 @@ def pin_embedding(db, endpoint):
             previous = db.execute('SELECT value FROM pdf_settings WHERE key = ?', (key,)).fetchone()[0]
             compatible = compatible_embedding_digest(previous, value) if key == 'embedding_digest' else previous == value
             if not compatible:
-                raise ValueError(f'知识库的 {key} 已固定为其他值，请使用原模型或新建数据库')
+                raise ValueError(f'The index pins {key} to a different value. Use the original model or create a new database.')
 
 
 def text_chunks(text, maximum=2400):
@@ -390,7 +390,7 @@ def index_text(db, document, numbers, endpoint):
         vectors = iter(embed(endpoint, [section for _, sections in batch for section in sections]))
         for page, sections in batch:
             store_chunks(db, document, page, 'text', sections, [next(vectors) for _ in sections])
-        print(f'已索引正文 {min(offset + len(batch), len(rows))}/{len(rows)} 页', flush=True)
+        print(f'Indexed text on {min(offset + len(batch), len(rows))}/{len(rows)} pages', flush=True)
 
 
 def analyze_page(pdf, number, key):
@@ -428,23 +428,23 @@ def analyze_page(pdf, number, key):
             items = parse_vision(result)
         except (AttributeError, IndexError, KeyError, TypeError, ValueError) as error:
             error_message = str(error)
-            print(f'PDF 第 {number} 页视觉 JSON 无效，尝试 {attempt + 1}/3', file=sys.stderr, flush=True)
+            print(f'Invalid vision JSON on PDF page {number}, attempt {attempt + 1}/3', file=sys.stderr, flush=True)
         else:
             return items, result.get('model', VISION_MODEL), result.get('usage') or {}
-    raise ValueError(f'PDF 第 {number} 页未返回完整的视觉 JSON：{error_message}')
+    raise ValueError(f'Incomplete vision JSON on PDF page {number}: {error_message}')
 
 
 def parse_vision(result):
     choice = result['choices'][0]
     if choice['finish_reason'] != 'stop':
-        raise ValueError(f'结束原因：{choice["finish_reason"]}')
+        raise ValueError(f'Finish reason: {choice["finish_reason"]}')
     items = json.loads(choice['message']['content'])['items']
     if not isinstance(items, list) or not all(
         isinstance(item, dict) and item.get('kind') in KINDS and
         isinstance(item.get('location'), str) and isinstance(item.get('description'), str) and
         item['description'].strip() for item in items
     ):
-        raise ValueError('视觉 JSON 结构不符合约定')
+        raise ValueError('Unexpected vision JSON structure')
     return items
 
 
@@ -465,7 +465,7 @@ def index_vision(db, document, numbers, endpoint, pdf, key, jobs):
             items = json.loads(row['vision_json'])
         sections = [f'{item["kind"]} | {item["location"]}\n{item["description"]}' for item in items]
         store_chunks(db, document, page, 'visual', sections, embed(endpoint, sections))
-        print(f'已索引视觉 PDF 第 {page} 页，{len(sections)} 条', flush=True)
+        print(f'Indexed {len(sections)} visual sections on PDF page {page}', flush=True)
 
     def needs_vision(row):
         return row['vision_json'] is None or row['vision_version'] != VISION_VERSION
@@ -492,11 +492,11 @@ def index_vision(db, document, numbers, endpoint, pdf, key, jobs):
                     rejected.append(row['page_number'])
                     print(error, file=sys.stderr, flush=True)
                 except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
-                    errors.append(f'第 {row["page_number"]} 页：{error}')
+                    errors.append(f'Page {row["page_number"]}: {error}')
             if errors:
-                raise RuntimeError('视觉处理暂停，重跑可继续。' + '；'.join(errors))
+                raise RuntimeError('Vision processing paused. Rerun to resume. ' + ' | '.join(errors))
     if rejected:
-        raise RuntimeError('以下页尚未完成视觉索引，重跑可继续：' + ','.join(map(str, rejected)))
+        raise RuntimeError('Rerun to finish visual indexing for these pages: ' + ','.join(map(str, rejected)))
 
 
 def api_key(use_keychain):
@@ -509,18 +509,18 @@ def api_key(use_keychain):
     else:
         key = os.environ.get('DEEPSEEK_API_KEY', '').strip()
     if not key:
-        raise ValueError('视觉步骤需要 DEEPSEEK_API_KEY，或使用 --keychain 读取助手中已保存的密钥')
+        raise ValueError('The vision stage requires DEEPSEEK_API_KEY or --keychain to read the key saved in the assistant')
     return key
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('pdf', type=Path, help='本地 PDF 路径，可重复运行以追加不同手册')
-    parser.add_argument('--db', type=Path, default=DEFAULT_DB, help='本地 SQLite 路径')
+    parser.add_argument('pdf', type=Path, help='local PDF path. Run again with another manual to append it')
+    parser.add_argument('--db', type=Path, default=DEFAULT_DB, help='local SQLite path')
     parser.add_argument('--phase', choices=('extract', 'text', 'vision', 'all'), default='all')
-    parser.add_argument('--pages', help='索引的 PDF 页码，例 30,90-92。默认全部页')
-    parser.add_argument('--jobs', type=int, choices=range(1, 9), default=3, help='视觉请求并发数')
-    parser.add_argument('--keychain', action='store_true', help='读取 Mac50g 原生助手已保存的 DeepSeek 密钥')
+    parser.add_argument('--pages', help='PDF pages to index, e.g. 30,90-92 (default: all pages)')
+    parser.add_argument('--jobs', type=int, choices=range(1, 9), default=3, help='maximum number of concurrent vision requests')
+    parser.add_argument('--keychain', action='store_true', help='read the DeepSeek key saved by the native Mac50g assistant')
     args = parser.parse_args()
 
     pdf = args.pdf.resolve(strict=True)
@@ -530,8 +530,8 @@ def main():
         doc_id = document['id']
         if pdf.name == ADVANCED_REFERENCE:
             entries = index_advanced_reference(db, doc_id)
-            print(f'已索引命令说明 {sum(entry[0] == "command" for entry in entries)} 条、'
-                  f'菜单路径 {sum(entry[0] == "menu" for entry in entries)} 条', flush=True)
+            print(f'Indexed {sum(entry[0] == "command" for entry in entries)} commands and '
+                  f'{sum(entry[0] == "menu" for entry in entries)} menu paths', flush=True)
         if args.phase != 'extract':
             endpoint = ollama_endpoint()
             pin_embedding(db, endpoint)

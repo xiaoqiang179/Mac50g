@@ -204,3 +204,13 @@ Append corrections with a clear reference to the original claim. See the
 - All four replay checks passed, including the documented examples. All 21 tests
   in the combined sequence baseline, replay, scoring, preflight, review and trial
   run passed. Checked whitespace and ran CodeGraph sync.
+
+## 2026-12-26 — 0625 — Clarify manual indexing and embedding failures
+
+- Translated contributor-facing comments and messages in the summary, PDF and
+  query embedding tools and a simulated test failure. Preserved the model prompts,
+  extraction rules, embedding protocol and bilingual input fixtures.
+- All eight PDF indexing tests passed. Checked the PDF help, JavaScript syntax,
+  invalid embedding arguments, empty batch and nonlocal server rejection. Ran
+  CodeGraph sync and whitespace checks. No weights, online models or index rebuild
+  were required.
