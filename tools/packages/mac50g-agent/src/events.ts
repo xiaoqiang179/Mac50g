@@ -1,4 +1,4 @@
-import type { Language, status } from './language.js';
+import type { LocalizedText, status } from './language.js';
 import { sequenceInputSchema, sequenceTool } from './sequence/input.js';
 // The web service streams observable progress over SSE. Match AgentResult fields
 // so the UI can render tool calls, reasoning status, and readbacks as they arrive.
@@ -7,7 +7,7 @@ export type AgentEvent =
   | ReturnType<typeof status>
   | { type: 'tool_start'; id: string; name: string; args: Record<string, unknown> }
   | { type: 'tool_result'; id: string; name: string; args: Record<string, unknown>;
-      result?: unknown; error?: string; errorText?: Record<Language, string> }
+      result?: unknown; error?: string; errorText?: LocalizedText }
   | (Partial<import('./task-verification.js').TaskReview> & {
       type: 'evidence';
       status?: import('./task-verification.js').TaskStatus;

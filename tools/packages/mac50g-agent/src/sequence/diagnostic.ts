@@ -1,4 +1,4 @@
-import type { Language } from '../language.js';
+import type { LocalizedText } from '../language.js';
 import { sequenceEn } from '../locales/sequence-en.js';
 import { sequenceZhHans } from '../locales/sequence-zh-Hans.js';
 
@@ -12,6 +12,6 @@ export class SequenceProblem extends Error {
   }
 }
 
-export function errorTextFor(diagnostic?: SequenceDiagnostic): Record<Language, string> | undefined {
+export function errorTextFor(diagnostic?: SequenceDiagnostic): LocalizedText | undefined {
   return diagnostic && { en: sequenceEn[diagnostic], 'zh-Hans': sequenceZhHans[diagnostic] };
 }

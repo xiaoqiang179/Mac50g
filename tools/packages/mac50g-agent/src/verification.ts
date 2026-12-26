@@ -1,10 +1,16 @@
-import { localText, type Language } from './language.js';
+import { bothLanguages, selectedText, type Language, type LocalizedText } from './language.js';
 
 export interface Consistency {
   readBack: boolean;
   verified: boolean;
   mismatch: boolean;
   reason: string;
+  reasonText: LocalizedText;
+}
+
+export function verificationReason(key: 'missing' | 'verified' | 'mismatch' | 'references', language?: Language) {
+  const reasonText = bothLanguages(text => text.verification[key]);
+  return { reason: selectedText(reasonText, language), reasonText };
 }
 
 /**
@@ -13,10 +19,9 @@ export interface Consistency {
  */
 export function checkSequenceClaim(claim: { values: string[]; prints: number },
     levels: readonly { value: string | null }[], prints: number, language?: Language): Consistency {
-  const text = localText(language).verification;
   const readBack = levels.every(level => level.value !== null);
   const verified = readBack && levels.length === claim.values.length && prints === claim.prints &&
     levels.every((level, i) => level.value === claim.values[i]);
   return { readBack, verified, mismatch: readBack && !verified,
-    reason: !readBack ? text.missing : verified ? text.verified : text.mismatch };
+    ...verificationReason(!readBack ? 'missing' : verified ? 'verified' : 'mismatch', language) };
 }

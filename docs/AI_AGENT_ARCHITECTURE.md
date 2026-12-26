@@ -412,7 +412,9 @@ development build registers the tool on its default path.
 For a host-generated failure, the adapter selects the message in the request
 language. Omitting the language preserves the Chinese fallback. Web events and
 debugger traces also carry an optional `errorText` pair for switching languages
-while the view is open. The pair and diagnostic key stay outside the model JSON.
+while the view is open. For host-generated stop and verification reasons the
+trace also records both display strings in `reasonText`. Model answers and questions
+retain their original wording. Both pairs and the key stay outside the model JSON.
 The original code, step, input receipt, and any recorded device data remain
 unchanged. Recordings without a diagnostic key retain their original message.
 

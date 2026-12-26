@@ -96,6 +96,7 @@ test('Declining review sends no keys and delivers one consistent answer, event, 
     assert.equal(tool.error, expected);
     assert.deepEqual(tool.errorText, { en: sequenceEn.reviewDeclined, 'zh-Hans': sequenceZhHans.reviewDeclined });
     assert.deepEqual(rows.find(r => r.stage === 'sequence_rejected')?.errorText, tool.errorText);
+    assert.deepEqual(rows.find(r => r.stage === 'finish')?.reasonText, tool.errorText);
     assert.deepEqual(rows.find(r => r.type === 'tool_result')?.errorText, tool.errorText);
   }
 });
@@ -122,6 +123,9 @@ test('Lost and partial receipts retain their transmission state and never trigge
       assert.equal(verify?.inputSent, lost ? null : true);
       assert.deepEqual(verify?.accepted, lost ? null : ['two']);
       assert.deepEqual(verify?.errorText, tool.errorText);
+      const final = rows.find(r => r.stage === 'finish');
+      assert.equal(final?.reason, answer.answer);
+      assert.deepEqual(final?.reasonText, tool.errorText);
       if (!lost) assert.deepEqual(rows.find(r => r.stage === 'receipt')?.errorText, tool.errorText);
       assert.doesNotMatch(JSON.stringify([rows, answer]), /private transport detail/);
     }

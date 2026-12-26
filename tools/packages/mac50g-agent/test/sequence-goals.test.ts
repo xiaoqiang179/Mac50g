@@ -143,6 +143,9 @@ test('Verification reasons follow the request language without translating the c
     assert.equal(ok.answer, '实测 42');
     for (const verdict of [ok, wrong, missing, invalid]) {
       assert.equal(/\p{Script=Han}/u.test(verdict.reason), language !== 'en');
+      assert.equal(verdict.reasonText[language ?? 'zh-Hans'], verdict.reason);
+      assert.doesNotMatch(verdict.reasonText.en, /\p{Script=Han}/u);
+      assert.match(verdict.reasonText['zh-Hans'], /\p{Script=Han}/u);
       if (!verdict.verified) assert.equal(verdict.answer, verdict.reason);
     }
     assert.notEqual(missing.reason, wrong.reason);

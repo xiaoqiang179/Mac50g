@@ -2,7 +2,7 @@ import { abortable, isAbortError, isTimeoutReason, RunStopped, throwIfAborted } 
 import { deviceDisabled, type AgentResult } from '../agent.js';
 import { compactMessages } from '../context.js';
 import { boundTranscript, routeUserContent, sequenceHistory } from '../history.js';
-import { localText, status } from '../language.js';
+import { bothLanguages, localText, selectedText, status, type LocalizedText } from '../language.js';
 import { DEFAULT_MAX_ITERATIONS } from '../limits.js';
 import type { ConversationMessage } from '../providers/provider.js';
 import { ModelError } from '../providers/models.js';
@@ -49,10 +49,15 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
     confirmedSteps: params.turn.resume?.progress.steps.length, uncertain: !!params.turn.resume?.progress.uncertain,
   });
   const local = localText(language);
-  const text = local.sequence;
-  const { interrupted } = text;
+  const notice = (key: keyof typeof local.sequence) => bothLanguages(t => t.sequence[key]);
+  const interrupted = notice('interrupted');
 
-  function finish(state: TaskStatus, answer: string, reason = answer, review?: TaskReview): AgentResult {
+  function finish(state: TaskStatus, response: string | LocalizedText,
+      detail?: { reason: string; reasonText?: LocalizedText; review?: TaskReview }): AgentResult {
+    const answer = typeof response === 'string' ? response : selectedText(response, language);
+    const reason = detail?.reason ?? answer;
+    const reasonText = detail?.reasonText ?? (typeof response === 'string' ? undefined : response);
+    const review = detail?.review;
     const snapshot = explicitRead ? passive ?? controller.initial() : undefined;
     const top = (last ? last.stack : snapshot?.stack)?.levels[0];
     const displayText = (last ? last.display : snapshot?.frame?.display)?.text;
@@ -66,30 +71,31 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       checkpoint?.finish(evidence.verified);
       if (evidence.verified) checkpoint?.sequence.verify(params.sequenceTrial.revision);
     }
-    trace?.decision('finish', state, { reason, calls, stalled, corrections, readBack: evidence.readBack,
+    trace?.decision('finish', state, { reason, reasonText, calls, stalled, corrections, readBack: evidence.readBack,
       completion: review?.completion });
     onEvent?.({ type: 'evidence', ...structuredClone(evidence), reason });
     return { ...evidence, answer, keys, toolCallCount: calls };
   }
 
-  const stop = (reason: string) => finish(keys.length || (params.turn.resume && explicitRead) ? 'partial' : 'rejected', reason);
+  const stop = (reason: string | LocalizedText) =>
+    finish(keys.length || (params.turn.resume && explicitRead) ? 'partial' : 'rejected', reason);
   function invalid(code = 'invalid_arguments') {
     trace?.decision('proposal', 'rejected', { error: { code } });
-    if (supplement) return finish(supplement.status, supplement.answer, supplement.reason, supplement.review);
-    return stop(text.invalidAction);
+    if (supplement) return finish(supplement.status, supplement.answer, supplement);
+    return stop(notice('invalidAction'));
   }
   try {
     if (params.turn.resume || params.turn.reference) {
       // Read twice under a short lock, then release before sharing state. On failure, never let the model
       // reconstruct an old plan.
       if (deviceDisabled(options)) {
-        return { ...finish('rejected', text.deviceDisabled), deviceBlocked: true };
+        return { ...finish('rejected', notice('deviceDisabled')), deviceBlocked: true };
       }
       const scene = await controller.observe();
       const progress = controller.progress();
       if (!scene || !progress || !controller.current()) {
         const uncertain = !!params.turn.resume?.progress.uncertain;
-        return finish(uncertain ? 'unknown' : 'rejected', text.staleResume);
+        return finish(uncertain ? 'unknown' : 'rejected', notice('staleResume'));
       }
       completedSteps = progress.steps.length;
       explicitRead = true;
@@ -167,9 +173,9 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         if (parsed.data.reason === 'cancel') {
           checkpoint?.sequence.cancel();
           checkpoint?.setSequenceQuestion();
-          return stop(text.pendingCancelled);
+          return stop(notice('pendingCancelled'));
         }
-        return stop(keys.length ? interrupted : text.paused);
+        return stop(keys.length ? interrupted : notice('paused'));
       }
       if (call.name === 'ask_user') {
         const parsed = question.safeParse(args);
@@ -189,7 +195,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
           // A passive power-off read has no stack or tape. Empty claims
           // cannot establish a successful calculation.
           if (!parsed.success || parsed.data.values.length || parsed.data.prints) return invalid();
-          return stop(text.off);
+          return stop(notice('off'));
         }
         // Passive reads share the claim schema but have no steps or prints. Existing values cannot count as
         // results from this turn.
@@ -200,6 +206,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         trace?.decision('finish_task', verdict?.status ?? 'insufficient', {
           claim: parsed.data, source: readOnly ? 'passive' : 'sequence',
           reason: !parsed.success ? 'invalid_claim' : !evidence ? 'missing_evidence' : verdict?.reason,
+          reasonText: verdict?.reasonText,
           completion: verdict?.review?.completion, evidence: evidence && { levels: evidence.levels, prints: evidence.prints },
         });
         if (verdict?.verified) {
@@ -215,10 +222,10 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
             continue;
           }
           if (keys.length || params.turn.resume) checkpoint?.setSequenceQuestion();
-          return finish(readOnly ? 'readback' : verdict.status, verdict.answer, verdict.reason, verdict.review);
+          return finish(readOnly ? 'readback' : verdict.status, verdict.answer, verdict);
         }
         if (++corrections > Math.min(1, options?.verificationRetries ?? 1) || iteration >= max) {
-          if (verdict) return finish(verdict.status, verdict.answer, verdict.reason);
+          if (verdict) return finish(verdict.status, verdict.answer, verdict);
           return !parsed.success ? invalid('invalid_claim') : stop(interrupted);
         }
         // A complete receipt or passive read allows answer correction only. An unmet authorized goal can
@@ -242,7 +249,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         return { ...localAnswer(answer), toolCallCount: calls };
       }
       if (deviceDisabled(options)) {
-        return { ...finish('rejected', local.disabled),
+        return { ...finish('rejected', bothLanguages(t => t.disabled)),
           deviceBlocked: true };
       }
       if (call.name === 'read_calculator') {
@@ -279,12 +286,14 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
           // The supplement sent no keys. Return the verified partial
           // answer without erasing the earlier input.
           checkpoint?.setSequenceQuestion();
-          return finish(supplement.status, supplement.answer, result.error.message, supplement.review);
+          return finish(supplement.status, supplement.answer, {
+            reason: result.error.message, reasonText: event.errorText, review: supplement.review,
+          });
         }
         supplement = undefined;
       }
       if (result.status === 'rejected') {
-        if (result.error.wake === 'unknown') return finish('unknown', result.error.message);
+        if (result.error.wake === 'unknown') return finish('unknown', event.errorText ?? result.error.message);
         // A rejected sequence sent no task keys. Keep the previous stack and never
         // present a baseline as an execution result.
         // Preserve short-circuit order so blocked tasks consume no more corrections.
@@ -292,13 +301,13 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         trace?.decision('sequence_rejected', reason ? 'rejected' : 'retry', {
           reason: reason ?? 'retry_before_input', stalled, limit: 2, error: result.error, errorText: event.errorText,
         });
-        if (reason) return stop(result.error.message);
+        if (reason) return stop(event.errorText ?? result.error.message);
         continue;
       }
       passive = undefined;
       last = result;
-      if (last.status === 'unknown') return finish('unknown', last.error.message);
-      if (last.status === 'interrupted') return finish('partial', last.error.message);
+      if (last.status === 'unknown') return finish('unknown', event.errorText ?? last.error.message);
+      if (last.status === 'interrupted') return finish('partial', event.errorText ?? last.error.message);
       // Display only confirmed device steps against the budget. Rejected
       // drafts and closing claims cost no steps.
       completedSteps += last.executed;
@@ -308,7 +317,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       }
       stalled = 0;
     }
-    return stop(text.responseLimit);
+    return stop(notice('responseLimit'));
   } catch (error) {
     if (signal?.aborted || isAbortError(error) || error instanceof RunStopped) {
       const code = error instanceof RunStopped ? error.reason : isTimeoutReason(signal?.reason) ? 'timeout' : 'cancelled';
@@ -317,14 +326,12 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
     }
     if (error instanceof ModelError) {
       trace?.decision('model', 'error', { error: { code: error.code } });
-      if (reviewing && keys.length) {
-        return stop(error.localized(language) + ' ' + text.afterInput);
-      }
-      return stop(error.localized(language));
+      return stop(bothLanguages((t, lang) =>
+        error.localized(lang) + (reviewing && keys.length ? ' ' + t.sequence.afterInput : '')));
     }
     if (error instanceof Error && 'reason' in error && error.reason === 'budget') {
       trace?.decision('model', 'error', { error: { code: 'budget' } });
-      return stop(text.modelLimit);
+      return stop(notice('modelLimit'));
     }
     throw error;
   }

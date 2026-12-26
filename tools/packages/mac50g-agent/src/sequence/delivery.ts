@@ -1,5 +1,5 @@
 import type { AgentEvent } from '../events.js';
-import type { Language } from '../language.js';
+import { selectedText, type Language } from '../language.js';
 import type { ContentPart, ConversationMessage } from '../providers/provider.js';
 import { errorTextFor } from './diagnostic.js';
 import { sequenceInputSchema, sequenceTool } from './input.js';
@@ -20,7 +20,7 @@ export function sequenceDelivery(id: string, input: unknown, reply: unknown,
   // tool payload so a UI language change never rewrites a model exchange.
   const errorText = errorTextFor(diagnostic);
   if (errorText && result.status !== 'completed') {
-    result.error.message = errorText[language === 'en' ? 'en' : 'zh-Hans'];
+    result.error.message = selectedText(errorText, language);
   }
   const name = sequenceTool.name;
   const content: ContentPart[] = [{ type: 'text', text: JSON.stringify(result) }];

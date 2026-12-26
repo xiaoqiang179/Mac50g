@@ -559,3 +559,13 @@ Append corrections with a clear reference to the original claim. See the
   in logs instead of exposing them in the stop notice.
 - All 81 loop, review, readback, and control checks passed with local loopback
   enabled. A focused 39-test run included new language and timeout assertions.
+
+## 2026-12-26 — 0662 — Carry host stop reasons into the trace in both languages
+
+- Attached optional reasonText pairs to local verdicts and final decisions.
+  Kept the original reason, free-form model text, tool exchanges, and returned
+  answers intact. The debugger can now switch both the failed tool and its
+  final reason, including after an unconfirmed write.
+- Passed 59 loop and recovery tests and 34 focused trace and language tests.
+  A simulated review streamed through the web renderer switched English to
+  Chinese and back with zero keys sent and all six soft-key positions intact.

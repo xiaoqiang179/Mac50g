@@ -5,8 +5,8 @@ import type { SequenceProgress } from './sequence/ledger.js'
 import type { SequenceStack } from './sequence/result.js'
 import type { SequenceObservation } from "./sequence/readback.js"
 import { paperDelta } from "./sequence/paper.js"
-import { localText, type Language } from './language.js'
-import { checkSequenceClaim, type Consistency } from './verification.js'
+import type { Language } from './language.js'
+import { checkSequenceClaim, verificationReason, type Consistency } from './verification.js'
 
 export type TaskStatus = 'verified' | 'readback' | 'insufficient' | 'mismatch' | 'pending' | 'failed'
   | 'partial' | 'unknown' | 'rejected' | 'awaiting_confirmation'
@@ -160,8 +160,8 @@ export function verifySequenceTask(
   }
   const rendered = renderReview(claim, evidence)
   if (!rendered) {
-    const reason = localText(language).verification.references
-    return { ...checked, verified: false, status: 'insufficient', answer: reason, reason }
+    const notice = verificationReason('references', language)
+    return { ...checked, verified: false, status: 'insufficient', answer: notice.reason, ...notice }
   }
   // verified covers only device effects and references. Report individual
   // model judgments and the answer separately.

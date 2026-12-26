@@ -98,6 +98,8 @@ test('Preserve requests across clarification and resume and trace original messa
   await run([call('resolve_turn', { action: 'continue' }), call('ask_user', { question: '需要打印吗？' })],
     { intent: '是的' });
   assert.equal(stages('task_context')[1].resolving, true);
+  assert.equal(stages('finish')[0].reason, '是否保留操作数？');
+  assert.equal(stages('finish')[0].reasonText, undefined);
   assert.equal(stages('resolve_turn')[0].action, 'continue');
   assert.equal(stages('ask_user')[1].original, '计算 2+2\n是的');
   const history: ConversationMessage[] = [{ role: 'user', content: '保留原题' }];
@@ -119,6 +121,11 @@ test('Trace actual MCP calls, separate queuing from stable reads, and expose key
   const { run, stages, host, events } = await setup();
   const result = await run([submit, call('finish_task', claimFor(['4']))]);
   assert.equal(result.status, 'verified');
+  const reasons = stages('finish_task')[0].reasonText as Record<string, string>;
+  assert.equal(reasons['zh-Hans'], stages('finish')[0].reason);
+  assert.match(reasons.en, /stack order/);
+  assert.deepEqual(stages('finish')[0].reasonText, reasons);
+  assert.equal('reasonText' in result, false);
   assert.deepEqual(events.filter(e => e.type === 'mcp_call').map(e => e.stage), host.log.map(s => s.name));
   assert.deepEqual(stages('press_keys').map(e => e.step), [1, 2, 3]);
   assert.deepEqual(stages('send').map(e => e.keys), host.press());
