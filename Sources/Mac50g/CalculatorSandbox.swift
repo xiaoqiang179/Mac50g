@@ -228,6 +228,12 @@ final class CalculatorSandbox {
         return reply
     }
 
+    // Recognition runs off the main actor. A key, restore or task switch can overtake it.
+    func requireCurrent(_ screen: SandboxScreen) throws {
+        guard route == screen.route else { throw SandboxError.wrongSession }
+        guard inFlight == nil, lastSequence == screen.sequence else { throw SandboxError.busy }
+    }
+
     func saveCheckpoint(on route: SandboxRoute) async throws -> SandboxCheckpoint {
         let reply = try await perform(.saveCheckpoint, on: route)
         guard let checkpoint = reply.checkpoint else { throw SandboxError.invalidSnapshot }

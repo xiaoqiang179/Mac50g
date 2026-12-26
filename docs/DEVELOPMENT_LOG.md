@@ -1022,3 +1022,23 @@ Append corrections with a clear reference to the original claim. See the
   Modes and then Equation Writer in the same lookup. Read G031 on PDF 41
   and C179 on PDF 195, then G032 and C180 respectively. Confirm explicit
   keyword fallback with vectors unavailable. No model provider was called.
+
+## 2026-12-26 — 0700 — Observe screens and soft-key changes outside the main stack
+
+- Match two consecutive released, idle observations of the same private
+  session. Read the LCD off the main actor and recheck the route and
+  sequence before returning it. Preserve the bitmap, text, focus when
+  clear, modifiers and all six slots. Distinguish blank, unreadable and
+  absent slots. Compare their pixels even when text is inconclusive.
+  Return complete objects only for a reliable main stack. Report new
+  paper only across a shared roll and byte prefix in the same revision.
+- Pass three screen tests including 29 dumps from a live ROM 2.15 helper.
+  Compare the dumps with labels and text through Algebraic and RPN, a
+  picker, Std focus, input, a Too Few Arguments dialog over 73, two
+  Equation Writer menus, PICTURE, a graph and power-off. Check the
+  tall parentheses in COS(7) and the SIN(X) draft, the accepted function
+  and the plotted curve. Verify level one returns to 73 and PR1 adds
+  only 73 plus CRLF. Confirm zero foreground key events and unchanged
+  foreground pixels, stack and paper. Reject damaged glyphs, overlays,
+  old frames and tape from another revision. Complex two-dimensional
+  math still requires inspecting the LCD image.

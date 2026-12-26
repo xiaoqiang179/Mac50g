@@ -289,9 +289,9 @@ final class SandboxConcurrencyTests: XCTestCase {
     }
 }
 
-/// Keep both tests on the same native input and private helper paths.
+/// Exercise the same native input and private helper paths across sandbox tests.
 @MainActor
-private final class SandboxROMPair {
+final class SandboxROMPair {
     let foreground = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
     let sandbox: CalculatorSandbox
     var route: SandboxRoute?
