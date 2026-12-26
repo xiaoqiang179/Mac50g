@@ -8,12 +8,14 @@ import { createCheckpoint } from '../../packages/mac50g-agent/dist/src/checkpoin
 import { preflightSequence } from '../../packages/mac50g-agent/dist/src/sequence/preflight.js'
 import { sequenceRecordSchema } from '../../packages/mac50g-agent/dist/src/sequence/result.js'
 import { withHost } from '../host.mjs'
-import { cases } from './cases.mjs'
 import { finishArgs } from './finish-fixture.mjs'
-import { fixture, scene } from './preflight-fixtures.mjs'
+import { fixture, scene, sequenceSuite } from './preflight-fixtures.mjs'
 import { matrix, verifyFinal } from './rom-assertions.mjs'
 import { sequenceTrial } from './trial-fixtures.mjs'
 import { bytes, edgeList, inspect, taps, unlocked } from './trial-device.mjs'
+
+// Set MAC50G_SEQUENCE_LANGUAGE=en to run the English suite on its own isolated host.
+const { cases, language, version } = sequenceSuite(process.env.MAC50G_SEQUENCE_LANGUAGE)
 
 // The model copies claims only from the last tool result. Keep grading targets, values, and raw objects private.
 function scriptedProvider(query, submissions, trace, client) {
@@ -27,7 +29,8 @@ function scriptedProvider(query, submissions, trace, client) {
         'enter_number', 'interpret_request', 'lock_input', 'unlock_input'].includes(name)))
       const user = messages.find(m => m.role === 'user')
       const content = typeof user.content === 'string' ? [{ type: 'text', text: user.content }] : user.content
-      assert.ok(content[0].text.includes(query))
+      assert.equal(content[0].text, query)
+      assert.match(system, language === 'en' ? /Answer in English/ : /Answer in Simplified Chinese/)
       const { parts } = trace.handbook
       if (parts.length) assert.deepEqual(content.slice(-parts.length), parts)
       const request = JSON.stringify([messages, tools, system])
@@ -60,14 +63,14 @@ function scriptedProvider(query, submissions, trace, client) {
       assert.equal(turn, submissions.length)
       const values = trace.replies.at(-1).result.stack.levels.slice(0, -1).map(item => item.value)
       const prints = trace.replies.flatMap(r => r.result.steps).filter(s => s.op.cmd === 'PR1').length
-      return call('verify', 'finish_task', finishArgs(values, prints))
+      return call('verify', 'finish_task', finishArgs(values, prints, language))
     },
   }
 }
 
 async function exercise(client, edges, index) {
   const { id, query } = cases[index]
-  const { steps } = fixture(index)
+  const { steps } = fixture(index, language)
   const submissions = id === 'Q12' ? [steps.slice(0, 3), steps.slice(3)] : [steps]
   const offset = edgeList(edges).length
   const checkpoint = createCheckpoint()
@@ -88,7 +91,8 @@ async function exercise(client, edges, index) {
     },
   }
   const result = await runAssistant({
-    intent: query, checkpoint, sequenceTrial: sequenceTrial(index), provider: scriptedProvider(query, submissions, trace, client),
+    intent: query, language, checkpoint, sequenceTrial: sequenceTrial(index, language),
+    provider: scriptedProvider(query, submissions, trace, client),
     options: { maxIterations: 4, vision: true }, openCalculator: async () => mcp,
     onEvent: event => trace.events.push(event),
     async lookupHandbook(text, signal) {
@@ -130,7 +134,7 @@ function printed(level) {
 
 function verifyTrace(index, trace, before, after, totals) {
   const task = cases[index]
-  const { steps, permit } = fixture(index)
+  const { steps, permit } = fixture(index, language)
   const plan = preflightSequence({ steps }, permit, scene)
   assert.deepEqual(trace.requests, plan.steps.map(s => s.keys), task.id)
   const observed = trace.replies.flatMap(r => r.result.steps)
@@ -186,6 +190,7 @@ function verifyTrace(index, trace, before, after, totals) {
 }
 
 test('runAssistant checks retrieval, proposals, execution, and verification on 16 isolated ROM cases and completes only two missing steps in Q12', async t => {
+  t.diagnostic('Scripted sequence suite ' + version + ' (' + language + ')')
   await withHost(['seven', 'three', 'enter'], async (client, edges) => {
     const totals = { calls: 0, keys: 0, steps: 0, layers: 0, prints: 0,
       vector: 0, text: 0, none: 0, blocks: 0, figures: 0 }

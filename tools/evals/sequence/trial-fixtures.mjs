@@ -1,5 +1,4 @@
-import { cases } from './cases.mjs'
-import { fixture, scene } from './preflight-fixtures.mjs'
+import { fixture, scene, sequenceSuite } from './preflight-fixtures.mjs'
 
 const [a, b, c, d] = [1, 2, 3, 4].map(input => ({ input }))
 const op = (cmd, ...args) => ({ cmd, args })
@@ -28,11 +27,13 @@ const goals = [
   [op('RANK', matrix), op('DET', matrix)],
 ]
 
-export function sequenceTrial(index) {
+export function sequenceTrial(index, language) {
   if (!Number.isInteger(index) || !goals[index]) throw RangeError('Unknown sequence test case')
+  const suite = sequenceSuite(language)
+  const { id } = suite.cases[index]
   // Give each turn a separate grant so changing print counts or inputs cannot affect other cases.
   return structuredClone({
-    task: { permit: fixture(index).permit, goals: goals[index] },
-    revision: cases[index].id, ready: true, cas: scene.cas,
+    task: { permit: fixture(index, suite.language).permit, goals: goals[index] },
+    revision: suite.language === 'en' ? suite.version + ':' + id : id, ready: true, cas: scene.cas,
   })
 }

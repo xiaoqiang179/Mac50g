@@ -1,4 +1,16 @@
-import { cases, initial } from './cases.mjs'
+import { cases, initial, version } from './cases.mjs'
+import { cases as english, version as englishVersion } from './cases-en.mjs'
+
+// A shared Q number selects equipment and effects, never a question from
+// another language. Reject an unknown selector before opening a test host.
+const original = Object.freeze({ cases, version, language: 'zh-Hans' })
+const companion = Object.freeze({ cases: english, version: englishVersion, language: 'en' })
+
+export function sequenceSuite(language = 'zh-Hans') {
+  if (language === 'zh-Hans') return original
+  if (language === 'en') return companion
+  throw RangeError('MAC50G_SEQUENCE_LANGUAGE must be zh-Hans or en')
+}
 
 // Independent grants and handwritten proposals are for offline acceptance only. Never expose them to the model or dispatch by case ID at runtime.
 export const scene = {
@@ -34,11 +46,11 @@ const examples = [
   [[size(3)], [1, 'RANM', 'DUP', 'DET', 'SWAP', 'PR1', 'SWAP', 'PR1'], [matrix, det]],
   [[size(5)], [1, 'RANM', 'DUP', 'DET', 'PR1', 'SWAP', 'RANK', 'PR1'], [det, op('RANK', matrix)]],
 ]
-export function fixture(index) {
-  const { query: intent, randomSize } = cases[index]
+export function fixture(index, language) {
+  const { query: intent, randomSize } = sequenceSuite(language).cases[index]
   const [literals, proposal, prints = []] = examples[index]
   const inputs = literals.map(value => ({ value }))
-  const permit = { intent, inputs, prints: prints.map(print), generations: randomSize ? ['RANM'] : [],
+  const permit = { intent, inputs, prints: structuredClone(prints.map(print)), generations: randomSize ? ['RANM'] : [],
     maxDepth: 10, maxKeys: 256, maxElements: 100 }
   const steps = proposal.map(v => typeof v === 'number' ? { push: inputs[v - 1].value } : { cmd: v })
   return { steps, permit }

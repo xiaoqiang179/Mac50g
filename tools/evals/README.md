@@ -70,6 +70,12 @@ suite, manual retrieval cases, and fault suite. Give the model only `query`. All
 fields are for independent review. Version new tasks separately. Never reuse scores
 after changing cases.
 
+[`sequence-16-en-v1`](sequence/cases-en.mjs) pairs the English questions with copies
+of the same conditions and scoring criteria. The selected language controls the
+question, reply instructions and exact text in the test permit. A matching Q number
+alone cannot grant access to a device. Keep results for the two versions separate.
+The historical replay and prototype archives stay on `sequence-16-v1`.
+
 Each case begins on an isolated HP 50g ROM 2.15 in RAD, DEC, RPN, and exact mode with
 the preexisting value 73 and a blank paper roll. The [scorer](sequence/score.mjs)
 judges the first submission and the final cumulative trace separately. It checks actual
@@ -243,6 +249,17 @@ directory and must run serially.
 pnpm --dir tools eval:prepare
 node --test tools/evals/sequence/entry-parity.test.mjs tools/evals/sequence/trial.test.mjs
 node --test --test-concurrency=1 tools/evals/sequence/assistant.smoke.mjs tools/evals/sequence/assistant-faults.smoke.mjs
+```
+
+To check both question sets without a device, run the first command below. After
+the same host preparation, use the second to run the English questions on the
+isolated ROM. Leave `MAC50G_SEQUENCE_LANGUAGE` unset for the original suite.
+The scripted responses exercise execution and verification. They provide no
+evidence of how a live model plans a task.
+
+```sh
+node --test tools/evals/sequence/cases-en.test.mjs
+MAC50G_SEQUENCE_LANGUAGE=en node --test --test-concurrency=1 tools/evals/sequence/assistant.smoke.mjs
 ```
 
 - The [entry point comparison](sequence/entry-parity.test.mjs) starts the web server

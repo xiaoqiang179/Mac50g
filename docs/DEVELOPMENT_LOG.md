@@ -753,3 +753,13 @@ Append corrections with a clear reference to the original claim. See the
   and every source digest against the unchanged read-only SQLite database.
 - Run all 20 chapter, query and viewer checks. Both language queries for random
   matrix resolve to the same passage in chapter 11 from outside the repository.
+
+## 2026-12-26 — 0682 — English Q01–Q16 sequence trials
+
+- Freeze English queries separately from the prototype, with the same stack,
+  device, entry and paper requirements. Bind the permit, revision, language and
+  scripted verification to the selected edition. Test both mismatched grants.
+- Pass 25 offline checks and all 16 English scripted trials on an isolated
+  HP 50g 2.15 ROM. Observe 16 vector retrievals, 33 scripted responses, 76 steps,
+  205 level reads, 878 in-task transitions and seven prints. Q12 completes only
+  the missing steps. This verifies the harness and ROM, without a live model.
