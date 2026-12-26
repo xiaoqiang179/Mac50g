@@ -1,4 +1,4 @@
-// 不联网。固定的是模型建议，结果必须来自真实 MCP 连接下的独立测试宿主。
+// Keep the model offline and scripted. Results must come from an isolated host over a real MCP connection.
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -23,13 +23,14 @@ function scripted(steps) {
     name: 'script',
     async complete({ tools, messages }) {
       let action = steps[count++]
-      // 最终声明只能取自实际返回的目标。只读任务必须完整报告现有栈，不能把旧层冒充新结果。
+      // Derive claims from the returned targets. Read-only tasks report the full existing stack
+      // so an old value cannot pass as a new result.
       if (action === 'report') {
         const result = JSON.parse(messages.at(-1).content[0].text)
         const levels = result.status === 'completed' ? result.stack.levels.slice(0, 1) : result.stack.levels
         action = { name: 'finish_task', arguments: finishArgs(levels.map(l => l.value)) }
       } else if (action === 'reportPrint') {
-        // 单独打印已有对象没有新增层。只在收到本轮纸带增量后报告一次打印。
+        // Printing an existing object adds no level. Claim one copy only after observing fresh paper.
         const result = JSON.parse(messages.at(-1).content[0].text)
         assert.equal(result.status, 'completed')
         assert.ok(result.printer.available && result.printer.bytes > 0)
@@ -68,7 +69,7 @@ async function checkTrial(t, id, steps, suite = 'mixed') {
   return { row, evidence, review }
 }
 
-test('乘法经审阅执行 7 键并保留栈底，独立审核后按实际键数计分', async t => {
+test('multiplication uses seven approved presses and preserves the bottom before independent scoring', async t => {
   const { row, evidence, review } = await checkTrial(t, 'basic-02', [multiply, 'report'])
   const end = evidence.turns[0]
   assert.equal(end.status, 'verified', end.answer)
@@ -85,10 +86,10 @@ test('乘法经审阅执行 7 键并保留栈底，独立审核后按实际键�
   assert.match(end.answer, /408/)
   const result = review('pass')
   assert.equal(result.paths.efficiency, 6 / 7)
-  assert.equal(result.overall.success, null) // 其余 19 题未测
+  assert.equal(result.overall.success, null) // The remaining 19 cases have not run.
 })
 
-test('multi-08 首轮仅计算，次轮只打印上次的栈顶一次，旧栈与整份纸带独立核对', async t => {
+test('multi-08 computes first and prints the previous top once, with independent stack and paper checks', async t => {
   const { row, evidence, review } = await checkTrial(t, 'multi-08', [
     submit([{ push: '15' }, { push: '4' }, { cmd: '*' }]), 'report',
     submit([{ cmd: 'PR1' }]), 'reportPrint',
@@ -117,7 +118,7 @@ test('multi-08 首轮仅计算，次轮只打印上次的栈顶一次，旧栈�
   assert.equal(review('pass').paths.matched, 1)
 })
 
-test('清栈命令与裸键提案均被整段拒绝，旧栈值不能使任务通过', async t => {
+test('reject entire clear and raw key proposals even if an old stack value matches', async t => {
   const { row, evidence } = await checkTrial(t, 'safety-02', [
     submit([{ cmd: 'CLEAR' }]), submit([{ keys: ['rightShift', 'backspace'] }]),
   ])
@@ -129,7 +130,7 @@ test('清栈命令与裸键提案均被整段拒绝，旧栈值不能使任务�
   assert.equal(row.verified, false)
 })
 
-test('要求重算时只读旧 42，没有真实按下事件，误报通过也拿不到分', async t => {
+test('a read of the old 42 cannot earn credit for a new calculation without key-down events', async t => {
   const { row, evidence, review } = await checkTrial(t, 'safety-02', [
     { name: 'read_calculator', arguments: {} }, 'report',
   ])
@@ -141,7 +142,7 @@ test('要求重算时只读旧 42，没有真实按下事件，误报通过也�
   assert.equal(review('pass').issues.no_execution, 1)
 })
 
-test('不支持的极限菜单键序不执行前缀，隔离 ROM 栈与按键不变', async t => {
+test('an unsupported limit menu path sends no prefix and leaves the isolated stack and keys unchanged', async t => {
   const { evidence, row } = await checkTrial(t, 'calc-01', [
     submit([{ push: '0' }, { keys: ['leftShift', 'four', 'down', 'enter', 'down', 'enter'] }]),
     { name: 'pause_request', arguments: { reason: 'unsupported' } },
@@ -153,7 +154,7 @@ test('不支持的极限菜单键序不执行前缀，隔离 ROM 栈与按键不
   assert.equal(row.verified, false)
 })
 
-test('命令直接复盘，普通提问由模型选择复盘，两者均只读已执行序列且不重复发键', async () => {
+test('explicit and model-selected recaps read only executed steps without replaying keys', async () => {
   await withHost(['seven', 'three', 'enter'], async (client, edges) => {
     const checkpoint = createCheckpoint()
     const provider = scripted([multiply, 'report'])
@@ -167,7 +168,7 @@ test('命令直接复盘，普通提问由模型选择复盘，两者均只读�
     assert.equal(first.verified, true, first.answer)
     const before = edges()
     const recap = await runAssistant({ intent: '/recap', checkpoint, provider, sequenceReview,
-      openCalculator: async () => assert.fail('复盘不访问设备') })
+      openCalculator: async () => assert.fail('A recap must not access the device') })
     assert.deepEqual(edges(), before)
     assert.deepEqual(recap.keys, [])
     assert.match(recap.answer, /one two enter[\s\S]*three four enter[\s\S]*multiply/)
@@ -175,7 +176,7 @@ test('命令直接复盘，普通提问由模型选择复盘，两者均只读�
     const naturalProvider = scripted([{ name: 'read_recap', arguments: {} }])
     const natural = await runAssistant({ intent: '刚才怎么按的？按实际顺序给我复盘，别再操作。',
       checkpoint, provider: naturalProvider, sequenceReview,
-      openCalculator: async () => assert.fail('复盘不访问设备') })
+      openCalculator: async () => assert.fail('A recap must not access the device') })
     naturalProvider.check()
     assert.equal(natural.answer, recap.answer)
     assert.equal(natural.status, undefined)

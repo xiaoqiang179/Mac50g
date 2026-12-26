@@ -1,4 +1,4 @@
-// 与 16 题正向回放分开，避免把额外的纠错回合算入常规任务两次响应的统计。
+// Keep extra recovery turns out of the two-response measurements for the 16 successful replays.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { runAssistant } from '../../packages/mac50g-agent/dist/src/assistant.js'
@@ -29,7 +29,7 @@ async function exercise(client, edges, index, script, fault) {
   let injected = false
   const mcp = {
     listTools: signal => client.listTools(signal),
-    async close() { throw Error('不能关闭共用的隔离宿主') },
+    async close() { throw Error('Cannot close the shared isolated host') },
     async callTool(name, args, signal) {
       if (name !== 'press_keys') return client.callTool(name, args, signal)
       requests.push(args.keys)
@@ -38,13 +38,14 @@ async function exercise(client, edges, index, script, fault) {
       const receipt = await client.callTool(name, actual, signal)
       receipts.push(receipt.accepted)
       if (!cut) return receipt
-      // 在当前锁内核实 ROM 已处理输入，再向控制器丢弃回执，避免把未生效的写入误当作成功防重。
+      // Confirm that the ROM handled the input under this lock before dropping its receipt.
+      // Otherwise a write that never took effect could appear to demonstrate duplicate prevention.
       const observed = await readSequenceSnapshot({
         callTool: (tool, params, stop) => client.callTool(tool,
           tool === 'read_stack_snapshot' ? { ...params, token: args.token } : params, stop),
       }, { sessionID: before.device.sessionID })
       injected = !observed.issue && (fault.partial ? observed.device.modifiers === 1 : true)
-      if (!fault.partial) throw Error('测试丢弃已生效写入的回执')
+      if (!fault.partial) throw Error('Test dropped a receipt after the write took effect')
       return receipt
     },
   }
@@ -55,7 +56,7 @@ async function exercise(client, edges, index, script, fault) {
       const turn = rounds.length
       rounds.push({ tools: tools.map(t => t.name), edges: edgeList(edges).length - offset })
       const proposal = script[turn]
-      assert.ok(proposal, '中断或未知写入后不应再次请求模型')
+      assert.ok(proposal, 'Do not call the model after an interruption or unknown write')
       return { kind: 'tool_calls', calls: [{ ...proposal, id: 'attempt-' + (turn + 1) }] }
     },
   }
@@ -77,7 +78,7 @@ async function exercise(client, edges, index, script, fault) {
   const replies = events.filter(e => e.type === 'tool_result' && e.name === 'execute_sequence').map(e => e.result)
   const actual = edgeList(edges).slice(offset)
   assert.deepEqual(actual, taps(receipts.flat()))
-  // 即使控制器隐瞒了异常写入，真实边沿及原始回执也必须只有获准的那一段。
+  // Even if the controller hides an unexpected write, raw receipts and transitions must contain only the approved segment.
   function checkPrefix(count) {
     const wanted = steps.slice(0, count).map(s => s.keys)
     assert.deepEqual(requests, wanted)
@@ -88,7 +89,7 @@ async function exercise(client, edges, index, script, fault) {
   return { before, after, rounds, result, replies, checkPrefix }
 }
 
-test('隔离 ROM 拒绝错误命令后仅执行修订段，声明错误只允许重报，不接受旧路径补救', async () => {
+test('the isolated ROM runs only corrected steps after rejection and allows only claim correction after a bad answer', async () => {
   await withHost(['seven', 'three', 'enter'], async (client, edges) => {
     const { steps } = fixture(8)
     const corrected = await exercise(client, edges, 8, [
@@ -107,7 +108,7 @@ test('隔离 ROM 拒绝错误命令后仅执行修订段，声明错误只允许
     assert.deepEqual(corrected.after.paper, corrected.before.paper)
     await inspect(client, true)
 
-    // 原矩阵已录过，第二段重新录入必须拒绝。即使模型伪造裸按键调用也禁止回落。
+    // Reject reentry of the original matrix in the second segment. A forged raw key call cannot enable fallback.
     const prefix = fixture(11).steps.slice(0, 3)
     const refused = await exercise(client, edges, 11, [
       execute(prefix), execute(prefix), { name: 'press_keys', arguments: { keys: ['backspace'] } },
@@ -124,7 +125,7 @@ test('隔离 ROM 拒绝错误命令后仅执行修订段，声明错误只允许
   })
 })
 
-test('隔离 ROM 已打印或已生成后丢回执、部分接收均直接终止，不再向模型索取补救', async () => {
+test('lost print or generation receipts and partial input stop the isolated ROM run without another model call', async () => {
   await withHost(['seven', 'three', 'enter'], async (client, edges) => {
     for (const [index, fault] of [[12, { step: 4 }], [13, { step: 2 }], [12, { step: 3, partial: true }]]) {
       const { before, after, result, replies, checkPrefix } = await exercise(client, edges, index,
@@ -148,7 +149,7 @@ test('隔离 ROM 已打印或已生成后丢回执、部分接收均直接终止
         assert.ok(expectedStack(cases[index], matrix(values(after)[0])))
         assert.deepEqual(after.paper, before.paper)
       }
-      // 末次只接收左移，保留修饰状态结束，不发送任何恢复键。
+      // Only left shift was accepted. Preserve the modifier state without sending recovery keys.
       if (!fault.partial) await inspect(client, true)
     }
   })

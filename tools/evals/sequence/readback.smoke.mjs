@@ -1,5 +1,5 @@
-// 先编译 AgentEvaluationHostTests、MCP 和 Agent，再单独运行 node --test tools/evals/sequence/readback.smoke.mjs。
-// 整组只使用一个隔离 Swift 宿主。固定键序来自离线提案，无需模型、用户计算器或个人存档。
+// Build AgentEvaluationHostTests, MCP, and the agent first, then run node --test tools/evals/sequence/readback.smoke.mjs.
+// One isolated Swift host replays offline proposals without a model, personal calculator, or saved state.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createHash } from 'node:crypto'
@@ -17,7 +17,7 @@ import { fixture, scene } from './preflight-fixtures.mjs'
 const bytes = obj => Buffer.byteLength(JSON.stringify(obj))
 const softkeys = ['EDIT', 'VIEW', 'RCL', 'STO►', 'PURGE', 'CLEAR']
 
-test('隔离 ROM 16 题逐步核对原始对象、LCD、纸带、按键矩阵和结果协议', async t => {
+test('check raw objects, LCD, paper, key matrix, and result protocol at each step of 16 isolated ROM cases', async t => {
   await withHost([], async (client, edges) => {
     const session = new CalculatorSession(client)
     const expectedEdges = []
@@ -32,7 +32,7 @@ test('隔离 ROM 16 题逐步核对原始对象、LCD、纸带、按键矩阵和
           assert.ok(!receipt.cancelled, label)
           for (const key of keys) expectedEdges.push('>' + key, '<' + key)
         }
-        // 旁路留存最后一次完整采样。对照原始层、纸带和帧，防止只检查整理后的返回值。
+        // Keep a separate final full sample to compare raw levels, paper, and frame against the processed result.
         let raw
         const snapshot = await readSequenceSnapshot({ callTool: async (...args) => {
           const result = await tools.callTool(...args)
@@ -48,7 +48,7 @@ test('隔离 ROM 16 题逐步核对原始对象、LCD、纸带、按键矩阵和
           assert.equal(level, index + 1, label)
           assert.equal(snapshot.identities[index], createHash('sha256').update(data).digest('hex'), label)
           const decoded = decodeStackObject(nibblesBase64)
-          assert.ok(decoded, label + ' 未解码层 ' + level)
+          assert.ok(decoded, label + ' failed to decode level ' + level)
           assert.deepEqual(snapshot.stack.levels[index], { level, ...decoded }, label)
           return nibblesBase64
         })
@@ -63,10 +63,10 @@ test('隔离 ROM 16 题逐步核对原始对象、LCD、纸带、按键矩阵和
         return { snapshot, objects, paper: Buffer.from(snapshot.paper.rawBase64, 'base64') }
       }
 
-      const empty = await sample('开机')
+      const empty = await sample('startup')
       assert.deepEqual(empty.snapshot.stack, { depth: 0, levels: [] })
       assert.equal(empty.paper.length, 0)
-      const anchor = await sample('旧栈底', ['seven', 'three', 'enter'])
+      const anchor = await sample('old stack bottom', ['seven', 'three', 'enter'])
       assert.deepEqual(anchor.snapshot.stack, scene.stack)
       assert.deepEqual(anchor.paper, empty.paper)
       let current = anchor
@@ -82,7 +82,7 @@ test('隔离 ROM 16 题逐步核对原始对象、LCD、纸带、按键矩阵和
         const known = new Map(), stacks = []
         let generated, reply
         for (const step of plan.steps) {
-          const label = task.id + ' 第 ' + step.step + ' 步'
+          const label = task.id + ' step ' + step.step
           const previous = current
           current = await sample(label, step.keys)
           assert.equal(current.objects.length, step.expected.length, label)
@@ -109,7 +109,7 @@ test('隔离 ROM 16 题逐步核对原始对象、LCD、纸带、按键矩阵和
         assert.deepEqual(reply.result.stack, current.snapshot.stack, task.id)
         assert.deepEqual(reply.result.display, current.snapshot.frame.display, task.id)
         assert.deepEqual(reply.lcd, current.snapshot.frame.lcd, task.id)
-        // 本组只有 ASCII 文本 PR1。直接从题首字节位置截取，历史纸带不能混入本题。
+        // Only ASCII PR1 text is expected. Slice from the starting byte offset to exclude historical output.
         const delta = current.paper.subarray(start.paper.length)
         assert.deepEqual(reply.result.printer, {
           available: true, bytes: delta.length, text: delta.toString('ascii').replace(/\r\n$/, '').replaceAll('\r\n', '\n'),
@@ -119,10 +119,10 @@ test('隔离 ROM 16 题逐步核对原始对象、LCD、纸带、按键矩阵和
         pngBytes += Buffer.byteLength(reply.lcd.data, 'base64')
         maxReply = Math.max(maxReply, bytes(reply))
 
-        // 连续退格可能被设备合并。每次只丢弃一个已核实的新对象，逐层检查剩余原始数据。
+        // The device may coalesce repeated backspaces. Drop one verified new object at a time and check the remaining raw data.
         while (current.objects.length > 1) {
           const previous = current
-          current = await sample(task.id + ' 还原', ['backspace'])
+          current = await sample(task.id + ' restore', ['backspace'])
           assert.deepEqual(current.objects, previous.objects.slice(1), task.id)
           assert.deepEqual(current.snapshot.paper, previous.snapshot.paper, task.id)
         }
@@ -130,10 +130,10 @@ test('隔离 ROM 16 题逐步核对原始对象、LCD、纸带、按键矩阵和
         assert.deepEqual(edges().map(({ key, down }) => (down ? '>' : '<') + key), expectedEdges, task.id)
       }
       assert.deepEqual([cases.length, steps, layers, prints], [16, 76, 205, 7])
-      t.diagnostic('16 题 ' + steps + ' 步，' + layers + ' 层，' + prints + ' 次打印，共 ' +
-        current.paper.length + ' 字节纸带，含建栈和还原共 ' + expectedEdges.length + ' 个按键边沿')
-      t.diagnostic('结果 JSON 共 ' + jsonBytes + ' 字节，原始 PNG 共 ' + pngBytes +
-        ' 字节，含 base64 附件的单题回包最大 ' + maxReply + ' 字节')
+      t.diagnostic('16 cases, ' + steps + ' steps, ' + layers + ' levels, ' + prints + ' prints, ' +
+        current.paper.length + ' paper bytes, ' + expectedEdges.length + ' key transitions including setup and restoration')
+      t.diagnostic('Result JSON ' + jsonBytes + ' bytes, raw PNGs ' + pngBytes +
+        ' bytes, largest single reply with Base64 attachments ' + maxReply + ' bytes')
     } finally {
       await session.close()
     }

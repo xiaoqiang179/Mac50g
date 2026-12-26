@@ -1,4 +1,4 @@
-// 只在回归中冻结原话和首份模型提案，不向运行时提供题目识别逻辑或参考答案。
+// Freeze the original words and first proposal only in this regression. Keep case recognition and answers out of the runtime.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { runAssistant } from '../packages/mac50g-agent/dist/src/assistant.js'
@@ -23,7 +23,7 @@ const steps = [{ push: '{5 5}' }, ...commands.map(cmd => ({ cmd }))]
 const tool = (name, args) => ({ kind: 'tool_calls', calls: [{ id: name, name, arguments: args }] })
 const printed = rows => '[' + rows.map(row => '[ ' + row.join(' ') + ' ]').join('\r\n ') + ']'
 
-// 仅固定本题的脚本响应。两个行列式和秩在最终栈中已不存在，须引用真实中间步骤。
+// Only the scripted response is fixed. Cite actual intermediate steps because both determinants and the rank leave the stack.
 function report(receipt, originalDepth) {
   const values = receipt.stack.levels.slice(0, -originalDepth).map(v => v.value)
   const prints = receipt.steps.filter(s => s.op.cmd === 'PR1').length
@@ -45,8 +45,8 @@ function report(receipt, originalDepth) {
   return { values, prints, checks, answer }
 }
 
-test('关机、六层旧栈和 24 步原提案，核对一次随机生成、两矩阵、五份纸带和行列式之差', async t => {
-  // 固定六个独立对象，测试不读取个人会话。旧栈里也有矩阵，不能与本次产物混淆。
+test('24 steps from power-off preserve six old levels and verify one generation, two matrices, five prints, and the determinant difference', async t => {
+  // Use six fixed objects without reading personal sessions. Distinguish the old matrix from this task's outputs.
   const old = ['1', '2', '3', '[[4 5] [6 7]]', '8', '9']
   await withHost(old.flatMap(v => encodeObject(v).keys), async (client, trace) => {
     const before = await inspect(client)
@@ -102,7 +102,7 @@ test('关机、六层旧栈和 24 步原提案，核对一次随机生成、两�
     const a = matrix(original.value).map(row => row.map(BigInt))
     assert.equal(a.length, 5)
     assert.ok(a.every(row => row.length === 5 && row.every(n => n >= -9n && n <= 9n)))
-    // 从本轮实际 A 的列内积独立重算 B，不能用栈顶为零代替逐项检验。
+    // Derive B independently from column products of the actual A. A zero on top cannot verify each element.
     const b = a.map((_, i) => a.map((_, j) => a.reduce((sum, row) => sum + row[i] * row[j], 0n)))
     assert.deepEqual(matrix(product.value), b.map(row => row.map(Number)))
     const detA = determinant(a), rankA = rank(a), detB = determinant(b)
@@ -114,7 +114,7 @@ test('关机、六层旧栈和 24 步原提案，核对一次随机生成、两�
       '，det(A)² = ' + detA * detA + '，差值 0，验证相等。'), result.answer)
     const paper = [printed(a), detA, rankA, printed(b), detB].join('\r\n') + '\r\n'
     assert.deepEqual(bytes(after.paper), Buffer.from(paper))
-    t.diagnostic('det(A) = ' + detA + '，rank(A) = ' + rankA + '，det(B) = ' + detB +
-      '，差值 0，核实五次打印共 ' + after.paper.bytes + ' 字节，保留六层原栈。')
+    t.diagnostic('det(A) = ' + detA + ', rank(A) = ' + rankA + ', det(B) = ' + detB +
+      ', difference 0, five prints totaling ' + after.paper.bytes + ' bytes, six original levels preserved.')
   })
 })

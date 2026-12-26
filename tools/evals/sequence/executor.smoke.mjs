@@ -1,4 +1,4 @@
-// 正式序列工具负责锁、发键和读回。测试侧只建场、观察 MCP 和 worker 边沿，并在两题间还原栈。
+// The production tool owns locking, input, and readback. The test only sets up, observes MCP and worker transitions, and restores the stack.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
@@ -37,7 +37,7 @@ async function observe(client, restore = false) {
     assert.equal(current.issue, undefined)
     assert.equal(current.device?.ownerVerified, true)
     if (restore) {
-      // 只能丢弃新增的层。每次确认还原，再独立取得下一题的基线，纸带和随机状态跨题保留。
+      // Drop only new levels. Confirm restoration before sampling the next baseline. Preserve paper and random state.
       while (current.stack.depth > 1) {
         const prior = current
         const receipt = await host.callTool('press_keys', { keys: ['backspace'], holdMs: 60, intervalMs: 180,
@@ -64,7 +64,8 @@ function fixturePlan(data, before) {
   return plan.steps
 }
 
-// 在工具层下方旁录原始快照。测试不向执行器补充读回，凭据只做相等性比较，不能进入失败报告。
+// Observe raw snapshots below the tool layer without adding readbacks to the executor.
+// Compare credentials only for equality and never print them on failure.
 async function invoke(client, edges, before, data, id, fault) {
   const controller = new AbortController()
   const calls = [], requests = [], receipts = [], frames = [[]]
@@ -84,7 +85,7 @@ async function invoke(client, edges, before, data, id, fault) {
         if (name === 'lock_input') token = value.token
         if (name === 'read_stack_snapshot') frames.at(-1).push(value)
         if (name === 'cancel' && delayed) {
-          // 模拟请求在传输途中乱序，直到宿主确认取消才投递。不能沿用已中止的信号让 SDK 代为拦截。
+          // Deliver out of order after the host acknowledges cancellation. Reusing the aborted signal would let the SDK block delivery.
           const request = delayed
           delayed = undefined
           const refused = await client.callTool('press_keys', request).then(() => false,
@@ -104,23 +105,23 @@ async function invoke(client, edges, before, data, id, fault) {
       if (kind === 'late') {
         delayed = structuredClone(args)
         if (fault.abort) controller.abort()
-        throw Error('隔离实验截留请求并丢弃回执')
+        throw Error('Isolated test held a request and dropped its receipt')
       }
       const actual = kind === 'partial' ? { ...args, keys: args.keys.slice(0, 1) } : args
       const receipt = await client.callTool(name, actual, signal)
       receipts.push(receipt.accepted)
       if (kind) {
-        // 入队回执可能早于最后一键释放。先在当前持锁连接旁路核实作用已落地，再丢弃回执。
+        // A queue receipt can precede the last key release. Verify the effect under the same lock before dropping the receipt.
         const settled = await read({ callTool: (method, params, stop) => client.callTool(method,
           method === 'read_stack_snapshot' ? { ...params, token } : params, stop) })
         injected = !settled.issue && settled.device?.sessionID === before.device.sessionID
         if (kind === 'disturb') {
-          // 故障夹具在首步后额外注入真实按键。回放断言把它与被测工具的请求分开核算。
+          // The fixture injects real keys after step one. Count these separately from tool requests.
           const extra = await client.callTool(name, { ...args, keys: fault.keys, intervalMs: 300 })
           injected &&= !extra.cancelled && extra.accepted.join() === fault.keys.join()
           await delay(300)
         }
-        if (kind === 'lost') throw Error('隔离实验丢弃按键回执')
+        if (kind === 'lost') throw Error('Isolated test dropped a key receipt')
         if (kind === 'abort') controller.abort()
         if (kind === 'takeover') {
           await client.callTool('unlock_input', { token })
@@ -140,21 +141,21 @@ async function invoke(client, edges, before, data, id, fault) {
   const call = { id, name: 'execute_sequence', arguments: input }
   try {
     const reply = await executor.execute(call)
-    assert.ok(!token || !JSON.stringify(reply).includes(token), id + ' 工具回执含令牌')
+    assert.ok(!token || !JSON.stringify(reply).includes(token), id + ' tool receipt contains a token')
     sequenceRecordSchema.parse({ input, reply })
     if (fault?.kind === 'lost') {
-      // 同一授权换调用编号重交依然不能重放。下面还会逐键核对 worker 实际上收到的内容。
+      // A new call ID cannot reuse the same grant. Check every key the worker actually received below.
       const retry = await executor.execute({ ...call, id: id + '-retry' })
       assert.equal(retry.result.status, 'rejected', id)
       assert.equal(retry.result.error.inputSent, false, id)
     }
-    if (fault?.step) assert.equal(injected, true, id + ' 未能完成故障注入')
+    if (fault?.step) assert.equal(injected, true, id + ' failed to inject the fault')
     if (fault?.kind === 'takeover') {
       const next = await read(successor.tools)
-      assert.equal(next.device?.ownerVerified, true, id + ' 旧任务释放了新锁')
+      assert.equal(next.device?.ownerVerified, true, id + ' previous task released the new lock')
       assert.equal(next.stack.levels[0].value, '83')
     }
-    assert.equal(badOwner, false, id + ' 会话归属不符')
+    assert.equal(badOwner, false, id + ' session owner mismatch')
     assert.ok(!calls.includes('close') && !calls.includes('hold_key'))
     if (fault?.kind === 'invalid') assert.ok(!calls.includes('lock_input'))
     else {
@@ -171,7 +172,7 @@ async function invoke(client, edges, before, data, id, fault) {
 }
 
 function stable(samples, before, label) {
-  assert.ok(samples.length >= 2, label + ' 缺少双读')
+  assert.ok(samples.length >= 2, label + ' lacks paired readings')
   const [a, b] = samples.slice(-2)
   for (const raw of [a, b]) {
     assert.equal(raw.available, true, label)
@@ -190,14 +191,14 @@ function stable(samples, before, label) {
 }
 
 function printBytes(level) {
-  // 这 16 题只打印整数及整数矩阵，独立构造每一份 PR1 的完整字节，不使用生产纸带核验器。
+  // Independently build the complete bytes for each PR1. These 16 cases print only integers and integer matrices.
   if (level.type === 'integer') return Buffer.from(level.value + '\r\n')
   assert.equal(level.type, 'matrix')
   const rows = matrix(level.value).map(row => '[ ' + row.join(' ') + ' ]')
   return Buffer.from('[' + rows.join('\r\n ') + ']\r\n')
 }
 
-test('隔离 ROM 正式执行器逐题核对 16 题的锁、实际边沿、每步全部对象、纸带和最终 LCD', async t => {
+test('the production executor checks locks, key transitions, every stack object, paper, and final LCD on 16 isolated ROM cases', async t => {
   await withHost(setup, async (client, edges) => {
     let before = await observe(client), steps = 0, layers = 0, prints = 0, keys = 0
     assert.deepEqual(before.stack, scene.stack)
@@ -218,7 +219,7 @@ test('隔离 ROM 正式执行器逐题核对 16 题的锁、实际边沿、每�
       assert.equal(createHash('sha256').update(raw.levels[0].nibblesBase64, 'base64').digest('hex'), anchor)
       const objects = new Map()
       for (const [j, step] of plan.entries()) {
-        const label = task.id + ' 第 ' + step.step + ' 步'
+        const label = task.id + ' step ' + step.step
         const prior = raw
         raw = stable(frames[j + 1], before, label)
         const stack = reply.result.steps[j].stack
@@ -254,18 +255,18 @@ test('隔离 ROM 正式执行器逐题核对 16 题的锁、实际边沿、每�
       assert.deepEqual(before.paper, raw.printer)
     }
     assert.deepEqual([steps, layers, prints, keys], [76, 205, 7, 439])
-    t.diagnostic('16 题 ' + steps + ' 步，' + layers + ' 层，' + prints + ' 次打印，纸带 ' +
-      before.paper.bytes + ' 字节，题内 ' + keys + ' 键，' + keys * 2 + ' 个按下及释放边沿')
+    t.diagnostic('16 cases, ' + steps + ' steps, ' + layers + ' levels, ' + prints + ' prints, ' +
+      before.paper.bytes + ' paper bytes, ' + keys + ' in-task keys, ' + keys * 2 + ' press and release transitions')
   })
 })
 
-test('隔离 ROM 拒绝取消后乱序迟到的同锁按键，仍可只读核实并解锁', async () => {
+test('the isolated ROM rejects late keys after cancellation but allows readback and unlock under the same lock', async () => {
   await withHost(setup, async (client, edges) => {
     const before = await observe(client)
     const data = fixture(0)
     const first = fixturePlan(data, before)[0]
     for (const abort of [false, true]) {
-      const label = abort ? '主动取消' : '回执丢失'
+      const label = abort ? 'explicit cancellation' : 'lost receipt'
       const { reply, requests, actual, late, frames } = await invoke(client, edges, before, data, label,
         { kind: 'late', step: 1, abort })
       assert.deepEqual(late, { stopped: true, refused: true, readable: true }, label)
@@ -281,14 +282,14 @@ test('隔离 ROM 拒绝取消后乱序迟到的同锁按键，仍可只读核实
         assert.deepEqual(reply.result.printer, { available: true, bytes: 0, text: '' }, label)
         assert.deepEqual(reply.lcd, before.frame.lcd, label)
       }
-      // 另起一次锁，确认旧请求没有在解锁后才落到 worker 上。
+      // Acquire a fresh lock to catch old requests that reach the worker only after unlock.
       assert.deepEqual(await observe(client), before, label)
       assert.deepEqual(edgeList(edges), [], label)
     }
   })
 })
 
-test('隔离 ROM 故障注入逐键核对拒绝、丢回执、部分接收、取消和换锁后的真实现场', async t => {
+test('isolated ROM fault injection checks actual keys after rejection, lost receipts, partial input, cancellation, and lock replacement', async t => {
   await withHost(setup, async (client, edges) => {
     let before = await observe(client)
     assert.deepEqual(before.stack, scene.stack)
@@ -301,8 +302,8 @@ test('隔离 ROM 故障注入逐键核对拒绝、丢回执、部分接收、取
     assert.deepEqual(rejected.requests, [])
     assert.deepEqual(rejected.actual, [])
     for (const fault of [
-      { kind: 'lost', index: 13, step: 2 }, // RANM 后仍有 DET、PR1，禁止补发和继续。
-      { kind: 'lost', index: 12, step: 4 }, // 第一次 PR1 后仍有第二次打印计划。
+      { kind: 'lost', index: 13, step: 2 }, // After RANM, never resend or continue to DET and PR1.
+      { kind: 'lost', index: 12, step: 4 }, // A second print is planned after the first PR1.
       { kind: 'abort', index: 0, step: 1 },
       { kind: 'takeover', index: 0, step: 1 },
       { kind: 'partial', index: 0, step: 2 },
@@ -310,7 +311,7 @@ test('隔离 ROM 故障注入逐键核对拒绝、丢回执、部分接收、取
       const data = fixture(fault.index)
       const label = cases[fault.index].id + '-' + fault.kind
       if (fault.kind === 'partial') {
-        // SQ 只接收左移，保留真实中断现场。把此项放在末尾，不用恢复键消除修饰状态。
+        // SQ accepts only left shift. Run this last to preserve the interrupted state without clearing the modifier.
         data.steps = [data.steps[0], { cmd: 'SQ' }, { cmd: 'DUP' }]
       }
       const want = fixturePlan(data, before).slice(0, fault.step).map(s => s.keys)
@@ -352,26 +353,26 @@ test('隔离 ROM 故障注入逐键核对拒绝、丢回执、部分接收、取
         assert.equal(after.device.modifiers, 1)
         assert.equal(result.error.code, 'partial_press')
         assert.deepEqual(result.stack, after.stack)
-        t.diagnostic(label + ' 部分接收，保留左移，' + actual.length + ' 个边沿')
+        t.diagnostic(label + ' partial input, left shift preserved, ' + actual.length + ' key transitions')
         continue
       }
       const previous = before
       before = await observe(client, true)
       assert.equal(before.identities[0], anchor, label)
       if (printed) {
-        // 栈还原后仍有新纸带。重新申请授权也必须核对基线，不能用打印前的旧现场再印一次。
+        // Restoring the stack leaves new paper. Even a new grant must recheck the baseline to prevent a duplicate print.
         const stale = await invoke(client, edges, previous, data, 'stale-paper')
         assert.equal(stale.reply.result.status, 'rejected')
         assert.equal(stale.reply.result.error.code, 'stale_snapshot')
         assert.deepEqual(stale.requests, [])
         assert.deepEqual(stale.actual, [])
       }
-      t.diagnostic(label + ' ' + result.status + '，' + actual.length + ' 个边沿，新增纸带 ' + printed.length + ' 字节')
+      t.diagnostic(label + ' ' + result.status + ', ' + actual.length + ' key transitions, ' + printed.length + ' new paper bytes')
     }
   })
 })
 
-test('隔离 ROM 核对跨步输入的数字、左移及 ALPHA 草稿，打印一次', async () => {
+test('the isolated ROM checks digits, left shift, and ALPHA input across steps and prints once', async () => {
   await withHost(setup, async (client, edges) => {
     const before = await observe(client)
     const { permit } = fixture(12)
@@ -395,8 +396,8 @@ test('隔离 ROM 核对跨步输入的数字、左移及 ALPHA 草稿，打印�
   })
 })
 
-for (const [scenario, keys] of [['弹窗', ['mode']], ['关机', ['rightShift', 'on']]]) {
-  test('隔离 ROM 首步后' + scenario + '，停止余键且不冒用旧栈', async () => {
+for (const [scenario, keys] of [['dialog', ['mode']], ['shutdown', ['rightShift', 'on']]]) {
+  test('isolated ROM stops after step one on ' + scenario + ' without reusing an old stack', async () => {
     await withHost(setup, async (client, edges) => {
       const before = await observe(client)
       const { reply, actual, requests } = await invoke(client, edges, before, fixture(0), scenario,
@@ -409,7 +410,7 @@ for (const [scenario, keys] of [['弹窗', ['mode']], ['关机', ['rightShift', 
       assert.equal(result.stack, null)
       assert.equal(result.steps.length, 1)
       assert.equal(result.steps[0].stack, null)
-      if (scenario === '弹窗') {
+      if (scenario === 'dialog') {
         assert.equal(result.status, 'interrupted')
         assert.equal(result.error.code, 'not_main_stack')
         assert.match(result.display.text, /CALCULATOR MODES/)
@@ -424,10 +425,10 @@ for (const [scenario, keys] of [['弹窗', ['mode']], ['关机', ['rightShift', 
   })
 }
 
-test('隔离 ROM 真实锁过期打断同一步内的连按，第二键和 ENTER 均未入队', async () => {
+test('real lock expiry interrupts a sequence on the isolated ROM before the second key or ENTER can queue', async () => {
   await withHost(setup, async (client, edges) => {
     const before = await observe(client)
-    // 宿主在键间隔内到期。故意丢弃回执的可选时长，让宿主自己的时钟先于客户端超时。
+    // Expire the host lock between keys. Drop the optional lease duration so the host clock expires before the client timeout.
     const shortLease = {
       listTools: signal => client.listTools(signal),
       async callTool(name, args, signal) {

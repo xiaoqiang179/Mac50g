@@ -1,4 +1,4 @@
-// 通过网页接口重放单轮请求与跨轮补充。模型为脚本，计算、按键和打印由隔离 ROM 实际完成。
+// Replay requests and follow-ups over HTTP. The model is scripted and the isolated ROM handles all input, math, and printing.
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -93,7 +93,7 @@ async function printMatrix(t, { single = false, off = false, automatic = false }
       })
       assert.equal(response.status, 200)
       let buffer = '', done
-      // 审批和工具事件共用 SSE。同一网络块可能跨越两个事件，按空行分帧。
+      // Approvals and tool events share an SSE stream. Blank lines delimit events across network chunks.
       for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
         const frames = (buffer + chunk).split('\n\n')
         buffer = frames.pop()
@@ -118,7 +118,7 @@ async function printMatrix(t, { single = false, off = false, automatic = false }
           })).status
           assert.equal(await confirm({ steps: [] }), 409)
           assert.equal(await confirm({ id: 'stale' }), 409)
-          // 两种模式共享预检、一次性编号和设备复核。这里模拟页面的选择，实际前端另验。
+          // Simulate page decisions here. Both modes share preflight, one-time IDs, and device checks. Exercise the UI separately.
           const choice = automatic ? { source: 'automatic' } : {}
           assert.equal(await confirm(choice), 200)
           assert.equal(await confirm(choice), 409)
@@ -166,32 +166,32 @@ async function printMatrix(t, { single = false, off = false, automatic = false }
       const final = await client.callTool('get_status', {})
       assert.equal(final.inputLocked, false)
       assert.equal(final.shutdown, false)
-      t.diagnostic('核对 100 个原始元素，行列式 ' + expected + '，纸带 ' + paper.bytes + ' 字节、' + edges().length + ' 个键盘边沿。')
+      t.diagnostic('Checked 100 raw elements, determinant ' + expected + ', ' + paper.bytes + ' paper bytes, ' + edges().length + ' key transitions.')
     } finally {
       await server.close()
     }
   })
 }
 
-test('网页同会话补全打印对象，原矩阵与行列式各一份，保留旧栈', t => printMatrix(t))
+test('clarifying the print target in the same chat prints one matrix and determinant and preserves the stack', t => printMatrix(t))
 
-test('默认入口网页单轮提交 10×10 随机方阵请求，审批后按序打印原矩阵和行列式，保留旧栈',
+test('a single web request prints the approved 10×10 matrix and determinant in order and preserves the stack',
   t => printMatrix(t, { single: true }))
 
-test('默认入口网页关机时只确认一次，唤醒后生成并打印 10×10 原矩阵和行列式，保留旧栈',
+test('one approval wakes the calculator and prints the 10×10 matrix and determinant without changing the old stack',
   t => printMatrix(t, { single: true, off: true }))
 
-test('自动执行允许一次唤醒，生成并按序打印 10×10 原矩阵和行列式，保留旧栈',
+test('auto-run wakes the calculator once and prints the 10×10 matrix and determinant in order, preserving the old stack',
   t => printMatrix(t, { single: true, off: true, automatic: true }))
 
-test('关机时补充 2×3，读屏不唤醒，确认后打印随机矩阵并保留原有三层', async t => {
+test('a 2×3 clarification while off reads without waking, then prints after approval and preserves three levels', async t => {
   await withHost(['seven', 'three', 'enter', 'one', 'three', 'enter', 'five', 'enter'], async (client, trace) => {
     const before = await inspect(client)
     await turnOff(client, 3)
     const start = trace().length
     const checkpoint = createCheckpoint()
     checkpoint.setSequenceQuestion({ original: '生成随机矩阵并打印', question: '矩阵几行几列？' })
-    // 复用补参轮的原提案。额外插入被动读屏，验证模型知道关机后仍能提交。
+    // Reuse the original follow-up proposal and add a passive read to check that observing shutdown still permits submission.
     const replies = [tool('resolve_turn', { action: 'continue' }), tool('read_calculator', {}),
       tool('execute_sequence', { steps: [{ push: '{2 3}' }, { cmd: 'RANM' }, { cmd: 'PR1' }] })]
     let approvals = 0
@@ -226,6 +226,6 @@ test('关机时补充 2×3，读屏不唤醒，确认后打印随机矩阵并保
     assert.deepEqual(rows.map(row => row.length), [3, 3])
     const printed = '[' + rows.map(row => '[ ' + row.join(' ') + ' ]').join('\r\n ') + ']\r\n'
     assert.deepEqual(bytes(after.paper), Buffer.from(printed))
-    t.diagnostic('实际纸带 ' + JSON.stringify(printed) + '，保留三层原栈。')
+    t.diagnostic('Paper ' + JSON.stringify(printed) + ', three original levels preserved.')
   })
 })

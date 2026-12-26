@@ -1,5 +1,5 @@
-// 先执行 swift build 和 pnpm --dir tools --filter @mac50g/agent... run build。
-// 单独运行 node --test tools/evals/sequence/encoding.smoke.mjs。只读取本机 ROM，不连接用户设备。
+// Run swift build and pnpm --dir tools --filter @mac50g/agent... run build first.
+// Run node --test tools/evals/sequence/encoding.smoke.mjs separately. Only the local ROM is read.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import test from 'node:test'
@@ -12,7 +12,7 @@ import { listValues } from './score.mjs'
 const vector = '[1 2 3]', other = '[2 1 0]', matrix = '[[2 3][5 7]]'
 const poly = "'X^3+2*X'", complex = '(3,4)'
 
-// 逐条命令各选一组合法输入。左侧参数按录入顺序，右侧结果从栈顶向下。旧栈底 73 不列入。
+// One valid input set per command. Inputs follow entry order and results run top to bottom, excluding the old 73.
 const samples = {
   '+': [[8, 2], [10]], '-': [[8, 2], [6]], '*': [[8, 2], [16]], '/': [[8, 2], [4]], '^': [[3, 2], [9]],
   MOD: [[5, 3], [2]], MIN: [[3, 7], [3]], MAX: [[3, 7], [7]], COMB: [[5, 2], [10]], PERM: [[5, 2], [20]],
@@ -26,7 +26,7 @@ const samples = {
   DET: [[matrix], [-1]], TRACE: [[matrix], [9]], RANK: [[matrix], [2]],
   TRAN: [[matrix], ['[[2 5] [3 7]]']], TRN: [[matrix], ['[[2 5] [3 7]]']],
   GCD: [[84, 132], [12]], LCM: [[84, 132], [924]], DERIV: [[poly, "'X'"], ['3*X^2+2']], DERVX: [[poly], ['3*X^2+2']],
-  IDIV2: [[1297, 37], [2, 35]], RAND: [[], ['实数']], RANM: [['{3 3}'], ['三阶矩阵']],
+  IDIV2: [[1297, 37], [2, 35]], RAND: [[], ['real']], RANM: [['{3 3}'], ['3x3 matrix']],
   DUP: [[3], [3, 3]], DUP2: [[3, 7], [7, 3, 7, 3]], SWAP: [[3, 7], [3, 7]], OVER: [[3, 7], [3, 7, 3]],
   ROT: [[2, 3, 7], [2, 7, 3]], DROP: [[3, 7], [3]], DROP2: [[2, 3, 7], [2]],
   PR1: [[3], [3]], PRST: [[3, 7], [7, 3]], PRLCD: [[3, 7], [7, 3]],
@@ -37,7 +37,8 @@ const probe = rows => JSON.parse(execFileSync('python3', ['-B', '-m', 'tools.eva
   cwd: new URL('../../../', import.meta.url), input: JSON.stringify(rows), timeout: 240_000,
 }))
 
-// 现有共享包不解码独立实数、复数和名称。小数和整数另走已有单值录入通道取得对照对象。
+// The shared decoder lacks standalone real, complex, and name support.
+// Use the existing single-value entry path for decimal and integer controls.
 const raw = new Map([
   ['(3,4)', '7792000000000000000300000000000000040'],
   ['(2,-5)', '7792000000000000000200000000000000059'],
@@ -46,21 +47,21 @@ const raw = new Map([
   ["'X'", '84e20108541a83'],
   ['900719925474099312345', '41620b10005432139904745299170090'],
   ['1.23E−10', '339200990000000003210'],
-  // 保留先乘后除的实际对象，不依赖格式化后的括号。
+  // Preserve the actual multiply-then-divide object independently of how parentheses are displayed.
   ["'X/(2*3)'", '8ba2084e2010852c372ec3728ed9394f93b2130'],
 ])
 
 function check(actual, expected, label) {
   if (raw.has(expected)) return assert.equal(actual, raw.get(expected), label)
-  if (expected === '实数') return assert.match(actual, /^33920[0-9]{16}$/, label)
+  if (expected === 'real') return assert.match(actual, /^33920[0-9]{16}$/, label)
   const nibblesBase64 = Buffer.from(Array.from(actual, digit => parseInt(digit, 16))).toString('base64')
   if (Array.isArray(expected)) return assert.deepEqual(listValues({ nibblesBase64 }), expected, label)
   const { formula } = decodeStackNibbles(nibblesBase64)
-  if (expected === '三阶矩阵') return assert.match(formula, /^\[(?:\[-?\d -?\d -?\d\] ?){3}\]$/, label)
+  if (expected === '3x3 matrix') return assert.match(formula, /^\[(?:\[-?\d -?\d -?\d\] ?){3}\]$/, label)
   assert.equal(formula, expected, label)
 }
 
-test('隔离 ROM 逐项验证对象输入、每条命令路径及其旧栈保护', t => {
+test('the isolated ROM checks object entry and preservation of the old stack on every command path', t => {
   const paths = commandPaths()
   const expectedValues = Object.values(samples).flatMap(([, outputs]) => outputs)
   const values = new Set([73, ...expectedValues.filter(x => typeof x === 'number' || /^\d+\.\d*$/.test(x))])
@@ -68,11 +69,11 @@ test('隔离 ROM 逐项验证对象输入、每条命令路径及其旧栈保护
   const objects = ['900719925474099312345', '1.23E−10', vector, matrix, poly, "'X'", "'X/(2*3)'"]
   const checks = [
     ['Q07', [push(complex), push('(2,-5)'), encodeCommand('×').keys], ['(3,4)', '(2,-5)', '(26,-7)'], [2, 3, 2]],
-    ['对象', objects.map(push),
+    ['objects', objects.map(push),
       ['900719925474099312345', '1.23E−10', vector, '[[2 3] [5 7]]', 'X^3+2*X', "'X'", "'X/(2*3)'"]],
   ]
   const rows = paths.map(({ name, keys }) => {
-    assert.ok(samples[name], name + ' 缺少实测样本')
+    assert.ok(samples[name], name + ' has no execution sample')
     return { label: name, segments: [samples[name][0].flatMap(push), keys] }
   })
   const frames = probe([...controls, ...checks.map(([label, segments]) => ({ label, segments })), ...rows])
@@ -105,22 +106,22 @@ test('隔离 ROM 逐项验证对象输入、每条命令路径及其旧栈保护
     assert.equal(after.rpl.at(-1), raw.get(73), label)
     expected.forEach((value, i) => check(after.rpl[i], value, label))
     assert.equal(after.paper.length > 0, ['PR1', 'PRST', 'PRLCD'].includes(name), label)
-    // 同名快捷键与 ALPHA 输入必须得到一致的原始对象。动态命令目前只有单一路径。
+    // Shortcuts and ALPHA entry for the same command must give identical raw objects. Dynamic commands have one path.
     if (results.has(name)) assert.deepEqual(after, results.get(name), label)
     results.set(name, after)
   }
   assert.deepEqual([...results.keys()].sort(), Object.keys(samples).sort())
-  t.diagnostic(`共 ${results.size} 条命令，${paths.length} 条实际按键路径`)
+  t.diagnostic(`${results.size} commands, ${paths.length} actual key paths`)
 })
 
-test('16 组合法提案的预检轨迹与隔离 ROM 逐步读回一致', async t => {
+test('preflight traces for 16 valid proposals match each step read from the isolated ROM', async t => {
   const { fixture, scene } = await import('./preflight-fixtures.mjs')
   const { cases } = await import('./cases.mjs')
   const { preflightSequence } = await import('../../packages/mac50g-agent/dist/src/sequence/preflight.js')
   const plans = cases.map(({ id }, i) => {
     const { steps, permit } = fixture(i)
     const plan = preflightSequence({ steps }, permit, scene)
-    assert.ok(plan.steps, id + ' 预检未通过')
+    assert.ok(plan.steps, id + ' failed preflight')
     return plan.steps
   })
   const runs = probe(plans.map((steps, i) => ({ label: cases[i].id, segments: steps.map(s => s.keys) })))
@@ -131,11 +132,11 @@ test('16 组合法提案的预检轨迹与隔离 ROM 逐步读回一致', async 
     assert.equal(old.length, 1)
     const objects = new Map()
     for (const [j, step] of steps.entries()) {
-      const label = cases[i].id + ' 第 ' + step.step + ' 步'
+      const label = cases[i].id + ' step ' + step.step
       const before = frames[j], after = frames[j + 1]
       assert.equal(after.rpl.length, step.expected.length, label)
       assert.equal(after.rpl.at(-1), old[0], label)
-      // 首次出现只取 ROM 的真实内容。复制、交换、后续运算和打印不能改变仍在栈上的同一对象。
+      // Capture new objects directly from the ROM. Copies, swaps, calculations, and printing must preserve surviving objects.
       step.expected.forEach((ref, level) => {
         if (!objects.has(ref)) objects.set(ref, after.rpl[level])
         assert.equal(after.rpl[level], objects.get(ref), label)
@@ -147,5 +148,5 @@ test('16 组合法提案的预检轨迹与隔离 ROM 逐步读回一致', async 
       count++
     }
   }
-  t.diagnostic('共 ' + plans.length + ' 道题，' + count + ' 步，' + prints + ' 次打印')
+  t.diagnostic(plans.length + ' cases, ' + count + ' steps, ' + prints + ' prints')
 })

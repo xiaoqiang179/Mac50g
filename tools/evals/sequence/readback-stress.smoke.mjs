@@ -15,7 +15,7 @@ const size = obj => Buffer.byteLength(JSON.stringify(obj))
 const cmd = name => encodeCommand(name).keys
 const push = text => encodeObject(text).keys
 
-test('隔离 ROM 区分同深换值、重复打印、实际打印帧、深栈大矩阵和弹窗', async t => {
+test('the isolated ROM distinguishes same-depth changes, repeated prints, printed frames, deep stacks, large matrices, and dialogs', async t => {
   await withHost([], async (client, edges) => {
     const session = new CalculatorSession(client)
     await session.lock(180000)
@@ -28,7 +28,7 @@ test('隔离 ROM 区分同深换值、重复打印、实际打印帧、深栈大
         const observation = await readSequenceSnapshot(host, { timeoutMs: 12000, intervalMs: 80 })
         assert.equal(observation.issue, issue, JSON.stringify(observation.frame?.display))
         const count = edges().length
-        // 快照本身不消费键或纸带。再取一份原始数据检查对象数和相同的物理帧。
+        // A snapshot must not consume keys or paper. Sample again to check object count and the same physical frame.
         const raw = await host.callTool('read_stack_snapshot', {})
         assert.equal(edges().length, count)
         assert.equal(raw.printer.rawBase64, observation.paper.rawBase64)
@@ -55,7 +55,7 @@ test('隔离 ROM 区分同深换值、重复打印、实际打印帧、深栈大
       const whole = await read(cmd('PRST'))
       assert.equal(verifyPaperStep(swapped.paper, whole.paper, 'PRST', swapped.stack).verified, true)
 
-      // 仅在隔离设备上拆分键序，实验核实 ROM 究竟打印了哪一帧。不能授权打印别的画面。
+      // Split the sequence only on this isolated device to identify the printed frame. This cannot authorize a different screen print.
       const print = cmd('PRLCD')
       const entering = await read(print.slice(0, -1), 'not_main_stack')
       assert.equal(entering.stack, null)
@@ -66,7 +66,7 @@ test('隔离 ROM 区分同深换值、重复打印、实际打印帧、深栈大
       assert.equal(graphics(entering.frame.pixels).verified, true)
       assert.equal(graphics(entering.frame.pixels).delta.bytes, 1350)
 
-      // 新矩阵在主屏只能显示一部分。读回仍要包含全部 256 项以及 LCD 下方不可见的旧层。
+      // The main screen shows only part of the matrix. Read back all 256 entries and the old levels below the LCD.
       const shape = await read(push('{16 16}'))
       const large = await read(cmd('RANM'))
       assert.deepEqual(large.identities.slice(1), shape.identities.slice(1))
@@ -80,9 +80,9 @@ test('隔离 ROM 区分同深换值、重复打印、实际打印帧、深栈大
       assert.deepEqual(deep.identities.slice(12), large.identities)
       assert.ok(deep.stack.levels.slice(0, 12).every(l => l.value === '1'))
       assert.deepEqual(deep.paper, printed.paper)
-      for (const [name, value] of [['16×16 矩阵', large], ['含矩阵的 15 层栈', deep]]) {
-        t.diagnostic(name + '，完整栈 JSON ' + size(value.stack) + ' 字节，PNG ' +
-          Buffer.byteLength(value.frame.lcd.data, 'base64') + ' 字节，Base64 ' + value.frame.lcd.data.length + ' 字节')
+      for (const [name, value] of [['16×16 matrix', large], ['15-level stack with a matrix', deep]]) {
+        t.diagnostic(name + ', full stack JSON ' + size(value.stack) + ' bytes, PNG ' +
+          Buffer.byteLength(value.frame.lcd.data, 'base64') + ' bytes, Base64 ' + value.frame.lcd.data.length + ' bytes')
       }
       const popup = await read(['mode'], 'not_main_stack')
       assert.equal(popup.stack, null)
@@ -93,7 +93,7 @@ test('隔离 ROM 区分同深换值、重复打印、实际打印帧、深栈大
   })
 })
 
-test('隔离 ROM 在 24 步上限逐层保留矩阵，预见轨迹超额时停在第一次复制前', async t => {
+test('the isolated ROM preserves the matrix at every level for 24 steps and stops before the first copy if the trace would exceed its budget', async t => {
   await withHost(push('73'), async (client, edges) => {
     const session = new CalculatorSession(client)
     await session.lock(180000)
@@ -147,8 +147,8 @@ test('隔离 ROM 在 24 步上限逐层保留矩阵，预见轨迹超额时停�
         assert.equal(result.stack.depth, 24)
         assert.equal(result.steps.reduce((sum, s) => sum + s.stack.depth, 0), 301)
         assert.ok(size(result) <= MAX_RESULT_BYTES)
-        t.diagnostic('5×5 矩阵 24 步共 301 层，结果 JSON ' + size(result) + ' 字节，含图回包 ' + size(reply) + ' 字节')
-        // 只清理本次实验新增的对象，逐次核实深度，下一组必须从完全相同的旧值开始。
+        t.diagnostic('5×5 matrix over 24 steps and 301 levels, result JSON ' + size(result) + ' bytes, reply with images ' + size(reply) + ' bytes')
+        // Remove only objects added here. Check depth after each removal so the next group starts with the same old values.
         for (let depth = result.stack.depth - 1; depth > 0; depth--) {
           await host.callTool('press_keys', { keys: ['backspace'], holdMs: 60, intervalMs: 180 })
           const current = await snapshot()

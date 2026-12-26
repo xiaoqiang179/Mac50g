@@ -1,4 +1,4 @@
-// 只用隔离 ROM 和脚本模型。独立于冻结的付费配对，不把修复后回放混入原始成绩。
+// Keep scripted ROM replays separate from the frozen scores of the paid paired experiment.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { runAssistant } from '../packages/mac50g-agent/dist/src/assistant.js'
@@ -10,17 +10,17 @@ import { fixture } from './sequence/preflight-fixtures.mjs'
 import { matrix, verifyFinal } from './sequence/rom-assertions.mjs'
 import { bytes, edgeList, inspect, taps, unlocked } from './sequence/trial-device.mjs'
 
-// 整段确认约束每次录入。换算后的值可以在同一提案中重复出现，审批前不能发键。
+// Approval covers each entry, including repeated converted values in one proposal. No keys may precede approval.
 for (const { title, intent, steps, stacks, keys } of [
   {
-    title: '英文序数原题的指数只录入一次，隔离 ROM 回读 1024',
+    title: 'the English ordinal request enters its exponent once and the isolated ROM returns 1024',
     intent: 'Calculate 2 to the 10th power',
     steps: [{ push: '2' }, { push: '10' }, { cmd: '^' }],
     stacks: [['2'], ['10', '2'], ['1024']],
     keys: ['two', 'enter', 'one', 'zero', 'enter', 'power'],
   },
   {
-    title: '原题没有数字，确认后可两次录入换算值，隔离 ROM 回读 144',
+    title: 'a request without numerals permits two approved entries of a converted value and the ROM returns 144',
     intent: 'Square the number of items in a dozen.',
     steps: [{ push: '12' }, { push: '12' }, { cmd: '*' }],
     stacks: [['12'], ['12', '12'], ['144']],
@@ -68,7 +68,7 @@ for (const { title, intent, steps, stacks, keys } of [
   })
 })
 
-test('Q16 完成后漏报 finish_task，只补声明，随机矩阵不重建，两张纸带不重印', async t => {
+test('Q16 retries only a missing finish_task claim without regenerating the matrix or repeating either print', async t => {
   await withHost(['seven', 'three', 'enter'], async (client, edges) => {
     const before = await inspect(client)
     const task = cases[15]
@@ -123,6 +123,6 @@ test('Q16 完成后漏报 finish_task，只补声明，随机矩阵不重建，�
     assert.equal(after.identities.at(-1), before.identities[0])
     assert.deepEqual(edgeList(edges), taps(result.keys))
     assert.equal(checkpoint.sequence.latest().verified, true)
-    t.diagnostic('纸带 ' + after.paper.bytes + ' 字节，按键边沿 ' + taken.length)
+    t.diagnostic(after.paper.bytes + ' paper bytes, ' + taken.length + ' key transitions')
   })
 })

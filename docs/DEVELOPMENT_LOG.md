@@ -252,3 +252,13 @@ Append corrections with a clear reference to the original claim. See the
   rankings into temporary output and compared the complete score JSON with the
   previous summary. They matched. Checked 96 report filter combinations and ran
   CodeGraph sync and whitespace checks. No live model was used.
+
+## 2026-12-26 — 0630 — Make ROM smoke scenarios discoverable by name
+
+- Translated names, comments and diagnostics across the two sets of smoke
+  scripts. Updated the documented test-name filter in the same change. Kept
+  caller inputs, model fixtures, calculator assertions and reference values.
+- Syntax-checked all twelve scripts. All 20 tests in the six-file eval:smoke
+  suite passed using an isolated host, local ROM and scripted models. This run
+  excludes the separate extended sequence scripts and paid models. Checked the
+  links and whitespace and ran CodeGraph sync.

@@ -217,7 +217,7 @@ autonomous model planning success.
 | Actual lock expiry | The fixture sets a 3-second host lease and a 5-second key interval. A request to enter 83 accepts only 8. Verify the actual transitions and uncommitted input on the LCD |
 
 To rerun only fault cases, use
-`node --test --test-name-pattern='故障|乱序迟到|首步后|真实锁过期' tools/evals/sequence/executor.smoke.mjs`.
+`node --test --test-name-pattern='fault injection|late keys|after step one|real lock expiry' tools/evals/sequence/executor.smoke.mjs`.
 Run hosts sharing a SwiftPM build directory serially. On completion, release only this
 session's keys and lock.
 

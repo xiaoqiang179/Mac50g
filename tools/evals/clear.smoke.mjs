@@ -1,4 +1,4 @@
-// 只运行在 withHost 创建的私有测试计算器上，不连接用户应用，不调用模型。
+// Use only the private calculator created by withHost. Keep the user app and live models disconnected.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -10,7 +10,7 @@ import { withHost } from './host.mjs'
 import { conversation, squareTrial, values } from './sequence/cross-turn.mjs'
 import { edgeList, inspect, taps } from './sequence/trial-device.mjs'
 
-test('序列跨轮单独批准清栈后，旧任务不可恢复', async () => {
+test('separate approval to clear the stack invalidates the previous task across turns', async () => {
   await withHost(['seven', 'three', 'enter'], async (client, edges) => {
     const { checkpoint, turn } = conversation(client, edges)
     const trial = squareTrial('before-clear')
@@ -18,11 +18,11 @@ test('序列跨轮单独批准清栈后，旧任务不可恢复', async () => {
     assert.deepEqual(values(before), ['73', '73'])
     const offset = edgeList(edges).length
     let confirmations = 0
-    // 单独确认必须重新核对当前两层，不能从中断前的计划或任何模型声明取得授权。
+    // Check both current levels again. Neither an interrupted plan nor a model claim authorizes clearing.
     const result = await runAssistant({
       checkpoint, intent: '清空栈', sequenceTrial: { revision: 'clear', ready: true },
       openCalculator: async () => client,
-      provider: { name: 'script', async complete() { assert.fail('显式清栈不调用模型') } },
+      provider: { name: 'script', async complete() { assert.fail('An explicit clear must bypass the model') } },
       async confirmClear({ depth, preview }) {
         confirmations++
         assert.equal(depth, 2)
@@ -40,7 +40,7 @@ test('序列跨轮单独批准清栈后，旧任务不可恢复', async () => {
   })
 })
 
-test('隔离 ROM 清栈须独立批准。拒绝、过期或栈变化后均不发送清栈按键', async t => {
+test('clearing the isolated stack needs separate approval and sends no keys after refusal, expiry, or a stack change', async t => {
   await withHost(['seven', 'three', 'enter', 'four', 'two', 'enter'], async (client, edges) => {
     const events = () => edges().map(e => (e.down ? '>' : '<') + e.key)
     const read = async () => {
@@ -53,8 +53,8 @@ test('隔离 ROM 清栈须独立批准。拒绝、过期或栈变化后均不发
     }
     const run = confirmClear => runAssistant({
       intent: '清空栈', confirmClear, openCalculator: async () => client,
-      sequenceReview: { async confirm() { assert.fail('清栈独立确认') } },
-      provider: { name: 'unused', async complete() { assert.fail('清栈不调用模型') } },
+      sequenceReview: { async confirm() { assert.fail('Clearing the stack needs separate confirmation') } },
+      provider: { name: 'unused', async complete() { assert.fail('Clearing the stack must bypass the model') } },
     })
     assert.deepEqual(await read(), ['42', '73'])
     let offered
@@ -67,7 +67,7 @@ test('隔离 ROM 清栈须独立批准。拒绝、过期或栈变化后均不发
     assert.match(denied.answer, /拒绝/)
     assert.deepEqual(events(), [])
 
-    // 缩短测试中的确认时限。通过会话获取输入锁，确认回调迟到时禁止发键。
+    // Shorten the approval window and acquire the lock through the session. Late confirmation must send no keys.
     const session = new CalculatorSession(client)
     await session.lock(30_000)
     try {
@@ -80,7 +80,7 @@ test('隔离 ROM 清栈须独立批准。拒绝、过期或栈变化后均不发
       assert.deepEqual(events(), [])
       assert.deepEqual(await read(), ['42', '73'])
 
-      // 测试夹具在确认期间将栈顶加一，保持深度不变。只允许这两次夹具按键。
+      // The fixture increments the top during review without changing depth. Only its two keys are allowed.
       const changed = await clearStack(session.tools, async () => {
         await session.tools.callTool('press_keys', { keys: ['one', 'add'], intervalMs: 300, holdMs: 60 })
         await requireReady(client)
