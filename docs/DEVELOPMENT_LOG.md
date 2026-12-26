@@ -415,3 +415,12 @@ Append corrections with a clear reference to the original claim. See the
   tools tests passed in a clean unpacked source tree with the final files applied.
   The guard conditions and authorization boundaries are unchanged. Ran CodeGraph
   sync and whitespace checks.
+
+## 2026-12-26 — 0647 — Pair the quick evaluation with English prompts
+
+- Added English cards for the same 20 cases and 22 turns, including setup, allowed
+  effects, and independent checks. Kept the two angle questions identical and the
+  two limit questions distinct. Left Chinese cases, device paths, and grants intact.
+- Compared the translations with the original cards. All six dataset tests passed,
+  including ID, budget, and turn alignment. No model or ROM was used. The runner
+  will select this dataset in a separate change.

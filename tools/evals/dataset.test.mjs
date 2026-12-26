@@ -77,6 +77,33 @@ test('minimal pairs distinguish original and fractional forms and recalculation 
   assert.equal(read.count, 0)
 })
 
+test('English quick cards preserve the original IDs, conditions and turn boundaries', () => {
+  const english = readFileSync(new URL('quick-en.jsonl', import.meta.url), 'utf8')
+    .trim().split('\n').map(line => JSON.parse(line))
+  const { rows, cases } = make('quick')
+  assert.deepEqual(english.map(c => c.id), rows.map(row => row.id))
+  assert.equal(english.flatMap(c => c.prompts).length, 22)
+  const original = new Set([...cases.values()].flatMap(c => c.prompts))
+  for (const card of english) {
+    const { id, lane, budget, setup, prompts, allow, check } = card
+    const paired = cases.get(id)
+    assert.deepEqual([lane, budget, prompts.length], [paired.lane, paired.budget, paired.prompts.length], id)
+    assert.deepEqual(Object.keys(card).sort(), ['allow', 'budget', 'check', 'id', 'lane', 'prompts', 'setup'])
+    for (const text of [setup, ...prompts, allow, check]) {
+      assert.match(text, /[a-z]/i, id)
+      assert.doesNotMatch(text, /\p{Script=Han}/u, id)
+    }
+    for (const prompt of prompts) assert.ok(!original.has(prompt), id)
+  }
+  const get = id => english.find(card => card.id === id)
+  // Identical questions on different angle settings must test inspection of the device.
+  assert.deepEqual(get('trig-01').prompts, get('trig-02').prompts)
+  assert.notEqual(get('trig-01').setup, get('trig-02').setup)
+  assert.deepEqual(get('calc-01').prompts.map(s => s.replace('sin x', 'sin(x)/x')), get('calc-02').prompts)
+  assert.match(get('multi-01').prompts[1], /without touching the calculator/)
+  assert.match(get('multi-02').prompts[1], /replacing it in place/)
+})
+
 test('cover every turn with mock approvals, exclude automatic keys on read-only turns and scope printing and random generation separately', () => {
   const permissions = readFileSync(new URL('batch-permissions.jsonl', import.meta.url), 'utf8')
     .trim().split('\n').map(line => JSON.parse(line))
