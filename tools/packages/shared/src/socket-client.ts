@@ -83,7 +83,7 @@ export class ControlSocketClient {
       };
 
       socket.setTimeout(timeoutMs, () => {
-        fail(new ControlClientError(`等待响应超时（${timeoutMs}ms）`));
+        fail(new ControlClientError(`Timed out after ${timeoutMs} ms waiting for a response`));
       });
 
       socket.once("connect", () => {
@@ -95,7 +95,7 @@ export class ControlSocketClient {
       });
 
       socket.on("error", (error) => {
-        fail(new ControlClientError(`无法连接 ${this.socketPath}：${error.message}`));
+        fail(new ControlClientError(`Could not connect to ${this.socketPath} (${error.message})`));
       });
 
       socket.on("close", () => {
@@ -103,13 +103,13 @@ export class ControlSocketClient {
         settled = true;
         const text = Buffer.concat(chunks).toString("utf-8").trim();
         if (!text) {
-          reject(new ControlClientError("收到空响应"));
+          reject(new ControlClientError("Received an empty response"));
           return;
         }
         try {
           resolve(JSON.parse(text) as JSONRPCResponse);
         } catch {
-          reject(new ControlClientError("响应不是合法 JSON"));
+          reject(new ControlClientError("Response is not valid JSON"));
         }
       });
     });

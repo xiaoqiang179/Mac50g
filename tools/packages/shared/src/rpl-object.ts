@@ -216,8 +216,8 @@ interface Parsed {
  * prolog.
  */
 function parseObject(nibbles: Uint8Array, start: number, depth: number): Parsed | string {
-  if (depth > MAX_DEPTH) return '对象嵌套过深';
-  if (start + 5 > nibbles.length) return '对象被截断';
+  if (depth > MAX_DEPTH) return 'RPL object nesting is too deep';
+  if (start + 5 > nibbles.length) return 'Truncated RPL object';
   const prolog = pack(nibbles, start, 5);
 
   if (prolog === RPL_PROLOG.DOSYMB) {
@@ -228,37 +228,37 @@ function parseObject(nibbles: Uint8Array, start: number, depth: number): Parsed 
   }
   if (prolog === RPL_PROLOG.DOARRY) return parseArray(nibbles, start);
   if (prolog === RPL_PROLOG.DOIDNT || prolog === RPL_PROLOG.DOLAM) {
-    if (start + 7 > nibbles.length) return '名称长度缺失';
+    if (start + 7 > nibbles.length) return 'Missing name length';
     const length = pack(nibbles, start + 5, 2);
     const next = start + 7 + length * 2;
-    if (next > nibbles.length) return '名称被截断';
+    if (next > nibbles.length) return 'Truncated name';
     const name = readText(nibbles, start + 7, length);
-    if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(name)) return '名称字符未收录';
+    if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(name)) return 'Unsupported characters in name';
     return { node: { kind: 'name', name }, next };
   }
   if (prolog === RPL_PROLOG.DOINT) {
-    if (start + 10 > nibbles.length) return '整数长度缺失';
+    if (start + 10 > nibbles.length) return 'Missing integer length';
     const next = start + 5 + pack(nibbles, start + 5, 5);
-    if (next <= start + 10 || next > nibbles.length) return '整数长度无效';
+    if (next <= start + 10 || next > nibbles.length) return 'Invalid integer length';
     const text = integerText(nibbles.subarray(start + 10, next));
-    if (text === undefined) return '整数符号或 BCD 无效';
+    if (text === undefined) return 'Invalid integer sign or BCD digits';
     return { node: { kind: 'number', text }, next };
   }
   if (prolog === RPL_PROLOG.DOREAL || prolog === RPL_PROLOG.DOCMP) {
     const next = start + (prolog === RPL_PROLOG.DOREAL ? 21 : 37);
-    if (next > nibbles.length) return '实数或复数被截断';
+    if (next > nibbles.length) return 'Truncated real or complex number';
     const text = decimalText(nibbles.subarray(start + 5, next));
-    if (text === undefined) return '实数或复数 BCD 无效';
+    if (text === undefined) return 'Invalid BCD data in real or complex number';
     return { node: { kind: 'number', text }, next };
   }
   if (prolog === RPL_PROLOG.DOROMP) {
-    if (start + 11 > nibbles.length) return '库命令被截断';
+    if (start + 11 > nibbles.length) return 'Truncated library command';
     const library = pack(nibbles, start + 5, 3);
     const command = pack(nibbles, start + 8, 3);
     const key = `${library.toString(16)}:${command.toString(16)}`;
     const info = RPL_LIBRARY_COMMANDS[key];
     if (!info) {
-      return `未收录的库命令：库 0x${library.toString(16).toUpperCase()} 命令 0x${command
+      return `Library 0x${library.toString(16).toUpperCase()} has no known command 0x${command
         .toString(16)
         .toUpperCase()}`;
     }
@@ -270,11 +270,11 @@ function parseObject(nibbles: Uint8Array, start: number, depth: number): Parsed 
     prolog === RPL_PROLOG.DOEXT
   ) {
     const names: Record<number, string> = {
-      [RPL_PROLOG.DOLIST]: '列表',
-      [RPL_PROLOG.DOCOL]: '程序',
-      [RPL_PROLOG.DOEXT]: '单位对象',
+      [RPL_PROLOG.DOLIST]: 'lists',
+      [RPL_PROLOG.DOCOL]: 'programs',
+      [RPL_PROLOG.DOEXT]: 'unit objects',
     };
-    return `暂不支持 ${names[prolog]} 参与公式还原`;
+    return `Cannot reconstruct formulas containing ${names[prolog]}`;
   }
 
   const constant = RPL_ROM_CONSTANTS[prolog] ?? realConstant(prolog);
@@ -287,7 +287,7 @@ function parseObject(nibbles: Uint8Array, start: number, depth: number): Parsed 
   }
   const info = RPL_BUILTIN_COMMANDS[prolog];
   if (!info) {
-    return `未收录的命令地址 0x${prolog.toString(16).toUpperCase()}`;
+    return `Unknown command address 0x${prolog.toString(16).toUpperCase()}`;
   }
   return { node: { kind: 'command', info, args: [] }, next: start + 5 };
 }
@@ -297,23 +297,23 @@ function parseObject(nibbles: Uint8Array, start: number, depth: number): Parsed 
 // Check dimensions, total length, and remaining bytes before allocating
 // rows to bound allocations on corrupt input.
 function parseArray(nibbles: Uint8Array, start: number): Parsed | string {
-  if (start + 25 > nibbles.length) return '数组头被截断';
+  if (start + 25 > nibbles.length) return 'Truncated array header';
   const next = start + 5 + pack(nibbles, start + 5, 5);
   const type = pack(nibbles, start + 10, 5);
   const width = type === RPL_PROLOG.DOREAL ? 16 : type === RPL_PROLOG.DOCMP ? 32 : 0;
   const rank = pack(nibbles, start + 15, 5);
-  if (!width || (rank !== 1 && rank !== 2)) return '未收录的数组类型或维数';
+  if (!width || (rank !== 1 && rank !== 2)) return 'Unsupported array element type or rank';
   let cursor = start + 20 + 5 * rank;
-  if (cursor > next || next > nibbles.length) return '数组被截断';
+  if (cursor > next || next > nibbles.length) return 'Truncated array';
   const height = rank === 1 ? 1 : pack(nibbles, start + 20, 5);
   const columns = pack(nibbles, cursor - 5, 5);
-  if (!height || !columns || next - cursor !== height * columns * width) return '数组尺寸与长度不符';
+  if (!height || !columns || next - cursor !== height * columns * width) return 'Array dimensions do not match its length';
   const rows: RPLNode[][] = [];
   for (let i = 0; i < height; i++) {
     const row: RPLNode[] = [];
     for (let j = 0; j < columns; j++) {
       const text = decimalText(nibbles.subarray(cursor, cursor + width));
-      if (text === undefined) return '数组元素 BCD 无效';
+      if (text === undefined) return 'Invalid BCD data in array element';
       row.push({ kind: 'number', text });
       cursor += width;
     }
@@ -331,7 +331,7 @@ function parseMatrixContainer(nibbles: Uint8Array, start: number, depth: number)
   let cursor = start + 5;
   const children: RPLNode[] = [];
   for (;;) {
-    if (cursor + 5 > nibbles.length) return '矩阵/向量对象缺少结束符 SEMI';
+    if (cursor + 5 > nibbles.length) return 'Missing SEMI terminator in matrix or vector';
     if (pack(nibbles, cursor, 5) === RPL_PROLOG.SEMI) {
       cursor += 5;
       break;
@@ -339,15 +339,15 @@ function parseMatrixContainer(nibbles: Uint8Array, start: number, depth: number)
     const parsed = parseObject(nibbles, cursor, depth + 1);
     if (typeof parsed === 'string') return parsed;
     cursor = parsed.next;
-    if (parsed.node.kind === 'command' && !parsed.node.args.length) return '不完整的矩阵元素';
+    if (parsed.node.kind === 'command' && !parsed.node.args.length) return 'Incomplete matrix element';
     children.push(parsed.node);
   }
   if (children.length > 0 && children.every((child) => child.kind === 'vector')) {
     const rows = children.map((child) => child.kind === 'vector' ? child.items : []);
-    if (rows.some(row => row.length !== rows[0].length)) return '矩阵各行长度不同';
+    if (rows.some(row => row.length !== rows[0].length)) return 'Matrix rows have different lengths';
     return { node: { kind: 'matrix', rows }, next: cursor };
   }
-  if (children.some(child => child.kind === 'vector' || child.kind === 'matrix')) return '数组维度不一致';
+  if (children.some(child => child.kind === 'vector' || child.kind === 'matrix')) return 'Inconsistent array dimensions';
   return { node: { kind: 'vector', items: children }, next: cursor };
 }
 
@@ -359,10 +359,10 @@ function parseAlgebraic(nibbles: Uint8Array, start: number, depth: number): Pars
   const stack: RPLNode[] = [];
   let cursor = start + 5;
   for (;;) {
-    if (cursor + 5 > nibbles.length) return '代数对象缺少结束符 SEMI';
+    if (cursor + 5 > nibbles.length) return 'Missing SEMI terminator in algebraic object';
     if (pack(nibbles, cursor, 5) === RPL_PROLOG.SEMI) {
       if (stack.length !== 1) {
-        return `表达式不完整：剩余 ${stack.length} 个未消费节点`;
+        return `Incomplete expression with ${stack.length} unconsumed nodes`;
       }
       return { node: stack[0], next: cursor + 5 };
     }
@@ -380,7 +380,7 @@ function parseAlgebraic(nibbles: Uint8Array, start: number, depth: number): Pars
     // In `A/(1+X^2)`, consuming A with `+` would leave `/` without its left operand.
     const wanted = info.arity;
     if (stack.length < wanted) {
-      return `命令 ${info.name} 需要 ${wanted} 个操作数，实际只有 ${stack.length} 个`;
+      return `Wrong operand count for ${info.name} (expected ${wanted}, found ${stack.length})`;
     }
     const args = stack.splice(stack.length - wanted, wanted);
     stack.push({ kind: 'command', info, args });
@@ -574,11 +574,11 @@ export function decodeRPLObject(nibbles: Uint8Array): RPLDecodeResult {
     return { objectType: 'unsupported' };
   }
   const objectType = prolog === RPL_PROLOG.DOSYMB ? 'algebraic' : 'matrix';
-  if (nibbles.some(byte => byte > 15)) return { objectType, error: '无效 nibble' };
+  if (nibbles.some(byte => byte > 15)) return { objectType, error: 'Invalid nibble' };
   const parsed = parseObject(nibbles, 0, 0);
   if (typeof parsed === 'string') return { objectType, error: parsed };
-  if (parsed.next !== nibbles.length) return { objectType, error: '对象含多余数据' };
-  if (!renderable(parsed.node)) return { objectType, error: '对象过深或缺少操作数' };
+  if (parsed.next !== nibbles.length) return { objectType, error: 'Trailing data after RPL object' };
+  if (!renderable(parsed.node)) return { objectType, error: 'RPL object is too deep or missing operands' };
   return {
     objectType: objectType === 'matrix' && parsed.node.kind === 'vector' ? 'vector' : objectType,
     formula: renderFormula(parsed.node),

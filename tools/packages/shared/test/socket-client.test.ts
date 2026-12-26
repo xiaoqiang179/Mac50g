@@ -17,7 +17,11 @@ async function startMockServer(
 ): Promise<MockContext> {
   const dir = mkdtempSync(join(tmpdir(), "mac50g-shared-"));
   const socketPath = join(dir, "control.sock");
-  const server: Server = createServer((socket: Socket) => {
+  // Keep the server's write side open after the client finishes its request so a silent host can time out.
+  const sockets = new Set<Socket>();
+  const server: Server = createServer({ allowHalfOpen: true }, (socket: Socket) => {
+    sockets.add(socket);
+    socket.once("close", () => sockets.delete(socket));
     let buffer = "";
     socket.on("data", (chunk: Buffer) => {
       buffer += chunk.toString("utf-8");
@@ -34,13 +38,15 @@ async function startMockServer(
           error: { code: -32603, message: String(error) },
         };
       }
-      socket.end(`${JSON.stringify(response)}\n`);
+      if (response === undefined) return;
+      socket.end(typeof response === "string" ? response : `${JSON.stringify(response)}\n`);
     });
   });
   await new Promise<void>((resolve) => server.listen(socketPath, resolve));
   return {
     socketPath,
     close: () => {
+      for (const socket of sockets) socket.destroy();
       server.close();
       rmSync(dir, { recursive: true, force: true });
     },
@@ -61,19 +67,17 @@ test("request parses the result", async () => {
   }
 });
 
-test("request rejects JSON-RPC errors", async () => {
+test("request preserves the host's JSON-RPC error code and original message", async () => {
   const mock = await startMockServer((request) => ({
     jsonrpc: "2.0",
     id: request.id,
-    error: { code: -32601, message: "unknown method" },
+    error: { code: -32601, message: request.method === "nope" ? "unknown method" : "未知方法" },
   }));
   try {
     const client = new ControlSocketClient({ socketPath: mock.socketPath });
-    await assert.rejects(
-      client.request("nope"),
-      (error: unknown) =>
-        error instanceof ControlClientError && error.code === -32601,
-    );
+    for (const [method, message] of [["nope", "unknown method"], ["other", "未知方法"]]) {
+      await assert.rejects(client.request(method), { name: "ControlClientError", code: -32601, message });
+    }
   } finally {
     mock.close();
   }
@@ -86,6 +90,25 @@ test("request rejects a missing socket", async () => {
   });
   await assert.rejects(
     client.request("get_status"),
-    (error: unknown) => error instanceof ControlClientError,
+    (error: unknown) => error instanceof ControlClientError &&
+      error.message.startsWith("Could not connect to /nonexistent/mac50g-control.sock ("),
   );
+});
+
+test("request distinguishes an empty reply, invalid JSON and a timeout", async () => {
+  for (const [reply, message] of [
+    ["  \n", "Received an empty response"],
+    ["{\n", "Response is not valid JSON"],
+    [undefined, "Timed out after 100 ms waiting for a response"],
+  ] as const) {
+    const mock = await startMockServer(() => reply);
+    try {
+      const client = new ControlSocketClient({ socketPath: mock.socketPath });
+      await assert.rejects(client.request("get_status", {}, reply === undefined ? 100 : 1000), {
+        name: "ControlClientError", message,
+      });
+    } finally {
+      mock.close();
+    }
+  }
 });

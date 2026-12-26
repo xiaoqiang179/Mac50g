@@ -511,3 +511,12 @@ Append corrections with a clear reference to the original claim. See the
   remain unchanged. Recognize exact protocol markers only within six soft-key slots.
 - The web type check, 60 tests, and production build passed. Covered English and
   Chinese cards, switching back, legacy messages, and literal markers in LCD text.
+
+## 2026-12-26 — 0657 — Use English for decoder and socket diagnostics
+
+- Translated local RPL decoder and socket diagnostics while preserving decoded
+  objects, command IDs, operand counts, and the host's own error codes and messages.
+  Added malformed-object and mock socket tests including empty, invalid, and late replies.
+- The shared package type check and 30 tests passed with permission for temporary
+  Unix sockets. A TypeScript syntax comparison verified that the two production
+  files differed only in string literals and template text.
