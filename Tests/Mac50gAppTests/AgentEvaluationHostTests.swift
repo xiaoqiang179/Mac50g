@@ -1,5 +1,6 @@
 #if DEBUG
 import Darwin
+import Emu48LegacyCore
 import Foundation
 import Mac50gHost
 import Testing
@@ -33,13 +34,13 @@ struct AgentEvaluationHostTests {
         let names = Dictionary(uniqueKeysWithValues: HP50gKey.allCases.flatMap { key in
             KeyboardMatrixKey.targets(for: key).map { ($0, key.rawValue) }
         })
-        let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
+        let packed = try EmulatorSession.prepareROM(at: URL(fileURLWithPath: rom), model: HPEmu48LegacyModel50g)
+        let session = try EmulatorSession.headless(rom: packed)
         defer {
             session.stop()
             session.setMatrixObserver(nil)
             try? log.close()
         }
-        _ = try session.loadROM(at: URL(fileURLWithPath: rom))
         session.setMatrixObserver { edge in
             guard let name = names[edge.key] else {
                 Issue.record("The evaluation received an unknown keyboard matrix position.")

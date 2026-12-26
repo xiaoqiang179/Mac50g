@@ -150,6 +150,20 @@ final class EmulatorSession {
         loadedROMData != nil
     }
 
+    // Use original packed bytes, never the document, live RAM or modified flash.
+    var sandboxROM: Data? {
+        guard let data = loadedROMData, CalculatorSessionIdentity.isHP50g215(model: model, packedROM: data) else {
+            return nil
+        }
+        return data
+    }
+
+    static func headless(rom: Data) throws -> EmulatorSession {
+        let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false,
+                                      applicationSupport: nil, observeHostWake: false)
+        return try session.replacingDocument(rom, model: HPEmu48LegacyModel50g, snapshot: nil).session
+    }
+
     /// Earlier versions emulated only the 50g, so a legacy save identifies the original configuration for a shared image.
     var existing50gStates: MachineStateStore? {
         guard persistenceEnabled else { return nil }
@@ -246,7 +260,8 @@ final class EmulatorSession {
         applicationSupport: URL? = FileManager.default.urls(
             for: .applicationSupportDirectory, in: .userDomainMask
         ).first,
-        documentMode: Bool = false
+        documentMode: Bool = false,
+        observeHostWake: Bool = true
     ) {
         self.model = model
         self.documentMode = documentMode
@@ -292,6 +307,7 @@ final class EmulatorSession {
             }
         }
 
+        guard observeHostWake else { return }
         let wakeWorker = worker
         _ = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification,
@@ -1596,10 +1612,11 @@ private final class Emu48Worker: @unchecked Sendable {
             var state = HPEmu48LegacyProbeState()
             hpemu48_legacy_probe_copy_state(&state)
             let loaded = hpemu48_legacy_is_rom_loaded() != 0
+            let pending = self.keyboardInput.hasActiveInput || self.inputMailbox.hasPendingEvents
             let stack = ControlStackReadback.capture(
                 romLoaded: loaded,
                 state: state,
-                keyboardPending: self.keyboardInput.hasActiveInput || self.inputMailbox.hasPendingEvents
+                keyboardPending: pending
             )
             // ANNCTRL’s low three bits are left Shift, right Shift, ALPHA. Never reuse a frame after capture fails.
             let pixels = self.captureLCDFrame()
@@ -1611,7 +1628,11 @@ private final class Emu48Worker: @unchecked Sendable {
                 ) ?? .unavailable,
                 identity: loaded ? self.stateLock.withLock { self.controlIdentity } : nil,
                 modifiers: loaded && pixels != nil ? self.lastAnnunciators & 0x07 : nil,
-                inputProgress: loaded ? self.inputProgress : nil
+                inputProgress: loaded ? self.inputProgress : nil,
+                status: loaded && pixels != nil ? .init(
+                    cpuIdle: state.shutdown != 0, keyboardPending: pending, cycles: state.cycles,
+                    displayOn: self.lastLCDDisplayOn, contrast: self.lastLCDContrast, annunciators: self.lastAnnunciators
+                ) : nil
             )
         }
     }

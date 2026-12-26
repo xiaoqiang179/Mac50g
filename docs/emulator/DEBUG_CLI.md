@@ -21,11 +21,34 @@ dist/Mac50g.app/Contents/MacOS/Mac50g --rom "${HP50G_ROM:?}" \
 | `--debug-host-keyboard` | Replay a [physical keyboard event script](KEYBOARD_SHORTCUTS.md#developer-verification) to check shortcut mappings. |
 | `--debug-wait-ms`, `--debug-settle-ms`, `--debug-timeout-ms` | Set the startup delay, settling time after input, and overall timeout. Each accepts 0–60000 ms. |
 | `--debug-dump-lcd` | Wait for a fresh frame after settling, with the CPU still running. A `.pbm` captures the pixel matrix. A `.txt` also records dimensions, display power, contrast, annunciators, and frame number. |
+| `--debug-dump-sandbox-lcd` | Start one private, read-only HP 50g helper on ROM 2.15. Save its stable LCD as `.txt` or `.pbm`. Repeat for multiple files. Only the foreground receives debug keys. |
 | `--debug-dump-printer` | Save the raw stream (`.bin` or `.raw`), a grayscale PNG, or a paginated PDF. Repeat the option for multiple paths. |
 | `--debug-clear-printer` | Clear the current debug session’s paper roll before sending keys. |
 
 On first boot, firmware may stop at a prompt. Inspect the exported LCD frame to verify the screen.
 A key completion log only confirms that the emulator processed the input.
+
+### Check both HP 50g displays
+
+With the unmodified 2.15 image, run the [sandbox](../AI_AGENT_ARCHITECTURE.md#dual-instance-sandbox)
+and the foreground calculator from cold boot. Give each dump a separate path.
+
+```sh
+out="$(mktemp -d)"
+dist/Mac50g.app/Contents/MacOS/Mac50g --rom "${HP50G_ROM:?}" \
+  --debug-wait-ms 3600 --debug-key soft6 --debug-settle-ms 3500 \
+  --debug-dump-lcd "$out/front.txt" --debug-dump-sandbox-lcd "$out/back.txt" --debug-exit
+```
+
+The foreground should show `Memory Clear` with F6 labeled `OK`. The helper
+should still show `Try To Recover Memory?` with F1 labeled `YES` and F6 labeled
+`NO`. The app waits for two matching idle frames on the helper. The background
+sequence number counts observations on its private connection. The app writes
+both files and closes the helper on exit.
+
+For concurrent input, printing and failure cases, set `HP50G_ROM` and run
+`swift test --filter Sandbox`. Set `MAC50G_SANDBOX_DUMPS` to an absolute
+temporary directory to keep the five LCD images and their status records.
 
 ### Effects on saved state
 

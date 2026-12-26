@@ -42,7 +42,7 @@ package struct HP82240PrinterSnapshot: Sendable, Equatable {
     }
 }
 
-package enum HP82240PaperReadback: Sendable, Equatable {
+package enum HP82240PaperReadback: Codable, Sendable, Equatable {
     case captured(paperID: UUID, rawData: Data)
     case oversized
     case unavailable

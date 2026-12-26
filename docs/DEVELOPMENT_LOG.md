@@ -874,3 +874,43 @@ Append corrections with a clear reference to the original claim. See the
 - Pass all 12 language and link checker tests and both repository scans.
   This change covers documentation only. No ROM or model ran. Begin S1 by
   verifying concurrent use and private routing in an independent helper process.
+
+## 2026-12-26 — 0693 — Run two HP 50g instances in separate processes
+
+- Complete [sandbox S1](AI_AGENT_ARCHITECTURE.md#sandbox-implementation-plan).
+  Emu48+ keeps the chipset and ROM global. Keep the C core unchanged and start
+  the same app executable in a headless mode before AppKit. Share the fresh,
+  silent, nonpersisting session setup with `AgentEvaluationHostTests`. The
+  app sends only the verified 2.15 ROM through a private Unix socket pair.
+  The helper gets no document, card, provider environment or foreground socket.
+- Add `CalculatorSandbox`, `SandboxChannel` and `SandboxHelper`. Bind each reply
+  and operation to the role, launch, ROM session, conversation and task revision.
+  Reject overlapping commands until verification finishes. Park the idle worker
+  after two seconds. A read leaves it paused. Stop on cancellation, replacement,
+  socket loss, timeout or exit. Keep the existing foreground protocol intact.
+- [Run both ROMs](../Tests/Mac50gAppTests/SandboxConcurrencyTests.swift) with
+  native foreground input and private helper taps. Match all 52 foreground and
+  48 helper matrix transitions, raw stack objects, LCD text, six menu slots and
+  separate paper IDs. PR1 produced exactly `73\r\n` and `17\r\n`. Inspect all
+  five frame dumps. While the helper's cycle count stayed fixed, the foreground
+  reached 75. The helper resumed to 20. After killing the helper, a stale tap
+  failed and the foreground reached 76 with the original roll and session.
+- Pass six [lifecycle tests](../Tests/Mac50gAppTests/SandboxLifecycleTests.swift)
+  in Debug and Release. Cover disabled and read-only access, invalid ROMs,
+  missing sockets, wrong identities on both ends, disconnect, a blocked read,
+  explicit stop and automatic timeout. The offline agent tests also made zero
+  client opens with device access disabled.
+- Build the app with `script/build_and_run.sh --build`. Run the
+  [two-display check](emulator/DEBUG_CLI.md#check-both-hp-50g-displays).
+  Foreground F6 reached Memory Clear while the helper still offered memory
+  recovery. Verify helper exit after normal quit and after killing only the
+  isolated debug parent. A separate Release helper matched all 10,480 pixels
+  in both frames before and after its own F6 and confirmed one completed tap.
+- Pass 655 Swift tests with `--no-parallel`. Exercise both opt-in tests
+  separately with the debugger fixture and 16 isolated ROM cases (76 steps,
+  205 stack levels, seven prints, 930 matrix transitions). The optional
+  Real 48GX skin was unavailable. Parallel UI tests raced over the shared
+  language preference. Reproduce the debugger assertions on parent `9db17f0`.
+  Pass all 614 tools tests, 12 checker tests and the repository language and
+  documentation scans. No model ran. S2 still owns continuation, authorized
+  copies and checkpoints. Agent access to the helper remains disabled.

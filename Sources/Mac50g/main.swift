@@ -2,6 +2,11 @@ import AppKit
 import Darwin
 import Mac50gHost
 
+// Never fall through to AppKit, document restoration or the foreground socket, even on a bad launch.
+if CommandLine.arguments.dropFirst().contains(SandboxHelper.argument) {
+    SandboxHelper.run()
+}
+
 // Model debugging owns the process-wide core. Run it before creating windows, control services, or autosaves.
 if CommandLine.arguments.dropFirst().contains("--debug-model") {
     do {

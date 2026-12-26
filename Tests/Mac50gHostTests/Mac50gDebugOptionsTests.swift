@@ -41,6 +41,7 @@ final class Mac50gDebugOptionsTests: XCTestCase {
 
         XCTAssertEqual(options.keyNames, [])
         XCTAssertEqual(options.dumpPaths, [])
+        XCTAssertEqual(options.sandboxDumpPaths, [])
         XCTAssertEqual(options.printerDumpPaths, [])
         XCTAssertEqual(options.startupDelayMilliseconds, 1_000)
         XCTAssertEqual(options.settleDelayMilliseconds, 250)
@@ -50,6 +51,18 @@ final class Mac50gDebugOptionsTests: XCTestCase {
         XCTAssertFalse(options.clearPrinter)
         XCTAssertFalse(options.exitAfterCommands)
         XCTAssertFalse(options.isEnabled)
+    }
+
+    func testSandboxDumpEnablesIsolatedAppDebuggingOnlyOn50g() throws {
+        let flag = "--debug-dump-sandbox-lcd"
+        let options = try Mac50gDebugOptions.parse(arguments: [flag, "back.pbm", flag, "back.txt"])
+        XCTAssertTrue(options.isEnabled)
+        XCTAssertEqual(options.sandboxDumpPaths, ["back.pbm", "back.txt"])
+        XCTAssertTrue(options.dumpPaths.isEmpty)
+        XCTAssertThrowsError(try Mac50gDebugOptions.parse(arguments: [flag]))
+        for model in ["--model", "--debug-model"] {
+            XCTAssertThrowsError(try Mac50gDebugOptions.parse(arguments: [model, "48gx", "--rom", "rom", flag, "back.txt"]))
+        }
     }
 
     func testRejectsMissingValueAndExcessiveDelay() {

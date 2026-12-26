@@ -24,11 +24,11 @@ next to the input field. Clearing the stack always requires separate confirmatio
 This is the sole current design document for phase 5. It distinguishes intended
 behavior, prototype evidence, and outstanding work.
 
-**Next development target — [dual-instance sandbox](#dual-instance-sandbox).**
-The design was selected on 2026-12-26. Implementation starts with
-[S1 in the sandbox plan](#sandbox-implementation-plan). The assistant will have
-its own background HP 50g to try keys and UserRPL while the user keeps working
-on the foreground calculator. No product sandbox is available yet.
+**[Dual-instance sandbox](#dual-instance-sandbox) — S1 verified on 2026-12-26.**
+The app can run a private HP 50g alongside the user's calculator. Only native
+diagnostics and tests exercise this path. The model still uses the existing
+foreground tools. [S2](#sandbox-implementation-plan) covers starting state,
+continuation and recovery.
 
 **Release acceptance is still pending.** Batches
 [01](#01-freeze-the-baseline-and-scoring-rules),
@@ -55,7 +55,7 @@ scenarios, then repeat the [release checks](#release-checklist).
   either goal, and keep any pending calculation.
 - Keep [input option 3](#input-protocol) and [output option A](#output-protocol)
   for foreground sequences. One model manages the stack and decides what to try.
-  The planned sandbox adds a second device to the same agent loop. Keep a single
+  The planned integration adds the sandbox to the same agent loop. Keep a single
   guarded path to foreground writes. Avoid task-specific skills, a separate
   planner and execution tiers based on problem type.
 - Accept only models that support reasoning. **Enable reasoning on every inference**
@@ -732,6 +732,9 @@ screen. Adding a new mathematical operation should require no command registrati
 
 ### Process and device ownership
 
+The diagram shows the target architecture. S1 connects the app directly to
+the helper. The model and MCP have no sandbox endpoint yet.
+
 ```text
 Mac50g app
   ├─ Foreground process     User document, keyboard, LCD, memory and printer
@@ -746,12 +749,29 @@ User requests foreground work → fresh review and state checks → execute_sequ
 ```
 
 The [legacy core](../Sources/Emu48LegacyCore/LegacyMemoryBus.c) stores the model,
-ROM and ports in process globals. Run a headless helper in a separate process.
-The [Swift evaluation host](../Tests/Mac50gAppTests/AgentEvaluationHostTests.swift)
-and [test launcher](../tools/evals/host.mjs) demonstrate how to load a real ROM
-with audio and persistence disabled and serve a private socket. Package the helper
-with the app independently of the test runner. Each instance owns its CPU, timers,
-RAM, writable flash, ports, input queue, display and paper tape.
+ROM and ports in process globals. Each process owns its CPU, timers, RAM,
+writable flash, ports, input queue, display and paper tape.
+
+**Implemented in S1.** [CalculatorSandbox](../Sources/Mac50g/CalculatorSandbox.swift)
+launches the app executable in [helper mode](../Sources/Mac50g/SandboxHelper.swift)
+before AppKit startup. The app passes the original, verified ROM bytes through an
+[unnamed Unix socket pair](../Sources/Mac50g/SandboxChannel.swift). There is no
+socket path to discover or replace. The helper inherits an empty environment and
+uses the same [headless session](../Sources/Mac50g/EmulatorSession.swift) as the
+[evaluation host](../Tests/Mac50gAppTests/AgentEvaluationHostTests.swift), with
+private memory, a blank virtual roll, no audio and no persistence.
+
+The native host can observe or tap one physical key. It allows one outstanding
+operation until the reply passes identity checks. A tap confirms release at the
+worker. Screen readiness is a separate check. Two seconds after startup or the
+last tap, the helper parks the worker once the CPU is idle and input is clear.
+Observations leave it paused. The next tap resumes it. Changing the conversation,
+task revision or access level starts a fresh instance in S1. Stop, replacement,
+disconnection and quit retire the old route. A stalled socket times out after
+five seconds. The [debug CLI](emulator/DEBUG_CLI.md#check-both-hp-50g-displays)
+can capture both displays without enabling any agent tools.
+
+**Rules for agent integration**
 
 - **Route locally.** Give each helper launch a private socket and verify the device
   role, instance ID and ROM session before use. Bind each operation to the active
@@ -878,13 +898,13 @@ private content out of redacted exports.
 
 ## Sandbox implementation plan
 
-**All stages are pending. Start with S1.** Work through the stages in order on
+**S1 passed. Continue with S2.** Work through the stages in order on
 HP 50g ROM 2.15. Keep the foreground assistant usable after every change. Record
 evidence and outstanding limits in the [development log](DEVELOPMENT_LOG.md)
 before checking off a stage. Keep the [sequence migration](#refactoring-plan)
 results and scores separate.
 
-- [ ] **S1 — Run both calculators concurrently.** Extract the headless host into
+- [x] **S1 — Run both calculators concurrently.** Extract the headless host into
   an app-managed helper. Establish private routing, identity checks, idle pause,
   startup and cleanup before exposing it to a model.
 
@@ -893,6 +913,14 @@ results and scores separate.
   missing sockets and wrong sessions. Require zero sandbox input on the foreground,
   continued manual use and no orphaned helper on app exit. With device access
   disabled, verify zero connections to both endpoints.
+
+  **Evidence.** The [dual-ROM test](../Tests/Mac50gAppTests/SandboxConcurrencyTests.swift)
+  printed `73` and `17` on independent rolls. The foreground reached `75` while
+  the helper was paused and `76` after its forced exit. The helper resumed at
+  `17` and reached `20` before exit. See the
+  [lifecycle tests](../Tests/Mac50gAppTests/SandboxLifecycleTests.swift),
+  [disabled-device tests](../tools/evals/no-device.test.mjs) and
+  [packaged app checks](DEVELOPMENT_LOG.md#2026-12-26--0693--run-two-hp-50g-instances-in-separate-processes).
 
 - [ ] **S2 — Isolate state across attempts and conversations.** Implement clean
   startup, authorized copy, continuation and sandbox checkpoints.

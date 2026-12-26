@@ -3,12 +3,13 @@ import Foundation
 import Mac50gHost
 
 /// Even reloading or resetting the same ROM rebuilds memory. Old snapshots cannot authorize input in a new session.
-struct CalculatorSessionIdentity: Sendable {
-    let id = UUID()
+struct CalculatorSessionIdentity: Codable, Sendable {
+    let id: UUID
     let model: String?
     let rom: String?
 
     init(model: HPEmu48LegacyModel, packedROM: Data) {
+        id = UUID()
         switch model {
         case HPEmu48LegacyModel50g: self.model = "HP50g"
         case HPEmu48LegacyModel49G: self.model = "HP49G"
@@ -16,15 +17,18 @@ struct CalculatorSessionIdentity: Sendable {
         case HPEmu48LegacyModel48SX: self.model = "HP48SX"
         default: self.model = nil
         }
-        // Check loaded bytes including patches against the isolated 2.15 baseline. Ignore filename and model guesses.
+        rom = Self.isHP50g215(model: model, packedROM: packedROM) ? "2.15" : nil
+    }
+
+    // Check loaded bytes including patches against the isolated 2.15 baseline. Ignore filename and model guesses.
+    static func isHP50g215(model: HPEmu48LegacyModel, packedROM: Data) -> Bool {
         let baseline = "b01c13e24a692f35e6087106d58ec205b4696d5b5e35d57f8f94015f8bb1f1ca"
-        rom = model == HPEmu48LegacyModel50g && MachineStateStore.hexDigest(of: packedROM) == baseline
-            ? "2.15" : nil
+        return model == HPEmu48LegacyModel50g && MachineStateStore.hexDigest(of: packedROM) == baseline
     }
 }
 
 /// Observe the existing pipeline only. Count matrix edges, completed control taps, and other input on the worker.
-struct ControlInputProgress: Sendable {
+struct ControlInputProgress: Codable, Sendable {
     private(set) var presses: UInt64 = 0
     private var completed: UInt64 = 0
     private var interference: UInt64 = 0
@@ -55,19 +59,30 @@ struct ControlInputProgress: Sendable {
 }
 
 /// Collect all three values in one worker query. Leave recognition, image compression, and Base64 to the control queue.
-struct CalculatorReadback: Sendable {
+struct CalculatorReadback: Codable, Sendable {
     let stack: ControlStackReadback
     let pixels: [UInt8]?
     let paper: HP82240PaperReadback
     var identity: CalculatorSessionIdentity?
     var modifiers: UInt8?
     var inputProgress: ControlInputProgress?
+    var status: Status?
+
+    /// Keep the frame and its timing and display metadata at the same worker boundary.
+    struct Status: Codable, Sendable {
+        let cpuIdle: Bool
+        let keyboardPending: Bool
+        let cycles: UInt64
+        let displayOn: Bool
+        let contrast: UInt8
+        let annunciators: UInt8
+    }
 
     static let maximumPaperBytes = 1 << 20
     static let unavailable = Self(stack: .unavailable("unavailable"), pixels: nil, paper: .unavailable)
 }
 
-enum ControlStackReadback: Sendable, Equatable {
+enum ControlStackReadback: Codable, Sendable, Equatable {
     case captured([Data])
     // When off, verify only object identity across wake. A stored stack cannot establish a usable main screen.
     case poweredOff([Data])

@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var aiAssistantViewController: AIAssistantViewController?
     private lazy var agentDebugger = AgentDebuggerWindowController()
     private var controlService: CalculatorControlService?
+    private let sandbox = CalculatorSandbox()
     private(set) var processExitCode: Int32 = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -125,6 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             self?.aiAssistantViewController?.cancelTask()
             self?.controlService?.stop(retiring: true)
             self?.controlService = nil
+            self?.sandbox.stop()
         }
         controller.didReplaceCalculator = { [weak self] success in
             self?.rebindCalculator(afterSuccess: success)
@@ -166,6 +168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         debugTask?.cancel()
         aiAssistantViewController?.stop()
         controlService?.stop()
+        sandbox.stop()
         emulatorSession?.stop()
     }
 
@@ -213,7 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 let hostScript = try options.hostKeyboardScriptPath.map {
                     try HostKeyboardDebugScript.decode(Data(contentsOf: URL(fileURLWithPath: $0)))
                 }
-                for dumpPath in options.dumpPaths {
+                for dumpPath in options.dumpPaths + options.sandboxDumpPaths {
                     let url = URL(fileURLWithPath: dumpPath)
                     _ = try LCDFrameDumpFormat(pathExtension: url.pathExtension)
                 }
@@ -227,6 +230,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 let startTime = ProcessInfo.processInfo.systemUptime
                 let timeoutAt = startTime
                     + Double(options.timeoutMilliseconds) / 1_000
+                var sandboxRoute: SandboxRoute?
+                if !options.sandboxDumpPaths.isEmpty {
+                    let owner = SandboxOwner(conversationID: UUID(), taskRevision: 1)
+                    sandboxRoute = try await sandbox.start(for: owner, from: session, access: .readOnly)
+                    writeDebugMessage("Mac50g sandbox started with PID \(sandbox.processIdentifier ?? 0)")
+                }
                 let startupDeadline = startTime
                     + Double(options.startupDelayMilliseconds) / 1_000
                 try await sleep(
@@ -293,6 +302,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     try controller.writeLCDDump(to: url)
                     writeDebugMessage("Mac50g LCD dump written: \(url.path)")
                 }
+                if let sandboxRoute {
+                    try await writeSandboxDumps(options.sandboxDumpPaths, on: sandboxRoute, timeoutAt: timeoutAt)
+                }
                 if !options.printerDumpPaths.isEmpty {
                     let rawData = try await session.copyPrinterRawData()
                     for dumpPath in options.printerDumpPaths {
@@ -317,6 +329,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
+    private func writeSandboxDumps(_ paths: [String], on route: SandboxRoute, timeoutAt: TimeInterval) async throws {
+        // The foreground's first frame says nothing about how far the other ROM got through cold boot.
+        var previous: [UInt8]?
+        while ProcessInfo.processInfo.systemUptime < timeoutAt {
+            let frame = try await sandbox.perform(.observe, on: route)
+            let ready = frame.cpuIdle && !frame.keyboardPending && frame.displayOn
+            if ready, let pixels = frame.readback.pixels, pixels == previous, pixels.contains(1),
+               let status = frame.readback.status {
+                for path in paths {
+                    let url = URL(fileURLWithPath: path)
+                    let data = try LCDFrameDump.encode(
+                        pixels: pixels, width: HPEmu48LegacyLCDWidth, height: HPEmu48LegacyLCDHeight,
+                        contrast: status.contrast, displayOn: status.displayOn, annunciators: status.annunciators,
+                        publicationSequence: frame.sequence, format: try LCDFrameDumpFormat(pathExtension: url.pathExtension)
+                    )
+                    try data.write(to: url, options: .atomic)
+                    writeDebugMessage("Mac50g sandbox LCD dump written: \(url.path)")
+                }
+                return
+            }
+            previous = ready ? frame.readback.pixels : nil
+            try await sleep(until: ProcessInfo.processInfo.systemUptime + 0.12, timeoutAt: timeoutAt)
+        }
+        throw AppDebugCommandError.timeout
+    }
+
     private func sleep(
         until deadline: TimeInterval,
         timeoutAt: TimeInterval
@@ -337,6 +375,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func finishDebugCommands(exitCode: Int32) {
         processExitCode = exitCode
+        sandbox.stop()
         emulatorSession?.stop()
         NSApp.stop(nil)
         if let wakeEvent = NSEvent.otherEvent(
@@ -471,6 +510,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc private func stopAssistant(_ sender: Any?) {
         aiAssistantViewController?.cancelTask()
+        sandbox.stop()
     }
 
     private func visiblePrinter() -> PrinterViewController? {

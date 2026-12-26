@@ -10,6 +10,7 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
     public let keyNames: [String]
     public let hostKeyboardScriptPath: String?
     public let dumpPaths: [String]
+    public let sandboxDumpPaths: [String]
     public let printerDumpPaths: [String]
     public let startupDelayMilliseconds: UInt64
     public let settleDelayMilliseconds: UInt64
@@ -24,6 +25,7 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
             !keyNames.isEmpty ||
             hostKeyboardScriptPath != nil ||
             !dumpPaths.isEmpty ||
+            !sandboxDumpPaths.isEmpty ||
             !printerDumpPaths.isEmpty ||
             resetMemory ||
             usePersistedState ||
@@ -41,6 +43,7 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
         var keyNames: [String] = []
         var hostKeyboardScriptPath: String?
         var dumpPaths: [String] = []
+        var sandboxDumpPaths: [String] = []
         var printerDumpPaths: [String] = []
         var startupDelayMilliseconds: UInt64 = 1_000
         var settleDelayMilliseconds: UInt64 = isolated ? 500 : 250
@@ -89,6 +92,9 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
                 index += 2
             case "--debug-dump-lcd":
                 dumpPaths.append(try value(after: index, in: arguments))
+                index += 2
+            case "--debug-dump-sandbox-lcd" where !isolated:
+                sandboxDumpPaths.append(try value(after: index, in: arguments))
                 index += 2
             case "--debug-dump-printer" where !isolated:
                 printerDumpPaths.append(try value(after: index, in: arguments))
@@ -153,6 +159,7 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
             keyNames: keyNames,
             hostKeyboardScriptPath: hostKeyboardScriptPath,
             dumpPaths: dumpPaths,
+            sandboxDumpPaths: sandboxDumpPaths,
             printerDumpPaths: printerDumpPaths,
             startupDelayMilliseconds: startupDelayMilliseconds,
             settleDelayMilliseconds: settleDelayMilliseconds,
