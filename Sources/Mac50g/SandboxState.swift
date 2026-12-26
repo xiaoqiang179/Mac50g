@@ -64,3 +64,31 @@ struct SandboxRestoration: Sendable {
     let checkpoint: SandboxCheckpoint
     let current: SandboxRoute
 }
+
+// This response exists only on the private app-to-helper channel. A normal observation
+// and the agent's evidence have no field capable of carrying a calculator document.
+enum SandboxHandoff: String, Codable, Sendable {
+    case verifySource, takeDocument
+}
+
+struct SandboxHandoffReply: Codable, Sendable {
+    let route: SandboxRoute
+    let sequence: UInt64
+    let operation: SandboxHandoff
+    var failure: SandboxError?
+    var document: Data?
+}
+
+extension CalculatorReadback {
+    /// Match the published result even in a menu where no RPN stack was reported to the model.
+    /// Idle timers can advance the cycle counter without changing the calculator's evidence.
+    func matchesSandboxSource(_ previous: Self) -> Bool {
+        guard let status, let prior = previous.status, let identity,
+              status.cpuIdle, prior.cpuIdle, !status.keyboardPending, !prior.keyboardPending,
+              let presses = inputProgress?.presses, let pixels, let modifiers else { return false }
+        return identity.id == previous.identity?.id && presses == previous.inputProgress?.presses &&
+            status.displayOn == prior.displayOn && status.contrast == prior.contrast &&
+            status.annunciators == prior.annunciators && modifiers == previous.modifiers &&
+            pixels == previous.pixels && stack == previous.stack && paper == previous.paper
+    }
+}

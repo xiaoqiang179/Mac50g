@@ -42,6 +42,7 @@ enum SandboxAction: Codable, Sendable {
     case saveCheckpoint
     case restore(SandboxCheckpoint)
     case continueTask(SandboxOwner, SandboxAccess, requiring: SandboxCheckpoint?)
+    case handoff(SandboxHandoff, expectedSequence: UInt64)
 }
 
 struct SandboxRequest: Codable, Sendable {
@@ -53,7 +54,7 @@ struct SandboxRequest: Codable, Sendable {
         guard route.launch.access != .disabled else { throw SandboxError.accessDenied }
         switch action {
         case .observe: break
-        case .tap, .gesture, .interruptGesture, .interruptExecution, .saveCheckpoint, .restore:
+        case .tap, .gesture, .interruptGesture, .interruptExecution, .saveCheckpoint, .restore, .handoff:
             guard route.launch.access == .readWrite else { throw SandboxError.accessDenied }
             if case let .restore(handle) = action { try handle.validate(for: route.launch) }
             if case let .gesture(gesture, expectation) = action {
@@ -285,6 +286,7 @@ final class CalculatorSandbox {
         let request = SandboxRequest(route: requested, action: action)
         try request.validate(for: route)
         if case .interruptGesture = action { throw SandboxError.invalidGesture }
+        if case .handoff = action { throw SandboxError.accessDenied }
         var interrupt: SandboxRequest?
         if case .gesture = action {
             interrupt = .init(route: requested, action: .interruptGesture(sequence: lastSequence + 1))
@@ -342,17 +344,73 @@ final class CalculatorSandbox {
         return try await start(for: current.launch.owner, from: foreground, access: current.launch.access)
     }
 
+    /// A local user action may recheck the source without consuming the model's last receipt.
+    func verifySource(on route: SandboxRoute, expectedSequence: UInt64) async throws {
+        _ = try await handoff(.verifySource, on: route, expectedSequence: expectedSequence)
+    }
+
+    func takeDocument(on route: SandboxRoute, expectedSequence: UInt64) async throws -> CalculatorDocument {
+        guard let document = try await handoff(.takeDocument, on: route, expectedSequence: expectedSequence) else {
+            throw SandboxError.invalidSnapshot
+        }
+        try Task.checkCancellation()
+        return document
+    }
+
+    private func handoff(_ operation: SandboxHandoff, on requested: SandboxRoute,
+                         expectedSequence: UInt64) async throws -> CalculatorDocument? {
+        try Task.checkCancellation()
+        guard let route, let child else { throw SandboxError.disconnected }
+        guard activeBatch == nil else { throw SandboxError.busy }
+        let request = SandboxRequest(route: requested, action: .handoff(operation, expectedSequence: expectedSequence))
+        try request.validate(for: route)
+        guard expectedSequence == lastSequence else { throw SandboxError.wrongSession }
+        var document: CalculatorDocument?
+        let reply: SandboxHandoffReply = try await contact(request, with: child) { response in
+            guard response.route == route, response.sequence == expectedSequence, response.operation == operation else {
+                throw SandboxError.wrongSession
+            }
+            guard operation == .takeDocument && response.failure == nil else {
+                guard response.document == nil else { throw SandboxError.invalidFrame }
+                return
+            }
+            guard let bytes = response.document, let file = try? CalculatorDocument.decode(bytes),
+                  CalculatorSessionIdentity.isHP50g215(model: file.model, packedROM: file.rom) else {
+                throw SandboxError.invalidSnapshot
+            }
+            // Retire the endpoint under the same reservation that validated the handoff.
+            stop()
+            document = file
+        }
+        if let failure = reply.failure { throw failure }
+        return document
+    }
+
     private func exchange<T: Encodable & Sendable>(
         _ message: T, with current: Child, interrupt: SandboxRequest? = nil, batch: UUID? = nil,
         validate: (SandboxObservation) throws -> Void
     ) async throws -> SandboxObservation {
+        try await contact(message, with: current, interrupt: interrupt, batch: batch) { reply in
+            guard reply.sequence == lastSequence + 1 else { throw SandboxError.wrongSession }
+            try validate(reply)
+            lastUsage = (reply.route.launch.owner, reply.usage)
+            route = reply.route
+            lastSequence = reply.sequence
+        }
+    }
+
+    private func contact<T: Encodable & Sendable, Reply: Decodable & Sendable>(
+        _ message: T, with current: Child, interrupt: SandboxRequest? = nil, batch: UUID? = nil,
+        validate: (Reply) throws -> Void
+    ) async throws -> Reply {
         // Serial socket I/O alone would allow another write before this reply's identity has been checked.
+        guard child === current else { throw SandboxError.wrongSession }
         guard inFlight == nil else { throw SandboxError.busy }
         inFlight = current
         defer { if inFlight === current { inFlight = nil } }
         do {
             try Task.checkCancellation()
-            let reply: SandboxObservation
+            let reply: Reply
             if interrupt != nil || batch != nil {
                 // Wait for proof of release even if cancelled. A lost receipt still retires the connection.
                 reply = try await current.channel.exchange(message, interrupt: interrupt)
@@ -365,11 +423,8 @@ final class CalculatorSandbox {
                 try Task.checkCancellation()
             }
             // A stop, replacement or conversation switch can happen while the socket is blocked.
-            guard child === current, reply.sequence == lastSequence + 1 else { throw SandboxError.wrongSession }
+            guard child === current else { throw SandboxError.wrongSession }
             try validate(reply)
-            lastUsage = (reply.route.launch.owner, reply.usage)
-            route = reply.route
-            lastSequence = reply.sequence
             return reply
         } catch {
             if child === current { stop() }

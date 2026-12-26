@@ -1306,3 +1306,9 @@ Append corrections with a clear reference to the original claim. See the
 - Capture a host-only source and typed proposal after a complete private answer with confirmed input. Rebuild numeric entries and commands from their canonical paths, including split entries. Translate a legible straight-line UserRPL body only after compilation and evaluation.
 - Keep the protected raw stack suffix, reject old-level dependencies, unsupported effects, unaccounted printing and incomplete claims. A restore or restart discards the earlier candidate. Candidate data and native document availability stay out of the provider and answer.
 - TypeScript compiled. All 50 targeted sandbox, source, review and compilation tests passed, including new cases for active attempts, unknown gestures, opaque programs, old levels and private printing.
+
+## 2026-12-27 — 0722 — Freeze and detach a stable sandbox as a calculator document
+
+- Recheck the exact writable route and sequence against two stable observations and a fresh read. Reject pending input, active programs, changed readback, stopped machines and stale handles. Source checks leave the receipt usable.
+- Freeze and reopen the snapshot on the disposable core. Return a new document only after verifying the ROM, machine and empty tape. Revoke the helper under the same reservation, including cancellation or loss of the response.
+- Passed 27 HP 50g ROM tests for handoff, agent, lifetime, budgets and screens. The four new tests include held input, WAIT, cancellation during export, repeated source checks and a separate peer reopening level 1 as 5 without the private paper. The foreground retained 73.

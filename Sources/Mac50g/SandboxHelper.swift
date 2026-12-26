@@ -40,6 +40,8 @@ final class SandboxHelper {
     private var paused = true
     private var sequence: UInt64 = 0
     private let keyboard = SandboxKeyboard()
+    private var source: CalculatorReadback?
+    private var sourceIsStable = false
 
     private init(_ boot: SandboxBoot) throws {
         guard boot.launch.access != .disabled else { throw SandboxError.accessDenied }
@@ -72,6 +74,7 @@ final class SandboxHelper {
             schedulePause()
         }
         try channel.send(observation())
+        var handedOff = false
         while true {
             let request: SandboxRequest
             do {
@@ -79,14 +82,83 @@ final class SandboxHelper {
             } catch SandboxError.disconnected {
                 return
             }
+            // After sending a document, wait only for the host to acknowledge it by closing the socket.
+            guard !handedOff else { throw SandboxError.accessDenied }
             try request.validate(for: route)
             if case let .interruptGesture(target) = request.action {
                 // A cancellation may cross the completed reply. It can never cancel a later request.
                 guard target == sequence else { throw SandboxError.invalidFrame }
                 continue
             }
-            try channel.send(await execute(request.action, channel: channel))
+            if case let .handoff(operation, expected) = request.action {
+                let reply = try handoff(operation, expectedSequence: expected)
+                handedOff = reply.document != nil
+                try channel.send(reply)
+                continue
+            }
+            let reply = try await execute(request.action, channel: channel)
+            switch request.action {
+            case .observe, .saveCheckpoint:
+                let sample = reply.stop == nil && reply.failure == nil ? reply.readback : nil
+                sourceIsStable = source.map { sample?.matchesSandboxSource($0) == true } ?? false
+                source = sample
+            default:
+                source = nil
+                sourceIsStable = false
+            }
+            try channel.send(reply)
         }
+    }
+
+    private func handoff(_ operation: SandboxHandoff, expectedSequence: UInt64) throws -> SandboxHandoffReply {
+        var reply = SandboxHandoffReply(route: route, sequence: sequence, operation: operation)
+        let saved: SandboxSavedState
+        let wasPaused = paused
+        do {
+            guard expectedSequence == sequence else { throw SandboxError.wrongSession }
+            if try stopped() { throw SandboxError.requiresRestore }
+            guard sourceIsStable, let source else { throw SandboxError.busy }
+            let current = session.copyCalculatorReadback()
+            // Emu48 IO.H: LA5 is busy and LA6 is transmitting. SHUTDN alone can mean a program is waiting.
+            guard let status = current.status, status.cpuIdle, status.annunciators & 0x30 == 0,
+                  session.sandboxKeyboardReleased else { throw SandboxError.busy }
+            guard current.matchesSandboxSource(source) else { throw SandboxError.screenChanged }
+            if operation == .verifySource { return reply }
+
+            // Capture the machine and settle the printer transport in one worker query. Only the
+            // machine leaves this process. A clock wake or key between the checks invalidates the save.
+            idle?.cancel()
+            session.stop()
+            paused = true
+            if try stopped() { throw SandboxError.requiresRestore }
+            saved = try session.saveSandboxState(sessionID: route.sessionID)
+            guard saved.readback.matchesSandboxSource(source) else { throw SandboxError.screenChanged }
+        } catch let error as SandboxError {
+            // A rejected freeze must not strand a previously running worker between instructions.
+            if !wasPaused, paused, try !stopped() {
+                resume()
+                schedulePause()
+            }
+            reply.failure = error
+            return reply
+        }
+
+        // Reopen on this disposable core, never on the user's calculator. Any failure after replacement
+        // retires this helper without returning a document or accepting another key.
+        guard let rom = session.sandboxROM else { throw SandboxError.unsupportedROM }
+        let bytes = try MachineStateStore.decodeEnvelope(saved.machine.envelope, expectedROM: rom)
+        let file = CalculatorDocument(id: UUID(), model: HPEmu48LegacyModel50g, rom: rom, snapshot: bytes)
+        let encoded = try file.encode()
+        let checked = try CalculatorDocument.decode(encoded)
+        guard checked.rom == rom, checked.snapshot == bytes else { throw SandboxError.invalidSnapshot }
+        session = try session.replacingDocument(checked.rom, model: checked.model, snapshot: checked.snapshot).session
+        let reopened = session.copyCalculatorReadback()
+        guard try session.captureDocumentSnapshot() == bytes, session.sandboxKeyboardReleased,
+              saved.machine.matches(reopened), case let .captured(_, tape) = reopened.paper, tape.isEmpty else {
+            throw SandboxError.invalidSnapshot
+        }
+        reply.document = encoded
+        return reply
     }
 
     private func execute(_ action: SandboxAction, channel: SandboxChannel) async throws -> SandboxObservation {
@@ -108,7 +180,7 @@ final class SandboxHelper {
             session.stop()
             paused = true
             guard session.sandboxKeyboardReleased else { throw SandboxError.inputFailed }
-        case .interruptGesture: throw SandboxError.invalidFrame
+        case .interruptGesture, .handoff: throw SandboxError.invalidFrame
         case .saveCheckpoint:
             if try stopped() { return try rejection(.requiresRestore) }
             let state: SandboxSavedState
