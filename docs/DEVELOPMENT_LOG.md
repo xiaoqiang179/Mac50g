@@ -1009,3 +1009,16 @@ Append corrections with a clear reference to the original claim. See the
 - Compare the original definitions and pass three catalog tests covering
   JSON, the six LCD mappings, Alpha A–Z and every rendered AppKit keycap.
   Reading a printed legend grants no input access.
+
+## 2026-12-26 — 0699 — Follow manual references during a sandbox task
+
+- Add a read-only task lookup for repeated searches, adjacent passages in
+  PDF reading order and cited page regions from the original library. Pin
+  document SHA-256 values, share text and image limits, and discard canceled
+  or obsolete results. Preserve text when a figure is missing. Keep the
+  foreground loader and the initial five-hit search in place.
+- Pass all 617 offline tools tests including the new SQLite fixtures.
+  With the installed local Qwen embedding model, search for Calculator
+  Modes and then Equation Writer in the same lookup. Read G031 on PDF 41
+  and C179 on PDF 195, then G032 and C180 respectively. Confirm explicit
+  keyword fallback with vectors unavailable. No model provider was called.

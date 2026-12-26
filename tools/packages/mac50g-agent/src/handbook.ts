@@ -2,8 +2,9 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isAbortError, throwIfAborted } from './abort.js';
-import { assembleHandbook, embeddingModel, emptyHandbook, type HandbookContext, type OriginalResult } from './handbook-content.js';
+import { AgentAbortError, isAbortError, throwIfAborted } from './abort.js';
+import { assembleHandbook, embeddingModel, emptyHandbook, handbookLimits,
+  type HandbookContext, type OriginalResult } from './handbook-content.js';
 
 // Match the release layout. Only the app supplies query code. Never load it
 // from web fields or manual data directories.
@@ -26,32 +27,122 @@ export function handbookPaths(env = process.env, home = homedir()) {
   };
 }
 
+interface Exploration {
+  checkCurrent(): void;
+  editions: ReadonlyMap<string, string>;
+  reference?: { block: string; bookId: string; startPage: number; endPage: number;
+    adjacent?: 'previous' | 'next'; page?: number };
+}
+
+type Query = ReturnType<typeof handbookPaths> & {
+  query?: string; signal?: AbortSignal; top: number; mode: 'auto' | 'text'; exploration?: Exploration;
+};
+
 interface Reader {
-  queryOriginal(options: ReturnType<typeof handbookPaths> & {
-    query: string; signal?: AbortSignal; top: number; mode: 'auto';
-  }): Promise<OriginalResult>;
+  queryOriginal(options: Query): Promise<OriginalResult>;
   readOriginalImage(mediaDir: string, imageId: string, maxBytes: number): Uint8Array;
 }
 
-export async function loadHandbook(query: string, signal?: AbortSignal): Promise<HandbookContext> {
-  throwIfAborted(signal);
-  const paths = handbookPaths();
-  if (!existsSync(paths.dbPath)) return emptyHandbook(['db_missing']);
+async function readHandbook(options: Query, budget = handbookLimits) {
+  const { dbPath, mediaDir, signal, exploration } = options;
+  const check = exploration?.checkCurrent ?? (() => throwIfAborted(signal));
+  check();
+  if (!existsSync(dbPath)) return { context: emptyHandbook(['db_missing']), hits: [] };
   try {
     // Load lazily so the assistant can start on older runtimes without node:sqlite.
     const reader: Reader = await import(new URL('original-query.mjs', knowledge).href);
-    throwIfAborted(signal);
-    const report = await reader.queryOriginal({ ...paths, query, signal, mode: 'auto', top: 5 });
-    throwIfAborted(signal);
-    return assembleHandbook(report, (id, remaining) =>
-      reader.readOriginalImage(paths.mediaDir, id, remaining), signal);
+    check();
+    const report = await reader.queryOriginal(options);
+    check();
+    const context = assembleHandbook(report, (id, remaining) =>
+      reader.readOriginalImage(mediaDir, id, remaining), signal, budget, exploration?.reference?.page);
+    return { context, hits: report.results };
   } catch (error) {
-    throwIfAborted(signal);
+    check();
     if (isAbortError(error)) throw error;
     const code = (error as NodeJS.ErrnoException)?.code;
     // Record actionable categories. Raw errors may expose home paths, SQL,
     // or Python details to the web UI or model.
-    if (code === 'db_missing' || code === 'db_incompatible' || code === 'vector_unavailable') return emptyHandbook([code]);
-    return emptyHandbook(['runtime_unavailable']);
+    const issue = code === 'db_missing' || code === 'db_incompatible' || code === 'vector_unavailable'
+      ? code : 'runtime_unavailable';
+    return { context: emptyHandbook([issue]), hits: [] };
   }
+}
+
+export async function loadHandbook(query: string, signal?: AbortSignal): Promise<HandbookContext> {
+  throwIfAborted(signal);
+  const { context } = await readHandbook({ ...handbookPaths(), query, signal, mode: 'auto', top: 5 });
+  throwIfAborted(signal);
+  return context;
+}
+
+export type HandbookRequest = { query: string } | { block: string; adjacent: 'previous' | 'next' }
+  | { block: string; page: number };
+
+export interface HandbookReference {
+  id: string;
+  bookId: string;
+  pdf: string;
+  edition: string;
+  startPage: number;
+  endPage: number;
+  regionPages: number[];
+}
+
+/** Keep one lookup per task, including across sandbox restores. No state belongs to the foreground reader. */
+export function createHandbookLookup({ mode = 'auto', signal, isCurrent }: {
+  mode?: 'auto' | 'text'; signal?: AbortSignal; isCurrent?: () => boolean;
+} = {}) {
+  const paths = handbookPaths();
+  const editions = new Map<string, string>();
+  const known = new Map<string, HandbookReference>();
+  let budget = { ...handbookLimits };
+  let generation = 0;
+
+  return async (request: HandbookRequest): Promise<HandbookContext & { references: HandbookReference[] }> => {
+    const current = ++generation;
+    function checkCurrent() {
+      throwIfAborted(signal);
+      if (current !== generation || isCurrent?.() === false) throw new AgentAbortError('Stale manual lookup.');
+    }
+    checkCurrent();
+    const exploration: Exploration = { checkCurrent, editions };
+    let query: string | undefined;
+    if ('query' in request) {
+      if (Object.keys(request).length !== 1 || typeof request.query !== 'string' || !request.query.trim())
+        throw new TypeError('Supply a nonempty manual query.');
+      query = request.query;
+    } else {
+      const source = known.get(request.block);
+      if (!source || Object.keys(request).length !== 2) throw new TypeError('Unknown manual reference.');
+      const { bookId, id: block, startPage, endPage } = source;
+      if ('page' in request && Number.isSafeInteger(request.page) && request.page >= startPage && request.page <= endPage) {
+        exploration.reference = { block, bookId, startPage, endPage, page: request.page };
+      } else if ('adjacent' in request && (request.adjacent === 'next' || request.adjacent === 'previous')) {
+        exploration.reference = { block, bookId, startPage, endPage, adjacent: request.adjacent };
+      } else throw new TypeError('Choose a cited physical page or an adjacent passage.');
+    }
+
+    const { context, hits } = await readHandbook({ ...paths, query, signal, top: 5, mode, exploration }, budget);
+    // A late reply must neither authorize a reference nor consume the new task's allowance.
+    checkCurrent();
+    const { summary } = context;
+    const references: HandbookReference[] = [];
+    for (const block of summary.blocks) {
+      const hit = hits.find(hit => hit.id === block.id);
+      if (!hit?.edition) return { ...emptyHandbook(['db_incompatible']), references: [] };
+      const regionPages = hit.images.filter(image => image.kind === 'region').map(image => image.page);
+      references.push({ ...block, bookId: hit.bookId, edition: hit.edition, regionPages: [...new Set(regionPages)] });
+    }
+    for (const ref of references) {
+      editions.set(ref.bookId, ref.edition);
+      known.set(ref.id, { ...ref });
+    }
+    budget = {
+      textBytes: budget.textBytes - summary.textBytes,
+      imageBytes: budget.imageBytes - summary.imageBytes,
+      figures: budget.figures - summary.figures.filter(figure => !figure.issue).length,
+    };
+    return { ...context, references };
+  };
 }

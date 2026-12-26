@@ -53,9 +53,9 @@ async function openOriginal(dbPath) {
 }
 
 const kinds = new Map([['嵌入插图', 'figure'], ['矢量插图', 'figure'], ['行内符号', 'inline'], ['原文版面', 'region']]);
-const imageIdPattern = /^[0-9a-f]{64}$/;
+const sha256Pattern = /^[0-9a-f]{64}$/;
 
-function originalStatements(db, model) {
+function originalStatements(db, model, exploration) {
   db.exec('PRAGMA query_only=ON; PRAGMA trusted_schema=OFF');
   const metadata = db.prepare('SELECT value FROM metadata WHERE key=?');
   const format = metadata.get('format')?.value;
@@ -66,6 +66,8 @@ function originalStatements(db, model) {
   db.prepare('SELECT block_id,lang,embedding FROM topics LIMIT 0');
   db.prepare('SELECT id,content,visual_note FROM search LIMIT 0');
   const block = blockStatement(db, true);
+  // Navigation needs the PDF edition, even when two versions use the same block IDs.
+  const document = exploration && db.prepare('SELECT sha256 FROM documents WHERE book=?');
   const links = db.prepare(
     'SELECT x.image_id AS imageId,x.page,x.ordinal,x.link_basis AS basis,i.mime,i.width,i.height,length(i.data) AS bytes ' +
     'FROM block_images x LEFT JOIN images i ON i.id=x.image_id WHERE x.block_id=? ORDER BY x.ordinal'
@@ -74,16 +76,42 @@ function originalStatements(db, model) {
     const row = block.get(hit.id);
     if (!row?.original?.trim() || !row.book || !row.pdf || !(row.startPage >= 1 && row.endPage >= row.startPage))
       throw failure('db_incompatible', 'Matched block has no original text or citation');
+    if (document) {
+      row.edition = document.get(row.bookId)?.sha256;
+      if (!sha256Pattern.test(row.edition) || (exploration.editions.has(row.bookId) &&
+          row.edition !== exploration.editions.get(row.bookId)))
+        throw failure('db_incompatible', 'Missing or changed manual edition');
+    }
     const images = links.all(hit.id).map(({ basis, mime, ...image }) => {
       const kind = kinds.get(basis);
-      if (!kind || mime !== 'image/png' || !imageIdPattern.test(image.imageId) ||
-          image.page < row.startPage || image.page > row.endPage || !(image.bytes > 0))
+      if (!kind || !sha256Pattern.test(image.imageId) || image.page < row.startPage || image.page > row.endPage)
         throw failure('db_incompatible', 'Invalid image link for an original manual block');
+      // Preserve the source passage and the missing attachment ID without trusting an unindexed file.
+      if (exploration && mime === null && image.bytes === null) return { ...image, kind, bytes: 0 };
+      if (mime !== 'image/png' || !(image.bytes > 0))
+        throw failure('db_incompatible', 'Invalid image metadata for an original manual block');
       return { ...image, kind };
     });
     return { ...hit, ...row, images };
   }
   return { format, hydrate };
+}
+
+function navigate(db, hydrate, { block, bookId, startPage, endPage, adjacent }) {
+  const anchor = hydrate({ id: block });
+  if (anchor.bookId !== bookId || anchor.startPage !== startPage || anchor.endPage !== endPage)
+    throw failure('db_incompatible', 'Manual block changed documents or pages');
+  if (!adjacent) return [anchor];
+  // A physical page may interleave paragraphs, commands and menu entries with unrelated IDs.
+  const direction = adjacent === 'next' ? 'lead' : 'lag';
+  const neighbor = db.prepare(`
+    SELECT neighbor FROM (
+      SELECT b.id, ${direction}(b.id) OVER (ORDER BY b.start_page,r.y0,b.id) AS neighbor
+      FROM blocks b JOIN original_regions r ON r.block_id=b.id AND r.page=b.start_page
+      WHERE b.book=?
+    ) WHERE id=?
+  `).get(bookId, block);
+  return neighbor?.neighbor ? [hydrate({ id: neighbor.neighbor })] : [];
 }
 
 async function semanticHits(db, query, options) {
@@ -92,6 +120,7 @@ async function semanticHits(db, query, options) {
   if (!options.vector && !(python && script && modelDir)) throw failure('vector_unavailable', 'Local embedding environment is not configured');
   const vector = options.vector ?? await encodeQuery(query, options);
   signal?.throwIfAborted();
+  options.exploration?.checkCurrent();
   if (!(vector instanceof Float32Array) || vector.length !== 2048 ||
       !vector.every(Number.isFinite) || !vector.some(v => v !== 0))
     throw failure('vector_unavailable', 'Invalid query vector');
@@ -101,33 +130,43 @@ async function semanticHits(db, query, options) {
 }
 
 export async function queryOriginal(options) {
-  const { dbPath, mediaDir, model, query, mode = 'auto', top = 5, signal } = options;
-  signal?.throwIfAborted();
-  if (!mediaDir || !query?.trim() || !Number.isSafeInteger(top) || top < 1 || !['auto', 'vector', 'text'].includes(mode))
+  const { dbPath, mediaDir, model, query, mode = 'auto', top = 5, signal, exploration } = options;
+  const check = () => {
+    signal?.throwIfAborted();
+    exploration?.checkCurrent();
+  };
+  check();
+  if (!mediaDir || (!exploration?.reference && !query?.trim()) || !Number.isSafeInteger(top) ||
+      top < 1 || !['auto', 'vector', 'text'].includes(mode))
     throw new TypeError('Supply a media directory, a query, a valid search mode and a positive integer result count');
   let db;
   try {
     db = await openOriginal(dbPath);
-    signal?.throwIfAborted();
-    const { format, hydrate } = originalStatements(db, model);
+    check();
+    const { format, hydrate } = originalStatements(db, model, exploration);
+    if (exploration?.reference) {
+      const results = navigate(db, hydrate, exploration.reference);
+      check();
+      return { format, model, mode: 'reference', fallback: null, results };
+    }
     let vectors = [], fallback = null;
     if (mode !== 'text') {
       try {
         vectors = await semanticHits(db, query, options);
       } catch {
         // Cancellation must not start a second search. Vector-only evaluations cannot substitute keyword results.
-        signal?.throwIfAborted();
+        check();
         if (mode === 'vector') throw failure('vector_unavailable', 'Local vector search is unavailable');
         fallback = 'vector_unavailable';
       }
     }
-    signal?.throwIfAborted();
+    check();
     const text = vectors.length ? [] : textHits(db, query);
     const results = rankHits(text, vectors, top).map(hydrate);
-    signal?.throwIfAborted();
+    check();
     return { format, model, mode: vectors.length ? 'vector' : 'text', fallback, results };
   } catch (error) {
-    signal?.throwIfAborted();
+    check();
     if (['runtime_unavailable', 'db_missing', 'db_incompatible', 'vector_unavailable'].includes(error.code)) throw error;
     throw failure('db_incompatible', 'Cannot read the original manual database or index');
   } finally {
@@ -138,7 +177,7 @@ export async function queryOriginal(options) {
 const pngMagic = Buffer.from('89504e470d0a1a0a', 'hex');
 
 export function readOriginalImage(mediaDir, imageId, maxBytes) {
-  if (!mediaDir || typeof imageId !== 'string' || !imageIdPattern.test(imageId))
+  if (!mediaDir || typeof imageId !== 'string' || !sha256Pattern.test(imageId))
     throw failure('image_invalid', 'Invalid manual image ID');
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw failure('image_budget', 'Insufficient image budget');
   let fd;

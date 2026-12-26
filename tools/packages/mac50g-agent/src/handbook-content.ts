@@ -11,6 +11,7 @@ export interface OriginalHit {
   bookId: string;
   book: string;
   pdf: string;
+  edition?: string;
   startPage: number;
   endPage: number;
   original: string;
@@ -27,7 +28,7 @@ export interface OriginalHit {
 export interface OriginalResult {
   format: string;
   model: string;
-  mode: 'vector' | 'text';
+  mode: 'vector' | 'text' | 'reference';
   fallback: 'vector_unavailable' | null;
   results: OriginalHit[];
 }
@@ -38,7 +39,7 @@ export type HandbookIssue = 'db_missing' | 'db_incompatible' | 'runtime_unavaila
 export interface HandbookSummary {
   format: string;
   model: string;
-  mode: 'vector' | 'text' | 'none';
+  mode: OriginalResult['mode'] | 'none';
   issues: HandbookIssue[];
   hits: string[];
   blocks: { id: string; pdf: string; startPage: number; endPage: number }[];
@@ -85,10 +86,11 @@ export function emptyHandbook(issues: HandbookIssue[] = []): HandbookContext {
 
 // These limits cover manual payload bytes, counting raw PNGs. Use provider receipts for actual tokens.
 const limits = { textBytes: 48 * 1024, imageBytes: 2 * 1024 * 1024, figures: 24 };
+export const handbookLimits = Object.freeze(limits);
 type ImageReader = (imageId: string, remaining: number) => Uint8Array;
 
 export function assembleHandbook(
-  report: OriginalResult, read: ImageReader, signal?: AbortSignal, budget = limits,
+  report: OriginalResult, read: ImageReader, signal?: AbortSignal, budget = limits, regionPage?: number,
 ): HandbookContext {
   throwIfAborted(signal);
   if (report.format !== handbookFormat || report.model !== embeddingModel) return emptyHandbook(['db_incompatible']);
@@ -142,7 +144,8 @@ export function assembleHandbook(
     candidate.original = source;
     summary.blocks.push({ id, pdf, startPage, endPage });
     for (const { kind, imageId, bytes, page } of hit.images) {
-      if (kind !== 'figure') continue;
+      // A requested crop replaces the standalone illustrations for this lookup only.
+      if (regionPage === undefined ? kind !== 'figure' : kind !== 'region' || page !== regionPage) continue;
       const ref = unique.get(imageId) ?? { bytes, blocks: [], pages: [] };
       // Send shared content once while keeping every source traceable through the caption.
       if (!ref.blocks.includes(id)) ref.blocks.push(id);
@@ -152,19 +155,22 @@ export function assembleHandbook(
     }
   }
   if (!summary.hits.length) issues.add('no_hits');
+  if (regionPage !== undefined && summary.blocks.length && !unique.size) issues.add('image_missing');
   let sent = 0;
   for (const [imageId, { bytes, blocks, pages }] of unique) {
     throwIfAborted(signal);
     const remaining = budget.imageBytes - summary.imageBytes;
     let issue: HandbookIssue | undefined;
     let image: ContentPart | undefined;
-    if (sent >= budget.figures || bytes > remaining) issue = 'image_budget';
+    if (!bytes) issue = 'image_missing';
+    else if (sent >= budget.figures || bytes > remaining) issue = 'image_budget';
     else {
       try {
         const data = read(imageId, remaining);
         if (data.byteLength > remaining) issue = 'image_budget';
         else if (!data.byteLength || data.byteLength !== bytes) issue = 'image_invalid';
-        else if (!append('[Manual figure · ' + pages.join(' / ') + ']')) issue = 'text_budget';
+        else if (!append((regionPage === undefined ? '[Manual figure · ' : '[Manual page region · ') +
+          pages.join(' / ') + ']')) issue = 'text_budget';
         else {
           image = { type: 'image', mediaType: 'image/png', data: Buffer.from(data).toString('base64') };
           parts.push(image);
