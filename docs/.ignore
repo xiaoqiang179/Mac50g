@@ -1,4 +1,4 @@
-# 默认只搜顶层入口，查具体专题时显式指定对应目录。
+# Search entry points by default. Pass a specialist directory explicitly when needed.
 /archive/
 /emulator/
 /reference/

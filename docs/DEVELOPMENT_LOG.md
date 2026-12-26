@@ -21,3 +21,11 @@ Append corrections with a clear reference to the original claim. See the
 - Compared the rules and the moved records with their predecessors and checked local paths
   and whitespace. This policy change leaves application behavior untouched. The contributor
   documentation and source annotations follow in separate commits.
+
+## 2026-12-26 — 0603 — Give contributors an English starting point
+
+- Added `CONTRIBUTING.md`, issue and pull request templates, and a direct link from the
+  English README. Updated the plan, documentation index, and search note in `docs/.ignore`.
+  The guide traces subsystem boundaries, isolated testing, and safe evidence sharing.
+- Checked links and fragments, reviewed the commands against the Swift package, workspace
+  scripts and test inputs, and checked the diff. No release or website change.

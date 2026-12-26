@@ -1,17 +1,27 @@
-# Mac50g 文档
+# Mac50g engineering documentation
 
-先读[项目规约](PROJECT_CONVENTIONS.md)、[项目计划](PROJECT_PLAN.md)和[最新开发记录](DEVELOPMENT_LOG.md)。
-计算器助手从[唯一的现行架构](AI_AGENT_ARCHITECTURE.md#从这里继续)接续。复测时查[评测入口](../tools/evals/README.md#手册检索回归)。
+New to the project? [Build the app and trace a change](../CONTRIBUTING.md).
+Before working on the code, read the [conventions](PROJECT_CONVENTIONS.md),
+[project plan](PROJECT_PLAN.md), and latest [development log entry](DEVELOPMENT_LOG.md).
 
-## 按任务查阅
+## Where to start
 
-| 任务 | 资料 |
+The native application hosts a single running calculator. The host coordinates keyboard
+events, document state, and display readback with the emulator. The optional assistant
+communicates with the host through the control service. The
+[agent architecture](AI_AGENT_ARCHITECTURE.md) is the current design for assistant work.
+Use the [evaluation guide](../tools/evals/README.md) to reproduce a result.
+
+| Task | References |
 | --- | --- |
-| 助手按键、公式与读屏 | [键帽](reference/HP50G_KEY_FUNCTIONS.md) · [RPL 对象与命令](reference/HP50G_RPL_COMMAND_TABLE.md) · [点阵字库](reference/HP50G_SYSTEM_FONT_EXTRACTION.md) |
-| 操作和设置 | [使用说明](../README_ZH.md) · [键盘快捷键](emulator/KEYBOARD_SHORTCUTS.md) |
-| 模拟器实施 | [阶段验收](emulator/EMULATOR_PLAN.md) · [迁移盘点](emulator/EMU48_MIGRATION_AUDIT.md) · [机型差异](emulator/MODEL_EXPANSION_PLAN.md) |
-| 存档与测试 | [存档格式](emulator/CALCULATOR_DOCUMENT_FORMAT.md) · [调试命令行](emulator/DEBUG_CLI.md) · [差分轨迹](emulator/CORE_DIFFERENTIAL_TRACE.md) |
-| 设备与固件 | [ROM](emulator/HP50G_ROM_REVERSE_ENGINEERING.md) · [SD](emulator/HP50G_SD_BUSCC_REVERSE_ENGINEERING.md) · [打印机](emulator/EMU48_MIGRATION_AUDIT.md#内置-hp-82240b) · [Saturn](../reference/README.md) |
-| 发布 | [打包](release/RELEASING.md) · [署名](../NOTICE.md) · [来源矩阵](release/THIRD_PARTY_SOURCE_MATRIX.md) |
+| Use Mac50g | [Overview](../README.md) · [Keyboard shortcuts](emulator/KEYBOARD_SHORTCUTS.md) · [Assistant setup](../tools/ai-assistant/README.md) |
+| Check emulator support | [Phases and acceptance](emulator/EMULATOR_PLAN.md) · [Emu48+ migration audit](emulator/EMU48_MIGRATION_AUDIT.md) · [Model differences](emulator/MODEL_EXPANSION_PLAN.md) |
+| Investigate state or input | [Document format](emulator/CALCULATOR_DOCUMENT_FORMAT.md) · [Debug CLI](emulator/DEBUG_CLI.md) · [Differential traces](emulator/CORE_DIFFERENTIAL_TRACE.md) |
+| Identify a key, command, or glyph | [Key legends](reference/HP50G_KEY_FUNCTIONS.md) · [RPL objects and commands](reference/HP50G_RPL_COMMAND_TABLE.md) · [Bitmap fonts](reference/HP50G_SYSTEM_FONT_EXTRACTION.md) |
+| Trace a device operation | [ROM](emulator/HP50G_ROM_REVERSE_ENGINEERING.md) · [SD card](emulator/HP50G_SD_BUSCC_REVERSE_ENGINEERING.md) · [Printer](emulator/EMU48_MIGRATION_AUDIT.md) · [Saturn references](../reference/README.md) |
+| Connect a client | [Agent service](../tools/packages/mac50g-agent/README.md) · [MCP bridge](../tools/packages/mac50g-mcp/README.md) |
+| Prepare a release | [Packaging](release/RELEASING.md) · [Notices](../NOTICE.md) · [Source matrix](release/THIRD_PARTY_SOURCE_MATRIX.md) · [Website](../website/README.md) |
 
-`rg` 默认跳过专题和[历史归档](archive/README.md)。查专项资料时指定目录，例如 `rg RPL docs/reference`。
+By default, `rg` skips specialist directories and the [archive](archive/README.md).
+Specify a directory explicitly, for example `rg RPL docs/reference`. Consult archived
+material only for historical decisions and evidence.

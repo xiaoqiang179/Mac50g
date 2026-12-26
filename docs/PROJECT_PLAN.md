@@ -1,17 +1,21 @@
-# Mac50g 项目计划
+# Mac50g project plan
 
-Mac50g 是原生 AppKit 计算器模拟器，范围限于 HP 50g、48GX、48SX 和 49G，按机型对齐 Emu48+。
-计算器助手是阶段 5 的独立探索，与模拟器兼容性分开验收。
+Mac50g is a native AppKit calculator emulator targeting the HP 50g, 48GX, 48SX, and 49G.
+Each model targets full Emu48+ parity. The calculator assistant is a separate phase 5
+experiment with its own acceptance criteria.
 
-## 当前工作
+## Current work
 
-**计算器助手迭代**只需从[计算器 Agent 架构](AI_AGENT_ARCHITECTURE.md#从这里继续)接续。
-该文档统一维护设计、评审位置和迁移验收。只开放 Calculator，以 HP 50g 为验证基线。
-其他机型的知识、能力、执行和读回须单独验证。
+**Calculator assistant.** The [agent architecture](AI_AGENT_ARCHITECTURE.md) is the sole
+current design and tracks review progress and migration criteria. Only Calculator mode
+is available. The HP 50g is the validation baseline. Other models need separate validation
+of knowledge, capabilities, execution, and readback.
 
-**模拟器开发**按[模拟器分册](emulator/EMULATOR_PLAN.md#9-当前工作)推进。阶段 0、1 已完成，
-50g 与无外卡 48GX 已能在同一窗口切换存档，48SX 与 49G 目前只提供配置查询。
-运行核心为 `Emu48LegacyCore`，`HPEmuCore` 仅作冻结的测试对照。
+**Emulator.** Follow the [emulator plan](emulator/EMULATOR_PLAN.md). Phases 0 and 1 are
+complete. One window can switch between 50g documents and 48GX documents without external
+cards. The 48SX and 49G currently support configuration queries only. `Emu48LegacyCore`
+runs the emulator. `HPEmuCore` remains a frozen test reference.
 
-阶段 0–8 的[交付与验收门槛](emulator/EMULATOR_PLAN.md#5-阶段和验收门槛)是本计划的组成部分，
-涉及相应阶段时按需查阅。进度以[开发日志](DEVELOPMENT_LOG.md)中的实际验证为准。
+The phase 0–8 deliverables and acceptance criteria in the emulator plan are part of
+this plan. Consult the relevant phase when working on it. Use the
+[development log](DEVELOPMENT_LOG.md) to distinguish verified results from planned work.

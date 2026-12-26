@@ -8,6 +8,7 @@
   <a href="#roadmap">Roadmap</a> ·
   <a href="#build-from-source">Build from source</a> ·
   <a href="docs/README.md">Documentation</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a> ·
   <a href="README_ZH.md">简体中文</a>
 </p>
 
@@ -78,15 +79,16 @@ Omit `--build` to launch after building. The `50g` and `48gx` modes take ROM pat
 
 ## Development
 
-Run `swift test` for the native targets and `pnpm --dir tools test` for the tools.
+Start with the [contributor guide](CONTRIBUTING.md) for the repository map, development build,
+and verification workflow. Run `swift test --no-parallel` for the native targets and `pnpm --dir tools test` for the tools.
 The [debug CLI](docs/emulator/DEBUG_CLI.md) replays keys through the same input queue as AppKit
 and captures LCD frames and printer streams for regression tests.
 
 For [bug reports](https://github.com/xiaoqiang179/Mac50g/issues), include the build, model, ROM revision,
 and a reproducible key sequence. Omit ROMs and `.mac50g` files.
 
-Engineering notes (in Chinese) · [Emu48+ compatibility](docs/emulator/EMU48_MIGRATION_AUDIT.md) ·
-[Contributing](docs/PROJECT_CONVENTIONS.md) · [Release builds](docs/release/RELEASING.md) ·
+Engineering notes · [Emu48+ compatibility](docs/emulator/EMU48_MIGRATION_AUDIT.md) ·
+[Project conventions](docs/PROJECT_CONVENTIONS.md) · [Release builds](docs/release/RELEASING.md) ·
 [Development log](docs/DEVELOPMENT_LOG.md)
 
 ## License
