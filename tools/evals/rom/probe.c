@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// 每题独立运行。只从标准输入读取已校验的 ROM，不加载应用状态。
+// Run each case in isolation with a verified ROM from stdin and no app state.
 #include "Emu48LegacyCore.h"
 #include "HP82240Core.h"
 #include <stdio.h>
@@ -11,7 +11,7 @@ static HP82240Printer *printer;
 
 static void check(int status) {
     if (status != 0) {
-        fprintf(stderr, "C ABI 返回错误 %d\n", status);
+        fprintf(stderr, "C ABI returned error %d\n", status);
         exit(2);
     }
 }
@@ -38,7 +38,7 @@ static void key(int row, unsigned mask, int pressed) {
     } else {
         check(hpemu48_legacy_keyboard_set_key(row, mask, pressed));
     }
-    // v1.1 的 Q 机型键间等待，以周期计，按下约 60 ms，释放约 300 ms。
+    // Match v1.1 model Q timing in cycles, about 60 ms pressed and 300 ms released.
     run(pressed ? 362742 : 1813709);
 }
 
@@ -48,7 +48,7 @@ static void paper(void) {
     size_t n = hpemu48_legacy_drain_printer_bytes(ir, 1024);
     size_t m = hpemu48_legacy_drain_serial_bytes(serial, 1024);
     if (n && m) {
-        fprintf(stderr, "不支持同时使用两路打印输入\n");
+        fprintf(stderr, "Cannot use both printer inputs at once\n");
         exit(2);
     }
     if (n + m) {
@@ -58,7 +58,7 @@ static void paper(void) {
         size_t accepted;
         check(hp82240_printer_write_bytes(printer, raw, n + m, &accepted));
         if (accepted != n + m) {
-            fprintf(stderr, "打印数据未写完\n");
+            fprintf(stderr, "Incomplete write to the printer\n");
             exit(2);
         }
     }
@@ -74,7 +74,7 @@ static void paper(void) {
     }
 }
 
-// 每次采样输出一行，依次为空闲标志、LCD 像素、纸带列和按层排列的原始对象。
+// Each sample is one line with an idle flag, LCD pixels, paper columns and raw objects by stack level.
 static void dump(void) {
     for (int i = 0; i < 250 && !asleep; i++) run(100000);
     uint8_t pixels[HPEmu48LegacyLCDPixelCount];
@@ -105,7 +105,7 @@ static void dump(void) {
 int main(int argc, char **argv) {
     static uint8_t rom[2097152];
     if (fread(rom, 1, sizeof rom, stdin) != sizeof rom || fgetc(stdin) != EOF) {
-        fprintf(stderr, "ROM 输入长度错误\n");
+        fprintf(stderr, "Invalid ROM input length\n");
         return 1;
     }
     check(hpemu48_legacy_load_packed_rom(rom, sizeof rom));
@@ -127,7 +127,7 @@ int main(int argc, char **argv) {
             if (arg[0] != '-') key(row, mask, 1);
             if (arg[0] != '+') key(row, mask, 0);
         } else {
-            fprintf(stderr, "无法识别按键参数 %s\n", arg);
+            fprintf(stderr, "Unknown key argument %s\n", arg);
             return 1;
         }
     }

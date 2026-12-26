@@ -224,3 +224,13 @@ Append corrections with a clear reference to the original claim. See the
   reproduced 2,681 candidates, 3,464 segments and 138 review items in a temporary
   directory. The segments JSON matched byte for byte. Ran CodeGraph sync and
   whitespace checks. No model requests or local corpus edits.
+
+## 2026-12-26 — 0627 — Verify translated replay diagnostics against the 2.15 ROM
+
+- Translated notes, error messages, progress and option text for the JavaScript
+  validator, C probe and Python replay tool. Preserved the stored setup values,
+  expected frames, input order and comparison logic.
+- The validator checked 100 cases, 281 checkpoints and 1,120 key presses. The
+  full local replay matched LCD, RPL objects and printer paper at all 281 checkpoints.
+  Checked C syntax with both core include paths, Python help and whitespace.
+  Ran CodeGraph sync.

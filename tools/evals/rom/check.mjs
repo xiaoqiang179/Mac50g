@@ -1,11 +1,11 @@
-// 只解码 v1.1 保存的设备记录，无需 ROM 或正在运行的应用。
+// Decode saved v1.1 device records offline, without a ROM or running app.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 
 const shared = new URL('../../packages/shared/dist/src/index.js', import.meta.url);
 if (!existsSync(shared)) {
-  console.error('缺少共享包，请在仓库根目录执行 pnpm --dir tools --filter @mac50g/shared build');
+  console.error('Missing shared package. From the repository root, run pnpm --dir tools --filter @mac50g/shared build');
   process.exit(1);
 }
 const { decodeStackNibbles } = await import(shared);
@@ -14,7 +14,7 @@ function load(file) {
   const rows = new Map();
   for (const line of readFileSync(new URL(file, import.meta.url), 'utf8').trim().split(/\r?\n/)) {
     const row = JSON.parse(line);
-    assert(!rows.has(row.id), '重复题号 ' + row.id);
+    assert(!rows.has(row.id), 'Duplicate case ID ' + row.id);
     rows.set(row.id, row);
   }
   return rows;
@@ -29,11 +29,11 @@ const frames = id => records.get(id).frames;
 function formula(raw) {
   const bytes = Buffer.from(Array.from(raw, c => parseInt(c, 16)));
   const value = decodeStackNibbles(bytes.toString('base64'));
-  assert.ok(value.formula, value.error ?? '无法解码 RPL 对象');
+  assert.ok(value.formula, value.error ?? 'Could not decode the RPL object');
   return value.formula;
 }
 
-// 精确整数的长度、小端十进制数字及符号，不将实数当整数处理。
+// Check length, little-endian decimal digits and sign to distinguish exact integers from reals.
 function integer(raw) {
   assert.match(raw, /^41620[0-9a-f]{5}[0-9]+$/);
   const reverse = s => Array.from(s).reverse().join('');
@@ -78,7 +78,7 @@ for (const [id, task] of cases) {
 }
 assert.equal(checkpoints, 281);
 assert.equal(keyCount, 1120);
-console.log('100 题的起点、281 个检查点与 1120 键计数核对通过。');
+console.log('Verified starting states for 100 cases, 281 checkpoints and 1,120 keystrokes.');
 
 for (const [id, expr, condition, answer] of [
   ['calc-01', 'SIN(X)', 'X=0', 0n],
@@ -105,7 +105,7 @@ function matrix(frame, n) {
   return rows;
 }
 
-// 用整数行变换求当次样本的秩，避免浮点舍入误差。
+// Compute the rank of this sample using integer row operations to avoid rounding errors.
 function rank(rows) {
   let r = 0;
   for (let j = 0; j < rows[0].length; j++) {
@@ -136,4 +136,4 @@ const det = a * (e * k - h * j) - b * (d * k - h * i) + c * (d * j - e * i);
 assert.equal(det, integer(g.at(-1).rpl[0]));
 assert.deepEqual(g[1].rpl.slice(1), g[0].rpl);
 assert.deepEqual(g.at(-1).rpl.slice(1), g[1].rpl);
-console.log('matrix-02 按整数消元复核秩', rk, 'multi-09 按第一行展开复核行列式', String(det));
+console.log('matrix-02 rank by integer elimination', rk, 'multi-09 determinant by first-row expansion', String(det));
