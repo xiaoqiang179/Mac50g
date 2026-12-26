@@ -68,3 +68,11 @@ Append corrections with a clear reference to the original claim. See the
 - Compared headings, checklist items, inline identifiers, tables, and JSON examples.
   Checked old targets, local links against the committed guides, and the diff. Existing
   evaluation results retain their original scope. No model calls or device operations.
+
+## 2026-12-26 — 0609 — Document the ROM and SD evidence in English
+
+- Translated the two HP 50g ROM and SD BUSCC research notes in `docs/emulator/`.
+  Preserved distinctions between hardware and emulator images, unresolved interpretations,
+  and the limitations of the measurements.
+- Compared command bodies, numeric values, table structure, and identifiers. Checked
+  references, heading targets, and the diff. No firmware, traces, or binary artifacts added.

@@ -1,46 +1,50 @@
-# HP 50g 模拟器 ROM 2.15 深度逆向分析
+# Reverse engineering the HP 50g emulator ROM 2.15
 
-调查日期：2026-10-11。目标仅为 `emu48/hp4950emurom/rom.49g`。
+Investigation date 2026-10-11. The only target was `emu48/hp4950emurom/rom.49g`.
 
-## 1. 主要发现与证据范围
+## 1. Findings and evidence limits
 
-本轮从目标文件直接验证了 packed nibble 编码、16 个物理 bank、启动指令、
-常驻 RPL 对象、85 条符号元数据、17 个库对象，以及 215 条库命令名字。
-其中 214 条倒向名字索引、27 个非零名字长度 bucket 全部交叉一致。
+Direct inspection of the target file verified packed nibble encoding, 16 physical banks, boot
+instructions, resident RPL objects, 85 symbol metadata records, 17 library objects, and 215 library
+command names. All 214 reverse name index entries and 27 nonzero name-length buckets cross-checked
+successfully.
 
-最重要的两项更正是：
+Two corrections matter most.
 
-- `0x39B58` 等命令地址是 Saturn CPU 地址；本样本对应对象实际位于物理
-  bank 1 的 `0x079B58`。地址必须与银行、MMU 状态一起解释。
-- 旧命令表以 `0x17DCE0` 为“记录基址”会把上一条名字和下一条命令拼在一起。
-  正确的 `/` 记录从物理 nibble `0x17DCFA` 开始，名字就在同一记录内。
+- Command addresses such as `0x39B58` are Saturn CPU addresses. In this sample the corresponding
+  object resides at physical nibble `0x079B58` in bank 1. Interpret addresses together with the
+  bank and MMU state.
+- Using `0x17DCE0` as the record base in the old command table pairs the previous name with the
+  next command. The correct `/` record begins at physical nibble `0x17DCFA` and contains its own name.
 
-本轮没有完整反编译 CAS、数值算法、方程编辑器或全部菜单控制流，也没有执行
-完整用户交互验收。CRC 未验证；静态数据结构吻合不等于运行路径已观测。
+This investigation did not fully decompile the CAS, numerical algorithms, equation editor, or all
+menu control flow. It also did not perform a full interactive acceptance test or verify the CRC.
+Agreement between static structures alone cannot establish which paths executed.
 
-使用 reverse-engineer-anything 技能。REA `inspect_firmware_regions` 返回
-`capability_unavailable`：当前 macOS 不满足 Linux/Binwalk 要求。该调用没有
-产生成功的 REA Evidence ID。下面 `E01`～`E08` 是**本报告本地证据编号**，
-不是 REA 服务器 Evidence ID。后续改用只读二进制解析与原版 Emu48 反汇编器。
+The investigation used the reverse-engineer-anything skill. REA `inspect_firmware_regions` returned
+`capability_unavailable` because the macOS environment did not meet the Linux/Binwalk requirement.
+The call produced no successful REA Evidence ID. The labels `E01` through `E08` are **local to this
+report** and have no corresponding REA server Evidence IDs. Work continued with read-only binary
+parsing and the original Emu48 disassembler.
 
-## 2. 样本身份与物理布局（E01）
+## 2. Sample identity and physical layout (E01)
 
-| 项目 | 结果 |
+| Item | Result |
 |---|---|
-| packed 文件大小 | `0x200000`，2,097,152 字节 |
-| 展开大小 | `0x400000`，4,194,304 nibbles |
+| Packed file size | `0x200000`, 2,097,152 bytes |
+| Unpacked size | `0x400000`, 4,194,304 nibbles |
 | SHA-256 | `b01c13e24a692f35e6087106d58ec205b4696d5b5e35d57f8f94015f8bb1f1ca` |
-| 本地随包说明 | `HP 49gII/49g+/50g ROM 2.15`，用于模拟器 |
-| ROM 内版本文本 | 物理 nibble `0x74102`：`2.15`，上下文 `Revision #2.15` |
-| ROM 内版权文本 | 物理 nibble `0x74114`：`Copyright HP 2009` |
+| Local package description | `HP 49gII/49g+/50g ROM 2.15` for emulators |
+| Version text in ROM | `2.15` at physical nibble `0x74102`, in `Revision #2.15` |
+| Copyright text in ROM | `Copyright HP 2009` at physical nibble `0x74114` |
 
-解码规则：文件 byte `i` 的低 nibble 位于 `2i`，高 nibble 位于 `2i+1`；
-多 nibble 整数的首 nibble 是最低位。原版依据为 `FILES.C:560–615`。
-字符串也可能从高 nibble 起始，直接运行 byte-aligned `strings` 会漏项。
+The low nibble of file byte `i` occupies position `2i` and the high nibble occupies `2i+1`.
+Multi-nibble integers start with the least significant nibble. See the original `FILES.C:560–615`.
+Strings can also start on a high nibble, so a byte-aligned `strings` scan misses some entries.
 
-每个 bank 占 `0x40000` nibbles，即 `0x20000` packed 字节：
+Each bank contains `0x40000` nibbles, or `0x20000` packed bytes.
 
-| bank | packed 起点 | byte 熵（bit/byte） | `FF` 字节数 |
+| Bank | Packed start | Byte entropy (bits/byte) | `FF` bytes |
 |---:|---:|---:|---:|
 | 0 | `0x000000` | 4.45964 | 66,025 |
 | 1 | `0x020000` | 7.42250 | 307 |
@@ -51,25 +55,26 @@
 | 6 | `0x0C0000` | 7.50662 | 1,207 |
 | 7 | `0x0E0000` | 6.99250 | 12,119 |
 | 8 | `0x100000` | 6.06723 | 33,577 |
-| 9～15 | `0x120000`～`0x1E0000` | 各 0.00067 | 各 131,067 |
+| 9–15 | `0x120000`–`0x1E0000` | 0.00067 each | 131,067 each |
 
-总计 1,036,844 个 `FF` 字节，占 49.4406%。bank 9～15 并非全空：每个 bank
-相对 byte `0x100..0x104` 为 `F0 <bank编号> 00 00 00`，其余为 `FF`。
-这只能证明存在规律性标记，尚未确定其消费者和意义。熵不能用于判断加密或压缩。
+The 1,036,844 `FF` bytes account for 49.4406% of the file. Banks 9–15 each contain
+`F0 <bank number> 00 00 00` at relative byte offsets `0x100..0x104`. All remaining bytes are `FF`.
+The pattern establishes the presence of regular markers. Their consumers and meaning remain unknown.
+Entropy alone cannot identify encryption or compression.
 
-该目标的首条指令与对象结构是 Saturn 格式。不能直接按 ARM 装载整个文件，
-也不能把另一个 `4950_215.bin` 镜像的 ARM 地址套到本文件。
-本轮对 nibble 字符串 `KINPOUPDATEIMAGE` 的完整搜索无命中；这不构成“绝无
-嵌入 ARM 片段”的证明。硬件固件的既有分析另见
-[SD BUSCC 报告](HP50G_SD_BUSCC_REVERSE_ENGINEERING.md)，其结论属于不同样本。
+The first instruction and object structures use Saturn format. Do not load the entire file as ARM
+or apply ARM addresses from the separate `4950_215.bin` image. A full nibble-string search found
+no `KINPOUPDATEIMAGE`. This result cannot rule out embedded ARM fragments.
+The [SD BUSCC report](HP50G_SD_BUSCC_REVERSE_ENGINEERING.md) covers the hardware firmware.
+Its findings apply to a different sample.
 
-## 3. CPU 地址、物理 nibble 与文件偏移（E02）
+## 3. CPU addresses, physical nibbles, and file offsets (E02)
 
-原 `MOPS.C:313–338,398–410` 给出如下映射。前提是当前访问未被 I/O、RAM、
-端口、display overlay 或 Flash 状态窗口覆盖：
+The mapping below follows the original `MOPS.C:313–338,398–410`. It applies when I/O, RAM, a port,
+a display overlay, or a Flash status window does not take precedence over the current access.
 
 ```text
-a = CPU地址 & 0xFFFFF
+a = cpuAddress & 0xFFFFF
 b = (Bank_FF >> 1) & 0x3F
 bank = (a & 0x40000) ? (b & 0xF) : (b >> 4)
 physicalNibble = bank * 0x40000 + (a & 0x3FFFF)
@@ -77,26 +82,26 @@ fileByte = physicalNibble >> 1
 phase = physicalNibble & 1        # 0=low, 1=high
 ```
 
-低窗只能选择 bank 0～3，高窗能选择 bank 0～15；CPU 地址 bit 19 仍可能形成
-镜像，不能把 `0x80000` 自动理解为 ROM 的第二个 MiB。完整优先级见
-`MOPS.C:365–392`。
+The low window can select banks 0–3. The high window can select banks 0–15.
+CPU address bit 19 can still produce a mirror, so `0x80000` does not automatically refer to
+the second MiB of ROM. See `MOPS.C:365–392` for the full priority order.
 
-| 用途 | CPU 地址 | 所需物理 bank | 物理 nibble | packed byte/phase |
+| Use | CPU address | Required physical bank | Physical nibble | Packed byte/phase |
 |---|---:|---:|---:|---|
-| 复位首条 GOTO | `0x00000` | 0 | `0x000000` | `0x000000 low` |
-| `+` 的 RPL 对象 | `0x39B58` | 1 | `0x079B58` | `0x03CDAC low` |
-| 整数常量 2 | `0x273C2` | 1 | `0x0673C2` | `0x0339E1 low` |
-| FONT8 对象 | `0x40D42` | 3 | `0x0C0D42` | `0x0606A1 low` |
+| First GOTO after reset | `0x00000` | 0 | `0x000000` | `0x000000 low` |
+| RPL object for `+` | `0x39B58` | 1 | `0x079B58` | `0x03CDAC low` |
+| Integer constant 2 | `0x273C2` | 1 | `0x0673C2` | `0x0339E1 low` |
+| FONT8 object | `0x40D42` | 3 | `0x0C0D42` | `0x0606A1 low` |
 
-bank 1 低窗要求 `Bank_FF & 0x60 == 0x20`，如 `0x20` 或 `0x21`。
-这与复位状态 `Bank_FF=0` 不同。原 `CpuReset` 位于 `MOPS.C:635–670`。
+Selecting bank 1 in the low window requires `Bank_FF & 0x60 == 0x20`, as with `0x20` or `0x21`.
+The reset state is `Bank_FF=0`. The original `CpuReset` is in `MOPS.C:635–670`.
 
-## 4. 启动与 RAM trampoline（E03）
+## 4. Boot and RAM trampoline (E03)
 
-机械复用原 `DISASM.C` 的局部离线反汇编，得到：
+A partial offline disassembly using the original `DISASM.C` directly produced the following listing.
 
 ```text
-CPU    nibbles  指令
+CPU    nibbles  Instruction
 00000  6E10     GOTO 0001F
 0001F  8EA210   GOSUBL 0014F
 0014F  80A      RESET
@@ -106,16 +111,17 @@ CPU    nibbles  指令
 0015E  3400008  LC(5) #80000
 00165  805      CONFIG
 00168  805      CONFIG
-0016B  01       RTN                  # 返回00025
+0016B  01       RTN                  # Return to 00025
 ```
 
-本轮还运行了已有真实 ROM 集成测试
-`testRepositoryROMExecutesThroughInitialMemoryConfiguration`：1 项通过、无跳过。
-它逐条验证这 10 步的 PC、周期与配置结果：累计 89 cycles，I/O 基址
-`0x100`，P0 基址 `0x80000`、256 KiB。此项是本轮**实际执行证据**，
-覆盖范围只到初始内存配置，不等于冷启动全流程验收。
+The existing real-ROM integration test
+`testRepositoryROMExecutesThroughInitialMemoryConfiguration` also ran during this investigation.
+One test passed with no skips. It checks the PC, cycles, and configuration results for each of
+these 10 steps. The totals were 89 cycles, I/O base `0x100`, and a 256 KiB P0 at `0x80000`.
+This is **direct execution evidence** through initial memory configuration only. Full cold-boot
+acceptance still requires separate evidence.
 
-bank 0 的 `0x00519..0x0054A` 包含后续换银行的静态路径：
+Bank 0 contains a later static bank-switching path at `0x00519..0x0054A`.
 
 ```text
 LC(5) #7F000; C=R0.F P; C=C+C X; CSL X; D0=C; CONFIG
@@ -123,15 +129,16 @@ C=0 A; RSTK=C
 LC(5) #10C41; D1=#82B46; DAT1=C A; CD1EX; PC=C
 ```
 
-`#10C41` 写入 RAM 后为 nibble 流 `14C01`，即 `DAT0=C B; RTN`。
-因此换银行的写操作先转到 RAM 执行。条件性推导：若 `P=0`、`R0[0]=k`，
-则 `D0=0x7F000+k*0x20`；两 nibble 写入按 `MOPS.C:882–905` 锁存
-`Bank_FF=k*0x20+1`，再返回 CPU 地址 0。`k=1` 时得到 `0x21`。
-本轮未动态观测启动扫描最终选择 `k=1` 的瞬间，不能把条件推导冒充运行轨迹。
+Writing `#10C41` to RAM produces the nibble stream `14C01`, which decodes as `DAT0=C B; RTN`.
+Execution therefore transfers to RAM for the bank-switching write.
+The following deduction is conditional. If `P=0` and `R0[0]=k`, then `D0=0x7F000+k*0x20`.
+Under `MOPS.C:882–905` the two-nibble write latches `Bank_FF=k*0x20+1` and returns to CPU address 0.
+For `k=1` this yields `0x21`. No dynamic trace captured the instant when the boot scan finally
+selected `k=1`. Keep this deduction separate from the observed trace.
 
-## 5. RPL 执行模型与对象（E04）
+## 5. RPL execution model and objects (E04)
 
-已知算术入口的 bank 1 数据按 BIN5 读取为：
+Reading the known arithmetic entries in bank 1 as BIN5 values gives the following data.
 
 ```text
 CPU 39B58 (+): 02D9D 26305 331B1 3035F 38266 026AC ...
@@ -141,11 +148,11 @@ CPU 39F49 (/): 02D9D 26305 331B1 303E9 331BB 102FB ...
 CPU 3A57C:     02D9D 26300 33111 305DA 3311B 109D2 ...
 ```
 
-它们以 `DOCOL=0x02D9D` 开始，是 threaded RPL 程序对象；后续 BIN5 是线程
-token，不能强制按连续 Saturn opcode 解释。也未据这些 token 声称已恢复
-加法或三角函数的完整算法。
+All begin with `DOCOL=0x02D9D`, identifying threaded RPL program objects. The following BIN5
+values are thread tokens. Treating them as consecutive Saturn opcodes would misinterpret the data.
+The tokens alone do not reveal the complete addition or trigonometric algorithms.
 
-bank 1 的 CPU `0x026FE` 与 bank 0 的同名地址是不同内容：
+CPU address `0x026FE` in bank 1 has different contents from the same address in bank 0.
 
 ```text
 026FE D=D-1 A
@@ -158,105 +165,115 @@ bank 1 的 CPU `0x026FE` 与 bank 0 的同名地址是不同内容：
 02712 PC=(A)
 ```
 
-可直接看出压栈与两级间接分派。后半段 `0x0270C` 与原 `APPLE.C:125–134`
-RPL2 语义一致：`A=read5(D0); D0+=5; PC=read5(A)`。Q 型 `81B1` 也调用
-这个加速路径（`OPCODES.C:2447–2454`）。不能仅据 prolog 数值就推断该地址
-存在公开绘字 ABI。
+The listing shows a stack push and two levels of indirect dispatch. The sequence starting at
+`0x0270C` matches RPL2 in the original `APPLE.C:125–134` and performs
+`A=read5(D0); D0+=5; PC=read5(A)`. Q-model `81B1` also calls this accelerated path
+(`OPCODES.C:2447–2454`). A prolog value alone cannot establish a public glyph-rendering ABI
+at that address.
 
-常量 0～9 均在 bank 1：0 的 CPU 地址为 `0x273AB`，1～9 为
-`0x273B6+(N-1)*12`。本轮逐项验证 `DOINT=0x02614`、长度与 BCD payload：
-0 的载荷为 `[0]`，1～9 为 `[N,0]`。0 是特殊的单 nibble 零载荷，不能
-把“至少一位数字再加一位符号”作为全部整数对象的必要条件。
+Constants 0–9 all reside in bank 1. The CPU address for 0 is `0x273AB` and for 1–9 it is
+`0x273B6+(N-1)*12`. The investigation verified `DOINT=0x02614`, length, and BCD payload for
+each constant. The payload for 0 is `[0]` and the payload for 1–9 is `[N,0]`.
+The constant 0 has a special single-nibble payload. Requiring every integer object to contain at least
+one digit plus a sign would exclude this valid zero.
 
-## 6. 符号元数据的正确对齐（E05）
+## 6. Correct symbol metadata alignment (E05)
 
-连续结构区为物理 nibble `0x17DC3A..0x17E6DA`（右端不含），共 85 条。
-后接零结束样式；这是结构边界证据，运行时消费者尚未追踪。
-其中 80 条有非 `FFFFF` 入口，79 个唯一入口；重复入口是两个一元负号。
-五条 `FFFFF` 项为 `,`、`:`、`ADD`、`lim`、`()`，不能当有效命令地址。
+The contiguous region spans physical nibbles `0x17DC3A..0x17E6DA`, excluding the upper bound,
+and contains 85 records. A zero-termination pattern follows. This identifies a structural boundary.
+The runtime consumer remains untraced. Of these records, 80 have entries other than `FFFFF`,
+with 79 unique entry points. The duplicate belongs to two unary minus signs.
+The five `FFFFF` entries are `,`, `:`, `ADD`, `lim`, and `()`. They are invalid as command addresses.
 
-以 `/` 的记录 `0x17DCFA` 为例：
+The `/` record at `0x17DCFA` illustrates the layout.
 
-| 相对偏移 | 长度（nibble） | 内容 |
+| Relative offset | Length (nibbles) | Contents |
 |---:|---:|---|
-| 0 | 5 | CPU/RPL 入口 `0x39F49` |
-| 5 | 1 | 元数 `2` |
-| 6 | 5 | 相对处理入口字段 |
-| 11 | 5 | 另一相对处理入口字段 |
-| 16 | 2 | 名字长度 `1` |
-| 18 | 10 | 五字节槽，`/` 后补空格 |
-| 28 | 4 | 标志/编号原值；具体语义未验证 |
+| 0 | 5 | CPU/RPL entry `0x39F49` |
+| 5 | 1 | Arity `2` |
+| 6 | 5 | Relative handler entry field |
+| 11 | 5 | Second relative handler entry field |
+| 16 | 2 | Name length `1` |
+| 18 | 10 | Five-byte slot containing `/` padded with spaces |
+| 28 | 4 | Raw flags/identifier, exact meaning unverified |
 
-两个相对字段按 `fieldAddress + signed20(read5(fieldAddress))` 解析；分别
-有 47 条记录汇聚到物理 `0x1773E8` 与 `0x178B3F`。原反汇编器能在两处
-连续解出寄存器和内存操作，支持机器码处理入口解释；究竟负责解析、布局还是
-其他任务仍未知。不能把其中一个 `0xF9xxx` 值直接当名字绝对地址。
+Both relative fields resolve as `fieldAddress + signed20(read5(fieldAddress))`.
+For each field, 47 records converge on one physical address, `0x1773E8` and `0x178B3F` respectively.
+The original disassembler decodes consecutive register and memory operations at both locations,
+supporting the interpretation that they are machine-code handler entries. Their role in parsing,
+layout, or other tasks is still unknown. Do not interpret a `0xF9xxx` value as an absolute name address.
 
-新解出的旧未知项目如下。名字是 ROM 存储标签，不能仅据同形标签把对象合并：
+The table identifies previously unknown entries. Each name is a stored ROM label.
+Identical-looking labels alone cannot establish object identity.
 
-| 旧索引 | CPU 入口 | 元数 | ROM 标签 |
+| Old index | CPU entry | Arity | ROM label |
 |---:|---:|---:|---|
 | 3 | `0x3A278` | 2 | XROOT |
-| 4 / 5 / 6 / 7 | `0x2D777 / 0x2D74F / 0x2D759 / 0x2D763` | 各 2 | `_ / * / / / ^` |
+| 4 / 5 / 6 / 7 | `0x2D777 / 0x2D74F / 0x2D759 / 0x2D763` | 2 each | `_ / * / / / ^` |
 | 15 | `0x3CBF6` | 2 | `==` |
-| 23 | `0x39CD5` | 1 | 一元 `+` |
+| 23 | `0x39CD5` | 1 | Unary `+` |
 | 28 | `0x3D605` | 3 | `\|` |
 | 29 | `0x3DBCA` | 2 | RATIO |
 | 51 | `0x3AB2F` | 1 | LNP1 |
 | 61 | `0x395F3` | 3 | IFTE |
 | 62 | `0x3D7AC` | 1 | APPLY |
 | 63 | `0x3B362` | 2 | %CH |
-| 64 / 70 | `0x3B06E / 0x3B0AE` | 各 1 | D→R / R→D |
+| 64 / 70 | `0x3B06E / 0x3B0AE` | 1 each | D→R / R→D |
 | 71 | `0x3B2DC` | 2 | %T |
 | 73 | `0x3B251` | 2 | % |
 | 74 | `0x3AFCB` | 2 | MOD |
 | 75 | `0x3D6F6` | 1 | QUOTE |
 
-旧索引 -6 的 `!` 对应 `0x3ABAF`，-5 的 `FACT` 对应 `0x3ABFD`，两者
-不共址。它们的具体求值差异未分析。全部 85 条原始标签、字段和落点可由脚本导出。
+At old index -6, `!` points to `0x3ABAF`. At -5, `FACT` points to `0x3ABFD`.
+The two entries occupy different locations. Their evaluation differences remain unexamined.
+The script can export all 85 original labels, fields, and resolved targets.
 
-## 7. 库头、名字 hash 与 link 表（E06）
+## 7. Library headers, name hashes, and link tables (E06)
 
-扫描只接受内部驻留 `DOHSTR` hash/link 表且边界自洽的 `DOLIB=0x02B40`
-候选；17 个命中不代表 ROM 只存在 17 个库，也不覆盖外部或间接表格式。
+The scan accepts only `DOLIB=0x02B40` candidates with internally resident `DOHSTR` hash/link
+tables and consistent bounds. The 17 matches cannot establish that the ROM contains only
+17 libraries. The scan does not cover external or indirect tables.
 
-库头从对象起点开始：prolog BIN5、长度 BIN5、标题长 BIN2、标题字符；
-标题非空时跟重复标题长 BIN2；再接库号 BIN3，最后 hash/message/link/config
-四个 BIN5。总长度为 `5+read5(start+5)`。四个字段非零时，以**字段自身地址**
-加无符号偏移求目标；0 表示空。脚本验证标题重复值与 hash/link 的对象边界，
-不解析 message/config 载荷，不验证末尾 CRC。
+The library header begins at the object start. It contains a BIN5 prolog, BIN5 length,
+BIN2 title length, and title characters. A nonempty title is followed by a repeated BIN2 title
+length. Next come a BIN3 library number and four BIN5 fields for hash, message, link, and config.
+The total length is `5+read5(start+5)`. For a nonzero field, add its unsigned offset to
+**the address of the field itself**. A value of 0 means absent. The script checks the repeated title length
+and hash/link object boundaries. It leaves message/config payloads unparsed and the trailing CRC
+unverified.
 
-名字 hash 对象：prolog `DOHSTR=0x02A4E`、长度 BIN5、16 个 BIN5 名字长度
-bucket、1 个 BIN5 倒向索引位置，然后为名字记录，最后是倒向名字索引数组。
-bucket 非零时按 `field+read5(field)` 找对应长度的首名字；倒向数组按
-`field-read5(field)` 找名字记录。
+The name hash object starts with prolog `DOHSTR=0x02A4E`, a BIN5 length, 16 BIN5 name-length buckets,
+and 1 BIN5 reverse-index position. Name records follow, then the reverse name index array.
+Each nonzero bucket points to the first name of its length at `field+read5(field)`.
+Reverse array entries locate name records at `field-read5(field)`.
 
-每条名字记录为 `长度BIN2 + 字符(2*长度) + 命令号BIN3`。link 表也是
-带长度的 DOHSTR，槽宽 BIN5；第 N 槽位于 `link+10+5*N`，目标为
-`slot+signed20(read5(slot))`。已命名目标全部检查在所属库内部。
+Each name record has the layout `length BIN2 + characters (2*length) + command number BIN3`.
+The link table is also a length-prefixed DOHSTR with BIN5 slots. Slot N lies at `link+10+5*N`
+and targets `slot+signed20(read5(slot))`. Every named target was verified to lie within its library.
 
-| 库号（hex） | 标题 | 物理 nibble 起点 | 名字数 | link 槽数 |
+| Library (hex) | Title | Physical start nibble | Names | Link slots |
 |---|---|---:|---:|---:|
-| E4 | 空 | `0x0C957D` | 0 | 82 |
-| BF / BE / BD / BC / BB / BA / B9 | 空 | `0x1006B5`～`0x10463D` | 0 | 各 1 |
-| E7 | 空 | `0x12BCA4` | 0 | 48 |
-| E0 | 空 | `0x12CFE9` | 0 | 88 |
-| E8 | 空 | `0x12EAFD` | 0 | 49 |
-| E1 | 空 | `0x130C76` | 0 | 12 |
+| E4 | Empty | `0x0C957D` | 0 | 82 |
+| BF / BE / BD / BC / BB / BA / B9 | Empty | `0x1006B5`–`0x10463D` | 0 | 1 each |
+| E7 | Empty | `0x12BCA4` | 0 | 48 |
+| E0 | Empty | `0x12CFE9` | 0 | 88 |
+| E8 | Empty | `0x12EAFD` | 0 | 49 |
+| E1 | Empty | `0x130C76` | 0 | 12 |
 | 314 | ERABLE | `0x181E70` | 142 | 1,444 |
 | DE | CAS2 | `0x1C0C03` | 65 | 467 |
 | E2 | EQLIB:Equation Data | `0x200212` | 0 | 106 |
 | E3 | EQLIB:Equation Lib | `0x21C352` | 4 | 173 |
 | E5 | PRTBL:Periodic Table | `0x221BB2` | 4 | 312 |
 
-全部 2,788 个 link 槽包含内部与无名入口，**不是 2,788 条用户命令**。
-215 个名字对应 214 条倒向索引：ERABLE 的 `lim` 与 `LIMIT` 共用
-`314:005`，目标物理 `0x18206C`。全部 214 条倒向索引和 27 个非零长度
-bucket 验证通过；尚未验证所有无名 link 槽的语义或目标。
+The **2,788 link slots include internal and unnamed entries**. Counting them as 2,788 user commands
+would overstate the result. The 215 names correspond to 214 reverse index entries.
+ERABLE’s `lim` and `LIMIT` share `314:005` at physical address `0x18206C`.
+All 214 reverse entries and 27 nonzero length buckets passed validation. The meaning and targets
+of some unnamed link slots remain unverified.
 
-六个以前依赖按键采样的库命令现在可静态确认：
+Static inspection now confirms six library commands that previously depended on key sampling.
 
-| 名字 | 库:命令（hex） | 物理 nibble 入口 | 首 BIN5 |
+| Name | Library:command (hex) | Physical entry nibble | First BIN5 |
 |---|---|---:|---|
 | QUOT | `314:028` | `0x182B11` | DOCOL |
 | REMAINDER | `314:02A` | `0x182BAD` | DOCOL |
@@ -265,52 +282,55 @@ bucket 验证通过；尚未验证所有无名 link 槽的语义或目标。
 | PSI | `0DE:004` | `0x1C0D1D` | DOCOL |
 | GAMMA | `0DE:007` | `0x1C0DDC` | DOCOL |
 
-此外 E3 名表包含 EQNLIB、MSOLVR2、SOLVEQN、MINEHUNT；E5 包含 MOLWT、
-PERTBL、PTPROP、PERINFO。名字与入口存在不证明已在本轮运行这些功能。
-原 `DISRPL.C:916` 的 `DoLib` 仅按长度跳过/输出库 hex，以上 hash/link
-布局来自直接结构交叉验证，而非上游已提供的完整库解析器。
+The E3 name table also includes EQNLIB, MSOLVR2, SOLVEQN, and MINEHUNT.
+E5 includes MOLWT, PERTBL, PTPROP, and PERINFO. The presence of names and entries cannot establish
+execution during this investigation. The original `DoLib` at `DISRPL.C:916` only skips the library
+by length or emits its hex. Direct structural cross-checks established the hash/link layout above.
+The upstream implementation provides no complete library parser here.
 
-## 8. BUSCC 与字库（E07）
+## 8. BUSCC and fonts (E07)
 
-原 `OPCODES.C:1240–1251` 先消费 `80B` 三 nibbles，再由 `APPLE.C:379–472`
-对 Q/2/P 扩展分派。selector 为 `I[3]+(I[4]<<4)`，普通已识别扩展总长
-5 nibbles；未知 selector 回退总长 3。部分例外：`28` 为 6、`38` 为 8、
-`7F` 为 6、`80–8A` 为 7。完整细节应以分支中的 PC 修改为准。
+The original `OPCODES.C:1240–1251` consumes the three nibbles of `80B` before `APPLE.C:379–472`
+dispatches Q/2/P extensions. The selector is `I[3]+(I[4]<<4)`. A recognized extension normally
+consumes 5 nibbles in total. An unknown selector falls back to 3. Exceptions include 6 for `28`,
+8 for `38`, 6 for `7F`, and 7 for `80–8A`. Follow PC updates in each branch for exact lengths.
 
-原 `DISASM.C:694–698` 只把 BUSCC 当三 nibble 指令，也未特判 Q 型 `81B1`。
-因此不能直接用原反汇编器线性扫描全 ROM；扩展参数与 RPL token 都可能被误当
-指令。静态 `80Bxx` 命中更不能当作执行过该 selector 的证据。
+The original `DISASM.C:694–698` treats BUSCC as three nibbles and has no special case for Q-model
+`81B1`. A linear pass over the entire ROM with this disassembler could misread extension arguments
+and RPL tokens as instructions. A static `80Bxx` match supplies no evidence that the selector ran.
 
-关键语义可从参考实现复用：`00` RPL2，`03/04` 压入 FALSE，`06/07` 内存
-搬运，`08` 临时对象分配，`10` OFF/WKE，`29/2A` 屏幕 80/131，`40` 基础
-配置，`42` Flash 数组直写，`80–8A` 64 位寄存器运算。
-原版 `60/61` SD 操作为空，不能据函数存在声称 SD 已完整实现；ARM handler
-实际语义属于另一个硬件固件样本的分析范围。
+Reusable reference behavior includes RPL2 at `00`, pushing FALSE at `03/04`, memory moves at `06/07`,
+temporary object allocation at `08`, OFF/WKE at `10`, screen 80/131 at `29/2A`, basic configuration
+at `40`, direct Flash array writes at `42`, and 64-bit register operations at `80–8A`.
+The original `60/61` SD handlers are empty. Their presence alone cannot establish full SD support.
+The actual ARM handlers belong to a separate hardware firmware sample.
 
-本轮重新校验 MiniFont 头 `0x0C0731`（prolog `026FE`、size `00607`）及
-SYSTEM 8/7/6 三对象头、名称和高度。FONT8 的 A 行字节为
-`0E 11 11 1F 11 11 11 00`。具体字模格式与历史真实 LCD 验证见
-[字库提取说明](../reference/HP50G_SYSTEM_FONT_EXTRACTION.md)；本轮未新增 LCD 采集，
-也未把静态字库存在写成实时显示验收。
+The investigation rechecked the MiniFont header at `0x0C0731` (prolog `026FE`, size `00607`)
+and the headers, names, and heights of the three SYSTEM 8/7/6 objects. The FONT8 row bytes for A
+are `0E 11 11 1F 11 11 11 00`. See the [font extraction notes](../reference/HP50G_SYSTEM_FONT_EXTRACTION.md)
+for the glyph format and earlier real LCD checks. This investigation collected no new LCD frames.
+Static font data alone cannot verify live display output.
 
-## 9. 复现与后续边界（E08）
+## 9. Reproduction and remaining questions (E08)
 
-持久化的分析器使用 Python 标准库，输入只读，输出 JSON 到 stdout；先校验
-精确 SHA-256 后才使用本样本固定地址。JSON 的地址值为十进制整数，
-除 `cpu_address` / `entry_cpu_address` 外均按物理 nibble 解释：
+The saved analyzer uses only the Python standard library. It reads the input without modification,
+writes JSON to stdout, and checks the exact SHA-256 before using this sample’s fixed addresses.
+Address values in the JSON are decimal integers. All represent physical nibbles except
+`cpu_address` and `entry_cpu_address`.
 
 ```sh
 python3 script/inspect_hp50g_rom.py emu48/hp4950emurom/rom.49g \
   > /tmp/mac50g-rom-analysis.json
 ```
 
-输出包含各 bank 摘要、库头、全部名字/索引/link 落点、85 条元数据及相对入口
-统计、常量、字库头和字符串位置。CRC 显式标记 `crc_verified=false`。
-JSON 是可再生证据产物，不提交 ROM、运行状态或完整 ROM dump。
+The output includes bank summaries, library headers, all names, index and link targets, 85 metadata
+records and relative entry statistics, constants, font headers, and string positions.
+It explicitly marks `crc_verified=false`. The JSON is reproducible evidence. Keep ROMs, runtime
+state, and full ROM dumps out of version control.
 
-本轮局部反汇编复用了只读参考 `DISASM.C`（SHA-256
-`fdef16e93975b626295a9333ace89c07202b9461232a25b72bd9ac166c9ab614`），
-兼容桩已保存在 `script/rom-disasm/`，原参考源码不用修改：
+The partial disassembly used the original read-only `DISASM.C` (SHA-256
+`fdef16e93975b626295a9333ace89c07202b9461232a25b72bd9ac166c9ab614`).
+The compatibility stubs in `script/rom-disasm/` leave the reference sources unchanged.
 
 ```sh
 mkdir -p /tmp/mac50g-rom-disasm-repro
@@ -320,7 +340,7 @@ clang -std=c11 -Wall -Wextra -Wno-unknown-pragmas -I script/rom-disasm \
   /tmp/mac50g-rom-disasm-repro/Disasm.c script/rom-disasm/main.c \
   -o /tmp/mac50g-rom-disasm-repro/disasm
 
-# 初始配置、bank1续跳、RAM trampoline、两个共享入口
+# Initial configuration, bank 1 continuation, RAM trampoline, two shared entries
 /tmp/mac50g-rom-disasm-repro/disasm emu48/hp4950emurom/rom.49g 14f 8
 /tmp/mac50g-rom-disasm-repro/disasm emu48/hp4950emurom/rom.49g 26fe 8 40000
 /tmp/mac50g-rom-disasm-repro/disasm emu48/hp4950emurom/rom.49g 519 13
@@ -328,12 +348,14 @@ clang -std=c11 -Wall -Wextra -Wno-unknown-pragmas -I script/rom-disasm \
 /tmp/mac50g-rom-disasm-repro/disasm emu48/hp4950emurom/rom.49g 38b3f 40 140000
 ```
 
-第三个参数为十进制条数，末参数为十六进制物理bank基址。先执行Python摘要校验，
-再使用上述本样本地址。harness只读取输入，不执行ROM；不模拟MMU、不自动跟踪
-换银行。左侧打印物理地址，而指令内目标仍为局部CPU地址；不能用作跨bank控制流
-证明。工具会拒绝非法参数、非2MiB输入和越出本物理bank的线性解码。
+The third argument is the decimal instruction count. The final optional argument is the hexadecimal
+physical bank base. Verify the digest with Python before using these sample-specific addresses.
+The harness reads the input without executing the ROM. It neither emulates the MMU nor automatically
+tracks bank switches. The left column prints physical addresses while targets inside instructions
+remain local CPU addresses. This cannot prove control flow across banks. The tool rejects invalid
+arguments, inputs other than 2 MiB, and linear decoding past the current physical bank.
 
-验证启动测试的可复现命令（缓存转到可写目录）：
+To repeat the startup test with caches in writable directories, run the following command.
 
 ```sh
 env CLANG_MODULE_CACHE_PATH=/tmp/mac50g-rom-clang-cache \
@@ -342,17 +364,18 @@ env CLANG_MODULE_CACHE_PATH=/tmp/mac50g-rom-clang-cache \
   --filter Emu48LegacyCoreTests.testRepositoryROMExecutesThroughInitialMemoryConfiguration
 ```
 
-| 原始调查问题 | 状态 | 尚需证据 |
+| Original question | Status | Evidence still needed |
 |---|---|---|
-| 样本版本、编码、银行映射 | 已回答 | 仅适用于本摘要样本 |
-| 复位前10步与初始配置 | 已回答 | 更长启动与最终 bank latch 轨迹 |
-| RPL token、常量及算术入口类型 | 部分回答 | 深层函数、内存与异常控制流 |
-| 符号表对齐、名字、元数 | 已结构验证 | 表消费者、两处理入口具体职责、尾标志 |
-| 库名/名字hash/link与6个库命令 | 已结构验证 | CRC、间接表格式、无名槽语义 |
-| 字库对象 | 已复核既有定位 | EQW 大字库与本轮实时显示 |
-| CAS、求值精度、算法及错误路径 | 未完成 | 对象感知递归反编译与确定性差分执行 |
-| 硬件 ARM 外设实现 | 不在本样本已证实范围 | 另行选择完整固件并绑定其证据 |
+| Sample version, encoding, bank mapping | Answered | Applies only to the sample with this digest |
+| First 10 steps from reset and initial configuration | Answered | Longer boot trace and final bank latch |
+| RPL tokens, constants, and arithmetic entry types | Partially answered | Deeper function, memory, and exception control flow |
+| Symbol table alignment, names, arity | Structurally verified | Table consumers, exact roles of the two handlers, and trailing flags |
+| Library names, name hashes, links, and 6 library commands | Structurally verified | CRC, indirect table formats, and unnamed slot semantics |
+| Font objects | Earlier locations rechecked | EQW large fonts and live display during this investigation |
+| CAS, evaluation precision, algorithms, and error paths | Incomplete | Object-aware recursive decompilation and deterministic differential execution |
+| Hardware ARM peripherals | Outside the confirmed scope of this sample | Select a complete firmware image separately and tie the evidence to that sample |
 
-下一步最有价值的是沿 `314:02C` 的 GCD 对象做带银行状态的 RPL 调用图，
-并用小整数、负数、零、超大整数输入获取确定性结果与分支差分；随后追踪符号表
-的真实消费者。不能把本报告的结构覆盖描述为“全 ROM 已完整逆向”。
+The most useful next step is a bank-aware RPL call graph for the GCD object at `314:02C`.
+Collect deterministic results and branch differences for small integers, negatives, zero, and very
+large integers, then trace the actual symbol table consumers. The structural coverage in this report
+falls short of a complete reverse engineering of the ROM.

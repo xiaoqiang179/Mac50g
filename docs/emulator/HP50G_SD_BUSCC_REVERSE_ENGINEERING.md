@@ -1,51 +1,53 @@
-# HP50g SD BUSCC 黑盒指令逆向
+# Reverse engineering the HP 50g SD BUSCC instructions
 
-## 1. 结论
+## 1. Findings
 
-ROM 2.15 中存在一张完整的 256 项 BUSCC handler 指针表。SD 相关 selector
-`0x60`～`0x66` 不是原始扇区读写接口，而是 Saturnator 调用 ARM 固件文件系统、
-卡初始化和格式化服务的高层 ABI：
+ROM 2.15 contains a complete table of 256 BUSCC handler pointers.
+SD selectors `0x60` through `0x66` form a high-level ABI through which Saturnator calls the ARM
+firmware’s file system, card initialization, and formatting services. They expose no raw sector
+read/write interface.
 
-| selector | ARM handler | 已确认行为 |
+| Selector | ARM handler | Confirmed behavior |
 |---|---:|---|
-| `0x60` | `0x000309B8` | `ACCESSSD`；按 P 选择读取对象、取文件长度、取剩余空间、写对象、删除 |
-| `0x61` | `0x00030E08` | `PORTTAG?`；解析 D1 指向的端口标签 |
-| `0x62` | `0x00030EE4` | 把 D1 指向的 RPL 名称/路径对象解析到固定 SD 路径缓冲区并探测对象 |
-| `0x63` | `0x000316B8` | 枚举目录和文件，并把条目序列化回 Saturn 内存 |
-| `0x64` | `0x0003182C` | 初始化/探测 SD；仅卡可用时置 carry |
-| `0x65` | `0x0003185C` | 查询写保护；底层初始化返回 `-4` 时置 carry |
-| `0x66` | `0x0003188C` | 格式化 SD；C 返回状态码，非零状态同时置 carry |
+| `0x60` | `0x000309B8` | `ACCESSSD` uses P to select object read, file length, free space, object write, or deletion. |
+| `0x61` | `0x00030E08` | `PORTTAG?` parses the port tag at D1. |
+| `0x62` | `0x00030EE4` | Resolve the RPL name/path object at D1 into the fixed SD path buffer and probe the object. |
+| `0x63` | `0x000316B8` | Enumerate directories and files and serialize entries back into Saturn memory. |
+| `0x64` | `0x0003182C` | Initialize or probe the SD card. Set carry only when the card is available. |
+| `0x65` | `0x0003185C` | Query write protection. Set carry when low-level initialization returns `-4`. |
+| `0x66` | `0x0003188C` | Format the SD card. Return the status code in C and set carry on nonzero status. |
 
-作为对照，`0x57` 指向 `0x0002EF58`，其函数体只有返回，不是容量查询。容量/
-剩余空间查询位于 `ACCESSSD` 的 `P=8`。
+For comparison, `0x57` points to `0x0002EF58`. That function simply returns.
+The capacity/free-space query resides in `ACCESSSD` at `P=8`.
 
-这些结论来自 ARM handler 本身、两级服务分发表和实际文件系统调用链，不依赖在
-Saturn ROM 字节流中搜索偶然出现的 `80Bxx` 序列。
+Evidence comes from the ARM handlers, two levels of service dispatch, and the actual file system
+call chains. Incidental `80Bxx` sequences in the Saturn ROM byte stream played no part in these findings.
 
-## 2. 样本与装载方式
+## 2. Samples and loading
 
-本次样本：
+The investigation used the following samples.
 
-| 文件 | 大小 | SHA-256 |
+| File | Size | SHA-256 |
 |---|---:|---|
 | `emu48/hp4950v215/4950_215.bin` | `0x13C000` | `b08235fbf7d6ab3c5ad64b82d3ffe7004f942fafe90d0449ab3b0e5c3b0bc8a0` |
 | `emu48/hp4950v215/2MB FIX/2MB_215f.bin` | `0x1FC000` | `3b363ccfeb78e72ad5c71cfbbca26a97c699eecb466d133eb4505acb3df0a5f6` |
 | `emu48/x49gp-master/boot-50g.bin` | `0x4000` | `dfa544617039e1bff0f62b9f51a943e57ff756d12bb81478de7aec41a5b73a28` |
 
-`4950_215.bin` 应按以下配置导入 Ghidra：
+Import `4950_215.bin` into Ghidra with these settings.
 
 ```text
 Language     ARM:LE:32:v4t
 Base address 0x00004000
 ```
 
-文件头 `KINPOUPDATEIMAGE` 占 24 字节，因此首段 ARM 代码位于 `0x00004018`。
-Bootloader 单独从 `0x00000000` 装载；其 SVC 向量通过 SRAM `0x08000008` 间接跳到
-主固件安装的 handler。
+The `KINPOUPDATEIMAGE` header occupies 24 bytes, placing the first ARM code at `0x00004018`.
+Load the bootloader separately at `0x00000000`. Its SVC vector jumps indirectly through SRAM
+`0x08000008` to the handler installed by the main firmware.
 
-## 3. 可复现命令
+## 3. Reproduction commands
 
-原实验使用 Ghidra 12.1.2 和 JDK 21。将 `TASK_GHIDRA_DIR` 指向本机 Ghidra 安装目录。
+The original experiment used Ghidra 12.1.2 and JDK 21.
+Set `TASK_GHIDRA_DIR` to the local Ghidra installation directory.
 
 ```bash
 TASK_JDK_HOME="$(/usr/libexec/java_home -v 21)"
@@ -65,7 +67,7 @@ env JAVA_HOME="$TASK_JDK_HOME" \
   -overwrite
 ```
 
-导出 SD selector 表及 handler 伪 C：
+Export the SD selector table and handler pseudocode in C.
 
 ```bash
 env JAVA_HOME="$TASK_JDK_HOME" \
@@ -78,7 +80,7 @@ env JAVA_HOME="$TASK_JDK_HOME" \
   -noanalysis -readOnly
 ```
 
-查询任意函数、调用者、被调函数和关键 MMIO 常量：
+Inspect functions, callers, callees, and key MMIO constants.
 
 ```bash
 env JAVA_HOME="$TASK_JDK_HOME" \
@@ -93,23 +95,24 @@ env JAVA_HOME="$TASK_JDK_HOME" \
   -noanalysis -readOnly
 ```
 
-## 4. BUSCC 分发表
+## 4. BUSCC dispatch table
 
-ARM 地址 `0x00041440` 是 256 个小端 32 位函数指针组成的 selector 表：
+ARM address `0x00041440` holds a selector table of 256 little-endian 32-bit function pointers.
 
 ```text
 handler = *(uint32_t *)(0x00041440 + selector * 4)
 ```
 
-表中其他已知 selector 与公开的 Saturn+ 名称相符，例如 `0x00 -> 0x2EF5C`、
-`0x50 -> 0x2FE48`、`0x7F -> 0x3025C`。这为 `0x60`～`0x66` 的映射提供了独立
-交叉验证，而不是只按函数相邻关系猜测。
+Other known selectors agree with published Saturn+ names, including `0x00 -> 0x2EF5C`,
+`0x50 -> 0x2FE48`, and `0x7F -> 0x3025C`. They independently confirm the mappings for
+`0x60` through `0x66` without relying on proximity between functions.
 
-## 5. Saturn 状态布局
+## 5. Saturn state layout
 
-x49gp 的 `saturn_cpu_t` 在 ARM32 ABI 下按 4 字节对齐。handler 使用的偏移如下：
+Under the ARM32 ABI, x49gp’s `saturn_cpu_t` uses 4-byte alignment.
+The handlers use these offsets.
 
-| 字段 | 相对状态指针偏移 |
+| Field | Offset from state pointer |
 |---|---:|
 | A | `0x90C` |
 | B | `0x914` |
@@ -129,143 +132,154 @@ x49gp 的 `saturn_cpu_t` 在 ARM32 ABI 下按 4 字节对齐。handler 使用的
 | HST | `0x96C` |
 | carry | `0x970` |
 
-ROM 2.15 的状态基址为 SRAM `0x08003340`；例如 A 位于 `0x08003C4C`，carry 位于
-`0x08003CB0`。
+ROM 2.15 uses SRAM `0x08003340` as the state base. For example, A lies at `0x08003C4C`
+and carry at `0x08003CB0`.
 
 ## 6. `0x60 ACCESSSD`
 
-handler 进入时先把 carry 设为 1，按 P 分派，结束前统一调用 `0x2466C` 把 P
-复位为 0。固定 Saturn 路径缓冲区为 `0x80100`。
+The handler sets carry to 1 on entry, dispatches by P, and calls `0x2466C` to reset P to 0
+before returning from every branch. The fixed Saturn path buffer is at `0x80100`.
 
-| P | 输入 | 输出与副作用 |
+| P | Input | Output and side effects |
 |---:|---|---|
-| 3 | `0x80100` 中的路径 | 打开文件，分配 `file_bytes * 2 + 10` nibble 的临时对象；写入 `0x2A2C` String prologue 和长度；每次读 512 字节；`R0.A` 返回对象地址；成功 carry=0 |
-| 5 | `0x80100` 中的路径 | stat 文件；成功把字节长度写入 A 的低 32 位；本分支不清进入时设置的 carry |
-| 8 | 无 | 返回 `cluster_size * free_cluster_count` 到 A 的低 32 位；初始化失败返回 `-200`；本分支不清 carry |
-| 9 | `R0.A` 名称对象、`R1.A` 数据地址、`B.A` nibble 长度 | 构造目标路径，先写 8 字节 `HPHP49-X`，再按 512 字节写对象；B 返回状态 |
-| 12 | `0x80100` 中的路径 | 删除文件；B 返回 0 或文件系统错误 |
+| 3 | Path at `0x80100` | Open the file and allocate a temporary object of `file_bytes * 2 + 10` nibbles. Write the `0x2A2C` String prologue and length. Read 512 bytes at a time. Return the object address in `R0.A` with carry=0 on success. |
+| 5 | Path at `0x80100` | Call stat on the file. On success write its byte length to the low 32 bits of A. This branch leaves the entry carry set. |
+| 8 | None | Return `cluster_size * free_cluster_count` in the low 32 bits of A. Initialization failure returns `-200`. This branch leaves carry set. |
+| 9 | Name object in `R0.A`, data address in `R1.A`, nibble length in `B.A` | Build the destination path, write the 8 bytes of `HPHP49-X`, then write the object in 512-byte chunks. B returns status. |
+| 12 | Path at `0x80100` | Delete the file. B returns 0 or a file system error. |
 
-`P=9` 已确认的 B 返回值包括：
+The following B values are confirmed for `P=9`.
 
-- `0`：成功；
-- `3`：用户中断；
-- `7`：可用空间不足；
-- `-9`：路径解析的特定失败；
-- `-1`：其他路径解析失败；
-- 其他负值：底层文件系统错误。
+- `0` indicates success.
+- `3` indicates a user interruption.
+- `7` means insufficient free space.
+- `-9` indicates a specific path resolution failure.
+- `-1` covers other path resolution failures.
+- Other negative values indicate low-level file system errors.
 
-`P=0/1/2/4/6/7/10/11/13/14/15` 在 ROM 2.15 handler 中没有操作，只保留
-carry=1 并复位 P。
+For `P=0/1/2/4/6/7/10/11/13/14/15`, the ROM 2.15 handler performs no operation beyond leaving
+carry=1 and resetting P.
 
-因此 `ACCESSSD` 不能实现成“P 选择原始扇区读写”。尤其 P=3 和 P=9 明确生成/
-消费 HP 对象文件，并处理 `HPHP49-X` 文件头。
+Implement `ACCESSSD` at the file and object level. In particular, P=3 and P=9 explicitly read
+and write HP object files and handle the `HPHP49-X` header. A raw sector interface selected by
+P could not reproduce this behavior.
 
 ## 7. `0x61 PORTTAG?`
 
-输入是 D1 指向的长度前缀标签。handler 读取长度和首字符，并使用下表映射：
+D1 points to a length-prefixed tag. The handler reads the length and first character and applies
+the mapping below.
 
-| 首字符 | A.A | 含义 |
+| First character | A.A | Meaning |
 |---|---:|---|
 | `H` | 0 | HOME |
-| `0` 或 `R` | 1 | RAM / Port 0 |
-| `1` 或 `E` | 2 | ERAM / Port 1 |
-| `2` 或 `F` | 3 | FLASH / Port 2 |
-| `3` 或 `S` | 4 | SD / Port 3 |
+| `0` or `R` | 1 | RAM / Port 0 |
+| `1` or `E` | 2 | ERAM / Port 1 |
+| `2` or `F` | 3 | FLASH / Port 2 |
+| `3` or `S` | 4 | SD / Port 3 |
 
-识别成功时：
+On a recognized tag, the handler updates the following fields.
 
 ```text
-A.A   = 上表值
+A.A   = value from the table
 D1   += (length + 1) * 2 nibbles
 carry = 0
 ```
 
-未知标签只设置 carry=1，不修改 A 和 D1。该操作不读取 SD 扇区。
+An unknown tag sets carry=1 and leaves A and D1 unchanged. This operation reads no SD sectors.
 
-## 8. `0x62` 与 `0x63`
+## 8. `0x62` and `0x63`
 
-`0x62` 把 D1 指向的 RPL 路径表达式传给 `0x306A0`，目标缓冲区固定为
-`0x80100`。helper 可识别至少以下 prologue：
+`0x62` passes the RPL path expression at D1 to `0x306A0`, using the fixed destination buffer
+`0x80100`. The helper recognizes at least the following prologues.
 
 ```text
 0x2A2C String
 0x2A74 List
 0x2E48 Global Name
 0x2E6D Local Name
-0x312B 终止类对象
+0x312B Terminator object
 ```
 
-handler 将 helper 返回值原样写入 carry，并按 helper 返回的已消费 nibble 数推进
-D1；返回 0 表示成功，非零表示失败或特殊条件。公开助记符仍未知，但“路径解析+
-文件探测”已由调用链确认。
+The handler copies the helper’s return value directly into carry and advances D1 by the number
+of nibbles the helper reports consuming. A return value of 0 indicates success. A nonzero value indicates a
+failure or special condition. The public mnemonic is still unknown, but the call chain confirms
+path resolution and file probing.
 
-进一步单独反编译 `0x306A0` 可确认消费与探测细节：
+Separate decompilation of `0x306A0` establishes the details of consumption and probing.
 
-- Global Name 先消费 5 nibble prologue，再读取 2 nibble 字符数并消费字符；
-- String 的 5 nibble size 包含 size 字段本身，字符数为 `(size - 5) / 2`，最多
-  复制 256 字节；
-- List 先消费 5 nibble prologue，各名称组件逐级 `stat`，目录组件进入下一级，
-  最后必须是普通文件；
-- 成功 List 的 D1 停在 `0x312B` 终止对象开头，不消费该终止 prologue；
-- 无卡时 helper 返回 2 且不消费 D1；路径/对象不存在通常返回 1，但已经读出的名称
-  仍计入 D1 消费。
+- A Global Name consumes a 5-nibble prologue, reads the 2-nibble character count, and consumes
+  the characters.
+- A String’s 5-nibble size includes the size field itself. The character count is `(size - 5) / 2`,
+  and the helper copies at most 256 bytes.
+- A List consumes a 5-nibble prologue, then applies `stat` to each name component in order.
+  Directory components descend one level. The last component must be a regular file.
+- On a successful List, D1 stops at the start of the `0x312B` terminator object, leaving the
+  terminating prologue unconsumed.
+- With no card, the helper returns 2 without advancing D1. A missing path or object usually returns 1.
+  Names already read still count toward the D1 advance.
 
-`0x63` 通过两组文件系统枚举函数遍历目录和文件，把名称、对象类型等条目写回 D.A
-指定的 Saturn 输出区：
+`0x63` uses two groups of file system enumeration functions to walk directories and files.
+It writes entries including names and object types to the Saturn output area at D.A.
 
 ```text
-B.A  最大条目数
-D.A  输出区基址
-R3.A 实际写入条目数
-carry=0 完整结束
-carry=1 失败或 B.A 上限耗尽
+B.A      Maximum number of entries
+D.A      Output area base
+R3.A     Actual number of entries written
+carry=0  Completed in full
+carry=1  Failure or B.A limit reached
 ```
 
-序列化 helper 会把已知 RPL prologue 映射为 `DIR`、`REAL`、`STRING`、`GROB`
-等类型文本。
+The serialization helper maps known RPL prologues to type strings such as `DIR`, `REAL`,
+`STRING`, and `GROB`.
 
-## 9. `0x64`、`0x65` 与 `0x66`
+## 9. `0x64`, `0x65`, and `0x66`
 
-`0x64` 和 `0x65` 先通过 KOS syscall `218` 取得文件系统服务表的第 `0x11` 和
-`0x12` 项：
+`0x64` and `0x65` first use KOS syscall `218` to obtain file system service table entries
+`0x11` and `0x12` respectively.
 
 ```text
 0x64 -> service[0x11] -> 0x0001132C
 0x65 -> service[0x12] -> 0x00011424
 ```
 
-两者都会在需要时读引导扇区、校验 FAT 并初始化卷：
+Both services read the boot sector, validate the FAT, and initialize the volume when needed.
 
-- `0x64`：卡初始化成功返回正值，handler 据此置 carry；未插卡和初始化失败均清
-  carry。
-- `0x65`：底层探测返回 `-4` 时设置卷状态字节，服务最终在该字节为 0 时返回 1；
-  结合其与 `-3`“未插卡”的相邻分支，确认这是写保护查询，carry=1 表示写保护。
+- `0x64` sets carry when card initialization returns a positive value for success.
+  An absent card or failed initialization clears carry.
+- For `0x65`, a low-level probe result of `-4` sets the volume status byte.
+  The service ultimately returns 1 when that byte is 0. Together with the neighboring `-3`
+  branch for an absent card, this confirms a write-protection query. A carry of 1 means
+  the card is write-protected.
 
-`0x66` 的调用链为：
+The call chain for `0x66` is as follows.
 
 ```text
 BUSCC 0x66 handler 0x3188C
-  -> syscall wrapper 0x1E974，syscall 220
+  -> syscall wrapper 0x1E974, syscall 220
   -> syscall[220] 0x24184
-  -> 卡初始化检查
+  -> Card initialization check
   -> 0x23DFC(buffer, 1024)
   -> 0x23C44(3)
 ```
 
-它在 ARM 栈上提供 1024 字节工作区。格式化服务要求缓冲区至少 512 字节，成功返回
-0，失败返回负错误码。handler 将完整 32 位返回值写入 C 的低 32 位，并设置：
+The handler supplies a 1024-byte workspace on the ARM stack. The format service requires a buffer
+of at least 512 bytes and returns 0 on success or a negative error code on failure.
+The handler copies the full 32-bit result into the low 32 bits of C and sets carry as follows.
 
 ```text
 carry = (C.low32 != 0)
 ```
 
-所以 `0x66` 的 carry=0 表示格式化成功，carry=1 表示失败。
+For `0x66`, carry=0 means formatting succeeded and carry=1 means it failed.
 
-## 10. 对 Mac50g 实现的约束
+## 10. Constraints on the Mac50g implementation
 
-记录 0112–0116 已接入目录后端的卡检测、写保护、受保护的格式化、标签与路径探测，
-以及 `0x60` 的 P=3/5/8/9/12。早期扇区读写假设已废弃。`0x63` Filer 枚举和
-FAT16 镜像的实施与验收见[阶段 5D](EMULATOR_PLAN.md#阶段-5d存储卡工作流)。
+Entries 0112–0116 connected card detection, write protection, guarded formatting, tag and path
+probing, and `0x60` operations P=3/5/8/9/12 to the directory backend.
+The earlier sector read/write hypothesis has been discarded. See
+[phase 5D](EMULATOR_PLAN.md#phase-5d--storage-card-workflows) for implementation and acceptance
+of `0x63` Filer enumeration and FAT16 images.
 
-无论使用目录还是镜像，Saturn 可见的对象头、固定路径缓冲区、寄存器和错误返回语义
-都应保持一致。用 x49gp 与 ROM 2.15 做差分时，逐项核对寄存器、carry、文件字节和错误码。
+Keep the Saturn-visible object headers, fixed path buffer, registers, and error return semantics
+consistent across directory and image backends. For differential tests against x49gp and ROM 2.15,
+compare registers, carry, file bytes, and error codes individually.
