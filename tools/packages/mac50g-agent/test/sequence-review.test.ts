@@ -21,6 +21,7 @@ async function setup() {
   const reviews: SequenceProposal[] = [];
   const requests: string[] = [];
   const prompts: string[] = [];
+  const finishDescriptions: (string | undefined)[] = [];
   const run = (intent: string, answers: LLMResponse[], extra: Partial<AssistantParams> = {}) => runAssistant({
     intent, checkpoint, sequenceReview: { async confirm(proposal) {
       assert.equal(f.log.at(-1)?.name, 'unlock_input');
@@ -36,6 +37,7 @@ async function setup() {
         assert.ok(!request.tools.some(t => t.name === 'execute_plan'));
         assert.ok(!JSON.stringify(request).includes('local-only'));
         prompts.push(request.system);
+        finishDescriptions.push(request.tools.find(tool => tool.name === 'finish_task')?.description);
         requests.push(JSON.stringify(request.messages));
         const next = answers.shift();
         assert.ok(next);
@@ -43,7 +45,7 @@ async function setup() {
       } },
     openCalculator: async () => f.context.mcp, ...extra,
   });
-  return { f, checkpoint, run, reviews, requests, prompts };
+  return { f, checkpoint, run, reviews, requests, prompts, finishDescriptions };
 }
 
 test('开放模型未经脚本注入独立提案，确认副本不可更改正式授权，双读后核实结果', async () => {
@@ -83,6 +85,29 @@ test('从原题逐项核对，真实中间值可在出栈后用于解释，模�
   assert.equal(answer.completion, 'complete');
   assert.equal(answer.checks?.length, 3);
   assert.equal(s.requests.length, 2);
+});
+
+test('执行后才向模型交付动作先后，已发生的时序偏差可诚实报告而不再发键', async () => {
+  const s = await setup();
+  const { f } = s;
+  f.frames.splice(2, 0, f.raw(2, 7));
+  for (const frame of f.frames.slice(2)) {
+    Object.assign(frame.printer, { text: '2', lineCount: 1, bytes: 3, rawBase64: Buffer.from('2\r\n').toString('base64') });
+  }
+  const input = call('execute_sequence', { steps: [operations[0], { cmd: 'PR1' }, ...operations.slice(1)] });
+  const review = claimFor(['4'], 1);
+  review.checks.push({ requirement: '计算后再打印原数', status: 'missing', evidence: ['s2', 's4', 'p1'],
+    finding: '原数已经打印，时机早于计算。' });
+  review.answer = '自加得到 {{f1}}。原数已打印一次，但打印早于计算。';
+  const result = await s.run('输入 2，自加完成后再打印原数。', [input, call('finish_task', review)]);
+  assert.equal(s.finishDescriptions[0], undefined);
+  const summary = s.finishDescriptions[1]!;
+  assert.ok(summary.includes(JSON.stringify({ s1: ['PUSH'], s2: ['PR1'], s3: ['DUP'], s4: ['+'] })));
+  assert.equal(result.answer, '自加得到 4。原数已打印一次，但打印早于计算。');
+  assert.equal(result.verified, true);
+  assert.equal(result.completion, 'partial');
+  assert.equal(s.requests.length, 2);
+  assert.equal(f.count(), 4);
 });
 
 test('如实报告缺项或证据不足，不因执行成功改写为已答全，也不重放已执行的操作', async () => {

@@ -37,7 +37,8 @@ export const finishClaim = z.strictObject({
     finding: z.string().trim().min(1).max(2048).describe('有证据的简短结论或具体缺口，不写推理过程。'),
   })).min(1).max(64),
   answer: z.string().trim().min(1).max(16384)
-    .describe('直接给用户的答复，明确回答原题所问的结果、判断和未完成项。用 {{sN.M}} 或 {{fM}} 引用证据中的原值。'),
+    .describe('直接回答原题，先说结论，再给必要依据和未完成项。{{sN.M}} 或 {{fM}} 会自动替换成实测值，' +
+      '不要再手写一遍同一数值。已展示的对象可用名称指代。证据编号留在 checks，正文用自然语言。'),
 });
 export type FinishClaim = z.infer<typeof finishClaim>;
 
@@ -57,7 +58,11 @@ function finishDescription(execution?: SequenceEvidence['execution']) {
     '使用 {{sN.M}} 插入中间值时，须在 evidence 中写明 sN.M，不要只写 sN。不能引用历史或未执行的操作。',
   ];
   // 这里只给本次执行事实，不能从许可向模型泄露预设目标或参考步骤。
-  if (execution) lines.push('累计核实的回执摘要（步骤按整题连续编号）' + JSON.stringify(execution.summary));
+  if (execution) lines.push(
+    '区分动作发生的时机和输出项目的排列顺序。原题有先后条件时，单独引用前后动作的实际步号核对。' +
+    '已经违反的时序标为 missing，答复说明实际经过，不得重做来掩盖。',
+    '累计核实的回执摘要。actions 为各步实际生效的动作，空数组表示该步尚无完整动作。' + JSON.stringify(execution.summary),
+  );
   return lines.join('\n');
 }
 

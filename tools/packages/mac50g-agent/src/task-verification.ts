@@ -31,7 +31,7 @@ export interface SequenceEvidence {
   prints: number
   display?: boolean
   execution?: {
-    summary: { steps: number; printSteps: number[]; generationSteps: number[]; preserved?: number }
+    summary: { steps: number; actions: Record<string, string[]>; printSteps: number[]; generationSteps: number[]; preserved?: number }
     receipts: SequenceProgress['receipts']
   }
 }
@@ -61,6 +61,9 @@ export function sequenceGoals(task: SequenceTask, initial: SequenceObservation, 
     levels: snapshot.stack.levels.slice(0, goals.length), prints: prints.length, display: !!snapshot.frame?.display,
     execution: {
       summary: {
+        // 按效果实际生效的步骤列出动作。跨步按键尚未提交时留空，不能从计划补入未发生的命令或数值。
+        actions: Object.fromEntries(steps.map(s => ['s' + s.step,
+          s.actions.map(action => action.type === 'cmd' ? action.command.name : 'PUSH')])),
         steps: steps.length, printSteps: steps.filter(s => s.print).map(s => s.step),
         generationSteps: generated.map(s => s.step),
         ...(kept.length === initial.stack.depth && { preserved: kept.length }),
