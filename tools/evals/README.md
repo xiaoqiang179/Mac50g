@@ -229,7 +229,8 @@ node --test --test-concurrency=1 tools/evals/clarify.smoke.mjs tools/evals/revie
 ```
 
 - [网页对话](clarify.smoke.mjs)同时覆盖单轮和追问。单轮分别从亮屏和关机开始，
-  核对一次审批、`execute_sequence`、`finish_task` 和两份有序输出。关机组仅多一次 `ON`。
+  核对一次审批、`execute_sequence`、`finish_task` 和两份有序输出。关机组分别模拟页面的手动与自动批准，
+  两组均只多一次 `ON`。此处直接调用网页服务，不操作界面控件。
 - 同一文件另经 `runAssistant` 回放关机后补充 2×3 的提案。先只读再提交，确认前不发键、不持锁，
   确认后核对实际按键边沿、原有三层的对象摘要和随机矩阵的逐字节纸带。
 - 两轮原话中，首轮生成 10×10 随机矩阵、求行列式并打印的请求

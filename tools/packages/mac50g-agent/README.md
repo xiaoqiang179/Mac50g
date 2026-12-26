@@ -1,6 +1,6 @@
 # mac50g-agent
 
-模型提交 HP 50g 操作序列，本机预检并展示完整提案。用户确认后，助手通过 `mac50g-mcp`
+模型提交 HP 50g 操作序列，本机预检完整提案。手动或自动批准后，助手通过 `mac50g-mcp`
 驱动模拟器中的 HP 50g ROM，逐步读回栈、屏幕和纸带。支持 DeepSeek、OpenAI 与 Claude。
 
 ## 构建与测试
@@ -34,11 +34,13 @@ node packages/mac50g-agent/dist/src/index.js --web
 1. 在设置中选择供应商、填写 API Key，按需指定 Base URL。刷新后选择支持思考和工具调用的模型。
    每次请求都启用思考。发送 LCD 截图需要模型支持图片输入。
 2. 输入任务。模型可追问缺少的参数、通过 `read_calculator` 读取现场，或用 `execute_sequence`
-   提交计算步骤。核对操作、结果层、打印对象和份数后点击「仅执行本次」。清栈单独确认。
+   提交计算步骤。默认「逐次确认」，核对操作、结果层、打印对象和份数后点击「仅执行本次」。
+   在输入框旁选择「自动执行」可免去本对话的逐次确认，包括必要的开机、随机生成、打印和补充操作。
+   刷新或新开页面后恢复默认。两种模式都可停止，清栈始终单独确认。
 3. 展开「计算器操作序列」查看每步完整栈、最终屏幕及本次新增纸带。模型使用 `finish_task`
    对照原题及补充逐项核对，引用实际读回并写出答复。本机核对设备效果、结果值和引用，
    单独报告模型判断的完成度。模型对读数的解释仍需结合证据判断。确实漏做操作时，
-   模型可以提出一次补充，须再次确认才会发出新增按键。只缺解释时直接使用已有回执。
+   模型可以提出一次补充，新增操作按发送时的模式独立审批。只缺解释时直接使用已有回执。
 4. 同一会话可使用 `/recap` 查看上次操作，使用 `/resume` 请求续做。恢复依赖服务端保留的检查点和
    已批准的步骤。旧对话文本或日志不能授予新的操作权限。
 
@@ -55,7 +57,8 @@ node packages/mac50g-agent/dist/src/index.js --web
 `~/Library/Application Support/com.sunyongqiang.Mac50g/ai-assistant/conversations/`，
 可用环境变量 `MAC50G_AGENT_LOG_DIR` 覆盖。文件名按 UTC 时间排序，每条记录带 `at` 与
 `type`。从 `run_start` 定位本轮，结合 `model_response`、`sequence_stage` 和
-`confirmation_result` 核对提案与审批。实际设备操作查 `mcp_call`、`device_step` 和 `tool_result`，
+`confirmation_result` 核对提案与审批，其中 `reason` 的 `user` 和 `automatic` 分别表示手动选择和自动批准。
+实际设备操作查 `mcp_call`、`device_step` 和 `tool_result`，
 最终任务状态查 `run_end` 中的 `result.status`。
 
 在 App 中用「显示 → Agent 调试器」查看当前和历史记录。调试器只读，不会重放按键。

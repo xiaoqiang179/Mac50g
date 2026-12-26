@@ -45,6 +45,75 @@ function sse(...events: unknown[]) {
   return new Response(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join(''))
 }
 
+test('自动执行只答复本轮的序列和补充，清栈与下一次默认请求仍需人工确认', async context => {
+  const received: StreamEvent[] = []
+  const sent: unknown[] = []
+  const approval = { mode: 'automatic' as const, signal: new AbortController().signal }
+  let run = 0
+  context.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body))
+    if (url === '/api/run') {
+      assert.deepEqual(body, payload)
+      return [sse(randomReview, additional), sse(clear), sse(review)][run++]
+    }
+    assert.equal(url, '/api/confirm')
+    assert.equal(init.signal, approval.signal)
+    sent.push(body)
+    return new Response(null, { status: 200 })
+  })
+  const show = (event: StreamEvent) => received.push(event)
+  await streamRun(payload, show, undefined, approval)
+  assert.deepEqual(received, [])
+  await streamRun(payload, show, undefined, approval)
+  await streamRun(payload, show)
+  assert.deepEqual(received, [clear, review])
+  assert.deepEqual(sent, [randomReview, additional].map(({ id }) => ({ id, approved: true, source: 'automatic' })))
+})
+
+test('自动执行遇到非法提案、重复编号、停止或确认失败就断开，不重试或回退手动批准', async context => {
+  let events: unknown[]
+  let failure = false
+  const ids: string[] = []
+  context.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url === '/api/run') return sse(...events)
+    assert.equal(url, '/api/confirm')
+    ids.push(JSON.parse(String(init.body)).id)
+    return new Response(null, { status: failure ? 409 : 200 })
+  })
+  const run = (signal?: AbortSignal) => streamRun(payload, () => assert.fail('不应显示确认卡'), signal,
+    { mode: 'automatic', signal: new AbortController().signal })
+  events = [{ ...randomReview, preservedDepth: -1 }]
+  await assert.rejects(run(), { code: 'invalidConfirmation' })
+  events = [randomReview]
+  await assert.rejects(run(AbortSignal.abort()), { name: 'AbortError' })
+  assert.deepEqual(ids, [])
+  events = [randomReview, randomReview]
+  await assert.rejects(run(), { code: 'invalidConfirmation' })
+  assert.deepEqual(ids, [randomReview.id])
+  failure = true
+  events = [additional, randomReview]
+  await assert.rejects(run(), { code: 'invalidConfirmation' })
+  assert.deepEqual(ids, [randomReview.id, additional.id])
+})
+
+test('停止时立即撤销自动批准，忽略迟到的提案并保留宿主取消回执', async context => {
+  const stopped = { type: 'cancelled', code: 'cancelled', message: '已停止' }
+  const received: StreamEvent[] = []
+  const approvals = new AbortController()
+  const sent: string[] = []
+  context.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url === '/api/run') return sse(randomReview, additional, clear, stopped)
+    sent.push(JSON.parse(String(init.body)).id)
+    // 首份确认在途时按下停止，即使收到补充提案也不能继续同意。
+    approvals.abort()
+    init.signal?.throwIfAborted()
+    return new Response(null, { status: 200 })
+  })
+  await streamRun(payload, e => received.push(e), undefined, { mode: 'automatic', signal: approvals.signal })
+  assert.deepEqual(sent, [randomReview.id])
+  assert.deepEqual(received, [stopped])
+})
+
 test('生成清单和原栈深度必须一起送审，缺字段、超限、内部凭据均不可进入确认框', async context => {
   assert.ok(validConfirmation({ ...review, generations: [], preservedDepth: 0 }))
   assert.ok(validConfirmation({ ...review, generations: [], preservedDepth: 255 }))

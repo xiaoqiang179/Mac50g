@@ -147,7 +147,11 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
   const consumed = sequenceTrial ? new Set<string>() : undefined;
   // 本地网页一次只执行一个任务。切换窗口或重新载入后丢弃此前会话。
   let conversation: { id: string; traceId: string; turn: number; checkpoint: ReturnType<typeof createCheckpoint> } | undefined;
-  let pending: { id: string; finish: (approved: boolean) => void } | undefined;
+  let pending: {
+    id: string;
+    sequence: boolean;
+    finish: (approved: boolean, reason: 'user' | 'automatic') => void;
+  } | undefined;
   const server = createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/api/health') {
       writeJSON(res, 200, { ok: true });
@@ -156,11 +160,15 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
     if (req.method === 'POST' && req.url === '/api/confirm') {
       try {
         const confirmation = JSON.parse(await readBody(req));
-        const { id, approved } = confirmation;
-        if (Object.keys(confirmation).length !== 2 || !pending || id !== pending.id || typeof approved !== 'boolean') {
+        const { id, approved, source } = confirmation;
+        if (!pending || id !== pending.id || typeof approved !== 'boolean') {
           return writeJSON(res, 409, { ok: false });
         }
-        pending.finish(approved);
+        // 只有本机刚发出的序列可自动批准。清栈仍只接受原有的人工选择，来源不能改变提案或后续权限。
+        const fields = Object.keys(confirmation).length;
+        if (fields === 2) pending.finish(approved, 'user');
+        else if (fields === 3 && source === 'automatic' && approved && pending.sequence) pending.finish(true, 'automatic');
+        else return writeJSON(res, 409, { ok: false });
         return writeJSON(res, 200, { ok: true });
       } catch {
         return writeJSON(res, 400, { ok: false });
@@ -191,7 +199,8 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         return;
       }
 
-      if (!body || ['sequenceTrial', 'sequenceReview', 'sequenceRollout', 'executor'].some(key => Object.hasOwn(body, key))) {
+      if (!body || ['sequenceTrial', 'sequenceReview', 'sequenceRollout', 'executor', 'approvalMode', 'autoApprove']
+        .some(key => Object.hasOwn(body, key))) {
         return writeJSON(res, 400, { code: 'invalidJSON', error: '请求体不能指定执行入口或审批方式' });
       }
       if (typeof body.intent !== 'string' || !body.intent || !body.apiKey || !body.provider) {
@@ -268,7 +277,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         const confirm = (request: object, signal: AbortSignal) => new Promise<boolean>(resolve => {
           const id = randomUUID();
           const started = performance.now();
-          function finish(approved: boolean, reason = 'user') {
+          function finish(approved: boolean, reason: 'user' | 'automatic' | 'aborted' | 'disconnected') {
             // 只保留来源与结果，审批凭据和回调都不能从日志恢复。
             if (log?.trace) log.write('confirmation_result', {
               status: approved ? 'approved' : reason === 'user' ? 'declined' : 'cancelled',
@@ -279,7 +288,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
             resolve(approved);
           }
           const cancel = () => finish(false, signal.aborted ? 'aborted' : 'disconnected');
-          pending = { id, finish };
+          pending = { id, sequence: 'kind' in request && request.kind === 'sequence', finish };
           signal.addEventListener('abort', cancel, { once: true });
           if (signal.aborted || !writeSSE(res, { type: 'confirmation', id, ...request })) cancel();
         });

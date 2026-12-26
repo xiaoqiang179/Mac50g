@@ -14,7 +14,7 @@ import ThinkingPanel from './components/ThinkingPanel.vue'
 import ToolCallCard from './components/ToolCallCard.vue'
 import MarkdownContent from './components/MarkdownContent.vue'
 import { calculationSuggestions, feedbackText, language, requestFailure, t, type Feedback } from './i18n'
-import { fetchModels, sendConfirmation, streamRun } from './stream'
+import { fetchModels, sendConfirmation, streamRun, type ApprovalMode } from './stream'
 import { applyActivityEvent, completeMessage, finishActivity, finishRun, projectEvidence, requestHistory } from './activity'
 import { createCredentialStore, useProviderCredential } from './credential-store'
 import { nativeSettingsBridge, PROVIDERS, restoreSettings } from './settings-store'
@@ -32,19 +32,22 @@ const modelFailure = ref<Feedback>()
 const modelsError = computed(() => feedbackText(modelFailure.value))
 const messages = ref<ChatMessage[]>([])
 const conversationId = uid()
+// 只在当前对话内生效。重新打开页面不能从偏好设置或聊天记录恢复自动执行。
+const approvalMode = ref<ApprovalMode>('manual')
 const running = ref(false)
 const confirmation = ref<Confirmation>()
 
 async function confirmAction(id: string, approved: boolean) {
   if (confirmation.value?.id !== id) return
   const current = controller
+  const signal = approvals?.signal
   // 同一张卡只能答复一次。先撤去按钮，避免网络等待期间双击。
   confirmation.value = undefined
   try {
-    await sendConfirmation(id, approved)
+    await sendConfirmation(id, approved, signal)
   }
   catch (error) {
-    if (current !== controller) return
+    if (current !== controller || signal?.aborted) return
     runFailure.value = requestFailure(error, 'runFailed')
     current?.abort()
   }
@@ -65,6 +68,7 @@ const { apiKey, loadingCredential, credentialError, selectProvider, readCredenti
   = useProviderCredential(credentialStore)
 const settingsBusy = computed(() => !settingsReady.value || loadingCredential.value)
 let controller: AbortController | null = null
+let approvals: AbortController | undefined
 
 const selectedProvider = computed(() => PROVIDERS.find(p => p.value === provider.value))
 const submitStatus = computed<'ready' | 'submitted' | 'streaming' | 'error'>(() => {
@@ -229,6 +233,8 @@ function handleEvent(assistantId: string, event: StreamEvent): void {
 async function onSubmit(message: PromptInputMessage): Promise<boolean> {
   const intent = message.text.trim()
   if (!intent || running.value) return false
+  // 读取钥匙串前固定本轮选择，后续补充操作也沿用同一模式。
+  const mode = approvalMode.value
   const key = await prepareCredential()
   if (!key) return false
 
@@ -239,6 +245,7 @@ async function onSubmit(message: PromptInputMessage): Promise<boolean> {
   activeAssistantId.value = assistantId
   status.value = { code: 'connecting', message: '' }
   controller = new AbortController()
+  approvals = new AbortController()
 
   const payload: RunPayload = {
     conversationId,
@@ -253,7 +260,7 @@ async function onSubmit(message: PromptInputMessage): Promise<boolean> {
   }
 
   try {
-    await streamRun(payload, e => handleEvent(assistantId, e), controller.signal)
+    await streamRun(payload, e => handleEvent(assistantId, e), controller.signal, { mode, signal: approvals.signal })
   }
   catch (err) {
     const e = err as Error
@@ -277,12 +284,15 @@ async function onSubmit(message: PromptInputMessage): Promise<boolean> {
     activeAssistantId.value = null
     status.value = undefined
     controller = null
+    approvals = undefined
   }
   return true
 }
 
 async function cancel(): Promise<void> {
   const current = controller
+  // 停止后立即撤销页面答复权，主连接仍可接收宿主的取消回执。
+  approvals?.abort()
   confirmation.value = undefined
   try {
     await fetch('/api/cancel', { method: 'POST' })
@@ -450,8 +460,8 @@ void initializeSettings()
         <PromptInputBody>
           <PromptInputTextarea class="max-h-[min(12rem,24dvh)]" :aria-label="t('prompt')" />
         </PromptInputBody>
-        <PromptInputFooter>
-          <div class="flex min-w-0 items-center gap-1">
+        <PromptInputFooter class="max-[400px]:flex-wrap">
+          <div class="flex min-w-0 items-center gap-1 max-[400px]:basis-full">
             <button
               v-if="settingsBridge"
               type="button"
@@ -466,7 +476,7 @@ void initializeSettings()
             <select
               v-model="model"
               :aria-label="t('selectModel')"
-              class="h-7 min-w-0 max-w-44 truncate rounded-md border bg-background px-1.5 text-xs outline-none"
+              class="h-7 min-w-0 max-w-44 truncate rounded-md border bg-background px-1.5 text-xs outline-none max-[400px]:max-w-none max-[400px]:flex-1"
               :disabled="!models.length"
               :title="modelPlaceholder"
             >
@@ -494,6 +504,19 @@ void initializeSettings()
               <span class="sr-only sm:not-sr-only">{{ t('screenshot') }}</span>
             </button>
           </div>
+          <select
+            v-model="approvalMode"
+            autocomplete="off"
+            class="mr-auto h-7 shrink-0 rounded-md border px-1.5 text-xs font-medium disabled:cursor-not-allowed"
+            :class="approvalMode === 'automatic' ? 'border-primary bg-primary/10 text-primary' : 'bg-background text-foreground'"
+            :disabled="running || settingsBusy"
+            :aria-label="t('approvalMode')"
+            aria-describedby="automatic-scope"
+            :title="t('automaticScope')"
+          >
+            <option value="manual">{{ t('approvalManual') }}</option>
+            <option value="automatic">{{ t('approvalAutomatic') }}</option>
+          </select>
           <div class="flex shrink-0 items-center gap-1">
             <button
               v-if="running"
@@ -508,6 +531,9 @@ void initializeSettings()
           </div>
         </PromptInputFooter>
       </PromptInput>
+      <p id="automatic-scope" :class="approvalMode === 'automatic' ? 'mt-1.5 text-xs text-muted-foreground' : 'sr-only'">
+        {{ t('automaticScope') }}
+      </p>
     </footer>
   </div>
 </template>

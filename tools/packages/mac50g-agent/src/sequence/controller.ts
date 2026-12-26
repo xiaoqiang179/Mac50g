@@ -42,7 +42,7 @@ export function createTrialController(params: TrialParams, keys: string[]) {
   const prior = checkpoint?.sequenceQuestion();
   const original = task?.permit.intent;
   const bound = original === intent || (prior && original === prior.original + '\n' + intent);
-  // 普通会话只开放提案入口。写入权由用户确认后的 task 和固定步骤共同限定。
+  // 普通会话只开放提案入口。手动和自动批准都只授权本次核准的任务和固定步骤。
   const access = open ? 'write' : trial.readOnly ? 'read' : task && bound ? 'write' : 'none';
   let initial: SequenceObservation | undefined;
   let ledger: SequenceLedger | undefined;
@@ -234,7 +234,7 @@ export function createTrialController(params: TrialParams, keys: string[]) {
         }
         trace?.check('draft', proposal);
         if ('result' in proposal) return proposal;
-        // 等待用户时不持锁。评审器只收到副本，回调不能改写步骤或增加授权。
+        // 等待审批时不持锁。评审器只收到副本，回调不能改写步骤或增加授权。
         const draft = proposal;
         const reply = await observeStage(trace, 'approval',
           () => abortable(review.confirm(structuredClone(draft), signal ?? new AbortController().signal), signal),

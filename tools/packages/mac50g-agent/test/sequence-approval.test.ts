@@ -6,6 +6,14 @@ import { join } from 'node:path';
 import { startWebServer } from '../src/web.js';
 import { claimFor, countedFixture, operations } from './sequence-host.js';
 
+async function readTraces(dir: string, approvals: string[]) {
+  return Promise.all((await readdir(dir)).filter(file => file.endsWith('.jsonl')).map(async file => {
+    const text = await readFile(join(dir, file), 'utf8');
+    for (const id of approvals) assert.equal(text.includes(id), false);
+    return text.trim().split('\n').map(line => JSON.parse(line));
+  }));
+}
+
 test('只开放序列审阅，拒绝后不降级，取消撤销确认，客户端不能指定入口或伪造批准', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'm50-release-'));
   const old = process.env.MAC50G_AGENT_LOG_DIR;
@@ -39,6 +47,8 @@ test('只开放序列审阅，拒绝后不降级，取消撤销确认，客户�
   for (const option of ['sequenceTrial', 'sequenceReview', 'sequenceRollout', 'executor']) {
     assert.equal((await start('one', { [option]: true })).status, 400);
   }
+  assert.equal((await start('one', { approvalMode: 'automatic' })).status, 400);
+  assert.equal((await start('one', { autoApprove: true })).status, 400);
   assert.equal(requests, 0);
   const linked: string[] = [];
   const approvals: string[] = [];
@@ -73,9 +83,17 @@ test('只开放序列审阅，拒绝后不降级，取消撤销确认，客户�
         assert.equal(event.kind, 'sequence');
         assert.equal(f.log.at(-1)?.name, 'unlock_input');
         assert.equal((await start('two')).status, 409);
+        // 非法回复不能消耗本次编号，也不能让下一次正常拒绝或取消失效。
+        for (const invalid of [
+          { source: 'user' }, { source: 'unknown' }, { source: null }, { source: 'automatic', approved: false },
+          { source: 'automatic', extra: true }, { extra: true },
+        ]) {
+          assert.equal((await post('confirm', { id: event.id, approved: true, ...invalid })).status, 409);
+        }
         const response = cancel ? await post('cancel', {}) : await post('confirm', { id: event.id, approved: false });
         assert.equal(response.status, 200);
         assert.equal((await post('confirm', { id: event.id, approved: true })).status, 409);
+        assert.equal((await post('confirm', { id: event.id, approved: true, source: 'automatic' })).status, 409);
       }
     }
     assert.equal(seen, 1);
@@ -84,11 +102,7 @@ test('只开放序列审阅，拒绝后不降级，取消撤销确认，客户�
   assert.equal(f.count(), 0);
   assert.equal(new Set(linked).size, 3);
   assert.equal(new Set(approvals).size, 3);
-  const traces = await Promise.all((await readdir(dir)).filter(file => file.endsWith('.jsonl')).map(async file => {
-    const text = await readFile(join(dir, file), 'utf8');
-    for (const id of approvals) assert.equal(text.includes(id), false);
-    return text.trim().split('\n').map(line => JSON.parse(line));
-  }));
+  const traces = await readTraces(dir, approvals);
   const runs = linked.map(id => traces.find(rows => rows[0].runId === id)!);
   assert.equal(traces.length, 3);
   assert.ok(runs.every(rows => rows[0].executor === 'sequence'));
@@ -101,7 +115,7 @@ test('只开放序列审阅，拒绝后不降级，取消撤销确认，客户�
     ['declined', 'cancelled', 'declined']);
 });
 
-test('网页补充操作另发一次性确认，原凭据不可复用，最终结果覆盖两段', async t => {
+test('同一对话先自动再手动，每次初始和补充提案独立授权并记录来源，原凭据不可复用', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'm50-supplement-'));
   const old = process.env.MAC50G_AGENT_LOG_DIR;
   process.env.MAC50G_AGENT_LOG_DIR = dir;
@@ -111,6 +125,8 @@ test('网页补充操作另发一次性确认，原凭据不可复用，最终�
     await rm(dir, { recursive: true, force: true });
   });
   const f = await countedFixture();
+  // 第二轮从上一轮的终栈继续，切回手动时不能继承第一轮的自动批准。
+  f.frames.push(f.raw(2, 4, 7), f.raw(2, 2, 4, 7), f.raw(4, 4, 7));
   const gap = claimFor(['2']);
   gap.checks.push({ requirement: '自加', status: 'missing', evidence: [], finding: '尚未自加。' });
   const calls = [
@@ -119,45 +135,58 @@ test('网页补充操作另发一次性确认，原凭据不可复用，最终�
     { name: 'execute_sequence', arguments: { steps: operations.slice(1) } },
     { name: 'finish_task', arguments: claimFor(['4']) },
   ];
-  let n = 0;
   const server = await startWebServer({
     webDist: dir, serverEntry: '', socketPath: '', port: 0, maxIterations: 4,
-    createProvider: () => ({ name: 'fake', async listModels() { return []; },
-      async complete() { return { kind: 'tool_calls', calls: [{ id: String(n), ...calls[n++] }] }; } }),
+    createProvider: () => {
+      let n = 0;
+      return { name: 'fake', async listModels() { return []; },
+        async complete() { return { kind: 'tool_calls', calls: [{ id: String(n), ...calls[n++] }] }; } };
+    },
     createMCPClient: () => ({ ...f.context.mcp, async close() {} }),
   });
   t.after(() => server.close());
   const post = (name: string, body: object) => fetch(server.url + '/api/' + name, { method: 'POST', body: JSON.stringify(body) });
-  const confirm = (id: string) => post('confirm', { id, approved: true });
-  const res = await post('run', { intent: '输入 2 再自加', conversationId: 'second', provider: 'deepseek', apiKey: 'test' });
-  assert.equal(res.status, 200);
   const ids: string[] = [];
-  let buffer = '', complete = false;
-  const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    const frames = (buffer + value).split('\n\n');
-    buffer = frames.pop()!;
-    for (const frame of frames) {
-      const event = JSON.parse(frame.slice(6));
-      if (event.type === 'confirmation') {
-        assert.equal(f.count(), ids.length);
-        assert.deepEqual(event.operations, ids.length ? ['DUP', '+'] : ['PUSH 2']);
-        assert.equal(event.completedSteps, ids.length ? 1 : undefined);
-        if (ids.length) assert.equal((await confirm(ids[0])).status, 409);
-        ids.push(event.id);
-        assert.equal((await confirm(event.id)).status, 200);
-      }
-      if (event.type === 'done') {
-        assert.equal(event.result.answer, '4');
-        assert.equal(event.result.completion, 'complete');
-        complete = true;
+  for (const source of ['automatic', 'user']) {
+    const confirm = (id: string) => post('confirm', { id, approved: true, ...(source === 'automatic' && { source }) });
+    const before = f.count();
+    const res = await post('run', { intent: '输入 2 再自加', conversationId: 'second', provider: 'deepseek', apiKey: 'test' });
+    assert.equal(res.status, 200);
+    let buffer = '', complete = false, seen = 0;
+    const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const frames = (buffer + value).split('\n\n');
+      buffer = frames.pop()!;
+      for (const frame of frames) {
+        const event = JSON.parse(frame.slice(6));
+        if (event.type === 'confirmation') {
+          assert.equal(event.kind, 'sequence');
+          assert.equal(f.count(), before + seen);
+          assert.deepEqual(event.operations, seen ? ['DUP', '+'] : ['PUSH 2']);
+          assert.equal(event.completedSteps, seen ? 1 : undefined);
+          if (ids.length) assert.equal((await confirm(ids.at(-1)!)).status, 409);
+          ids.push(event.id);
+          seen++;
+          assert.equal((await confirm(event.id)).status, 200);
+        }
+        if (event.type === 'done') {
+          assert.equal(event.result.answer, '4');
+          assert.equal(event.result.completion, 'complete');
+          complete = true;
+        }
       }
     }
+    assert.equal(complete, true);
+    assert.equal(seen, 2);
+    assert.equal((await confirm(ids.at(-1)!)).status, 409);
+    assert.equal(f.count(), before + 3);
   }
-  assert.equal(complete, true);
-  assert.equal(new Set(ids).size, 2);
-  assert.equal((await confirm(ids[1])).status, 409);
-  assert.equal(f.count(), 3);
+  assert.equal(new Set(ids).size, 4);
+  const runs = (await readTraces(dir, ids)).sort((a, b) => a[0].turnId - b[0].turnId);
+  assert.deepEqual(runs.map(rows => rows[0].turnId), [1, 2]);
+  assert.equal(runs[0][0].conversationId, runs[1][0].conversationId);
+  assert.deepEqual(runs.map(rows => rows.filter(e => e.type === 'confirmation_result').map(e => [e.status, e.reason])),
+    [[['approved', 'automatic'], ['approved', 'automatic']], [['approved', 'user'], ['approved', 'user']]]);
 });

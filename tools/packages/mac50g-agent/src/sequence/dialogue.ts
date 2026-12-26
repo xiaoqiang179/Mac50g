@@ -13,7 +13,7 @@ export interface SequenceTrial {
   continuation?: boolean;
   // 引用上一版已核实的栈层。只核实对象归属，所有动作仍由本轮许可重新批准。
   reference?: string;
-  // 人工核准的完整提案只能恢复原后缀。隔离脚本没有这条从用户界面获得的许可。
+  // 页面核准的完整提案只能恢复原后缀。检查点不记录自动执行偏好。
   reviewedSteps?: import('./input.js').SequenceStep[];
   readOnly?: boolean;
   cas?: SequenceScene['cas'];

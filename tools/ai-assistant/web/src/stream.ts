@@ -1,6 +1,8 @@
 import type { Confirmation, ProviderName, RunPayload, StreamEvent } from './types.js'
 import type { Language } from './i18n.js'
 
+export type ApprovalMode = 'manual' | 'automatic'
+
 function textRows(value: unknown, limit: number): value is string[] {
   return Array.isArray(value) && value.length <= limit && value.every(row => typeof row === 'string' && row.trim())
 }
@@ -41,13 +43,15 @@ export function validConfirmation(value: unknown): value is Confirmation {
 }
 
 // 宿主按一次性编号取回已封存的提案，不能把页面里的内容当成新的执行参数。
-export async function sendConfirmation(id: string, approved: boolean): Promise<void> {
+export async function sendConfirmation(id: string, decision: boolean | 'automatic', signal?: AbortSignal): Promise<void> {
   const response = await fetch('/api/confirm', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ id, approved }),
-  })
-  if (!response.ok) throw Object.assign(new Error(), { code: 'invalidConfirmation' })
+    body: JSON.stringify(decision === 'automatic' ? { id, approved: true, source: decision } : { id, approved: decision }),
+    signal,
+  }).catch(() => undefined)
+  signal?.throwIfAborted()
+  if (!response?.ok) throw Object.assign(new Error(), { code: 'invalidConfirmation' })
 }
 
 // 从后端拉取指定 provider 的可用模型 id 列表。
@@ -74,6 +78,7 @@ export async function streamRun(
   payload: RunPayload,
   onEvent: (event: StreamEvent) => void,
   signal?: AbortSignal,
+  approval?: { mode: ApprovalMode; signal: AbortSignal },
 ): Promise<void> {
   const resp = await fetch('/api/run', {
     method: 'POST',
@@ -131,12 +136,26 @@ export async function streamRun(
         linked = true
       }
       if (event.type === 'confirmation') {
-        if (!validConfirmation(event) || confirmations.has(event.id)) {
-          // 主动断开本轮，让服务器撤销尚未获得确认的提案。
-          await reader.cancel()
-          throw Object.assign(new Error(), { code: 'invalidConfirmation' })
+        // 停止请求可能仍在路上。此后不再弹卡或答复，继续等宿主报告已执行的部分。
+        if (approval?.signal.aborted) continue
+        try {
+          if (!validConfirmation(event) || confirmations.has(event.id)) {
+            throw Object.assign(new Error(), { code: 'invalidConfirmation' })
+          }
+          confirmations.add(event.id)
+          // 模式只取发送时的页面选择。逐份校验后答复一次性编号，清栈始终交给用户。
+          if (approval?.mode === 'automatic' && event.kind === 'sequence') {
+            signal?.throwIfAborted()
+            await sendConfirmation(event.id, 'automatic', approval.signal)
+            continue
+          }
         }
-        confirmations.add(event.id)
+        catch (error) {
+          if (approval?.signal.aborted) continue
+          // 回执丢失时可能已经开始发键。断开本轮，不能重试或再弹一张手动确认卡。
+          await reader.cancel().catch(() => {})
+          throw error
+        }
       }
       onEvent(event)
     }

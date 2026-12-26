@@ -24,7 +24,7 @@ const tool = (name, args) => ({ kind: 'tool_calls', calls: [{ id: name, name, ar
 const actions = ['RANM', 'DUP', 'DET', 'SWAP', 'PR1', 'SWAP', 'PR1']
 const submission = [{ push: '{10 10}' }, ...actions.map(cmd => ({ cmd }))]
 
-async function printMatrix(t, { single = false, off = false } = {}) {
+async function printMatrix(t, { single = false, off = false, automatic = false } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'm50-output-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const old = process.env.MAC50G_AGENT_LOG_DIR
@@ -118,8 +118,10 @@ async function printMatrix(t, { single = false, off = false } = {}) {
           })).status
           assert.equal(await confirm({ steps: [] }), 409)
           assert.equal(await confirm({ id: 'stale' }), 409)
-          assert.equal(await confirm({}), 200)
-          assert.equal(await confirm({}), 409)
+          // 两种模式共享预检、一次性编号和设备复核。这里模拟页面的选择，实际前端另验。
+          const choice = automatic ? { source: 'automatic' } : {}
+          assert.equal(await confirm(choice), 200)
+          assert.equal(await confirm(choice), 409)
           approvals++
         }
       }
@@ -178,6 +180,9 @@ test('默认入口网页单轮提交 10×10 随机方阵请求，审批后按序
 
 test('默认入口网页关机时只确认一次，唤醒后生成并打印 10×10 原矩阵和行列式，保留旧栈',
   t => printMatrix(t, { single: true, off: true }))
+
+test('自动执行允许一次唤醒，生成并按序打印 10×10 原矩阵和行列式，保留旧栈',
+  t => printMatrix(t, { single: true, off: true, automatic: true }))
 
 test('关机时补充 2×3，读屏不唤醒，确认后打印随机矩阵并保留原有三层', async t => {
   await withHost(['seven', 'three', 'enter', 'one', 'three', 'enter', 'five', 'enter'], async (client, trace) => {

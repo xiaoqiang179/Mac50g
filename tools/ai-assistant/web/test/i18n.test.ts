@@ -25,6 +25,16 @@ test('词条双语齐全，参数编号一致，插入的文字保持原样', ()
   assert.equal(t('display', 'X: {1} $&'), 'Display: X: {1} $&')
 })
 
+test('中英文执行模式均说明本对话的自动执行范围和清栈确认', () => {
+  const modes = computed(() => [t('approvalManual'), t('approvalAutomatic')])
+  language.value = 'zh-Hans'
+  assert.deepEqual(modes.value, ['逐次确认', '自动执行'])
+  assert.match(t('automaticScope'), /仅限本对话.*开机.*打印.*清栈仍需单独确认/)
+  language.value = 'en'
+  assert.deepEqual(modes.value, ['Ask each time', 'Auto-run'])
+  assert.match(t('automaticScope'), /only to this chat.*turning on the calculator.*printing.*Clearing the stack still requires confirmation/)
+})
+
 test('思考过程可展开，模型准入和截断错误可随语言切换', () => {
   assert.equal('toggleReasoning' in translations, false)
   const failures = ['unsupported_reasoning_model', 'unsupported_vision_model', 'model_truncated', 'model_request_failed']

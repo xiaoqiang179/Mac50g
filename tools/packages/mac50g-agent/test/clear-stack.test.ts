@@ -73,7 +73,7 @@ test('独立清栈只依赖本机确认，无序列审批和模型也必须按�
   assert.deepEqual(request.checkpoint.snapshot().keys, ['soft6']);
 });
 
-test('网页确认只允许本次随机编号一次，复读栈深后才成功且不调用模型', async t => {
+test('清栈拒绝自动批准，同一编号仅能手动确认一次，复读栈深后才成功且不调用模型', async t => {
   // 网页测试不得向个人会话目录写入模拟的清栈记录。
   const old = process.env.MAC50G_AGENT_LOG_DIR;
   const directory = await mkdtemp(join(tmpdir(), 'mac50g-clear-'));
@@ -96,8 +96,10 @@ test('网页确认只允许本次随机编号一次，复读栈深后才成功�
     const prompt = await next();
     assert.equal(prompt.type, 'confirmation');
     assert.equal((await post('/api/confirm', { id: 'wrong', approved: true })).status, 409);
-    assert.deepEqual(writes, []);
     const request = { id: prompt.id, approved: true };
+    // 有效编号也不能把独立清栈当成普通序列。拒绝后应保留原来的手动确认。
+    assert.equal((await post('/api/confirm', { ...request, source: 'automatic' })).status, 409);
+    assert.deepEqual(writes, []);
     assert.equal((await post('/api/confirm', request)).status, 200);
     assert.equal((await post('/api/confirm', request)).status, 409);
     const done = await next();
