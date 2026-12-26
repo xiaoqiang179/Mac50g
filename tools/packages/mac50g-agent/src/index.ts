@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Socket } from "node:net";
+import { privateSandbox } from "./sandbox/client.js";
 import { DEFAULT_SOCKET_PATH } from "@mac50g/shared";
 import {
   DEFAULT_MAX_ITERATIONS,
@@ -20,7 +22,6 @@ function parseArgs(argv: string[]): WebServerOptions {
     serverEntry: process.env.MAC50G_MCP_ENTRY ?? join(here, "../../../mac50g-mcp/dist/src/index.js"),
     webDist: process.env.MAC50G_WEB_DIST ?? join(here, "../../../../ai-assistant/web/dist"),
     maxIterations: DEFAULT_MAX_ITERATIONS,
-    timeoutMs: DEFAULT_TIMEOUT_MS,
   };
 
   // Require explicit startup so a legacy script passing a question cannot
@@ -91,7 +92,13 @@ function printHelp(): void {
 }
 
 async function main(): Promise<void> {
-  const server = await startWebServer(parseArgs(process.argv.slice(2)));
+  const options = parseArgs(process.argv.slice(2));
+  const parent = process.env.MAC50G_PARENT_PIPE === "1";
+  // AppKit owns both ends at launch. Never open a second reader on the duplex descriptor.
+  const channel = parent && process.env.MAC50G_SANDBOX_MCP === "1"
+    ? new Socket({ fd: 0, readable: true, writable: true }) : undefined;
+  if (channel) options.sandbox = privateSandbox(channel);
+  const server = await startWebServer(options);
   process.stdout.write(`MAC50G_AGENT_URL=${server.url}\n`);
   let shuttingDown = false;
   const shutdown = async () => {
@@ -103,7 +110,11 @@ async function main(): Promise<void> {
   process.once("SIGTERM", () => void shutdown());
   process.once("SIGINT", () => void shutdown());
   // Only AppKit supplies a dedicated pipe. Terminal EOF must leave a standalone web server running.
-  if (process.env.MAC50G_PARENT_PIPE === "1") {
+  if (channel) {
+    channel.once("error", () => void shutdown());
+    channel.once("close", () => void shutdown());
+    channel.resume();
+  } else if (parent) {
     process.stdin.resume();
     process.stdin.once("end", () => void shutdown());
   }

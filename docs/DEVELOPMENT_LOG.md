@@ -1276,3 +1276,9 @@ Append corrections with a clear reference to the original claim. See the
 - Added a one-way target choice to the existing sequence loop. Private turns expose bounded manual lookup, guarded key batches, UserRPL, checkpoints, observation and a separate finish claim. A rejected group of parallel proposals sends no input. A claim repair cannot operate the calculator.
 - Retain recent whole exchanges, the latest private LCD, prior source pages and fault diagnostics. A verified recovery receipt can attest to the preceding error. Success still requires the current attempt, current values, actual recovery counts and private printer deltas. The host cannot verify every statement in model prose.
 - Passed 37 transport, session, loop and handbook cases, including two successive recoveries, invalid evidence, missing frames, cancellation, disabled device access, stalled screens and run limits. These scripted responses test control flow. Record live model outcomes separately.
+
+## 2026-12-27 — 0717 — Connect the app and web session to the private calculator
+
+- Launch the app-owned MCP connection over the inherited descriptor. A server-generated owner keeps one machine across requests, closes it on conversation switch or shutdown and rejects client-supplied routing or copy privileges. Sandbox-only requests never construct a foreground client. Standalone launches retain their original behavior.
+- Passed the real sidecar startup test against a loopback model stub and a synthetic device frame, with a fail-on-connect foreground sentinel. The separate AppKit menu and WebKit debugger routing test passed. The release product built with one existing sendability warning in CalculatorControlService.
+- All 645 pnpm tests passed. Repeated 31 sandbox and web cases plus sidecar startup after making the synthetic frame generator compatible with older Node 20 builds. These checks did not contact a remote provider.

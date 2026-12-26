@@ -9,7 +9,7 @@ import { agentBuildID, sessionHistory } from './session-trace.js';
 import { runAssistant, type AssistantParams } from './assistant.js';
 import { isTrialProvider, type SequenceTrial } from './sequence/dialogue.js';
 import { localText, requestLanguage } from './language.js';
-import { DEFAULT_TIMEOUT_MS } from './limits.js';
+import { assistantTimeout } from './limits.js';
 import type { MCPToolHandle } from './mcp-client.js';
 import {
   flushConversationLog,
@@ -20,6 +20,8 @@ import type { AgentEvent } from './events.js';
 import { Mac50gMCPClient } from './mcp-client.js';
 import { ModelError, ModelListError, requireModel } from './providers/models.js';
 import { createProvider, type ProviderName } from './providers/factory.js';
+import type { SandboxConnection } from './sandbox/client.js';
+import { SandboxSession } from './sandbox/session.js';
 
 // The ai-elements-vue chat page supplies the request and provider.
 // The server exposes calculator operations only and streams progress over SSE.
@@ -34,6 +36,8 @@ export interface WebServerOptions {
   timeoutMs?: number;
   /** Configured by the local launcher. Request bodies cannot select a database or query program. */
   lookupHandbook?: AssistantParams['lookupHandbook'];
+  sandbox?: SandboxConnection;
+  sandboxLookup?: (signal: AbortSignal) => NonNullable<AssistantParams['sandboxLookup']>;
   /** Inject test doubles to avoid live models and devices. */
   createProvider?: typeof createProvider;
   createMCPClient?: () => MCPToolHandle & { connect?: (signal?: AbortSignal) => Promise<void> };
@@ -146,6 +150,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
   // Only in-process tests can configure trials. Missing test doubles must never
   // route to live services or personal calculators.
   const { sequenceTrial, createMCPClient, createProvider: injectedProvider } = options;
+  if (sequenceTrial && options.sandbox) throw Error('An isolated trial cannot use the app sandbox.');
   if (sequenceTrial !== undefined && (typeof sequenceTrial !== 'function' || typeof createMCPClient !== 'function'
     || typeof injectedProvider !== 'function' || injectedProvider === createProvider)) {
     throw Error('Inject both a simulated model and an isolated calculator for sequence trials.');
@@ -161,7 +166,8 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
   // Changing conversationId or reloading cannot let a spent trial revision print or generate again.
   const consumed = sequenceTrial ? new Set<string>() : undefined;
   // Run one local task at a time. Discard the previous session on a window switch or reload.
-  let conversation: { id: string; traceId: string; turn: number; checkpoint: ReturnType<typeof createCheckpoint> } | undefined;
+  let conversation: { id: string; traceId: string; turn: number; checkpoint: ReturnType<typeof createCheckpoint>;
+    sandbox?: SandboxSession } | undefined;
   let pending: {
     id: string;
     sequence: boolean;
@@ -169,7 +175,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
   } | undefined;
   const server = createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/api/health') {
-      writeJSON(res, 200, { ok: true });
+      writeJSON(res, 200, { ok: true, ...(options.sandbox && { sandbox: true }) });
       return;
     }
     if (req.method === 'POST' && req.url === '/api/confirm') {
@@ -205,15 +211,22 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         vision?: boolean;
         history?: unknown;
         conversationId?: string;
+        sandboxOnly?: boolean;
         debugLink?: boolean;
         historySelection?: unknown;
       }>(req, res);
       if (!request) return;
       const { body, language, text } = request;
 
-      if (['sequenceTrial', 'sequenceReview', 'sequenceRollout', 'executor', 'approvalMode', 'autoApprove']
+      if (body.sandboxOnly !== undefined && typeof body.sandboxOnly !== 'boolean' ||
+          body.conversationId !== undefined && typeof body.conversationId !== 'string' ||
+          ['sequenceTrial', 'sequenceReview', 'sequenceRollout', 'executor', 'approvalMode', 'autoApprove',
+            'sandbox', 'sandboxLookup', 'sandboxSession', 'connection', 'socketPath', 'deviceAccess', 'target', 'copy']
         .some(key => Object.hasOwn(body, key))) {
         return writeJSON(res, 400, { code: 'invalidJSON', error: text.approval });
+      }
+      if (body.sandboxOnly && !options.sandbox) {
+        return writeJSON(res, 400, { code: 'unavailable', error: localText(language).sandbox.unavailable });
       }
       if (typeof body.intent !== 'string' || !body.intent || !body.apiKey || !body.provider) {
         writeJSON(res, 400, { code: 'missingFields', error: text.missingRun });
@@ -226,7 +239,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       // Check model eligibility before session, device, or resume access. Ignore legacy reasoning flags.
       let model: string;
       try {
-        model = requireModel(body.provider, body.model, body.vision === true);
+        model = requireModel(body.provider, body.model, body.vision === true || body.sandboxOnly === true);
       } catch (error) {
         if (!(error instanceof ModelError)) throw error;
         return writeJSON(res, 400, { code: error.code, error: error.localized(language) });
@@ -248,7 +261,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         if (!res.writableEnded) run.abort();
       };
       res.on('close', onClientGone);
-      const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+      const timeoutMs = assistantTimeout(options.timeoutMs, !!options.sandbox, body.sandboxOnly);
       let log: ConversationLog | undefined;
       let connection: MCPToolHandle | undefined;
       try {
@@ -259,16 +272,19 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
           model,
           baseURL: body.baseURL || undefined,
         });
-        const mcp = createMCPClient ? createMCPClient() : new Mac50gMCPClient({
+        const mcp = body.sandboxOnly ? undefined : createMCPClient ? createMCPClient() : new Mac50gMCPClient({
           command: process.execPath,
           args: [options.serverEntry],
           env: { MAC50G_CONTROL_SOCKET: options.socketPath },
         });
-        if (!mcp) throw Error('The injected factory did not return a calculator client.');
+        if (!mcp && !body.sandboxOnly) throw Error('The injected factory did not return a calculator client.');
         connection = mcp;
         const id = body.conversationId;
         if (!id || conversation?.id !== id) {
-          conversation = { id: id || randomUUID(), traceId: randomUUID(), turn: 0, checkpoint: createCheckpoint(consumed) };
+          await conversation?.sandbox?.close();
+          const traceId = randomUUID();
+          conversation = { id: id || randomUUID(), traceId, turn: 0, checkpoint: createCheckpoint(consumed),
+            sandbox: options.sandbox && new SandboxSession(options.sandbox, traceId) };
         }
         log = await openConversationLogOrWarn({
           // Use immutable local session IDs for logging. Client-supplied
@@ -282,6 +298,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
             maxIterations: Number.isFinite(options.maxIterations) ? options.maxIterations : 'unlimited',
             timeoutMs: Number.isFinite(timeoutMs) ? timeoutMs : 'unlimited',
             thinking: true,
+            ...(body.sandboxOnly && { sandboxOnly: true }),
             vision: body.vision === true,
           },
         });
@@ -307,6 +324,8 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         });
         const result = await runAssistant({
           checkpoint: conversation.checkpoint,
+          sandbox: conversation.sandbox, sandboxOnly: body.sandboxOnly,
+          sandboxLookup: options.sandboxLookup?.(run.signal),
           sequenceTrial: proposal,
           sequenceReview: proposal ? undefined : {
             // Expose allowlisted local fields only. Keep device identities, grants, and restorable
@@ -320,6 +339,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
           language,
           provider,
           openCalculator: async (signal) => {
+            if (!mcp) throw Error('No foreground connection in sandbox-only mode.');
             if (typeof mcp.connect === 'function') await mcp.connect(signal);
             return mcp;
           },
@@ -410,7 +430,13 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
     port,
     url: `http://127.0.0.1:${port}`,
     close: () => new Promise<void>((resolvePromise, reject) => {
-      server.close(error => error ? reject(error) : resolvePromise());
+      gate.cancel();
+      server.close(error => {
+        if (error) return reject(error);
+        // AppKit also retires the helper on EOF. A lost parent cannot acknowledge a final close.
+        if (conversation?.sandbox) void conversation.sandbox.close().then(resolvePromise, () => resolvePromise());
+        else resolvePromise();
+      });
     }),
   };
 }

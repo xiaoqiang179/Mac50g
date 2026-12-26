@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { crc32, deflateSync } from 'node:zlib';
+import { deflateSync } from 'node:zlib';
 import { HP50G_KEYS } from '@mac50g/shared';
 import type { SandboxConnection } from '../src/sandbox/client.js';
 import type { NativeFrame } from '../src/sandbox/receipt.js';
@@ -10,7 +10,13 @@ function chunk(name: string, data: Buffer) {
   const bytes = Buffer.alloc(data.length + 12);
   bytes.writeUInt32BE(data.length);
   body.copy(bytes, 4);
-  bytes.writeUInt32BE(crc32(body), bytes.length - 4);
+  // The earliest supported Node 20 builds lack zlib.crc32. Only this small fixture needs a PNG checksum.
+  let crc = -1;
+  for (const byte of body) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+  }
+  bytes.writeUInt32BE(~crc >>> 0, bytes.length - 4);
   return bytes;
 }
 const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'),

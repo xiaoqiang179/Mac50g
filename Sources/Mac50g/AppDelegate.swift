@@ -528,8 +528,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             printerViewController = controller
             return WorkspacePanel(tool: tool, content: controller)
         case .assistant:
-            guard let socketPath = controlService?.socketPath else { return nil }
-            let controller = AIAssistantViewController(controlSocketPath: socketPath)
+            guard let socketPath = controlService?.socketPath, let emulatorSession else { return nil }
+            let controller = AIAssistantViewController(
+                controlSocketPath: socketPath,
+                sandboxDevice: SandboxAgent(foreground: emulatorSession)
+            )
             aiAssistantViewController = controller
             return WorkspacePanel(tool: tool, content: controller)
         }
