@@ -962,3 +962,26 @@ Append corrections with a clear reference to the original claim. See the
   in a Release helper and match the two AppKit dumps around F6 on all 10,480
   pixels with no dependency on Debug matrix tracing. The AppKit copy command
   and stage acceptance record follow separately. No agent tool changed.
+
+## 2026-12-26 — 0696 — Verify sandbox copy and recovery in the app
+
+- Complete [sandbox S2](AI_AGENT_ARCHITECTURE.md#sandbox-implementation-plan).
+  Add [explicit diagnostic options](emulator/DEBUG_CLI.md#check-a-copy-and-restore-a-checkpoint)
+  to `AppDelegate` and `Mac50gDebugOptions` with parser tests. Use only an
+  isolated AppKit session with no saved machine or control service. Copy
+  after foreground input settles. A checkpoint key grants one diagnostic
+  tap in the helper. Verify release and two matching idle frames, then
+  restore and compare the status, stack and LCD before dumping.
+- Build with `script/build_and_run.sh --build`. Verify all three paths
+  in the packaged app on HP 50g ROM 2.15. The default pair showed Memory
+  Clear and the recovery prompt independently. A read-only copy preserved
+  the recovery prompt. After foreground F6, copy, private F6 and restore,
+  both displays showed Memory Clear with F6 labeled OK. Compare all pixels,
+  display power, contrast and annunciators. Confirm all three helpers exited.
+- Pass 669 Swift tests with `--no-parallel`. Run the two opt-in tests
+  separately using the AppKit debugger fixture and 16 isolated ROM cases
+  (76 steps, 205 stack levels, seven prints and 930 matrix transitions).
+  The optional Real 48GX skin was unavailable. Pass all 614 offline tools
+  tests, 12 checker tests and repository language and link scans. No user
+  document or provider was involved. S3 covers retrieval and observation.
+  The model and MCP still have no access to the helper.

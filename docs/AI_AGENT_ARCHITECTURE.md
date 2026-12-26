@@ -24,11 +24,11 @@ next to the input field. Clearing the stack always requires separate confirmatio
 This is the sole current design document for phase 5. It distinguishes intended
 behavior, prototype evidence, and outstanding work.
 
-**[Dual-instance sandbox](#dual-instance-sandbox) — S1 verified on 2026-12-26.**
-The app can run a private HP 50g alongside the user's calculator. Only native
-diagnostics and tests exercise this path. The model still uses the existing
-foreground tools. [S2](#sandbox-implementation-plan) covers starting state,
-continuation and recovery.
+**[Dual-instance sandbox](#dual-instance-sandbox) — S1 and S2 verified on 2026-12-26.**
+The app can start a private HP 50g, copy an authorized foreground session and
+restore the sandbox's own checkpoints. Only native diagnostics and tests use
+this path. The model still uses the existing foreground tools.
+[S3](#sandbox-implementation-plan) covers follow-up lookups and screen observations.
 
 **Release acceptance is still pending.** Batches
 [01](#01-freeze-the-baseline-and-scoring-rules),
@@ -732,8 +732,8 @@ screen. Adding a new mathematical operation should require no command registrati
 
 ### Process and device ownership
 
-The diagram shows the target architecture. S1 connects the app directly to
-the helper. The model and MCP have no sandbox endpoint yet.
+The diagram shows the target architecture. The native app owns the helper
+and its state. The model and MCP have no sandbox endpoint yet.
 
 ```text
 Mac50g app
@@ -765,11 +765,11 @@ The native host can observe or tap one physical key. It allows one outstanding
 operation until the reply passes identity checks. A tap confirms release at the
 worker. Screen readiness is a separate check. Two seconds after startup or the
 last tap, the helper parks the worker once the CPU is idle and input is clear.
-Observations leave it paused. The next tap resumes it. Changing the conversation,
-task revision or access level starts a fresh instance in S1. Stop, replacement,
-disconnection and quit retire the old route. A stalled socket times out after
-five seconds. The [debug CLI](emulator/DEBUG_CLI.md#check-both-hp-50g-displays)
-can capture both displays without enabling any agent tools.
+Observations leave it paused. The next tap resumes it. A new conversation starts
+with a new process. Stop, replacement, disconnection and quit retire the old
+route. A stalled socket times out after five seconds. The
+[debug CLI](emulator/DEBUG_CLI.md#check-both-hp-50g-displays) can capture both
+displays without enabling any agent tools.
 
 **Rules for agent integration**
 
@@ -801,6 +801,36 @@ can capture both displays without enabling any agent tools.
 | Clean machine (default) | A self-contained problem or a new experiment | Boot the configured ROM with private memory and blank tape. Report the actual mode and initial display. Leave the foreground calculator alone, even if it is off. |
 | Authorized foreground copy | The task depends on existing objects, variables or settings | With user authorization, briefly lock the foreground device, verify a stable session with no pending input, capture the machine locally and release the lock. Verify the restored copy against the source observations. Start a separate tape. |
 | Same conversation | Continue earlier work or revise a program | Check ownership, ROM, checkpoint and fresh observations. Report a missing or stale state before continuing. A new conversation gets a clean machine. |
+
+**Implemented in S2.** The native host supports the three starting points above.
+The [copy diagnostic](emulator/DEBUG_CLI.md#check-a-copy-and-restore-a-checkpoint)
+requires an explicit flag in a nonpersisting AppKit debug session. The normal
+assistant cannot request a copy or send its contents to a provider.
+
+- **Copy once.** A [local approval](../Sources/Mac50g/SandboxState.swift) binds
+  one task and foreground ROM session. The main actor holds the
+  [control gate](../Sources/Mac50g/CalculatorControlService.swift) for one
+  worker query. A lock, pending input, held key, busy CPU or mounted SD card
+  blocks capture. The gate is released before launching the helper. The host
+  sends the original ROM and checksummed image over the private socket without
+  the user's paper or document path. The helper re-exports the restored image
+  for a byte comparison.
+  The host checks the paused LCD, status, stack, modifiers and blank roll.
+- **Save and restore.** The helper captures the machine, its readback and the
+  [private printer](../Sources/Mac50gHost/HP82240PrinterPipeline.swift) together.
+  It keeps up to eight checkpoints in memory. Saving requires an idle printer
+  transport and a readable roll within the 1 MiB readback limit. Restoring
+  creates a fresh ROM session and paper ID, increments the state revision,
+  verifies the restored machine and printer bytes and stays paused. The chosen
+  checkpoint remains reusable. Later checkpoints on the abandoned branch expire.
+  The host records the old and new routes and checkpoint ID for each restore.
+- **Continue explicitly.** The same conversation may advance the task revision,
+  retaining or narrowing access. The helper validates the live route and any
+  required checkpoint, then returns a fresh observation. A stale request cannot
+  operate the new session. Restart discards the helper and boots a clean ROM.
+  Changing owners revokes pending copy approvals and outstanding replies.
+
+**Rules for model integration**
 
 Use the [machine snapshot facilities](../Sources/Mac50g/EmulatorSession.swift)
 only at stable boundaries with all keys released. Keep snapshots local and out
@@ -898,7 +928,7 @@ private content out of redacted exports.
 
 ## Sandbox implementation plan
 
-**S1 passed. Continue with S2.** Work through the stages in order on
+**S1 and S2 passed. Continue with S3.** Work through the stages in order on
 HP 50g ROM 2.15. Keep the foreground assistant usable after every change. Record
 evidence and outstanding limits in the [development log](DEVELOPMENT_LOG.md)
 before checking off a stage. Keep the [sequence migration](#refactoring-plan)
@@ -922,13 +952,23 @@ results and scores separate.
   [disabled-device tests](../tools/evals/no-device.test.mjs) and
   [packaged app checks](DEVELOPMENT_LOG.md#2026-12-26--0693--run-two-hp-50g-instances-in-separate-processes).
 
-- [ ] **S2 — Isolate state across attempts and conversations.** Implement clean
+- [x] **S2 — Isolate state across attempts and conversations.** Implement clean
   startup, authorized copy, continuation and sandbox checkpoints.
 
   **Verify** a restore after changing a variable, mode, stack and virtual tape.
   Reject stale, mismatched or corrupt snapshots. Test cancellation during copy,
   conversation changes and late replies. Confirm that no key remains held after
   restore and a powered-off foreground stays off during an independent task.
+
+  **Evidence.** In the [dual-ROM test](../Tests/Mac50gAppTests/SandboxConcurrencyTests.swift),
+  the copy recalled `A = 19` with `73` on the stack and a blank roll. After a
+  private print, the sandbox saved a checkpoint, changed `A` to `42`, switched
+  from RAD to DEG and printed again. Restore recovered RAD, `73`, the single
+  print and `A = 19`. A second restore left the foreground at `92`. The
+  [lifecycle tests](../Tests/Mac50gAppTests/SandboxLifecycleTests.swift) cover
+  authorization, cancellation, damaged images, continuation and stale replies.
+  See the [native checks](DEVELOPMENT_LOG.md#2026-12-26--0695--copy-the-foreground-and-restore-private-sandbox-checkpoints)
+  and [packaged app checks](DEVELOPMENT_LOG.md#2026-12-26--0696--verify-sandbox-copy-and-recovery-in-the-app).
 
 - [ ] **S3 — Make manuals and screens available during exploration.** Add
   follow-up retrieval, physical key legends and observations outside the main

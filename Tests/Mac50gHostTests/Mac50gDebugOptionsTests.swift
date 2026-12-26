@@ -42,6 +42,8 @@ final class Mac50gDebugOptionsTests: XCTestCase {
         XCTAssertEqual(options.keyNames, [])
         XCTAssertEqual(options.dumpPaths, [])
         XCTAssertEqual(options.sandboxDumpPaths, [])
+        XCTAssertFalse(options.copyToSandbox)
+        XCTAssertNil(options.sandboxCheckpointKey)
         XCTAssertEqual(options.printerDumpPaths, [])
         XCTAssertEqual(options.startupDelayMilliseconds, 1_000)
         XCTAssertEqual(options.settleDelayMilliseconds, 250)
@@ -58,10 +60,42 @@ final class Mac50gDebugOptionsTests: XCTestCase {
         let options = try Mac50gDebugOptions.parse(arguments: [flag, "back.pbm", flag, "back.txt"])
         XCTAssertTrue(options.isEnabled)
         XCTAssertEqual(options.sandboxDumpPaths, ["back.pbm", "back.txt"])
+        XCTAssertFalse(options.copyToSandbox)
         XCTAssertTrue(options.dumpPaths.isEmpty)
         XCTAssertThrowsError(try Mac50gDebugOptions.parse(arguments: [flag]))
         for model in ["--model", "--debug-model"] {
             XCTAssertThrowsError(try Mac50gDebugOptions.parse(arguments: [model, "48gx", "--rom", "rom", flag, "back.txt"]))
+        }
+    }
+
+    func testSandboxCopySeparatesCheckpointKeyFromForegroundInput() throws {
+        let copy = ["--debug-copy-to-sandbox", "--debug-dump-sandbox-lcd", "back.txt"]
+        let readOnly = try Mac50gDebugOptions.parse(arguments: copy)
+        XCTAssertTrue(readOnly.isEnabled)
+        XCTAssertTrue(readOnly.copyToSandbox)
+        XCTAssertNil(readOnly.sandboxCheckpointKey)
+
+        let options = try Mac50gDebugOptions.parse(arguments: [
+            "--debug-key", "soft6", "--debug-sandbox-checkpoint-key", "left-shift"
+        ] + copy)
+        XCTAssertEqual(options.keyNames, ["soft6"])
+        XCTAssertEqual(options.sandboxCheckpointKey, .leftShift)
+        XCTAssertEqual(options.sandboxDumpPaths, ["back.txt"])
+    }
+
+    func testRejectsIncompleteOrUnsafeSandboxCopyBeforeDebugInput() {
+        let copy = "--debug-copy-to-sandbox"
+        let key = "--debug-sandbox-checkpoint-key"
+        let dump = ["--debug-dump-sandbox-lcd", "back.txt"]
+        let valid = [copy] + dump
+        let invalid = [
+            [copy], dump + [key, "one"], valid + [key], valid + [key, "unknown"],
+            valid + [copy], valid + [key, "one", key, "two"],
+            valid + ["--debug-use-state"], valid + ["--debug-reset-memory"],
+            ["--model", "48gx"] + valid, ["--debug-model", "48gx", "--rom", "rom"] + valid
+        ]
+        for arguments in invalid {
+            XCTAssertThrowsError(try Mac50gDebugOptions.parse(arguments: arguments), "\(arguments)")
         }
     }
 

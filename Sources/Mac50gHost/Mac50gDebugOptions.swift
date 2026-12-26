@@ -11,6 +11,8 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
     public let hostKeyboardScriptPath: String?
     public let dumpPaths: [String]
     public let sandboxDumpPaths: [String]
+    public let copyToSandbox: Bool
+    public let sandboxCheckpointKey: HP50gKey?
     public let printerDumpPaths: [String]
     public let startupDelayMilliseconds: UInt64
     public let settleDelayMilliseconds: UInt64
@@ -44,6 +46,8 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
         var hostKeyboardScriptPath: String?
         var dumpPaths: [String] = []
         var sandboxDumpPaths: [String] = []
+        var copyToSandbox = false
+        var sandboxCheckpointKey: HP50gKey?
         var printerDumpPaths: [String] = []
         var startupDelayMilliseconds: UInt64 = 1_000
         var settleDelayMilliseconds: UInt64 = isolated ? 500 : 250
@@ -95,6 +99,18 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
                 index += 2
             case "--debug-dump-sandbox-lcd" where !isolated:
                 sandboxDumpPaths.append(try value(after: index, in: arguments))
+                index += 2
+            case "--debug-copy-to-sandbox" where !isolated:
+                guard !copyToSandbox else { throw Mac50gDebugOptionsError.duplicateOption(option) }
+                copyToSandbox = true
+                index += 1
+            case "--debug-sandbox-checkpoint-key" where !isolated:
+                guard sandboxCheckpointKey == nil else { throw Mac50gDebugOptionsError.duplicateOption(option) }
+                let name = try value(after: index, in: arguments)
+                guard let key = HP50gKey.debugKey(named: name) else {
+                    throw Mac50gDebugOptionsError.invalidSandboxKey(name)
+                }
+                sandboxCheckpointKey = key
                 index += 2
             case "--debug-dump-printer" where !isolated:
                 printerDumpPaths.append(try value(after: index, in: arguments))
@@ -152,6 +168,17 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
                 if let index = matches.first { _ = try value(after: index, in: arguments) }
             }
         }
+        // Reject unsafe combinations before AppKit can load a saved machine or send foreground input.
+        if copyToSandbox {
+            guard !sandboxDumpPaths.isEmpty else {
+                throw Mac50gDebugOptionsError.requiresOption("--debug-copy-to-sandbox", "--debug-dump-sandbox-lcd")
+            }
+            guard !resetMemory, !usePersistedState else {
+                throw Mac50gDebugOptionsError.persistedSandboxCopy
+            }
+        } else if sandboxCheckpointKey != nil {
+            throw Mac50gDebugOptionsError.requiresOption("--debug-sandbox-checkpoint-key", "--debug-copy-to-sandbox")
+        }
         return Self(
             model: model,
             isolatedROMPath: isolatedROMPath,
@@ -160,6 +187,8 @@ public struct Mac50gDebugOptions: Equatable, Sendable {
             hostKeyboardScriptPath: hostKeyboardScriptPath,
             dumpPaths: dumpPaths,
             sandboxDumpPaths: sandboxDumpPaths,
+            copyToSandbox: copyToSandbox,
+            sandboxCheckpointKey: sandboxCheckpointKey,
             printerDumpPaths: printerDumpPaths,
             startupDelayMilliseconds: startupDelayMilliseconds,
             settleDelayMilliseconds: settleDelayMilliseconds,
@@ -200,6 +229,9 @@ public enum Mac50gDebugOptionsError: LocalizedError, Equatable {
     case unsupportedModel(String)
     case incompatibleGXOption(String)
     case invalidKey(String)
+    case requiresOption(String, String)
+    case persistedSandboxCopy
+    case invalidSandboxKey(String)
 
     public var errorDescription: String? {
         switch self {
@@ -217,6 +249,12 @@ public enum Mac50gDebugOptionsError: LocalizedError, Equatable {
             return "\(flag) cannot be used with --model 48gx. Use --rom for the window or --debug-model 48gx for LCD dumps."
         case .invalidKey(let key):
             return "Invalid 48GX key '\(key)'. Use a key name or an output row and input mask such as 2:0x04."
+        case .requiresOption(let option, let required):
+            return "\(option) requires \(required)."
+        case .persistedSandboxCopy:
+            return "--debug-copy-to-sandbox cannot be used with --debug-use-state or --debug-reset-memory."
+        case .invalidSandboxKey(let key):
+            return "Invalid HP 50g key '\(key)' for --debug-sandbox-checkpoint-key."
         }
     }
 }
