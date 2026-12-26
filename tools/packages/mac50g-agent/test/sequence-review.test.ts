@@ -143,6 +143,11 @@ test('Correct missing checks or invented steps once without reusing the executio
     assert.equal(result.answer, '4');
     assert.equal(result.completion, 'complete');
     assert.equal(s.requests.length, 3);
+    const feedback = JSON.parse(s.requests[2]).at(-1);
+    assert.equal(feedback.role, 'tool_result');
+    assert.equal(feedback.name, 'finish_task');
+    assert.doesNotMatch(feedback.content, /\p{Script=Han}/u);
+    assert.match(feedback.content, 'checks' in bad ? /met.*evidence.*sN\.M/ : /values.*prints.*checks.*answer/);
     assert.equal(s.reviews.length, 1);
     assert.equal(s.f.count(), 3);
   }
@@ -321,6 +326,12 @@ test('Retry only a missing final declaration after execution without leaking pro
     assert.equal(s.f.count(), 3);
     assert.equal(s.reviews.length, 1);
     assert.equal(s.requests.length, kind === 'limited' ? 2 : 3);
+    if (kind !== 'limited') {
+      const reminder = JSON.parse(s.requests[2]).at(-1);
+      assert.equal(reminder.role, 'user');
+      assert.match(reminder.content, /finish_task.*receipts.*checks.*answer/);
+      assert.doesNotMatch(reminder.content, /\p{Script=Han}/u);
+    }
     assert.equal(result.verified, kind === 'valid');
     assert.ok(!result.answer.includes('123456'));
     assert.ok(!s.requests.at(-1)!.includes('123456'));

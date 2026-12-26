@@ -8,7 +8,7 @@ import type { ConversationMessage } from '../providers/provider.js';
 import { ModelError } from '../providers/models.js';
 import { requestModel, observeTool } from '../run-steps.js';
 import { localAnswer, recap } from '../recap.js';
-import { sequenceSystemPrompt } from '../system-prompt.js';
+import { sequenceFeedback, sequenceSystemPrompt } from '../system-prompt.js';
 import { verifySequenceTask, type TaskReview, type TaskStatus, type TaskVerdict } from '../task-verification.js';
 import { createTrialController, type TrialParams } from './controller.js';
 import { dialogueTools, finishClaim, finishWithSupplement, pause, question, read, relation } from './dialogue.js';
@@ -141,7 +141,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         stalled++;
         correctingClaim = true;
         trace?.decision('retry_claim', 'retry', { reason: 'missing_finish_task', corrections, stalled });
-        messages.push({ role: 'user', content: '请只调用 finish_task，对照原题逐项引用回执，提交完整核对和给用户的回答。' });
+        messages.push({ role: 'user', content: sequenceFeedback.missingClaim });
         continue;
       }
       if (response.kind !== 'tool_calls' || response.calls.length !== 1) return invalid('expected_one_call');
@@ -218,7 +218,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
             requestedSupplement = true;
             trace?.decision('supplement', 'pending', { completedSteps });
             messages.push({ role: 'tool_result', toolCallId: call.id, name: call.name,
-              content: '只用 execute_sequence 提交漏做的新增步骤供再次审阅。不得重放已完成的步骤、打印或随机生成。' });
+              content: sequenceFeedback.supplement });
             continue;
           }
           if (keys.length || params.turn.resume) checkpoint?.setSequenceQuestion();
@@ -231,9 +231,10 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         // A complete receipt or passive read allows answer correction only. An unmet authorized goal can
         // still use the remaining suffix.
         correctingClaim = !!evidence;
+        // Only the model gets English feedback. Keep the localized verdict for the user and the trace.
         messages.push({ role: 'tool_result', toolCallId: call.id, name: call.name,
-          content: !parsed.success ? '请按 finish_task 结构补全 values、prints、逐项 checks 及给用户的 answer。'
-            : verdict?.reason ?? '目标还未全部核实，请按原题与现有回执检查缺项。' });
+          content: !parsed.success ? sequenceFeedback.incompleteClaim
+            : verdict?.reasonText.en ?? sequenceFeedback.unverifiedGoals });
         stalled++;
         trace?.decision('retry_claim', 'retry', { reason: 'unverified_claim', corrections, stalled });
         continue;

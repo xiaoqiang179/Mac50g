@@ -30,3 +30,13 @@ export function sequenceSystemPrompt(language?: Language) {
       'Distinguish device readings from your conclusions. Report only actions actually performed and disclose omissions or uncertainty.',
   ].join('\n');
 }
+
+// These messages go back into the tool loop. Keep display notices and recorded observations separate.
+export const sequenceFeedback = {
+  missingClaim: 'Call only finish_task. Check every requirement in the original request against the receipts. ' +
+    'Submit all checks with their evidence and the answer to the user.',
+  supplement: 'Use execute_sequence to submit only the missing steps for fresh review. ' +
+    'Never repeat completed steps, prints or random generation.',
+  incompleteClaim: 'Follow the finish_task schema. Supply values, prints, checks for each requirement and the user-facing answer.',
+  unverifiedGoals: 'Some goals remain unverified. Compare the original request with the available receipts to identify omissions.',
+} as const;

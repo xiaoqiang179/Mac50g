@@ -641,3 +641,13 @@ Append corrections with a clear reference to the original claim. See the
 - All 54 history, checkpoint, trace and loop tests passed. A partial key
   receipt produced an English explanation while the literal LCD marker and
   the accepted key prefix survived compression. No device was required.
+
+## 2026-12-26 — 0671 — Keep correction requests in English across interface languages
+
+- Centralized instructions for incomplete declarations, missing goals and
+  supplements. On a failed check the model receives the English verification
+  reason. The host retains its localized verdict, raw receipts and trace.
+  Clarified the evidence requirement for met items and intermediate levels.
+- All 60 targeted tests passed. Covered both answer languages, missing claims,
+  bad references, mismatches, supplemental review and no duplicate input.
+  Retry counts, permissions and tool selection are unchanged.

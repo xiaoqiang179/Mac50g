@@ -175,9 +175,21 @@ test('Submit only the missing suffix before meeting goals and correct only the d
     submit(operations.slice(2), 'fix'), finish(['4'], 0, 'correct')]);
   assert.equal(result.status, 'verified');
   assert.deepEqual(s.f.press(), [['two', 'enter'], ['enter'], ['add']]);
-  const wrong = await setup();
-  assert.equal((await wrong.run([submit(), finish(['9']), finish(['9'], 0, 'still-wrong')])).status, 'mismatch');
-  assert.equal(wrong.f.press().length, 3);
+  const reminder = s.requests[2].messages.at(-1)!;
+  assert.equal(reminder.role, 'tool_result');
+  assert.match(String(reminder.content), /unverified.*original request.*receipts/);
+  assert.doesNotMatch(String(reminder.content), /\p{Script=Han}/u);
+  for (const language of ['en', 'zh-Hans'] as const) {
+    const wrong = await setup();
+    const failure = await wrong.run([submit(), finish(['9']), finish(['9'], 0, 'still-wrong')], { language });
+    assert.equal(failure.status, 'mismatch');
+    assert.match(failure.answer, language === 'en' ? /differ/ : /\p{Script=Han}/u);
+    const correction = wrong.requests[2].messages.at(-1)!;
+    assert.equal(correction.role, 'tool_result');
+    assert.match(String(correction.content), /differ from the calculator readback/);
+    assert.doesNotMatch(String(correction.content), /\p{Script=Han}/u);
+    assert.equal(wrong.f.press().length, 3);
+  }
   const replay = await setup();
   assert.equal((await replay.run([submit(), submit(operations, 'copy')])).verified, false);
   assert.equal(replay.f.press().length, 3);

@@ -51,13 +51,17 @@ async function execute(mode: 'approve' | 'decline' | 'reenter' | 'replay' | 'los
       proposal.steps.push({ cmd: 'PR1' });
       return mode !== 'decline';
     } },
-    provider: { name: 'fake', async listModels() { return []; }, async complete({ tools }) {
+    provider: { name: 'fake', async listModels() { return []; }, async complete({ tools, messages }) {
       if (calls === 1 || calls === 3) {
         assert.deepEqual(tools.map(t => t.name), ['finish_task']);
         assert.equal(JSON.stringify(tools[0].inputSchema).includes('requestSupplement'), calls === 1);
       }
       if (calls === 2) {
         assert.deepEqual(tools.map(t => t.name), ['execute_sequence']);
+        const reminder = messages.at(-1)!;
+        assert.ok(reminder.role === 'tool_result' && reminder.name === 'finish_task');
+        assert.match(String(reminder.content), /execute_sequence.*missing steps.*Never repeat/);
+        assert.doesNotMatch(String(reminder.content), /\p{Script=Han}/u);
         assert.equal(JSON.parse(JSON.stringify(tools[0].inputSchema)).properties.steps.maxItems, 21);
       }
       const call = script[calls++];

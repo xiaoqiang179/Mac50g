@@ -24,7 +24,8 @@ export const en = {
     missing: 'A target value is unavailable for verification.',
     verified: 'Verified the target objects, stack order, and number of printouts.',
     mismatch: 'The reported objects, stack order, or print count differ from the calculator readback.',
-    references: 'Check the evidence references, value placeholders and response length. Cite each intermediate sN.M explicitly.',
+    references: 'Check the evidence IDs, value placeholders and response length. Every met item needs evidence. ' +
+      'Cite the exact level sN.M for each intermediate value. A step ID sN alone is insufficient.',
   },
   readback: {
     off: 'The calculator is off.',
