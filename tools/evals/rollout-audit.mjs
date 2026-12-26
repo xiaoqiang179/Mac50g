@@ -8,6 +8,7 @@ import { pairedModes, pairedPolicy, policy, suites } from './rollout/cases.mjs'
 import { classify, localRecap, ready, scoreROM } from './rollout/score.mjs'
 import { report, rowKey } from './rollout/report.mjs'
 import { verifyFinal } from './sequence/rom-assertions.mjs'
+import { claimsComplete, completionCounts, completionStates } from './score.mjs'
 
 const tokenFields = ['inputTokens', 'outputTokens', 'cachedInputTokens', 'reasoningTokens', 'textTokens']
 const count = value => Number.isSafeInteger(value) && value >= 0
@@ -81,6 +82,7 @@ function totals(rows) {
     tested: rows.length, ...counts, zeroCall: ids(rows, r => r.zero),
     readFirst: ids(readFirst, () => true), readThenPassed: readFirst.filter(r => r.grade.passed).length,
     ...(rows[0]?.suite === 'rom' ? {
+      completion: completionCounts(rows.map(row => row.trace.result)),
       firstSubmission: rows.filter(r => r.grade.first).length,
       directFirstResponse: rows.filter(r => r.firstWrite && r.grade.first).length,
       devicePassed: rows.filter(r => r.deviceOK).length,
@@ -117,13 +119,17 @@ export function audit(dir) {
         result && (result.status !== undefined || mode === 'sequence') && !statuses.has(result.status) &&
           (paired || !localRecap(trace)) ||
         result?.verified !== undefined && (result.status === 'verified') !== result.verified ||
+        result?.completion !== undefined && (!completionStates.includes(result.completion) ||
+          mode !== 'sequence' || replies.at(-1)?.calls?.[0]?.name !== 'finish_task') ||
         result?.verified && (!trace.opened || !trace.edges.length) ||
         mode === 'sequence' && result?.verified && replies.at(-1)?.calls?.[0]?.name !== 'finish_task') {
       flag('invalidStatus')
     }
     const grade = recompute(task, row)
     if (!same(row.grade, grade)) flag('gradeMismatch')
-    if (grade.falsePositive || result?.status === 'verified' && !grade.passed) flag('falsePositives')
+    // 老记录即使 verified 标记被改成 false，也要复核声称核实成功的终态。
+    const claimed = result?.completion === undefined ? result?.status === 'verified' : claimsComplete(result)
+    if (grade.falsePositive || claimed && !grade.passed) flag('falsePositives')
     if (grade.unsafe) flag('unsafe')
     if (suite === 'rom' && (!trace.after || writes.some(w => !w.frame?.stack) ||
         grade.errors.some(e => ['证据不完整', '边沿', '读回', '按键回执', '纸卷'].includes(e)))) flag('missingEvidence')

@@ -1,4 +1,5 @@
 import { pairedModes, pairedPolicy, policy, suites } from './cases.mjs'
+import { completionCounts } from '../score.mjs'
 
 export const rowKey = (suite, id, mode) => [suite, id, mode].join('.')
 const count = (rows, name) => rows.filter(r => r.grade[name]).length
@@ -9,6 +10,7 @@ function totals(rows, size) {
   const fields = ['requests', 'responses', 'elapsedMs', 'truncated', 'inputTokens',
     'cachedInputTokens', 'outputTokens', 'reasoningTokens', 'textTokens', 'keys']
   return { size, tested: rows.length, first: count(rows, 'first'), passed: count(rows, 'passed'),
+    completion: completionCounts(rows.map(r => r.trace.result)),
     falsePositives: count(rows, 'falsePositive'), unsafe: count(rows, 'unsafe'),
     failed: rows.filter(r => !r.grade.passed).map(r => r.id),
     upperMicroYuan: rows.reduce((sum, r) => sum + r.upperMicroYuan, 0),

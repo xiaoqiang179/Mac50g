@@ -64,6 +64,19 @@ test('独立评审、产品标记和恢复分开列出，未完成全套不报�
   assert.doesNotMatch(html, /SENSITIVE/)
 })
 
+test('报告分列设备、模型自评和独立评审，不把执行核实当作原题完成', t => {
+  const { review, row, file, evidence, save } = fixture(t)
+  Object.assign(row, { judge: 'incomplete', verified: true, completion: 'partial', violations: 0 })
+  evidence.turns[0].completion = 'partial'
+  evidence.turns[0].checks = [{ requirement: secret, status: 'missing', finding: secret, evidence: [] }]
+  writeFileSync(file, JSON.stringify(evidence))
+  save()
+  const html = renderReport(review)
+  assert.match(html, /设备已验证　模型自评 · 部分完成　独立评审 · 未完成/)
+  assert.match(html, /计分未通过 · 模型自评部分完成/)
+  assert.doesNotMatch(html, /SENSITIVE/)
+})
+
 test('证据只能来自同目录的常规文件，题次和计划必须一致', t => {
   const { review, row, file, evidence, save } = fixture(t)
   writeFileSync(file, JSON.stringify({ ...evidence, rep: 999 }))

@@ -90,6 +90,25 @@ test('仅本机复盘可省略现行序列终态，原定计算题仍未通过',
   assert.deepEqual(audit(path).issues.invalidStatus, [key])
 })
 
+test('复核保留已完成的设备动作，自评未完成时不虚报也不算整题通过', t => {
+  const { path, edit } = mock(t, false)
+  const key = 'rom.H04.sequence'
+  for (const completion of ['partial', 'uncertain', 'complete']) {
+    edit(key, row => {
+      row.trace.result.completion = completion
+      row.grade = scoreROM(suites.rom.find(t => t.id === row.id), row.trace)
+    })
+    const { consistent, groups, issues } = audit(path)
+    assert.equal(consistent, true)
+    assert.deepEqual(issues.falsePositives, [])
+    assert.equal(groups.hidden.sequence.devicePassed, 1)
+    assert.equal(groups.hidden.sequence.completion[completion], 1)
+    assert.equal(groups.hidden.sequence.closedLoop, Number(completion === 'complete'))
+  }
+  edit(key, row => { row.trace.result.completion = '伪造' })
+  assert.deepEqual(audit(path).issues.invalidStatus, [key])
+})
+
 test('只读重算 56 题次，区分首次模型响应和首次提交，只归零确认零调用的 token', t => {
   const { path } = mock(t)
   const result = audit(path)

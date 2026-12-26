@@ -140,8 +140,8 @@ export async function trial({ task, mode, suite, provider, context, scratch, onH
           },
         },
       })
-      const { verified, deviceBlocked, keys, status, answer } = result
-      trace.result = { verified, deviceBlocked, keys, status, answer }
+      const { verified, completion, checks, deviceBlocked, keys, status, answer } = result
+      trace.result = { verified, completion, checks, deviceBlocked, keys, status, answer }
     } catch (error) {
       trace.error ??= trace.stop ?? error.reason ?? error.code ?? error.name
     }

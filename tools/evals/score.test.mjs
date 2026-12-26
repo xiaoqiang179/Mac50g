@@ -76,6 +76,25 @@ test('独立判分、误验证分母、预算、违规和缺失成本', () => {
   assert.equal(all.usd.n,1)
   assert.equal(all.inTok.median,null)
 })
+test('模型自评与设备核验分开，部分完成或不确定不能通过，不计虚报', () => {
+  const data = fill(init('completion')), rows = data.rows
+  Object.assign(rows[0], { verified: true, completion: 'partial' })
+  Object.assign(rows[1], { verified: true, completion: 'uncertain' })
+  Object.assign(rows[2], { verified: true, completion: 'complete' })
+  Object.assign(rows[3], { verified: false, completion: 'complete', judge: 'claim' })
+  Object.assign(rows[4], { verified: true }) // 无自评字段时仍按原有口径
+  save('completion', data)
+  const { overall, issues } = run('score', 'completion', '--json')
+  assert.equal(overall.deviceVerified, 4)
+  assert.deepEqual(overall.completion, { complete: 2, partial: 1, uncertain: 1 })
+  assert.deepEqual(overall.falseVerified, { n: 1, d: 3, pct: 100 / 3 })
+  assert.equal(overall.passes, 17)
+  assert.deepEqual(issues, { completion_partial: 1, completion_uncertain: 1, claim: 1 })
+  rows[1].completion = 'unknown'
+  save('completion', data)
+  assert.throws(() => run('score', 'completion'), /模型完成度无效/)
+})
+
 test('同题同次配对，乱序不影响，条件或标识冲突拒绝', () => {
   const a = fill(init('A','quick',2)), b = fill(init('B','quick',2))
   a.rows[1].judge = b.rows[0].judge = b.rows[2].judge = 'claim'

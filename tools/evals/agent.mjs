@@ -158,6 +158,8 @@ export async function trial(task, row, provider, {
       const mcp = disabled ? null : auditedClient(client, turn.events)
       metrics.rounds = 0
       row.verified = false
+      // 与设备核验一样，汇总行只记录最后一轮，早先各轮的自评留在独立证据中。
+      delete row.completion
       const started = performance.now()
       try {
         const result = await runAssistant({
@@ -195,6 +197,9 @@ export async function trial(task, row, provider, {
         }
         if (disabled) turn.deviceBlocked = result.deviceBlocked === true
         turn.verified = row.verified = result.verified === true
+        if (result.completion !== undefined) turn.completion = row.completion = result.completion
+        // 逐项说明可能含设备原文，只写入本地证据。评审表和公开报告只使用固定分类。
+        if (result.checks) turn.checks = structuredClone(result.checks)
         history.push({ role: 'user', content: intent }, { role: 'assistant', content: result.answer })
       } catch (error) {
         row.status = error.reason === 'timeout' || turn.stop === 'timeout' ? 'timeout' : 'error'

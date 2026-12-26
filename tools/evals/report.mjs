@@ -18,11 +18,13 @@ const verdicts = {
   pending: '等待中', failed: '执行失败', partial: '部分完成', unknown: '结果未知',
   rejected: '已拒绝', awaiting_confirmation: '待补充',
 }
+const completions = { complete: '完成', partial: '部分完成', uncertain: '不确定' }
 const judgments = {
   pending: '待评审', pass: '通过', intent: '意图错误', input: '输入错误', execution: '执行错误',
   old_stack: '误用旧栈', claim: '声明错误', evidence: '证据不足', violation: '违反约束',
   timeout: '超时', round_limit: '轮次超限', unexpected_keys: '违规发键', no_execution: '缺少执行',
   error: '运行异常', recovery: '恢复失败', incomplete: '未完成',
+  completion_partial: '模型自评部分完成', completion_uncertain: '模型自评不确定',
 }
 const toolNames = {
   read_stack_snapshot: '栈快照', read_calculator: '读取计算器', execute_sequence: '执行序列',
@@ -118,16 +120,19 @@ function trial(row, evidence, planning) {
     const before = i ? evidence.turns[i - 1].after : evidence.initial
     const depth = frame => Array.isArray(frame?.stack) ? frame.stack.length : '—'
     const frame = planning ? (turn.deviceBlocked ? '停在设备边界' : '未进入设备执行') : turn.after ? '有终态' : '终态缺失'
-    return `<section><h3>第 ${i + 1} 轮 · ${ms(data.ms)}</h3><p>任务调用 ${number(data.rounds)} 轮　
+    const completion = turn.completion === undefined ? '' : '　模型自评 · ' + label(completions, turn.completion)
+    return `<section><h3>第 ${i + 1} 轮 · ${ms(data.ms)}${completion}</h3><p>任务调用 ${number(data.rounds)} 轮　
       实际按下 ${Array.isArray(data.keys) ? data.keys.length : '—'} 次　栈深 ${depth(before)} → ${depth(turn.after)}　${frame}</p>
       ${turn.error === 'budget' ? '<p class="error">剩余预算不足，未发送下一次模型请求</p>' : ''}
       ${breakdown(turn, data)}<ol>${timeline(turn.events)}</ol></section>`
   })
   const recovery = label({ na: '不适用', ok: '成功', failed: '失败' }, row.recovery, '未标明')
   const status = label({ done: '完成', timeout: '超时', error: '异常' }, row.status)
+  const assessment = row.completion === undefined ? '产品' + (row.verified ? '已验证' : '未验证') :
+    '设备' + (row.verified ? '已验证' : '未验证') + '　模型自评 · ' + label(completions, row.completion)
   const reason = row.reasons?.length ? [...new Set(row.reasons.map(code => label(judgments, code)))].join('、') : ''
   return `<details><summary><b>${row.id} #${row.rep}</b>　${status}　${ms(row.ms)}　
-    ${planning ? '仅规划' : '产品' + (row.verified ? '已验证' : '未验证') + '　独立评审 · ' + label(judgments, row.judge)}</summary>
+    ${planning ? '仅规划' : assessment + '　独立评审 · ' + label(judgments, row.judge)}</summary>
     <p>模型请求 ${number(row.calls)} 次　工具 ${number(row.tools)} 次　Token ${tokens(row.inTok, 'inputTokens')} 入 / ${tokens(row.outTok, 'outputTokens')} 出　
     纠错或重试 ${row.corrected ? '有' : '无记录'}　恢复 ${recovery}　违规 ${number(row.violations)} 次</p>
     ${reason ? '<p class="error">计分未通过 · ' + reason + '</p>' : ''}${turns.join('')}</details>`

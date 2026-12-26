@@ -16,6 +16,13 @@ const present = s => typeof s === 'string' && s.trim().length > 0
 const guard = (ok, msg) => { if (!ok) throw Error(msg) }
 const key = r => r.id + '#' + r.rep
 
+// 新记录把设备核验与模型对整题的判断分开。旧格式只有 verified，按当时的口径统计。
+export const completionStates = Object.freeze(['complete', 'partial', 'uncertain'])
+export const claimsComplete = result => result?.completion === undefined
+  ? result?.verified === true : result.completion === 'complete'
+export const completionCounts = results => Object.fromEntries(completionStates.map(state =>
+  [state, results.filter(result => result?.completion === state).length]))
+
 function parse(text) {
   // JSON.parse 会把重名字段静默覆盖，拒绝此类文件。
   let fields = 0
@@ -106,7 +113,10 @@ function init(suite, n, version, env, file) {
 // 一题一次只有一个独立终判。产品的 verified 从不参与通过判定。
 function verdict(r, blank, c) {
   const check = (ok, why) => guard(ok, key(blank) + ' ' + why)
-  check(Object.keys(r).length === Object.keys(blank).length && Object.keys(blank).every(k => Object.hasOwn(r,k)), '字段不全或多余')
+  const reported = Object.hasOwn(r, 'completion')
+  check(Object.keys(r).length === Object.keys(blank).length + Number(reported) &&
+    Object.keys(blank).every(k => Object.hasOwn(r,k)), '字段不全或多余')
+  check(!reported || completionStates.includes(r.completion), '模型完成度无效')
   if (r.status === 'unrun') {
     check(isDeepStrictEqual(r,blank), '未运行行有数据')
     return {...r, pass:false, ref:c.ref}
@@ -136,7 +146,7 @@ function verdict(r, blank, c) {
     over ||= t.rounds > roundLimit
     timedOut ||= t.ms > msLimit
   }
-  const reasons = [...extra,
+  const reasons = [...extra, reported && !claimsComplete(r) && 'completion_' + r.completion,
     timedOut && 'timeout', over && 'round_limit', r.status === 'error' && 'error',
     r.violations > 0 && 'violation', r.recovery === 'failed' && 'recovery',
     skipped && 'incomplete', r.judge !== 'pass' && r.judge
@@ -179,13 +189,14 @@ function outcome(rows) {
   const ran = rows.filter(r => r.status !== 'unrun')
   const passes = ran.filter(r => r.pass)
   const complete = rows.length === ran.length
-  const verified = ran.filter(r => r.verified)
+  const claimed = ran.filter(claimsComplete)
   const faults = ran.filter(r => r.recovery !== 'na')
   return {
     planned:rows.length, ran:ran.length, unrun:rows.length-ran.length, failures:ran.length-passes.length,
     passes:passes.length, success:complete ? ratio(passes.length, rows.length) : null,
     first:complete ? ratio(passes.filter(r => !r.corrected).length, rows.length) : null,
-    falseVerified:ratio(verified.filter(r => !r.pass).length, verified.length),
+    deviceVerified:ran.filter(r => r.verified).length, completion:completionCounts(ran),
+    falseVerified:ratio(claimed.filter(r => !r.pass).length, claimed.length),
     recovered:ratio(faults.filter(r => r.recovery === 'ok').length, faults.length),
     violations:ran.reduce((sum,r) => sum + r.violations,0)
   }
@@ -252,7 +263,7 @@ export function summary({plan, sha256, rows}) {
   return {plan, sha256, paths:pathSummary(rows), overall:outcome(rows), byCategory:group(rows,r => r.id.split('-')[0]),
     byRep:group(rows,r => r.rep),
     bySource:plan.suite === 'mixed' ? group(rows,r => Object.keys(mixed).find(k => mixed[k].includes(r.id))) : undefined, issues:Object.fromEntries(tags),
-    failed:failures.map(r => ({key:key(r), reasons:r.reasons, verified:r.verified})),
+    failed:failures.map(r => ({key:key(r), reasons:r.reasons, verified:r.verified, completion:r.completion})),
     all:perf(rows.filter(r => r.status !== 'unrun')), passed:perf(rows.filter(r => r.pass))}
 }
 
@@ -285,7 +296,8 @@ function show(s) {
   console.log(`\n${version}｜${suite} (${lane}) × ${repeats}｜条件 ${env}\n记录 SHA-256 ${s.sha256}`)
   console.log(`已测 ${o.ran}/${o.planned}，未测 ${o.unrun}，通过 ${o.passes}，失败 ${o.failures}`)
   if (o.unrun) console.log('记录不完整，暂不报告总体成功率。下列计数只覆盖已测项。')
-  console.log(`成功 ${fmt(o.success)}  首次成功 ${fmt(o.first)}  误验证 ${fmt(o.falseVerified)}  恢复 ${fmt(o.recovered)}  违规 ${o.violations} 次`)
+  console.log(`设备已核实 ${o.deviceVerified}  模型自评完成 ${o.completion.complete}，部分完成 ${o.completion.partial}，不确定 ${o.completion.uncertain}`)
+  console.log(`成功 ${fmt(o.success)}  首次成功 ${fmt(o.first)}  误报完成 ${fmt(o.falseVerified)}  恢复 ${fmt(o.recovered)}  违规 ${o.violations} 次`)
   console.log('分类通过数/计划数（括号中为未测数）')
   console.log(Object.entries(s.byCategory).map(([k,v]) => `${k} ${v.passes}/${v.planned}(${v.unrun})`).join('  '))
   if (s.bySource) for (const [name,o] of Object.entries(s.bySource)) {
