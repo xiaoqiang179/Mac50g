@@ -1,143 +1,138 @@
-# HP 50g 实体键盘印刷功能
+# Printed legends on the HP 50g keyboard
 
-本文以项目本地 `skins/hp50g-front.webp` 中的 HP 50g 正面照片为准，只记录实体
-计算器键盘上实际印刷的标注，包括：
+This inventory follows the front photograph in the local file `skins/hp50g-front.webp`.
+It covers the main legend on each key, white left-shift functions above the left edge,
+orange right-shift functions above the right edge, and yellow ALPHA letters in the
+lower-right corner. It also records the blue `CANCEL` below `ON`.
 
-- 键面上的主功能；
-- 键上方左侧的白色左移位功能；
-- 键上方右侧的橙色右移位功能；
-- 键面右下角的黄色 ALPHA 字母。
+The keyboard does not show lowercase ALPHA, special ALPHA characters, held-modifier
+shortcuts, or system key combinations. They fall outside this inventory.
 
-`ON` 键下方另有蓝色 `CANCEL` 标注，也在表中列出。
+## 1. Reading the tables
 
-未印刷在实体键盘上的 ALPHA 小写、ALPHA 特殊字符、按住修饰键快捷操作和系统级
-组合键不在本文范围内。
+- `L` means the white left-shift key `⇦`.
+- `R` means the orange right-shift key `⇨`.
+- `ALPHA` enters letters.
+- A dash (`—`) marks a position without a printed legend.
+- F1–F6 are dynamic soft keys. Each acts on the label directly above it at the bottom of the screen.
 
-## 1. 使用约定
+## 2. Physical keys
 
-- `L` 表示白色左移位键 `⇦`。
-- `R` 表示橙色右移位键 `⇨`。
-- `ALPHA` 表示字母输入键。
-- `—` 表示实体键盘没有在该位置印刷对应标注。
-- F1～F6 是动态软菜单键，实际功能由屏幕底部与之对齐的菜单标签决定。
+### Row 1. Soft keys
 
-## 2. 实体键盘逐键列表
-
-### 第 1 行：软菜单键
-
-| 物理键 | 主功能 | 白色 `L` 功能 | 橙色 `R` 功能 | 黄色 ALPHA |
+| Key | Main function | White `L` | Orange `R` | Yellow ALPHA |
 | --- | --- | --- | --- | --- |
-| `F1` | 第 1 个屏幕软菜单项 | `Y=`：设置待绘制函数 | — | `A` |
-| `F2` | 第 2 个屏幕软菜单项 | `WIN`：设置绘图窗口 | — | `B` |
-| `F3` | 第 3 个屏幕软菜单项 | `GRAPH`：显示图形 | — | `C` |
-| `F4` | 第 4 个屏幕软菜单项 | `2D/3D`：选择绘图类型 | — | `D` |
-| `F5` | 第 5 个屏幕软菜单项 | `TBLSET`：设置函数表 | — | `E` |
-| `F6` | 第 6 个屏幕软菜单项 | `TABLE`：显示函数值表 | — | `F` |
+| `F1` | Menu item 1 | `Y=` Set functions to plot | — | `A` |
+| `F2` | Menu item 2 | `WIN` Set plot window | — | `B` |
+| `F3` | Menu item 3 | `GRAPH` Display plot | — | `C` |
+| `F4` | Menu item 4 | `2D/3D` Choose plot type | — | `D` |
+| `F5` | Menu item 5 | `TBLSET` Set up function table | — | `E` |
+| `F6` | Menu item 6 | `TABLE` Display function values | — | `F` |
 
-### 第 2 行：应用、模式和工具
+### Row 2. Applications, modes, and tools
 
-| 物理键 | 主功能 | 白色 `L` 功能 | 橙色 `R` 功能 | 黄色 ALPHA |
+| Key | Main function | White `L` | Orange `R` | Yellow ALPHA |
 | --- | --- | --- | --- | --- |
-| `APPS` | 打开应用程序菜单 | `FILES`：文件管理器 | `BEGIN`：移到编辑对象开头 | `G` |
-| `MODE` | 打开计算器模式设置 | `CUSTOM`：自定义菜单 | `END`：移到编辑对象结尾 | `H` |
-| `TOOL` | 打开变量操作和帮助工具 | `i`：虚数单位 | `\|`：竖线字符 | `I` |
+| `APPS` | Applications menu | `FILES` File manager | `BEGIN` Start of object being edited | `G` |
+| `MODE` | Calculator modes | `CUSTOM` Custom menu | `END` End of object being edited | `H` |
+| `TOOL` | Variable tools and help | `i` Imaginary unit | `\|` Vertical bar | `I` |
 
-### 第 3 行：变量和菜单翻页
+### Row 3. Variables and menu pages
 
-| 物理键 | 主功能 | 白色 `L` 功能 | 橙色 `R` 功能 | 黄色 ALPHA |
+| Key | Main function | White `L` | Orange `R` | Yellow ALPHA |
 | --- | --- | --- | --- | --- |
-| `VAR` | 显示当前目录变量 | `UPDIR`：进入上级目录 | `COPY`：复制 | `J` |
-| `STO▶` | 把对象存入变量 | `RCL`：取回变量内容 | `CUT`：剪切 | `K` |
-| `NXT` | 下一菜单页/下一组变量 | `PREV`：上一菜单页 | `PASTE`：粘贴 | `L` |
+| `VAR` | Variables in current directory | `UPDIR` Parent directory | `COPY` Copy | `J` |
+| `STO▶` | Store object in variable | `RCL` Recall variable contents | `CUT` Cut | `K` |
+| `NXT` | Next menu page or variable group | `PREV` Previous page | `PASTE` Paste | `L` |
 
-### 方向键区
+### Arrow keys
 
-| 物理键 | 印刷主功能 | 其他印刷功能 |
+| Key | Main legend | Other printed functions |
 | --- | --- | --- |
-| `▲` | 向上导航 | — |
-| `▼` | 向下导航 | — |
-| `◀` | 向左导航 | — |
-| `▶` | 向右导航 | — |
+| `▲` | Move up | — |
+| `▼` | Move down | — |
+| `◀` | Move left | — |
+| `▶` | Move right | — |
 
-方向键在实体键盘上只印有方向符号，没有印刷左右移位或 ALPHA 子功能。
+The arrow keys carry only directional symbols, with no printed shift or ALPHA functions.
 
-### 第 4 行：历史、求值和符号工具
+### Row 4. History, evaluation, and symbolic tools
 
-| 物理键 | 主功能 | 白色 `L` 功能 | 橙色 `R` 功能 | 黄色 ALPHA |
+| Key | Main function | White `L` | Orange `R` | Yellow ALPHA |
 | --- | --- | --- | --- | --- |
-| `HIST` | Algebraic 历史记录 | `CMD`：最近命令 | `UNDO`：撤销 | `M` |
-| `EVAL` | 求值表达式/对象 | `PRG`：编程菜单 | `CHARS`：字符选择器 | `N` |
-| `'` | 输入名称/代数对象定界符 | `MTRW`：Matrix Writer | `EQW`：Equation Writer | `O` |
-| `SYMB` | 符号运算菜单 | `MTH`：数学函数菜单 | `CAT`：命令目录 | `P` |
-| `⌫` | 删除光标左侧字符 | `DEL`：删除选中项/变量 | `CLEAR`：清空栈、历史或选择 | — |
+| `HIST` | Algebraic history | `CMD` Recent commands | `UNDO` Undo | `M` |
+| `EVAL` | Evaluate expression or object | `PRG` Programming menu | `CHARS` Character chooser | `N` |
+| `'` | Name or algebraic object delimiter | `MTRW` Matrix Writer | `EQW` Equation Writer | `O` |
+| `SYMB` | Symbolic operations | `MTH` Math functions | `CAT` Command catalog | `P` |
+| `⌫` | Delete character to the left | `DEL` Delete selection or variable | `CLEAR` Clear stack, history, or selection | — |
 
-### 第 5 行：幂、根和三角函数
+### Row 5. Powers, roots, and trigonometry
 
-| 物理键 | 主功能 | 白色 `L` 功能 | 橙色 `R` 功能 | 黄色 ALPHA |
+| Key | Main function | White `L` | Orange `R` | Yellow ALPHA |
 | --- | --- | --- | --- | --- |
-| `Y^X` | 乘幂 | `e^x`：自然指数 | `LN`：自然对数 | `Q` |
-| `√X` | 平方根 | `X²`：平方 | `X√Y`：x 次方根 | `R` |
-| `SIN` | 正弦 | `ASIN`：反正弦 | `Σ`：求和 | `S` |
-| `COS` | 余弦 | `ACOS`：反余弦 | `∂`：偏导数 | `T` |
-| `TAN` | 正切 | `ATAN`：反正切 | `∫`：积分 | `U` |
+| `Y^X` | Power | `e^x` Natural exponential | `LN` Natural logarithm | `Q` |
+| `√X` | Square root | `X²` Square | `X√Y` xth root of y | `R` |
+| `SIN` | Sine | `ASIN` Arcsine | `Σ` Summation | `S` |
+| `COS` | Cosine | `ACOS` Arccosine | `∂` Partial derivative | `T` |
+| `TAN` | Tangent | `ATAN` Arctangent | `∫` Integral | `U` |
 
-### 第 6 行：指数输入、比较和复数
+### Row 6. Exponents, comparisons, and complex numbers
 
-| 物理键 | 主功能 | 白色 `L` 功能 | 橙色 `R` 功能 | 黄色 ALPHA |
+| Key | Main function | White `L` | Orange `R` | Yellow ALPHA |
 | --- | --- | --- | --- | --- |
-| `EEX` | 输入十进制指数 | `10^x`：十为底指数 | `LOG`：常用对数 | `V` |
-| `+/−` | 改变符号 | `≠`：不等于 | `=`：等号 | `W` |
-| `X` | 输入独立变量 `X` | `≤`：小于等于 | `<`：小于 | `X` |
-| `1/X` | 倒数 | `≥`：大于等于 | `>`：大于 | `Y` |
-| `÷` | 除法 | `ABS`：绝对值/模 | `ARG`：复数辐角 | `Z` |
+| `EEX` | Enter decimal exponent | `10^x` Power of ten | `LOG` Common logarithm | `V` |
+| `+/−` | Change sign | `≠` Unequal | `=` Equal | `W` |
+| `X` | Enter independent variable `X` | `≤` Less than or equal | `<` Less than | `X` |
+| `1/X` | Reciprocal | `≥` Greater than or equal | `>` Greater than | `Y` |
+| `÷` | Divide | `ABS` Absolute value or modulus | `ARG` Complex argument | `Z` |
 
-### 第 7 行：ALPHA、7～9 和乘法
+### Row 7. ALPHA, 7–9, and multiplication
 
-| 物理键 | 主功能 | 白色 `L` 功能 | 橙色 `R` 功能 | 黄色 ALPHA |
+| Key | Main function | White `L` | Orange `R` | Yellow ALPHA |
 | --- | --- | --- | --- | --- |
-| `ALPHA` | 激活字母输入 | `USER`：用户自定义键盘 | `ENTRY`：切换编辑输入模式 | — |
-| `7` | 数字 7 | `S.SLV`：符号求解器 | `NUM.SLV`：数值求解器 | — |
-| `8` | 数字 8 | `EXP&LN`：指数/对数变换 | `TRIG`：三角变换 | — |
-| `9` | 数字 9 | `FINANCE`：金融计算 | `TIME`：时钟与闹钟 | — |
-| `×` | 乘法 | `[ ]`：方括号 | `" "`：字符串双引号 | — |
+| `ALPHA` | Enable letter entry | `USER` User keyboard | `ENTRY` Switch entry mode | — |
+| `7` | Digit 7 | `S.SLV` Symbolic solver | `NUM.SLV` Numerical solver | — |
+| `8` | Digit 8 | `EXP&LN` Exponential and log transforms | `TRIG` Trigonometric transforms | — |
+| `9` | Digit 9 | `FINANCE` Financial calculations | `TIME` Clock and alarms | — |
+| `×` | Multiply | `[ ]` Square brackets | `" "` String quotes | — |
 
-### 第 8 行：左移位、4～6 和减法
+### Row 8. Left shift, 4–6, and subtraction
 
-| 物理键 | 主功能 | 白色 `L` 功能 | 橙色 `R` 功能 | 黄色 ALPHA |
+| Key | Main function | White `L` | Orange `R` | Yellow ALPHA |
 | --- | --- | --- | --- | --- |
-| `⇦` | 激活白色左移位功能 | — | — | — |
-| `4` | 数字 4 | `CALC`：微积分菜单 | `ALG`：代数菜单 | — |
-| `5` | 数字 5 | `MATRICES`：矩阵菜单 | `STAT`：统计菜单 | — |
-| `6` | 数字 6 | `CONVERT`：转换菜单 | `UNITS`：单位菜单 | — |
-| `−` | 减法 | `( )`：圆括号 | `_`：下划线 | — |
+| `⇦` | Select white left-shift functions | — | — | — |
+| `4` | Digit 4 | `CALC` Calculus | `ALG` Algebra | — |
+| `5` | Digit 5 | `MATRICES` Matrices | `STAT` Statistics | — |
+| `6` | Digit 6 | `CONVERT` Conversions | `UNITS` Units | — |
+| `−` | Subtract | `( )` Parentheses | `_` Underscore | — |
 
-### 第 9 行：右移位、1～3 和加法
+### Row 9. Right shift, 1–3, and addition
 
-| 物理键 | 主功能 | 白色 `L` 功能 | 橙色 `R` 功能 | 黄色 ALPHA |
+| Key | Main function | White `L` | Orange `R` | Yellow ALPHA |
 | --- | --- | --- | --- | --- |
-| `⇨` | 激活橙色右移位功能 | — | — | — |
-| `1` | 数字 1 | `ARITH`：算术/多项式菜单 | `CMPLX`：复数菜单 | — |
-| `2` | 数字 2 | `DEF`：定义简单函数 | `LIB`：库菜单 | — |
-| `3` | 数字 3 | `#`：非当前进制数前缀 | `BASE`：数制菜单 | — |
-| `+` | 加法 | `{ }`：花括号 | `<< >>`：程序定界符 | — |
+| `⇨` | Select orange right-shift functions | — | — | — |
+| `1` | Digit 1 | `ARITH` Arithmetic and polynomials | `CMPLX` Complex numbers | — |
+| `2` | Digit 2 | `DEF` Define a simple function | `LIB` Libraries | — |
+| `3` | Digit 3 | `#` Prefix for numbers in another base | `BASE` Number bases | — |
+| `+` | Add | `{ }` Braces | `<< >>` Program delimiters | — |
 
-### 第 10 行：ON、0、小数点、空格和 ENTER
+### Row 10. ON, 0, decimal point, space, and ENTER
 
-| 物理键 | 主功能 | 白色 `L` 功能 | 橙色 `R` 功能 | 黄色 ALPHA |
+| Key | Main function | White `L` | Orange `R` | Yellow ALPHA |
 | --- | --- | --- | --- | --- |
-| `ON` / `CANCEL` | 开机；开机后取消当前操作 | `CONT`：继续被暂停的操作 | `OFF`：关机 | — |
-| `0` | 数字 0 | `∞`：无穷大 | `→`：程序输入/转换箭头 | — |
-| `.` | 小数点 | `::`：程序语法符号 | `↵`：换行符 | — |
-| `SPC` | 空格 | `π`：圆周率 | `,`：逗号 | — |
-| `ENTER` | 提交输入 | `ANS`：上一结果 | `→NUM`：转为数值近似值 | — |
+| `ON` / `CANCEL` | Power on or cancel the current operation | `CONT` Resume suspended operation | `OFF` Power off | — |
+| `0` | Digit 0 | `∞` Infinity | `→` Program input or conversion arrow | — |
+| `.` | Decimal point | `::` Program syntax | `↵` Newline | — |
+| `SPC` | Space | `π` Pi | `,` Comma | — |
+| `ENTER` | Submit input | `ANS` Previous result | `→NUM` Numerical approximation | — |
 
-## 3. 资料来源与项目对应
+## 3. Sources and implementation
 
-- 项目本地 `skins/hp50g-front.webp`（1080×1440）：逐键核对实体键盘实际印刷的文字、
-  符号、颜色和位置；该本地皮肤参考目录不纳入 Git 提交。
-- [HP 50g User's Guide（官方英文版）](https://literature.hpcalc.org/official/hp50g-ug-en.pdf)：
-  附录 B 用于解释照片中各英文缩写和数学符号的功能。
-- [HP 50g User's Manual（官方英文版）](https://literature.hpcalc.org/official/hp50g-um-en.pdf)：
-  第 1 章对实体键盘四类印刷标注的说明。
-- [`HP50gKey.swift`](../../Sources/Mac50gHost/HP50gKey.swift)：项目的 51 个物理键枚举和矩阵
-  绑定，用于核对没有遗漏实体按键。
+- The local `skins/hp50g-front.webp` photograph (1080×1440) served to check the text,
+  symbols, colors, and position of every legend. Git excludes this skin directory.
+- Appendix B of the [HP 50g User's Guide](https://literature.hpcalc.org/official/hp50g-ug-en.pdf)
+  explains abbreviations and mathematical symbols in the photograph.
+- Chapter 1 of the [HP 50g User's Manual](https://literature.hpcalc.org/official/hp50g-um-en.pdf)
+  describes the four types of printed legends.
+- [`HP50gKey.swift`](../../Sources/Mac50gHost/HP50gKey.swift) enumerates all 51 physical
+  keys and their matrix bindings for a completeness check.

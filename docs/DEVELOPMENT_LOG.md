@@ -76,3 +76,12 @@ Append corrections with a clear reference to the original claim. See the
   and the limitations of the measurements.
 - Compared command bodies, numeric values, table structure, and identifiers. Checked
   references, heading targets, and the diff. No firmware, traces, or binary artifacts added.
+
+## 2026-12-26 — 0610 — Translate the HP 50g reference notes
+
+- Translated all three guides in `docs/reference/`. Corrected an outdated decoder
+  limitation in the RPL notes. The shared parser handles real and complex BCD and
+  reads standalone lists, while list operands inside formulas remain unsupported.
+- Compared all 51 key legends, hex values, addresses, digests, table lengths, and external
+  URLs with the original documents. Reviewed current `rpl-object.ts` branches, checked
+  local links, and ran the whitespace check. No new ROM observations are claimed.
