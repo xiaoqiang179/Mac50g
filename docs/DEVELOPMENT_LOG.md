@@ -1120,3 +1120,23 @@ Append corrections with a clear reference to the original claim. See the
   instructions. Check the time ceiling with a deterministic clock.
 - Pass 27 budget, printer and lifecycle tests and the gesture regression.
   Next, check screen-dependent sequences and program correction.
+
+## 2026-12-26 — 0705 — Guard dependent keys and report the released prefix
+
+- Validate up to eight segments, 64 physical presses and 12 seconds of
+  scheduled holds and chord spacing before sending any prefix. Reserve
+  the route during readback and stop after a ROM error or unexpected
+  prompt. Keep the proposed count, submissions, actual matrix edges,
+  fully released gestures and resulting screen separate.
+- Check the first key against the screen type, modifier bits, selected
+  item or labeled slot required by that segment. Repeat the check in the
+  helper. An initial rerun stopped at an empty equation editor. Allow
+  up to 300 ms for the ROM to become idle before checking, without
+  waiting for a mismatched label to return or retrying input.
+- Pass both batch tests four consecutive times after the change. Verify
+  NXT changed F1 from EDIT to CMDS. Neither F1 nor the trailing digit
+  reached the matrix. Check a changed menu focus, the accepted formula
+  Y1(X)=SIN(X), the actual sine curve, return to 42, underflow before
+  a suffix and cancellation with both chord keys down. Verify identical
+  foreground 73 readbacks and no extra native edges.
+- Next, exercise UserRPL entry, editing and recovery through this path.

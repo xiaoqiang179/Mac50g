@@ -2,7 +2,7 @@ import Mac50gHost
 
 /// Only information visible on this LCD. No previous action or intended result participates in classification.
 struct SandboxDisplay: Encodable, Equatable, Sendable {
-    enum Kind: String, Encodable, Sendable {
+    enum Kind: String, Codable, Sendable {
         case off, mainStack, algebraic, entry, form, menu, prompt, editor, error, graph, unknown
     }
 
@@ -13,7 +13,7 @@ struct SandboxDisplay: Encodable, Equatable, Sendable {
         let label: String?
     }
 
-    struct Focus: Encodable, Equatable, Sendable {
+    struct Focus: Codable, Equatable, Sendable {
         let text: String
         let x, y, width, height: Int
     }

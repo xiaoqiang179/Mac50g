@@ -93,7 +93,20 @@ final class SandboxHelper {
         switch action {
         case .observe: break
         case let .tap(key): return try await play(.tap(key), channel: channel)
-        case let .gesture(gesture): return try await play(gesture, channel: channel)
+        case let .gesture(gesture, expectation):
+            // The display can change autonomously after recognition in the parent. Recheck before key-down.
+            if let expectation {
+                guard let display = try await idleDisplay(), expectation.matches(display, for: gesture) else {
+                    return try rejection(.screenChanged)
+                }
+            }
+            return try await play(gesture, channel: channel)
+        case .interruptExecution:
+            idle?.cancel()
+            if try !stopped() { interrupted = true }
+            session.stop()
+            paused = true
+            guard session.sandboxKeyboardReleased else { throw SandboxError.inputFailed }
         case .interruptGesture: throw SandboxError.invalidFrame
         case .saveCheckpoint:
             if try stopped() { return try rejection(.requiresRestore) }
@@ -162,6 +175,22 @@ final class SandboxHelper {
     private func stopped() throws -> Bool {
         if interrupted { return true }
         return try session.sandboxBudget().stop != nil
+    }
+
+    private func idleDisplay() async throws -> SandboxDisplay? {
+        // An editor can wake for a cursor blink between the two processes' checks. Wait only for idle,
+        // never for a mismatched label to change back. No key has been queued at this point.
+        let deadline = ContinuousClock.now + .milliseconds(300)
+        repeat {
+            if try stopped() { return nil }
+            let sample = session.copyCalculatorReadback()
+            guard let status = sample.status, !status.keyboardPending else { return nil }
+            if status.cpuIdle, let pixels = sample.pixels, let modifiers = sample.modifiers {
+                return try SandboxDisplay.read(pixels: pixels, displayOn: status.displayOn, modifiers: modifiers)
+            }
+            try await Task.sleep(for: .milliseconds(5))
+        } while ContinuousClock.now < deadline
+        return nil
     }
 
     private func resume() {

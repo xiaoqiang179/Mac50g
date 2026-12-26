@@ -35,7 +35,8 @@ struct SandboxBoot: Codable, Sendable {
 enum SandboxAction: Codable, Sendable {
     case observe
     case tap(HP50gKey)
-    case gesture(SandboxGesture)
+    case gesture(SandboxGesture, expecting: SandboxExpectation? = nil)
+    case interruptExecution
     // A one-way cancellation belongs to a single outstanding gesture, never to the next key.
     case interruptGesture(sequence: UInt64)
     case saveCheckpoint
@@ -52,10 +53,13 @@ struct SandboxRequest: Codable, Sendable {
         guard route.launch.access != .disabled else { throw SandboxError.accessDenied }
         switch action {
         case .observe: break
-        case .tap, .gesture, .interruptGesture, .saveCheckpoint, .restore:
+        case .tap, .gesture, .interruptGesture, .interruptExecution, .saveCheckpoint, .restore:
             guard route.launch.access == .readWrite else { throw SandboxError.accessDenied }
             if case let .restore(handle) = action { try handle.validate(for: route.launch) }
-            if case let .gesture(gesture) = action { try gesture.validate() }
+            if case let .gesture(gesture, expectation) = action {
+                try gesture.validate()
+                try expectation?.validate(for: gesture)
+            }
         case let .continueTask(owner, access, checkpoint):
             guard owner.conversationID == route.launch.owner.conversationID,
                   owner.taskRevision > route.launch.owner.taskRevision else { throw SandboxError.wrongSession }
@@ -66,6 +70,12 @@ struct SandboxRequest: Codable, Sendable {
 
     // A successful restore is the only operation that changes the machine identity in a live process.
     func expectedRoute(for reply: SandboxObservation) throws -> SandboxRoute {
+        if reply.failure == .screenChanged {
+            guard case .gesture(_, .some) = action, reply.edges.isEmpty, !reply.keyboardPending else {
+                throw SandboxError.invalidFrame
+            }
+            return route
+        }
         if reply.failure == .requiresRestore {
             guard reply.paused, reply.stop != nil, reply.edges.isEmpty, !reply.keyboardPending else {
                 throw SandboxError.invalidFrame
@@ -75,7 +85,7 @@ struct SandboxRequest: Codable, Sendable {
             default: throw SandboxError.invalidFrame
             }
         }
-        if case let .gesture(gesture) = action {
+        if case let .gesture(gesture, _) = action {
             guard !reply.keyboardPending, gesture.accepts(reply.edges, interrupted: reply.stop != nil) else {
                 throw SandboxError.inputFailed
             }
@@ -153,6 +163,7 @@ struct SandboxObservation: Codable, Sendable {
 enum SandboxError: String, Codable, LocalizedError {
     case accessDenied, unsupportedROM, wrongSession, invalidFrame, disconnected, inputFailed, busy
     case externalCard, invalidSnapshot, staleCheckpoint, invalidGesture, requiresRestore
+    case invalidBatch, screenChanged
 
     var errorDescription: String? {
         switch self {
@@ -168,6 +179,8 @@ enum SandboxError: String, Codable, LocalizedError {
         case .staleCheckpoint: "The checkpoint does not belong to the active sandbox history."
         case .invalidGesture: "Invalid sandbox keys or hold duration."
         case .requiresRestore: "The sandbox stopped. Restore a checkpoint or restart before sending input."
+        case .invalidBatch: "Invalid or excessive sandbox input sequence."
+        case .screenChanged: "The sandbox screen no longer matches the requested input."
         }
     }
 }
@@ -181,6 +194,7 @@ final class CalculatorSandbox {
     private var child: Child?
     private var route: SandboxRoute?
     private var inFlight: Child?
+    private var activeBatch: UUID?
     private var lastSequence: UInt64 = 0
     private weak var pendingCopy: SandboxCopyApproval?
     private(set) var restorations: [SandboxRestoration] = []
@@ -215,7 +229,7 @@ final class CalculatorSandbox {
         }
         // Revoke the previous owner's endpoint even if its boot or last response is still pending.
         if let previous, previous.owner != owner || previous.access != access { stop() }
-        guard inFlight == nil else { throw SandboxError.busy }
+        guard inFlight == nil, activeBatch == nil else { throw SandboxError.busy }
         if copy == nil, child?.copied == false, let route {
             _ = try await perform(.observe, on: route)
             return route
@@ -248,8 +262,25 @@ final class CalculatorSandbox {
         return ready.route
     }
 
-    func perform(_ action: SandboxAction, on requested: SandboxRoute) async throws -> SandboxObservation {
+    // A second caller must not slip a key or restore between a screen check and its dependent gesture.
+    func beginBatch(on requested: SandboxRoute) throws -> UUID {
+        guard route == requested else { throw SandboxError.wrongSession }
+        guard requested.launch.access == .readWrite else { throw SandboxError.accessDenied }
+        guard inFlight == nil, activeBatch == nil else { throw SandboxError.busy }
+        let id = UUID()
+        activeBatch = id
+        return id
+    }
+
+    func endBatch(_ id: UUID) {
+        if activeBatch == id { activeBatch = nil }
+    }
+
+    func perform(
+        _ action: SandboxAction, on requested: SandboxRoute, batch: UUID? = nil
+    ) async throws -> SandboxObservation {
         guard let route, let child else { throw SandboxError.disconnected }
+        guard activeBatch == batch else { throw SandboxError.busy }
         let request = SandboxRequest(route: requested, action: action)
         try request.validate(for: route)
         if case .interruptGesture = action { throw SandboxError.invalidGesture }
@@ -257,7 +288,7 @@ final class CalculatorSandbox {
         if case .gesture = action {
             interrupt = .init(route: requested, action: .interruptGesture(sequence: lastSequence + 1))
         }
-        let reply = try await exchange(request, with: child, interrupt: interrupt) { reply in
+        let reply = try await exchange(request, with: child, interrupt: interrupt, batch: batch) { reply in
             let expected = try request.expectedRoute(for: reply)
             guard expected == reply.route else { throw SandboxError.wrongSession }
             try reply.validate(for: expected.launch)
@@ -311,7 +342,7 @@ final class CalculatorSandbox {
     }
 
     private func exchange<T: Encodable & Sendable>(
-        _ message: T, with current: Child, interrupt: SandboxRequest? = nil,
+        _ message: T, with current: Child, interrupt: SandboxRequest? = nil, batch: UUID? = nil,
         validate: (SandboxObservation) throws -> Void
     ) async throws -> SandboxObservation {
         // Serial socket I/O alone would allow another write before this reply's identity has been checked.
@@ -321,7 +352,7 @@ final class CalculatorSandbox {
         do {
             try Task.checkCancellation()
             let reply: SandboxObservation
-            if let interrupt {
+            if interrupt != nil || batch != nil {
                 // Wait for proof of release even if cancelled. A lost receipt still retires the connection.
                 reply = try await current.channel.exchange(message, interrupt: interrupt)
             } else {
@@ -350,6 +381,7 @@ final class CalculatorSandbox {
         pendingCopy = nil
         restorations.removeAll()
         inFlight = nil
+        activeBatch = nil
         lastSequence = 0
         route = nil
         let previous = child
