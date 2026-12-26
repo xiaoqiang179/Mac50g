@@ -681,3 +681,13 @@ Append corrections with a clear reference to the original claim. See the
   strict probes passed all 35 checks. An isolated replay matched the LCD,
   stack objects and paper at 281 checkpoints over 100 cases. This replay
   uses reference key paths and does not involve a model.
+
+## 2026-12-26 — 0675 — Serve the English website at the project root
+
+- Moved Simplified Chinese to `zh/` and retained the static `en/` entry for
+  previously shared links. The switch follows each document's alternate link.
+  Canonical URLs, localized metadata, images and guide links agree at both depths.
+- The production build and all five tests passed. In an offline browser, loaded
+  and refreshed all three entries under `/Mac50g/` at 320, 390, 988 and 1280 px.
+  Checked language round trips, workspace images, mobile navigation and download
+  targets. No installation, push or Pages deployment took place.

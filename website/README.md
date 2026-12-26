@@ -17,8 +17,11 @@ npm test
 npm run preview -- --host 127.0.0.1 --port 4173 --base /Mac50g/
 ```
 
-Check the [Chinese page](http://127.0.0.1:4173/Mac50g/) and the
-[English page](http://127.0.0.1:4173/Mac50g/en/). During development, use `npm run dev`
+Check the [English home page](http://127.0.0.1:4173/Mac50g/), the
+[Simplified Chinese page](http://127.0.0.1:4173/Mac50g/zh/) and the
+[legacy English URL](http://127.0.0.1:4173/Mac50g/en/). Both English URLs point
+to the project root as the canonical page. The language switch uses the alternate
+link in each page's metadata. During development, use `npm run dev`
 under `website/`. Rebuild before running tests because they inspect `dist/`.
 
 ## Publish
@@ -29,8 +32,8 @@ under `website/`. Rebuild before running tests because they inspect `dist/`.
    **Source** to **GitHub Actions**.
 3. Under **Actions → Publish Mac50g website → Run workflow**, choose the branch and
    start the workflow manually. After the build and tests pass it uploads only `website/dist/`.
-4. Open the URL reported by the deployment job. Visit both the project root and `en/`,
-   refresh each, and check the main screenshot, download links, and mobile navigation.
+4. Open the URL reported by the deployment job. Visit the project root, `zh/` and `en/`,
+   refresh each, and check the main screenshot, language switch, download links and mobile navigation.
    Repeat steps 3 and 4 for later updates.
 
 See [custom GitHub Pages workflows](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).

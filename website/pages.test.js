@@ -5,18 +5,28 @@ import { release, zh } from "./src/copy.js";
 import { en } from "./src/english.js";
 
 const root = new URL("https://example.org/Mac50g/");
-const pages = [[zh, "zh-Hans", ""], [en, "en", "en/"]];
+const pages = [[en, "en", ""], [en, "en", "en/"], [zh, "zh-Hans", "zh/"]];
+const destinations = { en: root.href, "zh-Hans": new URL("zh/", root).href, "x-default": root.href };
 const assets = readdirSync("dist/assets");
 
 // Resolve assets from the deployed URL to catch broken subpaths and domain changes.
 for (const [copy, lang, path] of pages) {
-  test(lang + " entry point and language links stay under the project path", () => {
+  test("/" + path + " selects " + lang + " and links to both canonical pages", () => {
     const html = readFileSync("dist/" + path + "index.html", "utf8");
     const page = new URL(path, root);
     assert.ok(html.includes('<html lang="' + lang + '"'));
-    assert.ok(html.includes('hreflang="' + copy.locale + '" href="' + copy.otherPage + '"'));
-    const other = pages.find(([, language]) => language === copy.locale);
-    assert.equal(new URL(copy.otherPage, page).href, new URL(other[2], root).href);
+    const title = html.match(/<title>(.+)<\/title>/)[1];
+    const description = html.match(/<meta name="description" content="([^"]+)"/)[1];
+    for (const text of [title, description, copy.title, copy.images[0]]) {
+      assert.equal(/\p{Script=Han}/u.test(text), lang === "zh-Hans", text);
+    }
+    const canonical = html.match(/rel="canonical" href="([^"]+)"/)[1];
+    assert.equal(new URL(canonical, page).href, destinations[lang]);
+    const links = [...html.matchAll(/rel="alternate" hreflang="([^"]+)" href="([^"]+)"/g)];
+    assert.equal(links.length, 3);
+    const alternate = Object.fromEntries(links.map(([, name, url]) => [name, new URL(url, page).href]));
+    assert.deepEqual(alternate, destinations);
+    assert.ok(alternate[copy.locale] && alternate[copy.locale] !== alternate[lang]);
     const urls = Array.from(html.matchAll(/(?:href|src)="([^"]+)"/g), match => match[1]);
     assert.ok(urls.some(url => url.endsWith(".css")));
     assert.ok(urls.some(url => url.endsWith(".js")));
@@ -54,6 +64,6 @@ test("Build includes only static site files and the font and component notices",
   }
   for (const file of readdirSync("dist", { recursive: true })) {
     if (statSync("dist/" + file).isDirectory()) continue;
-    assert.match(file, /^(?:index\.html|en\/index\.html|THIRD-PARTY\.txt|assets\/[^/]+\.(?:css|js|woff2?|jpg|png))$/);
+    assert.match(file, /^(?:(?:(?:en|zh)\/)?index\.html|THIRD-PARTY\.txt|assets\/[^/]+\.(?:css|js|woff2?|jpg|png))$/);
   }
 });

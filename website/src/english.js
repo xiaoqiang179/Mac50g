@@ -1,7 +1,7 @@
 import { repository } from "./copy.js";
 
 export const en = {
-  language: "中文", locale: "zh-Hans", otherPage: "../",
+  language: "中文", locale: "zh-Hans",
   docs: repository + "/blob/main/README.md",
   build: repository + "/blob/main/README.md#build-from-source",
   nav: ["Walkthrough", "Quick start", "FAQ"],

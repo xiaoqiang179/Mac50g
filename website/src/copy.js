@@ -9,7 +9,7 @@ export const release = {
 };
 
 export const zh = {
-  language: "English", locale: "en", otherPage: "./en/",
+  language: "English", locale: "en",
   docs: repository + "/blob/main/README_ZH.md",
   build: repository + "/blob/main/README_ZH.md#从源码构建",
   nav: ["功能演示", "快速上手", "常见问题"],

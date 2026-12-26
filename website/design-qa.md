@@ -6,8 +6,8 @@ and layout of application screenshots. Mac50g supplied the content, icon, and sc
 
 | Page | Browser capture | Viewport and state |
 | --- | --- | --- |
-| [Chinese](http://127.0.0.1:4173/Mac50g/) | [Chinese first screen](qa/home-zh.jpg) | 988 × 921, dark, workspace, top of page |
-| [English](http://127.0.0.1:4173/Mac50g/en/) | [English first screen](qa/home-en.jpg) | 988 × 921, dark, workspace, top of page |
+| [English](http://127.0.0.1:4173/Mac50g/) | [English first screen](qa/home-en.jpg) | 988 × 921, dark, workspace, top of page |
+| [Chinese](http://127.0.0.1:4173/Mac50g/zh/) | [Chinese first screen](qa/home-zh.jpg) | 988 × 921, dark, workspace, top of page |
 
 ![Chinese first screen](qa/home-zh.jpg)
 ![English first screen](qa/home-en.jpg)

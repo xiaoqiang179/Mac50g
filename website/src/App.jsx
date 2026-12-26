@@ -21,6 +21,8 @@ import plot from "./media/detail-plot.jpg";
 // The entry point fixes the language for shared URLs, browser history, and screenshots.
 const english = document.documentElement.lang === "en";
 const t = english ? en : zh;
+// The legacy English URL has an extra path component. Use the page's alternate link at either depth.
+const otherPage = document.querySelector(`link[rel="alternate"][hreflang="${t.locale}"]`).href;
 const workspace = english ? workspaceEn : workspaceZh;
 const views = [workspace, hp50g, hp48gx];
 const labels = [t.workspace, "HP 50g", "HP 48GX"];
@@ -64,7 +66,7 @@ function Header() {
         <Github /><span>GitHub</span>
       </a>
       <span className="divider" />
-      <a className="language inline-flex items-center gap-1.5" lang={t.locale} hrefLang={t.locale} href={t.otherPage}>
+      <a className="language inline-flex items-center gap-1.5" lang={t.locale} hrefLang={t.locale} href={otherPage}>
         <Globe />{t.language}
       </a>
       <ThemeButton />
