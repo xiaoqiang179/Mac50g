@@ -1,6 +1,28 @@
 import Foundation
 import Mac50gL10n
 
+private extension TraceEvent {
+    var isSequenceTool: Bool { label == "execute_sequence" || label == "read_calculator" }
+
+    var sequenceProblem: String? {
+        switch type {
+        case "sequence_stage", "device_step": break
+        case "tool_start", "tool_result": guard isSequenceTool else { return nil }
+        case "agent_decision":
+            guard label == "sequence_rejected" || label == "supplement" || record["errorText"].exists else { return nil }
+        default: return nil
+        }
+        // Paired tools keep the receipt on the reply. Never translate model or provider text by matching its wording.
+        for row in [reply, record] {
+            if let text = row["errorText"][L10n.language].text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return text
+            }
+        }
+        guard error["code"].text != nil else { return nil }
+        return L10n.app(error["message"].text == nil ? "debug.sequenceError" : "debug.sequenceErrorInJSON")
+    }
+}
+
 // Copying, tests, and the window share one presentation independent of controls. Never query the live calculator for gaps.
 struct TraceReport {
     enum Style { case title, heading, body, code, muted, failure, added, image }
@@ -24,7 +46,7 @@ struct TraceReport {
 
     mutating func fields(_ value: TraceValue, excluding: Set<String> = []) {
         let skip: Set<String> = ["at", "type", "runId", "sequence", "eventId", "parentId", "elapsedMs",
-                                 "durationMs", "traceTexts", "traceImages"]
+                                 "durationMs", "traceTexts", "traceImages", "errorText"]
         let visible = value.fields.filter { !skip.contains($0.key) && !excluding.contains($0.key) }
         if !visible.isEmpty { add(.code, TraceValue.object(visible).formatted()) }
     }
@@ -45,7 +67,7 @@ struct TraceReport {
         let time = row["at"].text?.split(separator: "T").last.map(String.init)
         report.add(.muted, [time, event.duration.map { TraceText.duration($0) }, TraceText.label(event.status)]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "   ·   "))
-        if event.error.exists { report.problem(event.error) }
+        if event.error.exists { report.problem(event) }
         if event.isFailure, let index = event.parent, run.events.indices.contains(index) {
             let tool = run.events[index]
             if tool.tool && tool.arguments.exists {
@@ -108,18 +130,11 @@ struct TraceReport {
                 if row["args"].fields.isEmpty { report.add(.muted, L10n.app("debug.sanitized")) }
                 report.section("args", row["args"].formatted(), style: .code)
             }
-            if event.result.exists {
-                report.add(.heading, L10n.app("debug.result"))
-                if event.result["executed"].exists {
-                    report.add(.body, L10n.app("debug.steps") + "   \(event.result["executed"].display) / \(event.result["total"].display)")
-                    for step in event.result["steps"].items {
-                        report.add(.heading, L10n.app("debug.step", step["step"].display) + "    " + TraceText.op(step["op"]))
-                        report.stack(step["stack"])
-                    }
-                    report.scene(event.result)
-                    report.printer(event.result["printer"])
-                } else { report.add(.code, event.result.formatted()) }
-            }
+            report.toolResult(event)
+        case "tool_result" where event.isSequenceTool:
+            // An incomplete log may lack the matching tool start. Use the same summary for its surviving receipt.
+            report.fields(row, excluding: ["result", "error"])
+            report.toolResult(event)
         case "device_step" where event.label == "verify":
             report.add(.code, TraceText.op(row["op"]))
             report.fields(row, excluding: ["op", "before", "after", "printer", "error", "toolCallId"])
@@ -201,14 +216,35 @@ struct TraceReport {
         if metrics["truncated"].flag == true { add(.failure, L10n.app("debug.truncated")) }
     }
 
-    private mutating func problem(_ error: TraceValue) {
+    private mutating func problem(_ event: TraceEvent) {
+        let error = event.error
         let step = error["step"].int.map { L10n.app("debug.step", String($0)) }
         add(.failure, [error["code"].text, step].compactMap { $0 }.joined(separator: "  ·  "))
-        add(.body, error["message"].text ?? error.text)
+        add(.body, event.sequenceProblem ?? error["message"].text ?? error.text)
         if error.fields["inputSent"] != nil {
             let state = error["inputSent"].flag.map { $0 ? "yes" : "no" } ?? "unconfirmed"
             add(.muted, L10n.app("debug.sent") + "   " + L10n.app("debug.\(state)"))
         }
+    }
+
+    private mutating func toolResult(_ event: TraceEvent) {
+        let result = event.result
+        guard result.exists else { return }
+        add(.heading, L10n.app("debug.result"))
+        if result["executed"].exists {
+            add(.body, L10n.app("debug.steps") + "   \(result["executed"].display) / \(result["total"].display)")
+            for step in result["steps"].items {
+                add(.heading, L10n.app("debug.step", step["step"].display) + "    " + TraceText.op(step["op"]))
+                stack(step["stack"])
+            }
+            scene(result)
+            printer(result["printer"])
+        } else if event.isSequenceTool, result["display"].exists {
+            scene(result)
+            fields(result, excluding: ["error", "device", "stack", "display", "lcd"])
+        } else if event.isSequenceTool, result["error"].exists {
+            fields(result, excluding: ["error"])
+        } else { add(.code, result.formatted()) }
     }
 
     private mutating func proposal(_ value: TraceValue, failure: Int? = nil) {
@@ -235,9 +271,17 @@ struct TraceReport {
         if value["lcd"].exists { images(value["lcd"]) }
         section("lcd", value["display"]["text"].text, style: .code)
         let slots = value["display"]["softkeys"].items
-        // Label all six soft keys by slot. An empty string must never shift subsequent F keys.
+        // These exact markers describe soft-key slots only. Preserve LCD text, real labels and all six positions.
         if !slots.isEmpty {
-            add(.code, slots.enumerated().map { "F\($0 + 1) \($1.text ?? "—")" }.joined(separator: "  │  "))
+            let keys = slots.enumerated().map { index, slot in
+                let label = switch slot.text {
+                case "", "[空]": L10n.app("debug.emptySoftkey")
+                case "[未识别]": L10n.app("debug.unrecognizedSoftkey")
+                default: slot.text ?? "—"
+                }
+                return "F\(index + 1) \(label)"
+            }
+            add(.code, keys.joined(separator: "  │  "))
         }
     }
 

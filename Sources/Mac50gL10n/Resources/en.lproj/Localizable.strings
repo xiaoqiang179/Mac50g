@@ -125,6 +125,8 @@
 "debug.completed" = "Completed";
 "debug.rejected" = "Rejected";
 "debug.error" = "Error";
+"debug.sequenceError" = "Sequence error";
+"debug.sequenceErrorInJSON" = "Sequence error. See the JSON tab for the original message.";
 "debug.unknown" = "Unknown";
 "debug.pending" = "Pending";
 "debug.started" = "Started";
@@ -173,6 +175,8 @@
 "debug.after" = "After";
 "debug.stack" = "Stack";
 "debug.lcd" = "LCD";
+"debug.emptySoftkey" = "[empty]";
+"debug.unrecognizedSoftkey" = "[unrecognized]";
 "debug.paper" = "Printer output";
 "debug.emptyStack" = "Empty stack";
 "debug.bytes" = "%@ bytes";

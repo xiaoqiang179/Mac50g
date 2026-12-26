@@ -462,3 +462,14 @@ Append corrections with a clear reference to the original claim. See the
 - All 24 clearing, checkpoint, and run-control tests passed using simulated devices.
   The HTTP test needed loopback permission outside the sandbox. Verified one CLEAR
   after approval, none on refusal or mismatch, and no replay after a lost receipt.
+
+## 2026-12-26 — 0652 — Display localized sequence failures in the debugger
+
+- The debugger selects the current language from optional errorText on paired and
+  standalone records. For older local sequence failures it retains the code, step,
+  and send state and points to the original JSON. External diagnostics remain intact.
+  Localized exact empty and unrecognized soft-key markers without changing the LCD,
+  slot positions, model text, or redacted export.
+- All 33 trace tests and four localization tests passed using synthetic records.
+  Both Localizable.strings tables passed plutil. The agent will emit errorText in
+  a separate change.

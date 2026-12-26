@@ -125,6 +125,8 @@
 "debug.completed" = "已完成";
 "debug.rejected" = "已拒绝";
 "debug.error" = "错误";
+"debug.sequenceError" = "序列错误";
+"debug.sequenceErrorInJSON" = "序列错误。请在 JSON 标签页查看原始消息。";
 "debug.unknown" = "结果未知";
 "debug.pending" = "等待回执";
 "debug.started" = "已开始";
@@ -173,6 +175,8 @@
 "debug.after" = "执行后";
 "debug.stack" = "完整栈";
 "debug.lcd" = "显示屏";
+"debug.emptySoftkey" = "[空]";
+"debug.unrecognizedSoftkey" = "[未识别]";
 "debug.paper" = "纸带增量";
 "debug.emptyStack" = "空栈";
 "debug.bytes" = "%@ 字节";
