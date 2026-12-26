@@ -79,12 +79,16 @@ test('Ordinary sessions expose only sequences and reject old plans, raw keys, un
   }
 });
 
-test('Prompts, waiting status, and pause messages share the response language and default to Chinese', async () => {
+test('English instructions select the reply language while status and pause messages follow the interface', async () => {
+  const prompts: string[] = [];
   for (const language of ['en', 'zh-Hans', undefined] as const) {
     const events: AgentEvent[] = [];
     const { params, calls } = setup('What does ENTER do?');
     const provider: LLMProvider = { ...params.provider, async complete({ system }) {
-      assert.match(system, language === 'en' ? /Answer in English/ : /默认使用简体中文回答/);
+      prompts.push(system);
+      assert.doesNotMatch(system, /\p{Script=Han}/u);
+      assert.match(system, language === 'en' ? /Answer in English/ : /Answer in Simplified Chinese/);
+      assert.match(system, /unless the user explicitly requests another language/);
       return { kind: 'tool_calls', calls: [{ id: 'p', name: 'pause_request', arguments: { reason: 'manual' } }] };
     } };
     const result = await runAssistant({
@@ -98,6 +102,8 @@ test('Prompts, waiting status, and pause messages share the response language an
     assert.match(result.answer, language === 'en' ? /paused/ : /已暂停/);
     assert.deepEqual(calls, []);
   }
+  assert.equal(prompts[1], prompts[0].replace('Answer in English', 'Answer in Simplified Chinese'));
+  assert.equal(prompts[2], prompts[1]);
 });
 
 test('The interface language controls local replies independently of the command spelling', async () => {

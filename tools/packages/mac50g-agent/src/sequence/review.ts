@@ -45,13 +45,21 @@ export function reviewGuidance(cas: SequenceScene['cas']) {
     groups.get(effect)!.push(cmd.name);
   }
   return [
-    '收到待办和回复时先用 resolve_turn 判断关系。只有 continue 能沿用待办原话。按题意选择参数，常量、单位换算和必要的重复录入都应在提案中明确列出。',
-    '只回顾上次操作用 read_recap。查询当前状态或需要现场对象时用 read_calculator。用户要求执行且输入齐全才提交完整序列供一次审阅。',
-    '遵守用户对唤醒、打印和随机生成的限制。若禁止唤醒，先被动读屏。只读或禁止唤醒且已关机时，用 finish_task 申报空列表和零打印，不能提交操作。',
-    '其余关机情形仅可提交无需旧栈的操作。开机由本机另行核对并纳入审阅，不能自行提交 ON。',
-    '现有层必须保持原值与顺序。按栈效果逐步核对本题新增层数、结果层序、打印对象、顺序和份数，勿留下多余副本。',
-    '提交前检查各动作的前置条件和时机，包括动作之间的先后要求。不能只看输出排列或最终状态。',
-    'cmd 限以下命令，按受影响的输入层数→输出层数分组。打印保留栈顶。具体对象和模式仍需预检。',
+    'For a reply to a pending request, call resolve_turn first. Only continue carries the original request forward. ' +
+      'Choose arguments from the task and include constants, converted values and necessary repeated entries in the proposal.',
+    'Use read_recap to review the last run. Use read_calculator for the current state or existing objects. ' +
+      'Submit the full sequence for a single review only when the user requests action and all inputs are known.',
+    'Respect limits on power-on, printing and random generation. If power-on is forbidden, read the display passively first. ' +
+      'If the calculator is off and the user requested read-only access or forbade power-on, ' +
+      'call finish_task with values=[] and prints=0. Propose no operations in that case.',
+    'In all other cases with the calculator off, propose only steps independent of the existing stack. ' +
+      'The host checks power-on separately and includes it in the review. Never send ON yourself.',
+    'Preserve the values and order of all existing levels. Track stack effects at each step. Check the number and order of new results, ' +
+      'print targets, print order and copy counts. Leave no extra copies.',
+    'Before submission, check when each action must happen and which actions must precede it. ' +
+      'Output order and final state alone cannot establish timing.',
+    'The cmd field accepts only the commands below. Groups show affected input levels → output levels. ' +
+      'Printing preserves the top level. The host still checks object types and calculator modes.',
     ...Array.from(groups, ([effect, names]) => effect + '  ' + names.join(' ')),
   ].join('\n');
 }

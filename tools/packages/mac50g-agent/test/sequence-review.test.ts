@@ -343,6 +343,7 @@ test('Expose only commands and stack effects the current host can preflight rega
         { numeric, variable: 'PRIVATE_VAR', unbound: ['PRIVATE_VAR'] } },
     });
     const prompt = s.prompts[0];
+    assert.doesNotMatch(prompt, /\p{Script=Han}/u);
     assert.match(prompt, /^1→1 .*\bPR1\b/m);
     assert.match(prompt, /^1→2 .*\bDUP\b/m);
     assert.match(prompt, /^2→2 .*\bSWAP\b/m);

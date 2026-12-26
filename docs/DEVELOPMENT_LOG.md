@@ -612,3 +612,13 @@ Append corrections with a clear reference to the original claim. See the
 - The agent built and all 29 focused tests passed. These covered the three
   SDK adapters with intercepted requests, repeated attachments, empty results
   and bilingual retrieval. No index rebuild or live model was involved.
+
+## 2026-12-26 — 0668 — Separate English model instructions from the requested response language
+
+- Rewrote the calculator and proposal review instructions in English. The
+  language setting selects the default answer and clarification language.
+  Explicit user requests still take priority. An omitted setting retains
+  Simplified Chinese. Kept the command groups and CAS filtering intact.
+- All 58 focused tests passed with local loopback, including review, passive
+  reads, power-on, approvals, recovery and language selection. These checks
+  exercise scripted responses and do not assess live interpretation.

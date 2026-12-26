@@ -9,9 +9,9 @@ export function requestLanguage(value: unknown): Language {
 }
 
 export function answerLanguage(language?: Language): string {
-  return language === 'en'
-    ? 'Answer in English unless the user explicitly requests another language.'
-    : '默认使用简体中文回答，用户明确指定其他回答语言时按用户要求。';
+  const target = language === 'en' ? 'English' : 'Simplified Chinese';
+  return 'Answer in ' + target + ' unless the user explicitly requests another language. ' +
+    'Use the same language for clarification questions.';
 }
 
 export function localText(language?: Language) {
