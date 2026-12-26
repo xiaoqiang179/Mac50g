@@ -87,11 +87,12 @@ export function parseLiteral(text: string): Literal | undefined {
 // share the schema and reject extra fields.
 export const sequenceStepSchema = z.union([
   z.strictObject({ push: z.string().min(1).refine(text => !!parseLiteral(text), 'Expected a single complete HP object')
-    .describe('一个数、数值列表、向量、矩阵、复数或带单引号的代数式或变量名。保留原文精度') }),
+    .describe('One number, numeric list, vector, matrix, complex number, single-quoted algebraic expression or ' +
+      'single-quoted variable name. Preserve the original precision.') }),
   z.strictObject({ cmd: z.string().regex(operation, 'Expected one command name or operator')
-    .describe('单条 HP 命令或运算符，操作数已在栈上') }),
+    .describe('One HP command or operator with its operands already on the stack.') }),
   z.strictObject({ keys: z.array(z.enum(HP50G_KEYS)).min(1)
-    .describe('依次按下并释放的真实键名，不自动补 ENTER') }),
+    .describe('Press and release these keys in order. No ENTER is appended.') }),
 ]);
 
 export const sequenceInputSchema = z.strictObject({
@@ -109,9 +110,12 @@ export function sequenceToolAfter(completed: number): MCPToolInfo {
   const { $schema, ...inputSchema } = z.toJSONSchema(schema, { io: 'input' });
   return {
     name: 'execute_sequence',
-    description: '整题累计最多 ' + MAX_SEQUENCE_STEPS + ' 步，还可提交 ' + remaining + ' 步。' +
-      '提交前逐步推演栈和副作用，核对全部要求和收尾所需步数。先精简冗余操作，不能把计划截断或假设之后还能追加。' +
-      '每步只含 push、cmd、keys 之一。禁止打包程序或多条命令。返回每步栈和最终现场。',
+    description: 'The whole task allows at most ' + MAX_SEQUENCE_STEPS + ' steps. ' +
+      'You have ' + remaining + (remaining === 1 ? ' step' : ' steps') + ' left. ' +
+      'Before submitting, trace the stack and side effects step by step. Check every requirement and count the steps needed to finish. ' +
+      'Remove redundant operations. Never truncate the plan or assume you can add steps later. ' +
+      'Use exactly one of push, cmd or keys per step. Do not bundle programs or multiple commands. ' +
+      'Returns the stack after each step and the final device state.',
     inputSchema,
   };
 }

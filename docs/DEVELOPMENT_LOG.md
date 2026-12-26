@@ -622,3 +622,13 @@ Append corrections with a clear reference to the original claim. See the
 - All 58 focused tests passed with local loopback, including review, passive
   reads, power-on, approvals, recovery and language selection. These checks
   exercise scripted responses and do not assess live interpretation.
+
+## 2026-12-26 — 0669 — Translate model tool descriptions and evidence references
+
+- Translated all seven dialogue tools, nested parameter descriptions, remaining
+  step budgets and the verified action summary. Kept reference syntax, the
+  separation of timing and output order, and the limit on supplemental steps.
+- All 56 focused tests passed. Compared 601 generated tool lists with 5a12feb.
+  Removing descriptions left identical tool names, order and input schemas.
+  The command groups also matched with CAS enabled, disabled or unspecified.
+  No model supplied any proposals in the comparison.

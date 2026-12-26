@@ -71,7 +71,9 @@ test('Keep remaining steps consistent in tool text and parameters without changi
   for (const used of [0, 2, 23]) {
     const tool = sequenceToolAfter(used);
     const max = MAX_SEQUENCE_STEPS - used;
-    assert.ok(tool.description?.includes('还可提交 ' + max + ' 步'));
+    assert.doesNotMatch(JSON.stringify(tool), /\p{Script=Han}/u);
+    assert.ok(tool.description?.includes('at most ' + MAX_SEQUENCE_STEPS + ' steps'));
+    assert.ok(tool.description?.includes('You have ' + max + (max === 1 ? ' step' : ' steps') + ' left'));
     assert.equal(JSON.parse(JSON.stringify(tool.inputSchema)).properties.steps.maxItems, max);
   }
   for (const used of [-1, 1.5, 24, 25]) assert.throws(() => sequenceToolAfter(used));

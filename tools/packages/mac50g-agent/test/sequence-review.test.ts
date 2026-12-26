@@ -36,6 +36,7 @@ async function setup() {
       async complete(request) {
         assert.ok(!request.tools.some(t => t.name === 'execute_plan'));
         assert.ok(!JSON.stringify(request).includes('local-only'));
+        assert.doesNotMatch(JSON.stringify(request.tools), /\p{Script=Han}/u);
         prompts.push(request.system);
         finishDescriptions.push(request.tools.find(tool => tool.name === 'finish_task')?.description);
         requests.push(JSON.stringify(request.messages));
@@ -102,6 +103,9 @@ test('Report actual action order only after execution and disclose timing errors
   const result = await s.run('输入 2，自加完成后再打印原数。', [input, call('finish_task', review)]);
   assert.equal(s.finishDescriptions[0], undefined);
   const summary = s.finishDescriptions[1]!;
+  for (const id of ['final', 'fM', 'lcd', 'sN', 'sN.M', 'pN', 'preserved', '{{sN.M}}', '{{fM}}']) {
+    assert.ok(summary.includes(id), id);
+  }
   assert.ok(summary.includes(JSON.stringify({ s1: ['PUSH'], s2: ['PR1'], s3: ['DUP'], s4: ['+'] })));
   assert.equal(result.answer, '自加得到 4。原数已打印一次，但打印早于计算。');
   assert.equal(result.verified, true);
