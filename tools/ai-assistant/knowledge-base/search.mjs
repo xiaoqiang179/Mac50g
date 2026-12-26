@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { searchManual, searchManualFiles } from '../../packages/mac50g-agent/dist/src/manual-search.js';
 
-const usage = '用法  node tools/ai-assistant/knowledge-base/search.mjs --search="查询内容" [--operation] [--db 文件路径]';
+const usage = 'Usage: node tools/ai-assistant/knowledge-base/search.mjs --search="query" [--operation] [--db FILE]';
 
 try {
   const { values: { search, db, operation, help } } = parseArgs({

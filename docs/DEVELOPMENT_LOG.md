@@ -302,3 +302,11 @@ Append corrections with a clear reference to the original claim. See the
   were exercised separately by eval:smoke and eval:debugger. The latter verified
   the SDK fixture, AppKit menu and WebKit route. Ran CodeGraph sync and checked
   whitespace.
+
+## 2026-12-26 — 0635 — Align the summary search CLI with its error checks
+
+- Translated the summary search usage line and missing-database message. Updated
+  the two assertions that check this error at the library and command boundary.
+  Search terms, file handling and JSON output are unchanged.
+- Rebuilt the agent and shared dependencies and checked --help. All eight manual
+  search tests passed with local fixtures. Ran CodeGraph sync and whitespace checks.

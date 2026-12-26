@@ -67,7 +67,7 @@ function pdfDB(db: Database) {
 
 test('Merge chapter and page sources read-only without build scripts and keep external databases separate', async t => {
   const { summary, pdf, save, query, knowledge } = await fixture(t);
-  await assert.rejects(query('ALG'), /找不到.*知识库/);
+  await assert.rejects(query('ALG'), /HP 50g manual database not found/);
   await save(summary, summaryDB);
   await save(pdf, pdfDB);
   const before = await readFile(summary);
@@ -119,7 +119,7 @@ test('CLI search shares the default assistant query and honors explicit database
   assert.deepEqual(JSON.parse(single.stdout).results.map((r: { source: string }) => r.source), ['guide.pdf']);
   const missing = run('--db', join(knowledge, 'missing.sqlite'));
   assert.equal(missing.status, 1);
-  assert.match(missing.stderr, /找不到.*知识库/);
+  assert.match(missing.stderr, /HP 50g manual database not found/);
   assert.deepEqual((await readdir(knowledge)).sort(), ['hp50g.sqlite', 'local']);
 });
 

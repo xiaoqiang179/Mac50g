@@ -178,7 +178,7 @@ export async function searchManualFiles(
   query: string, paths: ManualFiles, operation = false, signal?: AbortSignal,
 ): Promise<ManualSearchResult> {
   throwIfAborted(signal);
-  if (paths.some(path => !existsSync(path))) throw new Error('找不到 HP 50g 手册知识库');
+  if (paths.some(path => !existsSync(path))) throw new Error('HP 50g manual database not found');
   const indexes = await Promise.all(paths.map(path => manualIndex(path, signal)));
   const original = query.slice(0, 4000);
   const normalized = normalizeText(original);
