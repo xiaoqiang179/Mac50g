@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# SwiftPM 只构建可执行文件，应用图标要随主包一起组装并在签名前写入。
-contents="${1:?缺少应用的 Contents 路径}"
+# SwiftPM builds just the executable. Install the app icon while assembling the bundle before signing.
+contents="${1:?expected the app bundle Contents path}"
 plist="$contents/Info.plist"
 resources="$contents/Resources"
 
@@ -12,7 +12,7 @@ if [[ "${2:-}" != "--verify" ]]; then
     trap 'rm -rf "$work"' EXIT
     mkdir -p "$resources"
 
-    # 带 Icon Composer 的 Xcode 同时生成当前系统和最低部署版本所需的图标。
+    # Xcode with Icon Composer generates icons for both the current OS and the minimum deployment target.
     if xcrun --find ictool >/dev/null 2>&1; then
         minimum="$(plutil -extract LSMinimumSystemVersion raw "$plist")"
         xcrun actool "$icon" --compile "$resources" --platform macosx \
@@ -21,7 +21,7 @@ if [[ "${2:-}" != "--verify" ]]; then
             --output-format human-readable-text --warnings --notices
         /usr/libexec/PlistBuddy -c "Merge '$work/AppIcon.plist'" "$plist"
     else
-        # 旧工具链无法合成图层，使用系统渲染的完整 macOS 图标。
+        # Older tools cannot composite the layers. Use the macOS icon rendered by the system.
         png="$(dirname "$icon")/AppIcon-legacy.png"
         iconset="$work/AppIcon.iconset"
         mkdir "$iconset"
@@ -37,12 +37,12 @@ fi
 
 icon_file="$(plutil -extract CFBundleIconFile raw "$plist")"
 if [[ "${icon_file%.icns}" != AppIcon || ! -s "$resources/AppIcon.icns" ]]; then
-    echo "错误：应用图标文件缺失或与 Info.plist 不一致。" >&2
+    echo "Error: the app icon file is missing or does not match Info.plist." >&2
     exit 1
 fi
 if [[ -f "$resources/Assets.car" ]] || plutil -extract CFBundleIconName raw "$plist" >/dev/null 2>&1; then
     if [[ ! -s "$resources/Assets.car" || "$(plutil -extract CFBundleIconName raw "$plist")" != AppIcon ]]; then
-        echo "错误：应用图标资源目录缺失或与 Info.plist 不一致。" >&2
+        echo "Error: the app icon asset catalog is missing or does not match Info.plist." >&2
         exit 1
     fi
 fi

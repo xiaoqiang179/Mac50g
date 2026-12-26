@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""校验 Finder 文档声明，阻止本地计算器数据进入应用包或对应源码归档。"""
+"""Check Finder associations and keep local calculator data out of app bundles and source archives."""
 
 import plistlib
 import sys
@@ -21,27 +21,27 @@ def verify_document_type(plist):
         and item.get("UTTypeTagSpecification", {}).get("public.filename-extension") == ["mac50g"]
         for item in info.get("UTExportedTypeDeclarations", [])
     ):
-        raise SystemExit(f"错误：{plist} 缺少 .mac50g 文件类型声明")
+        raise SystemExit(f"Error: missing .mac50g file type declaration in {plist}")
     if not any(
         item.get("LSItemContentTypes") == [DOCUMENT_TYPE]
         and item.get("CFBundleTypeRole") == "Editor"
         and item.get("LSHandlerRank") == "Owner"
         for item in info.get("CFBundleDocumentTypes", [])
     ):
-        raise SystemExit(f"错误：{plist} 缺少 .mac50g 文档编辑器关联")
+        raise SystemExit(f"Error: missing .mac50g document editor association in {plist}")
 
 
 def verify_file(name, size, header):
-    # 同时检查文件名和文件头，避免重命名的文档、旧版自动存档或内核快照外泄。
+    # Check both names and headers to catch renamed documents, legacy autosaves and core snapshots.
     filename = Path(name).name.lower()
     if (filename.endswith(LOCAL_EXTENSIONS) or filename.startswith(("gxrom-", "sxrom-"))
             or header.startswith((b"Mac50gDC", b"Mac50g01", b"HP48STG1", b"KINPOUPDATEIMAGE"))):
-        raise SystemExit(f"错误：制品含计算器本地文件 {name}")
-    # 48SX/GX、49G 和 50g 的 packed / unpacked 镜像可能没有扩展名。
+        raise SystemExit(f"Error: package contains local calculator data in {name}")
+    # Packed and unpacked 48SX/GX, 49G and 50g images can lack a file extension.
     if size in (262144, 524288, 1048576, 2097152, 4194304):
         if (filename.endswith(".bin") or header.startswith((b"\x32\x96\x1b\x80", b"\x02\x03\x06\x09"))
                 or header[2:6] == b"\x80\x10\x08\x03" or header[4:10] == b"\x00\x08\x00\x01\x08\x00"):
-            raise SystemExit(f"错误：制品含疑似 ROM 镜像 {name}")
+            raise SystemExit(f"Error: possible ROM image in package: {name}")
 
 
 def verify_package(path):

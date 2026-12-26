@@ -317,3 +317,14 @@ Append corrections with a clear reference to the original claim. See the
   the stored grade values used to reassess historical results.
 - All 14 audit and coverage-gap checks passed offline. Ran CodeGraph sync and
   whitespace checks. No grading conditions or evaluation inputs changed.
+
+## 2026-12-26 — 0637 — Explain how the app is built and verified locally
+
+- Translated comments and diagnostics in the development launcher and the SDK,
+  package, icon, localization and handbook runtime checks. Kept all build flags,
+  signing boundaries, resource paths and launch modes intact.
+- Ran Bash syntax checks and the project build_and_run.sh --verify path. The
+  development bundle built, launched in isolation and produced a nonempty LCD
+  dump. Checked the app contents, icon and localization files. Installed and
+  verified the handbook runtime separately in a temporary directory. Ran
+  CodeGraph sync and whitespace checks.

@@ -17,9 +17,9 @@ INFO_PLIST="$APP_CONTENTS/Info.plist"
 ROM_50G="${HP50G_ROM:-$ROOT_DIR/emu48/hp4950emurom/rom.49g}"
 ROM_48GX="${HP48GX_ROM:-$ROOT_DIR/emu48/roms/HP48GX-R/gxrom-r}"
 
-# 各种启动方式共用一个可执行文件。不要用信号中断正在保存的会话。
+# All launch modes share one executable. Avoid sending a signal while a session may be saving.
 if pgrep -x "$APP_NAME" >/dev/null; then
-    echo "Mac50g 已在运行。请正常退出以保存当前进度，再重新构建。" >&2
+    echo "Mac50g is running. Quit normally to save your work before rebuilding." >&2
     exit 1
 fi
 
@@ -44,7 +44,7 @@ python3 "$ROOT_DIR/script/verify_package.py" "$APP_BUNDLE"
 
 open_development_rom() {
     if [[ ! -f "$1" ]]; then
-        echo "找不到开发用 ROM：$1" >&2
+        echo "Development ROM not found: $1" >&2
         exit 1
     fi
     /usr/bin/open "$APP_BUNDLE" --args --rom "$1"
@@ -75,7 +75,7 @@ case "$MODE" in
         /usr/bin/log stream --info --style compact --predicate "subsystem == \"$BUNDLE_ID\""
         ;;
     --verify|verify)
-        # 独立启动应用包，验证实际输出了 LCD 帧。调试模式禁用文档恢复和存档。
+        # Launch the bundle in isolation and check for an LCD frame. Debug mode disables document restoration and saves.
         if [[ -f "$ROM_50G" ]]; then
             VERIFY_DIR="$(mktemp -d "${TMPDIR:-/tmp}/mac50g-verify.XXXXXX")"
             trap 'rm -f "$VERIFY_DIR/frame.txt"; rmdir "$VERIFY_DIR"' EXIT
@@ -83,7 +83,7 @@ case "$MODE" in
                 --debug-dump-lcd "$VERIFY_DIR/frame.txt" --debug-exit
             test -s "$VERIFY_DIR/frame.txt"
         else
-            echo "已验证应用包。未找到 HP 50g ROM，跳过隔离启动检查。" >&2
+            echo "Verified the app bundle. Skipped the isolated launch because no HP 50g ROM was found." >&2
         fi
         ;;
     *)

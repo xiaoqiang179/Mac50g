@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 调试与发布共用同一份主包语言资源，签名后只做比对。
+# Debug and release use the same bundle translations. Only compare files after signing.
 source_dir="$(cd "$(dirname "$0")/../Sources/Mac50gL10n/Resources" && pwd)"
-destination="${1:?缺少应用的 Contents/Resources 路径}"
+destination="${1:?expected the app bundle Contents/Resources path}"
 for language in en zh-Hans; do
     folder="$language.lproj"
     if [[ "${2:-}" != "--verify" ]]; then
