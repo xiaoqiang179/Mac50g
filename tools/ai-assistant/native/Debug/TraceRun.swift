@@ -1,5 +1,15 @@
 import Foundation
 
+// 只采信终局中独立记录的模型判断。旧日志的 verified 和工具提案都不能补成原题完成度。
+enum TraceCompletion: String, Sendable {
+    case complete, partial, uncertain
+
+    init?(end: TraceValue) {
+        guard let value = end["result"]["completion"].text else { return nil }
+        self.init(rawValue: value)
+    }
+}
+
 struct TraceEvent: Sendable {
     let id: Int
     let record: TraceValue
@@ -47,6 +57,7 @@ struct TraceRun: Sendable {
     // 预算拦截保留在时间线上，但没有向模型发请求，不能增加调用次数或冲掉已知用量。
     var countedCalls: [TraceEvent] { modelCalls.filter { !$0.budgetBlocked } }
     var status: String { Self.status(end) }
+    var completion: TraceCompletion? { TraceCompletion(end: end) }
     var keyCount: Int? { if case .array(let keys) = end["result"]["keys"] { return keys.count }; return nil }
 
     // 运行正常返回只说明宿主收到了答复。模型拒绝和未知副作用必须独立显示。

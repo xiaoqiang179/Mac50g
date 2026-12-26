@@ -18,6 +18,7 @@ struct TraceSummary: Equatable, Sendable {
     let route: String
     let executor: String
     let status: String
+    let completion: TraceCompletion?
     let duration: Int?
     let error: String
     let indexTerms: String
@@ -25,7 +26,7 @@ struct TraceSummary: Equatable, Sendable {
 
     var failed: Bool { TraceRun.failed(status) }
     var searchable: String {
-        [runID, conversationID ?? "", intent, model, executor, route, status, indexTerms, error].joined(separator: " ")
+        [runID, conversationID ?? "", intent, model, executor, route, status, completion?.rawValue ?? "", indexTerms, error].joined(separator: " ")
     }
 
     init(file: TraceFile, start: TraceValue, end: TraceValue) {
@@ -40,6 +41,7 @@ struct TraceSummary: Equatable, Sendable {
         // clear、recap 等本机动作在两种入口都可能发生，不能凭最终分支推断执行架构。
         executor = start["executor"].text ?? (route == "sequence" ? "sequence" : route == "calculator" ? "legacy" : "")
         status = TraceRun.status(end)
+        completion = TraceCompletion(end: end)
         duration = end["durationMs"].int
         error = String((end["result"]["answer"].text ?? end["error"]["message"].text ?? "").prefix(4096))
         let index = end["traceIndex"]

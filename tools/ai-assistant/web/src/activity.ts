@@ -18,7 +18,7 @@ export function finishRun(entries: ActivityEntry[]): void {
 }
 
 export function evidenceLabel(evidence: Evidence) {
-  // 不确定、部分完成与等待确认优先于旧版布尔值。仅核实任务后显示绿色对勾。
+  // 绿色对勾只表示设备执行已核验。原题是否完成由模型另行判断。
   switch (evidence.status) {
     case 'awaiting_confirmation': return 'awaitingConfirmation'
     case 'rejected': return 'taskRejected'
@@ -35,6 +35,24 @@ export function evidenceLabel(evidence: Evidence) {
   return evidence.readBack ? 'unchecked' : 'unavailable'
 }
 
+export function projectEvidence(result: Evidence): Evidence {
+  const { status, displayText, stack, verified, readBack, mismatch, completion, checks } = result
+  const device = { status, displayText, stack, verified, readBack, mismatch }
+  // 两次事件使用同一组公开字段。旧流没有模型结论，不能从设备状态补造。
+  if (completion !== 'complete' && completion !== 'partial' && completion !== 'uncertain') return device
+  const projected: Evidence = { ...device, completion }
+  if (Array.isArray(checks)) {
+    projected.checks = checks.flatMap(row => {
+      if (!row || typeof row.requirement !== 'string' || typeof row.finding !== 'string'
+        || !['met', 'missing', 'uncertain'].includes(row.status) || !Array.isArray(row.evidence)
+        || !row.evidence.every(ref => typeof ref === 'string')) return []
+      const { requirement, status, evidence, finding } = row
+      return [{ requirement, status, evidence, finding }]
+    })
+  }
+  return projected
+}
+
 export function completeMessage(message: ChatMessage, result: Extract<StreamEvent, { type: 'done' }>['result']): void {
   finishActivity(message.activity)
   if (!message.text && result.answer)
@@ -49,7 +67,7 @@ export function completeMessage(message: ChatMessage, result: Extract<StreamEven
     const calls = message.activity.flatMap(e => e.type === 'tool' && e.tool.name !== 'search_hp50g_manual' ? [e.tool] : [])
     if (calls.length === 1 && calls[0].name === 'read_recap' && calls[0].status === 'done') return
   }
-  message.evidence = { status, displayText, stack, verified, readBack, mismatch }
+  message.evidence = projectEvidence(result)
 }
 
 export function applyActivityEvent(entries: ActivityEntry[], event: StreamEvent): void {

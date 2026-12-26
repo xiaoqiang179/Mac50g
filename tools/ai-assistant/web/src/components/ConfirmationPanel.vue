@@ -9,8 +9,11 @@ const emit = defineEmits<{ decide: [id: string, approved: boolean] }>()
 <template>
   <div role="alert" class="mb-3 space-y-2 text-sm">
     <template v-if="confirmation.kind === 'sequence'">
+      <p v-if="confirmation.completedSteps" class="font-medium">
+        {{ t('confirmAdditional', confirmation.completedSteps) }}
+      </p>
       <p class="font-medium">
-        {{ t('confirmSequence', confirmation.operations.length, confirmation.prints.length) }}
+        {{ t(confirmation.completedSteps ? 'confirmExtraSteps' : 'confirmSequence', confirmation.operations.length, confirmation.prints.length) }}
         <span v-if="confirmation.generations"> · {{ t('confirmGenerations', confirmation.generations.length) }}</span>
       </p>
       <p v-if="confirmation.preservedDepth !== undefined">
@@ -27,7 +30,9 @@ const emit = defineEmits<{ decide: [id: string, approved: boolean] }>()
         }" :key="label">
           <!-- 保留同一对象的每次打印或生成，重复行不能合并。旧流缺失的清单不作推断。 -->
           <div v-if="rows">
-            <div class="mb-1 font-medium text-muted-foreground">{{ t(label) }}</div>
+            <div class="mb-1 font-medium text-muted-foreground">
+              {{ t(confirmation.completedSteps && label === 'reviewGoals' ? 'reviewFinalGoals' : label) }}
+            </div>
             <ol v-if="rows.length" class="list-decimal space-y-1 pl-6 font-mono">
               <li v-for="(row, i) in rows" :key="i" class="whitespace-pre-wrap">{{ row }}</li>
             </ol>

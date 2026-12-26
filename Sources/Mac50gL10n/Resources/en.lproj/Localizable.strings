@@ -113,7 +113,15 @@
 "debug.read_calculator" = "Read calculator";
 "debug.step" = "Step %@";
 "debug.ok" = "Returned";
-"debug.verified" = "Verified";
+"debug.verified" = "Calculator execution verified";
+"debug.completion_complete" = "Model assessment · Request completed";
+"debug.completion_partial" = "Model assessment · Request partially completed";
+"debug.completion_uncertain" = "Model assessment · Completion uncertain";
+"debug.requirementChecks" = "Model assessment by requirement";
+"debug.check_met" = "Met";
+"debug.check_missing" = "Unmet";
+"debug.check_uncertain" = "Uncertain";
+"debug.evidenceRefs" = "Evidence · %@";
 "debug.completed" = "Completed";
 "debug.rejected" = "Rejected";
 "debug.error" = "Error";
@@ -122,7 +130,7 @@
 "debug.started" = "Started";
 "debug.cancelled" = "Cancelled";
 "debug.interrupted" = "Interrupted";
-"debug.partialResult" = "Partial";
+"debug.partialResult" = "Partial execution";
 "debug.awaiting_confirmation" = "Awaiting reply";
 "debug.mismatch" = "Mismatch";
 "debug.retry" = "Retry";
@@ -242,7 +250,7 @@
 "debug.send" = "Queue keys";
 "debug.receipt" = "Input receipt";
 "debug.verify" = "Check result";
-"debug.finish_task" = "Verify completion claim";
+"debug.finish_task" = "Model review of the request";
 "debug.context_compression" = "Trim prior context";
 "debug.ask_user" = "Request clarification";
 "debug.reference_check" = "Check referenced objects";
@@ -252,8 +260,8 @@
 "debug.reason_budget" = "Request budget exhausted";
 "debug.reason_blocked" = "No further attempts allowed";
 "debug.reason_repeated_scene" = "The calculator state did not change";
-"debug.reason_unverified_claim" = "Completion could not be verified";
-"debug.reason_missing_finish_task" = "Missing completion claim";
+"debug.reason_unverified_claim" = "Reported results could not be verified";
+"debug.reason_missing_finish_task" = "Missing final model review";
 "debug.reason_cancelled" = "Task cancelled";
 "debug.reason_task_changed" = "The active task changed";
 "debug.reason_no_pending_task" = "No task to resume";

@@ -22,6 +22,10 @@ const randomReview = {
   goals: ['RAND()#2', 'RANM({2 3})#1'], prints: ['RANM({2 3})#1', 'RANM({2 3})#1'],
   generations: ['RANM({2 3})#1', 'RAND()#2'],
 } satisfies Confirmation
+const additional = {
+  ...review, id: 's-3', completedSteps: 4, preservedDepth: 2,
+  operations: ['RAND', 'PR1'], goals: ['RAND()#1', 'SQ(7)'], prints: ['RAND()#1'], generations: ['RAND()#1'],
+} satisfies Confirmation
 const payload: RunPayload = { language: 'zh-Hans', intent: review.intent, provider: 'deepseek', apiKey: 'test' }
 
 test('只显示完整的清栈或序列确认，未知字段、混合类型和过长提案不产生可操作按钮', () => {
@@ -57,6 +61,20 @@ test('生成清单和原栈深度必须一起送审，缺字段、超限、内�
     sse(review, randomReview, { ...randomReview, id: 's-3', generations: undefined }))
   await assert.rejects(streamRun(payload, e => received.push(e)), { code: 'invalidConfirmation' })
   assert.deepEqual(received, [review, randomReview])
+})
+
+test('补充操作按整题限制 24 步，拒绝混入开机、旧提案或无效的已完成步数', async context => {
+  assert.ok(validConfirmation({ ...additional, completedSteps: 1 }))
+  assert.ok(validConfirmation({ ...additional, completedSteps: 22 }))
+  assert.ok(validConfirmation({ ...additional, completedSteps: 23, operations: ['PR1'], generations: [] }))
+  for (const event of [
+    { ...clear, completedSteps: 1 }, { ...review, completedSteps: 1 }, { ...additional, wake: true },
+    ...[0, -1, 1.5, 23, 24, '2', null, undefined].map(completedSteps => ({ ...additional, completedSteps })),
+  ]) assert.equal(validConfirmation(event), false)
+  const received: StreamEvent[] = []
+  context.mock.method(globalThis, 'fetch', async () => sse(review, additional, { ...additional, id: 's-4', wake: true }))
+  await assert.rejects(streamRun(payload, e => received.push(e)), { code: 'invalidConfirmation' })
+  assert.deepEqual(received, [review, additional])
 })
 
 test('开机提示仅接受序列提案的 wake=true，保留全部 24 步，异常事件中止审批', async context => {
@@ -119,6 +137,11 @@ test('确认组件按序展示全部操作、层序和每份打印，原文只�
       [...randomReview.operations, ...randomReview.goals, ...randomReview.prints, ...randomReview.generations])
     const empty = { ...review, generations: [], preservedDepth: 0 }
     assert.match(await render(empty), /随机生成 0 次.*原栈为空（0 层）。.*随机生成顺序.*无/s)
+    const extra = await render(additional)
+    assert.match(extra, /已完成 4 步，本次只执行下列补充操作。结果层按整题展示。.*新增 2 步，打印 1 份.*随机生成 1 次.*保留原栈全部 2 层.*整题结果层，从栈顶起/s)
+    assert.doesNotMatch(extra, /按一次 ON|新增栈层|PUSH 7/)
+    assert.deepEqual([...extra.matchAll(/<li[^>]*>([^<]*)<\/li>/g)].map(m => m[1]),
+      [...additional.operations, ...additional.goals, ...additional.prints, ...additional.generations])
     assert.match(await render(clear), /从栈顶起为 3 · 8.*保留原栈.*确认清栈/s)
     language.value = 'en'
     const text = await render({ ...review, prints: [] })
@@ -126,6 +149,7 @@ test('确认组件按序展示全部操作、层序和每份打印，原文只�
     assert.doesNotMatch(text, /press ON|Random draws|original stack/)
     assert.match(await render(randomReview), /Prints 2.*Random draws 2.*original stack unchanged \(depth 6\).*press ON once.*Random draws in order/s)
     assert.match(await render(empty), /Random draws 0.*original stack is empty \(0 levels\).*Random draws in order.*None/s)
+    assert.match(await render(additional), /Steps already completed · 4.*Only the additional operations below will run.*New steps 2 · New prints 1.*Result levels for the entire request, top first/s)
     assert.match(await render(wakeReview), /If you approve, .*press ON once and verify the main stack and printer tape before running these steps\./)
     assert.match(await render(clear), /Top first 3 · 8.*Keep stack.*Clear stack/s)
   }

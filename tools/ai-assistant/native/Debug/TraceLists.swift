@@ -55,6 +55,16 @@ private final class TraceCell: NSTableCellView {
     }
 }
 
+// 原题仍有缺项时，历史和终局不能只显示一个绿色对勾。设备失败仍优先，失败筛选逻辑不变。
+@MainActor
+private func resultIcon(_ status: String, completion: TraceCompletion?) -> (String, NSColor) {
+    if TraceRun.failed(status) { return ("exclamationmark.circle.fill", .systemRed) }
+    if completion == .partial { return ("circle.lefthalf.filled", .systemOrange) }
+    if completion == .uncertain { return ("questionmark.circle.fill", .systemOrange) }
+    if status == "verified" { return ("checkmark.circle.fill", .systemGreen) }
+    return ("circle.dashed", .secondaryLabelColor)
+}
+
 @MainActor
 private func traceCell(_ table: NSTableView, history: Bool = false) -> TraceCell {
     let identifier = NSUserInterfaceItemIdentifier(history ? "run" : "event")
@@ -168,12 +178,11 @@ final class TraceHistoryList: NSViewController, NSTableViewDataSource, NSTableVi
         let time = item.date.formatted(.dateTime.month(.twoDigits).day(.twoDigits).hour().minute().second())
         let turn = item.turn.map { "  #\($0)" } ?? ""
         let retry = item.hasRetry ? "   ↻" : ""
-        let symbol = item.failed ? "exclamationmark.circle.fill" :
-            item.status == "verified" ? "checkmark.circle.fill" : "circle.dashed"
+        let (symbol, color) = resultIcon(item.status, completion: item.completion)
         let title = item.intent.isEmpty ? item.runID : item.intent.replacingOccurrences(of: "\n", with: " ")
-        cell.configure(title, subtitle: time + turn + retry + "\n" + item.model + "  ·  " + TraceText.duration(item.duration), symbol: symbol,
-                       color: item.failed ? .systemRed : item.status == "verified" ? .systemGreen : .secondaryLabelColor)
-        cell.toolTip = [item.intent, item.model, item.executor, item.route, TraceText.label(item.status), item.runID]
+        let detail = [item.completion?.label, item.model, TraceText.duration(item.duration)].compactMap { $0 }.joined(separator: "  ·  ")
+        cell.configure(title, subtitle: time + turn + retry + "\n" + detail, symbol: symbol, color: color)
+        cell.toolTip = [item.intent, item.model, item.executor, item.route, TraceText.label(item.status), item.completion?.label ?? "", item.runID]
             .filter { !$0.isEmpty }.joined(separator: "\n")
         return cell
     }
@@ -277,6 +286,12 @@ final class TraceTimeline: NSViewController, NSOutlineViewDelegate, NSOutlineVie
     func outlineView(_ view: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
         guard let run, let node = item as? TraceBranch else { return nil }
         let event = node.event
+        let cell = traceCell(view)
+        if event.type == "run_end" && !event.isFailure {
+            let (symbol, color) = resultIcon(event.status, completion: run.completion)
+            cell.configure(run.title(event), subtitle: run.subtitle(event), symbol: symbol, color: color)
+            return cell
+        }
         let symbol: String
         if event.isFailure { symbol = "exclamationmark.triangle.fill" }
         else if event.modelCall { symbol = "sparkles" }
@@ -284,11 +299,9 @@ final class TraceTimeline: NSViewController, NSOutlineViewDelegate, NSOutlineVie
         else if event.type == "manual_context" { symbol = "book" }
         else if event.type == "device_step" { symbol = "keyboard" }
         else if event.type == "mcp_call" { symbol = "arrow.left.arrow.right" }
-        else if event.type == "run_end" && event.status == "verified" { symbol = "checkmark.circle.fill" }
         else { symbol = "circle.fill" }
         let color: NSColor = event.isFailure ? .systemRed : event.modelCall ? .systemPurple :
             event.tool ? .systemTeal : event.status == "verified" ? .systemGreen : .secondaryLabelColor
-        let cell = traceCell(view)
         cell.configure(run.title(event), subtitle: run.subtitle(event), symbol: symbol, color: color)
         return cell
     }

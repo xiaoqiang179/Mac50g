@@ -71,12 +71,13 @@ struct TraceReport {
             report.section("question", run.start["intent"].text)
             report.section("answer", run.end["result"]["answer"].text)
             report.section("run", run.stats, style: .code)
+            if run.completion != nil { report.checks(run.end["result"]["checks"].items) }
             report.section("route", [run.start["executor"].text, run.end["route"].text].compactMap { $0 }.joined(separator: "   →   "))
             report.section("agentBuild", run.start["agentBuild"].text, style: .code)
             report.statistics(run)
             report.fields(run.start, excluding: ["intent", "executor", "agentBuild"])
             report.add(.muted, run.start["runId"].text)
-            if event.type == "run_end" { report.fields(run.end["result"], excluding: ["answer"]) }
+            if event.type == "run_end" { report.fields(run.end["result"], excluding: ["answer", "completion", "checks"]) }
         case "session_context":
             report.history(row)
         case "model_request":
@@ -134,6 +135,20 @@ struct TraceReport {
             report.fields(row, excluding: ["scene", "error"])
         }
         return report
+    }
+
+    private mutating func checks(_ rows: [TraceValue]) {
+        guard !rows.isEmpty else { return }
+        add(.heading, L10n.app("debug.requirementChecks"))
+        for row in rows {
+            guard let status = row["status"].text, ["met", "missing", "uncertain"].contains(status),
+                  let requirement = row["requirement"].text, let finding = row["finding"].text else { continue }
+            // 模型给出的引文编号仅作文本显示，不再访问设备或打开外部资源。
+            add(.body, L10n.app("debug.check_\(status)") + "  ·  " + requirement)
+            add(.body, finding)
+            let refs = row["evidence"].items.compactMap(\.text)
+            if !refs.isEmpty { add(.muted, L10n.app("debug.evidenceRefs", refs.joined(separator: "  ·  "))) }
+        }
     }
 
     private mutating func statistics(_ run: TraceRun) {

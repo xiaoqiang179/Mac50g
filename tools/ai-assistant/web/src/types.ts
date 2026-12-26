@@ -47,6 +47,13 @@ export interface ToolCallRecord {
 export type TaskStatus = 'verified' | 'readback' | 'insufficient' | 'mismatch' | 'pending' | 'failed'
   | 'partial' | 'unknown' | 'rejected' | 'awaiting_confirmation'
 
+export interface CompletionCheck {
+  requirement: string
+  status: 'met' | 'missing' | 'uncertain'
+  evidence: string[]
+  finding: string
+}
+
 export interface Evidence {
   status?: TaskStatus
   displayText?: string
@@ -54,6 +61,8 @@ export interface Evidence {
   verified: boolean
   readBack?: boolean
   mismatch?: boolean
+  completion?: 'complete' | 'partial' | 'uncertain'
+  checks?: CompletionCheck[]
 }
 
 export type ActivityEntry =
@@ -82,8 +91,8 @@ type SequenceConfirmation = {
   goals: string[]
   prints: string[]
 } & (
-  | { generations: string[]; preservedDepth: number }
-  | { generations?: never; preservedDepth?: never }
+  | { generations: string[]; preservedDepth: number; completedSteps?: number }
+  | { generations?: never; preservedDepth?: never; completedSteps?: never }
 )
 
 export type Confirmation =
@@ -98,7 +107,7 @@ export type StreamEvent =
   | { type: 'tool_result'; id: string; name: string; args: Record<string, unknown>; result?: unknown; error?: string }
   | { type: 'reasoning_delta'; text: string }
   | { type: 'answer_delta'; text: string }
-  | { type: 'evidence'; status?: TaskStatus; displayText?: string; stack?: { objectType?: string; text?: string; formula?: string }; verified: boolean; readBack?: boolean; mismatch?: boolean }
-  | { type: 'done'; result: { status?: TaskStatus; answer: string; keys: string[]; displayText?: string; stack?: { objectType?: string; text?: string; formula?: string }; verified: boolean; readBack?: boolean; mismatch?: boolean; toolCallCount: number } }
+  | ({ type: 'evidence' } & Evidence)
+  | { type: 'done'; result: Evidence & { answer: string; keys: string[]; toolCallCount: number } }
   | ({ type: 'error' } & Feedback)
   | ({ type: 'cancelled'; displayText?: string; stack?: { objectType?: string; text?: string; formula?: string } } & Feedback)

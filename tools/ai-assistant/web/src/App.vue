@@ -5,16 +5,17 @@ import { Message, MessageContent } from '@/components/ai-elements/message'
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from '@/components/ai-elements/prompt-input'
 import { Suggestion } from '@/components/ai-elements/suggestion'
 import type { PromptInputMessage } from '@/components/ai-elements/prompt-input'
-import { BugIcon, CalculatorIcon, CheckIcon, ImageIcon, RefreshCwIcon, SettingsIcon, XIcon } from '@lucide/vue'
+import { BugIcon, CalculatorIcon, ImageIcon, RefreshCwIcon, SettingsIcon, XIcon } from '@lucide/vue'
 import { useEventListener, usePreferredDark } from '@vueuse/core'
 import { computed, reactive, ref, toRefs, watch } from 'vue'
 import ConfirmationPanel from './components/ConfirmationPanel.vue'
+import EvidencePanel from './components/EvidencePanel.vue'
 import ThinkingPanel from './components/ThinkingPanel.vue'
 import ToolCallCard from './components/ToolCallCard.vue'
 import MarkdownContent from './components/MarkdownContent.vue'
 import { calculationSuggestions, feedbackText, language, requestFailure, t, type Feedback } from './i18n'
 import { fetchModels, sendConfirmation, streamRun } from './stream'
-import { applyActivityEvent, completeMessage, evidenceLabel, finishActivity, finishRun, requestHistory } from './activity'
+import { applyActivityEvent, completeMessage, finishActivity, finishRun, projectEvidence, requestHistory } from './activity'
 import { createCredentialStore, useProviderCredential } from './credential-store'
 import { nativeSettingsBridge, PROVIDERS, restoreSettings } from './settings-store'
 import type { ChatMessage, Confirmation, RunPayload, StreamEvent } from './types'
@@ -201,14 +202,7 @@ function handleEvent(assistantId: string, event: StreamEvent): void {
       msg.text += event.text
       break
     case 'evidence':
-      msg.evidence = {
-        status: event.status,
-        displayText: event.displayText,
-        stack: event.stack,
-        verified: event.verified,
-        readBack: event.readBack,
-        mismatch: event.mismatch,
-      }
+      msg.evidence = projectEvidence(event)
       break
     case 'cancelled':
       msg.stopped = event
@@ -409,21 +403,7 @@ void initializeSettings()
                 <MarkdownContent v-else :source="msg.text" />
               </template>
               <div v-if="msg.stopped" class="whitespace-pre-wrap text-sm">{{ feedbackText(msg.stopped) }}</div>
-              <div v-if="msg.evidence" class="mt-2 flex flex-col gap-1 rounded-md border bg-card px-3 py-2 text-xs">
-                <div v-if="evidenceLabel(msg.evidence) === 'verified'" class="flex items-center gap-1.5 font-medium text-emerald-600 dark:text-emerald-300">
-                  <CheckIcon class="size-3.5" />
-                  {{ t('verified') }}
-                </div>
-                <div v-else-if="['mismatch', 'partial', 'sequenceUnknown'].includes(evidenceLabel(msg.evidence))" class="font-medium text-amber-700 dark:text-amber-300">
-                  {{ t(evidenceLabel(msg.evidence)) }}
-                </div>
-                <div v-else :class="['executionFailed', 'taskRejected'].includes(evidenceLabel(msg.evidence)) ? 'text-destructive' : 'text-muted-foreground'">
-                  {{ t(evidenceLabel(msg.evidence)) }}
-                </div>
-                <div v-if="msg.evidence.displayText" class="text-muted-foreground">{{ t('display', msg.evidence.displayText) }}</div>
-                <div v-if="msg.evidence.stack?.text" class="text-muted-foreground">{{ t('stack', msg.evidence.stack.text) }}</div>
-                <div v-if="msg.evidence.stack?.formula" class="text-muted-foreground">{{ t('formula', msg.evidence.stack.formula) }}</div>
-              </div>
+              <EvidencePanel v-if="msg.evidence" :evidence="msg.evidence" />
               <div v-if="msg.error" class="mt-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
                 {{ feedbackText(msg.error) }}
                 <details v-if="msg.error.message && msg.error.message !== feedbackText(msg.error)">

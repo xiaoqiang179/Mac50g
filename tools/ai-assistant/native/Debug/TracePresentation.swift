@@ -1,6 +1,10 @@
 import Foundation
 import Mac50gL10n
 
+extension TraceCompletion {
+    var label: String { L10n.app("debug.completion_\(rawValue)") }
+}
+
 enum TraceText {
     static func label(_ value: String) -> String {
         switch value {
@@ -50,10 +54,10 @@ enum TraceText {
 
 extension TraceRun {
     var stats: String {
-        [TraceText.label(status), TraceText.duration(end["durationMs"].int),
+        [TraceText.label(status), completion?.label, TraceText.duration(end["durationMs"].int),
          L10n.app("debug.calls", String(countedCalls.count)),
          "↑ " + TraceText.count(usage("inputTokens")) + "  ↓ " + TraceText.count(usage("outputTokens")) + " tokens",
-         L10n.app("debug.keys", TraceText.count(keyCount))].joined(separator: "     ·     ")
+         L10n.app("debug.keys", TraceText.count(keyCount))].compactMap { $0 }.joined(separator: "     ·     ")
     }
 
     func title(_ event: TraceEvent) -> String {
@@ -75,6 +79,7 @@ extension TraceRun {
         let suffix: String?
         switch event.type {
         case "run_start": suffix = [start["model"].text, start["executor"].text].compactMap { $0 }.joined(separator: "  ·  ")
+        case "run_end" where completion != nil: suffix = [status, completion?.label].compactMap { $0 }.joined(separator: "  ·  ")
         case "agent_decision" where event.label == "sequence_rejected": suffix = TraceText.reason(event.record, brief: true)
         case "model_request" where event.budgetBlocked: suffix = L10n.app("debug.reason_budget")
         case "model_request":

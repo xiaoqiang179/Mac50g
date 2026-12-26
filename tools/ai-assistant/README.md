@@ -207,7 +207,9 @@ node tools/ai-assistant/knowledge-base/search.mjs --search='RPN' --db tools/ai-a
 - 操作前检索手册原文与独立插图，按需读取当前计算器现场；
 - 展开「计算器操作序列」查看逐步栈读回、最终屏幕和打印证据；
 - 助手答复按 Markdown 渲染（标题、列表、代码块、表格等），禁用模型输出的原始 HTML；
-- 任务核验通过后显示「执行已验证」。序列执行进度、只读结果和未确认的回执分别显示。
+- 本机核实操作和读回后显示「设备执行已核验」。模型对原题的判断单独列为已完成、部分完成或无法确定，
+  展开「逐项核对」可查看要求、结论和[证据编号](../../docs/AI_AGENT_ARCHITECTURE.md#核对原题和答复)。
+  调试器在运行概览和终局中显示这两类信息，旧记录缺少的模型判断保留为空。
 - 供应商/模型/API Key/Base URL 可在界面内覆盖。
 - 每轮对话的模型请求、工具调用、审阅决定和设备回执保存在本机 JSONL（默认在
   `~/Library/Application Support/com.sunyongqiang.Mac50g/ai-assistant/conversations/`，

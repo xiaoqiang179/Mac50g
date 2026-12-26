@@ -4,6 +4,51 @@ import Testing
 @testable import Mac50gAIAssistant
 
 struct TracePreviewTests {
+    @Test func deviceVerificationAndRequestAssessmentRemainIndependent() throws {
+        var reader = TraceReader()
+        reader.consume(Data("""
+        {"type":"run_start","intent":"计算并打印"}
+        {"type":"run_end","status":"ok","result":{"status":"verified","verified":true,"completion":"partial","answer":"尚未打印","checks":[{"requirement":"平方","status":"met","finding":"得到 289","evidence":["s2.1","f1"]},{"requirement":"打印","status":"missing","finding":"纸带无新增内容","evidence":[]}]}}
+        """.utf8))
+        let run = reader.snapshot()
+        let end = try #require(run.events.last)
+        let file = TraceFile(url: URL(fileURLWithPath: "/unused"), size: 0, modified: Date(), identity: 1)
+        let summary = TraceSummary(file: file, start: run.start, end: run.end)
+        #expect(run.status == "verified")
+        #expect(run.completion == .partial)
+        #expect(summary.status == run.status)
+        #expect(summary.completion == run.completion)
+        #expect(!summary.failed && run.firstFailure == nil)
+        for text in [run.stats, run.subtitle(end)] {
+            #expect(text.contains(L10n.app("debug.verified")))
+            #expect(text.contains(L10n.app("debug.completion_partial")))
+        }
+        for event in run.events {
+            let lines = TraceReport.summary(event, run: run).lines.map(\.text)
+            #expect(lines.contains(L10n.app("debug.requirementChecks")))
+            #expect(lines.contains(L10n.app("debug.check_met") + "  ·  平方"))
+            #expect(lines.contains(L10n.app("debug.evidenceRefs", "s2.1  ·  f1")))
+            #expect(lines.contains(L10n.app("debug.check_missing") + "  ·  打印"))
+            #expect(lines.filter { $0.contains("纸带无新增内容") }.count == 1)
+        }
+    }
+
+    @Test func requestAssessmentRequiresAnExplicitFinalResult() {
+        for (value, expected) in [("", nil), ("verified", nil), ("complete", TraceCompletion.complete), ("uncertain", .uncertain)] {
+            var reader = TraceReader()
+            let field = value.isEmpty ? "" : ",\"completion\":\"\(value)\""
+            reader.consume(Data("""
+            {"type":"tool_start","name":"finish_task","args":{"completion":"complete"}}
+            {"type":"run_end","status":"ok","result":{"verified":true\(field)}}
+            """.utf8))
+            let run = reader.snapshot()
+            #expect(run.status == "verified")
+            #expect(run.completion == expected)
+            if let expected { #expect(run.stats.contains(expected.label)) }
+            else { #expect(!run.stats.contains(L10n.app("debug.completion_complete"))) }
+        }
+    }
+
     @Test func skippedLegacyImagesCannotAcquireAnotherImagesBytes() throws {
         let header = Data([137, 80, 78, 71, 13, 10, 26, 10])
         var decoder = TraceDecoder(imageLimit: header.count + 1)

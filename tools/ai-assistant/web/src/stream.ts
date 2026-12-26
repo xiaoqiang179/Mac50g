@@ -12,16 +12,19 @@ export function validConfirmation(value: unknown): value is Confirmation {
   if (event.type !== 'confirmation' || typeof event.id !== 'string' || !event.id.trim()) return false
   const only = (...fields: string[]) => Object.keys(event).every(k => k === 'type' || k === 'id' || fields.includes(k))
   if (event.kind === 'sequence') {
-    const { intent, operations, goals, prints, generations, preservedDepth } = event
+    const { intent, operations, goals, prints, generations, preservedDepth, completedSteps } = event
     // 开机须在同一次审批中明示，不占用操作步数。旧提案省略该字段。
-    if (!only('kind', 'intent', 'wake', 'operations', 'goals', 'prints', 'generations', 'preservedDepth')
+    if (!only('kind', 'intent', 'wake', 'operations', 'goals', 'prints', 'generations', 'preservedDepth', 'completedSteps')
         || ('wake' in event && event.wake !== true)
         || typeof intent !== 'string' || !intent.trim() || intent.length > 8000
         || !textRows(operations, 24) || operations.length === 0
         || !textRows(goals, 256) || !textRows(prints, operations.length) || goals.length + prints.length === 0) return false
+    // 补充操作需重新确认，沿用整题步数上限。此前已有输入，不能附带开机。
+    if ('completedSteps' in event && ('wake' in event || typeof completedSteps !== 'number'
+        || !Number.isSafeInteger(completedSteps) || completedSteps < 1 || completedSteps + operations.length > 24)) return false
     const rows = [...operations, ...goals, ...prints]
     // 只有旧流允许同时省略两项。新提案不能把缺失的生成清单或原栈深度当成零。
-    if ('generations' in event || 'preservedDepth' in event) {
+    if ('generations' in event || 'preservedDepth' in event || 'completedSteps' in event) {
       if (!textRows(generations, operations.length - prints.length)
           || typeof preservedDepth !== 'number' || !Number.isSafeInteger(preservedDepth)
           || preservedDepth < 0 || preservedDepth + goals.length > 256) return false

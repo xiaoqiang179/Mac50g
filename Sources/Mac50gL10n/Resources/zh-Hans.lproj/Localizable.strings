@@ -113,7 +113,15 @@
 "debug.read_calculator" = "读取计算器";
 "debug.step" = "第 %@ 步";
 "debug.ok" = "已返回";
-"debug.verified" = "已核验";
+"debug.verified" = "设备执行已核验";
+"debug.completion_complete" = "模型判断 · 原题已完成";
+"debug.completion_partial" = "模型判断 · 原题部分完成";
+"debug.completion_uncertain" = "模型判断 · 无法确定原题是否完成";
+"debug.requirementChecks" = "模型逐项核对";
+"debug.check_met" = "已满足";
+"debug.check_missing" = "未满足";
+"debug.check_uncertain" = "无法确定";
+"debug.evidenceRefs" = "证据编号 · %@";
 "debug.completed" = "已完成";
 "debug.rejected" = "已拒绝";
 "debug.error" = "错误";
@@ -122,7 +130,7 @@
 "debug.started" = "已开始";
 "debug.cancelled" = "已取消";
 "debug.interrupted" = "已中断";
-"debug.partialResult" = "部分完成";
+"debug.partialResult" = "仅执行了部分操作";
 "debug.awaiting_confirmation" = "等待回复";
 "debug.mismatch" = "不一致";
 "debug.retry" = "重试";
@@ -242,7 +250,7 @@
 "debug.send" = "按键入队";
 "debug.receipt" = "按键回执";
 "debug.verify" = "核验读回";
-"debug.finish_task" = "核验完成声明";
+"debug.finish_task" = "模型核对原题";
 "debug.context_compression" = "压缩历史上下文";
 "debug.ask_user" = "向用户追问";
 "debug.reference_check" = "核对引用对象";
@@ -252,8 +260,8 @@
 "debug.reason_budget" = "请求预算已用完";
 "debug.reason_blocked" = "当前操作不允许重试";
 "debug.reason_repeated_scene" = "现场没有变化";
-"debug.reason_unverified_claim" = "完成声明未通过核验";
-"debug.reason_missing_finish_task" = "缺少完成声明";
+"debug.reason_unverified_claim" = "结果声明未通过核验";
+"debug.reason_missing_finish_task" = "缺少模型的最终核对";
 "debug.reason_cancelled" = "任务已取消";
 "debug.reason_task_changed" = "当前任务已变更";
 "debug.reason_no_pending_task" = "没有可恢复的任务";

@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import vue from '@vitejs/plugin-vue'
+import { createServer } from 'vite'
+import { h } from 'vue'
+import { renderToString } from 'vue/server-renderer'
+import { completeMessage, evidenceLabel, modelHistory, projectEvidence } from '../src/activity.js'
+import type { ChatMessage, Evidence, StreamEvent } from '../src/types.js'
+
+const device = { status: 'verified', verified: true, readBack: true, stack: { text: '289' } } satisfies Evidence
+const assessed = {
+  ...device, completion: 'partial',
+  checks: [
+    { requirement: '计算 <button>平方</button>', status: 'met', finding: '得到 289', evidence: ['s2.1', 'f1'] },
+    { requirement: '打印', status: 'missing', finding: '没有打印记录', evidence: [] },
+  ],
+} satisfies Evidence
+
+test('流式证据和最终结果保留同一份模型判断，不覆盖设备核验，也不将检查明细带入下一轮', () => {
+  const message: ChatMessage = { id: 'm', role: 'assistant', text: '', activity: [] }
+  const event: StreamEvent = { type: 'evidence', ...assessed }
+  const result = { ...assessed, answer: '已计算，尚未打印。', keys: ['SQ'], toolCallCount: 1 }
+  message.evidence = projectEvidence(event)
+  const before = message.evidence
+  completeMessage(message, result)
+  assert.deepEqual(message.evidence, before)
+  assert.equal(message.evidence.completion, 'partial')
+  assert.deepEqual(message.evidence.checks, assessed.checks)
+  assert.equal(evidenceLabel(message.evidence), 'verified')
+  assert.deepEqual(modelHistory([message]), [{ role: 'assistant', content: result.answer }])
+  assert.equal(evidenceLabel({ ...assessed, completion: 'complete', status: 'partial' }), 'partial')
+})
+
+test('未知判断、缺失结论和非公开字段不进入模型核对明细', () => {
+  assert.equal(projectEvidence({ ...device, checks: assessed.checks }).checks, undefined)
+  assert.equal(projectEvidence({ ...assessed, completion: 'verified' } as unknown as Evidence).completion, undefined)
+  const malformed = { ...assessed, checks: [
+    { ...assessed.checks[0], token: 'hidden' }, null, { ...assessed.checks[0], status: 'done' },
+    { ...assessed.checks[1], evidence: [{ token: 'hidden' }] },
+  ] } as unknown as Evidence
+  assert.deepEqual(projectEvidence(malformed).checks, [assessed.checks[0]])
+})
+
+test('模型核对与设备结果分开展示，逐项判断按原顺序转义，兼容缺字段的旧记录', async () => {
+  const server = await createServer({
+    root: fileURLToPath(new URL('../../../', import.meta.url)), configFile: false, plugins: [vue()],
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true },
+  })
+  try {
+    const { default: Panel } = await server.ssrLoadModule('/src/components/EvidencePanel.vue')
+    const { language } = await server.ssrLoadModule('/src/i18n.ts')
+    const render = (evidence: Evidence) => renderToString(h(Panel, { evidence }))
+    language.value = 'zh-Hans'
+    const html = await render(assessed)
+    assert.match(html, /设备执行已核验.*栈层：289.*模型判断 · 原题部分完成.*逐项核对（2 项）/s)
+    assert.match(html, /已满足 · 计算 &lt;button&gt;平方&lt;\/button&gt;.*得到 289.*证据编号 · s2.1 · f1.*未满足 · 打印.*没有打印记录/s)
+    assert.doesNotMatch(html, /<button/)
+    assert.equal(html.match(/<svg/g)?.length, 1)
+    assert.doesNotMatch(await render(device), /模型判断|逐项核对/)
+    assert.match(await render({ ...device, completion: 'complete' }), /模型判断 · 原题已完成/)
+    language.value = 'en'
+    assert.match(await render(assessed), /Calculator execution verified.*Model assessment · Request partially completed.*Met · .*Unmet · /s)
+    const uncertain = await render({ verified: false, status: 'readback', completion: 'uncertain',
+      checks: [{ ...assessed.checks[1], status: 'uncertain' }] })
+    assert.match(uncertain, /Output retrieved.*Model assessment · Completion uncertain.*Uncertain · 打印/s)
+    assert.doesNotMatch(uncertain, /<svg|Evidence · /)
+    assert.doesNotMatch(await render(device), /Model assessment|Review by requirement/)
+  }
+  finally { await server.close() }
+})
