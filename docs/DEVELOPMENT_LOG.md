@@ -1215,3 +1215,20 @@ Append corrections with a clear reference to the original claim. See the
   changes. Keep the existing foreground command checks.
 - These runs used deterministic inputs on HP 50g ROM 2.15. S5 still owns
   model-directed exploration, disclosure checks and the passive preview.
+
+## 2026-12-27 — 0710 — Give the assistant a private, cancellable MCP connection
+
+- Add an optional native sandbox device to the sidecar launcher. Transfer
+  one duplex socket as stdin. Keep stdout for the server URL and preserve
+  the existing parent pipe when the app supplies no sandbox.
+- Expose one private MCP tool. Reject other tools, repeated request IDs
+  and concurrent writes. Scope cancellation to the pending request and
+  retire the private device on disconnect. The TypeScript client checks
+  the peer before any operation and has no foreground fallback.
+- Pass five native launcher and transport tests and two TypeScript tests.
+  The first short RPC timed out with a blocking FileHandle read. Read
+  partial socket frames with recv and verify split messages. Connect the
+  SDK in a real Node child to a Swift test peer. Verify a 400,000-character
+  reply, cancellation, the next response and clean shutdown.
+- The launcher still needs the native device and the agent tools before
+  it can offer exploration.

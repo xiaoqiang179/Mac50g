@@ -1,0 +1,81 @@
+import Darwin
+import Foundation
+import Testing
+@testable import Mac50gAIAssistant
+
+@MainActor
+struct AgentSandboxLinkTests {
+    private final class Probe: AgentSandboxDevice {
+        var calls = 0
+        var stops = 0
+
+        func call(_ arguments: Data) async throws -> Data {
+            calls += 1
+            if String(decoding: arguments, as: UTF8.self).contains("hold") {
+                try await Task.sleep(for: .seconds(5))
+            }
+            return Data(#"{"role":"sandbox"}"#.utf8)
+        }
+
+        func stop() { stops += 1 }
+    }
+
+    @Test
+    func privateMCPChecksInitializationOwnershipAndCancellationBeforeAnotherKey() async throws {
+        let process = Process()
+        let device = Probe()
+        let link = try AgentSandboxLink(device: device, process: process)
+        defer { link.stop() }
+        let client = try #require(process.standardInput as? FileHandle)
+        func write(_ line: String) throws {
+            try client.write(contentsOf: Data((line + "\n").utf8))
+        }
+        func response() async throws -> String {
+            let data = try await Task.detached {
+                var descriptor = pollfd(fd: client.fileDescriptor, events: Int16(POLLIN), revents: 0)
+                guard poll(&descriptor, 1, 2000) > 0 else { throw AgentSandboxFailure("timeout") }
+                var bytes = [UInt8](repeating: 0, count: 16_384)
+                let count = recv(client.fileDescriptor, &bytes, 16_384, 0)
+                return Data(bytes.prefix(max(0, count)))
+            }.value
+            return String(decoding: data, as: UTF8.self)
+        }
+        func call(_ id: Int, _ name: String, _ action: String) throws {
+            try write(#"{"jsonrpc":"2.0","id":\#(id),"method":"tools/call","params":{"name":"\#(name)","arguments":{"action":"\#(action)"}}}"#)
+        }
+        try call(0, "sandbox", "start")
+        #expect(try await response().contains("-32601"))
+        try write(#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#)
+        #expect(try await response().contains("Mac50g-Sandbox"))
+        try write(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
+        try call(2, "press_keys", "start")
+        #expect(try await response().contains("-32602"))
+        #expect(device.calls == 0)
+        try call(3, "sandbox", "hold")
+        for _ in 0..<100 where device.calls == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        try call(4, "sandbox", "start")
+        #expect(try await response().contains("busy"))
+        try write(#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":3}}"#)
+        #expect(try await response().contains("cancelled"))
+        try call(5, "sandbox", "start")
+        #expect(try await response().contains("structuredContent"))
+        #expect(device.calls == 2)
+        try call(5, "sandbox", "start")
+        #expect(try await response().isEmpty)
+        #expect(device.calls == 2)
+        #expect(device.stops == 1)
+    }
+
+    @Test
+    func disconnectStopsEvenAnUnusedLink() async throws {
+        let process = Process()
+        let device = Probe()
+        let link = try AgentSandboxLink(device: device, process: process)
+        try (process.standardInput as? FileHandle)?.close()
+        for _ in 0..<100 where device.stops == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(device.calls == 0)
+        #expect(device.stops == 1)
+        link.stop()
+        #expect(device.stops == 1)
+    }
+}

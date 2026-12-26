@@ -159,6 +159,8 @@ final class AIAgentSidecar: @unchecked Sendable {
     private var outputPipe: Pipe?
     private var errorPipe: Pipe?
     private var inputPipe: Pipe?
+    private var sandboxLink: AgentSandboxLink?
+    var sandboxDevice: (any AgentSandboxDevice)?
     private var startupWorkItem: DispatchWorkItem?
     private var lastErrorOutput = ""
     private var generation = 0
@@ -179,7 +181,6 @@ final class AIAgentSidecar: @unchecked Sendable {
             let task = Process()
             let output = Pipe()
             let errors = Pipe()
-            let input = Pipe()
             let lines = SidecarLineBuffer()
             let errorLines = SidecarLineBuffer()
             task.executableURL = configuration.nodeURL
@@ -192,10 +193,20 @@ final class AIAgentSidecar: @unchecked Sendable {
             var environment = ProcessInfo.processInfo.environment
             environment["MAC50G_WEB_DIST"] = configuration.webDistURL.path
             environment["MAC50G_PARENT_PIPE"] = "1"
+            environment.removeValue(forKey: "MAC50G_SANDBOX_MCP")
+            if let sandboxDevice {
+                sandboxLink = try AgentSandboxLink(device: sandboxDevice, process: task)
+                environment["MAC50G_SANDBOX_MCP"] = "1"
+            } else {
+                let input = Pipe()
+                task.standardInput = input
+                inputPipe = input
+            }
+            // A duplicate of the child endpoint here would keep its peer alive after a crash.
+            defer { try? (task.standardInput as? FileHandle)?.close() }
             task.environment = environment
             task.standardOutput = output
             task.standardError = errors
-            task.standardInput = input
             output.fileHandleForReading.readabilityHandler = { [weak self] handle in
                 for line in lines.append(handle.availableData) {
                     guard let url = AIAgentLaunchConfiguration.serverURL(from: line) else { continue }
@@ -218,7 +229,6 @@ final class AIAgentSidecar: @unchecked Sendable {
             process = task
             outputPipe = output
             errorPipe = errors
-            inputPipe = input
             let timeout = DispatchWorkItem { [weak self] in
                 guard let self, self.generation == runGeneration, self.serverURL == nil else { return }
                 self.stop()
@@ -232,8 +242,12 @@ final class AIAgentSidecar: @unchecked Sendable {
         }
     }
 
+    func cancelSandbox() { sandboxLink?.cancel() }
+
     func stop() {
         generation += 1
+        sandboxLink?.stop()
+        sandboxLink = nil
         startupWorkItem?.cancel()
         startupWorkItem = nil
         outputPipe?.fileHandleForReading.readabilityHandler = nil
@@ -257,6 +271,8 @@ final class AIAgentSidecar: @unchecked Sendable {
 
     private func didTerminate(status: Int32, generation: Int) {
         guard self.generation == generation else { return }
+        sandboxLink?.stop()
+        sandboxLink = nil
         let wasReady = serverURL != nil
         process = nil
         serverURL = nil
@@ -282,8 +298,9 @@ package final class AIAssistantViewController: NSViewController, WKNavigationDel
     private var allowedOrigin: String?
     private var lastError: Error?
 
-    package init(controlSocketPath: String) {
+    package init(controlSocketPath: String, sandboxDevice: (any AgentSandboxDevice)? = nil) {
         self.controlSocketPath = controlSocketPath
+        sidecar.sandboxDevice = sandboxDevice
         credentialHandler = AICredentialScriptHandler()
         settingsHandler = AIAssistantSettingsScriptHandler()
         let webConfiguration = WKWebViewConfiguration()
@@ -379,6 +396,7 @@ package final class AIAssistantViewController: NSViewController, WKNavigationDel
     }
 
     package func cancelTask() {
+        sidecar.cancelSandbox()
         webView.evaluateJavaScript("window.dispatchEvent(new Event('mac50g-cancel'))")
     }
 
