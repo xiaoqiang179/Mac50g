@@ -66,7 +66,7 @@ private final class FakeControlHost: CalculatorControlHost {
     private(set) var userCancelCount = 0
 }
 
-// 确定性推进与生产相同的管线。取消屏障及按下、释放均由真实管线产生。
+// Advance the production pipeline deterministically so real cancellation barriers and matrix edges drive the test.
 private struct BatchProgressProbe {
     var progress = ControlInputProgress()
     private var pipeline = KeyboardInputPipeline()
@@ -97,7 +97,7 @@ private func objectValue(_ value: ControlJSONValue) -> [String: ControlJSONValue
     return object
 }
 
-/// 线程安全地记录按键视觉反馈，供 `@Sendable` 注入闭包跨队列记录。
+/// Record key feedback safely across queues in injected `@Sendable` closures.
 private final class VisualFeedbackRecorder: @unchecked Sendable {
     private let lock = NSLock()
     private var _events: [(HP50gKey, Bool)] = []
@@ -318,7 +318,7 @@ struct CalculatorControlServiceTests {
             },
             scheduleVisualRelease: { delay, work in
                 recorder.recordDelay(delay)
-                work() // 同步执行释放，保证确定性断言
+                work() // Release synchronously for deterministic assertions.
             }
         )
         let response = handler.handle(request(
@@ -330,7 +330,7 @@ struct CalculatorControlServiceTests {
         ))
 
         #expect(response.error == nil)
-        // 每个接受键先按下后释放。
+        // Every accepted key gets a press followed by a release.
         #expect(recorder.events.map(\.0) == [.one, .one, .add, .add])
         #expect(recorder.events.map(\.1) == [true, false, true, false])
         #expect(host.tappedKeys.map(\.0) == [.one, .add])
@@ -351,7 +351,7 @@ struct CalculatorControlServiceTests {
             params: ["keys": .array([.string("enter")])]
         ))
 
-        // holdMs 缺省为 0 时，视觉释放仍保持最短 50ms 可见高亮。
+        // Even when holdMs defaults to 0, the highlight must stay visible for at least 50 ms.
         #expect(recorder.delays == [0.05])
     }
 
@@ -385,7 +385,7 @@ struct CalculatorControlServiceTests {
         #expect(object["heldKeys"] == .array([]))
         #expect(host.heldKeys.map(\.0) == [.leftShift, .leftShift])
         #expect(host.heldKeys.map(\.1) == [true, false])
-        // 按下一次视觉 press，释放一次视觉 release。
+        // One visual press on key-down and one visual release on key-up.
         #expect(recorder.events.map(\.0) == [.leftShift, .leftShift])
         #expect(recorder.events.map(\.1) == [true, false])
     }
@@ -406,7 +406,7 @@ struct CalculatorControlServiceTests {
             method: "hold_key",
             params: ["key": .string("alpha"), "down": .bool(true)]
         ))
-        // 重复按下只发一次视觉 press。
+        // Repeated key-downs should emit only one visual press.
         #expect(objectValue(repeated.result ?? .null)["changed"] == .bool(false))
         #expect(recorder.events.map(\.1) == [true])
 
@@ -447,7 +447,7 @@ struct CalculatorControlServiceTests {
 
         #expect(host.cancelCount == 1)
         #expect(recorder.clearCount == 1)
-        // 取消后 heldKeys 清空；再释放不会重复发视觉 release。
+        // Cancellation clears heldKeys. A later key-up must never emit another visual release.
         let up = handler.handle(request(
             method: "hold_key",
             params: ["key": .string("leftShift"), "down": .bool(false)]
@@ -522,7 +522,7 @@ struct CalculatorControlServiceTests {
 
     @Test func readDisplayTextReturnsRecognizedText() {
         let host = FakeControlHost()
-        // 非空但匹配不到字形，走 Vision 降级路径。
+        // A nonempty frame with no matching glyphs exercises the Vision fallback.
         host.pixels = unrecognizedInkPixels()
         let handler = CalculatorControlHandler(
             host: host,
@@ -549,7 +549,7 @@ struct CalculatorControlServiceTests {
     @Test func readDisplayTextUsesGlyphMatching() {
         let host = FakeControlHost()
         var pixels = [UInt8](repeating: 0, count: 131 * 80)
-        // 在主显示区 (0,16) 放置 FONT8 '7'，应被确定性字形匹配命中。
+        // Place a FONT8 '7' at (0,16) in the main area for a deterministic glyph match.
         let glyph = HP50gSystemFontData.glyphs[8]![0x37]
         for row in 0..<8 {
             let byte = glyph[row]
@@ -579,7 +579,7 @@ struct CalculatorControlServiceTests {
     @Test func readDisplayTextFallsBackToStackForUnrecognizedMainInk() {
         let host = FakeControlHost()
         var pixels = [UInt8](repeating: 0, count: 131 * 80)
-        // 可识别的 FONT8 '7'，保证字形路径返回非空文本。
+        // A recognizable FONT8 '7' keeps the glyph path’s text nonempty.
         let glyph = HP50gSystemFontData.glyphs[8]![0x37]
         for row in 0..<8 {
             let byte = glyph[row]
@@ -587,12 +587,12 @@ struct CalculatorControlServiceTests {
                 pixels[(16 + row) * 131 + column] = 1
             }
         }
-        // 主区放一块无法被任何字形匹配的实心块（模拟大字库旋转绘制的栈数值）。
+        // A solid block unmatched by any glyph stands in for a rotated large-font stack value.
         for y in 24..<60 {
             for x in 0..<10 { pixels[y * 131 + x] = 1 }
         }
         host.pixels = pixels
-        // 栈层 1：Real 12.5（DOREAL prolog + 16 个 BCD nibbles）。
+        // Stack level 1 holds Real 12.5, a DOREAL prolog followed by 16 BCD nibbles.
         host.depth = 1
         host.stackLevels = [1: [3, 3, 9, 2, 0] +
             [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 2, 1, 0]]
@@ -699,7 +699,7 @@ struct CalculatorControlServiceTests {
     @Test func readStackDecodesObjectText() {
         let host = FakeControlHost()
         host.depth = 1
-        // Real 12.5：DOREAL prolog 0x02933（低半字节在前）+ 16 个 BCD nibbles。
+        // Real 12.5 uses DOREAL prolog 0x02933, low nibble first, then 16 BCD nibbles.
         let object: [UInt8] = [3, 3, 9, 2, 0] +
             [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 2, 1, 0]
         host.stackLevels = [1: object]
@@ -728,7 +728,7 @@ struct CalculatorControlServiceTests {
         }
         host.stackLevels = [1: Array(first), 2: Array(second)]
         let top = read(1)
-        // 两次 RPC 间发生 SWAP，旧方案会拼成从未存在过的 [first, first]。
+        // A SWAP between RPCs used to produce [first, first], a stack that never existed.
         host.stackLevels = [1: Array(second), 2: Array(first)]
         let bottom = read(2)
         #expect(top["depth"] == .number(2))
@@ -849,7 +849,7 @@ struct CalculatorControlServiceTests {
         let encoded = try JSONEncoder().encode(response)
         #expect(!String(decoding: encoded, as: UTF8.self).contains("private-token"))
 
-        // 读回途中过期，不能等 gate 释放后的定时回调再撤销当前授权。
+        // Revoke a lock expiring during readback before the timer callback can acquire the gate.
         host.onSnapshot = { clock.date.addTimeInterval(1) }
         let expired = handler.handle(owned)
         #expect(expired.error?.code == -32602)
@@ -905,7 +905,7 @@ struct CalculatorControlServiceTests {
             #expect(sample["levels"] == .array([]))
         }
         #expect(plain["shutdownIdentities"] == nil)
-        // 用 Node 对两层原始字节分别求 SHA-256，防止误用 Base64 字符串或颠倒栈序。
+        // Node hashed each level’s raw bytes with SHA-256 to catch Base64 hashing and reversed stack order.
         #expect(locked["shutdownIdentities"] == .array([
             .string("74f81fe167d99b4cb41d6d0ccda82278caee9f3e2f25d5e5a3936ff3dcec60d0"),
             .string("5d510a57fb2eb53062473ff6a04d47cef59354eee701c4b8c63c4068ecbe3f56")
@@ -984,7 +984,7 @@ struct CalculatorControlServiceTests {
         #expect(objectValue(plain.result ?? .null)["lastWriteID"] == nil)
         host.sample.identity = other
         #expect(snapshot()["lastWriteID"] == nil)
-        // 部分接收不能保留上一次批次的确认标识。
+        // A partial acceptance must discard the previous batch’s confirmation ID.
         host.sample.identity = first
         host.replaceAfterTap = other
         #expect(objectValue(press().result ?? .null)["cancelled"] == .bool(true))
@@ -1006,7 +1006,7 @@ struct CalculatorControlServiceTests {
             #expect(!probe.progress.confirms(2, since: start))
         }
 
-        // 手动键和控制 tap 使用同一矩阵位时，即使 tap 正常结束，边沿来源仍不可信。
+        // A manual key sharing the tap’s matrix bit makes edge provenance uncertain even if the tap completes.
         var merged = BatchProgressProbe()
         let start = merged.progress
         merged.process([manual, BatchProgressProbe.tap(.two)])
@@ -1165,7 +1165,7 @@ struct CalculatorControlServiceTests {
         #expect(host.tappedKeys.map(\.0) == [.one])
         close(closing)
 
-        // 等服务端在客户端关闭后写出 press_keys 响应；未禁用 SIGPIPE 会终止测试进程。
+        // Wait for the press_keys reply after disconnect. Without SIGPIPE suppression the test process would exit.
         Thread.sleep(forTimeInterval: 0.6)
 
         let next = try #require(openControlSocket(path))
@@ -1247,7 +1247,7 @@ struct CalculatorControlServiceTests {
         let host = FakeControlHost()
         let handler = CalculatorControlHandler(host: host)
         let service = CalculatorControlService(handler: handler)
-        // sockaddr_un.sun_path 只有 104 字节，系统临时目录加 UUID 会超长。
+        // sockaddr_un.sun_path holds only 104 bytes. The system temporary path plus a UUID would overflow it.
         let path = "/tmp/m50g-\(UUID().uuidString).sock"
         try service.start(at: path)
         defer { service.stop() }
@@ -1343,7 +1343,7 @@ struct CalculatorControlServiceTests {
         try #require(window.makeFirstResponder(root))
         root.layoutSubtreeIfNeeded()
 
-        // 窗口不显示，不加载 ROM。只替代前台和设备就绪条件，锁与首响应者仍走真实路由。
+        // Offscreen with no ROM. Stub only foreground and device readiness to exercise real lock and responder routing.
         let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
         let coordinator = CalculatorKeyboardCoordinator(
             session: session, rootView: root, panel: panel, inputReady: { _, _ in true })
@@ -1366,7 +1366,7 @@ struct CalculatorControlServiceTests {
             root.keyDown(with: try keyboard(.keyDown))
             eight.mouseDown(with: try mouse(.leftMouseDown))
         }
-        // 宿主通过主队列发布锁通知，排在它之后检查，不按固定时长猜测。
+        // Check after the host’s main-queue lock notification instead of guessing a delay.
         func drainFeedback() async {
             await withCheckedContinuation { continuation in
                 DispatchQueue.main.async { continuation.resume() }
@@ -1474,7 +1474,7 @@ struct CalculatorControlServiceTests {
         #expect(call("lock_input").error?.code == -32602)
         let read = call("read_stack_snapshot", ["token": token])
         #expect(objectValue(read.result ?? .null)["ownerVerified"] == .bool(true))
-        // 乱序到达的普通取消不能恢复写权限；再次请求终止仍给出同一份确认。
+        // A late ordinary cancel cannot restore writes. Repeated termination requests must get the same acknowledgment.
         #expect(call("cancel", ["token": token, "stopInput": .bool(false)]).error == nil)
         #expect(call("press_keys", press).error?.code == -32602)
         #expect(call("hold_key", hold).error?.code == -32602)
@@ -1622,7 +1622,7 @@ private final class ResponseBox: @unchecked Sendable {
 
 private func unrecognizedInkPixels() -> [UInt8] {
     var pixels = [UInt8](repeating: 0, count: 131 * 80)
-    // 最底行的一个墨点：有墨迹，但所有字高都放不下，字形匹配必为空。
+    // Ink on the bottom row alone cannot fit any glyph height, ensuring no match.
     pixels[79 * 131] = 1
     return pixels
 }

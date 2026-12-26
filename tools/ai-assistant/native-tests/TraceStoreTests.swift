@@ -105,7 +105,7 @@ struct TraceStoreTests {
     }
 
     @Test func legacyRejectionsPreserveBothProposalsAndSeparateTheHostStatus() throws {
-        // 旧序列协议在参数解析失败时只广播空对象，原始提案仍在模型事件中。
+        // Legacy parse failures emitted empty arguments. The model event still holds the original proposal.
         let input = """
         {"type":"run_start","runId":"legacy"}
         {"type":"model_request","phase":"agent","iteration":1}

@@ -74,7 +74,7 @@ final class ModelDebugCommandTests: XCTestCase {
         let rom = directory.appendingPathComponent("gxrom-r")
         let text = directory.appendingPathComponent("frame.txt")
         let bitmap = directory.appendingPathComponent("frame.pbm")
-        // SHUTDN 后用 ON 唤醒，后续 GOTO 自循环。无需用户 ROM 或状态。
+        // ON wakes the core after SHUTDN, then GOTO loops. No user ROM or saved state is needed.
         var data = Data(repeating: 0xFF, count: 524_288)
         data[0] = 0x08
         data[1] = 0x67

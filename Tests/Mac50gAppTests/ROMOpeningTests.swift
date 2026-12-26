@@ -28,7 +28,7 @@ final class ROMOpeningTests: XCTestCase {
         let rom = URL(fileURLWithPath: "/Users/test/rom.49g")
         recent.record(rom)
         XCTAssertTrue(files.recentDocumentURLs.isEmpty)
-        files.noteNewRecentDocumentURL(rom) // 老版本留下的记录不会列入存档菜单。
+        files.noteNewRecentDocumentURL(rom) // Ignore legacy ROM entries in the document menu.
         var reopened: URL?
         recent.onOpen = { reopened = $0 }
         for url in [a, b, a] { recent.record(url) }
@@ -47,7 +47,7 @@ final class ROMOpeningTests: XCTestCase {
     @MainActor
     func testSharedROMUsesOnlyMatching50gHistoryAndKMLStaysOutOfRecent() throws {
         guard let path = ProcessInfo.processInfo.environment["HP50G_KML"] else {
-            throw XCTSkip("设置 HP50G_KML 为使用 2.10 的本地 Calypso 主文件")
+            throw XCTSkip("Set HP50G_KML to the main file of a local Calypso skin using 2.10.")
         }
         _ = NSApplication.shared
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

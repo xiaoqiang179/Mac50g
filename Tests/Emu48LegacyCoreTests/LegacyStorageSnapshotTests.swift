@@ -7,7 +7,7 @@ final class LegacyStorageSnapshotTests: XCTestCase {
     private static let port1ByteCount = 128 * 1024
     private static let port2ByteCount = 128 * 1024
 
-    // v3 分块按 CORE/MMU/IORE/TIMR/DISP/FSTA/STOR 顺序写入，每块头 12 字节。
+    // v3 writes CORE/MMU/IORE/TIMR/DISP/FSTA/STOR in order with a 12-byte header per chunk.
     private static let storBlockOffset =
         headerSize + (12 + 239) + (12 + 43) + (12 + 64) + (12 + 18) +
         (12 + 8239) + (12 + 53)
@@ -82,7 +82,7 @@ final class LegacyStorageSnapshotTests: XCTestCase {
         )
         XCTAssertEqual(readUInt32(first, at: 44), UInt32(Self.headerSize))
 
-        // STOR 块持有打包 Flash，后接 P0/P1/P2。
+        // STOR contains packed Flash followed by P0/P1/P2.
         XCTAssertEqual(
             Array(first[Self.storBlockOffset..<(Self.storBlockOffset + 4)]),
             Array("STOR".utf8)
@@ -152,12 +152,12 @@ final class LegacyStorageSnapshotTests: XCTestCase {
         assertRejected(invalidLength, baseline: baseline)
 
         var invalidChipset = valid
-        // MMU 块的 type 字段（首个字节）改为非 'Q'。
+        // Replace the type in the first byte of MMU with a value other than 'Q'.
         invalidChipset[Self.headerSize + (12 + 239) + 12] = 0x58
         assertRejected(invalidChipset, baseline: baseline)
 
         var invalidReturnStackPointer = valid
-        // CORE 块的 rstkp（pc/d0/d1 之后）置为非法槽号 8。
+        // Set rstkp in CORE, after pc/d0/d1, to invalid slot number 8.
         invalidReturnStackPointer[Self.headerSize + 12 + 12] = 8
         assertRejected(invalidReturnStackPointer, baseline: baseline)
 
@@ -310,12 +310,12 @@ final class LegacyStorageSnapshotTests: XCTestCase {
         }
     }
 
-    /// 构造合法 v2 快照验证迁移：header + 裸 CHIPSET + 打包 Flash/P0/P1/P2。
+    /// Build a valid v2 migration fixture with a header, raw CHIPSET, and packed Flash/P0/P1/P2.
     func testV2SnapshotMigrationRestoresLegacyState() {
         let packedROM: [UInt8] = [0x21, 0x43]
         loadROM(packedROM)
 
-        // 裸 CHIPSET：全零，仅 type/端口大小满足 chipset_is_valid。
+        // Zero the raw CHIPSET except for the type and port sizes required by chipset_is_valid.
         let chipsetSize = 8696
         var chipset = [UInt8](repeating: 0, count: chipsetSize)
         chipset[4] = 0x51 // type = 'Q'

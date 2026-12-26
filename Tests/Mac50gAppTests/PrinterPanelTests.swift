@@ -132,7 +132,7 @@ struct PrinterPanelTests {
         }
         #expect(document.frame.height > scroll.contentSize.height)
         #expect(scroll.contentView.bounds.maxY >= document.frame.height - 1)
-        // 即使系统请求常驻滚动条，纸仓仍应与机身中轴对齐。
+        // Keep the paper bay centered on the housing even with always-visible system scrollers.
         #expect(scroll.scrollerStyle == .overlay)
         #expect(scroll.hasVerticalScroller)
         #expect(scroll.contentSize.width == body.bounds.width)
@@ -207,7 +207,7 @@ struct PrinterPanelTests {
         let preview = try #require(attachment.image(forBounds: NSRect(origin: .zero, size: original.size),
                                                     textContainer: document.textContainer, characterIndex: index))
         #expect(preview !== original && preview.size == original.size)
-        // 只检查行号栏的明暗对比，正文和图形均在右侧文本容器内。
+        // Check contrast only in the line-number gutter. Text and graphics sit in the container to its right.
         let gutter = NSRect(x: 0, y: document.visibleRect.minY + 20,
                             width: document.textContainerOrigin.x, height: 40)
         let sample = try #require(document.bitmapImageRepForCachingDisplay(in: gutter))
@@ -257,7 +257,7 @@ struct PrinterPanelTests {
         }
         #expect(actions.allSatisfy { $0.isEnabled })
         #expect(panel.deck.powerButton.toolTip?.contains(english ? "Ready" : "就绪") == true)
-        // 在同一纸卷上更改语言，不能重开会话、改变电源状态或释放文档。
+        // Switch language on the same roll while preserving the session, power state, and document.
         verifyLanguageSwitch(printer: printer, panel: panel)
         #expect(try await session.copyPrinterRawData() == bytes)
         panel.deck.advanceButton.performClick(nil)

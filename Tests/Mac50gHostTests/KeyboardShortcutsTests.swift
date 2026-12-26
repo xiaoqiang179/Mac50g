@@ -20,7 +20,7 @@ final class KeyboardShortcutsTests: XCTestCase {
                 guard let key else { continue }
                 XCTAssertEqual(key.matrixBinding?.row, UInt8(row), key.rawValue)
                 XCTAssertEqual(key.matrixBinding?.mask, UInt16(1) << column, key.rawValue)
-                // 直接对照独立键表，避免键名互换或输入转换出错仍通过坐标集合检查。
+                // Compare an independent key table to catch swapped names or mapping errors a coordinate set would miss.
                 let targets = KeyboardMatrixKey.targets(for: key)
                 XCTAssertEqual(targets.count, 1, key.rawValue)
                 let target = try XCTUnwrap(targets.first)

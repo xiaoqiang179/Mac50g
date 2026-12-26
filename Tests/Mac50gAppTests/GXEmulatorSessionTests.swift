@@ -36,12 +36,12 @@ final class GXEmulatorSessionTests: XCTestCase {
     func testLocal50gGXRoundTripRestoresSeparateCalculations() async throws {
         let env = ProcessInfo.processInfo.environment
         guard let gx = env["HP48GX_ROM"], let q = env["HP50G_ROM"] else {
-            throw XCTSkip("设置 HP48GX_ROM 和 HP50G_ROM 后验证两款机器的本地存档")
+            throw XCTSkip("Set HP48GX_ROM and HP50G_ROM to verify local documents for both models.")
         }
         let support = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: support) }
 
-        // 每次只创建一个会话。由 C ABI 按周期驱动暂停的内核，存取走真实的会话和临时存档。
+        // Use one session at a time. Drive the paused core by C ABI cycles and use real session I/O in temporary storage.
         func run(_ model: HPEmu48LegacyModel, restoring: Bool) throws -> String {
             let isGX = model == HPEmu48LegacyModel48GX
             let session = EmulatorSession(audioEnabled: false, model: model, applicationSupport: support)
@@ -66,7 +66,7 @@ final class GXEmulatorSessionTests: XCTestCase {
                         try machine.tap(XCTUnwrap(KeyboardMatrixKey.targets(for: .soft6).first),
                                         releaseMilliseconds: 3_800)
                     }
-                    // 2.15 冷启动进入 RPN，设为十进制后计算 4 + 3。
+                    // Cold-boot 2.15 in RPN, select decimal mode, then calculate 4 + 3.
                     let keys: [HP50gKey] = [.mode, .soft2, .down, .soft6, .soft6,
                                            .alpha, .alpha, .soft4, .soft5, .soft3, .enter,
                                            .four, .enter, .three, .add]
@@ -99,7 +99,7 @@ final class GXEmulatorSessionTests: XCTestCase {
         XCTAssertEqual(try run(HPEmu48LegacyModel50g, restoring: true), qFrame)
         XCTAssertEqual(try run(HPEmu48LegacyModel48GX, restoring: true), gxFrame)
 
-        // 同一扇窗口导入旧版自动存档，保存为含 ROM 的独立文档，再通过“最近打开”恢复。
+        // In one window, import legacy autosaves, save standalone documents with ROMs, then restore via Open Recent.
         _ = NSApplication.shared
         let controller = CalculatorWindowController(
             session: EmulatorSession(audioEnabled: false, applicationSupport: support, documentMode: true),
@@ -188,7 +188,7 @@ final class GXEmulatorSessionTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let gxROM = directory.appendingPathComponent("gx")
         let qROM = directory.appendingPathComponent("q")
-        // GOTO 自循环，可在没有用户 ROM 的情况下检查 worker 是否仍在推进。
+        // A GOTO loop lets us check worker progress without a user ROM.
         var bytes = Data(repeating: 0xFF, count: 524_288)
         bytes[0] = 0xF6
         try bytes.write(to: gxROM)
@@ -233,7 +233,7 @@ final class GXEmulatorSessionTests: XCTestCase {
     @MainActor
     func testLocalGXWorkerMatrixAndLCD() async throws {
         guard let path = ProcessInfo.processInfo.environment["HP48GX_ROM"] else {
-            throw XCTSkip("设置 HP48GX_ROM 后运行 48GX 实时 worker 抽样")
+            throw XCTSkip("Set HP48GX_ROM to sample the live 48GX worker.")
         }
         let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false,
                                       model: HPEmu48LegacyModel48GX)

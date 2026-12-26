@@ -10,7 +10,7 @@ struct AgentDebuggerRoutingTests {
     func recordedSDKRequestsReachTheWindowThroughMenuAndWebKit() async throws {
         let env = ProcessInfo.processInfo.environment
         let directory = try #require(env["MAC50G_DEBUGGER_TEST_FIXTURE"])
-        // 只在联调进程使用单独的记录目录，避免主菜单默认进入个人会话列表。
+        // Isolate the integration process’s log directory so the main menu cannot open personal sessions.
         try #require(directory == env["MAC50G_AGENT_LOG_DIR"])
         try #require(URL(fileURLWithPath: directory).lastPathComponent.hasPrefix("mac50g-debugger-check-"))
         let app = NSApplication.shared
@@ -71,7 +71,7 @@ struct AgentDebuggerRoutingTests {
         controller.close()
         #expect(!browser.watching)
 
-        // 在 WebKit 主文档里触发实际消息桥。loadHTMLString 不需要联网，也不加载助手或 ROM。
+        // Exercise the real bridge in WebKit’s main frame. loadHTMLString needs no network, assistant, or ROM.
         let config = WKWebViewConfiguration()
         let handler = AIDebuggerScriptHandler()
         handler.allowedPort = 34567

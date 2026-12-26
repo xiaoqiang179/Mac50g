@@ -18,7 +18,7 @@ final class KMLModifierKeyTrackerTests: XCTestCase {
         var tracker = KMLModifierKeyTracker()
         _ = tracker.flagsChanged(keyCode: 56, virtualKey: 0x10, groupPressed: true, physicalPressed: true)
         tracker.reset()
-        // 恢复焦点后右侧仍按住，左侧松开；左侧设备位为false，不能从合并true猜成按下。
+        // On refocus the right side is held. A combined flag cannot override the left device bit’s released state.
         XCTAssertTrue(tracker.flagsChanged(keyCode: 56, virtualKey: 0x10,
                                           groupPressed: true, physicalPressed: false).isEmpty)
         XCTAssertTrue(tracker.flagsChanged(keyCode: 60, virtualKey: 0x10,

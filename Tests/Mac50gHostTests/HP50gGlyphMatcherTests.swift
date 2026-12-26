@@ -68,7 +68,7 @@ final class HP50gGlyphMatcherTests: XCTestCase {
     func testInsertsSpaceAcrossColumnGap() {
         var frame = blankFrame()
         place(code: 0x31, at: 0, 16, in: &frame)   // '1'
-        place(code: 0x32, at: 24, 16, in: &frame)  // '2' 隔了几列
+        place(code: 0x32, at: 24, 16, in: &frame)  // Leave a few columns before '2'.
         XCTAssertEqual(
             HP50gGlyphMatcher.recognize(pixels: frame), "1 2")
     }
@@ -106,7 +106,7 @@ final class HP50gGlyphMatcherTests: XCTestCase {
     }
 
     func testRealROMHeaderPixelsMatchMiniFontBitForBit() {
-        // 来自真实 2.15 ROM 的 hpemu48_legacy_copy_lcd_frame；只保留 header 的 72 列。
+        // Keep only 72 header columns from hpemu48_legacy_copy_lcd_frame on a real 2.15 ROM.
         let observedRows = [
             "##...#..##......#.#.#.#.###.....#.#.###.#.#....###...........#..#.#..#..",
             "#.#.#.#.#.#.....#.#.#.#...#.....#.#.#...#.#....##.#.###......#..#.#..#..",
@@ -143,7 +143,7 @@ final class HP50gGlyphMatcherTests: XCTestCase {
     }
 
     func testRealROMInvertedMenuPixelsMatchMiniFontBitForBit() {
-        // 同一真实 2.15 ROM LCD dump 的完整 y=73...79 菜单区。
+        // Complete menu region at y=73...79 from the same real 2.15 ROM LCD dump.
         let observedRows = [
             "#####################.#####################.#####################.#####################.#####################.#####################",
             "###...#..##...#...###.###.#.#...#...#.#.###.#####..###..#.#######.####..#...##.##.#####.#..##.#.#..###..#...#.##..#.###...##.##..##",
@@ -213,8 +213,8 @@ final class HP50gGlyphMatcherTests: XCTestCase {
     }
 
     func testRecognizesInvertedSelectedMenuItemInMainArea() {
-        // 反色选中项：主显示区 y=20..<26 整行黑底、白字 MiniFont "EDIT"，
-        // 模拟列表菜单中被高亮选中的条目（正色匹配会漏掉）。
+        // White MiniFont "EDIT" on a solid black row at y=20..<26 models an inverted selection
+        // in the main area that normal-polarity matching would miss.
         var frame = blankFrame()
         let bandTop = 20
         for row in 0..<6 {
@@ -237,17 +237,17 @@ final class HP50gGlyphMatcherTests: XCTestCase {
     }
 
     func testInvertedMatchingDoesNotFakeNormalTextAsInverted() {
-        // 普通黑字白底正文不应被反相匹配误读；反相匹配只应作用于黑底行段。
+        // Restrict inverse matching to dark row segments to avoid false matches on ordinary black-on-white text.
         var frame = blankFrame()
-        place(code: 0x37, at: 0, 16, in: &frame)  // '7'（正常黑字）
+        place(code: 0x37, at: 0, 16, in: &frame)  // A regular black '7'.
         XCTAssertEqual(
             HP50gGlyphMatcher.recognizeDisplay(pixels: frame),
             "7"
         )
     }
     func testRealROMMenuScreenRecognizesInvertedSelection() {
-        // 真实 2.15 ROM 的 APPS 目录屏：header 反色标题「1.Plot functions…」
-        // 与正色列表项并存，反相匹配应能读出高亮/标题文字。
+        // A real 2.15 APPS directory screen combines the inverted title “1.Plot functions…”
+        // with ordinary list items. Verify that matching preserves highlighted titles too.
         let observedRows = [
             "...................................................................................................................................",
             "...................................................................................................................................",
@@ -337,7 +337,7 @@ final class HP50gGlyphMatcherTests: XCTestCase {
             }
         }
         let text = HP50gGlyphMatcher.recognizeDisplay(pixels: frame)
-        XCTAssertTrue(text.contains("Plot functions"), "应识别出反色标题，实际：\(text)")
-        XCTAssertTrue(text.contains("Numeric solver"), "正色列表项不应丢失，实际：\(text)")
+        XCTAssertTrue(text.contains("Plot functions"), "Expected the inverted title in \(text).")
+        XCTAssertTrue(text.contains("Numeric solver"), "Expected the normal-polarity list item in \(text).")
     }
 }

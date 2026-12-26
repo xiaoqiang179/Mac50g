@@ -115,7 +115,7 @@ final class LegacyRedeyeTests: XCTestCase {
 
     func testRedeyeDecodesValidAndCorrectableFrames() {
         hpemu48_legacy_probe_advance_cycles(321)
-        // 固定向量来自 0xD41：校验位 0xD、数据字节 0x41。
+        // Fixed vector 0xD41 has check bits 0xD and data byte 0x41.
         writeHalfBits([
             0, 0, 0, 1, 1, 1,
             1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0,

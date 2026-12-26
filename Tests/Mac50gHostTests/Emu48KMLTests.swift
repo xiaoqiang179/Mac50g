@@ -232,7 +232,7 @@ struct Emu48KMLTests {
         runtime.runScancode(65, pressed: false)
         runtime.runScancode(67, pressed: false)
 
-        // 解释器保留原版每个按钮的边沿；宿主可按 ID 独立持有同位/重叠来源。
+        // Preserve upstream per-button edges so the host can track overlapping sources independently by ID.
         #expect(events == [
             .init(11, 4, 8, true), .init(29, 4, 8, true), .init(42, 4, 24, true),
             .init(29, 4, 8, false), .init(11, 4, 8, false), .init(42, 4, 24, false)
@@ -361,7 +361,7 @@ struct Emu48KMLTests {
         #expect(events.isEmpty)
         #expect(runtime.skin.buttons.indices.allSatisfy { !runtime.isButtonPressed(at: $0) })
 
-        // NoHold 仅改变鼠标点击语义；Scancode Press/Map 仍真正产生矩阵按下。
+        // NoHold affects mouse clicks only. Scancode Press/Map must still press the matrix.
         runtime.runScancode(65, pressed: true)
         runtime.resetInput()
         #expect(events == [.init(9, 4, 8, true), .init(9, 4, 8, false)])

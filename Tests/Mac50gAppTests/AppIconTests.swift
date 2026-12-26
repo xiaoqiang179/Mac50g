@@ -17,7 +17,7 @@ struct AppIconTests {
         try #require(calculator["image-name"] as? String == "Calculator.png")
         try #require(window["image-name"] as? String == "Window.svg")
 
-        // 画布四角交给系统遮罩。背景不能预先挖掉圆角。
+        // Let the system mask the corners. Keep the background square.
         let svg = try #require(NSImage(contentsOf: icon.appending(path: "Assets/Window.svg")))
         let tiff = try #require(svg.tiffRepresentation)
         let background = try #require(NSBitmapImageRep(data: tiff))
@@ -28,7 +28,7 @@ struct AppIconTests {
             }
         }
 
-        // 只检查机身，透明留白可以越界。位置以画布中心为原点，向下为正。
+        // Check only the housing. Transparent margins may extend past the canvas. The origin is central, with y down.
         let position = try #require(calculator["position"] as? [String: Any])
         let scale = try #require(position["scale"] as? Double)
         let offset = try #require(position["translation-in-points"] as? [Double])
@@ -45,7 +45,7 @@ struct AppIconTests {
                 let point = CGPoint(x: center.x + (Double(x) - body.size.width / 2) * scale,
                                     y: center.y + (Double(y) - body.size.height / 2) * scale)
                 if !canvas.contains(point), let color = body.colorAt(x: x, y: y), color.alphaComponent > 0.5 {
-                    Issue.record("计算器机身超出图标画布，原图坐标 (\(x), \(y))")
+                    Issue.record("Calculator housing exceeds the icon canvas at source coordinates (\(x), \(y)).")
                     return
                 }
             }

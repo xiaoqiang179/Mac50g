@@ -33,7 +33,7 @@ final class HP50gLCDRecognitionTests: XCTestCase {
     }
 
     func testRealMixedSizeNegativeField() throws {
-        // 真实 ROM LCD 的局部字形，保留逗号下伸笔画、负号与高亮边缘。
+        // Cropped real ROM glyphs retain the comma descender, minus sign, and highlight edge.
         let rows = [
             "...................#######################################################",
             "...................########...##########..###...##.....#########.#####..##",
@@ -59,7 +59,7 @@ final class HP50gLCDRecognitionTests: XCTestCase {
     }
 
     func testNarrowParenthesesAroundRightAlignedNegativeNumber() {
-        // 两列墨迹的左括号下半部也可命中小写 l，右括号恰好落在屏幕边上。
+        // The lower half of the two-column left parenthesis can match a lowercase l. The right one ends at the screen edge.
         draw("X:", x: 90, y: 48)
         draw("-125", x: 105, y: 48)
         for (dy, dx) in [1, 0, 0, 0, 0, 0, 1].enumerated() {
@@ -72,7 +72,7 @@ final class HP50gLCDRecognitionTests: XCTestCase {
     }
 
     func testSparseSoftKeysKeepTheirPositionsAndPolarity() {
-        // ROM 启动确认框，只有首尾两格有黑底。
+        // Only the outer two slots have dark backgrounds in the ROM boot prompt.
         let rows = [
             "#####################.........................................................................................#####################",
             "#####.#.#...##..#####.........................................................................................#######.##.#...######",

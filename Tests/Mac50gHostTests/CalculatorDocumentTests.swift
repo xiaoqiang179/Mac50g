@@ -20,7 +20,7 @@ final class CalculatorDocumentTests: XCTestCase {
             hpemu48_legacy_unload_rom()
             let bytes = try original.encode()
             XCTAssertEqual(bytes, try original.encode())
-            // 固定头、校验和、两或三个块头，未改写 Flash 时没有差量记录。
+            // Fixed header, checksum, and two or three chunk headers. Unmodified Flash contributes no delta records.
             let expected = original.snapshot.count + (model == q ? 128 : 120 + original.rom.count)
             XCTAssertEqual(bytes.count, expected)
             var sliced = Data([0xAA])
@@ -76,7 +76,7 @@ final class CalculatorDocumentTests: XCTestCase {
         XCTAssertEqual(try CalculatorROM.detectModel(in: otherROM), gx)
         let mismatch = CalculatorDocument(id: UUID(), model: gx, rom: otherROM, snapshot: original.snapshot)
         XCTAssertThrowsError(try mismatch.write(to: file)) { XCTAssertEqual($0 as? Failure, .incompatibleSnapshot) }
-        // v3 魔数、版本、机型、ROM 身份、端口、总长、块版本和 MMU 机型。
+        // v3 magic, version, model, ROM identity, ports, total length, chunk version, and MMU model.
         for offset in [0, 8, 12, 16, 24, 28, 40, 44, 52, 48 + 12 + 239 + 12] {
             var state = original.snapshot
             state[offset] ^= 1
@@ -134,7 +134,7 @@ final class CalculatorDocumentTests: XCTestCase {
         for (model, path) in [(gx, "HP48GX-R/gxrom-r"), (q, "HP48gII-49g+-50g-2.15/rom.49g"),
                               (q, "HP49G-2.10/rom.49g")] {
             let file = base.appendingPathComponent(path)
-            guard FileManager.default.fileExists(atPath: file.path) else { throw XCTSkip("缺少本地 ROM \(path)") }
+            guard FileManager.default.fileExists(atPath: file.path) else { throw XCTSkip("Missing local ROM at \(path).") }
             let original = document(model, rom: try Data(contentsOf: file))
             let bytes = try original.encode()
             hpemu48_legacy_unload_rom()

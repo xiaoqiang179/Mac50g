@@ -65,7 +65,7 @@ final class AICredentialScriptHandlerTests: XCTestCase {
     }
 
     func testLegacySettingsIgnoreThinkingAndPreservePreferencesOnSave() throws {
-        // 只写独立测试域，避免访问用户配置或真实钥匙串。
+        // Use a separate test domain to avoid personal settings and the real keychain.
         let suite = "AICredentialScriptHandlerTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -92,7 +92,7 @@ final class AICredentialScriptHandlerTests: XCTestCase {
             XCTAssertNil(result["thinking"])
             XCTAssertEqual(defaults.data(forKey: key), original)
 
-            // 旧页面仍可提交旧字段，但只有当前非敏感偏好允许落盘。
+            // Older pages can send legacy fields. Persist only current nonsensitive preferences.
             legacy["apiKey"] = "test-only"
             _ = try handler.handle(["operation": "write", "value": legacy])
             let saved = try XCTUnwrap(defaults.data(forKey: key))

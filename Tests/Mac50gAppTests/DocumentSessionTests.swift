@@ -9,7 +9,7 @@ final class DocumentSessionTests: XCTestCase {
 
     private var gxROM: Data {
         var rom = Data(repeating: 0xff, count: 524_288)
-        rom[0] = 0xf6 // GOTO 自循环，运行中可连续观察周期推进。
+        rom[0] = 0xf6 // A GOTO loop makes cycle progress observable throughout execution.
         return rom
     }
 
@@ -21,7 +21,7 @@ final class DocumentSessionTests: XCTestCase {
         let gxStores = try EmulatorSession.stateStores(for: gx, applicationSupport: support)
         let qROM = Data(count: 2_097_152)
         let gxROM = self.gxROM
-        // 合法外层里的无效核心快照。如果自动加载这两个旧档，任何一次打开都会失败。
+        // Each valid envelope has an invalid core snapshot. Automatically loading either legacy file would fail the open.
         try qStores.machine.save(payload: Data([0x51]), forROM: qROM)
         try gxStores.machine.save(payload: Data([0x47]), forROM: gxROM)
 
@@ -89,14 +89,14 @@ final class DocumentSessionTests: XCTestCase {
         let current = try session.replacingDocument(rom, model: gx, snapshot: nil).session
         current.start { _ in }
         current.setMatrixKey(output: 2, input: 0x03, pressed: true)
-        // 查询和取样同步经过 worker 的相邻指令批次，不依赖墙钟等待。
+        // Synchronize queries and samples through adjacent worker instruction batches without wall-clock waits.
         let before = current.copyControlState().state.cycles
         _ = try current.captureDocumentSnapshot()
         let held = try current.captureDocumentSnapshot()
         XCTAssertGreaterThan(current.copyControlState().state.cycles, before)
         current.stop()
 
-        // 暂停后通过原生 ABI 原样读回快照，确认导出没有中断长按。
+        // Read the paused snapshot through the native ABI to verify that export preserved the held key.
         let status = held.withUnsafeBytes {
             hpemu48_legacy_restore_storage_snapshot($0.bindMemory(to: UInt8.self).baseAddress, $0.count)
         }

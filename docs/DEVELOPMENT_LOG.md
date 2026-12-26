@@ -291,3 +291,14 @@ Append corrections with a clear reference to the original claim. See the
 - All 369 package tests passed with local loopback (324 agent, 17 MCP and 28
   shared). The workspace type check passed. Ran CodeGraph sync and checked
   whitespace.
+
+## 2026-12-26 — 0634 — Make native regression output actionable in English
+
+- Translated 123 test comment lines and 16 failure or skip diagnostics across the
+  native tests. Kept test predicates, localized expected values, device markers
+  and multilingual fixtures unchanged.
+- The serial Swift run had no failures with local 50g and 48GX firmware and a
+  Calypso skin. The Real 48GX KML was unavailable. The two opt-in entry points
+  were exercised separately by eval:smoke and eval:debugger. The latter verified
+  the SDK fixture, AppKit menu and WebKit route. Ran CodeGraph sync and checked
+  whitespace.

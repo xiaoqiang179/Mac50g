@@ -2,7 +2,7 @@ import XCTest
 @testable import Mac50gHost
 
 final class HP50gInvertedDisplayTests: XCTestCase {
-    // 真实运行会话的 read_display 原始 131×80 LCD dump，PLOT SETUP / Y-Slice。
+    // Raw 131×80 read_display LCD dump from a live PLOT SETUP / Y-Slice session.
     private let plotSetup = """
 #.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.............................................#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#
 .#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#..##..#....#..###......##.###.###.#.#.##...#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.

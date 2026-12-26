@@ -4,7 +4,7 @@ import Testing
 
 @Suite(.serialized) @MainActor
 struct CalculatorWorkspaceTests {
-    // 直接走控件的 target/action，避免在 Swift Testing 的主循环中嵌套 AppKit 按压动画。
+    // Drive target/action directly to avoid nesting AppKit press animations in the Swift Testing event loop.
     private func press(_ button: NSButton) {
         #expect(button.isEnabled)
         button.setNextState()
@@ -51,7 +51,7 @@ struct CalculatorWorkspaceTests {
                 panel.view.layoutSubtreeIfNeeded()
                 #expect(content.view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
                 #expect(window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == name)
-                // 在窗口按钮背后和空白内容区取样，避开工具栏、纸头和切刀。
+                // Sample behind window buttons and in empty content, away from the toolbar, leading paper edge, and cutter.
                 let bounds = panel.view.bounds
                 let bitmap = try #require(panel.view.bitmapImageRepForCachingDisplay(in: bounds))
                 panel.view.cacheDisplay(in: bounds, to: bitmap)
@@ -246,7 +246,7 @@ struct CalculatorWorkspaceTests {
         let workspace = controller.workspace
         let controls = workspace.controls
         #expect(controls.printer.state == .off && controls.assistant.state == .off)
-        // 尚无面板工厂时，NSButton 的自动切换必须被撤销。
+        // Undo the automatic NSButton toggle while there is no panel factory.
         press(controls.assistant)
         #expect(controls.assistant.state == .off)
         workspace.assistantAvailable = false

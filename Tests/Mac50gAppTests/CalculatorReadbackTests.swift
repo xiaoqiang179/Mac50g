@@ -22,7 +22,7 @@ struct CalculatorReadbackTests {
             keyboardPending: pending,
             readDepth: { $0?.pointee = depth; return depthStatus },
             pick: { level, buffer, capacity, written in
-                // 与 C ABI 一致，容量不足时只报告所需长度，不能写出边界。
+                // A short buffer must receive only the required size, matching the C ABI without writing past its bounds.
                 let (status, data) = pick(level, capacity)
                 written?.pointee = data.count
                 guard data.count <= capacity else { return HPEmu48LegacyStatusBufferTooSmall }
@@ -34,7 +34,7 @@ struct CalculatorReadbackTests {
 
     @Test func invalidAndUnstableStatesNeverReadObjectsOrReportEmptyStacks() {
         func unexpected(_ level: UInt32, _ capacity: Int) -> (HPEmu48LegacyStatus, Data) {
-            Issue.record("不可读时不应进入 Pick")
+            Issue.record("An unreadable stack must never reach Pick.")
             return (HPEmu48LegacyStatusInvalidArgument, Data())
         }
         #expect(capture(depth: 0, pick: unexpected) == .captured([]))

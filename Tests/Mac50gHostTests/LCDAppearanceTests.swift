@@ -76,25 +76,25 @@ final class LCDAppearanceTests: XCTestCase {
     }
 
     func testHighlightPeaksAtDiagonalCenter() {
-        // diagonal = u*0.55 + v*0.45；v=0 时峰值位于 u=0.22/0.55=0.4。
+        // With diagonal = u*0.55 + v*0.45 and v=0, the peak occurs at u=0.22/0.55=0.4.
         let peak = LCDGlassHighlight.intensity(u: 0.4, v: 0)
         XCTAssertEqual(peak, 1, accuracy: 0.001)
 
-        // 远离峰值的右下角衰减到 0。
+        // The distant lower-right corner fades to 0.
         XCTAssertEqual(LCDGlassHighlight.intensity(u: 1, v: 1), 0, accuracy: 0.0001)
     }
 
     func testHighlightRisesThenFallsAlongU() {
         let v: Float = 0
         var previous = LCDGlassHighlight.intensity(u: 0, v: v)
-        // 从 u=0 到峰值 u=0.4 单调上升。
+        // Rise monotonically from u=0 to the peak at u=0.4.
         for i in 1...4 {
             let u = Float(i) / 10
             let intensity = LCDGlassHighlight.intensity(u: u, v: v)
             XCTAssertGreaterThanOrEqual(intensity, previous)
             previous = intensity
         }
-        // 从峰值 u=0.4 到 u=1 单调下降。
+        // Fall monotonically from the peak at u=0.4 to u=1.
         for i in 5...10 {
             let u = Float(i) / 10
             let intensity = LCDGlassHighlight.intensity(u: u, v: v)

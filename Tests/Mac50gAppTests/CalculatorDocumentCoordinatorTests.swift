@@ -145,7 +145,7 @@ final class CalculatorDocumentCoordinatorTests: XCTestCase {
             let original = f.controller.session
             XCTAssertFalse(f.documents.prepareToTerminate())
             f.dialogs.leave = .save
-            XCTAssertFalse(f.documents.prepareToTerminate()) // 取消另存为面板
+            XCTAssertFalse(f.documents.prepareToTerminate()) // Cancel the Save As panel.
             f.dialogs.destination = root.appendingPathComponent("missing/target.mac50g")
             f.dialogs.selectedROM = f.rom
             f.documents.newCalculator()
@@ -187,7 +187,7 @@ final class CalculatorDocumentCoordinatorTests: XCTestCase {
                 saved = try Data(contentsOf: f.first)
                 try f.documents.checkpoint()
                 XCTAssertEqual(try Data(contentsOf: f.first), saved)
-                // 模拟崩溃，跳过 prepareToTerminate。
+                // Simulate a crash by skipping prepareToTerminate.
             }
             do {
                 let f = Fixture(root: root, defaults: defaults)
@@ -308,7 +308,7 @@ final class CalculatorDocumentCoordinatorTests: XCTestCase {
             let shared = URL(fileURLWithPath: #filePath)
                 .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
                 .appendingPathComponent("emu48/roms/HP49G-2.10/rom.49g")
-            guard FileManager.default.fileExists(atPath: shared.path) else { throw XCTSkip("缺少共用镜像 2.10") }
+            guard FileManager.default.fileExists(atPath: shared.path) else { throw XCTSkip("Missing shared 2.10 image.") }
             try f.documents.create(from: f.rom)
             let old = f.controller.session
             try f.documents.create(from: shared)

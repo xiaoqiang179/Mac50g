@@ -81,7 +81,7 @@ struct LanguageSwitchTests {
             try text.write(to: folder.appending(path: file), atomically: true, encoding: .utf8)
         }
         L10n.preference = .english
-        // 与其他套件共用 NSApplication，离屏验证控件与资源，避免窗口抢占焦点或结束测试进程。
+        // Test offscreen because suites share NSApplication. Avoid taking focus or terminating the test host.
         let about = AboutWindowController(licenseDirectory: folder)
         let viewer = about.licenses
         #expect(about.licensesButton.target === about)
@@ -106,7 +106,7 @@ struct LanguageSwitchTests {
         #expect(viewer.picker.titleOfSelectedItem == "AI 助手后端依赖")
         #expect(viewer.textView.string == "Vercel")
 
-        // 只有发布包随附具体提交和源码校验值。
+        // Only release bundles identify the exact commit and source checksum.
         try "SHA-256".write(to: folder.appending(path: "SOURCE_MANIFEST.txt"), atomically: true, encoding: .utf8)
         let release = LicenseWindowController(directory: folder)
         release.picker.selectItem(at: files.count)

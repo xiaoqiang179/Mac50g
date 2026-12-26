@@ -2000,7 +2000,7 @@ final class Emu48LegacyCoreTests: XCTestCase {
                 break
             }
         }
-        XCTAssertTrue(matched, "未在预期步数内执行到 HP50g ROM 的首个 BUSCC")
+        XCTAssertTrue(matched, "The HP 50g ROM did not reach its first BUSCC within the expected step count.")
     }
 
     func testRepositoryROMWakesFromFirstShutdownWithoutExecutingOpcodes() throws {

@@ -10,7 +10,7 @@ final class ROMReplacementTests: XCTestCase {
     @MainActor
     func testFirstLoadAndSameROMReuseSessionThenRetireOldWorker() async throws {
         var rom = Data(repeating: 0xff, count: 2_097_152)
-        rom[0] = 0xf6 // GOTO 自循环
+        rom[0] = 0xf6 // GOTO self-loop.
         let gxROM = Data(repeating: 0x32, count: 524_288)
         let current: EmulatorSession
         weak var previous: EmulatorSession?
@@ -22,7 +22,7 @@ final class ROMReplacementTests: XCTestCase {
             XCTAssertEqual(first.result.memory, .fresh)
             let identity = try XCTUnwrap(old.copyCalculatorReadback().identity)
             XCTAssertEqual(identity.model, "HP50g")
-            XCTAssertNil(identity.rom) // 合法长度的测试镜像也不能冒充可信 ROM。
+            XCTAssertNil(identity.rom) // A valid image size alone cannot establish ROM trust.
             old.start { _ in }
             old.holdKey(.enter, down: true)
             try await Task.sleep(for: .milliseconds(40))
@@ -70,7 +70,7 @@ final class ROMReplacementTests: XCTestCase {
         let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
         defer { session.stop() }
         var rom = Data(repeating: 0xff, count: 2_097_152)
-        rom[0] = 0xf6 // 自循环镜像，只用于检验真实 worker 的会话边界。
+        rom[0] = 0xf6 // Loop only to test real worker session boundaries.
         _ = try session.replacingROM(rom, model: q)
         let before = try XCTUnwrap(session.copyCalculatorReadback().identity)
         XCTAssertFalse(session.enqueueControlTap(.one, holdMilliseconds: 60, sessionID: before.id))
@@ -107,7 +107,7 @@ final class ROMReplacementTests: XCTestCase {
             XCTAssertEqual(response.result, .object(["accepted": .array(keys.map(ControlJSONValue.string)),
                                                     "cancelled": .bool(false), "rejected": .array([])]))
         }
-        // 只有 worker 写矩阵记录，主线程在 stop 屏障后再读取。首键落下后暂停，确定地交接两把锁。
+        // Only the worker records edges. Read after stop. Pause on the first press to hand off both locks safely.
         final class Trace: @unchecked Sendable { var edges: [KeyboardMatrixChange] = [] }
         let trace = Trace()
         let entered = DispatchSemaphore(value: 0)
@@ -126,7 +126,7 @@ final class ROMReplacementTests: XCTestCase {
         let old = try lock()
         press(old, ["one", "two"])
         XCTAssertEqual(entered.wait(timeout: .now() + 1), .success)
-        // 即使旧令牌尚未归还，终止消息之后才抵达的请求也不能重新发键。
+        // Reject requests arriving after termination even while the previous token is outstanding.
         let stop = handler.handle(ControlRequest(jsonrpc: "2.0", id: 1, method: "cancel",
                                                 params: ["token": old, "stopInput": .bool(true)]))
         XCTAssertEqual(stop.result, .object(["ok": .bool(true), "inputStopped": .bool(true)]))
@@ -155,7 +155,7 @@ final class ROMReplacementTests: XCTestCase {
     @MainActor
     func testLocal50gReadbackTracksROMAndLatchedModifiersAfterRelease() throws {
         guard let path = ProcessInfo.processInfo.environment["HP50G_ROM"] else {
-            throw XCTSkip("设置 HP50G_ROM 后验证 2.15 的修饰键锁存状态")
+            throw XCTSkip("Set HP50G_ROM to check latched modifiers on 2.15.")
         }
         let rom = try EmulatorSession.prepareROM(at: URL(fileURLWithPath: path), model: q)
         let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
@@ -179,7 +179,7 @@ final class ROMReplacementTests: XCTestCase {
         try machine.advance(milliseconds: 3_500)
         try tap(.soft6)
         try tap(.soft6)
-        // 键盘队列已经排空，ROM 仍可能等待下一键；只看 pending 或 LCD 正文都不足以判断。
+        // The ROM may still await a key after the queue drains. Neither pending nor LCD body text alone can tell us.
         let steps: [(HP50gKey, UInt8)] = [
             (.leftShift, 1), (.leftShift, 0), (.rightShift, 2), (.rightShift, 0),
             (.alpha, 4), (.alpha, 4), (.alpha, 0)
@@ -240,7 +240,7 @@ final class ROMReplacementTests: XCTestCase {
     func testLocalROMRoundTripPreservesGXCalculation() throws {
         let env = ProcessInfo.processInfo.environment
         guard let gxPath = env["HP48GX_ROM"], let qPath = env["HP50G_ROM"] else {
-            throw XCTSkip("设置 HP48GX_ROM 和 HP50G_ROM 后验证同一进程交接")
+            throw XCTSkip("Set HP48GX_ROM and HP50G_ROM to verify handoff in one process.")
         }
         let support = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: support) }

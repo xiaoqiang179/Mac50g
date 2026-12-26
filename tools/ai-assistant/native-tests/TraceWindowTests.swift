@@ -31,7 +31,7 @@ struct TraceWindowTests {
         #expect(timeline.selected?.id == 2)
     }
 
-    // 用合成记录验证原生事件路由，不依赖个人对话、在线模型或运行中的计算器。
+    // Exercise native routing with synthetic records, without personal chats, online models, or a running calculator.
     @Test func debuggerFollowsLocalRecordsAndClosesIndependently() async throws {
         _ = NSApplication.shared
         let previous = L10n.preference
@@ -85,7 +85,7 @@ struct TraceWindowTests {
         #expect(browser.inspector.text.string.contains("连续提案被拒，已达上限  2/2"))
         #expect(browser.inspector.text.string.contains("retry_before_input"))
         #expect(browser.history.rows.count == 3)
-        // 直接派发已接线的控件动作，避免按钮点击动画和预览面板争用测试宿主的主事件循环。
+        // Dispatch wired actions directly so button animations and previews never compete for the main event loop.
         let related = browser.related
         related.state = .on
         #expect(related.sendAction(related.action, to: related.target))
@@ -148,7 +148,7 @@ struct TraceWindowTests {
         browser.timeline.filter.stringValue = "RANM"
         browser.timeline.controlTextDidChange(.init(name: NSControl.textDidChangeNotification))
         #expect(browser.timeline.outline.numberOfRows == 2)
-        // 在同一条回复上再次点运行链接，不能被之前留在时间线中的筛选条件和对比页遮住首错。
+        // Reopening the run link on the same reply must reveal the first error despite old filters or the comparison tab.
         controller.present(runID: id)
         for _ in 0..<100 where browser.timeline.selected?.error["code"].text != "invalid_input" {
             try await Task.sleep(for: .milliseconds(20))
@@ -165,7 +165,7 @@ struct TraceWindowTests {
         #expect(!browser.export.isEnabled)
         #expect(browser.timeline.run == nil)
         #expect(pin.title == L10n.app("debug.pin"))
-        // 上次定位的回复已不存在时，不能默默切换另一条运行。从菜单进入时也不应一直等失效编号。
+        // A stale reply link cannot silently select another run. Opening from the menu must also clear the stale ID.
         controller.present(runID: UUID())
         try await Task.sleep(for: .milliseconds(150))
         #expect(browser.timeline.run == nil)

@@ -187,7 +187,7 @@ struct CalculatorFaceTests {
             let bounds = control.bounds
             let bitmap = try #require(control.bitmapImageRepForCachingDisplay(in: bounds))
             control.cacheDisplay(in: bounds, to: bitmap)
-            // 在主标左侧取样，避开文字、双色条和倒角。圆盘取各扇区靠近圆心处。
+            // Sample left of the legend, clear of text, stripes, and bevels. Sample each disc sector near the center.
             var sample = NSPoint(x: 12, y: 18)
             if let tip = cap.direction?.iconCenter(in: bounds) {
                 sample = NSPoint(x: (bounds.midX + tip.x) / 2, y: (bounds.midY + tip.y) / 2)
@@ -255,7 +255,7 @@ struct CalculatorFaceTests {
         let root = try #require(window.contentView)
         let directions: Set<HP50gKey> = [.up, .down, .left, .right]
 
-        // 统一使用窗口坐标，确保不同层级的 flipped 视图也能正确区分上下。
+        // Window coordinates preserve vertical ordering across nested flipped views.
         func hit(_ point: NSPoint) -> HP50gKey? {
             let position = root.superview?.convert(point, from: nil) ?? point
             return (root.hitTest(position) as? CalculatorKeyControl)?.calculatorKey

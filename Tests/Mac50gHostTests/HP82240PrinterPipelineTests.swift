@@ -236,7 +236,7 @@ final class HP82240PrinterPipelineTests: XCTestCase {
             _ = pipeline.takeSnapshot()
             let paper = pipeline.readPaperForControl(maximumBytes: bytes.count)
             guard case .captured(let id, let data) = paper else {
-                XCTFail("预期可用纸带")
+                XCTFail("Expected an available paper roll.")
                 throw CocoaError(.fileReadUnknown)
             }
             XCTAssertEqual(data, Data(bytes))
@@ -282,7 +282,7 @@ final class HP82240PrinterPipelineTests: XCTestCase {
         XCTAssertEqual(pipeline.readPaperForControl(maximumBytes: 1), .unavailable)
         XCTAssertEqual(pipeline.takeSnapshot().rawData, Data([0x42]))
         guard case .captured(_, let raw) = pipeline.readPaperForControl(maximumBytes: 1) else {
-            return XCTFail("替换完成后应能读取")
+            return XCTFail("Expected the paper roll to be readable after replacement.")
         }
         XCTAssertEqual(raw, Data([0x42]))
     }

@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-/// 直接检查源文件。SwiftPM 编译后的字典已经丢失了同名键的重复定义。
+/// Check source files because SwiftPM’s compiled dictionaries lose duplicate key definitions.
 struct LocalizationSourceTests {
     private let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -20,7 +20,7 @@ struct LocalizationSourceTests {
                 if language == "en" { tables[table] = Set(keys) }
             }
         }
-        // 硬件型号、皮肤标题和数值占位符没有可翻译文案。
+        // Hardware models, skin titles, and numeric placeholders have no translatable copy.
         let exceptions: Set<String> = ["Mac50g — HP 50g", "Mac50g — \\(title)", "HP 82240B", "HP 50g", "20×", "0%"]
         let literal = /(?:withTitle:|\.(?:title|toolTip|messageText|informativeText|placeholderString|prompt) =|setAccessibilityLabel\(|labelWithString:|NS(?:Menu|Button)\(title:)\s*"([^"]+)"/
         let lookup = /L10n\.(app|calculator|printer|settings)\(\s*"([A-Za-z0-9_.-]+)"/

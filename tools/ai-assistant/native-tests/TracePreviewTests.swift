@@ -154,7 +154,7 @@ struct TracePreviewTests {
     }
 
     @Test func localEditionsRenderWhenInstalled() throws {
-        // 源码包不含版权手册。开发机安装的原版存在时，核对实际页码和渲染，不把 PDF 放进测试资源。
+        // Check page numbers and rendering only with locally installed manuals. Keep copyrighted PDFs out of fixtures.
         for book in [TraceManualPage.Book.guide, .reference] {
             let roots = TraceManualPage.sources
             guard roots.contains(where: { FileManager.default.fileExists(atPath: $0.appendingPathComponent(book.rawValue).path) })

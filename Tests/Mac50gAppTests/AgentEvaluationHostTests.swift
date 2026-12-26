@@ -5,7 +5,7 @@ import Mac50gHost
 import Testing
 @testable import Mac50g
 
-/// 仅由评测脚本单独启动。每题一个进程，题内各轮共享同一台临时计算器。
+/// Run only from the evaluation script. Each problem gets one process and shares a temporary calculator across turns.
 @MainActor
 struct AgentEvaluationHostTests {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["MAC50G_EVAL_DIR"] != nil))
@@ -13,7 +13,7 @@ struct AgentEvaluationHostTests {
         let environment = ProcessInfo.processInfo.environment
         let directory = try #require(environment["MAC50G_EVAL_DIR"])
 
-        // start(at:) 会先 unlink。只接受当前用户在 /tmp 下新建的独占空目录。
+        // start(at:) unlinks first. Require a new, empty, private directory under /tmp owned by the current user.
         let socket = directory + "/control.sock"
         let files = FileManager.default
         var original = stat()
@@ -42,7 +42,7 @@ struct AgentEvaluationHostTests {
         _ = try session.loadROM(at: URL(fileURLWithPath: rom))
         session.setMatrixObserver { edge in
             guard let name = names[edge.key] else {
-                Issue.record("评测收到未知的按键矩阵位置")
+                Issue.record("The evaluation received an unknown keyboard matrix position.")
                 return
             }
             let line = "{\"key\":\"\(name)\",\"down\":\(edge.pressed)}\n"
@@ -62,13 +62,13 @@ struct AgentEvaluationHostTests {
             var current = stat()
             guard lstat(directory, &current) == 0, current.st_dev == original.st_dev,
                   current.st_ino == original.st_ino else {
-                service.socketPath = nil // 目录已移除或替换，清理时不要碰新目录。
+                service.socketPath = nil // Leave any replacement directory untouched during cleanup.
                 return
             }
             if files.fileExists(atPath: directory + "/stop") { return }
             try await Task.sleep(for: .milliseconds(100))
         }
-        Issue.record("隔离评测宿主等待停止信号超时")
+        Issue.record("Timed out waiting for the isolated evaluation host to receive a stop signal.")
     }
 }
 #endif

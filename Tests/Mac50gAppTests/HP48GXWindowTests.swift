@@ -81,7 +81,7 @@ final class HP48GXWindowTests: XCTestCase {
         controller.loadROM(at: URL(fileURLWithPath: path))
         XCTAssertTrue(controller.canResetCalculatorMemory)
 
-        // SHUTDN 期间只有设备计时器推进。按 1× 等到最短间隔，再查询 worker 的空闲点。
+        // Only device timers advance in SHUTDN. Wait the minimum interval at 1× before querying the idle worker.
         func wait(_ ms: UInt64, idle: Bool = false) async throws {
             try await Task.sleep(for: .milliseconds(ms))
             let deadline = ContinuousClock.now + .seconds(3)
@@ -104,7 +104,7 @@ final class HP48GXWindowTests: XCTestCase {
                 let event = try XCTUnwrap(NSEvent.mouseEvent(
                     with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                     windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-                // XCTest 的离屏窗口不能成为 key window。按命中结果分发给真实 NSControl。
+                // XCTest’s offscreen window cannot become key. Dispatch hit-test results to the real NSControl.
                 if type == .leftMouseDown {
                     hit.mouseDown(with: event)
                     XCTAssertEqual(button.accessibilityValue() as? String, L10n.calculator("key.pressed"))
