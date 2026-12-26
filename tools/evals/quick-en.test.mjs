@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { emptyHandbook } from '../packages/mac50g-agent/dist/src/handbook-content.js'
 import { draftSequence } from '../packages/mac50g-agent/dist/src/sequence/review.js'
-import { batchReview, runBatch } from './agent.mjs'
+import { batchReview, runBatch, trial } from './agent.mjs'
 import { withHost } from './host.mjs'
 import { renderReport } from './report.mjs'
 import { compare, load, planFor, summary } from './score.mjs'
@@ -123,6 +123,38 @@ test('only one 10×10 generation can use the English random matrix grant', async
   assert.equal(await ask(3), false)
   assert.equal(await ask(10), true)
   assert.equal(await ask(10), false)
+})
+
+test('both quick suites use the same English instructions and keep their own questions and replies', async () => {
+  let shared
+  for (const { plan, cases, rows } of [en, zh]) {
+    const target = plan.suite === 'quick-en' ? 'English' : 'Simplified Chinese'
+    let turns = 0
+    for (const row of rows) {
+      const card = cases.get(row.id)
+      const requests = []
+      const evidence = await trial(card, structuredClone(row), {
+        name: 'script', async complete({ system, tools, messages }) {
+          requests.push(structuredClone({ system, tools, messages }))
+          return { kind: 'tool_calls', calls: [{ id: 'pause', name: 'pause_request', arguments: { reason: 'unsupported' } }] }
+        },
+      }, { suite: plan.suite, agentOptions: { deviceAccess: 'disabled' } })
+      assert.equal(requests.length, card.prompts.length)
+      for (const [i, { system, tools, messages }] of requests.entries()) {
+        assert.ok(system.includes('Answer in ' + target))
+        assert.doesNotMatch(JSON.stringify([system, tools]), /\p{Script=Han}/u)
+        const instructions = { system: system.replace('Answer in ' + target, 'Answer in <language>'), tools }
+        shared ??= instructions
+        assert.deepEqual(instructions, shared)
+        // Check the whole message so neither the paired language nor a scoring hint can slip in.
+        const history = i ? 'Recent conversation:\nUser: ' + card.prompts[0] +
+          '\nAssistant: ' + evidence.turns[0].answer + '\n\nCurrent request: ' : ''
+        assert.deepEqual(messages, [{ role: 'user', content: history + card.prompts[i] }])
+        turns++
+      }
+    }
+    assert.equal(turns, 22)
+  }
 })
 
 test('send only English user turns and their own history and bind planning reports to actual evidence', async t => {

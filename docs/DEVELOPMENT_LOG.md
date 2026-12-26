@@ -662,3 +662,12 @@ Append corrections with a clear reference to the original claim. See the
   adapters, including both quick suites and reference corrections. Apart
   from instruction and description text, the payloads matched 5a12feb.
   The checks cover request construction only.
+
+## 2026-12-26 — 0673 — Compare paired prompts without combining evaluation results
+
+- Sent all 22 turns of quick and 22 turns of quick-en through separate
+  scripted trials. Checked every complete user message, including the previous
+  question and answer on follow-ups. The two suites share English instructions
+  and tool definitions after accounting for the requested answer language.
+- All 11 quick, no-device and trial tests passed. The provider paused every
+  request by design. This check supplies no model success rate.
