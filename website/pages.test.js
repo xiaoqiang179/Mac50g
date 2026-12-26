@@ -8,9 +8,9 @@ const root = new URL("https://example.org/Mac50g/");
 const pages = [[zh, "zh-Hans", ""], [en, "en", "en/"]];
 const assets = readdirSync("dist/assets");
 
-// 从部署地址解析资源，防止首页正常而二级入口或换域后的静态资源失效。
+// Resolve assets from the deployed URL to catch broken subpaths and domain changes.
 for (const [copy, lang, path] of pages) {
-  test(lang + " 入口和语言链接均在项目子目录内", () => {
+  test(lang + " entry point and language links stay under the project path", () => {
     const html = readFileSync("dist/" + path + "index.html", "utf8");
     const page = new URL(path, root);
     assert.ok(html.includes('<html lang="' + lang + '"'));
@@ -29,7 +29,7 @@ for (const [copy, lang, path] of pages) {
   });
 }
 
-test("中英文内容、演示步骤和产品截图一一对应", () => {
+test("English and Chinese pages have matching content, demo steps, and screenshots", () => {
   assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort());
   for (const key of ["nav", "steps", "start", "faqs", "images", "captions"]) {
     assert.equal(zh[key].length, en[key].length);
@@ -47,7 +47,7 @@ test("中英文内容、演示步骤和产品截图一一对应", () => {
   }
 });
 
-test("发布目录只包含站点静态文件，随附字体和组件许可", () => {
+test("Build includes only static site files and the font and component notices", () => {
   const notices = readFileSync("dist/THIRD-PARTY.txt", "utf8");
   for (const item of ["@fontsource/ibm-plex-mono", "@fontsource/ibm-plex-serif", "@base-ui/react", "lucide-react"]) {
     assert.ok(notices.includes(item));

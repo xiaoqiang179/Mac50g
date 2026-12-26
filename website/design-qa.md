@@ -1,29 +1,52 @@
-# Mac50g 官网视觉验收
+# Mac50g website visual review
 
-2026-12-22 在内置浏览器检查生产构建。参考 [Zed 首页](https://zed.dev/) 的暗色、细线边框、衬线标题与软件实景图布局。内容、图标和截图均为 Mac50g 自身的素材。
+The production build was checked in the in-app browser on 2026-12-22. The
+[Zed homepage](https://zed.dev/) informed the dark palette, thin borders, serif headings,
+and layout of application screenshots. Mac50g supplied the content, icon, and screenshots.
 
-| 页面 | 浏览器截图 | 视口与状态 |
+| Page | Browser capture | Viewport and state |
 | --- | --- | --- |
-| [中文](http://127.0.0.1:4173/Mac50g/) | [中文首屏](qa/home-zh.jpg) | 988 × 921，深色，工作区，页面顶部 |
-| [英文](http://127.0.0.1:4173/Mac50g/en/) | [英文首屏](qa/home-en.jpg) | 988 × 921，深色，工作区，页面顶部 |
+| [Chinese](http://127.0.0.1:4173/Mac50g/) | [Chinese first screen](qa/home-zh.jpg) | 988 × 921, dark, workspace, top of page |
+| [English](http://127.0.0.1:4173/Mac50g/en/) | [English first screen](qa/home-en.jpg) | 988 × 921, dark, workspace, top of page |
 
-![中文首屏](qa/home-zh.jpg)
-![英文首屏](qa/home-en.jpg)
+![Chinese first screen](qa/home-zh.jpg)
+![English first screen](qa/home-en.jpg)
 
-## 整页与细节
+## Layout and details
 
-- 在 988 × 921 CSS 像素的视口同屏核对。参考页设备像素比为 2，浏览器按 CSS 大小输出 988 × 921 的截图。官网设备像素比为 1，输出同尺寸，按 1∶1 比较。另验 1280 × 720 桌面、390 × 844 与 320 × 740 窄屏。
-- 桌面导航高 58 像素，内容框最大宽度 1120 像素。参考站的两个产品位合并为一个工作区，增加两个操作按钮。主图完整保留三栏，圆角 12 像素，网格与阴影控制在图片外侧。
-- 标题用 IBM Plex Serif 300 斜体，中文回退到宋体，行高 1.25，略收字距。正文用系统字体和平滑抗锯齿，小号序号用 IBM Plex Mono。检查了英文换行、中文标点、手机菜单和键名，未见遮挡和截断。
-- 深色背景为 `#101115`，浅色为 `#fbfbfc`。主按钮用低饱和蓝色和双层细边线，选中项另有箭头或边框。侧边刻度与网格为低对比度实线，保留截图本身的机身与 LCD 色彩。
-- 两张 2724 × 1810 工作区截图来自隔离的 AppKit 窗口。由 HP 50g 绘制和打印相同的函数，直接核对公式、波形及打印输出，中英文 LCD 的 80 行像素一致。图标取自应用包。单机与绘图细节也取自当前窗口，缩放未见明显压缩色块或透明边缘。网站将 v0.2.0 的安装流程与当前源码功能分开说明。
+- Compared both pages at 988 × 921 CSS pixels. The reference used device pixel ratio 2,
+  captured at CSS size. Mac50g used ratio 1 with the same output size for a 1∶1 comparison.
+  Additional checks covered 1280 × 720, 390 × 844, and 320 × 740.
+- Desktop navigation was 58 pixels high, with a maximum content width of 1120 pixels.
+  One workspace with two action buttons replaced the reference's two product areas.
+  The main screenshot kept all three columns with a 12-pixel radius and the grid and
+  shadow outside the image.
+- Headings used IBM Plex Serif 300 italic, a Song-style Chinese fallback, 1.25 line
+  height, and slightly tighter tracking. Body text used the system font with smoothing.
+  Small indices used IBM Plex Mono. English wrapping, Chinese punctuation, the mobile menu,
+  and key names showed no clipping or overlap.
+- Backgrounds were `#101115` and `#fbfbfc`. Primary buttons used muted blue with a thin
+  double border. Arrows or outlines indicated selection. Low-contrast ticks and grid lines
+  left the colors of the calculator body and LCD intact.
+- Two 2724 × 1810 images came from isolated AppKit windows. The HP 50g plotted and printed
+  the same function in both. Formula, waveform, and output were checked directly. All 80
+  LCD pixel rows matched across languages. The icon came from the bundle. Calculator and
+  plot details from the same window showed no obvious compression blocks or transparent
+  edges when enlarged. The site distinguished v0.2.0 installation from source features.
 
-## 发现与复测
+## Findings and retests
 
-1. **P2，放大后图片变小，已解决。** 初次在 390 像素宽的手机上，弹窗把约 336 像素宽的截图缩至约 165 像素。改为独立滚动区域，默认居中显示计算器，可左右滑动。复测看清 LCD 和按键，切换“适应窗口”能看到三栏全图。桌面放大后图片从约 904 像素增至约 1199 像素。
-2. **P2，手机导航缺少仓库链接，已解决。** 原导航在窄屏隐藏 GitHub，折叠菜单已补入，复测 390 像素宽菜单可见 GitHub 及三项站内导航。
-3. **交互验收。** 测试了语言互跳、深浅色保留、三种产品视图、四步演示、下载对话框、常见问题和返回顶部。两个入口在项目子目录下可直接进入，浏览器未报告脚本错误或警告。仅核对下载目标，没有安装应用或运行远程部署。
+1. **P2, zoom reduced the image size, resolved.** On a 390-pixel phone the original
+   dialog shrank a roughly 336-pixel screenshot to about 165 pixels. A separate scroll
+   region now centers the calculator and allows horizontal swipes. Retesting confirmed
+   readable keys and LCD. Fit-to-window showed all three columns. Desktop zoom increased
+   the image from roughly 904 to 1199 pixels wide.
+2. **P2, repository link missing from mobile navigation, resolved.** At 390 pixels the
+   revised menu showed GitHub and three internal links.
+3. **Interaction checks passed.** Language links, theme persistence, three product views,
+   the four-step demo, download dialog, FAQs, and return to top worked. Both pages opened
+   directly under the project subdirectory. The browser reported no script warnings or
+   errors. Checks covered the download targets only. No installation or deployment ran.
 
-没有待解决的 P0、P1 或 P2 项。真机触控和线上 Pages 域名留待发布时复测。
-
-final result: passed
+**Result on 2026-12-22** — Passed with no open P0, P1, or P2 findings. Physical touch
+input and the live Pages domain remained for release verification.

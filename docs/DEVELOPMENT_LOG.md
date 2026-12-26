@@ -92,3 +92,11 @@ Append corrections with a clear reference to the original claim. See the
   notes, and distinction between local HP manuals and tracked Saturn references.
 - Compared hashes and source URLs with the prior version. All three tracked reference
   files match the documented SHA-256 values. Checked links and whitespace.
+
+## 2026-12-26 — 0612 — Explain how to verify and publish the existing bilingual site
+
+- Translated website setup and the dated visual review, workflow labels, source comments,
+  license diagnostics, and test names. Kept the manual trigger, URLs, translations,
+  images, and deployment permissions unchanged.
+- Built the site with `npm run build` and ran `npm test` in `website/`. All four tests
+  passed. Checked local links and whitespace and ran CodeGraph sync. No deployment ran.

@@ -68,7 +68,7 @@ p { color: var(--body); line-height: 1.72; }
   .page::after { left: 100%; border-right: 1px solid var(--line); }
 }
 
-/* 贯穿各章节的细线在左右两端保留定位点，随正文框一起缩放。 */
+/* Keep both endpoints of each rule aligned with the content as it resizes. */
 .rail { position: relative; border-bottom: 1px solid var(--line); }
 .rail::before, .rail::after {
   content: "";
@@ -190,7 +190,7 @@ h2 { font-size: clamp(30px, 3.2vw, 42px); letter-spacing: -0.035em; }
 .lcd-area, .print-area { overflow: hidden; width: min(100%, 425px); aspect-ratio: 1064 / 792; }
 .lcd-area img { width: 100%; }
 .print-area { position: relative; }
-/* 同一张 AppKit 窗口中的左栏为纸带，按原比例展示其中的公式和图形。 */
+/* Keep the original aspect ratio of the equation and plot on the left paper roll. */
 .print-area img { position: absolute; width: 397%; max-width: none; left: -8%; top: -84%; }
 .instructions { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); }
 .instructions li { padding: 26px 26px 0 0; display: flex; flex-direction: column; align-items: flex-start; }

@@ -1,6 +1,6 @@
-name: 发布 Mac50g 官网
+name: Publish Mac50g website
 
-# 由维护者选择发布时机，应用开发和日常推送不触发站点更新。
+# Maintainers publish explicitly so ordinary pushes do not update the site.
 on:
   workflow_dispatch:
 
@@ -29,7 +29,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
-      # 只上传已验证的静态站点，避免包含应用构建目录、固件或存档。
+      # Upload only the verified site to exclude app builds, firmware, and saves.
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: website/dist
@@ -44,6 +44,6 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: 部署 GitHub Pages
+      - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

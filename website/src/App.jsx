@@ -18,7 +18,7 @@ import equation from "./media/detail-equation.jpg";
 import ranges from "./media/detail-window.jpg";
 import plot from "./media/detail-plot.jpg";
 
-// 语言由页面入口决定，确保分享链接、浏览器后退和截图始终使用同一语言。
+// The entry point fixes the language for shared URLs, browser history, and screenshots.
 const english = document.documentElement.lang === "en";
 const t = english ? en : zh;
 const workspace = english ? workspaceEn : workspaceZh;
@@ -41,7 +41,7 @@ function ThemeButton() {
     setLight(!light);
     try {
       localStorage.setItem("mac50g-theme", theme);
-    } catch { /* 隐私模式禁用存储时，本次切换仍然生效。 */ }
+    } catch { /* Apply the change even when private browsing blocks storage. */ }
   }
   return <button className="icon-btn" onClick={toggle} aria-label={light ? t.dark : t.light}>
     {light ? <Moon /> : <Sun />}
@@ -110,7 +110,7 @@ function Viewer({ view }) {
   const viewport = useRef(null);
   const [zoomed, setZoomed] = useState(true);
   useLayoutEffect(() => {
-    // 窄屏先看到计算器，再左右滑动查看打印机或助手。
+    // Center the calculator on narrow screens so the printer and assistant are a swipe away.
     const el = viewport.current;
     el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2;
     el.scrollTop = 0;
