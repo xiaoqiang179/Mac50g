@@ -297,7 +297,7 @@ test('Direct trials reject external providers and clear the stack only through l
   const s = await setup();
   await assert.rejects(s.run([], { provider: {
     name: 'openai', listModels: async () => [], complete: async () => { throw Error('No model request expected'); },
-  } }), /只允许模拟模型/);
+  } }), /Sequence trials require a simulated model/);
   const result = await s.run([], { intent: '清空堆栈', options: { deviceAccess: 'disabled' } });
   assert.ok(result.deviceBlocked);
   assert.deepEqual(s.queries, []);

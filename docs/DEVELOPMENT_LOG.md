@@ -394,3 +394,13 @@ Append corrections with a clear reference to the original claim. See the
   documented build sequence. The app built and all four type checks and 564 tools
   tests passed. The Swift build still warns about an existing non-Sendable capture
   in CalculatorControlService. Checked whitespace. No DMG or release was published.
+
+## 2026-12-26 — 0645 — Clarify failures specific to the in-process evaluation harness
+
+- Translated guard messages for missing injected clients, incomplete test wiring,
+  incompatible approval hooks and real providers in a sequence trial. Updated
+  the corresponding checks in the agent and web entry tests. No change to the
+  conditions, permission checks, localized replies or model instructions.
+- Rebuilt and type-checked the tools in an isolated copy. All 40 loop, review
+  and entry-parity tests passed, including rejection of missing fixtures and real
+  providers. Checked whitespace and ran CodeGraph sync.

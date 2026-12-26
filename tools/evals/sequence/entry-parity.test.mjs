@@ -184,7 +184,7 @@ test('the web route rejects request injection and never falls back to legacy too
     createProvider: () => { contacts++; return { name: 'script' } },
     createMCPClient: () => { contacts++; return {} } }
   for (const key of ['createProvider', 'createMCPClient']) {
-    await assert.rejects(startWebServer({ ...injected, [key]: undefined }), /同时注入/)
+    await assert.rejects(startWebServer({ ...injected, [key]: undefined }), /Inject both a simulated model and an isolated calculator/)
   }
   for (const sequenceTrial of [undefined, injected.sequenceTrial]) {
     const server = await startWebServer({ ...injected, sequenceTrial })
@@ -194,7 +194,7 @@ test('the web route rejects request injection and never falls back to legacy too
     if (sequenceTrial) {
       const [error] = await eventsFor(server, '缺少许可')
       assert.equal(error.type, 'error')
-      assert.match(error.message, /未配置本轮/)
+      assert.match(error.message, /No sequence trial configured for this turn/)
     }
   }
   const server = await startWebServer({ ...injected, createProvider: () => ({ name: 'openai' }),
@@ -202,7 +202,7 @@ test('the web route rejects request injection and never falls back to legacy too
   t.after(() => server.close())
   const [error] = await eventsFor(server, '输入 2 计算')
   assert.equal(error.type, 'error')
-  assert.match(error.message, /只允许模拟/)
+  assert.match(error.message, /Sequence trials require a simulated model/)
   assert.equal(contacts, 0)
 })
 

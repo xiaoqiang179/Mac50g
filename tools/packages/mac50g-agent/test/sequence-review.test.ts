@@ -296,7 +296,7 @@ test('Refusal, late approval, changed state during confirmation, and disabled ac
 test('Human review rejects scripted permissions and pausing a mixed request preserves the pending question', async () => {
   const s = await setup();
   await assert.rejects(s.run('2', [], { sequenceReview: { confirm: yes },
-    sequenceTrial: { ready: true, revision: 'x' } }), /不能混用/);
+    sequenceTrial: { ready: true, revision: 'x' } }), /cannot be combined with a trial/);
   await s.run('输入 2', [clarify]);
   await s.run('跟练', [call('pause_request', { reason: 'mixed' })]);
   assert.equal(s.checkpoint.sequenceQuestion()?.original, '输入 2');

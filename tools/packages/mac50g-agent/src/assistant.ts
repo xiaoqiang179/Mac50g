@@ -77,9 +77,9 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
   try {
     throwIfAborted(signal);
     if (params.sequenceReview && (typeof params.sequenceReview.confirm !== 'function' || params.sequenceTrial)) {
-      throw Error('不能混用序列试验和本机提案审批');
+      throw Error('Local sequence review requires a confirmation callback and cannot be combined with a trial.');
     }
-    if (params.sequenceTrial && !isTrialProvider(params.provider.name)) throw Error('序列试验只允许模拟模型');
+    if (params.sequenceTrial && !isTrialProvider(params.provider.name)) throw Error('Sequence trials require a simulated model.');
     checkProvider(params.provider, params.options?.vision);
     if (!params.intent.trim()) throw Error('请求不能为空。');
     const { checkpoint } = params;

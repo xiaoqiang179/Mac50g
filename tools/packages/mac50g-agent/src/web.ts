@@ -134,12 +134,12 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
   const { sequenceTrial, createMCPClient, createProvider: injectedProvider } = options;
   if (sequenceTrial !== undefined && (typeof sequenceTrial !== 'function' || typeof createMCPClient !== 'function'
     || typeof injectedProvider !== 'function' || injectedProvider === createProvider)) {
-    throw Error('序列试验需要同时注入模拟模型和隔离计算器');
+    throw Error('Inject both a simulated model and an isolated calculator for sequence trials.');
   }
   const providerFor: typeof createProvider = (name, config) => {
     const provider = (injectedProvider ?? createProvider)(name, config);
     if (sequenceTrial && !isTrialProvider(provider.name)) {
-      throw Error('序列试验只允许模拟模型');
+      throw Error('Sequence trials require a simulated model.');
     }
     return provider;
   };
@@ -243,7 +243,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       let connection: MCPToolHandle | undefined;
       try {
         const proposal = sequenceTrial?.(body.intent);
-        if (sequenceTrial && !proposal) throw Error('未配置本轮序列试验');
+        if (sequenceTrial && !proposal) throw Error('No sequence trial configured for this turn.');
         const provider = providerFor(body.provider as ProviderName, {
           apiKey: body.apiKey,
           model,
@@ -254,7 +254,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
           args: [options.serverEntry],
           env: { MAC50G_CONTROL_SOCKET: options.socketPath },
         });
-        if (!mcp) throw Error('未配置计算器客户端');
+        if (!mcp) throw Error('The injected factory did not return a calculator client.');
         connection = mcp;
         const id = body.conversationId;
         if (!id || conversation?.id !== id) {
