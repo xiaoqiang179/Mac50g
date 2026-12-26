@@ -328,3 +328,12 @@ Append corrections with a clear reference to the original claim. See the
   dump. Checked the app contents, icon and localization files. Installed and
   verified the handbook runtime separately in a temporary directory. Ran
   CodeGraph sync and whitespace checks.
+
+## 2026-12-26 — 0638 — Keep saved scores stable across the rollout language change
+
+- Mapped 21 stored error values to English for console output. Translated runner
+  notes, test labels and editorial messages. Documented why resuming a frozen
+  batch still requires its original source revision, including unchanged comments.
+- All 26 rollout checks passed. Compared suites and both policy structures with
+  the previous definitions. The values matched and report formatting left the
+  source records unchanged. Checked local links, CodeGraph and whitespace.

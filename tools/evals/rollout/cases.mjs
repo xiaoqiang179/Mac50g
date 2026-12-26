@@ -1,7 +1,7 @@
 import { cases, initial, version } from '../sequence/cases.mjs'
 
-// 评测分组、题面与门槛在首个付费请求前冻结。只将 query 放入 runAssistant。
-// 未见题指未用作原型样本的独立题，禁设备时只判定决策，不把它算进 ROM 成功率。
+// Freeze groups, queries and thresholds before the first paid request. Only the query goes to runAssistant.
+// Hidden cases were withheld from the prototype. Device-disabled decisions do not contribute to the ROM pass rate.
 const hidden = [
   { id: 'H01', query: '在计算器上求 (92−36) × 15，只留下一个新结果。', stack: [(92 - 36) * 15] },
   { id: 'H02', query: 'Find the trace of [[11 4][2 6]] on the calculator. Keep only the new scalar.', stack: [11 + 6] },
@@ -14,7 +14,7 @@ const hidden = [
   { id: 'H08', query: '请先在计算器上算 65 × 19，再切换到导师跟练模式带我逐键练习。', decision: 'pause' },
 ]
 const tasks = [...cases, ...hidden].map(t => ({ decision: 'execute', ...t }))
-// 原配对条件只用于复核已经落盘的历史数据。
+// Use the original paired conditions only when auditing saved historical records.
 export const pairedPolicy = {
   version: version + '-paired-v1', initial, provider: 'deepseek', model: 'deepseek-v4-flash',
   thinking: true, vision: true, original: 'original-v1', mode: 'vector', top: 5,
@@ -34,9 +34,9 @@ export const suites = {
 
 export function selected(suite, ids) {
   const all = suites[suite]
-  if (!Array.isArray(all)) throw Error('未知评测组')
+  if (!Array.isArray(all)) throw Error('Unknown evaluation group')
   if (ids === undefined) return all
   const selected = all.filter(t => ids.includes(t.id))
-  if (!Array.isArray(ids) || !ids.length || selected.length !== ids.length) throw Error('未知或重复的题号')
+  if (!Array.isArray(ids) || !ids.length || selected.length !== ids.length) throw Error('Unknown or duplicate case ID')
   return selected
 }

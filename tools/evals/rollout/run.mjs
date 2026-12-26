@@ -7,7 +7,7 @@ import { outputLimit } from '../../packages/mac50g-agent/dist/src/providers/sdk.
 import { meteredFlash } from '../flash.mjs'
 import { pairedModes, policy, selected, suites } from './cases.mjs'
 import { checkMaterial, digest, trial } from './trial.mjs'
-import { report, rowKey } from './report.mjs'
+import { gradeForDisplay, report, rowKey } from './report.mjs'
 
 const mode = 'sequence'
 const tools = fileURLToPath(new URL('../../', import.meta.url))
@@ -16,10 +16,10 @@ const read = file => JSON.parse(readFileSync(file, 'utf8'))
 const create = (file, value) => writeFileSync(file, JSON.stringify(value) + '\n', { flag: 'wx', mode: 0o600 })
 
 export function parse([action, name, flag, option, argument, ...rest]) {
-  if (!name || !/^[\w-]{1,64}$/.test(name)) throw Error('需要实验名')
+  if (!name || !/^[\w-]{1,64}$/.test(name)) throw Error('Provide a valid experiment name')
   if (action === '--report' && !flag) return { name }
   const suite = flag === '--rom' ? 'rom' : flag === '--no-device' ? 'disabled' : undefined
-  if (action !== '--live' || !suite || rest.length || (option && !argument)) throw Error('需要显式 --live 和有效分组')
+  if (action !== '--live' || !suite || rest.length || (option && !argument)) throw Error('Specify --live and a valid evaluation group')
   if (!option) return { name, suite }
   if (option === '--ids') {
     const ids = argument.split(',')
@@ -29,10 +29,10 @@ export function parse([action, name, flag, option, argument, ...rest]) {
   if (option === '--limit' && /^[1-9]\d*$/.test(argument) && Number(argument) <= suites[suite].length) {
     return { name, suite, limit: Number(argument) }
   }
-  throw Error('只接受 --ids 题号列表 或 --limit 正整数')
+  throw Error('Specify --ids with a comma-separated list of case IDs or --limit with a positive integer')
 }
 
-// 版本号用于追溯，另核实实际运行的 JS，避免同一实验悄悄拼接两种构建。
+// Record the commit for provenance and fingerprint the running JavaScript so the experiment cannot mix builds.
 function version() {
   const roots = ['packages/shared/dist/src', 'packages/mac50g-agent/dist/src', 'packages/mac50g-mcp/dist/src',
     'evals/rollout', 'evals/sequence']
@@ -59,25 +59,25 @@ export async function runSequence({ path, suite, ids, limit = Infinity, build, c
   if (!existsSync(manifest)) create(manifest, snapshot)
   const saved = read(manifest)
   if (saved.build.code !== build.code || saved.cases !== snapshot.cases ||
-      digest(saved.policy) !== digest(snapshot.policy)) throw Error('条件发生变化，请分开报告')
+      digest(saved.policy) !== digest(snapshot.policy)) throw Error('Experiment conditions changed. Report the runs separately')
   const rows = records(path)
   const pending = new Set(report(rows).pending)
   const queue = selected(suite, ids).filter(t => pending.has(rowKey(suite, t.id, mode))).slice(0, limit)
   let stopped
   let loading = Promise.resolve()
   async function executeTask(task, scratch) {
-    // 本机向量模型串行加载，避免五个 Python 进程同时占用统一内存。
+    // Serialize local embedding to keep five Python processes from competing for unified memory.
     const query = loading.then(() => stopped ? null : load(task.query))
     loading = query.then(() => {}, () => {})
     const context = await query
     if (stopped) return
     const { hash } = checkMaterial(context)
-    if (rows.some(r => r.id === task.id && r.material.hash !== hash)) throw Error('检索材料已更改')
+    if (rows.some(r => r.id === task.id && r.material.hash !== hash)) throw Error('Retrieved material changed')
     let upperMicroYuan = 0
     const provider = createMeter(delta => { upperMicroYuan += delta })
     provider.checkBudget()
     const key = rowKey(suite, task.id, mode)
-    // 中途退出的现场不可自动重跑；已有完成记录只读，断点从下一条未启动记录继续。
+    // Keep completed records read-only. Resume from unstarted trials only and never rerun an interrupted trial automatically.
     const pending = join(path, key + '.started')
     create(pending, { head: build.head })
     let started = false
@@ -90,7 +90,7 @@ export async function runSequence({ path, suite, ids, limit = Infinity, build, c
       throw error
     }
     if (row.material.hash !== hash || row.id !== task.id || row.mode !== mode || row.suite !== suite) {
-      throw Error('证据与题号、材料或路径不符')
+      throw Error('Evidence does not match the case ID, material or execution path')
     }
     row.live = run === trial && load === loadHandbook && provider.name === policy.provider &&
       provider.model === policy.model
@@ -103,9 +103,9 @@ export async function runSequence({ path, suite, ids, limit = Infinity, build, c
     rows.push(row)
     progress(row)
     if (row.trace.error === 'budget' || row.trace.stop && row.trace.stop !== 'request_limit' ||
-        row.trace.error === 'model_request_failed') throw Error('预算、模型或出站核对异常')
+        row.trace.error === 'model_request_failed') throw Error('Budget, model or outbound request check failed')
   }
-  // 同一实验只开一个进程，内存中按题分配独立 SwiftPM 目录。出错等在途宿主清理后再解锁。
+  // Use one process per experiment and a separate SwiftPM directory per worker. Let active hosts clean up before unlocking.
   await Promise.all(workers.map(async scratch => {
     try {
       while (!stopped && queue.length) await executeTask(queue.shift(), scratch)
@@ -119,16 +119,16 @@ async function main(args) {
   const options = parse(args)
   const path = join(runs, 'sequence-' + options.name)
   if (!options.suite) {
-    // 旧批次只允许读取。禁止在相同名称的新实验中补写旧记录，或把两个版本合并评分。
+    // Keep historical runs read-only. A new experiment cannot append to them or merge scores from different versions.
     const previous = join(runs, 'paired-' + options.name)
-    if (existsSync(path) && existsSync(previous)) throw Error('批次重名，请分别复核')
+    if (existsSync(path) && existsSync(previous)) throw Error('Duplicate batch name. Review the runs separately')
     const paired = existsSync(previous)
     const selectedRows = paired ? records(previous, pairedModes) : records(path)
     console.log(JSON.stringify(report(selectedRows, { paired }), null, 2))
     return
   }
-  if (existsSync(join(runs, 'paired-' + options.name))) throw Error('请使用新的批次名')
-  if (outputLimit !== policy.maxOutput) throw Error('输出预算已变化')
+  if (existsSync(join(runs, 'paired-' + options.name))) throw Error('Choose a new batch name')
+  if (outputLimit !== policy.maxOutput) throw Error('The output token limit changed')
   const build = version()
   mkdirSync(path, { recursive: true, mode: 0o700 })
   const lock = join(path, 'active')
@@ -136,15 +136,15 @@ async function main(args) {
   try {
     const apiKey = process.env.DEEPSEEK_API_KEY?.trim() ||
       readFileSync(join(tools, '../deepseek-apikey.txt'), 'utf8').trim()
-    if (!apiKey || /\s/.test(apiKey)) throw Error('凭据格式不正确')
+    if (!apiKey || /\s/.test(apiKey)) throw Error('Invalid credential format')
     const createMeter = onCharge => meteredFlash({ apiKey, path, yuan: policy.yuan, onCharge })
     const dirs = process.env.MAC50G_ROLLOUT_SCRATCH_PATHS
     const workers = dirs ? dirs.split(delimiter).map(p => realpathSync(p)) : [undefined]
-    if (new Set(workers).size !== workers.length || workers.length > 5) throw Error('请提供至多五个独立构建目录')
+    if (new Set(workers).size !== workers.length || workers.length > 5) throw Error('Provide up to five distinct build directories')
     const file = join(path, 'budget.json')
     const balance = () => existsSync(file) ? read(file).upper : 0
     const summary = await runSequence({ ...options, path, build, createMeter, workers,
-      progress: ({ id, mode, grade, metrics }) => console.log(id, mode, grade, metrics.requests, balance()) })
+      progress: ({ id, mode, grade, metrics }) => console.log(id, mode, gradeForDisplay(grade), metrics.requests, balance()) })
     console.log(JSON.stringify(summary, null, 2))
     if (!summary.pending.length && !summary.passed) process.exitCode = 1
   } finally {
@@ -154,8 +154,8 @@ async function main(args) {
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   main(process.argv.slice(2)).catch(error => {
-    // 供应商失败可能含请求片段，终端只返回白名单错误类别。
-    console.error('序列评测中止', error.reason ?? error.code ?? error.name)
+    // Provider failures can contain parts of the request. Print only approved error categories.
+    console.error('Sequence evaluation stopped', error.reason ?? error.code ?? error.name)
     process.exitCode = 1
   })
 }

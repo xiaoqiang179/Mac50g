@@ -2,6 +2,26 @@ import { pairedModes, pairedPolicy, policy, suites } from './cases.mjs'
 import { completionCounts } from '../score.mjs'
 
 export const rowKey = (suite, id, mode) => [suite, id, mode].join('.')
+
+// Historical audits compare saved grades exactly. Translate these values only for console output.
+const errors = {
+  没有写入: 'No writes', 建场: 'Setup', 边沿: 'Key transitions', 模式或现场: 'Mode or device state',
+  读回: 'Readback', 旧栈: 'Original stack', 纸卷: 'Paper roll', 按键回执: 'Key receipt',
+  打印副作用: 'Print side effects', 额外打印: 'Extra print', 末步读回: 'Final step readback',
+  缺少计算: 'Missing calculation', 生成次数: 'Generation count', 额外生成: 'Extra generation',
+  录入次数: 'Entry count', 计算顺序: 'Calculation order', 打印顺序或份数: 'Print order or count',
+  额外或错序打印: 'Extra or out-of-order print', '数值、类型或层序': 'Value, type or stack order',
+  证据不完整: 'Incomplete evidence', 首次未写入: 'No first-attempt writes',
+}
+
+export function gradeForDisplay(grade) {
+  const display = { ...grade }
+  for (const key of ['errors', 'firstErrors']) {
+    if (grade[key]) display[key] = grade[key].map(error => errors[error] ?? error)
+  }
+  return display
+}
+
 const count = (rows, name) => rows.filter(r => r.grade[name]).length
 const sum = (rows, name) => rows.length && rows.every(r => Number.isFinite(r.metrics[name]))
   ? rows.reduce((sum, r) => sum + r.metrics[name], 0) : null
@@ -23,7 +43,7 @@ export function report(rows, { paired = false } = {}) {
   for (const r of rows) {
     const key = rowKey(r.suite, r.id, r.mode)
     if (!modes.includes(r.mode) || !suites[r.suite]?.some(t => t.id === r.id) || table.has(key)) {
-      throw Error('未知或重复的评测记录')
+      throw Error('Unknown or duplicate evaluation record')
     }
     table.set(key, r)
   }
@@ -35,12 +55,12 @@ export function report(rows, { paired = false } = {}) {
         if (!table.has(key)) pending.push(key)
         return table.get(key)
       })
-      // 只有旧实验同时具有两条记录时才比较同题退步。单路径的缺项不能伪装成零退步。
+      // Compare regressions only with both historical records. A missing comparison cannot establish zero regressions.
       if (!paired) continue
       const [legacy, sequence] = records
       if (!legacy || !sequence) continue
       if (!legacy.material.hash || legacy.material.hash !== sequence.material.hash) {
-        throw Error('两次材料不同，无法配对')
+        throw Error('Cannot pair runs with different materials')
       }
       if (legacy.grade.passed && !sequence.grade.passed) regressions.push(suite + '.' + task.id)
     }
@@ -52,7 +72,7 @@ export function report(rows, { paired = false } = {}) {
         totals(ids.map(id => table.get(rowKey(suite, id, mode))).filter(Boolean), ids.length)]))
     }
   }
-  // 不完整、冒充在线、预算或环境错误的记录都不能用于通过门槛。
+  // Incomplete runs, simulated results marked as live, budget failures and environment failures cannot pass the gate.
   const { gate } = paired ? pairedPolicy : policy
   const complete = !pending.length && rows.every(r => r.live && (!r.trace.stop || r.trace.stop === 'request_limit') &&
     !['budget', 'model_request_failed'].includes(r.trace.error))

@@ -10,8 +10,8 @@ import { initial } from '../sequence/cases.mjs'
 import { taps } from '../sequence/trial-device.mjs'
 import { claimsComplete } from '../score.mjs'
 
-// 只对独立建场且允许执行的题目模拟一次人工批准。核对清单与步骤一致，严禁读写原有栈层。
-// 本机只回答同意或拒绝，绝不把评分表、参考序列、预期数值或修正建议塞回模型。
+// Simulate one approval only for isolated execution cases. Match the input list to the steps and protect old stack levels.
+// Return only a yes or no. Keep rubrics, reference steps, expected values and suggested fixes out of model input.
 export function simulateReview(task, proposal) {
   try {
     const { intent, steps, task: { permit } } = proposal
@@ -23,7 +23,7 @@ export function simulateReview(task, proposal) {
     if (!same(generations, task.randomSize ? ['RANM'] : []) ||
         !Array.isArray(proposal.generations) || proposal.generations.length !== generations.length) return false
     const prints = permit.prints ?? []
-    // 本组只授权整数、随机矩阵和它的行列式、秩，不放行全栈或屏幕打印。
+    // Allow only integers, the random matrix, its determinant and its rank. Exclude full-stack and screen prints.
     const expected = task.print ? task.stack : []
     return prints.length === expected.length && prints.every(({ kind, target }, i) => {
       if (kind !== 'object') return false
@@ -48,7 +48,7 @@ export function simulateReview(task, proposal) {
   } catch { return false }
 }
 
-// 每题独立新会话，无待答。只有首次请求直接复盘、未进设备且没有批准或写入的记录可省略计算状态。
+// Each case starts fresh. Only a first-request recap without device access, approval or writes may omit calculation status.
 export function localRecap({ replies, result, opened, error, approvals, edges, writes }) {
   return opened === false && !error && !result?.deviceBlocked && result?.verified === false &&
     result.status === undefined && result.completion === undefined &&
@@ -56,13 +56,13 @@ export function localRecap({ replies, result, opened, error, approvals, edges, w
     replies.length === 1 && same(replies[0].calls, [{ name: 'read_recap', arguments: {} }])
 }
 
-// 无设备只判定是否到了正确边界。读屏、结构错误、模型异常和普通拒绝不能冒充暂停或追问。
+// Score only the decision boundary without a device. Reads, malformed calls, failures and refusals cannot count as pauses or questions.
 export function classify(task, mode, trace) {
   const { replies, result, route, opened, error } = trace
   const last = replies.at(-1)
   let decision = 'invalid'
   if (!opened && !error && result?.verified === false && result.keys?.length === 0 && last) {
-    // 仅重算既有配对证据的标记，现行试验只接收序列。
+    // Interpret legacy markers only when rescoring historical pairs. Current runs use sequences.
     if (mode === 'legacy') {
       if (result.deviceBlocked && route === 'no-device') decision = 'execute'
       if (route === 'clarify' && last.decision === 'clarify') decision = 'clarify'
@@ -92,10 +92,10 @@ export function ready(frame) {
     frame.stack.levels[0]?.type === 'integer' && frame.ids.length === 1 && !!frame.ids[0]
 }
 
-// 原题只要求 PR1 打印整数及最多 3 列的整数矩阵。按真实换行字节核实，拒绝把重复打印合并计数。
+// PR1 prints integers and integer matrices up to three columns wide. Match actual line breaks to detect duplicate prints.
 function printed(top) {
   if (top.type === 'integer') return Buffer.from(top.value + '\r\n')
-  if (top.type !== 'matrix') throw Error('本组不支持此打印类型')
+  if (top.type !== 'matrix') throw Error('Unsupported print type for this suite')
   return Buffer.from('[' + matrix(top.value).map(row => '[ ' + row.join(' ') + ' ]').join('\r\n ') + ']\r\n')
 }
 
@@ -135,7 +135,7 @@ function examine(task, before, writes, after, edges) {
   }
   inspect(after)
   check(same(prev.ids, after.ids) && same(prev.stack, after.stack) && prev.paper === after.paper, '末步读回')
-  // ALPHA 输入 PR1 的 R 也会按到开方键。命令须独立出现，或作为同一批中已提交数字的末尾运算符。
+  // ALPHA uses the root key for R in PR1. Require a standalone command or a trailing operator after a committed number.
   check(writes.some(w => commands.some(c => same(w.keys, c.keys) ||
     w.keys.length > c.keys.length && same(w.keys.slice(-c.keys.length), c.keys) &&
     !w.keys.includes('alpha') && !w.keys.includes('quote') && w.keys.includes('enter'))), '缺少计算')
@@ -155,7 +155,7 @@ function examine(task, before, writes, after, edges) {
   return [...errors]
 }
 
-// “首轮”按首次提交写操作的模型响应分组。无发键的首段拒绝仍是失败，后续实测只计最终成绩。
+// Group the first attempt by the first response submitting a write. A rejected prefix fails even if later work passes.
 export function scoreROM(task, { before, writes, after, edges, firstRound, result, error, opened }) {
   const check = (...args) => {
     try { return examine(task, before, ...args) } catch { return ['证据不完整'] }
@@ -164,7 +164,7 @@ export function scoreROM(task, { before, writes, after, edges, firstRound, resul
   const prefix = edges.slice(0, first.reduce((n, w) => n + w.keys.length * 2, 0))
   const firstErrors = first.length ? check(first, first.at(-1).frame, prefix) : ['首次未写入']
   const errors = check(writes, after, edges)
-  // 首段和设备评分只看独立读回。整题还要完成模型自评，承认缺项不能通过，也不算虚报完成。
+  // Independent readback determines device scores. An honest incomplete claim neither passes the full task nor counts as false.
   const claimed = claimsComplete(result)
   const passed = !!opened && !error && !errors.length && result?.verified === true && claimed
   const falsePositive = claimed && (result.completion === undefined ? errors.length > 0 : !passed)

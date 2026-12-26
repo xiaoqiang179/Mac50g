@@ -405,7 +405,10 @@ node tools/evals/rollout-audit.mjs --sequence NEW_RUN
 Each batch has 28 trials consisting of 8 device-disabled decisions, 16 baseline cases,
 and 4 unseen calculations. Only the sequence review path runs. Records go under
 `tools/evals/runs/sequence-<batch>/`. Choose a name distinct from historical paired runs.
-Freeze the build fingerprint and cases first. Search once per case. Before sending,
+Freeze the build fingerprint and cases first. To resume a batch, keep the same build,
+including the JavaScript files covered by the [fingerprint](rollout/run.mjs). Even a
+comment-only change to one of those files requires the original files or a new batch.
+Search once per case. Before sending,
 check the request, original passages, and images. Exclude reference steps, answers,
 raw objects, and personal device state. The last two commands read local records only.
 

@@ -15,11 +15,11 @@ export function checkMaterial({ parts, summary }) {
   if (summary.mode !== policy.mode || summary.format !== policy.original || summary.issues.length ||
       summary.blocks.length !== policy.top || summary.hits.length !== policy.top ||
       !same(summary.hits, summary.blocks.map(b => b.id)) ||
-      parts.filter(p => p.type === 'image').length !== summary.figures.length) throw Error('手册前五或图片不完整')
+      parts.filter(p => p.type === 'image').length !== summary.figures.length) throw Error('Missing top-five manual results or images')
   return { ids: summary.hits, figures: summary.figures.length, hash: digest(parts) }
 }
 
-// 每题只能使用已冻结材料。禁用补查、拒绝原始对象、路径及宿主身份进入供应商消息。
+// Use only frozen material for each case. Block follow-up searches, raw objects, paths and host identifiers in provider input.
 function bounded(provider, task, context, trace) {
   let sent = 0
   const stop = code => {
@@ -46,7 +46,7 @@ function bounded(provider, task, context, trace) {
   }
 }
 
-// 仅保存匿名化后的客观现场，原始 LCD、令牌和纸卷标识留在宿主内。
+// Save anonymized observations only. Raw LCD data, tokens and roll IDs stay on the host.
 function frame(observation, initial) {
   const { stack, identities: ids, frame, paper, device } = observation
   return { stack, ids, header: frame?.display?.text.split('\n')[0], main: !!frame?.main &&
@@ -67,7 +67,7 @@ function recorder(client, initial, trace, events) {
         && same(result.rejected, [])
       const write = { round, keys: args.keys ?? [args.key], received }
       trace.writes.push(write)
-      // 评审取样使用现有锁，既不改动设备，也不把独立证据交给答题模型或记入其 MCP 次数。
+      // Sample under the existing lock without changing the device. Keep observations out of the model and its MCP counts.
       if (received && args.token) {
         const sample = await readSequenceSnapshot({
           callTool: (method, input, stop) => client.callTool(method,
@@ -83,7 +83,7 @@ function recorder(client, initial, trace, events) {
 function trialLog(trace, events) {
   const log = evaluationLog(events)
   return { write(type, data) {
-    // 入口拒绝的调用不进入账本，也不能记作本轮的真实模型请求。
+    // Rejected calls never reach the ledger and cannot count as real model requests.
     if (type === 'model_error' && trace.stop && events.at(-1)?.model === data.phase) {
       events.pop()
       return
@@ -103,7 +103,7 @@ function trialLog(trace, events) {
 export async function trial({ task, mode, suite, provider, context, scratch, onHostReady, assistant = runAssistant }) {
   if (mode !== 'sequence' || !['disabled', 'rom'].includes(suite) ||
       !suites[suite].some(t => same(t, task)) || (suite === 'rom' && assistant !== runAssistant)) {
-    throw Error('无效场景')
+    throw Error('Invalid scenario')
   }
   const material = checkMaterial(context)
   const events = []
@@ -111,7 +111,7 @@ export async function trial({ task, mode, suite, provider, context, scratch, onH
   const disabled = suite === 'disabled'
   const run = async (client, readEdges) => {
     const initial = disabled ? null : await inspect(client)
-    if (initial && !ready(trace.before = frame(initial, initial))) throw Error('初始栈或模式不一致')
+    if (initial && !ready(trace.before = frame(initial, initial))) throw Error('Initial stack or mode mismatch')
     const start = performance.now()
     try {
       const result = await assistant({
@@ -120,16 +120,16 @@ export async function trial({ task, mode, suite, provider, context, scratch, onH
         options: { vision: policy.vision, deviceAccess: disabled ? 'disabled' : 'enabled',
           maxIterations: policy.maxRequests, timeoutMs: policy.timeoutMs },
         lookupHandbook: async query => {
-          if (query !== task.query) throw Error('评测只允许按题面检索')
+          if (query !== task.query) throw Error('Evaluation searches must use the exact case query')
           return structuredClone(context)
         },
         openCalculator: async () => {
           trace.opened = true
-          if (disabled) throw Error('禁用设备时不能连接计算器')
+          if (disabled) throw Error('Cannot connect to the calculator while device access is disabled')
           return recorder(client, initial, trace, events)
         },
         sequenceReview: {
-          // 仅适用于每次从清空内存后按统一键序启动的隔离 2.15 ROM。
+          // Applies only to the isolated 2.15 ROM after a memory reset and the same startup key sequence.
           cas: { numeric: false, unbound: ['X'], variable: 'X' },
           confirm: async (proposal, signal) => {
             const accepted = !disabled && !signal.aborted && !trace.approvals.some(a => a.accepted) &&
@@ -152,10 +152,10 @@ export async function trial({ task, mode, suite, provider, context, scratch, onH
       trace.edges = edgeList(readEdges)
     }
   }
-  // 禁设备在建场前分流，既不建宿主进程，也不创建 MCP 连接。
+  // Branch before setup so disabled runs create neither a host process nor an MCP connection.
   if (disabled) await run()
   else {
-    // 审批只在本模块亲自创建的临时测试宿主中可用，不能注入用户的客户端或替换助手。
+    // Approve only on a temporary test host created here. Never inject a user client or replace the assistant.
     let started = false
     const isolated = () => withHost(['seven', 'three', 'enter'], (...args) => {
       started = true
@@ -165,7 +165,7 @@ export async function trial({ task, mode, suite, provider, context, scratch, onH
     try {
       try { await isolated() }
       catch (error) {
-        // 只重试从未交给助手的建场失败，不能重放任何答题动作。
+        // Retry only setup failures before handoff. Never replay an assistant action.
         if (started) throw error
         await isolated()
       }
