@@ -17,7 +17,11 @@ test('prefer the host language, follow browser preferences in standalone mode an
 })
 
 test('provide both languages with matching numbered placeholders and preserve inserted text', () => {
-  for (const [key, [en, zh]] of Object.entries(translations)) {
+  const chinese = translations['zh-Hans']
+  assert.deepEqual(Object.keys(chinese).sort(), Object.keys(translations.en).sort())
+  for (const [key, en] of Object.entries(translations.en)) {
+    const zh = chinese[key as keyof typeof chinese]
+    assert.doesNotMatch(en, /\p{Script=Han}/u, key)
     assert.ok(en.trim() && zh.trim(), key)
     assert.deepEqual(en.match(/\{\d+\}/g)?.sort(), zh.match(/\{\d+\}/g)?.sort(), key)
   }
@@ -36,7 +40,7 @@ test('explain conversation-scoped automatic execution and clear-stack confirmati
 })
 
 test('expand reasoning and update model admission and truncation errors on a language change', () => {
-  assert.equal('toggleReasoning' in translations, false)
+  assert.equal('toggleReasoning' in translations.en, false)
   const failures = ['unsupported_reasoning_model', 'unsupported_vision_model', 'model_truncated', 'model_request_failed']
     .map(code => requestFailure(Object.assign(new Error('provider detail'), { code }), 'runFailed'))
   language.value = 'zh-Hans'

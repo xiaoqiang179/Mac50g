@@ -1,4 +1,4 @@
-import { t, translations, type TextKey } from './i18n.js'
+import { hasTranslation, t, type TextKey } from './i18n.js'
 import type { ToolCallRecord, ToolStatus } from './types.js'
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -7,7 +7,7 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 export function toolTitle(name: string): string {
   const key = `tool.${name}`
-  return Object.hasOwn(translations, key) ? t(key as TextKey) : name
+  return hasTranslation(key) ? t(key) : name
 }
 
 const toolLabels = {
@@ -141,7 +141,7 @@ function handbookDetail(result: Record<string, unknown>): string {
     if (typeof issue !== 'string') continue
     const key = `handbook.${issue}`
     if (issue === 'vector_unavailable' && result.mode === 'text') lines.push(t('handbookFallback'))
-    else if (Object.hasOwn(translations, key)) lines.push(t(key as TextKey))
+    else if (hasTranslation(key)) lines.push(t(key))
   }
   return lines.join('\n')
 }

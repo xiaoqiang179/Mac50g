@@ -473,3 +473,12 @@ Append corrections with a clear reference to the original claim. See the
 - All 33 trace tests and four localization tests passed using synthetic records.
   Both Localizable.strings tables passed plutil. The agent will emit errorText in
   a separate change.
+
+## 2026-12-26 — 0653 — Separate the web assistant language resources
+
+- Split the bilingual arrays into a typed English catalog and a matching Simplified
+  Chinese catalog. Kept host language selection and live template interpolation.
+  Linked both web and local reply resources from the contribution guide.
+- Compared all 149 entries in both languages with the previous source. Keys and
+  values matched exactly. The Vue type check, all 58 web tests, and the production
+  build passed, including placeholder and language-switch coverage.
