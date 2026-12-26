@@ -15,24 +15,24 @@ const seen = new Set();
 
 try {
   for (const { id, query } of cases) {
-    if (!query?.trim() || !id || seen.has(query)) throw new Error('题目缺失或查询重复，无法测量首次编码');
+    if (!query?.trim() || !id || seen.has(query)) throw new Error('Missing question or duplicate query prevents timing the first encoding');
     seen.add(query);
     const row = { id, query, digest, ms: {}, ranks: {} };
-    // 固定顺序。混合模式支付首次编码成本，后两次命中进程内的查询向量缓存。
+    // Keep this order. Hybrid search pays the encoding cost and the last two queries reuse the cached vector.
     for (const mode of ['text', 'hybrid', 'vector', 'repeat']) {
       const start = performance.now();
       const result = await search(db, query, mode === 'repeat' ? 'hybrid' : mode, 10);
       row.ms[mode] = Math.round((performance.now() - start) * 10) / 10;
-      if (result.fallback) throw new Error(id + ' 向量查询失败，停止计分。' + result.fallback);
+      if (result.fallback) throw new Error(id + ' vector search failed. Stopping evaluation: ' + result.fallback);
       const ids = result.results.map(r => r.id);
       if (mode === 'repeat') {
-        if (ids.join() !== row.ranks.hybrid.join()) throw new Error(id + ' 两次混合结果不一致');
+        if (ids.join() !== row.ranks.hybrid.join()) throw new Error(id + ' returned different results on repeated hybrid searches');
       } else {
         row.ranks[mode] = ids;
       }
       if (mode === 'hybrid') row.images = result.imageResults.map(image => image.imageId);
     }
-    // 每题只存编号、名次与耗时，标准答案由计分器另行读取。
+    // Save query metadata, rankings and timings. The scorer reads reference answers separately.
     console.log(JSON.stringify(row));
   }
 } finally {

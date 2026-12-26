@@ -11,11 +11,11 @@ const fixture = name => lines(new URL(name + '.jsonl', import.meta.url));
 const unique = items => new Set(items).size === items.length;
 const requireValid = (ok, message) => { if (!ok) throw new Error(message); };
 
-// 外层是可替代方案，内层是必须同时返回的全部证据。排名取最先凑齐的一组。
+// Each alternative requires every member. Use the first rank that completes any group.
 export function completeRank(ids, alternatives) {
   let best = Infinity;
   for (const group of alternatives) {
-    if (!group.length) throw new Error('证据组合不能为空');
+    if (!group.length) throw new Error('Evidence groups cannot be empty');
     const positions = group.map(id => ids.indexOf(id) + 1);
     if (positions.every(Boolean)) best = Math.min(best, Math.max(...positions));
   }
@@ -30,7 +30,7 @@ export function metrics(ranks) {
 }
 
 function latency(values) {
-  requireValid(values.every(v => Number.isFinite(v) && v >= 0), '耗时数据无效');
+  requireValid(values.every(v => Number.isFinite(v) && v >= 0), 'Invalid timing data');
   values.sort((a, b) => a - b);
   const at = p => values[Math.ceil(values.length * p) - 1];
   return { p50: at(0.5), p95: at(0.95) };
@@ -51,35 +51,35 @@ function summarize(rows) {
 
 function evaluate(file, questions, targets, labels, index) {
   const rows = lines(file);
-  requireValid(rows.length === 48 && unique(rows.map(r => r.id)), '须包含 48 道不重复的实测题');
+  requireValid(rows.length === 48 && unique(rows.map(r => r.id)), 'Expected 48 distinct measured queries');
   const results = targets.map(({ id, target }, i) => {
     const row = rows[i], label = labels[i];
     requireValid(row.id === id && questions[i].id === id && label.id === id &&
-      row.query === questions[i].query && row.digest === index.digest, '题目、顺序或索引版本不一致 ' + id);
+      row.query === questions[i].query && row.digest === index.digest, 'Question, order or index version mismatch for ' + id);
     const book = target.manual.toLowerCase();
     const onPage = key => {
       const b = index.blocks.get(key);
       return b && b.book === book && b.start_page <= target.page && b.end_page >= target.page;
     };
-    requireValid(label.blocks.flat().every(onPage), '证据块不在指定手册页 ' + id);
+    requireValid(label.blocks.flat().every(onPage), 'Evidence block outside the target manual page for ' + id);
     const group = groups[Math.floor(i / 12)];
     const item = { ...label, query: row.query, target, group, ms: row.ms };
     if (i < 12) {
-      requireValid(label.images.flat().every(key => index.refs.get(key)?.has(book + target.page)), '证据图页码不符 ' + id);
-      requireValid(row.images.length === 10 && unique(row.images) && row.images.every(key => index.refs.has(key)), '图像候选无效 ' + id);
+      requireValid(label.images.flat().every(key => index.refs.get(key)?.has(book + target.page)), 'Evidence image page mismatch for ' + id);
+      requireValid(row.images.length === 10 && unique(row.images) && row.images.every(key => index.refs.has(key)), 'Invalid image candidates for ' + id);
       item.imageRank = completeRank(row.images, label.images);
       item.imageIds = row.images;
     }
     for (const mode of modes) {
       const ids = row.ranks[mode];
       requireValid((mode === 'text' ? ids.length <= 10 : ids.length === 10) &&
-        unique(ids) && ids.every(key => index.blocks.has(key)), '候选块无效 ' + id);
-      // 范围命中只表示可沿块的出处找页，不能代替块内是否有答案的标注。
+        unique(ids) && ids.every(key => index.blocks.has(key)), 'Invalid block candidates for ' + id);
+      // A page hit establishes provenance only. Independent annotations determine whether the block answers the question.
       const page = ids.findIndex(onPage) + 1 || null;
       const evidence = completeRank(ids, label.blocks);
       const hit = { ids, page, evidence };
       if (label.images) {
-        // 附图按前 K 个知识块统计，不把 K 块的所有附图当成 K 张独立图片。
+        // Count all images attached to the first K blocks. K limits the number of blocks.
         const seen = [];
         hit.attached = ids.findIndex(key => {
           seen.push(...(index.attached.get(key) ?? []));
@@ -100,14 +100,14 @@ function evaluate(file, questions, targets, labels, index) {
 }
 
 export function scoreHandbooks(zh, en, values) {
-  // 不同分块可能沿用同一编号，重建库必须绑定本版的证据表，禁止误用旧标注。
-  requireValid(!!values.db === !!values.labels, '--db 和 --labels 须同时提供');
+  // Rebuilt indexes can reuse IDs for different blocks. Require evidence labels tied to the exact database.
+  requireValid(!!values.db === !!values.labels, 'Provide --db and --labels together');
   const targets = fixture('manual-retrieval');
   const labels = values.labels ? lines(values.labels) : fixture('handbook-evidence');
   const file = values.db ?? defaultDb;
   const digest = createHash('sha256').update(readFileSync(file)).digest('hex');
   requireValid(labels.length === targets.length && (!values.labels || labels.every(r => r.digest === digest)),
-    '证据表缺题或与索引版本不一致');
+    'Evidence labels are incomplete or do not match the index version');
   const db = new DatabaseSync(file, { readOnly: true });
   const blocks = new Map(db.prepare('SELECT id,book,start_page,end_page FROM blocks').all().map(b => [b.id, b]));
   const refs = new Map(), attached = new Map();
@@ -130,11 +130,11 @@ function main() {
       html: { type: 'string' }, db: { type: 'string' }, labels: { type: 'string' },
     },
   });
-  if (!zh) throw new Error('用法  node tools/evals/handbook-score.mjs 中文实测.jsonl [英文实测.jsonl]');
+  if (!zh) throw new Error('Usage: node tools/evals/handbook-score.mjs zh.jsonl [en.jsonl]');
   const report = scoreHandbooks(zh, en, values);
   if (values.html) {
     const template = readFileSync(new URL('./handbook-report.html', import.meta.url), 'utf8');
-    // 题目可能包含任意公式，不能让尖括号或替换标记改变 HTML 结构。
+    // Formulas can contain angle brackets or replacement patterns. Keep them from changing the HTML.
     const data = JSON.stringify(report).replaceAll('<', '\\u003c');
     writeFileSync(values.html, template.replace('REPORT_DATA', () => data));
   }

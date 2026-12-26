@@ -243,3 +243,12 @@ Append corrections with a clear reference to the original claim. See the
 - All 11 retrieval tests passed with the local bilingual database. A text query
   for "random matrix" still returned C491 with byte-identical JSON. Verified
   invalid mode, count, database and port errors, syntax, CodeGraph and whitespace.
+
+## 2026-12-26 — 0629 — Make handbook evaluation reports readable in English
+
+- Updated report labels, script diagnostics and test names. Left recorded questions,
+  evidence, result keys, lookup fields and score calculations intact.
+- Six unit tests passed. Replayed both 48-question language sets from cached
+  rankings into temporary output and compared the complete score JSON with the
+  previous summary. They matched. Checked 96 report filter combinations and ran
+  CodeGraph sync and whitespace checks. No live model was used.

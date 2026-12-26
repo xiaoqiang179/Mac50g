@@ -5,36 +5,36 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { completeRank, metrics } from './handbook-score.mjs';
 
-test('显式指定手册库时拒绝漏传标注或沿用其他库的标注', () => {
+test('reject missing or mismatched labels for an explicitly selected manual database', () => {
   const file = name => fileURLToPath(new URL(name, import.meta.url));
-  // 使用测试文件占位，摘要校验必须先于打开数据库和计分。
+  // The test file stands in for a database. Validate the digest before opening or scoring it.
   const run = args => spawnSync(process.execPath,
     [file('handbook-score.mjs'), 'unused.jsonl', '--db', file('handbook-en.jsonl'), ...args],
     { encoding: 'utf8' });
   const missing = run([]);
   assert.notEqual(missing.status, 0);
-  assert.match(missing.stderr, /--db 和 --labels 须同时提供/);
+  assert.match(missing.stderr, /Provide --db and --labels together/);
   const mismatch = run(['--labels', file('handbook-evidence.jsonl')]);
   assert.notEqual(mismatch.status, 0);
-  assert.match(mismatch.stderr, /与索引版本不一致/);
+  assert.match(mismatch.stderr, /do not match the index version/);
 });
 
-test('组合要齐全，多个替代方案以最先答全的位置计分', () => {
+test('score the first complete evidence group across alternatives', () => {
   const gold = [['a', 'b'], ['c']];
   assert.equal(completeRank(['b', 'x', 'a'], gold), 3);
   assert.equal(completeRank(['b', 'c', 'a'], gold), 2);
   assert.equal(completeRank(['b'], gold), null);
   assert.equal(completeRank(['a'], []), null);
-  assert.throws(() => completeRank(['a'], [[]]), /不能为空/);
+  assert.throws(() => completeRank(['a'], [[]]), /cannot be empty/);
 });
 
-test('未命中和无充分证据的题保留在分母内，倒数排名截断到十', () => {
+test('include misses and insufficient evidence in the denominator and truncate reciprocal rank at ten', () => {
   assert.deepEqual(metrics([1, 2, 4, 10, 11, null]), {
     n: 6, hit1: 1, hit3: 2, hit5: 3, hit10: 4, mrr10: 0.3083,
   });
 });
 
-test('英译题与证据表逐题对齐，图示题另有独立原图标注', () => {
+test('align English questions and evidence by ID with separate source image labels for illustration questions', () => {
   const rows = name => readFileSync(new URL(name + '.jsonl', import.meta.url), 'utf8')
     .trim().split(/\r?\n/).map(line => JSON.parse(line));
   const ids = rows('manual-retrieval').map(r => r.id);

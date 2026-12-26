@@ -1,4 +1,4 @@
-// 原文库迁移回归。只把原题和本机编码传给检索入口，题号、旧排名和证据仅供离线核对。
+// Pass only the question and local embedding to retrieval. Reserve IDs, prior ranks and evidence for offline checks.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
@@ -15,14 +15,14 @@ const stride = 2048 * Float32Array.BYTES_PER_ELEMENT;
 
 export function compareQuestion(row, result) {
   const { id, blocks, images, vector } = row;
-  assert.ok(result.mode === 'vector' && result.fallback === null, id + ' 未使用严格向量检索');
+  assert.ok(result.mode === 'vector' && result.fallback === null, id + ' did not use strict vector search');
   const ids = result.results.map(b => b.id);
   const expected = vector.ids.slice(0, 5);
   const evidence = completeRank(ids, blocks);
   const figures = new Set();
   let attached = null;
   for (const b of result.results) {
-    // 原版区域可能含有同一图像的内容，不能据此认为已经检索到独立插图。
+    // A page region may show the same image. Only a separately retrieved figure counts.
     for (const image of b.images) if (image.kind === 'figure') figures.add(image.imageId);
     if (images && !attached && completeRank([...figures], images)) attached = b.rank;
   }
@@ -42,15 +42,15 @@ function auditBlocks(db, mediaDir) {
   return block => {
     const row = source.get(block.id);
     assert.ok(row.original_text === block.original && row.book === block.bookId && row.pdf === block.pdf &&
-      row.start_page === block.startPage && row.end_page === block.endPage, block.id + ' 原文或出处不符');
-    // 核对每个块的全部关联，再逐份比对磁盘图片与建库时保存的字节。日志仅写编号。
+      row.start_page === block.startPage && row.end_page === block.endPage, block.id + ' original text or source mismatch');
+    // Check all block links and compare each image on disk byte for byte with the indexed copy. Log only IDs.
     const expected = links.all(block.id).map(r => [r.image_id, r.page, r.ordinal,
       { 嵌入插图: 'figure', 矢量插图: 'figure', 行内符号: 'inline', 原文版面: 'region' }[r.link_basis]]);
-    assert.deepEqual(block.images.map(i => [i.imageId, i.page, i.ordinal, i.kind]), expected, block.id + ' 附图不符');
+    assert.deepEqual(block.images.map(i => [i.imageId, i.page, i.ordinal, i.kind]), expected, block.id + ' attached image mismatch');
     for (const { imageId, bytes } of block.images) {
       if (verified.has(imageId)) continue;
       const png = readOriginalImage(mediaDir, imageId, bytes);
-      assert.ok(png.length === bytes && png.equals(data.get(imageId).data), block.id + ' 图片字节不符');
+      assert.ok(png.length === bytes && png.equals(data.get(imageId).data), block.id + ' image bytes differ');
       verified.add(imageId);
     }
   };
@@ -61,7 +61,7 @@ function encode(queries) {
   const python = process.env.MAC50G_EMBED_PYTHON || join(kb, 'local/.query-venv/bin/python');
   const model = process.env.MAC50G_EMBED_MODEL || join(homedir(), 'Models/Qwen3-VL-Embedding-2B-8bit');
   const { PATH, HOME, TMPDIR, LANG, LC_ALL } = process.env;
-  // 模型只加载一次，仍按题独立编码。不能按多条文本填充同一输入张量。
+  // Load the model once but encode each question separately to avoid padding different inputs into one tensor.
   return execFileSync(python, ['-B', join(kb, 'query-embedding.py'), '--batch'], {
     input: JSON.stringify(queries), env: { PATH, HOME, TMPDIR, LANG, LC_ALL, MAC50G_EMBED_MODEL: model }, timeout: 300_000,
   });
@@ -74,7 +74,7 @@ export async function compareOriginal(dir, encoder = encode) {
   const baseline = scoreHandbooks(old('zh'), old('en'), { db: dbPath, labels: old('evidence') });
   const queries = languages.flatMap(lang => baseline[lang].results.map(row => row.query));
   const bytes = encoder(queries);
-  assert.equal(bytes.length, queries.length * stride, '查询向量数量或维度不匹配');
+  assert.equal(bytes.length, queries.length * stride, 'Query vector count or dimension mismatch');
   const db = new DatabaseSync(dbPath, { readOnly: true });
   const report = { digest: baseline.digest, model: embeddingModel };
   try {
@@ -104,7 +104,7 @@ export async function compareOriginal(dir, encoder = encode) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  if (process.argv.length !== 3) throw new Error('用法  node tools/evals/handbook-original.mjs 原文库目录');
+  if (process.argv.length !== 3) throw new Error('Usage: node tools/evals/handbook-original.mjs <original-database-directory>');
   const report = await compareOriginal(process.argv[2]);
   console.log(JSON.stringify(report, null, 2));
   if (languages.some(lang => report[lang].changed.length)) process.exitCode = 1;

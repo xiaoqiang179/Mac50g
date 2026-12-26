@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>HP 50g · 双语手册检索实测</title>
+<title>HP 50g · Bilingual manual retrieval results</title>
 <style>
   *{box-sizing:border-box}body{margin:0 auto;padding:26px 20px 64px;max-width:1160px;background:#f5f7fb;color:#17253d;font:15px/1.65 system-ui,sans-serif}
   header,.filters{display:flex;align-items:center;gap:12px;flex-wrap:wrap}h1{font-size:25px;margin:0 auto 0 0}h2{font-size:18px;margin:22px 0 10px}
@@ -16,33 +16,35 @@
   @media(max-width:640px){body{padding:15px 10px}th,td{padding:8px}h1{font-size:21px}.filters{gap:6px}summary span{min-width:auto;display:block}}
 </style>
 <header>
-  <h1>HP 50g · 双语手册检索实测</h1>
-  <select id="lang" aria-label="查询语言"><option value="zh">中文原题</option><option value="en">英文对照</option></select>
-  <select id="k" aria-label="前几条"><option>1</option><option>3</option><option selected>5</option><option>10</option></select>条内
+  <h1>HP 50g · Bilingual manual retrieval results</h1>
+  <select id="lang" aria-label="Query language"><option value="zh">Original Chinese</option><option value="en">English translation</option></select>
+  <label>Top <select id="k" aria-label="Result cutoff"><option>1</option><option>3</option><option selected>5</option><option>10</option></select></label>
 </header>
-<p>48 道固定题。英文是同题改写。目标页要求手册与页码同时吻合，证据齐全还要求返回的段落、图注或配图覆盖全部问题。两项都按知识块排名，未测试模型作答或计算器执行。</p>
+<p>The 48 fixed questions have Chinese originals and English translations. A target page hit requires both the correct manual and page. Complete evidence requires the returned passages, captions or figures to cover the whole question. Both measures use block rank. This evaluation excludes model answers and calculator execution.</p>
 <section id="overall"></section>
 <p id="timing"></p>
-<h2>各题组的证据覆盖</h2>
+<h2>Evidence coverage by question group</h2>
 <section id="groups"></section>
 <p id="picture"></p>
-<details><summary>计分和计时说明</summary>
-  <p>检索器只接收问题。核对指定页上的知识块后独立标注充分组合。若一个问题需要两块，取两块中较晚的名次。无充分组合仍计入分母。其他页可能也有答案。MRR@10 为每题首次凑齐证据的排名倒数的平均值，前十未齐计零。</p>
-  <p>图片题指定实际图像，必须同时取回所需的全部图。附图按前 K 块中出现的所有配图计，独立找图按前 K 张计，预算不同。关键词和向量的候选按块编号去重。</p>
-  <p>文本查询后依次测混合、向量、重复混合。首次混合含 MLX 模型加载和编码，后两次复用查询向量。P50 为中位耗时，P95 取最接近 95% 的向上取整名次。计时含排序和取图索引，不含浏览器显示和 PNG 下载。</p>
+<details><summary>How scoring and timing work</summary>
+  <p>The retriever receives only the question. Independent annotations identify sufficient combinations of blocks on the target page. If two blocks are required, the later rank counts. Questions without a sufficient combination stay in the denominator. Other pages may also contain answers. MRR@10 averages the reciprocal of the first complete evidence rank, with zero for incomplete evidence in the top ten.</p>
+  <p>Illustration questions require all specified images. Attached image scores count every image on the top K blocks. Standalone search counts the top K images, so the two budgets differ. Keyword and vector candidates are deduplicated by block ID.</p>
+  <p>Timing starts with keyword search, then hybrid, vector and repeated hybrid search. The first hybrid run includes MLX model loading and encoding. The last two searches reuse the query vector. P50 is the median and P95 uses the 95th percentile rounded up to the next rank. Timing includes ranking and image index lookup but excludes browser rendering and PNG downloads.</p>
   <code id="digest"></code>
 </details>
-<h2>逐题复核</h2>
+<h2>Review individual questions</h2>
 <div class="filters">
-  <select id="mode" aria-label="检索方式"><option value="hybrid">混合检索</option><option value="vector">向量检索</option><option value="text">关键词</option></select>
-  <select id="filter" aria-label="结果筛选"><option value="">全部题目</option><option value="late">有证据但排名靠后或漏检</option><option value="missing">目标页缺充分证据</option><option value="ok">证据齐全</option></select>
+  <select id="mode" aria-label="Search method"><option value="hybrid">Hybrid</option><option value="vector">Vector</option><option value="text">Keyword</option></select>
+  <select id="filter" aria-label="Result filter"><option value="">All questions</option><option value="late">Evidence ranked too low or missed</option><option value="missing">Insufficient evidence on target page</option><option value="ok">Complete evidence</option></select>
   <span id="count"></span>
 </div>
 <div id="list"></div>
 <script type="application/json" id="data">REPORT_DATA</script>
 <script>
 const data=JSON.parse(document.querySelector('#data').textContent), $=id=>document.getElementById(id);
-const names={text:'关键词',vector:'向量',hybrid:'混合'}, modes=Object.keys(names);
+const names={text:'Keyword',vector:'Vector',hybrid:'Hybrid'}, modes=Object.keys(names);
+// Keep group keys stable in the machine-readable score report.
+const groupNames={界面图示:'Interface illustrations',操作说明:'Procedures',命令查询:'Command lookup',原理与参数:'Principles and parameters'};
 function node(tag,value,cls=''){const n=document.createElement(tag);n.textContent=value;n.className=cls;return n}
 function table(id,header,rows,focus=-1){
   const t=document.createElement('table');
@@ -54,29 +56,29 @@ function table(id,header,rows,focus=-1){
 function render(){
   const d=data[$('lang').value],k=Number($('k').value),hit='hit'+k,mode=$('mode').value;
   const fmt=m=>m[hit]+'/'+m.n+'  ('+(100*m[hit]/m.n).toFixed(1)+'%)';
-  table('overall',['方式','目标页 · 前 '+k,'证据齐全 · 前 '+k,'证据首位','证据 MRR@10'],modes.map(m=>{
+  table('overall',['Method','Target page · top '+k,'Complete evidence · top '+k,'Complete at rank 1','Evidence MRR@10'],modes.map(m=>{
     const x=d.overall[m];return [names[m],fmt(x.page),fmt(x.evidence),x.evidence.hit1+'/48',x.evidence.mrr10.toFixed(3)];
   }),2);
-  $('timing').textContent='耗时 P50 / P95（毫秒）　'+[['text','关键词'],['hybrid','首次混合'],['repeat','重复混合'],['vector','向量已缓存']].map(([key,title])=>title+' '+d.ms[key].p50+' / '+d.ms[key].p95).join('　');
-  table('groups',['题组','有充分标注',...Object.values(names)],Object.entries(d.groups).map(([name,g])=>[name,g.answerable+'/12',...modes.map(m=>g[m].evidence[hit]+'/12')]));
-  $('picture').textContent='12 道图示题　独立图片前 '+k+' 张找齐 '+d.images[hit]+'/12。前 '+k+' 个知识块附图找齐　'+modes.map(m=>names[m]+' '+d.overall[m].attached[hit]+'/12').join('　');
+  $('timing').textContent='P50 / P95 latency (ms) · '+[['text','Keyword'],['hybrid','First hybrid'],['repeat','Repeated hybrid'],['vector','Cached vector']].map(([key,title])=>title+' '+d.ms[key].p50+' / '+d.ms[key].p95).join(' · ');
+  table('groups',['Group','Sufficient labels',...Object.values(names)],Object.entries(d.groups).map(([name,g])=>[groupNames[name]??name,g.answerable+'/12',...modes.map(m=>g[m].evidence[hit]+'/12')]));
+  $('picture').textContent='All required images found in the top '+k+' standalone images for '+d.images[hit]+'/12 illustration questions. Complete sets attached to the top '+k+' blocks · '+modes.map(m=>names[m]+' '+d.overall[m].attached[hit]+'/12').join(' · ');
   const list=$('list');list.replaceChildren();
   for(const r of d.results){
     const rank=r[mode].evidence, state=!r.blocks.length?'missing':rank&&rank<=k?'ok':'late';
     if($('filter').value && $('filter').value!==state)continue;
     const box=document.createElement('details'),s=document.createElement('summary');
-    s.append(node('span',r.id+' · '+(state==='missing'?'证据缺项':rank?'第 '+rank+' 条齐全':'前十未齐'),state),document.createTextNode(r.query));
-    box.append(s,node('p',r.group+'　'+r.target.manual+' 第 '+r.target.page+' 页　充分组合　'+(r.blocks.map(g=>g.join(' + ')).join(' 或 ')||'无')),node('p',r.note));
-    if(r.images)box.append(node('p','指定原图独立排名　'+(r.imageRank||'前十未齐')));
+    s.append(node('span',r.id+' · '+(state==='missing'?'Insufficient evidence':rank?'Complete at rank '+rank:'Incomplete in top 10'),state),document.createTextNode(' '+r.query));
+    box.append(s,node('p',(groupNames[r.group]??r.group)+' · '+r.target.manual+' page '+r.target.page+' · Sufficient combinations · '+(r.blocks.map(g=>g.join(' + ')).join(' or ')||'None')),node('p',r.note));
+    if(r.images)box.append(node('p','Standalone image rank · '+(r.imageRank||'Incomplete in top 10')));
     for(const m of modes){
-      const line=node('p',names[m]+'　'),link=node('a','复查');
+      const line=node('p',names[m]+' '),link=node('a','Repeat search');
       r[m].ids.forEach((id,i)=>line.append(node(r.blocks.flat().includes(id)?'b':'code',(i+1)+'. '+id+'  ')));
       link.href='http://127.0.0.1:5077/?'+new URLSearchParams({q:r.query,mode:m,top:'10'});
       link.target='_blank';link.rel='noopener';line.append(link);box.append(line);
     }
     list.append(box);
   }
-  $('count').textContent=list.childElementCount+' 题';
+  $('count').textContent=list.childElementCount+(list.childElementCount===1?' question':' questions');
 }
 $('digest').textContent='SQLite SHA-256  '+data.digest;
 if(!data.en)$('lang').options[1].disabled=true;
