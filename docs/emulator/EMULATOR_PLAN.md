@@ -1,355 +1,407 @@
-# Mac50g 模拟器实施与验收计划
+# Mac50g emulator implementation and acceptance plan
 
-本文件是[项目计划](../PROJECT_PLAN.md)的模拟器分册，记录阶段 0–8 的实施细节与验收门槛。
+This companion to the [project plan](../PROJECT_PLAN.md) defines the implementation work and
+acceptance criteria for phases 0–8.
 
-## 1. 产品目标
+## 1. Product goals
 
-Mac50g 是原生 macOS 计算器模拟器。保留 HP 50g 作为运行和回归基线，
-按[多机型扩展计划](MODEL_EXPANSION_PLAN.md)依次新增 **48GX、48SX 和 49G**。
-产品范围仅限这 4 款，逐款对齐 Emu48+ 的功能和设备行为。
+Mac50g is a native macOS calculator emulator. Keep the HP 50g as the runtime and regression baseline.
+Add the **48GX, 48SX, and 49G** in that order under the [model expansion plan](MODEL_EXPANSION_PLAN.md).
+The product covers only these 4 models. Match Emu48+ features and device behavior on each one.
 
-长期兼容目标包括：
+Long-term compatibility goals include the following areas.
 
-- Saturn 指令执行和设备时序。
-- 各机型的内存映射、RAM 卡、端口和 Flash 行为。
-- LCD、状态指示符、对比度、灰阶和计算器皮肤。
-- 完整键盘矩阵、鼠标输入、Mac 键盘映射和宏。
-- 状态保存、自动备份、Flash 持久化、最近文档和对象导入导出。
-- 剪贴板、拖放、打印或截图、声音、串口、红外和网络传输。
-- 反汇编器、RPL 对象检查器、内存查看器、断点、跟踪以及 Emu48 的其余调试工具。
-- 多种计算器配置和机型特有行为。
+- Saturn instruction execution and device timing.
+- Memory mapping, RAM cards, ports, and Flash behavior for each model.
+- LCD, annunciators, contrast, grayscale, and calculator skins.
+- The full keyboard matrix, mouse input, Mac keyboard mappings, and macros.
+- State saving, automatic backups, Flash persistence, recent documents, and object import/export.
+- Clipboard, drag and drop, printing or screenshots, sound, serial, infrared, and network transfer.
+- A disassembler, RPL object inspector, memory viewer, breakpoints, tracing, and the remaining Emu48 debug tools.
+- Multiple calculator configurations and model-specific behavior.
 
-## 2. 不可变更的架构决策
+## 2. Fixed architectural decisions
 
-通用开发、验证、文档和 Git 强制规则统一维护在
-[`PROJECT_CONVENTIONS.md`](../PROJECT_CONVENTIONS.md)；本节只保留直接影响目标架构的
-决策。
+[`PROJECT_CONVENTIONS.md`](../PROJECT_CONVENTIONS.md) maintains the mandatory rules for development,
+verification, documentation, and Git. These decisions directly shape the target architecture.
 
-1. **只使用 AppKit。** 应用生命周期、菜单、窗口、视图控制器、控件、绘制、
-   响应链、拖放和面板全部使用 AppKit。应用源码不得导入 SwiftUI。
-2. **无界面模拟内核。** CPU 和设备模拟位于不依赖 AppKit 的跨平台 C/C++ 库中。
-3. **稳定的运行时 C ABI。** Swift 只能通过 `Emu48LegacyCore.h` 的公开接口访问
-   实际模拟器；AppKit 控制器不得直接依赖 Emu48 内部数据结构。早期 `HPEmuCore`
-   已冻结为测试对照样本，不得再承载新的 CPU、MMU、IO、Flash 或设备迁移实现。
-4. **确定性执行。** 内核按请求的周期预算运行；线程、时钟、画面刷新节奏和应用
-   生命周期由宿主层管理。
-5. **参考源码保持只读。** 导入的 `emu48/` 目录仅用于比对。移植后的代码进入
-   职责明确的内核模块，并保留来源和修改声明。
-6. **先支持单实例。** Emu48 大量使用全局状态。首个里程碑只支持一个计算器窗口；
-   只有在 `Emu48LegacyCore` 将全部状态收拢到明确的机器上下文后才开放多实例。
+1. **AppKit only.** Use AppKit for the app lifecycle, menus, windows, view controllers, controls,
+   drawing, responder chain, drag and drop, and panels. App sources must never import SwiftUI.
+2. **Headless emulation core.** Put CPU and device emulation in a cross-platform C/C++ library
+   independent of AppKit.
+3. **Stable runtime C ABI.** Swift accesses the running emulator only through the public interface in
+   `Emu48LegacyCore.h`. AppKit controllers must never depend directly on Emu48 internals.
+   The early `HPEmuCore` is a frozen test comparator. Do not port new CPU, MMU, IO, Flash, or
+   device behavior into it.
+4. **Deterministic execution.** The core runs for a requested cycle budget. The host manages
+   threads, clocks, frame pacing, and the app lifecycle.
+5. **Read-only reference sources.** Use the imported `emu48/` directory only for comparison.
+   Put ported code in core modules with clear responsibilities and preserve provenance and
+   modification notices.
+6. **One instance first.** Emu48 relies heavily on global state. The first milestone supports
+   one calculator window. Enable multiple instances only after `Emu48LegacyCore` has moved every
+   piece of state into an explicit machine context.
 
-## 3. 目标架构
+## 3. Target architecture
 
 ```text
 NSApplication / AppDelegate
             |
-CalculatorWindowController -- 菜单 / 面板 / 响应链
+CalculatorWindowController -- Menus / panels / responder chain
             |
-CalculatorViewController -- LCD / 键盘 / 状态 / 拖放
+CalculatorViewController -- LCD / keyboard / status / drag and drop
             |
-EmulatorSession（Swift 宿主协调器）
+EmulatorSession (Swift host coordinator)
             |
-Emu48LegacyCore.h（运行时 C ABI）
+Emu48LegacyCore.h (runtime C ABI)
             |
-CPU | MMU | IO | 定时器 | 键盘 | LCD | Flash | 持久化
+CPU | MMU | IO | Timers | Keyboard | LCD | Flash | Persistence
 ```
 
-`HPEmuCore` 不在上述运行架构中。它只由测试 target 链接，用于读取早期已存在实现并与
-`Emu48LegacyCore` 做有限差分；不得因增加差分覆盖而继续扩展第二套运行核心。待现有
-对照价值被原版轨迹和固定回归完全替代后，应删除该 target 或收敛为不含重复实现的门面。
+Only test targets link `HPEmuCore`. They read its existing behavior for limited comparisons against
+`Emu48LegacyCore`. New differential coverage must leave the second core frozen. Once original
+reference traces and fixed regressions fully replace its value as a comparator, remove the target
+or reduce it to a facade with no duplicate implementation.
 
-界面只消费不可变的帧缓冲快照；输入转换为排队的计算器矩阵事件。界面不得直接
-读取或修改 CPU 寄存器。
+The UI consumes immutable framebuffer snapshots and turns input into queued calculator matrix
+events. It must never read or modify CPU registers directly.
 
-## 4. 源码移植对应关系
+## 4. Source mapping
 
-初始可复用行为来自 `emu48/e48sp67plus/emu 48 plus source/`：
+The initial reusable behavior comes from `emu48/e48sp67plus/emu 48 plus source/`.
 
-| 模块 | 参考文件 | macOS 处理方式 |
+| Module | Reference files | macOS approach |
 | --- | --- | --- |
-| Saturn CPU | `OPCODES.C`、`FETCH.C`、`OPS.H` | 移植到无界面内核，保持指令行为 |
-| MMU 和 IO | `MOPS.C`、`IO.H` | 移除 Win32 回调，改为注入宿主服务 |
-| HP 50g 扩展 | `APPLE.C`、`APPLE.H` | 优先移植 `Q`/Class 50 Saturnator 操作 |
-| Flash | `I28F160.C` | 移植状态机，通过宿主持久化接口保存 |
-| 键盘 | `KEYBOARD.C`、KML 按键映射 | 内核矩阵加原生机型配置 |
-| 时序 | `ENGINE.C`、`TIMER.C` | 分离确定性内核周期与宿主时钟限速 |
-| LCD | `DISPLAY.C` | 保留显存解码，GDI 替换为像素帧缓冲 |
-| 文件和状态 | `FILES.C`、`STACK.C`、`RPL.C` | 替换 Win32 文件 API，增加版本化状态格式 |
-| 界面和皮肤 | `EMU48.C`、`KML.C` | 使用 AppKit 重写，后续可导入旧 KML |
-| 声音和传输 | `SOUND.C`、`SERIAL.C`、`REDEYE.C`、`UDP.C` | 内核对齐后使用 macOS 框架实现 |
-| 调试工具 | `DEBUGGER.C`、`DISASM.C`、`DISMEM.C`、`DISRPL.C` | 后期实现原生 AppKit 工具窗口 |
-
-## 5. 阶段和验收门槛
-
-### 阶段 0：仓库与规格基线
-
-交付内容：
-
-- AppKit-only 规则、架构、阶段计划和变更日志制度。
-- 可重复使用的构建、运行和测试入口。
-- 参考 ROM 身份以及 HP 50g 初始配置事实。
-
-验收：新开发者无需逆向仓库结构，即可找到事实来源、构建命令、测试命令和下一步任务。
-
-### 阶段 1：内核外壳和 ROM 导入
-
-交付内容：
-
-- 带公开 C ABI 的 `Emu48LegacyCore` 运行 target；早期 `HPEmuCore` 仅保留为冻结的
-  测试对照，不属于应用依赖。
-- HP 50g 配置：`Q`、Class 50、131×80 LCD。
-- 与 Emu48 一致的 packed ROM 低半字节/高半字节展开。
-- AppKit 应用、窗口、控制器外壳和原生 ROM 打开面板。
-- 机型配置与 ROM 导入单元测试。
-
-验收：应用以前台 `.app` 启动，载入 ROM 后准确报告 packed 和展开后的大小，
-且不伪造任何 CPU 输出。
-
-### 阶段 2：Saturn CPU 和内存映射
-
-交付内容：
-
-- 寄存器模型、运算辅助函数、字段选择器、指令分派和周期统计。
-- HP 50g RAM、端口、Flash 分配和 MMU 映射。
-- 无界面单步执行和固定周期执行 API。
-- opcode 金丝雀测试以及与 Emu48+ 的差分跟踪。
-
-验收：选定启动区间的 PC、寄存器和内存轨迹与 Emu48+ 一致。
-
-### 阶段 3：HP 50g 启动、LCD 和键盘
-
-交付内容：
-
-- ROM 2.15 启动所需的 Apple/Saturnator BUSCC 操作。
-- 冷启动需要的定时器和中断行为。
-- 包含 16 行 display-0/header 区域的 131×80 帧缓冲。
-- 完整 HP 50g 键盘矩阵，以及 AppKit 鼠标和实体键盘处理。
-- 可缩放的原生计算器外观与按键状态。
-
-验收：冷启动进入计算器界面，所有计算器按键产生与 Emu48+ 一致的矩阵变化。
-
-#### 阶段 3 输入补全：可自定义快捷键
-
-[快捷键首版](KEYBOARD_SHORTCUTS.md)已支持 HP 50g 的 51 键、多绑定、冲突提示、录制、删除和恢复默认。
-48GX 使用固定键位。50g 自定义模式在原生与 KML 界面共用配置，停止物理 Scancode 输入以避免双触发。
-多来源聚合和输入取消边界供阶段 5E 宏复用。
-
-验收：自定义与重启恢复生效，删除不回落到默认；多来源、失焦、切换模式/ROM 和
-录制不会粘键或误输入；矩阵事件、真实 LCD dump 及最终 AppKit 路由分别取得证据。
-
-### 阶段 4：运行正确性和持久化
-
-交付内容：
-
-- 实时时钟限速、关机唤醒、应用睡眠和系统唤醒处理。
-- Flash 脏页持久化和原子化、版本化状态文件。
-- 自动备份恢复和崩溃安全恢复。
-- LCD 对比度和声音。灰阶的宿主呈现范围见[迁移盘点](EMU48_MIGRATION_AUDIT.md#53-运行生命周期显示和声音)。
-
-验收：会话可精确恢复，60 分钟时序测试保持在记录的误差范围内。
-
-### 阶段 5：文件和对象工作流
-
-交付内容：
-
-- HP 对象载入保存、栈集成、剪贴板和拖放。
-- 端口或存储卡镜像管理及最近文档。
-- 键盘宏录制和回放。
-
-验收：代表性对象和存储卡镜像可以和 Emu48+ 双向往返。
-
-#### 阶段 5 当前基线
-
-Mac50g 在同一窗口管理一份活动的 [`.mac50g` 存档](MODEL_EXPANSION_PLAN.md#计算器存档)。
-新建时选择 ROM，保存后可直接从文件、最近菜单或 Finder 恢复。每个存档代表一台独立的计算器。
-原生设置、打印机纸卷和 50g 目录型 SD 卡继续由宿主管理，后续补齐显式备份、对象、栈、
-拖放、卡介质和宏工作流。
-
-#### 阶段 5 架构边界
-
-1. 首版继续只支持一个活动计算器文档；不得为文件工作流绕过“单实例核心”决策，或
-   让 AppKit 直接访问 `Chipset`。
-2. 用户文档为版本化、带校验的单文件容器，嵌入用户提供的初始 packed ROM，记录 UUID、
-   Model/Class、ROM SHA-256、RAM、设备状态和可写 Flash 差量。外部 SD、纸卷和第三方皮肤资源独立保存。
-3. 机型由新建时的选择和 ROM 校验确定。普通打开直接验证内嵌 ROM 和机型，不需要单独的 ROM 库。
-   同一镜像可建立多台计算器，另存为新文件时分配新 UUID。不得回写用户原始 ROM。
-4. 用户文档和崩溃恢复副本使用同一种格式，分开写入。旧版按机型和 ROM 摘要保存的
-   `.mac50gstate` 仅在新建时供用户选择导入，导入成功并另存后保留旧文件。
-5. 所有 RPL 对象/栈读取和修改都在 worker 串行队列的指令边界执行，通过稳定 C ABI
-   传递有界副本；失败操作必须回滚，不留下半分配对象或部分栈修改。
-6. Finder 打开、应用菜单和拖放统一经过内容优先的文件类型路由；普通 `.bin` 不得在
-   HP 对象、ROM 和打印机原始数据之间靠扩展名猜测。
-
-#### 阶段 5A：计算器文档、最近文档和备份
-
-1. **已接入** [单文件格式 v1](CALCULATOR_DOCUMENT_FORMAT.md)。保存初始 ROM、
-   核心 v3 状态和 4 KiB 的 Flash 变更页。对 50g 去掉 v3 中重复的完整 Flash，48GX 的核心状态
-   只含两个内部端口及机器状态。校验文件长度、版本、摘要、机型与内存布局。
-2. **已接入** [AppKit 文档流程](../../Sources/Mac50g/CalculatorDocumentCoordinator.swift)。
-   新建、打开、关闭、保存、另存为、最近打开和 Finder 文件事件共用机型校验与单窗口会话交接。
-   显式指定文件优先，常规启动先检查待恢复副本，再尝试上次存档，无可用文档时显示欢迎页。
-3. **已接入** 退出与换机确认。未命名时询问保存、不保存或取消。已命名时按通用设置决定
-   自动保存或询问。取消另存为、写入失败或外部替换文件都会保留当前机器。目标恢复失败时回滚。
-4. **已接入** 旧档只读导入和周期性恢复。内部副本位于 Application Support 的
-   `Mac50g/Recovery`，默认每 60 秒更新。异常退出后可恢复为未命名计算器，用户存档保持原状。
-5. **待实现** 按文档 UUID 在 Application Support 管理显式 Save Backup、Restore Backup 和
-   Delete Backup，恢复前先全量验证，失败不得改变当前会话。
-
-验收：创建文档、执行代表性按键、保存、退出并重新打开后，真实 LCD dump 和栈内容与
-保存点一致；错 ROM、损坏文档、取消打开和备份恢复失败均保持原会话不变。
-
-#### 阶段 5B：HP 对象、RPL 栈与剪贴板
-
-1. **已接入** 50g 的 RPL 对象大小校验、遍历、栈深度与按层读取，以及无 GC 的 Push 和 Replace。
-   C ABI 只传递缓冲区和容量，不公开核心地址。48GX 目前支持普通栈只读访问。
-2. 从 Emu48 `FILES.C` 迁移二进制头、packed byte/nibble 转换、对象校验和 Level 1
-   导入导出。50g 和 49G 使用 `HPHP49-`，48GX 和 48SX 使用 `HPHP48-`。
-   非二进制输入按参考行为作为 RPL String。
-3. 首先实现有完整预检和回滚的无 GC 对象导入；随后单独接通参考垃圾回收重试，内存
-   不足必须返回可诊断错误，不能破坏运行机器。
-4. 在 File 菜单增加 Load Object 与 Save Stack Level 1 Object；无 ROM、栈为空或核心
-   状态不允许操作时由菜单验证禁用。
-5. 从 Emu48 `STACK.C` 迁移 Integer、Real、Complex、String 的文本复制/粘贴；同时
-   定义 Mac50g 私有 pasteboard 类型，使任意 RPL 对象可以无损复制。
-6. 计算器通过标准 `copy:`/`paste:` 响应链处理栈，打印机 `NSTextView` 继续处理文字
-   选择，两条路由不得冲突。
-
-验收：代表性 Integer、Real、Complex、String、List 和 Program 与 Emu48+ 双向字节
-往返；文本剪贴板遵守精确/近似模式与小数点设置，失败操作有直接错误说明。
-
-#### 阶段 5C：统一文件打开和拖放
-
-1. 新增可独立测试的文件类型路由器，按内容识别 `.mac50g`、KML、合法 ROM、带
-   `HPHP49-` 或 `HPHP48-` 头的对象和目录型 SD 卡，按机型检查可用操作。歧义 `.bin` 要求用户明确用途。
-2. 计算器窗口注册 `NSDraggingDestination`，Finder 拖入、系统 Open File、菜单打开
-   共享同一事务式路由；目录插卡和会替换当前文档的操作必须确认。
-
-验收：每类文件均能从菜单、Finder 双击和拖放进入同一处理路径；多文件、错类型、损坏
-内容和用户取消均不改变当前机器。
-
-#### 阶段 5D：存储卡工作流
-
-1. 完善现有目录型 Port 3：保存安全 bookmark，按设置决定启动时重挂载，并在菜单或
-   状态区显示卡名、只读状态与容量；失效 bookmark 必须安全退化为“无卡”。
-2. 完成 SD BUSCC `0x63` Filer 枚举，让真实 HP 50g Filer 可以浏览当前宿主目录。
-3. 为 48GX 和 48SX 实现 Port 2 RAM 卡镜像挂载、卸载、共享、只读、大小和 CRC 校验及
-   原子写回。分别验证 48GX 的换页和 48SX 的可见容量限制。
-4. 仅 50g 接入 Emu48+ SP68 的 Port 3 FAT16 镜像、新建、格式化与文档重挂载，
-   保留现有目录后端并分别验收。49G 使用内部 Port 2，不提供 SD 卡入口。
-
-验收覆盖目录型 Port 3、FAT16 镜像和 Port 2 RAM 卡的插入、重开、写入与弹出。
-两类镜像均须与 Emu48+ 双向往返，格式化仍只允许带专用安全标记的目标。
-
-#### 阶段 5E：键盘宏
-
-1. 定义版本化 `.mac50gmacro`，记录目标机型、逻辑按键或矩阵位置、press/release 与
-   相对时间；从多输入源聚合后的事件边界录制，避免鼠标和实体键重复。
-2. 通过现有 worker keyboard mailbox 支持真实时间与固定间隔回放；Stop、失焦、ROM
-   切换和应用退出必须释放所有仍按下的键。
-3. 增加 Record、Stop、Play、Open、Save 菜单，并把已有 KML `MenuItem`/`SysItem`
-   回调逐项接到已经存在的文档、对象和宏命令。
-
-验收：宏记录/保存/打开/回放的按键矩阵序列确定性一致；取消、重入、窗口失焦和异常
-文件不会产生粘键或绕过现有输入聚合。
-
-#### 阶段 5 提交与完成门槛
-
-- 上述条目均按“核心/格式、宿主协调、AppKit 接线、验收”拆成可独立说明和回退的小
-  提交；每次修改同时更新开发日志，源码修改后运行 `codegraph sync .`。
-- 格式与核心逻辑使用无界面单元测试；对象、栈和宏使用 worker/C ABI 确定性集成测试；
-  文件面板、响应链和拖放最后做真实 AppKit 路由验证。
-- 栈、对象和文档恢复结果必须由 LCD dump、可识别截图/OCR 或用户观察直接确认；不得
-  用日志、PC、像素数量或帧 hash 推断屏幕内容。
-- 只有文档/备份、对象/栈/剪贴板、统一打开/拖放、卡介质和宏五个子阶段均达到各自
-  验收条件，阶段 5 才可标记完成。
-
-### 阶段 6：传输和外设对齐
-
-交付内容：
-
-- 串口、红外抽象、网络或 UDP 传输，以及 Emu48 暴露的打印或截图功能。
-- 阶段 6A 的[内置 HP 82240B](EMU48_MIGRATION_AUDIT.md#内置-hp-82240b)已接通 50g 串口
-  `TBR` 和 48 系兼容红外 `LBR` 两条发送路径，复用独立纸卷和计算器主窗口内的打印机面板。
-- Emu48+ SP68 已加入 SD 卡镜像，相关兼容性验收归入阶段 5D。
-
-验收：传输回环测试通过，失败行为能通过原生 AppKit 诊断界面观察；HP82240B 从
-HP 50g 串口 `TBR` 写入（及 HP48 兼容的 `LBR` Redeye 写入）到纸带显示形成真实闭环，
-原始数据可无损往返，并由用户直接确认代表性文字和图形打印结果。
-
-### 阶段 7：调试器和专家工具
-
-交付内容：
-
-- 断点、单步、跟踪、寄存器和内存检查。
-- 反汇编器、RPL 检查器、栈查看器和符号文件。
-- 带菜单验证和响应链路由的原生 AppKit 辅助窗口。
-
-验收：能够复现 Emu48 的核心调试场景，并且不会阻塞或破坏运行中的机器。
-
-### 阶段 8：更多机型与发布
-
-#### 阶段 8A　多机型扩展
-
-按[机型矩阵与验收顺序](MODEL_EXPANSION_PLAN.md)推进，可与阶段 5～7 的共用功能并行。
-保留 50g（`Q/50`）运行基线和旧存档迁移。三款新增机型共用经典 Saturn 指令路径与 64 行显示。
-
-1. **48GX（`G`）** 先打通 ROM 自动识别、导入、复位、计时和状态隔离。用无外卡冷启动、
-   按键矩阵注入和真实 LCD dump 验证 `50g → 48GX → 50g`，再验收 Port 2 换页与 48 系对象。
-2. **48SX（`S`）** 复用 48GX 的显示、对象和 RAM 卡工作流，单独验证内存布局、
-   端口优先级、卡状态位、时钟偏移和按键映射。
-3. **49G（`X`）** 复用 50g 的分页 ROM、Flash 和 49 系对象处理，验证经典 Saturn
-   分派、Flash 写回及与 50g 的存档隔离。
-
-逐款验收启动、输入、显示、计时、状态恢复和适用的文件、卡、外设与调试功能。
-以 Plus SP67 为移植基线，对照 Plus SP68 单独验收 50g 的扩展指令和 SD 镜像差异。
-
-#### 阶段 8B 发布
-
-交付 Intel 与 Apple Silicon 构建、辅助功能、本地化、签名、公证、GPL 源码分发和发布文档。
-
-[界面语言](../../README_ZH.md#工作区)默认跟随系统，可即时切换简体中文和英语。
-菜单、工作区、打印机、计算器、设置和助手均已接入。切换时保留会话、草稿、按键绑定和纸带，
-HP 键帽、LCD、协议字段及既有内容保持原样。新增文案需核对原生资源和网页词典的键及占位符，
-检查窄面板和长提示，并在源码树外验证调试包与发布包的语言资源。
-
-已在 Apple Silicon 验证调试包和本地双架构测试镜像。Intel 实机、macOS 13、
-系统对话框组合及真实模型答复语言仍待验证。
-
-验收：各机型启动、输入和状态兼容套件在两种支持的 Mac 架构上通过。
-
-## 6. 验证策略
-
-- nibble 运算、opcode、MMU、IO、定时器、Flash 和状态格式的单元测试。
-- 固定周期的确定性集成测试。
-- 与 Windows 参考实现比较 PC、寄存器和内存的差分轨迹。
-- 帧缓冲校验值和选定界面截图测试。
-- 同时按键、重复、焦点丢失和 ON 唤醒输入测试。
-- 长时间时序、关机、持久化和损坏恢复测试。
-- 发布前在 Apple Silicon 和 Intel 上验证 Debug 与 Release 构建。
-
-任何阶段都不能因为“界面已经出现”而宣告完成，必须通过对应验收门槛。
-
-## 7. 许可和 ROM 处理
-
-本项目机械导入的 Emu48 Plus 核心文件声明为 GPL v2 or later。移植或派生代码
-必须保留来源和许可声明，相关提交必须同时加入 `COPYING` 与 `NOTICE`，发布的应用
-也必须履行对应的源码分发义务。用户自行导入合法取得的 ROM。`.mac50g` 存档及内部恢复副本
-包含固件和用户数据。应用包、源码归档和仓库均排除这些文件，保存面板提醒用户注意分享范围。
-
-## 8. 工程规约
-
-验证、文档和提交要求统一见[项目规约](../PROJECT_CONVENTIONS.md)。
-
-## 9. 当前工作
-
-阶段 0、1 已完成。各项进度与证据集中在[迁移盘点](EMU48_MIGRATION_AUDIT.md#3-功能迁移矩阵)，
-本分册维护验收门槛。不同机型的配置和专项回归见[机型计划](MODEL_EXPANSION_PLAN.md)。
-
-| 方向 | 后续工作 |
+| Saturn CPU | `OPCODES.C`, `FETCH.C`, `OPS.H` | Port to the headless core and preserve instruction behavior. |
+| MMU and IO | `MOPS.C`, `IO.H` | Replace Win32 callbacks with injected host services. |
+| HP 50g extensions | `APPLE.C`, `APPLE.H` | Prioritize `Q`/Class 50 Saturnator operations. |
+| Flash | `I28F160.C` | Port the state machine and save through the host persistence interface. |
+| Keyboard | `KEYBOARD.C`, KML key mappings | Combine the core matrix with native model configurations. |
+| Timing | `ENGINE.C`, `TIMER.C` | Separate deterministic core cycles from host wall-clock throttling. |
+| LCD | `DISPLAY.C` | Retain display memory decoding and replace GDI with a pixel framebuffer. |
+| Files and state | `FILES.C`, `STACK.C`, `RPL.C` | Replace Win32 file APIs and add a versioned state format. |
+| UI and skins | `EMU48.C`, `KML.C` | Reimplement in AppKit and support legacy KML import later. |
+| Sound and transfer | `SOUND.C`, `SERIAL.C`, `REDEYE.C`, `UDP.C` | Implement with macOS frameworks after matching core behavior. |
+| Debug tools | `DEBUGGER.C`, `DISASM.C`, `DISMEM.C`, `DISRPL.C` | Implement native AppKit tool windows in later phases. |
+
+<a id="5-阶段和验收门槛"></a>
+
+## 5. Phases and acceptance criteria
+
+### Phase 0 — Repository and specification baseline
+
+- Establish the AppKit-only rule, architecture, phase plan, and change log process.
+- Provide repeatable build, run, and test commands.
+- Record the reference ROM identity and initial HP 50g configuration.
+
+**Acceptance requires** that new contributors can locate authoritative references, build and test
+commands, and the next task without reverse-engineering the repository layout.
+
+### Phase 1 — Core framework and ROM import
+
+- Provide the `Emu48LegacyCore` runtime target with a public C ABI. Keep the early `HPEmuCore`
+  as a frozen test comparator outside the app’s dependencies.
+- Configure the HP 50g with `Q`, Class 50, and a 131×80 LCD.
+- Unpack each ROM byte in Emu48 order, low nibble followed by high nibble.
+- Build the AppKit application, window, controller structure, and native ROM open panel.
+- Unit-test model configurations and ROM import.
+
+**Acceptance requires** the app to launch as a foreground `.app` and report accurate packed
+and unpacked sizes after loading a ROM. Never fabricate CPU output.
+
+### Phase 2 — Saturn CPU and memory mapping
+
+- Implement the register model, arithmetic helpers, field selectors, instruction dispatch,
+  and cycle counting.
+- Allocate HP 50g RAM, ports, and Flash, and implement MMU mapping.
+- Expose headless APIs for single stepping and fixed-cycle execution.
+- Add opcode canary tests and differential traces against Emu48+.
+
+**Acceptance requires** matching PC, register, and memory traces from Emu48+ over selected boot intervals.
+
+### Phase 3 — HP 50g boot, LCD, and keyboard
+
+- Implement the Apple/Saturnator BUSCC operations needed to boot ROM 2.15.
+- Support the timer and interrupt behavior required at cold boot.
+- Provide a 131×80 framebuffer including a 16-row display-0/header area.
+- Implement the full HP 50g keyboard matrix and AppKit mouse and physical keyboard handling.
+- Draw a scalable native calculator face with visible key states.
+
+**Acceptance requires** a cold boot to the calculator interface and matrix changes matching
+Emu48+ for every calculator key.
+
+#### Phase 3 input extension — Custom shortcuts
+
+The [first shortcut implementation](KEYBOARD_SHORTCUTS.md) supports all 51 HP 50g keys,
+multiple bindings, conflict prompts, recording, removal, and restoring defaults.
+The 48GX uses a fixed layout. On the 50g, Custom mode shares settings between the native and
+KML interfaces and disables physical Scancode input to prevent duplicate events.
+Phase 5E macros can reuse input aggregation across sources and the input cancellation rules.
+
+**Acceptance requires** custom assignments to survive relaunch and removed bindings to stay
+unassigned. Verify that multiple sources, focus loss, mode or ROM changes, and recording cause
+neither stuck keys nor unintended input. Collect separate evidence from matrix events, actual
+LCD dumps, and final AppKit routing.
+
+### Phase 4 — Runtime correctness and persistence
+
+- Pace execution against real time and handle wake from power-off, app sleep, and system wake.
+- Persist dirty Flash pages and save versioned state files atomically.
+- Support automatic backup restoration and safe recovery after crashes.
+- Provide LCD contrast and sound. See the
+  [migration audit](EMU48_MIGRATION_AUDIT.md#53-lifecycle-display-and-sound) for the scope of
+  grayscale presentation on the host.
+
+**Acceptance requires** exact session restoration and a 60-minute timing test within the documented tolerance.
+
+### Phase 5 — File and object workflows
+
+- Load and save HP objects, integrate the stack, and support the clipboard and drag and drop.
+- Manage port or storage card images and recent documents.
+- Record and replay keyboard macros.
+
+**Acceptance requires** representative objects and storage card images to round-trip in both
+directions with Emu48+.
+
+#### Phase 5 baseline
+
+Mac50g manages one active [`.mac50g` document](MODEL_EXPANSION_PLAN.md#calculator-documents) in a
+single window. Choose a ROM when creating a calculator. After saving, restore it directly from a file,
+the recent list, or Finder. Each document represents an independent calculator. The host continues
+to manage native preferences, the printer roll, and the 50g’s directory-backed SD card. Remaining
+work includes explicit backups, objects, the stack, drag and drop, card media, and macros.
+
+#### Phase 5 architectural boundaries
+
+1. The first release still supports just one active calculator document. File workflows must respect
+   the single-instance core. AppKit must never access `Chipset` directly.
+2. A user document is one versioned file with integrity checks. It embeds the original packed ROM
+   supplied by the user and records the UUID, Model/Class, ROM SHA-256, RAM, device state, and writable
+   Flash deltas. Store external SD data, paper rolls, and third-party skin resources separately.
+3. The choice at creation and ROM validation determine the model. A normal open validates the
+   embedded ROM and model directly, without a separate ROM library. Several calculators can use
+   the same image. Saving to a new file assigns a new UUID. Never write to the user’s original ROM.
+4. User documents and crash recovery copies use the same format and are written separately.
+   Offer import of legacy `.mac50gstate` files keyed by model and ROM digest only on creation.
+   Preserve the old file after successful import and Save As.
+5. Serialize all RPL object and stack reads and changes on the worker queue at instruction boundaries.
+   Transfer bounded copies across the stable C ABI. Roll back any failure without leaving
+   partially allocated objects or partial stack changes.
+6. Route Finder opens, app menus, and drops through one content-first file classifier.
+   A generic `.bin` extension cannot distinguish HP objects, ROMs, and raw printer data.
+
+#### Phase 5A — Calculator documents, recent documents, and backups
+
+1. **Implemented.** [Single-file format v1](CALCULATOR_DOCUMENT_FORMAT.md) stores the original ROM,
+   v3 core state, and changed Flash pages of 4 KiB each. For the 50g, it removes the duplicate full
+   Flash from v3. The 48GX core state contains only its two internal ports and machine state.
+   Validate file length, version, digest, model, and memory layout.
+2. **Implemented.** The [AppKit document workflow](../../Sources/Mac50g/CalculatorDocumentCoordinator.swift)
+   shares model validation and single-window session handoff across New, Open, Close, Save, Save As,
+   Open Recent, and Finder file events. Explicitly supplied files take priority. Normal startup first
+   checks for pending recovery copies, then tries the last document. Show the welcome screen if no
+   document is available.
+3. **Implemented.** Confirm quitting and switching. For untitled documents, offer Save, Don’t Save,
+   or Cancel. For named documents, autosave or prompt according to General settings. Canceling Save As,
+   a failed write, or an externally replaced file leaves the current calculator intact.
+   Roll back if the target fails to restore.
+4. **Implemented.** Import legacy state read-only and create periodic recovery copies.
+   Internal copies live in `Mac50g/Recovery` under Application Support and update every 60 seconds
+   by default. After an abnormal exit, restore a copy as an untitled calculator while preserving
+   the user’s document.
+5. **Pending.** Implement explicit Save Backup, Restore Backup, and Delete Backup in Application
+   Support, keyed by document UUID. Fully validate a backup before restoration and leave the current
+   session unchanged on failure.
+
+**Acceptance requires** creating a document, sending representative keys, saving, quitting,
+and reopening. The actual LCD dump and stack contents must match the save point. The wrong ROM,
+a corrupt document, canceling Open, and a failed backup restore must all leave the original
+session intact.
+
+#### Phase 5B — HP objects, RPL stack, and clipboard
+
+1. **Implemented.** The 50g supports RPL object size validation and traversal, stack depth and
+   per-level reads, and Push and Replace without garbage collection. The C ABI passes only buffers
+   and capacities and keeps core addresses private. The 48GX currently offers read-only access
+   to the standard stack.
+2. Port binary headers, packed byte/nibble conversion, object validation, and Level 1 import/export
+   from Emu48 `FILES.C`. The 50g and 49G use `HPHP49-`. The 48GX and 48SX use `HPHP48-`.
+   Follow the reference by treating nonbinary input as an RPL String.
+3. First implement object import without garbage collection, with full preflight and rollback.
+   Add the reference garbage-collection retry separately. Report insufficient memory with a
+   diagnostic error while preserving the running machine.
+4. Add Load Object and Save Stack Level 1 Object to the File menu. Use menu validation to disable
+   unavailable operations when there is no ROM, the stack is empty, or core state forbids the action.
+5. Port text copy/paste for Integer, Real, Complex, and String from Emu48 `STACK.C`.
+   Define a private Mac50g pasteboard type for lossless copying of arbitrary RPL objects.
+6. The calculator handles stack operations through the standard `copy:`/`paste:` responder chain.
+   The printer’s `NSTextView` continues to handle text selection. Keep the two routes independent.
+
+**Acceptance requires** byte-for-byte round trips with Emu48+ in both directions for representative
+Integer, Real, Complex, String, List, and Program objects. Text clipboard operations must respect
+exact/approximate mode and the decimal separator setting. Explain each failure directly.
+
+#### Phase 5C — Unified open and drag and drop
+
+1. Add an independently testable file router. Identify `.mac50g`, KML, valid ROMs, objects with
+   `HPHP49-` or `HPHP48-` headers, and directory-backed SD cards by content. Check which operations
+   the current model supports. Ask users to choose a purpose for ambiguous `.bin` files.
+2. Register the calculator window as an `NSDraggingDestination`. Share a single transactional
+   route among Finder drops, system Open File events, and menu opens. Require confirmation before
+   mounting a directory as a card or replacing the current document.
+
+**Acceptance requires** the menu, Finder double-click, and drag and drop to reach the same handler
+for each file type. Multiple files, wrong types, corrupt content, and cancellation must leave the
+current machine unchanged.
+
+<a id="阶段-5d存储卡工作流"></a>
+
+#### Phase 5D — Storage card workflows
+
+1. Complete the existing directory-backed Port 3. Save a security-scoped bookmark, use Settings to
+   decide whether to remount on launch, and display the card name, read-only status, and capacity
+   in a menu or status area. An invalid bookmark must safely fall back to no card.
+2. Complete SD BUSCC `0x63` Filer enumeration so the real HP 50g Filer can browse the current host directory.
+3. For 48GX and 48SX Port 2 RAM card images, implement mount, unmount, sharing, read-only mode,
+   size and CRC checks, and atomic writeback. Check 48GX paging and the 48SX visible capacity limit separately.
+4. On the 50g only, add Emu48+ SP68 Port 3 FAT16 image support, including creation, formatting, and
+   remounting with a document. Keep and verify the existing directory backend separately.
+   The 49G uses internal Port 2 and offers no SD card entry point.
+
+**Acceptance covers** insertion, reopening, writing, and ejection for directory-backed Port 3,
+FAT16 images, and Port 2 RAM cards. Both image types must round-trip with Emu48+ in both directions.
+Allow formatting only on targets carrying the dedicated safety marker.
+
+#### Phase 5E — Keyboard macros
+
+1. Define a versioned `.mac50gmacro` format for the target model, logical keys or matrix positions,
+   press/release edges, and relative timing. Record events after combining input sources to avoid
+   duplicate mouse and physical keyboard events.
+2. Replay in real time or at fixed intervals through the existing worker keyboard mailbox.
+   Stop, focus loss, ROM changes, and app exit must release every held key.
+3. Add Record, Stop, Play, Open, and Save menu commands. Connect existing KML `MenuItem`/`SysItem`
+   callbacks individually to available document, object, and macro commands.
+
+**Acceptance requires** a deterministic matrix sequence across recording, saving, opening, and
+replay. Cancellation, reentry, window focus loss, and malformed files must never leave keys stuck
+or bypass existing input aggregation.
+
+#### Phase 5 commits and completion criteria
+
+- Split each item into small, independently explainable and reversible commits for the core or
+  format, host coordination, AppKit wiring, and acceptance checks. Update the development log
+  with every change. Run `codegraph sync .` after source changes.
+- Use headless unit tests for formats and core logic. Exercise objects, the stack, and macros in
+  deterministic worker/C ABI integration tests. Check real AppKit routing last for file panels,
+  the responder chain, and drag and drop.
+- Verify stack, object, and document restoration results directly with an LCD dump, legible
+  screenshot/OCR, or user observation. Never infer screen contents from logs, PC, pixel counts,
+  or frame hashes.
+- Mark phase 5 complete only after all five subphases meet their criteria. They cover documents
+  and backups, objects and the stack and clipboard, unified open and drag and drop, card media,
+  and macros.
+
+### Phase 6 — Transfers and peripherals
+
+- Support serial and infrared abstractions, network or UDP transfers, and the printing or screenshot
+  features exposed by Emu48.
+- Phase 6A’s [built-in HP 82240B](EMU48_MIGRATION_AUDIT.md#built-in-hp-82240b) already connects
+  the 50g serial `TBR` and 48-series compatible infrared `LBR` transmit paths. It reuses the independent
+  paper roll and printer panel in the calculator’s main window.
+- Emu48+ SP68 added SD card images. Phase 5D covers their compatibility checks.
+
+**Acceptance requires** passing loopback tests and observable failures in native AppKit diagnostics.
+Verify the full HP82240B path from HP 50g serial `TBR` writes and HP48-compatible `LBR` Redeye writes
+to visible paper. Raw data must round-trip without loss. A user must directly confirm representative
+printed text and graphics.
+
+### Phase 7 — Debugger and expert tools
+
+- Implement breakpoints, stepping, tracing, and register and memory inspection.
+- Provide a disassembler, RPL inspector, stack viewer, and symbol files.
+- Build native AppKit utility windows with menu validation and responder-chain routing.
+
+**Acceptance requires** reproducing the core Emu48 debugging scenarios without blocking or damaging
+the running machine.
+
+### Phase 8 — Additional models and release
+
+#### Phase 8A — Model expansion
+
+Follow the [model matrix and verification order](MODEL_EXPANSION_PLAN.md). Shared work in phases 5–7
+can proceed in parallel. Retain the 50g (`Q/50`) runtime baseline and legacy state migration.
+All three additions share the classic Saturn instruction path and a 64-row display.
+
+1. **48GX (`G`).** Connect automatic ROM identification, import, reset, timing, and state isolation
+   first. Verify `50g → 48GX → 50g` using a cold boot without an external card, key matrix injection,
+   and actual LCD dumps. Then verify Port 2 paging and 48-series objects.
+2. **48SX (`S`).** Reuse the 48GX display, object, and RAM card workflows. Verify memory layout,
+   port priority, card status bits, clock offset, and key mapping separately.
+3. **49G (`X`).** Reuse the 50g’s banked ROM, Flash, and 49-series object handling.
+   Check classic Saturn dispatch, Flash writeback, and document isolation from the 50g.
+
+Verify boot, input, display, timing, state restoration, and applicable file, card, peripheral, and
+debug features for each model. Use Plus SP67 as the porting baseline and compare Plus SP68 separately
+for changes to 50g extended instructions and SD images.
+
+#### Phase 8B — Release
+
+Deliver Intel and Apple Silicon builds, accessibility, localization, signing, notarization, GPL source
+distribution, and release documentation.
+
+The [interface language](../../README.md#workspace) follows the system by default and can switch
+immediately between Simplified Chinese and English. Menus, workspace, printer, calculator, settings,
+and assistant support this change. Preserve sessions, drafts, key bindings, and the paper roll across
+switches. HP keycaps, LCD content, protocol fields, and existing content remain unchanged.
+For new copy, check keys and placeholders in native resources and web dictionaries. Test narrow
+panels and long prompts. Verify language resources in debug and release bundles outside the source tree.
+
+The debug bundle and a local dual-architecture test image have passed checks on Apple Silicon.
+Physical Intel hardware, macOS 13, combinations of system dialogs, and reply language from live
+models remain unverified.
+
+**Acceptance requires** the boot, input, and state compatibility suites for each calculator model
+to pass on both supported Mac architectures.
+
+## 6. Verification strategy
+
+- Unit-test nibble arithmetic, opcodes, MMU, IO, timers, Flash, and the state format.
+- Run deterministic integration tests with fixed cycle budgets.
+- Compare differential traces of PC, registers, and memory with the Windows reference.
+- Test framebuffer checksums and screenshots of selected interfaces.
+- Test simultaneous keys, repeats, focus loss, and ON wake.
+- Run long-duration timing, power-off, persistence, and corruption recovery tests.
+- Before release, verify Debug and Release builds on Apple Silicon and Intel.
+
+A visible interface alone cannot establish completion. Every phase must meet its acceptance criteria.
+
+## 7. Licensing and ROM handling
+
+The mechanically imported Emu48 Plus core files declare GPL v2 or later. Ported and derived code must
+retain source and license notices. Relevant commits must also include `COPYING` and `NOTICE`.
+Published apps must meet the corresponding source distribution obligations.
+Users import their own legally obtained ROMs. Both `.mac50g` documents and internal recovery copies
+contain firmware and user data. Exclude them from the app bundle, source archive, and repository.
+The save panel reminds users to consider what they share.
+
+## 8. Engineering conventions
+
+See [project conventions](../PROJECT_CONVENTIONS.md) for verification, documentation, and commit rules.
+
+<a id="9-当前工作"></a>
+
+## 9. Current work
+
+Phases 0 and 1 are complete. The [migration audit](EMU48_MIGRATION_AUDIT.md#3-feature-migration-matrix)
+collects status and evidence. This plan maintains the acceptance criteria.
+The [model expansion plan](MODEL_EXPANSION_PLAN.md) covers configurations and model-specific regressions.
+
+| Area | Next work |
 | --- | --- |
-| 模拟内核与外设 | 补齐 BUSCC、MMU 与[差分轨迹](CORE_DIFFERENTIAL_TRACE.md)，验证非默认 Flash 状态、冷启动恢复、长时间计时和打印机图文 |
-| 存档与对象 | 阶段 5A 补显式备份，5B 做对象头、打包转换和栈顶文件往返，随后推进拖放、卡镜像与宏 |
-| 新增机型 | 按[后续批次](MODEL_EXPANSION_PLAN.md#后续批次)先核对 48GX 外卡换页与 48 系对象，再验收 48SX 和 49G |
-| 发布 | 按[发布说明](../release/RELEASING.md)与[来源矩阵](../release/THIRD_PARTY_SOURCE_MATRIX.md#6-发布阻断项)复核架构、资源、签名、公证和对应源码 |
+| Core and peripherals | Complete BUSCC, MMU, and [differential traces](CORE_DIFFERENTIAL_TRACE.md). Verify nondefault Flash state, cold-boot recovery, long-duration timing, and printer text and graphics. |
+| Documents and objects | Add explicit backups in phase 5A. In 5B, implement object headers, packing conversion, and top-of-stack file round trips. Then proceed with drag and drop, card images, and macros. |
+| Additional models | Follow the [next batches](MODEL_EXPANSION_PLAN.md#next-batches). Check 48GX external card paging and 48-series objects first, then verify the 48SX and 49G. |
+| Release | Follow the [release guide](../release/RELEASING.md) and [source matrix](../release/THIRD_PARTY_SOURCE_MATRIX.md#6-release-blockers) to check architectures, resources, signing, notarization, and corresponding source. |
 
-专题文档见[文档目录](../README.md)。进度有出入时，核对[开发日志](../DEVELOPMENT_LOG.md)中的验收证据。
+See the [documentation index](../README.md) for topic guides. If progress reports disagree,
+check the acceptance evidence in the [development log](../DEVELOPMENT_LOG.md).

@@ -1,75 +1,92 @@
-# Mac50g 多机型扩展计划
+# Mac50g model expansion plan
 
-核对日期　2026-12-21　｜　[模拟器分册](EMULATOR_PLAN.md) 阶段 8A　｜　48GX 首版可试用
+Reviewed 2026-12-21 · Phase 8A of the [emulator plan](EMULATOR_PLAN.md) · Initial 48GX build available for testing
 
-**保留 HP 50g，只新增 48GX、48SX 和 49G。** 在同一份 Mac50g 里打开[计算器存档](#计算器存档)。
-先用 48GX 打通经典 Saturn、64 行显示和跨机型存档隔离。48SX 复用 48 系的对象和外卡工作流。
-最后用 49G 验证经典 Saturn 与分页 ROM、Flash 的组合。每款分别记录启动、日常使用和兼容验收的进度。
+**Keep the HP 50g and add only the 48GX, 48SX, and 49G.** A single Mac50g installation opens
+[calculator documents](#calculator-documents) for all supported models. Start with the 48GX to establish
+classic Saturn execution, a 64-row display, and isolated state across models. Reuse the 48-series object
+and external card workflows for the 48SX. Finish with the 49G to verify classic Saturn with banked ROM
+and Flash. Track boot, everyday use, and compatibility separately for each model.
 
-## 机型和版本
+<a id="机型和版本"></a>
 
-[Emu48 标准版 SP68](https://hp.giesselink.com/emu48.htm) 支持三款新增机型。
-[Emu48+ SP68](https://www.hpcalc.org/details/6523) 覆盖全部四款，目标中只有 50g
-使用 Saturnator 扩展。完整上游清单见[迁移盘点](EMU48_MIGRATION_AUDIT.md#8-其他机型)。
+## Models and versions
 
-本地标准版源码在 `emu48/e48sp68/`。现有 Plus 移植来自
-`emu48/e48sp67plus/emu 48 plus source/`。已比对公开的 `e48sp68plus.zip`
-（2026-12-01，SHA-256 为 `2a4c744464ba403a3d385f9c26edff66f04f0841960545e16932745286c36d62`）。
-两版 Plus 对下表的 4 个 Model 配置一致。下表用 Plus 的
-`FILES.C::NewDocument`、`ENGINE.C::SetT2Cycles`、
-`EMU48.H`、`KML.C` 和随包 `Emu48.htm` 第 1、14 节交叉核对。
+[Standard Emu48 SP68](https://hp.giesselink.com/emu48.htm) supports all three additions.
+[Emu48+ SP68](https://www.hpcalc.org/details/6523) covers all four targets. Only the 50g uses
+Saturnator extensions. See the [migration audit](EMU48_MIGRATION_AUDIT.md#8-other-models)
+for the full upstream list.
 
-| HP 机型 | KML Model | Class 判据 | LCD | P0 / P1 / P2（KiB） | 初始卡状态 | 周期数 | 状态后缀 |
+The local standard edition sources live in `emu48/e48sp68/`. The current Plus port comes from
+`emu48/e48sp67plus/emu 48 plus source/`. A comparison with the public `e48sp68plus.zip`
+(2026-12-01, SHA-256 `2a4c744464ba403a3d385f9c26edff66f04f0841960545e16932745286c36d62`)
+found identical configurations for the 4 Model values below in both Plus editions.
+The table cross-checks `FILES.C::NewDocument`, `ENGINE.C::SetT2Cycles`, `EMU48.H`, `KML.C`,
+and sections 1 and 14 of the bundled `Emu48.htm` in Plus.
+
+| HP model | KML Model | Class requirement | LCD | P0 / P1 / P2 (KiB) | Initial card state | Cycles | State suffix |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 50g | `Q` | 50 | 131×80 | 256 / 128 / 128 | 0xF | 369 | .e49 |
-| 48GX | `G` | 可省略 | 131×64 | 128 / 128 / 外卡 | 0xA | 123 | .e48 |
-| 48SX | `S` | 可省略 | 131×64 | 32 / 128 / 外卡 | 0x5 | 82 | .e48 |
-| 49G | `X` | 可省略 | 131×64 | 256 / 128 / 128 | 0xF | 123 | .e49 |
+| 48GX | `G` | Optional | 131×64 | 128 / 128 / external card | 0xA | 123 | .e48 |
+| 48SX | `S` | Optional | 131×64 | 32 / 128 / external card | 0x5 | 82 | .e48 |
+| 49G | `X` | Optional | 131×64 | 256 / 128 / 128 | 0xF | 123 | .e49 |
 
-- `KML.C` 每次装载先把 Class 清零，`APPLE.C` 的 `BUSCC 0x2E` 判断 Class 是否等于 50。
-  仅将 `Model "Q"` 且 `Class 50` 的 KML 识别为 50g，缺省或其他 Class 不自动套用 50g 配置。
-- 手册中的 48S/SX、48G/GX 是面板名称，分别按 `S`、`G` 处理，按 48SX、48GX 验收。
-- 容量是新建会话分配的内存，卡状态是挂外卡前的值。可见端口、换页和写权限另查
-  `MOPS.C`、`DISMEM.C` 与 `FILES.C::MapRom`。周期数是每 1/16384 秒的默认预算，
-  例如 `Q` 的 369 对应每秒 6,045,696 周期。后缀仅用于 Emu48 文档筛选。
+- `KML.C` clears Class before each load. In `APPLE.C`, `BUSCC 0x2E` checks whether Class equals 50.
+  Recognize a KML file as a 50g only when it specifies both `Model "Q"` and `Class 50`.
+  Never infer the 50g configuration when Class is absent or different.
+- The manual uses 48S/SX and 48G/GX as panel names. Handle them as `S` and `G` respectively and
+  verify them against the 48SX and 48GX.
+- Capacities refer to allocations in a new session. Card state precedes external card attachment.
+  For visible ports, bank switching, and write permissions, consult `MOPS.C`, `DISMEM.C`, and
+  `FILES.C::MapRom`. Each cycle count is the default budget per 1/16384 second. For example, 369
+  cycles for `Q` yield 6,045,696 cycles per second. Suffixes serve only to filter Emu48 documents.
 
-## ROM 来源与验证
+## ROM sources and verification
 
-4 个 ZIP 和解出的镜像已在本地 `emu48/roms/` 分目录保存。表内大小和 SHA-256 前 12 位
-均指应用补丁前的镜像。导入和存档匹配使用完整摘要。
+The 4 ZIP files and extracted images are stored in separate directories under the local `emu48/roms/`.
+The sizes and first 12 SHA-256 digits below describe the images before patches.
+Import and document matching use the full digest.
 
-| 计划验证的机型 | HPcalc 下载页 | ZIP 内文件 | 字节数 | SHA-256 前 12 位 |
+| Model to verify | HPcalc download page | File in ZIP | Bytes | First 12 SHA-256 digits |
 | --- | --- | --- | ---: | --- |
-| 50g | [模拟器版 2.15](https://www.hpcalc.org/details/6744) | `rom.49g` | 2,097,152 | `b01c13e24a69` |
-| 48GX | [修订版 R](https://www.hpcalc.org/details/4368) | `gxrom-r` | 524,288 | `de3a5a07b0f0` |
-| 48SX | [修订版 J](https://www.hpcalc.org/details/4371) | `sxrom-j` | 262,144 | `e5eb3af020e4` |
-| 49G | [2.10 合集](https://www.hpcalc.org/details/8888) | `rom.49g` | 2,097,152 | `58c3de6b7fc7` |
+| 50g | [Emulator 2.15](https://www.hpcalc.org/details/6744) | `rom.49g` | 2,097,152 | `b01c13e24a69` |
+| 48GX | [Revision R](https://www.hpcalc.org/details/4368) | `gxrom-r` | 524,288 | `de3a5a07b0f0` |
+| 48SX | [Revision J](https://www.hpcalc.org/details/4371) | `sxrom-j` | 262,144 | `e5eb3af020e4` |
+| 49G | [2.10 collection](https://www.hpcalc.org/details/8888) | `rom.49g` | 2,097,152 | `58c3de6b7fc7` |
 
-2.15 与本地 `emu48/hp4950emurom/rom.49g` 逐字节一致。2.10 合集也含真机升级文件，
-测试选用表内的模拟器镜像。49G 和 50g 的 `rom.49g` 同名同大小，内容不同，需按机型和
-摘要配对。镜像校验通过后仍须分别验证启动、按键和状态恢复。ROM 由用户导入，不纳入
-版本控制或应用包。
+Version 2.15 matches the local `emu48/hp4950emurom/rom.49g` byte for byte.
+The 2.10 collection also contains hardware updates. Tests use the emulator image in the table.
+The 49G and 50g images share the filename `rom.49g` and the same size, but their contents differ.
+Match them by model and digest. After image validation, verify boot, keyboard input, and state
+restoration separately. Users import their own ROMs. Keep these images out of version control
+and the app bundle.
 
-## 第一个里程碑
+## First milestone
 
-**让 48GX 无外卡冷启动，完成一次运算，并能切回 50g 恢复原来的计算。**
+**Cold-boot a 48GX without an external card, complete a calculation, then switch back to the 50g
+and resume its previous calculation.**
 
-### 已验证的路径
+<a id="已验证的路径"></a>
 
-在同一个 `Mac50g.app` 里通过 **文件 → 新建计算器…** 选择 `gxrom-r`，已有存档可用 **最近打开**。
-应用支持 512 KiB packed 或 1 MiB unpacked GX ROM。开发脚本 `./script/build_and_run.sh 48gx`
-仅指定开发用 ROM 路径，默认查找 `emu48/roms/HP48GX-R/gxrom-r`，也可设置 `HP48GX_ROM`。
-脚本在 Mac50g 已运行时停止构建。已有命令行 `--model` 可用于检查 ROM 与预期机型是否一致。
+### Verified paths
 
-| 路径 | 当前结果 |
+In the same `Mac50g.app`, choose **File → New Calculator…** and select `gxrom-r`.
+Use **Open Recent** for existing documents. The app accepts a 512 KiB packed or 1 MiB unpacked GX ROM.
+The development command `./script/build_and_run.sh 48gx` sets only the development ROM path.
+It looks for `emu48/roms/HP48GX-R/gxrom-r` by default and accepts an override through `HP48GX_ROM`.
+The script stops the build if Mac50g is already running. Use the existing `--model` CLI option to
+check the ROM against the expected model.
+
+| Path | Current result |
 | --- | --- |
-| 原生面板 | [键表](../../Sources/Mac50gHost/HP48GXKey.swift) 含 48 个扫描键及独立 ON。共 9 排，ENTER 双宽。A～X 对应前 4 排，Y、Z 对应正负号和 EEX。支持 F1～F6、方向键、数字区、小键盘、Tab 对应 α、左右方括号对应两枚换挡键、Esc 对应 ON。 |
-| KML 兼容测试 | [Real Calcs 3.0](https://www.hpcalc.org/details/3684) 的四款 GX 皮肤逐项核对 49 键。中号全版经 `keyb48.kmi` 执行 F6、2、ENTER、3、+，LCD 与原生面板逐像素相同。 |
-| 内核与存档 | 修订版 R 无外卡运行，P0/P1 各 128 KiB。每台计算器独立保存，文档嵌入 ROM。G 型核心快照不含 ROM、Flash 或 P2。旧存档和打印纸卷仍按机型隔离。 |
-| 恢复 | 同一窗口依次打开 50g、48GX，再从最近菜单重开两者。50g 的 4 + 3 得 7，48GX 的 2 + 3 得 5。两次重开的 LCD 与原帧分别一致，栈顶读回一致。右换挡后按 ON 可关机，再按 ON 恢复。 |
+| Native panel | The [key table](../../Sources/Mac50gHost/HP48GXKey.swift) covers 48 scanned keys and a separate ON key. There are 9 rows and a double-width ENTER. A–X occupy the first 4 rows. Y and Z map to change-sign and EEX. The panel supports F1–F6, arrows, the number row, the numeric keypad, Tab for α, left and right brackets for the two Shift keys, and Esc for ON. |
+| KML compatibility | All 49 keys were checked against each of the four GX skins in [Real Calcs 3.0](https://www.hpcalc.org/details/3684). With the full medium-size skin, F6, 2, ENTER, 3, + through `keyb48.kmi` produced an LCD frame identical pixel for pixel to the native panel. |
+| Core and documents | Revision R runs without an external card, with 128 KiB each in P0 and P1. Every calculator saves independently. The document embeds the ROM. The G-model core snapshot omits ROM, Flash, and P2. Legacy state and printer rolls remain isolated by model. |
+| Restoration | Open the 50g and then the 48GX in one window and reopen each from the recent list. On the 50g, 4 + 3 gave 7. On the 48GX, 2 + 3 gave 5. Both reopened LCDs matched their original frames, as did the top-of-stack readings. Right Shift followed by ON powers off. ON wakes the calculator again. |
 
-独立调试只读本地 packed ROM，使用固定 RTC 和模拟周期，不启动窗口或读写用户存档。
-以下示例先确认全新内存的 NO，再等待初始化结束，默认向标准输出写出 LCD。
+Standalone debugging reads only a local packed ROM. It uses a fixed RTC and simulated cycles,
+opens no window, and leaves user documents untouched. This example selects NO at the fresh-memory
+prompt and waits for initialization to finish. By default the command writes the LCD to standard output.
 
 ```sh
 .build/debug/Mac50g --debug-model 48gx --rom emu48/roms/HP48GX-R/gxrom-r \
@@ -77,139 +94,189 @@
   --debug-key 2 --debug-key ENTER --debug-key 3 --debug-key +
 ```
 
-可用 `--debug-key 4:0x10` 直接注入 ENTER 对应的 Out 行与 In 掩码，
-用 `--debug-dump-lcd /tmp/gx.pbm` 导出位图。实时窗口及换机回归可设置
-`HP48GX_ROM`、`HP50G_ROM` 和 `HP48GX_KML`（Real 48GX 主文件）后运行
-`swift test --filter 'GXEmulatorSessionTests|HP48GXWindowTests'`。
+Use `--debug-key 4:0x10` to inject the Out row and In mask for ENTER directly.
+Use `--debug-dump-lcd /tmp/gx.pbm` to save the bitmap. For live-window and model-switching regressions,
+set `HP48GX_ROM`, `HP50G_ROM`, and `HP48GX_KML` (the main Real 48GX file), then run
+`swift test --filter 'GXEmulatorSessionTests|HP48GXWindowTests'`.
 
-### 机型回归范围
+### Model regression scope
 
-共用功能的进度见[迁移盘点](EMU48_MIGRATION_AUDIT.md#3-功能迁移矩阵)。
-以下为各批次的回归清单，部分项目已有首版证据。48GX 普通栈只读，外部 P2、对象交换、自定义快捷键和
-助手尚未接入。48SX 和 49G 只有配置表。
+The [migration audit](EMU48_MIGRATION_AUDIT.md#3-feature-migration-matrix) tracks shared features.
+This checklist applies to each batch. Some items already have initial evidence.
+The 48GX supports read-only access to the standard stack. External P2, object exchange, custom
+shortcuts, and the assistant remain unconnected. The 48SX and 49G have configuration tables only.
 
-1. **建立配置表和回归样本。** 在 `Emu48LegacyCore` 收拢 Model、Class、端口、时序、
-   显示和设备能力，通过 [C ABI](../../Sources/Emu48LegacyCore/include/Emu48LegacyCore.h)
-   提供只读查询。保留旧加载入口的 50g 默认值和启动、复位对照。表驱动测试覆盖四款机型、
-   Class 缺省与错配、范围外 Model 和连续换机。未开放或不支持的配置在替换当前机器前明确拒绝。
-   沿用单实例 worker，`HPEmuCore` 仅保留冻结测试用途。
-2. **统一导入。** 让 [EmulatorSession](../../Sources/Mac50g/EmulatorSession.swift)
-   的裸 ROM、KML、菜单和 CLI 共用加载流程。识别 packed 与 unpacked，校验尺寸和半字节，
-   按顺序应用补丁，再计算有效 ROM 摘要。调试用 KML 传递 Model 和 Class。
-   新建时遇到共用镜像要求明确确认配置，存档打开时校验其已记录的选择。
-3. **隔离状态。** 每份文档保存自己的机型、ROM、运行状态与内存。核心快照校验配置和端口长度。
-   旧存档按机型目录和 ROM 摘要只读导入，保留原文件。快捷键按机型跨文档复用。
-   [核心 v3](../../Sources/Emu48LegacyCore/LegacyMemoryBus.c) 对 50g 保存完整可写 Flash，
-   文档编码时将它拆为初始 ROM 与变更页。48GX 的 ROM 只存在于文档的 ROM 块中。
-4. **接通 48GX 内核。** 按 `OPCODES.C` 验证经典 Saturn 分派，避免执行 50g 扩展。
-   按 `MOPS.C` 验证 512 KiB ROM 在 `DA19=0` 时的镜像、128 KiB P0、P1 和无卡 P2。
-   核对 P0 之后的配置顺序 `BS → P1 → P2` 和映射优先级 `P1 > BS > P2`。
-   按 `RPL.C` 接入 G 型的系统指针，用只读栈接口核对运算结果。
-5. **打通显示、计时和输入。** 从核心按帧发布尺寸、d0、像素和指示灯。48GX 使用 64 行，
-   仅 50g 初设 16 行 d0。按 `DISPLAY.C` 验证主区和菜单边界，同步原生 LCD、KML 绘制、
-   缩放、截图、无副作用 dump 和控制接口。按 `ENGINE.C`、`TIMER.C` 用机型预算校准
-   `LegacyTimerIO`、worker 节流、键盘扫描和蜂鸣器。接入 48GX 原生面板与 KML 键表。
-6. **安全切换。** 预检 ROM、皮肤、补丁、状态和介质，在 worker 指令边界取消输入、
-   暂停旧会话并保留恢复点。装载、复位和恢复沿用所选配置。成功后一起切换窗口标题、
-   皮肤、键表和设备菜单。取消、内存分配失败、错 Class、损坏状态分别测试回滚，
-   禁止旧队列事件进入新机器或自动保存覆盖失败现场。
-7. **验收往返切换。** 用 2.15 和修订版 R 依次打开 `50g → 48GX → 50g`。核对 LCD
-   行数 `80 → 64 → 80`、周期预算 `369 → 123 → 369`，确认键表和设备菜单跟随机型。
-   在两台机器上分别输入不同算式并保存，重启后用真实 LCD dump 和栈读回核对结果。
-   重置其中一台不改变另一台。
+1. **Define configurations and regression fixtures.** Centralize Model, Class, ports, timing, display,
+   and device capabilities in `Emu48LegacyCore` and expose read-only queries through the
+   [C ABI](../../Sources/Emu48LegacyCore/include/Emu48LegacyCore.h).
+   Keep the 50g default of the legacy loader and the boot and reset baselines. Use table-driven
+   tests for all four models, missing or mismatched Class values, out-of-range Model values, and
+   repeated model changes. Explicitly reject unavailable or unsupported configurations before
+   replacing the current machine. Keep the single-instance worker and reserve `HPEmuCore` for
+   frozen comparison tests.
+2. **Unify import.** Route bare ROMs, KML, menus, and the CLI through the same
+   [EmulatorSession](../../Sources/Mac50g/EmulatorSession.swift) loader.
+   Identify packed and unpacked images, validate sizes and nibbles, apply patches in order,
+   and compute the effective ROM digest. Debug KML passes Model and Class. When creating a
+   calculator from a shared image, require an explicit configuration choice. When reopening
+   a document, validate its recorded choice.
+3. **Isolate state.** Each document stores its own model, ROM, running state, and memory.
+   Core snapshots validate the configuration and port lengths. Use the model directory and ROM
+   digest to import legacy state read-only, keeping the original file. Reuse shortcuts across
+   documents of the same model. The [v3 core snapshot](../../Sources/Emu48LegacyCore/LegacyMemoryBus.c)
+   stores the 50g’s entire writable Flash. The document codec splits it into the original ROM
+   and changed pages. The 48GX ROM appears only in the document’s ROM chunk.
+4. **Connect the 48GX core.** Check classic Saturn dispatch against `OPCODES.C` and prevent
+   execution of 50g extensions. Use `MOPS.C` to verify 512 KiB ROM mirroring at `DA19=0`,
+   128 KiB each for P0 and P1, and P2 with no card. Check the configuration order after P0
+   (`BS → P1 → P2`) and mapping priority (`P1 > BS > P2`). Use `RPL.C` for G-model system
+   pointers and check calculation results through the read-only stack interface.
+5. **Connect display, timing, and input.** Publish dimensions, d0, pixels, and annunciators
+   from the core with every frame. The 48GX uses 64 rows. Only the 50g starts with 16 rows of d0.
+   Check main and menu boundaries against `DISPLAY.C`. Keep the native LCD, KML rendering, scaling,
+   screenshots, side-effect-free dumps, and control interface in sync. Use `ENGINE.C` and `TIMER.C`
+   to calibrate `LegacyTimerIO`, worker throttling, keyboard scanning, and the beeper to each
+   model’s budget. Connect the 48GX native panel and KML key table.
+6. **Switch safely.** Preflight the ROM, skin, patches, state, and media. At a worker instruction
+   boundary, cancel input, pause the old session, and retain a recovery point. Keep the selected
+   configuration across load, reset, and restore. On success, switch the window title, skin, key
+   table, and device menus together. Test rollback on cancellation, allocation failure, wrong
+   Class, and corrupt state. Prevent queued events from reaching the new machine and autosave
+   from overwriting the state needed to investigate a failure.
+7. **Verify a round trip.** Use 2.15 and Revision R to open `50g → 48GX → 50g`.
+   Check the LCD row counts (`80 → 64 → 80`), cycle budgets (`369 → 123 → 369`), and model-specific
+   key tables and device menus. Enter and save different calculations on each machine. After
+   relaunch, verify the results with actual LCD dumps and stack readback. Resetting one machine
+   must leave the other unchanged.
 
-## 计算器存档
+<a id="计算器存档"></a>
 
-**一份 `.mac50g` 存档代表一台计算器。** 普通启动优先恢复上次文档，用户通过 Finder 指定
-文件时优先打开该文件。没有文档时可选择新建或打开。仍只保留一扇主窗口，使用与机型对应的
-原生按键、指示灯、屏幕和设备菜单。
+## Calculator documents
 
-| 操作 | 行为 |
+**One `.mac50g` document represents one calculator.** A normal launch first tries to restore the
+last document. An explicit file selection in Finder takes precedence. With no document, the user
+can create or open one. A single main window presents the native keys, annunciators, display,
+and device menus for the selected model.
+
+| Action | Behavior |
 | --- | --- |
-| 新建计算器（⌘N） | 选择 ROM，创建独立的未命名计算器。有旧版存档时可选择导入、从空白开始或取消 |
-| 打开（⌘O） | 验证并使用存档中的机型、原始 ROM 和机器快照，无需定位外部 ROM |
-| 保存（⌘S） | 未命名时选位置。已命名时原子写回，原文件被替换时提示另存为 |
-| 另存为（⇧⌘S） | 保存到新位置后使用新 UUID，原文档保留 |
-| 最近打开 | 系统列表只显示存档。同名文件显示路径，清除列表保留原文件 |
-| 关闭或换机 | 未命名时询问。已命名时按设置自动保存或询问。取消或保存失败继续运行原机 |
+| New Calculator (⌘N) | Select a ROM to create an independent untitled calculator. If legacy state exists, import it, start fresh, or cancel. |
+| Open (⌘O) | Validate and use the model, original ROM, and machine snapshot in the document. No external ROM is needed. |
+| Save (⌘S) | Choose a location for an untitled calculator. Write a named document atomically and offer Save As if another file has replaced the original. |
+| Save As (⇧⌘S) | Save to a new location and use a new UUID. Keep the original document. |
+| Open Recent | The system list shows only calculator documents. Paths distinguish files with the same name. Clearing the list preserves the files. |
+| Close or switch | Prompt for untitled calculators. For named documents, save automatically or prompt according to Settings. On cancellation or save failure, keep the original machine running. |
 
-[存档格式 v1](CALCULATOR_DOCUMENT_FORMAT.md) 记录文件头、两层 TLV、Flash 差量和校验规则。
-[编解码器](../../Sources/Mac50gHost/CalculatorDocument.swift) 保存初始 ROM 和运行状态，
-打开 50g 存档时先还原完整的核心 v3 快照。外部卡和打印纸卷不随文档移动。
-存档包含固件和用户数据，分享前请核对内容。
+[Document format v1](CALCULATOR_DOCUMENT_FORMAT.md) specifies the file header, two TLV layers,
+Flash deltas, and validation rules. The [codec](../../Sources/Mac50gHost/CalculatorDocument.swift)
+saves the original ROM and running state. Opening a 50g document first reconstructs the complete
+v3 core snapshot. External cards and printer rolls stay separate. Check the contents before
+sharing a document, which includes firmware and user data.
 
-[文档协调器](../../Sources/Mac50g/CalculatorDocumentCoordinator.swift) 只在交接成功后更新文档和最近菜单。
-同一 ROM 的不同文档也会重建计算器会话，断开旧机 SD 目录，失效旧的输入和控制请求。
-失败时恢复原机，必要时尝试重新挂载旧卡。周期副本单独写入，异常退出后可选择恢复为
-未命名副本、删除副本或稍后处理。正式存档只在保存操作或启用自动保存的关闭、换机时写入。
+The [document coordinator](../../Sources/Mac50g/CalculatorDocumentCoordinator.swift) updates the
+document and recent list only after a successful handoff. Switching between documents rebuilds
+the session even if they use the same ROM. It detaches the old SD directory and invalidates old
+input and control requests. A failure restores the previous machine and, when necessary, attempts
+to remount its card. Recovery copies are written separately at intervals. After an abnormal exit,
+users can restore one as an untitled copy, delete it, or decide later. Mac50g writes the main file
+only on save or, with autosave enabled, when closing or switching.
 
-### 按 ROM 打开
+<a id="按-rom-打开"></a>
 
-常规界面只在新建时选择 ROM。[ROM 识别](../../Sources/Mac50gHost/CalculatorROM.swift)检查镜像长度、
-半字节编码、启动区和固件标识，忽略文件名。已验证 50g 2.15、48GX R 的 packed 和 unpacked
-两种形式。展开版 48SX 与打包版 48GX 大小相同，按内容区分。48SX 与 49G 尚不能独立运行。
+### Opening a ROM
 
-本地 49G 2.10 合集中的 `rom.49g` 与 Calypso 50g 所带镜像完全相同。新建时可确认按 50g
-运行或取消。存档记录配置，重开时不再询问。开发用 `--kml` 继续按脚本声明校验 Q/50 或 G/0。
+In the normal interface, users choose a ROM only when creating a calculator.
+[ROM identification](../../Sources/Mac50gHost/CalculatorROM.swift) checks image length,
+nibble encoding, boot area, and firmware identifiers. It ignores filenames. Both packed and
+unpacked images have been verified for 50g 2.15 and 48GX R. An unpacked 48SX image and a packed
+48GX image have the same size, so the loader distinguishes them by content. The 48SX and 49G
+cannot yet run independently.
 
-**与 Emu48 的关系。** 对照标准 SP68 和 Plus SP67 的 `EMU48.C`、`FILES.C` 和 `KML.C`。
-上游新建时选择 KML，打开文档时恢复硬件、脚本名和内部端口，脚本从外部文件加载 ROM。
-Mac50g 沿用文档工作流，改为将初始 ROM 和机型一起保存，取消另存为后保留原机。
+The `rom.49g` in the local 49G 2.10 collection is identical to the image bundled with Calypso 50g.
+When creating a calculator, users can confirm that it should run as a 50g or cancel. The document
+records that configuration, so it opens again without a prompt. The development `--kml` option
+continues to validate Q/50 or G/0 against the script declaration.
 
-同窗口回归先把两份旧进度导入并保存，再从最近菜单重开。50g 的 4 + 3 和 48GX 的 2 + 3
-分别读回 7 和 5，重开后 LCD 与原帧逐像素一致。测试的最近菜单和自动存档目录均隔离。
+**Comparison with Emu48.** The reference files are `EMU48.C`, `FILES.C`, and `KML.C` in standard
+SP68 and Plus SP67. Upstream selects a KML script for a new document and restores hardware,
+the script name, and internal ports on open. The script loads the ROM from an external file.
+Mac50g follows the document workflow and stores the original ROM with the model. Canceling Save As
+leaves the original machine active.
 
-## 后续批次
+The single-window regression imported and saved two legacy sessions, then reopened them from
+the recent list. The 50g read back 7 for 4 + 3 and the 48GX read back 5 for 2 + 3. The reopened
+LCD frames matched the originals pixel for pixel. Tests isolated both the recent list and the
+autosave directory.
 
-| 顺序 | 交付 | 必须新增的差分用例 |
+<a id="后续批次"></a>
+
+## Next batches
+
+| Order | Deliverable | Required additional differential cases |
 | --- | --- | --- |
-| 1 | 补齐 48GX 外卡和对象 | 用 BS 选择 Port 2 外卡页，每页最多 128 KiB。验证已插卡时 `DA19=0` 且 `Bank_FF & 0x40` 非零才映射。接入 `HPHP48-`，覆盖普通栈和 Metakernel 的差异。 |
-| 2 | 48SX | 验证 32 KiB P0、82 周期、P0 后配置顺序 `P1 → P2 → BS` 和映射优先级 `P2 > P1 > BS`。两端口的插卡和写使能位与 GX 对调。外卡不换页，最多可见前 128 KiB。 |
-| 3 | 49G | 复用 48GX 的 64 行显示、123 周期和经典指令分派，接入与 50g 共用的分页 ROM、Flash 和 `HPHP49-`。验证 `LCR.LED` 切换、Flash 写回、扩展指令回退、无 SD 入口和红外发射限制。 |
+| 1 | Finish 48GX external card and object support | Use BS to select external Port 2 pages of up to 128 KiB each. With a card inserted, verify mapping only when `DA19=0` and `Bank_FF & 0x40` is nonzero. Connect `HPHP48-` and cover differences between the standard stack and Metakernel. |
+| 2 | 48SX | Check 32 KiB P0, 82 cycles, configuration order `P1 → P2 → BS` after P0, and mapping priority `P2 > P1 > BS`. The card-present and write-enable bits of the two ports are swapped relative to the GX. The external card has no bank switching and exposes at most the first 128 KiB. |
+| 3 | 49G | Reuse the 48GX’s 64-row display, 123 cycles, and classic dispatch. Connect the banked ROM, Flash, and `HPHP49-` shared with the 50g. Verify `LCR.LED` switching, Flash writeback, extended instruction fallback, absence of SD entry points, and infrared transmission limits. |
 
-**每款独立验证 RTC 和输入。** RTC 的 Port0 半字节偏移在 48SX 为 `0x52`，其余为 `0x58`。
-仅全新内存和显式重置时写入，检查时钟块、CRC 和相邻内存。恢复快照或宿主唤醒时保留 Port0。
-复用 9 行矩阵、独立 ON、来源聚合和 mailbox。按机型提供逻辑键、原生键帽、默认映射、
-快捷键和宏，核对 KML 的 Out 行号、In 掩码与 Scancode，验证 KDN 时序和 ON 唤醒。
+**Verify RTC and input independently on each model.** The RTC nibble offset in Port0 is `0x52`
+on the 48SX and `0x58` on the others. Write only on fresh memory or explicit reset, checking
+the clock block, CRC, and neighboring memory. Preserve Port0 on snapshot restore or host wake.
+Reuse the 9-row matrix, independent ON key, input source aggregation, and mailbox.
+Supply logical keys, native keycaps, default mappings, shortcuts, and macros by model.
+Check KML Out row numbers, In masks, and Scancode values. Verify KDN timing and ON wake.
 
-**按机型开放能力。**
-菜单、拖放、CLI 和控制服务读取同一份可用能力。控制服务返回实际机型、屏幕尺寸和键表。
-新机型沿用原始 LCD 采集，专用读屏和助手操作按机型验证后开放。助手 POC 独立验收。
+**Enable capabilities by model.** Menus, drag and drop, the CLI, and the control service consult
+the same capability list. The control service returns the actual model, display size, and key table.
+New models reuse raw LCD capture. Enable specialized screen reading and assistant operations only
+after verification for each model. Evaluate the assistant proof of concept separately.
 
-## 如何判定能力对齐
+<a id="如何判定能力对齐"></a>
 
-机型启动和完整兼容分别验收。阶段 5～7 的共享工作可并行推进，每批只开放已验证的能力。
+## Capability acceptance criteria
 
-| 能力 | 验收要求 | 参考文件 |
+Verify boot and full compatibility separately. Shared work in phases 5–7 can proceed in parallel.
+Each batch exposes only verified capabilities.
+
+| Capability | Acceptance criteria | References |
 | --- | --- | --- |
-| CPU 与存储 | `G/S` 验证只读 ROM 镜像，`X/Q` 验证两个 128 KiB ROM 视图、Flash 初始化、LED 窗口和写回。Mac 只改工作副本。 | `MOPS.C`、`I28F160.C`、`FILES.C` |
-| 栈与对象 | `G/S` 用 `HPHP48-`，`X/Q` 用 `HPHP49-`。分别核对 G、S、X/Q 的系统指针和对象尺寸。逐款验收对象导入导出、错误头、剪贴板、精确数处理和拖放。 | `RPL.C`、`STACK.C`、`EMU48.C`、`KML.C` |
-| RAM 卡 | `G/S` 的 Port 2 使用展开的半字节卡镜像，分别测试无卡、只读、插拔、卡内容变化、CRC 和中断。 | `FILES.C`、`MOPS.C` |
-| 文档 | 与 Emu48+ 双向打开和保存 `.e48`、`.e49`，核对签名、版本、KML、机型、卡 CRC 和备份恢复。同后缀也须拦截错机型恢复，分别测试 48GX 与 48SX、49G 与 50g。 | `FILES.C`、`TYPES.H` |
-| 传输与调试 | 分机型验证串口、红外、打印和中断。49G 跳过 Redeye 发射，仍检查 LSRQ。验证断点、单步、各物理区域及 RPL 检视的可见范围。 | `SERIAL.C`、`REDEYE.C`、`DISMEM.C`、`DEBUGGER.C` |
+| CPU and storage | For `G/S`, check read-only ROM mirroring. For `X/Q`, check two 128 KiB ROM views, Flash initialization, the LED window, and writeback. The Mac changes only a working copy. | `MOPS.C`, `I28F160.C`, `FILES.C` |
+| Stack and objects | Use `HPHP48-` for `G/S` and `HPHP49-` for `X/Q`. Check system pointers and object sizes separately for G, S, and X/Q. For each model, test object import and export, bad headers, the clipboard, exact-number handling, and drag and drop. | `RPL.C`, `STACK.C`, `EMU48.C`, `KML.C` |
+| RAM cards | Port 2 on `G/S` uses unpacked nibble images. Test no card, read-only access, insertion and removal, content changes, CRC, and interrupts separately. | `FILES.C`, `MOPS.C` |
+| Documents | Open and save `.e48` and `.e49` in both directions with Emu48+. Check signatures, versions, KML, models, card CRCs, and backup restoration. Reject restoration to the wrong model even with a shared suffix. Test 48GX versus 48SX and 49G versus 50g separately. | `FILES.C`, `TYPES.H` |
+| Transfer and debugging | Verify serial, infrared, printing, and interrupts by model. The 49G skips Redeye transmission but still checks LSRQ. Check breakpoints, single stepping, and the visible scope of each physical region and RPL inspection. | `SERIAL.C`, `REDEYE.C`, `DISMEM.C`, `DEBUGGER.C` |
 
-**50g 的 SP68+ 增量单独验收。** 现有代码保留原来源记录，新增移植先建两版差分，
-再按模块更新[来源清单](../release/THIRD_PARTY_SOURCE_MATRIX.md)和测试。
+**Verify SP68+ additions for the 50g separately.** Retain provenance for the current code.
+For new ports, first compare both releases, then update the
+[source matrix](../release/THIRD_PARTY_SOURCE_MATRIX.md) and tests by module.
 
-- 对 `Q/50` 验证 `FETCH.C`、`OPCODES.C` 增加的 `81B8`～`81BE`。按 `APPLE.C` 核对
-  BUSCC `01/02`、`03/04/06`、`14`、`41/42`，覆盖下溢、重叠复制、自检重启、
-  Flash 擦写与映射恢复。保留原 50g 回归，并记录有证据的版本差异。
-- 仅 50g 的 Port 3 按 `SDCARD.C`、`FAT16.C`、`FILES.C` 验证 `0x60`～`0x66`。
-  目标包括 16～2048 MiB FAT16 镜像、新建、只读、目录枚举、读写、格式化与文档重挂载。
-  单测缺卡和坏镜像，格式化测试只用隔离临时介质。保留 Mac50g 现有目录后端及安全限制，
-  分别验收目录、FAT16 镜像和 48 系 RAM 卡。
+- For `Q/50`, verify `81B8` through `81BE` added in `FETCH.C` and `OPCODES.C`.
+  Check BUSCC `01/02`, `03/04/06`, `14`, and `41/42` against `APPLE.C`, covering underflow,
+  overlapping copies, self-test restart, Flash erase and write, and mapping restoration.
+  Keep the existing 50g regressions and record version differences supported by evidence.
+- For Port 3 on the 50g only, check `0x60` through `0x66` against `SDCARD.C`, `FAT16.C`,
+  and `FILES.C`. Targets include 16–2048 MiB FAT16 images, creation, read-only mode, directory
+  enumeration, reads and writes, formatting, and remounting with a document. Unit-test missing cards
+  and corrupt images. Use only isolated temporary media for formatting tests. Keep Mac50g’s current
+  directory backend and safety limits. Evaluate directories, FAT16 images, and 48-series RAM cards
+  separately.
 
-## 每款机型的验收记录
+## Acceptance records for each model
 
-1. **内核通过。** 记录参考版本、Model/Class、ROM 和补丁摘要、输入序列与周期预算。
-   合成 ROM 测映射、越界、复位和错误路径。按[差分格式](CORE_DIFFERENTIAL_TRACE.md)
-   扩展参考轨迹，比较 PC、寄存器、周期、MMU、IO、Timer 与写入，保留首处分歧。
-2. **启动通过。** 使用合法用户 ROM 和匹配 KML，从空内存冷启动，记录初始化选择，
-   经 C ABI 或 worker 分别注入按下和释放，导出真实 LCD，确认可输入及关机唤醒。
-   缺 ROM、键表或参考轨迹的项目标记待验证，禁止提交原始 ROM、皮肤、状态和运行日志。
-3. **日常可用。** 逐键验证矩阵、组合键、运算、无粘键、存档重开、跨机切换和失败回滚。
-   用可读 LCD dump、截图或文字采集核对内容。最后验证 AppKit 鼠标、实体键、焦点、
-   菜单与辅助功能路由。每批复跑 50g 和已开放机型的回归。
-4. **兼容通过。** 逐项记录上表适用功能和双向互操作结果，注明不适用依据及未测项。
-   [迁移盘点](EMU48_MIGRATION_AUDIT.md)中的共用功能和该机型特性均通过后再标记对齐。
-   发布前按项目计划在 Apple Silicon 和 Intel 上复验构建、启动、输入和状态恢复。
+1. **Core verified.** Record the reference version, Model/Class, ROM and patch digests, input sequence,
+   and cycle budget. Use synthetic ROMs for mapping, bounds, reset, and error cases.
+   Extend reference traces in the [differential format](CORE_DIFFERENTIAL_TRACE.md).
+   Compare PC, registers, cycles, MMU, IO, Timer, and writes. Preserve the first divergence.
+2. **Boot verified.** Use a legally obtained user ROM and matching KML to cold-boot from empty
+   memory. Record initialization choices. Inject key presses and releases separately through the
+   C ABI or worker, export the actual LCD, and confirm input, power-off, and wake.
+   Mark cases without a ROM, key table, or reference trace as pending. Never commit raw ROMs,
+   skins, state, or runtime logs.
+3. **Everyday use verified.** Check every matrix key, combinations, calculations, absence of stuck
+   keys, document reopening, model changes, and rollback on failure. Verify contents with readable
+   LCD dumps, screenshots, or text capture. Finish with AppKit routing for mouse, physical keys,
+   focus, menus, and accessibility. Rerun regressions for the 50g and every enabled model in each batch.
+4. **Compatibility verified.** Record applicable capabilities from the table and interoperability
+   results in both directions. Explain exclusions and list untested cases. Mark a model as matching
+   upstream only when shared features in the [migration audit](EMU48_MIGRATION_AUDIT.md) and the
+   model-specific features both pass. Before release, repeat build, launch, input, and state restoration
+   checks on Apple Silicon and Intel as required by the project plan.

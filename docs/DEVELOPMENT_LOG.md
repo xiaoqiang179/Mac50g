@@ -52,3 +52,10 @@ Append corrections with a clear reference to the original claim. See the
   Kept upstream license texts, source attribution, and release verification limits intact.
 - Compared URLs, commit IDs, digests, and inventory rows with the previous files and checked
   links and whitespace. Both license collection tests passed. No signing or distribution.
+
+## 2026-12-26 — 0607 — Explain the emulator roadmap and compatibility limits
+
+- Translated the emulator plan, migration audit, and model expansion plan. Updated the
+  document format and CLI links and retained legacy fragment targets for existing readers.
+- Checked phase numbering, model and ROM identifiers, numeric details, table structure,
+  examples, links, and whitespace. No new model support or acceptance result is claimed.

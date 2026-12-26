@@ -38,5 +38,5 @@ Use an isolated test copy to verify a reset.
 
 `--debug-model 48gx` runs the core directly with a packed ROM, a fixed clock, and simulated cycles.
 It opens no AppKit window. This mode supports keys and LCD dumps. Printer, physical keyboard script,
-and saved-state options are unavailable. See the [48GX verification notes](MODEL_EXPANSION_PLAN.md#已验证的路径)
+and saved-state options are unavailable. See the [48GX verification notes](MODEL_EXPANSION_PLAN.md#verified-paths)
 for examples and the key matrix format.

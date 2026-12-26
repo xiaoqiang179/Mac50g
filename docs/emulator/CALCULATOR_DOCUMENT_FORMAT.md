@@ -7,7 +7,7 @@ HP 50g. External storage cards, printer rolls, and skin resources live separatel
 
 This specification describes the current [Swift codec](../../Sources/Mac50gHost/CalculatorDocument.swift)
 and [C core snapshot](../../Sources/Emu48LegacyCore/LegacyMemoryBus.c).
-[Save, Save As, and startup recovery](MODEL_EXPANSION_PLAN.md#计算器存档) use the same format.
+[Save, Save As, and startup recovery](MODEL_EXPANSION_PLAN.md#calculator-documents) use the same format.
 Legacy `.mac50gstate` files have the magic `Mac50g01` and require the original ROM for import.
 Emu48 uses separate formats for `.e48` and `.e49`.
 

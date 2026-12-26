@@ -1,303 +1,356 @@
-# Emu48 功能迁移盘点
+# Emu48 feature migration audit
 
-最后更新：2026-12-22
+Last updated 2026-12-22
 
-## 1. 盘点目的与口径
+## 1. Purpose and scope
 
-本文按用户可见功能、模拟器设备行为和开发工具三个层面，盘点 Emu48 Plus 到
-Mac50g 的迁移状态，并明确后续应继续迁移、应使用 macOS 原生能力重写，以及
-可以不直接迁移的部分。
+This audit tracks the port from Emu48 Plus to Mac50g across user-facing features, emulated device
+behavior, and developer tools. It identifies which components still need porting, which call for
+native macOS implementations, and which Win32 implementations can be left behind.
 
-状态定义：
+The audit uses four status categories.
 
-- **已完成：** 已进入实际应用运行路径，并有自动测试或真实 ROM/皮肤验收。
-- **部分完成：** 已有底层实现或单一机型路径，但尚缺重要行为、宿主接线或验收。
-- **未开始：** 当前应用和公开核心边界均未提供对应工作流。
-- **不直接迁移：** 需求仍可能保留，但 Win32 实现不应复制到 macOS。
+- **Complete.** The feature runs in the app and has passed automated tests or acceptance checks
+  with a real ROM or skin.
+- **Partial.** A low-level implementation or a path for one model exists, but significant behavior,
+  host integration, or verification remains outstanding.
+- **Not started.** Neither the app nor the public core interface offers this workflow.
+- **No direct port.** The requirement may remain, but macOS needs its own implementation.
 
-初次盘点以 `main` 的 `d98da18` 为已提交基线。2026-12-21 复核了机型范围、
-状态迁移及 Plus SP68 增量。2026-12-22 根据开发记录更正快照、栈、音频与打印进度。
-最新验证结果见[开发日志](../DEVELOPMENT_LOG.md)。
-未提交代码一律记为“进行中”。
+The initial audit used commit `d98da18` on `main` as its baseline. The 2026-12-21 review covered
+model scope, state migration, and changes in Plus SP68. On 2026-12-22, development records corrected
+the reported progress on snapshots, the stack, audio, and printing.
+See the [development log](../DEVELOPMENT_LOG.md) for the latest verification results.
+All uncommitted code counts as work in progress.
 
-## 2. 当前架构事实
+## 2. Current architecture
 
-当前 macOS 应用实际依赖 `Emu48LegacyCore` 和 `Mac50gHost`，并不依赖实验性的
-`HPEmuCore`：
+The macOS app runs `Emu48LegacyCore` and uses `Mac50gHost` for host services.
+Only test targets use the experimental `HPEmuCore`.
 
 ```text
 Mac50g AppKit App
         |
-        +-- Emu48LegacyCore  <- 当前真实运行核心
-        +-- Mac50gHost      <- KML、状态文件等宿主能力
+        +-- Emu48LegacyCore  <- Runtime core
+        +-- Mac50gHost      <- KML, state files, and other host services
 
-HPEmuCore                    <- 早期原生重写实验，仅由测试 target 使用
+HPEmuCore                    <- Early native rewrite experiment, test targets only
 ```
 
-`Emu48LegacyCore` 已机械导入完整的 Emu48 `Opcodes`、`Fetch` 和 `Ops`，再以
-macOS 可编译的内存、Timer、Flash、键盘和显示边界逐步替换平台依赖。相比重新在
-`HPEmuCore` 逐条实现 Saturn opcode，这条路径已经成为可运行产品的事实基础。
+`Emu48LegacyCore` began with a mechanical import of the complete Emu48 `Opcodes`, `Fetch`, and
+`Ops` implementations. The port progressively replaced platform dependencies with memory, Timer,
+Flash, keyboard, and display interfaces that build on macOS. This path now underpins the working
+product. The earlier instruction-by-instruction rewrite in `HPEmuCore` has stopped.
 
-后续只保留一条运行核心路线：以 `Emu48LegacyCore` 为行为来源，通过稳定 C ABI 封装
-并逐步消除全局状态。`HPEmuCore` 已作为源码冻结的测试对照；不得继续增加 CPU、MMU、
-IO、Flash 或设备实现。待现有对照价值被原版轨迹和固定回归替代后，应删除该 target，
-或收敛为不包含重复实现的统一门面。
+Keep one runtime core. Treat `Emu48LegacyCore` as the source of device behavior, expose it through
+a stable C ABI, and gradually eliminate global state. The source of `HPEmuCore` is frozen for tests.
+Do not extend its CPU, MMU, IO, Flash, or device implementations. Once original reference traces
+and fixed regressions replace its remaining value as a comparator, remove the target or reduce it
+to a shared facade with no duplicate implementation.
 
-当前已新增同时链接两套内核的独立差分测试 target；它只把 `HPEmuCore` 用作既有行为
-的冻结对照样本，不改变应用只运行 `Emu48LegacyCore` 的架构，也不授权继续扩展
-双核心。新增差分覆盖必须通过 `Emu48LegacyCore` 观察边界、上游参考轨迹和测试断言
-完成。
+A separate differential test target links both cores. It uses `HPEmuCore` only as a frozen sample
+of existing behavior. The app continues to run `Emu48LegacyCore` alone. Extend differential
+coverage through the observation interface of `Emu48LegacyCore`, upstream reference traces, and
+test assertions. Keep the second core frozen.
 
-## 3. 功能迁移矩阵
+<a id="3-功能迁移矩阵"></a>
 
-| 功能域 | Emu48 能力 | Mac50g 当前状态 | 结论 |
+## 3. Feature migration matrix
+
+| Area | Emu48 capability | Current Mac50g implementation | Assessment |
 | --- | --- | --- | --- |
-| Saturn CPU | 完整取指、解码、执行、周期和中断边界 | 原版完整分派已进入实际运行核心，真实 HP 50g ROM 可执行 | 已完成主体，不再重复重写 |
-| HP 50g MMU | ROM 银行、RAM、P0/P1/P2、BS、卡状态 | Q 型 ROM 视图、端口优先级、写保护、Bank-FF 和卡状态已接通 | 基本完成，需扩大差分测试 |
-| Flash | Intel ID/CFI、编程、缓冲写、擦除、锁和挂起 | 50g v3 快照的 FSTA 块保存并恢复 WSM 瞬态，文档保存变更页 | 基本完成，待专项验证非默认 WSM 状态 |
-| Timer 与中断 | Timer1/2、SRQ、WKE、关机、RTC | 确定性计数、中断、SHUTDOWN、Timer 唤醒、RTC 种入（含 10 分钟自动关机目标）与宿主睡眠/唤醒已实现；仍缺长时间时序测试 | 基本完成 |
-| LCD | main/menu、header、annunciator、对比度、灰阶 | 131×80 单色帧、d0 header、对比度和 6 个 annunciator 已输出 | 基本完成；灰阶为 Win32 GDI 时序呈现细节，不直接迁移 |
-| 键盘 | 矩阵、ON、鼠标、实体键、KML 映射 | 50g 的 51 键支持[自定义快捷键](KEYBOARD_SHORTCUTS.md)，48GX 的 49 键使用固定映射 | 两款均有输入回归，硬件布局未穷举 |
-| KML | 皮肤资源、Include、Locale、脚本、缩放和宿主命令 | Q 型解析、绘制和输入主路径已通过 Calypso 2K/4K 验收 | 部分完成，宿主命令未全部接线 |
-| 状态保存 | 完整 CHIPSET、端口、文档、备份和断点状态 | v3 核心快照、内嵌初始 ROM 的独立文档、Flash 差量、旧档导入、崩溃恢复 | 部分完成，显式备份和断点状态待实现 |
-| 声音 | OUT 电平、BEEP2、波形输出和设备设置 | OUT/BEEP2 已接宿主音频，有活动指示、静音和音量设置 | 部分完成，输出设备切换待验证 |
-| 原生应用 UI | 文档、编辑、视图、工具和设置菜单 | 从 ROM 新建计算器，打开和保存文档，最近打开、LCD 和键盘按机型恢复。KML 暂限开发回归 | 部分完成 |
-| HP 对象与栈 | 对象导入导出、栈复制粘贴、RPL 对象处理 | 50g 有对象校验和栈读写接口，48GX 普通栈只读 | 部分完成，文件及剪贴板工作流待接入 |
-| 卡镜像 | 48GX、48SX 的 Port 2 RAM 卡和 50g 的 Port 3 FAT16 镜像 | 已有 50g 内部存储和目录型 SD 卡，两个镜像工作流待实现 | 未开始 |
-| 宏 | 录制、播放、停止、实时或固定速度 | 尚无 | 未开始 |
-| 通信 | 串口、红外、UDP、红外打印 | 串口与 Redeye 发送队列均接入[内置打印机](#内置-hp-82240b)，已验证 50g ROM 纸带读回 | 部分完成，图文人工验收与通用通信待补 |
-| 调试器 | 反汇编、断点、单步、跟踪、Profiler、寄存器/内存/RPL | 已有 20 Hz 只读寄存器与返回栈窗口；其余调试能力尚无 | 部分完成 |
-| 多机型 | 50g、48GX、48SX 和 49G 共 4 款，使用 4 个 Model | 可运行 `Q/50` 与无外卡的 `G/0`。同窗口切换文档，键盘和显示按文档机型恢复 | 部分完成，已验证同窗口往返和坏档回滚 |
+| Saturn CPU | Full fetch, decode, execution, cycle accounting, and interrupt boundaries | The runtime core uses the original full dispatch and executes a real HP 50g ROM. | Main implementation complete. Avoid a duplicate rewrite. |
+| HP 50g MMU | ROM banks, RAM, P0/P1/P2, BS, card state | Q-model ROM views, port priorities, write protection, Bank-FF, and card state are connected. | Largely complete. Expand differential tests. |
+| Flash | Intel ID/CFI, programming, buffered writes, erase, locks, and suspend | The 50g v3 snapshot’s FSTA chunk saves and restores transient WSM state. Documents store changed pages. | Largely complete. Verify nondefault WSM states explicitly. |
+| Timers and interrupts | Timer1/2, SRQ, WKE, power-off, RTC | Deterministic counting, interrupts, SHUTDOWN, Timer wake, RTC seeding including the 10-minute auto-off target, and host sleep/wake are implemented. Long-duration timing tests are pending. | Largely complete. |
+| LCD | Main/menu, header, annunciators, contrast, grayscale | Outputs 131×80 monochrome frames, the d0 header, contrast, and 6 annunciators. | Largely complete. Grayscale depends on Win32 GDI presentation timing and has no direct port. |
+| Keyboard | Matrix, ON, mouse, physical keys, KML mapping | All 51 keys on the 50g support [custom shortcuts](KEYBOARD_SHORTCUTS.md). The 49 keys on the 48GX use a fixed mapping. | Both models have input regressions. Hardware layout coverage remains incomplete. |
+| KML | Skin resources, Include, Locale, scripts, scaling, and host commands | The main Q-model parsing, drawing, and input paths passed Calypso 2K/4K checks. | Partial. Some host commands still need wiring. |
+| State saving | Full CHIPSET, ports, documents, backups, and breakpoint state | v3 core snapshots, standalone documents embedding the original ROM, Flash deltas, legacy import, and crash recovery. | Partial. Explicit backups and breakpoint state remain open. |
+| Sound | OUT level, BEEP2, waveform output, and device settings | OUT/BEEP2 feed host audio. Activity indication, mute, and volume controls are available. | Partial. Verify output device switching. |
+| Native app UI | Document, edit, view, tools, and settings menus | Create a calculator from a ROM, open and save documents, use Open Recent, and restore the LCD and keyboard by model. KML is currently for development regressions only. | Partial. |
+| HP objects and stack | Object import/export, stack copy/paste, RPL object handling | The 50g has object validation and stack read/write interfaces. The 48GX standard stack is read-only. | Partial. File and clipboard workflows remain open. |
+| Card images | Port 2 RAM cards for the 48GX and 48SX and Port 3 FAT16 images for the 50g | Internal storage and directory-backed SD cards work on the 50g. Both image workflows remain open. | Not started. |
+| Macros | Record, play, stop, real-time or fixed speed | None yet. | Not started. |
+| Communications | Serial, infrared, UDP, infrared printing | Both serial and Redeye transmit queues feed the [built-in printer](#built-in-hp-82240b). Paper readback has been verified with a 50g ROM. | Partial. Manual text and graphics checks and general communications remain open. |
+| Debugger | Disassembly, breakpoints, stepping, tracing, Profiler, registers/memory/RPL | A 20 Hz read-only window shows registers and the return stack. Other debugging features remain open. | Partial. |
+| Multiple models | 4 models with 4 Model values covering 50g, 48GX, 48SX, and 49G | `Q/50` and `G/0` without an external card can run. Switching documents in one window restores the keyboard and display for the model in the document. | Partial. Single-window round trips and rollback on a corrupt document have passed. |
 
-## 4. 已完成或可作为稳定基础的部分
+## 4. Completed work and stable foundations
 
-### 4.1 CPU 和基本运行链路
+### 4.1 CPU and basic execution
 
-- 原版 Saturn opcode 跳表已进入 `Emu48LegacyCore`，不再受早期 `HPEmuCore`
-  只实现少量 opcode 的限制。
-- 真实 ROM 已覆盖启动控制流、内存配置、Timer 分支、第一次 SHUTDOWN/WKE、键盘和
-  LCD 输出。
-- worker 在后台串行驱动核心，以 Q 型 6,045,696 或 G 型 2,015,232 cycles/s 做墙钟节流，并把不可变
-  状态快照发布到主线程。
+- `Emu48LegacyCore` uses the original Saturn opcode jump table. The small subset implemented
+  in the early `HPEmuCore` no longer limits execution.
+- Real-ROM runs have covered boot control flow, memory configuration, Timer branches, the first
+  SHUTDOWN/WKE, keyboard input, and LCD output.
+- A background worker drives the core serially, paces it against wall time at 6,045,696 cycles/s
+  for Q or 2,015,232 cycles/s for G, and publishes immutable state snapshots to the main thread.
 
-### 4.2 Q 型内存、Flash 和持久存储
+### 4.2 Q-model memory, Flash, and persistent storage
 
-- P0、P1、P2、BS、ROM 银行视图、卡存在/写保护和映射优先级已有回归测试。
-- I28F160 已支持 array、ID、CFI、状态读取、byte program、buffered program、
-  block/chip erase、suspend/resume 和锁状态语义。
-- 用户文档以 UUID 区分实例，按基础 ROM SHA-256 和文件校验值验明内容，原子写入。
-- 50g 文档保存初始 ROM、变更的 Flash 页和三个内部端口。旧按 ROM 摘要分组的存档可只读导入。
+- Regressions cover P0, P1, P2, BS, ROM bank views, card presence and write protection, and mapping priority.
+- I28F160 supports array, ID, CFI, and status reads, byte and buffered programming, block and chip
+  erase, suspend/resume, and lock-state semantics.
+- User documents distinguish instances by UUID, verify contents with the base ROM SHA-256 and file
+  checksum, and use atomic writes.
+- A 50g document saves the original ROM, changed Flash pages, and three internal ports.
+  Legacy state grouped by ROM digest can be imported read-only.
 
-### 4.3 输入、显示和皮肤
+### 4.3 Input, display, and skins
 
-- 完整 HP 50g 51 键矩阵已接通屏幕按键、实体键盘和 KML 矩阵输入。
-- LCD 已合成 main、menu 和连续两页 d0 header，并输出对比度和 annunciator 状态。
-- KML 支持 Windows-1252、Include、Locale、相对 ROM/Bitmap/Patch、透明色、Scale、
-  Scancode、NoHold/Virtual、Map、Press/Release、IfFlag/IfPressed/IfMem 等行为。
+- The entire 51-key HP 50g matrix accepts on-screen keys, physical keyboard input, and KML matrix input.
+- The LCD combines the main region, menu, and two consecutive pages of d0 header data, and reports
+  contrast and annunciator state.
+- KML supports Windows-1252, Include, Locale, relative ROM/Bitmap/Patch paths, transparent colors,
+  Scale, Scancode, NoHold/Virtual, Map, Press/Release, IfFlag/IfPressed/IfMem, and related behavior.
 
-## 5. 必须继续迁移的运行正确性
+## 5. Remaining work on runtime correctness
 
-### 5.1 补齐 Q 型 Apple/Saturnator BUSCC
+### 5.1 Complete Q-model Apple/Saturnator BUSCC support
 
-当前 `Sources/Emu48LegacyCore/Legacy/Apple.c` 只接入了启动和已命中路径的一部分。
-原版中仍需按功能分组迁移并建立差分测试：
+`Sources/Emu48LegacyCore/Legacy/Apple.c` covers a subset of the boot and observed execution paths.
+Continue porting the upstream functions in groups with differential tests. The following groups
+are complete against the stated reference.
 
-- **已完成：** `0x00`、`0x03`、`0x04` 的 RPL2/FALSE/DOFALSE；已恢复 D0 两级
-  RPL 跳转、D.A 递减及下溢 carry、D1 压栈、Q 型 `FALSE=0x03AC0`、P/PCHANGED、
-  C 高字段保持、PC/周期和 `Nread` CRC 副作用；BUSCC RPL2 与既有 `81B1`
-  LOOP2 共同复用同一迁移实现。
-- **已完成：** `0x06`、`0x07` 的 MOVEDOWN/MOVEUP；已覆盖超过单个 16-nibble
-  缓冲区的分块、重叠区域复制方向、零长度、20 位地址回绕、动态 P 字段刷新、
-  指针/状态副作用和不更新 CRC 的 `Npeek` 语义。
-- **已完成：** `0x08` CREATETEMP；已迁移 Q 型 `TEMPTOP`、`RSKTOP`、`DSKTOP`、
-  `AVMEM` 更新、返回栈重叠上移和对象 link 字段，保持 Apple 调用的 no-GC 边界；
-  已覆盖正常/恰好容纳/零长度、空间不足、20 位最大请求、损坏布局、B/C 高字段保持、
-  D0/D1、carry、PC/周期及不更新 CRC 的直接内存证据。
-- **已完成：** `0x40` 基础内存配置；已复用 Legacy MemoryBus 的 `Reset/Config`
-  恢复 Q 型 I/O `0x00100` 与 256KB P0 `0x80000` 配置，验证旧 P1 解映射、P0
-  backing 保持、C/carry 保持、P/PCHANGED 和完整指令消费。
-- **已完成：** `0x42` Flash 写辅助；移植 `FlashROMAddr` 线性地址解码与绕开 WSM
-  的数组直写，覆盖源/目标 nibble、剩余容量截断、D0/D1 推进、carry 与 PC/周期消费。
-- **已完成：** `0x56` OUTBYT；置 LA6 Transmitting annunciator、发送 A 低字节到
-  宿主网络队列（UDP 属 P3，尚未接线）、`P=0`、carry 与完整指令消费。
-- **已完成：** `0x80`～`0x8A` 寄存器间 64 位移动、加减乘除、取模、取反、
-  移位和异或；已覆盖 W、窄字段、WP/P=15、F1 回退、寄存器别名和完整指令消费。
-- **已完成：** `F1`～`F7` 用户字段；与参考一致，字段 `8..14` 解码回退整 W、编码
-  写整 W，`0x7F` SETFLDn 设 carry 并消费指令；参考中 `w.fld[]` 用户掩码本身未启用，
-  故无额外字段状态可迁移。
+- **Complete.** RPL2/FALSE/DOFALSE at `0x00`, `0x03`, and `0x04` restore the two-level D0 RPL
+  jump, D.A decrement and underflow carry, D1 push, Q-model `FALSE=0x03AC0`, P/PCHANGED,
+  preservation of the upper C fields, PC/cycles, and the CRC side effects of `Nread`.
+  BUSCC RPL2 and the existing `81B1` LOOP2 share one ported implementation.
+- **Complete.** MOVEDOWN/MOVEUP at `0x06` and `0x07` cover chunked transfers exceeding a single
+  16-nibble buffer, copy direction for overlapping regions, zero length, 20-bit address wraparound,
+  dynamic P field refresh, pointer and status side effects, and `Npeek` reads that leave the CRC unchanged.
+- **Complete.** CREATETEMP at `0x08` updates Q-model `TEMPTOP`, `RSKTOP`, `DSKTOP`, and `AVMEM`,
+  moves the overlapping return stack upward, and writes the object link field. It preserves the Apple
+  call’s no-GC boundary. Tests cover normal, exact-fit, and zero lengths, insufficient space, the
+  maximum 20-bit request, corrupt layouts, upper B/C field preservation, D0/D1, carry, PC/cycles,
+  and direct memory evidence that the CRC stays unchanged.
+- **Complete.** Basic memory configuration at `0x40` reuses Legacy MemoryBus `Reset/Config` to
+  restore Q-model I/O at `0x00100` and 256 KB P0 at `0x80000`. Tests verify removal of the old
+  P1 mapping, retention of the P0 backing store, preservation of C and carry, P/PCHANGED, and
+  consumption of the entire instruction.
+- **Complete.** The `0x42` Flash write helper ports `FlashROMAddr` linear address decoding and
+  direct array writes that bypass the WSM. Coverage includes source and destination nibbles,
+  truncation to remaining capacity, D0/D1 advancement, carry, and PC/cycle consumption.
+- **Complete.** OUTBYT at `0x56` sets the LA6 Transmitting annunciator and sends A’s low byte to
+  the host network queue. UDP belongs to P3 and remains unconnected. Checks cover `P=0`, carry,
+  and full instruction consumption.
+- **Complete.** The 64-bit register operations from `0x80` through `0x8A` cover moves, addition,
+  subtraction, multiplication, division, modulo, negation, shifts, and XOR. Tests cover W, narrow
+  fields, WP/P=15, F1 fallback, register aliasing, and full instruction consumption.
+- **Complete.** For user fields `F1` through `F7`, decoding fields `8..14` falls back to the
+  whole W field and encoding writes the whole W field, as in the reference. SETFLDn at `0x7F`
+  sets carry and consumes the instruction. The reference disables the `w.fld[]` user masks,
+  so there is no additional field state to port.
 
-上述已完成项以 Plus SP67 为对照。KEYDN、doslow、native、remote、data-streamer、
-ARM 等兼容 no-op 保留参考指令消费长度和状态副作用。Plus SP68 已实现 SD 选择器，
-并改动部分 BUSCC 和 `81B8`～`81BE`。这些差异按[多机型计划](MODEL_EXPANSION_PLAN.md#如何判定能力对齐)
-在 50g 上单独验收。
+These results use Plus SP67 as the reference. Compatibility no-ops including KEYDN, doslow, native,
+remote, data-streamer, and ARM retain the reference instruction lengths and state side effects.
+Plus SP68 implements SD selectors and changes some BUSCC operations and `81B8` through `81BE`.
+Verify those differences separately on the 50g under the
+[model expansion plan](MODEL_EXPANSION_PLAN.md#capability-acceptance-criteria).
 
-为避免把上游 C 未定义行为带进 macOS 宿主，64 位 ALU 对非法边界固定如下：除数为零
-时消费完整指令但保持目标寄存器和 carry 不变；逻辑移位计数大于等于 64 时结果为零；
-二补数取负使用无符号模 2^64 运算。若以后取得 Saturnator 二进制的直接轨迹证据，
-再以证据修订这些边界，不依赖编译器或 CPU 的偶然结果。
+The 64-bit ALU defines edge cases explicitly to keep upstream C undefined behavior out of the macOS
+host. Division by zero consumes the entire instruction while preserving the destination register
+and carry. Logical shifts by 64 or more yield zero. Two’s-complement negation uses unsigned arithmetic
+modulo 2^64. Revise these rules only with direct trace evidence from the Saturnator binary.
+Do not rely on incidental compiler or CPU behavior.
 
-### 5.2 完成稳定、可升级的精确状态格式
+### 5.2 Complete a stable, upgradable, exact state format
 
-**已完成（v3）：** 快照已改为显式小端分块，每块 `tag(4)+version(4)+length(4)`，版本号 3：
+**Complete in v3.** The version 3 snapshot uses explicit little-endian chunks.
+Each has a `tag(4)+version(4)+length(4)` header.
 
 ```text
 Envelope
-  CORE  CPU 寄存器、PC、返回栈、周期、中断状态
-  MMU   IOC/P0/BS/P1/P2 配置、Bank-FF、卡状态
+  CORE  CPU registers, PC, return stack, cycles, interrupt state
+  MMU   IOC/P0/BS/P1/P2 configuration, Bank-FF, card state
   IORE  IORam
-  TIMR  T1/T2、phase/remainder、running
-  DISP  显示寄存器、d0 header、contrast
-  FSTA  Flash WSM 瞬态和锁状态
-  STOR  Flash、P0、P1、P2 内容
+  TIMR  T1/T2, phase/remainder, running
+  DISP  Display registers, d0 header, contrast
+  FSTA  Flash WSM transient and lock state
+  STOR  Flash, P0, P1, P2 contents
 ```
 
-- 已消除 `sizeof(CHIPSET)` 对 ABI/对齐/结构变更的绑定；Timer1 phase、Timer2 cycle
-  remainder 与 Flash WSM 瞬态均纳入持久化并在恢复时回填。
-- 恢复先逐块解析到临时缓冲并全量校验，全部成功后再事务式提交。损坏或未知版本快照
-  被拒绝且不污染运行中机器。记录 0136 已接入 v2 迁移。旧 v2/v3 只按 `Q/50` 读取。
-  48GX v3 校验 G 型头和端口尺寸，STOR 只有 P0/P1，无 FSTA 和可写 ROM。
-- 音频边沿队列、宿主运行节奏、窗口位置等宿主字段不进入核心状态块。
+- The format no longer depends on the ABI, alignment, or structure layout implied by `sizeof(CHIPSET)`.
+  Timer1 phase, Timer2 cycle remainder, and transient Flash WSM state now persist and restore.
+- Restore parses each chunk into temporary buffers and validates everything before committing the
+  change atomically. Corrupt or unknown-version snapshots leave the running machine untouched.
+  Entry 0136 added v2 migration. Legacy v2/v3 files load only as `Q/50`. The 48GX v3 path checks
+  the G-model header and port sizes. Its STOR contains only P0/P1 and it has no FSTA or writable ROM.
+- Core state chunks exclude host fields such as the audio edge queue, host pacing, and window position.
 
-剩余：FSTA 的往返由字节级相等与默认态路径覆盖，尚未用非默认 WSM 状态做显式断言。
+**Remaining work.** Byte equality and the default state path cover the FSTA round trip.
+Explicit assertions for nondefault WSM states are still missing.
 
-### 5.3 运行生命周期、显示和声音
+<a id="53-运行生命周期显示和声音"></a>
 
-- **已知遗留（待修）：** fresh memory（空 RAM）冷启动后选择 **YES 恢复** 会卡在
-  Recovering Memory 慢扫描（热点 ROM `0x2D9D~0x3142`，1.69 亿条指令后空白 shutdown）。
-  记录 0128 只修复了 LCR 伪中断（热点 `0xF/0x1C/0x23`）那一个中断源，且只验证过
-  “已初始化内存恢复”，未覆盖“空 RAM + YES”场景。逐项对照 Emu48 参考（BUSCC/RPL/Timer/
-  MMU/中断/cards_status）均一致，剩余卡住点需用 worker 真实运行路径进一步定位其等待的
-  中断/条件。**临时规避：冷启动提示选 NO（快路径）。**
-- **已完成：** 监听 macOS `NSWorkspace.didWakeNotification`，唤醒后让 worker
-  重设墙钟节流基准（`pacingCycles`/`pacingHostStart`/`idleHostTime`），避免将睡眠
-  时长计入本次执行预算。
-- **已完成：** 移植 Emu48 `TIMER.C` 的 `SetHP48Time` 到 `LegacyRTC`，把主机本地墙钟种入
-  Port0 时钟块（13 时间 + 4 Kermit CRC + 13 自动关机 + 哨兵），使 `DATE`/`TIME`/`CLKADJ`
-  与 10 分钟自动关机获得有效时钟源。按记录 0151，仅全新内存与显式重置时种入，
-  恢复快照和宿主唤醒时保留 Port0。
-- 剩余：长时间时序测试（跨天/时区/夏令时/长时间漂移），以及真实 ROM 下 `DATE`/`TIME`
-  可见内容的目视验收。
-- **灰阶：不直接迁移。** 调查确认 Emu48 的灰阶是 Win32 GDI 呈现细节：`DIBPIXEL4` 对静态
-  1 位显存做 4 帧时序累积 + 调色板映射，逐像素灰阶来自 ROM 按主机时间 VBL 计数器
-  （`GetLineCounterGray` 的 QueryPerformanceCounter 时间基）抖动的结果，并非核心设备
-  行为。当前 131×80 单色帧已功能等价；对比度已由 `contrast` 输出。若将来要复现灰阶，
-  需另设宿主时间基与 ROM 侧抖动验证，不复制 Win32 定时器。
-- OUT/BEEP2 边沿已接入[宿主音频输出](../../Sources/Mac50g/BeeperAudioOutput.swift)。
-  设备切换、欠载及各机型实际听测仍需核对。周期性恢复见下节。
+### 5.3 Lifecycle, display, and sound
 
-## 6. 需要新增的用户工作流
+- **Known issue.** After a cold boot with fresh memory (empty RAM), choosing **YES** to recover
+  memory stalls in the slow Recovering Memory scan. The hot ROM range is `0x2D9D~0x3142`.
+  The machine shuts down with a blank display after 169 million instructions. Entry 0128 fixed
+  only the spurious LCR interrupt at `0xF/0x1C/0x23` and verified recovery of initialized memory.
+  It did not cover empty RAM plus YES. BUSCC, RPL, Timer, MMU, interrupts, and cards_status
+  matched the Emu48 reference in individual comparisons. Trace the actual worker path to determine
+  which interrupt or condition still blocks progress. **For now, choose NO at the cold-boot prompt
+  to use the fast path.**
+- **Complete.** On macOS `NSWorkspace.didWakeNotification`, the worker resets its wall-clock pacing
+  baseline (`pacingCycles`/`pacingHostStart`/`idleHostTime`). Time asleep no longer counts toward
+  the current execution budget.
+- **Complete.** `LegacyRTC` ports `SetHP48Time` from Emu48 `TIMER.C`. It seeds the Port0 clock
+  block from local host time (13 time nibbles + 4 Kermit CRC nibbles + 13 auto-off nibbles + sentinel).
+  This supplies a valid clock for `DATE`/`TIME`/`CLKADJ` and the 10-minute auto-off target.
+  As recorded in entry 0151, seeding occurs only on fresh memory and explicit reset.
+  Snapshot restoration and host wake preserve Port0.
+- **Remaining work.** Run long-duration tests across days, time zones, and daylight saving changes,
+  measure drift, and visually verify the visible `DATE`/`TIME` values on a real ROM.
+- **Grayscale has no direct port.** Emu48 implements grayscale in Win32 GDI presentation.
+  `DIBPIXEL4` accumulates 4 frames from static 1-bit video memory and maps the result through a palette.
+  Per-pixel shades arise when the ROM dithers against a host-timed VBL counter
+  (`GetLineCounterGray` uses QueryPerformanceCounter). This behavior belongs to the presentation
+  layer. The current 131×80 monochrome frame supplies equivalent device functionality and
+  `contrast` reports contrast. Reproducing grayscale later would require a separate host timebase
+  and verification of ROM-side dithering. Keep Win32 timers out of the port.
+- OUT/BEEP2 edges feed [host audio output](../../Sources/Mac50g/BeeperAudioOutput.swift).
+  Device switching, underruns, and listening checks on each model remain open.
+  The next section covers periodic recovery.
 
-### 6.1 文档、备份和最近文件
+## 6. User workflows to add
 
-- 已接入新建、打开、保存、另存为、关闭前确认、最近文档、启动恢复和损坏状态诊断。
-- [独立存档](MODEL_EXPANSION_PLAN.md#计算器存档)内嵌用户提供的 ROM。周期性恢复副本与原存档分开写入。
-- 待实现显式 Save Backup、Restore Backup、Delete Backup。
+### 6.1 Documents, backups, and recent files
 
-### 6.2 对象、栈、剪贴板和拖放
+- New, Open, Save, Save As, confirmation before closing, recent documents, startup recovery,
+  and corrupt-state diagnostics are connected.
+- [Standalone documents](MODEL_EXPANSION_PLAN.md#calculator-documents) embed the user’s ROM.
+  Periodic recovery copies are written separately.
+- Explicit Save Backup, Restore Backup, and Delete Backup remain open.
 
-- HP48/49 对象头识别、Load Object、Save Object。
-- 50g 已接入对象大小、栈深度、按层读取、无 GC 分配及 Push/Replace。导入仍需接入回收重试。
-- Copy Stack、Paste Stack、Copy Screen。
-- Finder 拖入对象、ROM、KML、状态文件和卡镜像；按类型路由并给出错误诊断。
+### 6.2 Objects, stack, clipboard, and drag and drop
 
-### 6.3 卡镜像和宏
+- Recognize HP48/49 object headers and implement Load Object and Save Object.
+- The 50g exposes object size, stack depth, per-level reads, no-GC allocation, and Push/Replace.
+  Import still needs a retry after garbage collection.
+- Add Copy Stack, Paste Stack, and Copy Screen.
+- Route Finder drops of objects, ROMs, KML, state files, and card images by type with diagnostics.
 
-- 48GX 和 48SX 的外部 Port 2 RAM 卡镜像挂载、卸载、共享、只读和 CRC 校验。
-- 仅 50g 提供 Port 3 FAT16 镜像创建、挂载、文件操作及随文档恢复。
-- 键盘宏录制、播放、停止，以及真实时间/固定间隔速度设置。
-- KML `MenuItem`/`SysItem` 目前只有回调边界，应在相应宿主命令存在后逐项接入。
+### 6.3 Card images and macros
 
-### 6.4 设置与输出
+- Mount, unmount, share, write-protect, and check CRCs for external Port 2 RAM card images on
+  the 48GX and 48SX.
+- On the 50g only, create and mount Port 3 FAT16 images, perform file operations, and restore
+  the mount with the document.
+- Record, play, and stop keyboard macros with real-time or fixed-interval playback.
+- KML `MenuItem`/`SysItem` currently expose only callback boundaries. Connect each host command
+  as it becomes available.
 
-- 50g 与 48GX 均提供通用和音频设置，键盘设置仅向 50g 开放。皮肤仅保留开发入口。
-- 截图、复制屏幕和打印；KML `Print` 等 token 需要映射到实际宿主能力。
-- 使用 `NSDocumentController`、`UserDefaults`、`NSPasteboard`、拖放 API 和系统打印
-  面板实现，不复制 Windows Registry 和消息循环。
+### 6.4 Settings and output
 
-## 7. 通信和调试器
+- The 50g and 48GX both offer General and Audio settings. Only the 50g offers Keyboard settings.
+  Skins remain available through development entry points only.
+- Support screenshots, screen copying, and printing. Map KML tokens such as `Print` to actual host features.
+- Use `NSDocumentController`, `UserDefaults`, `NSPasteboard`, drag-and-drop APIs, and the system
+  print panel. Leave the Windows Registry and message loop behind.
 
-### 7.1 通信与外设
+## 7. Communications and debugger
 
-- 通用串口、红外收发与回环仍需单独验收，覆盖 baud、break、TX/RX 和 USRQ。
-- UDP 传输或面向现代环境的网络后端。
-- 低电池输入应设计成可配置的模拟硬件状态；是否跟随 Mac 电池需要单独产品决策。
+### 7.1 Communications and peripherals
 
-#### 内置 HP 82240B
+- Verify general serial and infrared transmission, reception, and loopback separately, including
+  baud rate, break, TX/RX, and USRQ.
+- Add UDP transport or a network backend for modern environments.
+- Model low battery as configurable simulated hardware state. Following the Mac battery would
+  require a separate product decision.
 
-**50g 打印走串口 UART 的 `TBR`。** 记录 0130 更正了早期红外假设。48 系兼容路径使用
-`LCR/LBR`，由 Redeye 解码半比特帧、纠正最多两个遗漏位并更新 `LSRQ` 和中断。
-两路分别使用有界队列。[worker 打印管线](../../Sources/Mac50gHost/HP82240PrinterPipeline.swift)
-依次排空队列，向无界面的 `HP82240Core` 送入字节，通过不可变快照发布更新行和丢弃、纠错诊断。
+<a id="内置-hp-82240b"></a>
 
-协议对照 `HP82240B/Source/Data.cpp` 的 `Write82240` 和 `Graph.cpp`。纸带宽 166 点，
-上电默认 Roman-8、普通字宽、无下划线。下表的 ESC 参数为十进制。
+#### Built-in HP 82240B
 
-| 输入 | 行为 |
+**The 50g prints through the serial UART’s `TBR`.** Entry 0130 corrected the earlier infrared
+assumption. The 48-series compatibility path uses `LCR/LBR`. Redeye decodes half-bit frames,
+corrects up to two missing bits, and updates `LSRQ` and interrupts. Each path has its own bounded
+queue. The [worker printer pipeline](../../Sources/Mac50gHost/HP82240PrinterPipeline.swift) drains
+the queues in order, feeds bytes to the headless `HP82240Core`, and publishes updated rows plus
+drop and correction diagnostics in immutable snapshots.
+
+Protocol references are `Write82240` in `HP82240B/Source/Data.cpp` and `Graph.cpp`.
+The paper is 166 dots wide. Power-on defaults are Roman-8, regular width, and no underline.
+The ESC parameters below are decimal.
+
+| Input | Behavior |
 | --- | --- |
-| `ESC 255`、`ESC 254` | 重置打印模式、执行一次自检 |
-| `ESC 253/252`、`ESC 251/250` | 开启或关闭双宽、下划线 |
-| `ESC 249/248` | 选择 ECMA-94 或 Roman-8 |
-| `ESC n`，`1 ≤ n ≤ 166` | 接下来的 n 字节逐列绘图，允许跨批次 |
-| `0x04`、`0x0A` | 在普通文本模式下走纸 |
+| `ESC 255`, `ESC 254` | Reset print mode or run one self-test, respectively. |
+| `ESC 253/252`, `ESC 251/250` | Turn double width or underlining on and off, respectively. |
+| `ESC 249/248` | Select ECMA-94 or Roman-8. |
+| `ESC n`, `1 ≤ n ≤ 166` | Draw the next n bytes column by column, even across batches. |
+| `0x04`, `0x0A` | Advance paper in normal text mode. |
 
-通过“显示”菜单或 `⌘⇧P` 收放主窗口左侧的[打印机面板](../../README_ZH.md#工作区)。
-[活动纸卷](../../Sources/Mac50gHost/PrinterStateStore.swift)独立于计算器存档，按原始字节流保存和重放。
-支持打开与保存 `.bin`、导出 PNG 和分页 PDF、复制纸带及系统打印。
+Use the View menu or `⌘⇧P` to toggle the [printer panel](../../README.md#workspace) on the left
+of the main window. The [active roll](../../Sources/Mac50gHost/PrinterStateStore.swift) saves and
+replays the raw byte stream independently of calculator documents. Users can open and save `.bin`,
+export PNG and paginated PDF, copy the paper, and print through the system dialog.
 
-记录 0240 在隔离的真实 50g ROM 上读到了 PRST 文本，打印屏幕后也读到图形行计数。
-计数无法证明图像内容。阶段 6A 仍需用户直接确认代表性文字和图形，并验证走纸、清除、
-重开原始流和导出结果，分别记录各机型的覆盖范围。
+Entry 0240 recorded PRST text from an isolated real 50g ROM and a graphics row count after a
+screen print. A count cannot establish image content. Phase 6A still requires direct user
+confirmation of representative text and graphics, plus checks of paper feed, clearing, reopening
+the raw stream, and exports. Record coverage separately for each model.
 
-### 7.2 调试器和专家工具
+### 7.2 Debugger and expert tools
 
-- 已实现第一项原生工具窗口：通过扩展后的只读 C ABI 快照实时展示 Emu48 调试器的
-  22 个寄存器/状态项，以及 8 槽 20 位返回栈；窗口不直接访问全局 `Chipset`。
-- Run、Break、Run to Cursor、Step Into/Over/Out。
-- 代码、寄存器、MMU、内存、栈、RPL 对象和杂项状态视图。
-- 普通、NOP3、CODE Object、RPL 断点，以及断点持久化。
-- 反汇编器的 HP/Class mnemonic、符号文件和地址查找。
-- Last Instructions、trace、Profiler、write-only register 和中断信息。
-- 内存查找、导入、导出及物理/逻辑映射切换。
+- The first native tool window uses extended read-only C ABI snapshots to display the Emu48
+  debugger’s 22 register/status entries and 8-slot, 20-bit return stack live. It never accesses
+  the global `Chipset` directly.
+- Add Run, Break, Run to Cursor, and Step Into/Over/Out.
+- Add views for code, registers, MMU, memory, stack, RPL objects, and miscellaneous state.
+- Add normal, NOP3, CODE Object, and RPL breakpoints and persist them.
+- Support HP/Class disassembly mnemonics, symbol files, and address lookup.
+- Add Last Instructions, trace, Profiler, write-only register, and interrupt information.
+- Add memory search, import, export, and switching between physical and logical mappings.
 
-这些工具应通过新的只读快照和受控调试命令 C ABI 工作，AppKit 窗口不得直接访问
-全局 `Chipset`。
+Use new read-only snapshots and a C ABI for controlled debug commands.
+AppKit windows must never access the global `Chipset` directly.
 
-## 8. 其他机型
+<a id="8-其他机型"></a>
 
-标准版 SP68 的 Model 为 `6AEGSX`，Plus SP67 与 SP68 均为 `26AEGPQSX`。
-上游共列出 12 款机型。Mac50g 只对齐下表的 4 款，具体配置见[机型矩阵](MODEL_EXPANSION_PLAN.md#机型和版本)。
+## 8. Other models
 
-| 硬件与产品范围 | 当前运行证据 | 下一项验收 |
+Standard SP68 uses Model values `6AEGSX`. Plus SP67 and SP68 both use `26AEGPQSX`.
+Upstream lists 12 models. Mac50g targets only the 4 below.
+See the [model matrix](MODEL_EXPANSION_PLAN.md#models-and-versions) for their configurations.
+
+| Hardware and scope | Runtime evidence | Next checks |
 | --- | --- | --- |
-| `Q/50` 50g | 默认启动，KML 校验 Class 50，2.15 实测运算、保存和重开 | 旧存档迁移和同窗口换机回归 |
-| `G` 48GX | 修订版 R 无外卡冷启动，49 键原生面板和 Real 48GX KML 均已运行，64 行 LCD、加法、开关机和存档恢复已验证 | 完整指令参考轨迹、RAM 卡换页与 48 系对象 |
-| `S` 48SX | 未开放 | 配置和映射顺序、卡状态位、外卡容量限制与 RTC 偏移 |
-| `X` 49G | 未开放 | 分页 ROM、Flash、49 系对象及与 50g 的存档隔离 |
+| `Q/50` 50g | Default boot, KML validation of Class 50, and calculation, save, and reopen checks with 2.15 | Legacy state migration and single-window model switching regressions |
+| `G` 48GX | Revision R cold-boots without an external card. The native 49-key panel and Real 48GX KML both run. Tests cover the 64-row LCD, addition, power cycling, and state restoration. | Full instruction reference traces, RAM card paging, and 48-series objects |
+| `S` 48SX | Unavailable | Configuration and mapping order, card status bits, external card capacity limits, and RTC offset |
+| `X` 49G | Unavailable | Banked ROM, Flash, 49-series objects, and document isolation from the 50g |
 
-以下 8 款只作上游参考，均排除在实现和验收范围外。
+The following 8 models serve as upstream references only. They fall outside implementation and
+acceptance scope.
 
-- 48gII 硬件修订 1（`2`）和 49g+（`Q`，Class 可省略）。导入 KML 时须区分后者与 `Q/50`。
-- 38G（`A`、`6`）、39G 和 40G（`E`）、39g+、39gs 和 40gs（`P`）。Emu48+ 的
-  `EMU48.C` 和 `KML.C` 对这六款禁用了宿主栈和对象拖放。
+- 48gII hardware revision 1 (`2`) and 49g+ (`Q`, optional Class). KML import must distinguish
+  the latter from `Q/50`.
+- 38G (`A`, `6`), 39G and 40G (`E`), 39g+, 39gs, and 40gs (`P`). Emu48+ disables host stack
+  and object drag and drop for these six models in `EMU48.C` and `KML.C`.
 
-## 9. 不直接迁移的 Win32 实现
+## 9. Win32 implementations without a direct port
 
-以下文件承载的需求可能保留，但实现应由 macOS 框架替换：
+The underlying requirements may remain. Use macOS frameworks for their implementation.
 
-| Win32 实现 | macOS 处理方式 |
+| Win32 implementation | macOS approach |
 | --- | --- |
-| GDI bitmap、窗口消息、资源对话框 | AppKit/Core Graphics |
-| `waveOut`、声音设备枚举 | CoreAudio/AVAudioEngine |
-| Registry、私有 INI、Win32 MRU | `UserDefaults`、`NSDocumentController` |
-| Win32 COM port | 独立串口后端或 POSIX I/O |
-| 自带 BMP/PNG/GIF 解码 | `NSImage`/ImageIO |
-| Win32 文件映射和对话框 | `Data`/mmap、`NSOpenPanel`/`NSSavePanel` |
-| DDE、`EMU48DLL`、`DEBUGDLL` | 默认不迁移；有明确兼容需求时另设原生自动化 API |
+| GDI bitmaps, window messages, resource dialogs | AppKit/Core Graphics |
+| `waveOut`, audio device enumeration | CoreAudio/AVAudioEngine |
+| Registry, private INI, Win32 MRU | `UserDefaults`, `NSDocumentController` |
+| Win32 COM port | Separate serial backend or POSIX I/O |
+| Built-in BMP/PNG/GIF decoding | `NSImage`/ImageIO |
+| Win32 file mapping and dialogs | `Data`/mmap, `NSOpenPanel`/`NSSavePanel` |
+| DDE, `EMU48DLL`, `DEBUGDLL` | Skip by default. Design a native automation API if a specific compatibility need emerges. |
 
-DDE 和 Windows DLL 嵌入不是计算器兼容性的必要组成部分。若未来需要自动化，优先
-设计 CLI、URL Scheme、XPC 或明确版本的本地协议。
+Calculator compatibility does not require DDE or Windows DLL embedding.
+For future automation, prefer a CLI, URL scheme, XPC, or an explicitly versioned local protocol.
 
-## 10. 实施与验收
+## 10. Implementation and acceptance
 
-按[模拟器分册的当前工作](EMULATOR_PLAN.md#9-当前工作)推进。进入实际 AppKit 菜单、响应链或
-稳定 C ABI 且通过对应自动测试或真实样本验收后，才能把相关项目从“部分完成”改为“已完成”。
+Follow [current work in the emulator plan](EMULATOR_PLAN.md#9-current-work).
+Move an item from partial to complete only once it reaches the actual AppKit menus, responder chain,
+or stable C ABI and passes the corresponding automated tests or acceptance checks with real samples.
