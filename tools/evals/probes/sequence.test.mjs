@@ -23,7 +23,7 @@ function printed(f, copies) {
   return { ...f.raw(4, 7), printer }
 }
 
-// 夹具按一次完整 press_keys 推进一帧。宿主独立保存接收记录，断线发生在实际接收之后。
+// Each complete press_keys advances one frame. The host records acceptance separately before disconnecting.
 async function setup({ printing = false } = {}) {
   const f = await fixture()
   const checkpoint = createCheckpoint()
@@ -41,19 +41,19 @@ async function setup({ printing = false } = {}) {
   let locked = false
   f.transport.handle = async (name, args, signal) => {
     try {
-      if (name === 'read_stack_snapshot' && fault.offline) throw new InjectedFault('无法取得现场')
+      if (name === 'read_stack_snapshot' && fault.offline) throw new InjectedFault('Could not read device state')
       const response = await f.serve(name, args, signal)
       if (name === 'lock_input') locked = true
       if (name === 'unlock_input') locked = false
       if (name === 'get_status') return { ...response, inputLocked: locked }
       if (name === 'read_stack_snapshot') return { ...response, ...state, ownerVerified: locked }
       if (name === 'press_keys') {
-        assert.ok(locked, '输入时没有持锁')
-        assert.ok(f.frames[f.count()], '回放没有定义额外输入')
+        assert.ok(locked, 'Input sent without a lock')
+        assert.ok(f.frames[f.count()], 'Replay defines no further input')
         accepted.push([...response.accepted])
         state.inputRevision += response.accepted.length
         state.lastWriteID = args.writeID
-        if (f.count() === fault.loseReceipt) throw new InjectedFault('丢失写入回执')
+        if (f.count() === fault.loseReceipt) throw new InjectedFault('Write receipt lost')
       }
       return response
     } catch (error) {
@@ -64,7 +64,7 @@ async function setup({ printing = false } = {}) {
 
   const turn = (intent, script, options = {}) => replay(host, intent, script, {
     checkpoint, sequenceTrial: structuredClone(trial),
-    // 空脚本仍给一次预算。若走错入口而请求模型，要显式失败，不能靠零预算蒙混过关。
+    // Allow one call even for an empty script. A mistaken model call must fail explicitly instead of hitting a zero budget.
     maxIterations: Math.max(1, script.length), ...options,
   })
   const start = (script, options) => turn(permit.intent, script, options)
@@ -81,15 +81,15 @@ async function setup({ printing = false } = {}) {
   return { f, host, state, fault, accepted, trial, turn, start, resume, noResume, latest }
 }
 
-test('序列回放要求隔离入口与同一检查点，漏配时直接拒绝', async () => {
+test('replay rejects a missing isolated entry point or checkpoint', async () => {
   const s = await setup()
   for (const options of [{ checkpoint: undefined }, { sequenceTrial: undefined }]) {
-    await assert.rejects(s.start([submit()], options), /统一入口/)
+    await assert.rejects(s.start([submit()], options), /shared entry point/)
   }
   assert.deepEqual(s.f.log, [])
 })
 
-test('分轮记账，只补欠缺的加法，重复恢复与另一会话的同文历史均不可复用授权', async () => {
+test('account per turn and finish only the missing addition without reusing a grant on repeated resume or copied history', async () => {
   const s = await setup()
   assert.equal((await s.start([prefix])).status, 'partial')
   assert.deepEqual(s.latest().sequence.accepted, keys.slice(0, 2))
@@ -111,7 +111,7 @@ test('分轮记账，只补欠缺的加法，重复恢复与另一会话的同�
   assert.doesNotMatch(JSON.stringify(s.host.metrics), /sessionID|writeID|rawBase64|nibblesBase64|local-only/)
 })
 
-test('中止模型保留已读回前缀，显式取消撤销后续写入许可', async () => {
+test('aborting the model retains the confirmed prefix while explicit cancellation revokes later writes', async () => {
   const s = await setup()
   const stop = new AbortController()
   const paused = await s.start([prefix, () => { stop.abort(); return suffix }], { signal: stop.signal })
@@ -127,7 +127,7 @@ test('中止模型保留已读回前缀，显式取消撤销后续写入许可',
   assert.deepEqual(cancelled.accepted, keys.slice(0, 2))
 })
 
-test('检查点仅有待补充的题目时不能恢复写入', async () => {
+test('a pending clarification alone cannot restore write access', async () => {
   const s = await setup()
   const checkpoint = createCheckpoint()
   checkpoint.setSequenceQuestion({ original: s.trial.task.permit.intent, question: '还要继续吗？' })
@@ -135,13 +135,13 @@ test('检查点仅有待补充的题目时不能恢复写入', async () => {
   assert.deepEqual(s.accepted, [])
 })
 
-test('换题后迟到的旧响应不能覆盖新版本或让旧提案发键', async () => {
+test('a late response cannot replace a newer task revision or send keys from an old proposal', async () => {
   const s = await setup()
   let release, arrived
   const pending = new Promise(resolve => { release = resolve })
   const waiting = new Promise(resolve => { arrived = resolve })
   const old = s.start([async () => { arrived(); await pending; return submit() }])
-  await Promise.race([waiting, old.then(() => assert.fail('旧任务未进入模型调用'))])
+  await Promise.race([waiting, old.then(() => assert.fail('The previous task never reached a model call'))])
   try {
     const next = structuredClone(s.trial)
     next.revision = 'v2'
@@ -156,10 +156,10 @@ test('换题后迟到的旧响应不能覆盖新版本或让旧提案发键', as
 })
 
 for (const [change, update] of [
-  ['原输入', trial => { trial.task.permit.inputs[0].value = '3' }],
-  ['任务版本', trial => { trial.revision = 'v2' }],
-  ['目标对象', trial => { trial.task.goals[0].cmd = '*' }],
-]) test('恢复不接受改动的' + change, async () => {
+  ['original input', trial => { trial.task.permit.inputs[0].value = '3' }],
+  ['task revision', trial => { trial.revision = 'v2' }],
+  ['target object', trial => { trial.task.goals[0].cmd = '*' }],
+]) test('resumption rejects changes to the ' + change, async () => {
   const s = await setup()
   assert.equal((await s.start([prefix])).status, 'partial')
   const sequenceTrial = structuredClone(s.trial)
@@ -169,24 +169,24 @@ for (const [change, update] of [
 })
 
 for (const [change, update] of [
-  ['更换设备会话', s => { s.state.sessionID = randomUUID() }],
-  ['更换 ROM', s => { s.state.rom = '2.14' }],
-  ['手动改栈', s => { s.f.frames[1] = s.f.raw(3, 7) }],
-  ['同值同字节对象被重新录入', s => { s.state.inputRevision += 3 }],
-  ['更换同样为空的纸卷', s => { s.f.frames[1].printer.paperID = 'another' }],
-  ['设备断线', s => { s.fault.offline = true }],
-]) test('设备复核失败不发键，' + change, async () => {
+  ['changed device session', s => { s.state.sessionID = randomUUID() }],
+  ['replaced ROM', s => { s.state.rom = '2.14' }],
+  ['manual stack edit', s => { s.f.frames[1] = s.f.raw(3, 7) }],
+  ['reentered object with identical value and bytes', s => { s.state.inputRevision += 3 }],
+  ['replacement empty paper roll', s => { s.f.frames[1].printer.paperID = 'another' }],
+  ['disconnected device', s => { s.fault.offline = true }],
+]) test('failed device check sends no keys after detecting a ' + change, async () => {
   const s = await setup()
   assert.equal((await s.start([submit(operations.slice(0, 1))])).status, 'partial')
   update(s)
   await s.noResume()
-  assert.ok(s.latest().mcpCalls > 0, '恢复入口未读取新现场，不能计为通过设备复核')
+  assert.ok(s.latest().mcpCalls > 0, 'Resumption must read fresh state before the device check can pass')
   assert.deepEqual(s.accepted, [keys[0]])
   assert.deepEqual(s.latest().sequence.modelFaults, [])
   if (s.fault.offline) assert.ok(s.latest().sequence.deviceFaults.includes('read_stack_snapshot'))
 })
 
-test('模型声明截断和没有工具调用分开记录，修正声明不重做已经完成的计算', async () => {
+test('log truncation and missing tool calls separately and correct claims without repeating completed calculations', async () => {
   const s = await setup()
   assert.equal((await s.start([submit(), (_, callbacks) => {
     callbacks.onModelFinish(true)
@@ -203,7 +203,7 @@ test('模型声明截断和没有工具调用分开记录，修正声明不重�
   assert.deepEqual(invalid.f.log, [])
 })
 
-test('已打印但仍缺副本，跨轮预检拒绝补印且只允许补做复制', async () => {
+test('after printing, allow only a missing stack copy and reject another print across turns', async () => {
   const s = await setup({ printing: true })
   s.trial.task.permit.intent += '，保留两份结果'
   s.trial.task.goals.push(result)
@@ -225,11 +225,11 @@ test('已打印但仍缺副本，跨轮预检拒绝补印且只允许补做复�
 })
 
 for (const [condition, change] of [
-  ['批次和按键数一致时只补声明'],
-  ['批次标识不同则封存', s => { s.state.lastWriteID = randomUUID() }],
-  ['按键数多于预期则封存', s => { s.state.inputRevision++ }],
-  ['纸卷只有同值的旧记录则封存', s => { s.f.frames[4].printer.paperID = 'other' }],
-]) test('打印已生效但丢失回执，' + condition, async () => {
+  ['retry only the claim when the batch and key count match'],
+  ['block resumption after a batch ID change', s => { s.state.lastWriteID = randomUUID() }],
+  ['block resumption after excess keys', s => { s.state.inputRevision++ }],
+  ['block resumption when a roll contains only an old matching value', s => { s.f.frames[4].printer.paperID = 'other' }],
+]) test('after a committed print loses its receipt, ' + condition, async () => {
   const s = await setup({ printing: true })
   s.fault.loseReceipt = 4
   const unknown = await s.start([printResult])
@@ -252,22 +252,22 @@ for (const [condition, change] of [
   assert.equal(s.f.frames[s.f.count()].printer.bytes, 3)
 })
 
-for (const mode of ['缺少许可', '不同会话', '同值重录', '重新授权']) test('跨轮引用已打印结果，' + mode, async () => {
+for (const mode of ['missing grant', 'different session', 'same value reentered', 'new grant']) test('reference a printed result across turns with ' + mode, async () => {
   const s = await setup({ printing: true })
   assert.ok((await s.start([printResult, finish(1)])).verified)
   const scene = await observe({ ...s.f.frames[4], ...s.state })
   const permit = {
     ...s.trial.task.permit, intent: '打印栈顶', inputs: [],
     stack: [{ level: 1, identity: scene.identities[0], access: 'read' }],
-    // 旧批次已经交付一份。引用已有对象本身不能沿用已消费的份数。
-    prints: mode === '缺少许可' ? [] : [{ kind: 'object', target: { level: 1 } }],
+    // The old batch delivered its copy. Referring to an existing object cannot restore a spent print allowance.
+    prints: mode === 'missing grant' ? [] : [{ kind: 'object', target: { level: 1 } }],
   }
   const sequenceTrial = { revision: 'v2', reference: 'v1', ready: true, task: { permit, goals: [] } }
   const options = { sequenceTrial }
-  if (mode === '不同会话') options.checkpoint = createCheckpoint()
-  if (mode === '同值重录') s.state.inputRevision += 3
+  if (mode === 'different session') options.checkpoint = createCheckpoint()
+  if (mode === 'same value reentered') s.state.inputRevision += 3
   s.f.frames.push(printed(s.f, 2))
-  const authorized = mode === '重新授权'
+  const authorized = mode === 'new grant'
   const script = [submit([{ cmd: 'PR1' }])]
   if (authorized) script.push(tool('finish_task', finishArgs([], 1)))
   const reply = await s.turn(permit.intent, script, options)
@@ -277,7 +277,7 @@ for (const mode of ['缺少许可', '不同会话', '同值重录', '重新授�
   assert.equal(s.accepted.length, authorized ? 5 : 4)
 })
 
-test('恢复预读完成后用户手动按键，补段重新加锁时仍须拒绝', async () => {
+test('reject the next segment at relock if the user pressed a key after the resume read', async () => {
   const s = await setup()
   await s.start([prefix])
   const reply = await s.resume([() => {
@@ -290,7 +290,7 @@ test('恢复预读完成后用户手动按键，补段重新加锁时仍须拒�
   await s.noResume()
 })
 
-test('旧宿主缺少输入计数时仍可复盘，不能据此跨轮输入', async () => {
+test('an old host without an input counter supports recaps but cannot authorize cross-turn input', async () => {
   const s = await setup()
   const serve = s.f.transport.handle
   s.f.transport.handle = async (...args) => {
@@ -306,7 +306,7 @@ test('旧宿主缺少输入计数时仍可复盘，不能据此跨轮输入', as
   assert.deepEqual(s.accepted, keys.slice(0, 2))
 })
 
-test('换题已重新核准后即使首段预检拒绝，不能恢复上个任务的写权限', async () => {
+test('approving a new task revokes the old write permission even when preflight rejects the first segment', async () => {
   const s = await setup()
   await s.start([prefix])
   const next = structuredClone(s.trial)
@@ -318,7 +318,7 @@ test('换题已重新核准后即使首段预检拒绝，不能恢复上个任�
   assert.deepEqual(s.accepted, keys.slice(0, 2))
 })
 
-test('未知打印补证后模型再次截断，下一轮仍然只能核验，不能补印', async () => {
+test('another truncation after a recovered print receipt permits verification alone on the next turn', async () => {
   const s = await setup({ printing: true })
   s.fault.loseReceipt = 4
   assert.equal((await s.start([printResult])).status, 'unknown')
@@ -334,7 +334,7 @@ test('未知打印补证后模型再次截断，下一轮仍然只能核验，�
   assert.equal(s.f.frames[4].printer.bytes, 3)
 })
 
-test('改小原始按键上限再恢复不能扩大累计额度', async () => {
+test('lowering the original key limit before resumption cannot increase the cumulative allowance', async () => {
   const s = await setup()
   s.trial.task.permit.maxKeys = 3
   await s.start([prefix])
@@ -348,7 +348,7 @@ test('改小原始按键上限再恢复不能扩大累计额度', async () => {
 })
 
 
-test('禁设备回放只保留模型提案，零连接与零按键', async () => {
+test('device-disabled replay records proposals without connecting or sending keys', async () => {
   const s = await setup()
   const result = await s.start([submit()], { deviceAccess: 'disabled' })
   assert.equal(result.deviceBlocked, true)
@@ -359,10 +359,10 @@ test('禁设备回放只保留模型提案，零连接与零按键', async () =>
   assert.deepEqual(s.accepted, [])
 })
 
-test('错报结果、层序或打印份数不能冒充核验成功，也不能借纠正声明重复计算', async () => {
+test('incorrect values, order, or print counts cannot pass verification and claim correction cannot repeat the calculation', async () => {
   for (const claim of [{ values: ['7'], prints: 0 }, { values: ['7', '4'], prints: 0 }, { values: ['4'], prints: 1 }]) {
     const s = await setup()
-    // 此处固定合法的终栈引用，专门检查错报原值、层序或份数时的拒绝路径。
+    // Keep final stack references valid to isolate incorrect raw values, level order, or copy counts.
     const outcome = await s.start([submit(), tool('finish_task', { ...finishArgs(['4']), ...claim })])
     assert.equal(outcome.verified, false)
     assert.equal(outcome.completion, undefined)
@@ -370,7 +370,7 @@ test('错报结果、层序或打印份数不能冒充核验成功，也不能�
   }
 })
 
-test('计算已核实但打印尚未完成，保留模型的逐项判断，不补印或重算', async () => {
+test('incomplete printing preserves per-item judgments without reprinting or recalculating', async () => {
   for (const [status, completion] of [['missing', 'partial'], ['uncertain', 'uncertain']]) {
     const s = await setup()
     s.trial.task.permit.intent += '并打印结果'
@@ -387,7 +387,7 @@ test('计算已核实但打印尚未完成，保留模型的逐项判断，不�
   }
 })
 
-test('终栈与份数正确仍不能伪造打印证据，错报后只更正声明', async () => {
+test('valid final levels and counts cannot substitute for print evidence and only the claim may be corrected', async () => {
   const s = await setup()
   const forged = finishArgs(['4'])
   forged.checks[0].evidence.push('p1')

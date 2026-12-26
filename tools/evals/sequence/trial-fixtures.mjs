@@ -7,8 +7,8 @@ const division = output => ({ ...op('IDIV2', a, b), output })
 const matrix = { ...op('RANM', a), generation: 1 }
 const square = op('SQ', a)
 
-// 只在隔离评测端使用。按题意写出每个新增层的依赖，从栈顶开始，不借提案推断目标。
-// 同值不代表同一次计算，例如随机题的多个目标必须引用同一次生成。
+// For isolated evaluation only, derive new-level dependencies top down from the request, independently of the proposal.
+// Equal values can come from different operations. Multiple random targets must refer to the same generation.
 const goals = [
   [op('*', op('-', a, b), op('+', c, d))],
   [division(2), division(1)],
@@ -29,8 +29,8 @@ const goals = [
 ]
 
 export function sequenceTrial(index) {
-  if (!Number.isInteger(index) || !goals[index]) throw RangeError('未知的序列测试题')
-  // 每轮有独立的授权副本，避免变更打印次数或输入后污染其它题目。
+  if (!Number.isInteger(index) || !goals[index]) throw RangeError('Unknown sequence test case')
+  // Give each turn a separate grant so changing print counts or inputs cannot affect other cases.
   return structuredClone({
     task: { permit: fixture(index).permit, goals: goals[index] },
     revision: cases[index].id, ready: true, cas: scene.cas,

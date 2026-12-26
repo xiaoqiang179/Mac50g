@@ -17,7 +17,7 @@ export async function turnOff(client, depth = 1) {
       return
     }
   }
-  assert.fail('隔离计算器未进入关机状态')
+  assert.fail('The isolated calculator did not power off')
 }
 
 export async function unlocked(client) {
@@ -26,7 +26,7 @@ export async function unlocked(client) {
   assert.deepEqual(state.heldKeys, [])
 }
 
-// 测试用连接只在题目之间取证和移除新增层，不得替控制器准备执行现场或补充工具结果。
+// The test connection samples and drops new levels only between cases. It must never prepare a run or supplement tool results for the controller.
 export async function inspect(client, restore = false) {
   await unlocked(client)
   const session = new CalculatorSession(client)

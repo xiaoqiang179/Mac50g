@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { checkSequenceClaim } from '../../packages/mac50g-agent/dist/src/verification.js'
 
-// 仅保存原判题口径与题卡。历史的自然语言判定结果不得当作当前序列的核验结果。
-test('历史声明、任务和故障题卡保留原有题号与顺序', () => {
+// Preserve historical cases and scoring rules. Old natural language verdicts cannot verify current sequences.
+test('historical claim, task, and fault cases retain their original IDs and order', () => {
   for (const [file, groups] of [
     ['historical-cases.jsonl', [['C', 12], ['T', 8]]],
     ['../faults.jsonl', [['fault-', 14]]],
@@ -16,7 +16,7 @@ test('历史声明、任务和故障题卡保留原有题号与顺序', () => {
   }
 })
 
-test('结构化声明逐层逐字核对，层号、近似值、公式改写与打印副本不能替代原值', () => {
+test('verify exact claims level by level without substituting indices, approximations, rewritten formulas, or print copies', () => {
   const values = ['42', '1.3E1', '1/4', 'X+2']
   const levels = values.map(value => ({ value }))
   const claim = { values, prints: 2 }

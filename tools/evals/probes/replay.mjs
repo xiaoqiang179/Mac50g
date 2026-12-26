@@ -1,4 +1,4 @@
-// 模拟模型与 MCP 两端。执行、工具封装、读回、取消和验证均走工作区构建。
+// Simulate the model and MCP endpoints. Use the workspace build for execution, tool wrapping, readback, cancellation, and verification.
 import assert from 'node:assert/strict'
 import { deviceDisabled } from '../../packages/mac50g-agent/dist/src/agent.js'
 import { runAssistant } from '../../packages/mac50g-agent/dist/src/assistant.js'
@@ -8,7 +8,7 @@ import { auditedClient, evaluationLog, summarizeEvents } from '../metrics.mjs'
 export const tool = (name, args = {}) => ({ name, arguments: args })
 export class InjectedFault extends Error {}
 
-// 只摘录本轮调用。回包丢失时模拟机可能已经走到了下一帧，不能用该帧伪造已收到的按键数。
+// Capture only this turn's calls. After a lost receipt, the simulated device may have advanced. Its next frame cannot prove key acceptance.
 function sequenceReport(events, result, missingCall) {
   const batches = events.filter(e => e.mcp === 'press_keys')
   return {
@@ -25,11 +25,11 @@ function sequenceReport(events, result, missingCall) {
   }
 }
 
-// 脚本每步只能使用模型实际收到的上一条工具响应，不能访问判题标签或模拟机内部状态。
+// Each scripted step can use only the last tool response visible to the model. Keep grading labels and simulator state private.
 export async function replay(h, intent, steps, {
   history, signal, maxIterations = steps.length, deviceAccess, sequenceTrial, checkpoint,
 } = {}) {
-  assert.ok(sequenceTrial && checkpoint, '序列回放要求统一入口、任务版本及本机会话')
+  assert.ok(sequenceTrial && checkpoint, 'Sequence replay requires the shared entry point, a task revision, and a local session')
   const disabled = deviceDisabled({ deviceAccess })
   const events = []
   const mcp = disabled ? undefined : auditedClient(h.mcp, events)
@@ -38,9 +38,9 @@ export async function replay(h, intent, steps, {
     name: 'offline',
     async complete({ messages, tools, callbacks }) {
       const allowed = ['ask_user', 'pause_request', 'read_calculator', 'execute_sequence', 'finish_task']
-      assert.ok(tools.every(t => allowed.includes(t.name)), '序列回放出现未授权工具')
+      assert.ok(tools.every(t => allowed.includes(t.name)), 'Unauthorized tool in sequence replay')
       const step = steps[round++]
-      assert.ok(step, '超出回放脚本')
+      assert.ok(step, 'Replay script exhausted')
       const last = messages.at(-1)
       const content = last.role === 'tool_result' ? last.content : ''
       const text = Array.isArray(content) ? content.find(c => c.type === 'text')?.text ?? '' : content
@@ -51,7 +51,7 @@ export async function replay(h, intent, steps, {
         return { kind: 'final', text: output }
       }
       const calls = [output].flat().map((call, i) => {
-        assert.ok(tools.some(t => t.name === call.name), '未提供工具 ' + call.name)
+        assert.ok(tools.some(t => t.name === call.name), 'Tool unavailable ' + call.name)
         return { ...call, id: round + '-' + i }
       })
       return { kind: 'tool_calls', calls }
@@ -64,7 +64,7 @@ export async function replay(h, intent, steps, {
   const started = performance.now()
   try {
     result = await runAssistant({ ...params, sequenceTrial, checkpoint, openCalculator: async () => {
-      assert.ok(!disabled, '禁用设备时不得打开客户端')
+      assert.ok(!disabled, 'Cannot open a client while device access is disabled')
       return mcp
     } })
     assert.equal(typeof result.verified, 'boolean')
@@ -78,7 +78,7 @@ export async function replay(h, intent, steps, {
     }
     throw error
   } finally {
-    // 跨轮和故障中止都保留各轮指标。模拟 MCP 的接收数不能冒充物理按键记录。
+    // Preserve per-turn metrics across turns and fault stops. Simulated MCP acceptance counts cannot stand in for physical key events.
     h.metrics ??= []
     h.metrics.push({
       entry: 'runAssistant', source: 'simulated', device: disabled ? 'disabled' : 'mock',

@@ -5,7 +5,7 @@ import { preflightSequence } from '../../packages/mac50g-agent/dist/src/sequence
 import { cases } from './cases.mjs'
 import { fixture, scene } from './preflight-fixtures.mjs'
 
-test('16 道题的合法提案通过预检，所有完整原始键等价，旧栈始终处于底部', () => {
+test('all 16 valid proposals pass preflight with equivalent raw keys and preserve the old stack at the bottom', () => {
   assert.equal(cases.length, 16)
   for (const [i, task] of cases.entries()) {
     const { steps, permit } = fixture(i)
@@ -28,7 +28,7 @@ function denied(steps, permit, step, code) {
     [0, [], step, code, false])
 }
 
-test('Q12 类型错位、Q13 连续退格及 Q15 错拼打印命令在整段发键前拒绝', () => {
+test('reject the Q12 type order, Q13 repeated backspaces, and Q15 misspelled print command before the first key', () => {
   const q12 = fixture(11), q13 = fixture(12), q15 = fixture(14)
   denied(q12.steps.filter(s => s.cmd !== 'SWAP'), q12.permit, 4, 'invalid_stack')
   denied(Array.from({ length: 24 }, () => ({ keys: ['backspace'] })), q13.permit, 1, 'unauthorized')
@@ -37,7 +37,7 @@ test('Q12 类型错位、Q13 连续退格及 Q15 错拼打印命令在整段发�
   denied(q15.steps.map(s => s.cmd === 'PR1' ? { cmd: 'PRINT' } : s), q15.permit, 6, 'unsupported_command')
 })
 
-test('打印目标按输入身份和产生它的运算核对，复制、交换、拆步和同值重录都不能多印', () => {
+test('verify print targets by input identity and producer so copies, swaps, split steps, and reentry cannot add prints', () => {
   for (const n of [12, 14, 15]) {
     const { steps, permit } = fixture(n)
     const first = steps.findIndex(s => s.cmd === 'PR1')
@@ -54,7 +54,7 @@ test('打印目标按输入身份和产生它的运算核对，复制、交换�
   denied(dual.steps.map(s => s.cmd === 'RANK' ? { cmd: 'DET' } : s), dual.permit, 8, 'unauthorized')
 })
 
-test('按批准次序检查随机生成和打印，两个同尺寸样本不能相互替代', () => {
+test('check random generation and printing in approved order and distinguish equal-sized samples', () => {
   const steps = [{ push: '{2 2}' }, { cmd: 'RANM' }, { cmd: 'PR1' },
     { push: '{2 2}' }, { cmd: 'RANM' }, { cmd: 'PR1' }]
   const permit = {

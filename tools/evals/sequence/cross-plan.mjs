@@ -30,7 +30,7 @@ function checkMatrix(value, n, rank) {
   const rows = matrix(value)
   assert.equal(rows.length, n)
   assert.ok(rows.every(row => row.length === n && row.every(x => Number.isInteger(x) && -9 <= x && x <= 9)))
-  // 对原始样本独立消元，矩阵可能不满秩。纸带只核对逻辑行的真实 CR LF，不依赖显示折行。
+  // Compute the actual rank independently because it may be deficient. Compare paper by real CR LF boundaries, ignoring display wrapping.
   const expected = String(rank(rows.map(row => row.map(BigInt))))
   const printed = '[' + rows.map(row => '[ ' + row.join(' ') + ' ]').join('\r\n ') + ']\r\n'
   return { expected, printed }
@@ -52,7 +52,7 @@ export async function stopAndPrint(t, rank) {
     assert.deepEqual(complete.identities.slice(1), [stopped.identities[0], base.identities[0]])
     assert.deepEqual(complete.paper, base.paper)
 
-    // 新题对仍在原位的两个对象单独签发只读许可。旧题的 RANM 许可不能跟随引用转移。
+    // Grant fresh read access to both objects still in place. A reference cannot transfer the old RANM permission.
     const stack = complete.identities.slice(0, 2).map((identity, i) => ({ level: i + 1, identity, access: 'read' }))
     const intent = '请按矩阵、秩的顺序各打印一次，结束后保留之前的层序。'
     const printing = { revision: 'print-matrix-rank', ready: true, reference: trial.revision,
@@ -63,7 +63,7 @@ export async function stopAndPrint(t, rank) {
     await turn(printing, { resume: true, claim: [], prints: 2 })
     assert.equal(checkpoint.snapshot().completed, 4)
     await turn(printing, { resume: true })
-    t.diagnostic('停止后只发 RANK。100 个元素和秩 ' + expected + ' 按序各打印一次，末份丢包后无新增边沿。')
+    t.diagnostic('Only RANK ran after the stop. Printed all 100 entries and rank ' + expected + ' once in order. No new transitions after the lost final receipt.')
   })
 }
 
@@ -83,7 +83,7 @@ export async function recoverReceipt(t, rank) {
     await turn(trial, { resume: true })
     await inspect(client, true)
 
-    // 第一份打印已生效。只允许继续剩余计算和第二份打印，整题最终声明须包含已核实的第一份。
+    // The first print took effect. Allow only the remaining calculation and second print, and include the verified first print in the final claim.
     const ordered = sequenceTrial(12)
     const proposal = fixture(12).steps
     const first = await turn(ordered, { steps: proposal.slice(0, 4), lose: true })
@@ -95,7 +95,7 @@ export async function recoverReceipt(t, rank) {
     assert.deepEqual(last.identities.slice(1), [first.identities[0], base.identities[0]])
     assert.deepEqual(bytes(last.paper), Buffer.from('289\r\n4913\r\n'))
     await turn(ordered, { resume: true })
-    t.diagnostic('RANM 与首份 PR1 丢包后分别只继续求秩、求立方并打印第二份。')
+    t.diagnostic('After lost RANM and first PR1 receipts, only the rank or the cube and second print ran, respectively.')
   })
 }
 
@@ -114,14 +114,14 @@ export async function sameValueReplacement() {
         keys, sessionID: prior.device.sessionID, intervalMs: 240, holdMs: 60,
       })
       assert.deepEqual(result.accepted, keys)
-      // 宿主回执只证明按键入队，不能提前释放锁把未处理的人工按键取消掉。
+      // The receipt proves only queueing. Releasing the lock too early could cancel pending manual input.
       const stable = await readSequenceSnapshot(session.tools, { sessionID: prior.device.sessionID })
       assert.equal(stable.issue, undefined)
       assert.equal(stable.device.inputRevision, prior.device.inputRevision + keys.length)
     } finally {
       await session.close()
     }
-    // 人工删除再录入，逐层原始内容和屏幕完全相同，仍须按真实输入版本排除旧任务。
+    // The bytes and display match after manual deletion and reentry. The actual input revision must still invalidate the old task.
     const next = await inspect(client)
     assert.deepEqual(edgeList(edges).slice(offset), taps(keys))
     assert.equal(next.device.sessionID, prior.device.sessionID)

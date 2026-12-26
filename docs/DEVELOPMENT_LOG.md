@@ -186,3 +186,12 @@ Append corrections with a clear reference to the original claim. See the
 - Updated 56 test names, two test comments and one failure message. Kept
   localization expectations, user inputs, rendered content and mock events intact.
 - All 58 web tests passed after the changes. Checked whitespace and ran CodeGraph sync.
+
+## 2026-12-26 — 0623 — Clarify offline probes, preflight checks and device fixtures
+
+- Updated probe names, fixture comments, private diagnostics and their checks.
+  Preserved the 16 fixed question IDs and texts, their digest, the scripted
+  actions and calculator responses.
+- Ran all 35 strict probes and the associated preflight, review and trial checks.
+  The offline evaluation suite passed on local loopback. Checked Python and Node
+  syntax, ran CodeGraph sync and checked whitespace.

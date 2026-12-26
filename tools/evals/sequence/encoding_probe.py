@@ -1,4 +1,4 @@
-"""在隔离的 HP 50g 进程中复核序列编码，只传输实际读回的 RPL 与纸带证据。"""
+"""Check sequence encoding in isolated HP 50g processes and return only observed RPL and paper data."""
 from concurrent.futures import ThreadPoolExecutor
 import json
 import sys
@@ -12,15 +12,15 @@ def main():
         probe = replay.build(directory)
 
         def capture(row):
-            # 每条输入路径单独冷启动。探针对各段末尾的空闲、LCD、栈对象和纸带做双读。
+            # Cold-start each input path. Read idle state, LCD, stack objects, and paper twice after each segment.
             try:
                 frames = probe.run(["seven", "three", "enter"], row["segments"])
             except Exception as error:
-                raise RuntimeError(f'{row["label"]} 无法取得稳定证据') from error
-            # 状态行像素必须不变，不能仅凭像素猜测某个模式名称。
+                raise RuntimeError(f'{row["label"]} could not capture stable evidence') from error
+            # Status pixels must remain unchanged. Pixels alone cannot identify a mode by name.
             initial = frames[0]["lcd"][:131]
             if any(frame["lcd"][:131] != initial for frame in frames):
-                raise ValueError(f'{row["label"]} LCD 顶部八行像素发生变化')
+                raise ValueError(f'{row["label"]} pixels changed in the top eight LCD rows')
             return [{"rpl": frame["rpl"], "paper": frame["paper"]} for frame in frames]
 
         with ThreadPoolExecutor(max_workers=4) as pool:

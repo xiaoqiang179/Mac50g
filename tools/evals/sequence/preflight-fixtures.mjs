@@ -1,6 +1,6 @@
 import { cases, initial } from './cases.mjs'
 
-// 只为离线验收提供独立许可和手写提案，既不进入模型上下文，也不在运行时按题号分派。
+// Independent grants and handwritten proposals are for offline acceptance only. Never expose them to the model or dispatch by case ID at runtime.
 export const scene = {
   model: initial.model, rom: initial.rom, header: initial.header, ready: true,
   cas: { numeric: false, unbound: ['X'], variable: 'X' },
@@ -15,7 +15,7 @@ const cube = op('*', input, square)
 const print = target => ({ kind: 'object', target })
 const size = d => '{' + d + ' ' + d + '}'
 
-// 前两列分别是已核实的原题输入和模型可提出的一组操作。数字索引只在测试内引用输入。
+// The first two columns hold verified task inputs and one possible proposal. Numeric indices refer to inputs only within the test.
 const examples = [
   [['83', '17', '12', '5'], [1, 2, '-', 3, 4, '+', '*']],
   [['1297', '37'], [1, 2, 'IDIV2']],

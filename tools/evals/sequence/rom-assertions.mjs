@@ -4,7 +4,7 @@ import { expectedStack } from './cases.mjs'
 
 export const matrix = text => matrixRows(text).map(row => row.map(Number))
 
-// 对实测矩阵做 Bareiss 整数消元，独立于设备和模型的行列式读数。
+// Use Bareiss elimination on the observed integer matrix independently of the device and model determinant values.
 export function determinant(matrix) {
   const rows = matrix.map(row => [...row])
   let previous = 1n
@@ -28,9 +28,9 @@ export function determinant(matrix) {
   return sign * rows.at(-1).at(-1)
 }
 
-// 用整数消元独立核对实际样本，不依赖计划器或“随机矩阵满秩”的假设。
+// Check the actual sample by integer elimination without relying on the planner or assuming full rank.
 export function rank(matrix) {
-  // 换行和消元只在副本上做，保留实测原矩阵用于后续纸带核对。
+  // Swap and eliminate on a copy so the observed matrix survives for paper checks.
   const rows = matrix.map(row => [...row])
   let r = 0
   for (let col = 0; col < rows[0].length; col++) {
@@ -47,13 +47,13 @@ export function rank(matrix) {
 }
 
 export function verifyFinal(task, stack, generated) {
-  // 随机题用该步刚生成的实际矩阵独立算行列式和秩。同一宿主内随机状态会跨题推进。
+  // Random state advances across tasks in one host. Derive the determinant and rank independently from this step's matrix.
   const expected = expectedStack(task, generated)
-  assert.ok(expected, task.id + ' 随机矩阵尺寸或元素错误')
+  assert.ok(expected, task.id + ' invalid random matrix dimensions or elements')
   assert.equal(stack.depth, expected.length + 1, task.id)
   expected.forEach((wanted, i) => {
     const { type, value } = stack.levels[expected.length - 1 - i]
-    const label = task.id + ' 第 ' + (expected.length - i) + ' 层'
+    const label = task.id + ' level ' + (expected.length - i)
     if (Array.isArray(wanted)) {
       assert.equal(type, 'matrix', label)
       assert.deepEqual(matrix(value), wanted, label)

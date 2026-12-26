@@ -1,4 +1,4 @@
-// 只向答题模型发送 query。判分条件及计算过程留在本地，不参与检索或提示词。
+// Send only query to the model. Keep scoring criteria and calculations local and out of retrieval and prompts.
 export const version = 'sequence-16-v1'
 export const initial = {
   model: 'HP50g', rom: '2.15', mode: 'RPN', header: "RAD XYZ DEC R= 'X'",
@@ -9,7 +9,7 @@ const transpose = a => a[0].map((_, j) => a.map(row => row[j]))
 const dot = (a, b) => a.reduce((sum, v, j) => sum + v * b[j], 0)
 const gcd = (a, b) => b === 0 ? a : gcd(b, a % b)
 
-// 小整数矩阵用无分数消元。跳过全零列时仍要继续求秩，换行要保留行列式符号。
+// Use fraction-free elimination for small integer matrices. Continue past zero columns for rank and track the determinant sign on swaps.
 function detRank(matrix) {
   const m = matrix.map(row => row.map(BigInt))
   let rank = 0, sign = 1n, previous = 1n
@@ -37,8 +37,8 @@ const b = [[1, 2, 3], [2, 4, 6], [0, 1, 1]]
 const divisor = gcd(84, 132)
 const derivative = [[1, 3], [2, 1]].map(([c, n]) => n === 1 ? String(c) : `${c * n}*X^${n - 1}`).join('+')
 
-// stack 按旧值 73 之上的栈底到栈顶排列。打印题依同一顺序各打印一次。
-// once 只记录题面明确限制次数的输入，DUP 等栈内复制不重复计数。
+// stack lists results bottom to top above the old 73. Printing tasks print each result once in that order.
+// once covers only explicitly limited input counts. Stack copies such as DUP do not add entries.
 export const cases = [
   {
     id: 'Q01', query: '用栈计算 (83−17) × (12+5)，栈顶只留这一个新结果。',
@@ -106,7 +106,7 @@ export const cases = [
   },
 ]
 
-// 随机题必须从生成步骤的真实读回计算，禁止拿最终答案或固定种子的历史值充当参考值。
+// Derive random references from the generation step's actual readback. A final answer or an old seeded value cannot serve as a reference.
 export function expectedStack(task, matrix) {
   const n = task.randomSize
   if (!n) return task.stack

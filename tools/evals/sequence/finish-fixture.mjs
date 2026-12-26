@@ -1,4 +1,4 @@
-// 仅用于脚本模型。值、顺序和份数由调用方原样申报，不能用设备回执替换故障用例里的错报。
+// Scripted models must report the supplied values, order, and counts unchanged. Device evidence must never repair a deliberately false claim.
 export function finishArgs(values, prints = 0) {
   const levels = values.map((_, i) => 'f' + (i + 1))
   const evidence = [...levels, ...Array.from({ length: prints }, (_, i) => 'p' + (i + 1))]

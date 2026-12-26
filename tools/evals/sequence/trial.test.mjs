@@ -5,7 +5,7 @@ import { cases } from './cases.mjs'
 import { fixture, scene } from './preflight-fixtures.mjs'
 import { sequenceTrial } from './trial-fixtures.mjs'
 
-test('逐题比对本机目标和独立提案的对象依赖、旧栈保护与打印顺序', () => {
+test('compare local goals against independent proposals for object dependencies, old stack protection, and print order', () => {
   for (const [i, task] of cases.entries()) {
     const { revision, task: { permit, goals } } = sequenceTrial(i)
     assert.equal(revision, task.id)
@@ -19,7 +19,7 @@ test('逐题比对本机目标和独立提案的对象依赖、旧栈保护与�
   }
 })
 
-test('同深错误结果与未结束的前缀不能决定原题目标，授权副本按题隔离', () => {
+test('wrong results at equal depth and unfinished prefixes cannot define goals or share grants between cases', () => {
   const { task: { permit, goals } } = sequenceTrial(11)
   const { steps } = fixture(11)
   const prefix = preflightSequence({ steps: steps.slice(0, 3) }, permit, scene)

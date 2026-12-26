@@ -1,4 +1,4 @@
-// 只在 withHost 私有进程里旁录。每轮重建脚本模型，唯一保留的本地上下文是该对话的检查点。
+// Observe only the private withHost process. Rebuild the scripted model each turn and carry forward only the chat checkpoint.
 import assert from 'node:assert/strict'
 import { runAssistant } from '../../packages/mac50g-agent/dist/src/assistant.js'
 import { createCheckpoint } from '../../packages/mac50g-agent/dist/src/checkpoint.js'
@@ -37,7 +37,7 @@ export function conversation(client, edges) {
     let dropped
     const mcp = {
       listTools: signal => client.listTools(signal),
-      async close() { throw Error('测试会话由宿主统一关闭') },
+      async close() { throw Error('The host owns test session shutdown') },
       async callTool(name, args, signal) {
         if (name === 'press_keys') {
           requests.push(args.keys)
@@ -45,12 +45,12 @@ export function conversation(client, edges) {
         }
         const response = await client.callTool(name, args, signal)
         if (name === 'press_keys' && lose && requests.length === steps.length) {
-          // 先观察 ROM 已生效的最后一步再模拟丢包。独立旁录不把证据补交给执行器。
+          // Check the last effect on the ROM before simulating loss. Keep independent observations out of executor evidence.
           dropped = await readSequenceSnapshot({
             callTool: (tool, params, stop) => client.callTool(tool,
               tool === 'read_stack_snapshot' ? { ...params, token: args.token } : params, stop),
           }, { sessionID: before.device.sessionID, timeoutMs: 10_000 })
-          throw Error('测试丢弃已生效步骤的回执')
+          throw Error('Test discarded the receipt of an applied step')
         }
         return response
       },
@@ -64,22 +64,22 @@ export function conversation(client, edges) {
         assert.ok(!names.some(name => ['press_keys', 'hold_key', 'execute_plan'].includes(name)))
         const text = JSON.stringify(messages)
         assert.doesNotMatch(text, /nibblesBase64|rawBase64|sessionID|inputRevision|writeID|lastWriteID/)
-        assert.ok(![...seen, ...writes].some(id => id && text.includes(id)), '本机批次标识不能传给模型')
+        assert.ok(![...seen, ...writes].some(id => id && text.includes(id)), 'Local batch IDs must stay out of model input')
         if (resume && rounds.length === 1) {
-          assert.ok(text.includes(trial.task.permit.intent), '恢复前须向模型重述原题')
-          assert.ok(text.includes(before.frame.lcd.data), '恢复前须重新读取当前 LCD')
+          assert.ok(text.includes(trial.task.permit.intent), 'Restate the original task to the model before resuming')
+          assert.ok(text.includes(before.frame.lcd.data), 'Read the current LCD again before resuming')
         }
         if (cancel && rounds.length === 2) {
-          // 已有完整回执，下一段尚未提交，模拟用户在模型复核时按停止。
+          // Simulate a stop during model review after a complete receipt but before the next segment.
           controller.abort()
           controller.signal.throwIfAborted()
         }
         const submit = steps.length && rounds.length === 1
         const name = submit ? 'execute_sequence' : 'finish_task'
-        assert.ok(names.includes(name), '缺少允许的操作 ' + name)
+        assert.ok(names.includes(name), 'Missing permitted operation ' + name)
         if (!submit) {
-          assert.ok(claim, '不能向模型请求额外的补救')
-          assert.ok(!names.includes('execute_sequence'), '已完成的目标不能再次操作计算器')
+          assert.ok(claim, 'No additional model recovery request is allowed')
+          assert.ok(!names.includes('execute_sequence'), 'Completed goals cannot operate the calculator again')
         }
         return { kind: 'tool_calls', calls: [{ id: 'call-' + rounds.length, name,
           arguments: submit ? { steps } : finishArgs(claim, prints) }] }
@@ -113,7 +113,7 @@ export function conversation(client, edges) {
     assert.equal(after.device.sessionID, before.device.sessionID)
     assert.equal(after.device.inputRevision, before.device.inputRevision + expected.flat().length)
     for (const id of writes) {
-      assert.ok(typeof id === 'string' && id.length > 0 && !seen.has(id), '每一批提交都应有独立标识')
+      assert.ok(typeof id === 'string' && id.length > 0 && !seen.has(id), 'Each submitted batch needs a unique ID')
       seen.add(id)
     }
     assert.equal(after.device.lastWriteID, writes.at(-1) ?? before.device.lastWriteID)
