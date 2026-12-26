@@ -12,6 +12,7 @@ export class SandboxSession {
   private last?: Scope;
   private task = 0;
   private owner?: { conversation: string; task: number };
+  private uncertain?: { conversation: string; task: number };
   private checkpoints = new Map<string, string>();
   private serial = 0;
   private retired = false;
@@ -32,13 +33,32 @@ export class SandboxSession {
   async close() {
     if (this.retired) return;
     this.retired = true;
-    if (this.owner) await this.connection.call({ ...this.owner, action: 'close' }, AbortSignal.timeout(2000));
+    await this.release();
+  }
+
+  private async release() {
+    const candidate = this.uncertain ?? this.owner;
+    if (!candidate) return;
+    const close = (owner: typeof candidate) =>
+      this.connection.call({ ...owner, action: 'close' }, AbortSignal.timeout(2_000));
+    try {
+      await close(candidate);
+    } catch (error) {
+      // An interrupted start may have stopped before the helper adopted the next task.
+      // Only an explicit owner rejection permits closing the last confirmed owner instead.
+      if (!(error instanceof SandboxFailure && error.code === 'wrongSession' &&
+          this.owner && this.owner.task !== candidate.task)) throw error;
+      await close(this.owner);
+    }
+    this.owner = undefined;
+    this.uncertain = undefined;
+    this.checkpoints.clear();
   }
 
   async invoke(task: number, input: DeviceAction, signal?: AbortSignal) {
     throwIfAborted(signal);
     const { action } = input;
-    if (this.busy || !this.current(task) || (action !== 'start' && this.owner?.task !== task) ||
+    if (this.busy || !this.current(task) || (action !== 'start' && (this.owner?.task !== task || this.uncertain)) ||
         (this.access !== 'explore' && action !== 'start' && action !== 'observe')) throw new SandboxFailure('accessDenied');
     const owner = { conversation: this.conversation, task };
     const request = { ...input, ...owner };
@@ -49,11 +69,19 @@ export class SandboxSession {
       request.checkpoint = handle;
     }
     this.busy = true;
+    const fresh = action === 'start' && (!!this.uncertain || !this.owner && !!this.last);
+    let sent = false;
     try {
+      // A transition with no acknowledgment may already have changed both ROM and revision.
+      // Retire it before a new start. Never guess its lineage or resend a restore.
+      if (fresh) await this.release();
+      throwIfAborted(signal);
+      if (!this.current(task)) throw new SandboxFailure('wrongSession');
+      sent = true;
       const data = await abortable(this.connection.call(request, signal), signal);
       throwIfAborted(signal);
       if (!this.current(task)) throw new SandboxFailure('wrongSession');
-      const { raw, scope } = verifyFrame(data, owner, action, this.last);
+      const { raw, scope } = verifyFrame(data, owner, fresh && this.last ? 'restart' : action, this.last);
       if (input.segments) {
         const gestures = input.segments.flatMap(segment => segment.gestures)
           .map(g => 'chord' in g ? g.chord : [g.key]);
@@ -74,7 +102,14 @@ export class SandboxSession {
         name = 'c' + (++this.serial);
         this.checkpoints.set(name, raw.checkpoint);
       }
-      return { raw, scope, checkpoint: name ?? input.checkpoint };
+      return { raw, scope, checkpoint: name ?? input.checkpoint, fresh };
+    } catch (error) {
+      if (sent && ['start', 'restore', 'restart'].includes(action) &&
+          !(error instanceof SandboxFailure && correctable.has(error.code))) {
+        this.uncertain = owner;
+        this.checkpoints.clear();
+      }
+      throw error;
     } finally {
       this.busy = false;
     }
@@ -122,6 +157,9 @@ export class SandboxAttempt {
   inputs = 0;
   stalled = false;
   halted = false;
+  recoveredClean = false;
+  restores = 0;
+  restarts = 0;
   latest?: SandboxEvidence;
   scope?: Scope;
   legends?: NativeFrame['legends'];
@@ -146,10 +184,13 @@ export class SandboxAttempt {
   }
 
   private async collect(input: DeviceAction, signal?: AbortSignal) {
-    const { raw, scope, checkpoint } = await this.session.invoke(this.task, input, signal);
+    const { raw, scope, checkpoint, fresh } = await this.session.invoke(this.task, input, signal);
+    if (fresh) this.recoveredClean = true;
     const reset = input.action === 'restart' || input.action === 'restore';
     if (reset) {
       this.attempt++;
+      if (input.action === 'restore') this.restores++;
+      else this.restarts++;
       this.evidenceIDs.clear();
       this.addedBytes = 0;
       this.inputs = 0;
@@ -166,10 +207,10 @@ export class SandboxAttempt {
       this.evidenceIDs.add(evidence.receipt);
       this.addedBytes += evidence.printer?.addedBytes ?? 0;
       this.inputs += raw.confirmed.length;
-      // Ignore sequence counters, blink phases and checkpoint names. Detect both unchanged
-      // screens and repeated cycles even when a restart has assigned a fresh session.
+      // Saving a new recovery point is useful even though the screen stays the same. Limit
+      // repeated saves and cycles separately from failed gestures and repeated reads.
       const state = JSON.stringify([evidence.display, evidence.stack, paper.bytes]);
-      this.repeated = state === this.lastState ? this.repeated + 1 : 0;
+      if (input.action !== 'save') this.repeated = state === this.lastState ? this.repeated + 1 : 0;
       this.lastState = state;
       const visits = (this.visits.get(state) ?? 0) + 1;
       this.visits.set(state, visits);

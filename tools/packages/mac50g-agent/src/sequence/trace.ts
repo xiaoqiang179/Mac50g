@@ -49,8 +49,8 @@ export class SequenceTrace {
         step: error.step, inputSent: error.inputSent } : fields);
   }
 
-  context(before: ConversationMessage[], after: ConversationMessage[]) {
-    if (before === after) return;
+  context(before: ConversationMessage[], after: ConversationMessage[], sandbox = false) {
+    if (before === after || sandbox && before.length === after.length && before.every((item, i) => item === after[i])) return;
     // compactMessages retains whole tool exchanges by reference and creates
     // only the summary. Number messages from 1.
     const kept = new Set(after);
@@ -60,7 +60,7 @@ export class SequenceTrace {
       beforeCount: before.length, afterCount: after.length,
       kept: after.flatMap(m => original.has(m) ? [original.get(m)] : []), replaced,
       summaries: after.flatMap((m, i) => original.has(m) ? [] : [i + 1]),
-      reason: 'retain_recent_turns_and_sequence_receipts',
+      reason: sandbox ? 'retain_sandbox_history_and_current_attempt' : 'retain_recent_turns_and_sequence_receipts',
     });
   }
 }

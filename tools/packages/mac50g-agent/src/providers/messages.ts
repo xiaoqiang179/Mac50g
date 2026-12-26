@@ -44,14 +44,15 @@ export function modelMessages(history: ConversationMessage[], name: ProviderName
     let value = '';
     if (typeof content === 'string') value = content;
     else {
+      const label = (toolName === 'search_manual' ? 'Manual figure' : 'LCD') + ' (' + toolCallId + ')';
       for (const part of content) {
         if (part.type === 'text') value += part.text;
         else screenshots.push({ role: 'user', content: [
-          { type: 'text', text: `LCD (${toolCallId})` },
+          { type: 'text', text: label },
           { type: 'image', image: part.data, mediaType: part.mediaType },
         ] });
       }
-      if (!value) value = 'LCD (' + toolCallId + ')';
+      if (!value) value = label;
     }
     messages.push({ role: 'tool', content: [{ ...result, output: { type: 'text', value } }] });
   }

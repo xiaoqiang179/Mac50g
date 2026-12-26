@@ -16,12 +16,14 @@ import { MAX_SEQUENCE_STEPS, sequenceToolAfter } from './input.js';
 import { reviewGuidance } from './review.js';
 import type { SequenceResult } from './result.js';
 import { sequenceTrace } from './trace.js';
+import { SandboxController } from '../sandbox/controller.js';
+import { startSandbox } from '../sandbox/input.js';
 
 export async function runSequenceLoop(params: TrialParams): Promise<AgentResult> {
   const { signal, language, onEvent, options, checkpoint, intent } = params;
   const keys: string[] = [];
   const controller = createTrialController(params, keys);
-  const pending = checkpoint?.sequenceQuestion();
+  const pending = params.sandboxOnly ? undefined : checkpoint?.sequenceQuestion();
   const transcript = boundTranscript(params.history);
   const history = routeUserContent(intent, transcript);
   const reviewing = !!params.sequenceReview;
@@ -31,7 +33,10 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
   let joinedReply = false;
   const content = pending ? JSON.stringify({ pending, current: history }) : history;
   const messages: ConversationMessage[] = [{ role: 'user', content }];
-  const system = sequenceSystemPrompt(language) + (reviewing ? '\n' + reviewGuidance(params.sequenceTrial.cas) : '');
+  // Choose the target before any foreground access. No rejected proposal or resume can change devices.
+  const sandbox = reviewing && params.sandbox && !params.turn.resume && !params.turn.reference && !pending
+    && !deviceDisabled(options) ? new SandboxController(params, params.sandbox) : undefined;
+  const foregroundSystem = sequenceSystemPrompt(language) + (reviewing ? '\n' + reviewGuidance(params.sequenceTrial.cas) : '');
   const used = new Set<string>();
   const max = Math.min(options?.maxIterations ?? DEFAULT_MAX_ITERATIONS, DEFAULT_MAX_ITERATIONS);
   let last: SequenceResult | undefined;
@@ -78,13 +83,16 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
   }
 
   const stop = (reason: string | LocalizedText) =>
-    finish(keys.length || (params.turn.resume && explicitRead) ? 'partial' : 'rejected', reason);
+    sandbox?.active ? sandbox.stop(calls, typeof reason === 'string' ? reason : selectedText(reason, language)) :
+      finish(keys.length || (params.turn.resume && explicitRead) ? 'partial' : 'rejected', reason);
   function invalid(code = 'invalid_arguments') {
     trace?.decision('proposal', 'rejected', { error: { code } });
+    if (sandbox?.active) return sandbox.stop(calls);
     if (supplement) return finish(supplement.status, supplement.answer, supplement);
     return stop(notice('invalidAction'));
   }
   try {
+    if (params.sandboxOnly && !sandbox) return stop(local.sandbox.unavailable);
     if (params.turn.resume || params.turn.reference) {
       // Read twice under a short lock, then release before sharing state. On failure, never let the model
       // reconstruct an old plan.
@@ -104,7 +112,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
     for (let iteration = 1; iteration <= max; iteration++) {
       trace = sequenceTrace(params.log, iteration);
       throwIfAborted(signal);
-      if (!controller.current()) return stop(interrupted);
+      if (!controller.current() || sandbox?.active && !sandbox.current()) return stop(interrupted);
       const observed = !!last || explicitRead;
       const proof = controller.evidence();
       const complete = !!proof;
@@ -113,26 +121,37 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       const claimOnly = !supplement && (correctingClaim || reviewing && complete && (keys.length > 0 || !!params.turn.resume));
       const canSupplement = reviewing && !params.turn.resume && !correctingClaim && !requestedSupplement &&
         !!proof?.execution && proof.execution.summary.steps < MAX_SEQUENCE_STEPS && iteration + 2 <= max;
-      const tools = supplement ? [sequenceToolAfter(completedSteps)] : dialogueTools({ access: controller.access, observed, complete,
+      const choices = supplement ? [sequenceToolAfter(completedSteps)] : dialogueTools({ access: controller.access, observed, complete,
         resolving, canRecap, execution: proof?.execution, canSupplement, completedSteps })
         .filter(tool => !claimOnly || tool.name === 'finish_task');
-      if (iteration === 1) params.log?.write('agent_setup', { system, tools, mode: 'sequence' });
+      const choose = sandbox && !sandbox.active && iteration === 1;
+      const tools = sandbox?.active ? sandbox.tools(choices) : choose ? [...choices, startSandbox] : choices;
+      const system = sandbox?.active ? sandbox.system(max - iteration + 1) : choose
+        ? sequenceSystemPrompt(language, true) + '\n' + reviewGuidance(params.sequenceTrial.cas) : foregroundSystem;
+      if (iteration === 1) params.log?.write('agent_setup', { system, tools, mode: sandbox?.active ? 'sandbox' : 'sequence' });
       onEvent?.(status('thinking', language));
       // Keep reasoning and unapproved answers out of the final stream. Preserve
       // provider replay fields for the next call.
-      const context = checkpoint ? compactMessages(messages, 1, checkpoint) : messages.slice();
-      if (checkpoint) trace?.context(messages, context);
+      const context = sandbox?.active ? sandbox.context(messages) :
+        choose ? messages.slice() : checkpoint ? compactMessages(messages, 1, checkpoint) : messages.slice();
+      if (checkpoint || sandbox?.active) trace?.context(messages, context, sandbox?.active);
       if (pending && !resolving && observed && !params.turn.resume && !params.turn.reference) {
         // Restore the request only for confirmed continuations. A compressed resolve_turn receipt cannot
         // let old work leak into a new task.
         context[0] = { role: 'user', content: routeUserContent(controller.request(), transcript) };
       }
-      const { response, streamedText } = await abortable(requestModel(params,
-        { phase: 'agent', iteration, recovery: stalled > 0 }, {
+      // Initial retrieval is attached once for private exploration. Later lookups travel as tool results.
+      const model = sandbox?.active && iteration > 1 ? { ...params, handbook: undefined } : params;
+      const { response, streamedText } = await abortable(requestModel(model,
+        { phase: 'agent', iteration, recovery: sandbox?.active ? sandbox.recovery : stalled > 0 }, {
           system, tools, signal, messages: context,
         }), signal);
       throwIfAborted(signal);
-      if (!controller.current()) return stop(interrupted);
+      if (!controller.current() || sandbox?.active && !sandbox.current()) return stop(interrupted);
+      if (sandbox && !sandbox.charge(response.usage) && (sandbox.active ||
+          response.kind === 'tool_calls' && response.calls.some(call => call.name === 'start_sandbox'))) {
+        return sandbox.stop(calls, local.sequence.modelLimit);
+      }
       if (claimOnly && response.kind === 'final' && response.text.trim() &&
           corrections < Math.min(1, options?.verificationRetries ?? 1) && iteration < max) {
         // Retry a missing structured claim once with the same trusted evidence.
@@ -144,6 +163,12 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         messages.push({ role: 'user', content: sequenceFeedback.missingClaim });
         continue;
       }
+      if (sandbox?.active && response.kind === 'tool_calls' && response.calls.length > 1 && iteration < max &&
+          response.calls.every(call => tools.some(t => t.name === call.name)) && sandbox.requestSingleCall()) {
+        // Reject the whole group before any tool, then let the model choose one. No implicit order or replay.
+        trace?.decision('proposal', 'retry', { error: { code: 'expected_one_call' }, executed: 0 });
+        continue;
+      }
       if (response.kind !== 'tool_calls' || response.calls.length !== 1) return invalid('expected_one_call');
       const [call] = response.calls;
       if (!call.id?.trim() || used.has(call.id)) return invalid('invalid_call_id');
@@ -153,6 +178,11 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       calls++;
       messages.push({ role: 'assistant', content: streamedText, toolCalls: response.calls, replay: response.replay });
       const args = call.arguments;
+      if (sandbox && (sandbox.active || call.name === 'start_sandbox')) {
+        const result = await sandbox.handle(call, iteration, calls, messages);
+        if (result) return result;
+        continue;
+      }
 
       if (call.name === 'resolve_turn') {
         const parsed = relation.safeParse(args);

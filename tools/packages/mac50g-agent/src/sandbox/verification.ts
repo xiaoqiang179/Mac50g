@@ -8,6 +8,7 @@ export function reviewSandbox(attempt: SandboxAttempt, input: unknown) {
   const latest = attempt.latest;
   if (!claim || attempt.halted || !attempt.current() || !latest?.receipt || !latest.display || !latest.image || !latest.printer ||
       claim.receipt !== latest.receipt || !attempt.accepts(claim.receipt) ||
+      claim.restores !== attempt.restores || claim.restarts !== attempt.restarts ||
       claim.printed !== (attempt.addedBytes > 0)) return;
   const { values, checks } = claim;
   const levels = latest.stack?.levels;

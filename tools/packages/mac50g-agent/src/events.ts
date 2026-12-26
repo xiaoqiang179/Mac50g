@@ -10,6 +10,7 @@ export type AgentEvent =
       result?: unknown; error?: string; errorText?: LocalizedText }
   | (Partial<import('./task-verification.js').TaskReview> & {
       type: 'evidence';
+      sandbox?: import('./sandbox/receipt.js').SandboxEvidence;
       status?: import('./task-verification.js').TaskStatus;
       displayText?: string;
       stack?: { objectType?: string; text?: string; formula?: string };

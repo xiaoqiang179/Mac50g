@@ -76,7 +76,7 @@ export async function loadHandbook(query: string, signal?: AbortSignal): Promise
   return context;
 }
 
-export type HandbookRequest = { query: string } | { block: string; adjacent: 'previous' | 'next' }
+export type HandbookRequest = { query: string; mode?: 'text' } | { block: string; adjacent: 'previous' | 'next' }
   | { block: string; page: number };
 
 export interface HandbookReference {
@@ -109,7 +109,8 @@ export function createHandbookLookup({ mode = 'auto', signal, isCurrent }: {
     const exploration: Exploration = { checkCurrent, editions };
     let query: string | undefined;
     if ('query' in request) {
-      if (Object.keys(request).length !== 1 || typeof request.query !== 'string' || !request.query.trim())
+      if (Object.keys(request).some(k => k !== 'query' && k !== 'mode') ||
+          request.mode !== undefined && request.mode !== 'text' || typeof request.query !== 'string' || !request.query.trim())
         throw new TypeError('Supply a nonempty manual query.');
       query = request.query;
     } else {
@@ -123,7 +124,11 @@ export function createHandbookLookup({ mode = 'auto', signal, isCurrent }: {
       } else throw new TypeError('Choose a cited physical page or an adjacent passage.');
     }
 
-    const { context, hits } = await readHandbook({ ...paths, query, signal, top: 5, mode, exploration }, budget);
+    // Preserve the initial retrieval. Focus follow-ups on fewer complete passages so another
+    // command, failed experiment or page request can still fit within this task's allowance.
+    const top = known.size ? 2 : 5;
+    const search = 'query' in request ? request.mode ?? mode : mode;
+    const { context, hits } = await readHandbook({ ...paths, query, signal, top, mode: search, exploration }, budget);
     // A late reply must neither authorize a reference nor consume the new task's allowance.
     checkCurrent();
     const { summary } = context;

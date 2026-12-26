@@ -10,12 +10,14 @@ import { isDeepStrictEqual } from 'node:util';
 import { isTrialProvider } from './sequence/dialogue.js';
 import { deviceDisabled, type AgentParams, type AgentResult } from './agent.js';
 import { CalculatorSession } from './calculator-session.js';
-import { DEFAULT_TIMEOUT_MS, lockTtlMs } from './limits.js';
+import { assistantTimeout, lockTtlMs } from './limits.js';
 import { readBack } from './verify.js';
 import { errorRecord } from './conversation-log.js';
 import type { MCPToolHandle } from './mcp-client.js';
 import { emptyHandbook, type HandbookContext } from './handbook-content.js';
 import { traceHandbook } from './handbook-trace.js';
+import { createHandbookLookup } from './handbook.js';
+import type { SandboxSession } from './sandbox/session.js';
 import { observeTool } from './run-steps.js';
 
 export interface AssistantParams extends AgentParams {
@@ -24,6 +26,10 @@ export interface AssistantParams extends AgentParams {
   sequenceTrial?: import('./sequence/dialogue.js').SequenceTrial;
   // The provider may propose operations. Only an in-process callback can approve them, never client JSON.
   sequenceReview?: import('./sequence/review.js').SequenceReview;
+  // Only the host can provide this connection. The page may narrow available tools to this target.
+  sandbox?: SandboxSession;
+  sandboxOnly?: boolean;
+  sandboxLookup?: ReturnType<typeof createHandbookLookup>;
   lookupHandbook?: (query: string, signal?: AbortSignal) => Promise<HandbookContext>;
   confirmClear?: ConfirmClear;
   openCalculator: (signal?: AbortSignal) => Promise<MCPToolHandle>;
@@ -69,7 +75,8 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     finish('ok', { route: 'sequence', reason, result });
     return result;
   };
-  const timeoutMs = params.options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const privateOnly = params.sandboxOnly || params.sandbox?.access === 'inspect';
+  const timeoutMs = assistantTimeout(params.options?.timeoutMs, !!params.sandbox, privateOnly);
   const bound = bindTimeoutSignal(params.signal, timeoutMs);
   const signal = bound.signal;
   let session: CalculatorSession | undefined;
@@ -84,6 +91,14 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     const text = localText(params.language);
     if (!params.intent.trim()) throw Error(text.emptyRequest);
     const { checkpoint } = params;
+    const sandbox = params.sequenceReview && !params.sequenceTrial && !deviceDisabled(params.options)
+      ? params.sandbox : undefined;
+    if (privateOnly && !sandbox) {
+      const result = { ...localAnswer(text.sandbox.unavailable), status: 'rejected' as const,
+        ...(deviceDisabled(params.options) && { deviceBlocked: true as const }) };
+      finish('ok', { route: 'sandbox', result });
+      return result;
+    }
     const unavailable = () => {
       const result = localAnswer(text.unavailable);
       finish('ok', { route: 'unavailable', result });
@@ -95,14 +110,14 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     if (/^(?:\/objects|查看对象|对象列表)(?:\s*#\d+)?$/i.test(params.intent.trim())) {
       return finishLocal('objects_unavailable', text.objects);
     }
-    if (params.intent.trim().toLowerCase() === '/recap') {
+    if (!privateOnly && params.intent.trim().toLowerCase() === '/recap') {
       const result = localAnswer(recap(checkpoint, params.language).answer);
       finish('ok', { route: 'recap', result });
       return result;
     }
     // Clearing the stack needs separate local confirmation. Tools,
     // history, and trial grants cannot trigger it.
-    if (requestsClear(params.intent)) {
+    if (!privateOnly && requestsClear(params.intent)) {
       if (deviceDisabled(params.options)) {
         const result = { ...localAnswer(text.disabled), deviceBlocked: true as const };
         finish('ok', { route: 'no-device', result });
@@ -120,12 +135,14 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     }
 
     if (/^(?:取消|停止|\/cancel|\/stop)$/i.test(params.intent.trim())) {
-      checkpoint?.sequence.cancel();
-      checkpoint?.setSequenceQuestion();
+      if (!privateOnly) {
+        checkpoint?.sequence.cancel();
+        checkpoint?.setSequenceQuestion();
+      }
       return finishLocal('cancelled', text.cancelled);
     }
     const reviewer = params.sequenceReview;
-    const resume = /^(?:恢复任务|继续上次任务|\/resume)$/i.test(params.intent.trim());
+    const resume = !privateOnly && /^(?:恢复任务|继续上次任务|\/resume)$/i.test(params.intent.trim());
     const previous = resume && reviewer ? checkpoint?.sequence.latest()?.trial : undefined;
     const trial = params.sequenceTrial ?? (reviewer ? previous?.reviewedSteps ? previous :
       { revision: randomUUID(), ready: true, cas: structuredClone(reviewer.cas) } : undefined);
@@ -140,13 +157,18 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     }
     // Resume from the locally saved request. Client history cannot restore a task or authorize input.
     const intent = turn.resume?.trial.task?.permit.intent ?? params.intent;
-    const handbook = await retrieveHandbook({ ...params, intent }, signal);
+    // The initial passages and model-selected follow-ups share the same per-task allowance.
+    const sandboxLookup = sandbox && !resume
+      ? params.sandboxLookup ?? createHandbookLookup({ signal, isCurrent: turn.current }) : undefined;
+    const lookupHandbook = sandboxLookup ? (query: string) => sandboxLookup({ query }) : params.lookupHandbook;
+    const handbook = await retrieveHandbook({ ...params, intent, lookupHandbook }, signal);
     if (!turn.current() || !isDeepStrictEqual(before, trial)) {
       return finishLocal('task_changed', text.taskChanged);
     }
     if (handbook?.parts.some(part => part.type === 'image')) checkProvider(params.provider, true);
-    const result = await runSequenceLoop({ ...params, intent, turn, sequenceTrial: trial, handbook, signal });
-    finish('ok', { route: 'sequence', result });
+    const result = await runSequenceLoop({ ...params, intent, turn, sequenceTrial: trial, handbook, signal,
+      sandbox, sandboxOnly: privateOnly, sandboxLookup });
+    finish('ok', { route: result.sandbox ? 'sandbox' : 'sequence', result });
     return result;
   } catch (error) {
     const timedOut = isTimeoutReason(signal?.reason);

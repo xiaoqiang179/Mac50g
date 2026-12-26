@@ -16,6 +16,8 @@ export interface AgentOptions {
 }
 
 export interface AgentResult extends Partial<TaskReview> {
+  /** Private observations can never supply foreground keys, stack ownership or permission. */
+  sandbox?: import('./sandbox/receipt.js').SandboxEvidence;
   /** The run reached the device boundary without connecting or executing anything. */
   deviceBlocked?: true;
   answer: string;

@@ -8,6 +8,20 @@ export const en = {
   cancelled: 'Cancelled.',
   noTask: 'No matching task. No keys sent.',
   taskChanged: 'The task has changed. No keys sent.',
+  sandbox: {
+    label: 'Sandbox only. No input reached the foreground calculator.',
+    fresh: 'The last sandbox transition could not be confirmed. This run started with a clean calculator.',
+    recovery: (restores: number, restarts: number) =>
+      `Confirmed checkpoint restores ${restores} · Clean restarts ${restarts}`,
+    unavailable: 'The private calculator is unavailable. No foreground action was attempted.',
+    invalid: 'The requested action is unavailable in this sandbox or the arguments are invalid.',
+    stalled: 'Repeated attempts produced no new observation. Exploration stopped.',
+    budget: 'The sandbox reached its resource limit. No further input was sent.',
+    lost: 'The sandbox did not return a reliable observation. Input stopped to prevent repeating an action.',
+    claim: 'The answer could not be verified against the current sandbox attempt.',
+    unsupported: 'This request cannot be completed on the private calculator.',
+    mixed: 'Only part of this request is possible in the sandbox. The remaining work is paused.',
+  },
   sequence: {
     interrupted: 'The task is incomplete. No more keys will be sent.',
     invalidAction: 'Invalid or incomplete action. Execution stopped.',

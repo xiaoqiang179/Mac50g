@@ -45,13 +45,16 @@ test('restore retires the old receipts and later checkpoints, paper and machine 
   assert.deepEqual(session.saved(), ['c1']);
   await assert.rejects(turn.perform({ action: 'restore', checkpoint: 'c2' }), { code: 'staleCheckpoint' });
   assert.equal(native.calls.length, 5);
-  assert.equal(reviewSandbox(turn, claim(current.receipt!))?.answer, 'The value is 5.');
+  const recovered = { ...claim(current.receipt!), restores: 1 };
+  assert.equal(reviewSandbox(turn, recovered)?.answer, 'The value is 5.');
+  assert.equal(reviewSandbox(turn, { ...recovered, restores: 2 }), undefined);
+  assert.equal(reviewSandbox(turn, { ...recovered, restarts: 1 }), undefined);
   assert.doesNotMatch(JSON.stringify(current), /paperID|nibblesBase64|conversation|session|instance|revision/);
   for (const stale of ['s1', 'f1', 'lcd', old.receipt!, printed.receipt!]) {
-    assert.equal(reviewSandbox(turn, { ...claim(stale), receipt: current.receipt }), undefined);
+    assert.equal(reviewSandbox(turn, { ...claim(stale), receipt: current.receipt, restores: 1 }), undefined);
   }
   for (const extra of [{ values: ['9'] }, { answer: '{{f2}}' }, { values: [] }, { printed: true }]) {
-    assert.equal(reviewSandbox(turn, { ...claim(current.receipt!), ...extra }), undefined);
+    assert.equal(reviewSandbox(turn, { ...recovered, ...extra }), undefined);
   }
   await turn.perform({ action: 'restart' });
   assert.equal(turn.accepts(current.receipt!), false);
@@ -77,6 +80,48 @@ test('a missing or broken frame, disordered edges and foreign owners never produ
     assert.equal(reviewSandbox(turn, claim(before.receipt!)), undefined);
     assert.equal(turn.latest, undefined);
   }
+});
+
+test('losing a completed restore never replays it or permanently strands the same conversation', async () => {
+  const native = new PrivateROM();
+  const session = new SandboxSession(native);
+  const first = session.begin();
+  await first.perform({ action: 'start' });
+  await first.perform({ action: 'save' });
+  native.change = frame => {
+    if (frame.revision === 1) throw new SandboxFailure('disconnected');
+  };
+  await assert.rejects(first.perform({ action: 'restore', checkpoint: 'c1' }), { code: 'disconnected' });
+  assert.deepEqual(session.saved(), []);
+  await assert.rejects(first.perform({ action: 'observe' }), { code: 'accessDenied' });
+  const next = session.begin();
+  const replacement = new PrivateROM();
+  native.change = frame => Object.assign(frame, { revision: 0, session: replacement.session,
+    instance: replacement.instance, paperID: replacement.paperID });
+  const latest = await next.perform({ action: 'start' });
+  assert(next.recoveredClean && latest.receipt);
+  assert.deepEqual(native.calls.map(c => c.action), ['start', 'save', 'restore', 'close', 'start']);
+  assert.equal(native.calls[3].task, 1);
+  assert.equal(native.calls[4].task, 2);
+});
+
+test('if a start acknowledgement is lost, close only the attempted or last confirmed owner', async () => {
+  const native = new PrivateROM();
+  const close: number[] = [];
+  const session = new SandboxSession({
+    async call(request, signal) {
+      if (request.action === 'close') {
+        close.push(Number(request.task));
+        if (request.task === 2) throw new SandboxFailure('wrongSession');
+      }
+      if (request.action === 'start' && request.task === 2) throw new SandboxFailure('disconnected');
+      return native.call(request, signal);
+    },
+  });
+  await session.begin().perform({ action: 'start' });
+  await assert.rejects(session.begin().perform({ action: 'start' }), { code: 'disconnected' });
+  await session.close();
+  assert.deepEqual(close, [2, 1]);
 });
 
 test('restrict inspection to observations and stop unchanged screens and stale turns', async () => {

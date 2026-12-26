@@ -1270,3 +1270,9 @@ Append corrections with a clear reference to the original claim. See the
 - A continuing sandbox could inherit an exhausted budget and reject every subsequent request. Stop the old worker, check key release and renew limits only after the host advances the task revision and verifies any required checkpoint. An interrupted, exhausted or still-running machine stays blocked until explicit recovery.
 - Same-task starts, restores and clean restarts retain their accumulated usage. A failed task transition preserves the previous budget.
 - Ran the adapter, lifecycle and budget suites on the isolated HP 50g ROM. All 20 tests passed. Reran both affected cases after adding cancellation coverage. The exhaustion fixture starts with 1,024 charged key contacts and confirms zero new matrix edges until recovery.
+
+## 2026-12-27 — 0716 — Let one model explore a private calculator and review its evidence
+
+- Added a one-way target choice to the existing sequence loop. Private turns expose bounded manual lookup, guarded key batches, UserRPL, checkpoints, observation and a separate finish claim. A rejected group of parallel proposals sends no input. A claim repair cannot operate the calculator.
+- Retain recent whole exchanges, the latest private LCD, prior source pages and fault diagnostics. A verified recovery receipt can attest to the preceding error. Success still requires the current attempt, current values, actual recovery counts and private printer deltas. The host cannot verify every statement in model prose.
+- Passed 37 transport, session, loop and handbook cases, including two successive recoveries, invalid evidence, missing frames, cancellation, disabled device access, stalled screens and run limits. These scripted responses test control flow. Record live model outcomes separately.
