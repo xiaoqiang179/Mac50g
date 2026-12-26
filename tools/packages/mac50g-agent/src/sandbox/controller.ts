@@ -155,6 +155,10 @@ export class SandboxController {
         retry ? undefined : this.text.claim);
       }
       const { status, checks, completion } = answer;
+      if (status === 'verified' && this.params.onSandboxSuccess && this.current()) {
+        const offer = this.turn!.delivery(answer.values);
+        if (offer) this.params.onSandboxSuccess(offer);
+      }
       const state = status === 'readback' ? 'ok' : status;
       this.record(step, 'finish', state, { receipt: this.turn!.latest?.receipt, checks, completion,
         restores: this.turn!.restores, restarts: this.turn!.restarts });

@@ -17,7 +17,7 @@ import type { MCPToolHandle } from './mcp-client.js';
 import { emptyHandbook, type HandbookContext } from './handbook-content.js';
 import { traceHandbook } from './handbook-trace.js';
 import { createHandbookLookup } from './handbook.js';
-import type { SandboxSession } from './sandbox/session.js';
+import type { SandboxSession, VerifiedSandbox } from './sandbox/session.js';
 import { observeTool } from './run-steps.js';
 
 export interface AssistantParams extends AgentParams {
@@ -28,6 +28,8 @@ export interface AssistantParams extends AgentParams {
   sequenceReview?: import('./sequence/review.js').SequenceReview;
   // Only the host can provide this connection. The page may narrow available tools to this target.
   sandbox?: SandboxSession;
+  // A delivery candidate stays in the host. It is neither a tool result nor a write grant.
+  onSandboxSuccess?: (offer: VerifiedSandbox) => void;
   sandboxOnly?: boolean;
   sandboxLookup?: ReturnType<typeof createHandbookLookup>;
   lookupHandbook?: (query: string, signal?: AbortSignal) => Promise<HandbookContext>;

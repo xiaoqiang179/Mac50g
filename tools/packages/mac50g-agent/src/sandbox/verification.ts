@@ -34,7 +34,7 @@ export function reviewSandbox(attempt: SandboxAttempt, input: unknown) {
   const review = checks.map(c => ({ ...c, finding: render(c.finding) }));
   if (!valid) return;
   return {
-    answer, checks: review, completion,
+    answer, checks: review, completion, values,
     status: completion === 'complete' ? attempt.inputs ? 'verified' as const : 'readback' as const : 'partial' as const,
   };
 }

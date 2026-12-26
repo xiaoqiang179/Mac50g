@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { HP50gKeyName } from '@mac50g/shared';
+import { deviceAction, SandboxSession, type DeviceAction } from '../src/sandbox/session.js';
+import { PrivateROM } from './sandbox-fixture.js';
+
+const header = "RAD XYZ HEX R= 'X'\n{HOME}\n";
+const object = (digit: number) => Buffer.from([4, 1, 6, 2, 0, 7, 0, 0, 0, 0, digit, 0]).toString('base64');
+const keys = (...names: HP50gKeyName[]): DeviceAction => ({
+  action: 'run', segments: [{ gestures: names.map(key => ({ key })) }],
+});
+const enter = (text: string): DeviceAction => ({ action: 'program', operation: 'enter', text });
+const evaluate: DeviceAction = { action: 'program', operation: 'evaluate' };
+
+async function fixture() {
+  const native = new PrivateROM();
+  const session = new SandboxSession(native);
+  const turn = session.begin();
+  async function send(action: DeviceAction, levels: number[], screen = '', paper = '') {
+    native.change = frame => {
+      frame.canOpenDocument = true;
+      frame.display!.text = header + screen;
+      frame.stack = levels.map(object);
+      if (screen === 'entry') {
+        frame.display!.kind = 'entry';
+        delete frame.stack;
+      }
+      if (paper) {
+        frame.paperText = paper;
+        frame.paperLines = 1;
+        frame.paper = Buffer.from(paper + '\n').toString('base64');
+      }
+      if (action.segments) {
+        frame.confirmed = action.segments.flatMap(s => s.gestures.map(g => 'key' in g ? [g.key] : g.chord));
+        frame.submitted = frame.requested = frame.confirmed.length;
+        frame.edges = frame.confirmed.flatMap(group => [true, false].flatMap(pressed =>
+          group.map((_, i) => ({ row: pressed ? i : group.length - 1 - i, mask: 1, pressed }))));
+      }
+    };
+    return turn.perform(action);
+  }
+  await send({ action: 'start' }, [7]);
+  return { send, turn, session };
+}
+
+test('derive independent operations across entry frames, preserving the raw suffix and exact source revision', async () => {
+  const { send, turn, session } = await fixture();
+  await send({ action: 'save' }, [7]);
+  await send(keys('backspace'), []);
+  await send({ action: 'restore', checkpoint: 'c1' }, [7]);
+  await send(keys('two'), [], 'entry');
+  await send(keys('enter', 'three', 'add'), [5, 7]);
+  await send({ action: 'observe' }, [5, 7]);
+  const offer = turn.delivery(['5'])!;
+  assert.equal(offer.document, true);
+  assert.equal(offer.source.revision, 1);
+  assert.deepEqual(offer.application, { steps: [{ push: '2' }, { push: '3' }, { cmd: '+' }],
+    expected: [{ level: 1, type: 'integer', value: '5' }], angle: 'RAD', prints: 0 });
+  offer.application!.steps.length = 0;
+  assert.equal(turn.delivery(['5'])!.application!.steps.length, 3);
+  assert.equal(turn.delivery(['5', '7'])!.application, undefined);
+  session.begin();
+  assert.equal(turn.delivery(['5']), undefined);
+});
+
+test('translate only the compiled, evaluated subset into ordinary operations and fresh object prints', async () => {
+  const { send, turn } = await fixture();
+  await send(enter('2 3 +'), [0, 7], '1: « 2 3 + »');
+  assert.equal(turn.delivery(['5'])!.application, undefined);
+  await send(evaluate, [5, 7], '1: 5');
+  await send(enter('PR1'), [0, 5, 7], '2: 5\n1: « PR1 »');
+  await send(keys('evaluate'), [5, 7], '1: 5', '5');
+  const plan = turn.delivery(['5'])!.application!;
+  assert.deepEqual(plan.steps, [{ push: '2' }, { push: '3' }, { cmd: '+' }, { cmd: 'PR1' }]);
+  assert.equal(plan.prints, 1);
+  assert.doesNotMatch(JSON.stringify(plan), /keys|evaluate|program|paper|session/);
+});
+
+test('unproven inputs, old stack dependencies, changed suffixes and accidental printing stay private', async () => {
+  for (const action of [keys('enter'), keys('soft1'), keys('rightShift', 'backspace', 'five', 'enter'),
+    { action: 'run', segments: [{ gestures: [{ key: 'five', ms: 200 }, { key: 'enter' }] }] },
+    { action: 'run', segments: [{ gestures: [{ chord: ['leftShift', 'five'] }] }] }] satisfies DeviceAction[]) {
+    const { send, turn } = await fixture();
+    await send(action, [5, 7]);
+    assert.equal(turn.delivery(['5'])!.application, undefined);
+  }
+  for (const [levels, tape] of [[[5, 6], ''], [[5, 7], '5']] as [number[], string][]) {
+    const { send, turn } = await fixture();
+    await send(keys('five', 'enter'), levels, '1: 5', tape);
+    assert.equal(turn.delivery(['5'])!.application, undefined);
+  }
+  for (const [text, shown = text] of [['2 3 +', '2 9 +'], ['2 3 +', '2 …'], ['RAND'], ['5 PR1'],
+    ['5 PRST'], ['5 PRLCD'], ['5 STO'], ['IF 1 THEN 5 END'], ['5 +'], ['5 EVAL']]) {
+    const { send, turn } = await fixture();
+    await send(enter(text), [0, 7], '1: « ' + shown + ' »');
+    await send(evaluate, [5, 7]);
+    assert.equal(turn.delivery(['5'])!.application, undefined, text);
+  }
+  for (const name of ['document', 'verify', 'apply', 'sandbox_handoff']) {
+    assert.equal(deviceAction({ id: name, name, arguments: {} }), undefined);
+  }
+});

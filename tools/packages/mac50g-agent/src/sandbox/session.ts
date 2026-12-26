@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { abortable, throwIfAborted } from '../abort.js';
 import type { PaperSnapshot } from '../sequence/paper.js';
 import { SandboxFailure, type SandboxConnection } from './client.js';
+import { ApplicationCandidate, type SandboxApplication } from './application.js';
 import { evidenceFor, verifyFrame, type NativeFrame, type SandboxEvidence, type Scope } from './receipt.js';
 import { checkpoint, empty, keyBatch, program } from './input.js';
 import type { ToolCall } from '../providers/provider.js';
@@ -116,7 +117,13 @@ export class SandboxSession {
   }
 }
 
-interface DeviceAction {
+export interface VerifiedSandbox {
+  source: Scope;
+  application?: SandboxApplication;
+  document: boolean;
+}
+
+export interface DeviceAction {
   action: 'start' | 'observe' | 'save' | 'restore' | 'restart' | 'run' | 'program';
   checkpoint?: string;
   segments?: ReturnType<typeof keyBatch.parse>['segments'];
@@ -145,6 +152,8 @@ export function deviceAction(call: ToolCall): DeviceAction | undefined {
 
 // A restore keeps the machine but changes what can count as evidence for this answer.
 export class SandboxAttempt {
+  private candidate = new ApplicationCandidate();
+  private canOpenDocument = false;
   private readonly prefix = 'b' + randomUUID().slice(0, 8) + '-';
   private serial = 0;
   private paper?: PaperSnapshot;
@@ -170,6 +179,14 @@ export class SandboxAttempt {
   accepts(id: string) { return this.evidenceIDs.has(id); }
   receipts() { return Array.from(this.evidenceIDs); }
 
+  delivery(values: string[]): VerifiedSandbox | undefined {
+    if (!this.scope || !this.latest?.receipt || this.halted || !this.current() || this.session.access !== 'explore') return;
+    const application = this.candidate.proposal(this.latest, values);
+    if (application || this.canOpenDocument) return {
+      source: { ...this.scope }, application, document: this.canOpenDocument,
+    };
+  }
+
   async perform(input: DeviceAction, signal?: AbortSignal) {
     try {
       return await this.collect(input, signal);
@@ -188,6 +205,7 @@ export class SandboxAttempt {
     if (fresh) this.recoveredClean = true;
     const reset = input.action === 'restart' || input.action === 'restore';
     if (reset) {
+      this.candidate = new ApplicationCandidate();
       this.attempt++;
       if (input.action === 'restore') this.restores++;
       else this.restarts++;
@@ -207,6 +225,8 @@ export class SandboxAttempt {
       this.evidenceIDs.add(evidence.receipt);
       this.addedBytes += evidence.printer?.addedBytes ?? 0;
       this.inputs += raw.confirmed.length;
+      this.canOpenDocument = !!raw.canOpenDocument;
+      this.candidate.record(input, raw, evidence);
       // Saving a new recovery point is useful even though the screen stays the same. Limit
       // repeated saves and cycles separately from failed gestures and repeated reads.
       const state = JSON.stringify([evidence.display, evidence.stack, paper.bytes]);

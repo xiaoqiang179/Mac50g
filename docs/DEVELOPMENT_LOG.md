@@ -1300,3 +1300,9 @@ Append corrections with a clear reference to the original claim. See the
 
 - Open the AppKit sandbox inspector against an empty private log directory before launching the scripted peer. Require it to follow at least two different LCD events before the run ends, then verify the final selection, historical error, manual step, zero foreground keys, stack and private paper.
 - The opt-in test passed in 30 seconds with the real HP 50g ROM and no remote calls. The debugger read the growing JSONL while the worker ran. A reused directory skips the observer to avoid attaching to an unrelated recording.
+
+## 2026-12-27 — 0721 — Derive reviewable operations from a verified sandbox attempt
+
+- Capture a host-only source and typed proposal after a complete private answer with confirmed input. Rebuild numeric entries and commands from their canonical paths, including split entries. Translate a legible straight-line UserRPL body only after compilation and evaluation.
+- Keep the protected raw stack suffix, reject old-level dependencies, unsupported effects, unaccounted printing and incomplete claims. A restore or restart discards the earlier candidate. Candidate data and native document availability stay out of the provider and answer.
+- TypeScript compiled. All 50 targeted sandbox, source, review and compilation tests passed, including new cases for active attempts, unknown gestures, opaque programs, old levels and private printing.

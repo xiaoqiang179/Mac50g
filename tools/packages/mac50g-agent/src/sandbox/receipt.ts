@@ -20,6 +20,7 @@ const display = z.strictObject({
 });
 
 const frame = z.strictObject({
+  canOpenDocument: z.literal(true).optional(),
   role: z.literal('sandbox'), conversation: id, task: z.int().positive(),
   instance: id, session: id, revision: count, sequence: z.int().positive(),
   outcome: z.enum(['completed', 'screenChanged', 'romError', 'prompt', 'timedOut', 'stopped']),
