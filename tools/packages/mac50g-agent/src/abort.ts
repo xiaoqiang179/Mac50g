@@ -20,7 +20,7 @@ export class RunStopped extends Error {
 export class AgentAbortError extends Error {
   override readonly name = "AbortError";
 
-  constructor(message = "已取消") {
+  constructor(message = "Cancelled.") {
     super(message);
   }
 }
@@ -103,7 +103,7 @@ export function bindTimeoutSignal(
   }
   const timeout = new AbortController();
   const timer = setTimeout(() => {
-    timeout.abort(new RunStopped(`超过墙钟超时（${timeoutMs}ms）`, "timeout"));
+    timeout.abort(new RunStopped(`Wall-clock timeout after ${timeoutMs} ms`, "timeout"));
   }, timeoutMs);
   const dispose = () => clearTimeout(timer);
   if (!parent) return { signal: timeout.signal, dispose };

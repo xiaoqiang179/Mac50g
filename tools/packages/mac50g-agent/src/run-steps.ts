@@ -16,7 +16,7 @@ function attachHandbook(request: ModelRequest, handbook: HandbookContext | undef
   if (!handbook?.parts.length) return request;
   const messages = request.messages.slice();
   const user = messages[index];
-  if (user?.role !== 'user') throw new Error('手册必须关联本轮请求');
+  if (user?.role !== 'user') throw new Error('Manual context requires a user request in this turn');
   const prompt = typeof user.content === 'string' ? [{ type: 'text' as const, text: user.content }] : user.content;
   messages[index] = { role: 'user', content: [...prompt, ...handbook.parts] };
   // Keep the request separate so manual examples, numbers, and keys cannot grant write permission.

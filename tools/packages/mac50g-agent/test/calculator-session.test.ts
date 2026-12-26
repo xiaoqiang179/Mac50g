@@ -21,7 +21,7 @@ function fixture() {
 
 test("Only writes, cancellation, and atomic snapshots use the session token, and partial acceptance is preserved", async () => {
   const { session, calls, results } = fixture();
-  assert.throws(() => session.tools, /尚未锁定/);
+  assert.throws(() => session.tools, /does not hold the input lock/);
   await session.lock(3000);
   const tools = session.tools;
   const press = Object.freeze({ keys: ["one", "two"] });
@@ -31,7 +31,7 @@ test("Only writes, cancellation, and atomic snapshots use the session token, and
   await tools.callTool("read_stack_snapshot", Object.freeze({ token: "other" }));
   await tools.callTool("hold_key", { key: "leftShift", down: true });
   results.cancel = { ok: false, cancelled: false };
-  await assert.rejects(tools.callTool("cancel", { token: "other" }), /已过期/);
+  await assert.rejects(tools.callTool("cancel", { token: "other" }), /session has expired/);
   assert.deepEqual(calls, [
     ["lock_input", { ttlMs: 3000 }],
     ["press_keys", { ...press, token: "owner" }],
@@ -46,12 +46,12 @@ test("Stale handles cannot lock again, write, or close the next session", async 
   const { session, calls, results } = fixture();
   await session.lock(3000);
   const old = session.tools;
-  await assert.rejects(old.callTool("lock_input", {}), /不能/);
-  await assert.rejects(old.callTool("unlock_input", {}), /不能/);
+  await assert.rejects(old.callTool("lock_input", {}), /cannot manage the input lock/);
+  await assert.rejects(old.callTool("unlock_input", {}), /cannot manage the input lock/);
   await old.close();
   results.lock_input = { token: "new" };
   await session.lock(4000);
-  await assert.rejects(old.callTool("press_keys", { keys: ["two"] }), /已结束/);
+  await assert.rejects(old.callTool("press_keys", { keys: ["two"] }), /session has ended/);
   await old.close();
   await session.tools.callTool("cancel", {});
   assert.deepEqual(calls, [
@@ -82,16 +82,16 @@ test("Only one of 64 contenders can acquire the lock, and repeated cleanup share
     return { ok: true, locked: false };
   });
   const first = session.lock(30000);
-  await Promise.all(Array.from({ length: 63 }, () => assert.rejects(session.lock(30000), /使用输入锁/)));
+  await Promise.all(Array.from({ length: 63 }, () => assert.rejects(session.lock(30000), /already using the input lock/)));
   assert.deepEqual(calls, ["lock_input"]);
   assert.equal(session.acquired, false);
   lock.resolve({ token: "owner" });
   await first;
   assert.equal(session.acquired, true);
-  await assert.rejects(session.lock(30000), /使用输入锁/);
+  await assert.rejects(session.lock(30000), /already using the input lock/);
   const releases = Array.from({ length: 64 }, () => session.release());
   assert.equal(session.acquired, false);
-  await assert.rejects(session.lock(30000), /使用输入锁/);
+  await assert.rejects(session.lock(30000), /already using the input lock/);
   assert.deepEqual(calls, ["lock_input", "cancel"]);
   cleanup.resolve({ ok: true });
   for (const reply of await Promise.all(releases)) assert.deepEqual(reply, { cancelled: true, unlocked: true });
@@ -147,8 +147,8 @@ test("Cancellation racing a lock reply leaves no late lease and preserves a new 
   await session.close();
   await session.lock(30000);
   await old.close();
-  await assert.rejects(old.listTools(), /已结束/);
-  await assert.rejects(old.callTool("press_keys", { keys: ["one"] }), /已结束/);
+  await assert.rejects(old.listTools(), /session has ended/);
+  await assert.rejects(old.callTool("press_keys", { keys: ["one"] }), /session has ended/);
   assert.equal(session.acquired, true);
   assert.deepEqual(calls, ["lock_input", "lock_input", "cancel", "unlock_input", "lock_input"]);
   await session.close();
@@ -231,10 +231,10 @@ test("A local deadline, early host lock loss, or token rejection blocks further 
     }
     if (event === "cancel") {
       results.cancel = { ok: false };
-      await assert.rejects(handle.callTool("cancel", {}), /已过期/);
+      await assert.rejects(handle.callTool("cancel", {}), /session has expired/);
     }
     assert.equal(session.acquired, false);
-    await assert.rejects(handle.callTool("press_keys", { keys: ["one"] }), /已过期/);
+    await assert.rejects(handle.callTool("press_keys", { keys: ["one"] }), /session has expired/);
     assert.equal(calls.some(([name]) => name === "press_keys"), false);
     await session.close();
   }

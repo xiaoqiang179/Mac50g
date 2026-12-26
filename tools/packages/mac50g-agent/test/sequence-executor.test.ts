@@ -9,7 +9,7 @@ test('Expose only the authorized sequence tool without raw key or lock fallbacks
   const f = await fixture();
   assert.deepEqual(f.registered.tools, [sequenceTool]);
   for (const { name } of capabilities.filter(t => t.name !== 'execute_sequence')) {
-    await assert.rejects(f.registered.execute({ id: 'fake', name, arguments: {} }), /未开放/);
+    await assert.rejects(f.registered.execute({ id: 'fake', name, arguments: {} }), /tool is unavailable/);
   }
   const empty = createToolExecutor(capabilities, { ...f.context, sequence: undefined });
   assert.deepEqual(empty.tools, []);

@@ -45,11 +45,11 @@ export class CalculatorSession {
 
   get tools(): MCPToolHandle {
     const lease = this.lease;
-    if (!lease) throw new Error("计算器会话尚未锁定");
+    if (!lease) throw new Error("The calculator session does not hold the input lock");
     const invoke = async <T>(call: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal, method?: string) => {
-      if (this.lease !== lease) throw new Error("计算器会话已结束");
+      if (this.lease !== lease) throw new Error("The calculator session has ended");
       const remaining = lease.until - performance.now();
-      if (remaining <= 0 || lease.closing.signal.aborted) throw new Error("计算器会话已过期");
+      if (remaining <= 0 || lease.closing.signal.aborted) throw new Error("The calculator session has expired");
       // Abort pending calls so late receipts cannot reach a new session. Allow
       // explicit key release after cancellation.
       const signals = [lease.closing.signal];
@@ -72,7 +72,7 @@ export class CalculatorSession {
               (settled as { cancelled?: boolean } | null)?.cancelled !== true) throw error;
           result = settled;
         }
-        if (performance.now() >= lease.until) throw new Error("计算器会话已过期");
+        if (performance.now() >= lease.until) throw new Error("The calculator session has expired");
         return result;
       } finally {
         bound.dispose();
@@ -81,12 +81,12 @@ export class CalculatorSession {
     return {
       listTools: signal => invoke(stop => this.mcp.listTools(stop), signal),
       callTool: async (name, args, signal) => {
-        if (name === "lock_input" || name === "unlock_input") throw new Error("不能通过工具管理输入锁");
+        if (name === "lock_input" || name === "unlock_input") throw new Error("Tool calls cannot manage the input lock");
         const params = ownedTools.has(name) ? { ...args, token: lease.token } : args;
         const result = await invoke(stop => this.mcp.callTool(name, params, stop), signal, name);
         if (name === "cancel" && (result as LockResult | undefined)?.ok === false) {
           lease.closing.abort();
-          throw new Error("计算器会话已过期");
+          throw new Error("The calculator session has expired");
         }
         if (name === "get_status" && (result as { inputLocked?: boolean } | undefined)?.inputLocked === false) {
           lease.closing.abort();
@@ -101,8 +101,8 @@ export class CalculatorSession {
 
   async lock(ttlMs: number, signal?: AbortSignal): Promise<void> {
     throwIfAborted(signal);
-    if (this.waiting || this.lease || this.releasing) throw new Error("当前会话正在使用输入锁");
-    if (!Number.isSafeInteger(ttlMs) || ttlMs < 0 || ttlMs > MAX_LOCK_TTL_MS) throw new Error("输入锁时限无效");
+    if (this.waiting || this.lease || this.releasing) throw new Error("This session is already using the input lock");
+    if (!Number.isSafeInteger(ttlMs) || ttlMs < 0 || ttlMs > MAX_LOCK_TTL_MS) throw new Error("Invalid input lock duration");
     const started = performance.now();
     const ttl = ttlMs || DEFAULT_LOCK_TTL_MS;
     const request = this.waiting = new AbortController();
@@ -120,14 +120,14 @@ export class CalculatorSession {
         }, () => {});
         throw error;
       }
-      if (!granted(result)) throw new Error("lock_input 没有返回有效 token");
+      if (!granted(result)) throw new Error("lock_input did not return a valid token");
       // Count the lease from dispatch to avoid treating transport latency as extra time.
       const duration = result.ttlMs ?? ttl;
       const valid = typeof duration === "number" && Number.isSafeInteger(duration) && duration > 0;
       const until = valid ? started + Math.min(duration, ttl) : 0;
       if (performance.now() >= until) {
         await this.cleanup("unlock_input", result.token, 1000);
-        throw new Error("计算器会话已过期");
+        throw new Error("The calculator session has expired");
       }
       this.lease = { token: result.token, until, closing: new AbortController(), signal };
     } finally {

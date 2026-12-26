@@ -587,3 +587,11 @@ Append corrections with a clear reference to the original claim. See the
 - All 52 HTTP, model, CLI, and loop checks passed with local test doubles.
   Assertions cover invalid bodies, rejected client approval settings, model
   list failures, truncation, and malformed tool calls.
+
+## 2026-12-26 — 0665 — Use English for internal session and validation diagnostics
+
+- Updated host-generated lock, checkpoint, client, readback-schema, and
+  cancellation diagnostics. Preserved host-supplied MCP errors, model tool
+  descriptions, manual instructions, and the literal OCR markers.
+- TypeScript compiled and all 84 targeted session, command, sequence, manual,
+  trace, and localization tests passed. No live model was used.

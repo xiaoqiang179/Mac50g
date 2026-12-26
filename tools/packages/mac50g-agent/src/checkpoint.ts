@@ -20,7 +20,7 @@ interface Write extends Observation {
 }
 
 const uncertain = 'Previous input is unconfirmed. Check the stack or paper before sending any more keys.'
-const dialog = '未识别当前弹窗，暂停输入。请先重新读屏核对现场。'
+const dialog = 'Input paused because the dialog is unrecognized. Read the display again before continuing.'
 function newTask(intent: string) {
   return {
     intent, steps: [] as string[], completed: 0, writes: [] as Write[], observation: {} as Observation,
@@ -83,7 +83,7 @@ export function createCheckpoint(usedRevisions = new Set<string>()) {
         }
         const release = name === 'hold_key' && args.down === false
         const requested = name === 'press_keys' ? [...args.keys as string[]] : [String(args.key) + (release ? '↑' : '↓')]
-        if (active.busy) throw new Error('请等待上次输入完成。')
+        if (active.busy) throw new Error('Wait for the previous input to finish.')
         const powerOn = active.poweredOff && active.writes.length === 0 && name === 'press_keys' &&
           requested.length === 1 && requested[0] === 'on'
         if (!release && active.obscured && !powerOn) throw new Error(dialog)
@@ -165,7 +165,7 @@ export function createCheckpoint(usedRevisions = new Set<string>()) {
     },
     sequenceUsed: (revision: string) => usedRevisions.has(revision),
     useSequence(revision: string) {
-      if (usedRevisions.has(revision)) throw Error('该任务版本已执行。')
+      if (usedRevisions.has(revision)) throw Error('This task revision has already run.')
       usedRevisions.add(revision)
     },
     // Keep unapproved clarifications in this session. They cannot replace an

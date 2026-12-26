@@ -24,7 +24,7 @@ async function request(endpoint: URL, path: string, timeoutMs: number, signal?: 
       redirect: 'error',
       signal: bound.signal,
     });
-    if (!response.ok) throw new Error(`Ollama ${path} 返回 HTTP ${response.status}`);
+    if (!response.ok) throw new Error(`Ollama ${path} returned HTTP ${response.status}`);
     const result = await response.json();
     throwIfAborted(bound.signal);
     return result;

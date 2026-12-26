@@ -61,7 +61,7 @@ test('A failing cancellation callback preserves the original abort evidence and 
     onEvent() { throw Error('界面已关闭'); } }), /界面已关闭/);
   const row = end();
   assert.equal(row.status, 'error');
-  assert.equal((row.error as { message: string }).message, '已取消');
+  assert.equal((row.error as { message: string }).message, 'Cancelled.');
 });
 
 test('A failed end event never writes a second final state', async () => {

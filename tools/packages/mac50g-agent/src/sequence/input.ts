@@ -86,9 +86,9 @@ export function parseLiteral(text: string): Literal | undefined {
 // Strict objects make the branches exclusive. Model calls and replay
 // share the schema and reject extra fields.
 export const sequenceStepSchema = z.union([
-  z.strictObject({ push: z.string().min(1).refine(text => !!parseLiteral(text), '需要单个完整的 HP 对象')
+  z.strictObject({ push: z.string().min(1).refine(text => !!parseLiteral(text), 'Expected a single complete HP object')
     .describe('一个数、数值列表、向量、矩阵、复数或带单引号的代数式或变量名。保留原文精度') }),
-  z.strictObject({ cmd: z.string().regex(operation, '需要一个命令名或运算符')
+  z.strictObject({ cmd: z.string().regex(operation, 'Expected one command name or operator')
     .describe('单条 HP 命令或运算符，操作数已在栈上') }),
   z.strictObject({ keys: z.array(z.enum(HP50G_KEYS)).min(1)
     .describe('依次按下并释放的真实键名，不自动补 ENTER') }),
@@ -104,7 +104,7 @@ export type SequenceInput = z.infer<typeof sequenceInputSchema>;
 // preflight still enforces permissions.
 export function sequenceToolAfter(completed: number): MCPToolInfo {
   const remaining = MAX_SEQUENCE_STEPS - completed;
-  if (!Number.isSafeInteger(completed) || completed < 0 || remaining < 1) throw Error('没有可提交的操作步数');
+  if (!Number.isSafeInteger(completed) || completed < 0 || remaining < 1) throw Error('No steps remain for submission');
   const schema = completed ? sequenceInputSchema.extend({ steps: sequenceInputSchema.shape.steps.max(remaining) }) : sequenceInputSchema;
   const { $schema, ...inputSchema } = z.toJSONSchema(schema, { io: 'input' });
   return {

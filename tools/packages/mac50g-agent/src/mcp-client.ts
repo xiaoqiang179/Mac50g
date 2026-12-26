@@ -38,7 +38,7 @@ export class Mac50gMCPClient implements MCPToolHandle {
 
   async listTools(signal?: AbortSignal): Promise<MCPToolInfo[]> {
     if (!this.client) {
-      throw new Error("MCP 客户端未连接");
+      throw new Error("The MCP client is not connected");
     }
     throwIfAborted(signal);
     const result = await this.client.listTools(undefined, signal ? { signal } : undefined);
@@ -55,7 +55,7 @@ export class Mac50gMCPClient implements MCPToolHandle {
     signal?: AbortSignal,
   ): Promise<unknown> {
     if (!this.client) {
-      throw new Error("MCP 客户端未连接");
+      throw new Error("The MCP client is not connected");
     }
     throwIfAborted(signal);
     const result = await this.client.callTool(
@@ -65,7 +65,7 @@ export class Mac50gMCPClient implements MCPToolHandle {
     );
     const text = extractText(result);
     if (result.isError) {
-      throw new Error(text || `工具 ${name} 调用失败`);
+      throw new Error(text || `MCP tool ${name} failed`);
     }
     try {
       return JSON.parse(text);

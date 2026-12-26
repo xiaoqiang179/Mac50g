@@ -23,7 +23,7 @@ export function createToolExecutor(hostTools: MCPToolInfo[], context: ToolContex
   return {
     tools: supported ? [sequenceTool] : [],
     async execute(call) {
-      if (!supported || call.name !== sequenceTool.name) throw Error('本轮未开放该工具');
+      if (!supported || call.name !== sequenceTool.name) throw Error('This tool is unavailable for the current turn');
       return sequence.execute(call.arguments, context);
     },
   };
