@@ -107,7 +107,10 @@ export function applyActivityEvent(entries: ActivityEntry[], event: StreamEvent)
       else entry.tool.status = 'error'
       return
     }
-    if (event.name === 'execute_sequence') entry.tool.status = sequenceStatus(event.result, event.error)
+    if (event.name === 'execute_sequence') {
+      entry.tool.status = sequenceStatus(event.result, event.error)
+      entry.tool.errorText = event.errorText
+    }
     else if (event.name === 'read_calculator' && !validReadback(event.result)) entry.tool.status = 'error'
     else entry.tool.status = event.error ? 'error' : 'done'
     entry.tool.error = event.error

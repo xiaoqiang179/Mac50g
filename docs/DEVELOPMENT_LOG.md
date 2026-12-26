@@ -503,3 +503,11 @@ Append corrections with a clear reference to the original claim. See the
 - Compared listTools over an in-memory transport before and after translation.
   Removing descriptions produced identical results including constraints and
   defaults. The MCP type check and all 17 tests passed without a calculator.
+
+## 2026-12-26 — 0656 — Translate sequence details when switching languages
+
+- Tool cards select a localized explanation from optional errorText and fall back
+  to the original message for older streams. The original receipt and input status
+  remain unchanged. Recognize exact protocol markers only within six soft-key slots.
+- The web type check, 60 tests, and production build passed. Covered English and
+  Chinese cards, switching back, legacy messages, and literal markers in LCD text.

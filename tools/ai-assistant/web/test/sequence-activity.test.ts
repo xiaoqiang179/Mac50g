@@ -314,3 +314,39 @@ test('preserve explicit states and evidence with no key presses and report absen
   completeMessage(message, localAnswer)
   assert.equal(message.evidence, prior)
 })
+
+test('switch local failure explanations live without changing receipts or exposing other locales', () => {
+  const entries = reactive<ActivityEntry[]>([])
+  const errorText = { en: 'The operation was not approved. No keys were sent.', 'zh-Hans': '本次操作未获确认，未发送按键。' }
+  const result = { status: 'rejected', total: 3, executed: 0, steps: [],
+    error: { code: 'review_declined', step: null, inputSent: false, message: 'Recorded text' } }
+  applyActivityEvent(entries, { ...call, type: 'tool_start' })
+  applyActivityEvent(entries, { ...call, type: 'tool_result', result, errorText, error: result.error.message })
+  const entry = entries[0]
+  assert.ok(entry.type === 'tool')
+  const detail = computed(() => entry.tool.detail)
+  assert.ok(detail.value.includes(errorText['zh-Hans']))
+  language.value = 'en'
+  assert.ok(detail.value.includes(errorText.en))
+  assert.doesNotMatch(detail.value, /Recorded text|\p{Script=Han}/u)
+  assert.equal(entry.tool.status, 'rejected')
+  assert.equal(entry.tool.error, 'Recorded text')
+  assert.deepEqual(entry.tool.result, result)
+  language.value = 'zh-Hans'
+  assert.ok(detail.value.includes(errorText['zh-Hans']))
+  assert.equal(toolDetail(name, result, undefined, { en: '', 'zh-Hans': '  ' }).split('\n').at(-1), 'Recorded text')
+})
+
+test('preserve the LCD body, original menu labels, and each of the six soft-key slots across languages', () => {
+  const slots = ['EDIT', '[空]', '[未识别]', '', '[空]X', 'CLEAR']
+  const result = { ...completed, display: { text: '1: [未识别] [空]', softkeys: [...slots] } }
+  for (const tool of ['read_calculator', 'execute_sequence']) {
+    language.value = 'en'
+    const en = toolDetail(tool, result)
+    assert.ok(en.includes(result.display.text))
+    assert.ok(en.includes('F1 · EDIT  F2 · —  F3 · [unrecognized]  F4 · —  F5 · [空]X  F6 · CLEAR'))
+    language.value = 'zh-Hans'
+    assert.ok(toolDetail(tool, result).includes('F3 · [未识别]'))
+    assert.deepEqual(result.display.softkeys, slots)
+  }
+})

@@ -125,6 +125,7 @@ export const en = {
   unknownObject: 'Unrecognized object',
   paperDelta: 'New printer output · {0} bytes',
   'tool.search_hp50g_manual': 'Search the HP 50g manual',
+  unknownSoftkey: '[unrecognized]',
   displayUnavailable: 'Display unavailable',
   page: 'PDF page {0}',
   printedPage: ' (manual {0})',

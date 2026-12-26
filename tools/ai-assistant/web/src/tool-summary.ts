@@ -1,4 +1,4 @@
-import { hasTranslation, t, type TextKey } from './i18n.js'
+import { hasTranslation, language, t, type TextKey } from './i18n.js'
 import type { ToolCallRecord, ToolStatus } from './types.js'
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -39,7 +39,12 @@ function validDisplay(display: unknown): display is { text: string; softkeys: st
 function displayLines(display: unknown): string[] {
   if (!validDisplay(display)) return [t('displayUnavailable')]
   const { text, softkeys } = display
-  return [t('display', text), softkeys.map((key, i) => `F${i + 1} · ${key || '—'}`).join('  ')]
+  // These are protocol markers only in the six menu slots. Keep the LCD body verbatim.
+  const labels = softkeys.map((key, i) => {
+    const label = key === '[未识别]' ? t('unknownSoftkey') : key === '[空]' || !key ? '—' : key
+    return 'F' + (i + 1) + ' · ' + label
+  })
+  return [t('display', text), labels.join('  ')]
 }
 
 export function validReadback(result: unknown): boolean {
@@ -89,7 +94,7 @@ function stepLabel(value: unknown): string {
   return Array.isArray(keys) && keys.every(key => typeof key === 'string') ? keys.join(' ') : '—'
 }
 
-function sequenceDetail(result: Record<string, unknown>, error?: string): string {
+function sequenceDetail(result: Record<string, unknown>, error?: string, errorText?: ToolCallRecord['errorText']): string {
   const status = sequenceStatus(result, error)
   const lines = [status === 'executed' ? t('checkingGoal') : status === 'unknown' ? t('sequenceUnknown') : toolStatusLabel(status)]
   if (Number.isSafeInteger(result.executed) && Number.isSafeInteger(result.total)) {
@@ -101,7 +106,10 @@ function sequenceDetail(result: Record<string, unknown>, error?: string): string
     if (wake === 'sent' || wake === 'unknown') lines.push('ON · ' + t(wake === 'sent' ? 'sent' : 'sentUnknown'))
     if (Number.isSafeInteger(step)) lines.push(`${t('sequenceIssue', step)} · ${sent}`)
     else if (!wake) lines.push(sent)
-    if (typeof message === 'string') lines.push(message)
+    // Language changes redraw only the explanation, never the captured result or the send state.
+    const detail = errorText?.[language.value]
+    if (typeof detail === 'string' && detail.trim()) lines.push(detail)
+    else if (typeof message === 'string') lines.push(message)
   }
   // Expand only attempted operations with their own snapshots. Exclude unexecuted steps and stale frames after failure.
   if (Array.isArray(result.steps)) {
@@ -146,11 +154,11 @@ function handbookDetail(result: Record<string, unknown>): string {
   return lines.join('\n')
 }
 
-export function toolDetail(name: string, result: unknown, error?: string): string {
+export function toolDetail(name: string, result: unknown, error?: string, errorText?: ToolCallRecord['errorText']): string {
   const r = asRecord(result)
   switch (name) {
     case 'execute_sequence':
-      return sequenceDetail(r, error)
+      return sequenceDetail(r, error, errorText)
     case 'read_calculator':
       if (r.shutdown === true && validReadback(r)) return t('readPoweredOff')
       return [...stackLines(r.stack), '', ...displayLines(r.display)].join('\n')
@@ -190,7 +198,7 @@ export function buildToolRecord(
     },
     get detail() {
       if (name === 'execute_sequence' || name === 'read_recap') {
-        return this.status === 'running' ? '' : toolDetail(name, this.result, this.error)
+        return this.status === 'running' ? '' : toolDetail(name, this.result, this.error, this.errorText)
       }
       const original = name === 'search_hp50g_manual' && asRecord(this.result).format === 'original-v1'
       if (this.error && !original) return this.error

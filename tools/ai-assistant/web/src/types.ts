@@ -40,6 +40,7 @@ export interface ToolCallRecord {
   readonly title: string
   readonly detail: string
   error?: string
+  errorText?: Record<Language, string>
   result?: unknown
   status: ToolStatus
 }
@@ -104,7 +105,8 @@ export type StreamEvent =
   | { type: 'run_started'; runId: string }
   | ({ type: 'status' } & Feedback)
   | { type: 'tool_start'; id: string; name: string; args: Record<string, unknown> }
-  | { type: 'tool_result'; id: string; name: string; args: Record<string, unknown>; result?: unknown; error?: string }
+  | { type: 'tool_result'; id: string; name: string; args: Record<string, unknown>; result?: unknown
+      error?: string; errorText?: Record<Language, string> }
   | { type: 'reasoning_delta'; text: string }
   | { type: 'answer_delta'; text: string }
   | ({ type: 'evidence' } & Evidence)

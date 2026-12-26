@@ -127,6 +127,7 @@ export const zhHans: typeof en = {
   unknownObject: '未识别对象',
   paperDelta: '本次纸带新增 {0} 字节',
   'tool.search_hp50g_manual': '查询 HP 50g 手册',
+  unknownSoftkey: '[未识别]',
   displayUnavailable: '屏幕不可用',
   page: 'PDF 第 {0} 页',
   printedPage: '（手册 {0}）',
