@@ -1161,3 +1161,20 @@ Append corrections with a clear reference to the original claim. See the
   Check the release helper independently with 102 actual matrix edges,
   four restores and 13 LCD dumps identical to the debug test frames.
   Next, finish plot geometry, packaged app and full regression checks.
+
+## 2026-12-26 — 0707 — Compare the sandbox graph with its actual plot window
+
+- Hold left Shift and tap F2 to inspect WIN on the private calculator.
+  In a separate probe, two sequential taps left the stack on screen.
+  Verify the displayed horizontal range of −6.5 to 6.5 and vertical
+  range of −3.9 to 4. Compare the rendered sine trace within one pixel
+  at all 98 columns clear of the axis and ticks. Pass both batch tests.
+- Build the app bundle. Run its private helper independently and confirm
+  102 matrix edges and four restores. Match all 13 selected key, program
+  and error displays to the debug tests and release run.
+- Launch the isolated AppKit debug app twice. Compare all 10,480 pixels
+  per display with the independent captures, the PBM with the text
+  dump, and the JSON with all six slots. Verify independent recovery
+  and Memory Clear prompts, then matching Memory Clear frames after
+  a private F6 and restore. Verify all four helper processes exited.
+  Finish the complete foreground and Swift regressions before S4 signoff.

@@ -102,6 +102,24 @@ final class SandboxBatchTests: XCTestCase {
         ], on: current)
         XCTAssertTrue(back.screen?.display.text.contains("1: 42") == true)
         XCTAssertEqual(back.screen?.stack?.count, 1)
+        let win = try await sandbox.run([
+            .init(gestures: [.chord([.leftShift, .soft2])], expecting: .init(kind: .mainStack, modifiers: 0))
+        ], on: current)
+        let window = try XCTUnwrap(win.screen)
+        try window.dumpExperiment("window")
+        XCTAssertEqual(window.display.kind, .form)
+        let settings = window.display.text
+        XCTAssertTrue(settings.contains("H−View: −6.5 6.5"), window.display.text)
+        XCTAssertTrue(settings.contains("V−View:−3.9 4."), window.display.text)
+        // The window places the origin at (65,40) with ten pixels per unit. Exclude the axis and ticks.
+        for x in 0..<131 {
+            let y = Int((40 - 10 * sin(Double(x - 65) / 10)).rounded())
+            if abs(y - 40) < 4 { continue }
+            XCTAssertTrue((y - 1...y + 1).contains { graph.pixels[$0 * 131 + x] == 1 },
+                          "The graph misses the sine trace at column \(x).")
+        }
+        let exit = try await sandbox.run([.keys([.on], expecting: .init(kind: .form))], on: current)
+        XCTAssertEqual(exit.screen?.stack, back.screen?.stack)
         let error = try await sandbox.run([.keys([.add, .nine, .enter])], on: current)
         XCTAssertEqual(error.outcome, .romError)
         XCTAssertEqual(error.confirmed, [.tap(.add)])
