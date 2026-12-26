@@ -1,11 +1,12 @@
 import Foundation
 import Mac50gHost
 
-/// Only this adapter owns the helper. Its only foreground dependency is the original, verified ROM.
+/// Only this adapter owns the helper. Export goes through the local document chooser.
 @MainActor
 final class SandboxAgent {
     private let foreground: EmulatorSession
     private let sandbox: CalculatorSandbox
+    private weak var documents: CalculatorDocumentCoordinator?
     private var route: SandboxRoute?
     private var checkpoints: [(name: String, handle: SandboxCheckpoint)] = []
     private var inFlight = false
@@ -16,8 +17,10 @@ final class SandboxAgent {
     var processIdentifier: Int32? { sandbox.processIdentifier }
     #endif
 
-    init(foreground: EmulatorSession, executableURL: URL? = Bundle.main.executableURL) {
+    init(foreground: EmulatorSession, executableURL: URL? = Bundle.main.executableURL,
+         documents: CalculatorDocumentCoordinator? = nil) {
         self.foreground = foreground
+        self.documents = documents
         sandbox = CalculatorSandbox(executableURL: executableURL)
     }
 
@@ -54,10 +57,32 @@ final class SandboxAgent {
             if current != generation || sandbox.processIdentifier == nil { retire() }
         }
         do {
+            if case let .handoff(source, openDocument) = request.action {
+                let active = try activeRoute(for: request.owner)
+                guard active.launch.instanceID == source.instance, active.sessionID == source.session,
+                      active.stateRevision == source.revision else { throw SandboxError.wrongSession }
+                try await sandbox.verifySource(on: active, expectedSequence: source.sequence)
+                try Task.checkCancellation()
+                guard current == generation else { throw SandboxError.wrongSession }
+                if !openDocument { return try JSONEncoder().encode(["ready": true]) }
+                guard let documents, documents.current != nil else { throw SandboxError.accessDenied }
+                let opened = await documents.openSandbox {
+                    // A native panel pumps the main run loop. Check the owner again after the user responds.
+                    try Task.checkCancellation()
+                    guard current == self.generation, self.route == active else { throw SandboxError.wrongSession }
+                    let file = try await self.sandbox.takeDocument(on: active, expectedSequence: source.sequence)
+                    guard current == self.generation else { throw SandboxError.wrongSession }
+                    self.retire()
+                    return file
+                }
+                // Saving can succeed before the user cancels the separate switch. Release stale handles then too.
+                return try JSONEncoder().encode(["opened": opened, "retired": sandbox.processIdentifier == nil])
+            }
             let reply = try await execute(request)
             try Task.checkCancellation()
             guard current == generation else { throw SandboxError.wrongSession }
-            guard let reply else { return Data("{}".utf8) }
+            guard var reply else { return Data("{}".utf8) }
+            if documents?.current != nil { reply.canOpenDocument = true }
             let encoder = JSONEncoder()
             encoder.outputFormatting = .withoutEscapingSlashes
             return try encoder.encode(reply)
@@ -73,6 +98,7 @@ final class SandboxAgent {
 
     private func execute(_ request: SandboxAgentRequest) async throws -> Receipt? {
         switch request.action {
+        case .handoff: throw SandboxError.invalidFrame
         case .start:
             let fresh = route?.launch.owner.conversationID != request.owner.conversationID
             if fresh {
@@ -163,6 +189,7 @@ final class SandboxAgent {
 
 // Explicitly project only the clean device's evidence. Never encode a machine snapshot or a helper request.
 private struct Receipt: Encodable {
+    var canOpenDocument: Bool?
     let role: String
     let conversation: String
     let task: UInt64

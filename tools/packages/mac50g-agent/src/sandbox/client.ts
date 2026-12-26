@@ -60,7 +60,8 @@ export function privateSandbox(socket: Socket): SandboxConnection {
       await (connected ??= connect());
       throwIfAborted(signal);
       const result = await client.callTool({ name: 'sandbox', arguments: input }, undefined,
-        { signal, timeout: 40_000 });
+        // A native save panel and the normal unsaved-document choice can outlive a device command.
+        { signal, timeout: input.action === 'document' ? 600_000 : 40_000 });
       if (result.isError) {
         const item = Array.isArray(result.content) ? result.content[0] : undefined;
         throw new SandboxFailure(item?.type === 'text' && /^[A-Za-z]{1,48}$/.test(item.text) ? item.text : 'disconnected');

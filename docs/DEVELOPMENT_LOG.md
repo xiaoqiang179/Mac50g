@@ -1318,3 +1318,9 @@ Append corrections with a clear reference to the original claim. See the
 - Use an AppKit save panel before detaching the worker. Publish a private file under a new name with exclusive atomic rename, verify its contents and enter the standard save and switch flow. Guard against destination aliases, concurrent changes and a second Save As targeting the incoming document.
 - Panel cancellation leaves the sandbox available. A later cancelled switch keeps the verified file and original work. Exercise failed saves, activation rollback, recovery copies, untitled work and reopening both calculators.
 - Passed 29 document, session and localization tests, including eight new cases. With scripted dialog choices and the actual window controller, HP 50g ROM 2.15 reopened at 73 with an empty roll, returned to the original recovery prompt and reopened again at 73.
+
+## 2026-12-27 — 0724 — Bind native handoff requests to the current private receipt
+
+- Allow only the trusted local session to recheck or detach its exact owner, instance, session, state revision and sequence. Keep the destination, document and native authorization off the agent channel. No model tools expose either action.
+- Connect document-capable windows to the native chooser. Keep the reservation across panel reentrancy, retire the source after detaching and fence an ambiguous response before any further experiment.
+- Passed 17 isolated Swift tests on HP 50g ROM 2.15 and 14 Node tests. Coverage includes repeated passive verification, forged destinations, disabled access, same-session staleness, cancellation before and after freezing, malformed replies and loss of the transfer acknowledgment.

@@ -6,6 +6,12 @@ struct SandboxAgentRequest: Decodable {
     enum Action {
         case start, observe, save, restore(String), restart, close
         case run([SandboxSegment])
+        case handoff(Source, openDocument: Bool)
+    }
+
+    struct Source {
+        let instance, session: UUID
+        let revision, sequence: UInt64
     }
 
     let owner: SandboxOwner
@@ -19,12 +25,22 @@ struct SandboxAgentRequest: Decodable {
         guard (1...9_007_199_254_740_991).contains(task) else { throw SandboxError.invalidFrame }
         owner = SandboxOwner(conversationID: conversation, taskRevision: task)
         let common = ["conversation", "task", "action"]
-        switch try fields.decode(String.self, forKey: "action") {
+        let name = try fields.decode(String.self, forKey: "action")
+        switch name {
         case "start": try fields.only(common); action = .start
         case "observe": try fields.only(common); action = .observe
         case "save": try fields.only(common); action = .save
         case "restart": try fields.only(common); action = .restart
         case "close": try fields.only(common); action = .close
+        case "verify", "document":
+            // These fields can only narrow the active route. Paths and snapshots are native-only.
+            try fields.only(common + ["instance", "session", "revision", "sequence"])
+            let source = try Source(instance: fields.decode(UUID.self, forKey: "instance"),
+                                    session: fields.decode(UUID.self, forKey: "session"),
+                                    revision: fields.decode(UInt64.self, forKey: "revision"),
+                                    sequence: fields.decode(UInt64.self, forKey: "sequence"))
+            guard source.sequence > 0 else { throw SandboxError.invalidFrame }
+            action = .handoff(source, openDocument: name == "document")
         case "restore":
             try fields.only(common + ["checkpoint"])
             action = .restore(try fields.decode(String.self, forKey: "checkpoint"))

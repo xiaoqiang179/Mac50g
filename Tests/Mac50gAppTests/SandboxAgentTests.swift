@@ -44,6 +44,40 @@ final class SandboxAgentTests: XCTestCase {
 
     #if DEBUG
     @MainActor
+    func testHandoffRechecksTheExactPrivateSourceAndRejectsInjectedDestinations() async throws {
+        let pair = try SandboxROMPair()
+        defer { pair.stop() }
+        let client = Client(pair.foreground)
+        defer { client.agent.stop() }
+        try await pair.boot(mirrored: false)
+        let before = pair.nativeTrace
+        _ = try await client.call("start")
+        _ = try await client.run(["soft6"])
+        _ = try await client.run(["soft6"])
+        let home = try await client.run(["mode", "soft2", "down", "soft6", "soft6", "five", "enter"])
+        XCTAssertTrue(home.display?.text.contains("1: 5") == true)
+        let source: [String: Any] = ["instance": home.instance, "session": home.session,
+                                     "revision": home.revision, "sequence": home.sequence]
+        for field in ["path", "keys", "grant", "role", "snapshot", "url"] {
+            try await client.reject(.invalidFrame, "document", source.merging([field: "forged"]) { _, new in new })
+        }
+        for field in ["conversation", "task", "instance", "session", "revision", "sequence"] {
+            var stale = source
+            if ["task", "revision", "sequence"].contains(field) { stale[field] = home.sequence + 1 }
+            else { stale[field] = UUID().uuidString }
+            try await client.reject(.wrongSession, "verify", stale)
+        }
+        for _ in 0..<2 {
+            let data = try await client.send("verify", source)
+            XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: data), ["ready": true])
+        }
+        try await client.reject(.accessDenied, "document", source)
+        _ = try await client.call("observe")
+        try await client.reject(.wrongSession, "verify", source)
+        XCTAssertEqual(before, pair.nativeTrace)
+    }
+
+    @MainActor
     func testCleanMachineNeverExposesForegroundHomeStackOrPaper() async throws {
         let pair = try SandboxROMPair()
         defer { pair.stop() }
@@ -264,7 +298,7 @@ private final class Client {
         agent = SandboxAgent(foreground: foreground, executableURL: executableURL)
     }
 
-    private func send(_ action: String, _ fields: [String: Any]) async throws -> Data {
+    func send(_ action: String, _ fields: [String: Any]) async throws -> Data {
         var body: [String: Any] = ["conversation": conversation, "task": task, "action": action]
         body.merge(fields) { _, new in new }
         return try await agent.respond(to: JSONSerialization.data(withJSONObject: body))

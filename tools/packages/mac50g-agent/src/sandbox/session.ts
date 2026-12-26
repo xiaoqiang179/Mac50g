@@ -31,6 +31,46 @@ export class SandboxSession {
   current(task: number) { return !this.retired && task === this.task; }
   saved() { return Array.from(this.checkpoints.keys()); }
 
+  owns(source: Scope) {
+    return this.current(source.task) && this.access === 'explore' && !this.uncertain &&
+      this.owner?.task === source.task && isDeepStrictEqual(this.last, source);
+  }
+
+  // The host may only verify or relinquish the exact receipt it already holds.
+  // No file name, device handle or model-supplied arguments cross this boundary.
+  async handoff(source: Scope, action: 'verify' | 'document', signal?: AbortSignal) {
+    throwIfAborted(signal);
+    if (this.busy || !this.owns(source)) throw new SandboxFailure('wrongSession');
+    const { conversation, task, instance, session, revision, sequence } = source;
+    this.busy = true;
+    try {
+      const result = await abortable(this.connection.call({
+        conversation, task, instance, session, revision, sequence, action,
+      }, signal), signal);
+      throwIfAborted(signal);
+      if (!this.owns(source)) throw new SandboxFailure('wrongSession');
+      if (action === 'verify') {
+        if (!isDeepStrictEqual(result, { ready: true })) throw new SandboxFailure('invalidFrame');
+        return true;
+      }
+      if (isDeepStrictEqual(result, { opened: false, retired: false })) return false;
+      const opened = isDeepStrictEqual(result, { opened: true, retired: true });
+      if (!opened && !isDeepStrictEqual(result, { opened: false, retired: true })) throw new SandboxFailure('invalidFrame');
+      this.owner = undefined;
+      this.checkpoints.clear();
+      return opened;
+    } catch (error) {
+      // Lost acknowledgments must never trigger an automatic second save or reuse a frozen machine.
+      if (action === 'document') {
+        this.uncertain = { conversation, task };
+        this.checkpoints.clear();
+      }
+      throw error;
+    } finally {
+      this.busy = false;
+    }
+  }
+
   async close() {
     if (this.retired) return;
     this.retired = true;

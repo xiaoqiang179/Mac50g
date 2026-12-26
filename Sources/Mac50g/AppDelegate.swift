@@ -531,7 +531,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             guard let socketPath = controlService?.socketPath, let emulatorSession else { return nil }
             let controller = AIAssistantViewController(
                 controlSocketPath: socketPath,
-                sandboxDevice: SandboxAgent(foreground: emulatorSession)
+                sandboxDevice: SandboxAgent(foreground: emulatorSession, documents: documents)
             )
             aiAssistantViewController = controller
             return WorkspacePanel(tool: tool, content: controller)
