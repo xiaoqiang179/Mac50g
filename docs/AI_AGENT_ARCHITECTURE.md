@@ -24,11 +24,12 @@ next to the input field. Clearing the stack always requires separate confirmatio
 This is the sole current design document for phase 5. It distinguishes intended
 behavior, prototype evidence, and outstanding work.
 
-**[Dual-instance sandbox](#dual-instance-sandbox) — S1 and S2 verified on 2026-12-26.**
+**[Dual-instance sandbox](#dual-instance-sandbox) — S1–S3 verified on 2026-12-26.**
 The app can start a private HP 50g, copy an authorized foreground session and
-restore the sandbox's own checkpoints. Only native diagnostics and tests use
-this path. The model still uses the existing foreground tools.
-[S3](#sandbox-implementation-plan) covers follow-up lookups and screen observations.
+restore its own checkpoints. Native diagnostics can read the private display
+outside the main stack. Offline tests consult the manuals between actions.
+The model still uses the existing foreground tools.
+[S4](#sandbox-implementation-plan) covers sandbox input and UserRPL.
 
 **Release acceptance is still pending.** Batches
 [01](#01-freeze-the-baseline-and-scoring-rules),
@@ -277,7 +278,7 @@ replace the original text or authorize an operation.
   limits text to 48 KiB including citations and captions, raw PNG data to 2 MiB, and
   standalone images to 24. Skip whole blocks or images that exceed a limit. The first
   call excludes inline symbols and crops of original pages. The
-  [sandbox design](#exploration-loop) adds follow-up lookups within the same turn.
+  [sandbox reader](#exploration-loop) also supports follow-up lookups.
 - The prototype queried a local Qwen3-VL-Embedding-2B-8bit vector index with the
   original request and selected the top five blocks and their standalone figures.
   The first call keeps this baseline. Record the blocks and images actually used,
@@ -891,6 +892,36 @@ Request + current observation → model chooses the next action
   Report the specific obstacle if exploration stops. Keep an unsupported action
   distinct from a mixed request in the user-facing explanation.
 
+**Available in S3**
+
+- Create one [manual reader](../tools/packages/mac50g-agent/src/handbook.ts)
+  per task. Search with a new term, follow the preceding or next passage,
+  or request a region on a physical PDF page from an attached block.
+  Resolve the book, PDF digest, page range and block together. A missing
+  figure leaves the original text available. The task allows 48 KiB of text
+  and up to 24 images totaling at most 2 MiB across searches and page requests. Keep the reader
+  across restores. Discard canceled, superseded and stale results.
+- Use the [51 physical key legends](../Sources/Mac50g/SandboxKeyLegends.swift)
+  for printed labels. The [display reader](../Sources/Mac50g/SandboxDisplay.swift)
+  reports text, screen type, visible selection when clear, modifiers and
+  F1–F6 in order. Distinguish labeled, blank and unreadable slots from an
+  absent menu. The same printed key can have different actions on each page.
+  Check ambiguous search results against neighboring labels and the original
+  passage. Ranking alone cannot resolve homonyms.
+- A [sandbox observation](../Sources/Mac50g/SandboxScreen.swift) requires two
+  consecutive matching idle samples with no pending input. Recheck the route
+  and sequence after recognition. Preserve the LCD image for graphs, partial
+  text and two-dimensional math. Only a verified RPN main display with all
+  objects captured supplies the stack. Other views have no stack, even
+  when old levels are visible behind a dialog. Compare the pixels of each
+  soft key. Count new paper only within one state revision on the same
+  roll with an unchanged prefix.
+
+The [debug CLI](emulator/DEBUG_CLI.md#check-both-hp-50g-displays) can save
+the visible observation and keyboard separately from the pixel dump.
+This internal interface leaves the foreground result schema unchanged.
+Model-directed requests and private disclosure checks remain in S5.
+
 ### Results and handoff
 
 Label each receipt with its device role, instance, ROM session, conversation,
@@ -928,7 +959,7 @@ private content out of redacted exports.
 
 ## Sandbox implementation plan
 
-**S1 and S2 passed. Continue with S3.** Work through the stages in order on
+**S1–S3 passed. Continue with S4.** Work through the stages in order on
 HP 50g ROM 2.15. Keep the foreground assistant usable after every change. Record
 evidence and outstanding limits in the [development log](DEVELOPMENT_LOG.md)
 before checking off a stage. Keep the [sequence migration](#refactoring-plan)
@@ -970,7 +1001,7 @@ results and scores separate.
   See the [native checks](DEVELOPMENT_LOG.md#2026-12-26--0695--copy-the-foreground-and-restore-private-sandbox-checkpoints)
   and [packaged app checks](DEVELOPMENT_LOG.md#2026-12-26--0696--verify-sandbox-copy-and-recovery-in-the-app).
 
-- [ ] **S3 — Make manuals and screens available during exploration.** Add
+- [x] **S3 — Make manuals and screens available during exploration.** Add
   follow-up retrieval, physical key legends and observations outside the main
   stack. Keep the existing foreground result schema intact.
 
@@ -978,6 +1009,16 @@ results and scores separate.
   soft-key slots, changing menu labels, an editor, an error dialog and a graph.
   Compare the reported text and labels with actual LCD dumps. Check that the
   main stack becomes readable again after leaving a form.
+
+  **Evidence.** The [ROM test](../Tests/Mac50gAppTests/SandboxScreenTests.swift)
+  recorded 29 screens, including the two Equation Writer menus, a Too Few
+  Arguments dialog over level one, PICTURE and a plotted curve. The main
+  stack returned to 73. The [offline lookup test](../tools/evals/README.md#sandbox-manual-and-lcd-checks)
+  used both local vectors and keywords in separate runs. Both initially
+  found the matrix operation for `TRACE`. Searching with adjacent labels
+  reached G438 in the User's Guide, PDF 443–444. The test chose the queries
+  and keys. See the [manual checks](DEVELOPMENT_LOG.md#2026-12-26--0701--check-manual-lookups-during-live-sandbox-navigation)
+  and [packaged app checks](DEVELOPMENT_LOG.md#2026-12-26--0702--verify-s3-observations-in-the-packaged-app).
 
 - [ ] **S4 — Exercise keys and UserRPL on the sandbox ROM.** Implement bounded
   gestures, batches, program entry, execution and recovery using deterministic

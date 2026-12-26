@@ -21,7 +21,7 @@ dist/Mac50g.app/Contents/MacOS/Mac50g --rom "${HP50G_ROM:?}" \
 | `--debug-host-keyboard` | Replay a [physical keyboard event script](KEYBOARD_SHORTCUTS.md#developer-verification) to check shortcut mappings. |
 | `--debug-wait-ms`, `--debug-settle-ms`, `--debug-timeout-ms` | Set the startup delay, settling time after input, and overall timeout. Each accepts 0–60000 ms. |
 | `--debug-dump-lcd` | Wait for a fresh frame after settling, with the CPU still running. A `.pbm` captures the pixel matrix. A `.txt` also records dimensions, display power, contrast, annunciators, and frame number. |
-| `--debug-dump-sandbox-lcd` | Save the private HP 50g helper’s LCD as `.txt` or `.pbm`. Repeat for multiple files. By default the helper cold-boots ROM 2.15 with read-only access. Only the foreground receives `--debug-key` input. |
+| `--debug-dump-sandbox-lcd` | Save the private HP 50g helper’s LCD as `.txt` or `.pbm`, or request a `.json` observation of that frame. Repeat for multiple files. By default the helper cold-boots ROM 2.15 with read-only access. Only the foreground receives `--debug-key` input. |
 | `--debug-copy-to-sandbox` | With `--debug-dump-sandbox-lcd`, copy the idle foreground machine after input and settling. The copy starts paused with a blank paper roll. |
 | `--debug-sandbox-checkpoint-key <key>` | Requires `--debug-copy-to-sandbox`. Enable writes in the helper, save a checkpoint, tap one key there and restore the checkpoint before dumping the LCD. |
 | `--debug-dump-printer` | Save the raw stream (`.bin` or `.raw`), a grayscale PNG, or a paginated PDF. Repeat the option for multiple paths. |
@@ -39,14 +39,25 @@ and the foreground calculator from cold boot. Give each dump a separate path.
 out="$(mktemp -d)"
 dist/Mac50g.app/Contents/MacOS/Mac50g --rom "${HP50G_ROM:?}" \
   --debug-wait-ms 3600 --debug-key soft6 --debug-settle-ms 3500 \
-  --debug-dump-lcd "$out/front.txt" --debug-dump-sandbox-lcd "$out/back.txt" --debug-exit
+  --debug-dump-lcd "$out/front.txt" --debug-dump-sandbox-lcd "$out/back.txt" \
+  --debug-dump-sandbox-lcd "$out/back.json" --debug-exit
 ```
 
 The foreground should show `Memory Clear` with F6 labeled `OK`. The helper
 should still show `Try To Recover Memory?` with F1 labeled `YES` and F6 labeled
 `NO`. The app waits for two matching idle frames on the helper. The background
 sequence number counts observations on its private connection. The app writes
-both files and closes the helper on exit.
+all three files and closes the helper on exit.
+
+Compare the pixels with `display.text`, `display.kind` and the six
+`display.softKeys` in the JSON. This prompt has four blank slots between
+YES and NO. A blank has an empty label. An unreadable slot or an absent
+menu has no label. Focus is optional. The low three modifier bits indicate
+left Shift, right Shift and Alpha. The 51 entries in `physicalKeys` describe
+printed legends. Their one-based `liveLCDSlot` values refer to the current
+six labels. Inspect the bitmap for plots and complex typeset expressions.
+The JSON contains visible content and key legends only. Treat it as private.
+Foreground dumps still accept only `.txt` and `.pbm`.
 
 ### Check a copy and restore a checkpoint
 
@@ -74,6 +85,8 @@ service or mounted card. The app rejects `--debug-use-state` and
 For concurrent input, printing and failure cases, set `HP50G_ROM` and run
 `swift test --filter Sandbox`. Set `MAC50G_SANDBOX_DUMPS` to an absolute
 temporary directory to keep the LCD images and their status records.
+Run the [manual lookup check](../../tools/evals/README.md#sandbox-manual-and-lcd-checks)
+to compare these observations across three searches in one exploration.
 
 ### Effects on saved state
 

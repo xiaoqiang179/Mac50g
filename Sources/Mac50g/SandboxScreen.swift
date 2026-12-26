@@ -16,6 +16,17 @@ struct SandboxScreen: Sendable {
         try LCDImageRenderer.pngData(pixels: pixels, width: 131, height: 80)
     }
 
+    func diagnosticJSON() throws -> Data {
+        // Never serialize a private route, raw stack objects, input history or the paper roll.
+        struct Report: Encodable {
+            let display: SandboxDisplay
+            let physicalKeys: [SandboxKeyLegend]
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(Report(display: display, physicalKeys: SandboxKeyLegends.all))
+    }
+
     struct Changes: Sendable {
         let softKeys: [HP50gKey]
         // Empty means no new output. Nil means a new roll, missing data or a broken prefix.

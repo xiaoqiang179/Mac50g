@@ -1060,3 +1060,26 @@ Append corrections with a clear reference to the original claim. See the
   the live menu and verify G438, PDF 443–444, discusses all four graphics
   controls. Check the packaged handbook runtime separately. The fixture
   supplies the decisions and contacts no provider.
+
+## 2026-12-26 — 0702 — Verify S3 observations in the packaged app
+
+- Use the stable reader for cold boots, authorized copies and restored
+  checkpoints. Add sandbox-only JSON dumps of the visible display and
+  all 51 printed key legends. Exclude route IDs, machine objects and
+  tape. The foreground dump formats and result schema stay unchanged.
+- Build and launch the debug app with an isolated ROM. Compare every
+  TXT and PBM pixel with each other and the JSON with independent ROM
+  observations at boot, Memory Clear, modes, the RPN picker, the accepted
+  function and the graph. Recover copies of the form and sine curve
+  after a private key and restore. Check all 11 helper PIDs exited.
+- Allow recovery to settle between the first two F6 taps. With temporary
+  host key code 2 for SIN, the app twice displayed Y1(X)=X, even with a
+  longer delay. With code 8, verify Y1(X)=SIN(X) and the curve. The
+  direct sandbox matrix test had no such miss. Keep this host binding
+  issue separate from screen recognition. No preference changes.
+- Pass the Swift suite with 676 cases and three skips. Run the debugger
+  and isolated evaluation host separately. Only the optional Real 48GX
+  skin check remains unrun. Pass both foreground stress checks and 16
+  ROM cases covering 76 steps, 205 stack levels, seven prints and 930
+  key transitions. Together with the manual and LCD evidence in 0697–0701,
+  this completes S3. Model-directed exploration remains in S5.

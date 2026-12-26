@@ -216,7 +216,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 let hostScript = try options.hostKeyboardScriptPath.map {
                     try HostKeyboardDebugScript.decode(Data(contentsOf: URL(fileURLWithPath: $0)))
                 }
-                for dumpPath in options.dumpPaths + options.sandboxDumpPaths {
+                let sandboxImages = options.sandboxDumpPaths.filter {
+                    URL(fileURLWithPath: $0).pathExtension.lowercased() != "json"
+                }
+                for dumpPath in options.dumpPaths + sandboxImages {
                     let url = URL(fileURLWithPath: dumpPath)
                     _ = try LCDFrameDumpFormat(pathExtension: url.pathExtension)
                 }
@@ -337,7 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func copiedSandboxFrame(
         from session: EmulatorSession, checkpointKey: HP50gKey?, timeoutAt: TimeInterval
-    ) async throws -> SandboxObservation {
+    ) async throws -> SandboxScreen {
         // Only isolated AppKit debugging can use a local gate. Never bypass a live control service.
         guard controlService == nil, emulatorSession === session,
               let sessionID = session.copyCalculatorReadback().identity?.id else { throw SandboxError.wrongSession }
@@ -348,9 +351,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             for: owner, from: session, access: checkpointKey == nil ? .readOnly : .readWrite, copy: approval
         )
         writeDebugMessage("Mac50g sandbox copy started with PID \(sandbox.processIdentifier ?? 0)")
+        guard let checkpointKey else {
+            return try await stableSandboxFrame(on: route, coldBoot: false, timeoutAt: timeoutAt)
+        }
         let original = try await sandbox.perform(.observe, on: route)
         guard ProcessInfo.processInfo.systemUptime < timeoutAt else { throw AppDebugCommandError.timeout }
-        guard let checkpointKey else { return original }
 
         let checkpoint = try await sandbox.saveCheckpoint(on: route)
         _ = try await sandbox.perform(.tap(checkpointKey), on: route)
@@ -361,37 +366,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
               restored.readback.status == original.readback.status,
               restored.readback.stack == original.readback.stack else { throw SandboxError.invalidSnapshot }
         writeDebugMessage("Mac50g sandbox checkpoint restored after \(checkpointKey.rawValue)")
-        return restored
+        return try await stableSandboxFrame(on: restored.route, coldBoot: false, timeoutAt: timeoutAt)
     }
 
     private func stableSandboxFrame(
         on route: SandboxRoute, coldBoot: Bool, timeoutAt: TimeInterval
-    ) async throws -> SandboxObservation {
-        // Ignore the blank screen during cold boot. A key on a copy may legitimately turn the display off.
-        var previous: [UInt8]?
-        while ProcessInfo.processInfo.systemUptime < timeoutAt {
-            let frame = try await sandbox.perform(.observe, on: route)
-            let ready = frame.cpuIdle && !frame.keyboardPending && (!coldBoot || frame.displayOn)
-            if ready, let pixels = frame.readback.pixels, pixels == previous, !coldBoot || pixels.contains(1) {
-                return frame
-            }
-            previous = ready ? frame.readback.pixels : nil
-            try await sleep(until: ProcessInfo.processInfo.systemUptime + 0.12, timeoutAt: timeoutAt)
+    ) async throws -> SandboxScreen {
+        let remaining = timeoutAt - ProcessInfo.processInfo.systemUptime
+        guard remaining > 0 else { throw AppDebugCommandError.timeout }
+        do {
+            return try await sandbox.readScreen(on: route, timeout: .seconds(remaining), coldBoot: coldBoot)
+        } catch SandboxError.busy {
+            throw AppDebugCommandError.timeout
         }
-        throw AppDebugCommandError.timeout
     }
 
-    private func writeSandboxDumps(_ paths: [String], frame: SandboxObservation) throws {
-        guard let pixels = frame.readback.pixels, let status = frame.readback.status else {
-            throw SandboxError.invalidSnapshot
-        }
+    private func writeSandboxDumps(_ paths: [String], frame: SandboxScreen) throws {
         for path in paths {
             let url = URL(fileURLWithPath: path)
-            let data = try LCDFrameDump.encode(
-                pixels: pixels, width: HPEmu48LegacyLCDWidth, height: HPEmu48LegacyLCDHeight,
-                contrast: status.contrast, displayOn: status.displayOn, annunciators: status.annunciators,
-                publicationSequence: frame.sequence, format: try LCDFrameDumpFormat(pathExtension: url.pathExtension)
-            )
+            let data: Data
+            if url.pathExtension.lowercased() == "json" {
+                data = try frame.diagnosticJSON()
+            } else {
+                let status = frame.status
+                data = try LCDFrameDump.encode(
+                    pixels: frame.pixels, width: HPEmu48LegacyLCDWidth, height: HPEmu48LegacyLCDHeight,
+                    contrast: status.contrast, displayOn: status.displayOn, annunciators: status.annunciators,
+                    publicationSequence: frame.sequence, format: try LCDFrameDumpFormat(pathExtension: url.pathExtension)
+                )
+            }
             try data.write(to: url, options: .atomic)
             writeDebugMessage("Mac50g sandbox LCD dump written: \(url.path)")
         }

@@ -57,9 +57,10 @@ final class Mac50gDebugOptionsTests: XCTestCase {
 
     func testSandboxDumpEnablesIsolatedAppDebuggingOnlyOn50g() throws {
         let flag = "--debug-dump-sandbox-lcd"
-        let options = try Mac50gDebugOptions.parse(arguments: [flag, "back.pbm", flag, "back.txt"])
+        let options = try Mac50gDebugOptions.parse(arguments: [flag, "back.pbm", flag, "back.txt", flag, "back.json"])
         XCTAssertTrue(options.isEnabled)
-        XCTAssertEqual(options.sandboxDumpPaths, ["back.pbm", "back.txt"])
+        XCTAssertEqual(options.sandboxDumpPaths, ["back.pbm", "back.txt", "back.json"])
+        XCTAssertThrowsError(try LCDFrameDumpFormat(pathExtension: "json"))
         XCTAssertFalse(options.copyToSandbox)
         XCTAssertTrue(options.dumpPaths.isEmpty)
         XCTAssertThrowsError(try Mac50gDebugOptions.parse(arguments: [flag]))
