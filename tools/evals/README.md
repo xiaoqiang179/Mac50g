@@ -60,6 +60,64 @@ belongs to one exact editor cursor glyph.
 Set `MAC50G_SANDBOX_DUMPS` to an existing temporary directory to keep
 the PNGs and text observations. No provider or user document participates.
 
+## Sandbox model exploration
+
+Use a macOS desktop session with Xcode, the original handbook library and ROM
+described above. The [Swift host](../../Tests/Mac50gAppTests/SandboxExplorationHostTests.swift)
+runs two isolated calculators. First it checks a local-only copy containing a
+synthetic value and destroys that helper. It then connects the [peer](sandbox-peer.mjs)
+to a clean private calculator through the production socket pair. No personal
+document, app control socket or existing conversation is required.
+
+```sh
+pnpm --dir tools build
+export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+export HP50G_ROM="$PWD/emu48/hp4950emurom/rom.49g"
+export MAC50G_NODE="$(command -v node)"
+export MAC50G_SANDBOX_EVAL_DIR="$(mktemp -d /private/tmp/m50s-XXXXXXXX)"
+MAC50G_SANDBOX_EVAL_MODE=offline swift test --no-parallel --filter SandboxExplorationHostTests
+```
+
+Offline mode uses a scripted planner with real manual retrieval, ROM execution,
+error recovery and readback. For a **paid live run** set the mode to `live`
+on that last command. Only this mode uses the ignored repository-root
+`deepseek-apikey.txt` and calls DeepSeek Flash. It sends the fixed synthetic task,
+private observations and relevant manual material. The model selects the
+lookups and inputs. The scripted choices and expected result stay outside its
+context. Keep the same private directory across retries. The [meter](flash.mjs)
+reserves the full request allowance in `budget.json` before each call, with a
+conservative CNY 4 cap per directory. A missing usage report retains the reservation.
+The peer also limits the model to 48 calls and ten minutes.
+
+Inspect the individual checks even when the final status is partial. The peer
+checks the original compiled program, the actual error, an acknowledged restore,
+subsequent input, one decoded integer, new paper bytes and a verified final claim.
+Live checks also require the error image on the outbound path. Both modes check
+for foreground leakage, compare the frozen test foreground before and after the
+run and verify helper exit. The concurrent-input tests exercise a moving foreground
+separately. A single successful live run establishes feasibility only.
+
+Replay the latest test trace in the read-only AppKit debugger and check the
+redacted export. This step makes no model or device calls. Keep the local JSONL
+and screenshots private. These checks do not install the trace in the user's history.
+
+```sh
+export MAC50G_SANDBOX_TRACE="$(ls -1 "$MAC50G_SANDBOX_EVAL_DIR"/logs/*.jsonl | sort | tail -1)"
+export MAC50G_SANDBOX_DUMPS="$MAC50G_SANDBOX_EVAL_DIR/preview"
+swift test --no-parallel --filter TraceSandboxTests.recordedSandboxPreview
+unset MAC50G_SANDBOX_EVAL_DIR MAC50G_SANDBOX_TRACE MAC50G_SANDBOX_DUMPS
+```
+
+Set `MAC50G_SANDBOX_PREVIEW_LANGUAGE=zh-Hans` for Chinese captures.
+Run the launch check separately. It uses a simulated loopback provider, a synthetic screen and a foreground
+listener that fails on any connection.
+
+```sh
+d="$(mktemp -d /private/tmp/m50sc-XXXXXXXX)"
+MAC50G_SIDECAR_TEST_DIR="$d" MAC50G_AGENT_LOG_DIR="$d/logs" MAC50G_ORIGINAL_DB="$d/missing.sqlite" \
+  swift test --no-parallel --filter AgentSandboxSidecarTests
+```
+
 ## Suite selection
 
 | Chinese / English suites | Cases each | Messages each | Purpose |

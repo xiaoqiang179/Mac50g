@@ -226,23 +226,41 @@ struct TraceSandboxTests {
 
     // Optional visual check for a single isolated JSONL fixture. No personal log discovery or device connection.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["MAC50G_SANDBOX_TRACE"] != nil))
-    func recordedSandboxPreview() throws {
+    func recordedSandboxPreview() async throws {
         _ = NSApplication.shared
         let environment = ProcessInfo.processInfo.environment
+        let previous = L10n.preference
+        defer { L10n.preference = previous }
+        if environment["MAC50G_SANDBOX_PREVIEW_LANGUAGE"] == "zh-Hans" { L10n.preference = .simplifiedChinese }
         let path = try #require(environment["MAC50G_SANDBOX_TRACE"])
         let trace = run(try String(contentsOfFile: path, encoding: .utf8))
         let latest = try #require(trace.sandbox.latest)
+        let exported = String(decoding: try TraceExport.data(for: trace), as: UTF8.self)
+        for event in trace.events where event.isSandbox {
+            for field in ["instance", "session", "conversation", "receipt"] {
+                if let identity = event.record[field].text, identity.count >= 8 {
+                    #expect(!exported.contains(identity))
+                }
+            }
+        }
+        for field in ["traceImages", "traceTexts", "confirmed", "softKeys", "references", "printer"] {
+            #expect(!exported.contains("\"\(field)\""))
+        }
         let inspector = TraceInspector()
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 590, height: 960),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.contentViewController = inspector
         window.setContentSize(NSSize(width: 590, height: 960))
         // The content view is transparent over the window chrome. Keep controls readable in a standalone PNG.
-        let backdrop = NSBox(frame: inspector.view.bounds)
-        backdrop.boxType = .custom
-        backdrop.borderWidth = 0
-        backdrop.fillColor = .windowBackgroundColor
-        inspector.view.addSubview(backdrop, positioned: .below, relativeTo: nil)
+        func addBackdrop(to view: NSView) {
+            let backdrop = NSBox(frame: view.bounds)
+            backdrop.boxType = .custom
+            backdrop.borderWidth = 0
+            backdrop.fillColor = .windowBackgroundColor
+            backdrop.autoresizingMask = [.width, .height]
+            view.addSubview(backdrop, positioned: .below, relativeTo: nil)
+        }
+        addBackdrop(to: inspector.view)
         defer { window.orderOut(nil) }
         inspector.tabs.selectedSegment = 4
         func check(_ event: TraceEvent, name: String) throws {
@@ -269,5 +287,34 @@ struct TraceSandboxTests {
         if let event = trace.events.last(where: { trace.sandbox.discarded($0) && $0.record["image"].exists }) {
             try check(event, name: "discarded")
         }
+        guard let id = trace.start["runId"].text.flatMap(UUID.init(uuidString:)),
+              let directory = environment["MAC50G_SANDBOX_DUMPS"], !directory.isEmpty else { return }
+        // Test the normal run selection and timeline using exactly this recording and no personal catalog.
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: folder) }
+        try files.copyItem(at: URL(fileURLWithPath: path), to: folder.appendingPathComponent("sandbox.jsonl"))
+        let controller = AgentDebuggerWindowController(store: TraceStore(directory: folder))
+        let browser = controller.browser
+        let host = try #require(controller.window)
+        defer { browser.stop(); controller.close() }
+        host.setContentSize(NSSize(width: 1450, height: 930))
+        browser.start(runID: id)
+        for _ in 0..<180 where browser.timeline.run == nil { try await Task.sleep(for: .milliseconds(25)) }
+        let active = try #require(browser.timeline.run)
+        try #require(active.damaged == 0 && active.events.count == trace.events.count)
+        let tabs = browser.inspector.tabs
+        tabs.selectedSegment = 4
+        try #require(tabs.sendAction(tabs.action, to: tabs.target))
+        try #require(browser.timeline.selected?.id == latest)
+        let view = browser.view
+        addBackdrop(to: view)
+        view.layoutSubtreeIfNeeded()
+        host.display()
+        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let data = try #require(bitmap.representation(using: .png, properties: [:]))
+        try data.write(to: URL(fileURLWithPath: directory).appendingPathComponent("sandbox-debugger-window.png"))
     }
 }

@@ -292,18 +292,21 @@ final class SandboxConcurrencyTests: XCTestCase {
 /// Exercise the same native input and private helper paths across sandbox tests.
 @MainActor
 final class SandboxROMPair {
-    let foreground = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
+    let foreground: EmulatorSession
     let sandbox: CalculatorSandbox
     var route: SandboxRoute?
     private let nativeEdges = OSAllocatedUnfairLock(initialState: [KeyboardMatrixChange]())
     private(set) var expectedNative: [KeyboardMatrixChange] = []
     var nativeTrace: [KeyboardMatrixChange] { nativeEdges.withLock { $0 } }
 
-    init(limits: SandboxLimits = .init()) throws {
+    init(limits: SandboxLimits = .init(), headless: Bool = false) throws {
         guard let path = ProcessInfo.processInfo.environment["HP50G_ROM"] else {
             throw XCTSkip("Set HP50G_ROM to test concurrent HP 50g ROM 2.15 sessions.")
         }
         let products = Bundle(for: SandboxConcurrencyTests.self).bundleURL.deletingLastPathComponent()
+        // The evaluation host needs the same keyboard fixture without wake observers or paper payload logging.
+        foreground = EmulatorSession(persistenceEnabled: false, audioEnabled: false,
+                                     applicationSupport: nil, headless: headless)
         sandbox = CalculatorSandbox(executableURL: products.appendingPathComponent("Mac50g"), limits: limits)
         _ = try foreground.loadROM(at: URL(fileURLWithPath: path))
         foreground.setMatrixObserver { [nativeEdges] edge in nativeEdges.withLock { $0.append(edge) } }
