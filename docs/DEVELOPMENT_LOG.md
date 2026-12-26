@@ -805,3 +805,11 @@ Append corrections with a clear reference to the original claim. See the
   negative fixtures including multiline diagnostics and untranslated tool help.
   All 11 language and link tests pass. The static check targets Chinese text,
   leaving actual placeholder matching and reply behavior to the runtime suites.
+
+## 2026-12-26 — 0687 — Run segmentation report checks without importing a PDF reader
+
+- Defer the PyMuPDF import until the evaluation actually extracts PDF pages.
+  Document the separate synthetic check and the full local experiment. Preserve
+  the edition checks, segmentation algorithm and model request format.
+- Run all nine offline segmentation and English report tests on Python 3.9 and
+  3.14 without PyMuPDF. The tests mock the model and use temporary files only.

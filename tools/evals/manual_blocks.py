@@ -13,8 +13,6 @@ import sqlite3
 import unicodedata
 from pathlib import Path
 
-import pymupdf as pdf
-
 ROOT = Path(__file__).resolve().parents[2]
 LOCAL = ROOT / 'tools/ai-assistant/knowledge-base/local'
 OUT = LOCAL / 'segmentation-v1'
@@ -207,6 +205,9 @@ def reference_groups(pages, marks, kind):
 
 
 def extract(book, info, misses):
+    # Only PDF extraction needs PyMuPDF. Offline segmentation and report tests use synthetic text.
+    import pymupdf as pdf
+
     short, expected = BOOKS[book]
     raw = (ROOT / f'reference/hp50g-{short}-en.pdf').read_bytes()
     if digest(raw) != expected:

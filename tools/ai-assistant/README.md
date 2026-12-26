@@ -293,9 +293,13 @@ to those editions. By default it parses locally and replays existing results. Ou
 and JSON with source page positions. The script leaves the vector database and the
 assistant's retrieval settings unchanged.
 
+To check the segment boundaries and English reports with synthetic excerpts, use
+the first command alone. It needs only the Python standard library. The second
+command reads the local PDFs and requires PyMuPDF and the source database.
+
 ```sh
+python3 -B -m unittest discover -s tools/evals -p test_manual_blocks.py
 python3 tools/evals/manual_blocks.py
-python3 -m unittest discover -s tools/evals -p test_manual_blocks.py
 ```
 
 Add `--live` only for an intentional paid run. Supply `DEEPSEEK_API_KEY` or use the
