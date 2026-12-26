@@ -19,6 +19,42 @@ export function toolStatusLabel(status: ToolStatus): string {
   return t(toolLabels[status])
 }
 
+const sandboxTools = new Set(['start_sandbox', 'read_sandbox', 'sandbox_keys', 'sandbox_program',
+  'sandbox_checkpoint', 'search_manual', 'finish_sandbox'])
+
+export function isSandboxTool(name: string): boolean {
+  return sandboxTools.has(name)
+}
+
+function sandboxProgress(result: unknown, error: boolean) {
+  const { role, status, attempt, confirmed, outcome, display, references } = asRecord(result)
+  if (role !== 'sandbox' || typeof attempt !== 'number' || !Number.isSafeInteger(attempt) || attempt < 0)
+    return { status: error ? 'error' as const : 'unknown' as const }
+  let state: ToolStatus = 'unknown'
+  if (error || status === 'error') state = 'error'
+  else if (status === 'ok' || status === 'verified') state = 'done'
+  else if (status === 'interrupted' || status === 'rejected' || status === 'partial') state = status
+  // Retain only the public, confirmed portion of each call. A chord stays distinct from sequential taps.
+  const keys = Array.isArray(confirmed) && confirmed.every(chord => Array.isArray(chord)
+    && chord.length > 0 && chord.length <= 3 && chord.every(key => typeof key === 'string' && /^[A-Za-z0-9]+$/.test(key)))
+    ? confirmed.map(chord => chord.join(' + ')).join(' · ') : undefined
+  const kind = asRecord(display).kind
+  const screen = typeof kind === 'string' ? `sandboxScreen.${kind}` : ''
+  const action = typeof outcome === 'string' ? `sandboxOutcome.${outcome}` : ''
+  const pages = manualPages(references)
+  return { status: state, attempt, keys, pages,
+    screen: hasTranslation(screen) ? screen : undefined, action: hasTranslation(action) ? action : undefined }
+}
+
+function sandboxDetail(progress: ReturnType<typeof sandboxProgress>): string {
+  if (progress.attempt === undefined) return ''
+  const lines = [t('sandboxAttempt', progress.attempt)]
+  if (progress.action) lines.push(t(progress.action))
+  if (progress.keys) lines.push(t('sandboxKeys', progress.keys))
+  if (progress.screen) lines.push(t('display', t(progress.screen)))
+  return [...lines, ...progress.pages.map(pageLabel)].join('\n')
+}
+
 // Show verifiable public fields only. Array positions do not establish stack levels and missing soft keys are not empty slots.
 function stackLevels(stack: unknown) {
   const { levels, depth } = asRecord(stack)
@@ -133,18 +169,27 @@ function handbookTitle(result: Record<string, unknown>): string {
   return t(result.mode === 'vector' ? 'handbookVector' : result.mode === 'text' ? 'handbookText' : 'handbookNone')
 }
 
+function manualPages(blocks: unknown) {
+  if (!Array.isArray(blocks)) return []
+  return blocks.flatMap(block => {
+    // Keep file paths, image hashes, passage text and unrecognized error details off the card.
+    const { id, startPage, endPage } = asRecord(block)
+    if (typeof id !== 'string' || !/^[A-Z]\d{3,6}$/.test(id)
+      || !Number.isSafeInteger(startPage) || !Number.isSafeInteger(endPage)) return []
+    return [{ id, startPage, endPage }]
+  })
+}
+
+function pageLabel({ id, startPage, endPage }: ReturnType<typeof manualPages>[number]): string {
+  const pages = startPage === endPage ? t('page', startPage) : t('handbookPages', startPage, endPage)
+  return `${id} · ${pages}`
+}
+
 function handbookDetail(result: Record<string, unknown>): string {
   // The budget can drop hits and some images may be missing. List only included excerpts and unique available images.
-  const blocks = Array.isArray(result.blocks) ? result.blocks.map(asRecord) : []
+  const blocks = Array.isArray(result.blocks) ? result.blocks : []
   const figures = Array.isArray(result.figures) ? result.figures.map(asRecord) : []
-  const lines = [t('handbookCounts', blocks.length, figures.filter(f => !f.issue).length)]
-  for (const { id, startPage, endPage } of blocks) {
-    // Keep file paths, image hashes, passage text and unrecognized error details off the card.
-    if (typeof id !== 'string' || !/^[A-Z]\d{3,6}$/.test(id)
-        || !Number.isSafeInteger(startPage) || !Number.isSafeInteger(endPage)) continue
-    const pages = startPage === endPage ? t('page', startPage) : t('handbookPages', startPage, endPage)
-    lines.push(`${id} · ${pages}`)
-  }
+  const lines = [t('handbookCounts', blocks.length, figures.filter(f => !f.issue).length), ...manualPages(blocks).map(pageLabel)]
   for (const issue of new Set(Array.isArray(result.issues) ? result.issues : [])) {
     if (typeof issue !== 'string') continue
     const key = `handbook.${issue}`
@@ -187,6 +232,14 @@ export function buildToolRecord(
   status: ToolCallRecord['status'],
   result?: unknown,
 ): ToolCallRecord {
+  if (isSandboxTool(name)) {
+    const progress = status === 'running' ? undefined : sandboxProgress(result, status === 'error')
+    return {
+      id, name, status: progress?.status ?? status,
+      get title() { return toolTitle(name) },
+      get detail() { return progress ? sandboxDetail(progress) : '' },
+    }
+  }
   return {
     id,
     name,

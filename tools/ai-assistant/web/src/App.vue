@@ -14,7 +14,7 @@ import ThinkingPanel from './components/ThinkingPanel.vue'
 import ToolCallCard from './components/ToolCallCard.vue'
 import MarkdownContent from './components/MarkdownContent.vue'
 import { calculationSuggestions, feedbackText, language, requestFailure, t, type Feedback } from './i18n'
-import { fetchModels, sendConfirmation, streamRun, type ApprovalMode } from './stream'
+import { fetchModels, sandboxAvailable, sendConfirmation, streamRun, type ApprovalMode } from './stream'
 import { applyActivityEvent, completeMessage, finishActivity, finishRun, projectEvidence, requestHistory } from './activity'
 import { createCredentialStore, useProviderCredential } from './credential-store'
 import { nativeSettingsBridge, PROVIDERS, restoreSettings } from './settings-store'
@@ -32,8 +32,14 @@ const modelFailure = ref<Feedback>()
 const modelsError = computed(() => feedbackText(modelFailure.value))
 const messages = ref<ChatMessage[]>([])
 const conversationId = uid()
-// Automatic execution lasts only for this conversation. Never restore it from history or preferences on reload.
+// Each new conversation starts in manual mode. History and preferences cannot select an execution mode.
 const approvalMode = ref<ApprovalMode>('manual')
+const hasSandbox = ref(false)
+const scope = computed(() => {
+  if (approvalMode.value === 'sandbox') return t('sandboxScope')
+  if (approvalMode.value === 'manual' && hasSandbox.value) return t('manualScope')
+  return t('automaticScope')
+})
 const running = ref(false)
 const confirmation = ref<Confirmation>()
 
@@ -324,6 +330,7 @@ async function initializeSettings(): Promise<void> {
 }
 
 void initializeSettings()
+void sandboxAvailable().then(available => { hasSandbox.value = available })
 </script>
 
 <template>
@@ -508,14 +515,15 @@ void initializeSettings()
             v-model="approvalMode"
             autocomplete="off"
             class="mr-auto h-7 shrink-0 rounded-md border px-1.5 text-xs font-medium disabled:cursor-not-allowed"
-            :class="approvalMode === 'automatic' ? 'border-primary bg-primary/10 text-primary' : 'bg-background text-foreground'"
+            :class="approvalMode !== 'manual' ? 'border-primary bg-primary/10 text-primary' : 'bg-background text-foreground'"
             :disabled="running || settingsBusy"
             :aria-label="t('approvalMode')"
-            aria-describedby="automatic-scope"
-            :title="t('automaticScope')"
+            aria-describedby="execution-scope"
+            :title="scope"
           >
             <option value="manual">{{ t('approvalManual') }}</option>
             <option value="automatic">{{ t('approvalAutomatic') }}</option>
+            <option v-if="hasSandbox" value="sandbox">{{ t('approvalSandbox') }}</option>
           </select>
           <div class="flex shrink-0 items-center gap-1">
             <button
@@ -531,8 +539,8 @@ void initializeSettings()
           </div>
         </PromptInputFooter>
       </PromptInput>
-      <p id="automatic-scope" :class="approvalMode === 'automatic' ? 'mt-1.5 text-xs text-muted-foreground' : 'sr-only'">
-        {{ t('automaticScope') }}
+      <p id="execution-scope" :class="approvalMode !== 'manual' ? 'mt-1.5 text-xs text-muted-foreground' : 'sr-only'">
+        {{ scope }}
       </p>
     </footer>
   </div>

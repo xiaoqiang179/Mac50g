@@ -1,7 +1,20 @@
 import type { Confirmation, ProviderName, RunPayload, StreamEvent } from './types.js'
 import type { Language } from './i18n.js'
 
-export type ApprovalMode = 'manual' | 'automatic'
+export type ApprovalMode = 'manual' | 'automatic' | 'sandbox'
+
+// A missing or older sidecar must leave the existing foreground choices usable.
+export async function sandboxAvailable(): Promise<boolean> {
+  try {
+    const response = await fetch('/api/health', { cache: 'no-store', redirect: 'error' })
+    if (!response.ok) return false
+    const health = await response.json()
+    return health?.ok === true && health.sandbox === true
+  }
+  catch {
+    return false
+  }
+}
 
 function textRows(value: unknown, limit: number): value is string[] {
   return Array.isArray(value) && value.length <= limit && value.every(row => typeof row === 'string' && row.trim())
@@ -80,10 +93,12 @@ export async function streamRun(
   signal?: AbortSignal,
   approval?: { mode: ApprovalMode; signal: AbortSignal },
 ): Promise<void> {
+  // Capture the restriction before the first await. It never authorizes a device, copy or transfer.
+  const sandboxOnly = approval?.mode === 'sandbox' || payload.sandboxOnly === true
   const resp = await fetch('/api/run', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ ...payload, sandboxOnly: sandboxOnly || undefined }),
     signal,
   })
 
@@ -139,6 +154,7 @@ export async function streamRun(
         // Stop may still be in flight. Suppress new cards and replies while waiting for the host to report completed work.
         if (approval?.signal.aborted) continue
         try {
+          if (sandboxOnly) throw Object.assign(new Error(), { code: 'sandboxBlocked' })
           if (!validConfirmation(event) || confirmations.has(event.id)) {
             throw Object.assign(new Error(), { code: 'invalidConfirmation' })
           }

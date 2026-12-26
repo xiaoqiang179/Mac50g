@@ -1232,3 +1232,16 @@ Append corrections with a clear reference to the original claim. See the
   reply, cancellation, the next response and clean shutdown.
 - The launcher still needs the native device and the agent tools before
   it can offer exploration.
+
+## 2026-12-27 — 0711 — Show sandbox-only execution and private evidence in chat
+
+- Offer a third conversation mode only when the local host advertises
+  a sandbox. Capture the restriction on submit, reject any foreground
+  confirmation in this mode and reset the selector on a new conversation.
+- Display verified sandbox frames, attempt number, virtual tape and
+  confirmed key groups separately from foreground receipts. Keep image,
+  printer and tool data out of the next turn's chat history.
+- Pass 66 web tests, Vue type checking and the production build. Exercise
+  the app with simulated server events and render both languages. Check
+  that a standalone page omits the mode and an invalid image cannot load
+  an external URL. Host enforcement and live model checks follow.

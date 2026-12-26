@@ -20,6 +20,7 @@ export interface HistorySelection {
 export interface RunPayload {
   conversationId?: string
   debugLink?: boolean
+  sandboxOnly?: true
   historySelection?: HistorySelection[]
   language: Language
   intent: string
@@ -55,8 +56,17 @@ export interface CompletionCheck {
   finding: string
 }
 
+export interface SandboxEvidence {
+  attempt: number
+  receipt?: string
+  image?: { type: 'image'; mediaType: 'image/png'; data: string }
+  printer?: { text: string; bytes: number }
+  display?: { kind: string; text: string }
+}
+
 export interface Evidence {
   status?: TaskStatus
+  sandbox?: SandboxEvidence
   displayText?: string
   stack?: { objectType?: string; text?: string; formula?: string }
   verified: boolean

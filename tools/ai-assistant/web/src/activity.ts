@@ -1,5 +1,5 @@
-import type { ActivityEntry, ChatMessage, Evidence, HistorySelection, RunPayload, StreamEvent } from './types.js'
-import { buildToolRecord, sequenceStatus, validReadback } from './tool-summary.js'
+import type { ActivityEntry, ChatMessage, Evidence, HistorySelection, RunPayload, SandboxEvidence, StreamEvent } from './types.js'
+import { buildToolRecord, isSandboxTool, sequenceStatus, validReadback } from './tool-summary.js'
 
 // Merge only consecutive reasoning deltas. A tool call or a new model turn closes the current entry.
 export function finishActivity(entries: ActivityEntry[]): void {
@@ -12,7 +12,7 @@ export function finishRun(entries: ActivityEntry[]): void {
   // Status changes close reasoning only. Wait for the end of the SSE stream before flagging missing tool results.
   for (const entry of entries) {
     if (entry.type !== 'tool' || entry.tool.status !== 'running') continue
-    if (entry.tool.name === 'execute_sequence') entry.tool.status = 'unknown'
+    if (entry.tool.name === 'execute_sequence' || isSandboxTool(entry.tool.name)) entry.tool.status = 'unknown'
     if (entry.tool.name === 'read_calculator' || entry.tool.name === 'read_recap') entry.tool.status = 'error'
   }
 }
@@ -35,9 +35,31 @@ export function evidenceLabel(evidence: Evidence) {
   return evidence.readBack ? 'unchecked' : 'unavailable'
 }
 
+function sandboxEvidence(source: SandboxEvidence): SandboxEvidence | undefined {
+  if (!source || !Number.isSafeInteger(source.attempt) || source.attempt < 0) return
+  const { attempt, receipt, display, image, printer } = source
+  const evidence: SandboxEvidence = { attempt }
+  if (typeof receipt === 'string') evidence.receipt = receipt
+  if (typeof display?.kind === 'string' && typeof display.text === 'string')
+    evidence.display = { kind: display.kind, text: display.text }
+  // Only inline PNG frames belong here. Never fetch a URL or copy arbitrary attachment metadata from the stream.
+  if (image?.type === 'image' && image.mediaType === 'image/png' && typeof image.data === 'string'
+    && /^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(image.data))
+    evidence.image = { type: 'image', mediaType: 'image/png', data: image.data }
+  if (typeof printer?.text === 'string' && Number.isSafeInteger(printer.bytes)
+    && (printer.bytes > 0 || (printer.bytes === 0 && !printer.text)))
+    evidence.printer = { text: printer.text, bytes: printer.bytes }
+  return evidence
+}
+
 export function projectEvidence(result: Evidence): Evidence {
   const { status, displayText, stack, verified, readBack, mismatch, completion, checks } = result
-  const device = { status, displayText, stack, verified, readBack, mismatch }
+  const device: Evidence = { status, displayText, stack, verified, readBack, mismatch }
+  if (result.sandbox !== undefined) {
+    const sandbox = sandboxEvidence(result.sandbox)
+    if (!sandbox) return { status: 'insufficient', verified: false }
+    device.sandbox = sandbox
+  }
   // Use the same public fields for both events. Older streams have no model verdict to display.
   if (completion !== 'complete' && completion !== 'partial' && completion !== 'uncertain') return device
   const projected: Evidence = { ...device, completion }
@@ -61,7 +83,7 @@ export function completeMessage(message: ChatMessage, result: Extract<StreamEven
 
   // Clarifications and recaps have no device checks. Keep the question for the next turn without fabricating a failed readback.
   const { status, displayText, stack, verified, readBack, mismatch } = result
-  if (!status && !verified && !mismatch && !readBack && displayText === undefined && !stack && !result.keys.length) {
+  if (!result.sandbox && !status && !verified && !mismatch && !readBack && displayText === undefined && !stack && !result.keys.length) {
     if (result.toolCallCount === 0) return
     // resolve_turn counts as a call and manual searches are counted separately. Inspect the cards to detect a recap-only turn.
     const calls = message.activity.flatMap(e => e.type === 'tool' && e.tool.name !== 'search_hp50g_manual' ? [e.tool] : [])
@@ -97,6 +119,11 @@ export function applyActivityEvent(entries: ActivityEntry[], event: StreamEvent)
     const entry = entries.find(e => e.type === 'tool' && e.tool.id === event.id
       && e.tool.name === event.name && e.tool.status === 'running')
     if (entry?.type !== 'tool') return
+    if (isSandboxTool(event.name)) {
+      // The final evidence owns the LCD and tape. Progress cards never retain raw programs, frames or errors.
+      entry.tool = buildToolRecord(event.id, event.name, event.error ? 'error' : 'done', event.result)
+      return
+    }
     if (event.name === 'read_recap') {
       // The answer owns the recap. The card records availability only, excluding private state, credentials and raw errors.
       const r = event.result
