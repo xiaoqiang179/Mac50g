@@ -118,3 +118,12 @@ Append corrections with a clear reference to the original claim. See the
 - Checked TypeScript syntax tokens against the previous sources, built the agent and
   dependencies, and ran the CLI and run-control suites. All 15 tests passed with
   loopback access. Ran CodeGraph sync and the whitespace checks.
+
+## 2026-12-26 — 0615 — Explain local control and analysis commands
+
+- Translated the ignore-list notes, line counter, control client and Ghidra report
+  comments. Corrected two control examples to use the supported hold and soft-key
+  syntax. No changes to JSON-RPC or report extraction.
+- Ran the line counter on the localization target, checked shell syntax and both
+  help screens, and parsed all nine client examples without connecting to a
+  calculator. Ran CodeGraph sync and whitespace checks. Did not run Ghidra.

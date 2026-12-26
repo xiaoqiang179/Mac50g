@@ -55,7 +55,7 @@ public class HP50gFunctionReport extends GhidraScript {
         decompiler.toggleSyntaxTree(true);
         decompiler.setSimplificationStyle("decompile");
         if (!decompiler.openProgram(currentProgram)) {
-            printerr("无法打开反编译器：" + decompiler.getLastMessage());
+            printerr("Cannot open the decompiler: " + decompiler.getLastMessage());
             return;
         }
 
@@ -70,24 +70,24 @@ public class HP50gFunctionReport extends GhidraScript {
                     targetFunction = createFunction(targetAddress, null);
                 }
                 if (targetFunction == null) {
-                    printerr("无法在目标地址建立函数：" + targetAddress);
+                    printerr("Cannot create a function at " + targetAddress);
                     continue;
                 }
 
-                println("=== 目标函数 ===");
+                println("=== Target function ===");
                 reportFunction(targetFunction, !compact);
 
-                println("\n=== 调用者树 ===");
+                println("\n=== Caller tree ===");
                 reportCallers(targetFunction, depth, "", new LinkedHashSet<>());
 
-                println("\n=== 被调函数 ===");
+                println("\n=== Callees ===");
                 for (Function called : targetFunction.getCalledFunctions(monitor)) {
                     println(formatFunction(called));
                 }
             }
 
             if (!compact) {
-                println("\n=== 关键常量引用 ===");
+                println("\n=== References to key constants ===");
                 reportInterestingConstants();
             }
         } finally {
@@ -112,11 +112,11 @@ public class HP50gFunctionReport extends GhidraScript {
         }
 
         DecompileResults results = decompiler.decompileFunction(function, 60, monitor);
-        println("\n--- 伪 C ---");
+        println("\n--- C pseudocode ---");
         if (results.decompileCompleted() && results.getDecompiledFunction() != null) {
             println(results.getDecompiledFunction().getC());
         } else {
-            println("反编译失败：" + results.getErrorMessage());
+            println("Decompilation failed: " + results.getErrorMessage());
         }
     }
 
@@ -169,7 +169,7 @@ public class HP50gFunctionReport extends GhidraScript {
                         for (long interesting : INTERESTING_CONSTANTS) {
                             if (value == interesting) {
                                 matches.add(String.format(
-                                    "%s  %s  常量=0x%08x  函数=%s",
+                                    "%s  %s  constant=0x%08x  function=%s",
                                     instruction.getAddress(),
                                     instruction,
                                     value,

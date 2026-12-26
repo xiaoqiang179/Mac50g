@@ -14,7 +14,7 @@ DerivedData/
 # Local downloaded skin packages.
 /skins/
 
-# HP 计算器说明书和随附光盘教程仅供本地查阅。
+# HP manuals and CD tutorials are local reference inputs only.
 /reference/*.pdf
 /reference/LearningModules/
 /tools/ai-assistant/knowledge-base/local/
@@ -22,8 +22,8 @@ DerivedData/
 
 /sd/
 
-# Node/TypeScript toolchain（tools/ 外部进程）。
+# Node/TypeScript dependencies for external processes under tools/.
 node_modules/
 
-# 本地供应商密钥
+# Local provider API keys.
 /*-apikey.txt

@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 统计本仓库源代码行数。
+# Count lines of source code in the repository.
 #
-# 用法:
-#   script/count_lines.sh [目标路径] [选项]
+# Usage:
+#   script/count_lines.sh [path] [options]
 #
-# 选项:
-#   --include-docs       统计文档（Markdown/文本）行数
-#   --include-reference  统计 emu48 参考源码行数
-#   --no-cloc            不使用 cloc，改用内置计数器
-#   -h, --help           显示帮助
+# Options:
+#   --include-docs       Include documentation (Markdown and text)
+#   --include-reference  Include emu48 and reference sources
+#   --no-cloc            Use the built-in counter even when cloc is installed
+#   -h, --help           Show this help
 #
-# 默认排除构建产物、版本控制、生成的代码图与第三方/参考/ROM 目录。
+# By default, skip builds, version control, generated graphs, dependencies, references, and ROMs.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# 默认排除目录（匹配路径最后一段）。
+# Match exclusions by directory basename.
 EXCLUDE_DIRS=(
   .git .build .swiftpm .codegraph .codex .vscode
   node_modules .pnpm-store
@@ -31,7 +31,7 @@ USE_CLOC=1
 TARGET="$ROOT_DIR"
 
 usage() {
-  # 打印文件头部连续的注释块（跳过 shebang 与 set 行）。
+  # Read the first comment block after the shebang and shell options.
   awk '
     /^# / && !in_block { in_block = 1 }
     in_block && /^#/ { sub(/^# ?/, ""); print; next }
@@ -39,19 +39,18 @@ usage() {
   ' "${BASH_SOURCE[0]}"
 }
 
-# 解析参数。
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --include-docs)      INCLUDE_DOCS=1; shift ;;
     --include-reference) INCLUDE_REFERENCE=1; shift ;;
     --no-cloc)           USE_CLOC=0; shift ;;
     -h|--help)           usage; exit 0 ;;
-    -*)                  echo "未知选项: $1" >&2; usage >&2; exit 2 ;;
+    -*)                  echo "未知Options: $1" >&2; usage >&2; exit 2 ;;
     *)                   TARGET="$1"; shift ;;
   esac
 done
 
-# 根据选项调整排除目录。
+# An explicit include takes precedence over a default exclusion.
 final_excludes=()
 for d in "${EXCLUDE_DIRS[@]}"; do
   case "$d" in
@@ -62,7 +61,7 @@ for d in "${EXCLUDE_DIRS[@]}"; do
 done
 
 # ---------------------------------------------------------------------------
-# 方式一：cloc（若可用且未禁用）
+# Use cloc when available and enabled.
 # ---------------------------------------------------------------------------
 if [[ "$USE_CLOC" -eq 1 ]] && command -v cloc >/dev/null 2>&1; then
   cloc_args=(--quiet --exclude-dir="$(IFS=,; echo "${final_excludes[*]}")")
@@ -72,13 +71,13 @@ if [[ "$USE_CLOC" -eq 1 ]] && command -v cloc >/dev/null 2>&1; then
 fi
 
 # ---------------------------------------------------------------------------
-# 方式二：内置计数器（无外部依赖，兼容 macOS 自带的 bash 3.2）
+# The built-in counter works with the Bash 3.2 shipped on macOS.
 # ---------------------------------------------------------------------------
 if [[ "$USE_CLOC" -eq 1 ]]; then
-  echo "提示: 未找到 cloc，回退到内置计数器（仅统计文件数/空行/非空行）。" >&2
+  echo "cloc was not found. Counting files, blank lines, and nonblank lines only." >&2
 fi
 
-# 扩展名 -> 语言名（不使用关联数组以兼容 bash 3.2）。
+# Avoid associative arrays for Bash 3.2 compatibility.
 lang_for_ext() {
   case "$1" in
     swift)                 echo "Swift" ;;
@@ -101,18 +100,18 @@ lang_for_ext() {
   esac
 }
 
-# 构建 find 的 -prune 排除表达式。
+# Prune excluded trees before descending into them.
 find_expr=()
 for d in "${final_excludes[@]}"; do
   find_expr+=( -name "$d" -prune -o )
 done
 
-# 逐文件输出 "语言<TAB>空行<TAB>代码行"，交由 sort + awk 汇总。
+# Emit language, blank lines, and code lines as tab-separated fields for sort and awk.
 {
   find "$TARGET" \( "${find_expr[@]}" -type f \) -print0 2>/dev/null \
     | while IFS= read -r -d '' file; do
         ext="${file##*.}"
-        [[ "$ext" == "$file" ]] && continue   # 无扩展名，跳过
+        [[ "$ext" == "$file" ]] && continue   # No extension to classify.
         [[ "$INCLUDE_DOCS" -eq 0 ]] && case "$ext" in md|txt|rst) continue ;; esac
         lang="$(lang_for_ext "$ext")"
         [[ -n "$lang" ]] || continue

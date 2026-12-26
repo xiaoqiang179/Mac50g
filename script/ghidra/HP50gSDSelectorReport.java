@@ -22,12 +22,12 @@ public class HP50gSDSelectorReport extends GhidraScript {
         decompiler.toggleSyntaxTree(true);
         decompiler.setSimplificationStyle("decompile");
         if (!decompiler.openProgram(currentProgram)) {
-            printerr("无法打开反编译器：" + decompiler.getLastMessage());
+            printerr("Cannot open the decompiler: " + decompiler.getLastMessage());
             return;
         }
 
         try {
-            println("HP 50g ROM 2.15 BUSCC SD selector 分发表");
+            println("HP 50g ROM 2.15 BUSCC SD selector dispatch table");
             println(String.format("table = 0x%08x", BUSCC_TABLE));
 
             for (int selector : SELECTORS) {
@@ -49,7 +49,7 @@ public class HP50gSDSelectorReport extends GhidraScript {
                     handler
                 ));
                 if (function == null) {
-                    printerr("无法建立 handler 函数：" + handler);
+                    printerr("Cannot create the handler function at " + handler);
                     continue;
                 }
 
@@ -60,7 +60,7 @@ public class HP50gSDSelectorReport extends GhidraScript {
                     println(results.getDecompiledFunction().getC());
                 } else {
                     printerr(String.format(
-                        "selector 0x%02x 反编译失败：%s",
+                        "Decompilation of selector 0x%02x failed: %s",
                         selector,
                         results.getErrorMessage()
                     ));
