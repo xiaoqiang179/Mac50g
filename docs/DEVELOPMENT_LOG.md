@@ -1178,3 +1178,17 @@ Append corrections with a clear reference to the original claim. See the
   and Memory Clear prompts, then matching Memory Clear frames after
   a private F6 and restore. Verify all four helper processes exited.
   Finish the complete foreground and Swift regressions before S4 signoff.
+
+## 2026-12-26 — 0708 — Keep UserRPL assignments and printing inside a live copy
+
+- Start from a foreground 73, with A stored as 73 in HOME and one line
+  of 73 on paper. Authorize a local copy and compare its pixels and
+  stack. Use manual quote keys within program entry in the copy and
+  continue the foreground calculation to 74 during the experiment.
+- Compile and run « 19 'A' STO A PR1 » in the helper. Verify 19 above
+  the copied 73, one line of 19 on a different roll and another 19
+  after recalling A. Recall A on the foreground to verify 73 above 74.
+  Compare raw objects, LCD dumps, exact foreground input edges, session
+  identity and unchanged paper. Pass the isolated two-ROM regression.
+- Next, include this case in the complete suite and publish the S4
+  evidence in the agent architecture.

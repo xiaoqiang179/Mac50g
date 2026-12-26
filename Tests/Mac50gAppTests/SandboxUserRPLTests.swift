@@ -103,6 +103,69 @@ final class SandboxUserRPLTests: XCTestCase {
         try await pair.verifyForeground(front, label: "syntax")
     }
 
+    @MainActor
+    func testProgramChangesOnlyCopiedHomeAndPaperWhileTheUserKeepsCalculating() async throws {
+        let pair = try SandboxROMPair()
+        defer { pair.stop() }
+        try await pair.boot(mirrored: false)
+        let recall: [HP50gKey] = [.alpha, .soft1, .enter]
+        let printTop: [HP50gKey] = [.alpha, .symbolic, .alpha, .squareRoot, .one, .enter]
+        try await pair.press([.seven, .three, .enter, .quote, .alpha, .soft1, .enter, .store] +
+                             recall + printTop, background: false)
+        let before = try await pair.screen(background: false, containing: ["1: 73"])
+        let id = try XCTUnwrap(before.identity?.id)
+        guard case let .captured(roll, data) = before.paper else { return XCTFail("Missing user roll.") }
+        XCTAssertEqual(data, Data("73\r\n".utf8))
+        try SandboxScreen.dumpExperiment("copy-front", pixels: XCTUnwrap(before.pixels))
+
+        let owner = SandboxOwner(conversationID: UUID(), taskRevision: 1)
+        let approval = pair.sandbox.approveCopy(for: owner, sessionID: id,
+                                               through: CalculatorControlHandler(host: pair.foreground))
+        let route = try await pair.sandbox.start(for: owner, from: pair.foreground, access: .readWrite, copy: approval)
+        pair.route = route
+        let copy = try await pair.sandbox.readScreen(on: route)
+        XCTAssertEqual(copy.pixels, before.pixels)
+        try copy.dumpExperiment("copy-sandbox")
+        let n73 = Data([4,1,6,2,0, 8,0,0,0,0, 3,7,0])
+        let n74 = Data([4,1,6,2,0, 8,0,0,0,0, 4,7,0])
+        let n19 = Data([4,1,6,2,0, 8,0,0,0,0, 9,1,0])
+        XCTAssertEqual(copy.stack, [n73])
+
+        // Mix manual paired quotes with keyboard text. Right moves past the ROM's closing quote.
+        let program = Task {
+            try await pair.runProgram([
+                .keys([.rightShift, .add], expecting: .init(kind: .mainStack, modifiers: 0)),
+                try SandboxUserRPL.insert("19 "),
+                .keys([.quote, .alpha, .soft1, .right], expecting: .init(modifiers: 0, program: .editor)),
+                try SandboxUserRPL.insert(" STO\nA PR1"), SandboxUserRPL.finish
+            ], "copy-program")
+        }
+        try await pair.press([.one, .add], background: false)
+        let live = try await pair.screen(background: false, containing: ["1: 74"])
+        XCTAssertEqual(live.stack, .captured([n74]))
+        try SandboxScreen.dumpExperiment("copy-live", pixels: XCTUnwrap(live.pixels))
+        let compiled = try await program.value
+        XCTAssertTrue(compiled.display.text.contains("19 'A' STO A PR1"), compiled.display.text)
+        let executed = try await pair.runProgram([SandboxUserRPL.evaluate], "copy-result")
+        XCTAssertEqual(executed.stack, [n19, n73])
+        XCTAssertEqual(try executed.changes(since: copy).appendedPaper, Data("19\r\n".utf8))
+        let local = try await pair.runProgram([.keys(recall)], "copy-recalled")
+        XCTAssertEqual(local.stack, [n19, n19, n73])
+        let privateState = try await pair.observe()
+        guard case let .captured(other, tape) = privateState.readback.paper else { return XCTFail("No copy roll.") }
+        XCTAssertNotEqual(other, roll)
+        XCTAssertEqual(tape, Data("19\r\n".utf8))
+
+        try await pair.press(recall, background: false)
+        let after = try await pair.screen(background: false, containing: ["2: 74", "1: 73"])
+        XCTAssertEqual(after.identity?.id, id)
+        XCTAssertEqual(after.stack, .captured([n73, n74]))
+        XCTAssertEqual(after.paper, before.paper)
+        XCTAssertEqual(after.status?.keyboardPending, false)
+        XCTAssertEqual(pair.nativeTrace, pair.expectedNative)
+        try SandboxScreen.dumpExperiment("copy-recalled-front", pixels: XCTUnwrap(after.pixels))
+    }
+
     private static func integer(_ digit: UInt8) -> Data {
         Data([4, 1, 6, 2, 0, 7, 0, 0, 0, 0, digit, 0])
     }
