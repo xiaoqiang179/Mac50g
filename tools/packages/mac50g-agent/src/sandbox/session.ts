@@ -1,0 +1,184 @@
+import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { abortable, throwIfAborted } from '../abort.js';
+import type { PaperSnapshot } from '../sequence/paper.js';
+import { SandboxFailure, type SandboxConnection } from './client.js';
+import { evidenceFor, verifyFrame, type NativeFrame, type SandboxEvidence, type Scope } from './receipt.js';
+import { checkpoint, empty, keyBatch, program } from './input.js';
+import type { ToolCall } from '../providers/provider.js';
+
+// One instance per trusted local conversation. There is deliberately no operation for importing a copy.
+export class SandboxSession {
+  private last?: Scope;
+  private task = 0;
+  private owner?: { conversation: string; task: number };
+  private checkpoints = new Map<string, string>();
+  private serial = 0;
+  private retired = false;
+  private busy = false;
+
+  constructor(private readonly connection: SandboxConnection,
+    readonly conversation: string = randomUUID(), readonly access: 'explore' | 'inspect' = 'explore') {}
+
+  begin() {
+    if (this.retired || this.busy) throw new SandboxFailure('disconnected');
+    const task = ++this.task;
+    return new SandboxAttempt(this, task);
+  }
+
+  current(task: number) { return !this.retired && task === this.task; }
+  saved() { return Array.from(this.checkpoints.keys()); }
+
+  async close() {
+    if (this.retired) return;
+    this.retired = true;
+    if (this.owner) await this.connection.call({ ...this.owner, action: 'close' }, AbortSignal.timeout(2000));
+  }
+
+  async invoke(task: number, input: DeviceAction, signal?: AbortSignal) {
+    throwIfAborted(signal);
+    const { action } = input;
+    if (this.busy || !this.current(task) || (action !== 'start' && this.owner?.task !== task) ||
+        (this.access !== 'explore' && action !== 'start' && action !== 'observe')) throw new SandboxFailure('accessDenied');
+    const owner = { conversation: this.conversation, task };
+    const request = { ...input, ...owner };
+    const saved = this.saved();
+    if (action === 'restore') {
+      const handle = this.checkpoints.get(input.checkpoint ?? '');
+      if (!handle) throw new SandboxFailure('staleCheckpoint');
+      request.checkpoint = handle;
+    }
+    this.busy = true;
+    try {
+      const data = await abortable(this.connection.call(request, signal), signal);
+      throwIfAborted(signal);
+      if (!this.current(task)) throw new SandboxFailure('wrongSession');
+      const { raw, scope } = verifyFrame(data, owner, action, this.last);
+      if (input.segments) {
+        const gestures = input.segments.flatMap(segment => segment.gestures)
+          .map(g => 'chord' in g ? g.chord : [g.key]);
+        if (raw.requested !== gestures.length || !isDeepStrictEqual(gestures.slice(0, raw.confirmed.length), raw.confirmed)) {
+          throw new SandboxFailure('invalidFrame');
+        }
+      }
+      this.last = scope;
+      this.owner = owner;
+      if (action === 'restart') this.checkpoints.clear();
+      if (action === 'restore') {
+        for (const key of saved.slice(saved.indexOf(input.checkpoint!) + 1)) this.checkpoints.delete(key);
+      }
+      let name: string | undefined;
+      if (raw.checkpoint) {
+        // Only local aliases can cross a model boundary. Restored branches cannot address later checkpoints.
+        if (saved.length === 8) this.checkpoints.delete(saved[0]);
+        name = 'c' + (++this.serial);
+        this.checkpoints.set(name, raw.checkpoint);
+      }
+      return { raw, scope, checkpoint: name ?? input.checkpoint };
+    } finally {
+      this.busy = false;
+    }
+  }
+}
+
+interface DeviceAction {
+  action: 'start' | 'observe' | 'save' | 'restore' | 'restart' | 'run' | 'program';
+  checkpoint?: string;
+  segments?: ReturnType<typeof keyBatch.parse>['segments'];
+  operation?: string;
+  text?: string;
+}
+
+export function deviceAction(call: ToolCall): DeviceAction | undefined {
+  const args = call.arguments;
+  switch (call.name) {
+    case 'start_sandbox': if (empty.safeParse(args).success) return { action: 'start' }; break;
+    case 'read_sandbox': if (empty.safeParse(args).success) return { action: 'observe' }; break;
+    case 'sandbox_keys': {
+      const parsed = keyBatch.safeParse(args);
+      if (parsed.success) return { action: 'run', ...parsed.data };
+      break;
+    }
+    case 'sandbox_program': {
+      const parsed = program.safeParse(args);
+      if (parsed.success) return { action: 'program', ...parsed.data };
+      break;
+    }
+    case 'sandbox_checkpoint': return checkpoint.safeParse(args).data;
+  }
+}
+
+// A restore keeps the machine but changes what can count as evidence for this answer.
+export class SandboxAttempt {
+  private readonly prefix = 'b' + randomUUID().slice(0, 8) + '-';
+  private serial = 0;
+  private paper?: PaperSnapshot;
+  private visits = new Map<string, number>();
+  private lastState?: string;
+  private repeated = 0;
+  private evidenceIDs = new Set<string>();
+  attempt = 1;
+  addedBytes = 0;
+  inputs = 0;
+  stalled = false;
+  halted = false;
+  latest?: SandboxEvidence;
+  scope?: Scope;
+  legends?: NativeFrame['legends'];
+
+  constructor(readonly session: SandboxSession, readonly task: number) {}
+
+  current() { return this.session.current(this.task); }
+  accepts(id: string) { return this.evidenceIDs.has(id); }
+  receipts() { return Array.from(this.evidenceIDs); }
+
+  async perform(input: DeviceAction, signal?: AbortSignal) {
+    try {
+      return await this.collect(input, signal);
+    } catch (error) {
+      // These local rejections happen before input. A lost reply, in contrast, may hide a write.
+      if (!(error instanceof SandboxFailure && correctable.has(error.code))) {
+        this.latest = undefined;
+        this.halted = true;
+      }
+      throw error;
+    }
+  }
+
+  private async collect(input: DeviceAction, signal?: AbortSignal) {
+    const { raw, scope, checkpoint } = await this.session.invoke(this.task, input, signal);
+    const reset = input.action === 'restart' || input.action === 'restore';
+    if (reset) {
+      this.attempt++;
+      this.evidenceIDs.clear();
+      this.addedBytes = 0;
+      this.inputs = 0;
+      this.paper = undefined;
+    }
+    const { evidence, paper } = evidenceFor(raw, this.attempt, this.prefix + (++this.serial), this.paper);
+    this.scope = scope;
+    this.legends = raw.legends ?? this.legends;
+    this.halted = !evidence.receipt;
+    if (evidence.receipt) {
+      if (!paper || this.paper && evidence.printer?.addedBytes === undefined ||
+          evidence.display?.kind === 'mainStack' && !evidence.stack) throw new SandboxFailure('missingReadback');
+      this.paper = paper;
+      this.evidenceIDs.add(evidence.receipt);
+      this.addedBytes += evidence.printer?.addedBytes ?? 0;
+      this.inputs += raw.confirmed.length;
+      // Ignore sequence counters, blink phases and checkpoint names. Detect both unchanged
+      // screens and repeated cycles even when a restart has assigned a fresh session.
+      const state = JSON.stringify([evidence.display, evidence.stack, paper.bytes]);
+      this.repeated = state === this.lastState ? this.repeated + 1 : 0;
+      this.lastState = state;
+      const visits = (this.visits.get(state) ?? 0) + 1;
+      this.visits.set(state, visits);
+      this.stalled = this.repeated >= 3 || visits >= 6;
+    }
+    this.latest = evidence;
+    const { confirmed, submitted, requested, edges, outcome, stop, usage } = raw;
+    return { ...evidence, confirmed, submitted, requested, edges, outcome, stop, usage, checkpoint };
+  }
+}
+
+export const correctable = new Set(['invalidGesture', 'invalidBatch', 'unsupportedCharacter', 'staleCheckpoint']);

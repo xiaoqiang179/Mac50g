@@ -1245,3 +1245,10 @@ Append corrections with a clear reference to the original claim. See the
   the app with simulated server events and render both languages. Check
   that a standalone page omits the mode and an invalid image cannot load
   an external URL. Host enforcement and live model checks follow.
+
+## 2026-12-27 — 0712 — Bind private calculator evidence to one attempt
+
+- Added strict tool schemas for physical gestures, UserRPL, observations, manual lookups, checkpoints and final claims. The conversation owns the device identity. Only local checkpoint aliases and attempt receipts reach the model.
+- Validate the private role, owner, session lineage, matrix transitions, six soft keys, main-stack objects, LCD and paper prefix. Restore and restart retire old references. An uncertain write invalidates the last observation. Require the latest receipt, exact declared values, actual new tape and evidence for every met requirement.
+- Built the agent and ran all six sandbox transport and session tests. Synthetic frames covered invalid owners, malformed and missing readback, stale checkpoints and claims, repeated displays, inspection-only access, restart and continuation. These are boundary tests with no provider or ROM.
+- Next, pair the native receipts with the existing model loop and expose the validated observations to the debugger.
