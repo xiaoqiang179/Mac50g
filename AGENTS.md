@@ -1,49 +1,65 @@
-# Mac50g Agent 工作规约
+# Working on Mac50g
 
-任何 agent 在理解、修改、测试或提交本仓库前，必须完整阅读：
+Before investigating, changing, testing, or committing anything in this repository, read
+these in full, in order.
 
-1. `docs/PROJECT_CONVENTIONS.md`
-2. `docs/PROJECT_PLAN.md`
-3. `docs/DEVELOPMENT_LOG.md` 的最新记录
+1. [Project conventions](docs/PROJECT_CONVENTIONS.md)
+2. [Project plan](docs/PROJECT_PLAN.md)
+3. The latest entry in the [development log](docs/DEVELOPMENT_LOG.md)
 
-完成上述必读后，计算器助手迭代以 `docs/AI_AGENT_ARCHITECTURE.md` 为唯一现行设计文档。
-按本次任务补查相关代码、测试和资料。其他专题按 `docs/README.md` 选读。
-日常阅读和检索默认跳过 `docs/archive/`，仅在追溯历史决策或验证证据时按需查阅。
-归档中的计划和待办不作为当前任务依据。
+For calculator assistant work, the [agent architecture](docs/AI_AGENT_ARCHITECTURE.md)
+is the sole current design. Consult the relevant code, tests, and references for the task.
+Use the [documentation index](docs/README.md) for other topics. Skip `docs/archive/` in
+routine reading and searches. Consult it only to trace a decision or verify evidence.
+Archived plans and to-do lists do not define current work.
 
-以下规则为强制要求：
+## Required practices
 
-- macOS 界面只能使用 AppKit，禁止引入 SwiftUI。
-- 产品机型限于 HP 48、49、50 系列。对项目计划列出的机型，完整对齐 Emu48+ 的功能和设备行为。
-- 仓库存在 `.codegraph/`；理解或定位代码时必须先使用 CodeGraph，再按需使用 `rg`
-  或直接阅读。源码修改后运行 `codegraph sync .`。
-- 涉及 Emu48 行为时先查参考源码，优先移植已有实现并做差分验证，不重复发明已有
-  CPU、MMU、IO、Flash、键盘或状态逻辑。
-- 新增或修改代码时，必须在关键位置用简短的中文注释说明为何这样实现、哪些约束不能破坏。
-  典型情形包括设备时序、跨线程同步、状态切换与回滚、存档兼容和授权边界。
-  避免复述代码。逻辑变化时同步更新或删除过时注释。
-- 计算器 AI 助手的自然语言意图理解、能力选择和参数提取由模型负责。
-  禁止按具体问法或固定任务组合添加特判，包括在提示词中逐例指定答案或步骤。
-  新问题应定位到共用流程或能力定义，原例留作回归。序列审阅不要求录入值匹配用户原话，
-  也不按原文出现次数限制录入。本机保留显式控制命令、类型校验、操作授权、设备操作和结果核验。
-- 所有项目文档使用中文；每次源码、测试、构建、资源或文档修改，都要在同一提交中
-  更新 `docs/DEVELOPMENT_LOG.md`。
-- Git 提交统一使用英文，采用规约式格式 `<type>(<scope>): <summary>`，范围可省略。
-  主题用英文动词说明具体改动，正文和尾注中的说明文字也使用英文。
-- 每个提交只允许包含一个可独立说明、验证和回退的小功能，完成一个立即提交。
-- 子 agent 默认只调查、实现或验证，不得执行 `git add`、`git commit`、`git amend`
-  或改写历史；只有主 agent 可以提交，除非主任务明确授予某个子 agent 独立提交权。
-- 提交前必须检查 `git status --short`、`git diff --check` 和
-  `git diff --cached --name-status`，不得夹带其他 agent、ROM、皮肤包、状态文件、日志
-  或构建产物。
-- 调试按键与显示时优先走确定性路径：通过 C ABI、worker mailbox、测试 CLI 或专用
-  调试命令注入键盘矩阵，并通过无副作用 LCD dump 导出真实帧缓冲；不得把纯视觉坐标
-  点击或截图猜测作为首要调试手段。
-- 功能逻辑、自动测试和 dump 证据完成后，用户已授权 agent 模拟真实 AppKit 点击与
-  键盘事件做最终路由验证；需要 macOS 辅助功能等系统权限时仍须请求用户批准。
-- 屏幕文字或交互结果必须由 LCD dump、可识别截图/OCR、文字采集或用户观察直接确认；
-  不得根据日志、PC、像素数或 LCD hash 推断。
-- 每个小功能结束时保持项目可构建、可测试、可启动。
+- Use AppKit exclusively for the native macOS interface. Do not introduce SwiftUI.
+- Limit the product to the HP 48, 49, and 50 families. Match Emu48+ features and device
+  behavior in full for the models in the project plan.
+- This repository has a `.codegraph/` index. Use CodeGraph before `rg` or direct source
+  reads to locate or understand code. Run `codegraph sync .` after source edits.
+- For Emu48 behavior, check the reference source first. Prefer porting existing code and
+  validating it with differential tests. Avoid reimplementing CPU, MMU, I/O, flash,
+  keyboard, or state logic.
+- Write short English comments at critical points in new or changed code. Explain the
+  reason and the constraints, especially for device timing, thread synchronization,
+  transitions and rollback, save compatibility, and authorization. Avoid restating the
+  code. Revise or remove stale comments when logic changes.
+- The model interprets natural language, selects capabilities, and extracts parameters.
+  Never special-case a particular wording or task combination, including per-example
+  answers or steps in prompts. Fix shared workflows or capability definitions and retain
+  the original case as a regression. Sequence review must neither require entered values
+  to match the request verbatim nor limit entries by their frequency in the request.
+  Explicit control commands, type checks, authorization, device operations, and result
+  verification stay local.
+- Maintain engineering documentation, new log entries, test names, CLI help, and developer
+  diagnostics in English. Preserve localized content, authentic queries and fixtures,
+  device and protocol data, third-party originals, and historical evidence. Include a
+  [development log](docs/DEVELOPMENT_LOG.md) entry in the same commit as every source,
+  test, build, resource, script, or documentation change.
+- Write commits in English using `<type>(<scope>): <summary>`. The scope is optional.
+  Start the summary with a specific verb. Write bodies and trailers in English too.
+- Commit each small, independently explainable, verifiable, and reversible change as soon
+  as it is complete. Leave the project buildable, testable, and launchable.
+- Split independent investigations, implementation, or verification across agents.
+  Subagents may investigate, implement, and verify. Only the lead agent may stage,
+  commit, amend, or rewrite history unless it explicitly delegates independent commit
+  authority to a subagent.
+- Before each commit, run `git status --short`, `git diff --check`, and
+  `git diff --cached --name-status` in order. Exclude unrelated work, ROMs, skin packs,
+  state files, runtime logs, and build artifacts.
+- Debug input and display deterministically. Inject keyboard matrix events through the
+  C ABI, worker mailbox, test CLI, or dedicated debug commands. Export actual framebuffers
+  through side-effect-free LCD dumps. Avoid relying on coordinate clicks or guesses from
+  screenshots as the primary debugging method.
+- After logic, automated tests, and dump evidence are complete, the user authorizes
+  simulated AppKit clicks and key events for final routing checks. Request approval for
+  system permissions such as macOS Accessibility when required.
+- Confirm screen text and interaction results directly from LCD dumps, legible screenshots
+  or OCR, captured text, or user observations. Logs, program counters, pixel counts, and
+  LCD hashes alone cannot establish what the screen displayed.
 
-如本文件与 `docs/PROJECT_CONVENTIONS.md` 不一致，先停止修改并同步两处规约；不得自行
-选择较宽松的一方。
+If this file conflicts with [the conventions](docs/PROJECT_CONVENTIONS.md), stop other
+edits and reconcile both files first. Never choose the more permissive rule by default.

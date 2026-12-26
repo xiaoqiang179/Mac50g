@@ -1,26 +1,33 @@
-# Mac50g 开发日志归档
+# Mac50g development log archive
 
-按编号追溯历史证据。当前工作见[项目计划](../PROJECT_PLAN.md)，新记录追加到[开发日志](../DEVELOPMENT_LOG.md)。
+Use entry numbers to trace earlier decisions and evidence. The original entries are in
+Chinese. See the [project plan](../PROJECT_PLAN.md) for current work and append new entries
+to the [development log](../DEVELOPMENT_LOG.md).
 
-| 记录编号 | 日期（2026 年） | 主要内容 |
+| Entries | Dates in 2026 | Coverage |
 | --- | --- | --- |
-| [0001–0129](DEVELOPMENT_LOG_0001-0129.md) | 7 月 18 日至 30 日 | 从早期 CPU 实验转到 Emu48 整核移植，接通显示、键盘、存储和打印管线 |
-| [0130–0212](DEVELOPMENT_LOG_0130-0212.md) | 8 月 15 日至 11 月 8 日 | 50g 串口打印、v3 快照、RTC、快捷键、读屏、MCP 和 RPL 栈接口 |
-| [0213–0418](DEVELOPMENT_LOG_0213-0418.md) | 12 月 10 日至 21 日 | 助手授权与评测、手册检索、工作区、本地化、机型收敛和 48GX 接入 |
-| [0419–0431](DEVELOPMENT_LOG_0419-0431.md) | 12 月 21 日至 22 日 | 助手架构决策、计算器存档、知识库分块评审与文档分卷 |
+| [0001–0129](DEVELOPMENT_LOG_0001-0129.md) | Jul 18–30 | Early CPU experiments, the full Emu48 port, display, keyboard, storage, and printer |
+| [0130–0212](DEVELOPMENT_LOG_0130-0212.md) | Aug 15 – Nov 8 | 50g serial printing, v3 snapshots, RTC, shortcuts, display recognition, MCP, and the RPL stack |
+| [0213–0418](DEVELOPMENT_LOG_0213-0418.md) | Dec 10–21 | Assistant authorization and evaluation, manual retrieval, workspace, localization, model scope, and 48GX support |
+| [0419–0431](DEVELOPMENT_LOG_0419-0431.md) | Dec 21–22 | Assistant design decisions, calculator documents, knowledge chunking review, and documentation split |
+| [0432–0601](DEVELOPMENT_LOG_0432-0601.md) | Dec 22–26 | Assistant architecture, packaging, manual evidence, sequence execution, debugging, and approval modes |
 
-记录 0298–0305 涵盖 Vercel AI SDK、Zod 与工具拆分，从 0306 起可追溯授权、验证、规划、导师及实测。
-原日志有两条 0172，一条记录 SYSTEM 字库提取，一条记录确定性字形匹配。两条均保留原编号和顺序。
-跨卷追溯时按编号查找，归档前的路径和命令以各次提交为准。
+Entries 0298–0305 cover the Vercel AI SDK, Zod, and tool separation. Entries from 0306
+cover authorization, verification, planning, tutoring, and trials. The original log includes
+two entries numbered 0172, one for SYSTEM font extraction and one for deterministic glyph
+matching. Both retain their original number and order. Consult the corresponding Git
+revision for paths and commands used before archival.
 
-本目录保留旧版[默认界面](images/default_skin.jpg)、[三栏工作区](images/mac50g-ai-assistant.jpg)
-和 [Calypso 皮肤](images/calypso2k-de-50g-skin.jpg)截图。
+Earlier screenshots show the [default interface](images/default_skin.jpg),
+[three-pane workspace](images/mac50g-ai-assistant.jpg), and
+[Calypso skin](images/calypso2k-de-50g-skin.jpg).
 
-## 追溯旧稿
+## Earlier drafts
 
-助手实测与知识库试验见[评测基线](../../tools/evals/BASELINES.md)。
-早期日志中引用的旧计划、演示和原始实验记录可从 Git 提交 `b126f32` 查阅。
-在仓库根目录列出当时的文件，再按文件名查看原文。
+See the [evaluation baselines](../../tools/evals/BASELINES.md) for assistant trials and
+knowledge-base experiments. Earlier plans, demos, and raw experiment records referenced
+in the logs are available at revision `b126f32`. From the repository root, list the files
+and inspect a specific revision by name.
 
 ```sh
 git ls-tree --name-only b126f32:docs/archive/

@@ -1,112 +1,137 @@
-# Mac50g 项目规约
+# Mac50g project conventions
 
-最后更新：2026-12-25
+Last updated 2026-12-26
 
-本文档记录项目开发期间必须持续遵守的工程规约。产品范围、阶段目标和验收门槛见
-[`PROJECT_PLAN.md`](PROJECT_PLAN.md)，具体修改事实见
-[`DEVELOPMENT_LOG.md`](DEVELOPMENT_LOG.md)。
+These rules govern development. The [project plan](PROJECT_PLAN.md) defines product scope,
+milestones, and acceptance criteria. The [development log](DEVELOPMENT_LOG.md) records
+what actually changed and what was verified.
 
-## 1. 产品与技术边界
+## 1. Product and platform boundaries
 
-1. **原生 AppKit-only。** macOS 应用生命周期、窗口、菜单、视图、控件、绘制、
-   输入、拖放和面板全部使用 AppKit；应用源码不得导入或使用 SwiftUI。
-2. **产品机型限于 HP 48、49、50 系列。** 对项目计划列出的机型，完整对齐 Emu48+ 的功能和设备行为。
-   功能取舍、设备行为、KML 语义、状态格式、调试工具和异常路径都应先与仓库内
-   Emu48+ 参考源码比对，不以“界面能显示”代替行为兼容。
-3. **优先移植已有参考实现。** Emu48+ 已有且可复用的 CPU、MMU、IO、Flash、键盘
-   或状态逻辑，应通过兼容层移植并用差分测试验证；除非平台边界或可维护性确有需要，
-   不逐条重新发明已有核心行为。
-4. **平台层与模拟内核分离。** 模拟内核不得依赖 AppKit；Swift/AppKit 通过稳定 C ABI
-   和宿主协调层访问内核，不直接耦合 Emu48 全局结构。
-5. **参考输入保持只读。** `emu48/` 中的源码以及本地 ROM、皮肤压缩包只作为参考或
-   本地测试输入。移植代码进入项目源码目录，ROM 和第三方二进制资源不得误提交。
-6. **计算器助手的语义处理。** 计算器 AI 助手的自然语言意图理解、能力选择和参数提取由模型负责。
-   禁止按具体问法或固定任务组合添加特判，包括在提示词中逐例指定答案或步骤。
-   新问题应定位到共用流程或能力定义，原例留作回归。序列审阅不要求录入值匹配用户原话，
-   也不按原文出现次数限制录入。本机保留显式控制命令、类型校验、操作授权、设备操作和结果核验。
+1. **AppKit only.** Use AppKit for the native macOS lifecycle, windows, menus, views,
+   controls, drawing, input, drag and drop, and panels. Never import or use SwiftUI.
+2. **HP 48, 49, and 50 families only.** Match Emu48+ features and device behavior in full
+   for the models in the project plan. Check features, device behavior, KML semantics,
+   state formats, debugging tools, and error paths against the local Emu48+ reference
+   source first. A visible interface alone establishes no behavioral compatibility.
+3. **Prefer reference implementations.** Port reusable CPU, MMU, I/O, flash, keyboard,
+   and state logic through a compatibility layer and validate with differential tests.
+   Reimplement core behavior only when platform boundaries or maintainability require it.
+4. **Keep the core independent.** The emulator core must have no AppKit dependency.
+   Swift and AppKit reach it through the host layer and a stable C ABI. Keep direct
+   dependencies on Emu48 global structures out of the platform layer.
+5. **Treat inputs as read-only.** Use `emu48/`, ROMs, and skin archives for reference
+   and local tests only. Place ported code under the project source tree. Keep ROMs and
+   third-party binary inputs out of commits.
+6. **Leave language understanding to the model.** The calculator assistant's model
+   interprets intent, selects capabilities, and extracts parameters. Never special-case
+   particular wording or task combinations, including per-example answers or steps in
+   prompts. Fix the shared workflow or capability definition and keep the original case
+   as a regression. Sequence review must neither require entered values to match the
+   request verbatim nor limit entries by their frequency in the request. Keep explicit
+   control commands, type checks, authorization, device operations, and verification local.
 
-## 2. 代码理解与实现流程
+## 2. Investigation and implementation
 
-1. **CodeGraph 优先。** 仓库存在 `.codegraph/` 时，理解调用关系、定位符号或评估
-   修改影响必须先使用 `codegraph explore` / `codegraph node`，再按需要使用 `rg`
-   和直接阅读；源码修改完成后运行 `codegraph sync .` 更新索引。
-2. **先查参考，再确定实现边界。** 涉及 Emu48 行为时，先定位参考实现、调用链、
-   状态所有权和平台依赖，再决定机械移植、兼容封装或原生替代方案。
-3. **拆分独立工作项并行推进。** 能独立调查、实现或验证的工作必须交由多个 agent
-   并行处理；主任务负责划清文件边界、汇总结论、处理共享工作区冲突和最终验收。
-4. **共享工作区不得互相覆盖。** 开始修改前检查 Git 状态；已有或其他 agent 产生的
-   改动均视为受保护内容。只暂存当前小功能明确涉及的文件，不使用破坏性 Git 命令
-   清理未知改动。
-5. **保持项目随时可运行。** 每个小功能结束时都应恢复可构建、可测试、可启动状态；
-   不在主开发线上留下只完成一半且破坏现有运行路径的改动。
-6. **关键位置必须写注释。** 新增或修改代码时，必须在关键位置用简短的中文注释
-   说明为何这样实现、哪些约束不能破坏。典型情形包括设备时序、跨线程同步、状态切换
-   与回滚、存档兼容和授权边界。避免复述代码。逻辑变化时同步更新或删除过时注释。
+1. **Use CodeGraph first.** When `.codegraph/` exists, start with `codegraph explore`
+   or `codegraph node` (or the corresponding MCP tools) to trace calls, locate symbols,
+   or assess impact. Use `rg` and direct reads as needed afterward. Run
+   `codegraph sync .` after editing source.
+2. **Establish the reference behavior first.** For Emu48 changes, trace the reference
+   implementation, call chain, state ownership, and platform dependencies before choosing
+   a direct port, a compatibility wrapper, or a native alternative.
+3. **Parallelize independent work.** Assign independent investigation, implementation,
+   and verification to multiple agents. The lead defines file boundaries, integrates
+   findings, resolves shared-worktree conflicts, and performs final acceptance.
+4. **Protect the shared worktree.** Check Git status before editing. Preserve existing
+   changes and other agents' work. Stage only the files or hunks for the current change.
+   Never use destructive Git commands to clean up unknown changes.
+5. **Keep the project runnable.** Finish each small change with a buildable, testable,
+   launchable project. Keep incomplete changes that break existing paths off the main
+   development line.
+6. **Comment critical decisions.** Add short English comments explaining why a choice
+   matters and which constraints must hold. Typical examples include device timing,
+   cross-thread synchronization, transitions and rollback, save compatibility, and
+   authorization boundaries. Avoid restating the code. Update or remove stale comments
+   when logic changes.
 
-## 3. 验证与调试纪律
+## 3. Verification and debugging
 
-1. **验证强度与风险匹配。** 纯文档修改检查链接、差异和格式；代码修改至少运行相关
-   定向测试，并在提交前尽可能运行完整测试和应用构建。
-2. **确定性调试优先。** 验证按键和计算器行为时，先通过 C ABI、worker mailbox、
-   测试 CLI 或专用调试命令注入键盘矩阵，分别观察按下和释放；不得把纯视觉坐标点击
-   作为首要调试手段。
-3. **显示先提供直接 dump。** 新增或诊断显示行为时，优先提供无副作用 LCD dump，
-   导出真实帧缓冲及必要元数据，可进一步生成文本、PBM/PNG、截图或 OCR 结果；dump
-   不得改变 CPU、MMU、IO、Timer 或显示状态。
-4. **真实 UI 自动化最后执行。** 功能逻辑、自动测试和 dump 证据完成后，用户已授权
-   开发代理模拟真实 AppKit 点击与键盘事件，验证焦点、响应链、按下/释放和窗口路由。
-   功能尚未完成时不靠 UI 自动化掩盖缺口；需要 macOS 辅助功能等系统权限时仍须请求
-   用户批准。
-5. **可观测证据不得越界推断。** 日志、PC、耗时、像素数或帧 hash 只能证明其直接
-   表达的状态；屏幕文字、提示和用户流程结果必须由 LCD dump、可识别截图/OCR、文字
-   采集或用户人工观察直接确认。
-6. **问题修复必须有回归证据。** 能稳定自动化的行为增加单元或集成测试；只能人工
-   验证的行为在开发日志中记录操作步骤、观察结果和仍未覆盖的风险。
-7. **阶段完成不等于界面出现。** 只有对应阶段的功能、测试、运行验证和文档均达到
-   `PROJECT_PLAN.md` 的验收门槛，才可标记完成。
+1. **Match verification to risk.** Check links, diffs, and formatting for documentation
+   changes. For code, run at least targeted tests and, whenever possible, the full suite
+   and application build before committing.
+2. **Start with deterministic input.** Inject keyboard matrix events through the C ABI,
+   worker mailbox, test CLI, or dedicated debug commands. Observe press and release
+   separately. Coordinate clicks alone are insufficient for primary debugging.
+3. **Obtain a direct display dump.** Export the actual framebuffer and required metadata
+   without side effects. Derive text, PBM/PNG, screenshots, or OCR from it as needed.
+   A dump must preserve CPU, MMU, I/O, timer, and display state.
+4. **Exercise the real UI last.** Once logic, automated tests, and dump evidence are
+   complete, the user authorizes simulated AppKit clicks and key events for focus,
+   responder-chain, press/release, and window-routing checks. Resolve functional gaps
+   before UI automation. Request approval for system permissions such as macOS
+   Accessibility when needed.
+5. **Limit claims to observable evidence.** Logs, program counters, timings, pixel counts,
+   and frame hashes prove only what they measure. Confirm screen text, prompts, and
+   interaction outcomes with LCD dumps, legible screenshots or OCR, captured text, or
+   direct user observations.
+6. **Provide regression evidence for fixes.** Add unit or integration coverage for
+   repeatable behavior. For manual checks, record steps, observations, and remaining
+   risks in the development log.
+7. **Apply the acceptance criteria.** Mark a phase complete only when its features,
+   tests, runtime checks, and documentation meet the [project plan](PROJECT_PLAN.md).
 
-## 4. 中文文档规约
+## 4. Engineering language and records
 
-1. 项目计划、开发日志、规约、迁移盘点和面向开发者的新增说明使用中文编写；源码
-   标识符、外部 API 名称、命令和上游文件名保持原文。
-2. 每次源码、测试、构建、资源或文档修改，都必须在同一小功能提交中追加
-   `docs/DEVELOPMENT_LOG.md`，记录目的、实现、验证、结果和下一步或限制。
-3. 文档只记录已经取得证据的事实。发现旧结论错误时，必须明确更正原记录并追加
-   更正说明，不得保留会误导后续开发的完成声明。
-4. `PROJECT_PLAN.md` 负责长期目标和阶段状态；本文件负责强制工作规约；
-   [迁移盘点](emulator/EMU48_MIGRATION_AUDIT.md) 负责横向兼容矩阵；`DEVELOPMENT_LOG.md` 负责按时间
-   记录实际修改和验证结果。
-5. 开始工作前完整阅读本规约、项目计划及开发日志的最新记录。
-   完成上述必读后，计算器助手迭代以 `docs/AI_AGENT_ARCHITECTURE.md` 为唯一现行设计文档。
-   按本次任务补查相关代码、测试和资料。其他专题按 `docs/README.md` 选读。
-   日常阅读和检索默认跳过 `docs/archive/`，仅在追溯历史决策或验证证据时按需查阅。
-   归档中的计划和待办不作为当前任务依据。
+1. Maintain one English version of engineering documents, plans, conventions, migration
+   audits, and new log entries. Write comments, test names, CLI help, and developer
+   diagnostics in English. Keep identifiers, external API names, commands, and upstream
+   filenames intact. Preserve the Chinese README, localized product content, multilingual
+   examples and test inputs, literal evidence, protocol values, device output, third-party
+   originals, and historical records in their original languages.
+2. For every change to source, tests, builds, resources, scripts, or project documentation,
+   append an entry to [the development log](DEVELOPMENT_LOG.md) in the same small commit.
+   Record purpose, implementation, verification, results, and the next step or limitation.
+3. Document only supported facts. Clearly correct any inaccurate conclusion and append a
+   correction explaining the error. Do not leave misleading completion claims in place.
+4. The [plan](PROJECT_PLAN.md) tracks long-term goals and phase status. This document
+   specifies the rules. The [migration audit](emulator/EMU48_MIGRATION_AUDIT.md) tracks
+   compatibility across subsystems. The [log](DEVELOPMENT_LOG.md) records changes in order.
+5. Before starting, read these conventions, the project plan, and the latest development
+   log entry in full. For calculator assistant work, the [agent architecture](AI_AGENT_ARCHITECTURE.md)
+   is the sole current design. Use the [index](README.md) for other topics. Exclude
+   `docs/archive/` from routine reading and search. Consult it only to trace decisions
+   or verify evidence. Archived plans and to-do lists do not define current work.
 
-## 5. Git 与提交规约
+## 5. Git and commits
 
-1. 所有项目修改必须通过 Git 管理。
-2. Git 提交统一使用英文，采用规约式格式 `<type>(<scope>): <summary>`，范围可省略。
-   常用类型包括 `feat`、`fix`、`test`、`refactor`、`docs`、`build` 和 `chore`。
-   主题用英文动词说明具体改动，例如 `fix(keyboard): release held keys on cancel`。
-   正文和尾注中的说明文字也使用英文。避免使用 `Update files`、`WIP` 等含糊的主题。
-3. 每完成一个可独立说明、验证和回退的小功能立即提交。禁止把多个无关功能或大量
-   文件积累到一次提交中。
-4. 功能实现、对应测试和本次开发日志属于同一提交；独立文档整理、构建配置和无关
-   重构分别提交。
-5. 提交前检查工作区和暂存区差异，逐个明确暂存文件；不得顺带提交 ROM、皮肤包、
-   构建产物、状态文件、日志或其他 agent 的进行中改动。
-6. 不使用 `git reset --hard`、强制检出等破坏性命令处理共享工作区，除非用户明确
-   指定目标并授权。
-7. **主任务独占提交权。** 子 agent 默认不得执行 `git add`、`git commit`、
-   `git amend` 或改写历史；只有主任务可在整合并验证共享工作区后提交，除非主任务
-   明确授予某个子 agent 独立提交权。
-8. 提交前必须依次检查 `git status --short`、`git diff --check` 和
-   `git diff --cached --name-status`，确认提交信息、文件范围、测试和开发日志相互
-   对应后才能提交。
+1. Manage all project changes through Git.
+2. Use English Conventional Commits in the form `<type>(<scope>): <summary>`, with
+   optional scope. Common types include `feat`, `fix`, `test`, `refactor`, `docs`,
+   `build`, and `chore`. Use a specific verb, as in
+   `fix(keyboard): release held keys on cancel`. Write bodies and trailers in English.
+   Avoid vague subjects such as `Update files` or `WIP`.
+3. Commit each small, independently explainable, verifiable, and reversible change as soon
+   as it is complete. Keep unrelated work in separate commits.
+4. Commit the implementation, corresponding tests, and development log together. Use
+   separate commits for independent documentation cleanup, build changes, or refactoring.
+5. Review worktree and staged diffs before committing. Stage files explicitly. Exclude
+   unrelated changes, ROMs, skin packs, build products, state files, runtime logs, and
+   other agents' work in progress.
+6. Never use `git reset --hard`, forced checkout, or similar destructive commands on
+   a shared worktree without explicit user instructions and authorization.
+7. **The lead agent owns commits.** Subagents investigate, implement, and verify. They
+   must not stage, commit, amend, or rewrite history unless the lead explicitly grants
+   independent commit authority. The lead integrates and verifies before committing.
+8. Before committing, run `git status --short`, `git diff --check`, and
+   `git diff --cached --name-status` in order. Confirm the message, staged paths,
+   tests, and log entry describe the same change.
 
-## 6. 规约变更
+## 6. Changing these conventions
 
-- 新增、删除或放宽本规约时，必须说明原因、同步开发日志，并使用独立的 `docs:`
-  或 `chore:` 规约式提交。
-- 用户在后续开发中明确提出的新长期约束，应及时沉淀到本文档；一次性的操作指令
-  和临时诊断假设不写入长期规约。
+- Explain the reason for adding, removing, or relaxing a rule. Update the development log
+  and make a separate `docs:` or `chore:` commit. Keep [AGENTS.md](../AGENTS.md) in sync.
+  If the two files conflict, reconcile them before other edits. Never default to the
+  more permissive version.
+- Record new long-term constraints explicitly requested by the user here. Keep one-off
+  instructions and temporary diagnostic hypotheses out of the conventions.
