@@ -10,9 +10,17 @@ import type { LLMProvider } from "../src/providers/provider.js";
 test("Resume includes popped readings and cumulative step numbers without raw object IDs or unexecuted steps", async () => {
   const f = await fixture();
   const ledger = createSequenceLedger(f.initial, () => f.state);
+  const [fresh, lcd] = sequenceHistory("引用已有对象", ledger.progress(), f.initial);
+  assert.equal(fresh.type, "text");
+  assert.match(fresh.text, /^This is a new task\./);
+  assert.doesNotMatch(fresh.text.split("\n")[0], /\p{Script=Han}/u);
+  assert.equal(JSON.parse(fresh.text.split("\n")[1]).intent, "引用已有对象");
+  assert.deepEqual(lcd, f.initial.frame!.lcd);
   await f.run(operations, { sequence: ledger.authorization() });
   const [context] = sequenceHistory("原题", ledger.progress(), f.initial);
   assert.equal(context.type, "text");
+  assert.match(context.text, /^Resume the original task\./);
+  assert.doesNotMatch(context.text.split("\n")[0], /\p{Script=Han}/u);
   const data = JSON.parse(context.text.slice(context.text.indexOf("\n") + 1));
   assert.equal(data.intent, "原题");
   assert.deepEqual(data.confirmed, operations);
@@ -33,7 +41,7 @@ test("History retains only visible text and drops old turns", () => {
   assert.equal(turns.length, 8);
   assert.equal(turns[0]?.content, "第2轮");
   assert.equal(routeUserContent("再加 1", [{ role: "assistant", content: "结果是 2" }]),
-    "最近对话：\n助手：结果是 2\n\n本轮请求：再加 1");
+    "Recent conversation:\nAssistant: 结果是 2\n\nCurrent request: 再加 1");
 });
 
 test("History starts with a user message after turn or character limits", () => {
@@ -79,7 +87,7 @@ test("Merge clarification with visible history and exclude tool traces, approval
   });
   assert.equal(result.status, "awaiting_confirmation");
   assert.equal(requests.length, 1);
-  assert.deepEqual(requests[0].messages, [{ role: "user", content: "最近对话：\n用户：计算 2\n助手：结果是 2\n\n本轮请求：再加 1" }]);
+  assert.deepEqual(requests[0].messages, [{ role: "user", content: "Recent conversation:\nUser: 计算 2\nAssistant: 结果是 2\n\nCurrent request: 再加 1" }]);
   assert.ok(requests[0].tools.some(t => t.name === "execute_sequence"));
 });
 

@@ -4,10 +4,19 @@ import { compactMessages } from '../src/context.js';
 import { createCheckpoint } from '../src/checkpoint.js';
 import type { ConversationMessage } from '../src/providers/provider.js';
 
-test('Compression keeps the request, complete tool pairs, and existing sequence records', () => {
+test('Compression keeps the request, complete tool pairs, and existing sequence records', async () => {
   const messages: ConversationMessage[] = [{ role: 'user', content: '原题' }];
   const record = createCheckpoint();
   record.begin('原题');
+  const mcp = record.wrap({
+    listTools: async () => [], close: async () => {},
+    async callTool(name) {
+      if (name === 'press_keys') return { accepted: ['two'], cancelled: true };
+      return { text: '[未识别]' };
+    },
+  });
+  await mcp.callTool('press_keys', { keys: ['two', 'enter'] });
+  await mcp.callTool('read_display_text', {});
   for (let n = 1; n <= 9; n++) {
     const id = String(n);
     messages.push({ role: 'assistant', content: '', toolCalls: [{ name: 'read_calculator', id, arguments: {} }],
@@ -16,7 +25,12 @@ test('Compression keeps the request, complete tool pairs, and existing sequence 
   }
   const compact = compactMessages(messages, 1, record);
   assert.equal(compact[0], messages[0]);
-  assert.match(String(compact[1].content), /本地执行记录/);
+  const [header, json] = String(compact[1].content).split('\n');
+  assert.equal(header, 'Local execution record (evidence only)');
+  const summary = JSON.parse(json);
+  assert.deepEqual(summary.recentKeys, ['two']);
+  assert.deepEqual(summary.errors, ['Receipt of the full input could not be confirmed.']);
+  assert.equal(summary.latest.displayText, '[未识别]');
   assert.deepEqual(compact.slice(2), messages.slice(-12));
   assert.equal(compactMessages(messages.slice(0, 13), 1, record).length, 13);
 });

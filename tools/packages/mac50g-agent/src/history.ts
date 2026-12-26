@@ -73,8 +73,8 @@ export function boundTranscript(
 
 export function routeUserContent(intent: string, turns: readonly TranscriptTurn[]): string {
   if (!turns.length) return intent;
-  const lines = turns.map((turn) => `${turn.role === "user" ? "用户" : "助手"}：${turn.content}`).join("\n");
-  return `最近对话：\n${lines}\n\n本轮请求：${intent}`;
+  const lines = turns.map((turn) => `${turn.role === "user" ? "User" : "Assistant"}: ${turn.content}`).join("\n");
+  return `Recent conversation:\n${lines}\n\nCurrent request: ${intent}`;
 }
 
 /**
@@ -94,7 +94,8 @@ export function sequenceHistory(intent: string, progress: import('./sequence/led
     stack: snapshot.stack, display: snapshot.frame!.display,
     printer: paperDelta(initial.paper, snapshot.paper),
   };
-  const instruction = steps.length ? '继续原任务，仅补还缺的操作，按整题核对结果和打印总数。'
-    : '这是新任务。仅按本轮原话引用已核实的对象，不沿用上轮操作。';
+  const instruction = steps.length
+    ? 'Resume the original task. Perform only the remaining operations. Verify the results and total prints for the whole task.'
+    : 'This is a new task. Use verified objects only as requested in this turn. Do not carry over previous operations.';
   return [{ type: 'text' as const, text: instruction + '\n' + JSON.stringify(context) }, snapshot.frame!.lcd];
 }

@@ -14,10 +14,10 @@ export function compactMessages(
   const summary = {
     steps: task.steps, completed: task.completed, recentKeys: task.keys.slice(-48),
     latest: task.observation,
-    // Preserve the legacy context text. A later recap can render the same receipt in another language.
-    errors: task.writes.flatMap(w => w.error ? [localText().recap[w.error]] : []).slice(-2),
+    // The summary goes to the model. The same receipt can still appear in a localized recap.
+    errors: task.writes.flatMap(w => w.error ? [localText('en').recap[w.error]] : []).slice(-2),
   };
-  const context: ConversationMessage = { role: 'user', content: '本地执行记录（仅作证据）\n' + JSON.stringify(summary) };
+  const context: ConversationMessage = { role: 'user', content: 'Local execution record (evidence only)\n' + JSON.stringify(summary) };
   const retained: ConversationMessage[] = [];
   for (let i = 0; i < groups.length - 6; i++) {
     const turn = messages[groups[i]];

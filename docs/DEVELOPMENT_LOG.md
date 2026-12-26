@@ -632,3 +632,12 @@ Append corrections with a clear reference to the original claim. See the
   Removing descriptions left identical tool names, order and input schemas.
   The command groups also matched with CAS enabled, disabled or unspecified.
   No model supplied any proposals in the comparison.
+
+## 2026-12-26 — 0670 — Label conversation history and verified state in English
+
+- Translated history labels, new-task and resume guidance, and the compact
+  execution summary. Kept message content, receipts, signature replay and
+  calculator observations in their original form.
+- All 54 history, checkpoint, trace and loop tests passed. A partial key
+  receipt produced an English explanation while the literal LCD marker and
+  the accepted key prefix survived compression. No device was required.
