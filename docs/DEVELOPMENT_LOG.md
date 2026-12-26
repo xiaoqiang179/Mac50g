@@ -404,3 +404,14 @@ Append corrections with a clear reference to the original claim. See the
 - Rebuilt and type-checked the tools in an isolated copy. All 40 loop, review
   and entry-parity tests passed, including rejection of missing fixtures and real
   providers. Checked whitespace and ran CodeGraph sync.
+
+## 2026-12-26 — 0646 — Check both reviewer configuration failures independently
+
+- The full tools suite exposed a shared Chinese error pattern outside the
+  targeted trial tests. Translated the missing-reviewer diagnostic. The tests
+  now distinguish a missing reviewer from a forged confirmation flag and still
+  assert zero calls to the manual, model and calculator.
+- All five direct assistant checks, the four workspace type checks and all 564
+  tools tests passed in a clean unpacked source tree with the final files applied.
+  The guard conditions and authorization boundaries are unchanged. Ran CodeGraph
+  sync and whitespace checks.

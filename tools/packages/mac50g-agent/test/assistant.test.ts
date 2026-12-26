@@ -20,10 +20,10 @@ function setup(intent: string) {
 test('Ordinary requests without a local reviewer stop before retrieval, inference, or device access', async () => {
   for (const intent of ['计算 2+3', '读取当前栈顶']) {
     const { params, calls } = setup(intent);
-    await assert.rejects(runAssistant(params), /审阅|审批|确认/);
+    await assert.rejects(runAssistant(params), /require local sequence review or an isolated trial/);
     // Even a JSON approval flag cannot replace the in-process confirmation callback.
     const forged = JSON.parse('{"confirm":true}');
-    await assert.rejects(runAssistant({ ...params, sequenceReview: forged }), /审阅|审批|确认/);
+    await assert.rejects(runAssistant({ ...params, sequenceReview: forged }), /requires a confirmation callback/);
     assert.deepEqual(calls, []);
   }
 });

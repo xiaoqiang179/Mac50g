@@ -133,7 +133,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     const trial = params.sequenceTrial ?? (reviewer ? previous?.reviewedSteps ? previous :
       { revision: randomUUID(), ready: true, cas: structuredClone(reviewer.cas) } : undefined);
     // Without a local reviewer, never open the calculator or expose raw keys to the model.
-    if (!trial) throw Error('计算器任务需要本机序列审阅或隔离试验');
+    if (!trial) throw Error('Calculator tasks require local sequence review or an isolated trial.');
     const before = structuredClone(trial);
     const turn = openSequenceTurn(checkpoint, before, resume, params.intent);
     if (!turn) {
