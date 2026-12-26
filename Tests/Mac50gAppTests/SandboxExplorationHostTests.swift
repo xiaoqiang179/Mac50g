@@ -1,8 +1,9 @@
 #if DEBUG
+import AppKit
 import Darwin
 import Foundation
 @testable import Mac50g
-import Mac50gAIAssistant
+@testable import Mac50gAIAssistant
 import Mac50gHost
 import Testing
 
@@ -88,6 +89,12 @@ struct SandboxExplorationHostTests {
             }
         }
         let client = try #require(peer.standardInput as? FileHandle)
+        // Watch the actual growing trace, including the interval before the peer has written run_end.
+        // A reused evaluation directory may contain unrelated runs. Never follow another session.
+        let watch = try mode == "offline" && files.contentsOfDirectory(atPath: logs).isEmpty
+        let preview = watch ? try Self.openPreview(logs) : nil
+        defer { preview?.browser.stop(); preview?.close() }
+        var followed = Set<Int>()
         do {
             // Only Node retains the client side after launch, so disconnect reaches the native reader.
             defer { try? client.close() }
@@ -98,6 +105,11 @@ struct SandboxExplorationHostTests {
         while peer.isRunning {
             try #require(ContinuousClock.now < deadline, "Sandbox evaluation exceeded 900 seconds.")
             if let pid = agent.processIdentifier { helpers.insert(pid) }
+            if let browser = preview?.browser, let run = browser.timeline.run, !run.end["status"].exists,
+               let selected = browser.timeline.selected, selected.id == run.sandbox.latest,
+               selected.isSandbox, selected.record["image"].exists, browser.inspector.text.string.contains("\u{fffc}") {
+                followed.insert(selected.id)
+            }
             try await Task.sleep(for: .milliseconds(25))
         }
         link.stop()
@@ -119,6 +131,33 @@ struct SandboxExplorationHostTests {
         #expect(after.inputProgress?.presses == before.inputProgress?.presses)
         #expect(foreground.sandboxKeyboardReleased)
         #expect(pair.nativeTrace == edges)
+        if let browser = preview?.browser {
+            #expect(followed.count >= 2)
+            for _ in 0..<200 where browser.timeline.run?.end["status"].exists != true {
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            let run = try #require(browser.timeline.run)
+            let selected = try #require(browser.timeline.selected)
+            #expect(run.status == "verified" && run.keyCount == 0 && run.damaged == 0)
+            #expect(run.events.contains { $0.isSandbox && $0.label == "manual" })
+            #expect(run.events.contains { $0.record["outcome"].text == "romError" && run.sandbox.discarded($0) })
+            #expect(browser.inspector.followsSandbox && selected.id == run.sandbox.latest)
+            #expect(selected.record["display"]["text"].text?.contains("1: 21") == true)
+            #expect(selected.record["printer"]["text"].text == "21")
+            #expect(browser.inspector.text.string.contains("\u{fffc}"))
+        }
+    }
+
+    private static func openPreview(_ path: String) throws -> AgentDebuggerWindowController {
+        _ = NSApplication.shared
+        let store = TraceStore(directory: URL(fileURLWithPath: path, isDirectory: true))
+        let controller = AgentDebuggerWindowController(store: store)
+        let browser = controller.browser
+        browser.start(runID: nil)
+        let tabs = browser.inspector.tabs
+        tabs.selectedSegment = 4
+        try #require(tabs.sendAction(tabs.action, to: tabs.target))
+        return controller
     }
 
     private static func requirePrivateDirectory(_ path: String) throws {

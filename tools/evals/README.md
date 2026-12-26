@@ -79,7 +79,13 @@ MAC50G_SANDBOX_EVAL_MODE=offline swift test --no-parallel --filter SandboxExplor
 ```
 
 Offline mode uses a scripted planner with real manual retrieval, ROM execution,
-error recovery and readback. For a **paid live run** set the mode to `live`
+error recovery and readback. In an empty log directory it also opens an
+offscreen AppKit debugger before the peer starts. It checks that multiple
+screens appear before the final record and that the final selection and
+discarded fault match the ROM. A reused directory skips this concurrent
+observer to avoid following another run.
+
+For a **paid live run** set the mode to `live`
 on that last command. Only this mode uses the ignored repository-root
 `deepseek-apikey.txt` and calls DeepSeek Flash. It sends the fixed synthetic task,
 private observations and relevant manual material. The model selects the

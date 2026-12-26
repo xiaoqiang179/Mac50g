@@ -1295,3 +1295,8 @@ Append corrections with a clear reference to the original claim. See the
 - Updated the current architecture and assistant guide with target selection, the private link, manual retrieval during exploration, checkpoint boundaries, budgets and read-only AppKit inspection.
 - Recorded the live and partial runs separately. The working delivery path ends at a labeled private result. Foreground application, document transfer and release measurements remain in S6 and S7.
 - Checked the instructions against the built UI, both live traces and the local reproduction commands. Ran the language and document-link tests and checked staged files.
+
+## 2026-12-27 — 0720 — Check the live debugger while the isolated ROM is executing
+
+- Open the AppKit sandbox inspector against an empty private log directory before launching the scripted peer. Require it to follow at least two different LCD events before the run ends, then verify the final selection, historical error, manual step, zero foreground keys, stack and private paper.
+- The opt-in test passed in 30 seconds with the real HP 50g ROM and no remote calls. The debugger read the growing JSONL while the worker ran. A reused directory skips the observer to avoid attaching to an unrelated recording.
