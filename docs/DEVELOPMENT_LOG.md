@@ -569,3 +569,11 @@ Append corrections with a clear reference to the original claim. See the
 - Passed 59 loop and recovery tests and 34 focused trace and language tests.
   A simulated review streamed through the web renderer switched English to
   Chinese and back with zero keys sent and all six soft-key positions intact.
+
+## 2026-12-26 — 0663 — Distinguish power-on from task input in localized reports
+
+- Rendered the selected host reason in the native timeline and report without
+  duplicating the same explanation. Kept untagged traces, provider text, raw
+  records, and original answers intact. Reported ON separately from task keys.
+- All 40 trace and localization tests passed. Fixtures cover current preflight,
+  wake, receipt, tool, and final-decision fields and unconfirmed ON delivery.

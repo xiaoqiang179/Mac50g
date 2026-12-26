@@ -13,11 +13,7 @@ private extension TraceEvent {
         default: return nil
         }
         // Paired tools keep the receipt on the reply. Never translate model or provider text by matching its wording.
-        for row in [reply, record] {
-            if let text = row["errorText"][L10n.language].text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return text
-            }
-        }
+        if let text = TraceText.translation(reply["errorText"]) ?? TraceText.translation(record["errorText"]) { return text }
         guard error["code"].text != nil else { return nil }
         return L10n.app(error["message"].text == nil ? "debug.sequenceError" : "debug.sequenceErrorInJSON")
     }
@@ -67,7 +63,15 @@ struct TraceReport {
         let time = row["at"].text?.split(separator: "T").last.map(String.init)
         report.add(.muted, [time, event.duration.map { TraceText.duration($0) }, TraceText.label(event.status)]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "   ·   "))
-        if event.error.exists { report.problem(event) }
+        let explanation = event.error.exists ? event.sequenceProblem : nil
+        if event.error.exists { report.problem(event, explanation: explanation) }
+        let reason = TraceText.localizedReason(event.reply) ?? TraceText.localizedReason(row)
+        let answer = event.type == "run_start" || event.type == "run_end" ? run.end["result"]["answer"].text : nil
+        var summarized: Set<String> = ["error", "reasonText"]
+        if let reason {
+            summarized.insert("reason")
+            if reason != explanation && reason != answer { report.add(.body, reason) }
+        }
         if event.isFailure, let index = event.parent, run.events.indices.contains(index) {
             let tool = run.events[index]
             if tool.tool && tool.arguments.exists {
@@ -86,12 +90,15 @@ struct TraceReport {
             let stop = decisions.last { $0.status != "retry" }.flatMap { TraceText.reason($0.record) }
                 ?? TraceText.reason(run.end)
                 ?? (TraceRun.failed(run.status) ? run.events.last { $0.label == "finish" }.flatMap { TraceText.reason($0.record) } : nil)
-            report.section("stop", stop, style: TraceRun.failed(run.status) ? .failure : .body)
+            // An interrupted step can itself be the reason the run stopped. Show that explanation once.
+            if stop != explanation && stop != reason && stop != answer {
+                report.section("stop", stop, style: TraceRun.failed(run.status) ? .failure : .body)
+            }
         }
         switch event.type {
         case "run_start", "run_end":
             report.section("question", run.start["intent"].text)
-            report.section("answer", run.end["result"]["answer"].text)
+            report.section("answer", answer)
             report.section("run", run.stats, style: .code)
             if run.completion != nil { report.checks(run.end["result"]["checks"].items) }
             report.section("route", [run.start["executor"].text, run.end["route"].text].compactMap { $0 }.joined(separator: "   →   "))
@@ -133,11 +140,11 @@ struct TraceReport {
             report.toolResult(event)
         case "tool_result" where event.isSequenceTool:
             // An incomplete log may lack the matching tool start. Use the same summary for its surviving receipt.
-            report.fields(row, excluding: ["result", "error"])
+            report.fields(row, excluding: summarized.union(["result"]))
             report.toolResult(event)
         case "device_step" where event.label == "verify":
             report.add(.code, TraceText.op(row["op"]))
-            report.fields(row, excluding: ["op", "before", "after", "printer", "error", "toolCallId"])
+            report.fields(row, excluding: summarized.union(["op", "before", "after", "printer", "toolCallId"]))
             for key in ["before", "after"] {
                 report.add(.heading, L10n.app("debug.\(key)"))
                 report.scene(row[key])
@@ -147,7 +154,7 @@ struct TraceReport {
             report.request(row)
         default:
             if row["scene"].exists { report.scene(row["scene"]) }
-            report.fields(row, excluding: ["scene", "error"])
+            report.fields(row, excluding: summarized.union(["scene"]))
         }
         return report
     }
@@ -216,14 +223,24 @@ struct TraceReport {
         if metrics["truncated"].flag == true { add(.failure, L10n.app("debug.truncated")) }
     }
 
-    private mutating func problem(_ event: TraceEvent) {
+    private mutating func problem(_ event: TraceEvent, explanation: String?) {
         let error = event.error
         let step = error["step"].int.map { L10n.app("debug.step", String($0)) }
         add(.failure, [error["code"].text, step].compactMap { $0 }.joined(separator: "  ·  "))
-        add(.body, event.sequenceProblem ?? error["message"].text ?? error.text)
+        add(.body, explanation ?? error["message"].text ?? error.text)
+        // ON is authorized before the task. A rejected sequence can still have a sent or unconfirmed wake tap.
+        let wake = error["wake"].text
+        let hasWake = wake == "sent" || wake == "unknown"
+        if hasWake {
+            add(.muted, "ON  ·  " + L10n.app(wake == "sent" ? "debug.yes" : "debug.unconfirmed"))
+        }
         if error.fields["inputSent"] != nil {
             let state = error["inputSent"].flag.map { $0 ? "yes" : "no" } ?? "unconfirmed"
-            add(.muted, L10n.app("debug.sent") + "   " + L10n.app("debug.\(state)"))
+            let prefix: String
+            if hasWake { prefix = "execute_sequence  ·  " }
+            else if event.label == "wake_send" { prefix = "ON  ·  " }
+            else { prefix = L10n.app("debug.sent") + "   " }
+            add(.muted, prefix + L10n.app("debug.\(state)"))
         }
     }
 

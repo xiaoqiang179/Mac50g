@@ -24,7 +24,25 @@ enum TraceText {
         }
     }
 
+    static func translation(_ pair: TraceValue) -> String? {
+        guard let text = pair[L10n.language].text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return nil
+        }
+        return text
+    }
+
+    static func localizedReason(_ event: TraceValue) -> String? {
+        // Only the host can supply translated reasons. Preserve provider and user content as recorded.
+        switch event.type {
+        case "sequence_stage", "device_step", "agent_decision", "run_end": break
+        case "tool_result" where event["name"].text == "execute_sequence": break
+        default: return nil
+        }
+        return translation(event["reasonText"])
+    }
+
     static func reason(_ event: TraceValue, brief: Bool = false) -> String? {
+        if let text = localizedReason(event) { return text }
         guard let code = event["reason"].text else { return nil }
         switch code {
         case "stalled", "retry_before_input", "budget", "blocked", "repeated_scene", "unverified_claim", "missing_finish_task",
@@ -80,7 +98,8 @@ extension TraceRun {
     func subtitle(_ event: TraceEvent) -> String {
         let elapsed = event.duration.map { TraceText.duration($0) }
         let status = TraceText.label(event.status)
-        let short = event.error["code"].text ?? TraceText.reason(event.record, brief: true)
+        let short = event.error["code"].text ?? TraceText.localizedReason(event.reply)
+            ?? TraceText.reason(event.record, brief: true)
         let suffix: String?
         switch event.type {
         case "run_start": suffix = [start["model"].text, start["executor"].text].compactMap { $0 }.joined(separator: "  ·  ")
