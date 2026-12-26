@@ -55,7 +55,7 @@ async function checkTrial(t, id, steps, suite = 'mixed') {
   const evidence = read(join(dirname(output), row.evidence + '.json'))
   assert.equal(row.status, 'done', JSON.stringify(evidence.turns.map(({ error, captureError }) => ({ error, captureError }))))
   provider.check()
-  assert.throws(() => load(output), /等待独立评审/)
+  assert.throws(() => load(output), /Awaiting independent review/)
   assert.equal(row.calls, steps.length)
   assert.deepEqual([evidence.entry, evidence.source, evidence.device], ['runAssistant', 'simulated', 'rom'])
   assert.equal(evidence.turns.reduce((n, t) => n + t.metrics.responses, 0), row.calls)

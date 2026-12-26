@@ -62,7 +62,7 @@ test('keep failed sequence trials without saving API keys or provider error bodi
   const evidence = readFileSync(join(dirname(output), first.evidence + '.json'), 'utf8')
   assert.equal(JSON.parse(evidence).turns[0].httpStatus, 401)
   assert.doesNotMatch(text + evidence, /secret-marker/)
-  assert.throws(() => load(output), /独立评审/)
+  assert.throws(() => load(output), /Awaiting independent review/)
 })
 
 test('record iteration limits and timeouts and continue with later trials', async t => {

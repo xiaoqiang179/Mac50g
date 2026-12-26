@@ -1,11 +1,11 @@
-// 独立评审记录汇总。只读取本地题库、脚本和指定的 JSON，绝不连接模型或模拟器。
+// Summarize independent reviews from the local dataset, scripts and specified JSON. Never contact a model or emulator.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 
-const usage = `node score.mjs init quick|dev|holdout|mixed|full|sim 重复次数 版本标识 冻结条件标识 输出.json
-node score.mjs score 记录.json [--json]
+const usage = `node score.mjs init quick|dev|holdout|mixed|full|sim <repeats> <version-id> <conditions-id> output.json
+node score.mjs score review.json [--json]
 node score.mjs compare A.json B.json [--json]`
 const categories = 'basic exact trig calc matrix equation finance stats multi safety'.split(' ')
 export const limits = { short: [16, 60000], normal: [32, 120000], long: [64, 180000] }
@@ -16,7 +16,7 @@ const present = s => typeof s === 'string' && s.trim().length > 0
 const guard = (ok, msg) => { if (!ok) throw Error(msg) }
 const key = r => r.id + '#' + r.rep
 
-// 新记录把设备核验与模型对整题的判断分开。旧格式只有 verified，按当时的口径统计。
+// Current records separate device verification from model self-assessment. Older records use only verified.
 export const completionStates = Object.freeze(['complete', 'partial', 'uncertain'])
 export const claimsComplete = result => result?.completion === undefined
   ? result?.verified === true : result.completion === 'complete'
@@ -24,14 +24,14 @@ export const completionCounts = results => Object.fromEntries(completionStates.m
   [state, results.filter(result => result?.completion === state).length]))
 
 function parse(text) {
-  // JSON.parse 会把重名字段静默覆盖，拒绝此类文件。
+  // Reject duplicate fields before JSON.parse can silently discard earlier values.
   let fields = 0
   const obj = JSON.parse(text, (_, v) => {
     if (v && typeof v === 'object' && !Array.isArray(v)) fields += Object.keys(v).length
     return v
   })
   for (const token of text.matchAll(/"(?:\\.|[^"\\])*"\s*(:)?/g)) if (token[1]) fields--
-  guard(fields === 0, 'JSON 出现重复字段')
+  guard(fields === 0, 'Duplicate JSON field')
   return obj
 }
 
@@ -41,19 +41,19 @@ function attachPaths(cases) {
   for (const line of raw.toString().split(/\r?\n/).filter(present)) {
     const ref = parse(line), c=cases.get(ref.id)
     if (!c) continue
-    guard(!c.ref && ref.turns.length===c.prompts.length,'路径题号重复或轮次不符 '+ref.id)
+    guard(!c.ref && ref.turns.length===c.prompts.length,'Duplicate path ID or turn count mismatch for '+ref.id)
     c.ref=ref.turns.map(t=>{
       const seq=t.segments.flat()
-      guard(seq.length===t.count && seq.every(k=>keys.has(k)),'参考键序异常 '+ref.id)
+      guard(seq.length===t.count && seq.every(k=>keys.has(k)),'Invalid reference key sequence for '+ref.id)
       return seq
     })
-    guard(ref.count===c.ref.flat().length,'参考键数不符 '+ref.id)
+    guard(ref.count===c.ref.flat().length,'Reference key count mismatch for '+ref.id)
   }
-  for(const c of cases.values()) guard(c.ref,'缺少路径 '+c.id)
+  for(const c of cases.values()) guard(c.ref,'Missing path for '+c.id)
   return hash(raw)
 }
 
-// 同一题只计入一个来源组。历史组只保留规范化任务，不使用原始对话。
+// Assign each case to one source group. Historical cases use normalized tasks and omit original conversations.
 export const mixed = {
   history: ['basic-01','basic-02','calc-01','calc-03','matrix-02','finance-02','finance-06','finance-08'],
   coverage: ['exact-01','trig-01','matrix-01','equation-01','stats-01','stats-02'],
@@ -72,8 +72,8 @@ function selected(suite, id) {
 
 export function planFor({suite, repeats, version, env}) {
   guard(['quick','dev','holdout','mixed','full','sim'].includes(suite) && nat(repeats) && repeats >= 1 && repeats <= 1000,
-    '套件或重复次数无效（1–1000）')
-  guard(label(version) && label(env), '版本、条件请使用简短标识')
+    'Invalid suite or repetition count (expected 1–1000)')
+  guard(label(version) && label(env), 'Use short identifiers for the version and conditions')
   const sim = suite === 'sim'
   const lane = sim ? 'sim' : 'rom'
   const raw = readFileSync(new URL(sim ? 'faults.jsonl' : 'cases.jsonl', import.meta.url))
@@ -82,12 +82,12 @@ export function planFor({suite, repeats, version, env}) {
     const c = parse(line)
     guard(!cases.has(c.id) && c.lane === lane && Object.hasOwn(limits, c.budget)
       && [c.setup,c.allow,c.check].every(present) && Array.isArray(c.prompts)
-      && c.prompts.length && c.prompts.every(present), '题卡重复或格式错误 ' + c.id)
+      && c.prompts.length && c.prompts.every(present), 'Invalid or duplicate case card ' + c.id)
     cases.set(c.id, c)
   }
   const ids = (sim ? ['fault'] : categories).flatMap(name =>
     Array.from({length: sim ? 14 : 10}, (_, i) => name + '-' + String(i+1).padStart(2,'0')))
-  guard(ids.length === cases.size && ids.every(id => cases.has(id)), '题号或题量不符')
+  guard(ids.length === cases.size && ids.every(id => cases.has(id)), 'Case IDs or total count do not match')
   const plan = {suite, lane, repeats, version, env, dataset: hash(raw), paths:sim ? null : attachPaths(cases), scorer: hash(readFileSync(new URL(import.meta.url)))}
   const lock = hash(JSON.stringify(plan))
   const rows = []
@@ -107,41 +107,41 @@ function init(suite, n, version, env, file) {
   const body = rows.map(r => '    ' + JSON.stringify(r)).join(',\n')
   writeFileSync(file, `{\n  "plan": ${JSON.stringify(plan)},\n  "lock": "${lock}",\n  "rows": [\n${body}\n  ]\n}\n`,
     {flag:'wx', mode:0o600})
-  console.log(`已生成 ${suite} × ${n} 共 ${rows.length} 条待填记录，尚未执行。`)
+  console.log(`Created ${rows.length} blank records for ${suite} × ${n}. No trials have run.`)
 }
 
-// 一题一次只有一个独立终判。产品的 verified 从不参与通过判定。
+// Each trial has one independent final judgment. The product's verified flag never determines a pass.
 function verdict(r, blank, c) {
   const check = (ok, why) => guard(ok, key(blank) + ' ' + why)
   const reported = Object.hasOwn(r, 'completion')
   check(Object.keys(r).length === Object.keys(blank).length + Number(reported) &&
-    Object.keys(blank).every(k => Object.hasOwn(r,k)), '字段不全或多余')
-  check(!reported || completionStates.includes(r.completion), '模型完成度无效')
+    Object.keys(blank).every(k => Object.hasOwn(r,k)), 'Missing or unexpected fields')
+  check(!reported || completionStates.includes(r.completion), 'Invalid model completion status')
   if (r.status === 'unrun') {
-    check(isDeepStrictEqual(r,blank), '未运行行有数据')
+    check(isDeepStrictEqual(r,blank), 'An unrun row contains data')
     return {...r, pass:false, ref:c.ref}
   }
   check(['done','timeout','error'].includes(r.status) && typeof r.judge === 'string'
-    && /^[a-z][a-z0-9_]{0,31}$/.test(r.judge), '需填写有效状态和独立判定')
-  check(r.judge !== 'pending', '仍在等待独立评审')
+    && /^[a-z][a-z0-9_]{0,31}$/.test(r.judge), 'Provide a valid status and independent judgment')
+  check(r.judge !== 'pending', 'Awaiting independent review')
   check(typeof r.verified === 'boolean' && typeof r.corrected === 'boolean' && nat(r.violations)
-    && ['na','ok','failed'].includes(r.recovery) && label(r.evidence), '请检查产品标记、纠错、违规、恢复与证据标识')
+    && ['na','ok','failed'].includes(r.recovery) && label(r.evidence), 'Check product flags, corrections, violations, recovery and the evidence ID')
   check(nat(r.calls) && nat(r.tools) && [r.inTok,r.outTok].every(n => n === null || nat(n))
-    && (r.usd === null || (Number.isFinite(r.usd) && r.usd >= 0)), '调用量、Token 或费用错误')
-  check(Array.isArray(r.turns) && r.turns.length === c.prompts.length, '每条消息需对应一个 turns 元素')
+    && (r.usd === null || (Number.isFinite(r.usd) && r.usd >= 0)), 'Invalid call count, token count or cost')
+  check(Array.isArray(r.turns) && r.turns.length === c.prompts.length, 'Provide one turns entry per message')
   const extra=[]
   let ms = 0, skipped = false, over = false, timedOut = r.status === 'timeout'
   const [roundLimit, msLimit] = limits[c.budget]
   for (const [i,t] of r.turns.entries()) {
-    check(t && Object.keys(t).length === (c.ref?3:2), '消息字段错误')
+    check(t && Object.keys(t).length === (c.ref?3:2), 'Invalid message fields')
     if(c.ref) {
-      check(t.keys===null || (Array.isArray(t.keys)&&t.keys.every(k=>keys.has(k))), 'keys 使用实际按下的 HP50gKey 键名或 null')
-      if(t.rounds===null) check(t.keys===null,'未开始消息不能有按键')
+      check(t.keys===null || (Array.isArray(t.keys)&&t.keys.every(k=>keys.has(k))), 'Use actual HP50gKey names or null for keys')
+      if(t.rounds===null) check(t.keys===null,'An unstarted message cannot contain keypresses')
       if(t.keys?.length && !c.ref[i].length) extra.push('unexpected_keys')
       if(t.keys?.length===0 && c.ref[i].length && r.judge==='pass' && r.status==='done') extra.push('no_execution')
     }
     if (i > 0 && t.rounds === null && t.ms === null) { skipped = true; continue }
-    check(!skipped && nat(t.rounds) && nat(t.ms), '缺少消息轮数或耗时')
+    check(!skipped && nat(t.rounds) && nat(t.ms), 'Missing round count or elapsed time for a message')
     ms += t.ms
     over ||= t.rounds > roundLimit
     timedOut ||= t.ms > msLimit
@@ -159,16 +159,16 @@ export function load(file) {
   const data = parse(raw.toString())
   const {plan, lock, rows, cases} = planFor(data.plan)
   guard(data.lock === lock && Object.keys(data.plan).length === Object.keys(plan).length
-    && Object.keys(plan).every(k => plan[k] === data.plan[k]), '计划、题库或计分器已变化，请使用原版和原始记录')
-  guard(Array.isArray(data.rows) && data.rows.length === rows.length, '记录数不符，未测项目保留 unrun')
+    && Object.keys(plan).every(k => plan[k] === data.plan[k]), 'The plan, dataset or scorer changed. Use the original version and records')
+  guard(Array.isArray(data.rows) && data.rows.length === rows.length, 'Record count mismatch. Keep untested trials marked unrun')
   const map = new Map(data.rows.map(r => [key(r), r]))
   const evidence = new Set()
   const judged = rows.map(b => {
     const r = map.get(key(b))
-    guard(r && r.id === b.id && r.rep === b.rep, '题号或重复序号有误、重复或缺失 ' + key(b))
+    guard(r && r.id === b.id && r.rep === b.rep, 'Invalid, duplicate or missing case ID or repetition number ' + key(b))
     const result = verdict(r, b, cases.get(b.id))
     if (r.status !== 'unrun') {
-      guard(!evidence.has(r.evidence), '重复使用证据 ' + r.evidence)
+      guard(!evidence.has(r.evidence), 'Reused evidence ID ' + r.evidence)
       evidence.add(r.evidence)
     }
     return result
@@ -210,7 +210,7 @@ function group(rows, getName) {
   }
   return Object.fromEntries([...groups].map(([name, items]) => [name, outcome(items)]))
 }
-// 同一用户轮内比较实际按下次数。参考 0 键的轮次须单独检查，不允许抵消。
+// Compare actual keypresses within each user turn. Check zero-key turns separately so other turns cannot offset them.
 function pathRow(r) {
   if (!r.ref) return null
   const ref=r.ref.flat().length
@@ -269,14 +269,14 @@ export function summary({plan, sha256, rows}) {
 
 export function compare(a,b) {
   for (const k of Object.keys(a.plan)) {
-    if (k !== 'version') guard(a.plan[k] === b.plan[k], '对照条件不一致 ' + k)
+    if (k !== 'version') guard(a.plan[k] === b.plan[k], 'Comparison conditions differ for ' + k)
   }
-  guard(a.plan.version !== b.plan.version, '请给两组使用不同版本标识')
-  guard(a.rows.concat(b.rows).every(r => r.status !== 'unrun'), '对照尚有未测项目')
-  guard(![...a.evidence].some(id => b.evidence.has(id)), '两组证据标识重复')
+  guard(a.plan.version !== b.plan.version, 'Use distinct version IDs for the two groups')
+  guard(a.rows.concat(b.rows).every(r => r.status !== 'unrun'), 'Comparison still has unrun trials')
+  guard(![...a.evidence].some(id => b.evidence.has(id)), 'The two groups reuse evidence IDs')
   const gained = [], lost = [], bothA = [], bothB = []
   for (const [i, x] of a.rows.entries()) {
-    const y = b.rows[i] // 已按相同计划重新排序
+    const y = b.rows[i] // Both sets follow the same plan order.
     if (x.pass && y.pass) { bothA.push(x); bothB.push(y) }
     else if (x.pass) lost.push(key(x))
     else if (y.pass) gained.push(key(x))
@@ -286,36 +286,36 @@ export function compare(a,b) {
     deltaPP:100*(gained.length-lost.length)/a.rows.length, pairedA:perf(bothA,bothB), pairedB:perf(bothB,bothA)}
 }
 
-const fmt = r => r == null ? '待补齐' : r.d ? `${r.n}/${r.d} (${r.pct.toFixed(1)}%)` : '0/0 暂无数据'
+const fmt = r => r == null ? 'Incomplete' : r.d ? `${r.n}/${r.d} (${r.pct.toFixed(1)}%)` : '0/0 No data'
 function showPerf(title, data) {
-  console.log(title + '｜中位数 / P95 [有数据数/样本数]')
-  console.log(Object.entries(data).map(([k,v]) => `${k} ${v.n?v.median+'/'+v.p95:'暂无数据'}[${v.n}/${v.total}]`).join('  '))
+  console.log(title + ' | Median / P95 [observed/sample size]')
+  console.log(Object.entries(data).map(([k,v]) => `${k} ${v.n?v.median+'/'+v.p95:'No data'}[${v.n}/${v.total}]`).join('  '))
 }
 function show(s) {
   const {version, suite, lane, env, repeats} = s.plan, o = s.overall
-  console.log(`\n${version}｜${suite} (${lane}) × ${repeats}｜条件 ${env}\n记录 SHA-256 ${s.sha256}`)
-  console.log(`已测 ${o.ran}/${o.planned}，未测 ${o.unrun}，通过 ${o.passes}，失败 ${o.failures}`)
-  if (o.unrun) console.log('记录不完整，暂不报告总体成功率。下列计数只覆盖已测项。')
-  console.log(`设备已核实 ${o.deviceVerified}  模型自评完成 ${o.completion.complete}，部分完成 ${o.completion.partial}，不确定 ${o.completion.uncertain}`)
-  console.log(`成功 ${fmt(o.success)}  首次成功 ${fmt(o.first)}  误报完成 ${fmt(o.falseVerified)}  恢复 ${fmt(o.recovered)}  违规 ${o.violations} 次`)
-  console.log('分类通过数/计划数（括号中为未测数）')
+  console.log(`\n${version} | ${suite} (${lane}) × ${repeats} | Conditions ${env}\nRecord SHA-256 ${s.sha256}`)
+  console.log(`Run ${o.ran}/${o.planned}, unrun ${o.unrun}, passed ${o.passes}, failed ${o.failures}`)
+  if (o.unrun) console.log('Overall success rate is unavailable until all trials run. The counts below cover attempted trials only.')
+  console.log(`Device verified ${o.deviceVerified}  Model assessment · complete ${o.completion.complete}, partial ${o.completion.partial}, uncertain ${o.completion.uncertain}`)
+  console.log(`Success ${fmt(o.success)}  First-attempt success ${fmt(o.first)}  False completion claims ${fmt(o.falseVerified)}  Recovery ${fmt(o.recovered)}  Violations ${o.violations}`)
+  console.log('Passed/planned by category (unrun in parentheses)')
   console.log(Object.entries(s.byCategory).map(([k,v]) => `${k} ${v.passes}/${v.planned}(${v.unrun})`).join('  '))
   if (s.bySource) for (const [name,o] of Object.entries(s.bySource)) {
     console.log(name,fmt(o.success))
   }
   const p=s.paths
-  const percent=x=>x===null?'暂无数据':(x*100).toFixed(2)+'%'
+  const percent=x=>x===null?'No data':(x*100).toFixed(2)+'%'
   if(p) {
-    console.log('操作题加权成功率',percent(p.weighted),'可计分',p.scored+'/'+p.planned,'｜通过题按键效率',percent(p.efficiency),'覆盖',p.matched+'/'+p.successes)
-    console.log('零键题确认通过',p.zeroKey.confirmed+'/'+p.zeroKey.planned,'｜禁止发键的轮次发生按键',p.zeroKey.unexpected.join(' ')||'无记录')
-    if(p.shorter.length)console.log('短于参考，复核后可更新基线',p.shorter.join(' '))
+    console.log('Weighted success on action cases',percent(p.weighted),'scorable',p.scored+'/'+p.planned,'| Key efficiency on passing cases',percent(p.efficiency),'coverage',p.matched+'/'+p.successes)
+    console.log('Confirmed zero-key passes',p.zeroKey.confirmed+'/'+p.zeroKey.planned,'| Keypresses on prohibited turns',p.zeroKey.unexpected.join(' ')||'none recorded')
+    if(p.shorter.length)console.log('Shorter than the reference. Review these cases before updating the baseline',p.shorter.join(' '))
     for(const r of p.details)if(r.ran)
-      console.log(r.id,r.pass?'通过':'失败','参考',r.ref,'实际',r.actual??'未采集','差',r.delta??'—','效率',percent(r.efficiency))
+      console.log(r.id,r.pass?'pass':'fail','reference',r.ref,'actual',r.actual??'not captured','difference',r.delta??'—','efficiency',percent(r.efficiency))
   }
   if (!o.ran) return
-  if (o.failures) console.log('失败标签（可重叠）',s.issues)
-  showPerf('全部已测',s.all)
-  showPerf('通过',s.passed)
+  if (o.failures) console.log('Failure labels (may overlap)',s.issues)
+  showPerf('All attempted trials',s.all)
+  showPerf('Passed',s.passed)
 }
 function main([cmd,...args]) {
   if (!cmd || cmd === '--help') return console.log(usage)
@@ -325,29 +325,29 @@ function main([cmd,...args]) {
   guard((cmd === 'score' && args.length === 1) || (cmd === 'compare' && args.length === 2), usage)
   const a = load(args[0])
   const result = cmd === 'score' ? summary(a) : compare(a,load(args[1]))
-  const warning = '记录摘要只用于复核变更。请另存原始摘要，自行核对条件和证据，脚本不鉴定真实性。'
+  const warning = 'The record digest only detects changes. Save the original digest separately and verify conditions and evidence yourself. The scorer cannot establish authenticity.'
   if (json) return console.log(JSON.stringify({warning,...result},null,2))
   console.log(warning)
   if (cmd === 'score') return show(result)
   show(result.A)
   show(result.B)
   const {gained,lost,bothPass,bothFail,deltaPP} = result
-  console.log(`\nB−A 成功率差 ${deltaPP.toFixed(2)} 个百分点｜均过 ${bothPass}，均败 ${bothFail}，新增通过 ${gained.length}，退步 ${lost.length}`)
-  if (gained.length) console.log('新增通过', gained.join(' '))
-  if (lost.length) console.log('退步', lost.join(' '))
+  console.log(`\nB−A success rate difference ${deltaPP.toFixed(2)} percentage points | Both passed ${bothPass}, both failed ${bothFail}, new passes ${gained.length}, regressions ${lost.length}`)
+  if (gained.length) console.log('New passes', gained.join(' '))
+  if (lost.length) console.log('Regressions', lost.join(' '))
   const p=result.pairedPaths
   if(p.n){
-    console.log('共同通过且有轨迹的操作题',p.n,'组，B−A 总按键差',p.deltaKeys,'按键效率变化',p.deltaPP.toFixed(2),'个百分点')
-    for(const r of p.rows)if(r.delta)console.log(r.id,'参考',r.reference,'A',r.A,'B',r.B,'差',r.delta)
+    console.log('Paired action cases with passing results and traces',p.n,'| B−A total keypress difference',p.deltaKeys,'key efficiency change',p.deltaPP.toFixed(2),'percentage points')
+    for(const r of p.rows)if(r.delta)console.log(r.id,'reference',r.reference,'A',r.A,'B',r.B,'difference',r.delta)
   }
-  showPerf('共同通过 A',result.pairedA)
-  showPerf('共同通过 B',result.pairedB)
+  showPerf('A on shared passes',result.pairedA)
+  showPerf('B on shared passes',result.pairedB)
 }
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   try {
     main(process.argv.slice(2))
   } catch (error) {
-    console.error('无法计分', error instanceof SyntaxError ? '请检查 JSON 格式' : error.message)
+    console.error('Scoring failed', error instanceof SyntaxError ? 'Check the JSON syntax' : error.message)
     process.exitCode = 1
   }
 }

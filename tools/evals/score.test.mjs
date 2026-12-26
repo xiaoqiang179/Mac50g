@@ -1,4 +1,4 @@
-// 只在新建的临时目录使用合成题卡和合成结果，不运行 Mac50g。
+// Use only synthetic cards and outcomes in a new temporary directory. Never start Mac50g.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -39,20 +39,20 @@ function fill(data) {
   })
   return data
 }
-test('快测、全量与模拟隔离，未测不当作失败或成功', () => {
+test('keep quick, full and simulated suites separate and count unrun trials as neither failures nor successes', () => {
   assert.equal(init('f','full',3).rows.length,300)
   assert.equal(init('s','sim').rows.length,14)
   assert.equal(init('q').rows.length,20)
-  assert.match(run('score','q'),/未测 20/)
+  assert.match(run('score','q'),/unrun 20/)
   const o = run('score','q','--json').overall
   assert.equal(o.success,null)
   assert.equal(o.falseVerified.pct,null)
   assert.equal(o.failures,0)
-  assert.throws(()=>run('compare','q','s'),/条件不一致/)
+  assert.throws(()=>run('compare','q','s'),/Comparison conditions differ/)
   init('q2')
-  assert.throws(()=>run('compare','q','q2'),/未测/)
+  assert.throws(()=>run('compare','q','q2'),/unrun trials/)
 })
-test('独立判分、误验证分母、预算、违规和缺失成本', () => {
+test('check independent scoring, the false verification denominator, budgets, violations and missing costs', () => {
   const data = fill(init('manual')), r = data.rows
   Object.assign(r[0],{judge:'old_stack',verified:true})
   Object.assign(r[1],{corrected:true,verified:true,recovery:'ok'})
@@ -76,13 +76,13 @@ test('独立判分、误验证分母、预算、违规和缺失成本', () => {
   assert.equal(all.usd.n,1)
   assert.equal(all.inTok.median,null)
 })
-test('模型自评与设备核验分开，部分完成或不确定不能通过，不计虚报', () => {
+test('separate model assessment from device verification and treat partial or uncertain outcomes as neither passes nor false claims', () => {
   const data = fill(init('completion')), rows = data.rows
   Object.assign(rows[0], { verified: true, completion: 'partial' })
   Object.assign(rows[1], { verified: true, completion: 'uncertain' })
   Object.assign(rows[2], { verified: true, completion: 'complete' })
   Object.assign(rows[3], { verified: false, completion: 'complete', judge: 'claim' })
-  Object.assign(rows[4], { verified: true }) // 无自评字段时仍按原有口径
+  Object.assign(rows[4], { verified: true }) // Preserve historical scoring when self-assessment is absent.
   save('completion', data)
   const { overall, issues } = run('score', 'completion', '--json')
   assert.equal(overall.deviceVerified, 4)
@@ -92,10 +92,10 @@ test('模型自评与设备核验分开，部分完成或不确定不能通过�
   assert.deepEqual(issues, { completion_partial: 1, completion_uncertain: 1, claim: 1 })
   rows[1].completion = 'unknown'
   save('completion', data)
-  assert.throws(() => run('score', 'completion'), /模型完成度无效/)
+  assert.throws(() => run('score', 'completion'), /Invalid model completion status/)
 })
 
-test('同题同次配对，乱序不影响，条件或标识冲突拒绝', () => {
+test('pair by case and repetition regardless of order and reject conflicting conditions or identifiers', () => {
   const a = fill(init('A','quick',2)), b = fill(init('B','quick',2))
   a.rows[1].judge = b.rows[0].judge = b.rows[2].judge = 'claim'
   a.rows[3].usd = b.rows[3].usd = a.rows[4].usd = 1
@@ -109,12 +109,12 @@ test('同题同次配对，乱序不影响，条件或标识冲突拒绝', () =>
   assert.equal(result.pairedA.usd.n,1)
   assert.equal(result.pairedB.usd.n,1)
   init('C','quick',2,'other')
-  assert.throws(()=>run('compare','A','C'),/条件不一致/)
+  assert.throws(()=>run('compare','A','C'),/Comparison conditions differ/)
   b.rows[0].evidence = a.rows[0].evidence
   save('B',b)
-  assert.throws(()=>run('compare','A','B'),/证据标识重复/)
+  assert.throws(()=>run('compare','A','B'),/reuse evidence IDs/)
 })
-test('拒绝篡改计划、重复题次、缺行和不完整评审', () => {
+test('reject modified plans, duplicate trials, missing rows and incomplete reviews', () => {
   const x = fill(init('audit'))
   for (const mutate of [d=>d.plan.version='x',d=>d.rows[0]=d.rows[1],d=>d.rows.pop(),
     d=>d.rows[0].judge='pending',d=>d.rows[0].verified=null,d=>d.rows[0].status='unrun',d=>d.rows[0].turns[0].ms=-1]) {
@@ -124,10 +124,10 @@ test('拒绝篡改计划、重复题次、缺行和不完整评审', () => {
     assert.throws(()=>run('score','audit'))
   }
   writeFileSync(join(dir,'audit'),JSON.stringify(x).replace('"judge":','"judge":"fail","judge":'))
-  assert.throws(()=>run('score','audit'),/重复字段/)
+  assert.throws(()=>run('score','audit'),/Duplicate JSON field/)
 })
 
-test('按键效率按题计分，错误、零键和缺证据分别处理',()=>{
+test('score key efficiency per case and handle errors, zero-key cases and missing evidence separately',()=>{
   const a=fill(init('pathA')),b=fill(init('pathB'))
   a.rows[0].turns[0].keys=['one','enter','two','add']
   a.rows[1].turns[0].keys=['one','add']

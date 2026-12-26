@@ -82,7 +82,7 @@ test('skip setup when the device is disabled and reject planning results in the 
   assert.equal(evidence.turns[0].deviceBlocked, true)
   assert.equal(row.verified, false)
   assert.deepEqual(row.turns[0].keys, [])
-  assert.throws(() => load(output), /记录数不符/)
+  assert.throws(() => load(output), /Record count mismatch/)
   const html = renderReport(output)
   for (const text of ['模拟模型 · 禁用设备', '总体成功率 未计分', '停在设备边界', 'MCP 调用 0',
     '响应 1', '实际按下 0 次']) assert.ok(html.includes(text), text)

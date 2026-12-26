@@ -337,3 +337,13 @@ Append corrections with a clear reference to the original claim. See the
 - All 26 rollout checks passed. Compared suites and both policy structures with
   the previous definitions. The values matched and report formatting left the
   source records unchanged. Checked local links, CodeGraph and whitespace.
+
+## 2026-12-26 — 0639 — Translate the independent scorer while preserving version checks
+
+- Updated usage, diagnostics and matching tests without changing review records,
+  scoring rules or the digest check. A frozen plan includes the full scorer file
+  digest. Use the original revision to recompute older plans.
+- Thirty offline tests passed. An isolated comparison confirmed that the new
+  scorer rejects an old plan, scores its own and changes no other plan fields.
+  Restoring the old scorer reproduced the previous JSON exactly. Checked the
+  smoke assertion, ran CodeGraph sync and checked whitespace.
