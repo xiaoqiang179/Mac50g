@@ -21,7 +21,7 @@ Only HP 50g calculator tasks are available. Both Mac50g and the local web interf
 same chat, the model first determines whether the new message clarifies the original task.
 For regular calculations, the model proposes steps with `execute_sequence`.
 
-Choose an approval mode beside the message field.
+Choose a mode beside the message field.
 
 - **Ask each time** is the default. Check the proposed operations, result levels,
   protection of existing stack entries, random generation, and print order. Click
@@ -30,14 +30,28 @@ Choose an approval mode beside the message field.
   including power-on, random generation, printing, and follow-up operations. You can stop
   a running task and switch back to **Ask each time** before sending the next request.
   Reloading or opening a new page restores the default.
+- **Sandbox only** appears in the app when the private service is available.
+  Select an image-capable model. The first request starts a clean HP 50g.
+  Later requests in this chat can use the same private calculator and checkpoints.
+  The model can search the manuals, try keys, edit UserRPL and inspect the LCD,
+  stack and virtual paper. This mode has no access to the foreground calculator
+  or its printer. Sandbox observations and relevant manual passages are sent
+  to the selected model service. Local foreground copies stay outside this path.
 
-To clear the stack, send one of these commands on its own and confirm separately.
+On a fresh request the model can also choose private exploration in the first
+two modes. The result identifies the device. A sandbox run cannot switch to the
+foreground. In **View → Agent Debugger** (⌘⇧D) select the run and the **Sandbox**
+tab. Follow new screens or select a past step to inspect a failed attempt.
+See the [exploration loop](../../docs/AI_AGENT_ARCHITECTURE.md#exploration-loop)
+for tool limits and evidence rules.
+
+To clear the foreground stack, leave Sandbox only, send one of these commands on its own and confirm separately.
 The accepted forms are `清空栈`, `清栈`, `清空堆栈`, `请清空栈`, `clear stack`, and `clear the stack`.
 Use `/recap` to display the latest keystroke record for this chat. For ordinary questions,
 the model decides whether to review past operations, read the current device, or take
 new action.
 
-Execution requires the main RPN stack in exact mode with a decimal base and an empty
+Foreground sequence execution requires the main RPN stack in exact mode with a decimal base and an empty
 command line. If the calculator is off, an eligible new proposal lists one `ON`. Only
 after approval does the assistant wake the calculator and check the main stack and
 paper roll. A passive display read leaves the calculator off. The model can misunderstand

@@ -1289,3 +1289,9 @@ Append corrections with a clear reference to the original claim. See the
 - Across five evolving DeepSeek Flash runs, the first three stopped partial. The fourth returned verified after 48 model requests, 16 follow-up manual lookups, 44 key presses, two ROM errors and one restore. It compiled the repair, read 21 and printed 21 privately. Its prose overstated the restore count. The fifth used 26 requests, six lookups and 39 key presses. It reached the same result but marked the earlier error uncertain after restoring. The foreground stayed unchanged.
 - Bound recovery counts to host observations and attached historical diagnostics to the current recovery receipt. Replaying the last 25 actions on a new ROM confirmed the diagnostic and result, but the last remote review request failed before a response. The strengthened offline run passed. Keep this separate from autonomous success on the final revision. The unreported call retains its budget reservation. No further paid retries.
 - The full Swift suite passed with the optional GX skin check and five opt-in tests skipped. Ran the four S5-related opt-in checks separately. The development app passed package checks and a nonpersisting launch. See the [reproduction steps](../tools/evals/README.md#sandbox-model-exploration).
+
+## 2026-12-27 — 0719 — Document S5 routing, recovery evidence and debugger use
+
+- Updated the current architecture and assistant guide with target selection, the private link, manual retrieval during exploration, checkpoint boundaries, budgets and read-only AppKit inspection.
+- Recorded the live and partial runs separately. The working delivery path ends at a labeled private result. Foreground application, document transfer and release measurements remain in S6 and S7.
+- Checked the instructions against the built UI, both live traces and the local reproduction commands. Ran the language and document-link tests and checked staged files.

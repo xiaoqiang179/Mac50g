@@ -1,18 +1,18 @@
 # Calculator agent architecture
 
 **A single agent interprets the request, plans the operations, and corrects mistakes.**
-The host searches a bilingual index of the manuals. The model uses the original text,
-illustrations, and user request to arrange the RPN stack and submit a sequence through
-`execute_sequence`. The calculator ROM performs the calculation. The host returns the
-complete stack after each step, the final display, and evidence of any printing during
-the call. The model uses these records to answer the user or propose a correction.
+The host searches a bilingual index of the manuals. The model can propose a reviewed
+foreground sequence or explore a private HP 50g in the app. In the sandbox it can
+consult the manuals again, try physical keys, observe the LCD and repair UserRPL.
+The ROM performs the calculation. The host binds the stack, display and printer
+evidence to the calculator and attempt that produced them.
 
 <a id="从这里继续"></a>
 
 ## Current status
 
 The old executor was removed on 2026-12-26. **Both the development app and the local
-web UI now use `execute_sequence` for calculator operations.** For an ordinary request,
+web UI use `execute_sequence` for foreground operations.** For an ordinary request,
 the host searches the manuals first. The model reads the user's words in context and
 decides whether to inspect the calculator, review the previous run, ask a question,
 pause the request, or propose operations. The host checks the proposed result levels,
@@ -24,13 +24,14 @@ next to the input field. Clearing the stack always requires separate confirmatio
 This is the sole current design document for phase 5. It distinguishes intended
 behavior, prototype evidence, and outstanding work.
 
-**[Dual-instance sandbox](#dual-instance-sandbox) — S1–S4 verified on 2026-12-26.**
-The app can start a private HP 50g, copy an authorized foreground session and
-restore its own checkpoints. Native tests inspect the LCD between gestures,
-enter and repair UserRPL, run it on the ROM and verify independent paper and
-storage. Offline tests consult the manuals between actions. The tests select
-the inputs. The model still uses the existing foreground tools until
-[S5](#sandbox-implementation-plan).
+**[Dual-instance sandbox](#dual-instance-sandbox) — S1–S5 implemented.**
+The development app can start a private calculator on demand. Choose **Sandbox only**
+to exclude all foreground operations. On a fresh ordinary turn the model can also
+choose the sandbox before touching the foreground. A live model explored the ROM,
+consulted the manuals, recovered from an error and printed the corrected result
+privately. See [S5](#sandbox-implementation-plan) for the partial runs and limits
+of this evidence. Local state copying remains a separate native capability.
+Foreground handoff and independent document transfer remain in S6.
 
 **Release acceptance is still pending.** Batches
 [01](#01-freeze-the-baseline-and-scoring-rules),
@@ -57,7 +58,7 @@ scenarios, then repeat the [release checks](#release-checklist).
   either goal, and keep any pending calculation.
 - Keep [input option 3](#input-protocol) and [output option A](#output-protocol)
   for foreground sequences. One model manages the stack and decides what to try.
-  The planned integration adds the sandbox to the same agent loop. Keep a single
+  The same loop offers [private exploration](#exploration-loop). Keep a single
   guarded path to foreground writes. Avoid task-specific skills, a separate
   planner and execution tiers based on problem type.
 - Accept only models that support reasoning. **Enable reasoning on every inference**
@@ -109,6 +110,14 @@ repeat a print job.
    compare models, builds, messages, tools, responses, timings, and usage. The inspector
    shows at most 200 differences and 4,000 characters per value. Switch to JSON to see
    the redacted fields of the selected event.
+5. **Follow the private calculator.** Open **Sandbox** in the right pane. Follow
+   the latest recorded LCD as the run grows, or select an earlier sandbox event
+   to pin it. Return to the latest LCD with the checkbox. Inspect the confirmed
+   keys, active soft-key labels, stack, virtual paper, source and manual references.
+   A restored branch remains visible as discarded. The footer counts foreground
+   keys separately from sandbox contacts across all attempts. A manual lookup
+   has no new LCD. During a batch the preview changes when the host records the
+   result. It never polls the emulator or issues input.
 
 In a historical run that asked for the rank of a random matrix and a printout, step 1
 of the first turn returned `invalid_input`. The `tool_start.args` object was empty.
@@ -139,6 +148,7 @@ under 4,000,000 bytes. The PNG cache is limited to 24,000,000 bytes per run.
 | What did retrieval find and what left the host? | `manual_context` records hits and selection. `model_request` preserves the input before attachments. `model_context` records the assembled input. For each transport attempt, `model_outbound` records allowlisted fields of the request body passed to `fetch`. This does not establish that the service received it. |
 | Who approved or declined the request, and why did it stop? | `confirmation_result.reason` distinguishes a manual decision (`user`) from automatic approval (`automatic`). `model_response` or `model_error` records the response or error. `agent_decision` and `sequence_stage` record validation, locks, changes in device state, retries, and termination. |
 | Which actions took effect? | `tool_start` and `tool_result` pair arguments with outcomes. For sequence execution, `mcp_call` and `device_step` distinguish sending, acceptance, and readback. They preserve captured stacks before and after each step, the LCD, all six soft keys, and changes to the paper tape. Missing acknowledgments remain unconfirmed. |
+| What happened during exploration? | Match a `model_response` proposal to its `sandbox_step` by tool call ID. The step records the private attempt and confirmed effects. Compare it with the next `model_outbound` to check what feedback left the host. A rejected parallel group has a decision and no executed step. Restoring a checkpoint begins a new attempt. |
 | How did the run end and what did it cost? | `run_end` separates host status from task status. Its `traceIndex` stores a limited set of search terms and retry counts. Usage comes from provider receipts. Requests blocked by the local budget do not count as model calls. Missing usage is shown as unrecorded, with no estimated cost. |
 
 Run and event IDs serve only to locate records. The logger and history reader filter
@@ -177,7 +187,7 @@ live model's success rate at planning on its own.
 
 ## Request lifecycle
 
-This is the current foreground path. The planned [exploration loop](#exploration-loop)
+This is the current foreground path. The [exploration loop](#exploration-loop)
 can return a result without sending any input to the foreground calculator.
 
 ```text
@@ -271,10 +281,12 @@ replace the original text or authorize an operation.
   no manual attachments. The bundled summaries and optional page search are available
   through a separate CLI. The assistant never fills gaps in hits or images from a
   different version of the library.
-- For an ordinary request, the host currently searches once using the user's
+- For an ordinary request, the host first searches using the user's
   exact words. Append the original text and standalone figures before the model first
   interprets it or processes a clarification. Reuse the same material for later calls
-  in that turn. Explicit local controls and operations on already identified local
+  in a foreground turn. In the sandbox attach the opening passages once and
+  let the model request more material. Subsequent searches select up to two
+  hits after the first attached blocks. Explicit local controls and operations on already identified local
   objects skip retrieval. The [assembler](../tools/packages/mac50g-agent/src/handbook-content.ts)
   limits text to 48 KiB including citations and captions, raw PNG data to 2 MiB, and
   standalone images to 24. Skip whole blocks or images that exceed a limit. The first
@@ -644,8 +656,8 @@ uncertain, stop and follow the recovery procedure to obtain the missing evidence
 
 ## Authorization and recovery
 
-These rules govern the user's calculator. The planned [sandbox](#dual-instance-sandbox)
-will have its own state and permissions. Its observations cannot satisfy a foreground
+These rules govern the user's calculator. The [sandbox](#dual-instance-sandbox)
+has its own state and permissions. Its observations cannot satisfy a foreground
 evidence reference or extend a foreground checkpoint.
 
 <a id="对话执行模式"></a>
@@ -662,6 +674,13 @@ new page restores **Ask each time**.
 | --- | --- | --- |
 | Ask each time (default) | Show the full proposal for rejection or one-time approval. Show supplemental operations again for a separate decision. | Check state and request separate confirmation. |
 | Auto-run | The page approves each ordinary or supplemental proposal automatically, including one power-on if needed, random generation, and printing. | Manual confirmation is still required. |
+| Sandbox only (app) | Restrict the turn to the private calculator. No foreground connection, proposal, approval or replay is available. | The foreground shortcut is disabled. Only the private stack is accessible. |
+
+The last option appears when the native host supplies a private endpoint. It
+requires an image-capable model. Ask each time and Auto-run can also start a
+private exploration on the first model call of a new request. Resumes, foreground
+references and pending foreground clarifications retain their existing path.
+Choosing a private tool fixes the target for the rest of the turn.
 
 The [web service](../tools/packages/mac50g-agent/src/web.ts) issues a single-use ID
 for each proposal. The [page](../tools/ai-assistant/web/src/stream.ts) first checks
@@ -734,8 +753,13 @@ screen. Adding a new mathematical operation should require no command registrati
 
 ### Process and device ownership
 
-The diagram shows the target architecture. The native app owns the helper
-and its state. The model and MCP have no sandbox endpoint yet.
+The native app owns the helper and its state. The app creates an anonymous
+[duplex link](../tools/ai-assistant/native/AgentSandboxLink.swift) when launching
+the Node sidecar. The [private MCP client](../tools/packages/mac50g-agent/src/sandbox/client.ts)
+uses that inherited descriptor. The [native adapter](../Sources/Mac50g/SandboxAgent.swift)
+accepts a narrow set of requests and routes them to a second private connection
+owned by the helper. Neither socket has a public path. A standalone web service
+cannot construct a sandbox from a web request.
 
 ```text
 Mac50g app
@@ -743,9 +767,9 @@ Mac50g app
   ├─ Agent service          One model loop, manual retrieval and local controller
   └─ Background helper      Private HP 50g, keyboard, LCD, memory and virtual printer
 
-Model → local controller → private MCP connection → background helper
+Model → local controller → private MCP → app adapter → background helper
   ↑                                                              │
-  └──────────────────── sandbox observations ────────────────────┘
+  └─────────────────── sandbox observations ──────────────────────┘
 
 User requests foreground work → fresh review and state checks → execute_sequence
 ```
@@ -773,7 +797,7 @@ quit retire the old route. A stalled socket times out after five seconds. The
 [debug CLI](emulator/DEBUG_CLI.md#check-both-hp-50g-displays) can capture both
 displays without enabling any agent tools.
 
-**Rules for agent integration**
+**Agent integration**
 
 - **Route locally.** Give each helper launch a private socket and verify the device
   role, instance ID and ROM session before use. Bind each operation to the active
@@ -832,7 +856,13 @@ assistant cannot request a copy or send its contents to a provider.
   operate the new session. Restart discards the helper and boots a clean ROM.
   Changing owners revokes pending copy approvals and outstanding replies.
 
-**Rules for model integration**
+**Disclosure boundary**
+
+S5 starts clean or continues the same private conversation. The local copy API
+is absent from the model tools, private MCP methods and web request schema.
+The web service assigns its own owner ID. A conversation change closes the old
+helper before opening a new one. The model sees short checkpoint aliases within
+the conversation. Only the host holds the actual handles.
 
 Use the [machine snapshot facilities](../Sources/Mac50g/EmulatorSession.swift)
 only at stable boundaries with all keys released. Keep snapshots local and out
@@ -921,7 +951,7 @@ Request + current observation → model chooses the next action
 The [debug CLI](emulator/DEBUG_CLI.md#check-both-hp-50g-displays) can save
 the visible observation and keyboard separately from the pixel dump.
 This internal interface leaves the foreground result schema unchanged.
-Model-directed requests and private disclosure checks remain in S5.
+The S5 adapter exposes the same observations from a clean conversation sandbox.
 
 **Available in S4**
 
@@ -956,6 +986,45 @@ Model-directed requests and private disclosure checks remain in S5.
   rejects more input and saves until recovery. Its frozen display cannot
   establish a result.
 
+**Available in S5**
+
+- The existing [sequence loop](../tools/packages/mac50g-agent/src/sequence/loop.ts)
+  selects tools for one model at a time. The [sandbox controller](../tools/packages/mac50g-agent/src/sandbox/controller.ts)
+  starts with `start_sandbox` and returns a fresh screen and physical legends.
+  The model can use `search_manual`, `read_sandbox`, `sandbox_keys`,
+  `sandbox_program`, `sandbox_checkpoint` and `finish_sandbox`. It can also
+  ask a question or pause. Each reply selects one tool. No member of a parallel
+  group runs. Allow at most two retries for such groups.
+- Validate [inputs](../tools/packages/mac50g-agent/src/sandbox/input.ts)
+  on both sides of the socket. Each key segment can assert a precondition
+  on the **current** display. Check [receipts](../tools/packages/mac50g-agent/src/sandbox/receipt.ts)
+  against the owner, ROM lineage, sequence, submitted gestures and observed
+  matrix transitions. Decode stack objects locally. A lost reply cannot reuse
+  a previous result or trigger automatic retransmission. An unacknowledged
+  transition requires a clean session before more work.
+- The [context window](../tools/packages/mac50g-agent/src/sandbox/prompt.ts)
+  retains at most six complete proposal and result pairs and the latest LCD.
+  The [summary](../tools/packages/mac50g-agent/src/sandbox/memory.ts) preserves
+  manual pages, brief excerpts, up to twelve earlier active observations and
+  eight recent faults. Restore and restart drop abandoned exchanges. A successful
+  recovery links the preceding ROM diagnostics to the **new** receipt. Another
+  recovery revokes that reference. An abandoned stack or print never counts.
+- Stop after at most 64 model calls, or before another action when total
+  reported input and output exceed 500,000 tokens. Missing usage cannot
+  disable the time or call limit. The default deadline is three minutes for
+  ordinary turns and ten minutes for Sandbox only. A sandbox-capable request
+  cannot exceed ten minutes. Repeated identical observations, cycles, repeated
+  identical searches and persistent invalid proposals stop the loop. A new
+  validated task renews emulator quotas. Restoring, restarting and retrying
+  inside the same task retain them.
+- [Review the final claim](../tools/packages/mac50g-agent/src/sandbox/verification.ts)
+  against the latest complete receipt, exact decoded values, new private
+  printer bytes, recovery counts and active references. A claim correction
+  cannot issue more input. Distinguish an observation from verified input
+  and incomplete work. The host validates structured fields. The model judges
+  whether the original goals were met. Its prose and interpretation can still
+  disagree with the records.
+
 ### Results and handoff
 
 Label each receipt with its device role, instance, ROM session, conversation,
@@ -964,6 +1033,8 @@ and keeps sandbox evidence separate from foreground `finish_task` references.
 The model checks the request against those observations. For a plot, inspect
 the entered expression, window and rendered curve. Opening the graph screen
 alone proves only navigation. State any gaps.
+
+S5 delivers private results only. The two transfer paths below specify S6.
 
 | User outcome | Delivery rule |
 | --- | --- |
@@ -985,15 +1056,15 @@ tape and external devices separate. Verify the file before offering the normal
 [save and switch flow](../Sources/Mac50g/CalculatorDocumentCoordinator.swift).
 On failure or cancellation, preserve the user's work including unsaved changes.
 
-Extend the [Agent Debugger](#agent-debugger) with an optional read-only AppKit
-preview of the live sandbox LCD, highlighted keys, stack, virtual tape, manual citations,
-UserRPL source, failures and restores. Distinguish both instances and discarded
-attempts in the timeline. Opening or closing the preview sends no input. Keep
-private content out of redacted exports.
+The [Agent Debugger](#agent-debugger) provides a read-only AppKit
+[preview](../tools/ai-assistant/native/Debug/TraceSandbox.swift) of recorded
+screens, highlighted keys, stack, virtual tape, manual citations, UserRPL
+source, failures and restores. Opening or closing the preview sends no input.
+Redacted exports omit private content and identifiers.
 
 ## Sandbox implementation plan
 
-**S1–S4 passed. Continue with S5.** Work through the stages in order on
+**S1–S5 implemented. S6 is next.** Work through the stages in order on
 HP 50g ROM 2.15. Keep the foreground assistant usable after every change. Record
 evidence and outstanding limits in the [development log](DEVELOPMENT_LOG.md)
 before checking off a stage. Keep the [sequence migration](#refactoring-plan)
@@ -1078,15 +1149,29 @@ results and scores separate.
   from a checkpoint with the costs retained. See the [reproduction steps](emulator/DEBUG_CLI.md#exercise-sandbox-keys-and-userrpl)
   and [regression results](DEVELOPMENT_LOG.md#2026-12-26--0709--verify-s4-sandbox-execution-and-foreground-isolation).
 
-- [ ] **S5 — Connect the single agent and debugger.** Let the model choose
+- [x] **S5 — Connect the single agent and debugger.** Let the model choose
   lookups, actions and retries. Add the read-only preview and deliver labeled
   sandbox results with evidence.
 
-  **Verify** an unfamiliar screen, a recovery from a checkpoint, no progress,
-  missing readback and exhausted budgets. Reject claims citing discarded attempts
-  or the wrong device. With permission for local copying only, check that a private
-  test value never reaches model requests or logs. Check that the preview is
-  passive and exports stay redacted.
+  **Evidence, 2026-12-27.** The [live test](../tools/evals/README.md#sandbox-model-exploration)
+  gave DeepSeek Flash a faulty UserRPL program and goals without a key sequence.
+  In one run the model handled the opening prompt, made 16 manual lookups,
+  pressed 44 physical keys and observed two ROM errors over 48 calls.
+  It restored once, entered the corrected program, obtained integer 21 and
+  printed 21 on the virtual roll. The foreground received zero keys. The model
+  overstated the restore count in prose. A second run reached the same result
+  in 26 calls but reported the previous error as uncertain. Three earlier
+  development runs also stopped partial. These runs used evolving builds.
+
+  [Control tests](../tools/packages/mac50g-agent/test/sandbox-loop.test.ts)
+  cover stale claims, missing observations, no progress, cancellation and
+  limits. A separately authorized local copy retained a private test value
+  that stayed out of requests and trace files. [AppKit replay](../tools/ai-assistant/native-tests/TraceSandboxTests.swift)
+  checked read-only tracking, selection, discarded attempts and export.
+  The final offline run checked the new diagnostic reference and counts.
+  A remote review after replaying recorded choices failed before returning
+  an answer. Fresh autonomous success on that revision and repeatability
+  remain unmeasured. See the [development log](DEVELOPMENT_LOG.md#2026-12-27--0718--exercise-model-selected-actions-on-an-isolated-rom-and-replay-both-live-traces).
 
 - [ ] **S6 — Hand results to the user.** Add fresh foreground proposals and
   independent document transfer. Keep sandbox-only delivery available.
