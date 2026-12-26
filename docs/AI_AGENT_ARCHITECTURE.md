@@ -24,12 +24,13 @@ next to the input field. Clearing the stack always requires separate confirmatio
 This is the sole current design document for phase 5. It distinguishes intended
 behavior, prototype evidence, and outstanding work.
 
-**[Dual-instance sandbox](#dual-instance-sandbox) — S1–S3 verified on 2026-12-26.**
+**[Dual-instance sandbox](#dual-instance-sandbox) — S1–S4 verified on 2026-12-26.**
 The app can start a private HP 50g, copy an authorized foreground session and
-restore its own checkpoints. Native diagnostics can read the private display
-outside the main stack. Offline tests consult the manuals between actions.
-The model still uses the existing foreground tools.
-[S4](#sandbox-implementation-plan) covers sandbox input and UserRPL.
+restore its own checkpoints. Native tests inspect the LCD between gestures,
+enter and repair UserRPL, run it on the ROM and verify independent paper and
+storage. Offline tests consult the manuals between actions. The tests select
+the inputs. The model still uses the existing foreground tools until
+[S5](#sandbox-implementation-plan).
 
 **Release acceptance is still pending.** Batches
 [01](#01-freeze-the-baseline-and-scoring-rules),
@@ -762,13 +763,13 @@ uses the same [headless session](../Sources/Mac50g/EmulatorSession.swift) as the
 [evaluation host](../Tests/Mac50gAppTests/AgentEvaluationHostTests.swift), with
 private memory, a blank virtual roll, no audio and no persistence.
 
-The native host can observe or tap one physical key. It allows one outstanding
-operation until the reply passes identity checks. A tap confirms release at the
-worker. Screen readiness is a separate check. Two seconds after startup or the
-last tap, the helper parks the worker once the CPU is idle and input is clear.
-Observations leave it paused. The next tap resumes it. A new conversation starts
-with a new process. Stop, replacement, disconnection and quit retire the old
-route. A stalled socket times out after five seconds. The
+The native host allows one outstanding operation until the reply passes identity
+checks. It can interrupt the active gesture by sequence number. The worker
+confirms key release separately from screen readiness. Two seconds after startup
+or the last gesture, the helper parks the worker once the CPU is idle and input
+is clear. Observations leave it paused. The next gesture resumes it. A new
+conversation starts with a new process. Stop, replacement, disconnection and
+quit retire the old route. A stalled socket times out after five seconds. The
 [debug CLI](emulator/DEBUG_CLI.md#check-both-hp-50g-displays) can capture both
 displays without enabling any agent tools.
 
@@ -922,6 +923,39 @@ the visible observation and keyboard separately from the pixel dump.
 This internal interface leaves the foreground result schema unchanged.
 Model-directed requests and private disclosure checks remain in S5.
 
+**Available in S4**
+
+- A [gesture](../Sources/Mac50g/SandboxGesture.swift) can be a 60 ms tap,
+  a hold or a chord of two or three distinct keys. A hold lasts 50–1,500 ms
+  from the final key-down. Chords release in reverse order. Check actual matrix
+  transitions and verify that the queue, keyboard rows and ON key are clear.
+  On cancellation, drain pending releases and verify the interrupted prefix.
+  A missing receipt retires the connection. Never replay uncertain input.
+- The host validates a [batch](../Sources/Mac50g/SandboxBatch.swift) before
+  its first key. Allow up to eight segments, 64 physical presses and 12 seconds
+  of scheduled input within a 30-second batch deadline. Dispatch one gesture
+  at a time and read a stable screen after each. A segment may require a
+  display kind, modifiers, focus, program location or the first key's live
+  label. The helper checks the condition again before pressing the key.
+  Stop on a mismatch, ROM error or unexpected prompt. Return the confirmed
+  prefix, actual matrix transitions and latest reliable screen when available.
+- [UserRPL entry](../Sources/Mac50g/SandboxUserRPL.swift) uses the RPN keyboard
+  and the ROM's program editor. Spell names with the Alpha legends. The text
+  helper accepts uppercase letters, digits, spaces, line breaks, the decimal
+  point and arithmetic operators. Use physical key segments for other input,
+  including paired quotes. Check the PRG editor before inserting or finishing
+  text and a compiled program at level one before editing or evaluating it.
+  The ROM resolves commands and executes the program. Foreground command
+  checks and authorization remain in force.
+- The [worker limits](../Sources/Mac50g/SandboxBudget.swift) apply even when
+  the host stops reading. Boot and each gesture allow up to 4 million
+  instructions, 8 seconds and 8,192 bytes of printer input. Task limits
+  are 1,024 requested key presses, 64 million instructions and 65,536 printer
+  bytes. Restore and restart retain the task's usage. A normal ROM error
+  allows inspection and correction. An interrupted or exhausted worker
+  rejects more input and saves until recovery. Its frozen display cannot
+  establish a result.
+
 ### Results and handoff
 
 Label each receipt with its device role, instance, ROM session, conversation,
@@ -959,7 +993,7 @@ private content out of redacted exports.
 
 ## Sandbox implementation plan
 
-**S1–S3 passed. Continue with S4.** Work through the stages in order on
+**S1–S4 passed. Continue with S5.** Work through the stages in order on
 HP 50g ROM 2.15. Keep the foreground assistant usable after every change. Record
 evidence and outstanding limits in the [development log](DEVELOPMENT_LOG.md)
 before checking off a stage. Keep the [sequence migration](#refactoring-plan)
@@ -1020,7 +1054,7 @@ results and scores separate.
   and keys. See the [manual checks](DEVELOPMENT_LOG.md#2026-12-26--0701--check-manual-lookups-during-live-sandbox-navigation)
   and [packaged app checks](DEVELOPMENT_LOG.md#2026-12-26--0702--verify-s3-observations-in-the-packaged-app).
 
-- [ ] **S4 — Exercise keys and UserRPL on the sandbox ROM.** Implement bounded
+- [x] **S4 — Exercise keys and UserRPL on the sandbox ROM.** Implement bounded
   gestures, batches, program entry, execution and recovery using deterministic
   inputs before connecting a model.
 
@@ -1029,6 +1063,20 @@ results and scores separate.
   soft-key label between segments and confirm the dependent key was never sent.
   Interrupt a held key, a loop and excessive printing. Check releases, limits,
   recovery and foreground isolation. Run the existing foreground rejection tests.
+
+  **Evidence.** [Left Shift and Space](../Tests/Mac50gAppTests/SandboxGestureTests.swift)
+  produced symbolic π and the ROM returned integer 1 for sin(π/2). After NXT
+  changed F1 from EDIT to CMDS, the [batch test](../Tests/Mac50gAppTests/SandboxBatchTests.swift)
+  recorded only NXT. It also checked the sine curve against the displayed
+  window at 98 columns. The [program tests](../Tests/Mac50gAppTests/SandboxUserRPLTests.swift)
+  fixed Invalid Syntax in place and recovered from Too Few Arguments by
+  restoring and editing the program. The corrected programs returned 7 and 5.
+  The sandbox ran `DEPTH PR1` while the foreground encoder rejected `DEPTH`.
+  The foreground reached 74 and retained `A = 73` while the copy stored and
+  printed 19. The [limit tests](../Tests/Mac50gAppTests/SandboxBudgetTests.swift)
+  interrupted EVAL, stopped unbounded computation and printing, and resumed
+  from a checkpoint with the costs retained. See the [reproduction steps](emulator/DEBUG_CLI.md#exercise-sandbox-keys-and-userrpl)
+  and [regression results](DEVELOPMENT_LOG.md#2026-12-26--0709--verify-s4-sandbox-execution-and-foreground-isolation).
 
 - [ ] **S5 — Connect the single agent and debugger.** Let the model choose
   lookups, actions and retries. Add the read-only preview and deliver labeled

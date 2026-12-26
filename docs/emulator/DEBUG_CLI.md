@@ -83,10 +83,32 @@ service or mounted card. The app rejects `--debug-use-state` and
 `--debug-reset-memory` with `--debug-copy-to-sandbox` before opening the ROM.
 
 For concurrent input, printing and failure cases, set `HP50G_ROM` and run
-`swift test --filter Sandbox`. Set `MAC50G_SANDBOX_DUMPS` to an absolute
+`swift test --no-parallel --filter Sandbox`. Set `MAC50G_SANDBOX_DUMPS` to an absolute
 temporary directory to keep the LCD images and their status records.
 Run the [manual lookup check](../../tools/evals/README.md#sandbox-manual-and-lcd-checks)
 to compare these observations across three searches in one exploration.
+
+### Exercise sandbox keys and UserRPL
+
+Run the [S4 checks](../AI_AGENT_ARCHITECTURE.md#sandbox-implementation-plan)
+with a local HP 50g ROM 2.15. Each integration test uses its own foreground
+session and private helper. The tests choose the keys without a model or
+an open calculator document.
+
+```sh
+out="$(mktemp -d)"
+HP50G_ROM="${HP50G_ROM:?}" MAC50G_SANDBOX_DUMPS="$out" \
+  swift test --no-parallel --filter 'Sandbox(Gesture|Batch|Budget|UserRPL)Tests'
+```
+
+Check `s4-pi.png`, `s4-half.png` and `s4-sin.png` for the exact calculation.
+Compare `s4-editor.png` with `s4-changed.png` for the F1 label change.
+Follow `s4-underflow.png`, `s4-original-restored.png`, `s4-corrected.png`
+and `s4-five.png` for runtime recovery. The syntax case saves the original
+draft and the corrected program in separate frames. Compare
+`s4-copy-recalled-front.png` with `s4-copy-recalled.png` for independent
+variables. Tests also check the underlying matrix events, stack objects
+and printer bytes. A frozen frame after a budget stop is diagnostic only.
 
 ### Effects on saved state
 

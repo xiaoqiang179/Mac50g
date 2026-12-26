@@ -1192,3 +1192,26 @@ Append corrections with a clear reference to the original claim. See the
   identity and unchanged paper. Pass the isolated two-ROM regression.
 - Next, include this case in the complete suite and publish the S4
   evidence in the agent architecture.
+
+## 2026-12-26 — 0709 — Verify S4 sandbox execution and foreground isolation
+
+- Mark S4 complete and document the native input, recovery and execution
+  limits. Provide a focused Swift test command and identify the LCD dumps
+  for chords, dependent keys, program repair and copied variables.
+  Rerun all ten focused tests in a fresh output directory. Pass all ten
+  and match all 46 PNGs byte for byte with the earlier captures.
+- Check three overlapping keys in the release helper. Verify all six
+  matrix edges, a late cancellation that leaves ENTER usable, and 123
+  on the LCD. Cancel another chord with all three keys down. Verify
+  three releases, restore the empty stack and confirm integer 2.
+- Pass 521 XCTest and 166 Swift Testing cases with three default skips.
+  Run the isolated device host and the AppKit debugger separately. Both
+  pass. The optional Real 48GX KML is unavailable. The release build
+  retains an existing Sendable capture warning in CalculatorControlService.
+- Pass all 617 tools tests. Check 16 isolated foreground scenarios with
+  76 steps, 205 stack levels, seven prints and 930 matrix transitions.
+  Pass two stress tests and five rejection and interruption tests covering
+  lost receipts, cancellation, partial input, dialogs, shutdown and lock
+  changes. Keep the existing foreground command checks.
+- These runs used deterministic inputs on HP 50g ROM 2.15. S5 still owns
+  model-directed exploration, disclosure checks and the passive preview.
