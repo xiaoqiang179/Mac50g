@@ -825,3 +825,13 @@ Append corrections with a clear reference to the original claim. See the
   Pass all 610 tools tests, 28 Python checks, 17 offline handbook checks, five
   website tests and 15 native tests. Three additional database-dependent
   handbook checks pass in the equipped checkout. Hosted CI has not run.
+
+## 2026-12-26 — 0689 — Pair reviewed language trials at a fixed revision
+
+- Add a read-only comparison for all six Chinese and English suite pairs.
+  Keep independent scores and list outcomes by case and repetition. Validate
+  both locks with the unchanged scorer. Check generated batch metadata and
+  distinguish standalone reviews without provider information.
+- Pass 23 offline scorer, dataset, comparison and request tests on Node 24.
+  Cover reordered records, incompatible runs, shared evidence, planning-only
+  sheets and pending judgments. Check the updated links and language rules.

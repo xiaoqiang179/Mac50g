@@ -28,9 +28,9 @@ node score.mjs init sim-en 1 A mock-en runs/sim-english-A.json
 - Append `-en` to any suite for its [English calculator cards](cases-en.jsonl) or
   [simulated faults](faults-en.jsonl). The [quick sample](quick-en.jsonl) retains
   the same 20 IDs, 22 user turns and 229 reference keypresses as `quick`.
-  Keep `language: "en"` on the plan and
-  each row. Review the English prompts and checks. A comparison requires the same
-  suite in both groups. Never reuse rows or evidence between the two languages.
+  Keep `language: "en"` on the plan and each row. Review the English prompts and
+  checks. Use the same suite for a version comparison. Never reuse rows or
+  evidence between the two languages.
 - A, B, and env01 are examples. Use an actual commit or unique configuration name as the
   version. A useful conditions ID is the SHA-256 of the [local conditions record](environment.md).
   Freeze the test level, ROM and starting state fingerprints, model snapshot, sampling
@@ -64,6 +64,32 @@ This single-message example uses synthetic values. Exclude it from measured scor
 | `turns[].keys` | Main suite only. List actual host key-down events as HP50gKey names in order, including shifts, corrections, and retries. Exclude releases. Use `[]` for zero presses and `null` if no trustworthy trace exists. Omit the field in simulations. |
 | `calls / tools` | Totals for the case. In the current JSONL format, `calls` counts all `model_request` events including routing and retries. `tools` counts all `tool_start` events including automatic preparation and retrieval. Keep these counts separate from `result.toolCallCount` and low-level MCP round trips. |
 | `inTok / outTok / usd` | Total input tokens, output tokens, and cost in US dollars for the case. Use `null` for unknown or incomplete values. Enter 0 only for a known zero. |
+
+## Compare languages at one revision
+
+To test language as the only variable, record both card fingerprints and locales
+in one [conditions record](environment.md). Use the same conditions ID, version
+and repetition count for each language. The independent examples above use
+different conditions IDs and cannot be paired as written.
+
+```sh
+node score.mjs init quick 1 A pair01 runs/pair-zh.json
+node score.mjs init quick-en 1 A pair01 runs/pair-en.json
+# Run and independently review both sets before comparing.
+node compare-languages.mjs runs/pair-zh.json runs/pair-en.json
+```
+
+The read-only report accepts all six suite pairs, Chinese first. It validates
+each sheet with the original scorer, then groups case IDs and repetitions by
+which languages passed. Each language keeps its own success rate, failures,
+costs and key counts. A shared failure can have different causes.
+
+For generated batches pass both original `review.json` paths. Keep each
+`run.json` beside its sheet so that the report can check the plan, language,
+provider, model, source and device. Standalone forms report `source: null`.
+Their reviewer must verify the conditions from the experiment record. The tool
+does not inspect evidence bundles or infer which model ran. Planning-only,
+unrun or pending rows cannot enter the comparison.
 
 ## Summarize and compare paired runs
 

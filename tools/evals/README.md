@@ -55,7 +55,9 @@ Append `-en` to select English questions, review criteria and the default answer
 together. The original suite names select Simplified Chinese. Each pair shares case IDs,
 setup keys, per-turn budgets and isolated approval limits. The two quick suites share 229
 reference keypresses and the two full suites share 1,120. Each language has its own
-dataset fingerprint and review plan. Score the runs separately. The
+dataset fingerprint and review plan. Score the runs separately. To see which
+trials passed in only one language, [pair the reviewed sheets at one revision](SCORING.md#compare-languages-at-one-revision).
+The
 [dataset checks](dataset.test.mjs) cover all 131 paired turns. The [request checks](quick-en.test.mjs)
 use a scripted provider with device access disabled to verify that the model receives
 only the selected questions and their own history, including three-turn tasks.
