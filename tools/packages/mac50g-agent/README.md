@@ -5,6 +5,10 @@ approval. After manual or automatic approval, the assistant drives the emulated 
 through `mac50g-mcp` and reads back the stack, display, and paper roll after each step.
 Supported providers include DeepSeek, OpenAI, and Claude.
 
+The [model instructions](../../../docs/AI_AGENT_ARCHITECTURE.md#model-instructions-and-reply-language)
+are in English. The interface language sets the default for answers and clarification
+questions. Users can request a different reply language in their message.
+
 ## Build and test
 
 Run these commands from the repository root.

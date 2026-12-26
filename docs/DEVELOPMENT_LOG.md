@@ -671,3 +671,13 @@ Append corrections with a clear reference to the original claim. See the
   and tool definitions after accounting for the requested answer language.
 - All 11 quick, no-device and trial tests passed. The provider paused every
   request by design. This check supplies no model success rate.
+
+## 2026-12-26 — 0674 — Document the language of instructions, answers and receipts
+
+- Linked the source of each part of the model request and the tests for
+  provider serialization and paired questions. Documented the fallback
+  language and the distinction between correction prompts and tool data.
+- Checked 17 local link targets and fragments on the changed lines. The
+  strict probes passed all 35 checks. An isolated replay matched the LCD,
+  stack objects and paper at 281 checkpoints over 100 cases. This replay
+  uses reference key paths and does not involve a model.

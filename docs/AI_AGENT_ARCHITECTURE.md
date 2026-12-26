@@ -207,6 +207,33 @@ problem type, or fixed combination. Prompts must not prescribe answers or steps 
 individual problems. When an operation is uncertain, preserve the state and report the
 missing evidence.
 
+### Model instructions and reply language
+
+The host writes instructions in English for both interface languages. The
+[language setting](../tools/packages/mac50g-agent/src/language.ts) sets the default
+for answers and clarifying questions. It defaults to Simplified Chinese when omitted.
+An explicit request from the user takes precedence.
+
+| Part of the request | Where to edit it |
+| --- | --- |
+| System instructions and follow-up requests for corrections or missing work | [System prompt](../tools/packages/mac50g-agent/src/system-prompt.ts) and [tool loop](../tools/packages/mac50g-agent/src/sequence/loop.ts) |
+| Proposal review and available commands | [Review guidance](../tools/packages/mac50g-agent/src/sequence/review.ts) |
+| Tool descriptions, remaining steps and evidence IDs | [Sequence input](../tools/packages/mac50g-agent/src/sequence/input.ts) and [dialogue tools](../tools/packages/mac50g-agent/src/sequence/dialogue.ts) |
+| Conversation labels, resume instructions and compact summaries | [History](../tools/packages/mac50g-agent/src/history.ts) and [context](../tools/packages/mac50g-agent/src/context.ts) |
+| Instructions accompanying manual excerpts and figures | [Request assembly](../tools/packages/mac50g-agent/src/run-steps.ts) |
+
+Keep user messages, earlier replies, source passages, calculator readings and paper
+output in their original form. A [sequence receipt](#output-protocol) may include a
+localized diagnostic shared with the interface. A request to correct a failed
+`finish_task` check uses the English reason. The user and debugger retain the
+localized verdict.
+
+The [SDK tests](../tools/packages/mac50g-agent/test/context-trace.test.ts) inspect the
+serialized requests for each provider with HTTP intercepted. The
+[paired quick tests](../tools/evals/quick-en.test.mjs) check the two sets of 22 turns
+independently with device access disabled. They verify what the host sends. Evaluating
+the quality of a model's answers requires a separate run.
+
 ## Manuals and models
 
 <a id="原文库和双语检索"></a>
