@@ -373,3 +373,12 @@ Append corrections with a clear reference to the original claim. See the
 - All 30 related tests passed. A temporary review fixture matched both the pending
   review and simulated-model/isolated-ROM expectations used by the smoke suite.
   Checked report help, whitespace and CodeGraph. No real model calls were made.
+
+## 2026-12-26 — 0643 — Restore the original viewer labels after the CLI translation
+
+- Corrected the earlier local retrieval entry. Three ranking labels shared
+  text with the CLI and had changed in the viewer as well. Restored all three
+  localized labels, leaving the translated comments in place.
+- Compared the complete viewer file with the pre-migration revision. The only
+  remaining differences are four comment lines. All 11 handbook retrieval
+  tests passed. Checked Node syntax, whitespace and CodeGraph.

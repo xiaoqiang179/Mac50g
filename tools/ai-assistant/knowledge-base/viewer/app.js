@@ -107,10 +107,10 @@ function showBlock(hit) {
   titles(article, hit, true);
   const badges = el('div', undefined, 'ranks');
   const { text, vector } = hit;
-  if (text) badges.append(el('span', 'keyword #' + text.rank + ' · ' + field[text.field]));
+  if (text) badges.append(el('span', '关键词 #' + text.rank + ' · ' + field[text.field]));
   if (vector) {
     const lang = vector.language === 'zh' ? '中文' : '英文';
-    badges.append(el('span', 'vector #' + vector.rank + ' · ' + lang + ' ' + vector.score.toFixed(4), 'vector'));
+    badges.append(el('span', '向量 #' + vector.rank + ' · ' + lang + ' ' + vector.score.toFixed(4), 'vector'));
   }
   article.append(badges);
   // Chinese and English descriptions aid search. Keep original text, key images and formulas visible when switching languages.
@@ -152,7 +152,7 @@ function showPicture(hit) {
   source(ref.id, ref.book, ref.page, ref.page, '图片');
   titles(article, ref, true);
   const badges = el('div', undefined, 'ranks');
-  badges.append(el('span', hit.score == null ? '关键词命中块的配图' : '图像vector #' + (selected + 1) + ' · ' + hit.score.toFixed(4), 'vector'));
+  badges.append(el('span', hit.score == null ? '关键词命中块的配图' : '图像向量 #' + (selected + 1) + ' · ' + hit.score.toFixed(4), 'vector'));
   article.append(badges);
   gallery([{ imageId: hit.imageId, page: ref.page, ordinal: ref.ordinal }]);
   article.querySelector('figure').classList.add('preview');
