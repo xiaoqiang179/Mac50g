@@ -985,3 +985,16 @@ Append corrections with a clear reference to the original claim. See the
   tests, 12 checker tests and repository language and link scans. No user
   document or provider was involved. S3 covers retrieval and observation.
   The model and MCP still have no access to the helper.
+
+## 2026-12-26 — 0697 — Keep graph soft keys when a glyph reaches the bottom row
+
+- During S3 probing, the HP 50g 2.15 GRAPH and PICTURE dumps showed a
+  descender on the comma in F2 `(X,Y)`. The required solid bottom line
+  hid all six slots. Let `HP50gGlyphMatcher` accept a gap only in an exact
+  inverted MiniFont match. Keep the top borders, separators and empty
+  slots strict. The foreground response schema is unchanged.
+- Add a regression with the seven real menu rows and a damaged border.
+  Pass 25 glyph and screen recognition tests. Compare both dumps against
+  the decoded slots. GRAPH shows ZOOM, (X,Y), TRACE, FCN, EDIT and CANCL.
+  PICTURE retains blank F1, F3 and F4. The plot body still needs handling
+  as graphics in the sandbox observation layer.

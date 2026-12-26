@@ -196,6 +196,29 @@ final class HP50gGlyphMatcherTests: XCTestCase {
         XCTAssertEqual(HP50gGlyphMatcher.recognizeDisplay(pixels: blankFrame()), "")
     }
 
+    func testGraphMenuKeepsDescendersButRejectsAnUnexplainedGap() {
+        // HP 50g 2.15 GRAPH, rows 73–79. The comma under F2 reaches the bottom pixel row.
+        let rows = [
+            "#####################.#####################.#####################.#####################.#####################.#####################",
+            "###...##.###.##.#.###.###.#.#.#####.#.#.###.#...#..###.###..#...#.#####...##..#..######.###...#..##...#...###.##..##.##..###..#.###",
+            "#####.#.#.#.#.#...###.##.##.#.#####.#.##.##.##.##.#.#.#.#.###.###.#####.###.###.#.#####.###.###.#.##.###.####.#.###.#.#.#.#.###.###",
+            "####.##.#.#.#.#...###.##.###.#######.###.##.##.##..##...#.###..##.#####..##.###.#.#####.###..##.#.##.###.####.#.###...#.#.#.###.###",
+            "###.###.#.#.#.#.#.###.##.##.#.##.###.###.##.##.##.#.#.#.#.###.###.#####.###.###.#.#####.###.###.#.##.###.####.#.###.#.#.#.#.###.###",
+            "###...##.###.##.#.###.###.#.#.##.###.##.###.##.##.#.#.#.##..#...#.#####.####..#.#.#####.###...#..##...##.####.##..#.#.#.#.##..#...#",
+            "#####################.#########.###########.#####################.#####################.#####################.#####################",
+        ]
+        var frame = blankFrame()
+        for (y, row) in rows.enumerated() {
+            XCTAssertEqual(row.count, width)
+            for (x, pixel) in row.enumerated() where pixel == "#" { frame[(73 + y) * width + x] = 1 }
+        }
+        let result = HP50gLCDRecognition.recognize(pixels: frame)
+        XCTAssertEqual(result.elements.compactMap(\.key), (1...6).map { "soft\($0)" })
+        XCTAssertEqual(result.elements.map(\.text), ["ZOOM", "(X,Y)", "TRACE", "FCN", "EDIT", "CANCL"])
+        frame[79 * width + 1] = 0
+        XCTAssertTrue(HP50gGlyphMatcher.menuMatches(pixels: frame).isEmpty)
+    }
+
     func testMenuMatcherRequiresCompleteSoftKeyFrame() {
         var frame = blankFrame()
         for row in 74...79 {

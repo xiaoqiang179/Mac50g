@@ -258,7 +258,10 @@ public enum HP50gGlyphMatcher {
         }
         let top = menuRegionTop(pixels: pixels, width: width, height: height)
         guard top < height else { return [] }
+        return menuGlyphs(pixels, width: width, top: top, height: height)
+    }
 
+    private static func menuGlyphs(_ pixels: [UInt8], width: Int, top: Int, height: Int) -> [HP50gGlyphMatch] {
         let labels = candidates(pixels, width: width, rows: (top + 1)..<height,
                                 size: 6, mini: true, inverted: true)
         return resolve(labels.filter {
@@ -272,18 +275,29 @@ public enum HP50gGlyphMatcher {
         guard width == lcdWidth, height >= 7 else { return height }
         let top = height - 7
         var slots = 0
+        var descenders: [Int] = []
         for slot in 0..<6 {
             let start = slot * 22
             let border = pixels[top * width + start]
             if border == 1 { slots += 1 }
             for y in top..<height {
                 if slot > 0 && pixels[y * width + start - 1] != 0 { return height }
-                if border == 0 || y == top || y == height - 1 {
+                if border == 0 || y == top {
                     for x in start..<(start + 21) where pixels[y * width + x] != border { return height }
+                } else if y == height - 1 {
+                    for x in start..<(start + 21) where pixels[y * width + x] == 0 { descenders.append(x) }
                 }
             }
         }
-        return slots >= 2 ? top : height
+        guard slots >= 2 else { return height }
+        // The last row is part of MiniFont. Accept gaps only inside an exact inverted glyph cell.
+        if !descenders.isEmpty {
+            let glyphs = menuGlyphs(pixels, width: width, top: top, height: height)
+            for x in descenders where !glyphs.contains(where: { $0.column <= x && x < $0.column + $0.width }) {
+                return height
+            }
+        }
+        return top
     }
 
     /// Rebuild lines in reading order and insert one space for a gap between columns.
