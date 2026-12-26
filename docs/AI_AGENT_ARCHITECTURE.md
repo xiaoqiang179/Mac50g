@@ -189,6 +189,8 @@ execute_sequence → MCP → Swift 宿主 → ROM
 
 [输入定义](../tools/packages/mac50g-agent/src/sequence/input.ts)是类型和模型工具描述的共同来源。
 回放和预检沿用 1–24 步的原型限制。JSON Schema 表达字段、类型、键名和步数边界。
+初次提案即说明整题步数上限。续做和补充时，工具说明与 `steps.maxItems` 同步扣除已核实的步骤。
+未发送按键的提案不占步数。额度用尽不再提供操作工具，仍可根据实际读回如实答复。
 单个对象的语法与矩阵各行等宽还要通过本机 Zod 校验。命令通过单记号检查后，
 还要经[整段预检](../tools/packages/mac50g-agent/src/sequence/preflight.ts)核实机型支持、可编码性和授权。
 

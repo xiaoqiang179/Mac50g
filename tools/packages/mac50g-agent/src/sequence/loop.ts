@@ -12,7 +12,7 @@ import { sequenceSystemPrompt } from '../system-prompt.js';
 import { verifySequenceTask, type TaskReview, type TaskStatus, type TaskVerdict } from '../task-verification.js';
 import { createTrialController, type TrialParams } from './controller.js';
 import { dialogueTools, finishClaim, finishWithSupplement, pause, question, read, relation } from './dialogue.js';
-import { MAX_SEQUENCE_STEPS, sequenceTool } from './input.js';
+import { MAX_SEQUENCE_STEPS, sequenceToolAfter } from './input.js';
 import { reviewGuidance } from './review.js';
 import type { SequenceResult } from './result.js';
 import { sequenceTrace } from './trace.js';
@@ -40,6 +40,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
   let calls = 0, stalled = 0, corrections = 0;
   let correctingClaim = false;
   let supplement: TaskVerdict | undefined;
+  let completedSteps = 0;
   let requestedSupplement = false;
   let trace = sequenceTrace(params.log);
   trace?.decision('task_context', 'ok', {
@@ -90,6 +91,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
           ? 'The previous device state could not be verified. No keys sent.'
           : '无法确认上次的设备现场、原对象或纸带，未发送按键。');
       }
+      completedSteps = progress.steps.length;
       explicitRead = true;
       messages[0] = { role: 'user', content: sequenceHistory(intent, progress, params.turn.resume?.initial ?? scene) };
     }
@@ -104,8 +106,8 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       const claimOnly = !supplement && (correctingClaim || reviewing && complete && (keys.length > 0 || !!params.turn.resume));
       const canSupplement = reviewing && !params.turn.resume && !correctingClaim && !requestedSupplement &&
         !!proof?.execution && proof.execution.summary.steps < MAX_SEQUENCE_STEPS && iteration + 2 <= max;
-      const tools = supplement ? [sequenceTool] : dialogueTools({ access: controller.access, observed, complete,
-        resolving, canRecap, execution: proof?.execution, canSupplement })
+      const tools = supplement ? [sequenceToolAfter(completedSteps)] : dialogueTools({ access: controller.access, observed, complete,
+        resolving, canRecap, execution: proof?.execution, canSupplement, completedSteps })
         .filter(tool => !claimOnly || tool.name === 'finish_task');
       if (iteration === 1) params.log?.write('agent_setup', { system, tools, mode: 'sequence' });
       onEvent?.(status('thinking', language));
@@ -200,7 +202,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
             // 缺项声明不是授权。保留本次核对，以便用户拒绝或提案不合法时仍能解释已确认的结果。
             supplement = verdict;
             requestedSupplement = true;
-            trace?.decision('supplement', 'pending', { completedSteps: proof?.execution?.summary.steps });
+            trace?.decision('supplement', 'pending', { completedSteps });
             messages.push({ role: 'tool_result', toolCallId: call.id, name: call.name,
               content: '只用 execute_sequence 提交漏做的新增步骤供再次审阅。不得重放已完成的步骤、打印或随机生成。' });
             continue;
@@ -283,6 +285,8 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       last = result;
       if (last.status === 'unknown') return finish('unknown', last.error.message);
       if (last.status === 'interrupted') return finish('partial', last.error.message);
+      // 预算展示只计已确认的设备步骤。拒绝的草稿和收尾声明不占步数。
+      completedSteps += last.executed;
       if (controller.stagnant() && !controller.evidence()) {
         trace?.decision('progress', 'rejected', { reason: 'repeated_scene' });
         return stop(interrupted);

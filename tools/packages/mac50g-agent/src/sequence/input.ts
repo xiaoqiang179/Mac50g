@@ -95,9 +95,18 @@ export const sequenceInputSchema = z.strictObject({
 export type SequenceStep = z.infer<typeof sequenceStepSchema>;
 export type SequenceInput = z.infer<typeof sequenceInputSchema>;
 
-const { $schema, ...inputSchema } = z.toJSONSchema(sequenceInputSchema, { io: 'input' });
-export const sequenceTool = {
-  name: 'execute_sequence',
-  description: '按序提交一段计算器操作，每步只含 push、cmd、keys 之一。禁止打包程序或多条命令。返回每步栈和最终现场。',
-  inputSchema,
-} satisfies MCPToolInfo;
+// 模型必须在发键前知道整题额度。补充提案只显示剩余步数，实际授权仍由累计预检决定。
+export function sequenceToolAfter(completed: number): MCPToolInfo {
+  const remaining = MAX_SEQUENCE_STEPS - completed;
+  if (!Number.isSafeInteger(completed) || completed < 0 || remaining < 1) throw Error('没有可提交的操作步数');
+  const schema = completed ? sequenceInputSchema.extend({ steps: sequenceInputSchema.shape.steps.max(remaining) }) : sequenceInputSchema;
+  const { $schema, ...inputSchema } = z.toJSONSchema(schema, { io: 'input' });
+  return {
+    name: 'execute_sequence',
+    description: '整题累计最多 ' + MAX_SEQUENCE_STEPS + ' 步，还可提交 ' + remaining + ' 步。' +
+      '提交前逐步推演栈和副作用，核对全部要求和收尾所需步数。先精简冗余操作，不能把计划截断或假设之后还能追加。' +
+      '每步只含 push、cmd、keys 之一。禁止打包程序或多条命令。返回每步栈和最终现场。',
+    inputSchema,
+  };
+}
+export const sequenceTool = sequenceToolAfter(0);

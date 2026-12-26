@@ -56,7 +56,10 @@ async function execute(mode: 'approve' | 'decline' | 'reenter' | 'replay' | 'los
         assert.deepEqual(tools.map(t => t.name), ['finish_task']);
         assert.equal(JSON.stringify(tools[0].inputSchema).includes('requestSupplement'), calls === 1);
       }
-      if (calls === 2) assert.deepEqual(tools.map(t => t.name), ['execute_sequence']);
+      if (calls === 2) {
+        assert.deepEqual(tools.map(t => t.name), ['execute_sequence']);
+        assert.equal(JSON.parse(JSON.stringify(tools[0].inputSchema)).properties.steps.maxItems, 21);
+      }
       const call = script[calls++];
       assert.ok(call);
       return { kind: 'tool_calls', calls: [{ id: String(calls), ...call }] };

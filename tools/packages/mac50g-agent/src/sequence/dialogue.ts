@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { MCPToolInfo } from '../providers/provider.js';
 import type { SequenceEvidence, SequenceTask } from '../task-verification.js';
 import type { SequenceScene } from './preflight.js';
-import { sequenceTool } from './input.js';
+import { MAX_SEQUENCE_STEPS, sequenceTool, sequenceToolAfter } from './input.js';
 
 // 只有隔离控制器能注入。未提供可信目标时仍能问清需求，模型不能自行构造权限或开关。
 export interface SequenceTrial {
@@ -78,10 +78,11 @@ interface DialogueState {
   canRecap: boolean;
   execution?: SequenceEvidence['execution'];
   canSupplement?: boolean;
+  completedSteps?: number;
 }
 
 // 末轮声明和追问都是本地消息，绝不交给设备或当作任意 MCP 调用。
-export function dialogueTools({ access, observed, complete, resolving, canRecap, execution, canSupplement }: DialogueState) {
+export function dialogueTools({ access, observed, complete, resolving, canRecap, execution, canSupplement, completedSteps = 0 }: DialogueState) {
   const tools = [
     tool('ask_user', '缺少必要信息时只提出一个具体问题，不执行任何操作。', question),
     tool('pause_request', '暂停手册问答、跟练、混合或无法支持的请求。用户取消待办时用 cancel。', pause),
@@ -94,7 +95,9 @@ export function dialogueTools({ access, observed, complete, resolving, canRecap,
     tools.push(tool('read_recap', '只回顾本会话上次任务的实际按键和读回，直接向用户展示记录并结束。不能查询当前设备。', read));
   }
   if (access !== 'none' && !observed) tools.push(tool('read_calculator', '只读取当前栈和 LCD，不改动计算器。', read));
-  if (access === 'write' && !complete) tools.push(sequenceTool);
+  if (access === 'write' && !complete && completedSteps < MAX_SEQUENCE_STEPS) {
+    tools.push(completedSteps ? sequenceToolAfter(completedSteps) : sequenceTool);
+  }
   if (observed) tools.push(tool('finish_task', finishDescription(execution), canSupplement ? finishWithSupplement : finishClaim));
   return tools;
 }

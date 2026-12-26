@@ -3,7 +3,7 @@ import test from 'node:test';
 import { HP50G_KEYS } from '@mac50g/shared';
 import { z } from 'zod';
 import {
-  MAX_SEQUENCE_STEPS, sequenceInputSchema, sequenceStepSchema, sequenceTool,
+  MAX_SEQUENCE_STEPS, sequenceInputSchema, sequenceStepSchema, sequenceTool, sequenceToolAfter,
 } from '../src/sequence/input.js';
 
 test('保留 HP 对象的原始字符串及按键顺序，不补 ENTER', () => {
@@ -65,4 +65,15 @@ test('模型工具描述由同一 Zod 输入生成，三种对象均严格互斥
   assert.deepEqual(branches.map((b: { required: string[] }) => b.required), [['push'], ['cmd'], ['keys']]);
   for (const branch of branches) assert.equal(branch.additionalProperties, false);
   assert.deepEqual(branches[2].properties.keys.items.enum, HP50G_KEYS);
+});
+
+test('剩余步数在工具说明和参数中一致，不修改全局额度，也不开放空提案', () => {
+  for (const used of [0, 2, 23]) {
+    const tool = sequenceToolAfter(used);
+    const max = MAX_SEQUENCE_STEPS - used;
+    assert.ok(tool.description?.includes('还可提交 ' + max + ' 步'));
+    assert.equal(JSON.parse(JSON.stringify(tool.inputSchema)).properties.steps.maxItems, max);
+  }
+  for (const used of [-1, 1.5, 24, 25]) assert.throws(() => sequenceToolAfter(used));
+  assert.deepEqual(sequenceTool, sequenceToolAfter(0));
 });
