@@ -354,3 +354,13 @@ Append corrections with a clear reference to the original claim. See the
   fields. Both languages, download URLs, release tag and routes are unchanged.
 - Rebuilt the production website and ran all four tests successfully. Checked
   whitespace and ran CodeGraph sync. No deployment was performed.
+
+## 2026-12-26 — 0641 — Distinguish the maintenance index from the runtime manuals
+
+- Updated the contributor-only index with direct links to all numbered sources,
+  including printing and BEEP. Distinguished the summary builder, original manual
+  lookup and low-level device checks. Left the 29 source chapters and database
+  untouched. The builder excludes the index by filename.
+- Opened the database read-only. All 29 paths and SHA-256 values matched the
+  files on disk, and SQLite integrity passed. Checked 556 links, including 131
+  fragments across 43 documents, and checked whitespace.

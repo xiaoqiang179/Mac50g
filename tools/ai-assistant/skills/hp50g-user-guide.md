@@ -1,97 +1,106 @@
 ---
 name: hp50g-user-guide
-description: "HP 50g 章节文档维护总索引。列出 RPN 规则、控制计算器工具与 27 章文档目录，供维护手册资料时参考。"
-whenToUse: "维护 tools/ai-assistant/skills/ 章节 Markdown 或核对章节主题时"
+description: "Maintenance index for the 29 HP 50g summary sources, RPN notation and calculator controls."
+whenToUse: "When maintaining the chapter Markdown under tools/ai-assistant/skills/ or looking up a topic."
 ---
-# HP 50g 手册维护总索引
+# Maintaining the HP 50g chapter summaries
 
-本篇是 Mac50g 的 HP 50g 章节 Markdown 维护索引。运行时助手通过 SQLite 检索
-（`search_hp50g_manual` 或计算器操作前自动检索）获取章节摘要，不再整体加载这些 Markdown。
-`build.mjs` 以 `hp50g-chNN-*.md` 为输入重建 `hp50g.sqlite`。
+The [summary builder](../knowledge-base/build.mjs) reads `hp50g-chNN-*.md` and writes
+`knowledge-base/hp50g.sqlite`. This index is for contributors. The builder excludes it,
+so editing the index alone does not require rebuilding the database.
 
-## 如何维护章节资料
+Use the [chapter list](#chapter-sources) to locate an operation. For example, chapter 10
+covers matrix entry, chapter 11 covers matrix operations and chapter 28 covers printing.
+The source notes are in Chinese. Keep the key names, formulas and literal readback
+examples intact when maintaining them.
 
-1. 修改 `tools/ai-assistant/skills/hp50g-chNN-*.md` 章节正文；总索引不进入 SQLite。
-2. 运行 `node tools/ai-assistant/knowledge-base/build.mjs`（需本机 Ollama 与 `qwen3-embedding:0.6b`）重建 `hp50g.sqlite`。
-3. 新增或删除章节后，同步本页目录与 `tools/ai-assistant/README.md` 的说明。
+## Update a chapter
 
-## 控制计算器的工具
+1. Edit the numbered Markdown file. Check its procedure on the stated ROM revision
+   and record the initial mode and observed result. If you add or remove a file,
+   update this list and the [assistant guide](../README.md#bundled-summaries-and-optional-page-database).
+2. Follow the [local build instructions](../README.md#bundled-summaries-and-optional-page-database).
+   With Ollama and `qwen3-embedding:0.6b` available locally, run
+   `node tools/ai-assistant/knowledge-base/build.mjs` from the repository root.
+3. Check the changed topic with the [summary search CLI](../README.md#search-the-summary-and-page-databases-from-the-command-line).
+   Confirm the source path and line range. Commit the updated chapter and database together.
 
-模型通过下面这些工具驱动真实 HP 50g ROM（大小写敏感的键名以 `get_capabilities().keys` 为准）：
+The [assistant's original-text search](../README.md#how-the-assistant-retrieves-original-passages)
+uses a separate local database. A match in a chapter summary does not establish what
+the original PDF says. For the current model, authorization and device flow, see the
+[request lifecycle](../../../docs/AI_AGENT_ARCHITECTURE.md#request-lifecycle).
 
-- `get_capabilities`：查询机型、LCD 尺寸、键名与工具表；**先调用取权威键名**。
-- `get_status`：ROM 是否载入、是否关机、程序计数器、周期数与栈深度。
-- `press_keys`：注入按键序列（`keys` 数组、`intervalMs`、`holdMs`）。
-- `hold_key`：按住/释放单个按键（`key` + `down`），用于组合键（按住 Shift/Alpha 再按目标键）。
-- `read_display`：读取 LCD 帧缓冲（131×80，pixels/base64、文本位图、PNG）；文本模型不适用。
-- `read_display_text`：确定性读屏文字，含 header、主显示区与底部软键 F1–F6（soft1–soft6）。
-- `read_stack`：读取指定栈层 RPL 对象（`level`，1 为栈顶）。
-- `cancel`：释放已按下但未释放的按键，取消进行中的按键序列。
+## Interpreting key examples
 
-## RPN 与按键约定
+In RPN mode, enter the operands before the operator. For example, `12 × 34` uses
+`one two enter three four multiply`. Common tokens include `negate`, `decimal`,
+`squareRoot`, `sine`, `leftShift` and `rightShift`. Check the case-sensitive list
+from `get_capabilities` on the target calculator.
 
-HP 50g 使用 RPN（逆波兰）输入：先输入操作数，再输入运算符。例如 `12 × 34` 的按键序列为
-`one two enter three four multiply`。转换关系：负数用 `negate`、小数点用 `decimal`、开方用 `squareRoot`、
-正弦用 `sine`、左/右 Shift 用 `leftShift`/`rightShift`。底部软键 F1–F6 对应 `soft1`–`soft6`；
-`[空]` 保留原键位，不得把后续功能前移；`[未识别]` 不是空键，应读取屏幕确认。
+The six soft keys F1–F6 correspond to `soft1`–`soft6`. In a text dump, `[空]` marks
+an empty position. Keep that position so later labels stay aligned. `[未识别]`
+marks an unread label. Inspect the actual screen before assigning a function.
 
-**组合键（Shift/Alpha 按住再按）**：章节里 `leftShift+X` / `rightShift+X`（写作 `„X` / `…X`）表示
-按住修饰键再按 `X`，用 `hold_key` 表达三段：`hold_key{修饰键,down:true}` → `press_keys{[X]}` →
-`hold_key{修饰键,down:false}`。例如 `leftShift+down`（`„˜`）= `hold_key{leftShift,true}` →
-`press_keys{[down]}` → `hold_key{leftShift,false}`。`leftShift`/`rightShift` 是瞬时修饰键
-（按住有效）；`alpha` 是自锁键（`press_keys{[alpha]}` 按一次切换，一般不需 hold）。完成组合
-后务必释放；出错或结束本轮用 `cancel` 一键释放所有仍按住的键。
+A chord such as `leftShift+down` (printed as `„˜`) means to hold the modifier while
+pressing the other key. The chapter notation `„X` and `…X` uses the left and right
+Shift keys respectively. In a direct bridge test, hold `leftShift` with
+`hold_key`, send `down` through `press_keys`, then release `leftShift`. Release a
+held key even if the operation fails. A single `alpha` tap normally toggles its
+state. Verify the annunciator before continuing.
 
-**硬约束**
+## Checking a procedure on an isolated calculator
 
-- 所有计算必须由真实 ROM 执行：先 `press_keys`，再 `read_display_text` 确认，不得心算后假装是计算器输出。
-- 只报告计算器读回的值（`read_display_text` 或 `read_stack` 的结果）。
-- 每段连续按键后都要 `read_display_text` 核对屏幕，再决定下一步；出错时用 `cancel` 释放按键。
-- 异常恢复：开始新计算先按一次 `on` 取消残留输入/菜单回到主界面；读屏空白/黑屏/陌生界面时
-  先按一次 `on` 再读屏确认，仍异常再按一次，不要反复猜测。
+Use the [MCP bridge](../../packages/mac50g-mcp/README.md) for low-level checks.
+These are host capabilities. The built-in assistant submits approved sequences via
+`execute_sequence` and keeps lock tokens outside the model.
 
-## 章节文档目录
+| Goal | Check |
+| --- | --- |
+| Confirm the starting state | `get_capabilities` lists the tools, key names and LCD size. `get_status` reports power, ROM and execution state. |
+| Send input | `press_keys` takes `keys`, `intervalMs` and `holdMs`. `hold_key` takes `key` and `down` for a press or release. |
+| Check the screen | `read_display_text` reports the header, display area and six soft keys. Use `read_display` for the actual LCD frame when text is ambiguous. |
+| Check the result | `read_stack` reads one RPL object, with level 1 at the top. `read_stack_snapshot` samples the stack, LCD and paper together. Check each component's availability. |
+| Verify printing | Compare `read_printer` before and after the operation. Separate new bytes and graphics from earlier paper. |
+| Stop a failed sequence | `cancel` releases held keys. Release any input lock with `unlock_input` and the original token. |
 
-每章一个 Markdown 文档，正文为该章节的操作要点、关键菜单/按键与实操路径：
+Read the screen after each group of keys and base the next step on that evidence.
+Distinguish calculated expectations from values returned by the ROM. Check power,
+pending input and the current menu before using `on` during recovery. Waking can
+change state and requires the approval described in the
+[execution rules](../../../docs/AI_AGENT_ARCHITECTURE.md#authorization-and-recovery).
 
-| 章 | 主题 | 文档名 |
+## Chapter sources
+
+The first 27 entries cover the guide chapters. The last two are project-specific notes.
+
+| No. | Topic | Source |
 | --- | --- | --- |
-| 1 | Getting started | `hp50g-ch01-getting-started` |
-| 2 | Introducing the calculator | `hp50g-ch02-introducing-calculator` |
-| 3 | Calculation with real numbers | `hp50g-ch03-real-numbers` |
-| 4 | Calculations with complex numbers | `hp50g-ch04-complex-numbers` |
-| 5 | Algebraic and arithmetic operations | `hp50g-ch05-algebraic-arithmetic` |
-| 6 | Solution to single equations | `hp50g-ch06-single-equations` |
-| 7 | Solving multiple equations | `hp50g-ch07-multiple-equations` |
-| 8 | Operations with lists | `hp50g-ch08-lists` |
-| 9 | Vectors | `hp50g-ch09-vectors` |
-| 10 | Creating and manipulating matrices | `hp50g-ch10-matrices` |
-| 11 | Matrix Operations and Linear Algebra | `hp50g-ch11-matrix-linear-algebra` |
-| 12 | Graphics | `hp50g-ch12-graphics` |
-| 13 | Calculus Applications | `hp50g-ch13-calculus` |
-| 14 | Multi-variate Calculus Applications | `hp50g-ch14-multivariate-calculus` |
-| 15 | Vector Analysis Applications | `hp50g-ch15-vector-analysis` |
-| 16 | Differential Equations | `hp50g-ch16-differential-equations` |
-| 17 | Probability Applications | `hp50g-ch17-probability` |
-| 18 | Statistical Applications | `hp50g-ch18-statistics` |
-| 19 | Numbers in Different Bases | `hp50g-ch19-number-bases` |
-| 20 | Customizing menus and keyboard | `hp50g-ch20-customize-menus-keyboard` |
-| 21 | Programming in User RPL language | `hp50g-ch21-user-rpl-programming` |
-| 22 | Programs for graphics manipulation | `hp50g-ch22-graphics-programs` |
-| 23 | Character strings | `hp50g-ch23-character-strings` |
-| 24 | Calculator objects and flags | `hp50g-ch24-objects-flags` |
-| 25 | Date and Time Functions | `hp50g-ch25-date-time` |
-| 26 | Managing memory | `hp50g-ch26-memory-management` |
-| 27 | The Equation Library | `hp50g-ch27-equation-library` |
-
-## 主题索引
-
-- 普通四则/函数：`hp50g-ch03-real-numbers`。
-- 输入并操作表达式（方程书写器）：`hp50g-ch05-algebraic-arithmetic`。
-- 解方程/方程组：`hp50g-ch06-single-equations` 或 `hp50g-ch07-multiple-equations`。
-- 微积分/微分方程：`hp50g-ch13-calculus`、`hp50g-ch16-differential-equations`。
-- 统计/概率：`hp50g-ch18-statistics`、`hp50g-ch17-probability`。
-- 绘图：`hp50g-ch12-graphics`。
-- 编程/字符串/内存：`hp50g-ch21-user-rpl-programming`、`hp50g-ch23-character-strings`、`hp50g-ch26-memory-management`。
-
-助手检索到章节片段后，先理解该章节的输入与运算方式，再按硬约束逐步 `press_keys`、`read_display_text` 验证，最后给出计算器读回的中文结论与按键序列。
+| 1 | Getting started | [`hp50g-ch01-getting-started.md`](hp50g-ch01-getting-started.md) |
+| 2 | Introducing the calculator | [`hp50g-ch02-introducing-calculator.md`](hp50g-ch02-introducing-calculator.md) |
+| 3 | Real number calculations | [`hp50g-ch03-real-numbers.md`](hp50g-ch03-real-numbers.md) |
+| 4 | Complex number calculations | [`hp50g-ch04-complex-numbers.md`](hp50g-ch04-complex-numbers.md) |
+| 5 | Algebra and arithmetic | [`hp50g-ch05-algebraic-arithmetic.md`](hp50g-ch05-algebraic-arithmetic.md) |
+| 6 | Solving a single equation | [`hp50g-ch06-single-equations.md`](hp50g-ch06-single-equations.md) |
+| 7 | Solving systems of equations | [`hp50g-ch07-multiple-equations.md`](hp50g-ch07-multiple-equations.md) |
+| 8 | Lists | [`hp50g-ch08-lists.md`](hp50g-ch08-lists.md) |
+| 9 | Vectors | [`hp50g-ch09-vectors.md`](hp50g-ch09-vectors.md) |
+| 10 | Creating and manipulating matrices | [`hp50g-ch10-matrices.md`](hp50g-ch10-matrices.md) |
+| 11 | Matrix operations and linear algebra | [`hp50g-ch11-matrix-linear-algebra.md`](hp50g-ch11-matrix-linear-algebra.md) |
+| 12 | Graphics | [`hp50g-ch12-graphics.md`](hp50g-ch12-graphics.md) |
+| 13 | Calculus | [`hp50g-ch13-calculus.md`](hp50g-ch13-calculus.md) |
+| 14 | Multivariate calculus | [`hp50g-ch14-multivariate-calculus.md`](hp50g-ch14-multivariate-calculus.md) |
+| 15 | Vector analysis | [`hp50g-ch15-vector-analysis.md`](hp50g-ch15-vector-analysis.md) |
+| 16 | Differential equations | [`hp50g-ch16-differential-equations.md`](hp50g-ch16-differential-equations.md) |
+| 17 | Probability | [`hp50g-ch17-probability.md`](hp50g-ch17-probability.md) |
+| 18 | Statistics | [`hp50g-ch18-statistics.md`](hp50g-ch18-statistics.md) |
+| 19 | Numbers in different bases | [`hp50g-ch19-number-bases.md`](hp50g-ch19-number-bases.md) |
+| 20 | Custom menus and keyboard settings | [`hp50g-ch20-customize-menus-keyboard.md`](hp50g-ch20-customize-menus-keyboard.md) |
+| 21 | User RPL programming | [`hp50g-ch21-user-rpl-programming.md`](hp50g-ch21-user-rpl-programming.md) |
+| 22 | Graphics programs | [`hp50g-ch22-graphics-programs.md`](hp50g-ch22-graphics-programs.md) |
+| 23 | Character strings | [`hp50g-ch23-character-strings.md`](hp50g-ch23-character-strings.md) |
+| 24 | Calculator objects and flags | [`hp50g-ch24-objects-flags.md`](hp50g-ch24-objects-flags.md) |
+| 25 | Date and time | [`hp50g-ch25-date-time.md`](hp50g-ch25-date-time.md) |
+| 26 | Memory management | [`hp50g-ch26-memory-management.md`](hp50g-ch26-memory-management.md) |
+| 27 | Equation Library | [`hp50g-ch27-equation-library.md`](hp50g-ch27-equation-library.md) |
+| 28 | Printing with the HP 82240B | [`hp50g-ch28-printing.md`](hp50g-ch28-printing.md) |
+| 29 | The BEEP command and the calculator beeper | [`hp50g-ch29-beep-melody.md`](hp50g-ch29-beep-melody.md) |

@@ -8,7 +8,7 @@ See the [agent README](../packages/mac50g-agent/README.md) for server setup and 
 - `native/` contains the native window and the bridges for credentials and settings.
   The corresponding Swift tests live in `native-tests/`.
 - `web/` contains the Vue sources, styles, build configuration, and frontend tests.
-- `skills/` contains the HP 50g chapter files in Markdown and their index. The chapters
+- `skills/` contains the HP 50g chapters and a [maintenance index](skills/hp50g-user-guide.md). The chapters
   are inputs to the SQLite summary database build. The app does not load them at runtime.
 
 <a id="功能"></a>
@@ -158,7 +158,8 @@ See [original texts and bilingual search](../../docs/AI_AGENT_ARCHITECTURE.md#or
 ### Bundled summaries and optional page database
 
 Git tracks `knowledge-base/hp50g.sqlite`. The source archive and DMG ship the same copy.
-The 29 numbered Markdown chapters under `skills/` supply the text. The database stores
+The [29 numbered Markdown files](skills/hp50g-user-guide.md#chapter-sources) supply the text.
+The database stores
 sections, source line numbers, chapter SHA-256 values, the Ollama model digest, and
 1,024-dimensional little-endian Float32 vectors.
 
