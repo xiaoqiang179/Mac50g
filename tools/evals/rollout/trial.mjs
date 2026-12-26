@@ -6,7 +6,7 @@ import { readSequenceSnapshot } from '../../packages/mac50g-agent/dist/src/seque
 import { withHost } from '../host.mjs'
 import { auditedClient, evaluationLog, summarizeEvents } from '../metrics.mjs'
 import { edgeList, inspect } from '../sequence/trial-device.mjs'
-import { policy, suites } from './cases.mjs'
+import { policy, rolloutPlan } from './cases.mjs'
 import { ready, simulateReview, classify, scoreROM } from './score.mjs'
 
 export const digest = data => createHash('sha256').update(JSON.stringify(data)).digest('hex')
@@ -100,7 +100,8 @@ function trialLog(trace, events) {
   } }
 }
 
-export async function trial({ task, mode, suite, provider, context, scratch, onHostReady, assistant = runAssistant }) {
+export async function trial({ task, mode, suite, english = false, provider, context, scratch, onHostReady, assistant = runAssistant }) {
+  const { suites, policy } = rolloutPlan(english)
   if (mode !== 'sequence' || !['disabled', 'rom'].includes(suite) ||
       !suites[suite].some(t => same(t, task)) || (suite === 'rom' && assistant !== runAssistant)) {
     throw Error('Invalid scenario')
@@ -116,6 +117,7 @@ export async function trial({ task, mode, suite, provider, context, scratch, onH
     try {
       const result = await assistant({
         intent: task.query, checkpoint: createCheckpoint(), log: trialLog(trace, events),
+        ...(english && { language: policy.language }),
         provider: bounded(provider, task, context, trace),
         options: { vision: policy.vision, deviceAccess: disabled ? 'disabled' : 'enabled',
           maxIterations: policy.maxRequests, timeoutMs: policy.timeoutMs },
@@ -181,5 +183,5 @@ export async function trial({ task, mode, suite, provider, context, scratch, onH
   }
   const metrics = summarizeEvents(events,
     { elapsedMs: trace.elapsedMs, keys: trace.edges.filter(k => k.startsWith('>')).length })
-  return { id: task.id, mode, suite, material, grade, metrics, trace }
+  return { id: task.id, mode, suite, ...(english && { planVersion: policy.version }), material, grade, metrics, trace }
 }

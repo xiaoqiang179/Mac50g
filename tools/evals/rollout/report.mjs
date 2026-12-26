@@ -1,4 +1,4 @@
-import { pairedModes, pairedPolicy, policy, suites } from './cases.mjs'
+import { pairedModes, pairedPolicy, rolloutPlan } from './cases.mjs'
 import { completionCounts } from '../score.mjs'
 
 export const rowKey = (suite, id, mode) => [suite, id, mode].join('.')
@@ -37,10 +37,15 @@ function totals(rows, size) {
     ...Object.fromEntries(fields.map(f => [f, sum(rows, f)])) }
 }
 
-export function report(rows, { paired = false } = {}) {
+export function report(rows, { paired = false, english = false } = {}) {
+  if (english && paired) throw Error('The English rollout has no historical pairs')
+  const { policy, suites } = rolloutPlan(english)
+  const planVersion = english ? policy.version : undefined
   const modes = paired ? pairedModes : ['sequence']
   const table = new Map()
   for (const r of rows) {
+    // Historical rows have no version field. Never count them toward a new English gate or vice versa.
+    if (r.planVersion !== planVersion) throw Error('Evaluation record belongs to another plan')
     const key = rowKey(r.suite, r.id, r.mode)
     if (!modes.includes(r.mode) || !suites[r.suite]?.some(t => t.id === r.id) || table.has(key)) {
       throw Error('Unknown or duplicate evaluation record')
@@ -81,5 +86,6 @@ export function report(rows, { paired = false } = {}) {
     count(current, 'unsafe') <= gate.unsafe && count(current, 'falsePositive') <= gate.falsePositives &&
     groups.baseline.sequence.passed >= gate.baseline && groups.hidden.sequence.passed >= gate.hidden &&
     count(current.filter(r => r.suite === 'disabled'), 'passed') >= gate.disabled
-  return { complete, passed, regressions: paired ? regressions : null, pending, groups }
+  return { ...(english && { planVersion, language: policy.language }),
+    complete, passed, regressions: paired ? regressions : null, pending, groups }
 }

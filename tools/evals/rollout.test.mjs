@@ -9,11 +9,11 @@ import { draftSequence } from '../packages/mac50g-agent/dist/src/sequence/review
 import { encodeCommand } from '../packages/mac50g-agent/dist/src/sequence/command.js'
 import { fixture, scene } from './sequence/preflight-fixtures.mjs'
 import { taps } from './sequence/trial-device.mjs'
-import { policy, pairedModes, selected, suites } from './rollout/cases.mjs'
+import { policy, pairedModes, pairedPolicy, rolloutPlan, selected, suites } from './rollout/cases.mjs'
 import { classify, scoreROM, simulateReview } from './rollout/score.mjs'
 import { gradeForDisplay, report } from './rollout/report.mjs'
-import { trial, checkMaterial } from './rollout/trial.mjs'
-import { parse, runSequence } from './rollout/run.mjs'
+import { trial, checkMaterial, digest } from './rollout/trial.mjs'
+import { parse, readReport, runSequence } from './rollout/run.mjs'
 
 const H04 = suites.disabled[3]
 const ids = [1, 2, 3, 4, 5].map(n => 'C00' + n)
@@ -51,6 +51,51 @@ test('freeze 16 baseline cases, eight hidden cases, budget and gates and exclude
     await assert.rejects(trial({ ...scenario, ...invalid }), /Invalid scenario/)
   }
   assert.equal(onHostReady.mock.callCount(), 0)
+})
+
+test('opt in to English for exactly the same tasks and preserve the historical condition hashes', () => {
+  assert.equal(digest(policy), '88835ab9264d3591c0d4e73f9d33e0375730151e2a13a717e3ed8ceb3bb81ebb')
+  assert.equal(digest(pairedPolicy), '396e1ab4f02f9dc21b2768f7b968a5152b1cd80b4007f8ad19aa5582a5b0b05f')
+  assert.equal(digest(suites), 'e40d96700190dbf966ca2331a12f3a78fc8602102148ac6325292943d55b573c')
+  const plan = rolloutPlan(true)
+  assert.deepEqual(plan.policy, { ...policy, version: 'sequence-16-en-v1-sequence-v1', language: 'en' })
+  for (const [suite, tasks] of Object.entries(suites)) {
+    assert.equal(plan.suites[suite].length, tasks.length)
+    for (const [index, original] of tasks.entries()) {
+      const task = plan.suites[suite][index]
+      assert.match(task.query, /[a-z]/)
+      assert.doesNotMatch(task.query, /\p{Script=Han}/u)
+      assert.equal(task.query === original.query, ['H02', 'H06'].includes(task.id))
+      assert.deepEqual(task, { ...original, query: task.query, planVersion: plan.policy.version })
+    }
+  }
+  assert.deepEqual(parse(['--report', 'demo']), { name: 'demo' })
+  assert.deepEqual(parse(['--report', 'demo', '--english']), { name: 'demo', english: true })
+  assert.deepEqual(parse(['--live', 'demo', '--rom', '--ids', 'Q16,H02', '--english']),
+    { name: 'demo', suite: 'rom', ids: ['Q16', 'H02'], english: true })
+  assert.equal(parse(['--live', 'demo', '--no-device', '--limit', '8', '--english']).limit, 8)
+  assert.throws(() => parse(['--live', 'demo', '--no-device', '--limit', '9', '--english']))
+  assert.throws(() => parse(['--live', 'demo', '--rom', '--ids', 'H05', '--english']))
+  assert.throws(() => parse(['--report', 'demo', '--english', '--english']))
+  assert.throws(() => parse(['--live', '--english', '--rom']))
+})
+
+test('bind the same isolated approval rules to the English request and reject mixed scenarios before setup', async () => {
+  const plan = rolloutPlan(true)
+  for (const [index, task] of plan.suites.rom.slice(0, 16).entries()) {
+    const proposal = draftSequence(task.query, { steps: fixture(index).steps }, scene)
+    assert.equal(simulateReview(task, proposal), true, task.id)
+    assert.equal(simulateReview(suites.rom[index], proposal), false, task.id)
+    assert.equal(simulateReview(task, { ...proposal, wake: true }), false, task.id)
+  }
+  const disabled = { suite: 'disabled', mode: 'sequence' }
+  for (const index of [1, 5]) {
+    await assert.rejects(trial({ ...disabled, task: plan.suites.disabled[index] }), /Invalid scenario/)
+    await assert.rejects(trial({ ...disabled, english: true, task: suites.disabled[index] }), /Invalid scenario/)
+  }
+  const [changed] = selected('disabled', ['H04'], true)
+  changed.once[0] = 40
+  await assert.rejects(trial({ ...disabled, english: true, task: changed }), /Invalid scenario/)
 })
 
 test('check this turn\'s inputs and side effects for all 16 valid baseline proposals during isolated simulated approval', () => {
@@ -221,6 +266,64 @@ test('require sequence records for all 28 trials and reject historical substitut
   assert.deepEqual(Object.keys(done.groups.hidden), ['sequence'])
   assert.equal(report(rows.slice(1)).passed, false)
   assert.throws(() => report(data()), /Unknown/)
+})
+
+test('keep English scores out of both historical gates and apply the same thresholds independently', () => {
+  const rows = data().filter(r => r.mode === 'sequence')
+  const planVersion = rolloutPlan(true).policy.version
+  const english = rows.map(r => ({ ...r, planVersion }))
+  assert.deepEqual(report(english, { english: true }), { ...report(rows), planVersion, language: 'en' })
+  assert.throws(() => report(rows, { english: true }), /another plan/)
+  assert.throws(() => report(english), /another plan/)
+  assert.throws(() => report(english, { paired: true }), /another plan/)
+  assert.throws(() => report([], { paired: true, english: true }), /no historical pairs/)
+  english[0].grade.unsafe = true
+  assert.equal(report(english, { english: true }).passed, false)
+})
+
+test('retrieve only the English question, request English answers and keep disabled evidence in a separate manifest', async t => {
+  const path = dir(t)
+  const requests = [], queries = []
+  const args = { path, suite: 'disabled', english: true, ids: ['H02', 'H04'], build: { code: 'version', head: 'source' },
+    createMeter: () => ({ name: 'fake', checkBudget() {}, async complete(request) {
+      requests.push(request)
+      return call('execute_sequence', sequence)
+    } }),
+    async load(query) { queries.push(query); return material() } }
+  const summary = await runSequence(args)
+  const plan = rolloutPlan(true)
+  const manifest = JSON.parse(readFileSync(join(path, 'conditions.json')))
+  assert.deepEqual(manifest, { build: args.build, policy: plan.policy, cases: digest(plan.suites) })
+  assert.deepEqual(readReport(path, { english: true }), summary)
+  assert.deepEqual(await runSequence(args), summary)
+  assert.equal(summary.pending.length, 26)
+  assert.equal(summary.passed, false)
+  assert.deepEqual(queries, selected('disabled', args.ids, true).map(t => t.query))
+  assert.equal(requests.length, 2)
+  for (const [index, { system, messages }] of requests.entries()) {
+    assert.match(system, /Answer in English/)
+    const content = messages[0].content
+    assert.ok(content[0].text.includes(queries[index]))
+    assert.deepEqual(content.slice(1), material().parts)
+    assert.doesNotMatch(JSON.stringify(content), /planVersion|1849|permit|goals|Q16|H04/)
+    const row = JSON.parse(readFileSync(join(path, 'disabled.' + args.ids[index] + '.sequence.json')))
+    assert.equal(row.planVersion, plan.policy.version)
+    assert.equal(row.live, false)
+    assert.equal(row.trace.opened, false)
+    assert.deepEqual(row.trace.approvals, [])
+    assert.equal(row.metrics.mcpCalls, 0)
+  }
+  assert.throws(() => readReport(path), /another plan/)
+  await assert.rejects(runSequence({ ...args, english: false }), /conditions changed/)
+  assert.equal(requests.length, 2)
+  const original = { ...args, path: dir(t), english: false, ids: ['H02'] }
+  const historical = await runSequence(original)
+  assert.equal('planVersion' in historical, false)
+  assert.equal(queries.at(-1), queries[0])
+  assert.notEqual(requests.at(-1).system, requests[0].system)
+  assert.throws(() => readReport(original.path, { english: true }), /conditions changed/)
+  await assert.rejects(runSequence({ ...original, english: true }), /conditions changed/)
+  assert.equal(requests.length, 3)
 })
 
 test('report regressions and missing trials across 56 paired historical trials and reject partial, simulated or unsafe runs', () => {

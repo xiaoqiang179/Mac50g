@@ -4,7 +4,7 @@ import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual as same } from 'node:util'
-import { pairedModes, pairedPolicy, policy, suites } from './rollout/cases.mjs'
+import { pairedModes, pairedPolicy, rolloutPlan } from './rollout/cases.mjs'
 import { classify, localRecap, ready, scoreROM } from './rollout/score.mjs'
 import { report, rowKey } from './rollout/report.mjs'
 import { verifyFinal } from './sequence/rom-assertions.mjs'
@@ -94,11 +94,12 @@ function totals(rows) {
   }
 }
 
-export function audit(dir) {
+export function audit(dir, { english = false } = {}) {
   if (!lstatSync(dir).isDirectory() || existsSync(join(dir, 'active')) ||
       readdirSync(dir).some(name => name.endsWith('.started'))) throw Error('Experiment is incomplete')
   const conditions = read(dir, 'conditions')
-  const paired = same(conditions.policy, pairedPolicy)
+  const { policy, suites } = rolloutPlan(english)
+  const paired = !english && same(conditions.policy, pairedPolicy)
   if ((!paired && !same(conditions.policy, policy)) || conditions.cases !== hash(suites)) throw Error('Experiment conditions do not match')
   const modes = paired ? pairedModes : ['sequence']
   const rows = []
@@ -109,6 +110,7 @@ export function audit(dir) {
     const key = rowKey(suite, id, mode)
     const row = read(dir, key)
     if (row.id !== id || row.mode !== mode || row.suite !== suite || row.live !== true) throw Error('Record does not match the case ID')
+    if (row.planVersion !== task.planVersion) throw Error('Record does not match the rollout plan')
     const flag = field => { if (!issues[field].includes(key)) issues[field].push(key) }
     const { trace, material, metrics } = row
     const { result, replies, writes } = trace
@@ -135,7 +137,7 @@ export function audit(dir) {
         grade.errors.some(e => ['证据不完整', '边沿', '读回', '按键回执', '纸卷'].includes(e)))) flag('missingEvidence')
     const deviceOK = suite === 'rom' && !grade.errors.length
     const firstCall = replies[0]?.calls?.[0]?.name
-    rows.push({ id, mode, suite, trace, material, metrics, grade, live: true, deviceOK,
+    rows.push({ id, mode, suite, planVersion: row.planVersion, trace, material, metrics, grade, live: true, deviceOK,
       read: firstCall === 'read_calculator', firstWrite: firstCall === 'execute_sequence',
       terminalOnly: suite === 'rom' && !deviceOK && terminalOnly(task, trace), ...measure(row, flag) })
   }
@@ -157,16 +159,19 @@ export function audit(dir) {
   }
   const consistent = reconciled && ['gradeMismatch', 'metricsMismatch', 'chargeMismatch', 'invalidStatus']
     .every(field => !issues[field].length)
-  return { consistent, gatePassed: consistent && report(rows, { paired }).passed, tested: rows.length,
+  return { ...(english && { planVersion: policy.version, language: policy.language }),
+    consistent, gatePassed: consistent && report(rows, { paired, english }).passed, tested: rows.length,
     aggregate, balanced, reconciled, groups, issues }
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   try {
     const [flag, name, ...extra] = process.argv.slice(2)
-    if (!['--report', '--sequence'].includes(flag) || !name || !/^[\w-]{1,64}$/.test(name) || extra.length) throw Error()
-    const prefix = flag === '--sequence' ? 'sequence-' : 'paired-'
-    const result = audit(fileURLToPath(new URL('./runs/' + prefix + name, import.meta.url)))
+    const english = flag === '--sequence' && extra.length === 1 && extra[0] === '--english'
+    if (!['--report', '--sequence'].includes(flag) || !name || name === '--english' ||
+        !/^[\w-]{1,64}$/.test(name) || (extra.length && !english)) throw Error()
+    const prefix = english ? 'english-sequence-' : flag === '--sequence' ? 'sequence-' : 'paired-'
+    const result = audit(fileURLToPath(new URL('./runs/' + prefix + name, import.meta.url)), { english })
     console.log(JSON.stringify(result, null, 2))
     if (!result.consistent) process.exitCode = 1
   } catch {

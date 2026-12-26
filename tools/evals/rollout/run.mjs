@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { loadHandbook } from '../../packages/mac50g-agent/dist/src/handbook.js'
 import { outputLimit } from '../../packages/mac50g-agent/dist/src/providers/sdk.js'
 import { meteredFlash } from '../flash.mjs'
-import { pairedModes, policy, selected, suites } from './cases.mjs'
+import { pairedModes, rolloutPlan, selected } from './cases.mjs'
 import { checkMaterial, digest, trial } from './trial.mjs'
 import { gradeForDisplay, report, rowKey } from './report.mjs'
 
@@ -15,19 +15,23 @@ const runs = join(tools, 'evals/runs')
 const read = file => JSON.parse(readFileSync(file, 'utf8'))
 const create = (file, value) => writeFileSync(file, JSON.stringify(value) + '\n', { flag: 'wx', mode: 0o600 })
 
-export function parse([action, name, flag, option, argument, ...rest]) {
-  if (!name || !/^[\w-]{1,64}$/.test(name)) throw Error('Provide a valid experiment name')
-  if (action === '--report' && !flag) return { name }
+export function parse([action, name, ...flags]) {
+  if (!name || name === '--english' || !/^[\w-]{1,64}$/.test(name)) throw Error('Provide a valid experiment name')
+  const english = flags.at(-1) === '--english'
+  if (english) flags.pop()
+  const batch = english ? { name, english } : { name }
+  if (action === '--report' && !flags.length) return batch
+  const [flag, option, argument] = flags
   const suite = flag === '--rom' ? 'rom' : flag === '--no-device' ? 'disabled' : undefined
-  if (action !== '--live' || !suite || rest.length || (option && !argument)) throw Error('Specify --live and a valid evaluation group')
-  if (!option) return { name, suite }
+  if (action !== '--live' || !suite || ![1, 3].includes(flags.length)) throw Error('Specify --live and a valid evaluation group')
+  if (flags.length === 1) return { ...batch, suite }
   if (option === '--ids') {
     const ids = argument.split(',')
-    selected(suite, ids)
-    return { name, suite, ids }
+    selected(suite, ids, english)
+    return { ...batch, suite, ids }
   }
-  if (option === '--limit' && /^[1-9]\d*$/.test(argument) && Number(argument) <= suites[suite].length) {
-    return { name, suite, limit: Number(argument) }
+  if (option === '--limit' && /^[1-9]\d*$/.test(argument) && Number(argument) <= selected(suite, undefined, english).length) {
+    return { ...batch, suite, limit: Number(argument) }
   }
   throw Error('Specify --ids with a comma-separated list of case IDs or --limit with a positive integer')
 }
@@ -43,7 +47,7 @@ function version() {
     code: digest(files.sort().map(file => [file, digest(readFileSync(join(tools, file), 'utf8'))])) }
 }
 
-function records(path, modes = [mode]) {
+function records(path, suites, modes = [mode]) {
   const rows = []
   for (const [suite, tasks] of Object.entries(suites)) for (const { id } of tasks) for (const key of modes) {
     const file = join(path, rowKey(suite, id, key) + '.json')
@@ -52,17 +56,29 @@ function records(path, modes = [mode]) {
   return rows
 }
 
-export async function runSequence({ path, suite, ids, limit = Infinity, build, createMeter,
+function checkConditions(saved, { policy, suites }, code) {
+  if ((code !== undefined && saved.build?.code !== code) || saved.cases !== digest(suites) ||
+      digest(saved.policy) !== digest(policy)) throw Error('Experiment conditions changed. Report the runs separately')
+}
+
+export function readReport(path, { paired = false, english = false } = {}) {
+  const plan = rolloutPlan(english)
+  // An English batch always has a manifest. Preserve read-only access to the original unversioned reports.
+  if (english && existsSync(path)) checkConditions(read(join(path, 'conditions.json')), plan)
+  return report(records(path, plan.suites, paired ? pairedModes : [mode]), { paired, english })
+}
+
+export async function runSequence({ path, suite, ids, english = false, limit = Infinity, build, createMeter,
     load = loadHandbook, run = trial, workers = [undefined], progress = () => {} }) {
-  const snapshot = { build, policy, cases: digest(suites) }
+  const plan = rolloutPlan(english)
+  const { policy, suites } = plan
+  if (!build?.code) throw Error('Missing evaluation build fingerprint')
   const manifest = join(path, 'conditions.json')
-  if (!existsSync(manifest)) create(manifest, snapshot)
-  const saved = read(manifest)
-  if (saved.build.code !== build.code || saved.cases !== snapshot.cases ||
-      digest(saved.policy) !== digest(snapshot.policy)) throw Error('Experiment conditions changed. Report the runs separately')
-  const rows = records(path)
-  const pending = new Set(report(rows).pending)
-  const queue = selected(suite, ids).filter(t => pending.has(rowKey(suite, t.id, mode))).slice(0, limit)
+  const rows = records(path, suites)
+  if (!existsSync(manifest) && !rows.length) create(manifest, { build, policy, cases: digest(suites) })
+  checkConditions(read(manifest), plan, build.code)
+  const pending = new Set(report(rows, { english }).pending)
+  const queue = selected(suite, ids, english).filter(t => pending.has(rowKey(suite, t.id, mode))).slice(0, limit)
   let stopped
   let loading = Promise.resolve()
   async function executeTask(task, scratch) {
@@ -83,13 +99,14 @@ export async function runSequence({ path, suite, ids, limit = Infinity, build, c
     let started = false
     let row
     try {
-      row = await run({ task, mode, suite, provider, context: structuredClone(context), scratch,
+      row = await run({ task, mode, suite, english, provider, context: structuredClone(context), scratch,
         onHostReady: () => { started = true } })
     } catch (error) {
       if (suite === 'rom' && !started && !upperMicroYuan && run === trial) unlinkSync(pending)
       throw error
     }
-    if (row.material.hash !== hash || row.id !== task.id || row.mode !== mode || row.suite !== suite) {
+    if (row.material.hash !== hash || row.id !== task.id || row.mode !== mode || row.suite !== suite ||
+        row.planVersion !== task.planVersion) {
       throw Error('Evidence does not match the case ID, material or execution path')
     }
     row.live = run === trial && load === loadHandbook && provider.name === policy.provider &&
@@ -112,22 +129,24 @@ export async function runSequence({ path, suite, ids, limit = Infinity, build, c
     } catch (error) { stopped ??= error }
   }))
   if (stopped) throw stopped
-  return report(rows)
+  return report(rows, { english })
 }
 
 async function main(args) {
   const options = parse(args)
-  const path = join(runs, 'sequence-' + options.name)
+  const { english } = options
+  const { policy } = rolloutPlan(english)
+  // The prefix must not collide with any valid batch name under sequence- or paired-.
+  const path = join(runs, (english ? 'english-sequence-' : 'sequence-') + options.name)
+  const previous = join(runs, 'paired-' + options.name)
+  const paired = !english && existsSync(previous)
   if (!options.suite) {
     // Keep historical runs read-only. A new experiment cannot append to them or merge scores from different versions.
-    const previous = join(runs, 'paired-' + options.name)
-    if (existsSync(path) && existsSync(previous)) throw Error('Duplicate batch name. Review the runs separately')
-    const paired = existsSync(previous)
-    const selectedRows = paired ? records(previous, pairedModes) : records(path)
-    console.log(JSON.stringify(report(selectedRows, { paired }), null, 2))
+    if (paired && existsSync(path)) throw Error('Duplicate batch name. Review the runs separately')
+    console.log(JSON.stringify(readReport(paired ? previous : path, { paired, english }), null, 2))
     return
   }
-  if (existsSync(join(runs, 'paired-' + options.name))) throw Error('Choose a new batch name')
+  if (paired) throw Error('Choose a new batch name')
   if (outputLimit !== policy.maxOutput) throw Error('The output token limit changed')
   const build = version()
   mkdirSync(path, { recursive: true, mode: 0o700 })

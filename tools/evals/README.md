@@ -438,6 +438,19 @@ Search once per case. Before sending,
 check the request, original passages, and images. Exclude reference steps, answers,
 raw objects, and personal device state. The last two commands read local records only.
 
+For the English edition append `--english` **last** to each of the four commands.
+For instance, `node tools/evals/rollout/run.mjs --report NEW_RUN --english` and
+`node tools/evals/rollout-audit.mjs --sequence NEW_RUN --english` read an English
+batch offline. Run the two `--live` commands only when the approved scope and
+budget include the English batch. They use the 16 English sequence questions and
+H01–H08, including the originally English H02 and H06. The model receives the selected
+question and English reply instructions. Load the original edition by omitting the flag.
+
+English runs use `tools/evals/runs/english-sequence-<batch>/` with their own
+conditions, budget and versioned records. The same thresholds apply to each edition
+independently. Never combine records across languages or use the historical
+`--report` audit mode for a new sequence run.
+
 [Simulated confirmation](rollout/score.mjs) applies only to a separate isolated host.
 Device-disabled cases start no host. Approval checks the proposed entries against the
 entry list, protects the existing stack, and checks random matrix dimensions and print

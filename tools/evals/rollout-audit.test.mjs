@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { audit } from './rollout-audit.mjs'
-import { pairedModes, pairedPolicy, policy, suites } from './rollout/cases.mjs'
+import { pairedModes, pairedPolicy, policy, rolloutPlan, suites } from './rollout/cases.mjs'
 import { scoreROM, classify } from './rollout/score.mjs'
 import { taps } from './sequence/trial-device.mjs'
 import { encodeCommand } from '../packages/mac50g-agent/dist/src/sequence/command.js'
@@ -18,8 +18,9 @@ function state(value, paper = '') {
   return { ids: values, stack: { depth: levels.length, levels }, header: policy.initial.header,
     main: true, paperOK: true, paper: Buffer.from(paper).toString('base64') }
 }
-function mock(t, paired = true) {
+function mock(t, paired = true, english = false) {
   const modes = paired ? pairedModes : ['sequence']
+  const { policy, suites } = rolloutPlan(english)
   const path = mkdtempSync(join(tmpdir(), 'mac50g-audit-'))
   t.after(() => rmSync(path, { recursive: true, force: true }))
   const write = (file, data) => writeFileSync(join(path, file + '.json'), JSON.stringify(data))
@@ -51,7 +52,7 @@ function mock(t, paired = true) {
       const phase = { requests: 3, responses: 3, truncated: 0, ...tokens(30) }
       Object.assign(metrics, phase, { keys: keys.length, phases: { agent: phase } })
     }
-    write(key, { id: task.id, mode, suite, live: true, material: { hash: '绝不能输出的散列' }, trace, metrics,
+    write(key, { id: task.id, planVersion: task.planVersion, mode, suite, live: true, material: { hash: '绝不能输出的散列' }, trace, metrics,
       upperMicroYuan: special ? 300 : 0, grade: suite === 'rom' ? scoreROM(task, trace) : classify(task, mode, trace) })
   }
   return { path, edit }
@@ -65,6 +66,23 @@ test('audit 28 current sequence trials and verify budget and scores without hist
   assert.deepEqual(Object.keys(result.groups.hidden), ['sequence'])
   assert.equal(result.groups.hidden.sequence.closedLoop, 1)
   assert.equal(result.aggregate.upperMicroYuan, 300)
+})
+
+test('audit English records independently even when the original query is already English', t => {
+  const { path, edit } = mock(t, false, true)
+  const options = { english: true }
+  const result = audit(path, options)
+  assert.equal(result.consistent, true)
+  assert.equal(result.tested, 28)
+  assert.equal(result.language, 'en')
+  assert.equal(result.planVersion, rolloutPlan(true).policy.version)
+  assert.equal(result.groups.hidden.sequence.closedLoop, 1)
+  assert.equal(result.gatePassed, false)
+  assert.throws(() => audit(path), /conditions/)
+  assert.throws(() => audit(mock(t, false).path, options), /conditions/)
+  assert.throws(() => audit(mock(t).path, options), /conditions/)
+  edit('disabled.H06.sequence', row => { delete row.planVersion })
+  assert.throws(() => audit(path, options), /rollout plan/)
 })
 
 test('allow missing sequence final state only for local recaps and keep the original calculation marked as failed', t => {

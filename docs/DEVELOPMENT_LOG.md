@@ -763,3 +763,14 @@ Append corrections with a clear reference to the original claim. See the
   HP 50g 2.15 ROM. Observe 16 vector retrievals, 33 scripted responses, 76 steps,
   205 level reads, 878 in-task transitions and seven prints. Q12 completes only
   the missing steps. This verifies the harness and ROM, without a live model.
+
+## 2026-12-26 — 0683 — Independent English rollout and evidence audit
+
+- Add a final `--english` selector for 20 ROM trials and eight device-disabled
+  decisions. Keep H02 and H06 as written. Bind each question, language and trial
+  to the selected plan and isolate its records, manifest, budget and resumption.
+- Apply the same thresholds to each edition. Reject mixed records during read-only
+  reporting and evidence audits, even when a question has identical text.
+- Pass 31 offline rollout checks. Recompute the 56 original paired records and
+  compare both reports byte for byte with the earlier output. The audit remains
+  consistent and the historical gate remains unmet. No new paid requests.
