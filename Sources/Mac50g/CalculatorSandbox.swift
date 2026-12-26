@@ -33,6 +33,9 @@ struct SandboxBoot: Codable, Sendable {
 enum SandboxAction: Codable, Sendable {
     case observe
     case tap(HP50gKey)
+    case gesture(SandboxGesture)
+    // A one-way cancellation belongs to a single outstanding gesture, never to the next key.
+    case interruptGesture(sequence: UInt64)
     case saveCheckpoint
     case restore(SandboxCheckpoint)
     case continueTask(SandboxOwner, SandboxAccess, requiring: SandboxCheckpoint?)
@@ -47,9 +50,10 @@ struct SandboxRequest: Codable, Sendable {
         guard route.launch.access != .disabled else { throw SandboxError.accessDenied }
         switch action {
         case .observe: break
-        case .tap, .saveCheckpoint, .restore:
+        case .tap, .gesture, .interruptGesture, .saveCheckpoint, .restore:
             guard route.launch.access == .readWrite else { throw SandboxError.accessDenied }
             if case let .restore(handle) = action { try handle.validate(for: route.launch) }
+            if case let .gesture(gesture) = action { try gesture.validate() }
         case let .continueTask(owner, access, checkpoint):
             guard owner.conversationID == route.launch.owner.conversationID,
                   owner.taskRevision > route.launch.owner.taskRevision else { throw SandboxError.wrongSession }
@@ -60,6 +64,11 @@ struct SandboxRequest: Codable, Sendable {
 
     // A successful restore is the only operation that changes the machine identity in a live process.
     func expectedRoute(for reply: SandboxObservation) throws -> SandboxRoute {
+        if case let .gesture(gesture) = action {
+            guard !reply.keyboardPending, gesture.accepts(reply.edges, interrupted: reply.interrupted) else {
+                throw SandboxError.inputFailed
+            }
+        }
         if let failure = reply.failure {
             switch (action, failure) {
             case (.saveCheckpoint, .busy), (.restore, .staleCheckpoint), (.continueTask, .staleCheckpoint):
@@ -93,9 +102,13 @@ struct SandboxMatrixEdge: Codable, Equatable, Sendable {
     let pressed: Bool
 
     init(_ change: KeyboardMatrixChange) {
-        row = change.key.row
-        mask = change.key.mask
-        pressed = change.pressed
+        self.init(change.key, pressed: change.pressed)
+    }
+
+    init(_ key: KeyboardMatrixKey, pressed: Bool) {
+        row = key.row
+        mask = key.mask
+        self.pressed = pressed
     }
 }
 
@@ -107,6 +120,7 @@ struct SandboxObservation: Codable, Sendable {
     let edges: [SandboxMatrixEdge]
     var checkpoint: SandboxCheckpoint?
     var failure: SandboxError?
+    var interrupted = false
 
     var cpuIdle: Bool { readback.status?.cpuIdle == true }
     var keyboardPending: Bool { readback.status?.keyboardPending != false }
@@ -122,7 +136,7 @@ struct SandboxObservation: Codable, Sendable {
 
 enum SandboxError: String, Codable, LocalizedError {
     case accessDenied, unsupportedROM, wrongSession, invalidFrame, disconnected, inputFailed, busy
-    case externalCard, invalidSnapshot, staleCheckpoint
+    case externalCard, invalidSnapshot, staleCheckpoint, invalidGesture
 
     var errorDescription: String? {
         switch self {
@@ -136,6 +150,7 @@ enum SandboxError: String, Codable, LocalizedError {
         case .externalCard: "A mounted storage card cannot be copied to a private calculator."
         case .invalidSnapshot: "The calculator snapshot failed validation."
         case .staleCheckpoint: "The checkpoint does not belong to the active sandbox history."
+        case .invalidGesture: "Invalid sandbox keys or hold duration."
         }
     }
 }
@@ -215,7 +230,12 @@ final class CalculatorSandbox {
         guard let route, let child else { throw SandboxError.disconnected }
         let request = SandboxRequest(route: requested, action: action)
         try request.validate(for: route)
-        let reply = try await exchange(request, with: child) { reply in
+        if case .interruptGesture = action { throw SandboxError.invalidGesture }
+        var interrupt: SandboxRequest?
+        if case .gesture = action {
+            interrupt = .init(route: requested, action: .interruptGesture(sequence: lastSequence + 1))
+        }
+        let reply = try await exchange(request, with: child, interrupt: interrupt) { reply in
             let expected = try request.expectedRoute(for: reply)
             guard expected == reply.route else { throw SandboxError.wrongSession }
             try reply.validate(for: expected.launch)
@@ -267,7 +287,8 @@ final class CalculatorSandbox {
     }
 
     private func exchange<T: Encodable & Sendable>(
-        _ message: T, with current: Child, validate: (SandboxObservation) throws -> Void
+        _ message: T, with current: Child, interrupt: SandboxRequest? = nil,
+        validate: (SandboxObservation) throws -> Void
     ) async throws -> SandboxObservation {
         // Serial socket I/O alone would allow another write before this reply's identity has been checked.
         guard inFlight == nil else { throw SandboxError.busy }
@@ -275,12 +296,18 @@ final class CalculatorSandbox {
         defer { if inFlight === current { inFlight = nil } }
         do {
             try Task.checkCancellation()
-            let reply: SandboxObservation = try await withTaskCancellationHandler {
-                try await current.channel.exchange(message)
-            } onCancel: {
-                current.channel.disconnect()
+            let reply: SandboxObservation
+            if let interrupt {
+                // Wait for proof of release even if cancelled. A lost receipt still retires the connection.
+                reply = try await current.channel.exchange(message, interrupt: interrupt)
+            } else {
+                reply = try await withTaskCancellationHandler {
+                    try await current.channel.exchange(message)
+                } onCancel: {
+                    current.channel.disconnect()
+                }
+                try Task.checkCancellation()
             }
-            try Task.checkCancellation()
             // A stop, replacement or conversation switch can happen while the socket is blocked.
             guard child === current, reply.sequence == lastSequence + 1 else { throw SandboxError.wrongSession }
             try validate(reply)

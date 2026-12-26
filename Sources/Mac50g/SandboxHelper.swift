@@ -2,7 +2,6 @@ import Darwin
 import Emu48LegacyCore
 import Foundation
 import Mac50gHost
-import os
 
 /// Run in a fresh process. The legacy CPU, ports, flash and printer transport are process globals.
 @MainActor
@@ -38,9 +37,7 @@ final class SandboxHelper {
     private var idle: Task<Void, Never>?
     private var paused = true
     private var sequence: UInt64 = 0
-    #if DEBUG
-    private let trace = OSAllocatedUnfairLock(initialState: [SandboxMatrixEdge]())
-    #endif
+    private let keyboard = SandboxKeyboard()
 
     private init(_ boot: SandboxBoot) throws {
         guard boot.launch.access != .disabled else { throw SandboxError.accessDenied }
@@ -57,13 +54,7 @@ final class SandboxHelper {
         }
         guard let identity = initial.identity else { throw SandboxError.wrongSession }
         route = SandboxRoute(role: "sandbox", launch: boot.launch, sessionID: identity.id)
-        observeMatrix()
-    }
-
-    private func observeMatrix() {
-        #if DEBUG
-        session.setMatrixObserver { [trace] edge in trace.withLock { $0.append(SandboxMatrixEdge(edge)) } }
-        #endif
+        keyboard.attach(to: session)
     }
 
     private func serve(_ channel: SandboxChannel) async throws {
@@ -85,15 +76,21 @@ final class SandboxHelper {
                 return
             }
             try request.validate(for: route)
-            try channel.send(await execute(request.action))
+            if case let .interruptGesture(target) = request.action {
+                // A cancellation may cross the completed reply. It can never cancel a later request.
+                guard target == sequence else { throw SandboxError.invalidFrame }
+                continue
+            }
+            try channel.send(await execute(request.action, channel: channel))
         }
     }
 
-    private func execute(_ action: SandboxAction) async throws -> SandboxObservation {
+    private func execute(_ action: SandboxAction, channel: SandboxChannel) async throws -> SandboxObservation {
         switch action {
         case .observe: break
-        case let .tap(key):
-            try await tap(key)
+        case let .tap(key): return try await play(.tap(key), channel: channel)
+        case let .gesture(gesture): return try await play(gesture, channel: channel)
+        case .interruptGesture: throw SandboxError.invalidFrame
         case .saveCheckpoint:
             let state: SandboxSavedState
             do {
@@ -117,7 +114,7 @@ final class SandboxHelper {
             idle?.cancel()
             session = try session.restoringSandboxState(checkpoints[index].state)
             paused = true
-            observeMatrix()
+            keyboard.attach(to: session)
             guard let identity = session.copyCalculatorReadback().identity else { throw SandboxError.invalidSnapshot }
             route = SandboxRoute(role: route.role, launch: route.launch, sessionID: identity.id,
                                  stateRevision: route.stateRevision + 1)
@@ -142,16 +139,9 @@ final class SandboxHelper {
     private func observation(at sample: CalculatorReadback? = nil) throws -> SandboxObservation {
         let readback = sample ?? session.copyCalculatorReadback()
         guard readback.identity?.id == route.sessionID else { throw SandboxError.wrongSession }
-        #if DEBUG
-        let edges = trace.withLock { events in
-            defer { events.removeAll() }
-            return events
-        }
-        #else
-        let edges: [SandboxMatrixEdge] = []
-        #endif
         sequence += 1
-        return SandboxObservation(route: route, sequence: sequence, readback: readback, paused: paused, edges: edges)
+        return SandboxObservation(route: route, sequence: sequence, readback: readback,
+                                  paused: paused, edges: keyboard.drain())
     }
 
     private func resume() {
@@ -160,25 +150,31 @@ final class SandboxHelper {
         paused = false
     }
 
-    private func tap(_ key: HP50gKey) async throws {
+    private func play(_ gesture: SandboxGesture, channel: SandboxChannel) async throws -> SandboxObservation {
         idle?.cancel()
         resume()
-        let sample = session.copyCalculatorReadback()
-        guard sample.identity?.id == route.sessionID, let before = sample.inputProgress,
-              session.enqueueControlTap(key, holdMilliseconds: 60, sessionID: route.sessionID) else {
-            throw SandboxError.inputFailed
-        }
-        let deadline = ContinuousClock.now + .seconds(2)
-        // Enqueueing cannot confirm an actual down/up pair. Never park the worker with a key in flight.
-        repeat {
-            try await Task.sleep(for: .milliseconds(10))
-            if !session.copyControlState().keyboardPending,
-               session.copyCalculatorReadback().inputProgress?.confirms(1, since: before) == true {
-                schedulePause()
-                return
+        do {
+            try await keyboard.play(gesture, on: session, id: route.sessionID) {
+                guard try channel.hasInput() else { return }
+                let signal: SandboxRequest = try await channel.next()
+                try signal.validate(for: self.route)
+                guard case let .interruptGesture(target) = signal.action, target == self.sequence + 1 else {
+                    throw SandboxError.invalidFrame
+                }
+                throw CancellationError()
             }
-        } while ContinuousClock.now < deadline
-        throw SandboxError.inputFailed
+            guard session.sandboxKeyboardReleased else { throw SandboxError.inputFailed }
+            schedulePause()
+            return try observation()
+        } catch is CancellationError {
+            // Stop drains deferred releases as well as active sources, even when the ROM is busy.
+            session.stop()
+            paused = true
+            guard session.sandboxKeyboardReleased else { throw SandboxError.inputFailed }
+            var reply = try observation()
+            reply.interrupted = true
+            return reply
+        }
     }
 
     private func schedulePause() {

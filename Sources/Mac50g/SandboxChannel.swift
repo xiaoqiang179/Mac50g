@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 
 /// One private, full-duplex connection. There is no filesystem address, listener or reconnect path.
 final class SandboxChannel: Sendable {
@@ -40,10 +41,35 @@ final class SandboxChannel: Sendable {
         shutdown(file.fileDescriptor, SHUT_RDWR)
     }
 
-    func exchange<T: Encodable & Sendable, U: Decodable & Sendable>(_ request: T) async throws -> U {
-        try await queued {
-            try self.send(request)
-            return try self.receive()
+    func hasInput(waitMilliseconds: Int32 = 0) throws -> Bool {
+        var descriptor = pollfd(fd: file.fileDescriptor, events: Int16(POLLIN), revents: 0)
+        let ready = poll(&descriptor, 1, waitMilliseconds)
+        if ready < 0 && errno != EINTR { throw SandboxError.disconnected }
+        return ready > 0
+    }
+
+    func exchange<T: Encodable & Sendable, U: Decodable & Sendable>(
+        _ request: T, interrupt: SandboxRequest? = nil
+    ) async throws -> U {
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        return try await withTaskCancellationHandler {
+            try await queued {
+                try self.send(request)
+                if let interrupt {
+                    // Keep both frames on the same writer. Cancellation cannot split a frame or pass a later key.
+                    let deadline = ContinuousClock.now + .seconds(5)
+                    while try !self.hasInput(waitMilliseconds: 10) {
+                        guard ContinuousClock.now < deadline else { throw SandboxError.disconnected }
+                        if cancelled.withLock({ $0 }) {
+                            try self.send(interrupt)
+                            break
+                        }
+                    }
+                }
+                return try self.receive()
+            }
+        } onCancel: {
+            cancelled.withLock { $0 = true }
         }
     }
 

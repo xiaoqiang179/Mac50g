@@ -1083,3 +1083,21 @@ Append corrections with a clear reference to the original claim. See the
   ROM cases covering 76 steps, 205 stack levels, seven prints and 930
   key transitions. Together with the manual and LCD evidence in 0697–0701,
   this completes S3. Model-directed exploration remains in S5.
+
+## 2026-12-26 — 0703 — Verify bounded sandbox gestures on ROM 2.15
+
+- Add taps, 50–1,500 ms holds and two- or three-key chords to the private
+  helper. Check distinct matrix targets on both sides. Use the existing
+  Emu48 keyboard path, wait for each accepted edge, release in reverse
+  order and check the mailbox, matrix rows and ON line after release.
+- Serialize a cancellation for the pending gesture on its own connection.
+  Require the actual released prefix before returning. Keep the checkpoint
+  when the helper responds and retire the route on a missing receipt.
+- Verify both Shift+ENTER mode changes, left Shift+SPC yielding symbolic
+  pi, the displayed fraction pi/2 and exact integer 1 after SIN. Cancel a
+  1,500 ms hold after 200 ms, reject a concurrent key and restore on the
+  same helper. The foreground still displayed 73 with identical pixels,
+  raw stack, tape and input trace.
+- Pass 85 gesture, lifecycle, input pipeline and foreground control tests
+  and all 617 tools tests including foreground rejections. Next, bound
+  running programs and add guarded input segments for S4.

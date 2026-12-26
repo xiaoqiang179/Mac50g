@@ -658,12 +658,15 @@ final class EmulatorSession {
         worker.takeTapResult(identifier)
     }
 
-    #if DEBUG
-    /// Isolated evaluations only. Record matrix edges actually written to the core on the worker queue.
+    /// Only the private helper and isolated evaluations install this hook. Never infer acceptance from enqueueing.
     func setMatrixObserver(_ observer: (@Sendable (KeyboardMatrixChange) -> Void)?) {
+        #if !DEBUG
+        guard headless else { return }
+        #endif
         worker.setMatrixObserver(observer)
     }
-    #endif
+
+    var sandboxKeyboardReleased: Bool { headless && worker.keyboardReleased() }
 
     func peekMemory(at address: UInt32) -> UInt8? {
         worker.peekMemory(at: address)
@@ -812,13 +815,11 @@ private final class Emu48Worker: @unchecked Sendable {
     private var controlIdentity: CalculatorSessionIdentity?
     private var inputProgress = ControlInputProgress()
     private var keyboardInput = KeyboardInputPipeline()
-    #if DEBUG
     private var matrixObserver: (@Sendable (KeyboardMatrixChange) -> Void)?
 
     func setMatrixObserver(_ observer: (@Sendable (KeyboardMatrixChange) -> Void)?) {
         stateLock.withLock { matrixObserver = observer }
     }
-    #endif
     private var nextTapIdentifier: UInt64 = 0
     private var tapResults: [UInt64: Bool] = [:]
     private var lastLCDContrast: UInt8 = 0
@@ -907,6 +908,15 @@ private final class Emu48Worker: @unchecked Sendable {
         }
     }
 
+    func keyboardReleased() -> Bool {
+        performControlQuery(or: false) {
+            var peripheral = HPEmu48LegacyPeripheralState()
+            hpemu48_legacy_copy_peripheral_state(&peripheral)
+            return !self.keyboardInput.hasActiveInput && !self.inputMailbox.hasPendingEvents &&
+                peripheral.onKeyMask == 0 && withUnsafeBytes(of: peripheral.keyboardRows) { $0.allSatisfy { $0 == 0 } }
+        }
+    }
+
     func captureSandboxMachine(
         sessionID: UUID, rom: Data
     ) -> Result<(image: SandboxMachineImage, sample: CalculatorReadback), SandboxError> {
@@ -915,11 +925,7 @@ private final class Emu48Worker: @unchecked Sendable {
                   identity.id == sessionID, identity.rom == "2.15" else { return .failure(.wrongSession) }
             // The snapshot contains internal ports only. A live card cannot follow a private copy.
             guard hpemu48_legacy_sd_is_mounted() == 0 else { return .failure(.externalCard) }
-            var peripheral = HPEmu48LegacyPeripheralState()
-            hpemu48_legacy_copy_peripheral_state(&peripheral)
-            guard self.copyProbeState().state.shutdown != 0, !self.keyboardInput.hasActiveInput,
-                  !self.inputMailbox.hasPendingEvents, peripheral.onKeyMask == 0,
-                  withUnsafeBytes(of: peripheral.keyboardRows, { $0.allSatisfy { $0 == 0 } }) else {
+            guard self.copyProbeState().state.shutdown != 0, self.keyboardReleased() else {
                 return .failure(.busy)
             }
             // Export settles the timer phase. Sample again in the same mailbox turn before another instruction.
@@ -1636,10 +1642,8 @@ private final class Emu48Worker: @unchecked Sendable {
                 }
             }
             inputProgress.recordMatrix(change, accepted: true)
-            #if DEBUG
             let observer = stateLock.withLock { matrixObserver }
             observer?(change)
-            #endif
         }
     }
 
