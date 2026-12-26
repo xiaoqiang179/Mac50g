@@ -5,6 +5,7 @@ import { runAssistant } from '../packages/mac50g-agent/dist/src/assistant.js'
 import { createCheckpoint } from '../packages/mac50g-agent/dist/src/checkpoint.js'
 import { withHost } from './host.mjs'
 import { cases } from './sequence/cases.mjs'
+import { finishArgs } from './sequence/finish-fixture.mjs'
 import { fixture } from './sequence/preflight-fixtures.mjs'
 import { matrix, verifyFinal } from './sequence/rom-assertions.mjs'
 import { bytes, edgeList, inspect, taps, unlocked } from './sequence/trial-device.mjs'
@@ -54,10 +55,11 @@ for (const { title, intent, steps, stacks, keys } of [
         assert.equal(receipt.status, 'completed')
         assert.deepEqual(receipt.steps.map(s => s.stack.levels.map(l => l.value)), stacks)
         const values = receipt.stack.levels.map(l => l.value)
-        return { kind: 'tool_calls', calls: [{ id: 'finish', name: 'finish_task', arguments: { values, prints: 0 } }] }
+        return { kind: 'tool_calls', calls: [{ id: 'finish', name: 'finish_task', arguments: finishArgs(values) }] }
       } },
     })
     assert.equal(result.verified, true, result.answer)
+    assert.equal(result.completion, 'complete')
     assert.deepEqual([approvals, requests], [1, 2])
     const after = await inspect(client)
     assert.deepEqual(after.stack.levels.map(l => l.value), stacks.at(-1))
@@ -106,10 +108,11 @@ test('Q16 完成后漏报 finish_task，只补声明，随机矩阵不重建，�
         assert.deepEqual(current, confirmed)
         assert.deepEqual(edgeList(edges), taken)
         const values = confirmed.stack.levels.slice(0, -1).map(l => l.value)
-        return { kind: 'tool_calls', calls: [{ id: 'finish', name: 'finish_task', arguments: { values, prints: 2 } }] }
+        return { kind: 'tool_calls', calls: [{ id: 'finish', name: 'finish_task', arguments: finishArgs(values, 2) }] }
       } },
     })
     assert.equal(result.verified, true, result.answer)
+    assert.equal(result.completion, 'complete')
     assert.deepEqual([approvals, requests], [1, 3])
     const after = await inspect(client)
     const generated = confirmed.steps.filter(s => s.op.cmd === 'RANM')

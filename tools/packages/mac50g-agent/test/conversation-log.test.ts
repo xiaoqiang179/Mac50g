@@ -10,7 +10,7 @@ import {
   openConversationLog,
 } from "../src/conversation-log.js";
 import type { LLMProvider, LLMResponse } from "../src/providers/provider.js";
-import { countedFixture, operations } from "./sequence-host.js";
+import { claimFor, countedFixture, operations } from "./sequence-host.js";
 import { emptyHandbook } from "../src/handbook-content.js";
 
 type CompleteParams = Parameters<LLMProvider["complete"]>[0];
@@ -84,7 +84,7 @@ test("对话日志记录序列提案、审批、按键、模型用量和已验�
     },
     request => {
       assert.deepEqual(request.tools.map(t => t.name), ["finish_task"]);
-      return { kind: "tool_calls", calls: [{ id: "done", name: "finish_task", arguments: { values: ["4"], prints: 0 } }] };
+      return { kind: "tool_calls", calls: [{ id: "done", name: "finish_task", arguments: claimFor(["4"]) }] };
     },
   ]);
   const log = await openConversationLog({ provider: provider.name, model: provider.model, intent }, directory);
@@ -107,6 +107,8 @@ test("对话日志记录序列提案、审批、按键、模型用量和已验�
   assert.equal(first.modelMetrics.transportRetries, 1);
   assert.deepEqual(first.response.calls[0].arguments.steps, operations);
   assert.equal(last.response.calls[0].name, "finish_task");
+  assert.equal(events("run_end")[0].result.completion, "complete");
+  assert.equal(events("run_end")[0].result.checks[0].finding, "4");
   const approvals = events("sequence_stage").filter(row => row.stage === "approval");
   assert.deepEqual(approvals.map(row => row.status), ["started", "ok"]);
   const sends = events("device_step").filter(row => row.stage === "send");

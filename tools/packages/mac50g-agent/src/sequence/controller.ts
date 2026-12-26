@@ -6,7 +6,7 @@ import { lockTtlMs } from '../limits.js';
 import { checkProvider, ModelError } from '../providers/models.js';
 import type { MCPToolHandle } from '../mcp-client.js';
 import type { MCPToolInfo, ToolCall } from '../providers/provider.js';
-import { sequenceGoals } from '../task-verification.js';
+import { sequenceGoals, type SequenceEvidence } from '../task-verification.js';
 import { restoreSequence, type SequenceTurn } from '../resume.js';
 import { sameSequenceScene } from './reconcile.js';
 import { createToolExecutor, supportsSequence } from '../tool-executor.js';
@@ -176,9 +176,9 @@ export function createTrialController(params: TrialParams, keys: string[]) {
     };
   }
 
-  function evidence() {
+  function evidence(): SequenceEvidence | undefined {
     if (!initial?.stack || initial.issue || !current()) return;
-    if (access === 'read') return { levels: initial.stack.levels, prints: 0 };
+    if (access === 'read') return { levels: initial.stack.levels, prints: 0, display: !!initial.frame?.display };
     if (task && ledger) return sequenceGoals(task, initial, ledger.progress());
   }
 
@@ -291,6 +291,7 @@ export function createTrialController(params: TrialParams, keys: string[]) {
     activeIntent = prior.original + '\n' + intent;
   }
 
-  return { current, get access() { return access; }, readDisplay, joinPending, execute, evidence, observe, initial: () => observed, progress: () => ledger?.progress(),
+  return { current, get access() { return access; }, readDisplay, joinPending, execute, evidence, observe,
+    request: () => task?.permit.intent ?? activeIntent, initial: () => observed, progress: () => ledger?.progress(),
     stagnant: () => stagnant, blocked: () => unavailable || ledger?.progress().blocked };
 }

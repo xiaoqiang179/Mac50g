@@ -5,6 +5,14 @@ import { sequenceRecordSchema } from '../src/sequence/result.js';
 import type { SequenceAuthority } from '../src/sequence/permissions.js';
 import { createToolExecutor } from '../src/tool-executor.js';
 import { idle, integer, observe, sample } from './sequence-sample.js';
+import type { FinishClaim } from '../src/sequence/dialogue.js';
+
+// 脚本声明仍原样提交待检值，不能用读回改正故意错报的测试。
+export function claimFor(values: string[], prints = 0): FinishClaim {
+  const evidence = values.length ? ['f1'] : prints ? ['p1'] : ['final'];
+  const answer = values.length ? '{{f1}}' : prints ? '已打印。' : '没有可见读数。';
+  return { values, prints, checks: [{ requirement: '核对读数', status: 'met', evidence, finding: answer }], answer };
+}
 
 export const operations = [{ push: '2' }, { cmd: 'DUP' }, { cmd: '+' }];
 export const capabilities = ['lock_input', 'unlock_input', 'press_keys', 'read_stack_snapshot',

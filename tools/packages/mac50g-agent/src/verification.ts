@@ -5,7 +5,7 @@ export interface Consistency {
   reason: string;
 }
 
-/** 声明只允许逐层原值与份数。自由文本可能同时含有正确数值和未经证实的另一项声明。 */
+/** 这里只检查逐层原值与份数。模型对原题的判断和面向用户的说明不能替代这两项。 */
 export function checkSequenceClaim(claim: { values: string[]; prints: number },
     levels: readonly { value: string | null }[], prints: number): Consistency {
   const readBack = levels.every(level => level.value !== null);

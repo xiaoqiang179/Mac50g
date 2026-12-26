@@ -7,7 +7,7 @@ import { emptyHandbook } from '../src/handbook-content.js';
 import { ModelError } from '../src/providers/models.js';
 import type { LLMResponse, LLMProvider, ToolCall } from '../src/providers/provider.js';
 import type { SequenceTrial } from '../src/sequence/dialogue.js';
-import { fixture, operations } from './sequence-host.js';
+import { claimFor, fixture, operations } from './sequence-host.js';
 import { idle } from './sequence-sample.js';
 
 type Request = Parameters<LLMProvider['complete']>[0];
@@ -16,7 +16,7 @@ const tool = (name: string, args: ToolCall['arguments'], id = name): LLMResponse
   kind: 'tool_calls', calls: [{ name, arguments: args, id }], replay: { reasoningContent: 'opaque-signature' },
 });
 const submit = (steps: unknown[] = operations, id = 'submit') => tool('execute_sequence', { steps }, id);
-const finish = (values = ['4'], prints = 0, id = 'claim') => tool('finish_task', { values, prints }, id);
+const finish = (values = ['4'], prints = 0, id = 'claim') => tool('finish_task', claimFor(values, prints), id);
 const ask = tool('ask_user', { question: '还缺一个输入值，请补充。' });
 const pause = tool('pause_request', { reason: 'mixed' });
 const read = tool('read_calculator', {});

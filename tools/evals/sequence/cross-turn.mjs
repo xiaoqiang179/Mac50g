@@ -6,6 +6,7 @@ import { emptyHandbook } from '../../packages/mac50g-agent/dist/src/handbook-con
 import { entryKeys } from '../../packages/mac50g-agent/dist/src/rpn-entry.js'
 import { readSequenceSnapshot } from '../../packages/mac50g-agent/dist/src/sequence/readback.js'
 import { edgeList, inspect, taps, unlocked } from './trial-device.mjs'
+import { finishArgs } from './finish-fixture.mjs'
 
 export const limits = { maxDepth: 10, maxElements: 100, maxKeys: 256 }
 export const values = observation => observation.stack.levels.map(v => v.value)
@@ -81,7 +82,7 @@ export function conversation(client, edges) {
           assert.ok(!names.includes('execute_sequence'), '已完成的目标不能再次操作计算器')
         }
         return { kind: 'tool_calls', calls: [{ id: 'call-' + rounds.length, name,
-          arguments: submit ? { steps } : { values: claim, prints } }] }
+          arguments: submit ? { steps } : finishArgs(claim, prints) }] }
       },
     }
     const request = runAssistant({
@@ -98,8 +99,10 @@ export function conversation(client, edges) {
       await assert.rejects(request, { reason: 'cancelled', keys: expected.flat() })
     } else {
       result = await request
-      if (claim) assert.ok(result.verified, result.answer)
-      else assert.equal(result.verified, false)
+      if (claim) {
+        assert.ok(result.verified, result.answer)
+        assert.equal(result.completion, 'complete')
+      } else assert.equal(result.verified, false)
       if (!lose) assert.deepEqual(result.keys, expected.flat(), result.answer)
     }
     assert.equal(rounds.length, Number(steps.length > 0) + Number(!!claim || !!cancel), result?.answer)

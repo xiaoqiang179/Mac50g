@@ -1,15 +1,23 @@
 import { isDeepStrictEqual } from "node:util"
 import type { SequenceAuthority, ValueRef } from "./sequence/permissions.js"
-import type { PreparedSequence } from "./sequence/preflight.js"
+import type { FinishClaim } from './sequence/dialogue.js'
+import type { SequenceProgress } from './sequence/ledger.js'
+import type { SequenceStack } from './sequence/result.js'
 import type { SequenceObservation } from "./sequence/readback.js"
 import { paperDelta } from "./sequence/paper.js"
 import { checkSequenceClaim, type Consistency } from './verification.js'
 
 export type TaskStatus = 'verified' | 'readback' | 'insufficient' | 'mismatch' | 'pending' | 'failed'
   | 'partial' | 'unknown' | 'rejected' | 'awaiting_confirmation'
+export interface TaskReview {
+  completion: 'complete' | 'partial' | 'uncertain'
+  checks: FinishClaim['checks']
+}
+
 export interface TaskVerdict extends Consistency {
   answer: string
   status: TaskStatus
+  review?: TaskReview
 }
 
 export interface SequenceTask {
@@ -18,18 +26,22 @@ export interface SequenceTask {
   goals: readonly ValueRef[]
 }
 
-interface VerifiedPrefix {
-  steps: PreparedSequence['steps']
-  snapshot: SequenceObservation
-  blocked: boolean
+export interface SequenceEvidence {
+  levels: SequenceStack['levels']
+  prints: number
+  display?: boolean
+  execution?: {
+    summary: { steps: number; printSteps: number[]; generationSteps: number[]; preserved?: number }
+    receipts: SequenceProgress['receipts']
+  }
 }
 
 // 仅消费执行器保存的已验证前缀。不从对话、模型文本或 LCD 上重建依赖。
-export function sequenceGoals(task: SequenceTask, initial: SequenceObservation, progress: VerifiedPrefix) {
+export function sequenceGoals(task: SequenceTask, initial: SequenceObservation, progress: SequenceProgress): SequenceEvidence | undefined {
   const { steps, snapshot, blocked } = progress
   const { goals, permit } = task
   const last = steps.at(-1)
-  if (blocked || !last || !snapshot.stack || snapshot.issue || !initial.stack ||
+  if (blocked || progress.uncertain || !last || !snapshot.stack || snapshot.issue || !initial.stack ||
       initial.device?.sessionID !== snapshot.device?.sessionID) return
   const prints = steps.flatMap(step => step.print ? [step.print] : [])
   const generated = steps.filter(step => step.generation !== undefined)
@@ -45,11 +57,78 @@ export function sequenceGoals(task: SequenceTask, initial: SequenceObservation, 
   for (const [i, { level }] of kept.entries()) {
     if (!initial.identities[level - 1] || initial.identities[level - 1] !== snapshot.identities[goals.length + i]) return
   }
-  return { levels: snapshot.stack.levels.slice(0, goals.length), prints: prints.length }
+  return {
+    levels: snapshot.stack.levels.slice(0, goals.length), prints: prints.length, display: !!snapshot.frame?.display,
+    execution: {
+      summary: {
+        steps: steps.length, printSteps: steps.filter(s => s.print).map(s => s.step),
+        generationSteps: generated.map(s => s.step),
+        ...(kept.length === initial.stack.depth && { preserved: kept.length }),
+      },
+      receipts: progress.receipts,
+    },
+  }
+}
+
+// 只从本机确认的步骤建索引。空值表示可以引用该事实，但不能把它当成可插入的数值。
+function evidenceIndex({ levels, prints, display, execution }: SequenceEvidence) {
+  const index = new Map<string, string | null>([['final', null]])
+  const addLevels = (prefix: string, rows: SequenceStack['levels']) => {
+    for (const { level, value } of rows) if (value !== null) index.set(prefix + level, value)
+  }
+  addLevels('f', levels)
+  if (display) index.set('lcd', null)
+  for (let n = 1; n <= prints; n++) index.set('p' + n, null)
+  if (execution) {
+    const { summary, receipts } = execution
+    if (summary.preserved !== undefined) index.set('preserved', null)
+    for (let n = 1; n <= summary.steps; n++) index.set('s' + n, null)
+    for (const { step, stack } of receipts ?? []) {
+      if (index.has('s' + step)) addLevels('s' + step + '.', stack.levels)
+    }
+  }
+  return index
+}
+
+// 单次展开，绝不解释原值内部的文本。引用必须由同一核对项列出，答复可使用全部已核实引用。
+function renderReview(claim: FinishClaim, source: SequenceEvidence) {
+  const index = evidenceIndex(source)
+  const cited = new Set<string>()
+  let remaining = 65536
+  function render(text: string, allowed: ReadonlySet<string>) {
+    const [start, ...parts] = text.split('{{')
+    let result = start
+    for (const part of parts) {
+      const end = part.indexOf('}}')
+      const ref = part.slice(0, end)
+      const value = index.get(ref)
+      if (end < 1 || !allowed.has(ref) || value == null) return
+      result += value + part.slice(end + 2)
+      if (result.length > remaining) return
+    }
+    remaining -= result.length
+    if (remaining >= 0) return result
+  }
+  const checks: TaskReview['checks'] = []
+  for (const item of claim.checks) {
+    if (item.status === 'met' && !item.evidence.length) return
+    for (const ref of item.evidence) {
+      if (!index.has(ref)) return
+      cited.add(ref)
+    }
+    const finding = render(item.finding, new Set(item.evidence))
+    if (!finding) return
+    checks.push({ ...item, finding })
+  }
+  const answer = render(claim.answer, cited)
+  if (!answer) return
+  const completion: TaskReview['completion'] = checks.some(c => c.status === 'missing') ? 'partial'
+    : checks.some(c => c.status === 'uncertain') ? 'uncertain' : 'complete'
+  return { answer, review: { checks, completion } }
 }
 
 export function verifySequenceTask(
-  claim: { values: string[]; prints: number }, evidence: NonNullable<ReturnType<typeof sequenceGoals>>,
+  claim: FinishClaim, evidence: SequenceEvidence,
   language?: import('./language.js').Language,
 ): TaskVerdict {
   const { levels, prints } = evidence
@@ -59,10 +138,12 @@ export function verifySequenceTask(
     ...checked, status: checked.mismatch ? 'mismatch' : 'insufficient',
     answer: en ? 'I could not verify the reported values or print count.' : checked.reason,
   }
-  // 答案按核对过的设备原文构造，避免把工具调用旁的未经核实文本流式发布为结论。
-  const lines = levels.map(({ level, value }) => levels.length === 1 ? value :
-    (en ? 'Level ' + level + ': ' : '第 ' + level + ' 层　') + value)
-  if (prints) lines.push(en ? 'Verified prints: ' + prints + '.' : '已核实本次打印 ' + prints + ' 次。')
-  if (!lines.length) lines.push(en ? 'The stack is empty.' : '当前栈为空。')
-  return { ...checked, status: 'verified', answer: lines.join('\n') }
+  const rendered = renderReview(claim, evidence)
+  if (!rendered) {
+    const reason = en ? 'Check the evidence references, value placeholders and response length.'
+      : '请检查本题的证据编号、栈值引用及答复长度。已满足项必须有证据，数值只能引用已列出的已读回层。'
+    return { ...checked, verified: false, status: 'insufficient', answer: reason, reason }
+  }
+  // verified 只证明设备效果和引用成立。模型的逐项判断与自然语言回答单独交付。
+  return { ...checked, status: 'verified', ...rendered }
 }

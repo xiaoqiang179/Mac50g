@@ -8,13 +8,14 @@ import { preflightSequence } from '../../packages/mac50g-agent/dist/src/sequence
 import { readSequenceSnapshot } from '../../packages/mac50g-agent/dist/src/sequence/readback.js'
 import { withHost } from '../host.mjs'
 import { cases, expectedStack } from './cases.mjs'
+import { finishArgs } from './finish-fixture.mjs'
 import { fixture, scene } from './preflight-fixtures.mjs'
 import { matrix } from './rom-assertions.mjs'
 import { sequenceTrial } from './trial-fixtures.mjs'
 import { bytes, edgeList, inspect, taps, unlocked } from './trial-device.mjs'
 
 const execute = steps => ({ name: 'execute_sequence', arguments: { steps } })
-const finish = (values, prints = 0) => ({ name: 'finish_task', arguments: { values, prints } })
+const finish = (values, prints = 0) => ({ name: 'finish_task', arguments: finishArgs(values, prints) })
 const values = snapshot => snapshot.stack.levels.map(x => x.value)
 
 async function exercise(client, edges, index, script, fault) {
@@ -99,6 +100,7 @@ test('隔离 ROM 拒绝错误命令后仅执行修订段，声明错误只允许
     assert.ok(corrected.rounds.slice(2).every(r =>
       r.tools.includes('finish_task') && !r.tools.includes('execute_sequence')))
     assert.equal(corrected.result.verified, true)
+    assert.equal(corrected.result.completion, 'complete')
     assert.ok(!corrected.result.answer.includes('999'))
     corrected.checkPrefix(2)
     assert.deepEqual(values(corrected.after), ['-1', '73'])

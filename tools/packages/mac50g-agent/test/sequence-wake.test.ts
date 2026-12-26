@@ -5,7 +5,7 @@ import { createCheckpoint } from '../src/checkpoint.js';
 import type { LLMResponse } from '../src/providers/provider.js';
 import type { SequenceProposal } from '../src/sequence/review.js';
 import { readSequenceSnapshot } from '../src/sequence/readback.js';
-import { countedFixture, operations } from './sequence-host.js';
+import { claimFor, countedFixture, operations } from './sequence-host.js';
 import { idle } from './sequence-sample.js';
 
 const call = (name: string, args: Record<string, unknown> = {}): LLMResponse => ({
@@ -13,7 +13,7 @@ const call = (name: string, args: Record<string, unknown> = {}): LLMResponse => 
 });
 const read = call('read_calculator');
 const submit = call('execute_sequence', { steps: operations });
-const finish = call('finish_task', { values: ['4'], prints: 0 });
+const finish = call('finish_task', claimFor(['4']));
 const intent = '输入 2，再与自身相加';
 
 async function setup() {
@@ -131,7 +131,7 @@ test('含禁止开机的不同措辞也必须展示同一开机提案，拒绝�
 
 test('模型选择关机时只读收尾，只报告关机事实，不把空申报当成空栈', async () => {
   const { run, host, reviews } = await setup();
-  const result = await run([read, call('finish_task', { values: [], prints: 0 })], '看一下栈，关机就算了');
+  const result = await run([read, call('finish_task', claimFor([]))], '看一下栈，关机就算了');
   assert.match(result.answer, /已关机/);
   assert.equal(result.verified, false);
   assert.equal(result.readBack, false);

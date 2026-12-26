@@ -9,7 +9,7 @@ import { ModelError } from '../providers/models.js';
 import { requestModel, observeTool } from '../run-steps.js';
 import { localAnswer, recap } from '../recap.js';
 import { sequenceSystemPrompt } from '../system-prompt.js';
-import { verifySequenceTask, type TaskStatus } from '../task-verification.js';
+import { verifySequenceTask, type TaskReview, type TaskStatus } from '../task-verification.js';
 import { createTrialController, type TrialParams } from './controller.js';
 import { dialogueTools, finishClaim, pause, question, read, relation } from './dialogue.js';
 import { reviewGuidance } from './review.js';
@@ -21,7 +21,8 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
   const keys: string[] = [];
   const controller = createTrialController(params, keys);
   const pending = checkpoint?.sequenceQuestion();
-  const history = routeUserContent(intent, boundTranscript(params.history));
+  const transcript = boundTranscript(params.history);
+  const history = routeUserContent(intent, transcript);
   const reviewing = !!params.sequenceReview;
   let resolving = reviewing && !!pending && !params.turn.resume;
   // 复盘只能作为本轮的首个动作。即使设备拒绝了提案也不能改用上次记录收尾。
@@ -36,6 +37,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
   let explicitRead = false;
   let passive: Awaited<ReturnType<typeof controller.readDisplay>>;
   let calls = 0, stalled = 0, corrections = 0;
+  let correctingClaim = false;
   let trace = sequenceTrace(params.log);
   trace?.decision('task_context', 'ok', {
     access: controller.access, reviewing, pending: pending ?? null, resolving, maxIterations: max,
@@ -45,11 +47,12 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
   const english = language === 'en';
   const interrupted = english ? 'The task is incomplete. No more keys will be sent.' : '任务尚未完成，已停止后续按键。';
 
-  function finish(state: TaskStatus, answer: string, reason = answer): AgentResult {
+  function finish(state: TaskStatus, answer: string, reason = answer, review?: TaskReview): AgentResult {
     const snapshot = explicitRead ? passive ?? controller.initial() : undefined;
     const top = (last ? last.stack : snapshot?.stack)?.levels[0];
     const displayText = (last ? last.display : snapshot?.frame?.display)?.text;
     const evidence = {
+      ...review,
       status: state, verified: state === 'verified', mismatch: state === 'mismatch',
       readBack: !!(last ? last.stack || last.display : snapshot?.stack), displayText,
       stack: top ? { objectType: top.type, text: top.value ?? undefined } : undefined,
@@ -58,8 +61,9 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       checkpoint?.finish(evidence.verified);
       if (evidence.verified) checkpoint?.sequence.verify(params.sequenceTrial.revision);
     }
-    trace?.decision('finish', state, { reason, calls, stalled, corrections, readBack: evidence.readBack });
-    onEvent?.({ type: 'evidence', ...evidence, reason });
+    trace?.decision('finish', state, { reason, calls, stalled, corrections, readBack: evidence.readBack,
+      completion: review?.completion });
+    onEvent?.({ type: 'evidence', ...structuredClone(evidence), reason });
     return { ...evidence, answer, keys, toolCallCount: calls };
   }
 
@@ -90,16 +94,22 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       throwIfAborted(signal);
       if (!controller.current()) return stop(interrupted);
       const observed = !!last || explicitRead;
-      const complete = !!controller.evidence();
+      const proof = controller.evidence();
+      const complete = !!proof;
       // 完整执行后只能核对结果。即使模型改口、漏掉工具调用，也不再提供发键或重印的入口。
-      const claimOnly = reviewing && complete && (keys.length > 0 || !!params.turn.resume);
-      const tools = dialogueTools({ access: controller.access, observed, complete, resolving, canRecap })
+      const claimOnly = correctingClaim || reviewing && complete && (keys.length > 0 || !!params.turn.resume);
+      const tools = dialogueTools({ access: controller.access, observed, complete, resolving, canRecap,
+        execution: proof?.execution })
         .filter(tool => !claimOnly || tool.name === 'finish_task');
       if (iteration === 1) params.log?.write('agent_setup', { system, tools, mode: 'sequence' });
       onEvent?.(status('thinking', language));
       // 推理与未核准的答复都不能直接流到最终答案，保留供应商回放字段供下一轮使用。
       const context = checkpoint ? compactMessages(messages, 1, checkpoint) : messages.slice();
       if (checkpoint) trace?.context(messages, context);
+      if (pending && !resolving && observed && !params.turn.resume && !params.turn.reference) {
+        // 只按已确认的续接关系重呈原题。早先 resolve_turn 回执可能已被压缩，新题不得混入旧待办。
+        context[0] = { role: 'user', content: routeUserContent(controller.request(), transcript) };
+      }
       const { response, streamedText } = await abortable(requestModel(params,
         { phase: 'agent', iteration, recovery: stalled > 0 }, {
           system, tools, signal, messages: context,
@@ -112,7 +122,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         corrections++;
         stalled++;
         trace?.decision('retry_claim', 'retry', { reason: 'missing_finish_task', corrections, stalled });
-        messages.push({ role: 'user', content: '按已有工具回执核对目标。仅调用 finish_task 报告真实值和打印次数。' });
+        messages.push({ role: 'user', content: '请只调用 finish_task，对照原题逐项引用回执，提交完整核对和给用户的回答。' });
         continue;
       }
       if (response.kind !== 'tool_calls' || response.calls.length !== 1) return invalid('expected_one_call');
@@ -162,33 +172,34 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       }
       if (call.name === 'finish_task') {
         const parsed = finishClaim.safeParse(args);
-        if (!parsed.success) return invalid();
         if (passive?.issue === 'shutdown' && !keys.length) {
           // 只读关机状态没有栈和纸带，不能把空申报核验为计算成功。
-          if (parsed.data.values.length || parsed.data.prints) return invalid();
+          if (!parsed.success || parsed.data.values.length || parsed.data.prints) return invalid();
           return stop(english ? 'The calculator is off. No keys sent.' : '计算器已关机，本次未发键。');
         }
-        if (reviewing && passive?.stack && !keys.length && !params.turn.resume) {
-          // 仅取过屏幕的回合只能报告真实读数，不能把原栈值称作本轮计算的结果。
-          const verdict = verifySequenceTask(parsed.data, { levels: passive.stack.levels, prints: 0 }, language);
-          trace?.decision('finish_task', verdict.status, { source: 'passive', claim: parsed.data, reason: verdict.reason });
-          return finish(verdict.verified ? 'readback' : verdict.status, verdict.answer);
-        }
-        const evidence = controller.evidence();
-        const verdict = evidence && verifySequenceTask(parsed.data, evidence, language);
+        // 被动读屏没有计算步骤和打印回执。与执行后的核对共用声明协议，但不能把旧值标为本次计算。
+        const readOnly = reviewing && passive?.stack && !keys.length && !params.turn.resume
+          ? { levels: passive.stack.levels, prints: 0, display: !!passive.frame?.display } : undefined;
+        const evidence = readOnly ?? proof;
+        const verdict = evidence && parsed.success ? verifySequenceTask(parsed.data, evidence, language) : undefined;
         trace?.decision('finish_task', verdict?.status ?? 'insufficient', {
-          claim: parsed.data, evidence, reason: verdict?.reason ?? (!evidence ? 'missing_evidence' : undefined),
+          claim: parsed.data, source: readOnly ? 'passive' : 'sequence',
+          reason: !parsed.success ? 'invalid_claim' : !evidence ? 'missing_evidence' : verdict?.reason,
+          completion: verdict?.review?.completion, evidence: evidence && { levels: evidence.levels, prints: evidence.prints },
         });
         if (verdict?.verified) {
           if (keys.length || params.turn.resume) checkpoint?.setSequenceQuestion();
-          return finish(verdict.status, verdict.answer, verdict.reason);
+          return finish(readOnly ? 'readback' : verdict.status, verdict.answer, verdict.reason, verdict.review);
         }
-        if (++corrections > (options?.verificationRetries ?? 1) || iteration >= max) {
-          return verdict ? finish(verdict.status, verdict.answer, verdict.reason) : stop(interrupted);
+        if (++corrections > Math.min(1, options?.verificationRetries ?? 1) || iteration >= max) {
+          if (verdict) return finish(verdict.status, verdict.answer, verdict.reason);
+          return !parsed.success ? invalid('invalid_claim') : stop(interrupted);
         }
-        // 缺目标时只提示继续核对原题。禁止把本机参考目标反向提示给模型。
+        // 已有完整设备回执或只读声明只可更正答复，不重新开放写入。未到达许可目标时仍可按原授权补后缀。
+        correctingClaim = !!evidence;
         messages.push({ role: 'tool_result', toolCallId: call.id, name: call.name,
-          content: verdict?.reason ?? '目标还未全部核实，请按原题与现有回执检查缺项。' });
+          content: !parsed.success ? '请按 finish_task 结构补全 values、prints、逐项 checks 及给用户的 answer。'
+            : verdict?.reason ?? '目标还未全部核实，请按原题与现有回执检查缺项。' });
         stalled++;
         trace?.decision('retry_claim', 'retry', { reason: 'unverified_claim', corrections, stalled });
         continue;

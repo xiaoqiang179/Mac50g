@@ -3,7 +3,7 @@ import type { ConversationLog } from './conversation-log.js';
 import type { AgentEvent } from './events.js';
 import type { Language } from './language.js';
 import type { LLMProvider } from './providers/provider.js';
-import type { TaskStatus } from './task-verification.js';
+import type { TaskReview, TaskStatus } from './task-verification.js';
 
 export interface AgentOptions {
   /** 隔离评测可保留模型调用，同时禁用所有设备访问。 */
@@ -15,7 +15,7 @@ export interface AgentOptions {
   vision?: boolean;
 }
 
-export interface AgentResult {
+export interface AgentResult extends Partial<TaskReview> {
   /** 已到达设备边界，但本轮没有连接或执行。 */
   deviceBlocked?: true;
   answer: string;
@@ -23,6 +23,7 @@ export interface AgentResult {
   displayText?: string;
   stack?: { objectType?: string; text?: string };
   status?: TaskStatus;
+  /** 设备效果及声明通过核对。原题是否答全由模型另在 completion 中报告。 */
   verified: boolean;
   /** 读回了非空的屏幕或栈。与 verified 分开：有读回不等于答复一致。 */
   readBack: boolean;

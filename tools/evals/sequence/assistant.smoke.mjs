@@ -9,6 +9,7 @@ import { preflightSequence } from '../../packages/mac50g-agent/dist/src/sequence
 import { sequenceRecordSchema } from '../../packages/mac50g-agent/dist/src/sequence/result.js'
 import { withHost } from '../host.mjs'
 import { cases } from './cases.mjs'
+import { finishArgs } from './finish-fixture.mjs'
 import { fixture, scene } from './preflight-fixtures.mjs'
 import { matrix, verifyFinal } from './rom-assertions.mjs'
 import { sequenceTrial } from './trial-fixtures.mjs'
@@ -59,7 +60,7 @@ function scriptedProvider(query, submissions, trace, client) {
       assert.equal(turn, submissions.length)
       const values = trace.replies.at(-1).result.stack.levels.slice(0, -1).map(item => item.value)
       const prints = trace.replies.flatMap(r => r.result.steps).filter(s => s.op.cmd === 'PR1').length
-      return call('verify', 'finish_task', { values, prints })
+      return call('verify', 'finish_task', finishArgs(values, prints))
     },
   }
 }
@@ -101,6 +102,7 @@ async function exercise(client, edges, index) {
   await unlocked(client)
   assert.equal(result.verified, true, id + ' ' + result.answer)
   assert.equal(result.status, 'verified', id)
+  assert.equal(result.completion, 'complete', id)
   const recorded = checkpoint.snapshot()
   assert.equal(recorded.completed, steps.length, id)
   assert.deepEqual(recorded.keys, result.keys, id)

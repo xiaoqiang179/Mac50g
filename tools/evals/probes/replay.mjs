@@ -13,6 +13,7 @@ function sequenceReport(events, result, missingCall) {
   const batches = events.filter(e => e.mcp === 'press_keys')
   return {
     verified: result?.verified === true,
+    completion: result?.completion,
     status: result?.status ?? result?.stopped ?? null,
     submitted: batches.map(e => e.request.keys),
     accepted: batches.map(e => e.result?.accepted ?? null),

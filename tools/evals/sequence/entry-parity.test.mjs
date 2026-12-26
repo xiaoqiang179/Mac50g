@@ -4,10 +4,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { inflateSync } from 'node:zlib'
+import { decodeStackObject } from '../../packages/shared/dist/src/index.js'
 import { assembleHandbook, embeddingModel, handbookFormat } from '../../packages/mac50g-agent/dist/src/handbook-content.js'
 import { startWebServer } from '../../packages/mac50g-agent/dist/src/web.js'
 import { fixture, operations } from '../../packages/mac50g-agent/dist/test/sequence-host.js'
 import { trial } from '../agent.mjs'
+import { finishArgs } from './finish-fixture.mjs'
 
 const previous = process.env.MAC50G_AGENT_LOG_DIR
 let root
@@ -98,7 +100,7 @@ async function eventsFor(server, intent, extra) {
 
 const task = intent => ({ id: 'basic-01', prompts: [intent], budget: 'short' })
 const write = ['execute_sequence', { steps: operations }]
-const finish = value => ['finish_task', { values: [value], prints: 0 }]
+const finish = value => ['finish_task', finishArgs([value])]
 const cases = [
   { intent: '输入 2 计算', script: [write, finish('4')], status: 'verified', write: true },
   { intent: '读取栈', script: [['read_calculator', {}], finish('73')], status: 'verified', readOnly: true },
@@ -129,6 +131,14 @@ for (const c of cases) test('HTTP/SSE 与完整评测使用相同决策和读回
   assert.equal(turn.status, c.status)
   assert.equal(turn.verified, c.status === 'verified')
   assert.equal(turn.verified, result.verified)
+  assert.equal(turn.completion, result.completion)
+  assert.equal(row.completion, result.completion)
+  assert.deepEqual(turn.checks, result.checks)
+  if (c.status === 'verified') {
+    assert.equal(result.completion, 'complete')
+    const top = evaluation.f.frames[evaluation.f.count()].levels[0]
+    assert.equal(result.answer, decodeStackObject(top.nibblesBase64).value)
+  }
   assert.equal(turn.answer, result.answer)
   assert.equal(turn.after.stack.length, c.write ? 2 : 1)
   assert.deepEqual(web.queries, [c.intent])

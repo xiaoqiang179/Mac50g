@@ -3,7 +3,7 @@ import test from 'node:test';
 import { runAssistant, type AssistantParams } from '../src/assistant.js';
 import { assembleHandbook, embeddingModel, emptyHandbook, handbookFormat } from '../src/handbook-content.js';
 import type { LLMProvider } from '../src/providers/provider.js';
-import { fixture } from './sequence-host.js';
+import { claimFor, fixture } from './sequence-host.js';
 import { idle } from './sequence-sample.js';
 
 const intent = '读一下当前栈顶';
@@ -57,7 +57,7 @@ test('序列读屏和结果核对共用一次检索，图文仅随本轮请求�
       calls++;
       assert.match(JSON.stringify(request.messages[0]), /上一题/);
       if (calls === 1) return { kind: 'tool_calls', calls: [{ name: 'read_calculator', arguments: {}, id: 'read' }] };
-      return { kind: 'tool_calls', calls: [{ name: 'finish_task', arguments: { values: ['7'], prints: 0 }, id: 'done' }] };
+      return { kind: 'tool_calls', calls: [{ name: 'finish_task', arguments: claimFor(['7']), id: 'done' }] };
     } },
     openCalculator: async () => f.context.mcp,
   });

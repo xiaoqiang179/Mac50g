@@ -6,7 +6,7 @@ import { compactMessages } from '../src/context.js';
 import type { ConversationLog } from '../src/conversation-log.js';
 import type { ConversationMessage, LLMResponse } from '../src/providers/provider.js';
 import { sequenceTrace } from '../src/sequence/trace.js';
-import { countedFixture, operations } from './sequence-host.js';
+import { claimFor, countedFixture, operations } from './sequence-host.js';
 
 const call = (name: string, args: Record<string, unknown>, id = name): LLMResponse =>
   ({ kind: 'tool_calls', calls: [{ id, name, arguments: args }] });
@@ -117,7 +117,7 @@ test('跨轮追问与续接保留原请求，消息压缩记录原序号以及�
 
 test('MCP 记录对应实际调用，入队和稳定读回分开，按键、前后栈和六个软键可核查', async () => {
   const { run, stages, host, events } = await setup();
-  const result = await run([submit, call('finish_task', { values: ['4'], prints: 0 })]);
+  const result = await run([submit, call('finish_task', claimFor(['4']))]);
   assert.equal(result.status, 'verified');
   assert.deepEqual(events.filter(e => e.type === 'mcp_call').map(e => e.stage), host.log.map(s => s.name));
   assert.deepEqual(stages('press_keys').map(e => e.step), [1, 2, 3]);
@@ -157,7 +157,7 @@ test('打印回执丢失仍保留未知状态及真实纸带增量，恢复只�
   assert.deepEqual(verified.printer, { available: true, text: '2', bytes: 3 });
   assert.equal(stages('press_keys')[1].status, 'error');
   assert.doesNotMatch(JSON.stringify(events), /private-receipt|private-paper/);
-  const second = await run([call('finish_task', { values: ['2'], prints: 1 })], { intent: '/resume' });
+  const second = await run([call('finish_task', claimFor(['2'], 1))], { intent: '/resume' });
   assert.equal(second.status, 'verified');
   assert.equal(stages('restore')[0].confirmedSteps, 2);
   assert.equal(stages('restore')[0].uncertain, true);
@@ -174,7 +174,7 @@ test('确认后同值重录会在复核停止，详细记录故障不能放行�
   assert.equal(stages('recheck')[0].paperChanged, false);
   assert.equal(host.count(), 0);
   const ok = await setup();
-  const result = await ok.run([submit, call('finish_task', { values: ['4'], prints: 0 })], {
+  const result = await ok.run([submit, call('finish_task', claimFor(['4']))], {
     log: { ...ok.log, write(type, data) {
       if (type === 'sequence_stage' && data?.stage === 'approval' && data.operations) (data.operations as string[]).length = 0;
       if (type === 'device_step' || type === 'mcp_call') throw Error('调试记录失败');

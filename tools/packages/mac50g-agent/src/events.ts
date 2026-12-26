@@ -7,7 +7,7 @@ export type AgentEvent =
   | ReturnType<typeof status>
   | { type: 'tool_start'; id: string; name: string; args: Record<string, unknown> }
   | { type: 'tool_result'; id: string; name: string; args: Record<string, unknown>; result?: unknown; error?: string }
-  | {
+  | (Partial<import('./task-verification.js').TaskReview> & {
       type: 'evidence';
       status?: import('./task-verification.js').TaskStatus;
       displayText?: string;
@@ -16,7 +16,7 @@ export type AgentEvent =
       readBack: boolean;
       mismatch: boolean;
       reason?: string;
-    }
+    })
   | { type: 'cancelled'; code: 'timeout' | 'iterations' | 'cancelled'; keys: string[]; message: string; displayText?: string; stack?: { objectType?: string; text?: string } }
 
 // 开始事件早于回复校验。与 sequenceDelivery 一样拒绝转发夹带令牌或许可的原始参数。

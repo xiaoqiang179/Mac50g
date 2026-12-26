@@ -6,11 +6,12 @@ import { encodeCommand } from '../../packages/mac50g-agent/dist/src/sequence/com
 import { fixture, operations } from '../../packages/mac50g-agent/dist/test/sequence-host.js'
 import { observe } from '../../packages/mac50g-agent/dist/test/sequence-sample.js'
 import { InjectedFault, replay, tool } from './replay.mjs'
+import { finishArgs } from '../sequence/finish-fixture.mjs'
 
 const submit = (steps = operations) => tool('execute_sequence', { steps })
 const prefix = submit(operations.slice(0, 2))
 const suffix = submit(operations.slice(2))
-const finish = (prints = 0) => tool('finish_task', { values: ['4'], prints })
+const finish = (prints = 0) => tool('finish_task', finishArgs(['4'], prints))
 const keys = [['two', 'enter'], ['enter'], ['add']]
 const result = { cmd: '+', args: [{ input: 1 }, { input: 1 }] }
 const printResult = submit([...operations, { cmd: 'PR1' }])
@@ -102,7 +103,8 @@ test('分轮记账，只补欠缺的加法，重复恢复与另一会话的同�
   }])
   assert.equal(done.verified, true)
   assert.deepEqual(s.latest().sequence, {
-    verified: true, status: 'verified', submitted: [['add']], accepted: [['add']], modelFaults: [], deviceFaults: [],
+    verified: true, status: 'verified', completion: 'complete', submitted: [['add']], accepted: [['add']],
+    modelFaults: [], deviceFaults: [],
   })
   assert.deepEqual(s.accepted, keys)
   await s.noResume()
@@ -214,7 +216,7 @@ test('已打印但仍缺副本，跨轮预检拒绝补印且只允许补做复�
       assert.equal(receipt.error.inputSent, false)
       return submit([{ cmd: 'DUP' }])
     },
-    tool('finish_task', { values: ['4', '4'], prints: 1 }),
+    tool('finish_task', finishArgs(['4', '4'], 1)),
   ])
   assert.ok(reply.verified)
   assert.deepEqual(s.latest().sequence.submitted, [['enter']])
@@ -267,7 +269,7 @@ for (const mode of ['缺少许可', '不同会话', '同值重录', '重新授�
   s.f.frames.push(printed(s.f, 2))
   const authorized = mode === '重新授权'
   const script = [submit([{ cmd: 'PR1' }])]
-  if (authorized) script.push(tool('finish_task', { values: [], prints: 1 }))
+  if (authorized) script.push(tool('finish_task', finishArgs([], 1)))
   const reply = await s.turn(permit.intent, script, options)
   assert.equal(reply.verified, authorized)
   assert.deepEqual(s.latest().sequence.submitted, authorized ? [encodeCommand('PR1').keys] : [])
@@ -360,8 +362,39 @@ test('禁设备回放只保留模型提案，零连接与零按键', async () =>
 test('错报结果、层序或打印份数不能冒充核验成功，也不能借纠正声明重复计算', async () => {
   for (const claim of [{ values: ['7'], prints: 0 }, { values: ['7', '4'], prints: 0 }, { values: ['4'], prints: 1 }]) {
     const s = await setup()
-    const outcome = await s.start([submit(), tool('finish_task', claim)])
+    // 此处固定合法的终栈引用，专门检查错报原值、层序或份数时的拒绝路径。
+    const outcome = await s.start([submit(), tool('finish_task', { ...finishArgs(['4']), ...claim })])
     assert.equal(outcome.verified, false)
+    assert.equal(outcome.completion, undefined)
     assert.deepEqual(s.accepted, keys)
   }
+})
+
+test('计算已核实但打印尚未完成，保留模型的逐项判断，不补印或重算', async () => {
+  for (const [status, completion] of [['missing', 'partial'], ['uncertain', 'uncertain']]) {
+    const s = await setup()
+    s.trial.task.permit.intent += '并打印结果'
+    const claim = finishArgs(['4'])
+    claim.checks.push({ requirement: '打印结果', status, evidence: [], finding: '缺少打印回执。' })
+    claim.answer = '计算结果为 {{f1}}，缺少打印回执。'
+    const outcome = await s.start([submit(), tool('finish_task', claim)])
+    assert.equal(outcome.verified, true)
+    assert.equal(outcome.status, 'verified')
+    assert.equal(outcome.completion, completion)
+    assert.equal(s.latest().sequence.completion, completion)
+    assert.equal(outcome.answer, '计算结果为 4，缺少打印回执。')
+    assert.deepEqual(s.accepted, keys)
+  }
+})
+
+test('终栈与份数正确仍不能伪造打印证据，错报后只更正声明', async () => {
+  const s = await setup()
+  const forged = finishArgs(['4'])
+  forged.checks[0].evidence.push('p1')
+  forged.answer = '虚构的打印结果'
+  const outcome = await s.start([submit(), tool('finish_task', forged), finish()])
+  assert.equal(s.latest().requests, 3)
+  assert.equal(outcome.completion, 'complete')
+  assert.equal(outcome.answer, '4')
+  assert.deepEqual(s.accepted, keys)
 })

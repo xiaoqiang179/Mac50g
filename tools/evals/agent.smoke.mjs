@@ -8,6 +8,7 @@ import { runAssistant } from '../packages/mac50g-agent/dist/src/assistant.js'
 import { createCheckpoint } from '../packages/mac50g-agent/dist/src/checkpoint.js'
 import { withHost } from './host.mjs'
 import { runBatch } from './agent.mjs'
+import { finishArgs } from './sequence/finish-fixture.mjs'
 import { taps } from './sequence/trial-device.mjs'
 import { load, summary } from './score.mjs'
 import { renderReport } from './report.mjs'
@@ -26,13 +27,13 @@ function scripted(steps) {
       if (action === 'report') {
         const result = JSON.parse(messages.at(-1).content[0].text)
         const levels = result.status === 'completed' ? result.stack.levels.slice(0, 1) : result.stack.levels
-        action = { name: 'finish_task', arguments: { values: levels.map(l => l.value), prints: 0 } }
+        action = { name: 'finish_task', arguments: finishArgs(levels.map(l => l.value)) }
       } else if (action === 'reportPrint') {
         // 单独打印已有对象没有新增层。只在收到本轮纸带增量后报告一次打印。
         const result = JSON.parse(messages.at(-1).content[0].text)
         assert.equal(result.status, 'completed')
         assert.ok(result.printer.available && result.printer.bytes > 0)
-        action = { name: 'finish_task', arguments: { values: [], prints: 1 } }
+        action = { name: 'finish_task', arguments: finishArgs([], 1) }
       }
       assert.ok(tools.some(t => t.name === action.name))
       return { kind: 'tool_calls', calls: [{ ...action, id: 'step-' + count }] }
@@ -71,6 +72,7 @@ test('乘法经审阅执行 7 键并保留栈底，独立审核后按实际键�
   const { row, evidence, review } = await checkTrial(t, 'basic-02', [multiply, 'report'])
   const end = evidence.turns[0]
   assert.equal(end.status, 'verified', end.answer)
+  assert.equal(end.completion, 'complete')
   assert.deepEqual(end.approvals.map(a => a.accepted), [true])
   assert.deepEqual(end.approvals[0].steps, multiply.arguments.steps)
   assert.ok(end.events.some(e => e.mcp === 'unlock_input' && e.ok))
@@ -97,6 +99,7 @@ test('multi-08 首轮仅计算，次轮只打印上次的栈顶一次，旧栈�
   assert.deepEqual(row.turns.map(turn => turn.keys), keys)
   for (const [index, turn] of evidence.turns.entries()) {
     assert.equal(turn.status, 'verified', turn.answer)
+    assert.equal(turn.completion, 'complete')
     assert.deepEqual(turn.edges.map(e => (e.down ? '>' : '<') + e.key), taps(keys[index]))
     assert.deepEqual(turn.approvals.map(a => a.accepted), [true])
     assert.equal(turn.approvals[0].preservedDepth, index + 1)

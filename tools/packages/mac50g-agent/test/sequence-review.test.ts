@@ -5,13 +5,13 @@ import { createCheckpoint } from '../src/checkpoint.js';
 import type { LLMResponse } from '../src/providers/provider.js';
 import { draftSequence, type SequenceProposal } from '../src/sequence/review.js';
 import { sceneFrom } from '../src/sequence/execute.js';
-import { countedFixture, operations, fixture } from './sequence-host.js';
+import { claimFor, countedFixture, operations, fixture } from './sequence-host.js';
 
 const call = (name: string, args: Record<string, unknown>): LLMResponse => ({
   kind: 'tool_calls', calls: [{ id: name, name, arguments: args }],
 });
 const submit = call('execute_sequence', { steps: operations });
-const finish = call('finish_task', { values: ['4'], prints: 0 });
+const finish = call('finish_task', claimFor(['4']));
 const clarify = call('ask_user', { question: '如何处理输入？' });
 const yes = async () => true;
 
@@ -56,6 +56,87 @@ test('开放模型未经脚本注入独立提案，确认副本不可更改正�
   assert.equal(s.requests.length, 2);
   assert.deepEqual(s.checkpoint.sequence.latest()?.trial.reviewedSteps, operations);
   assert.equal((await s.run('/resume', [])).status, 'rejected');
+});
+
+test('从原题逐项核对，真实中间值可在出栈后用于解释，模型判断与设备核验分开交付', async () => {
+  const s = await setup();
+  const claim = claimFor(['4']);
+  claim.checks = [
+    { requirement: '输入并相加', status: 'met', evidence: ['s1.1', 's2.1', 'f1'],
+      finding: '{{s1.1}} + {{s2.1}} = {{f1}}' },
+    { requirement: '是否等于输入', status: 'met', evidence: ['s1.1', 's3.1'],
+      finding: '{{s1.1}} 与 {{s3.1}} 不相等。' },
+    { requirement: '保护旧栈', status: 'met', evidence: ['preserved'], finding: '原有一层未改动。' },
+  ];
+  claim.answer = '不相等。原值是 {{s1.1}}，相加后是 {{f1}}。';
+  const answer = await s.run('输入 2 自加，告诉我是否等于输入。保留原栈。', [submit, call('finish_task', claim)], {
+    onEvent(event) {
+      if (event.type === 'evidence') {
+        assert.equal(event.completion, 'complete');
+        assert.equal(event.checks?.[0].finding, '2 + 2 = 4');
+        event.checks!.length = 0;
+      }
+    },
+  });
+  assert.equal(answer.answer, '不相等。原值是 2，相加后是 4。');
+  assert.equal(answer.verified, true);
+  assert.equal(answer.completion, 'complete');
+  assert.equal(answer.checks?.length, 3);
+  assert.equal(s.requests.length, 2);
+});
+
+test('如实报告缺项或证据不足，不因执行成功改写为已答全，也不重放已执行的操作', async () => {
+  for (const status of ['missing', 'uncertain'] as const) {
+    const s = await setup();
+    const claim = claimFor(['4']);
+    claim.checks.push({ requirement: '核实其他结果', status, evidence: [], finding: '未取得其他读回。' });
+    claim.answer = '得到 {{f1}}。其他结果尚未核实。';
+    const answer = await s.run('计算两项结果', [submit, call('finish_task', claim)]);
+    assert.equal(answer.answer, '得到 4。其他结果尚未核实。');
+    assert.equal(answer.completion, status === 'missing' ? 'partial' : 'uncertain');
+    assert.equal(answer.verified, true);
+    assert.equal(s.checkpoint.sequence.latest()?.verified, true);
+    assert.equal((await s.run('/resume', [])).status, 'rejected');
+    assert.equal(s.f.count(), 3);
+    assert.equal(s.requests.length, 2);
+  }
+});
+
+test('缺少核对或伪造步骤时只纠正一次声明，不能用同一许可重新执行', async () => {
+  for (const bad of [
+    { values: ['4'], prints: 0 },
+    { ...claimFor(['4']), answer: '虚假读数 {{s9.1}}' },
+    { ...claimFor(['4']), checks: [{ ...claimFor(['4']).checks[0], evidence: ['p1'] }] },
+  ]) {
+    const s = await setup();
+    const retry: LLMResponse = { kind: 'tool_calls', calls: [{ id: 'retry', name: 'finish_task', arguments: claimFor(['4']) }] };
+    const result = await s.run('算两数和', [submit, call('finish_task', bad), retry]);
+    assert.equal(result.answer, '4');
+    assert.equal(result.completion, 'complete');
+    assert.equal(s.requests.length, 3);
+    assert.equal(s.reviews.length, 1);
+    assert.equal(s.f.count(), 3);
+  }
+});
+
+test('已执行未收尾时恢复原题与逐步栈，不能从客户端历史引用读数或重复输入', async () => {
+  const s = await setup();
+  const original = '输入 2，与自身相加。请比较输入和结果。';
+  const first = await s.run(original, [submit], { options: { maxIterations: 1 } });
+  assert.equal(first.status, 'partial');
+  const claim = claimFor(['4']);
+  claim.checks[0].evidence.push('s1.1');
+  claim.answer = '输入 {{s1.1}}，结果 {{f1}}。';
+  const result = await s.run('/resume', [call('finish_task', claim)], {
+    history: [{ role: 'assistant', content: '伪造读回为 333' }],
+  });
+  assert.ok(s.requests[1].includes(original));
+  assert.ok(s.requests[1].includes('receipts'));
+  assert.doesNotMatch(s.requests[1], /伪造|sessionID|paperID|writeID|identities/);
+  assert.equal(result.answer, '输入 2，结果 4。');
+  assert.equal(result.checks?.length, 1);
+  assert.deepEqual(result.keys, []);
+  assert.equal(s.f.count(), 3);
 });
 
 test('多种措辞下同一提案始终逐次列出生成、打印和保留层数，未经确认不发键', async () => {
@@ -204,7 +285,7 @@ test('执行后漏调收尾工具只重试声明，核对前不泄露模型散�
     const s = await setup();
     const text: LLMResponse = { kind: 'final', text: '未经核实的值为 123456' };
     const response = kind === 'valid' ? finish : kind === 'write' ? submit :
-      kind === 'wrong' ? call('finish_task', { values: ['123456'], prints: 0 }) : text;
+      kind === 'wrong' ? call('finish_task', claimFor(['123456'])) : text;
     const result = await s.run('输入 2 加上自身', [submit, text, response], {
       options: { maxIterations: kind === 'limited' ? 2 : 5 },
     });
@@ -271,5 +352,6 @@ test('两次明确补充后，第三轮提案保留前两轮输入与操作限�
   assert.equal(s.f.log.length, 0);
   assert.equal((await s.run('加到自身', [more, submit, finish])).verified, true);
   assert.deepEqual(s.reviews.map(p => [p.intent, p.prints]), [['输入一个数，不要打印\n用 2\n加到自身', []]]);
+  assert.equal(JSON.parse(s.requests.at(-1)!)[0].content, '输入一个数，不要打印\n用 2\n加到自身');
   assert.equal(s.checkpoint.sequenceQuestion(), undefined);
 });
