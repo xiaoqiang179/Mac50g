@@ -3,6 +3,23 @@ import Testing
 @testable import Mac50gAIAssistant
 
 struct TraceExportTests {
+    @Test func reviewExportKeepsOnlyTheKnownCompletionAndStage() throws {
+        for state in ["complete", "partial", "uncertain", "private-value"] {
+            var reader = TraceReader()
+            reader.consume(Data("""
+            {"type":"agent_decision","stage":"supplement","status":"pending","claim":{"answer":"private-claim"}}
+            {"type":"run_end","result":{"verified":true,"completion":"\(state)","answer":"private-answer","checks":[{"finding":"private-finding"}]}}
+            """.utf8))
+            let data = try TraceExport.data(for: reader.snapshot())
+            #expect(!String(decoding: data, as: UTF8.self).contains("private-"))
+            let json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+            #expect(json["completion"] as? String == TraceCompletion(rawValue: state)?.rawValue)
+            let events = try #require(json["events"] as? [[String: Any]])
+            #expect(events[0]["stage"] as? String == "supplement")
+            #expect(TraceText.label("supplement") != "supplement")
+        }
+    }
+
     @Test func onlyRecognizedDiagnosticsSurviveExport() throws {
         var reader = TraceReader()
         reader.consume(Data("""

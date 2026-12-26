@@ -251,6 +251,7 @@
 "debug.receipt" = "Input receipt";
 "debug.verify" = "Check result";
 "debug.finish_task" = "Model review of the request";
+"debug.supplement" = "Additional operations";
 "debug.context_compression" = "Trim prior context";
 "debug.ask_user" = "Request clarification";
 "debug.reference_check" = "Check referenced objects";

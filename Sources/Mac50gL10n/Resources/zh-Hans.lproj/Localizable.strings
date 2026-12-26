@@ -251,6 +251,7 @@
 "debug.receipt" = "按键回执";
 "debug.verify" = "核验读回";
 "debug.finish_task" = "模型核对原题";
+"debug.supplement" = "补充操作";
 "debug.context_compression" = "压缩历史上下文";
 "debug.ask_user" = "向用户追问";
 "debug.reference_check" = "核对引用对象";

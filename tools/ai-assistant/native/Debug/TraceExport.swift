@@ -11,7 +11,7 @@ enum TraceExport {
     connect list_tools baseline baseline_lock baseline_read baseline_unlock passive_read write_lock write_unlock
     wake_lock wake_recheck wake_send wake_read wake_unlock shutdown unverified_shutdown
     wake_changed wake_unknown wake_mismatch wake_unlock_failed wake_forbidden wake_unavailable
-    send receipt verify progress reference_check sequence_rejected context_compression retry_draft retry_claim finish
+    send receipt verify progress reference_check sequence_rejected context_compression retry_draft retry_claim supplement finish
     get_status press_keys lock_input unlock_input cancel read_stack_snapshot read_display_text get_lcd read_printer
     verified completed ok cached pending paused declined cancelled timeout failed started retry rejected interrupted
     unknown error mismatch unverified aborted partial insufficient awaiting_confirmation approved blocked incomplete
@@ -24,7 +24,7 @@ enum TraceExport {
     device_busy device_unavailable device_changed screen_target_changed unknown_state unstable_snapshot
     not_main_stack incomplete_stack incomplete_observation read_failed paper_mismatch entry_mismatch stack_mismatch
     missing_finish_task missing_tools expected_one_call empty_goal packed_actions replay_mismatch unverified_claim
-    retry_before_input repeated_scene task_changed no_pending_task
+    retry_before_input repeated_scene task_changed no_pending_task replayed_sequence replayed_effect
     """.split(whereSeparator: \.isWhitespace).map(String.init))
 
     private static func tag(_ name: String?) -> String? {
@@ -74,6 +74,8 @@ enum TraceExport {
         result["durationMs"] = run.end["durationMs"].int
         result["firstFailure"] = run.firstFailure.map { $0 + 1 }
         result["status"] = tag(run.status)
+        // 仅导出本机解析过的完成度枚举。原题、核对项、回执内容和答复均留在本地。
+        result["completion"] = run.completion?.rawValue
         result["keys"] = run.keyCount
         result["inputTokens"] = run.usage("inputTokens")
         result["outputTokens"] = run.usage("outputTokens")

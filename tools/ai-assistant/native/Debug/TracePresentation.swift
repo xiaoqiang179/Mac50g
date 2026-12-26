@@ -17,7 +17,7 @@ enum TraceText {
              "baseline_lock", "baseline_unlock", "baseline", "passive_read", "permissions", "preflight", "review",
              "wake_lock", "wake_recheck", "wake_send", "wake_read", "wake_unlock",
              "connect", "list_tools", "recheck", "recheck_read", "write_lock", "write_unlock", "send", "receipt",
-             "verify", "finish_task", "context_compression", "ask_user", "reference_check", "evidence_budget":
+             "verify", "finish_task", "supplement", "context_compression", "ask_user", "reference_check", "evidence_budget":
             return L10n.app("debug.\(value)")
         case "partial": return L10n.app("debug.partialResult")
         default: return value
