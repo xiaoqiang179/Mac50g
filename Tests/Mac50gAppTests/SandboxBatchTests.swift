@@ -42,6 +42,9 @@ final class SandboxBatchTests: XCTestCase {
         try first.dumpExperiment("editor")
         XCTAssertEqual(first.display.kind, .editor)
         XCTAssertEqual(first.display.softKeys.first?.label, "EDIT")
+        let otherEditor = try await sandbox.run([SandboxUserRPL.insert("2")], on: route)
+        XCTAssertEqual(otherEditor.outcome, .screenChanged)
+        XCTAssertEqual(otherEditor.submitted, 0, "Program input must not leak into Equation Writer.")
         let previous = SandboxExpectation(kind: .editor, label: "EDIT")
         let stale = try await sandbox.run([
             .keys([.next], expecting: .init(kind: .editor)),

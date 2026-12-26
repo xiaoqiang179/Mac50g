@@ -7,6 +7,7 @@ struct SandboxExpectation: Codable, Sendable {
     var modifiers: UInt8?
     var focus: SandboxDisplay.Focus?
     var label: String?
+    var program: SandboxUserRPL.Location?
 
     func validate(for first: SandboxGesture) throws {
         if let modifiers, modifiers > 7 { throw SandboxError.invalidBatch }
@@ -19,10 +20,11 @@ struct SandboxExpectation: Codable, Sendable {
         }
     }
 
-    func matches(_ display: SandboxDisplay, for first: SandboxGesture) -> Bool {
+    func matches(_ display: SandboxDisplay, top: Data?, for first: SandboxGesture) -> Bool {
         if let kind, display.kind != kind { return false }
         if let modifiers, display.modifiers != modifiers { return false }
         if let focus, display.focus != focus { return false }
+        if let program, !program.matches(display, top: top) { return false }
         if let label {
             guard display.modifiers == (modifiers ?? 0),
                   let slot = display.softKeys.first(where: { $0.key == first.keys.first }),
@@ -33,6 +35,7 @@ struct SandboxExpectation: Codable, Sendable {
 }
 
 struct SandboxSegment: Sendable {
+    static let maximumContacts = 64
     let gestures: [SandboxGesture]
     var expecting: SandboxExpectation?
 
@@ -50,7 +53,7 @@ struct SandboxSegment: Sendable {
                 try gesture.validate()
                 contacts += gesture.keys.count
                 milliseconds += gesture.milliseconds + (gesture.keys.count - 1) * 120
-                guard contacts <= 64, milliseconds <= 12_000 else { throw SandboxError.invalidBatch }
+                guard contacts <= maximumContacts, milliseconds <= 12_000 else { throw SandboxError.invalidBatch }
             }
         }
     }
@@ -87,17 +90,24 @@ extension CalculatorSandbox {
         do {
             var screen = try await observe()
             result.screen = screen
-            for segment in segments {
+            for (position, segment) in segments.enumerated() {
                 for (index, gesture) in segment.gestures.enumerated() {
                     try Task.checkCancellation()
                     let expectation = index == 0 ? segment.expecting : nil
-                    if let expectation, !expectation.matches(screen.display, for: gesture) {
+                    if let expectation, !expectation.matches(screen.display, top: screen.stack?.first, for: gesture) {
                         result.outcome = .screenChanged
                         return result
                     }
                     guard ContinuousClock.now < deadline else { throw SandboxError.busy }
                     // Send just one gesture. A ROM error in a predictable segment must not be dismissed by its suffix.
-                    let reply = try await perform(.gesture(gesture, expecting: expectation), on: route, batch: batch)
+                    let reply: SandboxObservation
+                    do {
+                        reply = try await perform(.gesture(gesture, expecting: expectation), on: route, batch: batch)
+                    } catch SandboxError.screenChanged {
+                        result.outcome = .screenChanged
+                        result.screen = try await observe()
+                        return result
+                    }
                     result.submitted += 1
                     result.screen = nil
                     result.edges += reply.edges
@@ -112,15 +122,14 @@ extension CalculatorSandbox {
                         result.outcome = .romError
                         return result
                     }
-                    if screen.display.kind == .prompt, index + 1 < segment.gestures.count {
+                    if screen.display.kind == .prompt {
+                        if index + 1 == segment.gestures.count, position + 1 < segments.count,
+                           segments[position + 1].expecting?.kind == .prompt { continue }
                         result.outcome = .prompt
                         return result
                     }
                 }
             }
-        } catch SandboxError.screenChanged {
-            result.outcome = .screenChanged
-            result.screen = try await observe()
         } catch SandboxError.requiresRestore {
             let halt = try await perform(.observe, on: route, batch: batch)
             guard let reason = halt.stop else { throw SandboxError.invalidFrame }

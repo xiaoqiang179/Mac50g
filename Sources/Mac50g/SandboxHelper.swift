@@ -96,7 +96,8 @@ final class SandboxHelper {
         case let .gesture(gesture, expectation):
             // The display can change autonomously after recognition in the parent. Recheck before key-down.
             if let expectation {
-                guard let display = try await idleDisplay(), expectation.matches(display, for: gesture) else {
+                guard let sample = try await idleDisplay(),
+                      expectation.matches(sample.display, top: sample.top, for: gesture) else {
                     return try rejection(.screenChanged)
                 }
             }
@@ -177,7 +178,7 @@ final class SandboxHelper {
         return try session.sandboxBudget().stop != nil
     }
 
-    private func idleDisplay() async throws -> SandboxDisplay? {
+    private func idleDisplay() async throws -> (display: SandboxDisplay, top: Data?)? {
         // An editor can wake for a cursor blink between the two processes' checks. Wait only for idle,
         // never for a mismatched label to change back. No key has been queued at this point.
         let deadline = ContinuousClock.now + .milliseconds(300)
@@ -186,7 +187,11 @@ final class SandboxHelper {
             let sample = session.copyCalculatorReadback()
             guard let status = sample.status, !status.keyboardPending else { return nil }
             if status.cpuIdle, let pixels = sample.pixels, let modifiers = sample.modifiers {
-                return try SandboxDisplay.read(pixels: pixels, displayOn: status.displayOn, modifiers: modifiers)
+                let display = try SandboxDisplay.read(pixels: pixels, displayOn: status.displayOn, modifiers: modifiers)
+                if display.kind == .mainStack, case let .captured(levels) = sample.stack {
+                    return (display, levels.first)
+                }
+                return (display, nil)
             }
             try await Task.sleep(for: .milliseconds(5))
         } while ContinuousClock.now < deadline

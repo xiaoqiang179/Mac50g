@@ -47,23 +47,31 @@ final class SandboxBudgetTests: XCTestCase {
         let pid = sandbox.processIdentifier
 
         func run(_ body: String, expected: SandboxStop, tape: Data) async throws {
-            let current = try XCTUnwrap(pair.route)
-            // Enter the loop using the actual Alpha legends. Do not write a program object to RAM.
-            let keys = try body.map { symbol -> HP50gKey in
-                if symbol == " " { return .space }
-                return try XCTUnwrap(SandboxKeyLegends.all.first {
-                    (symbol.isNumber ? $0.normal : $0.alpha) == String(symbol)
-                }?.key)
-            }
-            for key in [.rightShift, .add, .alpha, .alpha] + keys + [.alpha, .enter] {
-                let receipt = try await sandbox.perform(.gesture(.tap(key)), on: current)
-                XCTAssertNil(receipt.stop)
-                try await Task.sleep(for: .milliseconds(110))
-            }
-            let ready = try await sandbox.readScreen(on: current)
-            try ready.dumpExperiment(expected.rawValue + "-program")
+            var current = try XCTUnwrap(pair.route)
+            let ready = try await pair.runProgram(SandboxUserRPL.enter(body), expected.rawValue + "-program")
+            XCTAssertEqual(ready.display.kind, .mainStack)
+            XCTAssertEqual(ready.stack?.count, 1)
             XCTAssertTrue(ready.display.text.replacingOccurrences(of: "\n", with: " ").contains("« \(body) »"),
                           ready.display.text)
+            if expected == .instructions {
+                let saved = try await sandbox.saveCheckpoint(on: current)
+                let running = Task { [current] in
+                    try await sandbox.run([SandboxUserRPL.evaluate, .keys([.nine])], on: current)
+                }
+                try await Task.sleep(for: .seconds(1))
+                running.cancel()
+                let interrupted = try await running.value
+                XCTAssertEqual(interrupted.outcome, .stopped(.interrupted))
+                XCTAssertEqual(interrupted.confirmed, [.tap(.evaluate)])
+                XCTAssertNil(interrupted.screen)
+                let idle = try await pair.observe()
+                XCTAssertTrue(idle.paused)
+                XCTAssertFalse(idle.cpuIdle || idle.keyboardPending)
+                let recovered = try await sandbox.restore(saved, on: current)
+                current = recovered.route
+                pair.route = current
+                XCTAssertEqual(recovered.readback.pixels, ready.pixels)
+            }
             let base = try await pair.observe()
             let eval = try await sandbox.perform(.gesture(.tap(.evaluate)), on: current)
             XCTAssertEqual(eval.edges, SandboxGesture.tap(.evaluate).edges)

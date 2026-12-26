@@ -1140,3 +1140,24 @@ Append corrections with a clear reference to the original claim. See the
   a suffix and cancellation with both chord keys down. Verify identical
   foreground 73 readbacks and no extra native edges.
 - Next, exercise UserRPL entry, editing and recovery through this path.
+
+## 2026-12-26 — 0706 — Enter, correct and run UserRPL on the sandbox ROM
+
+- Spell program bodies and edits with Alpha and numeric legends, spaces,
+  arithmetic keys and line breaks. Leave name resolution and compilation
+  to the ROM. Reject unmapped characters before sending input. Keep raw
+  physical gestures available. Check the PRG header before typing and
+  DOCOL at level one before the program edit and EVAL shortcuts.
+- Recognize wrapped programs with indented continuation lines and closing
+  delimiters. Distinguish the syntax prompt from the program editor and
+  a runtime error from its hidden stack. On Invalid Syntax, acknowledge
+  the visible OK, complete IF 1 THEN 7 END in place and verify integer 7.
+- Run « 2 + » on the empty stack. Verify Too Few Arguments and a hidden
+  2. Restore the program, open its editor, insert 3 and rerun to get 5.
+  Run « DEPTH PR1 » and verify the real 1. over integer 5 and exactly
+  one private line. Reject DEPTH in the foreground encoder. Also cancel
+  WHILE during EVAL and confirm the following key was never sent.
+- Pass ten program, budget, screen and batch tests plus 617 tools tests.
+  Check the release helper independently with 102 actual matrix edges,
+  four restores and 13 LCD dumps identical to the debug test frames.
+  Next, finish plot geometry, packaged app and full regression checks.

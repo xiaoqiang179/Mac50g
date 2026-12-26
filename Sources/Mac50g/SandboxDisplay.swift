@@ -164,16 +164,22 @@ struct SandboxDisplay: Encodable, Equatable, Sendable {
         if !labels.isDisjoint(with: ["YES", "NO", "OK", "CANCL", "CANCEL"]) { return .prompt }
         guard status else { return .unknown }
         if header.contains("ALG") { return .algebraic }
-        // A blinking cursor can vanish from a command line. Require level 1 at the bottom, not just anywhere.
+        // A blinking cursor can vanish from a command line. A wrapped program also lifts level 1,
+        // but its continuation is indented and ends with the closing delimiter in the last row.
         let levelOne = body.first { $0.bounds.x == 0 && $0.bounds.height == 8 && $0.text.hasPrefix("1:") }
-        if levelOne?.bounds.y == 56 || body.contains(where: { $0.text.contains("◄") }) { return .entry }
+        let y = levelOne?.bounds.y ?? 0
+        let wrapped = (24...56).contains(y) &&
+            body.contains { $0.bounds.y == y && $0.bounds.x == 18 && $0.text.hasPrefix("«") } &&
+            body.filter { $0.bounds.y > y }.allSatisfy { $0.bounds.x >= 18 } &&
+            body.filter { $0.bounds.y == 64 }.max(by: { $0.bounds.x < $1.bounds.x })?.text.hasSuffix("»") == true
+        if (y == 56 && !wrapped) || body.contains(where: { $0.text.contains("◄") }) { return .entry }
         // Partial dialogs may leave the header and last stack row intact. Reject unexplained borders
         // and reverse video instead of reporting the ROM's temporary stack as the user's objects.
         let overlay = lcd.unrecognizedRegions.contains {
             (16..<73).contains($0.y) && ($0.height > 8 || $0.width >= 12)
         }
-        guard levelOne?.bounds.y == 64, lcd.elements.filter({ $0.key != nil }).count == 6,
-              body.contains(where: { $0.bounds.x == 0 && $0.bounds.y == 56 && $0.text.hasPrefix("2:") }),
+        guard y == 64 || wrapped, lcd.elements.filter({ $0.key != nil }).count == 6,
+              body.contains(where: { $0.bounds.x == 0 && $0.bounds.y == y - 8 && $0.text.hasPrefix("2:") }),
               !body.contains(where: \.inverted), !overlay, lcd.mainRegionUnrecognizedRatio < 0.5,
               !lcd.text.lowercased().filter({ !$0.isWhitespace }).contains("error:") else { return .unknown }
         return .mainStack

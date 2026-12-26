@@ -7,7 +7,7 @@ import { sequenceStepSchema } from '../src/sequence/input.js';
 
 test('Check spelling, encoding, and model support separately because Q15 can spell PRINT only as a name', () => {
   for (const cmd of ['PRINT', 'NOOP', 'UNKNOWN', 'PRNT', 'DROPN', 'CLEAR', 'CLST', 'PURGE', 'STO',
-    'EVAL', 'RCL', 'SINV', 'SF', 'CF', 'RAD', 'DEG', 'MODE', 'RDZ', 'ROLL', 'PICK']) {
+    'EVAL', 'RCL', 'SINV', 'SF', 'CF', 'RAD', 'DEG', 'MODE', 'RDZ', 'ROLL', 'PICK', 'DEPTH']) {
     assert.ok(sequenceStepSchema.safeParse({ cmd }).success, cmd);
     assert.equal(entryKeys(cmd).at(-1), 'enter');
     assert.throws(() => encodeCommand(cmd), /HP 50g/, cmd);

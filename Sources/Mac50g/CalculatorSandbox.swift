@@ -163,7 +163,7 @@ struct SandboxObservation: Codable, Sendable {
 enum SandboxError: String, Codable, LocalizedError {
     case accessDenied, unsupportedROM, wrongSession, invalidFrame, disconnected, inputFailed, busy
     case externalCard, invalidSnapshot, staleCheckpoint, invalidGesture, requiresRestore
-    case invalidBatch, screenChanged
+    case invalidBatch, screenChanged, unsupportedCharacter
 
     var errorDescription: String? {
         switch self {
@@ -181,6 +181,7 @@ enum SandboxError: String, Codable, LocalizedError {
         case .requiresRestore: "The sandbox stopped. Restore a checkpoint or restart before sending input."
         case .invalidBatch: "Invalid or excessive sandbox input sequence."
         case .screenChanged: "The sandbox screen no longer matches the requested input."
+        case .unsupportedCharacter: "Use physical keys to enter this character in the sandbox program editor."
         }
     }
 }
