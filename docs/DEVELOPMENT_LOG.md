@@ -138,3 +138,11 @@ Append corrections with a clear reference to the original claim. See the
   two opt-in harnesses were skipped. Regenerated the font JSON and Swift source
   from 2.15 in a temporary directory. Both matched byte for byte. Ran CodeGraph
   sync and whitespace checks.
+
+## 2026-12-26 — 0617 — Keep keyboard legend credits reproducible
+
+- Translated the drawing notes, two input errors and the generated SVG credit.
+  The XML elements and paths are unchanged.
+- Ran the Swift generator with the local TeX Live fonts and indicator sources in
+  a temporary tree. Its SVG matched the tracked sheet byte for byte. Checked the
+  XML structure and whitespace and ran CodeGraph sync.
