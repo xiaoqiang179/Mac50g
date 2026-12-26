@@ -1,11 +1,11 @@
 import { decodeStackNibbles } from '@mac50g/shared'
 
 /**
- * 为 `read_stack` 的结果补上代数对象与整数向量/矩阵的解码。
+ * Decode algebraic objects and integer vectors and matrices in `read_stack` responses.
  *
- * 宿主目前对代数对象返回 `objectType=unsupported`（枚举里还没有代数类型），
- * 但响应里带完整 `nibblesBase64`，因此可以在 agent 侧确定性还原公式。
- * 宿主将来接入解码后，这里会因为已有 `objectType`/`text` 而自动让位。
+ * The host currently reports algebraic objects as `objectType=unsupported` because it lacks
+ * that enum case. The full `nibblesBase64` payload lets the agent reconstruct the formula
+ * deterministically. Defer to the host when it supplies `objectType` and `text`.
  */
 export function enrichStackResult(result: unknown): unknown {
   if (result === null || typeof result !== 'object') return result;
@@ -14,7 +14,7 @@ export function enrichStackResult(result: unknown): unknown {
     text?: unknown;
     nibblesBase64?: unknown;
   };
-  // 宿主已经解出结果时不覆盖。
+  // Keep results already decoded by the host.
   if (record.objectType !== undefined || record.text !== undefined) return result;
   if (typeof record.nibblesBase64 !== 'string') return result;
 

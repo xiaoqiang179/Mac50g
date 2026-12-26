@@ -23,13 +23,14 @@ function parseArgs(argv: string[]): WebServerOptions {
     timeoutMs: DEFAULT_TIMEOUT_MS,
   };
 
-  // 只接受显式的服务启动请求，避免旧脚本传入的问题被忽略后意外启动常驻服务。
+  // Require explicit startup so a legacy script passing a question cannot
+  // accidentally launch a persistent service.
   let web = false;
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index];
     const next = () => {
       const value = argv[++index];
-      if (!value || value.startsWith("--")) throw new Error(`${arg} 需要参数`);
+      if (!value || value.startsWith("--")) throw new Error(`${arg} requires an argument.`);
       return value;
     };
     switch (arg) {
@@ -55,15 +56,15 @@ function parseArgs(argv: string[]): WebServerOptions {
         printHelp();
         process.exit(0);
       default:
-        if (arg.startsWith("--")) throw new Error(`未知参数 ${arg}，用 --help 查看用法`);
-        throw new Error("请用 --web 启动服务，在助手对话框中输入请求");
+        if (arg.startsWith("--")) throw new Error(`Unknown option ${arg}. Run with --help for usage.`);
+        throw new Error("Start the server with --web, then enter your request in the assistant.");
     }
   }
 
-  if (!web) throw new Error("请用 --web 启动助手网页服务，或用 --help 查看用法");
-  // 旧启动配置必须明确报错，不能在用户指定其他执行器时悄悄改走序列。
+  if (!web) throw new Error("Use --web to start the assistant server or --help for usage.");
+  // Reject obsolete launcher settings explicitly. Never silently switch an explicitly chosen executor.
   if ((process.env.MAC50G_AGENT_EXECUTOR ?? "sequence") !== "sequence") {
-    throw new Error("MAC50G_AGENT_EXECUTOR 仅支持 sequence，请移除旧的执行器设置");
+    throw new Error("MAC50G_AGENT_EXECUTOR supports only sequence. Remove the old executor setting.");
   }
   return options;
 }
@@ -71,19 +72,19 @@ function parseArgs(argv: string[]): WebServerOptions {
 function printHelp(): void {
   process.stdout.write(
     [
-      "mac50g-agent --web [选项]",
+      "mac50g-agent --web [options]",
       "",
-      "  --port N             本地网页端口（默认 8080，0 表示自动选择）",
-      "  --socket PATH        宿主控制套接字路径",
-      "  --server PATH        mac50g-mcp 入口脚本路径",
-      `  --max-iterations N   最大模型迭代轮数（默认 ${DEFAULT_MAX_ITERATIONS}）`,
-      `  --timeout-ms N       整次任务超时毫秒数（默认 ${DEFAULT_TIMEOUT_MS}）`,
-      "  --help               显示帮助并退出",
+      "  --port N             Local HTTP port (default 8080, 0 selects a free port)",
+      "  --socket PATH        Path to the host control socket",
+      "  --server PATH        Path to the mac50g-mcp entry script",
+      `  --max-iterations N   Maximum model iterations (default ${DEFAULT_MAX_ITERATIONS})`,
+      `  --timeout-ms N       Task timeout in milliseconds (default ${DEFAULT_TIMEOUT_MS})`,
+      "  --help               Show this help and exit",
       "",
-      "超时设为 0 或 unlimited 时不设上限。序列轮数始终受本机上限约束。",
-      "在助手对话框中配置模型并输入请求。",
-      "计算器操作使用序列审阅，执行前须在本机确认。",
-      "可用 MAC50G_WEB_DIST 指定网页目录，MAC50G_AGENT_LOG_DIR 指定对话记录目录。",
+      "Use 0 or unlimited to disable the timeout. The local iteration cap still applies.",
+      "Configure the model and enter your request in the assistant.",
+      "The host must approve each calculator sequence before execution.",
+      "Set MAC50G_WEB_DIST for web assets and MAC50G_AGENT_LOG_DIR for conversation logs.",
       "",
     ].join("\n"),
   );
@@ -101,7 +102,7 @@ async function main(): Promise<void> {
   };
   process.once("SIGTERM", () => void shutdown());
   process.once("SIGINT", () => void shutdown());
-  // 只有 AppKit 会提供专用管道，终端的标准输入关闭不应停止独立启动的网页服务。
+  // Only AppKit supplies a dedicated pipe. Terminal EOF must leave a standalone web server running.
   if (process.env.MAC50G_PARENT_PIPE === "1") {
     process.stdin.resume();
     process.stdin.once("end", () => void shutdown());
@@ -110,6 +111,6 @@ async function main(): Promise<void> {
 
 main().catch((error: unknown) => {
   const message = error instanceof Error ? error.message : String(error);
-  console.error(`mac50g-agent 运行失败：${message}`);
+  console.error(`mac50g-agent failed. ${message}`);
   process.exit(1);
 });

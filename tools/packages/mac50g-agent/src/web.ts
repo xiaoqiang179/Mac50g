@@ -20,9 +20,9 @@ import { Mac50gMCPClient } from './mcp-client.js';
 import { ModelError, requireModel } from './providers/models.js';
 import { createProvider, type ProviderName } from './providers/factory.js';
 
-// 本地网页前端：浏览器打开后进入由 ai-elements-vue 构建的对话界面，输入意图
-// 与供应商，后端仅开放计算器操作，并把进度以 SSE 逐事件返回。
-// 仅监听 127.0.0.1。
+// The ai-elements-vue chat page supplies the request and provider.
+// The server exposes calculator operations only and streams progress over SSE.
+// Bind only to 127.0.0.1.
 
 export interface WebServerOptions {
   port: number;
@@ -31,9 +31,9 @@ export interface WebServerOptions {
   webDist: string;
   maxIterations: number;
   timeoutMs?: number;
-  /** 由本机启动入口配置，不能从请求体选择数据库或检索程序。 */
+  /** Configured by the local launcher. Request bodies cannot select a database or query program. */
   lookupHandbook?: AssistantParams['lookupHandbook'];
-  /** 测试注入，避免真实模型和计算器。 */
+  /** Inject test doubles to avoid live models and devices. */
   createProvider?: typeof createProvider;
   createMCPClient?: () => MCPToolHandle & { connect?: (signal?: AbortSignal) => Promise<void> };
   sequenceTrial?: (intent: string) => SequenceTrial;
@@ -113,7 +113,7 @@ function serveStatic(res: ServerResponse, webDist: string, pathname: string): vo
   if (existsSync(filePath) && statSync(filePath).isDirectory()) {
     filePath = join(filePath, 'index.html');
   }
-  // 单页应用回退：未知路径返回 index.html，由前端路由/视图处理。
+  // Fall back to index.html so the single-page app can route unknown paths.
   if (!existsSync(filePath)) {
     filePath = join(root, 'index.html');
   }
@@ -129,7 +129,8 @@ function serveStatic(res: ServerResponse, webDist: string, pathname: string): vo
 }
 
 export async function startWebServer(options: WebServerOptions): Promise<WebServerHandle> {
-  // 试验入口仅由进程内的测试装配，禁止把缺失的替身回退到真实服务或个人计算器。
+  // Only in-process tests can configure trials. Missing test doubles must never
+  // route to live services or personal calculators.
   const { sequenceTrial, createMCPClient, createProvider: injectedProvider } = options;
   if (sequenceTrial !== undefined && (typeof sequenceTrial !== 'function' || typeof createMCPClient !== 'function'
     || typeof injectedProvider !== 'function' || injectedProvider === createProvider)) {
@@ -143,9 +144,9 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
     return provider;
   };
   const gate = new RunGate();
-  // 换 conversationId 或重载页面不能让已执行的试验版本再次打印或生成。
+  // Changing conversationId or reloading cannot let a spent trial revision print or generate again.
   const consumed = sequenceTrial ? new Set<string>() : undefined;
-  // 本地网页一次只执行一个任务。切换窗口或重新载入后丢弃此前会话。
+  // Run one local task at a time. Discard the previous session on a window switch or reload.
   let conversation: { id: string; traceId: string; turn: number; checkpoint: ReturnType<typeof createCheckpoint> } | undefined;
   let pending: {
     id: string;
@@ -164,7 +165,8 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         if (!pending || id !== pending.id || typeof approved !== 'boolean') {
           return writeJSON(res, 409, { ok: false });
         }
-        // 只有本机刚发出的序列可自动批准。清栈仍只接受原有的人工选择，来源不能改变提案或后续权限。
+        // Auto-approve only the current local sequence. Clearing requires manual approval. The source
+        // cannot change the proposal or future permissions.
         const fields = Object.keys(confirmation).length;
         if (fields === 2) pending.finish(approved, 'user');
         else if (fields === 3 && source === 'automatic' && approved && pending.sequence) pending.finish(true, 'automatic');
@@ -211,7 +213,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         writeJSON(res, 400, { code: 'unknownProvider', error: body.language === 'en' ? 'Unknown provider.' : `未知 provider：${body.provider}` });
         return;
       }
-      // 必须先准入再接触会话、设备和恢复路径，旧客户端的思考字段一律忽略。
+      // Check model eligibility before session, device, or resume access. Ignore legacy reasoning flags.
       let model: string;
       try {
         model = requireModel(body.provider, body.model, body.vision === true);
@@ -259,7 +261,8 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
           conversation = { id: id || randomUUID(), traceId: randomUUID(), turn: 0, checkpoint: createCheckpoint(consumed) };
         }
         log = await openConversationLogOrWarn({
-          // 会话使用本机生成的只读标识，客户端提交的任意串不作为日志身份。
+          // Use immutable local session IDs for logging. Client-supplied
+          // strings cannot establish trace identity.
           conversationId: conversation.traceId, turnId: ++conversation.turn,
           agentBuild: agentBuildID, executor: 'sequence',
           provider: provider.name,
@@ -278,7 +281,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
           const id = randomUUID();
           const started = performance.now();
           function finish(approved: boolean, reason: 'user' | 'automatic' | 'aborted' | 'disconnected') {
-            // 只保留来源与结果，审批凭据和回调都不能从日志恢复。
+            // Keep the approval source and outcome only. Traces cannot restore credentials or callbacks.
             if (log?.trace) log.write('confirmation_result', {
               status: approved ? 'approved' : reason === 'user' ? 'declined' : 'cancelled',
               reason, durationMs: Math.round(performance.now() - started),
@@ -296,7 +299,8 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
           checkpoint: conversation.checkpoint,
           sequenceTrial: proposal,
           sequenceReview: proposal ? undefined : {
-            // 白名单只展示本机投影结果，不向页面交付设备身份、许可或可反序列化的执行句柄。
+            // Expose allowlisted local fields only. Keep device identities, grants, and restorable
+            // execution handles off the page.
             confirm: ({ intent, operations, goals, prints, generations, preservedDepth, wake, completedSteps }, signal) =>
               confirm({ kind: 'sequence', intent, operations, goals, prints, generations, preservedDepth,
                 ...(wake && { wake }), ...(completedSteps && { completedSteps }) }, signal),

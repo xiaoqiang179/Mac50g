@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { isAbortError, throwIfAborted } from './abort.js';
 import { assembleHandbook, embeddingModel, emptyHandbook, type HandbookContext, type OriginalResult } from './handbook-content.js';
 
-// 与发布包的相对布局一致。查询代码只从应用自身加载，不能由网页字段或手册数据目录指定。
+// Match the release layout. Only the app supplies query code. Never load it
+// from web fields or manual data directories.
 const knowledge = new URL('../../../../ai-assistant/knowledge-base/', import.meta.url);
 const local = fileURLToPath(new URL('local/', knowledge));
 
@@ -37,7 +38,7 @@ export async function loadHandbook(query: string, signal?: AbortSignal): Promise
   const paths = handbookPaths();
   if (!existsSync(paths.dbPath)) return emptyHandbook(['db_missing']);
   try {
-    // 延迟加载原文检索器，缺少新版 node:sqlite 的旧运行时仍能启动助手。
+    // Load lazily so the assistant can start on older runtimes without node:sqlite.
     const reader: Reader = await import(new URL('original-query.mjs', knowledge).href);
     throwIfAborted(signal);
     const report = await reader.queryOriginal({ ...paths, query, signal, mode: 'auto', top: 5 });
@@ -48,7 +49,8 @@ export async function loadHandbook(query: string, signal?: AbortSignal): Promise
     throwIfAborted(signal);
     if (isAbortError(error)) throw error;
     const code = (error as NodeJS.ErrnoException)?.code;
-    // 记录可操作的分类。底层异常可能带用户目录、SQL 或 Python 诊断，不发给网页和模型。
+    // Record actionable categories. Raw errors may expose home paths, SQL,
+    // or Python details to the web UI or model.
     if (code === 'db_missing' || code === 'db_incompatible' || code === 'vector_unavailable') return emptyHandbook([code]);
     return emptyHandbook(['runtime_unavailable']);
   }

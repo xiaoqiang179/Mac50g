@@ -21,7 +21,8 @@ function apiBase(name: ProviderName, customURL?: string): string {
     deepseek: 'https://api.deepseek.com',
   };
   const base = (customURL || defaults[name]).replace(/\/+$/, '');
-  // 维持原设置的语义：Claude 填服务根地址，另两家填 Chat Completions 的上级地址。
+  // Preserve endpoint conventions. Claude takes the service root. The other
+  // providers take the parent of Chat Completions.
   return name === 'claude' ? base + '/v1' : base;
 }
 
@@ -42,10 +43,11 @@ export function createProvider(name: ProviderName, options: ProviderOptions): LL
     complete(request) {
       const observe = request.callbacks?.onOutbound;
       if (!observe) return streamCompletion(languageModel, name, request);
-      // 每次推理单独绑定观察者，避免并发运行串线。工具列表查询和无模型的拒绝不产生出站事件。
+      // Scope the observer to one inference. Tool discovery and pre-model
+      // rejections must produce no outbound event.
       const traced = makeModel((input, init) => {
         const response = fetch(input, init);
-        try { observe(init?.body); } catch { /* 调试异常不能中断传输或触发重发。 */ }
+        try { observe(init?.body); } catch { /* Tracing must never stop or retry a send. */ }
         return response;
       });
       return streamCompletion(traced, name, request);

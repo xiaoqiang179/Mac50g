@@ -1,7 +1,7 @@
 import { paperDelta } from './sequence/paper.js';
 
-// 客户端多轮上下文只保留用户和助手的可见文本。
-// 按键轨迹留在当轮工具循环里，不带进下一轮。
+// Retain only visible user and assistant text from client history.
+// Keep key traces inside the tool loop for the current turn.
 
 export interface TranscriptTurn {
   role: "user" | "assistant";
@@ -43,7 +43,8 @@ export function boundTranscript(
     if (typeof record.content !== "string") continue;
     const content = record.content.trim().slice(0, maxTurnChars);
     if (!content) continue;
-    // 只记录已接受消息的序号、原长及裁剪原因，被丢弃的正文不另存一份。
+    // Record accepted message indexes, original lengths, and trimming
+    // reasons without duplicating discarded text.
     decisions?.push({ index, role: record.role, chars: record.content.length, keptChars: content.length,
       reason: record.content.trim().length > maxTurnChars ? 'message_limit' : 'kept' });
     turns.push({ role: record.role, content });
@@ -58,7 +59,7 @@ export function boundTranscript(
     dropped(first++, 'total_limit');
     kept.shift();
   }
-  // 裁剪可能从半轮开始；Claude 等 Messages 接口要求历史以用户消息开头。
+  // Trimming can split a turn. Messages APIs such as Claude's require a user message first.
   while (kept[0]?.role === "assistant") {
     dropped(first++, 'leading_assistant');
     kept.shift();
@@ -76,7 +77,10 @@ export function routeUserContent(intent: string, turns: readonly TranscriptTurn[
   return `最近对话：\n${lines}\n\n本轮请求：${intent}`;
 }
 
-/** 续做只给原题和已核实的读回。不能泄露批次标识、许可、目标依赖或未发出的步骤。 */
+/**
+ * Resume with the request and verified readback only. Hide batch IDs, permissions, goal
+ * dependencies, and unsent steps.
+ */
 export function sequenceHistory(intent: string, progress: import('./sequence/ledger.js').SequenceProgress,
     initial: import('./sequence/readback.js').SequenceObservation) {
   const { snapshot, steps } = progress;
@@ -84,7 +88,8 @@ export function sequenceHistory(intent: string, progress: import('./sequence/led
   const prints = steps.filter(step => step.print).length;
   const context = {
     intent, confirmed, prints, originalDepth: initial.stack?.depth,
-    // 已出栈的中间值只能取自逐步读回，不能靠最新栈或聊天记录重建。
+    // Recover popped intermediate values only from step readbacks. The latest
+    // stack and chat history cannot reconstruct them.
     receipts: progress.receipts ?? [],
     stack: snapshot.stack, display: snapshot.frame!.display,
     printer: paperDelta(initial.paper, snapshot.paper),

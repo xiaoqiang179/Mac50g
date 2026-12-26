@@ -29,7 +29,8 @@ export interface TrialParams extends AssistantParams {
   handbook?: import('../handbook-content.js').HandbookContext;
 }
 
-// 各轮都从同一份本机许可派生。即使提供者修改函数入参，也不能替换已签发的目标或设备。
+// Derive every turn from one local grant. Mutating provider arguments
+// cannot replace the approved target or device.
 export function createTrialController(params: TrialParams, keys: string[]) {
   const { checkpoint, signal, options, intent, turn } = params;
   const trial = structuredClone(params.sequenceTrial);
@@ -42,7 +43,8 @@ export function createTrialController(params: TrialParams, keys: string[]) {
   const prior = checkpoint?.sequenceQuestion();
   const original = task?.permit.intent;
   const bound = original === intent || (prior && original === prior.original + '\n' + intent);
-  // 普通会话只开放提案入口。手动和自动批准都只授权本次核准的任务和固定步骤。
+  // Ordinary sessions expose proposals only. Manual and automatic approvals
+  // cover only the reviewed task and exact steps.
   const access = open ? 'write' : trial.readOnly ? 'read' : task && bound ? 'write' : 'none';
   let initial: SequenceObservation | undefined;
   let ledger: SequenceLedger | undefined;
@@ -87,7 +89,8 @@ export function createTrialController(params: TrialParams, keys: string[]) {
     try {
       const scene = await getBaseline(trace);
       if (open && scene?.issue === 'shutdown' && current()) {
-        // 只给新提案审阅。不得把关机摘要当成读屏结果或恢复旧任务的依据。
+        // Use the power-off summary only to review a new proposal. It cannot supply an LCD reading or
+        // restore a previous task.
         initial = scene;
         return;
       }
@@ -105,7 +108,8 @@ export function createTrialController(params: TrialParams, keys: string[]) {
         initial = turn.resume?.initial ?? scene;
         if (access === 'write' && task) ledger = createSequenceLedger(initial, authority, restored);
         observed = scene;
-        // 未知步骤补证成功时先封存已消费额度，模型截断后再次恢复也只复核该现场。
+        // Commit consumed allowances after reconciling a step. A resume after
+        // truncation must only recheck that state.
         if (restored) {
           seen.add(stateOf(restored.steps));
           checkpoint?.saveSequence({ trial, initial, progress: restored, verified: false });
@@ -116,13 +120,14 @@ export function createTrialController(params: TrialParams, keys: string[]) {
       throwIfAborted(signal);
       if (error instanceof ModelError) throw error;
     }
-    // 锁、解锁或稳定读回失败后，不能缓存半份现场，也不允许重新索取执行提案。
+    // After a failed lock, unlock, or stable read, never cache partial state or request another proposal.
     unavailable = true;
   }
 
   async function readDisplay(trace?: SequenceTrace) {
     if (!open) return observe(trace);
-    // 被动检查不抢锁。这一帧只供答复，后续提案必须另外取得受保护的现场。
+    // Passive reads skip the lock. Use this frame only for an answer. A later
+    // proposal needs its own protected snapshot.
     const client = await connect(trace);
     const scene = await observeStage(trace, 'passive_read',
       () => readSequenceSnapshot(client, { signal, passive: true }), describeScene);
@@ -134,7 +139,8 @@ export function createTrialController(params: TrialParams, keys: string[]) {
     if (access === 'read') {
       return observeStage(trace, 'passive_read', () => readSequenceSnapshot(client, { signal, passive: true }), describeScene);
     } else {
-      // 只为取基线短暂加锁，发给模型前必须确认解锁。真正写入时执行器将再加锁比对。
+      // Lock briefly for the baseline and confirm release before calling the model. The executor locks and
+      // compares again before writing.
       const session = new CalculatorSession(client);
       await observeStage(trace, 'baseline_lock', () => session.lock(lockTtlMs(options?.timeoutMs), signal));
       let released, scene;
@@ -160,7 +166,8 @@ export function createTrialController(params: TrialParams, keys: string[]) {
       listTools: signal => client.listTools(signal),
       close: () => client.close(),
       callTool(name, args, signal) {
-        // 预检与重新落锁也会读取现场。第一笔写入前，旧任务和待澄清问题都必须原样保留。
+        // Preflight and relocking also read state. Preserve the old task and
+        // pending question until the first write.
         if (name === 'press_keys') {
           throwIfAborted(signal);
           if (!current()) throw Error('任务已失效');
@@ -169,7 +176,7 @@ export function createTrialController(params: TrialParams, keys: string[]) {
             checkpoint.beginSequence(original);
             began = true;
           } else {
-            // 任何新写入前撤回旧进度，直至本次执行返回可信回执。
+            // Withdraw prior progress before any write until this execution returns a trusted receipt.
             checkpoint.sequence.discard();
           }
         }
@@ -183,7 +190,8 @@ export function createTrialController(params: TrialParams, keys: string[]) {
     if (access === 'read') return { levels: initial.stack.levels, prints: 0, display: !!initial.frame?.display };
     if (!task || !ledger) return;
     const progress = ledger.progress();
-    // 有的补充步骤会恢复原先的栈形。不能因为前缀已满足同一终态就跳过未执行的已审步骤。
+    // A supplement can restore the same stack shape. Even a matching prefix
+    // cannot skip approved steps that have yet to run.
     if (approved && progress.steps.length !== approved.length) return;
     return sequenceGoals(task, initial, progress);
   }
@@ -209,7 +217,8 @@ export function createTrialController(params: TrialParams, keys: string[]) {
       if (open && review && (!task || supplement) && initial && !unavailable) {
         const scene = initial.issue === 'shutdown' ? { shutdown: true as const, depth: initial.identities.length }
           : sceneFrom(initial, { ready, cas });
-        // 审阅可能持续很久。缺少单调输入计数时，屏幕相同也无法排除移除后按原值重录。
+        // Review may take time. Without a monotonic input count, a matching screen cannot rule out removal
+        // and reentry of the same value.
         if (!scene || initial.device?.inputRevision === undefined) return rejected(total, null, 'invalid_baseline', '无法确认设备的完整现场。');
         const prefix = supplement ? ledger?.progress() : undefined;
         let proposal: SequenceProposal | SequenceReply;
@@ -223,7 +232,8 @@ export function createTrialController(params: TrialParams, keys: string[]) {
           proposal = draftSequence(activeIntent, input, scene, [], trace);
         }
         const previous = !supplement ? checkpoint?.sequence.latest() : undefined;
-        // 仅允许复制或读取仍在原位且来自同一已核实任务的新增层。每轮重新审阅，不能继承旧打印权限。
+        // Only copy or read new levels still in place from the same verified task. Review each turn without
+        // inheriting print rights.
         if ('result' in proposal && previous?.verified && sameSequenceScene(previous.progress.snapshot, initial)) {
           const n = previous.trial.task?.goals.length ?? 0;
           const refs = initial.identities.slice(0, n).map((identity, i) => ({ level: i + 1, identity, access: 'read' as const }));
@@ -234,7 +244,8 @@ export function createTrialController(params: TrialParams, keys: string[]) {
         }
         trace?.check('draft', proposal);
         if ('result' in proposal) return proposal;
-        // 等待审批时不持锁。评审器只收到副本，回调不能改写步骤或增加授权。
+        // Release the lock for review and pass a copy so the callback cannot
+        // rewrite steps or expand authorization.
         const draft = proposal;
         const reply = await observeStage(trace, 'approval',
           () => abortable(review.confirm(structuredClone(draft), signal ?? new AbortController().signal), signal),
@@ -248,7 +259,8 @@ export function createTrialController(params: TrialParams, keys: string[]) {
             ? '补充操作未获确认，未发送补充按键。' : '本次操作未获确认，未发送按键。');
         }
         if (draft.wake) {
-          // 仅此处能消耗单次开机许可。无回执或复核失败均封锁本轮，不进入模型补救。
+          // Spend the one-time power-on permission only here. A lost receipt or failed recheck blocks this
+          // turn without a model retry.
           unavailable = true;
           if (began || initial.issue !== 'shutdown' || !device || !supportsSequence(host)) {
             return rejected(total, null, 'wake_unavailable', '无法确认本次开机许可或宿主能力。');
@@ -263,7 +275,8 @@ export function createTrialController(params: TrialParams, keys: string[]) {
           initial = observed = awake;
           unavailable = false;
         }
-        // 新确认覆盖整题的累计效果。用已核实的快照接续，发键仍严格限于刚批准的后缀。
+        // Approval covers cumulative effects. Continue from the verified
+        // snapshot, sending only the newly approved suffix.
         approved = prefix ? [...prefix.steps.map(s => s.op), ...proposal.steps] : proposal.steps;
         task = proposal.task;
         ledger = createSequenceLedger(initial, authority, prefix);
@@ -284,16 +297,17 @@ export function createTrialController(params: TrialParams, keys: string[]) {
       return executor.execute({ ...call, arguments: input });
     };
     const delivery = sequenceDelivery(call.id, call.arguments, await run(), wake);
-    // 开机后真实模式不符也必须停止，不能再按“尚未写入”让模型重提。
+    // A mode mismatch after power-on must stop execution. The model cannot resubmit as if nothing was sent.
     if (wake && delivery.event.result.status === 'rejected') unavailable = true;
     params.log?.write('tool_result', { ...meta, ...delivery.event, durationMs: Date.now() - started });
     params.onEvent?.(delivery.event);
-    // 交给检查点的只含已确认操作的名称，不把失败或尚未执行的后缀记为完成。
+    // Record only confirmed action names in the checkpoint. Never mark failed or unexecuted steps complete.
     if (ledger && initial && turn.current() && (began || !checkpoint)) {
       const progress = ledger.progress();
       const latest = progress.steps.at(-1);
       if (latest && delivery.event.result.status === 'completed') {
-        // 比较所有已完成段的终点，防止跨段来回换栈。按依赖而非数值判等，打印和生成另计。
+        // Compare every segment endpoint by dependency to prevent stack cycles. Count prints and random
+        // generation separately.
         const state = stateOf(progress.steps);
         stagnant = seen.has(state);
         seen.add(state);

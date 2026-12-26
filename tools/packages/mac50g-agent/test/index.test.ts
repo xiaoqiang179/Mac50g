@@ -40,7 +40,7 @@ test("入口拒绝单次请求和已移除的参数，不启动服务或回显�
     const { status, stdout, stderr } = launch(...args);
     assert.equal(status, 1, args.join(" "));
     assert.equal(stdout, "");
-    assert.match(stderr, /--web|未知参数/);
+    assert.match(stderr, /--web|Unknown option/);
     assert.ok(!stderr.includes(prompt));
   }
 });

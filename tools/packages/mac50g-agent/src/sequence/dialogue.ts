@@ -4,28 +4,32 @@ import type { SequenceEvidence, SequenceTask } from '../task-verification.js';
 import type { SequenceScene } from './preflight.js';
 import { MAX_SEQUENCE_STEPS, sequenceTool, sequenceToolAfter } from './input.js';
 
-// 只有隔离控制器能注入。未提供可信目标时仍能问清需求，模型不能自行构造权限或开关。
+// Only an isolated controller can inject this. The model can clarify missing
+// goals but cannot create grants or switches.
 export interface SequenceTrial {
   revision: string;
   ready: boolean;
   task?: SequenceTask;
-  // 仅本机可把这轮补充接到同一待办。与旧任务无关的新问题不能自动拼接。
+  // Only the host can attach a clarification to the same pending task.
+  // Keep unrelated new questions separate.
   continuation?: boolean;
-  // 引用上一版已核实的栈层。只核实对象归属，所有动作仍由本轮许可重新批准。
+  // Check ownership of the previously verified level only. This turn must authorize every action again.
   reference?: string;
-  // 页面核准的完整提案只能恢复原后缀。检查点不记录自动执行偏好。
+  // Resume only the approved proposal's original suffix. Keep the Auto-run setting out of checkpoints.
   reviewedSteps?: import('./input.js').SequenceStep[];
   readOnly?: boolean;
   cas?: SequenceScene['cas'];
 }
 
-// 评测、网页及直接调用 runAssistant 都须在接触外部服务前拒绝非脚本提供者。
+// Trials must reject live providers before external access, including through evaluations, the web, and
+// direct runAssistant calls.
 export function isTrialProvider(name: string) {
   return ['script', 'mock', 'offline', 'fake'].includes(name);
 }
 
 export const finishClaim = z.strictObject({
-  // 原始字段只核验已批准的设备效果，不能用它们替代原题核对或用户答复。
+  // Raw fields verify approved device effects. The model must still check
+  // the original request and answer the user.
   values: z.array(z.string().min(1)).max(256)
     .describe('从栈顶起逐层照录全部新增结果的原始 value，不含保留的旧层。只读时填所有层。'),
   prints: z.int().min(0).max(24).describe('整题各段已确认的打印总次数。'),
@@ -42,7 +46,8 @@ export const finishClaim = z.strictObject({
 });
 export type FinishClaim = z.infer<typeof finishClaim>;
 
-// 请求补提案本身没有操作参数，也不签发写入许可。只在已核实的常规审阅后提供一次。
+// A supplement request carries no actions or write permission. Offer it
+// once after a verified ordinary review.
 export const finishWithSupplement = finishClaim.extend({
   requestSupplement: z.boolean().optional().describe(
     '明确缺少用户要求的设备操作且可以安全补做时，列为 missing 并置 true，下一轮仅提议新增步骤重新审阅。' +
@@ -57,7 +62,7 @@ function finishDescription(execution?: SequenceEvidence['execution']) {
     'evidence 填编号本身。finding 只能插入本项列出的栈值。answer 可直接用 {{fM}} 插入已申报的终栈值。',
     '使用 {{sN.M}} 插入中间值时，须在 evidence 中写明 sN.M，不要只写 sN。不能引用历史或未执行的操作。',
   ];
-  // 这里只给本次执行事实，不能从许可向模型泄露预设目标或参考步骤。
+  // Expose only actual execution facts. Never leak preset goals or reference steps from the authorization.
   if (execution) lines.push(
     '区分动作发生的时机和输出项目的排列顺序。原题有先后条件时，单独引用前后动作的实际步号核对。' +
     '已经违反的时序标为 missing，答复说明实际经过，不得重做来掩盖。',
@@ -87,7 +92,8 @@ interface DialogueState {
   completedSteps?: number;
 }
 
-// 末轮声明和追问都是本地消息，绝不交给设备或当作任意 MCP 调用。
+// Keep final declarations and clarifications local. Never forward them to
+// the device or dispatch them as MCP calls.
 export function dialogueTools({ access, observed, complete, resolving, canRecap, execution, canSupplement, completedSteps = 0 }: DialogueState) {
   const tools = [
     tool('ask_user', '缺少必要信息时只提出一个具体问题，不执行任何操作。', question),

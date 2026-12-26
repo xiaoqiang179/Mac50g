@@ -18,7 +18,8 @@ export function openSequenceTurn(checkpoint: Checkpoint | undefined, trial: Sequ
   const { task, revision, reference } = trial;
   if (resume) {
     const record = checkpoint?.sequence.latest();
-    // 版本号相同仍须比对原话、输入、目标、次数和限额。不能只凭版本号重用许可。
+    // Even matching revisions require matching wording, inputs, goals,
+    // counts, and limits before reusing permissions.
     if (!task || !record || !trial.ready || trial.readOnly || record.verified ||
         !record.progress.snapshot.device?.ownerVerified ||
         record.progress.snapshot.device.inputRevision === undefined ||
@@ -33,11 +34,13 @@ export function openSequenceTurn(checkpoint: Checkpoint | undefined, trial: Sequ
     if (!record?.verified || reference !== record.trial.revision || reference === revision ||
         !task || task.permit.intent !== intent || !grants?.length || trial.readOnly ||
         grants.some(g => record.progress.snapshot.identities[g.level - 1] !== g.identity)) return;
-    // 只交付上轮现场。新任务不继承旧输入、生成、打印或改写权限。
+    // Pass only the previous state. The new task inherits no input,
+    // generation, printing, or overwrite permissions.
     return { current, reference: record.progress.snapshot };
   }
   if (task && !trial.readOnly && task.permit.intent === intent && !checkpoint?.sequenceUsed(revision)) {
-    // 本机已核准的新题生效时撤回旧写入许可，尚未发键不替换复盘记录。
+    // Revoke old write access when a new task is approved locally. Keep
+    // the recap until the first key is sent.
     checkpoint?.sequence.discard();
   }
   return { current };
@@ -47,7 +50,8 @@ export function restoreSequence(record: SequenceRecord, fresh: SequenceObservati
   const { snapshot, steps, blocked, uncertain, receipts = [] } = record.progress;
   if (uncertain) {
     if (!fresh.stack || !reconcileUnknownStep(snapshot, fresh, uncertain.attempted, uncertain.writeID)) return;
-    // 只有批次及副作用均已补证，才能把这次新读回并入原任务，不能采用失联时的尝试记录。
+    // Merge fresh readback only after confirming the batch and its effects. Discard
+    // the unconfirmed attempt from the disconnect.
     const receipt = { step: steps.length + 1, stack: fresh.stack };
     return { steps: [...steps, uncertain.step], receipts: structuredClone([...receipts, receipt]), snapshot: fresh, blocked: false };
   }

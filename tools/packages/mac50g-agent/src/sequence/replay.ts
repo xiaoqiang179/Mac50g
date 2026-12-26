@@ -7,7 +7,8 @@ export interface SequenceExecutor {
   execute(input: unknown, signal?: AbortSignal): Promise<SequenceReply>;
 }
 
-// 只读实现不持有客户端或锁。样本在构造时复制并校验，以免调用者事后改写现场。
+// Read-only replay has no client or lock. Copy and validate samples on
+// construction to prevent later changes by callers.
 export class SequenceReplay implements SequenceExecutor {
   private readonly samples: z.infer<typeof sequenceRecordSchema>[];
   private cursor = 0;
@@ -35,7 +36,7 @@ export class SequenceReplay implements SequenceExecutor {
     const mismatch = request.steps.findIndex((s, i) => !sameStep(s, sample.input.steps[i]));
     if (mismatch !== -1) return rejected(total, mismatch + 1, 'replay_mismatch', '操作与回放记录不符');
     this.cursor++;
-    // 丢失回执时不允许再消费下一条写入记录，尤其不能重放随机生成或打印。
+    // A lost receipt blocks the next recorded write. Never replay random generation or printing.
     this.uncertain = sample.reply.result.status === 'unknown';
     return sample.reply;
   }

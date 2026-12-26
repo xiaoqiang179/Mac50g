@@ -1,8 +1,8 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
-// 宿主 JSON-RPC 工具的白名单子集接口；ControlSocketClient 在结构上满足它，
-// 测试可注入假实现。
+// ControlSocketClient satisfies this limited host JSON-RPC interface structurally,
+// so tests can substitute a fake.
 export interface ControlClient {
   request<T = unknown>(
     method: string,
@@ -11,7 +11,7 @@ export interface ControlClient {
   ): Promise<T>;
 }
 
-// 长按键序列可能阻塞宿主（press_keys 内部按键间隔 sleep），使用更大的超时。
+// Allow extra time for long sequences because press_keys sleeps between keys on the host.
 const PRESS_KEYS_TIMEOUT_MS = 120_000;
 
 const emptySchema = z.object({}).strict();
@@ -187,7 +187,7 @@ const TOOLS: ToolSpec[] = [
   },
 ];
 
-// 把 MCP 工具参数映射为宿主 JSON-RPC 调用并返回宿主结果。纯逻辑、可独立测试。
+// Map MCP arguments to host JSON-RPC and return the host result independently of the transport.
 export async function handleTool(
   client: ControlClient,
   name: string,
@@ -227,7 +227,7 @@ export async function handleTool(
     case "read_printer":
       return client.request("read_printer");
     case "cancel":
-      // 仅在明确请求后才封写，保留原来的临时取消语义。
+      // Block further writes only on explicit request to preserve temporary cancellation behavior.
       if (args.stopInput === true) {
         if (!owner) throw new Error("stopInput requires token");
         return client.request("cancel", { ...owner, stopInput: true });
@@ -245,7 +245,7 @@ export async function handleTool(
 }
 
 export function registerTools(server: McpServer, client: ControlClient): void {
-  // 宿主每个 RPC 都会重新建连。整个 MCP 连接结束时才归还本连接获得的锁。
+  // Each host RPC opens a new connection. Return acquired locks only when the entire MCP connection closes.
   const owned = new Set<string>();
   let closed = false;
   async function release(token: string) {
@@ -253,7 +253,7 @@ export function registerTools(server: McpServer, client: ControlClient): void {
     try {
       await client.request("unlock_input", { token }, 2_000);
     } catch {
-      // 宿主不可达时由锁的有效期兜底。
+      // Lock expiry covers an unreachable host.
     }
   }
   server.server.onclose = () => {

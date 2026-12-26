@@ -4,12 +4,15 @@ import { homedir } from 'node:os';
 import { TraceEncoder } from './trace-log.js';
 import { join, resolve } from 'node:path';
 
-// 单次对话的持久化 JSONL 记录。每次助手运行创建一个文件，逐条追加带时间戳的结构化
-// 事件（路由、模型请求/响应、用量、工具调用与结果、读回证据、最终结果），供排查
-// 模型为何失败。API Key 等凭据不得写入记录。
+// Write one JSONL file per run with timestamped routing, model requests and
+// responses, usage, tool calls and results, readbacks, and final outcomes.
+// Keep API keys and other credentials out of diagnostic traces.
 
 export interface ConversationLog {
-  /** 仅本地记录器接收调试详情，评测和外部摘要观察者默认不接收。 */
+  /**
+   * Only the local logger receives debug details by default. Evaluations and external observers
+   * get summaries.
+   */
   readonly trace?: boolean;
   readonly runId: string;
   readonly file: string;
@@ -77,7 +80,7 @@ export async function openConversationLogOrWarn(
     return await openConversationLog(start, directory);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    console.error(`mac50g-agent 无法创建对话记录：${message}`);
+    console.error(`mac50g-agent could not create the conversation log. ${message}`);
     return undefined;
   }
 }
@@ -88,6 +91,6 @@ export async function flushConversationLog(log: ConversationLog | undefined): Pr
     await log.flush();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    console.error(`mac50g-agent 对话记录写入失败：${message}`);
+    console.error(`mac50g-agent could not write to the conversation log. ${message}`);
   }
 }

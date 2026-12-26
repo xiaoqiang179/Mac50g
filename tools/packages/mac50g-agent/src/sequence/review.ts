@@ -14,7 +14,7 @@ import { rejected } from './validation.js';
 export interface SequenceProposal {
   intent: string;
   wake?: true;
-  // 补充审阅只展示本次拟发送的步骤和副作用，结果层仍按整道题计算。
+  // Show only new steps and effects for supplemental review. Compute result levels for the whole task.
   completedSteps?: number;
   steps: SequenceStep[];
   task: SequenceTask;
@@ -26,14 +26,16 @@ export interface SequenceProposal {
 }
 
 export interface SequenceReview {
-  // 仅本机可配置。确认前没有任何写权限，确认也不能替代再次核实设备和获准步骤。
+  // Host configuration only. Approval is required before writing and
+  // never replaces a fresh state and step check.
   confirm(proposal: SequenceProposal, signal: AbortSignal): Promise<boolean>;
   cas?: SequenceScene['cas'];
 }
 
 const outsideReview = (cmd: EncodedCommand) => cmd.effect === 'printStack' || cmd.effect === 'printScreen';
 
-// 从预检使用的命令表生成栈效果。只告知可提案范围，不传递主机权限、参考步骤或现场变量名。
+// Derive stack effects from the preflight table. Expose the proposal scope without grants, reference steps,
+// or local variable names.
 export function reviewGuidance(cas: SequenceScene['cas']) {
   const groups = new Map<string, string[]>();
   for (const cmd of knownCommands()) {
@@ -81,7 +83,8 @@ export function draftSequence(intent: string, input: SequenceInput, scene: Revie
   const actions = compiled.steps.flatMap(step => step.actions);
   const generations = actions.flatMap(a => a.type === 'cmd' &&
     (a.command.name === 'RANM' || a.command.name === 'RAND') ? [a.command.name] : []) as ('RANM' | 'RAND')[];
-  // 所有生成动作逐个送审。整栈和屏幕打印、替换旧对象均不在普通审阅范围内。
+  // Review each random generation. Printing the stack or screen and
+  // overwriting existing objects need separate authority.
   if (actions.some(a => a.type === 'cmd' &&
       outsideReview(a.command)) || stack.some(g => g.access !== 'read')) {
     return rejected(total, null, 'unreviewable', '本次操作超出旧栈或打印审阅范围。');
@@ -103,7 +106,8 @@ export function draftSequence(intent: string, input: SequenceInput, scene: Revie
   const prints = effects.prints.map(p => p.kind === 'object' ? render(p.target) : p.kind);
   const generated = prepared.generated.map(render);
   if (prior) {
-    // 重复发起同一生成时只有本次序号不同。保留参数中的来源和随机对象编号，不能误拒不同维度的生成。
+    // Identical generation requests differ only in ordinal. Keep argument provenance and random IDs to
+    // distinguish different dimensions.
     const sources = prepared.generated.map(ref => 'cmd' in ref ? render({ ...ref, generation: undefined }) : render(ref));
     const repeated = (items: string[], count = 0) => items.slice(count).some(item => items.slice(0, count).includes(item));
     if (repeated(prints, prior.prints?.length) || repeated(sources, prior.generations?.length)) {
@@ -117,7 +121,8 @@ export function draftSequence(intent: string, input: SequenceInput, scene: Revie
     task: { permit, goals }, operations, goals: results, prints, generations: generated, preservedDepth };
 }
 
-// 已执行部分只参与累计预检，不能随补充提案再次送入设备。原有旧栈访问范围和开机占用的额度不可扩大。
+// Use completed steps only in cumulative preflight. Never resend them or expand old
+// stack rights or the key budget spent on wake.
 export function draftSupplement(task: SequenceTask, done: SequenceStep[], input: SequenceInput, scene: SequenceScene,
     trace?: SequenceTrace): SequenceProposal | SequenceReply {
   const { permit } = task;

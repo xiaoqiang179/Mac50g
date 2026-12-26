@@ -1,7 +1,8 @@
 import type { Checkpoint } from './checkpoint.js';
 import type { ConversationMessage } from './providers/provider.js';
 
-// 以完整助手轮为界，避免孤立的 tool_result，保留近期签名、图像和工具编号。
+// Trim at whole assistant turns to pair tool_result events and retain
+// recent signatures, images, and tool IDs.
 export function compactMessages(
   messages: ConversationMessage[], initial: number, checkpoint: Checkpoint,
 ) {
@@ -17,7 +18,8 @@ export function compactMessages(
   const retained: ConversationMessage[] = [];
   for (let i = 0; i < groups.length - 6; i++) {
     const turn = messages[groups[i]];
-    // 同轮可能还有其他工具，必须连同原始签名、所有回执和 LCD 一起保留，不能只摘出栈顶。
+    // Other tools may share the turn. Keep the original signature, all
+    // receipts, and the LCD with the full stack.
     if (turn.role === 'assistant' && turn.toolCalls.some(call => call.name === 'execute_sequence')) {
       retained.push(...messages.slice(groups[i], groups[i + 1]));
     }

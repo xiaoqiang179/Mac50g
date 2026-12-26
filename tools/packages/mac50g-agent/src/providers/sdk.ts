@@ -9,12 +9,12 @@ type Request = Parameters<LLMProvider['complete']>[0];
 
 type ModelSettings = Pick<Parameters<typeof streamText>[0], 'maxOutputTokens' | 'providerOptions'>;
 
-// 同一上限涵盖思考和正文。Flash 评测在发出请求前按此预留费用。
+// The limit includes reasoning and answer text. Flash evaluations reserve that cost before dispatch.
 export const outputLimit = 16_384;
 
 function modelSettings(name: ProviderName): ModelSettings {
   if (name === 'claude') {
-    // Anthropic 适配器会把思考预算加回 max_tokens。
+    // The Anthropic adapter adds the reasoning budget back to max_tokens.
     const budgetTokens = 4096;
     return {
       maxOutputTokens: outputLimit - budgetTokens,
@@ -24,11 +24,11 @@ function modelSettings(name: ProviderName): ModelSettings {
   if (name === 'deepseek') {
     return { maxOutputTokens: outputLimit, providerOptions: { deepseek: { thinking: { type: 'enabled' } } } };
   }
-  // OpenAI 推理模型的 Chat Completions 不接受通用适配器生成的 max_tokens。
+  // OpenAI reasoning models reject the generic adapter's max_tokens in Chat Completions.
   return { providerOptions: { openai: { reasoningEffort: 'medium', max_completion_tokens: outputLimit } } };
 }
 
-// 只声明可选工具，不提供 execute。执行权始终由本地串行循环持有。
+// Omit execute from tool declarations. Only the local serial loop can run operations.
 function declarations(tools: MCPToolInfo[]): ToolSet {
   return Object.fromEntries(tools.map(tool => [tool.name, {
     description: tool.description,
@@ -39,7 +39,8 @@ function declarations(tools: MCPToolInfo[]): ToolSet {
 const argumentsObject = z.record(z.string(), z.unknown());
 const providerFailure = z.object({ message: z.string().trim().min(1) });
 
-// 兼容适配器会把缺报的分项填成 0。保留实际报告值，不能凭空认定没有推理或缓存命中。
+// Compatible adapters fill absent usage fields with zero. Retain reported values so missing reasoning and
+// cache data stay unknown.
 const tokens = z.number().int().nonnegative().nullish();
 const chatUsage = z.object({
   prompt_tokens: tokens, completion_tokens: tokens, prompt_cache_hit_tokens: tokens,
@@ -67,7 +68,7 @@ function reportedUsage(name: ProviderName, usage: LanguageModelUsage): ModelUsag
 
 function streamError(error: unknown): Error {
   if (error instanceof Error) return new ModelError('model_request_failed');
-  // 流中错误可能是普通对象。仅提取消息，不将请求参数或完整对象带入日志。
+  // Stream errors can be plain objects. Extract only the message to keep request details out of the log.
   const parsed = providerFailure.safeParse(typeof error === 'string' ? { message: error } : error);
   return new ModelError('model_request_failed', parsed.data?.message);
 }
@@ -87,7 +88,7 @@ export async function streamCompletion(
     abortSignal: request.signal,
     maxRetries: 0,
     ...modelSettings(name),
-    onError: () => {}, // 由下方流统一抛出，避免 SDK 默认打印请求上下文。
+    onError: () => {}, // Throw in the stream below so the SDK never logs request context by default.
   });
 
   let usage: ModelUsage | undefined;
@@ -107,10 +108,11 @@ export async function streamCompletion(
   throwIfAborted(request.signal);
   const reason = await result.finishReason;
   if (reason === 'length') throw new ModelError('model_truncated');
-  // 传输中断也可能留下可解析的 JSON，只有明确结束的轮次才能交给本机执行。
+  // Interrupted streams may still yield valid JSON. Only explicitly finished turns can reach the executor.
   if (reason !== 'stop' && reason !== 'tool-calls') throw new ModelError('model_request_failed');
 
-  // 兼容地址可能把请求转到另一型号。若响应报告了型号，也须准入后才能放行工具调用。
+  // Compatible endpoints can reroute requests. Check any reported model against
+  // the allowlist before accepting tool calls.
   const receipt = await result.response;
   if (receipt.modelId) requireModel(name, receipt.modelId, needsVision);
   const calls = (await result.toolCalls).map(call => {
@@ -128,7 +130,7 @@ export async function streamCompletion(
   if (usage) response.usage = usage;
 
   if (name === 'claude' && calls.length) {
-    // SDK 保留思考签名、隐藏块和工具顺序，下一轮原样带回。
+    // Replay SDK reasoning signatures, hidden blocks, and tool order unchanged on the next turn.
     const assistant = receipt.messages.find(message => message.role === 'assistant');
     if (assistant) response.replay = { assistant };
   } else if (name === 'deepseek') {

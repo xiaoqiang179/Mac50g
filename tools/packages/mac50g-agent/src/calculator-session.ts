@@ -23,7 +23,7 @@ export interface SessionRelease {
   unlocked: boolean;
 }
 
-// 快照带令牌才能排除旧锁失效后另一客户端已重新加锁的情况。
+// The snapshot token detects when our lock expired and another client acquired a new one.
 const ownedTools = new Set(["press_keys", "hold_key", "cancel", "read_stack_snapshot"]);
 
 function granted(result: LockResult | undefined): result is LockResult & { token: string } {
@@ -31,7 +31,7 @@ function granted(result: LockResult | undefined): result is LockResult & { token
     (result.ok === undefined || result.ok === true) && (result.locked === undefined || result.locked === true);
 }
 
-/** 持锁句柄只在一次租期内有效，不跨越关闭和重新落锁。 */
+/** A locked handle lasts for one lease. Closing and reacquiring the lock invalidates it. */
 export class CalculatorSession {
   private waiting?: AbortController;
   private lease?: Lease;
@@ -50,7 +50,8 @@ export class CalculatorSession {
       if (this.lease !== lease) throw new Error("计算器会话已结束");
       const remaining = lease.until - performance.now();
       if (remaining <= 0 || lease.closing.signal.aborted) throw new Error("计算器会话已过期");
-      // 终止正在等待的调用，迟到的回执不能交给新会话。任务取消后仍需允许主动释放按键。
+      // Abort pending calls so late receipts cannot reach a new session. Allow
+      // explicit key release after cancellation.
       const signals = [lease.closing.signal];
       if (signal) signals.push(signal);
       if (method !== "cancel" && lease.signal) signals.push(lease.signal);
@@ -64,7 +65,8 @@ export class CalculatorSession {
           throwIfAborted(bound.signal);
         } catch (error) {
           if (method !== "press_keys" || !bound.signal?.aborted) throw error;
-          // 取消可能与部分接收回执同时到达。只给本轮异步包装留出处理回执的机会，不等断线请求。
+          // A partial receipt may race cancellation. Let this turn's wrapper process it without waiting for
+          // a disconnected request.
           const settled = await Promise.race([pending, nextTurn(undefined)]);
           if (this.lease !== lease || lease.closing.signal.aborted || settled === undefined ||
               (settled as { cancelled?: boolean } | null)?.cancelled !== true) throw error;
@@ -106,7 +108,7 @@ export class CalculatorSession {
     const request = this.waiting = new AbortController();
     const bound = bindTimeoutSignal(signal ? AbortSignal.any([request.signal, signal]) : request.signal, ttl);
     try {
-      // 不给底层 lock_input 传停止信号，避免宿主已落锁但 SDK 丢弃带令牌的响应。
+      // Keep the stop signal out of lock_input so the SDK cannot discard a granted lock's token.
       const pending = this.mcp.callTool("lock_input", { ttlMs }) as Promise<LockResult>;
       let result: LockResult;
       try {
@@ -119,7 +121,7 @@ export class CalculatorSession {
         throw error;
       }
       if (!granted(result)) throw new Error("lock_input 没有返回有效 token");
-      // 从请求发出时保守计时，不能把传输延迟加到租期里。
+      // Count the lease from dispatch to avoid treating transport latency as extra time.
       const duration = result.ttlMs ?? ttl;
       const valid = typeof duration === "number" && Number.isSafeInteger(duration) && duration > 0;
       const until = valid ? started + Math.min(duration, ttl) : 0;
@@ -135,10 +137,11 @@ export class CalculatorSession {
   }
 
   private async cleanup(name: "cancel" | "unlock_input", token: string, timeoutMs: number): Promise<boolean> {
-    // 清理使用独立期限。cancel 卡住或被拒绝也必须尝试解锁，解锁失败最后由宿主 TTL 兜底。
+    // Use separate cleanup deadlines. Always try to unlock even if cancel hangs
+    // or fails. The host TTL is the last resort.
     const bound = bindTimeoutSignal(undefined, timeoutMs);
     try {
-      // 序列退出时同时禁止该令牌再写，避免在 cancel 和 unlock 之间收到更早发出的按键。
+      // Block writes with this token on exit so late key requests cannot slip in between cancel and unlock.
       const stopInput = name === "cancel" && this.options.stopInputOnRelease;
       const args = stopInput ? { token, stopInput } : { token };
       const result = await abortable(this.mcp.callTool(name, args, bound.signal), bound.signal) as LockResult;

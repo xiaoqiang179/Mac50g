@@ -12,8 +12,9 @@ export interface EncodedObject {
   names?: string[];
 }
 
-// HP 50g 用户指南 PDF 61。只对指数做整数运算，尾数始终保留原始数字。
-// 精确模式的整数不受实数精度限制，但复数的两个分量总是按实数存储。
+// HP 50g User's Guide, PDF page 61. Use integer arithmetic only for the
+// exponent and preserve every mantissa digit.
+// Exact integers avoid the real-number precision limit. Both complex components always use real storage.
 function digits(text: string, real = false): string[] {
   const [mantissa, exponent] = text.split(/[Ee]/);
   const keys = numberKeys(mantissa).slice(0, -1);
@@ -34,7 +35,8 @@ function digits(text: string, real = false): string[] {
 function scalar(text: string, nested: boolean): string[] {
   if (!text.startsWith('(')) return digits(text);
   const [re, im] = text.slice(1, -1).split(',');
-  // 配对括号由 ROM 插入。嵌在容器中时先退出复数括号，避免下一元素落入虚部。
+  // The ROM inserts paired parentheses. Exit them in a container so the next
+  // element cannot enter the imaginary part.
   return ['leftShift', 'subtract', ...digits(re.trim(), true), 'rightShift', 'space',
     ...digits(im.trim(), true), ...(nested ? ['right'] : [])];
 }
@@ -46,7 +48,8 @@ const operations = new Map([
   ['(', ['leftShift', 'subtract']], [')', ['right']],
 ]);
 
-// 仅允许能在引号中直接输入、自动插入配对括号的内建单参数函数。
+// Accept only built-in unary functions that can be typed inside quotes and
+// insert paired parentheses automatically.
 const functions = new Map([
   ['SIN', ['sine']], ['COS', ['cosine']], ['TAN', ['tangent']], ['SQRT', ['squareRoot']],
   ['ASIN', ['leftShift', 'sine']], ['ACOS', ['leftShift', 'cosine']], ['ATAN', ['leftShift', 'tangent']],
@@ -54,7 +57,8 @@ const functions = new Map([
 ]);
 
 function nameKeys(name: string): string[] {
-  // 不把 ROM 命令当名字，也不靠大小写归一化猜测用户变量。X 用字母键，避免依赖 CAS 的 VX。
+  // Exclude ROM commands and avoid guessing variable case. Use the letter
+  // key for X to avoid depending on CAS VX.
   if (!/^[A-Za-z]\d*$/.test(name) || name === 'e' || name === 'i') {
     throw new Error('变量名只支持单个英文字母和可选数字后缀，不能使用常量或命令名');
   }
@@ -77,7 +81,7 @@ function quoted(tokens: string[], isName: boolean) {
       expression = true;
       i++;
     } else if (operations.has(token)) {
-      // ROM 会把 '+X' 折回名字 X，不能按代数式推演后续步骤。
+      // The ROM reduces '+X' to the name X, so later steps cannot assume an algebraic object.
       const previous = tokens[i - 1];
       if (token === '+' && (!previous || (operations.has(previous) && previous !== ')'))) {
         throw new Error('代数式不支持一元正号');
@@ -89,7 +93,7 @@ function quoted(tokens: string[], isName: boolean) {
       names.add(token);
     }
   }
-  // 单独给数值加引号不会产生代数对象，不能给后续步骤承诺错误的类型。
+  // Quoting a number alone cannot guarantee an algebraic type for later steps.
   if (!isName && !expression) throw new Error('请直接提交数值或变量名，不能用冗余引号或括号当作代数式');
   return { keys: [...keys, 'enter'], names: [...names] };
 }

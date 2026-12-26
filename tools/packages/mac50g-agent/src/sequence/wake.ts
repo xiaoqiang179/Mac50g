@@ -17,7 +17,8 @@ interface WakeRequest {
   trace?: SequenceTrace;
 }
 
-// 只接受本机已审阅的开机前缀。ON 在亮屏时是取消键，等待确认期间自行开机也不能补按。
+// Require a locally reviewed power-on step. ON cancels when awake, so skip
+// it if the calculator woke during review.
 export async function wakeForReview({ before, client, current, keys, signal, trace }: WakeRequest) {
   const session = new CalculatorSession(observeMCP(client, trace), { stopInputOnRelease: true });
   const device = before.device;
@@ -50,7 +51,7 @@ export async function wakeForReview({ before, client, current, keys, signal, tra
     if (receipt.failure) return receipt.failure.inputSent === false ? stale : unknown;
     after = await observeStage(trace, 'wake_read', () =>
       readSequenceSnapshot(tools, { power: 'waking', sessionID, signal }), describeScene);
-    // 单次 tap 必须实际完成，且与这一批的计数相符。只比较层数会漏掉同深换值。
+    // Require one completed tap matching this batch's count. Depth alone misses substitutions.
     if (after.device?.lastWriteID !== writeID || after.device.inputRevision !== device.inputRevision + 1) return unknown;
     if (!current() || after.issue || !after.frame?.main || !after.stack || after.device.modifiers !== 0 ||
         !isDeepStrictEqual(before.identities, after.identities) || !isDeepStrictEqual(before.paper, after.paper)) {

@@ -1,4 +1,4 @@
-// 缺省时沿用中文，兼容未传语言的旧客户端。
+// Keep Chinese as the fallback for legacy clients that omit the language.
 export type Language = 'en' | 'zh-Hans';
 
 export function answerLanguage(language?: Language): string {

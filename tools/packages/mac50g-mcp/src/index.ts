@@ -4,8 +4,8 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { ControlSocketClient, DEFAULT_SOCKET_PATH } from "@mac50g/shared";
 import { registerTools } from "./tools.js";
 
-// mac50g-mcp：把 Mac50g 宿主的 JSON-RPC 白名单工具暴露为 MCP 工具，
-// 经 stdio 供任意 MCP 客户端（Claude Desktop / Cursor / mac50g-agent）调用。
+// Expose the Mac50g host's allowlisted JSON-RPC methods as MCP tools over stdio
+// for clients such as Claude Desktop, Cursor, and mac50g-agent.
 
 async function main(): Promise<void> {
   const socketPath = process.env.MAC50G_CONTROL_SOCKET ?? DEFAULT_SOCKET_PATH;
@@ -14,13 +14,13 @@ async function main(): Promise<void> {
   registerTools(server, client);
 
   const transport = new StdioServerTransport();
-  // StdioServerTransport 不处理父进程的 EOF。主动关闭以触发本连接的锁回收。
+  // StdioServerTransport ignores parent EOF. Close explicitly to release this connection's locks.
   process.stdin.once("end", () => void server.close());
   await server.connect(transport);
 }
 
 main().catch((error: unknown) => {
   const message = error instanceof Error ? error.message : String(error);
-  console.error(`mac50g-mcp 启动失败：${message}`);
+  console.error(`mac50g-mcp failed to start. ${message}`);
   process.exit(1);
 });

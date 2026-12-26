@@ -39,7 +39,8 @@ interface ReadOptions {
   timeoutMs?: number;
 }
 
-// 只发布稳定的一组证据。两次采样之间有输入、焦点移动或 RPL 对象变化就重新观察。
+// Publish one stable evidence set. Resample on input, a focus change,
+// or an RPL object change between reads.
 export async function readBack(
   mcp: MCPToolHandle, settleMs: number, signal?: AbortSignal,
   { checkIdle = true, timeoutMs = 60_000 }: ReadOptions = {},
@@ -76,21 +77,22 @@ export async function readBack(
   }
 }
 
-// 独立清栈及中断补读只返回证据，不向界面发送模型工具事件。
+// Independent stack clearing and post-interruption reads return evidence
+// without sending model tool events to the UI.
 function evidence(display: Display, raw: unknown): ReadBack {
   const rawStack = raw as {
     available?: boolean;
     objectType?: string;
     text?: string;
   };
-  // 代数对象在 agent 侧确定性还原成公式，作为可核对证据。
+  // Decode algebraic objects deterministically in the agent so the formula can be checked.
   const stack = enrichStackResult(rawStack) as typeof rawStack & {
     formula?: string;
     latex?: string;
   };
 
   const displayText = display.available ? display.text : undefined;
-  // 只在确有值时附加，避免给证据对象添加多余的 undefined 键。
+  // Omit absent fields to avoid extra undefined keys in the evidence.
   const stackObj = stack.available
     ? {
         objectType: stack.objectType,

@@ -5,7 +5,7 @@ const position = z.int().positive();
 const count = z.int().nonnegative();
 const knownType = z.enum(['integer', 'real', 'complex', 'list', 'vector', 'matrix', 'algebraic', 'name', 'string']);
 
-// 看见了一个尚不能解码的对象与根本没读到这一层是两种状态。
+// Distinguish an undecodable object from a level that could not be read.
 const level = z.union([
   z.strictObject({ level: position, type: knownType, value: z.string().min(1) }),
   z.strictObject({ level: position, type: z.literal('unknown'), value: z.null() }),
@@ -22,7 +22,7 @@ const display = z.strictObject({
   text: z.string(), softkeys: z.array(z.string()).length(6),
 });
 
-// HP 打印机的原始字节含控制码，不能用解码后的文本长度反推。
+// HP printer bytes include control codes. Decoded text length cannot recover the byte count.
 const printer = z.discriminatedUnion('available', [
   z.strictObject({ available: z.literal(true), text: z.string(), bytes: count })
     .refine(p => p.bytes > 0 || p.text === '', { message: '零字节的纸带增量不能含有文本' }),
@@ -44,11 +44,12 @@ function sameStack(a: z.infer<typeof snapshot>, b: z.infer<typeof snapshot>) {
 
 export const sequenceResultSchema = z.discriminatedUnion('status', [
   z.strictObject({ ...fields, status: z.literal('completed'), stack: sequenceStackSchema, display, printer }),
-  // 拒绝也要能报告空数组和超长数组的原始长度，不能截短成一个看似合理的请求。
+  // Report original array lengths even for rejected empty or oversized input.
+  // Truncation would disguise an invalid request.
   z.strictObject({
     status: z.literal('rejected'), executed: z.literal(0), total: count, steps: z.tuple([]),
     stack: z.null(), display: z.null(), printer: z.null(),
-    // inputSent 描述题目步骤。单独标记预检前的 ON，不能把它算成模型的第一步。
+    // inputSent covers task steps. Record ON before preflight separately from the model's first step.
     error: error.extend({ inputSent: z.literal(false), wake: z.enum(['sent', 'unknown']).optional() }),
   }),
   z.strictObject({ ...fields, status: z.literal('interrupted'), error: error.extend({ inputSent: z.boolean() }) }),
@@ -59,7 +60,8 @@ export const sequenceResultSchema = z.discriminatedUnion('status', [
     if (r.error.step !== null && r.error.step > r.total) fail(['error', 'step'], '错误位置超出提交范围');
     return;
   }
-  // executed 只覆盖连续确认完成的前缀。失去回执也应保留尝试记录，未发键的后缀没有现场。
+  // executed counts only the confirmed prefix. Keep attempts with lost
+  // receipts. Unsent steps have no recorded state.
   if (r.status === 'completed') {
     if (r.executed !== r.total || r.steps.length !== r.total) fail(['executed'], '完成时必须确认所有步骤');
     if (!r.printer.available) fail(['printer'], '纸带基线失效时无法确认副作用');
@@ -82,7 +84,8 @@ export const sequenceResultSchema = z.discriminatedUnion('status', [
 export type SequenceResult = z.infer<typeof sequenceResultSchema>;
 export type SequenceStack = z.infer<typeof sequenceStackSchema>;
 
-// 附件与返回给模型的 JSON 分开。没有对应帧时保留 null，禁止用其他步骤的图片填补。
+// Keep the attachment outside model JSON. Leave a missing frame null
+// instead of substituting another step's image.
 const lcd = z.strictObject({
   type: z.literal('image'), mediaType: z.literal('image/png'),
   data: z.base64().refine(s => s.startsWith('iVBORw0KGgoAAAANSUhEU'), 'LCD 附件缺少 PNG 文件头'),
@@ -100,7 +103,7 @@ export function sameStep(a: SequenceStep, b: SequenceStep): boolean {
   return 'keys' in b && a.keys.length === b.keys.length && a.keys.every((key, i) => b.keys[i] === key);
 }
 
-// 结果必须对应实际提交。只校验已尝试的前缀，不要求后缀存在读回。
+// Match results to the actual submission. Require readback only for the attempted prefix.
 export const sequenceRecordSchema = z.strictObject({ input: sequenceInputSchema, reply: sequenceReplySchema })
   .refine(({ input, reply: { result } }) => result.total === input.steps.length &&
     result.steps.every((s, i) => i < input.steps.length && sameStep(s.op, input.steps[i])),

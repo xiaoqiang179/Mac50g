@@ -8,7 +8,8 @@ import type { SequenceStack } from './result.js';
 type Step = PreparedSequence['steps'][number];
 type Level = SequenceStack['levels'][number];
 
-// 只消除十进制写法差异，完整保留尾数和整数/实数区别。不能用浮点容差认可错误的录入。
+// Normalize decimal spelling only. Preserve all digits and the integer/real
+// distinction. A float tolerance could hide bad input.
 function decimal(value: string, component = false) {
   const [mantissa, exponent] = value.replaceAll('−', '-').split(/[Ee]/);
   const [whole, fraction = ''] = mantissa.replace(/^[+-]/, '').split('.');
@@ -33,7 +34,7 @@ function normalize(value: string) {
 
 function matches({ kind, shape }: Step['checks'][number], { type, value }: Level) {
   if (kind === 'unknown') return true;
-  // 精确除法或开方可能返回代数对象，不能把计算器保留的分式改成小数。
+  // Exact division and roots can yield algebraic objects. Preserve fractions the calculator kept exact.
   if (kind === 'scalar') return ['integer', 'real', 'complex', 'algebraic'].includes(type);
   if (kind !== type || value === null) return false;
   if (!shape) return true;
@@ -48,7 +49,8 @@ export function stackVerifier(plan: PreparedSequence, initial: SequenceObservati
   for (const step of plan.steps) for (const action of step.actions) {
     if (action.type === 'push') inputs.set(action.index + 1, action.object.text);
   }
-  // 预检给 DUP、交换及保留槽传递同一个引用。只在首次出现时绑定实测身份，之后必须逐项吻合。
+  // DUP, swaps, and preserved slots share references. Bind identity at the first
+  // readback and require exact matches thereafter.
   const identities = new Map<ValueRef, string>();
   return (step: Step, after: SequenceObservation): string | undefined => {
     if (!after.stack || step.expected.length !== after.stack.depth ||

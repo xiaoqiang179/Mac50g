@@ -1,8 +1,8 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-// Mac50g 宿主控制接口在 Unix domain socket 上的默认路径（与 script/mac50g-control
-// 的 DEFAULT_SOCKET 一致）。
+// The default Unix domain socket path for the Mac50g control service must
+// match DEFAULT_SOCKET in script/mac50g-control.
 export const DEFAULT_SOCKET_PATH = join(
   homedir(),
   "Library",
@@ -11,7 +11,7 @@ export const DEFAULT_SOCKET_PATH = join(
   "control.sock",
 );
 
-// 宿主侧白名单工具名（CalculatorControlService.swift 暴露的工具）。
+// Host tools allowlisted by CalculatorControlService.swift.
 export const TOOL_NAMES = [
   "get_capabilities",
   "get_status",
@@ -27,8 +27,8 @@ export const TOOL_NAMES = [
   "unlock_input",
 ] as const;
 
-// HP50gKey.rawValue 的 51 个权威键名，与 get_capabilities().keys 一致。
-// 顺序与 HP50gKey.allCases 相同。
+// The 51 authoritative HP50gKey.rawValue names match get_capabilities().keys
+// and follow HP50gKey.allCases order.
 export const HP50G_KEYS = [
   "soft1",
   "soft2",

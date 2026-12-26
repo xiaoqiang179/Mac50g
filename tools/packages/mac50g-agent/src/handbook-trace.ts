@@ -5,9 +5,10 @@ export function traceHandbook(log: ConversationLog | undefined, context: Handboo
   if (!log?.trace) return;
   try {
     const { summary, selection, parts } = context;
-    // 缺少逐块来源时保持原顺序，不能猜测图片与原文的映射。
+    // Keep the original order when per-block sources are missing. Never
+    // guess which image goes with a passage.
     log.write('manual_context', structuredClone({
       phase: 'manual', id: 'original-handbook', query, ...summary, ...(selection ?? { parts }),
     }));
-  } catch { /* 调试器不可修改或阻止本轮资料交付。 */ }
+  } catch { /* Debugging must never change or block delivery. */ }
 }

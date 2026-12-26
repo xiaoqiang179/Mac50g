@@ -6,7 +6,8 @@ export interface PressReceipt {
 export function checkReceipt(value: unknown, keys: readonly string[]): PressReceipt {
   const raw = value as { accepted?: unknown; rejected?: unknown; cancelled?: unknown } | null;
   const accepted = raw?.accepted;
-  // 只记录可确认的连续前缀。乱序、额外按键或缺失回执均不能解释为一次安全的零输入。
+  // Record only a confirmed contiguous prefix. Reordered, extra, or
+  // unacknowledged keys cannot establish zero input.
   if (!Array.isArray(accepted) || accepted.length > keys.length ||
       !keys.slice(0, accepted.length).every((key, i) => accepted[i] === key) ||
       typeof raw?.cancelled !== 'boolean' || !Array.isArray(raw.rejected) || raw.rejected.length) {

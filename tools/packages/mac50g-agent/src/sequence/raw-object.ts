@@ -4,7 +4,8 @@ import { encodeObject } from './object.js';
 const digits = new Map(Array.from('0123456789', c => [numberKeys(c)[0], c]));
 digits.set('decimal', '.');
 
-// 只为审阅草稿还原一个完整数值对象。命令、移位前缀和跨步边界由编译器处理。
+// Recover a single complete numeric object for draft review. The compiler handles
+// commands, shift prefixes, and step boundaries.
 export function decodeRawObject(keys: readonly string[]): string | undefined {
   if (keys.at(-1) !== 'enter') return;
   let i = 0;
@@ -14,12 +15,14 @@ export function decodeRawObject(keys: readonly string[]): string | undefined {
     return true;
   }
 
-  // 尾数和指数各自在末尾按正负键。保留全部数字和小数点，不经过浮点转换。
+  // Apply sign changes at the end of each mantissa and exponent. Keep all digits and the decimal point
+  // without converting to floats.
   function magnitude(): string {
     let text = '';
     while (digits.has(keys[i])) text += digits.get(keys[i++]);
     if (take('negate')) text = '-' + text;
-    // numberKeys 对最多 100 字符的 .小数 自动补 0，达到上限时仅去掉这个可省略的零。
+    // numberKeys prefixes a zero to leading-dot decimals up to 100 characters.
+    // At the limit omit only that optional zero.
     return text.length > 100 ? text.replace(/^(-?)0\./, '$1.') : text;
   }
   function number(): string {
@@ -50,7 +53,8 @@ export function decodeRawObject(keys: readonly string[]): string | undefined {
     } else text = '[' + row() + ']';
   } else text = scalar(false);
 
-  // 以正式编码器为准，禁止忽略多余键、补齐缺键或放宽精度与形状限制。
+  // Require agreement with the production encoder. Never drop or insert
+  // keys or relax precision or shape checks.
   if (!text || i !== keys.length - 1) return;
   try {
     const encoded = encodeObject(text).keys;

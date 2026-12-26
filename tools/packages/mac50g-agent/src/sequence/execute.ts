@@ -48,7 +48,8 @@ interface Continuation {
     uncertain: UncertainWrite | undefined, stacks: SequenceStack[]): void;
 }
 
-// 同一进程抢占同一设备时直接拒绝，不能排队后在已变化的现场执行旧提案。跨进程由宿主锁仲裁。
+// Reject competing in-process calls before a queued proposal can become
+// stale. The host lock arbitrates across processes.
 const running = new Set<string>();
 
 export function sceneFrom(before: SequenceObservation, state: Pick<AuthorizationState, 'ready' | 'cas'>): SequenceScene | undefined {
@@ -83,7 +84,8 @@ async function locked(plan: PreparedSequence, before: SequenceObservation, curre
     const cause = stopped(signal);
     return rejected(total, null, cause.code, cause.message);
   }
-  // 模型思考时不持锁。即使栈和屏幕没变，换纸或重载同一版 ROM 也会使旧授权失效。
+  // Keep the lock free during inference. Replacing paper or reloading the same ROM invalidates approval
+  // even with an unchanged stack and LCD.
   if (!fresh || fresh.issue || !isDeepStrictEqual(before.device, fresh.device) ||
       !isDeepStrictEqual(before.paper, fresh.paper)) {
     trace?.write('sequence_stage', 'recheck', 'rejected', {
@@ -103,7 +105,8 @@ async function locked(plan: PreparedSequence, before: SequenceObservation, curre
 
 function suffix(full: PreparedSequence, offset: number, scene: SequenceScene): PreparedSequence {
   if (!offset) return full;
-  // 此处只能用同一次预检生成的引用映射身份。即使两个独立计算的值一样，也不能认成同一个对象。
+  // Bind identity only through references from the same preflight. Independent results with equal values
+  // may be different objects.
   const prior = new Map<ValueRef, ValueRef>();
   full.steps[offset - 1].expected.forEach((ref, i) => prior.set(ref, { level: i + 1 }));
   const steps = full.steps.slice(offset).map(s => ({
@@ -115,7 +118,10 @@ function suffix(full: PreparedSequence, offset: number, scene: SequenceScene): P
     baseline: { header, stack, identities, screenIdentity } };
 }
 
-/** 一次本机授权对应一份已有的可信现场。控制器可随时撤销，不从模型参数获取版本或额度。 */
+/**
+ * Bind one revocable local grant to a trusted snapshot. Never take revision or limits from
+ * model arguments.
+ */
 export function authorizeSequence(
   observation: SequenceObservation, readState: () => AuthorizationState | undefined,
   continuation?: Continuation,
@@ -140,8 +146,9 @@ export function authorizeSequence(
       const scene = sceneFrom(before, state);
       const origin = continuation ? sceneFrom(continuation.initial, state) : scene;
       if (!scene || !origin) return rejected(total, null, 'invalid_baseline', '缺少可验证的初始设备快照');
-      // 对原始现场重放静态检查，使每次补救仍受同一份输入、按键、随机和打印许可约束。
-      // 只有新后缀可进入实际执行器，错误位置与本次提交相对。
+      // Repeat static checks from the original state so recovery obeys the same entry, key, random
+      // generation, and printing limits.
+      // Execute only the new suffix and report errors relative to this submission.
       const prefix = continuation?.steps ?? [];
       const offset = prefix.length;
       if (offset + total > MAX_SEQUENCE_STEPS) {
@@ -162,8 +169,9 @@ export function authorizeSequence(
         projected: plan.steps.map(s => ({ step: s.step, keys: s.keys, levels: s.checks,
           print: s.print?.kind, generation: s.generation })),
       });
-      // 一步只有一次现场。两个动作连在一起会把错输的对象先消耗掉，事后无法核对来源；
-      // 不擅自拆分或修改模型的步骤，在首键前返回需要调整的位置。
+      // A step has one snapshot. Combining actions could consume an incorrect
+      // object before its origin can be checked.
+      // Report the step to fix before any input. Leave the model's steps intact.
       const packed = plan.steps.find(s => s.actions.length > 1 || (s.actions.length && s.pending));
       if (packed) return rejected(total, packed.step, 'packed_actions', '请将不同录入或命令分步提交，以便逐项核验');
       const checked = startEvidence(plan, before);
@@ -176,7 +184,8 @@ export function authorizeSequence(
         return rejected(total, null, cause.code, cause.message);
       }
 
-      // 在第一个 await 前独占授权。包括锁回执丢失在内，任何不确定状态都不允许自动重放。
+      // Claim the grant before the first await. Any uncertainty, including a lost lock acknowledgment,
+      // blocks automatic replay.
       used = true;
       running.add(sessionID);
       const session = new CalculatorSession(runtime.mcp, { stopInputOnRelease: true });
@@ -198,7 +207,7 @@ export function authorizeSequence(
         finally { running.delete(sessionID); }
       }
       if (released && !released.unlocked && reply.result.status === 'completed') {
-        // 现场已保存，但交还输入权的回执丢失，不能让下一轮立即重新写入。
+        // The state was saved but release is unconfirmed. Block immediate writes on the next turn.
         latest = previous;
         reply = { lcd: reply.lcd, result: {
           ...reply.result, status: 'unknown', executed: total - 1,
@@ -210,7 +219,8 @@ export function authorizeSequence(
         const { result } = reply;
         const end = offset + result.executed;
         let uncertain: UncertainWrite | undefined;
-        // 仅保存发出后无法确认的一步。按最后可信栈重建层引用，不带入从未发送的后缀。
+        // Save only the single uncertain step. Rebuild level references from the
+        // last trusted stack and omit unsent steps.
         if (result.status === 'unknown' && writeID && result.error.step === result.executed + 1 &&
             ['receipt_lost', 'read_failed', 'release_unknown', 'cancelled', 'timeout'].includes(result.error.code)) {
           const base = sceneFrom(latest, state);
@@ -221,7 +231,8 @@ export function authorizeSequence(
               attempted: { ...local, steps: [step], keyCount: step.keys.length } };
           }
         }
-        // 失败步也可能读到栈，尤其是末步解锁回执丢失时。只有 executed 以内的读回可作答复依据。
+        // Even failed steps can yield a stack, especially after a lost unlock receipt. Only readbacks
+        // within executed support an answer.
         const stacks = result.steps.slice(0, result.executed).map(({ stack }) => {
           if (!stack) throw Error('已确认步骤缺少完整栈');
           return stack;

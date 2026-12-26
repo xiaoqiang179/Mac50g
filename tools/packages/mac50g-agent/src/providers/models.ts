@@ -1,6 +1,7 @@
 import type { LLMProvider } from './provider.js';
 
-// 白名单按接口分别维护。兼容端点返回一个模型名，不代表它支持本接口的思考参数或图片。
+// Keep separate API allowlists. A model name from a compatible endpoint
+// cannot prove reasoning or image support.
 export type ProviderName = 'claude' | 'openai' | 'deepseek';
 
 const models: Record<ProviderName, ReadonlyMap<string, { vision: boolean }>> = {
@@ -46,7 +47,7 @@ export class ModelError extends Error {
 }
 
 export function supportedModels(name: ProviderName, available: string[]): string[] {
-  // 按本地优先级排列，只有未选型号的新配置使用列表首项。
+  // Apply local priority. Only a new configuration with no selection defaults to the first model.
   const listed = new Set(available);
   return [...models[name].keys()].filter(id => listed.has(id));
 }
@@ -60,7 +61,8 @@ export function requireModel(name: ProviderName, id?: string, vision = false): s
   return model;
 }
 
-// 评测和脚本可以不经网页直接进入执行层。内建供应商仍须在清除待办或持锁前核对能力。
+// Scripts and evaluations can bypass the web layer. Check built-in
+// providers before clearing pending work or locking.
 export function checkProvider({ name, model }: LLMProvider, vision = false): void {
   if (name === 'claude' || name === 'openai' || name === 'deepseek') requireModel(name, model, vision);
 }

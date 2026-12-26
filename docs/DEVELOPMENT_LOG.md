@@ -109,3 +109,12 @@ Append corrections with a clear reference to the original claim. See the
 - Checked the document structure and examples, shell syntax and JSON samples.
   Resolved all 125 local links in the eight guides, including 27 fragments, and
   ran the whitespace checks. No evaluation data or grading rules changed.
+
+## 2026-12-26 — 0614 — Make the assistant runtime and command line easier to inspect
+
+- Translated internal comments across the agent, MCP bridge and shared packages,
+  along with help, CLI validation, log-write errors and the corresponding checks.
+  Preserved model prompts, tool descriptions, protocol fields and localized messages.
+- Checked TypeScript syntax tokens against the previous sources, built the agent and
+  dependencies, and ran the CLI and run-control suites. All 15 tests passed with
+  loopback access. Ran CodeGraph sync and the whitespace checks.

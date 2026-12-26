@@ -30,7 +30,7 @@ function newTask(intent: string) {
 }
 type Task = ReturnType<typeof newTask>
 
-// 只留复盘所需的可读字段。凭据、原始对象和截图都不进入可导出的快照。
+// Export only readable recap fields. Exclude credentials, raw objects, and screenshots.
 function observe(task: Task, name: string, args: Record<string, unknown>, result: unknown) {
   if (!result || typeof result !== 'object') return
   const data = result as Record<string, unknown>
@@ -52,18 +52,21 @@ function observe(task: Task, name: string, args: Record<string, unknown>, result
   const write = task.writes.at(-1)
   if (!write) return
   Object.assign(write, current)
-  // 无法仅凭“队列空了”推断按键效果，还需可见的状态变化。
+  // An empty queue alone cannot establish a key's effect. Require a visible state change.
   const changed = (Object.keys(current) as (keyof Observation)[])
     .some(key => current[key] !== undefined && task.before[key] !== undefined && current[key] !== task.before[key])
   if (write.state === 'accepted' && task.idle && !task.obscured && changed) write.state = 'executed'
 }
 
-// 每个计算器会话各持有一个实例，不持久化或还原机器。这里仅复核现场，续算由执行器处理。
-// 隔离网页可共享已消耗版本号，其他待办、现场和操作记录始终按会话创建。
+// One instance per calculator session checks state without saving or
+// restoring the machine. The executor resumes work.
+// Isolated web sessions may share spent revision IDs. Keep pending tasks,
+// state, and action history session-local.
 export function createCheckpoint(usedRevisions = new Set<string>()) {
   let task = newTask('')
   const sequence = createSequenceMemory()
-  // 追问保留原话，不保存设备权限。回答问题后必须由本机会话重新核准。
+  // A clarification keeps the request without device permissions. The local
+  // session must approve again after the reply.
   let question: { original: string; question: string } | undefined
 
   function wrap(mcp: MCPToolHandle): MCPToolHandle {
@@ -84,7 +87,8 @@ export function createCheckpoint(usedRevisions = new Set<string>()) {
         const powerOn = active.poweredOff && active.writes.length === 0 && name === 'press_keys' &&
           requested.length === 1 && requested[0] === 'on'
         if (!release && active.obscured && !powerOn) throw new Error(dialog)
-        // 未知写入只能由序列回执核实，任何命令都不能绕过此处继续输入。
+        // Only a sequence receipt can resolve an unknown write. No command
+        // may bypass this check and continue input.
         if (!release && active.lost) throw new Error(uncertain)
         const write: Write = { tool: name, requested, accepted: [], state: 'requested' }
         active.writes.push(write)
@@ -95,7 +99,7 @@ export function createCheckpoint(usedRevisions = new Set<string>()) {
         active.busy = true
         try {
           const result = await mcp.callTool(name, args, signal) as { accepted?: string[] | boolean; cancelled?: boolean; changed?: boolean }
-          // 宿主明确报告没有发生长按边沿时，不把重复请求当作新按键。
+          // A repeated hold request counts as no new key when the host confirms there was no edge.
           if (name === 'hold_key' && (result?.accepted === false || result?.changed === false)) {
             active.writes.pop()
             active.observation = active.before
@@ -127,7 +131,8 @@ export function createCheckpoint(usedRevisions = new Set<string>()) {
 
   return {
     wrap, sequence,
-    // 首个受控写入才替换复盘内容。等待结果期间移除旧的可恢复凭据，异常退出也不能冒用。
+    // Replace the recap on the first controlled write. Drop old resume credentials while awaiting the
+    // result in case of failure.
     beginSequence(intent: string) {
       question = undefined
       sequence.discard()
@@ -136,11 +141,13 @@ export function createCheckpoint(usedRevisions = new Set<string>()) {
     saveSequence(record: SequenceRecord) {
       const { steps, snapshot, blocked } = record.progress
       const last = task.writes.at(-1)
-      // 开机是单独核实的控制按键，保留在复盘中，不占模型步骤或可恢复的后缀。
+      // Verify the power key separately and keep it in the recap. It
+      // consumes no model step and cannot be resumed.
       const first = task.writes[0]
       const wake = first?.requested.length === 1 && first.requested[0] === 'on' && first.accepted[0] === 'on'
       if (steps.length === task.writes.length - (wake ? 1 : 0) && last && !blocked) {
-        // 仅限正常双读或未知步骤经过批次及副作用核对后。不能从外部输入推测已接收的键。
+        // Record accepted keys only after a stable double read or batch and
+        // side-effect checks for an uncertain step.
         if (last.state === 'unknown') {
           last.accepted = [...last.requested]
           last.error = undefined
@@ -161,7 +168,8 @@ export function createCheckpoint(usedRevisions = new Set<string>()) {
       if (usedRevisions.has(revision)) throw Error('该任务版本已执行。')
       usedRevisions.add(revision)
     },
-    // 尚未核准的澄清只留在本会话，不覆盖已执行任务，不能从客户端历史重建。
+    // Keep unapproved clarifications in this session. They cannot replace an
+    // executed task or be restored from client history.
     sequenceQuestion: () => question && { ...question },
     setSequenceQuestion(value?: typeof question) { question = value && { ...value } },
     begin(intent: string) { sequence.cancel(); question = undefined; task = newTask(intent) },

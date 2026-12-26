@@ -24,11 +24,12 @@ const shutdown = capture.extend({
   shutdownIdentities: z.array(z.string().regex(/^[0-9a-f]{64}$/)).max(MAX_STACK_DEPTH),
 });
 
-// 旧宿主仍可做只读检查。只有宿主实际核验了本次令牌和 ROM 的快照才可供序列执行。
+// Older hosts can serve read-only checks. Execution requires a snapshot
+// whose token and ROM the host actually verified.
 const device = z.object({
   sessionID: z.string().trim().min(1), model: z.literal('HP50g'), rom: z.literal('2.15'),
   ownerVerified: z.literal(true), modifiers: z.int().min(0).max(7),
-  // 无计数的旧宿主仍可执行单轮操作，不能据此确认跨轮现场。
+  // Older hosts without counts can execute one turn but cannot confirm state across turns.
   inputRevision: z.int().nonnegative().optional(), lastWriteID: z.string().min(1).optional(),
 });
 type Device = z.infer<typeof device>;
@@ -77,7 +78,8 @@ function sample(data: z.infer<typeof capture>, depth: number, expectedInput?: st
   const frame = readSequenceDisplay(data.display, expectedInput);
   const paper = readPaper(data.printer);
   const objects = data.available && data.depth === depth ? validateLayers(data.levels, depth) : null;
-  // 未读到的层不能降级成 unknown。弹窗期间即使宿主读到了对象，也不能当作用户栈。
+  // A missing level cannot become an unknown object. Objects read under a
+  // dialog cannot establish the user stack.
   const issue = !frame?.display ? 'missing_display' : expectedInput && !frame.verifiedEntry ? 'entry_mismatch'
     : !frame.main && !frame.verifiedEntry ? 'not_main_stack'
     : !objects ? (data.reason === 'depth_limit' || data.reason === 'nibble_limit' ? data.reason : 'incomplete_stack')
@@ -86,10 +88,11 @@ function sample(data: z.infer<typeof capture>, depth: number, expectedInput?: st
 }
 
 function decode({ frame, paper, objects, issue, device, shutdownIdentities }: Sample): SequenceObservation {
-  // 关机时没有可核实的主屏。摘要仅供审阅和唤醒核对，不解码为用户栈。
+  // An off calculator has no verifiable main screen. Use its summary only for
+  // review and wake checks, never as a decoded stack.
   if (shutdownIdentities) return { ...failure('shutdown'), identities: shutdownIdentities, paper, device };
   if (!objects || (!frame?.main && !frame?.verifiedEntry) || issue === 'entry_mismatch') return { ...failure(issue!), frame, paper };
-  // 先逐字节比较两次快照，再解码。对象标识只用于本机跨步核验，不向模型传原始字节。
+  // Compare both snapshots byte for byte before decoding. Keep raw identities local for cross-step checks.
   const identities = objects.map(value => createHash('sha256').update(value, 'base64').digest('hex'));
   const nibbleCounts = objects.map(value => Buffer.byteLength(value, 'base64'));
   const levels = objects.map((value, i) => ({
@@ -102,7 +105,8 @@ function state(s: Status | null, passive: boolean, power?: ReadOptions['power'])
   if (!s || s.romLoaded !== true) return 'device_unavailable';
   if (s.shutdown === true && (passive || power)) {
     if (idleOff(s, !passive)) return power === 'waking' ? 'busy' : 'shutdown';
-    // 取锁会投递取消旧输入的消息。等 worker 排空后再判断，不能在消息尚未处理时发 ON。
+    // Locking posts a message to cancel old input. Wait for the worker to
+    // drain before deciding whether to send ON.
     if (s.inputLocked === !passive && Array.isArray(s.heldKeys) && !s.heldKeys.length &&
         (s.keyboardPending === true || s.cpuIdle === false)) return 'busy';
   }
@@ -127,7 +131,7 @@ export async function readSequenceSnapshot(
   { timeoutMs = 5000, intervalMs = 100, signal, sessionID, expectedInput, passive = false, power }: ReadOptions = {},
 ): Promise<SequenceObservation> {
   throwIfAborted(signal);
-  // 只读请求不占用输入锁，也不可用来给执行器提供起始授权。
+  // Read-only requests take no input lock and cannot supply initial authorization to the executor.
   if (passive && (sessionID || expectedInput || power)) return failure('invalid_snapshot');
   const timeout = AbortSignal.timeout(timeoutMs);
   const stop = signal ? AbortSignal.any([signal, timeout]) : timeout;
@@ -140,7 +144,8 @@ export async function readSequenceSnapshot(
   try {
     for (;;) {
       const before = await read('get_status') as Status;
-      // ON 入队后允许短暂黑屏。一旦见到亮屏，再关机必须停止，不能重试按键。
+      // Allow a brief blank screen after queuing ON. If the display turns off
+      // again after waking, stop without retrying.
       if (power === 'waking' && before?.shutdown === false) power = undefined;
       const problem = state(before, passive, power);
       const off = !passive && problem === 'shutdown';
@@ -153,7 +158,8 @@ export async function readSequenceSnapshot(
         if (end !== 'busy' && end !== problem) return failure(off || end === 'shutdown' ? 'device_changed' : end!);
         if (!raw.success) return failure('invalid_snapshot');
         const identity = device.safeParse(value);
-        // 不得把其他持锁者或新 ROM 的画面、对象、纸带附到旧任务的失败回执中。
+        // Never attach another lock holder's or ROM's screen, objects, or
+        // paper tape to this task's failure receipt.
         if (sessionID !== undefined && (!identity.success || identity.data.sessionID !== sessionID)) {
           return failure('device_changed');
         }
@@ -180,7 +186,8 @@ export async function readSequenceSnapshot(
       await sleep(intervalMs, stop);
     }
   } catch {
-    // 调用方取消原样传播。断线或超时不使用单次读到的旧现场，更不能回退到逐层拼接。
+    // Propagate cancellation. On disconnect or timeout, never reuse one stale
+    // sample or piece together separate level reads.
     throwIfAborted(signal);
     return failure(timeout.aborted ? issue : 'read_failed');
   }

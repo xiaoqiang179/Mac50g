@@ -26,7 +26,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
   const history = routeUserContent(intent, transcript);
   const reviewing = !!params.sequenceReview;
   let resolving = reviewing && !!pending && !params.turn.resume;
-  // 复盘只能作为本轮的首个动作。即使设备拒绝了提案也不能改用上次记录收尾。
+  // Recap must come first. Even a rejected proposal cannot use an earlier run to finish this turn.
   let canRecap = reviewing && !params.turn.resume;
   let joinedReply = false;
   const content = pending ? JSON.stringify({ pending, current: history }) : history;
@@ -79,7 +79,8 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
   }
   try {
     if (params.turn.resume || params.turn.reference) {
-      // 先短暂持锁双读，解锁后才向模型交付现场。拒绝时不让模型猜测或自行重建旧计划。
+      // Read twice under a short lock, then release before sharing state. On failure, never let the model
+      // reconstruct an old plan.
       if (deviceDisabled(options)) {
         return { ...finish('rejected', english ? 'Device access is disabled.' : '设备已禁用。'), deviceBlocked: true };
       }
@@ -102,7 +103,8 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       const observed = !!last || explicitRead;
       const proof = controller.evidence();
       const complete = !!proof;
-      // 只有主动报告缺项并通过原回执核验后，才给一轮补提案机会。纠错、只读和恢复均不能另增操作。
+      // Offer one supplement after a reported omission and verified original receipt. Corrections, reads,
+      // and resumes cannot add actions.
       const claimOnly = !supplement && (correctingClaim || reviewing && complete && (keys.length > 0 || !!params.turn.resume));
       const canSupplement = reviewing && !params.turn.resume && !correctingClaim && !requestedSupplement &&
         !!proof?.execution && proof.execution.summary.steps < MAX_SEQUENCE_STEPS && iteration + 2 <= max;
@@ -111,11 +113,13 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         .filter(tool => !claimOnly || tool.name === 'finish_task');
       if (iteration === 1) params.log?.write('agent_setup', { system, tools, mode: 'sequence' });
       onEvent?.(status('thinking', language));
-      // 推理与未核准的答复都不能直接流到最终答案，保留供应商回放字段供下一轮使用。
+      // Keep reasoning and unapproved answers out of the final stream. Preserve
+      // provider replay fields for the next call.
       const context = checkpoint ? compactMessages(messages, 1, checkpoint) : messages.slice();
       if (checkpoint) trace?.context(messages, context);
       if (pending && !resolving && observed && !params.turn.resume && !params.turn.reference) {
-        // 只按已确认的续接关系重呈原题。早先 resolve_turn 回执可能已被压缩，新题不得混入旧待办。
+        // Restore the request only for confirmed continuations. A compressed resolve_turn receipt cannot
+        // let old work leak into a new task.
         context[0] = { role: 'user', content: routeUserContent(controller.request(), transcript) };
       }
       const { response, streamedText } = await abortable(requestModel(params,
@@ -126,7 +130,8 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       if (!controller.current()) return stop(interrupted);
       if (claimOnly && response.kind === 'final' && response.text.trim() &&
           corrections < Math.min(1, options?.verificationRetries ?? 1) && iteration < max) {
-        // 没有结构化声明时，仅用同一份可信回执重试一次。忽略未核实的散文，也不把它传给下一轮。
+        // Retry a missing structured claim once with the same trusted evidence.
+        // Discard unverified prose before the next call.
         corrections++;
         stalled++;
         correctingClaim = true;
@@ -171,7 +176,8 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       if (call.name === 'ask_user') {
         const parsed = question.safeParse(args);
         if (!parsed.success || keys.length || params.turn.resume) return invalid();
-        // 未确定是否续接时只更新追问，避免把无关文字并入下次审阅的原题。
+        // Until the relation is known, update only the question to keep
+        // unrelated text out of the next review.
         const joined = pending && pending.original + '\n' + intent;
         const continued = joined && (joinedReply || params.sequenceTrial.continuation || params.sequenceTrial.task?.permit.intent === joined);
         const original = resolving && pending ? pending.original : continued ? joined : intent;
@@ -182,11 +188,13 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       if (call.name === 'finish_task') {
         const parsed = (canSupplement ? finishWithSupplement : finishClaim).safeParse(args);
         if (passive?.issue === 'shutdown' && !keys.length) {
-          // 只读关机状态没有栈和纸带，不能把空申报核验为计算成功。
+          // A passive power-off read has no stack or tape. Empty claims
+          // cannot establish a successful calculation.
           if (!parsed.success || parsed.data.values.length || parsed.data.prints) return invalid();
           return stop(english ? 'The calculator is off. No keys sent.' : '计算器已关机，本次未发键。');
         }
-        // 被动读屏没有计算步骤和打印回执。与执行后的核对共用声明协议，但不能把旧值标为本次计算。
+        // Passive reads share the claim schema but have no steps or prints. Existing values cannot count as
+        // results from this turn.
         const readOnly = reviewing && passive?.stack && !keys.length && !params.turn.resume
           ? { levels: passive.stack.levels, prints: 0, display: !!passive.frame?.display } : undefined;
         const evidence = readOnly ?? proof;
@@ -199,7 +207,8 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         if (verdict?.verified) {
           if (canSupplement && parsed.data && 'requestSupplement' in parsed.data && parsed.data.requestSupplement === true &&
               verdict.review?.completion === 'partial') {
-            // 缺项声明不是授权。保留本次核对，以便用户拒绝或提案不合法时仍能解释已确认的结果。
+            // Missing work grants no permission. Keep the verified portion so it can be explained after
+            // refusal or an invalid proposal.
             supplement = verdict;
             requestedSupplement = true;
             trace?.decision('supplement', 'pending', { completedSteps });
@@ -214,7 +223,8 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
           if (verdict) return finish(verdict.status, verdict.answer, verdict.reason);
           return !parsed.success ? invalid('invalid_claim') : stop(interrupted);
         }
-        // 已有完整设备回执或只读声明只可更正答复，不重新开放写入。未到达许可目标时仍可按原授权补后缀。
+        // A complete receipt or passive read allows answer correction only. An unmet authorized goal can
+        // still use the remaining suffix.
         correctingClaim = !!evidence;
         messages.push({ role: 'tool_result', toolCallId: call.id, name: call.name,
           content: !parsed.success ? '请按 finish_task 结构补全 values、prints、逐项 checks 及给用户的 answer。'
@@ -225,7 +235,8 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       }
       if (call.name === 'read_recap') {
         if (!read.safeParse(args).success) return invalid();
-        // 仅由模型选择复盘。记录直接交付用户，不开设备、不把记录当作下一轮输入或授权。
+        // Only the model chooses this recap. Return it directly without device
+        // access, future input, or authorization.
         const { available, answer } = recap(checkpoint);
         await observeTool(params, { phase: 'agent', iteration }, { id: call.id, name: call.name, args: {} },
           async () => ({ available }));
@@ -241,7 +252,8 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         const scene = await controller.readDisplay(trace);
         if (reviewing) passive = scene;
         if (reviewing && scene?.issue === 'shutdown') {
-          // 被动读屏绝不代按 ON，也不能把未读到的栈表示成空栈。提案仍须另行审阅。
+          // A passive read cannot press ON or report an unreadable stack as empty.
+          // A later proposal needs separate review.
           const view = await observeTool(params, { phase: 'agent', iteration }, { id: call.id, name: call.name, args: {} },
             async () => ({ shutdown: true, stack: null, display: null }));
           explicitRead = true;
@@ -264,7 +276,8 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       if (supplement) {
         trace?.decision('supplement', result.status, { error: result.status === 'completed' ? undefined : result.error });
         if (result.status === 'rejected' && controller.current()) {
-          // 补提案未产生写入。只交付原本已经核实的部分答复，不把此前已执行的步骤说成零输入。
+          // The supplement sent no keys. Return the verified partial
+          // answer without erasing the earlier input.
           checkpoint?.setSequenceQuestion();
           return finish(supplement.status, supplement.answer, result.error.message, supplement.review);
         }
@@ -272,8 +285,9 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       }
       if (result.status === 'rejected') {
         if (result.error.wake === 'unknown') return finish('unknown', result.error.message);
-        // 拒绝时没有发题目按键。不能让空回执抹掉上一段的真实栈，也不能把基线当成执行结果。
-        // 保留短路顺序。已封锁的任务不再消耗纠错次数。
+        // A rejected sequence sent no task keys. Keep the previous stack and never
+        // present a baseline as an execution result.
+        // Preserve short-circuit order so blocked tasks consume no more corrections.
         const reason = controller.blocked() ? 'blocked' : ++stalled >= 2 ? 'stalled' : iteration === max ? 'budget' : undefined;
         trace?.decision('sequence_rejected', reason ? 'rejected' : 'retry', {
           reason: reason ?? 'retry_before_input', stalled, limit: 2, error: result.error,
@@ -285,7 +299,8 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       last = result;
       if (last.status === 'unknown') return finish('unknown', last.error.message);
       if (last.status === 'interrupted') return finish('partial', last.error.message);
-      // 预算展示只计已确认的设备步骤。拒绝的草稿和收尾声明不占步数。
+      // Display only confirmed device steps against the budget. Rejected
+      // drafts and closing claims cost no steps.
       completedSteps += last.executed;
       if (controller.stagnant() && !controller.evidence()) {
         trace?.decision('progress', 'rejected', { reason: 'repeated_scene' });

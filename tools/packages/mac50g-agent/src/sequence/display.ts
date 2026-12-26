@@ -25,7 +25,8 @@ export interface SequenceDisplay {
 export function readSequenceDisplay(value: unknown, expectedInput?: string): SequenceDisplay | null {
   const parsed = frame.safeParse(value);
   if (!parsed.success) return null;
-  // 同一次宿主采样的像素用于稳定性和图形打印核对，PNG 单独交付，不从 OCR 重新绘制。
+  // Use one host sample for stability and graphics checks. Deliver the PNG
+  // separately without redrawing it from OCR.
   const { pixelsBase64, pngBase64 } = parsed.data;
   const pixels = Buffer.from(pixelsBase64, 'base64');
   const png = Buffer.from(pngBase64, 'base64');
@@ -48,9 +49,10 @@ export function readSequenceDisplay(value: unknown, expectedInput?: string): Seq
     if (text !== suffix && !text.endsWith('\n' + suffix)) return result;
     body = text.slice(0, -suffix.length - 1);
   } else if (/(?:^|\n)F1: /.test(text)) return result;
-  // 原始识字区分空位和未识别的标签。只转换前者，不能把后面的键往前挪。
+  // Convert only blank slots. Preserve unrecognized labels and the position of every subsequent key.
   result.display = { text: body, softkeys: softkeys.map(s => s === '[空]' ? '' : s) };
-  // 弹窗、输入行和编辑器可能保留部分状态栏甚至原栈行。只在能确认 RPN 主屏时使用对象。
+  // Dialogs, input lines, and editors can leave parts of the header or old stack visible. Require a
+  // verified RPN main screen.
   const header = parseDisplayHeader(body);
   const draft = elements.some(e => !e.key && e.x === 0 && e.y === 64 && e.height === 8 && !/^1:/.test(e.text));
   const dialog = softkeys.some(s => /^(?:CANCL|CANCEL|OK|YES|NO)$/.test(s));
@@ -60,9 +62,11 @@ export function readSequenceDisplay(value: unknown, expectedInput?: string): Seq
     !elements.some(e => e.selected === true) && mainRegionUnrecognizedRatio < 0.5;
   result.main = stackLayout && !draft && !body.includes('◄');
   if (expectedInput && stackLayout) {
-    // 只有本段键序在当前步留下的单行草稿才可读栈，不能拿它给新序列作起点。
+    // Read the stack only with a single-line draft left by this sequence at this
+    // step. Never start a new sequence from it.
     const line = elements.filter(e => !e.key && e.y === 64 && e.height === 8);
-    // ROM 的光标会闪烁，隐藏时仍须看见紧跟 1: 的完整回显，不能省略任意字符。
+    // The ROM cursor blinks. Even when hidden, the entire echo must appear
+    // immediately after 1: with no omitted characters.
     const rows = body.split('\n');
     const echo = rows.at(-1);
     result.verifiedEntry = line.length === 1 && line[0].x === 0 && line[0].text === echo &&

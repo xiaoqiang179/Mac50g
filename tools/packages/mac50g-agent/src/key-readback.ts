@@ -19,7 +19,8 @@ export function idleOff(status: Status, locked = true) {
     Number.isSafeInteger(status.stackDepth) && status.stackDepth >= 0
 }
 
-// 发送成功只说明 tap 已入队。唤醒过程中即使 LCD 暂时关闭，也必须等最后一键释放。
+// A successful send only queues the tap. Wait for the final release
+// even if the LCD goes dark during wake-up.
 export async function waitForIdle(mcp: MCPToolHandle, timeoutMs: number, signal?: AbortSignal): Promise<Status> {
   const deadline = Date.now() + timeoutMs
   while (true) {

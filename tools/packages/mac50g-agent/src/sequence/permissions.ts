@@ -2,8 +2,9 @@ import { isDeepStrictEqual } from 'node:util';
 import { AuthorizationDenied } from '../authorization.js';
 import type { InputGrant } from './source.js';
 
-// 一律由控制器从本次剩余许可提供，绝不接受模型指定的步骤编号作为打印授权。
-// input 按本机授权表从 1 编号。多结果的 output 按压栈顺序从 1 编号，与最终层号无关。
+// Use only the controller's remaining grant. A model-provided step number cannot authorize printing.
+// Number input from 1 in the local grant. Number multiple outputs from 1 in
+// push order, independently of final levels.
 export type ValueRef = { input: number } | { level: number }
   | { cmd: string; args: ValueRef[]; output?: number; generation?: number };
 
@@ -11,7 +12,8 @@ export type PrintGrant = { kind: 'object'; target: ValueRef }
   | { kind: 'stack'; levels: ValueRef[] } | { kind: 'screen'; identity: string };
 
 export interface SequenceAuthority {
-  // 仅用于展示原题、绑定版本和恢复待办。授权检查只接收下方的结构化许可。
+  // Use the request for display, revision binding, and resume only. Authorization checks consume the
+  // structured grant below.
   intent: string;
   inputs: readonly InputGrant[];
   stack?: readonly { level: number; identity: string; access: 'read' | 'replace' }[];
@@ -29,7 +31,8 @@ export function checkGeneration(grants: SequenceAuthority['generations'], name: 
 }
 
 export function checkPrint(grants: SequenceAuthority['prints'], actual: PrintGrant, index: number) {
-  // 逐份比对已批准的依赖树，重复打印和同形状的不同随机对象不能互相抵扣。
+  // Check each copy against its approved dependency tree. Never substitute repeated prints or same-shaped
+  // random objects for one another.
   if (!grants || !isDeepStrictEqual(grants[index], actual)) {
     throw new AuthorizationDenied('没有对应目标的打印许可，或打印次序、份数不符。');
   }

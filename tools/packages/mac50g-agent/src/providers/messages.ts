@@ -9,7 +9,8 @@ function userMessage({ content }: Extract<ConversationMessage, { role: 'user' }>
 }
 
 function assistantMessage(name: ProviderName, message: Extract<ConversationMessage, { role: 'assistant' }>): AssistantModelMessage {
-  // 供应商的推理字段不可互换，历史里的推理也不能当成普通答复发给另一家。
+  // Reasoning fields are provider-specific. Never replay them as an
+  // ordinary answer to a different provider.
   if (name === 'claude' && message.replay?.assistant) return message.replay.assistant;
   const reasoning = name === 'deepseek' && message.replay?.reasoningContent;
   return {
@@ -26,7 +27,7 @@ function assistantMessage(name: ProviderName, message: Extract<ConversationMessa
 
 export function modelMessages(history: ConversationMessage[], name: ProviderName): ModelMessage[] {
   const messages: ModelMessage[] = [];
-  // Chat Completions 的 tool 内容是文本。先配齐本轮所有工具结果，再附上对应截图。
+  // Chat Completions tool content is text. Pair all results for this turn before appending the screenshots.
   const screenshots: UserModelMessage[] = [];
   for (const item of history) {
     if (item.role !== 'tool_result') {

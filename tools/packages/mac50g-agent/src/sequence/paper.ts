@@ -4,7 +4,7 @@ import { parseLiteral } from './input.js';
 import { sequenceStackSchema, type SequenceResult, type SequenceStack } from './result.js';
 
 const count = z.int().nonnegative();
-// 与 CalculatorReadback.maximumPaperBytes 一致，超过宿主取证上限时不能据截断片段确认。
+// Match CalculatorReadback.maximumPaperBytes. Truncated tape beyond the host limit cannot confirm a print.
 const maxBytes = 1 << 20;
 const paper = z.object({
   available: z.literal(true), paperID: z.string().min(1),
@@ -18,7 +18,8 @@ export function readPaper(value: unknown): Reading {
   const parsed = paper.safeParse(value);
   if (!parsed.success) return null;
   const { paperID, bytes, rawBase64, text, lineCount, graphicsLineCount } = parsed.data;
-  // Buffer 会容忍多种损坏的 Base64 输入。纸带只接受宿主原样发出的完整字节流。
+  // Buffer accepts some malformed Base64 strings. Require the exact
+  // complete byte stream emitted by the host.
   if (rawBase64.length !== Math.ceil(bytes / 3) * 4) return null;
   const raw = Buffer.from(rawBase64, 'base64');
   if (!paperID.trim() || raw.length !== bytes || raw.toString('base64') !== rawBase64 ||
@@ -29,7 +30,8 @@ export function readPaper(value: unknown): Reading {
 
 function change(before: Reading, after: Reading): { delta: PaperDelta; appended?: Buffer } {
   const unknown = { delta: { available: false, text: null, bytes: null } } as const;
-  // 清空重打可能恰好复现旧内容。世代号和原始前缀都相同，才可把后缀归到本次调用。
+  // Clearing and reprinting can recreate old content. Require matching generation
+  // and raw prefix before attributing new tape.
   if (!before || !after || after.paperID !== before.paperID || after.bytes < before.bytes ||
       after.lineCount < before.lineCount || after.graphicsLineCount < before.graphicsLineCount ||
       !after.text.startsWith(before.text)) return unknown;
@@ -39,7 +41,8 @@ function change(before: Reading, after: Reading): { delta: PaperDelta; appended?
   if (!appended.length && (before.text !== after.text || before.lineCount !== after.lineCount ||
       before.graphicsLineCount !== after.graphicsLineCount)) return unknown;
 
-  // Swift 按换行符连接所有物理行。只去掉历史与新增行之间的分隔符，保留本次的空行。
+  // Swift joins physical lines with newlines. Strip only the separator
+  // after the old tape and keep new blank lines.
   const suffix = after.text.slice(before.text.length);
   const text = before.lineCount && suffix.startsWith('\n') ? suffix.slice(1) : suffix;
   return { delta: { available: true, bytes: appended.length, text }, appended };
@@ -59,14 +62,15 @@ function objectLines({ type, value }: SequenceStack['levels'][number], whole: bo
   if (type === 'string') {
     try {
       const text: unknown = JSON.parse(value);
-      // PRST 保留字符串定界符，PR1 只输出内容，空字符串仍发送一组 CR LF。
+      // PRST preserves string delimiters. PR1 prints only the contents. An
+      // empty string still emits one CR LF pair.
       if (typeof text === 'string') return [whole ? '"' + text + '"' : text];
-    } catch { /* 不是已解码的字符串原文，不能凭引号猜测。 */ }
+    } catch { /* Quotes alone cannot identify a decoded string. */ }
     return;
   }
   if (type !== 'vector' && type !== 'matrix' && type !== 'list') return format(type, value);
 
-  // 复数内的逗号不能当列分隔符，实数末尾的小数点和整数精度也不能丢。
+  // Keep commas inside complex numbers, trailing decimal points on reals, and every integer digit.
   const literal = parseLiteral(value);
   if (literal?.kind !== type) return;
   const rows = literal.rows.map(row => row.map(item =>
@@ -79,7 +83,8 @@ function expectedLines(stack: SequenceStack | null, whole: boolean) {
   if (!stack || !sequenceStackSchema.safeParse(stack).success) return;
   if (!whole) return stack.depth ? objectLines(stack.levels[0], false) : undefined;
 
-  // ROM 2.15 的 PRST 从栈底往栈顶打印，矩阵只有首行带层号，末尾另有一个空行。
+  // ROM 2.15 prints PRST from bottom to top. Only the first matrix row
+  // gets a level number. One blank line follows.
   const lines: string[] = [];
   if (!stack.depth) lines.push('Empty Stack');
   for (let i = stack.depth - 1; i >= 0; i--) {
@@ -92,7 +97,8 @@ function expectedLines(stack: SequenceStack | null, whole: boolean) {
 }
 
 function matchesScreen(raw: Buffer, pixels?: Uint8Array) {
-  // PRLCD 在 ENTER 时打印的画面可能仍有命令行。逐位比对提供的真实帧，缺帧或不同均不能确认。
+  // PRLCD may capture the command line on ENTER. Require a bitwise match to the
+  // supplied real frame. A missing frame fails.
   const width = 131, height = 80;
   if (!pixels || pixels.length !== width * height || raw.length !== height / 8 * (width + 4)) return false;
   let offset = 0;
@@ -122,7 +128,7 @@ export function verifyPaperStep(
     }
   } else if (command === 'PR1' || command === 'PRST') {
     const lines = expectedLines(stack, command === 'PRST');
-    // 字节、物理折行和对象都要吻合。未经核实的字符集不能按 UTF-8 代替打印机编码。
+    // Match bytes, physical wrapping, and objects. Never assume UTF-8 for an unverified printer encoding.
     if (!lines || lines.some(line => /[^ -~]/.test(line)) ||
         !appended.equals(Buffer.from(lines.join('\r\n') + '\r\n', 'ascii')) ||
         !matchesPrintedLines(before, after, lines)) {

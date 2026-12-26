@@ -12,18 +12,21 @@ export interface SequenceScene {
   model: string;
   rom: string;
   header: string;
-  // 宿主确认稳定的主栈、空命令行、标准键盘映射、无按住键、修饰键、编辑器或弹窗。
+  // Require a stable main stack, empty command line, standard key map, and no
+  // held keys, modifiers, editors, or dialogs.
   ready: boolean;
   stack: SequenceStack;
-  identities?: readonly string[]; // 栈顶起的原始对象标识，只用于核对旧对象授权。
+  identities?: readonly string[]; // Raw IDs from the top down, only for checking access to existing objects.
   screenIdentity?: string;
   cas?: MathState['cas'];
 }
 
-// 关机只知道需要保护的层数，不能用历史屏幕或假定的设置签发可执行键序。
+// While off, only the protected depth is known. Old screens and assumed
+// settings cannot authorize executable input.
 export type ReviewScene = SequenceScene | { shutdown: true; depth: number };
 
-// 预检只依赖设备和已批准的动作，不用原话重新推断打印、随机或旧栈权限。
+// Check device state and approved actions only. Never reinterpret text to
+// infer print, random generation, or stack rights.
 type EffectLimits = Omit<SequenceAuthority, 'intent'>;
 
 interface Slot {
@@ -36,7 +39,8 @@ interface Slot {
 
 interface PreparedStep extends CompiledStep {
   entry?: NonNullable<ReturnType<typeof pendingEntry>>;
-  // 这是待核验的对象依赖与栈顺序，不包含预测数值，也不能作为设备的读回返回。
+  // These dependencies and stack order await verification. They contain no
+  // predicted values and cannot serve as readback.
   expected: ValueRef[];
   checks: Pick<ValueFacts, 'kind' | 'shape'>[];
   print?: PrintGrant;
@@ -68,7 +72,8 @@ function initial(scene: ReviewScene, permit: EffectLimits): Slot[] {
   }
   return parsed.data.levels.map(({ level, type, value }): Slot => {
     const ref = { level };
-    // 未授权的栈底可原封不动地留在栈上，绝不能把它当作模型缺少的操作数。
+    // Unauthorized bottom levels can stay unchanged. They must never
+    // fill in missing operands for the model.
     if (!grants.some(g => g.level === level)) return { ref, old: level, facts: { kind: 'unknown' } };
     if (value === null) throw Error('无法核对指定旧对象的类型');
     const facts = encodeObject(value);
@@ -93,14 +98,16 @@ function trace(permit: EffectLimits, state: MathState, stack: Slot[], screenIden
         const { effect, inputs, outputs, name } = command;
         const printing = effect === 'print' || effect === 'printStack' || effect === 'printScreen';
         const random = name === 'RANM' || name === 'RAND';
-        // 一步内只读回一次。若同一步夹带其他动作，无法在副作用发生时核实目标或判断重试范围。
+        // One readback per step means combined actions obscure the side-effect
+        // target and the safe scope for retries.
         if ((printing || random) && (step.actions.length !== 1 || step.keys.at(-1) !== command.keys.at(-1))) {
           throw new AuthorizationDenied('打印或随机生成必须单独成步。');
         }
         const start = stack.length - inputs;
         if (start < 0) throw Error('栈中没有足够的操作数');
         const args = stack.slice(start);
-        // PRST 虽不消耗操作数，但它会披露每一层，须逐一核对旧对象的读取许可和身份。
+        // PRST consumes no operands but exposes every level. Check each
+        // existing object's identity and read permission.
         for (const item of effect === 'printStack' ? stack : args) {
           if (!item.old) continue;
           const grant = access.get(item.old);
@@ -118,7 +125,8 @@ function trace(permit: EffectLimits, state: MathState, stack: Slot[], screenIden
           case 'rot': stack.splice(start, 3, b, c, a); break;
           case 'drop': case 'drop2': {
             const removed = stack.splice(start);
-            // 就地计算只能替换旧值，不能先改写再用退格丢掉它的最后一份结果。
+            // An in-place update may replace an existing value. It cannot then use backspace to discard the
+            // last copy of the result.
             for (const slot of removed) {
               if (slot.replaces?.some(level => !stack.some(s => s.replaces?.includes(level)))) {
                 throw new AuthorizationDenied('不得丢弃替换旧栈对象后仅存的结果。');
@@ -133,7 +141,8 @@ function trace(permit: EffectLimits, state: MathState, stack: Slot[], screenIden
             prepared.print = effect === 'print' ? { kind: 'object', target: a.ref }
               : effect === 'printStack' ? { kind: 'stack', levels: stack.map(s => s.ref).reverse() }
               : { kind: 'screen', identity: screenIdentity! };
-            // 草稿仅用于本机展示。签发前必须再走一次完整预检，按顺序逐份核对。
+            // Drafts are for local display only. Repeat full preflight and verify every copy in order
+            // before issuing the grant.
             if (draft) draft.push(prepared.print);
             else checkPrint(permit.prints, prepared.print, prints++);
             break;
@@ -144,7 +153,8 @@ function trace(permit: EffectLimits, state: MathState, stack: Slot[], screenIden
               prepared.generation = ++generations;
             }
             const result = computeFacts(name, args.map(s => s.facts), state);
-            // 复制再运算会让同一个引用反复嵌套。限制展开成本，避免打印目标比对或序列化指数膨胀。
+            // Repeated copies and operations can nest the same reference. Bound expansion to avoid
+            // exponential comparison or serialization costs.
             const nodes = args.reduce((n, arg) => n + (arg.nodes ?? 1), 1);
             if (nodes > 1024) throw Error('对象来源展开后超过核验预算');
             const replaces = [...new Set(args.flatMap(s => s.old ? [s.old] : s.replaces ?? []))];
@@ -168,8 +178,10 @@ function trace(permit: EffectLimits, state: MathState, stack: Slot[], screenIden
   };
 }
 
-// 模型只提交 input。授权和现场由宿主分别提供，不暴露给工具参数。
-// 本函数无 MCP 客户端。所有步骤验证完才返回键序，失败回复绝不携带可执行前缀。
+// The model supplies input alone. State and authorization come separately
+// from the host, outside the tool arguments.
+// Keep MCP out of preflight. Return keys only after all steps pass. A
+// failure must never include an executable prefix.
 export function preflightSequence(input: unknown, permit: SequenceAuthority, scene: SequenceScene): PreparedSequence | SequenceReply {
   const result = projectSequence(input, permit, scene);
   if ('result' in result) return result;
@@ -177,7 +189,8 @@ export function preflightSequence(input: unknown, permit: SequenceAuthority, sce
   return { ...result, baseline: { header, stack, identities, screenIdentity } };
 }
 
-// 审阅只返回依赖关系与打印目标。亮屏后仍须按真实模式完整预检。
+// Review returns only dependencies and print targets. Repeat full
+// preflight in the observed mode after power-on.
 export function previewEffects(input: unknown, permit: EffectLimits, scene: ReviewScene) {
   const prints: PrintGrant[] = [];
   const draft = projectSequence(input, permit, scene, { collect: prints });
@@ -187,7 +200,8 @@ export function previewEffects(input: unknown, permit: EffectLimits, scene: Revi
 export function verifyEffects(input: unknown, permit: EffectLimits, scene: ReviewScene) {
   const checked = projectSequence(input, permit, scene, {});
   if ('result' in checked) return checked;
-  // 生成命令独占一步，产物当时一定在栈顶。即使随后被消耗，也要在审批中显示。
+  // Generation occupies one step and puts the sample at the top. Show
+  // it for approval even if later consumed.
   const generated = checked.steps.flatMap(s => s.generation ? [s.expected[0]] : []);
   return { final: checked.steps.at(-1)!.expected, generated };
 }
@@ -228,7 +242,8 @@ function projectSequence(
       }
       steps.push(result);
     }
-    // 允许获准对象临时交换位置，但不能把旧值埋在新值中间，或改变保留对象之间的次序。
+    // Approved objects may swap temporarily. Keep existing values out of the new
+    // results and preserve their relative order.
     let previous = Infinity;
     for (const { old } of stack) {
       if (old && old >= previous) throw new AuthorizationDenied('旧栈顺序未恢复。');

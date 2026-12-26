@@ -2,16 +2,19 @@ import { HP50G_KEYS } from '@mac50g/shared';
 import { z } from 'zod';
 import type { MCPToolInfo } from '../providers/provider.js';
 
-// 沿用原型的整段边界。按键成本、可执行命令与授权另由设备预检核对。
+// Keep the prototype sequence limits. Device preflight separately checks
+// key costs, command support, and permissions.
 export const MAX_SEQUENCE_STEPS = 24;
 
-// 只辨认原文，不转为 JS 数值。符号、小数点和尾随零会影响设备上的对象。
+// Parse the original text without JS number conversion. Signs, decimal
+// points, and trailing zeros affect device objects.
 const decimal = /[+−-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+−-]?\d+)?/;
 const complex = `\\( *${decimal.source} *, *${decimal.source} *\\)`;
 const scalar = new RegExp(`^(?:${decimal.source}|${complex})$`);
 const operation = /^(?:[A-Za-z_Α-Ωα-ω][A-Za-z_0-9Α-Ωα-ω]*(?:→[A-Za-z0-9_]*)?|→[A-Za-z][A-Za-z0-9_]*|[+−×÷*/^=%!<>∂∫√∑≤≥≠-]|<=|>=|==)$/;
 
-// 引号内只接受单个中缀表达式或名称。相邻操作数不能把多条 RPN 指令藏在同一项中。
+// Accept one quoted infix expression or name. Adjacent operands must never
+// hide multiple RPN operations in one item.
 function algebraic(body: string): string[] | undefined {
   const tokens = body.match(/(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+−-]?\d+)?|[\p{L}_][\p{L}_0-9]*|[^ ]/gu) ?? [];
   let operand = true;
@@ -35,7 +38,7 @@ function algebraic(body: string): string[] | undefined {
   return !operand && depth === 0 ? tokens : undefined;
 }
 
-// 只在完整元素之间切分，复数的内部逗号不是列分隔符。
+// Split only between complete elements. A complex number's comma belongs to that element.
 function elements(body: string): string[] | undefined {
   const item = new RegExp(`(${decimal.source}|${complex})(?: *, *| +|$)`, 'y');
   const values: string[] = [];
@@ -52,7 +55,8 @@ type Literal =
   | { kind: 'algebraic' | 'name'; tokens: string[] }
   | { kind: 'list' | 'vector' | 'matrix'; rows: string[][] };
 
-// 协议和键盘编码共用分词，避免已校验的复数在录入时被当作两列。
+// Share tokenization across validation and key encoding so a complex
+// number never becomes two columns during entry.
 export function parseLiteral(text: string): Literal | undefined {
   if (/[^\S ]/u.test(text)) return;
   if (scalar.test(text)) return { kind: text.startsWith('(') ? 'complex' : /[.Ee]/.test(text) ? 'real' : 'integer' };
@@ -79,7 +83,8 @@ export function parseLiteral(text: string): Literal | undefined {
   return { kind: 'matrix', rows };
 }
 
-// 严格对象使三个分支互斥。模型和回放共用同一份定义，额外字段不能被静默丢弃。
+// Strict objects make the branches exclusive. Model calls and replay
+// share the schema and reject extra fields.
 export const sequenceStepSchema = z.union([
   z.strictObject({ push: z.string().min(1).refine(text => !!parseLiteral(text), '需要单个完整的 HP 对象')
     .describe('一个数、数值列表、向量、矩阵、复数或带单引号的代数式或变量名。保留原文精度') }),
@@ -95,7 +100,8 @@ export const sequenceInputSchema = z.strictObject({
 export type SequenceStep = z.infer<typeof sequenceStepSchema>;
 export type SequenceInput = z.infer<typeof sequenceInputSchema>;
 
-// 模型必须在发键前知道整题额度。补充提案只显示剩余步数，实际授权仍由累计预检决定。
+// Give the model the task budget before input. Show only remaining steps for supplements. Cumulative
+// preflight still enforces permissions.
 export function sequenceToolAfter(completed: number): MCPToolInfo {
   const remaining = MAX_SEQUENCE_STEPS - completed;
   if (!Number.isSafeInteger(completed) || completed < 0 || remaining < 1) throw Error('没有可提交的操作步数');

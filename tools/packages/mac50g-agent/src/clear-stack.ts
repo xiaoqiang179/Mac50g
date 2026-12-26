@@ -13,7 +13,8 @@ export interface ClearRequest {
 }
 export type ConfirmClear = (request: ClearRequest, signal: AbortSignal) => Promise<boolean>;
 
-// 只保留完整的本机控制指令。匹配后也只能发起独立确认，不能批准清栈。
+// Match complete local commands only. A match can request
+// confirmation but never approve clearing the stack.
 const clearCommands = new Set(['清空栈', '清栈', '清空堆栈', '请清空栈', 'clear stack', 'clear the stack']);
 
 export function requestsClear(intent: string) {
@@ -49,7 +50,7 @@ async function snapshot(mcp: MCPToolHandle, signal?: AbortSignal) {
   return { text, objects, preview };
 }
 
-// 只在已获得输入锁的独立请求中执行，不作为模型工具注册。
+// Run only as a standalone request under the input lock. Keep this off the model's tool list.
 export async function clearStack(
   mcp: MCPToolHandle, confirm: ConfirmClear, signal?: AbortSignal, ttlMs = 30_000,
 ): Promise<AgentResult> {

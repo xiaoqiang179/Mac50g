@@ -1,8 +1,8 @@
 import { connect, type Socket } from "node:net";
 
-// 经 Unix domain socket 调用 Mac50g 宿主 JSON-RPC 2.0 控制接口的最小客户端。
-// 请求与响应均为换行分隔 JSON；每次请求建立一条连接并半关闭写端，与
-// script/mac50g-control 的行为一致。
+// Minimal JSON-RPC 2.0 client for the Mac50g host over a Unix domain socket.
+// Requests and replies use newline-delimited JSON. Open one connection per request
+// and half-close the write side to match script/mac50g-control.
 
 export interface JSONRPCRequest {
   jsonrpc: "2.0";

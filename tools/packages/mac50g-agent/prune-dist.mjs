@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const extension = /\.(?:js(?:\.map)?|d\.ts)$/;
-// tsc 不会清理已删除模块的产物。只剔除失去源码的输出，保留 dist 下独立的评测记录。
+// tsc leaves deleted modules behind. Remove only orphaned output so independent evaluation records survive.
 function prune(dir) {
   const output = join(root, 'dist', dir);
   if (!existsSync(output)) return;

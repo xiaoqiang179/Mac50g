@@ -19,7 +19,7 @@ test("轮数和超时参数接受 unlimited", () => {
   assert.equal(DEFAULT_TIMEOUT_MS, 180_000);
   assert.equal(parseMaxIterations("unlimited"), Number.POSITIVE_INFINITY);
   assert.equal(parseTimeoutMs("0"), Number.POSITIVE_INFINITY);
-  assert.throws(() => parseTimeoutMs("abc"), /正整数/);
+  assert.throws(() => parseTimeoutMs("abc"), /positive integer/);
 });
 
 const submit: LLMResponse = {

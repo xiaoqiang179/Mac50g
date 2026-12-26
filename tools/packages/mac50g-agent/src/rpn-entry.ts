@@ -1,4 +1,4 @@
-// 每个字母使用一次 ALPHA，映射取自 HP 50g 键帽。
+// Use ALPHA once per letter, following the HP 50g key legends.
 const letters = [
   'soft1', 'soft2', 'soft3', 'soft4', 'soft5', 'soft6',
   'apps', 'mode', 'toolbox', 'variables', 'store', 'next',
@@ -24,6 +24,6 @@ export function entryKeys(value: unknown): string[] {
   }
   const numberText = list[1]!.replace(/\s+/g, ' ')
   const keys = [...numberText].map(char => char === ' ' ? 'space' : digits[Number(char)]!)
-  // 左 Shift 的单次 tap + ADD 在 RPN 中插入配对列表括号；ENTER 自动结束。
+  // In RPN, tapping left Shift then ADD inserts paired list braces. ENTER closes the entry.
   return ['leftShift', 'add', ...keys, 'enter']
 }

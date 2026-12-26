@@ -9,14 +9,16 @@ const privateFields = new Set([
 ]);
 
 function clean(value: string): string {
-  // 认证头可能有方案名和多段凭据，Cookie 还可包含多组键值，不能仅遮盖第一个词。
+  // Redact entire authentication headers and cookies. Credentials can
+  // span several words or key-value pairs.
   return value.replace(/\b(?:bearer\s+|sk-)[a-zA-Z0-9._~+/=-]+/gi, '[…]')
     .replace(/(?<![a-z0-9])(?:(?:proxy[ _-]?)?authorization|(?:set[ _-]?)?cookie|reasoning[ _-]?(?:content|text)|thinking[ _-]?content)[\\"']*[ \t]*[:=][^\r\n]+/gi, '[…]')
     .replace(/(?<![a-z0-9])(?:api[ _-]?key|access[ _-]?key|password|(?:(?:(?:input[ _-]?)?lock|access|approval|refresh)[ _-]?)?token|signature|secret|credentials?)[\\"']*[ \t]*[:=][ \t]*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;&}\]]+)/gi, '[…]')
     .replace(/https?:\/\/[^\s/]+@[^\s]+/gi, '[…]');
 }
 
-// 列表只需读取头尾。仅从已脱敏的结构化事件中收集有限个检索词，绝不扫描题目猜命令。
+// Keep the run list readable from file ends. Index a bounded set of redacted event terms without guessing
+// commands from requests.
 class TraceIndex {
   private modelCalls = 0;
   private recoveries = 0;
@@ -35,7 +37,8 @@ class TraceIndex {
       if (data.recovery === true) this.recoveries++;
     }
     if (type === 'model_error' && data.blocked === 'budget') {
-      // 与评测口径一致。预算锁内未获准发送，保留事件但不计入实际请求。
+      // Match evaluation accounting. Keep budget refusals as events and
+      // exclude them from transmitted requests.
       this.modelCalls = Math.max(0, this.modelCalls - 1);
       if (data.recovery === true) this.recoveries = Math.max(0, this.recoveries - 1);
       add('budget');
@@ -61,7 +64,8 @@ class TraceIndex {
   }
 }
 
-// 仅在单次运行中复用附件，原文与图片跟随首次引用的行落盘。缺行时读端可定位缺失的编号。
+// Reuse attachments within one run only. Write text and images with their first
+// reference so readers can identify missing IDs.
 export class TraceEncoder {
   private sequence = 0;
   private request?: number;
@@ -89,7 +93,8 @@ export class TraceEncoder {
       if (depth > 64) return '[…]';
       if (typeof value === 'string') {
         if (allowAttachments && value.startsWith('data:image/png;base64,')) return attach(value.slice(22), true);
-        // 工具参数、回执和错误内容都可能是 JSON 字符串。只引用整串，否则读端无法还原内层的值和类型。
+        // Arguments, receipts, and errors can contain JSON strings. Reference each string as a whole to
+        // preserve nested types and values.
         let text: string;
         if (/^\s*[\[{]/.test(value) && value.includes('"')) {
           try {
@@ -129,7 +134,8 @@ export class TraceEncoder {
       for (const id of [...texts, ...images]) this.stored.add(id);
       return row + '\n';
     } catch {
-      // 序列化异常不能带出原始值，也不应影响后续操作或让未落盘附件被当成可用。
+      // A serialization failure must never leak raw values, disrupt later work, or mark unwritten
+      // attachments as available.
       return JSON.stringify({ ...header, type: 'log_serialize_error', originalType: type }) + '\n';
     }
   }
@@ -143,7 +149,8 @@ export class TraceEncoder {
     }
     const id = row.toolCallId ?? row.id;
     if (type !== 'tool_start' && typeof id === 'string' && this.calls.has(id)) {
-      // 工具编号由模型分配。同号请求重叠且没有足够信息时保留独立事件，不能交叉认领。
+      // Models assign tool IDs. Keep overlapping calls with the same ID separate unless there is enough
+      // evidence to pair them.
       const calls = this.calls.get(id)!;
       const matches = calls.filter(call =>
         (row.phase == null || call.phase == null || call.phase === row.phase) &&

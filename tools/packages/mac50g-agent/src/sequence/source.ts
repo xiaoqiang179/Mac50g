@@ -6,8 +6,10 @@ export interface InputGrant {
   value: string;
 }
 
-// 只为审阅收集提案中的录入，不能从题面或历史恢复权限。每次录入独占一项，等值也不合并。
-// 原始键可以跨步，命令与完整对象结束后都要重新计起。未知或混合路径由整段编译拒绝。
+// Collect proposed inputs for review without deriving rights from the
+// request or history. Keep equal entries distinct.
+// Raw keys may span steps. Restart after each command or complete object. Full
+// compilation rejects unknown or mixed paths.
 export function proposedInputs(steps: readonly SequenceStep[]): InputGrant[] {
   const inputs: InputGrant[] = [];
   const commands = steps.some(step => 'keys' in step) ? commandPaths() : [];

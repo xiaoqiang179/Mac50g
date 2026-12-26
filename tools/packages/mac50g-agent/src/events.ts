@@ -1,7 +1,7 @@
 import type { status } from './language.js';
 import { sequenceInputSchema, sequenceTool } from './sequence/input.js';
-// 网页服务通过 SSE 转发 Agent 进度。事件只描述可观测事实，
-// 与最终 AgentResult 的字段保持一致，便于前端逐步渲染工具调用、思考过程与读回证据。
+// The web service streams observable progress over SSE. Match AgentResult fields
+// so the UI can render tool calls, reasoning status, and readbacks as they arrive.
 
 export type AgentEvent =
   | ReturnType<typeof status>
@@ -19,7 +19,8 @@ export type AgentEvent =
     })
   | { type: 'cancelled'; code: 'timeout' | 'iterations' | 'cancelled'; keys: string[]; message: string; displayText?: string; stack?: { objectType?: string; text?: string } }
 
-// 开始事件早于回复校验。与 sequenceDelivery 一样拒绝转发夹带令牌或许可的原始参数。
+// Start events precede response validation. As in sequenceDelivery, reject
+// raw arguments carrying tokens or permissions.
 export function sequenceStart(id: string, input: unknown): Extract<AgentEvent, { type: 'tool_start' }> {
   const parsed = sequenceInputSchema.safeParse(input);
   return { type: 'tool_start', id, name: sequenceTool.name, args: parsed.data ?? {} };

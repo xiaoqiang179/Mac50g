@@ -1,7 +1,7 @@
 const digits = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
 const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/
 
-// 不经 JS 浮点数，保留小数点（区别于整数）和用户输入的每一位。
+// Avoid JS floats to preserve every digit and the decimal point that distinguishes reals from integers.
 export function numberKeys(value: unknown): string[] {
   if (typeof value !== 'string' || value.length > 100) throw new Error('请传入不超过 100 个字符的十进制字符串')
   const text = value.trim().replace(/^−/, '-')

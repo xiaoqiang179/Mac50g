@@ -1,7 +1,7 @@
 import type { EncodedObject } from './object.js';
 
 export interface ValueFacts {
-  // scalar 表示已知是标量，但不能在未读回时断定计算结果是精确整数、实数还是复数。
+  // A scalar's exact integer, real, or complex type may still depend on actual readback.
   kind: EncodedObject['kind'] | 'scalar' | 'unknown';
   shape?: number[];
   elements?: string[];
@@ -29,7 +29,8 @@ export function requiresCAS(command: string) {
   return ['GCD', 'LCM', 'IDIV2', 'DERIV', 'DERVX'].includes(command);
 }
 
-// 只推导后续操作所需的类别和形状。不能用这里的推断代替 ROM 计算或任何一层读回。
+// Infer only types and shapes needed by later steps. Never substitute inference
+// for ROM calculation or any level's readback.
 export function computeFacts(command: string, operands: ValueFacts[], state: MathState): ValueFacts[] {
   const [a, b] = operands;
   const numeric: ValueFacts = { kind: 'scalar' };
@@ -37,7 +38,8 @@ export function computeFacts(command: string, operands: ValueFacts[], state: Mat
   if (command === 'RAND') return [{ kind: 'real' }];
   if (command === 'RANM') {
     if (a.kind === 'matrix') return [{ kind: 'matrix', shape: a.shape }];
-    // 只有仍能追溯到完整尺寸列表的对象才可用于分配矩阵，不能从未知的计算结果猜尺寸。
+    // Allocate a matrix only from a fully traceable dimension list. Never
+    // guess dimensions from an unknown result.
     if (a.kind !== 'list' || a.elements?.length !== 2 ||
       !a.elements.every(n => /^\+?\d+$/.test(n) && Number.isSafeInteger(Number(n)) && Number(n) > 0)) return invalid();
     return [{ kind: 'matrix', shape: a.elements.map(Number) }];
@@ -57,7 +59,8 @@ export function computeFacts(command: string, operands: ValueFacts[], state: Mat
     return [integer, integer];
   }
   if (['DET', 'TRACE', 'RANK', 'TRAN', 'TRN'].includes(command)) {
-    // TRN/TRAN 接受名称时能改写变量，即使明确获准使用这个栈值也不能接受该重载。
+    // TRN/TRAN on names can overwrite variables. Even permission to use the
+    // stack object cannot authorize that overload.
     if (a.kind !== 'matrix' || !a.shape) return invalid();
     const [rows, cols] = a.shape;
     if (command === 'TRAN' || command === 'TRN') return [{ kind: 'matrix', shape: [cols, rows] }];

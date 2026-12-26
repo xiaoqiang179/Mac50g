@@ -5,7 +5,7 @@ export function localAnswer(answer: string): AgentResult {
   return { answer, verified: false, readBack: false, mismatch: false, keys: [], toolCallCount: 0 };
 }
 
-// 复盘不使用客户端携带的历史文本，也不申请计算器写锁。
+// Recaps ignore client-supplied history and never acquire the calculator's write lock.
 export function recap(checkpoint?: Checkpoint) {
   const task = checkpoint?.snapshot();
   if (!task?.writes.length) return { available: false, answer: '缺少关联任务的实际按键记录，无法复盘。没有操作计算器。' };

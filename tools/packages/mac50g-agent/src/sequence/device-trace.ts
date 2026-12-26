@@ -7,7 +7,8 @@ import type { PressReceipt } from './receipt.js';
 import type { SequenceReply } from './result.js';
 import { observedScene, type SequenceTrace } from './trace.js';
 
-// 不展开原始参数或返回包。锁回执含凭据，设备快照还含原始对象和全部历史纸带。
+// Omit raw arguments and replies. Lock receipts contain credentials. Snapshots
+// include raw objects and the full tape history.
 function summary(value: unknown) {
   const fields: Record<string, number | boolean> = {};
   if (!value || typeof value !== 'object') return fields;
@@ -32,7 +33,8 @@ export function observeMCP(client: MCPToolHandle, trace?: SequenceTrace, device?
       });
       const failed = () => finish('error', { error: { code: signal?.aborted ? 'aborted' : 'mcp_call_failed' } });
       try {
-        // 旁听原 Promise，不改变取消与最后一批按键回执竞速时的微任务顺序。
+        // Observe the original promise to preserve microtask ordering when
+        // cancellation races the last key receipt.
         const pending = client.callTool(name, args, signal);
         void pending.then(value => {
           const response = summary(value);
@@ -47,7 +49,8 @@ export function observeMCP(client: MCPToolHandle, trace?: SequenceTrace, device?
   };
 }
 
-// 记录器只绑定本次 execute，不加入一次性授权或检查点。再次提案必须使用新的调用标识。
+// Bind tracing to this execution only. Keep it out of grants and
+// checkpoints. A new proposal needs a new call ID.
 export function observeExecution(sequence: SequenceAuthorization, events?: SequenceTrace): SequenceAuthorization {
   if (!events) return sequence;
   return {
@@ -84,7 +87,7 @@ export class DeviceTrace {
         this.step = undefined;
         this.previous = after;
         const result = reply?.result;
-        // 当前步已通过、下一步因预算中止时，不能将后一步的错误算到当前步。
+        // A budget stop before the next step must leave the current successful step intact.
         const failed = result && result.status !== 'completed' && result.executed < step ? result : undefined;
         const end = performance.now();
         const from = before?.device?.inputRevision;

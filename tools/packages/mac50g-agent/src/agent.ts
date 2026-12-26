@@ -6,33 +6,36 @@ import type { LLMProvider } from './providers/provider.js';
 import type { TaskReview, TaskStatus } from './task-verification.js';
 
 export interface AgentOptions {
-  /** 隔离评测可保留模型调用，同时禁用所有设备访问。 */
+  /** Isolated evaluations can call the model with device access disabled. */
   deviceAccess?: 'enabled' | 'disabled';
   maxIterations?: number;
   timeoutMs?: number;
-  /** 声明与回执不一致时允许更正的次数，默认一次。 */
+  /** Corrections allowed when the declaration conflicts with a receipt. Defaults to one. */
   verificationRetries?: number;
   vision?: boolean;
 }
 
 export interface AgentResult extends Partial<TaskReview> {
-  /** 已到达设备边界，但本轮没有连接或执行。 */
+  /** The run reached the device boundary without connecting or executing anything. */
   deviceBlocked?: true;
   answer: string;
   keys: string[];
   displayText?: string;
   stack?: { objectType?: string; text?: string };
   status?: TaskStatus;
-  /** 设备效果及声明通过核对。原题是否答全由模型另在 completion 中报告。 */
+  /**
+   * Device effects match the declaration. The model reports coverage of the request separately in
+   * completion.
+   */
   verified: boolean;
-  /** 读回了非空的屏幕或栈。与 verified 分开：有读回不等于答复一致。 */
+  /** A nonempty screen or stack was read. This alone cannot establish that the answer matches. */
   readBack: boolean;
-  /** 仅当有完整读回且声明与证据冲突时标记。 */
+  /** Set only when complete readback contradicts the declaration. */
   mismatch: boolean;
   toolCallCount: number;
 }
 
-// 评测与应用共用同一判断，JS 调用方传入未知值时不能悄悄放行。
+// Apply the same check in the app and evaluations. Unknown values from JS callers must fail closed.
 export function deviceDisabled(options?: AgentOptions): boolean {
   return options?.deviceAccess !== undefined && options.deviceAccess !== 'enabled';
 }

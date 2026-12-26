@@ -5,7 +5,10 @@ export interface Consistency {
   reason: string;
 }
 
-/** 这里只检查逐层原值与份数。模型对原题的判断和面向用户的说明不能替代这两项。 */
+/**
+ * Check raw values by level and the copy count. Neither the model's assessment nor its
+ * explanation replaces these checks.
+ */
 export function checkSequenceClaim(claim: { values: string[]; prints: number },
     levels: readonly { value: string | null }[], prints: number): Consistency {
   const readBack = levels.every(level => level.value !== null);

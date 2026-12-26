@@ -1,11 +1,14 @@
-/** HP 50g ROM 2.15 列表中实测的实数常量。每个地址相距一个 DOREAL 对象（21 nibble）。 */
+/** Real constants observed in HP 50g ROM 2.15 lists. Addresses are one DOREAL object (21 nibbles) apart. */
 export function realConstant(address: number): string | undefined {
   const index = (address - 0x2f937) / 21;
   if (!Number.isInteger(index) || index < 0 || index > 18) return undefined;
   return (index <= 9 ? index : 9 - index) + '.';
 }
 
-/** Emu48 Plus STACK.C 的 RPL_GetZInt。精度整数全程使用数字串，避免超过 53 位后被舍入。 */
+/**
+ * Follow RPL_GetZInt in Emu48 Plus STACK.C. Keep exact integers as digit strings to prevent
+ * rounding beyond 53 bits.
+ */
 export function integerText(payload: Uint8Array): string | undefined {
   if (payload.length === 1) return payload[0] === 0 ? '0' : undefined;
   const sign = payload.at(-1);
@@ -15,8 +18,9 @@ export function integerText(payload: Uint8Array): string | undefined {
 }
 
 /**
- * 对照 Emu48 Plus STACK.C 的 RPL_GetBcd。指数是三位十进制补码，尾数是倒序的
- * 12 位 BCD。指数 500 及非规范尾数没有可靠的有限实数含义，不能作为数值证据。
+ * Follow RPL_GetBcd in Emu48 Plus STACK.C. The exponent uses three-digit ten's complement and
+ * the 12-digit BCD mantissa is reversed. Exponent 500 and unnormalized mantissas cannot
+ * establish a finite real value.
  */
 function realText(payload: Uint8Array, decimalPoint: boolean): string | undefined {
   if (payload.length !== 16 || payload.some(digit => digit > 9)) return undefined;
@@ -36,11 +40,11 @@ function realText(payload: Uint8Array, decimalPoint: boolean): string | undefine
   }
   if (point <= 0) return prefix + '0.' + '0'.repeat(-point) + digits;
   if (point < digits.length) return prefix + digits.slice(0, point) + '.' + digits.slice(point);
-  // 在混合矩阵和列表中也要区别精确整数与实数，复数两分量本身固定为实数。
+  // Preserve exact integer and real types in mixed matrices and lists. Complex components are always real.
   return prefix + digits.padEnd(point, '0') + (decimalPoint ? '.' : '');
 }
 
-/** DOCMP 连续存两份无 prolog 的实数。任一分量损坏时，不单独投影另一分量。 */
+/** DOCMP stores two consecutive reals without prologs. If either is corrupt, return neither. */
 export function decimalText(payload: Uint8Array): string | undefined {
   if (payload.length === 16) return realText(payload, true);
   if (payload.length !== 32) return undefined;

@@ -31,11 +31,11 @@ export function normalizeText(value: string) {
   return normalizeCommand(value.replaceAll('²', '^2').replaceAll('³', '^3')).trim();
 }
 
-// 只执行下方固定的查询。旧版 Node 没有内置 SQLite，用只读文件的内存副本，
-// 不在应用包内创建锁文件，也无需按处理器架构分发原生扩展。
+// Run only the fixed queries below. Older Node versions lack built-in SQLite.
+// Query a read-only copy in memory to avoid bundle lock files and per-architecture native extensions.
 async function openManual(path: string) {
   const sqlite = process.getBuiltinModule?.('node:sqlite');
-  // Node 22.12 开启实验选项时也能加载模块，但还没有逐行读取的 iterate。
+  // Node 22.12 can load the experimental module but lacks the row iterator, iterate.
   if (typeof sqlite?.StatementSync?.prototype.iterate === 'function') {
     const db = new sqlite.DatabaseSync(path, { readOnly: true });
     return {
@@ -59,7 +59,8 @@ async function openManual(path: string) {
   };
 }
 
-// 与离线建库的 text_chunks 保持相同的码点长度和断句位置。尚未生成向量的页也能检索。
+// Match the offline text_chunks code-point limits and sentence splits so
+// pages without vectors remain searchable.
 function* pageChunks(text: string) {
   const limit = 2400;
   let pending = '';
@@ -140,7 +141,8 @@ async function loadIndex(path: string, signal?: AbortSignal): Promise<ManualInde
   }
 }
 
-// 只缓存当前两份库的只读快照，关闭文件后才请求向量。重建、替换或切换库后重新读取。
+// Cache only the two current read-only snapshots. Close files before embedding. Reload on rebuilds,
+// replacements, or switches.
 const cache = new Map<string, { version: string; index: ManualIndex }>();
 
 export async function manualIndex(path: string, signal?: AbortSignal) {

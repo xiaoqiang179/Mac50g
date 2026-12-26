@@ -13,7 +13,7 @@ export function supportsSequence(hostTools: MCPToolInfo[]) {
     .every(name => available.has(name));
 }
 
-// 许可与宿主能力缺一时，工具表和执行入口都保持关闭。
+// Keep tool discovery and execution closed unless both host support and authorization are present.
 export function createToolExecutor(hostTools: MCPToolInfo[], context: ToolContext): {
   tools: MCPToolInfo[];
   execute(call: ToolCall): Promise<SequenceReply>;

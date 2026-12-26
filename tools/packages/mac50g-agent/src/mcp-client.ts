@@ -3,7 +3,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { throwIfAborted } from "./abort.js";
 import type { MCPToolInfo } from "./providers/provider.js";
 
-// 面向 agent 的工具句柄：连接 mac50g-mcp（stdio），列出工具并调用之。
+// The agent lists and invokes tools through mac50g-mcp over stdio.
 export interface MCPToolHandle {
   listTools(signal?: AbortSignal): Promise<MCPToolInfo[]>;
   callTool(

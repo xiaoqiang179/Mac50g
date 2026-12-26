@@ -10,7 +10,8 @@ export function sequenceTrace(log?: ConversationLog, iteration?: number, toolCal
   return log?.trace ? new SequenceTrace(log, iteration, toolCallId) : undefined;
 }
 
-// 只投影读回值。设备、锁与纸卷的身份及原始对象都留在授权层，不随调试附件持久化。
+// Persist readback values only. Keep device, lock, and roll identities
+// and raw objects in the authorization layer.
 export function observedScene(scene: SequenceObservation | undefined) {
   if (!scene) return null;
   const { device, frame, stack, issue } = scene;
@@ -27,10 +28,11 @@ export class SequenceTrace {
   write(type: 'sequence_stage' | 'agent_decision' | 'mcp_call' | 'device_step',
       stage: string, status: string, fields?: Fields) {
     try {
-      // 只交给观察者副本。记录失败或回调改写事件均不能影响本次授权、按键和等待。
+      // Give observers a copy so logger failures or callback edits cannot
+      // affect authorization, keys, or waits.
       this.log.write(type, { phase: 'agent', iteration: this.iteration, toolCallId: this.toolCallId,
         ...structuredClone(fields), stage, status });
-    } catch { /* 不用调试失败替换真实执行结果。 */ }
+    } catch { /* Preserve the real outcome on trace failure. */ }
   }
 
   decision(stage: string, status: string, fields?: Fields) {
@@ -46,7 +48,8 @@ export class SequenceTrace {
 
   context(before: ConversationMessage[], after: ConversationMessage[]) {
     if (before === after) return;
-    // compactMessages 按引用保留整组工具往返，只新建摘要。序号从 1 开始，与消息列表一致。
+    // compactMessages retains whole tool exchanges by reference and creates
+    // only the summary. Number messages from 1.
     const kept = new Set(after);
     const original = new Map(before.map((m, i) => [m, i + 1]));
     const replaced = before.flatMap((m, i) => kept.has(m) ? [] : [i + 1]);
@@ -59,7 +62,8 @@ export class SequenceTrace {
   }
 }
 
-// 直接返回原 Promise，不在取消、落锁和清理之间再插入等待。异常只按本机阶段分类。
+// Return the original promise to preserve ordering across cancellation, locking, and cleanup. Classify
+// errors by local stage alone.
 export function observeStage<T>(trace: SequenceTrace | undefined, stage: string, run: () => Promise<T>,
     describe?: (value: T) => Outcome, fields?: Fields): Promise<T> {
   if (!trace) return run();

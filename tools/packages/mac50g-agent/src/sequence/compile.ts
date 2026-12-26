@@ -6,7 +6,7 @@ import type { SequenceReply } from './result.js';
 import type { InputGrant } from './source.js';
 import { parseSequence, rejected } from './validation.js';
 
-// 记录效果发生的位置。拆成多步的 ALPHA 或数字输入只在完整序列结束时产生栈效果。
+// Record where effects occur. ALPHA and numeric entries spanning steps affect the stack only when complete.
 export type Action = { firstStep: number } & (
   | { type: 'push'; object: EncodedObject; index: number }
   | { type: 'cmd'; command: EncodedCommand }
@@ -17,7 +17,7 @@ export interface CompiledStep {
   op: SequenceStep;
   keys: string[];
   actions: Action[];
-  // 跨步原始输入尚未提交的部分，不能仅凭用户栈未变就继续。
+  // Track uncommitted raw input across steps. An unchanged user stack alone cannot justify continuing.
   pending?: string[];
 }
 export interface CompiledSequence { steps: CompiledStep[]; keyCount: number }
@@ -27,19 +27,21 @@ type Path = { keys: string[] } & ({ object: EncodedObject } | { command: Encoded
 function paths(grants: readonly InputGrant[]) {
   const choices: Path[] = commandPaths().map(command => ({ command, keys: command.keys }));
   for (const value of new Set(grants.map(g => g.value))) {
-    // 只接受可信对象经同一编码器得到的完整键序。不能把任意命令行按 ENTER 切开再猜含义。
+    // Require complete key sequences encoded from trusted objects. Splitting arbitrary input on ENTER
+    // cannot establish its meaning.
     try {
       const object = encodeObject(value);
       choices.push({ keys: object.keys, object });
     } catch {
-      // 不可编码的授权值也不能用原始按键录入。直接 push 会定位到具体的编码错误。
+      // Raw keys cannot bypass an encoding failure for an approved value. A
+      // direct push reports the specific error.
     }
   }
   return choices;
 }
 
 const clear = new Set(['CLEAR', 'CLST', 'DROPN']);
-const maxKeysPerStep = 256; // 与 MCP press_keys 的单次接收上限一致，不能替模型拆步。
+const maxKeysPerStep = 256; // Match the MCP press_keys limit. Never split a model step.
 
 export function compileSequence(
   input: unknown, grants: readonly InputGrant[], maxKeys: number,
@@ -49,7 +51,8 @@ export function compileSequence(
   const total = parsed.steps.length;
   if (!Number.isSafeInteger(maxKeys) || maxKeys < 1) return rejected(total, null, 'key_budget', '本次没有可用按键预算');
   const steps: CompiledStep[] = [];
-  // 续做会从头编译已执行前缀和新后缀。按批准顺序逐项匹配，不能用同一项重放或换值。
+  // Resume recompiles the prefix and suffix together. Match approved items in
+  // order to prevent replays and substitutions.
   let nextInput = 0;
   function take(value: string) {
     if (grants[nextInput]?.value !== value) throw new AuthorizationDenied('录入值、顺序或次数与本次操作清单不符。');
@@ -85,7 +88,7 @@ export function compileSequence(
           if (!candidates.length) throw new Error('无法确定原始键序的效果');
           const matches = candidates.filter(p => p.keys.length === partial.length);
           if (!matches.length) continue;
-          // 不同写法可能映射到同一键序，只能取清单中当前这一项。
+          // Different spellings can yield identical keys. Use only the current entry on the list.
           const match = matches.find(p => 'command' in p || p.object.text === grants[nextInput]?.value);
           if (!match) throw new AuthorizationDenied('按键录入与本次操作清单不符。');
           if (matches.length !== candidates.length || matches.length > 1 && matches.some(p => 'command' in p)) {
@@ -95,7 +98,8 @@ export function compileSequence(
           else actions.push({ type: 'push', firstStep, object: match.object, index: take(match.object.text) });
           partial = [];
         }
-        // 后续 push/cmd 都假设从空命令行开始。不得让移位、字母锁或残留编辑改变它们的效果。
+        // Later push/cmd steps assume a clean command line. Block residual edits, shift, or ALPHA lock that
+        // could change their effects.
         const next = parsed.steps[i + 1];
         if (partial.length && (!next || !('keys' in next))) throw new Error('原始键序尚未完整提交，不能继续');
       }

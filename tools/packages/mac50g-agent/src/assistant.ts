@@ -19,9 +19,10 @@ import { traceHandbook } from './handbook-trace.js';
 import { observeTool } from './run-steps.js';
 
 export interface AssistantParams extends AgentParams {
-  // 隔离评测由本机注入，不能从请求 JSON、对话或工具参数恢复。
+  // Only the host can inject an isolated trial. Request JSON, history,
+  // and tool arguments cannot restore one.
   sequenceTrial?: import('./sequence/dialogue.js').SequenceTrial;
-  // 供应商可自主提案，但签发权只接受进程内的确认函数。客户端 JSON 不能提交审批。
+  // The provider may propose operations. Only an in-process callback can approve them, never client JSON.
   sequenceReview?: import('./sequence/review.js').SequenceReview;
   lookupHandbook?: (query: string, signal?: AbortSignal) => Promise<HandbookContext>;
   confirmClear?: ConfirmClear;
@@ -44,7 +45,8 @@ async function retrieveHandbook(params: AssistantParams, signal?: AbortSignal) {
       context = emptyHandbook(['cancelled']);
     }
     traceHandbook(params.log, context, params.intent);
-    // 工具卡和评测只记录来源、降级原因和用量，不传播原始图像或本机路径。
+    // Tool cards and evaluations get sources, fallback reasons, and usage.
+    // Keep raw images and local paths private.
     return context.summary;
   });
   throwIfAborted(signal);
@@ -57,7 +59,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
   const startedAt = Date.now();
   let ended = false;
   const finish = (status: 'ok' | 'error', data: Record<string, unknown>): void => {
-    // 本机提前返回也要关闭运行。记录回调自身抛错时不能再覆盖已交付的终态。
+    // Close the run even on early local returns. A logger failure must leave the delivered outcome intact.
     if (ended) return;
     ended = true;
     log?.write('run_end', { status, durationMs: Date.now() - startedAt, ...data });
@@ -88,7 +90,8 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       finish('ok', { route: 'unavailable', result });
       return result;
     };
-    // 旧版显式命令不进入模型或设备。自然语言由模型区分，避免把跟练当作代操作。
+    // Keep legacy commands local. Let the model distinguish guided practice
+    // from requests to operate the calculator.
     if (/^\/(?:tutor|manual)\b/i.test(params.intent.trim())) return unavailable();
     if (/^(?:\/objects|查看对象|对象列表)(?:\s*#\d+)?$/i.test(params.intent.trim())) {
       return finishLocal('objects_unavailable', '旧版对象列表已停用。可用 /recap 查看本会话上次实际按键记录。');
@@ -98,7 +101,8 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       finish('ok', { route: 'recap', result });
       return result;
     }
-    // 清栈是单独的本机确认操作，不能由模型工具、历史消息或试验许可触发。
+    // Clearing the stack needs separate local confirmation. Tools,
+    // history, and trial grants cannot trigger it.
     if (requestsClear(params.intent)) {
       if (deviceDisabled(params.options)) {
         const result = { ...localAnswer(params.language === 'en'
@@ -128,7 +132,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     const previous = resume && reviewer ? checkpoint?.sequence.latest()?.trial : undefined;
     const trial = params.sequenceTrial ?? (reviewer ? previous?.reviewedSteps ? previous :
       { revision: randomUUID(), ready: true, cas: structuredClone(reviewer.cas) } : undefined);
-    // 缺失本机审批器时不得打开计算器或把裸按键交给模型。
+    // Without a local reviewer, never open the calculator or expose raw keys to the model.
     if (!trial) throw Error('计算器任务需要本机序列审阅或隔离试验');
     const before = structuredClone(trial);
     const turn = openSequenceTurn(checkpoint, before, resume, params.intent);
@@ -138,7 +142,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       finish('ok', { route: 'sequence', result });
       return result;
     }
-    // 续做只采用本机保存的原题。客户端提交的会话历史不参与恢复与授权。
+    // Resume from the locally saved request. Client history cannot restore a task or authorize input.
     const intent = turn.resume?.trial.task?.permit.intent ?? params.intent;
     const handbook = await retrieveHandbook({ ...params, intent }, signal);
     if (!turn.current() || !isDeepStrictEqual(before, trial)) {
@@ -162,7 +166,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
         onEvent?.(stopEvent(reported, params.language));
       }
     } finally {
-      // 页面已经断开时停止通知可能失败，仍保留原始中止原因。
+      // A disconnected page may miss the stop event. Preserve the original abort reason.
       finish('error', { error: errorRecord(reported) });
     }
     throw reported;
@@ -191,7 +195,7 @@ async function reportStop(
   let displayText: string | undefined;
   let stack: { objectType?: string; text?: string } | undefined;
   try {
-    // 停止后的补读也有独立上限，不能让卡住的宿主阻塞停止事件。
+    // Bound the final read separately so an unresponsive host cannot delay the stop event indefinitely.
     const signal = AbortSignal.timeout(500);
     const tools = await abortable(mcp.listTools(signal), signal);
     const evidence = await abortable(readBack(mcp, 0, signal, {
@@ -200,7 +204,7 @@ async function reportStop(
     displayText = evidence.displayText;
     stack = evidence.stack;
   } catch {
-    // 读回失败时仍把停止原因交给界面。
+    // Report the stop reason to the UI even if readback failed.
   }
   onEvent?.({
     ...stopEvent(error, language),

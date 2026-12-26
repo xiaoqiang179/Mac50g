@@ -1,14 +1,14 @@
 /**
- * HP 50g RPL 解码：原始 nibbles → 栈对象文字，公式和数组另可生成 LaTeX。
+ * Decode HP 50g RPL nibbles to stack text, with optional LaTeX for formulas and arrays.
  *
- * 结构与地址表来源见 docs/reference/HP50G_RPL_COMMAND_TABLE.md（真实 ROM 2.15，
- * SHA-256 b01c13e2…f1ca，经真实计算器实验验证）。只做确定性解码：
- * 遇到未收录的地址或结构时返回明确的 error，不猜测、不产出可能错误的公式。
+ * See docs/reference/HP50G_RPL_COMMAND_TABLE.md for structures and addresses checked against
+ * ROM 2.15 (SHA-256 b01c13e2…f1ca) and verified on the calculator. Return an explicit error for
+ * unknown structures or addresses to avoid generating an incorrect formula.
  */
 
 import { decimalText, integerText, realConstant } from './rpl-number.js';
 
-/** nibble 位序：nibbles[0] 是最低位（与内核 hpemu48_rpl_pack_nibbles 一致）。 */
+/** nibbles[0] is least significant, matching hpemu48_rpl_pack_nibbles in the core. */
 function pack(nibbles: ArrayLike<number>, offset: number, count: number): number {
   let value = 0;
   for (let i = 0; i < count; i += 1) {
@@ -17,7 +17,7 @@ function pack(nibbles: ArrayLike<number>, offset: number, count: number): number
   return value;
 }
 
-/** RPL prolog 常量（Emu48 Plus RPL.C，已与真实栈对象交叉验证）。 */
+/** RPL prologs from Emu48 Plus RPL.C, checked against actual stack objects. */
 export const RPL_PROLOG = {
   DOINT: 0x02614,
   DOMATRIX: 0x02686,
@@ -37,8 +37,9 @@ export const RPL_PROLOG = {
 } as const;
 
 /**
- * ROM 内的小整数常量对象：代数对象里以裸地址引用，**不是命令**。
- * 实测 `'X^N'`（N=0..9）得到下表；N=1..9 满足 `0x273B6 + (N-1)*12`。
+ * Algebraic objects reference small integer constants by bare ROM addresses. Never treat those
+ * addresses as commands.
+ * The table comes from `'X^N'` for N=0..9. For N=1..9 the address is `0x273B6 + (N-1)*12`.
  */
 export const RPL_ROM_CONSTANTS: Readonly<Record<number, string>> = {
   0x273ab: '0',
@@ -51,7 +52,8 @@ export const RPL_ROM_CONSTANTS: Readonly<Record<number, string>> = {
   0x273fe: '7',
   0x2740a: '8',
   0x27416: '9',
-  // 负整数常量位于 0 之前，步长 12；ROM bank 1 对象均以 DOINT + 符号 nibble 9 验证。
+  // Negative integers precede zero at intervals of 12. Bank 1 objects
+  // were checked for DOINT and sign nibble 9.
   0x2739f: '-1',
   0x27393: '-2',
   0x27387: '-3',
@@ -64,24 +66,25 @@ export const RPL_ROM_CONSTANTS: Readonly<Record<number, string>> = {
 };
 
 /**
- * ROM 内的符号常量对象：在代数对象里同样以裸地址引用，不是命令入口表成员。
- * 0x39AC7 来自真实 ROM 计算 `∫(0,1,X^4*(1-X)^4/(1+X^2),'X')` 返回的
- * `-(7·π−22)/7` 对象；该地址在代数流中对应屏幕上的 π。
+ * Algebraic objects reference symbolic ROM constants by bare addresses outside the command
+ * entry table.
+ * The ROM returned `-(7·π−22)/7` for `∫(0,1,X^4*(1-X)^4/(1+X^2),'X')`. In the algebraic stream,
+ * 0x39AC7 corresponds to π on the display.
  */
 export const RPL_ROM_SYMBOL_CONSTANTS: Readonly<Record<number, string>> = {
   0x39ac7: 'π',
 };
 
 export interface RPLCommandInfo {
-  /** 命令名，用于公式展示。 */
+  /** Command name for formula display. */
   name: string;
-  /** 元数（取自符号元数据的偏移 5）。 */
+  /** Arity from offset 5 in the symbol metadata. */
   arity: number;
-  /** 一元函数在公式里的写法，`#` 为操作数占位。 */
+  /** Unary function format with `#` as the operand placeholder. */
   latex?: string;
 }
 
-/** 内建命令：Saturn ROM 地址 → 命令信息（符号元数据，物理起点 nibble 0x17DC3A）。 */
+/** Map Saturn ROM addresses to built-ins using symbol metadata starting at physical nibble 0x17DC3A. */
 export const RPL_BUILTIN_COMMANDS: Readonly<Record<number, RPLCommandInfo>> = {
   0x3abfd: { name: 'FACT', arity: 1, latex: '\\operatorname{FACT}\\left(#\\right)' },
   0x398b9: { name: '=', arity: 2 },
@@ -144,8 +147,9 @@ export const RPL_BUILTIN_COMMANDS: Readonly<Record<number, RPLCommandInfo>> = {
 };
 
 /**
- * 库命令：`DOROMP` 携带 (库号, 命令号)，地址不在命令入口表内。
- * 键格式 `库号:命令号`（各 3 nibbles 的十六进制小写，无前导零）。
+ * `DOROMP` stores library and command IDs outside the command entry table.
+ * Use `library:command` keys with both three-nibble fields in lowercase hexadecimal without
+ * leading zeros.
  */
 export const RPL_LIBRARY_COMMANDS: Readonly<Record<string, RPLCommandInfo>> = {
   '314:28': { name: 'QUOT', arity: 2 },
@@ -164,17 +168,17 @@ export type RPLNode =
   | { kind: 'matrix'; rows: RPLNode[][] };
 
 export interface RPLDecodeResult {
-  /** 对象类别；`unsupported` 表示不是代数对象或未接入解码。 */
+  /** Object category. `unsupported` covers non-algebraic objects and types without decoders. */
   objectType: 'algebraic' | 'matrix' | 'vector' | 'unsupported';
-  /** 线性公式，例如 `SIN(X)+2`。 */
+  /** Linear formula such as `SIN(X)+2`. */
   formula?: string;
-  /** LaTeX 形式。 */
+  /** LaTeX representation. */
   latex?: string;
-  /** 无法转换时的原因；此时不给出 formula/latex。 */
+  /** Failure reason when formula and latex are absent. */
   error?: string;
 }
 
-/** 从 `read_stack` 返回的 base64 nibbles 还原 nibble 数组（每字节一个 nibble）。 */
+/** Restore the Base64 nibbles returned by `read_stack` as one nibble per byte. */
 export function nibblesFromBase64(base64: string): Uint8Array {
   return new Uint8Array(Buffer.from(base64, 'base64'));
 }
@@ -184,7 +188,8 @@ export interface DecodedRPLObject {
   value: string;
 }
 
-// Buffer.from(base64) 会忽略非法字符，甚至把截断的末尾当成合法数据。设备固定发标准填充形式。
+// Buffer.from(base64) ignores invalid characters and may accept truncated
+// data. Require the device's standard padding.
 function readNibbles(base64: string): Uint8Array | undefined {
   if (typeof base64 !== 'string' || base64.length % 4 !== 0) return undefined;
   const bytes = Buffer.from(base64, 'base64');
@@ -207,8 +212,8 @@ interface Parsed {
 }
 
 /**
- * 解析 `start` 处开始的**一个**对象，返回节点与下一个对象的位置。
- * `start` 指向 prolog 起点。
+ * Parse one object at `start` and return its node and the next offset. `start` points to the
+ * prolog.
  */
 function parseObject(nibbles: Uint8Array, start: number, depth: number): Parsed | string {
   if (depth > MAX_DEPTH) return '对象嵌套过深';
@@ -287,8 +292,10 @@ function parseObject(nibbles: Uint8Array, start: number, depth: number): Parsed 
   return { node: { kind: 'command', info, args: [] }, next: start + 5 };
 }
 
-// Emu48 Plus DISRPL.C 的 DoArry。DOARRY 把元素类型放在头部，每格只有定长载荷。
-// 先核对维数、总长度和实际剩余字节，再按行分配，避免损坏的维度触发巨大分配。
+// As in DoArry in Emu48 Plus DISRPL.C, DOARRY stores the type in the
+// header and a fixed-size payload per cell.
+// Check dimensions, total length, and remaining bytes before allocating
+// rows to bound allocations on corrupt input.
 function parseArray(nibbles: Uint8Array, start: number): Parsed | string {
   if (start + 25 > nibbles.length) return '数组头被截断';
   const next = start + 5 + pack(nibbles, start + 5, 5);
@@ -317,8 +324,8 @@ function parseArray(nibbles: Uint8Array, start: number): Parsed | string {
 }
 
 /**
- * 解析 DOMATRIX 容器：元素为标量时是向量，元素全为行容器时是矩阵。
- * 每个 DOMATRIX 以 SEMI 结束，矩阵为外层 DOMATRIX 包多行 DOMATRIX。
+ * A DOMATRIX of scalars is a vector. A matrix is an outer DOMATRIX containing only DOMATRIX
+ * rows. Every container ends in SEMI.
  */
 function parseMatrixContainer(nibbles: Uint8Array, start: number, depth: number): Parsed | string {
   let cursor = start + 5;
@@ -345,7 +352,8 @@ function parseMatrixContainer(nibbles: Uint8Array, start: number, depth: number)
 }
 
 /**
- * 解析代数对象：RPN 后缀序，逐个子对象压栈，命令按其元数弹出操作数。
+ * Decode algebraic objects in postfix RPN order. Push each child and pop operands according to
+ * each command's arity.
  */
 function parseAlgebraic(nibbles: Uint8Array, start: number, depth: number): Parsed | string {
   const stack: RPLNode[] = [];
@@ -362,14 +370,14 @@ function parseAlgebraic(nibbles: Uint8Array, start: number, depth: number): Pars
     if (typeof parsed === 'string') return parsed;
     cursor = parsed.next;
     const node = parsed.node;
-    // 嵌套 DOSYMB 已有自己的操作数，不能在外层栈再消费一次。
+    // Nested DOSYMB already owns its operands. Never consume them again from the outer stack.
     if (node.kind !== 'command' || node.args.length > 0) {
       stack.push(node);
       continue;
     }
     const info = node.info;
-    // 代数对象内的运算命令按固定元数消费栈顶操作数；不能吞掉下方无关节点，
-    // 否则像 `A/(1+X^2)` 中 `/` 左侧的 A 会被 `+` 错误并入而报缺少操作数。
+    // Pop exactly the command's arity to leave unrelated nodes intact.
+    // In `A/(1+X^2)`, consuming A with `+` would leave `/` without its left operand.
     const wanted = info.arity;
     if (stack.length < wanted) {
       return `命令 ${info.name} 需要 ${wanted} 个操作数，实际只有 ${stack.length} 个`;
@@ -387,7 +395,7 @@ const BINARY_PRECEDENCE: Record<string, number> = {
   '^': 4,
 };
 
-// 线性公式还要展开 INV、SQ、NEG。仅比较优先级会把 X/(2*3) 错写成 X/2*3。
+// Linear output expands INV, SQ, and NEG. Precedence alone would turn X/(2*3) into X/2*3.
 const PRECEDENCE: Record<string, number> = { ...BINARY_PRECEDENCE, INV: 2, NEG: 3, SQ: 4 };
 
 function needsGrouping(parent: string, child: RPLNode, index: number, latex: boolean): boolean {
@@ -396,13 +404,14 @@ function needsGrouping(parent: string, child: RPLNode, index: number, latex: boo
   const op = child.kind === 'command' ? child.info.name
     : child.kind === 'number' && child.text.startsWith('-') ? 'NEG' : undefined;
   if (!op || PRECEDENCE[op] === undefined) return false;
-  // LaTeX 的分子、分母、指数已有独立分组，分式本身也不需要括号。
+  // LaTeX already groups numerators, denominators, and exponents. The fraction itself needs no parentheses.
   if (latex && (parent === '/' || parent === 'INV' || op === '/' || op === 'INV'
     || (parent === '^' && index === 1))) return false;
   if (op === 'NEG' && (parent === '+' || parent === '-') && index === 1) return true;
   const inner = PRECEDENCE[op];
   if (inner !== outer) return inner < outer;
-  // 同级右子树保留原分组；幂、取负和比较运算两侧都显式分组。
+  // Preserve right subtrees at equal precedence. Group both sides of
+  // powers, negation, and comparisons explicitly.
   return index === 1 || outer === 0 || outer >= 3 || parent === 'INV';
 }
 
@@ -479,7 +488,8 @@ function renderLatex(node: RPLNode): string {
   }
 }
 
-// 扁平的后缀流也能形成很深的命令树。渲染前独立限制树深度，避免损坏对象耗尽调用栈。
+// Even flat postfix data can form a deep command tree. Bound tree depth
+// before rendering to prevent stack exhaustion.
 function renderable(node: RPLNode, depth = 0): boolean {
   if (depth > MAX_DEPTH) return false;
   const check = (child: RPLNode) => renderable(child, depth + 1);
@@ -514,7 +524,8 @@ function parseValue(nibbles: Uint8Array, start: number, depth: number): ParsedVa
     const next = start + 10 + length;
     if (length < 0 || length % 2 || next > nibbles.length) return undefined;
     const text = readText(nibbles, start + 10, length / 2);
-    // HP 的高位字符不能按 Latin-1 猜测。只转换已核实的可打印 ASCII 和常见控制字符。
+    // Decode only verified printable ASCII and common controls. Never
+    // assume high HP character codes use Latin-1.
     if (/[^\x20-\x7e\t\r\n]/.test(text)) return undefined;
     return { object: { type: 'string', value: JSON.stringify(text) }, next };
   }
@@ -535,21 +546,27 @@ function parseValue(nibbles: Uint8Array, start: number, depth: number): ParsedVa
   return { object: { type, value }, next };
 }
 
-/** 只从完整的原始栈对象取值，不借用 LCD 文字、请求参数或宿主的旧投影。 */
+/**
+ * Read only complete raw stack objects. Ignore LCD text, request arguments, and previously
+ * decoded host values.
+ */
 export function decodeStackObject(nibblesBase64: string): DecodedRPLObject | undefined {
   const nibbles = readNibbles(nibblesBase64);
   if (!nibbles || nibbles.some(byte => byte > 15)) return undefined;
   const parsed = parseValue(nibbles, 0, 0);
   if (!parsed) return undefined;
   if (parsed.next === nibbles.length) return parsed.object;
-  // Emu48 RPL_SkipOb 在独立 DOIDNT 后还会读下一对象。HP 50g 2.15 实测名称
-  // 带 0x38A14，其他尾随数据一概拒绝，尤其不能吞掉相邻栈对象。
+  // Emu48 RPL_SkipOb reads another object after a standalone DOIDNT. HP 50g 2.15 names had a trailing
+  // 0x38A14. Reject all other trailing data to avoid consuming an adjacent stack object.
   if (pack(nibbles, 0, 5) === RPL_PROLOG.DOIDNT && parsed.next + 5 === nibbles.length &&
       pack(nibbles, parsed.next, 5) === 0x38a14) return parsed.object;
   return undefined;
 }
 
-/** 保留原有公式接口，仅对代数对象和数组生成公式、LaTeX 或明确的解码错误。 */
+/**
+ * Keep the existing formula API. Return formulas, LaTeX, or explicit decoding errors only for
+ * algebraic objects and arrays.
+ */
 export function decodeRPLObject(nibbles: Uint8Array): RPLDecodeResult {
   if (nibbles.length < 5) return { objectType: 'unsupported' };
   const prolog = pack(nibbles, 0, 5);
@@ -569,7 +586,7 @@ export function decodeRPLObject(nibbles: Uint8Array): RPLDecodeResult {
   };
 }
 
-/** 便捷入口：直接解 `read_stack` 返回的 `nibblesBase64`。 */
+/** Decode `nibblesBase64` directly from a `read_stack` result. */
 export function decodeStackNibbles(base64: string): RPLDecodeResult {
   const nibbles = readNibbles(base64);
   return nibbles ? decodeRPLObject(nibbles) : { objectType: 'unsupported' };

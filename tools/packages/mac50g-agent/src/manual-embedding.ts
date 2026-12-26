@@ -4,7 +4,7 @@ export const DIMENSIONS = 1024;
 const model = 'qwen3-embedding:0.6b';
 const prefix = 'Instruct: Retrieve HP 50g manual passages that explain the requested operation.\nQuery: ';
 
-// build-pdf.py 已核实这两份 Ollama 清单使用同一权重，向量逐字节一致。
+// build-pdf.py verified that these Ollama manifests share weights and produce byte-identical vectors.
 const equivalent = new Set([
   '8b752ab34efb5f17a84567801ec213e5d2c2da504b5501775cec3588258cc13d',
   '189b49bd611bfe97dc070d280a20698f3937e220d41beacfaa56198a015a2716',
@@ -33,7 +33,8 @@ async function request(endpoint: URL, path: string, timeoutMs: number, signal?: 
   }
 }
 
-// 查询已由手册检索统一规范化。仅当至少一个索引兼容时发送查询，多个库共享一次计算。
+// Search already normalized the query. Embed once for all compatible
+// indexes, skipping the call if none qualify.
 export async function manualEmbedding(
   query: string, digests: readonly string[], signal?: AbortSignal,
 ): Promise<{ digest: string; vector: Float32Array } | undefined> {
@@ -58,7 +59,8 @@ export async function manualEmbedding(
     const vector = Float32Array.from(values);
     if (vector.every(Number.isFinite) && vector.some(Boolean)) return { digest, vector };
   } catch {
-    // 本机模型不可用、请求超时或响应损坏时仍可按关键词检索。用户停止须继续向上传递。
+    // Fall back to keywords on an unavailable model, timeout, or malformed
+    // reply. Propagate explicit cancellation.
     throwIfAborted(signal);
   }
 }

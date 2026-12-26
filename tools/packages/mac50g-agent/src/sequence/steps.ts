@@ -28,7 +28,8 @@ export function stopped(signal?: AbortSignal) {
     : { code: 'cancelled', message: '任务已取消' };
 }
 
-// 回执丢失时按键可能还在排队，先撤销本令牌的余键。只读复核不能把未知写入提升为成功。
+// On receipt loss, cancel this token's queued keys first. A read-only check
+// alone cannot turn an unknown write into success.
 async function inspectFailure(run: LockedRun): Promise<SequenceObservation | undefined> {
   if (run.signal?.aborted) return;
   const bound = bindTimeoutSignal(undefined, 1000);
@@ -58,14 +59,17 @@ export async function runSteps(plan: PreparedSequence, evidence: Evidence, run: 
     }
     let inputSent: boolean | null = null;
     const trace = run.trace?.begin(step);
-    // 首次尝试只记录计划发出的键。是否入队及最终效果分别由原回执与稳定双读决定。
+    // Record intended keys first. The original receipt establishes queuing
+    // and two stable reads establish the effect.
     function recorded<T extends SequenceReply | undefined>(reply: T, after?: SequenceObservation): T {
       trace?.verify(reply, after);
       return reply;
     }
     try {
-      // 先校验整步回执，再等设备排空。每轮只发一个请求，后缀始终留在本机。
-      // 标识由本机在发键前生成，不接受模型提供的旧编号。旧宿主没有输入计数，不能补证。
+      // Validate the full step receipt before waiting for idle. Send one
+      // request per round and keep the suffix local.
+      // Generate the ID locally before sending. Reject old IDs from the model. Hosts without input counts
+      // cannot reconcile lost receipts.
       const writeID = run.inputRevision === undefined ? undefined : randomUUID();
       if (writeID) run.onWrite?.(writeID);
       const raw = await tools.callTool('press_keys', {
@@ -80,7 +84,8 @@ export async function runSteps(plan: PreparedSequence, evidence: Evidence, run: 
         return recorded(evidence.stop(code, message, inputSent, after), after);
       }
       inputSent = true;
-      // 最后一个 tap 的回执只表示已入队，不能在按下之前误用上一帧。
+      // The final tap receipt only confirms queuing. Do not read the
+      // previous frame before the key goes down.
       await sleep(80, signal);
       const after = await readSequenceSnapshot(tools, {
         sessionID, signal, timeoutMs: run.readTimeoutMs, expectedInput: step.entry?.text,

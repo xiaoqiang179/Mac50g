@@ -11,7 +11,8 @@ export interface ManualSearchResult {
   results: ManualPassage[];
 }
 
-// 沿用原手册索引的中英文词权重，只影响文献排序，不用于判断任务或授权操作。
+// Keep the original Chinese and English weights for ranking alone. They
+// cannot determine intent or authorize actions.
 const stopWords = new Set('a an and can do how i in is my on the to what 如何 怎么 怎样 請問 请问 可以 一下 说明 手册'.split(' '));
 const synonyms = [
   [/记忆电池|記憶電池|备用电池|備用電池|备份电池|備份電池|后备电池|backup batter|memory batter/,
@@ -50,7 +51,7 @@ const commandAliases = [
   [/矩[阵陣].{0,8}(?:的秩|求秩)|求秩|矩[阵陣]秩/u, 'rank'],
 ] as const;
 
-// 区分菜单说明中的 menu path、独立命令和算式中的运算符，重叠时优先 →LIST、STO+ 等长名称。
+// Distinguish menu paths, standalone commands, and operators. Prefer longer matches such as →LIST and STO+.
 function commandPassages(commands: ManualIndex['commands'], original: string): ManualPassage[] {
   const query = normalizeCommand(original.replace(/(?<![\p{L}\p{N}_])menu\s+path(?![\p{L}\p{N}_])/gu, ' ')).trim();
   const positions = new Map<string, number>();
@@ -116,7 +117,7 @@ async function rank(
     for (const [term, weight] of terms) {
       const start = text.indexOf(term);
       if (start < 0) continue;
-      // 旧索引按 Unicode 码点对前 200 字符加权，JS 字符串下标使用 UTF-16。
+      // The old index weights the first 200 Unicode code points. JS string indexes count UTF-16 code units.
       const end = start + term.length;
       const nearStart = end <= 200 || (end <= 400 && Array.from(text.slice(0, end)).length <= 200);
       lexical += weight * (nearStart ? 1.25 : 1);

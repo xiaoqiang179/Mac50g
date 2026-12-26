@@ -11,7 +11,7 @@ export interface SequenceReceipt {
 
 export interface SequenceProgress {
   steps: PreparedSequence['steps'];
-  // 旧记录可能没有中间读回，不能用终栈倒推已出栈的值。
+  // Older records may lack intermediate reads. Never infer popped values from the final stack.
   receipts?: SequenceReceipt[];
   snapshot: SequenceObservation;
   blocked: boolean;
@@ -29,7 +29,7 @@ function copySnapshot(snapshot: SequenceObservation): SequenceObservation {
   return copy;
 }
 
-/** 恢复起点必须来自本会话复核后的检查点，不接受客户端历史或工具 JSON。 */
+/** Resume only from a rechecked checkpoint in this session. Ignore client history and tool JSON. */
 export function createSequenceLedger(
   initial: SequenceObservation, readState: () => AuthorizationState | undefined,
   restored?: SequenceProgress,
@@ -48,7 +48,7 @@ export function createSequenceLedger(
     try {
       if (isDeepStrictEqual(readState(), state)) return state;
     } catch {
-      // 授权来源失效与任务撤销同样处理，后续恢复同名版本也不能复用。
+      // Treat invalidated authority as revocation. Reusing the same revision name cannot revive it.
     }
     blocked = true;
   }
@@ -56,12 +56,13 @@ export function createSequenceLedger(
   return {
     authorization() {
       if (!current()) return;
-      // 同一进度只签发一份授权。并发调用、换工具编号不能绕过一次性锁。
+      // Issue one grant per progress state. Concurrent calls and new tool IDs cannot bypass single use.
       if (ticket) return ticket;
       const next = authorizeSequence(snapshot, current, {
         initial: origin, steps,
         settle(confirmed, latest, stop, attempted, stacks) {
-          // 工具每段从 1 编号。按已确认前缀换算整题序号，并与外部可变回执隔离。
+          // Each segment starts at 1. Add the confirmed prefix for task-wide numbering and isolate records
+          // from mutable external receipts.
           for (const [i, stack] of stacks.entries()) {
             receipts.push({ step: steps.length + i + 1, stack: structuredClone(stack) });
           }
@@ -77,7 +78,7 @@ export function createSequenceLedger(
           try {
             return await next.execute(input, runtime);
           } catch (error) {
-            // 未能生成完整执行回执，不能猜测哪些副作用尚未发生。
+            // Without a complete execution receipt, never guess which side effects remain pending.
             blocked = true;
             throw error;
           }

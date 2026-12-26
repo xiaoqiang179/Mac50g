@@ -8,12 +8,14 @@ import { MAX_STACK_DEPTH, MAX_STACK_NIBBLES, type SequenceObservation } from './
 import { sequenceRecordSchema, type SequenceReply, type SequenceResult } from './result.js';
 import { rejected } from './validation.js';
 
-// JSON 与单张附件分开计量。超出预算必须停止，不能删中间层或删旧步骤来凑数。
+// Budget JSON and the single attachment separately. Stop on overflow
+// without deleting levels or earlier steps.
 export const MAX_RESULT_BYTES = 64 * 1024;
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 
 function remainingFits(plan: PreparedSequence, confirmed: number, used: number, latest: SequenceObservation) {
-  // 只用已实测的对象预估后缀下限。大对象在 DUP 后按多层计，最终栈另在顶层出现一次。
+  // Bound the suffix using measured objects only. Count each DUP copy at its own level and the final stack
+  // again at the top level.
   const known = new Map<ValueRef | number, { json: number; nibbles: number }>();
   const key = (ref: ValueRef) => 'level' in ref ? ref.level : ref;
   latest.stack!.levels.forEach((level, i) => {
@@ -51,7 +53,8 @@ export function startEvidence(plan: PreparedSequence, initial: SequenceObservati
       screenIdentity && createHash('sha256').update(initial.frame.pixels).digest('hex') !== screenIdentity) {
     return rejected(total, null, 'invalid_baseline', '起始栈、屏幕或纸带无法核实，或预检后现场已变化');
   }
-  // ROM 2.15 的 ALPHA 路径会把命令行印在纸上。屏幕授权只覆盖起始画面，不能印完才报错。
+  // ROM 2.15 prints the ALPHA command line. Reject before printing because
+  // permission covers only the initial display.
   const changedScreen = plan.steps.find(s => s.print?.kind === 'screen' && s.keys.includes('alpha'));
   if (changedScreen) {
     return rejected(total, changedScreen.step, 'screen_target_changed', '输入打印命令会改变获准的屏幕，未发送按键');
@@ -87,7 +90,8 @@ export function startEvidence(plan: PreparedSequence, initial: SequenceObservati
       uncertain = false): SequenceReply {
     const { step, op } = current();
     const executed = steps.length;
-    // 失去回执时记录尝试但不复用旧帧。两步之间取消才沿用上一步已确认的现场。
+    // Record attempts without reusing old frames when receipts are lost. Keep the last confirmed state only
+    // on cancellation between steps.
     if (inputSent === false) after = previous;
     else steps.push({ step, op, stack: after?.stack ?? null });
     const result = { ...fields(after), executed };
@@ -101,7 +105,8 @@ export function startEvidence(plan: PreparedSequence, initial: SequenceObservati
   function record(after: SequenceObservation): SequenceReply | undefined {
     const { step, op, print } = current();
     const command = print?.kind === 'object' ? 'PR1' : print?.kind === 'stack' ? 'PRST' : print ? 'PRLCD' : undefined;
-    // 屏幕打印只可核对获准的那一帧。命令行本身改变了画面时，不能改用另一帧让核验通过。
+    // Check screen printing against the approved frame only. A command line that changed the image cannot
+    // justify a different frame.
     const paper = verifyPaperStep(previous.paper, after.paper, command, previous.stack, previous.frame?.pixels);
     const mismatch = !after.issue && (after.frame?.display?.text.split('\n')[0] !== header
       ? '计算器状态栏与预检时不符' : verifyStack(current(), after));
@@ -120,7 +125,7 @@ export function startEvidence(plan: PreparedSequence, initial: SequenceObservati
     }
     steps.push(entry);
     previous = after;
-    // 只有经完整读回核实的步骤才可成为补救起点。失败现场仅随工具结果交付。
+    // Resume only from steps verified by complete readback. Keep the failed state in the tool result alone.
     confirmed?.(after);
     if (step === total) return finish({ result, lcd: after.frame.lcd });
     if (!remainingFits(plan, step, bytes(steps), after)) {

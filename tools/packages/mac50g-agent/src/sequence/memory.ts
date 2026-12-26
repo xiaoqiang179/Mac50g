@@ -5,13 +5,15 @@ export interface SequenceRecord {
   verified: boolean;
 }
 
-// 每个对话只保留最近一次设备任务。回执的对象身份、原始纸卷与许可永不导出到客户端。
+// Keep only the latest device task per conversation. Object identities, the
+// raw roll, and permissions stay on the host.
 export function createSequenceMemory() {
   let saved: SequenceRecord | undefined;
   let epoch = 0;
   return {
     enter() {
-      // 必须早于检索和第一次 await。另一轮开始后，迟到的模型响应不能再写入或更新进度。
+      // Invalidate prior turns before retrieval and the first await. Late model
+      // replies must never write or update progress.
       const turn = ++epoch;
       return () => turn === epoch;
     },

@@ -1,5 +1,5 @@
-// 取消与墙钟超时共用一条 AbortSignal。停止、请求断开和超时都从这里进入
-// 路由、模型调用和工具调用。
+// Stop requests, disconnects, and wall-clock timeouts share one AbortSignal
+// across routing, model requests, and tool calls.
 
 export class RunStopped extends Error {
   readonly reason: "cancelled" | "timeout" | "iterations";
@@ -46,7 +46,7 @@ export function throwIfAborted(signal?: AbortSignal): void {
   throw abortErrorFor(signal);
 }
 
-/** 让不感知 signal 的 Promise 也能在停止/超时时立即退出等待。 */
+/** Stop waiting on cancellation or timeout even when the promise ignores the signal. */
 export function abortable<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return promise;
   if (signal.aborted) {
@@ -90,7 +90,10 @@ export interface BoundSignal {
   dispose: () => void;
 }
 
-/** 把父信号和墙钟超时合成一个信号。timeoutMs 无效时原样返回父信号。 */
+/**
+ * Combine the parent signal with a wall-clock deadline. Keep the parent unchanged if timeoutMs
+ * is invalid.
+ */
 export function bindTimeoutSignal(
   parent: AbortSignal | undefined,
   timeoutMs: number | undefined,

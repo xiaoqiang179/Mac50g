@@ -8,7 +8,8 @@ export function rejected(total: number, step: number | null, code: string, messa
   } };
 }
 
-// 只做格式预检，不能据此认定设备支持或用户已授权。失败时不取样本，也不执行前缀。
+// Format checks establish neither support nor authorization. On failure,
+// consume no sample and execute no prefix.
 export function parseSequence(input: unknown): SequenceInput | SequenceReply {
   const parsed = sequenceInputSchema.safeParse(input);
   if (parsed.success) return parsed.data;
@@ -17,7 +18,7 @@ export function parseSequence(input: unknown): SequenceInput | SequenceReply {
   const issue = parsed.error.issues[0];
   const index = issue.path[0] === 'steps' ? issue.path[1] : null;
   const step = typeof index === 'number' && index < total ? index + 1 : null;
-  // 不回显模型附带的未知字段名、敏感值或 Zod 的内部错误树。
+  // Never echo unexpected model field names, sensitive values, or Zod's internal error tree.
   if (step === null) {
     return rejected(total, null, 'invalid_input', `只能提交 steps，长度为 1 到 ${MAX_SEQUENCE_STEPS} 步`);
   }

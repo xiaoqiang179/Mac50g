@@ -20,7 +20,8 @@ export function matrixEntryRows(
     keys.push('leftShift', 'multiply');
     for (const [j, value] of row.entries()) {
       if (j) keys.push('space');
-      // 单元格仅移动编辑光标。整张矩阵最后才能确认，不能逐项入栈。
+      // Move the cursor between cells. Commit the whole matrix at the end so
+      // entries never reach the stack individually.
       keys.push(...cellKeys(value));
     }
     if (i === rows.length - 1) keys.push('enter');

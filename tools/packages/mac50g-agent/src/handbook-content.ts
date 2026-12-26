@@ -4,7 +4,8 @@ import type { ContentPart } from './providers/provider.js';
 export const handbookFormat = 'original-v1';
 export const embeddingModel = 'Qwen3-VL-Embedding-2B-8bit (MLX)';
 
-// 原文与调试索引分别投影。双语描述、得分和排名不能进入模型提示或成为操作依据。
+// Keep the debug index separate. Bilingual descriptions, scores, and ranks
+// cannot enter prompts or justify operations.
 export interface OriginalHit {
   id: string;
   bookId: string;
@@ -49,7 +50,7 @@ export interface HandbookSummary {
 export interface HandbookContext {
   parts: ContentPart[];
   summary: HandbookSummary;
-  // 仅供本地调试器。网页与评测只接收 summary，模型只接收 parts。
+  // Local debugger only. The web UI and evaluations receive summary. The model receives parts.
   selection?: {
     blocks: HandbookCandidate[];
     figures: HandbookFigure[];
@@ -82,7 +83,7 @@ export function emptyHandbook(issues: HandbookIssue[] = []): HandbookContext {
     issues, hits: [], blocks: [], figures: [], textBytes: 0, imageBytes: 0 } };
 }
 
-// 字节上限只约束手册载荷，图片按原始 PNG 计。模型实际 token 以供应商回执为准。
+// These limits cover manual payload bytes, counting raw PNGs. Use provider receipts for actual tokens.
 const limits = { textBytes: 48 * 1024, imageBytes: 2 * 1024 * 1024, figures: 24 };
 type ImageReader = (imageId: string, remaining: number) => Uint8Array;
 
@@ -109,12 +110,13 @@ export function assembleHandbook(
     return true;
   }
 
-  // 先按排名保留完整原文，再附图。无法容纳整块时不截断公式，也不发送孤立的配图。
+  // Fit whole source blocks by rank before adding figures. Never split a
+  // formula or send a figure without its block.
   for (const hit of report.results.slice(0, 5)) {
     if (summary.hits.includes(hit.id)) continue;
     summary.hits.push(hit.id);
     const { id, startPage, endPage, original } = hit;
-    // 外置库可能保留建库机器上的路径，出处只允许携带文档名。
+    // External indexes may contain paths from the build machine. Cite only the document name.
     const pdf = hit.pdf.split(/[\\/]/).at(-1) ?? '';
     const { book, titleZh, titleEn, bodyZh, bodyEn, vector, text } = hit;
     const candidate: HandbookCandidate = {
@@ -140,7 +142,7 @@ export function assembleHandbook(
     for (const { kind, imageId, bytes, page } of hit.images) {
       if (kind !== 'figure') continue;
       const ref = unique.get(imageId) ?? { bytes, blocks: [], pages: [] };
-      // 相同内容在不同块只发一次，图注仍可追溯到每个来源。
+      // Send shared content once while keeping every source traceable through the caption.
       if (!ref.blocks.includes(id)) ref.blocks.push(id);
       const label = id + ' PDF ' + page;
       if (!ref.pages.includes(label)) ref.pages.push(label);

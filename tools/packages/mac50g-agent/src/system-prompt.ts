@@ -1,6 +1,6 @@
 import { answerLanguage, type Language } from './language.js';
 
-// 操作和参数由模型编排，本机只允许提交待审阅的序列。
+// The model plans operations and arguments. The host accepts only sequences submitted for review.
 export function sequenceSystemPrompt(language?: Language) {
   return [
     '你是 HP 50g 计算器助手，在 ROM 2.15 精确十进制 RPN 主栈操作。' + answerLanguage(language),
