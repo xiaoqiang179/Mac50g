@@ -35,6 +35,16 @@ enum TraceExport {
     private static func event(_ event: TraceEvent) -> [String: Any] {
         let row = event.record
         var result: [String: Any] = ["index": event.id + 1]
+        // Sandbox receipts contain private programs, calculator state and identifiers. Export only closed categories.
+        if event.type == "sandbox_step" {
+            result["type"] = "sandbox_step"
+            result["stage"] = event.sandboxStage ?? "other"
+            switch row["status"].text {
+            case "ok", "rejected", "error", "interrupted", "verified", "partial": result["status"] = row["status"].text
+            default: result["status"] = "other"
+            }
+            return result
+        }
         result["type"] = tag(event.type)
         result["parent"] = event.parent.map { $0 + 1 }
         result["stage"] = tag(row["stage"].text ?? row["name"].text)

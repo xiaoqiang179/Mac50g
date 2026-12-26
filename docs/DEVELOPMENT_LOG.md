@@ -1258,3 +1258,9 @@ Append corrections with a clear reference to the original claim. See the
 - Added the main-actor sandbox adapter and strict native request decoder. Only the original ROM crosses from the foreground. A new owner starts clean. Hold one reservation through execution, recognition and encoding. Return the stable LCD, full RPN stack when available, tape, costs, matrix transitions and key legends. Save the checkpoint and its evidence together.
 - Ran four adapter and three screen tests with ROM 2.15. The foreground kept A = 7391, stack, tape and input history. The helper saw a cold-boot prompt and an absent A. After restore, it evaluated a program and read 5 from both the stack and private printer. Tests also covered a held-key cancellation, busy rejection, expired checkpoints, continuation, restart and malformed requests.
 - The adapter has no import or foreground execution operation. The next integration check will drive it from the agent over the private descriptor.
+
+## 2026-12-27 — 0714 — Follow private calculator attempts in the Agent Debugger
+
+- Added a read-only AppKit sandbox tab. Follow the latest recorded LCD or select a past event. Show physical keys, confirmed matrix transitions, focus, six soft keys, stack, virtual tape, UserRPL source, manual references and budgets. Keep historical attempts visible after restore and count foreground input separately.
+- Mark abandoned attempts, failed actions and missing readback. Preserve pinned child selections during localization. Export only closed event categories for sandbox steps, excluding private content and identities.
+- Ran 42 debugger and four localization cases, including replay with a synthetic trace in an isolated directory. Repeated the normal suite with the opt-in recording case skipped. No device access is required for the preview. Real ROM and provider trace replay follows integration.

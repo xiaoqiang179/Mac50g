@@ -3,7 +3,10 @@ import Mac50gL10n
 
 @MainActor
 final class TraceInspector: NSViewController, NSTextViewDelegate {
-    let tabs = NSSegmentedControl(labels: ["", "", "", ""], trackingMode: .selectOne, target: nil, action: nil)
+    let tabs = NSSegmentedControl(labels: ["", "", "", "", ""], trackingMode: .selectOne, target: nil, action: nil)
+    let followLCD = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    var followsSandbox: Bool { tabs.selectedSegment == 4 && followLCD.state == .on }
+    var selectLatestSandbox: (() -> Void)?
     let text = NSTextView()
     let comparison = NSPopUpButton()
     let pin = NSButton()
@@ -22,8 +25,12 @@ final class TraceInspector: NSViewController, NSTextViewDelegate {
         view = NSView()
         tabs.selectedSegment = 0
         tabs.segmentStyle = .rounded
+        tabs.controlSize = .small
         tabs.target = self
         tabs.action = #selector(tabChanged)
+        followLCD.state = .on
+        followLCD.target = self
+        followLCD.action = #selector(tabChanged)
         copyButton.bezelStyle = .texturedRounded
         copyButton.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
         copyButton.target = self
@@ -50,7 +57,7 @@ final class TraceInspector: NSViewController, NSTextViewDelegate {
         pin.action = #selector(pinCurrent)
         let rule = NSBox()
         rule.boxType = .separator
-        for child in [tabs, copyButton, rule, comparison, pin, scroll] {
+        for child in [tabs, copyButton, rule, comparison, pin, followLCD, scroll] {
             child.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(child)
         }
@@ -71,6 +78,8 @@ final class TraceInspector: NSViewController, NSTextViewDelegate {
             comparison.trailingAnchor.constraint(lessThanOrEqualTo: pin.leadingAnchor, constant: -5),
             pin.trailingAnchor.constraint(equalTo: copyButton.trailingAnchor),
             pin.centerYAnchor.constraint(equalTo: comparison.centerYAnchor),
+            followLCD.leadingAnchor.constraint(equalTo: tabs.leadingAnchor),
+            followLCD.centerYAnchor.constraint(equalTo: comparison.centerYAnchor),
             contentTop,
             scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
@@ -78,14 +87,15 @@ final class TraceInspector: NSViewController, NSTextViewDelegate {
     }
 
     func localize() {
-        for (index, key) in ["summary", "context", "changes", "json"].enumerated() {
+        for (index, key) in ["summary", "context", "changes", "json", "sandbox"].enumerated() {
             tabs.setLabel(L10n.app("debug.\(key)"), forSegment: index)
         }
+        followLCD.title = L10n.app("debug.sandbox.follow")
         copyButton.toolTip = L10n.app("debug.copy")
         copyButton.setAccessibilityLabel(L10n.app("debug.copy"))
         text.setAccessibilityLabel(L10n.app("debug.inspector"))
         localizeComparison()
-        tabChanged()
+        render(preserve: false)
     }
 
     private func localizeComparison() {
@@ -122,7 +132,10 @@ final class TraceInspector: NSViewController, NSTextViewDelegate {
         render(preserve: same)
     }
 
-    @objc private func tabChanged() { render(preserve: false) }
+    @objc private func tabChanged() {
+        if followsSandbox { selectLatestSandbox?() }
+        render(preserve: false)
+    }
 
     override func viewDidLayout() {
         super.viewDidLayout()
@@ -144,9 +157,11 @@ final class TraceInspector: NSViewController, NSTextViewDelegate {
 
     private func render(preserve: Bool) {
         let comparing = tabs.selectedSegment == 2
+        let sandbox = tabs.selectedSegment == 4
         comparison.isHidden = !comparing
         pin.isHidden = !comparing
-        contentTop.constant = comparing ? 37 : 0
+        followLCD.isHidden = !sandbox
+        contentTop.constant = comparing || sandbox ? 37 : 0
         pin.isEnabled = baseline != nil || current?.modelCalls.isEmpty == false
         tabs.isEnabled = selected != nil
         copyButton.isEnabled = selected != nil
@@ -161,6 +176,7 @@ final class TraceInspector: NSViewController, NSTextViewDelegate {
         case 1: .context(selected, run: run)
         case 2: .comparison(selected, run: run, pinned: baseline, mode: comparison.indexOfSelectedItem)
         case 3: .json(selected)
+        case 4: .sandbox(selected, run: run)
         default: .summary(selected, run: run)
         }
         // Images share one text placeholder. Comparing text alone may keep stale images or decode on every append.
@@ -181,8 +197,14 @@ final class TraceInspector: NSViewController, NSTextViewDelegate {
             value.append(NSAttributedString(string: title, attributes: attributes))
             value.append(NSAttributedString(string: "   "))
         }
-        for line in report.lines {
-            if line.style == .image, let data = run.images[line.text], let image = thumbnail(data) {
+        for (index, line) in report.lines.enumerated() {
+            if line.style == .keys {
+                var attributes = Self.attributes(.keys)
+                attributes[.backgroundColor] = NSColor.controlAccentColor.withAlphaComponent(0.14)
+                value.append(NSAttributedString(string: "\u{00a0}\(line.text)\u{00a0}", attributes: attributes))
+                let nextKey = index + 1 < report.lines.count && report.lines[index + 1].style == .keys
+                value.append(NSAttributedString(string: nextKey ? "   " : "\n"))
+            } else if line.style == .image, let data = run.images[line.text], let image = thumbnail(data) {
                 let attachment = NSTextAttachment()
                 attachment.image = image
                 attachment.bounds = .init(origin: .zero, size: image.size)
@@ -243,6 +265,10 @@ final class TraceInspector: NSViewController, NSTextViewDelegate {
         case .body:
             font = .systemFont(ofSize: 13)
             color = .labelColor
+        case .keys:
+            font = .monospacedSystemFont(ofSize: 12, weight: .semibold)
+            color = .labelColor
+            paragraph.lineSpacing = 5
         }
         return [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
     }

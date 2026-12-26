@@ -21,7 +21,7 @@ private extension TraceEvent {
 
 // Copying, tests, and the window share one presentation independent of controls. Never query the live calculator for gaps.
 struct TraceReport {
-    enum Style { case title, heading, body, code, muted, failure, added, image }
+    enum Style { case title, heading, body, code, muted, failure, added, image, keys }
     struct Line: Equatable {
         let style: Style
         let text: String
@@ -57,6 +57,7 @@ struct TraceReport {
     }
 
     static func summary(_ event: TraceEvent, run: TraceRun) -> Self {
+        if event.type == "sandbox_step" { return .sandbox(event, run: run) }
         var report = Self()
         let row = event.record
         report.add(.title, run.title(event))
@@ -175,10 +176,14 @@ struct TraceReport {
 
     private mutating func statistics(_ run: TraceRun) {
         let tools = run.events.filter(\.tool)
-        let errors = run.events.filter { ($0.tool || $0.modelCall) && $0.isFailure }
+        let errors = run.events.filter { ($0.tool || $0.modelCall || $0.isSandbox) && $0.isFailure }
         if !errors.isEmpty {
             add(.heading, L10n.app("debug.failureList"))
             for event in errors {
+                if event.isSandbox {
+                    add(.failure, run.title(event) + "   ·   " + run.subtitle(event))
+                    continue
+                }
                 let index = event.record["iteration"].int.map { "#\($0)" }
                 let step = event.error["step"].int.map { L10n.app("debug.step", String($0)) }
                 add(.failure, [index, run.title(event), step, event.error["code"].text ?? TraceText.label(event.status)]
@@ -203,7 +208,7 @@ struct TraceReport {
         if !sent.isEmpty { lines.append(L10n.app("debug.deviceCount", String(sent.count))) }
         section("toolTotals", lines.joined(separator: "    ·    "))
         if case .array(let keys) = run.end["result"]["keys"], !keys.isEmpty {
-            section("tracedKeys", keys.map(\.display).joined(separator: "  "), style: .code)
+            section(run.sandbox.attempt == nil ? "tracedKeys" : "foreground", keys.map(\.display).joined(separator: "  "), style: .code)
         }
     }
 
@@ -273,7 +278,7 @@ struct TraceReport {
         }
     }
 
-    private mutating func stack(_ value: TraceValue) {
+    mutating func stack(_ value: TraceValue) {
         guard value.exists else { add(.muted, L10n.app("debug.stack") + "  ·  " + L10n.app("debug.missing")); return }
         if value["depth"].int == 0 { add(.code, L10n.app("debug.emptyStack")) }
         for level in value["levels"].items.reversed() {

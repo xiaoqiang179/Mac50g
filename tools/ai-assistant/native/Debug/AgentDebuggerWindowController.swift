@@ -91,7 +91,7 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
         middle.preferredThicknessFraction = 0.26
         middle.maximumThickness = 500
         let right = NSSplitViewItem(viewController: inspector)
-        right.minimumThickness = 385
+        right.minimumThickness = 410
         split.addSplitViewItem(left)
         split.addSplitViewItem(middle)
         split.addSplitViewItem(right)
@@ -170,6 +170,16 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
         timeline.picked = { [weak self] item in
             guard let self else { return }
             inspector.show(item, in: timeline.run)
+        }
+        // Follow the selected log, never the calculator. Manual browsing pins the historical event.
+        timeline.browsing = { [weak self] in
+            guard let self, inspector.followsSandbox else { return }
+            inspector.followLCD.state = .off
+        }
+        inspector.selectLatestSandbox = { [weak self] in
+            guard let self, let run = timeline.run, run.sandbox.latest != nil else { return }
+            timeline.filter.stringValue = ""
+            timeline.display(run, preserve: true, followSandbox: true)
         }
         localize()
     }
@@ -297,7 +307,7 @@ final class TraceBrowser: NSViewController, NSSearchFieldDelegate {
             do {
                 let run = try await store.read(entry)
                 guard let self, !Task.isCancelled, selection == entry else { return }
-                timeline.display(run, preserve: preserve)
+                timeline.display(run, preserve: preserve, followSandbox: inspector.followsSandbox)
                 first.isEnabled = run.firstFailure != nil
                 export.isEnabled = !run.events.isEmpty
                 footerNotice = nil

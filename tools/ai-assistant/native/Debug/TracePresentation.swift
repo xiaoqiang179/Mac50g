@@ -34,7 +34,7 @@ enum TraceText {
     static func localizedReason(_ event: TraceValue) -> String? {
         // Only the host can supply translated reasons. Preserve provider and user content as recorded.
         switch event.type {
-        case "sequence_stage", "device_step", "agent_decision", "run_end": break
+        case "sequence_stage", "device_step", "sandbox_step", "agent_decision", "run_end": break
         case "tool_result" where event["name"].text == "execute_sequence": break
         default: return nil
         }
@@ -80,22 +80,32 @@ extension TraceRun {
     }
 
     var stats: String {
-        [TraceText.label(status), completion?.label, TraceText.duration(end["durationMs"].int),
-         L10n.app("debug.calls", String(countedCalls.count)),
-         "↑ " + TraceText.count(usage("inputTokens")) + "  ↓ " + TraceText.count(usage("outputTokens")) + " tokens",
-         L10n.app("debug.keys", TraceText.count(keyCount))].compactMap { $0 }.joined(separator: "     ·     ")
+        let mixed = sandbox.attempt != nil
+        return [TraceText.label(status), completion?.label, TraceText.duration(end["durationMs"].int),
+                L10n.app("debug.calls", String(countedCalls.count)),
+                "↑ " + TraceText.count(usage("inputTokens")) + "  ↓ " + TraceText.count(usage("outputTokens")) + " tokens",
+                L10n.app(mixed ? "debug.foregroundKeys" : "debug.keys", TraceText.count(keyCount)),
+                mixed ? L10n.app("debug.sandbox.presses", TraceText.count(sandbox.presses)) : nil]
+            .compactMap { $0 }.joined(separator: "     ·     ")
     }
 
     func title(_ event: TraceEvent) -> String {
+        if event.isSandbox {
+            let stage = event.sandboxStage.map { L10n.app("debug.sandbox.\($0)") } ?? event.label
+            return [L10n.app("debug.sandbox"), stage, event.record["receipt"].text]
+                .compactMap { $0 }.joined(separator: "  ·  ")
+        }
         if event.type == "model_outbound", let attempt = event.record["attempt"].int {
             return TraceText.label(event.type) + "  #\(attempt)"
         }
         if event.modelCall { return TraceText.modelCall(callNumber(event)) }
         let step = event.record["step"].int.map { L10n.app("debug.step", String($0)) + "  " } ?? ""
-        return step + TraceText.label(event.label)
+        let device = event.type == "device_step" || event.type == "mcp_call" ? L10n.app("debug.foreground") + "  ·  " : ""
+        return device + step + TraceText.label(event.label)
     }
 
     func subtitle(_ event: TraceEvent) -> String {
+        if event.isSandbox { return sandboxSubtitle(event) }
         let elapsed = event.duration.map { TraceText.duration($0) }
         let status = TraceText.label(event.status)
         let short = event.error["code"].text ?? TraceText.localizedReason(event.reply)
@@ -159,7 +169,8 @@ final class TraceBranch: NSObject {
         func matched(_ node: TraceBranch) -> Bool {
             node.children = node.children.filter(matched)
             return !node.children.isEmpty ||
-                (node.event.searchText + " " + run.title(node.event)).localizedCaseInsensitiveContains(filter)
+                (node.event.searchText + " " + run.title(node.event)).localizedCaseInsensitiveContains(filter) ||
+                (node.event.isSandbox && run.subtitle(node.event).localizedCaseInsensitiveContains(filter))
         }
         return top.filter(matched)
     }

@@ -31,7 +31,10 @@ struct TraceEvent: Sendable {
     var budgetBlocked: Bool { modelCall && reply["blocked"].text == "budget" }
     var tool: Bool { type == "tool_start" }
     var arguments: TraceValue { proposal.exists ? proposal : record["args"] }
-    var isFailure: Bool { error.exists || TraceRun.failed(status) }
+    var isFailure: Bool {
+        error.exists || TraceRun.failed(status) ||
+            (isSandbox && ["romError", "timedOut", "stopped"].contains(record["outcome"].text ?? ""))
+    }
     // Accept only host-recorded approval combinations. A missing source gives no evidence of a user click.
     var confirmationSource: TraceConfirmationSource? {
         guard type == "confirmation_result" else { return nil }
@@ -52,6 +55,12 @@ struct TraceEvent: Sendable {
     }
     var label: String { record["stage"].text ?? record["name"].text ?? type }
     var searchText: String {
+        if isSandbox {
+            let terms = ["stage", "status", "operation", "receipt", "outcome", "text", "query", "checkpoint", "instance"]
+            let keys = record["confirmed"].items.flatMap { $0.items.compactMap(\.text) }
+            let refs = record["references"].items.compactMap { $0["id"].text }
+            return (terms.compactMap { record[$0].text } + keys + refs + [error["code"].text ?? ""]).joined(separator: " ")
+        }
         let commands = arguments["steps"].items.map { $0.display }.joined(separator: " ")
         return [label, status, record["phase"].text, record["reason"].text, error["code"].text, error["message"].text, commands]
             .compactMap { $0 }.joined(separator: " ")
@@ -66,6 +75,7 @@ struct TraceRun: Sendable {
     let damaged: Int
     let partial: Bool
     let firstFailure: Int?
+    let sandbox: TraceSandbox
     var modelCalls: [TraceEvent] { events.filter(\.modelCall) }
     // Keep budget blocks on the timeline. They sent no model request, so preserve the call count and known usage.
     var countedCalls: [TraceEvent] { modelCalls.filter { !$0.budgetBlocked } }
@@ -175,7 +185,7 @@ struct TraceRun: Sendable {
                     noteFailure(index)
                     continue
                 }
-            case "manual_context", "sequence_stage", "device_step", "mcp_call":
+            case "manual_context", "sequence_stage", "device_step", "mcp_call", "sandbox_step":
                 if let callID, let candidates = tools[callID] {
                     let matching = candidates.filter { compatible(items[$0].record, row) }
                     if !matching.contains(item.parent ?? -1) {
@@ -189,6 +199,7 @@ struct TraceRun: Sendable {
             noteFailure(id)
         }
         events = items
+        sandbox = TraceSandbox(events: items)
         firstFailure = failure
     }
 }

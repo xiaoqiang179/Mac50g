@@ -8,6 +8,7 @@ extension TraceReport {
         let mode: String? = switch row["mode"].text {
         case "vector": L10n.app("debug.vectorMode")
         case "text": L10n.app("debug.textMode")
+        case "reference": L10n.app("debug.referenceMode")
         case "none": L10n.app("debug.noSearch")
         default: row["mode"].text
         }

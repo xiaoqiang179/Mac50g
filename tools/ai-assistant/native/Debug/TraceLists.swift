@@ -197,6 +197,7 @@ final class TraceTimeline: NSViewController, NSOutlineViewDelegate, NSOutlineVie
     private var top: [TraceBranch] = []
     private var updating = false
     var picked: ((TraceEvent?) -> Void)?
+    var browsing: (() -> Void)?
     var selected: TraceEvent? {
         guard outline.selectedRow >= 0 else { return nil }
         return (outline.item(atRow: outline.selectedRow) as? TraceBranch)?.event
@@ -218,15 +219,16 @@ final class TraceTimeline: NSViewController, NSOutlineViewDelegate, NSOutlineVie
     func localize() {
         outline.setAccessibilityLabel(L10n.app("debug.timeline"))
         filter.placeholderString = L10n.app("debug.filter")
-        localizeEmptyState()
-        outline.reloadData()
+        // A bare reload collapses selected child rows, including a pinned sandbox frame.
+        if let run { display(run, preserve: true) }
+        else { localizeEmptyState() }
     }
 
     private func localizeEmptyState() {
         empty.stringValue = L10n.app(filter.stringValue.isEmpty ? "debug.noEvents" : "debug.noMatches")
     }
 
-    func display(_ value: TraceRun?, preserve: Bool = false, firstIssue: Bool = false) {
+    func display(_ value: TraceRun?, preserve: Bool = false, firstIssue: Bool = false, followSandbox: Bool = false) {
         updating = true
         defer { updating = false }
         let old = preserve ? selected?.id : nil
@@ -242,7 +244,8 @@ final class TraceTimeline: NSViewController, NSOutlineViewDelegate, NSOutlineVie
         outline.reloadData()
         empty.isHidden = !top.isEmpty
         localizeEmptyState()
-        let desired = old ?? value?.firstFailure ?? value?.events.first?.id
+        let latest = followSandbox ? value?.sandbox.latest : nil
+        let desired = latest ?? old ?? value?.firstFailure ?? value?.events.first?.id
         // The first error may be a nested MCP sample. Expand its full path and retain selection on refresh.
         func markPath(_ item: TraceBranch) -> Bool {
             if item.event.id == desired {
@@ -270,10 +273,16 @@ final class TraceTimeline: NSViewController, NSOutlineViewDelegate, NSOutlineVie
         picked?(selected)
     }
 
-    func controlTextDidChange(_ obj: Notification) { display(run, preserve: true) }
+    func controlTextDidChange(_ obj: Notification) {
+        browsing?()
+        display(run, preserve: true)
+    }
 
     func outlineViewSelectionDidChange(_ notification: Notification) {
-        if !updating { picked?(selected) }
+        if !updating {
+            browsing?()
+            picked?(selected)
+        }
     }
 
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
@@ -302,10 +311,12 @@ final class TraceTimeline: NSViewController, NSOutlineViewDelegate, NSOutlineVie
         else if event.modelCall { symbol = "sparkles" }
         else if event.tool { symbol = "wrench.and.screwdriver" }
         else if event.type == "manual_context" { symbol = "book" }
+        else if event.isSandbox { symbol = "rectangle.on.rectangle" }
         else if event.type == "device_step" { symbol = "keyboard" }
         else if event.type == "mcp_call" { symbol = "arrow.left.arrow.right" }
         else { symbol = "circle.fill" }
-        let color: NSColor = event.isFailure ? .systemRed : event.modelCall ? .systemPurple :
+        let color: NSColor = event.isFailure ? .systemRed : run.sandbox.discarded(event) ? .secondaryLabelColor :
+            event.isSandbox ? .systemBlue : event.modelCall ? .systemPurple :
             event.tool ? .systemTeal : event.status == "verified" ? .systemGreen : .secondaryLabelColor
         cell.configure(run.title(event), subtitle: run.subtitle(event), symbol: symbol, color: color)
         return cell
