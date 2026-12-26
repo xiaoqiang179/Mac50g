@@ -1,155 +1,173 @@
-# Mac50g 计算器存档格式 v1
+# Mac50g calculator document format v1
 
-一份 `.mac50g` 文件保存一台计算器的机型、初始 ROM 和运行状态。打开时无需原 ROM 文件。
-当前支持 HP 48GX 和 HP 50g。外部存储卡、打印纸卷和皮肤资源单独管理。
-**存档包含完整固件和计算器内的数据，分享前请核对内容。**
+A `.mac50g` file stores the model, original ROM, and running state of one calculator.
+You can reopen it without the original ROM file. The format currently supports the HP 48GX and
+HP 50g. External storage cards, printer rolls, and skin resources live separately.
+**A document contains the complete firmware and the data on the calculator. Check its contents before sharing it.**
 
-本文记录 [Swift 编解码器](../../Sources/Mac50gHost/CalculatorDocument.swift) 和
-[C 内核快照](../../Sources/Emu48LegacyCore/LegacyMemoryBus.c) 的现行实现。
-[保存、另存为和启动恢复](MODEL_EXPANSION_PLAN.md#计算器存档)共用这一格式。
-旧版 `.mac50gstate` 的魔数为 `Mac50g01`，需要用原 ROM 导入。Emu48 的 `.e48` 和 `.e49` 另有格式。
+This specification describes the current [Swift codec](../../Sources/Mac50gHost/CalculatorDocument.swift)
+and [C core snapshot](../../Sources/Emu48LegacyCore/LegacyMemoryBus.c).
+[Save, Save As, and startup recovery](MODEL_EXPANSION_PLAN.md#计算器存档) use the same format.
+Legacy `.mac50gstate` files have the magic `Mac50g01` and require the original ROM for import.
+Emu48 uses separate formats for `.e48` and `.e49`.
 
-## 1. 文件布局
+## 1. File layout
 
-下图按编码器写入顺序排列。整数用小端序，偏移从零开始，长度以字节为单位。
-块之间没有对齐填充。标签中的 `␠` 表示一个 ASCII 空格（`0x20`）。
+The diagram shows the encoder’s write order. Integers are little-endian, offsets start at zero,
+and lengths count bytes. Chunks have no alignment padding. In a tag, `␠` represents one ASCII space (`0x20`).
 
 ```text
 .mac50g
-├── 固定头                         72 B
-├── ROM␠                           初始 packed ROM
-├── SNAP                           核心 v3 快照，50g 省去完整 Flash
-│   ├── 快照头                     48 B
+├── Fixed header                   72 B
+├── ROM␠                           Original packed ROM
+├── SNAP                           Core v3 snapshot, with the full Flash omitted on the 50g
+│   ├── Snapshot header            48 B
 │   ├── CORE / MMU␠ / IORE / TIMR / DISP
-│   ├── FSTA                       仅 50g，Flash 控制器状态
-│   └── STOR                       内部端口数据
-├── FLSH                           仅 50g，Flash 变更页
-└── SHA-256                        32 B，覆盖此前全部字节
+│   ├── FSTA                       50g only, Flash controller state
+│   └── STOR                       Internal port data
+├── FLSH                           50g only, changed Flash pages
+└── SHA-256                        32 B, covering all preceding bytes
 ```
 
-### 固定头
+### Fixed header
 
-| 文件偏移 | 长度 | 字段 | 编码和值 |
+| File offset | Length | Field | Encoding and value |
 | --- | ---: | --- | --- |
-| `0x00` | 8 | 魔数 | ASCII `Mac50gDC`，无终止符 |
-| `0x08` | 4 | 文档版本 | UInt32，固定为 1 |
-| `0x0C` | 4 | 头长度 | UInt32，固定为 72 |
-| `0x10` | 4 | Model | UInt32，48GX 为 `G`（0x47），50g 为 `Q`（0x51） |
-| `0x14` | 4 | Class | UInt32，48GX 为 0，50g 为 50（0x32） |
-| `0x18` | 16 | UUID | 文档标识，直接写入 UUID 的 16 个原始字节 |
-| `0x28` | 32 | ROM SHA-256 | `ROM␠` 数据部分的摘要，不含块头 |
+| `0x00` | 8 | Magic | ASCII `Mac50gDC`, no terminator |
+| `0x08` | 4 | Document version | UInt32, always 1 |
+| `0x0C` | 4 | Header length | UInt32, always 72 |
+| `0x10` | 4 | Model | UInt32, `G` (0x47) for the 48GX, `Q` (0x51) for the 50g |
+| `0x14` | 4 | Class | UInt32, 0 for the 48GX, 50 (0x32) for the 50g |
+| `0x18` | 16 | UUID | Document identifier as the 16 raw UUID bytes |
+| `0x28` | 32 | ROM SHA-256 | Digest of the `ROM␠` payload, excluding its chunk header |
 
-首块从 `0x48` 开始。头内 ROM 摘要和文件末尾摘要都直接存储 32 字节，文件尾没有 TLV 块头。
-读入上限为 5 MiB（5,242,880 B），包括文件头和末尾摘要。
+The first chunk begins at `0x48`. Both the ROM digest in the header and the final file digest occupy
+32 raw bytes. The file digest has no TLV header. The read limit of 5 MiB (5,242,880 B) includes the
+file header and trailing digest.
 
-### 外层 TLV
+### Outer TLV chunks
 
-TLV 依次表示类型（Type）、长度（Length）和数据（Value）。每块有 8 字节的头，
-Length 只计 Value。读取到文件末尾摘要前停止。
+Each chunk stores a type, length, and value (TLV), in that order. The header occupies 8 bytes.
+Length counts only the Value bytes. Parsing stops before the final file digest.
 
 ```text
-偏移    +0                 +4                    +8
-字段    Tag[4]             Length (UInt32)       Value[Length]
+Offset  +0                 +4                    +8
+Field   Tag[4]             Length (UInt32)       Value[Length]
 ```
 
-| 标签 | 48GX 的 Value 长度 | 50g 的 Value 长度 | 含义 |
+| Tag | 48GX Value length | 50g Value length | Meaning |
 | --- | ---: | ---: | --- |
-| `ROM␠` | 524,288 | 2,097,152 | 初始镜像，每字节先存低半字节，再存高半字节 |
-| `SNAP` | 270,867 | 533,076 | 含快照头和全部实际写入的内层块 |
-| `FLSH` | 禁止出现 | 4,100 × N | N 个变更页，零页时仍写长度为 0 的块头 |
+| `ROM␠` | 524,288 | 2,097,152 | Original image, low nibble first in each byte, then high nibble |
+| `SNAP` | 270,867 | 533,076 | Snapshot header and all inner chunks as written |
+| `FLSH` | Forbidden | 4,100 × N | N changed pages. Even with no changes, the encoder writes a chunk header with length 0. |
 
-例如，48GX 文件中 `0x48` 处的 8 字节为 `52 4F 4D 20  00 00 08 00`。
-前四字节是 `ROM␠`，后四字节表示 `0x00080000`。ROM 从 `0x50` 开始，
-下一个块头位于 `0x80050`。
+For example, the 8 bytes at `0x48` in a 48GX document are `52 4F 4D 20  00 00 08 00`.
+The first four bytes spell `ROM␠`. The last four encode `0x00080000`.
+The ROM starts at `0x50` and the next chunk header at `0x80050`.
 
-解码器按标签查找块，拒绝缺失必需块、重复的已知块、截断及越界长度。
-未知外层标签只有首字节在 `0x61…0x7A`（小写 a 到 z）时才可跳过。
-例如 `note` 可以跳过，`NEXT` 会被拒绝。跳过的扩展块不会在重新保存时保留。
+The decoder locates chunks by tag and rejects missing required chunks, duplicate known chunks,
+truncation, and lengths that exceed the available data. It can skip an unknown outer tag only if the
+first byte is in `0x61…0x7A` (lowercase a through z). For example, the decoder can skip `note`
+but rejects `NEXT`. Saving again discards skipped extensions.
 
-## 2. SNAP 内层格式
+## 2. Inside SNAP
 
-`SNAP` 的 Value 从 48 字节快照头开始。下表偏移相对该 Value 的首字节。
-文档版本、核心快照版本、内层块版本分别为 1、3、1。
+The `SNAP` Value begins with a 48-byte snapshot header. The offsets below are relative to the first
+byte of that Value. The document, core snapshot, and inner chunk versions are 1, 3, and 1 respectively.
 
-| 相对偏移 | 长度 | 字段 | 编码和值 |
+| Relative offset | Length | Field | Encoding and value |
 | --- | ---: | --- | --- |
-| `0x00` | 8 | 快照魔数 | ASCII `HP48STG1` |
-| `0x08` | 4 | 核心快照版本 | UInt32，固定为 3 |
-| `0x0C` | 4 | Model | UInt32，与文档头一致 |
-| `0x10` | 8 | ROM 标识 | 初始 packed ROM 的 FNV-1a 64 位值，沿用内核算法 |
-| `0x18` | 4 | Flash 长度 | 48GX 为 0，50g 为 2,097,152 |
-| `0x1C`、`0x20`、`0x24` | 各 4 | P0、P1、P2 长度 | 依次为三个内部端口的字节数 |
-| `0x28` | 4 | 完整块区长度 | 含内层块头和还原后的数据，不含 48 字节快照头 |
-| `0x2C` | 4 | 快照头长度 | UInt32，固定为 48 |
+| `0x00` | 8 | Snapshot magic | ASCII `HP48STG1` |
+| `0x08` | 4 | Core snapshot version | UInt32, always 3 |
+| `0x0C` | 4 | Model | UInt32, matches the document header |
+| `0x10` | 8 | ROM identifier | 64-bit FNV-1a value of the original packed ROM, using the core’s algorithm |
+| `0x18` | 4 | Flash length | 0 for the 48GX, 2,097,152 for the 50g |
+| `0x1C`, `0x20`, `0x24` | 4 each | P0, P1, P2 lengths | Byte counts of the three internal ports, in order |
+| `0x28` | 4 | Full chunk area length | Includes inner chunk headers and reconstructed data, excludes the 48-byte snapshot header |
+| `0x2C` | 4 | Snapshot header length | UInt32, always 48 |
 
-48GX 的 P0、P1 各为 128 KiB，内部 P2 长度为 0。50g 的 P0、P1、P2 分别为 256、128、128 KiB。
-每个内层块有 12 字节的头。对应机型的每个标签必须恰好出现一次，版本必须为 1，未知块会被拒绝。
+The 48GX has 128 KiB each in P0 and P1 and an internal P2 length of 0.
+On the 50g, P0, P1, and P2 have 256, 128, and 128 KiB respectively.
+Each inner chunk has a 12-byte header. Every tag for the model must appear exactly once with version 1.
+The decoder rejects unknown inner chunks.
 
 ```text
-偏移    +0                 +4                    +8                   +12
-字段    Tag[4]             Version (UInt32)      Length (UInt32)      Value
+Offset  +0                 +4                    +8                   +12
+Field   Tag[4]             Version (UInt32)      Length (UInt32)      Value
 ```
 
-| 标签 | 实际写入的 Value 长度 | 内容 |
+| Tag | Value length on disk | Contents |
 | --- | ---: | --- |
-| `CORE` | 239 | CPU 寄存器、返回栈、周期、键盘矩阵等 |
-| `MMU␠` | 43 | 机型、端口容量、映射和卡状态。此处端口容量用 KiB |
-| `IORE` | 64 | I/O 寄存器 |
-| `TIMR` | 18 | 定时器、相位、周期余量和运行标志 |
-| `DISP` | 8,239 | 显示地址、对比度、d0 参数和 d0 内存 |
-| `FSTA` | 53 | 仅 50g，Flash 控制器读写状态、锁和写缓冲 |
-| `STOR` | 48GX 为 262,144，50g 为 524,288 | 按 P0、P1、P2 顺序存放 packed 数据。48GX 只有 P0 和 P1 |
+| `CORE` | 239 | CPU registers, return stack, cycles, keyboard matrix, and related state |
+| `MMU␠` | 43 | Model, port capacities in KiB, mappings, and card state |
+| `IORE` | 64 | I/O registers |
+| `TIMR` | 18 | Timers, phases, cycle remainders, and run flags |
+| `DISP` | 8,239 | Display address, contrast, d0 parameters, and d0 memory |
+| `FSTA` | 53 | 50g only, Flash controller read/write state, locks, and write buffer |
+| `STOR` | 262,144 on the 48GX, 524,288 on the 50g | Packed data in P0, P1, P2 order. The 48GX has only P0 and P1. |
 
-### 50g 的两处长度例外
+### Two length exceptions on the 50g
 
-内核生成的完整 `STOR` 依次包含 Flash、P0、P1、P2。为了避免重复存储 2 MiB 固件，
-v1 编码器移除 Flash 字节，保留内核原有的两个长度字段。**外层 `SNAP.Length` 始终按实际字节数填写。**
+The core’s full `STOR` contains Flash, P0, P1, and P2 in that order. To avoid duplicating 2 MiB of
+firmware, the v1 encoder removes the Flash bytes and keeps two original length fields from the core.
+**The outer `SNAP.Length` always gives the actual byte count on disk.**
 
-| 50g 字段 | 声明长度 | 文件中实际占用 |
+| 50g field | Declared length | Bytes on disk |
 | --- | ---: | ---: |
-| 外层 `SNAP.Length` | 533,076 | 533,076 |
-| 快照头 `+0x28` 的块区长度 | 2,630,180 | 533,028 |
-| 内层 `STOR.Length` | 2,621,440 | 524,288 |
+| Outer `SNAP.Length` | 533,076 | 533,076 |
+| Chunk area length at `+0x28` in the snapshot header | 2,630,180 | 533,028 |
+| Inner `STOR.Length` | 2,621,440 | 524,288 |
 
-遍历 50g 内层块时，遇到 `STOR` 应跳过 `Length − 2,097,152` 字节的 Value。
-直接按声明长度前进会越过 `SNAP` 边界。48GX 没有 Flash，三个长度都与实际占用一致。
+When iterating over the inner chunks on a 50g, advance by `Length − 2,097,152` bytes for the `STOR`
+Value. Advancing by the declared length would take the reader past the end of `SNAP`.
+The 48GX has no Flash, so all three lengths match the byte counts on disk.
 
-## 3. FLSH 差量与恢复
+## 3. FLSH deltas and restoration
 
-保存时逐页比较当前 Flash 和初始 `ROM␠`。每页 4,096 字节，即使只变更一个字节也保存整页。
-每条记录由一个小端 UInt32 页号和 4,096 字节的新页内容组成，无额外页数或页长字段。
-页号从 0 开始，必须严格递增，50g 的有效范围为 0 至 511。
+On save, the encoder compares the current Flash with the original `ROM␠` page by page.
+Each page holds 4,096 bytes. A single changed byte causes the encoder to save the whole page.
+Each record contains a little-endian UInt32 page number followed by 4,096 new page bytes.
+There are no extra page count or page length fields. Page numbers start at 0, must increase strictly,
+and range from 0 to 511 on the 50g.
 
-例如，仅第 3 号页变更时，`FLSH` 块从以下字节开始。
+If only page 3 changes, the `FLSH` chunk starts with these bytes.
 
 ```text
-46 4C 53 48   04 10 00 00   03 00 00 00   [4096 字节页数据]
-FLSH          长度 4100      页号 3          覆盖 Flash 偏移 0x3000
+46 4C 53 48   04 10 00 00   03 00 00 00   [4096 bytes of page data]
+FLSH          Length 4100   Page 3        Overwrite Flash at offset 0x3000
 ```
 
-[文档协调器](../../Sources/Mac50g/CalculatorDocumentCoordinator.swift)从运行会话采集快照，
-编码后原子写入文件。保存到原路径保留 UUID，已命名文档另存到新路径时分配新 UUID。
-恢复副本单独写入，包含相同的 ROM 和用户数据。
+The [document coordinator](../../Sources/Mac50g/CalculatorDocumentCoordinator.swift) captures a
+snapshot from the running session, encodes it, and writes the file atomically. Saving to the original
+path retains the UUID. Saving a named document to a new path assigns a new UUID. A separate recovery
+copy contains the same ROM and user data.
 
-1. 打开时检查魔数、版本、长度和文件摘要。核对 Model/Class、ROM 内容及摘要、快照中的 ROM 标识与端口容量。
-2. 对 50g，检查 `FLSH.Length` 能被 4,100 整除。在 `STOR` 的 P0 前插入初始 ROM，
-   逐条校验页号并从 Flash 起点的 `页号 × 4096` 处覆盖一页。48GX 直接使用完整快照。
-3. [模拟器会话](../../Sources/Mac50g/EmulatorSession.swift)加载内嵌 ROM，交由 C 内核校验并恢复完整 v3 快照。
-   文档恢复后释放没有对应宿主输入的按键。
+1. On open, check the magic, version, lengths, and file digest. Verify Model/Class, ROM contents and
+   digest, and the snapshot’s ROM identifier and port capacities.
+2. On the 50g, verify that `FLSH.Length` is divisible by 4,100. Insert the original ROM before P0 in
+   `STOR`. Validate each page number and overwrite one page at `page number × 4096` bytes from the start
+   of Flash. The 48GX uses the full snapshot directly.
+3. The [emulator session](../../Sources/Mac50g/EmulatorSession.swift) loads the embedded ROM and hands
+   the full v3 snapshot to the C core for validation and restoration. After restoration, release any
+   key with no corresponding host input.
 
-### 文件大小复核
+### File size cross-check
 
-下表适用于当前编码器，未添加扩展块。固定开销包括 72 字节文件头、每块 8 字节的外层块头及 32 字节文件摘要。
+These sizes apply to the current encoder with no extension chunks. Fixed overhead includes a 72-byte
+file header, an 8-byte outer header per chunk, and a 32-byte file digest.
 
-| 机型 | 总字节数 | 示例 |
+| Model | Total bytes | Example |
 | --- | ---: | --- |
-| 48GX | 795,275 | 约 776.6 KiB |
-| 50g | 2,630,356 + 4,100 × N | 无变更约 2.51 MiB，512 页全变更时为 4,729,556 B |
+| 48GX | 795,275 | About 776.6 KiB |
+| 50g | 2,630,356 + 4,100 × N | About 2.51 MiB with no changes, 4,729,556 B with all 512 pages changed |
 
-[编解码回归测试](../../Tests/Mac50gHostTests/CalculatorDocumentTests.swift)覆盖两机型往返、全部 Flash 页变更、
-损坏检测及未知块处理。可运行 `swift test --filter CalculatorDocumentTests` 复核。
+The [codec regression tests](../../Tests/Mac50gHostTests/CalculatorDocumentTests.swift) cover round
+trips for both models, changes to every Flash page, corruption detection, and unknown chunk handling.
+Run `swift test --filter CalculatorDocumentTests` to repeat the checks.
 
-## 4. 后续改进建议
+## 4. Proposed format improvement
 
-若后续引入新版格式，建议让快照块区和 `STOR` 都记录实际落盘长度，重建完整内核快照时再补回 Flash 并
-重算两个长度。这样工具可以按长度直接遍历所有块。该建议尚未实现，读取 v1 文件仍须按上文扣除省略的 Flash。
+A future format could store the actual on-disk lengths for both the snapshot chunk area and `STOR`,
+then reinsert Flash and recompute the two lengths when reconstructing the full core snapshot.
+Tools could then traverse every chunk by its declared length. This change remains a proposal.
+Readers of v1 documents must still subtract the omitted Flash bytes as described above.

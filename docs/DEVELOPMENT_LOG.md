@@ -29,3 +29,10 @@ Append corrections with a clear reference to the original claim. See the
   The guide traces subsystem boundaries, isolated testing, and safe evidence sharing.
 - Checked links and fragments, reviewed the commands against the Swift package, workspace
   scripts and test inputs, and checked the diff. No release or website change.
+
+## 2026-12-26 — 0604 — Document input and state verification in English
+
+- Translated the keyboard, debug CLI, differential trace and calculator document guides in
+  `docs/emulator/`. Preserved file-format constraints, input order, and reset warnings.
+- Checked the JSON and shell examples against the originals, parsed the JSON, and verified
+  table structure, relative links, heading fragments, and whitespace. No runtime changes.

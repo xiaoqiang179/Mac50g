@@ -1,9 +1,10 @@
-# Mac50g 调试命令行
+# Mac50g debug CLI
 
-## HP 50g 按键回放和设备输出
+## Replay HP 50g keys and capture device output
 
-从仓库根目录运行[已构建的应用](../../README_ZH.md#从源码构建)。`HP50G_ROM` 指向本地模拟器 ROM。
-以下命令在独立调试会话中发送 ON，导出 LCD 和打印机原始流后退出。
+Run the [built app](../../README.md#build-from-source) from the repository root.
+Set `HP50G_ROM` to the path of a local emulator ROM. This command sends ON in an isolated debug
+session, saves the LCD and raw printer stream, and exits.
 
 ```sh
 out="$(mktemp -d)"
@@ -14,24 +15,28 @@ dist/Mac50g.app/Contents/MacOS/Mac50g --rom "${HP50G_ROM:?}" \
   --debug-dump-printer "$out/printer.bin" --debug-exit
 ```
 
-| 参数 | 行为 |
+| Option | Behavior |
 | --- | --- |
-| `--debug-key` | 可重复，按参数顺序送入 AppKit 键盘共用的输入队列。每次按住 60 ms 后释放。键名见 [HP50gKey](../../Sources/Mac50gHost/HP50gKey.swift)，支持 `leftShift` 和 `left-shift` |
-| `--debug-host-keyboard` | 回放[实体键盘事件脚本](KEYBOARD_SHORTCUTS.md#开发验证入口)，验证快捷键映射 |
-| `--debug-wait-ms`、`--debug-settle-ms`、`--debug-timeout-ms` | 启动等待、按键后静置、总超时。各参数范围 0–60000 ms |
-| `--debug-dump-lcd` | 静置后等待新帧，无需暂停 CPU。`.pbm` 保存点阵，`.txt` 另含尺寸、显示开关、对比度、指示灯和帧序号 |
-| `--debug-dump-printer` | 导出原始流（`.bin` 或 `.raw`）、灰度 PNG 或分页 PDF。可重复指定路径 |
-| `--debug-clear-printer` | 发送按键前清空当前调试会话的纸卷 |
+| `--debug-key` | Repeat to enqueue keys in argument order through the same input queue as the AppKit keyboard. Each key stays down for 60 ms before release. See [HP50gKey](../../Sources/Mac50gHost/HP50gKey.swift) for names. Both `leftShift` and `left-shift` work. |
+| `--debug-host-keyboard` | Replay a [physical keyboard event script](KEYBOARD_SHORTCUTS.md#developer-verification) to check shortcut mappings. |
+| `--debug-wait-ms`, `--debug-settle-ms`, `--debug-timeout-ms` | Set the startup delay, settling time after input, and overall timeout. Each accepts 0–60000 ms. |
+| `--debug-dump-lcd` | Wait for a fresh frame after settling, with the CPU still running. A `.pbm` captures the pixel matrix. A `.txt` also records dimensions, display power, contrast, annunciators, and frame number. |
+| `--debug-dump-printer` | Save the raw stream (`.bin` or `.raw`), a grayscale PNG, or a paginated PDF. Repeat the option for multiple paths. |
+| `--debug-clear-printer` | Clear the current debug session’s paper roll before sending keys. |
 
-首次启动可能停在固件提示界面。核对屏幕内容时直接查看导出的 LCD 帧。按键完成日志仅表示输入已经处理。
+On first boot, firmware may stop at a prompt. Inspect the exported LCD frame to verify the screen.
+A key completion log only confirms that the emulator processed the input.
 
-### 存档副作用
+### Effects on saved state
 
-默认调试会话关闭音频，跳过常规文档恢复和保存。`--debug-use-state` 会读写按 ROM 匹配的旧版快照。
-**`--debug-reset-memory` 会删除该 ROM 的旧版快照并清空计算器内存。** 验证重置时使用隔离的测试副本。
+By default, a debug session mutes audio and skips normal document restoration and saving.
+`--debug-use-state` reads and writes the legacy snapshot that matches the ROM.
+**`--debug-reset-memory` deletes that ROM’s legacy snapshot and clears calculator memory.**
+Use an isolated test copy to verify a reset.
 
-## HP 48GX 独立调试
+## Standalone HP 48GX debugging
 
-`--debug-model 48gx` 直接运行内核，使用 packed ROM、固定时钟和模拟周期，不打开 AppKit 窗口。
-该模式支持按键和 LCD 导出，不支持打印机、实体键盘脚本或存档参数。
-示例与按键矩阵格式见[48GX 验证记录](MODEL_EXPANSION_PLAN.md#已验证的路径)。
+`--debug-model 48gx` runs the core directly with a packed ROM, a fixed clock, and simulated cycles.
+It opens no AppKit window. This mode supports keys and LCD dumps. Printer, physical keyboard script,
+and saved-state options are unavailable. See the [48GX verification notes](MODEL_EXPANSION_PLAN.md#已验证的路径)
+for examples and the key matrix format.
