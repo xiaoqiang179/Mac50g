@@ -1353,3 +1353,9 @@ Append corrections with a clear reference to the original claim. See the
 - Reproduced a proposal with two PR1 commands and only one virtual print. Match every trailing copy against raw bytes and wrapped text for the observed object. Keep exchanges with unverifiable intermediate print targets private.
 - Drop an unprinted prefix that returns to the original stack. Do not propose remaining destructive stack edits. A PUSH, DROP and fresh PUSH now offers only the surviving input.
 - Passed 40 application, session, ledger and paper tests, including missing, excess and wrong copies, discarded experiments and uncertain foreground print delivery.
+
+## 2026-12-27 — 0730 — Block foreground actions on remapped HP user keyboards
+
+- Require the standard keyboard on both sides of the transfer. Check the directory status row for one-shot and locked user assignments, while retaining read-only display evidence. Directory names, stack strings and soft-key captions cannot impersonate a mode indicator.
+- Inspected the ROM 2.15 LCD and observed 1US and USR. Assigned the physical 2 key to 9 in an isolated calculator. Foreground proposals were rejected without review or writes in either user mode. A manual 2 produced 9. Exiting USER restored normal entry with levels 2 and 9.
+- Passed the isolated keyboard smoke test and 26 application, stable readback and wake tests.

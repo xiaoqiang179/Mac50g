@@ -22,6 +22,15 @@ export interface SequenceDisplay {
   verifiedEntry?: boolean;
 }
 
+// ROM 2.15 shows one-shot and locked user keys beside the directory. Both can
+// run an assigned object even when Shift and ALPHA are clear.
+export function hasUserKeyboard(text: string): boolean {
+  const row = text.split('\n', 2)[1] ?? '';
+  const flags = row.slice(row.indexOf('}') + 1);
+  // The guide spells the one-shot flag 1USR. The 2.15 LCD renders 1US.
+  return /(?:^|\s)(?:1USR?|USR)(?:\s|$)/.test(flags);
+}
+
 export function readSequenceDisplay(value: unknown, expectedInput?: string): SequenceDisplay | null {
   const parsed = frame.safeParse(value);
   if (!parsed.success) return null;
@@ -58,7 +67,7 @@ export function readSequenceDisplay(value: unknown, expectedInput?: string): Seq
   const dialog = softkeys.some(s => /^(?:CANCL|CANCEL|OK|YES|NO)$/.test(s));
   const stackLayout = header.mode === 'RPN' && !!header.angle && !!header.base &&
     /^\{[^}\n]+\}/m.test(body) && /^1:/m.test(body) && !/\bPRG\b|\bError\s*:/i.test(body) &&
-    !dialog && menu.length === 6 &&
+    !hasUserKeyboard(body) && !dialog && menu.length === 6 &&
     !elements.some(e => e.selected === true) && mainRegionUnrecognizedRatio < 0.5;
   result.main = stackLayout && !draft && !body.includes('◄');
   if (expectedInput && stackLayout) {

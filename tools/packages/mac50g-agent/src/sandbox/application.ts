@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { parseDisplayHeader } from '../calculator-state.js';
 import { commandPaths, encodeCommand } from '../sequence/command.js';
+import { hasUserKeyboard } from '../sequence/display.js';
 import { requiresCAS } from '../sequence/effects.js';
 import { MAX_SEQUENCE_STEPS, parseLiteral } from '../sequence/input.js';
 import { matchesTopCopies, type PaperSnapshot } from '../sequence/paper.js';
@@ -72,7 +73,8 @@ function compiledBody(text: string, screen: string): Operation[] | undefined {
 }
 
 function mainStack(raw: NativeFrame) {
-  if (!raw.stack || raw.display?.kind !== 'mainStack' || raw.display.modifiers) return;
+  if (!raw.stack || raw.display?.kind !== 'mainStack' || raw.display.modifiers ||
+      hasUserKeyboard(raw.display.text)) return;
   const header = parseDisplayHeader(raw.display.text);
   if (header.mode === 'RPN' && header.exact) return header.angle;
 }

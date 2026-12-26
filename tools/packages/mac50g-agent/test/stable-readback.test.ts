@@ -62,7 +62,25 @@ test('JSON field order does not affect stability for an unchanged host object', 
 });
 
 import { readSequenceSnapshot } from '../src/sequence/readback.js';
+import { hasUserKeyboard, readSequenceDisplay } from '../src/sequence/display.js';
 import { idle, integer, observe, read, sample } from './sequence-sample.js';
+
+test('Keep the LCD but reject both one-shot and locked user keyboards for sequence input', async () => {
+  for (const flag of ['1US', '1USR', 'USR']) {
+    const s = sample([integer(3)]);
+    s.display.text = s.display.text.replace('{HOME}', '{HOME} ' + flag);
+    const result = await observe(s);
+    assert.equal(result.issue, 'not_main_stack');
+    assert.equal(result.stack, null);
+    assert.ok(result.frame?.display);
+    assert.equal(hasUserKeyboard(result.frame.display.text), true);
+    assert.equal(result.frame.lcd.data, s.display.pngBase64);
+  }
+  const normal = sample().display;
+  normal.text = normal.text.replace('{HOME}', '{HOME USR SUB}').replace('1: 999', '1: "1US USR"');
+  assert.equal(hasUserKeyboard(normal.text), false);
+  assert.equal(readSequenceDisplay(normal)?.main, true);
+});
 
 test('Decode complete raw stacks, preserving empty, deep, and unknown cases with separate LCD and blank soft keys', async () => {
   const empty = await observe(sample());

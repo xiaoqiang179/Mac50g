@@ -12,14 +12,14 @@ const keys = (...names: HP50gKeyName[]): DeviceAction => ({
 const enter = (text: string): DeviceAction => ({ action: 'program', operation: 'enter', text });
 const evaluate: DeviceAction = { action: 'program', operation: 'evaluate' };
 
-async function fixture() {
+async function fixture(flag = '') {
   const native = new PrivateROM();
   const session = new SandboxSession(native);
   const turn = session.begin();
   async function send(action: DeviceAction, levels: number[], screen = '', paper = '') {
     native.change = frame => {
       frame.canOpenDocument = true;
-      frame.display!.text = header + screen;
+      frame.display!.text = header.replace('{HOME}', '{HOME}' + flag) + screen;
       frame.stack = levels.map(object);
       if (screen === 'entry') {
         frame.display!.kind = 'entry';
@@ -90,6 +90,14 @@ test('require every virtual copy to match the target and omit discarded experime
   assert.deepEqual(turn.delivery(['5'])!.application?.steps, [{ push: '5' }]);
   await send(keys('nine', 'enter', 'backspace'), [5, 7]);
   assert.equal(turn.delivery(['5'])!.application, undefined);
+});
+
+test('one-shot and locked user keyboards never establish transferable input', async () => {
+  for (const flag of [' 1US', ' USR']) {
+    const { send, turn } = await fixture(flag);
+    await send(keys('two', 'enter'), [9, 7]);
+    assert.equal(turn.delivery(['9'])!.application, undefined);
+  }
 });
 
 test('unproven inputs, old stack dependencies, changed suffixes and accidental printing stay private', async () => {
