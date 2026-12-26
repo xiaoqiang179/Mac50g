@@ -7,7 +7,7 @@ type ImageRef = {
 
 export function imageHits(db: DatabaseSync, query: Float32Array, top: number) {
   if (top <= 0) return [];
-  // 同一张图可在多页出现。先按图片主键只算一次相似度，避免读取 PNG 或重复计分。
+  // A figure can occur on multiple pages. Score each image ID once without loading the PNG.
   const images = db.prepare(`
     SELECT id,width,height,embedding FROM images
     WHERE embedding IS NOT NULL AND id IN (
@@ -23,7 +23,7 @@ export function imageHits(db: DatabaseSync, query: Float32Array, top: number) {
   }
   hits.sort((a, b) => b.score - a.score || a.imageId.localeCompare(b.imageId));
 
-  // 只补齐入选图的出处。页内序号与知识块内部的插图序号不同。
+  // Fetch citations only for selected images. Page and block figure numbers use different sequences.
   const refs = db.prepare(`
     SELECT b.id,b.book,r.page,r.page_ordinal AS ordinal,b.title_zh AS titleZh,b.title_en AS titleEn
     FROM block_images r JOIN blocks b ON b.id = r.block_id

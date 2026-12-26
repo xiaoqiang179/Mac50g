@@ -1,4 +1,4 @@
-// 生产入口只接收宿主指定的资源，不读取检索页的默认库，也不从用户查询中解析文件名。
+// Use only host-supplied resources. Never infer a file from a query or use the viewer’s default database.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readSync, statSync } from 'node:fs';
@@ -11,10 +11,10 @@ function failure(code, message) {
   return Object.assign(new Error(message), { code });
 }
 
-// 命令行和助手使用同一编码协议。查询从标准输入传入，不放进进程参数。
+// The CLI and assistant share an encoding protocol. Pass the query on stdin to keep it out of process arguments.
 export async function encodeQuery(query, { python, script, modelDir, signal }) {
   signal?.throwIfAborted();
-  // 本机编码进程无需供应商凭据、控制套接字及调用者的 Python 导入路径。
+  // The local encoder needs no provider credentials, control socket or inherited Python import path.
   const { PATH, HOME, TMPDIR, LANG, LC_ALL } = process.env;
   const bytes = await new Promise((accept, reject) => {
     const child = execFile(python, [script], {
@@ -31,7 +31,7 @@ export async function encodeQuery(query, { python, script, modelDir, signal }) {
   return decode(bytes);
 }
 
-// 原文查询必须读取 original_text；旧工具可以显式选择只有检索描述的库。
+// Original-text search requires original_text. Legacy tools may request a descriptions-only database.
 export function blockStatement(db, original) {
   return db.prepare(
     'SELECT ' + (original ? 'b.original_text AS original, ' : '') +
@@ -44,11 +44,11 @@ export function blockStatement(db, original) {
 
 async function openOriginal(dbPath) {
   if (!dbPath || !statSync(dbPath, { throwIfNoEntry: false })?.isFile())
-    throw failure('db_missing', '未找到手册原文库');
-  // 旧版 Node 能加载模块但不一定支持逐行读向量，不能退回整库入内存。
+    throw failure('db_missing', 'Original manual database not found');
+  // Older Node releases may load SQLite without row iteration. Never load the entire index as a fallback.
   const sqlite = await import('node:sqlite').catch(() => null);
   if (typeof sqlite?.StatementSync?.prototype.iterate !== 'function')
-    throw failure('runtime_unavailable', '需要支持只读 SQLite 和逐行查询的 Node.js');
+    throw failure('runtime_unavailable', 'Node.js must support read-only SQLite and row iteration');
   return new sqlite.DatabaseSync(dbPath, { readOnly: true });
 }
 
@@ -60,8 +60,8 @@ function originalStatements(db, model) {
   const metadata = db.prepare('SELECT value FROM metadata WHERE key=?');
   const format = metadata.get('format')?.value;
   if (format !== 'original-v1' || model !== embeddingModel || metadata.get('embedding_model')?.value !== model)
-    throw failure('db_incompatible', '原文库格式或向量模型版本不匹配');
-  // 在启动 MLX 前确认两路索引均属于此库。只取图片元数据，二进制按需在预算内读取。
+    throw failure('db_incompatible', 'Original manual schema or embedding model version mismatch');
+  // Verify both indexes before starting MLX. Read image metadata first and load bytes only within the budget.
   db.prepare('SELECT id,lang,embedding FROM block_languages LIMIT 0');
   db.prepare('SELECT block_id,lang,embedding FROM topics LIMIT 0');
   db.prepare('SELECT id,content,visual_note FROM search LIMIT 0');
@@ -73,12 +73,12 @@ function originalStatements(db, model) {
   function hydrate(hit) {
     const row = block.get(hit.id);
     if (!row?.original?.trim() || !row.book || !row.pdf || !(row.startPage >= 1 && row.endPage >= row.startPage))
-      throw failure('db_incompatible', '命中块缺少原文或出处');
+      throw failure('db_incompatible', 'Matched block has no original text or citation');
     const images = links.all(hit.id).map(({ basis, mime, ...image }) => {
       const kind = kinds.get(basis);
       if (!kind || mime !== 'image/png' || !imageIdPattern.test(image.imageId) ||
           image.page < row.startPage || image.page > row.endPage || !(image.bytes > 0))
-        throw failure('db_incompatible', '原文块图像关联无效');
+        throw failure('db_incompatible', 'Invalid image link for an original manual block');
       return { ...image, kind };
     });
     return { ...hit, ...row, images };
@@ -88,15 +88,15 @@ function originalStatements(db, model) {
 
 async function semanticHits(db, query, options) {
   const { signal, python, script, modelDir } = options;
-  // 批量回归可复用同版本模型逐条编码的查询向量。线上不接受客户端提供向量。
-  if (!options.vector && !(python && script && modelDir)) throw failure('vector_unavailable', '未配置本地向量环境');
+  // Offline regression can reuse individual encodings from the same model. Never accept client vectors in production.
+  if (!options.vector && !(python && script && modelDir)) throw failure('vector_unavailable', 'Local embedding environment is not configured');
   const vector = options.vector ?? await encodeQuery(query, options);
   signal?.throwIfAborted();
   if (!(vector instanceof Float32Array) || vector.length !== 2048 ||
       !vector.every(Number.isFinite) || !vector.some(v => v !== 0))
-    throw failure('vector_unavailable', '无效的查询向量');
+    throw failure('vector_unavailable', 'Invalid query vector');
   const hits = vectorHits(db, vector);
-  if (!hits.length) throw failure('vector_unavailable', '没有可用的原文索引向量');
+  if (!hits.length) throw failure('vector_unavailable', 'No usable embeddings in the original manual index');
   return hits;
 }
 
@@ -104,7 +104,7 @@ export async function queryOriginal(options) {
   const { dbPath, mediaDir, model, query, mode = 'auto', top = 5, signal } = options;
   signal?.throwIfAborted();
   if (!mediaDir || !query?.trim() || !Number.isSafeInteger(top) || top < 1 || !['auto', 'vector', 'text'].includes(mode))
-    throw new TypeError('请指定媒体目录、查询、有效模式和正整数条数');
+    throw new TypeError('Supply a media directory, a query, a valid search mode and a positive integer result count');
   let db;
   try {
     db = await openOriginal(dbPath);
@@ -115,9 +115,9 @@ export async function queryOriginal(options) {
       try {
         vectors = await semanticHits(db, query, options);
       } catch {
-        // 取消不能触发第二次搜索，专项评测也不允许用关键词填补缺失向量。
+        // Cancellation must not start a second search. Vector-only evaluations cannot substitute keyword results.
         signal?.throwIfAborted();
-        if (mode === 'vector') throw failure('vector_unavailable', '本地向量检索不可用');
+        if (mode === 'vector') throw failure('vector_unavailable', 'Local vector search is unavailable');
         fallback = 'vector_unavailable';
       }
     }
@@ -129,7 +129,7 @@ export async function queryOriginal(options) {
   } catch (error) {
     signal?.throwIfAborted();
     if (['runtime_unavailable', 'db_missing', 'db_incompatible', 'vector_unavailable'].includes(error.code)) throw error;
-    throw failure('db_incompatible', '无法读取手册原文库或索引');
+    throw failure('db_incompatible', 'Cannot read the original manual database or index');
   } finally {
     db?.close();
   }
@@ -139,24 +139,24 @@ const pngMagic = Buffer.from('89504e470d0a1a0a', 'hex');
 
 export function readOriginalImage(mediaDir, imageId, maxBytes) {
   if (!mediaDir || typeof imageId !== 'string' || !imageIdPattern.test(imageId))
-    throw failure('image_invalid', '无效的手册图片编号');
-  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw failure('image_budget', '图片预算不足');
+    throw failure('image_invalid', 'Invalid manual image ID');
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw failure('image_budget', 'Insufficient image budget');
   let fd;
   try {
-    // 只允许当前媒体目录下的内容寻址文件。以同一描述符核对尺寸和内容，拒绝符号链接。
+    // Accept only content-addressed files in the current media directory. Reject symlinks and verify size and data on one descriptor.
     fd = openSync(join(mediaDir, imageId + '.png'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.size < pngMagic.length) throw failure('image_invalid', '手册图片格式不符');
-    if (stat.size > maxBytes) throw failure('image_budget', '图片预算不足');
+    if (!stat.isFile() || stat.size < pngMagic.length) throw failure('image_invalid', 'Unexpected manual image format');
+    if (stat.size > maxBytes) throw failure('image_budget', 'Insufficient image budget');
     const bytes = Buffer.alloc(stat.size);
     if (readSync(fd, bytes) !== stat.size || !bytes.subarray(0, pngMagic.length).equals(pngMagic) ||
         createHash('sha256').update(bytes).digest('hex') !== imageId)
-      throw failure('image_invalid', '手册图片与索引不匹配');
+      throw failure('image_invalid', 'Manual image does not match the index');
     return bytes;
   } catch (error) {
-    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') throw failure('image_missing', '手册图片缺失');
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') throw failure('image_missing', 'Manual image is missing');
     if (error.code === 'image_budget' || error.code === 'image_invalid') throw error;
-    throw failure('image_invalid', '手册图片不可用');
+    throw failure('image_invalid', 'Manual image is unavailable');
   } finally {
     if (fd !== undefined) closeSync(fd);
   }

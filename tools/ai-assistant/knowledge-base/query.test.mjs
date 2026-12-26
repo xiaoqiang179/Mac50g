@@ -10,14 +10,14 @@ import { imageHits } from './image-search.ts';
 import { defaultDb, search } from './query.mjs';
 import { embeddingModel, queryOriginal, readOriginalImage } from './original-query.mjs';
 
-// 不依赖本地手册或模型，分别验证双语排序、候选合并和图片归属。
+// Exercise bilingual ranking, candidate merging and image links without local manuals or models.
 function unit(index) {
   const vector = new Float32Array(2048);
   vector[index] = 1;
   return vector;
 }
 
-test('先在同语种内比较段落和标题，再合并相同编号', t => {
+test('compare passages and titles within each language before merging identical IDs', t => {
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
   db.exec('CREATE TABLE block_languages(id,lang,embedding); CREATE TABLE topics(block_id,lang,embedding)');
@@ -35,7 +35,7 @@ test('先在同语种内比较段落和标题，再合并相同编号', t => {
   assert.throws(() => decode(unit(1).slice(1)), /2048/);
 });
 
-test('同一原图多页复用只计一次，行内字形和无向量裁图不参与图像排名', t => {
+test('count a reused image once and exclude inline glyphs and crops without embeddings from image ranking', t => {
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
   db.exec("CREATE TABLE images(id,width,height,embedding); CREATE TABLE blocks(id,book,title_zh,title_en);" +
@@ -53,12 +53,12 @@ test('同一原图多页复用只计一次，行内字形和无向量裁图不�
   assert.deepEqual(hits[0].refs.map(r => r.page), [5, 6]);
 });
 
-const local = { skip: !existsSync(defaultDb) && '未安装本机双语库' };
+const local = { skip: !existsSync(defaultDb) && 'Local bilingual database is not installed' };
 
-test('原文库按编号返回完整原文，双语索引独立保留', async t => {
+test('return complete original text by ID and keep the bilingual index separate', async t => {
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
-  // 用不含原文词的索引，防止把短描述误当成原文，或把同页其他段落拼入正文。
+  // Use disjoint terms so a short description or neighboring paragraph cannot pass as the original passage.
   db.exec(`
     CREATE TABLE documents(book,name,pdf);
     CREATE TABLE blocks(id,kind,command_name,title_zh,title_en,body_zh,body_en,chapter,book,
@@ -78,7 +78,7 @@ test('原文库按编号返回完整原文，双语索引独立保留', async t 
   assert.deepEqual(hit.images.map(i => i.page), [10, 11]);
 });
 
-test('双语词、符号方向、同名命令和页级图注', local, t => {
+test('distinguish bilingual terms, symbol direction, duplicate command names and page captions', local, t => {
   const db = new DatabaseSync(defaultDb, { readOnly: true });
   t.after(() => db.close());
   for (const [query, id] of Object.entries({
@@ -93,7 +93,7 @@ test('双语词、符号方向、同名命令和页级图注', local, t => {
   assert.ok(textHits(db, '/').length < db.prepare('SELECT count(*) AS n FROM blocks').get().n);
 });
 
-test('按块取配图，保留跨页、图号及双语说明', local, async t => {
+test('preserve page breaks, figure numbers and bilingual captions on linked block images', local, async t => {
   const db = new DatabaseSync(defaultDb, { readOnly: true });
   t.after(() => db.close());
   for (const [query, pages] of [['C452', [295, 296]], ['G165', [245, 245, 245, 245, 245, 246]], ['G218', [312]]]) {
@@ -150,7 +150,7 @@ function originalFixture(t, extra = '') {
   return { dbPath, mediaDir, model: embeddingModel, query: 'DEPTH' };
 }
 
-test('原文入口优先向量，不混入精确命令。出处、跨页配图和双语检索描述各自独立', async t => {
+test('prioritize vectors without exact command matches and separate citations, images and bilingual descriptions', async t => {
   const options = originalFixture(t);
   const before = readFileSync(options.dbPath);
   const result = await queryOriginal({ ...options, vector: unit(0), top: 1 });
@@ -172,7 +172,7 @@ test('原文入口优先向量，不混入精确命令。出处、跨页配图�
   assert.deepEqual(readFileSync(options.dbPath), before);
 });
 
-test('原文入口拒绝缺库、旧版、错版模型和无原文的伪兼容库', async t => {
+test('reject missing or obsolete databases, mismatched models and indexes without original text', async t => {
   const options = originalFixture(t);
   const dbPath = join(options.mediaDir, 'missing.sqlite');
   await assert.rejects(queryOriginal({ ...options, dbPath }), { code: 'db_missing' });
@@ -188,7 +188,7 @@ test('原文入口拒绝缺库、旧版、错版模型和无原文的伪兼容�
   }
 });
 
-test('向量专查缺失或异常时停止，助手才可明确退回关键词，主动文本检索不报回退', async t => {
+test('fail vector-only requests, report assistant fallback and distinguish explicit text search', async t => {
   const options = originalFixture(t);
   for (const vector of [undefined, unit(0).slice(1), new Float32Array(2048), unit(0).fill(NaN)]) {
     const report = await queryOriginal({ ...options, vector });
@@ -202,7 +202,7 @@ test('向量专查缺失或异常时停止，助手才可明确退回关键词�
   assert.equal(text.fallback, null);
 });
 
-test('取消时保留取消原因，已有向量或编码中均不启动后备检索', async t => {
+test('preserve the abort reason before or during encoding without starting fallback search', async t => {
   const options = originalFixture(t);
   const reason = new Error('已中止');
   await assert.rejects(queryOriginal({ ...options, vector: unit(0), signal: AbortSignal.abort(reason) }),
@@ -214,7 +214,7 @@ test('取消时保留取消原因，已有向量或编码中均不启动后备�
     error => error === signal.reason);
 });
 
-test('读取外置图片校验预算、文件归属和内容，拒绝越界名称和符号链接', t => {
+test('verify external image budget, location and content and reject invalid names and symlinks', t => {
   const { mediaDir } = originalFixture(t);
   const file = join(mediaDir, imageId + '.png');
   const read = () => readOriginalImage(mediaDir, imageId, png.length);
@@ -232,7 +232,7 @@ test('读取外置图片校验预算、文件归属和内容，拒绝越界名�
   assert.throws(() => readOriginalImage(other.mediaDir, imageId, png.length), { code: 'image_invalid' });
 });
 
-test('本机编码只从 stdin 取查询，读取指定模型且不继承控制套接字等宿主环境', async t => {
+test('pass queries only on stdin, use the selected model and isolate the encoder from host controls', async t => {
   const options = originalFixture(t);
   const script = join(options.mediaDir, 'encode.mjs');
   const marker = 'MAC50G_QUERY_TEST_PRIVATE';
@@ -242,7 +242,7 @@ test('本机编码只从 stdin 取查询，读取指定模型且不继承控制�
     if (previous === undefined) delete process.env[marker];
     else process.env[marker] = previous;
   });
-  // 仅用本机 Node 模拟二进制协议，模型权重不进入单测。
+  // Simulate the binary protocol with local Node and keep model weights out of this unit test.
   writeFileSync(script, `
     import { readFileSync } from 'node:fs';
     import { dirname } from 'node:path';

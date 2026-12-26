@@ -107,13 +107,13 @@ function showBlock(hit) {
   titles(article, hit, true);
   const badges = el('div', undefined, 'ranks');
   const { text, vector } = hit;
-  if (text) badges.append(el('span', '关键词 #' + text.rank + ' · ' + field[text.field]));
+  if (text) badges.append(el('span', 'keyword #' + text.rank + ' · ' + field[text.field]));
   if (vector) {
     const lang = vector.language === 'zh' ? '中文' : '英文';
-    badges.append(el('span', '向量 #' + vector.rank + ' · ' + lang + ' ' + vector.score.toFixed(4), 'vector'));
+    badges.append(el('span', 'vector #' + vector.rank + ' · ' + lang + ' ' + vector.score.toFixed(4), 'vector'));
   }
   article.append(badges);
-  // 中文和英文是检索辅助信息。切换显示语言时保留原文和按键、公式的原版图。
+  // Chinese and English descriptions aid search. Keep original text, key images and formulas visible when switching languages.
   if (hit.original != null) article.append(el('h2', '检索索引'));
   if (language !== 'en') article.append(el('p', hit.bodyZh, 'bodyText'));
   if (language !== 'zh') article.append(el('p', hit.bodyEn, 'bodyText'));
@@ -121,7 +121,7 @@ function showBlock(hit) {
     const transcript = el('details');
     transcript.append(el('summary', '查看原文文字层 · 公式与按键以原版图为准'),
       el('div', hit.original, 'original'));
-    // PDF 数学字体和按键有时只有私用区字形，优先展示完整排版。
+    // Prefer the original layout when PDF math and key fonts use private-use glyphs.
     transcript.open = !hit.images.some(image => image.ordinal === 0);
     article.append(transcript);
   }
@@ -152,7 +152,7 @@ function showPicture(hit) {
   source(ref.id, ref.book, ref.page, ref.page, '图片');
   titles(article, ref, true);
   const badges = el('div', undefined, 'ranks');
-  badges.append(el('span', hit.score == null ? '关键词命中块的配图' : '图像向量 #' + (selected + 1) + ' · ' + hit.score.toFixed(4), 'vector'));
+  badges.append(el('span', hit.score == null ? '关键词命中块的配图' : '图像vector #' + (selected + 1) + ' · ' + hit.score.toFixed(4), 'vector'));
   article.append(badges);
   gallery([{ imageId: hit.imageId, page: ref.page, ordinal: ref.ordinal }]);
   article.querySelector('figure').classList.add('preview');
@@ -182,7 +182,7 @@ dialog.onkeydown = e => {
 };
 dialog.onclick = e => { if (e.target === dialog) dialog.close(); };
 
-// 关键词模式没有图像相似度，按知识块顺序列出实际关联图，保留同图的所有出处。
+// Keyword results have no image score. Follow block order and keep all citations for each linked image.
 function linkedPictures(hits) {
   const byId = new Map();
   for (const h of hits) for (const image of h.images) {
@@ -205,7 +205,7 @@ async function run() {
   message.textContent = mode.value === 'text' ? '正在查找关键词…' : '正在本机检索双语段落和图片…';
   message.className = 'busy';
   $('#elapsed').textContent = '';
-  // 旧结果不可作为新查询的证据，用户连续检索时只接受最后一次响应。
+  // Only the latest response can supply evidence for the current query.
   report = null;
   $('#hits').replaceChildren();
   article.replaceChildren();

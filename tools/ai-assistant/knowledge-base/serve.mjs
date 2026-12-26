@@ -8,12 +8,12 @@ import { pipeline } from 'node:stream/promises';
 import { parseArgs } from 'node:util';
 import { defaultDb, search } from './query.mjs';
 
-// 库文件仅由启动命令选择，网页请求不能切换到本机其他文件。
+// Choose the database at launch. Browser requests cannot select other local files.
 const { values } = parseArgs({ options: {
   port: { type: 'string', default: '5077' }, db: { type: 'string', default: defaultDb },
 } });
 if (!/^[1-9]\d{0,4}$/.test(values.port) || Number(values.port) > 65535) {
-  throw new Error('--port 必须是 1 到 65535 之间的整数');
+  throw new Error('--port must be an integer between 1 and 65535');
 }
 const port = Number(values.port);
 const hosts = new Set(['127.0.0.1:' + port, 'localhost:' + port]);
@@ -21,7 +21,7 @@ if (port === 80) hosts.add('127.0.0.1').add('localhost');
 const db = new DatabaseSync(values.db, { readOnly: true });
 const image = db.prepare("SELECT data FROM images WHERE id=? AND mime='image/png'");
 
-// 只允许固定资源，URL 中的路径和查询参数均不能参与文件路径拼接。
+// Serve only fixed resources. Keep URL paths and query parameters out of filesystem paths.
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
   ['/style.css', ['style.css', 'text/css']],
@@ -41,7 +41,7 @@ function json(res, status, body) {
 async function sendPdf(res, name, range) {
   const file = join(import.meta.dirname, '../../../reference', name);
   const { size } = await stat(file);
-  // 浏览器跳转 PDF 页码时会按字节分段请求，避免反复传输整本手册。
+  // PDF navigation uses byte ranges. Avoid resending the entire manual for each page change.
   const match = /^bytes=(\d*)-(\d*)$/.exec(range);
   let start = 0, end = size - 1;
   if (match) {
@@ -66,7 +66,7 @@ async function runSearch(res, params) {
   if (!['hybrid', 'text', 'vector'].includes(mode)) return json(res, 400, { error: '检索模式无效' });
   if (!/^[1-9]\d?$/.test(top) || Number(top) > 50) return json(res, 400, { error: '结果数须为 1 到 50 的整数' });
 
-  // 用户切换查询或关闭页面后，及时取消仍在执行的本机向量计算。
+  // Cancel outstanding local encoding when the user changes the query or closes the viewer.
   const controller = new AbortController();
   res.once('close', () => { if (!res.writableFinished) controller.abort(); });
   const result = await search(db, query, mode, Number(top), controller.signal);
@@ -78,12 +78,12 @@ const server = createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   const { host, origin } = req.headers;
   const path = req.url.split('?', 1)[0];
-  // 外部链接可导航至首页，检索、手册和图片仍需同源访问。
+  // Allow links to the home page but restrict searches, manuals and images to the same origin.
   const entry = req.method === 'GET' && path === '/' && req.headers['sec-fetch-mode'] === 'navigate'
     && (!req.headers['sec-fetch-dest'] || req.headers['sec-fetch-dest'] === 'document');
   const foreign = (origin && origin !== 'http://' + host) ||
     ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site']);
-  // 仅绑定回环地址仍不能防止 DNS 重绑定，必须同时校验请求主机及来源。
+  // Loopback alone cannot prevent DNS rebinding. Validate both the request host and origin.
   if (!hosts.has(host) || (foreign && !entry)) {
     return json(res, 403, { error: '仅允许本机同源访问' });
   }

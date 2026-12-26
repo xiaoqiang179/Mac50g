@@ -11,21 +11,21 @@ import { imageHits } from './image-search.ts';
 const local = join(import.meta.dirname, 'local');
 export const defaultDb = join(local, 'handbooks-fresh/HP50g-fresh.sqlite');
 const usage = [
-  '用法  node tools/ai-assistant/knowledge-base/query.mjs "查询内容" [选项]',
-  '  --query 文本                     也可直接传入查询词、命令或知识块编号',
-  '  --mode hybrid|text|vector        默认融合关键词和本机向量，可单独查看任一路',
-  '  -k, --top 数量                   默认前 5 条',
-  '  --full                           展开双语正文、图注、图片路径和阅读页链接',
-  '  --json                           输出含完整正文和各路排名的 JSON',
-  '  --db 文件                        指定双语手册 SQLite 文件',
-  '  -h, --help                       显示帮助',
+  'Usage: node tools/ai-assistant/knowledge-base/query.mjs "query" [options]',
+  '  --query TEXT                 Supply a query, command or block ID instead of a positional argument',
+  '  --mode hybrid|text|vector    Combine keywords and local vectors (default) or inspect either alone',
+  '  -k, --top N                  Number of results (default 5)',
+  '  --full                       Include bilingual text, captions, image paths and reader links',
+  '  --json                       Print complete passages and per-method rankings as JSON',
+  '  --db FILE                    Select a bilingual manual SQLite database',
+  '  -h, --help                   Show this help',
 ].join('\n');
 
-// 只在本机进程里短暂复用相同查询的向量，切换展示数量或检索方式无需重载模型。
+// Briefly cache query vectors in this process to avoid reloading the model when the result count or mode changes.
 const recent = new Map();
 async function encode(query, db, signal) {
   const model = db.prepare("SELECT value FROM metadata WHERE key='embedding_model'").get()?.value;
-  if (model !== embeddingModel) throw new Error('索引向量模型不兼容');
+  if (model !== embeddingModel) throw new Error('Incompatible embedding model for this index');
   if (recent.has(query)) return recent.get(query);
   const python = join(local, '.query-venv/bin/python');
   const executable = process.env.MAC50G_EMBED_PYTHON || (existsSync(python) ? python : 'python3');
@@ -41,7 +41,7 @@ async function encode(query, db, signal) {
 export async function search(db, query, mode, top, signal) {
   const columns = db.prepare('PRAGMA table_info(blocks)').all().map(row => row.name);
   if (!columns.includes('body_en') || !columns.includes('body_zh'))
-    throw new Error('需要 handbooks-fresh 双语手册库');
+    throw new Error('Expected a handbooks-fresh bilingual manual database');
 
   const text = mode === 'vector' ? [] : textHits(db, query);
   let vectors = [], imageResults = [], fallback = null;
@@ -51,7 +51,7 @@ export async function search(db, query, mode, top, signal) {
       vectors = vectorHits(db, vector);
       imageResults = imageHits(db, vector, top);
     } catch (error) {
-      // 用户取消和向量专查都不能悄悄改查关键词。
+      // Cancellation and vector-only requests must never fall back to keyword search.
       signal?.throwIfAborted();
       if (mode === 'vector') throw error;
       vectors = [];
@@ -59,15 +59,15 @@ export async function search(db, query, mode, top, signal) {
     }
   }
 
-  // 原文库保留独立的检索描述。旧版 source_excerpt 只有部分命令有值，不能当作完整原文。
+  // Original-text indexes keep descriptions separately. The legacy source_excerpt is partial and covers only some commands.
   const block = blockStatement(db, columns.includes('original_text'));
-  // 同页可能有多个命令，仅沿用建库时已归属当前块的图注，补回页码与语种。
+  // A page can contain several commands. Add page and language metadata only to captions assigned to this block at build time.
   const notes = db.prepare(
     'SELECT p.page, p.visual_note AS zh, p.visual_note_en AS en FROM pages p JOIN search s ON s.id=? ' +
     "WHERE p.book=? AND p.page BETWEEN ? AND ? AND p.visual_note<>'' AND instr(s.visual_note,p.visual_note)>0 " +
     'ORDER BY p.page'
   );
-  // 跨页按块内顺序排列。页内图号每页从头计数，不能用返回值的 ordinal 排序。
+  // Keep block order across page breaks. Figure ordinals restart on each page.
   const figures = db.prepare(
     "SELECT page, page_ordinal AS ordinal, image_id AS imageId FROM block_images " +
     "WHERE block_id=? AND link_basis<>'行内符号' ORDER BY block_images.ordinal"
@@ -81,20 +81,20 @@ export async function search(db, query, mode, top, signal) {
 }
 
 function printHits(report, full) {
-  console.log('查询  %s  ·  %s  ·  显示 %d 条', report.query, report.mode, report.results.length);
-  const fields = { id: '编号', command: '命令', title: '标题', body: '正文', figure: '图注', fts: '分词' };
+  console.log('Query  %s  ·  %s  ·  Results shown: %d', report.query, report.mode, report.results.length);
+  const fields = { id: 'ID', command: 'command', title: 'title', body: 'body', figure: 'caption', fts: 'tokens' };
   for (const hit of report.results) {
     const { rank, id, text, vector, startPage, endPage } = hit;
     const pages = startPage === endPage ? startPage : startPage + '–' + endPage;
     const reason = [];
-    if (text) reason.push('关键词 #' + text.rank + ' ' + fields[text.field]);
-    if (vector) reason.push('向量 #' + vector.rank + ' ' + vector.language + ' ' + vector.score.toFixed(4));
+    if (text) reason.push('keyword #' + text.rank + ' ' + fields[text.field]);
+    if (vector) reason.push('vector #' + vector.rank + ' ' + vector.language + ' ' + vector.score.toFixed(4));
     console.log('\n%d. %s  %s / %s', rank, id, hit.titleEn, hit.titleZh);
     console.log('   %s · %s PDF %s · %s', hit.kind, hit.book, pages, reason.join(' · '));
     if (full) {
       console.log('   %s\n   %s', hit.bodyEn, hit.bodyZh);
-      if (hit.original) console.log('   手册原文\n%s', hit.original);
-      for (const note of hit.figureNotes) console.log('   PDF %d 图注  %s\n   %s', note.page, note.en, note.zh);
+      if (hit.original) console.log('   Original text\n%s', hit.original);
+      for (const note of hit.figureNotes) console.log('   PDF page %d caption  %s\n   %s', note.page, note.en, note.zh);
       for (const image of hit.images) console.log('   PDF %d  %s', image.page, image.path);
       console.log('   ' + hit.reader);
     } else {
@@ -116,11 +116,11 @@ async function main() {
   if (values.help) return console.log(usage);
   const query = (values.query ?? positionals.join(' ')).trim();
   if (!query || (values.query !== undefined && positionals.length)) throw new Error(usage);
-  if (!['hybrid', 'text', 'vector'].includes(values.mode)) throw new Error('--mode 仅支持 hybrid、text 或 vector');
+  if (!['hybrid', 'text', 'vector'].includes(values.mode)) throw new Error('--mode must be hybrid, text or vector');
   const top = Number(values.top);
-  if (!Number.isSafeInteger(top) || top < 1) throw new Error('--top 需要正整数');
+  if (!Number.isSafeInteger(top) || top < 1) throw new Error('--top requires a positive integer');
   const file = resolve(values.db);
-  if (!existsSync(file)) throw new Error('找不到本地双语手册库 ' + file);
+  if (!existsSync(file)) throw new Error('Local bilingual manual database not found: ' + file);
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     const report = await search(db, query, values.mode, top);
@@ -129,7 +129,7 @@ async function main() {
       hit.reader = pathToFileURL(join(dirname(file), 'index.html')).href + '#' + hit.id;
       for (const image of hit.images) image.path = join(dirname(file), 'media', image.imageId + '.png');
     }
-    if (report.fallback) console.error('向量不可用，已退回关键词检索。' + report.fallback);
+    if (report.fallback) console.error('Vector search unavailable. Using keyword search. ' + report.fallback);
     if (values.json) console.log(JSON.stringify(report, null, 2));
     else printHits(report, values.full);
   } finally {

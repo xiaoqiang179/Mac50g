@@ -234,3 +234,12 @@ Append corrections with a clear reference to the original claim. See the
   full local replay matched LCD, RPL objects and printer paper at all 281 checkpoints.
   Checked C syntax with both core include paths, Python help and whitespace.
   Ran CodeGraph sync.
+
+## 2026-12-26 — 0628 — Make local search modes and retrieval tests easier to inspect
+
+- Translated query help, terminal labels, developer errors, search comments,
+  viewer maintenance notes and test names. Kept field names, stored Chinese
+  categories, bilingual search terms, cancellation behavior and viewer UI intact.
+- All 11 retrieval tests passed with the local bilingual database. A text query
+  for "random matrix" still returned C491 with byte-identical JSON. Verified
+  invalid mode, count, database and port errors, syntax, CodeGraph and whitespace.
