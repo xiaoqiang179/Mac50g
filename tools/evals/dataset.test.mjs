@@ -63,6 +63,16 @@ test('freeze case counts, message counts and reference keypress totals for each 
     assert.equal(rows.length, count, suite)
     assert.equal(rows.flatMap(row => row.turns).length, turns, suite)
     assert.equal(rows.flatMap(row => cases.get(row.id).ref ?? []).flat().length, presses, suite)
+    const paired = make(suite + '-en')
+    assert.deepEqual(paired.rows.map(({ language, ...rest }) => rest), rows)
+    assert.ok(paired.rows.every(r => r.language === 'en'))
+    assert.equal(paired.plan.paths, make(suite).plan.paths)
+    assert.notEqual(paired.plan.dataset, make(suite).plan.dataset)
+    for (const { id } of rows) assert.deepEqual(paired.cases.get(id).ref, cases.get(id).ref, id)
+  }
+  assert.deepEqual(summary(make('mixed-en')).bySource, summary(make('mixed')).bySource)
+  for (const name of ['unknown-en', 'dev-en-en', 'sim-en ', 'quick-zh', 'full/../sim', null]) {
+    assert.throws(() => make(name), /Invalid suite/)
   }
 })
 

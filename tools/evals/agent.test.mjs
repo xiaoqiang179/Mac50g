@@ -37,7 +37,7 @@ function fixture(t) {
 
 test('reject fault injection on a real host and case selections outside the plan', async t => {
   const { options } = fixture(t)
-  for (const update of [{ suite: 'sim' }, { ids: ['basic-09'] }, { ids: ['basic-01', 'basic-01'] }]) {
+  for (const update of [{ suite: 'sim' }, { suite: 'sim-en' }, { ids: ['basic-09'] }, { ids: ['basic-01', 'basic-01'] }]) {
     await assert.rejects(runBatch({ ...options, ...update }), /fault suite|Selected case IDs/)
   }
 })
@@ -145,11 +145,17 @@ test('distinguish truncated responses, failed requests and device evidence throu
     'Task planning 1/1', 'reasoning 6144, text 0', 'Overall success rate · Unscored']) assert.ok(html.includes(label), label)
 })
 
-test('limit simulated approval to frozen isolated-host cases and reject duplicate approval, wake, old-stack changes or out-of-turn printing and generation', async () => {
-  const cards = readFileSync(new URL('cases.jsonl', import.meta.url), 'utf8').trim().split('\n').map(s => JSON.parse(s))
+function testFullSuites(name, check) {
+  for (const [suite, file] of [['full', 'cases.jsonl'], ['full-en', 'cases-en.jsonl']]) {
+    const cards = readFileSync(new URL(file, import.meta.url), 'utf8').trim().split('\n').map(s => JSON.parse(s))
+    test(suite + ' ' + name, () => check(cards, suite))
+  }
+}
+
+testFullSuites('limits simulated approval to the frozen turn, host and permitted side effects', async (cards, suite) => {
   const confirm = (id, i, permit = {}, extra = {}, host = withHost, approvals = []) => {
     const intent = cards.find(c => c.id === id).prompts[i]
-    return batchReview(host, id, i, approvals, { depth: 1 }).confirm({
+    return batchReview(host, id, i, approvals, { depth: 1, suite }).confirm({
       intent, preservedDepth: 1, generations: [], steps: permit.prints ? [{ cmd: 'PR1' }] : [{ push: '3' }],
       task: { permit: { intent, maxKeys: 128, inputs: permit.prints ? [] : [{ value: '3' }], ...permit }, goals: [] }, ...extra,
     }, new AbortController().signal)
@@ -170,7 +176,7 @@ test('limit simulated approval to frozen isolated-host cases and reject duplicat
   const prompts = cards.find(c => c.id === 'multi-03').prompts
   const joined = prompts.join('\n')
   for (const pending of [undefined, prompts[0]]) {
-    const review = batchReview(withHost, 'multi-03', 1, [], { pending, depth: 1 })
+    const review = batchReview(withHost, 'multi-03', 1, [], { pending, depth: 1, suite })
     const accepted = await review.confirm({ intent: joined, preservedDepth: 1, generations: [], task: { permit: { intent: joined }, goals: [] } },
       new AbortController().signal)
     assert.equal(accepted, pending === prompts[0])
@@ -189,8 +195,7 @@ test('limit simulated approval to frozen isolated-host cases and reject duplicat
   }
 })
 
-test('multi-08 can propose printing after rejecting full-stack output but the card permits only one verified top-level print', async () => {
-  const cards = readFileSync(new URL('cases.jsonl', import.meta.url), 'utf8').trim().split('\n').map(s => JSON.parse(s))
+testFullSuites('multi-08 permits only one verified top-level print', async (cards, suite) => {
   const intent = cards.find(c => c.id === 'multi-08').prompts[1]
   const initial = { ...scene, identities: ['sixty', 'bottom'], stack: { depth: 2, levels: [
     { level: 1, type: 'integer', value: '60' }, { level: 2, type: 'integer', value: '73' },
@@ -202,7 +207,7 @@ test('multi-08 can propose printing after rejecting full-stack output but the ca
     const draft = draftSequence(intent, { steps: Array(copies).fill(steps[0]) }, initial, refs)
     assert.deepEqual(draft.prints, Array(copies).fill('L1 [60]'))
     assert.equal(draft.preservedDepth, 2)
-    const review = batchReview(withHost, 'multi-08', 1, [], { depth: 2 })
+    const review = batchReview(withHost, 'multi-08', 1, [], { depth: 2, suite })
     assert.equal(await review.confirm(draft, new AbortController().signal), copies === 1)
   }
 })

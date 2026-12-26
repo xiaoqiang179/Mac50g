@@ -33,15 +33,14 @@ calculation success rates.
 
 ## Suite selection
 
-| Suite | Cases | Messages | Purpose |
+| Chinese / English suites | Cases each | Messages each | Purpose |
 | --- | ---: | ---: | --- |
-| quick | 20 | 22 | Original Chinese cases 01–02 in each category |
-| quick-en | 20 | 22 | [English requests and review criteria](quick-en.jsonl) for the same device conditions |
-| dev | 80 | 92 | Cases 01–08 in each category for development and debugging |
-| holdout | 20 | 23 | Cases 09–10 in each category reserved for phase acceptance |
-| mixed | 20 | 22 | A sample stratified by source within the development suite |
-| full | 100 | 115 | All ten categories in the main suite, including holdout cases |
-| sim | 14 | 16 | Historical simulated faults for review and scoring only, reported separately from ROM results |
+| quick / quick-en | 20 | 22 | Cases 01–02 in each category. The [frozen English sample](quick-en.jsonl) matches the same IDs in the full set. |
+| dev / dev-en | 80 | 92 | Cases 01–08 in each category for development and debugging |
+| holdout / holdout-en | 20 | 23 | Cases 09–10 in each category reserved for phase acceptance |
+| mixed / mixed-en | 20 | 22 | A sample stratified by source within the development suite |
+| full / full-en | 100 | 115 | [Chinese](cases.jsonl) and [English](cases-en.jsonl) cases across all ten categories, including the holdouts |
+| sim / sim-en | 14 | 16 | [Chinese](faults.jsonl) and [English](faults-en.jsonl) simulated faults for offline review and scoring only |
 
 `mixed` is a small, fixed sample. Eight cases come from past tasks. Five preserve the
 core problem with different wording and three simplify financial parameters. Six cover
@@ -52,12 +51,14 @@ no raw conversations. Holdout cases are public and reserved by convention. If yo
 them to debug, create a separate blind set. The suites overlap, so never sum their counts
 as a total.
 
-Choose `quick-en` to send English requests and set the assistant's answer language to
-English. The [original cards](cases.jsonl) still drive `quick`. Both suites share the
-same case IDs, 229 reference keypresses, setup keys, per-turn budgets and isolated
-approval limits. Each has its own dataset fingerprint and review plan. Keep their
-runs separate. Run `node --test tools/evals/quick-en.test.mjs` after building the tools
-to check selection, approval and reporting with a scripted model and no device.
+Append `-en` to select English questions, review criteria and the default answer language
+together. The original suite names select Simplified Chinese. Each pair shares case IDs,
+setup keys, per-turn budgets and isolated approval limits. The two quick suites share 229
+reference keypresses and the two full suites share 1,120. Each language has its own
+dataset fingerprint and review plan. Score the runs separately. The
+[dataset checks](dataset.test.mjs) cover all 131 paired turns. The [request checks](quick-en.test.mjs)
+use a scripted provider with device access disabled to verify that the model receives
+only the selected questions and their own history, including three-turn tasks.
 
 <a id="序列原型的-16-题对照"></a>
 
@@ -544,7 +545,7 @@ images actually sent to the model also depend on the first-turn budget.
 1. Use the [conditions record](environment.md) to fix inputs, model, ROM, and budget
    across versions. Follow the [review guide](GUIDE.md) to set up each case independently
    and send only the user messages in order.
-2. Use the [original criteria](cases.jsonl) or [English criteria](quick-en.jsonl) for
+2. Use the [original criteria](cases.jsonl) or [English criteria](cases-en.jsonl) for
    the selected suite and the [per-turn paths](paths.jsonl) to check the request,
    actual operations, stable readings, answer, and side effects. For example, `calc-01`
    asks about sin x. Check the input before taking the limit. A coincidentally correct
@@ -715,7 +716,9 @@ the device boundary. A clarification can end earlier. This mode has no device re
 and cannot measure ROM task pass rates. See the [device-disabled tests](no-device.test.mjs)
 for fully offline scripted checks.
 
-Use `quick-en` in place of `mixed` to select the English suite in this runner.
+Select `quick-en` for the small English sample or `dev-en`, `mixed-en`, `holdout-en`
+or `full-en` for the corresponding larger or stratified set. The live runner rejects
+both simulation suites before host preparation.
 The arguments are suite, repetitions per case, version, fixed conditions, provider,
 model name, and an optional list of case IDs. Omit IDs to run every trial in the selected
 main suite. Supplying IDs leaves other cases unrun. Use only

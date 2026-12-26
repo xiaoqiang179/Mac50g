@@ -125,10 +125,11 @@ test('only one 10×10 generation can use the English random matrix grant', async
   assert.equal(await ask(10), false)
 })
 
-test('both quick suites use the same English instructions and keep their own questions and replies', async () => {
+test('both quick and full pairs share instructions and expose only the current trial’s questions and replies', async () => {
   let shared
-  for (const { plan, cases, rows } of [en, zh]) {
-    const target = plan.suite === 'quick-en' ? 'English' : 'Simplified Chinese'
+  for (const suite of ['quick', 'quick-en', 'full', 'full-en']) {
+    const { plan, cases, rows, language } = planFor({ ...english, suite })
+    const target = language === 'en' ? 'English' : 'Simplified Chinese'
     let turns = 0
     for (const row of rows) {
       const card = cases.get(row.id)
@@ -147,13 +148,14 @@ test('both quick suites use the same English instructions and keep their own que
         shared ??= instructions
         assert.deepEqual(instructions, shared)
         // Check the whole message so neither the paired language nor a scoring hint can slip in.
-        const history = i ? 'Recent conversation:\nUser: ' + card.prompts[0] +
-          '\nAssistant: ' + evidence.turns[0].answer + '\n\nCurrent request: ' : ''
+        const previous = evidence.turns.slice(0, i).map((turn, n) =>
+          'User: ' + card.prompts[n] + '\nAssistant: ' + turn.answer)
+        const history = i ? 'Recent conversation:\n' + previous.join('\n') + '\n\nCurrent request: ' : ''
         assert.deepEqual(messages, [{ role: 'user', content: history + card.prompts[i] }])
         turns++
       }
     }
-    assert.equal(turns, 22)
+    assert.equal(turns, suite.startsWith('quick') ? 22 : 115)
   }
 })
 

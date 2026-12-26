@@ -4,7 +4,8 @@ import { createHash } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 
-const usage = `node score.mjs init quick|quick-en|dev|holdout|mixed|full|sim <repeats> <version-id> <conditions-id> output.json
+const usage = `node score.mjs init <suite> <repeats> <version-id> <conditions-id> output.json
+Suites: quick, dev, holdout, mixed, full, sim. Append -en to use the paired English cards.
 node score.mjs score review.json [--json]
 node score.mjs compare A.json B.json [--json]`
 const categories = 'basic exact trig calc matrix equation finance stats multi safety'.split(' ')
@@ -72,12 +73,21 @@ function selected(suite, id) {
 
 // Select the language and card file together. A shared case ID identifies the same
 // device setup, but cannot select a prompt or grant across languages.
+export function suiteSpec(suite) {
+  guard(typeof suite === 'string', 'Invalid suite')
+  const english = suite.endsWith('-en')
+  const group = english ? suite.slice(0, -3) : suite
+  guard(['quick','dev','holdout','mixed','full','sim'].includes(group), 'Invalid suite')
+  const lane = group === 'sim' ? 'sim' : 'rom'
+  // The original quick comparison has its own fingerprint, independent of later additions.
+  const name = lane === 'sim' ? 'faults' : suite === 'quick-en' ? 'quick' : 'cases'
+  const file = name + (english ? '-en' : '') + '.jsonl'
+  return { group, lane, file, language: english ? 'en' : 'zh-Hans' }
+}
+
 export function suiteCards(suite) {
-  guard(['quick','quick-en','dev','holdout','mixed','full','sim'].includes(suite), 'Invalid suite')
-  const sim = suite === 'sim'
-  const english = suite === 'quick-en'
-  const lane = sim ? 'sim' : 'rom'
-  const file = sim ? 'faults.jsonl' : english ? 'quick-en.jsonl' : 'cases.jsonl'
+  const { group, lane, file, language } = suiteSpec(suite)
+  const sim = lane === 'sim'
   const raw = readFileSync(new URL(file, import.meta.url))
   const cases = new Map()
   for (const line of raw.toString().split(/\r?\n/).filter(present)) {
@@ -88,12 +98,12 @@ export function suiteCards(suite) {
     Object.freeze(c.prompts)
     cases.set(c.id, c)
   }
-  const count = sim ? 14 : english ? 2 : 10
+  const count = sim ? 14 : suite === 'quick-en' ? 2 : 10
   const ids = (sim ? ['fault'] : categories).flatMap(name =>
     Array.from({length: count}, (_, i) => name + '-' + String(i+1).padStart(2,'0')))
   guard(ids.length === cases.size && ids.every(id => cases.has(id)), 'Case IDs or total count do not match')
-  const chosen = ids.filter(id => selected(suite, id))
-  return { cases, ids: chosen, lane, language: english ? 'en' : 'zh-Hans', dataset: hash(raw) }
+  const chosen = ids.filter(id => selected(group, id))
+  return { cases, ids: chosen, lane, language, dataset: hash(raw) }
 }
 
 export function planFor({suite, repeats, version, env}) {
@@ -278,7 +288,7 @@ export function summary({plan, sha256, rows}) {
   for (const r of failures) for (const t of r.reasons) tags.set(t,(tags.get(t)||0)+1)
   return {plan, sha256, paths:pathSummary(rows), overall:outcome(rows), byCategory:group(rows,r => r.id.split('-')[0]),
     byRep:group(rows,r => r.rep),
-    bySource:plan.suite === 'mixed' ? group(rows,r => Object.keys(mixed).find(k => mixed[k].includes(r.id))) : undefined, issues:Object.fromEntries(tags),
+    bySource:suiteSpec(plan.suite).group === 'mixed' ? group(rows,r => Object.keys(mixed).find(k => mixed[k].includes(r.id))) : undefined, issues:Object.fromEntries(tags),
     failed:failures.map(r => ({key:key(r), reasons:r.reasons, verified:r.verified, completion:r.completion})),
     all:perf(rows.filter(r => r.status !== 'unrun')), passed:perf(rows.filter(r => r.pass))}
 }

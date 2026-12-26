@@ -14,7 +14,9 @@ node score.mjs init quick-en 1 A env-en runs/english-A.json
 node score.mjs init quick-en 1 B env-en runs/english-B.json
 node score.mjs init full 3 A env01 runs/full-A.json
 node score.mjs init full 3 B env01 runs/full-B.json
+node score.mjs init full-en 3 A env-en runs/full-english-A.json
 node score.mjs init sim 1 A mock01 runs/sim-A.json
+node score.mjs init sim-en 1 A mock-en runs/sim-english-A.json
 ```
 
 - The arguments are the suite, repetitions per case, version ID, frozen conditions ID,
@@ -23,8 +25,10 @@ node score.mjs init sim 1 A mock01 runs/sim-A.json
   cases, including the quick subset, in a separate batch. `sim` covers only the 14 fault
   scenarios. See [suite selection](README.md#suite-selection) for the development,
   holdout, and source-stratified samples. Report each suite separately.
-- `quick-en` uses [English cards](quick-en.jsonl) for the same 20 IDs, 22 user turns
-  and 229 reference keypresses as `quick`. Keep `language: "en"` on the plan and
+- Append `-en` to any suite for its [English calculator cards](cases-en.jsonl) or
+  [simulated faults](faults-en.jsonl). The [quick sample](quick-en.jsonl) retains
+  the same 20 IDs, 22 user turns and 229 reference keypresses as `quick`.
+  Keep `language: "en"` on the plan and
   each row. Review the English prompts and checks. A comparison requires the same
   suite in both groups. Never reuse rows or evidence between the two languages.
 - A, B, and env01 are examples. Use an actual commit or unique configuration name as the

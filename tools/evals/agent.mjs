@@ -14,7 +14,7 @@ import { isTrialProvider } from '../packages/mac50g-agent/dist/src/sequence/dial
 import { compileSequence } from '../packages/mac50g-agent/dist/src/sequence/compile.js'
 import { parseLiteral } from '../packages/mac50g-agent/dist/src/sequence/input.js'
 import { runAssistant } from '../packages/mac50g-agent/dist/src/assistant.js'
-import { limits, planFor, suiteCards } from './score.mjs'
+import { limits, planFor, suiteCards, suiteSpec } from './score.mjs'
 import { withHost } from './host.mjs'
 import { auditedClient, evaluationLog, summarizeEvents } from './metrics.mjs'
 
@@ -280,7 +280,7 @@ export async function runBatch({ suite, repeats, version, env, ids, provider, ro
   if (!['real', 'simulated'].includes(source) || (source === 'real' && isTrialProvider(provider.name))) {
     throw Error('Model source mismatch')
   }
-  if (suite === 'sim') throw Error('The fault suite requires simulated replay')
+  if (suiteSpec(suite).lane !== 'rom') throw Error('The fault suite requires simulated replay')
   const { plan, lock, rows, cases, language } = planFor({ suite, repeats, version, env })
   // A caller may reuse its array between asynchronous runs. Keep the exact
   // subset recorded in run.json for the lifetime of this batch.
@@ -322,13 +322,16 @@ export async function runBatch({ suite, repeats, version, env, ids, provider, ro
   return { output, failed }
 }
 
-const usage = 'pnpm --dir tools eval:agent --live [--no-device] quick|quick-en|dev|holdout|mixed|full <repeats> <version> <environment> openai|claude|deepseek <model> [case-id ...]'
+const usage = `pnpm --dir tools eval:agent --live [--no-device] <suite> <repeats> <version> <environment> openai|claude|deepseek <model> [case-id ...]
+Suites: quick, dev, holdout, mixed, full. Append -en for English. Both fault suites are simulation-only.`
 async function main(args) {
   if (!args.length || args[0] === '--help') return console.log(usage)
   const disabled = args.includes('--no-device')
   const [flag, suite, n, version, env, name, model, ...ids] = args.filter(arg => arg !== '--no-device')
   const credentials = { openai: 'OPENAI_API_KEY', claude: 'ANTHROPIC_API_KEY', deepseek: 'DEEPSEEK_API_KEY' }
-  if (flag !== '--live' || !Object.hasOwn(credentials, name) || !model?.trim()) throw Error(usage)
+  if (flag !== '--live' || !Object.hasOwn(credentials, name) || !model?.trim() || suiteSpec(suite).lane !== 'rom') {
+    throw Error(usage)
+  }
   const apiKey = process.env[credentials[name]]
   if (!apiKey) throw Error('Missing ' + credentials[name])
   const { createProvider } = await import('../packages/mac50g-agent/dist/src/providers/factory.js')

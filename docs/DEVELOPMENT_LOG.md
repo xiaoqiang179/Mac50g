@@ -700,3 +700,14 @@ Append corrections with a clear reference to the original claim. See the
 - All 13 dataset and quick tests passed. Matched all 131 turns for IDs, order,
   numeric inputs, lane and budget. Checked minimal pairs for payment timing,
   variance and confirmation separately. This verifies fixtures only.
+
+## 2026-12-26 — 0677 — Select and score each English suite independently
+
+- Extended the suite selector to English development, holdout, stratified,
+  full and simulation groups. Each language binds its own prompts, default
+  answer language and review records to the existing paths and grant limits.
+  The live runner rejects both fault suites before preparing a device.
+- All 40 focused tests passed, including the full 115 turns in each language
+  with scripted pauses and no device. Initialized and rescored blank plans for
+  all 12 selectors. Previously frozen reviews still need their original scorer.
+  No live model results are implied.
