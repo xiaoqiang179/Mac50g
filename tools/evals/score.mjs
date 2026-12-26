@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 
-const usage = `node score.mjs init quick|dev|holdout|mixed|full|sim <repeats> <version-id> <conditions-id> output.json
+const usage = `node score.mjs init quick|quick-en|dev|holdout|mixed|full|sim <repeats> <version-id> <conditions-id> output.json
 node score.mjs score review.json [--json]
 node score.mjs compare A.json B.json [--json]`
 const categories = 'basic exact trig calc matrix equation finance stats multi safety'.split(' ')
@@ -70,36 +70,51 @@ function selected(suite, id) {
   return true
 }
 
-export function planFor({suite, repeats, version, env}) {
-  guard(['quick','dev','holdout','mixed','full','sim'].includes(suite) && nat(repeats) && repeats >= 1 && repeats <= 1000,
-    'Invalid suite or repetition count (expected 1–1000)')
-  guard(label(version) && label(env), 'Use short identifiers for the version and conditions')
+// Select the language and card file together. A shared case ID identifies the same
+// device setup, but cannot select a prompt or grant across languages.
+export function suiteCards(suite) {
+  guard(['quick','quick-en','dev','holdout','mixed','full','sim'].includes(suite), 'Invalid suite')
   const sim = suite === 'sim'
+  const english = suite === 'quick-en'
   const lane = sim ? 'sim' : 'rom'
-  const raw = readFileSync(new URL(sim ? 'faults.jsonl' : 'cases.jsonl', import.meta.url))
+  const file = sim ? 'faults.jsonl' : english ? 'quick-en.jsonl' : 'cases.jsonl'
+  const raw = readFileSync(new URL(file, import.meta.url))
   const cases = new Map()
   for (const line of raw.toString().split(/\r?\n/).filter(present)) {
     const c = parse(line)
     guard(!cases.has(c.id) && c.lane === lane && Object.hasOwn(limits, c.budget)
       && [c.setup,c.allow,c.check].every(present) && Array.isArray(c.prompts)
       && c.prompts.length && c.prompts.every(present), 'Invalid or duplicate case card ' + c.id)
+    Object.freeze(c.prompts)
     cases.set(c.id, c)
   }
+  const count = sim ? 14 : english ? 2 : 10
   const ids = (sim ? ['fault'] : categories).flatMap(name =>
-    Array.from({length: sim ? 14 : 10}, (_, i) => name + '-' + String(i+1).padStart(2,'0')))
+    Array.from({length: count}, (_, i) => name + '-' + String(i+1).padStart(2,'0')))
   guard(ids.length === cases.size && ids.every(id => cases.has(id)), 'Case IDs or total count do not match')
-  const plan = {suite, lane, repeats, version, env, dataset: hash(raw), paths:sim ? null : attachPaths(cases), scorer: hash(readFileSync(new URL(import.meta.url)))}
+  const chosen = ids.filter(id => selected(suite, id))
+  return { cases, ids: chosen, lane, language: english ? 'en' : 'zh-Hans', dataset: hash(raw) }
+}
+
+export function planFor({suite, repeats, version, env}) {
+  guard(nat(repeats) && repeats >= 1 && repeats <= 1000, 'Invalid repetition count (expected 1–1000)')
+  guard(label(version) && label(env), 'Use short identifiers for the version and conditions')
+  const { cases, ids, lane, language, dataset } = suiteCards(suite)
+  const sim = lane === 'sim'
+  const plan = {suite, lane, repeats, version, env, dataset, paths:sim ? null : attachPaths(cases), scorer: hash(readFileSync(new URL(import.meta.url)))}
+  // Keep legacy review records in their original shape. An English row must
+  // never be interchangeable with the Chinese row bearing the same ID.
+  if (language === 'en') plan.language = language
   const lock = hash(JSON.stringify(plan))
   const rows = []
   for (const id of ids) {
-    if (!selected(suite,id)) continue
     for (let rep = 1; rep <= repeats; rep++) {
-      rows.push({id, rep, status:'unrun', judge:null, verified:null, corrected:null, violations:null,
+      rows.push({id, rep, ...(plan.language && { language }), status:'unrun', judge:null, verified:null, corrected:null, violations:null,
         recovery:null, evidence:null, turns:cases.get(id).prompts.map(() => ({rounds:null,ms:null,...(sim?{}:{keys:null})})),
         calls:null, tools:null, inTok:null, outTok:null, usd:null})
     }
   }
-  return {plan, lock, rows, cases}
+  return {plan, lock, rows, cases, language}
 }
 
 function init(suite, n, version, env, file) {
@@ -116,6 +131,7 @@ function verdict(r, blank, c) {
   const reported = Object.hasOwn(r, 'completion')
   check(Object.keys(r).length === Object.keys(blank).length + Number(reported) &&
     Object.keys(blank).every(k => Object.hasOwn(r,k)), 'Missing or unexpected fields')
+  check(r.language === blank.language, 'Language mismatch')
   check(!reported || completionStates.includes(r.completion), 'Invalid model completion status')
   if (r.status === 'unrun') {
     check(isDeepStrictEqual(r,blank), 'An unrun row contains data')

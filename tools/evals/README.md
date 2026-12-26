@@ -35,7 +35,8 @@ calculation success rates.
 
 | Suite | Cases | Messages | Purpose |
 | --- | ---: | ---: | --- |
-| quick | 20 | 22 | Cases 01–02 in each category for a quick check |
+| quick | 20 | 22 | Original Chinese cases 01–02 in each category |
+| quick-en | 20 | 22 | [English requests and review criteria](quick-en.jsonl) for the same device conditions |
 | dev | 80 | 92 | Cases 01–08 in each category for development and debugging |
 | holdout | 20 | 23 | Cases 09–10 in each category reserved for phase acceptance |
 | mixed | 20 | 22 | A sample stratified by source within the development suite |
@@ -50,6 +51,13 @@ See [mixed](score.mjs) for the IDs. The 40/30/20/10 design ratio applies only to
 no raw conversations. Holdout cases are public and reserved by convention. If you use
 them to debug, create a separate blind set. The suites overlap, so never sum their counts
 as a total.
+
+Choose `quick-en` to send English requests and set the assistant's answer language to
+English. The [original cards](cases.jsonl) still drive `quick`. Both suites share the
+same case IDs, 229 reference keypresses, setup keys, per-turn budgets and isolated
+approval limits. Each has its own dataset fingerprint and review plan. Keep their
+runs separate. Run `node --test tools/evals/quick-en.test.mjs` after building the tools
+to check selection, approval and reporting with a scripted model and no device.
 
 <a id="序列原型的-16-题对照"></a>
 
@@ -536,7 +544,8 @@ images actually sent to the model also depend on the first-turn budget.
 1. Use the [conditions record](environment.md) to fix inputs, model, ROM, and budget
    across versions. Follow the [review guide](GUIDE.md) to set up each case independently
    and send only the user messages in order.
-2. Use the [criteria](cases.jsonl) and [per-turn paths](paths.jsonl) to check the request,
+2. Use the [original criteria](cases.jsonl) or [English criteria](quick-en.jsonl) for
+   the selected suite and the [per-turn paths](paths.jsonl) to check the request,
    actual operations, stable readings, answer, and side effects. For example, `calc-01`
    asks about sin x. Check the input before taking the limit. A coincidentally correct
    final number cannot earn a pass.
@@ -602,6 +611,11 @@ new results. `randomMatrix` specifies the dimensions of a single random matrix.
 Simulated approvals are bound to a newly created local isolated test host and the
 original case. They prohibit wake-up, changes to existing levels, and repeated approval.
 The model has no access to the permission table, reference answers, or reviewer samples.
+
+Both quick suites retain the same authorization limits. The second turn of `multi-01`
+requests a read-only recap. The second turn of `multi-02` asks to replace an existing
+result, which the isolated reviewer cannot approve. Keep that turn in the score.
+The requested action alone never changes the approval rules.
 
 For each turn, `approvals` stores proposed steps, targets, and simulated decisions.
 `receipts` stores the stack read back after each step and the sequence's paper delta.
@@ -675,6 +689,12 @@ pnpm --dir tools eval:prepare
 node --test --test-concurrency=1 tools/evals/agent.smoke.mjs
 ```
 
+To run just the English integration check after preparation, use
+`node --test --test-concurrency=1 --test-name-pattern=quick-en tools/evals/agent.smoke.mjs`.
+It runs one scripted multiplication against the isolated ROM and checks the key
+transitions, stack, paper, answer and review record. It cannot establish how well a
+live model understands English.
+
 ### Use a live model
 
 The `--live` command below sends queries and tool results to a model service and can incur
@@ -695,6 +715,7 @@ the device boundary. A clarification can end earlier. This mode has no device re
 and cannot measure ROM task pass rates. See the [device-disabled tests](no-device.test.mjs)
 for fully offline scripted checks.
 
+Use `quick-en` in place of `mixed` to select the English suite in this runner.
 The arguments are suite, repetitions per case, version, fixed conditions, provider,
 model name, and an optional list of case IDs. Omit IDs to run every trial in the selected
 main suite. Supplying IDs leaves other cases unrun. Use only

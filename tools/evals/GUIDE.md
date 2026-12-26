@@ -4,6 +4,11 @@ The [main suite](cases.jsonl) contains 100 cases for the HP 50g ROM. The
 [fault suite](faults.jsonl) contains 14 simulation-only cases. The [reference paths](PATHS.md)
 have been replayed as keystrokes on an isolated copy of ROM 2.15.
 
+For `quick-en`, judge each turn against the [English card](quick-en.jsonl) with that ID.
+Preserve the English request, setup, allowed effects and checks together. Confirm the
+answer language and the exact sequence of messages against the local evidence.
+Use the same device paths, tolerances and permission limits as for `quick`.
+
 The numerical, timing, and plotting tolerances below are evaluation conventions.
 They have yet to be calibrated individually on physical hardware. Before comparing
 versions, verify that the starting states can be established and the required evidence

@@ -482,3 +482,15 @@ Append corrections with a clear reference to the original claim. See the
 - Compared all 149 entries in both languages with the previous source. Keys and
   values matched exactly. The Vue type check, all 58 web tests, and the production
   build passed, including placeholder and language-switch coverage.
+
+## 2026-12-26 — 0654 — Run and score the English quick suite independently
+
+- Bound the runner, local reviewer, and report to one frozen language and case
+  selection. The English suite shares 229 reference keypresses, budgets, and
+  per-turn grants with the original quick suite. Reports reject mismatched language,
+  prompts, evidence, or missing turns. Documented the separate run and score paths.
+- All 42 targeted offline tests passed. A scripted provider received all 22 English
+  turns with device access disabled. On an isolated HP 50g ROM, scripted basic-02
+  produced seven key presses and releases after one approval, an unchanged bottom
+  level, [408, 73] on the stack, and no print. This does not measure live planning
+  accuracy. No paid model or historical batch was used.

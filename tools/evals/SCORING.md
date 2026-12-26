@@ -10,6 +10,8 @@ model or Mac50g, reads evidence bundles, or generates measurements.
 mkdir -p runs
 node score.mjs init quick 1 A env01 runs/A.json
 node score.mjs init quick 1 B env01 runs/B.json
+node score.mjs init quick-en 1 A env-en runs/english-A.json
+node score.mjs init quick-en 1 B env-en runs/english-B.json
 node score.mjs init full 3 A env01 runs/full-A.json
 node score.mjs init full 3 B env01 runs/full-B.json
 node score.mjs init sim 1 A mock01 runs/sim-A.json
@@ -21,6 +23,10 @@ node score.mjs init sim 1 A mock01 runs/sim-A.json
   cases, including the quick subset, in a separate batch. `sim` covers only the 14 fault
   scenarios. See [suite selection](README.md#suite-selection) for the development,
   holdout, and source-stratified samples. Report each suite separately.
+- `quick-en` uses [English cards](quick-en.jsonl) for the same 20 IDs, 22 user turns
+  and 229 reference keypresses as `quick`. Keep `language: "en"` on the plan and
+  each row. Review the English prompts and checks. A comparison requires the same
+  suite in both groups. Never reuse rows or evidence between the two languages.
 - A, B, and env01 are examples. Use an actual commit or unique configuration name as the
   version. A useful conditions ID is the SHA-256 of the [local conditions record](environment.md).
   Freeze the test level, ROM and starting state fingerprints, model snapshot, sampling

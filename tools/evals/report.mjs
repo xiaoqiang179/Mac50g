@@ -149,9 +149,14 @@ export function renderReport(review, source) {
     (meta.deviceAccess == null || meta.deviceAccess === (planning ? 'disabled' : 'enabled')))
   const records = planning ? data.planning : data.rows
   guard(Array.isArray(records) && !Object.hasOwn(data, planning ? 'rows' : 'planning'))
-  const { plan, lock, rows } = planFor(data.plan)
+  const { plan, lock, rows, cases, language } = planFor(data.plan)
   guard(plan.lane === 'rom' && lock === meta.lock && lock === data.lock && isDeepStrictEqual(plan, data.plan) &&
     isDeepStrictEqual(meta.plan, plan) && rows.length === records.length)
+  // Historical reports lack language metadata. New captures must match the
+  // selected suite even for pending reviews and device-disabled plans.
+  const bound = plan.language !== undefined || meta.language !== undefined
+  if (bound) guard(meta.language === language && Array.isArray(meta.ids) &&
+    new Set(meta.ids).size === meta.ids.length && meta.ids.every(id => rows.some(r => r.id === id)))
   const origin = meta.source ?? source ?? (meta.provider === 'script' ? 'simulated' : 'unknown')
   guard(Object.hasOwn(origins, origin) && (!source || source === origin) &&
     !(origin === 'real' && ['script', 'offline', 'mock'].includes(meta.provider)))
@@ -164,12 +169,22 @@ export function renderReport(review, source) {
   const cards = []
   for (const blank of rows) {
     const row = mapped.get(blank.id + '#' + blank.rep)
-    guard(row && row.id === blank.id && row.rep === blank.rep)
+    guard(row && row.id === blank.id && row.rep === blank.rep && row.language === blank.language)
     if (row.status === 'unrun') continue
     guard(typeof row.evidence === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(row.evidence) &&
       !seen.has(row.evidence) && row.turns.length === blank.turns.length)
     seen.add(row.evidence)
     const evidence = read(join(dir, row.evidence + '.json'))
+    if (bound || evidence.lock !== undefined || evidence.language !== undefined) {
+      const prompts = cases.get(row.id).prompts
+      guard(bound && evidence.lock === lock && evidence.language === language &&
+        (!meta.ids.length || meta.ids.includes(row.id)) &&
+        Array.isArray(evidence.turns) && evidence.turns.length > 0 &&
+        (row.status !== 'done' || evidence.turns.length === prompts.length) &&
+        row.turns.every((turn, i) => i < evidence.turns.length
+          ? turn.rounds !== null && turn.ms !== null : turn.rounds === null && turn.ms === null) &&
+        evidence.turns.every((turn, i) => turn.intent === prompts[i]))
+    }
     if (meta.entry || evidence.entry) {
       guard(evidence.entry === entry && evidence.source === origin && evidence.device === device)
     }
@@ -193,7 +208,8 @@ li{font-size:13px;border-radius:5px;background:#eff2f4;padding:.35em .7em}
 .model{background:#e3ebff;color:#254585}.tool{background:#e0f4ee;color:#125341}
 .verdict{background:#f3ebff;color:#64458a}.error{color:#98291b;background:#fff1eb}
 </style></head><body><header><b>Mac50g / ${label(origins, origin)} · ${label(devices, device)} / ${label(entries, entry)} / ${label(providers, meta.provider, 'Provider unspecified')}</b>
-<h1>Task timeline</h1><p>Trials run ${cards.length} / ${rows.length} · Pending review ${pending} · Overall success rate · ${score}</p>
+<h1>Task timeline</h1><p>Suite · ${plan.suite} · ${language === 'en' ? 'English' : 'Simplified Chinese'}</p>
+<p>Trials run ${cards.length} / ${rows.length} · Pending review ${pending} · Overall success rate · ${score}</p>
 <p>Expand each trial to see its turns in order. Durations include waiting. Model, tool and MCP events can overlap. A dash marks missing data.
 Product flags and independent reviews appear separately. The overall success rate requires a complete, reviewed suite.</p></header><main>${cards.join('')}</main></body></html>`
 }

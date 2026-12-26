@@ -14,7 +14,7 @@ import { isTrialProvider } from '../packages/mac50g-agent/dist/src/sequence/dial
 import { compileSequence } from '../packages/mac50g-agent/dist/src/sequence/compile.js'
 import { parseLiteral } from '../packages/mac50g-agent/dist/src/sequence/input.js'
 import { runAssistant } from '../packages/mac50g-agent/dist/src/assistant.js'
-import { limits, planFor } from './score.mjs'
+import { limits, planFor, suiteCards } from './score.mjs'
 import { withHost } from './host.mjs'
 import { auditedClient, evaluationLog, summarizeEvents } from './metrics.mjs'
 
@@ -22,7 +22,6 @@ function records(file) {
   return new Map(readFileSync(new URL(file, import.meta.url), 'utf8').trim().split('\n')
     .map(line => JSON.parse(line)).map(row => [row.id, row]))
 }
-const cards = records('cases.jsonl')
 const permissions = records('batch-permissions.jsonl')
 const paths = records('paths.jsonl')
 const frames = records('rom/frames.jsonl')
@@ -83,13 +82,24 @@ function deviceFor(disabled, host = withHost) {
   return disabled ? 'disabled' : host === withHost ? 'rom' : 'mock'
 }
 
+// Direct test calls can supply arbitrary tasks. Only the selected suite can
+// supply a trusted prompt for the isolated approval check.
+function selection(id, suite = 'full') {
+  const { cases, ids, language } = suiteCards(suite)
+  return { card: ids.includes(id) ? cases.get(id) : undefined, language }
+}
+
+export function batchReview(host, id, index, approvals, options) {
+  return reviewTurn(host, selection(id, options.suite).card, index, approvals, options)
+}
+
 // Match the prompt only for identity. Separate test cards grant per-turn permissions, defaulting to read-only.
-export function batchReview(host, id, index, approvals, { pending, depth }) {
-  const prompts = cards.get(id)?.prompts
+function reviewTurn(host, card, index, approvals, { pending, depth }) {
+  const prompts = card?.prompts
   const expected = prompts?.[index]
   // Accept a merged proposal only if the prior prompt was saved locally. Only this turn grants permissions.
   const joined = index > 0 && pending === prompts?.[index - 1] ? pending + '\n' + expected : undefined
-  const grant = permissions.get(id)?.turns[index]
+  const grant = permissions.get(card?.id)?.turns[index]
   const random = grant?.randomMatrix
   const printing = grant?.printTop
   function allowed({ intent, wake, steps, generations, preservedDepth, task: { permit, goals } }) {
@@ -125,9 +135,13 @@ export function batchReview(host, id, index, approvals, { pending, depth }) {
   } }
 }
 
-export async function trial(task, row, provider, {
+export async function trial(task, row, provider, options = {}) {
+  return runTrial(task, row, provider, options, selection(task.id, options.suite))
+}
+
+async function runTrial(task, row, provider, {
   host = withHost, lookupHandbook, sequenceTrial, agentOptions, source = 'simulated',
-} = {}) {
+}, { card, language, lock }) {
   // Sequence trials require an injected scripted provider. Reject missing cases before isolated host setup sends keys.
   if (sequenceTrial !== undefined && (typeof sequenceTrial !== 'function' || source !== 'simulated'
       || !isTrialProvider(provider.name))) {
@@ -144,7 +158,7 @@ export async function trial(task, row, provider, {
   const execute = async (client, readKeys) => {
     const initial = disabled ? null : await stable(client)
     if (!disabled) checkStart(task.id, initial)
-    evidence = { id: task.id, rep: row.rep, initial, turns: [],
+    evidence = { id: task.id, rep: row.rep, initial, turns: [], ...(lock && { lock, language }),
       entry: 'runAssistant', source, device: deviceFor(disabled, host) }
     let offset = 0
     const history = []
@@ -163,9 +177,9 @@ export async function trial(task, row, provider, {
       const started = performance.now()
       try {
         const result = await runAssistant({
-          intent, history, checkpoint, provider,
+          intent, history, checkpoint, provider, language,
           ...(proposals ? { sequenceTrial: proposals[index] }
-            : { sequenceReview: batchReview(disabled ? undefined : host, task.id, index, turn.approvals, {
+            : { sequenceReview: reviewTurn(disabled ? undefined : host, card, index, turn.approvals, {
               pending: checkpoint.sequenceQuestion()?.original,
               depth: (index ? evidence.turns[index - 1].after : initial)?.stack.length,
             }) }),
@@ -267,8 +281,11 @@ export async function runBatch({ suite, repeats, version, env, ids, provider, ro
     throw Error('Model source mismatch')
   }
   if (suite === 'sim') throw Error('The fault suite requires simulated replay')
-  const { plan, lock, rows, cases } = planFor({ suite, repeats, version, env })
-  if (new Set(ids).size !== ids.length || ids.some(id => !rows.some(row => row.id === id))) {
+  const { plan, lock, rows, cases, language } = planFor({ suite, repeats, version, env })
+  // A caller may reuse its array between asynchronous runs. Keep the exact
+  // subset recorded in run.json for the lifetime of this batch.
+  const selected = new Set(ids)
+  if (selected.size !== ids.length || ids.some(id => !rows.some(row => row.id === id))) {
     throw Error('Selected case IDs are duplicated or outside this suite')
   }
   mkdirSync(root, { recursive: true, mode: 0o700 })
@@ -278,17 +295,18 @@ export async function runBatch({ suite, repeats, version, env, ids, provider, ro
   const output = join(dir, disabled ? 'planning.json' : 'review.json')
   const review = disabled ? { plan, lock, planning: rows } : { plan, lock, rows }
   console.log('Local review record', output)
-  save(join(dir, 'run.json'), { plan, lock, source, provider: provider.name, model: provider.model, ids,
+  save(join(dir, 'run.json'), { plan, lock, language, source, provider: provider.name, model: provider.model, ids: [...selected],
     entry: 'runAssistant', deviceAccess: disabled ? 'disabled' : 'enabled',
     device: deviceFor(disabled, options.host) })
   save(output, review)
   let failed = 0
   for (const row of rows) {
-    if (ids.length && !ids.includes(row.id)) continue
+    if (selected.size && !selected.has(row.id)) continue
     // Setup sends keys. Leave the next case unrun when the budget cannot cover a single request.
     provider.checkBudget?.()
     const task = cases.get(row.id)
-    const evidence = await trial(task, row, provider, { ...options, source })
+    // Reuse the same frozen prompts for the model and reviewer throughout the batch.
+    const evidence = await runTrial(task, row, provider, { ...options, source }, { card: task, language, lock })
     save(join(dir, row.evidence + '.json'), evidence)
     save(output + '.tmp', review)
     renameSync(output + '.tmp', output)
@@ -304,7 +322,7 @@ export async function runBatch({ suite, repeats, version, env, ids, provider, ro
   return { output, failed }
 }
 
-const usage = 'pnpm --dir tools eval:agent --live [--no-device] <suite> <repeats> <version> <environment> openai|claude|deepseek <model> [case-id ...]'
+const usage = 'pnpm --dir tools eval:agent --live [--no-device] quick|quick-en|dev|holdout|mixed|full <repeats> <version> <environment> openai|claude|deepseek <model> [case-id ...]'
 async function main(args) {
   if (!args.length || args[0] === '--help') return console.log(usage)
   const disabled = args.includes('--no-device')

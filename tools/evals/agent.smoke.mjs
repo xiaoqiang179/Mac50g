@@ -89,6 +89,31 @@ test('multiplication uses seven approved presses and preserves the bottom before
   assert.equal(result.overall.success, null) // The remaining 19 cases have not run.
 })
 
+test('quick-en approves the English request on the isolated ROM and verifies both stack levels', async t => {
+  const finish = { name: 'finish_task', arguments: {
+    values: ['408'], prints: 0, answer: 'The product is {{f1}}.',
+    checks: [{ requirement: 'Multiply 12 by 34', status: 'met', evidence: ['f1'], finding: 'The result is {{f1}}.' }],
+  } }
+  const { row, evidence, review } = await checkTrial(t, 'basic-02', [multiply, finish], 'quick-en')
+  const [turn] = evidence.turns
+  assert.equal(evidence.language, 'en')
+  assert.equal(turn.intent, "What's 12 times 34 on this calculator?")
+  assert.deepEqual(turn.approvals.map(a => a.accepted), [true])
+  const keys = ['one', 'two', 'enter', 'three', 'four', 'enter', 'multiply']
+  assert.deepEqual(row.turns[0].keys, keys)
+  assert.deepEqual(turn.edges.map(e => (e.down ? '>' : '<') + e.key), taps(keys))
+  assert.equal(turn.status, 'verified', turn.answer)
+  assert.equal(turn.completion, 'complete')
+  assert.equal(turn.answer, 'The product is 408.')
+  assert.deepEqual(turn.after.stack.map(x => x.text), ['408', '73'])
+  assert.deepEqual(turn.after.stack.slice(1), evidence.initial.stack)
+  assert.equal(turn.after.printer.bytes, 0)
+  const result = review('pass')
+  assert.equal(result.plan.suite, 'quick-en')
+  assert.equal(result.paths.efficiency, 6 / 7)
+  assert.equal(result.overall.success, null)
+})
+
 test('multi-08 computes first and prints the previous top once, with independent stack and paper checks', async t => {
   const { row, evidence, review } = await checkTrial(t, 'multi-08', [
     submit([{ push: '15' }, { push: '4' }, { cmd: '*' }]), 'report',
