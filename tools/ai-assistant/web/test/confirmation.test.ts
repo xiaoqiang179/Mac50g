@@ -67,6 +67,7 @@ test('补充操作按整题限制 24 步，拒绝混入开机、旧提案或无�
   assert.ok(validConfirmation({ ...additional, completedSteps: 1 }))
   assert.ok(validConfirmation({ ...additional, completedSteps: 22 }))
   assert.ok(validConfirmation({ ...additional, completedSteps: 23, operations: ['PR1'], generations: [] }))
+  assert.ok(validConfirmation({ ...additional, operations: ['DROP'], generations: [], prints: [], goals: [] }))
   for (const event of [
     { ...clear, completedSteps: 1 }, { ...review, completedSteps: 1 }, { ...additional, wake: true },
     ...[0, -1, 1.5, 23, 24, '2', null, undefined].map(completedSteps => ({ ...additional, completedSteps })),

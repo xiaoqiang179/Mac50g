@@ -4,7 +4,7 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startWebServer } from '../src/web.js';
-import { countedFixture } from './sequence-host.js';
+import { claimFor, countedFixture, operations } from './sequence-host.js';
 
 test('只开放序列审阅，拒绝后不降级，取消撤销确认，客户端不能指定入口或伪造批准', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'm50-release-'));
@@ -99,4 +99,65 @@ test('只开放序列审阅，拒绝后不降级，取消撤销确认，客户�
   assert.match(runs[2][0].agentBuild, /^[a-f0-9]{12}$/);
   assert.deepEqual(runs.map(rows => rows.find(e => e.type === 'confirmation_result')?.status),
     ['declined', 'cancelled', 'declined']);
+});
+
+test('网页补充操作另发一次性确认，原凭据不可复用，最终结果覆盖两段', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'm50-supplement-'));
+  const old = process.env.MAC50G_AGENT_LOG_DIR;
+  process.env.MAC50G_AGENT_LOG_DIR = dir;
+  t.after(async () => {
+    if (old === undefined) delete process.env.MAC50G_AGENT_LOG_DIR;
+    else process.env.MAC50G_AGENT_LOG_DIR = old;
+    await rm(dir, { recursive: true, force: true });
+  });
+  const f = await countedFixture();
+  const gap = claimFor(['2']);
+  gap.checks.push({ requirement: '自加', status: 'missing', evidence: [], finding: '尚未自加。' });
+  const calls = [
+    { name: 'execute_sequence', arguments: { steps: operations.slice(0, 1) } },
+    { name: 'finish_task', arguments: { ...gap, requestSupplement: true } },
+    { name: 'execute_sequence', arguments: { steps: operations.slice(1) } },
+    { name: 'finish_task', arguments: claimFor(['4']) },
+  ];
+  let n = 0;
+  const server = await startWebServer({
+    webDist: dir, serverEntry: '', socketPath: '', port: 0, maxIterations: 4,
+    createProvider: () => ({ name: 'fake', async listModels() { return []; },
+      async complete() { return { kind: 'tool_calls', calls: [{ id: String(n), ...calls[n++] }] }; } }),
+    createMCPClient: () => ({ ...f.context.mcp, async close() {} }),
+  });
+  t.after(() => server.close());
+  const post = (name: string, body: object) => fetch(server.url + '/api/' + name, { method: 'POST', body: JSON.stringify(body) });
+  const confirm = (id: string) => post('confirm', { id, approved: true });
+  const res = await post('run', { intent: '输入 2 再自加', conversationId: 'second', provider: 'deepseek', apiKey: 'test' });
+  assert.equal(res.status, 200);
+  const ids: string[] = [];
+  let buffer = '', complete = false;
+  const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    const frames = (buffer + value).split('\n\n');
+    buffer = frames.pop()!;
+    for (const frame of frames) {
+      const event = JSON.parse(frame.slice(6));
+      if (event.type === 'confirmation') {
+        assert.equal(f.count(), ids.length);
+        assert.deepEqual(event.operations, ids.length ? ['DUP', '+'] : ['PUSH 2']);
+        assert.equal(event.completedSteps, ids.length ? 1 : undefined);
+        if (ids.length) assert.equal((await confirm(ids[0])).status, 409);
+        ids.push(event.id);
+        assert.equal((await confirm(event.id)).status, 200);
+      }
+      if (event.type === 'done') {
+        assert.equal(event.result.answer, '4');
+        assert.equal(event.result.completion, 'complete');
+        complete = true;
+      }
+    }
+  }
+  assert.equal(complete, true);
+  assert.equal(new Set(ids).size, 2);
+  assert.equal((await confirm(ids[1])).status, 409);
+  assert.equal(f.count(), 3);
 });

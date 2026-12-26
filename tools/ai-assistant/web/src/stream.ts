@@ -18,7 +18,9 @@ export function validConfirmation(value: unknown): value is Confirmation {
         || ('wake' in event && event.wake !== true)
         || typeof intent !== 'string' || !intent.trim() || intent.length > 8000
         || !textRows(operations, 24) || operations.length === 0
-        || !textRows(goals, 256) || !textRows(prints, operations.length) || goals.length + prints.length === 0) return false
+        || !textRows(goals, 256) || !textRows(prints, operations.length)) return false
+    // 补充步骤可能仅清理已打印的临时结果，原打印不计入本次新增份数。
+    if (!('completedSteps' in event) && goals.length + prints.length === 0) return false
     // 补充操作需重新确认，沿用整题步数上限。此前已有输入，不能附带开机。
     if ('completedSteps' in event && ('wake' in event || typeof completedSteps !== 'number'
         || !Number.isSafeInteger(completedSteps) || completedSteps < 1 || completedSteps + operations.length > 24)) return false

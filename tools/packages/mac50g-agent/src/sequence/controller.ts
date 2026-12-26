@@ -12,7 +12,8 @@ import { sameSequenceScene } from './reconcile.js';
 import { createToolExecutor, supportsSequence } from '../tool-executor.js';
 import { sequenceStart } from '../events.js';
 import { sceneFrom } from './execute.js';
-import { draftSequence } from './review.js';
+import { draftSequence, draftSupplement, type SequenceProposal } from './review.js';
+import type { SequenceReply } from './result.js';
 import { sequenceDelivery } from './delivery.js';
 import { observeExecution, observeMCP } from './device-trace.js';
 import type { SequenceTrial } from './dialogue.js';
@@ -50,6 +51,7 @@ export function createTrialController(params: TrialParams, keys: string[]) {
   let host: MCPToolInfo[] = [];
   let began = !!turn.resume;
   let unavailable = false;
+  let supplementAttempted = false;
   let stagnant = false;
   const seen = new Set<string>();
   function stateOf(steps: import('./ledger.js').SequenceProgress['steps']) {
@@ -179,10 +181,14 @@ export function createTrialController(params: TrialParams, keys: string[]) {
   function evidence(): SequenceEvidence | undefined {
     if (!initial?.stack || initial.issue || !current()) return;
     if (access === 'read') return { levels: initial.stack.levels, prints: 0, display: !!initial.frame?.display };
-    if (task && ledger) return sequenceGoals(task, initial, ledger.progress());
+    if (!task || !ledger) return;
+    const progress = ledger.progress();
+    // 有的补充步骤会恢复原先的栈形。不能因为前缀已满足同一终态就跳过未执行的已审步骤。
+    if (approved && progress.steps.length !== approved.length) return;
+    return sequenceGoals(task, initial, progress);
   }
 
-  async function execute(call: ToolCall, iteration: number) {
+  async function execute(call: ToolCall, iteration: number, supplement = false) {
     const trace = sequenceTrace(params.log, iteration, call.id);
     const event = sequenceStart(call.id, call.arguments);
     const input = parseSequence(call.arguments);
@@ -196,13 +202,27 @@ export function createTrialController(params: TrialParams, keys: string[]) {
       if ('result' in input) return input;
       const total = input.steps.length;
       if (!ledger) await observe(trace);
-      if (open && review && !task && initial && !unavailable) {
+      if (supplement && (!open || !review || !approved || !task || !ledger || !evidence() ||
+          supplementAttempted || unavailable)) {
+        return rejected(total, null, 'no_authority', '没有可供补充审阅的已确认任务。');
+      }
+      if (open && review && (!task || supplement) && initial && !unavailable) {
         const scene = initial.issue === 'shutdown' ? { shutdown: true as const, depth: initial.identities.length }
           : sceneFrom(initial, { ready, cas });
         // 审阅可能持续很久。缺少单调输入计数时，屏幕相同也无法排除移除后按原值重录。
         if (!scene || initial.device?.inputRevision === undefined) return rejected(total, null, 'invalid_baseline', '无法确认设备的完整现场。');
-        let proposal = draftSequence(activeIntent, input, scene, [], trace);
-        const previous = checkpoint?.sequence.latest();
+        const prefix = supplement ? ledger?.progress() : undefined;
+        let proposal: SequenceProposal | SequenceReply;
+        if (supplement) {
+          supplementAttempted = true;
+          if (!task || !approved || !prefix || 'shutdown' in scene) {
+            return rejected(total, null, 'invalid_baseline', '补充操作缺少已确认的前缀。');
+          }
+          proposal = draftSupplement(task, approved, input, scene, trace);
+        } else {
+          proposal = draftSequence(activeIntent, input, scene, [], trace);
+        }
+        const previous = !supplement ? checkpoint?.sequence.latest() : undefined;
         // 仅允许复制或读取仍在原位且来自同一已核实任务的新增层。每轮重新审阅，不能继承旧打印权限。
         if ('result' in proposal && previous?.verified && sameSequenceScene(previous.progress.snapshot, initial)) {
           const n = previous.trial.task?.goals.length ?? 0;
@@ -219,12 +239,13 @@ export function createTrialController(params: TrialParams, keys: string[]) {
         const reply = await observeStage(trace, 'approval',
           () => abortable(review.confirm(structuredClone(draft), signal ?? new AbortController().signal), signal),
           approved => ({ status: approved === true ? 'ok' : 'rejected', approved: approved === true }),
-          { operations: draft.operations, goals: draft.goals, prints: draft.prints,
+          { operations: draft.operations, goals: draft.goals, prints: draft.prints, completedSteps: draft.completedSteps,
             generations: draft.generations, preservedDepth: draft.preservedDepth, wake: draft.wake });
         if (reply !== true || !current()) {
           if (reply === true) trace?.decision('approval', 'rejected', { error: { code: 'stale_authority' } });
           unavailable = true;
-          return rejected(total, null, 'review_declined', '本次操作未获确认，未发送按键。');
+          return rejected(total, null, 'review_declined', supplement
+            ? '补充操作未获确认，未发送补充按键。' : '本次操作未获确认，未发送按键。');
         }
         if (draft.wake) {
           // 仅此处能消耗单次开机许可。无回执或复核失败均封锁本轮，不进入模型补救。
@@ -242,9 +263,10 @@ export function createTrialController(params: TrialParams, keys: string[]) {
           initial = observed = awake;
           unavailable = false;
         }
-        approved = proposal.steps;
+        // 新确认覆盖整题的累计效果。用已核实的快照接续，发键仍严格限于刚批准的后缀。
+        approved = prefix ? [...prefix.steps.map(s => s.op), ...proposal.steps] : proposal.steps;
         task = proposal.task;
-        ledger = createSequenceLedger(initial, authority);
+        ledger = createSequenceLedger(initial, authority, prefix);
       }
       if (approved && !isDeepStrictEqual(input.steps, approved.slice(ledger?.progress().steps.length ?? 0))) {
         return rejected(total, null, 'different_steps', '只能提交已核准且尚未完成的原始步骤。');

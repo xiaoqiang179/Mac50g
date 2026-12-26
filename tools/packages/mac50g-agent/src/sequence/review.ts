@@ -1,8 +1,9 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { SequenceTask } from '../task-verification.js';
 import { knownCommands, type EncodedCommand } from './command.js';
 import { requiresCAS } from './effects.js';
 import { compileSequence } from './compile.js';
-import type { SequenceInput, SequenceStep } from './input.js';
+import { MAX_SEQUENCE_STEPS, type SequenceInput, type SequenceStep } from './input.js';
 import type { SequenceAuthority, ValueRef } from './permissions.js';
 import { previewEffects, verifyEffects, type ReviewScene, type SequenceScene } from './preflight.js';
 import type { SequenceReply } from './result.js';
@@ -13,6 +14,8 @@ import { rejected } from './validation.js';
 export interface SequenceProposal {
   intent: string;
   wake?: true;
+  // 补充审阅只展示本次拟发送的步骤和副作用，结果层仍按整道题计算。
+  completedSteps?: number;
   steps: SequenceStep[];
   task: SequenceTask;
   operations: string[];
@@ -61,13 +64,13 @@ function describe(ref: ValueRef, inputs: readonly InputGrant[], scene: ReviewSce
 }
 
 export function draftSequence(intent: string, input: SequenceInput, scene: ReviewScene,
-    stack: SequenceAuthority['stack'] = [], trace?: SequenceTrace): SequenceProposal | SequenceReply {
+    stack: SequenceAuthority['stack'] = [], trace?: SequenceTrace, prior?: SequenceAuthority): SequenceProposal | SequenceReply {
   const total = input.steps.length;
   if (intent.length > 8000 || input.steps.some(step => 'push' in step && step.push.length > 1024)) {
     return rejected(total, null, 'review_limit', '无法完整展示本次输入。');
   }
   const wake = 'shutdown' in scene;
-  const maxKeys = wake ? 1023 : 1024;
+  const maxKeys = Math.min(wake ? 1023 : 1024, prior?.maxKeys ?? 1024);
   const inputs = proposedInputs(input.steps);
   const compiled = compileSequence(input, inputs, maxKeys);
   trace?.check('compile', compiled, 'result' in compiled ? undefined : { keyCount: compiled.keyCount });
@@ -98,9 +101,43 @@ export function draftSequence(intent: string, input: SequenceInput, scene: Revie
   const results = goals.map(render);
   const prints = effects.prints.map(p => p.kind === 'object' ? render(p.target) : p.kind);
   const generated = prepared.generated.map(render);
+  if (prior) {
+    // 重复发起同一生成时只有本次序号不同。保留参数中的来源和随机对象编号，不能误拒不同维度的生成。
+    const sources = prepared.generated.map(ref => 'cmd' in ref ? render({ ...ref, generation: undefined }) : render(ref));
+    const repeated = (items: string[], count = 0) => items.slice(count).some(item => items.slice(0, count).includes(item));
+    if (repeated(prints, prior.prints?.length) || repeated(sources, prior.generations?.length)) {
+      return rejected(total, null, 'replayed_effect', '补充操作会重复已核实的打印或随机生成。');
+    }
+  }
   if ([...operations, ...results, ...prints, ...generated].join('\n').length > 8192) {
     return rejected(total, null, 'review_limit', '完整操作和目标超过展示上限。');
   }
   return { intent, ...(wake && { wake: true as const }), steps: structuredClone(input.steps),
     task: { permit, goals }, operations, goals: results, prints, generations: generated, preservedDepth };
+}
+
+// 已执行部分只参与累计预检，不能随补充提案再次送入设备。原有旧栈访问范围和开机占用的额度不可扩大。
+export function draftSupplement(task: SequenceTask, done: SequenceStep[], input: SequenceInput, scene: SequenceScene,
+    trace?: SequenceTrace): SequenceProposal | SequenceReply {
+  const { permit } = task;
+  const total = input.steps.length;
+  if (!done.length || done.length + total > MAX_SEQUENCE_STEPS) {
+    return rejected(total, null, 'step_budget', '补充操作超出整题步数上限。');
+  }
+  if (isDeepStrictEqual(input.steps, done)) {
+    return rejected(total, null, 'replayed_sequence', '补充提案不能重新提交已完成的序列。');
+  }
+  const combined = draftSequence(permit.intent, { steps: [...done, ...input.steps] }, scene,
+    permit.stack, trace, permit);
+  if ('result' in combined) {
+    const result = combined.result;
+    if (result.status !== 'rejected') throw Error('补充预检不能执行设备操作');
+    const { step, code, message } = result.error;
+    return rejected(total, step && step > done.length ? step - done.length : null, code, message);
+  }
+  const printed = permit.prints ?? [];
+  const generated = permit.generations ?? [];
+  return { ...combined, completedSteps: done.length, steps: structuredClone(input.steps),
+    operations: combined.operations.slice(done.length), prints: combined.prints.slice(printed.length),
+    generations: combined.generations.slice(generated.length) };
 }

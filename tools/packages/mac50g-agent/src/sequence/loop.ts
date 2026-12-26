@@ -9,9 +9,10 @@ import { ModelError } from '../providers/models.js';
 import { requestModel, observeTool } from '../run-steps.js';
 import { localAnswer, recap } from '../recap.js';
 import { sequenceSystemPrompt } from '../system-prompt.js';
-import { verifySequenceTask, type TaskReview, type TaskStatus } from '../task-verification.js';
+import { verifySequenceTask, type TaskReview, type TaskStatus, type TaskVerdict } from '../task-verification.js';
 import { createTrialController, type TrialParams } from './controller.js';
-import { dialogueTools, finishClaim, pause, question, read, relation } from './dialogue.js';
+import { dialogueTools, finishClaim, finishWithSupplement, pause, question, read, relation } from './dialogue.js';
+import { MAX_SEQUENCE_STEPS, sequenceTool } from './input.js';
 import { reviewGuidance } from './review.js';
 import type { SequenceResult } from './result.js';
 import { sequenceTrace } from './trace.js';
@@ -38,6 +39,8 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
   let passive: Awaited<ReturnType<typeof controller.readDisplay>>;
   let calls = 0, stalled = 0, corrections = 0;
   let correctingClaim = false;
+  let supplement: TaskVerdict | undefined;
+  let requestedSupplement = false;
   let trace = sequenceTrace(params.log);
   trace?.decision('task_context', 'ok', {
     access: controller.access, reviewing, pending: pending ?? null, resolving, maxIterations: max,
@@ -70,6 +73,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
   const stop = (reason: string) => finish(keys.length || (params.turn.resume && explicitRead) ? 'partial' : 'rejected', reason);
   function invalid(code = 'invalid_arguments') {
     trace?.decision('proposal', 'rejected', { error: { code } });
+    if (supplement) return finish(supplement.status, supplement.answer, supplement.reason, supplement.review);
     return stop(english ? 'Invalid or incomplete action. Execution stopped.' : '模型未给出完整、有效的单一操作，已停止。');
   }
   try {
@@ -96,10 +100,12 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       const observed = !!last || explicitRead;
       const proof = controller.evidence();
       const complete = !!proof;
-      // 完整执行后只能核对结果。即使模型改口、漏掉工具调用，也不再提供发键或重印的入口。
-      const claimOnly = correctingClaim || reviewing && complete && (keys.length > 0 || !!params.turn.resume);
-      const tools = dialogueTools({ access: controller.access, observed, complete, resolving, canRecap,
-        execution: proof?.execution })
+      // 只有主动报告缺项并通过原回执核验后，才给一轮补提案机会。纠错、只读和恢复均不能另增操作。
+      const claimOnly = !supplement && (correctingClaim || reviewing && complete && (keys.length > 0 || !!params.turn.resume));
+      const canSupplement = reviewing && !params.turn.resume && !correctingClaim && !requestedSupplement &&
+        !!proof?.execution && proof.execution.summary.steps < MAX_SEQUENCE_STEPS && iteration + 2 <= max;
+      const tools = supplement ? [sequenceTool] : dialogueTools({ access: controller.access, observed, complete,
+        resolving, canRecap, execution: proof?.execution, canSupplement })
         .filter(tool => !claimOnly || tool.name === 'finish_task');
       if (iteration === 1) params.log?.write('agent_setup', { system, tools, mode: 'sequence' });
       onEvent?.(status('thinking', language));
@@ -121,6 +127,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         // 没有结构化声明时，仅用同一份可信回执重试一次。忽略未核实的散文，也不把它传给下一轮。
         corrections++;
         stalled++;
+        correctingClaim = true;
         trace?.decision('retry_claim', 'retry', { reason: 'missing_finish_task', corrections, stalled });
         messages.push({ role: 'user', content: '请只调用 finish_task，对照原题逐项引用回执，提交完整核对和给用户的回答。' });
         continue;
@@ -171,7 +178,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         return finish('awaiting_confirmation', parsed.data.question);
       }
       if (call.name === 'finish_task') {
-        const parsed = finishClaim.safeParse(args);
+        const parsed = (canSupplement ? finishWithSupplement : finishClaim).safeParse(args);
         if (passive?.issue === 'shutdown' && !keys.length) {
           // 只读关机状态没有栈和纸带，不能把空申报核验为计算成功。
           if (!parsed.success || parsed.data.values.length || parsed.data.prints) return invalid();
@@ -188,6 +195,16 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
           completion: verdict?.review?.completion, evidence: evidence && { levels: evidence.levels, prints: evidence.prints },
         });
         if (verdict?.verified) {
+          if (canSupplement && parsed.data && 'requestSupplement' in parsed.data && parsed.data.requestSupplement === true &&
+              verdict.review?.completion === 'partial') {
+            // 缺项声明不是授权。保留本次核对，以便用户拒绝或提案不合法时仍能解释已确认的结果。
+            supplement = verdict;
+            requestedSupplement = true;
+            trace?.decision('supplement', 'pending', { completedSteps: proof?.execution?.summary.steps });
+            messages.push({ role: 'tool_result', toolCallId: call.id, name: call.name,
+              content: '只用 execute_sequence 提交漏做的新增步骤供再次审阅。不得重放已完成的步骤、打印或随机生成。' });
+            continue;
+          }
           if (keys.length || params.turn.resume) checkpoint?.setSequenceQuestion();
           return finish(readOnly ? 'readback' : verdict.status, verdict.answer, verdict.reason, verdict.review);
         }
@@ -238,10 +255,19 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         continue;
       }
       if (call.name !== 'execute_sequence') return invalid();
-      const { event, message } = await controller.execute(call, iteration);
+      const { event, message } = await controller.execute(call, iteration, !!supplement);
       messages.push(message);
       throwIfAborted(signal);
       const result = event.result;
+      if (supplement) {
+        trace?.decision('supplement', result.status, { error: result.status === 'completed' ? undefined : result.error });
+        if (result.status === 'rejected' && controller.current()) {
+          // 补提案未产生写入。只交付原本已经核实的部分答复，不把此前已执行的步骤说成零输入。
+          checkpoint?.setSequenceQuestion();
+          return finish(supplement.status, supplement.answer, result.error.message, supplement.review);
+        }
+        supplement = undefined;
+      }
       if (result.status === 'rejected') {
         if (result.error.wake === 'unknown') return finish('unknown', result.error.message);
         // 拒绝时没有发题目按键。不能让空回执抹掉上一段的真实栈，也不能把基线当成执行结果。

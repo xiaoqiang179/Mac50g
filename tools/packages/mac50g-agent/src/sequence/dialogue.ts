@@ -41,6 +41,13 @@ export const finishClaim = z.strictObject({
 });
 export type FinishClaim = z.infer<typeof finishClaim>;
 
+// 请求补提案本身没有操作参数，也不签发写入许可。只在已核实的常规审阅后提供一次。
+export const finishWithSupplement = finishClaim.extend({
+  requestSupplement: z.boolean().optional().describe(
+    '明确缺少用户要求的设备操作且可以安全补做时，列为 missing 并置 true，下一轮仅提议新增步骤重新审阅。' +
+    '只缺说明或结论时直接用已有证据答复。answer 须说明当前已完成和仍欠缺的部分。'),
+}).refine(claim => !claim.requestSupplement || claim.checks.some(item => item.status === 'missing'));
+
 function finishDescription(execution?: SequenceEvidence['execution']) {
   const lines = [
     '对照用户完整原题和已确认的补充逐项核对，不能只检查自己的提案。即使有遗漏也要如实报告。',
@@ -70,10 +77,11 @@ interface DialogueState {
   resolving: boolean;
   canRecap: boolean;
   execution?: SequenceEvidence['execution'];
+  canSupplement?: boolean;
 }
 
 // 末轮声明和追问都是本地消息，绝不交给设备或当作任意 MCP 调用。
-export function dialogueTools({ access, observed, complete, resolving, canRecap, execution }: DialogueState) {
+export function dialogueTools({ access, observed, complete, resolving, canRecap, execution, canSupplement }: DialogueState) {
   const tools = [
     tool('ask_user', '缺少必要信息时只提出一个具体问题，不执行任何操作。', question),
     tool('pause_request', '暂停手册问答、跟练、混合或无法支持的请求。用户取消待办时用 cancel。', pause),
@@ -87,6 +95,6 @@ export function dialogueTools({ access, observed, complete, resolving, canRecap,
   }
   if (access !== 'none' && !observed) tools.push(tool('read_calculator', '只读取当前栈和 LCD，不改动计算器。', read));
   if (access === 'write' && !complete) tools.push(sequenceTool);
-  if (observed) tools.push(tool('finish_task', finishDescription(execution), finishClaim));
+  if (observed) tools.push(tool('finish_task', finishDescription(execution), canSupplement ? finishWithSupplement : finishClaim));
   return tools;
 }
