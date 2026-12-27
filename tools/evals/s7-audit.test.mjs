@@ -98,6 +98,7 @@ test('the new endpoint checks reject a coincidental scalar, wrong mode, extra ob
   assert.throws(() => check('sqrt', { ...alg, argument: false }))
   assert.throws(() => check('sqrt', { ...alg, kind: 'mainStack' }))
   assert.throws(() => check('sqrt', { ...alg, scalar: '22' }))
+  assert.throws(() => check('sqrt', { ...alg, text: 'ALG\n0.23' }))
   assert.throws(() => check('angle', { kind: 'menu', text: 'DEG' }))
   assert.throws(() => check('fault', { depth: 2, value: '19' }))
   assert.throws(() => check('paper', { depth: 1, value: '42', tape: '' }))

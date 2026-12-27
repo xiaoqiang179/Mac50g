@@ -1450,3 +1450,7 @@ Append corrections with a clear reference to the original claim. See the
 
 - Require all thirty paired slots, matched fixtures and retrieval order, distinct build digests and the same spending ledger. Score later regression probes separately. Track rejected model proposals and resumed input independently from task success.
 - Check cosine plots against measured bounds and sampled LCD columns. Keep the endpoint and independent review separate. All 19 offline S7 tests passed. Reprocessing the archived local S7 batch reproduced its report byte for byte.
+
+## 2026-12-27 — 0747 — Reject partial matches in the ALG evaluation rubric
+
+- Require the exact result token on the LCD and contiguous digits for the standard expression path. Alternate paths still require independent evidence. The audit tests passed, including a decimal suffix that previously matched the target integer.

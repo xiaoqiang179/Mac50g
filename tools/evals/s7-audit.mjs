@@ -50,7 +50,7 @@ function squareRootEntry(steps, latest) {
   const keys = steps.filter(s => s.session === latest.session && s.attempt === latest.attempt &&
     s.revision === latest.revision).flatMap(s => s.confirmed ?? []).map(chord => chord.join('+'))
   const end = keys.lastIndexOf('enter')
-  return end > 0 && /(?:^| )squareRoot five two nine(?: |$)/.test(keys.slice(0, end).join(' '))
+  return end > 0 && /(?:^| )squareRoot five two nine$/.test(keys.slice(0, end).join(' '))
 }
 
 // A local ROM error does not prove the planner saw it. Match both the receipt
@@ -186,7 +186,7 @@ export function judge(measured, review) {
     // the argument, source, starting stack, execution and answer in order.
     const { kind, text, depth, value, tape, argument, scalar } = measured.endpoint ?? {}
     if (measured.task === 'sqrt') {
-      assert(kind === 'algebraic' && (scalar ? Number(scalar) === 23 : /\b23\.?$/.test(text)))
+      assert(kind === 'algebraic' && Number(scalar ?? text?.trim().split(/\s+/).at(-1)) === 23)
       assert(argument || review.equivalentExpression?.trim(), 'Check the evaluated argument')
     }
     if (measured.task === 'angle') assert(['algebraic', 'mainStack'].includes(kind) && /^DEG\b/.test(text))
@@ -283,8 +283,8 @@ export function audit(root, paired = false) {
       if (builds.has(lane)) assert.equal(builds.get(lane), build, 'Agent build changed during ' + id)
       builds.set(lane, build)
     }
-    if (arm === 'foreground' || arm === 'base' && item.fixture === 'ready') starts.set(key, record.audit.before)
-    if (!paired && arm === 'ready' || arm === 'fix' && item.fixture === 'ready') {
+    if (arm === 'foreground' || (arm === 'base' && item.fixture === 'ready')) starts.set(key, record.audit.before)
+    if ((!paired && arm === 'ready') || (arm === 'fix' && item.fixture === 'ready')) {
       assert.equal(record.audit.before.display.text, starts.get(key).display.text)
       if (!paired) {
         assert.equal(starts.get(key).stack.depth, 0)
