@@ -116,6 +116,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func bindCalculator(_ controller: CalculatorWindowController, documents: CalculatorDocumentCoordinator? = nil) {
         calculatorWindowController = controller
         self.documents = documents
+        documents?.reserveControl = { [weak self] in
+            guard let service = self?.controlService else { throw SandboxError.disconnected }
+            return try service.reserveDocumentSwitch()
+        }
         if documents != nil { controller.window?.delegate = self }
         controller.workspace.assistantAvailable = controlService != nil
         controller.workspace.makePanel = { [weak self] in self?.makePanel($0) }

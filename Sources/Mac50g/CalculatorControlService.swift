@@ -158,6 +158,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
     /// Serialize key sequences and control state, releasing the gate during waits for `cancel` and screen reads.
     private let gate = NSCondition()
     private var retired = false
+    private var documentSwitch: UUID?
     private var pressEpoch = 0
     private var pressActive = false
     // Bind a new batch only to a stable start under this lock. Committed batches allow read-only review after reconnect.
@@ -324,6 +325,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
     private func lockInput(
         _ params: [String: ControlJSONValue]
     ) throws -> ControlJSONValue {
+        guard documentSwitch == nil else { throw ControlRequestError.internalError("document switch in progress") }
         if userInputLocked {
             throw ControlRequestError.invalidParams("user input already locked")
         }
@@ -496,6 +498,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
     }
 
     private func requireWriteAccess(_ token: String?) throws {
+        guard documentSwitch == nil else { throw ControlRequestError.internalError("document switch in progress") }
         try requireOwner(token)
         guard !inputStopped else {
             throw ControlRequestError.invalidParams("input stopped for this lock")
@@ -584,6 +587,26 @@ final class CalculatorControlHandler: @unchecked Sendable {
         gate.lock()
         defer { gate.unlock() }
         return try body()
+    }
+
+    /// Reserve the old machine through saving and activation without holding the gate across a native panel.
+    /// Unlike lock_input, a document switch must never revoke another owner's keys to acquire the reservation.
+    func reserveDocumentSwitch() throws -> () -> Void {
+        let id = UUID()
+        try withGate {
+            expireInputLockIfNeeded()
+            guard !retired, documentSwitch == nil, !userInputLocked, !pressActive, heldKeys.isEmpty,
+                  !host.copyControlState().keyboardPending else { throw SandboxError.busy }
+            documentSwitch = id
+            // A queued request may have been signalled by the last batch but not yet reacquired the gate.
+            pressEpoch &+= 1
+            gate.broadcast()
+        }
+        return { [weak self] in
+            self?.withGate {
+                if self?.documentSwitch == id { self?.documentSwitch = nil }
+            }
+        }
     }
 
     /// Block native dispatch and control writes only for one worker query. lock_input would cancel a user's held key.
@@ -1010,6 +1033,8 @@ final class CalculatorControlService {
     init(handler: CalculatorControlHandler) {
         self.handler = handler
     }
+
+    func reserveDocumentSwitch() throws -> () -> Void { try handler.reserveDocumentSwitch() }
 
     func start(at path: String) throws {
         stop()

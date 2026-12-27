@@ -143,6 +143,37 @@ private final class VisualFeedbackRecorder: @unchecked Sendable {
 
 @Suite(.serialized)
 struct CalculatorControlServiceTests {
+    @Test func documentTransferRefusesActiveInputAndHoldsAWriteBarrierUntilReleased() throws {
+        let host = FakeControlHost()
+        let handler = CalculatorControlHandler(host: host)
+        let service = CalculatorControlService(handler: handler)
+        let press = request(method: "press_keys", params: ["keys": .array([.string("one")])])
+        let hold = request(method: "hold_key", params: ["key": .string("one"), "down": .bool(true)])
+        host.keyboardPending = true
+        #expect(throws: SandboxError.busy) { _ = try service.reserveDocumentSwitch() }
+        host.keyboardPending = false
+        #expect(handler.handle(hold).error == nil)
+        #expect(throws: SandboxError.busy) { _ = try service.reserveDocumentSwitch() }
+        #expect(host.cancelCount == 0)
+        _ = handler.handle(request(method: "cancel"))
+        let release = try service.reserveDocumentSwitch()
+        #expect(handler.handle(request(method: "get_status")).error == nil)
+        #expect(handler.handle(press).error != nil)
+        #expect(handler.handle(hold).error != nil)
+        #expect(handler.handle(request(method: "lock_input")).error != nil)
+        #expect(host.tappedKeys.isEmpty)
+        release()
+        let next = try service.reserveDocumentSwitch()
+        release()
+        #expect(handler.handle(press).error != nil)
+        next()
+        #expect(handler.handle(press).error == nil)
+        #expect(handler.handle(request(method: "lock_input")).error == nil)
+        #expect(throws: SandboxError.busy) { _ = try service.reserveDocumentSwitch() }
+        #expect(host.tappedKeys.count == 1)
+        service.stop(retiring: true)
+    }
+
     @Test func closedSessionRejectsLateRequestsFromConnectedClients() {
         let host = FakeControlHost()
         let handler = CalculatorControlHandler(host: host)

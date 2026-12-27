@@ -11,6 +11,7 @@ final class CalculatorDocumentCoordinator: NSObject {
         case invalidDestination
         case sandboxNew
         case sandboxUnavailable
+        case controlBusy
 
         var errorDescription: String? {
             switch self {
@@ -18,6 +19,7 @@ final class CalculatorDocumentCoordinator: NSObject {
             case .invalidDestination: L10n.calculator("document.invalidDestination")
             case .sandboxNew: L10n.calculator("document.sandboxNew")
             case .sandboxUnavailable: L10n.calculator("document.sandboxUnavailable")
+            case .controlBusy: L10n.calculator("document.controlBusy")
             }
         }
     }
@@ -69,6 +71,7 @@ final class CalculatorDocumentCoordinator: NSObject {
     private(set) var current: Active?
     private(set) var busy = false
     private(set) var activatingSandbox = false
+    var reserveControl: (() throws -> () -> Void)?
 
     init(controller: CalculatorWindowController, recent: RecentCalculatorMenu,
          dialogs: CalculatorDocumentDialogs = CalculatorDocumentDialogs(), defaults: UserDefaults = .standard,
@@ -143,6 +146,10 @@ final class CalculatorDocumentCoordinator: NSObject {
             guard !Task.isCancelled, let destination = dialogs.sandboxDestination() else { return false }
             let url = try newSandboxURL(destination)
             try Task.checkCancellation()
+            let release: (() -> Void)?
+            do { release = try reserveControl?() }
+            catch { throw DocumentIssue.controlBusy }
+            defer { release?() }
             let document: CalculatorDocument
             do { document = try await takeDocument() }
             catch is CancellationError { return false }

@@ -1359,3 +1359,9 @@ Append corrections with a clear reference to the original claim. See the
 - Require the standard keyboard on both sides of the transfer. Check the directory status row for one-shot and locked user assignments, while retaining read-only display evidence. Directory names, stack strings and soft-key captions cannot impersonate a mode indicator.
 - Inspected the ROM 2.15 LCD and observed 1US and USR. Assigned the physical 2 key to 9 in an isolated calculator. Foreground proposals were rejected without review or writes in either user mode. A manual 2 produced 9. Exiting USER restored normal entry with levels 2 and 9.
 - Passed the isolated keyboard smoke test and 26 application, stable readback and wake tests.
+
+## 2026-12-27 — 0731 — Reserve foreground input while switching documents
+
+- Refuse a sandbox document switch while a controller owns input or a key or batch is pending. Invalidate queued requests and block new writers through the original save and replacement without holding the control gate across a panel.
+- Keep reads available and release only the matching reservation on cancellation. Report contention in English and Simplified Chinese.
+- Passed the control, document and link suites with the opt-in peer test skipped. The new test covers contention, held keys, cancellation, stale releases and subsequent writes.
