@@ -45,6 +45,25 @@ tab. Follow new screens or select a past step to inspect a failed attempt.
 See the [exploration loop](../../docs/AI_AGENT_ARCHITECTURE.md#exploration-loop)
 for tool limits and evidence rules.
 
+After a verified sandbox run you can leave the result in the chat. Where available,
+the two buttons start separate local actions. Choose one within ten minutes and
+before sending another request.
+
+- **Review and apply to calculator** shows the operations, stack changes and
+  prints for your current calculator. Check the proposal and choose **Apply once
+  to calculator**. Even with Auto-run on, this needs your approval. Keep the
+  calculator unchanged during review. A change cancels the proposal. Check the
+  actual stack and paper if delivery is interrupted.
+- **Save and open a separate document** saves the private calculator to a new
+  `.mac50g` file without the virtual tape. Choose a new name, then save the
+  original if prompted. The new calculator opens in the same window. You can
+  reopen the original from the File menu. Cancelling the switch after the new
+  file was saved leaves that file on disk and the original open.
+
+Some experiments, including arbitrary key combinations and programs whose
+effects cannot be checked locally, are available only as a separate document.
+The assistant never replays the exploration history on your calculator.
+
 To clear the foreground stack, leave Sandbox only, send one of these commands on its own and confirm separately.
 The accepted forms are `清空栈`, `清栈`, `清空堆栈`, `请清空栈`, `clear stack`, and `clear the stack`.
 Use `/recap` to display the latest keystroke record for this chat. For ordinary questions,

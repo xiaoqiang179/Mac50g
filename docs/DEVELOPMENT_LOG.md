@@ -1382,3 +1382,9 @@ Append corrections with a clear reference to the original claim. See the
 
 - Report stack order and distinguish no printing, one print and multiple prints. Keep the count tied to the verified foreground result.
 - Checked the built English messages for zero, one and two prints. All four TypeScript projects passed type checking and all 668 pnpm tests passed.
+
+## 2026-12-27 — 0735 — Document S6 delivery and the two-ROM regression
+
+- Mark S6 implemented. Explain one-time review, independent document activation, unknown outcomes and the limits of the checked operations. Add reproduction steps and distinguish offline handoff verification from S7 live exploration.
+- The full serial Swift run reported 542 XCTest cases and 181 Swift Testing cases, with seven skips and no failures. Separately passed the opt-in handoff twice at reduced speed, the built sidecar test and the AppKit debugger replay of the last corrected run. The optional Real 48GX skin and three other opt-in fixtures were outside this run.
+- Verified the 13 foreground taps against all 26 matrix edges and read all four post-step stacks. Inspected the LCDs and debugger preview. The developer app passed package validation and isolated launch with LCD export. The existing Sendable capture warning in the control connection callback remains.

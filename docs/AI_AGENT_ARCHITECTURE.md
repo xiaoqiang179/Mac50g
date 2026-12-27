@@ -24,14 +24,16 @@ next to the input field. Clearing the stack always requires separate confirmatio
 This is the sole current design document for phase 5. It distinguishes intended
 behavior, prototype evidence, and outstanding work.
 
-**[Dual-instance sandbox](#dual-instance-sandbox) — S1–S5 implemented.**
+**[Dual-instance sandbox](#dual-instance-sandbox) — S1–S6 implemented.**
 The development app can start a private calculator on demand. Choose **Sandbox only**
 to exclude all foreground operations. On a fresh ordinary turn the model can also
 choose the sandbox before touching the foreground. A live model explored the ROM,
 consulted the manuals, recovered from an error and printed the corrected result
 privately. See [S5](#sandbox-implementation-plan) for the partial runs and limits
 of this evidence. Local state copying remains a separate native capability.
-Foreground handoff and independent document transfer remain in S6.
+After a verified run the user can [review a foreground proposal or open a
+separate document](#results-and-handoff). S6 used an offline planner and
+two real ROM instances. Repeated live exploration remains in S7.
 
 **Release acceptance is still pending.** Batches
 [01](#01-freeze-the-baseline-and-scoring-rules),
@@ -674,7 +676,7 @@ new page restores **Ask each time**.
 | --- | --- | --- |
 | Ask each time (default) | Show the full proposal for rejection or one-time approval. Show supplemental operations again for a separate decision. | Check state and request separate confirmation. |
 | Auto-run | The page approves each ordinary or supplemental proposal automatically, including one power-on if needed, random generation, and printing. | Manual confirmation is still required. |
-| Sandbox only (app) | Restrict the turn to the private calculator. No foreground connection, proposal, approval or replay is available. | The foreground shortcut is disabled. Only the private stack is accessible. |
+| Sandbox only (app) | Restrict the turn to the private calculator. After it finishes the user can start a separate local handoff. | The foreground shortcut is disabled. Only the private stack is accessible to the model. |
 
 The last option appears when the native host supplies a private endpoint. It
 requires an image-capable model. Ask each time and Auto-run can also start a
@@ -1034,7 +1036,14 @@ The model checks the request against those observations. For a plot, inspect
 the entered expression, window and rendered curve. Opening the graph screen
 alone proves only navigation. State any gaps.
 
-S5 delivers private results only. The two transfer paths below specify S6.
+**Implemented in S6.** Exploration always ends with a private result. After
+structured verification, the [web host](../tools/packages/mac50g-agent/src/web.ts)
+can attach a single-use ticket to the live response. It belongs to the current
+conversation and sandbox revision, expires after ten minutes and is superseded
+by the next request. The user starts a separate local run. The server consumes
+the ticket before any device call. The model cannot request a handoff, supply
+the steps or approve them. Traces record the decision and outcome without the
+ticket.
 
 | User outcome | Delivery rule |
 | --- | --- |
@@ -1042,19 +1051,44 @@ S5 delivers private results only. The two transfer paths below specify S6.
 | Apply to the foreground | Submit a fresh, reviewable proposal for the intended effects. Use the existing foreground authorization, lock, state checks and readback. Only foreground receipts can confirm actual execution or printing there. |
 | Open as a separate document | On the user's request, freeze the sandbox, revoke agent input and hand the user an independent local calculator document. Preserve the original document. |
 
-Do not replay an exploration transcript or replace the user's machine with a
-snapshot. Recheck the source session and all dependencies before applying a
-proposal based on a copy. If the user has changed the relevant state, refresh
-the proposal. If preflight cannot establish the effects of a program or gesture,
-keep it in the sandbox. Auto-run grants no additional rights to copy, transfer
-or bypass foreground checks. Foreground stack clearing retains its own confirmation.
+**Apply once**
 
-For document handoff, require no pending keys or running program. Write a new
-[calculator document](../Sources/Mac50gHost/CalculatorDocument.swift) atomically
-with its own ID and path. It contains the ROM and machine state. Keep the virtual
-tape and external devices separate. Verify the file before offering the normal
-[save and switch flow](../Sources/Mac50g/CalculatorDocumentCoordinator.swift).
-On failure or cancellation, preserve the user's work including unsaved changes.
+- The [candidate builder](../tools/packages/mac50g-agent/src/sandbox/application.ts)
+  uses the surviving attempt and confirmed input. It recognizes complete entries
+  and commands through the existing sequence encoder. A simple UserRPL body
+  must match the displayed compiled program and be evaluated in the sandbox.
+  Only the checked operations go to review. Never replay the key history, enter
+  a program on the foreground, or install a sandbox image there.
+- Require an exact RPN stack, a standard keyboard, the same angle mode and
+  self-contained inputs. Protect pre-existing levels. Exclude unresolved
+  gestures, dependencies on old objects, random draws and unverified effects.
+  Check each supported virtual print against the observed object and printer
+  bytes. Keep unsupported experiments private or offer a separate document.
+  Local foreground copies remain outside the model path.
+- [Apply](../tools/packages/mac50g-agent/src/sandbox/apply.ts) checks the native
+  source before review and again after explicit approval. Normal foreground
+  preflight, lock, session, input revision, stack and paper checks still apply.
+  Release the lock during review. Reject changed state even when the display
+  looks identical. Auto-run cannot approve a handoff. Stack clearing retains
+  its own confirmation.
+- Compare newly read foreground levels and confirmed print count with the
+  private result. A mismatch, partial run or missing receipt cannot establish
+  success. Never retry or resume the handoff automatically. The user must
+  inspect any partial changes before another attempt.
+
+**Save and open**
+
+The native [document coordinator](../Sources/Mac50g/CalculatorDocumentCoordinator.swift)
+asks for a new path before taking the idle sandbox. Reserve control of the old
+calculator through saving and activation. Reject competing input. Freeze the
+private machine, retire agent access and write a new
+[calculator document](../Sources/Mac50gHost/CalculatorDocument.swift) with its
+own ID, ROM and machine state. Exclude virtual paper and external devices.
+Never overwrite an existing destination. Read back the file, protect its path
+through the original document's save flow and check its revision again before
+switching the same window. Cancellation leaves the original open. A completed
+new file survives cancellation of the later switch. On activation the old
+connection can finish its receipt and cannot start another run.
 
 The [Agent Debugger](#agent-debugger) provides a read-only AppKit
 [preview](../tools/ai-assistant/native/Debug/TraceSandbox.swift) of recorded
@@ -1064,7 +1098,7 @@ Redacted exports omit private content and identifiers.
 
 ## Sandbox implementation plan
 
-**S1–S5 implemented. S6 is next.** Work through the stages in order on
+**S1–S6 implemented. S7 is next.** Work through the stages in order on
 HP 50g ROM 2.15. Keep the foreground assistant usable after every change. Record
 evidence and outstanding limits in the [development log](DEVELOPMENT_LOG.md)
 before checking off a stage. Keep the [sequence migration](#refactoring-plan)
@@ -1173,7 +1207,7 @@ results and scores separate.
   an answer. Fresh autonomous success on that revision and repeatability
   remain unmeasured. See the [development log](DEVELOPMENT_LOG.md#2026-12-27--0718--exercise-model-selected-actions-on-an-isolated-rom-and-replay-both-live-traces).
 
-- [ ] **S6 — Hand results to the user.** Add fresh foreground proposals and
+- [x] **S6 — Hand results to the user.** Add fresh foreground proposals and
   independent document transfer. Keep sandbox-only delivery available.
 
   **Verify** approval, refusal, stale state, unknown effects and a lost print
@@ -1181,6 +1215,17 @@ results and scores separate.
   foreground input. Never count a virtual print as a foreground print. Reopen a
   transferred document and verify its state and lack of agent access. Cancel or
   fail a handoff and check that unsaved foreground work survives.
+
+  The [two-ROM regression](../tools/evals/README.md#sandbox-delivery) used the
+  web service, helper, foreground worker, control socket and native document
+  coordinator with a scripted planner, confirmations and file choices. Refusal
+  and a same-value re-entry sent zero assistant keys. Automatic approval and
+  repeat requests failed. After a failed trial and restore, the approved
+  calculation at 0.1× put 21 above 73 and printed 21 once. The independent
+  document opened and reopened with 42. The original reopened with 21 above 73.
+  Simulated failures covered unknown effects, stale ownership, lost print
+  receipts and save or activation failures. This run does not measure live
+  planning or interactions with the native save panel.
 
 - [ ] **S7 — Measure autonomous exploration and release readiness.** Repeat
   `Calculate sin(π/2)` and `绘制 sinx 曲线` as regressions. Verify the radian

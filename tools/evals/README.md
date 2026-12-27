@@ -124,6 +124,35 @@ MAC50G_SIDECAR_TEST_DIR="$d" MAC50G_AGENT_LOG_DIR="$d/logs" MAC50G_ORIGINAL_DB="
   swift test --no-parallel --filter AgentSandboxSidecarTests
 ```
 
+## Sandbox delivery
+
+The [Swift host](../../Tests/Mac50gAppTests/SandboxDeliveryHostTests.swift)
+starts a temporary foreground document, its own control socket and the private
+helper. Its [peer](handoff-peer.mjs) uses the production web service and clients
+with a scripted planner, approval driver and temporary file choices. No provider,
+open calculator or personal documents are needed. Run from the repository root
+with the local HP 50g 2.15 ROM.
+
+```sh
+pnpm --dir tools build
+export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+export HP50G_ROM="$PWD/emu48/hp4950emurom/rom.49g"
+export MAC50G_NODE="$(command -v node)"
+d="$(mktemp -d /private/tmp/m50h-XXXXXXXX)"
+MAC50G_HANDOFF_EVAL_DIR="$d" swift test --no-parallel \
+  --filter SandboxDocumentTests.testHandoffThroughWebAndTwoIsolatedROMs
+```
+
+Use a fresh directory each time. Inspect `$d/receipts.json`, `$d/edges.txt`,
+the PNGs and the eight local traces in `$d/logs`. The host compares actual
+matrix edges, stack levels and printer bytes. It checks refusals, same-value
+re-entry during review, automatic approval rejection, repeated keys at 0.1×,
+one confirmed foreground print and rejection of reused tickets. Open the
+`document-*.png` captures to compare the independent calculator, the reopened
+original and the reopened copy. The fixture removes both test documents.
+This checks the delivery protocol independently of live model planning and
+native panel clicks.
+
 ## Suite selection
 
 | Chinese / English suites | Cases each | Messages each | Purpose |
