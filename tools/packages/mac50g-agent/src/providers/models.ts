@@ -1,5 +1,5 @@
 import { localText, requestLanguage } from '../language.js';
-import type { LLMProvider } from './provider.js';
+import type { LLMProvider, ModelUsage } from './provider.js';
 
 // Keep separate API allowlists. A model name from a compatible endpoint
 // cannot prove reasoning or image support.
@@ -42,6 +42,20 @@ export class ModelError extends Error {
 
   localized(language?: string): string {
     return localText(requestLanguage(language)).modelErrors[this.code];
+  }
+}
+
+// Only a fully received proposal rejected before dispatch is safe to revise.
+// Never retain invalid names, arguments, provider reasoning or hidden replay fields.
+export class ModelProposalError extends ModelError {
+  constructor(
+    readonly issue: 'tool_not_available' | 'invalid_tool_arguments' | 'expected_one_call',
+    readonly usage?: ModelUsage,
+    readonly offeredCalls: string[] = [],
+  ) {
+    super('model_request_failed', issue === 'expected_one_call' ? undefined :
+      'The model returned an invalid tool call for ' +
+        (issue === 'tool_not_available' ? 'an unavailable tool' : 'the supplied schema'));
   }
 }
 

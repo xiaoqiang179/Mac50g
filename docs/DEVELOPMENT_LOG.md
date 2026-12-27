@@ -1439,3 +1439,9 @@ Append corrections with a clear reference to the original claim. See the
 
 - Reserve five previously unused inputs and a starting state for each before running either revision. Use disjoint trial identifiers for three repetitions on each build. Keep the original trial names for separate regression checks.
 - Record a digest of the active agent JavaScript and share the existing spending ceiling across both arms. The frozen 6bbabb6 baseline built separately. Three offline case tests and the driver syntax check passed. No live result is implied.
+
+## 2026-12-27 — 0745 — Let the sandbox revise unexecuted tool proposals
+
+- Distinguish an invalid proposal received in full from an aborted, truncated or failed exchange. Report the available tools without replaying malformed arguments or provider history. Reject all members of a parallel group before requesting a single action.
+- Allow two consecutive corrections and six total per private task under the original call and token budgets. Preserve claim-only correction and stop on stale ownership or uncertain effects. Foreground execution keeps its previous rules.
+- All 35 targeted SDK and sandbox loop tests passed, including six recovery tests with local HTTP fixtures. Live accuracy remains unmeasured on this revision.

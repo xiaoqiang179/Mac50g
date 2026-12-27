@@ -17,6 +17,7 @@ const start: Choice = ['start_sandbox'];
 const read: Choice = ['read_sandbox'];
 const save: Choice = ['sandbox_checkpoint', { action: 'save' }];
 const enter: Choice = ['sandbox_keys', { segments: [{ gestures: ['enter'] }] }];
+const pause: Choice = ['pause_request', { reason: 'unsupported' }];
 const manual: Choice = ['search_manual', { query: 'program editor' }];
 const restore: Choice = ['sandbox_checkpoint', { action: 'restore', checkpoint: 'c1' }];
 
@@ -230,6 +231,10 @@ test('a claim correction can never replay input or cite an abandoned branch', as
       req => {
         assert.deepEqual(req.tools.map(t => t.name), ['finish_sandbox']);
         return correction;
+      }, req => {
+        // An unavailable input tool cannot expand the correction's authority.
+        assert.deepEqual(req.tools.map(t => t.name), ['finish_sandbox']);
+        return ['finish_sandbox', claim('s1')];
       }]);
     const result = await exp.run();
     assert.equal(result.verified, false);
@@ -240,7 +245,7 @@ test('a claim correction can never replay input or cite an abandoned branch', as
 test('the private target excludes foreground commands, device overrides, approval and legacy shortcuts', async () => {
   for (const intent of ['clear stack', '/resume', '/recap', 'run']) {
     for (const forbidden of ['execute_sequence', 'read_calculator', 'finish_task', 'read_recap']) {
-      const exp = fixture([start, [forbidden]]);
+      const exp = fixture([start, [forbidden], pause]);
       exp.params.intent = intent;
       assert.equal((await exp.run()).verified, false);
       assert.deepEqual(exp.native.calls.map(c => c.action), ['start']);
@@ -259,7 +264,7 @@ test('the private target excludes foreground commands, device overrides, approva
     assert.equal(exp.native.calls.length, 0);
     assert.equal(exp.queries.length, 0);
   }
-  const readOnly = fixture([start, enter], 'inspect');
+  const readOnly = fixture([start, enter, pause], 'inspect');
   readOnly.params.sandboxOnly = false;
   assert.equal((await readOnly.run()).verified, false);
   assert.equal(readOnly.native.calls.length, 1);

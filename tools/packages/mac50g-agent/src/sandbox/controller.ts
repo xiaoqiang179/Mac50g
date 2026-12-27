@@ -19,14 +19,23 @@ type Step = { phase: 'agent'; iteration: number; toolCallId: string };
 type Detail = Record<string, unknown>;
 type Feedback = { progress: Detail; content?: string | ContentPart[]; result?: AgentResult };
 
+const proposalHints = {
+  expected_one_call: 'Your previous reply did not choose exactly one tool.',
+  invalid_call_id: 'The tool call identifier was empty or already used. Use a fresh identifier.',
+  tool_not_available: 'The requested tool is unavailable in the current state.',
+  invalid_tool_arguments: 'Tool arguments must be one complete JSON object matching its schema.',
+};
+export type ProposalIssue = keyof typeof proposalHints;
+
 // Share the provider, conversation and loop budget with foreground planning. Once selected, this
 // controller has no path to a foreground tool, confirmation callback or execution ledger.
 export class SandboxController {
   private turn?: SandboxAttempt;
   private correcting = false;
   private rejections = 0;
-  private splitRetries = 0;
-  private splitRequired = false;
+  private consecutiveRetries = 0;
+  private proposalRetries = 0;
+  private proposalHint?: string;
   private searches = new Map<string, number>();
   private manualExhausted = false;
   private memory = new SandboxMemory();
@@ -45,14 +54,24 @@ export class SandboxController {
     const prompt = sandboxPrompt(this.params.language, this.turn) +
       '\nRemaining model calls including this one: ' + remaining +
       '. Reserve the last reply for the answer. Avoid redundant lookups or experiments when the evidence is sufficient.';
-    return this.splitRequired ? prompt + '\nYour previous reply requested multiple tools. None ran. ' +
-      'Choose a single next action, including for manual searches. Wait for its result.' : prompt;
+    return this.proposalHint ? prompt + '\n' + this.proposalHint : prompt;
   }
 
-  requestSingleCall() {
+  retryProposal(issue: ProposalIssue, attempted: string[], tools: MCPToolInfo[]) {
+    // A malformed or parallel finish is still a closing proposal. Do not reopen input.
+    if (this.turn && attempted.includes(finishTool.name)) {
+      if (this.correcting || (this.params.options?.verificationRetries ?? 1) <= 0) return false;
+      this.correcting = true;
+    }
+    // Allow a later mistake after progress, but never let alternating errors and
+    // valid calls use the whole task as a protocol repair loop.
+    if (++this.consecutiveRetries > 2 || ++this.proposalRetries > 6) return false;
     this.recovery = true;
-    this.splitRequired = true;
-    return ++this.splitRetries <= 2;
+    const offered = this.correcting ? [finishTool] : tools;
+    this.proposalHint = proposalHints[issue] + ' None ran. Keep previous confirmed effects. ' +
+      'Choose exactly one current tool, including for manual searches. Wait for its result. ' +
+      'Available tools are ' + offered.map(t => t.name).join(', ') + '.';
+    return true;
   }
   current() { return this.params.turn.current() && (!this.turn || this.turn.current()); }
   context(messages: ConversationMessage[]) { return sandboxContext(messages, this.memory, this.turn?.latest); }
@@ -109,7 +128,8 @@ export class SandboxController {
 
   async handle(call: ToolCall, iteration: number, calls: number, messages: ConversationMessage[]) {
     this.active = true;
-    this.splitRequired = false;
+    this.proposalHint = undefined;
+    this.consecutiveRetries = 0;
     const step: Step = { phase: 'agent', iteration, toolCallId: call.id };
     let feedback!: Feedback;
     await observeTool(this.params, step, { id: call.id, name: call.name, args: {} }, async () => {

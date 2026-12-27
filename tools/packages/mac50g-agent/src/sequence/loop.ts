@@ -5,7 +5,7 @@ import { boundTranscript, routeUserContent, sequenceHistory } from '../history.j
 import { bothLanguages, localText, selectedText, status, type LocalizedText } from '../language.js';
 import { DEFAULT_MAX_ITERATIONS } from '../limits.js';
 import type { ConversationMessage } from '../providers/provider.js';
-import { ModelError } from '../providers/models.js';
+import { ModelError, ModelProposalError } from '../providers/models.js';
 import { requestModel, observeTool } from '../run-steps.js';
 import { localAnswer, recap } from '../recap.js';
 import { sequenceFeedback, sequenceSystemPrompt } from '../system-prompt.js';
@@ -16,7 +16,7 @@ import { MAX_SEQUENCE_STEPS, sequenceToolAfter } from './input.js';
 import { reviewGuidance } from './review.js';
 import type { SequenceResult } from './result.js';
 import { sequenceTrace } from './trace.js';
-import { SandboxController } from '../sandbox/controller.js';
+import { SandboxController, type ProposalIssue } from '../sandbox/controller.js';
 import { startSandbox } from '../sandbox/input.js';
 
 export async function runSequenceLoop(params: TrialParams): Promise<AgentResult> {
@@ -142,10 +142,28 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       }
       // Initial retrieval is attached once for private exploration. Later lookups travel as tool results.
       const model = sandbox?.active && iteration > 1 ? { ...params, handbook: undefined } : params;
-      const { response, streamedText } = await abortable(requestModel(model,
-        { phase: 'agent', iteration, recovery: sandbox?.active ? sandbox.recovery : stalled > 0 }, {
-          system, tools, signal, messages: context,
-        }), signal);
+      // Discard the entire failed reply. Provider replay fields are valid only for
+      // accepted assistant/tool pairs, never for a correction or partial group.
+      const retry = (code: ProposalIssue, attempted: string[]) => {
+        if (!sandbox?.active || iteration >= max || !sandbox.retryProposal(code, attempted, tools)) return false;
+        trace?.decision('proposal', 'retry', { error: { code }, executed: 0 });
+        return true;
+      };
+      let reply;
+      try {
+        reply = await abortable(requestModel(model,
+          { phase: 'agent', iteration, recovery: sandbox?.active ? sandbox.recovery : stalled > 0 }, {
+            system, tools, signal, messages: context,
+          }), signal);
+      } catch (error) {
+        if (!(error instanceof ModelProposalError) || !sandbox?.active) throw error;
+        throwIfAborted(signal);
+        if (!controller.current() || !sandbox.current()) return stop(interrupted);
+        if (!sandbox.charge(error.usage)) return sandbox.stop(calls, local.sequence.modelLimit);
+        if (retry(error.issue, error.offeredCalls)) continue;
+        return invalid(error.issue);
+      }
+      const { response, streamedText } = reply;
       throwIfAborted(signal);
       if (!controller.current() || sandbox?.active && !sandbox.current()) return stop(interrupted);
       if (sandbox && !sandbox.charge(response.usage) && (sandbox.active ||
@@ -163,17 +181,20 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         messages.push({ role: 'user', content: sequenceFeedback.missingClaim });
         continue;
       }
-      if (sandbox?.active && response.kind === 'tool_calls' && response.calls.length > 1 && iteration < max &&
-          response.calls.every(call => tools.some(t => t.name === call.name)) && sandbox.requestSingleCall()) {
-        // Reject the whole group before any tool, then let the model choose one. No implicit order or replay.
-        trace?.decision('proposal', 'retry', { error: { code: 'expected_one_call' }, executed: 0 });
-        continue;
+      if (response.kind !== 'tool_calls' || response.calls.length !== 1) {
+        if (retry('expected_one_call', response.kind === 'tool_calls' ? response.calls.map(c => c.name) : [])) continue;
+        return invalid('expected_one_call');
       }
-      if (response.kind !== 'tool_calls' || response.calls.length !== 1) return invalid('expected_one_call');
       const [call] = response.calls;
-      if (!call.id?.trim() || used.has(call.id)) return invalid('invalid_call_id');
+      if (!call.id?.trim() || used.has(call.id)) {
+        if (retry('invalid_call_id', [call.name])) continue;
+        return invalid('invalid_call_id');
+      }
       trace = sequenceTrace(params.log, iteration, call.id);
-      if (!tools.some(tool => tool.name === call.name)) return invalid('tool_not_available');
+      if (!tools.some(tool => tool.name === call.name)) {
+        if (retry('tool_not_available', [call.name])) continue;
+        return invalid('tool_not_available');
+      }
       used.add(call.id);
       calls++;
       messages.push({ role: 'assistant', content: streamedText, toolCalls: response.calls, replay: response.replay });

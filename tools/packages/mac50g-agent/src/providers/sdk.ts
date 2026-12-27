@@ -1,7 +1,7 @@
 import { jsonSchema, streamText, type LanguageModel, type LanguageModelUsage, type ToolSet } from 'ai';
 import { z } from 'zod';
 import { throwIfAborted } from '../abort.js';
-import { ModelError, requireModel, type ProviderName } from './models.js';
+import { ModelError, ModelProposalError, requireModel, type ProviderName } from './models.js';
 import type { LLMProvider, LLMResponse, MCPToolInfo, ModelUsage } from './provider.js';
 import { modelMessages } from './messages.js';
 
@@ -115,10 +115,14 @@ export async function streamCompletion(
   // the allowlist before accepting tool calls.
   const receipt = await result.response;
   if (receipt.modelId) requireModel(name, receipt.modelId, needsVision);
-  const calls = (await result.toolCalls).map(call => {
+  const proposals = await result.toolCalls;
+  const offered = new Set(request.tools.map(t => t.name));
+  const calls = proposals.map(call => {
     const args = argumentsObject.safeParse(call.input);
     if (call.invalid || !args.success) {
-      throw new ModelError('model_request_failed', `The model returned an invalid tool call for ${call.toolName}`);
+      // A malformed closing claim must still restrict the next proposal to claim correction.
+      throw new ModelProposalError(offered.has(call.toolName) ? 'invalid_tool_arguments' : 'tool_not_available',
+        usage, proposals.map(c => c.toolName).filter(name => offered.has(name)));
     }
     return { id: call.toolCallId, name: call.toolName, arguments: args.data };
   });
@@ -126,7 +130,7 @@ export async function streamCompletion(
     ? { kind: 'tool_calls', calls }
     : { kind: 'final', text: await result.text };
 
-  if (response.kind === 'final' && !response.text.trim()) throw new ModelError('model_request_failed');
+  if (response.kind === 'final' && !response.text.trim()) throw new ModelProposalError('expected_one_call', usage);
   if (usage) response.usage = usage;
 
   if (name === 'claude' && calls.length) {
