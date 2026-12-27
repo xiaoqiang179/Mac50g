@@ -78,6 +78,7 @@ struct ControlRequestError: Error {
 /// Thread-safe calculator host implemented directly by EmulatorSession. The control handler
 /// can call these methods from any queue.
 protocol CalculatorControlHost: AnyObject {
+    var controlSpeedMultiplier: Double { get }
     func isROMLoaded() -> Bool
     func copyControlState() -> (state: HPEmu48LegacyProbeState, keyboardPending: Bool)
     func copyLCDPixels() -> [UInt8]?
@@ -473,10 +474,15 @@ final class CalculatorControlHandler: @unchecked Sendable {
                 return pressResult(accepted, cancelled: true)
             }
             accepted.append(item.name)
-            // Leave a gap even between identical keys. Skip the wait only after the final key.
-            let hasNext = intervalMs != 0 && index < resolved.count - 1
-            if hasNext && !pauseBetweenKeys(epoch: epoch, milliseconds: intervalMs) {
-                return pressResult(accepted, cancelled: true)
+            if intervalMs != 0 && index < resolved.count - 1 {
+                // A reviewed tap is held in calculator time. On a slow ROM, preserve the release
+                // gap too, or two identical keys can look like one press to the keyboard scan.
+                // Ordinary MCP taps retain their wall-clock interval, even at reduced speed.
+                let speed = writeID == nil ? 1 : min(1, max(0.1, host.controlSpeedMultiplier))
+                let seconds = Double(intervalMs) / (1_000 * speed)
+                if !pauseBetweenKeys(epoch: epoch, seconds: seconds) {
+                    return pressResult(accepted, cancelled: true)
+                }
             }
         }
         return pressResult(accepted, cancelled: false)
@@ -530,8 +536,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
     }
 
     /// A false result means `cancel` interrupted the interval and the caller must stop injecting keys.
-    private func pauseBetweenKeys(epoch: Int, milliseconds: UInt64) -> Bool {
-        let seconds = Double(milliseconds) / 1_000
+    private func pauseBetweenKeys(epoch: Int, seconds: TimeInterval) -> Bool {
         if let waitForKeyInterval {
             waitForKeyInterval(seconds)
             return withGate { pressEpoch == epoch }

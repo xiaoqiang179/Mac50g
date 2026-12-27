@@ -1371,3 +1371,9 @@ Append corrections with a clear reference to the original claim. See the
 - Run the real web, private channel, MCP, helper, document coordinator and two ROMs with a fixed offline planner, scripted review decisions and temporary save destinations. Require a new private directory for traces, matrix edges, LCDs and receipts.
 - Verified that a refusal and a same-value re-entry sent zero assistant taps. Automatic confirmation and duplicate tickets failed. The approved run issued exactly 12 taps after discarding a trial, kept 73 under 21 and added a single 21 line to the foreground roll.
 - Opened the other sandbox as a new document with 42, reopened the original with 21 over 73, and reopened the copy with 42. Verified distinct identities, separate printer state, eight terminal traces and retirement of the old connection. Wait for EOF independently of process exit.
+
+## 2026-12-27 — 0733 — Preserve repeated digits when applying steps at reduced speed
+
+- Reproduced a lost digit on the 0.1× foreground. Two complete 1 key cycles followed by Enter left 1 above 73 on the LCD. Readback caught the mismatch and stopped before the next operand or print.
+- Keep the release gap in calculator time for tracked batches below 1×. Query the actual worker speed between taps. Preserve the interruptible wait, ordinary MCP wall intervals and all timing at 1× or faster. No ROM or keyboard matrix changes.
+- Passed 56 control tests, including interval checks at four speeds. The two-ROM test now switches only the foreground to 0.1×. The approved 11 plus 10 used 13 taps including PR1, preserved 73 and printed 21 once. The independent file still opened and reopened with 42.

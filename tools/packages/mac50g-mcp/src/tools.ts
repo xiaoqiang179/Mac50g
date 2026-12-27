@@ -55,7 +55,8 @@ export const pressKeysSchema = z.object({
     .max(5000)
     .optional()
     .default(80)
-    .describe("Wall-clock milliseconds between taps, including repeated taps of the same key. Defaults to 80 to avoid missed keys."),
+    .describe("Milliseconds between taps, including repeats. Defaults to 80 in wall time. " +
+      "With writeID the host extends this interval below 1× to preserve the gap in calculator time."),
   holdMs: z
     .number()
     .int()

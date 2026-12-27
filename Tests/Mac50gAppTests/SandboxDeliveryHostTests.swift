@@ -80,8 +80,14 @@ extension SandboxDocumentTests {
                 try peer.run()
             }
             let deadline = ContinuousClock.now + .seconds(300)
+            var slowed = false
             while peer.isRunning {
                 guard ContinuousClock.now < deadline else { return XCTFail("Handoff peer timed out.") }
+                if !slowed && files.fileExists(atPath: directory + "/slow.request") {
+                    original.setSpeedMultiplier(0.1)
+                    slowed = true
+                    try Data().write(to: URL(fileURLWithPath: directory + "/slow.ready"), options: .withoutOverwriting)
+                }
                 try await Task.sleep(for: .milliseconds(50))
             }
             guard peer.terminationStatus == 0 else {
@@ -98,6 +104,7 @@ extension SandboxDocumentTests {
                 try await Task.sleep(for: .milliseconds(10))
             }
             XCTAssertTrue(drained)
+            XCTAssertTrue(slowed)
             XCTAssertTrue(f.dialogs.errors.isEmpty)
             XCTAssertNil(agent.processIdentifier)
             XCTAssertNil(service.socketPath)

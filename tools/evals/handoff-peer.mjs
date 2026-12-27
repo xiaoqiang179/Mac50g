@@ -1,9 +1,10 @@
 // Isolated ROM regression. The fixed planner and independent approval driver never call a provider.
 import assert from 'node:assert/strict'
-import { lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { Socket } from 'node:net'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { setTimeout as wait } from 'node:timers/promises'
 import { rpnDec, sendKeys, waitForScreen } from './host.mjs'
 import { entryKeys } from '../packages/mac50g-agent/dist/src/rpn-entry.js'
 import { emptyHandbook } from '../packages/mac50g-agent/dist/src/handbook-content.js'
@@ -54,7 +55,7 @@ function script(kind) {
   const steps = [['start_sandbox', {}], keys(['soft6']), keys(['soft6']), keys(rpnDec)]
   if (kind === 'approve') {
     steps.push(['sandbox_checkpoint', { action: 'save' }], enter('8 +'), evaluate,
-      ['sandbox_checkpoint', { action: 'restore', checkpoint: 'c1' }], enter('8 13 +'), evaluate)
+      ['sandbox_checkpoint', { action: 'restore', checkpoint: 'c1' }], enter('11 10 +'), evaluate)
   } else if (kind === 'document') {
     steps.push(enter('6 7 *'), evaluate)
   } else steps.push(keys(['two', 'enter', 'three', 'add']))
@@ -134,6 +135,13 @@ try {
   assert.deepEqual(initial.levels, ['73'])
   assert.equal(initial.bytes, 0)
   for (kind of ['decline', 'stale', 'approve', 'document']) {
+    if (kind === 'approve') {
+      // Exercise the slowest foreground without changing the sandbox or the setup driver.
+      save('slow.request', '')
+      const ready = join(directory, 'slow.ready')
+      for (let i = 0; i < 100 && !existsSync(ready); i++) await wait(50)
+      assert(existsSync(ready))
+    }
     const before = presses()
     const base = { conversationId: 'isolated-' + kind, language: 'en', debugLink: true }
     const result = await stream('run', { ...base, provider: 'openai', apiKey: 'offline', sandboxOnly: true,
@@ -151,7 +159,7 @@ try {
       assert.deepEqual(presses(), before)
       assert.equal(event.preservedDepth, 1)
       assert.deepEqual(event.operations, kind === 'approve'
-        ? ['PUSH 8', 'PUSH 13', '+', 'PR1'] : ['PUSH 2', 'PUSH 3', '+'])
+        ? ['PUSH 11', 'PUSH 10', '+', 'PR1'] : ['PUSH 2', 'PUSH 3', '+'])
       assert.equal(event.prints.length, +(kind === 'approve'))
       const { id, operations, prints, preservedDepth } = event
       review = { operations, prints, preservedDepth }
@@ -176,7 +184,7 @@ try {
     } else if (kind === 'approve') {
       assert.equal(terminal.status, 'verified', terminal.answer)
       assert.equal(terminal.stack.text, '21')
-      const taps = ['eight', 'enter', 'one', 'three', 'enter', 'add',
+      const taps = ['one', 'one', 'enter', 'one', 'zero', 'enter', 'add',
         'alpha', 'symbolic', 'alpha', 'squareRoot', 'one', 'enter']
       assert.deepEqual(edges, taps.flatMap(key => ['+' + key, '-' + key]))
       readback = await foreground('foreground-applied')

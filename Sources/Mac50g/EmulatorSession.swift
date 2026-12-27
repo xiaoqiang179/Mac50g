@@ -640,6 +640,8 @@ final class EmulatorSession {
         )
     }
 
+    nonisolated var controlSpeedMultiplier: Double { worker.controlSpeedMultiplier }
+
     nonisolated func enqueueControlTap(
         _ key: HP50gKey, holdMilliseconds: UInt64, sessionID: UUID?
     ) -> Bool {
@@ -1158,6 +1160,8 @@ private final class Emu48Worker: @unchecked Sendable {
             return status == HPEmu48LegacyStatusOK ? nibble : nil
         }
     }
+
+    var controlSpeedMultiplier: Double { stateLock.withLock { speedMultiplier } }
 
     func setSpeedMultiplier(_ multiplier: Double) {
         stateLock.withLock { speedMultiplier = multiplier }

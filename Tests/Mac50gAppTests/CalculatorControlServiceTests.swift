@@ -8,6 +8,7 @@ import Testing
 @testable import Mac50g
 
 private final class FakeControlHost: CalculatorControlHost {
+    var controlSpeedMultiplier = 1.0
     var romLoaded = false
     var state = HPEmu48LegacyProbeState()
     var keyboardPending = false
@@ -320,6 +321,31 @@ struct CalculatorControlServiceTests {
         #expect(response.error == nil)
         #expect(host.tappedKeys.map(\.0) == [.down, .down, .down])
         #expect(recorder.delays == [0.15, 0.15])
+    }
+
+    @Test func trackedBatchesPreserveReleaseGapsAtReducedSpeed() {
+        let host = FakeControlHost()
+        let identity = CalculatorSessionIdentity(model: HPEmu48LegacyModel50g, packedROM: Data())
+        host.sample = CalculatorReadback(stack: .captured([]), pixels: nil, paper: .unavailable,
+                                         identity: identity, inputProgress: BatchProgressProbe().progress)
+        let recorder = VisualFeedbackRecorder()
+        let handler = CalculatorControlHandler(
+            host: host, waitForKeyInterval: { recorder.recordDelay($0) }, makeLockToken: { "a" }
+        )
+        _ = handler.handle(request(method: "lock_input"))
+        var params: [String: ControlJSONValue] = [
+            "keys": .array([.string("one"), .string("one")]), "holdMs": .number(60),
+            "intervalMs": .number(180), "token": .string("a"), "sessionID": .string(identity.id.uuidString)
+        ]
+        host.controlSpeedMultiplier = 0.1
+        #expect(handler.handle(request(method: "press_keys", params: params)).error == nil)
+        for speed in [0.1, 0.5, 1, 2] {
+            host.controlSpeedMultiplier = speed
+            params["writeID"] = .string(UUID().uuidString)
+            #expect(handler.handle(request(method: "press_keys", params: params)).error == nil)
+        }
+        #expect(recorder.delays == [0.18, 1.8, 0.36, 0.18, 0.18])
+        #expect(host.tappedKeys.count == 10)
     }
 
     @Test func pressKeysDoesNotWaitAfterLastKey() {
