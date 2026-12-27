@@ -1365,3 +1365,9 @@ Append corrections with a clear reference to the original claim. See the
 - Refuse a sandbox document switch while a controller owns input or a key or batch is pending. Invalidate queued requests and block new writers through the original save and replacement without holding the control gate across a panel.
 - Keep reads available and release only the matching reservation on cancellation. Report contention in English and Simplified Chinese.
 - Passed the control, document and link suites with the opt-in peer test skipped. The new test covers contention, held keys, cancellation, stale releases and subsequent writes.
+
+## 2026-12-27 — 0732 — Exercise both delivery paths on isolated HP 50g instances
+
+- Run the real web, private channel, MCP, helper, document coordinator and two ROMs with a fixed offline planner, scripted review decisions and temporary save destinations. Require a new private directory for traces, matrix edges, LCDs and receipts.
+- Verified that a refusal and a same-value re-entry sent zero assistant taps. Automatic confirmation and duplicate tickets failed. The approved run issued exactly 12 taps after discarding a trial, kept 73 under 21 and added a single 21 line to the foreground roll.
+- Opened the other sandbox as a new document with 42, reopened the original with 21 over 73, and reopened the copy with 42. Verified distinct identities, separate printer state, eight terminal traces and retirement of the old connection. Wait for EOF independently of process exit.

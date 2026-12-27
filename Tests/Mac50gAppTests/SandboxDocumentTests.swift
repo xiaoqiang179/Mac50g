@@ -6,7 +6,7 @@ import XCTest
 
 @MainActor
 final class SandboxDocumentTests: XCTestCase {
-    private final class Dialogs: CalculatorDocumentDialogs {
+    final class Dialogs: CalculatorDocumentDialogs {
         var target: URL?
         var original: URL?
         var decision: Leave = .cancel
@@ -26,7 +26,7 @@ final class SandboxDocumentTests: XCTestCase {
         override func report(_ error: Error) { errors.append(error) }
     }
 
-    private struct Fixture {
+    struct Fixture {
         let root: URL
         let controller: CalculatorWindowController
         let documents: CalculatorDocumentCoordinator
@@ -37,7 +37,7 @@ final class SandboxDocumentTests: XCTestCase {
         var source: URL { root.appendingPathComponent("Original.mac50g") }
     }
 
-    private func isolated(rom: URL? = nil, _ body: @MainActor (Fixture) async throws -> Void) async throws {
+    func isolated(rom: URL? = nil, _ body: @MainActor (Fixture) async throws -> Void) async throws {
         _ = NSApplication.shared
         let domain = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))

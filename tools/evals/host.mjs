@@ -10,7 +10,7 @@ import { Mac50gMCPClient } from "../packages/mac50g-agent/dist/src/mcp-client.js
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const romDigest = "b01c13e24a692f35e6087106d58ec205b4696d5b5e35d57f8f94015f8bb1f1ca";
-const rpnDec = "mode soft2 down soft6 soft6 alpha alpha soft4 soft5 soft3 enter".split(" ");
+export const rpnDec = "mode soft2 down soft6 soft6 alpha alpha soft4 soft5 soft3 enter".split(" ");
 
 // The worker appends a line after each C ABI write. Missing or truncated records cannot establish zero keypresses.
 function readEdges(path) {
@@ -20,7 +20,7 @@ function readEdges(path) {
 }
 
 // Match rom/replay.py setup. Pair each long press with its release and hold it until the intervening keys are up.
-async function sendKeys(client, keys) {
+export async function sendKeys(client, keys) {
   const held = new Set();
   for (let i = 0; i < keys.length;) {
     const token = keys[i++];
@@ -48,7 +48,7 @@ async function sendKeys(client, keys) {
   if (held.size) throw new Error("Setup left keys held down");
 }
 
-async function waitForScreen(client, expected = () => true) {
+export async function waitForScreen(client, expected = () => true) {
   const deadline = performance.now() + 15_000;
   let previous;
   while (performance.now() < deadline) {
