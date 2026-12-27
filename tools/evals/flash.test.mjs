@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { meteredFlash } from './flash.mjs'
@@ -44,6 +44,23 @@ test('use only the configured Flash thinking model, settle actual usage and resp
   assert.equal(budget(path).upper, 64 + 2_331_072)
   await assert.rejects(call(), /Insufficient budget/)
   assert.equal(count, 2)
+})
+
+test('wait for competing reservations and settlements without repeating the request', async t => {
+  const path = directory(t)
+  const lock = join(path, 'budget.json.lock')
+  function compete() {
+    writeFileSync(lock, '', { flag: 'wx', mode: 0o600 })
+    setTimeout(() => unlinkSync(lock), 35)
+  }
+  const send = t.mock.fn(async () => {
+    compete()
+    return response({ prompt_tokens: 20, completion_tokens: 3 })
+  })
+  compete()
+  await meteredFlash({ apiKey: 'local-only', path, yuan: 3, send }).complete(request)
+  assert.equal(send.mock.callCount(), 1)
+  assert.deepEqual(budget(path), { limit: 3_000_000, upper: 64, calls: 1, settled: 1, input: 20, output: 3 })
 })
 
 test('retain the usage callback and truncation error for an empty answer and charge total output once', async t => {

@@ -1406,3 +1406,8 @@ Append corrections with a clear reference to the original claim. See the
 - Audit the current attempt's function editor and actual grayscale LCD. Sample the expected curve off the axes using the observed bounds. Keep missing and ambiguous evidence for review.
 - If a cold run did not visit the window form, replay only its confirmed gestures in a separate ROM. Capture the graph before the local window probe. Accept the probe only if the recorded batches and every graph pixel match. Never send these extra actions or screens to the model.
 - Six offline tests passed. The three live plot runs used two distinct input paths and produced Y1(X)=SIN(X). All three independent replays matched. Read horizontal bounds of −6.5 to 6.5 and vertical bounds of −3.9 to 4.0. All 98 sampled columns matched on each live LCD. Inspected the graph and window dumps.
+
+## 2026-12-27 — 0739 — Serialize competing Flash evaluation charges
+
+- Two concurrent S7 processes encountered an exclusive ledger lock, one before sending and the other during settlement. Preserve both failed attempts and the outstanding reservation. Wait up to 100 short intervals only for a competing writer, then fail closed without resending a request or reclaiming a lock.
+- All five offline Flash tests passed, including contention during both reservation and settlement with exactly one transport call.

@@ -2,6 +2,7 @@
 // Persist a full-context reservation before each call. Crashes, timeouts and missing usage keep the reservation.
 import { closeSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createProvider } from '../packages/mac50g-agent/dist/src/providers/factory.js'
 import { outputLimit } from '../packages/mac50g-agent/dist/src/providers/sdk.js'
@@ -37,8 +38,19 @@ export function meteredFlash({ apiKey, path, yuan, send = fetch, onCharge }) {
   function checkBudget(state = read()) {
     if (state.upper + reserve > limit) throw new BudgetError()
   }
-  function update(change) {
-    const descriptor = openSync(lock, 'wx', 0o600)
+  async function update(change) {
+    // Another process may be publishing its usage at this instant. Wait only
+    // for the ledger, never resend a model request or remove another owner's lock.
+    let descriptor
+    for (let attempt = 0; ; attempt++) {
+      try {
+        descriptor = openSync(lock, 'wx', 0o600)
+        break
+      } catch (error) {
+        if (error.code !== 'EEXIST' || attempt >= 100) throw error
+        await delay(10)
+      }
+    }
     try {
       const state = read()
       change(state)
@@ -49,10 +61,10 @@ export function meteredFlash({ apiKey, path, yuan, send = fetch, onCharge }) {
       unlinkSync(lock)
     }
   }
-  function settle(usage) {
+  async function settle(usage) {
     const { inputTokens: input, outputTokens: output } = usage ?? {}
     if (!valid(input) || !input || input > maxInput || !valid(output) || !output || output > outputLimit) return
-    update(state => {
+    await update(state => {
       state.upper += cost(input, output) - reserve
       state.input += input
       state.output += output
@@ -73,7 +85,7 @@ export function meteredFlash({ apiKey, path, yuan, send = fetch, onCharge }) {
   return {
     name: provider.name, model, checkBudget,
     async complete(params) {
-      update(state => {
+      await update(state => {
         // Setup checks reserve nothing. Recheck the limit and reserve under the ledger lock before sending.
         checkBudget(state)
         state.upper += reserve
@@ -94,7 +106,7 @@ export function meteredFlash({ apiKey, path, yuan, send = fetch, onCharge }) {
         usage ??= result.usage
         return result
       } finally {
-        if (!params.signal?.aborted) settle(usage)
+        if (!params.signal?.aborted) await settle(usage)
       }
     },
   }
