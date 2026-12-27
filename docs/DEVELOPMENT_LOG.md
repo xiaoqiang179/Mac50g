@@ -1388,3 +1388,9 @@ Append corrections with a clear reference to the original claim. See the
 - Mark S6 implemented. Explain one-time review, independent document activation, unknown outcomes and the limits of the checked operations. Add reproduction steps and distinguish offline handoff verification from S7 live exploration.
 - The full serial Swift run reported 542 XCTest cases and 181 Swift Testing cases, with seven skips and no failures. Separately passed the opt-in handoff twice at reduced speed, the built sidecar test and the AppKit debugger replay of the last corrected run. The optional Real 48GX skin and three other opt-in fixtures were outside this run.
 - Verified the 13 foreground taps against all 26 matrix edges and read all four post-step stacks. Inspected the LCDs and debugger preview. The developer app passed package validation and isolated launch with LCD export. The existing Sendable capture warning in the control connection callback remains.
+
+## 2026-12-27 — 0736 — Isolate the S7 foreground comparison
+
+- Use the production sequence controller and a fresh local HP 50g 2.15 test host. Start on the ready RPN stack, bind approval to the current proposal and ROM session and check actual matrix edges against approved batches.
+- Retain preflight, LCD, stack, printer and failure evidence outside the model context. This path has no sandbox tools or personal document access.
+- Both opt-in offline tests passed with the isolated ROM and scripted planner. A rejected clear preceded one correct calculation and print. A separate interrupted request left the observed input on its own device. Live planning is scored separately.
