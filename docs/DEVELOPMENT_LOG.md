@@ -1472,3 +1472,8 @@ Append corrections with a clear reference to the original claim. See the
 - All three new repair trials without a requested restore nevertheless declared it mandatory. Two reached a repeated state and stopped. Keep the frozen comparison intact and clarify the difference between a user requirement and an exploration choice in the tool schema.
 - Expose eligible task checkpoints and distinguish missing pre-fault snapshots, missing original errors and pending recovery. Exclude late, pruned or evicted aliases. A repair without a restore constraint can still experiment with checkpoints.
 - All 403 agent tests passed, including the optional save and ninth-checkpoint eviction regression. Measure subsequent changes separately.
+
+## 2026-12-27 — 0751 — Explain unbound value placeholders during claim correction
+
+- The cold GRD regression reached the requested header and cited real pages. Both finishes put a value placeholder in the answer despite the empty values array. The receipt could not supply a number.
+- Explain value indexing in the finish tool and identify the absent measurement during a correction. Keep the check strict and expose only the finish tool. All 404 agent tests passed, including the mode-only correction with no second key.

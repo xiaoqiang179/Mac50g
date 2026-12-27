@@ -169,8 +169,12 @@ export class SandboxController {
       if (!answer) {
         const retry = !this.correcting && (this.params.options?.verificationRetries ?? 1) > 0;
         this.correcting = true;
+        // A screen receipt cannot fill a numeric slot. Keep correction read-only.
+        const latest = this.turn?.latest;
+        const slots = latest && !latest.algebraicValue && !latest.stack?.levels[0]?.value
+          ? 'There are no measured values. Use [] and remove all {{fN}} placeholders from answer and findings. ' : '';
         return reject('invalidClaim', 'Correct only the claim. Use the latest receipt, exact top values, restores, ' +
-          'restarts, new printer bytes and valid receipt IDs of this attempt for every met check. ' +
+          'restarts, new printer bytes and valid receipt IDs of this attempt for every met check. ' + slots +
           'Mark any unsupported goal missing or uncertain.',
         retry ? undefined : this.text.claim);
       }

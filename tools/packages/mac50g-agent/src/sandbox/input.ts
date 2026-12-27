@@ -67,7 +67,8 @@ export const finishSandbox = z.strictObject({
   restarts: z.int().min(0).max(64).default(0).describe('Number of completed clean restarts in this task, excluding initial boot.'),
   checks: finishClaim.shape.checks,
   answer: z.string().trim().min(1).max(8192).describe(
-    'Answer the request, explaining measurements and omissions. Insert cited stack values as {{f1}}, {{f2}}, etc.'),
+    'Explain measurements and omissions. Each {{fN}} inserts item N from values, starting at 1. ' +
+    'Use no placeholders in the answer or findings when values is empty.'),
 });
 export type SandboxClaim = z.infer<typeof finishSandbox>;
 

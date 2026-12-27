@@ -223,6 +223,27 @@ test('a parallel proposal runs no part of the group and permits a bounded serial
   assert(exp.rows.some(r => r.type === 'agent_decision' && r.status === 'retry' && r.executed === 0));
 });
 
+test('a mode readback can correct an unbound value placeholder without another key', async () => {
+  let current = '';
+  const mode = (answer: string): Choice => ['finish_sandbox', { receipt: current, values: [], printed: false, answer,
+    checks: [{ status: 'met', evidence: [current], finding: 'GRD', requirement: 'Report the header' }] }];
+  const exp = fixture([start, enter, req => {
+    current = receipt(req).receipt;
+    return mode('GRD {{f1}}');
+  }, req => {
+    assert.deepEqual(req.tools.map(t => t.name), ['finish_sandbox']);
+    assert.match(JSON.stringify(req.messages.at(-1)), /remove all .* placeholders/);
+    return mode('GRD');
+  }]);
+  exp.native.change = frame => {
+    delete frame.stack;
+    frame.display!.kind = 'algebraic';
+    frame.display!.text = "GRD XYZ HEX R= 'X' ALG\n{HOME}";
+  };
+  assert.equal((await exp.run()).verified, true);
+  assert.deepEqual(exp.native.calls.map(c => c.action), ['start', 'run']);
+});
+
 test('a claim correction can never replay input or cite an abandoned branch', async () => {
   for (const correction of [enter, ['finish_sandbox', claim('s1')] as Choice]) {
     let old = '';
