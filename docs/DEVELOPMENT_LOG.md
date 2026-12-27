@@ -1400,3 +1400,9 @@ Append corrections with a clear reference to the original claim. See the
 - Freeze the two S7 regressions, the original UserRPL recovery task and two new requests. Each of three repetitions starts with a new conversation and instance. No solution, scoring rule or earlier response enters the request.
 - Reuse the private socket, synthetic foreground and pre-send isolation checks. Share one metered Flash ledger across both arms with a CNY 16 reservation ceiling. Refuse duplicate trial identifiers and retain incomplete model outcomes alongside HTTP statuses and input evidence.
 - The offline ROM peer, case and isolation tests passed. On the frozen production revision the first live runs reached both the private helper and the ordinary test controller. A passing host test establishes isolation, independent of task success.
+
+## 2026-12-27 — 0738 — Check the live plot against independent ROM window readback
+
+- Audit the current attempt's function editor and actual grayscale LCD. Sample the expected curve off the axes using the observed bounds. Keep missing and ambiguous evidence for review.
+- If a cold run did not visit the window form, replay only its confirmed gestures in a separate ROM. Capture the graph before the local window probe. Accept the probe only if the recorded batches and every graph pixel match. Never send these extra actions or screens to the model.
+- Six offline tests passed. The three live plot runs used two distinct input paths and produced Y1(X)=SIN(X). All three independent replays matched. Read horizontal bounds of −6.5 to 6.5 and vertical bounds of −3.9 to 4.0. All 98 sampled columns matched on each live LCD. Inspected the graph and window dumps.
