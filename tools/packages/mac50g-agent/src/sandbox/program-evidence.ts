@@ -21,7 +21,7 @@ export class ProgramEvidence {
 
   constructor(private readonly plan?: ProgramGoal) {}
 
-  record(action: DeviceAction['action'], raw: NativeFrame, receipt: string, checkpoint?: string) {
+  record(action: DeviceAction['action'], raw: NativeFrame, receipt: string, live: string[], checkpoint?: string) {
     if (action === 'restore' || action === 'restart') {
       // Only the restore of a checkpoint saved before a witnessed failure can
       // attest to it. A later branch has no access to the discarded result.
@@ -35,6 +35,9 @@ export class ProgramEvidence {
         this.observed = false;
       }
     }
+    // Only this task's saves can attest to its fault. Restores prune branches
+    // and the ninth save evicts the oldest alias in the session.
+    for (const id of this.saves) if (!live.includes(id)) this.saves.delete(id);
     if (action === 'save' && checkpoint) this.saves.add(checkpoint);
     const input = raw.evaluation;
     if (input) this.observed = true;
@@ -58,12 +61,19 @@ export class ProgramEvidence {
     this.matches = !!this.success && isDeepStrictEqual(raw.stack, this.success.stack);
   }
 
-  get status() {
+  get status(): {
+    plan?: ProgramGoal; fault?: string; execution?: string; eligibleCheckpoints?: string[];
+    missing?: 'undeclaredProgram' | 'preFaultCheckpoint' | 'originalFault' | 'restoreCheckpoint' | 'execution' | 'resultStack';
+  } | undefined {
     if (!this.plan) return this.observed ? { missing: 'undeclaredProgram' } : undefined;
     const fault = this.recovered ?? this.fault?.receipt;
-    const missing = this.plan.goal === 'repair' && !fault ? 'originalFault' :
-      this.plan.restore && !this.recovered ? 'restoreBeforeFault' :
+    const eligible = this.plan.restore && !this.recovered
+      ? [...this.saves].filter(id => !this.fault || this.fault.checkpoints.has(id)) : undefined;
+    const missing = eligible && !eligible.length ? 'preFaultCheckpoint' :
+      this.plan.goal === 'repair' && !fault ? 'originalFault' :
+      eligible ? 'restoreCheckpoint' :
       !this.success ? 'execution' : !this.matches ? 'resultStack' : undefined;
-    return { plan: this.plan, fault, execution: this.success?.receipt, missing };
+    return { plan: this.plan, fault, execution: this.success?.receipt, missing,
+      ...(eligible && { eligibleCheckpoints: eligible }) };
   }
 }

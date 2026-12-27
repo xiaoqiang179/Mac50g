@@ -83,15 +83,16 @@ export const programGoal = z.strictObject({
   goal: z.enum(['run', 'repair']),
   original: body.optional().describe('Exact supplied program body without its outer delimiters. Required for repair.'),
   emptyStack: z.boolean().describe('Require no objects beneath the program at execution when the task specifies this.'),
-  restore: z.boolean().optional().describe('For repair, require a checkpoint from before the original fault.'),
+  restore: z.boolean().optional().describe('Set true only if the user explicitly requires restoring a checkpoint ' +
+    'after the original fault. Otherwise omit. Optional checkpoints remain available during exploration.'),
 }).refine(plan => plan.goal === 'repair' ? !!plan.original : !plan.restore);
 export type ProgramGoal = z.infer<typeof programGoal>;
 export const opening = z.strictObject({ program: programGoal.optional() });
 export const startSandbox = tool('start_sandbox',
   'Open a private HP 50g ROM and read its actual screen and key legends. Use for exploration, programs, menus, plots, ' +
   'unlisted operations or an explicit sandbox request. No foreground state, writes or real printing. ' +
-  'When executing UserRPL, declare program now. For debugging, use repair with the original body, ' +
-  'required initial stack condition and any required restore. Omit program for other work. ' +
+  'When executing UserRPL, declare program now. For debugging, use repair with the original body ' +
+  'and only the constraints in the request. A repair alone does not require a checkpoint. Omit program for other work. ' +
   'Starting commits this turn to the sandbox.', opening);
 export const readSandbox = tool('read_sandbox', 'Read the private display again without pressing keys.', empty);
 export const searchManual = tool('search_manual',

@@ -56,6 +56,29 @@ test('a corrected program above the restored original cannot be credited even af
   assert.equal(turn.program.status?.missing, 'execution');
 })
 
+test('distinguish optional exploration from a required live pre-fault checkpoint', async () => {
+  const optional = await experiment(repair);
+  await optional.turn.perform({ action: 'save' });
+  await optional.execute(repair.original, 0, true);
+  assert.equal(optional.turn.program.status?.missing, 'execution');
+  await optional.execute('12 3 * 5 +');
+  assert.equal(optional.review()?.status, 'verified');
+
+  const { turn, execute, review } = await experiment(restore);
+  assert.equal(turn.program.status?.missing, 'preFaultCheckpoint');
+  await turn.perform({ action: 'save' });
+  assert.equal(turn.program.status?.missing, 'originalFault');
+  await execute(restore.original, 0, true);
+  assert.equal(turn.program.status?.missing, 'restoreCheckpoint');
+  await turn.perform({ action: 'save' });
+  assert.deepEqual(turn.program.status?.eligibleCheckpoints, ['c1']);
+  for (let i = 0; i < 7; i++) await turn.perform({ action: 'save' });
+  assert.deepEqual(turn.program.status?.eligibleCheckpoints, []);
+  assert.equal(turn.program.status?.missing, 'preFaultCheckpoint');
+  await execute('8 13 +');
+  assert.equal(review(), undefined);
+})
+
 test('tie a repaired result to the original failure and a pre-fault checkpoint across two attempts', async () => {
   const { execute, review, turn } = await experiment(restore);
   await turn.perform({ action: 'save' });

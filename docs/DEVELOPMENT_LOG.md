@@ -1466,3 +1466,9 @@ Append corrections with a clear reference to the original claim. See the
 - Have the model declare a run or repair goal, original source and stack or recovery requirements at startup. Keep this interpretation outside native actions. Match the compiled operand and actual starting depth at EVAL, any original ROM fault, the pre-fault checkpoint and the final raw result stack. Discard result evidence on recovery. A later print may preserve the same objects.
 - Added five regressions covering the S7 empty EVAL and retained-program cases, substituted sources, stale and repeated restores, batch suffixes and invalid receipts. The model remains responsible for interpreting the request and judging the corrected algorithm.
 - All 402 agent tests passed. The scripted sandbox, isolated two-ROM handoff, native operand and ALG regressions passed. Recheck on the frozen new tasks with the real provider.
+
+## 2026-12-27 — 0750 — Distinguish optional saves from required recovery
+
+- All three new repair trials without a requested restore nevertheless declared it mandatory. Two reached a repeated state and stopped. Keep the frozen comparison intact and clarify the difference between a user requirement and an exploration choice in the tool schema.
+- Expose eligible task checkpoints and distinguish missing pre-fault snapshots, missing original errors and pending recovery. Exclude late, pruned or evicted aliases. A repair without a restore constraint can still experiment with checkpoints.
+- All 403 agent tests passed, including the optional save and ninth-checkpoint eviction regression. Measure subsequent changes separately.

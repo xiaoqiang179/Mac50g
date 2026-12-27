@@ -267,7 +267,7 @@ export class SandboxAttempt {
       if (!paper || this.paper && evidence.printer?.addedBytes === undefined ||
           evidence.display?.kind === 'mainStack' && !evidence.stack) throw new SandboxFailure('missingReadback');
       this.candidate.record(input, raw, evidence, this.paper, paper);
-      this.program.record(input.action, raw, evidence.receipt, checkpoint);
+      this.program.record(input.action, raw, evidence.receipt, this.session.saved(), checkpoint);
       this.paper = paper;
       this.evidenceIDs.add(evidence.receipt);
       this.addedBytes += evidence.printer?.addedBytes ?? 0;
