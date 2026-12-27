@@ -1482,3 +1482,10 @@ Append corrections with a clear reference to the original claim. See the
 
 - In the follow-up on 46be430 the model omitted unnecessary restore requirements on three trials and reached the right answer on each. Two finished. The third had two invalid page references, a successful lookup and a malformed value placeholder. Counting the finish as a third rejected operation prematurely stopped the correction.
 - Keep the single claim correction separate from invalid operations. Preserve the overall budgets and the ban on further input. Give the exact placeholder syntax in the tool and rejection message. All 405 agent tests passed, including a replay of the two invalid references, successful lookup and corrected answer.
+
+## 2026-12-27 — 0753 — Record the paired sandbox comparison and focused reruns
+
+- On five frozen new tasks repeated three times per revision, 6bbabb6 completed 10/15 and fce95ba completed 11/15. Both had 2/15 first-pass successes and zero unsupported completions. Median agent time rose from 34.27 to 41.90 seconds. Both live cosine graphs matched 100/100 sampled columns with identical full-screen replays for the window. Repeating the offline audit gave byte-identical output.
+- Keep six original cases and seven later diagnostic checks separate. On d027cb6 the menu and prior empty EVAL cases passed. The new repair reached 19 but was rejected because the model declared a run of the failing original. Repeatability and live packaged acceptance remain open. See the [follow-up](../tools/evals/S7_FOLLOWUP.md).
+- All 43 live sessions passed isolation checks. The ledger settled all 652 requests at an estimated CNY 11.934140 without cache savings. The separate blocked menu launch sent no requests. The debugger replay of a live recovery and print passed.
+- The tools suite passed 707 tests. Both opt-in foreground ROM tests passed separately. Type checking and the application package verification passed. Keep private traces, screenshots, ROMs, credentials and build products outside Git.

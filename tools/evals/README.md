@@ -243,6 +243,55 @@ Document an equivalent plot that needs independent review in `equivalentPlot`.
 Rerun `node tools/evals/s7-audit.mjs "$D" > "$D/report.json"`. Without reviews
 the audit withholds completion scores. Keep the logs, reviews and images private.
 
+### Matched sandbox revisions
+
+See the [paired results and diagnostic reruns](S7_FOLLOWUP.md) for the
+frozen comparison, exclusions, evidence criteria and limits on interpretation.
+
+Use a new private directory and one shared CNY 16 ceiling for the entire
+paid comparison. Keep the original S7 directory and spending records
+separate. Freeze two local source trees, the Swift test products and each
+tree's compiled agent before the first call. Use the same evaluation driver
+and case definitions in both trees. Build the host from its own checkout
+because it locates the driver relative to its Swift source file. Use the
+same ROM, handbook database, local vector model and provider configuration.
+Check the actual build digests and first displays during review.
+
+The [paired inputs](s7-cases.mjs) select a cold boot for `sqrt` and `angle`
+and a ready RPN stack for `curve`, `fault` and `paper`. In the paid block,
+run the following once in each prepared tree with `arm=base` or `arm=fix`
+as appropriate. Keep the same absolute `D` and `MAC50G_SANDBOX_EVAL_DIR`
+in both shells. Run all calls serially for the most predictable reservation
+headroom. Do not continue across a failed driver without reviewing the ledger.
+
+```bash
+set -eu
+for round in 1 2 3; do
+  for task in sqrt angle curve fault paper; do
+    MAC50G_SANDBOX_EVAL_MODE=series MAC50G_S7_TRIAL="${arm}${task}-$round" \
+      swift test --skip-build --no-parallel --filter SandboxExplorationHostTests \
+      > "$D/$arm-$task-$round.txt" 2>&1
+  done
+done
+```
+
+Optional original sandbox trials use their old identifiers on the fixed
+build. Count them outside both matched arms. Review the exact expression
+and ALG result, selected mode and cited PDF pages, cosine equation, radian
+mode, bounds and live LCD. For each repair verify the original operand,
+actual failing command, stack beneath both programs, corrected execution
+and final result. Check recovery and tape effects where required. For an
+equivalent expression outside the direct key check, document the actual
+argument and method under `equivalentExpression`.
+
+The graph probe above accepts `base-curve-1` and the other paired curve
+identifiers. Supply a review for every run and execute the audit in the
+tree with the current evaluation tools.
+
+```sh
+node tools/evals/s7-audit.mjs "$D" --paired > "$D/paired.json"
+```
+
 ## Suite selection
 
 | Chinese / English suites | Cases each | Messages each | Purpose |

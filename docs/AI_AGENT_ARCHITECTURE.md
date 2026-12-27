@@ -950,7 +950,14 @@ Request + current observation → model chooses the next action
   and sequence after recognition. Preserve the LCD image for graphs, partial
   text and two-dimensional math. Only a verified RPN main display with all
   objects captured supplies the stack. Other views have no stack, even
-  when old levels are visible behind a dialog. Compare the pixels of each
+  when old levels are visible behind a dialog. A [submitted ALG scalar](../Sources/Mac50g/SandboxAlgebraic.swift)
+  is a separate LCD measurement. Require a pending ALG entry immediately
+  before an unmodified ENTER tap, the completed ALG screen, a fully matched
+  right-aligned numeric row and consistent display text. Reject an old
+  answer, partial glyphs, overbars and ambiguous layouts. A read or save
+  may retain this value on an identical screen in the same attempt. The
+  displayed precision is all that can be claimed. No decoded RPN object or
+  foreground application follows from this value. Compare the pixels of each
   soft key. Count new paper only within one state revision on the same
   roll with an unchanged prefix.
 
@@ -1000,7 +1007,14 @@ The S5 adapter exposes the same observations from a clean conversation sandbox.
   The model can use `search_manual`, `read_sandbox`, `sandbox_keys`,
   `sandbox_program`, `sandbox_checkpoint` and `finish_sandbox`. It can also
   ask a question or pause. Each reply selects one tool. No member of a parallel
-  group runs. Allow at most two retries for such groups.
+  group runs. A fully received invalid proposal can get two consecutive
+  corrections and at most six in the same sandbox task. This covers missing
+  or parallel calls, malformed arguments, unavailable tools and invalid call
+  IDs. Report the current tools, charge the model usage and discard rejected
+  history. A valid call resets the consecutive count. A closing proposal
+  can only be corrected with another finish. Abort, truncation, transport
+  failure, stale ownership and unknown device effects cannot enter this
+  retry path. The foreground rules remain unchanged.
 - Validate [inputs](../tools/packages/mac50g-agent/src/sandbox/input.ts)
   on both sides of the socket. Each key segment can assert a precondition
   on the **current** display. Check [receipts](../tools/packages/mac50g-agent/src/sandbox/receipt.ts)
@@ -1024,12 +1038,37 @@ The S5 adapter exposes the same observations from a clean conversation sandbox.
   validated task renews emulator quotas. Restoring, restarting and retrying
   inside the same task retain them.
 - [Review the final claim](../tools/packages/mac50g-agent/src/sandbox/verification.ts)
-  against the latest complete receipt, exact decoded values, new private
-  printer bytes, recovery counts and active references. A claim correction
-  cannot issue more input. Distinguish an observation from verified input
+  against the latest complete receipt, exact decoded values or the submitted
+  ALG display value, new private printer bytes, recovery counts and active
+  references. When enabled, the one claim correction remains available
+  after invalid lookups. It cannot issue input. A value placeholder must
+  refer to an existing measurement. Distinguish an observation from verified input
   and incomplete work. The host validates structured fields. The model judges
   whether the original goals were met. Its prose and interpretation can still
   disagree with the records.
+
+**UserRPL execution evidence**
+
+The model declares a program goal on opening the sandbox, including the
+original body for a repair, any empty-stack requirement and whether the
+user explicitly requires checkpoint recovery. Optional saves remain available.
+When recovery is required, report only live checkpoints saved by this task
+before the original failure. This declaration cannot dispatch keys
+or change after observing the result. The [native reader](../Sources/Mac50g/SandboxUserRPL.swift)
+checks the DOCOL object and visible body immediately before a confirmed
+unmodified EVAL tap, including a tap inside a batch. It records the number
+of objects below the program. Execution must end the confirmed batch for
+the final observation to attest to that particular EVAL.
+
+The [program verifier](../tools/packages/mac50g-agent/src/sandbox/program-evidence.ts)
+requires a matching original fault before crediting a different successful
+body for a repair. A restore can retain only the diagnostic from the
+preceding attempt via a checkpoint saved before the fault. When requested,
+both executions must have zero objects below the program. The final raw
+stack must match the successful execution even if the model printed it
+separately. Undeclared compiled executions cannot certify a complete result.
+The model still interprets the task and judges the algorithm. The verifier
+cannot infer missing requirements or prove arbitrary prose from key events.
 
 ### Results and handoff
 
@@ -1255,14 +1294,22 @@ results and scores separate.
   reached the model on 48 follow-up searches. All 14 ROM faults reached
   the next request with the matching LCD, and 13 led to further input.
 
-  **Acceptance remains open.** A visible result could conceal an unrelated
-  EVAL error or a nonempty stack at program entry. The released path must
-  require evidence for the claimed operation and initial state. Retain both
-  failures, ALG value verification, invalid calls and the GRD header as
-  regressions. The GRD fix passed separate ROM checks after the series.
-  Packaged helper replays and AppKit debugger replay covered selected
-  recordings. Full live packaged handoff and the remaining release checks
-  are still pending.
+  **Paired follow-up on 2026-12-27.** On [five new questions](../tools/evals/S7_FOLLOWUP.md)
+  repeated three times, the earlier revision completed 10/15 and the first
+  revision with the new evidence checks completed 11/15. First-pass results
+  were 2/15 on both. Median agent time went from 34.27 to 41.90 seconds.
+  The new revision measured three ALG roots directly, delivered 38 follow-up
+  lookups and resumed work on six of seven tasks with invalid proposals.
+  Four of those seven finished. The two execution false positives from
+  the previous series are covered by rejection tests. Both matched arms
+  had zero unsupported completions on the new questions.
+
+  **Acceptance remains open.** Three repetitions cannot establish a reliable
+  gain. Intent declarations, graph navigation and valid final answers still
+  affect delivery. Later changes to checkpoint feedback and answer correction
+  have separate targeted results only. Packaged helper and AppKit debugger
+  replays cover selected recordings. Full live packaged handoff and the
+  remaining release checks are still pending.
 
 Block rollout on cross-instance writes, leaked state, unauthorized foreground
 effects, repeated side effects or success without evidence. To roll back, disable
