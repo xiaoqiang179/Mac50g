@@ -1477,3 +1477,8 @@ Append corrections with a clear reference to the original claim. See the
 
 - The cold GRD regression reached the requested header and cited real pages. Both finishes put a value placeholder in the answer despite the empty values array. The receipt could not supply a number.
 - Explain value indexing in the finish tool and identify the absent measurement during a correction. Keep the check strict and expose only the finish tool. All 404 agent tests passed, including the mode-only correction with no second key.
+
+## 2026-12-27 — 0752 — Preserve the read-only finish correction after lookup failures
+
+- In the follow-up on 46be430 the model omitted unnecessary restore requirements on three trials and reached the right answer on each. Two finished. The third had two invalid page references, a successful lookup and a malformed value placeholder. Counting the finish as a third rejected operation prematurely stopped the correction.
+- Keep the single claim correction separate from invalid operations. Preserve the overall budgets and the ban on further input. Give the exact placeholder syntax in the tool and rejection message. All 405 agent tests passed, including a replay of the two invalid references, successful lookup and corrected answer.

@@ -223,6 +223,28 @@ test('a parallel proposal runs no part of the group and permits a bounded serial
   assert(exp.rows.some(r => r.type === 'agent_decision' && r.status === 'retry' && r.executed === 0));
 });
 
+test('two rejected references cannot consume the sole read-only claim correction', async () => {
+  let current = '';
+  const bad: Choice = ['search_manual', { block: 'unknown', adjacent: 'next' }];
+  const exp = fixture([start, enter, req => {
+    current = receipt(req).receipt;
+    return bad;
+  }, bad, manual, () => ['finish_sandbox', { ...claim(current), answer: 'Result {{1}}' }], req => {
+    assert.deepEqual(req.tools.map(t => t.name), ['finish_sandbox']);
+    assert.match(JSON.stringify(req.messages.at(-1)), /Include the letter f/);
+    return ['finish_sandbox', claim(current)];
+  }]);
+  const lookup = exp.params.sandboxLookup!;
+  exp.params.sandboxLookup = async request => {
+    if ('block' in request) throw new TypeError('Unknown reference');
+    return lookup(request);
+  };
+  assert.equal((await exp.run()).verified, true);
+  assert.deepEqual(exp.rows.filter(r => r.type === 'sandbox_step' && r.status === 'rejected').map(r => r.error.code),
+    ['invalidReference', 'invalidReference', 'invalidClaim']);
+  assert.deepEqual(exp.native.calls.map(c => c.action), ['start', 'run']);
+});
+
 test('a mode readback can correct an unbound value placeholder without another key', async () => {
   let current = '';
   const mode = (answer: string): Choice => ['finish_sandbox', { receipt: current, values: [], printed: false, answer,

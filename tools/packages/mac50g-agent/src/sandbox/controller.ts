@@ -152,8 +152,11 @@ export class SandboxController {
       this.recovery = true;
       const error = { code };
       this.record(step, stage, 'rejected', { error });
+      // An answer-only correction has its own limit. Failed searches and
+      // device proposals cannot consume it or reopen input after a finish.
+      const exhausted = call.name !== finishTool.name && ++this.rejections >= 3;
       return { progress: { status: 'rejected' }, content: JSON.stringify({ error, hint }),
-        result: stop || ++this.rejections >= 3 ? this.stop(calls, stop) : undefined };
+        result: stop || exhausted ? this.stop(calls, stop) : undefined };
     };
     if (call.name === 'ask_user' || call.name === 'pause_request') {
       const ask = call.name === 'ask_user' && question.safeParse(call.arguments).data;
@@ -172,7 +175,8 @@ export class SandboxController {
         // A screen receipt cannot fill a numeric slot. Keep correction read-only.
         const latest = this.turn?.latest;
         const slots = latest && !latest.algebraicValue && !latest.stack?.levels[0]?.value
-          ? 'There are no measured values. Use [] and remove all {{fN}} placeholders from answer and findings. ' : '';
+          ? 'There are no measured values. Use [] and remove all {{fN}} placeholders from answer and findings. '
+          : 'Use only bound placeholders like {{f1}} for the first value. Include the letter f. ';
         return reject('invalidClaim', 'Correct only the claim. Use the latest receipt, exact top values, restores, ' +
           'restarts, new printer bytes and valid receipt IDs of this attempt for every met check. ' + slots +
           'Mark any unsupported goal missing or uncertain.',
