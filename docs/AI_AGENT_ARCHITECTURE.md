@@ -24,7 +24,8 @@ next to the input field. Clearing the stack always requires separate confirmatio
 This is the sole current design document for phase 5. It distinguishes intended
 behavior, prototype evidence, and outstanding work.
 
-**[Dual-instance sandbox](#dual-instance-sandbox) — S1–S6 implemented.**
+**[Dual-instance sandbox](#dual-instance-sandbox) — S1–S6 implemented.
+S7 measured. Release blocked.**
 The development app can start a private calculator on demand. Choose **Sandbox only**
 to exclude all foreground operations. On a fresh ordinary turn the model can also
 choose the sandbox before touching the foreground. A live model explored the ROM,
@@ -33,7 +34,10 @@ privately. See [S5](#sandbox-implementation-plan) for the partial runs and limit
 of this evidence. Local state copying remains a separate native capability.
 After a verified run the user can [review a foreground proposal or open a
 separate document](#results-and-handoff). S6 used an offline planner and
-two real ROM instances. Repeated live exploration remains in S7.
+two real ROM instances. In the [S7 live series](../tools/evals/S7_RESULTS.md)
+the sandbox completed 8/15 trials from a ready RPN stack and 6/15 from
+a cold boot. Two cold runs passed the app's checks without sufficient
+evidence for the requested program execution.
 
 **Release acceptance is still pending.** Batches
 [01](#01-freeze-the-baseline-and-scoring-rules),
@@ -1098,7 +1102,8 @@ Redacted exports omit private content and identifiers.
 
 ## Sandbox implementation plan
 
-**S1–S6 implemented. S7 is next.** Work through the stages in order on
+**S1–S6 implemented. S7 measurements complete, acceptance pending.**
+Work through the stages in order on
 HP 50g ROM 2.15. Keep the foreground assistant usable after every change. Record
 evidence and outstanding limits in the [development log](DEVELOPMENT_LOG.md)
 before checking off a stage. Keep the [sequence migration](#refactoring-plan)
@@ -1238,6 +1243,26 @@ results and scores separate.
   scripted execution and live planning separately. Report first-pass and final
   success, false positives, recovery attempts, latency, tokens and cost.
   Exercise the packaged app and the [release checklist](#release-checklist).
+
+  **S7 measurements on 2026-12-27.** The [three-arm comparison](../tools/evals/S7_RESULTS.md)
+  covered five requests three times per path on the frozen production
+  revision `c6e82f6`. From matching empty RPN stacks the sandbox completed
+  3/15 on the first pass and 8/15 overall. The isolated foreground path
+  completed 0/15 and 1/15. The cold sandbox completed 0/15 and 6/15.
+  Counting two interrupted evaluation launches as failures before their
+  replacement gives 6/15 for the ready sandbox. All 30 completed sandbox
+  trials preserved the isolated foreground. Original manual passages
+  reached the model on 48 follow-up searches. All 14 ROM faults reached
+  the next request with the matching LCD, and 13 led to further input.
+
+  **Acceptance remains open.** A visible result could conceal an unrelated
+  EVAL error or a nonempty stack at program entry. The released path must
+  require evidence for the claimed operation and initial state. Retain both
+  failures, ALG value verification, invalid calls and the GRD header as
+  regressions. The GRD fix passed separate ROM checks after the series.
+  Packaged helper replays and AppKit debugger replay covered selected
+  recordings. Full live packaged handoff and the remaining release checks
+  are still pending.
 
 Block rollout on cross-instance writes, leaked state, unauthorized foreground
 effects, repeated side effects or success without evidence. To roll back, disable

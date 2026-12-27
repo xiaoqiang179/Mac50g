@@ -2,7 +2,8 @@
 
 Run commands from the repository root with Node.js 20 or later and the project's pnpm
 version. The first time, run `pnpm --dir tools install`. Keep review forms and evidence
-only in the Git-ignored `tools/evals/runs/` directory.
+in the Git-ignored `tools/evals/runs/` directory or the private temporary directory
+required by a sandbox fixture.
 
 ```sh
 pnpm --dir tools test:eval
@@ -152,6 +153,95 @@ one confirmed foreground print and rejection of reused tickets. Open the
 original and the reopened copy. The fixture removes both test documents.
 This checks the delivery protocol independently of live model planning and
 native panel clicks.
+
+## Repeated live sandbox evaluation
+
+See the [S7 measurements and scoring rules](S7_RESULTS.md). This is a paid,
+explicitly invoked experiment. Use a local `deepseek-apikey.txt` at the repository
+root, the original handbook database, the local vector model and the HP 50g
+2.15 ROM. Check the rate constants in [flash.mjs](flash.mjs) before starting.
+All 45 runs share one CNY 16 ceiling. The driver reserves the maximum cost
+before each request and may stop early. Never reset that ledger to resume.
+
+The [five inputs](s7-cases.mjs) are independent of the [live driver](s7-live.mjs)
+and the [offline audit](s7-audit.mjs). Freeze the checkout and build products for
+the entire series. The isolated foreground adapter approves only valid proposals
+for its own synthetic calculator. The two sandbox arms have no foreground tools.
+Run from the repository root in a new Bash session using the default Swift build
+directory. Skip the paid block when running regular software tests.
+
+```bash
+set -eu
+unset MAC50G_SANDBOX_EVAL_DIR MAC50G_EVAL_SCRATCH_PATH
+export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+export HP50G_ROM="$PWD/emu48/hp4950emurom/rom.49g"
+export MAC50G_NODE="$(command -v node)"
+pnpm --dir tools build
+swift test --no-parallel --filter AgentEvaluationHostTests
+MAC50G_S7_FOREGROUND_TEST=1 node --test tools/evals/s7-foreground.test.mjs
+export D="$(mktemp -d /private/tmp/m50s-XXXXXXXX)"
+mkdir -m 700 "$D/logs"
+export MAC50G_SANDBOX_EVAL_DIR="$D"
+```
+
+Run each identifier once. The ready fixture selects RPN and DEC on a separate
+task before the first model call. A fresh sandbox task gets no setup history.
+
+```bash
+for arm in sandbox foreground ready; do
+  for round in 1 2 3; do
+    for task in sine plot menu debug repair; do
+      id="$task-$round"
+      if [ "$arm" = foreground ]; then
+        MAC50G_AGENT_LOG_DIR="$D/logs" MAC50G_S7_TRIAL="$id" \
+          node tools/evals/s7-live.mjs --live-foreground > "$D/$arm-$id.txt" 2>&1
+      else
+        trial="$id"
+        if [ "$arm" = ready ]; then trial="ready$id"; fi
+        MAC50G_SANDBOX_EVAL_MODE=series MAC50G_S7_TRIAL="$trial" \
+          swift test --skip-build --no-parallel --filter SandboxExplorationHostTests \
+          > "$D/$arm-$id.txt" 2>&1
+      fi
+    done
+  done
+done
+unset MAC50G_SANDBOX_EVAL_DIR
+node tools/evals/s7-audit.mjs "$D" > "$D/measurements.json"
+```
+
+A rejected, partial or paused outcome stays in the denominator. If a driver
+fails, inspect the exact trace before considering another attempt. Preserve its
+`.json`, `.start.json` and `.txt` in `$D/interrupted/` under their original names,
+keep its JSONL under `logs/` and report the initial outcome as well. The audit
+supports one interrupted record per identifier and counts its charges. Never
+repeat completed trials to improve a score.
+
+For a live graph with missing bounds, run this offline probe on the matching
+build. An optional `MAC50G_S7_PACKAGE=1` selects the helper in the repository's
+verified app bundle. Only the original live curve counts.
+
+```bash
+id=sandbox-plot-1
+p="$(mktemp -d /private/tmp/m50plot-XXXXXXXX)"
+node tools/evals/s7-audit.mjs "$D" "$id" > "$p/gestures.json"
+MAC50G_S7_PLOT_DIR="$p" swift test --skip-build --no-parallel \
+  --filter SandboxReplayTests.testReadWindowAfterRecordedGraph
+mv "$p" "$D/$id-probe"
+```
+
+For a disputed input sequence, place the confirmed batches in a separate
+private `gestures.json` with the same directory naming convention. Each batch
+contains gestures, each gesture an array of physical key names. Use
+`MAC50G_S7_REPLAY_DIR` and `SandboxReplayTests.testReadRecordedPrefixes`
+to inspect the intermediate screens. A replay must match the recorded
+state at the surrounding events before it can clarify an intermediate step.
+
+Review the original trace, answer and device evidence. Create `$D/reviews.json`
+keyed by identifiers such as `ready-sine-2`. Each entry needs the exact `runId`,
+booleans `device` and `complete`, and a nonempty `note` explaining the evidence.
+Document an equivalent plot that needs independent review in `equivalentPlot`.
+Rerun `node tools/evals/s7-audit.mjs "$D" > "$D/report.json"`. Without reviews
+the audit withholds completion scores. Keep the logs, reviews and images private.
 
 ## Suite selection
 
