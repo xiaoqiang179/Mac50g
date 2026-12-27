@@ -77,6 +77,34 @@ final class SandboxScreenTests: XCTestCase {
 
     #if DEBUG
     @MainActor
+    func testGradianHeaderKeepsAlgebraicAndRPNReadbackDistinct() async throws {
+        let pair = try SandboxROMPair(headless: true)
+        defer { pair.stop() }
+        let owner = SandboxOwner(conversationID: UUID(), taskRevision: 1)
+        let route = try await pair.sandbox.start(for: owner, from: pair.foreground, access: .readWrite)
+        _ = try await pair.sandbox.readScreen(on: route, timeout: .seconds(12), coldBoot: true)
+        func run(_ keys: [HP50gKey]) async throws -> SandboxScreen {
+            let reply = try await pair.sandbox.run([.keys(keys)], on: route)
+            XCTAssertEqual(reply.confirmed, keys.map(SandboxGesture.tap))
+            return try XCTUnwrap(reply.screen)
+        }
+        _ = try await run([.soft6])
+        _ = try await run([.soft6])
+        let menu = try await run([.mode, .down, .down, .soft2])
+        XCTAssertEqual(menu.display.kind, .menu)
+        XCTAssertTrue(menu.display.text.contains("Grads"))
+        let algebraic = try await run([.down, .soft6, .soft6])
+        XCTAssertTrue(algebraic.display.text.hasPrefix("GRD "), algebraic.display.text)
+        XCTAssertEqual(algebraic.display.kind, .algebraic)
+        XCTAssertNil(algebraic.stack)
+        let rpn = try await run([.mode, .soft2, .down, .soft6, .soft6])
+        XCTAssertTrue(rpn.display.text.hasPrefix("GRD "), rpn.display.text)
+        XCTAssertEqual(rpn.display.kind, .mainStack)
+        XCTAssertEqual(rpn.stack?.count, 0)
+        XCTAssertTrue(pair.nativeTrace.isEmpty)
+    }
+
+    @MainActor
     func testExploreRealScreensAndRecoverTheStack() async throws {
         let pair = try SandboxROMPair()
         defer { pair.stop() }

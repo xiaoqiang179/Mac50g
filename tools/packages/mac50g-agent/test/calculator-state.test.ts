@@ -3,6 +3,16 @@ import { test } from "node:test";
 
 import { parseDisplayHeader } from "../src/calculator-state.js";
 
+test("Recognize the 50g gradian annunciator only in the status line", () => {
+  assert.deepEqual(parseDisplayHeader("GRD XYZ DEC R= 'X'\n{HOME}"), {
+    mode: "RPN", angle: "GRAD", base: "DEC", exact: true,
+  });
+  assert.equal(parseDisplayHeader("GRD XYZ HEX R= 'X' ALG").mode, "ALG");
+  assert.equal(parseDisplayHeader("GRAD XYZ HEX R= 'X' ALG").angle, "GRAD");
+  assert.equal(parseDisplayHeader("CALCULATOR MODES\nGRD XYZ DEC").angle, undefined);
+  assert.equal(parseDisplayHeader("GRD").mode, undefined);
+});
+
 test("Parse mode, angle units, radix, and exactness from the display header", () => {
   assert.equal(parseDisplayHeader("CALCULATOR MODES\nOperating Mode").mode, undefined);
   assert.equal(parseDisplayHeader("RAD MATRIX MENU").mode, undefined);

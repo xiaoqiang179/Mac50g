@@ -7,7 +7,9 @@ export interface DisplayHeaderState {
 
 export function parseDisplayHeader(text: string): DisplayHeaderState {
   const header = text.split('\n')[0] ?? '';
-  const angle = /\b(RAD|DEG|GRAD)\b/.exec(header)?.[1];
+  // Keep the ROM spelling in the display and normalize only the parsed unit.
+  const unit = /\b(RAD|DEG|GRD|GRAD)\b/.exec(header)?.[1];
+  const angle = unit === 'GRD' ? 'GRAD' : unit;
   const base = /\b(HEX|DEC|OCT|BIN)\b/.exec(header)?.[1];
   // A dialog may obscure the status bar. Infer RPN from absent flags only when the bar is complete.
   const mode = /\b(ALG|RPN)\b/.exec(header)?.[1];

@@ -1411,3 +1411,8 @@ Append corrections with a clear reference to the original claim. See the
 
 - Two concurrent S7 processes encountered an exclusive ledger lock, one before sending and the other during settlement. Preserve both failed attempts and the outstanding reservation. Wait up to 100 short intervals only for a competing writer, then fail closed without resending a request or reclaiming a lock.
 - All five offline Flash tests passed, including contention during both reservation and settlement with exactly one transport call.
+
+## 2026-12-27 — 0740 — Recognize the HP 50g gradian status indicator
+
+- Three S7 traces reached the requested angle setting but the screen classifier lost the main display. Accept the ROM's GRD status label, preserve the visible text and expose the existing GRAD unit to sequence checks. Keep ALG separate from a readable RPN stack.
+- The new HP 50g ROM test failed before the change, then passed in ALG and RPN. All 387 agent tests passed, including header parsing and absence of mode inference from an incomplete header. The frozen live scores predate this fix.

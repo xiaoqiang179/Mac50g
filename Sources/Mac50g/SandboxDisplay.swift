@@ -148,7 +148,8 @@ struct SandboxDisplay: Encodable, Equatable, Sendable {
         let title = (0..<12).allSatisfy { pixels[$0] != pixels[$0 + 1] && pixels[$0] != pixels[131 + $0] }
         let header = Set(body.filter { $0.bounds.y < 7 }.map(\.text))
         let directory = body.filter { (7..<16).contains($0.bounds.y) }.map(\.text).joined()
-        let status = !header.isDisjoint(with: ["RAD", "DEG", "GRAD"]) &&
+        // The 50g abbreviates Gradians as GRD on the LCD.
+        let status = !header.isDisjoint(with: ["RAD", "DEG", "GRD", "GRAD"]) &&
             !header.isDisjoint(with: ["HEX", "DEC", "OCT", "BIN"]) &&
             directory.hasPrefix("{") && directory.contains("}") && directory.count > 2
         if title { return .form }
