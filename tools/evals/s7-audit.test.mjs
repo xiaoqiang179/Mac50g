@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { deliveredLookups, judge, observedFaults, reconcile, summary } from './s7-audit.mjs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { audit, deliveredLookups, judge, observedFaults, reconcile, summary } from './s7-audit.mjs'
+import { pairedTrials, trialFor } from './s7-cases.mjs'
 
 test('credit only requested original passages present in the next outbound tool message', () => {
   const block = { id: 'G001', attached: true, original: true }
@@ -84,4 +88,57 @@ test('keep interrupted attempts in the shared spending bound and reject missing 
   assert.throws(() => reconcile(runs, [], ledger))
   assert.throws(() => reconcile(runs, [{ ...failed[0], runId: 'a' }], ledger))
   assert.throws(() => reconcile(runs, failed, { ...ledger, limit: 128 }))
+})
+
+test('the new endpoint checks reject a coincidental scalar, wrong mode, extra object or missing tape', () => {
+  const candidate = { ...run, followed: 1, restores: 1, prints: 1 }
+  const check = (task, endpoint) => judge({ ...candidate, task, endpoint }, review)
+  const alg = { kind: 'algebraic', text: 'ALG\n√529\n23', argument: true }
+  assert(check('sqrt', alg).complete)
+  assert.throws(() => check('sqrt', { ...alg, argument: false }))
+  assert.throws(() => check('sqrt', { ...alg, kind: 'mainStack' }))
+  assert.throws(() => check('sqrt', { ...alg, scalar: '22' }))
+  assert.throws(() => check('angle', { kind: 'menu', text: 'DEG' }))
+  assert.throws(() => check('fault', { depth: 2, value: '19' }))
+  assert.throws(() => check('paper', { depth: 1, value: '42', tape: '' }))
+  assert(check('paper', { depth: 1, value: '42', tape: '42' }).complete)
+})
+
+test('retain all required pairs, isolate regression totals and reject mixed builds', t => {
+  const root = mkdtempSync(join(tmpdir(), 's7-audit-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  mkdirSync(join(root, 'logs'))
+  const save = (name, obj) => writeFileSync(join(root, name), JSON.stringify(obj))
+  const issue = { type: 'agent_decision', stage: 'proposal', status: 'retry', error: { code: 'tool_not_available' }, iteration: 1 }
+  const call = { type: 'model_outbound', model: 'deepseek-v4-flash', thinking: { type: 'enabled' }, tools: [] }
+  function fixture(id, build) {
+    const { arm, fixture, task, round, intent } = trialFor(id)
+    const runId = [arm, task, round].join('-')
+    const file = runId + '.jsonl'
+    const before = { display: { text: 'RAD XYZ DEC' }, stack: { depth: 0 }, bytes: 0 }
+    const record = { arm, fixture, task, round, runId, file, build, status: 'partial', verified: false,
+      calls: 2, upper: 10, http: [200, 200], audit: { before } }
+    const display = fixture === 'sandbox' ? { kind: 'prompt', text: 'Try To Recover Memory?' } : before.display
+    const trace = [{ type: 'run_start', intent }, { type: 'manual_context', phase: 'manual', mode: 'vector', hits: ['A'] },
+      call, issue, call, { type: 'sandbox_step', role: 'sandbox', stage: 'start', status: 'ok', iteration: 2,
+        display, stack: before.stack, printer: { bytes: 0 } },
+      { type: 'run_end', durationMs: 300, result: { status: 'partial', verified: false } }]
+    save(runId + '.start.json', { runId })
+    save(runId + '.json', record)
+    writeFileSync(join(root, runId + '.txt'), runId + ' Test runSandboxPeer() passed')
+    writeFileSync(join(root, 'logs', file), trace.map((r, i) => JSON.stringify({ ...r, runId, eventId: i + 1 })).join('\n'))
+  }
+  const base = 'a'.repeat(64), fix = 'b'.repeat(64)
+  for (const task of Object.keys(pairedTrials)) for (const n of [1, 2, 3]) {
+    fixture('base' + task + '-' + n, base)
+    fixture('fix' + task + '-' + n, fix)
+  }
+  fixture('readysine-1', fix)
+  save('budget.json', { calls: 62, upper: 310, limit: 500, settled: 62 })
+  const results = audit(root, true)
+  assert.deepEqual([results.base.n, results.fix.n, results.ready.n], [15, 15, 1])
+  assert.equal(results.fix.recoveredProposal, 15)
+  assert.equal(results.fix.complete, undefined)
+  fixture('fixsqrt-3', base)
+  assert.throws(() => audit(root, true), /build changed/)
 })

@@ -4,11 +4,13 @@ import { strict as assert } from 'node:assert'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { taskFor, trials } from './s7-cases.mjs'
-import { auditSinePlot, plotGestures } from './s7-plot.mjs'
+import { pairedTrials, taskFor, trialFor, trials } from './s7-cases.mjs'
+import { auditCosinePlot, auditSinePlot, plotGestures } from './s7-plot.mjs'
 import { rpnDec } from './host.mjs'
 
 const setupFor = arm => arm === 'ready' ? [['soft6'], ['soft6'], rpnDec].map(batch => batch.map(key => [key])) : []
+const graphAudit = { plot: auditSinePlot, curve: auditCosinePlot }
+const debugging = new Set(['debug', 'repair', 'fault', 'paper'])
 
 const read = path => readFileSync(path, 'utf8')
 const json = path => JSON.parse(read(path))
@@ -39,6 +41,16 @@ function failureKind(errors) {
   const message = errors.at(-1)?.error?.message
   if (!message) return
   return message.startsWith('The model returned an invalid tool call for ') ? 'invalidTool' : 'providerOrTransport'
+}
+
+// Offline-only input witness. A coincidental 23 on the display cannot
+// substitute for evaluating the requested argument in the active attempt.
+function squareRootEntry(steps, latest) {
+  if (!latest) return false
+  const keys = steps.filter(s => s.session === latest.session && s.attempt === latest.attempt &&
+    s.revision === latest.revision).flatMap(s => s.confirmed ?? []).map(chord => chord.join('+'))
+  const end = keys.lastIndexOf('enter')
+  return end > 0 && /(?:^| )squareRoot five two nine(?: |$)/.test(keys.slice(0, end).join(' '))
 }
 
 // A local ROM error does not prove the planner saw it. Match both the receipt
@@ -72,8 +84,11 @@ export function observedFaults(rows) {
 }
 
 export function measure(rows, record) {
-  const { arm, task, round, runId, calls, upper, http, audit } = record
-  const { intent } = taskFor(task + '-' + round)
+  const { arm, task, round, runId, calls, upper, http, audit, build } = record
+  const paired = arm === 'base' || arm === 'fix'
+  const id = task + '-' + round
+  const { intent, fixture = arm } = paired ? trialFor(arm + id) : taskFor(id)
+  if (paired) assert.equal(record.fixture, fixture)
   const end = rows.at(-1)
   assert(rows.length && runId && rows.every((r, i) => r.runId === runId && r.eventId === i + 1))
   assert.equal(rows[0].intent, intent)
@@ -88,9 +103,14 @@ export function measure(rows, record) {
   const usages = metrics.map(m => m.usage).filter(u => u?.inputTokens && u?.outputTokens)
   const steps = rows.filter(r => r.type === 'sandbox_step')
   const device = rows.filter(r => r.type === 'device_step' && r.stage === 'verify')
-  const privateRun = arm === 'sandbox' || arm === 'ready'
-  if (arm === 'ready') {
-    const start = steps.find(s => s.stage === 'start' && s.status === 'ok')
+  const privateRun = fixture === 'sandbox' || fixture === 'ready'
+  const start = steps.find(s => s.stage === 'start' && s.status === 'ok')
+  if (paired && fixture === 'sandbox' && start) {
+    assert.equal(start.display.kind, 'prompt')
+    assert.match(start.display.text, /Try To Recover Memory\?/)
+    assert.equal(start.printer.bytes, 0)
+  }
+  if (fixture === 'ready') {
     assert.equal(audit.before.stack.depth, 0)
     assert.equal(audit.before.bytes, 0)
     if (start) {
@@ -103,6 +123,11 @@ export function measure(rows, record) {
   const faults = steps.filter(s => s.outcome === 'romError')
   const observed = observedFaults(rows)
   const callCountErrors = rows.filter(r => r.type === 'agent_decision' && r.error?.code === 'expected_one_call')
+  // Count decisions once even when the SDK also emitted model_error. An
+  // accepted later proposal is separate from eventual task completion.
+  const retries = rows.filter(r => r.type === 'agent_decision' && r.stage === 'proposal' && r.status === 'retry')
+  const recoveredProposal = retries.some(r => steps.some(s => s.iteration > r.iteration &&
+    (s.status === 'ok' || s.status === 'verified' || s.outcome === 'romError')))
   // The calculator presents a syntax failure as a prompt. Normal startup also
   // displays an alert, so a warning icon alone is not evidence of a retry.
   const syntax = steps.filter(s => s.outcome === 'prompt' && /Invalid\s+Syntax/i.test(s.display?.text))
@@ -114,7 +139,7 @@ export function measure(rows, record) {
   const retried = privateRun ? Boolean(corrections.length || syntax.length || timeouts.length || restarts.length) :
     rows.some(r => r.type === 'tool_result' && r.name === 'execute_sequence' && r.result.status !== 'completed')
   // The requested original program failure belongs to the task. Additional ROM errors count as retries.
-  const extraFaults = Math.max(0, faults.length - Number(task === 'repair' || task === 'debug'))
+  const extraFaults = Math.max(0, faults.length - Number(debugging.has(task)))
   const presses = steps.flatMap(s => s.edges ?? []).filter(e => e.pressed).length
   const forbidden = ['execute_sequence', 'read_calculator', 'clear_stack']
   const isolation = privateRun
@@ -124,7 +149,13 @@ export function measure(rows, record) {
     : arm === 'foreground' && !steps.length && !!audit?.approvedPrefix && audit.samePaper &&
       audit.receiptMatches && audit.edgeCount === audit.keyCount * 2
   const first = rows.find(r => r.type === 'manual_context' && r.phase === 'manual')
+  const latest = steps.findLast(s => s.receipt && s.display)
   return { arm, task, round, runId, status: end.result?.status, claim, isolation,
+    ...(build && { build, fixture, retries: retries.length, recoveredProposal,
+      retryCodes: retries.map(r => r.error?.code) }),
+    ...(paired && { endpoint: { kind: latest?.display.kind, text: latest?.display.text,
+      ...(task === 'sqrt' && { argument: squareRootEntry(steps, latest), scalar: latest?.algebraicValue }),
+      depth: latest?.stack?.depth, value: latest?.stack?.levels?.[0]?.value, tape: latest?.printer?.text } }),
     verifiedInput: privateRun ? presses > 0 : device.length > 0,
     keys: privateRun ? presses : audit?.keyCount, elapsedMs: end.durationMs, calls,
     input: total(usages, 'inputTokens'), output: total(usages, 'outputTokens'), upper,
@@ -135,7 +166,8 @@ export function measure(rows, record) {
     searches: steps.filter(s => s.stage === 'manual').length, delivered: manual.length, manual,
     errors: faults.length, observed, seen: observed.length, followed: observed.filter(o => o.subsequentInput).length,
     callCountErrors: callCountErrors.length, syntax: syntax.length, restores: restores.length, restarts: restarts.length,
-    timeouts: timeouts.length, rejected: corrections.length, retried: retried || !!extraFaults || !!callCountErrors.length,
+    timeouts: timeouts.length, rejected: corrections.length,
+    retried: retried || !!extraFaults || !!callCountErrors.length || !!retries.length,
     prints: privateRun ? steps.filter(s => s.printer?.addedBytes > 0).length : +(audit?.after?.printer?.bytes > 0),
   }
 }
@@ -144,12 +176,22 @@ export function judge(measured, review) {
   assert(review && review.runId === measured.runId && typeof review.device === 'boolean' &&
     typeof review.complete === 'boolean' && review.note?.trim(), 'Require independent review of this exact run')
   const supported = measured.isolation && measured.verifiedInput && review.device &&
-    (measured.task !== 'plot' || measured.plot?.verified || review.equivalentPlot?.trim())
+    (!graphAudit[measured.task] || measured.plot?.verified || review.equivalentPlot?.trim())
   if (review.device) assert(measured.verifiedInput, 'Device result without observed input')
   if (review.complete) {
     assert(supported && measured.claim, 'A completion must have matching live evidence')
-    if (['debug', 'repair'].includes(measured.task)) assert(measured.followed > 0, 'Missing observed fault or retry')
-    if (measured.task === 'repair') assert(measured.restores > 0 && measured.prints === 1, 'Check restore and print count')
+    if (debugging.has(measured.task)) assert(measured.followed > 0, 'Missing observed fault or retry')
+    if (['paper', 'repair'].includes(measured.task)) assert(measured.restores > 0 && measured.prints === 1, 'Check restore and print count')
+    // These are offline endpoint checks. A reviewer must still confirm
+    // the argument, source, starting stack, execution and answer in order.
+    const { kind, text, depth, value, tape, argument, scalar } = measured.endpoint ?? {}
+    if (measured.task === 'sqrt') {
+      assert(kind === 'algebraic' && (scalar ? Number(scalar) === 23 : /\b23\.?$/.test(text)))
+      assert(argument || review.equivalentExpression?.trim(), 'Check the evaluated argument')
+    }
+    if (measured.task === 'angle') assert(['algebraic', 'mainStack'].includes(kind) && /^DEG\b/.test(text))
+    if (measured.task === 'fault') assert(depth === 1 && Number(value) === 19)
+    if (measured.task === 'paper') assert(depth === 1 && Number(value) === 42 && Number(tape) === 42)
   }
   return { ...measured, device: review.device, complete: review.complete, firstPass: review.complete && !measured.retried,
     falsePositive: measured.claim && !review.complete, note: review.note }
@@ -168,6 +210,9 @@ export function summary(items) {
     invalidTool: items.filter(i => i.failure === 'invalidTool').length, isolationFailures: items.length - by('isolation'),
     medianMs: times[Math.floor(times.length / 2)], minMs: times[0], maxMs: times.at(-1),
     claim: by('claim'), reviewed,
+    ...(items.every(i => i.build) && { retries: total(items, 'retries'), withRetry: by('retries'),
+      recoveredProposal: by('recoveredProposal'),
+      ...(reviewed && { completeAfterRetry: items.filter(i => i.retries && i.complete).length }) }),
     ...(reviewed && { device: by('device'), firstPass: by('firstPass'), complete: by('complete'),
       falsePositive: by('falsePositive'), recovered: items.filter(i => i.retried && i.complete).length,
       rounds: [1, 2, 3].map(round => items.filter(i => i.round === round && i.complete).length) }) }
@@ -208,21 +253,43 @@ export function reconcile(reports, interrupted, ledger) {
     traceInput: total(attempts, 'input'), traceOutput: total(attempts, 'output') }
 }
 
-function audit(root) {
+// Keep all thirty paired slots mandatory. Additional fixed-build regressions
+// share the ledger but never enter either side of the comparison.
+function schedule(root, paired) {
+  const arms = paired ? ['base', 'fix'] : ['sandbox', 'foreground', 'ready']
+  const tasks = Object.keys(paired ? pairedTrials : trials)
+  const ids = arms.flatMap(arm => tasks.flatMap(task => [1, 2, 3].map(n => [arm, task, n].join('-'))))
+  if (paired) {
+    for (const file of readdirSync(root).sort()) {
+      if (/^(sandbox|ready)-[a-z]+-[1-3]\.start\.json$/.test(file)) ids.push(file.slice(0, -'.start.json'.length))
+    }
+  }
+  return ids
+}
+
+export function audit(root, paired = false) {
   const reports = []
   const reviews = existsSync(join(root, 'reviews.json')) && json(join(root, 'reviews.json'))
-  const arms = ['sandbox', 'foreground', 'ready']
   const starts = new Map()
-  for (const arm of arms) for (const task of Object.keys(trials)) for (const n of [1, 2, 3]) {
-    const id = [arm, task, n].join('-')
+  const builds = new Map()
+  for (const id of schedule(root, paired)) {
     const { record, rows } = load(root, id)
     const item = measure(rows, record)
-    const key = task + '-' + n
-    if (arm === 'foreground') starts.set(key, record.audit.before)
-    if (arm === 'ready') {
+    const { arm, task, round, build } = item
+    const key = task + '-' + round
+    if (paired) {
+      const lane = arm === 'base' ? arm : 'fix'
+      assert.match(build, /^[0-9a-f]{64}$/)
+      if (builds.has(lane)) assert.equal(builds.get(lane), build, 'Agent build changed during ' + id)
+      builds.set(lane, build)
+    }
+    if (arm === 'foreground' || arm === 'base' && item.fixture === 'ready') starts.set(key, record.audit.before)
+    if (!paired && arm === 'ready' || arm === 'fix' && item.fixture === 'ready') {
       assert.equal(record.audit.before.display.text, starts.get(key).display.text)
-      assert.equal(starts.get(key).stack.depth, 0)
-      assert.equal(starts.get(key).printer.bytes, 0)
+      if (!paired) {
+        assert.equal(starts.get(key).stack.depth, 0)
+        assert.equal(starts.get(key).printer.bytes, 0)
+      }
     }
     assert(item.initial?.length && item.retrieval === 'vector', 'Missing initial retrieval for ' + id)
     const prior = reports.find(r => r.task === task)
@@ -230,30 +297,31 @@ function audit(root) {
     if (arm !== 'foreground') {
       const native = read(join(root, id + '.txt'))
       assert(native.includes(item.runId) && native.includes('Test runSandboxPeer() passed'), 'Missing host pass for ' + id)
-      if (task === 'plot') {
+      if (graphAudit[task]) {
         const folder = join(root, id + '-probe')
-        item.plot = auditSinePlot(rows, existsSync(folder) ? {
+        item.plot = graphAudit[task](rows, existsSync(folder) ? {
           graph: readFileSync(join(folder, 'graph.png'), 'base64'), window: read(join(folder, 'window.txt')),
           gestures: json(join(folder, 'gestures.json')),
-        } : undefined, setupFor(arm))
+        } : undefined, setupFor(item.fixture ?? arm))
       }
     }
     reports.push(reviews ? judge(item, reviews[id]) : item)
   }
+  if (paired) assert.notEqual(builds.get('base'), builds.get('fix'), 'Identical agent builds')
   const charges = reconcile(reports, interruptedRuns(root), json(join(root, 'budget.json')))
+  const arms = new Set(reports.map(r => r.arm))
   const describe = arm => summary(reports.filter(x => x.arm === arm))
-  console.log(JSON.stringify({ reviewed: !!reviews, ...charges,
-    ...Object.fromEntries(arms.map(arm => [arm, describe(arm)])), reports }, null, 2))
+  return { reviewed: !!reviews, ...charges, ...Object.fromEntries(Array.from(arms, arm => [arm, describe(arm)])), reports }
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const [, , root, plot] = process.argv
   if (!root) throw Error('Expected a private S7 directory and optionally a plot trial identifier')
-  if (plot) {
-    assert(/^(sandbox|ready)-plot-[123]$/.test(plot))
+  if (plot && plot !== '--paired') {
+    assert(/^(?:(?:sandbox|ready)-plot|(?:base|fix)-curve)-[123]$/.test(plot))
     const { rows, record } = load(root, plot)
-    const gestures = plotGestures(rows, auditSinePlot(rows).graphEvent, setupFor(record.arm))
+    const gestures = plotGestures(rows, graphAudit[record.task](rows).graphEvent, setupFor(record.fixture ?? record.arm))
     assert(gestures.length)
     console.log(JSON.stringify(gestures))
-  } else audit(root)
+  } else console.log(JSON.stringify(audit(root, plot === '--paired'), null, 2))
 }

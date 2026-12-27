@@ -57,7 +57,7 @@ function windowBounds(text) {
   }
 }
 
-function inspectCurve(lcd, result) {
+function inspectCurve(lcd, result, evaluate) {
   const { xMin, xMax, yMin, yMax } = result.bounds
   // The endpoints map to pixels 0…130 and 79…0. Exclude axes, tick marks and soft keys.
   const originX = -xMin * 130 / (xMax - xMin)
@@ -66,7 +66,7 @@ function inspectCurve(lcd, result) {
   let above = 0, below = 0, extra = 0
   for (let x = 0; x < 131; x++) {
     if (Math.abs(x - originX) < 2) continue
-    const y = Math.round(row(Math.sin(xMin + (xMax - xMin) * (x / 130))))
+    const y = Math.round(row(evaluate(xMin + (xMax - xMin) * (x / 130))))
     if (y < 1 || y > 70 || Math.abs(y - originY) < 4) continue
     result.checkedColumns++
     if (y < originY) above++
@@ -84,7 +84,7 @@ function inspectCurve(lcd, result) {
 
 // Verify measured output independently of the completion claim. A non-match requires
 // review of the indicated events, including equivalent expressions or unusual windows.
-export function auditSinePlot(rows, replay, setup = []) {
+function auditPlot(rows, replay, setup, expected) {
   const steps = rows.filter(r => r.type === 'sandbox_step' && r.role === 'sandbox')
   const latest = steps.at(-1)
   const scope = ['runId', 'conversation', 'task', 'instance', 'session', 'revision', 'attempt']
@@ -98,7 +98,8 @@ export function auditSinePlot(rows, replay, setup = []) {
     graphEvent: graph?.eventId, bounds: window && windowBounds(window.display.text),
     checkedColumns: 0, matchedColumns: 0 }
   if (!graph) return { ...result, reason: 'missingGraph' }
-  if (!equation || !/^Y\d+\(([A-Z])\)=SIN\(\1\)$/m.test(equation.display.text.replaceAll(' ', ''))) {
+  const entry = /^Y\d+\(([A-Z])\)=(SIN|COS)\(\1\)$/m.exec(equation?.display.text.replaceAll(' ', '') ?? '')
+  if (entry?.[2] !== expected) {
     return { ...result, reason: 'missingEquation' }
   }
   if (!result.bounds && !replay) return { ...result, reason: 'missingWindow' }
@@ -123,9 +124,12 @@ export function auditSinePlot(rows, replay, setup = []) {
     if (!result.bounds) return { ...result, reason: 'missingWindow' }
     result.windowSource = 'independentReplay'
   }
-  const reason = inspectCurve(lcd, result)
+  const reason = inspectCurve(lcd, result, expected === 'COS' ? Math.cos : Math.sin)
   return { ...result, verified: reason === 'matched', reason }
 }
+
+export const auditSinePlot = (rows, replay, setup = []) => auditPlot(rows, replay, setup, 'SIN')
+export const auditCosinePlot = (rows, replay, setup = []) => auditPlot(rows, replay, setup, 'COS')
 
 export function plotGestures(rows, graphEvent, setup = []) {
   const all = rows.filter(r => r.type === 'sandbox_step' && r.eventId <= graphEvent)

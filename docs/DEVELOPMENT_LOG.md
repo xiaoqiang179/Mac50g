@@ -1445,3 +1445,8 @@ Append corrections with a clear reference to the original claim. See the
 - Distinguish an invalid proposal received in full from an aborted, truncated or failed exchange. Report the available tools without replaying malformed arguments or provider history. Reject all members of a parallel group before requesting a single action.
 - Allow two consecutive corrections and six total per private task under the original call and token budgets. Preserve claim-only correction and stop on stale ownership or uncertain effects. Foreground execution keeps its previous rules.
 - All 35 targeted SDK and sandbox loop tests passed, including six recovery tests with local HTTP fixtures. Live accuracy remains unmeasured on this revision.
+
+## 2026-12-27 — 0746 — Compare matched sandbox trials and cosine curves
+
+- Require all thirty paired slots, matched fixtures and retrieval order, distinct build digests and the same spending ledger. Score later regression probes separately. Track rejected model proposals and resumed input independently from task success.
+- Check cosine plots against measured bounds and sampled LCD columns. Keep the endpoint and independent review separate. All 19 offline S7 tests passed. Reprocessing the archived local S7 batch reproduced its report byte for byte.

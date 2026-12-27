@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { deflateSync } from 'node:zlib'
-import { auditSinePlot } from './s7-plot.mjs'
+import { auditCosinePlot, auditSinePlot } from './s7-plot.mjs'
 
 // Synthetic LCDs keep device recordings, prompts and model credentials out of unit tests.
 function lcd(ink) {
@@ -47,6 +47,16 @@ test('the observed window projects the sine onto 98 non-axis columns', () => {
     verified: true, reason: 'matched', equationEvent: 2, windowEvent: 4, graphEvent: 3,
     bounds: { xMin: -6.5, xMax: 6.5, yMin: -3.9, yMax: 4 }, checkedColumns: 98, matchedColumns: 98,
   })
+})
+
+test('the paired cosine task requires both a cosine equation and the corresponding samples', () => {
+  const rows = trace(lcd((x, y) => axes(x, y) || y === Math.round(40 - 10 * Math.cos((x - 65) / 10))))
+  assert.equal(auditCosinePlot(rows).reason, 'missingEquation')
+  rows[0].display.text = 'Y1(X) = COS(X)'
+  assert.equal(auditCosinePlot(rows).verified, true)
+  assert.equal(auditSinePlot(rows).reason, 'missingEquation')
+  rows[1] = trace()[1]
+  assert.equal(auditCosinePlot(rows).reason, 'curveMismatch')
 })
 
 test('different bounds and an earlier attachment can confirm the same mathematical curve', () => {
