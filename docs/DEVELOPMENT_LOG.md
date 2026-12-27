@@ -1434,3 +1434,8 @@ Append corrections with a clear reference to the original claim. See the
 - On the frozen c6e82f6 production code, run five real DeepSeek V4 Flash tasks three times on each of three isolated paths. From matching ready RPN states the sandbox completed 8/15 and the foreground 1/15. The cold sandbox completed 6/15. The two unsupported cold claims were an unrelated EVAL fault and missing proof of an empty stack. Keep S7 acceptance open.
 - Document all rounds, device evidence, latency, manual retrieval, first-pass and final scores, and both interrupted launches. All 30 completed sandbox trials preserved the test foreground. Across 444 calls, trace usage implies CNY 7.589114 at peak rates. The ledger retained one reservation and bounded spending at CNY 9.905614.
 - Verified the app package, type checking, the tools suite, 181 evaluation tests including both scripted foreground controls, 35 probes, 21 smoke tests and 281 ROM checkpoints across 100 cases. The read-only AppKit debugger replay and redaction test passed. Local original-text retrieval matched existing rankings in both languages. Repeated offline audit output matched byte for byte. Full live packaged acceptance and the broader live release suites remain pending.
+
+## 2026-12-27 — 0744 — Freeze a paired sandbox follow-up
+
+- Reserve five previously unused inputs and a starting state for each before running either revision. Use disjoint trial identifiers for three repetitions on each build. Keep the original trial names for separate regression checks.
+- Record a digest of the active agent JavaScript and share the existing spending ceiling across both arms. The frozen 6bbabb6 baseline built separately. Three offline case tests and the driver syntax check passed. No live result is implied.

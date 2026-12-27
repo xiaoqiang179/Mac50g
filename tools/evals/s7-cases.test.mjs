@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { taskFor, trials } from './s7-cases.mjs'
+import { pairedTrials, taskFor, trialFor, trials } from './s7-cases.mjs'
 import { checkIsolation } from './sandbox-isolation.mjs'
 
 test('freeze three independent requests per case without expected results or replay instructions', () => {
@@ -22,4 +22,25 @@ test('block the synthetic foreground value and host fields on the outbound path'
   for (const content of ['stack level one = 7391', { object: { nibblesBase64: '' } }, [{ controlSocket: '' }],
     { paperID: 'private' }, { socketPath: 'private' }, { authorization: 'private' }])
     assert.throws(() => checkIsolation({ messages: [{ content }] }))
+})
+
+test('pair the same five unseen prompts and fixtures across two builds, separate from regressions', () => {
+  const files = new Set()
+  assert.equal(new Set([...Object.values(trials), ...Object.values(pairedTrials)]).size, 10)
+  for (const [task, intent] of Object.entries(pairedTrials)) {
+    for (const arm of ['base', 'fix']) for (const round of [1, 2, 3]) {
+      const id = arm + task + '-' + round
+      const fixture = ['sqrt', 'angle'].includes(task) ? 'sandbox' : 'ready'
+      assert.match(id, /^[a-z]+-[1-3]$/)
+      assert.deepEqual(trialFor(id), { arm, fixture, task, round, intent })
+      files.add([arm, task, round].join('-'))
+      assert.throws(() => trialFor(id, true))
+    }
+  }
+  assert.equal(files.size, 30)
+  for (const id of ['angle-1', 'fixsine-1', 'basecurve-0', 'fixfault-4', 'readybasepaper-2', '../fixsqrt-1'])
+    assert.throws(() => trialFor(id))
+  assert.deepEqual(trialFor('sine-1'), { arm: 'sandbox', ...taskFor('sine-1') })
+  assert.deepEqual(trialFor('sine-1', true), { arm: 'foreground', ...taskFor('sine-1') })
+  assert.deepEqual(trialFor('readysine-1'), { arm: 'ready', ...taskFor('sine-1') })
 })

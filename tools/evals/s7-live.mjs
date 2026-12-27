@@ -1,7 +1,8 @@
 // The only paid routes are an inherited private sandbox or the isolated local baseline.
 // A trial file is claimed once before the first request, even when the run fails.
 import { strict as assert } from 'node:assert'
-import { lstatSync, readFileSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { Socket } from 'node:net'
 import { basename, join } from 'node:path'
 import { runAssistant } from '../packages/mac50g-agent/dist/src/assistant.js'
@@ -9,13 +10,22 @@ import { openConversationLog } from '../packages/mac50g-agent/dist/src/conversat
 import { privateSandbox } from '../packages/mac50g-agent/dist/src/sandbox/client.js'
 import { SandboxSession } from '../packages/mac50g-agent/dist/src/sandbox/session.js'
 import { meteredFlash } from './flash.mjs'
-import { taskFor } from './s7-cases.mjs'
+import { trialFor } from './s7-cases.mjs'
 import { checkIsolation } from './sandbox-isolation.mjs'
 import { rpnDec } from './host.mjs'
 
 const path = process.env.MAC50G_SANDBOX_EVAL_DIR
 const trial = process.env.MAC50G_S7_TRIAL
 const write = (file, data) => writeFileSync(join(path, file), JSON.stringify(data) + '\n', { flag: 'wx', mode: 0o600 })
+
+// Catch a swapped or overwritten dist even if two checkouts use the same trial names.
+function agentBuild() {
+  const src = new URL('../packages/mac50g-agent/dist/src/', import.meta.url)
+  const hash = createHash('sha256')
+  for (const file of readdirSync(src, { recursive: true }).filter(f => f.endsWith('.js')).sort())
+    hash.update(file).update('\0').update(readFileSync(new URL(file, src))).update('\0')
+  return hash.digest('hex')
+}
 
 // Match the foreground fixture before starting a different, model-controlled task.
 // Never add preparation messages, setup keys or their receipts to that task.
@@ -47,9 +57,8 @@ async function main() {
     const info = lstatSync(dir)
     assert(info.isDirectory() && (info.mode & 0o777) === 0o700 && info.uid === process.getuid())
   }
-  const ready = !foreground && trial?.startsWith('ready')
-  const { task, round, intent } = taskFor(ready ? trial.slice(5) : trial)
-  const arm = foreground ? 'foreground' : ready ? 'ready' : 'sandbox'
+  const { arm, fixture, task, round, intent } = trialFor(trial, foreground)
+  const ready = (fixture ?? arm) === 'ready'
   const name = [arm, task, round].join('-')
   const language = 'zh-Hans'
   const options = { maxIterations: 48, timeoutMs: 600_000, vision: true }
@@ -71,7 +80,7 @@ async function main() {
   const sandbox = socket && new SandboxSession(privateSandbox(socket))
   const log = await openConversationLog({ executor: 'sequence', intent, provider: provider.name, model: provider.model,
     conversationId: sandbox?.conversation, turnId: 1, options: { ...options, sandboxOnly: !foreground, thinking: true } })
-  const header = { task, round, arm, file: basename(log.file), runId: log.runId }
+  const header = { task, round, arm, file: basename(log.file), runId: log.runId, fixture, build: agentBuild() }
   write(name + '.start.json', header)
   const forbidden = async () => assert.fail('Unexpected foreground access')
   let start = performance.now()
