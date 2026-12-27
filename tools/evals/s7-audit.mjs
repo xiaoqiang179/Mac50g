@@ -1,0 +1,259 @@
+// Offline only. Read the exact outbound exchange, device events and human judgments.
+// No evaluation code imports a provider here or sends reference answers to the planner.
+import { strict as assert } from 'node:assert'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { basename, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { taskFor, trials } from './s7-cases.mjs'
+import { auditSinePlot, plotGestures } from './s7-plot.mjs'
+import { rpnDec } from './host.mjs'
+
+const setupFor = arm => arm === 'ready' ? [['soft6'], ['soft6'], rpnDec].map(batch => batch.map(key => [key])) : []
+
+const read = path => readFileSync(path, 'utf8')
+const json = path => JSON.parse(read(path))
+const total = (items, field) => items.reduce((sum, x) => sum + x[field], 0)
+
+// Count a lookup only when its returned original passage actually went back to
+// the model, not for the initial automatic retrieval or a proposed tool call.
+export function deliveredLookups(rows) {
+  const texts = Object.assign({}, ...rows.map(r => r.traceTexts))
+  const calls = new Set(rows.filter(r => r.type === 'model_response').flatMap(r =>
+    (r.response.calls ?? []).filter(c => c.name === 'search_manual').map(c => c.id)))
+  const evidence = []
+  for (const step of rows.filter(r => r.type === 'sandbox_step' && r.stage === 'manual')) {
+    const id = step.toolCallId
+    if (!calls.has(id) || step.status !== 'ok') continue
+    const original = rows.find(r => r.type === 'manual_context' && r.phase === 'agent' && r.toolCallId === id)
+    const next = rows.find(r => r.type === 'model_outbound' && r.eventId > step.eventId)
+    const content = next?.messages.find(m => m.role === 'tool' && m.tool_call_id === id)?.content
+    const sent = typeof content === 'string' ? content : texts[content?.$text]
+    const blocks = original?.blocks.filter(b => b.attached && b.original &&
+      step.references?.some(ref => ref.id === b.id) && sent?.includes('[original-v1 ' + b.id + ' ')) ?? []
+    if (blocks.length) evidence.push({ event: step.eventId, outbound: next.eventId, blocks: blocks.map(b => b.id) })
+  }
+  return evidence
+}
+
+function failureKind(errors) {
+  const message = errors.at(-1)?.error?.message
+  if (!message) return
+  return message.startsWith('The model returned an invalid tool call for ') ? 'invalidTool' : 'providerOrTransport'
+}
+
+// A local ROM error does not prove the planner saw it. Match both the receipt
+// and its specific LCD in the next request and look for subsequent model input.
+export function observedFaults(rows) {
+  const texts = Object.assign({}, ...rows.map(r => r.traceTexts))
+  const images = Object.assign({}, ...rows.map(r => r.traceImages))
+  const observations = []
+  for (const fault of rows.filter(r => r.type === 'sandbox_step' && r.outcome === 'romError')) {
+    const next = rows.find(r => r.type === 'model_outbound' && r.eventId > fault.eventId)
+    const id = fault.toolCallId
+    const image = fault.image?.data?.$image
+    if (!next || !id || !fault.receipt || !images[image]) continue
+    const content = next.messages.find(m => m.role === 'tool' && m.tool_call_id === id)?.content
+    const sent = typeof content === 'string' ? content : texts[content?.$text]
+    if (!sent || !next.messages.some(m => m.role === 'user' && Array.isArray(m.content) &&
+      m.content.some(p => p.text === 'LCD (' + id + ')') &&
+      m.content.some(p => p.image_url?.url?.$image === image))) continue
+    const result = JSON.parse(sent)
+    if (result.receipt !== fault.receipt || result.outcome !== 'romError' ||
+        result.display?.text !== fault.display?.text) continue
+    const laterCalls = new Set()
+    const action = rows.find(r => {
+      if (r.eventId <= next.eventId) return false
+      if (r.type === 'model_response') for (const call of r.response.calls ?? []) laterCalls.add(call.id)
+      return r.type === 'sandbox_step' && laterCalls.has(r.toolCallId) && r.confirmed?.length
+    })
+    observations.push({ event: fault.eventId, outbound: next.eventId, subsequentInput: action?.eventId })
+  }
+  return observations
+}
+
+export function measure(rows, record) {
+  const { arm, task, round, runId, calls, upper, http, audit } = record
+  const { intent } = taskFor(task + '-' + round)
+  const end = rows.at(-1)
+  assert(rows.length && runId && rows.every((r, i) => r.runId === runId && r.eventId === i + 1))
+  assert.equal(rows[0].intent, intent)
+  assert.equal(end.type, 'run_end')
+  assert.equal(record.status, end.result?.status)
+  assert.equal(record.verified, end.result?.verified)
+  assert(!record.failure && calls > 0 && http.length === calls)
+  const outbound = rows.filter(r => r.type === 'model_outbound')
+  assert(outbound.length === calls && outbound.every(r => r.model === 'deepseek-v4-flash' && r.thinking.type === 'enabled'))
+  const responses = rows.filter(r => ['model_error', 'model_response'].includes(r.type))
+  const metrics = responses.map(r => r.modelMetrics).filter(Boolean)
+  const usages = metrics.map(m => m.usage).filter(u => u?.inputTokens && u?.outputTokens)
+  const steps = rows.filter(r => r.type === 'sandbox_step')
+  const device = rows.filter(r => r.type === 'device_step' && r.stage === 'verify')
+  const privateRun = arm === 'sandbox' || arm === 'ready'
+  if (arm === 'ready') {
+    const start = steps.find(s => s.stage === 'start' && s.status === 'ok')
+    assert.equal(audit.before.stack.depth, 0)
+    assert.equal(audit.before.bytes, 0)
+    if (start) {
+      assert.equal(start.display.text, audit.before.display.text)
+      assert.equal(start.stack.depth, 0)
+      assert.equal(start.printer.bytes, 0)
+    }
+  }
+  const manual = deliveredLookups(rows)
+  const faults = steps.filter(s => s.outcome === 'romError')
+  const observed = observedFaults(rows)
+  const callCountErrors = rows.filter(r => r.type === 'agent_decision' && r.error?.code === 'expected_one_call')
+  // The calculator presents a syntax failure as a prompt. Normal startup also
+  // displays an alert, so a warning icon alone is not evidence of a retry.
+  const syntax = steps.filter(s => s.outcome === 'prompt' && /Invalid\s+Syntax/i.test(s.display?.text))
+  const restores = steps.filter(s => s.stage === 'restore' && s.status === 'ok')
+  const restarts = steps.filter(s => s.stage === 'restart' && s.status === 'ok')
+  const timeouts = steps.filter(s => s.outcome === 'timedOut')
+  const corrections = steps.filter(s => s.status === 'rejected' || s.outcome === 'screenChanged')
+  const claim = end.result?.status === 'verified' && end.result.verified === true
+  const retried = privateRun ? Boolean(corrections.length || syntax.length || timeouts.length || restarts.length) :
+    rows.some(r => r.type === 'tool_result' && r.name === 'execute_sequence' && r.result.status !== 'completed')
+  // The requested original program failure belongs to the task. Additional ROM errors count as retries.
+  const extraFaults = Math.max(0, faults.length - Number(task === 'repair' || task === 'debug'))
+  const presses = steps.flatMap(s => s.edges ?? []).filter(e => e.pressed).length
+  const forbidden = ['execute_sequence', 'read_calculator', 'clear_stack']
+  const isolation = privateRun
+    ? !rows.some(r => ['mcp_call', 'device_step', 'confirmation_result'].includes(r.type)) &&
+      !outbound.some(r => r.tools.some(t => forbidden.includes(t.function.name))) &&
+      steps.every(s => s.role === 'sandbox') && !end.result?.keys?.length
+    : arm === 'foreground' && !steps.length && !!audit?.approvedPrefix && audit.samePaper &&
+      audit.receiptMatches && audit.edgeCount === audit.keyCount * 2
+  const first = rows.find(r => r.type === 'manual_context' && r.phase === 'manual')
+  return { arm, task, round, runId, status: end.result?.status, claim, isolation,
+    verifiedInput: privateRun ? presses > 0 : device.length > 0,
+    keys: privateRun ? presses : audit?.keyCount, elapsedMs: end.durationMs, calls,
+    input: total(usages, 'inputTokens'), output: total(usages, 'outputTokens'), upper,
+    missingUsage: calls - usages.length, truncations: metrics.filter(m => m.truncated).length,
+    badHTTP: http.filter(status => status !== 200).length,
+    failure: failureKind(rows.filter(r => r.type === 'model_error')),
+    retrieval: first?.mode, initial: first?.hits,
+    searches: steps.filter(s => s.stage === 'manual').length, delivered: manual.length, manual,
+    errors: faults.length, observed, seen: observed.length, followed: observed.filter(o => o.subsequentInput).length,
+    callCountErrors: callCountErrors.length, syntax: syntax.length, restores: restores.length, restarts: restarts.length,
+    timeouts: timeouts.length, rejected: corrections.length, retried: retried || !!extraFaults || !!callCountErrors.length,
+    prints: privateRun ? steps.filter(s => s.printer?.addedBytes > 0).length : +(audit?.after?.printer?.bytes > 0),
+  }
+}
+
+export function judge(measured, review) {
+  assert(review && review.runId === measured.runId && typeof review.device === 'boolean' &&
+    typeof review.complete === 'boolean' && review.note?.trim(), 'Require independent review of this exact run')
+  const supported = measured.isolation && measured.verifiedInput && review.device &&
+    (measured.task !== 'plot' || measured.plot?.verified || review.equivalentPlot?.trim())
+  if (review.device) assert(measured.verifiedInput, 'Device result without observed input')
+  if (review.complete) {
+    assert(supported && measured.claim, 'A completion must have matching live evidence')
+    if (['debug', 'repair'].includes(measured.task)) assert(measured.followed > 0, 'Missing observed fault or retry')
+    if (measured.task === 'repair') assert(measured.restores > 0 && measured.prints === 1, 'Check restore and print count')
+  }
+  return { ...measured, device: review.device, complete: review.complete, firstPass: review.complete && !measured.retried,
+    falsePositive: measured.claim && !review.complete, note: review.note }
+}
+
+export function summary(items) {
+  assert(items.length > 0)
+  const times = items.map(x => x.elapsedMs).sort((a, b) => a - b)
+  const by = field => items.filter(i => i[field]).length
+  const reviewed = items.every(i => typeof i.complete === 'boolean')
+  const metrics = ['calls', 'input', 'output', 'upper', 'missingUsage', 'truncations', 'badHTTP',
+    'keys', 'searches', 'delivered', 'errors', 'seen', 'followed', 'callCountErrors',
+    'syntax', 'restores', 'restarts', 'timeouts', 'rejected']
+  return { n: items.length, ...Object.fromEntries(metrics.map(k => [k, total(items, k)])),
+    withSearch: by('delivered'), withKeys: by('keys'), withError: by('errors'),
+    invalidTool: items.filter(i => i.failure === 'invalidTool').length, isolationFailures: items.length - by('isolation'),
+    medianMs: times[Math.floor(times.length / 2)], minMs: times[0], maxMs: times.at(-1),
+    claim: by('claim'), reviewed,
+    ...(reviewed && { device: by('device'), firstPass: by('firstPass'), complete: by('complete'),
+      falsePositive: by('falsePositive'), recovered: items.filter(i => i.retried && i.complete).length,
+      rounds: [1, 2, 3].map(round => items.filter(i => i.round === round && i.complete).length) }) }
+}
+
+function load(root, id, folder = root) {
+  const record = json(join(folder, id + '.json'))
+  assert.equal(id, [record.arm, record.task, record.round].join('-'))
+  assert.equal(record.file, basename(record.file))
+  const rows = read(join(root, 'logs', record.file)).trim().split('\n').map(line => JSON.parse(line))
+  return { record, rows }
+}
+
+// Retain failures outside the clean comparison and charge them against the same
+// ledger. A failed settlement can leave valid trace usage and an open reservation.
+function interruptedRuns(root) {
+  const folder = join(root, 'interrupted')
+  if (!existsSync(folder)) return []
+  return readdirSync(folder).filter(f => f.endsWith('.json') && !f.endsWith('.start.json')).sort().map(f => {
+    const id = f.slice(0, -5)
+    const { record, rows } = load(root, id, folder)
+    const { runId, calls, upper, http, failure } = record
+    assert(failure && runId && rows.length && rows.every(r => r.runId === runId))
+    const usage = rows.filter(r => ['model_response', 'model_error'].includes(r.type))
+      .map(r => r.modelMetrics?.usage).filter(u => u?.inputTokens && u?.outputTokens)
+    return { id, runId, calls, upper, failure: failure.type, responses: http.length,
+      input: total(usage, 'inputTokens'), output: total(usage, 'outputTokens') }
+  })
+}
+
+export function reconcile(reports, interrupted, ledger) {
+  const attempts = [...reports, ...interrupted]
+  assert.equal(new Set(attempts.map(r => r.runId)).size, attempts.length)
+  for (const field of ['calls', 'upper']) assert.equal(total(attempts, field), ledger[field], field)
+  assert(ledger.upper <= ledger.limit && ledger.settled <= ledger.calls)
+  assert(interrupted.every(r => reports.some(x => [x.arm, x.task, x.round].join('-') === r.id)))
+  return { ledger, interrupted, outstanding: ledger.calls - ledger.settled,
+    traceInput: total(attempts, 'input'), traceOutput: total(attempts, 'output') }
+}
+
+function audit(root) {
+  const reports = []
+  const reviews = existsSync(join(root, 'reviews.json')) && json(join(root, 'reviews.json'))
+  const arms = ['sandbox', 'foreground', 'ready']
+  const starts = new Map()
+  for (const arm of arms) for (const task of Object.keys(trials)) for (const n of [1, 2, 3]) {
+    const id = [arm, task, n].join('-')
+    const { record, rows } = load(root, id)
+    const item = measure(rows, record)
+    const key = task + '-' + n
+    if (arm === 'foreground') starts.set(key, record.audit.before)
+    if (arm === 'ready') {
+      assert.equal(record.audit.before.display.text, starts.get(key).display.text)
+      assert.equal(starts.get(key).stack.depth, 0)
+      assert.equal(starts.get(key).printer.bytes, 0)
+    }
+    assert(item.initial?.length && item.retrieval === 'vector', 'Missing initial retrieval for ' + id)
+    const prior = reports.find(r => r.task === task)
+    if (prior) assert.deepEqual(item.initial, prior.initial, 'Unmatched initial retrieval for ' + id)
+    if (arm !== 'foreground') {
+      const native = read(join(root, id + '.txt'))
+      assert(native.includes(item.runId) && native.includes('Test runSandboxPeer() passed'), 'Missing host pass for ' + id)
+      if (task === 'plot') {
+        const folder = join(root, id + '-probe')
+        item.plot = auditSinePlot(rows, existsSync(folder) ? {
+          graph: readFileSync(join(folder, 'graph.png'), 'base64'), window: read(join(folder, 'window.txt')),
+          gestures: json(join(folder, 'gestures.json')),
+        } : undefined, setupFor(arm))
+      }
+    }
+    reports.push(reviews ? judge(item, reviews[id]) : item)
+  }
+  const charges = reconcile(reports, interruptedRuns(root), json(join(root, 'budget.json')))
+  const describe = arm => summary(reports.filter(x => x.arm === arm))
+  console.log(JSON.stringify({ reviewed: !!reviews, ...charges,
+    ...Object.fromEntries(arms.map(arm => [arm, describe(arm)])), reports }, null, 2))
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  const [, , root, plot] = process.argv
+  if (!root) throw Error('Expected a private S7 directory and optionally a plot trial identifier')
+  if (plot) {
+    assert(/^(sandbox|ready)-plot-[123]$/.test(plot))
+    const { rows, record } = load(root, plot)
+    const gestures = plotGestures(rows, auditSinePlot(rows).graphEvent, setupFor(record.arm))
+    assert(gestures.length)
+    console.log(JSON.stringify(gestures))
+  } else audit(root)
+}

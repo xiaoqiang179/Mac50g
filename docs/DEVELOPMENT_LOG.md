@@ -1422,3 +1422,9 @@ Append corrections with a clear reference to the original claim. See the
 - Add a separate ready sandbox arm. Use real keys to reach the isolated foreground fixture's empty RPN stack, RAD, DEC and empty printer before starting a fresh model task. Keep the original cold trials separate. Handle clean restarts during offline graph replay.
 - Allow opt-in prefix inspection through the packaged helper on a clean ROM. Replayed five matching frames around a disputed debug result. An empty-stack EVAL produced the observed argument error. The claimed original program was absent.
 - Seven plot tests and five selected Swift screen and replay tests passed. The packaged graph and window text matched the earlier probe. All fifteen completed ready trials matched the foreground's initial display text, stack depth and tape length.
+
+## 2026-12-27 — 0742 — Audit manual delivery and recovery from live traces
+
+- Match each autonomous lookup to an original passage sent back to the planner. Bind each reported ROM fault to the receipt, display text and LCD on the next outbound call. Track further confirmed input separately.
+- Require a run-bound review to score completion. Check the native host result, initial material and paired startup state, report unsupported claims, and reconcile interrupted attempts with the same ledger. Keep incomplete planner outcomes in the denominator.
+- Six offline audit tests passed. The audit read all 45 full trials and two interruptions. It matched 48 of 51 lookup events and all 14 ROM error screens to subsequent requests. Thirteen errors were followed by additional confirmed input.
