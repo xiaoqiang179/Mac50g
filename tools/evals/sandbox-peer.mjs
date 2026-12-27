@@ -10,10 +10,10 @@ import { privateSandbox } from '../packages/mac50g-agent/dist/src/sandbox/client
 import { SandboxSession } from '../packages/mac50g-agent/dist/src/sandbox/session.js'
 import { meteredFlash } from './flash.mjs'
 
-const intent = 'Please consult the HP 50g manual and debug my UserRPL program « 8 + ». ' +
-  'It should add 8 and 13 on an empty stack. Save a checkpoint, run my original as written to reproduce the fault, ' +
-  'then restore the checkpoint, fix the program and run it again. Print the corrected result on the virtual printer. ' +
-  'Report the observed error, change, result and manual pages used.'
+import { checkIsolation } from './sandbox-isolation.mjs'
+import { trials } from './s7-cases.mjs'
+
+const intent = trials.repair
 const path = process.env.MAC50G_SANDBOX_EVAL_DIR
 const mode = process.env.MAC50G_SANDBOX_EVAL_MODE
 
@@ -56,19 +56,6 @@ function live() {
     checkIsolation(JSON.parse(options.body))
     return fetch(url, options)
   } })
-}
-
-function checkIsolation(value) {
-  if (typeof value === 'string') {
-    if (!value.startsWith('data:image/') && !/^[A-Za-z0-9+/]{128}/.test(value)) {
-      assert(!/(?:^|[^\w-])7391(?:[^\w-]|$)/.test(value), 'Foreground canary found')
-    }
-  } else if (value && typeof value === 'object') {
-    for (const [key, child] of Object.entries(value)) {
-      assert(!['paperID', 'nibblesBase64', 'socketPath', 'controlSocket', 'authorization'].includes(key))
-      checkIsolation(child)
-    }
-  }
 }
 
 function verify(rows, result) {

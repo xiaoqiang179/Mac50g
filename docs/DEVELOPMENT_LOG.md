@@ -1394,3 +1394,9 @@ Append corrections with a clear reference to the original claim. See the
 - Use the production sequence controller and a fresh local HP 50g 2.15 test host. Start on the ready RPN stack, bind approval to the current proposal and ROM session and check actual matrix edges against approved batches.
 - Retain preflight, LCD, stack, printer and failure evidence outside the model context. This path has no sandbox tools or personal document access.
 - Both opt-in offline tests passed with the isolated ROM and scripted planner. A rejected clear preceded one correct calculation and print. A separate interrupted request left the observed input on its own device. Live planning is scored separately.
+
+## 2026-12-27 — 0737 — Run independent live sandbox and foreground trials
+
+- Freeze the two S7 regressions, the original UserRPL recovery task and two new requests. Each of three repetitions starts with a new conversation and instance. No solution, scoring rule or earlier response enters the request.
+- Reuse the private socket, synthetic foreground and pre-send isolation checks. Share one metered Flash ledger across both arms with a CNY 16 reservation ceiling. Refuse duplicate trial identifiers and retain incomplete model outcomes alongside HTTP statuses and input evidence.
+- The offline ROM peer, case and isolation tests passed. On the frozen production revision the first live runs reached both the private helper and the ordinary test controller. A passing host test establishes isolation, independent of task success.

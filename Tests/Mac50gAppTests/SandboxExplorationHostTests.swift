@@ -15,7 +15,7 @@ struct SandboxExplorationHostTests {
         let environment = ProcessInfo.processInfo.environment
         let directory = try #require(environment["MAC50G_SANDBOX_EVAL_DIR"])
         let mode = environment["MAC50G_SANDBOX_EVAL_MODE"] ?? "offline"
-        try #require(mode == "offline" || mode == "live")
+        try #require(["offline", "live", "series"].contains(mode))
         try #require(environment["HP50G_ROM"]?.hasPrefix("/") == true)
         try #require(directory.wholeMatch(of: #//(?:private/)?tmp/m50s-[a-zA-Z0-9_-]{6,}/#) != nil)
         try Self.requirePrivateDirectory(directory)
@@ -23,7 +23,8 @@ struct SandboxExplorationHostTests {
         let files = FileManager.default
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-        let script = root.appendingPathComponent("tools/evals/sandbox-peer.mjs")
+        let file = mode == "series" ? "s7-live.mjs" : "sandbox-peer.mjs"
+        let script = root.appendingPathComponent("tools/evals/" + file)
         try #require(files.isReadableFile(atPath: script.path))
         let defaults = (environment["PATH"] ?? "").split(separator: ":").map { $0 + "/node" }
             + ["/opt/homebrew/bin/node", "/usr/local/bin/node", "/usr/bin/node"]
@@ -80,6 +81,12 @@ struct SandboxExplorationHostTests {
         // Keep model credentials, app settings and real control endpoints out of this process tree.
         peer.environment = ["MAC50G_SANDBOX_EVAL_MODE": mode, "MAC50G_SANDBOX_EVAL_DIR": directory,
                             "MAC50G_AGENT_LOG_DIR": logs]
+        if mode == "series" {
+            // Share only a closed task identifier. Expected answers and audit decisions stay outside the peer.
+            let trial = try #require(environment["MAC50G_S7_TRIAL"])
+            try #require(trial.wholeMatch(of: #/[a-z]+-[1-3]/#) != nil)
+            peer.environment?["MAC50G_S7_TRIAL"] = trial
+        }
         let link = try AgentSandboxLink(device: agent, process: peer)
         defer {
             link.stop()
