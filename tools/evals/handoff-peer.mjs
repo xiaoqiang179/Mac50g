@@ -52,7 +52,9 @@ function script(kind) {
   const keys = gestures => ['sandbox_keys', { segments: [{ gestures }] }]
   const enter = text => ['sandbox_program', { operation: 'enter', text }]
   const evaluate = ['sandbox_program', { operation: 'evaluate' }]
-  const steps = [['start_sandbox', {}], keys(['soft6']), keys(['soft6']), keys(rpnDec)]
+  const program = kind === 'approve' ? { goal: 'repair', original: '8 +', emptyStack: true, restore: true }
+    : kind === 'document' ? { goal: 'run', emptyStack: true } : undefined
+  const steps = [['start_sandbox', program ? { program } : {}], keys(['soft6']), keys(['soft6']), keys(rpnDec)]
   if (kind === 'approve') {
     steps.push(['sandbox_checkpoint', { action: 'save' }], enter('8 +'), evaluate,
       ['sandbox_checkpoint', { action: 'restore', checkpoint: 'c1' }], enter('11 10 +'), evaluate)

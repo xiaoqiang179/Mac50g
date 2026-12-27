@@ -5,7 +5,8 @@ import type { PaperSnapshot } from '../sequence/paper.js';
 import { SandboxFailure, type SandboxConnection } from './client.js';
 import { ApplicationCandidate, type SandboxApplication } from './application.js';
 import { evidenceFor, retainAlgebraicValue, verifyFrame, type NativeFrame, type SandboxEvidence, type Scope } from './receipt.js';
-import { checkpoint, empty, keyBatch, program } from './input.js';
+import { checkpoint, empty, keyBatch, opening, program, type ProgramGoal } from './input.js';
+import { ProgramEvidence } from './program-evidence.js';
 import type { ToolCall } from '../providers/provider.js';
 
 // One instance per trusted local conversation. There is deliberately no operation for importing a copy.
@@ -22,10 +23,10 @@ export class SandboxSession {
   constructor(private readonly connection: SandboxConnection,
     readonly conversation: string = randomUUID(), readonly access: 'explore' | 'inspect' = 'explore') {}
 
-  begin() {
+  begin(goal?: ProgramGoal) {
     if (this.retired || this.busy) throw new SandboxFailure('disconnected');
     const task = ++this.task;
-    return new SandboxAttempt(this, task);
+    return new SandboxAttempt(this, task, goal);
   }
 
   current(task: number) { return !this.retired && task === this.task; }
@@ -174,7 +175,7 @@ export interface DeviceAction {
 export function deviceAction(call: ToolCall): DeviceAction | undefined {
   const args = call.arguments;
   switch (call.name) {
-    case 'start_sandbox': if (empty.safeParse(args).success) return { action: 'start' }; break;
+    case 'start_sandbox': if (opening.safeParse(args).success) return { action: 'start' }; break;
     case 'read_sandbox': if (empty.safeParse(args).success) return { action: 'observe' }; break;
     case 'sandbox_keys': {
       const parsed = keyBatch.safeParse(args);
@@ -213,7 +214,10 @@ export class SandboxAttempt {
   scope?: Scope;
   legends?: NativeFrame['legends'];
 
-  constructor(readonly session: SandboxSession, readonly task: number) {}
+  readonly program: ProgramEvidence;
+  constructor(readonly session: SandboxSession, readonly task: number, goal?: ProgramGoal) {
+    this.program = new ProgramEvidence(goal);
+  }
 
   current() { return this.session.current(this.task); }
   accepts(id: string) { return this.evidenceIDs.has(id); }
@@ -263,6 +267,7 @@ export class SandboxAttempt {
       if (!paper || this.paper && evidence.printer?.addedBytes === undefined ||
           evidence.display?.kind === 'mainStack' && !evidence.stack) throw new SandboxFailure('missingReadback');
       this.candidate.record(input, raw, evidence, this.paper, paper);
+      this.program.record(input.action, raw, evidence.receipt, checkpoint);
       this.paper = paper;
       this.evidenceIDs.add(evidence.receipt);
       this.addedBytes += evidence.printer?.addedBytes ?? 0;

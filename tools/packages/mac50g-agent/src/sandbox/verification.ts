@@ -20,7 +20,7 @@ export function reviewSandbox(attempt: SandboxAttempt, input: unknown) {
   const completion: TaskReview['completion'] = checks.some(c => c.status === 'missing') ? 'partial'
     : checks.some(c => c.status === 'uncertain') ? 'uncertain' : 'complete';
   // A pending edit, failed operation or unrecognized screen cannot certify completion.
-  if (completion === 'complete' && (!checks.some(c => c.evidence.includes(claim.receipt)) ||
+  if (completion === 'complete' && (attempt.program.status?.missing || !checks.some(c => c.evidence.includes(claim.receipt)) ||
       ['error', 'prompt', 'entry', 'unknown', 'off'].includes(latest.display.kind))) return;
 
   let valid = true;

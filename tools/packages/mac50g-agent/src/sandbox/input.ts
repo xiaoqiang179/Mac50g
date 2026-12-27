@@ -76,10 +76,23 @@ function tool(name: string, description: string, schema: z.ZodType): MCPToolInfo
   return { name, description, inputSchema };
 }
 export const empty = z.strictObject({});
+// Bind the model's interpretation before seeing a result. No natural-language
+// matching or answer extraction runs in the device or the verifier.
+const body = z.string().trim().min(1).max(512);
+export const programGoal = z.strictObject({
+  goal: z.enum(['run', 'repair']),
+  original: body.optional().describe('Exact supplied program body without its outer delimiters. Required for repair.'),
+  emptyStack: z.boolean().describe('Require no objects beneath the program at execution when the task specifies this.'),
+  restore: z.boolean().optional().describe('For repair, require a checkpoint from before the original fault.'),
+}).refine(plan => plan.goal === 'repair' ? !!plan.original : !plan.restore);
+export type ProgramGoal = z.infer<typeof programGoal>;
+export const opening = z.strictObject({ program: programGoal.optional() });
 export const startSandbox = tool('start_sandbox',
   'Open a private HP 50g ROM and read its actual screen and key legends. Use for exploration, programs, menus, plots, ' +
   'unlisted operations or an explicit sandbox request. No foreground state, writes or real printing. ' +
-  'Starting commits this turn to the sandbox.', empty);
+  'When executing UserRPL, declare program now. For debugging, use repair with the original body, ' +
+  'required initial stack condition and any required restore. Omit program for other work. ' +
+  'Starting commits this turn to the sandbox.', opening);
 export const readSandbox = tool('read_sandbox', 'Read the private display again without pressing keys.', empty);
 export const searchManual = tool('search_manual',
   'Consult the HP manuals. Use concise queries. Use mode text with a query for an exact name or keyword. ' +

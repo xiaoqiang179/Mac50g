@@ -1460,3 +1460,9 @@ Append corrections with a clear reference to the original claim. See the
 - At the confirmed physical EVAL boundary record the visible compiled DOCOL body, gesture position and depth beneath the operand. The ROM test ruled out empty EVAL and distinguished a clean program from one above a retained program. Task-level enforcement follows separately.
 - Accept one exact visible ALG scalar only after a pending expression is submitted and the right-aligned glyphs and display text agree. Preserve it only across an unchanged observation or save. Leave RPN stack data absent and keep ALG out of foreground applications.
 - The ALG ROM regression reproduced all three previous cold sine screens byte for byte, read 1 and rejected duplicate ENTER, drafts and ambiguous shapes. All 48 sandbox TypeScript tests passed.
+
+## 2026-12-27 — 0749 — Bind program completion to the witnessed execution
+
+- Have the model declare a run or repair goal, original source and stack or recovery requirements at startup. Keep this interpretation outside native actions. Match the compiled operand and actual starting depth at EVAL, any original ROM fault, the pre-fault checkpoint and the final raw result stack. Discard result evidence on recovery. A later print may preserve the same objects.
+- Added five regressions covering the S7 empty EVAL and retained-program cases, substituted sources, stale and repeated restores, batch suffixes and invalid receipts. The model remains responsible for interpreting the request and judging the corrected algorithm.
+- All 402 agent tests passed. The scripted sandbox, isolated two-ROM handoff, native operand and ALG regressions passed. Recheck on the frozen new tasks with the real provider.

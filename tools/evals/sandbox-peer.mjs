@@ -22,7 +22,8 @@ function scripted() {
   const keys = (gestures, expecting) => ['sandbox_keys', { segments: [{ gestures, expecting }] }]
   const program = (operation, text) => ['sandbox_program', text ? { operation, text } : { operation }]
   const steps = [
-    ['start_sandbox', {}], ['search_manual', { query: 'UserRPL program EVAL' }],
+    ['start_sandbox', { program: { goal: 'repair', original: '8 +', emptyStack: true, restore: true } }],
+    ['search_manual', { query: 'UserRPL program EVAL' }],
     keys(['soft6'], { label: 'NO' }), keys(['soft6'], { label: 'OK' }),
     keys(['mode', 'soft2', 'down', 'soft6', 'soft6', 'alpha', 'alpha', 'soft4', 'soft5', 'soft3', 'enter']),
     ['sandbox_checkpoint', { action: 'save' }], program('enter', '8 +'), program('evaluate'),

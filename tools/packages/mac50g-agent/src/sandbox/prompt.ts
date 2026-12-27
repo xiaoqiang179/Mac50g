@@ -24,7 +24,9 @@ export function sandboxPrompt(language: Language | undefined, turn?: SandboxAtte
       'algebraicValue exactly as displayed after submission. A pending entry or old history is not a result. ' +
       'Explain uncertainty and any unmet goals.',
   ];
-  if (!turn) return [...instructions, 'Open the sandbox to obtain the current screen before operating it.'].join('\n');
+  if (!turn) return [...instructions, 'Open the sandbox to obtain the current screen before operating it. ' +
+    'For UserRPL execution declare the program goal at startup, including the supplied original and any ' +
+    'empty stack or restore constraint. The host checks these conditions against the ROM.'].join('\n');
 
   const legends = turn.legends?.map(k => [k.key, k.normal, k.leftShift, k.rightShift, k.alpha, k.liveLCDSlot ?? '']);
   instructions.push('Physical legends [key, normal, leftShift, rightShift, alpha, live LCD slot]. ' +
@@ -39,6 +41,9 @@ export function sandboxPrompt(language: Language | undefined, turn?: SandboxAtte
   if (turn.recoveredClean) instructions.push('The previous session lost a transition. This is a clean ROM. ' +
     'Earlier data and checkpoints are unavailable. Ask if the task needs them.');
   if (turn.halted) instructions.push('No current readback. Recover from a checkpoint or restart before proceeding.');
+  if (turn.program.status) instructions.push('Program evidence: ' + JSON.stringify(turn.program.status) +
+    '. End an execution batch at EVAL. Check the compiled body, depth below it and outcome. ' +
+    'Resolve missing evidence before finishing or mark the goal unmet. Never repeat a print.');
   return instructions.join('\n');
 }
 

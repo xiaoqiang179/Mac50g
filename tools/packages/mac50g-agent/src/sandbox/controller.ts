@@ -9,7 +9,7 @@ import type { TrialParams } from '../sequence/controller.js';
 import { pause, question } from '../sequence/dialogue.js';
 import type { TaskReview, TaskStatus } from '../task-verification.js';
 import { SandboxFailure } from './client.js';
-import { checkpointTool, finishTool, inputTools, manual, readSandbox, searchManual, startSandbox } from './input.js';
+import { checkpointTool, finishTool, inputTools, manual, opening, readSandbox, searchManual, startSandbox } from './input.js';
 import { sandboxContext, sandboxPrompt } from './prompt.js';
 import { SandboxMemory } from './memory.js';
 import { correctable, deviceAction, type SandboxAttempt, type SandboxSession } from './session.js';
@@ -219,7 +219,7 @@ export class SandboxController {
       }
       if (action.action === 'start') {
         checkProvider(this.params.provider, true);
-        this.turn = this.session.begin();
+        this.turn = this.session.begin(opening.parse(call.arguments).program);
       }
       const turn = this.turn;
       if (!turn || !this.current()) throw new SandboxFailure('wrongSession');
@@ -232,14 +232,16 @@ export class SandboxController {
       const state = turn.halted ? 'interrupted' : outcome === 'romError' ? 'error' : 'ok';
       this.recovery = outcome !== 'completed';
       const recovery = this.memory.observe(stage, action.operation, action.text, prior, frame);
-      this.record(step, stage, state, { ...frame, recovery, operation: action.operation, text: action.text,
+      const programEvidence = turn.program.status;
+      this.record(step, stage, state, { ...frame, recovery, programEvidence, operation: action.operation, text: action.text,
         ...(stage === 'start' && turn.recoveredClean && { reason: this.text.fresh }) });
       const precondition = outcome !== 'screenChanged' ? undefined : action.action === 'program'
         ? 'Program operation stopped before its next step. Requires an RPN mainStack for entry, ' +
           'a PRG editor for text or a compiled level-one program for edit or evaluation. Check modifiers and mode.'
         : 'The next segment did not run. Its expecting fields must match the display BEFORE its first key. ' +
           'Use the current screen or omit the guard for an unconditional physical key.';
-      const value = { ...data, receipt, outcome, stop, confirmed, display, precondition, recovery, newPrinterBytes: turn.addedBytes };
+      const value = { ...data, receipt, outcome, stop, confirmed, display, precondition, recovery,
+        programEvidence, newPrinterBytes: turn.addedBytes };
       const content: ContentPart[] = [{ type: 'text', text: JSON.stringify(value) }];
       if (image) content.push(image);
       const exhausted = stop === 'input' || frame.usage.keys >= 1024 ||
