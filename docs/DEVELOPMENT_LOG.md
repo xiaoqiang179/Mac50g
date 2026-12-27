@@ -1377,3 +1377,8 @@ Append corrections with a clear reference to the original claim. See the
 - Reproduced a lost digit on the 0.1× foreground. Two complete 1 key cycles followed by Enter left 1 above 73 on the LCD. Readback caught the mismatch and stopped before the next operand or print.
 - Keep the release gap in calculator time for tracked batches below 1×. Query the actual worker speed between taps. Preserve the interruptible wait, ordinary MCP wall intervals and all timing at 1× or faster. No ROM or keyboard matrix changes.
 - Passed 56 control tests, including interval checks at four speeds. The two-ROM test now switches only the foreground to 0.1×. The approved 11 plus 10 used 13 taps including PR1, preserved 73 and printed 21 once. The independent file still opened and reopened with 42.
+
+## 2026-12-27 — 0734 — Clarify the English foreground receipt
+
+- Report stack order and distinguish no printing, one print and multiple prints. Keep the count tied to the verified foreground result.
+- Checked the built English messages for zero, one and two prints. All four TypeScript projects passed type checking and all 668 pnpm tests passed.

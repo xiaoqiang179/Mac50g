@@ -15,7 +15,9 @@ export const en = {
     uncertain: 'The handoff could not be confirmed. Check the active document, stack and paper before trying again.',
     mismatch: 'The foreground readback differs from the sandbox. Check the stack and paper before continuing.',
     applied: (values: string, prints: number) =>
-      'Verified on the foreground calculator. New levels from the top down are ' + values + '. The foreground printer confirmed ' + prints + ' print operations.',
+      'Verified on the foreground calculator. The stack now starts with ' + values + ' (top first). ' +
+      (prints === 0 ? 'Nothing was printed.' : 'The foreground printer confirmed ' + prints +
+        (prints === 1 ? ' print.' : ' prints.')),
   },
   sandbox: {
     label: 'Sandbox only. No input reached the foreground calculator.',
