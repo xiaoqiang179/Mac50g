@@ -65,10 +65,12 @@ struct SandboxBatchResult: Sendable {
     }
 
     let requested: Int
+    var algebraicValue: String?
     var submitted = 0
     var edges: [SandboxMatrixEdge] = []
     // A complete gesture proves release. Only the screen, raw objects and tape can establish its effect.
     var confirmed: [SandboxGesture] = []
+    var evaluation: SandboxUserRPL.Evaluation?
     var screen: SandboxScreen?
     var outcome = Outcome.completed
 }
@@ -116,8 +118,16 @@ extension CalculatorSandbox {
                         return result
                     }
                     result.confirmed.append(gesture)
+                    if gesture == .tap(.evaluate),
+                       let evaluation = SandboxUserRPL.Evaluation(screen, at: result.confirmed.count) {
+                        result.evaluation = evaluation
+                    }
+                    let priorDisplay = screen
                     screen = try await observe()
                     result.screen = screen
+                    if result.confirmed.count == result.requested {
+                        result.algebraicValue = SandboxAlgebraic.value(before: priorDisplay, after: screen, gesture: gesture)
+                    }
                     if screen.display.kind == .error {
                         result.outcome = .romError
                         return result

@@ -202,9 +202,11 @@ private struct Receipt: Encodable {
     var stop: SandboxStop?
     var checkpoint: String?
     var requested = 0
+    var algebraicValue: String?
     var submitted = 0
     var confirmed: [[HP50gKey]] = []
     var edges: [SandboxMatrixEdge] = []
+    var evaluation: SandboxUserRPL.Evaluation?
     var display: SandboxDisplay?
     var png: Data?
     var stack: [Data]?
@@ -246,8 +248,11 @@ private struct Receipt: Encodable {
         submitted = batch.submitted
         confirmed = batch.confirmed.map(\.keys)
         edges = batch.edges
+        if batch.screen != nil { evaluation = batch.evaluation }
         switch batch.outcome {
-        case .completed: outcome = "completed"
+        case .completed:
+            outcome = "completed"
+            algebraicValue = batch.algebraicValue
         case .screenChanged: outcome = "screenChanged"
         case .romError: outcome = "romError"
         case .prompt: outcome = "prompt"

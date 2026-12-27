@@ -1454,3 +1454,9 @@ Append corrections with a clear reference to the original claim. See the
 ## 2026-12-27 — 0747 — Reject partial matches in the ALG evaluation rubric
 
 - Require the exact result token on the LCD and contiguous digits for the standard expression path. Alternate paths still require independent evidence. The audit tests passed, including a decimal suffix that previously matched the target integer.
+
+## 2026-12-27 — 0748 — Capture pre-EVAL operands and submitted ALG scalars
+
+- At the confirmed physical EVAL boundary record the visible compiled DOCOL body, gesture position and depth beneath the operand. The ROM test ruled out empty EVAL and distinguished a clean program from one above a retained program. Task-level enforcement follows separately.
+- Accept one exact visible ALG scalar only after a pending expression is submitted and the right-aligned glyphs and display text agree. Preserve it only across an unchanged observation or save. Leave RPN stack data absent and keep ALG out of foreground applications.
+- The ALG ROM regression reproduced all three previous cold sine screens byte for byte, read 1 and rejected duplicate ENTER, drafts and ambiguous shapes. All 48 sandbox TypeScript tests passed.

@@ -1,5 +1,6 @@
 import { decodeStackObject, HP50G_KEYS } from '@mac50g/shared';
 import { z } from 'zod';
+import { parseDisplayHeader } from '../calculator-state.js';
 import { paperDelta, readPaper, type PaperSnapshot } from '../sequence/paper.js';
 import { MAX_STACK_DEPTH, MAX_STACK_NIBBLES } from '../sequence/readback.js';
 import type { SequenceStack } from '../sequence/result.js';
@@ -21,12 +22,16 @@ const display = z.strictObject({
 
 const frame = z.strictObject({
   canOpenDocument: z.literal(true).optional(),
+  algebraicValue: z.string().max(21).regex(/^-?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d+)?$/).optional(),
   role: z.literal('sandbox'), conversation: id, task: z.int().positive(),
   instance: id, session: id, revision: count, sequence: z.int().positive(),
   outcome: z.enum(['completed', 'screenChanged', 'romError', 'prompt', 'timedOut', 'stopped']),
   stop: z.enum(['interrupted', 'input', 'instructions', 'elapsed', 'paper']).optional(),
   checkpoint: id.optional(), usage: z.strictObject({ keys: count, instructions: count, paperBytes: count }),
   requested: count.max(64), submitted: count.max(64),
+  evaluation: z.strictObject({
+    position: z.int().min(1).max(64), depth: count.max(MAX_STACK_DEPTH - 1), body: z.string().max(512).optional(),
+  }).optional(),
   confirmed: z.array(z.array(key).min(1).max(3)).max(64),
   edges: z.array(z.strictObject({ row: count.max(255), mask: count.positive().max(65535), pressed: z.boolean() })).max(128),
   display: display.optional(), png: z.string().max(128 * 1024).optional(),
@@ -43,7 +48,9 @@ export interface SandboxOwner { conversation: string; task: number }
 export type Scope = Pick<NativeFrame, 'role' | 'conversation' | 'task' | 'instance' | 'session' | 'revision' | 'sequence'>;
 export interface SandboxEvidence {
   attempt: number;
+  algebraicValue?: string;
   receipt?: string;
+  evaluation?: NativeFrame['evaluation'];
   image?: { type: 'image'; mediaType: 'image/png'; data: string };
   display?: z.infer<typeof display>;
   printer?: { text: string; bytes: number; addedBytes?: number };
@@ -88,6 +95,10 @@ export function verifyFrame(value: unknown, owner: SandboxOwner, action: string,
     index += group.length;
   }
   const remaining = edges.slice(index);
+  if (raw.evaluation) {
+    const gesture = confirmed[raw.evaluation.position - 1];
+    if (!raw.display || gesture?.length !== 1 || gesture[0] !== 'evaluate') invalid();
+  }
   if (outcome !== 'stopped' && (remaining.length || confirmed.length !== submitted)) invalid();
   if (remaining.length) {
     const held = new Set<string>();
@@ -103,6 +114,13 @@ export function verifyFrame(value: unknown, owner: SandboxOwner, action: string,
   } else if (!raw.display || !raw.png || raw.display.kind !== 'mainStack' && raw.stack ||
       outcome === 'romError' && raw.display.kind !== 'error' || outcome === 'prompt' && raw.display.kind !== 'prompt') {
     invalid();
+  }
+  if (raw.algebraicValue !== undefined) {
+    const last = confirmed.at(-1);
+    if (action !== 'run' || outcome !== 'completed' || last?.length !== 1 || last[0] !== 'enter' ||
+        raw.display?.kind !== 'algebraic' || raw.display.modifiers || raw.display.focus ||
+        parseDisplayHeader(raw.display.text).mode !== 'ALG' ||
+        raw.display.text.trim().split(/\s+/).at(-1) !== raw.algebraicValue) invalid();
   }
   return { raw, scope };
 }
@@ -127,8 +145,10 @@ export function evidenceFor(raw: NativeFrame, attempt: number, receipt: string, 
       data.length < 57 || data.readUInt32BE(16) !== 524 || data.readUInt32BE(20) !== 320 ||
       data.subarray(-12).toString('hex') !== '0000000049454e44ae426082') invalid();
   evidence.receipt = receipt;
+  if (raw.evaluation) evidence.evaluation = raw.evaluation;
   evidence.display = raw.display;
   evidence.image = { type: 'image', mediaType: 'image/png', data: raw.png };
+  if (raw.algebraicValue !== undefined) evidence.algebraicValue = raw.algebraicValue;
   if (raw.stack) evidence.stack = decodeStack(raw.stack);
   const paper = raw.paper === undefined ? undefined : readPaper({
     available: true, paperID: raw.paperID, rawBase64: raw.paper, bytes: Buffer.byteLength(raw.paper, 'base64'),
@@ -139,4 +159,13 @@ export function evidenceFor(raw: NativeFrame, attempt: number, receipt: string, 
     evidence.printer = { text: paper.text, bytes: paper.bytes, ...(delta?.available && { addedBytes: delta.bytes }) };
   }
   return { evidence, paper };
+}
+
+// A read or checkpoint can preserve the confirmed LCD scalar only on the identical frame.
+// A new task, input, restore or restart must prove its own result even if the digits happen to match.
+export function retainAlgebraicValue(action: string, prior: SandboxEvidence | undefined, current: SandboxEvidence) {
+  if ((action === 'observe' || action === 'save') && prior?.algebraicValue !== undefined &&
+      current.attempt === prior.attempt && current.receipt && current.display?.kind === 'algebraic' &&
+      !current.display.modifiers && !current.display.focus && current.display.text === prior.display?.text &&
+      current.image && current.image.data === prior.image?.data) current.algebraicValue = prior.algebraicValue;
 }

@@ -20,7 +20,9 @@ export function sandboxPrompt(language: Language | undefined, turn?: SandboxAtte
     'Check each requirement against receipts from this attempt. For a historical fault, cite its recoveryReceipt ' +
       'if present. It confirms that diagnostic and recovery, never the prior result, values or tape. ' +
       'Cite manual pages in findings, never as receipt IDs. For graphs check the input, bounds and rendered curve. ' +
-      'Use finish_sandbox with the latest receipt and actual raw stack values. Explain uncertainty and any unmet goals.',
+      'Use finish_sandbox with the latest receipt and actual raw stack values. In ALG, report the single ' +
+      'algebraicValue exactly as displayed after submission. A pending entry or old history is not a result. ' +
+      'Explain uncertainty and any unmet goals.',
   ];
   if (!turn) return [...instructions, 'Open the sandbox to obtain the current screen before operating it.'].join('\n');
 

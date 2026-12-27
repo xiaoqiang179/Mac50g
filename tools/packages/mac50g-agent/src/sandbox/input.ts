@@ -59,7 +59,8 @@ export const manual = z.strictObject({
 export const finishSandbox = z.strictObject({
   receipt: z.string().min(1).max(24).describe('Latest sandbox screen receipt from the current attempt.'),
   values: z.array(z.string().min(1)).max(256).describe(
-    'Copy exact decoded stack values from level 1 down through the last result. Use [] if no numeric or decoded result.'),
+    'Copy algebraicValue as the sole value when present. Otherwise copy exact decoded stack values from level 1 down. ' +
+    'Use [] for a nonnumeric display with no decoded result.'),
   printed: z.boolean().describe('True only if this attempt added bytes to the private roll.'),
   restores: z.int().min(0).max(64).default(0).describe('Number of completed checkpoint restores in this task. ' +
     'Copy restores from the current attempt record. Distinguish it from the attempt number and number of faults.'),

@@ -4,7 +4,7 @@ import { abortable, throwIfAborted } from '../abort.js';
 import type { PaperSnapshot } from '../sequence/paper.js';
 import { SandboxFailure, type SandboxConnection } from './client.js';
 import { ApplicationCandidate, type SandboxApplication } from './application.js';
-import { evidenceFor, verifyFrame, type NativeFrame, type SandboxEvidence, type Scope } from './receipt.js';
+import { evidenceFor, retainAlgebraicValue, verifyFrame, type NativeFrame, type SandboxEvidence, type Scope } from './receipt.js';
 import { checkpoint, empty, keyBatch, program } from './input.js';
 import type { ToolCall } from '../providers/provider.js';
 
@@ -255,6 +255,7 @@ export class SandboxAttempt {
       this.paper = undefined;
     }
     const { evidence, paper } = evidenceFor(raw, this.attempt, this.prefix + (++this.serial), this.paper);
+    retainAlgebraicValue(input.action, this.latest, evidence);
     this.scope = scope;
     this.legends = raw.legends ?? this.legends;
     this.halted = !evidence.receipt;

@@ -164,7 +164,13 @@ struct SandboxDisplay: Encodable, Equatable, Sendable {
         if focus != nil { return .menu }
         if !labels.isDisjoint(with: ["YES", "NO", "OK", "CANCL", "CANCEL"]) { return .prompt }
         guard status else { return .unknown }
-        if header.contains("ALG") { return .algebraic }
+        if header.contains("ALG") {
+            // The input line starts at column zero even while its cursor is blinking off.
+            let editing = body.contains {
+                ($0.bounds.y == 64 && $0.bounds.x == 0 && $0.bounds.height == 8) || $0.text.contains("◄")
+            }
+            return editing ? .entry : .algebraic
+        }
         // A blinking cursor can vanish from a command line. A wrapped program also lifts level 1,
         // but its continuation is indented and ends with the closing delimiter in the last row.
         let levelOne = body.first { $0.bounds.x == 0 && $0.bounds.height == 8 && $0.text.hasPrefix("1:") }

@@ -12,7 +12,10 @@ export function reviewSandbox(attempt: SandboxAttempt, input: unknown) {
       claim.printed !== (attempt.addedBytes > 0)) return;
   const { values, checks } = claim;
   const levels = latest.stack?.levels;
-  if (levels?.[0]?.value && !values.length || values.some((v, i) => levels?.[i]?.value !== v)) return;
+  // An ALG scalar is a visible measurement. Never synthesize an RPN level or a transferable stack.
+  if (latest.algebraicValue !== undefined) {
+    if (values.length !== 1 || values[0] !== latest.algebraicValue) return;
+  } else if (levels?.[0]?.value && !values.length || values.some((v, i) => levels?.[i]?.value !== v)) return;
   if (checks.some(c => c.status === 'met' && !c.evidence.length || c.evidence.some(ref => !attempt.accepts(ref)))) return;
   const completion: TaskReview['completion'] = checks.some(c => c.status === 'missing') ? 'partial'
     : checks.some(c => c.status === 'uncertain') ? 'uncertain' : 'complete';

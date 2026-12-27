@@ -17,6 +17,34 @@ final class SandboxUserRPLTests: XCTestCase {
 
     #if DEBUG
     @MainActor
+    func testRecordOnlyCompiledOperandsImmediatelyBeforePhysicalEvaluation() async throws {
+        let pair = try SandboxROMPair(headless: true)
+        defer { pair.stop() }
+        let (route, _) = try await pair.prepareExperiment()
+        let sandbox = pair.sandbox
+        let checkpoint = try await sandbox.saveCheckpoint(on: route)
+        let empty = try await sandbox.run([.keys([.evaluate])], on: route)
+        XCTAssertEqual(empty.outcome, .romError)
+        XCTAssertNil(empty.evaluation)
+        let restored = try await sandbox.restore(checkpoint, on: route)
+        let original = try SandboxUserRPL.enter("12 3 + *")
+        let failed = try await sandbox.run(original + [.keys([.evaluate])], on: restored.route)
+        XCTAssertEqual(failed.outcome, .romError)
+        XCTAssertEqual(failed.evaluation?.body, "12 3 + *")
+        XCTAssertEqual(failed.evaluation?.depth, 0)
+        XCTAssertEqual(failed.evaluation?.position, failed.confirmed.count)
+        let reset = try await sandbox.restore(checkpoint, on: restored.route)
+        let retained = try await sandbox.run(SandboxUserRPL.enter("8 +"), on: reset.route)
+        XCTAssertNil(retained.evaluation)
+        let fixed = try SandboxUserRPL.enter("8 13 +")
+        let completed = try await sandbox.run(fixed + [SandboxUserRPL.evaluate], on: reset.route)
+        XCTAssertEqual(completed.evaluation?.body, "8 13 +")
+        XCTAssertEqual(completed.evaluation?.depth, 1)
+        XCTAssertEqual(completed.screen?.stack?.count, 2)
+        XCTAssertTrue(completed.screen?.display.text.contains("1: 21") == true)
+    }
+
+    @MainActor
     func testRecoverFailedProgramEditTheOriginalAndRunAnUnlistedCommand() async throws {
         let pair = try SandboxROMPair()
         defer { pair.stop() }

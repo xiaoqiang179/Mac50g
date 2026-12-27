@@ -3,6 +3,37 @@ import Mac50gHost
 
 /// A keyboard convenience for the RPN program editor. The ROM alone parses names, compiles and evaluates.
 enum SandboxUserRPL {
+    // Sample the actual operand immediately before EVAL, even inside a key batch.
+    // A confirmed EVAL edge alone cannot distinguish a program from an empty stack.
+    struct Evaluation: Encodable, Sendable {
+        let position: Int
+        let depth: Int
+        let body: String?
+
+        init?(_ screen: SandboxScreen, at position: Int) {
+            let display = screen.display
+            guard display.modifiers == 0, let stack = screen.stack,
+                  Location.levelOne.matches(display, top: stack.first) else { return nil }
+            self.position = position
+            depth = stack.count - 1
+            // Incomplete, remapped and truncated displays cannot establish a source.
+            let rows = display.text.components(separatedBy: "\n")
+            guard rows.count > 2, let flags = rows[1].split(separator: "}").last,
+                  !flags.contains("USR"), !flags.contains("1US"),
+                  let start = rows.lastIndex(where: { $0.hasPrefix("1:") }) else {
+                body = nil
+                return
+            }
+            let line = rows[start...].joined(separator: " ").dropFirst(2).trimmingCharacters(in: .whitespaces)
+            guard line.hasPrefix("«"), line.hasSuffix("»"), line.count <= 512,
+                  !line.contains("…"), !line.contains("..."), !line.contains("◄") else {
+                body = nil
+                return
+            }
+            body = line.dropFirst().dropLast().trimmingCharacters(in: .whitespaces)
+        }
+    }
+
     enum Location: String, Codable, Sendable {
         case levelOne, editor
 
