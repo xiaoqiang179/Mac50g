@@ -84,7 +84,7 @@ function inspectCurve(lcd, result) {
 
 // Verify measured output independently of the completion claim. A non-match requires
 // review of the indicated events, including equivalent expressions or unusual windows.
-export function auditSinePlot(rows, replay) {
+export function auditSinePlot(rows, replay, setup = []) {
   const steps = rows.filter(r => r.type === 'sandbox_step' && r.role === 'sandbox')
   const latest = steps.at(-1)
   const scope = ['runId', 'conversation', 'task', 'instance', 'session', 'revision', 'attempt']
@@ -114,7 +114,7 @@ export function auditSinePlot(rows, replay) {
   if (!result.bounds) {
     // A separate cold replay supplies only the window. Never infer it from a default
     // or insert a replay screen into the live trace. Check every original LCD pixel.
-    const batches = plotGestures(rows, graph.eventId)
+    const batches = plotGestures(rows, graph.eventId, setup)
     let copy
     try { copy = readLCD(replay.graph) } catch { /* Reject an unreadable replay. */ }
     if (window || !batches.length || !isDeepStrictEqual(batches, replay.gestures) || !isDeepStrictEqual(copy, lcd))
@@ -127,9 +127,14 @@ export function auditSinePlot(rows, replay) {
   return { ...result, verified: reason === 'matched', reason }
 }
 
-export function plotGestures(rows, graphEvent) {
-  const steps = rows.filter(r => r.type === 'sandbox_step' && r.eventId <= graphEvent)
-  if (steps[0]?.stage !== 'start' || steps[0].display?.kind !== 'prompt' ||
-      steps.some(s => s.attempt !== 1 || s.session !== steps[0].session || s.runId !== steps[0].runId)) return []
-  return steps.filter(s => s.confirmed?.length).map(s => s.confirmed)
+export function plotGestures(rows, graphEvent, setup = []) {
+  const all = rows.filter(r => r.type === 'sandbox_step' && r.eventId <= graphEvent)
+  // A restart really boots a clean machine. A restored checkpoint has no such replay base.
+  const restart = all.findLastIndex(s => s.stage === 'restart' && s.status === 'ok')
+  const steps = restart < 0 ? all : all.slice(restart)
+  const prefix = restart < 0 ? setup : []
+  if (!steps.length || (restart < 0 && steps[0].stage !== 'start') ||
+      steps[0].display?.kind !== (prefix.length ? 'mainStack' : 'prompt') ||
+      steps.some(s => s.attempt !== steps[0].attempt || s.session !== steps[0].session || s.runId !== steps[0].runId)) return []
+  return [...prefix, ...steps.filter(s => s.confirmed?.length).map(s => s.confirmed)]
 }

@@ -104,3 +104,19 @@ test('a separate window probe requires the exact cold inputs and reproduced grap
   rows[0].attempt = 2
   assert.equal(auditSinePlot(rows, replay).reason, 'replayMismatch')
 })
+
+test('only a new cold restart can discard the ready fixture before a replay', () => {
+  const rows = trace()
+  const probe = { graph: sine, window: rows[2].display.text, gestures: [[['soft6']]] }
+  rows.splice(2, 1)
+  rows[1].confirmed = [['soft6']]
+  rows.unshift({ ...rows[0], eventId: 1, stage: 'start', display: { kind: 'mainStack' } })
+  const setup = [[['mode']]]
+  assert.equal(auditSinePlot(rows, probe, setup).verified, false)
+  assert.equal(auditSinePlot(rows, { ...probe, gestures: [...setup, ...probe.gestures] }, setup).verified, true)
+  rows.splice(1, 0, { ...rows[0], stage: 'restart', display: { kind: 'prompt' } })
+  rows[0].session = 'old'
+  assert.equal(auditSinePlot(rows, probe, setup).verified, true)
+  rows[1].stage = 'restore'
+  assert.equal(auditSinePlot(rows, probe, setup).verified, false)
+})

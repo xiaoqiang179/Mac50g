@@ -1416,3 +1416,9 @@ Append corrections with a clear reference to the original claim. See the
 
 - Three S7 traces reached the requested angle setting but the screen classifier lost the main display. Accept the ROM's GRD status label, preserve the visible text and expose the existing GRAD unit to sequence checks. Keep ALG separate from a readable RPN stack.
 - The new HP 50g ROM test failed before the change, then passed in ALG and RPN. All 387 agent tests passed, including header parsing and absence of mode inference from an incomplete header. The frozen live scores predate this fix.
+
+## 2026-12-27 — 0741 — Match starting conditions and replay observed inputs
+
+- Add a separate ready sandbox arm. Use real keys to reach the isolated foreground fixture's empty RPN stack, RAD, DEC and empty printer before starting a fresh model task. Keep the original cold trials separate. Handle clean restarts during offline graph replay.
+- Allow opt-in prefix inspection through the packaged helper on a clean ROM. Replayed five matching frames around a disputed debug result. An empty-stack EVAL produced the observed argument error. The claimed original program was absent.
+- Seven plot tests and five selected Swift screen and replay tests passed. The packaged graph and window text matched the earlier probe. All fifteen completed ready trials matched the foreground's initial display text, stack depth and tape length.

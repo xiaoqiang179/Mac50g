@@ -11,10 +11,30 @@ import { SandboxSession } from '../packages/mac50g-agent/dist/src/sandbox/sessio
 import { meteredFlash } from './flash.mjs'
 import { taskFor } from './s7-cases.mjs'
 import { checkIsolation } from './sandbox-isolation.mjs'
+import { rpnDec } from './host.mjs'
 
 const path = process.env.MAC50G_SANDBOX_EVAL_DIR
 const trial = process.env.MAC50G_S7_TRIAL
 const write = (file, data) => writeFileSync(join(path, file), JSON.stringify(data) + '\n', { flag: 'wx', mode: 0o600 })
+
+// Match the foreground fixture before starting a different, model-controlled task.
+// Never add preparation messages, setup keys or their receipts to that task.
+async function prepare(sandbox) {
+  const setup = sandbox.begin()
+  const boot = await setup.perform({ action: 'start' })
+  assert.equal(boot.display.kind, 'prompt')
+  for (const keys of [['soft6'], ['soft6'], rpnDec]) {
+    const screen = await setup.perform({ action: 'run', segments: [{ gestures: keys.map(key => ({ key })) }] })
+    assert.deepEqual(screen.confirmed, keys.map(key => [key]))
+  }
+  const { display, stack, printer, image } = setup.latest
+  assert.equal(display.kind, 'mainStack')
+  assert.match(display.text, /^RAD .*DEC R=/)
+  assert.equal(display.modifiers, 0)
+  assert.equal(stack.depth, 0)
+  assert.equal(printer.bytes, 0)
+  return { display, stack, image, bytes: printer.bytes }
+}
 
 async function main() {
   const foreground = process.argv[2] === '--live-foreground'
@@ -27,9 +47,10 @@ async function main() {
     const info = lstatSync(dir)
     assert(info.isDirectory() && (info.mode & 0o777) === 0o700 && info.uid === process.getuid())
   }
-  const { task, round, intent } = taskFor(trial)
-  const arm = foreground ? 'foreground' : 'sandbox'
-  const name = arm + '-' + trial
+  const ready = !foreground && trial?.startsWith('ready')
+  const { task, round, intent } = taskFor(ready ? trial.slice(5) : trial)
+  const arm = foreground ? 'foreground' : ready ? 'ready' : 'sandbox'
+  const name = [arm, task, round].join('-')
   const language = 'zh-Hans'
   const options = { maxIterations: 48, timeoutMs: 600_000, vision: true }
   const apiKey = readFileSync(new URL('../../deepseek-apikey.txt', import.meta.url), 'utf8').trim()
@@ -53,13 +74,17 @@ async function main() {
   const header = { task, round, arm, file: basename(log.file), runId: log.runId }
   write(name + '.start.json', header)
   const forbidden = async () => assert.fail('Unexpected foreground access')
-  const start = performance.now()
+  let start = performance.now()
   let result, audit, failure
   try {
     if (foreground) {
       const { runForeground } = await import('./s7-foreground.mjs')
       ;({ result, audit } = await runForeground({ intent, provider, log, language, options }))
     } else {
+      if (ready) {
+        audit = { before: await prepare(sandbox) }
+        start = performance.now()
+      }
       result = await runAssistant({ intent, provider, log, language, sandbox, sandboxOnly: true, options,
         sequenceReview: { confirm: forbidden }, openCalculator: forbidden, confirmClear: forbidden })
     }
