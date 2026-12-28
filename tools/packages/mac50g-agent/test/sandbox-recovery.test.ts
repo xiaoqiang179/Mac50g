@@ -30,7 +30,7 @@ function experiment(...replies: Array<Reply | (() => Reply)>) {
         rows.push({ type, ...fields });
       } },
     provider: createProvider('deepseek', {
-      apiKey: 'synthetic', model: 'deepseek-v4-flash',
+      apiKey: 'synthetic', baseURL: 'https://compatible.invalid/v1', model: 'deepseek-v4-flash',
       async fetch(_, init) {
         bodies.push(JSON.parse(String(init?.body)));
         const next = replies.shift();

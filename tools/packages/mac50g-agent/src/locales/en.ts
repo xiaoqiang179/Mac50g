@@ -62,6 +62,9 @@ export const en = {
     missingModels: 'Missing provider or API key.',
     unknownProvider: 'Unknown provider.',
     busy: 'An AI task is already running.',
+    modelsTimeout: 'The model list request timed out.',
+    modelsNetwork: 'Could not connect to the model provider.',
+    modelsInvalid: 'The provider returned an invalid model list.',
     modelList: (status: number) => 'Could not load the model list (HTTP ' + status + ').',
   },
   modelErrors: {

@@ -545,23 +545,49 @@ Truncated output or a missing normal end frame disqualifies every tool call in t
 response, even if the accumulated JSON parses successfully. Recovery uses the same
 task budget.
 
-The [model list](../tools/packages/mac50g-agent/src/providers/models.ts) specifies
-admitted models and vision capabilities. The server checks the model selection before
-creating a device client. The SDK checks image support again before sending images
-and validates the model reported in the response. Apply these checks to compatible
-endpoints as well. The client can verify the protocol and the service's reported
-information, but cannot establish how the service reasons internally.
+The [endpoint resolver](../tools/packages/mac50g-agent/src/providers/endpoints.ts)
+selects one protocol for the configured service. [Discovery](../tools/packages/mac50g-agent/src/providers/discovery.ts)
+reads the provider's catalog. The [capability table](../tools/packages/mac50g-agent/src/providers/models.ts)
+matches exact model IDs to protocols with reasoning and local function calling, and
+checks image support separately. List unknown IDs and incompatible protocols separately.
+A successful catalog with no compatible model is distinct from a failed request.
+The first compatible entry is the default only when the selection is empty.
 
-| API | Default when no model is specified | [Outbound reasoning settings](../tools/packages/mac50g-agent/src/providers/sdk.ts) |
+The server checks the model and protocol before creating a device client. The SDK
+adapter checks vision before sending any image and validates the reported model before
+accepting an answer or call. These checks also apply to custom endpoints. They cannot
+establish how a service reasons internally. Never retry an inference on a different
+endpoint or switch protocols on failure.
+
+| API | Default for an empty selection | [Outbound settings](../tools/packages/mac50g-agent/src/providers/sdk.ts) |
 | --- | --- | --- |
-| [DeepSeek Chat Completions](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode) | `deepseek-flash` | `thinking.type=enabled`. Preserve `reasoning_content` across tool turns. |
-| [OpenAI Chat Completions](https://developers.openai.com/api/docs/models/gpt-5-mini) | `gpt-5-mini` | `reasoning_effort=medium`. Limit output with `max_completion_tokens`. |
+| [OpenAI Responses](https://developers.openai.com/api/docs/guides/migrate-to-responses) | `gpt-5.4-mini` | `reasoning.effort=medium`, `store=false`, `parallel_tool_calls=false`. Return encrypted reasoning with the original assistant items. |
+| [DeepSeek Responses](https://api-docs.deepseek.com/guides/responses_api/) | `deepseek-flash` | `reasoning.effort=high`. Use the system role. Replay plaintext reasoning for the associated call. Omit unsupported persistence and include options. |
 | [Claude Messages](https://platform.claude.com/docs/en/build-with-claude/extended-thinking) | `claude-haiku-4-5-20251001` | `thinking.type=enabled` with a 4,096-token reasoning budget. Preserve signatures across tool turns. |
+| Custom OpenAI or DeepSeek Chat Completions | Same provider defaults | OpenAI uses `reasoning_effort=medium` and `max_completion_tokens`. DeepSeek uses `thinking.type=enabled` and `reasoning_content`. |
+
+The [Responses adapter](../tools/packages/mac50g-agent/src/providers/responses.ts)
+uses the Vercel OpenAI SDK for both Responses providers. Keep accepted exchanges in
+the local tool loop. Never use a remote conversation ID to restore discarded or
+rolled-back work. Pair each tool result, including manual and LCD images, with its
+`call_id` in `function_call_output`. The Chat Completions adapter still follows text
+results with labelled images. Discard private replay when crossing protocol boundaries
+and before writing debug events. A new user turn continues to use bounded visible
+history and the host's own checkpoints.
+
+Require a successful terminal event and matching, completed function items. DeepSeek
+can return parallel calls even when the caller requests serial execution. The local
+loop checks for exactly one call before dispatch and retains all review and approval
+rules. The [OpenAI](../tools/packages/mac50g-agent/test/openai-responses.test.ts) and
+[DeepSeek](../tools/packages/mac50g-agent/test/deepseek-responses.test.ts) tests
+exercise serialized requests and simulated streams. They do not establish live
+model access or device performance.
 
 The per-response limit is 16,384 output tokens, including reasoning and tool
 arguments. If the provider omits reasoning usage, leave the separate reasoning and
 answer counts unknown. The [Flash evaluation](../tools/evals/README.md#flash-budget-and-offline-reports)
-continues to request the compatibility name `deepseek-v4-flash`. Reserve the maximum
+pins Chat Completions and the compatibility name `deepseek-v4-flash` to reproduce
+the existing budget checks. Reserve the maximum
 cost before each request and stop when funds are insufficient. Unsent requests do
 not count as model calls.
 

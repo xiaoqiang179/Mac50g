@@ -73,7 +73,8 @@ export function meteredFlash({ apiKey, path, yuan, send = fetch, onCharge }) {
     onCharge?.(cost(input, output) - reserve)
   }
   const provider = createProvider('deepseek', {
-    apiKey, model, baseURL: 'https://api.deepseek.com',
+    // Keep prior budget receipts and the frozen Chat Completions comparison reproducible.
+    apiKey, model, baseURL: 'https://api.deepseek.com', legacyChat: true,
     fetch: async (url, options) => {
       const data = JSON.parse(options.body)
       // Validate the outgoing request against the SDK reservation. Never relax the limits or disable thinking.

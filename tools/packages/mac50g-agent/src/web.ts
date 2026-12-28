@@ -19,6 +19,8 @@ import {
 } from './conversation-log.js';
 import type { AgentEvent } from './events.js';
 import { Mac50gMCPClient } from './mcp-client.js';
+import { endpointFor } from './providers/endpoints.js';
+import { DiscoveryError } from './providers/discovery.js';
 import { ModelError, ModelListError, requireModel } from './providers/models.js';
 import { createProvider, type ProviderName } from './providers/factory.js';
 import { SandboxFailure, type SandboxConnection } from './sandbox/client.js';
@@ -378,7 +380,8 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       if (body.sandboxOnly && !options.sandbox) {
         return writeJSON(res, 400, { code: 'unavailable', error: localText(language).sandbox.unavailable });
       }
-      if (typeof body.intent !== 'string' || !body.intent || !body.apiKey || !body.provider) {
+      if (typeof body.intent !== 'string' || !body.intent || typeof body.apiKey !== 'string' || !body.apiKey ||
+          !body.provider || (body.baseURL != null && typeof body.baseURL !== 'string')) {
         writeJSON(res, 400, { code: 'missingFields', error: text.missingRun });
         return;
       }
@@ -389,7 +392,8 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       // Check model eligibility before session, device, or resume access. Ignore legacy reasoning flags.
       let model: string;
       try {
-        model = requireModel(body.provider, body.model, body.vision === true || body.sandboxOnly === true);
+        model = requireModel(body.provider, body.model, body.vision === true || body.sandboxOnly === true,
+          endpointFor(body.provider, body.baseURL).protocol);
       } catch (error) {
         if (!(error instanceof ModelError)) throw error;
         return writeJSON(res, 400, { code: error.code, error: error.localized(language) });
@@ -499,8 +503,9 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
     if (req.method === 'POST' && req.url === '/api/models') {
       const request = await readRequest<{ language?: string; provider?: string; apiKey?: string; baseURL?: string }>(req, res);
       if (!request) return;
-      const { body, language, text } = request;
-      if (!body.provider || !body.apiKey) {
+      const { body, text } = request;
+      if (!body.provider || typeof body.apiKey !== 'string' || !body.apiKey ||
+          (body.baseURL != null && typeof body.baseURL !== 'string')) {
         writeJSON(res, 400, { code: 'missingFields', error: text.missingModels });
         return;
       }
@@ -508,23 +513,28 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         writeJSON(res, 400, { code: 'unknownProvider', error: text.unknownProvider });
         return;
       }
+      const loading = new AbortController();
+      const cancel = () => loading.abort();
+      res.on('close', cancel);
       try {
-        const provider = (sequenceTrial ? providerFor : createProvider)(body.provider as ProviderName, {
+        if (res.destroyed) return;
+        const provider = providerFor(body.provider, {
           apiKey: body.apiKey,
           baseURL: body.baseURL || undefined,
         });
-        const models = await provider.listModels();
-        if (!models.length) {
-          const error = new ModelError('unsupported_reasoning_model');
-          return writeJSON(res, 400, { code: error.code, error: error.localized(language) });
-        }
-        writeJSON(res, 200, { models });
+        const catalog = provider.discoverModels ? await provider.discoverModels(loading.signal)
+          : { models: await provider.listModels() };
+        writeJSON(res, 200, catalog);
       } catch (error) {
-        writeJSON(res, 500, {
-          code: 'modelsFailed',
-          error: error instanceof ModelListError ? text.modelList(error.status)
-            : error instanceof Error ? error.message : String(error),
-        });
+        if (loading.signal.aborted) return;
+        if (error instanceof ModelListError) {
+          return writeJSON(res, 500, { code: 'modelsFailed', status: error.status, error: text.modelList(error.status) });
+        }
+        // Never return a raw SDK error, which may contain URLs or provider output.
+        const code = error instanceof DiscoveryError ? error.code : 'modelsNetwork';
+        writeJSON(res, code === 'modelsTimeout' ? 504 : 502, { code, error: text[code] });
+      } finally {
+        res.off('close', cancel);
       }
       return;
     }

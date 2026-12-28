@@ -1570,3 +1570,10 @@ Append corrections with a clear reference to the original claim. See the
 
 - Show Responses input, instructions, function outputs, attached images, limits and reasoning effort in request details and comparisons. Strip private replay before observers and redact reasoning items, encrypted fields and signatures on write and read.
 - The isolated trace changes passed 22 Node tests and 16 targeted Swift tests. The serial Swift trace suite passed with one opt-in skip. Parallel execution exposed a shared-language assertion in TraceSandboxTests. These fixtures check decoding and rendering data without sending a model request.
+
+## 2026-12-28 — 0768 — Use Responses for OpenAI and DeepSeek and discover models by protocol
+
+- Resolve the service URL, wire protocol and exact model capabilities separately. Use the Vercel OpenAI adapter for first-party Responses, keep Claude Messages, and preserve Chat Completions for existing custom endpoints and the frozen Flash evaluation. Do not retry failed inference on another protocol.
+- Replace the retired official OpenAI default with GPT-5.4 mini. Return eligible IDs and unavailable reasons separately, paginate without forwarding credentials to another URL, and bound discovery to 15 seconds with one transport retry per page. Abort abandoned requests. Report HTTP, format, network and timeout failures without provider payloads.
+- Bind image results and private replay to accepted tool calls. Check completion, call identities, cancellation, capabilities and usage. Preserve the host's serial execution and authorization rules. Reject an incomplete second item even if the stream later reports completion.
+- The workspace build, type checks, 433 agent tests, 47 shared and MCP tests, 202 offline evaluation tests (three skipped), Swift build and serial Swift suite passed. The isolated AppKit/WebKit debugger routing check and bundled license collection passed. HTTP fixtures exercised the actual SDK. No real provider completion or paid evaluation ran.

@@ -61,6 +61,9 @@ export const zhHans: typeof en = {
     missingModels: '缺少 provider / apiKey',
     unknownProvider: '未知模型提供商。',
     busy: '已有 AI 任务在运行。',
+    modelsTimeout: '获取模型列表超时。',
+    modelsNetwork: '无法连接到模型供应商。',
+    modelsInvalid: '供应商返回的模型列表格式无效。',
     modelList: (status: number) => '获取模型列表失败（HTTP ' + status + '）',
   },
   modelErrors: {

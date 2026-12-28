@@ -51,7 +51,7 @@ for (const name of ['claude', 'openai', 'deepseek'] as const) {
   test(`${name} keeps first-turn source text and figures and pairs full step stacks and LCD by call ID on the next turn`, async () => {
     const requests: Request[] = [];
     const provider = createProvider(name, {
-      apiKey: 'test-key',
+      apiKey: 'test-key', baseURL: 'https://compatible.invalid/v1',
       fetch: async (url, init) => {
         requests.push(new Request(url, init));
         return response(name, requests.length === 1);
@@ -110,7 +110,7 @@ for (const name of ['claude', 'openai', 'deepseek'] as const) {
 
 test('Text-only reasoning models stop before sending requests containing manual images or LCD frames', async t => {
   const fetch = t.mock.fn(async () => response('deepseek', false));
-  const provider = createProvider('deepseek', { apiKey: 'test', model: 'deepseek-v4-pro', fetch });
+  const provider = createProvider('deepseek', { apiKey: 'test', model: 'deepseek-v4-pro', baseURL: 'https://compatible.invalid/v1', fetch });
   const content: ContentPart[] = [{ type: 'text', text: original }, { type: 'image', mediaType: 'image/png', data: figure }];
   for (const message of [
     { role: 'user', content },

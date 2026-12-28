@@ -8,6 +8,8 @@ export interface ToolCall {
 
 /** Provider fields to replay verbatim on the next turn. Keep UI deltas separate. */
 export interface AssistantReplay {
+  provider?: import('./models.js').ProviderName;
+  protocol?: import('./endpoints.js').Protocol;
   assistant?: import("ai").AssistantModelMessage;
   reasoningContent?: string;
 }
@@ -66,6 +68,8 @@ export interface LLMStreamCallbacks {
 
 export interface LLMProvider {
   readonly name: string;
+  readonly protocol?: import('./endpoints.js').Protocol;
+  discoverModels?(signal?: AbortSignal): Promise<import('./models.js').ModelCatalog>;
   /** Actual model name for the conversation trace. */
   readonly model?: string;
   complete(params: {

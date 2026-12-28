@@ -1,5 +1,6 @@
 import type { AssistantModelMessage, ModelMessage, UserModelMessage } from 'ai';
-import type { ProviderName } from './factory.js';
+import type { ProviderName } from './models.js';
+import type { Protocol } from './endpoints.js';
 import type { ConversationMessage } from './provider.js';
 
 function userMessage({ content }: Extract<ConversationMessage, { role: 'user' }>): UserModelMessage {
@@ -8,11 +9,13 @@ function userMessage({ content }: Extract<ConversationMessage, { role: 'user' }>
     : { type: 'image', image: part.data, mediaType: part.mediaType }) };
 }
 
-function assistantMessage(name: ProviderName, message: Extract<ConversationMessage, { role: 'assistant' }>): AssistantModelMessage {
+function assistantMessage(name: ProviderName, protocol: Protocol, message: Extract<ConversationMessage, { role: 'assistant' }>): AssistantModelMessage {
   // Reasoning fields are provider-specific. Never replay them as an
   // ordinary answer to a different provider.
-  if (name === 'claude' && message.replay?.assistant) return message.replay.assistant;
-  const reasoning = name === 'deepseek' && message.replay?.reasoningContent;
+  const replay = message.replay;
+  if (replay?.assistant && replay.provider === name && replay.protocol === protocol) return replay.assistant;
+  const reasoning = name === 'deepseek' && protocol === 'chat' && replay?.protocol !== 'responses' &&
+    replay?.reasoningContent;
   return {
     role: 'assistant',
     content: [
@@ -25,18 +28,18 @@ function assistantMessage(name: ProviderName, message: Extract<ConversationMessa
   };
 }
 
-export function modelMessages(history: ConversationMessage[], name: ProviderName): ModelMessage[] {
+export function modelMessages(history: ConversationMessage[], name: ProviderName, protocol: Protocol): ModelMessage[] {
   const messages: ModelMessage[] = [];
   // Chat Completions tool content is text. Pair all results for this turn before appending the screenshots.
   const screenshots: UserModelMessage[] = [];
   for (const item of history) {
     if (item.role !== 'tool_result') {
-      messages.push(...screenshots.splice(0), item.role === 'user' ? userMessage(item) : assistantMessage(name, item));
+      messages.push(...screenshots.splice(0), item.role === 'user' ? userMessage(item) : assistantMessage(name, protocol, item));
       continue;
     }
     const { content, name: toolName, toolCallId } = item;
     const result = { type: 'tool-result' as const, toolName, toolCallId };
-    if (typeof content !== 'string' && name === 'claude') {
+    if (typeof content !== 'string' && protocol !== 'chat') {
       const value = content.map(part => part.type === 'text' ? part : { ...part, type: 'image-data' as const });
       messages.push({ role: 'tool', content: [{ ...result, output: { type: 'content', value } }] });
       continue;

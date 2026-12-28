@@ -261,7 +261,7 @@ test("Reasoning stays enabled and API rejection, unavailable models, and empty t
       listTools: async () => [], callTool: async () => assert.fail("Unexpected device call"), close: async () => {},
     }),
     createProvider: (name, options) => createProvider(name, {
-      ...options,
+      ...options, baseURL: "https://compatible.invalid/v1",
       fetch: async (url, init) => {
         requests.push(new Request(url, init));
         if (requests.length <= 2) return Response.json({ error: { message: "unsupported thinking" } },
@@ -386,4 +386,34 @@ test("Request and model list failures honor the language without allowing client
   }
   assert.equal(devices, 0);
   assert.equal(models, 3);
+});
+
+test('Model discovery distinguishes successful empty, unsupported, malformed and denied catalogs without device access', async t => {
+  const replies = [
+    Response.json({ data: [] }),
+    Response.json({ data: [{ id: 'future' }] }),
+    Response.json({ data: [{ id: 'gpt-6.1-terra' }, { id: 'gpt-5.4-mini' }] }),
+    Response.json({ error: 'private' }, { status: 403 }),
+    new Response('private'),
+  ];
+  const server = await startWebServer({
+    port: 0, socketPath: '', serverEntry: '', webDist: logDirectory, maxIterations: 1,
+    createProvider: (name, options) => createProvider(name, { ...options,
+      fetch: async () => replies.shift() ?? assert.fail('Unexpected retry'),
+    }),
+    createMCPClient: () => assert.fail('Unexpected device access'),
+  });
+  t.after(() => server.close());
+  async function list() {
+    const res = await fetch(server.url + '/api/models', {
+      method: 'POST', body: JSON.stringify({ provider: 'openai', apiKey: 'fixture', language: 'en',
+        baseURL: 'https://api.openai.com/v1' }),
+    });
+    return res.json();
+  }
+  assert.deepEqual(await list(), { models: [], unavailable: [] });
+  assert.deepEqual(await list(), { models: [], unavailable: [{ id: 'future', reason: 'unverified' }] });
+  assert.deepEqual(await list(), { models: ['gpt-5.4-mini', 'gpt-6.1-terra'], unavailable: [] });
+  assert.deepEqual(await list(), { code: 'modelsFailed', status: 403, error: 'Could not load the model list (HTTP 403).' });
+  assert.deepEqual(await list(), { code: 'modelsInvalid', error: 'The provider returned an invalid model list.' });
 });

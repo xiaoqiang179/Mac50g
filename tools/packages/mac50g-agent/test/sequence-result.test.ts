@@ -75,7 +75,7 @@ test('Tools and web events share one result schema and only the model receives a
   assert.ok(!JSON.stringify(event).includes(image.data));
   assert.deepEqual(message.content, [{ type: 'text', text: JSON.stringify(value) }, image]);
   for (const provider of ['claude', 'openai', 'deepseek'] as const) {
-    const encoded = modelMessages([message], provider);
+    const encoded = modelMessages([message], provider, provider === 'claude' ? 'messages' : 'chat');
     assert.equal(JSON.stringify(encoded).split(image.data).length, 2);
     assert.equal(encoded[0].role, 'tool');
     assert.equal(encoded.length, provider === 'claude' ? 1 : 2);
