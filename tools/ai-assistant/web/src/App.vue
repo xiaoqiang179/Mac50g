@@ -10,14 +10,15 @@ import { usePreferredDark } from '@vueuse/core'
 import { computed, onScopeDispose, reactive, ref, shallowRef, toRefs, watch } from 'vue'
 import ConfirmationPanel from './components/ConfirmationPanel.vue'
 import EvidencePanel from './components/EvidencePanel.vue'
+import ModelOptions from './components/ModelOptions.vue'
 import TaskProgressPanel from './components/TaskProgressPanel.vue'
 import ToolCallCard from './components/ToolCallCard.vue'
 import MarkdownContent from './components/MarkdownContent.vue'
 import { calculationSuggestions, feedbackText, language, requestFailure, t, type Feedback } from './i18n'
-import { fetchModels, sendConfirmation, streamRun, type ApprovalMode, type ModelCatalog } from './stream'
+import { clientHeaders, fetchModels, probeModel, sendConfirmation, streamRun, type ApprovalMode, type ModelCatalog, type ModelCapabilities } from './stream'
 import { applyActivityEvent, completeMessage, finishRun, projectEvidence, requestHistory } from './activity'
 import { createCredentialStore, useProviderCredential } from './credential-store'
-import { nativeSettingsBridge, PROVIDERS, restoreSettings } from './settings-store'
+import { inferenceOptions, nativeSettingsBridge, PROVIDERS, restoreSettings, type AssistantSettings } from './settings-store'
 import type { ChatMessage, Confirmation, ProviderName, RunPayload, StreamEvent } from './types'
 
 const suggestions = computed(calculationSuggestions)
@@ -33,6 +34,18 @@ const discovery = shallowRef<{ controller: AbortController; result: Promise<void
 const modelsLoading = computed(() => !!discovery.value)
 const modelFailure = ref<Feedback>()
 const modelsError = computed(() => feedbackText(modelFailure.value))
+const testing = shallowRef<AbortController>()
+const authorizingTest = ref(false)
+const typedModel = ref(false)
+const probeFailure = ref<Feedback>()
+const probeEvidence = ref<ModelCapabilities>()
+const capabilities = computed(() => {
+  const known = catalog.value?.capabilities
+  const id = model.value.trim()
+  return probeEvidence.value ?? (known && Object.hasOwn(known, id) ? known[id] : undefined)
+})
+const invalidBudget = computed(() => [settings.maxOutputTokens, ...Object.values(settings.budget ?? {})]
+  .some(limit => limit !== undefined && (!Number.isSafeInteger(limit) || limit <= 0)))
 const messages = ref<ChatMessage[]>([])
 const conversationId = uid()
 // Each new conversation starts in manual mode. History and preferences cannot select an execution mode.
@@ -77,14 +90,19 @@ let approvals: AbortController | undefined
 
 // Switch the endpoint and selection with the credential, before persisting the new provider.
 // Reading saved settings bypasses this setter so the original endpoint survives startup.
-const selections = new Map<ProviderName, { model: string; baseURL: string }>()
+const selections = new Map<ProviderName, AssistantSettings>()
 const provider = computed({
   get: () => settings.provider,
   set(name: ProviderName) {
     if (name === settings.provider) return
-    selections.set(settings.provider, { model: model.value, baseURL: baseURL.value })
+    typedModel.value = false
+    selections.set(settings.provider, restoreSettings(settings))
     const previous = selections.get(name)
-    Object.assign(settings, { provider: name, model: previous?.model ?? '', baseURL: previous?.baseURL ?? '' })
+    Object.assign(settings, {
+      provider: name, model: previous?.model ?? '', baseURL: previous?.baseURL ?? '',
+      vision: previous?.vision ?? false, stream: previous?.stream, protocol: previous?.protocol,
+      reasoningEffort: previous?.reasoningEffort,
+    })
     void selectProvider(name)
   },
 })
@@ -118,8 +136,9 @@ async function loadSettings(): Promise<string | undefined> {
 }
 
 function saveSettings(): void {
-  if (settingsBridge) void settingsBridge.write({ ...settings })
-  else localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
+  const preferences = restoreSettings(settings)
+  if (settingsBridge) void settingsBridge.write(preferences)
+  else localStorage.setItem(STORAGE_KEY, JSON.stringify(preferences))
   if (settingsBridge) localStorage.removeItem(STORAGE_KEY)
 }
 
@@ -135,7 +154,8 @@ async function prepareCredential(): Promise<string | undefined> {
   return key
 }
 
-const needsRefresh = computed(() => !catalog.value && !modelFailure.value && !modelsLoading.value && !!apiKey.value?.trim())
+const needsRefresh = computed(() => !catalog.value && !modelFailure.value && !modelsLoading.value
+  && !typedModel.value && !probeEvidence.value && !!apiKey.value?.trim())
 const modelNotice = computed(() => {
   if (modelsError.value) return modelsError.value
   if (catalog.value && !models.value.length) return t(unavailable.value.length ? 'modelsUnavailable' : 'modelsEmpty')
@@ -147,7 +167,7 @@ const modelPlaceholder = computed(() => {
   if (apiKey.value === '') return t('keyMissing')
   if (catalog.value && model.value && !models.value.includes(model.value)) {
     const item = unavailable.value.find(item => item.id === model.value)
-    return item ? `${model.value} · ${t(item.reason === 'unverified' ? 'modelUnverified' : 'modelUnsupported')}`
+    return item ? `${model.value} · ${t(item.reason === 'unverified' ? 'unverifiedLabel' : 'modelUnsupported')}`
       : t('unlistedModel', model.value)
   }
   return model.value || t('defaultModel')
@@ -167,6 +187,7 @@ async function loadModels(key: string, signal: AbortSignal) {
   modelFailure.value = undefined
   try {
     const list = await fetchModels({
+      ...inferenceOptions(settings), budget: restoreSettings(settings).budget,
       language: language.value,
       provider: provider.value,
       apiKey: key,
@@ -174,6 +195,7 @@ async function loadModels(key: string, signal: AbortSignal) {
     }, signal)
     if (signal.aborted) return
     catalog.value = list
+    probeEvidence.value = undefined
     // A compatible alias may be missing from the list. Only the user can change the selection.
     if (list.models.length > 0 && !model.value.trim())
       model.value = list.models[0]
@@ -192,20 +214,59 @@ async function requestModels(): Promise<void> {
   if (await prepareCredential()) await refreshModels()?.result
 }
 
+function changeModelSettings(values: Partial<AssistantSettings>) {
+  if ('model' in values) typedModel.value = !!values.model?.trim()
+  Object.assign(settings, values)
+}
+
+async function testModel() {
+  if (authorizingTest.value || testing.value || settingsBusy.value || running.value || modelsLoading.value || invalidBudget.value || !model.value.trim()) return
+  const prior = restoreSettings(settings)
+  const action = cancellation
+  authorizingTest.value = true
+  const key = await prepareCredential()
+  authorizingTest.value = false
+  if (!key || action !== cancellation || JSON.stringify(prior) !== JSON.stringify(restoreSettings(settings))) return
+  probeFailure.value = undefined
+  probeEvidence.value = undefined
+  const attempt = new AbortController()
+  testing.value = attempt
+  try {
+    const result = await probeModel({
+      ...inferenceOptions(prior), budget: prior.budget, provider: prior.provider, model: prior.model.trim(),
+      language: language.value, baseURL: prior.baseURL.trim() || undefined, apiKey: key, approved: true,
+    }, attempt.signal)
+    if (!attempt.signal.aborted) probeEvidence.value = result
+  }
+  catch (error) {
+    if (!attempt.signal.aborted) probeFailure.value = requestFailure(error, 'modelsFailed')
+  }
+  finally {
+    if (testing.value === attempt) testing.value = undefined
+  }
+}
+
 function toggleSettings() {
+  if (showSettings.value && (invalidBudget.value || testing.value)) return
   showSettings.value = !showSettings.value
   if (!showSettings.value && needsRefresh.value) refreshModels()
 }
 
 // Invalidate immediately, but never send partial keys or endpoints while the user edits.
-watch([provider, apiKey, baseURL], () => {
+watch([model, provider, apiKey, baseURL, vision, () => settings.stream, () => settings.protocol, () => settings.reasoningEffort], () => {
+  testing.value?.abort()
+  testing.value = undefined
+  probeEvidence.value = undefined
+  probeFailure.value = undefined
+}, { flush: 'sync' })
+watch([provider, apiKey, baseURL, vision, () => settings.stream, () => settings.protocol, () => settings.reasoningEffort], () => {
   discovery.value?.controller.abort()
   discovery.value = undefined
   catalog.value = undefined
   modelFailure.value = undefined
 }, { flush: 'sync' })
 watch(settings, () => {
-  if (settingsReady.value) saveSettings()
+  if (settingsReady.value && !invalidBudget.value) saveSettings()
 })
 
 function handleEvent(msg: ChatMessage, event: StreamEvent): void {
@@ -255,14 +316,15 @@ function handleEvent(msg: ChatMessage, event: StreamEvent): void {
 
 async function onSubmit(message: PromptInputMessage): Promise<boolean> {
   const intent = message.text.trim()
-  if (!intent || running.value) return false
+  if (!intent || running.value || testing.value || invalidBudget.value) return false
   const attempt = cancellation
   // Do not let a deferred credential read or discovery redirect the submitted draft.
   const mode = approvalMode.value
   const name = provider.value
   const endpoint = baseURL.value
   const enteredKey = apiKey.value
-  const includeImage = vision.value
+  const options = inferenceOptions(settings)
+  const budget = restoreSettings(settings).budget
   const key = await prepareCredential()
   if (attempt !== cancellation || !key || running.value || name !== provider.value || endpoint !== baseURL.value
     || (enteredKey !== undefined && enteredKey !== apiKey.value)) return false
@@ -274,7 +336,8 @@ async function onSubmit(message: PromptInputMessage): Promise<boolean> {
       || name !== provider.value || endpoint !== baseURL.value || key !== apiKey.value?.trim()) return false
   }
   else if (needsRefresh.value) refreshModels()
-  await sendTurn(intent, {
+  if (JSON.stringify(options) !== JSON.stringify(inferenceOptions(settings))) return false
+  return sendTurn(intent, {
     conversationId,
     language: language.value,
     intent,
@@ -283,12 +346,12 @@ async function onSubmit(message: PromptInputMessage): Promise<boolean> {
     apiKey: key,
     model: model.value.trim(),
     baseURL: endpoint.trim() || undefined,
-    vision: includeImage,
+    ...options, budget,
   }, mode)
-  return true
 }
 
 async function sendTurn(intent: string, payload: RunPayload, mode: ApprovalMode) {
+  const start = messages.value.length
   const msg = reactive<ChatMessage>({ id: uid(), role: 'assistant', text: '', activity: [] })
   messages.value.push({ id: uid(), role: 'user', text: intent, activity: [] }, msg)
   running.value = true
@@ -304,13 +367,21 @@ async function sendTurn(intent: string, payload: RunPayload, mode: ApprovalMode)
     }, controller.signal, { mode, signal: permit })
   }
   catch (err) {
+    const failure = requestFailure(err, 'runFailed')
+    if (failure.code === 'modelUnverified' || failure.code === 'modelUnsupported') {
+      // Admission failed before dispatch. Return the original draft without adding a failed exchange.
+      messages.value.splice(start, 2)
+      runFailure.value = failure
+      showSettings.value = true
+      return false
+    }
     const e = err as Error
     if (permit.aborted || e.name === 'AbortError') {
       msg.stopped = { code: 'cancelled', message: t('cancelled') }
       msg.text = msg.text || msg.stopped.message
     }
     else {
-      runFailure.value = requestFailure(err, 'runFailed')
+      runFailure.value = failure
       msg.error = runFailure.value
     }
   }
@@ -326,11 +397,13 @@ async function sendTurn(intent: string, payload: RunPayload, mode: ApprovalMode)
     controller = null
     approvals = undefined
   }
+  return true
 }
 
 async function cancel(takeover = false): Promise<void> {
   // Invalidate submissions still waiting for Keychain or discovery before they acquire a run.
   cancellation++
+  testing.value?.abort()
   if (takeover) {
     approvalMode.value = 'manual'
     takingOver.value = running.value
@@ -344,7 +417,7 @@ async function cancel(takeover = false): Promise<void> {
   const fallback = setTimeout(() => current.abort(), 5000)
   current.signal.addEventListener('abort', () => clearTimeout(fallback), { once: true })
   try {
-    const reply = await fetch('/api/cancel', { method: 'POST', signal: current.signal, redirect: 'error' })
+    const reply = await fetch('/api/cancel', { method: 'POST', headers: clientHeaders, signal: current.signal, redirect: 'error' })
     if (!reply.ok) current.abort()
   }
   catch { current.abort() }
@@ -399,7 +472,7 @@ void initializeSettings()
 
     <section
       v-if="showSettings"
-      class="max-h-[40dvh] overflow-y-auto bg-card px-4 py-3"
+      class="max-h-[50dvh] overflow-y-auto bg-card px-4 py-3"
       :class="settingsBridge ? 'order-1 border-t' : 'border-b'"
       :aria-label="t('modelSettings')"
     >
@@ -428,6 +501,11 @@ void initializeSettings()
           <input v-model="baseURL" :disabled="settingsBusy" class="h-9 w-full rounded-md border bg-background px-2 text-sm outline-none" :placeholder="selectedProvider?.placeholder || ''">
         </label>
       </div>
+      <ModelOptions
+        :key="provider" :settings="settings" :capabilities="capabilities" :pending="!!testing"
+        :disabled="settingsBusy || running" :invalid-budget="invalidBudget" :error="feedbackText(probeFailure)"
+        :loading="modelsLoading" @change="changeModelSettings" @probe="testModel"
+      />
     </section>
 
     <Conversation :aria-label="t('conversation')" class="min-h-0 flex-1" resize="instant">
@@ -510,7 +588,7 @@ void initializeSettings()
         <ul class="mt-1 max-h-[16dvh] overflow-y-auto">
           <li v-for="item in unavailable" :key="item.id" class="flex justify-between gap-2 py-0.5">
             <bdi class="min-w-0 text-foreground">{{ item.id }}</bdi>
-            <span class="shrink-0">{{ t(item.reason === 'unverified' ? 'modelUnverified' : 'modelUnsupported') }}</span>
+            <span class="shrink-0">{{ t(item.reason === 'unverified' ? 'unverifiedLabel' : 'modelUnsupported') }}</span>
           </li>
         </ul>
       </details>
@@ -534,6 +612,7 @@ void initializeSettings()
             </button>
             <select
               v-model="model"
+              @change="typedModel = false"
               :aria-label="t('selectModel')"
               class="h-7 min-w-0 max-w-44 truncate rounded-md border bg-background px-1.5 text-xs outline-none max-[400px]:max-w-none max-[400px]:flex-1"
               :disabled="!models.length"
@@ -545,7 +624,7 @@ void initializeSettings()
             <button
               type="button"
               class="inline-flex size-7 shrink-0 items-center justify-center rounded-md border text-muted-foreground hover:bg-secondary disabled:opacity-40"
-              :disabled="settingsBusy || modelsLoading || apiKey === ''"
+              :disabled="settingsBusy || modelsLoading || !!testing || apiKey === ''"
               :title="t('refresh')"
               :aria-label="t('refresh')"
               @click="requestModels"
@@ -587,7 +666,7 @@ void initializeSettings()
             >
               <XIcon class="size-4" />
             </button>
-            <PromptInputSubmit :status="submitStatus" :disabled="running || settingsBusy" />
+            <PromptInputSubmit :status="submitStatus" :disabled="running || settingsBusy || !!testing || invalidBudget" />
           </div>
         </PromptInputFooter>
       </PromptInput>

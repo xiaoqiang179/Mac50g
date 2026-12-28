@@ -151,15 +151,29 @@ enum AICredentialBridgeError: LocalizedError {
 }
 
 struct AIAssistantSettings: Codable, Equatable {
+    enum API: String, Codable { case responses, chat, messages }
+    enum Effort: String, Codable { case low, medium, high }
+    struct Budget: Codable, Equatable {
+        let maxCalls: Int?
+        let maxTokens: Int?
+        let timeoutMs: Int?
+    }
+
     let provider: String
     let model: String
     let baseURL: String
-    /// Whether to send calculator screenshots to a multimodal or vision model.
+    /// Whether model requests may include images.
     let vision: Bool
+    var api: API?
+    var stream: Bool?
+    var reasoningEffort: Effort?
+    var maxOutputTokens: Int?
+    var budget: Budget?
 
-    // The server controls reasoning. Ignore the legacy switch and drop it on the next save, keeping reads side-effect-free.
+    // Keep credentials, capability receipts, approvals and the obsolete thinking switch out of preferences.
     enum CodingKeys: String, CodingKey {
-        case provider, model, baseURL, vision
+        case provider, model, baseURL, vision, stream, reasoningEffort, maxOutputTokens, budget
+        case api = "protocol"
     }
 
     init(provider: String, model: String, baseURL: String, vision: Bool) {
@@ -176,6 +190,15 @@ struct AIAssistantSettings: Codable, Equatable {
         baseURL = try container.decode(String.self, forKey: .baseURL)
         // Older versions omitted vision. Default it to off so their configurations still decode.
         vision = try container.decodeIfPresent(Bool.self, forKey: .vision) ?? false
+        api = try container.decodeIfPresent(API.self, forKey: .api)
+        stream = try container.decodeIfPresent(Bool.self, forKey: .stream)
+        reasoningEffort = try container.decodeIfPresent(Effort.self, forKey: .reasoningEffort)
+        maxOutputTokens = try container.decodeIfPresent(Int.self, forKey: .maxOutputTokens)
+        budget = try container.decodeIfPresent(Budget.self, forKey: .budget)
+        let limits = [maxOutputTokens, budget?.maxCalls, budget?.maxTokens, budget?.timeoutMs]
+        guard limits.compactMap({ $0 }).allSatisfy({ $0 > 0 }) else {
+            throw AICredentialBridgeError.invalidRequest
+        }
     }
 }
 
@@ -216,24 +239,16 @@ final class AIAssistantSettingsScriptHandler: NSObject, WKScriptMessageHandlerWi
         }
         if operation == "read" {
             guard let settings = store.load() else { return NSNull() }
-            return [
-                "provider": settings.provider,
-                "model": settings.model,
-                "baseURL": settings.baseURL,
-                "vision": settings.vision,
-            ] as [String: Any]
+            return try JSONSerialization.jsonObject(with: JSONEncoder().encode(settings))
         }
         guard operation == "write", let value = request["value"] as? [String: Any],
-              let provider = value["provider"] as? String,
-              AICredentialScriptHandler.providers.contains(provider),
-              let model = value["model"] as? String,
-              let baseURL = value["baseURL"] as? String else {
+              JSONSerialization.isValidJSONObject(value),
+              let data = try? JSONSerialization.data(withJSONObject: value),
+              let settings = try? JSONDecoder().decode(AIAssistantSettings.self, from: data),
+              AICredentialScriptHandler.providers.contains(settings.provider) else {
             throw AICredentialBridgeError.invalidRequest
         }
-        let vision = value["vision"] as? Bool ?? false
-        try store.save(AIAssistantSettings(
-            provider: provider, model: model, baseURL: baseURL, vision: vision
-        ))
+        try store.save(settings)
         return NSNull()
     }
 

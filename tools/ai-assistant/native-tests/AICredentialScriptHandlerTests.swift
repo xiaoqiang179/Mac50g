@@ -64,6 +64,43 @@ final class AICredentialScriptHandlerTests: XCTestCase {
         XCTAssertEqual(store.value?.vision, false)
     }
 
+    func testRoundTripModelPreferencesWithoutAuthorityOrCredentials() throws {
+        let handler = AIAssistantSettingsScriptHandler(store: MemorySettingsStore())
+        let configuration: [String: Any] = [
+            "provider": "openai", "model": "new-model", "baseURL": "https://example.invalid",
+            "protocol": "messages", "stream": false, "vision": false, "reasoningEffort": "high",
+            "maxOutputTokens": 8192, "apiKey": "test-only", "approved": true,
+            "budget": ["maxCalls": 4, "maxTokens": 50000, "timeoutMs": 30000, "secret": 123],
+        ]
+        _ = try handler.handle(["operation": "write", "value": configuration])
+        let result = try XCTUnwrap(handler.handle(["operation": "read"]) as? [String: Any])
+        XCTAssertEqual(result["protocol"] as? String, "messages")
+        XCTAssertEqual(result["stream"] as? Bool, false)
+        XCTAssertEqual(result["reasoningEffort"] as? String, "high")
+        XCTAssertEqual(result["maxOutputTokens"] as? Int, 8192)
+        XCTAssertEqual(result["budget"] as? [String: Int], ["maxCalls": 4, "maxTokens": 50000, "timeoutMs": 30000])
+        XCTAssertNil(result["apiKey"])
+        XCTAssertNil(result["approved"])
+    }
+
+    func testRejectInvalidProtocolEffortOrBudgetWithoutOverwritingStoredSettings() throws {
+        let store = MemorySettingsStore()
+        let handler = AIAssistantSettingsScriptHandler(store: store)
+        let base = ["provider": "deepseek", "model": "test-model", "baseURL": ""]
+        _ = try handler.handle(["operation": "write", "value": base])
+        let original = store.value
+        let invalid: [String: Any] = [
+            "protocol": "unsupported", "reasoningEffort": "none", "stream": 0,
+            "maxOutputTokens": -1, "budget": ["maxTokens": 0],
+        ]
+        for (key, value) in invalid {
+            var settings: [String: Any] = base
+            settings[key] = value
+            XCTAssertThrowsError(try handler.handle(["operation": "write", "value": settings]))
+            XCTAssertEqual(store.value, original)
+        }
+    }
+
     func testLegacySettingsIgnoreThinkingAndPreservePreferencesOnSave() throws {
         // Use a separate test domain to avoid personal settings and the real keychain.
         let suite = "AICredentialScriptHandlerTests.\(UUID().uuidString)"

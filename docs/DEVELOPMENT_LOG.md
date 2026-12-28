@@ -1612,3 +1612,9 @@ Append corrections with a clear reference to the original claim. See the
 - Bind each native task to a fresh host-only identity on the inherited channel. The MCP child supplies it when locking. Revoke it before draining the worker, reject late locks and writes, and keep human input blocked until held keys are released.
 - Show an AppKit cover and takeover bar below the keyboard on actual input. Keep the LCD clear, support Escape and reduced motion, and retire the sidecar when Save As changes the document identity.
 - Passed 59 targeted Swift checks, an isolated ROM takeover test with chord and queued taps, 18 MCP tests and two service task tests. Inspected the offscreen minimum-size default face. The first manual key was accepted after confirmed release. No paid provider was used.
+
+## 2026-12-28 — 0775 — Discover model capabilities independently of calculator commands
+
+- List all returned IDs and support manual selection, protocol choice, reasoning effort, non-streaming inference and explicit text-only requests. Persist only non-secret configuration. Verify eligibility from provider metadata or an explicitly approved synthetic challenge. Invalidate stale evidence when endpoint, key, protocol or deployment changes.
+- Keep paid probes separate from discovery and ordinary operations. Preserve actual wire usage and guard reasoning, tool completion and provider replay. The independent provider work can ship before the task loop changes.
+- The 448 agent checks in the integrated worktree, 81 web checks and eight native credential bridge checks passed, with intercepted HTTP and no real credential or external inference. The probe establishes protocol behavior only. Task-level budget enforcement follows separately.

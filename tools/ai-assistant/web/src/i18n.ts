@@ -67,7 +67,7 @@ export interface Feedback {
 const feedbackKeys = new Set<string>([
   'connecting', 'reading', 'thinking', 'verifying', 'manual', 'cancelled', 'timeout', 'iterations',
   'invalidJSON', 'invalidConfirmation', 'missingFields', 'unknownProvider', 'busy', 'runFailed', 'modelsFailed', 'noStream',
-  'modelsNetwork', 'modelsTimeout', 'modelsInvalid',
+  'modelsNetwork', 'modelsTimeout', 'modelsInvalid', 'modelUnverified', 'modelUnsupported',
   'takenOver', 'takingOver', 'stopping', 'foregroundMissing',
   'unsupported_reasoning_model', 'unsupported_vision_model', 'model_truncated', 'model_request_failed',
 ] satisfies TextKey[])

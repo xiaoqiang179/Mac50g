@@ -1,45 +1,61 @@
-import { jsonSchema, streamText, type LanguageModel, type LanguageModelUsage, type ToolSet } from 'ai';
+import { generateText, jsonSchema, streamText, type LanguageModel, type LanguageModelUsage, type ToolSet } from 'ai';
 import { z } from 'zod';
 import { throwIfAborted } from '../abort.js';
-import { ModelError, ModelProposalError, requireModel, type ProviderName } from './models.js';
+import { ModelError, ModelProposalError, type ProviderName } from './models.js';
 import type { LLMProvider, LLMResponse, MCPToolInfo, ModelUsage } from './provider.js';
 import type { Protocol } from './endpoints.js';
-import { ResponsesStream } from './responses.js';
-import { modelMessages } from './messages.js';
+import { completeResponse, ResponsesStream } from './responses.js';
+import type { InferenceOptions } from './capabilities.js';
+import { modelMessages, textOnly } from './messages.js';
 
 type Request = Parameters<LLMProvider['complete']>[0];
 
 type ModelSettings = Pick<Parameters<typeof streamText>[0], 'maxOutputTokens' | 'providerOptions'>;
 
+// Some adapters normalize options against their bundled model metadata.
+// Verify the serialized request before spending tokens on a changed configuration.
+export function checkSettings(name: ProviderName, protocol: Protocol, options: InferenceOptions, body: unknown) {
+  const wire = JSON.parse(String(body));
+  const effort = options.reasoningEffort ?? (name === 'deepseek' ? 'high' : 'medium');
+  const reasoning = protocol === 'messages'
+    ? wire.thinking?.type === 'enabled' || wire.thinking?.type === 'adaptive'
+    : (protocol === 'responses' ? wire.reasoning?.effort : wire.reasoning_effort) === effort;
+  if (!reasoning) throw new ModelError('unsupported_reasoning_model');
+  const limit = wire.max_output_tokens ?? wire.max_completion_tokens ?? wire.max_tokens;
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > (options.maxOutputTokens ?? outputLimit) ||
+      (wire.stream === true) !== (options.stream !== false)) throw new ModelError('model_request_failed');
+}
+
 // The limit includes reasoning and answer text. Flash evaluations reserve that cost before dispatch.
 export const outputLimit = 16_384;
 
-function modelSettings(name: ProviderName, protocol: Protocol): ModelSettings {
+export function modelSettings(name: ProviderName, protocol: Protocol, options: InferenceOptions): ModelSettings {
+  const deepSeek = name === 'deepseek';
+  const reasoningEffort = options.reasoningEffort ?? (deepSeek ? 'high' : 'medium');
+  const maxOutputTokens = options.maxOutputTokens ?? outputLimit;
+  if (!['low', 'medium', 'high'].includes(reasoningEffort) ||
+      !Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0) throw new ModelError('model_request_failed');
   if (protocol === 'responses') {
     // Keep the transcript local. DeepSeek Pro treats developer messages as user input.
-    const deepSeek = name === 'deepseek';
-    return {
-      maxOutputTokens: outputLimit,
-      providerOptions: { openai: {
-        store: false, forceReasoning: true, parallelToolCalls: false,
-        reasoningEffort: deepSeek ? 'high' : 'medium',
-        systemMessageMode: deepSeek ? 'system' : 'developer',
-      } },
-    };
+    return { maxOutputTokens, providerOptions: { openai: {
+      store: false, forceReasoning: true, parallelToolCalls: false,
+      reasoningEffort, systemMessageMode: deepSeek ? 'system' : 'developer',
+    } } };
   }
-  if (name === 'claude') {
+  if (protocol === 'messages') {
     // The Anthropic adapter adds the reasoning budget back to max_tokens.
-    const budgetTokens = 4096;
+    const budgetTokens = { low: 1024, medium: 4096, high: 8192 }[reasoningEffort];
+    if (maxOutputTokens <= budgetTokens) throw new ModelError('model_request_failed');
     return {
-      maxOutputTokens: outputLimit - budgetTokens,
+      maxOutputTokens: maxOutputTokens - budgetTokens,
       providerOptions: { anthropic: { thinking: { type: 'enabled', budgetTokens } } },
     };
   }
-  if (name === 'deepseek') {
-    return { maxOutputTokens: outputLimit, providerOptions: { deepseek: { thinking: { type: 'enabled' } } } };
+  if (deepSeek) {
+    return { maxOutputTokens, providerOptions: { deepseek: { thinking: { type: 'enabled' }, reasoningEffort } } };
   }
   // OpenAI reasoning models reject the generic adapter's max_tokens in Chat Completions.
-  return { providerOptions: { openai: { reasoningEffort: 'medium', max_completion_tokens: outputLimit } } };
+  return { providerOptions: { [name]: { reasoningEffort, max_completion_tokens: maxOutputTokens } } };
 }
 
 // Omit execute from tool declarations. Only the local serial loop can run operations.
@@ -101,58 +117,76 @@ function streamError(error: unknown): Error {
   return new ModelError('model_request_failed', parsed.data?.message);
 }
 
-export async function streamCompletion(
+export async function completeModel(
   model: Exclude<LanguageModel, string>, name: ProviderName, protocol: Protocol, request: Request,
+  options: InferenceOptions, checkReceipt: (model: string) => void, observeReasoning?: () => void,
 ): Promise<LLMResponse> {
   throwIfAborted(request.signal);
-  const needsVision = request.messages.some(({ content }) =>
-    Array.isArray(content) && content.some(part => part.type === 'image'));
-  requireModel(name, model.modelId, needsVision, protocol);
-  const responses = protocol === 'responses' ? new ResponsesStream(name, needsVision, request.callbacks) : undefined;
-  const result = streamText({
+  const noImages = options.vision === false;
+  const settings = {
     model,
-    system: request.system,
-    messages: modelMessages(request.messages, name, protocol),
+    system: request.system + (noImages
+      ? '\nImages are disabled. Use verified text and stack readings. Disclose any missing visual evidence.' : ''),
+    messages: modelMessages(noImages ? textOnly(request.messages) : request.messages, name, protocol),
     tools: declarations(request.tools, protocol),
-    includeRawChunks: !!responses,
     abortSignal: request.signal,
     maxRetries: 0,
-    ...modelSettings(name, protocol),
-    onError: () => {}, // Throw in the stream below so the SDK never logs request context by default.
-  });
-
+    ...modelSettings(name, protocol, options),
+  };
   let usage: ModelUsage | undefined;
-  // Never promote narration to an answer if a tool was announced but not assembled.
   let toolStarted = false;
-  for await (const part of result.fullStream) {
-    if (part.type === 'raw') responses?.observe(part.rawValue);
-    if (part.type === 'error') {
-      throwIfAborted(request.signal);
-      throw streamError(part.error);
+  const responses = protocol === 'responses' ? new ResponsesStream(name, checkReceipt, request.callbacks) : undefined;
+
+  // Never retry on another endpoint, protocol or transport after a submission.
+  const result = options.stream === false
+    ? await generateText(settings).catch(error => {
+        throwIfAborted(request.signal);
+        throw error instanceof ModelError ? error : streamError(error);
+      })
+    : streamText({ ...settings, includeRawChunks: !!responses,
+        onError: () => {}, // Never log SDK request details on failure.
+      });
+  if ('fullStream' in result) {
+    // Never promote narration to an answer if a tool was announced but not assembled.
+    for await (const part of result.fullStream) {
+      if (part.type === 'raw') responses?.observe(part.rawValue);
+      if (part.type === 'error') {
+        throwIfAborted(request.signal);
+        throw streamError(part.error);
+      }
+      if (part.type === 'abort') {
+        throwIfAborted(request.signal);
+        throw new ModelError('model_request_failed');
+      }
+      if (part.type === 'tool-input-start' || part.type === 'tool-call') toolStarted = true;
+      if (part.type === 'finish-step') {
+        usage = reportedUsage(protocol, part.usage);
+        request.callbacks?.onModelFinish?.(part.finishReason === 'length', usage);
+      }
+      if (part.type === 'reasoning-delta') request.callbacks?.onReasoningDelta?.(part.text);
+      if (part.type === 'text-delta') request.callbacks?.onTextDelta?.(part.text);
     }
-    if (part.type === 'abort') {
-      throwIfAborted(request.signal);
-      throw new ModelError('model_request_failed');
-    }
-    if (part.type === 'tool-input-start' || part.type === 'tool-call') toolStarted = true;
-    if (part.type === 'finish-step') {
-      usage = reportedUsage(protocol, part.usage);
-      request.callbacks?.onModelFinish?.(part.finishReason === 'length', usage);
-    }
-    if (part.type === 'reasoning-delta') request.callbacks?.onReasoningDelta?.(part.text);
-    if (part.type === 'text-delta') request.callbacks?.onTextDelta?.(part.text);
+  } else {
+    usage = reportedUsage(protocol, result.usage);
+    request.callbacks?.onModelFinish?.(result.finishReason === 'length', usage);
   }
   throwIfAborted(request.signal);
   const reason = await result.finishReason;
   if (reason === 'length') throw new ModelError('model_truncated');
-  // Interrupted streams may still yield valid JSON. Only explicitly finished turns can reach the executor.
   if (reason !== 'stop' && reason !== 'tool-calls') throw new ModelError('model_request_failed');
 
-  // Compatible endpoints can reroute requests. Check any reported model against
-  // the allowlist before accepting tool calls.
-  const responseReasoning = responses?.finish();
   const receipt = await result.response;
-  if (receipt.modelId) requireModel(name, receipt.modelId, needsVision, protocol);
+  const responseReasoning = responses && ('fullStream' in result ? responses.finish() : completeResponse(result.response.body));
+  if (receipt.modelId) checkReceipt(receipt.modelId);
+  if (!('fullStream' in result)) {
+    const thinking = responseReasoning || result.reasoningText;
+    if (thinking) request.callbacks?.onReasoningDelta?.(thinking);
+    if (result.text) request.callbacks?.onTextDelta?.(result.text);
+  }
+  if (observeReasoning && (usage?.reasoningTokens || responseReasoning || await result.reasoningText ||
+      (await result.reasoning).some(part => !!part.providerMetadata?.openai?.reasoningEncryptedContent))) {
+    observeReasoning();
+  }
   const proposals = await result.toolCalls;
   if (!proposals.length && (reason !== 'stop' || toolStarted)) {
     throw new ModelProposalError('expected_one_call', usage);
@@ -172,7 +206,7 @@ export async function streamCompletion(
   if (response.kind === 'final' && !response.text.trim()) throw new ModelProposalError('expected_one_call', usage);
   if (usage) response.usage = usage;
 
-  if ((name === 'claude' || (name === 'openai' && responses)) && calls.length) {
+  if ((protocol === 'messages' || (name !== 'deepseek' && responses)) && calls.length) {
     // Replay SDK reasoning signatures, hidden blocks, and tool order unchanged on the next turn.
     const assistant = receipt.messages.find(message => message.role === 'assistant');
     if (assistant) response.replay = { provider: name, protocol, assistant };

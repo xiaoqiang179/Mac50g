@@ -8,7 +8,18 @@ const emit = defineEmits<{ decide: [id: string, approved: boolean] }>()
 
 <template>
   <div role="alert" class="mb-3 space-y-2 text-sm">
-    <template v-if="confirmation.kind === 'task'">
+    <template v-if="confirmation.kind === 'budget'">
+      <p class="font-medium">{{ t(`budgetPause.${confirmation.reason}`) }}</p>
+      <p class="text-xs">{{ t(confirmation.tokensUnknown ? 'budgetEstimated' : 'budgetUsed', confirmation.calls, confirmation.tokens, Math.ceil(confirmation.elapsedMs / 1000)) }}</p>
+      <p class="text-xs text-muted-foreground">{{ t('budgetExtension') }}</p>
+      <div class="flex flex-wrap gap-2">
+        <button class="rounded-md border px-3 py-2" @click="emit('decide', confirmation.id, false)">{{ t('endTask') }}</button>
+        <button class="rounded-md bg-primary px-3 py-2 text-primary-foreground" @click="emit('decide', confirmation.id, true)">
+          {{ t('extendBudget') }}
+        </button>
+      </div>
+    </template>
+    <template v-else-if="confirmation.kind === 'task'">
       <p class="font-medium" :class="{ 'text-destructive': confirmation.highImpact }">
         {{ t(confirmation.highImpact ? 'confirmImpact' : 'confirmTask') }}
       </p>

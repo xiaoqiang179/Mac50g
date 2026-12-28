@@ -2,62 +2,24 @@ import { localText, requestLanguage } from '../language.js';
 import type { Protocol } from './endpoints.js';
 import type { LLMProvider, ModelUsage } from './provider.js';
 
-// Keep separate API allowlists. A model name from a compatible endpoint
-// cannot prove reasoning or image support.
 export type ProviderName = 'claude' | 'openai' | 'deepseek';
+export type ReasoningEffort = 'low' | 'medium' | 'high';
 
-// Only combinations with reasoning, local function calls and streaming belong
-// here. Order is the preference for an empty selection, never a saved override.
-interface Capability {
-  protocols: readonly Protocol[];
-  vision: boolean;
+// A missing field is unverified. A model ID on its own proves no capability.
+export interface ModelCapabilities {
+  source: 'metadata' | 'probe' | 'unknown';
+  reasoning?: boolean;
+  tools?: boolean;
+  vision?: boolean;
+  stream?: boolean;
+  version?: string;
 }
-
-const both: Capability = { protocols: ['responses', 'chat'], vision: true };
-const responses: Capability = { protocols: ['responses'], vision: true };
-const chat: Capability = { protocols: ['chat'], vision: true };
-const messages: Capability = { protocols: ['messages'], vision: true };
-const models: Record<ProviderName, ReadonlyMap<string, Capability>> = {
-  claude: new Map([
-    ['claude-haiku-4-5-20251001', messages],
-    ['claude-haiku-4-5', messages],
-    ['claude-sonnet-4-6', messages],
-    ['claude-opus-4-6', messages],
-  ]),
-  openai: new Map([
-    ['gpt-5.4-mini', both],
-    ['gpt-5.4-mini-2026-03-17', both],
-    ['gpt-6.1-terra', responses],
-    ['gpt-6-luna', responses],
-    ['gpt-6.2-sol', responses],
-    ['gpt-6.3-astra', responses],
-    ['gpt-5.6-terra', both],
-    ['gpt-5.6-luna', both],
-    ['gpt-5.6-sol', both],
-    ['gpt-5.5', both],
-    ['gpt-5.5-2026-04-23', both],
-    ['gpt-5.4', both],
-    ['gpt-5.4-2026-03-05', both],
-    ['gpt-5.2', both],
-    ['gpt-5.2-2025-12-11', both],
-    // These IDs retired on OpenAI. Existing compatible services can still offer them.
-    ['gpt-5-mini', chat],
-    ['gpt-5-mini-2025-08-07', chat],
-    ['gpt-5', chat],
-    ['gpt-5-2025-08-07', chat],
-    ['gpt-5-nano', chat],
-    ['gpt-5-nano-2025-08-07', chat],
-  ]),
-  deepseek: new Map<string, Capability>([
-    ['deepseek-flash', both],
-    ['deepseek-v4-flash', both],
-    ['deepseek-v4-pro', { ...both, vision: false }],
-  ]),
-};
 
 export interface ModelCatalog {
   models: string[];
-  unavailable: { id: string; reason: 'unsupported' | 'unverified' }[];
+  capabilities?: Record<string, ModelCapabilities>;
+  /** Legacy clients expect this array. Every returned ID is now selectable. */
+  unavailable: [];
 }
 
 const errors = localText('en').modelErrors;
@@ -91,30 +53,23 @@ export class ModelProposalError extends ModelError {
   }
 }
 
-export function classifyModels(name: ProviderName, protocol: Protocol, available: string[]): ModelCatalog {
-  const listed = new Set(available);
-  const catalog: ModelCatalog = { models: [], unavailable: [] };
-  for (const [id, capability] of models[name]) {
-    if (capability.protocols.includes(protocol) && listed.delete(id)) catalog.models.push(id);
+// These preferences keep existing scripts reproducible. Never compare a supplied
+// ID with a default to establish support or infer a provider's capabilities.
+const defaults: Record<ProviderName, string> = {
+  openai: 'gpt-5.4-mini', deepseek: 'deepseek-flash', claude: 'claude-haiku-4-5-20251001',
+};
+
+export function requireModel(name: ProviderName, id?: string, _vision?: boolean, _protocol?: Protocol): string {
+  if (!Object.hasOwn(defaults, name)) throw new ModelError('unsupported_reasoning_model');
+  if (id === undefined || id === '') return defaults[name];
+  if (typeof id !== 'string' || !id.trim() || /[\u0000-\u001f\u007f]/.test(id)) {
+    throw new ModelError('unsupported_reasoning_model');
   }
-  for (const id of listed) {
-    catalog.unavailable.push({ id, reason: models[name].has(id) ? 'unsupported' : 'unverified' });
-  }
-  return catalog;
+  return id.trim();
 }
 
-export function requireModel(name: ProviderName, id?: string, vision = false,
-    protocol: Protocol = name === 'claude' ? 'messages' : 'responses'): string {
-  if (!Object.hasOwn(models, name)) throw new ModelError('unsupported_reasoning_model');
-  const model = id === undefined || id === '' ? models[name].keys().next().value : id;
-  const capabilities = model && models[name].get(model);
-  if (!capabilities || !capabilities.protocols.includes(protocol)) throw new ModelError('unsupported_reasoning_model');
-  if (vision && !capabilities.vision) throw new ModelError('unsupported_vision_model');
-  return model;
-}
-
-// Scripts and evaluations can bypass the web layer. Check built-in
-// providers before clearing pending work or locking.
-export function checkProvider({ name, model, protocol }: Pick<LLMProvider, 'name' | 'model' | 'protocol'>, vision = false): void {
-  if (name === 'claude' || name === 'openai' || name === 'deepseek') requireModel(name, model, vision, protocol);
+// The web boundary verifies capabilities before constructing a device client.
+// Injected simulation providers need no credentials or capability discovery.
+export function checkProvider({ name, model }: Pick<LLMProvider, 'name' | 'model' | 'protocol'>, _vision?: boolean): void {
+  if (name === 'claude' || name === 'openai' || name === 'deepseek') requireModel(name, model);
 }

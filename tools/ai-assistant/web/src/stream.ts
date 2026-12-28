@@ -1,7 +1,9 @@
-import type { Confirmation, ProviderName, RunPayload, StreamEvent } from './types.js'
+import type { Confirmation, InferenceOptions, ProviderName, RunPayload, StreamEvent, TaskBudget } from './types.js'
 import type { Language } from './i18n.js'
 
 export type ApprovalMode = 'manual' | 'automatic'
+
+export const clientHeaders = { 'X-Mac50g-Client': 'assistant', 'content-type': 'application/json' }
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -15,6 +17,14 @@ export function validConfirmation(value: unknown): value is Confirmation {
   const event = value as Record<string, unknown>
   if (event.type !== 'confirmation' || typeof event.id !== 'string' || !event.id.trim()) return false
   const only = (...fields: string[]) => Object.keys(event).every(k => k === 'type' || k === 'id' || fields.includes(k))
+  if (event.kind === 'budget') {
+    const { reason, calls, tokens, elapsedMs } = event
+    return only('kind', 'reason', 'calls', 'tokens', 'tokensUnknown', 'elapsedMs')
+      && (event.tokensUnknown === undefined || typeof event.tokensUnknown === 'boolean')
+      && (reason === 'calls' || reason === 'time' || reason === 'tokens')
+      && [calls, tokens].every(n => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0)
+      && typeof elapsedMs === 'number' && Number.isFinite(elapsedMs) && elapsedMs >= 0
+  }
   if (event.kind === 'task') {
     return only('kind', 'intent', 'scope', 'highImpact') && typeof event.intent === 'string' && !!event.intent.trim()
       && typeof event.scope === 'string' && !!event.scope.trim() && typeof event.highImpact === 'boolean'
@@ -53,7 +63,7 @@ export function validConfirmation(value: unknown): value is Confirmation {
 export async function sendConfirmation(id: string, decision: boolean | 'automatic', signal?: AbortSignal): Promise<void> {
   const response = await fetch('/api/confirm', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: clientHeaders,
     body: JSON.stringify(decision === 'automatic' ? { id, approved: true, source: decision } : { id, approved: decision }),
     signal,
   }).catch(() => undefined)
@@ -61,29 +71,51 @@ export async function sendConfirmation(id: string, decision: boolean | 'automati
   if (!response?.ok) throw Object.assign(new Error(), { code: 'invalidConfirmation' })
 }
 
+export interface ModelCapabilities {
+  source: 'metadata' | 'probe' | 'unknown'
+  reasoning?: boolean
+  tools?: boolean
+  vision?: boolean
+  stream?: boolean
+  version?: string
+}
+
+function validCapabilities(value: unknown): value is ModelCapabilities {
+  if (!value || typeof value !== 'object') return false
+  const caps = value as ModelCapabilities
+  return (caps.source === 'metadata' || caps.source === 'probe' || caps.source === 'unknown')
+    && (caps.version === undefined || typeof caps.version === 'string')
+    && [caps.reasoning, caps.tools, caps.vision, caps.stream].every(v => v === undefined || typeof v === 'boolean')
+}
+
 export interface ModelCatalog {
+  capabilities?: Record<string, ModelCapabilities>
   models: string[]
   unavailable?: { id: string; reason: 'unverified' | 'unsupported' }[]
 }
 
 function isModelCatalog(value: unknown): value is ModelCatalog {
   if (!value || typeof value !== 'object') return false
-  const { models, unavailable } = value as ModelCatalog
+  const { models, unavailable, capabilities } = value as ModelCatalog
   return Array.isArray(models) && models.every(id => typeof id === 'string' && id.trim())
+    && (capabilities === undefined || (!!capabilities && typeof capabilities === 'object'
+      && !Array.isArray(capabilities) && Object.values(capabilities).every(validCapabilities)))
     && (unavailable === undefined || (Array.isArray(unavailable) && unavailable.every(item =>
       typeof item?.id === 'string' && item.id.trim() && (item.reason === 'unverified' || item.reason === 'unsupported'))))
 }
 
-// A valid empty list and an unreadable response require different guidance.
-export async function fetchModels(params: {
+type ModelRequest = InferenceOptions & {
+  budget?: TaskBudget
   language: Language
   provider: ProviderName
   apiKey: string
   baseURL?: string
-}, signal?: AbortSignal): Promise<ModelCatalog> {
-  const resp = await fetch('/api/models', {
+}
+
+async function requestModels(path: '/api/models' | '/api/models/probe', params: ModelRequest, signal?: AbortSignal): Promise<unknown> {
+  const resp = await fetch(path, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: clientHeaders,
     body: JSON.stringify(params),
     redirect: 'error',
     signal,
@@ -98,6 +130,23 @@ export async function fetchModels(params: {
       httpStatus: data?.status ?? (data?.code ? undefined : resp.status),
     })
   }
+  return data
+}
+
+export async function probeModel(params: ModelRequest & { model: string; approved: true }, signal?: AbortSignal) {
+  if (params.approved !== true || !params.model.trim()) throw Object.assign(new Error(), { code: 'modelUnverified' })
+  // Use synthetic data only. A run payload can include user history or device information.
+  const { provider, apiKey, baseURL, model, protocol, language, reasoningEffort, stream, vision, maxOutputTokens, budget } = params
+  const request = { provider, apiKey, baseURL, model, protocol, language, reasoningEffort, stream, vision, maxOutputTokens, budget, approved: true }
+  const data = await requestModels('/api/models/probe', request, signal)
+  if (!data || typeof data !== 'object' || !('capabilities' in data) || !validCapabilities(data.capabilities))
+    throw Object.assign(new Error(), { code: 'modelsInvalid' })
+  return data.capabilities
+}
+
+// A valid empty list and an unreadable response require different guidance.
+export async function fetchModels(params: ModelRequest, signal?: AbortSignal): Promise<ModelCatalog> {
+  const data = await requestModels('/api/models', params, signal)
   if (!isModelCatalog(data)) throw Object.assign(new Error(), { code: 'modelsInvalid' })
   return data
 }
@@ -114,7 +163,7 @@ export async function streamRun(
   const approvals = approval?.signal
   const resp = await fetch('/api/run', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: clientHeaders,
     body: JSON.stringify(payload),
     redirect: 'error',
     signal,

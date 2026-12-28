@@ -17,7 +17,22 @@ export interface HistorySelection {
   chars: number
 }
 
-export interface RunPayload {
+export interface InferenceOptions {
+  protocol?: 'responses' | 'chat' | 'messages'
+  reasoningEffort?: 'low' | 'medium' | 'high'
+  stream?: boolean
+  vision?: boolean
+  maxOutputTokens?: number
+}
+
+export interface TaskBudget {
+  maxCalls?: number
+  maxTokens?: number
+  timeoutMs?: number
+}
+
+export interface RunPayload extends InferenceOptions {
+  budget?: TaskBudget
   conversationId?: string
   debugLink?: boolean
   historySelection?: HistorySelection[]
@@ -27,7 +42,6 @@ export interface RunPayload {
   apiKey: string
   model?: string
   baseURL?: string
-  vision?: boolean
   history?: Array<{ role: 'user' | 'assistant'; content: string }>
 }
 
@@ -109,6 +123,8 @@ export interface TaskProgress {
 }
 
 export type Confirmation =
+  | { type: 'confirmation'; kind: 'budget'; id: string; reason: 'calls' | 'tokens' | 'time'
+      calls: number; tokens: number; tokensUnknown?: boolean; elapsedMs: number }
   | { type: 'confirmation'; id: string; kind: 'task'; intent: string; scope: string; highImpact: boolean }
   | { type: 'confirmation'; id: string; kind?: never; depth: number; preview: string[]; expiresAt: number }
   | SequenceConfirmation

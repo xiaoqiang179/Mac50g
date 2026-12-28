@@ -63,6 +63,8 @@ export const en = {
     unknownProvider: 'Unknown provider.',
     busy: 'An AI task is already running.',
     modelsTimeout: 'The model list request timed out.',
+    modelUnverified: 'Verify this model and protocol in Model Settings before use.',
+    modelUnsupported: 'The selected model does not support the required capabilities.',
     modelsNetwork: 'Could not connect to the model provider.',
     modelsInvalid: 'The provider returned an invalid model list.',
     modelList: (status: number) => 'Could not load the model list (HTTP ' + status + ').',

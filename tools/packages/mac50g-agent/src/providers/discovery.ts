@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import { abortable, bindTimeoutSignal, isTimeoutReason, throwIfAborted } from '../abort.js';
-import { classifyModels, ModelListError, type ProviderName } from './models.js';
+import { ModelListError, type ProviderName } from './models.js';
+import { capabilityScope, type InferenceOptions } from './capabilities.js';
 import type { Protocol } from './endpoints.js';
 
 const page = z.object({
-  data: z.array(z.object({ id: z.string().trim().min(1) })),
+  data: z.array(z.looseObject({ id: z.string().trim().min(1) })),
   has_more: z.boolean().optional(),
   last_id: z.string().nullish(),
 });
@@ -37,33 +38,34 @@ async function readPage(url: string, headers: Record<string, string>, send: type
 }
 
 export async function discoverModels(name: ProviderName, protocol: Protocol, baseURL: string,
-    apiKey: string, send: typeof fetch, parent?: AbortSignal) {
+    apiKey: string, send: typeof fetch, parent?: AbortSignal, options: InferenceOptions = {}) {
   // Share a single deadline across pagination and retries. An abandoned refresh
   // must not send the old credential again after an endpoint switch.
   const deadline = bindTimeoutSignal(parent, 15_000);
   try {
-    const available = await listIDs(name, baseURL, apiKey, send, deadline.signal!);
-    return classifyModels(name, protocol, available);
+    const available = await listIDs(protocol, baseURL, apiKey, send, deadline.signal!);
+    throwIfAborted(deadline.signal);
+    return capabilityScope(name, protocol, baseURL, apiKey, options).catalog(available);
   } finally {
     deadline.dispose();
   }
 }
 
-async function listIDs(name: ProviderName, baseURL: string, apiKey: string, send: typeof fetch, signal: AbortSignal) {
-  const headers: Record<string, string> = name === 'claude'
+async function listIDs(protocol: Protocol, baseURL: string, apiKey: string, send: typeof fetch, signal: AbortSignal) {
+  const headers: Record<string, string> = protocol === 'messages'
     ? { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' }
     : { Authorization: 'Bearer ' + apiKey };
-  const ids: string[] = [];
+  const ids: z.infer<typeof page>['data'] = [];
   const seen = new Set<string>();
   let url = baseURL + '/models';
   for (;;) {
     const { data, has_more, last_id } = await readPage(url, headers, send, signal);
-    ids.push(...data.map(item => item.id));
+    ids.push(...data);
     if (!has_more) return ids;
     // Never follow a provider-supplied next URL with the user's credential.
     if (!last_id || seen.has(last_id)) throw new DiscoveryError('modelsInvalid');
     seen.add(last_id);
-    const parameter = name === 'claude' ? 'after_id' : 'after';
+    const parameter = protocol === 'messages' ? 'after_id' : 'after';
     url = baseURL + '/models?' + parameter + '=' + encodeURIComponent(last_id);
   }
 }

@@ -41,7 +41,7 @@ test('private mode cannot grant itself a host, target, connection, provider capa
   assert.deepEqual(await (await fetch(url + '/api/health')).json(), { ok: true, sandbox: true });
   for (const fields of [{ sandboxOnly: 1 }, { sandbox: {} }, { sandboxSession: 'fake' }, { target: 'foreground' },
     { connection: 'crossed' }, { copy: true }, { deviceAccess: 'enabled' }, { conversationId: [] },
-    { provider: 'deepseek', model: 'deepseek-v4-pro' }]) {
+    { provider: 'deepseek', model: {} }]) {
     assert.equal((await run(url, fields)).status, 400);
   }
   assert.equal(sandbox.calls.length, 0);

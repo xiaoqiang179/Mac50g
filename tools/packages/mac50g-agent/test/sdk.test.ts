@@ -303,7 +303,7 @@ test("Model listing uses the custom endpoint and its authentication headers", as
     const { provider, requests } = fixture(name, Response.json({
       data: [ids[1], "gpt-4o", "unknown", ids[0], ids[0]].map(id => ({ id })),
     }));
-    assert.deepEqual(await provider.listModels(), ids);
+    assert.deepEqual(await provider.listModels(), [ids[1], "gpt-4o", "unknown", ids[0]]);
     const request = requests[0]!;
     assert.equal(request.url, baseURL + (name === "claude" ? "v1/models" : "models"));
     if (name === "claude") assert.equal(request.headers.get("x-api-key"), "test-key");
@@ -311,11 +311,11 @@ test("Model listing uses the custom endpoint and its authentication headers", as
   }
 });
 
-test("Admit only known API capabilities and reject unverified or cross-provider models", () => {
+test("Model IDs carry no implicit protocol or capability restrictions", () => {
   for (const [name, model] of [["deepseek", "deepseek-chat"], ["openai", "gpt-4o"],
     ["openai", "gpt-5-chat-latest"], ["claude", "claude-3-5-sonnet-latest"],
     ["claude", "deepseek-flash"], ["deepseek", "deepseek-v4-flash-custom"]] as const) {
-    assert.throws(() => createProvider(name, { model, apiKey: "test" }), { code: "unsupported_reasoning_model" });
+    assert.equal(createProvider(name, { model, apiKey: "test" }).model, model);
   }
 });
 
@@ -368,7 +368,7 @@ test("Keep DeepSeek replay fields out of requests to other providers", async () 
   }
 });
 
-test("Block parseable tool calls when a compatible endpoint reports an unapproved model", async () => {
+test("Block parseable tool calls when a compatible endpoint silently changes models", async () => {
   const { provider, requests } = fixture("openai", sse([
     { model: "gpt-4o", choices: [{ index: 0, delta: { tool_calls: [
       { index: 0, id: "key", type: "function", function: { name: screen.name, arguments: "{}" } },

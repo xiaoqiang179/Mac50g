@@ -231,14 +231,14 @@ test("Reject incompatible models and vision settings before opening clients even
   let clients = 0;
   const server = await startWebServer({
     port: 0, socketPath: "", serverEntry: "", webDist: logDirectory, maxIterations: 1,
-    createProvider: () => { clients++; throw Error("Unexpected model creation"); },
+
     createMCPClient: () => { clients++; throw Error("Unexpected device client creation"); },
   });
   t.after(() => server.close());
   for (const [model, vision, intent, code, language] of [
-    ["deepseek-chat", false, "计算 1+1", "unsupported_reasoning_model", "zh-Hans"],
-    ["deepseek-v4-pro", true, "/resume", "unsupported_vision_model", "en"],
-    [false, false, "/clear", "unsupported_reasoning_model", "en"],
+    ["user-defined", false, "计算 1+1", "modelUnverified", "zh-Hans"],
+    ["another-alias", true, "/resume", "modelUnverified", "en"],
+    [false, false, "/clear", "invalidJSON", "en"],
   ]) {
     const response = await fetch(server.url + "/api/run", {
       method: "POST", body: JSON.stringify({ model, vision, intent, language, provider: "deepseek", apiKey: "test" }),
@@ -246,7 +246,7 @@ test("Reject incompatible models and vision settings before opening clients even
     assert.equal(response.status, 400);
     const reply = await response.json() as { code: string; error: string };
     assert.equal(reply.code, code);
-    assert.match(reply.error, language === "en" ? /model/ : /模型/);
+    assert.match(reply.error, language === "en" ? /model|JSON/ : /模型/);
   }
   assert.equal(clients, 0);
 });
@@ -325,9 +325,7 @@ test("Only model-selected web lookups use the server index and tool cards omit s
         const lookup = messages.at(-1)!;
         assert.ok(lookup.role === "tool_result" && Array.isArray(lookup.content));
         assert.equal(lookup.toolCallId, "search_manual");
-        assert.deepEqual(lookup.content.slice(1), [
-          { type: "text", text: "server-only" }, { type: "image", mediaType: "image/png", data: "cG5n" },
-        ]);
+        assert.deepEqual(lookup.content.slice(1), [{ type: "text", text: "server-only" }]);
         return tool("ask_user", { question: "需要读取哪一层？" });
       },
     }),
@@ -388,7 +386,7 @@ test("Request and model list failures honor the language without allowing client
   assert.equal(models, 3);
 });
 
-test('Model discovery distinguishes successful empty, unsupported, malformed and denied catalogs without device access', async t => {
+test('Model discovery distinguishes empty, unknown, malformed and denied catalogs without device access', async t => {
   const replies = [
     Response.json({ data: [] }),
     Response.json({ data: [{ id: 'future' }] }),
@@ -411,9 +409,9 @@ test('Model discovery distinguishes successful empty, unsupported, malformed and
     });
     return res.json();
   }
-  assert.deepEqual(await list(), { models: [], unavailable: [] });
-  assert.deepEqual(await list(), { models: [], unavailable: [{ id: 'future', reason: 'unverified' }] });
-  assert.deepEqual(await list(), { models: ['gpt-5.4-mini', 'gpt-6.1-terra'], unavailable: [] });
+  assert.deepEqual(await list(), { models: [], unavailable: [], capabilities: {} });
+  assert.deepEqual(await list(), { models: ['future'], unavailable: [], capabilities: { future: { source: 'unknown' } } });
+  assert.deepEqual((await list() as { models: string[] }).models, ['gpt-6.1-terra', 'gpt-5.4-mini']);
   assert.deepEqual(await list(), { code: 'modelsFailed', status: 403, error: 'Could not load the model list (HTTP 403).' });
   assert.deepEqual(await list(), { code: 'modelsInvalid', error: 'The provider returned an invalid model list.' });
 });

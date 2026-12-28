@@ -220,7 +220,7 @@ test('Concurrent calls isolate observers and preserve model traffic despite obse
 test('Local rejection emits no outbound event and summary observers receive no context', async () => {
   const { events, log } = capture();
   const provider = createProvider('deepseek', {
-    model: 'deepseek-v4-pro', apiKey: 'test', fetch: async () => assert.fail('No request should be sent'),
+    model: 'new-model', apiKey: 'test', maxOutputTokens: 0, fetch: async () => assert.fail('No request should be sent'),
   });
   assert.equal(traceModel({ ...log, trace: false }, { phase: 'agent', iteration: 1 }, prompt, 0), undefined);
   const handbook = emptyHandbook();
@@ -230,6 +230,6 @@ test('Local rejection emits no outbound event and summary observers receive no c
     { role: 'tool_result', toolCallId: 'book', name: 'search_manual', content: handbook.parts },
   ];
   await assert.rejects(requestModel({ log, provider }, { phase: 'agent', iteration: 2 }, { ...prompt, messages }),
-    { code: 'unsupported_vision_model' });
+    { code: 'model_request_failed' });
   assert.deepEqual(events.map(e => e.type), ['model_request', 'model_context', 'model_error']);
 });

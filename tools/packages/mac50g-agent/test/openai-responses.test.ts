@@ -12,7 +12,7 @@ const prompt = {
   tools: [{ name: 'read_calculator', inputSchema: { type: 'object', properties: {} } }],
 } satisfies Parameters<LLMProvider['complete']>[0];
 
-const model = 'gpt-5.4-mini-2026-03-17';
+const model = 'gpt-5.4-mini';
 const response = { id: 'resp_1', model, created_at: 1793084908 };
 const created = { type: 'response.created', response };
 const completed = { type: 'response.completed', response: {
@@ -108,7 +108,7 @@ test('Responses rejects interrupted, incomplete, failed and unapproved streams e
   ] as const) {
     let count = 0;
     const provider = createProvider('openai', {
-      apiKey: 'test', model: 'gpt-6.1-terra', baseURL: 'https://api.openai.com/v1',
+      apiKey: 'test', model, baseURL: 'https://api.openai.com/v1',
       async fetch() { count++; return stream(created, ...read, ...end); },
     });
     await assert.rejects(provider.complete(prompt), { code });

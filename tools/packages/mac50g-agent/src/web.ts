@@ -20,10 +20,10 @@ import {
 } from './conversation-log.js';
 import type { AgentEvent } from './events.js';
 import { Mac50gMCPClient } from './mcp-client.js';
-import { endpointFor } from './providers/endpoints.js';
+import { eligibility, modelRequest } from './model-request.js';
 import { DiscoveryError } from './providers/discovery.js';
 import { ModelError, ModelListError, requireModel } from './providers/models.js';
-import { createProvider, type ProviderName } from './providers/factory.js';
+import { createProvider, probeModel, type ProviderName } from './providers/factory.js';
 import { SandboxFailure, type SandboxConnection } from './sandbox/client.js';
 import { SandboxSession, type VerifiedSandbox } from './sandbox/session.js';
 import { applySandbox } from './sandbox/apply.js';
@@ -392,10 +392,15 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         return;
       }
       // Check model eligibility before session, device, or resume access. Ignore legacy reasoning flags.
-      let model: string;
+      const parsed = modelRequest.safeParse(body);
+      if (!parsed.success) return writeJSON(res, 400, { code: 'invalidJSON', error: text.invalidJSON });
+      const config = parsed.data;
       try {
-        model = requireModel(body.provider, body.model, body.vision === true || body.sandboxOnly === true,
-          endpointFor(body.provider, body.baseURL).protocol);
+        config.model = requireModel(body.provider, config.model);
+        if (!injectedProvider) {
+          const code = eligibility(body.provider, config);
+          if (code) return writeJSON(res, 400, { code, error: text[code] });
+        }
       } catch (error) {
         if (!(error instanceof ModelError)) throw error;
         return writeJSON(res, 400, { code: error.code, error: error.localized(language) });
@@ -416,11 +421,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         await control?.begin(run.signal);
         const proposal = sequenceTrial?.(body.intent);
         if (sequenceTrial && !proposal) throw Error('No sequence trial configured for this turn.');
-        const provider = providerFor(body.provider as ProviderName, {
-          apiKey: body.apiKey,
-          model,
-          baseURL: body.baseURL || undefined,
-        });
+        const provider = providerFor(body.provider, config);
         const mcp = body.sandboxOnly ? undefined : calculator(control);
         if (!mcp && !body.sandboxOnly) throw Error('The injected factory did not return a calculator client.');
         connection = mcp;
@@ -509,7 +510,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       return;
     }
 
-    if (req.method === 'POST' && req.url === '/api/models') {
+    if (req.method === 'POST' && (req.url === '/api/models' || req.url === '/api/models/probe')) {
       const request = await readRequest<{ language?: string; provider?: string; apiKey?: string; baseURL?: string }>(req, res);
       if (!request) return;
       const { body, text } = request;
@@ -522,20 +523,30 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         writeJSON(res, 400, { code: 'unknownProvider', error: text.unknownProvider });
         return;
       }
+      const parsed = modelRequest.safeParse(body);
+      if (!parsed.success) return writeJSON(res, 400, { code: 'invalidJSON', error: text.invalidJSON });
+      const probe = req.url === '/api/models/probe';
+      // Discovery is free of inference. Only an explicit local action can initiate a paid probe.
+      if (probe && (injectedProvider || req.headers['x-mac50g-client'] !== 'assistant' ||
+          !('approved' in body) || body.approved !== true || !parsed.data.model)) {
+        return writeJSON(res, 400, { code: 'modelUnverified', error: text.modelUnverified });
+      }
       const loading = new AbortController();
       const cancel = () => loading.abort();
       res.on('close', cancel);
       try {
         if (res.destroyed) return;
-        const provider = providerFor(body.provider, {
-          apiKey: body.apiKey,
-          baseURL: body.baseURL || undefined,
-        });
+        if (probe) {
+          const capabilities = await probeModel(body.provider, parsed.data, true, loading.signal);
+          return writeJSON(res, 200, { capabilities });
+        }
+        const provider = providerFor(body.provider, parsed.data);
         const catalog = provider.discoverModels ? await provider.discoverModels(loading.signal)
           : { models: await provider.listModels() };
         writeJSON(res, 200, catalog);
       } catch (error) {
         if (loading.signal.aborted) return;
+        if (probe) return writeJSON(res, 400, { code: 'modelUnverified', error: text.modelUnverified });
         if (error instanceof ModelListError) {
           return writeJSON(res, 500, { code: 'modelsFailed', status: error.status, error: text.modelList(error.status) });
         }

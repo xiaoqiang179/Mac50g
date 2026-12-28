@@ -3,7 +3,6 @@ import { abortable, isAbortError, throwIfAborted } from './abort.js';
 import { emptyHandbook, handbookLimits, type HandbookContext } from './handbook-content.js';
 import { traceHandbook } from './handbook-trace.js';
 import { status } from './language.js';
-import { checkProvider } from './providers/models.js';
 import type { ContentPart, MCPToolInfo, ToolCall } from './providers/provider.js';
 import { observeTool } from './run-steps.js';
 import type { TrialParams } from './sequence/controller.js';
@@ -64,7 +63,7 @@ export class ManualTool {
 
   async run(call: ToolCall, iteration: number, current: () => boolean,
       record: (outcome: ManualResult) => void): Promise<ManualResult> {
-    const { signal, sandboxLookup, lookupHandbook, log, provider, language } = this.params;
+    const { signal, sandboxLookup, lookupHandbook, log, language } = this.params;
     const step = { phase: 'agent' as const, iteration, toolCallId: call.id };
     const parsed = (sandboxLookup ? manual : queryOnly).safeParse(call.arguments);
     const reject = (code: string, hint: string) => ({
@@ -103,7 +102,9 @@ export class ManualTool {
       }
       throwIfAborted(signal);
       if (!current()) throw new StaleLookup();
-      if (context.parts.some(p => p.type === 'image')) checkProvider(provider, true);
+      if (this.params.options?.vision === false) {
+        context = { ...context, parts: context.parts.filter(part => part.type === 'text') };
+      }
       // Injected text-only readers may not account for earlier queries.
       const { textBytes, imageBytes, figures } = context.summary;
       const count = figures.filter(f => !f.issue).length;

@@ -108,18 +108,27 @@ for (const name of ['claude', 'openai', 'deepseek'] as const) {
   });
 }
 
-test('Text-only reasoning models stop before sending requests containing manual images or LCD frames', async t => {
-  const fetch = t.mock.fn(async () => response('deepseek', false));
-  const provider = createProvider('deepseek', { apiKey: 'test', model: 'deepseek-v4-pro', baseURL: 'https://compatible.invalid/v1', fetch });
-  const content: ContentPart[] = [{ type: 'text', text: original }, { type: 'image', mediaType: 'image/png', data: figure }];
-  for (const message of [
-    { role: 'user', content },
-    { role: 'tool_result', name: sequenceTool.name, toolCallId: id, content },
-  ] satisfies ConversationMessage[]) {
-    await assert.rejects(provider.complete({ system: '助手', messages: [message], tools: [sequenceTool] }),
-      { code: 'unsupported_vision_model' });
-  }
-  assert.equal(fetch.mock.callCount(), 0);
-  await provider.complete({ system: '助手', messages: [{ role: 'user', content: original }], tools: [sequenceTool] });
-  assert.equal(fetch.mock.callCount(), 1);
+test('Disabling vision removes manual figures and LCD frames while preserving verified text', async () => {
+  const requests: Request[] = [];
+  const provider = createProvider('deepseek', {
+    apiKey: 'test', model: 'custom', vision: false, baseURL: 'https://compatible.invalid/v1',
+    fetch: async (url, init) => {
+      requests.push(new Request(url, init));
+      return response('deepseek', false);
+    },
+  });
+  const messages: ConversationMessage[] = [
+    { role: 'user', content: [{ type: 'text', text: original }, { type: 'image', mediaType: 'image/png', data: figure }] },
+    { role: 'assistant', content: '', toolCalls: [{ id, name: sequenceTool.name, arguments: input }] },
+    { role: 'tool_result', name: sequenceTool.name, toolCallId: id, content: [
+      { type: 'text', text: 'verified stack reading' }, { type: 'image', mediaType: 'image/png', data: frame },
+    ] },
+  ];
+  await provider.complete({ system: '助手', messages, tools: [sequenceTool] });
+  assert.equal(requests.length, 1);
+  const body = JSON.parse(await requests[0].text());
+  assert.doesNotMatch(JSON.stringify(body), /image_url|iVBOR|data:image/);
+  assert.equal(body.messages.at(-1).content, 'verified stack reading');
+  assert.equal(body.messages[1].content, original);
+  assert.match(JSON.stringify(messages), /iVBOR/);
 });

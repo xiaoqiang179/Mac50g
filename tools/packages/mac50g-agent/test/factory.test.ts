@@ -16,7 +16,7 @@ test("A failed model list preserves the HTTP status without copying provider tex
   await assert.rejects(provider.listModels(), { status: 403, message: "Could not load the model list (HTTP 403)." });
 });
 
-test('Catalog, default and invocation agree on model capabilities for each endpoint', async () => {
+test('Discovery keeps the provider complete order and explicit protocols work at any endpoint', async () => {
   const baseURL = 'https://api.openai.com/v1';
   const requests: Request[] = [];
   const provider = createProvider('openai', { apiKey: 'fixture', baseURL,
@@ -32,17 +32,18 @@ test('Catalog, default and invocation agree on model capabilities for each endpo
   assert.equal(provider.protocol, 'responses');
   assert.equal(provider.model, 'gpt-5.4-mini');
   assert.deepEqual(await provider.discoverModels!(), {
-    models: ['gpt-5.4-mini', 'gpt-6.1-terra'],
-    unavailable: [{ id: 'gpt-5', reason: 'unsupported' }, { id: 'custom-model', reason: 'unverified' }],
+    models: ['gpt-6.1-terra', 'gpt-5', 'custom-model', 'gpt-5.4-mini'], unavailable: [],
+    capabilities: Object.fromEntries(['gpt-6.1-terra', 'gpt-5', 'custom-model', 'gpt-5.4-mini']
+      .map(id => [id, { source: 'unknown' }])),
   });
   assert.deepEqual(requests.map(r => r.url), [baseURL + '/models', baseURL + '/models', baseURL + '/models?after=custom-model']);
   assert.ok(requests.every(r => r.method === 'GET' && r.redirect === 'error' && r.headers.get('authorization') === 'Bearer fixture'));
-  assert.throws(() => createProvider('openai', { apiKey: 'test', baseURL, model: 'gpt-5-mini' }),
-    { code: 'unsupported_reasoning_model' });
+  assert.equal(createProvider('openai', { apiKey: 'test', baseURL, model: 'new-model' }).model, 'new-model');
   const proxy = { apiKey: 'test', baseURL: 'https://proxy.invalid/v1' };
   assert.equal(createProvider('openai', { ...proxy, model: 'gpt-5-mini' }).protocol, 'chat');
-  assert.throws(() => createProvider('openai', { ...proxy, model: 'gpt-6.1-terra' }),
-    { code: 'unsupported_reasoning_model' });
+  for (const protocol of ['responses', 'chat', 'messages'] as const) {
+    assert.equal(createProvider('openai', { ...proxy, protocol, model: 'future-v1' }).protocol, protocol);
+  }
   assert.equal(createProvider('deepseek', proxy).protocol, 'chat');
   assert.equal(createProvider('claude', proxy).protocol, 'messages');
 });

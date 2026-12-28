@@ -28,6 +28,23 @@ function assistantMessage(name: ProviderName, protocol: Protocol, message: Extra
   };
 }
 
+// Strip media before the SDK can fetch or serialize it. Preserve the IDs and
+// reasoning needed to pair a replayed call with its text-only observation.
+export function textOnly(history: ConversationMessage[]): ConversationMessage[] {
+  return history.map(item => {
+    if (item.role === 'assistant') {
+      const assistant = item.replay?.assistant;
+      if (!assistant || typeof assistant.content === 'string') return item;
+      const content = assistant.content.filter(part =>
+        part.type === 'text' || part.type === 'reasoning' || part.type === 'tool-call');
+      return { ...item, replay: { ...item.replay, assistant: { ...assistant, content } } };
+    }
+    if (typeof item.content === 'string') return item;
+    const content = item.content.filter(part => part.type === 'text');
+    return { ...item, content: content.length ? content : '[Image withheld. No visual evidence is available.]' };
+  });
+}
+
 export function modelMessages(history: ConversationMessage[], name: ProviderName, protocol: Protocol): ModelMessage[] {
   const messages: ModelMessage[] = [];
   // Chat Completions tool content is text. Pair all results for this turn before appending the screenshots.

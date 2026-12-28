@@ -3,7 +3,6 @@ import test from 'node:test';
 import { runAssistant, type AssistantParams } from '../src/assistant.js';
 import { assembleHandbook, embeddingModel, emptyHandbook, handbookFormat } from '../src/handbook-content.js';
 import type { LLMProvider, LLMResponse } from '../src/providers/provider.js';
-import { ModelError } from '../src/providers/models.js';
 import { answerText, fixture } from './sequence-host.js';
 import { idle } from './sequence-sample.js';
 
@@ -20,7 +19,7 @@ const context = assembleHandbook({
 
 const options: AssistantParams = {
   intent, provider, sequenceReview: { confirm: unused }, lookupHandbook: async () => context,
-  openCalculator: unused, options: { vision: false },
+  openCalculator: unused, options: { vision: true },
 };
 
 type Request = Parameters<LLMProvider['complete']>[0];
@@ -126,21 +125,18 @@ test('Cancelling a requested lookup stops before any follow-up inference', async
   assert.doesNotMatch(JSON.stringify(events), /Sample only|cG5n/);
 });
 
-test('Check figures separately from LCD preferences and stop before sending them to a text-only model', async () => {
-  const logs: string[] = [];
+test('A text-only request can use the manual without exposing images', async () => {
   let calls = 0;
   const result = await runAssistant({
-    ...options, provider: { ...provider, name: 'deepseek', model: 'deepseek-v4-pro', async complete(request) {
-      assert.equal(++calls, 1);
-      assert.doesNotMatch(JSON.stringify(request.messages), /Sample only|cG5n/);
-      return lookupCall;
+    ...options, options: { vision: false }, provider: { ...provider, async complete(request) {
+      assert.doesNotMatch(JSON.stringify(request.messages), /cG5n/);
+      if (++calls === 1) return lookupCall;
+      assert.match(JSON.stringify(request.messages), /Sample only/);
+      return answerText('done');
     } },
-    log: { file: '', runId: '', flush: async () => {}, write: type => logs.push(type) },
   });
-  assert.equal(result.status, 'rejected');
-  assert.equal(result.answer, new ModelError('unsupported_vision_model').localized());
-  assert.equal(logs.filter(type => type === 'model_request').length, 1);
-  assert.equal(calls, 1);
+  assert.equal(result.answer, 'done');
+  assert.equal(calls, 2);
 });
 
 test('Local cancellation, recap, and resume without a checkpoint skip manual retrieval', async () => {

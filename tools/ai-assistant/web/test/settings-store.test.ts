@@ -24,3 +24,16 @@ test('fall back to the server model for missing settings and ignore legacy flags
   const saved = { provider: 'claude' as const, thinking: true, vision: false }
   assert.deepEqual(restoreSettings(saved), { provider: 'claude', model: '', baseURL: '', vision: false })
 })
+
+test('restore typed protocol, effort, optional streaming and positive task limits without cached authority', () => {
+  const expected = {
+    provider: 'claude' as const, model: 'new-id', baseURL: 'https://provider.invalid', vision: false,
+    protocol: 'messages' as const, reasoningEffort: 'low' as const, stream: false,
+    budget: { maxCalls: 10, maxTokens: 10_000, timeoutMs: 60_000 }, maxOutputTokens: 4_096,
+  }
+  const source = { ...expected, budget: { ...expected.budget, token: 'private' }, apiKey: 'private',
+    approved: true, capability: 'verified', shareHistory: true, approvalMode: 'automatic' }
+  assert.deepEqual(restoreSettings(source), expected)
+  const invalid = JSON.parse('{"protocol":"x","reasoningEffort":"none","stream":1,"budget":{"maxCalls":0},"maxOutputTokens":-1}')
+  assert.deepEqual(restoreSettings(invalid), restoreSettings())
+})

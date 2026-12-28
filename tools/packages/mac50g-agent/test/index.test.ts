@@ -61,6 +61,12 @@ test("AppKit startup accepts only the sequence executor and never falls back on 
   // to detect retries with another protocol.
   const requests: string[][] = [];
   const mock = createServer(async (req, res) => {
+    if (req.method === "GET" && req.url === "/models") {
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+        data: [{ id: "test-model", capabilities: { reasoning: true, tools: true, stream: true } }],
+      }));
+      return;
+    }
     let raw = "";
     for await (const chunk of req) raw += chunk;
     const body = JSON.parse(raw);
@@ -92,9 +98,16 @@ test("AppKit startup accepts only the sequence executor and never falls back on 
         continue;
       }
       assert.match(value, /^MAC50G_AGENT_URL=http:\/\/127\.0\.0\.1:[1-9]\d*$/);
-      const response = await fetch(value.split("=")[1] + "/api/run", {
+      const endpoint = value.split("=")[1];
+      const config = { provider: "deepseek", model: "test-model", apiKey: "test", baseURL };
+      const catalog = await fetch(endpoint + "/api/models", {
+        method: "POST", body: JSON.stringify(config),
+      });
+      assert.equal(catalog.status, 200);
+      await catalog.json();
+      const response = await fetch(endpoint + "/api/run", {
         method: "POST", body: JSON.stringify({
-          provider: "deepseek", model: "deepseek-flash", apiKey: "test", baseURL, intent: "输入 2 再加自身",
+          ...config, intent: "输入 2 再加自身",
         }),
       });
       const end = JSON.parse((await response.text()).trim().split("\n\n").at(-1)!.slice(6));

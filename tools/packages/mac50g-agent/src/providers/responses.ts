@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ConversationMessage, LLMStreamCallbacks } from './provider.js';
-import { ModelError, requireModel, type ProviderName } from './models.js';
+import { ModelError, type ProviderName } from './models.js';
 
 // DeepSeek accepts plaintext reasoning items. The OpenAI serializer only
 // supports encrypted ones, so restore each accepted item by its local call ID.
@@ -39,6 +39,28 @@ const event = z.object({
 });
 const reasoningText = z.array(z.object({ type: z.literal('reasoning_text'), text: z.string() }));
 
+// DeepSeek carries plaintext reasoning in content. The nonstreaming SDK also
+// requires the OpenAI summary array, even when there is no summary.
+export async function normalizeDeepSeek(response: Response): Promise<Response> {
+  if (!response.ok) return response;
+  const body = await response.json() as { output?: { type: string; summary?: unknown[] }[] };
+  for (const item of body.output ?? []) if (item.type === 'reasoning') item.summary ??= [];
+  return Response.json(body);
+}
+
+export function completeResponse(raw: unknown): string {
+  const data = z.object({
+    status: z.string(),
+    reasoning: z.object({ effort: z.string().nullish() }).nullish(),
+    output: z.array(z.object({ type: z.string(), status: z.string().nullish(), content: z.unknown().optional() })),
+  }).safeParse(raw).data;
+  if (data?.reasoning?.effort === 'none') throw new ModelError('unsupported_reasoning_model');
+  if (!data || data.status !== 'completed' || data.output.some(item =>
+    item.status != null && item.status !== 'completed')) throw new ModelError('model_request_failed');
+  return data.output.filter(item => item.type === 'reasoning')
+    .flatMap(item => reasoningText.safeParse(item.content).data ?? []).map(part => part.text).join('');
+}
+
 // A parsed call can precede a failed or incomplete final frame. Only an
 // explicit, normal Responses terminal event authorizes delivery to the loop.
 export class ResponsesStream {
@@ -48,7 +70,8 @@ export class ResponsesStream {
   private partial = '';
   private reasoning = '';
 
-  constructor(private name: ProviderName, private vision: boolean, private callbacks?: LLMStreamCallbacks) {}
+  constructor(private name: ProviderName, private checkReceipt: (model: string) => void,
+      private callbacks?: LLMStreamCallbacks) {}
 
   observe(raw: unknown) {
     const chunk = event.safeParse(raw).data;
@@ -70,7 +93,7 @@ export class ResponsesStream {
     if (chunk.type === 'response.completed' || chunk.type === 'response.incomplete' || chunk.type === 'response.failed') {
       // Absent metadata is common. An explicit downgrade must never authorize a tool.
       if (chunk.response?.reasoning?.effort === 'none') throw new ModelError('unsupported_reasoning_model');
-      if (chunk.response?.model) requireModel(this.name, chunk.response.model, this.vision, 'responses');
+      if (chunk.response?.model) this.checkReceipt(chunk.response.model);
       this.terminal = chunk.type === 'response.completed' && chunk.response?.status === 'completed'
         ? 'complete' : 'failed';
     }

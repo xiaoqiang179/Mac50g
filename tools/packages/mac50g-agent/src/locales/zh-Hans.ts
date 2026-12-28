@@ -62,6 +62,8 @@ export const zhHans: typeof en = {
     unknownProvider: '未知模型提供商。',
     busy: '已有 AI 任务在运行。',
     modelsTimeout: '获取模型列表超时。',
+    modelUnverified: '请先在模型设置中验证该模型和协议的能力。',
+    modelUnsupported: '所选模型不支持当前配置要求的能力。',
     modelsNetwork: '无法连接到模型供应商。',
     modelsInvalid: '供应商返回的模型列表格式无效。',
     modelList: (status: number) => '获取模型列表失败（HTTP ' + status + '）',
