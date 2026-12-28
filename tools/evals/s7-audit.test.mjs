@@ -17,6 +17,10 @@ test('credit only requested original passages present in the next outbound tool 
       messages: [{ role: 'tool', tool_call_id: 'a', content: { $text: 't' } }] },
   ]
   assert.deepEqual(deliveredLookups(rows), [{ event: 4, outbound: 5, blocks: ['G001'] }])
+  const beforeSelection = rows.with(3, { type: 'tool_result', name: 'search_manual', eventId: 4,
+    id: 'a', result: { blocks: [{ id: 'G001' }] } })
+  assert.deepEqual(deliveredLookups(beforeSelection), deliveredLookups(rows))
+  assert.deepEqual(deliveredLookups([...rows, beforeSelection[3]]), deliveredLookups(rows))
   for (const index of [1, 2, 3, 4]) assert.deepEqual(deliveredLookups(rows.filter((_, i) => i !== index)), [])
   for (const change of [{ status: 'rejected' }, { references: [{ id: 'C010' }] }]) {
     assert.deepEqual(deliveredLookups(rows.with(3, { ...rows[3], ...change })), [])

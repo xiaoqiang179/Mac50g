@@ -253,6 +253,9 @@ private directory, with one shared ledger. The [A2 requests](s7-cases.mjs)
 are separate from the paired sample. Use `pilotbasic-1` with the foreground
 driver and `pilotchoice-1`, `pilotmode-1`, `pilotretry-1`, `pilotmemory-1` with
 the sandbox driver. The suffix permits three distinct attempts per request.
+After all attempts settle, run `node tools/evals/s7-audit.mjs "$D" --pilot`
+to audit this separate directory. The output reports retained requests,
+manual and history events, device verification and delivery per trial.
 Record every attempt, even a stop before any device call. Compare agent
 digests before grouping runs. Keep repeated diagnostics separate from A3.
 

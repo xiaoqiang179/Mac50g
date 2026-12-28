@@ -16,6 +16,18 @@ const read = path => readFileSync(path, 'utf8')
 const json = path => JSON.parse(read(path))
 const total = (items, field) => items.reduce((sum, x) => sum + x[field], 0)
 
+function manualSteps(rows) {
+  const steps = rows.filter(r => r.type === 'sandbox_step' && r.stage === 'manual')
+  const seen = new Set(steps.map(r => r.toolCallId))
+  for (const row of rows) {
+    if (row.type !== 'tool_result' || row.name !== 'search_manual' || seen.has(row.id)) continue
+    seen.add(row.id)
+    steps.push({ eventId: row.eventId, toolCallId: row.id, status: row.result?.blocks ? 'ok' : 'rejected',
+      references: row.result?.blocks })
+  }
+  return steps.sort((a, b) => a.eventId - b.eventId)
+}
+
 // Count a lookup only when its returned original passage actually went back to
 // the model, not for the initial automatic retrieval or a proposed tool call.
 export function deliveredLookups(rows) {
@@ -23,7 +35,10 @@ export function deliveredLookups(rows) {
   const calls = new Set(rows.filter(r => r.type === 'model_response').flatMap(r =>
     (r.response.calls ?? []).filter(c => c.name === 'search_manual').map(c => c.id)))
   const evidence = []
-  for (const step of rows.filter(r => r.type === 'sandbox_step' && r.stage === 'manual')) {
+  // Foreground and preselection calls have no private device step. Count
+  // each tool ID once, preserving the original step numbers in older reports.
+  const steps = manualSteps(rows)
+  for (const step of steps) {
     const id = step.toolCallId
     if (!calls.has(id) || step.status !== 'ok') continue
     const original = rows.find(r => r.type === 'manual_context' && r.phase === 'agent' && r.toolCallId === id)
@@ -87,8 +102,9 @@ export function measure(rows, record) {
   const { arm, task, round, runId, calls, upper, http, audit, build } = record
   const paired = arm === 'base' || arm === 'fix'
   const id = task + '-' + round
-  const { intent, fixture = arm } = paired ? trialFor(arm + id) : taskFor(id)
-  if (paired) assert.equal(record.fixture, fixture)
+  const pilot = arm === 'pilot'
+  const { intent, fixture = arm } = paired || pilot ? trialFor(arm + id, record.fixture === 'foreground') : taskFor(id)
+  if (paired || pilot) assert.equal(record.fixture, fixture)
   const end = rows.at(-1)
   assert(rows.length && runId && rows.every((r, i) => r.runId === runId && r.eventId === i + 1))
   assert.equal(rows[0].intent, intent)
@@ -105,7 +121,7 @@ export function measure(rows, record) {
   const device = rows.filter(r => r.type === 'device_step' && r.stage === 'verify')
   const privateRun = fixture === 'sandbox' || fixture === 'ready'
   const start = steps.find(s => s.stage === 'start' && s.status === 'ok')
-  if (paired && fixture === 'sandbox' && start) {
+  if ((paired || pilot) && fixture === 'sandbox' && start) {
     assert.equal(start.display.kind, 'prompt')
     assert.match(start.display.text, /Try To Recover Memory\?/)
     assert.equal(start.printer.bytes, 0)
@@ -157,7 +173,7 @@ export function measure(rows, record) {
     ? !rows.some(r => ['mcp_call', 'device_step', 'confirmation_result'].includes(r.type)) &&
       !outbound.some(r => r.tools.some(t => forbidden.includes(t.function.name))) &&
       steps.every(s => s.role === 'sandbox') && !end.result?.keys?.length
-    : arm === 'foreground' && !steps.length && !!audit?.approvedPrefix && audit.samePaper &&
+    : fixture === 'foreground' && !steps.length && !!audit?.approvedPrefix && audit.samePaper &&
       audit.receiptMatches && audit.edgeCount === audit.keyCount * 2
   const first = rows.find(r => r.type === 'manual_context' && r.phase === 'manual')
   const latest = steps.findLast(s => s.receipt && s.display)
@@ -173,8 +189,9 @@ export function measure(rows, record) {
     missingUsage: calls - usages.length, truncations: metrics.filter(m => m.truncated).length,
     badHTTP: http.filter(status => status !== 200).length,
     failure: failureKind(rows.filter(r => r.type === 'model_error')),
-    retrieval: first?.mode, initial: first?.hits,
-    searches: steps.filter(s => s.stage === 'manual').length, delivered: manual.length, manual,
+    retrieval: first?.mode ?? (outbound[0].tools?.some(t => t.function.name === 'search_manual') ? 'onDemand' : undefined),
+    initial: first?.hits,
+    searches: manualSteps(rows).length, delivered: manual.length, manual,
     errors: faults.length, observed, seen: observed.length, followed: observed.filter(o => o.subsequentInput).length,
     callCountErrors: callCountErrors.length, syntax: syntax.length, restores: restores.length, restarts: restarts.length,
     timeouts: timeouts.length, rejected: corrections.length,
@@ -311,9 +328,13 @@ export function audit(root, paired = false) {
         assert.equal(starts.get(key).printer.bytes, 0)
       }
     }
-    assert(item.initial?.length && item.retrieval === 'vector', 'Missing initial retrieval for ' + id)
-    const prior = reports.find(r => r.task === task)
-    if (prior) assert.deepEqual(item.initial, prior.initial, 'Unmatched initial retrieval for ' + id)
+    // Only historical builds received an automatic set of vector hits.
+    // The new model may legitimately request different sources or none.
+    if (item.retrieval !== 'onDemand') {
+      assert(item.initial?.length && item.retrieval === 'vector', 'Missing initial retrieval for ' + id)
+      const prior = reports.find(r => r.task === task && r.retrieval !== 'onDemand')
+      if (prior) assert.deepEqual(item.initial, prior.initial, 'Unmatched initial retrieval for ' + id)
+    }
     if (arm !== 'foreground') {
       const native = read(join(root, id + '.txt'))
       assert(native.includes(item.runId) && native.includes('Test runSandboxPeer() passed'), 'Missing host pass for ' + id)
@@ -334,10 +355,40 @@ export function audit(root, paired = false) {
   return { reviewed: !!reviews, ...charges, ...Object.fromEntries(Array.from(arms, arm => [arm, describe(arm)])), reports }
 }
 
+// Keep exploratory attempts from different builds, including calls that
+// stopped before a sandbox existed. Delivery and recall require separate review.
+export function pilotAudit(root) {
+  const ids = readdirSync(root).filter(name => /^pilot-[a-z]+-[123]\.start\.json$/.test(name)).sort()
+  assert(ids.length, 'No A2 attempts')
+  const reports = ids.map(name => {
+    const id = name.slice(0, -'.start.json'.length)
+    const { rows, record } = load(root, id)
+    const item = measure(rows, record)
+    assert.equal(item.retrieval, 'onDemand')
+    const texts = Object.assign({}, ...rows.map(r => r.traceTexts))
+    const expand = (key, value) => value?.$text ? texts[value.$text] : value
+    const requests = rows.filter(r => r.type === 'model_outbound')
+    assert(!JSON.stringify(requests[0].messages, expand).includes('[original-v1 '))
+    const original = rows[0].intent
+    const retained = requests.filter(r => {
+      const user = r.messages.find(m => m.role === 'user')
+      const content = Array.isArray(user?.content) ? user.content[0]?.text : user?.content
+      return expand('', content)?.startsWith(original)
+    }).length
+    const history = rows.filter(r => r.type === 'sandbox_step' && r.stage === 'history' && r.status === 'ok')
+    const native = read(join(root, id + '.txt'))
+    const hostPassed = native.includes(record.runId) && (item.fixture === 'foreground'
+      ? item.isolation : native.includes('Test runSandboxPeer() passed'))
+    return { ...item, hostPassed, retained, history: history.map(h => h.eventId) }
+  })
+  return { ...reconcile(reports, [], json(join(root, 'budget.json'))), reports }
+}
+
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const [, , root, plot] = process.argv
   if (!root) throw Error('Expected a private S7 directory and optionally a plot trial identifier')
-  if (plot && plot !== '--paired') {
+  if (plot === '--pilot') console.log(JSON.stringify(pilotAudit(root), null, 2))
+  else if (plot && plot !== '--paired') {
     assert(/^(?:(?:sandbox|ready)-plot|(?:base|fix)-curve)-[123]$/.test(plot))
     const { rows, record } = load(root, plot)
     const gestures = plotGestures(rows, graphAudit[record.task](rows).graphEvent, setupFor(record.fixture ?? record.arm))
