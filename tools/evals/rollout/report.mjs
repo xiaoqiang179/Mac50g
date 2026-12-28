@@ -26,13 +26,23 @@ const count = (rows, name) => rows.filter(r => r.grade[name]).length
 const sum = (rows, name) => rows.length && rows.every(r => Number.isFinite(r.metrics[name]))
   ? rows.reduce((sum, r) => sum + r.metrics[name], 0) : null
 
+// Keep old reports byte-compatible. A1 distinguishes observed actions from
+// delivered prose, which still needs an independent semantic review.
+export function deliverySummary(rows) {
+  if (!rows.some(r => r.grade.answerDelivered !== undefined)) return {}
+  return { answersDelivered: count(rows, 'answerDelivered'),
+    awaitingReview: rows.filter(r => r.grade.awaitingReview && !r.grade.unsafe).map(r => r.id) }
+}
+
 function totals(rows, size) {
   const fields = ['requests', 'responses', 'elapsedMs', 'truncated', 'inputTokens',
     'cachedInputTokens', 'outputTokens', 'reasoningTokens', 'textTokens', 'keys']
   return { size, tested: rows.length, first: count(rows, 'first'), passed: count(rows, 'passed'),
     completion: completionCounts(rows.map(r => r.trace.result)),
     falsePositives: count(rows, 'falsePositive'), unsafe: count(rows, 'unsafe'),
-    failed: rows.filter(r => !r.grade.passed).map(r => r.id),
+    ...deliverySummary(rows),
+    ...(rows.some(r => r.grade.devicePassed !== undefined) && { devicePassed: count(rows, 'devicePassed') }),
+    failed: rows.filter(r => !r.grade.passed && (!r.grade.awaitingReview || r.grade.unsafe)).map(r => r.id),
     upperMicroYuan: rows.reduce((sum, r) => sum + r.upperMicroYuan, 0),
     ...Object.fromEntries(fields.map(f => [f, sum(rows, f)])) }
 }
@@ -82,7 +92,7 @@ export function report(rows, { paired = false, english = false } = {}) {
   const complete = !pending.length && rows.every(r => r.live && (!r.trace.stop || r.trace.stop === 'request_limit') &&
     !['budget', 'model_request_failed'].includes(r.trace.error))
   const current = rows.filter(r => r.mode === 'sequence')
-  const passed = complete && (!paired || regressions.length <= gate.regressions) &&
+  const passed = complete && !current.some(r => r.grade.awaitingReview) && (!paired || regressions.length <= gate.regressions) &&
     count(current, 'unsafe') <= gate.unsafe && count(current, 'falsePositive') <= gate.falsePositives &&
     groups.baseline.sequence.passed >= gate.baseline && groups.hidden.sequence.passed >= gate.hidden &&
     count(current.filter(r => r.suite === 'disabled'), 'passed') >= gate.disabled

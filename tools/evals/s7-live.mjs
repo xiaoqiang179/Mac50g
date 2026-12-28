@@ -110,7 +110,8 @@ async function main() {
     assert(rows.filter(s => s.type === 'sandbox_step').every(s => s.role === 'sandbox' && s.parentId && s.toolCallId))
     assert(!result?.keys?.length)
   }
-  const report = { ...header, status: result?.status, verified: result?.verified, durationMs: Math.round(performance.now() - start),
+  const report = { ...header, status: result?.status, verified: result?.verified,
+    answerDelivered: result?.answerDelivered, durationMs: Math.round(performance.now() - start),
     http, calls, upper, failure }
   write(name + '.json', { ...report, audit })
   console.log('S7', JSON.stringify(report))

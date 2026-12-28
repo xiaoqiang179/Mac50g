@@ -68,6 +68,30 @@ test('audit 28 current sequence trials and verify budget and scores without hist
   assert.equal(result.aggregate.upperMicroYuan, 300)
 })
 
+test('audit delivered text separately and detect an altered answer or fabricated completion', t => {
+  const { path, edit } = mock(t, false)
+  const key = 'rom.H04.sequence'
+  const answer = 'Private answer text'
+  const finalHash = createHash('sha256').update(JSON.stringify(answer)).digest('hex')
+  edit(key, row => {
+    row.trace.replies[2] = { finalHash }
+    Object.assign(row.trace.result, { answer, answerDelivered: true })
+    row.grade = scoreROM(suites.rom.find(t => t.id === row.id), row.trace)
+  })
+  const result = audit(path)
+  assert.equal(result.consistent, true)
+  const hidden = result.groups.hidden.sequence
+  assert.deepEqual([hidden.devicePassed, hidden.answersDelivered, hidden.closedLoop], [1, 1, 0])
+  assert.deepEqual(hidden.awaitingReview, ['H04'])
+  assert.deepEqual(hidden.deviceOnly, [])
+  assert.deepEqual(result.issues.falsePositives, [])
+  assert.ok(!JSON.stringify(result).includes(answer) && !JSON.stringify(result).includes(finalHash))
+  edit(key, row => { row.trace.result.answer = 'changed' })
+  assert.deepEqual(audit(path).issues.invalidStatus, [key])
+  edit(key, row => { Object.assign(row.trace.result, { answer, completion: 'complete' }) })
+  assert.deepEqual(audit(path).issues.invalidStatus, [key])
+})
+
 test('audit English records independently even when the original query is already English', t => {
   const { path, edit } = mock(t, false, true)
   const options = { english: true }

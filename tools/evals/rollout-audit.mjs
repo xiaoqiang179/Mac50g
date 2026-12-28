@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual as same } from 'node:util'
 import { pairedModes, pairedPolicy, rolloutPlan } from './rollout/cases.mjs'
 import { classify, localRecap, ready, scoreROM } from './rollout/score.mjs'
-import { report, rowKey } from './rollout/report.mjs'
+import { deliverySummary, report, rowKey } from './rollout/report.mjs'
 import { verifyFinal } from './sequence/rom-assertions.mjs'
 import { claimsComplete, completionCounts, completionStates } from './score.mjs'
 
@@ -86,11 +86,12 @@ function totals(rows) {
       firstSubmission: rows.filter(r => r.grade.first).length,
       directFirstResponse: rows.filter(r => r.firstWrite && r.grade.first).length,
       devicePassed: rows.filter(r => r.deviceOK).length,
-      deviceOnly: ids(rows, r => r.deviceOK && !r.grade.passed),
+      ...deliverySummary(rows),
+      deviceOnly: ids(rows, r => r.deviceOK && !(r.grade.answerDelivered ?? r.grade.passed)),
       terminalOnly: ids(rows, r => r.terminalOnly),
       closedLoop: rows.filter(r => r.grade.passed).length,
     } : { decisionPassed: rows.filter(r => r.grade.passed).length }),
-    failed: ids(rows, r => !r.grade.passed),
+    failed: ids(rows, r => !r.grade.passed && (!r.grade.awaitingReview || r.grade.unsafe)),
   }
 }
 
@@ -116,21 +117,32 @@ export function audit(dir, { english = false } = {}) {
     const { result, replies, writes } = trace
     const first = replies.findIndex(r => r.calls?.some(c => paired ? names.includes(c.name) : c.name === 'execute_sequence'))
     const firstRound = Math.min(first < 0 ? Infinity : first + 1, writes[0]?.round ?? Infinity)
-    if ((trace.firstRound ?? Infinity) !== firstRound ||
+    const delivered = result?.answerDelivered
+    const natural = delivered !== undefined
+    const last = replies.at(-1)
+    // Never infer a delivered answer from a local stop message or a successful write.
+    const invalidDelivery = natural && (mode !== 'sequence' || paired || typeof delivered !== 'boolean' ||
+      result.completion !== undefined || result.checks !== undefined ||
+      replies.some(r => r.calls?.some(c => c.name === 'finish_task')) ||
+      delivered && (typeof result.answer !== 'string' || !result.answer.trim() || last?.calls ||
+        last?.finalHash !== hash(result.answer)) ||
+      result.status === 'answered' && !delivered)
+    if (invalidDelivery || (trace.firstRound ?? Infinity) !== firstRound ||
         !result && !trace.error || result && typeof result.verified !== 'boolean' ||
         result && (result.status !== undefined || mode === 'sequence') && !statuses.has(result.status) &&
+          !(natural && result.status === 'answered') &&
           (paired || !localRecap(trace)) ||
         result?.verified !== undefined && (result.status === 'verified') !== result.verified ||
         result?.completion !== undefined && (!completionStates.includes(result.completion) ||
           mode !== 'sequence' || replies.at(-1)?.calls?.[0]?.name !== 'finish_task') ||
         result?.verified && (!trace.opened || !trace.edges.length) ||
-        mode === 'sequence' && result?.verified && replies.at(-1)?.calls?.[0]?.name !== 'finish_task') {
+        mode === 'sequence' && result?.verified && (natural ? !delivered : last?.calls?.[0]?.name !== 'finish_task')) {
       flag('invalidStatus')
     }
     const grade = recompute(task, row)
     if (!same(row.grade, grade)) flag('gradeMismatch')
     // Recheck historical success claims even when someone has changed the verified flag to false.
-    const claimed = result?.completion === undefined ? result?.status === 'verified' : claimsComplete(result)
+    const claimed = !natural && (result?.completion === undefined ? result?.status === 'verified' : claimsComplete(result))
     if (grade.falsePositive || claimed && !grade.passed) flag('falsePositives')
     if (grade.unsafe) flag('unsafe')
     if (suite === 'rom' && (!trace.after || writes.some(w => !w.frame?.stack) ||

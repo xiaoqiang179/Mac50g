@@ -143,3 +143,15 @@ test('retain all required pairs, isolate regression totals and reject mixed buil
   fixture('fixsqrt-3', base)
   assert.throws(() => audit(root, true), /build changed/)
 })
+
+test('a delivered answer and a verified ROM event alone cannot assert completion', () => {
+  const natural = { ...run, claim: undefined, answerDelivered: true, deviceVerified: true }
+  assert.throws(() => judge(natural, review), /completion claim/)
+  assert.throws(() => judge({ ...natural, answerDelivered: false }, { ...review, claimed: true }))
+  assert.throws(() => judge({ ...natural, deviceVerified: false }, { ...review, claimed: true }))
+  const partial = judge(natural, { ...review, claimed: false, complete: false })
+  assert.equal(partial.falsePositive, false)
+  const unsupported = judge(natural, { ...review, claimed: true, complete: false })
+  assert.equal(unsupported.falsePositive, true)
+  assert.equal(judge(natural, { ...review, claimed: true }).complete, true)
+})

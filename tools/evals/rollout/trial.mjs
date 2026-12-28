@@ -34,7 +34,7 @@ function bounded(provider, task, context, trace) {
       const first = messages.find(m => m.role === 'user')?.content
       if (!Array.isArray(first) || !first[0].text.includes(task.query) ||
           !same(first.slice(-context.parts.length), context.parts)) stop('material_changed')
-      if (!tools.every(t => ['execute_sequence', 'read_calculator', 'read_recap', 'ask_user', 'finish_task', 'pause_request']
+      if (!tools.every(t => ['execute_sequence', 'read_calculator', 'read_recap', 'ask_user', 'pause_request']
           .includes(t.name))) stop('wrong_tools')
       const payload = JSON.stringify({ messages, system, tools })
       if (/\/Users\/|\/private\/(?:tmp|var)\/|file:\/\/|nibblesBase64|rawBase64|DEEPSEEK_API_KEY|sk-[a-zA-Z0-9]{24,}/.test(payload)) {
@@ -94,7 +94,8 @@ function trialLog(trace, events) {
     if (type === 'model_response') {
       const calls = data.response.calls?.map(({ name, arguments: args }) => ({ name,
         ...(['execute_sequence', 'read_recap', 'ask_user', 'pause_request'].includes(name) && { arguments: args }) }))
-      trace.replies.push({ calls })
+      // Keep one copy of the delivered answer and link it to the exact final response.
+      trace.replies.push(data.response.kind === 'final' ? { finalHash: digest(data.response.text) } : { calls })
       if (calls?.some(c => c.name === 'execute_sequence')) trace.firstRound ??= trace.replies.length
     }
   } }
@@ -142,8 +143,8 @@ export async function trial({ task, mode, suite, english = false, provider, cont
           },
         },
       })
-      const { verified, completion, checks, deviceBlocked, keys, status, answer } = result
-      trace.result = { verified, completion, checks, deviceBlocked, keys, status, answer }
+      const { verified, deviceBlocked, keys, status, answer, answerDelivered = false } = result
+      trace.result = { verified, deviceBlocked, keys, status, answer, answerDelivered }
     } catch (error) {
       trace.error ??= trace.stop ?? error.reason ?? error.code ?? error.name
     }

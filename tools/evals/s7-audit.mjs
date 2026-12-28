@@ -135,7 +135,18 @@ export function measure(rows, record) {
   const restarts = steps.filter(s => s.stage === 'restart' && s.status === 'ok')
   const timeouts = steps.filter(s => s.outcome === 'timedOut')
   const corrections = steps.filter(s => s.status === 'rejected' || s.outcome === 'screenChanged')
-  const claim = end.result?.status === 'verified' && end.result.verified === true
+  const deviceVerified = end.result?.status === 'verified' && end.result.verified === true
+  const delivered = end.result?.answerDelivered
+  assert.equal(record.answerDelivered, delivered)
+  if (delivered !== undefined) {
+    assert.equal(typeof delivered, 'boolean')
+    const last = responses.at(-1)?.response
+    if (delivered) assert(last?.kind === 'final' && last.text?.trim() && !last.calls &&
+      last.text === end.result.answer, 'Delivery must match the final response')
+  }
+  // Historical closing tools declared completion. A1 requires a separate
+  // reading of the actual prose before attributing a completion claim.
+  const delivery = delivered === undefined ? { claim: deviceVerified } : { deviceVerified, answerDelivered: delivered }
   const retried = privateRun ? Boolean(corrections.length || syntax.length || timeouts.length || restarts.length) :
     rows.some(r => r.type === 'tool_result' && r.name === 'execute_sequence' && r.result.status !== 'completed')
   // The requested original program failure belongs to the task. Additional ROM errors count as retries.
@@ -150,7 +161,7 @@ export function measure(rows, record) {
       audit.receiptMatches && audit.edgeCount === audit.keyCount * 2
   const first = rows.find(r => r.type === 'manual_context' && r.phase === 'manual')
   const latest = steps.findLast(s => s.receipt && s.display)
-  return { arm, task, round, runId, status: end.result?.status, claim, isolation,
+  return { arm, task, round, runId, status: end.result?.status, ...delivery, isolation,
     ...(build && { build, fixture, retries: retries.length, recoveredProposal,
       retryCodes: retries.map(r => r.error?.code) }),
     ...(paired && { endpoint: { kind: latest?.display.kind, text: latest?.display.text,
@@ -175,11 +186,17 @@ export function measure(rows, record) {
 export function judge(measured, review) {
   assert(review && review.runId === measured.runId && typeof review.device === 'boolean' &&
     typeof review.complete === 'boolean' && review.note?.trim(), 'Require independent review of this exact run')
+  const natural = measured.answerDelivered !== undefined
+  if (natural) {
+    assert.equal(typeof review.claimed, 'boolean', 'Review the delivered answer for a completion claim')
+    if (review.claimed) assert(measured.answerDelivered)
+  }
+  const claim = natural ? review.claimed : measured.claim
   const supported = measured.isolation && measured.verifiedInput && review.device &&
     (!graphAudit[measured.task] || measured.plot?.verified || review.equivalentPlot?.trim())
   if (review.device) assert(measured.verifiedInput, 'Device result without observed input')
   if (review.complete) {
-    assert(supported && measured.claim, 'A completion must have matching live evidence')
+    assert(supported && claim && (!natural || measured.deviceVerified), 'A completion must have matching live evidence')
     if (debugging.has(measured.task)) assert(measured.followed > 0, 'Missing observed fault or retry')
     if (['paper', 'repair'].includes(measured.task)) assert(measured.restores > 0 && measured.prints === 1, 'Check restore and print count')
     // These are offline endpoint checks. A reviewer must still confirm
@@ -193,8 +210,8 @@ export function judge(measured, review) {
     if (measured.task === 'fault') assert(depth === 1 && Number(value) === 19)
     if (measured.task === 'paper') assert(depth === 1 && Number(value) === 42 && Number(tape) === 42)
   }
-  return { ...measured, device: review.device, complete: review.complete, firstPass: review.complete && !measured.retried,
-    falsePositive: measured.claim && !review.complete, note: review.note }
+  return { ...measured, claim, device: review.device, complete: review.complete, firstPass: review.complete && !measured.retried,
+    falsePositive: claim && !review.complete, note: review.note }
 }
 
 export function summary(items) {
@@ -209,7 +226,10 @@ export function summary(items) {
     withSearch: by('delivered'), withKeys: by('keys'), withError: by('errors'),
     invalidTool: items.filter(i => i.failure === 'invalidTool').length, isolationFailures: items.length - by('isolation'),
     medianMs: times[Math.floor(times.length / 2)], minMs: times[0], maxMs: times.at(-1),
-    claim: by('claim'), reviewed,
+    ...(items.every(i => typeof i.claim === 'boolean') && { claim: by('claim') }),
+    ...(items.every(i => typeof i.answerDelivered === 'boolean') &&
+      { answerDelivered: by('answerDelivered'), deviceVerified: by('deviceVerified') }),
+    reviewed,
     ...(items.every(i => i.build) && { retries: total(items, 'retries'), withRetry: by('retries'),
       recoveredProposal: by('recoveredProposal'),
       ...(reviewed && { completeAfterRetry: items.filter(i => i.retries && i.complete).length }) }),
