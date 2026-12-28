@@ -83,6 +83,7 @@ test('switch endpoints with credentials, refresh only after editing, and discard
   const requests: unknown[] = []
   let finish: (response: Response) => void
   context.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url === '/api/conversation') return Response.json({})
     if (url === '/api/health') return Response.json({ ok: true })
     assert.equal(url, '/api/models')
     const { provider, apiKey, baseURL } = JSON.parse(String(init.body))
@@ -142,6 +143,7 @@ test('wait for a first model, keep the draft on empty or stale results and allow
   const pending: ((reply: Response) => void)[] = []
   const sent: unknown[] = []
   context.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url === '/api/conversation') return Response.json({})
     if (url === '/api/health') return Response.json({ ok: true })
     if (url === '/api/models') return new Promise<Response>(resolve => pending.push(resolve))
     assert.equal(url, '/api/run')
@@ -164,6 +166,7 @@ test('wait for a first model, keep the draft on empty or stale results and allow
       assert.deepEqual(sent, [['openai', 'gpt-5.4', 'keychain-key']])
 
       state.provider.value = 'deepseek'
+      state.sharing.value = false
       state.apiKey.value = 'test'
       const refresh = state.requestModels()
       const joined = submit()
@@ -178,6 +181,7 @@ test('wait for a first model, keep the draft on empty or stale results and allow
 
       for (const change of ['apiKey', 'baseURL', 'provider'] as const) {
         state.apiKey.value = 'another-key'
+        state.sharing.value = false
         const stale = submit()
         await setImmediate()
         state[change].value = { apiKey: 'replacement', baseURL: 'https://example.invalid', provider: 'openai' }[change]

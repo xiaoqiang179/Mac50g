@@ -55,6 +55,7 @@ test('allow a manually entered model without listing permission and discard capa
     mac50gCredentials: { async read() { return 'test' }, async write() {} },
   })
   context.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url === '/api/conversation') return Response.json({})
     requests.push(url)
     const body = JSON.parse(String(init.body))
     for (const [key, value] of Object.entries(request)) assert.deepEqual(body[key], value)

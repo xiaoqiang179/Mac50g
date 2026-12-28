@@ -17,6 +17,7 @@ import MarkdownContent from './components/MarkdownContent.vue'
 import { calculationSuggestions, feedbackText, language, requestFailure, t, type Feedback } from './i18n'
 import { clientHeaders, fetchModels, probeModel, sendConfirmation, streamRun, type ApprovalMode, type ModelCatalog, type ModelCapabilities } from './stream'
 import { applyActivityEvent, completeMessage, finishRun, projectEvidence, requestHistory } from './activity'
+import { destination, loadDocumentChat } from './document-chat'
 import { createCredentialStore, useProviderCredential } from './credential-store'
 import { inferenceOptions, nativeSettingsBridge, PROVIDERS, restoreSettings, type AssistantSettings } from './settings-store'
 import type { ChatMessage, Confirmation, ProviderName, RunPayload, StreamEvent } from './types'
@@ -47,7 +48,16 @@ const capabilities = computed(() => {
 const invalidBudget = computed(() => [settings.maxOutputTokens, ...Object.values(settings.budget ?? {})]
   .some(limit => limit !== undefined && (!Number.isSafeInteger(limit) || limit <= 0)))
 const messages = ref<ChatMessage[]>([])
-const conversationId = uid()
+let conversationId = uid()
+let persistent = false
+let historyStart = 0
+const lastDestination = ref<string>()
+const sharing = ref<boolean>()
+const currentDestination = computed(() => destination(settings.provider, settings.baseURL))
+const changedService = computed(() => messages.value.length > 0 && currentDestination.value !== lastDestination.value)
+const awaitingSharing = computed(() => changedService.value && sharing.value === undefined)
+const historyUnavailable = ref(false)
+watch(currentDestination, () => { sharing.value = undefined }, { flush: 'sync' })
 // Each new conversation starts in manual mode. History and preferences cannot select an execution mode.
 const approvalMode = ref<ApprovalMode>('manual')
 const scope = computed(() => t(approvalMode.value === 'manual' ? 'manualScope' : 'automaticScope'))
@@ -316,7 +326,8 @@ function handleEvent(msg: ChatMessage, event: StreamEvent): void {
 
 async function onSubmit(message: PromptInputMessage): Promise<boolean> {
   const intent = message.text.trim()
-  if (!intent || running.value || testing.value || invalidBudget.value) return false
+  if (!intent || running.value || testing.value || invalidBudget.value || awaitingSharing.value) return false
+  const shareHistory = changedService.value ? sharing.value : undefined
   const attempt = cancellation
   // Do not let a deferred credential read or discovery redirect the submitted draft.
   const mode = approvalMode.value
@@ -337,17 +348,29 @@ async function onSubmit(message: PromptInputMessage): Promise<boolean> {
   }
   else if (needsRefresh.value) refreshModels()
   if (JSON.stringify(options) !== JSON.stringify(inferenceOptions(settings))) return false
-  return sendTurn(intent, {
-    conversationId,
+  if (awaitingSharing.value || (changedService.value && shareHistory !== sharing.value)) return false
+  const target = currentDestination.value
+  const start = shareHistory === false ? messages.value.length : historyStart
+  // The host owns the full document history and its sharing boundary. Do not echo the transcript.
+  const id = !persistent && shareHistory === false ? uid() : conversationId
+  const submitted = await sendTurn(intent, {
+    conversationId: id, shareHistory,
     language: language.value,
     intent,
-    ...requestHistory(messages.value, !!showRun),
+    ...(persistent ? { debugLink: !!showRun } : requestHistory(messages.value.slice(start), !!showRun)),
     provider: name,
     apiKey: key,
     model: model.value.trim(),
     baseURL: endpoint.trim() || undefined,
     ...options, budget,
   }, mode)
+  if (submitted) {
+    lastDestination.value = target
+    historyStart = start
+    conversationId = id
+    sharing.value = undefined
+  }
+  return submitted
 }
 
 async function sendTurn(intent: string, payload: RunPayload, mode: ApprovalMode) {
@@ -434,8 +457,21 @@ function pickSuggestion(text: string): void {
   void onSubmit({ text, files: [] })
 }
 
+async function restoreConversation(): Promise<void> {
+  if (!settingsBridge) return
+  try {
+    const saved = await loadDocumentChat(AbortSignal.timeout(5000))
+    if (!saved) return
+    persistent = true
+    conversationId = saved.conversationId
+    messages.value = saved.messages
+    lastDestination.value = saved.previous
+  }
+  catch { historyUnavailable.value = true }
+}
+
 async function initializeSettings(): Promise<void> {
-  const legacyKey = await loadSettings()
+  const [legacyKey] = await Promise.all([loadSettings(), restoreConversation()])
   await selectProvider(provider.value, legacyKey)
   saveSettings()
   settingsReady.value = true
@@ -576,6 +612,18 @@ void initializeSettings()
     </Conversation>
 
     <footer class="order-2 shrink-0 border-t bg-card p-3 sm:p-4">
+      <p v-if="historyUnavailable" class="mb-2 text-xs text-muted-foreground">{{ t('historyUnavailable') }}</p>
+      <fieldset v-if="changedService && !running" class="mb-2 min-w-0 rounded-md border p-2 text-xs">
+        <legend class="px-1 font-medium">{{ t('historyQuestion') }}</legend>
+        <p class="mb-2 text-muted-foreground">{{ t('historySharing', selectedProvider?.label) }}</p>
+        <div class="flex flex-wrap gap-2">
+          <button
+            v-for="choice in [false, true]" :key="String(choice)" type="button"
+            class="rounded-md border px-2 py-1 hover:bg-secondary aria-pressed:border-primary aria-pressed:bg-secondary"
+            :aria-pressed="sharing === choice" @click="sharing = choice"
+          >{{ t(choice ? 'includeHistory' : 'isolateHistory') }}</button>
+        </div>
+      </fieldset>
       <div v-if="(credentialError || errorText) && !running" class="mb-2 flex max-h-[12dvh] items-start gap-1.5 overflow-y-auto text-xs text-destructive">
         <XIcon class="size-3.5" />
         {{ credentialError ? t(credentialError) : errorText }}
@@ -666,7 +714,7 @@ void initializeSettings()
             >
               <XIcon class="size-4" />
             </button>
-            <PromptInputSubmit :status="submitStatus" :disabled="running || settingsBusy || !!testing || invalidBudget" />
+            <PromptInputSubmit :status="submitStatus" :disabled="running || settingsBusy || !!testing || invalidBudget || awaitingSharing" />
           </div>
         </PromptInputFooter>
       </PromptInput>

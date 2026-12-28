@@ -36,6 +36,7 @@ export interface RunPayload extends InferenceOptions {
   conversationId?: string
   debugLink?: boolean
   historySelection?: HistorySelection[]
+  shareHistory?: boolean
   language: Language
   intent: string
   provider: ProviderName

@@ -1624,3 +1624,9 @@ Append corrections with a clear reference to the original claim. See the
 - Capture a local machine snapshot before the first accepted foreground input. Keep it across leases for the same task until an intervening manual edit. The Edit menu restores the latest eligible segment in memory, preserves the printer roll and invalidates old session receipts.
 - Reject stale, busy or SD-backed restores and prevent AI input if a reversible snapshot cannot be made. A mounted external card cannot be rolled back with the machine.
 - Two isolated HP 50g ROM takeover and undo tests plus 59 native control checks passed. The tests covered a manually entered value, multiple leases, printing and refusal after subsequent manual input.
+
+## 2026-12-28 — 0777 — Store one conversation and exact observed values per document
+
+- Introduce a private local archive with atomic publication, an explicit provider boundary and paired tool context. Search retained observations by turn, device or stack level. A restored conversation grants no control.
+- Restore visible dialogue in the native page and ask about provider changes. Standalone pages keep no document archive. Server routing follows separately.
+- Seven archive and context tests plus 85 page tests passed offline, including stale updates, credential stripping, older values and interrupted replies.

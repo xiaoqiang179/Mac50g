@@ -78,6 +78,7 @@ test('takeover revokes auto-approval, cancels the run and ignores late proposals
   const urls: string[] = []
   let reply: ReadableStreamDefaultController<Uint8Array>
   context.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url === '/api/conversation') return Response.json({})
     if (url === '/api/models') return Response.json({ models: ['test'] })
     urls.push(url)
     if (url === '/api/run') return new Response(new ReadableStream({ start(controller) { reply = controller } }))
