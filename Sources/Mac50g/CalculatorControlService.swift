@@ -760,12 +760,19 @@ final class CalculatorControlHandler: @unchecked Sendable {
 
     /// Block native dispatch and control writes only for one worker query. lock_input would cancel a user's held key.
     @MainActor
-    func captureForSandbox(_ foreground: EmulatorSession, sessionID: UUID) throws -> SandboxMachineImage {
+    func captureForSandbox(_ foreground: EmulatorSession, sessionID: UUID, taskID: UUID? = nil) throws -> SandboxMachineImage {
         try withGate {
             guard host === foreground, !retired else { throw SandboxError.wrongSession }
-            guard !userInputLocked, !pressActive, heldKeys.isEmpty else { throw SandboxError.busy }
+            guard controlTaskID == taskID else { throw SandboxError.accessDenied }
+            guard !releasing, documentSwitch == nil, !userInputLocked, !pressActive, heldKeys.isEmpty else {
+                throw SandboxError.busy
+            }
             return try foreground.captureSandboxMachine(sessionID: sessionID)
         }
+    }
+
+    func ownsControlTask(_ id: UUID) -> Bool {
+        withGate { !retired && controlTaskID == id }
     }
 
     /// Inject a tap and synchronously publish press and release feedback so it highlights like a mouse click.
@@ -1186,6 +1193,13 @@ final class CalculatorControlService {
 
     func reserveDocumentSwitch() throws -> () -> Void { try handler.reserveDocumentSwitch() }
     func beginControlTask(_ id: UUID) -> Bool { handler.beginControlTask(id) }
+    func ownsControlTask(_ id: UUID) -> Bool { handler.ownsControlTask(id) }
+
+    @MainActor func approveCopy(to sandbox: CalculatorSandbox, owner: SandboxOwner, sessionID: UUID,
+                                taskID: UUID) -> SandboxCopyApproval {
+        // The same gate validates the live control task again at the worker capture boundary.
+        sandbox.approveCopy(for: owner, sessionID: sessionID, through: handler, taskID: taskID)
+    }
     @discardableResult
     func endControlTask(_ id: UUID? = nil) -> Bool { handler.endControlTask(id) }
     var permitsManualInput: Bool { handler.permitsManualInput }

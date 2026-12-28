@@ -1630,3 +1630,9 @@ Append corrections with a clear reference to the original claim. See the
 - Introduce a private local archive with atomic publication, an explicit provider boundary and paired tool context. Search retained observations by turn, device or stack level. A restored conversation grants no control.
 - Restore visible dialogue in the native page and ask about provider changes. Standalone pages keep no document archive. Server routing follows separately.
 - Seven archive and context tests plus 85 page tests passed offline, including stale updates, credential stripping, older values and interrupted replies.
+
+## 2026-12-28 — 0778 — Bind private calculator copies to the live native task
+
+- Add fresh, copied and continuing exploration with retained failed attempts. Require a matching control task and a stable machine at copy time. A takeover supersedes pending reads. Block legacy object and document handoff on the native task channel.
+- Return only historical observations and a request for new foreground evidence. No private result is delivered to the real calculator.
+- Three native copy checks and 61 offline sandbox tests passed. The interactive loop will request copy and disclosure consent before entering this route.

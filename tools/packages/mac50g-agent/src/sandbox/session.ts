@@ -9,7 +9,10 @@ import { checkpoint, empty, keyBatch, program } from './input.js';
 import type { SandboxContinuation } from './memory.js';
 import type { ToolCall } from '../providers/provider.js';
 
-// One instance per trusted local conversation. There is deliberately no operation for importing a copy.
+export type ExplorationStart = { source: 'clean' | 'continue' } | { source: 'copy'; controlTaskID: string };
+
+// One private instance per trusted local conversation. The copy approval
+// belongs to the native control task and can never be supplied by a tool.
 export class SandboxSession {
   private last?: Scope;
   private previous?: { scope: Scope; facts: SandboxContinuation };
@@ -41,6 +44,17 @@ export class SandboxSession {
     if (this.retired || this.busy) throw new SandboxFailure('disconnected');
     const task = ++this.task;
     return new SandboxAttempt(this, task);
+  }
+
+  explore(start: ExplorationStart, sameTask?: number) {
+    if (this.retired || this.busy) throw new SandboxFailure('disconnected');
+    if (sameTask !== undefined && !this.current(sameTask)) throw new SandboxFailure('wrongSession');
+    if (start.source === 'continue' && (!this.owner || !this.last || this.uncertain)) {
+      throw new SandboxFailure('wrongSession');
+    }
+    if (start.source === 'copy' && this.access !== 'explore') throw new SandboxFailure('accessDenied');
+    // Returning to the foreground cannot reset a private calculator's native budget.
+    return new SandboxAttempt(this, sameTask ?? ++this.task, start);
   }
 
   current(task: number) { return !this.retired && task === this.task; }
@@ -112,13 +126,14 @@ export class SandboxSession {
     this.checkpoints.clear();
   }
 
-  async invoke(task: number, input: DeviceAction, signal?: AbortSignal) {
+  async invoke(task: number, input: DeviceAction, signal?: AbortSignal, start?: ExplorationStart) {
     throwIfAborted(signal);
     const { action } = input;
     if (this.busy || !this.current(task) || (action !== 'start' && (this.owner?.task !== task || this.uncertain)) ||
         (this.access !== 'explore' && action !== 'start' && action !== 'observe')) throw new SandboxFailure('accessDenied');
     const owner = { conversation: this.conversation, task };
-    const request = { ...input, ...owner };
+    const copy = action === 'start' && start?.source === 'copy';
+    const request = { ...input, ...owner, ...(copy && { copy: true, controlTaskID: start.controlTaskID }) };
     const saved = this.saved();
     if (action === 'restore') {
       const handle = this.checkpoints.get(input.checkpoint ?? '');
@@ -126,7 +141,7 @@ export class SandboxSession {
       request.checkpoint = handle;
     }
     this.busy = true;
-    const fresh = action === 'start' && (!!this.uncertain || !this.owner && !!this.last);
+    const fresh = action === 'start' && (!!this.uncertain || !this.owner && !!this.last || start?.source === 'clean');
     let sent = false;
     try {
       // A transition with no acknowledgment may already have changed both ROM and revision.
@@ -138,7 +153,7 @@ export class SandboxSession {
       const data = await abortable(this.connection.call(request, signal), signal);
       throwIfAborted(signal);
       if (!this.current(task)) throw new SandboxFailure('wrongSession');
-      const { raw, scope } = verifyFrame(data, owner, fresh && this.last ? 'restart' : action, this.last);
+      const { raw, scope } = verifyFrame(data, owner, (fresh || copy) && this.last ? 'restart' : action, this.last);
       if (input.segments) {
         const gestures = input.segments.flatMap(segment => segment.gestures)
           .map(g => 'chord' in g ? g.chord : [g.key]);
@@ -148,7 +163,10 @@ export class SandboxSession {
       }
       this.last = scope;
       this.owner = owner;
-      if (action === 'restart') this.checkpoints.clear();
+      if (action === 'restart' || copy || fresh) {
+        this.checkpoints.clear();
+        this.previous = undefined;
+      }
       if (action === 'restore') {
         for (const key of saved.slice(saved.indexOf(input.checkpoint!) + 1)) this.checkpoints.delete(key);
       }
@@ -208,7 +226,7 @@ export function deviceAction(call: ToolCall): DeviceAction | undefined {
 
 // A restore keeps the machine but changes what can count as evidence for this answer.
 export class SandboxAttempt {
-  private candidate = new ApplicationCandidate();
+  private candidate?: ApplicationCandidate;
   private canOpenDocument = false;
   private readonly prefix = 'b' + randomUUID().slice(0, 8) + '-';
   private serial = 0;
@@ -231,7 +249,10 @@ export class SandboxAttempt {
 
   private confirmedAction = false;
 
-  constructor(readonly session: SandboxSession, readonly task: number) {}
+  constructor(readonly session: SandboxSession, readonly task: number, private readonly start?: ExplorationStart) {
+    // Only the historical evaluation path builds a private export candidate.
+    if (!start) this.candidate = new ApplicationCandidate();
+  }
 
   current() { return this.session.current(this.task); }
   accepts(id: string) { return this.evidenceIDs.has(id); }
@@ -245,7 +266,8 @@ export class SandboxAttempt {
   }
 
   delivery(): VerifiedSandbox | undefined {
-    if (!this.scope || !this.session.owns(this.scope) || !this.latest?.receipt || this.halted || !this.confirmedAction) return;
+    if (!this.candidate || !this.scope || !this.session.owns(this.scope) ||
+        !this.latest?.receipt || this.halted || !this.confirmedAction) return;
     const application = this.candidate.proposal(this.latest);
     if (application || this.canOpenDocument) return {
       source: { ...this.scope }, application, document: this.canOpenDocument,
@@ -266,11 +288,11 @@ export class SandboxAttempt {
   }
 
   private async collect(input: DeviceAction, signal?: AbortSignal) {
-    const { raw, scope, checkpoint, fresh } = await this.session.invoke(this.task, input, signal);
+    const { raw, scope, checkpoint, fresh } = await this.session.invoke(this.task, input, signal, this.start);
     if (fresh) this.recoveredClean = true;
     const reset = input.action === 'restart' || input.action === 'restore';
     if (reset) {
-      this.candidate = new ApplicationCandidate();
+      if (this.candidate) this.candidate = new ApplicationCandidate();
       this.attempt++;
       if (input.action === 'restore') this.restores++;
       else this.restarts++;
@@ -287,7 +309,7 @@ export class SandboxAttempt {
     if (evidence.receipt) {
       if (!paper || this.paper && evidence.printer?.addedBytes === undefined ||
           evidence.display?.kind === 'mainStack' && !evidence.stack) throw new SandboxFailure('missingReadback');
-      this.candidate.record(input, raw, evidence, this.paper, paper);
+      this.candidate?.record(input, raw, evidence, this.paper, paper);
       // An observation or save may preserve a completed input, but must never
       // convert an error, a pending entry or a discarded branch into a success.
       const display = evidence.display!;

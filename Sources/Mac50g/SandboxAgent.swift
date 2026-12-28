@@ -8,6 +8,7 @@ final class SandboxAgent {
     private let sandbox: CalculatorSandbox
     private weak var documents: CalculatorDocumentCoordinator?
     private weak var controlService: CalculatorControlService?
+    private let taskControlled: Bool
     private var registeredTask: UUID?
     private var route: SandboxRoute?
     private var checkpoints: [(name: String, handle: SandboxCheckpoint)] = []
@@ -24,6 +25,7 @@ final class SandboxAgent {
         self.foreground = foreground
         self.documents = documents
         self.controlService = controlService
+        taskControlled = controlService != nil
         sandbox = CalculatorSandbox(executableURL: executableURL)
     }
 
@@ -77,7 +79,14 @@ final class SandboxAgent {
             if current != generation || sandbox.processIdentifier == nil { retire() }
         }
         do {
+            // Conversation cleanup remains possible after its foreground task has finished.
+            switch request.action {
+            case .close: break
+            default: try requireActiveTask()
+            }
             if case let .handoff(source, openDocument) = request.action {
+                // The product transfers a method for a new foreground execution. Keep legacy fixtures isolated.
+                guard !taskControlled else { throw SandboxError.accessDenied }
                 let active = try activeRoute(for: request.owner)
                 guard active.launch.instanceID == source.instance, active.sessionID == source.session,
                       active.stateRevision == source.revision else { throw SandboxError.wrongSession }
@@ -102,7 +111,8 @@ final class SandboxAgent {
             try Task.checkCancellation()
             guard current == generation else { throw SandboxError.wrongSession }
             guard var reply else { return Data("{}".utf8) }
-            if documents?.current != nil { reply.canOpenDocument = true }
+            try requireActiveTask()
+            if !taskControlled, documents?.current != nil { reply.canOpenDocument = true }
             let encoder = JSONEncoder()
             encoder.outputFormatting = .withoutEscapingSlashes
             return try encoder.encode(reply)
@@ -116,10 +126,37 @@ final class SandboxAgent {
         }
     }
 
+    private func requireActiveTask() throws {
+        guard taskControlled else { return }
+        guard let registeredTask, controlService?.ownsControlTask(registeredTask) == true else {
+            throw SandboxError.accessDenied
+        }
+    }
+
     private func execute(_ request: SandboxAgentRequest) async throws -> Receipt? {
         switch request.action {
         case .handoff: throw SandboxError.invalidFrame
-        case .start:
+        case .start(let copyTask):
+            if let copyTask {
+                guard let controlService, registeredTask == copyTask, controlService.ownsControlTask(copyTask),
+                      let sessionID = foreground.copyCalculatorReadback().identity?.id else {
+                    throw SandboxError.accessDenied
+                }
+                let approval = controlService.approveCopy(to: sandbox, owner: request.owner,
+                                                          sessionID: sessionID, taskID: copyTask)
+                let next = try await sandbox.start(for: request.owner, from: foreground, access: .readWrite, copy: approval)
+                route = next
+                checkpoints.removeAll()
+                // A copied calculator may be powered off. Observing it must not wake or reset it.
+                do {
+                    let copied = try await observe(next, legends: true)
+                    guard controlService.ownsControlTask(copyTask), !Task.isCancelled else { throw SandboxError.accessDenied }
+                    return copied
+                } catch {
+                    retire()
+                    throw error
+                }
+            }
             let fresh = route?.launch.owner.conversationID != request.owner.conversationID
             if fresh {
                 retire()

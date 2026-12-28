@@ -7,11 +7,13 @@ final class SandboxCopyApproval {
     let owner: SandboxOwner
     let sessionID: UUID
     let control: CalculatorControlHandler
+    let taskID: UUID?
 
-    init(owner: SandboxOwner, sessionID: UUID, through control: CalculatorControlHandler) {
+    init(owner: SandboxOwner, sessionID: UUID, through control: CalculatorControlHandler, taskID: UUID? = nil) {
         self.owner = owner
         self.sessionID = sessionID
         self.control = control
+        self.taskID = taskID
     }
 }
 

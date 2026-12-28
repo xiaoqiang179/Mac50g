@@ -4,7 +4,7 @@ import Mac50gHost
 /// The trusted transport adds the owner. No remote field can select a device or provide a machine image.
 struct SandboxAgentRequest: Decodable {
     enum Action {
-        case start, observe, save, restore(String), restart, close
+        case start(copyTask: UUID?), observe, save, restore(String), restart, close
         case run([SandboxSegment])
         case handoff(Source, openDocument: Bool)
     }
@@ -27,7 +27,15 @@ struct SandboxAgentRequest: Decodable {
         let common = ["conversation", "task", "action"]
         let name = try fields.decode(String.self, forKey: "action")
         switch name {
-        case "start": try fields.only(common); action = .start
+        case "start":
+            if fields.contains("copy") {
+                try fields.only(common + ["copy", "controlTaskID"])
+                guard try fields.decode(Bool.self, forKey: "copy") else { throw SandboxError.invalidFrame }
+                action = .start(copyTask: try fields.decode(UUID.self, forKey: "controlTaskID"))
+            } else {
+                try fields.only(common)
+                action = .start(copyTask: nil)
+            }
         case "observe": try fields.only(common); action = .observe
         case "save": try fields.only(common); action = .save
         case "restart": try fields.only(common); action = .restart

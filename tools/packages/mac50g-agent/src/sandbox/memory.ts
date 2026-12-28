@@ -67,12 +67,12 @@ export type SandboxContinuation = ReturnType<typeof highlights>;
 export class SandboxMemory {
   private sources = new Map<string, unknown>();
   private faults: { attempt: number; operation?: string; evaluation?: SandboxEvidence['evaluation'];
-    before?: string; error: string }[] = [];
+    before?: string; error: string; outcome: string; stop?: string; confirmed: string[][] }[] = [];
   private recovery?: { fromAttempt: number; receipt: string; checkpoint?: string };
   private previous?: SandboxContinuation;
   private attempt = 0;
-  // The turn is bounded to 64 calls. Each entry is a bounded projection and
-  // skips lookups, so asking for history cannot recursively enlarge history.
+  // Each entry is a bounded projection and skips lookups, so asking for
+  // history cannot recursively enlarge history.
   private notes: Entry[] = [];
   private exchanges = 0;
 
@@ -115,9 +115,13 @@ export class SandboxMemory {
       this.recovery = frame.receipt && frame.outcome === 'completed'
         ? { fromAttempt: frame.attempt - 1, receipt: frame.receipt, checkpoint: frame.checkpoint } : undefined;
     }
-    if (frame.receipt && frame.outcome === 'romError' && frame.display?.kind === 'error' && frame.display.text) {
+    // A stopped batch has no terminal LCD. Its confirmed prefix and stop
+    // reason still explain why replaying that input may fail again.
+    if (frame.outcome !== 'completed' && frame.outcome !== 'prompt') {
       this.faults.push({ attempt: frame.attempt, operation, evaluation: frame.evaluation,
-        before: prior?.display?.text.slice(-320), error: frame.display.text.slice(0, 320) });
+        before: prior?.display?.text.slice(-320), outcome: frame.outcome, stop: frame.stop,
+        confirmed: frame.confirmed, error: frame.display?.kind === 'error'
+          ? frame.display.text.slice(0, 320) : frame.stop ?? frame.outcome });
     }
     this.notes.push({ index: this.notes.length + 1, attempt: frame.attempt, exchange: this.exchanges,
       fact: observation(action, operation, text, prior, frame) });

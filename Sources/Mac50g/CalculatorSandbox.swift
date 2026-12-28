@@ -209,9 +209,9 @@ final class CalculatorSandbox {
 
     /// Call only for an explicit local copy request. An earlier approval cannot follow a change of owner.
     func approveCopy(
-        for owner: SandboxOwner, sessionID: UUID, through control: CalculatorControlHandler
+        for owner: SandboxOwner, sessionID: UUID, through control: CalculatorControlHandler, taskID: UUID? = nil
     ) -> SandboxCopyApproval {
-        let approval = SandboxCopyApproval(owner: owner, sessionID: sessionID, through: control)
+        let approval = SandboxCopyApproval(owner: owner, sessionID: sessionID, through: control, taskID: taskID)
         pendingCopy = approval
         return approval
     }
@@ -240,7 +240,9 @@ final class CalculatorSandbox {
         guard let rom = foreground.sandboxROM else { throw SandboxError.unsupportedROM }
         guard let executableURL else { throw SandboxError.disconnected }
         pendingCopy = nil
-        let image = try copy.map { try $0.control.captureForSandbox(foreground, sessionID: $0.sessionID) }
+        let image = try copy.map {
+            try $0.control.captureForSandbox(foreground, sessionID: $0.sessionID, taskID: $0.taskID)
+        }
         try Task.checkCancellation()
         stop()
         let launch = SandboxLaunch(owner: owner, access: access, instanceID: UUID())

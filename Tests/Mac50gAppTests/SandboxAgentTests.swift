@@ -44,6 +44,54 @@ final class SandboxAgentTests: XCTestCase {
 
     #if DEBUG
     @MainActor
+    func testApprovedCopyUsesTheLiveControlGateAndRevocationSurvivesAConversation() async throws {
+        let pair = try SandboxROMPair()
+        defer { pair.stop() }
+        try await pair.boot(mirrored: false)
+        try await pair.press([.seven, .enter], background: false)
+        let before = try await pair.screen(background: false, containing: ["1: 7"])
+        let handler = CalculatorControlHandler(host: pair.foreground)
+        let service = CalculatorControlService(handler: handler)
+        let client = Client(pair.foreground, controlService: service)
+        defer { client.agent.stop() }
+        func begin(_ task: UUID) async throws {
+            _ = try await client.agent.respond(to: JSONSerialization.data(withJSONObject: [
+                "action": "beginControl", "controlTaskID": task.uuidString
+            ]))
+        }
+        let task = UUID()
+        let copy: [String: Any] = ["copy": true, "controlTaskID": task.uuidString]
+        try await client.reject(.accessDenied, "start", copy)
+        try await begin(task)
+        try await client.reject(.invalidFrame, "start", ["copy": true])
+        try await client.reject(.accessDenied, "start", ["copy": true, "controlTaskID": UUID().uuidString])
+        let release = try service.reserveDocumentSwitch()
+        try await client.reject(.busy, "start", copy)
+        release()
+        let copied = try await client.call("start", copy)
+        guard case .captured(let levels) = before.stack else { return XCTFail("Missing native stack") }
+        XCTAssertEqual(copied.stack, levels)
+        XCTAssertEqual(copied.paper, Data())
+        XCTAssertTrue(service.permitsManualInput)
+        try await pair.press([.eight, .enter], background: false)
+        _ = try await pair.screen(background: false, containing: ["1: 8", "2: 7"])
+        let isolated = try await client.call("observe")
+        XCTAssertEqual(isolated.stack, copied.stack)
+        let refreshed = try await client.call("start", copy)
+        XCTAssertNotEqual(copied.instance, refreshed.instance)
+        XCTAssertEqual(refreshed.stack?.count, 2)
+        XCTAssertTrue(service.endControlTask())
+        try await client.reject(.accessDenied, "observe")
+        try await client.reject(.accessDenied, "start", copy)
+        try await begin(UUID())
+        client.task += 1
+        let resumed = try await client.call("start")
+        XCTAssertEqual(resumed.stack, refreshed.stack)
+        XCTAssertEqual(resumed.instance, refreshed.instance)
+        try await client.close()
+    }
+
+    @MainActor
     func testHandoffRechecksTheExactPrivateSourceAndRejectsInjectedDestinations() async throws {
         let pair = try SandboxROMPair()
         defer { pair.stop() }
@@ -293,9 +341,10 @@ private final class Client {
     var conversation = UUID().uuidString.lowercased()
     var task = 1
 
-    init(_ foreground: EmulatorSession, executableURL: URL? = Bundle(for: SandboxAgentTests.self).bundleURL
+    init(_ foreground: EmulatorSession, controlService: CalculatorControlService? = nil,
+         executableURL: URL? = Bundle(for: SandboxAgentTests.self).bundleURL
         .deletingLastPathComponent().appendingPathComponent("Mac50g")) {
-        agent = SandboxAgent(foreground: foreground, executableURL: executableURL)
+        agent = SandboxAgent(foreground: foreground, executableURL: executableURL, controlService: controlService)
     }
 
     func send(_ action: String, _ fields: [String: Any]) async throws -> Data {
