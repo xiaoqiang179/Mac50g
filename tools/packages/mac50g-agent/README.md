@@ -1,13 +1,9 @@
 # mac50g-agent
 
-The model proposes an HP 50g sequence. Mac50g checks the entire proposal locally before
-approval. After manual or automatic approval, the assistant drives the emulated HP 50g ROM
-through `mac50g-mcp` and reads back the stack, display, and paper roll after each step.
-Supported providers include DeepSeek, OpenAI, and Claude.
-
-The [model instructions](../../../docs/AI_AGENT_ARCHITECTURE.md#model-instructions-and-reply-language)
-are in English. The interface language sets the default for answers and clarification
-questions. Users can request a different reply language in their message.
+The [interactive loop](src/interaction/run.ts) lets the model choose an
+action, observe the result, ask for clarification or answer. The local host
+authorizes input and verifies real device receipts. The HP 50g ROM performs
+the calculation. Supported providers include DeepSeek, OpenAI and Claude.
 
 ## Build and test
 
@@ -39,40 +35,30 @@ Open the `MAC50G_AGENT_URL` printed in the terminal. It defaults to `http://127.
 Only calculator tasks are available. Reading or controlling the calculator requires the
 [Mac50g control service](../mac50g-mcp/README.md) and an HP 50g session.
 
-The server uses the sequence executor exclusively. If you previously set
-`MAC50G_AGENT_EXECUTOR=legacy`, run `unset MAC50G_AGENT_EXECUTOR` before startup.
-The old key tool's `--settle-ms` option has been removed. The executor waits for the device to become idle and checks
-consecutive readings for stability.
+The native app and standalone launcher both use the
+[interactive execution path](../../../docs/AI_AGENT_ARCHITECTURE.md#interactive-implementation).
+The earlier sequence planner is retained for isolated comparison fixtures.
+The HTTP client cannot choose an executor or supply a checkpoint.
 
-1. In Settings, select a provider, enter the API key, and optionally set the base URL.
-   Refresh the model list and choose a model that supports reasoning and tool calls.
-   Every request enables reasoning. Sending LCD screenshots also requires image input.
-2. Enter a task. The model can ask for missing parameters, inspect the calculator with
-   `read_calculator`, or propose steps with `execute_sequence`. In **Ask each time** mode
-   (the default), check the operations, result levels, objects to print, and copy counts,
-   then click **Run once**. Select **Auto-run** beside the message field to approve
-   sequences automatically for this chat, including any necessary power-on, random
-   generation, printing, and follow-up steps. Reloading or opening a new page restores the
-   default. You can stop a run in either mode. Clearing the stack always requires separate
-   confirmation.
-3. Expand **Calculator sequence** to see the full stack after each step, the final display,
-   and the new paper output. The model can answer directly in natural language before
-   or after a tool call. Mac50g displays the local measurements separately.
-   A verified operation does not establish that the answer covers the whole request.
-   Check the model's interpretation against the evidence. If an
-   operation is missing, the model can propose one additional sequence, subject to its own
-   approval under the mode selected when you sent the request. If only an explanation is
-   missing, it uses the existing receipts.
-4. In the same chat, use `/recap` to review the last operation or `/resume` to request
-   continuation. Resuming requires a checkpoint on the server and approved steps. Earlier
-   chat messages and logs cannot grant new permissions.
+1. Select the provider, endpoint, protocol and model. Type an ID if necessary.
+   Refresh the catalog to obtain reported capabilities. Only a user-initiated
+   probe may test an unknown configuration through inference.
+2. Submit a goal. The model can use `read_calculator`, `operate_calculator`,
+   `read_task_history`, `search_manual`, `update_progress` and `ask_user`.
+   A native private calculator adds exploration and return tools.
+3. Review task scope and any separate effects. Each new batch must match a
+   fresh device observation. User control and budget renewal take place
+   outside pending writes. For takeover and undo see the
+   [assistant guide](../../ai-assistant/README.md#using-the-assistant).
+4. Inspect actual receipts. A private attempt cannot deliver results, print on
+   real paper or restore an old foreground snapshot.
 
-Set `MAC50G_WEB_DIST` to override the default frontend directory, `ai-assistant/web/dist`.
-
-The launcher accepts only web server options. Run it with `--help` to list them.
-Configure the model and submit requests in the chat interface. A task defaults to a maximum
-of 64 model calls and 180 seconds. Use `--max-iterations N` to lower the call limit or
-`--timeout-ms N` to set the timeout in milliseconds for the whole task.
+Set `MAC50G_WEB_DIST` to override the default frontend directory.
+Use `--max-iterations` and `--timeout-ms` to select starting task allowances.
+The defaults are 64 model calls and 180 seconds. The user can renew the
+allowance within host safety bounds. The native document archive is stored
+under `~/Library/Application Support/com.sunyongqiang.Mac50g/ai-assistant/history/`.
+The standalone page retains its chat in memory.
 
 ## Conversation logs
 

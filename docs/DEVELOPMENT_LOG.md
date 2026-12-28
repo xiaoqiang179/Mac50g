@@ -1708,3 +1708,9 @@ Append corrections with a clear reference to the original claim. See the
 - Make the archived sequence comparison an explicit in-process test entry. A provider double alone cannot select the old planner. Keep native window and task credentials out of the fixture entry.
 - Update only historical comparison callers to select the fixture. Document restoration, provider failures, cancellation and startup now exercise the same default route as the launcher.
 - The tools type check and all 486 agent tests passed. Standalone and native launchers both retain interactive task admission.
+
+## 2026-12-28 — 0792 — Document the production loop and its verification boundaries
+
+- Describe task ownership, conditional disclosure, undo, observed objects, current limits, renewable budgets and the remaining work in the architecture and user guides. Keep the prior comparison record separate from current behavior.
+- The final tools type check and all 834 tests passed, including the three optional foreground host evaluations. Four interactive ROM exercises passed. Two of those were rerun on an independent scratch build after the SwiftPM lock delayed startup.
+- The default Swift suite and isolated built sidecar passed. The ROM-enabled serial run had one outdated receipt assertion and five optional fixture skips. The entire affected seven-test sandbox suite passed with the corrected wire assertion against ROM 2.15. The development app built and passed local package verification. No live model or user document was used.

@@ -16,107 +16,57 @@ See the [agent README](../packages/mac50g-agent/README.md) for server setup and 
 
 ## Using the assistant
 
-Only HP 50g calculator tasks are available. Both Mac50g and the local web interface use
-[sequence review](../../docs/AI_AGENT_ARCHITECTURE.md). If a question is pending in the
-same chat, the model first determines whether the new message clarifies the original task.
-For regular calculations, the model proposes steps with `execute_sequence`.
+The assistant shares the live HP 50g with you. It can use objects you
+entered by hand, inspect the manuals, ask a question, try a method privately
+and operate the foreground calculator in batches. See the
+[interactive architecture](../../docs/AI_AGENT_ARCHITECTURE.md#interactive-implementation).
 
-Choose a mode beside the message field.
-
-- **Ask each time** is the default. Check the proposed operations, result levels,
-  protection of existing stack entries, random generation, and print order. Click
-  **Run once** to send the keys.
-- **Auto-run** automatically approves sequences that pass the local checks for this chat,
-  including power-on, random generation, printing, and follow-up operations. You can stop
-  a running task and switch back to **Ask each time** before sending the next request.
-  Reloading or opening a new page restores the default.
-- **Sandbox only** appears in the app when the private service is available.
-  Select an image-capable model. The first request starts a clean HP 50g.
-  Later requests in this chat can use the same private calculator and checkpoints.
-  The model can search the manuals, try keys, edit UserRPL and inspect the LCD,
-  stack and virtual paper. This mode has no access to the foreground calculator
-  or its printer. Sandbox observations and relevant manual passages are sent
-  to the selected model service. Local foreground copies stay outside this path.
-
-On a fresh request the model can also choose private exploration in the first
-two modes. The result identifies the device. A sandbox run cannot switch to the
-foreground. In **View → Agent Debugger** (⌘⇧D) select the run and the **Sandbox**
-tab. Follow new screens or select a past step to inspect a failed attempt.
-See the [exploration loop](../../docs/AI_AGENT_ARCHITECTURE.md#exploration-loop)
-for tool limits and evidence rules.
-
-After a verified sandbox run you can leave the result in the chat. Where available,
-the two buttons start separate local actions. Choose one within ten minutes and
-before sending another request.
-
-- **Review and apply to calculator** shows the operations, stack changes and
-  prints for your current calculator. Check the proposal and choose **Apply once
-  to calculator**. Even with Auto-run on, this needs your approval. Keep the
-  calculator unchanged during review. A change cancels the proposal. Check the
-  actual stack and paper if delivery is interrupted.
-- **Save and open a separate document** saves the private calculator to a new
-  `.mac50g` file without the virtual tape. Choose a new name, then save the
-  original if prompted. The new calculator opens in the same window. You can
-  reopen the original from the File menu. Cancelling the switch after the new
-  file was saved leaves that file on disk and the original open.
-
-Some experiments, including arbitrary key combinations and programs whose
-effects cannot be checked locally, are available only as a separate document.
-The assistant never replays the exploration history on your calculator.
-
-To clear the foreground stack, leave Sandbox only, send one of these commands on its own and confirm separately.
-The accepted forms are `清空栈`, `清栈`, `清空堆栈`, `请清空栈`, `clear stack`, and `clear the stack`.
-Use `/recap` to display the latest keystroke record for this chat. For ordinary questions,
-the model decides whether to review past operations, read the current device, or take
-new action.
-
-Foreground sequence execution requires the main RPN stack in exact mode with a decimal base and an empty
-command line. If the calculator is off, an eligible new proposal lists one `ON`. Only
-after approval does the assistant wake the calculator and check the main stack and
-paper roll. A passive display read leaves the calculator off. The model can misunderstand
-a request. Use **Ask each time** to verify whether to power on or how many copies to
-print before execution.
+- **Ask per task** asks you to approve ordinary work once. **Auto-run**
+  approves that scope for the current chat. Review any additional effects
+  separately. The review card shows the actual key order, holds and chords.
+- The transparent cover and **Take over** button below the keyboard appear
+  during input. Click the button or press Escape to stop. Once the keys
+  are released you can operate the calculator. Existing changes stay in place.
+- Choose **Edit → Undo Last AI Operation** to restore the previous eligible
+  calculator state. Undo protects later manual edits. Printed output and model
+  charges remain. Assistant writes require a complete local snapshot.
+- A private copy needs permission to copy and separate permission to share
+  observations with the model. You can keep using the foreground during an
+  experiment. Returning requires a fresh observation and real execution on
+  the foreground. Virtual paper stays private.
+- The app restores one conversation per document. A different provider or
+  endpoint requires a decision about sharing prior history. No restored message
+  grants permission to press a key.
 
 ### Updating and choosing a model
 
-After an update, finish or stop any active task, quit the development app with ⌘Q,
-and reopen it. Collapsing the panel reuses the existing service. Browser users need to
-restart the web server. Restarting neither restores pending questions held in memory nor
-replays keys. If you previously set `MAC50G_AGENT_EXECUTOR=legacy`, run
-`unset MAC50G_AGENT_EXECUTOR` before startup. The old executor has been removed, and
-leaving the setting in place prevents startup. Older
-JSONL records remain available in **View → Agent Debugger**.
+Finish or stop any active task before restarting the development app. Closing
+the sidebar reuses the existing service. Browser users restart the local server.
+The native app stores credentials in Keychain.
 
-Choose **Done** or refresh after editing the API key or base URL. The picker lists
-[models allowed for the active protocol](../packages/mac50g-agent/src/providers/models.ts).
-Expand **Other models** to see incompatible or unverified IDs. The app distinguishes
-an empty catalog from a catalog with no compatible model. Changing providers restores
-that provider's model and URL for the current session. The last active configuration
-survives restart. Native credentials stay in Keychain.
+Refresh the catalog or type a model ID. The service uses reported capabilities
+and explicit probes. If evidence is missing, you can choose to run a test,
+which can incur provider charges. Catalog refresh never runs a probe. Select
+the required protocol, reasoning effort, streaming and image settings.
+Reasoning and tool support are required. Disabling images also suppresses
+manual figures and LCD images sent to the provider.
 
-The official OpenAI and DeepSeek endpoints use Responses. Other OpenAI and DeepSeek
-base URLs use Chat Completions. Claude uses Messages. Every request enables reasoning.
-If the saved model is no longer available, refresh and choose a replacement. The app
-only picks the first supported model when there is no selection. Sending LCD screenshots is a separate
-setting and requires image input support. See [reasoning and images](../../docs/AI_AGENT_ARCHITECTURE.md#reasoning-and-image-support)
-for default models and the scope of multimodal message validation.
+Set optional call, time, token and output limits in Settings. When a task
+pauses for more budget you can extend it or stop. Human review time is excluded.
 
 ### Reviewing a run
 
-- Describe a calculation in chat. The assistant sends keystrokes to the actual HP 50g ROM
-  running in the emulator.
-- Before acting, the assistant searches the original manual text and standalone figures.
-  It inspects the current calculator state as needed.
-- Expand **Calculator sequence** for the stack read back after each step, the final
-  display, and evidence of printing.
+- Inspect the foreground tool cards for observed stack levels, visible LCD,
+  accepted keys, printer changes and any unfinished steps. The model can
+  request more readings before continuing.
+- A lost receipt suspends input. Check the calculator and paper before
+  approving any more work.
+
 - Assistant replies support Markdown headings, lists, code blocks, and tables.
   Rendering raw HTML from the model is disabled.
-- **Calculator execution verified** means Mac50g verified the operations and readbacks
-  locally. The model separately reports whether the request was completed, partially
-  completed, or remains uncertain. Expand **Review by requirement** for each requirement,
-  conclusion, and [evidence ID](../../docs/AI_AGENT_ARCHITECTURE.md#checking-the-original-request-and-the-answer).
-  The debugger shows both assessments in the run overview and final result. Older records
-  leave an absent model assessment blank.
+- A verified operation records device input and readback. Check the
+  explanation against those readings. A private experiment alone cannot
+  establish foreground delivery.
 - You can override the provider, model, API key, and base URL in the interface.
 - Each turn logs model requests, tool calls, review decisions, and device receipts in
   local JSONL files. The default directory is

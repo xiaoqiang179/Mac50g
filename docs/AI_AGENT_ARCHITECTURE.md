@@ -1,9 +1,9 @@
 # Calculator agent architecture
 
-**One model decides when to act, revise its plan, ask or answer.** The host
-executes authorized tools and reports device facts. The [model-directed loop](#model-directed-agent-loop)
-accepts a normal text answer on both paths. See the [three-stage plan](#three-stage-implementation-plan)
-for verification and remaining work.
+**One model chooses actions from the current device state.** The host owns
+authorization and input. The calculator ROM performs the calculation. The
+[interactive implementation](#interactive-implementation) is the production
+path in the app and local web service.
 
 <a id="从这里继续"></a>
 
@@ -47,11 +47,105 @@ its controls, permissions, on-device evidence and regression checks agree.
    choice, adjustable reasoning and optional vision and streaming. Pause for a budget
    extension with progress intact. Keep hard resource bounds and account across retries.
 
-Stage A freezes the [original requests and outcomes](../tools/evals/sequence/interaction-baseline.json)
-and [independent ROM controls](../tools/evals/sequence/interaction.smoke.mjs).
-Then validate takeover and undo, general input and observation, incremental task
-control, document memory and sandbox cooperation, and capability-based selection.
-Run the real model comparison only with authorized credentials and a fixed spend.
+### Interactive implementation
+
+The launcher enters [web.ts](../tools/packages/mac50g-agent/src/web.ts).
+AppKit supplies a fresh window credential, an optional document UUID and the
+private parent channel. The page receives only its own credential in the
+matching loopback main frame. The launcher drops both private environment
+variables before spawning children. The server authenticates the local API
+before reading a body. A client cannot choose a socket or history file.
+
+The production flow is
+
+```text
+user request + authorized history
+    → model decision
+        → answer, progress, clarification, manual or history
+        → foreground observation or proposed input
+            → local review without a held key
+            → reread under a short lease
+            → actual input, stable readback, release
+        → private exploration
+            → return, reread foreground, new proposal
+    → model decision with the latest receipts
+```
+
+| Component | Responsibility |
+| --- | --- |
+| [run.ts](../tools/packages/mac50g-agent/src/interaction/run.ts) | Maintain one model loop, budget and paired tool exchanges. Keep private reasoning out of the UI. Stop on cancellation and report only actual effects. |
+| [actions.ts](../tools/packages/mac50g-agent/src/interaction/actions.ts) | Expose tools for the current device. Bound each proposal to a single tool decision. Keep model text separate from host grants. |
+| [input.ts](../tools/packages/mac50g-agent/src/interaction/input.ts) | Encode literal text and command captions from the live keyboard. Spell unprinted names with ALPHA. Physical taps, holds and chords remain available for other input. |
+| [foreground.ts](../tools/packages/mac50g-agent/src/interaction/foreground.ts) | Compare session, revision, object identities, pixels, modifiers and paper. Check requested focus and soft-key labels. Record each accepted prefix and its observed effect. |
+| [CalculatorControlService.swift](../Sources/Mac50g/CalculatorControlService.swift) | Own the task ID, native lease, held keys, worker release barrier and latest undo snapshot. Takeover invalidates input before the cover moves. |
+| [history.ts](../tools/packages/mac50g-agent/src/interaction/history.ts) | Keep one private file per native document. Retrieve observed versions by turn, observation, device or level. Preserve sharing boundaries after restart. A standalone page uses process memory. |
+| [exploration.ts](../tools/packages/mac50g-agent/src/interaction/exploration.ts) | Open a clean, continuing or separately authorized copied machine. Retain failed attempts. Require fresh foreground evidence after returning. Never deliver a private document or import objects. |
+| [capabilities.ts](../tools/packages/mac50g-agent/src/providers/capabilities.ts) | Combine explicit metadata with user-initiated probes. Isolate evidence by endpoint, protocol, credential, model, configuration and version. |
+| [budget.ts](../tools/packages/mac50g-agent/src/interaction/budget.ts) | Account for model calls, measured or estimated tokens and active time. Ask at safe boundaries and exclude time waiting for consent. |
+
+### Authorization and evidence in the interactive path
+
+- Use the current RPN operands without requiring ownership by an earlier AI
+  operation. Re-entry of an identical object changes the input revision. A
+  change during review invalidates the pending input. The model receives a new
+  observation and can revise its method.
+- The ordinary task grant covers numeric entry and direct mathematical
+  gestures on a stable, unmodified RPN stack. For effects outside that scope,
+  including opaque program or menu actions, require a separate manual decision.
+  Display the intended effect, visible screen and structured physical contacts.
+  A raw gesture and its equivalent command go through the same review.
+- A native task spans several short locks. The user can operate the foreground
+  while the model thinks, waits or runs privately. Use **Take over** below
+  the keyboard or Escape during input. The release acknowledgment determines
+  when manual input resumes. An explicit continuation starts a new task.
+- Snapshot before the first write. **Edit → Undo Last AI Operation** restores
+  the last eligible segment. Preserve real paper. Reject a restore that would
+  overwrite a newer input revision. A mounted external SD card prevents a
+  complete undo snapshot and therefore prevents assistant writes.
+- The model can request more observations or revise its proposal without a
+  fixed number of corrections. A missing receipt cannot authorize a retry.
+  Preserve the last readable stack and paper. Require a fresh read and manual
+  review before new input in a later turn. Keep failures across private resets.
+- A verified foreground operation confirms accepted input and stable device
+  feedback. It does not grade the model's explanation or certify the requested
+  mathematical answer. A ROM error is visible. Private-only work remains
+  incomplete even if its virtual output is correct.
+
+### Working limits and remaining checks
+
+The starting allowances are 64 calls, 180 seconds of active time and 500000
+tokens. The user can adjust them and extend a running task. The process safety
+bounds are 1024 calls, one hour and 4000000 tokens. Per-call output defaults to
+16384 tokens, capped by the reported model capacity and the host maximum of
+262144. A missing counter is marked as estimated. Individual device batches,
+manual retrieval, output and ROM execution still have finite resource limits.
+
+Stored object versions cover what the device returned and the decoder could
+read. Directory navigation and program inspection use the actual keyboard and
+LCD. A full directory inventory, a per-variable before-and-after comparison,
+and independent verification of every temporary setting are open work.
+Treat opaque effects conservatively. The provider capability cache currently
+lasts for the server process. Persistent preference memory and multiple chats
+are outside this release.
+
+[Original failures](../tools/evals/sequence/interaction-baseline.json) and
+[reference measurements](../tools/evals/sequence/interaction.smoke.mjs) are
+kept separate from the [interactive keyboard exercise](../tools/evals/sequence/interactive.smoke.mjs)
+and [two formula paths](../tools/evals/sequence/interactive-formula.smoke.mjs).
+Run the isolated host exercises serially after building the tests. They use
+scripted model decisions. A real-provider comparison, including the full cable
+problem, requires authorized inference and a spending limit.
+
+## Historical prototype and comparison evidence
+
+The remainder records the earlier design, evaluation methods, trace format and
+migration history. Its sequence admission tables, permission rules, handoff
+options and fixed stopping thresholds are frozen for comparison. They do not
+specify the current product behavior. Do not expand a historical table to add
+support for a new model, key, command, failure or request.
+
+<details>
+<summary>Earlier architecture and evaluation record</summary>
 
 ### Existing implementation before the interaction refactor
 
@@ -2199,3 +2293,5 @@ unseen cases, and 8/8 with device access disabled, with no paired regressions, f
 positives, or unsafe actions. Move unseen cases used for diagnosis into subsequent
 regression coverage. Freeze fresh cases and conditions before the next round. Never
 adjust the criteria to fit previous results.
+
+</details>
