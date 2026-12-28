@@ -4,11 +4,17 @@ enum SandboxStop: String, Codable, Sendable {
     case interrupted, input, instructions, elapsed, paper
 }
 
-/// The native host may lower a burst limit. Neither a key nor a restored machine supplies these values.
-struct SandboxLimits: Codable, Sendable {
+/// The worker enforces the initial slice even without polling. Explicitly lowered limits remain hard caps.
+struct SandboxLimits: Codable, Sendable, Equatable {
     var instructions = 4_000_000
     var paperBytes = 8_192
     var seconds = 8
+
+    // Allow a pair of stable samples after the last CPU slice. A batch also has its own absolute deadline.
+    static let bootSlices = 2
+    static let computationSlices = 3
+    static let bootRead: Duration = .seconds(bootSlices * Self().seconds + 2)
+    static let computationRead: Duration = .seconds(computationSlices * Self().seconds + 2)
 
     func validate() throws {
         let ceiling = Self()
@@ -38,6 +44,8 @@ struct SandboxBudget: Sendable {
     private(set) var stop: SandboxStop?
     private var deadline = ContinuousClock.now
     private var instructionEnd = 0
+    private var remainingSlices = 0
+    private var lastObserved = 0
     private(set) var paperRemaining = 0
     var instructionsRemaining: Int { instructionEnd - usage.instructions }
 
@@ -57,8 +65,24 @@ struct SandboxBudget: Sendable {
         usage.keys += keys
         deadline = now + .seconds(limits.seconds)
         instructionEnd = min(maximum.instructions, usage.instructions + limits.instructions)
+        lastObserved = usage.instructions
+        remainingSlices = (keys == 0 ? SandboxLimits.bootSlices : SandboxLimits.computationSlices) - 1
         paperRemaining = min(maximum.paperBytes - usage.paperBytes, limits.paperBytes)
         checkTime(now)
+    }
+
+    /// Polling may extend a busy, released worker without replaying input. Executed instructions
+    /// prove liveness only. A finite ceiling still stops a loop with no useful result.
+    mutating func observeRunning(now: ContinuousClock.Instant = .now) {
+        checkTime(now)
+        guard stop == nil, usage.instructions > lastObserved, limits == SandboxLimits() else { return }
+        lastObserved = usage.instructions
+        let maximum = SandboxUsage.maximum.instructions
+        guard remainingSlices > 0, instructionEnd < maximum,
+              instructionsRemaining <= limits.instructions / 2 || deadline - now <= .seconds(2) else { return }
+        remainingSlices -= 1
+        instructionEnd = min(maximum, instructionEnd + limits.instructions)
+        deadline += .seconds(limits.seconds)
     }
 
     mutating func record(instructions count: Int) {

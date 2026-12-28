@@ -163,7 +163,8 @@ final class SandboxHelper {
 
     private func execute(_ action: SandboxAction, channel: SandboxChannel) async throws -> SandboxObservation {
         switch action {
-        case .observe: break
+        case .observe:
+            if !paused { _ = try session.sandboxBudget(observing: true) }
         case let .tap(key): return try await play(.tap(key), channel: channel)
         case let .gesture(gesture, expectation):
             // The display can change autonomously after recognition in the parent. Recheck before key-down.

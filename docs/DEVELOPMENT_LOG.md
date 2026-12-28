@@ -1636,3 +1636,8 @@ Append corrections with a clear reference to the original claim. See the
 - Add fresh, copied and continuing exploration with retained failed attempts. Require a matching control task and a stable machine at copy time. A takeover supersedes pending reads. Block legacy object and document handoff on the native task channel.
 - Return only historical observations and a request for new foreground evidence. No private result is delivered to the real calculator.
 - Three native copy checks and 61 offline sandbox tests passed. The interactive loop will request copy and disclosure consent before entering this route.
+
+## 2026-12-28 — 0779 — Wait for active ROM work after releasing input
+
+- Allow bounded settling while the CPU is advancing and every key has been released. Keep explicit limits, aggregate work, paper and batch deadlines intact. Do not reissue input to advance a slow screen.
+- Seven isolated device tests passed including a nonterminating program, print limits, task ownership and memory recovery. Original and candidate LCD dumps showed the recovery screen and then the main algebraic screen respectively, after one accepted gesture.

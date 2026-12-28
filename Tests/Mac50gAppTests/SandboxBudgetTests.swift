@@ -4,6 +4,53 @@ import Mac50gHost
 import XCTest
 
 final class SandboxBudgetTests: XCTestCase {
+    func testOnlyObservedProgressExtendsTheCurrentBurstWithinTheTaskLimit() throws {
+        let start = ContinuousClock.now
+        let slice = SandboxLimits().instructions
+        var boot = try SandboxBudget(limits: .init(), usage: .init())
+        boot.record(instructions: slice / 2)
+        boot.observeRunning(now: start + .seconds(3))
+        boot.record(instructions: slice)
+        boot.observeRunning(now: start + .seconds(10))
+        XCTAssertEqual(boot.instructionsRemaining, slice / 2)
+        boot.record(instructions: slice / 2)
+        XCTAssertEqual(boot.stop, .instructions)
+        boot.observeRunning(now: start + .seconds(11))
+        XCTAssertEqual(boot.instructionsRemaining, 0)
+
+        var busy = try SandboxBudget(limits: .init(), usage: .init())
+        busy.begin(keys: 1, now: start)
+        busy.record(instructions: slice / 2)
+        busy.observeRunning(now: start + .seconds(4))
+        busy.record(instructions: slice)
+        busy.observeRunning(now: start + .seconds(11))
+        busy.record(instructions: slice)
+        busy.observeRunning(now: start + .seconds(19))
+        XCTAssertEqual(busy.instructionsRemaining, slice / 2)
+        XCTAssertEqual(busy.usage.keys, 1)
+        busy.checkTime(start + .seconds(24))
+        XCTAssertEqual(busy.stop, .elapsed)
+        let cost = busy.usage
+        var resumed = try SandboxBudget(limits: .init(), usage: cost)
+        resumed.begin(keys: 1, now: start)
+        resumed.observeRunning(now: start + .seconds(7))
+        resumed.checkTime(start + .seconds(8))
+        XCTAssertEqual(resumed.stop, .elapsed)
+        XCTAssertEqual(resumed.usage.instructions, cost.instructions)
+
+        let nearLimit = SandboxUsage(instructions: SandboxUsage.maximum.instructions - slice - 10)
+        var last = try SandboxBudget(limits: .init(), usage: nearLimit)
+        last.record(instructions: slice / 2)
+        last.observeRunning(now: start + .seconds(3))
+        XCTAssertEqual(last.instructionsRemaining, slice / 2 + 10)
+        last.record(instructions: slice / 2 + 10)
+        XCTAssertEqual(last.stop, .instructions)
+        var limited = try SandboxBudget(limits: .init(instructions: 100), usage: .init())
+        limited.record(instructions: 80)
+        limited.observeRunning(now: start + .seconds(4))
+        XCTAssertEqual(limited.instructionsRemaining, 20)
+    }
+
     func testBoundsCannotBeRaisedAndTheTaskCostSurvivesAReplacementWorker() throws {
         XCTAssertThrowsError(try SandboxLimits(instructions: Int.max).validate())
         XCTAssertThrowsError(try SandboxLimits(paperBytes: -1).validate())
@@ -36,6 +83,32 @@ final class SandboxBudgetTests: XCTestCase {
     }
 
     #if DEBUG
+    @MainActor
+    func testObservedColdRecoveryCompletesAfterOneConfirmedGesture() async throws {
+        let pair = try SandboxROMPair()
+        defer { pair.stop() }
+        let sandbox = pair.sandbox
+        let owner = SandboxOwner(conversationID: UUID(), taskRevision: 1)
+        let route = try await sandbox.start(for: owner, from: pair.foreground, access: .readWrite)
+        pair.route = route
+        let start = try await sandbox.readScreen(on: route, coldBoot: true)
+        XCTAssertTrue(start.display.text.contains("Try To Recover Memory?"))
+        try start.dumpExperiment("recovery-start")
+        let result = try await sandbox.run([.keys([.soft1], expecting: .init(kind: .prompt, label: "YES"))], on: route)
+        XCTAssertEqual(result.confirmed, [.tap(.soft1)])
+        XCTAssertEqual(result.edges, SandboxGesture.tap(.soft1).edges)
+        let sample = try await pair.observe()
+        let frame = try XCTUnwrap(result.screen)
+        try frame.dumpExperiment("recovery-end")
+        XCTAssertEqual(result.outcome, .completed)
+        XCTAssertEqual(frame.display.kind, .algebraic)
+        XCTAssertTrue(frame.display.text.contains("{HOME}"), frame.display.text)
+        XCTAssertGreaterThan(frame.usage.instructions - start.usage.instructions, SandboxLimits().instructions)
+        XCTAssertGreaterThanOrEqual(sample.usage.instructions, frame.usage.instructions)
+        XCTAssertEqual(frame.usage.keys, 1)
+        XCTAssertFalse(pair.nativeTrace.contains(where: \.pressed))
+    }
+
     @MainActor
     func testBusyProgramsStopWithoutScreenPollingAndRestoreWithoutRefundingWork() async throws {
         let limits = SandboxLimits(instructions: 3_000_000, paperBytes: 9)

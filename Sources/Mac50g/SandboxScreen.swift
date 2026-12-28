@@ -82,9 +82,9 @@ struct SandboxScreen: Sendable {
 extension CalculatorSandbox {
     /// Observe twice without waking the device. A cold boot can briefly present an uninitialized LCD.
     nonisolated func readScreen(
-        on route: SandboxRoute, timeout: Duration = .seconds(5), coldBoot: Bool = false, batch: UUID? = nil
+        on route: SandboxRoute, timeout: Duration? = nil, coldBoot: Bool = false, batch: UUID? = nil
     ) async throws -> SandboxScreen {
-        let deadline = ContinuousClock.now + timeout
+        let deadline = ContinuousClock.now + (timeout ?? (coldBoot ? SandboxLimits.bootRead : .seconds(5)))
         var previous: SandboxObservation?
         while ContinuousClock.now < deadline {
             try Task.checkCancellation()

@@ -693,8 +693,8 @@ final class EmulatorSession {
         worker.installSandboxBudget(budget)
     }
 
-    func sandboxBudget(starting keys: Int? = nil) throws -> SandboxBudget {
-        guard headless, let budget = worker.sandboxBudget(starting: keys) else { throw SandboxError.wrongSession }
+    func sandboxBudget(starting keys: Int? = nil, observing: Bool = false) throws -> SandboxBudget {
+        guard headless, let budget = worker.sandboxBudget(starting: keys, observing: observing) else { throw SandboxError.wrongSession }
         return budget
     }
 
@@ -947,11 +947,13 @@ private final class Emu48Worker: @unchecked Sendable {
         }
     }
 
-    func sandboxBudget(starting keys: Int?) -> SandboxBudget? {
+    func sandboxBudget(starting keys: Int?, observing: Bool) -> SandboxBudget? {
         performControlQuery(or: nil) {
             if let keys {
                 self.budget?.begin(keys: keys)
                 self.printerPipeline?.remainingInputBytes = self.budget?.paperRemaining
+            } else if observing, self.copyProbeState().state.shutdown == 0, self.keyboardReleased() {
+                self.budget?.observeRunning()
             }
             return self.budget
         }

@@ -84,9 +84,10 @@ extension CalculatorSandbox {
         let deadline = ContinuousClock.now + .seconds(30)
         var result = SandboxBatchResult(requested: segments.reduce(0) { $0 + $1.gestures.count })
 
-        func observe() async throws -> SandboxScreen {
+        func observe(afterInput: Bool = false) async throws -> SandboxScreen {
             let remaining = ContinuousClock.now.duration(to: deadline)
-            return try await readScreen(on: route, timeout: min(remaining, .seconds(10)), batch: batch)
+            let timeout = afterInput ? SandboxLimits.computationRead : .seconds(10)
+            return try await readScreen(on: route, timeout: min(remaining, timeout), batch: batch)
         }
 
         do {
@@ -123,7 +124,7 @@ extension CalculatorSandbox {
                         result.evaluation = evaluation
                     }
                     let priorDisplay = screen
-                    screen = try await observe()
+                    screen = try await observe(afterInput: true)
                     result.screen = screen
                     if result.confirmed.count == result.requested {
                         result.algebraicValue = SandboxAlgebraic.value(before: priorDisplay, after: screen, gesture: gesture)
