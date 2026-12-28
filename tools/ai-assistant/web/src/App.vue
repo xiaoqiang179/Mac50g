@@ -440,7 +440,7 @@ async function cancel(takeover = false): Promise<void> {
   const fallback = setTimeout(() => current.abort(), 5000)
   current.signal.addEventListener('abort', () => clearTimeout(fallback), { once: true })
   try {
-    const reply = await fetch('/api/cancel', { method: 'POST', headers: clientHeaders, signal: current.signal, redirect: 'error' })
+    const reply = await fetch('/api/cancel', { method: 'POST', headers: clientHeaders(), signal: current.signal, redirect: 'error' })
     if (!reply.ok) current.abort()
   }
   catch { current.abort() }

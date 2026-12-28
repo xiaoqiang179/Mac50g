@@ -47,6 +47,9 @@ interface Offer {
 // Bind only to 127.0.0.1.
 
 export interface WebServerOptions {
+  /** Supplied by the native launcher, never by a browser request. */
+  windowToken?: string;
+  documentID?: string;
   port: number;
   socketPath: string;
   serverEntry: string;
@@ -249,6 +252,18 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
   }
 
   const server = createServer(async (req, res) => {
+    // Keep the startup health check public. Reject other windows before
+    // reading a body, opening a document or invoking any provider or device.
+    if (req.url?.startsWith('/api/') && !(req.method === 'GET' && req.url === '/api/health') &&
+        (options.windowToken !== undefined || options.documentID !== undefined)) {
+      const host = '127.0.0.1:' + req.socket.localPort;
+      res.setHeader('cache-control', 'no-store');
+      if (!options.windowToken || req.headers.host !== host ||
+          (req.headers.origin !== undefined && req.headers.origin !== 'http://' + host) ||
+          req.headers['x-mac50g-client'] !== 'assistant' || req.headers['x-mac50g-window'] !== options.windowToken) {
+        return writeJSON(res, 403, { error: 'Forbidden' });
+      }
+    }
     if (req.method === 'GET' && req.url === '/api/health') {
       writeJSON(res, 200, { ok: true, ...(options.sandbox && { sandbox: true }) });
       return;

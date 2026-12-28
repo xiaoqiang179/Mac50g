@@ -16,7 +16,7 @@ export function destination(provider: string, baseURL = ''): string {
 
 export async function loadDocumentChat(signal?: AbortSignal) {
   const response = await fetch('/api/conversation', {
-    method: 'GET', cache: 'no-store', redirect: 'error', headers: clientHeaders, signal,
+    method: 'GET', cache: 'no-store', redirect: 'error', headers: clientHeaders(), signal,
   })
   // A standalone page or older sidecar may not have document storage.
   if (response.status === 404 || response.headers.get('content-type')?.includes('text/html')) return

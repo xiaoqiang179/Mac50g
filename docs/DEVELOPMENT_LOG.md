@@ -1641,3 +1641,8 @@ Append corrections with a clear reference to the original claim. See the
 
 - Allow bounded settling while the CPU is advancing and every key has been released. Keep explicit limits, aggregate work, paper and batch deadlines intact. Do not reissue input to advance a slow screen.
 - Seven isolated device tests passed including a nonterminating program, print limits, task ownership and memory recovery. Original and candidate LCD dumps showed the recovery screen and then the main algebraic screen respectively, after one accepted gesture.
+
+## 2026-12-28 — 0780 — Authenticate native assistant requests per window
+
+- Give only the matching loopback main frame a fresh window token. Keep the document identity and token out of child process environments, model requests, redirects and error text. Check origin and headers before reading any private API body.
+- The native bridge, real WebKit origin checks, 87 page tests, seven Node startup and authentication tests and the isolated native sidecar test passed. The intercepted provider did not receive the local token.

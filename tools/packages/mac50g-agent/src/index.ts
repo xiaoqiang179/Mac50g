@@ -2,6 +2,7 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Socket } from "node:net";
+import { z } from "zod";
 import { privateSandbox } from "./sandbox/client.js";
 import { DEFAULT_SOCKET_PATH } from "@mac50g/shared";
 import {
@@ -94,6 +95,19 @@ function printHelp(): void {
 async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
   const parent = process.env.MAC50G_PARENT_PIPE === "1";
+  // Only the native launcher supplies a document owner. Do not inherit either
+  // value in MCP or handbook children, or report their contents on errors.
+  const { MAC50G_WINDOW_TOKEN: windowToken, MAC50G_DOCUMENT_ID: documentID } = process.env;
+  delete process.env.MAC50G_WINDOW_TOKEN;
+  delete process.env.MAC50G_DOCUMENT_ID;
+  if (windowToken !== undefined || documentID !== undefined) {
+    if (!parent || !windowToken || !z.uuidv4().safeParse(windowToken).success ||
+        (documentID !== undefined && !z.uuid().safeParse(documentID).success)) {
+      throw Error("Invalid native assistant launch configuration.");
+    }
+    options.windowToken = windowToken;
+    options.documentID = documentID?.toLowerCase();
+  }
   // AppKit owns both ends at launch. Never open a second reader on the duplex descriptor.
   const channel = parent && process.env.MAC50G_SANDBOX_MCP === "1"
     ? new Socket({ fd: 0, readable: true, writable: true }) : undefined;

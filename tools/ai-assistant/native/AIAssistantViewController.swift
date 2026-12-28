@@ -110,7 +110,8 @@ struct AIAgentLaunchConfiguration: Equatable {
         guard outputLine.hasPrefix(prefix) else { return nil }
         let value = String(outputLine.dropFirst(prefix.count))
         guard let url = URL(string: value), url.scheme == "http", url.host == "127.0.0.1",
-              url.port != nil else { return nil }
+              let port = url.port, (1...65535).contains(port), url.user == nil, url.password == nil,
+              url.query == nil, url.fragment == nil else { return nil }
         return url
     }
 }
@@ -167,6 +168,7 @@ final class AIAgentSidecar: @unchecked Sendable {
     private var lastErrorOutput = ""
     private var generation = 0
     private(set) var serverURL: URL?
+    private(set) var windowToken: UUID?
     var onReady: ((URL) -> Void)?
     var onFailure: ((Error) -> Void)?
 
@@ -192,7 +194,13 @@ final class AIAgentSidecar: @unchecked Sendable {
                 "--socket", controlSocketPath,
                 "--server", configuration.mcpEntryURL.path,
             ]
+            // Each sidecar owns one window. Never put its private credential in the handshake URL.
+            let token = UUID()
+            windowToken = token
+            let secret = token.uuidString.lowercased()
+            lastErrorOutput = ""
             var environment = ProcessInfo.processInfo.environment
+            environment["MAC50G_WINDOW_TOKEN"] = secret
             environment["MAC50G_WEB_DIST"] = configuration.webDistURL.path
             environment["MAC50G_PARENT_PIPE"] = "1"
             environment.removeValue(forKey: "MAC50G_SANDBOX_MCP")
@@ -222,7 +230,11 @@ final class AIAgentSidecar: @unchecked Sendable {
             errors.fileHandleForReading.readabilityHandler = { [weak self] handle in
                 let joined = errorLines.append(handle.availableData).joined(separator: "\n")
                 guard !joined.isEmpty else { return }
-                Task { @MainActor [weak self] in self?.lastErrorOutput = joined }
+                let redacted = joined.replacingOccurrences(of: secret, with: "[redacted]", options: .caseInsensitive)
+                Task { @MainActor [weak self] in
+                    guard self?.generation == runGeneration else { return }
+                    self?.lastErrorOutput = redacted
+                }
             }
             task.terminationHandler = { [weak self] task in
                 Task { @MainActor [weak self] in
@@ -268,10 +280,11 @@ final class AIAgentSidecar: @unchecked Sendable {
         errorPipe = nil
         inputPipe = nil
         serverURL = nil
+        windowToken = nil
     }
 
     private func didBecomeReady(_ url: URL, generation: Int) {
-        guard self.generation == generation, process?.isRunning == true else { return }
+        guard self.generation == generation, process?.isRunning == true, serverURL == nil else { return }
         startupWorkItem?.cancel()
         startupWorkItem = nil
         serverURL = url
@@ -285,6 +298,7 @@ final class AIAgentSidecar: @unchecked Sendable {
         let wasReady = serverURL != nil
         process = nil
         serverURL = nil
+        windowToken = nil
         startupWorkItem?.cancel()
         startupWorkItem = nil
         guard status != 0 || wasReady else { return }
@@ -351,9 +365,20 @@ package final class AIAssistantViewController: NSViewController, WKNavigationDel
         }
     }
 
-    private static func installBridge(in controller: WKUserContentController) {
+    static func installBridge(in controller: WKUserContentController, server: URL? = nil, token: UUID? = nil) {
+        // At document start, check the final page origin too. About pages and other loopback ports
+        // must never receive the token even when they share this user content controller.
+        var authentication = ""
+        if let server, let origin = origin(of: server), let token {
+            authentication = """
+            if (window.top === window && location.protocol === 'http:' && location.origin === '\(origin)') {
+              Object.defineProperty(window, 'mac50gWindowToken', { value: '\(token.uuidString.lowercased())' });
+            }
+            """
+        }
         let script = WKUserScript(
             source: """
+            \(authentication)
             document.documentElement.classList.add('dark', 'graphite');
             window.mac50gLanguage = '\(L10n.language)';
             window.mac50gShowRun = runId => window.webkit.messageHandlers.mac50gShowRun.postMessage(runId);
@@ -391,8 +416,21 @@ package final class AIAssistantViewController: NSViewController, WKNavigationDel
             statusLabel.stringValue = L10n.app("assistant.starting")
         }
         // Reloads use the new language. Notify open pages by event so they keep drafts and in-flight requests.
-        Self.installBridge(in: webView.configuration.userContentController)
+        installCurrentBridge()
         updatePageLanguage()
+    }
+
+    private func installCurrentBridge() {
+        Self.installBridge(in: webView.configuration.userContentController,
+                           server: allowedOrigin == nil ? nil : sidecar.serverURL, token: sidecar.windowToken)
+    }
+
+    private func revokeBridge() {
+        allowedOrigin = nil
+        debuggerHandler.allowedPort = nil
+        credentialHandler.allowedOrigin = nil
+        settingsHandler.allowedOrigin = nil
+        installCurrentBridge()
     }
 
     private func updatePageLanguage() {
@@ -421,9 +459,7 @@ package final class AIAssistantViewController: NSViewController, WKNavigationDel
         guard sidecar.documentID != id else { return }
         // Save As keeps the ROM running but creates a new conversation owner.
         webView.stopLoading()
-        debuggerHandler.allowedPort = nil
-        credentialHandler.allowedOrigin = nil
-        settingsHandler.allowedOrigin = nil
+        revokeBridge()
         sidecar.stop()
         sidecar.documentID = id
         startIfNeeded()
@@ -435,7 +471,7 @@ package final class AIAssistantViewController: NSViewController, WKNavigationDel
     }
 
     package func stop() {
-        debuggerHandler.allowedPort = nil
+        revokeBridge()
         webView.stopLoading()
         webView.configuration.userContentController.removeScriptMessageHandler(
             forName: AICredentialScriptHandler.messageName,
@@ -500,6 +536,7 @@ package final class AIAssistantViewController: NSViewController, WKNavigationDel
         credentialHandler.allowedOrigin = allowedOrigin
         settingsHandler.allowedOrigin = allowedOrigin
         debuggerHandler.allowedPort = url.port
+        installCurrentBridge()
         webView.load(URLRequest(url: url))
         webView.isHidden = false
         statusContainer.isHidden = true
@@ -507,7 +544,7 @@ package final class AIAssistantViewController: NSViewController, WKNavigationDel
     }
 
     private func show(error: Error) {
-        debuggerHandler.allowedPort = nil
+        revokeBridge()
         webView.isHidden = true
         statusContainer.isHidden = false
         progress.stopAnimation(nil)
@@ -546,12 +583,13 @@ package final class AIAssistantViewController: NSViewController, WKNavigationDel
             decisionHandler(.cancel)
             return
         }
-        let allowed = url.scheme == "about" || Self.origin(of: url) == allowedOrigin
+        let allowed = url.scheme == "about" || (allowedOrigin != nil && Self.origin(of: url) == allowedOrigin)
         decisionHandler(allowed ? .allow : .cancel)
     }
 
     private static func origin(of url: URL) -> String? {
-        guard let scheme = url.scheme, let host = url.host, let port = url.port else { return nil }
-        return "\(scheme)://\(host):\(port)"
+        guard url.scheme == "http", url.host == "127.0.0.1", let port = url.port,
+              (1...65535).contains(port), url.user == nil, url.password == nil else { return nil }
+        return port == 80 ? "http://127.0.0.1" : "http://127.0.0.1:\(port)"
     }
 }

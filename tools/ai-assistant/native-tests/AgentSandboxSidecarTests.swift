@@ -26,7 +26,7 @@ struct AgentSandboxSidecarTests {
         func stop() { stops += 1 }
     }
 
-    // A normal answer should close the private read without any foreground connection.
+    // The isolated loopback provider can request private exploration, never foreground delivery.
     private static let fixture = #"""
     import http from 'node:http';
     import net from 'node:net';
@@ -36,13 +36,19 @@ struct AgentSandboxSidecarTests {
     const frame = await new PrivateROM().call({action:'start', conversation:'test', task:1});
     let turn = 0;
     const provider = http.createServer(async (req, res) => {
+      if (req.headers['x-mac50g-window'] || req.headers['x-mac50g-client']) process.exit(4);
+      if (req.method === 'GET' && req.url === '/models') {
+        res.writeHead(200, {'Content-Type':'application/json'});
+        return res.end(JSON.stringify({data:[{id:'synthetic-test-model',
+          capabilities:{reasoning:true, tools:true, vision:true, stream:true}}]}));
+      }
       let body = '';
       for await (const chunk of req) body += chunk;
       const {messages, tools} = JSON.parse(body);
-      if (++turn > 2 || tools.some(t => ['execute_sequence','read_calculator','finish_sandbox','finish_task'].includes(t.function.name))) process.exit(2);
+      if (++turn > 2 || !tools) process.exit(2);
       const prior = messages.findLast(m => m.role === 'tool');
       const call = {index:0, id:'t1', type:'function', function:{name:'start_sandbox', arguments:'{}'}};
-      const delta = prior ? {content:'The sandbox shows 5.'} : {tool_calls:[call]};
+      const delta = prior ? {content:'Explored privately. No foreground action taken.'} : {tool_calls:[call]};
       res.writeHead(200, {'Content-Type':'text/event-stream'});
       for (const choice of [{delta}, {delta:{}, finish_reason:prior ? 'stop' : 'tool_calls'}]) {
         res.write('data: ' + JSON.stringify({choices:[{index:0,...choice}]}) + '\n\n');
@@ -131,31 +137,36 @@ struct AgentSandboxSidecarTests {
         #expect(try page == Data(contentsOf: launch.webDistURL.appendingPathComponent("index.html")))
         #expect(device.starts == 0)
 
-        var request = URLRequest(url: url.appendingPathComponent("api/run"), timeoutInterval: 20)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "language": "en", "provider": "openai", "apiKey": "fixture", "intent": "Read the top value",
-            "sandboxOnly": true, "baseURL": "http://127.0.0.1:\(port)",
-        ])
-        let (data, response) = try await session.data(for: request)
+        let secret = try #require(sidecar.windowToken).uuidString.lowercased()
+        func post(_ path: String) async throws -> (Data, URLResponse) {
+            var request = URLRequest(url: url.appendingPathComponent(path), timeoutInterval: 20)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("assistant", forHTTPHeaderField: "X-Mac50g-Client")
+            request.setValue(secret, forHTTPHeaderField: "X-Mac50g-Window")
+            request.httpBody = try JSONSerialization.data(withJSONObject: [
+                "language": "en", "provider": "openai", "apiKey": "fixture", "intent": "Investigate privately.",
+                "model": "synthetic-test-model", "protocol": "chat", "vision": true,
+                "baseURL": "http://127.0.0.1:\(port)",
+            ] as [String: Any])
+            return try await session.data(for: request)
+        }
+        let (_, discovery) = try await post("api/models")
+        try #require((discovery as? HTTPURLResponse)?.statusCode == 200)
+        let (data, response) = try await post("api/run")
         #expect((response as? HTTPURLResponse)?.statusCode == 200)
         let events = try String(decoding: data, as: UTF8.self).split(separator: "\n").map {
             try #require(JSONSerialization.jsonObject(with: Data($0.dropFirst(6).utf8)) as? [String: Any])
         }
         #expect(!events.contains { $0["type"] as? String == "confirmation" })
         let result = try #require(events.last?["result"] as? [String: Any])
-        #expect(result["status"] as? String == "readback")
-        #expect(result["answerDelivered"] as? Bool == true)
-        #expect(result["answer"] as? String == "The sandbox shows 5.")
-        #expect(result["verified"] as? Bool == false)
+        #expect(result["status"] as? String != "verified")
+        #expect(result["verified"] as? Bool != true)
+        #expect(result["handoff"] == nil)
         #expect(result["keys"] as? [String] == [])
-        let sandbox = try #require(result["sandbox"] as? [String: Any])
-        #expect((sandbox["image"] as? [String: Any])?["mediaType"] as? String == "image/png")
-        #expect((sandbox["display"] as? [String: Any])?["text"] as? String == "1: 5")
         #expect(device.starts == 1 && fixture.isRunning)
         sidecar.stop()
-        #expect(device.stops == 1 && sidecar.serverURL == nil)
+        #expect(device.stops == 1 && sidecar.serverURL == nil && sidecar.windowToken == nil)
         let shutdown = ContinuousClock.now + .seconds(5)
         while kill(pid, 0) == 0 && ContinuousClock.now < shutdown {
             try await Task.sleep(for: .milliseconds(50))

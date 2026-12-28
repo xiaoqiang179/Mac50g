@@ -3,9 +3,22 @@ import type { Language } from './i18n.js'
 
 export type ApprovalMode = 'manual' | 'automatic'
 
-export const clientHeaders = { 'X-Mac50g-Client': 'assistant', 'content-type': 'application/json' }
+declare global {
+  interface Window {
+    readonly mac50gWindowToken?: string
+  }
+}
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+// Keep the window credential out of URLs, request bodies, provider traffic and persistent settings.
+export function clientHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { 'X-Mac50g-Client': 'assistant', 'content-type': 'application/json' }
+  if (typeof window !== 'undefined' && window.top === window && window.location?.protocol === 'http:'
+    && window.location.hostname === '127.0.0.1' && window.mac50gWindowToken && uuid.test(window.mac50gWindowToken))
+    headers['X-Mac50g-Window'] = window.mac50gWindowToken
+  return headers
+}
 
 function textRows(value: unknown, limit: number): value is string[] {
   return Array.isArray(value) && value.length <= limit && value.every(row => typeof row === 'string' && row.trim())
@@ -63,7 +76,8 @@ export function validConfirmation(value: unknown): value is Confirmation {
 export async function sendConfirmation(id: string, decision: boolean | 'automatic', signal?: AbortSignal): Promise<void> {
   const response = await fetch('/api/confirm', {
     method: 'POST',
-    headers: clientHeaders,
+    headers: clientHeaders(),
+    redirect: 'error',
     body: JSON.stringify(decision === 'automatic' ? { id, approved: true, source: decision } : { id, approved: decision }),
     signal,
   }).catch(() => undefined)
@@ -115,7 +129,7 @@ type ModelRequest = InferenceOptions & {
 async function requestModels(path: '/api/models' | '/api/models/probe', params: ModelRequest, signal?: AbortSignal): Promise<unknown> {
   const resp = await fetch(path, {
     method: 'POST',
-    headers: clientHeaders,
+    headers: clientHeaders(),
     body: JSON.stringify(params),
     redirect: 'error',
     signal,
@@ -163,7 +177,7 @@ export async function streamRun(
   const approvals = approval?.signal
   const resp = await fetch('/api/run', {
     method: 'POST',
-    headers: clientHeaders,
+    headers: clientHeaders(),
     body: JSON.stringify(payload),
     redirect: 'error',
     signal,
