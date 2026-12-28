@@ -1651,3 +1651,9 @@ Append corrections with a clear reference to the original claim. See the
 
 - Read explicit model capacities alongside versioned protocol evidence. Leave missing capacities unknown. Clamp individual outputs to the configured limit, reported model capacity and a local maximum of 262144 tokens. Keep the existing 16384 default.
 - The isolated provider type check and 59 offline tests passed. Checks include version invalidation, missing metadata, reasoning budgets and serialization of bounded outputs.
+
+## 2026-12-28 — 0782 — Derive input from the live keyboard and check device versions
+
+- Resolve captions and ALPHA contacts from the real device. Encode literals without evaluating them. Allow physical gestures, holds and chords without looking up a command path. Preserve the six menu positions, focus and tokenless revision separately from ownership.
+- Give each task a renewable allowance and use short input leases. Recheck the device after every approval, stop at a changed screen and suspend input on a lost receipt. An ordinary grant covers numeric entry and unshifted arithmetic on a plain RPN screen. Requests outside this provable scope require a separate explicit review of the proposed contacts.
+- Type checks and 30 offline checks across input, interaction, budgets, document and startup paths passed in the integrated worktree. The new loop and isolated ROM exercise are committed separately.

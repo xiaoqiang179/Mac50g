@@ -33,8 +33,11 @@ const device = z.object({
   inputRevision: z.int().nonnegative().optional(), lastWriteID: z.string().min(1).optional(),
 });
 type Device = z.infer<typeof device>;
+const passiveStamp = device.pick({ sessionID: true, modifiers: true, inputRevision: true });
+type Stamp = z.infer<typeof passiveStamp>;
 
 interface Sample {
+  stamp?: Stamp;
   device?: Device;
   frame: SequenceDisplay | null;
   paper: PaperSnapshot | null;
@@ -44,6 +47,8 @@ interface Sample {
 }
 
 export interface SequenceObservation {
+  // A tokenless version can invalidate a plan but cannot authorize any action.
+  stamp?: Stamp;
   device?: Device;
   frame: SequenceDisplay | null;
   paper: PaperSnapshot | null;
@@ -87,18 +92,22 @@ function sample(data: z.infer<typeof capture>, depth: number, expectedInput?: st
   return { frame, paper, objects, issue };
 }
 
-function decode({ frame, paper, objects, issue, device, shutdownIdentities }: Sample): SequenceObservation {
+function decode({ frame, paper, objects, issue, device, stamp, shutdownIdentities }: Sample): SequenceObservation {
   // An off calculator has no verifiable main screen. Use its summary only for
   // review and wake checks, never as a decoded stack.
   if (shutdownIdentities) return { ...failure('shutdown'), identities: shutdownIdentities, paper, device };
-  if (!objects || (!frame?.main && !frame?.verifiedEntry) || issue === 'entry_mismatch') return { ...failure(issue!), frame, paper };
+  // The host identity also protects menu, form and editor observations. Their
+  // underlying stack bytes must not be presented as a visible stack.
+  if (!objects || (!frame?.main && !frame?.verifiedEntry) || issue === 'entry_mismatch') {
+    return { ...failure(issue!), frame, paper, device, ...(stamp && { stamp }) };
+  }
   // Compare both snapshots byte for byte before decoding. Keep raw identities local for cross-step checks.
   const identities = objects.map(value => createHash('sha256').update(value, 'base64').digest('hex'));
   const nibbleCounts = objects.map(value => Buffer.byteLength(value, 'base64'));
   const levels = objects.map((value, i) => ({
     level: i + 1, ...(decodeStackObject(value) ?? { type: 'unknown' as const, value: null }),
   }));
-  return { frame, paper, identities, nibbleCounts, stack: { depth: levels.length, levels }, issue, device };
+  return { frame, paper, identities, nibbleCounts, stack: { depth: levels.length, levels }, issue, device, ...(stamp && { stamp }) };
 }
 
 function state(s: Status | null, passive: boolean, power?: ReadOptions['power']) {
@@ -123,12 +132,13 @@ interface ReadOptions {
   sessionID?: string;
   expectedInput?: string;
   passive?: boolean;
+  trackVersion?: boolean;
   power?: 'review' | 'waking';
 }
 
 export async function readSequenceSnapshot(
   mcp: Pick<MCPToolHandle, 'callTool'>,
-  { timeoutMs = 5000, intervalMs = 100, signal, sessionID, expectedInput, passive = false, power }: ReadOptions = {},
+  { timeoutMs = 5000, intervalMs = 100, signal, sessionID, expectedInput, passive = false, trackVersion, power }: ReadOptions = {},
 ): Promise<SequenceObservation> {
   throwIfAborted(signal);
   // Read-only requests take no input lock and cannot supply initial authorization to the executor.
@@ -175,6 +185,7 @@ export async function readSequenceSnapshot(
             next = { paper, frame: null, objects: null, shutdownIdentities: asleep.data.shutdownIdentities };
           } else next = sample(raw.data, after.stackDepth!, expectedInput);
           if (!passive && identity.success) next.device = identity.data;
+          if (passive && trackVersion) next.stamp = passiveStamp.safeParse(value).data;
           if (previous && isDeepStrictEqual(previous, next)) return decode(next);
           previous = next;
           issue = 'unstable_snapshot';

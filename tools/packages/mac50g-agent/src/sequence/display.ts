@@ -10,11 +10,12 @@ const layout = z.object({
   text: z.string(), mainRegionUnrecognizedRatio: z.number().min(0).max(1),
   elements: z.array(z.object({
     text: z.string(), key: z.string().optional(), selected: z.boolean().nullable(),
-    x: z.int().optional(), y: z.int().optional(), height: z.int().optional(),
+    x: z.int().optional(), y: z.int().optional(), width: z.int().optional(), height: z.int().optional(),
   })),
 });
 
 export interface SequenceDisplay {
+  focus?: { text: string; x: number; y: number; width: number; height: number };
   pixels: Buffer;
   lcd: NonNullable<SequenceReply['lcd']>;
   display: SequenceReply['result']['display'];
@@ -48,6 +49,10 @@ export function readSequenceDisplay(value: unknown, expectedInput?: string): Seq
   const recognized = layout.safeParse(value);
   if (!recognized.success) return result;
   const { text, elements, mainRegionUnrecognizedRatio } = recognized.data;
+  const focus = elements.find(e => e.selected && !e.key);
+  if (focus && focus.x !== undefined && focus.y !== undefined && focus.width && focus.height) {
+    result.focus = { text: focus.text, x: focus.x, y: focus.y, width: focus.width, height: focus.height };
+  }
   const menu = elements.filter(e => e.key !== undefined);
   const softkeys = Array<string>(6).fill('');
   let body = text;
