@@ -25,6 +25,8 @@ final class CalculatorViewController: NSViewController {
     private var defaultFace: CalculatorFaceView?
     private var skinView: Emu48KMLSkinView?
     private var keyboardCoordinator: CalculatorKeyboardCoordinator?
+    private lazy var controlCover = AgentKeyboardCover()
+    var onTakeover: ((NSWindow?) -> Bool)?
     var hasSkin: Bool { skinView != nil }
     var onRuntimeStatus: ((EmulatorRuntimeStatus) -> Void)?
 
@@ -79,10 +81,15 @@ final class CalculatorViewController: NSViewController {
         face.frame = rootView.bounds
         rootView.addSubview(face)
         defaultFace = face
+        if !isGX {
+            face.controlCover = controlCover
+            controlCover.onTakeover = { [weak self] in _ = self?.onTakeover?(self?.view.window) }
+        }
     }
 
     private func configure50gKeyboard(root: CalculatorKeyboardView, panel: HP50gKeyboardPanel) {
         keyboardCoordinator = CalculatorKeyboardCoordinator(session: session, rootView: root, panel: panel)
+        keyboardCoordinator?.onTakeover = { [weak self] window in self?.onTakeover?(window) ?? false }
         keyboardCoordinator?.apply(AppSettings.shared.keyboardConfiguration)
         NotificationCenter.default.addObserver(
             self, selector: #selector(handleControlKeyVisualState(_:)),
@@ -141,6 +148,7 @@ final class CalculatorViewController: NSViewController {
             }
         } else {
             keyboardCoordinator?.installSkin(newSkinView)
+            newSkinView.controlCover = controlCover
         }
         defaultFace?.removeFromSuperview()
         defaultFace = nil
@@ -231,6 +239,12 @@ final class CalculatorViewController: NSViewController {
             session.cancelUserKeyboardInput()
         }
         keyboardCoordinator?.cancelInput()
+    }
+
+    func updateControl(_ phase: ForegroundControlPhase) {
+        guard !isGX else { return }
+        statusLabel.isHidden = phase != .idle
+        controlCover.show(phase)
     }
 
     @objc private func handleControlUserInputLock(_ notification: Notification) {

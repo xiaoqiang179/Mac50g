@@ -147,6 +147,11 @@
 "status.failure" = "Core failed (%@)";
 "status.fresh" = "ROM loaded · Packed bytes: %@ · Nibbles: %@ · Fresh memory";
 "status.locked" = "AI in control · Keyboard input locked";
+"control.operating" = "AI is operating the calculator";
+"control.releasing" = "Input stopped. Releasing keys…";
+"control.manual" = "You control the calculator";
+"control.takeOver" = "Take over";
+"control.shortcut" = "Take over the calculator (Esc)";
 "status.off" = "Power off";
 "status.reset" = "ROM reloaded · Packed bytes: %@ · Nibbles: %@ · Memory reset";
 "status.restored" = "ROM loaded · Packed bytes: %@ · Nibbles: %@ · Memory restored";

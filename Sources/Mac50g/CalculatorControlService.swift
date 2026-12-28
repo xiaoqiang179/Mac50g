@@ -101,6 +101,8 @@ protocol CalculatorControlHost: AnyObject {
     func cancelKeyboardInput()
     /// Release only AI/control and tap sources.
     func cancelControlKeyboardInput()
+    /// A queue acknowledgement alone cannot establish that all physical keys are up.
+    func confirmKeyboardRelease() -> Bool
     /// Release only user keyboard sources.
     func cancelUserKeyboardInput()
 }
@@ -133,6 +135,10 @@ extension Notification.Name {
 }
 
 typealias UserInputLockFeedback = @Sendable (Bool) -> Void
+
+enum ForegroundControlPhase: Sendable {
+    case idle, operating, releasing
+}
 
 /// Translate JSON-RPC requests into host calls and replies in independently testable logic.
 // The gate protects mutable session state. The host receives key events through a thread-safe mailbox.
@@ -173,6 +179,12 @@ final class CalculatorControlHandler: @unchecked Sendable {
     private var inputStopped = false
     private var lockExpiresAt: Date?
     private var lockExpiration: DispatchWorkItem?
+    // The private channel registers a task before inference. Its identity outlives individual input locks.
+    private var controlTaskID: UUID?
+    private var registeredTasks: Set<UUID> = []
+    private var operating = false
+    private var releasing = false
+    private let controlFeedback: @Sendable (ForegroundControlPhase) -> Void
     private let now: @Sendable () -> Date
     private let makeLockToken: @Sendable () -> String
     private let userInputLockFeedback: UserInputLockFeedback
@@ -216,6 +228,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
         waitForKeyInterval: (@Sendable (TimeInterval) -> Void)? = nil,
         now: @escaping @Sendable () -> Date = Date.init,
         makeLockToken: @escaping @Sendable () -> String = { UUID().uuidString },
+        controlFeedback: @escaping @Sendable (ForegroundControlPhase) -> Void = { _ in },
         userInputLockFeedback: @escaping UserInputLockFeedback = { locked in
             DispatchQueue.main.async {
                 NotificationCenter.default.post(
@@ -235,6 +248,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
         self.now = now
         self.makeLockToken = makeLockToken
         self.userInputLockFeedback = userInputLockFeedback
+        self.controlFeedback = controlFeedback
         var mapping: [String: HP50gKey] = [:]
         for key in HP50gKey.allCases {
             mapping[key.rawValue] = key
@@ -297,6 +311,15 @@ final class CalculatorControlHandler: @unchecked Sendable {
             "lcdWidth": .number(Double(Self.lcdWidth)),
             "lcdHeight": .number(Double(Self.lcdHeight)),
             "keys": .array(keyNameList.map { .string($0) }),
+            "legends": .array(SandboxKeyLegends.all.map { legend in
+                var fields: [String: ControlJSONValue] = [
+                    "key": .string(legend.key.rawValue), "normal": .string(legend.normal),
+                    "leftShift": .string(legend.leftShift), "rightShift": .string(legend.rightShift),
+                    "alpha": .string(legend.alpha)
+                ]
+                if let slot = legend.liveLCDSlot { fields["liveLCDSlot"] = .number(Double(slot)) }
+                return .object(fields)
+            }),
             "tools": .array([
                 "get_capabilities", "get_status", "press_keys", "hold_key",
                 "read_display", "read_display_text", "read_stack", "read_stack_snapshot",
@@ -319,7 +342,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
             "stackDepth": .number(Double(depth)),
             "stackDepthValid": .bool(depthStatus == HPEmu48LegacyStatusOK),
             "heldKeys": .array(heldKeys.map(\.rawValue).sorted().map(ControlJSONValue.string)),
-            "inputLocked": .bool(userInputLocked)
+            "inputLocked": .bool(userInputLocked || releasing)
         ])
     }
 
@@ -327,6 +350,14 @@ final class CalculatorControlHandler: @unchecked Sendable {
         _ params: [String: ControlJSONValue]
     ) throws -> ControlJSONValue {
         guard documentSwitch == nil else { throw ControlRequestError.internalError("document switch in progress") }
+        if let id = try optionalString(params["controlTaskID"], name: "controlTaskID") {
+            guard let task = UUID(uuidString: id), task == controlTaskID else {
+                throw ControlRequestError.invalidParams("The control task is no longer active.")
+            }
+        } else if controlTaskID != nil {
+            throw ControlRequestError.invalidParams("The active control task requires its identity.")
+        }
+        guard !releasing else { throw ControlRequestError.internalError("Keyboard release is still pending.") }
         if userInputLocked {
             throw ControlRequestError.invalidParams("user input already locked")
         }
@@ -366,10 +397,11 @@ final class CalculatorControlHandler: @unchecked Sendable {
     /// Share the enqueue gate with these transitions. Revoke old input before handing control to the user or next session.
     private func expireInputLockIfNeeded() {
         guard userInputLocked, let lockExpiresAt, now() >= lockExpiresAt else { return }
+        controlTaskID = nil
         clearInputLock()
     }
 
-    private func clearInputLock() {
+    private func clearInputLock(takeover: Bool = false) {
         revokeControlInput()
         inputBaseline = nil
         lockToken = nil
@@ -377,7 +409,65 @@ final class CalculatorControlHandler: @unchecked Sendable {
         lockExpiresAt = nil
         lockExpiration?.cancel()
         lockExpiration = nil
+        if operating && !retired {
+            releasing = true
+            operating = false
+            controlFeedback(.releasing)
+            // A takeover must return to AppKit immediately. Ordinary unlocks can acknowledge
+            // a drained worker on this RPC queue before the next batch requests a lock.
+            if takeover || !host.confirmKeyboardRelease() {
+                awaitRelease()
+                return
+            }
+        }
+        finishRelease()
+    }
+
+    private func awaitRelease() {
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + .milliseconds(10)) { [weak self] in
+            guard let self, self.withGate({ self.releasing && !self.retired }) else { return }
+            let released = self.host.confirmKeyboardRelease()
+            self.withGate {
+                guard self.releasing, !self.retired else { return }
+                if released { self.finishRelease() }
+                else { self.awaitRelease() }
+            }
+        }
+    }
+
+    private func finishRelease() {
+        operating = false
+        releasing = false
         userInputLockFeedback(false)
+        controlFeedback(.idle)
+    }
+
+    /// Only the private assistant connection can create a new lease. The public RPC can only use one.
+    func beginControlTask(_ id: UUID) -> Bool {
+        withGate {
+            expireInputLockIfNeeded()
+            guard !retired, !releasing, !pressActive, heldKeys.isEmpty, !userInputLocked,
+                  controlTaskID == nil, documentSwitch == nil, registeredTasks.insert(id).inserted else { return false }
+            controlTaskID = id
+            return true
+        }
+    }
+
+    /// Invalidate the task before revoking the lock so late replies cannot acquire another one.
+    @discardableResult
+    func endControlTask(_ id: UUID? = nil) -> Bool {
+        withGate {
+            guard let current = controlTaskID, id == nil || current == id else { return false }
+            controlTaskID = nil
+            if userInputLocked { clearInputLock(takeover: true) }
+            return true
+        }
+    }
+
+    private func beginOperation() {
+        guard controlTaskID != nil, !operating else { return }
+        operating = true
+        controlFeedback(.operating)
     }
 
     private func armLockExpiration(after seconds: TimeInterval) {
@@ -459,6 +549,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
             let sent = withGate {
                 expireInputLockIfNeeded()
                 guard epoch == pressEpoch, token == lockToken else { return false }
+                beginOperation()
                 guard enqueueVisualKeyTap(item.key, holdMilliseconds: holdMs, sessionID: sessionID) else { return false }
                 if index == 0 {
                     if inputBaseline?.session == sessionID { start = inputBaseline?.input }
@@ -505,6 +596,9 @@ final class CalculatorControlHandler: @unchecked Sendable {
 
     private func requireWriteAccess(_ token: String?) throws {
         guard documentSwitch == nil else { throw ControlRequestError.internalError("document switch in progress") }
+        guard !releasing, controlTaskID == nil || token != nil else {
+            throw ControlRequestError.invalidParams("No active input lease.")
+        }
         try requireOwner(token)
         guard !inputStopped else {
             throw ControlRequestError.invalidParams("input stopped for this lock")
@@ -583,8 +677,10 @@ final class CalculatorControlHandler: @unchecked Sendable {
     func stopInput(retiring: Bool = false) {
         withGate {
             if retiring { retired = true }
+            controlTaskID = nil
             if userInputLocked { clearInputLock() }
             else { revokeControlInput() }
+            if retired && releasing { finishRelease() }
         }
     }
 
@@ -600,7 +696,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
         let id = UUID()
         try withGate {
             expireInputLockIfNeeded()
-            guard !retired, documentSwitch == nil, !userInputLocked, !pressActive, heldKeys.isEmpty,
+            guard !retired, !releasing, documentSwitch == nil, !userInputLocked, !pressActive, heldKeys.isEmpty,
                   !host.copyControlState().keyboardPending else { throw SandboxError.busy }
             documentSwitch = id
             // A queued request may have been signalled by the last batch but not yet reacquired the gate.
@@ -657,6 +753,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
         let down = try bool(params["down"], name: "down")
         let changed = heldKeys.contains(key) != down
         if down {
+            beginOperation()
             if heldKeys.insert(key).inserted {
                 visualKeyFeedback(key, true)
             }
@@ -1040,6 +1137,9 @@ final class CalculatorControlService {
     }
 
     func reserveDocumentSwitch() throws -> () -> Void { try handler.reserveDocumentSwitch() }
+    func beginControlTask(_ id: UUID) -> Bool { handler.beginControlTask(id) }
+    @discardableResult
+    func endControlTask(_ id: UUID? = nil) -> Bool { handler.endControlTask(id) }
 
     func start(at path: String) throws {
         stop()

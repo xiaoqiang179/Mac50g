@@ -161,6 +161,8 @@ final class AIAgentSidecar: @unchecked Sendable {
     private var inputPipe: Pipe?
     private var sandboxLink: AgentSandboxLink?
     var sandboxDevice: (any AgentSandboxDevice)?
+    var taskControl = false
+    var documentID: UUID?
     private var startupWorkItem: DispatchWorkItem?
     private var lastErrorOutput = ""
     private var generation = 0
@@ -194,6 +196,8 @@ final class AIAgentSidecar: @unchecked Sendable {
             environment["MAC50G_WEB_DIST"] = configuration.webDistURL.path
             environment["MAC50G_PARENT_PIPE"] = "1"
             environment.removeValue(forKey: "MAC50G_SANDBOX_MCP")
+            environment["MAC50G_TASK_CONTROL"] = taskControl && sandboxDevice != nil ? "1" : nil
+            environment["MAC50G_DOCUMENT_ID"] = documentID?.uuidString.lowercased()
             if let sandboxDevice {
                 sandboxLink = try AgentSandboxLink(device: sandboxDevice, process: task)
                 environment["MAC50G_SANDBOX_MCP"] = "1"
@@ -303,9 +307,12 @@ package final class AIAssistantViewController: NSViewController, WKNavigationDel
     private var allowedOrigin: String?
     private var lastError: Error?
 
-    package init(controlSocketPath: String, sandboxDevice: (any AgentSandboxDevice)? = nil) {
+    package init(controlSocketPath: String, sandboxDevice: (any AgentSandboxDevice)? = nil,
+                 taskControl: Bool = false, documentID: UUID? = nil) {
         self.controlSocketPath = controlSocketPath
         sidecar.sandboxDevice = sandboxDevice
+        sidecar.taskControl = taskControl
+        sidecar.documentID = documentID
         credentialHandler = AICredentialScriptHandler()
         settingsHandler = AIAssistantSettingsScriptHandler()
         let webConfiguration = WKWebViewConfiguration()
@@ -403,6 +410,23 @@ package final class AIAssistantViewController: NSViewController, WKNavigationDel
     package func cancelTask() {
         sidecar.cancelSandbox()
         webView.evaluateJavaScript("window.dispatchEvent(new Event('mac50g-cancel'))")
+    }
+
+    package func takeOver() {
+        sidecar.cancelSandbox()
+        webView.evaluateJavaScript("window.dispatchEvent(new Event('mac50g-takeover'))")
+    }
+
+    package func switchDocument(to id: UUID) {
+        guard sidecar.documentID != id else { return }
+        // Save As keeps the ROM running but creates a new conversation owner.
+        webView.stopLoading()
+        debuggerHandler.allowedPort = nil
+        credentialHandler.allowedOrigin = nil
+        settingsHandler.allowedOrigin = nil
+        sidecar.stop()
+        sidecar.documentID = id
+        startIfNeeded()
     }
 
     package func finishDocumentHandoff() {

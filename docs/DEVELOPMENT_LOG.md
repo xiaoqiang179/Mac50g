@@ -1606,3 +1606,9 @@ Append corrections with a clear reference to the original claim. See the
 - Add a bilingual task review and replace provisional reasoning with public plan progress. Accept ordinary automatic approval only for an eligible host request. Keep high-impact approvals manual. Cancel deferred submissions and stale confirmations on native takeover.
 - Retire the private-only mode and private result delivery controls from the composer. Keep sandbox activity separate from foreground evidence.
 - The web package passed all 75 tests and its type check, including simulated native cancellation, approval boundaries and retired delivery controls. Host events are wired in the next stage.
+
+## 2026-12-28 — 0774 — Revoke foreground tasks before returning the keyboard
+
+- Bind each native task to a fresh host-only identity on the inherited channel. The MCP child supplies it when locking. Revoke it before draining the worker, reject late locks and writes, and keep human input blocked until held keys are released.
+- Show an AppKit cover and takeover bar below the keyboard on actual input. Keep the LCD clear, support Escape and reduced motion, and retire the sidecar when Save As changes the document identity.
+- Passed 59 targeted Swift checks, an isolated ROM takeover test with chord and queued taps, 18 MCP tests and two service task tests. Inspected the offscreen minimum-size default face. The first manual key was accepted after confirmed release. No paid provider was used.

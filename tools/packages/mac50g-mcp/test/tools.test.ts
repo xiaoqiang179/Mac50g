@@ -349,3 +349,16 @@ test("Disconnect skips released tokens and immediately returns late grants", asy
     { token: "first" }, { token: "late" },
   ]);
 });
+
+test("Agent leases use only the task identity inherited from the host", async () => {
+  const previous = process.env.MAC50G_CONTROL_TASK_ID;
+  try {
+    process.env.MAC50G_CONTROL_TASK_ID = "host-task";
+    const client = new FakeClient();
+    await handleTool(client, "lock_input", { controlTaskID: "proposed-id", ttlMs: 2000 });
+    assert.deepEqual(client.calls, [{ method: "lock_input", params: { controlTaskID: "host-task", ttlMs: 2000 } }]);
+  } finally {
+    if (previous === undefined) delete process.env.MAC50G_CONTROL_TASK_ID;
+    else process.env.MAC50G_CONTROL_TASK_ID = previous;
+  }
+});

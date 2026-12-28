@@ -21,6 +21,7 @@ final class CalculatorKeyboardCoordinator: NSObject {
     private var aiPressedKeys: Set<HP50gKey> = []
     /// Ignore on-screen, KML, and physical key input during an AI task.
     private var userInputLocked = false
+    var onTakeover: ((NSWindow?) -> Bool)?
 
     init(session: EmulatorSession, rootView: CalculatorKeyboardView, panel: HP50gKeyboardPanel,
          inputReady: @escaping (EmulatorSession, NSWindow) -> Bool = { session, window in
@@ -160,11 +161,19 @@ final class CalculatorKeyboardCoordinator: NSObject {
         send(router.modifiersChanged(modifiers))
     }
 
-    private func handle(_ event: NSEvent) -> NSEvent? {
+    func handle(_ event: NSEvent) -> NSEvent? {
         // Consume key-up events for previously intercepted keys even after a mode change or a switch to Settings.
         if event.type == .keyUp, consumedKeyCodes.remove(event.keyCode) != nil {
             send(router.keyUp(keyCode: event.keyCode))
             return nil
+        }
+        // Takeover also works while the assistant has focus. Preserve the normal Esc → ON binding otherwise.
+        if event.type == .keyDown, event.keyCode == 53 {
+            if event.isARepeat, consumedKeyCodes.contains(event.keyCode) { return nil }
+            if !event.isARepeat, onTakeover?(event.window) == true {
+                consumedKeyCodes.insert(event.keyCode)
+                return nil
+            }
         }
         guard isInputScopeActive else { return event }
         if event.type == .keyDown, event.isARepeat, consumedKeyCodes.contains(event.keyCode) {

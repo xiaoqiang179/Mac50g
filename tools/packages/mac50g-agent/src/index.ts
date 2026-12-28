@@ -98,6 +98,10 @@ async function main(): Promise<void> {
   const channel = parent && process.env.MAC50G_SANDBOX_MCP === "1"
     ? new Socket({ fd: 0, readable: true, writable: true }) : undefined;
   if (channel) options.sandbox = privateSandbox(channel);
+  if (process.env.MAC50G_TASK_CONTROL === '1') {
+    if (!options.sandbox) throw Error('Native task control requires the inherited channel.');
+    options.controlChannel = options.sandbox;
+  }
   const server = await startWebServer(options);
   process.stdout.write(`MAC50G_AGENT_URL=${server.url}\n`);
   let shuttingDown = false;

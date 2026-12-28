@@ -116,9 +116,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func bindCalculator(_ controller: CalculatorWindowController, documents: CalculatorDocumentCoordinator? = nil) {
         calculatorWindowController = controller
         self.documents = documents
+        controller.onTakeover = { [weak self] source in
+            guard let self, let source,
+                  source === self.calculatorWindowController?.window || source === self.aiAssistantViewController?.view.window,
+                  self.controlService?.endControlTask() == true else { return false }
+            self.aiAssistantViewController?.takeOver()
+            self.calculatorWindowController?.returnKeyboardFocus()
+            return true
+        }
         documents?.reserveControl = { [weak self] in
             guard let service = self?.controlService else { throw SandboxError.disconnected }
             return try service.reserveDocumentSwitch()
+        }
+        documents?.onDocumentFork = { [weak self] id in
+            self?.controlService?.endControlTask()
+            self?.aiAssistantViewController?.switchDocument(to: id)
         }
         if documents != nil { controller.window?.delegate = self }
         controller.workspace.assistantAvailable = controlService != nil
@@ -178,7 +190,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func startControlService(session: EmulatorSession) {
-        let handler = CalculatorControlHandler(host: session)
+        let handler = CalculatorControlHandler(host: session, controlFeedback: { [weak self, weak session] phase in
+            DispatchQueue.main.async {
+                guard let self, let session, self.emulatorSession === session else { return }
+                self.calculatorWindowController?.updateControl(phase)
+            }
+        })
         let service = CalculatorControlService(handler: handler)
         let baseDirectory = FileManager.default.urls(
             for: .applicationSupportDirectory,
@@ -533,10 +550,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             printerViewController = controller
             return WorkspacePanel(tool: tool, content: controller)
         case .assistant:
-            guard let socketPath = controlService?.socketPath, let emulatorSession else { return nil }
+            guard let controlService, let socketPath = controlService.socketPath, let emulatorSession else { return nil }
             let controller = AIAssistantViewController(
                 controlSocketPath: socketPath,
-                sandboxDevice: SandboxAgent(foreground: emulatorSession, documents: documents)
+                sandboxDevice: SandboxAgent(foreground: emulatorSession, documents: documents, controlService: controlService),
+                taskControl: true, documentID: documents?.assistantDocumentID
             )
             aiAssistantViewController = controller
             return WorkspacePanel(tool: tool, content: controller)
@@ -562,6 +580,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc private func stopAssistant(_ sender: Any?) {
+        controlService?.endControlTask()
         aiAssistantViewController?.cancelTask()
         sandbox.stop()
     }

@@ -7,6 +7,8 @@ final class SandboxAgent {
     private let foreground: EmulatorSession
     private let sandbox: CalculatorSandbox
     private weak var documents: CalculatorDocumentCoordinator?
+    private weak var controlService: CalculatorControlService?
+    private var registeredTask: UUID?
     private var route: SandboxRoute?
     private var checkpoints: [(name: String, handle: SandboxCheckpoint)] = []
     private var inFlight = false
@@ -18,13 +20,16 @@ final class SandboxAgent {
     #endif
 
     init(foreground: EmulatorSession, executableURL: URL? = Bundle.main.executableURL,
-         documents: CalculatorDocumentCoordinator? = nil) {
+         documents: CalculatorDocumentCoordinator? = nil, controlService: CalculatorControlService? = nil) {
         self.foreground = foreground
         self.documents = documents
+        self.controlService = controlService
         sandbox = CalculatorSandbox(executableURL: executableURL)
     }
 
     func stop() {
+        if let registeredTask { controlService?.endControlTask(registeredTask) }
+        registeredTask = nil
         generation &+= 1
         retire()
     }
@@ -39,6 +44,21 @@ final class SandboxAgent {
         try Task.checkCancellation()
         guard !inFlight else { throw SandboxError.busy }
         guard data.count <= 32 * 1024 else { throw SandboxError.invalidFrame }
+        // Task lifecycle belongs to the trusted sidecar. No model-dispatched device action can register a writer.
+        if let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let action = fields["action"] as? String, action == "beginControl" || action == "endControl" {
+            guard let controlService, fields.count == 2, let text = fields["controlTaskID"] as? String,
+                  let id = UUID(uuidString: text) else { throw SandboxError.accessDenied }
+            if action == "beginControl" {
+                guard controlService.beginControlTask(id) else { throw SandboxError.accessDenied }
+                registeredTask = id
+            } else if registeredTask == id {
+                // An already revoked task may finish after its replacement. Never touch the new lease.
+                controlService.endControlTask(id)
+                registeredTask = nil
+            }
+            return Data(#"{"ok":true}"#.utf8)
+        }
         let request: SandboxAgentRequest
         do {
             request = try JSONDecoder().decode(SandboxAgentRequest.self, from: data)

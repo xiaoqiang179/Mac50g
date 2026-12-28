@@ -11,6 +11,16 @@ final class CalculatorWindowController: NSWindowController {
     var willReplaceCalculator: (() -> Void)?
     var didReplaceCalculator: ((_ success: Bool) -> Void)?
     var didOpenROM: ((URL) -> Void)?
+    var onTakeover: ((NSWindow?) -> Bool)?
+
+    func updateControl(_ phase: ForegroundControlPhase) {
+        calculatorViewController.updateControl(phase)
+    }
+
+    func returnKeyboardFocus() {
+        window?.makeKeyAndOrderFront(nil)
+        calculatorViewController.focusKeyboard()
+    }
     private let sdCardManager = SDCardManager()
     private var registerInspectorWindowController: RegisterInspectorWindowController?
     private var latestRuntimeStatus: EmulatorRuntimeStatus?
@@ -60,6 +70,7 @@ final class CalculatorWindowController: NSWindowController {
     }
 
     private func bindRuntimeStatus() {
+        calculatorViewController.onTakeover = { [weak self] window in self?.onTakeover?(window) ?? false }
         calculatorViewController.onRuntimeStatus = { [weak self] runtime in
             self?.latestRuntimeStatus = runtime
             self?.latestRuntimeSequence &+= 1

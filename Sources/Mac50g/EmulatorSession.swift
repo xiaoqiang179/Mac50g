@@ -623,6 +623,10 @@ final class EmulatorSession {
         worker.cancelControlKeyboardInput()
     }
 
+    nonisolated func confirmKeyboardRelease() -> Bool {
+        worker.confirmKeyboardRelease()
+    }
+
     /// Release only user keyboard sources to lock normal input without disturbing the AI sequence.
     nonisolated func cancelUserKeyboardInput() {
         worker.cancelUserKeyboardInput()
@@ -945,6 +949,15 @@ private final class Emu48Worker: @unchecked Sendable {
             hpemu48_legacy_copy_peripheral_state(&peripheral)
             return !self.keyboardInput.hasActiveInput && !self.inputMailbox.hasPendingEvents &&
                 peripheral.onKeyMask == 0 && withUnsafeBytes(of: peripheral.keyboardRows) { $0.allSatisfy { $0 == 0 } }
+        }
+    }
+
+    func confirmKeyboardRelease() -> Bool {
+        performControlQuery(or: false) {
+            // The query mailbox can run ahead of the input mailbox. Apply its pending cancellation
+            // before checking the pipeline and the ROM matrix, including the separate ON line.
+            self.drainKeyboardInput(at: ProcessInfo.processInfo.systemUptime)
+            return self.keyboardReleased()
         }
     }
 

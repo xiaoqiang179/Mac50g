@@ -147,6 +147,11 @@
 "status.failure" = "内核运行失败（%@）";
 "status.fresh" = "已载入 ROM · 打包字节数 %@ · 半字节数 %@ · 新内存";
 "status.locked" = "AI 正在操作 · 普通键盘输入已锁定";
+"control.operating" = "AI 正在操作计算器";
+"control.releasing" = "已停止发键，正在释放按键…";
+"control.manual" = "由你操作计算器";
+"control.takeOver" = "接管计算器";
+"control.shortcut" = "接管计算器（Esc）";
 "status.off" = "已关机";
 "status.reset" = "已重新载入 ROM · 打包字节数 %@ · 半字节数 %@ · 内存已重置";
 "status.restored" = "已载入 ROM · 打包字节数 %@ · 半字节数 %@ · 已恢复内存";

@@ -32,6 +32,22 @@ final class Emu48KMLSkinView: NSView {
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
+    var controlCover: AgentKeyboardCover? {
+        didSet {
+            if let controlCover { addSubview(controlCover) }
+            needsLayout = true
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        guard let controlCover else { return }
+        let display = skin.display
+        let lcd = viewRect(for: Emu48KMLRect(x: display.origin.x, y: display.origin.y,
+            width: lcdGeometry.pixelWidth * display.zoomX, height: lcdGeometry.pixelHeight * display.zoomY))
+        // The cover uses the same fitted transform as the LCD, buttons, and input hit tests.
+        controlCover.frame = NSRect(x: 0, y: lcd.maxY, width: bounds.width, height: max(0, bounds.maxY - lcd.maxY))
+    }
 
     init(skin: Emu48KMLSkin, lcdGeometry: LCDBezelGeometry) throws {
         guard let bitmapURL = skin.bitmapURL,
@@ -236,9 +252,11 @@ final class Emu48KMLSkinView: NSView {
 
     private var fittedContentRect: NSRect {
         let sourceSize = skin.background.size
+        // KML assets can extend to the bottom pixel. Keep a permanent status area so controls never move.
+        let height = max(1, bounds.height - (controlCover == nil ? 0 : 38))
         let scale = min(
             bounds.width / CGFloat(max(sourceSize.width, 1)),
-            bounds.height / CGFloat(max(sourceSize.height, 1))
+            height / CGFloat(max(sourceSize.height, 1))
         )
         let size = NSSize(
             width: CGFloat(sourceSize.width) * scale,
@@ -246,7 +264,7 @@ final class Emu48KMLSkinView: NSView {
         )
         return NSRect(
             x: bounds.midX - size.width / 2,
-            y: bounds.midY - size.height / 2,
+            y: (height - size.height) / 2,
             width: size.width,
             height: size.height
         )

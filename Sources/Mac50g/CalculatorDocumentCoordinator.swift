@@ -69,6 +69,10 @@ final class CalculatorDocumentCoordinator: NSObject {
     private var recoveryTimer: Timer?
     private static let lastKey = "LastCalculatorDocument"
     private(set) var current: Active?
+    // Restoring a docked assistant can start its sidecar from inside activateDocument.
+    private var activatingID: UUID?
+    var assistantDocumentID: UUID? { activatingID ?? current?.id }
+    var onDocumentFork: ((UUID) -> Void)?
     private(set) var busy = false
     private(set) var activatingSandbox = false
     var reserveControl: (() throws -> () -> Void)?
@@ -261,6 +265,7 @@ final class CalculatorDocumentCoordinator: NSObject {
         let revision = try Revision(url)
         self.current = Active(id: id, model: current.model, rom: current.rom, url: url,
                               revision: revision, migrationKey: nil)
+        if id != current.id { onDocumentFork?(id) }
         if let key = current.migrationKey { defaults.set(true, forKey: key) }
         removeRecoveryCopy()
         if !sameFile { remember(url) }
@@ -334,6 +339,8 @@ final class CalculatorDocumentCoordinator: NSObject {
     }
 
     private func activate(_ next: Active, snapshot: Data?) throws {
+        activatingID = next.id
+        defer { activatingID = nil }
         try controller.activateDocument(rom: next.rom, model: next.model, snapshot: snapshot)
         endRecovery()
         current = next

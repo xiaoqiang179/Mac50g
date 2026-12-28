@@ -9,6 +9,12 @@ final class CalculatorFaceView: NSView {
     let indicators = CalculatorAnnunciatorView()
     private let status: NSTextField
     private var bezel = NSRect.zero
+    var controlCover: AgentKeyboardCover? {
+        didSet {
+            if let controlCover { addSubview(controlCover) }
+            needsLayout = true
+        }
+    }
 
     init(lcd: LCDView, keyboard: NSView, status: NSTextField) {
         self.lcd = lcd
@@ -50,6 +56,7 @@ final class CalculatorFaceView: NSView {
         let keyHeight = min(655 * scale, bounds.height - keyTop - (54 * scale).rounded())
         keyboard.frame = NSRect(x: left, y: keyTop, width: bezelWidth, height: max(0, keyHeight.rounded()))
         status.frame = NSRect(x: left, y: keyboard.frame.maxY + 7, width: bezelWidth, height: 32)
+        controlCover?.frame = NSIntersectionRect(keyboard.frame.union(status.frame), bounds)
         needsDisplay = true
     }
 

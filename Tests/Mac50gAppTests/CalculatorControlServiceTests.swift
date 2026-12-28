@@ -63,6 +63,7 @@ private final class FakeControlHost: CalculatorControlHost {
     func holdKey(_ key: HP50gKey, down: Bool) { heldKeys.append((key, down)) }
     func cancelKeyboardInput() { cancelCount += 1 }
     func cancelControlKeyboardInput() { cancelCount += 1 }
+    func confirmKeyboardRelease() -> Bool { !keyboardPending }
     func cancelUserKeyboardInput() { userCancelCount += 1 }
     private(set) var userCancelCount = 0
 }
@@ -144,6 +145,99 @@ private final class VisualFeedbackRecorder: @unchecked Sendable {
 
 @Suite(.serialized)
 struct CalculatorControlServiceTests {
+    @Test func revokedTaskCannotRelockOrRetireItsReplacementDuringAWait() throws {
+        let host = FakeControlHost()
+        let handler = CalculatorControlHandler(host: host)
+        let task = UUID(), replacement = UUID()
+        func lock(_ id: UUID) -> ControlResponse {
+            handler.handle(request(method: "lock_input", params: ["controlTaskID": .string(id.uuidString)]))
+        }
+        #expect(lock(task).error != nil)
+        #expect(handler.beginControlTask(task))
+        #expect(handler.handle(request(method: "lock_input")).error != nil)
+        let token = try #require(objectValue(lock(task).result ?? .null)["token"])
+        #expect(handler.handle(request(method: "unlock_input", params: ["token": token])).error == nil)
+        // No input lock while the model decides. Takeover still invalidates its next lock request.
+        #expect(handler.endControlTask())
+        #expect(!handler.beginControlTask(task))
+        #expect(lock(task).error != nil)
+        #expect(handler.beginControlTask(replacement))
+        #expect(!handler.endControlTask(task))
+        #expect(lock(task).error != nil)
+        #expect(lock(replacement).error == nil)
+        #expect(handler.endControlTask(replacement))
+        #expect(host.tappedKeys.isEmpty)
+    }
+
+    @MainActor @Test func escapeRevokesNetworkWaitWithoutConsumingOrdinaryCalculatorEscape() async throws {
+        _ = NSApplication.shared
+        let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false, applicationSupport: nil)
+        let handler = CalculatorControlHandler(host: session)
+        let service = CalculatorControlService(handler: handler)
+        let agent = SandboxAgent(foreground: session, controlService: service)
+        defer { agent.stop() }
+        let task = UUID()
+        let begin = try JSONSerialization.data(withJSONObject: ["action": "beginControl", "controlTaskID": task.uuidString])
+        let answer = try await agent.respond(to: begin)
+        #expect(answer == Data(#"{"ok":true}"#.utf8))
+        let root = CalculatorKeyboardView(), panel = HP50gKeyboardPanel()
+        let routing = CalculatorKeyboardCoordinator(session: session, rootView: root, panel: panel)
+        routing.onTakeover = { _ in service.endControlTask() }
+        func escape(_ type: NSEvent.EventType, repeating: Bool = false) throws -> NSEvent {
+            try #require(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: 0, context: nil, characters: "\u{1b}",
+                charactersIgnoringModifiers: "\u{1b}", isARepeat: repeating, keyCode: 53))
+        }
+        #expect(try routing.handle(escape(.keyDown)) == nil)
+        #expect(try routing.handle(escape(.keyDown, repeating: true)) == nil)
+        #expect(try routing.handle(escape(.keyUp)) == nil)
+        #expect(try routing.handle(escape(.keyDown)) != nil)
+        #expect(handler.handle(request(method: "lock_input", params: ["controlTaskID": .string(task.uuidString)])).error != nil)
+        await #expect(throws: SandboxError.accessDenied) { try await agent.respond(to: begin) }
+    }
+
+    @MainActor @Test func coverLeavesTheLCDAndKeyboardGeometryIntactAndYieldsBeforeAnimationEnds() throws {
+        _ = NSApplication.shared
+        let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false, applicationSupport: nil)
+        let controller = CalculatorViewController(session: session)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 820),
+                              styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        controller.view.frame = NSRect(x: 0, y: 0, width: 460, height: 820)
+        window.contentView = controller.view
+        controller.view.layoutSubtreeIfNeeded()
+        let face = try #require(controller.view.subviews.compactMap { $0 as? CalculatorFaceView }.first)
+        let panel = try #require(face.subviews.compactMap { $0 as? HP50gKeyboardPanel }.first)
+        let lcd = try #require(face.subviews.compactMap { $0 as? LCDView }.first)
+        let frame = panel.frame
+        let cover = try #require(face.controlCover)
+        var requested = false
+        controller.onTakeover = { _ in requested = true; return true }
+        controller.updateControl(.operating)
+        controller.view.layoutSubtreeIfNeeded()
+        #expect(!cover.isHidden)
+        #expect(cover.frame.contains(frame))
+        #expect(!cover.frame.intersects(lcd.frame))
+        #expect(panel.frame == frame)
+        let center = cover.takeOver.convert(NSPoint(x: cover.takeOver.bounds.midX, y: cover.takeOver.bounds.midY), to: face)
+        #expect(center.y > panel.frame.maxY)
+        #expect(cover.hitTest(center) === cover.takeOver)
+        if let path = ProcessInfo.processInfo.environment["MAC50G_CONTROL_PREVIEW"] {
+            let bitmap = try #require(face.bitmapImageRepForCachingDisplay(in: face.bounds))
+            face.cacheDisplay(in: face.bounds, to: bitmap)
+            let data = try #require(bitmap.representation(using: .png, properties: [:]))
+            try data.write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
+        }
+        cover.takeOver.performClick(nil)
+        #expect(requested)
+        controller.updateControl(.releasing)
+        #expect(!cover.isHidden && cover.takeOver.isHidden)
+        controller.updateControl(.idle)
+        #expect(cover.hitTest(center) == nil)
+        #expect(panel.frame == frame)
+    }
+
     @Test func documentTransferRefusesActiveInputAndHoldsAWriteBarrierUntilReleased() throws {
         let host = FakeControlHost()
         let handler = CalculatorControlHandler(host: host)
@@ -201,6 +295,13 @@ struct CalculatorControlServiceTests {
         #expect(object["model"] == .string("HP50g"))
         #expect(object["lcdWidth"] == .number(131))
         #expect(object["lcdHeight"] == .number(80))
+        if case .array(let legends)? = object["legends"] {
+            #expect(legends.count == HP50gKey.allCases.count)
+            let actual = try? JSONDecoder().decode([SandboxKeyLegend].self, from: JSONEncoder().encode(legends))
+            #expect(actual == SandboxKeyLegends.all)
+        } else {
+            Issue.record("Missing physical key legends")
+        }
         if case .array(let keys)? = object["keys"] {
             #expect(keys.count == HP50gKey.allCases.count)
         } else {

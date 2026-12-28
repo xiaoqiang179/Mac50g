@@ -240,6 +240,8 @@ export async function handleTool(
       return client.request("cancel", owner);
     case "lock_input":
       return client.request("lock_input", {
+        // Only the sidecar supplies this identity. Never forward an ID from tool arguments.
+        ...(process.env.MAC50G_CONTROL_TASK_ID && { controlTaskID: process.env.MAC50G_CONTROL_TASK_ID }),
         ...(typeof args.ttlMs === "number" ? { ttlMs: args.ttlMs } : {}),
       });
     case "unlock_input":

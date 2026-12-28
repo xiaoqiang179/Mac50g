@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { createCheckpoint } from './checkpoint.js';
+import { ControlTask } from './control-task.js';
 import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createReadStream, existsSync, statSync } from 'node:fs';
@@ -55,6 +56,7 @@ export interface WebServerOptions {
   /** Configured by the local launcher. Request bodies cannot select a database or query program. */
   lookupHandbook?: AssistantParams['lookupHandbook'];
   sandbox?: SandboxConnection;
+  controlChannel?: SandboxConnection;
   sandboxLookup?: (signal: AbortSignal) => NonNullable<AssistantParams['sandboxLookup']>;
   /** Inject test doubles to avoid live models and devices. */
   createProvider?: typeof createProvider;
@@ -194,10 +196,10 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
     sequence: boolean;
     finish: (approved: boolean, reason: 'user' | 'automatic') => void;
   } | undefined;
-  const calculator = () => createMCPClient ? createMCPClient() : new Mac50gMCPClient({
+  const calculator = (task?: ControlTask) => createMCPClient ? createMCPClient() : new Mac50gMCPClient({
     command: process.execPath,
     args: [options.serverEntry],
-    env: { MAC50G_CONTROL_SOCKET: options.socketPath },
+    env: { MAC50G_CONTROL_SOCKET: options.socketPath, ...(task && { MAC50G_CONTROL_TASK_ID: task.id }) },
   });
 
   function stream(res: ServerResponse, run: AbortController, logger: () => ConversationLog | undefined,
@@ -409,7 +411,9 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       const { onClientGone, confirm, review, onEvent } = stream(res, run, () => log);
       const timeoutMs = assistantTimeout(options.timeoutMs, !!options.sandbox, body.sandboxOnly);
       let connection: MCPToolHandle | undefined;
+      const control = options.controlChannel && new ControlTask(options.controlChannel);
       try {
+        await control?.begin(run.signal);
         const proposal = sequenceTrial?.(body.intent);
         if (sequenceTrial && !proposal) throw Error('No sequence trial configured for this turn.');
         const provider = providerFor(body.provider as ProviderName, {
@@ -417,7 +421,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
           model,
           baseURL: body.baseURL || undefined,
         });
-        const mcp = body.sandboxOnly ? undefined : calculator();
+        const mcp = body.sandboxOnly ? undefined : calculator(control);
         if (!mcp && !body.sandboxOnly) throw Error('The injected factory did not return a calculator client.');
         connection = mcp;
         const id = body.conversationId;
@@ -493,9 +497,14 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       } finally {
         res.off('close', onClientGone);
         await flushConversationLog(log);
-        await connection?.close();
-        if (!res.writableEnded) res.end();
-        gate.leave(run);
+        try {
+          await connection?.close();
+        } finally {
+          // Do not admit another task if a native release cannot be confirmed.
+          await control?.end().catch(() => gate.retire());
+          if (!res.writableEnded) res.end();
+          gate.leave(run);
+        }
       }
       return;
     }
