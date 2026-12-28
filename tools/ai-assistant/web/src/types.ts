@@ -48,6 +48,7 @@ export interface RunPayload extends InferenceOptions {
 
 export type ToolStatus = 'running' | 'done' | 'error'
   | 'executed' | 'partial' | 'interrupted' | 'unknown' | 'rejected'
+  | 'readback' | 'waiting' | 'notSent' | 'unfinished' | 'returned'
 
 export interface ToolCallRecord {
   id: string

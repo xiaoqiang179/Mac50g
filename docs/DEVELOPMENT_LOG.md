@@ -1669,3 +1669,9 @@ Append corrections with a clear reference to the original claim. See the
 - Connect the authenticated document archive, service sharing boundary, reported context capacity and renewable task budget to the app and standalone entry. Require a typed request and reject extra controller fields before admission. Separate automatic ordinary grants from manual copy, disclosure, effect and spending decisions.
 - Disable the private-only and handoff HTTP routes for the product. Retain previous sequence comparisons only for in-process fixtures. Include interaction and sandbox modules in the trace build fingerprint.
 - All 33 targeted startup, web, approval and document tests passed. A native sidecar with a simulated provider and synthetic private display returned without foreground delivery, as required. No account or personal calculator was used.
+
+## 2026-12-28 — 0785 — Show concrete task actions and delivery states
+
+- Render proposed operations and actual contacts with hold durations and chords in the effect review. Preserve the complete raw scope and fall back to plain text if its structured suffix cannot be decoded.
+- Distinguish waiting, partial execution, uncertain input, real readback and private exploration in both interface languages. A return from private exploration still requires foreground inspection.
+- The page type check and all 91 web tests passed, including malformed proposals, untrusted text, late events and missing receipts.

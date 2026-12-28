@@ -12,6 +12,7 @@ export function toolTitle(name: string): string {
 
 const toolLabels = {
   running: 'running', done: 'done', error: 'failed', executed: 'executed',
+  readback: 'foregroundRead', waiting: 'waitingInput', notSent: 'notSent', unfinished: 'unfinished', returned: 'returnPending',
   interrupted: 'interrupted', partial: 'partial', unknown: 'unknown', rejected: 'sequenceDeclined',
 } satisfies Record<ToolStatus, TextKey>
 
@@ -20,7 +21,7 @@ export function toolStatusLabel(status: ToolStatus): string {
 }
 
 const sandboxTools = new Set(['start_sandbox', 'read_sandbox', 'sandbox_keys', 'sandbox_program',
-  'sandbox_checkpoint', 'read_history', 'finish_sandbox'])
+  'sandbox_checkpoint', 'read_history', 'finish_sandbox', 'return_to_foreground'])
 
 export function isSandboxTool(name: string): boolean {
   return sandboxTools.has(name)
@@ -44,7 +45,9 @@ function sandboxProgress(result: unknown, error: boolean) {
   if (role !== 'sandbox' || typeof attempt !== 'number' || !Number.isSafeInteger(attempt) || attempt < 0)
     return { status: error ? 'error' as const : 'unknown' as const }
   let state: ToolStatus = 'unknown'
-  if (error || status === 'error') state = 'error'
+  if (error || status === 'error' || status === 'romError') state = 'error'
+  else if (status === 'prompt') state = 'waiting'
+  else if (status === 'screenChanged' || status === 'timedOut' || status === 'stopped') state = 'interrupted'
   else if (status === 'ok' || status === 'verified') state = 'done'
   else if (status === 'interrupted' || status === 'rejected' || status === 'partial') state = status
   // Retain only the public, confirmed portion of each call. A chord stays distinct from sequential taps.
@@ -61,7 +64,7 @@ function sandboxProgress(result: unknown, error: boolean) {
 
 function sandboxDetail(progress: ReturnType<typeof sandboxProgress>): string {
   if (progress.attempt === undefined) return ''
-  const lines = [t('sandboxAttempt', progress.attempt)]
+  const lines = [t('sandboxOnlyObservation'), t('sandboxAttempt', progress.attempt)]
   if (progress.action) lines.push(t(progress.action))
   if (progress.keys) lines.push(t('sandboxKeys', progress.keys))
   if (progress.screen) lines.push(t('display', t(progress.screen)))
@@ -242,12 +245,99 @@ export function toolDetail(name: string, result: unknown, error?: string, errorT
   }
 }
 
+// Copy only current, public display and stack fields. Keyboard maps, model-provided arguments,
+// intermediate programs and private diagnostics do not belong to the operation card.
+function foregroundCard(id: string, name: string, raw: Record<string, unknown>, failed: boolean): ToolCallRecord {
+  const foreground = raw.role === 'foreground'
+  const display = foreground && validDisplay(raw.display)
+    ? { text: raw.display.text, softkeys: [...raw.display.softkeys] } : undefined
+  const levels = foreground && stackLevels(raw.stack)
+  const stack = levels ? { depth: levels.length, levels: levels.map(({ level, type, value }) => ({ level, type, value })) } : undefined
+  const receipts = Array.isArray(raw.receipts) && raw.receipts.every((row, i) => {
+    const receipt = asRecord(row)
+    return receipt.role === 'foreground' && receipt.step === i + 1 && validDisplay(receipt.display)
+  }) ? raw.receipts.length : undefined
+  const remaining = typeof raw.remaining === 'number' && Number.isSafeInteger(raw.remaining) && raw.remaining >= 0
+    ? raw.remaining : undefined
+  const issue = !!raw.error || failed
+  const step = typeof raw.step === 'number' && Number.isSafeInteger(raw.step) && raw.step > 0 ? raw.step : undefined
+  const shutdown = foreground && raw.shutdown === true
+  const paper = asRecord(raw.paper)
+  const addedBytes = foreground && paper.available === true && typeof paper.bytes === 'number'
+    && Number.isSafeInteger(paper.bytes) && paper.bytes > 0 ? paper.bytes : undefined
+  let state: ToolStatus = 'unknown'
+  if (name === 'read_calculator') state = issue ? 'error' : shutdown ? 'done' : display ? 'readback' : 'error'
+  else if (raw.inputSent === false && !receipts) state = 'notSent'
+  else if (foreground && raw.inputSent === true && receipts) {
+    if (issue || (remaining !== undefined && remaining > 0)) state = 'unfinished'
+    else if (remaining === 0 && display) state = 'readback'
+  }
+  // A wake can yield a snapshot with no task input. Never report the proposed batch as executed.
+  else if (display && !issue && raw.inputSent === undefined && raw.receipts === undefined) state = 'readback'
+  return {
+    id, name, status: state,
+    get title() { return toolTitle(name) },
+    get detail() {
+      if (shutdown && name === 'read_calculator') return t('readPoweredOff')
+      const lines = [state === 'unknown' ? t('sequenceUnknown') : toolStatusLabel(state)]
+      if (receipts) lines.push(t('batchReadback', receipts))
+      if (remaining) lines.push(t('batchRemaining', remaining))
+      if (step) lines.push(t('sequenceIssue', step))
+      if (stack) lines.push('', ...stackLines(stack))
+      if (display) lines.push('', ...displayLines(display))
+      if (addedBytes) lines.push('', t('paperDelta', addedBytes))
+      return lines.join('\n')
+    },
+  }
+}
+
+function activityCard(id: string, name: string, raw: Record<string, unknown>, failed: boolean): ToolCallRecord {
+  const count = Array.isArray(raw.entries) ? raw.entries.length : undefined
+  const total = typeof raw.total === 'number' && Number.isSafeInteger(raw.total) && raw.total >= 0 ? raw.total : undefined
+  let state: ToolStatus = 'error'
+  let label: TextKey | undefined
+  if (!failed && !raw.error) {
+    if (name === 'ask_user' && raw.status === 'waiting') {
+      state = 'waiting'
+      label = 'awaitingUser'
+    }
+    if (name === 'update_progress' && raw.status === 'shown') {
+      state = 'done'
+      label = 'planShown'
+    }
+    if (name === 'return_to_foreground' && raw.role === 'sandbox' && raw.status === 'returned'
+      && raw.foregroundReadRequired === true) {
+      state = 'returned'
+      label = 'returnedFromSandbox'
+    }
+    if (count !== undefined && total !== undefined && count <= total) {
+      if (name === 'read_task_history' && raw.historical === true ||
+          name === 'read_history' && raw.role === 'sandbox' && raw.status === 'ok') {
+        state = 'done'
+        label = 'historyResults'
+      }
+    }
+  }
+  return {
+    id, name, status: state,
+    get title() { return toolTitle(name) },
+    get detail() { return label ? t(label, count, total) : t('failed') },
+  }
+}
+
 export function buildToolRecord(
   id: string,
   name: string,
   status: ToolCallRecord['status'],
   result?: unknown,
 ): ToolCallRecord {
+  if (status !== 'running') {
+    const raw = asRecord(result)
+    if (name === 'operate_calculator' || (name === 'read_calculator' && raw.role === 'foreground'))
+      return foregroundCard(id, name, raw, status === 'error')
+    if (['ask_user', 'update_progress', 'read_task_history', 'return_to_foreground'].includes(name)
+      || (name === 'read_history' && !('count' in raw) && !('from' in raw) && Array.isArray(raw.entries))) return activityCard(id, name, raw, status === 'error')
+  }
   // Earlier private lookups emitted sandbox progress. Current searches use
   // the same original-source summary before and after device selection.
   if (name === 'search_manual' && asRecord(result).role !== 'sandbox') {

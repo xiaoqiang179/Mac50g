@@ -1,8 +1,12 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { t } from '../i18n'
+import { reviewSteps } from '../task-review'
 import type { Confirmation } from '../types'
 
-defineProps<{ confirmation: Confirmation }>()
+const props = defineProps<{ confirmation: Confirmation }>()
+const review = computed(() => props.confirmation.kind === 'task' && props.confirmation.highImpact
+  ? reviewSteps(props.confirmation.scope) : undefined)
 const emit = defineEmits<{ decide: [id: string, approved: boolean] }>()
 </script>
 
@@ -25,10 +29,27 @@ const emit = defineEmits<{ decide: [id: string, approved: boolean] }>()
       </p>
       <!-- The request and scope are plain text. Neither can inject an approval button. -->
       <div class="max-h-[30dvh] space-y-2 overflow-y-auto rounded-md border p-2 text-xs" tabindex="0">
+        <template v-if="review">
+          <div class="font-medium text-muted-foreground">{{ t('taskScope') }}</div>
+          <p class="whitespace-pre-wrap">{{ review.description }}</p>
+          <div class="font-medium">{{ t('reviewActions', review.steps.length) }}</div>
+          <ol class="list-decimal space-y-2 pl-5">
+            <li v-for="(step, index) in review.steps" :key="index">
+              <p class="whitespace-pre-wrap">{{ step.action }}</p>
+              <p class="mt-0.5 whitespace-pre-wrap font-mono text-muted-foreground">{{ step.keys }}</p>
+            </li>
+          </ol>
+          <details>
+            <summary class="cursor-pointer text-muted-foreground">{{ t('reviewOriginal') }}</summary>
+            <pre class="whitespace-pre-wrap break-all">{{ confirmation.scope }}</pre>
+          </details>
+        </template>
         <div class="font-medium text-muted-foreground">{{ t('reviewIntent') }}</div>
         <p class="whitespace-pre-wrap">{{ confirmation.intent }}</p>
-        <div class="font-medium text-muted-foreground">{{ t('taskScope') }}</div>
-        <p class="whitespace-pre-wrap">{{ confirmation.scope }}</p>
+        <template v-if="!review">
+          <div class="font-medium text-muted-foreground">{{ t('taskScope') }}</div>
+          <p class="whitespace-pre-wrap">{{ confirmation.scope }}</p>
+        </template>
       </div>
       <div class="flex gap-2">
         <button class="rounded-md border px-3 py-2" @click="emit('decide', confirmation.id, false)">{{ t('declineSequence') }}</button>

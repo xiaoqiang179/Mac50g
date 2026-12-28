@@ -24,13 +24,13 @@ export function evidenceLabel(evidence: Evidence) {
     case 'answered': return 'answerOnly'
     case 'awaiting_confirmation': return 'awaitingConfirmation'
     case 'rejected': return 'taskRejected'
-    case 'partial': return 'partial'
+    case 'partial': return evidence.answerDelivered === undefined ? 'partial' : 'taskIncomplete'
     case 'unknown': return 'sequenceUnknown'
-    case 'pending': return 'waitingForDevice'
+    case 'pending': return evidence.answerDelivered ? 'awaitingUser' : 'waitingForDevice'
     case 'failed': return 'executionFailed'
     case 'insufficient': return 'insufficientEvidence'
     case 'mismatch': return 'mismatch'
-    case 'readback': return 'unchecked'
+    case 'readback': return evidence.answerDelivered === undefined ? 'unchecked' : 'foregroundRead'
   }
   if (evidence.mismatch) return 'mismatch'
   if (evidence.verified) return 'verified'
@@ -113,12 +113,8 @@ export function applyActivityEvent(entries: ActivityEntry[], event: StreamEvent)
     const entry = entries.find(e => e.type === 'tool' && e.tool.id === event.id
       && e.tool.name === event.name && e.tool.status === 'running')
     if (entry?.type !== 'tool') return
-    if (event.name === 'operate_calculator' || event.name === 'update_progress') {
-      // Progress is public. Raw operation receipts belong to the host and its debugger.
-      entry.tool.status = event.error ? 'error' : 'done'
-      return
-    }
-    if (isSandboxTool(event.name) || event.name === 'search_manual') {
+    if (isSandboxTool(event.name) || ['operate_calculator', 'update_progress', 'ask_user', 'read_task_history', 'search_manual'].includes(event.name)
+      || (event.name === 'read_calculator' && (event.result as { role?: string } | null)?.role === 'foreground')) {
       // Progress cards never retain raw programs, frames or errors.
       entry.tool = buildToolRecord(event.id, event.name, event.error ? 'error' : 'done', event.result)
       return

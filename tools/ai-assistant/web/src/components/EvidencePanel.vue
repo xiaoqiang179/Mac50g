@@ -15,7 +15,7 @@ const device = computed(() => evidenceLabel(props.evidence))
       <CheckIcon class="size-3.5" aria-hidden="true" />
       {{ t('verified') }}
     </div>
-    <div v-else-if="['mismatch', 'partial', 'sequenceUnknown'].includes(device)" class="font-medium text-amber-700 dark:text-amber-300">
+    <div v-else-if="['mismatch', 'partial', 'sequenceUnknown', 'taskIncomplete', 'awaitingUser'].includes(device)" class="font-medium text-amber-700 dark:text-amber-300">
       {{ t(device) }}
     </div>
     <div v-else :class="['executionFailed', 'taskRejected'].includes(device) ? 'text-destructive' : 'text-muted-foreground'">

@@ -82,7 +82,9 @@ async function confirmAction(id: string, approved: boolean) {
   }
 }
 const status = ref<Feedback>()
-const statusText = computed(() => feedbackText(status.value))
+const statusText = computed(() => confirmation.value
+  ? t(confirmation.value.kind === 'budget' ? 'awaitingBudget' : 'awaitingConfirmation')
+  : feedbackText(status.value))
 const runFailure = ref<Feedback>()
 const errorText = computed(() => feedbackText(runFailure.value))
 const credentialStore = createCredentialStore()
