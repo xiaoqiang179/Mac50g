@@ -92,10 +92,78 @@ struct PrinterPanelTests {
         return host
     }
 
+    private func descendants(_ view: NSView) -> [NSView] {
+        view.subviews.flatMap { [$0] + descendants($0) }
+    }
+
+    @Test func printerPreferencesUpdateTheOpenRollAndRememberPanelChanges() throws {
+        _ = NSApplication.shared
+        let domain = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let settings = AppSettings(defaults: defaults)
+        settings.registerDefaults()
+        let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
+        let printer = PrinterViewController(session: session, settings: settings)
+        let host = makeHost(printer)
+        defer { host.close() }
+        let panel = try #require(printer.view as? PrinterPanelView)
+        panel.layoutSubtreeIfNeeded()
+        let paper = try #require(panel.scroll.documentView as? PrinterPaperView)
+        let preferences = PrinterPreferencesViewController(settings: settings)
+        let views = descendants(preferences.view)
+        func button(_ name: String) throws -> NSButton {
+            try #require(views.first { $0.identifier?.rawValue == "settings.printer." + name } as? NSButton)
+        }
+        func sample() throws -> NSColor {
+            // The blank leader is anchored to the cutter, even on a tall, empty roll.
+            let rect = NSRect(x: paper.bounds.midX - 4, y: paper.bounds.maxY - 70, width: 8, height: 8)
+            let bitmap = try #require(paper.bitmapImageRepForCachingDisplay(in: rect))
+            paper.cacheDisplay(in: rect, to: bitmap)
+            return try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)?
+                .usingColorSpace(.sRGB))
+        }
+        #expect(settings.printerPaperColor.rgb == 0xc6ceba)
+        try button("white").performClick(nil)
+        #expect(settings.printerPaperColor.rgb == 0xffffff)
+        let white = try sample()
+        #expect(white.blueComponent > 0.9)
+        try button("yellow").performClick(nil)
+        let yellow = try sample()
+        #expect(yellow.redComponent > yellow.blueComponent + 0.08)
+        let well = try #require(views.compactMap { $0 as? NSColorWell }.first)
+        well.color = NSColor(graphiteRGB: 0x76baff)
+        #expect(well.sendAction(well.action, to: well.target))
+        let custom = try sample()
+        #expect(custom.blueComponent > custom.redComponent + 0.25)
+        #expect(panel.scroll.documentView === paper)
+
+        let mode = try #require(views.compactMap { $0 as? NSSegmentedControl }.first)
+        mode.selectedSegment = 1
+        #expect(mode.sendAction(mode.action, to: mode.target))
+        #expect(panel.mode.selectedSegment == 1 && panel.scroll.documentView is NSTextView)
+        try button("lineNumbers").performClick(nil)
+        #expect(panel.lineNumbers.state == .on)
+        #expect(panel.follow.state == .on)
+        panel.follow.performClick(nil)
+        #expect(try button("follow").state == .off)
+        let saved = AppSettings(defaults: defaults)
+        #expect(saved.printerPaperColor.rgb == 0x76baff)
+        #expect(saved.printerTextMode && saved.printerLineNumbers && !saved.printerFollow)
+        panel.mode.selectedSegment = 0
+        #expect(panel.mode.sendAction(panel.mode.action, to: panel.mode.target))
+        #expect(mode.selectedSegment == 0 && panel.scroll.documentView === paper)
+    }
+
     @Test func reopeningKeepsPaperAndFitsNarrowPane() async throws {
         _ = NSApplication.shared
+        let domain = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let settings = AppSettings(defaults: defaults)
+        settings.registerDefaults()
         let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
-        let panel = PrinterViewController(session: session)
+        let panel = PrinterViewController(session: session, settings: settings)
         let host = makeHost(panel)
         defer { host.close() }
         let scroll = try #require(panel.view.subviews.compactMap { $0 as? NSScrollView }.first)
@@ -166,17 +234,16 @@ struct PrinterPanelTests {
 
     @Test func textFollowsPastLazyLayoutAndGraphicAttachments() async throws {
         _ = NSApplication.shared
-        let defaults = UserDefaults.standard
-        let domain = UserDefaults.argumentDomain
-        let saved = defaults.volatileDomain(forName: domain)
-        var options = saved
-        options["PrinterTextMode"] = true
-        options["PrinterLineNumbers"] = true
-        defaults.setVolatileDomain(options, forName: domain)
-        defer { defaults.setVolatileDomain(saved, forName: domain) }
+        let domain = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let settings = AppSettings(defaults: defaults)
+        settings.registerDefaults()
+        settings.printerTextMode = true
+        settings.printerLineNumbers = true
 
         let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
-        let printer = PrinterViewController(session: session)
+        let printer = PrinterViewController(session: session, settings: settings)
         let window = makeHost(WorkspacePanel(tool: .printer, content: printer))
         defer { window.close() }
         let panel = try #require(printer.view as? PrinterPanelView)
@@ -221,6 +288,18 @@ struct PrinterPanelTests {
         let selection = NSRange(location: 1, length: 3)
         let content = document.string
         document.setSelectedRange(selection)
+        // Recolor a cached preview while retaining the monochrome attachment used for copying.
+        settings.printerPaperColor = .init(rgb: 0x183875)
+        let tinted = try #require(attachment.image(forBounds: NSRect(origin: .zero, size: original.size),
+            textContainer: document.textContainer, characterIndex: index))
+        let data = try #require(tinted.tiffRepresentation)
+        let bitmap = try #require(NSBitmapImageRep(data: data))
+        let background = try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)?
+            .usingColorSpace(.sRGB))
+        #expect(background.blueComponent > background.redComponent + 0.25)
+        #expect(attachment.image === original)
+        #expect(document.selectedRange() == selection)
+        #expect(try await session.copyPrinterRawData() == bytes)
         let previous = L10n.preference
         defer { L10n.preference = previous }
         L10n.preference = L10n.language == "en" ? .simplifiedChinese : .english

@@ -1,6 +1,32 @@
 import AppKit
 import Mac50gHost
 
+/// Opaque sRGB for on-screen paper only. The monochrome roll is also the source for export and printing.
+struct PrinterPaperColor: Equatable, Sendable {
+    static let classic = PrinterPaperColor(rgb: 0xc6ceba)
+    let rgb: Int
+
+    init(rgb: Int) { self.rgb = rgb }
+
+    init?(_ color: NSColor) {
+        guard let color = color.usingColorSpace(.sRGB) else { return nil }
+        func byte(_ component: CGFloat) -> Int { Int((min(1, max(0, component)) * 255).rounded()) }
+        rgb = byte(color.redComponent) << 16 | byte(color.greenComponent) << 8 | byte(color.blueComponent)
+    }
+
+    var background: NSColor { NSColor(graphiteRGB: rgb) }
+
+    var usesLightInk: Bool {
+        // Switch near the relative luminance at which black and white have equal contrast.
+        func linear(_ component: CGFloat) -> CGFloat {
+            component <= 0.04045 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4)
+        }
+        let base = background
+        return 0.2126 * linear(base.redComponent) + 0.7152 * linear(base.greenComponent)
+            + 0.0722 * linear(base.blueComponent) < 0.18
+    }
+}
+
 /// Interpolate only printed rows. Repeated feeds resume from the displayed position with bounded pending travel.
 struct PrinterPaperMotion {
     private(set) var offset: CGFloat = 0
@@ -41,8 +67,9 @@ struct PrinterPaperMotion {
 @MainActor
 final class PrinterPaperView: NSView {
     static let lineHeight: CGFloat = 16
-    // Screen paper and text-mode graphics use a lighter gray-green than the LCD. Exports keep the original monochrome dots.
-    nonisolated static let paperColor = NSColor(graphiteRGB: 0xc6ceba)
+    var paperColor = PrinterPaperColor.classic {
+        didSet { if oldValue != paperColor { needsDisplay = true } }
+    }
     private var paper = HP82240PaperModel()
     private var leader: CGFloat = 0
     private(set) var head: UInt32 = 0
@@ -184,17 +211,14 @@ final class PrinterPaperView: NSView {
         shadow.shadowOffset = NSSize(width: 0, height: -3)
         shadow.shadowBlurRadius = 8
         shadow.set()
-        Self.paperColor.setFill()
+        paperColor.background.setFill()
         shape.fill()
         NSGraphicsContext.restoreGraphicsState()
 
         NSGraphicsContext.saveGraphicsState()
         shape.addClip()
-        let edge = NSColor(graphiteRGB: 0xb1baa6)
-        NSGradient(colors: [edge, Self.paperColor, NSColor(graphiteRGB: 0xcdd5c1), Self.paperColor, edge])?
-            .draw(in: NSRect(x: tape.minX, y: dirtyRect.minY, width: tape.width, height: dirtyRect.height), angle: 0)
-        GraphiteFinish.drawGrain()
-        drawInk(model, in: dirtyRect, top: ink)
+        let strip = NSRect(x: tape.minX, y: dirtyRect.minY, width: tape.width, height: dirtyRect.height)
+        Self.drawPaper(model, color: paperColor, in: strip, top: ink)
         let depth: CGFloat = 90 - 78 * release
         let curl = NSRect(x: tape.minX, y: bounds.maxY - depth, width: tape.width, height: depth)
         NSGradient(colors: [0, 0.012, 0.04, 0.09, 0.26].map { NSColor.black.withAlphaComponent($0) })?
@@ -234,14 +258,20 @@ final class PrinterPaperView: NSView {
         return shape
     }
 
-    private func drawInk(_ paper: HP82240PaperModel, in dirtyRect: NSRect, top: CGFloat) {
-        let first = max(0, Int(floor((dirtyRect.minY - top) / Self.lineHeight)))
-        let last = min(Int(paper.lineCount), Int(ceil((dirtyRect.maxY - top) / Self.lineHeight)))
+    /// The settings sample uses the same paper finish and dot matrix as the live roll.
+    static func drawPaper(_ paper: HP82240PaperModel, color: PrinterPaperColor, in strip: NSRect, top: CGFloat) {
+        let base = color.background
+        let edge = base.blended(withFraction: 0.10, of: .black) ?? base
+        let highlight = base.blended(withFraction: 0.12, of: .white) ?? base
+        NSGradient(colors: [edge, base, highlight, base, edge])?.draw(in: strip, angle: 0)
+        GraphiteFinish.drawGrain()
+        let first = max(0, Int(floor((strip.minY - top) / lineHeight)))
+        let last = min(Int(paper.lineCount), Int(ceil((strip.maxY - top) / lineHeight)))
         guard first < last else { return }
-        let start = floor(bounds.midX) - 166
+        let start = floor(strip.midX) - 166
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current?.shouldAntialias = false
-        NSColor(graphiteRGB: 0x141b16).setFill()
+        (color.usesLightInk ? NSColor.white : NSColor(graphiteRGB: 0x141b16)).setFill()
         paper.columns.withUnsafeBytes { buffer in
             let columns = buffer.bindMemory(to: UInt8.self)
             for line in first..<last {

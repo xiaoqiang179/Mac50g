@@ -2,6 +2,7 @@
 "tab.general" = "General";
 "tab.audio" = "Audio";
 "tab.keyboard" = "Keyboard";
+"tab.printer" = "Printer";
 "general.language" = "Language";
 "language.system" = "Follow System";
 "language.simplifiedChinese" = "简体中文";
@@ -14,6 +15,17 @@
 "audio.quiet" = "Quiet";
 "audio.loud" = "Loud";
 "audio.mute" = "Mute audio output";
+
+"printer.color" = "Paper Color";
+"printer.color.help" = "Prints and exports stay black and white.";
+"printer.green" = "Sage";
+"printer.white" = "White";
+"printer.yellow" = "Yellow";
+"printer.blue" = "Blue";
+"printer.pink" = "Pink";
+"printer.custom" = "Custom";
+"printer.mode" = "Display Mode";
+"printer.lineNumbers" = "Show line numbers in text mode";
 
 "keyboard.mode" = "Keyboard Mode";
 "keyboard.unavailable" = "The HP 48GX uses a fixed keyboard layout. Custom shortcuts are available on the HP 50g.";

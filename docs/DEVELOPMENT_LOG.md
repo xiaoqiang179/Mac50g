@@ -1583,3 +1583,10 @@ Append corrections with a clear reference to the original claim. See the
 - Show selectable models and a separate expandable list of incompatible and unverified IDs. Distinguish empty catalogs, stale selections, HTTP errors, timeouts, network failures and malformed responses in both languages. Preserve explicit choices.
 - Refresh on Done or explicit request after editing. Keep each provider's URL and model separate within the window and persist the last active configuration. Cancel superseded loads. A first send without a selection waits for discovery and retains the draft on failure or a settings change.
 - All 80 web tests, the workspace type check and production build passed. Vue rendering tests used a simulated credential bridge and local HTTP fixtures. The full tools suite passed 762 tests with three opt-in skips. No live key or remote inference was used for verification.
+
+## 2026-12-28 — 0770 — Add printer preferences and live paper colors
+
+- Add a localized Printer tab with the original sage, white, yellow, blue and pink paper choices, a macOS color well and an independent HP 82240B dot-matrix sample. Persist the opaque sRGB color, display mode, line numbers and automatic scrolling. Keep the panel controls synchronized without reapplying calculator settings.
+- Tint the roll and existing text-mode graphic previews in place. Use light ink on dark backgrounds. Keep the raw stream, original attachments, export and print paths monochrome.
+- `swift test --no-parallel` passed with opt-in tests skipped. Tests exercised both directions of preference changes, persistence, rendered colors, language switching, text selection and original image and byte preservation. `bash script/build_and_run.sh --verify` built the bundle and completed an isolated HP 50g launch and LCD dump.
+- Inspected offscreen AppKit renders of the bilingual controls, sample, white, yellow, sage and custom dark blue rolls, and graphics with and without line numbers. No physical print job was sent.

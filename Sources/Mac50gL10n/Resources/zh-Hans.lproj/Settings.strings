@@ -2,6 +2,7 @@
 "tab.general" = "通用";
 "tab.audio" = "音频";
 "tab.keyboard" = "键盘";
+"tab.printer" = "打印机";
 "general.language" = "语言";
 "language.system" = "跟随系统";
 "language.simplifiedChinese" = "简体中文";
@@ -14,6 +15,17 @@
 "audio.quiet" = "低音量";
 "audio.loud" = "高音量";
 "audio.mute" = "静音";
+
+"printer.color" = "纸带颜色";
+"printer.color.help" = "仅影响屏幕显示，打印和导出仍为黑白。";
+"printer.green" = "灰绿";
+"printer.white" = "白色";
+"printer.yellow" = "淡黄";
+"printer.blue" = "浅蓝";
+"printer.pink" = "浅粉";
+"printer.custom" = "自定义";
+"printer.mode" = "显示模式";
+"printer.lineNumbers" = "在文本模式下显示行号";
 
 "keyboard.mode" = "键盘模式";
 "keyboard.unavailable" = "HP 48GX 使用固定键位，目前只有 HP 50g 支持自定义快捷键。";

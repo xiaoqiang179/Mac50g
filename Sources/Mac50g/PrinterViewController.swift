@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 @MainActor
 final class PrinterViewController: NSViewController {
     private let session: EmulatorSession
+    private let settings: AppSettings
     private let paperView = PrinterPaperView()
     private let textView = PrinterTextView(frame: .zero)
     private let panel = PrinterPanelView(frame: NSRect(x: 0, y: 0, width: 440, height: 680))
@@ -20,9 +21,11 @@ final class PrinterViewController: NSViewController {
     private var status: Status? { didSet { refreshStatus() } }
     private var showingEmptyText = false
     private var previousViewportHeight: CGFloat = 0
+    private var following = true
 
-    init(session: EmulatorSession) {
+    init(session: EmulatorSession, settings: AppSettings = .shared) {
         self.session = session
+        self.settings = settings
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -54,14 +57,12 @@ final class PrinterViewController: NSViewController {
         deck.exportButton.action = #selector(exportPaper(_:))
         deck.shareButton.target = self
         deck.shareButton.action = #selector(sharePaper(_:))
-        panel.follow.state = .on
         panel.follow.target = self
         panel.follow.action = #selector(toggleFollow(_:))
         panel.mode.target = self
         panel.mode.action = #selector(changeDisplayMode(_:))
         panel.lineNumbers.target = self
         panel.lineNumbers.action = #selector(toggleLineNumbers(_:))
-        panel.lineNumbers.state = AppSettings.shared.printerLineNumbers ? .on : .off
         paperView.onTravel = { [weak panel] offset in
             panel?.cutter.travel = offset
             panel?.deck.pulse = min(1, offset / PrinterPaperView.lineHeight)
@@ -69,9 +70,11 @@ final class PrinterViewController: NSViewController {
         panel.onViewportChange = { [weak self] in self?.fitDocumentWidth() }
         NotificationCenter.default.addObserver(self, selector: #selector(refreshLocalization),
                                                name: L10n.didChange, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(applyPrinterSettings),
+                                               name: AppSettings.printerDidChangeNotification, object: settings)
         refreshLocalization()
         configureTextView()
-        applyDisplayMode()
+        applyPrinterSettings()
         // Registration may synchronously deliver the restored roll and power state.
         session.setPrinterStatusHandler { [weak self] snapshot in
             self?.update(with: snapshot)
@@ -99,7 +102,7 @@ final class PrinterViewController: NSViewController {
         let viewport = scrollView.contentView.bounds
         let previousHeight = previousViewportHeight
         previousViewportHeight = viewport.height
-        guard viewport.height != previousHeight, panel.follow.state == .on else { return }
+        guard viewport.height != previousHeight, following else { return }
         scrollPaperToBottom()
     }
 
@@ -113,7 +116,7 @@ final class PrinterViewController: NSViewController {
         }
 
         let moved = snapshot.currentLine != paperView.head
-        paperView.update(paper, snapshot: snapshot, following: panel.follow.state == .on)
+        paperView.update(paper, snapshot: snapshot, following: following)
         fitDocumentWidth()
         refreshTextView()
         panel.deck.clearButton.isEnabled = !snapshot.rawData.isEmpty
@@ -122,7 +125,7 @@ final class PrinterViewController: NSViewController {
         panel.deck.advanceButton.isEnabled = snapshot.poweredOn && !snapshot.paperOut
         status = .snapshot(snapshot)
 
-        if panel.follow.state == .on &&
+        if following &&
             (moved || snapshot.replacesPaper ||
                 snapshot.changedLineCount != 0 ||
                 snapshot.paperLineCount != oldLineCount) {
@@ -153,8 +156,7 @@ final class PrinterViewController: NSViewController {
     }
 
     private func refreshTextView() {
-        guard AppSettings.shared.printerTextMode else { return }
-        textView.showsLineNumbers = AppSettings.shared.printerLineNumbers
+        guard settings.printerTextMode else { return }
         let lines = HP82240PaperTextDecoder.decode(paper.rawData)
         let document: NSAttributedString
         showingEmptyText = lines.isEmpty
@@ -194,6 +196,7 @@ final class PrinterViewController: NSViewController {
                 ) {
                     let attachment = PrinterGraphicAttachment()
                     attachment.image = image
+                    attachment.paperColor = paperView.paperColor
                     document.append(NSAttributedString(attachment: attachment))
                 }
                 document.append(NSAttributedString(string: "\n"))
@@ -243,26 +246,42 @@ final class PrinterViewController: NSViewController {
         )
     }
 
-    private func applyDisplayMode() {
-        let textMode = AppSettings.shared.printerTextMode
+    @objc private func applyPrinterSettings() {
+        let textMode = settings.printerTextMode
+        let changedFollow = following != settings.printerFollow
+        following = settings.printerFollow
+        panel.follow.state = following ? .on : .off
+        panel.lineNumbers.state = settings.printerLineNumbers ? .on : .off
+        textView.showsLineNumbers = settings.printerLineNumbers
         panel.mode.selectedSegment = textMode ? 1 : 0
-        scrollView.documentView = textMode ? textView : paperView
-        panel.showText(textMode)
-        fitDocumentWidth()
-        refreshTextView()
-        if panel.follow.state == .on {
-            followOutput()
+
+        let color = settings.printerPaperColor
+        let changedColor = paperView.paperColor != color
+        paperView.paperColor = color
+        let document: NSView = textMode ? textView : paperView
+        let changedMode = scrollView.documentView !== document
+        if changedMode {
+            scrollView.documentView = document
+            panel.showText(textMode)
+            fitDocumentWidth()
+            refreshTextView()
+        } else if textMode && changedColor, let storage = textView.textStorage {
+            // Recolor in place so a live picker drag never replaces the selection or scroll position.
+            storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, _, _ in
+                (value as? PrinterGraphicAttachment)?.paperColor = color
+            }
+            textView.needsDisplay = true
         }
+        if following && (changedMode || changedFollow) { followOutput() }
+        if !following && changedFollow { paperView.stopMotion() }
     }
 
     @objc private func changeDisplayMode(_ sender: NSSegmentedControl) {
-        AppSettings.shared.printerTextMode = sender.selectedSegment == 1
-        applyDisplayMode()
+        settings.printerTextMode = sender.selectedSegment == 1
     }
 
     @objc private func toggleLineNumbers(_ sender: NSButton) {
-        AppSettings.shared.printerLineNumbers = sender.state == .on
-        applyDisplayMode()
+        settings.printerLineNumbers = sender.state == .on
     }
 
     private func refreshStatus() {
@@ -321,14 +340,14 @@ final class PrinterViewController: NSViewController {
         } else {
             // TextKit needs another layout pass to measure the full height including bitmap attachments.
             DispatchQueue.main.async { [weak self] in
-                guard let self, panel.follow.state == .on, scrollView.documentView === textView else { return }
+                guard let self, following, scrollView.documentView === textView else { return }
                 scrollPaperToBottom()
             }
         }
     }
 
     @objc private func toggleFollow(_ sender: NSButton) {
-        if sender.state == .on { scrollPaperToBottom() } else { paperView.stopMotion() }
+        settings.printerFollow = sender.state == .on
     }
 
     private func scrollPaperToBottom() {
@@ -579,17 +598,33 @@ private enum PrinterPaperOutputError: Error {
 // Line numbers switch to NSLayoutManager. Both TextKit paths must fit graphics to the actual line width.
 private final class PrinterGraphicAttachment: NSTextAttachment {
     // Replace only the image drawn by TextKit. Rich-text copies retain the attachment’s original monochrome image.
-    private lazy var preview: NSImage? = image.map { original in
-        NSImage(size: original.size, flipped: false) { rect in
+    var paperColor = PrinterPaperColor.classic {
+        didSet { cachedPreview = nil }
+    }
+    private var cachedPreview: NSImage?
+    private var preview: NSImage? {
+        if let cachedPreview { return cachedPreview }
+        guard let original = image else { return nil }
+        let color = paperColor
+        cachedPreview = NSImage(size: original.size, flipped: false) { rect in
             original.draw(in: rect)
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
             context.saveGState()
-            context.setBlendMode(.multiply)
-            context.setFillColor(PrinterPaperView.paperColor.cgColor)
+            if color.usesLightInk {
+                // Invert the dots before tinting the dark paper, leaving the ink white.
+                context.setBlendMode(.difference)
+                context.setFillColor(NSColor.white.cgColor)
+                context.fill(rect)
+                context.setBlendMode(.screen)
+            } else {
+                context.setBlendMode(.multiply)
+            }
+            context.setFillColor(color.background.cgColor)
             context.fill(rect)
             context.restoreGState()
             return true
         }
+        return cachedPreview
     }
 
     override func image(forBounds imageBounds: CGRect, textContainer: NSTextContainer?,

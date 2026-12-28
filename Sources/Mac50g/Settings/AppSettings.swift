@@ -7,21 +7,21 @@ import Mac50gHost
 /// change.  Call ``registerDefaults()`` once during app startup so that
 /// missing keys fall back to sensible values.
 ///
-/// When a value changes, ``didChangeNotification`` is posted so that the
-/// running emulator session can pick up the new value immediately.
+/// Printer display changes are separate so dragging a color doesn't reapply
+/// the calculator's speed, keyboard configuration and audio settings.
 @MainActor
 final class AppSettings {
     static let shared = AppSettings()
 
-    /// Posted on the main thread whenever any setting is modified.
     static let didChangeNotification = Notification.Name("AppSettings.didChange")
+    static let printerDidChangeNotification = Notification.Name("AppSettings.printerDidChange")
 
     private let defaults: UserDefaults
     private let shortcutStore: KeyboardShortcutStore
     private(set) var keyboardConfiguration: KeyboardShortcutConfiguration
     private(set) var keyboardConfigurationWarning: String?
 
-    private init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         shortcutStore = KeyboardShortcutStore(defaults: defaults)
         let loaded = shortcutStore.load()
@@ -55,6 +55,8 @@ final class AppSettings {
             Key.audioEnabled.rawValue: true,
             Key.printerTextMode.rawValue: false,
             Key.printerLineNumbers.rawValue: false,
+            Key.printerFollow.rawValue: true,
+            Key.printerPaperColor.rawValue: PrinterPaperColor.classic.rgb,
         ])
     }
 
@@ -116,23 +118,38 @@ final class AppSettings {
 
     // MARK: - Printer
 
+    private func setPrinterPreference(_ value: Any, for key: Key) {
+        defaults.set(value, forKey: key.rawValue)
+        NotificationCenter.default.post(name: Self.printerDidChangeNotification, object: self)
+    }
+
+    var printerPaperColor: PrinterPaperColor {
+        get {
+            guard let rgb = defaults.object(forKey: Key.printerPaperColor.rawValue) as? Int,
+                  (0...0xffffff).contains(rgb) else { return .classic }
+            return PrinterPaperColor(rgb: rgb)
+        }
+        set {
+            if newValue != printerPaperColor { setPrinterPreference(newValue.rgb, for: .printerPaperColor) }
+        }
+    }
+
+    var printerFollow: Bool {
+        get { defaults.object(forKey: Key.printerFollow.rawValue) as? Bool ?? true }
+        set { setPrinterPreference(newValue, for: .printerFollow) }
+    }
+
     /// Whether the HP 82240B printer window shows decoded plain text instead of
     /// the simulated thermal paper.
     var printerTextMode: Bool {
         get { defaults.bool(forKey: Key.printerTextMode.rawValue) }
-        set {
-            defaults.set(newValue, forKey: Key.printerTextMode.rawValue)
-            notify()
-        }
+        set { setPrinterPreference(newValue, for: .printerTextMode) }
     }
 
     /// Whether the printer text mode prefixes each line with its line number.
     var printerLineNumbers: Bool {
         get { defaults.bool(forKey: Key.printerLineNumbers.rawValue) }
-        set {
-            defaults.set(newValue, forKey: Key.printerLineNumbers.rawValue)
-            notify()
-        }
+        set { setPrinterPreference(newValue, for: .printerLineNumbers) }
     }
 
     // MARK: - Keys
@@ -145,5 +162,7 @@ final class AppSettings {
         case audioEnabled    = "AudioEnabled"
         case printerTextMode = "PrinterTextMode"
         case printerLineNumbers = "PrinterLineNumbers"
+        case printerFollow = "PrinterFollow"
+        case printerPaperColor = "PrinterPaperColor"
     }
 }

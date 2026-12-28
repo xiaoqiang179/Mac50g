@@ -8,6 +8,7 @@ final class PreferencesWindowController: NSWindowController {
     private let generalVC = GeneralPreferencesViewController()
     private let audioVC = AudioPreferencesViewController()
     private let keyboardVC: KeyboardPreferencesViewController
+    private let printerVC = PrinterPreferencesViewController()
     var keyboardEditingEnabled = true {
         didSet {
             guard oldValue != keyboardEditingEnabled else { return }
@@ -31,6 +32,7 @@ final class PreferencesWindowController: NSWindowController {
         case general = "General"
         case audio   = "Audio"
         case keyboard = "Keyboard"
+        case printer = "Printer"
 
         var identifier: NSToolbarItem.Identifier {
             NSToolbarItem.Identifier(rawValue)
@@ -41,6 +43,7 @@ final class PreferencesWindowController: NSWindowController {
             case .general: L10n.settings("tab.general")
             case .audio: L10n.settings("tab.audio")
             case .keyboard: L10n.settings("tab.keyboard")
+            case .printer: L10n.settings("tab.printer")
             }
         }
 
@@ -49,6 +52,7 @@ final class PreferencesWindowController: NSWindowController {
             case .general: NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)!
             case .audio:   NSImage(systemSymbolName: "speaker.wave.2", accessibilityDescription: nil)!
             case .keyboard: NSImage(systemSymbolName: "keyboard", accessibilityDescription: nil)!
+            case .printer: NSImage(systemSymbolName: "printer", accessibilityDescription: nil)!
             }
         }
     }
@@ -102,6 +106,7 @@ final class PreferencesWindowController: NSWindowController {
         if generalVC.isViewLoaded { generalVC.refreshLanguage() }
         if audioVC.isViewLoaded { audioVC.refreshLanguage() }
         if keyboardVC.isViewLoaded { keyboardVC.refreshLanguage() }
+        if printerVC.isViewLoaded { printerVC.refreshLanguage() }
     }
 
     @objc private func refreshKeyboard() { keyboardVC.refreshConfiguration() }
@@ -120,6 +125,8 @@ final class PreferencesWindowController: NSWindowController {
             window?.contentViewController = audioVC
         case .keyboard:
             window?.contentViewController = keyboardVC
+        case .printer:
+            window?.contentViewController = printerVC
         }
         let size = tab == .keyboard ? keyboardVC.preferredContentSize : NSSize(width: 500, height: 320)
         window?.contentMinSize = tab == .keyboard ? NSSize(width: 720, height: 650) : size

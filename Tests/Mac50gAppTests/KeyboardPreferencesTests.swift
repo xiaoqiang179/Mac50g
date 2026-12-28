@@ -166,6 +166,7 @@ struct KeyboardPreferencesTests {
         let toolbar = try #require(window.toolbar)
         let identifiers = toolbar.items.map(\.itemIdentifier)
         #expect(window.title == "Settings")
+        #expect(toolbar.items.map(\.label) == ["General", "Audio", "Keyboard", "Printer"])
         #expect(popup.itemTitles == ["Follow System", "简体中文", "English"])
         #expect(popup.titleOfSelectedItem == "English")
         popup.selectItem(at: 1)
@@ -175,7 +176,14 @@ struct KeyboardPreferencesTests {
         #expect(window.contentViewController === general)
         #expect(popup.itemTitles == ["跟随系统", "简体中文", "English"])
         #expect(toolbar.items.map(\.itemIdentifier) == identifiers)
-        #expect(toolbar.items.map(\.label) == ["通用", "音频", "键盘"])
+        #expect(toolbar.items.map(\.label) == ["通用", "音频", "键盘", "打印机"])
+
+        let printerTab = try #require(toolbar.items.first { $0.itemIdentifier.rawValue == "Printer" })
+        let printerAction = try #require(printerTab.action)
+        #expect(NSApp.sendAction(printerAction, to: printerTab.target, from: printerTab))
+        let printer = try #require(window.contentViewController as? PrinterPreferencesViewController)
+        let mode = try #require(descendants(printer.view).compactMap { $0 as? NSSegmentedControl }.first)
+        #expect(mode.label(forSegment: 0) == "纸带")
 
         let audioTab = try #require(toolbar.items.first { $0.itemIdentifier.rawValue == "Audio" })
         let audioAction = try #require(audioTab.action)
@@ -202,6 +210,7 @@ struct KeyboardPreferencesTests {
         #expect(try button("shortcut.save", in: views).title == "保存")
         L10n.preference = .english
         window.layoutIfNeeded()
+        #expect(mode.label(forSegment: 0) == "Paper")
         #expect(mute.title == "Mute audio output")
         #expect(try button("shortcut.save", in: views).title == "Save")
         #expect(table.tableColumns.map(\.title) == ["HP Key", "Shortcuts", "Status"])
