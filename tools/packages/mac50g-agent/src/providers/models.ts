@@ -13,6 +13,9 @@ export interface ModelCapabilities {
   vision?: boolean;
   stream?: boolean;
   version?: string;
+  /** Token capacities reported by the provider, independent of request settings. */
+  contextWindow?: number;
+  maxOutputTokens?: number;
 }
 
 export interface ModelCatalog {

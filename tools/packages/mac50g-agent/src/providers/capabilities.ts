@@ -21,6 +21,14 @@ function supports(value: unknown): boolean | undefined {
   return typeof flag === 'boolean' ? flag : undefined;
 }
 
+// A gateway can advertise a narrower limit than the backing model. Do not
+// infer capacities from a model name, a sample response or ambiguous max_tokens.
+function capacity(sources: Fields[], keys: string[]) {
+  const values = sources.flatMap(source => keys.map(key => source[key]))
+    .filter((value): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0);
+  return values.length ? Math.min(...values) : undefined;
+}
+
 // Read explicit statements only. A missing parameter or a successful /models
 // response does not establish either support or incompatibility.
 function advertised(item: Metadata, protocol: Protocol): ModelCapabilities {
@@ -31,6 +39,14 @@ function advertised(item: Metadata, protocol: Protocol): ModelCapabilities {
   const version = item.version ?? item.revision ?? item.created_at ?? item.created;
   const result: ModelCapabilities = { source: 'unknown' };
   if (typeof version === 'number' || typeof version === 'string') result.version = String(version);
+  const limits = [item, common, fields(common[protocol]), fields(item.limits), fields(item.top_provider)];
+  const contextWindow = capacity(limits, ['context_window', 'context_length', 'contextWindow',
+    'max_context_tokens', 'max_context_length', 'max_context_window']);
+  const maxOutputTokens = capacity(limits, ['max_output_tokens', 'max_completion_tokens', 'maxOutputTokens',
+    'output_token_limit', 'outputTokenLimit']);
+  if (contextWindow !== undefined) result.contextWindow = contextWindow;
+  if (maxOutputTokens !== undefined) result.maxOutputTokens = maxOutputTokens;
+  if (contextWindow || maxOutputTokens) result.source = 'metadata';
   const facts = {
     reasoning: supports(caps.reasoning ?? caps.thinking ?? item.supports_reasoning)
       ?? (parameters.includes('reasoning') || parameters.includes('reasoning_effort') ? true : undefined),

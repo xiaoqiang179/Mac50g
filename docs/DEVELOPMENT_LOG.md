@@ -1646,3 +1646,8 @@ Append corrections with a clear reference to the original claim. See the
 
 - Give only the matching loopback main frame a fresh window token. Keep the document identity and token out of child process environments, model requests, redirects and error text. Check origin and headers before reading any private API body.
 - The native bridge, real WebKit origin checks, 87 page tests, seven Node startup and authentication tests and the isolated native sidecar test passed. The intercepted provider did not receive the local token.
+
+## 2026-12-28 — 0781 — Honor reported model context and output bounds
+
+- Read explicit model capacities alongside versioned protocol evidence. Leave missing capacities unknown. Clamp individual outputs to the configured limit, reported model capacity and a local maximum of 262144 tokens. Keep the existing 16384 default.
+- The isolated provider type check and 59 offline tests passed. Checks include version invalidation, missing metadata, reasoning budgets and serialization of bounded outputs.

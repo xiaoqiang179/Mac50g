@@ -28,13 +28,19 @@ export function checkSettings(name: ProviderName, protocol: Protocol, options: I
 
 // The limit includes reasoning and answer text. Flash evaluations reserve that cost before dispatch.
 export const outputLimit = 16_384;
+export const maximumOutputTokens = 262_144;
+
+export function boundedOutput(options: InferenceOptions, advertised?: number): number {
+  const requested = options.maxOutputTokens ?? outputLimit;
+  if (!Number.isSafeInteger(requested) || requested < 1) throw new ModelError('model_request_failed');
+  return Math.min(requested, advertised ?? maximumOutputTokens, maximumOutputTokens);
+}
 
 export function modelSettings(name: ProviderName, protocol: Protocol, options: InferenceOptions): ModelSettings {
   const deepSeek = name === 'deepseek';
   const reasoningEffort = options.reasoningEffort ?? (deepSeek ? 'high' : 'medium');
-  const maxOutputTokens = options.maxOutputTokens ?? outputLimit;
-  if (!['low', 'medium', 'high'].includes(reasoningEffort) ||
-      !Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0) throw new ModelError('model_request_failed');
+  const maxOutputTokens = boundedOutput(options);
+  if (!['low', 'medium', 'high'].includes(reasoningEffort)) throw new ModelError('model_request_failed');
   if (protocol === 'responses') {
     // Keep the transcript local. DeepSeek Pro treats developer messages as user input.
     return { maxOutputTokens, providerOptions: { openai: {

@@ -2,7 +2,7 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { LLMProvider } from './provider.js';
-import { checkSettings, completeModel, modelSettings, outputLimit } from './sdk.js';
+import { boundedOutput, checkSettings, completeModel, modelSettings } from './sdk.js';
 import { ModelError, requireModel, type ModelCapabilities, type ProviderName } from './models.js';
 import { endpointFor, type Protocol } from './endpoints.js';
 import { discoverModels } from './discovery.js';
@@ -38,8 +38,8 @@ export function getModelCapabilities(name: ProviderName, options: ProviderOption
 // client are not evidence. Only provider metadata or local test receipts count.
 export function requireCapabilities(name: ProviderName, options: ProviderOptions): void {
   const { scope, model, protocol } = resolve(name, options);
-  modelSettings(name, protocol, options);
   const facts = scope.get(model);
+  modelSettings(name, protocol, { ...options, maxOutputTokens: boundedOutput(options, facts.maxOutputTokens) });
   if (!facts.reasoning || !facts.tools) throw new ModelError('unsupported_reasoning_model');
   if (options.vision !== false && !facts.vision) throw new ModelError('unsupported_vision_model');
   if (options.stream !== false && !facts.stream) throw new ModelError('model_request_failed');
@@ -60,9 +60,10 @@ export async function probeModel(name: ProviderName, options: ProviderOptions, a
     reported = id;
   };
   // The test can cost money. Bound it independently of a large task allowance.
-  const settings = modelSettings(name, protocol, options);
-  const budget = protocol === 'messages' ? (options.maxOutputTokens ?? outputLimit) - settings.maxOutputTokens! : 0;
-  const maxOutputTokens = Math.min(options.maxOutputTokens ?? outputLimit, budget + 1024);
+  const limit = boundedOutput(options, scope.get(model).maxOutputTokens);
+  const settings = modelSettings(name, protocol, { ...options, maxOutputTokens: limit });
+  const budget = protocol === 'messages' ? limit - settings.maxOutputTokens! : 0;
+  const maxOutputTokens = Math.min(limit, budget + 1024);
   const provider = makeProvider(resolved, { ...options, maxOutputTokens }, check, () => { reasoning = true; });
   const facts = await runProbe(provider, options.vision !== false, options.stream !== false, signal);
   // Accept positive reasoning evidence only. An HTTP success or reflected option
@@ -76,7 +77,7 @@ export function createProvider(name: ProviderName, options: ProviderOptions): LL
   return makeProvider(resolved, { ...options }, reported => resolved.scope.checkReceipt(resolved.model, reported));
 }
 
-function makeProvider({ name, model, baseURL, protocol }: ReturnType<typeof resolve>, options: ProviderOptions,
+function makeProvider({ name, model, baseURL, protocol, scope }: ReturnType<typeof resolve>, options: ProviderOptions,
     check: (id: string) => void, observeReasoning?: () => void): LLMProvider {
   const { apiKey, fetch: send = globalThis.fetch } = options;
   const discover = (signal?: AbortSignal) => discoverModels(name, protocol, baseURL, apiKey, send, signal, options);
@@ -85,11 +86,14 @@ function makeProvider({ name, model, baseURL, protocol }: ReturnType<typeof reso
     name, model, protocol,
     discoverModels: discover,
     async listModels() { return (await discover()).models; },
-    complete(request) {
+    async complete(request) {
+      // A catalog refresh can change a version behind the same ID. Resolve the
+      // current bound for each submission, then freeze it through serialization.
+      const effective = { ...options, maxOutputTokens: boundedOutput(options, scope.get(model).maxOutputTokens) };
       // Bound to one request so overlapping streams never share replay data or observers.
       const fetch: typeof send = async (input, init) => {
         const outgoing = deepSeek ? deepSeekRequest(init, request.messages) : init;
-        checkSettings(name, protocol, options, outgoing?.body);
+        checkSettings(name, protocol, effective, outgoing?.body);
         const response = send(input, { ...outgoing, redirect: 'error' });
         try { request.callbacks?.onOutbound?.(outgoing?.body); } catch { /* Never retry for a trace failure. */ }
         return deepSeek && options.stream === false ? normalizeDeepSeek(await response) : response;
@@ -98,7 +102,7 @@ function makeProvider({ name, model, baseURL, protocol }: ReturnType<typeof reso
       const languageModel = protocol === 'messages' ? createAnthropic(config)(model)
         : protocol === 'responses' ? createOpenAI(config).responses(model)
         : createOpenAICompatible({ ...config, name, includeUsage: true }).chatModel(model);
-      return completeModel(languageModel, name, protocol, request, options, check, observeReasoning);
+      return completeModel(languageModel, name, protocol, request, effective, check, observeReasoning);
     },
   };
 }

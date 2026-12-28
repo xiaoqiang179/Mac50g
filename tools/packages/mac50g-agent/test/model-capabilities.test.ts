@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { inflateSync } from 'node:zlib';
 import { createProvider, getModelCapabilities, probeModel, requireCapabilities, type ProviderOptions } from '../src/providers/factory.js';
+import { maximumOutputTokens, outputLimit } from '../src/providers/sdk.js';
 
 const manual: ProviderOptions = {
   model: 'organization/experimental', baseURL: 'https://manual.invalid/v1', protocol: 'responses',
@@ -298,4 +299,87 @@ test('A superseded probe may not reinstate older evidence even when the model ID
   release();
   await assert.rejects(late, { code: 'unsupported_reasoning_model' });
   assert.throws(() => requireCapabilities('openai', options));
+});
+
+test('Only explicit positive token capacities survive metadata discovery and version changes', async () => {
+  let catalog: object[] = [
+    { id: manual.model, version: 'one', context_length: 128_000, top_provider: {
+      context_length: 96_000, max_completion_tokens: 20_000,
+    }, capabilities: { responses: { max_output_tokens: 12_000 }, chat: { max_output_tokens: 3_000 } } },
+    { id: 'malformed', context_window: '999', max_output_tokens: -4, limits: { maxOutputTokens: 2.5 },
+      top_provider: { context_length: Number.MAX_SAFE_INTEGER + 1 }, max_tokens: 9_999 },
+    { id: 'manual-128k', context_length: null },
+  ];
+  const options: ProviderOptions = { ...manual, baseURL: 'https://metadata.invalid/data',
+    fetch: async () => Response.json({ data: catalog }) };
+  const provider = createProvider('openai', options);
+  const first = await provider.discoverModels!();
+  const expected = { source: 'metadata', version: 'one', contextWindow: 96_000, maxOutputTokens: 12_000 };
+  assert.deepEqual(first.capabilities?.[manual.model!], expected);
+  assert.deepEqual(getModelCapabilities('openai', options), expected);
+  assert.deepEqual(first.capabilities?.malformed, { source: 'unknown' });
+  assert.deepEqual(first.capabilities?.['manual-128k'], { source: 'unknown' });
+  assert.throws(() => requireCapabilities('openai', options));
+  assert.equal(getModelCapabilities('openai', { ...options, protocol: 'chat' }).contextWindow, undefined);
+  catalog = [{ id: manual.model, version: 'two', limits: { contextWindow: 45_000 } }];
+  await provider.listModels();
+  assert.deepEqual(getModelCapabilities('openai', options), { source: 'metadata', version: 'two', contextWindow: 45_000 });
+  catalog = [];
+  await provider.listModels();
+  assert.deepEqual(getModelCapabilities('openai', options), { source: 'unknown' });
+});
+
+test('Negotiated output never exceeds the current deployment, user setting, or local safety bound', async () => {
+  const sent: number[] = [];
+  let version = 1;
+  let limit: number | undefined = 6_000;
+  const settingsFor = (maxOutputTokens?: number): ProviderOptions => ({
+    ...manual, maxOutputTokens, baseURL: 'https://metadata.invalid/limits',
+    fetch: async (url, init) => {
+      if (new Request(url, init).method === 'GET') {
+        return Response.json({ data: [{ id: manual.model, version, max_output_tokens: limit }] });
+      }
+      sent.push(JSON.parse(String(init?.body)).max_output_tokens);
+      return Response.json({ id: 'resp', created_at: 1793084908, model: manual.model, status: 'completed',
+        output: [{ type: 'message', id: 'answer', role: 'assistant', content: [{ type: 'output_text', text: 'ok', annotations: [] }] }],
+        usage: { input_tokens: 9, output_tokens: 3 } });
+    },
+  });
+  const provider = createProvider('openai', settingsFor());
+  await provider.listModels();
+  await provider.complete(settings);
+  await createProvider('openai', settingsFor(3500)).complete(settings);
+  version++;
+  limit = 900;
+  await provider.listModels();
+  await provider.complete(settings);
+  version++;
+  limit = undefined;
+  await provider.listModels();
+  await provider.complete(settings);
+  await createProvider('openai', settingsFor(Number.MAX_SAFE_INTEGER)).complete(settings);
+  assert.deepEqual(sent, [6_000, 3500, 900, outputLimit, maximumOutputTokens]);
+  assert.equal(getModelCapabilities('openai', settingsFor()).maxOutputTokens, undefined);
+});
+
+test('A small endpoint limit constrains the approved probe without inventing capacity or disabling thinking', async () => {
+  const options: ProviderOptions = {
+    ...manual, baseURL: 'https://metadata.invalid/probe',
+    fetch: async (url, init) => {
+      if (new Request(url, init).method === 'GET') {
+        return Response.json({ data: [{ id: manual.model, max_output_tokens: 768, context_window: 8192 }] });
+      }
+      const body = JSON.parse(String(init?.body));
+      assert.equal(body.max_output_tokens, 768);
+      assert.equal(body.reasoning.effort, 'medium');
+      return Response.json(result(manual.model!, true, { letters: solve(init) }));
+    },
+  };
+  await createProvider('openai', options).listModels();
+  assert.deepEqual(await probeModel('openai', options, true), {
+    source: 'probe', reasoning: true, tools: true, maxOutputTokens: 768, contextWindow: 8192,
+  });
+  const messages = { ...options, protocol: 'messages' as const };
+  await createProvider('openai', messages).listModels();
+  await assert.rejects(probeModel('openai', messages, true), { code: 'model_request_failed' });
 });
