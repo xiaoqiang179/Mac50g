@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { runInteraction, type Interaction } from './interaction/run.js';
 import { checkProvider } from './providers/models.js';
 import { openSequenceTurn } from './resume.js';
-import { runSequenceLoop } from './sequence/loop.js';
 import { localAnswer, recap } from './recap.js';
-import { clearStack, requestsClear, type ConfirmClear } from './clear-stack.js';
+import type { ConfirmClear } from './clear-stack.js';
 import { localText, type Language } from './language.js';
 import { abortable, bindTimeoutSignal, isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from './abort.js';
 import { isTrialProvider } from './sequence/dialogue.js';
@@ -18,6 +18,7 @@ import { createHandbookLookup } from './handbook.js';
 import type { SandboxSession, VerifiedSandbox } from './sandbox/session.js';
 
 export interface AssistantParams extends AgentParams {
+  interaction?: Interaction;
   // Only the host can inject an isolated trial. Request JSON, history,
   // and tool arguments cannot restore one.
   sequenceTrial?: import('./sequence/dialogue.js').SequenceTrial;
@@ -52,7 +53,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
   };
   const privateOnly = params.sandboxOnly || params.sandbox?.access === 'inspect';
   const timeoutMs = assistantTimeout(params.options?.timeoutMs, !!params.sandbox, privateOnly);
-  const bound = bindTimeoutSignal(params.signal, timeoutMs);
+  const bound = bindTimeoutSignal(params.signal, params.interaction ? undefined : timeoutMs);
   const signal = bound.signal;
   let session: CalculatorSession | undefined;
   let calculator: MCPToolHandle | undefined;
@@ -66,6 +67,14 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     const text = localText(params.language);
     if (!params.intent.trim()) throw Error(text.emptyRequest);
     const { checkpoint } = params;
+    if (params.interaction) {
+      // The old trial executor and its natural-language shortcuts are never
+      // consulted on this path, even if a provider or tool fails.
+      if (privateOnly || params.sequenceTrial) throw Error('Invalid interactive task configuration.');
+      const result = await runInteraction(params, params.interaction);
+      finish('ok', { route: 'interaction', result });
+      return result;
+    }
     const sandbox = params.sequenceReview && !params.sequenceTrial && !deviceDisabled(params.options)
       ? params.sandbox : undefined;
     if (privateOnly && !sandbox) {
@@ -90,8 +99,8 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       finish('ok', { route: 'recap', result });
       return result;
     }
-    // Clearing the stack needs separate local confirmation. Tools,
-    // history, and trial grants cannot trigger it.
+    // Frozen regression fixtures still exercise the former local commands.
+    const { requestsClear, clearStack } = await import('./clear-stack.js');
     if (!privateOnly && requestsClear(params.intent)) {
       if (deviceDisabled(params.options)) {
         const result = { ...localAnswer(text.disabled), deviceBlocked: true as const };
@@ -136,6 +145,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     const sandboxLookup: AssistantParams['sandboxLookup'] = reader ?? (sandbox && !params.lookupHandbook
       ? request => (reader ??= createHandbookLookup({ signal, isCurrent: turn.current }))(request)
       : undefined);
+    const { runSequenceLoop } = await import('./sequence/loop.js');
     const result = await runSequenceLoop({ ...params, intent, turn, sequenceTrial: trial, signal,
       sandbox, sandboxOnly: privateOnly, sandboxLookup });
     finish('ok', { route: result.sandbox ? 'sandbox' : 'sequence', result });

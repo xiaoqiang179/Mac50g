@@ -1,0 +1,156 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import { TaskHistory } from '../src/interaction/history.js';
+import { runInteraction } from '../src/interaction/run.js';
+import { ModelProposalError } from '../src/providers/models.js';
+import type { LLMProvider, LLMResponse } from '../src/providers/provider.js';
+import type { Review } from '../src/interaction/budget.js';
+import { countedFixture } from './sequence-host.js';
+
+type Request = Parameters<LLMProvider['complete']>[0];
+type Step = LLMResponse | ((request: Request) => LLMResponse);
+const call = (name: string, args: Record<string, unknown> = {}): LLMResponse =>
+  ({ kind: 'tool_calls', calls: [{ id: randomUUID(), name, arguments: args }] });
+const final = { kind: 'final', text: 'Result.' } as const;
+const operation = (...steps: object[]) => call('operate_calculator', { purpose: 'Compute on the current stack.', steps });
+const add = { cmd: '+' };
+const read = call('read_calculator');
+
+function last(request: Request) {
+  const output = request.messages.at(-1);
+  assert.ok(output?.role === 'tool_result' && typeof output.content === 'string');
+  return JSON.parse(output.content);
+}
+
+async function device() {
+  const host = await countedFixture();
+  const wrapped = host.transport.handle;
+  let locked = false;
+  const events: string[] = [];
+  const history = new TaskHistory();
+  const approvals: Parameters<Review>[0][] = [];
+  host.transport.handle = async (name, args, signal) => {
+    if (name === 'get_capabilities') return {
+      keys: ['add', 'mode', 'leftShift', 'enter'],
+      legends: [{ key: 'add', normal: '+', leftShift: '', rightShift: '', alpha: '' },
+        { key: 'mode', normal: 'MODE', leftShift: '', rightShift: '', alpha: 'H' }],
+    };
+    if (name === 'lock_input') locked = true;
+    if (name === 'unlock_input') locked = false;
+    const value = await wrapped(name, args, signal);
+    if (name === 'get_status') return { ...value as object, inputLocked: locked };
+    return value;
+  };
+  const run = (script: Step[], review?: Review, maxCalls = 50) => runInteraction({
+    intent: 'Use the current operands.', language: 'en', openCalculator: async () => host.context.mcp,
+    signal: host.controller.signal, onEvent: event => events.push(event.type), options: { vision: false },
+    provider: { name: 'script', listModels: async () => [], async complete(request) {
+      assert.equal(locked, false);
+      assert.doesNotMatch(JSON.stringify(request.messages), /local-only|image\/png/);
+      const step = script.shift();
+      assert.ok(step, 'unexpected extra decision');
+      return typeof step === 'function' ? step(request) : step;
+    } },
+  }, {
+    history, share: true, budget: { maxCalls }, review: async (prompt, signal) => {
+      assert.equal(locked, false);
+      approvals.push(prompt);
+      return review ? await review(prompt, signal) : true;
+    },
+  });
+  return { ...host, run, history, events, approvals, locked: () => locked };
+}
+
+test('Allow corrections and more than 24 steps, renewing without locking, repeating input or asking twice', async () => {
+  const f = await device();
+  f.frames.splice(0, f.frames.length, ...Array.from({ length: 27 }, () => f.raw(3)));
+  const malformed = () => { throw new ModelProposalError('invalid_tool_arguments'); };
+  const result = await f.run([
+    malformed, malformed, malformed,
+    operation({ keys: ['absent'] }), operation({ cmd: '?' }), operation({ push: '' }),
+    call('update_progress', { completed: [], current: 'Operate', pending: ['Inspect'] }),
+    operation(...Array.from({ length: 25 }, () => add)), request => {
+      assert.equal(last(request).receipts.length, 25);
+      return operation({ keys: ['add'] });
+    }, final,
+  ], undefined, 8);
+  assert.equal(result.verified, true);
+  assert.equal(f.press().length, 26);
+  assert.deepEqual(f.approvals.map(p => p.kind), ['task', 'budget']);
+  assert.ok(f.events.includes('progress'));
+  assert.equal(f.locked(), false);
+});
+
+test('Identical manual re-entry after a passive observation invalidates stale input before approval', async () => {
+  const f = await device();
+  await f.run([read, request => {
+    assert.equal(last(request).inputRevision, 0);
+    f.reenter();
+    return operation(add);
+  }, request => {
+    assert.equal(last(request).error, 'manual_change');
+    assert.equal(last(request).inputSent, false);
+    return final;
+  }]);
+  assert.equal(f.approvals.length, 0);
+  assert.equal(f.press().length, 0);
+});
+
+test('An edit while the user reviews the task invalidates the grant even with unchanged pixels', async () => {
+  const f = await device();
+  await f.run([operation(add), request => {
+    assert.equal(last(request).error, 'device_changed');
+    return operation(add);
+  }, final], async () => {
+    if (f.approvals.length === 1) f.reenter();
+    return true;
+  });
+  assert.equal(f.approvals.length, 2);
+  assert.deepEqual(f.press(), [['add']]);
+});
+
+test('Raw input and a command targeting the same unclassified effect both require a separate manual decision', async () => {
+  for (const step of [{ cmd: 'MODE' }, { keys: ['mode'] }]) {
+    const f = await device();
+    const result = await f.run([operation(step)], async p => p.kind === 'task' && !p.highImpact);
+    assert.equal(result.status, 'rejected');
+    assert.deepEqual(f.approvals.map(p => p.kind === 'task' && p.highImpact), [false, true]);
+    assert.deepEqual(f.press(), []);
+  }
+});
+
+test('Lost receipt suspends all writes and retains the observed printer change despite a proposed retry', async () => {
+  const f = await device();
+  const invoke = f.transport.handle;
+  f.frames[1].printer = { ...f.frames[0].printer, bytes: 3, rawBase64: 'YQ0K', lineCount: 1, text: 'a' };
+  f.transport.handle = async (name, args, signal) => {
+    const value = await invoke(name, args, signal);
+    if (name === 'press_keys') throw Error('Transport lost.');
+    return value;
+  };
+  const result = await f.run([operation({ keys: ['mode'] }), request => {
+    assert.equal(last(request).inputSent, null);
+    assert.equal(last(request).paper.bytes, 3);
+    assert.ok(!request.tools.some(t => t.name === 'operate_calculator'));
+    return operation({ keys: ['mode'] });
+  }, read, final]);
+  assert.equal(result.status, 'unknown');
+  assert.equal(result.verified, false);
+  assert.deepEqual(f.press(), [['mode']]);
+  assert.match(JSON.stringify(f.history.lookup({ turn: 1 })), /"printedBytes":3/);
+});
+
+test('Taking over midway through a chord releases the lease before any delayed input can follow', async () => {
+  const f = await device();
+  const invoke = f.transport.handle;
+  f.transport.handle = async (name, args, signal) => {
+    if (name !== 'hold_key') return invoke(name, args, signal);
+    setTimeout(() => f.controller.abort(), 10);
+    return { ...args, held: args.down, accepted: true, changed: true };
+  };
+  await assert.rejects(f.run([operation({ keys: [{ chord: ['leftShift', 'enter'] }] })]), { reason: 'cancelled' });
+  assert.deepEqual(f.log.filter(item => item.name === 'hold_key').map(item => item.args.key), ['leftShift']);
+  assert.deepEqual(f.log.slice(-2).map(item => item.name), ['cancel', 'unlock_input']);
+  assert.equal(f.locked(), false);
+});

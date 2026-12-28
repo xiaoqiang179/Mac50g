@@ -5,7 +5,7 @@ import { traceHandbook } from './handbook-trace.js';
 import { status } from './language.js';
 import type { ContentPart, MCPToolInfo, ToolCall } from './providers/provider.js';
 import { observeTool } from './run-steps.js';
-import type { TrialParams } from './sequence/controller.js';
+import type { AssistantParams } from './assistant.js';
 
 const manual = z.strictObject({
   query: z.string().trim().min(1).max(300).optional(),
@@ -49,7 +49,7 @@ export class ManualTool {
   private exhausted = false;
   private readonly tool: MCPToolInfo;
 
-  constructor(private readonly params: TrialParams) {
+  constructor(private readonly params: AssistantParams) {
     const rich = !!params.sandboxLookup;
     const { $schema, ...inputSchema } = z.toJSONSchema(rich ? manual : queryOnly, { io: 'input' });
     this.tool = { name: 'search_manual', inputSchema, description: description + (rich ? navigation : '') };
@@ -68,7 +68,7 @@ export class ManualTool {
     const parsed = (sandboxLookup ? manual : queryOnly).safeParse(call.arguments);
     const reject = (code: string, hint: string) => ({
       error: { code }, content: JSON.stringify({ status: 'rejected', error: { code, inputSent: false }, inputSent: false, hint }),
-      stalled: ++this.failures >= 3,
+      stalled: !!this.params.sequenceTrial && ++this.failures >= 3,
     });
     let result!: ManualResult;
     // Attach the scoped observation while the matching tool event is still open.
@@ -128,7 +128,8 @@ export class ManualTool {
       this.exhausted = !budget.textBytes || (!summary.blocks.length && issues.includes('text_budget'));
       const notice = this.exhausted ? 'No remaining manual context. Use earlier sources or report the gap.' : undefined;
       const header = JSON.stringify({ references, issues, notice }) + '\n';
-      return publish({ query, context, content: [{ type: 'text', text: header }, ...parts], stalled: visits >= 3 });
+      return publish({ query, context, content: [{ type: 'text', text: header }, ...parts],
+        stalled: !!this.params.sequenceTrial && visits >= 3 });
     });
     return result;
   }

@@ -4,6 +4,7 @@ import { sequenceInputSchema, sequenceTool } from './sequence/input.js';
 // so the UI can render tool calls, reasoning status, and readbacks as they arrive.
 
 export type AgentEvent =
+  | { type: 'progress'; completed: string[]; current: string; pending: string[]; waiting?: string }
   | ReturnType<typeof status>
   | { type: 'tool_start'; id: string; name: string; args: Record<string, unknown> }
   | { type: 'tool_result'; id: string; name: string; args: Record<string, unknown>;

@@ -1657,3 +1657,9 @@ Append corrections with a clear reference to the original claim. See the
 - Resolve captions and ALPHA contacts from the real device. Encode literals without evaluating them. Allow physical gestures, holds and chords without looking up a command path. Preserve the six menu positions, focus and tokenless revision separately from ownership.
 - Give each task a renewable allowance and use short input leases. Recheck the device after every approval, stop at a changed screen and suspend input on a lost receipt. An ordinary grant covers numeric entry and unshifted arithmetic on a plain RPN screen. Requests outside this provable scope require a separate explicit review of the proposed contacts.
 - Type checks and 30 offline checks across input, interaction, budgets, document and startup paths passed in the integrated worktree. The new loop and isolated ROM exercise are committed separately.
+
+## 2026-12-28 — 0783 — Drive one adaptive task across foreground and private observations
+
+- Add task scope, incremental actions, progress, clarification, private exploration, separate copying and disclosure consent, and a mandatory fresh foreground read after returning. Renew allowances outside input leases. Keep the old command compiler, stall policy and export planner isolated from interactive actions.
+- Verify device input independently of model text. Preserve confirmed prefixes, read back after lost receipts, and withhold private-only answers. A provider error or refusal cannot select a legacy executor.
+- All 484 agent tests passed in the integrated tree. Four isolated ROM cases used scripted decisions and independent readback. Manually entered operands yielded 10, the radical yielded 13, and both the 27-step RPN path and original quoted expression yielded 24.81448852. The unrelated level, paper and complete contact edges matched. No live provider was used.

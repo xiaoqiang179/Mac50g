@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { abortable, throwIfAborted } from '../abort.js';
 import type { PaperSnapshot } from '../sequence/paper.js';
 import { SandboxFailure, type SandboxConnection } from './client.js';
-import { ApplicationCandidate, type SandboxApplication } from './application.js';
+import type { ApplicationCandidate, SandboxApplication } from './application.js';
 import { evidenceFor, retainAlgebraicValue, verifyFrame, type NativeFrame, type SandboxEvidence, type Scope } from './receipt.js';
 import { checkpoint, empty, keyBatch, program } from './input.js';
 import type { SandboxContinuation } from './memory.js';
@@ -249,10 +249,7 @@ export class SandboxAttempt {
 
   private confirmedAction = false;
 
-  constructor(readonly session: SandboxSession, readonly task: number, private readonly start?: ExplorationStart) {
-    // Only the historical evaluation path builds a private export candidate.
-    if (!start) this.candidate = new ApplicationCandidate();
-  }
+  constructor(readonly session: SandboxSession, readonly task: number, private readonly start?: ExplorationStart) {}
 
   current() { return this.session.current(this.task); }
   accepts(id: string) { return this.evidenceIDs.has(id); }
@@ -288,11 +285,15 @@ export class SandboxAttempt {
   }
 
   private async collect(input: DeviceAction, signal?: AbortSignal) {
+    // Only the old evaluation fixtures need a command mirror or export plan.
+    if (!this.start && (!this.candidate || input.action === 'restart' || input.action === 'restore')) {
+      const { ApplicationCandidate } = await import('./application.js');
+      this.candidate = new ApplicationCandidate();
+    }
     const { raw, scope, checkpoint, fresh } = await this.session.invoke(this.task, input, signal, this.start);
     if (fresh) this.recoveredClean = true;
     const reset = input.action === 'restart' || input.action === 'restore';
     if (reset) {
-      if (this.candidate) this.candidate = new ApplicationCandidate();
       this.attempt++;
       if (input.action === 'restore') this.restores++;
       else this.restarts++;
@@ -324,14 +325,15 @@ export class SandboxAttempt {
       this.addedBytes += evidence.printer?.addedBytes ?? 0;
       this.inputs += raw.confirmed.length;
       this.canOpenDocument = !!raw.canOpenDocument;
-      // Saving a new recovery point is useful even though the screen stays the same. Limit
-      // repeated saves and cycles separately from failed gestures and repeated reads.
-      const state = JSON.stringify([evidence.display, evidence.stack, paper.bytes]);
-      if (input.action !== 'save') this.repeated = state === this.lastState ? this.repeated + 1 : 0;
-      this.lastState = state;
-      const visits = (this.visits.get(state) ?? 0) + 1;
-      this.visits.set(state, visits);
-      this.stalled = this.repeated >= 3 || visits >= 6;
+      if (!this.start) {
+        // Keep the original stall measurement only for the comparison suite.
+        const state = JSON.stringify([evidence.display, evidence.stack, paper.bytes]);
+        if (input.action !== 'save') this.repeated = state === this.lastState ? this.repeated + 1 : 0;
+        this.lastState = state;
+        const visits = (this.visits.get(state) ?? 0) + 1;
+        this.visits.set(state, visits);
+        this.stalled = this.repeated >= 3 || visits >= 6;
+      }
     }
     this.latest = evidence;
     const { confirmed, submitted, requested, edges, outcome, stop, usage } = raw;
