@@ -1,9 +1,30 @@
 import Foundation
 import Mac50gHost
+import Mac50gAIAssistant
 @testable import Mac50g
 import XCTest
 
 final class SandboxAgentTests: XCTestCase {
+    @MainActor
+    func testPrivateFailureDistinguishesLocalRejectionFromAnUnconfirmedDeviceAction() async throws {
+        let empty = EmulatorSession(persistenceEnabled: false, audioEnabled: false, applicationSupport: nil)
+        let agent = SandboxAgent(foreground: empty, executableURL: nil)
+        defer { agent.stop() }
+        let owner: [String: Any] = ["conversation": UUID().uuidString, "task": 1]
+        for (fields, beforeDispatch) in [
+            (["action": "program", "operation": "insert", "text": "☃"], true),
+            (["action": "start"], false)
+        ] {
+            let data = try JSONSerialization.data(withJSONObject: owner.merging(fields) { _, new in new })
+            do {
+                _ = try await agent.call(data)
+                XCTFail("Unexpected sandbox success")
+            } catch let error as AgentSandboxFailure {
+                XCTAssertEqual(error.beforeDispatch, beforeDispatch)
+            }
+        }
+    }
+
     @MainActor
     func testRejectsUntrustedTargetsAndMalformedInputBeforeOpeningADevice() async throws {
         let empty = EmulatorSession(persistenceEnabled: false, audioEnabled: false, applicationSupport: nil)

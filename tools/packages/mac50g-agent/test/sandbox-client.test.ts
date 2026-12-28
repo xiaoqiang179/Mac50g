@@ -15,7 +15,8 @@ function peer(name: string) {
       if (id !== undefined && params?.arguments?.action !== 'hold') {
         const result = method === 'initialize'
           ? { protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name, version: '1' } }
-          : params?.arguments?.action === 'bad' ? { isError: true, content: [{ type: 'text', text: 'invalidGesture' }] }
+          : params?.arguments?.action === 'bad' ? { isError: true, content: [{ type: 'text', text: 'invalidGesture' }],
+            structuredContent: params.arguments.evidence }
             : { content: [], structuredContent: { role: 'sandbox' } };
         const reply = JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n';
         socket.push(reply.slice(0, 3));
@@ -41,7 +42,11 @@ test('the private client pairs split frames, reports typed errors and cancels on
   const { socket, requests, client } = peer('Mac50g-Sandbox');
   try {
     assert.deepEqual(await client.call({ action: 'start' }), { role: 'sandbox' });
-    await assert.rejects(client.call({ action: 'bad' }), { code: 'invalidGesture' });
+    for (const evidence of [undefined, { inputSent: true }, { inputSent: 'false' }, { inputSent: false, extra: true }]) {
+      await assert.rejects(client.call({ action: 'bad', evidence }), { code: 'invalidGesture', inputSent: null });
+    }
+    await assert.rejects(client.call({ action: 'bad', evidence: { inputSent: false } }),
+      { code: 'invalidGesture', inputSent: false });
     const stop = new AbortController();
     const waiting = client.call({ action: 'hold' }, stop.signal);
     await new Promise(resolve => setImmediate(resolve));

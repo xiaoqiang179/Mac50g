@@ -42,7 +42,7 @@ final class SandboxAgent {
         checkpoints.removeAll()
     }
 
-    func respond(to data: Data) async throws -> Data {
+    func respond(to data: Data, willDispatch: () -> Void = {}) async throws -> Data {
         try Task.checkCancellation()
         guard !inFlight else { throw SandboxError.busy }
         guard data.count <= 32 * 1024 else { throw SandboxError.invalidFrame }
@@ -90,6 +90,7 @@ final class SandboxAgent {
                 let active = try activeRoute(for: request.owner)
                 guard active.launch.instanceID == source.instance, active.sessionID == source.session,
                       active.stateRevision == source.revision else { throw SandboxError.wrongSession }
+                willDispatch()
                 try await sandbox.verifySource(on: active, expectedSequence: source.sequence)
                 try Task.checkCancellation()
                 guard current == generation else { throw SandboxError.wrongSession }
@@ -107,7 +108,7 @@ final class SandboxAgent {
                 // Saving can succeed before the user cancels the separate switch. Release stale handles then too.
                 return try JSONEncoder().encode(["opened": opened, "retired": sandbox.processIdentifier == nil])
             }
-            let reply = try await execute(request)
+            let reply = try await execute(request, willDispatch: willDispatch)
             try Task.checkCancellation()
             guard current == generation else { throw SandboxError.wrongSession }
             guard var reply else { return Data("{}".utf8) }
@@ -133,7 +134,9 @@ final class SandboxAgent {
         }
     }
 
-    private func execute(_ request: SandboxAgentRequest) async throws -> Receipt? {
+    // Mark the boundary before the first possible device or lifecycle effect.
+    // Argument and ownership failures before it are safe to revise independently of their names.
+    private func execute(_ request: SandboxAgentRequest, willDispatch: () -> Void) async throws -> Receipt? {
         switch request.action {
         case .handoff: throw SandboxError.invalidFrame
         case .start(let copyTask):
@@ -144,6 +147,7 @@ final class SandboxAgent {
                 }
                 let approval = controlService.approveCopy(to: sandbox, owner: request.owner,
                                                           sessionID: sessionID, taskID: copyTask)
+                willDispatch()
                 let next = try await sandbox.start(for: request.owner, from: foreground, access: .readWrite, copy: approval)
                 route = next
                 checkpoints.removeAll()
@@ -158,6 +162,7 @@ final class SandboxAgent {
                 }
             }
             let fresh = route?.launch.owner.conversationID != request.owner.conversationID
+            willDispatch()
             if fresh {
                 retire()
                 route = try await sandbox.start(for: request.owner, from: foreground, access: .readWrite)
@@ -167,18 +172,23 @@ final class SandboxAgent {
             return try await observe(try activeRoute(for: request.owner), coldBoot: fresh, legends: true)
         case .close:
             if route != nil { _ = try activeRoute(for: request.owner) }
+            willDispatch()
             retire()
             return nil
         case .observe:
-            return try await observe(try activeRoute(for: request.owner))
+            let active = try activeRoute(for: request.owner)
+            willDispatch()
+            return try await observe(active)
         case .restart:
             let active = try activeRoute(for: request.owner)
+            willDispatch()
             let next = try await sandbox.restart(on: active, from: foreground)
             checkpoints.removeAll()
             route = next
             return try await observe(next, coldBoot: true, legends: true)
         case .save:
             let active = try activeRoute(for: request.owner)
+            willDispatch()
             // The second sample is captured atomically with the checkpoint. A later read could describe
             // a different cursor, completed operation or paper roll by the time the model sees the name.
             let previous = try await sandbox.perform(.observe, on: active)
@@ -198,6 +208,7 @@ final class SandboxAgent {
             guard let index = checkpoints.firstIndex(where: { $0.name == name }) else {
                 throw SandboxError.staleCheckpoint
             }
+            willDispatch()
             let restored = try await sandbox.restore(checkpoints[index].handle, on: active)
             guard route == active else { throw SandboxError.wrongSession }
             checkpoints.removeSubrange((index + 1)...)
@@ -205,6 +216,7 @@ final class SandboxAgent {
             return try await observe(restored.route)
         case let .run(segments):
             let active = try activeRoute(for: request.owner)
+            willDispatch()
             let batch = try await sandbox.run(segments, on: active)
             try Task.checkCancellation()
             var reply: Receipt

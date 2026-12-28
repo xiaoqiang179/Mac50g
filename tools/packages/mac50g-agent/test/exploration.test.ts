@@ -156,6 +156,35 @@ test('An invalid or cancelled private call does not expose transport details or 
   assert.equal(rom.calls.length, 2);
 });
 
+test('The dispatch receipt determines recovery even when identical error names have different effects', async () => {
+  const { host, rom } = fixture();
+  await start(host, 'clean');
+  for (const code of ['newValidation', 'invalidGesture']) {
+    rom.change = () => { throw new SandboxFailure(code, false); };
+    const rejected = await dispatch(host, 'sandbox_keys', enter);
+    assert.equal(rejected.data.status, 'rejected');
+    assert.equal(rejected.data.inputSent, false);
+    assert.ok(host.tools().some(t => t.name === 'sandbox_keys'));
+
+    rom.change = () => { throw new SandboxFailure(code); };
+    const unknown = await dispatch(host, 'sandbox_keys', enter);
+    assert.equal(unknown.data.status, 'unknown');
+    assert.equal(unknown.data.inputSent, null);
+    const attempts = rom.calls.length;
+    assert.equal((await dispatch(host, 'sandbox_keys', enter)).data.status, 'rejected');
+    assert.equal((await dispatch(host, 'sandbox_checkpoint', { action: 'restart' })).data.status, 'rejected');
+    assert.equal(rom.calls.length, attempts);
+    rom.change = undefined;
+    const observed = await dispatch(host, 'read_sandbox');
+    assert.equal(observed.data.status, 'ok');
+    assert.equal(rom.calls.at(-1)?.action, 'observe');
+    assert.equal(rom.calls.length, attempts + 1);
+  }
+  const history = await dispatch(host, 'read_history');
+  const entries = history.data.entries as Record<string, unknown>[];
+  assert.deepEqual(entries.slice(1, 3).map(e => [e.outcome, e.inputSent]), [['rejected', false], ['unknown', null]]);
+});
+
 test('A late private result cannot replace the active branch or reset cumulative usage', async () => {
   const { host, rom } = fixture();
   rom.change = frame => { frame.usage.instructions = 20; };

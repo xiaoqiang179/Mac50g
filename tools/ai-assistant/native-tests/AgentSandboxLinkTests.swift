@@ -12,6 +12,9 @@ struct AgentSandboxLinkTests {
 
         func call(_ arguments: Data) async throws -> Data {
             calls += 1
+            if String(decoding: arguments, as: UTF8.self).contains("reject") {
+                throw AgentSandboxFailure("testFailure", beforeDispatch: true)
+            }
             if String(decoding: arguments, as: UTF8.self).contains("document") {
                 onDocument?()
                 return Data(#"{"opened":true,"retired":true}"#.utf8)
@@ -59,15 +62,20 @@ struct AgentSandboxLinkTests {
         try call(3, "sandbox", "hold")
         for _ in 0..<100 where device.calls == 0 { try await Task.sleep(for: .milliseconds(5)) }
         try call(4, "sandbox", "start")
-        #expect(try await response().contains("busy"))
+        let busy = try await response()
+        #expect(busy.contains("busy") && busy.contains(#""inputSent":false"#))
         try write(#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":3}}"#)
-        #expect(try await response().contains("cancelled"))
+        let cancelled = try await response()
+        #expect(cancelled.contains("cancelled") && !cancelled.contains("inputSent"))
         try call(5, "sandbox", "start")
         #expect(try await response().contains("structuredContent"))
         #expect(device.calls == 2)
-        try call(5, "sandbox", "start")
+        try call(6, "sandbox", "reject")
+        let rejection = try await response()
+        #expect(rejection.contains("testFailure") && rejection.contains(#""inputSent":false"#))
+        try call(6, "sandbox", "start")
         #expect(try await response().isEmpty)
-        #expect(device.calls == 2)
+        #expect(device.calls == 3)
         #expect(device.stops == 1)
     }
 

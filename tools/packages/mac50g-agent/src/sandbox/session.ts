@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { abortable, throwIfAborted } from '../abort.js';
 import type { PaperSnapshot } from '../sequence/paper.js';
-import { SandboxFailure, type SandboxConnection } from './client.js';
+import { confirmedUnsent, SandboxFailure, type SandboxConnection } from './client.js';
 import type { ApplicationCandidate, SandboxApplication } from './application.js';
 import { evidenceFor, retainAlgebraicValue, verifyFrame, type NativeFrame, type SandboxEvidence, type Scope } from './receipt.js';
 import { checkpoint, empty, keyBatch, program } from './input.js';
@@ -41,18 +41,18 @@ export class SandboxSession {
     readonly conversation: string = randomUUID(), readonly access: 'explore' | 'inspect' = 'explore') {}
 
   begin() {
-    if (this.retired || this.busy) throw new SandboxFailure('disconnected');
+    if (this.retired || this.busy) throw new SandboxFailure('disconnected', false);
     const task = ++this.task;
     return new SandboxAttempt(this, task);
   }
 
   explore(start: ExplorationStart, sameTask?: number) {
-    if (this.retired || this.busy) throw new SandboxFailure('disconnected');
-    if (sameTask !== undefined && !this.current(sameTask)) throw new SandboxFailure('wrongSession');
+    if (this.retired || this.busy) throw new SandboxFailure('disconnected', false);
+    if (sameTask !== undefined && !this.current(sameTask)) throw new SandboxFailure('wrongSession', false);
     if (start.source === 'continue' && (!this.owner || !this.last || this.uncertain)) {
-      throw new SandboxFailure('wrongSession');
+      throw new SandboxFailure('wrongSession', false);
     }
-    if (start.source === 'copy' && this.access !== 'explore') throw new SandboxFailure('accessDenied');
+    if (start.source === 'copy' && this.access !== 'explore') throw new SandboxFailure('accessDenied', false);
     // Returning to the foreground cannot reset a private calculator's native budget.
     return new SandboxAttempt(this, sameTask ?? ++this.task, start);
   }
@@ -116,9 +116,8 @@ export class SandboxSession {
       await close(candidate);
     } catch (error) {
       // An interrupted start may have stopped before the helper adopted the next task.
-      // Only an explicit owner rejection permits closing the last confirmed owner instead.
-      if (!(error instanceof SandboxFailure && error.code === 'wrongSession' &&
-          this.owner && this.owner.task !== candidate.task)) throw error;
+      // Retry cleanup of the confirmed owner only if the attempted close had no effect.
+      if (!confirmedUnsent(error) || !this.owner || this.owner.task === candidate.task) throw error;
       await close(this.owner);
     }
     this.owner = undefined;
@@ -129,15 +128,16 @@ export class SandboxSession {
   async invoke(task: number, input: DeviceAction, signal?: AbortSignal, start?: ExplorationStart) {
     throwIfAborted(signal);
     const { action } = input;
-    if (this.busy || !this.current(task) || (action !== 'start' && (this.owner?.task !== task || this.uncertain)) ||
-        (this.access !== 'explore' && action !== 'start' && action !== 'observe')) throw new SandboxFailure('accessDenied');
+    const inspecting = start && action === 'observe';
+    if (this.busy || !this.current(task) || (action !== 'start' && (this.owner?.task !== task || this.uncertain && !inspecting)) ||
+        (this.access !== 'explore' && action !== 'start' && action !== 'observe')) throw new SandboxFailure('accessDenied', false);
     const owner = { conversation: this.conversation, task };
     const copy = action === 'start' && start?.source === 'copy';
     const request = { ...input, ...owner, ...(copy && { copy: true, controlTaskID: start.controlTaskID }) };
     const saved = this.saved();
     if (action === 'restore') {
       const handle = this.checkpoints.get(input.checkpoint ?? '');
-      if (!handle) throw new SandboxFailure('staleCheckpoint');
+      if (!handle) throw new SandboxFailure('staleCheckpoint', false);
       request.checkpoint = handle;
     }
     this.busy = true;
@@ -148,7 +148,7 @@ export class SandboxSession {
       // Retire it before a new start. Never guess its lineage or resend a restore.
       if (fresh) await this.release();
       throwIfAborted(signal);
-      if (!this.current(task)) throw new SandboxFailure('wrongSession');
+      if (!this.current(task)) throw new SandboxFailure('wrongSession', false);
       sent = true;
       const data = await abortable(this.connection.call(request, signal), signal);
       throwIfAborted(signal);
@@ -163,6 +163,8 @@ export class SandboxSession {
       }
       this.last = scope;
       this.owner = owner;
+      // Only a validated observation of the same native lineage can clear an uncertain transition.
+      if (inspecting && raw.display) this.uncertain = undefined;
       if (action === 'restart' || copy || fresh) {
         this.checkpoints.clear();
         this.previous = undefined;
@@ -179,8 +181,7 @@ export class SandboxSession {
       }
       return { raw, scope, checkpoint: name ?? input.checkpoint, fresh };
     } catch (error) {
-      if (sent && ['start', 'restore', 'restart'].includes(action) &&
-          !(error instanceof SandboxFailure && correctable.has(error.code))) {
+      if (sent && ['start', 'restore', 'restart'].includes(action) && !confirmedUnsent(error)) {
         this.uncertain = owner;
         this.checkpoints.clear();
       }
@@ -276,7 +277,7 @@ export class SandboxAttempt {
       return await this.collect(input, signal);
     } catch (error) {
       // These local rejections happen before input. A lost reply, in contrast, may hide a write.
-      if (!(error instanceof SandboxFailure && correctable.has(error.code))) {
+      if (!confirmedUnsent(error)) {
         this.latest = undefined;
         this.halted = true;
       }
@@ -340,5 +341,3 @@ export class SandboxAttempt {
     return { ...evidence, confirmed, submitted, requested, edges, outcome, stop, usage, checkpoint };
   }
 }
-
-export const correctable = new Set(['invalidGesture', 'invalidBatch', 'unsupportedCharacter', 'staleCheckpoint']);

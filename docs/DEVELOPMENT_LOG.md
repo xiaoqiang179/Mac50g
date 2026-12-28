@@ -1675,3 +1675,8 @@ Append corrections with a clear reference to the original claim. See the
 - Render proposed operations and actual contacts with hold durations and chords in the effect review. Preserve the complete raw scope and fall back to plain text if its structured suffix cannot be decoded.
 - Distinguish waiting, partial execution, uncertain input, real readback and private exploration in both interface languages. A return from private exploration still requires foreground inspection.
 - The page type check and all 91 web tests passed, including malformed proposals, untrusted text, late events and missing receipts.
+
+## 2026-12-28 — 0786 — Distinguish rejected input from lost replies at dispatch
+
+- Replace the error-name registry with a fact from the private device boundary. Only a rejection before dispatch can establish zero input. A missing receipt leaves both new input and checkpoint changes suspended until observation.
+- Keep unknown effects distinct from rejections in historical attempts. Verified the same error text on opposite sides of the dispatch boundary in 86 passing TypeScript checks and five native checks.

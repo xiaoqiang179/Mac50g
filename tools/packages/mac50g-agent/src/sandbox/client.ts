@@ -1,4 +1,5 @@
 import { Socket } from 'node:net';
+import { isDeepStrictEqual } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { ReadBuffer, serializeMessage } from '@modelcontextprotocol/sdk/shared/stdio.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -11,7 +12,14 @@ export interface SandboxConnection {
 }
 
 export class SandboxFailure extends Error {
-  constructor(readonly code: string) { super('Private calculator request failed.'); }
+  // Unknown is the default for broken replies, including faults with familiar validation codes.
+  constructor(readonly code: string, readonly inputSent: false | null = null) {
+    super('Private calculator request failed.');
+  }
+}
+
+export function confirmedUnsent(error: unknown): boolean {
+  return error instanceof SandboxFailure && error.inputSent === false;
 }
 
 // Only the app can supply the duplex descriptor. Neither MCP discovery nor a failed
@@ -39,7 +47,7 @@ class ParentTransport implements Transport {
 
   async send(message: JSONRPCMessage) {
     const line = serializeMessage(message);
-    if (Buffer.byteLength(line) > 64 * 1024 || !this.channel.writable) throw new SandboxFailure('disconnected');
+    if (Buffer.byteLength(line) > 64 * 1024 || !this.channel.writable) throw new SandboxFailure('disconnected', false);
     await new Promise<void>((resolve, reject) => {
       this.channel.write(line, error => error ? reject(new SandboxFailure('disconnected')) : resolve());
     });
@@ -59,14 +67,20 @@ export function privateSandbox(socket: Socket): SandboxConnection {
     disconnect: () => client.close(),
     async call(input, signal) {
       throwIfAborted(signal);
-      await (connected ??= connect());
+      try { await (connected ??= connect()); }
+      catch (error) {
+        // A handshake never forwards the pending calculator operation.
+        throw new SandboxFailure(error instanceof SandboxFailure ? error.code : 'disconnected', false);
+      }
       throwIfAborted(signal);
       const result = await client.callTool({ name: 'sandbox', arguments: input }, undefined,
         // A native save panel and the normal unsaved-document choice can outlive a device command.
         { signal, timeout: input.action === 'document' ? 600_000 : 40_000 });
       if (result.isError) {
         const item = Array.isArray(result.content) ? result.content[0] : undefined;
-        throw new SandboxFailure(item?.type === 'text' && /^[A-Za-z]{1,48}$/.test(item.text) ? item.text : 'disconnected');
+        const code = item?.type === 'text' && /^[A-Za-z]{1,48}$/.test(item.text) ? item.text : 'disconnected';
+        const unsent = isDeepStrictEqual(result.structuredContent, { inputSent: false });
+        throw new SandboxFailure(code, unsent ? false : null);
       }
       if (!result.structuredContent) throw new SandboxFailure('invalidFrame');
       return result.structuredContent;

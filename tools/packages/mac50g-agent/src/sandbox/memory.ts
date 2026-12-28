@@ -3,7 +3,7 @@ import type { SandboxAttempt } from './session.js';
 import type { SandboxEvidence } from './receipt.js';
 
 type Frame = Awaited<ReturnType<SandboxAttempt['perform']>>;
-type Rejection = { action: string; code: string };
+type Failure = { action: string; code: string; inputSent?: false | null };
 
 function excerpt(text: string | undefined, limit: number) {
   return text && text.length > limit ? text.slice(0, limit) + '…' : text;
@@ -29,29 +29,29 @@ function observation(action: string, operation: string | undefined, text: string
 
 type Entry = {
   index: number; attempt: number; exchange: number;
-  fact: ReturnType<typeof observation> | (Rejection & { outcome: 'rejected' });
+  fact: ReturnType<typeof observation> | (Failure & { outcome: 'rejected' | 'unknown' });
 };
 
 // Retain milestones and recent operations even after many intermediate reads.
 // Omitted details remain available through read_history by stable one-based index.
 function highlights(entries: Entry[], limit: number) {
-  const effects = entries.filter(({ fact }) => fact.outcome !== 'rejected' &&
+  const effects = entries.filter(({ fact }) => !('code' in fact) &&
     (fact.evaluation || fact.addedBytes || fact.algebraicValue || fact.outcome !== 'completed'));
   const selected = new Set<Entry>();
   // A long run may have many subsequent evaluations or prints. Keep the
   // earliest such effects too, even after the first prompt has scrolled away.
   for (const item of [
     entries.at(-1),
-    entries.find(({ fact }) => fact.outcome !== 'rejected' && fact.confirmed.length),
-    effects.find(({ fact }) => fact.outcome !== 'rejected' && fact.evaluation),
-    effects.find(({ fact }) => fact.outcome !== 'rejected' && fact.addedBytes),
+    entries.find(({ fact }) => !('code' in fact) && fact.confirmed.length),
+    effects.find(({ fact }) => !('code' in fact) && fact.evaluation),
+    effects.find(({ fact }) => !('code' in fact) && fact.addedBytes),
   ]) if (item) selected.add(item);
   for (const item of [...effects.slice(-Math.floor(limit / 2)), ...entries.slice().reverse()]) {
     if (selected.size >= limit) break;
     selected.add(item);
   }
   return entries.filter(item => selected.has(item)).map(({ index, attempt, fact }) => {
-    if (fact.outcome === 'rejected') return { index, attempt, ...fact };
+    if ('code' in fact) return { index, attempt, ...fact };
     const { action, operation, outcome, evaluation, confirmed, depth, levels, algebraicValue, addedBytes } = fact;
     return {
       index, attempt, action, operation, outcome, evaluation, depth, algebraicValue,
@@ -130,9 +130,12 @@ export class SandboxMemory {
     }
   }
 
-  record(rejected?: Rejection) {
-    if (rejected) this.notes.push({ index: this.notes.length + 1, attempt: this.attempt, exchange: this.exchanges,
-      fact: { action: rejected.action, code: rejected.code, outcome: 'rejected' } });
+  record(failure?: Failure) {
+    if (failure) {
+      const { action, code, inputSent } = failure;
+      this.notes.push({ index: this.notes.length + 1, attempt: this.attempt, exchange: this.exchanges,
+        fact: { action, code, inputSent, outcome: inputSent === null ? 'unknown' : 'rejected' } });
+    }
     this.exchanges++;
   }
 

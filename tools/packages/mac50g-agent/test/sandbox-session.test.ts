@@ -109,7 +109,7 @@ test('if a start acknowledgement is lost, close only the attempted or last confi
     async call(request, signal) {
       if (request.action === 'close') {
         close.push(Number(request.task));
-        if (request.task === 2) throw new SandboxFailure('wrongSession');
+        if (request.task === 2) throw new SandboxFailure('wrongSession', false);
       }
       if (request.action === 'start' && request.task === 2) throw new SandboxFailure('disconnected');
       return native.call(request, signal);

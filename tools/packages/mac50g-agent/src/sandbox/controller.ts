@@ -12,7 +12,7 @@ import { SandboxFailure } from './client.js';
 import { checkpointTool, inputTools, history, readHistory, readSandbox, startSandbox, argumentHint } from './input.js';
 import { sandboxContext, sandboxPrompt } from './prompt.js';
 import { SandboxMemory } from './memory.js';
-import { correctable, deviceAction, type SandboxAttempt, type SandboxSession } from './session.js';
+import { deviceAction, type SandboxAttempt, type SandboxSession } from './session.js';
 
 type Step = { phase: 'agent'; iteration: number; toolCallId: string };
 type Detail = Record<string, unknown>;
@@ -219,7 +219,9 @@ export class SandboxController {
       }
       if (error instanceof ModelError) throw error;
       const code = error instanceof SandboxFailure ? error.code : 'disconnected';
-      if (correctable.has(code)) return reject(code, 'No input sent. Revise the proposal using the tool limits and current screen.');
+      if (error instanceof SandboxFailure && error.inputSent === false) {
+        return reject(code, 'No input sent. Revise the proposal using the tool limits and current screen.');
+      }
       this.record(step, stage, 'error', { outcome: 'stopped', error: { code } });
       return { progress: { status: 'error' }, result: this.stop(calls, this.turn?.scope ? this.text.lost : this.text.unavailable) };
     }

@@ -9,9 +9,13 @@ package protocol AgentSandboxDevice: AnyObject {
 }
 
 package struct AgentSandboxFailure: Error {
-    let code: String
+    package let code: String
+    package let beforeDispatch: Bool
 
-    package init(_ code: String) { self.code = code }
+    package init(_ code: String, beforeDispatch: Bool = false) {
+        self.code = code
+        self.beforeDispatch = beforeDispatch
+    }
 }
 
 /// A single private MCP tool on an inherited full-duplex socket. Keep stdout for the sidecar URL.
@@ -128,7 +132,7 @@ package final class AgentSandboxLink {
                 send(id, error: -32602)
                 return
             }
-            guard pending == nil else { failure(id, "busy"); return }
+            guard pending == nil else { failure(id, "busy", beforeDispatch: true); return }
             let encoded = try JSONSerialization.data(withJSONObject: body)
             let task = Task { [weak self, device] in
                 guard let self, !self.closed else { return }
@@ -143,7 +147,9 @@ package final class AgentSandboxLink {
                     self.send(id, result: ["content": [], "structuredContent": value])
                 } catch {
                     // Never forward native error text, which can include user data or file paths.
-                    self.failure(id, Task.isCancelled ? "cancelled" : (error as? AgentSandboxFailure)?.code ?? "disconnected")
+                    let failure = error as? AgentSandboxFailure
+                    self.failure(id, Task.isCancelled ? "cancelled" : failure?.code ?? "disconnected",
+                                 beforeDispatch: failure?.beforeDispatch == true)
                 }
             }
             pending = (id, task)
@@ -152,8 +158,11 @@ package final class AgentSandboxLink {
         }
     }
 
-    private func failure(_ id: Int, _ code: String) {
-        send(id, result: ["isError": true, "content": [["type": "text", "text": code]]])
+    private func failure(_ id: Int, _ code: String, beforeDispatch: Bool = false) {
+        // A missing or late acknowledgement cannot establish that the device received no input.
+        var result: [String: Any] = ["isError": true, "content": [["type": "text", "text": code]]]
+        if beforeDispatch { result["structuredContent"] = ["inputSent": false] }
+        send(id, result: result)
     }
 
     private func send(_ id: Int, result: [String: Any] = [:], error: Int? = nil) {

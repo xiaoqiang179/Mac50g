@@ -2,11 +2,11 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { throwIfAborted } from '../abort.js';
 import type { ContentPart, MCPToolInfo, ToolCall } from '../providers/provider.js';
-import { SandboxFailure } from '../sandbox/client.js';
+import { confirmedUnsent, SandboxFailure } from '../sandbox/client.js';
 import { argumentHint, checkpointTool, empty, inputTools, readHistory, readSandbox } from '../sandbox/input.js';
 import { SandboxMemory } from '../sandbox/memory.js';
 import type { NativeFrame } from '../sandbox/receipt.js';
-import { correctable, deviceAction, type DeviceAction, type SandboxAttempt, type SandboxSession } from '../sandbox/session.js';
+import { deviceAction, type DeviceAction, type SandboxAttempt, type SandboxSession } from '../sandbox/session.js';
 
 const start = z.strictObject({ source: z.enum(['clean', 'copy', 'continue']) });
 const history = z.strictObject({ from: z.int().positive().optional() });
@@ -53,7 +53,8 @@ export class Exploration {
     if (!this.inside) return [enter];
     const tools = [leave, inspect, readSandbox];
     if (this.session.access === 'explore') {
-      tools.push(checkpointTool);
+      // A confirmed worker stop permits explicit recovery. A lost receipt first requires a fresh read.
+      if (!this.turn?.halted || this.turn.latest) tools.push(checkpointTool);
       if (!this.turn?.halted) tools.push(...inputTools);
     }
     return tools;
@@ -102,8 +103,9 @@ export class Exploration {
       const code = error instanceof SandboxFailure ? error.code : 'disconnected';
       // Do not echo arbitrary transport payloads or local owner identifiers.
       const reason = /^[A-Za-z]{1,48}$/.test(code) ? code : 'disconnected';
-      this.memory.record({ action: call.name, code: reason });
-      if (correctable.has(reason) || call.name === enter.name) {
+      const unsent = confirmedUnsent(error);
+      this.memory.record({ action: call.name, code: reason, inputSent: unsent ? false : null });
+      if (unsent) {
         return rejected(reason, 'Check the selected source or arguments. No fallback was attempted.');
       }
       return feedback({ status: 'unknown', error: reason, inputSent: null,
@@ -149,7 +151,11 @@ export class Exploration {
     const frame = await turn.perform(input, signal);
     throwIfAborted(signal);
     if (!turn.current()) throw new SandboxFailure('wrongSession');
-    try { this.verifyUsage(frame); } catch (error) { turn.halted = true; throw error; }
+    try { this.verifyUsage(frame); } catch (error) {
+      turn.halted = true;
+      turn.latest = undefined;
+      throw error;
+    }
     this.attempt = turn.attempt;
     const previous = source === 'continue' && turn.scope ? this.session.recall(turn.scope) : undefined;
     const recovery = this.memory.observe(input.action, input.operation, input.text, prior, frame);
