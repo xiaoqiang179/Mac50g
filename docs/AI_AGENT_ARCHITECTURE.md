@@ -9,6 +9,52 @@ for verification and remaining work.
 
 ## Current status
 
+### Approved interaction refactor (2026-12-28)
+
+The following decisions supersede conflicting prototype constraints and historical
+acceptance criteria below. They describe the target. See the
+[development log](DEVELOPMENT_LOG.md) for delivered stages. The comparison
+baseline is `de55902`. Keep HP 50g ROM 2.15, isolated private and foreground
+instances, AppKit, and one model-directed loop. A feature is ready only after
+its controls, permissions, on-device evidence and regression checks agree.
+
+1. The calculator belongs to the user. Indicate active foreground input with a
+   transparent keyboard cover and a takeover button **below** the keyboard.
+   Takeover or Escape revokes the task, stops queued input and releases held keys.
+   Restore manual access only after release. Do not rewind or resume automatically.
+2. Work with the current stack, directories, variables and programs regardless
+   of who created them. Respect normal RPN consumption and explicit preservation.
+   Require separate confirmation for destructive changes. Snapshot before input.
+   Undo must not overwrite intervening user work or promise to retract real prints.
+3. Offer physical gestures and command entry, with real legends, six soft-key slots,
+   focus, mode and LCD feedback. Let the ROM judge mathematics. No command or key
+   path registration, task-specific prompt or model-ID admission list may be required.
+   Restore temporary settings after normal completion. Leave explicit changes intact.
+4. Authorize ordinary work at task scope. Allow incremental plans, re-observation,
+   clarification and progress updates without a fixed total step count or one-supplement
+   restriction. Serialize device writes and recheck the live target before each batch.
+5. Let the model recover from confirmed failures. Retain confirmed effects and
+   diagnostics across retries and restores. Repeated actions alone do not imply
+   failure. Unknown input outcomes suspend writes until reconciled.
+6. Keep one local conversation per document, with retrievable history, object versions
+   and a bounded working context. History cannot restore permission. Defer long-term
+   preference memory. Keep credentials and provider replay out of durable history.
+7. Use an independent sandbox to explore, optionally from an authorized local copy.
+   Return to the current foreground to execute the verified method. Recheck dependencies
+   after manual edits. Defer private-only delivery, object import and document export.
+   A private receipt never proves a foreground calculation or real printing.
+8. Discover or explicitly verify provider capabilities. Support manual IDs, protocol
+   choice, adjustable reasoning and optional vision and streaming. Pause for a budget
+   extension with progress intact. Keep hard resource bounds and account across retries.
+
+Stage A freezes the [original requests and outcomes](../tools/evals/sequence/interaction-baseline.json)
+and [independent ROM controls](../tools/evals/sequence/interaction.smoke.mjs).
+Then validate takeover and undo, general input and observation, incremental task
+control, document memory and sandbox cooperation, and capability-based selection.
+Run the real model comparison only with authorized credentials and a fixed spend.
+
+### Existing implementation before the interaction refactor
+
 **A1 and A2 implemented.** The foreground and sandbox paths accept natural answers.
 Neither offers `finish_task` or `finish_sandbox`. The sandbox opens without a
 task declaration. Manual lookup is optional from the first response and remains

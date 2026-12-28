@@ -1595,3 +1595,8 @@ Append corrections with a clear reference to the original claim. See the
 
 - Apply the approved rule against hand-maintained allowlists and per-example behavior to both sets of contributor instructions. New devices and model IDs must not require new case tables.
 - Checked the two instructions for agreement and verified local document links. Migration of existing gates is tracked separately from this policy change.
+
+## 2026-12-28 — 0772 — Freeze interaction regressions before changing the executor
+
+- Record the approved scope, original three queries and sanitized measurements. No key, device state, model transcript or ROM is included. The long expression reached invalid_input and unsafe_keys with zero task keys on de55902. Three sandbox recovery attempts stopped on the per-gesture instruction ceiling.
+- Offline reference validation covered 100 cases and 281 checkpoints. Isolated ROM quick replay matched 57 checkpoints in 20 cases. The new interaction smoke test ran the square root and long-form arithmetic on the isolated ROM, checked final rounding and retained the old level. This measures calculator capability, not live planning. The multi-part cable request remains an end-to-end evaluation target.
