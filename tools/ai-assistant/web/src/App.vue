@@ -7,27 +7,30 @@ import { Suggestion } from '@/components/ai-elements/suggestion'
 import type { PromptInputMessage } from '@/components/ai-elements/prompt-input'
 import { BugIcon, CalculatorIcon, FilePlus2Icon, ImageIcon, ListChecksIcon, RefreshCwIcon, SettingsIcon, XIcon } from '@lucide/vue'
 import { useEventListener, usePreferredDark } from '@vueuse/core'
-import { computed, reactive, ref, toRefs, watch } from 'vue'
+import { computed, reactive, ref, shallowRef, toRefs, watch } from 'vue'
 import ConfirmationPanel from './components/ConfirmationPanel.vue'
 import EvidencePanel from './components/EvidencePanel.vue'
 import ThinkingPanel from './components/ThinkingPanel.vue'
 import ToolCallCard from './components/ToolCallCard.vue'
 import MarkdownContent from './components/MarkdownContent.vue'
 import { calculationSuggestions, feedbackText, language, requestFailure, t, type Feedback } from './i18n'
-import { fetchModels, handoffOffer, sandboxAvailable, sendConfirmation, streamHandoff, streamRun, type ApprovalMode } from './stream'
+import { fetchModels, handoffOffer, sandboxAvailable, sendConfirmation, streamHandoff, streamRun, type ApprovalMode, type ModelCatalog } from './stream'
 import { applyActivityEvent, completeMessage, finishActivity, finishRun, projectEvidence, requestHistory } from './activity'
 import { createCredentialStore, useProviderCredential } from './credential-store'
 import { nativeSettingsBridge, PROVIDERS, restoreSettings } from './settings-store'
-import type { ChatMessage, Confirmation, HandoffAction, HandoffOffer, HandoffPayload, RunPayload, StreamEvent } from './types'
+import type { ChatMessage, Confirmation, HandoffAction, HandoffOffer, HandoffPayload, ProviderName, RunPayload, StreamEvent } from './types'
 
 const suggestions = computed(calculationSuggestions)
 
 const STORAGE_KEY = 'mac50g-web-settings'
 
 const settings = reactive(restoreSettings())
-const { provider, model, baseURL, vision } = toRefs(settings)
-const models = ref<string[]>([])
-const modelsLoading = ref(false)
+const { model, baseURL, vision } = toRefs(settings)
+const catalog = ref<ModelCatalog>()
+const models = computed(() => catalog.value?.models ?? [])
+const unavailable = computed(() => catalog.value?.unavailable ?? [])
+const discovery = shallowRef<{ controller: AbortController; result: Promise<void> }>()
+const modelsLoading = computed(() => !!discovery.value)
 const modelFailure = ref<Feedback>()
 const modelsError = computed(() => feedbackText(modelFailure.value))
 const messages = ref<ChatMessage[]>([])
@@ -80,6 +83,19 @@ const settingsBusy = computed(() => !settingsReady.value || loadingCredential.va
 let controller: AbortController | null = null
 let approvals: AbortController | undefined
 
+// Switch the endpoint and selection with the credential, before persisting the new provider.
+// Reading saved settings bypasses this setter so the original endpoint survives startup.
+const selections = new Map<ProviderName, { model: string; baseURL: string }>()
+const provider = computed({
+  get: () => settings.provider,
+  set(name: ProviderName) {
+    if (name === settings.provider) return
+    selections.set(settings.provider, { model: model.value, baseURL: baseURL.value })
+    const previous = selections.get(name)
+    Object.assign(settings, { provider: name, model: previous?.model ?? '', baseURL: previous?.baseURL ?? '' })
+    void selectProvider(name)
+  },
+})
 const selectedProvider = computed(() => PROVIDERS.find(p => p.value === provider.value))
 const submitStatus = computed<'ready' | 'submitted' | 'streaming' | 'error'>(() => {
   if (running.value)
@@ -127,24 +143,35 @@ async function prepareCredential(): Promise<string | undefined> {
   return key
 }
 
-// Fetch the available models from the provider’s /models endpoint.
-
+const needsRefresh = computed(() => !catalog.value && !modelFailure.value && !modelsLoading.value && !!apiKey.value?.trim())
+const modelNotice = computed(() => {
+  if (modelsError.value) return modelsError.value
+  if (catalog.value && !models.value.length) return t(unavailable.value.length ? 'modelsUnavailable' : 'modelsEmpty')
+  if (catalog.value && model.value && !models.value.includes(model.value)) return t('modelSelectionNotice', model.value)
+  if (needsRefresh.value) return t('refreshHint')
+})
 const modelPlaceholder = computed(() => {
   if (modelsLoading.value) return t('loadingModels')
-  if (modelsError.value) return modelsError.value
   if (apiKey.value === '') return t('keyMissing')
-  if (models.value.length && !models.value.includes(model.value)) return t('unlistedModel', model.value)
+  if (catalog.value && model.value && !models.value.includes(model.value)) {
+    const item = unavailable.value.find(item => item.id === model.value)
+    return item ? `${model.value} · ${t(item.reason === 'unverified' ? 'modelUnverified' : 'modelUnsupported')}`
+      : t('unlistedModel', model.value)
+  }
   return model.value || t('defaultModel')
 })
 
-let modelsGeneration = 0
-let modelsTimer: ReturnType<typeof setTimeout> | undefined
-async function refreshModels(): Promise<void> {
-  clearTimeout(modelsTimer)
+// A first submission can join a refresh already started by Done or the toolbar.
+function refreshModels() {
+  if (discovery.value) return discovery.value
   const key = apiKey.value?.trim()
   if (!key) return
-  const generation = ++modelsGeneration
-  modelsLoading.value = true
+  const controller = new AbortController()
+  discovery.value = { controller, result: loadModels(key, controller.signal) }
+  return discovery.value
+}
+
+async function loadModels(key: string, signal: AbortSignal) {
   modelFailure.value = undefined
   try {
     const list = await fetchModels({
@@ -152,42 +179,41 @@ async function refreshModels(): Promise<void> {
       provider: provider.value,
       apiKey: key,
       baseURL: baseURL.value.trim() || undefined,
-    })
-    if (generation !== modelsGeneration) return
-    models.value = list
+    }, signal)
+    if (signal.aborted) return
+    catalog.value = list
     // A compatible alias may be missing from the list. Only the user can change the selection.
-    if (list.length > 0 && !model.value.trim())
-      model.value = list[0]
+    if (list.models.length > 0 && !model.value.trim())
+      model.value = list.models[0]
   }
   catch (err) {
-    if (generation !== modelsGeneration) return
-    models.value = []
+    if (signal.aborted) return
+    catalog.value = undefined
     modelFailure.value = requestFailure(err, 'modelsFailed')
   }
   finally {
-    if (generation === modelsGeneration) modelsLoading.value = false
+    if (!signal.aborted) discovery.value = undefined
   }
 }
 
 async function requestModels(): Promise<void> {
-  if (await prepareCredential()) await refreshModels()
+  if (await prepareCredential()) await refreshModels()?.result
 }
 
+function toggleSettings() {
+  showSettings.value = !showSettings.value
+  if (!showSettings.value && needsRefresh.value) refreshModels()
+}
+
+// Invalidate immediately, but never send partial keys or endpoints while the user edits.
 watch([provider, apiKey, baseURL], () => {
-  clearTimeout(modelsTimer)
-  modelsGeneration++
-  modelsLoading.value = false
-  models.value = []
+  discovery.value?.controller.abort()
+  discovery.value = undefined
+  catalog.value = undefined
   modelFailure.value = undefined
-  if (apiKey.value?.trim()) modelsTimer = setTimeout(refreshModels, 400)
-})
+}, { flush: 'sync' })
 watch(settings, () => {
   if (settingsReady.value) saveSettings()
-})
-watch(provider, () => {
-  if (!settingsReady.value) return
-  model.value = ''
-  void selectProvider(provider.value)
 })
 
 function handleEvent(msg: ChatMessage, event: StreamEvent): void {
@@ -236,20 +262,33 @@ async function onSubmit(message: PromptInputMessage): Promise<boolean> {
   const intent = message.text.trim()
   if (!intent || running.value) return false
   offer.value = undefined
-  // Capture the mode before reading Keychain so every follow-up in this turn uses the same choice.
+  // Do not let a deferred credential read or discovery redirect the submitted draft.
   const mode = approvalMode.value
+  const name = provider.value
+  const endpoint = baseURL.value
+  const enteredKey = apiKey.value
+  const includeImage = vision.value
   const key = await prepareCredential()
-  if (!key || running.value) return false
+  if (!key || running.value || name !== provider.value || endpoint !== baseURL.value
+    || (enteredKey !== undefined && enteredKey !== apiKey.value)) return false
+  if (!model.value.trim()) {
+    const pending = discovery.value ?? (!catalog.value ? refreshModels() : undefined)
+    if (!pending) return false
+    await pending.result
+    if (pending.controller.signal.aborted || running.value || !model.value.trim()
+      || name !== provider.value || endpoint !== baseURL.value || key !== apiKey.value?.trim()) return false
+  }
+  else if (needsRefresh.value) refreshModels()
   await sendTurn(intent, {
     conversationId,
     language: language.value,
     intent,
     ...requestHistory(messages.value, !!showRun),
-    provider: provider.value,
+    provider: name,
     apiKey: key,
-    model: model.value.trim() || undefined,
-    baseURL: baseURL.value.trim() || undefined,
-    vision: vision.value,
+    model: model.value.trim(),
+    baseURL: endpoint.trim() || undefined,
+    vision: includeImage,
   }, mode)
   return true
 }
@@ -346,6 +385,7 @@ async function initializeSettings(): Promise<void> {
   await selectProvider(provider.value, legacyKey)
   saveSettings()
   settingsReady.value = true
+  if (!credentialStore.native && needsRefresh.value) refreshModels()
 }
 
 void initializeSettings()
@@ -369,10 +409,10 @@ void sandboxAvailable().then(available => { hasSandbox.value = available })
           type="button"
           class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap hover:bg-secondary"
           :aria-expanded="showSettings"
-          @click="showSettings = !showSettings"
+          @click="toggleSettings"
         >
           <SettingsIcon class="size-3.5" />
-          {{ t('settings') }}
+          {{ t(showSettings ? 'done' : 'settings') }}
         </button>
       </div>
     </header>
@@ -385,7 +425,7 @@ void sandboxAvailable().then(available => { hasSandbox.value = available })
     >
       <div v-if="settingsBridge" class="mb-2 flex items-center justify-between text-xs font-medium">
         {{ t('modelSettings') }}
-        <button class="text-primary hover:underline" @click="showSettings = false">{{ t('done') }}</button>
+        <button class="text-primary hover:underline" @click="toggleSettings">{{ t('done') }}</button>
       </div>
       <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <label class="text-xs">
@@ -501,9 +541,17 @@ void sandboxAvailable().then(available => { hasSandbox.value = available })
         <XIcon class="size-3.5" />
         {{ credentialError ? t(credentialError) : errorText }}
       </div>
-      <details v-if="modelFailure?.message" class="mb-2 max-h-[12dvh] overflow-y-auto text-xs text-destructive">
-        <summary>{{ modelsError }}</summary>
-        {{ modelFailure.message }}
+      <p v-if="modelNotice" role="status" class="mb-2 text-xs" :class="modelsError ? 'text-destructive' : 'text-muted-foreground'">
+        {{ modelNotice }}
+      </p>
+      <details v-if="unavailable.length" class="mb-2 text-xs text-muted-foreground">
+        <summary class="cursor-pointer">{{ t('otherModels', unavailable.length) }}</summary>
+        <ul class="mt-1 max-h-[16dvh] overflow-y-auto">
+          <li v-for="item in unavailable" :key="item.id" class="flex justify-between gap-2 py-0.5">
+            <bdi class="min-w-0 text-foreground">{{ item.id }}</bdi>
+            <span class="shrink-0">{{ t(item.reason === 'unverified' ? 'modelUnverified' : 'modelUnsupported') }}</span>
+          </li>
+        </ul>
       </details>
       <ConfirmationPanel v-if="confirmation" :key="confirmation.id" :confirmation="confirmation" @decide="confirmAction" />
       <PromptInput @submit="onSubmit">
@@ -519,7 +567,7 @@ void sandboxAvailable().then(available => { hasSandbox.value = available })
               :title="t('modelSettings')"
               :aria-label="t('modelSettings')"
               :aria-expanded="showSettings"
-              @click="showSettings = !showSettings"
+              @click="toggleSettings"
             >
               <SettingsIcon class="size-4" />
             </button>
@@ -538,6 +586,7 @@ void sandboxAvailable().then(available => { hasSandbox.value = available })
               class="inline-flex size-7 shrink-0 items-center justify-center rounded-md border text-muted-foreground hover:bg-secondary disabled:opacity-40"
               :disabled="settingsBusy || modelsLoading || apiKey === ''"
               :title="t('refresh')"
+              :aria-label="t('refresh')"
               @click="requestModels"
             >
               <RefreshCwIcon :class="{ 'animate-spin': modelsLoading }" class="size-3.5" />

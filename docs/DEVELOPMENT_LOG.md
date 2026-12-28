@@ -1577,3 +1577,9 @@ Append corrections with a clear reference to the original claim. See the
 - Replace the retired official OpenAI default with GPT-5.4 mini. Return eligible IDs and unavailable reasons separately, paginate without forwarding credentials to another URL, and bound discovery to 15 seconds with one transport retry per page. Abort abandoned requests. Report HTTP, format, network and timeout failures without provider payloads.
 - Bind image results and private replay to accepted tool calls. Check completion, call identities, cancellation, capabilities and usage. Preserve the host's serial execution and authorization rules. Reject an incomplete second item even if the stream later reports completion.
 - The workspace build, type checks, 433 agent tests, 47 shared and MCP tests, 202 offline evaluation tests (three skipped), Swift build and serial Swift suite passed. The isolated AppKit/WebKit debugger routing check and bundled license collection passed. HTTP fixtures exercised the actual SDK. No real provider completion or paid evaluation ran.
+
+## 2026-12-28 — 0769 — Explain model eligibility and isolate provider settings
+
+- Show selectable models and a separate expandable list of incompatible and unverified IDs. Distinguish empty catalogs, stale selections, HTTP errors, timeouts, network failures and malformed responses in both languages. Preserve explicit choices.
+- Refresh on Done or explicit request after editing. Keep each provider's URL and model separate within the window and persist the last active configuration. Cancel superseded loads. A first send without a selection waits for discovery and retains the draft on failure or a settings change.
+- All 80 web tests, the workspace type check and production build passed. Vue rendering tests used a simulated credential bridge and local HTTP fixtures. The full tools suite passed 762 tests with three opt-in skips. No live key or remote inference was used for verification.

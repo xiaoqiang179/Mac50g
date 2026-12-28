@@ -87,10 +87,17 @@ replays keys. If you previously set `MAC50G_AGENT_EXECUTOR=legacy`, run
 leaving the setting in place prevents startup. Older
 JSONL records remain available in **View → Agent Debugger**.
 
-The model list shows only [models confirmed to support reasoning and tool calls](../packages/mac50g-agent/src/providers/models.ts).
-Every request enables reasoning. Upgrades preserve the selected model, service URL,
-screenshot preference, and Keychain credentials. If the previous model is incompatible,
-refresh the list and select a supported model. Sending LCD screenshots is a separate
+Choose **Done** or refresh after editing the API key or base URL. The picker lists
+[models allowed for the active protocol](../packages/mac50g-agent/src/providers/models.ts).
+Expand **Other models** to see incompatible or unverified IDs. The app distinguishes
+an empty catalog from a catalog with no compatible model. Changing providers restores
+that provider's model and URL for the current session. The last active configuration
+survives restart. Native credentials stay in Keychain.
+
+The official OpenAI and DeepSeek endpoints use Responses. Other OpenAI and DeepSeek
+base URLs use Chat Completions. Claude uses Messages. Every request enables reasoning.
+If the saved model is no longer available, refresh and choose a replacement. The app
+only picks the first supported model when there is no selection. Sending LCD screenshots is a separate
 setting and requires image input support. See [reasoning and images](../../docs/AI_AGENT_ARCHITECTURE.md#reasoning-and-image-support)
 for default models and the scope of multimodal message validation.
 

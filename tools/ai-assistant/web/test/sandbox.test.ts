@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import { test, type TestContext } from 'node:test'
+import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import vue from '@vitejs/plugin-vue'
 import { createServer } from 'vite'
 import { h } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { applyActivityEvent, completeMessage, finishRun, projectEvidence, requestHistory } from '../src/activity.js'
+import { chatPage } from './chat-page.js'
 import { language } from '../src/i18n.js'
 import { sandboxAvailable, streamRun } from '../src/stream.js'
 import type { ActivityEntry, ChatMessage, Evidence, RunPayload } from '../src/types.js'
@@ -37,33 +38,6 @@ test('offer sandbox mode only when the local health response explicitly supports
   for (const call of fetch.mock.calls)
     assert.deepEqual(call.arguments, ['/api/health', { cache: 'no-store', redirect: 'error' }])
 })
-
-async function chatPage(context: TestContext) {
-  const root = fileURLToPath(new URL('../../../', import.meta.url))
-  const server = await createServer({
-    root, configFile: false, plugins: [vue()], resolve: { alias: { '@': root + 'src' } },
-    server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true },
-  })
-  context.after(() => server.close())
-  const { default: App } = await server.ssrLoadModule('/src/App.vue')
-  const { language } = await server.ssrLoadModule('/src/i18n.ts')
-  const writes: string[] = []
-  const storage = {
-    getItem: (key: string) => key === 'mac50g-web-settings' ? '{"sandboxOnly":true,"approvalMode":"automatic"}' : 'test',
-    setItem: (_: string, value: string) => writes.push(value),
-  }
-  const host = Object.assign(new EventTarget(), { mac50gShowRun: () => assert.fail('Unexpected debugger activation') })
-  for (const [key, value] of Object.entries({ localStorage: storage, window: host })) {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, key)
-    Object.defineProperty(globalThis, key, { configurable: true, value })
-    context.after(() => {
-      if (previous) Object.defineProperty(globalThis, key, previous)
-      else Reflect.deleteProperty(globalThis, key)
-    })
-  }
-
-  return { App, language, writes }
-}
 
 test('show the chat option only on a capable host and reset it on a new conversation without opening the debugger', async context => {
   const { App, language, writes } = await chatPage(context)

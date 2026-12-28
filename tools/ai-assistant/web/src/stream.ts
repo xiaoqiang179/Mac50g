@@ -84,23 +84,45 @@ export async function sendConfirmation(id: string, decision: boolean | 'automati
   if (!response?.ok) throw Object.assign(new Error(), { code: 'invalidConfirmation' })
 }
 
-// Ask the backend for the model IDs available from this provider.
+export interface ModelCatalog {
+  models: string[]
+  unavailable?: { id: string; reason: 'unverified' | 'unsupported' }[]
+}
+
+function isModelCatalog(value: unknown): value is ModelCatalog {
+  if (!value || typeof value !== 'object') return false
+  const { models, unavailable } = value as ModelCatalog
+  return Array.isArray(models) && models.every(id => typeof id === 'string' && id.trim())
+    && (unavailable === undefined || (Array.isArray(unavailable) && unavailable.every(item =>
+      typeof item?.id === 'string' && item.id.trim() && (item.reason === 'unverified' || item.reason === 'unsupported'))))
+}
+
+// A valid empty list and an unreadable response require different guidance.
 export async function fetchModels(params: {
   language: Language
   provider: ProviderName
   apiKey: string
   baseURL?: string
-}): Promise<string[]> {
+}, signal?: AbortSignal): Promise<ModelCatalog> {
   const resp = await fetch('/api/models', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(params),
+    redirect: 'error',
+    signal,
+  }).catch(error => {
+    if (signal?.aborted) throw error
+    throw Object.assign(new Error(), { code: error?.name === 'TimeoutError' ? 'modelsTimeout' : 'modelsNetwork' })
   })
-  const data = (await resp.json().catch(() => ({}))) as { models?: string[]; error?: string; code?: string }
+  const data = await resp.json().catch(() => undefined)
   if (!resp.ok) {
-    throw Object.assign(new Error(data.error || `HTTP ${resp.status}`), { code: data.code })
+    throw Object.assign(new Error(data?.error || `HTTP ${resp.status}`), {
+      code: data?.code,
+      httpStatus: data?.status ?? (data?.code ? undefined : resp.status),
+    })
   }
-  return data.models ?? []
+  if (!isModelCatalog(data)) throw Object.assign(new Error(), { code: 'modelsInvalid' })
+  return data
 }
 
 type EventHandler = (event: StreamEvent) => void

@@ -61,17 +61,20 @@ export interface Feedback {
   code?: string
   message: string
   keys?: string[]
+  httpStatus?: number
 }
 
 const feedbackKeys = new Set<string>([
   'connecting', 'reading', 'thinking', 'verifying', 'manual', 'cancelled', 'timeout', 'iterations',
   'invalidJSON', 'invalidConfirmation', 'sandboxBlocked', 'missingFields', 'unknownProvider', 'busy', 'runFailed', 'modelsFailed', 'noStream',
+  'modelsNetwork', 'modelsTimeout', 'modelsInvalid',
   'handoffExpired', 'handoffSaving', 'handoffUnknown',
   'unsupported_reasoning_model', 'unsupported_vision_model', 'model_truncated', 'model_request_failed',
 ] satisfies TextKey[])
 
 export function feedbackText(event?: Feedback): string {
   if (!event) return ''
+  if (event.code === 'modelsFailed' && event.httpStatus) return t('modelsHTTP', event.httpStatus)
   const summary = event.code && feedbackKeys.has(event.code) ? t(event.code as TextKey) : event.message
   if (!event.keys) return summary
   return [summary, t('keys', event.keys.join(' ') || t('noKeys'))].join('\n')
@@ -79,8 +82,10 @@ export function feedbackText(event?: Feedback): string {
 
 export function requestFailure(error: unknown, fallback: 'runFailed' | 'modelsFailed'): Feedback {
   const code = error instanceof Error && 'code' in error ? error.code : undefined
+  const status = error instanceof Error && 'httpStatus' in error ? error.httpStatus : undefined
   return {
     code: typeof code === 'string' && feedbackKeys.has(code) ? code : fallback,
     message: error instanceof Error ? error.message : String(error),
+    ...(typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599 && { httpStatus: status }),
   }
 }
