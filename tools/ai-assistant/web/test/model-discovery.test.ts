@@ -189,17 +189,72 @@ test('wait for a first model, keep the draft on empty or stale results and allow
         assert.equal(await stale, false)
       }
       assert.equal(sent.length, 1)
-      // A saved choice remains usable with a service whose listing is slow or unavailable.
+      // A saved choice waits for its first metadata lookup, then stays usable if listing fails.
       state.apiKey.value = 'updated-key'
       const explicit = submit()
       await setImmediate()
-      assert.equal(sent.length, 2)
-      assert.deepEqual(sent[1], ['openai', 'gpt-5.4', 'updated-key'])
+      assert.equal(sent.length, 1)
       pending.shift()!(Response.json({ code: 'modelsTimeout' }, { status: 504 }))
       assert.equal(await explicit, true)
+      assert.deepEqual(sent[1], ['openai', 'gpt-5.4', 'updated-key'])
       await setImmediate()
       return state
     },
   }))
   assert.match(html, /model list request timed out/)
+})
+
+test('join the first lookup for a restored model, block stale submissions and bypass discovery for a typed or probed ID', async context => {
+  const { App } = await chatPage(context)
+  Object.assign(window, {
+    mac50gSettings: { async read() { return { provider: 'openai', model: 'saved' } }, async write() {} },
+    mac50gCredentials: { async read() { return 'test' }, async write() {} },
+  })
+  const pending: ((reply: Response) => void)[] = []
+  const sent: string[] = []
+  context.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url === '/api/conversation') return Response.json({})
+    if (url === '/api/models') return new Promise<Response>(resolve => pending.push(resolve))
+    if (url === '/api/models/probe') return Response.json({ capabilities: { source: 'probe', reasoning: true, tools: true } })
+    assert.equal(url, '/api/run')
+    sent.push(JSON.parse(String(init.body)).model)
+    return new Response('data: {"type":"done","result":{"answer":"Reply","keys":[],"toolCallCount":0}}\n\n')
+  })
+  await renderToString(h({
+    ...App,
+    async setup(props: unknown, ctx: unknown) {
+      const state = App.setup(props, ctx)
+      await setImmediate()
+      const submit = () => state.onSubmit({ text: 'Request', files: [] })
+      const stale = submit()
+      await setImmediate()
+      state.apiKey.value = 'new-key'
+      pending.shift()!(Response.json({ models: ['old'] }))
+      assert.equal(await stale, false)
+      const refresh = state.requestModels()
+      await setImmediate()
+      const first = submit()
+      await setImmediate()
+      assert.equal(pending.length, 1)
+      assert.equal(sent.length, 0)
+      pending.shift()!(Response.json({ models: ['different', 'saved'],
+        capabilities: { saved: { source: 'metadata', reasoning: true, tools: true } } }))
+      await refresh
+      assert.equal(await first, true)
+      assert.deepEqual(sent, ['saved'])
+
+      state.apiKey.value = 'changed-key'
+      await state.testModel()
+      assert.equal(await submit(), true)
+      assert.equal(pending.length, 0)
+      state.changeModelSettings({ model: 'typed' })
+      const slow = state.requestModels()
+      await setImmediate()
+      assert.equal(await submit(), true)
+      pending.shift()!(Response.json({ code: 'modelsFailed', status: 403 }, { status: 500 }))
+      await slow
+      assert.deepEqual(sent, ['saved', 'saved', 'typed'])
+      return state
+    },
+  }))
 })

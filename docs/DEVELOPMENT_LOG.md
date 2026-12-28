@@ -1691,3 +1691,9 @@ Append corrections with a clear reference to the original claim. See the
 
 - When an input receipt is lost, preserve the observed paper change, suspend writes, and retain the uncertainty in local history. Require a new live read and explicit review before accepting later input, including after a provider change. Keep sandbox failures separate.
 - All 486 agent checks passed. The simulated disconnect produced one printer change, no retry in the same turn and no write after the next review was declined.
+
+## 2026-12-28 — 0789 — Wait for first-use model evidence and keep unsent drafts
+
+- Join the first catalog request for a restored model before submitting after launch. Preserve typed and tested IDs if listing fails. Recheck endpoint, credential, selected ID and options after waiting.
+- Keep the user's draft and sharing choice when history admission fails. Do not advance the sharing boundary or resubmit automatically.
+- All 95 page tests and the web type check passed offline.

@@ -66,6 +66,7 @@ export const zhHans: typeof en = {
   endTask: '结束任务',
   extendBudget: '追加预算继续',
   historyUnavailable: '未能读取本文档的对话记录。',
+  historyConflict: '请求未发送，请核对历史分享选项后重试。若仍然失败，请重新打开助手。',
   historyQuestion: '服务已变更，要带上之前的对话吗？',
   historySharing: '你正在切换到 {0} 或新的服务地址。选择仅发送新消息后，后续请求将与之前的对话隔离。',
   includeHistory: '带上最近一段对话',

@@ -53,8 +53,10 @@ let persistent = false
 let historyStart = 0
 const lastDestination = ref<string>()
 const sharing = ref<boolean>()
+const historyConflict = ref(false)
 const currentDestination = computed(() => destination(settings.provider, settings.baseURL))
-const changedService = computed(() => messages.value.length > 0 && currentDestination.value !== lastDestination.value)
+const changedService = computed(() => historyConflict.value
+  || (messages.value.length > 0 && currentDestination.value !== lastDestination.value))
 const awaitingSharing = computed(() => changedService.value && sharing.value === undefined)
 const historyUnavailable = ref(false)
 watch(currentDestination, () => { sharing.value = undefined }, { flush: 'sync' })
@@ -336,19 +338,23 @@ async function onSubmit(message: PromptInputMessage): Promise<boolean> {
   const name = provider.value
   const endpoint = baseURL.value
   const enteredKey = apiKey.value
+  const selected = model.value.trim()
   const options = inferenceOptions(settings)
   const budget = restoreSettings(settings).budget
   const key = await prepareCredential()
   if (attempt !== cancellation || !key || running.value || name !== provider.value || endpoint !== baseURL.value
     || (enteredKey !== undefined && enteredKey !== apiKey.value)) return false
-  if (!model.value.trim()) {
-    const pending = discovery.value ?? (!catalog.value ? refreshModels() : undefined)
+  // Restored IDs need fresh capability metadata on a new sidecar. Manual and probed IDs
+  // remain usable when the provider denies access to the catalog.
+  const needsMetadata = !catalog.value && !typedModel.value && !probeEvidence.value
+  if (needsMetadata && (!modelFailure.value || !selected)) {
+    const pending = refreshModels()
     if (!pending) return false
     await pending.result
-    if (attempt !== cancellation || pending.controller.signal.aborted || running.value || !model.value.trim()
+    if (attempt !== cancellation || pending.controller.signal.aborted || running.value
       || name !== provider.value || endpoint !== baseURL.value || key !== apiKey.value?.trim()) return false
   }
-  else if (needsRefresh.value) refreshModels()
+  if (!model.value.trim() || (selected ? model.value.trim() !== selected : typedModel.value)) return false
   if (JSON.stringify(options) !== JSON.stringify(inferenceOptions(settings))) return false
   if (awaitingSharing.value || (changedService.value && shareHistory !== sharing.value)) return false
   const target = currentDestination.value
@@ -367,6 +373,7 @@ async function onSubmit(message: PromptInputMessage): Promise<boolean> {
     ...options, budget,
   }, mode)
   if (submitted) {
+    historyConflict.value = false
     lastDestination.value = target
     historyStart = start
     conversationId = id
@@ -393,9 +400,15 @@ async function sendTurn(intent: string, payload: RunPayload, mode: ApprovalMode)
   }
   catch (err) {
     const failure = requestFailure(err, 'runFailed')
-    if (failure.code === 'modelUnverified' || failure.code === 'modelUnsupported') {
+    const conflict = err instanceof Error && 'code' in err && err.code === 'historyChoice'
+    if (conflict || failure.code === 'modelUnverified' || failure.code === 'modelUnsupported') {
       // Admission failed before dispatch. Return the original draft without adding a failed exchange.
       messages.value.splice(start, 2)
+      if (conflict) {
+        // Preserve the explicit choice without silently retrying or advancing the sharing boundary.
+        historyConflict.value = true
+        return false
+      }
       runFailure.value = failure
       showSettings.value = true
       return false
@@ -617,6 +630,7 @@ void initializeSettings()
       <p v-if="historyUnavailable" class="mb-2 text-xs text-muted-foreground">{{ t('historyUnavailable') }}</p>
       <fieldset v-if="changedService && !running" class="mb-2 min-w-0 rounded-md border p-2 text-xs">
         <legend class="px-1 font-medium">{{ t('historyQuestion') }}</legend>
+        <p v-if="historyConflict" role="alert" class="mb-2 text-destructive">{{ t('historyConflict') }}</p>
         <p class="mb-2 text-muted-foreground">{{ t('historySharing', selectedProvider?.label) }}</p>
         <div class="flex flex-wrap gap-2">
           <button

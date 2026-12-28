@@ -64,6 +64,7 @@ export const en = {
   endTask: 'End task',
   extendBudget: 'Add budget and continue',
   historyUnavailable: 'Couldn’t load this document’s conversation.',
+  historyConflict: 'The request was not sent. Check the sharing choice before retrying. If this persists, reopen the assistant.',
   historyQuestion: 'Share earlier messages with the new service?',
   historySharing: 'You switched to {0} or a new endpoint. Sending only new messages keeps earlier history separate for future requests.',
   includeHistory: 'Include recent conversation',

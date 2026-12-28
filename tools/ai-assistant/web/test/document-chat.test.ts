@@ -121,3 +121,40 @@ test('keep standalone chats in memory and continue to exclude earlier messages a
   assert.deepEqual(sent[2].history?.map(turn => turn.content), ['New request', 'Reply'])
   assert.doesNotMatch(JSON.stringify(writes), /Earlier request|New request|Follow-up/)
 })
+
+test('return a rejected history choice to the draft without changing the destination, model or sharing decision', async context => {
+  const { App } = await chatPage(context)
+  Object.assign(window, {
+    mac50gSettings: { async read() { return { provider: 'deepseek', model: 'saved' } }, async write() {} },
+    mac50gCredentials: { async read() { return 'test' }, async write() {} },
+  })
+  const sent: RunPayload[] = []
+  context.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url === '/api/conversation') return Response.json(saved)
+    if (url === '/api/models') return Response.json({ models: ['other'] })
+    assert.equal(url, '/api/run')
+    sent.push(JSON.parse(String(init.body)))
+    return Response.json({ code: 'historyChoice', error: 'host detail' }, { status: 409 })
+  })
+  const html = await renderToString(h({
+    ...App,
+    async setup(props: unknown, ctx: unknown) {
+      const state = App.setup(props, ctx)
+      await setImmediate()
+      state.sharing.value = false
+      const submit = () => state.onSubmit({ text: 'Keep this draft', files: [] })
+      assert.equal(await submit(), false)
+      assert.equal(state.messages.value.length, 2)
+      assert.equal(state.model.value, 'saved')
+      assert.equal(state.sharing.value, false)
+      assert.equal(state.changedService.value, true)
+      assert.equal(state.historyConflict.value, true)
+      assert.equal(await submit(), false)
+      return state
+    },
+  }))
+  assert.deepEqual(sent.map(row => row.shareHistory), [false, false])
+  assert.ok(sent.every(row => !row.history && row.model === 'saved' && row.conversationId === conversationId))
+  assert.match(html, /The request was not sent/)
+  assert.doesNotMatch(html, /Keep this draft|host detail/)
+})
