@@ -62,7 +62,7 @@ export interface ToolCallRecord {
   status: ToolStatus
 }
 
-export type TaskStatus = 'verified' | 'readback' | 'insufficient' | 'mismatch' | 'pending' | 'failed'
+export type TaskStatus = 'answered' | 'verified' | 'readback' | 'insufficient' | 'mismatch' | 'pending' | 'failed'
   | 'partial' | 'unknown' | 'rejected' | 'awaiting_confirmation'
 
 export interface CompletionCheck {
@@ -74,6 +74,11 @@ export interface CompletionCheck {
 
 export interface SandboxEvidence {
   attempt: number
+  restores?: number
+  restarts?: number
+  newPrinterBytes?: number
+  algebraicValue?: string
+  evaluation?: { depth: number; body?: string }
   receipt?: string
   image?: { type: 'image'; mediaType: 'image/png'; data: string }
   printer?: { text: string; bytes: number }
@@ -82,6 +87,8 @@ export interface SandboxEvidence {
 
 export interface Evidence {
   status?: TaskStatus
+  answerDelivered?: boolean
+  prints?: number
   sandbox?: SandboxEvidence
   displayText?: string
   stack?: { objectType?: string; text?: string; formula?: string }

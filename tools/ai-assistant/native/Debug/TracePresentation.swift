@@ -6,12 +6,17 @@ extension TraceCompletion {
 }
 
 enum TraceText {
+    // An absent delivery flag on an older trace carries no information about how the run ended.
+    static func delivery(_ delivered: Bool?) -> String? {
+        delivered.map { L10n.app($0 ? "debug.answerDelivered" : "debug.noFinalAnswer") }
+    }
+
     static func label(_ value: String) -> String {
         switch value {
         case "run_start", "run_end", "session_context", "agent_setup", "agent_decision", "model_request",
              "model_outbound", "model_context", "manual_context", "search_hp50g_manual", "confirmation_result",
              "evidence", "task_context", "sequence_rejected", "finish", "approval", "schema", "compile", "draft",
-             "baseline_read", "read_calculator", "ok", "verified", "completed", "rejected", "error", "unknown",
+             "baseline_read", "read_calculator", "ok", "answered", "verified", "completed", "rejected", "error", "unknown",
              "pending", "started", "cancelled", "interrupted", "awaiting_confirmation", "mismatch", "retry",
              "readback", "approved", "declined", "blocked", "timeout", "paused", "incomplete", "failed", "insufficient",
              "baseline_lock", "baseline_unlock", "baseline", "passive_read", "permissions", "preflight", "review",
@@ -81,7 +86,7 @@ extension TraceRun {
 
     var stats: String {
         let mixed = sandbox.attempt != nil
-        return [TraceText.label(status), completion?.label, TraceText.duration(end["durationMs"].int),
+        return [TraceText.label(status), TraceText.delivery(answerDelivered) ?? completion?.label, TraceText.duration(end["durationMs"].int),
                 L10n.app("debug.calls", String(countedCalls.count)),
                 "↑ " + TraceText.count(usage("inputTokens")) + "  ↓ " + TraceText.count(usage("outputTokens")) + " tokens",
                 L10n.app(mixed ? "debug.foregroundKeys" : "debug.keys", TraceText.count(keyCount)),
@@ -113,7 +118,8 @@ extension TraceRun {
         let suffix: String?
         switch event.type {
         case "run_start": suffix = [start["model"].text, start["executor"].text].compactMap { $0 }.joined(separator: "  ·  ")
-        case "run_end" where completion != nil: suffix = [status, completion?.label].compactMap { $0 }.joined(separator: "  ·  ")
+        case "run_end" where answerDelivered != nil || completion != nil:
+            suffix = [status, TraceText.delivery(answerDelivered) ?? completion?.label].compactMap { $0 }.joined(separator: "  ·  ")
         case "confirmation_result" where event.status == "approved" || event.status == "declined":
             switch event.confirmationSource {
             case .automatic: suffix = L10n.app("debug.approvedAutomatically")

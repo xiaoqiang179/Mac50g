@@ -194,7 +194,9 @@ async function streamEvents(
       try { event = JSON.parse(json) as StreamEvent }
       catch { continue }
       if (!event || typeof event !== 'object') continue
-      if (handoff && finished) continue
+      // Only a terminal result may publish model text. A late event cannot replace
+      // an answer, grant a handoff or trigger automatic approval on a closed turn.
+      if (finished || event.type === 'answer_delta') continue
       if (handoff && event.type === 'error' && event.code === 'handoffExpired')
         event = { type: 'error', code: 'handoffExpired', message: '' }
       if (event.type === 'done' || event.type === 'error' || event.type === 'cancelled') finished = true
@@ -231,5 +233,5 @@ async function streamEvents(
       onEvent(event)
     }
   }
-  if (handoff && !finished) throw Object.assign(new Error(), { code: 'handoffUnknown' })
+  if (!finished) throw Object.assign(new Error(), { code: handoff ? 'handoffUnknown' : 'noStream' })
 }

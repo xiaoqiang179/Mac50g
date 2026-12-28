@@ -116,6 +116,12 @@ extension TraceReport {
             report.add(.heading, ["UserRPL", row["operation"].text].compactMap { $0 }.joined(separator: "  ·  "))
             report.content(row["text"], style: .code)
         }
+        // A typed draft and the operand actually observed at EVAL can differ.
+        if let depth = row["evaluation"]["depth"].int {
+            report.add(.heading, L10n.app("debug.sandbox.evalDepth", TraceText.count(depth)))
+            report.add(.code, row["evaluation"]["body"].text)
+        }
+        report.section("sandbox.algValue", row["algebraicValue"].text, style: .code)
         if readback {
             report.sandboxDisplay(row["display"])
             report.add(.heading, L10n.app("debug.stack"))

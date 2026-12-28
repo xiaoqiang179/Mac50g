@@ -62,6 +62,7 @@ private func resultIcon(_ status: String, completion: TraceCompletion?) -> (Stri
     if completion == .partial { return ("circle.lefthalf.filled", .systemOrange) }
     if completion == .uncertain { return ("questionmark.circle.fill", .systemOrange) }
     if status == "verified" { return ("checkmark.circle.fill", .systemGreen) }
+    if status == "answered" { return ("text.bubble", .secondaryLabelColor) }
     return ("circle.dashed", .secondaryLabelColor)
 }
 
@@ -180,9 +181,10 @@ final class TraceHistoryList: NSViewController, NSTableViewDataSource, NSTableVi
         let retry = item.hasRetry ? "   ↻" : ""
         let (symbol, color) = resultIcon(item.status, completion: item.completion)
         let title = item.intent.isEmpty ? item.runID : item.intent.replacingOccurrences(of: "\n", with: " ")
-        let detail = [item.completion?.label, item.model, TraceText.duration(item.duration)].compactMap { $0 }.joined(separator: "  ·  ")
+        let delivery = TraceText.delivery(item.answerDelivered) ?? item.completion?.label
+        let detail = [delivery, item.model, TraceText.duration(item.duration)].compactMap { $0 }.joined(separator: "  ·  ")
         cell.configure(title, subtitle: time + turn + retry + "\n" + detail, symbol: symbol, color: color)
-        cell.toolTip = [item.intent, item.model, item.executor, item.route, TraceText.label(item.status), item.completion?.label ?? "", item.runID]
+        cell.toolTip = [item.intent, item.model, item.executor, item.route, TraceText.label(item.status), delivery ?? "", item.runID]
             .filter { !$0.isEmpty }.joined(separator: "\n")
         return cell
     }

@@ -12,6 +12,23 @@ struct TraceSandboxTests {
         return reader.snapshot()
     }
 
+    @Test func evaluationAndAlgebraicReadingsStayOnTheirOwnPrivateFrames() throws {
+        let trace = run("""
+        {"type":"sandbox_step","attempt":1,"role":"sandbox","stage":"program","evaluation":{"depth":0,"body":"14 2 * -","position":1},"status":"error","outcome":"romError"}
+        {"type":"sandbox_step","attempt":1,"role":"sandbox","stage":"program","evaluation":{"depth":1,"body":"14 2 * 9 -","position":1},"status":"ok"}
+        {"type":"sandbox_step","attempt":1,"role":"sandbox","stage":"run","algebraicValue":"23","status":"ok"}
+        """)
+        let rows = trace.events.map { TraceReport.summary($0, run: trace).lines.map(\.text) }
+        try #require(rows.count == 3)
+        #expect(rows[0].contains(L10n.app("debug.sandbox.evalDepth", "0")))
+        #expect(rows[0].contains("14 2 * -"))
+        #expect(rows[1].contains(L10n.app("debug.sandbox.evalDepth", "1")))
+        #expect(rows[1].contains("14 2 * 9 -"))
+        #expect(rows[2].contains(L10n.app("debug.sandbox.algValue")) && rows[2].contains("23"))
+        let redacted = String(decoding: try TraceExport.data(for: trace), as: UTF8.self)
+        #expect(!redacted.contains("14 2") && !redacted.contains("algebraicValue"))
+    }
+
     @Test func foregroundCountsAndSandboxEvidenceStaySeparateAcrossRestores() throws {
         let trace = run("""
         {"type":"run_start","intent":"probe"}

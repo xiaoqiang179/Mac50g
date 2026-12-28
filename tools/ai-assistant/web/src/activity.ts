@@ -18,8 +18,9 @@ export function finishRun(entries: ActivityEntry[]): void {
 }
 
 export function evidenceLabel(evidence: Evidence) {
-  // A green check confirms execution on the device. The model evaluates the original task separately.
+  // Only the device result can supply an execution check mark.
   switch (evidence.status) {
+    case 'answered': return 'answerOnly'
     case 'awaiting_confirmation': return 'awaitingConfirmation'
     case 'rejected': return 'taskRejected'
     case 'partial': return 'partial'
@@ -35,6 +36,10 @@ export function evidenceLabel(evidence: Evidence) {
   return evidence.readBack ? 'unchecked' : 'unavailable'
 }
 
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
 function sandboxEvidence(source: SandboxEvidence): SandboxEvidence | undefined {
   if (!source || !Number.isSafeInteger(source.attempt) || source.attempt < 0) return
   const { attempt, receipt, display, image, printer } = source
@@ -42,6 +47,16 @@ function sandboxEvidence(source: SandboxEvidence): SandboxEvidence | undefined {
   if (typeof receipt === 'string') evidence.receipt = receipt
   if (typeof display?.kind === 'string' && typeof display.text === 'string')
     evidence.display = { kind: display.kind, text: display.text }
+  if (isCount(source.restores)) evidence.restores = source.restores
+  if (isCount(source.restarts)) evidence.restarts = source.restarts
+  if (isCount(source.newPrinterBytes)) evidence.newPrinterBytes = source.newPrinterBytes
+  // Keep LCD measurements distinct from RPN objects. Only show the program recorded at EVAL.
+  if (receipt && display?.kind === 'algebraic' && typeof source.algebraicValue === 'string')
+    evidence.algebraicValue = source.algebraicValue
+  if (receipt && isCount(source.evaluation?.depth)) {
+    const { depth, body } = source.evaluation
+    evidence.evaluation = { depth, ...(typeof body === 'string' && { body }) }
+  }
   // Only inline PNG frames belong here. Never fetch a URL or copy arbitrary attachment metadata from the stream.
   if (image?.type === 'image' && image.mediaType === 'image/png' && typeof image.data === 'string'
     && /^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(image.data))
@@ -60,7 +75,10 @@ export function projectEvidence(result: Evidence): Evidence {
     if (!sandbox) return { status: 'insufficient', verified: false }
     device.sandbox = sandbox
   }
-  // Use the same public fields for both events. Older streams have no model verdict to display.
+  if (isCount(result.prints)) device.prints = result.prints
+  // New replies cannot attach a legacy model verdict or grant authority through prose.
+  if (typeof result.answerDelivered === 'boolean') return { ...device, answerDelivered: result.answerDelivered }
+  // Older streams may include itemized assessments.
   if (completion !== 'complete' && completion !== 'partial' && completion !== 'uncertain') return device
   const projected: Evidence = { ...device, completion }
   if (Array.isArray(checks)) {

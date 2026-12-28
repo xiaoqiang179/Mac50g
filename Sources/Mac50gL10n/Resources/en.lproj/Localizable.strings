@@ -151,6 +151,13 @@
 "debug.step" = "Step %@";
 "debug.ok" = "Returned";
 "debug.verified" = "Calculator execution verified";
+"debug.answered" = "No device operation";
+"debug.answerDelivered" = "Model replied";
+"debug.noFinalAnswer" = "No final model reply";
+"debug.modelAnswer" = "Model reply";
+"debug.runMessage" = "Run message";
+"debug.sandbox.evalDepth" = "EVAL · Objects beneath the program · %@";
+"debug.sandbox.algValue" = "ALG display value";
 "debug.completion_complete" = "Model assessment · Request completed";
 "debug.completion_partial" = "Model assessment · Request partially completed";
 "debug.completion_uncertain" = "Model assessment · Completion uncertain";

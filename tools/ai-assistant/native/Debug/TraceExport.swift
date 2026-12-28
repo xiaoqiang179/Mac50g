@@ -13,7 +13,7 @@ enum TraceExport {
     wake_changed wake_unknown wake_mismatch wake_unlock_failed wake_forbidden wake_unavailable
     send receipt verify progress reference_check sequence_rejected context_compression retry_draft retry_claim supplement finish
     get_status press_keys lock_input unlock_input cancel read_stack_snapshot read_display_text get_lcd read_printer
-    verified completed ok cached pending paused declined cancelled timeout failed started retry rejected interrupted
+    answered readback verified completed ok cached pending paused declined cancelled timeout failed started retry rejected interrupted
     unknown error mismatch unverified aborted partial insufficient awaiting_confirmation approved blocked incomplete
     invalid_input unsupported_object unsupported_command unsupported_state invalid_arguments invalid_budget
     unsupported_split invalid_baseline invalid_stack invalid_snapshot invalid_depth input_changed invalid_receipt
@@ -87,6 +87,7 @@ enum TraceExport {
         result["status"] = tag(run.status)
         // Export only locally parsed completion values. Keep the question, checks, receipts, and answer on this machine.
         result["completion"] = run.completion?.rawValue
+        result["answerDelivered"] = run.answerDelivered
         result["keys"] = run.keyCount
         result["inputTokens"] = run.usage("inputTokens")
         result["outputTokens"] = run.usage("outputTokens")

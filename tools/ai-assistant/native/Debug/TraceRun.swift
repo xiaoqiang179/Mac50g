@@ -1,11 +1,12 @@
 import Foundation
 
-// Trust only the final model assessment. Never infer completion from legacy verified flags or proposals.
+// Structured assessments exist only in older traces. A delivered answer does not certify task coverage.
 enum TraceCompletion: String, Sendable {
     case complete, partial, uncertain
 
     init?(end: TraceValue) {
-        guard let value = end["result"]["completion"].text else { return nil }
+        guard end["result"]["answerDelivered"].flag == nil,
+              let value = end["result"]["completion"].text else { return nil }
         self.init(rawValue: value)
     }
 }
@@ -80,6 +81,7 @@ struct TraceRun: Sendable {
     // Keep budget blocks on the timeline. They sent no model request, so preserve the call count and known usage.
     var countedCalls: [TraceEvent] { modelCalls.filter { !$0.budgetBlocked } }
     var status: String { Self.status(end) }
+    var answerDelivered: Bool? { end["result"]["answerDelivered"].flag }
     var completion: TraceCompletion? { TraceCompletion(end: end) }
     var keyCount: Int? { if case .array(let keys) = end["result"]["keys"] { return keys.count }; return nil }
 

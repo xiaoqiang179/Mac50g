@@ -4,6 +4,36 @@ import Testing
 @testable import Mac50gAIAssistant
 
 struct TracePreviewTests {
+    @Test func deliveryIsIndependentOfDeviceStatusAndDoesNotExportText() throws {
+        for (status, delivered) in [("answered", true), ("readback", true), ("verified", true), ("partial", true), ("unknown", false)] {
+            var reader = TraceReader()
+            reader.consume(Data("""
+            {"type":"run_start","intent":"private request"}
+            {"type":"run_end","status":"ok","result":{"status":"\(status)","answerDelivered":\(delivered),"answer":"private text","completion":"complete"}}
+            """.utf8))
+            let run = reader.snapshot()
+            let end = try #require(run.events.last)
+            let file = TraceFile(url: URL(fileURLWithPath: "/unused"), size: 0, modified: Date(), identity: 1)
+            let summary = TraceSummary(file: file, start: run.start, end: run.end)
+            #expect(run.status == status && summary.status == status)
+            #expect(summary.answerDelivered == delivered && run.answerDelivered == delivered)
+            #expect(summary.completion == nil && run.completion == nil)
+            for text in [run.stats, run.subtitle(end)] {
+                #expect(text.contains(L10n.app(delivered ? "debug.answerDelivered" : "debug.noFinalAnswer")))
+                #expect(text.contains(TraceText.label(status)))
+            }
+            let lines = TraceReport.summary(end, run: run).lines.map(\.text)
+            #expect(lines.contains(L10n.app(delivered ? "debug.modelAnswer" : "debug.runMessage")))
+            #expect(lines.filter { $0 == "private text" }.count == 1)
+            let data = try TraceExport.data(for: run)
+            #expect(!String(decoding: data, as: UTF8.self).contains("private"))
+            let json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+            #expect(json["status"] as? String == status)
+            #expect(json["answerDelivered"] as? Bool == delivered)
+            #expect(json["completion"] == nil)
+        }
+    }
+
     @Test func deviceVerificationAndRequestAssessmentRemainIndependent() throws {
         var reader = TraceReader()
         reader.consume(Data("""
@@ -18,6 +48,7 @@ struct TracePreviewTests {
         #expect(run.completion == .partial)
         #expect(summary.status == run.status)
         #expect(summary.completion == run.completion)
+        #expect(summary.answerDelivered == nil && run.answerDelivered == nil)
         #expect(!summary.failed && run.firstFailure == nil)
         for text in [run.stats, run.subtitle(end)] {
             #expect(text.contains(L10n.app("debug.verified")))

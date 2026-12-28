@@ -32,6 +32,20 @@ test('keep the model verdict consistent from stream to result without replacing 
   assert.equal(evidenceLabel({ ...assessed, completion: 'complete', status: 'partial' }), 'partial')
 })
 
+test('natural text answers never become calculator observations or structured claims', () => {
+  const message: ChatMessage = { id: 'm', role: 'assistant', text: '', activity: [] }
+  const reply = { answerDelivered: true, status: 'answered', answer: 'I printed 42.', keys: [],
+    readBack: false, verified: false, toolCallCount: 0, completion: 'complete', checks: assessed.checks } as const
+  completeMessage(message, { ...reply, keys: [] })
+  assert.ok(message.evidence?.answerDelivered)
+  assert.equal(evidenceLabel(message.evidence), 'answerOnly')
+  assert.equal(message.evidence.checks, undefined)
+  assert.equal(message.evidence.completion, undefined)
+  assert.deepEqual(modelHistory([message]), [{ role: 'assistant', content: reply.answer }])
+  const interrupted = projectEvidence({ answerDelivered: true, status: 'unknown', verified: false })
+  assert.equal(evidenceLabel(interrupted), 'sequenceUnknown')
+})
+
 test('exclude unknown verdicts, missing conclusions and private fields from the model assessment', () => {
   assert.equal(projectEvidence({ ...device, checks: assessed.checks }).checks, undefined)
   assert.equal(projectEvidence({ ...assessed, completion: 'verified' } as unknown as Evidence).completion, undefined)
@@ -66,6 +80,10 @@ test('separate model and device results, escape checks in order and tolerate mis
     assert.match(uncertain, /Output retrieved.*Model assessment · Completion uncertain.*Uncertain · 打印/s)
     assert.doesNotMatch(uncertain, /<svg|Evidence · /)
     assert.doesNotMatch(await render(device), /Model assessment|Review by requirement/)
+    const prose = await render({ status: 'answered', answerDelivered: true, verified: false })
+    assert.match(prose, /No calculator readings for this reply/)
+    assert.doesNotMatch(prose, /<svg|verified|Couldn’t read/)
+    assert.match(await render({ ...device, answerDelivered: true, prints: 2 }), /Confirmed prints · 2/)
   }
   finally { await server.close() }
 })

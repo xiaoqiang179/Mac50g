@@ -75,8 +75,10 @@ test('show the chat option only on a capable host and reset it on a new conversa
     assert.equal(url, '/api/run')
     const payload: RunPayload = JSON.parse(String(init.body))
     sent.push(payload)
-    const result = { ...evidence, sandbox: payload.sandboxOnly ? sandbox : undefined, answer: 'Plot', keys: [], toolCallCount: 1 }
-    const events = [{ type: 'run_started', runId: 'fb066262-4157-4481-b3a2-5af1cd584490' }, { type: 'done', result }]
+    const result = { ...evidence, sandbox: payload.sandboxOnly ? sandbox : undefined, answerDelivered: true,
+      answer: 'The screen shows a graph.', keys: [], toolCallCount: 1 }
+    const events = [{ type: 'run_started', runId: 'fb066262-4157-4481-b3a2-5af1cd584490' },
+      { type: 'answer_delta', text: 'Provisional text before a tool call.' }, { type: 'done', result }]
     return new Response(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join(''))
   })
 
@@ -97,7 +99,9 @@ test('show the chat option only on a capable host and reset it on a new conversa
     }))
   }
   language.value = 'zh-Hans'
-  assert.match(await render('sandbox'), /仅沙箱 · 第 2 次尝试.*查看本次运行.*option value="sandbox" selected.*自动执行已关闭/s)
+  const html = await render('sandbox')
+  assert.match(html, /模型答复.*The screen shows a graph\..*仅沙箱 · 第 2 次尝试.*查看本次运行.*option value="sandbox" selected.*自动执行已关闭/s)
+  assert.doesNotMatch(html, /Provisional text/)
   language.value = 'en'
   assert.match(await render('manual'), /Calculator execution verified.*Inspect run.*option value="manual" selected.*Sandbox only/s)
   supported = false
@@ -217,8 +221,8 @@ test('send only the chat restriction and block both forms of foreground approval
   proposal = clear
   await assert.rejects(streamRun(payload, show, undefined, { mode: 'sandbox', signal }), { code: 'sandboxBlocked' })
   proposal = undefined
-  await streamRun(payload, show)
-  await streamRun(payload, show, undefined, { mode: 'automatic', signal })
+  await assert.rejects(streamRun(payload, show), { code: 'noStream' })
+  await assert.rejects(streamRun(payload, show, undefined, { mode: 'automatic', signal }), { code: 'noStream' })
   assert.deepEqual(sent, [forced, forced, forced, payload, payload].map(body => ['/api/run', body]))
 })
 
@@ -298,12 +302,23 @@ test('render a passive bilingual LCD and virtual tape with a text fallback, sepa
     const render = (data: Evidence) => renderToString(h(Panel, { evidence: projectEvidence(data) }))
     language.value = 'en'
     const html = await render(evidence)
-    assert.match(html, /Sandbox only · Attempt 2.*No input was sent to your calculator.*Sandbox result verified/s)
+    assert.match(html, /Sandbox only · Attempt 2.*No input was sent to your calculator.*Sandbox execution verified/s)
     assert.ok(html.includes('src="data:image/png;base64,' + image.data + '"'))
     assert.match(html, /Virtual tape · 11 bytes.*42\n&lt;button&gt;/s)
     assert.doesNotMatch(html, /<button|<a |Calculator execution verified/)
     language.value = 'zh-Hans'
-    assert.match(await render(evidence), /仅沙箱 · 第 2 次尝试.*未向前台计算器发送.*沙箱结果已核验.*虚拟纸带/s)
+    assert.match(await render(evidence), /仅沙箱 · 第 2 次尝试.*未向前台计算器发送.*沙箱操作已核验.*虚拟纸带/s)
+    const program = await render({ ...evidence, answerDelivered: true, sandbox: {
+      ...sandbox, evaluation: { depth: 0, body: '7 6 * <button>' }, restores: 1, restarts: 0, newPrinterBytes: 4,
+    } })
+    assert.match(program, /恢复 1 次 · 重启 0 次.*EVAL · 程序下方的对象数 · 0.*7 6 \* &lt;button&gt;.*本次新增 · 4 字节/s)
+    assert.doesNotMatch(program, /<button|<a /)
+    assert.match(await render({ ...evidence, sandbox: {
+      ...sandbox, display: { kind: 'algebraic', text: '23' }, algebraicValue: '23',
+    } }), /ALG 屏幕读数 · 23/)
+    assert.doesNotMatch(await render({ ...evidence, sandbox: {
+      ...sandbox, algebraicValue: '23', evaluation: { depth: -1, body: 'private' }, newPrinterBytes: -1,
+    } }), /ALG 屏幕读数|private|本次新增/)
     const malformed = { ...sandbox, image: { ...image, data: 'https://invalid.invalid/private' } }
     const fallback = await render({ ...evidence, sandbox: malformed })
     assert.match(fallback, /屏幕：Y\(X\)/)

@@ -1500,3 +1500,9 @@ Append corrections with a clear reference to the original claim. See the
 
 - Reject tool-only termination without a valid call, including a stream that already emitted prose. Keep narration provisional when a tool arrives. Fail closed on provider abort even if the caller did not initiate it.
 - All 18 SDK tests passed on the isolated baseline plus this change. The new HTTP fixture covers normal text, mixed output, blank text, an empty tool response and a disconnect. The agent loop still requires the previous closing tools at this point.
+
+## 2026-12-28 — 0756 — Separate model answers and device observations in both clients
+
+- Prepare the Web UI and AppKit debugger to show the final answer, device status, actual EVAL operand, stack depth and paper changes independently. Keep earlier trace assessments readable. Export only the delivery flag in addition to the existing redacted diagnostics.
+- Ignore provisional answer fragments and late confirmation requests after a terminal event. Report a disconnected stream without inventing a final reply.
+- All 74 Web tests, Web type checking and 36 isolated native debugger tests passed. The runtime transition follows separately.

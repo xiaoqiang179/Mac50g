@@ -18,6 +18,7 @@ struct TraceSummary: Equatable, Sendable {
     let route: String
     let executor: String
     let status: String
+    let answerDelivered: Bool?
     let completion: TraceCompletion?
     let duration: Int?
     let error: String
@@ -41,6 +42,7 @@ struct TraceSummary: Equatable, Sendable {
         // Either entry point can run clear or recap. The final branch alone cannot identify the architecture.
         executor = start["executor"].text ?? (route == "sequence" ? "sequence" : route == "calculator" ? "legacy" : "")
         status = TraceRun.status(end)
+        answerDelivered = end["result"]["answerDelivered"].flag
         completion = TraceCompletion(end: end)
         duration = end["durationMs"].int
         error = String((end["result"]["answer"].text ?? end["error"]["message"].text ?? "").prefix(4096))

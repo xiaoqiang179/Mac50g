@@ -99,7 +99,8 @@ struct TraceReport {
         switch event.type {
         case "run_start", "run_end":
             report.section("question", run.start["intent"].text)
-            report.section("answer", answer)
+            let heading = run.answerDelivered.map { $0 ? "modelAnswer" : "runMessage" } ?? "answer"
+            report.section(heading, answer)
             report.section("run", run.stats, style: .code)
             if run.completion != nil { report.checks(run.end["result"]["checks"].items) }
             report.section("route", [run.start["executor"].text, run.end["route"].text].compactMap { $0 }.joined(separator: "   →   "))
@@ -107,7 +108,9 @@ struct TraceReport {
             report.statistics(run)
             report.fields(run.start, excluding: ["intent", "executor", "agentBuild"])
             report.add(.muted, run.start["runId"].text)
-            if event.type == "run_end" { report.fields(run.end["result"], excluding: ["answer", "completion", "checks"]) }
+            if event.type == "run_end" {
+                report.fields(run.end["result"], excluding: ["answer", "answerDelivered", "completion", "checks"])
+            }
         case "session_context":
             report.history(row)
         case "model_request":

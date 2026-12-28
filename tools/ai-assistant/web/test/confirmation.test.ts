@@ -46,6 +46,7 @@ function sse(...events: unknown[]) {
 }
 
 test('auto-approve only this turn’s sequences and follow-ups and require manual approval for clearing and the next default request', async context => {
+  const cancelled = { type: 'cancelled', message: 'Stopped' }
   const received: StreamEvent[] = []
   const sent: unknown[] = []
   const approval = { mode: 'automatic' as const, signal: new AbortController().signal }
@@ -54,7 +55,7 @@ test('auto-approve only this turn’s sequences and follow-ups and require manua
     const body = JSON.parse(String(init.body))
     if (url === '/api/run') {
       assert.deepEqual(body, payload)
-      return [sse(randomReview, additional), sse(clear), sse(review)][run++]
+      return [sse(randomReview, additional, cancelled), sse(clear, cancelled), sse(review, cancelled)][run++]
     }
     assert.equal(url, '/api/confirm')
     assert.equal(init.signal, approval.signal)
@@ -63,11 +64,29 @@ test('auto-approve only this turn’s sequences and follow-ups and require manua
   })
   const show = (event: StreamEvent) => received.push(event)
   await streamRun(payload, show, undefined, approval)
-  assert.deepEqual(received, [])
+  assert.deepEqual(received, [cancelled])
   await streamRun(payload, show, undefined, approval)
   await streamRun(payload, show)
-  assert.deepEqual(received, [clear, review])
+  assert.deepEqual(received, [cancelled, clear, cancelled, review, cancelled])
   assert.deepEqual(sent, [randomReview, additional].map(({ id }) => ({ id, approved: true, source: 'automatic' })))
+})
+
+test('a final answer closes automatic approval, and provisional text alone never closes the turn', async context => {
+  const provisional = { type: 'answer_delta', text: 'Unconfirmed' }
+  const done = { type: 'done', result: { answerDelivered: true, status: 'answered', answer: 'No input.', keys: [],
+    verified: false, toolCallCount: 0 } }
+  const replies = [sse(provisional, done, randomReview, done), sse(provisional)]
+  const received: StreamEvent[] = []
+  context.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert.equal(url, '/api/run')
+    return replies.shift()!
+  })
+  const run = () => streamRun(payload, event => received.push(event), undefined,
+    { mode: 'automatic', signal: new AbortController().signal })
+  await run()
+  assert.deepEqual(received, [done])
+  await assert.rejects(run(), { code: 'noStream' })
+  assert.deepEqual(received, [done])
 })
 
 test('stop automatic approval on invalid proposals, duplicate IDs, cancellation or confirmation failure without retry or manual fallback', async context => {

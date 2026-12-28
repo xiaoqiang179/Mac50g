@@ -151,6 +151,13 @@
 "debug.step" = "第 %@ 步";
 "debug.ok" = "已返回";
 "debug.verified" = "设备执行已核验";
+"debug.answered" = "无设备操作";
+"debug.answerDelivered" = "模型已答复";
+"debug.noFinalAnswer" = "无模型最终答复";
+"debug.modelAnswer" = "模型答复";
+"debug.runMessage" = "运行提示";
+"debug.sandbox.evalDepth" = "EVAL · 程序下方的对象数 · %@";
+"debug.sandbox.algValue" = "ALG 屏幕读数";
 "debug.completion_complete" = "模型判断 · 原题已完成";
 "debug.completion_partial" = "模型判断 · 原题部分完成";
 "debug.completion_uncertain" = "模型判断 · 无法确定原题是否完成";

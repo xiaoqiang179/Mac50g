@@ -207,10 +207,6 @@ function handleEvent(msg: ChatMessage, event: StreamEvent): void {
     case 'reasoning_delta':
       applyActivityEvent(msg.activity, event)
       break
-    case 'answer_delta':
-      applyActivityEvent(msg.activity, event)
-      msg.text += event.text
-      break
     case 'evidence':
       msg.evidence = projectEvidence(event)
       break
@@ -435,7 +431,12 @@ void sandboxAvailable().then(available => { hasSandbox.value = available })
                 <template v-for="entry in msg.activity" :key="entry.id">
                   <ThinkingPanel v-if="entry.type === 'reasoning'" :reasoning="entry.text" :streaming="entry.streaming && running && msg.id === activeAssistantId" />
                   <ToolCallCard v-else-if="entry.type === 'tool'" :tool="entry.tool" />
-                  <MarkdownContent v-else :source="entry.text" class="py-2" />
+                  <template v-else>
+                    <div v-if="msg.evidence?.answerDelivered" class="mt-2 text-xs font-medium text-muted-foreground">
+                      {{ t('modelAnswer') }}
+                    </div>
+                    <MarkdownContent :source="entry.text" class="py-2" />
+                  </template>
                 </template>
               </div>
               <template v-if="msg.text && !msg.stopped && !msg.activity.some(entry => entry.type === 'answer')">
