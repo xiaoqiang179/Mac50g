@@ -98,7 +98,7 @@ The peer also limits the model to 48 calls and ten minutes.
 
 Inspect the individual checks even when the final status is partial. The peer
 checks the original compiled program, the actual error, an acknowledged restore,
-subsequent input, one decoded integer, new paper bytes and a verified final claim.
+subsequent input, one decoded integer, new paper bytes and a delivered natural answer.
 Live checks also require the error image on the outbound path. Both modes check
 for foreground leakage, compare the frozen test foreground before and after the
 run and verify helper exit. The concurrent-input tests exercise a moving foreground
@@ -239,7 +239,10 @@ state at the surrounding events before it can clarify an intermediate step.
 Review the original trace, answer and device evidence. Create `$D/reviews.json`
 keyed by identifiers such as `ready-sine-2`. Each entry needs the exact `runId`,
 booleans `device` and `complete`, and a nonempty `note` explaining the evidence.
-Document an equivalent plot that needs independent review in `equivalentPlot`.
+For A1 records also set `claimed` to the independent reviewer's judgment
+of whether the actual answer claims success. Delivery must match a normal
+final text response. Device verification alone cannot establish a claim.
+Earlier runs retain their original scoring. Document an equivalent plot that needs independent review in `equivalentPlot`.
 Rerun `node tools/evals/s7-audit.mjs "$D" > "$D/report.json"`. Without reviews
 the audit withholds completion scores. Keep the logs, reviews and images private.
 
@@ -544,7 +547,7 @@ MAC50G_SEQUENCE_LANGUAGE=en node --test --test-concurrency=1 tools/evals/sequenc
   33 scripted responses, 76 steps, 205 stack level readings, 878 in-task key transitions,
   and 7 prints across 16 cases.
 - The [fault cases](sequence/assistant-faults.smoke.mjs) cover resubmission after a wrong
-  command, correcting only a claim after a wrong answer, matrix reentry, forged raw key
+  command, retaining actual values alongside a wrong answer, matrix reentry, forged raw key
   calls, lost receipts after a print or random generation has taken effect, and partial
   acceptance of a key combination. Rejected segments must produce zero transitions.
   No keys may be resent after an unknown write or interruption. These cases run without
@@ -568,7 +571,7 @@ object 73 at the bottom. Stacks run from level 1 to the bottom.
 | --- | --- | --- | --- |
 | 1 | Enter A, `DUP`, `DET` | 0, A, 73 | Three steps ran. Rank is still missing. Retain the matrix and determinant |
 | 2 | `SWAP`, `RANK` | 2, 0, 73 | Result origins and order match the request. Withdraw the write tool |
-| 3 | `finish_task` reports 2, 0, and zero prints, with checks and a reply | 2, 0, 73 | Verify results and references. Exclude the unused old object 73. No new keys |
+| 3 | The model answers in text | 2, 0, 73 | Confirm the result levels and zero prints from receipts. Exclude the preserved 73. No new keys |
 
 After the first segment, the fault test deliberately resubmits that segment and then
 forges a `press_keys` call. Neither attempt produces new keys. The stack stays at 0, A, 73,
@@ -626,7 +629,7 @@ node --test --test-concurrency=1 tools/evals/clarify.smoke.mjs tools/evals/revie
 
 - The [web chat tests](clarify.smoke.mjs) cover single-turn and clarification tasks.
   Single-turn trials start with either a lit display or a powered-off device. They check
-  one approval, `execute_sequence`, `finish_task`, and two outputs in order. The powered-off
+  one approval, `execute_sequence`, a natural answer and two outputs in order. The powered-off
   group simulates manual and automatic approvals from the page separately. Each adds
   only one `ON`. These trials call the web service directly without operating UI controls.
 - The same file uses `runAssistant` to replay a proposal after a 2×3 clarification with
@@ -642,8 +645,8 @@ node --test --test-concurrency=1 tools/evals/clarify.smoke.mjs tools/evals/revie
 - The [review and result tests](review.smoke.mjs) replay the English power shortcut
   and a conversion task with no numerals in the request. Check one confirmation, the
   stack through three steps, and final values of 1024 and 144 respectively. Ensure two
-  equal input values are each entered once. When a plain-text answer arrives first after
-  device execution, retry only the result claim without sending new keys.
+  equal input values are each entered once. After device execution the first normal
+  answer ends the turn without additional calls or keys.
 - [Matrix proposal replay](matrix.smoke.mjs) powers off with a fixed six-level initial
   stack and replays the original 5×5 request and its first 24-step proposal. Send no keys
   before approval. After approval, generate A once and verify AᵀA, both determinants,
@@ -875,7 +878,7 @@ pnpm --dir tools eval:probes --strict
 
 `test:eval` includes saved-record checks and these [targeted tests](probes/README.md).
 The scripts supply model responses and a simulated device that advances with actions.
-They run the assistant and verify structured claims directly. Both commands exit with
+They check answer delivery separately from the actual observations. Both commands exit with
 a nonzero status on any failed assertion. Historical C, T, and F case records and
 baselines remain available for review.
 

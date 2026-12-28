@@ -48,6 +48,9 @@ export interface SandboxOwner { conversation: string; task: number }
 export type Scope = Pick<NativeFrame, 'role' | 'conversation' | 'task' | 'instance' | 'session' | 'revision' | 'sequence'>;
 export interface SandboxEvidence {
   attempt: number;
+  restores?: number;
+  restarts?: number;
+  newPrinterBytes?: number;
   algebraicValue?: string;
   receipt?: string;
   evaluation?: NativeFrame['evaluation'];

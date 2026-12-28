@@ -6,7 +6,7 @@ import { emptyHandbook } from '../../packages/mac50g-agent/dist/src/handbook-con
 import { entryKeys } from '../../packages/mac50g-agent/dist/src/rpn-entry.js'
 import { readSequenceSnapshot } from '../../packages/mac50g-agent/dist/src/sequence/readback.js'
 import { edgeList, inspect, taps, unlocked } from './trial-device.mjs'
-import { finishArgs } from './finish-fixture.mjs'
+import { answerText } from './answer-fixture.mjs'
 
 export const limits = { maxDepth: 10, maxElements: 100, maxKeys: 256 }
 export const values = observation => observation.stack.levels.map(v => v.value)
@@ -75,14 +75,15 @@ export function conversation(client, edges) {
           controller.signal.throwIfAborted()
         }
         const submit = steps.length && rounds.length === 1
-        const name = submit ? 'execute_sequence' : 'finish_task'
-        assert.ok(names.includes(name), 'Missing permitted operation ' + name)
+        assert.ok(!names.includes('finish_task'))
         if (!submit) {
           assert.ok(claim, 'No additional model recovery request is allowed')
           assert.ok(!names.includes('execute_sequence'), 'Completed goals cannot operate the calculator again')
+          return { kind: 'final', text: answerText(claim, prints) }
         }
-        return { kind: 'tool_calls', calls: [{ id: 'call-' + rounds.length, name,
-          arguments: submit ? { steps } : finishArgs(claim, prints) }] }
+        assert.ok(names.includes('execute_sequence'))
+        return { kind: 'tool_calls', calls: [{ id: 'call-' + rounds.length, name: 'execute_sequence',
+          arguments: { steps } }] }
       },
     }
     const request = runAssistant({
@@ -101,7 +102,10 @@ export function conversation(client, edges) {
       result = await request
       if (claim) {
         assert.ok(result.verified, result.answer)
-        assert.equal(result.completion, 'complete')
+        assert.equal(result.answerDelivered, true)
+        assert.equal(result.answer, answerText(claim, prints))
+        assert.deepEqual(result.values, claim)
+        assert.equal(result.prints, prints)
       } else assert.equal(result.verified, false)
       if (!lose) assert.deepEqual(result.keys, expected.flat(), result.answer)
     }

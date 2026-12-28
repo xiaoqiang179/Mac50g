@@ -6,7 +6,8 @@ import type { SandboxEvidence } from './receipt.js';
 // A source excerpt or recovery history cannot become a device receipt.
 export class SandboxMemory {
   private sources = new Map<string, unknown>();
-  private faults: { attempt: number; operation?: string; body?: string; before?: string; error: string }[] = [];
+  private faults: { attempt: number; operation?: string; evaluation?: SandboxEvidence['evaluation'];
+    before?: string; error: string }[] = [];
   private recovery?: { fromAttempt: number; receipt: string; checkpoint?: string };
   private notes: { exchange: number; observation: object }[] = [];
   private exchanges = 0;
@@ -19,7 +20,7 @@ export class SandboxMemory {
     }
   }
 
-  observe(action: string, operation: string | undefined, body: string | undefined, prior: SandboxEvidence | undefined,
+  observe(action: string, operation: string | undefined, text: string | undefined, prior: SandboxEvidence | undefined,
       frame: Awaited<ReturnType<SandboxAttempt['perform']>>) {
     if (action === 'restore' || action === 'restart') {
       // Drop abandoned tool exchanges, including their replay fields, paper and receipt identifiers.
@@ -31,11 +32,13 @@ export class SandboxMemory {
         ? { fromAttempt: frame.attempt - 1, receipt: frame.receipt, checkpoint: frame.checkpoint } : undefined;
     }
     if (frame.receipt && frame.outcome === 'romError' && frame.display?.kind === 'error' && frame.display.text) {
-      this.faults.push({ attempt: frame.attempt, operation, body, before: prior?.display?.text.slice(-320),
+      this.faults.push({ attempt: frame.attempt, operation, evaluation: frame.evaluation,
+        before: prior?.display?.text.slice(-320),
         error: frame.display.text.slice(0, 320) });
     }
-    const observation = { action, operation, body, receipt: frame.receipt, checkpoint: frame.checkpoint,
-      outcome: frame.outcome, confirmed: action === 'run' ? frame.confirmed : undefined,
+    // Keep submitted text distinct from the compiled operand captured at EVAL.
+    const observation = { action, operation, text, evaluation: frame.evaluation, receipt: frame.receipt, checkpoint: frame.checkpoint,
+      outcome: frame.outcome, confirmed: frame.confirmed,
       screen: frame.display?.text.slice(-220), addedBytes: frame.printer?.addedBytes };
     this.notes.push({ exchange: this.exchanges, observation });
     if (frame.receipt && frame.receipt === this.recovery?.receipt) {

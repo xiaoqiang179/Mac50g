@@ -67,8 +67,3 @@ export class PrivateROM implements SandboxConnection {
     return result;
   }
 }
-
-export function claim(receipt: string) {
-  return { receipt, values: ['5'], printed: false, answer: 'The value is {{f1}}.',
-    checks: [{ status: 'met', evidence: [receipt], finding: 'Measured {{f1}}.', requirement: 'Find the value' }] };
-}

@@ -8,7 +8,7 @@ import { runAssistant } from '../packages/mac50g-agent/dist/src/assistant.js'
 import { createCheckpoint } from '../packages/mac50g-agent/dist/src/checkpoint.js'
 import { withHost } from './host.mjs'
 import { runBatch } from './agent.mjs'
-import { finishArgs } from './sequence/finish-fixture.mjs'
+import { answerText } from './sequence/answer-fixture.mjs'
 import { taps } from './sequence/trial-device.mjs'
 import { load, summary } from './score.mjs'
 import { renderReport } from './report.mjs'
@@ -22,19 +22,21 @@ function scripted(steps) {
   return {
     name: 'script',
     async complete({ tools, messages }) {
-      let action = steps[count++]
-      // Derive claims from the returned targets. Read-only tasks report the full existing stack
+      const action = steps[count++]
+      assert.ok(!tools.some(t => t.name === 'finish_task'))
+      // Derive the answer from observed levels. Read-only tasks report the full existing stack
       // so an old value cannot pass as a new result.
-      if (action === 'report') {
+      if (action === 'report' || action === 'product') {
         const result = JSON.parse(messages.at(-1).content[0].text)
         const levels = result.status === 'completed' ? result.stack.levels.slice(0, 1) : result.stack.levels
-        action = { name: 'finish_task', arguments: finishArgs(levels.map(l => l.value)) }
+        const text = action === 'product' ? 'The product is ' + levels[0].value + '.' : answerText(levels.map(l => l.value))
+        return { kind: 'final', text }
       } else if (action === 'reportPrint') {
-        // Printing an existing object adds no level. Claim one copy only after observing fresh paper.
+        // Printing an existing object adds no level. Report only observed fresh paper.
         const result = JSON.parse(messages.at(-1).content[0].text)
         assert.equal(result.status, 'completed')
         assert.ok(result.printer.available && result.printer.bytes > 0)
-        action = { name: 'finish_task', arguments: finishArgs([], 1) }
+        return { kind: 'final', text: answerText([], 1) }
       }
       assert.ok(tools.some(t => t.name === action.name))
       return { kind: 'tool_calls', calls: [{ ...action, id: 'step-' + count }] }
@@ -73,7 +75,7 @@ test('multiplication uses seven approved presses and preserves the bottom before
   const { row, evidence, review } = await checkTrial(t, 'basic-02', [multiply, 'report'])
   const end = evidence.turns[0]
   assert.equal(end.status, 'verified', end.answer)
-  assert.equal(end.completion, 'complete')
+  assert.equal(end.answerDelivered, true)
   assert.deepEqual(end.approvals.map(a => a.accepted), [true])
   assert.deepEqual(end.approvals[0].steps, multiply.arguments.steps)
   assert.ok(end.events.some(e => e.mcp === 'unlock_input' && e.ok))
@@ -90,11 +92,7 @@ test('multiplication uses seven approved presses and preserves the bottom before
 })
 
 test('quick-en approves the English request on the isolated ROM and verifies both stack levels', async t => {
-  const finish = { name: 'finish_task', arguments: {
-    values: ['408'], prints: 0, answer: 'The product is {{f1}}.',
-    checks: [{ requirement: 'Multiply 12 by 34', status: 'met', evidence: ['f1'], finding: 'The result is {{f1}}.' }],
-  } }
-  const { row, evidence, review } = await checkTrial(t, 'basic-02', [multiply, finish], 'quick-en')
+  const { row, evidence, review } = await checkTrial(t, 'basic-02', [multiply, 'product'], 'quick-en')
   const [turn] = evidence.turns
   assert.equal(evidence.language, 'en')
   assert.equal(turn.intent, "What's 12 times 34 on this calculator?")
@@ -103,7 +101,7 @@ test('quick-en approves the English request on the isolated ROM and verifies bot
   assert.deepEqual(row.turns[0].keys, keys)
   assert.deepEqual(turn.edges.map(e => (e.down ? '>' : '<') + e.key), taps(keys))
   assert.equal(turn.status, 'verified', turn.answer)
-  assert.equal(turn.completion, 'complete')
+  assert.equal(turn.answerDelivered, true)
   assert.equal(turn.answer, 'The product is 408.')
   assert.deepEqual(turn.after.stack.map(x => x.text), ['408', '73'])
   assert.deepEqual(turn.after.stack.slice(1), evidence.initial.stack)
@@ -125,7 +123,7 @@ test('multi-08 computes first and prints the previous top once, with independent
   assert.deepEqual(row.turns.map(turn => turn.keys), keys)
   for (const [index, turn] of evidence.turns.entries()) {
     assert.equal(turn.status, 'verified', turn.answer)
-    assert.equal(turn.completion, 'complete')
+    assert.equal(turn.answerDelivered, true)
     assert.deepEqual(turn.edges.map(e => (e.down ? '>' : '<') + e.key), taps(keys[index]))
     assert.deepEqual(turn.approvals.map(a => a.accepted), [true])
     assert.equal(turn.approvals[0].preservedDepth, index + 1)

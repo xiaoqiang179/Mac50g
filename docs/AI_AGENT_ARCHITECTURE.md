@@ -1,17 +1,18 @@
 # Calculator agent architecture
 
 **One model decides when to act, revise its plan, ask or answer.** The host
-executes authorized tools and reports device facts. The [target design](#model-directed-agent-loop)
-accepts a normal text answer on both paths. The [three-stage plan](#three-stage-implementation-plan)
-tracks the transition. No runtime changes have shipped under that plan.
+executes authorized tools and reports device facts. The [model-directed loop](#model-directed-agent-loop)
+accepts a normal text answer on both paths. See the [three-stage plan](#three-stage-implementation-plan)
+for verification and remaining work.
 
 <a id="从这里继续"></a>
 
 ## Current status
 
-The implemented baseline still requires `finish_task` for foreground answers
-and `finish_sandbox` for private answers. The [model-directed loop](#model-directed-agent-loop)
-describes how the model will revise its plan, consult manuals and answer.
+**A1 implemented.** The foreground and sandbox paths accept natural answers.
+Neither offers `finish_task` or `finish_sandbox`. The sandbox opens without a
+task declaration. A2 and A3 remain pending. Initial manual retrieval still
+runs automatically.
 
 The old executor was removed on 2026-12-26. **Both the development app and the local
 web UI use `execute_sequence` for foreground operations.** For an ordinary request,
@@ -34,7 +35,7 @@ choose the sandbox before touching the foreground. A live model explored the ROM
 consulted the manuals, recovered from an error and printed the corrected result
 privately. See [S5](#sandbox-implementation-plan) for the partial runs and limits
 of this evidence. Local state copying remains a separate native capability.
-After a verified run the user can [review a foreground proposal or open a
+With an eligible private result the user can [review a foreground proposal or open a
 separate document](#results-and-handoff). S6 used an offline planner and
 two real ROM instances. In the [S7 live series](../tools/evals/S7_RESULTS.md)
 the sandbox completed 8/15 trials from a ready RPN stack and 6/15 from
@@ -77,7 +78,7 @@ scenarios, then repeat the [release checks](#release-checklist).
 
 ## Model-directed agent loop
 
-**Design decision, 2026-12-28. Implementation pending.** The same model chooses
+**Design decision, 2026-12-28.** The same model chooses
 what to do next on the foreground and sandbox paths. The host exposes tools,
 enforces permissions, executes calls and reports what actually happened.
 The ROM performs calculations. Keep the existing single agent, device workers,
@@ -133,7 +134,7 @@ exhausted limits can end a run without an answer. Show the reason in the UI.
   original program body, empty-stack requirements and recovery strategy.
   A plan conveys no authority. Only the user can change the requested outcome.
 - **Tools and context.** Let the model consult the manuals on demand, including
-  before choosing a device. Return original passages, figures and physical PDF
+  before choosing a device (planned for A2). Return original passages, figures and physical PDF
   pages. A lookup neither selects a calculator nor grants device access.
   Offer reads, history, keys, UserRPL, checkpoints and foreground sequences
   according to access. Retain the latest screen, all six soft-key slots, known
@@ -186,11 +187,11 @@ exploration history. An unavailable handoff leaves the private answer visible.
 
 ## Three-stage implementation plan
 
-All three stages are pending. Keep the current runtime as the comparison baseline.
+A1 is implemented. Retain the pre-A1 revision `ae90c58` as a comparison baseline.
 The earlier [sequence migration](#refactoring-plan) and [sandbox stages](#sandbox-implementation-plan)
 retain their original results and release obligations.
 
-- [ ] **A1 — Accept natural answers and separate device evidence.**
+- [x] **A1 — Accept natural answers and separate device evidence.**
   Update the [provider adapter](../tools/packages/mac50g-agent/src/providers/sdk.ts),
   [shared loop](../tools/packages/mac50g-agent/src/sequence/loop.ts) and
   [sandbox controller](../tools/packages/mac50g-agent/src/sandbox/controller.ts).
@@ -209,6 +210,15 @@ retain their original results and release obligations.
   a retained program must remain distinguishable from execution on empty.
   Check that prose cannot approve writes, erase partial progress or issue a
   handoff ticket without supporting state.
+
+  **Evidence, 2026-12-28.** Four targeted DeepSeek V4 Flash trials on isolated
+  HP 50g ROMs delivered the exact final response. In all three sandbox trials
+  seven tools remained available when the model answered. The repair produced
+  19, the MODE task returned GRD and the checkpoint task printed 42 once.
+  The foreground trial reached 1 for sin(π/2) after two separately approved
+  batches. Its final response omitted the first approved route. No tools
+  remained after the supplement. These observations demonstrate delivery
+  and its limits. Generalization and comparative scoring await A3.
 
 - [ ] **A2 — Let the model choose how to explore and recover.**
   Replace automatic opening retrieval with model-selected manual access.
@@ -359,8 +369,8 @@ live model's success rate at planning on its own.
 
 ## Request lifecycle
 
-This diagram shows the current foreground implementation before A1 and A2.
-See [one decision per response](#one-decision-per-response) for the new loop.
+This example follows a foreground calculation through the
+[shared loop](#one-decision-per-response). A model can also answer without input.
 The [exploration loop](#exploration-loop) can return a result without sending
 any input to the foreground calculator.
 
@@ -381,7 +391,7 @@ Full stack at every step, final LCD, and new paper tape from this call
     ↓
 Model rereads the request and clarifications, checking each requirement and question
     ├─ More operations needed → submit only the remaining work for local checks
-    └─ Ready to answer → host verifies results and evidence references, then delivers the model's answer
+    └─ Ready to answer → deliver final text and show confirmed effects separately
 ```
 
 For a typical calculation, aim for two model responses. The first call receives the
@@ -421,9 +431,8 @@ An explicit request from the user takes precedence.
 
 Keep user messages, earlier replies, source passages, calculator readings and paper
 output in their original form. A [sequence receipt](#output-protocol) may include a
-localized diagnostic shared with the interface. A request to correct a failed
-`finish_task` check uses the English reason. The user and debugger retain the
-localized verdict.
+localized diagnostic shared with the interface. Host diagnostics and measured
+values stay separate from model-authored text.
 
 The [SDK tests](../tools/packages/mac50g-agent/test/context-trace.test.ts) inspect the
 serialized requests for each provider with HTTP intercepted. The
@@ -766,61 +775,25 @@ advance. Submitting the same faulty sequence initially returns `rejected` and
 
 ### Checking the original request and the answer
 
-**Current foreground protocol.** A1 retires this declaration and its
-correction step. The [target authorization rules](#permissions-and-handoff)
-retain the checks on any additional device operation.
+The [provider](../tools/packages/mac50g-agent/src/providers/sdk.ts) returns
+a final response only after a normal stop. The [loop](../tools/packages/mac50g-agent/src/sequence/loop.ts)
+forwards the answer unchanged. `answerDelivered` records that outcome independently
+of the device status. A plain response with no observation is `answered`.
+A passive inspection is `readback`. A partial or unknown outcome cannot become a
+verified operation through wording. A local stop or clarification carries its own status.
 
-When calling [`finish_task`](../tools/packages/mac50g-agent/src/sequence/dialogue.ts),
-the model checks each requirement in the original request and any clarification
-explicitly linked to it. These checks normally accompany the result declaration in
-one response. A final stack and print count alone are insufficient, as is prose alone.
+The [device checks](../tools/packages/mac50g-agent/src/task-verification.ts)
+derive measured values, print counts and action order from the confirmed
+execution. The model sees the cumulative summary including the step where
+each action took effect. It compares these facts with the original request,
+reports limitations and decides when to answer. A `verified` device status
+does not certify the interpretation, coverage or accuracy of the answer.
+Older traces retain their historical `completion` and `checks` fields.
 
-| Field | Contents |
-| --- | --- |
-| `values`, `prints` | Raw result values by level and the total number of prints for the whole task. A passive read reports only the stack at the time of the read, with no new prints. |
-| `checks` | For each item, the original `requirement`, assessed `status`, references to receipts in `evidence`, and a conclusion or gap in `finding`. |
-| `answer` | The model's answer to the user. Address each requested result and verification, distinguishing calculator readings from conclusions drawn from them. |
-| `requestSupplement` | Optional. Once the approved sequence is complete, the model may request one additional proposal if a specific device operation requested by the user remains undone. |
-
-Evidence must come from confirmed facts for this task. `sN` denotes step N across
-the whole task, `sN.M` denotes level M after that step, `fM` denotes level M of
-the declared result, and `pN` denotes verified print N. The references `final`,
-`lcd`, and `preserved` denote the final stack, final display, and preservation of
-the entire previous stack. Numbering starts at 1.
-
-The model can insert observed values with `{{sN.M}}` and `{{fM}}`. The host expands
-placeholders once and never interprets text inside a value. The answer may use
-`values` directly once each level is verified. For intermediate values, a check must
-cite the exact level. Each `finding` may expand only its own references. A step
-reference and a final reference are interchangeable only when the last step's
-readback matches the same level of the final stack. References to other steps,
-existing objects, or equal values at different levels cannot be substituted.
-Missing, unknown, or out-of-range references cannot be expanded. Allow one correction
-to an invalid declaration within budget. Never replay a confirmed operation.
-
-After execution the tool description includes `actions` for this task. It lists
-actions that took effect by cumulative step number. When raw keys span steps, a step
-with no completed action has an empty entry. The list omits approved but unexecuted
-actions, arguments, and plans for other tasks. The model checks action timing and
-output order separately against the request. It must report any ordering condition
-that was already violated. Repeating the operation cannot repair it. Put reference
-IDs in the checks and use the expanded values to explain the conclusion in the answer.
-
-Every item marked `met` needs a reference. Any `missing` item makes the overall
-self-assessment `partial`. Otherwise any `uncertain` item makes it `uncertain`.
-Only a fully satisfied set is `complete`. Establishing that a relation is false
-can still complete a verification. Record device verification (`verified`) separately
-from model self-assessment (`completion`). The host checks effects, raw values, and
-the existence of references. It cannot guarantee that the model identified every
-requirement, cited relevant facts, or drew correct conclusions in free text.
-
-If only an explanation or conclusion is missing, the model answers directly from
-confirmed receipts. If an operation is missing, it marks the corresponding requirement
-`missing`, explains the completed work, and sets `requestSupplement`. The normal
-review path opens one additional `execute_sequence` proposal only after the original
-declaration passes verification and sufficient steps and model turns remain. Read-only
-requests, resumed tasks, corrections, and tasks with preset goals cannot add steps
-this way.
+After a completed foreground proposal, the ordinary review path can offer
+one additional `execute_sequence` directly if the step and call budgets allow.
+The model can answer immediately instead. Preset trials, read-only tasks
+and resumed work cannot add a supplemental proposal.
 
 [Supplemental preflight](../tools/packages/mac50g-agent/src/sequence/review.ts)
 derives cumulative effects from the original device state. It retains permissions
@@ -831,7 +804,7 @@ the same arguments. The proposal states how many steps have finished, lists only
 new operations and side effects, and shows the resulting levels for the entire
 task. Send additional keys only after separate approval and a fresh state check.
 Recheck the task against both sets of receipts together. If the proposal is rejected
-without sending keys, deliver the existing partial answer. If transmission is
+without sending keys, report the rejection and preserve the earlier receipts. If transmission is
 uncertain, stop and follow the recovery procedure to obtain the missing evidence.
 
 ## Authorization and recovery
@@ -1178,22 +1151,20 @@ The S5 adapter exposes the same observations from a clean conversation sandbox.
 
 **Available in S5**
 
-The following tool and verification rules describe the current sandbox.
-[A1](#three-stage-implementation-plan) retires its closing claim and startup
-goal. The program editor's `finish` operation still submits a draft to the ROM.
+A1 updates the original S5 protocol. The program editor's `finish` operation
+still submits a draft to the ROM. It does not end the agent turn.
 
 - The existing [sequence loop](../tools/packages/mac50g-agent/src/sequence/loop.ts)
   selects tools for one model at a time. The [sandbox controller](../tools/packages/mac50g-agent/src/sandbox/controller.ts)
   starts with `start_sandbox` and returns a fresh screen and physical legends.
   The model can use `search_manual`, `read_sandbox`, `sandbox_keys`,
-  `sandbox_program`, `sandbox_checkpoint` and `finish_sandbox`. It can also
-  ask a question or pause. Each reply selects one tool. No member of a parallel
+  `sandbox_program` and `sandbox_checkpoint`. It can also ask a question, pause
+  or answer directly. At most one tool runs per response. No member of a parallel
   group runs. A fully received invalid proposal can get two consecutive
   corrections and at most six in the same sandbox task. This covers missing
   or parallel calls, malformed arguments, unavailable tools and invalid call
   IDs. Report the current tools, charge the model usage and discard rejected
-  history. A valid call resets the consecutive count. A closing proposal
-  can only be corrected with another finish. Abort, truncation, transport
+  history. A valid call resets the consecutive count. Abort, truncation, transport
   failure, stale ownership and unknown device effects cannot enter this
   retry path. The foreground rules remain unchanged.
 - Validate [inputs](../tools/packages/mac50g-agent/src/sandbox/input.ts)
@@ -1218,55 +1189,38 @@ goal. The program editor's `finish` operation still submits a draft to the ROM.
   identical searches and persistent invalid proposals stop the loop. A new
   validated task renews emulator quotas. Restoring, restarting and retrying
   inside the same task retain them.
-- [Review the final claim](../tools/packages/mac50g-agent/src/sandbox/verification.ts)
-  against the latest complete receipt, exact decoded values or the submitted
-  ALG display value, new private printer bytes, recovery counts and active
-  references. When enabled, the one claim correction remains available
-  after invalid lookups. It cannot issue input. A value placeholder must
-  refer to an existing measurement. Distinguish an observation from verified input
-  and incomplete work. The host validates structured fields. The model judges
-  whether the original goals were met. Its prose and interpretation can still
-  disagree with the records.
+- The [current attempt](../tools/packages/mac50g-agent/src/sandbox/session.ts)
+  binds the latest stable observation to confirmed input. An unchanged read
+  or save can preserve it. Recovery invalidates the discarded branch.
+  Keep the latest receipt, display, stack or ALG scalar, recovery counts
+  and new paper bytes even when the answer omits them.
 
-**UserRPL execution evidence in the current sandbox**
+**UserRPL execution evidence**
 
-The model declares a program goal on opening the sandbox, including the
-original body for a repair, any empty-stack requirement and whether the
-user explicitly requires checkpoint recovery. Optional saves remain available.
-When recovery is required, report only live checkpoints saved by this task
-before the original failure. This declaration cannot dispatch keys
-or change after observing the result. The [native reader](../Sources/Mac50g/SandboxUserRPL.swift)
-checks the DOCOL object and visible body immediately before a confirmed
-unmodified EVAL tap, including a tap inside a batch. It records the number
-of objects below the program. Execution must end the confirmed batch for
-the final observation to attest to that particular EVAL.
+The [native reader](../Sources/Mac50g/SandboxUserRPL.swift) checks the
+compiled DOCOL object and its visible body before an unmodified EVAL tap.
+It records the gesture position and number of objects below the program.
+Only an EVAL that ends the confirmed batch can be linked to its final
+screen. An empty EVAL has no compiled operand. A retained object beneath a
+program remains visible in the depth measurement.
 
-The [program verifier](../tools/packages/mac50g-agent/src/sandbox/program-evidence.ts)
-requires a matching original fault before crediting a different successful
-body for a repair. A restore can retain only the diagnostic from the
-preceding attempt via a checkpoint saved before the fault. When requested,
-both executions must have zero objects below the program. The final raw
-stack must match the successful execution even if the model printed it
-separately. Undeclared compiled executions cannot certify a complete result.
-The model still interprets the task and judges the algorithm. The verifier
-cannot infer missing requirements or prove arbitrary prose from key events.
+The model can revise the program after a fault without declaring the task
+type or recovery method. The debugger retains actual observations in order.
+For foreground application, require a matching witnessed program, depth and
+confirmed evaluation before considering its supported operations.
 
 ### Results and handoff
 
-The current S6 implementation offers delivery after a verified claim.
-[A1](#three-stage-implementation-plan) replaces that condition with an independent
-check of each action against live state. The approval and ownership rules
-below continue to apply.
-
-Label each receipt with its device role, instance, ROM session, conversation,
-task and state revision. The host verifies references against the active attempt
-and keeps sandbox evidence separate from foreground `finish_task` references.
+The [current session](../tools/packages/mac50g-agent/src/sandbox/session.ts)
+checks live ownership, confirmed activity and eligibility for each action.
+Receipt scope includes device role, instance, ROM session, conversation,
+task and state revision. Keep foreground and private receipts separate.
 The model checks the request against those observations. For a plot, inspect
 the entered expression, window and rendered curve. Opening the graph screen
 alone proves only navigation. State any gaps.
 
-**Implemented in S6.** Exploration always stays private. After
-structured verification, the [web host](../tools/packages/mac50g-agent/src/web.ts)
+**Implemented in S6 and updated in A1.** After a natural answer with an
+eligible private result, the [web host](../tools/packages/mac50g-agent/src/web.ts)
 can attach a single-use ticket to the live response. It belongs to the current
 conversation and sandbox revision, expires after ten minutes and is superseded
 by the next request. The user starts a separate local run. The server consumes

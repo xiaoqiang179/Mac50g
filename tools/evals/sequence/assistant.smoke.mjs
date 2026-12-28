@@ -8,7 +8,7 @@ import { createCheckpoint } from '../../packages/mac50g-agent/dist/src/checkpoin
 import { preflightSequence } from '../../packages/mac50g-agent/dist/src/sequence/preflight.js'
 import { sequenceRecordSchema } from '../../packages/mac50g-agent/dist/src/sequence/result.js'
 import { withHost } from '../host.mjs'
-import { finishArgs } from './finish-fixture.mjs'
+import { answerText } from './answer-fixture.mjs'
 import { fixture, scene, sequenceSuite } from './preflight-fixtures.mjs'
 import { matrix, verifyFinal } from './rom-assertions.mjs'
 import { sequenceTrial } from './trial-fixtures.mjs'
@@ -17,7 +17,7 @@ import { bytes, edgeList, inspect, taps, unlocked } from './trial-device.mjs'
 // Set MAC50G_SEQUENCE_LANGUAGE=en to run the English suite on its own isolated host.
 const { cases, language, version } = sequenceSuite(process.env.MAC50G_SEQUENCE_LANGUAGE)
 
-// The model copies claims only from the last tool result. Keep grading targets, values, and raw objects private.
+// The model reports only observed values and prints. Keep grading targets, values, and raw objects private.
 function scriptedProvider(query, submissions, trace, client) {
   return {
     name: 'script', model: 'sequence-trial',
@@ -63,7 +63,8 @@ function scriptedProvider(query, submissions, trace, client) {
       assert.equal(turn, submissions.length)
       const values = trace.replies.at(-1).result.stack.levels.slice(0, -1).map(item => item.value)
       const prints = trace.replies.flatMap(r => r.result.steps).filter(s => s.op.cmd === 'PR1').length
-      return call('verify', 'finish_task', finishArgs(values, prints, language))
+      assert.ok(!names.includes('finish_task'))
+      return { kind: 'final', text: answerText(values, prints, language) }
     },
   }
 }
@@ -106,7 +107,10 @@ async function exercise(client, edges, index) {
   await unlocked(client)
   assert.equal(result.verified, true, id + ' ' + result.answer)
   assert.equal(result.status, 'verified', id)
-  assert.equal(result.completion, 'complete', id)
+  assert.equal(result.answerDelivered, true, id)
+  assert.deepEqual(result.values, trace.replies.at(-1).result.stack.levels.slice(0, -1).map(l => l.value), id)
+  assert.equal(result.prints, steps.filter(step => step.cmd === 'PR1').length, id)
+  assert.equal(result.answer, answerText(result.values, result.prints, language), id)
   const recorded = checkpoint.snapshot()
   assert.equal(recorded.completed, steps.length, id)
   assert.deepEqual(recorded.keys, result.keys, id)

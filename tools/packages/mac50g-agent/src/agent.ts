@@ -3,19 +3,21 @@ import type { ConversationLog } from './conversation-log.js';
 import type { AgentEvent } from './events.js';
 import type { Language } from './language.js';
 import type { LLMProvider } from './providers/provider.js';
-import type { TaskReview, TaskStatus } from './task-verification.js';
+import type { TaskStatus } from './task-verification.js';
 
 export interface AgentOptions {
   /** Isolated evaluations can call the model with device access disabled. */
   deviceAccess?: 'enabled' | 'disabled';
   maxIterations?: number;
   timeoutMs?: number;
-  /** Corrections allowed when the declaration conflicts with a receipt. Defaults to one. */
-  verificationRetries?: number;
   vision?: boolean;
 }
 
-export interface AgentResult extends Partial<TaskReview> {
+export interface AgentResult {
+  /** Normal visible model text ended this turn. Device facts are independent. */
+  answerDelivered?: boolean;
+  values?: string[];
+  prints?: number;
   /** Private observations can never supply foreground keys, stack ownership or permission. */
   sandbox?: import('./sandbox/receipt.js').SandboxEvidence;
   /** The run reached the device boundary without connecting or executing anything. */
@@ -25,14 +27,11 @@ export interface AgentResult extends Partial<TaskReview> {
   displayText?: string;
   stack?: { objectType?: string; text?: string };
   status?: TaskStatus;
-  /**
-   * Device effects match the declaration. The model reports coverage of the request separately in
-   * completion.
-   */
+  /** Only confirmed device operations can set this flag. It never grades the prose. */
   verified: boolean;
   /** A nonempty screen or stack was read. This alone cannot establish that the answer matches. */
   readBack: boolean;
-  /** Set only when complete readback contradicts the declaration. */
+  /** Set only when complete readback contradicts expected device effects. */
   mismatch: boolean;
   toolCallCount: number;
 }

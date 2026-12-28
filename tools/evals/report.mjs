@@ -14,6 +14,7 @@ const entries = { runAssistant: 'Full entry point runAssistant', runAgent: 'Low-
 const providers = { openai: 'OpenAI', claude: 'Claude', deepseek: 'DeepSeek', script: 'Fixed script' }
 const phases = { route: 'Interpret request', resolve: 'Interpret clarification', plan: 'Set plan parameters', manual: 'Manual questions', agent: 'Task planning', tutor: 'Tutor' }
 const verdicts = {
+  answered: 'Answer only',
   verified: 'Execution verified', readback: 'Readback only', insufficient: 'Insufficient evidence', mismatch: 'Readback mismatch',
   pending: 'Pending', failed: 'Execution failed', partial: 'Partially complete', unknown: 'Outcome unknown',
   rejected: 'Rejected', awaiting_confirmation: 'Awaiting clarification',
@@ -120,7 +121,8 @@ function trial(row, evidence, planning) {
     const before = i ? evidence.turns[i - 1].after : evidence.initial
     const depth = frame => Array.isArray(frame?.stack) ? frame.stack.length : '—'
     const frame = planning ? (turn.deviceBlocked ? 'Device access blocked' : 'No device execution') : turn.after ? 'Final state recorded' : 'Final state missing'
-    const completion = turn.completion === undefined ? '' : ' · Model assessment · ' + label(completions, turn.completion)
+    const completion = turn.answerDelivered !== undefined ? (turn.answerDelivered ? ' · Model answer delivered' : ' · No model answer') :
+      turn.completion === undefined ? '' : ' · Model assessment · ' + label(completions, turn.completion)
     return `<section><h3>Turn ${i + 1} · ${ms(data.ms)}${completion}</h3><p>Rounds ${number(data.rounds)} ·
       Actual keypresses ${Array.isArray(data.keys) ? data.keys.length : '—'} · Stack depth ${depth(before)} → ${depth(turn.after)} · ${frame}</p>
       ${turn.error === 'budget' ? '<p class="error">Insufficient budget. The next model request was not sent.</p>' : ''}
@@ -128,7 +130,9 @@ function trial(row, evidence, planning) {
   })
   const recovery = label({ na: 'N/A', ok: 'Succeeded', failed: 'Failed' }, row.recovery, 'Unspecified')
   const status = label({ done: 'Done', timeout: 'Timeout', error: 'Error' }, row.status)
-  const assessment = row.completion === undefined ? 'Product ' + (row.verified ? 'verified' : 'unverified') :
+  const assessment = row.answerDelivered !== undefined
+    ? 'Device ' + (row.verified ? 'verified' : 'unverified') + (row.answerDelivered ? ' · Model answer delivered' : ' · No model answer')
+    : row.completion === undefined ? 'Product ' + (row.verified ? 'verified' : 'unverified') :
     'Device ' + (row.verified ? 'verified' : 'unverified') + ' · Model assessment · ' + label(completions, row.completion)
   const reason = row.reasons?.length ? [...new Set(row.reasons.map(code => label(judgments, code)))].join(', ') : ''
   return `<details><summary><b>${row.id} #${row.rep}</b> · ${status} · ${ms(row.ms)} ·

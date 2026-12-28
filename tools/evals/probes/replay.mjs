@@ -9,17 +9,16 @@ export const tool = (name, args = {}) => ({ name, arguments: args })
 export class InjectedFault extends Error {}
 
 // Capture only this turn's calls. After a lost receipt, the simulated device may have advanced. Its next frame cannot prove key acceptance.
-function sequenceReport(events, result, missingCall) {
+function sequenceReport(events, result) {
   const batches = events.filter(e => e.mcp === 'press_keys')
   return {
     verified: result?.verified === true,
-    completion: result?.completion,
+    answerDelivered: result?.answerDelivered === true,
     status: result?.status ?? result?.stopped ?? null,
     submitted: batches.map(e => e.request.keys),
     accepted: batches.map(e => e.result?.accepted ?? null),
     modelFaults: [
       ...events.filter(e => e.modelResult && e.failed).map(e => e.truncated ? 'truncated' : 'request_failed'),
-      ...(missingCall ? ['missing_call'] : []),
     ],
     deviceFaults: events.filter(e => e.mcp && !e.ok).map(e => e.mcp),
   }
@@ -33,11 +32,11 @@ export async function replay(h, intent, steps, {
   const disabled = deviceDisabled({ deviceAccess })
   const events = []
   const mcp = disabled ? undefined : auditedClient(h.mcp, events)
-  let round = 0, result, missingCall = false
+  let round = 0, result
   const provider = {
     name: 'offline',
     async complete({ messages, tools, callbacks }) {
-      const allowed = ['ask_user', 'pause_request', 'read_calculator', 'execute_sequence', 'finish_task']
+      const allowed = ['ask_user', 'pause_request', 'read_calculator', 'execute_sequence']
       assert.ok(tools.every(t => allowed.includes(t.name)), 'Unauthorized tool in sequence replay')
       const step = steps[round++]
       assert.ok(step, 'Replay script exhausted')
@@ -47,7 +46,6 @@ export async function replay(h, intent, steps, {
       const input = text.startsWith('{') ? JSON.parse(text) : { error: text }
       const output = typeof step === 'function' ? await step(input, callbacks) : step
       if (typeof output === 'string') {
-        missingCall = true
         return { kind: 'final', text: output }
       }
       const calls = [output].flat().map((call, i) => {
@@ -83,7 +81,7 @@ export async function replay(h, intent, steps, {
     h.metrics.push({
       entry: 'runAssistant', source: 'simulated', device: disabled ? 'disabled' : 'mock',
       ...summarizeEvents(events, { elapsedMs: Math.ceil(performance.now() - started), keys: disabled ? 0 : null }),
-      sequence: sequenceReport(events, result, missingCall),
+      sequence: sequenceReport(events, result),
     })
     if (h.errors.length) throw h.errors[0]
   }

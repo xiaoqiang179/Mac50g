@@ -3,8 +3,7 @@ import { test } from 'node:test';
 import { SandboxFailure } from '../src/sandbox/client.js';
 import { retainAlgebraicValue, type NativeFrame } from '../src/sandbox/receipt.js';
 import { SandboxSession } from '../src/sandbox/session.js';
-import { reviewSandbox } from '../src/sandbox/verification.js';
-import { PrivateROM, claim } from './sandbox-fixture.js';
+import { PrivateROM } from './sandbox-fixture.js';
 
 const enter = { action: 'run' as const, segments: [{ gestures: [{ key: 'enter' as const }] }] };
 
@@ -23,17 +22,12 @@ test('accept a confirmed ALG scalar without manufacturing a stack or a foregroun
   const turn = new SandboxSession(native).begin();
   const before = await turn.perform({ action: 'start' });
   assert.equal(before.algebraicValue, undefined);
-  assert.equal(reviewSandbox(turn, claim(before.receipt!)), undefined);
+  assert.equal(turn.deviceStatus, 'readback');
   const result = await turn.perform(enter);
   assert.equal(result.algebraicValue, '5');
   assert.equal(result.stack, null);
-  assert.equal(turn.delivery(['5'])?.application, undefined);
-  const answer = claim(result.receipt!);
-  assert.equal(reviewSandbox(turn, answer)?.answer, 'The value is 5.');
-  for (const values of [[], ['05'], ['6'], ['5', '5']]) {
-    assert.equal(reviewSandbox(turn, { ...answer, values, answer: 'Read the display.',
-      checks: [{ ...answer.checks[0], finding: 'Inspected.' }] }), undefined);
-  }
+  assert.equal(turn.delivery()?.application, undefined);
+  assert.equal(turn.deviceStatus, 'verified');
   const observed = await turn.perform({ action: 'observe' });
   assert.equal(observed.algebraicValue, '5');
   const saved = await turn.perform({ action: 'save' });
@@ -41,7 +35,7 @@ test('accept a confirmed ALG scalar without manufacturing a stack or a foregroun
   const restored = await turn.perform({ action: 'restore', checkpoint: saved.checkpoint });
   assert.equal(restored.algebraicValue, undefined);
   assert.equal(restored.stack, null);
-  assert.equal(reviewSandbox(turn, { ...claim(restored.receipt!), restores: 1 }), undefined);
+  assert.equal(turn.deviceStatus, 'readback');
 });
 
 test('a verified ALG mode observation needs no scalar but an unfinished entry cannot certify completion', async () => {
@@ -52,12 +46,11 @@ test('a verified ALG mode observation needs no scalar but an unfinished entry ca
     if (input.action === 'run') frame.display!.kind = 'entry';
   };
   const turn = new SandboxSession(native).begin();
-  const before = await turn.perform({ action: 'start' });
-  const mode = (receipt: string) => ({ receipt, values: [], printed: false, answer: 'The mode is ALG.',
-    checks: [{ status: 'met', evidence: [receipt], finding: 'ALG', requirement: 'Read the mode' }] });
-  assert.equal(reviewSandbox(turn, mode(before.receipt!))?.status, 'readback');
-  const pending = await turn.perform(enter);
-  assert.equal(reviewSandbox(turn, mode(pending.receipt!)), undefined);
+  await turn.perform({ action: 'start' });
+  assert.equal(turn.deviceStatus, 'readback');
+  await turn.perform(enter);
+  assert.equal(turn.deviceStatus, 'partial');
+  assert.equal(turn.delivery(), undefined);
 });
 
 test('never inherit an ALG scalar across a changed bitmap, an input or a new attempt', () => {

@@ -172,8 +172,8 @@ async function runTrial(task, row, provider, {
       const mcp = disabled ? null : auditedClient(client, turn.events)
       metrics.rounds = 0
       row.verified = false
-      // Like device verification, the summary uses the final turn only. Separate evidence retains earlier self-assessments.
-      delete row.completion
+      // Delivery belongs to this turn. Score actual device effects independently.
+      row.answerDelivered = false
       const started = performance.now()
       try {
         const result = await runAssistant({
@@ -211,9 +211,7 @@ async function runTrial(task, row, provider, {
         }
         if (disabled) turn.deviceBlocked = result.deviceBlocked === true
         turn.verified = row.verified = result.verified === true
-        if (result.completion !== undefined) turn.completion = row.completion = result.completion
-        // Per-item details may include device text. Keep them local and use fixed categories in review sheets and reports.
-        if (result.checks) turn.checks = structuredClone(result.checks)
+        turn.answerDelivered = row.answerDelivered = result.answerDelivered === true
         history.push({ role: 'user', content: intent }, { role: 'assistant', content: result.answer })
       } catch (error) {
         row.status = error.reason === 'timeout' || turn.stop === 'timeout' ? 'timeout' : 'error'

@@ -7,7 +7,7 @@ import { emptyHandbook } from '../src/handbook-content.js';
 import { ModelError } from '../src/providers/models.js';
 import type { LLMResponse, LLMProvider, ToolCall } from '../src/providers/provider.js';
 import type { SequenceTrial } from '../src/sequence/dialogue.js';
-import { claimFor, fixture, operations } from './sequence-host.js';
+import { answerText, fixture, operations } from './sequence-host.js';
 import { idle } from './sequence-sample.js';
 
 type Request = Parameters<LLMProvider['complete']>[0];
@@ -16,7 +16,7 @@ const tool = (name: string, args: ToolCall['arguments'], id = name): LLMResponse
   kind: 'tool_calls', calls: [{ name, arguments: args, id }], replay: { reasoningContent: 'opaque-signature' },
 });
 const submit = (steps: unknown[] = operations, id = 'submit') => tool('execute_sequence', { steps }, id);
-const finish = (values = ['4'], prints = 0, id = 'claim') => tool('finish_task', claimFor(values, prints), id);
+const answer = answerText('相加得到 4。');
 const ask = tool('ask_user', { question: '还缺一个输入值，请补充。' });
 const pause = tool('pause_request', { reason: 'mixed' });
 const read = tool('read_calculator', {});
@@ -65,9 +65,12 @@ test('Two model replies complete retrieval, proposal, execution, and verificatio
   const result = await s.run([request => {
     request.callbacks?.onTextDelta?.('已经打印了 999');
     return submit();
-  }, finish()]);
+  }, answer]);
   assert.equal(result.status, 'verified');
-  assert.equal(result.answer, '4');
+  assert.equal(result.answer, '相加得到 4。');
+  assert.equal(result.answerDelivered, true);
+  assert.equal(result.toolCallCount, 1);
+  assert.deepEqual(result.values, ['4']);
   assert.equal(result.verified, true);
   assert.deepEqual(s.queries, [s.trial.task!.permit.intent]);
   assert.deepEqual(s.openings, [1]);
@@ -76,6 +79,7 @@ test('Two model replies complete retrieval, proposal, execution, and verificatio
   for (const request of s.requests) {
     assert.doesNotMatch(JSON.stringify(request), /"permit"|sessionID|rawBase64|nibblesBase64|local-only|interpret_request|execute_plan|press_keys/);
     assert.match(JSON.stringify(request.messages[0]), /handbook-figure/);
+    assert.doesNotMatch(JSON.stringify(request), /finish_task|finish_sandbox|requestSupplement/);
   }
   const [user, assistant, reply] = s.requests[1].messages;
   assert.deepEqual(user, s.requests[0].messages[0]);
@@ -84,7 +88,7 @@ test('Two model replies complete retrieval, proposal, execution, and verificatio
   assert.deepEqual(reply.content.map(x => x.type), ['text', 'image']);
   assert.ok(!s.requests[1].tools.some(t => t.name === 'execute_sequence'));
   assert.ok(s.requests.every(r => !r.tools.some(t => t.name === 'read_recap')));
-  assert.ok(s.events.every(e => !('text' in e)), 'Unverified text must stay out of the UI stream');
+  assert.ok(s.events.every(e => !('text' in e)), 'Drafts must stay out of the UI stream');
   assert.doesNotMatch(JSON.stringify(s.events), /已经打印了 999|pngBase64|rawBase64|local-only/);
   assert.deepEqual(s.checkpoint.snapshot().keys, result.keys);
   assert.equal(s.checkpoint.snapshot().completed, 3);
@@ -98,9 +102,13 @@ test('Two model replies complete retrieval, proposal, execution, and verificatio
 test('Isolated read-only tasks expose no lock, old tape, or write tools even when asked to calculate', async () => {
   const s = await setup();
   s.trial.readOnly = true;
-  const result = await s.run([read, finish(['7'])]);
-  assert.equal(result.answer, '7');
-  assert.ok(result.verified);
+  const result = await s.run([read, answerText('栈顶是 7。')]);
+  assert.equal(result.answer, '栈顶是 7。');
+  assert.equal(result.status, 'readback');
+  assert.equal(result.answerDelivered, true);
+  assert.equal(result.verified, false);
+  assert.equal(result.readBack, true);
+  assert.equal(result.stack?.text, '7');
   assert.ok(s.requests.every(r => !r.tools.some(t => ['execute_sequence', 'read_recap'].includes(t.name))));
   assert.ok(s.f.log.every(c => ['get_status', 'read_stack_snapshot'].includes(c.name)));
   assert.doesNotMatch(JSON.stringify(s.requests), /rawBase64|paperID|local-only/);
@@ -128,7 +136,7 @@ test('Clarifications stay session-local, mixed requests preserve pending work, a
   ] });
   assert.equal(other.verified, false);
   assert.equal(s.openings.length, 0);
-  assert.equal((await s.run([submit(), finish()], { intent: '2' })).verified, true);
+  assert.equal((await s.run([submit(), answer], { intent: '2' })).verified, true);
   assert.equal(s.checkpoint.sequenceQuestion(), undefined);
   const calls = s.queries.length;
   for (const intent of ['/resume', '/manual', '/tutor', '停止', '/cancel']) await s.run([], { intent });
@@ -136,10 +144,11 @@ test('Clarifications stay session-local, mixed requests preserve pending work, a
   assert.equal(s.queries.length, calls);
 });
 
-test('Truncation, missing JSON, premature claims, arbitrary device tools, and mixed tool calls send no keys', async () => {
+test('Truncation, blank replies, arbitrary tools and parallel calls cannot deliver an answer or send keys', async () => {
   for (const action of [
-    { kind: 'final', text: '答案是4，已打印。' } as const,
-    finish(), tool('press_keys', { keys: ['one'] }), tool('execute_plan', {}), tool('read_recap', {}),
+    answerText('   '), { kind: 'tool_calls' as const, calls: [] },
+    (r: Request) => { r.callbacks!.onModelFinish!(true); return answerText('已打印。'); },
+    tool('finish_task', { values: ['4'] }), tool('press_keys', { keys: ['one'] }), tool('execute_plan', {}), tool('read_recap', {}),
     { kind: 'tool_calls' as const, calls: [
       { id: '1', name: 'execute_sequence', arguments: { steps: operations } },
       { id: '2', name: 'pause_request', arguments: { reason: 'mixed' } },
@@ -149,7 +158,8 @@ test('Truncation, missing JSON, premature claims, arbitrary device tools, and mi
     () => { throw Object.assign(Error('额度不足'), { reason: 'budget' }); },
   ]) {
     const s = await setup();
-    const result = await s.run([action]);
+    const result = await s.run([action], { options: { maxIterations: 1 } });
+    assert.notEqual(result.answerDelivered, true);
     assert.equal(result.verified, false);
     assert.doesNotMatch(result.answer, /已打印/);
     assert.equal(s.openings.length, 0);
@@ -160,7 +170,7 @@ test('Truncation, missing JSON, premature claims, arbitrary device tools, and mi
 test('Revise invalid commands without input and stop repeated errors without falling back to the old executor', async () => {
   const bad = (id: string) => submit([{ push: '2' }, { cmd: 'MISSING' }], id);
   const s = await setup();
-  const result = await s.run([bad('a'), submit(), finish()]);
+  const result = await s.run([bad('a'), submit(), answer]);
   assert.ok(result.verified);
   assert.deepEqual(s.f.press(), [['two', 'enter'], ['enter'], ['add']]);
   const stuck = await setup();
@@ -169,30 +179,33 @@ test('Revise invalid commands without input and stop repeated errors without fal
   assert.equal(stuck.requests.length, 2);
 });
 
-test('Submit only the missing suffix before meeting goals and correct only the declaration afterward', async () => {
+test('A preset trial can submit the remaining steps directly without resending the original prefix', async () => {
   const s = await setup();
-  const result = await s.run([submit(operations.slice(0, 2)), finish(['2']),
-    submit(operations.slice(2), 'fix'), finish(['4'], 0, 'correct')]);
+  const result = await s.run([submit(operations.slice(0, 2)), submit(operations.slice(2), 'fix'), answer]);
   assert.equal(result.status, 'verified');
+  assert.equal(result.answerDelivered, true);
   assert.deepEqual(s.f.press(), [['two', 'enter'], ['enter'], ['add']]);
-  const reminder = s.requests[2].messages.at(-1)!;
-  assert.equal(reminder.role, 'tool_result');
-  assert.match(String(reminder.content), /unverified.*original request.*receipts/);
-  assert.doesNotMatch(String(reminder.content), /\p{Script=Han}/u);
-  for (const language of ['en', 'zh-Hans'] as const) {
-    const wrong = await setup();
-    const failure = await wrong.run([submit(), finish(['9']), finish(['9'], 0, 'still-wrong')], { language });
-    assert.equal(failure.status, 'mismatch');
-    assert.match(failure.answer, language === 'en' ? /differ/ : /\p{Script=Han}/u);
-    const correction = wrong.requests[2].messages.at(-1)!;
-    assert.equal(correction.role, 'tool_result');
-    assert.match(String(correction.content), /differ from the calculator readback/);
-    assert.doesNotMatch(String(correction.content), /\p{Script=Han}/u);
-    assert.equal(wrong.f.press().length, 3);
-  }
+  assert.equal(s.requests.length, 3);
+  assert.equal(s.checkpoint.snapshot().completed, 3);
+
   const replay = await setup();
-  assert.equal((await replay.run([submit(), submit(operations, 'copy')])).verified, false);
+  const duplicate = await replay.run([submit(), submit(operations, 'copy')]);
+  assert.notEqual(duplicate.answerDelivered, true);
   assert.equal(replay.f.press().length, 3);
+});
+
+test('Prose cannot complete a partially executed trial or supply its missing steps', async () => {
+  const s = await setup();
+  const text = '我已完成相加，答案是 4。';
+  const result = await s.run([submit(operations.slice(0, 2)), answerText(text)]);
+  assert.equal(result.answer, text);
+  assert.equal(result.answerDelivered, true);
+  assert.equal(result.status, 'partial');
+  assert.equal(result.verified, false);
+  assert.equal(result.stack?.text, '2');
+  assert.equal(s.checkpoint.snapshot().completed, 2);
+  assert.notEqual(s.checkpoint.sequence.latest()?.verified, true);
+  assert.deepEqual(s.f.press(), [['two', 'enter'], ['enter']]);
 });
 
 test('Budget limits, disabled device access, and cancellation retain the measured prefix without automatic model retries', async () => {
@@ -204,7 +217,7 @@ test('Budget limits, disabled device access, and cancellation retain the measure
   assert.equal(partial.requests.length, 1);
   const stopped = await setup();
   const controller = new AbortController();
-  await assert.rejects(stopped.run([submit(), () => { controller.abort(); return finish(); }],
+  await assert.rejects(stopped.run([submit(), () => { controller.abort(); return answer; }],
     { signal: controller.signal }), { reason: 'cancelled', keys: ['two', 'enter', 'enter', 'add'] });
   assert.equal(stopped.f.press().length, 3);
   const revoked = await setup();
@@ -264,7 +277,7 @@ test('Clarifications extend only one pending request and a revision change durin
   const permit = s.trial.task!.permit;
   permit.intent = '求和\n重复相加\n2';
   permit.inputs = [{ value: '2' }];
-  assert.ok((await s.run([submit(), finish()], { intent: '2' })).verified);
+  assert.ok((await s.run([submit(), answer], { intent: '2' })).verified);
   await s.run([ask], { intent: '求和', sequenceTrial: trial });
   await s.run([ask], { intent: '改算平均数', sequenceTrial: trial });
   assert.equal(s.checkpoint.sequenceQuestion()?.original, '改算平均数');

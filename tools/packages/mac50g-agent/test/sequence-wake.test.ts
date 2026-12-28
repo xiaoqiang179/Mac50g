@@ -5,7 +5,7 @@ import { createCheckpoint } from '../src/checkpoint.js';
 import type { LLMResponse } from '../src/providers/provider.js';
 import type { SequenceProposal } from '../src/sequence/review.js';
 import { readSequenceSnapshot } from '../src/sequence/readback.js';
-import { claimFor, countedFixture, operations } from './sequence-host.js';
+import { answerText, countedFixture, operations } from './sequence-host.js';
 import { idle } from './sequence-sample.js';
 
 const call = (name: string, args: Record<string, unknown> = {}): LLMResponse => ({
@@ -13,7 +13,7 @@ const call = (name: string, args: Record<string, unknown> = {}): LLMResponse => 
 });
 const read = call('read_calculator');
 const submit = call('execute_sequence', { steps: operations });
-const finish = call('finish_task', claimFor(['4']));
+const answer = answerText('相加得到 4。');
 const intent = '输入 2，再与自身相加';
 
 async function setup() {
@@ -91,7 +91,7 @@ test('A calculator off at startup or after reading needs one approval for ON wit
         return serve(...args);
       };
     }
-    const result = await run(phase === 'off' ? [submit, finish] : [read, submit, finish]);
+    const result = await run(phase === 'off' ? [submit, answer] : [read, submit, answer]);
     assert.equal(result.status, 'verified', result.answer);
     assert.equal(reviews.length, 1);
     assert.equal(reviews[0].wake, phase === 'on' ? undefined : true);
@@ -130,10 +130,11 @@ test('Different wording about keeping power off shows the same wake proposal and
   }
 });
 
-test('Passive completion reports power-off without treating an empty claim as an empty stack', async () => {
+test('An answer after power-off observation cannot establish an empty stack', async () => {
   const { run, host, reviews } = await setup();
-  const result = await run([read, call('finish_task', claimFor([]))], '看一下栈，关机就算了');
-  assert.match(result.answer, /已关机/);
+  const result = await run([read, answerText('已关机。')], '看一下栈，关机就算了');
+  assert.equal(result.answer, '已关机。');
+  assert.equal(result.answerDelivered, true);
   assert.equal(result.verified, false);
   assert.equal(result.readBack, false);
   assert.equal(result.stack, undefined);
@@ -165,7 +166,7 @@ test('Refusal, early wake, identical reentry, or paper replacement prevents an e
       if (mode === 'reenter') host.reenter();
       if (mode === 'paper') host.frames[0].printer.paperID = 'other';
     };
-    const result = await run([submit, finish]);
+    const result = await run([submit, answer]);
     assert.equal(result.status, 'rejected');
     assert.equal(reviews.length, 1);
     assert.deepEqual(host.press(), []);
@@ -183,7 +184,7 @@ test('Stop without replay on lost ON receipts, wrong attribution, changed object
       if (mode === 'paper') host.frames[0].printer.paperID = 'other';
       if (mode === 'mode') host.frames[0].display.text = host.frames[0].display.text.replace('DEC', 'HEX');
     };
-    const result = await run([submit, finish]);
+    const result = await run([submit, answer]);
     assert.equal(result.status, mode === 'lost' || mode === 'batch' ? 'unknown' : 'partial', mode);
     const failure = events.find(e => e.name === 'execute_sequence')?.result as { error: { wake: string } };
     assert.equal(failure.error.wake, result.status === 'unknown' ? 'unknown' : 'sent', mode);

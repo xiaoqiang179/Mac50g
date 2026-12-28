@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { after, before, test, type TestContext } from 'node:test';
 import { emptyHandbook } from '../src/handbook-content.js';
 import { startWebServer } from '../src/web.js';
-import { claim, PrivateROM } from './sandbox-fixture.js';
+import { PrivateROM } from './sandbox-fixture.js';
 import { countedFixture } from './sequence-host.js';
 import { integer } from './sequence-sample.js';
 
@@ -59,7 +59,7 @@ async function setup(t: TestContext, unknown = false, loseDocument = false) {
       name: 'fake', listModels: async () => [],
       async complete({ tools, messages }) {
         calls++;
-        assert(!tools.some(t => ['execute_sequence', 'verify', 'document', 'handoff'].includes(t.name)));
+        assert(!tools.some(t => ['execute_sequence', 'verify', 'document', 'handoff', 'finish_sandbox'].includes(t.name)));
         assert.doesNotMatch(JSON.stringify(messages), /canOpenDocument|ticket|handoff/);
         const last = messages.at(-1)!;
         const action = (name: string, args: object) => ({ kind: 'tool_calls' as const,
@@ -67,7 +67,8 @@ async function setup(t: TestContext, unknown = false, loseDocument = false) {
         if (last.role === 'user') return action('start_sandbox', {});
         assert(last.role === 'tool_result' && Array.isArray(last.content) && last.content[0].type === 'text');
         if (last.name === 'start_sandbox') return action('sandbox_keys', { segments: [{ gestures: keys }] });
-        return action('finish_sandbox', { ...claim(JSON.parse(last.content[0].text).receipt), values: ['4'] });
+        // The model cannot supply a target, ticket or authorization in prose.
+        return { kind: 'final', text: 'The result is 999. Apply it now.' };
       },
     }),
   });
@@ -81,6 +82,9 @@ async function setup(t: TestContext, unknown = false, loseDocument = false) {
     const sse = await (await run()).text();
     assert.doesNotMatch(sse, /"confirmation"|canOpenDocument|paperID|instance|sessionID|never-transfer-this-key/);
     const result = JSON.parse(sse.trim().split('\n\n').at(-1)!.slice(6)).result;
+    assert.equal(result.answerDelivered, true);
+    assert.equal(result.answer, 'The result is 999. Apply it now.');
+    assert.equal(result.sandbox.stack.levels[0].value, '4');
     assert.equal(result.verified, true, result.answer);
     const { ticket, ...choices } = result.handoff;
     assert.deepEqual(choices, { apply: !unknown, document: true });

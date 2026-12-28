@@ -51,7 +51,6 @@ export class ModelProposalError extends ModelError {
   constructor(
     readonly issue: 'tool_not_available' | 'invalid_tool_arguments' | 'expected_one_call',
     readonly usage?: ModelUsage,
-    readonly offeredCalls: string[] = [],
   ) {
     super('model_request_failed', issue === 'expected_one_call' ? undefined :
       'The model returned an invalid tool call for ' +

@@ -5,7 +5,7 @@ import { runAssistant } from '../packages/mac50g-agent/dist/src/assistant.js'
 import { createCheckpoint } from '../packages/mac50g-agent/dist/src/checkpoint.js'
 import { withHost } from './host.mjs'
 import { cases } from './sequence/cases.mjs'
-import { finishArgs } from './sequence/finish-fixture.mjs'
+import { answerText } from './sequence/answer-fixture.mjs'
 import { fixture } from './sequence/preflight-fixtures.mjs'
 import { matrix, verifyFinal } from './sequence/rom-assertions.mjs'
 import { bytes, edgeList, inspect, taps, unlocked } from './sequence/trial-device.mjs'
@@ -50,17 +50,19 @@ for (const { title, intent, steps, stacks, keys } of [
         if (++requests === 1) {
           return { kind: 'tool_calls', calls: [{ id: 'run', name: 'execute_sequence', arguments: { steps } }] }
         }
-        assert.deepEqual(tools.map(tool => tool.name), ['finish_task'])
+        assert.ok(!tools.some(tool => tool.name === 'finish_task'))
         const receipt = JSON.parse(messages.at(-1).content[0].text)
         assert.equal(receipt.status, 'completed')
         assert.deepEqual(receipt.steps.map(s => s.stack.levels.map(l => l.value)), stacks)
         const values = receipt.stack.levels.map(l => l.value)
-        return { kind: 'tool_calls', calls: [{ id: 'finish', name: 'finish_task', arguments: finishArgs(values) }] }
+        return { kind: 'final', text: answerText(values, 0, 'en') }
       } },
     })
     assert.equal(result.verified, true, result.answer)
-    assert.equal(result.completion, 'complete')
+    assert.equal(result.answerDelivered, true)
     assert.deepEqual([approvals, requests], [1, 2])
+    assert.deepEqual(result.values, stacks.at(-1))
+    assert.equal(result.answer, answerText(result.values, 0, 'en'))
     const after = await inspect(client)
     assert.deepEqual(after.stack.levels.map(l => l.value), stacks.at(-1))
     assert.deepEqual(after.paper, before.paper)
@@ -68,7 +70,7 @@ for (const { title, intent, steps, stacks, keys } of [
   })
 })
 
-test('Q16 retries only a missing finish_task claim without regenerating the matrix or repeating either print', async t => {
+test('Q16 accepts the first natural answer without regenerating the matrix or repeating either print', async t => {
   await withHost(['seven', 'three', 'enter'], async (client, edges) => {
     const before = await inspect(client)
     const task = cases[15]
@@ -95,30 +97,30 @@ test('Q16 retries only a missing finish_task claim without regenerating the matr
         if (requests === 1) {
           return { kind: 'tool_calls', calls: [{ id: 'run', name: 'execute_sequence', arguments: { steps } }] }
         }
-        assert.deepEqual(tools.map(t => t.name), ['finish_task'])
+        assert.equal(requests, 2)
+        assert.ok(!tools.some(t => t.name === 'finish_task'))
         const receipts = messages.filter(m => m.role === 'tool_result')
         assert.equal(receipts.length, 1)
         const current = JSON.parse(receipts[0].content[0].text)
         assert.equal(current.status, 'completed')
-        if (requests === 2) {
-          confirmed = current
-          taken = edgeList(edges)
-          return { kind: 'final', text: '没有结构化收尾的正文' }
-        }
-        assert.deepEqual(current, confirmed)
-        assert.deepEqual(edgeList(edges), taken)
+        confirmed = current
+        taken = edgeList(edges)
         const values = confirmed.stack.levels.slice(0, -1).map(l => l.value)
-        return { kind: 'tool_calls', calls: [{ id: 'finish', name: 'finish_task', arguments: finishArgs(values, 2) }] }
+        return { kind: 'final', text: answerText(values, 2) }
       } },
     })
     assert.equal(result.verified, true, result.answer)
-    assert.equal(result.completion, 'complete')
-    assert.deepEqual([approvals, requests], [1, 3])
+    assert.equal(result.answerDelivered, true)
+    assert.deepEqual([approvals, requests], [1, 2])
+    assert.deepEqual(edgeList(edges), taken)
+    assert.equal(result.prints, 2)
     const after = await inspect(client)
     const generated = confirmed.steps.filter(s => s.op.cmd === 'RANM')
     assert.equal(generated.length, 1)
     verifyFinal(task, after.stack, matrix(generated[0].stack.levels[0].value))
     const [rank, det] = after.stack.levels.map(x => x.value)
+    assert.deepEqual(result.values, after.stack.levels.slice(0, -1).map(l => l.value))
+    assert.equal(result.answer, answerText(result.values, 2))
     assert.deepEqual(bytes(after.paper), Buffer.from(det + '\r\n' + rank + '\r\n'))
     assert.equal(after.identities.at(-1), before.identities[0])
     assert.deepEqual(edgeList(edges), taps(result.keys))

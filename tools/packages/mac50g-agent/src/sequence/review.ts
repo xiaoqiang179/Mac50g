@@ -52,7 +52,7 @@ export function reviewGuidance(cas: SequenceScene['cas']) {
       'Submit the full sequence for a single review only when the user requests action and all inputs are known.',
     'Respect limits on power-on, printing and random generation. If power-on is forbidden, read the display passively first. ' +
       'If the calculator is off and the user requested read-only access or forbade power-on, ' +
-      'call finish_task with values=[] and prints=0. Propose no operations in that case.',
+      'report the powered-off state without proposing operations.',
     'In all other cases with the calculator off, propose only steps independent of the existing stack. ' +
       'The host checks power-on separately and includes it in the review. Never send ON yourself.',
     'Preserve the values and order of all existing levels. Track stack effects at each step. Check the number and order of new results, ' +

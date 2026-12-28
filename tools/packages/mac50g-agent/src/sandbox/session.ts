@@ -5,8 +5,7 @@ import type { PaperSnapshot } from '../sequence/paper.js';
 import { SandboxFailure, type SandboxConnection } from './client.js';
 import { ApplicationCandidate, type SandboxApplication } from './application.js';
 import { evidenceFor, retainAlgebraicValue, verifyFrame, type NativeFrame, type SandboxEvidence, type Scope } from './receipt.js';
-import { checkpoint, empty, keyBatch, opening, program, type ProgramGoal } from './input.js';
-import { ProgramEvidence } from './program-evidence.js';
+import { checkpoint, empty, keyBatch, program } from './input.js';
 import type { ToolCall } from '../providers/provider.js';
 
 // One instance per trusted local conversation. There is deliberately no operation for importing a copy.
@@ -23,10 +22,10 @@ export class SandboxSession {
   constructor(private readonly connection: SandboxConnection,
     readonly conversation: string = randomUUID(), readonly access: 'explore' | 'inspect' = 'explore') {}
 
-  begin(goal?: ProgramGoal) {
+  begin() {
     if (this.retired || this.busy) throw new SandboxFailure('disconnected');
     const task = ++this.task;
-    return new SandboxAttempt(this, task, goal);
+    return new SandboxAttempt(this, task);
   }
 
   current(task: number) { return !this.retired && task === this.task; }
@@ -175,7 +174,7 @@ export interface DeviceAction {
 export function deviceAction(call: ToolCall): DeviceAction | undefined {
   const args = call.arguments;
   switch (call.name) {
-    case 'start_sandbox': if (opening.safeParse(args).success) return { action: 'start' }; break;
+    case 'start_sandbox': if (empty.safeParse(args).success) return { action: 'start' }; break;
     case 'read_sandbox': if (empty.safeParse(args).success) return { action: 'observe' }; break;
     case 'sandbox_keys': {
       const parsed = keyBatch.safeParse(args);
@@ -214,18 +213,24 @@ export class SandboxAttempt {
   scope?: Scope;
   legends?: NativeFrame['legends'];
 
-  readonly program: ProgramEvidence;
-  constructor(readonly session: SandboxSession, readonly task: number, goal?: ProgramGoal) {
-    this.program = new ProgramEvidence(goal);
-  }
+  private confirmedAction = false;
+
+  constructor(readonly session: SandboxSession, readonly task: number) {}
 
   current() { return this.session.current(this.task); }
   accepts(id: string) { return this.evidenceIDs.has(id); }
   receipts() { return Array.from(this.evidenceIDs); }
 
-  delivery(values: string[]): VerifiedSandbox | undefined {
-    if (!this.scope || !this.latest?.receipt || this.halted || !this.current() || this.session.access !== 'explore') return;
-    const application = this.candidate.proposal(this.latest, values);
+  // This status describes the last confirmed device activity, never the user's full task.
+  get deviceStatus() {
+    if (!this.current() || this.halted || !this.latest?.receipt) return 'unknown';
+    if (!this.inputs) return 'readback';
+    return this.confirmedAction ? 'verified' : 'partial';
+  }
+
+  delivery(): VerifiedSandbox | undefined {
+    if (!this.scope || !this.session.owns(this.scope) || !this.latest?.receipt || this.halted || !this.confirmedAction) return;
+    const application = this.candidate.proposal(this.latest);
     if (application || this.canOpenDocument) return {
       source: { ...this.scope }, application, document: this.canOpenDocument,
     };
@@ -267,7 +272,15 @@ export class SandboxAttempt {
       if (!paper || this.paper && evidence.printer?.addedBytes === undefined ||
           evidence.display?.kind === 'mainStack' && !evidence.stack) throw new SandboxFailure('missingReadback');
       this.candidate.record(input, raw, evidence, this.paper, paper);
-      this.program.record(input.action, raw, evidence.receipt, this.session.saved(), checkpoint);
+      // An observation or save may preserve a completed input, but must never
+      // convert an error, a pending entry or a discarded branch into a success.
+      const display = evidence.display!;
+      const settled = !display.modifiers &&
+        !['off', 'entry', 'editor', 'prompt', 'error', 'unknown'].includes(display.kind);
+      this.confirmedAction = raw.outcome === 'completed' && settled &&
+        (raw.confirmed.length > 0 || (input.action === 'observe' || input.action === 'save') &&
+          this.confirmedAction && this.latest?.image?.data === evidence.image?.data &&
+          isDeepStrictEqual(this.latest?.stack, evidence.stack) && !evidence.printer?.addedBytes);
       this.paper = paper;
       this.evidenceIDs.add(evidence.receipt);
       this.addedBytes += evidence.printer?.addedBytes ?? 0;

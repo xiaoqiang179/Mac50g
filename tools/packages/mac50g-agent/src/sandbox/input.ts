@@ -1,7 +1,6 @@
 import { HP50G_KEYS } from '@mac50g/shared';
 import { z } from 'zod';
 import type { MCPToolInfo } from '../providers/provider.js';
-import { finishClaim } from '../sequence/dialogue.js';
 
 export const screenKind = z.enum(['off', 'mainStack', 'algebraic', 'entry', 'form', 'menu',
   'prompt', 'editor', 'error', 'graph', 'unknown']);
@@ -56,45 +55,15 @@ export const manual = z.strictObject({
   return z.NEVER;
 });
 
-export const finishSandbox = z.strictObject({
-  receipt: z.string().min(1).max(24).describe('Latest sandbox screen receipt from the current attempt.'),
-  values: z.array(z.string().min(1)).max(256).describe(
-    'Copy algebraicValue as the sole value when present. Otherwise copy exact decoded stack values from level 1 down. ' +
-    'Use [] for a nonnumeric display with no decoded result.'),
-  printed: z.boolean().describe('True only if this attempt added bytes to the private roll.'),
-  restores: z.int().min(0).max(64).default(0).describe('Number of completed checkpoint restores in this task. ' +
-    'Copy restores from the current attempt record. Distinguish it from the attempt number and number of faults.'),
-  restarts: z.int().min(0).max(64).default(0).describe('Number of completed clean restarts in this task, excluding initial boot.'),
-  checks: finishClaim.shape.checks,
-  answer: z.string().trim().min(1).max(8192).describe(
-    'Explain measurements and omissions. Use {{f1}} for the first item of values, {{f2}} for the second and so on. ' +
-    'Use no placeholders in the answer or findings when values is empty.'),
-});
-export type SandboxClaim = z.infer<typeof finishSandbox>;
-
 function tool(name: string, description: string, schema: z.ZodType): MCPToolInfo {
   const { $schema, ...inputSchema } = z.toJSONSchema(schema, { io: 'input' });
   return { name, description, inputSchema };
 }
 export const empty = z.strictObject({});
-// Bind the model's interpretation before seeing a result. No natural-language
-// matching or answer extraction runs in the device or the verifier.
-const body = z.string().trim().min(1).max(512);
-export const programGoal = z.strictObject({
-  goal: z.enum(['run', 'repair']),
-  original: body.optional().describe('Exact supplied program body without its outer delimiters. Required for repair.'),
-  emptyStack: z.boolean().describe('Require no objects beneath the program at execution when the task specifies this.'),
-  restore: z.boolean().optional().describe('Set true only if the user explicitly requires restoring a checkpoint ' +
-    'after the original fault. Otherwise omit. Optional checkpoints remain available during exploration.'),
-}).refine(plan => plan.goal === 'repair' ? !!plan.original : !plan.restore);
-export type ProgramGoal = z.infer<typeof programGoal>;
-export const opening = z.strictObject({ program: programGoal.optional() });
 export const startSandbox = tool('start_sandbox',
   'Open a private HP 50g ROM and read its actual screen and key legends. Use for exploration, programs, menus, plots, ' +
   'unlisted operations or an explicit sandbox request. No foreground state, writes or real printing. ' +
-  'When executing UserRPL, declare program now. For debugging, use repair with the original body ' +
-  'and only the constraints in the request. A repair alone does not require a checkpoint. Omit program for other work. ' +
-  'Starting commits this turn to the sandbox.', opening);
+  'Starting commits this turn to the sandbox.', empty);
 export const readSandbox = tool('read_sandbox', 'Read the private display again without pressing keys.', empty);
 export const searchManual = tool('search_manual',
   'Consult the HP manuals. Use concise queries. Use mode text with a query for an exact name or keyword. ' +
@@ -116,7 +85,3 @@ export const inputTools = [
 export const checkpointTool = tool('sandbox_checkpoint', 'Save the current machine and virtual tape before an experiment ' +
   '(up to 8). For save and restart, supply only action. Restore with the returned checkpoint ID. Restart boots clean and removes checkpoints. ' +
   'Both restore and restart invalidate prior receipts for the answer and retain task costs.', checkpoint);
-export const finishTool = tool('finish_sandbox', 'Check every original requirement against private ROM evidence. ' +
-  'Each met item needs actual sandbox receipt IDs in evidence. Use only the active attempt. A recoveryReceipt ' +
-  'can attest to the recorded prior fault and recovery. Explain missing or uncertain ' +
-  'goals honestly. No foreground effects occurred. Use only for the final answer.', finishSandbox);

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { runForeground } from './s7-foreground.mjs'
-import { finishArgs } from './sequence/finish-fixture.mjs'
 
 // The regular test suite does not require a ROM, local manual or a prebuilt Swift host.
 const romTest = process.env.MAC50G_S7_FOREGROUND_TEST === '1' ? test : test.skip
@@ -21,11 +20,16 @@ romTest('reject clearing before approval, then match real matrix, paper, LCD and
     }
     assert.equal(receipt.status, 'completed')
     assert.equal(parts[1].mediaType, 'image/png')
-    return call('finish', 'finish_task', finishArgs(['11'], 1, 'en'))
+    assert.ok(!tools.some(t => t.name === 'finish_task'))
+    return { kind: 'final', text: 'The calculator printed 11 once.' }
   } }
   const output = await runForeground({ intent: 'Add six and five and print the sum.', language: 'en', provider, options })
   const { result, audit } = JSON.parse(JSON.stringify(output))
+  assert.equal(result.answerDelivered, true)
+  assert.equal(result.answer, 'The calculator printed 11 once.')
   assert.equal(result.verified, true)
+  assert.deepEqual(result.values, ['11'])
+  assert.equal(result.prints, 1)
   assert.equal(turns, 3)
   assert.equal(audit.approvals.length, 1)
   assert.equal(audit.approvals[0].accepted, true)

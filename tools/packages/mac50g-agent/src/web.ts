@@ -470,7 +470,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
           onEvent,
         });
         // The opaque handle is added only to this live response, after the agent log has closed.
-        if (id && !run.signal.aborted && result.sandbox && result.verified && candidate &&
+        if (id && !run.signal.aborted && result.sandbox && result.answerDelivered && candidate &&
             conversation.sandbox?.owns(candidate.source)) {
           const ticket = randomUUID();
           conversation.offer = { ticket, result: candidate, intent: body.intent, expires: performance.now() + 600_000,

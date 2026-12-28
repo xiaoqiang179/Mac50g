@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runAssistant, type AssistantParams } from '../src/assistant.js';
 import type { AgentEvent } from '../src/events.js';
+import { answerText } from './sequence-host.js';
 import type { LLMProvider } from '../src/providers/provider.js';
 
 function setup(intent: string) {
@@ -60,9 +61,33 @@ test('Clear, history, and recap wording leaves the full request available for mo
   }
 });
 
-test('Ordinary sessions expose only sequences and reject old plans, raw keys, unknown commands, and unverified answers', async () => {
+test('A first-response answer ends the turn without granting access or certifying an invented effect', async () => {
+  const { params, calls } = setup('计算 2+3 并打印');
+  const text = '已计算并打印 5。';
+  let requests = 0;
+  const result = await runAssistant({
+    ...params, lookupHandbook: undefined,
+    sequenceReview: { confirm: async () => assert.fail('Text cannot initiate approval') },
+    provider: { ...params.provider, async complete({ system, tools }) {
+      assert.equal(++requests, 1);
+      assert.doesNotMatch(JSON.stringify({ system, tools }), /finish_task|finish_sandbox|requestSupplement/);
+      return answerText(text);
+    } },
+  });
+  assert.equal(result.answer, text);
+  assert.equal(result.answerDelivered, true);
+  assert.equal(result.status, 'answered');
+  assert.equal(result.verified, false);
+  assert.equal(result.readBack, false);
+  assert.equal(result.stack, undefined);
+  assert.equal(result.toolCallCount, 0);
+  assert.deepEqual(result.keys, []);
+  assert.deepEqual(calls, []);
+});
+
+test('Ordinary sessions reject old plans, raw keys, unknown commands and retired closing tools', async () => {
   for (const name of ['interpret_request', 'execute_plan', 'press_keys', 'hold_key', 'enter_number',
-    'enter_rpn', 'prepare_calculator', 'lock_input', 'unknown', 'finish_task']) {
+    'enter_rpn', 'prepare_calculator', 'lock_input', 'unknown', 'finish_task', 'finish_sandbox']) {
     const { params, calls } = setup('计算 2+3');
     const requests: string[][] = [];
     const result = await runAssistant({

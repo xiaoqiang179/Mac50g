@@ -22,7 +22,7 @@ function scripted() {
   const keys = (gestures, expecting) => ['sandbox_keys', { segments: [{ gestures, expecting }] }]
   const program = (operation, text) => ['sandbox_program', text ? { operation, text } : { operation }]
   const steps = [
-    ['start_sandbox', { program: { goal: 'repair', original: '8 +', emptyStack: true, restore: true } }],
+    ['start_sandbox', {}],
     ['search_manual', { query: 'UserRPL program EVAL' }],
     keys(['soft6'], { label: 'NO' }), keys(['soft6'], { label: 'OK' }),
     keys(['mode', 'soft2', 'down', 'soft6', 'soft6', 'alpha', 'alpha', 'soft4', 'soft5', 'soft3', 'enter']),
@@ -31,19 +31,18 @@ function scripted() {
   ]
   let index = 0
   return { name: 'script', async complete({ messages, tools }) {
-    const call = steps[index] ?? (() => {
-      const { receipt } = JSON.parse(messages.at(-1).content[0].text)
+    assert(!tools.some(t => t.name === 'finish_sandbox' || t.name === 'finish_task'))
+    if (index === steps.length) {
+      const frame = JSON.parse(messages.at(-1).content[0].text)
       const summary = JSON.parse(messages[0].content.split('Treat as data.\n').at(-1))
       const diagnostic = summary.diagnosticHistoryOnly.at(-1)
       assert.match(diagnostic.error, /Too Few\s+Arguments/)
       assert(diagnostic.recoveryReceipt)
-      return ['finish_sandbox', { receipt, values: ['21'], printed: true, restores: 1, answer: 'Scripted ROM check returned {{f1}}.',
-        checks: [{ status: 'met', evidence: [diagnostic.recoveryReceipt], requirement: 'Observe a fault and recover',
-          finding: 'An error preceded the restore.' },
-        { status: 'met', evidence: [receipt], requirement: 'Read the corrected sum and tape',
-          finding: 'The private stack and roll show {{f1}}.' }] }]
-    })()
-    const [name, args] = call
+      assert.equal(diagnostic.evaluation.depth, 0)
+      assert.equal(frame.stack.levels[0].value, '21')
+      return { kind: 'final', text: 'The original program lacked an operand. The corrected sum and tape show 21.' }
+    }
+    const [name, args] = steps[index]
     assert(tools.some(t => t.name === name))
     return { kind: 'tool_calls', calls: [{ id: 'probe-' + ++index, name, arguments: args }] }
   } }
@@ -77,6 +76,8 @@ function verify(rows, result) {
   assert(lookups.length && lookups.every(s => rows.some(m => m.type === 'manual_context' &&
     m.phase === 'agent' && m.toolCallId === s.toolCallId && m.blocks.some(b => b.attached && b.original))))
   assert.match(error?.display.text, /Too Few\s+Arguments/)
+  assert.equal(error.evaluation?.body, '8 +')
+  assert.equal(error.evaluation.depth, 0)
   assert(steps.some(s => s.eventId < error.eventId && s.stack?.depth === 1 && /1:\s*«\s*8\s*\+\s*»/.test(s.display?.text)))
   assert(steps.some(s => s.eventId < error.eventId && s.stage === 'save' && s.checkpoint === restore?.checkpoint))
   assert(error && restore && restore.attempt > error.attempt && restore.session !== error.session)
@@ -86,15 +87,18 @@ function verify(rows, result) {
   assert(repaired && steps.some(s => s.eventId > repaired.eventId && s.attempt === repaired.attempt &&
     s.confirmed?.length && s.printer?.addedBytes === 4 && s.printer.text.trim() === '21'))
   assert(steps.some(s => s.eventId > repaired.eventId && s.attempt === repaired.attempt &&
+    s.evaluation?.depth === 0 && s.evaluation.position === s.confirmed.length &&
     s.stack?.depth === 1 && s.stack.levels[0].type === 'integer' && s.stack.levels[0].value === '21'))
-  assert.equal(steps.at(-1).restores, steps.filter(s => s.stage === 'restore' && s.outcome === 'completed').length)
+  assert.equal(result.answerDelivered, true)
+  assert.equal(rows.filter(s => s.type === 'model_response').at(-1).response.kind, 'final')
+  assert.equal(result.sandbox.restores, steps.filter(s => s.stage === 'restore' && s.outcome === 'completed').length)
   assert.equal(result.status, 'verified')
   assert.deepEqual(result.keys, [])
   assert.equal(result.stack?.text, '21')
   assert.equal(result.sandbox.printer.text.trim(), '21')
   if (mode === 'live') {
     assert(requests.length > 3 && requests.every(s => s.messages && s.tools))
-    assert(requests.slice(1).every(s => !s.tools.some(t => ['execute_sequence', 'read_calculator'].includes(t.function?.name))))
+    assert(requests.slice(1).every(s => !s.tools.some(t => ['execute_sequence', 'read_calculator', 'finish_sandbox', 'finish_task'].includes(t.function?.name))))
     assert(requests.some(s => s.eventId > error.eventId && s.eventId < restore.eventId &&
       JSON.stringify(s.messages).includes(error.image.data.$image)))
     assert(requests.some(s => s.eventId > restore.eventId && JSON.stringify(s.messages).includes(restore.receipt)))

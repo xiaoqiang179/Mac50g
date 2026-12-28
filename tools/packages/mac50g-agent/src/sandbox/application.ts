@@ -56,11 +56,12 @@ function operations(keys: string[]) {
   return steps;
 }
 
+const normalize = (s: string) => s.trim().replace(/\s+/gu, ' ').replaceAll('−', '-')
+  .replaceAll('×', '*').replaceAll('÷', '/');
+
 // Only a complete, visibly compiled, straight-line body can contribute
 // operations. Never enter a program, run EVAL or resolve names on the user's ROM.
 function compiledBody(text: string, screen: string): Operation[] | undefined {
-  const normalize = (s: string) => s.trim().replace(/\s+/gu, ' ').replaceAll('−', '-')
-    .replaceAll('×', '*').replaceAll('÷', '/');
   const shown = /(?:^|\n)1:\s*«([^«»]+)»\s*$/u.exec(screen);
   if (!shown || normalize(shown[1]) !== normalize(text)) return;
   try {
@@ -87,7 +88,7 @@ export class ApplicationCandidate {
   private angle?: string;
   private steps: Operation[] = [];
   private pending: string[] = [];
-  private body?: Operation[];
+  private body?: { source: string; operations: Operation[] };
   private depth = 0;
   private prints = 0;
   private blocked = false;
@@ -123,15 +124,20 @@ export class ApplicationCandidate {
     const keys = raw.confirmed.flat();
     let next: Operation[] | undefined;
     if (this.body) {
-      if (input.operation !== 'evaluate' && !(keys.length === 1 && keys[0] === 'evaluate')) return false;
-      next = this.body;
+      // The native witness binds the submitted program to what actually ran.
+      const operand = raw.evaluation;
+      if (keys.length !== 1 || keys[0] !== 'evaluate' || !operand?.body ||
+          operand.depth + 1 !== this.last?.length || normalize(operand.body) !== this.body.source) return false;
+      next = this.body.operations;
       this.body = undefined;
     } else if (input.action === 'program') {
       if (this.pending.length || input.operation !== 'enter' || !input.text || added ||
           angle !== this.angle || !isDeepStrictEqual(raw.stack?.slice(1), this.last)) return false;
-      this.body = compiledBody(input.text, raw.display!.text);
+      const compiled = compiledBody(input.text, raw.display!.text);
+      if (!compiled) return false;
+      this.body = { source: normalize(input.text), operations: compiled };
       this.last = raw.stack;
-      return !!this.body;
+      return true;
     } else {
       this.pending.push(...keys);
       if (this.pending.length > 1024) return false;
@@ -162,12 +168,14 @@ export class ApplicationCandidate {
     return true;
   }
 
-  proposal(evidence: SandboxEvidence, values: string[]): SandboxApplication | undefined {
+  proposal(evidence: SandboxEvidence): SandboxApplication | undefined {
     if (this.blocked || this.pending.length || this.body || !this.angle || !this.depth ||
-        !evidence.stack || values.length !== this.depth) return;
+        !evidence.stack || evidence.stack.depth < this.depth) return;
     if (this.steps.some(step => 'cmd' in step && ['DROP', 'DROP2'].includes(step.cmd))) return;
     const expected = evidence.stack.levels.slice(0, this.depth);
-    if (!isDeepStrictEqual(expected.map(level => level.value), values)) return;
+    // Offer only new, decodable levels. Preserved sandbox objects and
+    // numbers mentioned in an answer can never become foreground targets.
+    if (expected.some(level => level.value === null)) return;
     return structuredClone({ steps: this.steps, expected, prints: this.prints, angle: this.angle });
   }
 }

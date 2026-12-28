@@ -52,9 +52,7 @@ function script(kind) {
   const keys = gestures => ['sandbox_keys', { segments: [{ gestures }] }]
   const enter = text => ['sandbox_program', { operation: 'enter', text }]
   const evaluate = ['sandbox_program', { operation: 'evaluate' }]
-  const program = kind === 'approve' ? { goal: 'repair', original: '8 +', emptyStack: true, restore: true }
-    : kind === 'document' ? { goal: 'run', emptyStack: true } : undefined
-  const steps = [['start_sandbox', program ? { program } : {}], keys(['soft6']), keys(['soft6']), keys(rpnDec)]
+  const steps = [['start_sandbox', {}], keys(['soft6']), keys(['soft6']), keys(rpnDec)]
   if (kind === 'approve') {
     steps.push(['sandbox_checkpoint', { action: 'save' }], enter('8 +'), evaluate,
       ['sandbox_checkpoint', { action: 'restore', checkpoint: 'c1' }], enter('11 10 +'), evaluate)
@@ -65,15 +63,14 @@ function script(kind) {
   let i = 0
   return { name: 'script', async complete({ messages, tools }) {
     assert(!tools.some(t => t.name === 'execute_sequence' || t.name === 'document'))
-    const [name, args] = steps[i] ?? (() => {
+    assert(!tools.some(t => t.name === 'finish_sandbox' || t.name === 'finish_task'))
+    if (i === steps.length) {
       const frame = JSON.parse(messages.at(-1).content[0].text)
       const expected = kind === 'approve' ? '21' : kind === 'document' ? '42' : '5'
       assert.equal(frame.stack?.levels[0].value, expected, frame.display?.text)
-      return ['finish_sandbox', { receipt: frame.receipt, values: [expected],
-        printed: kind === 'approve' || kind === 'document', restores: +(kind === 'approve'),
-        checks: [{ requirement: 'Check the private result', status: 'met', evidence: [frame.receipt],
-          finding: 'Measured {{f1}}.' }], answer: 'The private result is {{f1}}.' }]
-    })()
+      return { kind: 'final', text: 'The sandbox result is ' + expected + '.' }
+    }
+    const [name, args] = steps[i]
     assert(tools.some(t => t.name === name), name)
     return { kind: 'tool_calls', calls: [{ id: 'handoff-' + ++i, name, arguments: args }] }
   } }
@@ -148,6 +145,7 @@ try {
     const base = { conversationId: 'isolated-' + kind, language: 'en', debugLink: true }
     const result = await stream('run', { ...base, provider: 'openai', apiKey: 'offline', sandboxOnly: true,
       intent: 'Check a private calculation before deciding what to do with it.' })
+    assert.equal(result.answerDelivered, true)
     assert.equal(result.status, 'verified', result.answer)
     assert.deepEqual(result.keys, [])
     assert.deepEqual(presses(), before)

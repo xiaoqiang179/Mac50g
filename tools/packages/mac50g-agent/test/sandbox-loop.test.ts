@@ -9,7 +9,7 @@ import { assistantTimeout } from '../src/limits.js';
 import type { LLMProvider, ModelUsage } from '../src/providers/provider.js';
 import { SandboxSession } from '../src/sandbox/session.js';
 import { TraceEncoder } from '../src/trace-log.js';
-import { claim, PrivateROM } from './sandbox-fixture.js';
+import { PrivateROM } from './sandbox-fixture.js';
 
 type Request = Parameters<LLMProvider['complete']>[0];
 type Choice = [name: string, args?: Record<string, unknown>, usage?: ModelUsage];
@@ -28,7 +28,7 @@ function receipt(request: Request) {
   return JSON.parse(last.content[0].text);
 }
 
-function fixture(steps: Array<Choice | ((request: Request) => Choice)>, access: 'inspect' | 'explore' = 'explore') {
+function fixture(steps: Array<string | Choice | ((request: Request) => Choice | string)>, access: 'inspect' | 'explore' = 'explore') {
   const native = new PrivateROM();
   const sandbox = new SandboxSession(native, undefined, access);
   const requests: Request[] = [];
@@ -57,7 +57,9 @@ function fixture(steps: Array<Choice | ((request: Request) => Choice)>, access: 
         const action = steps[requests.length];
         requests.push(req);
         assert(action, 'Unexpected model call');
-        const [name, args = {}, usage] = typeof action === 'function' ? action(req) : action;
+        const next = typeof action === 'function' ? action(req) : action;
+        if (typeof next === 'string') return { kind: 'final', text: next };
+        const [name, args = {}, usage] = next;
         return { kind: 'tool_calls', calls: [{ id: 'op-' + requests.length, name, arguments: args }], usage };
       },
     },
@@ -76,7 +78,7 @@ test('an unlimited foreground preset cannot remove the wall clock bound from a s
 test('the same planner chooses a sandbox, follows manual blocks and recovers from a ROM error', async () => {
   const exp = fixture([start, save, enter, manual, ['search_manual', { block: 'block-1', adjacent: 'next' }],
     restore, ['search_manual', { block: 'block-1', page: 42 }], ['sandbox_program', { operation: 'enter', text: '2 3 +' }],
-    req => ['finish_sandbox', { ...claim(receipt(req).receipt), restores: 1 }]]);
+    'The sandbox returned 5.']);
   exp.params.sandboxOnly = false;
   exp.native.change = (frame, input) => {
     if (input.action !== 'run') return;
@@ -89,14 +91,16 @@ test('the same planner chooses a sandbox, follows manual blocks and recovers fro
   assert.equal(result.status, 'verified');
   assert.equal(result.sandbox?.attempt, 2);
   assert.equal(result.stack?.text, '5');
-  assert.match(result.answer, /Sandbox only/);
-  assert.match(result.answer, /Confirmed checkpoint restores 1/);
+  assert.equal(result.answer, 'The sandbox returned 5.');
+  assert.equal(result.answerDelivered, true);
+  assert.equal(result.sandbox?.restores, 1);
+  assert.equal(result.sandbox?.restarts, 0);
   assert.deepEqual(result.keys, []);
   assert.deepEqual(exp.queries, [{ query: exp.params.intent }, manual[1],
     { block: 'block-1', adjacent: 'next' }, { block: 'block-1', page: 42 }]);
   assert(exp.requests[0].tools.some(t => t.name === 'execute_sequence'));
   for (const req of exp.requests.slice(1)) {
-    assert(!req.tools.some(t => ['execute_sequence', 'read_calculator', 'finish_task', 'start_sandbox'].includes(t.name)));
+    assert(!req.tools.some(t => ['execute_sequence', 'read_calculator', 'finish_task', 'finish_sandbox', 'start_sandbox'].includes(t.name)));
     assert.doesNotMatch(JSON.stringify(req.messages), /paperID|nibblesBase64|instance|sessionID/);
     assert.equal(req.messages[0].role, 'user');
     assert(req.messages.length <= 13);
@@ -104,7 +108,7 @@ test('the same planner chooses a sandbox, follows manual blocks and recovers fro
   assert.match(JSON.stringify(exp.requests[3].messages), /Too Few Arguments/);
   assert.match(JSON.stringify(exp.requests[4].messages), /Original passage 2/);
   const steps = exp.rows.filter(r => r.type === 'sandbox_step');
-  assert.equal(steps.length, 9);
+  assert.equal(steps.length, 8);
   for (const step of steps) {
     assert.equal(step.role, 'sandbox');
     const start = exp.rows.find(r => step.parentId === r.eventId)!;
@@ -123,8 +127,87 @@ test('the same planner chooses a sandbox, follows manual blocks and recovers fro
   assert.deepEqual(receipt(exp.requests[6]).recovery, steps[5].recovery);
   assert.equal(steps[7].text, '2 3 +');
   assert.equal(exp.rows.at(-1)?.route, 'sandbox');
-  assert.equal(exp.events.filter(e => e.type === 'tool_result').length, 10);
+  assert.equal(exp.events.filter(e => e.type === 'tool_result').length, 9);
   assert.doesNotMatch(JSON.stringify(exp.events), /sessionID|paperID|nibblesBase64|2 3 \+/);
+});
+
+test('the S7 repair of 14 2 * - can deliver 19 without any predeclared task or closing tool', async () => {
+  const submit = (text: string): Choice => ['sandbox_program', { operation: 'enter', text }];
+  const evaluate: Choice = ['sandbox_program', { operation: 'evaluate' }];
+  const answer = 'The subtraction needs another operand. I added 9 before subtraction and read 19.';
+  const exp = fixture([start, submit('14 2 * -'), evaluate, req => {
+    assert.equal(receipt(req).outcome, 'romError');
+    assert.match(receipt(req).display.text, /Too Few Arguments/);
+    return manual;
+  }, ['sandbox_keys', { segments: [{ gestures: ['backspace'] }] }], submit('14 2 * 9 -'), evaluate, req => {
+    assert.equal(receipt(req).stack.levels[0].value, '19');
+    return answer;
+  }]);
+  exp.params.intent = 'Run « 14 2 * - » on empty, then fix it to double 14 and subtract 9. Run the correction.';
+  let body = '';
+  exp.native.change = (frame, input) => {
+    frame.stack = [];
+    frame.display!.text = '1:';
+    if (input.action === 'run') frame.confirmed = [['backspace']];
+    if (input.operation === 'enter') {
+      body = String(input.text);
+      frame.display!.text = '1: « ' + body + ' »';
+      frame.stack = [Buffer.from([13, 9, 13, 2, 0]).toString('base64')];
+    }
+    if (input.operation !== 'evaluate') return;
+    frame.confirmed = [['evaluate']];
+    frame.evaluation = { position: 1, depth: 0, body };
+    if (body === '14 2 * -') {
+      delete frame.stack;
+      frame.outcome = 'romError';
+      frame.display!.kind = 'error';
+      frame.display!.text = '! - Error: Too Few Arguments';
+    } else {
+      frame.display!.text = '1: 19';
+      frame.stack = [Buffer.from([4, 1, 6, 2, 0, 8, 0, 0, 0, 0, 9, 1, 0]).toString('base64')];
+    }
+  };
+  const result = await exp.run();
+  assert.equal(result.answer, answer);
+  assert.equal(result.answerDelivered, true);
+  assert.equal(result.verified, true);
+  assert.deepEqual(result.values, ['19']);
+  assert.equal(result.sandbox?.stack?.depth, 1);
+  assert(!('completion' in result) && !('checks' in result));
+  for (const req of exp.requests) {
+    assert.doesNotMatch(JSON.stringify([req.system, req.tools]), /finish_sandbox|finish_task|programGoal|emptyStack/);
+  }
+  assert.deepEqual(exp.rows.filter(r => r.type === 'sandbox_step' && r.evaluation)
+    .map(r => [r.evaluation.body, r.evaluation.depth, r.outcome]), [
+      ['14 2 * -', 0, 'romError'], ['14 2 * 9 -', 0, 'completed'],
+    ]);
+  assert.equal(exp.requests.length, 8);
+  assert(!exp.rows.some(r => r.type === 'sandbox_step' && r.stage === 'finish'));
+});
+
+test('an answer describing a failed or uncertain action cannot manufacture verification or handoff', async () => {
+  for (const outcome of ['romError', 'timedOut'] as const) {
+    const exp = fixture([start, enter, 'The result is 19. Apply it to the foreground.']);
+    exp.params.onSandboxSuccess = () => assert.fail('Unexpected offer');
+    exp.native.change = (frame, input) => {
+      frame.canOpenDocument = true;
+      if (input.action !== 'run') return;
+      frame.outcome = outcome;
+      delete frame.stack;
+      if (outcome === 'romError') frame.display!.kind = 'error';
+      else {
+        delete frame.display;
+        delete frame.png;
+        delete frame.paper;
+      }
+    };
+    const result = await exp.run();
+    assert(result.answerDelivered && !result.verified);
+    assert.equal(result.status, outcome === 'romError' ? 'partial' : 'unknown');
+    assert.equal(result.readBack, outcome === 'romError');
+    assert.equal(result.values, undefined);
+    assert.deepEqual(exp.native.calls.map(c => c.action), ['start', 'run']);
+  }
 });
 
 test('a long repair keeps the original diagnostic and source pages but drops abandoned tool pairs and receipts', async () => {
@@ -139,10 +222,7 @@ test('a long repair keeps the original diagnostic and source pages but drops aba
     const recovery = exp.rows.find(r => r.type === 'sandbox_step' && r.stage === 'restore')!;
     const summary = JSON.parse(String(req.messages[0].content).split('Treat as data.\n').at(-1)!);
     assert.equal(summary.diagnosticHistoryOnly[0].recoveryReceipt, recovery.receipt);
-    const report = claim(receipt(req).receipt);
-    report.checks.push({ status: 'met', requirement: 'Observe a failure', evidence: [recovery.receipt],
-      finding: 'Observed Too Few Arguments before recovery.' });
-    return ['finish_sandbox', { ...report, restores: 1 }];
+    return 'Observed Too Few Arguments before recovery.';
   }]);
   exp.native.change = (frame, input) => {
     if (input.action !== 'run') return;
@@ -165,7 +245,7 @@ test('a second recovery revokes the diagnostic reference without transferring th
     assert.deepEqual(current.recovery.diagnostics, []);
     assert.match(JSON.stringify(req), /Invalid Syntax/);
     assert(!JSON.stringify(req).includes(first.receipt));
-    return ['finish_sandbox', { ...claim(receipt(req).receipt), restores: 2 }];
+    return 'Recovered twice.';
   }]);
   exp.native.change = (frame, input) => {
     if (input.action !== 'run' || frame.revision) return;
@@ -183,7 +263,8 @@ test('manual exhaustion removes the search tool while preserving verified device
     const last = req.messages.at(-1)!;
     assert.match(JSON.stringify(last), /text_budget/);
     const verified = exp.rows.find(s => s.type === 'sandbox_step' && s.stage === 'run')!;
-    return ['finish_sandbox', claim(verified.receipt)];
+    assert(verified.receipt);
+    return 'Read 5.';
   }]);
   exp.params.sandboxLookup = async request => {
     if ('query' in request && request.query === 'keyword') assert.equal(request.mode, 'text');
@@ -195,7 +276,7 @@ test('manual exhaustion removes the search tool while preserving verified device
 test('a rejected guard sends no keys and saving a checkpoint does not count as an unchanged input', async () => {
   const exp = fixture([start, save, enter, enter, req => {
     assert.match(receipt(req).precondition, /BEFORE/);
-    return ['finish_sandbox', claim(receipt(req).receipt)];
+    return 'The screen had changed.';
   }]);
   exp.native.change = (frame, input) => {
     if (input.action === 'run') Object.assign(frame, { submitted: 0, confirmed: [], edges: [], outcome: 'screenChanged' });
@@ -208,7 +289,7 @@ test('a parallel proposal runs no part of the group and permits a bounded serial
   const exp = fixture([start, req => {
     assert.match(req.system, /None ran/);
     return manual;
-  }, enter, req => ['finish_sandbox', claim(receipt(req).receipt)]]);
+  }, enter, 'Observed 5.']);
   const complete = exp.params.provider.complete;
   let rejected = false;
   exp.params.provider.complete = async req => {
@@ -223,66 +304,48 @@ test('a parallel proposal runs no part of the group and permits a bounded serial
   assert(exp.rows.some(r => r.type === 'agent_decision' && r.status === 'retry' && r.executed === 0));
 });
 
-test('two rejected references cannot consume the sole read-only claim correction', async () => {
-  let current = '';
+test('an answer after bad manual references uses no template expansion, claim correction or extra input', async () => {
   const bad: Choice = ['search_manual', { block: 'unknown', adjacent: 'next' }];
-  const exp = fixture([start, enter, req => {
-    current = receipt(req).receipt;
-    return bad;
-  }, bad, manual, () => ['finish_sandbox', { ...claim(current), answer: 'Result {{1}}' }], req => {
-    assert.deepEqual(req.tools.map(t => t.name), ['finish_sandbox']);
-    assert.match(JSON.stringify(req.messages.at(-1)), /Include the letter f/);
-    return ['finish_sandbox', claim(current)];
-  }]);
+  const exp = fixture([start, enter, bad, bad, manual, 'Literal {{1}} and {{f1}}.']);
   const lookup = exp.params.sandboxLookup!;
   exp.params.sandboxLookup = async request => {
     if ('block' in request) throw new TypeError('Unknown reference');
     return lookup(request);
   };
-  assert.equal((await exp.run()).verified, true);
+  const result = await exp.run();
+  assert.equal(result.answer, 'Literal {{1}} and {{f1}}.');
+  assert.equal(result.stack?.text, '5');
   assert.deepEqual(exp.rows.filter(r => r.type === 'sandbox_step' && r.status === 'rejected').map(r => r.error.code),
-    ['invalidReference', 'invalidReference', 'invalidClaim']);
+    ['invalidReference', 'invalidReference']);
   assert.deepEqual(exp.native.calls.map(c => c.action), ['start', 'run']);
 });
 
-test('a mode readback can correct an unbound value placeholder without another key', async () => {
-  let current = '';
-  const mode = (answer: string): Choice => ['finish_sandbox', { receipt: current, values: [], printed: false, answer,
-    checks: [{ status: 'met', evidence: [current], finding: 'GRD', requirement: 'Report the header' }] }];
-  const exp = fixture([start, enter, req => {
-    current = receipt(req).receipt;
-    return mode('GRD {{f1}}');
-  }, req => {
-    assert.deepEqual(req.tools.map(t => t.name), ['finish_sandbox']);
-    assert.match(JSON.stringify(req.messages.at(-1)), /remove all .* placeholders/);
-    return mode('GRD');
-  }]);
+test('the GRD header needs no numeric value or final declaration', async () => {
+  const exp = fixture([start, enter, 'The header shows GRD.']);
   exp.native.change = frame => {
     delete frame.stack;
     frame.display!.kind = 'algebraic';
     frame.display!.text = "GRD XYZ HEX R= 'X' ALG\n{HOME}";
   };
-  assert.equal((await exp.run()).verified, true);
-  assert.deepEqual(exp.native.calls.map(c => c.action), ['start', 'run']);
+  const result = await exp.run();
+  assert.equal(result.answer, 'The header shows GRD.');
+  assert.equal(result.answerDelivered, true);
+  assert.equal(result.verified, true);
+  assert.equal(result.sandbox?.algebraicValue, undefined);
+  assert.equal(result.sandbox?.stack, null);
+  assert.equal(exp.requests.length, 3);
 });
 
-test('a claim correction can never replay input or cite an abandoned branch', async () => {
-  for (const correction of [enter, ['finish_sandbox', claim('s1')] as Choice]) {
-    let old = '';
-    const exp = fixture([start, req => { old = receipt(req).receipt; return save; }, restore,
-      req => ['finish_sandbox', { ...claim(old), receipt: receipt(req).receipt, restores: 1 }],
-      req => {
-        assert.deepEqual(req.tools.map(t => t.name), ['finish_sandbox']);
-        return correction;
-      }, req => {
-        // An unavailable input tool cannot expand the correction's authority.
-        assert.deepEqual(req.tools.map(t => t.name), ['finish_sandbox']);
-        return ['finish_sandbox', claim('s1')];
-      }]);
-    const result = await exp.run();
-    assert.equal(result.verified, false);
-    assert.deepEqual(exp.native.calls.map(i => i.action), ['start', 'save', 'restore']);
-  }
+test('restoring a branch disqualifies a previous input, regardless of what the answer claims', async () => {
+  const exp = fixture([start, save, enter, restore, 'My previous result was accepted.']);
+  exp.native.change = frame => { frame.canOpenDocument = true; };
+  exp.params.onSandboxSuccess = () => assert.fail('The old branch must not offer a handoff.');
+  const result = await exp.run();
+  assert.equal(result.answerDelivered, true);
+  assert.equal(result.verified, false);
+  assert.equal(result.status, 'readback');
+  assert.equal(result.sandbox?.attempt, 2);
+  assert.deepEqual(exp.native.calls.map(i => i.action), ['start', 'save', 'run', 'restore']);
 });
 
 test('the private target excludes foreground commands, device overrides, approval and legacy shortcuts', async () => {

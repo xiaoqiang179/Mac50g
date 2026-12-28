@@ -6,7 +6,7 @@ import { createCheckpoint } from '../../packages/mac50g-agent/dist/src/checkpoin
 import { preflightSequence } from '../../packages/mac50g-agent/dist/src/sequence/preflight.js'
 import { cases, initial, version } from './cases-en.mjs'
 import { cases as originals, initial as originalSetup } from './cases.mjs'
-import { finishArgs } from './finish-fixture.mjs'
+import { answerText } from './answer-fixture.mjs'
 import { fixture, scene, sequenceSuite } from './preflight-fixtures.mjs'
 import { sequenceTrial } from './trial-fixtures.mjs'
 
@@ -85,14 +85,14 @@ test('only the exact question for the selected trial can expose a device tool', 
   assert.equal(openCalculator.mock.callCount(), 0)
 })
 
-test('English scripted claims report the same raw values and references as the original fixture', () => {
+test('scripted answers preserve observed values and print counts without interpolation', () => {
   for (const [values, prints] of [[[], 0], [['4'], 0], [['0'], 1], [['2', '0'], 2]]) {
-    const claim = finishArgs(values, prints, 'en')
-    const legacy = finishArgs(values, prints)
-    assert.deepEqual(claim.values, values)
-    assert.equal(claim.prints, prints)
-    assert.deepEqual(claim.checks[0].evidence, legacy.checks[0].evidence)
-    assert.doesNotMatch(JSON.stringify(claim), /\p{Script=Han}/u)
-    assert.match(legacy.checks[0].requirement, /核对栈值/)
+    const english = answerText(values, prints, 'en')
+    assert.doesNotMatch(english, /\p{Script=Han}/u)
+    for (const text of [english, answerText(values, prints)]) {
+      assert.ok(text.length)
+      assert.deepEqual(text.split('\n').slice(0, values.length), values)
+      if (prints) assert.ok(text.split('\n').at(-1).includes(String(prints)))
+    }
   }
 })

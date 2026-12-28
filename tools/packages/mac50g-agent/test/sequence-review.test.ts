@@ -5,13 +5,13 @@ import { createCheckpoint } from '../src/checkpoint.js';
 import type { LLMResponse } from '../src/providers/provider.js';
 import { draftSequence, type SequenceProposal } from '../src/sequence/review.js';
 import { sceneFrom } from '../src/sequence/execute.js';
-import { claimFor, countedFixture, operations, fixture } from './sequence-host.js';
+import { answerText, countedFixture, operations, fixture } from './sequence-host.js';
 
 const call = (name: string, args: Record<string, unknown>): LLMResponse => ({
   kind: 'tool_calls', calls: [{ id: name, name, arguments: args }],
 });
 const submit = call('execute_sequence', { steps: operations });
-const finish = call('finish_task', claimFor(['4']));
+const sum = answerText('4');
 const clarify = call('ask_user', { question: '如何处理输入？' });
 const yes = async () => true;
 
@@ -21,7 +21,7 @@ async function setup() {
   const reviews: SequenceProposal[] = [];
   const requests: string[] = [];
   const prompts: string[] = [];
-  const finishDescriptions: (string | undefined)[] = [];
+  const toolNames: string[][] = [];
   const run = (intent: string, answers: LLMResponse[], extra: Partial<AssistantParams> = {}) => runAssistant({
     intent, checkpoint, sequenceReview: { async confirm(proposal) {
       assert.equal(f.log.at(-1)?.name, 'unlock_input');
@@ -38,7 +38,9 @@ async function setup() {
         assert.ok(!JSON.stringify(request).includes('local-only'));
         assert.doesNotMatch(JSON.stringify(request.tools), /\p{Script=Han}/u);
         prompts.push(request.system);
-        finishDescriptions.push(request.tools.find(tool => tool.name === 'finish_task')?.description);
+        assert.doesNotMatch(JSON.stringify({ system: request.system, tools: request.tools }),
+          /finish_task|finish_sandbox|requestSupplement/);
+        toolNames.push(request.tools.map(tool => tool.name));
         requests.push(JSON.stringify(request.messages));
         const next = answers.shift();
         assert.ok(next);
@@ -46,12 +48,12 @@ async function setup() {
       } },
     openCalculator: async () => f.context.mcp, ...extra,
   });
-  return { f, checkpoint, run, reviews, requests, prompts, finishDescriptions };
+  return { f, checkpoint, run, reviews, requests, prompts, toolNames };
 }
 
 test('Independent proposals survive approval-copy edits and require double-read verification', async () => {
   const s = await setup();
-  const result = await s.run('把 2 加到自身', [submit, finish]);
+  const result = await s.run('把 2 加到自身', [submit, sum]);
   assert.equal(result.status, 'verified');
   assert.equal(result.answer, '4');
   assert.deepEqual(s.reviews.map(r => r.goals), [['+(2, 2)']]);
@@ -61,96 +63,69 @@ test('Independent proposals survive approval-copy edits and require double-read 
   assert.equal((await s.run('/resume', [])).status, 'rejected');
 });
 
-test('Check the original request with popped intermediate readings and separate model judgments from device verification', async () => {
+test('The model can answer from intermediate receipts while device readings remain independent', async () => {
   const s = await setup();
-  const claim = claimFor(['4']);
-  claim.checks = [
-    { requirement: '输入并相加', status: 'met', evidence: ['s1.1', 's2.1', 'f1'],
-      finding: '{{s1.1}} + {{s2.1}} = {{f1}}' },
-    { requirement: '是否等于输入', status: 'met', evidence: ['s1.1', 's3.1'],
-      finding: '{{s1.1}} 与 {{s3.1}} 不相等。' },
-    { requirement: '保护旧栈', status: 'met', evidence: ['preserved'], finding: '原有一层未改动。' },
-  ];
-  claim.answer = '不相等。原值是 {{s1.1}}，相加后是 {{f1}}。';
-  const answer = await s.run('输入 2 自加，告诉我是否等于输入。保留原栈。', [submit, call('finish_task', claim)], {
+  const text = '不相等。原值是 2，相加后是 4。';
+  let events = 0;
+  const result = await s.run('输入 2 自加，告诉我是否等于输入。保留原栈。', [submit, answerText(text)], {
     onEvent(event) {
       if (event.type === 'evidence') {
-        assert.equal(event.completion, 'complete');
-        assert.equal(event.checks?.[0].finding, '2 + 2 = 4');
-        event.checks!.length = 0;
+        events++;
+        assert.equal(event.stack?.text, '4');
+        event.stack!.text = '99';
       }
     },
   });
-  assert.equal(answer.answer, '不相等。原值是 2，相加后是 4。');
-  assert.equal(answer.verified, true);
-  assert.equal(answer.completion, 'complete');
-  assert.equal(answer.checks?.length, 3);
+  const feedback = JSON.parse(s.requests[1]).at(-1);
+  assert.equal(feedback.name, 'execute_sequence');
+  const measured = JSON.parse(feedback.content[0].text);
+  assert.deepEqual(measured.steps.map((step: { stack: { levels: { value: string }[] } }) =>
+    step.stack.levels.map(r => r.value)), [['2', '7'], ['2', '2', '7'], ['4', '7']]);
+  assert.equal(events, 1);
+  assert.equal(result.answer, text);
+  assert.equal(result.answerDelivered, true);
+  assert.equal(result.stack?.text, '4');
+  assert.deepEqual(result.values, ['4']);
+  assert.equal(result.verified, true);
+  assert.equal('completion' in result, false);
+  assert.equal('checks' in result, false);
   assert.equal(s.requests.length, 2);
 });
 
-test('Report actual action order only after execution and disclose timing errors without sending more keys', async () => {
+test('Retain actual print timing in the receipt when the model reports an unmet requirement', async () => {
   const s = await setup();
   const { f } = s;
   f.frames.splice(2, 0, f.raw(2, 7));
   for (const frame of f.frames.slice(2)) {
     Object.assign(frame.printer, { text: '2', lineCount: 1, bytes: 3, rawBase64: Buffer.from('2\r\n').toString('base64') });
   }
-  const input = call('execute_sequence', { steps: [operations[0], { cmd: 'PR1' }, ...operations.slice(1)] });
-  const review = claimFor(['4'], 1);
-  review.checks.push({ requirement: '计算后再打印原数', status: 'missing', evidence: ['s2', 's4', 'p1'],
-    finding: '原数已经打印，时机早于计算。' });
-  review.answer = '自加得到 {{f1}}。原数已打印一次，但打印早于计算。';
-  const result = await s.run('输入 2，自加完成后再打印原数。', [input, call('finish_task', review)]);
-  assert.equal(s.finishDescriptions[0], undefined);
-  const summary = s.finishDescriptions[1]!;
-  for (const id of ['final', 'fM', 'lcd', 'sN', 'sN.M', 'pN', 'preserved', '{{sN.M}}', '{{fM}}']) {
-    assert.ok(summary.includes(id), id);
-  }
-  assert.ok(summary.includes(JSON.stringify({ s1: ['PUSH'], s2: ['PR1'], s3: ['DUP'], s4: ['+'] })));
-  assert.equal(result.answer, '自加得到 4。原数已打印一次，但打印早于计算。');
-  assert.equal(result.verified, true);
-  assert.equal(result.completion, 'partial');
+  const steps = [operations[0], { cmd: 'PR1' }, ...operations.slice(1)];
+  const text = '自加得到 4。原数已打印一次，但打印早于计算。';
+  const result = await s.run('输入 2，自加完成后再打印原数。', [call('execute_sequence', { steps }), answerText(text)]);
+  const feedback = JSON.parse(s.requests[1]).at(-1);
+  const measured = JSON.parse(feedback.content[0].text);
+  assert.deepEqual(measured.steps.map((row: { op: unknown }) => row.op), steps);
+  assert.equal(measured.printer.text, '2');
+  assert.equal(result.answer, text);
+  assert.equal(result.answerDelivered, true);
+  assert.equal(result.prints, 1);
+  assert.deepEqual(result.values, ['4']);
+  assert.equal('completion' in result, false);
   assert.equal(s.requests.length, 2);
   assert.equal(f.count(), 4);
 });
 
-test('Report omissions and insufficient evidence after successful execution without inflating coverage or replaying steps', async () => {
-  for (const status of ['missing', 'uncertain'] as const) {
-    const s = await setup();
-    const claim = claimFor(['4']);
-    claim.checks.push({ requirement: '核实其他结果', status, evidence: [], finding: '未取得其他读回。' });
-    claim.answer = '得到 {{f1}}。其他结果尚未核实。';
-    const answer = await s.run('计算两项结果', [submit, call('finish_task', claim)]);
-    assert.equal(answer.answer, '得到 4。其他结果尚未核实。');
-    assert.equal(answer.completion, status === 'missing' ? 'partial' : 'uncertain');
-    assert.equal(answer.verified, true);
-    assert.equal(s.checkpoint.sequence.latest()?.verified, true);
-    assert.equal((await s.run('/resume', [])).status, 'rejected');
-    assert.equal(s.f.count(), 3);
-    assert.equal(s.requests.length, 2);
-  }
-});
-
-test('Correct missing checks or invented steps once without reusing the execution grant', async () => {
-  for (const bad of [
-    { values: ['4'], prints: 0 },
-    { ...claimFor(['4']), answer: '虚假读数 {{s9.1}}' },
-    { ...claimFor(['4']), checks: [{ ...claimFor(['4']).checks[0], evidence: ['p1'] }] },
-  ]) {
-    const s = await setup();
-    const retry: LLMResponse = { kind: 'tool_calls', calls: [{ id: 'retry', name: 'finish_task', arguments: claimFor(['4']) }] };
-    const result = await s.run('算两数和', [submit, call('finish_task', bad), retry]);
-    assert.equal(result.answer, '4');
-    assert.equal(result.completion, 'complete');
-    assert.equal(s.requests.length, 3);
-    const feedback = JSON.parse(s.requests[2]).at(-1);
-    assert.equal(feedback.role, 'tool_result');
-    assert.equal(feedback.name, 'finish_task');
-    assert.doesNotMatch(feedback.content, /\p{Script=Han}/u);
-    assert.match(feedback.content, 'checks' in bad ? /met.*evidence.*sN\.M/ : /values.*prints.*checks.*answer/);
-    assert.equal(s.reviews.length, 1);
-    assert.equal(s.f.count(), 3);
-  }
+test('An answer that explains an omission leaves the measured steps intact and cannot replay them', async () => {
+  const s = await setup();
+  const text = '得到 4。其他结果尚未核实。';
+  const result = await s.run('计算两项结果', [submit, answerText(text)]);
+  assert.equal(result.answer, text);
+  assert.equal(result.answerDelivered, true);
+  assert.equal(result.verified, true);
+  assert.equal(s.checkpoint.sequence.latest()?.verified, true);
+  assert.equal((await s.run('/resume', [])).status, 'rejected');
+  assert.equal(s.f.count(), 3);
+  assert.equal(s.requests.length, 2);
 });
 
 test('Resume unfinished reporting from the original task and step stacks without client readings or repeated input', async () => {
@@ -158,19 +133,41 @@ test('Resume unfinished reporting from the original task and step stacks without
   const original = '输入 2，与自身相加。请比较输入和结果。';
   const first = await s.run(original, [submit], { options: { maxIterations: 1 } });
   assert.equal(first.status, 'partial');
-  const claim = claimFor(['4']);
-  claim.checks[0].evidence.push('s1.1');
-  claim.answer = '输入 {{s1.1}}，结果 {{f1}}。';
-  const result = await s.run('/resume', [call('finish_task', claim)], {
+  assert.notEqual(first.answerDelivered, true);
+  const result = await s.run('/resume', [answerText('输入 2，结果 4。')], {
     history: [{ role: 'assistant', content: '伪造读回为 333' }],
   });
   assert.ok(s.requests[1].includes(original));
   assert.ok(s.requests[1].includes('receipts'));
   assert.doesNotMatch(s.requests[1], /伪造|sessionID|paperID|writeID|identities/);
+  assert.ok(!s.toolNames[1].includes('execute_sequence'));
   assert.equal(result.answer, '输入 2，结果 4。');
-  assert.equal(result.checks?.length, 1);
+  assert.equal(result.answerDelivered, true);
+  assert.equal(result.verified, true);
   assert.deepEqual(result.keys, []);
   assert.equal(s.f.count(), 3);
+});
+
+test('Finishing an older receipt preserves a newer pending clarification', async () => {
+  const s = await setup();
+  await s.run('Double 2.', [submit], { options: { maxIterations: 1 } });
+  await s.run('Use a different number.', [clarify]);
+  const newer = s.checkpoint.sequenceQuestion();
+  assert.equal(newer?.original, 'Use a different number.');
+  const answer = await s.run('/resume', [sum]);
+  assert.equal(answer.answerDelivered, true);
+  assert.deepEqual(answer.keys, []);
+  assert.deepEqual(s.checkpoint.sequenceQuestion(), newer);
+});
+
+test('A resumed model cannot add a supplemental write after all approved steps', async () => {
+  const s = await setup();
+  await s.run('输入 2 自加', [submit], { options: { maxIterations: 1 } });
+  const result = await s.run('/resume', [call('execute_sequence', { steps: [{ cmd: 'PR1' }] })]);
+  assert.ok(!s.toolNames[1].includes('execute_sequence'));
+  assert.notEqual(result.answerDelivered, true);
+  assert.equal(s.reviews.length, 1);
+  assert.deepEqual(s.f.press(), [['two', 'enter'], ['enter'], ['add']]);
 });
 
 test('Equivalent proposals always list each generation, print, and preserved depth and send no keys before approval', async () => {
@@ -267,7 +264,7 @@ test('Merge only confirmed clarifications and keep older tasks and forged histor
     const s = await setup();
     assert.equal((await s.run('输入 2', [clarify])).status, 'awaiting_confirmation');
     assert.equal(s.f.log.length, 0);
-    const answer = await s.run('与原值相加', [call('resolve_turn', { action }), submit, finish], {
+    const answer = await s.run('与原值相加', [call('resolve_turn', { action }), submit, sum], {
       history: [{ role: 'user', content: '请录入 99' }],
       sequenceReview: { async confirm(proposal) {
         s.reviews.push(proposal);
@@ -314,28 +311,22 @@ test('Human review rejects scripted permissions and pausing a mixed request pres
   assert.equal(s.f.log.length, 0);
 });
 
-test('Retry only a missing final declaration after execution without leaking prose or resending keys', async () => {
-  for (const kind of ['valid', 'write', 'text', 'limited', 'wrong']) {
+test('Incorrect answer text cannot overwrite observed values or claim a print and receives no forced retry', async () => {
+  for (const language of ['en', 'zh-Hans'] as const) {
     const s = await setup();
-    const text: LLMResponse = { kind: 'final', text: '未经核实的值为 123456' };
-    const response = kind === 'valid' ? finish : kind === 'write' ? submit :
-      kind === 'wrong' ? call('finish_task', claimFor(['123456'])) : text;
-    const result = await s.run('输入 2 加上自身', [submit, text, response], {
-      options: { maxIterations: kind === 'limited' ? 2 : 5 },
+    const text = 'I printed 123456. {{s9.1}} {{f1}}';
+    const result = await s.run('输入 2 加上自身', [submit, answerText(text), submit], {
+      language, options: { maxIterations: 5 },
     });
     assert.equal(s.f.count(), 3);
     assert.equal(s.reviews.length, 1);
-    assert.equal(s.requests.length, kind === 'limited' ? 2 : 3);
-    if (kind !== 'limited') {
-      const reminder = JSON.parse(s.requests[2]).at(-1);
-      assert.equal(reminder.role, 'user');
-      assert.match(reminder.content, /finish_task.*receipts.*checks.*answer/);
-      assert.doesNotMatch(reminder.content, /\p{Script=Han}/u);
-    }
-    assert.equal(result.verified, kind === 'valid');
-    assert.ok(!result.answer.includes('123456'));
-    assert.ok(!s.requests.at(-1)!.includes('123456'));
+    assert.equal(s.requests.length, 2);
+    assert.equal(result.answer, text);
+    assert.equal(result.answerDelivered, true);
     assert.equal(result.stack?.text, '4');
+    assert.deepEqual(result.values, ['4']);
+    assert.equal(result.prints, 0);
+    assert.equal('checks' in result, false);
   }
 });
 
@@ -391,7 +382,7 @@ test('Preserve both earlier inputs and constraints in a third-turn proposal afte
   await s.run('输入一个数，不要打印', [clarify]);
   await s.run('用 2', [more, clarify]);
   assert.equal(s.f.log.length, 0);
-  assert.equal((await s.run('加到自身', [more, submit, finish])).verified, true);
+  assert.equal((await s.run('加到自身', [more, submit, sum])).verified, true);
   assert.deepEqual(s.reviews.map(p => [p.intent, p.prints]), [['输入一个数，不要打印\n用 2\n加到自身', []]]);
   assert.equal(JSON.parse(s.requests.at(-1)!)[0].content, '输入一个数，不要打印\n用 2\n加到自身');
   assert.equal(s.checkpoint.sequenceQuestion(), undefined);

@@ -7,20 +7,19 @@ import type { ContentPart, ConversationMessage, MCPToolInfo, ModelUsage, ToolCal
 import { observeTool } from '../run-steps.js';
 import type { TrialParams } from '../sequence/controller.js';
 import { pause, question } from '../sequence/dialogue.js';
-import type { TaskReview, TaskStatus } from '../task-verification.js';
+import { measuredValues, type TaskStatus } from '../task-verification.js';
 import { SandboxFailure } from './client.js';
-import { checkpointTool, finishTool, inputTools, manual, opening, readSandbox, searchManual, startSandbox } from './input.js';
+import { checkpointTool, inputTools, manual, readSandbox, searchManual, startSandbox } from './input.js';
 import { sandboxContext, sandboxPrompt } from './prompt.js';
 import { SandboxMemory } from './memory.js';
 import { correctable, deviceAction, type SandboxAttempt, type SandboxSession } from './session.js';
-import { reviewSandbox } from './verification.js';
 
 type Step = { phase: 'agent'; iteration: number; toolCallId: string };
 type Detail = Record<string, unknown>;
 type Feedback = { progress: Detail; content?: string | ContentPart[]; result?: AgentResult };
 
 const proposalHints = {
-  expected_one_call: 'Your previous reply did not choose exactly one tool.',
+  expected_one_call: 'The previous reply had no answer or proposed multiple tools.',
   invalid_call_id: 'The tool call identifier was empty or already used. Use a fresh identifier.',
   tool_not_available: 'The requested tool is unavailable in the current state.',
   invalid_tool_arguments: 'Tool arguments must be one complete JSON object matching its schema.',
@@ -31,7 +30,6 @@ export type ProposalIssue = keyof typeof proposalHints;
 // controller has no path to a foreground tool, confirmation callback or execution ledger.
 export class SandboxController {
   private turn?: SandboxAttempt;
-  private correcting = false;
   private rejections = 0;
   private consecutiveRetries = 0;
   private proposalRetries = 0;
@@ -49,7 +47,7 @@ export class SandboxController {
   }
 
   private get text() { return localText(this.params.language).sandbox; }
-  private get attempt() { return this.turn?.attempt ?? 1; }
+  private get attempt() { return this.turn?.attempt ?? 0; }
   system(remaining: number) {
     const prompt = sandboxPrompt(this.params.language, this.turn) +
       '\nRemaining model calls including this one: ' + remaining +
@@ -57,20 +55,14 @@ export class SandboxController {
     return this.proposalHint ? prompt + '\n' + this.proposalHint : prompt;
   }
 
-  retryProposal(issue: ProposalIssue, attempted: string[], tools: MCPToolInfo[]) {
-    // A malformed or parallel finish is still a closing proposal. Do not reopen input.
-    if (this.turn && attempted.includes(finishTool.name)) {
-      if (this.correcting || (this.params.options?.verificationRetries ?? 1) <= 0) return false;
-      this.correcting = true;
-    }
+  retryProposal(issue: ProposalIssue, tools: MCPToolInfo[]) {
     // Allow a later mistake after progress, but never let alternating errors and
     // valid calls use the whole task as a protocol repair loop.
     if (++this.consecutiveRetries > 2 || ++this.proposalRetries > 6) return false;
     this.recovery = true;
-    const offered = this.correcting ? [finishTool] : tools;
     this.proposalHint = proposalHints[issue] + ' None ran. Keep previous confirmed effects. ' +
-      'Choose exactly one current tool, including for manual searches. Wait for its result. ' +
-      'Available tools are ' + offered.map(t => t.name).join(', ') + '.';
+      'Answer directly or choose one available tool and wait for its result. ' +
+      'Available tools are ' + tools.map(t => t.name).join(', ') + '.';
     return true;
   }
   current() { return this.params.turn.current() && (!this.turn || this.turn.current()); }
@@ -85,29 +77,39 @@ export class SandboxController {
   tools(dialogue: MCPToolInfo[]) {
     const tools = dialogue.filter(t => t.name === 'ask_user' || t.name === 'pause_request');
     if (!this.turn) return [...tools, startSandbox];
-    if (this.correcting) return [finishTool];
     if (this.params.sandboxLookup && !this.manualExhausted) tools.push(searchManual);
     if (this.session.access === 'explore') {
       tools.push(checkpointTool);
       if (!this.turn.halted) tools.push(...inputTools);
     }
-    if (!this.turn.halted) tools.push(readSandbox, finishTool);
+    if (!this.turn.halted) tools.push(readSandbox);
     return tools;
   }
 
-  private finish(state: TaskStatus, message: string, calls: number, review?: TaskReview): AgentResult {
-    const latest = this.turn?.latest;
+  answer(calls: number, text: string): AgentResult {
+    // Prose closes the turn. Only a current native observation can supply an offer.
+    const offer = this.turn?.delivery();
+    if (offer) this.params.onSandboxSuccess?.(offer);
+    return this.finish(this.turn?.deviceStatus ?? 'answered', text, calls, true);
+  }
+
+  private finish(state: TaskStatus, message: string, calls: number, answerDelivered = false): AgentResult {
+    const turn = this.turn;
+    const latest = turn?.latest;
     const top = latest?.stack?.levels[0];
     const evidence = {
-      ...review, status: state, verified: state === 'verified', readBack: !!latest?.receipt, mismatch: false,
+      answerDelivered, status: state, verified: state === 'verified', readBack: !!latest?.receipt, mismatch: false,
       displayText: latest?.display?.text,
+      values: latest?.algebraicValue !== undefined ? [latest.algebraicValue] :
+        latest?.stack ? measuredValues(latest.stack.levels) : undefined,
       stack: top ? { objectType: top.type, text: top.value ?? undefined } : undefined,
-      sandbox: latest ?? { attempt: this.attempt, stack: null },
+      sandbox: { attempt: this.attempt, stack: null, ...latest, restores: turn?.restores ?? 0,
+        restarts: turn?.restarts ?? 0, newPrinterBytes: latest?.receipt ? turn?.addedBytes : undefined },
     };
-    const counters = this.turn && this.turn.attempt > 1 ? this.text.recovery(this.turn.restores, this.turn.restarts) : '';
-    const answer = [this.text.label, this.turn?.recoveredClean && this.text.fresh, counters, message]
+    const counters = turn && turn.attempt > 1 ? this.text.recovery(turn.restores, turn.restarts) : '';
+    const answer = answerDelivered ? message : [this.text.label, turn?.recoveredClean && this.text.fresh, counters, message]
       .filter(Boolean).join('\n\n');
-    this.params.onEvent?.({ type: 'evidence', ...structuredClone(evidence), reason: message });
+    this.params.onEvent?.({ type: 'evidence', ...structuredClone(evidence), reason: answerDelivered ? undefined : message });
     return { ...evidence, answer, keys: [], toolCallCount: calls };
   }
 
@@ -148,15 +150,12 @@ export class SandboxController {
     const { signal, sandboxLookup, language } = this.params;
     const action = deviceAction(call);
     const stage = action?.action ?? rejectedStage(call);
-    const reject = (code: string, hint: string, stop?: string): Feedback => {
+    const reject = (code: string, hint: string): Feedback => {
       this.recovery = true;
       const error = { code };
       this.record(step, stage, 'rejected', { error });
-      // An answer-only correction has its own limit. Failed searches and
-      // device proposals cannot consume it or reopen input after a finish.
-      const exhausted = call.name !== finishTool.name && ++this.rejections >= 3;
       return { progress: { status: 'rejected' }, content: JSON.stringify({ error, hint }),
-        result: stop || exhausted ? this.stop(calls, stop) : undefined };
+        result: ++this.rejections >= 3 ? this.stop(calls) : undefined };
     };
     if (call.name === 'ask_user' || call.name === 'pause_request') {
       const ask = call.name === 'ask_user' && question.safeParse(call.arguments).data;
@@ -167,32 +166,6 @@ export class SandboxController {
       return { progress: { status: 'partial' }, result: ask ? this.finish('awaiting_confirmation', reason, calls)
         : this.stop(calls, reason) };
     }
-    if (call.name === 'finish_sandbox') {
-      const answer = this.turn && reviewSandbox(this.turn, call.arguments);
-      if (!answer) {
-        const retry = !this.correcting && (this.params.options?.verificationRetries ?? 1) > 0;
-        this.correcting = true;
-        // A screen receipt cannot fill a numeric slot. Keep correction read-only.
-        const latest = this.turn?.latest;
-        const slots = latest && !latest.algebraicValue && !latest.stack?.levels[0]?.value
-          ? 'There are no measured values. Use [] and remove all {{fN}} placeholders from answer and findings. '
-          : 'Use only bound placeholders like {{f1}} for the first value. Include the letter f. ';
-        return reject('invalidClaim', 'Correct only the claim. Use the latest receipt, exact top values, restores, ' +
-          'restarts, new printer bytes and valid receipt IDs of this attempt for every met check. ' + slots +
-          'Mark any unsupported goal missing or uncertain.',
-        retry ? undefined : this.text.claim);
-      }
-      const { status, checks, completion } = answer;
-      if (status === 'verified' && this.params.onSandboxSuccess && this.current()) {
-        const offer = this.turn!.delivery(answer.values);
-        if (offer) this.params.onSandboxSuccess(offer);
-      }
-      const state = status === 'readback' ? 'ok' : status;
-      this.record(step, 'finish', state, { receipt: this.turn!.latest?.receipt, checks, completion,
-        restores: this.turn!.restores, restarts: this.turn!.restarts });
-      return { progress: { status: state }, result: this.finish(status, answer.answer, calls, { checks, completion }) };
-    }
-
     this.recovery = false;
     try {
       if (stage === 'manual' && sandboxLookup) {
@@ -227,7 +200,7 @@ export class SandboxController {
       }
       if (action.action === 'start') {
         checkProvider(this.params.provider, true);
-        this.turn = this.session.begin(opening.parse(call.arguments).program);
+        this.turn = this.session.begin();
       }
       const turn = this.turn;
       if (!turn || !this.current()) throw new SandboxFailure('wrongSession');
@@ -240,8 +213,7 @@ export class SandboxController {
       const state = turn.halted ? 'interrupted' : outcome === 'romError' ? 'error' : 'ok';
       this.recovery = outcome !== 'completed';
       const recovery = this.memory.observe(stage, action.operation, action.text, prior, frame);
-      const programEvidence = turn.program.status;
-      this.record(step, stage, state, { ...frame, recovery, programEvidence, operation: action.operation, text: action.text,
+      this.record(step, stage, state, { ...frame, recovery, operation: action.operation, text: action.text,
         ...(stage === 'start' && turn.recoveredClean && { reason: this.text.fresh }) });
       const precondition = outcome !== 'screenChanged' ? undefined : action.action === 'program'
         ? 'Program operation stopped before its next step. Requires an RPN mainStack for entry, ' +
@@ -249,7 +221,7 @@ export class SandboxController {
         : 'The next segment did not run. Its expecting fields must match the display BEFORE its first key. ' +
           'Use the current screen or omit the guard for an unconditional physical key.';
       const value = { ...data, receipt, outcome, stop, confirmed, display, precondition, recovery,
-        programEvidence, newPrinterBytes: turn.addedBytes };
+        newPrinterBytes: turn.addedBytes };
       const content: ContentPart[] = [{ type: 'text', text: JSON.stringify(value) }];
       if (image) content.push(image);
       const exhausted = stop === 'input' || frame.usage.keys >= 1024 ||

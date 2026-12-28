@@ -129,9 +129,7 @@ export async function streamCompletion(
   const calls = proposals.map(call => {
     const args = argumentsObject.safeParse(call.input);
     if (call.invalid || !args.success) {
-      // A malformed closing claim must still restrict the next proposal to claim correction.
-      throw new ModelProposalError(offered.has(call.toolName) ? 'invalid_tool_arguments' : 'tool_not_available',
-        usage, proposals.map(c => c.toolName).filter(name => offered.has(name)));
+      throw new ModelProposalError(offered.has(call.toolName) ? 'invalid_tool_arguments' : 'tool_not_available', usage);
     }
     return { id: call.toolCallId, name: call.toolName, arguments: args.data };
   });

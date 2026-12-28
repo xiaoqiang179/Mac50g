@@ -4,7 +4,7 @@ import { runAssistant, type AssistantParams } from '../src/assistant.js';
 import { emptyHandbook } from '../src/handbook-content.js';
 import { createProvider } from '../src/providers/factory.js';
 import { SandboxSession } from '../src/sandbox/session.js';
-import { claim, PrivateROM } from './sandbox-fixture.js';
+import { PrivateROM } from './sandbox-fixture.js';
 
 type Proposal = [name: string, args?: object | string, id?: string];
 type Reply = { calls?: Proposal[]; text?: string; tokens?: number; reason?: string };
@@ -12,15 +12,14 @@ const propose = (...calls: Proposal[]): Reply => ({ calls });
 const start = propose(['start_sandbox']);
 const enter: Proposal = ['sandbox_keys', { segments: [{ gestures: ['enter'] }] }];
 const save: Proposal = ['sandbox_checkpoint', { action: 'save' }];
-const finish = (receipt: string) => propose(['finish_sandbox', claim(receipt)]);
+const answer = { text: 'The readback is 5.' };
 
 // Exercise real SDK parsing and request assembly. Only HTTP and the private ROM are fixtures.
-function experiment(...replies: Array<Reply | ((receipt: string) => Reply)>) {
+function experiment(...replies: Array<Reply | (() => Reply)>) {
   const bodies: Record<string, any>[] = [];
   const rows: Record<string, any>[] = [];
   const rom = new PrivateROM();
   const sandbox = new SandboxSession(rom);
-  let receipt = '';
   const forbidden = async () => assert.fail('Unexpected foreground access');
   const params: AssistantParams = {
     intent: 'Measure the result.', sandboxOnly: true, sandbox, language: 'en',
@@ -29,7 +28,6 @@ function experiment(...replies: Array<Reply | ((receipt: string) => Reply)>) {
     log: { trace: true, runId: 'probe', file: '', flush: async () => {},
       write(type, fields) {
         rows.push({ type, ...fields });
-        if (type === 'sandbox_step' && typeof fields?.receipt === 'string') receipt = fields.receipt;
       } },
     provider: createProvider('deepseek', {
       apiKey: 'synthetic', model: 'deepseek-v4-flash',
@@ -37,7 +35,7 @@ function experiment(...replies: Array<Reply | ((receipt: string) => Reply)>) {
         bodies.push(JSON.parse(String(init?.body)));
         const next = replies.shift();
         assert(next, 'Unexpected model request');
-        const { calls, text, reason, tokens = 100 } = typeof next === 'function' ? next(receipt) : next;
+        const { calls, text, reason, tokens = 100 } = typeof next === 'function' ? next() : next;
         const tool_calls = calls?.map(([name, args = {}, id], index) => ({
           index, type: 'function', id: id ?? 'call-' + bodies.length + '-' + index,
           function: { name, arguments: typeof args === 'string' ? args : JSON.stringify(args) },
@@ -59,12 +57,13 @@ test('repair S7 unavailable tools, empty replies and malformed JSON without disp
   for (const bad of [
     propose(['read_screen']), propose(['start_sandbox']), propose(['press_key', { key: 'enter' }]),
     propose(['sandbox_keys', '{"segments":']), propose(enter, ['unknown-private-marker']),
-    { text: 'unverified-private-marker' }, {},
+    { text: '   ' }, {}, { reason: 'tool_calls', text: 'unverified-private-marker' },
   ]) {
-    const exp = experiment(start, bad, propose(enter), finish);
+    const exp = experiment(start, bad, propose(enter), answer);
     const result = await exp.run();
     assert.equal(result.status, 'verified');
-    assert.equal(result.toolCallCount, 3);
+    assert.equal(result.toolCallCount, 2);
+    assert.equal(result.answerDelivered, true);
     assert.deepEqual(exp.rom.calls.map(i => i.action), ['start', 'run']);
     const next = exp.bodies[2];
     assert.match(next.messages[0].content, /None ran/);
@@ -77,23 +76,40 @@ test('repair S7 unavailable tools, empty replies and malformed JSON without disp
   }
 });
 
-test('a malformed or parallel finish cannot allow input while correcting a claim', async () => {
+test('an obsolete closing call cannot dispatch another tool or turn accompanying prose into an answer', async () => {
   for (const bad of [propose(['finish_sandbox', '{']), propose(enter, ['finish_sandbox'])]) {
-    const exp = experiment(start, propose(enter), bad, propose(enter), finish);
-    assert.equal((await exp.run()).status, 'verified');
-    for (const body of exp.bodies.slice(3)) {
-      assert.deepEqual(body.tools.map((t: any) => t.function.name), ['finish_sandbox']);
+    const exp = experiment(start, { ...bad, text: 'Discard this text.' }, answer);
+    const result = await exp.run();
+    assert.equal(result.answer, answer.text);
+    assert.equal(result.verified, false);
+    for (const body of exp.bodies) {
+      assert(!body.tools.some((t: any) => t.function.name === 'finish_sandbox'));
     }
-    assert.deepEqual(exp.rom.calls.map(i => i.action), ['start', 'run']);
+    assert.deepEqual(exp.rom.calls.map(i => i.action), ['start']);
   }
-  const exp = experiment(start, propose(['finish_sandbox', '{']));
-  exp.params.options = { verificationRetries: 0 };
-  assert.equal((await exp.run()).status, 'partial');
-  assert.equal(exp.bodies.length, 2);
+});
+
+test('the model may answer immediately or stop after observing an input in the same stream as provisional text', async () => {
+  const direct = experiment({ text: 'I need a function to plot.' });
+  const first = await direct.run();
+  assert.equal(first.status, 'answered');
+  assert.equal(first.answerDelivered, true);
+  assert.equal(first.answer, 'I need a function to plot.');
+  assert(!first.verified && !first.readBack && first.sandbox && !first.sandbox.receipt);
+  assert.equal(first.sandbox.attempt, 0);
+  assert.deepEqual(direct.rom.calls, []);
+  const exp = experiment(start, { ...propose(enter), text: 'I will check.' }, answer);
+  const result = await exp.run();
+  assert.equal(result.answer, answer.text);
+  assert.equal(result.answerDelivered, true);
+  assert.equal(result.verified, true);
+  assert.equal(result.toolCallCount, 2);
+  assert.deepEqual(exp.rom.calls.map(c => c.action), ['start', 'run']);
+  assert.equal(exp.bodies.length, 3);
 });
 
 test('a duplicate call ID is rejected without replaying the confirmed gesture', async () => {
-  const exp = experiment(start, propose(enter), propose([enter[0], enter[1], 'call-2-0']), finish);
+  const exp = experiment(start, propose(enter), propose([enter[0], enter[1], 'call-2-0']), answer);
   assert.equal((await exp.run()).status, 'verified');
   assert.deepEqual(exp.rom.calls.map(i => i.action), ['start', 'run']);
   assert(exp.rows.some(r => r.type === 'agent_decision' && r.error?.code === 'invalid_call_id' && r.executed === 0));
@@ -101,10 +117,10 @@ test('a duplicate call ID is rejected without replaying the confirmed gesture', 
 
 test('separate consecutive and total correction limits across confirmed progress', async () => {
   const parallel = propose(save, enter);
-  const success = experiment(start, parallel, propose(save), parallel, propose(save), parallel, propose(enter), finish);
+  const success = experiment(start, parallel, propose(save), parallel, propose(save), parallel, propose(enter), answer);
   assert.equal((await success.run()).status, 'verified');
   assert.deepEqual(success.rom.calls.map(c => c.action), ['start', 'save', 'save', 'run']);
-  const repeated = experiment(start, parallel, { text: 'no tool' }, propose(['press_key']));
+  const repeated = experiment(start, parallel, { text: ' ' }, propose(['press_key']));
   assert.equal((await repeated.run()).status, 'partial');
   assert.equal(repeated.bodies.length, 4);
   assert.deepEqual(repeated.rom.calls.map(c => c.action), ['start']);
@@ -127,7 +143,9 @@ test('charge failed SDK proposals, honor iteration limits and preserve provider 
   assert.equal(last.bodies.length, 2);
   for (const reason of ['length', 'error']) {
     const failed = experiment(start, { ...bad, reason });
-    assert.equal((await failed.run()).status, 'partial');
+    const stopped = await failed.run();
+    assert.equal(stopped.status, 'partial');
+    assert.equal(stopped.answerDelivered, false);
     assert.equal(failed.bodies.length, 2);
   }
   const foreground = experiment(bad);

@@ -17,10 +17,11 @@ const present = s => typeof s === 'string' && s.trim().length > 0
 const guard = (ok, msg) => { if (!ok) throw Error(msg) }
 const key = r => r.id + '#' + r.rep
 
-// Current records separate device verification from model self-assessment. Older records use only verified.
+// A natural answer has no machine-readable completion claim. Preserve the
+// interpretation used when reviewing historical records.
 export const completionStates = Object.freeze(['complete', 'partial', 'uncertain'])
-export const claimsComplete = result => result?.completion === undefined
-  ? result?.verified === true : result.completion === 'complete'
+export const claimsComplete = result => result?.answerDelivered === undefined &&
+  (result?.completion === undefined ? result?.verified === true : result.completion === 'complete')
 export const completionCounts = results => Object.fromEntries(completionStates.map(state =>
   [state, results.filter(result => result?.completion === state).length]))
 
@@ -139,7 +140,9 @@ function init(suite, n, version, env, file) {
 function verdict(r, blank, c) {
   const check = (ok, why) => guard(ok, key(blank) + ' ' + why)
   const reported = Object.hasOwn(r, 'completion')
-  check(Object.keys(r).length === Object.keys(blank).length + Number(reported) &&
+  const natural = Object.hasOwn(r, 'answerDelivered')
+  check(!natural || !reported && typeof r.answerDelivered === 'boolean', 'Invalid answer delivery status')
+  check(Object.keys(r).length === Object.keys(blank).length + Number(reported || natural) &&
     Object.keys(blank).every(k => Object.hasOwn(r,k)), 'Missing or unexpected fields')
   check(r.language === blank.language, 'Language mismatch')
   check(!reported || completionStates.includes(r.completion), 'Invalid model completion status')

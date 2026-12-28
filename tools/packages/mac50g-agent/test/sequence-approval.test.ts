@@ -4,7 +4,7 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startWebServer } from '../src/web.js';
-import { claimFor, countedFixture, operations } from './sequence-host.js';
+import { answerText, countedFixture, operations } from './sequence-host.js';
 
 async function readTraces(dir: string, approvals: string[]) {
   return Promise.all((await readdir(dir)).filter(file => file.endsWith('.jsonl')).map(async file => {
@@ -128,20 +128,17 @@ test('Switching from Auto-run to manual review keeps each initial and supplement
   // Continue from the previous final stack. Switching to manual review must
   // discard the first turn's automatic approval.
   f.frames.push(f.raw(2, 4, 7), f.raw(2, 2, 4, 7), f.raw(4, 4, 7));
-  const gap = claimFor(['2']);
-  gap.checks.push({ requirement: '自加', status: 'missing', evidence: [], finding: '尚未自加。' });
-  const calls = [
-    { name: 'execute_sequence', arguments: { steps: operations.slice(0, 1) } },
-    { name: 'finish_task', arguments: { ...gap, requestSupplement: true } },
-    { name: 'execute_sequence', arguments: { steps: operations.slice(1) } },
-    { name: 'finish_task', arguments: claimFor(['4']) },
-  ];
+  const batches = [operations.slice(0, 1), operations.slice(1)];
   const server = await startWebServer({
-    webDist: dir, serverEntry: '', socketPath: '', port: 0, maxIterations: 4,
+    webDist: dir, serverEntry: '', socketPath: '', port: 0, maxIterations: 3,
     createProvider: () => {
       let n = 0;
       return { name: 'fake', async listModels() { return []; },
-        async complete() { return { kind: 'tool_calls', calls: [{ id: String(n), ...calls[n++] }] }; } };
+        async complete() {
+          const steps = batches[n++];
+          if (!steps) return answerText('两次操作已完成，结果为 4。');
+          return { kind: 'tool_calls', calls: [{ id: String(n), name: 'execute_sequence', arguments: { steps } }] };
+        } };
     },
     createMCPClient: () => ({ ...f.context.mcp, async close() {} }),
   });
@@ -173,8 +170,10 @@ test('Switching from Auto-run to manual review keeps each initial and supplement
           assert.equal((await confirm(event.id)).status, 200);
         }
         if (event.type === 'done') {
-          assert.equal(event.result.answer, '4');
-          assert.equal(event.result.completion, 'complete');
+          assert.equal(event.result.answer, '两次操作已完成，结果为 4。');
+          assert.equal(event.result.answerDelivered, true);
+          assert.equal(event.result.verified, true);
+          assert.equal(event.result.completion, undefined);
           complete = true;
         }
       }

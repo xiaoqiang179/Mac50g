@@ -29,7 +29,6 @@ export const en = {
     stalled: 'Repeated attempts produced no new observation. Exploration stopped.',
     budget: 'The sandbox reached its resource limit. No further input was sent.',
     lost: 'The sandbox did not return a reliable observation. Input stopped to prevent repeating an action.',
-    claim: 'The answer could not be verified against the current sandbox attempt.',
     unsupported: 'This request cannot be completed on the private calculator.',
     mixed: 'Only part of this request is possible in the sandbox. The remaining work is paused.',
   },
@@ -40,17 +39,9 @@ export const en = {
     staleResume: 'Could not verify the previous calculator state, stack objects, or paper. No new keys were sent.',
     pendingCancelled: 'Pending task cancelled.',
     paused: 'This request is paused. Only calculator operations are available. A mixed request cannot run in part.',
-    off: 'The calculator is off. No keys sent.',
     responseLimit: 'The response limit was reached before the task could be verified.',
     afterInput: 'Calculator input was sent. Check the stack and paper before retrying.',
     modelLimit: 'Model budget exhausted.',
-  },
-  verification: {
-    missing: 'A target value is unavailable for verification.',
-    verified: 'Verified the target objects, stack order, and number of printouts.',
-    mismatch: 'The reported objects, stack order, or print count differ from the calculator readback.',
-    references: 'Check the evidence IDs, value placeholders and response length. Every met item needs evidence. ' +
-      'Cite the exact level sN.M for each intermediate value. A step ID sN alone is insufficient.',
   },
   readback: {
     off: 'The calculator is off.',

@@ -8,14 +8,12 @@ import { preflightSequence } from '../../packages/mac50g-agent/dist/src/sequence
 import { readSequenceSnapshot } from '../../packages/mac50g-agent/dist/src/sequence/readback.js'
 import { withHost } from '../host.mjs'
 import { cases, expectedStack } from './cases.mjs'
-import { finishArgs } from './finish-fixture.mjs'
 import { fixture, scene } from './preflight-fixtures.mjs'
 import { matrix } from './rom-assertions.mjs'
 import { sequenceTrial } from './trial-fixtures.mjs'
 import { bytes, edgeList, inspect, taps, unlocked } from './trial-device.mjs'
 
 const execute = steps => ({ name: 'execute_sequence', arguments: { steps } })
-const finish = (values, prints = 0) => ({ name: 'finish_task', arguments: finishArgs(values, prints) })
 const values = snapshot => snapshot.stack.levels.map(x => x.value)
 
 async function exercise(client, edges, index, script, fault) {
@@ -57,6 +55,7 @@ async function exercise(client, edges, index, script, fault) {
       rounds.push({ tools: tools.map(t => t.name), edges: edgeList(edges).length - offset })
       const proposal = script[turn]
       assert.ok(proposal, 'Do not call the model after an interruption or unknown write')
+      if (proposal.kind === 'final') return proposal
       return { kind: 'tool_calls', calls: [{ ...proposal, id: 'attempt-' + (turn + 1) }] }
     },
   }
@@ -89,20 +88,22 @@ async function exercise(client, edges, index, script, fault) {
   return { before, after, rounds, result, replies, checkPrefix }
 }
 
-test('the isolated ROM runs only corrected steps after rejection and allows only claim correction after a bad answer', async () => {
+test('the isolated ROM runs only corrected steps and retains the actual value independently of an incorrect answer', async () => {
   await withHost(['seven', 'three', 'enter'], async (client, edges) => {
     const { steps } = fixture(8)
     const corrected = await exercise(client, edges, 8, [
-      execute([steps[0], { cmd: 'DETX' }]), execute(steps), finish(['999']), finish(['-1']),
+      execute([steps[0], { cmd: 'DETX' }]), execute(steps), { kind: 'final', text: '999' },
     ])
     assert.deepEqual(corrected.replies.map(r => r.status), ['rejected', 'completed'])
     assert.equal(corrected.replies[0].error.inputSent, false)
     assert.equal(corrected.rounds[1].edges, 0)
     assert.ok(corrected.rounds.slice(2).every(r =>
-      r.tools.includes('finish_task') && !r.tools.includes('execute_sequence')))
+      !r.tools.includes('finish_task') && !r.tools.includes('execute_sequence')))
     assert.equal(corrected.result.verified, true)
-    assert.equal(corrected.result.completion, 'complete')
-    assert.ok(!corrected.result.answer.includes('999'))
+    assert.equal(corrected.result.answerDelivered, true)
+    assert.equal(corrected.result.answer, '999')
+    assert.deepEqual(corrected.result.values, ['-1'])
+    assert.equal(corrected.result.stack.text, '-1')
     corrected.checkPrefix(2)
     assert.deepEqual(values(corrected.after), ['-1', '73'])
     assert.deepEqual(corrected.after.paper, corrected.before.paper)

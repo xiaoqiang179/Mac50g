@@ -56,10 +56,10 @@ consecutive readings for stability.
    default. You can stop a run in either mode. Clearing the stack always requires separate
    confirmation.
 3. Expand **Calculator sequence** to see the full stack after each step, the final display,
-   and the new paper output. The model uses `finish_task` to review the original request
-   and clarifications, cite actual readings, and write the answer. Mac50g checks the device
-   effects, result values, and citations locally. It reports the model's assessment of task
-   completion separately. Check the model's interpretation against the evidence. If an
+   and the new paper output. The model can answer directly in natural language before
+   or after a tool call. Mac50g displays the local measurements separately.
+   A verified operation does not establish that the answer covers the whole request.
+   Check the model's interpretation against the evidence. If an
    operation is missing, the model can propose one additional sequence, subject to its own
    approval under the mode selected when you sent the request. If only an explanation is
    missing, it uses the existing receipts.
@@ -85,7 +85,9 @@ an `at` field and a `type` field.
   `confirmation_result` to review the proposal and decision. The `reason` values `user`
   and `automatic` indicate manual and automatic approval, respectively.
 - Inspect `mcp_call`, `device_step`, and `tool_result` for actual device operations.
-- Check `result.status` in `run_end` for the final task status.
+- In `run_end`, check `result.answerDelivered` for a normal model answer and
+  `result.status` for the device or stop status. Older traces may include
+  itemized assessments instead of the delivery flag.
 
 Choose **View → Agent Debugger** in Mac50g to inspect current and past runs. The debugger
 is read-only and never replays keys. Logs filter out credentials, lock tokens, and private

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { checkSequenceClaim } from '../../packages/mac50g-agent/dist/src/verification.js'
+import { measuredValues } from '../../packages/mac50g-agent/dist/src/task-verification.js'
 
 // Preserve historical cases and scoring rules. Old natural language verdicts cannot verify current sequences.
 test('historical claim, task, and fault cases retain their original IDs and order', () => {
@@ -16,20 +16,13 @@ test('historical claim, task, and fault cases retain their original IDs and orde
   }
 })
 
-test('verify exact claims level by level without substituting indices, approximations, rewritten formulas, or print copies', () => {
+test('host measurements preserve level order, precision and expressions independently of prose', () => {
   const values = ['42', '1.3E1', '1/4', 'X+2']
-  const levels = values.map(value => ({ value }))
-  const claim = { values, prints: 2 }
-  assert.equal(checkSequenceClaim(claim, levels, 2).verified, true)
+  const levels = values.map((value, i) => ({ level: i + 1, value }))
+  const actual = measuredValues(levels)
+  assert.deepEqual(actual, values)
   for (const [index, wrong] of [[0, '1'], [0, '43'], [1, '13'], [2, '0.25'], [3, 'X-2']]) {
-    const changed = values.with(index, wrong)
-    const result = checkSequenceClaim({ values: changed, prints: 2 }, levels, 2)
-    assert.deepEqual([result.verified, result.mismatch], [false, true])
+    assert.notDeepEqual(actual, values.with(index, wrong))
   }
-  for (const observed of [levels.toReversed(), levels.slice(1), [...levels, levels[0]]]) {
-    assert.equal(checkSequenceClaim(claim, observed, 2).verified, false)
-  }
-  assert.equal(checkSequenceClaim(claim, levels, 1).verified, false)
-  const missing = checkSequenceClaim(claim, levels.with(0, { value: null }), 2)
-  assert.deepEqual([missing.readBack, missing.verified], [false, false])
+  assert.equal(measuredValues(levels.with(0, { level: 1, value: null })), undefined)
 })

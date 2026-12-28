@@ -9,7 +9,6 @@ import { assembleHandbook, embeddingModel, handbookFormat } from '../../packages
 import { startWebServer } from '../../packages/mac50g-agent/dist/src/web.js'
 import { fixture, operations } from '../../packages/mac50g-agent/dist/test/sequence-host.js'
 import { trial } from '../agent.mjs'
-import { finishArgs } from './finish-fixture.mjs'
 
 const previous = process.env.MAC50G_AGENT_LOG_DIR
 let root
@@ -72,8 +71,10 @@ async function setup(script) {
   const provider = {
     name: 'script', listModels: async () => [],
     async complete({ system, tools, messages }) {
-      const [name, args] = script[requests.length]
+      const step = script[requests.length]
       requests.push(structuredClone({ system, tools, messages }))
+      if (typeof step === 'string') return { kind: 'final', text: step }
+      const [name, args] = step
       return { kind: 'tool_calls', calls: [{ id: 'c' + requests.length, name, arguments: structuredClone(args) }] }
     },
   }
@@ -100,10 +101,9 @@ async function eventsFor(server, intent, extra) {
 
 const task = intent => ({ id: 'basic-01', prompts: [intent], budget: 'short' })
 const write = ['execute_sequence', { steps: operations }]
-const finish = value => ['finish_task', finishArgs([value])]
 const cases = [
-  { intent: '输入 2 计算', script: [write, finish('4')], status: 'verified', write: true },
-  { intent: '读取栈', script: [['read_calculator', {}], finish('73')], status: 'verified', readOnly: true },
+  { intent: '输入 2 计算', script: [write, '4'], status: 'verified', write: true },
+  { intent: '读取栈', script: [['read_calculator', {}], '73'], status: 'readback', readOnly: true },
   { intent: '帮我算一下', script: [['ask_user', { question: '要计算什么？' }]], status: 'awaiting_confirmation' },
   { intent: '读取栈', script: [write], status: 'rejected', readOnly: true },
 ]
@@ -131,11 +131,10 @@ for (const [index, c] of cases.entries()) test(`HTTP/SSE and full evaluation agr
   assert.equal(turn.status, c.status)
   assert.equal(turn.verified, c.status === 'verified')
   assert.equal(turn.verified, result.verified)
-  assert.equal(turn.completion, result.completion)
-  assert.equal(row.completion, result.completion)
-  assert.deepEqual(turn.checks, result.checks)
-  if (c.status === 'verified') {
-    assert.equal(result.completion, 'complete')
+  assert.equal(turn.answerDelivered, result.answerDelivered === true)
+  assert.equal(row.answerDelivered, turn.answerDelivered)
+  assert.equal(row.answerDelivered, !!c.write || c.status === 'readback')
+  if (row.answerDelivered) {
     const top = evaluation.f.frames[evaluation.f.count()].levels[0]
     assert.equal(result.answer, decodeStackObject(top.nibblesBase64).value)
   }
@@ -233,7 +232,7 @@ test('reject live models or missing later cases before setup can send any keys',
 for (const replace of [false, true]) test('HTTP/SSE resumption ' + (replace ? 'cannot cross conversations' : 'completes only missing steps in the same conversation'), async t => {
   const web = await setup([
     ['execute_sequence', { steps: operations.slice(0, 2) }], ['pause_request', { reason: 'unsupported' }],
-    ['execute_sequence', { steps: operations.slice(2) }], finish('4'),
+    ['execute_sequence', { steps: operations.slice(2) }], '4',
   ])
   const permit = web.f.state.permit
   const sequenceTrial = () => ({ revision: 'r1', ready: true,

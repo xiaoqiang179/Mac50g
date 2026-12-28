@@ -10,7 +10,7 @@ import {
   openConversationLog,
 } from "../src/conversation-log.js";
 import type { LLMProvider, LLMResponse } from "../src/providers/provider.js";
-import { claimFor, countedFixture, operations } from "./sequence-host.js";
+import { answerText, countedFixture, operations } from "./sequence-host.js";
 import { emptyHandbook } from "../src/handbook-content.js";
 
 type CompleteParams = Parameters<LLMProvider["complete"]>[0];
@@ -83,8 +83,8 @@ test("Log sequence proposals, approvals, keys, model usage, and verified device 
       return { kind: "tool_calls", calls: [{ id: "submit", name: "execute_sequence", arguments: { steps: operations } }] };
     },
     request => {
-      assert.deepEqual(request.tools.map(t => t.name), ["finish_task"]);
-      return { kind: "tool_calls", calls: [{ id: "done", name: "finish_task", arguments: claimFor(["4"]) }] };
+      assert.ok(!request.tools.some(t => t.name === "finish_task"));
+      return answerText("相加得到 4。");
     },
   ]);
   const log = await openConversationLog({ provider: provider.name, model: provider.model, intent }, directory);
@@ -94,7 +94,7 @@ test("Log sequence proposals, approvals, keys, model usage, and verified device 
     sequenceReview: { async confirm() { return true; } },
   });
   await log.flush();
-  assert.equal(result.answer, "4");
+  assert.equal(result.answer, "相加得到 4。");
   assert.equal(result.verified, true);
   const trace = await readLogRecords(directory);
   assert.doesNotMatch(JSON.stringify(trace), /私有推理内容|local-only|nibblesBase64/);
@@ -106,9 +106,11 @@ test("Log sequence proposals, approvals, keys, model usage, and verified device 
   assert.equal(first.modelMetrics.usage.reasoningTokens, 11);
   assert.equal(first.modelMetrics.transportRetries, 1);
   assert.deepEqual(first.response.calls[0].arguments.steps, operations);
-  assert.equal(last.response.calls[0].name, "finish_task");
-  assert.equal(events("run_end")[0].result.completion, "complete");
-  assert.equal(events("run_end")[0].result.checks[0].finding, "4");
+  assert.equal(last.response.kind, "final");
+  assert.equal(last.response.text, result.answer);
+  assert.equal(events("run_end")[0].result.answerDelivered, true);
+  assert.equal(events("run_end")[0].result.verified, true);
+  assert.equal(events("run_end")[0].result.completion, undefined);
   const approvals = events("sequence_stage").filter(row => row.stage === "approval");
   assert.deepEqual(approvals.map(row => row.status), ["started", "ok"]);
   const sends = events("device_step").filter(row => row.stage === "send");

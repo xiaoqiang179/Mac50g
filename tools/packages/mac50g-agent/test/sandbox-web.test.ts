@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { emptyHandbook } from '../src/handbook-content.js';
 import { startWebServer, type WebServerOptions } from '../src/web.js';
-import { claim, PrivateROM } from './sandbox-fixture.js';
+import { PrivateROM } from './sandbox-fixture.js';
 
 const previous = process.env.MAC50G_AGENT_LOG_DIR;
 let logs: string;
@@ -59,7 +59,7 @@ test('the host owns the sandbox, keeps it through one chat, streams readbacks an
         if (last.role === 'user') return { kind: 'tool_calls', calls: [{ id: 's', name: 'start_sandbox', arguments: {} }] };
         assert(last.role === 'tool_result' && Array.isArray(last.content) && last.content[0].type === 'text');
         const lastView = JSON.parse(last.content[0].text);
-        return { kind: 'tool_calls', calls: [{ id: 'f', name: 'finish_sandbox', arguments: claim(lastView.receipt) }] };
+        return { kind: 'final', text: 'Observed ' + lastView.stack.levels[0].value + '.' };
       },
     }),
   });
@@ -74,6 +74,9 @@ test('the host owns the sandbox, keeps it through one chat, streams readbacks an
       assert.equal(events.at(-1).type, 'done');
       const result = events.at(-1).result;
       assert.equal(result.status, 'readback');
+      assert.equal(result.answerDelivered, true);
+      assert.equal(result.answer, 'Observed 5.');
+      assert(!result.verified && !result.handoff);
       assert.equal(result.sandbox.image.mediaType, 'image/png');
       assert.deepEqual(result.keys, []);
       assert.deepEqual(events.find(e => e.type === 'evidence').sandbox, result.sandbox);

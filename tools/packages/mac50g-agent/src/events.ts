@@ -8,7 +8,7 @@ export type AgentEvent =
   | { type: 'tool_start'; id: string; name: string; args: Record<string, unknown> }
   | { type: 'tool_result'; id: string; name: string; args: Record<string, unknown>;
       result?: unknown; error?: string; errorText?: LocalizedText }
-  | (Partial<import('./task-verification.js').TaskReview> & {
+  | (Pick<import('./agent.js').AgentResult, 'answerDelivered' | 'values' | 'prints'> & {
       type: 'evidence';
       sandbox?: import('./sandbox/receipt.js').SandboxEvidence;
       status?: import('./task-verification.js').TaskStatus;

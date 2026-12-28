@@ -155,7 +155,7 @@ test("A model timeout after input keeps acknowledged keys in both the error and 
       ...proposer,
       async complete({ tools, signal }) {
         if (!f.count()) return submit;
-        assert.deepEqual(tools.map(tool => tool.name), ["finish_task"]);
+        assert.ok(!tools.some(tool => tool.name === "finish_task"));
         controller.abort(new RunStopped("模拟超时", "timeout"));
         throw signal?.reason;
       },

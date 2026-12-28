@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SandboxFailure } from '../src/sandbox/client.js';
 import { deviceAction, SandboxSession } from '../src/sandbox/session.js';
-import { reviewSandbox } from '../src/sandbox/verification.js';
-import { PrivateROM, claim } from './sandbox-fixture.js';
+import { PrivateROM } from './sandbox-fixture.js';
 
 test('bind physical input to strict segments without forwarding an implicit controller or replay grant', () => {
   const keys = (args: Record<string, unknown>) => deviceAction({ id: 'x', name: 'sandbox_keys', arguments: args });
@@ -36,8 +35,8 @@ test('restore retires the old receipts and later checkpoints, paper and machine 
   };
   const printed = await turn.perform({ action: 'program', operation: 'evaluate' });
   assert.equal(printed.printer?.addedBytes, 3);
-  assert.equal(reviewSandbox(turn, claim(printed.receipt!)), undefined);
-  assert.equal(reviewSandbox(turn, { ...claim(printed.receipt!), printed: true })?.status, 'verified');
+  assert.equal(turn.addedBytes, 3);
+  assert.equal(turn.deviceStatus, 'verified');
   native.change = undefined;
   const current = await turn.perform({ action: 'restore', checkpoint: 'c1' });
   assert.equal(turn.addedBytes, 0);
@@ -45,16 +44,13 @@ test('restore retires the old receipts and later checkpoints, paper and machine 
   assert.deepEqual(session.saved(), ['c1']);
   await assert.rejects(turn.perform({ action: 'restore', checkpoint: 'c2' }), { code: 'staleCheckpoint' });
   assert.equal(native.calls.length, 5);
-  const recovered = { ...claim(current.receipt!), restores: 1 };
-  assert.equal(reviewSandbox(turn, recovered)?.answer, 'The value is 5.');
-  assert.equal(reviewSandbox(turn, { ...recovered, restores: 2 }), undefined);
-  assert.equal(reviewSandbox(turn, { ...recovered, restarts: 1 }), undefined);
+  assert.equal(turn.restores, 1);
+  assert.equal(turn.restarts, 0);
+  assert.equal(turn.deviceStatus, 'readback');
+  assert.equal(turn.delivery(), undefined);
   assert.doesNotMatch(JSON.stringify(current), /paperID|nibblesBase64|conversation|session|instance|revision/);
   for (const stale of ['s1', 'f1', 'lcd', old.receipt!, printed.receipt!]) {
-    assert.equal(reviewSandbox(turn, { ...claim(stale), receipt: current.receipt, restores: 1 }), undefined);
-  }
-  for (const extra of [{ values: ['9'] }, { answer: '{{f2}}' }, { values: [] }, { printed: true }]) {
-    assert.equal(reviewSandbox(turn, { ...recovered, ...extra }), undefined);
+    assert.equal(turn.accepts(stale), false);
   }
   await turn.perform({ action: 'restart' });
   assert.equal(turn.accepts(current.receipt!), false);
@@ -74,10 +70,11 @@ test('a missing or broken frame, disordered edges and foreign owners never produ
   ]) {
     const native = new PrivateROM();
     const turn = new SandboxSession(native).begin();
-    const before = await turn.perform({ action: 'start' });
+    await turn.perform({ action: 'start' });
     native.change = frame => Object.assign(frame, corruption);
     await assert.rejects(turn.perform({ action: 'run', segments: [{ gestures: [{ key: 'enter' }] }] }), SandboxFailure);
-    assert.equal(reviewSandbox(turn, claim(before.receipt!)), undefined);
+    assert.equal(turn.deviceStatus, 'unknown');
+    assert.equal(turn.delivery(), undefined);
     assert.equal(turn.latest, undefined);
   }
 });

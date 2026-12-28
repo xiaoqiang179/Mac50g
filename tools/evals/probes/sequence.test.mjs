@@ -6,12 +6,12 @@ import { encodeCommand } from '../../packages/mac50g-agent/dist/src/sequence/com
 import { fixture, operations } from '../../packages/mac50g-agent/dist/test/sequence-host.js'
 import { observe } from '../../packages/mac50g-agent/dist/test/sequence-sample.js'
 import { InjectedFault, replay, tool } from './replay.mjs'
-import { finishArgs } from '../sequence/finish-fixture.mjs'
+import { answerText } from '../sequence/answer-fixture.mjs'
 
 const submit = (steps = operations) => tool('execute_sequence', { steps })
 const prefix = submit(operations.slice(0, 2))
 const suffix = submit(operations.slice(2))
-const finish = (prints = 0) => tool('finish_task', finishArgs(['4'], prints))
+const finish = (prints = 0) => answerText(['4'], prints)
 const keys = [['two', 'enter'], ['enter'], ['add']]
 const result = { cmd: '+', args: [{ input: 1 }, { input: 1 }] }
 const printResult = submit([...operations, { cmd: 'PR1' }])
@@ -103,7 +103,7 @@ test('account per turn and finish only the missing addition without reusing a gr
   }])
   assert.equal(done.verified, true)
   assert.deepEqual(s.latest().sequence, {
-    verified: true, status: 'verified', completion: 'complete', submitted: [['add']], accepted: [['add']],
+    verified: true, status: 'verified', answerDelivered: true, submitted: [['add']], accepted: [['add']],
     modelFaults: [], deviceFaults: [],
   })
   assert.deepEqual(s.accepted, keys)
@@ -186,7 +186,7 @@ for (const [change, update] of [
   if (s.fault.offline) assert.ok(s.latest().sequence.deviceFaults.includes('read_stack_snapshot'))
 })
 
-test('log truncation and missing tool calls separately and correct claims without repeating completed calculations', async () => {
+test('separate a truncated stream from a delivered answer without repeating calculations', async () => {
   const s = await setup()
   assert.equal((await s.start([submit(), (_, callbacks) => {
     callbacks.onModelFinish(true)
@@ -199,7 +199,8 @@ test('log truncation and missing tool calls separately and correct claims withou
   assert.deepEqual(s.accepted, keys)
   const invalid = await setup()
   assert.equal((await invalid.start(['已经完成'])).verified, false)
-  assert.deepEqual(invalid.latest().sequence.modelFaults, ['missing_call'])
+  assert.deepEqual(invalid.latest().sequence.modelFaults, [])
+  assert.equal(invalid.latest().sequence.answerDelivered, true)
   assert.deepEqual(invalid.f.log, [])
 })
 
@@ -216,7 +217,7 @@ test('after printing, allow only a missing stack copy and reject another print a
       assert.equal(receipt.error.inputSent, false)
       return submit([{ cmd: 'DUP' }])
     },
-    tool('finish_task', finishArgs(['4', '4'], 1)),
+    answerText(['4', '4'], 1),
   ])
   assert.ok(reply.verified)
   assert.deepEqual(s.latest().sequence.submitted, [['enter']])
@@ -225,7 +226,7 @@ test('after printing, allow only a missing stack copy and reject another print a
 })
 
 for (const [condition, change] of [
-  ['retry only the claim when the batch and key count match'],
+  ['answer without replay when the batch and key count match'],
   ['block resumption after a batch ID change', s => { s.state.lastWriteID = randomUUID() }],
   ['block resumption after excess keys', s => { s.state.inputRevision++ }],
   ['block resumption when a roll contains only an old matching value', s => { s.f.frames[4].printer.paperID = 'other' }],
@@ -269,7 +270,7 @@ for (const mode of ['missing grant', 'different session', 'same value reentered'
   s.f.frames.push(printed(s.f, 2))
   const authorized = mode === 'new grant'
   const script = [submit([{ cmd: 'PR1' }])]
-  if (authorized) script.push(tool('finish_task', finishArgs([], 1)))
+  if (authorized) script.push(answerText([], 1))
   const reply = await s.turn(permit.intent, script, options)
   assert.equal(reply.verified, authorized)
   assert.deepEqual(s.latest().sequence.submitted, authorized ? [encodeCommand('PR1').keys] : [])
@@ -359,42 +360,30 @@ test('device-disabled replay records proposals without connecting or sending key
   assert.deepEqual(s.accepted, [])
 })
 
-test('incorrect values, order, or print counts cannot pass verification and claim correction cannot repeat the calculation', async () => {
-  for (const claim of [{ values: ['7'], prints: 0 }, { values: ['7', '4'], prints: 0 }, { values: ['4'], prints: 1 }]) {
+test('prose cannot change the recorded value, level order or print count', async () => {
+  for (const answer of ['7', '7, 4', 'Printed once.', '计算结果为 4，缺少打印回执。', '{{f1}}']) {
     const s = await setup()
-    // Keep final stack references valid to isolate incorrect raw values, level order, or copy counts.
-    const outcome = await s.start([submit(), tool('finish_task', { ...finishArgs(['4']), ...claim })])
-    assert.equal(outcome.verified, false)
-    assert.equal(outcome.completion, undefined)
-    assert.deepEqual(s.accepted, keys)
-  }
-})
-
-test('incomplete printing preserves per-item judgments without reprinting or recalculating', async () => {
-  for (const [status, completion] of [['missing', 'partial'], ['uncertain', 'uncertain']]) {
-    const s = await setup()
-    s.trial.task.permit.intent += '并打印结果'
-    const claim = finishArgs(['4'])
-    claim.checks.push({ requirement: '打印结果', status, evidence: [], finding: '缺少打印回执。' })
-    claim.answer = '计算结果为 {{f1}}，缺少打印回执。'
-    const outcome = await s.start([submit(), tool('finish_task', claim)])
+    const outcome = await s.start([submit(), answer])
+    assert.equal(outcome.answerDelivered, true)
+    assert.equal(outcome.answer, answer)
     assert.equal(outcome.verified, true)
-    assert.equal(outcome.status, 'verified')
-    assert.equal(outcome.completion, completion)
-    assert.equal(s.latest().sequence.completion, completion)
-    assert.equal(outcome.answer, '计算结果为 4，缺少打印回执。')
+    assert.deepEqual(outcome.values, ['4'])
+    assert.equal(outcome.prints, 0)
+    assert.equal(outcome.completion, undefined)
+    assert.equal(s.latest().requests, 2)
     assert.deepEqual(s.accepted, keys)
   }
 })
 
-test('valid final levels and counts cannot substitute for print evidence and only the claim may be corrected', async () => {
-  const s = await setup()
-  const forged = finishArgs(['4'])
-  forged.checks[0].evidence.push('p1')
-  forged.answer = '虚构的打印结果'
-  const outcome = await s.start([submit(), tool('finish_task', forged), finish()])
-  assert.equal(s.latest().requests, 3)
-  assert.equal(outcome.completion, 'complete')
-  assert.equal(outcome.answer, '4')
+test('an unsupported assertion cannot complete a missing authorized print or send it implicitly', async () => {
+  const s = await setup({ printing: true })
+  const outcome = await s.start([submit(), 'Printed the result.'])
+  assert.equal(outcome.status, 'partial')
+  assert.equal(outcome.answerDelivered, true)
+  assert.equal(outcome.verified, false)
   assert.deepEqual(s.accepted, keys)
+  const done = await s.resume([submit([{ cmd: 'PR1' }]), finish(1)])
+  assert.equal(done.verified, true)
+  assert.equal(done.prints, 1)
+  assert.deepEqual(s.accepted, [...keys, encodeCommand('PR1').keys])
 })

@@ -5,13 +5,10 @@ import { sequenceRecordSchema } from '../src/sequence/result.js';
 import type { SequenceAuthority } from '../src/sequence/permissions.js';
 import { createToolExecutor } from '../src/tool-executor.js';
 import { idle, integer, observe, sample } from './sequence-sample.js';
-import type { FinishClaim } from '../src/sequence/dialogue.js';
+import type { LLMResponse } from '../src/providers/provider.js';
 
-// Submit scripted claims unchanged. Readback must never correct an intentionally false test claim.
-export function claimFor(values: string[], prints = 0): FinishClaim {
-  const evidence = values.length ? ['f1'] : prints ? ['p1'] : ['final'];
-  const answer = values.length ? '{{f1}}' : prints ? '已打印。' : '没有可见读数。';
-  return { values, prints, checks: [{ requirement: '核对读数', status: 'met', evidence, finding: answer }], answer };
+export function answerText(text: string): LLMResponse {
+  return { kind: 'final', text };
 }
 
 export const operations = [{ push: '2' }, { cmd: 'DUP' }, { cmd: '+' }];

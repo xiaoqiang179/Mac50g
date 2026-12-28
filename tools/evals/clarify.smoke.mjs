@@ -11,7 +11,7 @@ import { startWebServer } from '../packages/mac50g-agent/dist/src/web.js'
 import { encodeCommand } from '../packages/mac50g-agent/dist/src/sequence/command.js'
 import { encodeObject } from '../packages/mac50g-agent/dist/src/sequence/object.js'
 import { withHost } from './host.mjs'
-import { finishArgs } from './sequence/finish-fixture.mjs'
+import { answerText } from './sequence/answer-fixture.mjs'
 import { determinant, matrix } from './sequence/rom-assertions.mjs'
 import { bytes, edgeList, inspect, taps, turnOff } from './sequence/trial-device.mjs'
 
@@ -53,15 +53,15 @@ async function printMatrix(t, { single = false, off = false, automatic = false }
       port: 0, webDist: directory, maxIterations: 5,
       createProvider: () => ({ name: 'script', async complete({ tools, messages }) {
         if (!replies.length) {
-          assert.deepEqual(tools.map(t => t.name), ['finish_task'])
-          calls.push('finish_task')
+          assert.ok(!tools.some(t => t.name === 'finish_task'))
+          calls.push('final')
           const [receipt, lcd] = messages.at(-1).content
           assert.equal(lcd.type, 'image')
           const result = JSON.parse(receipt.text)
           assert.equal(result.status, 'completed')
           assert.equal(result.steps.length, 8)
           assert.ok(result.steps.every(step => step.stack.levels.length === step.stack.depth))
-          return tool('finish_task', finishArgs(result.stack.levels.slice(0, -1).map(l => l.value), 2))
+          return { kind: 'final', text: answerText(result.stack.levels.slice(0, -1).map(l => l.value), 2, 'en') }
         }
         const response = replies.shift()
         assert.ok(response)
@@ -139,10 +139,11 @@ async function printMatrix(t, { single = false, off = false, automatic = false }
     try {
       const last = single ? await run(singleIntent) : await clarify()
       assert.equal(approvals, 1)
-      assert.deepEqual(calls, [...(single ? [] : ['ask_user', 'resolve_turn']), 'execute_sequence', 'finish_task'])
+      assert.deepEqual(calls, [...(single ? [] : ['ask_user', 'resolve_turn']), 'execute_sequence', 'final'])
       assert.equal(connections, 1)
       assert.equal(last.verified, true, last.answer)
-      assert.equal(last.completion, 'complete')
+      assert.equal(last.answerDelivered, true)
+      assert.equal(last.prints, 2)
       const keys = [...(off ? ['on'] : []), ...encodeObject('{10 10}').keys,
         ...actions.flatMap(cmd => encodeCommand(cmd).keys)]
       assert.deepEqual(last.keys, keys)
@@ -200,7 +201,7 @@ test('a 2×3 clarification while off reads without waking, then prints after app
       provider: { name: 'script', async complete({ messages }) {
         if (replies.length) return replies.shift()
         const receipt = JSON.parse(messages.at(-1).content[0].text)
-        return tool('finish_task', finishArgs([receipt.stack.levels[0].value], 1))
+        return { kind: 'final', text: answerText([receipt.stack.levels[0].value], 1) }
       } },
       sequenceReview: { async confirm(draft) {
         approvals++
@@ -216,7 +217,8 @@ test('a 2×3 clarification while off reads without waking, then prints after app
       } },
     })
     assert.equal(result.verified, true, result.answer)
-    assert.equal(result.completion, 'complete')
+    assert.equal(result.answerDelivered, true)
+    assert.equal(result.prints, 1)
     assert.equal(approvals, 1)
     assert.deepEqual(result.keys, ['on', ...encodeObject('{2 3}').keys, ...encodeCommand('RANM').keys, ...encodeCommand('PR1').keys])
     assert.deepEqual(edgeList(trace).slice(start), taps(result.keys))

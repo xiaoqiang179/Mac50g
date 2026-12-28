@@ -26,12 +26,12 @@ struct AgentSandboxSidecarTests {
         func stop() { stops += 1 }
     }
 
-    // Use the existing synthetic ROM frame and claims. Any connection to the fake foreground fails the test.
+    // A normal answer should close the private read without any foreground connection.
     private static let fixture = #"""
     import http from 'node:http';
     import net from 'node:net';
     import { renameSync, writeFileSync } from 'node:fs';
-    import { claim, PrivateROM } from './tools/packages/mac50g-agent/dist/test/sandbox-fixture.js';
+    import { PrivateROM } from './tools/packages/mac50g-agent/dist/test/sandbox-fixture.js';
     const dir = process.argv[1];
     const frame = await new PrivateROM().call({action:'start', conversation:'test', task:1});
     let turn = 0;
@@ -39,13 +39,12 @@ struct AgentSandboxSidecarTests {
       let body = '';
       for await (const chunk of req) body += chunk;
       const {messages, tools} = JSON.parse(body);
-      if (++turn > 2 || tools.some(t => ['execute_sequence','read_calculator'].includes(t.function.name))) process.exit(2);
+      if (++turn > 2 || tools.some(t => ['execute_sequence','read_calculator','finish_sandbox','finish_task'].includes(t.function.name))) process.exit(2);
       const prior = messages.findLast(m => m.role === 'tool');
-      const name = prior ? 'finish_sandbox' : 'start_sandbox';
-      const args = prior ? claim(JSON.parse(prior.content).receipt) : {};
-      const call = {index:0, id:'t'+turn, type:'function', function:{name, arguments:JSON.stringify(args)}};
+      const call = {index:0, id:'t1', type:'function', function:{name:'start_sandbox', arguments:'{}'}};
+      const delta = prior ? {content:'The sandbox shows 5.'} : {tool_calls:[call]};
       res.writeHead(200, {'Content-Type':'text/event-stream'});
-      for (const choice of [{delta:{tool_calls:[call]}}, {delta:{}, finish_reason:'tool_calls'}]) {
+      for (const choice of [{delta}, {delta:{}, finish_reason:prior ? 'stop' : 'tool_calls'}]) {
         res.write('data: ' + JSON.stringify({choices:[{index:0,...choice}]}) + '\n\n');
       }
       res.end('data: [DONE]\n\n');
@@ -147,6 +146,9 @@ struct AgentSandboxSidecarTests {
         #expect(!events.contains { $0["type"] as? String == "confirmation" })
         let result = try #require(events.last?["result"] as? [String: Any])
         #expect(result["status"] as? String == "readback")
+        #expect(result["answerDelivered"] as? Bool == true)
+        #expect(result["answer"] as? String == "The sandbox shows 5.")
+        #expect(result["verified"] as? Bool == false)
         #expect(result["keys"] as? [String] == [])
         let sandbox = try #require(result["sandbox"] as? [String: Any])
         #expect((sandbox["image"] as? [String: Any])?["mediaType"] as? String == "image/png")

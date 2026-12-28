@@ -23,26 +23,14 @@ const steps = [{ push: '{5 5}' }, ...commands.map(cmd => ({ cmd }))]
 const tool = (name, args) => ({ kind: 'tool_calls', calls: [{ id: name, name, arguments: args }] })
 const printed = rows => '[' + rows.map(row => '[ ' + row.join(' ') + ' ]').join('\r\n ') + ']'
 
-// Only the scripted response is fixed. Cite actual intermediate steps because both determinants and the rank leave the stack.
-function report(receipt, originalDepth) {
-  const values = receipt.stack.levels.slice(0, -originalDepth).map(v => v.value)
-  const prints = receipt.steps.filter(s => s.op.cmd === 'PR1').length
+// Use intermediate receipts for values the final subtraction consumed.
+function report(receipt) {
   const top = n => receipt.steps[n - 1].stack.levels[0].value
-  const equal = top(12) === top(22) && values[0] === '0'
+  const difference = receipt.stack.levels[0].value
+  const equal = top(12) === top(22) && difference === '0'
   const conclusion = equal ? '验证相等' : '未能验证相等'
-  const checks = [
-    { requirement: '只生成一次 A，求行列式与秩', status: 'met', evidence: ['s2.1', 's5.1', 's8.1'],
-      finding: 'det(A) = {{s5.1}}，rank(A) = {{s8.1}}。' },
-    { requirement: '计算 B = AᵀA，验证 det(B) 是否等于 det(A)²', status: equal ? 'met' : 'uncertain',
-      evidence: ['s12.1', 's16.1', 's18.1', 's22.1', 'f1'], finding: conclusion + '，差值 {{f1}}。' },
-    { requirement: '按要求依次打印五项，各一份', status: 'met', evidence: ['p1', 'p2', 'p3', 'p4', 'p5'],
-      finding: '依次打印了 A、det(A)、rank(A)、B 和 det(B)。' },
-    { requirement: '保留 A、B 和旧栈', status: 'met', evidence: ['f2', 'f3', 'preserved'],
-      finding: '第 2 层是 B，第 3 层是 A，原有栈层保留。' },
-  ]
-  const answer = 'det(A) = {{s5.1}}，rank(A) = {{s8.1}}，det(B) = {{s22.1}}，det(A)² = {{s12.1}}，' +
-    '差值 {{f1}}，' + conclusion + '。'
-  return { values, prints, checks, answer }
+  return 'det(A) = ' + top(5) + '，rank(A) = ' + top(8) + '，det(B) = ' + top(22) +
+    '，det(A)² = ' + top(12) + '，差值 ' + difference + '，' + conclusion + '。'
 }
 
 test('24 steps from power-off preserve six old levels and verify one generation, two matrices, five prints, and the determinant difference', async t => {
@@ -62,7 +50,7 @@ test('24 steps from power-off preserve six old levels and verify one generation,
           assert.ok(tools.some(t => t.name === 'execute_sequence'))
           return tool('execute_sequence', { steps })
         }
-        assert.deepEqual(tools.map(t => t.name), ['finish_task'])
+        assert.ok(!tools.some(t => t.name === 'execute_sequence' || t.name === 'finish_task'))
         const receipt = JSON.parse(messages.at(-1).content[0].text)
         assert.equal(receipt.status, 'completed')
         assert.equal(receipt.executed, 24)
@@ -70,7 +58,7 @@ test('24 steps from power-off preserve six old levels and verify one generation,
         for (const { stack } of receipt.steps) {
           assert.deepEqual(stack.levels.slice(-old.length).map(v => v.value), old.toReversed())
         }
-        return tool('finish_task', report(receipt, old.length))
+        return { kind: 'final', text: report(receipt) }
       } },
       sequenceReview: { async confirm(draft) {
         approvals++
@@ -90,7 +78,7 @@ test('24 steps from power-off preserve six old levels and verify one generation,
       } },
     })
     assert.equal(result.verified, true, result.answer)
-    assert.equal(result.completion, 'complete')
+    assert.equal(result.answerDelivered, true)
     assert.equal(approvals, 1)
     assert.equal(calls, 2)
     const keys = ['on', ...encodeObject('{5 5}').keys, ...commands.flatMap(cmd => encodeCommand(cmd).keys)]
@@ -108,8 +96,8 @@ test('24 steps from power-off preserve six old levels and verify one generation,
     const detA = determinant(a), rankA = rank(a), detB = determinant(b)
     assert.equal(detB, detA * detA)
     assert.equal(difference.value, '0')
-    assert.equal(result.checks[0].finding, 'det(A) = ' + detA + '，rank(A) = ' + rankA + '。')
-    assert.equal(result.checks[1].finding, '验证相等，差值 0。')
+    assert.deepEqual(result.values, [difference.value, product.value, original.value])
+    assert.equal(result.prints, 5)
     assert.ok(result.answer.includes('det(A) = ' + detA + '，rank(A) = ' + rankA + '，det(B) = ' + detB +
       '，det(A)² = ' + detA * detA + '，差值 0，验证相等。'), result.answer)
     const paper = [printed(a), detA, rankA, printed(b), detB].join('\r\n') + '\r\n'

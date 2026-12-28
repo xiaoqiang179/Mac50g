@@ -6,7 +6,7 @@ import { compactMessages } from '../src/context.js';
 import type { ConversationLog } from '../src/conversation-log.js';
 import type { ConversationMessage, LLMResponse } from '../src/providers/provider.js';
 import { sequenceTrace } from '../src/sequence/trace.js';
-import { claimFor, countedFixture, operations } from './sequence-host.js';
+import { answerText, countedFixture, operations } from './sequence-host.js';
 
 const call = (name: string, args: Record<string, unknown>, id = name): LLMResponse =>
   ({ kind: 'tool_calls', calls: [{ id, name, arguments: args }] });
@@ -119,12 +119,13 @@ test('Preserve requests across clarification and resume and trace original messa
 
 test('Trace actual MCP calls, separate queuing from stable reads, and expose keys, before and after stacks, and six slots', async () => {
   const { run, stages, host, events } = await setup();
-  const result = await run([submit, call('finish_task', claimFor(['4']))]);
+  const result = await run([submit, answerText('相加得到 4。')]);
   assert.equal(result.status, 'verified');
-  const reasons = stages('finish_task')[0].reasonText as Record<string, string>;
-  assert.equal(reasons['zh-Hans'], stages('finish')[0].reason);
-  assert.match(reasons.en, /stack order/);
-  assert.deepEqual(stages('finish')[0].reasonText, reasons);
+  assert.equal(stages('finish_task').length, 0);
+  assert.equal(stages('finish').length, 1);
+  assert.equal(stages('finish')[0].status, 'verified');
+  assert.equal(result.answerDelivered, true);
+  assert.equal(result.answer, '相加得到 4。');
   assert.equal('reasonText' in result, false);
   assert.deepEqual(events.filter(e => e.type === 'mcp_call').map(e => e.stage), host.log.map(s => s.name));
   assert.deepEqual(stages('press_keys').map(e => e.step), [1, 2, 3]);
@@ -164,8 +165,11 @@ test('A lost print receipt leaves acceptance unknown and preserves new tape for 
   assert.deepEqual(verified.printer, { available: true, text: '2', bytes: 3 });
   assert.equal(stages('press_keys')[1].status, 'error');
   assert.doesNotMatch(JSON.stringify(events), /private-receipt|private-paper/);
-  const second = await run([call('finish_task', claimFor(['2'], 1))], { intent: '/resume' });
+  const second = await run([answerText('已确认打印 2。')], { intent: '/resume' });
   assert.equal(second.status, 'verified');
+  assert.equal(second.answerDelivered, true);
+  assert.equal(second.prints, 1);
+  assert.deepEqual(second.keys, []);
   assert.equal(stages('restore')[0].confirmedSteps, 2);
   assert.equal(stages('restore')[0].uncertain, true);
   assert.equal(host.count(), 2);
@@ -181,7 +185,7 @@ test('Detect identical reentry after approval and keep trace failures from chang
   assert.equal(stages('recheck')[0].paperChanged, false);
   assert.equal(host.count(), 0);
   const ok = await setup();
-  const result = await ok.run([submit, call('finish_task', claimFor(['4']))], {
+  const result = await ok.run([submit, answerText('相加得到 4。')], {
     log: { ...ok.log, write(type, data) {
       if (type === 'sequence_stage' && data?.stage === 'approval' && data.operations) (data.operations as string[]).length = 0;
       if (type === 'device_step' || type === 'mcp_call') throw Error('调试记录失败');

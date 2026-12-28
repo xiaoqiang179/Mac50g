@@ -159,3 +159,18 @@ test('score key efficiency per case and handle errors, zero-key cases and missin
   save('pathB',b)
   assert.throws(()=>run('score','pathB'),/HP50gKey/)
 })
+
+test('A1 delivery and confirmed device actions do not assert semantic completion', () => {
+  const data = fill(init('natural'))
+  const record = data.rows[0]
+  Object.assign(record, { answerDelivered: true, verified: true, judge: 'intent' })
+  save('natural', data)
+  const { overall } = run('score', 'natural', '--json')
+  assert.equal(overall.falseVerified.d, 0)
+  assert.equal(overall.deviceVerified, 1)
+  assert.equal(overall.failures, 1)
+  for (const patch of [{ answerDelivered: 'yes' }, { answerDelivered: true, completion: 'complete' }]) {
+    save('natural', { ...data, rows: [{ ...record, ...patch }, ...data.rows.slice(1)] })
+    assert.throws(() => run('score', 'natural'), /Invalid answer delivery status/)
+  }
+})

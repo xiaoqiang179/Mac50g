@@ -15,13 +15,12 @@ If the assistant is already built, run `node --test tools/evals/probes/*.test.mj
 
 ## Current checks
 
-- [Claim verification](claims.test.mjs) checks the original values, order and number of
-  stack levels, and print copy counts in `finish_task`. A missing readback value prevents
-  successful verification.
+- [Device measurements](claims.test.mjs) preserve stack order and exact values,
+  including symbolic expressions. Missing levels cannot be filled in from text.
 - [Sequence replay](sequence.test.mjs) runs `runAssistant` with a scripted model and an
   in-memory device. It checks partial execution, resumption, cancellation, changed state,
-  disconnection, reentry of the same value, uncertain printing, truncation, and incorrect
-  claims. Each replay requires its own local session and task authorization.
+  disconnection, reentry of the same value, uncertain printing, truncation and
+  answers that contradict device records. Each replay requires its own local session and task authorization.
 - The [simulator](replay.mjs) retains only the keys actually submitted and accepted,
   tool calls, faults, and verification status. If a receipt is lost, the accepted count
   stays blank. Later device state cannot rewrite that receipt.

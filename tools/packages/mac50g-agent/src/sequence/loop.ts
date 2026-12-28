@@ -8,11 +8,11 @@ import type { ConversationMessage } from '../providers/provider.js';
 import { ModelError, ModelProposalError } from '../providers/models.js';
 import { requestModel, observeTool } from '../run-steps.js';
 import { localAnswer, recap } from '../recap.js';
-import { sequenceFeedback, sequenceSystemPrompt } from '../system-prompt.js';
-import { verifySequenceTask, type TaskReview, type TaskStatus, type TaskVerdict } from '../task-verification.js';
+import { sequenceSystemPrompt } from '../system-prompt.js';
+import { measuredValues, type TaskStatus } from '../task-verification.js';
 import { createTrialController, type TrialParams } from './controller.js';
-import { dialogueTools, finishClaim, finishWithSupplement, pause, question, read, relation } from './dialogue.js';
-import { MAX_SEQUENCE_STEPS, sequenceToolAfter } from './input.js';
+import { dialogueTools, pause, question, read, relation } from './dialogue.js';
+import { MAX_SEQUENCE_STEPS } from './input.js';
 import { reviewGuidance } from './review.js';
 import type { SequenceResult } from './result.js';
 import { sequenceTrace } from './trace.js';
@@ -42,11 +42,8 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
   let last: SequenceResult | undefined;
   let explicitRead = false;
   let passive: Awaited<ReturnType<typeof controller.readDisplay>>;
-  let calls = 0, stalled = 0, corrections = 0;
-  let correctingClaim = false;
-  let supplement: TaskVerdict | undefined;
-  let completedSteps = 0;
-  let requestedSupplement = false;
+  let calls = 0, stalled = 0, completedSteps = 0;
+  let usedSupplement = false;
   let trace = sequenceTrace(params.log);
   trace?.decision('task_context', 'ok', {
     access: controller.access, reviewing, pending: pending ?? null, resolving, maxIterations: max,
@@ -57,27 +54,31 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
   const notice = (key: keyof typeof local.sequence) => bothLanguages(t => t.sequence[key]);
   const interrupted = notice('interrupted');
 
-  function finish(state: TaskStatus, response: string | LocalizedText,
-      detail?: { reason: string; reasonText?: LocalizedText; review?: TaskReview }): AgentResult {
+  // Keep model text independent of device facts. Never parse it for values or permissions.
+  function finish(state: TaskStatus, response: string | LocalizedText, answerDelivered = false): AgentResult {
     const answer = typeof response === 'string' ? response : selectedText(response, language);
-    const reason = detail?.reason ?? answer;
-    const reasonText = detail?.reasonText ?? (typeof response === 'string' ? undefined : response);
-    const review = detail?.review;
+    const reason = answerDelivered ? undefined : answer;
+    const reasonText = typeof response === 'string' ? undefined : response;
     const snapshot = explicitRead ? passive ?? controller.initial() : undefined;
     const top = (last ? last.stack : snapshot?.stack)?.levels[0];
     const displayText = (last ? last.display : snapshot?.frame?.display)?.text;
+    const proof = controller.evidence();
+    const levels = proof?.levels ?? (!last && !params.turn.resume ? snapshot?.stack?.levels : undefined);
     const evidence = {
-      ...review,
-      status: state, verified: state === 'verified', mismatch: state === 'mismatch',
+      answerDelivered, status: state, verified: state === 'verified', mismatch: false,
       readBack: !!(last ? last.stack || last.display : snapshot?.stack), displayText,
       stack: top ? { objectType: top.type, text: top.value ?? undefined } : undefined,
+      values: levels && measuredValues(levels), prints: proof?.prints,
     };
-    if (params.turn.current() && (keys.length || params.turn.resume)) {
-      checkpoint?.finish(evidence.verified);
-      if (evidence.verified) checkpoint?.sequence.verify(params.sequenceTrial.revision);
+    // An answer cannot consume an unfinished suffix or confer ownership of old objects.
+    if (proof?.execution && evidence.verified && params.turn.current()) {
+      checkpoint?.finish(true);
+      checkpoint?.sequence.verify(params.sequenceTrial.revision);
+      // beginSequence already consumed the linked question. A resume can
+      // coexist with a newer clarification that belongs to another request.
     }
-    trace?.decision('finish', state, { reason, reasonText, calls, stalled, corrections, readBack: evidence.readBack,
-      completion: review?.completion });
+    trace?.decision('finish', state, { reason, reasonText, calls, stalled, answerDelivered,
+      readBack: evidence.readBack, execution: proof?.execution?.summary });
     onEvent?.({ type: 'evidence', ...structuredClone(evidence), reason });
     return { ...evidence, answer, keys, toolCallCount: calls };
   }
@@ -88,7 +89,6 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
   function invalid(code = 'invalid_arguments') {
     trace?.decision('proposal', 'rejected', { error: { code } });
     if (sandbox?.active) return sandbox.stop(calls);
-    if (supplement) return finish(supplement.status, supplement.answer, supplement);
     return stop(notice('invalidAction'));
   }
   try {
@@ -115,19 +115,21 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       if (!controller.current() || sandbox?.active && !sandbox.current()) return stop(interrupted);
       const observed = !!last || explicitRead;
       const proof = controller.evidence();
-      const complete = !!proof;
-      // Offer one supplement after a reported omission and verified original receipt. Corrections, reads,
-      // and resumes cannot add actions.
-      const claimOnly = !supplement && (correctingClaim || reviewing && complete && (keys.length > 0 || !!params.turn.resume));
-      const canSupplement = reviewing && !params.turn.resume && !correctingClaim && !requestedSupplement &&
-        !!proof?.execution && proof.execution.summary.steps < MAX_SEQUENCE_STEPS && iteration + 2 <= max;
-      const choices = supplement ? [sequenceToolAfter(completedSteps)] : dialogueTools({ access: controller.access, observed, complete,
-        resolving, canRecap, execution: proof?.execution, canSupplement, completedSteps })
-        .filter(tool => !claimOnly || tool.name === 'finish_task');
+      // One separately reviewed supplement can add missing work. No earlier
+      // approval, preset trial or resume grants an extra operation.
+      const execution = proof?.execution;
+      const canSupplement = !!execution && reviewing && !params.turn.resume && !usedSupplement &&
+        execution.summary.steps < MAX_SEQUENCE_STEPS && iteration < max;
+      const choices = dialogueTools({ access: controller.access, observed, complete: !!proof,
+        resolving, canRecap, canSupplement, completedSteps });
       const choose = sandbox && !sandbox.active && iteration === 1;
       const tools = sandbox?.active ? sandbox.tools(choices) : choose ? [...choices, startSandbox] : choices;
-      const system = sandbox?.active ? sandbox.system(max - iteration + 1) : choose
+      const guidance = sandbox?.active ? sandbox.system(max - iteration + 1) : choose
         ? sequenceSystemPrompt(language, true) + '\n' + reviewGuidance(params.sequenceTrial.cas) : foregroundSystem;
+      const system = execution ? guidance + '\nConfirmed foreground operations in order: ' +
+        JSON.stringify(execution.summary) + (canSupplement
+          ? '\nIf an operation is still required, propose only the missing work for separate approval.'
+          : '\nNo further input is available. Explain the result and any limitations.') : guidance;
       if (iteration === 1) params.log?.write('agent_setup', { system, tools, mode: sandbox?.active ? 'sandbox' : 'sequence' });
       onEvent?.(status('thinking', language));
       // Keep reasoning and unapproved answers out of the final stream. Preserve
@@ -144,8 +146,8 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       const model = sandbox?.active && iteration > 1 ? { ...params, handbook: undefined } : params;
       // Discard the entire failed reply. Provider replay fields are valid only for
       // accepted assistant/tool pairs, never for a correction or partial group.
-      const retry = (code: ProposalIssue, attempted: string[]) => {
-        if (!sandbox?.active || iteration >= max || !sandbox.retryProposal(code, attempted, tools)) return false;
+      const retry = (code: ProposalIssue) => {
+        if (!sandbox?.active || iteration >= max || !sandbox.retryProposal(code, tools)) return false;
         trace?.decision('proposal', 'retry', { error: { code }, executed: 0 });
         return true;
       };
@@ -160,7 +162,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         throwIfAborted(signal);
         if (!controller.current() || !sandbox.current()) return stop(interrupted);
         if (!sandbox.charge(error.usage)) return sandbox.stop(calls, local.sequence.modelLimit);
-        if (retry(error.issue, error.offeredCalls)) continue;
+        if (retry(error.issue)) continue;
         return invalid(error.issue);
       }
       const { response, streamedText } = reply;
@@ -170,29 +172,24 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
           response.kind === 'tool_calls' && response.calls.some(call => call.name === 'start_sandbox'))) {
         return sandbox.stop(calls, local.sequence.modelLimit);
       }
-      if (claimOnly && response.kind === 'final' && response.text.trim() &&
-          corrections < Math.min(1, options?.verificationRetries ?? 1) && iteration < max) {
-        // Retry a missing structured claim once with the same trusted evidence.
-        // Discard unverified prose before the next call.
-        corrections++;
-        stalled++;
-        correctingClaim = true;
-        trace?.decision('retry_claim', 'retry', { reason: 'missing_finish_task', corrections, stalled });
-        messages.push({ role: 'user', content: sequenceFeedback.missingClaim });
-        continue;
+      if (response.kind === 'final' && response.text.trim()) {
+        if (sandbox?.active) return sandbox.answer(calls, response.text);
+        const state = execution && measuredValues(proof.levels) ? 'verified'
+          : keys.length || params.turn.resume ? 'partial' : explicitRead ? 'readback' : 'answered';
+        return finish(state, response.text, true);
       }
       if (response.kind !== 'tool_calls' || response.calls.length !== 1) {
-        if (retry('expected_one_call', response.kind === 'tool_calls' ? response.calls.map(c => c.name) : [])) continue;
+        if (retry('expected_one_call')) continue;
         return invalid('expected_one_call');
       }
       const [call] = response.calls;
       if (!call.id?.trim() || used.has(call.id)) {
-        if (retry('invalid_call_id', [call.name])) continue;
+        if (retry('invalid_call_id')) continue;
         return invalid('invalid_call_id');
       }
       trace = sequenceTrace(params.log, iteration, call.id);
       if (!tools.some(tool => tool.name === call.name)) {
-        if (retry('tool_not_available', [call.name])) continue;
+        if (retry('tool_not_available')) continue;
         return invalid('tool_not_available');
       }
       used.add(call.id);
@@ -240,56 +237,6 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         trace?.decision('ask_user', 'awaiting_confirmation', { saved: !!checkpoint, original, question: parsed.data.question });
         return finish('awaiting_confirmation', parsed.data.question);
       }
-      if (call.name === 'finish_task') {
-        const parsed = (canSupplement ? finishWithSupplement : finishClaim).safeParse(args);
-        if (passive?.issue === 'shutdown' && !keys.length) {
-          // A passive power-off read has no stack or tape. Empty claims
-          // cannot establish a successful calculation.
-          if (!parsed.success || parsed.data.values.length || parsed.data.prints) return invalid();
-          return stop(notice('off'));
-        }
-        // Passive reads share the claim schema but have no steps or prints. Existing values cannot count as
-        // results from this turn.
-        const readOnly = reviewing && passive?.stack && !keys.length && !params.turn.resume
-          ? { levels: passive.stack.levels, prints: 0, display: !!passive.frame?.display } : undefined;
-        const evidence = readOnly ?? proof;
-        const verdict = evidence && parsed.success ? verifySequenceTask(parsed.data, evidence, language) : undefined;
-        trace?.decision('finish_task', verdict?.status ?? 'insufficient', {
-          claim: parsed.data, source: readOnly ? 'passive' : 'sequence',
-          reason: !parsed.success ? 'invalid_claim' : !evidence ? 'missing_evidence' : verdict?.reason,
-          reasonText: verdict?.reasonText,
-          completion: verdict?.review?.completion, evidence: evidence && { levels: evidence.levels, prints: evidence.prints },
-        });
-        if (verdict?.verified) {
-          if (canSupplement && parsed.data && 'requestSupplement' in parsed.data && parsed.data.requestSupplement === true &&
-              verdict.review?.completion === 'partial') {
-            // Missing work grants no permission. Keep the verified portion so it can be explained after
-            // refusal or an invalid proposal.
-            supplement = verdict;
-            requestedSupplement = true;
-            trace?.decision('supplement', 'pending', { completedSteps });
-            messages.push({ role: 'tool_result', toolCallId: call.id, name: call.name,
-              content: sequenceFeedback.supplement });
-            continue;
-          }
-          if (keys.length || params.turn.resume) checkpoint?.setSequenceQuestion();
-          return finish(readOnly ? 'readback' : verdict.status, verdict.answer, verdict);
-        }
-        if (++corrections > Math.min(1, options?.verificationRetries ?? 1) || iteration >= max) {
-          if (verdict) return finish(verdict.status, verdict.answer, verdict);
-          return !parsed.success ? invalid('invalid_claim') : stop(interrupted);
-        }
-        // A complete receipt or passive read allows answer correction only. An unmet authorized goal can
-        // still use the remaining suffix.
-        correctingClaim = !!evidence;
-        // Only the model gets English feedback. Keep the localized verdict for the user and the trace.
-        messages.push({ role: 'tool_result', toolCallId: call.id, name: call.name,
-          content: !parsed.success ? sequenceFeedback.incompleteClaim
-            : verdict?.reasonText.en ?? sequenceFeedback.unverifiedGoals });
-        stalled++;
-        trace?.decision('retry_claim', 'retry', { reason: 'unverified_claim', corrections, stalled });
-        continue;
-      }
       if (call.name === 'read_recap') {
         if (!read.safeParse(args).success) return invalid();
         // Only the model chooses this recap. Return it directly without device
@@ -326,23 +273,16 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
         continue;
       }
       if (call.name !== 'execute_sequence') return invalid();
-      const { event, message } = await controller.execute(call, iteration, !!supplement);
+      if (canSupplement) usedSupplement = true;
+      const { event, message } = await controller.execute(call, iteration, canSupplement);
       messages.push(message);
       throwIfAborted(signal);
       const result = event.result;
-      if (supplement) {
+      if (canSupplement) {
         trace?.decision('supplement', result.status, {
           error: result.status === 'completed' ? undefined : result.error, errorText: event.errorText,
         });
-        if (result.status === 'rejected' && controller.current()) {
-          // The supplement sent no keys. Return the verified partial
-          // answer without erasing the earlier input.
-          checkpoint?.setSequenceQuestion();
-          return finish(supplement.status, supplement.answer, {
-            reason: result.error.message, reasonText: event.errorText, review: supplement.review,
-          });
-        }
-        supplement = undefined;
+        if (result.status === 'rejected') return stop(event.errorText ?? result.error.message);
       }
       if (result.status === 'rejected') {
         if (result.error.wake === 'unknown') return finish('unknown', event.errorText ?? result.error.message);
@@ -360,8 +300,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
       last = result;
       if (last.status === 'unknown') return finish('unknown', event.errorText ?? last.error.message);
       if (last.status === 'interrupted') return finish('partial', event.errorText ?? last.error.message);
-      // Display only confirmed device steps against the budget. Rejected
-      // drafts and closing claims cost no steps.
+      // Charge only confirmed device steps against the cumulative budget.
       completedSteps += last.executed;
       if (controller.stagnant() && !controller.evidence()) {
         trace?.decision('progress', 'rejected', { reason: 'repeated_scene' });
@@ -373,7 +312,7 @@ export async function runSequenceLoop(params: TrialParams): Promise<AgentResult>
   } catch (error) {
     if (signal?.aborted || isAbortError(error) || error instanceof RunStopped) {
       const code = error instanceof RunStopped ? error.reason : isTimeoutReason(signal?.reason) ? 'timeout' : 'cancelled';
-      trace?.decision('finish', code, { error: { code }, calls, stalled, corrections });
+      trace?.decision('finish', code, { error: { code }, calls, stalled });
       throw new RunStopped(local.stop[code], code, keys);
     }
     if (error instanceof ModelError) {
