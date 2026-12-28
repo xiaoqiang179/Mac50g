@@ -1,46 +1,60 @@
 import { t } from './i18n.js'
 
-// Render only the host's structured suffix. Never derive approval, risk or the actual key path
-// from the request, model purpose or LCD text. Unknown formats stay visible in full as plain text.
-function contacts(value: unknown): string | undefined {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return
-  const row = value as Record<string, unknown>
-  if (Object.keys(row).some(key => !['key', 'chord', 'ms'].includes(key))) return
-  if (row.ms !== undefined && (typeof row.ms !== 'number' || !Number.isSafeInteger(row.ms) || row.ms <= 0)) return
-  const label = typeof row.key === 'string' && row.key && row.chord === undefined ? row.key
-    : !('key' in row) && Array.isArray(row.chord) && row.chord.length >= 2
-      && row.chord.every(k => typeof k === 'string' && k) ? row.chord.join(' + ') : undefined
-  if (label) return row.ms === undefined ? label : t('gestureDuration', label, row.ms)
+type Gesture = { key: string; ms?: number } | { chord: string[]; ms?: number }
+type Proposal = { cmd: string } | { push: string } | { keys: (string | Gesture)[]; expecting?: object }
+export interface TaskAction { proposal: Proposal; gestures: Gesture[] }
+
+function fields(value: unknown, ...allowed: string[]): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).every(key => allowed.includes(key))
 }
 
-function operation(value: unknown): string | undefined {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return
-  const row = value as Record<string, unknown>
-  if (Object.keys(row).length === 1) {
-    if (typeof row.cmd === 'string' && row.cmd) return t('commandName', row.cmd)
-    if (typeof row.push === 'string' && row.push) return t('push', row.push)
-  }
-  if (!Array.isArray(row.keys) || !row.keys.length || Object.keys(row).some(key => key !== 'keys' && key !== 'expecting')) return
-  return row.expecting ? t('guardedKeys', JSON.stringify(row.expecting)) : t('physicalKeys')
+function text(value: unknown): value is string {
+  return typeof value === 'string' && !!value.trim()
 }
 
-export function reviewSteps(scope: string) {
-  const lines = scope.split('\n')
-  if (lines.length < 3) return
-  try {
-    const proposed: unknown = JSON.parse(lines.at(-2)!)
-    const gestures: unknown = JSON.parse(lines.at(-1)!)
-    if (!Array.isArray(proposed) || !proposed.length || !Array.isArray(gestures) || gestures.length !== proposed.length) return
-    const steps: { action: string; keys: string }[] = []
-    for (const [i, step] of proposed.entries()) {
-      const action = operation(step)
-      const segment = gestures[i]
-      if (!action || !Array.isArray(segment) || !segment.length) return
-      const keys = segment.map(contacts)
-      if (keys.some(key => !key)) return
-      steps.push({ action, keys: keys.join(' → ') })
-    }
-    return { description: lines.slice(0, -2).join('\n'), steps }
-  }
-  catch { return }
+function gesture(value: unknown): value is Gesture {
+  if (!fields(value, 'key', 'chord', 'ms')) return false
+  if ('ms' in value && (typeof value.ms !== 'number' || !Number.isSafeInteger(value.ms) || value.ms <= 0)) return false
+  if ('key' in value) return !('chord' in value) && text(value.key)
+  return Array.isArray(value.chord) && value.chord.length >= 2 && value.chord.every(text)
+}
+
+function precondition(value: unknown): boolean {
+  if (!fields(value, 'kind', 'label', 'modifiers', 'focus')) return false
+  if (('kind' in value && !text(value.kind)) || ('label' in value && !text(value.label))) return false
+  if ('modifiers' in value && !Number.isSafeInteger(value.modifiers)) return false
+  if (!('focus' in value)) return true
+  const { focus } = value
+  return fields(focus, 'x', 'y', 'width', 'height', 'text') && typeof focus.text === 'string'
+    && [focus.x, focus.y, focus.width, focus.height].every(Number.isSafeInteger)
+}
+
+function proposal(value: unknown): value is Proposal {
+  if (fields(value, 'cmd') && text(value.cmd)) return true
+  if (fields(value, 'push') && text(value.push)) return true
+  return fields(value, 'keys', 'expecting') && Array.isArray(value.keys) && value.keys.length > 0
+    && value.keys.every(key => text(key) || gesture(key))
+    && (!('expecting' in value) || precondition(value.expecting))
+}
+
+// Validate the complete host envelope before offering approval. Scope and LCD text are display-only.
+export function validActions(value: unknown): value is TaskAction[] {
+  return Array.isArray(value) && value.length > 0 && value.every(item =>
+    fields(item, 'proposal', 'gestures') && proposal(item.proposal)
+    && Array.isArray(item.gestures) && item.gestures.length > 0 && item.gestures.every(gesture))
+}
+
+function contacts(value: Gesture): string {
+  const label = 'key' in value ? value.key : value.chord.join(' + ')
+  return value.ms === undefined ? label : t('gestureDuration', label, value.ms)
+}
+
+function operation(value: Proposal): string {
+  if ('cmd' in value) return t('commandName', value.cmd)
+  if ('push' in value) return t('push', value.push)
+  return value.expecting ? t('guardedKeys', JSON.stringify(value.expecting)) : t('physicalKeys')
+}
+
+export function reviewSteps(actions: TaskAction[]) {
+  return actions.map(({ proposal, gestures }) => ({ action: operation(proposal), keys: gestures.map(contacts).join(' → ') }))
 }

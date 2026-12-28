@@ -835,7 +835,9 @@ final class CalculatorControlHandler: @unchecked Sendable {
         displayResult(host.copyLCDPixels(), includeBitmap: true)
     }
 
-    private func displayResult(_ pixels: [UInt8]?, includeBitmap: Bool) -> ControlJSONValue {
+    private func displayResult(
+        _ pixels: [UInt8]?, includeBitmap: Bool, observation: CalculatorReadback? = nil
+    ) -> ControlJSONValue {
         guard let pixels else {
             return .object(["available": .bool(false)])
         }
@@ -848,6 +850,21 @@ final class CalculatorControlHandler: @unchecked Sendable {
         if pixels.count == Self.lcdWidth * Self.lcdHeight {
             let screen = HP50gLCDRecognition.recognize(pixels: pixels)
             result.merge(displayFields(screen)) { _, value in value }
+            // Use the same panel and focus geometry on both devices. Reuse the
+            // recognition from these pixels, never a later worker observation.
+            if let status = observation?.status, let modifiers = observation?.modifiers,
+               let visible = try? SandboxDisplay.read(pixels: pixels, displayOn: status.displayOn,
+                                                      modifiers: modifiers, recognition: screen) {
+                result["kind"] = .string(visible.kind.rawValue)
+                result["visibleText"] = .string(visible.text)
+                result["softKeyStates"] = .array(visible.softKeys.map { .string($0.state.rawValue) })
+                if let focus = visible.focus {
+                    result["focus"] = .object([
+                        "text": .string(focus.text), "x": .number(Double(focus.x)), "y": .number(Double(focus.y)),
+                        "width": .number(Double(focus.width)), "height": .number(Double(focus.height))
+                    ])
+                }
+            }
         }
         if includeBitmap, let bitmap = try? LCDFrameDump.textBitmap(
             pixels: pixels,
@@ -901,7 +918,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
         let sample = host.copyCalculatorReadback()
         // Collect LCD evidence independently. A legacy stack-text fallback cannot establish what the screen shows.
         let pixels = sample.pixels.flatMap { $0.count == Self.lcdWidth * Self.lcdHeight ? $0 : nil }
-        var result = ["display": displayResult(pixels, includeBitmap: false)]
+        var result = ["display": displayResult(pixels, includeBitmap: false, observation: sample)]
         result["sessionID"] = sample.identity.map { .string($0.id.uuidString) } ?? .null
         result["model"] = sample.identity?.model.map { .string($0) } ?? .null
         result["rom"] = sample.identity?.rom.map { .string($0) } ?? .null

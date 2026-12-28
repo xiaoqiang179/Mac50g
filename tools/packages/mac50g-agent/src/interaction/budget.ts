@@ -13,9 +13,12 @@ export type BudgetPrompt = {
   kind: 'budget'; reason: 'calls' | 'tokens' | 'time'; calls: number; tokens: number; elapsedMs: number;
   tokensUnknown?: boolean;
 };
-export type Review = (prompt: BudgetPrompt | {
-  kind: 'task'; intent: string; scope: string; highImpact: boolean;
-}, signal: AbortSignal) => Promise<boolean>;
+export type ProposedAction = { proposal: object; gestures: object[] };
+type TaskReview = { kind: 'task'; intent: string; scope: string } & (
+  | { highImpact: false; actions?: never }
+  | { highImpact: true; actions?: ProposedAction[] }
+);
+export type Review = (prompt: BudgetPrompt | TaskReview, signal: AbortSignal) => Promise<boolean>;
 
 // Keep safety ceilings independent of the user's renewable allowance. One budget
 // follows the calculator, private exploration, model corrections and tool calls.

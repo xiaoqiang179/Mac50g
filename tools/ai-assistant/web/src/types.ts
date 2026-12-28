@@ -1,3 +1,4 @@
+import type { TaskAction } from './task-review.js'
 import type { Feedback, Language } from './i18n.js'
 
 // Event and state types shared by the client and the backend SSE stream.
@@ -127,7 +128,7 @@ export interface TaskProgress {
 export type Confirmation =
   | { type: 'confirmation'; kind: 'budget'; id: string; reason: 'calls' | 'tokens' | 'time'
       calls: number; tokens: number; tokensUnknown?: boolean; elapsedMs: number }
-  | { type: 'confirmation'; id: string; kind: 'task'; intent: string; scope: string; highImpact: boolean }
+  | { type: 'confirmation'; id: string; kind: 'task'; intent: string; scope: string; highImpact: boolean; actions?: TaskAction[] }
   | { type: 'confirmation'; id: string; kind?: never; depth: number; preview: string[]; expiresAt: number }
   | SequenceConfirmation
 

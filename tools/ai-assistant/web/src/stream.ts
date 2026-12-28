@@ -1,5 +1,6 @@
 import type { Confirmation, InferenceOptions, ProviderName, RunPayload, StreamEvent, TaskBudget } from './types.js'
 import type { Language } from './i18n.js'
+import { validActions } from './task-review.js'
 
 export type ApprovalMode = 'manual' | 'automatic'
 
@@ -39,8 +40,9 @@ export function validConfirmation(value: unknown): value is Confirmation {
       && typeof elapsedMs === 'number' && Number.isFinite(elapsedMs) && elapsedMs >= 0
   }
   if (event.kind === 'task') {
-    return only('kind', 'intent', 'scope', 'highImpact') && typeof event.intent === 'string' && !!event.intent.trim()
+    return only('kind', 'intent', 'scope', 'highImpact', 'actions') && typeof event.intent === 'string' && !!event.intent.trim()
       && typeof event.scope === 'string' && !!event.scope.trim() && typeof event.highImpact === 'boolean'
+      && (!('actions' in event) || (event.highImpact && validActions(event.actions)))
   }
   // Older hosts still require explicit validation of their complete sequence card.
   if (event.kind === 'sequence') {

@@ -116,6 +116,9 @@ test('Raw input and a command targeting the same unclassified effect both requir
     const result = await f.run([operation(step)], async p => p.kind === 'task' && !p.highImpact);
     assert.equal(result.status, 'rejected');
     assert.deepEqual(f.approvals.map(p => p.kind === 'task' && p.highImpact), [false, true]);
+    const impact = f.approvals[1];
+    assert.ok(impact.kind === 'task' && impact.highImpact);
+    assert.deepEqual(impact.actions, [{ proposal: step, gestures: [{ key: 'mode' }] }]);
     assert.deepEqual(f.press(), []);
   }
 });
@@ -153,4 +156,23 @@ test('Taking over midway through a chord releases the lease before any delayed i
   assert.deepEqual(f.log.filter(item => item.name === 'hold_key').map(item => item.args.key), ['leftShift']);
   assert.deepEqual(f.log.slice(-2).map(item => item.name), ['cancel', 'unlock_input']);
   assert.equal(f.locked(), false);
+});
+
+test('Use actual panel geometry and never present hidden levels as the visible stack or verify a ROM error', async () => {
+  const f = await device();
+  const focus = { text: 'Field', x: 5, y: 20, width: 28, height: 7 };
+  Object.assign(f.frames[0].display, { kind: 'form', visibleText: 'Settings', focus });
+  Object.assign(f.frames[1].display, { kind: 'error', visibleText: 'ROM response' });
+  const result = await f.run([read, request => {
+    assert.equal(last(request).stack, null);
+    assert.deepEqual(last(request).focus, focus);
+    return operation({ keys: ['mode'], expecting: { kind: 'form', focus } });
+  }, request => {
+    assert.equal(last(request).kind, 'error');
+    assert.equal(last(request).visibleText, 'ROM response');
+    return final;
+  }]);
+  assert.equal(result.status, 'partial');
+  assert.equal(result.verified, false);
+  assert.deepEqual(f.press(), [['mode']]);
 });

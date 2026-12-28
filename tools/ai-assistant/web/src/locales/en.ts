@@ -205,7 +205,7 @@ export const en = {
   planShown: 'The plan for this task was updated.',
   historyResults: 'Retrieved {0} of {1} historical records. Current device state still requires a fresh reading.',
   reviewActions: 'Proposed actions and key order ({0} steps)',
-  reviewOriginal: 'View original scope',
+  reviewOriginal: 'View original action data',
   commandName: 'Command · {0}',
   physicalKeys: 'Key presses',
   guardedKeys: 'Check before pressing · {0}',

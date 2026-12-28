@@ -1680,3 +1680,9 @@ Append corrections with a clear reference to the original claim. See the
 
 - Replace the error-name registry with a fact from the private device boundary. Only a rejection before dispatch can establish zero input. A missing receipt leaves both new input and checkpoint changes suspended until observation.
 - Keep unknown effects distinct from rejections in historical attempts. Verified the same error text on opposite sides of the dispatch boundary in 86 passing TypeScript checks and five native checks.
+
+## 2026-12-28 — 0787 — Share panel geometry and review structured contacts
+
+- Use one native LCD interpretation for focus bounds, visible text, panel type and all six slot states. Do not treat a stack obscured by a dialog or a ROM error as a verified result. Keep pixels and interpretation from the same worker sample.
+- Send the reviewed proposal and actual contacts in separate typed fields. Neither the purpose nor the LCD text can impersonate a step. Reject an invalid effect envelope before offering approval.
+- All 60 control tests, 22 interaction tests and 93 web tests passed, including hidden levels, error panels, identical re-entry, interrupted gestures, raw scope escaping and malformed confirmation data.

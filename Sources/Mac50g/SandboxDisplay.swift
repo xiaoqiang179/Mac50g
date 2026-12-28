@@ -47,11 +47,13 @@ struct SandboxDisplay: Encodable, Equatable, Sendable {
         }
     }
 
-    static func read(pixels: [UInt8], displayOn: Bool, modifiers: UInt8) throws -> Self {
+    static func read(
+        pixels: [UInt8], displayOn: Bool, modifiers: UInt8, recognition: HP50gLCDRecognitionResult? = nil
+    ) throws -> Self {
         guard pixels.count == 131 * 80, pixels.allSatisfy({ $0 <= 1 }), modifiers <= 7 else {
             throw SandboxError.invalidFrame
         }
-        let lcd = HP50gLCDRecognition.recognize(pixels: displayOn ? pixels : [])
+        let lcd = recognition ?? HP50gLCDRecognition.recognize(pixels: displayOn ? pixels : [])
         let slots = lcd.elements.filter { $0.key != nil }
         let softKeys = readKeys(slots, pixels)
         let labels = Set(softKeys.compactMap(\.label))

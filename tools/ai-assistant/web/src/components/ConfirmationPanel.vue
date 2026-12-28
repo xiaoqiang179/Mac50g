@@ -5,8 +5,8 @@ import { reviewSteps } from '../task-review'
 import type { Confirmation } from '../types'
 
 const props = defineProps<{ confirmation: Confirmation }>()
-const review = computed(() => props.confirmation.kind === 'task' && props.confirmation.highImpact
-  ? reviewSteps(props.confirmation.scope) : undefined)
+const review = computed(() => props.confirmation.kind === 'task' && props.confirmation.actions
+  ? reviewSteps(props.confirmation.actions) : undefined)
 const emit = defineEmits<{ decide: [id: string, approved: boolean] }>()
 </script>
 
@@ -31,17 +31,17 @@ const emit = defineEmits<{ decide: [id: string, approved: boolean] }>()
       <div class="max-h-[30dvh] space-y-2 overflow-y-auto rounded-md border p-2 text-xs" tabindex="0">
         <template v-if="review">
           <div class="font-medium text-muted-foreground">{{ t('taskScope') }}</div>
-          <p class="whitespace-pre-wrap">{{ review.description }}</p>
-          <div class="font-medium">{{ t('reviewActions', review.steps.length) }}</div>
+          <p class="whitespace-pre-wrap">{{ confirmation.scope }}</p>
+          <div class="font-medium">{{ t('reviewActions', review.length) }}</div>
           <ol class="list-decimal space-y-2 pl-5">
-            <li v-for="(step, index) in review.steps" :key="index">
+            <li v-for="(step, index) in review" :key="index">
               <p class="whitespace-pre-wrap">{{ step.action }}</p>
               <p class="mt-0.5 whitespace-pre-wrap font-mono text-muted-foreground">{{ step.keys }}</p>
             </li>
           </ol>
           <details>
             <summary class="cursor-pointer text-muted-foreground">{{ t('reviewOriginal') }}</summary>
-            <pre class="whitespace-pre-wrap break-all">{{ confirmation.scope }}</pre>
+            <pre class="whitespace-pre-wrap break-all">{{ JSON.stringify(confirmation.actions, null, 2) }}</pre>
           </details>
         </template>
         <div class="font-medium text-muted-foreground">{{ t('reviewIntent') }}</div>

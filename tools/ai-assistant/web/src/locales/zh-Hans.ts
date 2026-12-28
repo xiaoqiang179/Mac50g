@@ -207,7 +207,7 @@ export const zhHans: typeof en = {
   planShown: '已更新本次任务的计划。',
   historyResults: '已取回 {0} 条历史记录，共 {1} 条。历史记录不能证明当前状态。',
   reviewActions: '拟执行的操作和按键顺序（{0} 步）',
-  reviewOriginal: '查看授权范围原文',
+  reviewOriginal: '查看操作原文',
   commandName: '命令 · {0}',
   physicalKeys: '按键',
   guardedKeys: '按键前核对 · {0}',

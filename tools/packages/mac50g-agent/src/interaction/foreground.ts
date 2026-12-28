@@ -13,7 +13,7 @@ import { checkReceipt } from '../sequence/receipt.js';
 import { observedScene, type SequenceTrace } from '../sequence/trace.js';
 import { wakeForReview } from '../sequence/wake.js';
 import { keyboard, operation, segments, type Keyboard, type Segment } from './input.js';
-import type { TaskBudget } from './budget.js';
+import type { ProposedAction, TaskBudget } from './budget.js';
 import type { TaskHistory } from './history.js';
 
 export type Observation = { data: Record<string, unknown>; image?: ContentPart };
@@ -31,6 +31,7 @@ function view(scene: SequenceObservation) {
   const device = scene.device ?? scene.stamp;
   return {
     role: 'foreground', stack, display: frame?.display, issue,
+    kind: frame?.kind, visibleText: frame?.visibleText, softKeyStates: frame?.softKeyStates,
     mode: parseDisplayHeader(frame?.display?.text ?? ''),
     focus: frame?.focus, modifiers: device?.modifiers, inputRevision: device?.inputRevision,
     main: frame?.main === true, shutdown: issue === 'shutdown',
@@ -43,10 +44,11 @@ function matchesGuard(segment: Segment, scene: SequenceObservation, device: Keyb
   const { frame } = scene;
   const first = segment.gestures[0];
   const index = 'key' in first && device.legends?.find(k => k.key === first.key)?.liveLCDSlot;
-  if (guard.label && (!index || frame?.display?.softkeys[index - 1] !== guard.label)) return false;
+  if (guard.label && (!index || frame?.display?.softkeys[index - 1] !== guard.label ||
+      frame.softKeyStates && frame.softKeyStates[index - 1] !== 'labeled')) return false;
   if (guard.focus && !isDeepStrictEqual(guard.focus, frame?.focus)) return false;
   if (guard.modifiers !== undefined && scene.device?.modifiers !== guard.modifiers) return false;
-  const kind = frame?.main ? 'mainStack' : view(scene).mode.mode === 'ALG' ? 'algebraic' : undefined;
+  const kind = frame?.kind ?? (frame?.main ? 'mainStack' : view(scene).mode.mode === 'ALG' ? 'algebraic' : undefined);
   return !guard.kind || guard.kind === kind;
 }
 
@@ -145,7 +147,7 @@ export class Foreground {
   private lastEffect?: SequenceObservation;
   private unfinished = false;
   get verified() {
-    return !!this.lastEffect && !!this.latest && !this.unfinished && !this.uncertain &&
+    return !!this.lastEffect && !!this.latest && this.latest.frame?.kind !== 'error' && !this.unfinished && !this.uncertain &&
       !this.declined && sameState(this.lastEffect, this.latest);
   }
   lastRead?: ReturnType<typeof view>;
@@ -192,9 +194,12 @@ export class Foreground {
 
   // Unclassified gestures can execute stored programs or change persistent data.
   // They never inherit automatic approval from an ordinary stack task.
-  private async approve(scope: string, highImpact: boolean) {
+  private async approve(scope: string, highImpact: boolean, actions?: ProposedAction[]) {
     if (this.authorized && !highImpact) return true;
-    const ok = await this.options.budget.ask({ kind: 'task', intent: this.options.intent, scope, highImpact });
+    const prompt = { kind: 'task' as const, intent: this.options.intent, scope };
+    const ok = await this.options.budget.ask(highImpact
+      ? { ...prompt, highImpact, actions: structuredClone(actions) }
+      : { ...prompt, highImpact });
     if (!ok) this.declined = true;
     if (!highImpact) this.authorized = ok;
     return ok;
@@ -253,9 +258,9 @@ export class Foreground {
     const warning = english ? 'Review these keys. They can change settings, overwrite or delete data, or print.'
       : '请核对本批输入。它可能修改设置、覆盖或删除数据，或产生打印输出。';
     const scope = (english ? 'Use the current stack for this task. ' : '本次任务可使用当前堆栈。') + purpose;
-    const details = [warning, purpose, before.frame?.display?.text, JSON.stringify(proposed),
-      JSON.stringify(steps.map(s => s.gestures))].join('\n');
-    if (!await this.approve(scope, false) || highImpact && !await this.approve(details, true)) {
+    const details = [warning, purpose, before.frame?.display?.text].join('\n');
+    const actions = proposed.map((proposal, i) => ({ proposal, gestures: steps[i].gestures }));
+    if (!await this.approve(scope, false) || highImpact && !await this.approve(details, true, actions)) {
       return { data: { error: 'declined', inputSent: false } };
     }
     await budget.check();

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { parseDisplayHeader } from '../calculator-state.js';
+import { focus as observedFocus, screenKind } from '../sandbox/input.js';
 import type { SequenceReply } from './result.js';
 
 const frame = z.object({
@@ -8,6 +9,8 @@ const frame = z.object({
 });
 const layout = z.object({
   text: z.string(), mainRegionUnrecognizedRatio: z.number().min(0).max(1),
+  kind: screenKind.optional(), visibleText: z.string().optional(), focus: observedFocus.optional(),
+  softKeyStates: z.array(z.string()).length(6).optional(),
   elements: z.array(z.object({
     text: z.string(), key: z.string().optional(), selected: z.boolean().nullable(),
     x: z.int().optional(), y: z.int().optional(), width: z.int().optional(), height: z.int().optional(),
@@ -15,6 +18,9 @@ const layout = z.object({
 });
 
 export interface SequenceDisplay {
+  kind?: z.infer<typeof screenKind>;
+  visibleText?: string;
+  softKeyStates?: string[];
   focus?: { text: string; x: number; y: number; width: number; height: number };
   pixels: Buffer;
   lcd: NonNullable<SequenceReply['lcd']>;
@@ -49,8 +55,12 @@ export function readSequenceDisplay(value: unknown, expectedInput?: string): Seq
   const recognized = layout.safeParse(value);
   if (!recognized.success) return result;
   const { text, elements, mainRegionUnrecognizedRatio } = recognized.data;
+  result.kind = recognized.data.kind;
+  result.visibleText = recognized.data.visibleText;
+  result.softKeyStates = recognized.data.softKeyStates;
+  result.focus = recognized.data.focus;
   const focus = elements.find(e => e.selected && !e.key);
-  if (focus && focus.x !== undefined && focus.y !== undefined && focus.width && focus.height) {
+  if (!result.kind && focus && focus.x !== undefined && focus.y !== undefined && focus.width && focus.height) {
     result.focus = { text: focus.text, x: focus.x, y: focus.y, width: focus.width, height: focus.height };
   }
   const menu = elements.filter(e => e.key !== undefined);
@@ -74,7 +84,7 @@ export function readSequenceDisplay(value: unknown, expectedInput?: string): Seq
     /^\{[^}\n]+\}/m.test(body) && /^1:/m.test(body) && !/\bPRG\b|\bError\s*:/i.test(body) &&
     !hasUserKeyboard(body) && !dialog && menu.length === 6 &&
     !elements.some(e => e.selected === true) && mainRegionUnrecognizedRatio < 0.5;
-  result.main = stackLayout && !draft && !body.includes('◄');
+  result.main = stackLayout && !draft && !body.includes('◄') && (!result.kind || result.kind === 'mainStack');
   if (expectedInput && stackLayout) {
     // Read the stack only with a single-line draft left by this sequence at this
     // step. Never start a new sequence from it.

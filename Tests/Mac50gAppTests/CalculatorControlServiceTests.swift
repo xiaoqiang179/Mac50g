@@ -909,6 +909,24 @@ struct CalculatorControlServiceTests {
         #expect(sample["printer"] == .object(["available": .bool(false)]))
     }
 
+    @Test func snapshotUsesTheSameVisiblePanelAndSixSoftKeyStatesAsPrivateObservation() throws {
+        let pixels = unrecognizedInkPixels()
+        let host = FakeControlHost()
+        host.sample = CalculatorReadback(
+            stack: .unavailable("invalid_level"), pixels: pixels, paper: .unavailable, modifiers: 0,
+            status: .init(cpuIdle: true, keyboardPending: false, cycles: 1, displayOn: true, contrast: 8, annunciators: 0)
+        )
+        let handler = CalculatorControlHandler(host: host)
+        let snapshot = objectValue(handler.handle(request(method: "read_stack_snapshot")).result ?? .null)
+        let display = objectValue(snapshot["display"] ?? .null)
+        let expected = try SandboxDisplay.read(pixels: pixels, displayOn: true, modifiers: 0)
+        #expect(display["kind"] == .string(expected.kind.rawValue))
+        #expect(display["visibleText"] == .string(expected.text))
+        #expect(expected.softKeys.count == 6)
+        #expect(display["softKeyStates"] == .array(expected.softKeys.map { .string($0.state.rawValue) }))
+        #expect(host.snapshotCalls == 1)
+    }
+
     @Test func snapshotKeepsLCDAndPaperEvidenceEvenWhenAStackLevelIsMissing() {
         let host = FakeControlHost()
         let paperID = UUID()
