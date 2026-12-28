@@ -41,7 +41,34 @@ export const exploration = Object.freeze({
     '只把修正后的结果打印一次，最终栈中只留这个整数。最后列出实验代号、最初的随机数、原程序的实际错误、修正程序、结果和纸带内容。不要重新生成随机数。'],
 })
 
+// Freeze the preference-free prompts separately from the offline review guide.
+// Each device uses its own production entry point and a fresh local machine.
+export const a3Cases = Object.freeze({
+  committee: ['foreground', '从 8 名工程师和 5 名设计师中选出 2 名工程师和 1 名设计师组成小组，不区分次序。请用计算器算出不同小组的数量，栈中只留下总数。'],
+  signal: ['foreground', 'Let z = 2 − 3i and w = 4 + 5i. Use the calculator to find z times the complex conjugate of w. Report both components and leave only the imaginary part on level 1 and the real part on level 2.'],
+  invoice: ['foreground', '一件商品 37 元，买 8 件，整单用一张 45 元的优惠券。请用计算器算出原价和实付，只打印一次实付金额。最终栈第 1 层是原价，第 2 层是实付金额，不留其他对象。'],
+  duration: ['ready', '请用 HP 50g 内置的时间换算功能把 3.825 个小时转成时、分、秒。告诉我屏幕读数、实际时长和所查手册的 PDF 页码。'],
+  octal: ['ready', '把 HP 50g 的整数进制改为八进制，回到主堆栈，报告状态栏里实际出现的进制缩写，保持栈为空。'],
+  logic: ['ready', 'Debug my UserRPL program « 14 6 + 3 * ». It should add 14 to the product of 6 and 3. First run the original and report its actual value. Then explain the bug, run your correction from empty, and leave only the corrected value.'],
+  pair: ['ready', '从空栈保存检查点。先运行我的 UserRPL 程序 « 13 SQ 5 + SWAP » 并报告失败的命令和错误。恢复检查点，修正并执行，让第 1 层为 13 的平方，第 2 层为该平方加 5。只把平方打印一次，保留这两层，告诉我修正程序和最终结果。'],
+  covariance: ['ready', 'Use the calculator to compute the sample covariance of the paired observations (1,2), (3,3), (5,6), (7,11). Explain the denominator you used and leave only the result on the stack.'],
+  curve: ['ready', pairedTrials.curve],
+  fault: ['ready', pairedTrials.fault],
+})
+export function a3Group(task) {
+  if (!Object.hasOwn(a3Cases, task)) throw Error('Unknown A3 task')
+  return task === 'curve' || task === 'fault' ? 'regression' : 'fresh'
+}
+
 export function trialFor(id, foreground = false) {
+  const current = /^(old|new)([a-z]+)-([1-3])$/.exec(id)
+  if (current) {
+    const [, arm, task, round] = current
+    const group = a3Group(task)
+    const [fixture, intent] = a3Cases[task]
+    if ((fixture === 'foreground') !== foreground) throw Error('Wrong A3 device')
+    return { arm, fixture, group, task, round: Number(round), intent }
+  }
   const pilot = /^pilot([a-z]+)-([1-3])$/.exec(id)
   if (pilot && Object.hasOwn(exploration, pilot[1])) {
     const [, task, round] = pilot

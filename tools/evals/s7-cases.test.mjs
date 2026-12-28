@@ -1,6 +1,24 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { exploration, pairedTrials, taskFor, trialFor, trials } from './s7-cases.mjs'
+import { a3Cases, a3Group, exploration, pairedTrials, taskFor, trialFor, trials } from './s7-cases.mjs'
+
+test('A3 pairs 48 new slots and 12 separate regression slots without changing the route', () => {
+  const seen = new Set([...Object.values(pairedTrials), ...Object.values(trials),
+    ...Object.values(exploration).map(([, intent]) => intent)])
+  const counts = { fresh: 0, regression: 0 }
+  for (const [task, [fixture, intent]] of Object.entries(a3Cases)) {
+    assert.equal(seen.has(intent), a3Group(task) === 'regression')
+    for (const round of [1, 2, 3]) for (const arm of ['old', 'new']) {
+      const id = arm + task + '-' + round
+      const group = a3Group(task)
+      assert.deepEqual(trialFor(id, fixture === 'foreground'), { arm, fixture, group, task, round, intent })
+      assert.throws(() => trialFor(id, fixture !== 'foreground'))
+      counts[group]++
+    }
+  }
+  assert.deepEqual(counts, { fresh: 48, regression: 12 })
+  for (const id of ['newlogic-0', 'oldlogic-4', 'newconstructor-1', 'oldpilot-2']) assert.throws(() => trialFor(id))
+})
 import { checkIsolation } from './sandbox-isolation.mjs'
 
 test('freeze three independent requests per case without expected results or replay instructions', () => {

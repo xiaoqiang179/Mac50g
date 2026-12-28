@@ -1543,3 +1543,8 @@ Append corrections with a clear reference to the original claim. See the
 - Five first-build trials delivered three answers. Repeated parallel calls stopped one trial before the sandbox started and another after calculating 11. Six trials following improved serial feedback delivered six answers. A later local restriction on retries involving foreground controls was checked separately. Keep these targeted samples out of A3.
 - All 112 DeepSeek V4 Flash requests retained the original task. The opening requests had no attached passages. In the 24- and 16-request tasks, the earlier device value disappeared for ten and nine requests respectively before history retrieval brought it back. Each task executed RAND once and printed 61 once. The fresh ROMs produced the same initial random reading. The result is evidence of history use, not independent random sampling.
 - The ledger settled 724,097 input and 20,327 output tokens at an estimated CNY 1.610810 before cache savings. Historical S7 and sequence reports reproduced byte for byte. Type checks, 732 default tests, optional foreground ROM checks, debugger routing, a replay of the 24-request trace, and application package verification passed.
+
+## 2026-12-28 — 0763 — Freeze matched A3 tasks and scoring criteria
+
+- Reserve eight fresh requests and two regressions for three repetitions per revision. Record the [protocol](../tools/evals/A3_PROTOCOL.md), builds, limits, expected observations and separate delivery criteria before calling the model. Keep the rubric out of the prompt.
+- Built both archived agents and native hosts independently. All five selection tests passed. The two arms share the same local ROM and handbook database. Live results remain pending.
