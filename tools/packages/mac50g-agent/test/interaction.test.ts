@@ -142,6 +142,17 @@ test('Lost receipt suspends all writes and retains the observed printer change d
   assert.equal(result.verified, false);
   assert.deepEqual(f.press(), [['mode']]);
   assert.match(JSON.stringify(f.history.lookup({ turn: 1 })), /"printedBytes":3/);
+  await f.history.commit('first', result.answer, 'script', '');
+  assert.ok(f.history.needsReconciliation);
+  const next = await f.run([operation(add), request => {
+    assert.equal(last(request).error, 'read_foreground_first');
+    return read;
+  }, operation(add)], async p => p.kind === 'task' && !p.highImpact);
+  assert.equal(next.status, 'rejected');
+  const lastReview = f.approvals.at(-1);
+  assert.ok(lastReview?.kind === 'task' && lastReview.highImpact);
+  assert.match(lastReview.scope, /earlier input/);
+  assert.deepEqual(f.press(), [['mode']]);
 });
 
 test('Taking over midway through a chord releases the lease before any delayed input can follow', async () => {

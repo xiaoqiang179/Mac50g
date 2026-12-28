@@ -152,13 +152,17 @@ export class Foreground {
   }
   lastRead?: ReturnType<typeof view>;
   private needsRead = false;
+  private unresolved: boolean;
 
   returning() {
     this.needsRead = true;
     this.authorized = false;
   }
 
-  constructor(private readonly options: Options) {}
+  constructor(private readonly options: Options) {
+    this.unresolved = options.history.needsReconciliation;
+    this.needsRead = this.unresolved;
+  }
 
   private async connect(trace?: SequenceTrace) {
     this.client ??= await this.options.open(this.options.signal);
@@ -254,11 +258,13 @@ export class Foreground {
     }
 
     const { purpose, steps: proposed } = parsed.data;
-    const highImpact = steps.some(step => !ordinary(before, step, device));
+    const highImpact = this.unresolved || steps.some(step => !ordinary(before, step, device));
     const warning = english ? 'Review these keys. They can change settings, overwrite or delete data, or print.'
       : '请核对本批输入。它可能修改设置、覆盖或删除数据，或产生打印输出。';
     const scope = (english ? 'Use the current stack for this task. ' : '本次任务可使用当前堆栈。') + purpose;
-    const details = [warning, purpose, before.frame?.display?.text].join('\n');
+    const prior = english ? 'An earlier input may already have taken effect. Check the stack and paper before authorizing new keys.'
+      : '上次输入可能已经生效。请先核对堆栈和纸带，确认本次操作不会重复执行。';
+    const details = [this.unresolved ? prior : '', warning, purpose, before.frame?.display?.text].filter(Boolean).join('\n');
     const actions = proposed.map((proposal, i) => ({ proposal, gestures: steps[i].gestures }));
     if (!await this.approve(scope, false) || highImpact && !await this.approve(details, true, actions)) {
       return { data: { error: 'declined', inputSent: false } };
@@ -311,6 +317,7 @@ export class Foreground {
         this.uncertain = false;
         this.revision = after.device!.inputRevision;
         this.completed++;
+        this.unresolved = false;
         this.lastEffect = after;
         const result = this.observe(after, sent);
         receipts.push({ step: index + 1, ...result.data });

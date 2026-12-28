@@ -111,7 +111,9 @@ export class Actions {
       image = observation.image;
       return observation.data;
     });
-    if (data.error) this.history.record({ type: 'failure', role: 'foreground', action: name, ...data });
+    if (data.error && data.role !== 'sandbox') {
+      this.history.record({ type: 'failure', role: 'foreground', action: name, ...data });
+    }
     const text = JSON.stringify({ ...data, budget: this.budget.snapshot() });
     return image && this.params.options?.vision ? [{ type: 'text', text }, image] : text;
   }

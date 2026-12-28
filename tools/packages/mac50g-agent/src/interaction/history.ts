@@ -162,6 +162,21 @@ export class TaskHistory {
       (this.archive.provider !== provider || this.archive.baseURL !== address(baseURL));
   }
 
+  // A new provider must not see the previous conversation. The host still
+  // has to respect an unresolved input barrier in the same document.
+  get needsReconciliation() {
+    for (let i = this.archive.turns.length - 1; i >= 0; i--) {
+      const records = this.archive.turns[i].observations;
+      for (let j = records.length - 1; j >= 0; j--) {
+        const record = records[j];
+        if (record.role !== 'foreground') continue;
+        if (record.inputSent === null) return true;
+        if (record.type === 'input' && record.inputSent === true) return false;
+      }
+    }
+    return false;
+  }
+
   // Only the local UI receives the complete visible dialogue. The model must
   // use context() or lookup() so it cannot cross a provider sharing boundary.
   view() {

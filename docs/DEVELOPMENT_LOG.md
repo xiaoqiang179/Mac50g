@@ -1686,3 +1686,8 @@ Append corrections with a clear reference to the original claim. See the
 - Use one native LCD interpretation for focus bounds, visible text, panel type and all six slot states. Do not treat a stack obscured by a dialog or a ROM error as a verified result. Keep pixels and interpretation from the same worker sample.
 - Send the reviewed proposal and actual contacts in separate typed fields. Neither the purpose nor the LCD text can impersonate a step. Reject an invalid effect envelope before offering approval.
 - All 60 control tests, 22 interaction tests and 93 web tests passed, including hidden levels, error panels, identical re-entry, interrupted gestures, raw scope escaping and malformed confirmation data.
+
+## 2026-12-28 — 0788 — Carry unresolved input across document turns
+
+- When an input receipt is lost, preserve the observed paper change, suspend writes, and retain the uncertainty in local history. Require a new live read and explicit review before accepting later input, including after a provider change. Keep sandbox failures separate.
+- All 486 agent checks passed. The simulated disconnect produced one printer change, no retry in the same turn and no write after the next review was declined.
