@@ -20,7 +20,6 @@ export interface HistorySelection {
 export interface RunPayload {
   conversationId?: string
   debugLink?: boolean
-  sandboxOnly?: true
   historySelection?: HistorySelection[]
   language: Language
   intent: string
@@ -30,22 +29,6 @@ export interface RunPayload {
   baseURL?: string
   vision?: boolean
   history?: Array<{ role: 'user' | 'assistant'; content: string }>
-}
-
-export type HandoffAction = 'apply' | 'document'
-
-export interface HandoffOffer {
-  ticket: string
-  apply: boolean
-  document: boolean
-}
-
-export interface HandoffPayload {
-  conversationId: string
-  ticket: string
-  action: HandoffAction
-  language: Language
-  debugLink?: boolean
 }
 
 export type ToolStatus = 'running' | 'done' | 'error'
@@ -72,24 +55,11 @@ export interface CompletionCheck {
   finding: string
 }
 
-export interface SandboxEvidence {
-  attempt: number
-  restores?: number
-  restarts?: number
-  newPrinterBytes?: number
-  algebraicValue?: string
-  evaluation?: { depth: number; body?: string }
-  receipt?: string
-  image?: { type: 'image'; mediaType: 'image/png'; data: string }
-  printer?: { text: string; bytes: number }
-  display?: { kind: string; text: string }
-}
-
 export interface Evidence {
   status?: TaskStatus
   answerDelivered?: boolean
   prints?: number
-  sandbox?: SandboxEvidence
+  sandbox?: unknown
   displayText?: string
   stack?: { objectType?: string; text?: string; formula?: string }
   verified: boolean
@@ -100,8 +70,8 @@ export interface Evidence {
 }
 
 export type ActivityEntry =
-  | { id: string; type: 'answer'; text: string }
   | { id: string; type: 'reasoning'; text: string; streaming: boolean }
+  | { id: string; type: 'answer'; text: string }
   | { id: string; type: 'tool'; tool: ToolCallRecord }
 
 export interface ChatMessage {
@@ -111,6 +81,7 @@ export interface ChatMessage {
   role: 'user' | 'assistant'
   text: string
   activity: ActivityEntry[]
+  progress?: TaskProgress
   evidence?: Evidence
   error?: Feedback
   stopped?: Feedback
@@ -120,7 +91,6 @@ type SequenceConfirmation = {
   type: 'confirmation'
   id: string
   kind: 'sequence'
-  handoff?: true
   intent: string
   wake?: true
   operations: string[]
@@ -131,12 +101,21 @@ type SequenceConfirmation = {
   | { generations?: never; preservedDepth?: never; completedSteps?: never }
 )
 
+export interface TaskProgress {
+  completed: string[]
+  current: string
+  pending: string[]
+  waiting?: string
+}
+
 export type Confirmation =
+  | { type: 'confirmation'; id: string; kind: 'task'; intent: string; scope: string; highImpact: boolean }
   | { type: 'confirmation'; id: string; kind?: never; depth: number; preview: string[]; expiresAt: number }
   | SequenceConfirmation
 
 export type StreamEvent =
   | Confirmation
+  | ({ type: 'progress' } & TaskProgress)
   | { type: 'run_started'; runId: string }
   | ({ type: 'status' } & Feedback)
   | { type: 'tool_start'; id: string; name: string; args: Record<string, unknown> }
@@ -145,6 +124,6 @@ export type StreamEvent =
   | { type: 'reasoning_delta'; text: string }
   | { type: 'answer_delta'; text: string }
   | ({ type: 'evidence' } & Evidence)
-  | { type: 'done'; result: Evidence & { answer: string; keys: string[]; toolCallCount: number; handoff?: HandoffOffer } }
+  | { type: 'done'; result: Evidence & { answer: string; keys: string[]; toolCallCount: number } }
   | ({ type: 'error' } & Feedback)
   | ({ type: 'cancelled'; displayText?: string; stack?: { objectType?: string; text?: string; formula?: string } } & Feedback)

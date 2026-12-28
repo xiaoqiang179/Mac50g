@@ -1600,3 +1600,9 @@ Append corrections with a clear reference to the original claim. See the
 
 - Record the approved scope, original three queries and sanitized measurements. No key, device state, model transcript or ROM is included. The long expression reached invalid_input and unsafe_keys with zero task keys on de55902. Three sandbox recovery attempts stopped on the per-gesture instruction ceiling.
 - Offline reference validation covered 100 cases and 281 checkpoints. Isolated ROM quick replay matched 57 checkpoints in 20 cases. The new interaction smoke test ran the square root and long-form arithmetic on the isolated ROM, checked final rounding and retained the old level. This measures calculator capability, not live planning. The multi-part cable request remains an end-to-end evaluation target.
+
+## 2026-12-28 — 0773 — Present task scope, progress and takeover in the assistant
+
+- Add a bilingual task review and replace provisional reasoning with public plan progress. Accept ordinary automatic approval only for an eligible host request. Keep high-impact approvals manual. Cancel deferred submissions and stale confirmations on native takeover.
+- Retire the private-only mode and private result delivery controls from the composer. Keep sandbox activity separate from foreground evidence.
+- The web package passed all 75 tests and its type check, including simulated native cancellation, approval boundaries and retired delivery controls. Host events are wired in the next stage.

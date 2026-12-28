@@ -1,4 +1,4 @@
-import type { ActivityEntry, ChatMessage, Evidence, HistorySelection, RunPayload, SandboxEvidence, StreamEvent } from './types.js'
+import type { ActivityEntry, ChatMessage, Evidence, HistorySelection, RunPayload, StreamEvent } from './types.js'
 import { buildToolRecord, isManualTool, isSandboxTool, sequenceStatus, validReadback } from './tool-summary.js'
 
 // Merge only consecutive reasoning deltas. A tool call or a new model turn closes the current entry.
@@ -12,9 +12,9 @@ export function finishRun(entries: ActivityEntry[]): void {
   // Status changes close reasoning only. Wait for the end of the SSE stream before flagging missing tool results.
   for (const entry of entries) {
     if (entry.type !== 'tool' || entry.tool.status !== 'running') continue
-    if (entry.tool.name === 'execute_sequence' || isSandboxTool(entry.tool.name)) entry.tool.status = 'unknown'
-    if (entry.tool.name === 'read_calculator' || entry.tool.name === 'read_recap' ||
-      entry.tool.name === 'read_history' || isManualTool(entry.tool.name)) entry.tool.status = 'error'
+    const name = entry.tool.name
+    entry.tool.status = name === 'execute_sequence' || name === 'operate_calculator'
+      || (isSandboxTool(name) && name !== 'read_history') ? 'unknown' : 'error'
   }
 }
 
@@ -41,41 +41,10 @@ function isCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
 
-function sandboxEvidence(source: SandboxEvidence): SandboxEvidence | undefined {
-  if (!source || !Number.isSafeInteger(source.attempt) || source.attempt < 0) return
-  const { attempt, receipt, display, image, printer } = source
-  const evidence: SandboxEvidence = { attempt }
-  if (typeof receipt === 'string') evidence.receipt = receipt
-  if (typeof display?.kind === 'string' && typeof display.text === 'string')
-    evidence.display = { kind: display.kind, text: display.text }
-  if (isCount(source.restores)) evidence.restores = source.restores
-  if (isCount(source.restarts)) evidence.restarts = source.restarts
-  if (isCount(source.newPrinterBytes)) evidence.newPrinterBytes = source.newPrinterBytes
-  // Keep LCD measurements distinct from RPN objects. Only show the program recorded at EVAL.
-  if (receipt && display?.kind === 'algebraic' && typeof source.algebraicValue === 'string')
-    evidence.algebraicValue = source.algebraicValue
-  if (receipt && isCount(source.evaluation?.depth)) {
-    const { depth, body } = source.evaluation
-    evidence.evaluation = { depth, ...(typeof body === 'string' && { body }) }
-  }
-  // Only inline PNG frames belong here. Never fetch a URL or copy arbitrary attachment metadata from the stream.
-  if (image?.type === 'image' && image.mediaType === 'image/png' && typeof image.data === 'string'
-    && /^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(image.data))
-    evidence.image = { type: 'image', mediaType: 'image/png', data: image.data }
-  if (typeof printer?.text === 'string' && Number.isSafeInteger(printer.bytes)
-    && (printer.bytes > 0 || (printer.bytes === 0 && !printer.text)))
-    evidence.printer = { text: printer.text, bytes: printer.bytes }
-  return evidence
-}
-
 export function projectEvidence(result: Evidence): Evidence {
   const { status, displayText, stack, verified, readBack, mismatch, completion, checks } = result
   const device: Evidence = { status, displayText, stack, verified, readBack, mismatch }
-  if (result.sandbox !== undefined) {
-    const sandbox = sandboxEvidence(result.sandbox)
-    if (!sandbox) return { status: 'insufficient', verified: false }
-    device.sandbox = sandbox
-  }
+  if (result.sandbox !== undefined) return { status: 'insufficient', verified: false }
   if (isCount(result.prints)) device.prints = result.prints
   // New replies cannot attach a legacy model verdict or grant authority through prose.
   if (typeof result.answerDelivered === 'boolean') return { ...device, answerDelivered: result.answerDelivered }
@@ -96,13 +65,19 @@ export function projectEvidence(result: Evidence): Evidence {
 
 export function completeMessage(message: ChatMessage, result: Extract<StreamEvent, { type: 'done' }>['result']): void {
   finishActivity(message.activity)
+  // A stale sandbox-only terminal frame cannot publish a private answer or a verified result.
+  if (result.sandbox !== undefined) {
+    message.evidence = projectEvidence(result)
+    message.stopped = { code: 'foregroundMissing', message: '' }
+    return
+  }
   if (!message.text && result.answer)
     applyActivityEvent(message.activity, { type: 'answer_delta', text: result.answer })
   message.text = message.text || result.answer
 
   // Clarifications and recaps have no device checks. Keep the question for the next turn without fabricating a failed readback.
   const { status, displayText, stack, verified, readBack, mismatch } = result
-  if (!result.sandbox && !status && !verified && !mismatch && !readBack && displayText === undefined && !stack && !result.keys.length) {
+  if (!status && !verified && !mismatch && !readBack && displayText === undefined && !stack && !result.keys.length) {
     if (message.localOnly || result.toolCallCount === 0) return
     // resolve_turn counts as a call and manual searches are counted separately. Inspect the cards to detect a recap-only turn.
     const calls = message.activity.flatMap(e => e.type === 'tool' && !isManualTool(e.tool.name) ? [e.tool] : [])
@@ -138,8 +113,13 @@ export function applyActivityEvent(entries: ActivityEntry[], event: StreamEvent)
     const entry = entries.find(e => e.type === 'tool' && e.tool.id === event.id
       && e.tool.name === event.name && e.tool.status === 'running')
     if (entry?.type !== 'tool') return
+    if (event.name === 'operate_calculator' || event.name === 'update_progress') {
+      // Progress is public. Raw operation receipts belong to the host and its debugger.
+      entry.tool.status = event.error ? 'error' : 'done'
+      return
+    }
     if (isSandboxTool(event.name) || event.name === 'search_manual') {
-      // The final evidence owns the LCD and tape. Progress cards never retain raw programs, frames or errors.
+      // Progress cards never retain raw programs, frames or errors.
       entry.tool = buildToolRecord(event.id, event.name, event.error ? 'error' : 'done', event.result)
       return
     }

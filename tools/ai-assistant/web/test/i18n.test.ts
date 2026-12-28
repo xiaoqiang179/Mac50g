@@ -32,19 +32,18 @@ test('provide both languages with matching numbered placeholders and preserve in
 test('explain conversation-scoped automatic execution and clear-stack confirmation in both languages', () => {
   const modes = computed(() => [t('approvalManual'), t('approvalAutomatic')])
   language.value = 'zh-Hans'
-  assert.deepEqual(modes.value, ['逐次确认', '自动执行'])
-  assert.match(t('automaticScope'), /仅限本对话.*开机.*打印.*清栈仍需单独确认/)
+  assert.deepEqual(modes.value, ['按任务确认', '自动执行'])
+  assert.match(t('automaticScope'), /本对话.*清栈.*覆盖.*删除.*仍需单独确认/)
   language.value = 'en'
-  assert.deepEqual(modes.value, ['Ask each time', 'Auto-run'])
-  assert.match(t('automaticScope'), /only to this chat.*turning on the calculator.*printing.*Clearing the stack still requires confirmation/)
+  assert.deepEqual(modes.value, ['Ask per task', 'Auto-run'])
+  assert.match(t('automaticScope'), /in this chat.*Clearing.*replacing.*deleting.*requires confirmation/)
 })
 
-test('expand reasoning and update model admission and truncation errors on a language change', () => {
+test('update model admission and truncation errors on a language change', () => {
   assert.equal('toggleReasoning' in translations.en, false)
   const failures = ['unsupported_reasoning_model', 'unsupported_vision_model', 'model_truncated', 'model_request_failed']
     .map(code => requestFailure(Object.assign(new Error('provider detail'), { code }), 'runFailed'))
   language.value = 'zh-Hans'
-  assert.equal(t('showReasoning'), '展开或收起思考过程')
   assert.deepEqual(failures.map(feedbackText), [
     '无法确认所选模型支持思考，请改选支持思考的模型。',
     '所选模型无法接收图片，请改选支持图像输入的模型。',
@@ -52,7 +51,6 @@ test('expand reasoning and update model admission and truncation errors on a lan
     '模型请求失败，请检查所选模型和连接设置。',
   ])
   language.value = 'en'
-  assert.equal(t('showReasoning'), 'Show or hide reasoning')
   assert.deepEqual(failures.map(feedbackText), [
     'Couldn’t confirm reasoning support. Select a model that supports reasoning.',
     'The selected model can’t accept images. Select a model that supports image input.',

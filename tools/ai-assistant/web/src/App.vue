@@ -5,20 +5,20 @@ import { Message, MessageContent } from '@/components/ai-elements/message'
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from '@/components/ai-elements/prompt-input'
 import { Suggestion } from '@/components/ai-elements/suggestion'
 import type { PromptInputMessage } from '@/components/ai-elements/prompt-input'
-import { BugIcon, CalculatorIcon, FilePlus2Icon, ImageIcon, ListChecksIcon, RefreshCwIcon, SettingsIcon, XIcon } from '@lucide/vue'
-import { useEventListener, usePreferredDark } from '@vueuse/core'
-import { computed, reactive, ref, shallowRef, toRefs, watch } from 'vue'
+import { BugIcon, CalculatorIcon, ImageIcon, RefreshCwIcon, SettingsIcon, XIcon } from '@lucide/vue'
+import { usePreferredDark } from '@vueuse/core'
+import { computed, onScopeDispose, reactive, ref, shallowRef, toRefs, watch } from 'vue'
 import ConfirmationPanel from './components/ConfirmationPanel.vue'
 import EvidencePanel from './components/EvidencePanel.vue'
-import ThinkingPanel from './components/ThinkingPanel.vue'
+import TaskProgressPanel from './components/TaskProgressPanel.vue'
 import ToolCallCard from './components/ToolCallCard.vue'
 import MarkdownContent from './components/MarkdownContent.vue'
 import { calculationSuggestions, feedbackText, language, requestFailure, t, type Feedback } from './i18n'
-import { fetchModels, handoffOffer, sandboxAvailable, sendConfirmation, streamHandoff, streamRun, type ApprovalMode, type ModelCatalog } from './stream'
-import { applyActivityEvent, completeMessage, finishActivity, finishRun, projectEvidence, requestHistory } from './activity'
+import { fetchModels, sendConfirmation, streamRun, type ApprovalMode, type ModelCatalog } from './stream'
+import { applyActivityEvent, completeMessage, finishRun, projectEvidence, requestHistory } from './activity'
 import { createCredentialStore, useProviderCredential } from './credential-store'
 import { nativeSettingsBridge, PROVIDERS, restoreSettings } from './settings-store'
-import type { ChatMessage, Confirmation, HandoffAction, HandoffOffer, HandoffPayload, ProviderName, RunPayload, StreamEvent } from './types'
+import type { ChatMessage, Confirmation, ProviderName, RunPayload, StreamEvent } from './types'
 
 const suggestions = computed(calculationSuggestions)
 
@@ -37,16 +37,9 @@ const messages = ref<ChatMessage[]>([])
 const conversationId = uid()
 // Each new conversation starts in manual mode. History and preferences cannot select an execution mode.
 const approvalMode = ref<ApprovalMode>('manual')
-const hasSandbox = ref(false)
-// The ticket belongs to a single completed turn. Never put it in messages, HTML or saved settings.
-const offer = ref<(HandoffOffer & { assistantId: string })>()
-const delivery = ref<HandoffAction>()
-const scope = computed(() => {
-  if (delivery.value) return t(delivery.value === 'apply' ? 'handoffReview' : 'handoffDocumentScope')
-  if (approvalMode.value === 'sandbox') return t('sandboxScope')
-  if (approvalMode.value === 'manual' && hasSandbox.value) return t('manualScope')
-  return t('automaticScope')
-})
+const scope = computed(() => t(approvalMode.value === 'manual' ? 'manualScope' : 'automaticScope'))
+let cancellation = 0
+const takingOver = ref(false)
 const running = ref(false)
 const confirmation = ref<Confirmation>()
 
@@ -65,7 +58,6 @@ async function confirmAction(id: string, approved: boolean) {
     current?.abort()
   }
 }
-const activeAssistantId = ref<string | null>(null)
 const status = ref<Feedback>()
 const statusText = computed(() => feedbackText(status.value))
 const runFailure = ref<Feedback>()
@@ -224,13 +216,16 @@ function handleEvent(msg: ChatMessage, event: StreamEvent): void {
     case 'confirmation':
       confirmation.value = event
       break
+    case 'progress': {
+      const { completed, current, pending, waiting } = event
+      msg.progress = { completed, current, pending, waiting }
+      break
+    }
     case 'status':
-      finishActivity(msg.activity)
       status.value = event
       break
     case 'tool_start':
     case 'tool_result':
-    case 'reasoning_delta':
       applyActivityEvent(msg.activity, event)
       break
     case 'evidence':
@@ -261,7 +256,7 @@ function handleEvent(msg: ChatMessage, event: StreamEvent): void {
 async function onSubmit(message: PromptInputMessage): Promise<boolean> {
   const intent = message.text.trim()
   if (!intent || running.value) return false
-  offer.value = undefined
+  const attempt = cancellation
   // Do not let a deferred credential read or discovery redirect the submitted draft.
   const mode = approvalMode.value
   const name = provider.value
@@ -269,13 +264,13 @@ async function onSubmit(message: PromptInputMessage): Promise<boolean> {
   const enteredKey = apiKey.value
   const includeImage = vision.value
   const key = await prepareCredential()
-  if (!key || running.value || name !== provider.value || endpoint !== baseURL.value
+  if (attempt !== cancellation || !key || running.value || name !== provider.value || endpoint !== baseURL.value
     || (enteredKey !== undefined && enteredKey !== apiKey.value)) return false
   if (!model.value.trim()) {
     const pending = discovery.value ?? (!catalog.value ? refreshModels() : undefined)
     if (!pending) return false
     await pending.result
-    if (pending.controller.signal.aborted || running.value || !model.value.trim()
+    if (attempt !== cancellation || pending.controller.signal.aborted || running.value || !model.value.trim()
       || name !== provider.value || endpoint !== baseURL.value || key !== apiKey.value?.trim()) return false
   }
   else if (needsRefresh.value) refreshModels()
@@ -293,46 +288,24 @@ async function onSubmit(message: PromptInputMessage): Promise<boolean> {
   return true
 }
 
-async function deliver(assistantId: string, action: HandoffAction) {
-  const current = offer.value
-  if (running.value || !current || current.assistantId !== assistantId || current[action] !== true) return
-  // Consume both choices before any await. Lost responses, cancellation and double clicks cannot replay a transfer.
-  offer.value = undefined
-  await sendTurn(t(action === 'apply' ? 'handoffApply' : 'handoffDocument'), {
-    conversationId, ticket: current.ticket, action, language: language.value, debugLink: !!showRun,
-  })
-}
-
-async function sendTurn(intent: string, payload: RunPayload | HandoffPayload, mode: ApprovalMode = 'manual') {
-  delivery.value = 'action' in payload ? payload.action : undefined
-  const localOnly = !!delivery.value
-  const msg = reactive<ChatMessage>({ id: uid(), role: 'assistant', text: '', activity: [], localOnly })
-  messages.value.push({ id: uid(), role: 'user', text: intent, activity: [], localOnly }, msg)
+async function sendTurn(intent: string, payload: RunPayload, mode: ApprovalMode) {
+  const msg = reactive<ChatMessage>({ id: uid(), role: 'assistant', text: '', activity: [] })
+  messages.value.push({ id: uid(), role: 'user', text: intent, activity: [] }, msg)
   running.value = true
-  activeAssistantId.value = msg.id
   runFailure.value = undefined
-  status.value = { code: delivery.value === 'document' ? 'handoffSaving' : 'connecting', message: '' }
+  status.value = { code: 'connecting', message: '' }
   controller = new AbortController()
   approvals = new AbortController()
-
+  const permit = approvals.signal
   try {
-    if ('action' in payload) {
-      await streamHandoff(payload, event => handleEvent(msg, event), controller.signal, approvals.signal)
-    }
-    else {
-      let next: HandoffOffer | undefined
-      await streamRun(payload, event => {
-        handleEvent(msg, event)
-        if (event.type === 'done' && event.result.sandbox && !event.result.keys.length)
-          next = handoffOffer(event.result.handoff)
-      }, controller.signal, { mode, signal: approvals.signal })
-      if (next && msg.evidence?.sandbox && !msg.error && !msg.stopped && !approvals.signal.aborted)
-        offer.value = { ...next, assistantId: msg.id }
-    }
+    await streamRun(payload, event => {
+      // A cancellation receipt may still describe effects. A late reply cannot complete the task.
+      if (!permit.aborted || event.type === 'cancelled' || event.type === 'evidence') handleEvent(msg, event)
+    }, controller.signal, { mode, signal: permit })
   }
   catch (err) {
     const e = err as Error
-    if (e.name === 'AbortError') {
+    if (permit.aborted || e.name === 'AbortError') {
       msg.stopped = { code: 'cancelled', message: t('cancelled') }
       msg.text = msg.text || msg.stopped.message
     }
@@ -344,36 +317,44 @@ async function sendTurn(intent: string, payload: RunPayload | HandoffPayload, mo
   finally {
     finishRun(msg.activity)
     confirmation.value = undefined
-    delivery.value = undefined
+    if (permit.aborted && !msg.stopped) msg.stopped = { code: 'cancelled', message: '' }
+    if (takingOver.value) msg.stopped = { code: 'takenOver', message: '' }
+    takingOver.value = false
     running.value = false
-    activeAssistantId.value = null
     status.value = undefined
+    controller.abort()
     controller = null
     approvals = undefined
   }
 }
 
-async function cancel(): Promise<void> {
+async function cancel(takeover = false): Promise<void> {
+  // Invalidate submissions still waiting for Keychain or discovery before they acquire a run.
+  cancellation++
+  if (takeover) {
+    approvalMode.value = 'manual'
+    takingOver.value = running.value
+  }
   const current = controller
-  // Revoke the page’s authority to respond immediately. Keep the stream open for the host’s cancellation receipt.
+  if (!current || approvals?.signal.aborted) return
   approvals?.abort()
   confirmation.value = undefined
+  status.value = { code: takeover ? 'takingOver' : 'stopping', message: '' }
+  // Give the host a chance to report partial work, even when the cancel request itself stalls.
+  const fallback = setTimeout(() => current.abort(), 5000)
+  current.signal.addEventListener('abort', () => clearTimeout(fallback), { once: true })
   try {
-    await fetch('/api/cancel', { method: 'POST' })
+    const reply = await fetch('/api/cancel', { method: 'POST', signal: current.signal, redirect: 'error' })
+    if (!reply.ok) current.abort()
   }
-  catch {
-    current?.abort()
-    return
-  }
-  window.setTimeout(() => {
-    if (controller === current) current?.abort()
-  }, 5000)
+  catch { current.abort() }
 }
 
 if (settingsBridge) {
-  useEventListener(window, 'mac50g-cancel', () => {
-    if (running.value) void cancel()
-  })
+  const native = new AbortController()
+  window.addEventListener('mac50g-cancel', () => void cancel(), { signal: native.signal })
+  window.addEventListener('mac50g-takeover', () => void cancel(true), { signal: native.signal })
+  onScopeDispose(() => native.abort())
 }
 
 function pickSuggestion(text: string): void {
@@ -389,7 +370,6 @@ async function initializeSettings(): Promise<void> {
 }
 
 void initializeSettings()
-void sandboxAvailable().then(available => { hasSandbox.value = available })
 </script>
 
 <template>
@@ -467,11 +447,11 @@ void sandboxAvailable().then(available => { hasSandbox.value = available })
         <template v-for="msg in messages" :key="msg.id">
           <Message :from="msg.role" :class="{ 'max-w-full sm:max-w-[80%]': msg.role === 'assistant' }">
             <MessageContent :class="msg.role === 'assistant' ? 'w-full min-w-0' : ''">
+              <TaskProgressPanel v-if="msg.progress" :progress="msg.progress" />
               <div v-if="msg.activity.length" class="w-full min-w-0">
                 <template v-for="entry in msg.activity" :key="entry.id">
-                  <ThinkingPanel v-if="entry.type === 'reasoning'" :reasoning="entry.text" :streaming="entry.streaming && running && msg.id === activeAssistantId" />
-                  <ToolCallCard v-else-if="entry.type === 'tool'" :tool="entry.tool" />
-                  <template v-else>
+                  <ToolCallCard v-if="entry.type === 'tool'" :tool="entry.tool" />
+                  <template v-else-if="entry.type === 'answer'">
                     <div v-if="msg.evidence?.answerDelivered" class="mt-2 text-xs font-medium text-muted-foreground">
                       {{ t('modelAnswer') }}
                     </div>
@@ -485,25 +465,6 @@ void sandboxAvailable().then(available => { hasSandbox.value = available })
               </template>
               <div v-if="msg.stopped" class="whitespace-pre-wrap text-sm">{{ feedbackText(msg.stopped) }}</div>
               <EvidencePanel v-if="msg.evidence" :evidence="msg.evidence" />
-              <div v-if="!running && offer?.assistantId === msg.id" class="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                <p v-if="!offer.apply" class="basis-full text-muted-foreground">{{ t('handoffDocumentOnly') }}</p>
-                <button
-                  v-if="offer.apply" type="button"
-                  class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 font-medium hover:bg-secondary"
-                  :title="t('handoffReview')" @click="deliver(msg.id, 'apply')"
-                >
-                  <ListChecksIcon class="size-3.5 shrink-0" aria-hidden="true" />
-                  {{ t('handoffApply') }}
-                </button>
-                <button
-                  v-if="offer.document" type="button"
-                  class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 font-medium hover:bg-secondary"
-                  :title="t('handoffDocumentScope')" @click="deliver(msg.id, 'document')"
-                >
-                  <FilePlus2Icon class="size-3.5 shrink-0" aria-hidden="true" />
-                  {{ t('handoffDocument') }}
-                </button>
-              </div>
               <div v-if="msg.error" class="mt-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
                 {{ feedbackText(msg.error) }}
                 <details v-if="msg.error.message && msg.error.message !== feedbackText(msg.error)">
@@ -615,7 +576,6 @@ void sandboxAvailable().then(available => { hasSandbox.value = available })
           >
             <option value="manual">{{ t('approvalManual') }}</option>
             <option value="automatic">{{ t('approvalAutomatic') }}</option>
-            <option v-if="hasSandbox" value="sandbox">{{ t('approvalSandbox') }}</option>
           </select>
           <div class="flex shrink-0 items-center gap-1">
             <button
@@ -623,7 +583,7 @@ void sandboxAvailable().then(available => { hasSandbox.value = available })
               type="button"
               class="inline-flex size-7 items-center justify-center rounded-md border text-muted-foreground hover:bg-secondary"
               :aria-label="t('stop')"
-              @click="cancel"
+              @click="cancel()"
             >
               <XIcon class="size-4" />
             </button>
@@ -631,7 +591,7 @@ void sandboxAvailable().then(available => { hasSandbox.value = available })
           </div>
         </PromptInputFooter>
       </PromptInput>
-      <p id="execution-scope" :class="delivery || approvalMode !== 'manual' ? 'mt-1.5 text-xs text-muted-foreground' : 'sr-only'">
+      <p id="execution-scope" :class="approvalMode !== 'manual' ? 'mt-1.5 text-xs text-muted-foreground' : 'sr-only'">
         {{ scope }}
       </p>
     </footer>

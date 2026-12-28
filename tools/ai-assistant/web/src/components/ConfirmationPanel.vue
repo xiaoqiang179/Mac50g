@@ -8,12 +8,32 @@ const emit = defineEmits<{ decide: [id: string, approved: boolean] }>()
 
 <template>
   <div role="alert" class="mb-3 space-y-2 text-sm">
-    <template v-if="confirmation.kind === 'sequence'">
+    <template v-if="confirmation.kind === 'task'">
+      <p class="font-medium" :class="{ 'text-destructive': confirmation.highImpact }">
+        {{ t(confirmation.highImpact ? 'confirmImpact' : 'confirmTask') }}
+      </p>
+      <!-- The request and scope are plain text. Neither can inject an approval button. -->
+      <div class="max-h-[30dvh] space-y-2 overflow-y-auto rounded-md border p-2 text-xs" tabindex="0">
+        <div class="font-medium text-muted-foreground">{{ t('reviewIntent') }}</div>
+        <p class="whitespace-pre-wrap">{{ confirmation.intent }}</p>
+        <div class="font-medium text-muted-foreground">{{ t('taskScope') }}</div>
+        <p class="whitespace-pre-wrap">{{ confirmation.scope }}</p>
+      </div>
+      <div class="flex gap-2">
+        <button class="rounded-md border px-3 py-2" @click="emit('decide', confirmation.id, false)">{{ t('declineSequence') }}</button>
+        <button
+          class="rounded-md px-3 py-2 text-primary-foreground"
+          :class="confirmation.highImpact ? 'bg-destructive' : 'bg-primary'"
+          @click="emit('decide', confirmation.id, true)"
+        >{{ t(confirmation.highImpact ? 'approveImpact' : 'approveTask') }}</button>
+      </div>
+    </template>
+    <template v-else-if="confirmation.kind === 'sequence'">
       <p v-if="confirmation.completedSteps" class="font-medium">
         {{ t('confirmAdditional', confirmation.completedSteps) }}
       </p>
       <p class="font-medium">
-        {{ t(confirmation.handoff ? 'handoffConfirm' : confirmation.completedSteps ? 'confirmExtraSteps' : 'confirmSequence', confirmation.operations.length, confirmation.prints.length) }}
+        {{ t(confirmation.completedSteps ? 'confirmExtraSteps' : 'confirmSequence', confirmation.operations.length, confirmation.prints.length) }}
         <span v-if="confirmation.generations"> · {{ t('confirmGenerations', confirmation.generations.length) }}</span>
       </p>
       <p v-if="confirmation.preservedDepth !== undefined">
@@ -42,7 +62,7 @@ const emit = defineEmits<{ decide: [id: string, approved: boolean] }>()
       </div>
       <div class="flex gap-2">
         <button class="rounded-md border px-3 py-2" @click="emit('decide', confirmation.id, false)">{{ t('declineSequence') }}</button>
-        <button class="rounded-md bg-primary px-3 py-2 text-primary-foreground" @click="emit('decide', confirmation.id, true)">{{ t(confirmation.handoff ? 'handoffApprove' : 'approveSequence') }}</button>
+        <button class="rounded-md bg-primary px-3 py-2 text-primary-foreground" @click="emit('decide', confirmation.id, true)">{{ t('approveSequence') }}</button>
       </div>
     </template>
     <template v-else>
