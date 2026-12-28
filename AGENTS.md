@@ -34,6 +34,10 @@ Archived plans and to-do lists do not define current work.
   to match the request verbatim nor limit entries by their frequency in the request.
   Explicit control commands, type checks, authorization, device operations, and result
   verification stay local.
+- Never maintain per-model, per-command, per-key-sequence or per-task allowlists,
+  denylists, or special-case recovery recipes. Derive capabilities from the active
+  protocol and device. Keep physical key definitions, data formats, generic effect
+  checks, task authorization, resource bounds and readback independent of wording.
 - Maintain engineering documentation, new log entries, test names, CLI help, and developer
   diagnostics in English. Preserve localized content, authentic queries and fixtures,
   device and protocol data, third-party originals, and historical evidence. Include a

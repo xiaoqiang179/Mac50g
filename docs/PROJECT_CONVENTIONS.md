@@ -1,6 +1,6 @@
 # Mac50g project conventions
 
-Last updated 2026-12-26
+Last updated 2026-12-28
 
 These rules govern development. The [project plan](PROJECT_PLAN.md) defines product scope,
 milestones, and acceptance criteria. The [development log](DEVELOPMENT_LOG.md) records
@@ -30,6 +30,11 @@ what actually changed and what was verified.
    as a regression. Sequence review must neither require entered values to match the
    request verbatim nor limit entries by their frequency in the request. Keep explicit
    control commands, type checks, authorization, device operations, and verification local.
+7. **Avoid hand-maintained rules for individual cases.** Never maintain per-model,
+   per-command, per-key-sequence or per-task allowlists, denylists, or special-case
+   recovery recipes. Derive capabilities from the active protocol and device. Keep
+   physical key definitions, data formats, generic effect checks, task authorization,
+   resource bounds and readback independent of wording.
 
 ## 2. Investigation and implementation
 

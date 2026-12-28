@@ -1590,3 +1590,8 @@ Append corrections with a clear reference to the original claim. See the
 - Tint the roll and existing text-mode graphic previews in place. Use light ink on dark backgrounds. Keep the raw stream, original attachments, export and print paths monochrome.
 - `swift test --no-parallel` passed with opt-in tests skipped. Tests exercised both directions of preference changes, persistence, rendered colors, language switching, text selection and original image and byte preservation. `bash script/build_and_run.sh --verify` built the bundle and completed an isolated HP 50g launch and LCD dump.
 - Inspected offscreen AppKit renders of the bilingual controls, sample, white, yellow, sage and custom dark blue rolls, and graphics with and without line numbers. No physical print job was sent.
+
+## 2026-12-28 — 0771 — Record the shared agent design constraint
+
+- Apply the approved rule against hand-maintained allowlists and per-example behavior to both sets of contributor instructions. New devices and model IDs must not require new case tables.
+- Checked the two instructions for agreement and verified local document links. Migration of existing gates is tracked separately from this policy change.
