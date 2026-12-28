@@ -1489,3 +1489,9 @@ Append corrections with a clear reference to the original claim. See the
 - Keep six original cases and seven later diagnostic checks separate. On d027cb6 the menu and prior empty EVAL cases passed. The new repair reached 19 but was rejected because the model declared a run of the failing original. Repeatability and live packaged acceptance remain open. See the [follow-up](../tools/evals/S7_FOLLOWUP.md).
 - All 43 live sessions passed isolation checks. The ledger settled all 652 requests at an estimated CNY 11.934140 without cache savings. The separate blocked menu launch sent no requests. The debugger replay of a live recovery and print passed.
 - The tools suite passed 707 tests. Both opt-in foreground ROM tests passed separately. Type checking and the application package verification passed. Keep private traces, screenshots, ROMs, credentials and build products outside Git.
+
+## 2026-12-28 — 0754 — Plan natural answers and model-directed exploration
+
+- Document the [model-directed loop](AI_AGENT_ARCHITECTURE.md#model-directed-agent-loop) for foreground and sandbox turns. A complete text response can end the conversation turn. The host retains device evidence, authorization, recovery state and independent handoff checks.
+- Define [A1–A3](AI_AGENT_ARCHITECTURE.md#three-stage-implementation-plan) for retiring mandatory closing calls and startup goals, enabling on-demand lookup and recovery, and comparing live behavior against the current baseline. Keep the earlier S7 results and release checks.
+- Documentation only. All three stages remain pending. The running agent still requires structured closing calls. All 12 documentation checker tests, the language and local link checks, and `git diff --check` passed.

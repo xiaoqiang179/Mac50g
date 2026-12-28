@@ -1,15 +1,17 @@
 # Calculator agent architecture
 
-**A single agent interprets the request, plans the operations, and corrects mistakes.**
-The host searches a bilingual index of the manuals. The model can propose a reviewed
-foreground sequence or explore a private HP 50g in the app. In the sandbox it can
-consult the manuals again, try physical keys, observe the LCD and repair UserRPL.
-The ROM performs the calculation. The host binds the stack, display and printer
-evidence to the calculator and attempt that produced them.
+**One model decides when to act, revise its plan, ask or answer.** The host
+executes authorized tools and reports device facts. The [target design](#model-directed-agent-loop)
+accepts a normal text answer on both paths. The [three-stage plan](#three-stage-implementation-plan)
+tracks the transition. No runtime changes have shipped under that plan.
 
 <a id="从这里继续"></a>
 
 ## Current status
+
+The implemented baseline still requires `finish_task` for foreground answers
+and `finish_sandbox` for private answers. The [model-directed loop](#model-directed-agent-loop)
+describes how the model will revise its plan, consult manuals and answer.
 
 The old executor was removed on 2026-12-26. **Both the development app and the local
 web UI use `execute_sequence` for foreground operations.** For an ordinary request,
@@ -72,6 +74,170 @@ scenarios, then repeat the [release checks](#release-checklist).
 - Use [prototype results](#prototype-results) to identify risks. Isolated evaluations can now drive
   a real ROM through `execute_sequence`. Report execution quality with fixed proposals
   separately from a live model's ability to propose and recover on its own.
+
+## Model-directed agent loop
+
+**Design decision, 2026-12-28. Implementation pending.** The same model chooses
+what to do next on the foreground and sandbox paths. The host exposes tools,
+enforces permissions, executes calls and reports what actually happened.
+The ROM performs calculations. Keep the existing single agent, device workers,
+manual index, observation tools and [debugger](#agent-debugger).
+
+In the [S7 follow-up](../tools/evals/S7_FOLLOWUP.md), the model declared a run
+of the original program, reproduced its fault and successfully ran a correction.
+The host rejected both answers because the first declaration bound the task to
+the original program. The new design preserves the user's request and the two
+executions. The model can revise its plan at any point.
+
+### One decision per response
+
+```text
+User request and linked clarifications
+    ↓
+Host supplies current observations, prior effects, available tools and limits
+    ↓
+Model chooses the next action ←───────────────────────────────────────┐
+    ├─ Ask for missing information → wait for the user's reply ───────┤
+    ├─ Call a tool → host checks arguments, authority and budget      │
+    │                  ├─ Rejected before input → return reason ──────┤
+    │                  └─ Allowed → execute and return observations ──┘
+    └─ Answer in natural language → show reply and device facts separately
+                                      ↓ if a sandbox result is available
+                               User chooses whether to keep it private,
+                               save a new document or review foreground changes
+```
+
+The model compares the user's request with the evidence after each result.
+It can gather more information, change methods, ask a question, pause or
+answer. It should stop when the evidence suffices. If blocked, explain what
+was achieved, what remains uncertain and why. A reply may be useful even
+when the task is incomplete. The host never infers task completion from prose.
+
+| Provider response or event | Host behavior |
+| --- | --- |
+| Normal stop, nonempty visible text and no tool calls | Deliver the text once and end the turn, even on the first response. No closing tool or extra model pass. |
+| One valid tool call | Dispatch only that call under current permissions. Accompanying text is provisional. Return the tool result to the model or wait for the requested user input. |
+| Empty reply, malformed call, unavailable tool or parallel calls in a complete response | Execute nothing. Return the specific problem and available actions within the retry budget. Never accept accompanying text as a fallback answer. |
+| Truncated or interrupted stream, missing normal end, provider failure or cancellation | Discard the pending response. Preserve confirmed effects and report the interruption. Never execute a partial call or publish a partial stream as an answer. |
+
+A provider ending with `tool-calls` but supplying no valid call is a protocol
+error. Preserve provider replay data for valid exchanges. Check cancellation,
+ownership and budget before dispatch or delivery. Explicit stop, pause and
+exhausted limits can end a run without an answer. Show the reason in the UI.
+
+### What the host keeps
+
+- **Request and plan.** Retain the original wording, linked user revisions and
+  clarifications. Keep any model plan optional and replaceable. Open a sandbox
+  with `start_sandbox({})`. Remove the startup declaration of `run`, `repair`,
+  original program body, empty-stack requirements and recovery strategy.
+  A plan conveys no authority. Only the user can change the requested outcome.
+- **Tools and context.** Let the model consult the manuals on demand, including
+  before choosing a device. Return original passages, figures and physical PDF
+  pages. A lookup neither selects a calculator nor grants device access.
+  Offer reads, history, keys, UserRPL, checkpoints and foreground sequences
+  according to access. Retain the latest screen, all six soft-key slots, known
+  stack or ALG reading, confirmed effects and unresolved errors during
+  compression. Allow earlier observations to be retrieved by reference.
+- **Device facts.** Bind each observation to the tool call, calculator, session,
+  task revision and attempt. Record confirmed input, actual LCD, stack when
+  readable, paper changes and checkpoint transitions. At EVAL retain the
+  compiled operand, depth below it and outcome when observable. Preserve
+  unknowns. A restore keeps earlier faults available as history and invalidates
+  discarded results and prints as evidence of current state.
+- **Recovery.** Distinguish zero input, a confirmed prefix followed by a ROM
+  error, and uncertain effects. For a rejected call identify the invalid field
+  or unavailable capability. For a ROM fault return the diagnostic, last
+  confirmed input and LCD. Let the model choose how to proceed.
+  On unknown effects suspend writes and reconcile through read-only checks.
+  Never automatically repeat a possible write, print or random draw. Retain
+  cancellation, time, token, call, device and no-progress limits across retries.
+- **Delivery.** Show the model's answer separately from host-rendered readings
+  and action history. Remove `finish_task` and `finish_sandbox` from the tools
+  exposed to the model. It no longer has to submit checklists, copy measured
+  values and counters, or format placeholders. Keep the underlying facts in
+  the host. Optional references can link to real observations. An invalid reference
+  earns no evidence label and cannot suppress an otherwise valid reply. Reserve
+  verification labels for specific confirmed device facts. A text answer alone
+  cannot mark a task verified, commit a checkpoint or trigger a device action.
+
+### Permissions and handoff
+
+Keep [execution modes](#execution-mode-for-the-current-conversation), explicit
+controls, read-only access and disabled-device behavior. Keep a question
+pending until the user answers or cancels. Prefer private exploration
+for uncertain operations. Once exploration starts, keep the turn private.
+Copying state locally and disclosing it to a provider require separate authority.
+
+For ordinary foreground work keep `execute_sequence` as the only model
+write path. The model can propose remaining work without `requestSupplement`.
+Apply the existing cumulative preflight, duplicate-effect checks, authorization
+and lock-time state checks to every new proposal. Keep separate confirmation
+for clearing. Preserve the approved suffix and any uncertain step independently
+of the answer. A resume cannot add work or reuse an expired approval.
+
+Derive [S6 handoff](#results-and-handoff) eligibility separately for each action
+from the current private state and confirmed operations. The host may offer a
+new document when the sandbox can be safely saved. Offer foreground application
+only for a supported, reproducible proposal. The user initiates either action
+with a fresh single-use ticket. Applying requires explicit review even in Auto-run,
+state revalidation and independent foreground readback. Never replay the
+exploration history. An unavailable handoff leaves the private answer visible.
+
+## Three-stage implementation plan
+
+All three stages are pending. Keep the current runtime as the comparison baseline.
+The earlier [sequence migration](#refactoring-plan) and [sandbox stages](#sandbox-implementation-plan)
+retain their original results and release obligations.
+
+- [ ] **A1 — Accept natural answers and separate device evidence.**
+  Update the [provider adapter](../tools/packages/mac50g-agent/src/providers/sdk.ts),
+  [shared loop](../tools/packages/mac50g-agent/src/sequence/loop.ts) and
+  [sandbox controller](../tools/packages/mac50g-agent/src/sandbox/controller.ts).
+  Retire both closing tools on both paths, including instructions, forced
+  retries and tool filters. Remove startup goal enforcement while
+  preserving native measurements. Decouple progress, UI evidence and handoff
+  eligibility from the closing claim. Keep old traces readable.
+  Record answer delivery, confirmed device activity and the reason the run
+  ended separately in the debugger. Keep the redacted export rules.
+
+  **Verify** normal answers before and after tools on both paths. Test text
+  followed by a tool call in the same stream, blank text, truncation and
+  cancellation. Reject invalid and incomplete responses without input.
+  Replay the repair that produced 19
+  and the GRD header with no numeric value. Empty EVAL and execution above
+  a retained program must remain distinguishable from execution on empty.
+  Check that prose cannot approve writes, erase partial progress or issue a
+  handoff ticket without supporting state.
+
+- [ ] **A2 — Let the model choose how to explore and recover.**
+  Replace automatic opening retrieval with model-selected manual access.
+  Unify feedback for rejected proposals, device errors and unknown effects.
+  Keep the request, revisable plan and scoped observations distinct across
+  compaction, restores and follow-up turns. Trace the next decision and the
+  feedback actually sent in [outbound requests](#trace-records-and-their-limits).
+
+  **Verify** a direct calculation without retrieval, a lookup before choosing
+  a device, a late lookup after a fault and a change of method. Test a lost
+  print receipt, stale state, cancellation and budget exhaustion. Exercise
+  foreground supplements, resume, isolation and both S6 actions on isolated ROMs.
+
+- [ ] **A3 — Measure autonomous completion with live models.**
+  Version the [S7 audit](../tools/evals/s7-audit.mjs) so new runs need neither
+  a closing claim nor initial retrieval. Preserve historical scoring. Freeze
+  revisions, questions, initial states, manual library, provider settings,
+  repetitions, limits and scoring before running either arm. Compare the
+  baseline and new loops on the same inputs. Report old regressions separately
+  from unseen questions. Keep reference solutions out of the model context.
+
+  **Verify** the requested operations, result and delivered answer independently
+  against actual records. Include the cosine plot that the model left after
+  drawing it correctly. Count premature answers, unsupported claims, correct
+  results left undelivered, unnecessary actions after success and recovery
+  after errors. Report first-pass and final success, consistency across runs,
+  latency, usage and cost. Keep scripted, live and packaged results separate.
+  Block rollout on unauthorized effects, isolation failures, duplicate writes
+  or unsupported device verification. Retain the [release checklist](#release-checklist).
 
 <a id="运行调试器"></a>
 
@@ -193,8 +359,10 @@ live model's success rate at planning on its own.
 
 ## Request lifecycle
 
-This is the current foreground path. The [exploration loop](#exploration-loop)
-can return a result without sending any input to the foreground calculator.
+This diagram shows the current foreground implementation before A1 and A2.
+See [one decision per response](#one-decision-per-response) for the new loop.
+The [exploration loop](#exploration-loop) can return a result without sending
+any input to the foreground calculator.
 
 ```text
 User's original request, current conversation, and verified calculator state
@@ -287,8 +455,9 @@ replace the original text or authorize an operation.
   no manual attachments. The bundled summaries and optional page search are available
   through a separate CLI. The assistant never fills gaps in hits or images from a
   different version of the library.
-- For an ordinary request, the host first searches using the user's
-  exact words. Append the original text and standalone figures before the model first
+- Until [A2](#three-stage-implementation-plan), the host opens an ordinary
+  request by searching with the user's exact words. Append the original
+  text and standalone figures before the model first
   interprets it or processes a clarification. Reuse the same material for later calls
   in a foreground turn. In the sandbox attach the opening passages once and
   let the model request more material. Subsequent searches select up to two
@@ -300,7 +469,7 @@ replace the original text or authorize an operation.
   [sandbox reader](#exploration-loop) also supports follow-up lookups.
 - The prototype queried a local Qwen3-VL-Embedding-2B-8bit vector index with the
   original request and selected the top five blocks and their standalone figures.
-  The first call keeps this baseline. Record the blocks and images actually used,
+  The current first call keeps this baseline. Record the blocks and images actually used,
   retrieval method, and usage. Flag keyword fallback explicitly when vectors are
   unavailable. A dedicated vector evaluation must stop in that case. Without reliable
   material, ranking alone cannot establish command availability, complete arguments,
@@ -323,8 +492,9 @@ explain the problem and keep the task pending. Never switch to a mode without re
 Follow the provider's protocol for any required multi-turn replay. Reasoning text is
 never evidence of execution.
 
-Attach manual illustrations as separate images on the first call and real LCD images
-as separate parts of the tool result. Check vision support independently. If the model
+Attach manual illustrations as separate images with the retrieved passages
+(currently on the first call, on demand after A2). Send real LCD images as
+separate parts of the tool result. Check vision support independently. If the model
 cannot read a required image, report the limitation and make no claim to have seen it.
 Truncated output or a missing normal end frame disqualifies every tool call in that
 response, even if the accumulated JSON parses successfully. Recovery uses the same
@@ -357,7 +527,7 @@ not count as model calls.
 `execute_sequence` accepts a single nonempty, ordered `steps` array. Under option 3,
 each element is an object with **exactly one field**. Check the format, encoding,
 and permissions for the whole sequence before sending the first key. The host owns
-lock tokens, retries, delays, permissions, and acceptance criteria.
+lock tokens, retries, delays, permissions, and device preflight checks.
 
 The [input definition](../tools/packages/mac50g-agent/src/sequence/input.ts) supplies
 both types and model-facing tool descriptions. Replay and preflight retain the
@@ -596,6 +766,10 @@ advance. Submitting the same faulty sequence initially returns `rejected` and
 
 ### Checking the original request and the answer
 
+**Current foreground protocol.** A1 retires this declaration and its
+correction step. The [target authorization rules](#permissions-and-handoff)
+retain the checks on any additional device operation.
+
 When calling [`finish_task`](../tools/packages/mac50g-agent/src/sequence/dialogue.ts),
 the model checks each requirement in the original request and any clarification
 explicitly linked to it. These checks normally accompany the result declaration in
@@ -686,7 +860,8 @@ The last option appears when the native host supplies a private endpoint. It
 requires an image-capable model. Ask each time and Auto-run can also start a
 private exploration on the first model call of a new request. Resumes, foreground
 references and pending foreground clarifications retain their existing path.
-Choosing a private tool fixes the target for the rest of the turn.
+Choosing a private calculator fixes the target for the rest of the turn.
+In A2, manual lookup alone leaves this choice available until device selection.
 
 The [web service](../tools/packages/mac50g-agent/src/web.ts) issues a single-use ID
 for each proposal. The [page](../tools/ai-assistant/web/src/stream.ts) first checks
@@ -900,9 +1075,11 @@ Request + current observation → model chooses the next action
   └─ Check the original request → report evidence, ask for input or propose delivery
 ```
 
-- **Manuals and keyboard.** Keep initial retrieval. Allow follow-up searches,
-  adjacent passages and page regions for unreadable key symbols. Preserve source,
-  edition and page references within the context budget. Share the
+- **Manuals and keyboard.** The current loop retrieves initial passages.
+  [A2](#three-stage-implementation-plan) makes the first search optional.
+  Allow follow-up searches, adjacent passages and page regions for unreadable
+  key symbols. Preserve source, edition and page references within the
+  context budget. Share the
   [physical key legends](../Sources/Mac50g/HP50gKeyboardPanel.swift) for normal,
   left Shift, right Shift and Alpha input. Read the current soft-key labels from
   the LCD. Manual examples grant no authority and supply no task operands.
@@ -1001,6 +1178,10 @@ The S5 adapter exposes the same observations from a clean conversation sandbox.
 
 **Available in S5**
 
+The following tool and verification rules describe the current sandbox.
+[A1](#three-stage-implementation-plan) retires its closing claim and startup
+goal. The program editor's `finish` operation still submits a draft to the ROM.
+
 - The existing [sequence loop](../tools/packages/mac50g-agent/src/sequence/loop.ts)
   selects tools for one model at a time. The [sandbox controller](../tools/packages/mac50g-agent/src/sandbox/controller.ts)
   starts with `start_sandbox` and returns a fresh screen and physical legends.
@@ -1047,7 +1228,7 @@ The S5 adapter exposes the same observations from a clean conversation sandbox.
   whether the original goals were met. Its prose and interpretation can still
   disagree with the records.
 
-**UserRPL execution evidence**
+**UserRPL execution evidence in the current sandbox**
 
 The model declares a program goal on opening the sandbox, including the
 original body for a repair, any empty-stack requirement and whether the
@@ -1072,6 +1253,11 @@ cannot infer missing requirements or prove arbitrary prose from key events.
 
 ### Results and handoff
 
+The current S6 implementation offers delivery after a verified claim.
+[A1](#three-stage-implementation-plan) replaces that condition with an independent
+check of each action against live state. The approval and ownership rules
+below continue to apply.
+
 Label each receipt with its device role, instance, ROM session, conversation,
 task and state revision. The host verifies references against the active attempt
 and keeps sandbox evidence separate from foreground `finish_task` references.
@@ -1079,7 +1265,7 @@ The model checks the request against those observations. For a plot, inspect
 the entered expression, window and rendered curve. Opening the graph screen
 alone proves only navigation. State any gaps.
 
-**Implemented in S6.** Exploration always ends with a private result. After
+**Implemented in S6.** Exploration always stays private. After
 structured verification, the [web host](../tools/packages/mac50g-agent/src/web.ts)
 can attach a single-use ticket to the live response. It belongs to the current
 conversation and sandbox revision, expires after ten minutes and is superseded
@@ -1358,7 +1544,9 @@ arbitrary starting modes, or fault recovery satisfy option A.
 
 ## Refactoring plan
 
-Batches 01–10 track the migration to `execute_sequence`. The
+Batches 01–10 record the migration to `execute_sequence`. Their initial
+retrieval and `finish_task` requirements describe that migration. Follow the
+[three-stage plan](#three-stage-implementation-plan) for the next changes. The
 [sandbox implementation plan](#sandbox-implementation-plan) has separate acceptance
 checks. The isolated test runs below establish the foreground executor baseline.
 
@@ -1919,6 +2107,7 @@ acceptance testing.
 | Layer | Verification | Pass criteria |
 | --- | --- | --- |
 | Offline protocol and interface | `pnpm --dir tools typecheck`, `pnpm --dir tools test`, and relevant Swift tests | Input, events, provider requests, settings migration, and output contracts agree. No connection when device access is disabled. |
+| [Model-directed agent loop](#three-stage-implementation-plan) | A1–A3 on both paths, including recorded failure cases and new live questions | Normal answers need no closing tool. Invalid responses cannot cause input. Check device facts, independent task completion and handoff authority separately. |
 | Retrieval and live models with device access disabled | [48 bilingual retrieval cases](../tools/evals/README.md#retrieve-blocks-from-the-bilingual-text-and-image-database) and new unseen cases | Verify evidence coverage. Score requests that should execute, ask for clarification, or be rejected separately. Keep answers and reference steps out of the input. |
 | Faults and isolated ROM | `pnpm --dir tools eval:probes --strict`, `pnpm --dir tools eval:smoke`, `pnpm --dir tools eval:rom` | Record actual keys and readback. Check the confirmed prefix, existing stack, mode, tape, and recovery. Scripted runs test only the execution path. |
 | End-to-end live models | [Live sequence evaluation](../tools/evals/README.md#start-a-paid-sequence-experiment) with 16 cases and independent unseen cases | Fix the version, mode, materials, budget, repetitions, and scoring criteria in advance. Report first-pass and final success rates separately, plus false positives, truncations, call counts, latency, tokens, and cost. |
