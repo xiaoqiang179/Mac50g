@@ -9,15 +9,15 @@ for verification and remaining work.
 
 ## Current status
 
-**A1 implemented.** The foreground and sandbox paths accept natural answers.
+**A1 and A2 implemented.** The foreground and sandbox paths accept natural answers.
 Neither offers `finish_task` or `finish_sandbox`. The sandbox opens without a
-task declaration. A2 and A3 remain pending. Initial manual retrieval still
-runs automatically.
+task declaration. Manual lookup is optional from the first response and remains
+available after a device choice. The A3 comparison is pending.
 
 The old executor was removed on 2026-12-26. **Both the development app and the local
 web UI use `execute_sequence` for foreground operations.** For an ordinary request,
-the host searches the manuals first. The model reads the user's words in context and
-decides whether to inspect the calculator, review the previous run, ask a question,
+the model reads the user's words in context and decides whether to consult the
+manuals, inspect the calculator, review the previous run, ask a question,
 pause the request, or propose operations. The host checks the proposed result levels,
 protection of the existing stack, random generation, print order, and any need to turn
 on the calculator. Each proposal requires confirmation by default. Users can enable
@@ -134,7 +134,7 @@ exhausted limits can end a run without an answer. Show the reason in the UI.
   original program body, empty-stack requirements and recovery strategy.
   A plan conveys no authority. Only the user can change the requested outcome.
 - **Tools and context.** Let the model consult the manuals on demand, including
-  before choosing a device (planned for A2). Return original passages, figures and physical PDF
+  before choosing a device. Return original passages, figures and physical PDF
   pages. A lookup neither selects a calculator nor grants device access.
   Offer reads, history, keys, UserRPL, checkpoints and foreground sequences
   according to access. Retain the latest screen, all six soft-key slots, known
@@ -187,7 +187,7 @@ exploration history. An unavailable handoff leaves the private answer visible.
 
 ## Three-stage implementation plan
 
-A1 is implemented. Retain the pre-A1 revision `ae90c58` as a comparison baseline.
+A1 and A2 are implemented. Retain the pre-A1 revision `ae90c58` as a comparison baseline.
 The earlier [sequence migration](#refactoring-plan) and [sandbox stages](#sandbox-implementation-plan)
 retain their original results and release obligations.
 
@@ -220,7 +220,7 @@ retain their original results and release obligations.
   remained after the supplement. These observations demonstrate delivery
   and its limits. Generalization and comparative scoring await A3.
 
-- [ ] **A2 — Let the model choose how to explore and recover.**
+- [x] **A2 — Let the model choose how to explore and recover.**
   Replace automatic opening retrieval with model-selected manual access.
   Unify feedback for rejected proposals, device errors and unknown effects.
   Keep the request, revisable plan and scoped observations distinct across
@@ -231,6 +231,23 @@ retain their original results and release obligations.
   a device, a late lookup after a fault and a change of method. Test a lost
   print receipt, stale state, cancellation and budget exhaustion. Exercise
   foreground supplements, resume, isolation and both S6 actions on isolated ROMs.
+
+  **Evidence, 2026-12-28.** Eleven [targeted trials](../tools/evals/README.md#a2-exploration-probes)
+  with DeepSeek V4 Flash used 112 provider requests on isolated HP 50g ROMs.
+  None included a manual passage in the opening request. Direct arithmetic and
+  GCD each ran twice without a search. A menu trial retrieved originals before
+  opening the sandbox. A repair trial reproduced a division error, corrected
+  the program and then consulted the manuals. The two long tasks restored
+  checkpoints twice each. Both fetched two history pages and reported the
+  earlier RAND reading, error, final 61 and single virtual print.
+
+  Two of the first five trials stopped on repeated parallel proposals.
+  One stopped before the helper started and one had already reached 11.
+  After clarifying the serial protocol and rejection feedback, all six
+  targeted reruns delivered answers. A subsequent guard also restricts
+  retries outside the sandbox to lookups and available private starts.
+  These are debugging samples on different builds. Keep both failures
+  outside any claim about general reliability.
 
 - [ ] **A3 — Measure autonomous completion with live models.**
   Version the [S7 audit](../tools/evals/s7-audit.mjs) so new runs need neither
@@ -327,7 +344,7 @@ under 4,000,000 bytes. The PNG cache is limited to 24,000,000 bytes per run.
 | Question | Evidence |
 | --- | --- |
 | Which messages did each turn include? | `run_start` records the build, execution path, and conversation, turn, and run IDs. `session_context` records page filtering, server trimming, and retained text. The page and server each count from 0. Positions in `context_compression` start at 1. |
-| What did retrieval find and what left the host? | `manual_context` records hits and selection. `model_request` preserves the input before attachments. `model_context` records the assembled input. For each transport attempt, `model_outbound` records allowlisted fields of the request body passed to `fetch`. This does not establish that the service received it. |
+| What did retrieval find and what left the host? | `manual_context` records hits and selection. `model_request` records the current inputs, including earlier tool results. Link a lookup to its returned originals in the next `model_outbound` by tool call ID. `model_context` records the assembled input. For each transport attempt, `model_outbound` records allowlisted fields of the request body passed to `fetch`. This does not establish that the service received it. |
 | Who approved or declined the request, and why did it stop? | `confirmation_result.reason` distinguishes a manual decision (`user`) from automatic approval (`automatic`). `model_response` or `model_error` records the response or error. `agent_decision` and `sequence_stage` record validation, locks, changes in device state, retries, and termination. |
 | Which actions took effect? | `tool_start` and `tool_result` pair arguments with outcomes. For sequence execution, `mcp_call` and `device_step` distinguish sending, acceptance, and readback. They preserve captured stacks before and after each step, the LCD, all six soft keys, and changes to the paper tape. Missing acknowledgments remain unconfirmed. |
 | What happened during exploration? | Match a `model_response` proposal to its `sandbox_step` by tool call ID. The step records the private attempt and confirmed effects. Compare it with the next `model_outbound` to check what feedback left the host. A rejected parallel group has a decision and no executed step. Restoring a checkpoint begins a new attempt. |
@@ -377,7 +394,7 @@ any input to the foreground calculator.
 ```text
 User's original request, current conversation, and verified calculator state
     ↓
-Host handles explicit controls and retrieves manual text and images for this model
+Host handles explicit controls and offers authorized tools, including optional lookup
     ↓
 Model identifies goals, inputs, and constraints ── missing information → ask and save the pending task
     ↓ submit steps
@@ -395,7 +412,7 @@ Model rereads the request and clarifications, checking each requirement and ques
 ```
 
 For a typical calculation, aim for two model responses. The first call receives the
-request and reference material and returns an operation sequence. The second receives
+request and available tools and can submit a sequence. The second receives
 the tool result and explains it or proposes a correction. The executor waits and reads
 back between steps on its own. Count every clarification, interaction, and recovery
 attempt against the budget. The two-response target never permits skipping verification.
@@ -464,21 +481,23 @@ replace the original text or authorize an operation.
   no manual attachments. The bundled summaries and optional page search are available
   through a separate CLI. The assistant never fills gaps in hits or images from a
   different version of the library.
-- Until [A2](#three-stage-implementation-plan), the host opens an ordinary
-  request by searching with the user's exact words. Append the original
-  text and standalone figures before the model first
-  interprets it or processes a clarification. Reuse the same material for later calls
-  in a foreground turn. In the sandbox attach the opening passages once and
-  let the model request more material. Subsequent searches select up to two
-  hits after the first attached blocks. Explicit local controls and operations on already identified local
-  objects skip retrieval. The [assembler](../tools/packages/mac50g-agent/src/handbook-content.ts)
-  limits text to 48 KiB including citations and captions, raw PNG data to 2 MiB, and
-  standalone images to 24. Skip whole blocks or images that exceed a limit. The first
-  call excludes inline symbols and crops of original pages. The
-  [sandbox reader](#exploration-loop) also supports follow-up lookups.
+- The [manual tool](../tools/packages/mac50g-agent/src/manual-tool.ts) runs
+  only on a model request. `search_manual` takes a query, optionally in keyword
+  mode. The built-in reader also supports a cited block with an adjacent
+  direction or physical page. Resolve references within this task's edition
+  registry. Missing sources and bad references return bounded feedback with no
+  calculator effects. A lookup never spends or restores device authority.
+- The first successful query can return up to five passages. Later searches
+  can return up to two. Send original text and images as tool results.
+  Share the [assembler](../tools/packages/mac50g-agent/src/handbook-content.ts)
+  limits across queries, device selection and restores within the turn.
+  Allow 48 KiB of text including captions, 2 MiB of PNG data and 24 images.
+  Skip whole blocks or images that exceed the budget. Stop repeated identical
+  lookups without progress. Keep the device available if the manual budget
+  alone runs out.
 - The prototype queried a local Qwen3-VL-Embedding-2B-8bit vector index with the
   original request and selected the top five blocks and their standalone figures.
-  The current first call keeps this baseline. Record the blocks and images actually used,
+  For each model-selected query record the blocks and images actually used,
   retrieval method, and usage. Flag keyword fallback explicitly when vectors are
   unavailable. A dedicated vector evaluation must stop in that case. Without reliable
   material, ranking alone cannot establish command availability, complete arguments,
@@ -502,7 +521,7 @@ Follow the provider's protocol for any required multi-turn replay. Reasoning tex
 never evidence of execution.
 
 Attach manual illustrations as separate images with the retrieved passages
-(currently on the first call, on demand after A2). Send real LCD images as
+in the requested tool result. Send real LCD images as
 separate parts of the tool result. Check vision support independently. If the model
 cannot read a required image, report the limitation and make no claim to have seen it.
 Truncated output or a missing normal end frame disqualifies every tool call in that
@@ -831,7 +850,7 @@ new page restores **Ask each time**.
 
 The last option appears when the native host supplies a private endpoint. It
 requires an image-capable model. Ask each time and Auto-run can also start a
-private exploration on the first model call of a new request. Resumes, foreground
+private exploration before foreground access, including after manual queries. Resumes, foreground
 references and pending foreground clarifications retain their existing path.
 Choosing a private calculator fixes the target for the rest of the turn.
 In A2, manual lookup alone leaves this choice available until device selection.
@@ -1048,8 +1067,7 @@ Request + current observation → model chooses the next action
   └─ Check the original request → report evidence, ask for input or propose delivery
 ```
 
-- **Manuals and keyboard.** The current loop retrieves initial passages.
-  [A2](#three-stage-implementation-plan) makes the first search optional.
+- **Manuals and keyboard.** The model decides when to query the original library.
   Allow follow-up searches, adjacent passages and page regions for unreadable
   key symbols. Preserve source, edition and page references within the
   context budget. Share the
@@ -1157,7 +1175,7 @@ still submits a draft to the ROM. It does not end the agent turn.
 - The existing [sequence loop](../tools/packages/mac50g-agent/src/sequence/loop.ts)
   selects tools for one model at a time. The [sandbox controller](../tools/packages/mac50g-agent/src/sandbox/controller.ts)
   starts with `start_sandbox` and returns a fresh screen and physical legends.
-  The model can use `search_manual`, `read_sandbox`, `sandbox_keys`,
+  The model can use `search_manual`, `read_history`, `read_sandbox`, `sandbox_keys`,
   `sandbox_program` and `sandbox_checkpoint`. It can also ask a question, pause
   or answer directly. At most one tool runs per response. No member of a parallel
   group runs. A fully received invalid proposal can get two consecutive
@@ -1166,7 +1184,11 @@ still submits a draft to the ROM. It does not end the agent turn.
   IDs. Report the current tools, charge the model usage and discard rejected
   history. A valid call resets the consecutive count. Abort, truncation, transport
   failure, stale ownership and unknown device effects cannot enter this
-  retry path. The foreground rules remain unchanged.
+  retry path. [Protocol feedback](../tools/packages/mac50g-agent/src/proposal-feedback.ts)
+  reports the rejected count and offered names without replaying arguments.
+  Outside private exploration only a group consisting entirely of available
+  manual queries and private starts may retry. A mixed foreground control
+  and write still stops without dispatch.
 - Validate [inputs](../tools/packages/mac50g-agent/src/sandbox/input.ts)
   on both sides of the socket. Each key segment can assert a precondition
   on the **current** display. Check [receipts](../tools/packages/mac50g-agent/src/sandbox/receipt.ts)
@@ -1178,9 +1200,19 @@ still submits a draft to the ROM. It does not end the agent turn.
   retains at most six complete proposal and result pairs and the latest LCD.
   The [summary](../tools/packages/mac50g-agent/src/sandbox/memory.ts) preserves
   manual pages, brief excerpts, up to twelve earlier active observations and
-  eight recent faults. Restore and restart drop abandoned exchanges. A successful
+  eight recent faults. `read_history` returns up to six indexed entries at
+  a time. It reads no device, submits no keys and cannot issue a receipt.
+  Preserve the original request outside this window. Retain earlier operands,
+  outcomes, a bounded stack preview and new print bytes. Mark abandoned
+  attempts as historical and omit handles and checkpoint aliases. Restore and
+  restart drop abandoned provider exchanges. A successful
   recovery links the preceding ROM diagnostics to the **new** receipt. Another
   recovery revokes that reference. An abandoned stack or print never counts.
+  Keep up to six previous-turn highlights for the same private calculator
+  only after a new native start confirms instance, session and revision.
+  A foreground turn cannot use this history. Foreground compaction retains
+  the current linked request, sequence receipts, the last passive read and
+  manual references, without importing a prior task's checkpoint for a search.
 - Stop after at most 64 model calls, or before another action when total
   reported input and output exceed 500,000 tokens. Missing usage cannot
   disable the time or call limit. The default deadline is three minutes for

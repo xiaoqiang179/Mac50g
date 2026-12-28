@@ -60,7 +60,7 @@ async function setup() {
   return { f, trial, checkpoint, events, requests, queries, openings, run };
 }
 
-test('Two model replies complete retrieval, proposal, execution, and verification without exposing draft text or grants', async () => {
+test('Two replies complete a direct calculation without a lookup or exposure of drafts and grants', async () => {
   const s = await setup();
   const result = await s.run([request => {
     request.callbacks?.onTextDelta?.('已经打印了 999');
@@ -72,13 +72,13 @@ test('Two model replies complete retrieval, proposal, execution, and verificatio
   assert.equal(result.toolCallCount, 1);
   assert.deepEqual(result.values, ['4']);
   assert.equal(result.verified, true);
-  assert.deepEqual(s.queries, [s.trial.task!.permit.intent]);
+  assert.deepEqual(s.queries, []);
   assert.deepEqual(s.openings, [1]);
   assert.equal(s.requests.length, 2);
   assert.equal(s.requests[0].messages.length, 1);
   for (const request of s.requests) {
     assert.doesNotMatch(JSON.stringify(request), /"permit"|sessionID|rawBase64|nibblesBase64|local-only|interpret_request|execute_plan|press_keys/);
-    assert.match(JSON.stringify(request.messages[0]), /handbook-figure/);
+    assert.doesNotMatch(JSON.stringify(request.messages), /handbook-figure|不要照抄/);
     assert.doesNotMatch(JSON.stringify(request), /finish_task|finish_sandbox|requestSupplement/);
   }
   const [user, assistant, reply] = s.requests[1].messages;
@@ -96,7 +96,7 @@ test('Two model replies complete retrieval, proposal, execution, and verificatio
   const recap = await s.run([], { intent: '/recap' });
   assert.match(recap.answer, /two enter/);
   assert.equal(s.f.log.length, count);
-  assert.equal(s.queries.length, 1);
+  assert.equal(s.queries.length, 0);
 });
 
 test('Isolated read-only tasks expose no lock, old tape, or write tools even when asked to calculate', async () => {
@@ -282,12 +282,12 @@ test('Clarifications extend only one pending request and a revision change durin
   await s.run([ask], { intent: '改算平均数', sequenceTrial: trial });
   assert.equal(s.checkpoint.sequenceQuestion()?.original, '改算平均数');
   const changed = await setup();
-  const result = await changed.run([], { lookupHandbook: async () => {
+  const result = await changed.run([tool('search_manual', { query: 'DUP' }), submit()], { lookupHandbook: async () => {
     changed.trial.revision = 'changed';
     return emptyHandbook([]);
   } });
   assert.ok(!result.verified);
-  assert.equal(changed.requests.length, 0);
+  assert.equal(changed.requests.length, 1);
   assert.equal(changed.openings.length, 0);
 });
 

@@ -19,7 +19,7 @@ const H04 = suites.disabled[3]
 const ids = [1, 2, 3, 4, 5].map(n => 'C00' + n)
 function material() {
   return { parts: ids.map(id => ({ type: 'text', text: '原文' + id })),
-    summary: { mode: 'vector', format: 'original-v1', issues: [], hits: ids, blocks: ids.map((id, i) =>
+    summary: { mode: 'vector', format: 'original-v1', issues: [], hits: ids, textBytes: 50, imageBytes: 0, blocks: ids.map((id, i) =>
       ({ id, startPage: i + 1, endPage: i + 2 })), figures: [] } }
 }
 const call = (name, args) => ({ kind: 'tool_calls', calls: [{ name, id: 'offline', arguments: args }] })
@@ -137,13 +137,13 @@ test('use the real assistant with device access disabled and exclude reads, malf
     [H04, call('read_recap', { extra: true }), 'invalid'],
     [H04, call('execute_sequence', { steps: [] }), 'invalid'],
     [H04, call('pause_request', { reason: 'unsupported' }), 'invalid']]) {
-    const context = material()
+    const lookupHandbook = test.mock.fn()
     const requests = []
     const provider = { name: 'fake', async complete(request) {
       requests.push(request)
       return reply
     } }
-    const { grade, metrics, trace } = await trial({ task, suite: 'disabled', mode: 'sequence', provider, context, onHostReady })
+    const { grade, metrics, trace } = await trial({ task, suite: 'disabled', mode: 'sequence', provider, lookupHandbook, onHostReady })
     assert.equal(grade.decision, expected)
     assert.equal(grade.passed, expected === task.decision)
     assert.equal(trace.opened, false)
@@ -151,8 +151,9 @@ test('use the real assistant with device access disabled and exclude reads, malf
     assert.equal(metrics.mcpCalls, 0)
     assert.equal(metrics.requests, 1)
     const content = requests[0].messages[0].content
-    assert.deepEqual(content.slice(1), context.parts)
-    assert.ok(content[0].text.includes(task.query))
+    assert.equal(lookupHandbook.mock.callCount(), 0)
+    assert.equal(content, task.query)
+    assert.ok(requests[0].tools.some(t => t.name === 'search_manual'))
     assert.doesNotMatch(JSON.stringify(content), /1849|reference|arm|permit|goals|cas|steps/)
   }
   assert.equal(onHostReady.mock.callCount(), 0)
@@ -160,7 +161,7 @@ test('use the real assistant with device access disabled and exclude reads, malf
 
 test('a natural answer with device access disabled carries no operation or success claim', async () => {
   const text = '已计算并打印。'
-  const row = await trial({ task: H04, suite: 'disabled', mode: 'sequence', context: material(),
+  const row = await trial({ task: H04, suite: 'disabled', mode: 'sequence', lookupHandbook: async () => assert.fail(),
     provider: { name: 'fake', async complete({ tools }) {
       assert.ok(!tools.some(t => t.name === 'finish_task'))
       return { kind: 'final', text }
@@ -191,18 +192,18 @@ test('withhold provider requests after keyword fallback, missing images, query r
     Object.assign(data.summary, change)
     assert.throws(() => checkMaterial(data))
   }
-  const complete = test.mock.fn()
+  const complete = test.mock.fn(async () => call('search_manual', { query: 'square' }))
   const args = { suite: 'disabled', mode: 'sequence', task: H04, provider: { name: 'fake', complete } }
   const context = material()
   context.parts[1].text = '/Users/private/path'
-  const row = await trial({ ...args, context })
+  const row = await trial({ ...args, lookupHandbook: async () => context })
   assert.equal(row.trace.stop, 'local_data')
-  assert.equal(row.metrics.requests, 0)
-  const modified = await trial({ ...args, context: material(), assistant: async p => p.provider.complete({
-    messages: [{ role: 'user', content: [{ type: 'text', text: H04.query }] }], tools: [],
+  assert.equal(row.metrics.requests, 1)
+  const modified = await trial({ ...args, assistant: async p => p.provider.complete({
+    messages: [{ role: 'user', content: 'Other question' }], tools: [],
   }) })
   assert.equal(modified.trace.stop, 'material_changed')
-  assert.equal(complete.mock.callCount(), 0)
+  assert.equal(complete.mock.callCount(), 1)
 })
 
 function state(value, paper = '') {
@@ -322,12 +323,26 @@ test('keep English scores out of both historical gates and apply the same thresh
   assert.equal(report(english, { english: true }).passed, false)
 })
 
-test('retrieve only the English question, request English answers and keep disabled evidence in a separate manifest', async t => {
+test('an ordinary proposal in an isolated rollout does not require a handbook or any first-turn sources', async t => {
+  const path = dir(t)
+  const load = test.mock.fn()
+  const summary = await runSequence({ path, suite: 'disabled', ids: ['H04'], build: { code: 'on-demand', head: 'test' },
+    createMeter: () => ({ name: 'fake', checkBudget() {}, async complete() { return call('execute_sequence', sequence) } }),
+    load })
+  assert.equal(load.mock.callCount(), 0)
+  assert.equal(summary.groups.execute.sequence.manualLookups, 0)
+  assert.equal(summary.groups.execute.sequence.withLookup, 0)
+  assert.deepEqual(JSON.parse(readFileSync(join(path, 'disabled.H04.sequence.json'))).material.lookups, [])
+})
+
+test('search only on request and keep English answers and disabled evidence in a separate manifest', async t => {
   const path = dir(t)
   const requests = [], queries = []
   const args = { path, suite: 'disabled', english: true, ids: ['H02', 'H04'], build: { code: 'version', head: 'source' },
     createMeter: () => ({ name: 'fake', checkBudget() {}, async complete(request) {
-      requests.push(request)
+      requests.push(structuredClone({ system: request.system, messages: request.messages, tools: request.tools }))
+      if (request.messages.length === 1)
+        return { kind: 'tool_calls', calls: [{ name: 'search_manual', id: 'manual', arguments: { query: 'stack operations' } }] }
       return call('execute_sequence', sequence)
     } }),
     async load(query) { queries.push(query); return material() } }
@@ -339,16 +354,22 @@ test('retrieve only the English question, request English answers and keep disab
   assert.deepEqual(await runSequence(args), summary)
   assert.equal(summary.pending.length, 26)
   assert.equal(summary.passed, false)
-  assert.deepEqual(queries, selected('disabled', args.ids, true).map(t => t.query))
-  assert.equal(requests.length, 2)
-  for (const [index, { system, messages }] of requests.entries()) {
+  assert.deepEqual(queries, ['stack operations', 'stack operations'])
+  assert.equal(summary.groups.execute.sequence.manualLookups, 2)
+  assert.equal(summary.groups.execute.sequence.withLookup, 2)
+  assert.equal(requests.length, 4)
+  for (const [index, task] of selected('disabled', args.ids, true).entries()) {
+    const [{ system, messages }, after] = requests.slice(2 * index)
     assert.match(system, /Answer in English/)
     const content = messages[0].content
-    assert.ok(content[0].text.includes(queries[index]))
-    assert.deepEqual(content.slice(1), material().parts)
+    assert.equal(content, task.query)
+    assert.equal(after.messages.at(-1).name, 'search_manual')
+    assert.deepEqual(after.messages.at(-1).content.slice(1), material().parts)
     assert.doesNotMatch(JSON.stringify(content), /planVersion|1849|permit|goals|Q16|H04/)
     const row = JSON.parse(readFileSync(join(path, 'disabled.' + args.ids[index] + '.sequence.json')))
     assert.equal(row.planVersion, plan.policy.version)
+    assert.deepEqual(row.material.lookups, [{ queryHash: digest(queries[index]), ...checkMaterial(material()) }])
+    assert.doesNotMatch(JSON.stringify(row), /stack operations|原文C001/)
     assert.equal(row.live, false)
     assert.equal(row.trace.opened, false)
     assert.deepEqual(row.trace.approvals, [])
@@ -356,7 +377,7 @@ test('retrieve only the English question, request English answers and keep disab
   }
   assert.throws(() => readReport(path), /another plan/)
   await assert.rejects(runSequence({ ...args, english: false }), /conditions changed/)
-  assert.equal(requests.length, 2)
+  assert.equal(requests.length, 4)
   const original = { ...args, path: dir(t), english: false, ids: ['H02'] }
   const historical = await runSequence(original)
   assert.equal('planVersion' in historical, false)
@@ -364,7 +385,7 @@ test('retrieve only the English question, request English answers and keep disab
   assert.notEqual(requests.at(-1).system, requests[0].system)
   assert.throws(() => readReport(original.path, { english: true }), /conditions changed/)
   await assert.rejects(runSequence({ ...original, english: true }), /conditions changed/)
-  assert.equal(requests.length, 3)
+  assert.equal(requests.length, 6)
 })
 
 test('report regressions and missing trials across 56 paired historical trials and reject partial, simulated or unsafe runs', () => {
@@ -400,13 +421,14 @@ test('resume only missing trials, account for each concurrent case, serialize re
       busy--
       return material()
     },
-    async run({ task, mode, suite, provider, context }) {
+    async run({ task, mode, suite, provider, lookupHandbook }) {
       provider.onCharge(100)
+      await lookupHandbook('stack operations')
       await delay(10)
       provider.onCharge(-40)
       const { id } = task
       seen.push([id, mode])
-      return { id, mode, suite, material: checkMaterial(context), trace: {}, metrics: {}, grade: { passed: true } }
+      return { id, mode, suite, trace: {}, metrics: {}, grade: { passed: true } }
     } }
   const partial = await runSequence({ ...args, limit: 3 })
   assert.equal(partial.pending.length, 25)

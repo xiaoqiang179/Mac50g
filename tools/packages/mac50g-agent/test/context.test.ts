@@ -60,3 +60,18 @@ test('Multi-turn compression preserves every current sequence, paired tool, sign
     expected.forEach((message, i) => assert.equal(compact[i + 2], message));
   }
 });
+
+test('a long chain of manual calls retains the most recent foreground read and source list once', () => {
+  const messages: ConversationMessage[] = [{ role: 'user', content: 'Current request' }];
+  for (let i = 0; i < 11; i++) {
+    const id = String(i);
+    const name = i < 2 ? 'read_calculator' : 'search_manual';
+    messages.push({ role: 'assistant', content: '', toolCalls: [{ id, name, arguments: {} }] },
+      { role: 'tool_result', name, toolCallId: id, content: 'result-' + id });
+  }
+  const compact = compactMessages(messages, 1, undefined, [{ id: 'M1', startPage: 11 }]);
+  assert.equal(compact[0], messages[0]);
+  assert.match(JSON.stringify(compact[1]), /M1/);
+  assert.deepEqual(compact.slice(2, 4), messages.slice(3, 5));
+  assert.deepEqual(compact.slice(4), messages.slice(-12));
+});

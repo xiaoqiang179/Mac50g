@@ -23,7 +23,7 @@ function scriptedProvider(query, submissions, trace, client) {
     name: 'script', model: 'sequence-trial',
     async complete({ messages, tools, system }) {
       await unlocked(client)
-      const turn = trace.calls++
+      trace.calls++
       const names = tools.map(t => t.name)
       assert.ok(!names.some(name => ['press_keys', 'hold_key', 'execute_plan', 'enter_rpn',
         'enter_number', 'interpret_request', 'lock_input', 'unlock_input'].includes(name)))
@@ -31,15 +31,25 @@ function scriptedProvider(query, submissions, trace, client) {
       const content = typeof user.content === 'string' ? [{ type: 'text', text: user.content }] : user.content
       assert.equal(content[0].text, query)
       assert.match(system, language === 'en' ? /Answer in English/ : /Answer in Simplified Chinese/)
-      const { parts } = trace.handbook
-      if (parts.length) assert.deepEqual(content.slice(-parts.length), parts)
       const request = JSON.stringify([messages, tools, system])
       assert.ok(!/nibblesBase64|rawBase64|ownerVerified|sessionID|sequenceTrial/.test(request))
       assert.ok(!trace.tokens.some(t => request.includes(t)))
-      if (!turn) {
+      if (trace.calls === 1) {
+        assert.equal(trace.handbook, undefined)
+        assert.deepEqual(content, [{ type: 'text', text: query }])
+        assert.ok(names.includes('search_manual'))
         assert.ok(!request.includes(JSON.stringify(submissions[0])))
         assert.ok(!/\\?"(?:goals|permit|generations|maxElements)\\?"\s*:/.test(request))
+        return { kind: 'tool_calls', calls: [{ id: 'manual', name: 'search_manual', arguments: { query } }] }
       }
+      // Require the originals only in the response to the explicit lookup.
+      if (trace.calls === 2) {
+        const lookup = messages.at(-1)
+        assert.equal(lookup.name, 'search_manual')
+        assert.equal(lookup.toolCallId, 'manual')
+        assert.deepEqual(lookup.content.slice(1), trace.handbook.parts)
+      }
+      const turn = trace.calls - 2
       const replies = messages.filter(m => m.role === 'tool_result' && m.name === 'execute_sequence')
       assert.equal(replies.length, turn)
       if (turn) {
@@ -98,7 +108,7 @@ async function exercise(client, edges, index) {
     onEvent: event => trace.events.push(event),
     async lookupHandbook(text, signal) {
       assert.equal(text, query)
-      assert.equal(trace.calls, 0)
+      assert.equal(trace.calls, 1)
       assert.equal(trace.handbook, undefined)
       trace.handbook = await loadHandbook(text, signal)
       return trace.handbook
@@ -114,7 +124,7 @@ async function exercise(client, edges, index) {
   const recorded = checkpoint.snapshot()
   assert.equal(recorded.completed, steps.length, id)
   assert.deepEqual(recorded.keys, result.keys, id)
-  assert.equal(trace.calls, submissions.length + 1, id)
+  assert.equal(trace.calls, submissions.length + 2, id)
   assert.equal(trace.replies.length, submissions.length, id)
   assert.ok(trace.handbook, id + ' did not retrieve original passages')
   const events = trace.events.filter(e => e.type === 'tool_result' && e.name === 'execute_sequence')
@@ -213,7 +223,7 @@ test('runAssistant checks retrieval, proposals, execution, and verification on 1
       assert.deepEqual(before.paper, after.paper)
     }
     const { calls, steps, layers, keys, prints, vector, text, none, blocks, figures } = totals
-    assert.deepEqual([calls, steps, layers, keys, prints], [33, 76, 205, 439, 7])
+    assert.deepEqual([calls, steps, layers, keys, prints], [49, 76, 205, 439, 7])
     assert.equal(vector + text + none, cases.length)
     t.diagnostic('16 cases, ' + calls + ' scripted responses, ' + steps + ' steps, ' + layers + ' levels, ' +
       keys * 2 + ' in-task key transitions, ' + prints + ' prints, ' + before.paper.bytes + ' paper bytes')

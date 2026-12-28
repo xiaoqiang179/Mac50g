@@ -295,14 +295,15 @@ test("Reasoning stays enabled and API rejection, unavailable models, and empty t
   assert.equal(connections, 0);
 });
 
-test("The first web turn uses only server retrieval and tool cards omit original text and images", async t => {
+test("Only model-selected web lookups use the server index and tool cards omit source text and images", async t => {
   const intent = "读取栈顶";
   let calls = 0;
   const server = await startWebServer({
     port: 0, socketPath: "/tmp/unused.sock", serverEntry: "/tmp/unused-mcp.js",
-    webDist: join(logDirectory, "unused-web"), maxIterations: 1,
+    webDist: join(logDirectory, "unused-web"), maxIterations: 2,
     lookupHandbook: async (query, signal) => {
-      assert.equal(query, intent);
+      assert.equal(calls, 1);
+      assert.equal(query, "RPN stack");
       assert.ok(signal);
       return {
         parts: [{ type: "text", text: "server-only" }, { type: "image", mediaType: "image/png", data: "cG5n" }],
@@ -313,11 +314,18 @@ test("The first web turn uses only server retrieval and tool cards omit original
     },
     createProvider: () => ({
       name: "fake", listModels: async () => [],
-      async complete({ messages }) {
+      async complete({ messages, tools }) {
         calls++;
-        const user = messages[0];
-        assert.ok(user.role === "user" && Array.isArray(user.content));
-        assert.deepEqual(user.content.slice(1), [
+        assert.deepEqual(messages[0], { role: "user", content: intent });
+        if (calls === 1) {
+          assert.deepEqual(messages.length, 1);
+          assert.ok(tools.some(t => t.name === "search_manual"));
+          return tool("search_manual", { query: "RPN stack" });
+        }
+        const lookup = messages.at(-1)!;
+        assert.ok(lookup.role === "tool_result" && Array.isArray(lookup.content));
+        assert.equal(lookup.toolCallId, "search_manual");
+        assert.deepEqual(lookup.content.slice(1), [
           { type: "text", text: "server-only" }, { type: "image", mediaType: "image/png", data: "cG5n" },
         ]);
         return tool("ask_user", { question: "需要读取哪一层？" });
@@ -335,7 +343,7 @@ test("The first web turn uses only server retrieval and tool cards omit original
     }),
   });
   const events = await response.text();
-  assert.equal(calls, 1);
+  assert.equal(calls, 2);
   assert.match(events, /G123/);
   assert.match(events, /"type":"done"/);
   assert.doesNotMatch(events, /server-only|client-only|cG5n/);

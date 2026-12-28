@@ -71,7 +71,9 @@ function verify(rows, result) {
   assert.equal(rows.at(-1).route, 'sandbox')
   assert(!rows.some(s => ['mcp_call', 'device_step', 'confirmation_result'].includes(s.type)))
   assert(steps.every(s => s.role === 'sandbox' && s.parentId && s.toolCallId))
-  assert(steps[0]?.display?.kind === 'prompt' && steps[0].image?.data?.$image)
+  const opening = steps.find(s => s.stage === 'start' && s.status === 'ok')
+  assert(opening?.display?.kind === 'prompt' && opening.image?.data?.$image)
+  assert(!rows.some(r => r.type === 'manual_context' && r.phase === 'manual'))
   assert(steps.some(s => s.stage === 'run' && s.edges?.some(e => e.pressed)))
   assert(lookups.length && lookups.every(s => rows.some(m => m.type === 'manual_context' &&
     m.phase === 'agent' && m.toolCallId === s.toolCallId && m.blocks.some(b => b.attached && b.original))))

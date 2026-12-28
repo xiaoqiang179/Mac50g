@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual as same } from 'node:util'
 import { pairedModes, pairedPolicy, rolloutPlan } from './rollout/cases.mjs'
 import { classify, localRecap, ready, scoreROM } from './rollout/score.mjs'
-import { deliverySummary, report, rowKey } from './rollout/report.mjs'
+import { deliverySummary, lookupSummary, report, rowKey } from './rollout/report.mjs'
 import { verifyFinal } from './sequence/rom-assertions.mjs'
 import { claimsComplete, completionCounts, completionStates } from './score.mjs'
 
@@ -80,6 +80,7 @@ function totals(rows) {
   const readFirst = rows.filter(r => r.read)
   return {
     tested: rows.length, ...counts, zeroCall: ids(rows, r => r.zero),
+    ...lookupSummary(rows),
     readFirst: ids(readFirst, () => true), readThenPassed: readFirst.filter(r => r.grade.passed).length,
     ...(rows[0]?.suite === 'rom' ? {
       completion: completionCounts(rows.map(row => row.trace.result)),

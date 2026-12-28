@@ -157,11 +157,13 @@ They live in this repository and can be customized here.
 
 ### How the assistant retrieves original passages
 
-Before the first model call for a regular task, the assistant searches both manuals with
-the user's exact words for that turn. A bilingual index ranks the matches. The selected
-model receives the original English text from the top five blocks, their IDs, PDF filenames,
-page numbers, and deduplicated standalone figures, subject to the limits below. Disabling
-LCD screenshots does not disable manual figures.
+The assistant offers `search_manual` without attaching any material to the
+first model request. The model may use it at any point in a calculation or
+skip it. A bilingual index ranks the query. The first successful lookup returns
+up to five original English passages with IDs, PDF filenames, physical pages
+and standalone figures. Later queries return up to two matches. A block ID
+can also identify a neighboring passage or a physical page region. The limits
+below apply across lookups and checkpoint restores in a turn.
 
 The assistant uses the book ID to label citations in English and adds a `Manual figure`
 caption to each attached figure. It preserves the original passages and keeps localized

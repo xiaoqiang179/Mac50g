@@ -89,11 +89,11 @@ export interface HandbookReference {
   regionPages: number[];
 }
 
-/** Keep one lookup per task, including across sandbox restores. No state belongs to the foreground reader. */
+/** One task shares a single source registry and allowance before and after selecting a calculator. */
 export function createHandbookLookup({ mode = 'auto', signal, isCurrent }: {
   mode?: 'auto' | 'text'; signal?: AbortSignal; isCurrent?: () => boolean;
 } = {}) {
-  const paths = handbookPaths();
+  let paths: ReturnType<typeof handbookPaths> | undefined;
   const editions = new Map<string, string>();
   const known = new Map<string, HandbookReference>();
   let budget = { ...handbookLimits };
@@ -124,11 +124,11 @@ export function createHandbookLookup({ mode = 'auto', signal, isCurrent }: {
       } else throw new TypeError('Choose a cited physical page or an adjacent passage.');
     }
 
-    // Preserve the initial retrieval. Focus follow-ups on fewer complete passages so another
+    // Focus follow-ups on fewer complete passages so another
     // command, failed experiment or page request can still fit within this task's allowance.
     const top = known.size ? 2 : 5;
     const search = 'query' in request ? request.mode ?? mode : mode;
-    const { context, hits } = await readHandbook({ ...paths, query, signal, top, mode: search, exploration }, budget);
+    const { context, hits } = await readHandbook({ ...(paths ??= handbookPaths()), query, signal, top, mode: search, exploration }, budget);
     // A late reply must neither authorize a reference nor consume the new task's allowance.
     checkCurrent();
     const { summary } = context;

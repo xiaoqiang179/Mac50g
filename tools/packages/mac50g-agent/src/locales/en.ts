@@ -1,5 +1,6 @@
 export const en = {
   thinking: 'Thinking…',
+  manualStalled: 'Repeated manual lookups produced no new evidence. Stopped.',
   manual: 'Searching the HP 50g manual…',
   emptyRequest: 'Enter a request.',
   unavailable: 'Manual Q&A and guided practice are temporarily unavailable. Only calculator tasks are supported.',

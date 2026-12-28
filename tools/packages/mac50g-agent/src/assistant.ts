@@ -4,9 +4,8 @@ import { openSequenceTurn } from './resume.js';
 import { runSequenceLoop } from './sequence/loop.js';
 import { localAnswer, recap } from './recap.js';
 import { clearStack, requestsClear, type ConfirmClear } from './clear-stack.js';
-import { localText, status, type Language } from './language.js';
+import { localText, type Language } from './language.js';
 import { abortable, bindTimeoutSignal, isAbortError, isTimeoutReason, RunStopped, throwIfAborted } from './abort.js';
-import { isDeepStrictEqual } from 'node:util';
 import { isTrialProvider } from './sequence/dialogue.js';
 import { deviceDisabled, type AgentParams, type AgentResult } from './agent.js';
 import { CalculatorSession } from './calculator-session.js';
@@ -14,11 +13,9 @@ import { assistantTimeout, lockTtlMs } from './limits.js';
 import { readBack } from './verify.js';
 import { errorRecord } from './conversation-log.js';
 import type { MCPToolHandle } from './mcp-client.js';
-import { emptyHandbook, type HandbookContext } from './handbook-content.js';
-import { traceHandbook } from './handbook-trace.js';
+import type { HandbookContext } from './handbook-content.js';
 import { createHandbookLookup } from './handbook.js';
 import type { SandboxSession, VerifiedSandbox } from './sandbox/session.js';
-import { observeTool } from './run-steps.js';
 
 export interface AssistantParams extends AgentParams {
   // Only the host can inject an isolated trial. Request JSON, history,
@@ -35,30 +32,6 @@ export interface AssistantParams extends AgentParams {
   lookupHandbook?: (query: string, signal?: AbortSignal) => Promise<HandbookContext>;
   confirmClear?: ConfirmClear;
   openCalculator: (signal?: AbortSignal) => Promise<MCPToolHandle>;
-}
-
-async function retrieveHandbook(params: AssistantParams, signal?: AbortSignal) {
-  const lookup = params.lookupHandbook;
-  if (!lookup) return;
-  params.onEvent?.(status('manual', params.language));
-  const tool = { id: 'original-handbook', name: 'search_hp50g_manual', args: { query: params.intent } };
-  let context: HandbookContext | undefined;
-  await observeTool(params, { phase: 'manual' }, tool, async () => {
-    try {
-      throwIfAborted(signal);
-      context = await abortable(lookup(params.intent, signal), signal);
-      throwIfAborted(signal);
-    } catch (error) {
-      if (!signal?.aborted) throw error;
-      context = emptyHandbook(['cancelled']);
-    }
-    traceHandbook(params.log, context, params.intent);
-    // Tool cards and evaluations get sources, fallback reasons, and usage.
-    // Keep raw images and local paths private.
-    return context.summary;
-  });
-  throwIfAborted(signal);
-  return context;
 }
 
 export async function runAssistant(params: AssistantParams): Promise<AgentResult> {
@@ -150,8 +123,7 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
       { revision: randomUUID(), ready: true, cas: structuredClone(reviewer.cas) } : undefined);
     // Without a local reviewer, never open the calculator or expose raw keys to the model.
     if (!trial) throw Error('Calculator tasks require local sequence review or an isolated trial.');
-    const before = structuredClone(trial);
-    const turn = openSequenceTurn(checkpoint, before, resume, params.intent);
+    const turn = openSequenceTurn(checkpoint, structuredClone(trial), resume, params.intent);
     if (!turn) {
       const result = { ...localAnswer(text.noTask), status: 'rejected' as const };
       finish('ok', { route: 'sequence', result });
@@ -159,16 +131,12 @@ export async function runAssistant(params: AssistantParams): Promise<AgentResult
     }
     // Resume from the locally saved request. Client history cannot restore a task or authorize input.
     const intent = turn.resume?.trial.task?.permit.intent ?? params.intent;
-    // The initial passages and model-selected follow-ups share the same per-task allowance.
-    const sandboxLookup = sandbox && !resume
-      ? params.sandboxLookup ?? createHandbookLookup({ signal, isCurrent: turn.current }) : undefined;
-    const lookupHandbook = sandboxLookup ? (query: string) => sandboxLookup({ query }) : params.lookupHandbook;
-    const handbook = await retrieveHandbook({ ...params, intent, lookupHandbook }, signal);
-    if (!turn.current() || !isDeepStrictEqual(before, trial)) {
-      return finishLocal('task_changed', text.taskChanged);
-    }
-    if (handbook?.parts.some(part => part.type === 'image')) checkProvider(params.provider, true);
-    const result = await runSequenceLoop({ ...params, intent, turn, sequenceTrial: trial, handbook, signal,
+    // Opening a task never runs a query. Create the shared reader only on first use.
+    let reader = params.sandboxLookup;
+    const sandboxLookup: AssistantParams['sandboxLookup'] = reader ?? (sandbox && !params.lookupHandbook
+      ? request => (reader ??= createHandbookLookup({ signal, isCurrent: turn.current }))(request)
+      : undefined);
+    const result = await runSequenceLoop({ ...params, intent, turn, sequenceTrial: trial, signal,
       sandbox, sandboxOnly: privateOnly, sandboxLookup });
     finish('ok', { route: result.sandbox ? 'sandbox' : 'sequence', result });
     return result;

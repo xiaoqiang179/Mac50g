@@ -11,7 +11,6 @@ import {
 } from "../src/conversation-log.js";
 import type { LLMProvider, LLMResponse } from "../src/providers/provider.js";
 import { answerText, countedFixture, operations } from "./sequence-host.js";
-import { emptyHandbook } from "../src/handbook-content.js";
 
 type CompleteParams = Parameters<LLMProvider["complete"]>[0];
 type ScriptedResponse = LLMResponse | ((request: CompleteParams) => LLMResponse);
@@ -90,7 +89,7 @@ test("Log sequence proposals, approvals, keys, model usage, and verified device 
   const log = await openConversationLog({ provider: provider.name, model: provider.model, intent }, directory);
   const result = await runAssistant({
     provider, intent, log, openCalculator: async () => host.context.mcp,
-    lookupHandbook: async () => emptyHandbook(["no_hits"]),
+    lookupHandbook: async () => assert.fail("The model did not request a manual"),
     sequenceReview: { async confirm() { return true; } },
   });
   await log.flush();
@@ -100,8 +99,9 @@ test("Log sequence proposals, approvals, keys, model usage, and verified device 
   assert.doesNotMatch(JSON.stringify(trace), /私有推理内容|local-only|nibblesBase64/);
   const events = (type: string) => trace.filter(row => row.type === type);
   assert.deepEqual(events("model_context").map(row => [row.phase, row.iteration]), [["agent", 1], ["agent", 2]]);
-  assert.deepEqual(events("tool_start").map(row => row.name), ["search_hp50g_manual", "execute_sequence"]);
-  assert.deepEqual(events("tool_result").map(row => row.name), ["search_hp50g_manual", "execute_sequence"]);
+  assert.deepEqual(events("tool_start").map(row => row.name), ["execute_sequence"]);
+  assert.deepEqual(events("tool_result").map(row => row.name), ["execute_sequence"]);
+  assert.equal(events("manual_context").length, 0);
   const [first, last] = events("model_response");
   assert.equal(first.modelMetrics.usage.reasoningTokens, 11);
   assert.equal(first.modelMetrics.transportRetries, 1);
@@ -116,7 +116,7 @@ test("Log sequence proposals, approvals, keys, model usage, and verified device 
   const sends = events("device_step").filter(row => row.stage === "send");
   assert.ok(approvals[1].eventId < sends[0].eventId);
   assert.deepEqual(sends.map(row => row.keys), host.press());
-  assert.equal(events("tool_result")[1].result.executed, 3);
+  assert.equal(events("tool_result")[0].result.executed, 3);
   assert.equal(events("run_end").length, 1);
   const end = trace.at(-1)!;
   assert.deepEqual([end.type, end.route, end.status], ["run_end", "sequence", "ok"]);
@@ -126,28 +126,55 @@ test("Log sequence proposals, approvals, keys, model usage, and verified device 
   assert.deepEqual(end.result.keys, result.keys);
 });
 
-test("Model and retrieval failures preserve the first error and a single end event without fallback", async t => {
-  for (const failing of ["handbook", "model"]) {
-    const directory = await mkdtemp(join(tmpdir(), "mac50g-conversation-error-"));
-    t.after(() => rm(directory, { recursive: true, force: true }));
-    const intent = "计算 1+1";
-    const log = await openConversationLog({ provider: "fake", intent }, directory);
-    await assert.rejects(runAssistant({
-      intent, log, sequenceReview: { async confirm() { return assert.fail(); } },
-      provider: scriptedProvider([() => { throw Error("model"); }]),
-      lookupHandbook: async () => {
-        if (failing === "handbook") throw Error("handbook");
-        return emptyHandbook([]);
+test("A failed model request ends the run without a lookup or fallback", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "mac50g-conversation-error-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const intent = "计算 1+1";
+  const log = await openConversationLog({ provider: "fake", intent }, directory);
+  await assert.rejects(runAssistant({
+    intent, log, sequenceReview: { async confirm() { return assert.fail(); } },
+    provider: scriptedProvider([() => { throw Error("model"); }]),
+    lookupHandbook: async () => assert.fail("No lookup was requested"),
+    openCalculator: async () => assert.fail("The calculator must remain closed"),
+  }), { message: "model" });
+  await log.flush();
+  const trace = await readLogRecords(directory);
+  assert.equal(trace.filter(row => row.type === "run_end").length, 1);
+  assert.equal(trace.at(-1)?.status, "error");
+  assert.equal(trace.at(-1)?.error.message, "model");
+  assert.equal(trace.filter(row => row.type === "model_request").length, 1);
+  assert.equal(trace.filter(row => row.type === "model_error").length, 1);
+  assert.ok(!trace.some(row => row.type === "tool_start"));
+});
+
+test("A lookup failure returns a sanitized tool result and cannot initiate a fallback or device action", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "mac50g-manual-error-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const intent = "计算 1+1";
+  const log = await openConversationLog({ provider: "fake", intent }, directory);
+  const lookup = t.mock.fn(async () => { throw Error("private-error-marker"); });
+  const result = await runAssistant({
+    intent, log, sequenceReview: { async confirm() { return assert.fail(); } },
+    provider: scriptedProvider([
+      { kind: "tool_calls", calls: [{ id: "ref", name: "search_manual", arguments: { query: "ADD" } }] },
+      request => {
+        const last = request.messages.at(-1)!;
+        assert.ok(last.role === "tool_result" && last.toolCallId === "ref");
+        assert.match(JSON.stringify(last), /runtime_unavailable/);
+        assert.doesNotMatch(JSON.stringify(last), /private-error-marker/);
+        return answerText("手册暂时不可用。");
       },
-      openCalculator: async () => assert.fail("The calculator must remain closed"),
-    }), { message: failing });
-    await log.flush();
-    const trace = await readLogRecords(directory);
-    assert.equal(trace.filter(row => row.type === "run_end").length, 1);
-    assert.equal(trace.at(-1)?.status, "error");
-    assert.equal(trace.at(-1)?.error.message, failing);
-    assert.equal(trace.filter(row => row.type === "model_request").length, Number(failing === "model"));
-    assert.equal(trace.filter(row => row.type === "model_error").length, Number(failing === "model"));
-    if (failing === "handbook") assert.equal(trace.find(row => row.type === "tool_result")?.error, "handbook");
-  }
+    ]),
+    lookupHandbook: lookup,
+    openCalculator: async () => assert.fail("The calculator must remain closed"),
+  });
+  await log.flush();
+  const trace = await readLogRecords(directory);
+  assert.equal(result.status, "answered");
+  assert.equal(result.verified, false);
+  assert.equal(lookup.mock.callCount(), 1);
+  assert.equal(trace.filter(row => row.type === "run_end").length, 1);
+  assert.equal(trace.filter(row => row.type === "model_request").length, 2);
+  assert.ok(!trace.some(row => row.type === "model_error"));
+  assert.doesNotMatch(JSON.stringify(trace), /private-error-marker/);
 });

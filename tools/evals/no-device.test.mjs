@@ -31,15 +31,27 @@ test('allow retrieval, planning and clarification without opening a client for e
   const params = {
     options: disabled, checkpoint: createCheckpoint(), openCalculator, confirmClear: unused,
     sequenceReview: { confirm: unused },
-    lookupHandbook: async () => { phases.push('handbook'); return emptyHandbook(['db_missing']) },
-    provider: { name: 'script', async complete({ tools }) {
+    lookupHandbook: async query => {
+      assert.equal(query, 'square root')
+      phases.push('handbook')
+      return emptyHandbook(['db_missing'])
+    },
+    provider: { name: 'script', async complete({ tools, messages }) {
       assert.ok(tools.some(t => t.name === 'execute_sequence'))
+      if (!phases.length) {
+        assert.equal(messages[0].content, intent)
+        assert.ok(tools.some(t => t.name === 'search_manual'))
+        phases.push('search_manual')
+        return tool('search_manual', { query: 'square root' })
+      }
+      assert.equal(messages.at(-1).name, 'search_manual')
+      assert.match(JSON.stringify(messages.at(-1).content), /db_missing/)
       phases.push('execute_sequence')
       return calculate()
     } },
   }
   checkBlocked(await runAssistant({ ...params, intent }))
-  assert.deepEqual(phases, ['handbook', 'execute_sequence'])
+  assert.deepEqual(phases, ['search_manual', 'handbook', 'execute_sequence'])
   checkBlocked(await runAssistant({ ...params, intent: '清空栈' }))
   const resumed = await runAssistant({ ...params, intent: '/resume' })
   assert.equal(resumed.status, 'rejected')

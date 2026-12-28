@@ -2,6 +2,7 @@ import type { en } from './en.js';
 
 export const zhHans: typeof en = {
   thinking: '正在思考…',
+  manualStalled: '重复查阅手册没有得到新信息，已停止。',
   manual: '正在查阅 HP 50g 手册…',
   emptyRequest: '请求不能为空。',
   unavailable: '手册问答和导师跟练已暂停。当前仅支持计算器操作。',

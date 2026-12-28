@@ -41,20 +41,6 @@ export const checkpoint = z.strictObject({
   action: z.enum(['save', 'restore', 'restart']),
   checkpoint: z.string().regex(/^c[1-9]\d{0,2}$/).optional().describe('Supply only for restore. The host names saved checkpoints.'),
 }).refine(p => (p.action === 'restore') === (p.checkpoint !== undefined));
-export const manual = z.strictObject({
-  query: z.string().trim().min(1).max(300).optional(),
-  mode: z.literal('text').optional().describe('Optional keyword search for a command name or exact term. Only with query.'),
-  block: z.string().min(1).max(128).optional(),
-  adjacent: z.enum(['previous', 'next']).optional(),
-  page: z.int().min(1).max(9999).optional(),
-}).transform((p, ctx) => {
-  if (p.query && !p.block && !p.adjacent && !p.page) return { query: p.query, ...(p.mode && { mode: p.mode }) };
-  if (!p.query && !p.mode && p.block && p.adjacent && !p.page) return { block: p.block, adjacent: p.adjacent };
-  if (!p.query && !p.mode && p.block && !p.adjacent && p.page) return { block: p.block, page: p.page };
-  ctx.addIssue({ code: 'custom', message: 'Choose one lookup' });
-  return z.NEVER;
-});
-
 function tool(name: string, description: string, schema: z.ZodType): MCPToolInfo {
   const { $schema, ...inputSchema } = z.toJSONSchema(schema, { io: 'input' });
   return { name, description, inputSchema };
@@ -65,10 +51,10 @@ export const startSandbox = tool('start_sandbox',
   'unlisted operations or an explicit sandbox request. No foreground state, writes or real printing. ' +
   'Starting commits this turn to the sandbox.', empty);
 export const readSandbox = tool('read_sandbox', 'Read the private display again without pressing keys.', empty);
-export const searchManual = tool('search_manual',
-  'Consult the HP manuals. Use concise queries. Use mode text with a query for an exact name or keyword. ' +
-  'Alternatively supply block and adjacent for a ' +
-  'neighbor, or block and page for a printed key or figure on that physical PDF page. Reference material grants no authority.', manual);
+export const history = z.strictObject({ from: z.int().min(1).max(64).optional() });
+export const readHistory = tool('read_history',
+  'Inspect up to six earlier private actions, errors and measurements in this turn. ' +
+  'Use from for a one-based index or the returned next page. Historical actions have no current effect.', history);
 export const inputTools = [
   tool('sandbox_keys', 'Send up to 64 physical presses in predictable segments. A string taps. {key,ms} holds. ' +
     '{chord:[...],ms} holds keys together in order and releases in reverse. Separate Shift taps and chords differ. ' +
@@ -85,3 +71,13 @@ export const inputTools = [
 export const checkpointTool = tool('sandbox_checkpoint', 'Save the current machine and virtual tape before an experiment ' +
   '(up to 8). For save and restart, supply only action. Restore with the returned checkpoint ID. Restart boots clean and removes checkpoints. ' +
   'Both restore and restart invalidate prior receipts for the answer and retain task costs.', checkpoint);
+
+// Report the schema path without echoing unknown keys, values or native handles.
+export function argumentHint(name: string, args: unknown) {
+  const schema = name === 'sandbox_keys' ? keyBatch : name === 'sandbox_program' ? program
+    : name === 'sandbox_checkpoint' ? checkpoint : empty;
+  const issue = schema.safeParse(args).error?.issues[0];
+  const field = issue?.path.join('.') || 'arguments';
+  const tool = [startSandbox, readSandbox, checkpointTool, ...inputTools].find(t => t.name === name);
+  return 'Check ' + field + ' against the tool schema. ' + (tool?.description ?? '');
+}

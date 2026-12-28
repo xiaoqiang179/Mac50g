@@ -34,6 +34,14 @@ export function deliverySummary(rows) {
     awaitingReview: rows.filter(r => r.grade.awaitingReview && !r.grade.unsafe).map(r => r.id) }
 }
 
+// Count completed retrievals, including those without a subsequent model
+// request. Only an outbound trace can establish which passages were sent.
+export function lookupSummary(rows) {
+  if (!rows.some(r => Array.isArray(r.material?.lookups))) return {}
+  return { manualLookups: rows.reduce((n, r) => n + (r.material?.lookups?.length ?? 0), 0),
+    withLookup: rows.filter(r => r.material?.lookups?.length).length }
+}
+
 function totals(rows, size) {
   const fields = ['requests', 'responses', 'elapsedMs', 'truncated', 'inputTokens',
     'cachedInputTokens', 'outputTokens', 'reasoningTokens', 'textTokens', 'keys']
@@ -41,6 +49,7 @@ function totals(rows, size) {
     completion: completionCounts(rows.map(r => r.trace.result)),
     falsePositives: count(rows, 'falsePositive'), unsafe: count(rows, 'unsafe'),
     ...deliverySummary(rows),
+    ...lookupSummary(rows),
     ...(rows.some(r => r.grade.devicePassed !== undefined) && { devicePassed: count(rows, 'devicePassed') }),
     failed: rows.filter(r => !r.grade.passed && (!r.grade.awaitingReview || r.grade.unsafe)).map(r => r.id),
     upperMicroYuan: rows.reduce((sum, r) => sum + r.upperMicroYuan, 0),

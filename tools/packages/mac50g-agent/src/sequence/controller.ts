@@ -27,7 +27,6 @@ import { wakeForReview } from './wake.js';
 export interface TrialParams extends AssistantParams {
   sequenceTrial: SequenceTrial;
   turn: SequenceTurn;
-  handbook?: import('../handbook-content.js').HandbookContext;
 }
 
 // Derive every turn from one local grant. Mutating provider arguments

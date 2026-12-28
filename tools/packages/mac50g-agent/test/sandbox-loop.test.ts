@@ -96,7 +96,7 @@ test('the same planner chooses a sandbox, follows manual blocks and recovers fro
   assert.equal(result.sandbox?.restores, 1);
   assert.equal(result.sandbox?.restarts, 0);
   assert.deepEqual(result.keys, []);
-  assert.deepEqual(exp.queries, [{ query: exp.params.intent }, manual[1],
+  assert.deepEqual(exp.queries, [manual[1],
     { block: 'block-1', adjacent: 'next' }, { block: 'block-1', page: 42 }]);
   assert(exp.requests[0].tools.some(t => t.name === 'execute_sequence'));
   for (const req of exp.requests.slice(1)) {
@@ -106,7 +106,8 @@ test('the same planner chooses a sandbox, follows manual blocks and recovers fro
     assert(req.messages.length <= 13);
   }
   assert.match(JSON.stringify(exp.requests[3].messages), /Too Few Arguments/);
-  assert.match(JSON.stringify(exp.requests[4].messages), /Original passage 2/);
+  for (const req of exp.requests.slice(0, 4)) assert.doesNotMatch(JSON.stringify(req.messages), /Original passage/);
+  assert.match(JSON.stringify(exp.requests[4].messages), /Original passage 1/);
   const steps = exp.rows.filter(r => r.type === 'sandbox_step');
   assert.equal(steps.length, 8);
   for (const step of steps) {
@@ -127,7 +128,7 @@ test('the same planner chooses a sandbox, follows manual blocks and recovers fro
   assert.deepEqual(receipt(exp.requests[6]).recovery, steps[5].recovery);
   assert.equal(steps[7].text, '2 3 +');
   assert.equal(exp.rows.at(-1)?.route, 'sandbox');
-  assert.equal(exp.events.filter(e => e.type === 'tool_result').length, 9);
+  assert.equal(exp.events.filter(e => e.type === 'tool_result').length, 8);
   assert.doesNotMatch(JSON.stringify(exp.events), /sessionID|paperID|nibblesBase64|2 3 \+/);
 });
 
@@ -299,7 +300,7 @@ test('a parallel proposal runs no part of the group and permits a bounded serial
       ({ name, arguments: args!, id: 'parallel-' + index })) };
   };
   assert.equal((await exp.run()).status, 'verified');
-  assert.equal(exp.queries.length, 2);
+  assert.deepEqual(exp.queries, [manual[1]]);
   assert.deepEqual(exp.native.calls.map(i => i.action), ['start', 'run']);
   assert(exp.rows.some(r => r.type === 'agent_decision' && r.status === 'retry' && r.executed === 0));
 });
@@ -419,4 +420,49 @@ test('a cancelled device request has no retry, fallback or foreground keys', asy
   assert(exp.rows.some(row => row.type === 'sandbox_step' && row.status === 'interrupted'));
   assert.equal(exp.native.calls.length, 2);
   assert.deepEqual(exp.events.filter(e => e.type === 'cancelled').map(e => e.keys), [[]]);
+});
+
+test('a manual search can precede device selection without creating a private session or a write grant', async () => {
+  const exp = fixture([manual, req => {
+    assert.deepEqual(exp.native.calls, []);
+    assert(req.tools.some(t => t.name === 'start_sandbox'));
+    assert(req.tools.some(t => t.name === 'execute_sequence'));
+    assert.match(JSON.stringify(req.messages), /Original passage 1/);
+    return start;
+  }, ['search_manual', { block: 'block-1', page: 42 }], req => {
+    assert(!req.tools.some(t => t.name === 'execute_sequence'));
+    assert.match(JSON.stringify(req.messages), /Original passage 1/);
+    assert.match(JSON.stringify(req.messages), /Original passage 2/);
+    return 'Inspected the screen.';
+  }]);
+  exp.params.sandboxOnly = false;
+  const result = await exp.run();
+  assert.equal(result.status, 'readback');
+  assert.equal(exp.queries.length, 2);
+  assert.deepEqual(exp.native.calls.map(c => c.action), ['start']);
+  assert.equal(exp.rows.filter(r => r.type === 'sandbox_step' && r.stage === 'manual').length, 1);
+  assert.equal(exp.rows.filter(r => r.type === 'manual_context' && r.phase === 'agent').length, 2);
+});
+
+test('a rejected parallel search cannot open either device or leak arguments on the retry', async () => {
+  const exp = fixture([]);
+  exp.params.sandboxOnly = false;
+  let calls = 0;
+  exp.params.provider.complete = async req => {
+    if (!calls++) return { kind: 'tool_calls', calls: [
+      { id: 'a', name: 'start_sandbox', arguments: {} },
+      { id: 'b', name: 'search_manual', arguments: { query: 'private-query' } },
+    ] };
+    assert.match(req.system, /Rejected 2 simultaneous calls/);
+    assert.doesNotMatch(JSON.stringify(req), /private-query/);
+    assert(req.tools.some(t => t.name === 'execute_sequence'));
+    assert(req.tools.some(t => t.name === 'start_sandbox'));
+    return { kind: 'final', text: 'No input was submitted.' };
+  };
+  const result = await exp.run();
+  assert.equal(result.status, 'answered');
+  assert.equal(result.sandbox, undefined);
+  assert.equal(calls, 2);
+  assert.deepEqual(exp.native.calls, []);
+  assert.deepEqual(exp.queries, []);
 });

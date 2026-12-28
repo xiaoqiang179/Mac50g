@@ -101,9 +101,10 @@ async function eventsFor(server, intent, extra) {
 
 const task = intent => ({ id: 'basic-01', prompts: [intent], budget: 'short' })
 const write = ['execute_sequence', { steps: operations }]
+const search = ['search_manual', { query: 'RPN stack' }]
 const cases = [
   { intent: '输入 2 计算', script: [write, '4'], status: 'verified', write: true },
-  { intent: '读取栈', script: [['read_calculator', {}], '73'], status: 'readback', readOnly: true },
+  { intent: '读取栈', script: [search, ['read_calculator', {}], '73'], status: 'readback', readOnly: true, search: true },
   { intent: '帮我算一下', script: [['ask_user', { question: '要计算什么？' }]], status: 'awaiting_confirmation' },
   { intent: '读取栈', script: [write], status: 'rejected', readOnly: true },
 ]
@@ -140,17 +141,26 @@ for (const [index, c] of cases.entries()) test(`HTTP/SSE and full evaluation agr
   }
   assert.equal(turn.answer, result.answer)
   assert.equal(turn.after.stack.length, c.write ? 2 : 1)
-  assert.deepEqual(web.queries, [c.intent])
-  assert.deepEqual(evaluation.queries, [c.intent])
+  assert.deepEqual(web.queries, c.search ? [search[1].query] : [])
+  assert.deepEqual(evaluation.queries, web.queries)
   assert.equal(row.calls, c.script.length)
   assert.equal(web.requests.length, row.calls)
   assert.deepEqual(web.requests, evaluation.requests)
-  assert.match(JSON.stringify(web.requests[0].messages), /PARITY_HANDBOOK/)
-  assert.equal(web.requests[0].messages[0].content.filter(p => p.type === 'image').length, 1)
+  assert.equal(web.requests[0].messages[0].content, c.intent)
+  assert.doesNotMatch(JSON.stringify(web.requests[0]), /PARITY_HANDBOOK|iVBORw0KGgo/)
+  if (c.search) {
+    const entry = web.requests[1].messages.at(-1)
+    assert.equal(entry.name, 'search_manual')
+    assert.equal(entry.toolCallId, 'c1')
+    assert.match(JSON.stringify(entry.content), /PARITY_HANDBOOK/)
+    assert.equal(entry.content.filter(p => p.type === 'image').length, 1)
+    assert.ok(web.requests[1].tools.some(t => t.name === 'read_calculator'))
+    assert.equal(turn.events.find(e => e.handbook)?.handbook.blocks[0].id, 'P001')
+  }
   assert.doesNotMatch(JSON.stringify([events, turn.events]), /PARITY_HANDBOOK|iVBORw0KGgo/)
   const first = web.requests[0].tools.map(tool => tool.name)
-  assert.deepEqual(first, ['ask_user', 'pause_request', ...(c.write || c.readOnly ? ['read_calculator'] : []),
-    ...(c.write ? ['execute_sequence'] : [])])
+  assert.deepEqual(first.sort(), ['ask_user', 'pause_request', 'search_manual',
+    ...(c.write || c.readOnly ? ['read_calculator'] : []), ...(c.write ? ['execute_sequence'] : [])].sort())
   assert.deepEqual(web.f.press(), evaluation.f.press())
   assert.deepEqual(web.f.press().flat(), result.keys)
   assert.deepEqual(row.turns[0].keys, result.keys)
@@ -248,7 +258,7 @@ for (const replace of [false, true]) test('HTTP/SSE resumption ' + (replace ? 'c
   assert.deepEqual(web.f.press(), replace ? [['two', 'enter'], ['enter']] : [['two', 'enter'], ['enter'], ['add']])
   assert.equal(web.requests.length, replace ? 2 : 4)
   if (!replace) {
-    assert.deepEqual(web.queries, [permit.intent, permit.intent])
+    assert.deepEqual(web.queries, [])
     assert.deepEqual(second.at(-1).result.keys, ['add'])
     assert.match(JSON.stringify(web.requests[2].messages), /confirmed/)
     assert.ok(web.requests[2].messages[0].content.some(c => c.type === 'image' && c.data === web.f.frames[2].display.pngBase64))

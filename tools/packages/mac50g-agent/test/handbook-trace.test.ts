@@ -68,25 +68,42 @@ test('Keep retrieval and model context separate and hide bilingual debug descrip
   const unused = async (): Promise<never> => assert.fail('No device access expected');
   await runAssistant({
     intent: '读数', log, sequenceReview: { confirm: unused }, openCalculator: unused,
-    lookupHandbook: async () => book, onEvent: event => web.push(event),
+    lookupHandbook: async query => {
+      assert.equal(query, 'stack');
+      return book;
+    }, onEvent: event => web.push(event),
     provider: { name: 'fake', listModels: unused, complete: async request => {
       assert.doesNotMatch(JSON.stringify(request.messages), /Index|索引/);
+      if (request.messages.length === 1) {
+        assert.doesNotMatch(JSON.stringify(request.messages), /Guide passage|cG5n/);
+        return { kind: 'tool_calls', calls: [{ name: 'search_manual', arguments: { query: 'stack' }, id: 'find' }] };
+      }
       return { kind: 'tool_calls', calls: [{ name: 'ask_user', arguments: { question: '哪一层？' }, id: 'a' }] };
     } },
   });
-  const start = events.findIndex(e => e.type === 'tool_start' && e.id === 'original-handbook');
+  const start = events.findIndex(e => e.type === 'tool_start' && e.id === 'find');
   assert.notEqual(start, -1);
-  const manual = events[start + 1];
+  const manual = events.find(e => e.type === 'manual_context')!;
+  assert.ok(events.indexOf(manual) > start);
   assert.equal(manual.type, 'manual_context');
   assert.equal(manual.id, events[start].id);
+  assert.equal(manual.toolCallId, 'find');
+  assert.equal(manual.query, 'stack');
+  assert.equal(manual.phase, 'agent');
+  assert.equal(manual.iteration, 1);
   assert.equal(manual.fallback, 'vector_unavailable');
   assert.equal(manual.blocks[0].field, 'command');
   assert.equal(manual.blocks[0].bm25, 0);
   assert.equal(manual.blocks[0].score, undefined);
-  assert.equal(events[start + 2].type, 'tool_result');
+  const result = events.find(e => e.type === 'tool_result' && e.id === 'find')!;
+  assert.ok(events.indexOf(result) > events.indexOf(manual));
+  assert.deepEqual(result.result, book.summary);
   assert.equal(events.filter(e => e.type === 'manual_context').length, 1);
-  const request = events.find(e => e.type === 'model_context')!;
-  assert.deepEqual(request.messages[0].content.slice(1), book.parts);
+  const [first, second] = events.filter(e => e.type === 'model_context');
+  assert.equal(first.messages[0].content, '读数');
+  assert.deepEqual(second.messages[0], first.messages[0]);
+  assert.equal(second.messages.at(-1).toolCallId, 'find');
+  assert.deepEqual(second.messages.at(-1).content.slice(1), book.parts);
   assert.doesNotMatch(JSON.stringify(web), /Index|索引|passage|cG5n/);
   traceHandbook({ ...log, trace: false }, book, '不可见');
   assert.equal(events.filter(e => e.type === 'manual_context').length, 1);

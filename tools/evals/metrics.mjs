@@ -35,7 +35,9 @@ export function auditedClient(client, events) {
 
 const handbookIssues = new Set(['db_missing', 'db_incompatible', 'runtime_unavailable', 'vector_unavailable',
   'image_missing', 'image_invalid', 'image_budget', 'text_budget', 'no_hits', 'cancelled'])
-const originalLookup = data => data.id === 'original-handbook' && data.name === 'search_hp50g_manual'
+// Old sessions used a fixed call ID. Model-selected searches have provider-assigned IDs.
+const originalLookup = data => data.name === 'search_manual' ||
+  data.id === 'original-handbook' && data.name === 'search_hp50g_manual'
 
 // Save verifiable IDs and usage from local manual retrieval. Omit external filenames, images and error details.
 function handbookEvidence(result) {
@@ -50,7 +52,7 @@ function handbookEvidence(result) {
     .map(({ imageId, blocks, issue }) => ({ imageId, blocks: list(blocks).filter(blockId), ...(issue && { issue }) }))
   return {
     format: result.format, model: result.model === 'Qwen3-VL-Embedding-2B-8bit (MLX)' ? result.model : null,
-    mode: ['vector', 'text', 'none'].includes(result.mode) ? result.mode : null,
+    mode: ['vector', 'text', 'reference', 'none'].includes(result.mode) ? result.mode : null,
     issues: list(result.issues).filter(issue => handbookIssues.has(issue)),
     hits: list(result.hits).filter(blockId), blocks, figures,
     textBytes: bytes(result.textBytes), imageBytes: bytes(result.imageBytes),
@@ -126,6 +128,6 @@ export function summarizeEvents(events, { elapsedMs = null, keys = null } = {}) 
     tools: count(events, 'tool'), mcpCalls: calls.length, acceptedKeys: sum(accepted, 'count'), keys,
     phases, elapsedMs, modelMs: complete ? sum(models, 'durationMs') : null, mcpMs: sum(calls, 'durationMs'),
     toolMs: tools.length === count(events, 'tool') ? sum(tools, 'durationMs') : null,
-    retrievalMs: sum(tools.filter(e => (e.toolResult ?? e.toolError) === 'search_hp50g_manual'), 'durationMs'),
+    retrievalMs: sum(tools.filter(e => ['search_hp50g_manual', 'search_manual'].includes(e.toolResult ?? e.toolError)), 'durationMs'),
   }
 }

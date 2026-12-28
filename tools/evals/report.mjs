@@ -33,7 +33,8 @@ const toolNames = {
   get_capabilities: 'List tools', get_status: 'Status', press_keys: 'Press keys', hold_key: 'Hold key',
   read_display: 'LCD', read_display_text: 'Read display', read_stack: 'Read stack', read_printer: 'Paper output',
   cancel: 'Cancel', lock_input: 'Lock input', unlock_input: 'Release lock', enter_number: 'Enter number',
-  enter_rpn: 'RPN input', search_hp50g_manual: 'Search manual', prepare_calculator: 'Prepare', execute_plan: 'Execute plan',
+  enter_rpn: 'RPN input', search_hp50g_manual: 'Search manual', search_manual: 'Model-selected manual lookup',
+  prepare_calculator: 'Prepare', execute_plan: 'Execute plan',
 }
 const label = (table, key, fallback = 'Other') =>
   typeof key === 'string' && Object.hasOwn(table, key) ? table[key] : fallback

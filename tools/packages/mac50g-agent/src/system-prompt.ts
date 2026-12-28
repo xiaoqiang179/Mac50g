@@ -10,9 +10,9 @@ export function sequenceSystemPrompt(language?: Language, sandboxAvailable = fal
     'Distinguish questions from requests for action. Respect prohibitions, conditions, scope and counts. ' +
       'Never submit operations for a read-only request. Call ask_user first if a condition is unclear or an input is missing.',
     sandboxAvailable
-      ? 'First choose the device. For private experiments, program debugging, menu or key exploration, plots, ' +
+      ? 'For private experiments, program debugging, menu or key exploration, plots, ' +
         'and self-contained operations outside the foreground command table, call start_sandbox. ' +
-        'You can consult the manuals there. A sandbox cannot read or change foreground state. ' +
+        'A sandbox cannot read or change foreground state. ' +
         'If the user requires an unsupported foreground operation, pause the entire request. ' +
         'The remaining sequence rules apply to the foreground only.'
       : 'If any part requires manual Q&A, guided practice, stack clearing, storage, deletion or another unsupported action, ' +

@@ -3,7 +3,7 @@ import { isDeepStrictEqual as same } from 'node:util'
 import { runAssistant } from '../packages/mac50g-agent/dist/src/assistant.js'
 import { CalculatorSession } from '../packages/mac50g-agent/dist/src/calculator-session.js'
 import { createCheckpoint } from '../packages/mac50g-agent/dist/src/checkpoint.js'
-import { loadHandbook } from '../packages/mac50g-agent/dist/src/handbook.js'
+import { createHandbookLookup } from '../packages/mac50g-agent/dist/src/handbook.js'
 import { compileSequence } from '../packages/mac50g-agent/dist/src/sequence/compile.js'
 import { readSequenceSnapshot } from '../packages/mac50g-agent/dist/src/sequence/readback.js'
 import { proposedInputs } from '../packages/mac50g-agent/dist/src/sequence/source.js'
@@ -79,7 +79,7 @@ export async function runForeground({ intent, provider, log, language, options }
     let result, failure
     try {
       result = await runAssistant({
-        intent, provider, log, language, options, checkpoint: createCheckpoint(), lookupHandbook: loadHandbook,
+        intent, provider, log, language, options, checkpoint: createCheckpoint(), sandboxLookup: createHandbookLookup(),
         openCalculator: async () => isolated, sequenceReview: { confirm }, confirmClear: async () => false,
       })
     } catch (error) {

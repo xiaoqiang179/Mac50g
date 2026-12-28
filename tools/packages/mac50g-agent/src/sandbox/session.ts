@@ -6,11 +6,26 @@ import { SandboxFailure, type SandboxConnection } from './client.js';
 import { ApplicationCandidate, type SandboxApplication } from './application.js';
 import { evidenceFor, retainAlgebraicValue, verifyFrame, type NativeFrame, type SandboxEvidence, type Scope } from './receipt.js';
 import { checkpoint, empty, keyBatch, program } from './input.js';
+import type { SandboxContinuation } from './memory.js';
 import type { ToolCall } from '../providers/provider.js';
 
 // One instance per trusted local conversation. There is deliberately no operation for importing a copy.
 export class SandboxSession {
   private last?: Scope;
+  private previous?: { scope: Scope; facts: SandboxContinuation };
+
+  // Only a fresh native observation can establish continuity. Even in the
+  // same conversation a replaced or restarted ROM must not inherit facts.
+  recall(scope: Scope) {
+    const prior = this.previous;
+    if (prior && this.current(scope.task) && prior.scope.task < scope.task &&
+        prior.scope.instance === scope.instance && prior.scope.session === scope.session &&
+        prior.scope.revision === scope.revision) return prior.facts;
+  }
+
+  remember(scope: Scope, facts: SandboxContinuation) {
+    if (this.current(scope.task) && isDeepStrictEqual(this.last, scope)) this.previous = { scope, facts };
+  }
   private task = 0;
   private owner?: { conversation: string; task: number };
   private uncertain?: { conversation: string; task: number };
@@ -74,6 +89,7 @@ export class SandboxSession {
   async close() {
     if (this.retired) return;
     this.retired = true;
+    this.previous = undefined;
     await this.release();
   }
 

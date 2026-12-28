@@ -19,8 +19,9 @@ export function checkMaterial({ parts, summary }) {
   return { ids: summary.hits, figures: summary.figures.length, hash: digest(parts) }
 }
 
-// Use only frozen material for each case. Block follow-up searches, raw objects, paths and host identifiers in provider input.
-function bounded(provider, task, context, trace) {
+// A lookup is optional. Check the question and the exact originals in the
+// next tool result before allowing any provider request.
+function bounded(provider, task, lookup, trace) {
   let sent = 0
   const stop = code => {
     trace.stop = code
@@ -31,10 +32,16 @@ function bounded(provider, task, context, trace) {
     complete(request) {
       if (sent >= policy.maxRequests) stop('request_limit')
       const { messages, tools, system } = request
+      if (trace.stop) stop(trace.stop)
       const first = messages.find(m => m.role === 'user')?.content
-      if (!Array.isArray(first) || !first[0].text.includes(task.query) ||
-          !same(first.slice(-context.parts.length), context.parts)) stop('material_changed')
-      if (!tools.every(t => ['execute_sequence', 'read_calculator', 'read_recap', 'ask_user', 'pause_request']
+      if (first !== task.query) stop('material_changed')
+      if (lookup.pending) {
+        const last = messages.at(-1)
+        if (last?.role !== 'tool_result' || last.name !== 'search_manual' || !Array.isArray(last.content) ||
+            digest(last.content.slice(1)) !== lookup.pending) stop('material_changed')
+        lookup.pending = undefined
+      }
+      if (!tools.every(t => ['execute_sequence', 'read_calculator', 'read_recap', 'ask_user', 'pause_request', 'search_manual']
           .includes(t.name))) stop('wrong_tools')
       const payload = JSON.stringify({ messages, system, tools })
       if (/\/Users\/|\/private\/(?:tmp|var)\/|file:\/\/|nibblesBase64|rawBase64|DEEPSEEK_API_KEY|sk-[a-zA-Z0-9]{24,}/.test(payload)) {
@@ -101,13 +108,13 @@ function trialLog(trace, events) {
   } }
 }
 
-export async function trial({ task, mode, suite, english = false, provider, context, scratch, onHostReady, assistant = runAssistant }) {
+export async function trial({ task, mode, suite, english = false, provider, lookupHandbook, scratch, onHostReady, assistant = runAssistant }) {
   const { suites, policy } = rolloutPlan(english)
   if (mode !== 'sequence' || !['disabled', 'rom'].includes(suite) ||
       !suites[suite].some(t => same(t, task)) || (suite === 'rom' && assistant !== runAssistant)) {
     throw Error('Invalid scenario')
   }
-  const material = checkMaterial(context)
+  const lookup = {}
   const events = []
   const trace = { replies: [], opened: false, approvals: [], writes: [], edges: [] }
   const disabled = suite === 'disabled'
@@ -119,12 +126,18 @@ export async function trial({ task, mode, suite, english = false, provider, cont
       const result = await assistant({
         intent: task.query, checkpoint: createCheckpoint(), log: trialLog(trace, events),
         ...(english && { language: policy.language }),
-        provider: bounded(provider, task, context, trace),
+        provider: bounded(provider, task, lookup, trace),
         options: { vision: policy.vision, deviceAccess: disabled ? 'disabled' : 'enabled',
           maxIterations: policy.maxRequests, timeoutMs: policy.timeoutMs },
-        lookupHandbook: async query => {
-          if (query !== task.query) throw Error('Evaluation searches must use the exact case query')
-          return structuredClone(context)
+        lookupHandbook: async (query, signal) => {
+          try {
+            const context = await lookupHandbook(query, signal)
+            lookup.pending = digest(context.parts)
+            return context
+          } catch (error) {
+            if (!signal?.aborted) trace.stop = 'material_changed'
+            throw error
+          }
         },
         openCalculator: async () => {
           trace.opened = true
@@ -184,5 +197,5 @@ export async function trial({ task, mode, suite, english = false, provider, cont
   }
   const metrics = summarizeEvents(events,
     { elapsedMs: trace.elapsedMs, keys: trace.edges.filter(k => k.startsWith('>')).length })
-  return { id: task.id, mode, suite, ...(english && { planVersion: policy.version }), material, grade, metrics, trace }
+  return { id: task.id, mode, suite, ...(english && { planVersion: policy.version }), grade, metrics, trace }
 }

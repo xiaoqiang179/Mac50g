@@ -35,16 +35,26 @@ test('Explicit cancellation clears pending questions, preserves the original ans
   assert.deepEqual([row.status, row.route, row.reason, row.result], ['ok', 'sequence', 'cancelled', result]);
 });
 
-test('A task change during retrieval preserves the lookup and ends only the original run', async () => {
+test('A task change during retrieval records the attempted lookup and discards the stale source', async () => {
   const { params, checkpoint, events, end } = setup('计算 2+2');
-  const result = await runAssistant({ ...params, async lookupHandbook() {
+  const result = await runAssistant({ ...params, provider: { ...params.provider, async complete() {
+    return { kind: 'tool_calls', calls: [{ id: 'source', name: 'search_manual', arguments: { query: 'ADD' } }] };
+  } }, async lookupHandbook() {
     checkpoint.sequence.enter();
-    return emptyHandbook([]);
+    const stale = emptyHandbook([]);
+    stale.parts.push({ type: 'text', text: 'stale-source-marker' });
+    return stale;
   } });
-  assert.deepEqual(result, localAnswer('任务已变更，未发送按键。'));
-  assert.ok(events.some(e => e.type === 'tool_result' && e.name === 'search_hp50g_manual'));
+  assert.equal(result.status, 'rejected');
+  assert.equal(result.verified, false);
+  assert.deepEqual(result.keys, []);
+  assert.equal(events.filter(e => e.type === 'model_request').length, 1);
+  assert.ok(events.some(e => e.type === 'tool_start' && e.name === 'search_manual'));
+  assert.ok(events.some(e => e.type === 'tool_result' && e.id === 'source' && e.error));
+  assert.ok(!events.some(e => e.type === 'manual_context'));
+  assert.doesNotMatch(JSON.stringify(events), /stale-source-marker/);
   const row = end();
-  assert.deepEqual([row.status, row.route, row.reason, row.result], ['ok', 'sequence', 'task_changed', result]);
+  assert.deepEqual([row.status, row.route, row.result], ['ok', 'sequence', result]);
 });
 
 test('Resuming an empty task records one rejection', async () => {

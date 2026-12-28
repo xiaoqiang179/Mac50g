@@ -174,7 +174,7 @@ test('send only English user turns and their own history and bind planning repor
   const { output, failed } = await runBatch(params)
   assert.equal(failed, 0)
   assert.equal(params.host.mock.callCount(), 0)
-  assert.deepEqual(queries, [...en.cases.values()].flatMap(c => c.prompts))
+  assert.deepEqual(queries, [], 'Pausing a request must not trigger a handbook search')
   assert.equal(requests.length, 22)
   const data = read(output)
   assert.equal(data.lock, en.lock)
@@ -206,7 +206,7 @@ test('send only English user turns and their own history and bind planning repor
   const html = renderReport(output)
   assert.match(html, /Suite · quick-en · English/)
   assert.match(html, /Trials run 20 \/ 20.*Overall success rate · Unscored/)
-  assert.ok(!html.includes(queries[0]))
+  assert.ok(!html.includes(en.cases.values().next().value.prompts[0]))
 
   const ids = ['basic-01']
   const other = await runBatch({ ...params, suite: 'quick', ids, provider: {

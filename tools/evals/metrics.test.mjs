@@ -24,6 +24,25 @@ test('first-turn manual retrieval keeps only verifiable IDs, pages and usage wit
   assert.deepEqual([metrics.requests, metrics.tools, metrics.retrievalMs], [0, 1, 12])
 })
 
+test('time model-selected searches and reference pages without saving the request or the document', () => {
+  const events = []
+  const log = evaluationLog(events)
+  for (const [id, mode] of [['call-a', 'vector'], ['call-b', 'reference']]) {
+    const tool = { id, phase: 'agent', name: 'search_manual' }
+    log.write('tool_start', { ...tool, args: { query: 'private request' } })
+    log.write('tool_result', { ...tool, durationMs: 9, result: {
+      format: 'original-v1', mode, hits: ['G277'], parts: [{ text: 'private original' }],
+      blocks: [{ id: 'G277', pdf: '/private.pdf', startPage: 312, endPage: 313 }],
+    } })
+  }
+  assert.deepEqual(events.filter(e => e.handbook).map(e => e.handbook.mode), ['vector', 'reference'])
+  assert.deepEqual(events[3].handbook.blocks, [{ id: 'G277', startPage: 312, endPage: 313 }])
+  assert.doesNotMatch(JSON.stringify(events), /private/)
+  const metrics = summarizeEvents(events)
+  assert.deepEqual([metrics.requests, metrics.tools, metrics.retrievalMs], [0, 2, 18])
+  assert.equal(summarizeEvents([]).retrievalMs, 0)
+})
+
 test('omit summaries for other tools, name collisions and prior versions and reject invalid values even in allowed fields', () => {
   const events = []
   const log = evaluationLog(events)

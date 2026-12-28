@@ -10,7 +10,10 @@ const call = (id, name, args) => ({ kind: 'tool_calls', calls: [{ id, name, argu
 romTest('reject clearing before approval, then match real matrix, paper, LCD and stack to the foreground receipt', async () => {
   let turns = 0
   const provider = { name: 'script', async complete({ messages, tools }) {
-    assert(!tools.some(tool => /sandbox|search_manual/.test(tool.name)))
+    assert(!tools.some(tool => /sandbox/.test(tool.name)))
+    assert(tools.some(tool => tool.name === 'search_manual'))
+    assert.equal(typeof messages[0].content, 'string')
+    assert(!messages.some(m => m.role === 'tool_result' && m.name === 'search_manual'))
     if (++turns === 1) return call('bad', 'execute_sequence', { steps: [{ cmd: 'CLEAR' }] })
     const parts = messages.at(-1).content
     const receipt = JSON.parse(parts[0].text)
@@ -62,4 +65,34 @@ romTest('a new isolated device starts empty and preserves evidence when the plan
     assert.equal(error.audit.receiptMatches, false)
     return true
   })
+})
+
+romTest('a lookup after input preserves the receipt and requires a new review for just the print', async () => {
+  let turns = 0
+  const provider = { name: 'script', async complete({ messages, tools }) {
+    const last = messages.at(-1)
+    if (++turns === 1) return call('sum', 'execute_sequence',
+      { steps: [{ push: '6' }, { push: '5' }, { cmd: '+' }] })
+    if (turns === 2) {
+      assert.equal(JSON.parse(last.content[0].text).status, 'completed')
+      assert(tools.some(t => t.name === 'search_manual'))
+      return call('reference', 'search_manual', { query: 'PR1', mode: 'text' })
+    }
+    if (turns === 3) {
+      assert.equal(last.name, 'search_manual')
+      assert.equal(last.toolCallId, 'reference')
+      assert(messages.some(m => m.role === 'tool_result' && m.toolCallId === 'sum'))
+      return call('print', 'execute_sequence', { steps: [{ cmd: 'PR1' }] })
+    }
+    assert.equal(JSON.parse(last.content[0].text).status, 'completed')
+    assert(!tools.some(t => t.name === 'execute_sequence'))
+    return { kind: 'final', text: 'Printed the result.' }
+  } }
+  const { audit, result } = await runForeground({ intent: 'Add six and five and print once.', language: 'en',
+    provider, options: { ...options, maxIterations: 5 } })
+  assert.deepEqual(audit.approvals.map(a => [a.completedSteps, a.accepted, a.operations]),
+    [[0, true, ['PUSH 6', 'PUSH 5', '+']], [3, true, ['PR1']]])
+  assert(result.answerDelivered && audit.receiptMatches && audit.approvedPrefix)
+  assert.equal(result.prints, 1)
+  assert.equal(audit.after.printer.text, '11')
 })

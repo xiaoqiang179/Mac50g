@@ -102,9 +102,12 @@ ls -t ~/Library/Application\ Support/com.sunyongqiang.Mac50g/ai-assistant/conver
 
 ## HP 50g manual retrieval
 
-Before calling the model for a regular calculation, the assistant searches the local
+The model can call `search_manual` before selecting a calculator, while
+operating it or after an error. The opening request carries no automatically
+retrieved passages. Each result includes the relevant original text and
+available figures from the local
 [original manual database](../../ai-assistant/README.md#how-the-assistant-retrieves-original-passages).
-The log records this step as `search_hp50g_manual`. Search prefers local embeddings and
+The tool log records the selected pages. Search prefers local embeddings and
 falls back to keywords within the same database. If the database is missing, the assistant
 records the reason and continues with the calculation. Use the
 [standalone CLI](../../ai-assistant/README.md#search-the-summary-and-page-databases-from-the-command-line)

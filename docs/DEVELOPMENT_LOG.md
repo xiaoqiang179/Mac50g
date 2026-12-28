@@ -1529,3 +1529,10 @@ Append corrections with a clear reference to the original claim. See the
 
 - Recognize manual results before or after device selection, including adjacent blocks and page references. Keep earlier automatic and private trace records readable. Show page counts for history without replacing the latest measured LCD or granting device access.
 - All 76 Web tests, Web type checking and the native trace suites passed. Replaying the long-task trace also exercised the redacted export.
+
+## 2026-12-28 — 0761 — Make manual lookup optional and preserve exploration evidence
+
+- Implement [A2](AI_AGENT_ARCHITECTURE.md#three-stage-implementation-plan). Send the request without attached manual passages. A shared search tool handles references, budgets, cancellation and summaries. It remains available before device selection and after operations. No search can authorize a write or switch the selected calculator.
+- Preserve the original request, linked clarifications and confirmed operations across compaction. Keep a bounded private history and expose six observations per page. Mark previous attempts as historical. Reuse a previous turn summary only after a fresh observation confirms the same private device. Keep provider replay pairs intact and live authority local.
+- Return specific feedback on rejected groups, argument errors, confirmed ROM errors and uncertain effects. No grouped proposal runs. Preserve the hard stop on combined foreground controls and writes. The tests include cancelled queries, lost print receipts, duplicate calls, stale state, long tasks and a pending clarification.
+- All 419 agent tests passed. The isolated debugger fixture reached the AppKit window through WebKit. The sidecar, scripted exploration, two-ROM approval and separate-document checks passed. Foreground checks covered a lookup between two approvals and a resume without reprinting. The independent 16-case ROM script passed all cases with 49 scripted replies and 16 explicit lookups.

@@ -81,14 +81,34 @@ export async function runSequence({ path, suite, ids, english = false, limit = I
   const queue = selected(suite, ids, english).filter(t => pending.has(rowKey(suite, t.id, mode))).slice(0, limit)
   let stopped
   let loading = Promise.resolve()
+  // Freeze each requested query independently. Different tasks may request
+  // different sources or proceed without opening the manual at all.
+  const materials = new Map()
+  function retain({ queryHash, hash }) {
+    if (materials.has(queryHash) && materials.get(queryHash) !== hash) throw Error('Retrieved material changed')
+    materials.set(queryHash, hash)
+  }
+  for (const row of rows) {
+    if (!Array.isArray(row.material?.lookups)) throw Error('Cannot append to a fixed-material batch')
+    for (const result of row.material.lookups) retain(result)
+  }
   async function executeTask(task, scratch) {
-    // Serialize local embedding to keep five Python processes from competing for unified memory.
-    const query = loading.then(() => stopped ? null : load(task.query))
-    loading = query.then(() => {}, () => {})
-    const context = await query
-    if (stopped) return
-    const { hash } = checkMaterial(context)
-    if (rows.some(r => r.id === task.id && r.material.hash !== hash)) throw Error('Retrieved material changed')
+    const lookups = []
+    function lookupHandbook(query, signal) {
+      // Serialize only model-selected embedding calls to bound memory across workers.
+      const pending = loading.then(async () => {
+        if (stopped) throw stopped
+        signal?.throwIfAborted()
+        const context = await load(query, signal)
+        signal?.throwIfAborted()
+        const record = { queryHash: digest(query), ...checkMaterial(context) }
+        retain(record)
+        lookups.push(record)
+        return context
+      })
+      loading = pending.then(() => {}, () => {})
+      return pending
+    }
     let upperMicroYuan = 0
     const provider = createMeter(delta => { upperMicroYuan += delta })
     provider.checkBudget()
@@ -99,16 +119,17 @@ export async function runSequence({ path, suite, ids, english = false, limit = I
     let started = false
     let row
     try {
-      row = await run({ task, mode, suite, english, provider, context: structuredClone(context), scratch,
+      row = await run({ task, mode, suite, english, provider, lookupHandbook, scratch,
         onHostReady: () => { started = true } })
     } catch (error) {
       if (suite === 'rom' && !started && !upperMicroYuan && run === trial) unlinkSync(pending)
       throw error
     }
-    if (row.material.hash !== hash || row.id !== task.id || row.mode !== mode || row.suite !== suite ||
+    if (row.id !== task.id || row.mode !== mode || row.suite !== suite ||
         row.planVersion !== task.planVersion) {
-      throw Error('Evidence does not match the case ID, material or execution path')
+      throw Error('Evidence does not match the case ID or execution path')
     }
+    row.material = { lookups }
     row.live = run === trial && load === loadHandbook && provider.name === policy.provider &&
       provider.model === policy.model
     row.upperMicroYuan = upperMicroYuan

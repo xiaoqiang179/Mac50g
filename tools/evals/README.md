@@ -246,6 +246,26 @@ Earlier runs retain their original scoring. Document an equivalent plot that nee
 Rerun `node tools/evals/s7-audit.mjs "$D" > "$D/report.json"`. Without reviews
 the audit withholds completion scores. Keep the logs, reviews and images private.
 
+### A2 exploration probes
+
+Use the [isolated live setup](#repeated-live-sandbox-evaluation) in a fresh
+private directory, with one shared ledger. The [A2 requests](s7-cases.mjs)
+are separate from the paired sample. Use `pilotbasic-1` with the foreground
+driver and `pilotchoice-1`, `pilotmode-1`, `pilotretry-1`, `pilotmemory-1` with
+the sandbox driver. The suffix permits three distinct attempts per request.
+Record every attempt, even a stop before any device call. Compare agent
+digests before grouping runs. Keep repeated diagnostics separate from A3.
+
+For each trace compare the first outbound message against the exact original
+request and check that no original passages were preloaded. Link searches
+to returned blocks and to their appearance in the next actual provider
+request. Count rejected proposals separately. For the long task compare
+the original RAND reading with the history tool response and final answer.
+Check that the value disappeared after restore, that RAND was not repeated
+and that neither the diagnostic nor the earlier reading became a current
+stack object. Verify the final stack, new tape and foreground isolation
+separately. An answer or correct final number alone cannot pass this review.
+
 ### Matched sandbox revisions
 
 See the [paired results and diagnostic reruns](S7_FOLLOWUP.md) for the
@@ -537,14 +557,14 @@ MAC50G_SEQUENCE_LANGUAGE=en node --test --test-concurrency=1 tools/evals/sequenc
   tests replay in a different session, forged client parameters, missing cases, and
   accidental attachment of an external model.
 - The [regular cases](sequence/assistant.smoke.mjs) enter through `runAssistant`. They
-  search the actual original manual database for each case and check the text, figures,
-  and receipts submitted on each turn. A missing database or unavailable vector search
+  explicitly request one manual search per case after a clean opening input and
+  check original text, figures and device receipts in later requests. A missing database or unavailable vector search
   is reported separately. Degraded retrieval never counts as a vector hit. The script
   submits predefined proposals and copies results from tool receipts. The controller
   uses [independent test targets](sequence/trial-fixtures.mjs) that it withholds from
   the model. The scorer separately checks raw objects, paper, LCD, and worker key
   transitions. Q12 runs in two segments. The second uses only `SWAP` and `RANK`. Expect
-  33 scripted responses, 76 steps, 205 stack level readings, 878 in-task key transitions,
+  49 scripted responses, 76 steps, 205 stack level readings, 878 in-task key transitions,
   and 7 prints across 16 cases.
 - The [fault cases](sequence/assistant-faults.smoke.mjs) cover resubmission after a wrong
   command, retaining actual values alongside a wrong answer, matrix reentry, forged raw key
