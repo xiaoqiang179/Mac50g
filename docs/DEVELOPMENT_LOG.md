@@ -1548,3 +1548,8 @@ Append corrections with a clear reference to the original claim. See the
 
 - Reserve eight fresh requests and two regressions for three repetitions per revision. Record the [protocol](../tools/evals/A3_PROTOCOL.md), builds, limits, expected observations and separate delivery criteria before calling the model. Keep the rubric out of the prompt.
 - Built both archived agents and native hosts independently. All five selection tests passed. The two arms share the same local ROM and handbook database. Live results remain pending.
+
+## 2026-12-28 — 0764 — Compare paired A3 outcomes and resource use
+
+- Aggregate independently reviewed outcomes per task and repetition. Keep new questions separate from regression checks. Include failures in timing and token totals, and report matched successful pairs separately.
+- Reject mismatched tasks, rounds, paths and contradictory judgments. Calculate repeatability and a two-sided sign-flip diagnostic by swapping all three observations of a task together. All five offline statistics tests passed.
