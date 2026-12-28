@@ -6,10 +6,19 @@ extension TraceEvent {
 
     var sandboxStage: String? {
         switch record["stage"].text {
-        case "start", "observe", "run", "program", "save", "restore", "restart", "manual", "finish":
+        case "start", "observe", "run", "program", "save", "restore", "restart", "manual", "history", "finish":
             return record["stage"].text
         default: return nil
         }
+    }
+
+    // History pages report counts only. They never establish a fresh device reading.
+    var historyPage: String? {
+        let row = isSandbox ? record : result
+        guard let from = row["from"].int, let count = row["count"].int, let total = row["total"].int,
+              (1...64).contains(from), (0...6).contains(count), (0...64).contains(total),
+              count == 0 || from + count - 1 <= total else { return nil }
+        return L10n.app("debug.sandbox.historyPage", String(from), String(count), String(total))
     }
 
     var sandboxOutcome: String? {
@@ -46,6 +55,7 @@ struct TraceSandbox: Sendable {
 
     init(events: [TraceEvent]) {
         for event in events where event.isSandbox {
+            if event.label == "history" || event.label == "manual" { continue }
             let row = event.record
             // Usage includes cancelled work. Count physical key-down edges across all attempts instead.
             if case .array(let edges) = row["edges"] {
@@ -99,6 +109,7 @@ extension TraceReport {
         report.add(.failure, TraceText.translation(row["errorText"]) ?? event.error["message"].text)
         if let reason = TraceText.reason(row), reason != event.error["code"].text { report.add(.body, reason) }
         if let checkpoint = row["checkpoint"].text { report.add(.muted, L10n.app("debug.sandbox.checkpoint", checkpoint)) }
+        if event.label == "history" { report.add(.body, event.historyPage) }
         // Do not carry an older LCD, stack or paper receipt forward across unobserved actions.
         let readback = row["display"].exists || row["image"].exists || row.fields["stack"] != nil || row["printer"].exists
         if let image = row["image"]["data"]["$image"].text { report.add(.image, image) }

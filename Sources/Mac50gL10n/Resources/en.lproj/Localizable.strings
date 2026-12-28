@@ -89,6 +89,8 @@
 "debug.sandbox.restore" = "Restore";
 "debug.sandbox.restart" = "Restart";
 "debug.sandbox.manual" = "Manual lookup";
+"debug.sandbox.history" = "Read sandbox history";
+"debug.sandbox.historyPage" = "From entry %@  ·  %@ returned  ·  %@ total";
 "debug.sandbox.finish" = "Review result";
 "debug.sandbox.prompt" = "Prompt";
 "debug.sandbox.screenChanged" = "Screen changed";

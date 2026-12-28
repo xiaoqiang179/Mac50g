@@ -12,6 +12,36 @@ struct TraceSandboxTests {
         return reader.snapshot()
     }
 
+    @Test func manualLookupNeedsNoDeviceAndHistoryCannotAdvanceTheLCD() throws {
+        let manual = run("""
+        {"type":"tool_start","id":"m","name":"search_manual","phase":"agent","iteration":1}
+        {"type":"manual_context","toolCallId":"m","phase":"agent","iteration":1,"query":"private-topic","mode":"text"}
+        {"type":"tool_result","id":"m","name":"search_manual","phase":"agent","iteration":1,"result":{"mode":"text"}}
+        """)
+        let lookup = try #require(manual.events.first)
+        #expect(manual.sandbox.attempt == nil)
+        #expect(manual.title(lookup) == TraceText.label("search_hp50g_manual"))
+        #expect(TraceReport.summary(lookup, run: manual).lines.contains { $0.text == "private-topic" })
+        let trace = run("""
+        {"type":"sandbox_step","stage":"observe","role":"sandbox","attempt":1,"display":{"text":"prior"}}
+        {"type":"tool_start","id":"r","name":"read_history"}
+        {"type":"sandbox_step","toolCallId":"r","role":"sandbox","stage":"history","attempt":1,"status":"ok",\
+        "from":7,"count":3,"total":9,"entries":["private-history"]}
+        {"type":"tool_result","id":"r","name":"read_history","result":{"role":"sandbox","attempt":1,"status":"ok",\
+        "from":7,"count":3,"total":9}}
+        """)
+        #expect(trace.sandbox.latest == 0)
+        let event = try #require(trace.events.last)
+        let detail = L10n.app("debug.sandbox.historyPage", "7", "3", "9")
+        #expect(event.sandboxStage == "history")
+        #expect(trace.subtitle(trace.events[1]).contains(detail))
+        #expect(TraceReport.sandbox(event, run: trace).lines.contains { $0.text == detail })
+        let safe = String(decoding: try TraceExport.data(for: trace), as: UTF8.self)
+        #expect(safe.contains("read_history"))
+        #expect(!safe.contains("private-history"))
+        #expect(!safe.contains("\"total\""))
+    }
+
     @Test func evaluationAndAlgebraicReadingsStayOnTheirOwnPrivateFrames() throws {
         let trace = run("""
         {"type":"sandbox_step","attempt":1,"role":"sandbox","stage":"program","evaluation":{"depth":0,"body":"14 2 * -","position":1},"status":"error","outcome":"romError"}

@@ -31,6 +31,7 @@ struct TraceEvent: Sendable {
     var modelCall: Bool { type == "model_request" }
     var budgetBlocked: Bool { modelCall && reply["blocked"].text == "budget" }
     var tool: Bool { type == "tool_start" }
+    var manualLookup: Bool { tool && (label == "search_manual" || label == "search_hp50g_manual") }
     var arguments: TraceValue { proposal.exists ? proposal : record["args"] }
     var isFailure: Bool {
         error.exists || TraceRun.failed(status) ||

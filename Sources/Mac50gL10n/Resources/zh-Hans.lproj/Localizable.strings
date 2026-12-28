@@ -89,6 +89,8 @@
 "debug.sandbox.restore" = "恢复检查点";
 "debug.sandbox.restart" = "重新启动";
 "debug.sandbox.manual" = "查阅手册";
+"debug.sandbox.history" = "回查沙箱记录";
+"debug.sandbox.historyPage" = "从第 %@ 条起  ·  返回 %@ 条  ·  共 %@ 条";
 "debug.sandbox.finish" = "检查结果";
 "debug.sandbox.prompt" = "等待输入";
 "debug.sandbox.screenChanged" = "屏幕已改变";

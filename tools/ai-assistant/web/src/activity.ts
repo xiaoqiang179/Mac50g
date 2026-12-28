@@ -1,5 +1,5 @@
 import type { ActivityEntry, ChatMessage, Evidence, HistorySelection, RunPayload, SandboxEvidence, StreamEvent } from './types.js'
-import { buildToolRecord, isSandboxTool, sequenceStatus, validReadback } from './tool-summary.js'
+import { buildToolRecord, isManualTool, isSandboxTool, sequenceStatus, validReadback } from './tool-summary.js'
 
 // Merge only consecutive reasoning deltas. A tool call or a new model turn closes the current entry.
 export function finishActivity(entries: ActivityEntry[]): void {
@@ -13,7 +13,8 @@ export function finishRun(entries: ActivityEntry[]): void {
   for (const entry of entries) {
     if (entry.type !== 'tool' || entry.tool.status !== 'running') continue
     if (entry.tool.name === 'execute_sequence' || isSandboxTool(entry.tool.name)) entry.tool.status = 'unknown'
-    if (entry.tool.name === 'read_calculator' || entry.tool.name === 'read_recap') entry.tool.status = 'error'
+    if (entry.tool.name === 'read_calculator' || entry.tool.name === 'read_recap' ||
+      entry.tool.name === 'read_history' || isManualTool(entry.tool.name)) entry.tool.status = 'error'
   }
 }
 
@@ -104,7 +105,7 @@ export function completeMessage(message: ChatMessage, result: Extract<StreamEven
   if (!result.sandbox && !status && !verified && !mismatch && !readBack && displayText === undefined && !stack && !result.keys.length) {
     if (message.localOnly || result.toolCallCount === 0) return
     // resolve_turn counts as a call and manual searches are counted separately. Inspect the cards to detect a recap-only turn.
-    const calls = message.activity.flatMap(e => e.type === 'tool' && e.tool.name !== 'search_hp50g_manual' ? [e.tool] : [])
+    const calls = message.activity.flatMap(e => e.type === 'tool' && !isManualTool(e.tool.name) ? [e.tool] : [])
     if (calls.length === 1 && calls[0].name === 'read_recap' && calls[0].status === 'done') return
   }
   message.evidence = projectEvidence(result)
@@ -137,7 +138,7 @@ export function applyActivityEvent(entries: ActivityEntry[], event: StreamEvent)
     const entry = entries.find(e => e.type === 'tool' && e.tool.id === event.id
       && e.tool.name === event.name && e.tool.status === 'running')
     if (entry?.type !== 'tool') return
-    if (isSandboxTool(event.name)) {
+    if (isSandboxTool(event.name) || event.name === 'search_manual') {
       // The final evidence owns the LCD and tape. Progress cards never retain raw programs, frames or errors.
       entry.tool = buildToolRecord(event.id, event.name, event.error ? 'error' : 'done', event.result)
       return

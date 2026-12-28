@@ -127,9 +127,11 @@ struct TraceReport {
             }
             if response.exists && response["calls"].items.isEmpty && !response["text"].exists { report.fields(response) }
             if !event.reply.exists { report.add(.muted, L10n.app("debug.pending")) }
-        case "tool_start" where event.label == "search_hp50g_manual":
+        case "tool_start" where event.manualLookup:
             let context = run.events.first { $0.parent == event.id && $0.type == "manual_context" }
             report.manual(context?.record ?? event.result, query: event.arguments["query"].text)
+        case "tool_start" where event.label == "read_history":
+            report.add(.body, event.historyPage)
         case "manual_context":
             report.manual(row)
         case "tool_start":

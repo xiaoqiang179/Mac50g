@@ -20,10 +20,23 @@ export function toolStatusLabel(status: ToolStatus): string {
 }
 
 const sandboxTools = new Set(['start_sandbox', 'read_sandbox', 'sandbox_keys', 'sandbox_program',
-  'sandbox_checkpoint', 'search_manual', 'finish_sandbox'])
+  'sandbox_checkpoint', 'read_history', 'finish_sandbox'])
 
 export function isSandboxTool(name: string): boolean {
   return sandboxTools.has(name)
+}
+
+export function isManualTool(name: string): boolean {
+  return name === 'search_manual' || name === 'search_hp50g_manual'
+}
+
+function historyPage(result: unknown) {
+  const { from, count, total } = asRecord(result)
+  if (typeof from !== 'number' || !Number.isSafeInteger(from) || from < 1 || from > 64 ||
+    typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0 || count > 6 ||
+    typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0 || total > 64 ||
+    (count && from + count - 1 > total)) return
+  return { from, count, total }
 }
 
 function sandboxProgress(result: unknown, error: boolean) {
@@ -166,7 +179,8 @@ function sequenceDetail(result: Record<string, unknown>, error?: string, errorTe
 }
 
 function handbookTitle(result: Record<string, unknown>): string {
-  return t(result.mode === 'vector' ? 'handbookVector' : result.mode === 'text' ? 'handbookText' : 'handbookNone')
+  return t(result.mode === 'vector' ? 'handbookVector' : result.mode === 'text' ? 'handbookText'
+    : result.mode === 'reference' ? 'handbookReference' : 'handbookNone')
 }
 
 function manualPages(blocks: unknown) {
@@ -210,6 +224,8 @@ export function toolDetail(name: string, result: unknown, error?: string, errorT
     case 'read_recap':
       if (error || typeof r.available !== 'boolean') return t('recapFailed')
       return t(r.available ? 'recapFound' : 'recapEmpty')
+    case 'search_manual':
+      return r.format === 'original-v1' ? handbookDetail(r) : ''
     case 'search_hp50g_manual': {
       if (r.format === 'original-v1') return handbookDetail(r)
       const passages = Array.isArray(r['results']) ? r['results'].map(asRecord) : []
@@ -232,8 +248,32 @@ export function buildToolRecord(
   status: ToolCallRecord['status'],
   result?: unknown,
 ): ToolCallRecord {
-  if (isSandboxTool(name)) {
+  // Earlier private lookups emitted sandbox progress. Current searches use
+  // the same original-source summary before and after device selection.
+  if (name === 'search_manual' && asRecord(result).role !== 'sandbox') {
+    const raw = asRecord(result)
+    const original = raw.format === 'original-v1'
+    const summary = original ? {
+      mode: raw.mode, blocks: manualPages(raw.blocks), issues: raw.issues,
+      figures: Array.isArray(raw.figures) ? raw.figures.map(f => ({ issue: !!asRecord(f).issue })) : [],
+    } : undefined
+    const rejected = raw.status === 'rejected'
+    return {
+      id, name, status: status === 'running' ? status : rejected ? 'rejected' : !original ? 'error' : status,
+      get title() { return summary ? handbookTitle(summary) : toolTitle(name) },
+      get detail() { return summary ? handbookDetail(summary) : '' },
+    }
+  }
+  if (isSandboxTool(name) || name === 'search_manual') {
     const progress = status === 'running' ? undefined : sandboxProgress(result, status === 'error')
+    if (name === 'read_history') {
+      const page = historyPage(result)
+      return {
+        id, name, status: progress?.status === 'done' && !page ? 'error' : progress?.status ?? status,
+        get title() { return toolTitle(name) },
+        get detail() { return progress?.status === 'done' && page ? t('historyPage', page.from, page.count, page.total) : '' },
+      }
+    }
     return {
       id, name, status: progress?.status ?? status,
       get title() { return toolTitle(name) },

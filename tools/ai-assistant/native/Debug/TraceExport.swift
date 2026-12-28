@@ -6,7 +6,7 @@ enum TraceExport {
     run_start run_end session_context agent_setup agent_decision model_request model_response model_error
     model_context model_outbound manual_context tool_start tool_result sequence_stage device_step mcp_call
     confirmation_result log_serialize_error sequence legacy calculator no-device unavailable recap resume clear clarify
-    search_hp50g_manual execute_sequence read_calculator finish_task pause_request ask_user
+    search_hp50g_manual search_manual read_history execute_sequence read_calculator finish_task pause_request ask_user
     schema compile draft approval review permissions evidence_budget preflight recheck recheck_read task_context
     connect list_tools baseline baseline_lock baseline_read baseline_unlock passive_read write_lock write_unlock
     wake_lock wake_recheck wake_send wake_read wake_unlock shutdown unverified_shutdown
@@ -57,7 +57,7 @@ enum TraceExport {
         result["reason"] = event.confirmationSource?.rawValue ?? tag(row["reason"].text)
         result["error"] = tag(event.error["code"].text)
         result["executed"] = event.result["executed"].int
-        result["total"] = event.result["total"].int
+        if event.label != "read_history" { result["total"] = event.result["total"].int }
         // Keep missing, confirmed unsent, and possibly sent distinct. A Boolean false cannot encode all three.
         if let sent = event.error.fields["inputSent"] ?? row.fields["inputSent"] {
             if let value = sent.flag { result["inputSent"] = value }

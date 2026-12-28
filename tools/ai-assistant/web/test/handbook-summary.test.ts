@@ -1,14 +1,55 @@
 import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
-import { applyActivityEvent } from '../src/activity.js'
+import { applyActivityEvent, finishRun } from '../src/activity.js'
 import { language } from '../src/i18n.js'
-import { buildToolRecord, toolDetail } from '../src/tool-summary.js'
+import { buildToolRecord, isSandboxTool, toolDetail } from '../src/tool-summary.js'
 import type { ActivityEntry } from '../src/types.js'
 
 const name = 'search_hp50g_manual'
 const event = { name, id: 'original-handbook', args: { query: 'RANM' } }
 const format = 'original-v1'
 beforeEach(() => { language.value = 'zh-Hans' })
+
+test('model-selected lookups show citations before any device selection and keep private details off the card', () => {
+  const entries: ActivityEntry[] = []
+  const lookup = { ...event, name: 'search_manual' }
+  assert.equal(isSandboxTool(lookup.name), false)
+  applyActivityEvent(entries, { type: 'tool_start', ...lookup })
+  applyActivityEvent(entries, { type: 'tool_result', ...lookup, result: {
+    format, mode: 'reference', blocks: [{ id: 'G277', startPage: 312, endPage: 312, original: 'private-text' }],
+    figures: [{ imageId: 'private-image' }], issues: ['/private/path'],
+  } })
+  const entry = entries[0]
+  assert.ok(entry.type === 'tool')
+  assert.equal(entry.tool.status, 'done')
+  assert.equal(entry.tool.title, '手册原文 · 按页查阅')
+  assert.match(entry.tool.detail, /原文 1 块 · 插图 1 张\nG277 · PDF 第 312 页/)
+  language.value = 'en'
+  assert.equal(entry.tool.title, 'Manual · Page lookup')
+  assert.doesNotMatch(JSON.stringify(entry), /private|Attempt|Sandbox/)
+  applyActivityEvent(entries, { type: 'tool_start', ...lookup })
+  applyActivityEvent(entries, { type: 'tool_result', ...lookup,
+    result: { status: 'rejected', error: { code: 'invalidReference' } } })
+  const rejected = entries.at(-1)
+  assert.ok(rejected?.type === 'tool')
+  assert.equal(rejected.tool.status, 'rejected')
+  applyActivityEvent(entries, { type: 'tool_start', ...lookup })
+  finishRun(entries)
+  const partial = entries.at(-1)
+  assert.ok(partial?.type === 'tool' && partial.tool.status === 'error')
+})
+
+test('history reports a bounded page summary without copying old device data', () => {
+  const result = { role: 'sandbox', attempt: 2, status: 'ok', from: 7, count: 3, total: 9,
+    entries: ['private-history'], confirmed: [['injected']] }
+  const card = buildToolRecord('h', 'read_history', 'done', result)
+  assert.equal(card.title, '回查沙箱记录')
+  assert.equal(card.detail, '从第 7 条起 · 返回 3 条 · 共 9 条')
+  language.value = 'en'
+  assert.equal(card.detail, 'From entry 7 · 3 returned · 9 total')
+  assert.doesNotMatch(JSON.stringify(card), /private-history|injected/)
+  assert.equal(buildToolRecord('x', 'read_history', 'done', { ...result, count: 4 }).status, 'error')
+})
 
 test('count only included excerpts and images and refresh the summary after a language change', () => {
   const entries: ActivityEntry[] = []

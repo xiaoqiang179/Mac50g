@@ -1524,3 +1524,8 @@ Append corrections with a clear reference to the original claim. See the
 
 - Reserve five A2 prompts outside the historical and paired S7 sets. Exercise a direct calculation, a menu, a debugging task with pages, an open choice of method and a longer experiment with a discarded random observation.
 - The model receives only the user request. No solution, search order or expected value is injected. Check device routing before provider access. The four case and isolation tests passed.
+
+## 2026-12-28 — 0760 — Show model-selected manual searches and private history reads
+
+- Recognize manual results before or after device selection, including adjacent blocks and page references. Keep earlier automatic and private trace records readable. Show page counts for history without replacing the latest measured LCD or granting device access.
+- All 76 Web tests, Web type checking and the native trace suites passed. Replaying the long-task trace also exercised the redacted export.

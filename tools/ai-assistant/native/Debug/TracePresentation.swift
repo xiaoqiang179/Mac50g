@@ -13,6 +13,8 @@ enum TraceText {
 
     static func label(_ value: String) -> String {
         switch value {
+        case "search_manual": return L10n.app("debug.search_hp50g_manual")
+        case "read_history": return L10n.app("debug.sandbox.history")
         case "run_start", "run_end", "session_context", "agent_setup", "agent_decision", "model_request",
              "model_outbound", "model_context", "manual_context", "search_hp50g_manual", "confirmation_result",
              "evidence", "task_context", "sequence_rejected", "finish", "approval", "schema", "compile", "draft",
@@ -131,8 +133,10 @@ extension TraceRun {
         case "model_request":
             let usage = event.reply["modelMetrics"]["usage"]
             suffix = usage.exists ? "↑ \(TraceText.count(usage["inputTokens"].int))   ↓ \(TraceText.count(usage["outputTokens"].int))" : status
-        case "tool_start" where event.label == "search_hp50g_manual":
-            suffix = event.result["mode"].text
+        case "tool_start" where event.manualLookup:
+            suffix = event.result["mode"].text ?? short ?? status
+        case "tool_start" where event.label == "read_history":
+            suffix = event.historyPage ?? short ?? status
         case "tool_start" where event.result["total"].exists:
             suffix = "\(event.result["executed"].display)/\(event.result["total"].display)  \(short ?? status)"
         case "mcp_call": suffix = "MCP  " + status
