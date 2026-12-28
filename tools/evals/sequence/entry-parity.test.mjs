@@ -118,7 +118,8 @@ for (const [index, c] of cases.entries()) test(`HTTP/SSE and full evaluation agr
   const server = await startWebServer({ ...options(), sequenceTrial, createProvider: () => web.provider,
     createMCPClient: () => web.client, lookupHandbook: web.lookupHandbook })
   t.after(() => server.close())
-  const events = await eventsFor(server, c.intent)
+  // Both simulated transports must opt into the same image policy for this comparison.
+  const events = await eventsFor(server, c.intent, { vision: true })
   const row = { rep: 1, turns: [{}] }
   const evidence = await trial(task(c.intent), row, evaluation.provider, {
     sequenceTrial, host: evaluation.host, lookupHandbook: evaluation.lookupHandbook,

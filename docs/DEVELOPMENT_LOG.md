@@ -1697,3 +1697,8 @@ Append corrections with a clear reference to the original claim. See the
 - Join the first catalog request for a restored model before submitting after launch. Preserve typed and tested IDs if listing fails. Recheck endpoint, credential, selected ID and options after waiting.
 - Keep the user's draft and sharing choice when history admission fails. Do not advance the sharing boundary or resubmit automatically.
 - All 95 page tests and the web type check passed offline.
+
+## 2026-12-28 — 0790 — Compare explicit media policy and typed program receipts
+
+- Set equivalent image permissions for both offline transports in the parity test. Check Swift reply fields using the decoded wire model, including optional program evaluation and algebraic evidence. The prior duplicate list omitted evaluation evidence.
+- The evaluation suite passed 202 checks with three optional host cases skipped. The previously failing clean-machine isolation check passed against a separate HP 50g ROM build and confirmed the program evaluation depth.

@@ -216,6 +216,8 @@ final class SandboxAgentTests: XCTestCase {
         let program = try await client.call("program", ["operation": "enter", "text": "2 3 + PR1"])
         XCTAssertEqual(program.outcome, "completed")
         let result = try await client.call("program", ["operation": "evaluate"])
+        XCTAssertEqual(result.evaluation?.depth, 0)
+        XCTAssertNotNil(result.evaluation?.position)
         XCTAssertEqual(result.stack, [Data([4, 1, 6, 2, 0, 7, 0, 0, 0, 0, 5, 0])])
         XCTAssertEqual(result.paper, Data("5\r\n".utf8))
         XCTAssertEqual(result.paperID, restored.paperID)
@@ -336,11 +338,17 @@ final class SandboxAgentTests: XCTestCase {
     #endif
 }
 
-private struct Reply: Decodable {
-    struct Display: Decodable {
+private struct Reply: Codable {
+    struct Display: Codable {
         let kind: SandboxDisplay.Kind
         let text: String
     }
+    struct Evaluation: Codable {
+        let position, depth: Int
+        let body: String?
+    }
+    let evaluation: Evaluation?
+    let algebraicValue: String?
     let role, conversation, instance, session, outcome: String
     let task, revision, sequence, requested, submitted: Int
     let confirmed: [[HP50gKey]]
@@ -382,12 +390,12 @@ private final class Client {
     func call(_ action: String, _ fields: [String: Any] = [:]) async throws -> Reply {
         let data = try await send(action, fields)
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        let allowed = ["role", "conversation", "task", "instance", "session", "revision", "sequence",
-                       "outcome", "stop", "checkpoint", "usage", "requested", "submitted", "confirmed",
-                       "edges", "display", "png", "stack", "paper", "paperID", "paperText", "paperLines",
-                       "graphicsLines", "legends"]
-        XCTAssertTrue(Set(object.keys).isSubset(of: allowed))
         let reply = try JSONDecoder().decode(Reply.self, from: data)
+        // Detect extra top-level data against the decoded wire type, including
+        // optional evidence that appears only on an actual program evaluation.
+        let encoded = try JSONEncoder().encode(reply)
+        let expected = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertEqual(Set(object.keys), Set(expected.keys))
         XCTAssertEqual(reply.conversation, conversation)
         XCTAssertEqual(reply.task, task)
         XCTAssertGreaterThan(reply.sequence, 0)
