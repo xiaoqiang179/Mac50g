@@ -1495,3 +1495,8 @@ Append corrections with a clear reference to the original claim. See the
 - Document the [model-directed loop](AI_AGENT_ARCHITECTURE.md#model-directed-agent-loop) for foreground and sandbox turns. A complete text response can end the conversation turn. The host retains device evidence, authorization, recovery state and independent handoff checks.
 - Define [A1–A3](AI_AGENT_ARCHITECTURE.md#three-stage-implementation-plan) for retiring mandatory closing calls and startup goals, enabling on-demand lookup and recovery, and comparing live behavior against the current baseline. Keep the earlier S7 results and release checks.
 - Documentation only. All three stages remain pending. The running agent still requires structured closing calls. All 12 documentation checker tests, the language and local link checks, and `git diff --check` passed.
+
+## 2026-12-28 — 0755 — Require a normal provider stop for text delivery
+
+- Reject tool-only termination without a valid call, including a stream that already emitted prose. Keep narration provisional when a tool arrives. Fail closed on provider abort even if the caller did not initiate it.
+- All 18 SDK tests passed on the isolated baseline plus this change. The new HTTP fixture covers normal text, mixed output, blank text, an empty tool response and a disconnect. The agent loop still requires the previous closing tools at this point.

@@ -92,12 +92,18 @@ export async function streamCompletion(
   });
 
   let usage: ModelUsage | undefined;
+  // Never promote narration to an answer if a tool was announced but not assembled.
+  let toolStarted = false;
   for await (const part of result.fullStream) {
     if (part.type === 'error') {
       throwIfAborted(request.signal);
       throw streamError(part.error);
     }
-    if (part.type === 'abort') throwIfAborted(request.signal);
+    if (part.type === 'abort') {
+      throwIfAborted(request.signal);
+      throw new ModelError('model_request_failed');
+    }
+    if (part.type === 'tool-input-start' || part.type === 'tool-call') toolStarted = true;
     if (part.type === 'finish-step') {
       usage = reportedUsage(name, part.usage);
       request.callbacks?.onModelFinish?.(part.finishReason === 'length', usage);
@@ -116,6 +122,9 @@ export async function streamCompletion(
   const receipt = await result.response;
   if (receipt.modelId) requireModel(name, receipt.modelId, needsVision);
   const proposals = await result.toolCalls;
+  if (!proposals.length && (reason !== 'stop' || toolStarted)) {
+    throw new ModelProposalError('expected_one_call', usage);
+  }
   const offered = new Set(request.tools.map(t => t.name));
   const calls = proposals.map(call => {
     const args = argumentsObject.safeParse(call.input);

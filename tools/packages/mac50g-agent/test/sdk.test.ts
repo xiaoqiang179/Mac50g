@@ -162,6 +162,27 @@ test("DeepSeek streams reasoning and text separately and replays reasoning_conte
   assert.equal((await body(1)).messages.at(-2).reasoning_content, "查屏");
 });
 
+test("Only a normal stop with visible text and no tool call delivers a model answer", async () => {
+  const { provider } = fixture("deepseek",
+    chat("stop", { content: "The display " }, { content: "shows GRD." }),
+    chat("tool_calls", { content: "Unfinished" }),
+    chat("stop", { content: "  " }),
+    chat("tool_calls", { content: "Progress" }, { tool_calls: [
+      { index: 0, id: "s1", type: "function", function: { name: screen.name, arguments: "{}" } },
+    ] }),
+    sse([{ choices: [{ index: 0, delta: { content: "Disconnected" } }] }]),
+  );
+  const answer = await provider.complete(prompt);
+  assert.equal(answer.kind, "final");
+  assert.equal(answer.text, "The display shows GRD.");
+  await assert.rejects(provider.complete(prompt), { code: "model_request_failed" });
+  await assert.rejects(provider.complete(prompt), { code: "model_request_failed" });
+  const action = await provider.complete(prompt);
+  assert.equal(action.kind, "tool_calls");
+  assert.equal(action.calls[0].name, screen.name);
+  await assert.rejects(provider.complete(prompt), { code: "model_request_failed" });
+});
+
 test("Reject partial output on truncation", async () => {
   await assert.rejects(fixture("openai", chat("length", { content: "4" })).provider.complete(prompt), { code: 'model_truncated', message: /output limit/ });
   const partial = claude("max_tokens", [{ type: "text", text: "" }, { type: "text_delta", text: "4" }]);
