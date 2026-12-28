@@ -56,6 +56,29 @@ test('Redact nested objects, private replay, errors, and argument strings withou
   assert.equal(JSON.parse(log.encode('run_end', {})).type, 'run_end');
 });
 
+test('Responses logs redact private blocks before indexing or attaching data and keep public effort and usage', () => {
+  const log = new TraceEncoder('example');
+  const hidden = 'private-'.repeat(100);
+  const data = 'iVBORw0KGgo=';
+  const line = log.encode('model_outbound', {
+    input: [{ type: 'reasoning', encrypted_content: hidden, content: [{ type: 'reasoning_text', text: hidden }] },
+      { type: 'item_reference', id: hidden }, { type: 'function_call_output', call_id: 'c1', output: [
+        { type: 'input_text', text: JSON.stringify({ reasoningEncryptedContent: hidden, value: 42 }) },
+        { type: 'input_image', image_url: 'data:image/png;base64,' + data },
+      ] }],
+    reasoning: { effort: 'medium', summary: hidden, encrypted_content: hidden }, previous_response_id: hidden,
+    metadata: { encrypted_content: hidden, itemId: hidden, reasoning: { effort: hidden }, reasoningTokens: 9 },
+  });
+  assert.doesNotMatch(line, /private-/);
+  const row = JSON.parse(line);
+  assert.deepEqual(row.reasoning, { effort: 'medium' });
+  assert.deepEqual(row.metadata, { reasoningTokens: 9 });
+  assert.equal(row.input[2].call_id, 'c1');
+  assert.deepEqual(JSON.parse(row.input[2].output[0].text), { value: 42 });
+  assert.equal(row.traceImages[row.input[2].output[1].image_url.$image], data);
+  assert.equal(row.traceTexts, undefined);
+});
+
 test('Reference complete JSON argument and receipt strings to preserve long matrices, number formats, and images', () => {
   const log = new TraceEncoder('example');
   const matrix = '[[ ' + '1 2 3 '.repeat(100) + ']]';
@@ -107,7 +130,8 @@ test('Mask full authorization headers, cookies, and credentials with spaces whil
     'Set-Cookie: session=private-5; Path=/', 'Proxy-Authorization: Digest user=private-6',
     'api_key="quoted private-7"', "access key = 'quoted private-8'", 'refresh_token=private-9',
     'error: {"reasoning_content":"private-10"}', 'reasoningText: private-11 private-12',
-    'input_lock_token: private-13', 'X-API-Key: private-14',
+    'input_lock_token: private-13', 'X-API-Key: private-14', 'issue encrypted_content: private-15',
+    'reasoningEncryptedContent=private-16',
   ]) {
     const line = log.encode('model_error', { error: { message: label + '\r\nHTTP 400' } });
     assert.doesNotMatch(line, /private-/);

@@ -139,9 +139,56 @@ test('Debug views omit reasoning signatures and hidden blocks and leave unreadab
   ]);
 });
 
+test('Responses traces distinguish public reasoning settings from private replay and keep tool-owned images', () => {
+  const { log, events } = capture();
+  const observe = traceModel(log, { phase: 'agent', iteration: 2 }, prompt, 0)!;
+  const output = { type: 'function_call_output', call_id: 'c1', output: [
+    { type: 'input_text', text: '123' }, { type: 'input_image', image_url: 'data:image/png;base64,AQID' },
+  ] };
+  const input = [
+    { role: 'user', content: [{ type: 'input_text', text: 'Read the screen.' }] },
+    { type: 'reasoning', id: 'private-id', encrypted_content: 'private-data', summary: ['private-summary'] },
+    { type: 'reasoning', content: [{ type: 'reasoning_text', text: 'private-reasoning' }] },
+    { type: 'function_call', name: 'read_calculator', arguments: '{}', call_id: 'c1' }, output,
+  ];
+  const tools = [{ type: 'function', name: 'read_calculator', parameters: { type: 'object', properties: {} } }];
+  observe(JSON.stringify({ model: 'sample', instructions: 'system', input, tools, stream: true, store: false,
+    reasoning: { effort: 'high', content: 'private-content' }, max_output_tokens: 16384,
+    parallel_tool_calls: false, previous_response_id: 'private-response', metadata: { credential: 'private-meta' } }));
+  const wire = events[1];
+  assert.deepEqual(wire.input, [input[0], { type: 'reasoning', omitted: true }, { type: 'reasoning', omitted: true },
+    input[3], output]);
+  assert.deepEqual(wire.reasoning, { effort: 'high' });
+  assert.equal(wire.instructions, 'system');
+  assert.equal(wire.max_output_tokens, 16384);
+  assert.equal(wire.parallel_tool_calls, false);
+  assert.equal(wire.store, false);
+  assert.deepEqual(wire.tools, tools);
+  assert.equal(wire.messages, undefined);
+  assert.doesNotMatch(JSON.stringify(events), /private-/);
+});
+
+test('Private replay reaches the provider and caller without reaching either log observer', async () => {
+  for (const trace of [true, false]) {
+    const { log, events } = capture();
+    const replay = { reasoningContent: 'private-reasoning' };
+    const messages: ConversationMessage[] = [...prompt.messages, { role: 'assistant', content: 'ok', toolCalls: [], replay }];
+    const result = await requestModel({
+      log: { ...log, trace },
+      provider: { name: 'fake', async listModels() { return []; }, async complete(request) {
+        assert.deepEqual(request.messages, messages);
+        return { kind: 'final', text: 'done', replay };
+      } },
+    }, { phase: 'agent', iteration: 2 }, { ...prompt, messages });
+    assert.deepEqual(result.response.replay, replay);
+    assert.equal(events.at(-1)?.response.text, 'done');
+    assert.doesNotMatch(JSON.stringify(events), /private-|replay/);
+  }
+});
+
 test('Concurrent calls isolate observers and preserve model traffic despite observer edits or exceptions', async () => {
   const sent: string[] = [];
-  const provider = createProvider('deepseek', { apiKey: 'test', fetch: async (_, init) => {
+  const provider = createProvider('deepseek', { apiKey: 'test', baseURL: 'https://offline.invalid', fetch: async (_, init) => {
     sent.push(JSON.parse(String(init?.body)).messages.at(-1).content);
     const data = { choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: 'stop' }] };
     return new Response('data: ' + JSON.stringify(data) + '\n\ndata: [DONE]\n\n',

@@ -1,5 +1,5 @@
 import { ModelError } from './providers/models.js';
-import { traceModel } from './context-trace.js';
+import { traceMessages, traceModel } from './context-trace.js';
 import type { AgentEvent } from './events.js';
 import { errorRecord, type ConversationLog } from './conversation-log.js';
 import type { LLMProvider, ModelUsage } from './providers/provider.js';
@@ -28,9 +28,7 @@ export async function requestModel(
   // Non-trace observers get the call linkage without the retrieved pages or figures.
   // Snapshot the array before appending further tool exchanges to the live loop.
   request.messages = request.messages.slice();
-  const messages = log?.trace ? request.messages : request.messages.map(m =>
-    m.role === 'tool_result' && m.name === 'search_manual' ? { ...m, content: '[manual]' } : m);
-  log?.write('model_request', { ...step, messages, thinking: true });
+  log?.write('model_request', { ...step, messages: traceMessages(request.messages, !!log.trace), thinking: true });
   const startedAt = Date.now();
   // Account for each request once on response or error. Track stream loss,
   // truncation, and tool parsing failures separately.
@@ -61,8 +59,9 @@ export async function requestModel(
       modelMetrics.responded = true;
       if (response.usage) modelMetrics.usage = response.usage;
     }
+    const { replay, ...publicResponse } = response;
     log?.write('model_response', {
-      ...step, response, modelMetrics, durationMs: Date.now() - startedAt,
+      ...step, response: publicResponse, modelMetrics, durationMs: Date.now() - startedAt,
       ...(streamedText ? { streamedText } : {}),
     });
     return { response, streamedText };

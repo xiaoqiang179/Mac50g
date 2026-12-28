@@ -362,23 +362,27 @@ struct TraceReport {
     }
 
     mutating func request(_ row: TraceValue) {
-        if row["system"].exists {
+        for key in ["system", "instructions"] where row[key].exists {
             add(.heading, L10n.app("debug.system"))
-            content(row["system"])
+            content(row[key])
         }
-        for (index, message) in row["messages"].items.enumerated() {
-            add(.heading, "\(index + 1)   " + (message["role"].text ?? "—").uppercased())
-            if case .array(let parts) = message["content"] {
+        if row.requestInput.text != nil { content(row.requestInput) }
+        for (index, message) in row.requestInput.items.enumerated() {
+            let label = message["role"].text ?? message["type"].text ?? "—"
+            add(.heading, "\(index + 1)   " + label.uppercased())
+            // Responses associates each tool's text and images with the same call_id in its output item.
+            let key = message.type == "function_call_output" ? "output" : "content"
+            if case .array(let parts) = message[key] {
                 for part in parts {
                     if part["text"].exists { content(part["text"]) }
-                    else if ["image", "image_url"].contains(part.type) { images(part) }
+                    else if ["image", "image_url", "input_image"].contains(part.type) { images(part) }
                     else { content(part, style: .code) }
                 }
-            } else { content(message["content"]) }
-            fields(message, excluding: ["role", "content"])
+            } else { content(message[key]) }
+            fields(message, excluding: ["role", key])
         }
         if row["tools"].exists { section("tools", row["tools"].formatted(), style: .code) }
-        fields(row, excluding: ["system", "messages", "tools"])
+        fields(row, excluding: ["system", "messages", "tools", "input", "instructions"])
     }
 
     static func context(_ event: TraceEvent, run: TraceRun) -> Self {
@@ -394,7 +398,7 @@ struct TraceReport {
             report.add(.title, run.title(model))
             let direct = event.type == "model_context" || event.type == "model_outbound"
             let outbound = run.transport(for: model, selection: event)
-            if outbound?.record["messages"].exists != true {
+            if outbound?.record.requestInput.exists != true {
                 report.add(.muted, L10n.app("debug.outboundMissing"))
             }
             let assembled = calls.last { $0.type == "model_context" }

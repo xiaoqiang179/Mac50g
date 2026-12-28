@@ -1565,3 +1565,8 @@ Append corrections with a clear reference to the original claim. See the
 - Complete [A3](../tools/evals/A3_RESULTS.md) with 60 isolated DeepSeek V4 Flash trials and 498 settled requests. Check the original LCDs, final replies, errors, manual references and paper. All six recorded cosine graphs matched independent replays and 100 sampled columns each.
 - On eight new questions the old and new builds completed 18/24 and 22/24. Most of the gain came from delivering correct device results previously blocked at closing. Median time fell 36.1% and mean token use fell 34.6%. The sample does not establish broader generalization.
 - Keep release acceptance pending. The new agent printed an extra value on a discarded branch and reported an unverified empty stack. Both builds reached all six regression targets, with 5/6 and 3/6 accurate answers. Two offline audits reproduced identical results. The evaluation suite passed 202 checks with three opt-in skips.
+
+## 2026-12-28 — 0767 — Display Responses requests in the Agent Debugger
+
+- Show Responses input, instructions, function outputs, attached images, limits and reasoning effort in request details and comparisons. Strip private replay before observers and redact reasoning items, encrypted fields and signatures on write and read.
+- The isolated trace changes passed 22 Node tests and 16 targeted Swift tests. The serial Swift trace suite passed with one opt-in skip. Parallel execution exposed a shared-language assertion in TraceSandboxTests. These fixtures check decoding and rendering data without sending a model request.

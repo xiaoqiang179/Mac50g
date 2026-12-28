@@ -4,6 +4,46 @@ import Mac50gL10n
 @testable import Mac50gAIAssistant
 
 struct TraceComparisonTests {
+    @Test func responsesContextShowsToolOutputAndEffortWhileHidingReplay() throws {
+        var reader = TraceReader()
+        let items = [
+            #"{"role":"user","content":[{"type":"input_text","text":"screen"}]}"#,
+            #"{"type":"reasoning","encrypted_content":"private-data","content":[{"type":"reasoning_text","text":"private-text"}]}"#,
+            #"{"type":"function_call","name":"read_calculator","call_id":"c1","arguments":"{}"}"#,
+            #"{"type":"function_call_output","call_id":"c1","output":[{"type":"input_text","text":"stack value"},{"type":"input_image","image_url":{"$image":"lcd"}}]}"#
+        ].joined(separator: ",")
+        let input = """
+        {"type":"model_request","eventId":1,"messages":[{"role":"user","content":"initial"}]}
+        {"type":"model_context","parentId":1,"messages":[{"role":"user","content":"assembled"}]}
+        {"type":"model_outbound","parentId":1,"attempt":1,"instructions":"device rules","input":[\(items)],"tools":[{"type":"function","name":"read_calculator"}],"store":false,"max_output_tokens":16384,"reasoning":{"effort":"medium","summary":"private-summary"},"reasoningEncryptedContent":"private-block","traceImages":{"lcd":"iVBORw0KGgo="}}
+        {"type":"model_response","parentId":1,"modelMetrics":{"usage":{"inputTokens":50,"outputTokens":13,"reasoningTokens":8}}}
+        """
+        reader.consume(Data(input.utf8))
+        let run = reader.snapshot()
+        let call = try #require(run.modelCalls.first)
+        let wire = try #require(run.baseline(near: call))
+        #expect(wire.fields["input"].items.count == 4)
+        #expect(wire.fields["store"].flag == false)
+        #expect(wire.fields["max_output_tokens"].int == 16384)
+        #expect(wire.fields["reasoning"]["effort"].text == "medium")
+        #expect(wire.fields["usage"]["reasoningTokens"].int == 8)
+        let context = TraceReport.context(call, run: run).lines
+        let lines = context.map(\.text)
+        #expect(lines.contains("device rules"))
+        #expect(lines.contains("screen"))
+        #expect(lines.contains("stack value"))
+        #expect(lines.contains { $0.contains("read_calculator") })
+        #expect(lines.contains { $0.contains("c1") })
+        #expect(context.contains { $0.style == .image && $0.text == "lcd" })
+        #expect(run.images["lcd"] != nil)
+        #expect(!lines.contains(L10n.app("debug.outboundMissing")))
+        let comparison = TraceReport.comparison(call, run: run, pinned: nil, mode: 2)
+        #expect(comparison.lines.contains { $0.style == .added && $0.text.contains("stack value") })
+        #expect(!run.events[2].record.formatted().contains("private-"))
+        let export = String(decoding: try TraceExport.data(for: run), as: UTF8.self)
+        #expect(!export.contains("private-") && !export.contains("stack value") && !export.contains("device rules"))
+    }
+
     @Test func explicitTransportSelectionDoesNotSubstituteTheLastRetry() throws {
         var reader = TraceReader()
         reader.consume(Data("""

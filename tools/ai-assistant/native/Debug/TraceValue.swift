@@ -12,6 +12,7 @@ enum TraceValue: Sendable, Equatable {
     var flag: Bool? { if case .bool(let value) = self { return value }; return nil }
     var exists: Bool { self != .null }
     var type: String { self["type"].text ?? "" }
+    var requestInput: TraceValue { type == "model_outbound" && self["input"].exists ? self["input"] : self["messages"] }
 
     fileprivate var json: Any {
         switch self {
@@ -48,6 +49,7 @@ struct TraceDecoder {
     private static let privateFields: Set<String> = [
         "apikey", "accesskey", "authorization", "proxyauthorization", "headers", "cookie", "setcookie", "signature", "replay",
         "reasoning", "reasoningcontent", "reasoningtext", "thoughtsignature", "thinkingcontent", "token",
+        "encryptedcontent", "reasoningencryptedcontent", "itemid", "previousresponseid",
         "locktoken", "inputlocktoken", "controlsocket", "socketpath", "accesstoken", "refreshtoken", "secret",
         "credential", "credentials", "password", "permit", "authority", "approvaltoken", "baseurl", "nibblesbase64"
     ]
@@ -55,7 +57,7 @@ struct TraceDecoder {
     private static let standalone = try! NSRegularExpression(
         pattern: #"\b(?:bearer\s+|sk-)[a-zA-Z0-9._~+/=-]+"#, options: .caseInsensitive)
     private static let assignments = [
-        #"(?<![a-z0-9])(?:(?:proxy[ _-]?)?authorization|(?:set[ _-]?)?cookie|reasoning[ _-]?(?:content|text)|thinking[ _-]?content)[\\"']*[ \t]*[:=][^\r\n]+"#,
+        #"(?<![a-z0-9])(?:(?:proxy[ _-]?)?authorization|(?:set[ _-]?)?cookie|reasoning[ _-]?(?:content|text)|(?:reasoning[ _-]?)?encrypted[ _-]?content|thinking[ _-]?content)[\\"']*[ \t]*[:=][^\r\n]+"#,
         #"(?<![a-z0-9])(?:api[ _-]?key|access[ _-]?key|password|(?:(?:(?:input[ _-]?)?lock|access|approval|refresh)[ _-]?)?token|signature|secret|credentials?)[\\"']*[ \t]*[:=][ \t]*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;&}\]]+)"#,
         #"https?://[^\s/]+@[^\s]+"#
     ].map { try! NSRegularExpression(pattern: $0, options: .caseInsensitive) }
@@ -107,10 +109,17 @@ struct TraceDecoder {
         switch raw {
         case let object as [String: Any]:
             if attachments, object.count == 1, let ref = object["$text"] as? String, let value = texts[ref] { return .string(value) }
-            if let type = object["type"] as? String, ["reasoning", "thinking", "redacted_thinking"].contains(type) {
+            if let type = object["type"] as? String, ["reasoning", "thinking", "redacted_thinking", "reasoning_text",
+                                                       "summary_text", "item_reference", "compaction"].contains(type) {
                 return .object(["type": .string(type)])
             }
             var fields: [String: TraceValue] = [:]
+            // Only restore the public request setting. Never expand a reasoning replay block from a log.
+            if depth == 0, object["type"] as? String == "model_outbound", object["input"] != nil,
+               let settings = object["reasoning"] as? [String: Any], let effort = settings["effort"] as? String,
+               ["none", "minimal", "low", "medium", "high", "xhigh", "max"].contains(effort) {
+                fields["reasoning"] = .object(["effort": .string(effort)])
+            }
             for (key, item) in object {
                 let name = key.lowercased().filter(\.isLetter)
                 if Self.privateFields.contains(name) || (name == "thinking" && item is String) { continue }

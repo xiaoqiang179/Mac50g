@@ -4,15 +4,33 @@ type Fields = Record<string, unknown>;
 const privateFields = new Set([
   'apikey', 'accesskey', 'authorization', 'proxyauthorization', 'headers', 'cookie', 'setcookie', 'signature', 'replay', 'reasoning',
   'reasoningcontent', 'reasoningtext', 'thoughtsignature', 'thinkingcontent', 'token', 'locktoken', 'inputlocktoken',
+  'encryptedcontent', 'reasoningencryptedcontent', 'itemid', 'previousresponseid',
   'controlsocket', 'socketpath', 'accesstoken', 'refreshtoken', 'secret', 'credential', 'credentials', 'password',
   'permit', 'authority', 'approvaltoken', 'baseurl', 'nibblesbase64',
 ]);
+
+// Only the request setting is public. Responses replay items can carry both plaintext and ciphertext.
+export function reasoningSettings(value: unknown) {
+  const effort = (value as Fields | null)?.effort;
+  return typeof effort === 'string' && ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(effort)
+    ? { effort } : undefined;
+}
+
+export function isPrivateBlock(type: unknown): boolean {
+  return typeof type === 'string' && ['thinking', 'redacted_thinking', 'reasoning', 'reasoning_text',
+    'summary_text', 'item_reference', 'compaction'].includes(type);
+}
+
+export function isPrivateField(key: string, value: unknown): boolean {
+  const name = key.toLowerCase().replace(/[^a-z]/g, '');
+  return privateFields.has(name) || (name === 'thinking' && typeof value === 'string');
+}
 
 function clean(value: string): string {
   // Redact entire authentication headers and cookies. Credentials can
   // span several words or key-value pairs.
   return value.replace(/\b(?:bearer\s+|sk-)[a-zA-Z0-9._~+/=-]+/gi, '[…]')
-    .replace(/(?<![a-z0-9])(?:(?:proxy[ _-]?)?authorization|(?:set[ _-]?)?cookie|reasoning[ _-]?(?:content|text)|thinking[ _-]?content)[\\"']*[ \t]*[:=][^\r\n]+/gi, '[…]')
+    .replace(/(?<![a-z0-9])(?:(?:proxy[ _-]?)?authorization|(?:set[ _-]?)?cookie|reasoning[ _-]?(?:content|text)|(?:reasoning[ _-]?)?encrypted[ _-]?content|thinking[ _-]?content)[\\"']*[ \t]*[:=][^\r\n]+/gi, '[…]')
     .replace(/(?<![a-z0-9])(?:api[ _-]?key|access[ _-]?key|password|(?:(?:(?:input[ _-]?)?lock|access|approval|refresh)[ _-]?)?token|signature|secret|credentials?)[\\"']*[ \t]*[:=][ \t]*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;&}\]]+)/gi, '[…]')
     .replace(/https?:\/\/[^\s/]+@[^\s]+/gi, '[…]');
 }
@@ -108,13 +126,12 @@ export class TraceEncoder {
       if (Array.isArray(value)) return value.map(item => visit(item, depth + 1, allowAttachments));
       if (value === null || typeof value !== 'object') return value;
       const object = value as Fields;
-      if (typeof object.type === 'string' && ['thinking', 'redacted_thinking', 'reasoning'].includes(object.type)) {
+      if (isPrivateBlock(object.type)) {
         return { type: object.type, omitted: true };
       }
       const copy: Fields = Object.create(null);
       for (const [key, item] of Object.entries(object)) {
-        const name = key.toLowerCase().replace(/[^a-z]/g, '');
-        if (privateFields.has(name) || (key === 'thinking' && typeof item === 'string')) continue;
+        if (isPrivateField(key, item)) continue;
         if (allowAttachments && key === 'data' && typeof item === 'string' &&
             (object.type === 'image' || (object.type === 'base64' && object.media_type === 'image/png'))) {
           copy[key] = attach(item, true);
@@ -124,6 +141,9 @@ export class TraceEncoder {
     };
     try {
       const data = visit(body) as Fields;
+      if (type === 'model_outbound' && (Array.isArray(body.input) || typeof body.input === 'string')) {
+        data.reasoning = reasoningSettings(body.reasoning);
+      }
       const texts = Object.keys(traceTexts);
       const images = Object.keys(traceImages);
       for (const key of Object.keys(header)) delete data[key];

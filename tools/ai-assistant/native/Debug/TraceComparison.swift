@@ -38,9 +38,10 @@ extension TraceRun {
         let number = callNumber(call)
         return snapshots.compactMap { item in
             let row = item.record
-            guard row["messages"].exists else { return nil }
+            guard row.requestInput.exists else { return nil }
             var fields = row.fields.filter {
                 ["messages", "model", "system", "tools", "tool_choice", "thinking", "reasoning_effort",
+                 "input", "instructions", "reasoning", "max_output_tokens", "store",
                  "max_tokens", "max_completion_tokens", "parallel_tool_calls"].contains($0.key)
             }
             if item.modelCall {
