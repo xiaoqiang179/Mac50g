@@ -10,7 +10,7 @@ import { rpnDec } from './host.mjs'
 
 const setupFor = arm => arm === 'ready' ? [['soft6'], ['soft6'], rpnDec].map(batch => batch.map(key => [key])) : []
 const graphAudit = { plot: auditSinePlot, curve: auditCosinePlot }
-const debugging = new Set(['debug', 'repair', 'fault', 'paper'])
+const debugging = new Set(['debug', 'repair', 'fault', 'paper', 'pair'])
 
 const read = path => readFileSync(path, 'utf8')
 const json = path => JSON.parse(read(path))
@@ -102,9 +102,9 @@ export function measure(rows, record) {
   const { arm, task, round, runId, calls, upper, http, audit, build } = record
   const paired = arm === 'base' || arm === 'fix'
   const id = task + '-' + round
-  const pilot = arm === 'pilot'
-  const { intent, fixture = arm } = paired || pilot ? trialFor(arm + id, record.fixture === 'foreground') : taskFor(id)
-  if (paired || pilot) assert.equal(record.fixture, fixture)
+  const scoped = paired || arm === 'pilot' || arm === 'old' || arm === 'new'
+  const { intent, fixture = arm } = scoped ? trialFor(arm + id, record.fixture === 'foreground') : taskFor(id)
+  if (scoped) assert.equal(record.fixture, fixture)
   const end = rows.at(-1)
   assert(rows.length && runId && rows.every((r, i) => r.runId === runId && r.eventId === i + 1))
   assert.equal(rows[0].intent, intent)
@@ -121,7 +121,7 @@ export function measure(rows, record) {
   const device = rows.filter(r => r.type === 'device_step' && r.stage === 'verify')
   const privateRun = fixture === 'sandbox' || fixture === 'ready'
   const start = steps.find(s => s.stage === 'start' && s.status === 'ok')
-  if ((paired || pilot) && fixture === 'sandbox' && start) {
+  if (scoped && fixture === 'sandbox' && start) {
     assert.equal(start.display.kind, 'prompt')
     assert.match(start.display.text, /Try To Recover Memory\?/)
     assert.equal(start.printer.bytes, 0)

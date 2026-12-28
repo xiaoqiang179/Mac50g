@@ -1553,3 +1553,9 @@ Append corrections with a clear reference to the original claim. See the
 
 - Aggregate independently reviewed outcomes per task and repetition. Keep new questions separate from regression checks. Include failures in timing and token totals, and report matched successful pairs separately.
 - Reject mismatched tasks, rounds, paths and contradictory judgments. Calculate repeatability and a two-sided sign-flip diagnostic by swapping all three observations of a task together. All five offline statistics tests passed.
+
+## 2026-12-28 — 0765 — Reconcile legacy declarations and natural answers against live evidence
+
+- Add the A3 audit. Bind review notes to the exact run, check both frozen builds, fresh state, tool selection, input ownership, actual answer delivery and settled usage. Accept old rendered placeholders only when the recorded closing tool was accepted. Keep new device badges separate from natural answers.
+- Support a reviewer-selected graph frame before a crosshair and the alternative PLOT SETUP form. Check the original pixels, recorded input and independently measured window together.
+- All 33 A3 and S7 offline tests passed. The prior S7 paired report and A2 pilot report reproduced byte for byte. The current measurements remain in progress.
