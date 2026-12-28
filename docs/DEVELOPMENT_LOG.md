@@ -1618,3 +1618,9 @@ Append corrections with a clear reference to the original claim. See the
 - List all returned IDs and support manual selection, protocol choice, reasoning effort, non-streaming inference and explicit text-only requests. Persist only non-secret configuration. Verify eligibility from provider metadata or an explicitly approved synthetic challenge. Invalidate stale evidence when endpoint, key, protocol or deployment changes.
 - Keep paid probes separate from discovery and ordinary operations. Preserve actual wire usage and guard reasoning, tool completion and provider replay. The independent provider work can ship before the task loop changes.
 - The 448 agent checks in the integrated worktree, 81 web checks and eight native credential bridge checks passed, with intercepted HTTP and no real credential or external inference. The probe establishes protocol behavior only. Task-level budget enforcement follows separately.
+
+## 2026-12-28 — 0776 — Restore the previous AI operation without overwriting manual edits
+
+- Capture a local machine snapshot before the first accepted foreground input. Keep it across leases for the same task until an intervening manual edit. The Edit menu restores the latest eligible segment in memory, preserves the printer roll and invalidates old session receipts.
+- Reject stale, busy or SD-backed restores and prevent AI input if a reversible snapshot cannot be made. A mounted external card cannot be rolled back with the machine.
+- Two isolated HP 50g ROM takeover and undo tests plus 59 native control checks passed. The tests covered a manually entered value, multiple leases, printing and refusal after subsequent manual input.

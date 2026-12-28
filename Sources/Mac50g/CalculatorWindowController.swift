@@ -12,6 +12,12 @@ final class CalculatorWindowController: NSWindowController {
     var didReplaceCalculator: ((_ success: Bool) -> Void)?
     var didOpenROM: ((URL) -> Void)?
     var onTakeover: ((NSWindow?) -> Bool)?
+    var permitsManualInput: (() -> Bool)?
+
+    func undoAgentOperation(using control: CalculatorControlService) throws {
+        try control.undoLastAgentOperation(in: session) { calculatorViewController.startSession() }
+        returnKeyboardFocus()
+    }
 
     func updateControl(_ phase: ForegroundControlPhase) {
         calculatorViewController.updateControl(phase)
@@ -71,6 +77,7 @@ final class CalculatorWindowController: NSWindowController {
 
     private func bindRuntimeStatus() {
         calculatorViewController.onTakeover = { [weak self] window in self?.onTakeover?(window) ?? false }
+        calculatorViewController.permitsManualInput = { [weak self] in self?.permitsManualInput?() ?? true }
         calculatorViewController.onRuntimeStatus = { [weak self] runtime in
             self?.latestRuntimeStatus = runtime
             self?.latestRuntimeSequence &+= 1

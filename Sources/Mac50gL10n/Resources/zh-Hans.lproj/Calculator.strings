@@ -152,6 +152,14 @@
 "control.manual" = "由你操作计算器";
 "control.takeOver" = "接管计算器";
 "control.shortcut" = "接管计算器（Esc）";
+"control.undo" = "撤销上次 AI 操作";
+"control.undoScope" = "恢复上次 AI 操作前的计算器状态。已打印的内容和 API 费用无法撤销。";
+"control.undoFailed" = "无法撤销 AI 操作";
+"control.undoUnavailable" = "没有可用的完整计算器快照。";
+"control.undoBusy" = "请等计算器空闲并释放所有按键后再试。";
+"control.undoConflict" = "AI 操作后计算器又有变化。为保护你的修改，已保留当前状态。";
+"control.undoCard" = "快照不包含外接 SD 卡。请先弹出卡，再恢复快照。";
+"control.undoInvalid" = "无法核实恢复后的计算器状态。";
 "status.off" = "已关机";
 "status.reset" = "已重新载入 ROM · 打包字节数 %@ · 半字节数 %@ · 内存已重置";
 "status.restored" = "已载入 ROM · 打包字节数 %@ · 半字节数 %@ · 已恢复内存";

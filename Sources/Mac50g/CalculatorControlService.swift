@@ -182,6 +182,8 @@ final class CalculatorControlHandler: @unchecked Sendable {
     // The private channel registers a task before inference. Its identity outlives individual input locks.
     private var controlTaskID: UUID?
     private var registeredTasks: Set<UUID> = []
+    private var undo: AgentUndo?
+    private var pendingUndo: AgentUndo?
     private var operating = false
     private var releasing = false
     private let controlFeedback: @Sendable (ForegroundControlPhase) -> Void
@@ -436,6 +438,15 @@ final class CalculatorControlHandler: @unchecked Sendable {
     }
 
     private func finishRelease() {
+        if let pendingUndo {
+            self.pendingUndo = nil
+            let sample = host.copyCalculatorReadback()
+            if sample.identity?.id == pendingUndo.session, let presses = sample.inputProgress?.presses,
+               presses > pendingUndo.initialPresses {
+                undo = pendingUndo
+                undo?.lastPresses = presses
+            }
+        }
         operating = false
         releasing = false
         userInputLockFeedback(false)
@@ -464,8 +475,45 @@ final class CalculatorControlHandler: @unchecked Sendable {
         }
     }
 
-    private func beginOperation() {
-        guard controlTaskID != nil, !operating else { return }
+    var permitsManualInput: Bool {
+        withGate { !retired && !releasing && !userInputLocked && documentSwitch == nil }
+    }
+
+    var canUndoAgent: Bool {
+        withGate { undo != nil && !retired && !releasing && controlTaskID == nil && !userInputLocked }
+    }
+
+    func forgetAgentUndo() {
+        withGate {
+            undo = nil
+            pendingUndo = nil
+        }
+    }
+
+    @MainActor func undoLastAgentOperation(in session: EmulatorSession, restart: () -> Void) throws {
+        try withGate {
+            guard host === session, !retired, let undo else { throw AgentUndo.Failure.unavailable }
+            guard !releasing, controlTaskID == nil, !userInputLocked, !pressActive,
+                  heldKeys.isEmpty, documentSwitch == nil else { throw AgentUndo.Failure.busy }
+            try session.restoreAgentUndo(undo, restart: restart)
+            self.undo = nil
+            lastWrite = nil
+            inputBaseline = nil
+        }
+    }
+
+    private func beginOperation(sessionID: UUID? = nil) throws {
+        guard let controlTaskID, !operating else { return }
+        guard let session = host as? EmulatorSession else {
+            throw ControlRequestError.internalError("No foreground session for the task snapshot.")
+        }
+        do {
+            pendingUndo = try session.prepareAgentUndo(task: controlTaskID, sessionID: sessionID, previous: undo)
+        } catch AgentUndo.Failure.card {
+            throw ControlRequestError.internalError("The task snapshot cannot include a mounted SD card. No input was sent.")
+        } catch {
+            throw ControlRequestError.internalError("Could not capture a stable task snapshot. No input was sent.")
+        }
         operating = true
         controlFeedback(.operating)
     }
@@ -546,10 +594,10 @@ final class CalculatorControlHandler: @unchecked Sendable {
         var start: ControlInputProgress?
         var accepted: [String] = []
         for (index, item) in resolved.enumerated() {
-            let sent = withGate {
+            let sent = try withGate {
                 expireInputLockIfNeeded()
                 guard epoch == pressEpoch, token == lockToken else { return false }
-                beginOperation()
+                try beginOperation(sessionID: sessionID)
                 guard enqueueVisualKeyTap(item.key, holdMilliseconds: holdMs, sessionID: sessionID) else { return false }
                 if index == 0 {
                     if inputBaseline?.session == sessionID { start = inputBaseline?.input }
@@ -753,7 +801,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
         let down = try bool(params["down"], name: "down")
         let changed = heldKeys.contains(key) != down
         if down {
-            beginOperation()
+            try beginOperation()
             if heldKeys.insert(key).inserted {
                 visualKeyFeedback(key, true)
             }
@@ -1140,6 +1188,12 @@ final class CalculatorControlService {
     func beginControlTask(_ id: UUID) -> Bool { handler.beginControlTask(id) }
     @discardableResult
     func endControlTask(_ id: UUID? = nil) -> Bool { handler.endControlTask(id) }
+    var permitsManualInput: Bool { handler.permitsManualInput }
+    var canUndoAgent: Bool { handler.canUndoAgent }
+    func forgetAgentUndo() { handler.forgetAgentUndo() }
+    @MainActor func undoLastAgentOperation(in session: EmulatorSession, restart: () -> Void) throws {
+        try handler.undoLastAgentOperation(in: session, restart: restart)
+    }
 
     func start(at path: String) throws {
         stop()

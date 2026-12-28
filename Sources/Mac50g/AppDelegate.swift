@@ -116,6 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func bindCalculator(_ controller: CalculatorWindowController, documents: CalculatorDocumentCoordinator? = nil) {
         calculatorWindowController = controller
         self.documents = documents
+        controller.permitsManualInput = { [weak self] in self?.controlService?.permitsManualInput ?? true }
         controller.onTakeover = { [weak self] source in
             guard let self, let source,
                   source === self.calculatorWindowController?.window || source === self.aiAssistantViewController?.view.window,
@@ -130,6 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         documents?.onDocumentFork = { [weak self] id in
             self?.controlService?.endControlTask()
+            self?.controlService?.forgetAgentUndo()
             self?.aiAssistantViewController?.switchDocument(to: id)
         }
         if documents != nil { controller.window?.delegate = self }
@@ -585,6 +587,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         sandbox.stop()
     }
 
+    @objc private func undoAgentOperation(_ sender: Any?) {
+        guard let controlService, let calculatorWindowController else { return }
+        do { try calculatorWindowController.undoAgentOperation(using: controlService) }
+        catch {
+            let alert = NSAlert()
+            alert.messageText = L10n.calculator("control.undoFailed")
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+        }
+    }
+
     private func visiblePrinter() -> PrinterViewController? {
         guard let workspace = calculatorWindowController?.workspace else { return nil }
         workspace.show(.printer)
@@ -756,6 +769,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let editItem = NSMenuItem()
         mainMenu.addItem(editItem)
         let editMenu = NSMenu(title: L10n.app("menu.edit"))
+        let undoAgent = editMenu.addItem(withTitle: L10n.calculator("control.undo"),
+                                          action: #selector(undoAgentOperation(_:)), keyEquivalent: "")
+        undoAgent.target = self
+        undoAgent.toolTip = L10n.calculator("control.undoScope")
+        editMenu.addItem(.separator())
         editMenu.addItem(
             withTitle: L10n.app("menu.copy"),
             action: #selector(NSText.copy(_:)),
@@ -830,6 +848,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(undoAgentOperation(_:)) {
+            return controlService?.canUndoAgent == true && documents?.busy != true
+        }
         // Keep license and source links available on the welcome screen before a calculator loads.
         if menuItem.action == #selector(showAbout(_:)) || menuItem.action == #selector(showAgentDebugger(_:)) { return true }
         if menuItem.action == #selector(newCalculator(_:)) || menuItem.action == #selector(openCalculator(_:)) {

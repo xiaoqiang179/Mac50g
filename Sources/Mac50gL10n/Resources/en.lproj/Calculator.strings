@@ -152,6 +152,14 @@
 "control.manual" = "You control the calculator";
 "control.takeOver" = "Take over";
 "control.shortcut" = "Take over the calculator (Esc)";
+"control.undo" = "Undo Last AI Operation";
+"control.undoScope" = "Restore the calculator state from before the last AI operation. Printed output and API charges remain.";
+"control.undoFailed" = "Cannot undo the AI operation";
+"control.undoUnavailable" = "A complete calculator snapshot is unavailable.";
+"control.undoBusy" = "Wait for the calculator to become idle and release all keys before retrying.";
+"control.undoConflict" = "The calculator has changed since the AI operation. The current state was kept to protect your edits.";
+"control.undoCard" = "The snapshot does not cover an external SD card. Eject it before restoring.";
+"control.undoInvalid" = "The calculator could not verify the restored snapshot.";
 "status.off" = "Power off";
 "status.reset" = "ROM reloaded · Packed bytes: %@ · Nibbles: %@ · Memory reset";
 "status.restored" = "ROM loaded · Packed bytes: %@ · Nibbles: %@ · Memory restored";

@@ -22,6 +22,7 @@ final class CalculatorKeyboardCoordinator: NSObject {
     /// Ignore on-screen, KML, and physical key input during an AI task.
     private var userInputLocked = false
     var onTakeover: ((NSWindow?) -> Bool)?
+    var permitsManualInput: (() -> Bool)?
 
     init(session: EmulatorSession, rootView: CalculatorKeyboardView, panel: HP50gKeyboardPanel,
          inputReady: @escaping (EmulatorSession, NSWindow) -> Bool = { session, window in
@@ -81,7 +82,7 @@ final class CalculatorKeyboardCoordinator: NSObject {
     }
 
     private var isInputScopeActive: Bool {
-        guard !userInputLocked, let rootView, let window = rootView.window,
+        guard !userInputLocked, permitsManualInput?() != false, let rootView, let window = rootView.window,
               inputReady(session, window), window.attachedSheet == nil else { return false }
         let responder = window.firstResponder
         return responder === rootView || (skinView != nil && responder === skinView)

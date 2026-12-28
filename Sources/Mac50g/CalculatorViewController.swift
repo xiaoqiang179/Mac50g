@@ -27,6 +27,7 @@ final class CalculatorViewController: NSViewController {
     private var keyboardCoordinator: CalculatorKeyboardCoordinator?
     private lazy var controlCover = AgentKeyboardCover()
     var onTakeover: ((NSWindow?) -> Bool)?
+    var permitsManualInput: (() -> Bool)?
     var hasSkin: Bool { skinView != nil }
     var onRuntimeStatus: ((EmulatorRuntimeStatus) -> Void)?
 
@@ -90,6 +91,7 @@ final class CalculatorViewController: NSViewController {
     private func configure50gKeyboard(root: CalculatorKeyboardView, panel: HP50gKeyboardPanel) {
         keyboardCoordinator = CalculatorKeyboardCoordinator(session: session, rootView: root, panel: panel)
         keyboardCoordinator?.onTakeover = { [weak self] window in self?.onTakeover?(window) ?? false }
+        keyboardCoordinator?.permitsManualInput = { [weak self] in self?.permitsManualInput?() ?? true }
         keyboardCoordinator?.apply(AppSettings.shared.keyboardConfiguration)
         NotificationCenter.default.addObserver(
             self, selector: #selector(handleControlKeyVisualState(_:)),

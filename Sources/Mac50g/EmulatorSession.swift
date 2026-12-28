@@ -627,6 +627,20 @@ final class EmulatorSession {
         worker.confirmKeyboardRelease()
     }
 
+    nonisolated func prepareAgentUndo(task: UUID, sessionID: UUID?, previous: AgentUndo?) throws -> AgentUndo {
+        try worker.prepareAgentUndo(task: task, sessionID: sessionID, previous: previous).get()
+    }
+
+    func restoreAgentUndo(_ undo: AgentUndo, restart: () -> Void) throws {
+        guard let rom = loadedROMData else { throw AgentUndo.Failure.unavailable }
+        // Check before stopping the worker. Stopping clears pending input and must never discard a user's key.
+        try worker.canUndo(undo).get()
+        generation &+= 1
+        worker.stop()
+        defer { restart() }
+        try worker.restoreAgentUndo(undo, rom: rom).get()
+    }
+
     /// Release only user keyboard sources to lock normal input without disturbing the AI sequence.
     nonisolated func cancelUserKeyboardInput() {
         worker.cancelUserKeyboardInput()
@@ -958,6 +972,56 @@ private final class Emu48Worker: @unchecked Sendable {
             // before checking the pipeline and the ROM matrix, including the separate ON line.
             self.drainKeyboardInput(at: ProcessInfo.processInfo.systemUptime)
             return self.keyboardReleased()
+        }
+    }
+
+    func prepareAgentUndo(task: UUID, sessionID: UUID?, previous: AgentUndo?) -> Result<AgentUndo, AgentUndo.Failure> {
+        performControlQuery(or: .failure(.unavailable)) {
+            self.drainKeyboardInput(at: ProcessInfo.processInfo.systemUptime)
+            guard let identity = self.stateLock.withLock({ self.controlIdentity }),
+                  sessionID == nil || sessionID == identity.id else { return .failure(.changed) }
+            guard hpemu48_legacy_sd_is_mounted() == 0 else { return .failure(.card) }
+            guard self.keyboardReleased(), self.copyProbeState().state.shutdown != 0 else { return .failure(.busy) }
+            let presses = self.inputProgress.presses
+            // A human edit between leases starts a new undo segment, even if the LCD looks unchanged.
+            if let previous, previous.task == task, previous.session == identity.id, previous.lastPresses == presses {
+                return .success(previous)
+            }
+            guard let snapshot = self.copyMachineSnapshot() else { return .failure(.unavailable) }
+            return .success(AgentUndo(task: task, session: identity.id, snapshot: snapshot,
+                                      initialPresses: presses, lastPresses: presses))
+        }
+    }
+
+    func canUndo(_ undo: AgentUndo) -> Result<Void, AgentUndo.Failure> {
+        performControlQuery(or: .failure(.unavailable)) {
+            guard self.stateLock.withLock({ self.controlIdentity?.id }) == undo.session,
+                  self.inputProgress.presses == undo.lastPresses else { return .failure(.changed) }
+            guard hpemu48_legacy_sd_is_mounted() == 0 else { return .failure(.card) }
+            guard self.keyboardReleased(), self.copyProbeState().state.shutdown != 0 else { return .failure(.busy) }
+            return .success(())
+        }
+    }
+
+    func restoreAgentUndo(_ undo: AgentUndo, rom: Data) -> Result<Void, AgentUndo.Failure> {
+        performSynchronously {
+            if case .failure(let error) = canUndo(undo) { return .failure(error) }
+            // Settle transport before restoring CPU and memory. Keep the existing physical printer pipeline.
+            processPrinterPipeline()
+            guard printerPipeline?.makeCheckpoint() != nil else { return .failure(.busy) }
+            guard let backup = copyMachineSnapshot() else { return .failure(.unavailable) }
+            guard restoreMachineSnapshot(undo.snapshot) == HPEmu48LegacyStatusOK else { return .failure(.invalid) }
+            guard copyMachineSnapshot() == undo.snapshot, keyboardReleased() else {
+                guard restoreMachineSnapshot(backup) == HPEmu48LegacyStatusOK, copyMachineSnapshot() == backup else {
+                    return .failure(.invalid)
+                }
+                return .failure(.unavailable)
+            }
+            // A restored machine can have the same pixels and input count. Invalidate every old receipt.
+            let identity = CalculatorSessionIdentity(model: HPEmu48LegacyModel50g, packedROM: rom)
+            stateLock.withLock { controlIdentity = identity }
+            inputProgress = ControlInputProgress()
+            return .success(())
         }
     }
 

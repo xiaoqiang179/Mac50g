@@ -34,9 +34,11 @@ final class AgentControlTakeoverTests: XCTestCase {
         }
         XCTAssertEqual(pair.nativeTrace.count, offset + 3)
         XCTAssertTrue(service.endControlTask())
+        XCTAssertFalse(service.permitsManualInput)
         XCTAssertNotNil(call("press_keys", ["keys": .array([.string("six")]), "token": token]).error)
         XCTAssertNotNil(call("lock_input", identity).error)
         await fulfillment(of: [released], timeout: 2)
+        XCTAssertTrue(service.permitsManualInput)
         XCTAssertTrue(pair.foreground.sandboxKeyboardReleased)
         let edges = pair.nativeTrace.dropFirst(offset)
         XCTAssertEqual(edges.count, 6)
@@ -48,6 +50,63 @@ final class AgentControlTakeoverTests: XCTestCase {
         let manual = pair.nativeTrace.dropFirst(offset + 6)
         XCTAssertEqual(manual.map(\.pressed), [true, false])
         XCTAssertEqual(manual.first?.key, KeyboardMatrixKey.targets(for: .seven).first)
+    }
+
+    @MainActor func testUndoSpansLeasesRetainsPrinterAndRefusesManualChanges() async throws {
+        let pair = try SandboxROMPair(headless: true)
+        defer { pair.stop() }
+        try await pair.boot(mirrored: false)
+        try await pair.press([.seven, .enter], background: false)
+        let initial = try await pair.screen(background: false, containing: ["1: 7"])
+        let handler = CalculatorControlHandler(host: pair.foreground)
+        let service = CalculatorControlService(handler: handler)
+        func call(_ method: String, _ params: [String: ControlJSONValue]) throws -> [String: ControlJSONValue] {
+            let reply = handler.handle(ControlRequest(jsonrpc: "2.0", id: 1, method: method, params: params))
+            guard case let .object(result) = reply.result else {
+                XCTFail(reply.error?.message ?? "Missing control response")
+                return [:]
+            }
+            return result
+        }
+        func batch(_ task: UUID, keys: [String], expected: String) async throws {
+            let token = try XCTUnwrap(call("lock_input", ["controlTaskID": .string(task.uuidString)])["token"])
+            let result = try call("press_keys", ["token": token, "holdMs": .number(60), "intervalMs": .number(200),
+                                                  "keys": .array(keys.map { .string($0) })])
+            XCTAssertEqual(result["cancelled"], .bool(false))
+            _ = try await pair.screen(background: false, containing: [expected])
+            _ = try call("unlock_input", ["token": token])
+        }
+        let task = UUID()
+        XCTAssertTrue(service.beginControlTask(task))
+        try await batch(task, keys: ["leftShift", "squareRoot"], expected: "1: 49")
+        try await batch(task, keys: ["enter"], expected: "2: 49")
+        XCTAssertFalse(service.canUndoAgent)
+        XCTAssertTrue(service.endControlTask(task))
+        XCTAssertTrue(service.canUndoAgent)
+        let tape = Data("paper\n".utf8)
+        pair.foreground.replacePrinterRawData(tape)
+        let before = try await pair.foreground.copyPrinterRawData()
+        XCTAssertEqual(before, tape)
+        try service.undoLastAgentOperation(in: pair.foreground) { pair.foreground.start { _ in } }
+        let restored = try await pair.screen(background: false, containing: ["1: 7"])
+        XCTAssertEqual(restored.stack, initial.stack)
+        XCTAssertNotEqual(restored.identity?.id, initial.identity?.id)
+        let after = try await pair.foreground.copyPrinterRawData()
+        XCTAssertEqual(after, tape)
+        XCTAssertFalse(service.canUndoAgent)
+
+        let second = UUID()
+        XCTAssertTrue(service.beginControlTask(second))
+        try await batch(second, keys: ["leftShift", "squareRoot"], expected: "1: 49")
+        XCTAssertTrue(service.endControlTask(second))
+        try await pair.press([.eight, .enter], background: false)
+        let changed = try await pair.screen(background: false, containing: ["1: 8", "2: 49"])
+        XCTAssertThrowsError(try service.undoLastAgentOperation(in: pair.foreground) {
+            XCTFail("A conflict must never pause or restart the user's calculator")
+        }) { error in
+            XCTAssertEqual(error as? AgentUndo.Failure, .changed)
+        }
+        XCTAssertEqual(pair.foreground.copyCalculatorReadback().stack, changed.stack)
     }
 }
 #endif
