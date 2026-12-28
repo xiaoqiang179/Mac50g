@@ -1559,3 +1559,9 @@ Append corrections with a clear reference to the original claim. See the
 - Add the A3 audit. Bind review notes to the exact run, check both frozen builds, fresh state, tool selection, input ownership, actual answer delivery and settled usage. Accept old rendered placeholders only when the recorded closing tool was accepted. Keep new device badges separate from natural answers.
 - Support a reviewer-selected graph frame before a crosshair and the alternative PLOT SETUP form. Check the original pixels, recorded input and independently measured window together.
 - All 33 A3 and S7 offline tests passed. The prior S7 paired report and A2 pilot report reproduced byte for byte. The current measurements remain in progress.
+
+## 2026-12-28 — 0766 — Record the matched A3 live comparison
+
+- Complete [A3](../tools/evals/A3_RESULTS.md) with 60 isolated DeepSeek V4 Flash trials and 498 settled requests. Check the original LCDs, final replies, errors, manual references and paper. All six recorded cosine graphs matched independent replays and 100 sampled columns each.
+- On eight new questions the old and new builds completed 18/24 and 22/24. Most of the gain came from delivering correct device results previously blocked at closing. Median time fell 36.1% and mean token use fell 34.6%. The sample does not establish broader generalization.
+- Keep release acceptance pending. The new agent printed an extra value on a discarded branch and reported an unverified empty stack. Both builds reached all six regression targets, with 5/6 and 3/6 accurate answers. Two offline audits reproduced identical results. The evaluation suite passed 202 checks with three opt-in skips.

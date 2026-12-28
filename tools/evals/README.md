@@ -269,6 +269,58 @@ and that neither the diagnostic nor the earlier reading became a current
 stack object. Verify the final stack, new tape and foreground isolation
 separately. An answer or correct final number alone cannot pass this review.
 
+### A3 paired live comparison
+
+See the [protocol](A3_PROTOCOL.md) and [results](A3_RESULTS.md). Run the
+offline checks from the evaluation checkout with
+`node --test tools/evals/a3-*.test.mjs tools/evals/s7-*.test.mjs`.
+The live block spends provider credit. Keep a new private directory
+and one shared ledger for all 60 launches.
+
+Prepare two clean trees at `ae90c58` (old) and `a0bf8e3` (new). Follow
+the [live setup](#repeated-live-sandbox-evaluation) in each tree, including
+the local dependencies, ROM, handbook, provider access and independent
+Swift and agent builds. Set up the absolute `D` and its `logs` directory
+only once. Copy the same `tools/evals/s7-live.mjs` and `s7-cases.mjs`
+from the evaluation checkout into both trees. Keep each revision's
+`s7-foreground.mjs`. Check both agent digests against the protocol.
+
+From each matching tree, run one block per trial. Set `arm` to `old` or
+`new`, `task` to a key in [a3Cases](s7-cases.mjs), and `round` to 1, 2 or 3.
+Alternate which arm starts first across pairs. Use separate Swift scratch
+directories for concurrent workers, with each built in advance. The example
+uses the default build directory for a single worker in each tree.
+
+```bash
+set -eu
+export MAC50G_SANDBOX_EVAL_DIR="$D" MAC50G_SANDBOX_EVAL_MODE=series
+export MAC50G_S7_TRIAL="${arm}${task}-$round"
+log="$D/$arm-$task-$round.txt"
+test ! -e "$log"
+case "$task" in
+  committee|signal|invoice)
+    MAC50G_AGENT_LOG_DIR="$D/logs" node tools/evals/s7-live.mjs --live-foreground > "$log" 2>&1 ;;
+  *)
+    swift test --skip-build --no-parallel --filter SandboxExplorationHostTests > "$log" 2>&1 ;;
+esac
+```
+
+Retain failed trials. From the evaluation checkout use
+`node tools/evals/a3-audit.mjs "$D" --gestures "$id" "$event"` for the
+graph probe above, with an ID such as `new-curve-1` and the original
+graph event number before any crosshair. Replay in the matching tree.
+Keep the probe directory under `$D/$id-probe`.
+
+Review each trial against the protocol. Key `$D/reviews.json` by IDs
+such as `old-logic-2`. Supply `runId`, a nonempty `note`, booleans
+`device`, `complete`, `claimed`, `premature`, `recoveryAttempted`, and
+the integer `extraActions`. Set `graphEvent` for a selected graph frame.
+Use `firstPass: false` for a deviation missed by automatic retry detection.
+Keep records and screenshots private. Run the offline audit with
+`node tools/evals/a3-audit.mjs "$D" > "$D/report.json"` after all calls
+settle. The audit requires both builds, all launches, matching initial
+states, independent judgments and a reconciled ledger.
+
 ### Matched sandbox revisions
 
 See the [paired results and diagnostic reruns](S7_FOLLOWUP.md) for the

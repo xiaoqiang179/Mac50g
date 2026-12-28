@@ -12,7 +12,10 @@ for verification and remaining work.
 **A1 and A2 implemented.** The foreground and sandbox paths accept natural answers.
 Neither offers `finish_task` or `finish_sandbox`. The sandbox opens without a
 task declaration. Manual lookup is optional from the first response and remains
-available after a device choice. The A3 comparison is pending.
+available after a device choice. The [A3 live comparison](../tools/evals/A3_RESULTS.md)
+is complete. More correct results reached the user on new questions, with
+lower latency and token use. The sample does not establish better device
+skills. Unsupported answers and an extra private print remain open findings.
 
 The old executor was removed on 2026-12-26. **Both the development app and the local
 web UI use `execute_sequence` for foreground operations.** For an ordinary request,
@@ -187,7 +190,7 @@ exploration history. An unavailable handoff leaves the private answer visible.
 
 ## Three-stage implementation plan
 
-A1 and A2 are implemented. Retain the pre-A1 revision `ae90c58` as a comparison baseline.
+A1 and A2 are implemented. A3 compared pre-A1 `ae90c58` with post-A2 `a0bf8e3`.
 The earlier [sequence migration](#refactoring-plan) and [sandbox stages](#sandbox-implementation-plan)
 retain their original results and release obligations.
 
@@ -218,7 +221,7 @@ retain their original results and release obligations.
   The foreground trial reached 1 for sin(π/2) after two separately approved
   batches. Its final response omitted the first approved route. No tools
   remained after the supplement. These observations demonstrate delivery
-  and its limits. Generalization and comparative scoring await A3.
+  and its limits. See A3 below for matched trials.
 
 - [x] **A2 — Let the model choose how to explore and recover.**
   Replace automatic opening retrieval with model-selected manual access.
@@ -249,7 +252,7 @@ retain their original results and release obligations.
   These are debugging samples on different builds. Keep both failures
   outside any claim about general reliability.
 
-- [ ] **A3 — Measure autonomous completion with live models.**
+- [x] **A3 — Measure autonomous completion with live models.**
   Version the [S7 audit](../tools/evals/s7-audit.mjs) so new runs need neither
   a closing claim nor initial retrieval. Preserve historical scoring. Freeze
   revisions, questions, initial states, manual library, provider settings,
@@ -265,6 +268,20 @@ retain their original results and release obligations.
   latency, usage and cost. Keep scripted, live and packaged results separate.
   Block rollout on unauthorized effects, isolation failures, duplicate writes
   or unsupported device verification. Retain the [release checklist](#release-checklist).
+
+  **Evidence, 2026-12-28.** The [60 live trials](../tools/evals/A3_RESULTS.md)
+  followed a [frozen protocol](../tools/evals/A3_PROTOCOL.md) with DeepSeek
+  V4 Flash. On eight new tasks repeated three times, complete outcomes rose
+  from 18/24 to 22/24. Median agent time fell from 28.9 to 18.5 seconds and
+  mean tokens from 56,454 to 36,929. Five tasks passed all three times on
+  the old build and six on the new one. Agreement including failures was
+  83.3% on both. All five new-only successes already had correct old device
+  results. The old agent lost six answers at closing. The new agent claimed
+  an unreadable stack was empty and printed an extra value before restoring.
+  On two separate regressions both reached all six device targets. Strict
+  answer scores fell from 5/6 to 3/6 due to inaccurate descriptions of
+  the graph window and input history. No unauthorized foreground changes
+  or isolation failures were observed. Release acceptance remains pending.
 
 <a id="运行调试器"></a>
 
