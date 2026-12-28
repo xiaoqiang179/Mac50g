@@ -116,7 +116,8 @@ test("AppKit startup accepts only the sequence executor and never falls back on 
       assert.deepEqual(end.result.keys, []);
       assert.match(end.result.answer, /模型请求失败/);
       assert.equal(requests.length, 1);
-      assert.deepEqual(requests.shift()!.sort(), ["ask_user", "execute_sequence", "pause_request", "read_calculator", "read_recap", "search_manual"]);
+      assert.deepEqual(requests.shift()!.sort(), ["ask_user", "operate_calculator", "read_calculator",
+        "read_task_history", "search_manual", "update_progress"]);
     } finally {
       child.stdin.end();
       await closed;

@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { TaskHistory } from './interaction/history.js';
+import { budgetSchema } from './interaction/budget.js';
 import { createCheckpoint } from './checkpoint.js';
 import { ControlTask } from './control-task.js';
 import { randomUUID } from 'node:crypto';
@@ -23,16 +25,31 @@ import { Mac50gMCPClient } from './mcp-client.js';
 import { eligibility, modelRequest } from './model-request.js';
 import { DiscoveryError } from './providers/discovery.js';
 import { ModelError, ModelListError, requireModel } from './providers/models.js';
-import { createProvider, probeModel, type ProviderName } from './providers/factory.js';
+import { createProvider, getModelCapabilities, probeModel, type ProviderName } from './providers/factory.js';
 import { SandboxFailure, type SandboxConnection } from './sandbox/client.js';
 import { SandboxSession, type VerifiedSandbox } from './sandbox/session.js';
-import { applySandbox } from './sandbox/apply.js';
 import type { SequenceReview } from './sequence/review.js';
 
 const handoffRequest = z.strictObject({
   conversationId: z.string().min(1).max(256), ticket: z.uuid(), action: z.enum(['apply', 'document']),
   language: z.enum(['en', 'zh-Hans']), debugLink: z.boolean().optional(),
 });
+
+// Reject unknown transport fields structurally. Client data never supplies a
+// calculator handle, execution policy, local trace identity or permission.
+const runRequest = modelRequest.extend({
+  intent: z.string().trim().min(1),
+  provider: z.string().min(1),
+  language: z.string().optional(),
+  history: z.unknown().optional(),
+  historySelection: z.unknown().optional(),
+  conversationId: z.string().optional(),
+  shareHistory: z.boolean().optional(),
+  debugLink: z.boolean().optional(),
+  budget: budgetSchema.optional(),
+  thinking: z.boolean().optional(),
+}).strict();
+const fixtureRequest = runRequest.extend({ sandboxOnly: z.boolean().optional() });
 
 interface Offer {
   ticket: string;
@@ -50,6 +67,9 @@ export interface WebServerOptions {
   /** Supplied by the native launcher, never by a browser request. */
   windowToken?: string;
   documentID?: string;
+  historyDirectory?: string;
+  /** Exercise the live loop with a local provider double. */
+  interaction?: true;
   port: number;
   socketPath: string;
   serverEntry: string;
@@ -189,11 +209,16 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
     return provider;
   };
   const gate = new RunGate();
+  // Frozen sequence fixtures can only be selected by an in-process test.
+  const interactive = !injectedProvider || options.interaction === true;
+  const document = options.documentID && options.windowToken
+    ? new TaskHistory(options.documentID, options.historyDirectory) : undefined;
+  await document?.load();
   // Changing conversationId or reloading cannot let a spent trial revision print or generate again.
   const consumed = sequenceTrial ? new Set<string>() : undefined;
   // Run one local task at a time. Discard the previous session on a window switch or reload.
   let conversation: { id: string; traceId: string; turn: number; checkpoint: ReturnType<typeof createCheckpoint>;
-    sandbox?: SandboxSession; offer?: Offer } | undefined;
+    sandbox?: SandboxSession; offer?: Offer; history: TaskHistory } | undefined;
   let pending: {
     id: string;
     sequence: boolean;
@@ -233,7 +258,9 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         resolve(approved);
       }
       const cancel = () => finish(false, signal.aborted ? 'aborted' : 'disconnected');
-      pending = { id, sequence: !handoff && 'kind' in request && request.kind === 'sequence', finish };
+      const ordinary = 'kind' in request && (request.kind === 'sequence' ||
+        request.kind === 'task' && 'highImpact' in request && request.highImpact === false);
+      pending = { id, sequence: !handoff && ordinary, finish };
       signal.addEventListener('abort', cancel, { once: true });
       if (signal.aborted || !writeSSE(res, { type: 'confirmation', id, ...request })) cancel();
     });
@@ -268,6 +295,10 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       writeJSON(res, 200, { ok: true, ...(options.sandbox && { sandbox: true }) });
       return;
     }
+    if (req.method === 'GET' && req.url === '/api/conversation') {
+      res.setHeader('cache-control', 'no-store');
+      return writeJSON(res, 200, document?.view() ?? {});
+    }
     if (req.method === 'POST' && req.url === '/api/confirm') {
       try {
         const confirmation = JSON.parse(await readBody(req));
@@ -291,6 +322,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       return;
     }
     if (req.method === 'POST' && req.url === '/api/handoff') {
+      if (interactive) return writeJSON(res, 404, { error: 'not found' });
       const request = await readRequest<{ language?: string }>(req, res);
       if (!request) return;
       const { language, text } = request;
@@ -333,6 +365,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
             verified: false, readBack: false, mismatch: false };
           log?.write('agent_decision', { stage: 'handoff', action: 'document', status: opened ? 'opened' : 'unchanged' });
         } else {
+          const { applySandbox } = await import('./sandbox/apply.js');
           result = await applySandbox(offer.result, {
             intent: offer.intent, provider: offer.provider, language, sandbox, checkpoint: conversation.checkpoint,
             confirm: review, log, onEvent, options: { timeoutMs }, signal: bound.signal,
@@ -382,21 +415,12 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         sandboxOnly?: boolean;
         debugLink?: boolean;
         historySelection?: unknown;
+        budget?: unknown;
+        shareHistory?: boolean;
       }>(req, res);
       if (!request) return;
       const { body, language, text } = request;
 
-      if (body.sandboxOnly !== undefined && typeof body.sandboxOnly !== 'boolean' ||
-          body.conversationId !== undefined && typeof body.conversationId !== 'string' ||
-          ['sequenceTrial', 'sequenceReview', 'sequenceRollout', 'executor', 'approvalMode', 'autoApprove',
-            'sandbox', 'sandboxLookup', 'sandboxSession', 'connection', 'socketPath', 'deviceAccess', 'target', 'copy',
-            'handoff', 'application', 'onSandboxSuccess', 'ticket', 'action', 'source', 'offer']
-        .some(key => Object.hasOwn(body, key))) {
-        return writeJSON(res, 400, { code: 'invalidJSON', error: text.approval });
-      }
-      if (body.sandboxOnly && !options.sandbox) {
-        return writeJSON(res, 400, { code: 'unavailable', error: localText(language).sandbox.unavailable });
-      }
       if (typeof body.intent !== 'string' || !body.intent || typeof body.apiKey !== 'string' || !body.apiKey ||
           !body.provider || (body.baseURL != null && typeof body.baseURL !== 'string')) {
         writeJSON(res, 400, { code: 'missingFields', error: text.missingRun });
@@ -409,7 +433,18 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       // Check model eligibility before session, device, or resume access. Ignore legacy reasoning flags.
       const parsed = modelRequest.safeParse(body);
       if (!parsed.success) return writeJSON(res, 400, { code: 'invalidJSON', error: text.invalidJSON });
+      const envelope = (interactive ? runRequest : fixtureRequest).safeParse(body);
+      if (!envelope.success) return writeJSON(res, 400, { code: 'invalidJSON', error: text.approval });
+      const allowance = envelope.data.budget;
+      if (body.sandboxOnly && !options.sandbox) {
+        return writeJSON(res, 400, { code: 'unavailable', error: localText(language).sandbox.unavailable });
+      }
       const config = parsed.data;
+      const prior = document ?? (body.conversationId === conversation?.id ? conversation?.history : undefined);
+      if (interactive && (document && body.conversationId !== document.id ||
+          prior?.changedService(body.provider, config.baseURL) && body.shareHistory === undefined)) {
+        return writeJSON(res, 409, { code: 'historyChoice', error: text.approval });
+      }
       try {
         config.model = requireModel(body.provider, config.model);
         if (!injectedProvider) {
@@ -441,38 +476,47 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         if (!mcp && !body.sandboxOnly) throw Error('The injected factory did not return a calculator client.');
         connection = mcp;
         const id = body.conversationId;
-        if (!id || conversation?.id !== id) {
+        if (!id || conversation?.id !== id || interactive && body.shareHistory === false) {
           await conversation?.sandbox?.close();
           const traceId = randomUUID();
           conversation = { id: id || randomUUID(), traceId, turn: 0, checkpoint: createCheckpoint(consumed),
+            history: prior ?? new TaskHistory(),
             sandbox: options.sandbox && new SandboxSession(options.sandbox, traceId) };
         }
         log = await openConversationLogOrWarn({
           // Use immutable local session IDs for logging. Client-supplied
           // strings cannot establish trace identity.
           conversationId: conversation.traceId, turnId: ++conversation.turn,
-          agentBuild: agentBuildID, executor: 'sequence',
+          agentBuild: agentBuildID, executor: interactive ? 'interaction' : 'sequence',
           provider: provider.name,
           ...(provider.model ? { model: provider.model } : {}),
           intent: body.intent,
           options: {
-            maxIterations: Number.isFinite(options.maxIterations) ? options.maxIterations : 'unlimited',
-            timeoutMs: Number.isFinite(timeoutMs) ? timeoutMs : 'unlimited',
+            maxIterations: allowance?.maxCalls ?? (Number.isFinite(options.maxIterations) ? options.maxIterations : 'unlimited'),
+            timeoutMs: allowance?.timeoutMs ?? (Number.isFinite(timeoutMs) ? timeoutMs : 'unlimited'),
+            maxTokens: allowance?.maxTokens, maxOutputTokens: config.maxOutputTokens,
             thinking: true,
             ...(body.sandboxOnly && { sandboxOnly: true }),
             vision: body.vision === true,
           },
         });
         if (log && body.debugLink === true) writeSSE(res, { type: 'run_started', runId: log.runId });
-        const history = sessionHistory(log, body.history, body.historySelection);
+        const history = interactive ? undefined : sessionHistory(log, body.history, body.historySelection);
+        const local = conversation.history;
+        const interaction = interactive ? {
+          history: local, share: body.shareHistory !== false, review: confirm, controlTaskID: control?.id,
+          windowTokens: injectedProvider ? undefined : getModelCapabilities(body.provider, config).contextWindow,
+          budget: { maxCalls: options.maxIterations, timeoutMs, ...allowance },
+        } : undefined;
         let candidate: VerifiedSandbox | undefined;
         const result = await runAssistant({
+          interaction,
           onSandboxSuccess(value) { candidate = value; },
           checkpoint: conversation.checkpoint,
           sandbox: conversation.sandbox, sandboxOnly: body.sandboxOnly,
           sandboxLookup: options.sandboxLookup?.(run.signal),
           sequenceTrial: proposal,
-          sequenceReview: proposal ? undefined : { confirm: review },
+          sequenceReview: proposal || interactive ? undefined : { confirm: review },
           lookupHandbook: options.lookupHandbook,
           confirmClear: confirm,
           language,
@@ -492,7 +536,13 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
           },
           log,
           onEvent,
+        }).catch(async error => {
+          if (interactive) await local.commit(body.intent!, '', body.provider!, config.baseURL ?? '', body.shareHistory !== false);
+          throw error;
         });
+        if (interactive) {
+          await local.commit(body.intent, result.answer, body.provider, config.baseURL ?? '', body.shareHistory !== false);
+        }
         // The opaque handle is added only to this live response, after the agent log has closed.
         if (id && !run.signal.aborted && result.sandbox && result.answerDelivered && candidate &&
             conversation.sandbox?.owns(candidate.source)) {

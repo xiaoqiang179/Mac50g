@@ -53,8 +53,9 @@ test('Require sequence review, revoke on cancellation, and reject fallback, clie
   const linked: string[] = [];
   const approvals: string[] = [];
   for (const [conversation, cancel] of [['one', false], ['one', true], ['two', false]] as const) {
-    // A forged empty list or stack depth cannot override the host's projection or skip approval.
-    const res = await start(conversation, { debugLink: true, preservedDepth: 0, generations: [], prints: [] });
+    // Reject client projections before creating the real proposal.
+    assert.equal((await start(conversation, { preservedDepth: 0, generations: [], prints: [] })).status, 400);
+    const res = await start(conversation, { debugLink: true });
     assert.equal(res.status, 200);
     let seen = 0, buffer = '';
     const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();

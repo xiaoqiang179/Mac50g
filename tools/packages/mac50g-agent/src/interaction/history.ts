@@ -155,6 +155,13 @@ export class TaskHistory {
     this.loaded = true;
   }
 
+  get id() { return this.archive.conversationId; }
+
+  changedService(provider: string, baseURL = '') {
+    return this.archive.provider !== undefined &&
+      (this.archive.provider !== provider || this.archive.baseURL !== address(baseURL));
+  }
+
   // Only the local UI receives the complete visible dialogue. The model must
   // use context() or lookup() so it cannot cross a provider sharing boundary.
   view() {

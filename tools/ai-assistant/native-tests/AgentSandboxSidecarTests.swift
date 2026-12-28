@@ -45,12 +45,15 @@ struct AgentSandboxSidecarTests {
       let body = '';
       for await (const chunk of req) body += chunk;
       const {messages, tools} = JSON.parse(body);
-      if (++turn > 2 || !tools) process.exit(2);
-      const prior = messages.findLast(m => m.role === 'tool');
-      const call = {index:0, id:'t1', type:'function', function:{name:'start_sandbox', arguments:'{}'}};
-      const delta = prior ? {content:'Explored privately. No foreground action taken.'} : {tool_calls:[call]};
+      if (++turn > 3 || !tools) process.exit(2);
+      const name = ['start_sandbox', 'return_to_foreground'][turn - 1];
+      if (name && !tools.some(t => t.function.name === name)) process.exit(5);
+      if (turn === 2 && !JSON.stringify(messages).includes('1: 5')) process.exit(6);
+      const args = turn === 1 ? {source:'clean'} : {};
+      const call = {index:0, id:'t' + turn, type:'function', function:{name, arguments:JSON.stringify(args)}};
+      const delta = name ? {tool_calls:[call]} : {content:'Explored privately. No foreground action taken.'};
       res.writeHead(200, {'Content-Type':'text/event-stream'});
-      for (const choice of [{delta}, {delta:{}, finish_reason:prior ? 'stop' : 'tool_calls'}]) {
+      for (const choice of [{delta}, {delta:{}, finish_reason:name ? 'tool_calls' : 'stop'}]) {
         res.write('data: ' + JSON.stringify({choices:[{index:0,...choice}]}) + '\n\n');
       }
       res.end('data: [DONE]\n\n');
@@ -160,8 +163,12 @@ struct AgentSandboxSidecarTests {
         }
         #expect(!events.contains { $0["type"] as? String == "confirmation" })
         let result = try #require(events.last?["result"] as? [String: Any])
-        #expect(result["status"] as? String != "verified")
-        #expect(result["verified"] as? Bool != true)
+        let calls = events.filter { $0["type"] as? String == "tool_start" }
+        #expect(calls.compactMap { $0["name"] as? String } == ["start_sandbox", "return_to_foreground"])
+        #expect(result["status"] as? String == "partial")
+        #expect(result["verified"] as? Bool == false)
+        #expect(result["answerDelivered"] as? Bool == false)
+        #expect(result["sandbox"] == nil)
         #expect(result["handoff"] == nil)
         #expect(result["keys"] as? [String] == [])
         #expect(device.starts == 1 && fixture.isRunning)

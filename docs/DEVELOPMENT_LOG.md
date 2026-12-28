@@ -1663,3 +1663,9 @@ Append corrections with a clear reference to the original claim. See the
 - Add task scope, incremental actions, progress, clarification, private exploration, separate copying and disclosure consent, and a mandatory fresh foreground read after returning. Renew allowances outside input leases. Keep the old command compiler, stall policy and export planner isolated from interactive actions.
 - Verify device input independently of model text. Preserve confirmed prefixes, read back after lost receipts, and withhold private-only answers. A provider error or refusal cannot select a legacy executor.
 - All 484 agent tests passed in the integrated tree. Four isolated ROM cases used scripted decisions and independent readback. Manually entered operands yielded 10, the radical yielded 13, and both the 27-step RPN path and original quoted expression yielded 24.81448852. The unrelated level, paper and complete contact edges matched. No live provider was used.
+
+## 2026-12-28 — 0784 — Switch the local launcher to interactive document tasks
+
+- Connect the authenticated document archive, service sharing boundary, reported context capacity and renewable task budget to the app and standalone entry. Require a typed request and reject extra controller fields before admission. Separate automatic ordinary grants from manual copy, disclosure, effect and spending decisions.
+- Disable the private-only and handoff HTTP routes for the product. Retain previous sequence comparisons only for in-process fixtures. Include interaction and sandbox modules in the trace build fingerprint.
+- All 33 targeted startup, web, approval and document tests passed. A native sidecar with a simulated provider and synthetic private display returned without foreground delivery, as required. No account or personal calculator was used.
