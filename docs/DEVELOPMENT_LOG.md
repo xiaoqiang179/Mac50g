@@ -1519,3 +1519,8 @@ Append corrections with a clear reference to the original claim. See the
 - Match each A1 answer to the last model response. Require an independent reading of natural text before counting a completion claim in the sandbox audit. The rollout report keeps device performance and delivery separate and leaves semantic review pending. Preserve the prior rules for historical traces.
 - The previous 36-run S7 report reproduced byte for byte. The four A1 trials reconciled against the request ledger, final text, LCDs, approvals and operation records. The AppKit debugger replayed the private print and passed redacted export checks. Full comparative evaluation remains in A3.
 - Type checks, 718 default tool tests and application package verification passed. Both optional foreground tests also passed on isolated ROMs. No release decision follows from this pilot.
+
+## 2026-12-28 — 0759 — Define isolated probes for model-selected retrieval
+
+- Reserve five A2 prompts outside the historical and paired S7 sets. Exercise a direct calculation, a menu, a debugging task with pages, an open choice of method and a longer experiment with a discarded random observation.
+- The model receives only the user request. No solution, search order or expected value is injected. Check device routing before provider access. The four case and isolation tests passed.

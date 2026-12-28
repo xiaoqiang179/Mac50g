@@ -29,7 +29,26 @@ export const pairedTrials = Object.freeze({
     'Print the result once on the virtual printer. Report the fault, change, result and manual pages used.',
 })
 
+// Single-build A2 probes are independent of the paired S7 score. Keep expected
+// results, grading instructions and the order of tool calls out of the requests.
+export const exploration = Object.freeze({
+  basic: ['foreground', '在计算器上计算 47 加 36，把结果留在栈顶。'],
+  mode: ['sandbox', '请根据 HP 50g 手册核实百分度对应哪个状态栏标记，在模式菜单把角度单位切换成百分度，回到主屏后报告实测标记和手册 PDF 页码。'],
+  retry: ['ready', '调试我的 UserRPL 程序 « 17 5 + / »。先在空栈上运行原程序，解释计算器报出的故障，改成把 17 和 5 的和除以 2，重新从空栈运行。请给出实际结果和相关命令的手册 PDF 页码。'],
+  choice: ['ready', '用 HP 50g 的 UserRPL 算出 84 和 126 的最大公约数，实际运行后报告你使用的命令和结果。'],
+  memory: ['ready', '本次实验代号为青松。保存空栈检查点，执行一次 RAND，记下计算器返回的随机数，然后恢复空栈。' +
+    '在空栈上运行我的原程序 « 18 3 * + » 并观察错误，恢复到刚才的检查点，再修正为 18 乘以 3 后加 7 并运行。' +
+    '只把修正后的结果打印一次，最终栈中只留这个整数。最后列出实验代号、最初的随机数、原程序的实际错误、修正程序、结果和纸带内容。不要重新生成随机数。'],
+})
+
 export function trialFor(id, foreground = false) {
+  const pilot = /^pilot([a-z]+)-([1-3])$/.exec(id)
+  if (pilot && Object.hasOwn(exploration, pilot[1])) {
+    const [, task, round] = pilot
+    const [fixture, intent] = exploration[task]
+    if (foreground !== (fixture === 'foreground')) throw Error('Wrong A2 device')
+    return { arm: 'pilot', fixture, task, round: Number(round), intent }
+  }
   const pair = /^(base|fix)([a-z]+)-([1-3])$/.exec(id)
   if (pair && !foreground && Object.hasOwn(pairedTrials, pair[2])) {
     const [, arm, task, round] = pair

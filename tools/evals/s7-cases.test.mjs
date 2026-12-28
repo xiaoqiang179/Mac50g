@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { pairedTrials, taskFor, trialFor, trials } from './s7-cases.mjs'
+import { exploration, pairedTrials, taskFor, trialFor, trials } from './s7-cases.mjs'
 import { checkIsolation } from './sandbox-isolation.mjs'
 
 test('freeze three independent requests per case without expected results or replay instructions', () => {
@@ -43,4 +43,15 @@ test('pair the same five unseen prompts and fixtures across two builds, separate
   assert.deepEqual(trialFor('sine-1'), { arm: 'sandbox', ...taskFor('sine-1') })
   assert.deepEqual(trialFor('sine-1', true), { arm: 'foreground', ...taskFor('sine-1') })
   assert.deepEqual(trialFor('readysine-1'), { arm: 'ready', ...taskFor('sine-1') })
+})
+
+test('isolate the A2 pilots and reject a mismatched device before any provider access', () => {
+  for (const [task, [fixture, intent]] of Object.entries(exploration)) {
+    const id = 'pilot' + task + '-1'
+    const foreground = fixture === 'foreground'
+    assert.deepEqual(trialFor(id, foreground), { arm: 'pilot', fixture, task, round: 1, intent })
+    assert.throws(() => trialFor(id, !foreground))
+    assert.throws(() => trialFor(id + '1', foreground))
+    assert(!Object.hasOwn(pairedTrials, task))
+  }
 })
