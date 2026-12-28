@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { startWebServer } from "../src/web.js";
+import { startWebServer, startSequenceFixture } from "../src/web.js";
 import { createProvider } from "../src/providers/factory.js";
 import { ModelError, ModelListError } from "../src/providers/models.js";
 import type { LLMResponse } from "../src/providers/provider.js";
@@ -54,7 +54,7 @@ test("web server selects an available port and exposes readiness", async () => {
 test("Client arguments and history cannot enable paused modules and mixed requests cannot connect to the device", async t => {
   let calls = 0;
   let connections = 0;
-  const server = await startWebServer({
+  const server = await startSequenceFixture({
     port: 0, socketPath: "", serverEntry: "", webDist: logDirectory, maxIterations: 1,
     createProvider: () => ({
       name: "fake", listModels: async () => [],
@@ -97,7 +97,7 @@ test("A second /api/run returns 409 during an active task", async () => {
   const webDist = await mkdtemp(join(tmpdir(), "mac50g-web-"));
   await writeFile(join(webDist, "index.html"), "<!doctype html><title>Mac50g</title>");
   let release: (() => void) | undefined;
-  const server = await startWebServer({
+  const server = await startSequenceFixture({
     port: 0,
     socketPath: "/tmp/unused.sock",
     serverEntry: "/tmp/unused-mcp.js",
@@ -148,7 +148,7 @@ test("A second /api/run returns 409 during an active task", async () => {
 test("Only the current session owns clarifications, and client history, checkpoints, or approvals cannot restore grants", async t => {
   const calls: boolean[] = [];
   let connections = 0;
-  const server = await startWebServer({
+  const server = await startSequenceFixture({
     port: 0, socketPath: "", serverEntry: "", webDist: logDirectory, maxIterations: 2,
     createProvider: () => ({
       name: "fake", listModels: async () => [],
@@ -303,7 +303,7 @@ test("Reasoning stays enabled and API rejection, unavailable models, and empty t
 test("Only model-selected web lookups use the server index and tool cards omit source text and images", async t => {
   const intent = "读取栈顶";
   let calls = 0;
-  const server = await startWebServer({
+  const server = await startSequenceFixture({
     port: 0, socketPath: "/tmp/unused.sock", serverEntry: "/tmp/unused-mcp.js",
     webDist: join(logDirectory, "unused-web"), maxIterations: 2,
     lookupHandbook: async (query, signal) => {

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startWebServer } from '../src/web.js';
+import { startSequenceFixture } from '../src/web.js';
 import { answerText, countedFixture, operations } from './sequence-host.js';
 
 async function readTraces(dir: string, approvals: string[]) {
@@ -26,7 +26,7 @@ test('Require sequence review, revoke on cancellation, and reject fallback, clie
   const f = await countedFixture();
   const steps = [{ cmd: 'RAND' }, { cmd: 'RAND' }, { cmd: 'PR1' }];
   let requests = 0;
-  const server = await startWebServer({
+  const server = await startSequenceFixture({
     webDist: dir, serverEntry: '', socketPath: '', port: 0, maxIterations: 2,
     createProvider: () => ({
       name: 'fake', async listModels() { return []; },
@@ -130,7 +130,7 @@ test('Switching from Auto-run to manual review keeps each initial and supplement
   // discard the first turn's automatic approval.
   f.frames.push(f.raw(2, 4, 7), f.raw(2, 2, 4, 7), f.raw(4, 4, 7));
   const batches = [operations.slice(0, 1), operations.slice(1)];
-  const server = await startWebServer({
+  const server = await startSequenceFixture({
     webDist: dir, serverEntry: '', socketPath: '', port: 0, maxIterations: 3,
     createProvider: () => {
       let n = 0;

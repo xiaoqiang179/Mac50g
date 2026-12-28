@@ -7,7 +7,7 @@ import test from 'node:test'
 import { decodeStackNibbles } from '../packages/shared/dist/src/index.js'
 import { runAssistant } from '../packages/mac50g-agent/dist/src/assistant.js'
 import { createCheckpoint } from '../packages/mac50g-agent/dist/src/checkpoint.js'
-import { startWebServer } from '../packages/mac50g-agent/dist/src/web.js'
+import { startSequenceFixture } from '../packages/mac50g-agent/dist/src/web.js'
 import { encodeCommand } from '../packages/mac50g-agent/dist/src/sequence/command.js'
 import { encodeObject } from '../packages/mac50g-agent/dist/src/sequence/object.js'
 import { withHost } from './host.mjs'
@@ -49,7 +49,7 @@ async function printMatrix(t, { single = false, off = false, automatic = false }
       ...(single ? [] : [tool('ask_user', { question }), tool('resolve_turn', { action: 'continue' })]),
       tool('execute_sequence', { steps: submission }),
     ]
-    const server = await startWebServer({
+    const server = await startSequenceFixture({
       port: 0, webDist: directory, maxIterations: 5,
       createProvider: () => ({ name: 'script', async complete({ tools, messages }) {
         if (!replies.length) {

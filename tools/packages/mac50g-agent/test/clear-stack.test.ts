@@ -7,7 +7,7 @@ import { createCheckpoint } from '../src/checkpoint.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startWebServer } from '../src/web.js';
+import { startSequenceFixture } from '../src/web.js';
 
 function device() {
   const stack = ['42', '73'];
@@ -84,7 +84,7 @@ test('Clearing requires one manual confirmation per ID and a depth recheck witho
     await rm(directory, { recursive: true, force: true });
   });
   const { mcp, writes } = device();
-  const server = await startWebServer({ port: 0, socketPath: '', serverEntry: '', webDist: '',
+  const server = await startSequenceFixture({ port: 0, socketPath: '', serverEntry: '', webDist: '',
     maxIterations: 1, createMCPClient: () => mcp,
     createProvider: () => ({ name: 'test', listModels: async () => [], complete: async () => assert.fail() }),
   });

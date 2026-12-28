@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { emptyHandbook } from '../src/handbook-content.js';
-import { startWebServer, type WebServerOptions } from '../src/web.js';
+import { startSequenceFixture, type WebServerOptions } from '../src/web.js';
 import { PrivateROM } from './sandbox-fixture.js';
 
 const previous = process.env.MAC50G_AGENT_LOG_DIR;
@@ -30,13 +30,13 @@ const run = (url: string, fields: object) => fetch(url + '/api/run', {
 });
 
 test('private mode cannot grant itself a host, target, connection, provider capability or isolated trial', async t => {
-  const standalone = await startWebServer(options);
+  const standalone = await startSequenceFixture(options);
   t.after(() => standalone.close());
   assert.deepEqual(await (await fetch(standalone.url + '/api/health')).json(), { ok: true });
   assert.equal((await run(standalone.url, {})).status, 400);
   const sandbox = new PrivateROM();
-  await assert.rejects(startWebServer({ ...options, sandbox, sequenceTrial: () => ({ revision: 'r', ready: true }) }));
-  const { url, close } = await startWebServer({ ...options, sandbox });
+  await assert.rejects(startSequenceFixture({ ...options, sandbox, sequenceTrial: () => ({ revision: 'r', ready: true }) }));
+  const { url, close } = await startSequenceFixture({ ...options, sandbox });
   t.after(close);
   assert.deepEqual(await (await fetch(url + '/api/health')).json(), { ok: true, sandbox: true });
   for (const fields of [{ sandboxOnly: 1 }, { sandbox: {} }, { sandboxSession: 'fake' }, { target: 'foreground' },
@@ -49,7 +49,7 @@ test('private mode cannot grant itself a host, target, connection, provider capa
 
 test('the host owns the sandbox, keeps it through one chat, streams readbacks and retires it on switch and close', async () => {
   const sandbox = new PrivateROM();
-  const { url, close } = await startWebServer({
+  const { url, close } = await startSequenceFixture({
     ...options, sandbox, sandboxLookup: () => async () => ({ ...emptyHandbook(), references: [] }),
     createProvider: () => ({
       name: 'fake', listModels: async () => [],

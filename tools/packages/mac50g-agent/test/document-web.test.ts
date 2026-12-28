@@ -38,7 +38,7 @@ async function fixture(t: TestContext) {
     let answer = '';
     const options: WebServerOptions = {
       port: 0, socketPath: join(directory, 'unused.sock'), serverEntry: 'unused', webDist: join(directory, 'web'),
-      interaction: true, windowToken, documentID, historyDirectory, maxIterations: 4,
+      windowToken, documentID, historyDirectory, maxIterations: 4,
       createProvider: name => ({
         name, model: 'offline', listModels: async () => [],
         async complete({ messages }) {

@@ -1702,3 +1702,9 @@ Append corrections with a clear reference to the original claim. See the
 
 - Set equivalent image permissions for both offline transports in the parity test. Check Swift reply fields using the decoded wire model, including optional program evaluation and algebraic evidence. The prior duplicate list omitted evaluation evidence.
 - The evaluation suite passed 202 checks with three optional host cases skipped. The previously failing clean-machine isolation check passed against a separate HP 50g ROM build and confirmed the program evaluation depth.
+
+## 2026-12-28 — 0791 — Keep provider doubles on the production loop by default
+
+- Make the archived sequence comparison an explicit in-process test entry. A provider double alone cannot select the old planner. Keep native window and task credentials out of the fixture entry.
+- Update only historical comparison callers to select the fixture. Document restoration, provider failures, cancellation and startup now exercise the same default route as the launcher.
+- The tools type check and all 486 agent tests passed. Standalone and native launchers both retain interactive task admission.

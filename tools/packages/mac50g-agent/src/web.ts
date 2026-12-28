@@ -68,8 +68,6 @@ export interface WebServerOptions {
   windowToken?: string;
   documentID?: string;
   historyDirectory?: string;
-  /** Exercise the live loop with a local provider double. */
-  interaction?: true;
   port: number;
   socketPath: string;
   serverEntry: string;
@@ -192,7 +190,20 @@ function serveStatic(res: ServerResponse, webDist: string, pathname: string): vo
   createReadStream(filePath).pipe(res);
 }
 
-export async function startWebServer(options: WebServerOptions): Promise<WebServerHandle> {
+export function startWebServer(options: WebServerOptions): Promise<WebServerHandle> {
+  return listen(options, !options.sequenceTrial);
+}
+
+// The baseline requires an explicit, in-process fixture. Injecting an offline
+// provider into the regular server still exercises the current product loop.
+export async function startSequenceFixture(options: WebServerOptions): Promise<WebServerHandle> {
+  if (!options.createProvider || options.createProvider === createProvider || options.windowToken || options.controlChannel) {
+    throw Error('A sequence comparison needs an isolated provider and cannot control a native window.');
+  }
+  return listen(options, false);
+}
+
+async function listen(options: WebServerOptions, interactive: boolean): Promise<WebServerHandle> {
   // Only in-process tests can configure trials. Missing test doubles must never
   // route to live services or personal calculators.
   const { sequenceTrial, createMCPClient, createProvider: injectedProvider } = options;
@@ -209,8 +220,6 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
     return provider;
   };
   const gate = new RunGate();
-  // Frozen sequence fixtures can only be selected by an in-process test.
-  const interactive = !injectedProvider || options.interaction === true;
   const document = options.documentID && options.windowToken
     ? new TaskHistory(options.documentID, options.historyDirectory) : undefined;
   await document?.load();

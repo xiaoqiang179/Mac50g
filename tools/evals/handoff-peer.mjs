@@ -11,7 +11,7 @@ import { emptyHandbook } from '../packages/mac50g-agent/dist/src/handbook-conten
 import { Mac50gMCPClient } from '../packages/mac50g-agent/dist/src/mcp-client.js'
 import { privateSandbox } from '../packages/mac50g-agent/dist/src/sandbox/client.js'
 import { readSequenceSnapshot } from '../packages/mac50g-agent/dist/src/sequence/readback.js'
-import { startWebServer } from '../packages/mac50g-agent/dist/src/web.js'
+import { startSequenceFixture } from '../packages/mac50g-agent/dist/src/web.js'
 
 const directory = process.env.MAC50G_HANDOFF_EVAL_DIR
 assert(/^\/(?:private\/)?tmp\/m50h-[\w-]{6,}$/.test(directory))
@@ -77,7 +77,7 @@ function script(kind) {
 }
 
 let kind
-const server = await startWebServer({
+const server = await startSequenceFixture({
   port: 0, serverEntry, socketPath, webDist: join(directory, 'unused'), maxIterations: 20, timeoutMs: 120_000,
   createProvider: () => script(kind), sandbox: privateSandbox(channel),
   sandboxLookup: () => async () => ({ ...emptyHandbook(), references: [] }),

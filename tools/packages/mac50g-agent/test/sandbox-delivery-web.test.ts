@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test, type TestContext } from 'node:test';
 import { emptyHandbook } from '../src/handbook-content.js';
-import { startWebServer } from '../src/web.js';
+import { startSequenceFixture } from '../src/web.js';
 import { PrivateROM } from './sandbox-fixture.js';
 import { countedFixture } from './sequence-host.js';
 import { integer } from './sequence-sample.js';
@@ -36,7 +36,7 @@ async function setup(t: TestContext, unknown = false, loseDocument = false) {
     frame.submitted = frame.requested = keys.length;
     frame.edges = frame.confirmed.flatMap(() => [true, false].map(pressed => ({ row: 0, mask: 1, pressed })));
   };
-  const { url, close } = await startWebServer({
+  const { url, close } = await startSequenceFixture({
     port: 0, socketPath: '', serverEntry: '', webDist: '', maxIterations: 5,
     sandbox: {
       async disconnect() { deliveries.push('disconnect'); },
