@@ -79,6 +79,10 @@ used 33 model requests, 25 manual decisions and 75 contacts in 249.846 seconds.
 It succeeded, but every one of its 22 foreground batches required manual
 review. The previous direct-entry exercise missed the interactive path.
 
+The three stages below are implemented. R5–R7 remain paused. Compare the
+[five execution scenarios](../tools/evals/sequence/interaction-efficiency.smoke.mjs)
+with scripted decisions before interpreting a live model trace.
+
 1. **Auto-run.** Bind ordinary effects to one task grant across stable device,
    editor and menu transitions. Measure effects locally. Preserve separate
    consent for irreversible output, destructive changes, unbounded effects,
@@ -99,6 +103,22 @@ Use the original request and varied alternatives for regressions. Target
 zero manual reviews of ordinary work in Auto-run. Record actual results for
 the interactive path as well. Distinguish local ROM timing, approval time and
 model latency. Offline scripted tests alone cannot establish live performance.
+
+The final focused replay used the default task budget and an isolated 2.15
+ROM. Repeating the original 75 contacts in 22 batches took 48.17 seconds,
+including 19.73 seconds of local checks. Only the initial wake needed a
+manual decision. The three-batch editor path used five scripted decisions
+and took 30.14 seconds. Whole-object entry used three scripted decisions and
+took 20.01 seconds in Auto-run and 19.69 seconds in manual mode. Both
+optimized paths required zero manual decisions in Auto-run. The manual run
+required one. All retained the original stack and paper. Timings exclude
+boot and fixture setup, independent grading, human response time and network
+inference. The editor path remains close to the target and can exceed it.
+
+An offline projection of the original 33 requests reduced message JSON
+from 1,681,015 to 361,038 UTF-8 bytes. Each latest tool result remained
+intact. This comparison excludes the system prompt and tools and does not
+measure token charges.
 
 ### Interactive implementation
 
@@ -132,12 +152,15 @@ user request + authorized history
 | [actions.ts](../tools/packages/mac50g-agent/src/interaction/actions.ts) | Expose tools for the current device. Bound each proposal to a single tool decision. Keep model text separate from host grants. |
 | [input.ts](../tools/packages/mac50g-agent/src/interaction/input.ts) | Encode literal text and command captions from the live keyboard. Spell unprinted names with ALPHA. Physical taps, holds and chords remain available for other input. |
 | [foreground.ts](../tools/packages/mac50g-agent/src/interaction/foreground.ts) | Compare session, revision, object identities, pixels, modifiers and paper. Check requested focus and soft-key labels. Record each accepted prefix and its observed effect. |
-| [effects.ts](../tools/packages/mac50g-agent/src/interaction/effects.ts) | Bind a measured effect to its starting objects and compare each real result with the predicted stack identities, LCD and paper. |
+| [effects.ts](../tools/packages/mac50g-agent/src/interaction/effects.ts) | Bind a measured path to the active task, objects and panel. Verify every foreground result before the suffix proceeds. |
+| [windows.ts](../tools/packages/mac50g-agent/src/interaction/windows.ts) | Partition long proposals at complete step boundaries using the current device capacity. Preserve receipt numbering and stop at a partial result. |
+| [CalculatorProtection.swift](../Sources/Mac50g/CalculatorProtection.swift) | Validate the supported RAM layout and compare HOME, directory identity and flags in the worker's readback. Keep protected bytes local. |
 | [ForegroundPreview.swift](../Sources/Mac50g/ForegroundPreview.swift) | Rehearse a bounded proposal on a temporary local helper with isolated input and paper. Destroy it on completion, cancellation or timeout. |
 | [contacts.ts](../tools/packages/mac50g-agent/src/interaction/contacts.ts) | Own short input leases, receipt validation and the order of physical presses and releases. |
 | [wake.ts](../tools/packages/mac50g-agent/src/sequence/wake.ts) | Check one separately approved wake, then report the power receipt and continuity separately from screen recognition. |
 | [CalculatorControlService.swift](../Sources/Mac50g/CalculatorControlService.swift) | Own the task ID, native lease, held keys, worker release barrier and latest undo snapshot. Takeover invalidates input before the cover moves. |
 | [history.ts](../tools/packages/mac50g-agent/src/interaction/history.ts) | Keep one private file per native document. Retrieve observed versions by turn, observation, device or level. Preserve sharing boundaries after restart. A standalone page uses process memory. |
+| [history-context.ts](../tools/packages/mac50g-agent/src/interaction/history-context.ts) | Select complete exchanges under the current token allowance. Project older payloads without mutating history, reasoning replay or the current user goal. |
 | [exploration.ts](../tools/packages/mac50g-agent/src/interaction/exploration.ts) | Open a clean, continuing or separately authorized copied machine. Retain failed attempts. Require fresh foreground evidence after returning. Never deliver a private document or import objects. |
 | [capabilities.ts](../tools/packages/mac50g-agent/src/providers/capabilities.ts) | Combine explicit metadata with user-initiated probes. Isolate evidence by endpoint, protocol, credential, model, configuration and version. |
 | [budget.ts](../tools/packages/mac50g-agent/src/interaction/budget.ts) | Account for model calls, measured or estimated tokens and active time. Ask at safe boundaries and exclude time waiting for consent. |
@@ -154,16 +177,28 @@ user request + authorized history
   evidence. Only `stack` supplies confirmed operands, results and level history.
 - Task approval includes a local check on a disposable copy. The internal
   `preview_input` request uses the host socket and the active native task ID.
-  The model has no preview tool. Only object and pixel digests and a navigation
-  indicator return to the local verifier. No copy, private paper or preview
+  The model has no preview tool. Only comparison digests, screen kinds and a
+  navigation indicator return to the local verifier. No copy, private paper or preview
   value enters the conversation. The user's exploration machine is independent.
-- On a stable stock RPN screen, evaluate the physical effects of data entry,
-  direct contacts and simple navigation. Compare each segment to the preceding
-  measured result and require the actual device to match before continuing.
-  Stop on an unexpected change. Preview limits are 64 contacts and 20 seconds.
-  Long, contextual, executable, destructive or unmeasurable effects can
-  require separate approval. Display the scope, current screen and exact
-  contacts. A missing measurement cannot confer ordinary access.
+- A stable stock RPN screen can start ordinary work. Task-owned editor or
+  menu focus can continue it. Use the actual device keyboard and an exact
+  chain of measured contacts. Recheck protected storage, active panel,
+  object identities and paper before continuing. A busy ROM can be observed
+  again within a bounded interval without reissuing an input.
+- A local measurement covers at most 64 contacts and 20 seconds. Split
+  a longer proposal only between complete actions and reobserve at each
+  boundary. Never split a chord or a single object during measurement.
+  Review an unmeasurable action separately. Task control remains revocable.
+- A successful preview covers only the observed effects on the supported
+  device. Unknown storage mappings, changed protected data, stack erasure,
+  printing or unsupported effects require a separate decision. A new task
+  cannot silently inherit a user's open editor. Keep wake, prior uncertainty,
+  budget extensions and model-directed copying separate from ordinary input.
+- Keep the latest evidence and pair every retained provider call with its
+  own results. Remove repeated layout fields and older manual payloads.
+  Use `historyRef` for exact recoverable objects. Preserve the latest complete
+  state and unresolved side effects when older context needs to shrink.
+  A protected memory digest supplies no per-variable contents for R5.
 - A passive observation never wakes the device. Recheck the sleeping machine
   after a separate user decision. If it woke in the meantime send no key.
   A confirmed ON accounts for the power transition alone. Show the new

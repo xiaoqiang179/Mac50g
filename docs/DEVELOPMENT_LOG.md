@@ -1812,3 +1812,9 @@ Append corrections with a clear reference to the original claim. See the
 
 - Exercise the original editor sequence, two alternative groupings and direct entry under manual and automatic approval through the production HTTP service. Use a scripted provider and the actual HP 50g ROM. Assert all physical contacts, retained object identities, final LCD, paper and the independently checked rank.
 - All five scenarios passed under the default task budget in focused runs. The original 22 ordinary batches no longer triggered a separate manual review. Only the explicit wake required one. The three-batch path required five decisions and direct entry required three. An earlier manual-mode fixture startup timed out before the task began. Its isolated rerun passed.
+
+## 2026-12-29 — 0810 — Document the measured execution path and its limits
+
+- Record the observed performance of scripted interactive and direct execution, the distinction between message bytes and tokens, the protected-state scope and when separate consent remains necessary. R5–R7 are still paused.
+- Tools checks passed across 521 agent, 98 web, 19 MCP, 30 shared and 205 evaluation tests. Default Swift tests and focused ROM tests covered the control service, protected data, takeover, preview and guarded prefixes. The rebuilt app passed package verification and the isolated native sidecar test.
+- Checked 104 documents, 808 local links and 201 fragments. No user calculator or live model was used for execution tests.

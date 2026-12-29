@@ -26,6 +26,10 @@ and operate the foreground calculator in batches. See the
   local check on a disposable calculator copy. The helper uses separate paper
   and sends no copy or speculative results to the model. Review any additional
   effects separately. The review card shows the actual key order, holds and chords.
+- An ordinary task can continue through measured editor input, navigation
+  and calculation without stopping for each key. The host checks the real
+  state before the next action. A panel already open before the task or an
+  effect that cannot be verified may require confirmation.
 - The transparent cover and **Take over** button below the keyboard appear
   during input. Click the button or press Escape to stop. Once the keys
   are released you can operate the calculator. Existing changes stay in place.
@@ -39,6 +43,11 @@ and operate the foreground calculator in batches. See the
 - The app restores one conversation per document. A different provider or
   endpoint requires a decision about sharing prior history. No restored message
   grants permission to press a key.
+- The assistant can submit a whole object and subsequent operations together.
+  Older screens and repeated manual passages are compacted for the next model
+  request. Retained exact object versions remain available in local history.
+  You can still take over mid-batch. An interrupted batch reports the
+  observed prefix and requires a fresh read before any more input.
 
 ### Updating and choosing a model
 
