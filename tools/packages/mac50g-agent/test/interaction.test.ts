@@ -65,9 +65,11 @@ async function device() {
 test('Allow corrections and more than 24 steps, renewing without locking, repeating input or asking twice', async () => {
   const f = await device();
   f.frames.splice(0, f.frames.length, ...Array.from({ length: 27 }, () => f.raw(3)));
-  const malformed = () => { throw new ModelProposalError('invalid_tool_arguments'); };
+  const malformed = (input: unknown) => () => {
+    throw new ModelProposalError('invalid_tool_arguments', undefined, { tool: { name: 'operate_calculator' }, input });
+  };
   const result = await f.run([
-    malformed, malformed, malformed,
+    malformed({}), malformed({ steps: [] }), malformed({ steps: [add] }),
     operation({ keys: ['absent'] }), operation({ cmd: '?' }), operation({ push: '' }),
     call('update_progress', { completed: [], current: 'Operate', pending: ['Inspect'] }),
     operation(...Array.from({ length: 25 }, () => add)), request => {

@@ -219,6 +219,7 @@ export class Foreground {
     if (this.uncertain || this.declined) return { data: { error: 'input_suspended', inputSent: false } };
     if (this.needsRead) return { data: { error: 'read_foreground_first', inputSent: false } };
     const { budget, signal, language } = this.options;
+    await budget.check();
     const { client, device } = await this.connect(trace);
     let steps: Segment[];
     try {

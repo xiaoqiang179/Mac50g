@@ -197,11 +197,13 @@ export async function completeModel(
   if (!proposals.length && (reason !== 'stop' || toolStarted)) {
     throw new ModelProposalError('expected_one_call', usage);
   }
-  const offered = new Set(request.tools.map(t => t.name));
+  const offered = new Map(request.tools.map(tool => [tool.name, tool]));
   const calls = proposals.map(call => {
+    const tool = offered.get(call.toolName);
+    if (!tool) throw new ModelProposalError('tool_not_available', usage);
     const args = argumentsObject.safeParse(call.input);
     if (call.invalid || !args.success) {
-      throw new ModelProposalError(offered.has(call.toolName) ? 'invalid_tool_arguments' : 'tool_not_available', usage);
+      throw new ModelProposalError('invalid_tool_arguments', usage, { tool, input: call.input });
     }
     return { id: call.toolCallId, name: call.toolName, arguments: args.data };
   });

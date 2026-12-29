@@ -1720,3 +1720,9 @@ Append corrections with a clear reference to the original claim. See the
 - Record R1–R4 acceptance criteria in the current architecture. Preserve all eight product decisions and separate later object and live-provider work.
 - Reopen the progress, readback, approval and wake paths after the December 28 failures. A task budget alone did not prevent repeated inference. A partial recognition failure suppressed a complete device sample.
 - Checked 104 documents, 797 local links and 201 fragments without errors.
+
+## 2026-12-29 — 0794 — R1 stop unchanged model corrections before renewing spend
+
+- Track rejected actions and the available tool contract in the current task. Feed back safe schema information and retain each failure. Stop automatic resubmission when nothing material changed. A new device observation or a different proposal can still make progress.
+- Move renewal to the point of actual work. Discard transport identifiers and narration when comparing rejected actions. Keep the comparison key out of the model transcript and logs.
+- An intercepted SDK transport reproduced the unavailable-tool failure on the matrix request. It stopped after the initial request and a distinct corrective request with no side effects or renewal prompt. All 67 targeted interaction, budget and provider tests passed offline.

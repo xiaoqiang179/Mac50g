@@ -9,6 +9,7 @@ import { sequenceTrace } from '../sequence/trace.js';
 import { Actions } from './actions.js';
 import { TaskBudget, type BudgetOptions, type Review } from './budget.js';
 import { workingContext, type TaskHistory } from './history.js';
+import { InteractionProgress } from './progress.js';
 
 export interface Interaction {
   history: TaskHistory;
@@ -57,13 +58,23 @@ export async function runInteraction(params: AssistantParams, settings: Interact
   const actions = new Actions(params, signal, history, budget, settings.controlTaskID);
   const messages: ConversationMessage[] = [{ role: 'user', content: history.context(intent, share, windowTokens) }];
   let count = 0;
-  let correction = '';
+  const progress = new InteractionProgress();
   function finish(answer: string, delivered: boolean, state?: AgentResult['status']): AgentResult {
     const proof = evidence(actions);
     const status = state ?? (proof.verified ? 'verified' : proof.keys.length ? 'partial' : proof.readBack ? 'readback' : 'answered');
     const result = { ...proof, answer, status, answerDelivered: delivered, toolCallCount: count };
     onEvent?.({ type: 'evidence', ...proof, status, answerDelivered: delivered });
     return result;
+  }
+
+  function blocked() {
+    const { keys, uncertain } = actions.foreground;
+    const answer = uncertain
+      ? en ? 'Input may have taken effect. Check the calculator and paper before continuing.'
+        : '部分输入可能已生效。已暂停操作，请先核对计算器和纸带。'
+      : en ? 'The model repeated a rejected proposal without new evidence. Automatic retries have stopped.'
+        : '模型重复提交了已被拒绝的操作，未获得新信息。已停止自动重试。';
+    return finish(answer, false, uncertain ? 'unknown' : keys.length || actions.pendingDelivery ? 'partial' : 'rejected');
   }
 
   try {
@@ -75,7 +86,18 @@ export async function runInteraction(params: AssistantParams, settings: Interact
       const system = [guidance, en ? 'Reply in English.' : '请用简体中文回答。',
         actions.privateMode ? 'Currently in the sandbox.' : 'Currently on the foreground calculator.',
         actions.foreground.uncertain ? 'Input suspended. Read back and report the unresolved effect.' : '',
-        correction].filter(Boolean).join('\n');
+        progress.feedback].filter(Boolean).join('\n');
+      // Decide whether another request can add information before asking the
+      // user to renew their allowance. Only submitted requests incur spend.
+      function revise(issue: ModelProposalError['issue'] | 'private_answer', error?: ModelProposalError) {
+        const retry = progress.reject(issue, tools, error?.identity, error?.diagnostic);
+        const status = retry ? 'retry' : 'blocked';
+        history.record({ type: 'failure', role: actions.privateMode ? 'sandbox' : 'foreground',
+          error: issue, inputSent: false, status });
+        log?.write('agent_decision', { stage: 'proposal', iteration, status, reason: issue,
+          tools: tools.map(tool => tool.name), inputSent: false });
+        return retry;
+      }
       if (iteration === 1) log?.write('agent_setup', { system, tools, mode: 'interaction' });
       onEvent?.(status('thinking', language));
       // An unresponsive provider must not tie up the foreground or a whole task.
@@ -91,9 +113,7 @@ export async function runInteraction(params: AssistantParams, settings: Interact
         throwIfAborted(signal);
         budget.charge(error instanceof ModelProposalError ? error.usage : undefined, estimate);
         if (error instanceof ModelProposalError) {
-          correction = 'No input was sent. Correct the proposal against the current tools. ' + error.issue;
-          history.record({ type: 'failure', role: actions.privateMode ? 'sandbox' : 'foreground',
-            error: error.issue, inputSent: false });
+          if (!revise(error.issue, error)) return blocked();
           continue;
         }
         if (error instanceof ModelError) return finish(error.localized(language), false, count ? 'partial' : 'rejected');
@@ -102,10 +122,9 @@ export async function runInteraction(params: AssistantParams, settings: Interact
         call.dispose();
       }
       throwIfAborted(signal);
-      correction = '';
       if (reply.kind === 'final') {
         if (actions.privateMode) {
-          correction = 'The private answer is withheld. Return to the foreground or ask the user about the blocker.';
+          if (!revise('private_answer')) return blocked();
           continue;
         }
         if (actions.pendingDelivery) {
@@ -119,11 +138,14 @@ export async function runInteraction(params: AssistantParams, settings: Interact
         return finish(reply.text, true);
       }
       if (reply.calls.length !== 1) {
-        correction = 'No tool was run. Choose one tool for this observation.';
+        if (!revise('expected_one_call')) return blocked();
         continue;
       }
-      await budget.check();
       const [action] = reply.calls;
+      if (!tools.some(tool => tool.name === action.name)) {
+        if (!revise('tool_not_available')) return blocked();
+        continue;
+      }
       count++;
       const content = await actions.run(action, iteration);
       throwIfAborted(signal);
@@ -132,6 +154,10 @@ export async function runInteraction(params: AssistantParams, settings: Interact
           false, actions.foreground.keys.length ? 'partial' : 'rejected');
       }
       if (actions.question) return finish(actions.question, true, 'pending');
+      if (!progress.observe(action, content, tools)) {
+        log?.write('agent_decision', { stage: 'proposal', iteration, status: 'blocked', reason: 'tool_rejected' });
+        return blocked();
+      }
       messages.push({ role: 'assistant', content: '', toolCalls: reply.calls, replay: reply.replay },
         { role: 'tool_result', toolCallId: action.id, name: action.name, content });
     }

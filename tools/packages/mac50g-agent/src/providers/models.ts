@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import { localText, requestLanguage } from '../language.js';
 import type { Protocol } from './endpoints.js';
-import type { LLMProvider, ModelUsage } from './provider.js';
+import type { LLMProvider, MCPToolInfo, ModelUsage } from './provider.js';
 
 export type ProviderName = 'claude' | 'openai' | 'deepseek';
 export type ReasoningEffort = 'low' | 'medium' | 'high';
@@ -43,17 +44,51 @@ export class ModelError extends Error {
   }
 }
 
-// Only a fully received proposal rejected before dispatch is safe to revise.
-// Never retain invalid names, arguments, provider reasoning or hidden replay fields.
+// Compare the action itself. Transport IDs, explanations and JSON member order
+// can change even when the model proposes exactly the same operation.
+export function proposalIdentity(name: string, input: unknown): string {
+  const payload = JSON.stringify([name, input], (_, value) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    const keys = Object.keys(value).filter(k => value !== input || k !== 'purpose');
+    return Object.fromEntries(keys.sort().map(k => [k, value[k]]));
+  });
+  return createHash('sha256').update(payload).digest('hex');
+}
+
+// Report schema-owned labels and data types only. Arbitrary model text and
+// undeclared property names cannot become instructions in a correction.
+function describeArguments(tool: MCPToolInfo, input: unknown) {
+  const type = (value: unknown) => Array.isArray(value) ? 'array[' + value.length + ']' :
+    value === null ? 'null' : typeof value;
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return tool.name + ' received ' + type(input);
+  const entries = Object.entries(input);
+  const schema = tool.inputSchema?.properties ?? {};
+  const fields = entries.map(([name, value]) =>
+    (Object.hasOwn(schema, name) ? name : '(undeclared)') + '=' + type(value));
+  return tool.name + ' received ' + (fields.join(', ') || 'an empty object');
+}
+
+// Keep only an ephemeral comparison key for an offered tool. Never retain
+// rejected names, arguments or hidden replay fields in an error or trace.
 export class ModelProposalError extends ModelError {
+  readonly #identity?: string;
+  readonly diagnostic?: string;
+
   constructor(
     readonly issue: 'tool_not_available' | 'invalid_tool_arguments' | 'expected_one_call',
     readonly usage?: ModelUsage,
+    rejected?: { tool: MCPToolInfo; input: unknown },
   ) {
     super('model_request_failed', issue === 'expected_one_call' ? undefined :
       'The model returned an invalid tool call for ' +
         (issue === 'tool_not_available' ? 'an unavailable tool' : 'the supplied schema'));
+    if (rejected && issue === 'invalid_tool_arguments') {
+      this.#identity = proposalIdentity(rejected.tool.name, rejected.input);
+      this.diagnostic = describeArguments(rejected.tool, rejected.input);
+    }
   }
+
+  get identity() { return this.#identity; }
 }
 
 // These preferences keep existing scripts reproducible. Never compare a supplied

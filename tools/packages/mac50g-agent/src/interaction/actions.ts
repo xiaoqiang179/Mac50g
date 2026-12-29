@@ -100,6 +100,9 @@ export class Actions {
     if (!this.tools().some(t => t.name === call.name)) {
       return JSON.stringify({ error: 'tool_not_available', inputSent: false });
     }
+    // Foreground input checks its allowance after local validation and
+    // before device access. Invalid proposals cannot spend a renewal.
+    if (call.name !== operateTool.name) await this.budget.check();
     if (call.name === this.manual.available?.name) {
       const lookup = await this.manual.run(call, iteration, () => !this.signal.aborted, () => {});
       return lookup.content;
