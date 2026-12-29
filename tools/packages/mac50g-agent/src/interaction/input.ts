@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { keyBatch } from '../sandbox/input.js';
+import { physicalSegment } from '../sandbox/input.js';
 import { parseLiteral } from '../sequence/input.js';
 import type { MCPToolInfo } from '../providers/provider.js';
 
@@ -10,17 +10,40 @@ const legend = z.object({
 });
 export const keyboard = z.object({ keys: z.array(z.string()).min(1), legends: z.array(legend).optional() });
 export type Keyboard = z.infer<typeof keyboard>;
-const physical = keyBatch.in;
-const step = z.strictObject({
-  cmd: z.string().trim().min(1).describe('A printed legend or a single command name to type in ALPHA mode.'),
-}).or(z.strictObject({
-  push: z.string().min(1).describe('One RPN literal as text. Use physical gestures for other entry modes.'),
-})).or(z.strictObject({
-  keys: physical.shape.segments.element.shape.gestures,
-  expecting: physical.shape.segments.element.shape.expecting,
-}));
+const physical = physicalSegment(z.string().min(1).describe('Physical key ID from read_calculator.'));
+const { gestures, expecting } = physical.in.shape;
+// Preserve precision by retaining decimal text. Integers in the exact JSON
+// range are also safe to serialize without using floating-point arithmetic.
+const cell = z.union([z.int(), z.string().trim().min(1)]).transform((value, ctx) => {
+  const text = String(value);
+  const scalar = parseLiteral(text);
+  if (!scalar || 'rows' in scalar || 'tokens' in scalar) {
+    ctx.addIssue({ code: 'custom', message: 'Use one numeric value per cell.' });
+    return z.NEVER;
+  }
+  return text;
+});
+const rows = z.array(z.array(cell).min(1)).min(1).transform((values, ctx) => {
+  if (!values.every(row => row.length === values[0].length)) {
+    ctx.addIssue({ code: 'custom', message: 'Rows must have the same length.' });
+    return z.NEVER;
+  }
+  return '[' + values.map(row => '[' + row.join(' ') + ']').join(' ') + ']';
+});
+const step = z.union([
+  z.strictObject({
+    push: z.union([z.string().trim().min(1), rows]).describe(
+      'One complete RPN literal or all rectangular rows at once. Preserve decimal cells as strings. The host types the object and presses ENTER.'),
+  }),
+  z.strictObject({
+    cmd: z.string().trim().min(1).describe('A single command name or legend. The host uses the actual keyboard or spells it in ALPHA.'),
+  }),
+  z.strictObject({ keys: gestures, expecting }),
+  // A single physical gesture is the same operation as a one-item key batch.
+  gestures.element.transform(gesture => ({ keys: [gesture] })),
+]);
 export const operation = z.strictObject({
-  steps: z.array(step).min(1).describe('Submit only predictable actions. Stop at a decision or a change of screen.'),
+  steps: z.array(step).min(1).describe('Ordered actions. Batch through predictable screens and stop only where new evidence affects a decision.'),
   purpose: z.string().trim().min(1).describe('Explain the intended effect on the current calculator.'),
 });
 
@@ -30,12 +53,13 @@ export function tool(name: string, description: string, schema: z.ZodType): MCPT
 }
 
 export const operateTool = tool('operate_calculator',
-  'Operate the foreground calculator. Use push, cmd or keys per step. Keys are taps, {key,ms} holds or ' +
-  '{chord,ms} simultaneous keys. Guard soft keys with expecting.label and editor actions with expecting.focus. ' +
-  'Use the current keyboard legends. No implicit ENTER for keys. Wait for the real display and stack.', operation);
+  'Submit one batch covering the predictable part of the task. Mix whole-object push, cmd and physical keys. ' +
+  'All paths use real keystrokes. Use keys for specific gestures, editors or menus, without implicit ENTER. ' +
+  'Set expecting.label or expecting.focus for context-dependent steps. The host checks intermediate states ' +
+  'and stops on a mismatch. Read receipts and remaining before continuing. Never replay confirmed input.', operation);
 
 type Input = z.infer<typeof operation>;
-export type Segment = z.output<typeof keyBatch>['segments'][number];
+export type Segment = z.output<typeof physical>;
 
 // Normalize keyboard typography, not the meaning or validity of mathematical operations.
 function printed(value: string) {
@@ -164,7 +188,8 @@ export function segments(input: Input, device: Keyboard): Segment[] {
   return input.steps.map((value, index) => {
     try {
       if ('keys' in value) {
-        const segment = keyBatch.parse({ segments: [{ gestures: value.keys, expecting: value.expecting }] }).segments[0];
+        const guard = 'expecting' in value ? value.expecting : undefined;
+        const segment = physical.parse({ gestures: value.keys, expecting: guard });
         for (const event of segment.gestures) {
           const names = 'chord' in event ? event.chord : [event.key];
           if (new Set(names).size !== names.length || names.some(k => !device.keys.includes(k))) {
@@ -176,7 +201,7 @@ export function segments(input: Input, device: Keyboard): Segment[] {
       const names = 'push' in value ? caps.literal(value.push) : caps.command(value.cmd);
       return { gestures: names.map(key => {
         if (!device.keys.includes(key)) throw new Error('The device does not expose this key.');
-        return { key } as Segment['gestures'][number];
+        return { key };
       }) };
     } catch (error) {
       const detail = error instanceof Error ? error.message : 'Invalid gesture.';

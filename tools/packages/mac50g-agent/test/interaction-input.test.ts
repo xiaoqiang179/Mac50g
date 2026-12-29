@@ -77,3 +77,26 @@ test('Unsupported text fails before dispatch while physical gestures can use key
     [{ gestures: [{ key: 'soft1' }], expecting: { label: 'OK' } }]);
   assert.throws(() => segments(operation.parse(input), { keys: ['soft2'] }), /physical key/);
 });
+
+test('Submit a complete rectangular object and its following commands in one decision without losing precision', () => {
+  const rows = [[1, '-0.50'], ['123456789012345678901', 0]];
+  const batch = operation.parse({ purpose: 'Calculate.', steps: [{ push: rows }, { cmd: 'DUP' }, { cmd: 'RANK' }] });
+  const encoded = segments(batch, device);
+  assert.equal(encoded.length, 3);
+  assert.deepEqual(encoded[0].gestures, push('[[1 -0.50] [123456789012345678901 0]]').map(key => ({ key })));
+  assert.deepEqual(encoded.slice(1).map(row => row.gestures), ['DUP', 'RANK'].map(name =>
+    commandKeys(name, device).map(key => ({ key }))));
+  for (const invalid of [[], [[1], [1, 2]], [[1, '2 3']], [['X']], [[Number.MAX_SAFE_INTEGER + 1]]]) {
+    assert.equal(operation.safeParse({ purpose: 'Enter.', steps: [{ push: invalid }] }).success, false);
+  }
+});
+
+test('A direct gesture and its nested form produce the same review and physical sequence', () => {
+  const gestures = [{ chord: ['leftShift', 'quote'], ms: 100 }, { key: 'mode', ms: 80 }, 'soft1'];
+  const parse = (steps: unknown[]) => operation.parse({ purpose: 'Navigate.', steps });
+  const direct = parse(gestures);
+  const nested = parse(gestures.map(gesture => ({ keys: [gesture] })));
+  assert.deepEqual(direct, nested);
+  assert.deepEqual(segments(direct, device), segments(nested, device));
+  assert.equal(operation.safeParse({ purpose: 'Navigate.', steps: [{ ...gestures[0] as object, cmd: 'X' }] }).success, false);
+});

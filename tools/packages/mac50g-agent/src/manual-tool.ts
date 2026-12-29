@@ -22,10 +22,10 @@ const manual = z.strictObject({
 });
 
 const queryOnly = z.strictObject({ query: z.string().trim().min(1).max(300) });
-const description = 'Consult the HP 50g manuals when useful. Supply one concise query and wait for the result before any other call. ' +
-  'This reads reference material only and does not select or control a calculator.';
-const navigation = ' Add mode "text" for keywords. Alternatively, use a returned block ID with adjacent ' +
-  'for a neighbor or with page for a physical page image.';
+const description = 'Read reference material only when missing information affects the next decision. ' +
+  'Search with query alone and reuse the sources already returned.';
+const navigation = ' Keyword search may add mode "text". For navigation omit query and mode. ' +
+  'Use a returned block ID with either adjacent for a neighbor or page for its page image.';
 
 export class StaleLookup extends Error {
   constructor() { super('Stale manual lookup.'); }

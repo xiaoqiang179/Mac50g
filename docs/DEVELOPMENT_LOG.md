@@ -1789,3 +1789,9 @@ Append corrections with a clear reference to the original claim. See the
 - Replace the main-stack and single-gesture gate with a chain of locally measured states. Check the protected digest, stack suffix, LCD, modifier state, keyboard edges and paper. A user-owned panel without task continuity, an unbounded change or missing evidence still requires review.
 - Accept chords and inspect every gesture on a disposable copy. Require a matching version before a foreground suffix proceeds. Wait briefly for the already accepted contact to settle outside the lock gate. Never resend it. Record the verified prefix, preview duration, reason for review and confirmation category.
 - Real ROM checks confirmed that a wrong intermediate stamp stops before the next key, an unchanged final depth cannot hide a protected store, and changing settings or printing needs review. Replayed the 75-contact interaction with one wake decision and no ordinary manual reviews. One earlier run had a conservative additional review. All 19 bridge and 51 interaction checks passed in the integrated tree.
+
+## 2026-12-29 — 0806 — Offer complete objects and predictable action batches
+
+- Describe whole-object keyboard entry and batching across predictable screens. Accept rectangular numeric data, preserving exact decimal text, and normalize individual physical gestures to the batch format. Keep the keyboard IDs supplied by the live device out of repeated schema enumerations.
+- Clarify the distinction between a manual query and navigation to earlier results. No prompt includes a task-specific operation or answer.
+- All 518 agent checks passed in the integrated tree. Added coverage for arbitrary rectangular inputs, invalid cells and dimensions, alternate gesture encodings and physical contact equality.

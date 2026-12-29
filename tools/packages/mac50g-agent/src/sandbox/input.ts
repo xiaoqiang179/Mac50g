@@ -14,25 +14,25 @@ const expecting = z.strictObject({
   label: z.string().trim().min(1).max(64).optional().describe('Exact current label of the first soft key.'),
   focus: focus.optional().describe('Copy the complete selected item from the last display.'),
 });
-// Keep the key enum in one place. The opening receipt carries the actual printed legends.
-const key = z.enum(HP50G_KEYS);
-const duration = z.int().min(50).max(1500);
-const gesture = z.union([
-  key, z.strictObject({ key, ms: duration }),
-  z.strictObject({ chord: z.array(key).min(2).max(3), ms: duration.optional() }),
-]);
-export const keyBatch = z.strictObject({
-  segments: z.array(z.strictObject({
+// Share the gesture wire format. The private ROM has a fixed keyboard
+// schema. Foreground contacts are resolved against the current host.
+export function physicalSegment<T extends z.ZodType<string>>(key: T) {
+  const duration = z.int().min(50).max(1500);
+  const gesture = z.union([
+    key, z.strictObject({ key, ms: duration }),
+    z.strictObject({ chord: z.array(key).min(2).max(3), ms: duration.optional() }),
+  ]);
+  return z.strictObject({
     gestures: z.array(gesture).min(1).max(64),
-    expecting: expecting.optional().describe('Optional precondition checked BEFORE the first gesture. ' +
-      'Copy current display fields only. Omit if the key is unconditional.'),
-  })).min(1).max(8),
-}).transform(({ segments }) => ({
-  segments: segments.map(({ gestures, expecting }) => ({
+    expecting: expecting.optional().describe('Check a live label, focus or mode before this segment.'),
+  }).transform(({ gestures, expecting }) => ({
     gestures: gestures.map(g => typeof g === 'string' ? { key: g } : g),
     ...(expecting && { expecting }),
-  })),
-}));
+  }));
+}
+export const keyBatch = z.strictObject({
+  segments: z.array(physicalSegment(z.enum(HP50G_KEYS))).min(1).max(8),
+});
 export const program = z.strictObject({
   operation: z.enum(['enter', 'insert', 'edit', 'finish', 'evaluate']),
   text: z.string().min(1).max(192).optional(),
