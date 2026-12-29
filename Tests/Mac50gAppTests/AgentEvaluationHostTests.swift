@@ -53,7 +53,9 @@ struct AgentEvaluationHostTests {
                 Issue.record(error)
             }
         }
-        let service = CalculatorControlService(handler: CalculatorControlHandler(host: session))
+        let executable = Bundle(for: SandboxAgentTests.self).bundleURL
+            .deletingLastPathComponent().appendingPathComponent("Mac50g")
+        let service = CalculatorControlService(handler: CalculatorControlHandler(host: session, previewExecutable: executable))
         session.start { _ in }
         try service.start(at: socket)
         defer { service.stop() }

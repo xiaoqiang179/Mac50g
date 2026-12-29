@@ -185,6 +185,8 @@ final class CalculatorControlHandler: @unchecked Sendable {
     private var undo: AgentUndo?
     private var pendingUndo: AgentUndo?
     private var operating = false
+    private var measuring = false
+    private let previewExecutable: URL?
     private var releasing = false
     private let controlFeedback: @Sendable (ForegroundControlPhase) -> Void
     private let now: @Sendable () -> Date
@@ -197,6 +199,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
 
     init(
         host: CalculatorControlHost,
+        previewExecutable: URL? = Bundle.main.executableURL,
         recognizeDisplayText: @escaping DisplayTextRecognizer = {
             pixels, width, height in
             try LCDTextRecognizer.recognize(
@@ -242,6 +245,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
         }
     ) {
         self.host = host
+        self.previewExecutable = previewExecutable
         self.recognizeDisplayText = recognizeDisplayText
         self.visualKeyFeedback = visualKeyFeedback
         self.clearVisualFeedback = clearVisualFeedback
@@ -263,6 +267,10 @@ final class CalculatorControlHandler: @unchecked Sendable {
         do {
             let result: ControlJSONValue
             switch request.method {
+            case "preview_input":
+                // Wait only on this RPC connection, outside the gate. Other
+                // connections can still cancel and the user can take control.
+                result = try previewInput(request.params ?? [:])
             case "press_keys":
                 result = try pressKeys(request.params ?? [:])
             default:
@@ -282,6 +290,26 @@ final class CalculatorControlHandler: @unchecked Sendable {
                 jsonrpc: "2.0", id: request.id, result: nil,
                 error: ControlErrorObject(
                     code: -32603, message: error.localizedDescription))
+        }
+    }
+
+    private func previewInput(_ params: [String: ControlJSONValue]) throws -> ControlJSONValue {
+        let request = try InputPreviewRequest(params)
+        guard let executable = previewExecutable, !Thread.isMainThread else { throw SandboxError.accessDenied }
+        try withGate {
+            expireInputLockIfNeeded()
+            guard !retired, !measuring, controlTaskID == request.controlTaskID,
+                  !userInputLocked, !releasing, !pressActive, heldKeys.isEmpty, documentSwitch == nil else {
+                throw SandboxError.busy
+            }
+            measuring = true
+        }
+        defer { withGate { measuring = false } }
+        return try request.wait { @MainActor [self] in
+            guard let session = host as? EmulatorSession else { throw SandboxError.wrongSession }
+            return try await ForegroundPreview.measure(
+                session: session, handler: self, taskID: request.controlTaskID, sessionID: request.sessionID,
+                revision: request.revision, executable: executable, segments: request.segments)
         }
     }
 

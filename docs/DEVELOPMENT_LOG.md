@@ -1737,3 +1737,9 @@ Append corrections with a clear reference to the original claim. See the
 
 - Determine stack geometry from the numbered gutter and the bounds between adjacent levels. Preserve blinking-entry, real popup and ambiguous obstruction checks. Remove the blanket unknown-stroke dimension test and the program-only continuation branch.
 - Replayed five recent LCD frames locally and nine independent ROM captures. All were correctly recognized as main stacks, including a wrapped level one. Across 281 reference frames no prior main stack was lost. Reviewed the changed classifications and ran nine final ROM screen and synthetic layout tests successfully. No user snapshots or traces were added to the repository.
+
+## 2026-12-29 — 0797 — R3 measure foreground effects before using a task grant
+
+- Remove glyph and spelling based approval. The native host rehearses candidate data entries, direct contacts and navigation on a disposable local machine. No model can request a measurement or receive its machine, digests or speculative results. The grant describes the local check. The existing exploration session stays intact.
+- Keep the keyboard unlocked during measurement. Check ownership and revision before and after, require matching real stack, LCD and paper evidence before continuing, and separately review destructive, contextual, executable and inconclusive actions. Missing preview support never grants automatic access.
+- All 41 focused agent tests, 60 native control checks and three isolated ROM preview tests passed. A partly visible matrix remained in place while 12 × 34 reached 408 with one ordinary grant and seven real taps. Tests also checked stale ownership, independent navigation, print rejection and an existing private session.

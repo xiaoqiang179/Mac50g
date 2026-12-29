@@ -13,6 +13,7 @@ import { checkReceipt } from '../sequence/receipt.js';
 import { observedScene, type SequenceTrace } from '../sequence/trace.js';
 import { wakeForReview } from '../sequence/wake.js';
 import { keyboard, operation, segments, type Keyboard, type Segment } from './input.js';
+import { assessEffects, matchesAfter, matchesBefore, type Effect } from './effects.js';
 import type { ProposedAction, TaskBudget } from './budget.js';
 import type { TaskHistory } from './history.js';
 
@@ -67,23 +68,6 @@ function sameState(a: SequenceObservation, b: SequenceObservation) {
       scene.frame?.pixels, scene.frame?.kind, scene.frame?.focus, scene.frame?.main];
   };
   return isDeepStrictEqual(version(a), version(b));
-}
-
-// Only ordinary data entry and unshifted mathematical operators on the stock
-// RPN keyboard can inherit a task grant. Compare the actual contacts, never a
-// model-provided classification or command name.
-function ordinary(scene: SequenceObservation, step: Segment, keyboard: Keyboard) {
-  if (!scene.frame?.main || !scene.stack || scene.device?.modifiers || !keyboard.legends) return false;
-  const labels = step.gestures.map(g => {
-    if ('chord' in g || 'ms' in g) return;
-    const key = keyboard.legends?.find(k => k.key === g.key);
-    if (!key?.liveLCDSlot) return key?.normal;
-  });
-  if (labels.some(value => !value)) return false;
-  if (labels.length === 1 && /^\p{Sm}X?$/u.test(labels[0]!)) {
-    return scene.stack.levels.every(level => level.value !== null && !/[\p{L}']/u.test(level.value));
-  }
-  return labels.at(-1) === 'ENTER' && /^\d+(?:\.\d*)?$/.test(labels.slice(0, -1).join(''));
 }
 
 async function withLease<T>(client: MCPToolHandle, signal: AbortSignal, work: (tools: MCPToolHandle) => Promise<T>) {
@@ -262,15 +246,21 @@ export class Foreground {
     }
 
     const { purpose, steps: proposed } = parsed.data;
-    const highImpact = this.unresolved || steps.some(step => !ordinary(before, step, device));
     const warning = english ? 'Review these keys. They can change settings, overwrite or delete data, or print.'
       : '请核对本批输入。它可能修改设置、覆盖或删除数据，或产生打印输出。';
-    const scope = (english ? 'Use the current stack for this task. ' : '本次任务可使用当前堆栈。') + purpose;
+    const scope = (english ? 'Use the current stack and check effects on a temporary, local-only copy. '
+      : '本次任务可使用当前堆栈，并在本机临时副本上核对操作效果。') + purpose;
+    if (!await this.approve(scope, false)) return { data: { error: 'declined', inputSent: false } };
+    let effects: Effect[] = this.unresolved ? [] :
+      await assessEffects(client, device, before, proposed, steps, signal);
+    const highImpact = this.unresolved || effects.some(effect => effect.kind === 'review');
+    if (highImpact) effects = steps.map(() => ({ kind: 'review' }));
+    trace?.decision('effect_review', highImpact ? 'manual' : 'task', { effects: effects.map(e => e.kind) });
     const prior = english ? 'An earlier input may already have taken effect. Check the stack and paper before authorizing new keys.'
       : '上次输入可能已经生效。请先核对堆栈和纸带，确认本次操作不会重复执行。';
     const details = [this.unresolved ? prior : '', warning, purpose, before.frame?.display?.text].filter(Boolean).join('\n');
     const actions = proposed.map((proposal, i) => ({ proposal, gestures: steps[i].gestures }));
-    if (!await this.approve(scope, false) || highImpact && !await this.approve(details, true, actions)) {
+    if (highImpact && !await this.approve(details, true, actions)) {
       return { data: { error: 'declined', inputSent: false } };
     }
     await budget.check();
@@ -289,7 +279,7 @@ export class Foreground {
       for (const [index, segment] of steps.entries()) {
         throwIfAborted(signal);
         if (!matchesGuard(segment, scene, device) || segment.gestures.length > 256 ||
-            !highImpact && !ordinary(scene, segment, device)) {
+            !matchesBefore(effects[index], scene)) {
           return { data: { error: 'precondition_failed', step: index + 1, inputSent: !!index, receipts, ...view(scene) } };
         }
         const offset = this.keys.length;
@@ -325,6 +315,11 @@ export class Foreground {
         this.lastEffect = after;
         const result = this.observe(after, sent);
         receipts.push({ step: index + 1, ...result.data });
+        if (!matchesAfter(effects[index], scene, after)) {
+          this.authorized = false;
+          return { data: { ...result.data, inputSent: true, error: 'effect_changed', receipts,
+            remaining: steps.length - index - 1, hint: 'Review actual effects. Never resend this prefix.' }, image: result.image };
+        }
         scene = after;
         const remaining = steps.length - index - 1;
         // Yield between segments, before the next lease or budget review.

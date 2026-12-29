@@ -7,6 +7,7 @@ import { ModelProposalError } from '../src/providers/models.js';
 import type { LLMProvider, LLMResponse } from '../src/providers/provider.js';
 import type { Review } from '../src/interaction/budget.js';
 import { countedFixture } from './sequence-host.js';
+import { enablePreview } from './preview-fixture.js';
 
 type Request = Parameters<LLMProvider['complete']>[0];
 type Step = LLMResponse | ((request: Request) => LLMResponse);
@@ -64,7 +65,8 @@ async function device() {
 
 test('Allow corrections and more than 24 steps, renewing without locking, repeating input or asking twice', async () => {
   const f = await device();
-  f.frames.splice(0, f.frames.length, ...Array.from({ length: 27 }, () => f.raw(3)));
+  enablePreview(f);
+  f.frames.splice(0, f.frames.length, ...Array.from({ length: 27 }, (_, i) => f.raw(3 + i % 2)));
   const malformed = (input: unknown) => () => {
     throw new ModelProposalError('invalid_tool_arguments', undefined, { tool: { name: 'operate_calculator' }, input });
   };
@@ -101,6 +103,7 @@ test('Identical manual re-entry after a passive observation invalidates stale in
 
 test('An edit while the user reviews the task invalidates the grant even with unchanged pixels', async () => {
   const f = await device();
+  enablePreview(f);
   await f.run([operation(add), request => {
     assert.equal(last(request).error, 'device_changed');
     return operation(add);
@@ -112,7 +115,7 @@ test('An edit while the user reviews the task invalidates the grant even with un
   assert.deepEqual(f.press(), [['add']]);
 });
 
-test('Raw input and a command targeting the same unclassified effect both require a separate manual decision', async () => {
+test('With no measurement, raw input and a command both require a separate manual decision', async () => {
   for (const step of [{ cmd: 'MODE' }, { keys: ['mode'] }]) {
     const f = await device();
     const result = await f.run([operation(step)], async p => p.kind === 'task' && !p.highImpact);
@@ -123,6 +126,31 @@ test('Raw input and a command targeting the same unclassified effect both requir
     assert.deepEqual(impact.actions, [{ proposal: step, gestures: [{ key: 'mode' }] }]);
     assert.deepEqual(f.press(), []);
   }
+});
+
+test('The actual foreground result must match the local preview before a second contact is sent', async () => {
+  const f = await device();
+  enablePreview(f);
+  f.frames.splice(0, f.frames.length, f.raw(2, 3, 4), f.raw(5, 4), f.raw(9));
+  const sample = f.context.mcp.preview!;
+  f.context.mcp.preview = async (...args) => {
+    assert.equal(f.locked(), false);
+    const measurements = await sample(...args);
+    f.frames[1] = f.raw(6, 4);
+    return measurements;
+  };
+  const result = await f.run([operation(add, add), request => {
+    const data = last(request);
+    assert.equal(data.error, 'effect_changed');
+    assert.equal(data.stack.levels[0].value, '6');
+    assert.equal(data.remaining, 1);
+    assert.equal(data.inputSent, true);
+    return final;
+  }]);
+  assert.equal(result.status, 'partial');
+  assert.equal(result.verified, false);
+  assert.equal(f.approvals.length, 1);
+  assert.deepEqual(f.press(), [['add']]);
 });
 
 test('Lost receipt suspends all writes and retains the observed printer change despite a proposed retry', async () => {

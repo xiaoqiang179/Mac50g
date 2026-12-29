@@ -8,6 +8,7 @@ import type { LLMProvider, LLMResponse } from '../src/providers/provider.js';
 import { SandboxSession } from '../src/sandbox/session.js';
 import { PrivateROM } from './sandbox-fixture.js';
 import { countedFixture } from './sequence-host.js';
+import { enablePreview } from './preview-fixture.js';
 
 type Request = Parameters<LLMProvider['complete']>[0];
 type Step = LLMResponse | ((request: Request) => LLMResponse);
@@ -29,6 +30,7 @@ function receipt(request: Request) {
 
 async function fixture() {
   const foreground = await countedFixture();
+  enablePreview(foreground);
   const rom = new PrivateROM();
   const id = randomUUID();
   const sandbox = new SandboxSession(rom);

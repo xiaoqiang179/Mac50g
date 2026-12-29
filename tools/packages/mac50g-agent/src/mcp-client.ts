@@ -1,10 +1,13 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { throwIfAborted } from "./abort.js";
+import { ControlSocketClient } from "@mac50g/shared";
+import { abortable, throwIfAborted } from "./abort.js";
 import type { MCPToolInfo } from "./providers/provider.js";
 
 // The agent lists and invokes tools through mac50g-mcp over stdio.
 export interface MCPToolHandle {
+  // Private preflight stays outside the advertised MCP and model tools.
+  preview?(sessionID: string, revision: number, segments: object[][], signal: AbortSignal): Promise<unknown>;
   listTools(signal?: AbortSignal): Promise<MCPToolInfo[]>;
   callTool(
     name: string,
@@ -25,6 +28,16 @@ export class Mac50gMCPClient implements MCPToolHandle {
   private transport?: StdioClientTransport;
 
   constructor(private readonly options: Mac50gMCPClientOptions) {}
+
+  async preview(sessionID: string, revision: number, segments: object[][], signal: AbortSignal) {
+    throwIfAborted(signal);
+    const socketPath = this.options.env?.MAC50G_CONTROL_SOCKET;
+    if (!this.client || !socketPath) return;
+    const controlTaskID = this.options.env?.MAC50G_CONTROL_TASK_ID;
+    const request = new ControlSocketClient({ socketPath }).request("preview_input",
+      { sessionID, revision, segments, controlTaskID });
+    return abortable(request, signal);
+  }
 
   async connect(signal?: AbortSignal): Promise<void> {
     this.transport = new StdioClientTransport({

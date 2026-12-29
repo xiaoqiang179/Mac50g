@@ -24,6 +24,7 @@ function summary(value: unknown) {
 export function observeMCP(client: MCPToolHandle, trace?: SequenceTrace, device?: DeviceTrace): MCPToolHandle {
   if (!trace) return client;
   return {
+    preview: client.preview?.bind(client),
     listTools: signal => client.listTools(signal),
     close: () => client.close(),
     callTool(name, args, signal) {
