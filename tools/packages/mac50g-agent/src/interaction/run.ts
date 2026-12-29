@@ -83,7 +83,9 @@ export async function runInteraction(params: AssistantParams, settings: Interact
   try {
     for (let iteration = 1; ; iteration++) {
       await budget.check(true);
-      const context = workingContext(messages, windowTokens);
+      const context = workingContext(messages, windowTokens, {
+        history, vision: params.options?.vision === true, remainingTokens: budget.remainingTokens,
+      });
       sequenceTrace(log, iteration)?.context(messages, context, actions.privateMode);
       const tools = actions.tools();
       const system = [guidance, en ? 'Reply in English.' : '请用简体中文回答。',

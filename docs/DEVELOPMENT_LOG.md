@@ -1795,3 +1795,9 @@ Append corrections with a clear reference to the original claim. See the
 - Describe whole-object keyboard entry and batching across predictable screens. Accept rectangular numeric data, preserving exact decimal text, and normalize individual physical gestures to the batch format. Keep the keyboard IDs supplied by the live device out of repeated schema enumerations.
 - Clarify the distinction between a manual query and navigation to earlier results. No prompt includes a task-specific operation or answer.
 - All 518 agent checks passed in the integrated tree. Added coverage for arbitrary rectangular inputs, invalid cells and dimensions, alternate gesture encodings and physical contact equality.
+
+## 2026-12-29 — 0807 — Bound the working context without truncating local evidence
+
+- Project messages against both the reported model window and the remaining task allowance. Retain complete SDK tool exchanges, goals, current observations, unsettled actions and paper evidence. Keep the original messages for audit. Replace recoverable older objects with provider-scoped history references.
+- Compact repeated keyboard metadata and earlier tool payloads. Images are excluded before context selection when disabled. Tests cover partial replay, reduced budgets, cross-service sharing, long batches and unconfirmed data.
+- Offline reconstruction of 33 logged requests reduced message JSON from 1681015 to 361038 UTF-8 bytes, with all latest results preserved. These are local message bytes, not a token bill. The integrated tools type check and 870 tests passed with optional ROM coverage enabled.

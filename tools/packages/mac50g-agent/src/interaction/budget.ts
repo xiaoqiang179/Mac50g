@@ -53,6 +53,10 @@ export class TaskBudget {
     return Math.max(1, Math.ceil(ceiling.timeoutMs - this.snapshot().elapsedMs));
   }
 
+  get remainingTokens() {
+    return Math.max(0, this.limit.maxTokens - this.tokens);
+  }
+
   get pauseDue() {
     return this.snapshot().elapsedMs >= this.limit.timeoutMs;
   }
