@@ -68,7 +68,7 @@ final class QWERTYPanelView: NSView {
 
     private func setLowercase(_ active: Bool) {
         lowercase = active
-        for button in rows.joined() where button.isLetter || button.input == "⇧" {
+        for button in rows.joined() where button.isLetter || button.isShift {
             button.updateLabel(lowercase: active)
         }
     }
@@ -76,14 +76,15 @@ final class QWERTYPanelView: NSView {
     @objc private func press(_ button: QWERTYButton) {
         guard isInputEnabled else { return }
         // Shift changes only the next letter here. It must not latch either HP shift key.
-        if button.input == "⇧" {
+        if button.isShift {
             setLowercase(!lowercase)
-        } else if button.isLetter && lowercase {
-            setLowercase(false)
-            onInput?(button.input.lowercased())
-        } else {
-            onInput?(button.input)
+            return
         }
+        // AppKit can advance the cell state even for a momentary button. Only Shift latches.
+        button.state = .off
+        let useLowercase = button.isLetter && lowercase
+        if useLowercase { setLowercase(false) }
+        onInput?(useLowercase ? button.input.lowercased() : button.input)
     }
 
     override func layout() {
@@ -127,6 +128,7 @@ final class QWERTYPanelView: NSView {
 final class QWERTYButton: NSButton {
     let input: String
     let isLetter: Bool
+    var isShift: Bool { input == "⇧" }
     private(set) var cap: CalculatorKeycap
     private var hovered = false { didSet { needsDisplay = true } }
 
@@ -137,7 +139,7 @@ final class QWERTYButton: NSButton {
         super.init(frame: .zero)
         identifier = NSUserInterfaceItemIdentifier(input)
         isBordered = false
-        if input == "⇧" { setButtonType(.toggle) }
+        setButtonType(isShift ? .toggle : .momentaryPushIn)
         refusesFirstResponder = true
         wantsLayer = true
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .inVisibleRect, .mouseEnteredAndExited],
@@ -185,7 +187,7 @@ final class QWERTYButton: NSButton {
         case "⌫": L10n.calculator("key.backspace")
         default: title
         }
-        if input == "⇧" { state = lowercase ? .on : .off }
+        if isShift { state = lowercase ? .on : .off }
         setAccessibilityLabel(label)
         toolTip = label
         needsDisplay = true
@@ -193,8 +195,9 @@ final class QWERTYButton: NSButton {
 
     override func draw(_ dirtyRect: NSRect) {
         guard bounds.width > 8, bounds.height > 8 else { return }
-        let pressed = isHighlighted || state == .on
+        let latched = isShift && state == .on
+        let pressed = isHighlighted || latched
         cap.draw(in: bounds, travel: pressed ? CalculatorKeycap.travel : 0,
-                 pressed: pressed, hover: hovered, outlined: state == .on)
+                 pressed: pressed, hover: hovered, outlined: latched)
     }
 }

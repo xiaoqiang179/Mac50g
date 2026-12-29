@@ -1836,3 +1836,9 @@ Append corrections with a clear reference to the original claim. See the
 
 - Reproduced a number key consuming the ALPHA prefix of an unfinished extension letter. HP50gStroke and KeyboardInputPipeline now keep following manual presses in order, including clicks released before dispatch. Held keys retain their own release source. ON and control holds remain immediate.
 - HP50gStrokeTests cover order, held-key release and cancellation. QWERTYInputTests confirmed the literal string `QQw1 :_,#→=<>` on the isolated 2.15 LCD and in the raw stack after mixing a native digit with extension clicks. Focused AppKit and ROM tests, the default Swift suite and the development bundle build passed. Default tests skip optional hardware and integration fixtures unless configured.
+
+## 2026-12-29 — 0814 — Clear QWERTY highlights on release
+
+- QWERTYButton drew a persistent blue outline for every AppKit cell whose state advanced to on. In QWERTYPanelView, ordinary buttons now reset their cell on activation and draw only their momentary press. Only the one-shot Shift key can latch.
+- QWERTYPanelViewTests reproduced the stale state and changed image on all 45 ordinary buttons before the fix. Each now shows press feedback, returns to its original rendered appearance and sends exactly one input. All 18 focused tests passed, including the isolated 50g ROM and Shift checks. The default Swift suite also passed with optional fixtures skipped.
+- Verified the linked SDK and a separate development bundle using the rebuilt executable and unchanged resources. Left the running session and its bundle untouched.

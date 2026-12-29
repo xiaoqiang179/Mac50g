@@ -7,6 +7,34 @@ import Testing
 struct QWERTYPanelViewTests {
     init() { _ = NSApplication.shared }
 
+    @Test func ordinaryKeysReturnToTheirOriginalAppearanceAfterEachClick() throws {
+        let panel = QWERTYPanelView(frame: NSRect(x: 0, y: 0, width: 560, height: 900))
+        panel.layoutSubtreeIfNeeded()
+        var typed: [String] = []
+        panel.onInput = { typed.append($0) }
+        let inputs = QWERTYLayout.rows.joined().filter { $0 != "⇧" }
+        for input in inputs {
+            let key = try #require(panel.button(for: input))
+            let before = try appearance(of: key)
+            key.highlight(true)
+            let depressed = try appearance(of: key) != before
+            #expect(depressed, "\(input) lost press feedback")
+            key.highlight(false)
+            key.performClick(nil)
+            #expect(!key.isHighlighted, "\(input)")
+            #expect(key.state == .off, "\(input)")
+            let restored = try appearance(of: key) == before
+            #expect(restored, "\(input) remained pressed after release")
+        }
+        #expect(typed == inputs)
+    }
+
+    private func appearance(of key: QWERTYButton) throws -> Data {
+        let bitmap = try #require(key.bitmapImageRepForCachingDisplay(in: key.bounds))
+        key.cacheDisplay(in: key.bounds, to: bitmap)
+        return try #require(bitmap.representation(using: .png, properties: [:]))
+    }
+
     @Test func sharedKeyLegendsHaveTheSameImageAndSizeAfterIndependentResizes() throws {
         let native = HP50gKeyboardPanel(frame: .zero)
         let panel = QWERTYPanelView(frame: NSRect(x: 0, y: 0, width: 560, height: 900))
