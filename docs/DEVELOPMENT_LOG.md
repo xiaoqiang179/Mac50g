@@ -1732,3 +1732,8 @@ Append corrections with a clear reference to the original claim. See the
 - Decode a complete two-sample RPL capture even when LCD recognition is missing or obscured. Preserve the identities locally and expose provisional values separately from the confirmed user stack. Never use them to verify a result or populate confirmed level history.
 - Use native panel geometry for visibility and keep user key remapping as a separate safety condition. An unknown frame cannot certify a completed operation.
 - All 39 focused TypeScript checks passed, including unreadable pixels, a real panel classification, identical pixels with changed object bytes and invalid raw layers.
+
+## 2026-12-29 — 0796 — R2 distinguish multiline objects from obscuring panels
+
+- Determine stack geometry from the numbered gutter and the bounds between adjacent levels. Preserve blinking-entry, real popup and ambiguous obstruction checks. Remove the blanket unknown-stroke dimension test and the program-only continuation branch.
+- Replayed five recent LCD frames locally and nine independent ROM captures. All were correctly recognized as main stacks, including a wrapped level one. Across 281 reference frames no prior main stack was lost. Reviewed the changed classifications and ran nine final ROM screen and synthetic layout tests successfully. No user snapshots or traces were added to the repository.

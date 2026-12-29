@@ -173,24 +173,52 @@ struct SandboxDisplay: Encodable, Equatable, Sendable {
             }
             return editing ? .entry : .algebraic
         }
-        // A blinking cursor can vanish from a command line. A wrapped program also lifts level 1,
-        // but its continuation is indented and ends with the closing delimiter in the last row.
-        let levelOne = body.first { $0.bounds.x == 0 && $0.bounds.height == 8 && $0.text.hasPrefix("1:") }
-        let y = levelOne?.bounds.y ?? 0
-        let wrapped = (24...56).contains(y) &&
-            body.contains { $0.bounds.y == y && $0.bounds.x == 18 && $0.text.hasPrefix("«") } &&
-            body.filter { $0.bounds.y > y }.allSatisfy { $0.bounds.x >= 18 } &&
-            body.filter { $0.bounds.y == 64 }.max(by: { $0.bounds.x < $1.bounds.x })?.text.hasSuffix("»") == true
-        if (y == 56 && !wrapped) || body.contains(where: { $0.text.contains("◄") }) { return .entry }
-        // Partial dialogs may leave the header and last stack row intact. Reject unexplained borders
-        // and reverse video instead of reporting the ROM's temporary stack as the user's objects.
-        let overlay = lcd.unrecognizedRegions.contains {
-            (16..<73).contains($0.y) && ($0.height > 8 || $0.width >= 12)
-        }
-        guard y == 64 || wrapped, lcd.elements.filter({ $0.key != nil }).count == 6,
-              body.contains(where: { $0.bounds.x == 0 && $0.bounds.y == y - 8 && $0.text.hasPrefix("2:") }),
-              !body.contains(where: \.inverted), !overlay, lcd.mainRegionUnrecognizedRatio < 0.5,
+        if body.contains(where: { $0.text.contains("◄") }) { return .entry }
+        guard lcd.elements.filter({ $0.key != nil }).count == keys.count,
+              !body.contains(where: \.inverted), lcd.mainRegionUnrecognizedRatio < 0.5,
               !lcd.text.lowercased().filter({ !$0.isWhitespace }).contains("error:") else { return .unknown }
+        return stackLayout(pixels, lcd, body)
+    }
+
+    // The numbered gutter defines the bounds of each object. A value can
+    // occupy several lines, and the topmost visible level may be clipped.
+    private static func stackLayout(
+        _ pixels: [UInt8], _ lcd: HP50gLCDRecognitionResult, _ body: [HP50gLCDTextElement]
+    ) -> Kind {
+        let top = 16, bottom = 72, lineHeight = 8
+        let labels = body.filter {
+            $0.bounds.x == 0 && $0.bounds.y >= top && $0.bounds.height == lineHeight && $0.text.hasSuffix(":")
+        }.sorted { $0.bounds.y > $1.bounds.y }
+        guard let first = labels.last, first.bounds.y < top + lineHeight else { return .unknown }
+        var end = bottom
+        for (index, label) in labels.enumerated() {
+            let start = label.bounds.y
+            guard label.text == "\(index + 1):", start + lineHeight <= end else { return .unknown }
+
+            // Drafts start at the left edge even when the cursor blinks off.
+            // Multiline values stay in the value column through their last line.
+            if start + lineHeight < end {
+                let continuation = (start + lineHeight)..<end
+                let margin = label.bounds.width
+                let usesGutter = continuation.contains { y in
+                    pixels[(y * lcd.width)..<(y * lcd.width + margin)].contains(1)
+                }
+                let reachesEnd = body.contains {
+                    $0.bounds.x >= margin && $0.bounds.y + $0.bounds.height == end
+                }
+                if usesGutter || !reachesEnd { return index == 0 ? .entry : .unknown }
+            }
+
+            // A fragment of a panel can leave the gutter intact. Unexplained
+            // ink needs visible content in the same level and cannot bridge two.
+            let hasContent = body.contains {
+                $0.bounds.x >= label.bounds.width && (start..<end).contains($0.bounds.y)
+            }
+            for box in lcd.unrecognizedRegions where box.y < end && box.y + box.height > start {
+                guard hasContent, box.y >= start, box.y + box.height <= end else { return .unknown }
+            }
+            end = start
+        }
         return .mainStack
     }
 
@@ -204,17 +232,21 @@ struct SandboxDisplay: Encodable, Equatable, Sendable {
 
         static func find(in pixels: [UInt8]) -> Self? {
             func black(_ x: Int, _ y: Int) -> Bool { pixels[y * 131 + x] == 1 }
-            for top in 0..<65 where black(65, top) {
-                var left = 65, right = 65
-                while left > 0 && black(left - 1, top) { left -= 1 }
-                while right < 130 && black(right + 1, top) { right += 1 }
-                guard left > 0, right < 130, right - left >= 64, !black(left + 1, top + 1) else { continue }
-                for bottom in (top + 1)..<73 {
-                    guard black(left, bottom), black(right, bottom) else { break }
-                    guard bottom - top >= 8, (left...right).allSatisfy({ black($0, bottom) }) else { continue }
-                    // A scroll bar can match a MiniFont letter at the end of the last row.
-                    let scroll = (top + 2...bottom - 2).allSatisfy { black(right - 4, $0) }
-                    return Self(left: left, right: scroll ? right - 4 : right, top: top, bottom: bottom)
+            // A small popup can cover just one multiline value. Require a
+            // closed border with room for text, regardless of its position.
+            for top in 0..<65 {
+                for left in 1..<130 where black(left, top) && !black(left - 1, top) && black(left, top + 1) {
+                    guard !black(left + 1, top + 1) else { continue }
+                    var right = left
+                    while right < 130 && black(right + 1, top) { right += 1 }
+                    guard right < 130, right - left > 6 else { continue }
+                    for bottom in (top + 1)..<73 {
+                        guard black(left, bottom), black(right, bottom) else { break }
+                        guard bottom - top >= 8, (left...right).allSatisfy({ black($0, bottom) }) else { continue }
+                        // A scroll bar can match a MiniFont letter at the end of the last row.
+                        let scroll = (top + 2...bottom - 2).allSatisfy { black(right - 4, $0) }
+                        return Self(left: left, right: scroll ? right - 4 : right, top: top, bottom: bottom)
+                    }
                 }
             }
             return nil
