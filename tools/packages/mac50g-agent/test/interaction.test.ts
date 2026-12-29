@@ -24,7 +24,7 @@ function last(request: Request) {
   return JSON.parse(output.content);
 }
 
-async function device() {
+async function device(previewContacts?: number) {
   const host = await countedFixture();
   const wrapped = host.transport.handle;
   let locked = false;
@@ -33,7 +33,7 @@ async function device() {
   const approvals: Parameters<Review>[0][] = [];
   host.transport.handle = async (name, args, signal) => {
     if (name === 'get_capabilities') return {
-      keys: ['add', 'mode', 'leftShift', 'enter'],
+      keys: ['add', 'mode', 'leftShift', 'enter'], previewContacts,
       legends: [{ key: 'add', normal: '+', leftShift: '', rightShift: '', alpha: '' },
         { key: 'mode', normal: 'MODE', leftShift: '', rightShift: '', alpha: 'H' }],
     };
@@ -64,9 +64,15 @@ async function device() {
 }
 
 test('Allow corrections and more than 24 steps, renewing without locking, repeating input or asking twice', async () => {
-  const f = await device();
+  const f = await device(6);
   f.frames.splice(0, f.frames.length, ...Array.from({ length: 27 }, (_, i) => f.raw(3 + i % 2)));
   enablePreview(f);
+  const measured: number[] = [];
+  const preview = f.context.mcp.preview!;
+  f.context.mcp.preview = async (...args) => {
+    measured.push(args[2].length);
+    return preview(...args);
+  };
   const malformed = (input: unknown) => () => {
     throw new ModelProposalError('invalid_tool_arguments', undefined, { tool: { name: 'operate_calculator' }, input });
   };
@@ -81,9 +87,36 @@ test('Allow corrections and more than 24 steps, renewing without locking, repeat
   ], undefined, 8);
   assert.equal(result.verified, true);
   assert.equal(f.press().length, 26);
+  assert.deepEqual(measured, [6, 6, 6, 6, 1, 1]);
   assert.deepEqual(f.approvals.map(p => p.kind), ['task', 'budget']);
   assert.ok(f.events.includes('progress'));
   assert.equal(f.locked(), false);
+});
+
+test('An interrupted guarded batch reports accepted contacts and demands a new observation before another proposal', async () => {
+  const f = await device();
+  enablePreview(f);
+  const previous = f.transport.handle;
+  f.transport.handle = async (name, args, signal) => {
+    if (name !== 'press_keys') return previous(name, args, signal);
+    assert.equal((args.checkpoints as string[]).length, 1);
+    const result = await previous(name, { ...args, keys: ['add'] }, signal);
+    return { ...result as object, cancelled: true };
+  };
+  const outcome = await f.run([operation({ keys: ['add', 'add'] }), request => {
+    const first = last(request);
+    assert.equal(first.error, 'batch_interrupted');
+    assert.deepEqual(first.keys, ['add']);
+    assert.equal(first.inputSent, true);
+    assert.equal(first.foregroundReadRequired, true);
+    return operation(add);
+  }, request => {
+    assert.equal(last(request).error, 'read_foreground_first');
+    return final;
+  }]);
+  assert.deepEqual(outcome.keys, ['add']);
+  assert.equal(outcome.status, 'partial');
+  assert.equal(f.press().length, 1);
 });
 
 test('Identical manual re-entry after a passive observation invalidates stale input before approval', async () => {

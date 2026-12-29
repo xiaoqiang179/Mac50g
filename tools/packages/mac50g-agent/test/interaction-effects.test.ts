@@ -42,7 +42,7 @@ function inspect(scene: SequenceObservation, steps: object[], preview?: MCPToolH
   const input = operation.parse({ steps, purpose: 'Ordinary stack arithmetic.' });
   const unexpected = async () => assert.fail('Effect assessment touched the live calculator');
   return assessEffects({ preview, listTools: unexpected, callTool: unexpected, close: unexpected },
-    device, scene, input.steps, segments(input, device), stop);
+    scene, input.steps, segments(input, device), stop);
 }
 
 test('Equivalent command, tap and held key require matching local effects, independent of their spelling', async () => {

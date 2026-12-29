@@ -6,7 +6,7 @@ import type { MCPToolHandle } from '../mcp-client.js';
 import { screenKind } from '../sandbox/input.js';
 import { parseLiteral } from '../sequence/input.js';
 import type { SequenceObservation } from '../sequence/readback.js';
-import type { Keyboard, Segment, operation } from './input.js';
+import type { Segment, operation } from './input.js';
 
 type Step = z.infer<typeof operation>['steps'][number];
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
@@ -49,7 +49,7 @@ function preservesSuffix(before: string[], after: string[]) {
 // The native preview checks protected memory, paper and every intermediate
 // gesture. This side binds its evidence to the proposed segments and the
 // exact starting state. Missing or incomplete evidence stays reviewable.
-export async function assessEffects(client: MCPToolHandle, _device: Keyboard, scene: SequenceObservation,
+export async function assessEffects(client: MCPToolHandle, scene: SequenceObservation,
     steps: Step[], segments: Segment[], signal: AbortSignal, continuing = false): Promise<Effect[]> {
   const review = (reason: string) => steps.map(() => ({ kind: 'review' as const, reason }));
   if (!observable(scene) || !scene.device) return review('incomplete_observation');

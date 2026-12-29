@@ -8,7 +8,9 @@ const legend = z.object({
   key: z.string().min(1), normal: z.string(), leftShift: z.string(), rightShift: z.string(),
   alpha: z.string(), liveLCDSlot: z.int().min(1).max(6).optional(),
 });
-export const keyboard = z.object({ keys: z.array(z.string()).min(1), legends: z.array(legend).optional() });
+export const keyboard = z.object({
+  keys: z.array(z.string()).min(1), legends: z.array(legend).optional(), previewContacts: z.int().positive().optional(),
+});
 export type Keyboard = z.infer<typeof keyboard>;
 const physical = physicalSegment(z.string().min(1).describe('Physical key ID from read_calculator.'));
 const { gestures, expecting } = physical.in.shape;
@@ -58,7 +60,7 @@ export const operateTool = tool('operate_calculator',
   'Set expecting.label or expecting.focus for context-dependent steps. The host checks intermediate states ' +
   'and stops on a mismatch. Read receipts and remaining before continuing. Never replay confirmed input.', operation);
 
-type Input = z.infer<typeof operation>;
+export type Input = z.infer<typeof operation>;
 export type Segment = z.output<typeof physical>;
 
 // Normalize keyboard typography, not the meaning or validity of mathematical operations.

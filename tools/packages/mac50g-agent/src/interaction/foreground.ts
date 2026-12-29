@@ -9,7 +9,8 @@ import { paperDelta } from '../sequence/paper.js';
 import { readSequenceSnapshot, type SequenceObservation } from '../sequence/readback.js';
 import { observedScene, type SequenceTrace } from '../sequence/trace.js';
 import { wakeOnce } from '../sequence/wake.js';
-import { keyboard, operation, segments, type Keyboard, type Segment } from './input.js';
+import { keyboard, operation, segments, type Input, type Keyboard, type Segment } from './input.js';
+import { runWindows } from './windows.js';
 import { assessEffects, matchesAfter, matchesBefore, type Effect } from './effects.js';
 import type { ProposedAction, TaskBudget } from './budget.js';
 import { dispatch, withLease } from './contacts.js';
@@ -205,7 +206,7 @@ export class Foreground {
     }
     if (this.uncertain || this.declined) return { data: { error: 'input_suspended', inputSent: false } };
     if (this.needsRead) return { data: { error: 'read_foreground_first', inputSent: false } };
-    const { budget, signal, language } = this.options;
+    const { budget } = this.options;
     await budget.check();
     const { client, device } = await this.connect(trace);
     let steps: Segment[];
@@ -214,7 +215,19 @@ export class Foreground {
     } catch (error) {
       return { data: { error: 'invalid_input', hint: (error as Error).message, inputSent: false, keyboard: device } };
     }
-    const before = await withLease(client, signal, tools => readSequenceSnapshot(tools, { power: 'review', signal }));
+    return runWindows(steps, device.previewContacts, async (window, offset) => {
+      this.unfinished = true;
+      if (offset) await budget.check();
+      const proposed = parsed.data.steps.slice(offset, offset + window.length);
+      return this.execute(client, device, window, { purpose: parsed.data.purpose, steps: proposed }, trace);
+    });
+  }
+
+  private async execute(client: MCPToolHandle, device: Keyboard, steps: Segment[], input: Input,
+      trace?: SequenceTrace): Promise<Observation> {
+    const { budget, signal, language } = this.options;
+    const before = await withLease(client, signal, tools =>
+      readSequenceSnapshot(tools, { power: 'review', signal, intervalMs: 25 }));
     if (!live(before)) return { data: { error: before.issue ?? 'unavailable', inputSent: false } };
     const id = before.device!.sessionID;
     if (this.session && this.session !== id) {
@@ -232,7 +245,7 @@ export class Foreground {
     this.revision = before.device!.inputRevision;
     const english = language === 'en';
 
-    const { purpose, steps: proposed } = parsed.data;
+    const { purpose, steps: proposed } = input;
     const warning = english ? 'Review these keys. They can change settings, overwrite or delete data, or print.'
       : '请核对本批输入。它可能修改设置、覆盖或删除数据，或产生打印输出。';
     const scope = (english ? 'Use the current stack and check effects on a temporary, local-only copy. '
@@ -241,7 +254,7 @@ export class Foreground {
     const continuing = this.authorized && !!this.lastEffect && sameState(this.lastEffect, before);
     const started = performance.now();
     let effects: Effect[] = this.unresolved ? [] :
-      await assessEffects(client, device, before, proposed, steps, signal, continuing);
+      await assessEffects(client, before, proposed, steps, signal, continuing);
     const highImpact = this.unresolved || effects.some(effect => effect.kind === 'review');
     trace?.decision('effect_review', highImpact ? 'manual' : 'task', {
       durationMs: Math.round(performance.now() - started), effects: effects.map(e => e.kind),
@@ -265,7 +278,7 @@ export class Foreground {
     throwIfAborted(signal);
 
     const outcome = await withLease(client, signal, async tools => {
-      const scene = await readSequenceSnapshot(tools, { sessionID: id, signal, power: 'review' });
+      const scene = await readSequenceSnapshot(tools, { sessionID: id, signal, power: 'review', intervalMs: 25 });
       if (scene.issue === 'shutdown' && live(scene)) return { asleep: scene };
       if (!live(scene) || !sameState(before, scene)) return this.changed(scene);
       return this.sendBatch(tools, scene, steps, effects, device, trace);

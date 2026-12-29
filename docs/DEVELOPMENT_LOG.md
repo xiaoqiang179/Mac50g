@@ -1801,3 +1801,9 @@ Append corrections with a clear reference to the original claim. See the
 - Project messages against both the reported model window and the remaining task allowance. Retain complete SDK tool exchanges, goals, current observations, unsettled actions and paper evidence. Keep the original messages for audit. Replace recoverable older objects with provider-scoped history references.
 - Compact repeated keyboard metadata and earlier tool payloads. Images are excluded before context selection when disabled. Tests cover partial replay, reduced budgets, cross-service sharing, long batches and unconfirmed data.
 - Offline reconstruction of 33 logged requests reduced message JSON from 1681015 to 361038 UTF-8 bytes, with all latest results preserved. These are local message bytes, not a token bill. The integrated tools type check and 870 tests passed with optional ROM coverage enabled.
+
+## 2026-12-29 — 0808 — Split large proposals at complete action boundaries
+
+- Advertise the device preview capacity. Split longer proposals into local measurement windows, retaining a single ordinary task grant, global receipt positions and the exact remaining suffix. Each new window rechecks the live machine. Preserve indivisible chords and complete object entry.
+- Reuse the first read of a frozen preview and take two stable reads for the foreground. Retain the 140 ms tap cadence after a shorter interval interrupted an editor exercise. An interrupted, positively identified prefix requires fresh observation and never replays automatically.
+- All 521 agent tests passed. Native preview, takeover and control tests passed. Confirmed three measured editor batches and one whole-object batch without manual decisions on an isolated ROM.

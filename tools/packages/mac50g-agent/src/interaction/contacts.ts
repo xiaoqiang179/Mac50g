@@ -52,6 +52,8 @@ export async function dispatch(tools: MCPToolHandle, segment: Segment, sessionID
   const keys = segment.gestures.map(g => 'key' in g ? g.key : '');
   const writeID = randomUUID();
   const raw = await tools.callTool('press_keys', {
+    // Retain a release gap even with state checks. On the real ROM the
+    // display can settle before a repeated contact is ready to scan.
     keys, sessionID, writeID, holdMs: 60, intervalMs: path ? 140 : 180,
     ...(path && path.length > 1 && { checkpoints: path.slice(0, -1) }),
   }, signal);

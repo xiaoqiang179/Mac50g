@@ -70,7 +70,10 @@ enum ForegroundPreview {
         let owner = SandboxOwner(conversationID: UUID(), taskRevision: 1)
         let copy = sandbox.approveCopy(for: owner, sessionID: sessionID, through: handler, taskID: taskID)
         let route = try await sandbox.start(for: owner, from: session, access: .readWrite, copy: copy)
-        var screen = try await sandbox.readScreen(on: route)
+        // A copy stays frozen until its first gesture. Use its first
+        // observation immediately as one of the two stable samples.
+        let initial = try await sandbox.perform(.observe, on: route)
+        var screen = try await sandbox.readScreen(on: route, following: initial)
         guard screen.display.modifiers == 0, screen.capturedPaper?.data.isEmpty == true,
               let sourceStamp = PreviewEvidence.stamp(source),
               try PreviewEvidence.stamp(screen) == sourceStamp else { throw SandboxError.invalidSnapshot }

@@ -340,6 +340,7 @@ final class CalculatorControlHandler: @unchecked Sendable {
             "model": .string("HP50g"),
             "lcdWidth": .number(Double(Self.lcdWidth)),
             "lcdHeight": .number(Double(Self.lcdHeight)),
+            "previewContacts": .number(Double(SandboxSegment.maximumContacts)),
             "keys": .array(keyNameList.map { .string($0) }),
             "legends": .array(SandboxKeyLegends.all.map { legend in
                 var fields: [String: ControlJSONValue] = [
