@@ -1,6 +1,6 @@
 # Core differential trace format
 
-Last updated 2026-07-23
+Last updated 2026-12-29
 
 `CoreDifferentialTests` records the state that `Emu48LegacyCore` and the frozen historical comparator
 `HPEmuCore` can both expose after each instruction. The versioned JSON trace identifies the first
@@ -65,3 +65,27 @@ reference traces, and real-ROM regressions remain necessary.
 3. Give every new scenario a stable `scenario` name, fix its ROM and event sequence, and keep
    independent expectations.
 4. File artifacts must retain the trailing newline, UTF-8 encoding, sorted keys, and schema version.
+
+## 5. Standalone legacy CPU observations
+
+For a synthetic HP 50g program, run these commands at the Mac50g repository root.
+
+```sh
+tools/legacy-trace/smoke-test.sh
+runner=$(tools/legacy-trace/build-legacy-trace.sh)
+"$runner" 31AB7000 2
+```
+
+The build writes a test executable to a fresh temporary directory and prints its path.
+It links the unmodified legacy core, requires a clean core source tree and uses only
+the public C ABI. Supply 1–4096 hexadecimal nibbles in fetch order and a decimal
+instruction count of 1–1024. No firmware file is read.
+
+The text stream is separate from the XCTest JSON format. Its header is
+`saturn-cpu 1 PROGRAM COUNT mac50g-REVISION legacy`, with uppercase program digits
+and the abbreviated Git revision at build time. Each instruction produces one line
+of `key=value` pairs. Step numbers start at one. Steps, cycles and flags use decimal,
+other values use hexadecimal, and `rstk` lists all eight slots with the top first.
+Accept output only on exit 0. Invalid arguments return 2. Early shutdown or an
+instruction starting outside the program returns 1. The ABI exposes no general
+instruction length, so supply complete instructions. Prefetch uses zero-filled padding.

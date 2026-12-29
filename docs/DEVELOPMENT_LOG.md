@@ -1842,3 +1842,10 @@ Append corrections with a clear reference to the original claim. See the
 - QWERTYButton drew a persistent blue outline for every AppKit cell whose state advanced to on. In QWERTYPanelView, ordinary buttons now reset their cell on activation and draw only their momentary press. Only the one-shot Shift key can latch.
 - QWERTYPanelViewTests reproduced the stale state and changed image on all 45 ordinary buttons before the fix. Each now shows press feedback, returns to its original rendered appearance and sends exactly one input. All 18 focused tests passed, including the isolated 50g ROM and Shift checks. The default Swift suite also passed with optional fixtures skipped.
 - Verified the linked SDK and a separate development bundle using the rebuilt executable and unchanged resources. Left the running session and its bundle untouched.
+
+## 2026-12-29 — 0815 — Export standalone legacy CPU observations
+
+- Added a test-only trace executable and isolated build script under `tools/legacy-trace`. The probe steps synthetic HP 50g programs through the public C ABI and labels each stream with the build checkout's Git revision. The app, core and XCTest JSON format are unchanged.
+- `tools/legacy-trace/smoke-test.sh` verified a two-step register and return-stack trace byte for byte, argument rejection, both upper bounds, early shutdown and the instruction-start PC guard. The trace tool used no firmware.
+- The default serial Swift test run reported 578 cases with 57 optional checks skipped and no failures. The Mac50g executable built in an isolated scratch directory. The running application and its bundle were left untouched.
+- Supply complete instructions. The public ABI cannot distinguish a truncated final instruction from its zero-filled fetch padding.
