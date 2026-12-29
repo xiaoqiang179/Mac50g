@@ -1754,3 +1754,9 @@ Append corrections with a clear reference to the original claim. See the
 
 - Show confirmed wake, no dispatch and uncertain receipt separately in both languages. A confirmed power transition leaves the planned work unfinished and describes the reread requirement. Hide provisional memory from the visible stack display.
 - The web type check and all 98 web tests passed offline.
+
+## 2026-12-29 — 0800 — Separate input transport and guard early manual wake
+
+- Keep lease cleanup, tap receipts and chord edges in a transport module. Separate the reviewed batch from approval and power decisions so it cannot wait for a user under the keyboard lock.
+- Treat a device that woke between a passive observation and a new proposal as changed. A late ON must not cancel a user's activity. Add regressions for that race and takeover during power dispatch.
+- All 511 agent tests passed, including manual re-entry and the two new wake races.

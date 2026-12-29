@@ -1,7 +1,5 @@
-import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { sleep, throwIfAborted } from '../abort.js';
-import { CalculatorSession } from '../calculator-session.js';
 import { parseDisplayHeader } from '../calculator-state.js';
 import type { Language } from '../language.js';
 import type { MCPToolHandle } from '../mcp-client.js';
@@ -9,12 +7,12 @@ import type { ContentPart } from '../providers/provider.js';
 import { observeMCP } from '../sequence/device-trace.js';
 import { paperDelta } from '../sequence/paper.js';
 import { readSequenceSnapshot, type SequenceObservation } from '../sequence/readback.js';
-import { checkReceipt } from '../sequence/receipt.js';
 import { observedScene, type SequenceTrace } from '../sequence/trace.js';
 import { wakeOnce } from '../sequence/wake.js';
 import { keyboard, operation, segments, type Keyboard, type Segment } from './input.js';
 import { assessEffects, matchesAfter, matchesBefore, type Effect } from './effects.js';
 import type { ProposedAction, TaskBudget } from './budget.js';
+import { dispatch, withLease } from './contacts.js';
 import type { TaskHistory } from './history.js';
 
 export type Observation = { data: Record<string, unknown>; image?: ContentPart };
@@ -68,55 +66,6 @@ function sameState(a: SequenceObservation, b: SequenceObservation) {
       scene.frame?.pixels, scene.frame?.kind, scene.frame?.focus, scene.frame?.main];
   };
   return isDeepStrictEqual(version(a), version(b));
-}
-
-async function withLease<T>(client: MCPToolHandle, signal: AbortSignal, work: (tools: MCPToolHandle) => Promise<T>) {
-  const session = new CalculatorSession(client, { stopInputOnRelease: true });
-  await session.lock(60_000, signal);
-  try {
-    return await work(session.tools);
-  } finally {
-    const release = await session.release();
-    if (!release?.unlocked || !release.cancelled) throw Error('Foreground release was not confirmed.');
-  }
-}
-
-type Gesture = Segment['gestures'][number];
-
-async function gesture(tools: MCPToolHandle, action: Gesture, signal: AbortSignal, accepted: string[]) {
-  const keys = 'chord' in action ? action.chord : [action.key];
-  // The native cancel barrier releases any partial chord on errors and takeover.
-  for (const down of [true, false]) {
-    for (const key of down ? keys : [...keys].reverse()) {
-      const receipt = await tools.callTool('hold_key', { key, down }, signal) as {
-        accepted?: boolean; held?: boolean; key?: string; down?: boolean; changed?: boolean;
-      };
-      if (!receipt.accepted || !receipt.changed || receipt.down !== down || receipt.held !== down || receipt.key !== key) return false;
-      if (down) accepted.push(key);
-      if (keys.length > 1) await sleep(60, signal);
-    }
-    if (down) await sleep('ms' in action ? action.ms ?? 60 : 60, signal);
-  }
-  return true;
-}
-
-async function dispatch(tools: MCPToolHandle, segment: Segment, sessionID: string, accepted: string[], signal: AbortSignal) {
-  const taps = segment.gestures.every(g => 'key' in g && !('ms' in g));
-  if (!taps) {
-    for (const item of segment.gestures) {
-      if (!await gesture(tools, item, signal, accepted)) return;
-      await sleep(120, signal);
-    }
-    return { count: segment.gestures.reduce((n, g) => n + ('chord' in g ? g.chord.length : 1), 0) };
-  }
-  const keys = segment.gestures.map(g => 'key' in g ? g.key : '');
-  const writeID = randomUUID();
-  const raw = await tools.callTool('press_keys', { keys, sessionID, writeID, holdMs: 60, intervalMs: 180 }, signal);
-  const receipt = checkReceipt(raw, keys);
-  accepted.push(...receipt.accepted);
-  if (receipt.failure?.inputSent === false) return { count: 0 };
-  if (receipt.failure) return;
-  return { count: keys.length, writeID };
 }
 
 export class Foreground {
@@ -273,7 +222,7 @@ export class Foreground {
     }
     this.session = id;
     if (before.issue === 'shutdown') return this.wake(before, client, steps.length, trace);
-    if ((this.latest && this.latest.issue !== 'shutdown' && !sameState(this.latest, before)) ||
+    if ((this.latest && !sameState(this.latest, before)) ||
         this.revision !== undefined && before.device!.inputRevision !== this.revision) {
       this.authorized = false;
       this.revision = before.device!.inputRevision;
@@ -310,71 +259,81 @@ export class Foreground {
     throwIfAborted(signal);
 
     const outcome = await withLease(client, signal, async tools => {
-      const leaseStarted = performance.now();
-      let scene = await readSequenceSnapshot(tools, { sessionID: id, signal, power: 'review' });
+      const scene = await readSequenceSnapshot(tools, { sessionID: id, signal, power: 'review' });
       if (scene.issue === 'shutdown' && live(scene)) return { asleep: scene };
       if (!live(scene) || !sameState(before, scene)) return this.changed(scene);
-      this.latest = scene;
-      const receipts: Record<string, unknown>[] = [];
-      for (const [index, segment] of steps.entries()) {
-        throwIfAborted(signal);
-        if (!matchesGuard(segment, scene, device) || segment.gestures.length > 256 ||
-            !matchesBefore(effects[index], scene)) {
-          return { data: { error: 'precondition_failed', step: index + 1, inputSent: !!index, receipts, ...view(scene) } };
-        }
-        const offset = this.keys.length;
-        this.uncertain = true;
-        const submitted = await dispatch(tools, segment, id, this.keys, signal).catch(() => {
-          throwIfAborted(signal);
-          return undefined;
-        });
-        if (submitted?.count === 0) {
-          this.uncertain = false;
-          return { data: { error: 'no_input', step: index + 1, inputSent: !!index, receipts, ...view(scene) } };
-        }
-        await sleep(80, signal);
-        const after = await readSequenceSnapshot(tools, { signal, sessionID: id, timeoutMs: 10_000 });
-        const sent = this.keys.slice(offset);
-        const confirmed = !!submitted && live(after) && after.device?.inputRevision === scene.device!.inputRevision! + submitted.count &&
-          (!submitted.writeID || after.device?.lastWriteID === submitted.writeID);
-        trace?.write('device_step', 'verify', confirmed ? 'ok' : 'unknown', {
-          step: index + 1, keys: sent, before: observedScene(scene), after: observedScene(after),
-          printer: paperDelta(scene.paper, after.paper), inputSent: confirmed ? true : null,
-        });
-        if (!confirmed) {
-          // A lost printer receipt must not prompt another print. Collect the
-          // current evidence without granting permission to repeat the action.
-          const latest = this.observe(after);
-          return { data: { ...latest.data, error: 'unconfirmed_effect', inputSent: null, keys: sent,
-            receipts, paper: paperDelta(scene.paper, after.paper), step: index + 1 }, image: latest.image };
-        }
-        this.uncertain = false;
-        this.revision = after.device!.inputRevision;
-        this.completed++;
-        this.unresolved = false;
-        this.lastEffect = after;
-        const result = this.observe(after, sent);
-        receipts.push({ step: index + 1, ...result.data });
-        if (!matchesAfter(effects[index], scene, after)) {
-          this.authorized = false;
-          return { data: { ...result.data, inputSent: true, error: 'effect_changed', receipts,
-            remaining: steps.length - index - 1, hint: 'Review actual effects. Never resend this prefix.' }, image: result.image };
-        }
-        scene = after;
-        const remaining = steps.length - index - 1;
-        // Yield between segments, before the next lease or budget review.
-        // Releasing input is independent of the model's response time.
-        if (!scene.frame?.main || scene.device?.modifiers || !remaining || budget.pauseDue ||
-            performance.now() - leaseStarted > 30_000) {
-          this.unfinished = remaining > 0;
-          return { data: { ...result.data, inputSent: true, receipts, remaining }, image: result.image };
-        }
-      }
-      throw Error('Missing input receipt.');
+      return this.sendBatch(tools, scene, steps, effects, device, trace);
     });
     // Permission can outlive the idle timer. Always release the input lease
     // before requesting a new power decision.
     if ('asleep' in outcome) return this.wake(outcome.asleep, client, steps.length, trace);
     return outcome;
+  }
+
+  // The lease spans input and readback only. Never wait for model or human
+  // decisions inside this method.
+  private async sendBatch(tools: MCPToolHandle, initial: SequenceObservation, steps: Segment[],
+      effects: Effect[], device: Keyboard, trace?: SequenceTrace): Promise<Observation> {
+    const { signal, budget } = this.options;
+    const leaseStarted = performance.now();
+    const id = initial.device!.sessionID;
+    let scene = initial;
+    this.latest = scene;
+    const receipts: Record<string, unknown>[] = [];
+    for (const [index, segment] of steps.entries()) {
+      throwIfAborted(signal);
+      if (!matchesGuard(segment, scene, device) || segment.gestures.length > 256 ||
+          !matchesBefore(effects[index], scene)) {
+        return { data: { error: 'precondition_failed', step: index + 1, inputSent: !!index, receipts, ...view(scene) } };
+      }
+      const offset = this.keys.length;
+      this.uncertain = true;
+      const submitted = await dispatch(tools, segment, id, this.keys, signal).catch(() => {
+        throwIfAborted(signal);
+        return undefined;
+      });
+      if (submitted?.count === 0) {
+        this.uncertain = false;
+        return { data: { error: 'no_input', step: index + 1, inputSent: !!index, receipts, ...view(scene) } };
+      }
+      await sleep(80, signal);
+      const after = await readSequenceSnapshot(tools, { signal, sessionID: id, timeoutMs: 10_000 });
+      const sent = this.keys.slice(offset);
+      const confirmed = !!submitted && live(after) && after.device?.inputRevision === scene.device!.inputRevision! + submitted.count &&
+        (!submitted.writeID || after.device?.lastWriteID === submitted.writeID);
+      trace?.write('device_step', 'verify', confirmed ? 'ok' : 'unknown', {
+        step: index + 1, keys: sent, before: observedScene(scene), after: observedScene(after),
+        printer: paperDelta(scene.paper, after.paper), inputSent: confirmed ? true : null,
+      });
+      if (!confirmed) {
+        // A lost printer receipt must not prompt another print. Collect the
+        // current evidence without granting permission to repeat the action.
+        const latest = this.observe(after);
+        return { data: { ...latest.data, error: 'unconfirmed_effect', inputSent: null, keys: sent,
+          receipts, paper: paperDelta(scene.paper, after.paper), step: index + 1 }, image: latest.image };
+      }
+      this.uncertain = false;
+      this.revision = after.device!.inputRevision;
+      this.completed++;
+      this.unresolved = false;
+      this.lastEffect = after;
+      const result = this.observe(after, sent);
+      receipts.push({ step: index + 1, ...result.data });
+      if (!matchesAfter(effects[index], scene, after)) {
+        this.authorized = false;
+        return { data: { ...result.data, inputSent: true, error: 'effect_changed', receipts,
+          remaining: steps.length - index - 1, hint: 'Review actual effects. Never resend this prefix.' }, image: result.image };
+      }
+      scene = after;
+      const remaining = steps.length - index - 1;
+      // Yield between segments, before the next lease or budget review.
+      // Releasing input is independent of the model's response time.
+      if (!scene.frame?.main || scene.device?.modifiers || !remaining || budget.pauseDue ||
+          performance.now() - leaseStarted > 30_000) {
+        this.unfinished = remaining > 0;
+        return { data: { ...result.data, inputSent: true, receipts, remaining }, image: result.image };
+      }
+    }
+    throw Error('Missing input receipt.');
   }
 }

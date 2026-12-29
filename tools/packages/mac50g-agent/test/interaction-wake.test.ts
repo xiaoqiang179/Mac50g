@@ -159,3 +159,25 @@ test('Sleep during a decision requires a new wake decision and never replays the
   assert.deepEqual(host.press(), [['on']]);
   assert.equal(state.locked, false);
 });
+
+test('A manual wake between passive read and first proposal cannot turn ON into a cancel key', async () => {
+  const { foreground, host, state, decisions } = await setup();
+  assert.equal((await foreground.read()).data.shutdown, true);
+  state.off = false;
+  const result = await foreground.run({ purpose: 'Wake up.', steps: [{ keys: ['on'] }] });
+  assert.equal(result.data.error, 'manual_change');
+  assert.equal(result.data.inputSent, false);
+  assert.deepEqual(host.press(), []);
+  assert.deepEqual(decisions, []);
+  assert.equal(foreground.uncertain, false);
+});
+
+test('Takeover during wake preserves uncertainty without attempting the original operation', async () => {
+  const { foreground, host, state } = await setup();
+  state.onDispatch = () => host.controller.abort();
+  await assert.rejects(foreground.run(input), { name: 'AbortError' });
+  assert.deepEqual(host.press(), [['on']]);
+  assert.equal(foreground.uncertain, true);
+  assert.equal(foreground.completed, 0);
+  assert.equal(state.locked, false);
+});
