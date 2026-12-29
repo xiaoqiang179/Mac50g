@@ -2,6 +2,48 @@ import XCTest
 @testable import Mac50gHost
 
 final class HP50gStrokeTests: XCTestCase {
+    func testHeldNativeKeyRetainsItsSourceAndQueuedClicksRespectUserCancellation() {
+        var pipeline = KeyboardInputPipeline()
+        let enter = KeyboardInputCommand.userStroke(.init(.enter))
+        let digit = KeyboardMatrixKey.targets(for: .one)
+        let down = KeyboardInputCommand.change(source: "number", targets: digit, pressed: true)
+        let up = KeyboardInputCommand.change(source: "number", targets: [], pressed: false)
+        _ = pipeline.process([enter, down], at: 0) { 0 }
+        _ = pipeline.process([], at: 0.07)
+        XCTAssertEqual(pipeline.process([], at: 0.17).changes.first?.key, digit.first)
+        XCTAssertTrue(pipeline.process([.cancelControl], at: 0.25).changes.isEmpty)
+        XCTAssertEqual(pipeline.process([up], at: 0.3).changes.map(\.pressed), [false])
+        XCTAssertFalse(pipeline.hasActiveInput)
+        _ = pipeline.process([enter, down, up], at: 1) { 0 }
+        XCTAssertEqual(pipeline.process([.cancelUser], at: 1.02).changes.map(\.pressed), [false])
+        XCTAssertTrue(pipeline.process([], at: 2) { 0 }.changes.isEmpty)
+        XCTAssertFalse(pipeline.hasActiveInput)
+    }
+
+    func testNativeKeyCannotOvertakeAnUnfinishedLetter() throws {
+        var pipeline = KeyboardInputPipeline()
+        let source = "native/one"
+        let digit = KeyboardMatrixKey.targets(for: .one)
+        _ = pipeline.process([.userStroke(.init(.soft1, alpha: true))], at: 0) { 0 }
+        _ = pipeline.process([], at: 0.07)
+        let following = pipeline.process([
+            .change(source: source, targets: digit, pressed: true),
+            .change(source: source, targets: digit, pressed: false),
+            .userStroke(.init(.enter))
+        ], at: 0.08) { 4 }
+        XCTAssertTrue(following.changes.isEmpty)
+        var edges: [KeyboardMatrixChange] = []
+        for index in 1...30 {
+            edges += pipeline.process([], at: 0.08 + 0.02 * Double(index)) { index < 10 ? 4 : 0 }.changes
+        }
+        let contacts: [HP50gKey] = [.soft1, .one, .enter]
+        XCTAssertEqual(edges.map(\.key), try contacts.flatMap {
+            Array(repeating: try XCTUnwrap(KeyboardMatrixKey.targets(for: $0).first), count: 2)
+        })
+        XCTAssertEqual(edges.map(\.pressed), contacts.flatMap { _ in [true, false] })
+        XCTAssertFalse(pipeline.hasActiveInput)
+    }
+
     func testPrefixesUseLiveAnnunciatorsAndPreserveLockedAlphaForEditing() {
         let letter = HP50gStroke(.soft1, alpha: true, shift: .left)
         XCTAssertEqual(letter.nextKey(annunciators: 0), .alpha)

@@ -28,7 +28,11 @@ public struct HP50gStroke: Equatable, Sendable {
 
 /// Run on the keyboard pipeline's calculator clock. Never represent a user's click as a control tap.
 struct UserStrokeQueue: Sendable {
-    private var pending: [HP50gStroke] = []
+    private enum Entry: Sendable {
+        case stroke(HP50gStroke)
+        case native(source: String, targets: Set<KeyboardMatrixKey>, released: Bool)
+    }
+    private var pending: [Entry] = []
     private var releaseAt: Double?
     private var readyAt = 0.0
     private var deadline = 0.0
@@ -39,7 +43,24 @@ struct UserStrokeQueue: Sendable {
 
     mutating func enqueue(_ stroke: HP50gStroke, at now: Double) {
         if !isPending { deadline = now + 2 }
-        pending.append(stroke)
+        pending.append(.stroke(stroke))
+    }
+
+    /// A digit arriving between ALPHA and a letter must not consume the prefix.
+    /// Releases of keys already on the matrix still go straight through.
+    mutating func deferChange(source: String, targets: Set<KeyboardMatrixKey>, pressed: Bool) -> Bool {
+        guard isPending else { return false }
+        if pressed {
+            guard !targets.isEmpty, !targets.contains(where: \.isON) else { return false }
+            pending.append(.native(source: source, targets: targets, released: false))
+            return true
+        }
+        guard let index = pending.lastIndex(where: {
+            if case .native(source, _, false) = $0 { return true }
+            return false
+        }), case let .native(_, down, _) = pending[index] else { return false }
+        pending[index] = .native(source: source, targets: down, released: true)
+        return true
     }
 
     mutating func advance(at now: Double, state: inout KeyboardInputState,
@@ -52,13 +73,23 @@ struct UserStrokeQueue: Sendable {
             deadline = now + 2
             return state.change(source: "keyboard", targets: [], pressed: false, at: now)
         }
-        guard let stroke = pending.first, now >= readyAt else { return [] }
+        guard let entry = pending.first, now >= readyAt else { return [] }
         // Never replay stale input when a busy or switched-off calculator returns to idle.
         guard now < deadline else {
             self = Self()
             return []
         }
-        guard state.heldKeys.isEmpty, let modifiers = readModifiers() else { return [] }
+        guard state.heldKeys.isEmpty else { return [] }
+        let stroke: HP50gStroke
+        switch entry {
+        case .native(let source, let targets, let released):
+            pending.removeFirst()
+            // A completed click needs its own timed break. A held key returns to its original source.
+            if released { releaseAt = now + max(0.06, state.minimumHold) }
+            return state.change(source: released ? "keyboard" : source, targets: targets, pressed: true, at: now)
+        case .stroke(let value): stroke = value
+        }
+        guard let modifiers = readModifiers() else { return [] }
         let next = stroke.nextKey(annunciators: modifiers)
         if next == stroke.key {
             pending.removeFirst()

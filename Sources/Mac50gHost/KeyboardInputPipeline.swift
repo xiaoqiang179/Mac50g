@@ -151,8 +151,11 @@ public struct KeyboardInputPipeline: Sendable {
         source: String, targets: Set<KeyboardMatrixKey>, pressed: Bool
     ) -> [KeyboardMatrixChange] {
         // An external source named "tap/1" must never take over the internal tap namespace.
-        inputState.change(
-            source: "host/\(source)", targets: targets, pressed: pressed, at: machineNow)
+        let host = "host/\(source)"
+        if !isControlHold(source), strokes.deferChange(source: host, targets: targets, pressed: pressed) {
+            return []
+        }
+        return inputState.change(source: host, targets: targets, pressed: pressed, at: machineNow)
     }
 
     private mutating func enqueue(

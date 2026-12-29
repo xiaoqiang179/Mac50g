@@ -32,8 +32,13 @@ final class QWERTYInputTests: XCTestCase {
         let start = pair.nativeTrace.count
         for label in ["\"\"", "Q", "Q", "w", "X", "⌫", "SPC", ":", "_", ",", "#", "→", "=", "<", ">", "ENTER"] {
             session.enqueueUserStroke(try XCTUnwrap(QWERTYInput.strokes[label]))
+            if label == "w" {
+                // The main keypad can be clicked before the extension finishes its modifier sequence.
+                session.setKey(.one, pressed: true)
+                session.setKey(.one, pressed: false)
+            }
         }
-        let sample = try await pair.screen(background: false, containing: ["QQw"])
+        let sample = try await pair.screen(background: false, containing: ["QQw1"])
         let pixels = try XCTUnwrap(sample.pixels)
         if let directory = ProcessInfo.processInfo.environment["MAC50G_QWERTY_ARTIFACTS"] {
             try LCDImageRenderer.pngData(pixels: pixels, width: 131, height: 80, scale: 6)
@@ -42,7 +47,7 @@ final class QWERTYInputTests: XCTestCase {
         guard case let .captured(stack) = sample.stack else { return XCTFail("Expected an idle stack") }
         // A string has a five-nibble prologue and five-nibble length followed by low-nibble-first bytes.
         let object = try XCTUnwrap(stack.first)
-        let bytes = Array("QQw :_,#".utf8) + [UInt8(0x8d)] + Array("=<>".utf8)
+        let bytes = Array("QQw1 :_,#".utf8) + [UInt8(0x8d)] + Array("=<>".utf8)
         XCTAssertEqual(Array(object.dropFirst(10)), bytes.flatMap { [$0 & 15, $0 >> 4] })
         let trace = Array(pair.nativeTrace.dropFirst(start))
         XCTAssertEqual(trace.count % 2, 0)
