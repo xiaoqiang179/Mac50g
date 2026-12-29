@@ -99,10 +99,22 @@ function displayLines(display: unknown): string[] {
   return [t('display', text), labels.join('  ')]
 }
 
+function unconfirmedDisplay(raw: Record<string, unknown>) {
+  return raw.kind === 'unknown' || (raw.kind === undefined && asRecord(raw.deviceStack).visibility === 'unconfirmed')
+}
+
+// RAM sampled behind a dialog can hold temporary operands. Never present
+// provisional values as an empty or verified user stack.
+function visibleStack(raw: Record<string, unknown>) {
+  if (!unconfirmedDisplay(raw) && raw.main !== false && !raw.deviceStack) return raw.stack
+}
+
 export function validReadback(result: unknown): boolean {
-  const { stack, display, shutdown } = asRecord(result)
+  const raw = asRecord(result)
+  const { stack, display, shutdown } = raw
   // Power-off is an explicit state. Missing screen and stack data cannot establish an empty stack.
-  return shutdown === true ? stack === null && display === null : !!stackLevels(stack) && validDisplay(display)
+  if (shutdown === true) return stack === null && display === null
+  return !!stackLevels(visibleStack(raw)) && validDisplay(display)
 }
 
 // A broken stream or missing result can lack an error. Progress alone proves neither completion nor task verification.
@@ -223,7 +235,8 @@ export function toolDetail(name: string, result: unknown, error?: string, errorT
       return sequenceDetail(r, error, errorText)
     case 'read_calculator':
       if (r.shutdown === true && validReadback(r)) return t('readPoweredOff')
-      return [...stackLines(r.stack), '', ...displayLines(r.display)].join('\n')
+      if (unconfirmedDisplay(r)) return [t('screenUnconfirmed'), '', ...displayLines(r.display)].join('\n')
+      return [...stackLines(visibleStack(r)), '', ...displayLines(r.display)].join('\n')
     case 'read_recap':
       if (error || typeof r.available !== 'boolean') return t('recapFailed')
       return t(r.available ? 'recapFound' : 'recapEmpty')
@@ -251,7 +264,8 @@ function foregroundCard(id: string, name: string, raw: Record<string, unknown>, 
   const foreground = raw.role === 'foreground'
   const display = foreground && validDisplay(raw.display)
     ? { text: raw.display.text, softkeys: [...raw.display.softkeys] } : undefined
-  const levels = foreground && stackLevels(raw.stack)
+  const unconfirmed = foreground && unconfirmedDisplay(raw)
+  const levels = foreground && stackLevels(visibleStack(raw))
   const stack = levels ? { depth: levels.length, levels: levels.map(({ level, type, value }) => ({ level, type, value })) } : undefined
   const receipts = Array.isArray(raw.receipts) && raw.receipts.every((row, i) => {
     const receipt = asRecord(row)
@@ -265,22 +279,48 @@ function foregroundCard(id: string, name: string, raw: Record<string, unknown>, 
   const paper = asRecord(raw.paper)
   const addedBytes = foreground && paper.available === true && typeof paper.bytes === 'number'
     && Number.isSafeInteger(paper.bytes) && paper.bytes > 0 ? paper.bytes : undefined
+  const wake = name === 'operate_calculator' && raw.wake !== undefined
+  const awakened = wake && raw.wake === 'confirmed' && foreground && !issue && !shutdown &&
+    raw.inputSent === true && raw.taskInputSent === false && !!remaining && raw.receipts === undefined
+  const reread = raw.foregroundReadRequired === true || raw.changed === true
   let state: ToolStatus = 'unknown'
-  if (name === 'read_calculator') state = issue ? 'error' : shutdown ? 'done' : display ? 'readback' : 'error'
+  if (name === 'read_calculator') {
+    if (issue) state = 'error'
+    else if (shutdown) state = 'done'
+    else if (!unconfirmed) state = display ? 'readback' : 'error'
+  }
+  else if (wake) {
+    // A confirmed power transition accounts for ON only. No batch receipt
+    // or authorized suffix can be inferred from the wake observation.
+    if (awakened) state = 'unfinished'
+    else if (raw.wake === 'not_sent' && raw.inputSent === false && raw.receipts === undefined) state = 'notSent'
+  }
   else if (raw.inputSent === false && !receipts) state = 'notSent'
   else if (foreground && raw.inputSent === true && receipts) {
-    if (issue || (remaining !== undefined && remaining > 0)) state = 'unfinished'
+    if (unconfirmed || issue || (remaining !== undefined && remaining > 0)) state = 'unfinished'
     else if (remaining === 0 && display) state = 'readback'
   }
-  // A wake can yield a snapshot with no task input. Never report the proposed batch as executed.
-  else if (display && !issue && raw.inputSent === undefined && raw.receipts === undefined) state = 'readback'
+  // Previous versions could return a reading without a separate power receipt.
+  else if (display && !unconfirmed && !issue && raw.inputSent === undefined && raw.receipts === undefined) state = 'readback'
   return {
     id, name, status: state,
-    get title() { return toolTitle(name) },
+    get title() {
+      if (wake) return t(awakened ? 'wakeConfirmed' : 'wakeCalculator')
+      if (unconfirmed) return t('screenUnconfirmed')
+      return toolTitle(name)
+    },
     get detail() {
       if (shutdown && name === 'read_calculator') return t('readPoweredOff')
-      const lines = [state === 'unknown' ? t('sequenceUnknown') : toolStatusLabel(state)]
-      if (receipts) lines.push(t('batchReadback', receipts))
+      const lines: string[] = []
+      if (wake) {
+        lines.push(t(awakened ? 'wakePending' : state === 'notSent' ? 'wakeNotSent' : 'wakeUnknown'))
+        if (state === 'notSent' || (awakened && reread)) lines.push(t('wakeReadRequired'))
+      }
+      else if (name !== 'read_calculator' || !unconfirmed) {
+        lines.push(state === 'unknown' ? t('sequenceUnknown') : toolStatusLabel(state))
+      }
+      if (unconfirmed) lines.push(t('screenUnconfirmed'))
+      if (receipts && !wake) lines.push(t('batchReadback', receipts))
       if (remaining) lines.push(t('batchRemaining', remaining))
       if (step) lines.push(t('sequenceIssue', step))
       if (stack) lines.push('', ...stackLines(stack))

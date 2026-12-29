@@ -1749,3 +1749,8 @@ Append corrections with a clear reference to the original claim. See the
 - Separate no dispatch, one confirmed wake and an unconfirmed effect. Check the next revision, write identity, device and paper independently of the visible panel. Return the new state to the model without sending any of the proposed suffix. Manual intervention invalidates old input and a wake cannot clear an unresolved write.
 - Allow a bounded read-only wait for pending release events before measuring. A changed revision or session aborts measurement. Recheck power and device state before showing a separate impact prompt.
 - All 66 interaction and readback checks passed alongside 70 native control, takeover, layout and preview checks. The new isolated ROM exercise preserved an existing matrix, confirmed the product with one ordinary grant, woke once, entered a four-by-four matrix and verified rank 3 by independent elimination. All foreground edges and the real paper matched. Model decisions were scripted.
+
+## 2026-12-29 — 0799 — Explain wake-only actions in foreground activity cards
+
+- Show confirmed wake, no dispatch and uncertain receipt separately in both languages. A confirmed power transition leaves the planned work unfinished and describes the reread requirement. Hide provisional memory from the visible stack display.
+- The web type check and all 98 web tests passed offline.

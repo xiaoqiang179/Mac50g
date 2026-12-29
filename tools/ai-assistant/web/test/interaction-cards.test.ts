@@ -5,7 +5,7 @@ import { renderToString } from 'vue/server-renderer'
 import { applyActivityEvent, evidenceLabel } from '../src/activity.js'
 import { language } from '../src/i18n.js'
 import { streamRun, validConfirmation } from '../src/stream.js'
-import { toolStatusLabel } from '../src/tool-summary.js'
+import { toolDetail, toolStatusLabel, validReadback } from '../src/tool-summary.js'
 import type { ActivityEntry } from '../src/types.js'
 import { chatPage } from './chat-page.js'
 
@@ -49,6 +49,71 @@ test('separate a foreground readback from an unfinished batch, no input and an u
   language.value = 'en'
   assert.equal(toolStatusLabel(complete.status), 'Foreground readback')
   assert.match(partial.detail, /Batch incomplete.*Steps still to run · 2/s)
+})
+
+test('a confirmed wake shows precisely the task steps still awaiting input, in both languages', () => {
+  language.value = 'zh-Hans'
+  const wake = { ...reading, wake: 'confirmed', inputSent: true, taskInputSent: false,
+    remaining: 3, changed: false, foregroundReadRequired: false }
+  const fresh = card('operate_calculator', wake)
+  assert.equal(fresh.status, 'unfinished')
+  assert.equal(fresh.title, '计算器已唤醒')
+  assert.match(fresh.detail, /已唤醒.*任务按键尚未发送.*还有 3 步未执行.*7.25/s)
+  assert.doesNotMatch(fresh.detail, /未知|本批已读回|重新读取/)
+  const changed = card('operate_calculator', { ...wake, changed: true, foregroundReadRequired: true })
+  assert.match(changed.detail, /继续前需重新读取前台状态/)
+  language.value = 'en'
+  assert.match(fresh.title, /Calculator awake/)
+  assert.match(fresh.detail, /No keys for the requested steps have been sent.*Steps still to run · 3/s)
+  assert.match(changed.detail, /Read the foreground again/)
+  for (const malformed of [{ remaining: 0 }, { remaining: 1.25 }, { taskInputSent: true },
+    { inputSent: null }, { role: 'sandbox' }, { receipts }]) {
+    const invalid = card('operate_calculator', { ...wake, ...malformed })
+    assert.equal(invalid.status, 'unknown')
+    assert.doesNotMatch(invalid.detail, /is awake|Steps with readback/)
+  }
+})
+
+test('distinguish a skipped wake from a missing wake receipt without inventing a task result', () => {
+  language.value = 'zh-Hans'
+  const skipped = card('operate_calculator', {
+    error: 'device_changed', wake: 'not_sent', inputSent: false, remaining: 2,
+  })
+  assert.equal(skipped.status, 'notSent')
+  assert.match(skipped.detail, /未发送唤醒按键.*重新读取前台状态/s)
+  const uncertain = card('operate_calculator', {
+    ...reading, error: 'unconfirmed_wake', wake: 'unknown', inputSent: null, remaining: 2,
+  })
+  assert.equal(uncertain.status, 'unknown')
+  assert.match(uncertain.detail, /唤醒结果未知.*勿重复按 ON/)
+  language.value = 'en'
+  assert.match(skipped.detail, /wake key was not sent/)
+  assert.match(uncertain.detail, /Wake outcome unknown/)
+})
+
+test('an unconfirmed display never exposes provisional RAM or changes the confirmed power receipt', () => {
+  language.value = 'zh-Hans'
+  const hidden = { visibility: 'unconfirmed', depth: 1, levels: [{ level: 1, type: 'integer', value: '418921' }] }
+  const uncertain = { ...reading, kind: 'unknown', stack: null, main: false, deviceStack: hidden }
+  const wake = card('operate_calculator', { ...uncertain, wake: 'confirmed', inputSent: true, taskInputSent: false,
+    remaining: 1, changed: false, foregroundReadRequired: true })
+  assert.equal(wake.status, 'unfinished')
+  assert.match(wake.detail, /已唤醒.*当前画面未确认/s)
+  assert.doesNotMatch(wake.detail, /唤醒结果未知|418921/)
+  for (const result of [uncertain, { ...uncertain, stack: hidden, main: true }]) {
+    assert.equal(validReadback(result), false)
+    assert.doesNotMatch(toolDetail('read_calculator', result), /418921/)
+    const read = card('read_calculator', result)
+    assert.equal(read.status, 'unknown')
+    assert.match(read.title, /当前画面未确认/)
+    assert.match(read.detail, /无法核实可见堆栈.*F6 · —/s)
+    assert.doesNotMatch(JSON.stringify(read), /418921|前台已读回|结果未知|空堆栈/)
+  }
+  language.value = 'en'
+  assert.match(wake.detail, /calculator is awake.*Screen unconfirmed/s)
+  const panel = card('read_calculator', { ...uncertain, kind: 'form' })
+  assert.equal(panel.status, 'readback')
+  assert.doesNotMatch(JSON.stringify(panel), /418921|Screen unconfirmed/)
 })
 
 test('clarification, progress and both histories report their activity without replaying hidden records', () => {
