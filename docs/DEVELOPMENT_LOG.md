@@ -1714,3 +1714,9 @@ Append corrections with a clear reference to the original claim. See the
 - Describe task ownership, conditional disclosure, undo, observed objects, current limits, renewable budgets and the remaining work in the architecture and user guides. Keep the prior comparison record separate from current behavior.
 - The final tools type check and all 834 tests passed, including the three optional foreground host evaluations. Four interactive ROM exercises passed. Two of those were rerun on an independent scratch build after the SwiftPM lock delayed startup.
 - The default Swift suite and isolated built sidecar passed. The ROM-enabled serial run had one outdated receipt assertion and five optional fixture skips. The entire affected seven-test sandbox suite passed with the corrected wire assertion against ROM 2.15. The development app built and passed local package verification. No live model or user document was used.
+
+## 2026-12-29 — 0793 — Prioritize interactive recovery and authorization
+
+- Record R1–R4 acceptance criteria in the current architecture. Preserve all eight product decisions and separate later object and live-provider work.
+- Reopen the progress, readback, approval and wake paths after the December 28 failures. A task budget alone did not prevent repeated inference. A partial recognition failure suppressed a complete device sample.
+- Checked 104 documents, 797 local links and 201 fragments without errors.

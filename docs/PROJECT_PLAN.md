@@ -11,6 +11,11 @@ current design and tracks review progress and migration criteria. Only Calculato
 is available. The HP 50g is the validation baseline. Other models need separate validation
 of knowledge, capabilities, execution, and readback.
 
+The [revised sequence of work](AI_AGENT_ARCHITECTURE.md#recovery-and-authorization-plan)
+prioritizes R1–R4 before extending object access. Verify progress, independent
+device observations, task authorization and wake recovery against real ROM
+readbacks. Track live model quality separately in R7.
+
 **Emulator.** Follow the [emulator plan](emulator/EMULATOR_PLAN.md#9-current-work). Phases 0 and 1 are
 complete. One window can switch between 50g documents and 48GX documents without external
 cards. The 48SX and 49G currently support configuration queries only. `Emu48LegacyCore`

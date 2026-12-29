@@ -47,6 +47,28 @@ its controls, permissions, on-device evidence and regression checks agree.
    choice, adjustable reasoning and optional vision and streaming. Pause for a budget
    extension with progress intact. Keep hard resource bounds and account across retries.
 
+### Recovery and authorization plan
+
+The 2026-12-29 revision retains the eight decisions above. It supersedes
+implementation constraints that linked screen recognition, input permission
+and device evidence. Baseline `b751771` hid a readable stack and sent 56
+identical correction requests after a wake. Prioritize these stages in order.
+
+| Stage | Work and acceptance criteria |
+| --- | --- |
+| R1 | Include actionable failure feedback and distinguish changed proposals from a repeated request with no new evidence. Suppress unchanged automatic resubmission before charging or prompting for more budget. Keep useful exploration and account for actual calls. |
+| R2 | Sample device objects, LCD interpretation and input receipts independently. Preserve device evidence on uncertain screens. Test a partly visible multi-line stack, an actual popup and unreadable pixels. Never promote hidden objects into visible operands. |
+| R3 | Replace key-caption and spelling heuristics with evidence of the scope and effects of an operation. Ordinary arithmetic such as 12 × 34 requires one manual task decision or zero manual decisions in automatic mode. Protect destructive changes, external output and unknown effects before dispatch. |
+| R4 | Distinguish zero input, a confirmed wake, an intervening edit and an unresolved write. Reobserve after a power transition without replaying accepted work. Revoke stale approvals and maintain the takeover barrier. Check matrix entry and rank starting with existing objects, including a sleep transition. |
+| R5 | Add independent directory, variable, program and setting reads. |
+| R6 | Extend historical object versions and verify temporary setting restoration. |
+| R7 | Evaluate autonomous behavior with authorized live inference and a spending limit. |
+
+Retain the original requests in regression fixtures. Vary object shape, stack
+depth, focus and timing. Never encode the example, a recovery sequence or a
+catalog of command effects in the product. Treat a stable device state,
+the visibility of a particular object and permission to modify it as distinct facts.
+
 ### Interactive implementation
 
 The launcher enters [web.ts](../tools/packages/mac50g-agent/src/web.ts).
