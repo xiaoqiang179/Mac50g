@@ -1807,3 +1807,8 @@ Append corrections with a clear reference to the original claim. See the
 - Advertise the device preview capacity. Split longer proposals into local measurement windows, retaining a single ordinary task grant, global receipt positions and the exact remaining suffix. Each new window rechecks the live machine. Preserve indivisible chords and complete object entry.
 - Reuse the first read of a frozen preview and take two stable reads for the foreground. Retain the 140 ms tap cadence after a shorter interval interrupted an editor exercise. An interrupted, positively identified prefix requires fresh observation and never replays automatically.
 - All 521 agent tests passed. Native preview, takeover and control tests passed. Confirmed three measured editor batches and one whole-object batch without manual decisions on an isolated ROM.
+
+## 2026-12-29 — 0809 — Check automatic approval across five isolated execution paths
+
+- Exercise the original editor sequence, two alternative groupings and direct entry under manual and automatic approval through the production HTTP service. Use a scripted provider and the actual HP 50g ROM. Assert all physical contacts, retained object identities, final LCD, paper and the independently checked rank.
+- All five scenarios passed under the default task budget in focused runs. The original 22 ordinary batches no longer triggered a separate manual review. Only the explicit wake required one. The three-batch path required five decisions and direct entry required three. An earlier manual-mode fixture startup timed out before the task began. Its isolated rerun passed.
