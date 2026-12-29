@@ -1765,3 +1765,9 @@ Append corrections with a clear reference to the original claim. See the
 
 - Use an isolated ROM and scripted provider with the regular web server. Assert the actual approval response, stack, contact edges, LCD and paper. Reject automatically confirming a separate print action, then decline it without sending keys.
 - The scenario passed. One ordinary automatic decision produced 408 without a manual decision. The high-impact request returned HTTP 409 for automatic approval and the earlier result remained intact.
+
+## 2026-12-29 — 0802 — Record R1 through R4 verification and remaining limits
+
+- Describe the current proposal, display, local measurement, authorization and wake paths. Document how to repeat the two new end-to-end exercises. Keep variable-level validation, setting recovery and live model quality in R5–R7.
+- The complete tools type check and 862 tests passed with the optional foreground scenarios enabled. The default Swift suite passed. Additional ROM checks covered screen geometry, preview, takeover and undo. All six interactive ROM scenarios and the isolated built sidecar passed.
+- Rebuilt and verified the development app. No live model calls were made. Temporary copies add local latency. ALPHA names and unbounded effects still need a manual decision because a stack receipt alone cannot prove their persistent effects.

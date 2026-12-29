@@ -22,16 +22,18 @@ and operate the foreground calculator in batches. See the
 [interactive architecture](../../docs/AI_AGENT_ARCHITECTURE.md#interactive-implementation).
 
 - **Ask per task** asks you to approve ordinary work once. **Auto-run**
-  approves that scope for the current chat. Review any additional effects
-  separately. The review card shows the actual key order, holds and chords.
+  approves that scope for the current chat. Ordinary scope includes a temporary
+  local check on a disposable calculator copy. The helper uses separate paper
+  and sends no copy or speculative results to the model. Review any additional
+  effects separately. The review card shows the actual key order, holds and chords.
 - The transparent cover and **Take over** button below the keyboard appear
   during input. Click the button or press Escape to stop. Once the keys
   are released you can operate the calculator. Existing changes stay in place.
 - Choose **Edit → Undo Last AI Operation** to restore the previous eligible
   calculator state. Undo protects later manual edits. Printed output and model
   charges remain. Assistant writes require a complete local snapshot.
-- A private copy needs permission to copy and separate permission to share
-  observations with the model. You can keep using the foreground during an
+- For model-directed exploration, approve copying the foreground separately
+  from sharing its observations with the model. You can keep using the foreground during an
   experiment. Returning requires a fresh observation and real execution on
   the foreground. Virtual paper stays private.
 - The app restores one conversation per document. A different provider or
@@ -61,7 +63,11 @@ pauses for more budget you can extend it or stop. Human review time is excluded.
   request more readings before continuing.
 - A lost receipt suspends input. Check the calculator and paper before
   approving any more work.
-
+- A wake card confirms only that the calculator powered on. The assistant
+  reads the new state before proposing the remaining work. If the screen
+  cannot be classified, provisional data stays out of the verified stack.
+- If the model repeats a rejected proposal without new evidence, the app
+  reports the blocker and stops automatic requests.
 - Assistant replies support Markdown headings, lists, code blocks, and tables.
   Rendering raw HTML from the model is disabled.
 - A verified operation records device input and readback. Check the

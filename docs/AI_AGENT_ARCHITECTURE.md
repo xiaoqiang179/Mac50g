@@ -52,7 +52,9 @@ its controls, permissions, on-device evidence and regression checks agree.
 The 2026-12-29 revision retains the eight decisions above. It supersedes
 implementation constraints that linked screen recognition, input permission
 and device evidence. Baseline `b751771` hid a readable stack and sent 56
-identical correction requests after a wake. Prioritize these stages in order.
+identical correction requests after a wake. R1–R4 now run in the app.
+R5–R7 remain open. Local ROM tests use scripted decisions and cannot
+establish how often a live model will independently complete a task.
 
 | Stage | Work and acceptance criteria |
 | --- | --- |
@@ -85,7 +87,8 @@ user request + authorized history
     → model decision
         → answer, progress, clarification, manual or history
         → foreground observation or proposed input
-            → local review without a held key
+            → task approval and a local effect check without a held key
+            → separate manual review if an effect remains unproven
             → reread under a short lease
             → actual input, stable readback, release
         → private exploration
@@ -96,9 +99,14 @@ user request + authorized history
 | Component | Responsibility |
 | --- | --- |
 | [run.ts](../tools/packages/mac50g-agent/src/interaction/run.ts) | Maintain one model loop, budget and paired tool exchanges. Keep private reasoning out of the UI. Stop on cancellation and report only actual effects. |
+| [progress.ts](../tools/packages/mac50g-agent/src/interaction/progress.ts) | Compare rejected proposals, available tools and fresh observations. Keep request IDs, changing counters and narration out of the comparison. |
 | [actions.ts](../tools/packages/mac50g-agent/src/interaction/actions.ts) | Expose tools for the current device. Bound each proposal to a single tool decision. Keep model text separate from host grants. |
 | [input.ts](../tools/packages/mac50g-agent/src/interaction/input.ts) | Encode literal text and command captions from the live keyboard. Spell unprinted names with ALPHA. Physical taps, holds and chords remain available for other input. |
 | [foreground.ts](../tools/packages/mac50g-agent/src/interaction/foreground.ts) | Compare session, revision, object identities, pixels, modifiers and paper. Check requested focus and soft-key labels. Record each accepted prefix and its observed effect. |
+| [effects.ts](../tools/packages/mac50g-agent/src/interaction/effects.ts) | Bind a measured effect to its starting objects and compare each real result with the predicted stack identities, LCD and paper. |
+| [ForegroundPreview.swift](../Sources/Mac50g/ForegroundPreview.swift) | Rehearse a bounded proposal on a temporary local helper with isolated input and paper. Destroy it on completion, cancellation or timeout. |
+| [contacts.ts](../tools/packages/mac50g-agent/src/interaction/contacts.ts) | Own short input leases, receipt validation and the order of physical presses and releases. |
+| [wake.ts](../tools/packages/mac50g-agent/src/sequence/wake.ts) | Check one separately approved wake, then report the power receipt and continuity separately from screen recognition. |
 | [CalculatorControlService.swift](../Sources/Mac50g/CalculatorControlService.swift) | Own the task ID, native lease, held keys, worker release barrier and latest undo snapshot. Takeover invalidates input before the cover moves. |
 | [history.ts](../tools/packages/mac50g-agent/src/interaction/history.ts) | Keep one private file per native document. Retrieve observed versions by turn, observation, device or level. Preserve sharing boundaries after restart. A standalone page uses process memory. |
 | [exploration.ts](../tools/packages/mac50g-agent/src/interaction/exploration.ts) | Open a clean, continuing or separately authorized copied machine. Retain failed attempts. Require fresh foreground evidence after returning. Never deliver a private document or import objects. |
@@ -111,11 +119,27 @@ user request + authorized history
   operation. Re-entry of an identical object changes the input revision. A
   change during review invalidates the pending input. The model receives a new
   observation and can revise its method.
-- The ordinary task grant covers numeric entry and direct mathematical
-  gestures on a stable, unmodified RPN stack. For effects outside that scope,
-  including opaque program or menu actions, require a separate manual decision.
-  Display the intended effect, visible screen and structured physical contacts.
-  A raw gesture and its equivalent command go through the same review.
+- The device sample contains independent RPL, LCD and paper evidence. The
+  numbered gutter bounds each visible stack object across multiple lines.
+  A covered or uncertain stack can retain `deviceStack` as provisional
+  evidence. Only `stack` supplies confirmed operands, results and level history.
+- Task approval includes a local check on a disposable copy. The internal
+  `preview_input` request uses the host socket and the active native task ID.
+  The model has no preview tool. Only object and pixel digests and a navigation
+  indicator return to the local verifier. No copy, private paper or preview
+  value enters the conversation. The user's exploration machine is independent.
+- On a stable stock RPN screen, evaluate the physical effects of data entry,
+  direct contacts and simple navigation. Compare each segment to the preceding
+  measured result and require the actual device to match before continuing.
+  Stop on an unexpected change. Preview limits are 64 contacts and 20 seconds.
+  Long, contextual, executable, destructive or unmeasurable effects can
+  require separate approval. Display the scope, current screen and exact
+  contacts. A missing measurement cannot confer ordinary access.
+- A passive observation never wakes the device. Recheck the sleeping machine
+  after a separate user decision. If it woke in the meantime send no key.
+  A confirmed ON accounts for the power transition alone. Show the new
+  observation and require a fresh proposal. Neither a changed display nor
+  an approved wake can resolve a previously unknown side effect.
 - A native task spans several short locks. The user can operate the foreground
   while the model thinks, waits or runs privately. Use **Take over** below
   the keyboard or Escape during input. The release acknowledgment determines
@@ -125,7 +149,9 @@ user request + authorized history
   overwrite a newer input revision. A mounted external SD card prevents a
   complete undo snapshot and therefore prevents assistant writes.
 - The model can request more observations or revise its proposal without a
-  fixed number of corrections. A missing receipt cannot authorize a retry.
+  fixed number of corrections. Return actionable diagnostics after a rejection.
+  Stop unchanged correction cycles before another inference or automatic
+  budget prompt. A missing receipt cannot authorize a retry.
   Preserve the last readable stack and paper. Require a fresh read and manual
   review before new input in a later turn. Keep failures across private resets.
 - A verified foreground operation confirms accepted input and stable device
@@ -154,6 +180,10 @@ are outside this release.
 [reference measurements](../tools/evals/sequence/interaction.smoke.mjs) are
 kept separate from the [interactive keyboard exercise](../tools/evals/sequence/interactive.smoke.mjs)
 and [two formula paths](../tools/evals/sequence/interactive-formula.smoke.mjs).
+The [recovery exercise](../tools/evals/sequence/interaction-recovery.smoke.mjs)
+checks a partially visible object, arithmetic, power transition and rank.
+The [approval exercise](../tools/evals/sequence/interaction-approval.smoke.mjs)
+checks the live HTTP stream and a real ROM behind a simulated provider.
 Run the isolated host exercises serially after building the tests. They use
 scripted model decisions. A real-provider comparison, including the full cable
 problem, requires authorized inference and a spending limit.

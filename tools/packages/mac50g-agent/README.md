@@ -53,6 +53,16 @@ The HTTP client cannot choose an executor or supply a checkpoint.
 4. Inspect actual receipts. A private attempt cannot deliver results, print on
    real paper or restore an old foreground snapshot.
 
+Run the isolated recovery and automatic-approval scenarios from the repository
+root with the local 2.15 ROM. They use an offline provider, a temporary host and
+independent RPL, LCD, contact and paper checks. Avoid concurrent SwiftPM tests
+in the same build directory.
+
+```bash
+pnpm --dir tools eval:prepare
+node --test --test-concurrency=1 tools/evals/sequence/interaction-*.smoke.mjs
+```
+
 Set `MAC50G_WEB_DIST` to override the default frontend directory.
 Use `--max-iterations` and `--timeout-ms` to select starting task allowances.
 The defaults are 64 model calls and 180 seconds. The user can renew the
