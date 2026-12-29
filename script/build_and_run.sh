@@ -9,6 +9,13 @@ PLIST_TEMPLATE="$ROOT_DIR/Packaging/Info.plist"
 BUNDLE_ID="$(plutil -extract CFBundleIdentifier raw "$PLIST_TEMPLATE")"
 MIN_SYSTEM_VERSION="$(plutil -extract LSMinimumSystemVersion raw "$PLIST_TEMPLATE")"
 DIST_DIR="$ROOT_DIR/dist"
+SWIFT_BUILD_ARGS=(--package-path "$ROOT_DIR")
+if [[ -n "${MAC50G_SATURNCORE_PATH:-}" ]]; then
+    # Keep the optional dependency graph and its app separate from the default build.
+    MAC50G_SATURNCORE_PATH="$(cd "$MAC50G_SATURNCORE_PATH" && pwd)"
+    DIST_DIR="$DIST_DIR/SaturnPilot"
+    SWIFT_BUILD_ARGS+=(--scratch-path "$ROOT_DIR/.build/saturn-pilot")
+fi
 APP_BUNDLE="$DIST_DIR/$APP_NAME.app"
 APP_CONTENTS="$APP_BUNDLE/Contents"
 APP_MACOS="$APP_CONTENTS/MacOS"
@@ -17,7 +24,7 @@ INFO_PLIST="$APP_CONTENTS/Info.plist"
 ROM_50G="${HP50G_ROM:-$ROOT_DIR/emu48/hp4950emurom/rom.49g}"
 ROM_48GX="${HP48GX_ROM:-$ROOT_DIR/emu48/roms/HP48GX-R/gxrom-r}"
 
-# All launch modes share one executable. Avoid sending a signal while a session may be saving.
+# Both builds use the same document store. Never interrupt a running session.
 if pgrep -x "$APP_NAME" >/dev/null; then
     echo "Mac50g is running. Quit normally to save your work before rebuilding." >&2
     exit 1
@@ -26,8 +33,8 @@ fi
 pnpm --dir "$ROOT_DIR/tools" build
 SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 export SDKROOT
-swift build --package-path "$ROOT_DIR"
-BUILD_PATH="$(swift build --package-path "$ROOT_DIR" --show-bin-path)"
+swift build "${SWIFT_BUILD_ARGS[@]}"
+BUILD_PATH="$(swift build "${SWIFT_BUILD_ARGS[@]}" --show-bin-path)"
 BUILD_BINARY="$BUILD_PATH/$APP_NAME"
 bash "$ROOT_DIR/script/verify_macos_sdk.sh" "$BUILD_BINARY" "$MIN_SYSTEM_VERSION"
 
@@ -39,6 +46,9 @@ chmod +x "$APP_BINARY"
 cp "$PLIST_TEMPLATE" "$INFO_PLIST"
 bash "$ROOT_DIR/script/install_localizations.sh" "$APP_CONTENTS/Resources"
 python3 "$ROOT_DIR/script/install_licenses.py" "$ROOT_DIR/tools" "$APP_CONTENTS/Resources"
+if [[ -n "${MAC50G_SATURNCORE_PATH:-}" ]]; then
+    cp "$MAC50G_SATURNCORE_PATH/LICENSE" "$APP_CONTENTS/Resources/Licenses/SaturnCore.txt"
+fi
 bash "$ROOT_DIR/script/install_app_icon.sh" "$APP_CONTENTS"
 python3 "$ROOT_DIR/script/verify_package.py" "$APP_BUNDLE"
 
