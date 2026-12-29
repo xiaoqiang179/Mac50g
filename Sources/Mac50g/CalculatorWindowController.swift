@@ -14,6 +14,48 @@ final class CalculatorWindowController: NSWindowController {
     var onTakeover: ((NSWindow?) -> Bool)?
     var permitsManualInput: (() -> Bool)?
 
+    #if MAC50G_SATURNCORE
+    private(set) var saturnPilot: SaturnPilotViewController?
+
+    func startSaturnPilot(rom: Data) throws {
+        guard saturnPilot == nil, session.documentMode, !calculatorViewController.hasSkin,
+              session.isCurrentROM(rom, model: HPEmu48LegacyModel50g) else {
+            throw SaturnMachine.Failure.incompatibleROM
+        }
+        // Load first. A failed candidate leaves the document, panels and control service running.
+        let pilot = try SaturnPilotViewController(rom: rom)
+        cancelKeyboardInput()
+        willReplaceCalculator?()
+        session.pause()
+        registerInspectorWindowController?.window?.orderOut(nil)
+        saturnPilot = pilot
+        workspace.assistantAvailable = false
+        workspace.keyboardAvailable = false
+        workspace.controls.printer.isEnabled = false
+        workspace.controls.isHidden = true
+        workspace.replaceCalculator(with: pilot, native: true)
+        window?.representedURL = nil
+        window?.title = L10n.app("menu.saturnPilot")
+        pilot.applySettings(AppSettings.shared)
+        pilot.start()
+    }
+
+    func stopSaturnPilot() {
+        guard let pilot = saturnPilot else { return }
+        pilot.stop()
+        saturnPilot = nil
+        workspace.replaceCalculator(with: calculatorViewController, native: true)
+        workspace.controls.isHidden = false
+        workspace.controls.printer.isEnabled = true
+        workspace.keyboardAvailable = true
+        applySettings(AppSettings.shared)
+        didReplaceCalculator?(true)
+        workspace.restorePanels()
+        calculatorViewController.startSession()
+        calculatorViewController.focusKeyboard()
+    }
+    #endif
+
     func undoAgentOperation(using control: CalculatorControlService) throws {
         try control.undoLastAgentOperation(in: session) { calculatorViewController.startSession() }
         returnKeyboardFocus()
@@ -113,6 +155,9 @@ final class CalculatorWindowController: NSWindowController {
     }
 
     private func activate(rom: Data, model: HPEmu48LegacyModel, file: CalculatorFile?, snapshot: Data?) throws {
+        #if MAC50G_SATURNCORE
+        guard saturnPilot == nil else { throw CalculatorDocumentCoordinator.DocumentIssue.pilotActive }
+        #endif
         let current = session
         // Documents sharing a ROM must still hand off the core, keyboard, external media, and control service.
         let initial = !current.hasLoadedROM
@@ -281,13 +326,21 @@ final class CalculatorWindowController: NSWindowController {
     /// Apply all persisted settings to the running session.
     /// Called on launch and whenever the user changes preferences.
     func applySettings(_ settings: AppSettings) {
+        #if MAC50G_SATURNCORE
+        if let saturnPilot { return saturnPilot.applySettings(settings) }
+        #endif
         calculatorViewController.setSpeedMultiplier(settings.speedMultiplier)
         calculatorViewController.setAudioVolume(settings.audioVolume)
         calculatorViewController.setAudioEnabled(settings.audioEnabled)
         calculatorViewController.applyKeyboardConfiguration(settings.keyboardConfiguration)
     }
 
-    func cancelKeyboardInput() { calculatorViewController.cancelKeyboardInput() }
+    func cancelKeyboardInput() {
+        #if MAC50G_SATURNCORE
+        if let saturnPilot { return saturnPilot.keyboard.cancelInput() }
+        #endif
+        calculatorViewController.cancelKeyboardInput()
+    }
     var keyboardInterfaceDescription: String { calculatorViewController.keyboardInterfaceDescription }
 
     func performHostKeyboardScript(_ script: HostKeyboardDebugScript, timeoutAt: TimeInterval) async throws {
@@ -352,6 +405,17 @@ final class CalculatorWindowController: NSWindowController {
     }
 
     func writeLCDDump(to url: URL) throws {
+        #if MAC50G_SATURNCORE
+        if let saturnPilot {
+            guard let frame = saturnPilot.lastFrame else { throw CalculatorDebugError.lcdFrameUnavailable }
+            let data = try LCDFrameDump.encode(
+                pixels: frame.pixels, width: SaturnMachine.width, height: SaturnMachine.height,
+                contrast: frame.contrast, displayOn: frame.powered, annunciators: frame.annunciators,
+                publicationSequence: frame.deviceCycles, format: try LCDFrameDumpFormat(pathExtension: url.pathExtension)
+            )
+            return try data.write(to: url, options: .atomic)
+        }
+        #endif
         guard let latestRuntimeStatus,
               let pixels = latestRuntimeStatus.lcdPixels else {
             throw CalculatorDebugError.lcdFrameUnavailable

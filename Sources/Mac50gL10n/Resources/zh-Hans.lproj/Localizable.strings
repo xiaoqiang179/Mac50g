@@ -22,6 +22,10 @@
 "menu.close" = "关闭";
 "menu.save" = "保存";
 "menu.saveAs" = "另存为…";
+"menu.saturnPilot" = "使用 SaturnCore（HP 50g 2.15 试验）";
+"pilot.status" = "SaturnCore · HP 50g · 临时会话，退出后不保存";
+"pilot.open" = "请先在“文件”菜单中关闭 SaturnCore 试验，再打开或保存计算器。";
+"pilot.failure" = "SaturnCore 已停止（%@）。请在“文件”菜单中关闭试验。";
 "menu.reset" = "重置计算器内存…";
 "menu.openPrinter" = "打开打印机数据…";
 "menu.savePrinter" = "将打印机数据存储为…";

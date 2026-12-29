@@ -568,7 +568,7 @@ final class EmulatorSession {
         }
     }
 
-    private func pause() {
+    func pause() {
         generation &+= 1
         autosaveTimer?.invalidate()
         autosaveTimer = nil
@@ -2009,7 +2009,7 @@ private struct RuntimeDiagnostics {
     }
 }
 
-private final class KeyboardInputMailbox: @unchecked Sendable {
+final class KeyboardInputMailbox: @unchecked Sendable {
     private let lock = NSLock()
     private var events: [KeyboardInputCommand] = []
 

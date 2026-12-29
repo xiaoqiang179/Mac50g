@@ -71,8 +71,7 @@ events. It must never read or modify CPU registers directly.
 ### SaturnCore pilot
 
 The optional SwiftPM integration uses only the local CalculatorCore product.
-Prove the headless consumer before enabling an AppKit switch. A temporary
-HP 50g 2.15 session starts cold from verified ROM bytes and owns its own
+A temporary HP 50g 2.15 session starts cold from verified ROM bytes and owns its own
 worker, keyboard, device time and display. Keep existing documents, recovery,
 printer, SD, control and assistant features on the legacy side. Do not transfer
 snapshots, read legacy globals from a pilot session or change the default.
@@ -81,12 +80,35 @@ The [project plan](../PROJECT_PLAN.md) tracks what has been verified.
 For an authorized checkout, set `MAC50G_SATURNCORE_PATH` to the absolute
 local SaturnCore package directory (verified at 4c2077c). Leave it unset
 for ordinary builds and releases. Set `HP50G_ROM` to the local 2.15 packed
-image for the headless test. Keep separate SwiftPM scratch paths for the
-two configurations.
+image for the ROM checks. Keep separate SwiftPM scratch paths for the
+two configurations. For example, with both variables exported, run the tests
+and build the trial application from the Mac50g checkout.
 
 ```sh
-swift test --scratch-path .build/pilot --no-parallel --filter SaturnMachineTests
+swift test --scratch-path .build/pilot --no-parallel --filter 'SaturnMachineTests|SaturnPilotWindowTests'
+bash script/build_and_run.sh --build
 ```
+
+Quit the regular app before opening `dist/SaturnPilot/Mac50g.app`. The two
+bundles share the same application identifier. Open a native 2.15 document,
+then choose **File → Use SaturnCore (HP 50g 2.15 Trial)**. The original
+document pauses in its own worker. Only the
+original packed image enters the new session, even when the document
+has modified flash. The status line identifies the unsaved calculator.
+Choose the same item again or close the temporary face with Command-W
+to discard the trial and resume the original document. Command-Q returns
+to the document before the normal save decision, including when quit is
+cancelled. This switch is never remembered. Finish any assistant work first.
+Switching retires the control connection, its undo record and the scratch
+sandbox. The assistant reconnects on the legacy side.
+
+The window test uses a temporary document and control socket. By default
+it exercises AppKit offscreen. Set `MAC50G_PILOT_VISIBLE=1` for a separate
+foreground check with a real key window. Set `MAC50G_PILOT_DUMPS` to an
+existing local directory for backend-labelled LCD buffers and window captures.
+The test waits for the observed display or indicator change and released keys
+at each step. Compare the raw recovery, HOME and result buffers with the
+headless run. Independently read the 2.15 stack to verify the single integer 7.
 
 The adapter uses the existing HP 50g host key contacts, consumes tone
 events and distinguishes sleeping device time from CPU cycles. Comparing

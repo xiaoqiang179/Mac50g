@@ -12,6 +12,9 @@ final class CalculatorDocumentCoordinator: NSObject {
         case sandboxNew
         case sandboxUnavailable
         case controlBusy
+        #if MAC50G_SATURNCORE
+        case pilotActive
+        #endif
 
         var errorDescription: String? {
             switch self {
@@ -20,6 +23,9 @@ final class CalculatorDocumentCoordinator: NSObject {
             case .sandboxNew: L10n.calculator("document.sandboxNew")
             case .sandboxUnavailable: L10n.calculator("document.sandboxUnavailable")
             case .controlBusy: L10n.calculator("document.controlBusy")
+            #if MAC50G_SATURNCORE
+            case .pilotActive: L10n.app("pilot.open")
+            #endif
             }
         }
     }
@@ -73,7 +79,13 @@ final class CalculatorDocumentCoordinator: NSObject {
     private var activatingID: UUID?
     var assistantDocumentID: UUID? { activatingID ?? current?.id }
     var onDocumentFork: ((UUID) -> Void)?
-    private(set) var busy = false
+    private var performing = false
+    var busy: Bool {
+        #if MAC50G_SATURNCORE
+        if controller.saturnPilot != nil { return true }
+        #endif
+        return performing
+    }
     private(set) var activatingSandbox = false
     var reserveControl: (() throws -> () -> Void)?
 
@@ -144,8 +156,8 @@ final class CalculatorDocumentCoordinator: NSObject {
         guard !busy, session.documentMode, let original = current, original.model == HPEmu48LegacyModel50g else {
             return false
         }
-        busy = true
-        defer { busy = false }
+        performing = true
+        defer { performing = false }
         do {
             guard !Task.isCancelled, let destination = dialogs.sandboxDestination() else { return false }
             let url = try newSandboxURL(destination)
@@ -191,8 +203,8 @@ final class CalculatorDocumentCoordinator: NSObject {
     @discardableResult
     private func perform(_ action: () throws -> Void) -> Bool {
         guard !busy else { return false }
-        busy = true
-        defer { busy = false }
+        performing = true
+        defer { performing = false }
         do {
             try action()
             return true
@@ -249,6 +261,9 @@ final class CalculatorDocumentCoordinator: NSObject {
     }
 
     func save(to destination: URL) throws {
+        #if MAC50G_SATURNCORE
+        guard controller.saturnPilot == nil else { throw DocumentIssue.pilotActive }
+        #endif
         guard let current else { throw EmulatorSession.SessionError.noROMLoaded }
         let url = destination.standardizedFileURL.resolvingSymlinksInPath()
         // A replaced link must not silently turn an in-place save into Save As on another file.
@@ -359,7 +374,10 @@ final class CalculatorDocumentCoordinator: NSObject {
         recent.record(url)
     }
 
-    @objc private func updateTitle() {
+    @objc func updateTitle() {
+        #if MAC50G_SATURNCORE
+        guard controller.saturnPilot == nil else { return }
+        #endif
         guard let current else { return }
         controller.showDocumentName(current.name, url: current.url)
     }
@@ -380,6 +398,9 @@ final class CalculatorDocumentCoordinator: NSObject {
     }
 
     func checkpoint() throws {
+        #if MAC50G_SATURNCORE
+        guard controller.saturnPilot == nil else { return }
+        #endif
         guard let current else { return }
         let url = recoveryURL ?? recoveryDirectory.appendingPathComponent(UUID().uuidString + ".mac50g")
         try FileManager.default.createDirectory(at: recoveryDirectory, withIntermediateDirectories: true)

@@ -74,22 +74,23 @@ final class BeeperAudioOutput: @unchecked Sendable {
     }
 
     func consume(_ tones: ArraySlice<HPEmu48LegacyTone>) {
-        guard isEnabled else { return }
+        guard isEnabled, !tones.isEmpty else { return }
         let synth = synthLock.withLock { synthesizer }
         for tone in tones {
-            let duration = min(
-                Double(tone.durationMilliseconds) / 1_000,
-                Self.maximumToneDuration
-            )
-            let samples = synth.renderTone(
-                frequency: Double(tone.frequency),
-                duration: duration
-            )
-            sampleBuffer.write(samples)
+            appendTone(tone.frequency, tone.durationMilliseconds, with: synth)
         }
-        if !tones.isEmpty {
-            startIfNeeded()
-        }
+        startIfNeeded()
+    }
+
+    func consumeTone(frequency: UInt32, milliseconds: UInt32) {
+        guard isEnabled else { return }
+        appendTone(frequency, milliseconds, with: synthLock.withLock { synthesizer })
+        startIfNeeded()
+    }
+
+    private func appendTone(_ frequency: UInt32, _ milliseconds: UInt32, with synth: BeeperWaveformSynthesizer) {
+        let duration = min(Double(milliseconds) / 1_000, Self.maximumToneDuration)
+        sampleBuffer.write(synth.renderTone(frequency: Double(frequency), duration: duration))
     }
 
     func stop() {

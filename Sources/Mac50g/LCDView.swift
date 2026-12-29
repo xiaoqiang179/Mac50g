@@ -5,7 +5,7 @@ import Mac50gHost
 @MainActor
 final class LCDView: NSView {
     let geometry: LCDBezelGeometry
-    private var pixels: [UInt8]
+    private(set) var pixels: [UInt8]
     private let palette = LCDAppearance.hp50g
 
     static func geometry(for model: HPEmu48LegacyModel) -> LCDBezelGeometry {

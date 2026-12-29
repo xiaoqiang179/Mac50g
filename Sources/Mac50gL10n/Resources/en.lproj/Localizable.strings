@@ -22,6 +22,10 @@
 "menu.close" = "Close";
 "menu.save" = "Save";
 "menu.saveAs" = "Save As…";
+"menu.saturnPilot" = "Use SaturnCore (HP 50g 2.15 Trial)";
+"pilot.status" = "SaturnCore · HP 50g · Temporary session · Changes won’t be saved";
+"pilot.open" = "Turn off the SaturnCore trial in the File menu before opening or saving a calculator.";
+"pilot.failure" = "SaturnCore stopped (%@). Turn off the trial in the File menu.";
 "menu.reset" = "Reset Calculator Memory…";
 "menu.openPrinter" = "Open Printer Data…";
 "menu.savePrinter" = "Save Printer Data As…";

@@ -21,6 +21,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private let sandbox = CalculatorSandbox()
     private(set) var processExitCode: Int32 = 0
 
+    private let controlDirectory: URL
+
+    init(controlDirectory: URL? = nil) {
+        let baseDirectory = FileManager.default.urls(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask
+        ).first ?? FileManager.default.temporaryDirectory
+        self.controlDirectory = controlDirectory ?? baseDirectory.appendingPathComponent(
+            "com.sunyongqiang.Mac50g", isDirectory: true)
+        super.init()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppSettings.shared.registerDefaults()
         configureMenus()
@@ -102,6 +114,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func application(_ application: NSApplication, open urls: [URL]) {
         guard let url = urls.first else { return }
+        #if MAC50G_SATURNCORE
+        if let controller = calculatorWindowController, controller.saturnPilot != nil {
+            controller.presentCalculatorError(CalculatorDocumentCoordinator.DocumentIssue.pilotActive)
+            return
+        }
+        #endif
         if let documents {
             documents.open(url: url)
         } else {
@@ -172,15 +190,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         true
     }
 
-    // The main window owns the only calculator. The close button, ⌘W, and ⌘Q share one cancelable save decision.
+    // Closing a temporary face returns to the document. Only the document owns a save decision.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard sender === calculatorWindowController?.window, documents != nil else { return true }
+        #if MAC50G_SATURNCORE
+        if calculatorWindowController?.saturnPilot != nil {
+            endSaturnPilot()
+            return false
+        }
+        #endif
         NSApp.terminate(sender)
         return false
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        documents?.prepareToTerminate() == false ? .terminateCancel : .terminateNow
+        #if MAC50G_SATURNCORE
+        // The save decision always describes the original document, even if the user cancels quit.
+        if calculatorWindowController?.saturnPilot != nil { endSaturnPilot() }
+        #endif
+        return documents?.prepareToTerminate() == false ? .terminateCancel : .terminateNow
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -199,18 +227,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         })
         let service = CalculatorControlService(handler: handler)
-        let baseDirectory = FileManager.default.urls(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask
-        ).first ?? FileManager.default.temporaryDirectory
-        let supportDirectory = baseDirectory.appendingPathComponent(
-            "com.sunyongqiang.Mac50g", isDirectory: true)
-        try? FileManager.default.createDirectory(
-            at: supportDirectory,
-            withIntermediateDirectories: true
-        )
-        let path = supportDirectory
-            .appendingPathComponent("control.sock").path
+        try? FileManager.default.createDirectory(at: controlDirectory, withIntermediateDirectories: true)
+        let path = controlDirectory.appendingPathComponent("control.sock").path
         do {
             try service.start(at: path)
             controlService = service
@@ -519,6 +537,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         preferencesWindowController?.window?.makeKeyAndOrderFront(sender)
     }
 
+    #if MAC50G_SATURNCORE
+    private var canStartSaturnPilot: Bool {
+        guard let documents, !documents.busy, let current = documents.current,
+              current.model == HPEmu48LegacyModel50g, calculatorWindowController?.window?.attachedSheet == nil
+        else { return false }
+        return CalculatorROM.isHP50g215(current.rom)
+    }
+
+    @objc func toggleSaturnCore(_ sender: Any?) {
+        guard let controller = calculatorWindowController else { return }
+        if controller.saturnPilot != nil { return endSaturnPilot() }
+        guard canStartSaturnPilot, let rom = documents?.current?.rom else { return }
+        do {
+            // Exclude a concurrent control write until the old listener has retired.
+            let release: (() -> Void)?
+            do { release = try controlService?.reserveDocumentSwitch() }
+            catch { throw CalculatorDocumentCoordinator.DocumentIssue.controlBusy }
+            defer { release?() }
+            try controller.startSaturnPilot(rom: rom)
+            aiAssistantViewController?.stop()
+            aiAssistantViewController = nil
+            printerViewController = nil
+            installMainMenu()
+        } catch {
+            controller.presentCalculatorError(error)
+        }
+    }
+
+    private func endSaturnPilot() {
+        calculatorWindowController?.stopSaturnPilot()
+        documents?.updateTitle()
+        installMainMenu()
+    }
+    #endif
+
     @objc private func newCalculator(_ sender: Any?) { documents?.newCalculator() }
     @objc private func openCalculator(_ sender: Any?) { documents?.open() }
     @objc private func saveCalculator(_ sender: Any?) { documents?.save() }
@@ -685,6 +738,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         openItem.target = self
         let recent = fileMenu.addItem(withTitle: L10n.app("menu.openRecent"), action: nil, keyEquivalent: "")
         recent.submenu = recentDocuments.makeMenu()
+        #if MAC50G_SATURNCORE
+        let inTrial = calculatorWindowController?.saturnPilot != nil
+        recent.isHidden = inTrial
+        fileMenu.addItem(.separator())
+        let pilot = fileMenu.addItem(withTitle: L10n.app("menu.saturnPilot"),
+                                     action: #selector(toggleSaturnCore(_:)), keyEquivalent: "")
+        pilot.target = self
+        pilot.state = inTrial ? .on : .off
+        #endif
 
         fileMenu.addItem(.separator())
         fileMenu.addItem(withTitle: L10n.app("menu.close"), action: #selector(NSWindow.performClose(_:)),
@@ -856,6 +918,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        #if MAC50G_SATURNCORE
+        let inTrial = calculatorWindowController?.saturnPilot != nil
+        if menuItem.action == #selector(toggleSaturnCore(_:)) {
+            menuItem.state = inTrial ? .on : .off
+            return inTrial || canStartSaturnPilot
+        }
+        if inTrial { return menuItem.action == #selector(showAbout(_:)) }
+        #endif
         if menuItem.action == #selector(undoAgentOperation(_:)) {
             return controlService?.canUndoAgent == true && documents?.busy != true
         }

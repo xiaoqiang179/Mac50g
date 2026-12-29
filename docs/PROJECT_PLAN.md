@@ -21,7 +21,9 @@ complete. One window can switch between 50g documents and 48GX documents without
 cards. The 48SX and 49G currently support configuration queries only. `Emu48LegacyCore`
 is the default runtime. `HPEmuCore` remains a frozen test reference.
 The [local SaturnCore pilot](emulator/EMULATOR_PLAN.md#saturncore-pilot)
-has a separate Swift consumer for the HP 50g 2.15 image.
+can run the HP 50g 2.15 image through a headless Swift consumer or a temporary
+AppKit session. The local switch preserves the legacy document in memory.
+Save conversion and the other devices remain outside the pilot.
 
 The [phase 0–8 deliverables and acceptance criteria](emulator/EMULATOR_PLAN.md#5-phases-and-acceptance-criteria)
 are part of this plan. Consult the relevant phase when working on it. Use the

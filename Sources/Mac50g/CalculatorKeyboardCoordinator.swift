@@ -2,11 +2,24 @@ import AppKit
 import Mac50gL10n
 import Mac50gHost
 
+/// Keep host shortcuts and contact ownership identical for either native calculator.
+@MainActor
+protocol CalculatorKeyboardSession: AnyObject {
+    var hasLoadedROM: Bool { get }
+    func setKey(_ key: HP50gKey, pressed: Bool, source: String?)
+    func setMatrixKey(output: Int, input: Int, pressed: Bool, source: String?)
+    func enqueueUserStroke(_ stroke: HP50gStroke)
+    func cancelUserKeyboardInput()
+    func cancelKeyboardInput()
+}
+
+extension EmulatorSession: CalculatorKeyboardSession {}
+
 /// Resolve custom physical shortcuts only here. Legacy views handle Follow Current Interface mode alone.
 @MainActor
 final class CalculatorKeyboardCoordinator: NSObject {
-    private let session: EmulatorSession
-    private let inputReady: (EmulatorSession, NSWindow) -> Bool
+    private let session: any CalculatorKeyboardSession
+    var inputReady: (any CalculatorKeyboardSession, NSWindow) -> Bool
     private weak var rootView: CalculatorKeyboardView?
     private weak var keyboardPanel: HP50gKeyboardPanel?
     private weak var skinView: Emu48KMLSkinView?
@@ -24,8 +37,8 @@ final class CalculatorKeyboardCoordinator: NSObject {
     var onTakeover: ((NSWindow?) -> Bool)?
     var permitsManualInput: (() -> Bool)?
 
-    init(session: EmulatorSession, rootView: CalculatorKeyboardView, panel: HP50gKeyboardPanel,
-         inputReady: @escaping (EmulatorSession, NSWindow) -> Bool = { session, window in
+    init(session: any CalculatorKeyboardSession, rootView: CalculatorKeyboardView, panel: HP50gKeyboardPanel,
+         inputReady: @escaping (any CalculatorKeyboardSession, NSWindow) -> Bool = { session, window in
              NSApp?.isActive == true && session.hasLoadedROM && window.isKeyWindow
          }) {
         self.session = session
@@ -49,6 +62,11 @@ final class CalculatorKeyboardCoordinator: NSObject {
             [weak self] event in
             let consumed = MainActor.assumeIsolated {
                 guard let self else { return false }
+                // A detached document must not swallow a key-up meant for its replacement.
+                guard self.rootView?.window != nil else {
+                    self.consumedKeyCodes.removeAll()
+                    return false
+                }
                 return self.handle(event) == nil
             }
             return consumed ? nil : event
@@ -56,8 +74,10 @@ final class CalculatorKeyboardCoordinator: NSObject {
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(applicationDeactivated),
                            name: NSApplication.didResignActiveNotification, object: nil)
-        center.addObserver(self, selector: #selector(handleUserInputLock(_:)),
-                           name: .mac50gControlUserInputLock, object: nil)
+        if session is EmulatorSession {
+            center.addObserver(self, selector: #selector(handleUserInputLock(_:)),
+                               name: .mac50gControlUserInputLock, object: nil)
+        }
         for name in [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification,
                      NSWindow.willBeginSheetNotification] {
             center.addObserver(self, selector: #selector(windowInputEnded(_:)), name: name, object: nil)
