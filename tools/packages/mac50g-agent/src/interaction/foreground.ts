@@ -11,7 +11,7 @@ import { paperDelta } from '../sequence/paper.js';
 import { readSequenceSnapshot, type SequenceObservation } from '../sequence/readback.js';
 import { checkReceipt } from '../sequence/receipt.js';
 import { observedScene, type SequenceTrace } from '../sequence/trace.js';
-import { wakeForReview } from '../sequence/wake.js';
+import { wakeOnce } from '../sequence/wake.js';
 import { keyboard, operation, segments, type Keyboard, type Segment } from './input.js';
 import { assessEffects, matchesAfter, matchesBefore, type Effect } from './effects.js';
 import type { ProposedAction, TaskBudget } from './budget.js';
@@ -158,10 +158,11 @@ export class Foreground {
     return { client, device: this.device };
   }
 
-  private observe(scene: SequenceObservation, sent?: string[]) {
+  private observe(scene: SequenceObservation, sent?: string[], powerOnly = false) {
     const data = this.lastRead = view(scene);
     const paper = sent ? paperDelta(this.latest?.paper ?? null, scene.paper) : undefined;
     this.options.history.record({ type: sent ? 'input' : 'observation', ...data, keys: sent, paper,
+      ...(powerOnly && { action: 'wake' }),
       inputSent: sent ? true : undefined });
     this.latest = scene;
     return { data: { ...data, paper }, image: scene.frame?.lcd };
@@ -172,6 +173,9 @@ export class Foreground {
     const scene = await readSequenceSnapshot(client, { signal: this.options.signal, passive: true, trackVersion: true });
     const changed = !!this.latest && !sameState(this.latest, scene);
     if (changed) this.authorized = false;
+    // A passive off status is sufficient to consider a separate wake request.
+    // Only a locked snapshot can authorize the actual key.
+    if (scene.issue === 'shutdown') this.needsRead = false;
     if (scene.stamp) {
       if (this.session && this.session !== scene.stamp.sessionID) this.uncertain = true;
       this.session ??= scene.stamp.sessionID;
@@ -194,6 +198,52 @@ export class Foreground {
     if (!ok) this.declined = true;
     if (!highImpact) this.authorized = ok;
     return ok;
+  }
+
+  private async wake(before: SequenceObservation, client: MCPToolHandle, remaining: number,
+      trace?: SequenceTrace): Promise<Observation> {
+    const { budget, signal, language } = this.options;
+    this.authorized = false;
+    const scope = language === 'en' ? 'Wake the calculator once and inspect its current state.'
+      : '仅唤醒计算器一次，并重新读取当前状态。';
+    if (!await this.approve(scope, true)) return { data: { error: 'declined', inputSent: false } };
+    await budget.check();
+    const keys: string[] = [];
+    let transition;
+    try {
+      transition = await wakeOnce({ before, client, current: () => !signal.aborted, keys, signal, trace,
+        onDispatch: () => { this.uncertain = true; } });
+    } finally {
+      this.keys.push(...keys);
+    }
+    const { scene, status } = transition;
+    this.uncertain = status === 'unknown';
+    trace?.decision('power_transition', status, { accepted: keys.length, remaining });
+    if (status === 'unknown') {
+      return { data: { ...(scene && this.observe(scene).data), error: 'unconfirmed_wake', inputSent: null,
+        wake: status, remaining, hint: 'Do not repeat input. Inspect the device and report the uncertainty.' } };
+    }
+    if (status === 'not_sent') {
+      this.needsRead = true;
+      return { data: { error: 'device_changed', inputSent: false, wake: status, remaining,
+        hint: 'The wake was not dispatched. Read the device again before deciding what to do.' } };
+    }
+    this.revision = scene.device!.inputRevision;
+    this.latest = before;
+    const reading = this.observe(scene, keys, true);
+    this.needsRead = !transition.preserved || !scene.frame;
+    // The power transition is not a completed user step. Hand the fresh state
+    // back to the model rather than replaying a proposal made while asleep.
+    return { ...reading, data: { ...reading.data, wake: status, inputSent: true, taskInputSent: false,
+      remaining, changed: !transition.preserved, foregroundReadRequired: this.needsRead,
+      hint: 'Wake complete. Do not wake again. No other steps were executed. Plan from the new observation.' } };
+  }
+
+  private changed(scene: SequenceObservation): Observation {
+    this.authorized = false;
+    this.revision = scene.device?.inputRevision;
+    const current = this.observe(scene);
+    return { ...current, data: { ...current.data, error: 'device_changed', inputSent: false } };
   }
 
   async run(args: Record<string, unknown>, trace?: SequenceTrace): Promise<Observation> {
@@ -222,6 +272,7 @@ export class Foreground {
       return { data: { error: 'session_changed', inputSent: false } };
     }
     this.session = id;
+    if (before.issue === 'shutdown') return this.wake(before, client, steps.length, trace);
     if ((this.latest && this.latest.issue !== 'shutdown' && !sameState(this.latest, before)) ||
         this.revision !== undefined && before.device!.inputRevision !== this.revision) {
       this.authorized = false;
@@ -230,20 +281,6 @@ export class Foreground {
     }
     this.revision = before.device!.inputRevision;
     const english = language === 'en';
-    if (before.issue === 'shutdown') {
-      if (!await this.approve(english ? 'Wake the calculator and inspect its actual state.' : '唤醒计算器并读取当前状态。', true)) {
-        return { data: { error: 'declined', inputSent: false } };
-      }
-      const keys: string[] = [];
-      const awake = await wakeForReview({ before, client, current: () => !signal.aborted, keys, signal, trace });
-      this.keys.push(...keys);
-      if ('code' in awake) {
-        this.uncertain = true;
-        return { data: { error: awake.code, inputSent: null } };
-      }
-      this.revision = awake.device!.inputRevision;
-      return this.observe(awake, ['on']);
-    }
 
     const { purpose, steps: proposed } = parsed.data;
     const warning = english ? 'Review these keys. They can change settings, overwrite or delete data, or print.'
@@ -254,26 +291,29 @@ export class Foreground {
     let effects: Effect[] = this.unresolved ? [] :
       await assessEffects(client, device, before, proposed, steps, signal);
     const highImpact = this.unresolved || effects.some(effect => effect.kind === 'review');
-    if (highImpact) effects = steps.map(() => ({ kind: 'review' }));
     trace?.decision('effect_review', highImpact ? 'manual' : 'task', { effects: effects.map(e => e.kind) });
-    const prior = english ? 'An earlier input may already have taken effect. Check the stack and paper before authorizing new keys.'
-      : '上次输入可能已经生效。请先核对堆栈和纸带，确认本次操作不会重复执行。';
-    const details = [this.unresolved ? prior : '', warning, purpose, before.frame?.display?.text].filter(Boolean).join('\n');
-    const actions = proposed.map((proposal, i) => ({ proposal, gestures: steps[i].gestures }));
-    if (highImpact && !await this.approve(details, true, actions)) {
-      return { data: { error: 'declined', inputSent: false } };
+    if (highImpact) {
+      // A failed preview can also mean that the user edited the calculator
+      // or it went to sleep. Do not ask for permission for an obsolete plan.
+      const fresh = await withLease(client, signal, tools =>
+        readSequenceSnapshot(tools, { sessionID: id, signal, power: 'review' }));
+      if (fresh.issue === 'shutdown' && live(fresh)) return this.wake(fresh, client, steps.length, trace);
+      if (!live(fresh) || !sameState(before, fresh)) return this.changed(fresh);
+      effects = steps.map(() => ({ kind: 'review' }));
+      const prior = english ? 'An earlier input may already have taken effect. Check the stack and paper before authorizing new keys.'
+        : '上次输入可能已经生效。请先核对堆栈和纸带，确认本次操作不会重复执行。';
+      const details = [this.unresolved ? prior : '', warning, purpose, before.frame?.display?.text].filter(Boolean).join('\n');
+      const actions = proposed.map((proposal, i) => ({ proposal, gestures: steps[i].gestures }));
+      if (!await this.approve(details, true, actions)) return { data: { error: 'declined', inputSent: false } };
     }
     await budget.check();
     throwIfAborted(signal);
 
-    return withLease(client, signal, async tools => {
+    const outcome = await withLease(client, signal, async tools => {
       const leaseStarted = performance.now();
       let scene = await readSequenceSnapshot(tools, { sessionID: id, signal, power: 'review' });
-      if (!live(scene) || !sameState(before, scene)) {
-        this.authorized = false;
-        this.revision = scene.device?.inputRevision;
-        return { data: { error: 'device_changed', inputSent: false, ...this.observe(scene).data } };
-      }
+      if (scene.issue === 'shutdown' && live(scene)) return { asleep: scene };
+      if (!live(scene) || !sameState(before, scene)) return this.changed(scene);
       this.latest = scene;
       const receipts: Record<string, unknown>[] = [];
       for (const [index, segment] of steps.entries()) {
@@ -332,5 +372,9 @@ export class Foreground {
       }
       throw Error('Missing input receipt.');
     });
+    // Permission can outlive the idle timer. Always release the input lease
+    // before requesting a new power decision.
+    if ('asleep' in outcome) return this.wake(outcome.asleep, client, steps.length, trace);
+    return outcome;
   }
 }

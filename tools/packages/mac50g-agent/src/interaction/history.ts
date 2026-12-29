@@ -171,7 +171,7 @@ export class TaskHistory {
         const record = records[j];
         if (record.role !== 'foreground') continue;
         if (record.inputSent === null) return true;
-        if (record.type === 'input' && record.inputSent === true) return false;
+        if (record.type === 'input' && record.action !== 'wake' && record.inputSent === true) return false;
       }
     }
     return false;

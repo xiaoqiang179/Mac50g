@@ -24,20 +24,30 @@ enum ForegroundPreview {
             if let taskID, !handler.ownsControlTask(taskID) { throw SandboxError.accessDenied }
         }
 
-        func liveSample() throws -> CalculatorReadback {
-            try checkOwner()
-            guard handler.permitsManualInput else { throw SandboxError.busy }
-            let sample = session.copyCalculatorReadback()
-            guard sample.identity?.id == sessionID, sample.inputProgress?.presses == revision else {
-                throw SandboxError.wrongSession
+        func liveSample() async throws -> CalculatorReadback {
+            // An unlock can enqueue cancellation after the worker's last
+            // sample. Observe until it drains without acquiring or cancelling
+            // user input. A new session or physical edge invalidates the plan.
+            let settle = min(deadline, ContinuousClock.now + .seconds(1))
+            while ContinuousClock.now < settle {
+                try checkOwner()
+                guard handler.permitsManualInput else { throw SandboxError.busy }
+                let sample = session.copyCalculatorReadback()
+                guard sample.identity?.id == sessionID, sample.inputProgress?.presses == revision else {
+                    throw SandboxError.wrongSession
+                }
+                guard let status = sample.status, status.displayOn else { throw SandboxError.busy }
+                if status.cpuIdle && !status.keyboardPending {
+                    guard sample.modifiers == 0, sample.pixels != nil, case .captured = sample.stack,
+                          case .captured = sample.paper else { throw SandboxError.busy }
+                    return sample
+                }
+                try await Task.sleep(for: .milliseconds(20))
             }
-            guard let status = sample.status, status.cpuIdle, status.displayOn, !status.keyboardPending,
-                  sample.modifiers == 0, sample.pixels != nil, case .captured = sample.stack,
-                  case .captured = sample.paper else { throw SandboxError.busy }
-            return sample
+            throw SandboxError.busy
         }
 
-        let source = try liveSample()
+        let source = try await liveSample()
         // A single byte of private printer output already disqualifies this proposal.
         let sandbox = CalculatorSandbox(executableURL: executable, limits: .init(paperBytes: 1, seconds: 4))
         let watchdog = Task { @MainActor in
@@ -82,7 +92,7 @@ enum ForegroundPreview {
 
         // Manual input stays available throughout the preview. Never return a
         // measurement for stale data, even if the user re-entered identical values.
-        let fresh = try liveSample()
+        let fresh = try await liveSample()
         guard source.stack == fresh.stack, source.pixels == fresh.pixels, source.paper == fresh.paper else {
             throw SandboxError.screenChanged
         }
