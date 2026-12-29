@@ -24,22 +24,17 @@ struct InputPreviewRequest: Sendable {
             controlTaskID = taskID
         } else { controlTaskID = nil }
         guard fields.count == (controlTaskID == nil ? 3 : 4) else { throw SandboxError.invalidFrame }
+        // Rehearse exactly the same physical contacts as the private device,
+        // including modifier chords. Charge each member of a chord.
+        let encoded = try JSONEncoder().encode(groups)
+        let input = try JSONDecoder().decode([[SandboxAgentRequest.Gesture]].self, from: encoded)
         var remaining = SandboxSegment.maximumContacts
-        segments = try groups.map { group in
-            guard case let .array(actions) = group, !actions.isEmpty, actions.count <= remaining else {
-                throw SandboxError.invalidBatch
-            }
-            remaining -= actions.count
-            return try actions.map { action in
-                guard case let .object(values) = action, case let .string(name)? = values["key"],
-                      let key = HP50gKey(rawValue: name) else { throw SandboxError.invalidGesture }
-                if values.count == 1 { return .tap(key) }
-                guard values.count == 2, case let .number(duration)? = values["ms"],
-                      let milliseconds = Int(exactly: duration) else { throw SandboxError.invalidGesture }
-                let hold = SandboxGesture.hold(key, milliseconds: milliseconds)
-                try hold.validate()
-                return hold
-            }
+        segments = try input.map { group in
+            let actions = group.map(\.value)
+            try SandboxSegment.validate([.init(gestures: actions)])
+            remaining -= actions.reduce(0) { $0 + $1.keys.count }
+            guard remaining >= 0 else { throw SandboxError.invalidBatch }
+            return actions
         }
     }
 

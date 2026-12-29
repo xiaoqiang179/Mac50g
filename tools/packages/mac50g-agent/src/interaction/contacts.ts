@@ -4,6 +4,7 @@ import { CalculatorSession } from '../calculator-session.js';
 import type { MCPToolHandle } from '../mcp-client.js';
 import { checkReceipt } from '../sequence/receipt.js';
 import type { Segment } from './input.js';
+import { readSequenceSnapshot } from '../sequence/readback.js';
 
 export async function withLease<T>(client: MCPToolHandle, signal: AbortSignal, work: (tools: MCPToolHandle) => Promise<T>) {
   const session = new CalculatorSession(client, { stopInputOnRelease: true });
@@ -35,21 +36,35 @@ async function gesture(tools: MCPToolHandle, action: Gesture, signal: AbortSigna
   return true;
 }
 
-export async function dispatch(tools: MCPToolHandle, segment: Segment, sessionID: string, accepted: string[], signal: AbortSignal) {
+export async function dispatch(tools: MCPToolHandle, segment: Segment, sessionID: string, accepted: string[],
+    signal: AbortSignal, path?: string[]) {
   const taps = segment.gestures.every(g => 'key' in g && !('ms' in g));
   if (!taps) {
-    for (const item of segment.gestures) {
+    for (const [index, item] of segment.gestures.entries()) {
       if (!await gesture(tools, item, signal, accepted)) return;
-      await sleep(120, signal);
+      if (path && index + 1 < path.length) {
+        const current = await readSequenceSnapshot(tools, { sessionID, signal, intervalMs: 20 });
+        if (current.device?.stateStamp !== path[index]) return;
+      } else await sleep(120, signal);
     }
     return { count: segment.gestures.reduce((n, g) => n + ('chord' in g ? g.chord.length : 1), 0) };
   }
   const keys = segment.gestures.map(g => 'key' in g ? g.key : '');
   const writeID = randomUUID();
-  const raw = await tools.callTool('press_keys', { keys, sessionID, writeID, holdMs: 60, intervalMs: 180 }, signal);
+  const raw = await tools.callTool('press_keys', {
+    keys, sessionID, writeID, holdMs: 60, intervalMs: path ? 140 : 180,
+    ...(path && path.length > 1 && { checkpoints: path.slice(0, -1) }),
+  }, signal);
   const receipt = checkReceipt(raw, keys);
   accepted.push(...receipt.accepted);
   if (receipt.failure?.inputSent === false) return { count: 0 };
-  if (receipt.failure) return;
+  // A monitored batch can stop at a verified prefix. The next independent
+  // read must still confirm its write ID and count before we report progress.
+  if (receipt.failure) {
+    if (path && receipt.failure.inputSent === true && receipt.accepted.length < keys.length) {
+      return { count: receipt.accepted.length, writeID, interrupted: true };
+    }
+    return;
+  }
   return { count: keys.length, writeID };
 }

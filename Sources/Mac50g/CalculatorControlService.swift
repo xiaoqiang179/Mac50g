@@ -614,14 +614,30 @@ final class CalculatorControlHandler: @unchecked Sendable {
         if let writeID, sessionID == nil || UUID(uuidString: writeID) == nil {
             throw ControlRequestError.invalidParams("writeID requires sessionID and a valid UUID")
         }
+        let checkpoints = try params["checkpoints"].map { try stringArray($0, name: "checkpoints") }
+        if let checkpoints {
+            guard sessionID != nil, writeID != nil, checkpoints.count == names.count - 1,
+                  checkpoints.allSatisfy({ $0.count == 64 && $0.allSatisfy(\.isHexDigit) }) else {
+                throw ControlRequestError.invalidParams("Expected a verified state between each pair of taps.")
+            }
+        }
         guard let epoch = try beginPress(token: token) else {
             return pressResult([], cancelled: true)
         }
         defer { endPress() }
 
         var start: ControlInputProgress?
+        var paper: HP82240PaperReadback?
         var accepted: [String] = []
         for (index, item) in resolved.enumerated() {
+            if let checkpoints {
+                guard let sessionID, let session = host as? EmulatorSession,
+                      let sample = awaitBoundary(session: session, id: sessionID, epoch: epoch,
+                                                 token: token, count: index, start: start, paper: paper,
+                                                 expected: index > 0 ? checkpoints[index - 1] : nil)
+                else { return pressResult(accepted, cancelled: true) }
+                if index == 0 { paper = sample.paper }
+            }
             let sent = try withGate {
                 expireInputLockIfNeeded()
                 guard epoch == pressEpoch, token == lockToken else { return false }
@@ -632,8 +648,8 @@ final class CalculatorControlHandler: @unchecked Sendable {
                     inputBaseline = nil
                 }
                 lastWrite = nil
-                if index == resolved.count - 1, let sessionID, let writeID, let start {
-                    lastWrite = (sessionID, writeID, start, resolved.count)
+                if index == resolved.count - 1 || checkpoints != nil, let sessionID, let writeID, let start {
+                    lastWrite = (sessionID, writeID, start, index + 1)
                 }
                 return true
             }
@@ -653,6 +669,35 @@ final class CalculatorControlHandler: @unchecked Sendable {
             }
         }
         return pressResult(accepted, cancelled: false)
+    }
+
+    // Key release, CPU idle and the LCD update can arrive on different
+    // worker turns. Wait only for the exact measured effect, never repeat
+    // a tap. Sleep outside the gate so takeover revokes the suffix at once.
+    private func awaitBoundary(
+        session: EmulatorSession, id: UUID, epoch: Int, token: String?, count: Int,
+        start: ControlInputProgress?, paper: HP82240PaperReadback?, expected: String?
+    ) -> CalculatorReadback? {
+        let deadline = ContinuousClock.now + .milliseconds(1100)
+        repeat {
+            let current = withGate {
+                expireInputLockIfNeeded()
+                return !retired && epoch == pressEpoch && token == lockToken && !inputStopped
+            }
+            guard current else { return nil }
+            let sample = session.copyCalculatorReadback(includingProtection: true)
+            guard sample.identity?.id == id, let status = sample.status, status.displayOn,
+                  let progress = sample.inputProgress, case .captured = sample.paper,
+                  paper == nil || sample.paper == paper else { return nil }
+            if let start, progress.presses > start.presses + UInt64(count) { return nil }
+            if status.cpuIdle && !status.keyboardPending {
+                guard let expected else { return sample }
+                guard let start, progress.confirms(count, since: start) else { return nil }
+                if PreviewEvidence.stamp(sample) == expected { return sample }
+            }
+            guard pauseBetweenKeys(epoch: epoch, seconds: 0.01) else { return nil }
+        } while ContinuousClock.now < deadline
+        return nil
     }
 
     private func pressResult(_ accepted: [String], cancelled: Bool) -> ControlJSONValue {
@@ -943,10 +988,14 @@ final class CalculatorControlHandler: @unchecked Sendable {
         }
         let token = try optionalString(params["token"], name: "token")
         if let token { try requireOwner(token) }
-        let sample = host.copyCalculatorReadback()
+        let sample = (host as? EmulatorSession)?.copyCalculatorReadback(includingProtection: token != nil)
+            ?? host.copyCalculatorReadback()
         // Collect LCD evidence independently. A legacy stack-text fallback cannot establish what the screen shows.
         let pixels = sample.pixels.flatMap { $0.count == Self.lcdWidth * Self.lcdHeight ? $0 : nil }
         var result = ["display": displayResult(pixels, includeBitmap: false, observation: sample)]
+        if token != nil, let stamp = PreviewEvidence.stamp(sample) {
+            result["stateStamp"] = .string(stamp)
+        }
         result["sessionID"] = sample.identity.map { .string($0.id.uuidString) } ?? .null
         result["model"] = sample.identity?.model.map { .string($0) } ?? .null
         result["rom"] = sample.identity?.rom.map { .string($0) } ?? .null

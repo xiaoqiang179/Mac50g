@@ -29,6 +29,7 @@ const shutdown = capture.extend({
 const device = z.object({
   sessionID: z.string().trim().min(1), model: z.literal('HP50g'), rom: z.literal('2.15'),
   ownerVerified: z.literal(true), modifiers: z.int().min(0).max(7),
+  stateStamp: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   // Older hosts without counts can execute one turn but cannot confirm state across turns.
   inputRevision: z.int().nonnegative().optional(), lastWriteID: z.string().min(1).optional(),
 });

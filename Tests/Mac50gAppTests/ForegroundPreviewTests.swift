@@ -61,10 +61,16 @@ final class ForegroundPreviewTests: XCTestCase {
             let after = try await pair.screen(background: false, containing: ["1: " + expected])
             let lcd = try XCTUnwrap(after.pixels)
             let preview = try XCTUnwrap(receipts.dropFirst(i).first)
-            XCTAssertEqual(preview, [
-                "before": try identities(before), "after": try identities(after),
-                "lcd": .string(MachineStateStore.hexDigest(of: Data(lcd)))
-            ])
+            XCTAssertEqual(preview["before"], try identities(before))
+            XCTAssertEqual(preview["after"], try identities(after))
+            XCTAssertEqual(preview["lcd"], .string(MachineStateStore.hexDigest(of: Data(lcd))))
+            guard case let .array(path) = preview["path"] else { return XCTFail("Missing gesture proof.") }
+            XCTAssertEqual(path.count, request[i].count)
+            let real = pair.foreground.copyCalculatorReadback(includingProtection: true)
+            XCTAssertEqual(path.last, .string(try XCTUnwrap(PreviewEvidence.stamp(real))))
+            if i > 0, case let .array(prior) = receipts[i - 1]["path"] {
+                XCTAssertEqual(prior.last, preview["origin"])
+            }
             before = after
         }
     }
@@ -114,7 +120,7 @@ final class ForegroundPreviewTests: XCTestCase {
         assertUnchanged(pair, printed)
     }
 
-    func testSingleTapNavigationRequiresUnchangedUnderlyingObjects() async throws {
+    func testNavigationVerifiesTheUnderlyingObjectsAndEveryIntermediateGesture() async throws {
         let pair = try SandboxROMPair()
         defer { pair.stop() }
         try await pair.boot(mirrored: false)
@@ -138,18 +144,86 @@ final class ForegroundPreviewTests: XCTestCase {
             last = result.first?["lcd"]
             assertUnchanged(pair, source)
         }
-        for gestures: [SandboxGesture] in [[.tap(.one), .tap(.enter), .tap(.mode)], [.hold(.mode, milliseconds: 80)]] {
-            do {
-                _ = try await preview(gestures)
-                XCTFail("Only single taps can establish direct navigation.")
-            } catch is SandboxError {}
-            assertUnchanged(pair, source)
-        }
+        let held = try await preview([.hold(.mode, milliseconds: 80)])
+        XCTAssertEqual(held.first?["navigation"], .bool(true))
+        let focus = try await preview([.tap(.mode), .tap(.down), .tap(.down)])
+        XCTAssertEqual(focus.first?["navigation"], .bool(true))
+        XCTAssertEqual(focus.first?["to"], .string("form"))
+        guard case let .array(path) = focus.first?["path"] else { return XCTFail("No focus sequence.") }
+        XCTAssertEqual(path.count, 3)
+        assertUnchanged(pair, source)
         try await pair.press([.mode], background: false)
         let mode = try await pair.screen(background: false, containing: ["CALCULATOR MODES"])
         let pixels = try XCTUnwrap(mode.pixels)
         XCTAssertEqual(last, .string(MachineStateStore.hexDigest(of: Data(pixels))))
         XCTAssertEqual(mode.stack, source.stack)
+    }
+
+    func testAProtectedChangeCannotBeHiddenByAnUnchangedFinalStack() async throws {
+        let pair = try SandboxROMPair()
+        defer { pair.stop() }
+        try await pair.boot(mirrored: false)
+        let session = pair.foreground
+        try await pair.press([.seven, .enter, .quote, .alpha, .soft1, .enter, .store], background: false)
+        let source = try await pair.screen(background: false, containing: ["{HOME}"])
+        let handler = CalculatorControlHandler(host: session)
+        // A store followed by another literal could make the final depth
+        // look harmless. The protected memory comparison must stop at STO.
+        let path: [HP50gKey] = [.nine, .enter, .quote, .alpha, .soft1, .enter, .store, .one, .enter]
+        do {
+            _ = try await ForegroundPreview.measure(session: session, handler: handler, taskID: nil,
+                sessionID: XCTUnwrap(source.identity?.id), revision: XCTUnwrap(source.inputProgress?.presses),
+                executable: executable, segments: [path.map(SandboxGesture.tap)])
+            XCTFail("A protected write qualified for automatic input.")
+        } catch is SandboxError {}
+        assertUnchanged(pair, source)
+        try await pair.press([.alpha, .soft1, .enter], background: false)
+        _ = try await pair.screen(background: false, containing: ["1: 7"])
+    }
+
+    func testIncorrectIntermediateStateStopsBeforeNextPhysicalContact() async throws {
+        let pair = try SandboxROMPair()
+        defer { pair.stop() }
+        try await pair.boot(mirrored: false)
+        let source = try await pair.screen(background: false, containing: ["{HOME}", "1:"])
+        let offset = pair.nativeTrace.count
+        let handler = CalculatorControlHandler(host: pair.foreground)
+        let locked = handler.handle(ControlRequest(jsonrpc: "2.0", id: 1, method: "lock_input", params: [:]))
+        guard case let .object(lease) = locked.result, let token = lease["token"] else { return XCTFail("No lease.") }
+        defer {
+            _ = handler.handle(ControlRequest(jsonrpc: "2.0", id: 4, method: "unlock_input", params: ["token": token]))
+        }
+        XCTAssertTrue(pair.foreground.confirmKeyboardRelease())
+        let read = ControlRequest(jsonrpc: "2.0", id: 2, method: "read_stack_snapshot", params: ["token": token])
+        guard case let .object(baseline) = handler.handle(read).result, let stamp = baseline["stateStamp"] else {
+            return XCTFail("No measured baseline.")
+        }
+        // Deliberately require the empty stack screen after entering a digit.
+        // ENTER must never reach the machine, even if the cursor blinks.
+        let id = UUID().uuidString
+        let press = ControlRequest(jsonrpc: "2.0", id: 3, method: "press_keys", params: [
+            "sessionID": .string(try XCTUnwrap(source.identity?.id.uuidString)), "writeID": .string(id),
+            "token": token, "keys": .array([.string("seven"), .string("enter")]),
+            "checkpoints": .array([stamp]), "intervalMs": .number(140), "holdMs": .number(60)
+        ])
+        let result = await Task.detached { handler.handle(press) }.value
+        guard case let .object(body) = result.result else { return XCTFail("Missing receipt.") }
+        XCTAssertEqual(body["accepted"], .array([.string("seven")]))
+        XCTAssertEqual(body["cancelled"], .bool(true))
+        // During a cursor blink the ROM can briefly be busy. Wait for a
+        // complete sample, then check the ID on that first complete sample.
+        var after: [String: ControlJSONValue] = [:]
+        let deadline = ContinuousClock.now + .seconds(2)
+        repeat {
+            guard case let .object(sample) = handler.handle(read).result else { return XCTFail("Missing readback.") }
+            after = sample
+            if sample["available"] == .bool(true) { break }
+            try await Task.sleep(for: .milliseconds(15))
+        } while ContinuousClock.now < deadline
+        XCTAssertEqual(after["available"], .bool(true))
+        XCTAssertEqual(after["lastWriteID"], .string(id))
+        XCTAssertEqual(pair.nativeTrace.count - offset, 2)
+        XCTAssertEqual(after["depth"], .number(0))
     }
 }
 #endif

@@ -53,6 +53,19 @@ test("readStackSchema validates the stack level", () => {
   assert.equal(readStackSchema.safeParse({ level: 0 }).success, false);
 });
 
+test("Intermediate guards bind a locked write to one digest per contact boundary", async () => {
+  const host = new FakeClient();
+  const input = { keys: ["one", "two", "enter"], sessionID: crypto.randomUUID(), token: "lease",
+    writeID: crypto.randomUUID(), checkpoints: ["a".repeat(64), "b".repeat(64)] };
+  const parsed = pressKeysSchema.parse(input);
+  await handleTool(host, "press_keys", parsed);
+  assert.deepEqual(host.calls[0].params?.checkpoints, input.checkpoints);
+  await assert.rejects(handleTool(host, "press_keys", { ...input, checkpoints: [] }));
+  await assert.rejects(handleTool(host, "press_keys", { ...input, writeID: undefined }));
+  assert.equal(pressKeysSchema.safeParse({ ...input, checkpoints: ["bad"] }).success, false);
+  assert.equal(host.calls.length, 1);
+});
+
 test("holdKeySchema validates key and down", () => {
   assert.deepEqual(
     holdKeySchema.parse({ key: "leftShift", down: true }),
@@ -195,7 +208,7 @@ test("MCP publishes English help and preserves all twelve tool signatures and de
     }
     assert.deepEqual(signatures, {
       get_capabilities: {}, get_status: {}, read_display: {}, read_display_text: {}, read_printer: {},
-      press_keys: { token: "string", sessionID: "string", writeID: "string", keys: "array", intervalMs: "integer", holdMs: "integer" },
+      press_keys: { token: "string", sessionID: "string", writeID: "string", checkpoints: "array", keys: "array", intervalMs: "integer", holdMs: "integer" },
       hold_key: { token: "string", key: "string", down: "boolean" },
       read_stack: { level: "integer" }, read_stack_snapshot: { token: "string" },
       cancel: { token: "string", stopInput: "boolean" },

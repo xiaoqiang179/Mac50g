@@ -65,8 +65,8 @@ async function device() {
 
 test('Allow corrections and more than 24 steps, renewing without locking, repeating input or asking twice', async () => {
   const f = await device();
-  enablePreview(f);
   f.frames.splice(0, f.frames.length, ...Array.from({ length: 27 }, (_, i) => f.raw(3 + i % 2)));
+  enablePreview(f);
   const malformed = (input: unknown) => () => {
     throw new ModelProposalError('invalid_tool_arguments', undefined, { tool: { name: 'operate_calculator' }, input });
   };
@@ -130,8 +130,8 @@ test('With no measurement, raw input and a command both require a separate manua
 
 test('The actual foreground result must match the local preview before a second contact is sent', async () => {
   const f = await device();
-  enablePreview(f);
   f.frames.splice(0, f.frames.length, f.raw(2, 3, 4), f.raw(5, 4), f.raw(9));
+  enablePreview(f);
   const sample = f.context.mcp.preview!;
   f.context.mcp.preview = async (...args) => {
     assert.equal(f.locked(), false);

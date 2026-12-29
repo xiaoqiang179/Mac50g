@@ -19,7 +19,8 @@ const direct = { cmd: '×' };
 
 async function state(...values: number[]) {
   const frame = { ...sample(values.map(integer)), sessionID: 'session', inputRevision: 23,
-    ownerVerified: true, modifiers: 0, model: 'HP50g', rom: '2.15' };
+    ownerVerified: true, modifiers: 0, model: 'HP50g', rom: '2.15',
+    stateStamp: createHash('sha256').update(JSON.stringify(values)).digest('hex') };
   const result = await observe(frame);
   assert.ok(result.frame?.main && result.stack && result.paper && result.device);
   return result;
@@ -28,6 +29,8 @@ async function state(...values: number[]) {
 function measurement(before: SequenceObservation, after: SequenceObservation) {
   return {
     before: [...before.identities], after: [...after.identities],
+    from: before.frame!.kind ?? 'mainStack', to: after.frame!.kind ?? 'mainStack',
+    origin: before.device!.stateStamp, path: [after.device!.stateStamp],
     lcd: createHash('sha256').update(after.frame!.pixels).digest('hex'),
   };
 }
@@ -131,6 +134,7 @@ test('A chained receipt must account for every segment and each preceding result
   const middle = await state(4, 2, 8);
   const end = await state(8, 8);
   const first = measurement(start, middle);
+  first.path.unshift(first.origin);
   const second = measurement(middle, end);
   const steps = [{ push: '4' }, direct];
   for (const result of [[first], [second, first], [first, { ...second, before: first.before }]]) {
@@ -168,12 +172,13 @@ test('Keep unrelated opaque levels intact and never trust an opaque operand or r
   assert.equal(matchesBefore(allowed, start), false);
 });
 
-test('Contextual contacts need a separate decision and a panel measurement cannot silently consume an operand', async () => {
+test('A panel measurement needs a continuous path and cannot silently consume an operand', async () => {
   const start = await state(2, 3);
-  const receipt = { ...measurement(start, start), navigation: true };
+  const receipt = { ...measurement(start, start), navigation: true, to: 'form' };
   for (const step of [{ keys: ['soft1'] }, { cmd: 'F1' },
     { keys: [{ chord: ['leftShift', 'mode'] }] }, { keys: ['leftShift', 'mode'] }]) {
-    assert.equal((await inspect(start, [step], async () => [receipt]))[0].kind, 'review');
+    const stale = { ...receipt, origin: 'f'.repeat(64) };
+    assert.equal((await inspect(start, [step], async () => [stale]))[0].kind, 'review');
   }
   const [effect] = await inspect(start, [{ keys: ['mode'] }], async () => [receipt]);
   assert.equal(effect.kind, 'measured');

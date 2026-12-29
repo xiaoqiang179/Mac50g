@@ -1783,3 +1783,9 @@ Append corrections with a clear reference to the original claim. See the
 - Capture an optional local digest of the validated 2.15 HOME memory, current directory pointers and system and user flags alongside the display and stack. Unknown mappings, incomplete objects and mounted cards cannot supply protection evidence. Avoid scanning user memory on routine display polling.
 - Four isolated checks and 37 RPL checks passed. A copied program replaced a variable while leaving the stack and printer unchanged. The digest detected the replacement and the original machine retained its value. Ordinary editing and navigation preserved the digest.
 - The digest is a local integrity check. It cannot enumerate variables or prove all external state. R5 remains paused.
+
+## 2026-12-29 — 0805 — Carry task scope through measured edits and menu transitions
+
+- Replace the main-stack and single-gesture gate with a chain of locally measured states. Check the protected digest, stack suffix, LCD, modifier state, keyboard edges and paper. A user-owned panel without task continuity, an unbounded change or missing evidence still requires review.
+- Accept chords and inspect every gesture on a disposable copy. Require a matching version before a foreground suffix proceeds. Wait briefly for the already accepted contact to settle outside the lock gate. Never resend it. Record the verified prefix, preview duration, reason for review and confirmation category.
+- Real ROM checks confirmed that a wrong intermediate stamp stops before the next key, an unchanged final depth cannot hide a protected store, and changing settings or printing needs review. Replayed the 75-contact interaction with one wake decision and no ordinary manual reviews. One earlier run had a conservative additional review. All 19 bridge and 51 interaction checks passed in the integrated tree.

@@ -9,6 +9,10 @@ struct SandboxScreen: Sendable {
     let pixels: [UInt8]
     let status: CalculatorReadback.Status
     let stack: [Data]?
+    // Kept local for comparison only. A dialog's temporary objects are never
+    // exposed as visible user operands by the sandbox evidence encoder.
+    let capturedStack: [Data]?
+    let protectedState: String?
     let presses: UInt64
     let usage: SandboxUsage
     private let paper: HP82240PaperReadback
@@ -69,25 +73,30 @@ struct SandboxScreen: Sendable {
               let presses = b.inputProgress?.presses, a.inputProgress?.presses == presses,
               a.pixels == pixels, a.modifiers == modifiers, a.status?.displayOn == status.displayOn,
               a.status?.contrast == status.contrast, a.status?.annunciators == status.annunciators,
-              a.stack == b.stack, a.paper == b.paper else { return nil }
+              a.stack == b.stack, a.paper == b.paper, a.protectedState == b.protectedState else { return nil }
         let display = try SandboxDisplay.read(pixels: pixels, displayOn: status.displayOn, modifiers: modifiers)
-        let stack: [Data]?
-        if display.kind == .mainStack, case let .captured(levels) = b.stack { stack = levels }
-        else { stack = nil }
+        let captured: [Data]?
+        if case let .captured(levels) = b.stack { captured = levels } else { captured = nil }
         return Self(route: last.route, sequence: last.sequence, display: display, pixels: pixels,
-                    status: status, stack: stack, presses: presses, usage: last.usage, paper: b.paper)
+                    status: status, stack: display.kind == .mainStack ? captured : nil, capturedStack: captured,
+                    protectedState: b.protectedState, presses: presses, usage: last.usage, paper: b.paper)
     }
 }
 
 extension CalculatorSandbox {
     /// Observe twice without waking the device. A cold boot can briefly present an uninitialized LCD.
     nonisolated func readScreen(
-        on route: SandboxRoute, timeout: Duration? = nil, coldBoot: Bool = false, batch: UUID? = nil
+        on route: SandboxRoute, timeout: Duration? = nil, coldBoot: Bool = false, batch: UUID? = nil,
+        following reply: SandboxObservation? = nil
     ) async throws -> SandboxScreen {
         let deadline = ContinuousClock.now + (timeout ?? (coldBoot ? SandboxLimits.bootRead : .seconds(5)))
-        var previous: SandboxObservation?
+        var previous = reply
+        // A completed gesture already supplies a first read. Sample again
+        // after release instead of restarting a full polling cycle.
+        let interval = Duration.milliseconds(reply == nil ? 120 : 20)
         while ContinuousClock.now < deadline {
             try Task.checkCancellation()
+            if previous != nil { try await Task.sleep(until: min(deadline, ContinuousClock.now + interval), clock: .continuous) }
             let current = try await perform(.observe, on: route, batch: batch)
             guard current.stop == nil else { throw SandboxError.requiresRestore }
             guard ContinuousClock.now < deadline else { break }
@@ -99,7 +108,6 @@ extension CalculatorSandbox {
                 return screen
             }
             previous = current
-            try await Task.sleep(until: min(deadline, ContinuousClock.now + .milliseconds(120)), clock: .continuous)
         }
         throw SandboxError.busy
     }

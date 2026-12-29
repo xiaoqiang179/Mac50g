@@ -92,7 +92,7 @@ struct SandboxAgentRequest: Decodable {
         }
     }
 
-    private struct Gesture: Decodable {
+    struct Gesture: Decodable {
         let value: SandboxGesture
 
         init(from decoder: Decoder) throws {

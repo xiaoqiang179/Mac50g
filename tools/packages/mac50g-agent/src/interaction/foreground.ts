@@ -60,6 +60,7 @@ function live(scene: SequenceObservation) {
 }
 
 function sameState(a: SequenceObservation, b: SequenceObservation) {
+  if (a.device?.stateStamp && b.device?.stateStamp && a.device.stateStamp !== b.device.stateStamp) return false;
   const version = (scene: SequenceObservation) => {
     const stamp = scene.device ?? scene.stamp;
     return [stamp?.sessionID, stamp?.inputRevision, stamp?.modifiers, scene.identities, scene.paper,
@@ -237,10 +238,15 @@ export class Foreground {
     const scope = (english ? 'Use the current stack and check effects on a temporary, local-only copy. '
       : '本次任务可使用当前堆栈，并在本机临时副本上核对操作效果。') + purpose;
     if (!await this.approve(scope, false)) return { data: { error: 'declined', inputSent: false } };
+    const continuing = this.authorized && !!this.lastEffect && sameState(this.lastEffect, before);
+    const started = performance.now();
     let effects: Effect[] = this.unresolved ? [] :
-      await assessEffects(client, device, before, proposed, steps, signal);
+      await assessEffects(client, device, before, proposed, steps, signal, continuing);
     const highImpact = this.unresolved || effects.some(effect => effect.kind === 'review');
-    trace?.decision('effect_review', highImpact ? 'manual' : 'task', { effects: effects.map(e => e.kind) });
+    trace?.decision('effect_review', highImpact ? 'manual' : 'task', {
+      durationMs: Math.round(performance.now() - started), effects: effects.map(e => e.kind),
+      reason: this.unresolved ? 'unresolved_input' : effects.find(e => e.kind === 'review')?.reason,
+    });
     if (highImpact) {
       // A failed preview can also mean that the user edited the calculator
       // or it went to sleep. Do not ask for permission for an obsolete plan.
@@ -282,13 +288,15 @@ export class Foreground {
     const receipts: Record<string, unknown>[] = [];
     for (const [index, segment] of steps.entries()) {
       throwIfAborted(signal);
+      const effect = effects[index];
       if (!matchesGuard(segment, scene, device) || segment.gestures.length > 256 ||
           !matchesBefore(effects[index], scene)) {
         return { data: { error: 'precondition_failed', step: index + 1, inputSent: !!index, receipts, ...view(scene) } };
       }
       const offset = this.keys.length;
       this.uncertain = true;
-      const submitted = await dispatch(tools, segment, id, this.keys, signal).catch(() => {
+      const path = effect.kind === 'measured' ? effect.measurement.path : undefined;
+      const submitted = await dispatch(tools, segment, id, this.keys, signal, path).catch(() => {
         throwIfAborted(signal);
         return undefined;
       });
@@ -296,8 +304,9 @@ export class Foreground {
         this.uncertain = false;
         return { data: { error: 'no_input', step: index + 1, inputSent: !!index, receipts, ...view(scene) } };
       }
-      await sleep(80, signal);
-      const after = await readSequenceSnapshot(tools, { signal, sessionID: id, timeoutMs: 10_000 });
+      if (!path) await sleep(80, signal);
+      const after = await readSequenceSnapshot(tools, { signal, sessionID: id, timeoutMs: 10_000,
+        intervalMs: path ? 25 : 100 });
       const sent = this.keys.slice(offset);
       const confirmed = !!submitted && live(after) && after.device?.inputRevision === scene.device!.inputRevision! + submitted.count &&
         (!submitted.writeID || after.device?.lastWriteID === submitted.writeID);
@@ -314,6 +323,15 @@ export class Foreground {
       }
       this.uncertain = false;
       this.revision = after.device!.inputRevision;
+      if (submitted.interrupted) {
+        this.authorized = false;
+        this.needsRead = true;
+        const current = this.observe(after, sent);
+        return { data: { ...current.data, error: 'batch_interrupted', inputSent: true, keys: sent,
+          step: index + 1, receipts, remaining: steps.length - index, foregroundReadRequired: true,
+          hint: 'Input stopped inside this step. Read the live state and plan only the outstanding work.' },
+          image: current.image };
+      }
       this.completed++;
       this.unresolved = false;
       this.lastEffect = after;
@@ -328,7 +346,7 @@ export class Foreground {
       const remaining = steps.length - index - 1;
       // Yield between segments, before the next lease or budget review.
       // Releasing input is independent of the model's response time.
-      if (!scene.frame?.main || scene.device?.modifiers || !remaining || budget.pauseDue ||
+      if ((!scene.frame?.main && !path) || scene.device?.modifiers || !remaining || budget.pauseDue ||
           performance.now() - leaseStarted > 30_000) {
         this.unfinished = remaining > 0;
         return { data: { ...result.data, inputSent: true, receipts, remaining }, image: result.image };

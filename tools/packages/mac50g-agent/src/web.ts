@@ -256,10 +256,13 @@ async function listen(options: WebServerOptions, interactive: boolean): Promise<
       const id = randomUUID();
       const started = performance.now();
       function finish(approved: boolean, reason: 'user' | 'automatic' | 'aborted' | 'disconnected') {
-        // Keep the approval source and outcome only. Traces cannot restore credentials or callbacks.
+        // Attribute waiting time without storing the grant, token or action payload.
         const log = logger();
         if (log?.trace) log.write('confirmation_result', {
           status: approved ? 'approved' : reason === 'user' ? 'declined' : 'cancelled',
+          kind: 'kind' in request ? request.kind : undefined,
+          ...('highImpact' in request && { highImpact: request.highImpact }),
+          ...('kind' in request && request.kind === 'budget' && 'reason' in request && { budgetReason: request.reason }),
           reason, durationMs: Math.round(performance.now() - started),
         });
         signal.removeEventListener('abort', cancel);

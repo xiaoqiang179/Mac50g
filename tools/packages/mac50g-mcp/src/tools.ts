@@ -43,6 +43,8 @@ export const pressKeysSchema = z.object({
     .describe("Pass the snapshot's sessionID with the token. The host checks the ROM session before queuing each key."),
   writeID: z.string().uuid().optional()
     .describe("ID of a locked batch for local verification if its receipt is lost. Requires sessionID."),
+  checkpoints: z.array(z.string().regex(/^[0-9a-f]{64}$/)).max(255).optional()
+    .describe("Local verification digests between taps. Requires a locked, versioned batch."),
   keys: z
     .array(z.string())
     .min(1)
@@ -207,12 +209,17 @@ export async function handleTool(
     case "press_keys":
       if (args.sessionID !== undefined && !owner) throw new Error("sessionID requires token");
       if (args.writeID !== undefined && !args.sessionID) throw new Error("writeID requires sessionID");
+      if (args.checkpoints !== undefined && (!args.writeID || !Array.isArray(args.checkpoints) ||
+          !Array.isArray(args.keys) || args.checkpoints.length !== args.keys.length - 1)) {
+        throw new Error("checkpoints require a writeID and one digest per boundary");
+      }
       return client.request(
         "press_keys",
         {
           ...owner,
           ...(args.sessionID === undefined ? {} : { sessionID: args.sessionID }),
           ...(args.writeID === undefined ? {} : { writeID: args.writeID }),
+          ...(args.checkpoints === undefined ? {} : { checkpoints: args.checkpoints }),
           keys: args.keys,
           intervalMs: args.intervalMs ?? 80,
           holdMs: args.holdMs ?? 60,
