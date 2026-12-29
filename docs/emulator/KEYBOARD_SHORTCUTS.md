@@ -1,5 +1,17 @@
 # Keyboard shortcuts
 
+## On-screen QWERTY keyboard
+
+On the HP 50g, use the keyboard button beside the printer or choose **View → Show QWERTY Keyboard**.
+The extension docks between the calculator and the assistant. The table shows RPL object syntax.
+Click a letter to enter it, or click ⇧ for one lowercase letter. The upper → enters the arrow symbol.
+The lower arrows move the cursor. The silver keys use the calculator's native delimiter functions.
+
+Clicks use the active ROM's ALPHA and Shift indicators. Opening the extension leaves physical keyboard
+bindings unchanged. During assistant control, take over the calculator before typing.
+
+## Physical keyboard shortcuts
+
 With an HP 50g open, choose **Mac50g → Settings… (⌘,) → Keyboard**.
 The 48GX uses a fixed layout. You can still press **⌘,** to open **General** and **Audio**.
 The **Keyboard** tab becomes available again when you switch back to the 50g.

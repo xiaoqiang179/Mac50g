@@ -1,6 +1,21 @@
 "action.cancel" = "取消";
 "action.ok" = "好";
 
+"qwerty.reference" = "RPL 速查表";
+"qwerty.type" = "对象类型";
+"qwerty.symbol" = "符号";
+"qwerty.example" = "示例";
+"qwerty.complex" = "复数";
+"qwerty.string" = "字符串";
+"qwerty.vector" = "向量";
+"qwerty.matrix" = "矩阵";
+"qwerty.list" = "列表";
+"qwerty.name" = "名称";
+"qwerty.algebraic" = "代数式";
+"qwerty.program" = "程序";
+"qwerty.lowercase" = "使用小写字母";
+"qwerty.uppercase" = "使用大写字母";
+
 "error.background" = "KML 的 Background 块需要指定非零的 Size。";
 "error.bitmap" = "无法载入 KML 位图（%@）。";
 "error.core" = "Emu48 拒绝了该操作（状态码 %@）。";

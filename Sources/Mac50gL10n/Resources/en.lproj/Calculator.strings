@@ -1,6 +1,21 @@
 "action.cancel" = "Cancel";
 "action.ok" = "OK";
 
+"qwerty.reference" = "RPL quick reference";
+"qwerty.type" = "Object Type";
+"qwerty.symbol" = "Symbol";
+"qwerty.example" = "Example";
+"qwerty.complex" = "Complex";
+"qwerty.string" = "String";
+"qwerty.vector" = "Vector";
+"qwerty.matrix" = "Matrix";
+"qwerty.list" = "List";
+"qwerty.name" = "Name";
+"qwerty.algebraic" = "Algebraic";
+"qwerty.program" = "Program";
+"qwerty.lowercase" = "Use lowercase";
+"qwerty.uppercase" = "Use uppercase";
+
 "error.background" = "The KML Background block must declare a non-zero Size.";
 "error.bitmap" = "Cannot load the KML bitmap at %@.";
 "error.core" = "Emu48 rejected the operation (status %@).";

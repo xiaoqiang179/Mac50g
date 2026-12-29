@@ -32,6 +32,19 @@ final class CalculatorFaceView: NSView {
 
     override var isFlipped: Bool { true }
 
+    func placeIndicators(in extensionHeader: NSView?) {
+        // Reuse the live lamps. On right-to-left title bars the system buttons need this space.
+        if let header = extensionHeader, header.window?.windowTitlebarLayoutDirection != .rightToLeft {
+            header.addSubview(indicators)
+            indicators.frame = NSRect(x: header.bounds.width - 196, y: 4, width: 178, height: 24)
+            indicators.autoresizingMask = [.minXMargin, .maxYMargin]
+        } else if indicators.superview !== self {
+            addSubview(indicators)
+            indicators.autoresizingMask = []
+            needsLayout = true
+        }
+    }
+
     override func layout() {
         super.layout()
         guard bounds.width > 0, bounds.height > 0 else { return }
@@ -49,9 +62,11 @@ final class CalculatorFaceView: NSView {
             + 2 * (verticalInset + margin)
         bezel = NSRect(x: left, y: top, width: bezelWidth, height: height.rounded())
         lcd.frame = bezel.insetBy(dx: horizontalInset, dy: verticalInset)
-        let lightsOnRight = window?.windowTitlebarLayoutDirection == .rightToLeft
-        indicators.frame = NSRect(x: lightsOnRight ? bezel.minX + 1 : bezel.maxX - 179,
-                                  y: ((top - 24) / 2).rounded(), width: 178, height: 24)
+        if indicators.superview === self {
+            let lightsOnRight = window?.windowTitlebarLayoutDirection == .rightToLeft
+            indicators.frame = NSRect(x: lightsOnRight ? bezel.minX + 1 : bezel.maxX - 179,
+                                      y: ((top - 24) / 2).rounded(), width: 178, height: 24)
+        }
         let keyTop = bezel.maxY + (12 * scale).rounded()
         let keyHeight = min(655 * scale, bounds.height - keyTop - (54 * scale).rounded())
         keyboard.frame = NSRect(x: left, y: keyTop, width: bezelWidth, height: max(0, keyHeight.rounded()))

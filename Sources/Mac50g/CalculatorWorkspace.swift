@@ -40,6 +40,12 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
         get { controls.assistant.isEnabled }
         set { controls.assistant.isEnabled = newValue }
     }
+    var keyboardAvailable: Bool {
+        get { controls.keyboard.isEnabled }
+        set { controls.keyboard.isEnabled = newValue }
+    }
+    // Take space from the outside in. The keyboard always borders the calculator, even if opened last.
+    private static let outerPanelsFirst: [WorkspaceTool] = [.printer, .assistant, .keyboard]
     private weak var mainWindow: NSWindow?
     private let defaults: UserDefaults?
     private var panels: [WorkspaceTool: WorkspacePanel] = [:]
@@ -141,7 +147,7 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
         updateMinimum()
         if let window = mainWindow, let frame, !window.styleMask.contains(.fullScreen),
            hadSidebars || (native && nativeSize != nil) {
-            // Temporarily subtract both dock widths. The new session restores panels according to available devices.
+            // Temporarily subtract all dock widths. The new session restores panels according to available devices.
             let size = native ? nativeSize ?? previous.size : previous.size
             let corner = NSPoint(x: frame.minX + previous.minX, y: frame.maxY)
             resizeWindow(window, to: size, topLeft: corner)
@@ -154,10 +160,12 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
     func restorePanels() {
         // Restore previously docked panels before integrating legacy standalone windows into the same layout.
         func saved(_ tool: WorkspaceTool) -> String? {
-            guard tool != .assistant || assistantAvailable else { return nil }
+            guard controls.button(for: tool).isEnabled else { return nil }
             return defaults?.string(forKey: "workspace.\(tool.rawValue).placement") ?? placements[tool]?.rawValue
         }
-        let docked = WorkspaceTool.allCases.filter { saved($0) == PanelPlacement.docked.rawValue }
+        var docked = Self.outerPanelsFirst.filter { saved($0) == PanelPlacement.docked.rawValue }
+        // On a narrower display keep the keyboard and assistant together when possible.
+        if docked.contains(.keyboard) && docked.count > panelCapacity { docked.reverse() }
         let legacy = WorkspaceTool.allCases.filter { saved($0) == "detached" }
         let visible = (docked + legacy).prefix(panelCapacity)
         // A saved launch frame may already include panels. On a model switch, expand around even a wide calculator.
@@ -227,13 +235,15 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
             }
             return
         }
-        if target == .docked && panelCapacity == 0 { return }
+        let capacity = panelCapacity
+        if target == .docked && (!controls.button(for: tool).isEnabled || capacity == 0) { return }
         guard let panel = panels[tool] ?? makePanel?(tool) else { return }
         panels[tool] = panel
         panel.onHide = { [weak self] in self?.show(tool, as: .hidden) }
         if target == .docked {
-            // Collapse the other side only once the new panel exists. Keep the current layout on failure.
-            if panelCapacity == 1, let other = WorkspaceTool.allCases.first(where: { placement(of: $0) == .docked }) {
+            // Only collapse panels once the replacement exists. Preserve the current layout on failure.
+            let docked = Self.outerPanelsFirst.filter { placement(of: $0) == .docked }
+            for other in docked.dropLast(capacity - 1) {
                 show(other, as: .hidden)
             }
             onShow?(tool)
@@ -262,7 +272,13 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
                 frame = expanded
             }
             addChild(panel)
-            split.insertArrangedSubview(panel.view, at: tool == .printer ? 0 : split.arrangedSubviews.count)
+            let index: Int
+            switch tool {
+            case .printer: index = 0
+            case .keyboard: index = split.arrangedSubviews.count - (placement(of: .assistant) == .docked ? 1 : 0)
+            case .assistant: index = split.arrangedSubviews.count
+            }
+            split.insertArrangedSubview(panel.view, at: index)
         }
         updateMinimum()
         if !fullScreen {
@@ -284,7 +300,8 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
 
     private func updateMinimum() {
         let count = CGFloat(split.arrangedSubviews.count - 1)
-        let panelHeight = count > 0 ? 450 + split.safeAreaInsets.top : 0
+        let top = max(split.safeAreaInsets.top, placement(of: .keyboard) == .docked ? WorkspacePanel.keyboardTopInset : 0)
+        let panelHeight = count > 0 ? 450 + top : 0
         mainWindow?.contentMinSize = NSSize(
             width: minimum.width + count * (WorkspaceTool.minimumWidth + split.dividerThickness),
             height: max(panelHeight, minimum.height))
@@ -294,7 +311,7 @@ final class CalculatorWorkspace: NSViewController, NSSplitViewDelegate {
         let divider = split.dividerThickness
         var rect = split.bounds
         var extra = max(0, rect.width - (mainWindow?.contentMinSize.width ?? minimum.width))
-        for tool in WorkspaceTool.allCases where panels[tool]?.view.superview === split {
+        for tool in Self.outerPanelsFirst where panels[tool]?.view.superview === split {
             let growth = min(extra, max(0, widths[tool, default: tool.defaultWidth] - WorkspaceTool.minimumWidth))
             extra -= growth
             let width = WorkspaceTool.minimumWidth + growth

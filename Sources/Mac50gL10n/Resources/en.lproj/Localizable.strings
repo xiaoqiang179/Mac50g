@@ -41,6 +41,7 @@
 "menu.registers" = "Saturn Registers";
 "menu.view" = "View";
 "menu.printer" = "HP 82240B Printer";
+"menu.keyboard" = "QWERTY Keyboard";
 "menu.assistant" = "AI Assistant";
 "menu.stop" = "Stop AI Task";
 "menu.show" = "Show %@";

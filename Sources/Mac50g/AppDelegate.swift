@@ -551,6 +551,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let controller = PrinterViewController(session: emulatorSession)
             printerViewController = controller
             return WorkspacePanel(tool: tool, content: controller)
+        case .keyboard:
+            return calculatorWindowController?.makeKeyboardPanel()
         case .assistant:
             guard let controlService, let socketPath = controlService.socketPath, let emulatorSession else { return nil }
             let controller = AIAssistantViewController(
@@ -565,6 +567,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc private func showPrinter(_ sender: Any?) {
         calculatorWindowController?.workspace.toggle(.printer)
+    }
+
+    @objc private func showKeyboard(_ sender: Any?) {
+        calculatorWindowController?.workspace.toggle(.keyboard)
     }
 
     @objc private func showAIAssistant(_ sender: Any?) {
@@ -826,6 +832,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         )
         printerItem.keyEquivalentModifierMask = [.command, .shift]
         printerItem.target = self
+        viewMenu.addItem(withTitle: WorkspaceTool.keyboard.title, action: #selector(showKeyboard(_:)),
+                         keyEquivalent: "").target = self
         let aiItem = viewMenu.addItem(
             withTitle: L10n.app("menu.assistant"),
             action: #selector(showAIAssistant(_:)),
@@ -868,11 +876,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             #selector(ejectSDCard(_:))].contains(action) {
             return false
         }
-        if menuItem.action == #selector(showPrinter(_:)) || menuItem.action == #selector(showAIAssistant(_:)) {
-            let tool: WorkspaceTool = menuItem.action == #selector(showPrinter(_:)) ? .printer : .assistant
+        let tool: WorkspaceTool? = switch menuItem.action {
+        case #selector(showPrinter(_:)): .printer
+        case #selector(showKeyboard(_:)): .keyboard
+        case #selector(showAIAssistant(_:)): .assistant
+        default: nil
+        }
+        if let tool {
             let hidden = calculatorWindowController?.workspace.placement(of: tool) == .hidden
             menuItem.title = L10n.app(hidden ? "menu.show" : "menu.hide", tool.title)
-            return tool == .printer || controlService != nil
+            switch tool {
+            case .printer: return true
+            case .keyboard: return calculatorWindowController?.workspace.keyboardAvailable == true
+            case .assistant: return controlService != nil
+            }
         }
         if menuItem.action == #selector(stopAssistant(_:)) { return aiAssistantViewController != nil }
         if menuItem.action == #selector(resetCalculatorMemory(_:)) {

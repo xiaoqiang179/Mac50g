@@ -2,10 +2,24 @@ import Mac50gL10n
 import AppKit
 
 enum WorkspaceTool: String, CaseIterable {
-    case printer, assistant
+    case printer, keyboard, assistant
 
-    var title: String { L10n.app(self == .printer ? "menu.printer" : "menu.assistant") }
-    var defaultWidth: CGFloat { self == .printer ? 380 : 420 }
+    var title: String {
+        switch self {
+        case .printer: L10n.app("menu.printer")
+        case .keyboard: L10n.app("menu.keyboard")
+        case .assistant: L10n.app("menu.assistant")
+        }
+    }
+
+    var defaultWidth: CGFloat {
+        switch self {
+        case .printer: 380
+        case .keyboard: 560
+        case .assistant: 420
+        }
+    }
+
     static let minimumWidth: CGFloat = 360
 }
 
@@ -28,10 +42,11 @@ private final class PanelHousing: NSView {
     }
 }
 
-/// The workspace retains collapsed panels so reopening preserves the paper roll or assistant page.
+/// The workspace retains collapsed panels so reopening preserves their content.
 @MainActor
 final class WorkspacePanel: NSViewController {
     static let toolbarHeight: CGFloat = 44
+    static let keyboardTopInset: CGFloat = 30
     static let inset: CGFloat = 8
     static let cornerRadius: CGFloat = 16
     static let contentColor = NSColor(graphiteRGB: 0x212327)
@@ -68,7 +83,13 @@ final class WorkspacePanel: NSViewController {
         root.addSubview(body)
         let top = root.safeAreaLayoutGuide.topAnchor
         let margin: CGFloat
-        if let printer = body as? PrinterPanelView {
+        if tool == .keyboard {
+            // Match the native calculator's title strip without adding a second panel toolbar.
+            margin = 0
+            let strip = body.topAnchor.constraint(equalTo: root.topAnchor, constant: Self.keyboardTopInset)
+            strip.priority = .defaultHigh
+            NSLayoutConstraint.activate([strip, body.topAnchor.constraint(greaterThanOrEqualTo: top)])
+        } else if let printer = body as? PrinterPanelView {
             margin = 0
             printer.installCloseButton(closeButton)
             body.topAnchor.constraint(equalTo: top).isActive = true

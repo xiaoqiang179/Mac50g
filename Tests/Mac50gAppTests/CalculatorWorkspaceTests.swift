@@ -25,10 +25,15 @@ struct CalculatorWorkspaceTests {
         let shifted = WorkspaceGeometry.expanding(edge.offsetBy(dx: 300, dy: 0), on: .assistant,
                                                   by: 421, minimum: 361, within: screen)
         #expect(shifted.maxX == 0 && shifted.width == 921)
+        // The fourth pane fits only if the existing panes share some of their extra width.
+        let crowded = NSRect(x: -1550, y: 100, width: 1450, height: 1000)
+        let filled = WorkspaceGeometry.expanding(crowded, on: .keyboard, by: 561, minimum: 361, within: screen)
+        #expect(filled.minX == screen.minX && filled.maxX == screen.maxX)
+        #expect(filled.minY == crowded.minY && filled.maxY == crowded.maxY)
     }
 
     @Test func narrowScreensLimitPanelsToTheSpaceBesideTheCalculator() {
-        for (width, count) in [(820, 0), (821, 1), (1181, 1), (1182, 2), (1920, 2)] {
+        for (width, count) in [(820, 0), (821, 1), (1181, 1), (1182, 2), (1542, 2), (1543, 3), (1920, 3)] {
             #expect(WorkspaceGeometry.panelCapacity(width: CGFloat(width), calculator: 460, divider: 1) == count)
         }
     }
@@ -40,10 +45,9 @@ struct CalculatorWorkspaceTests {
         window.isReleasedWhenClosed = false
         defer { window.close() }
         let session = EmulatorSession(persistenceEnabled: false, audioEnabled: false)
-        let assistant = NSViewController()
-        assistant.view = NSView()
         for tool in WorkspaceTool.allCases {
-            let content = tool == .printer ? PrinterViewController(session: session) : assistant
+            let content = tool == .printer ? PrinterViewController(session: session) : NSViewController()
+            if tool != .printer { content.view = NSView() }
             let panel = WorkspacePanel(tool: tool, content: content)
             window.contentViewController = panel
             for name in [NSAppearance.Name.aqua, .darkAqua] {
@@ -82,7 +86,7 @@ struct CalculatorWorkspaceTests {
                 content.view = NSView()
                 return WorkspacePanel(tool: tool, content: content)
             }
-            for tool in WorkspaceTool.allCases {
+            for tool in [WorkspaceTool.printer, .assistant] {
                 defaults.set(tool == .assistant ? "detached" : "docked", forKey: "workspace.\(tool.rawValue).placement")
                 defaults.set(tool.defaultWidth, forKey: "workspace.\(tool.rawValue).width")
             }
@@ -277,6 +281,110 @@ struct CalculatorWorkspaceTests {
         #expect(window.toolbar == nil)
     }
 
+    @Test func keyboardStaysBetweenCalculatorAndAssistantInEitherOpeningOrder() throws {
+        _ = NSApplication.shared
+        let calculator = NSViewController()
+        calculator.view = NSView()
+        let workspace = CalculatorWorkspace(calculator: calculator, defaults: nil)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 820),
+                              styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        workspace.install(in: window)
+        let split = try #require(window.contentView as? NSSplitView)
+        let screen = try #require(window.screen ?? NSScreen.main)
+        let divider = split.dividerThickness
+        let capacity = WorkspaceGeometry.panelCapacity(width: screen.visibleFrame.width, calculator: 460, divider: divider)
+        guard capacity > 0 else { return }
+        var panels = [WorkspaceTool: WorkspacePanel]()
+        workspace.makePanel = { tool in
+            let content = NSViewController()
+            content.view = NSView()
+            let panel = WorkspacePanel(tool: tool, content: content)
+            panels[tool] = panel
+            return panel
+        }
+        for assistantFirst in [true, false] {
+            if assistantFirst { workspace.show(.assistant) }
+            press(workspace.controls.keyboard)
+            let keyboard = try #require(panels[.keyboard])
+            let body = try #require(keyboard.children.first?.view)
+            split.layoutSubtreeIfNeeded()
+            #expect(workspace.controls.keyboard.state == .on)
+            #expect(keyboard.view.frame.minX == calculator.view.frame.maxX + divider)
+            #expect(keyboard.closeButton.superview == nil)
+            #expect(body.frame.minY == max(30, keyboard.view.safeAreaInsets.top))
+            #expect(body.frame.width == keyboard.view.bounds.width)
+            #expect(body.frame.maxY == keyboard.view.bounds.maxY)
+            #expect(window.contentLayoutRect.contains(body.convert(body.bounds, to: nil)))
+            if !assistantFirst { workspace.show(.assistant) }
+            let assistant = try #require(panels[.assistant])
+            if capacity == 1 {
+                #expect(split.arrangedSubviews.last === (assistantFirst ? keyboard.view : assistant.view))
+            } else {
+                #expect(split.arrangedSubviews == [calculator.view, keyboard.view, assistant.view])
+                #expect(keyboard.view.frame.minX == calculator.view.frame.maxX + divider)
+                #expect(assistant.view.frame.minX == keyboard.view.frame.maxX + divider)
+                workspace.show(.printer)
+                let printer = try #require(panels[.printer])
+                var expected = [printer.view, calculator.view, keyboard.view]
+                if capacity == 3 { expected.append(assistant.view) }
+                #expect(split.arrangedSubviews == expected)
+                #expect(workspace.controls.assistant.state == (capacity == 3 ? .on : .off))
+                #expect(calculator.view.frame.width >= 460)
+                #expect(keyboard.view.frame.width >= WorkspaceTool.minimumWidth)
+            }
+            for tool in WorkspaceTool.allCases { workspace.show(tool, as: .hidden) }
+            #expect(workspace.controls.keyboard.state == .off)
+            #expect(split.arrangedSubviews == [calculator.view])
+        }
+    }
+
+    @Test func keyboardRestoresItsWidthAndSkipsUnsupportedSessions() throws {
+        _ = NSApplication.shared
+        let name = "Mac50g.WorkspaceTests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set("docked", forKey: "workspace.keyboard.placement")
+        defaults.set(390, forKey: "workspace.keyboard.width")
+        let calculator = NSViewController()
+        calculator.view = NSView()
+        let workspace = CalculatorWorkspace(calculator: calculator, defaults: defaults)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 911, height: 820),
+                              styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        workspace.install(in: window)
+        let split = try #require(window.contentView as? NSSplitView)
+        let screen = try #require(window.screen ?? NSScreen.main)
+        guard screen.visibleFrame.width >= 911 else { return }
+        workspace.makePanel = { tool in
+            let content = NSViewController()
+            content.view = NSView()
+            return WorkspacePanel(tool: tool, content: content)
+        }
+        workspace.restorePanels()
+        #expect(split.arrangedSubviews.last?.frame.width == 390)
+        split.setPosition(500, ofDividerAt: 0)
+        split.layoutSubtreeIfNeeded()
+        let width = split.bounds.width - 500 - split.dividerThickness
+        #expect(defaults.double(forKey: "workspace.keyboard.width") == Double(width))
+        for available in [false, true] {
+            let next = NSViewController()
+            next.view = NSView()
+            workspace.replaceCalculator(with: next, native: true)
+            workspace.keyboardAvailable = available
+            workspace.restorePanels()
+            #expect(workspace.controls.keyboard.state == (available ? .on : .off))
+            #expect(workspace.placement(of: .keyboard) == (available ? .docked : .hidden))
+            #expect(defaults.string(forKey: "workspace.keyboard.placement") == "docked")
+            #expect(next.view.frame.width == 500)
+            if available { #expect(split.arrangedSubviews.last?.frame.width == width) }
+        }
+        press(workspace.controls.keyboard)
+        #expect(defaults.string(forKey: "workspace.keyboard.placement") == "hidden")
+    }
+
     @Test func dockedPrinterSharesItsToolbarWithWorkspaceActions() throws {
         _ = NSApplication.shared
         let printer = PrinterViewController(session: EmulatorSession(persistenceEnabled: false, audioEnabled: false))
@@ -415,7 +523,7 @@ struct CalculatorWorkspaceTests {
         #expect(initial.width == 420)
         #expect(initial.height == 720)
         #expect(window.contentLayoutRect == keyboard.convert(keyboard.safeAreaRect, to: nil))
-        for tool in WorkspaceTool.allCases {
+        for tool in [WorkspaceTool.printer, .assistant] {
             workspace.toggle(tool)
             let panel = try #require(panels[tool])
             let content = try #require(panel.children.first?.view as? NSTextView)

@@ -88,6 +88,23 @@ final class CalculatorKeyboardCoordinator: NSObject {
         return responder === rootView || (skinView != nil && responder === skinView)
     }
 
+    func connect(_ panel: QWERTYPanelView) {
+        if let keyboardPanel { panel.matchLegends(to: keyboardPanel) }
+        panel.onInput = { [weak self, weak panel] input in
+            guard let panel, let stroke = QWERTYInput.strokes[input] else { return }
+            self?.type(stroke, from: panel)
+        }
+    }
+
+    private func type(_ stroke: HP50gStroke, from panel: QWERTYPanelView) {
+        // Only a click in this session may reclaim focus from the assistant. Recheck after focus callbacks.
+        guard panel.isInputEnabled, let rootView, let window = panel.window, window === rootView.window,
+              !userInputLocked, permitsManualInput?() != false, inputReady(session, window),
+              window.attachedSheet == nil, window.makeFirstResponder(skinView ?? rootView),
+              isInputScopeActive else { return }
+        session.enqueueUserStroke(stroke)
+    }
+
     func apply(_ configuration: KeyboardShortcutConfiguration) {
         guard self.configuration != configuration else { return }
         cancelInput()

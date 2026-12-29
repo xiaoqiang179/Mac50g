@@ -25,6 +25,7 @@ final class CalculatorViewController: NSViewController {
     private var defaultFace: CalculatorFaceView?
     private var skinView: Emu48KMLSkinView?
     private var keyboardCoordinator: CalculatorKeyboardCoordinator?
+    private weak var qwertyPanel: QWERTYPanelView?
     private lazy var controlCover = AgentKeyboardCover()
     var onTakeover: ((NSWindow?) -> Bool)?
     var permitsManualInput: (() -> Bool)?
@@ -112,6 +113,22 @@ final class CalculatorViewController: NSViewController {
         view.window?.makeFirstResponder(gxPanel ?? skinView ?? view)
     }
 
+    func makeKeyboardPanel() -> WorkspacePanel? {
+        guard let keyboardCoordinator else { return nil }
+        let body = QWERTYPanelView(frame: .zero)
+        keyboardCoordinator.connect(body)
+        body.onHeaderChange = { [weak self] header in self?.defaultFace?.placeIndicators(in: header) }
+        let content = NSViewController()
+        content.view = body
+        qwertyPanel = body
+        updateKeyboardAvailability()
+        return WorkspacePanel(tool: .keyboard, content: content)
+    }
+
+    private func updateKeyboardAvailability() {
+        qwertyPanel?.isInputEnabled = !userInputLocked && controlCover.phase == .idle
+    }
+
     func display(_ result: EmulatorSession.ROMLoadResult, skin: Emu48KMLSkinView?) {
         _ = view
         if let skin {
@@ -152,6 +169,7 @@ final class CalculatorViewController: NSViewController {
             keyboardCoordinator?.installSkin(newSkinView)
             newSkinView.controlCover = controlCover
         }
+        defaultFace?.placeIndicators(in: nil)
         defaultFace?.removeFromSuperview()
         defaultFace = nil
         view.layer?.backgroundColor = NSColor.black.cgColor
@@ -235,6 +253,7 @@ final class CalculatorViewController: NSViewController {
     }
 
     func cancelKeyboardInput() {
+        qwertyPanel?.resetModifiers()
         if isGX {
             gxPanel?.cancelInput()
             skinView?.resetInput()
@@ -247,10 +266,12 @@ final class CalculatorViewController: NSViewController {
         guard !isGX else { return }
         statusLabel.isHidden = phase != .idle
         controlCover.show(phase)
+        updateKeyboardAvailability()
     }
 
     @objc private func handleControlUserInputLock(_ notification: Notification) {
         userInputLocked = notification.userInfo?["locked"] as? Bool ?? false
+        updateKeyboardAvailability()
         refreshStatus()
     }
 

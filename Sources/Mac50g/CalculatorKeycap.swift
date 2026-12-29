@@ -11,11 +11,13 @@ extension NSColor {
 /// The default keyboard uses upward-positive coordinates. A press moves the key face while keeping the hit area fixed.
 @MainActor
 struct CalculatorKeycap {
-    let key: HP50gKey
+    private let key: HP50gKey?
+    private let finish: Finish
     let title: String
     let left: String?
     let right: String?
     let alpha: String?
+    var primaryScaleLimit = CGFloat.infinity
     static let travel: CGFloat = 1.6
 
     enum Direction: Int {
@@ -54,21 +56,51 @@ struct CalculatorKeycap {
         }
     }
 
-    // Face color is independent of secondary labels. Keys shift from mid-gray to black between reciprocal and divide.
-    private var palette: (tones: [Int], darkInk: Bool) {
-        switch key {
-        case .soft1, .soft2, .soft3, .soft4, .soft5, .soft6:
-            ([0xd4d3d1, 0xb9b8b8, 0xaaa8aa, 0x969598], true)
-        case .up, .down, .left, .right:
-            ([0x99999e, 0xe7e7e8, 0xbdbdc0, 0x9b9b9f, 0xbcb9b8, 0x838387], true)
+    private enum Finish {
+        case silver, disc, function, number, alpha, leftShift, rightShift, enter
+    }
+
+    init(key: HP50gKey, title: String, left: String?, right: String?, alpha: String?) {
+        self.key = key
+        self.title = title
+        self.left = left
+        self.right = right
+        self.alpha = alpha
+        finish = switch key {
+        case .soft1, .soft2, .soft3, .soft4, .soft5, .soft6: .silver
+        case .up, .down, .left, .right: .disc
         case .apps, .mode, .toolbox, .variables, .store, .next,
              .history, .evaluate, .quote, .symbolic, .backspace,
              .power, .squareRoot, .sine, .cosine, .tangent,
-             .exponent, .negate, .variable, .reciprocal:
-            ([0x696b6f, 0x4b4c50, 0x5c5d61, 0x505155], false)
+             .exponent, .negate, .variable, .reciprocal: .function
         case .zero, .one, .two, .three, .four, .five, .six, .seven, .eight, .nine,
-             .decimal, .space, .on, .multiply, .divide, .subtract, .add:
-            ([0x353639, 0x222326, 0x1c1c1e], false)
+             .decimal, .space, .on, .multiply, .divide, .subtract, .add: .number
+        case .alpha: .alpha
+        case .leftShift: .leftShift
+        case .rightShift: .rightShift
+        case .enter: .enter
+        }
+    }
+
+    // The extension uses the same key surfaces and outlined legends, without inventing matrix keys.
+    init(qwerty input: String) {
+        key = nil
+        left = nil
+        right = nil
+        alpha = nil
+        title = ["SPC", "ENTER", "⌫"].contains(input) ? input : "qwerty-" + input
+        if QWERTYLayout.pairs.contains(input) { finish = .silver }
+        else if input == "ENTER" { finish = .enter }
+        else if QWERTYLayout.symbols.contains(input) || input == "⌫" { finish = .function }
+        else { finish = .number }
+    }
+
+    private var palette: (tones: [Int], darkInk: Bool) {
+        switch finish {
+        case .silver: ([0xd4d3d1, 0xb9b8b8, 0xaaa8aa, 0x969598], true)
+        case .disc: ([0x99999e, 0xe7e7e8, 0xbdbdc0, 0x9b9b9f, 0xbcb9b8, 0x838387], true)
+        case .function: ([0x696b6f, 0x4b4c50, 0x5c5d61, 0x505155], false)
+        case .number: ([0x353639, 0x222326, 0x1c1c1e], false)
         case .alpha: ([0x9cdcb0, 0x86cfa3, 0x77b991], true)
         case .leftShift: ([0x96c5ff, 0x80b3f8, 0x70a1e2], true)
         case .rightShift: ([0xffb095, 0xf6977f, 0xdf826b], true)
@@ -143,19 +175,26 @@ struct CalculatorKeycap {
             let center = NSPoint(x: face.maxX - margin - rw * fit / 2, y: legendY)
             result.append(Legend(right, center: center, scale: fit))
         }
-        let y = face.midY - (hasLegendStrip || left == nil ? 0 : 6 * scale)
+        var y = face.midY - (hasLegendStrip || left == nil ? 0 : 6 * scale)
+        // The SVG sheet crops to the ink. Restore the baseline for punctuation on single-label keys.
+        switch title {
+        case "qwerty-_", "qwerty-,": y -= 6 * scale
+        case "qwerty-\"\"", "qwerty-''": y += 5 * scale
+        default: break
+        }
         if let alpha {
             let center = NSPoint(x: face.maxX - margin - 5 * scale, y: y)
             result.append(Legend("alpha-\(alpha)", center: center, scale: scale))
         }
         let room = available - (alpha == nil ? 0 : 26 * scale)
         let center = NSPoint(x: face.midX, y: y)
-        result.append(Legend(title, center: center, scale: min(scale, room / max(1, Legend.width(title)))))
+        result.append(Legend(title, center: center, scale: min(primaryScaleLimit, scale, room / max(1, Legend.width(title)))))
         return result
     }
 
     private func geometry(in bounds: NSRect, travel: CGFloat) -> (scale: CGFloat, backing: NSRect, face: NSRect) {
-        let scale = min(bounds.height / 55, bounds.width / 86, 1.45)
+        // A ten-column letter row has half the normal key pitch and no secondary legends.
+        let scale = min(bounds.height / 55, bounds.width / (key == nil ? 43 : 86), 1.45)
         var backing = bounds.insetBy(dx: 1.7, dy: 1.5)
         backing.origin.y += 3.4
         backing.size.height -= 3.4
@@ -199,12 +238,14 @@ struct CalculatorKeycap {
 
         let name: String
         let frame: NSRect
+        let scale: CGFloat
         var image: NSImage? { Self.images[name] }
 
         static func width(_ name: String) -> CGFloat { (images[name]?.size.width ?? 0) / 10 }
 
         init(_ name: String, center: NSPoint, scale: CGFloat) {
             self.name = name
+            self.scale = scale
             let size = Self.images[name]?.size ?? .zero
             let w = size.width * scale / 10
             let h = size.height * scale / 10

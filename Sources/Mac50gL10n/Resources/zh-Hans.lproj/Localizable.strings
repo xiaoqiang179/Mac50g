@@ -41,6 +41,7 @@
 "menu.registers" = "Saturn 寄存器";
 "menu.view" = "显示";
 "menu.printer" = "HP 82240B 打印机";
+"menu.keyboard" = "QWERTY 键盘";
 "menu.assistant" = "AI 助手";
 "menu.stop" = "停止 AI 任务";
 "menu.show" = "显示%@";

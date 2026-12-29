@@ -49,7 +49,7 @@ struct CalculatorFaceTests {
             #expect(face.bounds.contains(group))
             #expect(!group.intersects(face.indicators.frame) && group.maxY <= lcd.frame.minY)
             let root = try #require(split.superview)
-            for button in [controls.printer, controls.assistant] {
+            for button in [controls.printer, controls.keyboard, controls.assistant] {
                 let frame = button.convert(button.bounds, to: root)
                 let point = NSPoint(x: frame.midX, y: frame.midY)
                 #expect(!button.isHiddenOrHasHiddenAncestor && button.image != nil)
@@ -244,6 +244,18 @@ struct CalculatorFaceTests {
                 }
             }
             #expect(names.count == 161)
+            let extensionKeys = QWERTYLayout.rows.joined().map { $0 } + "abcdefghijklmnopqrstuvwxyz".map(String.init)
+            for input in extensionKeys {
+                let cap = CalculatorKeycap(qwerty: input)
+                for bounds in [NSRect(x: 0, y: 0, width: 32, height: 31),
+                               NSRect(x: 0, y: 0, width: 50, height: 55)] {
+                    for travel in [0, CalculatorKeycap.travel] {
+                        let legend = try #require(cap.legends(in: bounds, travel: travel).first)
+                        #expect(legend.image != nil && !legend.frame.isEmpty && bounds.contains(legend.frame), "\(input)")
+                        names.insert(legend.name)
+                    }
+                }
+            }
             #expect(names == Set(CalculatorKeycap.Legend.images.keys))
         }
     }

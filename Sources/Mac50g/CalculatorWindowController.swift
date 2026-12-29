@@ -27,6 +27,11 @@ final class CalculatorWindowController: NSWindowController {
         window?.makeKeyAndOrderFront(nil)
         calculatorViewController.focusKeyboard()
     }
+
+    func makeKeyboardPanel() -> WorkspacePanel? {
+        calculatorViewController.makeKeyboardPanel()
+    }
+
     private let sdCardManager = SDCardManager()
     private var registerInspectorWindowController: RegisterInspectorWindowController?
     private var latestRuntimeStatus: EmulatorRuntimeStatus?
@@ -76,6 +81,7 @@ final class CalculatorWindowController: NSWindowController {
     }
 
     private func bindRuntimeStatus() {
+        workspace.keyboardAvailable = session.model == HPEmu48LegacyModel50g
         calculatorViewController.onTakeover = { [weak self] window in self?.onTakeover?(window) ?? false }
         calculatorViewController.permitsManualInput = { [weak self] in self?.permitsManualInput?() ?? true }
         calculatorViewController.onRuntimeStatus = { [weak self] runtime in
