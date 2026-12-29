@@ -79,6 +79,14 @@ export function readSequenceDisplay(value: unknown, expectedInput?: string): Seq
   // verified RPN main screen.
   const header = parseDisplayHeader(body);
   const draft = elements.some(e => !e.key && e.x === 0 && e.y === 64 && e.height === 8 && !/^1:/.test(e.text));
+  // A native panel observation already accounts for focus, overlays and
+  // wrapped levels. Do not infer the active panel from a menu caption.
+  if (result.kind && !expectedInput) {
+    result.main = result.kind === 'mainStack' && !result.focus && !hasUserKeyboard(body) &&
+      header.mode === 'RPN' && menu.length === 6;
+    return result;
+  }
+  // Legacy recordings lack native panel geometry.
   const dialog = softkeys.some(s => /^(?:CANCL|CANCEL|OK|YES|NO)$/.test(s));
   const stackLayout = header.mode === 'RPN' && !!header.angle && !!header.base &&
     /^\{[^}\n]+\}/m.test(body) && /^1:/m.test(body) && !/\bPRG\b|\bError\s*:/i.test(body) &&

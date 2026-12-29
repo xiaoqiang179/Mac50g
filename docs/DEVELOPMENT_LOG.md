@@ -1726,3 +1726,9 @@ Append corrections with a clear reference to the original claim. See the
 - Track rejected actions and the available tool contract in the current task. Feed back safe schema information and retain each failure. Stop automatic resubmission when nothing material changed. A new device observation or a different proposal can still make progress.
 - Move renewal to the point of actual work. Discard transport identifiers and narration when comparing rejected actions. Keep the comparison key out of the model transcript and logs.
 - An intercepted SDK transport reproduced the unavailable-tool failure on the matrix request. It stopped after the initial request and a distinct corrective request with no side effects or renewal prompt. All 67 targeted interaction, budget and provider tests passed offline.
+
+## 2026-12-29 — 0795 — R2 preserve stable device observations independently of LCD visibility
+
+- Decode a complete two-sample RPL capture even when LCD recognition is missing or obscured. Preserve the identities locally and expose provisional values separately from the confirmed user stack. Never use them to verify a result or populate confirmed level history.
+- Use native panel geometry for visibility and keep user key remapping as a separate safety condition. An unknown frame cannot certify a completed operation.
+- All 39 focused TypeScript checks passed, including unreadable pixels, a real panel classification, identical pixels with changed object bytes and invalid raw layers.

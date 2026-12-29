@@ -52,6 +52,8 @@ export interface SequenceObservation {
   device?: Device;
   frame: SequenceDisplay | null;
   paper: PaperSnapshot | null;
+  // Unconfirmed device RAM is never a substitute for visible RPN operands.
+  deviceStack?: SequenceStack;
   stack: SequenceStack | null;
   identities: string[];
   nibbleCounts: number[];
@@ -96,9 +98,7 @@ function decode({ frame, paper, objects, issue, device, stamp, shutdownIdentitie
   // An off calculator has no verifiable main screen. Use its summary only for
   // review and wake checks, never as a decoded stack.
   if (shutdownIdentities) return { ...failure('shutdown'), identities: shutdownIdentities, paper, device };
-  // The host identity also protects menu, form and editor observations. Their
-  // underlying stack bytes must not be presented as a visible stack.
-  if (!objects || (!frame?.main && !frame?.verifiedEntry) || issue === 'entry_mismatch') {
+  if (!objects) {
     return { ...failure(issue!), frame, paper, device, ...(stamp && { stamp }) };
   }
   // Compare both snapshots byte for byte before decoding. Keep raw identities local for cross-step checks.
@@ -107,7 +107,12 @@ function decode({ frame, paper, objects, issue, device, stamp, shutdownIdentitie
   const levels = objects.map((value, i) => ({
     level: i + 1, ...(decodeStackObject(value) ?? { type: 'unknown' as const, value: null }),
   }));
-  return { frame, paper, identities, nibbleCounts, stack: { depth: levels.length, levels }, issue, device, ...(stamp && { stamp }) };
+  // Preserve complete observations and their identities even under a popup.
+  // Only the visible projection can feed task verification or object history.
+  const captured = { depth: levels.length, levels };
+  const visible = (frame?.main || frame?.verifiedEntry) && issue !== 'entry_mismatch';
+  return { frame, paper, identities, nibbleCounts, issue, device, ...(stamp && { stamp }),
+    ...(visible ? { stack: captured } : { stack: null, deviceStack: captured }) };
 }
 
 function state(s: Status | null, passive: boolean, power?: ReadOptions['power']) {

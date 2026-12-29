@@ -18,6 +18,7 @@ export function observedScene(scene: SequenceObservation | undefined) {
   const { device, frame, stack, issue } = scene;
   return {
     stack, issue, display: frame?.display ?? null, lcd: frame?.lcd ?? null,
+    ...(scene.deviceStack && { unconfirmedDepth: scene.deviceStack.depth }),
     device: device && { model: device.model, rom: device.rom, modifiers: device.modifiers,
       inputRevision: device.inputRevision, ownerVerified: device.ownerVerified },
   };

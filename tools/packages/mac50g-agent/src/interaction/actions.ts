@@ -16,7 +16,8 @@ const progress = z.strictObject({
   completed: z.array(z.string()), current: z.string(), pending: z.array(z.string()), waiting: z.string().optional(),
 });
 const question = z.strictObject({ question: z.string().trim().min(1) });
-const read = tool('read_calculator', 'Read the live foreground stack, display, mode and physical keyboard without input.', empty);
+const read = tool('read_calculator', 'Read the live foreground stack, display, mode and physical keyboard without input. ' +
+  'Only stack contains confirmed operands. deviceStack is a provisional memory sample and may belong to an editor or dialog.', empty);
 const update = tool('update_progress', 'Show a short public work plan and current progress. Never include private reasoning.', progress);
 const ask = tool('ask_user', 'Pause for clarification, missing information or a decision that changes the goal.', question);
 const invalid = () => ({ data: { error: 'invalid_arguments', inputSent: false } });

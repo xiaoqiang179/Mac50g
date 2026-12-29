@@ -31,6 +31,7 @@ function view(scene: SequenceObservation) {
   const device = scene.device ?? scene.stamp;
   return {
     role: 'foreground', stack, display: frame?.display, issue,
+    ...(scene.deviceStack && { deviceStack: { ...scene.deviceStack, visibility: 'unconfirmed' as const } }),
     kind: frame?.kind, visibleText: frame?.visibleText, softKeyStates: frame?.softKeyStates,
     mode: parseDisplayHeader(frame?.display?.text ?? ''),
     focus: frame?.focus, modifiers: device?.modifiers, inputRevision: device?.inputRevision,
@@ -62,7 +63,8 @@ function live(scene: SequenceObservation) {
 function sameState(a: SequenceObservation, b: SequenceObservation) {
   const version = (scene: SequenceObservation) => {
     const stamp = scene.device ?? scene.stamp;
-    return [stamp?.sessionID, stamp?.inputRevision, stamp?.modifiers, scene.identities, scene.paper, scene.frame?.pixels];
+    return [stamp?.sessionID, stamp?.inputRevision, stamp?.modifiers, scene.identities, scene.paper,
+      scene.frame?.pixels, scene.frame?.kind, scene.frame?.focus, scene.frame?.main];
   };
   return isDeepStrictEqual(version(a), version(b));
 }
@@ -147,7 +149,8 @@ export class Foreground {
   private lastEffect?: SequenceObservation;
   private unfinished = false;
   get verified() {
-    return !!this.lastEffect && !!this.latest && this.latest.frame?.kind !== 'error' && !this.unfinished && !this.uncertain &&
+    return !!this.lastEffect && !!this.latest && this.latest.frame?.kind !== 'error' &&
+      this.latest.frame?.kind !== 'unknown' && !this.unfinished && !this.uncertain &&
       !this.declined && sameState(this.lastEffect, this.latest);
   }
   lastRead?: ReturnType<typeof view>;
