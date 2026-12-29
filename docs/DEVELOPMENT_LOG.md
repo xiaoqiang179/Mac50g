@@ -1818,3 +1818,9 @@ Append corrections with a clear reference to the original claim. See the
 - Record the observed performance of scripted interactive and direct execution, the distinction between message bytes and tokens, the protected-state scope and when separate consent remains necessary. R5–R7 are still paused.
 - Tools checks passed across 521 agent, 98 web, 19 MCP, 30 shared and 205 evaluation tests. Default Swift tests and focused ROM tests covered the control service, protected data, takeover, preview and guarded prefixes. The rebuilt app passed package verification and the isolated native sidecar test.
 - Checked 104 documents, 808 local links and 201 fragments. No user calculator or live model was used for execution tests.
+
+## 2026-12-29 — 0811 — Route QWERTY characters through the manual keyboard pipeline
+
+- Derive letter and symbol contacts from the 50g face in QWERTYInput. HP50gStroke, KeyboardInputPipeline and EmulatorSession resolve prefixes from fresh idle LCD annunciators, then send ordinary matrix edges. CalculatorReadback counts this as manual input. The control lock cancels queued user strokes without supplying control receipts.
+- Checked the Emu48+ KML press and release path and the 2.15 ROM. Repeated contacts missed at 60 ms breaks in an isolated probe. Use 60 ms holds and 90 ms breaks in calculator time, with a bounded prefix count and a busy timeout.
+- HP50gStrokeTests and KeyboardInputPipelineTests passed. QWERTYInputTests covered every key label and both cases. The isolated ROM test passed after waiting for the real DEC stack header instead of an absent RPN label. Confirmed paired matrix edges, the LCD and the stored string `QQw :_,#→=<>` after a pending ALPHA, a repeated letter and a deletion. The panel and focus integration follow separately.

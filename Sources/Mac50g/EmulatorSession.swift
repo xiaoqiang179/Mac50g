@@ -609,6 +609,10 @@ final class EmulatorSession {
         worker.enqueueKey(key, pressed: pressed, source: source ?? "native/\(key.rawValue)")
     }
 
+    func enqueueUserStroke(_ stroke: HP50gStroke) {
+        worker.enqueueUserStroke(stroke)
+    }
+
     func setMatrixKey(output: Int, input: Int, pressed: Bool, source: String? = nil) {
         worker.enqueueMatrixKey(output: output, input: input, pressed: pressed,
                                 source: source ?? "matrix/\(output)/\(input)")
@@ -1174,6 +1178,13 @@ private final class Emu48Worker: @unchecked Sendable {
         guard !isRetired, modelInfo?.model == HPEmu48LegacyModel50g else { return }
         inputMailbox.append(.change(source: source, targets: KeyboardMatrixKey.targets(for: key),
                                     pressed: pressed))
+    }
+
+    func enqueueUserStroke(_ stroke: HP50gStroke) {
+        stateLock.withLock {
+            guard !retired, runLoopActive, modelInfo?.model == HPEmu48LegacyModel50g else { return }
+            inputMailbox.append(.userStroke(stroke))
+        }
     }
 
     func enqueueMatrixKey(output: Int, input: Int, pressed: Bool, source: String) {
@@ -1745,7 +1756,13 @@ private final class Emu48Worker: @unchecked Sendable {
     private func processKeyboardInput(
         _ commands: [KeyboardInputCommand], at now: TimeInterval, speedMultiplier: Double
     ) {
-        let output = keyboardInput.process(commands, at: now, speedMultiplier: speedMultiplier)
+        let output = keyboardInput.process(commands, at: now, speedMultiplier: speedMultiplier) {
+            // A rendered frame can lag behind the preceding ALPHA or Shift contact.
+            var state = HPEmu48LegacyProbeState()
+            hpemu48_legacy_probe_copy_state(&state)
+            guard state.shutdown != 0, self.captureLCDFrame() != nil, self.lastLCDDisplayOn else { return nil }
+            return self.lastAnnunciators & 7
+        }
         inputProgress.record(commands, output: output)
         applyMatrixChanges(output.changes)
         stateLock.withLock {

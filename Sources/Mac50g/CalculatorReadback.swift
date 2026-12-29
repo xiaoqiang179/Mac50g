@@ -39,6 +39,7 @@ struct ControlInputProgress: Codable, Sendable {
             switch command {
             case let .change(_, _, pressed): return pressed
             case let .tap(tap): return tap.identifier != 0
+            case .userStroke: return true
             case .cancel, .cancelControl, .cancelUser: return false
             }
         }) { interference += 1 }

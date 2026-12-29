@@ -16,6 +16,7 @@ public struct KeyboardTapRequest: Sendable {
 public enum KeyboardInputCommand: Sendable {
     case change(source: String, targets: Set<KeyboardMatrixKey>, pressed: Bool)
     case tap(KeyboardTapRequest)
+    case userStroke(HP50gStroke)
     /// Release all sources and discard unapplied keys in this batch.
     case cancel
     /// Release AI taps and `control/` sources only. Pending user keys in the same batch still apply.
@@ -39,6 +40,7 @@ public struct KeyboardInputPipeline: Sendable {
     private var inputState = KeyboardInputState()
     private var pendingTaps: [KeyboardTapRequest] = []
     private var activeTap: (request: KeyboardTapRequest, releaseAt: TimeInterval)?
+    private var strokes = UserStrokeQueue()
     /// Anchor conversion at the previous process call and scale the elapsed wall time by the current speed.
     private var lastWallTime: TimeInterval?
     private var machineNow: TimeInterval = 0
@@ -46,7 +48,7 @@ public struct KeyboardInputPipeline: Sendable {
     public init() {}
 
     public var hasPendingTaps: Bool {
-        activeTap != nil || !pendingTaps.isEmpty
+        activeTap != nil || !pendingTaps.isEmpty || strokes.isPending
     }
 
     // Held chords and matrix bits awaiting their minimum hold time also affect the next frame.
@@ -56,7 +58,7 @@ public struct KeyboardInputPipeline: Sendable {
 
     public mutating func process(
         _ commands: [KeyboardInputCommand], at now: TimeInterval,
-        speedMultiplier: Double = 1.0
+        speedMultiplier: Double = 1.0, readModifiers: () -> UInt8? = { nil }
     ) -> KeyboardInputOutput {
         advanceClock(to: now, speedMultiplier: speedMultiplier)
         var changes: [KeyboardMatrixChange] = []
@@ -71,6 +73,7 @@ public struct KeyboardInputPipeline: Sendable {
             let next = commands.index(after: index)
             switch command {
             case .cancel:
+                strokes = UserStrokeQueue()
                 failQueuedTaps(commands[cursor..<index], tapResults: &tapResults)
                 failOutstandingTaps(&tapResults)
                 changes += inputState.cancel()
@@ -82,11 +85,12 @@ public struct KeyboardInputPipeline: Sendable {
                 changes += inputState.cancelSources { isAIKeyboardSource($0) }
                 cursor = next
             case .cancelUser:
+                strokes = UserStrokeQueue()
                 changes += apply(
                     commands[cursor..<index], preserving: .ai, tapResults: &tapResults)
                 changes += inputState.cancelSources { !isAIKeyboardSource($0) }
                 cursor = next
-            case .change, .tap:
+            case .change, .tap, .userStroke:
                 break
             }
             index = next
@@ -98,6 +102,8 @@ public struct KeyboardInputPipeline: Sendable {
                 changes += applyChange(source: source, targets: targets, pressed: pressed)
             case .tap(let tap):
                 enqueue(tap, tapResults: &tapResults)
+            case .userStroke(let stroke):
+                strokes.enqueue(stroke, at: machineNow)
             case .cancel, .cancelControl, .cancelUser:
                 break
             }
@@ -115,13 +121,17 @@ public struct KeyboardInputPipeline: Sendable {
             self.activeTap = nil
         }
 
-        if activeTap == nil, !pendingTaps.isEmpty {
+        if activeTap == nil, !strokes.isHolding, !pendingTaps.isEmpty {
             let tap = pendingTaps.removeFirst()
             changes += inputState.change(
                 source: "tap/\(tap.identifier)", targets: tap.targets, pressed: true,
                 at: machineNow
             )
             activeTap = (tap, machineNow + max(tap.holdDuration, inputState.minimumHold))
+        }
+
+        if strokes.isPending {
+            changes += strokes.advance(at: machineNow, state: &inputState, readModifiers: readModifiers)
         }
 
         return KeyboardInputOutput(changes: changes, tapResults: tapResults)
@@ -196,6 +206,8 @@ public struct KeyboardInputPipeline: Sendable {
                 case .ai:
                     enqueue(tap, tapResults: &tapResults)
                 }
+            case .userStroke(let stroke):
+                if case .user = preserving { strokes.enqueue(stroke, at: machineNow) }
             case .cancel, .cancelControl, .cancelUser:
                 break
             }
