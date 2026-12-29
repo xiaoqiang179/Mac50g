@@ -39,6 +39,7 @@ fail() {
     exit 1
 }
 
+[[ -z "${MAC50G_SATURNCORE_PATH:-}" ]] || fail "Unset MAC50G_SATURNCORE_PATH before packaging Mac50g."
 [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || \
     fail "Use one to three numeric version components, such as 1.2.3."
 [[ "$BUILD_NUMBER" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || \

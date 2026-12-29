@@ -29,8 +29,9 @@ verification, documentation, and Git. These decisions directly shape the target 
    drawing, responder chain, drag and drop, and panels. App sources must never import SwiftUI.
 2. **Headless emulation core.** Put CPU and device emulation in a cross-platform C/C++ library
    independent of AppKit.
-3. **Stable runtime C ABI.** Swift accesses the running emulator only through the public interface in
-   `Emu48LegacyCore.h`. AppKit controllers must never depend directly on Emu48 internals.
+3. **Stable runtime C ABI.** The default runtime and every saved document use
+   `Emu48LegacyCore.h`. A local HP 50g pilot may use the SaturnCore CalculatorCore
+   public C ABI through the host. AppKit controllers never access core internals.
    The early `HPEmuCore` is a frozen test comparator. Do not port new CPU, MMU, IO, Flash, or
    device behavior into it.
 4. **Deterministic execution.** The core runs for a requested cycle budget. The host manages
@@ -40,7 +41,8 @@ verification, documentation, and Git. These decisions directly shape the target 
    modification notices.
 6. **One instance first.** Emu48 relies heavily on global state. The first milestone supports
    one calculator window. Enable multiple instances only after `Emu48LegacyCore` has moved every
-   piece of state into an explicit machine context.
+   piece of state into an explicit machine context. The temporary SaturnCore
+   session may suspend one legacy session in the same window. Only one runs at a time.
 
 ## 3. Target architecture
 
@@ -65,6 +67,31 @@ or reduce it to a facade with no duplicate implementation.
 
 The UI consumes immutable framebuffer snapshots and turns input into queued calculator matrix
 events. It must never read or modify CPU registers directly.
+
+### SaturnCore pilot
+
+The optional SwiftPM integration uses only the local CalculatorCore product.
+Prove the headless consumer before enabling an AppKit switch. A temporary
+HP 50g 2.15 session starts cold from verified ROM bytes and owns its own
+worker, keyboard, device time and display. Keep existing documents, recovery,
+printer, SD, control and assistant features on the legacy side. Do not transfer
+snapshots, read legacy globals from a pilot session or change the default.
+The [project plan](../PROJECT_PLAN.md) tracks what has been verified.
+
+For an authorized checkout, set `MAC50G_SATURNCORE_PATH` to the absolute
+local SaturnCore package directory (verified at 4c2077c). Leave it unset
+for ordinary builds and releases. Set `HP50G_ROM` to the local 2.15 packed
+image for the headless test. Keep separate SwiftPM scratch paths for the
+two configurations.
+
+```sh
+swift test --scratch-path .build/pilot --no-parallel --filter SaturnMachineTests
+```
+
+The adapter uses the existing HP 50g host key contacts, consumes tone
+events and distinguishes sleeping device time from CPU cycles. Comparing
+the pilot and legacy runtimes does not authorize publishing the private
+checkout. The DMG script rejects a pilot environment.
 
 ## 4. Source mapping
 

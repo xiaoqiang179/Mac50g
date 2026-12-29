@@ -19,7 +19,9 @@ entry and actual editor and menu work on the isolated HP 50g ROM.
 **Emulator.** Follow the [emulator plan](emulator/EMULATOR_PLAN.md#9-current-work). Phases 0 and 1 are
 complete. One window can switch between 50g documents and 48GX documents without external
 cards. The 48SX and 49G currently support configuration queries only. `Emu48LegacyCore`
-runs the emulator. `HPEmuCore` remains a frozen test reference.
+is the default runtime. `HPEmuCore` remains a frozen test reference.
+The [local SaturnCore pilot](emulator/EMULATOR_PLAN.md#saturncore-pilot)
+has a separate Swift consumer for the HP 50g 2.15 image.
 
 The [phase 0–8 deliverables and acceptance criteria](emulator/EMULATOR_PLAN.md#5-phases-and-acceptance-criteria)
 are part of this plan. Consult the relevant phase when working on it. Use the

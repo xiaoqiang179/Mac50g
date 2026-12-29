@@ -1849,3 +1849,9 @@ Append corrections with a clear reference to the original claim. See the
 - `tools/legacy-trace/smoke-test.sh` verified a two-step register and return-stack trace byte for byte, argument rejection, both upper bounds, early shutdown and the instruction-start PC guard. The trace tool used no firmware.
 - The default serial Swift test run reported 578 cases with 57 optional checks skipped and no failures. The Mac50g executable built in an isolated scratch directory. The running application and its bundle were left untouched.
 - Supply complete instructions. The public ABI cannot distinguish a truncated final instruction from its zero-filled fetch padding.
+
+## 2026-12-30 — 0816 — Exercise SaturnCore through an opt-in Swift host
+
+- Added a local SwiftPM path option, the CalculatorCore C ABI adapter and a downstream test target. The normal graph has no SaturnCore dependency. The DMG entry point rejects the option. Both the sandbox and the pilot use the same packed 2.15 digest check. Recorded the temporary-session exception in the emulator plan before UI activation.
+- With SaturnCore 4c2077c and local HP 50g ROM 2.15, the three headless tests passed. Verified cold boot, ordered contacts, timer and ON wake, 4 ENTER 3 + through 20,046,107 CPU cycles, depth-one integer 7, tone delivery, inspection, isolation, errors and destruction. Inspected the raw recovery, HOME and result displays. No ROMs or frames were added.
+- Built both package configurations in separate scratch directories. Verified the legacy symbol in both apps and CalculatorCore only in the pilot, with no SaturnCore printer or aggregate symbols. The default serial suite passed with 57 optional XCTest skips. Documentation links passed. The language check reported 13 existing findings in three unchanged agent interaction files. No AppKit pilot or distribution check is claimed here.

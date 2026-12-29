@@ -9,6 +9,12 @@ package enum CalculatorROM {
         case modelMismatch
     }
 
+    // Only the unmodified packed Q image qualifies for the isolated 2.15 paths.
+    package static func isHP50g215(_ data: Data) -> Bool {
+        data.count == 2 << 20 && MachineStateStore.hexDigest(of: data) ==
+            "b01c13e24a692f35e6087106d58ec205b4696d5b5e35d57f8f94015f8bb1f1ca"
+    }
+
     package static func detectModel(
         at url: URL,
         declaredModel: HPEmu48LegacyModel? = nil

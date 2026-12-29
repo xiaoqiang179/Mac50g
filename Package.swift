@@ -9,6 +9,13 @@ let appLinkerSettings: [LinkerSetting] = {
     return [.unsafeFlags(["-Xclang-linker", "-isysroot", "-Xclang-linker", sdk])]
 }()
 
+// Only an explicit local development build can resolve the private checkout.
+let saturnPath = Context.environment["MAC50G_SATURNCORE_PATH"] ?? ""
+let pilotSettings: [SwiftSetting] = saturnPath.isEmpty ? [] : [.define("MAC50G_SATURNCORE")]
+let pilotDependency: [Target.Dependency] = saturnPath.isEmpty ? [] : [
+    .product(name: "CalculatorCore", package: "SaturnCore")
+]
+
 let package = Package(
     name: "Mac50g",
     defaultLocalization: "en",
@@ -19,6 +26,7 @@ let package = Package(
         .executable(name: "Mac50g", targets: ["Mac50g"]),
         .executable(name: "HP50gFontExtractor", targets: ["HP50gFontExtractor"])
     ],
+    dependencies: saturnPath.isEmpty ? [] : [.package(name: "SaturnCore", path: saturnPath)],
     targets: [
         .target(
             name: "Emu48LegacyCore",
@@ -39,8 +47,9 @@ let package = Package(
         ),
         .target(
             name: "Mac50gHost",
-            dependencies: ["Emu48LegacyCore", "HP82240Core"],
-            path: "Sources/Mac50gHost"
+            dependencies: ["Emu48LegacyCore", "HP82240Core"] + pilotDependency,
+            path: "Sources/Mac50gHost",
+            swiftSettings: pilotSettings
         ),
         .target(
             name: "Mac50gL10n",
@@ -56,6 +65,7 @@ let package = Package(
             dependencies: ["Emu48LegacyCore", "Mac50gHost", "Mac50gAIAssistant", "Mac50gL10n"],
             path: "Sources/Mac50g",
             resources: [.embedInCode("Indicators"), .embedInCode("KeyLegends.svg")],
+            swiftSettings: pilotSettings,
             linkerSettings: appLinkerSettings
         ),
         .executableTarget(
@@ -90,7 +100,8 @@ let package = Package(
         ),
         .testTarget(
             name: "Mac50gAppTests",
-            dependencies: ["Mac50g", "Mac50gHost", "Mac50gL10n", "Mac50gAIAssistant"]
+            dependencies: ["Mac50g", "Mac50gHost", "Mac50gL10n", "Mac50gAIAssistant"],
+            swiftSettings: pilotSettings
         ),
         .testTarget(
             name: "Mac50gAIAssistantTests",
@@ -99,3 +110,7 @@ let package = Package(
         )
     ]
 )
+
+if !saturnPath.isEmpty {
+    package.targets.append(.testTarget(name: "SaturnPilotTests", dependencies: ["Mac50gHost"]))
+}

@@ -22,8 +22,7 @@ struct CalculatorSessionIdentity: Codable, Sendable {
 
     // Check loaded bytes including patches against the isolated 2.15 baseline. Ignore filename and model guesses.
     static func isHP50g215(model: HPEmu48LegacyModel, packedROM: Data) -> Bool {
-        let baseline = "b01c13e24a692f35e6087106d58ec205b4696d5b5e35d57f8f94015f8bb1f1ca"
-        return model == HPEmu48LegacyModel50g && MachineStateStore.hexDigest(of: packedROM) == baseline
+        model == HPEmu48LegacyModel50g && CalculatorROM.isHP50g215(packedROM)
     }
 }
 
