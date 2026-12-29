@@ -1777,3 +1777,9 @@ Append corrections with a clear reference to the original claim. See the
 - Pause R5–R7. Track execution efficiency and real device boundaries separately from model behavior. The live baseline used 33 requests and required 25 manual decisions despite automatic task approval.
 - Require the interactive editor and menu path as well as whole-object entry in isolated tests. Keep deliberate side effects subject to explicit review and preserve takeover.
 - Checked 104 documents, 804 local links and 201 fragments without errors.
+
+## 2026-12-29 — 0804 — Compare protected device data at the worker boundary
+
+- Capture an optional local digest of the validated 2.15 HOME memory, current directory pointers and system and user flags alongside the display and stack. Unknown mappings, incomplete objects and mounted cards cannot supply protection evidence. Avoid scanning user memory on routine display polling.
+- Four isolated checks and 37 RPL checks passed. A copied program replaced a variable while leaving the stack and printer unchanged. The digest detected the replacement and the original machine retained its value. Ordinary editing and navigation preserved the digest.
+- The digest is a local integrity check. It cannot enumerate variables or prove all external state. R5 remains paused.

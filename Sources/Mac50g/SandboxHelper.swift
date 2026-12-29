@@ -249,7 +249,7 @@ final class SandboxHelper {
             session.stop()
             paused = true
         }
-        let readback = sample ?? session.copyCalculatorReadback()
+        let readback = sample ?? session.copyCalculatorReadback(includingProtection: copied)
         guard readback.identity?.id == route.sessionID else { throw SandboxError.wrongSession }
         sequence += 1
         return SandboxObservation(route: route, sequence: sequence, readback: readback,

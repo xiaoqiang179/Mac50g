@@ -67,6 +67,8 @@ struct CalculatorReadback: Codable, Sendable {
     var modifiers: UInt8?
     var inputProgress: ControlInputProgress?
     var status: Status?
+    // Local preview evidence only. Missing evidence cannot prove an unchanged machine.
+    var protectedState: String?
 
     /// Keep the frame and its timing and display metadata at the same worker boundary.
     struct Status: Codable, Equatable, Sendable {

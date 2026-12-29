@@ -725,6 +725,10 @@ final class EmulatorSession {
         worker.copyCalculatorReadback()
     }
 
+    nonisolated func copyCalculatorReadback(includingProtection: Bool) -> CalculatorReadback {
+        worker.copyCalculatorReadback(includingProtection: includingProtection)
+    }
+
     nonisolated func readStackLevel(
         _ level: UInt32,
         capacity: Int
@@ -1811,7 +1815,7 @@ private final class Emu48Worker: @unchecked Sendable {
         performControlQuery(or: nil) { self.captureLCDFrame() }
     }
 
-    func copyCalculatorReadback() -> CalculatorReadback {
+    func copyCalculatorReadback(includingProtection: Bool = false) -> CalculatorReadback {
         // No next ROM instruction, keyboard event, or paper queue update can run inside this closure.
         performControlQuery(or: .unavailable) {
             var state = HPEmu48LegacyProbeState()
@@ -1825,19 +1829,25 @@ private final class Emu48Worker: @unchecked Sendable {
             )
             // ANNCTRL’s low three bits are left Shift, right Shift, ALPHA. Never reuse a frame after capture fails.
             let pixels = self.captureLCDFrame()
+            let identity = loaded ? self.stateLock.withLock { self.controlIdentity } : nil
+            // The same mailbox query binds protection to the stack and LCD.
+            // Routine display and keyboard polling never scans user memory.
+            let protection = includingProtection && !pending && identity?.rom == "2.15"
+                ? CalculatorProtection.capture(state: state) : nil
             return CalculatorReadback(
                 stack: stack,
                 pixels: pixels,
                 paper: self.printerPipeline?.readPaperForControl(
                     maximumBytes: CalculatorReadback.maximumPaperBytes
                 ) ?? .unavailable,
-                identity: loaded ? self.stateLock.withLock { self.controlIdentity } : nil,
+                identity: identity,
                 modifiers: loaded && pixels != nil ? self.lastAnnunciators & 0x07 : nil,
                 inputProgress: loaded ? self.inputProgress : nil,
                 status: loaded && pixels != nil ? .init(
                     cpuIdle: state.shutdown != 0, keyboardPending: pending, cycles: state.cycles,
                     displayOn: self.lastLCDDisplayOn, contrast: self.lastLCDContrast, annunciators: self.lastAnnunciators
-                ) : nil
+                ) : nil,
+                protectedState: protection
             )
         }
     }
