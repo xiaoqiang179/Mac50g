@@ -1771,3 +1771,9 @@ Append corrections with a clear reference to the original claim. See the
 - Describe the current proposal, display, local measurement, authorization and wake paths. Document how to repeat the two new end-to-end exercises. Keep variable-level validation, setting recovery and live model quality in R5–R7.
 - The complete tools type check and 862 tests passed with the optional foreground scenarios enabled. The default Swift suite passed. Additional ROM checks covered screen geometry, preview, takeover and undo. All six interactive ROM scenarios and the isolated built sidecar passed.
 - Rebuilt and verified the development app. No live model calls were made. Temporary copies add local latency. ALPHA names and unbounded effects still need a manual decision because a stack receipt alone cannot prove their persistent effects.
+
+## 2026-12-29 — 0803 — Prioritize Auto-run, predictable batches and working context
+
+- Pause R5–R7. Track execution efficiency and real device boundaries separately from model behavior. The live baseline used 33 requests and required 25 manual decisions despite automatic task approval.
+- Require the interactive editor and menu path as well as whole-object entry in isolated tests. Keep deliberate side effects subject to explicit review and preserve takeover.
+- Checked 104 documents, 804 local links and 201 fragments without errors.

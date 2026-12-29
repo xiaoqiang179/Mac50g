@@ -53,7 +53,7 @@ The 2026-12-29 revision retains the eight decisions above. It supersedes
 implementation constraints that linked screen recognition, input permission
 and device evidence. Baseline `b751771` hid a readable stack and sent 56
 identical correction requests after a wake. R1–R4 now run in the app.
-R5–R7 remain open. Local ROM tests use scripted decisions and cannot
+R5–R7 are paused. Local ROM tests use scripted decisions and cannot
 establish how often a live model will independently complete a task.
 
 | Stage | Work and acceptance criteria |
@@ -70,6 +70,35 @@ Retain the original requests in regression fixtures. Vary object shape, stack
 depth, focus and timing. Never encode the example, a recovery sequence or a
 catalog of command effects in the product. Treat a stable device state,
 the visibility of a particular object and permission to modify it as distinct facts.
+
+### Execution efficiency plan
+
+The 2026-12-29 execution review supersedes the earlier restriction to one
+unmodified contact on the main stack. The real run at baseline `9180a90`
+used 33 model requests, 25 manual decisions and 75 contacts in 249.846 seconds.
+It succeeded, but every one of its 22 foreground batches required manual
+review. The previous direct-entry exercise missed the interactive path.
+
+1. **Auto-run.** Bind ordinary effects to one task grant across stable device,
+   editor and menu transitions. Measure effects locally. Preserve separate
+   consent for irreversible output, destructive changes, unbounded effects,
+   unresolved prior input, wake and budget renewal. A screen name, command
+   string or model assertion alone never confers permission.
+2. **Batch execution.** Submit known data and predictable gestures together.
+   Observe locally and return at a real decision or an unexpected change.
+   Match the current machine, focus, accepted prefix and paper, and stop
+   immediately on takeover. Teach the general tool contract without embedding
+   task-specific answers or key sequences.
+3. **Working context.** Preserve the user goal, current device, recent
+   evidence, unresolved issues and provider replay pairs. Compact older tool
+   output, keep exact history retrievable and avoid repeated keyboard,
+   screenshot and manual payloads. Report actual spend separately from estimates.
+
+Use the original request and varied alternatives for regressions. Target
+3–5 model decisions and under 30 seconds for the direct calculation, with
+zero manual reviews of ordinary work in Auto-run. Record actual results for
+the interactive path as well. Distinguish local ROM timing, approval time and
+model latency. Offline scripted tests alone cannot establish live performance.
 
 ### Interactive implementation
 
