@@ -1909,3 +1909,13 @@ Append corrections with a clear reference to the original claim. See the
   renders at widths of 360, 380, and 500 points. Inspected the blank and fed
   frames offscreen. The Mac50g build and serial Swift suite passed with 521
   XCTest and 199 Swift Testing cases passed and 57 optional XCTest skips.
+
+## 2026-12-30 — 0822 — Prefer booted simulators for app launch verification
+
+- Updated AGENTS.md and PROJECT_CONVENTIONS.md to prefer an already booted
+  simulator compatible with the app target and record the launch destination.
+  The native AppKit target uses the existing macOS launch path.
+- Confirmed that an iPhone 18 Pro running iOS 27.3 was booted and that the
+  Mac50g bundle targets macOS. `script/build_and_run.sh --verify` rebuilt the
+  native bundle, launched it with an isolated HP 50g and verified an LCD dump.
+  Documentation links and whitespace checks passed.

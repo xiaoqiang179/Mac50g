@@ -1,6 +1,6 @@
 # Mac50g project conventions
 
-Last updated 2026-12-28
+Last updated 2026-12-30
 
 These rules govern development. The [project plan](PROJECT_PLAN.md) defines product scope,
 milestones, and acceptance criteria. The [development log](DEVELOPMENT_LOG.md) records
@@ -85,6 +85,12 @@ what actually changed and what was verified.
    risks in the development log.
 7. **Apply the acceptance criteria.** Mark a phase complete only when its features,
    tests, runtime checks, and documentation meet the [project plan](PROJECT_PLAN.md).
+8. **Prefer an already booted compatible simulator.** For app launch verification,
+   check the available booted simulators against the app target. Install and launch the
+   current build on a compatible booted simulator before choosing another destination.
+   Verify the launch and record the destination used. For the native AppKit target, use
+   the [macOS build and run script](../script/build_and_run.sh) and preserve active user
+   sessions.
 
 ## 4. Engineering language and records
 

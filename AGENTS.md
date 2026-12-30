@@ -58,6 +58,9 @@ Archived plans and to-do lists do not define current work.
   C ABI, worker mailbox, test CLI, or dedicated debug commands. Export actual framebuffers
   through side-effect-free LCD dumps. Avoid relying on coordinate clicks or guesses from
   screenshots as the primary debugging method.
+- For app launch verification, prefer an already booted simulator compatible with the
+  target. Install and launch the current build there and report the destination. Run the
+  AppKit target on macOS and preserve active user sessions.
 - After logic, automated tests, and dump evidence are complete, the user authorizes
   simulated AppKit clicks and key events for final routing checks. Request approval for
   system permissions such as macOS Accessibility when required.
