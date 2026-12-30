@@ -888,3 +888,18 @@ Append corrections with a clear reference to the original claim. See the
   their directory URLs. The documentation link check passed.
 - Next, verify the Git-connected Worker before binding the custom domain.
   Check both languages and downloads over HTTPS before switching public links.
+
+## 2026-12-30 — 0820 — Keep the verified Mac50g hostname in Wrangler
+
+- Connected the production branch to Workers Builds, disabled branch previews
+  and saved `website/*` as the include path. The first build on Node.js 24
+  passed eight tests and published 18 files. Bound `mac50g.sunware.dev` after
+  checking the default Worker URL. Declare the custom domain and retain the
+  default URL in [Wrangler](../website/wrangler.jsonc) for future deployments.
+- All 18 files matched the local build byte for byte over HTTPS on GitHub
+  Pages and both Worker hosts. Verified the English and Chinese screenshots,
+  language switches and download dialogs in a browser. The v0.3.0 release
+  notes and DMG responded successfully. The updated build, eight tests,
+  documentation checks and Wrangler dry run passed.
+- The dashboard warned that it could not fetch GitHub account details.
+  Check the push-triggered build and verify both hostnames again.

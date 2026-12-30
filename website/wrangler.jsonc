@@ -2,6 +2,10 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "mac50g",
   "compatibility_date": "2026-12-17",
+  "workers_dev": true,
+  "routes": [
+    { "pattern": "mac50g.sunware.dev", "custom_domain": true }
+  ],
   "assets": {
     "directory": "./dist"
   }

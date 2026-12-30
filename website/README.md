@@ -30,22 +30,25 @@ The [Wrangler configuration](wrangler.jsonc) publishes only `website/dist/`.
 It needs no Worker script. Keep installers and release notes on GitHub Releases.
 Run `npx wrangler deploy --dry-run` from `website/` to validate the configuration.
 
-Connect the `mac50g` Worker to `xiaoqiang179/Mac50g` in
+The `mac50g` Worker tracks `xiaoqiang179/Mac50g` in
 [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/).
-Use the following settings under **Settings → Build**.
+The following settings live in **Settings → Build**.
 
 | Setting | Value |
 | --- | --- |
 | Production branch | `main` |
+| Preview builds for other branches | Disabled |
 | Root directory | `website` |
 | Build command | `npm run build && npm test` |
 | Deploy command | `npx wrangler deploy` |
 | Build watch paths (include, from the repository root) | `website/*` |
 
-Check all three entry points, screenshots, language links and downloads on the
-Worker's `workers.dev` URL before adding `mac50g.sunware.dev` under
-**Settings → Domains & Routes → Add → Custom Domain**. Repeat the checks over
-HTTPS on the custom domain. Keep GitHub Pages available during the migration.
+Wrangler declares the [custom domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)
+and keeps the [workers.dev URL](https://mac50g.yqsun1999.workers.dev/) available.
+Both serve the same production deployment. After a deployment, check the
+[English homepage](https://mac50g.sunware.dev/), [Chinese page](https://mac50g.sunware.dev/zh/)
+and [English alias](https://mac50g.sunware.dev/en/). Verify the screenshots,
+language links and download dialog on each page.
 
 ## GitHub Pages fallback
 
