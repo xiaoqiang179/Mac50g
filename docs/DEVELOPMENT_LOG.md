@@ -1868,3 +1868,17 @@ Append corrections with a clear reference to the original claim. See the
 - Added SaturnPilotWindowTests with a temporary document and control socket. Elapsed time alone initially accepted a queued frame from the prior key. Waiting for a changed display or indicator, released contacts and sleep fixed the replay. Inspecting the delivered framebuffer and reading the stack independently both confirmed 7 after 4 ENTER 3 + in RPN and DEC. Offscreen and visible AppKit runs matched all 10,480 headless pixels at recovery, HOME and the result. Focus loss released a chord. The next digit appeared once.
 - Verified the paused snapshot and saved file remained identical, the socket disappeared and returned, and the original machine resumed at Memory Clear and accepted F6 to reach HOME. Checked a second cold session, close, cancelled quit, incompatible input and blocked document writes. No user session, live model, physical device or iOS runtime was used.
 - On arm64 macOS 27.3 and Swift 6.4.4 the ordinary suite passed 521 XCTest and 198 Swift Testing cases with 57 optional skips. The trial with both local ROMs passed 577 and 198 with five skips. Separate Calypso and isolated web handoff runs passed two of those five. The Real 48GX skin and two recorded replay fixtures were unavailable. The strengthened resume and hit-testing checks passed in separate offscreen and visible runs. Confirmed the normal executable omits the trial selector and CalculatorCore. Documentation links passed. The same 13 language findings from 0816 and two existing Swift warnings remain.
+
+## 2026-12-30 — 0819 — Prepare the bilingual website for Cloudflare Workers
+
+- Pin Wrangler 4.177.0, select Node.js 24 and serve only `website/dist/` as
+  static assets. Keep the manual GitHub Pages workflow and GitHub Releases.
+  Document the [build and deployment settings](../website/README.md) and
+  ignore local Wrangler state.
+- Test all three entry points at both the domain root and `/Mac50g/`. A clean
+  Node.js 24 install and production build passed all eight tests and the
+  Wrangler deployment dry run. The local Worker served all 18 files byte for
+  byte and redirected both bare language paths and all three index URLs to
+  their directory URLs. The documentation link check passed.
+- Next, verify the Git-connected Worker before binding the custom domain.
+  Check both languages and downloads over HTTPS before switching public links.

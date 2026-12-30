@@ -21,6 +21,7 @@
     "@tailwindcss/vite": "^4.1.11",
     "@vitejs/plugin-react": "^5.0.4",
     "tailwindcss": "^4.1.11",
-    "vite": "^6.4.6"
+    "vite": "^6.4.6",
+    "wrangler": "4.177.0"
   }
 }
