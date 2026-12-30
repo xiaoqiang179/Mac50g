@@ -67,13 +67,15 @@ struct PrinterPaperMotion {
 @MainActor
 final class PrinterPaperView: NSView {
     static let lineHeight: CGFloat = 16
+    private static let headInset: CGFloat = 34
     var paperColor = PrinterPaperColor.classic {
         didSet { if oldValue != paperColor { needsDisplay = true } }
     }
     private var paper = HP82240PaperModel()
     private var leader: CGFloat = 0
     private(set) var head: UInt32 = 0
-    private var inkTop: CGFloat { bounds.maxY - 34 - CGFloat(head) * Self.lineHeight }
+    private var inkTop: CGFloat { bounds.maxY - Self.headInset - CGFloat(head) * Self.lineHeight }
+    private var guideDepth: CGFloat { (Self.headInset + leader) * 0.65 }
     private var detached: (paper: HP82240PaperModel, inkTop: CGFloat)?
     private var frames: Task<Void, Never>?
     private(set) var motion = PrinterPaperMotion()
@@ -203,8 +205,9 @@ final class PrinterPaperView: NSView {
                            ink: CGFloat, torn: Bool = false, release: CGFloat = 0) {
         let top = ink - leader
         guard dirtyRect.maxY > top else { return }
-        // Limit shadows to the area near the drawing region to avoid rendering an entire long roll offscreen.
-        let shape = outline(tape, top: max(top, dirtyRect.minY - 24), torn: torn)
+        // Omit the offscreen shadow without letting a partial redraw shorten the bend at the guide.
+        let shadowStart = min(dirtyRect.minY - 24, bounds.maxY - guideDepth)
+        let shape = outline(tape, top: max(top, shadowStart), torn: torn)
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()
         shadow.shadowColor = NSColor.black.withAlphaComponent(0.23)
@@ -230,7 +233,8 @@ final class PrinterPaperView: NSView {
         let shape = NSBezierPath()
         let left = tape.minX, right = tape.maxX, bottom = bounds.maxY
         let curl = torn ? 0 : min(12, (tape.width - 332) / 2)
-        let depth = min(140, (bottom - top) * 0.65)
+        // A mounted sheet slides through a fixed guide as its leading edge moves.
+        let depth = min(guideDepth, bottom - top)
         shape.move(to: NSPoint(x: left, y: top))
         let count = Int(tape.width / 12)
         let step = tape.width / CGFloat(count)

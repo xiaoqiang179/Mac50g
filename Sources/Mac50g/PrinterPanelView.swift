@@ -142,7 +142,8 @@ final class PrinterPanelView: NSView {
         let span = min(w - 18, tape.width + 14)
         shoulder = NSRect(x: 0, y: slitY - 18, width: w, height: 26)
         aperture = NSRect(x: tape.midX - span / 2, y: slitY - 12, width: span, height: 18)
-        cutter.frame = NSRect(x: aperture.minX, y: slitY - 16, width: aperture.width, height: 24)
+        cutter.frame = NSRect(x: aperture.minX, y: slitY - PrinterCutter.outletOffset,
+                              width: aperture.width, height: 24)
         deck.frame = NSRect(x: 0, y: deckY, width: w, height: 48)
         needsDisplay = true
     }
@@ -178,6 +179,8 @@ final class PrinterPanelView: NSView {
 /// Fine-toothed cutter at the lower edge of the paper. Clicking still requires confirmation before clearing.
 @MainActor
 final class PrinterCutter: NSButton {
+    static let outletOffset: CGFloat = 16
+
     var travel: CGFloat = 0 {
         didSet { if oldValue != travel { needsDisplay = true } }
     }
@@ -185,24 +188,26 @@ final class PrinterCutter: NSButton {
 
     override func draw(_ dirtyRect: NSRect) {
         guard bounds.width > 40 else { return }
+        let outlet = Self.outletOffset
         let shade = NSColor.black.withAlphaComponent(isHighlighted ? 0.55 : 0.18)
         NSGradient(starting: .clear, ending: shade)?.draw(
-            in: NSRect(x: 5, y: 0, width: bounds.width - 10, height: 16), angle: 90)
-        let roller = NSBezierPath(roundedRect: NSRect(x: 4, y: 16, width: bounds.width - 8, height: 5),
+            in: NSRect(x: 5, y: 0, width: bounds.width - 10, height: outlet), angle: 90)
+        // Overlap the viewport edge so the paper disappears behind the front lip of the slot.
+        let roller = NSBezierPath(roundedRect: NSRect(x: 4, y: outlet - 2, width: bounds.width - 8, height: 7),
                                   xRadius: 2, yRadius: 2)
         NSGradient(colors: [0x151516, 0x49494a, 0x101012].map(NSColor.init(graphiteRGB:)))?
             .draw(in: roller, angle: 90)
         NSColor.white.withAlphaComponent(0.15).setFill()
-        let highlight = 16 + travel.truncatingRemainder(dividingBy: 5)
+        let highlight = outlet + travel.truncatingRemainder(dividingBy: 5)
         NSRect(x: 6, y: highlight, width: bounds.width - 12, height: 1).fill()
         let teeth = NSBezierPath()
         let count = Int((bounds.width - 28) / 3)
         let start = (bounds.width - CGFloat(count * 3)) / 2
-        teeth.move(to: NSPoint(x: start, y: 16))
+        teeth.move(to: NSPoint(x: start, y: outlet))
         for index in 0..<count {
             let x = start + CGFloat(index * 3)
-            teeth.line(to: NSPoint(x: x + 1.5, y: 18))
-            teeth.line(to: NSPoint(x: x + 3, y: 16))
+            teeth.line(to: NSPoint(x: x + 1.5, y: outlet + 2))
+            teeth.line(to: NSPoint(x: x + 3, y: outlet))
         }
         teeth.close()
         NSColor(graphiteRGB: 0xd2ccbf).setFill()

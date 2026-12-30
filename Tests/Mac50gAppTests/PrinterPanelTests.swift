@@ -1,4 +1,5 @@
 import AppKit
+import Mac50gHost
 import Mac50gL10n
 import Testing
 @testable import Mac50g
@@ -38,6 +39,58 @@ struct PrinterPanelTests {
         #expect(abs((motion.tear ?? 0) - 0.5) < 0.001)
         motion.step(at: 1.8)
         #expect(!motion.active)
+    }
+
+    @Test(arguments: [360, 380, 500])
+    func feedKeepsThePaperSeatedBehindTheCutter(width: Int) throws {
+        _ = NSApplication.shared
+        let panel = PrinterPanelView(frame: NSRect(x: 0, y: 0, width: width, height: 420))
+        let paper = PrinterPaperView()
+        panel.scroll.documentView = paper
+        panel.onViewportChange = { [weak panel] in
+            if let panel { paper.fit(panel.scroll.contentSize) }
+        }
+        panel.layoutSubtreeIfNeeded()
+
+        let pipeline = try #require(HP82240PrinterPipeline(logPayloads: false))
+        var model = HP82240PaperModel()
+        let slit = Int(panel.scroll.frame.maxY)
+        let center = Int(panel.bounds.midX)
+        func render(_ rect: NSRect) throws -> NSBitmapImageRep {
+            let bitmap = try #require(panel.bitmapImageRepForCachingDisplay(in: rect))
+            panel.cacheDisplay(in: rect, to: bitmap)
+            return bitmap
+        }
+        func color(_ bitmap: NSBitmapImageRep, in rect: NSRect, x: Int, y: Int) -> NSColor? {
+            let column = (x - Int(rect.minX)) * bitmap.pixelsWide / Int(rect.width)
+            let row = (y - Int(rect.minY)) * bitmap.pixelsHigh / Int(rect.height)
+            return bitmap.colorAt(x: column, y: row)?.usingColorSpace(.sRGB)
+        }
+        func leftEdge(_ bitmap: NSBitmapImageRep, in rect: NSRect) throws -> Int {
+            try #require((0..<center).first { (color(bitmap, in: rect, x: $0, y: slit - 8)?.greenComponent ?? 0) > 0.5 })
+        }
+        var firstEdge: Int?
+        for line in 0...5 {
+            let snapshot = pipeline.takeSnapshot()
+            #expect(snapshot.currentLine == UInt32(line))
+            try model.apply(snapshot)
+            paper.update(model, snapshot: snapshot, following: true)
+            paper.fit(panel.scroll.contentSize)
+            #expect(paper.bounds.height == panel.scroll.contentSize.height)
+
+            let frame = try render(panel.bounds)
+            let edge = try leftEdge(frame, in: panel.bounds)
+            if let firstEdge { #expect(edge == firstEdge) } else { firstEdge = edge }
+            #expect(try #require(color(frame, in: panel.bounds, x: center, y: slit - 4)).greenComponent > 0.5)
+            #expect(try #require(color(frame, in: panel.bounds, x: center, y: slit - 1)).greenComponent < 0.4)
+            if line == 5 {
+                let crop = NSRect(x: 0, y: slit - 12, width: Int(panel.bounds.width), height: 12)
+                #expect(try leftEdge(render(crop), in: crop) == edge)
+            }
+
+            pipeline.enqueueAdvance()
+            pipeline.processPendingInput()
+        }
     }
 
     @Test(arguments: [360, 380, 500])

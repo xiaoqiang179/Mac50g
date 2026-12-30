@@ -1897,3 +1897,15 @@ Append corrections with a clear reference to the original claim. See the
   documentation checks and Wrangler dry run passed.
 - The dashboard warned that it could not fetch GitHub account details.
   Check the push-triggered build and verify both hostnames again.
+
+## 2026-12-30 — 0821 — Seat the moving paper behind the printer cutter
+
+- Anchor the paper bend to the guide in PrinterPaperView. The leading edge and
+  printed rows advance without pulling the sides of the roll sideways at the
+  outlet. Keep the same bend during partial redraws and overlap the viewport's
+  lower edge with the opaque front lip in PrinterPanelView.
+- PrinterPanelTests reproduced the exposed paper and lateral drift before the
+  fix. The regression feeds five lines and compares full and partial AppKit
+  renders at widths of 360, 380, and 500 points. Inspected the blank and fed
+  frames offscreen. The Mac50g build and serial Swift suite passed with 521
+  XCTest and 199 Swift Testing cases passed and 57 optional XCTest skips.
