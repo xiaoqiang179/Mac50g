@@ -874,3 +874,17 @@ Append corrections with a clear reference to the original claim. See the
 - Pass all 12 language and link checker tests and both repository scans.
   This change covers documentation only. No ROM or model ran. Begin S1 by
   verifying concurrent use and private routing in an independent helper process.
+
+## 2026-12-30 — 0819 — Prepare the bilingual website for Cloudflare Workers
+
+- Pin Wrangler 4.177.0, select Node.js 24 and serve only `website/dist/` as
+  static assets. Keep the manual GitHub Pages workflow and GitHub Releases.
+  Document the [build and deployment settings](../website/README.md) and
+  ignore local Wrangler state.
+- Test all three entry points at both the domain root and `/Mac50g/`. A clean
+  Node.js 24 install and production build passed all eight tests and the
+  Wrangler deployment dry run. The local Worker served all 18 files byte for
+  byte and redirected both bare language paths and all three index URLs to
+  their directory URLs. The documentation link check passed.
+- Next, verify the Git-connected Worker before binding the custom domain.
+  Check both languages and downloads over HTTPS before switching public links.

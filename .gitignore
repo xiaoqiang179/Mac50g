@@ -25,5 +25,8 @@ DerivedData/
 # Node/TypeScript dependencies for external processes under tools/.
 node_modules/
 
+# Local Cloudflare Workers state and preview output.
+/website/.wrangler/
+
 # Local provider API keys.
 /*-apikey.txt

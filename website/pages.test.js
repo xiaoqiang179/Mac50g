@@ -4,39 +4,41 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { release, zh } from "./src/copy.js";
 import { en } from "./src/english.js";
 
-const root = new URL("https://example.org/Mac50g/");
 const pages = [[en, "en", ""], [en, "en", "en/"], [zh, "zh-Hans", "zh/"]];
-const destinations = { en: root.href, "zh-Hans": new URL("zh/", root).href, "x-default": root.href };
 const assets = readdirSync("dist/assets");
 
-// Resolve assets from the deployed URL to catch broken subpaths and domain changes.
-for (const [copy, lang, path] of pages) {
-  test("/" + path + " selects " + lang + " and links to both canonical pages", () => {
-    const html = readFileSync("dist/" + path + "index.html", "utf8");
-    const page = new URL(path, root);
-    assert.ok(html.includes('<html lang="' + lang + '"'));
-    const title = html.match(/<title>(.+)<\/title>/)[1];
-    const description = html.match(/<meta name="description" content="([^"]+)"/)[1];
-    for (const text of [title, description, copy.title, copy.images[0]]) {
-      assert.equal(/\p{Script=Han}/u.test(text), lang === "zh-Hans", text);
-    }
-    const canonical = html.match(/rel="canonical" href="([^"]+)"/)[1];
-    assert.equal(new URL(canonical, page).href, destinations[lang]);
-    const links = [...html.matchAll(/rel="alternate" hreflang="([^"]+)" href="([^"]+)"/g)];
-    assert.equal(links.length, 3);
-    const alternate = Object.fromEntries(links.map(([, name, url]) => [name, new URL(url, page).href]));
-    assert.deepEqual(alternate, destinations);
-    assert.ok(alternate[copy.locale] && alternate[copy.locale] !== alternate[lang]);
-    const urls = Array.from(html.matchAll(/(?:href|src)="([^"]+)"/g), match => match[1]);
-    assert.ok(urls.some(url => url.endsWith(".css")));
-    assert.ok(urls.some(url => url.endsWith(".js")));
-    for (const url of urls) {
-      assert.match(url, /^\.\.?\//);
-      const resolved = new URL(url, page);
-      assert.ok(resolved.href.startsWith(root.href));
-      assert.ok(statSync("dist/" + resolved.href.slice(root.href.length)).size > 0 || url.endsWith("/"));
-    }
-  });
+// The same build serves the Worker at / and GitHub Pages at /Mac50g/.
+for (const base of ["/", "/Mac50g/"]) {
+  const root = new URL(base, "https://example.org");
+  const destinations = { en: root.href, "zh-Hans": new URL("zh/", root).href, "x-default": root.href };
+  for (const [copy, lang, path] of pages) {
+    test(base + path + " selects " + lang + " and links to both canonical pages", () => {
+      const html = readFileSync("dist/" + path + "index.html", "utf8");
+      const page = new URL(path, root);
+      assert.ok(html.includes('<html lang="' + lang + '"'));
+      const title = html.match(/<title>(.+)<\/title>/)[1];
+      const description = html.match(/<meta name="description" content="([^"]+)"/)[1];
+      for (const text of [title, description, copy.title, copy.images[0]]) {
+        assert.equal(/\p{Script=Han}/u.test(text), lang === "zh-Hans", text);
+      }
+      const canonical = html.match(/rel="canonical" href="([^"]+)"/)[1];
+      assert.equal(new URL(canonical, page).href, destinations[lang]);
+      const links = [...html.matchAll(/rel="alternate" hreflang="([^"]+)" href="([^"]+)"/g)];
+      assert.equal(links.length, 3);
+      const alternate = Object.fromEntries(links.map(([, name, url]) => [name, new URL(url, page).href]));
+      assert.deepEqual(alternate, destinations);
+      assert.ok(alternate[copy.locale] && alternate[copy.locale] !== alternate[lang]);
+      const urls = Array.from(html.matchAll(/(?:href|src)="([^"]+)"/g), match => match[1]);
+      assert.ok(urls.some(url => url.endsWith(".css")));
+      assert.ok(urls.some(url => url.endsWith(".js")));
+      for (const url of urls) {
+        assert.match(url, /^\.\.?\//);
+        const resolved = new URL(url, page);
+        assert.ok(resolved.href.startsWith(root.href));
+        assert.ok(statSync("dist/" + resolved.href.slice(root.href.length)).size > 0 || url.endsWith("/"));
+      }
+    });
+  }
 }
 
 test("English and Chinese pages have matching content, demo steps, and screenshots", () => {

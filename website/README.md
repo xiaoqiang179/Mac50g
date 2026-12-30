@@ -14,17 +14,43 @@ cd website
 npm ci
 npm run build
 npm test
-npm run preview -- --host 127.0.0.1 --port 4173 --base /Mac50g/
+npx wrangler dev --local --port 8787
 ```
 
-Check the [English home page](http://127.0.0.1:4173/Mac50g/), the
-[Simplified Chinese page](http://127.0.0.1:4173/Mac50g/zh/) and the
-[legacy English URL](http://127.0.0.1:4173/Mac50g/en/). Both English URLs point
+Check the [English home page](http://127.0.0.1:8787/), the
+[Simplified Chinese page](http://127.0.0.1:8787/zh/) and the
+[legacy English URL](http://127.0.0.1:8787/en/). Both English URLs point
 to the project root as the canonical page. The language switch uses the alternate
 link in each page's metadata. During development, use `npm run dev`
 under `website/`. Rebuild before running tests because they inspect `dist/`.
 
-## Publish
+## Cloudflare Workers Static Assets
+
+The [Wrangler configuration](wrangler.jsonc) publishes only `website/dist/`.
+It needs no Worker script. Keep installers and release notes on GitHub Releases.
+Run `npx wrangler deploy --dry-run` from `website/` to validate the configuration.
+
+Connect the `mac50g` Worker to `xiaoqiang179/Mac50g` in
+[Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/).
+Use the following settings under **Settings → Build**.
+
+| Setting | Value |
+| --- | --- |
+| Production branch | `main` |
+| Root directory | `website` |
+| Build command | `npm run build && npm test` |
+| Deploy command | `npx wrangler deploy` |
+| Build watch paths (include, from the repository root) | `website/*` |
+
+Check all three entry points, screenshots, language links and downloads on the
+Worker's `workers.dev` URL before adding `mac50g.sunware.dev` under
+**Settings → Domains & Routes → Add → Custom Domain**. Repeat the checks over
+HTTPS on the custom domain. Keep GitHub Pages available during the migration.
+
+## GitHub Pages fallback
+
+To preview the project path locally, run
+`npm run preview -- --host 127.0.0.1 --port 4173 --base /Mac50g/` in `website/`.
 
 1. Push the website and the [publishing workflow](../.github/workflows/pages.yml) to
    the repository's default branch.
