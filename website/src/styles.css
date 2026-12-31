@@ -319,9 +319,10 @@ footer .brand { font-size: 18px; }
   .hero-actions { gap: 8px; flex-wrap: wrap; }
   .button { font-size: 13px; padding: 0 11px; gap: 6px; }
   .showcase { padding: 16px 10px; }
-  .view-picker button { padding: 8px; }
+  .view-picker { font-size: 12px; flex-wrap: wrap; justify-content: center; }
+  .view-picker button { padding: 8px 5px; white-space: nowrap; }
   .chapter { padding-inline: 19px; }
-  .gallery-bar p { font-size: 12px; }
+  .gallery-bar p { font-size: 12px; text-align: center; }
   .app-window { border-radius: 5px; }
   .modal.gallery-modal h2 { font-size: 14px; }
   footer { gap: 8px; padding-inline: 11px; }

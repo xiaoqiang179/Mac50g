@@ -1926,3 +1926,14 @@ Append corrections with a clear reference to the original claim. See the
   release introducing the HP 50g QWERTY panel.
 - Website tests and the production build passed. Packaging and publishing
   require the committed tree. Live download links remain to be verified.
+
+## 2026-12-31 — 0824 — Show the HP 50g QWERTY panel in both languages
+
+- Captured the English and Simplified Chinese AppKit windows with QWERTYWindowTests
+  on an isolated HP 50g ROM. Both tests passed. The LCD shows "QwERTY" beside
+  the RPL reference and keyboard. Both READMEs and the website gallery share
+  the 2242 × 1810 PNGs. Kept the original plot as the opening screenshot.
+- Updated the gallery, captions, narrow layout, FAQ and page tests. All eight
+  website tests and the production build passed. Checked image selection and
+  the enlarged viewer in local Chrome at 320, 375, 1024 and 1280 CSS pixels
+  with no horizontal page overflow. No manual website deployment.

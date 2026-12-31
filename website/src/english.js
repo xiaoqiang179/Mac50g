@@ -13,13 +13,14 @@ export const en = {
   stable: "Supports HP 50g and HP 48GX. Bring your own ROM. The app uses an ad hoc signature and has not been notarized by Apple.",
   notes: "Release notes", source: "Build from source",
   preview: "Upgrading from v0.2.0? Press ⌘N, select your original ROM, and choose Import Session when prompted. Press ⌘S to save.",
-  views: "Product screenshots", workspace: "Workspace", expand: "Enlarge screenshot", original: "Full resolution",
+  views: "Product screenshots", workspace: "Workspace", keyboard: "QWERTY", expand: "Enlarge screenshot", original: "Full resolution",
   images: [
     "Mac50g in English with the HP 50g graph, its formula and curve on the printer roll, and the AI assistant.",
+    "HP 50g with the full QWERTY keyboard and RPL quick reference beside the calculator keypad.",
     "HP 50g with the product of a sine and a cosine on its LCD.",
     "The 49-key HP 48GX showing 5 on the stack after 2 ENTER 3 +.",
   ],
-  captions: ["HP 50g · Printer and AI assistant", "HP 50g · 51 keys, ALG and RPN", "HP 48GX · 49 keys, RPN"],
+  captions: ["HP 50g · Printer and AI assistant", "HP 50g · Full QWERTY keyboard and RPL quick reference", "HP 50g · 51 keys, ALG and RPN", "HP 48GX · 49 keys, RPN"],
   tour: "From equation to paper", sectionLabel: "Plotting steps",
   tourIntro: "Recreate this plot on the HP 50g in RPN mode with angles set to radians.",
   steps: [
@@ -37,7 +38,7 @@ export const en = {
   faqTitle: "Frequently asked questions",
   faqs: [
     ["Does the download include a ROM?", "No. Supply a ROM you have permission to use. We tested the HP 50g emulator ROM 2.15 (rom.49g) and HP 48GX revision R (gxrom-r)."],
-    ["How do I get the workspace shown here?", "Press ⌘N to create a calculator with your HP 50g ROM. Use ⌘⇧P for the printer and ⌘⇧A for the assistant. Drag the dividers to resize the panes."],
+    ["How do I get the workspace shown here?", "Press ⌘N to create a calculator with your HP 50g ROM. Choose View → Show QWERTY Keyboard to enter letters and symbols. Use ⌘⇧P for the printer and ⌘⇧A for the assistant. Drag the dividers to resize the panes."],
     ["Can I work offline?", "Yes. Calculations, plots, and simulated printing work offline. The optional AI assistant operates the HP 50g and checks the display and stack. It requires Node.js 20 or later, a model provider, and an API key."],
     ["How do I resume a calculation?", "Save a .mac50g file with ⌘S and reopen it with ⌘O. Take care when sharing it, since it includes the ROM, memory, and running state. Keep printer rolls and external cards separately."],
   ],

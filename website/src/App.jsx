@@ -12,6 +12,8 @@ import { en } from "./english";
 import icon from "./media/mac50g.png";
 import workspaceEn from "./media/workspace-en.jpg";
 import workspaceZh from "./media/workspace-zh.jpg";
+import keyboardEn from "./media/qwerty-en.png";
+import keyboardZh from "./media/qwerty-zh.png";
 import hp50g from "./media/hp50g.jpg";
 import hp48gx from "./media/hp48gx.jpg";
 import equation from "./media/detail-equation.jpg";
@@ -24,8 +26,12 @@ const t = english ? en : zh;
 // The legacy English URL has an extra path component. Use the page's alternate link at either depth.
 const otherPage = document.querySelector(`link[rel="alternate"][hreflang="${t.locale}"]`).href;
 const workspace = english ? workspaceEn : workspaceZh;
-const views = [workspace, hp50g, hp48gx];
-const labels = [t.workspace, "HP 50g", "HP 48GX"];
+const views = [
+  { src: workspace, label: t.workspace, width: 2724, wide: true },
+  { src: english ? keyboardEn : keyboardZh, label: t.keyboard, width: 2242, wide: true },
+  { src: hp50g, label: "HP 50g", width: 1124, wide: false },
+  { src: hp48gx, label: "HP 48GX", width: 1124, wide: false },
+];
 const steps = [equation, ranges, plot, workspace];
 const ids = ["tour", "start", "faq"];
 
@@ -119,14 +125,14 @@ function Viewer({ view }) {
   }, [zoomed]);
 
   return <>
-    <div ref={viewport} className="viewer" tabIndex={0} data-zoomed={zoomed} data-wide={view === 0}>
-      <img alt={t.images[view]} src={views[view]} width={view === 0 ? 2724 : 1124} height="1810" />
+    <div ref={viewport} className="viewer" tabIndex={0} data-zoomed={zoomed} data-wide={views[view].wide}>
+      <img alt={t.images[view]} src={views[view].src} width={views[view].width} height="1810" />
     </div>
     <div className="flex items-center justify-between gap-2">
       <button className="text-link" onClick={() => setZoomed(!zoomed)}>
         {zoomed ? <Minimize2 /> : <Maximize2 />} {zoomed ? t.fit : t.expand}
       </button>
-      <a className="text-link" href={views[view]} target="_blank" rel="noreferrer">
+      <a className="text-link" href={views[view].src} target="_blank" rel="noreferrer">
         {t.original} <ArrowUpRight />
       </a>
     </div>
@@ -139,8 +145,8 @@ function ProductGallery() {
     <div className="gallery">
       <Modal large title={t.captions[view]} trigger={
         <Dialog.Trigger className="window-stage" aria-label={t.expand}>
-          <img className="app-window" src={views[view]} alt={t.images[view]}
-            width={view === 0 ? 2724 : 1124} height={1810} fetchPriority="high" />
+          <img className="app-window" src={views[view].src} alt={t.images[view]}
+            width={views[view].width} height="1810" fetchPriority="high" />
           <span className="zoom"><Maximize2 /></span>
         </Dialog.Trigger>
       }>
@@ -149,7 +155,7 @@ function ProductGallery() {
       <div className="gallery-bar flex items-center justify-between gap-3">
         <p>{t.captions[view]}</p>
         <div className="view-picker flex" role="group" aria-label={t.views}>
-          {labels.map((label, i) => <button key={label} aria-pressed={view === i}
+          {views.map(({ label }, i) => <button key={label} aria-pressed={view === i}
             onClick={() => setView(i)}>{label}</button>)}
         </div>
       </div>

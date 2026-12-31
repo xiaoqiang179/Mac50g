@@ -42,6 +42,12 @@ memory, and execution state. Printer rolls and external storage remain separate.
 
 ## Workspace
 
+**HP 50g QWERTY keyboard** · Choose **View → Show QWERTY Keyboard** to dock the keyboard beside
+the calculator. Enter letters and symbols alongside the original keypad. The RPL reference above
+the keys shows how to write strings, vectors, matrices, and programs.
+
+![HP 50g with the QWERTY keyboard and RPL object syntax reference on the right](website/src/media/qwerty-en.png)
+
 - **HP 82240B** (⌘⇧P) renders text and graphics from the printer byte stream. Import or export raw
   `.bin` data, or export the paper roll as PNG or paginated PDF.
 - **Saturn register viewer** (⌘⇧R) shows registers, flags, and the eight-entry return stack at 20 Hz

@@ -48,7 +48,12 @@ test("English and Chinese pages have matching content, demo steps, and screensho
     assert.ok([...zh[key], ...en[key]].flat().every(text => text.trim()));
   }
   assert.equal(en.steps.length, 4);
-  assert.equal(zh.images.length, 3);
+  assert.equal(zh.images.length, 4);
+  assert.equal(zh.images.length, zh.captions.length);
+  for (const copy of [en, zh]) {
+    assert.match(copy.images[1], /QWERTY/);
+    assert.match(copy.captions[1], /QWERTY/);
+  }
   assert.match(release.dmg, /\/download\/v([\d.]+)\/Mac50g-\1\.dmg$/);
   assert.ok(release.notes.endsWith("/" + release.tag));
   for (const name of readdirSync("src/media")) {
