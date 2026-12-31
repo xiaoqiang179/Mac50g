@@ -1,7 +1,7 @@
 export const repository = "https://github.com/xiaoqiang179/Mac50g";
 
 // Keep download links, supported models and the New Calculator shortcut in sync with the same release.
-const version = "0.3.0";
+const version = "0.4.0";
 export const release = {
   tag: "v" + version,
   notes: repository + "/releases/tag/v" + version,

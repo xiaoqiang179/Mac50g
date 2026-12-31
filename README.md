@@ -16,7 +16,7 @@ Mac50g runs HP 50g and HP 48GX ROMs in a native AppKit interface on **macOS 13 o
 Its [Saturn core](Sources/Emu48LegacyCore/) is a port of Emu48+. Mac50g emulates the HP 82240B
 printer, monitors CPU registers in real time, and exposes the HP 50g’s LCD and RPL stack to external tools.
 
-[**Download Mac50g v0.3.0**](https://github.com/xiaoqiang179/Mac50g/releases/tag/v0.3.0)
+[**Download Mac50g v0.4.0**](https://github.com/xiaoqiang179/Mac50g/releases/tag/v0.4.0)
 for Apple Silicon and Intel. The app uses an ad hoc signature and has not been notarized by Apple.
 
 ![HP 50g plotting sin(3x) × cos(x/2), with the equation and graph on the HP 82240B paper roll and the AI assistant on the right](website/src/media/workspace-en.jpg)

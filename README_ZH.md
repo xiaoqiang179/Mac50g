@@ -16,7 +16,7 @@ Mac50g 是一款基于 AppKit 的图形计算器模拟器，可在 **macOS 13 �
 [Saturn 内核](Sources/Emu48LegacyCore/)移植自 Emu48+。Mac50g 内置 HP 82240B 打印机模拟器，
 支持实时查看 CPU 寄存器。外部工具可读取 HP 50g 的 LCD 和 RPL 栈。
 
-[**下载 Mac50g v0.3.0**](https://github.com/xiaoqiang179/Mac50g/releases/tag/v0.3.0)，
+[**下载 Mac50g v0.4.0**](https://github.com/xiaoqiang179/Mac50g/releases/tag/v0.4.0)，
 兼容 Apple Silicon 和 Intel。应用采用临时签名（ad hoc），未经 Apple 公证。
 
 ![HP 50g 绘制 sin(3x) × cos(x/2)，左侧 HP 82240B 纸带印有公式和曲线，右侧为 AI 助手](website/src/media/workspace-zh.jpg)

@@ -1919,3 +1919,10 @@ Append corrections with a clear reference to the original claim. See the
   Mac50g bundle targets macOS. `script/build_and_run.sh --verify` rebuilt the
   native bundle, launched it with an isolated HP 50g and verified an LCD dump.
   Documentation links and whitespace checks passed.
+
+## 2026-12-31 — 0823 — Prepare Mac50g 0.4.0 download links
+
+- Point both READMEs and the website version in website/src/copy.js to the
+  release introducing the HP 50g QWERTY panel.
+- Website tests and the production build passed. Packaging and publishing
+  require the committed tree. Live download links remain to be verified.
